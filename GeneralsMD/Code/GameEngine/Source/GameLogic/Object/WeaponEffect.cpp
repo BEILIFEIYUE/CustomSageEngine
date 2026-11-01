@@ -519,11 +519,13 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 			fprintf(stderr, "[ra3effects]   near: %s at %.1f (bounding circle %.1f, sphere %.1f)\n", o->getTemplate()->getName().str(), sqrtf(d2),
 			        o->getGeometryInfo().getBoundingCircleRadius(), o->getGeometryInfo().getBoundingSphereRadius());
 	}
+	// (test9) centred on the shooter: the object fired at is still the one RadiusDamageAffects always lets through
+	const Object *intended = primaryVictim ? primaryVictim : hit.intendedID ? TheGameLogic->findObjectByID(hit.intendedID) : nullptr;
 	for (; victim != nullptr; victim = iter ? iter->nextWithNumeric(&distSqr) : nullptr)
 	{
 		if (atSelf && distSqr > radius * radius)
 			continue;
-		const Bool affects = weaponAffects(hit, source, victim, primaryVictim);
+		const Bool affects = weaponAffects(hit, source, victim, intended);
 		const Bool matches = affects && filter.matches(victim, source);
 		const Bool arcOk = matches && inArc(source, victim, arc, arcInverted);
 		if (logVictims)
@@ -822,7 +824,14 @@ public:
 			PhysicsBehavior *physics = victim->getPhysics();
 			if (!physics)
 				return;
-			if (m_skipStunned && (physics->getIsStunned() || victim->isDisabledByType(DISABLED_PARALYZED)))
+			// ForbiddenTargetModelCondition STUNNED_FLAILING (the Peacekeeper's shotgun, the King Oni): not one in the air,
+			// being thrown. (test9) The original throws one lying down or getting up again (test9.3: hit again 21 frames
+			// after the first, while getting up); GGC_RA3_SHOCK_RESTUN_OLD=1: none already down, as before
+			static const Bool restunOld = getenv("GGC_RA3_SHOCK_RESTUN_OLD") && getenv("GGC_RA3_SHOCK_RESTUN_OLD")[0] == '1';
+			if (m_skipStunned && restunOld && (physics->getIsStunned() || victim->isDisabledByType(DISABLED_PARALYZED)))
+				return;
+			if (m_skipStunned && !restunOld &&
+			    (physics->ra3InFlight() || (physics->getIsStunned() && victim->isSignificantlyAboveTerrain())))
 				return;
 			// as the engine's shock waves: weaker towards the edge, down to TaperOff. (P2, the ballistic flight: 778D00's
 			// min(1, 1 - dist / Radius + TaperOff))
@@ -886,6 +895,9 @@ public:
 				physics->setAllowToFall(TRUE);
 			}
 			physics->setStunned(TRUE);
+			// (test9) thrown again while lying or getting up: flailing again, the rest of before gone
+			victim->clearModelConditionState(MODELCONDITION_STUNNED);
+			victim->clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
 			victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 			// down for the flight, StunTime lying and StandTime getting up: it does nothing (moves, fights) meanwhile
 			const Real gravity = fabsf(TheGlobalData->m_gravity);

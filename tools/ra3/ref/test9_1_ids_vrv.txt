@@ -1,0 +1,11 @@
+# test9.1, the other player "vrv" (slot 0, the east): his construction yard 977, war factory 989 (put down at f1114, his
+# rally point), his Guardian tanks 994, 996, 998, 1000, 1002 (queued f1461-1470, by turns with 111's). 994 attacks
+# 111's 993 (f2318, GUARD), 999 (f2995, HOLD_POSITION), 997 (f3492, HOLD_FIRE), 993 again (f3843-4103), and drives
+# away each time.
+977 start AlliedConstructionYard
+989 made AlliedWarFactory 1
+994 made AlliedAntiVehicleVehicleTech1 1
+996 made AlliedAntiVehicleVehicleTech1 2
+998 made AlliedAntiVehicleVehicleTech1 3
+1000 made AlliedAntiVehicleVehicleTech1 4
+1002 made AlliedAntiVehicleVehicleTech1 5

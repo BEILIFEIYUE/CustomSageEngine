@@ -1,0 +1,5 @@
+# Snow Plow (map_mp_2_feasel5) for a game with one player: the bridge test9.2's Apocalypse force-fires at (id 19). The
+# map has four bridges, each a pair of points in its object list (file order 2076-2091: HV_Bridge_01 then Bridge1 /
+# Bridge1a); the one in the video, with the units on it, goes from (1711.67, 3131.24) to (1981.69, 3660.95). Which of
+# its objects 19 is (the bridge, a tower, a piece) is not known: here, whatever is nearest its middle
+19 Bridge1 1846.68 3396.10

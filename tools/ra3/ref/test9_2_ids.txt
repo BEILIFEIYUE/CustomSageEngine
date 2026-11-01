@@ -1,0 +1,26 @@
+# test9.2 (a bridge with units on it destroyed, 2026-11-01; the bridge of the recording list in
+# claude/单位底层四线施工计划.md): player 111 alone on Snow Plow (map_mp_2_feasel5), Soviet, no computer: the construction
+# yard is 625 (the map's created objects take 2-624). From the order things came to be and the orders naming them: the
+# power plant 626 (f51), the refinery 627 (f219) and its miner 628, the war factory 629 (f573), the barracks 630 (f894),
+# the advanced power plant 631 (f1078); five Conscripts queued at f1289-1298: 632-635 made before the battle lab 636 (put
+# down at f1583), the fifth 637; the Hammers 638-640 (f1607-1616), the Bullfrog 641 (f1640), the Apocalypse 642
+# (f2534). The Conscripts, Hammers and the Bullfrog are walked onto the bridge one by one (f1692-2613); the Apocalypse
+# force-fires at 19 at f2891 and the bridge falls with them on it.
+625 start SovietConstructionYard
+626 made SovietPowerPlant 1
+627 made SovietRefinery 1
+628 made SovietMiner 1
+629 made SovietWarFactory 1
+630 made SovietBarracks 1
+631 made SovietPowerPlantAdvanced 1
+632 made SovietAntiInfantryInfantry 1
+633 made SovietAntiInfantryInfantry 2
+634 made SovietAntiInfantryInfantry 3
+635 made SovietAntiInfantryInfantry 4
+636 made SovietTechStructure 1
+637 made SovietAntiInfantryInfantry 5
+638 made SovietAntiVehicleVehicleTech1 1
+639 made SovietAntiVehicleVehicleTech1 2
+640 made SovietAntiVehicleVehicleTech1 3
+641 made SovietAntiAirShip_Ground 1
+642 made SovietAntiVehicleVehicleTech3 1

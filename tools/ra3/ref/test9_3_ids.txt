@@ -1,0 +1,16 @@
+# test9.3 (Peacekeepers' shotguns knocking their own infantry back, 2026-11-01): what the original's object ids of player
+# 111 are. Alone on Cabana Republic (no computer), start position 1 (the east), so the construction yard is 976. The
+# barracks 977 (put down at f194), then the ten Peacekeepers it made one by one (f247-276): 978-987. 978 force-fires at
+# 979 (f503), 980 (f681) and 981 (f847, f901), each moved next to it first.
+976 start AlliedConstructionYard
+977 made AlliedBarracks 1
+978 made AlliedAntiInfantryInfantry 1
+979 made AlliedAntiInfantryInfantry 2
+980 made AlliedAntiInfantryInfantry 3
+981 made AlliedAntiInfantryInfantry 4
+982 made AlliedAntiInfantryInfantry 5
+983 made AlliedAntiInfantryInfantry 6
+984 made AlliedAntiInfantryInfantry 7
+985 made AlliedAntiInfantryInfantry 8
+986 made AlliedAntiInfantryInfantry 9
+987 made AlliedAntiInfantryInfantry 10

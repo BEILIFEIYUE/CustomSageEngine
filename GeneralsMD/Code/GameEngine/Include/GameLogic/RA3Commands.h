@@ -56,6 +56,9 @@ namespace RA3Commands
 Bool execute(GameMessage *msg, Player *player);
 /// where refusals are told too (the scenarios' log); nullptr: the debug log only
 void setLog(void (*log)(const char *text));
+/// (test9) the player the post* functions below speak for: his player index (-1, the default: the local player). Only
+/// the original replays (Common/RA3OriginalReplay.h) set it, for the other human of a two-player replay
+void setSender(Int playerIndex);
 
 // --- Red Alert 3's commands (the local player's) ---
 void postConstruct(const Object *yard, const ThingTemplate *what);

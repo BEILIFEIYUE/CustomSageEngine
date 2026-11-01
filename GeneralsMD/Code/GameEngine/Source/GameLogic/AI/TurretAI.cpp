@@ -45,6 +45,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3StateMachine.h"
 
 const UnsignedInt WAIT_INDEFINITELY = 0xffffffff;
 
@@ -967,6 +968,20 @@ void TurretAI::friend_checkForIdleMoodTarget()
 
 	// If we're supposed to attack based on mood, etc, then we will do so.
 	Object* enemy = ai->getNextMoodTarget( true, true );
+	// OpenCNC (test9): a Red Alert 3 unit whose AI is idle takes what this look finds as its own target, as its AI's
+	// idle state would (GUARD: guard-retaliate, else attack: AIIdleState::update). Since S3-2 the turrets update before
+	// the machine, so this look came first and kept the target for the turret alone: the unit fired from where it stood
+	// and never went after it (stancechange's g1). In test9.1 the original's idle Guardians fight as their stance says.
+	// GGC_RA3_TURRET_IDLE_OLD=1: the turret's alone, as before
+	static const Bool turretIdleOld = getenv("GGC_RA3_TURRET_IDLE_OLD") && getenv("GGC_RA3_TURRET_IDLE_OLD")[0] == '1';
+	if (enemy && !turretIdleOld && TheGlobalData->m_ra3Only && RA3StateMachine::usedFor(obj) && ai->isIdle())
+	{
+		if (ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_GUARD && !obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy())
+			ai->aiGuardRetaliate(enemy, obj->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		else
+			ai->aiAttackObject(enemy, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		return;
+	}
 	if (enemy)
 	{
 		setTurretTargetObject(enemy, FALSE);

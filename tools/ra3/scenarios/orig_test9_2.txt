@@ -1,0 +1,16 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md) for test9.2 (2026-11-01; the bridge of the
+# recording list in claude/单位底层四线施工计划.md): player 111 alone on Snow Plow (map_mp_2_feasel5), Soviet. Five
+# Conscripts, three Hammers and a Bullfrog walked onto the bridge between (1711, 3131) and (1981, 3660) one by one
+# (f1692-2613); an Apocalypse force-fires at the bridge (f2891) and it falls with them on it. His commands from the
+# replay (tools/ra3/ra3orig.py: tools/ra3/ref/test9_2_orders.txt) at their original frames; the ids:
+# tools/ra3/ref/test9_2_ids.txt, the map's: tools/ra3/ref/feasel5_mapids_1p.txt. Start money 40000. The video (261.2 s,
+# live) starts at about f0 (+0.3 s).
+# Map: -ra3skirmish map_mp_2_feasel5. Red Alert 3's bridges are not in our engine yet: this shows what we do instead.
+timebase: 15
+messages: on
+faction: Soviet
+players: 1
+colors: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test9_2_orders.txt
+0: money 40000
+3100: quit

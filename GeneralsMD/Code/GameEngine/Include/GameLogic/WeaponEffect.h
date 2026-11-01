@@ -108,6 +108,10 @@ struct WeaponHit
 	const WeaponTemplate *weapon;   ///< whose effects run (a warhead's, for a Warhead effect)
 	ObjectID sourceID;
 	ObjectID victimID;              ///< the targeted object, or INVALID_ID for a position
+	/// (test9) the object the weapon was fired at, also when its damage is centred on the shooter
+	/// (DamageDealtAtSelfPosition: victimID is then none): RadiusDamageAffects always lets it be reached, as the
+	/// targeted object (test9.3: a Peacekeeper force-firing at its own Peacekeeper hurts and throws it)
+	ObjectID intendedID = INVALID_ID;
 	const Coord3D *pos;
 	const WeaponBonus *bonus;
 	Bool isProjectileDetonation;

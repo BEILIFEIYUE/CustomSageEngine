@@ -24,6 +24,8 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
   <frame> plan <order ...>           (an order given in order mode 2, "planning": kept, with the selection of then)
   <frame> release                    (planning mode left: the planned orders start, in their order)
   <frame> repair <id>                (a building's repair switched on or off)
+  <frame> stance <n>                 (test9: the selection's stance, command 2E: GUARD 0, AGGRESSIVE 1, HOLD_POSITION 2,
+                                      HOLD_FIRE 3)
   <frame> protocol <PlayerTech>      (a protocol bought)
   <frame> move <x> <y> <z> [facing <radians> [template <k>] [reverse]]
   <frame> attack|forceattack|enter|dock|sell <id>
@@ -141,6 +143,10 @@ def main():
             continue
         elif k == 0x4E:
             o = 'protocol %s' % name(arg(c, 0)[0])
+        elif k == 0x2E:
+            # (test9) the stance for the selection: [stance, -1]; GUARD 0, AGGRESSIVE 1, HOLD_POSITION 2, HOLD_FIRE 3
+            # (Stance.xsd's order)
+            o = 'stance %d' % (arg(c, 0) or [0])[0]
         elif k == 0xF9:
             # (2026-10-31, test8) every object list of the command: f8488 took the Apocalypses and the 20 Conscripts
             # out of the select-all of f8474 (the first id only kept them, and the Conscripts went with the Hammers)
@@ -199,7 +205,7 @@ def main():
             o = 'cancelconstruct %d %s' % (arg(c, 0)[0], name(arg(c, 1)[1]))
         elif k == 0x09:
             o = 'place %d %s %s %.4f' % (arg(c, 0)[0], name(arg(c, 1)[0]), pos(arg(c, 2)[0]), arg(c, 3)[0])
-        elif k == 0x01 and low == 0 and not c['args']:
+        elif k == 0x01 and low == 0:  # (test9: a LAN game's end carries an int)
             o = 'end'
         elif k == 0x01:
             # power, target, (0, 1), unit, target's position
@@ -226,6 +232,9 @@ def main():
     # the player's camera (every 15 frames and when it jumps): its place and its turn (a quaternion: the pitch about x)
     view = None
     for c in cams:
+        # (test9) his own camera only (a LAN replay has every human's)
+        if c.get('player', slot) != slot:
+            continue
         if 'view' in c:
             view = c['view']
         if 'pos' in c and view:

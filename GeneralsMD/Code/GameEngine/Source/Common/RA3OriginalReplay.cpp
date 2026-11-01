@@ -25,6 +25,7 @@
 #include "Common/Science.h"
 
 #include "Common/MessageStream.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -51,6 +52,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -79,6 +81,7 @@ struct Order
 
 struct State
 {
+	Int slot = 0;                     // (test9) the scenario's slot of the player whose orders these are (0: the local one)
 	Bool loaded = FALSE;
 	void (*log)(const char *text) = nullptr;
 	std::map<UnsignedInt, IdDef> ids;
@@ -118,7 +121,24 @@ struct State
 	};
 	std::vector<Planned> planned;
 };
-State s;
+// (test9) the orders of more than one player: an original replay of two humans (test9.1) has the orders of both. The
+// local player's are the first (his camera, the pictures, the census); the others' come from "original p<k>:" in a
+// scenario and go to the logic as that player's messages (RA3Commands::setSender). S() is the one being worked on
+std::deque<State> g_states(1);
+size_t g_cur = 0;
+State &S() { return g_states[g_cur]; }
+
+/// the player whose orders S() has (slot 0: the local player; k: "player<k>", the k+1-th slot's)
+Player *thePlayer()
+{
+	if (!ThePlayerList)
+		return nullptr;
+	if (S().slot == 0)
+		return ThePlayerList->getLocalPlayer();
+	AsciiString name;
+	name.format("player%d", (int)S().slot);
+	return ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(name));
+}
 
 void say(const char *fmt, ...)
 {
@@ -127,10 +147,18 @@ void say(const char *fmt, ...)
 	va_start(args, fmt);
 	vsnprintf(text, sizeof(text), fmt, args);
 	va_end(args);
-	if (s.log)
-		s.log(text);
+	// (test9) another player's lines say whose
+	char who[16] = "";
+	if (S().slot != 0)
+		snprintf(who, sizeof(who), "p%d: ", (int)S().slot + 1);
+	if (S().log)
+	{
+		char both[1100];
+		snprintf(both, sizeof(both), "%s%s", who, text);
+		S().log(both);
+	}
 	else
-		fprintf(stderr, "[ra3original] %s\n", text);
+		fprintf(stderr, "[ra3original] %s%s\n", who, text);
 }
 
 std::vector<std::string> splitWords(const std::string &line)
@@ -181,14 +209,14 @@ const UpgradeTemplate *findUpgrade(const std::string &name)
 /// the local player's objects made since the last look, in the order they came (their ids)
 void lookForNew()
 {
-	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	Player *me = thePlayer();
 	if (!me || !TheGameLogic)
 		return;
 	std::vector<Object *> fresh;
-	ObjectID highest = s.lastSeen;
+	ObjectID highest = S().lastSeen;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
-		if (o->getID() <= s.lastSeen)
+		if (o->getID() <= S().lastSeen)
 			continue;
 		if (o->getID() > highest)
 			highest = o->getID();
@@ -197,8 +225,8 @@ void lookForNew()
 	}
 	std::sort(fresh.begin(), fresh.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
 	for (Object *o : fresh)
-		s.made[o->getTemplate()->getName().str()].push_back(o->getID());
-	s.lastSeen = highest;
+		S().made[o->getTemplate()->getName().str()].push_back(o->getID());
+	S().lastSeen = highest;
 }
 
 /// our object for an original id (nullptr: not known, not made yet, or dead)
@@ -206,13 +234,23 @@ Object *resolve(UnsignedInt id)
 {
 	if (id == 0)
 		return nullptr;
-	std::map<UnsignedInt, ObjectID>::const_iterator b = s.bound.find(id);
-	if (b != s.bound.end())
+	std::map<UnsignedInt, ObjectID>::const_iterator b = S().bound.find(id);
+	if (b != S().bound.end())
 		return TheGameLogic->findObjectByID(b->second);
-	std::map<UnsignedInt, IdDef>::const_iterator d = s.ids.find(id);
-	if (d == s.ids.end())
+	std::map<UnsignedInt, IdDef>::const_iterator d = S().ids.find(id);
+	if (d == S().ids.end())
 	{
-		++s.unknown[id];
+		// (test9) another player's object (the other human's units, which this one attacks): found by his orders' ids
+		const size_t me = g_cur;
+		for (size_t i = 0; i < g_states.size(); ++i)
+			if (i != me && g_states[i].loaded && (g_states[i].ids.count(id) || g_states[i].bound.count(id)))
+			{
+				g_cur = i;
+				Object *o = resolve(id);
+				g_cur = me;
+				return o;
+			}
+		++S().unknown[id];
 		return nullptr;
 	}
 	const IdDef &def = d->second;
@@ -220,10 +258,10 @@ Object *resolve(UnsignedInt id)
 	{
 		const ThingTemplate *tt = findThing(def.what);
 		const std::string engineName = tt ? tt->getName().str() : def.what;
-		std::map<std::string, std::vector<ObjectID> >::const_iterator m = s.made.find(engineName);
-		if (m == s.made.end() || (Int)m->second.size() < def.n)
+		std::map<std::string, std::vector<ObjectID> >::const_iterator m = S().made.find(engineName);
+		if (m == S().made.end() || (Int)m->second.size() < def.n)
 			return nullptr;   // (not made yet)
-		s.bound[id] = m->second[def.n - 1];
+		S().bound[id] = m->second[def.n - 1];
 		say("id %u: our %s #%d (object %u)", id, engineName.c_str(), def.n, (unsigned)m->second[def.n - 1]);
 		return TheGameLogic->findObjectByID(m->second[def.n - 1]);
 	}
@@ -249,10 +287,10 @@ Object *resolve(UnsignedInt id)
 	Object *o = best ? best : bestAny;
 	if (!o)
 	{
-		++s.unknown[id];
+		++S().unknown[id];
 		return nullptr;
 	}
-	s.bound[id] = o->getID();
+	S().bound[id] = o->getID();
 	say("id %u: the map's %s at %.0f %.0f (object %u, %.0f away)", id, o->getTemplate()->getName().str(), o->getPosition()->x,
 	    o->getPosition()->y, (unsigned)o->getID(), sqrtf(best ? bestD : bestAnyD));
 	return o;
@@ -277,7 +315,7 @@ Bool readPos(const std::vector<std::string> &w, size_t at, Coord3D &p)
 std::vector<const Object *> selected()
 {
 	std::vector<const Object *> objs;
-	for (UnsignedInt id : s.selection)
+	for (UnsignedInt id : S().selection)
 		if (const Object *o = resolve(id))
 			if (!o->isEffectivelyDead())
 				objs.push_back(o);
@@ -292,12 +330,12 @@ Bool carryOut(const Order &order, std::string &note)
 	Coord3D p;
 	if (v == "select")
 	{
-		s.selection.clear();
+		S().selection.clear();
 		for (size_t i = 1; i < w.size(); ++i)
-			s.selection.push_back(idOf(w[i]));
+			S().selection.push_back(idOf(w[i]));
 		const std::vector<const Object *> objs = selected();
 		RA3Commands::postSelect(objs);
-		if (objs.size() < s.selection.size())
+		if (objs.size() < S().selection.size())
 			note = "some not there";
 		return TRUE;
 	}
@@ -306,18 +344,18 @@ Bool carryOut(const Order &order, std::string &note)
 	{
 		if (v == "selectall")
 		{
-			s.selection.clear();
-			for (std::map<UnsignedInt, IdDef>::const_iterator d = s.ids.begin(); d != s.ids.end(); ++d)
+			S().selection.clear();
+			for (std::map<UnsignedInt, IdDef>::const_iterator d = S().ids.begin(); d != S().ids.end(); ++d)
 				if (const Object *o = resolve(d->first))
 					if (!o->isEffectivelyDead() && !o->isKindOf(KINDOF_STRUCTURE) && o->getAI() != nullptr)
-						s.selection.push_back(d->first);
+						S().selection.push_back(d->first);
 		}
 		for (size_t i = 1; i < w.size(); ++i)
-			if (std::find(s.selection.begin(), s.selection.end(), idOf(w[i])) == s.selection.end())
-				s.selection.push_back(idOf(w[i]));
+			if (std::find(S().selection.begin(), S().selection.end(), idOf(w[i])) == S().selection.end())
+				S().selection.push_back(idOf(w[i]));
 		const std::vector<const Object *> objs = selected();
 		RA3Commands::postSelect(objs);
-		if (objs.size() < s.selection.size())
+		if (objs.size() < S().selection.size())
 			note = "some not there";
 		return TRUE;
 	}
@@ -344,12 +382,24 @@ Bool carryOut(const Order &order, std::string &note)
 	{
 		// (2026-10-31, test8) all the ids named (f8488: the Apocalypses and the Conscripts out of the select-all)
 		for (size_t i = 1; i < w.size(); ++i)
-			s.selection.erase(std::remove(s.selection.begin(), s.selection.end(), idOf(w[i])), s.selection.end());
+			S().selection.erase(std::remove(S().selection.begin(), S().selection.end(), idOf(w[i])), S().selection.end());
 		RA3Commands::postSelect(selected());
 		return TRUE;
 	}
 	if (v == "end")
 		return TRUE;
+	// (test9) a stance for the selection (command 2E: GUARD 0, AGGRESSIVE 1, HOLD_POSITION 2, HOLD_FIRE 3, as Stance.xsd)
+	if (v == "stance" && w.size() >= 2)
+	{
+		const std::vector<const Object *> objs = selected();
+		if (objs.empty())
+		{
+			note = "nothing selected there";
+			return FALSE;
+		}
+		RA3Commands::postStance(objs, atoi(w[1].c_str()));
+		return TRUE;
+	}
 	// (S3-1) the order mode (command 2F, the original's message 559): the logic keeps the orders (RA3OrderChain)
 	if (v == "ordermode" && w.size() >= 2)
 	{
@@ -361,12 +411,12 @@ Bool carryOut(const Order &order, std::string &note)
 	if (v == "plan" && w.size() >= 2)
 	{
 		State::Planned plan;
-		plan.selection = s.selection;
+		plan.selection = S().selection;
 		plan.order = order;
 		plan.order.words.erase(plan.order.words.begin());
-		s.planned.push_back(plan);
+		S().planned.push_back(plan);
 		char buf[64];
-		snprintf(buf, sizeof(buf), "kept (%u planned), %u selected", (unsigned)s.planned.size(), (unsigned)plan.selection.size());
+		snprintf(buf, sizeof(buf), "kept (%u planned), %u selected", (unsigned)S().planned.size(), (unsigned)plan.selection.size());
 		note = buf;
 		return TRUE;
 	}
@@ -374,10 +424,10 @@ Bool carryOut(const Order &order, std::string &note)
 	// (the plan is a queue for each unit). The selection is put back after
 	if (v == "release")
 	{
-		const std::vector<UnsignedInt> was = s.selection;
+		const std::vector<UnsignedInt> was = S().selection;
 		std::vector<UnsignedInt> planned;   // the units that have a planned order already
 		Int ok = 0, all = 0;
-		for (State::Planned &plan : s.planned)
+		for (State::Planned &plan : S().planned)
 		{
 			std::vector<UnsignedInt> first, again;
 			for (UnsignedInt id : plan.selection)
@@ -385,8 +435,8 @@ Bool carryOut(const Order &order, std::string &note)
 			const std::string verb = plan.order.words[0];
 			for (Int part = 0; part < 2; ++part)
 			{
-				s.selection = part == 0 ? first : again;
-				if (s.selection.empty())
+				S().selection = part == 0 ? first : again;
+				if (S().selection.empty())
 					continue;
 				Order o = plan.order;
 				if (part == 1 && verb == "move")
@@ -400,8 +450,8 @@ Bool carryOut(const Order &order, std::string &note)
 			}
 			planned.insert(planned.end(), first.begin(), first.end());
 		}
-		s.planned.clear();
-		s.selection = was;
+		S().planned.clear();
+		S().selection = was;
 		RA3Commands::postSelect(selected());
 		char buf[64];
 		snprintf(buf, sizeof(buf), "%d of %d planned orders", ok, all);
@@ -494,7 +544,7 @@ Bool carryOut(const Order &order, std::string &note)
 	const Object *o = playerPower ? nullptr : resolve(idOf(w[1]));
 	if (!o && playerPower && w.size() >= 3)
 		if (const SpecialPowerTemplate *sp = findPower(w[2]))
-			if (Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr)
+			if (Player *me = thePlayer())
 				for (Object *x = TheGameLogic->getFirstObject(); x && !o; x = x->getNextObject())
 					if (x->getControllingPlayer() == me && !x->isEffectivelyDead() && x->getSpecialPowerModule(sp))
 						o = x;
@@ -621,18 +671,18 @@ Bool carryOut(const Order &order, std::string &note)
 /// to the next; a jump of more than 250: at the next one); then a picture of it, if asked for (GGC_RA3_ORIG_SHOTS)
 void followTheCamera(UnsignedInt t)
 {
-	if (!TheTacticalView || !TheTerrainLogic)
+	if (!TheTacticalView || !TheTerrainLogic || S().slot != 0)
 		return;
-	if (s.followCamera && !s.cameras.empty())
+	if (S().followCamera && !S().cameras.empty())
 	{
 		const Real f = t * 15.0f / (Real)LOGICFRAMES_PER_SECOND;
 		size_t k = 0;
-		while (k + 1 < s.cameras.size() && s.cameras[k + 1].frame <= f)
+		while (k + 1 < S().cameras.size() && S().cameras[k + 1].frame <= f)
 			++k;
-		State::Camera c = s.cameras[k];
-		if (k + 1 < s.cameras.size() && s.cameras[k].frame <= f)
+		State::Camera c = S().cameras[k];
+		if (k + 1 < S().cameras.size() && S().cameras[k].frame <= f)
 		{
-			const State::Camera &a = s.cameras[k], &b = s.cameras[k + 1];
+			const State::Camera &a = S().cameras[k], &b = S().cameras[k + 1];
 			const Real dx = b.eye.x - a.eye.x, dy = b.eye.y - a.eye.y;
 			if (dx * dx + dy * dy < 250.0f * 250.0f && b.frame > a.frame)
 			{
@@ -664,27 +714,27 @@ void followTheCamera(UnsignedInt t)
 		// our camera's pivot is not the screen's centre: the centre where the original's was, from the last frame's camera
 		// (where our view's middle met the ground then, against where we put the pivot)
 		const Coord3D eye = TheTacticalView->get3DCameraPosition(), dir = TheTacticalView->get3DCameraDirection();
-		if (s.lookedAt && dir.z < -0.05f)
+		if (S().lookedAt && dir.z < -0.05f)
 		{
-			const Real k = (eye.z - s.lookedAt->z) / -dir.z;
-			s.pivotOffset.x = s.lookedAt->x - (eye.x + dir.x * k);
-			s.pivotOffset.y = s.lookedAt->y - (eye.y + dir.y * k);
-			if (s.camLog && t % 150 == 0)
+			const Real k = (eye.z - S().lookedAt->z) / -dir.z;
+			S().pivotOffset.x = S().lookedAt->x - (eye.x + dir.x * k);
+			S().pivotOffset.y = S().lookedAt->y - (eye.y + dir.y * k);
+			if (S().camLog && t % 150 == 0)
 				say("camera t=%u: the original's eye %.0f %.0f %.0f pitch %.1f, centre %.0f %.0f; ours eye %.0f %.0f %.0f pitch %.1f, "
 				    "%.0f to the ground (the original's %.0f), pivot offset %.0f %.0f, zoom %.3f height %.0f", t, c.eye.x, c.eye.y,
 				    c.eye.z, c.pitch * 180 / PI, target.x, target.y, eye.x, eye.y, eye.z, DETMATH_asinf(-dir.z) * 180 / PI, k,
-				    (c.eye.z - ground) / DETMATH_sinf(c.pitch), s.pivotOffset.x, s.pivotOffset.y, TheTacticalView->getZoom(),
+				    (c.eye.z - ground) / DETMATH_sinf(c.pitch), S().pivotOffset.x, S().pivotOffset.y, TheTacticalView->getZoom(),
 				    TheTacticalView->getHeightAboveGround());
 		}
 		Coord3D at = target;
-		at.x += s.pivotOffset.x;
-		at.y += s.pivotOffset.y;
+		at.x += S().pivotOffset.x;
+		at.y += S().pivotOffset.y;
 		TheTacticalView->lookAt(&at);
-		s.lookedAtStore = at;
-		s.lookedAt = &s.lookedAtStore;
+		S().lookedAtStore = at;
+		S().lookedAt = &S().lookedAtStore;
 	}
-	Bool shoot = s.shotsEvery && t % s.shotsEvery == 0 && t >= s.shotsFrom && t <= s.shotsTo;
-	for (const State::ShotRange &r : s.shotRanges)
+	Bool shoot = S().shotsEvery && t % S().shotsEvery == 0 && t >= S().shotsFrom && t <= S().shotsTo;
+	for (const State::ShotRange &r : S().shotRanges)
 		if (r.every && t % r.every == 0 && t >= r.from && t <= r.to)
 			shoot = TRUE;
 	if (shoot && TheDisplay)
@@ -698,7 +748,7 @@ void followTheCamera(UnsignedInt t)
 /// what the local player has now, by kind ("census": compared with the original's at the same time)
 void census(UnsignedInt t)
 {
-	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	Player *me = thePlayer();
 	if (!me || !TheGameLogic)
 		return;
 	std::map<std::string, Int> count;
@@ -715,8 +765,20 @@ void census(UnsignedInt t)
 
 Bool load(const char *path, void (*log)(const char *text))
 {
-	s = State();
-	s.log = log;
+	return loadFor(0, path, log);
+}
+
+Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
+{
+	g_cur = g_states.size();
+	for (size_t i = 0; i < g_states.size(); ++i)
+		if (g_states[i].slot == slot)
+			g_cur = i;
+	if (g_cur == g_states.size())
+		g_states.emplace_back();
+	S() = State();
+	S().slot = slot;
+	S().log = log;
 	FILE *f = fopen(path, "rb");
 	if (!f)
 	{
@@ -757,7 +819,7 @@ Bool load(const char *path, void (*log)(const char *text))
 			}
 			else
 				continue;
-			s.ids[idOf(w[1])] = d;
+			S().ids[idOf(w[1])] = d;
 			continue;
 		}
 		if (w.size() >= 9 && w[1] == "camera" && isdigit((unsigned char)w[0][0]))
@@ -769,7 +831,7 @@ Bool load(const char *path, void (*log)(const char *text))
 			c.eye.z = (Real)atof(w[4].c_str());
 			// (its turn about x from straight down: 37.5 degrees, so 52.5 down from the horizon)
 			c.pitch = PI / 2.0f - 2.0f * DETMATH_atan2f((Real)atof(w[5].c_str()), (Real)atof(w[8].c_str()));
-			s.cameras.push_back(c);
+			S().cameras.push_back(c);
 			continue;
 		}
 		if (w.size() >= 2 && isdigit((unsigned char)w[0][0]))
@@ -778,29 +840,29 @@ Bool load(const char *path, void (*log)(const char *text))
 			o.frame = idOf(w[0]);
 			o.words.assign(w.begin() + 1, w.end());
 			o.line = lineNo;
-			s.orders.push_back(o);
+			S().orders.push_back(o);
 		}
 	}
 	fclose(f);
-	std::stable_sort(s.orders.begin(), s.orders.end(), [](const Order &a, const Order &b) { return a.frame < b.frame; });
-	std::stable_sort(s.cameras.begin(), s.cameras.end(), [](const State::Camera &a, const State::Camera &b) { return a.frame < b.frame; });
+	std::stable_sort(S().orders.begin(), S().orders.end(), [](const Order &a, const Order &b) { return a.frame < b.frame; });
+	std::stable_sort(S().cameras.begin(), S().cameras.end(), [](const State::Camera &a, const State::Camera &b) { return a.frame < b.frame; });
 	if (const char *e = getenv("GGC_RA3_ORIG_SHOTS"))
 	{
 		unsigned every = 0, from = 0, to = ~0u;
 		sscanf(e, "%u,%u,%u", &every, &from, &to);
-		s.shotsEvery = every;
-		s.shotsFrom = from;
-		s.shotsTo = to;
+		S().shotsEvery = every;
+		S().shotsFrom = from;
+		S().shotsTo = to;
 		for (const char *semi = strchr(e, ';'); semi; semi = strchr(semi + 1, ';'))
 		{
 			unsigned n = 0, a = 0, b = ~0u;
 			if (sscanf(semi + 1, "%u,%u,%u", &n, &a, &b) >= 1)
-				s.shotRanges.push_back({n, a, b});
+				S().shotRanges.push_back({n, a, b});
 		}
 	}
 	if (const char *e = getenv("GGC_RA3_ORIG_CAMERA"))
-		s.followCamera = e[0] != '0';
-	s.camLog = getenv("GGC_RA3_ORIG_CAMLOG") != nullptr;
+		S().followCamera = e[0] != '0';
+	S().camLog = getenv("GGC_RA3_ORIG_CAMLOG") != nullptr;
 	if (const char *e = getenv("GGC_RA3_ORIG_WATCH"))
 	{
 		for (const char *c = e; *c && *c != ':';)
@@ -809,27 +871,44 @@ Bool load(const char *path, void (*log)(const char *text))
 			const unsigned long id = strtoul(c, &end, 10);
 			if (end == c)
 				break;
-			s.watch.push_back((UnsignedInt)id);
+			S().watch.push_back((UnsignedInt)id);
 			c = *end == ',' ? end + 1 : end;
 		}
 		if (const char *colon = strchr(e, ':'))
-			s.watchEvery = std::max(1u, (UnsignedInt)atoi(colon + 1));
+			S().watchEvery = std::max(1u, (UnsignedInt)atoi(colon + 1));
 	}
-	s.loaded = TRUE;
-	say("%s: %u ids, %u orders (to frame %u), %u camera places%s", path, (unsigned)s.ids.size(), (unsigned)s.orders.size(),
-	    s.orders.empty() ? 0u : s.orders.back().frame, (unsigned)s.cameras.size(), s.shotsEvery || !s.shotRanges.empty() ? ", pictures" : "");
+	S().loaded = TRUE;
+	say("%s: %u ids, %u orders (to frame %u), %u camera places%s", path, (unsigned)S().ids.size(), (unsigned)S().orders.size(),
+	    S().orders.empty() ? 0u : S().orders.back().frame, (unsigned)S().cameras.size(), S().shotsEvery || !S().shotRanges.empty() ? ", pictures" : "");
 	return TRUE;
 }
 
 Bool active()
 {
-	return s.loaded;
+	for (const State &st : g_states)
+		if (st.loaded)
+			return TRUE;
+	return FALSE;
 }
+
+void stepOne(UnsignedInt t);
 
 void step(UnsignedInt t)
 {
-	if (!s.loaded || !TheGameLogic)
-		return;
+	for (g_cur = 0; g_cur < g_states.size(); ++g_cur)
+		if (S().loaded && TheGameLogic)
+		{
+			// (test9) another player's orders go as his messages
+			const Player *p = S().slot == 0 ? nullptr : thePlayer();
+			RA3Commands::setSender(p ? p->getPlayerIndex() : -1);
+			stepOne(t);
+			RA3Commands::setSender(-1);
+		}
+	g_cur = 0;
+}
+
+void stepOne(UnsignedInt t)
+{
 	lookForNew();
 	if (t % (100 * (UnsignedInt)LOGICFRAMES_PER_SECOND) == 0)
 		census(t);
@@ -841,12 +920,12 @@ void step(UnsignedInt t)
 	// GGC_RA3_ORIG_LATE_OLD=1: in its frame, as before (carried out a frame late)
 	static const Bool lateOld = getenv("GGC_RA3_ORIG_LATE_OLD") && getenv("GGC_RA3_ORIG_LATE_OLD")[0] == '1';
 	const UnsignedInt lead = lateOld ? 0 : 1;
-	while (s.next < s.orders.size() && (unsigned long long)s.orders[s.next].frame * fps <= (unsigned long long)(t + lead) * 15)
+	while (S().next < S().orders.size() && (unsigned long long)S().orders[S().next].frame * fps <= (unsigned long long)(t + lead) * 15)
 	{
-		const Order &o = s.orders[s.next++];
+		const Order &o = S().orders[S().next++];
 		std::string note;
 		const Bool ok = carryOut(o, note);
-		++(ok ? s.done : s.missed)[o.words[0]];
+		++(ok ? S().done : S().missed)[o.words[0]];
 		std::string text;
 		for (const std::string &x : o.words)
 			text += (text.empty() ? "" : " ") + x;
@@ -855,10 +934,10 @@ void step(UnsignedInt t)
 	}
 	// (the watched objects: where they are, which way they face, what their AI does; (S3-0) the AI state in its
 	// machine's own numbers: Red Alert 3's, as the original's, for an RA3StateMachine)
-	if (!s.watch.empty() && t % s.watchEvery == 0)
-		for (UnsignedInt id : s.watch)
+	if (!S().watch.empty() && t % S().watchEvery == 0)
+		for (UnsignedInt id : S().watch)
 		{
-			if (s.bound.find(id) == s.bound.end() && s.ids.find(id) == s.ids.end())
+			if (S().bound.find(id) == S().bound.end() && S().ids.find(id) == S().ids.end())
 				continue;
 			const Object *o = resolve(id);
 			if (!o)
@@ -907,19 +986,27 @@ void step(UnsignedInt t)
 		}
 }
 
+void reportOne();
+
 void report()
 {
-	if (!s.loaded)
-		return;
+	for (g_cur = 0; g_cur < g_states.size(); ++g_cur)
+		if (S().loaded)
+			reportOne();
+	g_cur = 0;
+}
+
+void reportOne()
+{
 	std::string done, missed, unknown;
-	for (const auto &kv : s.done)
+	for (const auto &kv : S().done)
 		done += " " + kv.first + " " + std::to_string(kv.second);
-	for (const auto &kv : s.missed)
+	for (const auto &kv : S().missed)
 		missed += " " + kv.first + " " + std::to_string(kv.second);
-	for (const auto &kv : s.unknown)
+	for (const auto &kv : S().unknown)
 		unknown += " " + std::to_string(kv.first);
 	say("orders carried out:%s; left out:%s; %u of %u reached", done.c_str(), missed.empty() ? " none" : missed.c_str(),
-	    (unsigned)s.next, (unsigned)s.orders.size());
+	    (unsigned)S().next, (unsigned)S().orders.size());
 	if (!unknown.empty())
 		say("ids not found:%s", unknown.c_str());
 	census(TheGameLogic ? TheGameLogic->getFrame() : 0);

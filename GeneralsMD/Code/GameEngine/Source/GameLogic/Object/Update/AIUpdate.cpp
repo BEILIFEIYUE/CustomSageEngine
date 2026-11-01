@@ -500,6 +500,20 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 pathfinder (air units just move point to point) it generates the path immediately.  Otherwise the path
 will be processed when we get to the front of the pathfind queue. jba */
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (test9): how long a path asked for within 3 frames of the last one waits. Generals: a second (against
+/// spinning). Red Alert 3's units (RA3StateMachine) only until those 3 frames have passed: in test9.1 the original's
+/// Guardian on GUARD turned back for its guard point as soon as it was 200 out (its VisionRange), ours drove on for
+/// 15 more frames (75 further) because the way back came right after the chase's last path. GGC_RA3_REPATH_WAIT_OLD=1:
+/// a second, as before
+static Int ra3QuickRepathWait(const Object *obj, UnsignedInt pathTimestamp)
+{
+	static const Bool old = getenv("GGC_RA3_REPATH_WAIT_OLD") && getenv("GGC_RA3_REPATH_WAIT_OLD")[0] == '1';
+	if (old || !TheGlobalData->m_ra3Only || !RA3StateMachine::usedFor(obj))
+		return LOGICFRAMES_PER_SECOND;
+	const Int wait = (Int)(pathTimestamp + 3) - (Int)TheGameLogic->getFrame();
+	return wait > 0 ? wait : 1;
+}
+
 void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 {
 
@@ -524,7 +538,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 1 second",
 			//TheGameLogic->getFrame()));
-		setQueueForPathTime(LOGICFRAMES_PER_SECOND);
+		setQueueForPathTime(ra3QuickRepathWait(getObject(), m_pathTimestamp));
 		// See if it has been too soon.
 		// jba intense debug
 		//DEBUG_LOG(("Info - RePathing very quickly %d, %d.", m_pathTimestamp, TheGameLogic->getFrame()));

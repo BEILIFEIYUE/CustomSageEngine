@@ -582,6 +582,8 @@ struct Scenario
 	bool observe = false;                // (R8.2) "observe: on": the local player watches; the players are all computers
 	std::vector<int> teams;              // (R8.4) "teams: 1 2 1 2 ...": the players' teams (none, 0: each alone)
 	std::vector<int> colors;             // (R11) "colors: 3 0 ...": the players' colours (none: 0, 1, 2 ...)
+	std::vector<int> starts;             // (test9) "starts: 1 0 ...": the players' start positions (none: 0, 1, 2 ...)
+	std::map<int, std::string> originals;   // (test9) "original p<k>: <file>": the k-th player's orders (a human then)
 	// (R7.5) "messages: on" (or RA3_SCN_MESSAGES=1): the local player's commands go to the logic as GameMessages
 	// (GameLogic/RA3Commands.h), as the interface sends them, and are carried out a frame later
 	bool messages = false;
@@ -991,6 +993,29 @@ bool loadScenario(const char *path)
 			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
 			if (!v.empty())
 				RA3OriginalReplay::load(v[0].c_str(), nullptr);
+			continue;
+		}
+		// (test9) "original p2: <orders file>": another player's orders from the same replay (two humans); that slot is a
+		// human's (no computer plays it), his orders go as his messages
+		if (head.size() == 2 && head[0] == "original" && head[1].size() > 1 && head[1][0] == 'p')
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			const int k = atoi(head[1].c_str() + 1);
+			if (!v.empty() && k >= 2)
+			{
+				g_scn.originals[k - 1] = v[0];
+				RA3OriginalReplay::loadFor(k - 1, v[0].c_str(), nullptr);
+			}
+			else
+				scn("line %d: original p<k>: <orders file> (k from 2)", n);
+			continue;
+		}
+		// (test9) "starts: 1 0": the players' start positions, in the order of "faction:" (as the original replay's slots)
+		if (head.size() == 1 && head[0] == "starts")
+		{
+			g_scn.starts.clear();
+			for (const std::string &w : splitWords(s.substr(colon + 1)))
+				g_scn.starts.push_back(atoi(w.c_str()));
 			continue;
 		}
 		// (R7.5) "messages: on": the player's commands as GameMessages
@@ -4587,7 +4612,7 @@ void RA3Game::startSkirmish()
 	else
 	{
 		human.setPlayerTemplate(faction(0));
-		human.setStartPos(0);
+		human.setStartPos(g_scn.starts.empty() ? 0 : g_scn.starts[0]);
 		if (!g_scn.colors.empty())
 			human.setColor(g_scn.colors[0]);
 		// (R8.4) "teams:" (1, 2 ...; 0 each alone)
@@ -4608,7 +4633,14 @@ void RA3Game::startSkirmish()
 		ai.setState(SLOT_EASY_AI);
 		ai.setColor(static_cast<size_t>(i - first) < g_scn.colors.size() ? g_scn.colors[i - first] % colors : i % colors);
 		ai.setPlayerTemplate(faction(i - first));
-		ai.setStartPos(i - first);
+		ai.setStartPos(static_cast<size_t>(i - first) < g_scn.starts.size() ? g_scn.starts[i - first] : i - first);
+		// (test9) a player whose orders come from an original replay: a human's slot, no computer plays it
+		if (g_scn.originals.count(i - first))
+		{
+			ai.setState(SLOT_PLAYER, UnicodeString(L"original"));
+			TheSkirmishGameInfo->setSlot(i, ai);
+			continue;
+		}
 		if (static_cast<size_t>(i - first) < g_scn.teams.size())
 			ai.setTeamNumber(g_scn.teams[i - first] - 1);
 		// (R8.2) "ai: ...": Red Alert 3's skirmish AI plays it (the engine's slot state: as the front end makes it)

@@ -1,0 +1,41 @@
+# test9 (2026-11-01, claude/红警3原版录像test9解读.md): what the original's test9.1 and test9.3 showed, as checks.
+#   pk, p2   (test9.3) a Peacekeeper force-fires at its own Peacekeeper 30 in front: the original hurts it and throws it
+#            back about 15 (4 frames in the air, lies 15, gets up for 22), and the next shot, 23 frames later while it
+#            gets up, throws it again. Before: RadiusDamageAffects (ENEMIES) left it alone, centred on the shooter; and
+#            one already down was never thrown again (GGC_RA3_SELFPOS_TARGET_OLD=1, GGC_RA3_SHOCK_RESTUN_OLD=1)
+#   g1, t1   (test9.1) a Guardian on GUARD goes after a Hammer tank that drives away and turns back once it is 200 (its
+#            VisionRange) from its guard point; the original's went about 210 out and was home about 45 frames later.
+#            Before: the way back waited a second (a path asked for within 3 frames of the last: Generals' anti-spin
+#            wait), and it went on another 75 (GGC_RA3_REPATH_WAIT_OLD=1)
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as stances.txt); without
+# graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near pk 30 0 facing 180
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -420 -600 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near g1 140 0 facing 180
+0: t1 stance HOLD_FIRE
+0: pk stance HOLD_FIRE
+0: p2 stance HOLD_FIRE
+# (a command wakes them: they look round at once, as stances.txt)
+3: all stop
+4: measure p2
+4: measure g1
+5: pk forceattack p2
+30: t1 move near t1 500 0
+# the first shot: hurt and thrown
+16: report pk p2
+16: expect p2 health < 150
+16: expect p2 displacement > 8
+# the second, while getting up: thrown again (one throw is about 15)
+45: report p2
+45: expect p2 moved > 25
+# the Guardian: out about 210 and back
+300: report g1 t1
+300: measure g1 report
+300: expect g1 moved > 300
+300: expect g1 moved < 500
+300: expect g1 displacement < 10
+305: quit

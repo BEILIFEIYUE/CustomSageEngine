@@ -1,0 +1,14 @@
+# test9.1 (stances: chasing and coming back, 2026-11-01): a LAN game of two humans on Cabana Republic, both Allies: "vrv"
+# (slot 0, the east) and "111" (slot 1, the west; he recorded the video). The construction yards: 977 vrv's, 978 111's.
+# The ids of 111's (from his selections and the orders naming them): the war factory 985 (put down at f979, his rally
+# points), his five Guardian tanks (queued f1398-1408) 993, 995, 997, 999, 1001: both players' tanks came out by turns
+# (vrv queued his five at f1461-1470), so 111's are the odd ones and vrv's the even ones (vrv only ever uses 994; his
+# attacks name 993, 997 and 999). 111 set 999 to HOLD_POSITION (f2797, f2839) and 997 to HOLD_FIRE (f3351); 993 kept
+# GUARD (the default).
+978 start AlliedConstructionYard
+985 made AlliedWarFactory 1
+993 made AlliedAntiVehicleVehicleTech1 1
+995 made AlliedAntiVehicleVehicleTech1 2
+997 made AlliedAntiVehicleVehicleTech1 3
+999 made AlliedAntiVehicleVehicleTech1 4
+1001 made AlliedAntiVehicleVehicleTech1 5

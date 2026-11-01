@@ -1380,7 +1380,12 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			//DEBUG_LOG(("WeaponTemplate::fireWeaponTemplate: firing weapon immediately!"));
 			if( inflictDamage )
 			{
-				dealDamageInternal(sourceID, damageID, damagePos, bonus, isProjectileDetonation);
+				// (test9) Red Alert 3: centred on the shooter, the object fired at is still the one always reached (a
+				// Peacekeeper force-firing at its own: the original hurts it and throws it down). GGC_RA3_SELFPOS_TARGET_OLD=1:
+				// only RadiusDamageAffects, as before
+				static const Bool selfPosOld = getenv("GGC_RA3_SELFPOS_TARGET_OLD") && getenv("GGC_RA3_SELFPOS_TARGET_OLD")[0] == '1';
+				const ObjectID intendedID = getDamageDealtAtSelfPosition() && TheGlobalData->m_ra3Only && !selfPosOld ? victimID : INVALID_ID;
+				dealDamageInternal(sourceID, damageID, damagePos, bonus, isProjectileDetonation, intendedID);
 			}
 
 			//-extraLogging
@@ -1667,7 +1672,8 @@ void WeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* 
 #endif
 
 //-------------------------------------------------------------------------------------------------
-void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
+void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation,
+	ObjectID intendedID) const
 {
 	if (sourceID == 0)	// must have a source
 		return;
@@ -1684,6 +1690,7 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 	hit.weapon = this;
 	hit.sourceID = sourceID;
 	hit.victimID = victimID;
+	hit.intendedID = intendedID;
 	hit.pos = pos;
 	hit.bonus = &bonus;
 	hit.isProjectileDetonation = isProjectileDetonation;

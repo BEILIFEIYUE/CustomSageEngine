@@ -278,7 +278,8 @@ def parse_camera(data):
         r.u8()
         frame = r.u32()
         flags = r.u8()
-        cam = {'frame': frame, 'flags': flags}
+        # (test9) byte 2 is the player's slot: a LAN replay has every human's camera
+        cam = {'frame': frame, 'flags': flags, 'player': data[2]}
         if flags & 1:
             cam['pos'] = tuple(round(x, 2) for x in struct.unpack_from('<3f', data, r.p))
             r.p += 12

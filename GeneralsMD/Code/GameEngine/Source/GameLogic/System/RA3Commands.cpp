@@ -46,6 +46,7 @@ namespace
 {
 
 void (*g_log)(const char *text) = nullptr;
+Int g_sender = -1;   // (test9) setSender: the player index messages are posted for (-1: the local player)
 
 /// a command not carried out, and why
 void refused(const GameMessage *msg, const char *what, const char *why)
@@ -93,7 +94,10 @@ GameMessage *post(GameMessage::Type type)
 	// (a replay being played back brings the player's commands itself)
 	if (!TheMessageStream || (TheRecorder && TheRecorder->isPlaybackMode()))
 		return nullptr;
-	return TheMessageStream->appendMessage(type);
+	GameMessage *msg = TheMessageStream->appendMessage(type);
+	if (msg && g_sender >= 0)
+		msg->friend_setPlayerIndex(g_sender);
+	return msg;
 }
 
 ObjectID idOf(const Object *o)
@@ -117,6 +121,11 @@ Int upgradeKeyOf(const UpgradeTemplate *u)
 void RA3Commands::setLog(void (*log)(const char *text))
 {
 	g_log = log;
+}
+
+void RA3Commands::setSender(Int playerIndex)
+{
+	g_sender = playerIndex;
 }
 
 //-------------------------------------------------------------------------------------------------

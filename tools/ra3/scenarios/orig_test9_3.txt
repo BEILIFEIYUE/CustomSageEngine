@@ -1,0 +1,17 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md) for test9.3 (2026-11-01; test8b of the recording
+# list in claude/单位底层四线施工计划.md): player 111 alone on Cabana Republic, start position 1 (the east), Allies. A
+# barracks, ten Peacekeepers; Peacekeeper 978 force-fires at its own 979 (f503), 980 (f681) and 981 (f847, f901), each
+# moved next to it first: how far the shotgun's MetaImpact knocks infantry back, how long they lie. His commands from the
+# replay (tools/ra3/ra3orig.py: tools/ra3/ref/test9_3_orders.txt) at their original frames; the ids:
+# tools/ra3/ref/test9_3_ids.txt. Start money 40000. The video (70.1 s, live) starts about 1.9 s before f0.
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RA3_ORIG_SHOTS=<n>,<from>,<to>: pictures (windowed).
+timebase: 15
+messages: on
+faction: Allies
+players: 1
+starts: 1
+# the replay's slot says colour 3 (orange): our 1
+colors: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test9_3_orders.txt
+0: money 40000
+1062: quit

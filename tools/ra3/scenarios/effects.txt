@@ -7,8 +7,8 @@
 # it: 620 south of it is a lake, and since R5.6 what stands on its bottom is under the water); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
 
-# the shotgun: k1 straight ahead at 25 is thrown back and down (DISABLED_PARALYZED) for about 4 s; the next
-# shots do not throw it again (healed, so it lives)
+# the shotgun: k1 straight ahead at 25 is thrown back and down (DISABLED_PARALYZED); the next shot, while it gets up,
+# throws it again, the third no longer reaches it (healed, so it lives)
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
 # the flat grass north of the bay: "start" is this point)
 0: anchor at 1520 1980
@@ -56,17 +56,22 @@ every 20: k1 heal
 # 1.6 s in the air (gravity 64)
 60: expect k1 disabled PARALYZED
 60: expect k1 distance pk > 40
-# (11-01: the next shot throws it again at about logic frame 54 now, not 57: the check that it is up moved from 54 to
-# 52; the change came before this day's switches, which all leave it so)
-104: expect k1 enabled
+# (test9, 11-01: the original throws one lying or getting up again (only STUNNED_FLAILING is forbidden): the second
+# shot, at about logic frame 31 while it gets up, throws it again (to 47 from pk); it lies to about 50 and is up at
+# about 72; the third (logic 54) no longer reaches it. GGC_RA3_SHOCK_RESTUN_OLD=1: up at 52, as before)
+150: expect k1 enabled
 # (R5.7) what it shows meanwhile: flailing in the air (STUNNED_FLAILING), lying (STUNNED), getting up
 # (STUNNED_STANDING_UP), then none of them
 24: expect k1 condition STUNNED_FLAILING
 40: expect k1 condition STUNNED
 40: expect k1 nocondition STUNNED_FLAILING
-80: expect k1 condition STUNNED_STANDING_UP
-80: expect k1 nocondition STUNNED
-108: expect k1 nocondition STUNNED_STANDING_UP
+64: expect k1 condition STUNNED_FLAILING
+64: expect k1 nocondition STUNNED_STANDING_UP
+80: expect k1 condition STUNNED
+80: expect k1 nocondition STUNNED_STANDING_UP
+104: expect k1 condition STUNNED_STANDING_UP
+104: expect k1 nocondition STUNNED
+150: expect k1 nocondition STUNNED_STANDING_UP
 150: report pk k1 na n1 n2
 150: expect n1 dead
 150: expect n2 dead

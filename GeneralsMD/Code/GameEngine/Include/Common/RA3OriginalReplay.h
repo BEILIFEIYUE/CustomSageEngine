@@ -36,6 +36,9 @@ namespace RA3OriginalReplay
 
 /// reads the orders file; FALSE (and why, to log) if it cannot be read
 Bool load(const char *path, void (*log)(const char *text));
+/// (test9) another player's orders (an original replay of two humans): those of the scenario's slot (1: the second
+/// player, "player1"), sent as his messages
+Bool loadFor(Int slot, const char *path, void (*log)(const char *text));
 /// whether orders are loaded
 Bool active();
 /// at the logic frame t (counted from the scenario's start): the orders of that frame
