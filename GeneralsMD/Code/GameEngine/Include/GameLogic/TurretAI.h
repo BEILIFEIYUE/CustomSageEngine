@@ -30,6 +30,8 @@
 
 #include "Common/StateMachine.h"
 #include "Common/GameMemory.h"
+#include "Common/AsciiString.h"
+#include <vector>
 
 const Real DEFAULT_TURN_RATE = 0.01f;
 const Real DEFAULT_PITCH_RATE = 0.01f;
@@ -235,6 +237,14 @@ public:
 	Bool						m_initiallyDisabled;		///< manually controlled and disabled.
 	Bool						m_firesWhileTurning;    ///< so the firing state does not instantly expire the turning state
 	Bool						m_isAllowsPitch;				///< This type of turret can pitch up and down as well as spin
+	// OpenCNC (S3-2, Red Alert 3's TurretAIData; IDA round 11 11.9, round 13 13.6)
+	Real						m_ra3IdleTurnRate = 0.5f;	///< IdleTurnRateModifier: idle scan, recenter (0.5 as Zero Hour's)
+	Real						m_ra3DeflectionCW = 0.0f;		///< MaxDeflectionClockwise (radians): when m_ra3Deflects
+	Real						m_ra3DeflectionACW = 0.0f;	///< MaxDeflectionAntiClockwise
+	Bool						m_ra3Deflects = FALSE;			///< its turn range is limited about its natural angle
+	Bool						m_ra3RecenterOutOfRange = TRUE;	///< RecenterWhenOutOfTurnRange: a target out of range: back to the natural angle
+	std::vector<AsciiString>	m_ra3InvalidIdleScanStatus;	///< InvalidIdleScanObjectStatus (Red Alert 3's statuses, RA3WeaponStatuses): no idle scan while one is on (the busy branch)
+	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 
 	TurretAIData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -281,6 +291,8 @@ public:
 	UnsignedInt getMinIdleScanInterval() const { return m_data->m_minIdleScanInterval;	}
 	UnsignedInt getMaxIdleScanInterval() const { return m_data->m_maxIdleScanInterval;	}
 	UnsignedInt getRecenterTime() const { return m_data->m_recenterTime;	}
+	Real getIdleTurnRateModifier() const { return m_data->m_ra3IdleTurnRate; }	///< (S3-2) 0.5 but Red Alert 3's IdleTurnRateModifier
+	Bool isRA3IdleScanBlocked() const;	///< (S3-2) it has an InvalidIdleScanObjectStatus (the original's busy branch)
 	Object* getOwner() { return m_owner; }
 	const Object* getOwner() const { return m_owner; }
 

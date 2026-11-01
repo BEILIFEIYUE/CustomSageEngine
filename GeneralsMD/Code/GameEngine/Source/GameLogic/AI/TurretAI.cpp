@@ -44,6 +44,7 @@
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 const UnsignedInt WAIT_INDEFINITELY = 0xffffffff;
 
@@ -241,6 +242,17 @@ void TurretAIData::parseTurretSweepSpeed(INI* ini, void *instance, void * /*stor
 }
 
 //----------------------------------------------------------------------------------------------------------
+/** OpenCNC (S3-2): "RA3MaxDeflection = <clockwise> <anticlockwise>" (degrees): how far it turns either way from its
+	natural angle */
+void TurretAIData::parseRA3Deflection(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	TurretAIData* self = (TurretAIData*)instance;
+	self->m_ra3DeflectionCW = INI::scanReal(ini->getNextToken()) * PI / 180.0f;
+	self->m_ra3DeflectionACW = INI::scanReal(ini->getNextToken()) * PI / 180.0f;
+	self->m_ra3Deflects = TRUE;
+}
+
+//----------------------------------------------------------------------------------------------------------
 void TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 {
 	static const FieldParse dataFieldParse[] =
@@ -266,6 +278,10 @@ void TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RecenterTime",						INI::parseDurationUnsignedInt,				nullptr, offsetof( TurretAIData, m_recenterTime ) },
 		{ "InitiallyDisabled",			INI::parseBool,												nullptr, offsetof( TurretAIData, m_initiallyDisabled ) },
 		{ "FiresWhileTurning",			INI::parseBool,												nullptr, offsetof( TurretAIData, m_firesWhileTurning ) },
+		{ "RA3IdleTurnRateModifier",	INI::parseReal,											nullptr, offsetof( TurretAIData, m_ra3IdleTurnRate ) },
+		{ "RA3MaxDeflection",				TurretAIData::parseRA3Deflection,			nullptr, 0 },
+		{ "RA3RecenterWhenOutOfTurnRange", INI::parseBool,									nullptr, offsetof( TurretAIData, m_ra3RecenterOutOfRange ) },
+		{ "RA3InvalidIdleScanStatus",	INI::parseAsciiStringVectorAppend,		nullptr, offsetof( TurretAIData, m_ra3InvalidIdleScanStatus ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -404,9 +420,56 @@ void TurretAI::ra3NotePermitted()
 }
 
 //----------------------------------------------------------------------------------------------------------
+Bool TurretAI::isRA3IdleScanBlocked() const
+{
+	for (const AsciiString &st : m_data->m_ra3InvalidIdleScanStatus)
+		if (RA3WeaponStatuses::isOn(getOwner(), st.str()))
+			return TRUE;
+	return FALSE;
+}
+
+//----------------------------------------------------------------------------------------------------------
 Bool TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh)
 {
 	desiredAngle = normalizeAngle(desiredAngle);
+
+	// OpenCNC (S3-2, Red Alert 3's MaxDeflection*): it turns only within its range about its natural angle, never through
+	// the rest (the long way round when need be); a goal out of range: the nearest end, or its natural angle when it
+	// recenters out of range (RecenterWhenOutOfTurnRange). Aligned only on the goal itself.
+	if (m_data->m_ra3Deflects)
+	{
+		const Real natural = getNaturalTurretAngle();
+		const Real lo = -m_data->m_ra3DeflectionCW, hi = m_data->m_ra3DeflectionACW;
+		Real cur = normalizeAngle(m_angle - natural);
+		if (cur < lo) cur = lo;
+		if (cur > hi) cur = hi;
+		Real goal = normalizeAngle(desiredAngle - natural);
+		if (goal < lo || goal > hi)
+		{
+			if (m_data->m_ra3RecenterOutOfRange)
+				goal = 0.0f;
+			else
+				goal = (goal < lo) ? lo : hi;
+		}
+		const Real origAngle = m_angle;
+		const Real turnRate = getTurnRate() * rateModifier;
+		const Real diff = goal - cur;
+		if (fabs(diff) < turnRate)
+		{
+			cur = goal;
+			getOwner()->clearModelConditionState(MODELCONDITION_TURRET_ROTATE);
+		}
+		else
+		{
+			cur += diff > 0 ? turnRate : -turnRate;
+			getOwner()->setModelConditionState(MODELCONDITION_TURRET_ROTATE);
+			m_playRotSound = true;
+		}
+		m_angle = normalizeAngle(natural + cur);
+		if( m_angle != origAngle )
+			getOwner()->reactToTurretChange( m_whichTurret, origAngle, m_pitch );
+		return fabs(normalizeAngle(m_angle - desiredAngle)) <= relThresh;
+	}
 
 	// rotate turret back to zero angle
 	Real origAngle = getTurretAngle();
@@ -1253,8 +1316,8 @@ StateReturnType TurretAIRecenterTurretState::update()
 
 
 	TurretAI* turret = getTurretAI();
-	Bool angleAligned = turret->friend_turnTowardsAngle(turret->getNaturalTurretAngle(), 0.5f, 0.0f);
-	Bool pitchAligned = turret->friend_turnTowardsPitch(turret->getNaturalTurretPitch(), 0.5f);
+	Bool angleAligned = turret->friend_turnTowardsAngle(turret->getNaturalTurretAngle(), turret->getIdleTurnRateModifier(), 0.0f);
+	Bool pitchAligned = turret->friend_turnTowardsPitch(turret->getNaturalTurretPitch(), turret->getIdleTurnRateModifier());
 
 	if( angleAligned && pitchAligned )
 		return STATE_SUCCESS;
@@ -1386,6 +1449,14 @@ StateReturnType TurretAIIdleScanState::onEnter()
 	if (minA == 0.0f && maxA == 0.0f)
 		return STATE_SUCCESS;
 
+	// OpenCNC (S3-2, IDA round 13 13.6.5): with an InvalidIdleScanObjectStatus (the Hammer's leech beam on) the original's
+	// busy branch recenters instead of scanning
+	if (getTurretAI()->isRA3IdleScanBlocked())
+	{
+		m_desiredAngle = 0.0f;
+		return STATE_CONTINUE;
+	}
+
 	m_desiredAngle = minA + GameLogicRandomValueReal(0, maxA - minA);
 	if (GameLogicRandomValue( 0, 1 ) == 0)
 		m_desiredAngle = -m_desiredAngle;
@@ -1405,8 +1476,8 @@ StateReturnType TurretAIIdleScanState::update()
   if( getMachineOwner()->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION))
     return STATE_CONTINUE;//ML so that under-construction base-defenses do not idle-scan while under construction
 
-	Bool angleAligned = getTurretAI()->friend_turnTowardsAngle(getTurretAI()->getNaturalTurretAngle() + m_desiredAngle, 0.5f, 0.0f);
-	Bool pitchAligned = getTurretAI()->friend_turnTowardsPitch(getTurretAI()->getNaturalTurretPitch(), 0.5f);
+	Bool angleAligned = getTurretAI()->friend_turnTowardsAngle(getTurretAI()->getNaturalTurretAngle() + m_desiredAngle, getTurretAI()->getIdleTurnRateModifier(), 0.0f);
+	Bool pitchAligned = getTurretAI()->friend_turnTowardsPitch(getTurretAI()->getNaturalTurretPitch(), getTurretAI()->getIdleTurnRateModifier());
 
 	if( angleAligned && pitchAligned )
 		return STATE_SUCCESS;

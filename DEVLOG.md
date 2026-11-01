@@ -128,6 +128,21 @@
 
 ## 2026-11-01
 
+### S3-2（第三步）：炮塔照原版的数据空闲扫描、回中，转动范围，机体忙时不扫描（改红警 3 结果，基线重录）
+- **依据**：IDA 第十一轮 11.9、第十三轮 13.6（炮塔正常的一组 0 Idle → 1 Scan → 5 Hold（2 秒）→ 4 Recenter → 0；空闲扫描、回中按 `IdleTurnRateModifier` 转，攻击瞄准用全速；机体忙的一组 6–10 只在 `InvalidIdleScanObjectStatus` 命中时用）。
+- **以前**：导入器只给炮塔写了转速和俯仰，红警 3 的炮塔从不空闲扫描（将军的默认间隔是 9999999 帧），回中按将军写死的半速，没有转动范围。
+- **修改**：
+  - 导入器（`SageObjectImport.cpp`，炮塔块）：`MinIdleScanTime` / `MaxIdleScanTime` → 将军的 `MinIdleScanInterval` / `MaxIdleScanInterval`，`MinIdleScanAngle` / `MaxIdleScanAngle` 照写；`IdleTurnRateModifier` → `RA3IdleTurnRateModifier`；`NaturalTurretAngle`；`MaxDeflectionClockwise` / `AntiClockwise`（小于 180° 时）→ `RA3MaxDeflection`；`RecenterWhenOutOfTurnRange` 为假时写出；`InvalidIdleScanObjectStatus` → `RA3InvalidIdleScanStatus`（红警 3 自己的状态，`RA3WeaponStatuses`）。
+  - `TurretAI`：空闲扫描、回中的转速用 `getIdleTurnRateModifier()`（默认 0.5，和将军写死的值相同，所以将军不变）。
+  - 转动范围：`friend_turnTowardsAngle` 只在自然角两边的范围里转，不穿过范围外（需要时绕远路）；目标在范围外时，回中（`RecenterWhenOutOfTurnRange`）或停在范围边上，不算对准（车身照第十三轮会转过去）。
+  - 机体忙（锤子坦克吸取光束打开的 `SWITCHED_WEAPONS`、天启鱼叉的 `GENERIC_TOGGLE_STATE`）时，扫描改成转回中间。
+  - `GGC_RA3_TURRETDATA_OLD=1`：导入器只写转速和俯仰，回到以前。
+- **结果**：
+  - test8 的 V1：锤子坦克停下后 f2049 开始扫描，每帧 12°（24° × 50%）转到 59.6°，停 2 秒（30 帧），再回中。
+  - 六个有炮塔的单位（多功能步兵车 ±20°、镰刀、雅典娜 ±120°、鬼王 ±65°、锤子、天启）单位测量全部一致；锤子 `rof` 的节奏不变（间隔 12–18 帧）。
+- **验证**：test1 100、6v6 180、6v6m2 181 个检查点不变；红警 3 旧基线设开关时 271 个不变，不设时从 601 帧起不同；基线重录两次一致后替换，旧的留作 `ocn_ra3_ai12_m2_s32upre.rep`。13 个快速场景的期望通过数都和以前一样。
+- **没做**：多炮塔单位（例如镰刀的三个炮塔）导入时只建第一个炮塔，自然角也只取第一个；机体忙一组里 AimWhenBusy、Busy 的细节（现在只是不扫描）。
+
 ### S3-2（第二步）：武器的四段时间各自取整、各自随机，`PreAttackType` 照原版（改红警 3 结果，基线重录）
 - **依据**：IDA 第十一轮 11.5（`claude/红警3IDA第十一轮结果.md`）。原版武器状态机：Ready → PreFire（前摇）→ Fire（进入当帧发射，然后停 FiringDuration）→ 弹夹没空且仍允许开火进 CoolDown，空了进 OutOfAmmo → Reload → Ready。CoolDown 到时按 `PreAttackType` 回 PreFire（再前摇）或直接 Fire。每段时间的最小、最大值各自按"单精度乘 15 再向上取整"换成原版的帧，每次在其中取一个随机整数，除以射速后截断。
 - **以前**：导入器把几段合成将军的两个字段（`DelayBetweenShots` = FiringDuration + CoolDown + 每发的前摇，`ClipReloadTime` = FiringDuration + 换弹 + 每弹夹的前摇），每段的取整和原版相同，但随机数只抽一次；前摇一律改成 `PER_ATTACK`（每次攻击一次）。

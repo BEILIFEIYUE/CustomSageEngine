@@ -6946,6 +6946,35 @@ std::string Importer::object(const Asset &go)
 			{
 				turret = "    Turret\n";
 				turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
+				// (S3-2, IDA round 11 11.9, round 13 13.6) Red Alert 3's turret when idle: Idle waits MinIdleScanTime to
+				// MaxIdleScanTime, Scan turns up to MaxIdleScanAngle either side of its natural angle, Hold 2 s, Recenter; idle
+				// turning at IdleTurnRateModifier of its rate (attack aiming at the full rate); its natural angle and turn range
+				// (MaxDeflectionClockwise / AntiClockwise, RecenterWhenOutOfTurnRange); with an InvalidIdleScanObjectStatus (the
+				// busy branch) no idle scan. GGC_RA3_TURRETDATA_OLD=1: only the turn rate and pitch, as before
+				static const bool turretDataOld = getenv("GGC_RA3_TURRETDATA_OLD") && getenv("GGC_RA3_TURRETDATA_OLD")[0] == '1';
+				if (!turretDataOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+				{
+					const float scanTime = ts.getFloat("MaxIdleScanTime"), scanAngle = ts.getFloat("MaxIdleScanAngle");
+					if (scanTime > 0 || scanAngle > 0)
+					{
+						turret += "      MinIdleScanInterval = " + num(roundf(ts.getFloat("MinIdleScanTime") * 1000)) + "\n";
+						turret += "      MaxIdleScanInterval = " + num(roundf(scanTime * 1000)) + "\n";
+						turret += "      MinIdleScanAngle = " + num(ts.getFloat("MinIdleScanAngle")) + "\n";
+						turret += "      MaxIdleScanAngle = " + num(scanAngle) + "\n";
+					}
+					turret += "      RA3IdleTurnRateModifier = " + num(ts.getFloat("IdleTurnRateModifier", 0.5f)) + "\n";
+					const float natural = ts.getFloat("NaturalTurretAngle");
+					if (natural != 0)
+						turret += "      NaturalTurretAngle = " + num(natural * 180.0f / kPi) + "\n";
+					const float cw = ts.getFloat("MaxDeflectionClockwise", kPi), acw = ts.getFloat("MaxDeflectionAntiClockwise", kPi);
+					if (cw < kPi - 1e-4f || acw < kPi - 1e-4f)
+						turret += "      RA3MaxDeflection = " + num(cw * 180.0f / kPi) + " " + num(acw * 180.0f / kPi) + "\n";
+					if (!ts.getBool("RecenterWhenOutOfTurnRange", true))
+						turret += "      RA3RecenterWhenOutOfTurnRange = No\n";
+					const std::string busy = flagNames(ts.getFlags("InvalidIdleScanObjectStatus", ObjectStatusWords), ObjectStatusNames);
+					if (!busy.empty())
+						turret += "      RA3InvalidIdleScanStatus = " + busy + "\n";
+				}
 				if (ts.getBool("AllowsPitch"))
 				{
 					turret += "      AllowsPitch = Yes\n";
