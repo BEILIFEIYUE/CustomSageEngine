@@ -586,6 +586,9 @@ public:
 	/// off with its next command, or when it gets there (not saved: Red Alert 3 mode has no saved games yet)
 	void setRA3ReverseMove(Bool on) { m_ra3ReverseMove = on; }
 	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }
+	/// OpenCNC (Red Alert 3, S3): once there (idle again), turn to this angle (radians): the move dragged to face
+	/// (MSG_RA3_MOVE_FACING, the original's command 2C). Off with its next command (not saved, as the reverse move)
+	void setRA3FinalFacing(Real angle) { m_ra3FinalFacing = angle; m_ra3HasFinalFacing = TRUE; }
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;
@@ -831,6 +834,8 @@ private:
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Int					m_ra3Stance;								///< OpenCNC (Red Alert 3): RA3Stance (saved by RA3StancesBehavior)
 	Bool				m_ra3ReverseMove;						///< OpenCNC (Red Alert 3, R11.3): see isRA3ReverseMove
+	Bool				m_ra3HasFinalFacing;				///< OpenCNC (Red Alert 3, S3): see setRA3FinalFacing
+	Real				m_ra3FinalFacing;
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

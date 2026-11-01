@@ -44,6 +44,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Weapon.h"
 
+#include <cstring>
 #include <algorithm>
 #include <cctype>
 #include <cstdarg>
@@ -444,7 +445,12 @@ Bool carryOut(const Order &order, std::string &note)
 				objs[0]->getTemplate()->getName().str(), (unsigned)objs[0]->getID());
 			note = buf;
 		}
-		if (v == "move")
+		// (S3) a move dragged to face (command 2C): the units turn to it once there. GGC_RA3_ORIG_FACING_OLD=1: a plain
+		// move, as before
+		static const Bool facingOld = getenv("GGC_RA3_ORIG_FACING_OLD") && getenv("GGC_RA3_ORIG_FACING_OLD")[0] == '1';
+		if (v == "move" && w.size() >= 6 && w[4] == "facing" && !facingOld)
+			RA3Commands::postMoveFacing(p, (Real)atof(w[5].c_str()));
+		else if (v == "move")
 			RA3Commands::postMoveTo(p);
 		else if (v == "waypoint")
 			RA3Commands::postAddWaypoint(p);	// (test8) the waypoint key: after the others
@@ -865,12 +871,27 @@ void step(UnsignedInt t)
 						conditions.concat(" ");
 					}
 			}
+			// (S3-2 preparation, the S1 design: before the weapon state machine) the turret's heading in the world, the
+			// victim's bearing, the frames until the weapon may fire again
+			Real turretRot = 0, turretPitch = 0;
+			const Bool hasTurret = ai && ai->getTurretRotAndPitch(TURRET_MAIN, &turretRot, &turretPitch);
+			char aim[96] = "";
+			if (hasTurret)
+				snprintf(aim, sizeof(aim), ", turret %.1f", (o->getOrientation() + turretRot) * 180.0f / PI);
+			if (victim)
+				snprintf(aim + strlen(aim), sizeof(aim) - strlen(aim), ", victim at %.1f",
+				         atan2f(victim->getPosition()->y - p->y, victim->getPosition()->x - p->x) * 180.0f / PI);
+			if (weapon)
+			{
+				const Int wait = (Int)weapon->getPossibleNextShotFrame() - (Int)TheGameLogic->getFrame();
+				snprintf(aim + strlen(aim), sizeof(aim) - strlen(aim), ", next shot %d", wait > 0 ? wait : 0);
+			}
 			say("watch %u (%u) %s %u: at %.1f %.1f %.1f (%.1f up) facing %.1f, AI state %d%s, goal %.1f %.1f, weapon %s status %d ammo %u, "
-			    "victim %u, health %.0f%s, conditions %s", id, t, o->getTemplate()->getName().str(), (unsigned)o->getID(), p->x, p->y, p->z,
+			    "victim %u%s, health %.0f%s, conditions %s", id, t, o->getTemplate()->getName().str(), (unsigned)o->getID(), p->x, p->y, p->z,
 			    o->getHeightAboveTerrain(), o->getOrientation() * 180.0f / PI, ai ? (Int)ai->getMachineStateID() : -1,
 			    ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f, goal ? goal->y : 0.0f,
 			    weapon ? weapon->getName().str() : "-", weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u,
-			    victim ? (unsigned)victim->getID() : 0u, body ? body->getHealth() : 0.0f, o->isDisabled() ? " disabled" : "",
+			    victim ? (unsigned)victim->getID() : 0u, aim, body ? body->getHealth() : 0.0f, o->isDisabled() ? " disabled" : "",
 			    conditions.str());
 		}
 }

@@ -88,6 +88,7 @@ Bool isOrder(GameMessage::Type type)
 	switch (type)
 	{
 		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_RA3_MOVE_FACING:
 		case GameMessage::MSG_DO_ATTACKMOVETO:
 		case GameMessage::MSG_DO_FORCEMOVETO:
 		case GameMessage::MSG_RA3_REVERSE_MOVE:

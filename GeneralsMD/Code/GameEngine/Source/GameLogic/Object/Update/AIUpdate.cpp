@@ -271,6 +271,8 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_allowedToChase = FALSE;
 	m_ra3Stance = RA3_STANCE_GUARD;
 	m_ra3ReverseMove = FALSE;
+	m_ra3HasFinalFacing = FALSE;
+	m_ra3FinalFacing = 0;
 	m_nextMoodCheckTime = 0;
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
@@ -1153,6 +1155,18 @@ UpdateSleepTime AIUpdateInterface::update()
 		}
 		m_movementComplete = FALSE;
 		ignoreObstacle(nullptr);
+	}
+
+	// OpenCNC (Red Alert 3, S3): there after a move dragged to face: it turns to the facing (before the order chain:
+	// the order is done when the turn is)
+	if (m_ra3HasFinalFacing && isIdle() && !getObject()->isEffectivelyDead())
+	{
+		m_ra3HasFinalFacing = FALSE;
+		Coord3D toward = *getObject()->getPosition();
+		toward.x += 100.0f * Cos(m_ra3FinalFacing);
+		toward.y += 100.0f * Sin(m_ra3FinalFacing);
+		aiFacePosition(&toward, getLastCommandSource());
+		subMachineSleep = UPDATE_SLEEP_NONE;
 	}
 
 	// OpenCNC (S3-1): the order chain again, after the machine (an object with a chain does not sleep)
@@ -2812,8 +2826,10 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 
 	if (!isAllowedToRespondToAiCommands(parms))
 		return;
-	// OpenCNC (Red Alert 3, R11.3): a new command ends a reverse move (its order sets it again after the move)
+	// OpenCNC (Red Alert 3, R11.3): a new command ends a reverse move (its order sets it again after the move), and
+	// (S3) the turn to a facing once there
 	m_ra3ReverseMove = FALSE;
+	m_ra3HasFinalFacing = FALSE;
 
 #ifdef ALLOW_SURRENDER
 	// surrendered items have very limited options, and only via AI cmds

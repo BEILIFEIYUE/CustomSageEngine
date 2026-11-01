@@ -527,6 +527,15 @@ void RA3Commands::postAddWaypoint(const Coord3D &where)
 		m->appendLocationArgument(where);
 }
 
+void RA3Commands::postMoveFacing(const Coord3D &where, Real angle)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_MOVE_FACING))
+	{
+		m->appendLocationArgument(where);
+		m->appendRealArgument(angle);
+	}
+}
+
 void RA3Commands::postOrderMode(Int mode)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_ORDER_MODE))

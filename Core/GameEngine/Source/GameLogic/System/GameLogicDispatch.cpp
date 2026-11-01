@@ -613,6 +613,35 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			onAddWaypoint(msg, currentlySelectedGroup);
 			break;
 		}
+		// OpenCNC (Red Alert 3, S3): a move dragged to face (the original's command 2C): as MSG_DO_MOVETO, then each unit
+		// turns to the angle once there (AIUpdateInterface::setRA3FinalFacing). A unit whose locomotor can drive backwards
+		// (CanReverseMove) and whose way there is more than 90 degrees from the facing drives there backwards, so it gets
+		// there facing about the right way (test8 f6574: the original's Hammer backs east, its gun to the west, then
+		// drives on at once; the rule is a guess from the video, to ask the original). GGC_RA3_FACING_REVERSE_OLD=1: no
+		// backing. The original also lays the group out across the facing; not yet (the group keeps its formation)
+		case GameMessage::MSG_RA3_MOVE_FACING:
+		{
+			onDoMoveto(msg, currentlySelectedGroup);
+			if( currentlySelectedGroup && msg->getArgumentCount() > 1 )
+			{
+				static const Bool reverseOld = getenv("GGC_RA3_FACING_REVERSE_OLD") && getenv("GGC_RA3_FACING_REVERSE_OLD")[0] == '1';
+				const Coord3D dest = msg->getArgument( 0 )->location;
+				const Real angle = msg->getArgument( 1 )->real;
+				std::vector<ObjectID> backing;
+				const VecObjectID &ids = currentlySelectedGroup->getAllIDs();
+				for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
+					if (Object *obj = findObjectByID(*it))
+						if (AIUpdateInterface *ai = obj->getAI())
+						{
+							ai->setRA3FinalFacing(angle);
+							const Real dx = dest.x - obj->getPosition()->x, dy = dest.y - obj->getPosition()->y;
+							if (!reverseOld && dx * Cos(angle) + dy * Sin(angle) < 0)
+								backing.push_back(*it);
+						}
+				RA3Commands::startReverseMoves( backing );
+			}
+			break;
+		}
 		case GameMessage::MSG_DO_GUARD_POSITION:
 		{
 			onDoGuardPosition(msg, currentlySelectedGroup);
