@@ -34,6 +34,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/RA3OrderChain.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -76,6 +77,8 @@ Int g_step = 0;
 std::vector<Running> g_running;
 std::set<const GameMessage *> g_mine;			// the orders this module gave (this frame's)
 Bool g_attached = FALSE;
+Bool g_queue = FALSE;		///< (S3-1) the queue mode (the waypoint mode) is on
+Int g_sentMode = 0;			///< (S3-1) the order mode last sent
 AsciiString g_orderSound;
 Bool g_soundLooked = FALSE;
 
@@ -225,12 +228,40 @@ void keep(const GameMessage *msg, const std::vector<ObjectID> &units)
 	}
 }
 
+/// (S3-1) the local player's chains (the logic's)
+void localChains(std::vector<RA3OrderChain::ChainView> &out)
+{
+	out.clear();
+	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (me && TheGameLogic)
+		RA3OrderChain::chainsOf(me->getPlayerIndex(), out);
+}
+
+/// (S3-1) the order mode the interface is in sent to the logic (when it changed): planning 2, queue 1, else 0; 3: the
+/// plan dropped
+void sendMode(Int mode)
+{
+	if (!TheMessageStream || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInReplayGame())
+		return;
+	if (mode == g_sentMode && mode != 3)
+		return;
+	GameMessage *m = TheMessageStream->appendMessage(GameMessage::MSG_RA3_ORDER_MODE);
+	m->appendIntegerArgument(mode);
+	g_sentMode = mode == 3 ? 0 : mode;
+	say("%sorder mode %d sent", "", mode);
+}
+
+void sendCurrentMode()
+{
+	sendMode(g_planning ? 2 : g_queue ? 1 : 0);
+}
+
 class PlanTranslator : public GameMessageTranslator
 {
 public:
 	virtual GameMessageDisposition translateGameMessage(const GameMessage *msg) override
 	{
-		if (!TheGlobalData || !TheGlobalData->m_ra3Only)
+		if (!TheGlobalData || !TheGlobalData->m_ra3Only || RA3Plan::chainMode())
 			return KEEP_MESSAGE;
 		if (g_mine.erase(msg))
 			return KEEP_MESSAGE;
@@ -366,11 +397,38 @@ Bool planning()
 	return g_planning;
 }
 
+Bool chainMode()
+{
+	static const Bool old = (getenv("GGC_RA3_PLAN_UI_OLD") && getenv("GGC_RA3_PLAN_UI_OLD")[0] == '1') ||
+	                        (getenv("GGC_RA3_ORDERCHAIN_OLD") && getenv("GGC_RA3_ORDERCHAIN_OLD")[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && !old;
+}
+
+Bool setQueue(Bool on)
+{
+	if (!chainMode())
+		return FALSE;
+	g_queue = on;
+	sendCurrentMode();
+	return TRUE;
+}
+
+Bool queueing()
+{
+	return chainMode() && g_queue;
+}
+
 void setPlanning(Bool on)
 {
 	if (on == g_planning)
 		return;
 	g_planning = on;
+	if (chainMode())
+	{
+		say("%splanning mode %d", "", on ? 1 : 0);
+		sendCurrentMode();
+		return;
+	}
 	if (on)
 	{
 		// (a plan being carried out: the new steps come after it; its units' kept steps stay)
@@ -390,18 +448,42 @@ void setPlanning(Bool on)
 
 void cancel()
 {
+	if (chainMode())
+	{
+		g_planning = FALSE;
+		sendMode(3);
+		sendCurrentMode();
+		return;
+	}
 	g_planning = FALSE;
 	finish();
 }
 
 Bool executing()
 {
+	if (chainMode())
+	{
+		std::vector<RA3OrderChain::ChainView> chains;
+		localChains(chains);
+		for (const RA3OrderChain::ChainView &c : chains)
+			if (c.active > 0)
+				return TRUE;
+		return FALSE;
+	}
 	return g_executing;
 }
 
 Int stepCount()
 {
 	size_t n = 0;
+	if (chainMode())
+	{
+		std::vector<RA3OrderChain::ChainView> chains;
+		localChains(chains);
+		for (const RA3OrderChain::ChainView &c : chains)
+			n = (size_t)c.orders > n ? (size_t)c.orders : n;
+		return static_cast<Int>(n);
+	}
 	for (const auto &p : g_plan)
 		n = p.second.size() > n ? p.second.size() : n;
 	return static_cast<Int>(n);
@@ -409,11 +491,19 @@ Int stepCount()
 
 Int currentStep()
 {
+	if (chainMode())
+		return 0;	// (no step common to the units: each goes on by itself)
 	return g_executing ? g_step : 0;
 }
 
 Int unitCount()
 {
+	if (chainMode())
+	{
+		std::vector<RA3OrderChain::ChainView> chains;
+		localChains(chains);
+		return static_cast<Int>(chains.size());
+	}
 	return static_cast<Int>(g_plan.size());
 }
 
@@ -422,6 +512,23 @@ void lines(std::vector<std::vector<Coord3D> > &out)
 	out.clear();
 	if (!TheGameLogic)
 		return;
+	if (chainMode())
+	{
+		// (S3-1) each unit with orders kept: from it through their places
+		std::vector<RA3OrderChain::ChainView> chains;
+		localChains(chains);
+		for (const RA3OrderChain::ChainView &c : chains)
+		{
+			const Object *u = TheGameLogic->findObjectByID(c.id);
+			if (!u || c.places.empty())
+				continue;
+			std::vector<Coord3D> line;
+			line.push_back(*u->getPosition());
+			line.insert(line.end(), c.places.begin(), c.places.end());
+			out.push_back(line);
+		}
+		return;
+	}
 	const Int from = g_executing ? (g_step > 0 ? g_step : 1) : 1;
 	for (const auto &p : g_plan)
 	{
@@ -483,6 +590,8 @@ void update()
 void reset()
 {
 	g_planning = FALSE;
+	g_queue = FALSE;
+	g_sentMode = 0;
 	finish();
 	g_mine.clear();
 }

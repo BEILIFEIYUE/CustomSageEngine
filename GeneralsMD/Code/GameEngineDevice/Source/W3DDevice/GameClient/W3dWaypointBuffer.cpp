@@ -599,8 +599,9 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 	}
 
 	// OpenCNC (R11.3): Red Alert 3's planning mode: each planned unit's line, from it through its steps' places
-	// (GameClient/RA3Plan.h), in light yellow dashes (how the original draws a plan has not been checked)
-	if( TheGlobalData->m_ra3Only && ( RA3Plan::planning() || RA3Plan::executing() ) )
+	// (GameClient/RA3Plan.h), in light yellow dashes (how the original draws a plan has not been checked). (S3-1) The
+	// orders kept in the logic's chains, planned or queued, whenever there are any
+	if( TheGlobalData->m_ra3Only && ( RA3Plan::planning() || RA3Plan::executing() || RA3Plan::chainMode() ) )
 	{
 		std::vector<std::vector<Coord3D> > lines;
 		RA3Plan::lines( lines );

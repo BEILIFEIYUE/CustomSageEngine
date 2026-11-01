@@ -3045,7 +3045,11 @@ int gCommandMode(lua_State *L)
 		if (!strcmp(name, "forceAttack"))
 			TheInGameUI->setForceAttackMode(on);
 		else if (!strcmp(name, "waypoint"))
-			TheInGameUI->setWaypointMode(on);
+		{
+			// (S3-1) Red Alert 3's waypoint mode is its queue mode (the order chain); the old way: Generals' waypoints
+			if (!RA3Plan::setQueue(on))
+				TheInGameUI->setWaypointMode(on);
+		}
 		else if (!strcmp(name, "forceMove"))
 			TheInGameUI->setForceMoveMode(on);
 		else
@@ -3053,7 +3057,7 @@ int gCommandMode(lua_State *L)
 	}
 	lua_createtable(L, 0, 3);
 	setBool(L, "forceAttack", TheInGameUI->isInForceAttackMode() != FALSE);
-	setBool(L, "waypoint", TheInGameUI->isInWaypointMode() != FALSE);
+	setBool(L, "waypoint", (RA3Plan::chainMode() ? RA3Plan::queueing() : TheInGameUI->isInWaypointMode()) != FALSE);
 	setBool(L, "forceMove", TheInGameUI->isInForceMoveToMode() != FALSE);
 	return 1;
 }

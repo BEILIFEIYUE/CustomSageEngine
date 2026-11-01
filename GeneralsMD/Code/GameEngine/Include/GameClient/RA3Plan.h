@@ -34,6 +34,13 @@
 // That the units wait for each other at each step is how the planning mode of Command & Conquer 3 and Red Alert 3 is
 // described; how the original decides that a step is done has not been checked.
 // Only the interface uses it; the logic sees the orders it gives (the replays have them, not the plan).
+//
+// (S3-1, 11-01: so above only with GGC_RA3_PLAN_UI_OLD=1, or GGC_RA3_ORDERCHAIN_OLD=1) As the original (IDA round 11,
+// 11.4; round 13, 13.4): the button and its key send the order mode (MSG_RA3_ORDER_MODE 2 on, 0 off), and the waypoint
+// mode (its button, ALT held) is the queue mode (1); the logic keeps the orders in each unit's chain
+// (GameLogic/RA3OrderChain) and, the planning mode off, starts every unit's planned orders at once, each unit going on
+// to its next when it has done one (no unit waits for another: the original has no such step). The plan's counts and
+// lines are the local player's chains.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -52,6 +59,13 @@ Bool planning();
 void setPlanning(Bool on);
 /// the plan dropped (and the mode off)
 void cancel();
+/// (S3-1) the waypoint mode as the original's queue mode: on (its button, ALT held) or off. FALSE: not so here (the old
+/// way: Generals' waypoint mode does it)
+Bool setQueue(Bool on);
+/// (S3-1) the queue mode is on
+Bool queueing();
+/// (S3-1) the orders go into the logic's chains (Red Alert 3, not the old way)
+Bool chainMode();
 /// a plan being carried out
 Bool executing();
 /// the steps kept, the step being carried out (from 1; 0: none), the units in the plan

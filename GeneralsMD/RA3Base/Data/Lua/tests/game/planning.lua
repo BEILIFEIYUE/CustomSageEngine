@@ -3,9 +3,10 @@
 -- tanks (gt1, gt2: group A) and two peacekeepers (pk1, pk2: group B) of the local player.
 --   the planning mode: CTRL with Z on (its button lit); group A: a right click on the ground (a move, a short one), the
 --   attack move key and a click (an attack move); group B: two right clicks (a long move, a short one); nobody moves.
---   The mode's button (the orders' panel opened) turns it off: every unit's first step at once; group A, there first,
---   waits until group B is there too; then the second steps; then the plan is done. A plan carried out, an order of
---   the player's own: the units out of it, the plan done.
+--   The mode's button (the orders' panel opened) turns it off: every unit's first step at once; (S3-1, IDA round 13
+--   13.4: as the original, no unit waits for another) group A, there first, goes on to its second step while group B
+--   is still on its way; then the plan is done. A plan carried out, an order of the player's own: the units out of it,
+--   the plan done. (The plan is the local player's order chains: GameLogic/RA3OrderChain.)
 --   the unit profile: one Guardian selected, its button: the dialog, its title, the movie ui_guardian on its surface;
 --   its close button closes it (the movie stopped); opened again, Esc closes it (not the pause menu).
 -- What it checks goes to scenario.expect.
@@ -263,38 +264,33 @@ local steps = {
       end
       local p = game.plan()
       memo.log = planText()
-      return not p.planning and p.executing and p.step == 1 and movedFrom(ALL, memo.offAt, 8)
+      return not p.planning and p.executing and movedFrom(ALL, memo.offAt, 8)
     end, 90 },
-  { "group A there first waits at its first place until group B is at its own", function()
-      local p = game.plan()
+  { "group A there first goes on to its second step while group B is still on its way (nobody waits)", function()
       local a1 = unit("gt1")
       local b = unit("pk1")
-      -- (A there and stopped, B not yet: A stays)
-      local stopped = memo.aLast ~= nil and dist(a1, memo.aLast) < 0.5
-      memo.aLast = { x = a1.x, y = a1.y }
-      -- (there: most of the way gone, at the place of its group's move, the click or beside it)
-      local way = dist(memo.offAt.gt1, memo.a1)
-      local gone = dist(a1, memo.offAt.gt1)
-      local there = dist(a1, memo.a1) < 70 and gone > way * 0.6
-      if p.step == 1 and stopped and not memo.firstStop then
-        memo.firstStop = string.format("first stopped at frame %d: %.0f from its place, %.0f of %.0f gone, pk1 %.0f " ..
-                                       "from its own", scenario.time(), dist(a1, memo.a1), gone, way, dist(b, memo.b1))
+      -- (group B on its way to its first place: still closing in on it, not yet near)
+      local db = dist(b, memo.b1)
+      local bClosing = memo.bMin == nil or db <= memo.bMin + 1
+      memo.bMin = math.min(memo.bMin or db, db)
+      -- (the nearest it has come to its first place: there when within 70 of the click)
+      local d1 = dist(a1, memo.a1)
+      if not memo.aNear or d1 < memo.aNear.d then
+        memo.aNear = { x = a1.x, y = a1.y, d = d1 }
       end
-      if p.step == 1 and there and dist(b, memo.b1) > 40 and (memo.aWaitsFrom or stopped) then
-        memo.aWaitsFrom = memo.aWaitsFrom or where(A)
-        if movedFrom({ "gt1" }, memo.aWaitsFrom, 20) then
-          error("group A went on before group B was there")
-        end
-        memo.aWaits = (memo.aWaits or 0) + 1
+      memo.log = planText() .. string.format(", gt1 %.0f from its first place (%.0f at the nearest), %.0f from its " ..
+                                             "second, pk1 %.0f from its own", d1, memo.aNear.d, dist(a1, memo.a2),
+                                             dist(b, memo.b1))
+      if memo.aNear.d >= 70 then
+        return false
       end
-      memo.log = planText() .. string.format(", gt1 %.0f from its first place, pk1 %.0f from its own, waited %d; %s",
-                                             dist(a1, memo.a1), dist(b, memo.b1), memo.aWaits or 0,
-                                             tostring(memo.firstStop))
-      if p.step == 2 or not p.executing then
-        if (memo.aWaits or 0) >= 5 and dist(b, memo.b1) < 80 then
-          return true
+      -- (on its way to the second place: away from the first again, nearer the second than it was there)
+      local onward = d1 > memo.aNear.d + 30 and dist(a1, memo.a2) < dist(memo.aNear, memo.a2) - 20
+      if onward then
+        if not (bClosing and db > 60) then
+          error("group B was there before group A went on: " .. memo.log)
         end
-        error("the second step began: " .. memo.log)
+        return true
       end
       return false
     end, 1500 },

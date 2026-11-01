@@ -35,9 +35,12 @@
 // message stream (moves, attack moves, force moves, reverse moves, attacks, force attacks, enter, dock); a stop
 // clears the chains. GGC_RA3_ORDERCHAIN_OLD=1: no chains (the order mode is ignored), as before.
 //
+// (S3-1, 11-01) A unit's ability (MSG_RA3_POWER of a unit) goes into its unit's chain too; the interface's planning mode
+// button and waypoint (queue) mode send the order mode (GameClient/RA3Plan); the chains are in the CRC (nothing is added
+// when there are none). Order mode 3 (ours, not the original's): the planned orders dropped, the mode normal.
 // Not as the original yet (marked in DEVLOG): an object with no chain counts as "chain empty" only when its AI is
 // idle (a busy one queues behind what it is doing); "its AI done" is our isIdle (the original asks the AI's slot +520);
-// the chains are not in the save game nor in the CRC; abilities and guard orders do not go into them.
+// the chains are not in the save game (Red Alert 3 games have none yet); guard orders do not go into them.
 // GGC_RA3_ORDERCHAIN_LOG=1 prints what happens to the chains.
 
 #pragma once
@@ -52,6 +55,7 @@ class AIUpdateInterface;
 class GameMessage;
 class Object;
 class Player;
+class Xfer;
 
 namespace RA3OrderChain
 {
@@ -76,6 +80,22 @@ Int orderMode(Int playerIndex);
 
 /// how many orders this object's chain has (the head included) and how many of them are planned
 void chainOf(ObjectID id, Int &orders, Int &planned);
+
+/// (S3-1) a player's chains, for the interface (its lines, the planning mode's counts): each object's orders, how many of
+/// them are planned (the last ones) and how many before the boundary, the places they go
+struct ChainView
+{
+	ObjectID id = INVALID_ID;
+	Int orders = 0;
+	Int planned = 0;
+	Int active = 0;
+	std::vector<Coord3D> places;
+	std::vector<Bool> placePlanned;
+};
+void chainsOf(Int playerIndex, std::vector<ChainView> &out);
+
+/// (S3-1) GameLogic::getCRC: the chains and the order modes (nothing when there are none)
+void xferCRC(Xfer *xfer);
 
 /// GameLogic::reset: no chains, every player in normal mode
 void reset();

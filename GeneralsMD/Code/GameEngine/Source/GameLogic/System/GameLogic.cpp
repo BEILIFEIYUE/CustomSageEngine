@@ -4439,6 +4439,10 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 		printCRCSection("ai", m_frame, xferCRC);
 	}
 
+	// OpenCNC (S3-1): Red Alert 3's order chains (nothing when there are none: every other game's CRC as before)
+	if (xferCRC->getXferMode() == XFER_CRC)
+		RA3OrderChain::xferCRC(xferCRC);
+
 	if (xferCRC->getXferMode() == XFER_SAVE)
 	{
 		marker = "MARKER:GameSave";
