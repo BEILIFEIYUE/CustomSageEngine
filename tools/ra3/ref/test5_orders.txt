@@ -412,7 +412,7 @@ id 972 map OreNode 1662.33 1456.01
 8019 move 1385.19 2002.18 210.00
 8028 select 1019
 8032 move 1189.86 1902.72 210.00
-8050 move 1184.33 1916.61 210.00 facing 0.0589
+8050 move 1184.33 1916.61 210.00 facing 0.0589 template 4
 8076 attack 1032
 8139 select
 8221 select 1019
@@ -425,7 +425,7 @@ id 972 map OreNode 1662.33 1456.01
 8563 select 1030
 8569 move 1203.33 1912.71 210.00
 8582 move 1179.33 1918.91 210.00
-8596 move 1184.47 1921.19 210.00 facing -1.4491
+8596 move 1184.47 1921.19 210.00 facing -1.4491 template 2
 8610 select 1032
 8624 forceattack 1030
 8655 power 1032 SpecialPower_JASV_FireKiCannon
@@ -435,7 +435,7 @@ id 972 map OreNode 1662.33 1456.01
 8748 forceattack 1032
 8792 power 1030 SpecialPower_TriggerRushAttack target 1032
 8848 move 1463.34 1969.13 210.00
-8865 move 1533.31 1977.22 210.00 facing -2.5916
+8865 move 1533.31 1977.22 210.00 facing -2.5916 template 4
 8904 produce 981 JapanCommandoTech1
 8963 produce 995 JapanAntiVehicleVehicleTech3
 8989 select
@@ -556,7 +556,7 @@ id 972 map OreNode 1662.33 1456.01
 12449 forceattack 1023
 12493 move 1401.91 324.94 200.00
 12525 select 1025
-12558 move 1956.15 609.93 200.00 facing 3.0662
+12558 move 1956.15 609.93 200.00 facing 3.0662 template 7
 12604 power 1025 SpecialPower_RammingSpeed at 1648.05 645.83 200.00
 12804 select
 12824 end

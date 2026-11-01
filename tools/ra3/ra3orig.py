@@ -25,7 +25,7 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
   <frame> release                    (planning mode left: the planned orders start, in their order)
   <frame> repair <id>                (a building's repair switched on or off)
   <frame> protocol <PlayerTech>      (a protocol bought)
-  <frame> move <x> <y> <z> [facing <radians> [reverse]]
+  <frame> move <x> <y> <z> [facing <radians> [template <k>] [reverse]]
   <frame> attack|forceattack|enter|dock|sell <id>
   <frame> forceground <x> <y> <z>
   <frame> evacuate <id>              <frame> stop
@@ -155,6 +155,9 @@ def main():
             # (IDA round 13, 13.3) position, angle, formation template, [flagA, flagB]: flagB drives backwards all the
             # way (flagA, the attack-move branch, not known yet)
             o = 'move %s facing %.4f' % (pos(arg(c, 0)[0]), arg(c, 1)[0])
+            tpl = arg(c, 2, 'int')
+            if tpl:
+                o += ' template %d' % tpl[0]
             flags = arg(c, 3, 'bool') or []
             if len(flags) > 1 and flags[1]:
                 o += ' reverse'

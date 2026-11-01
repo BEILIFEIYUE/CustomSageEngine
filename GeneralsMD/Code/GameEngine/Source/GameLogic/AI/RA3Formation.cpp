@@ -1,0 +1,354 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3Formation.cpp -- see RA3Formation.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameLogic/RA3Formation.h"
+
+#include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
+#include "Common/SageXmlView.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3AIData.h"
+#include "GameLogic/TerrainLogic.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+
+namespace
+{
+
+struct UnitDef
+{
+	std::vector<RA3AI::ObjectFilter> include, exclude;
+	Bool takes(const Object *obj) const
+	{
+		Bool in = include.empty();
+		for (const RA3AI::ObjectFilter &f : include)
+			if (f.matches(obj, nullptr))
+				in = TRUE;
+		if (!in)
+			return FALSE;
+		for (const RA3AI::ObjectFilter &f : exclude)
+			if (f.matches(obj, nullptr))
+				return FALSE;
+		return TRUE;
+	}
+};
+
+struct Cell
+{
+	std::vector<UnsignedInt> defs;	///< the unit definitions it takes (instance ids)
+};
+
+typedef std::vector<Cell> Row;
+
+struct Template
+{
+	std::string name;
+	Real maxDrag = 0.0f;
+	UnsignedInt maxUnits = 0;
+	std::vector<Row> rows;
+	Int width() const
+	{
+		size_t w = 1;
+		for (const Row &r : rows)
+			w = std::max(w, r.size());
+		return (Int)w;
+	}
+};
+
+struct Data
+{
+	Bool loaded = FALSE;
+	Real rowPadding = 20.0f;
+	Real columnPadding = 20.0f;
+	std::map<UnsignedInt, UnitDef> defs;
+	std::vector<Template> selection;	///< by MaxDragLength
+};
+
+Data s_data;
+
+Bool logOn()
+{
+	static const Bool on = getenv("GGC_RA3_FORMATION_LOG") != nullptr;
+	return on;
+}
+
+const Sage::Asset *newest(const Sage::Asset *listed)
+{
+	if (!TheSageAssetManager || !listed)
+		return nullptr;
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	const Sage::Asset *a = db.find(listed->typeId, listed->instanceId);
+	if (a && !db.ensureData(a))
+		return nullptr;
+	return a;
+}
+
+std::vector<Sage::XmlView> allOf(const char *type, const Sage::XmlLayout &layout)
+{
+	std::vector<Sage::XmlView> out;
+	for (const Sage::Asset *listed : TheSageAssetManager->database().all(Sage::hash(type)))
+	{
+		Sage::XmlView v = Sage::XmlView::of(newest(listed), layout);
+		if (v.valid() && std::find_if(out.begin(), out.end(), [&v](const Sage::XmlView &o) { return o.asset() == v.asset(); }) == out.end())
+			out.push_back(v);
+	}
+	return out;
+}
+
+void load()
+{
+	if (s_data.loaded)
+		return;
+	s_data.loaded = TRUE;
+	if (!TheSageAssetManager)
+		return;
+	const Sage::XmlLayout *layout = Sage::structLayout();
+	if (!layout)
+		return;
+	for (const Sage::XmlView &fa : allOf("FormationAssistant", *layout))
+		if (_stricmp(fa.asset()->instanceName(), "FormationAssistant_Main") == 0)
+		{
+			s_data.rowPadding = fa.real("RowPadding", 20.0f);
+			s_data.columnPadding = fa.real("ColumnPadding", 20.0f);
+		}
+	for (const Sage::XmlView &d : allOf("FormationAssistantUnitDefinition", *layout))
+	{
+		UnitDef def;
+		for (const Sage::XmlView &f : d.list("IncludeObjectFilter"))
+			def.include.push_back(RA3AI::ObjectFilter(f));
+		for (const Sage::XmlView &f : d.list("ExcludeObjectFilter"))
+			def.exclude.push_back(RA3AI::ObjectFilter(f));
+		s_data.defs[d.asset()->instanceId] = def;
+	}
+	for (const Sage::XmlView &s : allOf("FormationSelectionTemplate", *layout))
+	{
+		Template t;
+		t.name = s.asset()->instanceName();
+		t.maxDrag = s.real("MaxDragLength");
+		t.maxUnits = (UnsignedInt)s.integer("MaxUnitsSelected");
+		const Sage::XmlView ft = Sage::XmlView::of(newest(s.ref("FormationAssistantTemplate")), *layout);
+		if (!ft.valid())
+			continue;
+		for (const Sage::XmlView &r : ft.list("Row"))
+		{
+			Row row;
+			for (const Sage::XmlView &c : r.list("Cell"))
+			{
+				Cell cell;
+				cell.defs = c.ids("Definition");
+				row.push_back(cell);
+			}
+			if (!row.empty())
+				t.rows.push_back(row);
+		}
+		if (!t.rows.empty())
+			s_data.selection.push_back(t);
+	}
+	std::stable_sort(s_data.selection.begin(), s_data.selection.end(), [](const Template &a, const Template &b) {
+		return a.maxDrag != b.maxDrag ? a.maxDrag < b.maxDrag : _stricmp(a.name.c_str(), b.name.c_str()) < 0;
+	});
+	if (logOn())
+		fprintf(stderr, "[ra3formation] %u unit definitions, %u templates, padding %.1f / %.1f\n", (unsigned)s_data.defs.size(),
+			(unsigned)s_data.selection.size(), s_data.rowPadding, s_data.columnPadding);
+}
+
+/// does this unit go in this cell (one of its definitions takes it)? which definition (0: none)
+UnsignedInt takenBy(const Cell &cell, const Object *obj)
+{
+	for (UnsignedInt id : cell.defs)
+	{
+		std::map<UnsignedInt, UnitDef>::const_iterator d = s_data.defs.find(id);
+		if (d != s_data.defs.end() && d->second.takes(obj))
+			return id;
+	}
+	return 0;
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Formation::on()
+{
+	static const Bool old = getenv("GGC_RA3_FORMATION_OLD") && getenv("GGC_RA3_FORMATION_OLD")[0] == '1';
+	const Sage::Game game = Sage::currentGame();
+	return !old && (game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex,
+	std::vector<Coord3D> &out)
+{
+	load();
+	if (s_data.selection.empty() || objs.empty())
+		return FALSE;
+	const Int n = (Int)objs.size();
+	Int k = templateIndex;
+	if (k < 0)
+	{
+		k = (Int)s_data.selection.size() - 1;
+		for (Int i = 0; i < (Int)s_data.selection.size(); ++i)
+			if (s_data.selection[i].maxUnits >= (UnsignedInt)n)
+			{
+				k = i;
+				break;
+			}
+	}
+	if (k >= (Int)s_data.selection.size())
+		k = (Int)s_data.selection.size() - 1;
+	const Template &t = s_data.selection[k];
+
+	// the rows: each of the template's, again while it takes units; then what is left, as wide as the template
+	struct Placed
+	{
+		Int unit;
+		UnsignedInt def;
+	};
+	std::vector<std::vector<Placed> > rows;
+	std::vector<Bool> taken(n, FALSE);
+	Int left = n;
+	for (const Row &row : t.rows)
+		while (left > 0)
+		{
+			std::vector<Placed> placed;
+			for (const Cell &cell : row)
+				for (Int u = 0; u < n; ++u)
+				{
+					if (taken[u])
+						continue;
+					const UnsignedInt def = takenBy(cell, objs[u]);
+					if (def)
+					{
+						taken[u] = TRUE;
+						--left;
+						placed.push_back({u, def});
+						break;
+					}
+				}
+			if (placed.empty())
+				break;
+			rows.push_back(placed);
+		}
+	const Int width = t.width();
+	for (Int u = 0; u < n; ++u)
+		if (!taken[u])
+		{
+			if (rows.empty() || rows.back().empty() || rows.back().front().def != 0 || (Int)rows.back().size() >= width)
+				rows.push_back(std::vector<Placed>());
+			rows.back().push_back({u, 0});
+		}
+
+	// the places: across centred, rows deeper by the deepest cell before and RowPadding
+	struct Slot
+	{
+		Real x, y;
+		UnsignedInt def;
+		Int unit;
+	};
+	std::vector<Slot> slots;
+	Real depth = 0.0f;
+	for (const std::vector<Placed> &row : rows)
+	{
+		std::vector<Real> size;
+		Real across = 0.0f, deepest = 0.0f;
+		for (const Placed &p : row)
+		{
+			const Real s = (Real)(Int)(2.0f * objs[p.unit]->getGeometryInfo().getBoundingCircleRadius() + 1.0f);
+			size.push_back(s);
+			across += s;
+			deepest = std::max(deepest, s);
+		}
+		across += s_data.columnPadding * (Real)(row.size() - 1);
+		Real x = -0.5f * across;
+		for (size_t i = 0; i < row.size(); ++i)
+		{
+			slots.push_back({x + 0.5f * size[i], depth, row[i].def, row[i].unit});
+			x += size[i] + s_data.columnPadding;
+		}
+		depth += deepest + s_data.rowPadding;
+	}
+
+	// turned by angle + pi/2: across is to the left of the facing, depth behind it
+	const Real c = Cos(angle), s = Sin(angle);
+	std::vector<Coord3D> world(slots.size());
+	for (size_t i = 0; i < slots.size(); ++i)
+	{
+		world[i].x = at.x - slots[i].x * s - slots[i].y * c;
+		world[i].y = at.y + slots[i].x * c - slots[i].y * s;
+		world[i].z = at.z;
+	}
+
+	// who goes where: swaps within a definition that make the two's squared distances smaller, at most n^2
+	auto cost = [&](Int unit, size_t slot) {
+		const Real dx = world[slot].x - objs[unit]->getPosition()->x, dy = world[slot].y - objs[unit]->getPosition()->y;
+		return dx * dx + dy * dy;
+	};
+	Int swaps = 0;
+	for (Bool better = TRUE; better && swaps < n * n;)
+	{
+		better = FALSE;
+		for (size_t i = 0; i < slots.size() && swaps < n * n; ++i)
+			for (size_t j = i + 1; j < slots.size() && swaps < n * n; ++j)
+			{
+				if (slots[i].def != slots[j].def)
+					continue;
+				const Int a = slots[i].unit, b = slots[j].unit;
+				if (cost(b, i) + cost(a, j) < cost(a, i) + cost(b, j))
+				{
+					slots[i].unit = b;
+					slots[j].unit = a;
+					++swaps;
+					better = TRUE;
+				}
+			}
+	}
+
+	out.assign(n, at);
+	for (size_t i = 0; i < slots.size(); ++i)
+	{
+		Coord3D p = world[i];
+		if (TheTerrainLogic)
+			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+		out[slots[i].unit] = p;
+	}
+	if (logOn())
+	{
+		fprintf(stderr, "[ra3formation] frame %u: %d units, template %s (%d), %u rows, %d swaps, at %.1f %.1f angle %.4f\n",
+			TheGameLogic ? TheGameLogic->getFrame() : 0u, n, t.name.c_str(), k, (unsigned)rows.size(), swaps, at.x, at.y, angle);
+		for (Int u = 0; u < n; ++u)
+			fprintf(stderr, "[ra3formation]   %u %s -> %.1f %.1f\n", (unsigned)objs[u]->getID(),
+				objs[u]->getTemplate()->getName().str(), out[u].x, out[u].y);
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Formation::reset()
+{
+	s_data = Data();
+}

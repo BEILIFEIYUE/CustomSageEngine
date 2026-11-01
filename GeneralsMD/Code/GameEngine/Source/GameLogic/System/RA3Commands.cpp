@@ -527,13 +527,14 @@ void RA3Commands::postAddWaypoint(const Coord3D &where)
 		m->appendLocationArgument(where);
 }
 
-void RA3Commands::postMoveFacing(const Coord3D &where, Real angle, Bool reverse)
+void RA3Commands::postMoveFacing(const Coord3D &where, Real angle, Bool reverse, Int formation)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_MOVE_FACING))
 	{
 		m->appendLocationArgument(where);
 		m->appendRealArgument(angle);
 		m->appendBooleanArgument(reverse);	// (IDA round 13) the original's flagB: backwards all the way
+		m->appendIntegerArgument(formation);	// (13.3) the formation template's index (-1: by how many go)
 	}
 }
 

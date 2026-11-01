@@ -69,6 +69,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/RA3OrderChain.h"
+#include "GameLogic/RA3Formation.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/VictoryConditions.h"
@@ -621,7 +622,29 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		// backing. The original also lays the group out across the facing; not yet (the group keeps its formation)
 		case GameMessage::MSG_RA3_MOVE_FACING:
 		{
-			onDoMoveto(msg, currentlySelectedGroup);
+			// (IDA round 13, 13.3.2) Red Alert 3's formation: each unit to its own place (GameLogic/RA3Formation.h);
+			// GGC_RA3_FORMATION_OLD=1: a group move, as before
+			Bool formed = FALSE;
+			if( currentlySelectedGroup && RA3Formation::on() )
+			{
+				std::vector<Object *> objs;
+				const VecObjectID &ids = currentlySelectedGroup->getAllIDs();
+				for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
+					if (Object *obj = findObjectByID(*it))
+						if (obj->getAI())
+							objs.push_back(obj);
+				std::vector<Coord3D> places;
+				const Int formation = msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1;
+				if (!objs.empty() && RA3Formation::layout(objs, msg->getArgument( 0 )->location, msg->getArgument( 1 )->real, formation, places))
+				{
+					currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
+					for (size_t i = 0; i < objs.size(); ++i)
+						objs[i]->getAI()->aiMoveToPosition(&places[i], CMD_FROM_PLAYER);
+					formed = TRUE;
+				}
+			}
+			if (!formed)
+				onDoMoveto(msg, currentlySelectedGroup);
 			if( currentlySelectedGroup && msg->getArgumentCount() > 1 )
 			{
 				// (IDA round 13, 13.1 / 13.3) the original's 556: position, angle, formation, flagA, flagB. It drives

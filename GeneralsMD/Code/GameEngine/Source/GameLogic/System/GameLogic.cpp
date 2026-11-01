@@ -31,6 +31,7 @@
 
 #include "Common/RA3Game.h"
 #include "GameLogic/RA3OrderChain.h"
+#include "GameLogic/RA3Formation.h"
 #include "Common/TestSkirmish.h"
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
@@ -450,6 +451,7 @@ void GameLogic::reset()
 {
 	RA3Game::reset();
 	RA3OrderChain::reset();	// OpenCNC (S3-1)
+	RA3Formation::reset();	// OpenCNC (IDA round 13)
 	TestSkirmish::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();

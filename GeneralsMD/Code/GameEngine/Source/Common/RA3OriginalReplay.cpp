@@ -448,9 +448,19 @@ Bool carryOut(const Order &order, std::string &note)
 		// (S3) a move dragged to face (command 2C): the units turn to it once there. GGC_RA3_ORIG_FACING_OLD=1: a plain
 		// move, as before
 		static const Bool facingOld = getenv("GGC_RA3_ORIG_FACING_OLD") && getenv("GGC_RA3_ORIG_FACING_OLD")[0] == '1';
-		// (IDA round 13) "move x y z facing a reverse": the original's flagB set (it drives backwards there)
+		// (IDA round 13) "move x y z facing a [template k] [reverse]": the formation template's index; the original's
+		// flagB set (it drives backwards there)
 		if (v == "move" && w.size() >= 6 && w[4] == "facing" && !facingOld)
-			RA3Commands::postMoveFacing(p, (Real)atof(w[5].c_str()), w.size() >= 7 && w[6] == "reverse");
+		{
+			Bool reverse = FALSE;
+			Int formation = -1;
+			for (size_t i = 6; i < w.size(); ++i)
+				if (w[i] == "reverse")
+					reverse = TRUE;
+				else if (w[i] == "template" && i + 1 < w.size())
+					formation = atoi(w[++i].c_str());
+			RA3Commands::postMoveFacing(p, (Real)atof(w[5].c_str()), reverse, formation);
+		}
 		else if (v == "move")
 			RA3Commands::postMoveTo(p);
 		else if (v == "waypoint")
