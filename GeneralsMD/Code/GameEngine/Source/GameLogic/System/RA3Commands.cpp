@@ -527,6 +527,12 @@ void RA3Commands::postAddWaypoint(const Coord3D &where)
 		m->appendLocationArgument(where);
 }
 
+void RA3Commands::postOrderMode(Int mode)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_ORDER_MODE))
+		m->appendIntegerArgument(mode);
+}
+
 void RA3Commands::postReverseMoveTo(const Coord3D &where)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_REVERSE_MOVE))

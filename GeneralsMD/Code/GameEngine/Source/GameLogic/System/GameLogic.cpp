@@ -30,6 +30,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/RA3Game.h"
+#include "GameLogic/RA3OrderChain.h"
 #include "Common/TestSkirmish.h"
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
@@ -448,6 +449,7 @@ void GameLogic::init()
 void GameLogic::reset()
 {
 	RA3Game::reset();
+	RA3OrderChain::reset();	// OpenCNC (S3-1)
 	TestSkirmish::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();

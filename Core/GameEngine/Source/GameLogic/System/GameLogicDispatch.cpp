@@ -68,6 +68,7 @@
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/VictoryConditions.h"
@@ -405,6 +406,14 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 					}
 				}
 				CRCGEN_LOG(( "Creating AIGroup %d in GameLogic::logicMessageDispatcher()", currentlySelectedGroup?currentlySelectedGroup->getID():0 ));
+				// OpenCNC (S3-1): a kept order of Red Alert 3's order chain is for the objects it was kept for, not the selection
+				if (RA3OrderChain::carrying())
+#if RETAIL_COMPATIBLE_AIGROUP
+					RA3OrderChain::fillGroup(currentlySelectedGroup);
+#else
+					RA3OrderChain::fillGroup(currentlySelectedGroup.Peek());
+#endif
+				else
 #if RETAIL_COMPATIBLE_AIGROUP
 				msgPlayer->getCurrentSelectionAsAIGroup(currentlySelectedGroup);
 #else
@@ -427,7 +436,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 					if (currentlySelectedGroup->removeAnyObjectsNotOwnedByPlayer(msgPlayer))
 						currentlySelectedGroup = nullptr;
 
-				if(TheStatsCollector)
+				if(TheStatsCollector && !RA3OrderChain::carrying())
 					TheStatsCollector->collectMsgStats(msg);
 			}
 		}
@@ -456,6 +465,18 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 
 	// process the message
 	GameMessage::Type msgType = msg->getType();
+	// OpenCNC (S3-1): Red Alert 3's order chain takes the order mode message, and the unit orders of a player in queue or
+	// planning mode (they are kept, and carried out later through here: GameLogic/RA3OrderChain.h)
+	if (!RA3OrderChain::carrying())
+	{
+#if RETAIL_COMPATIBLE_AIGROUP
+		AIGroup *groupForChain = currentlySelectedGroup;
+#else
+		AIGroup *groupForChain = currentlySelectedGroup.Peek();
+#endif
+		if (RA3OrderChain::takeMessage(msg, msgPlayer, groupForChain))
+			msgType = GameMessage::MSG_INVALID;	// (no case below: nothing carried out now)
+	}
 	switch( msgType )
 	{
 		case GameMessage::MSG_NEW_GAME:
@@ -885,7 +906,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 #endif
 
 	/**/ /// @todo: multiplayer semantics
-	if (currentlySelectedGroup && TheRecorder->isPlaybackMode() && TheGlobalData->m_useCameraInReplay && TheControlBar->getObserverLookAtPlayer() == msgPlayer /*&& !TheRecorder->isMultiplayer()*/)
+	if (currentlySelectedGroup && !RA3OrderChain::carrying() && TheRecorder->isPlaybackMode() && TheGlobalData->m_useCameraInReplay && TheControlBar->getObserverLookAtPlayer() == msgPlayer /*&& !TheRecorder->isMultiplayer()*/)
 	{
 		const VecObjectID& selectedObjects = currentlySelectedGroup->getAllIDs();
 		TheInGameUI->deselectAllDrawables();

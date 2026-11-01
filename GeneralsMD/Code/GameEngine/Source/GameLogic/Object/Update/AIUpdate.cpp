@@ -55,6 +55,7 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3StateMachine.h"
 #include <typeinfo>
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
@@ -1100,6 +1101,10 @@ UpdateSleepTime AIUpdateInterface::update()
 	// assume we can sleep forever, unless the state machine (or turret, etc) demand otherwise
 	UpdateSleepTime subMachineSleep = UPDATE_SLEEP_FOREVER;
 
+	// OpenCNC (S3-1): Red Alert 3's order chain: a head order done gives way to the next, before and after the machine
+	// (GameLogic/RA3OrderChain.h)
+	RA3OrderChain::beforeAIUpdate(getObject(), this);
+
 	StateReturnType stRet = getStateMachine()->updateStateMachine();
 
 	if (IS_STATE_SLEEP(stRet))
@@ -1149,6 +1154,10 @@ UpdateSleepTime AIUpdateInterface::update()
 		m_movementComplete = FALSE;
 		ignoreObstacle(nullptr);
 	}
+
+	// OpenCNC (S3-1): the order chain again, after the machine (an object with a chain does not sleep)
+	if (RA3OrderChain::afterAIUpdate(getObject(), this))
+		subMachineSleep = UPDATE_SLEEP_NONE;
 
 	UnsignedInt now = TheGameLogic->getFrame();
 	if (m_queueForPathFrame != 0)

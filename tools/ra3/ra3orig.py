@@ -17,6 +17,9 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
   <frame> addselect <id> ...         (added to the selection)
   <frame> selectall                  (all his units)
   <frame> unselect <id> ...                (taken out of the selection)
+  <frame> ordermode <n>              (the order mode, command 2F, the original's message 559: 0 normal, 1 queue, 2 planning;
+                                      the logic keeps the orders, GameLogic/RA3OrderChain.h)
+  with --stand-in (before S3-1, the replay keeps them instead):
   <frame> waypoint <x> <y> <z>       (a move queued after the others: order mode 1, "queue")
   <frame> plan <order ...>           (an order given in order mode 2, "planning": kept, with the selection of then)
   <frame> release                    (planning mode left: the planned orders start, in their order)
@@ -65,6 +68,8 @@ def main():
     ap.add_argument('--mapids')
     ap.add_argument('--player', help='the player whose commands are taken (default: the first human)')
     ap.add_argument('-o', '--out')
+    ap.add_argument('--stand-in', action='store_true',
+                    help='(before S3-1) queue and planning kept by the replay: waypoint / plan / release lines')
     a = ap.parse_args()
     names = ra3replay.load_names()
     h, cmds, cams, _ = ra3replay.read(a.replay, names)
@@ -102,6 +107,7 @@ def main():
     # (an order replaces the queue), 1 queue (orders go after the others: our waypoints), 2 planning (orders are kept;
     # leaving the mode starts them all in one go)
     mode = 0
+    standIn = a.stand_in
     for c in cmds:
         if c['player'] != slot or not c['ok']:
             continue
@@ -127,7 +133,9 @@ def main():
             o = 'repair %d' % arg(c, 0)[0]
         elif k == 0x2F:
             v = arg(c, 0) or [0, 0]
-            if mode == 2 and v[0] != 2:
+            if not standIn:
+                out.append('%d ordermode %d' % (f, v[0]))
+            elif mode == 2 and v[0] != 2:
                 out.append('%d release' % f)
             mode = v[0]
             continue
@@ -142,7 +150,7 @@ def main():
                     ids += [i for i in (ga[1] if isinstance(ga[1], list) else [ga[1]]) if i]
             o = 'unselect ' + ' '.join(str(i) for i in ids)
         elif k == 0x14:
-            o = ('waypoint ' if mode == 1 else 'move ') + pos(arg(c, 0)[0])
+            o = ('waypoint ' if mode == 1 and standIn else 'move ') + pos(arg(c, 0)[0])
         elif k == 0x2C:
             o = 'move %s facing %.4f' % (pos(arg(c, 0)[0]), arg(c, 1)[0])
         elif k == 0x0D:
@@ -204,7 +212,7 @@ def main():
             out.append('# %d %s  (refused in the original: %s)' % (f, o, refused[f]))
             continue
         # (planning mode: the orders to units are kept; selections, production and the rest are not orders to plan)
-        if mode == 2 and o.split()[0] in ('move', 'waypoint', 'attack', 'forceattack', 'forceground', 'enter', 'stop'):
+        if standIn and mode == 2 and o.split()[0] in ('move', 'waypoint', 'attack', 'forceattack', 'forceground', 'enter', 'stop'):
             o = 'plan ' + o
         out.append('%d %s' % (f, o))
     # the player's camera (every 15 frames and when it jumps): its place and its turn (a quaternion: the pitch about x)

@@ -622,6 +622,7 @@ public:
 		MSG_RA3_POWER,															///< (source, Int special power ID, Int 0 none / 1 at the location / 2 at the object, location, object, Real angle) a unit's ability, a building's, the spell book's
 		MSG_RA3_RALLY,															///< (building, location) where what it makes goes
 		MSG_RA3_REVERSE_MOVE,												///< (location) (R11.3) what is selected moves there, the ones that can backwards ("Current Selection" is assumed)
+		MSG_RA3_ORDER_MODE,													///< (Int mode) (S3-1) the player's order mode: 0 normal, 1 queue, 2 planning (the original's message 559; GameLogic/RA3OrderChain.h)
 
 		MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900,		///< network messages that exist only in debug/internal builds. all grouped separately.
 

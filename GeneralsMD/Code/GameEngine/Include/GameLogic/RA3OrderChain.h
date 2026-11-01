@@ -1,0 +1,80 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3OrderChain.h -- OpenCNC: Red Alert 3's order chain (the four-line plan, S3-1; IDA round 11, 11.4).
+//
+// The original keeps a chain of orders for each object. A player's order mode (message 559 in the original; our
+// MSG_RA3_ORDER_MODE) says what a new order does:
+//   0 normal:   replaces the chain and is carried out at once (as always);
+//   1 queue:    goes into the chain before the planning boundary; carried out at once when the chain is empty;
+//   2 planning: goes to the end of the chain (after the boundary) and is not carried out.
+// Leaving planning mode releases every boundary in the same message: the chains whose head was the boundary start
+// their first planned order at once. An object's head order is done when its AI is idle again; then the next one
+// starts. An order is the player's message, kept with its participants: when it starts, it is carried out as the
+// player's message for the participants whose head it is then (as a group, so a group move keeps its formation).
+//
+// Only objects of the Red Alert 3 rule set (RA3StateMachine::usedFor) have chains. Orders are the unit orders of the
+// message stream (moves, attack moves, force moves, reverse moves, attacks, force attacks, enter, dock); a stop
+// clears the chains. GGC_RA3_ORDERCHAIN_OLD=1: no chains (the order mode is ignored), as before.
+//
+// Not as the original yet (marked in DEVLOG): an object with no chain counts as "chain empty" only when its AI is
+// idle (a busy one queues behind what it is doing); whether a shared order waits for all its participants is not known
+// (IDA round 12); the chains are not in the save game nor in the CRC; abilities and guard orders do not go into them.
+// GGC_RA3_ORDERCHAIN_LOG=1 prints what happens to the chains.
+
+#pragma once
+
+#include "Lib/BaseType.h"
+#include "Common/GameType.h"
+
+#include <vector>
+
+class AIGroup;
+class AIUpdateInterface;
+class GameMessage;
+class Object;
+class Player;
+
+namespace RA3OrderChain
+{
+
+/// GameLogic::logicMessageDispatcher, before carrying a message out: the order mode message, and a unit order of a
+/// player in queue or planning mode, are taken here (TRUE: not to be carried out now). group: the player's selection
+/// (may be null)
+Bool takeMessage(GameMessage *msg, Player *player, AIGroup *group);
+
+/// while a kept order is being carried out, the objects it is for (the dispatcher's group); null otherwise
+const std::vector<ObjectID> *carrying();
+/// the dispatcher's group for a kept order: those of carrying() that are there
+void fillGroup(AIGroup *group);
+
+/// AIUpdateInterface::update, before and after the state machine: a head order done (the AI idle) gives way to the
+/// next. TRUE (after): the object has a chain, so its AI should not sleep
+Bool beforeAIUpdate(Object *obj, AIUpdateInterface *ai);
+Bool afterAIUpdate(Object *obj, AIUpdateInterface *ai);
+
+/// a player's order mode now (0 normal, 1 queue, 2 planning)
+Int orderMode(Int playerIndex);
+
+/// how many orders this object's chain has (the head included) and how many of them are planned
+void chainOf(ObjectID id, Int &orders, Int &planned);
+
+/// GameLogic::reset: no chains, every player in normal mode
+void reset();
+
+}

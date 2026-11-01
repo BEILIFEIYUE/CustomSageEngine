@@ -95,6 +95,8 @@ void postReverseMoveTo(const Coord3D &where);
 /// do so (AIUpdateInterface::setRA3ReverseMove)
 void startReverseMoves(const std::vector<ObjectID> &ids);
 void postStop();
+/// (S3-1) the order mode: 0 normal, 1 queue, 2 planning (MSG_RA3_ORDER_MODE; GameLogic/RA3OrderChain.h)
+void postOrderMode(Int mode);
 void postEvacuate();
 void postEnter(const Object *into);
 void postPurchaseProtocol(Int science);

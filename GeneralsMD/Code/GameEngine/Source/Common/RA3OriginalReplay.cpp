@@ -349,7 +349,14 @@ Bool carryOut(const Order &order, std::string &note)
 	}
 	if (v == "end")
 		return TRUE;
-	// (test8) planning mode: kept for now, with the selection
+	// (S3-1) the order mode (command 2F, the original's message 559): the logic keeps the orders (RA3OrderChain)
+	if (v == "ordermode" && w.size() >= 2)
+	{
+		RA3Commands::postOrderMode(atoi(w[1].c_str()));
+		return TRUE;
+	}
+	// (test8) planning mode, kept here (the orders files of before S3-1; ra3orig.py --stand-in): kept for now, with the
+	// selection
 	if (v == "plan" && w.size() >= 2)
 	{
 		State::Planned plan;
