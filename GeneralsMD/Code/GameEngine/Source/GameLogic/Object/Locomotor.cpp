@@ -592,6 +592,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3WaterTransitionFX",		INI::parseFXList,		nullptr,	offsetof(LocomotorTemplate, m_ra3WaterTransitionFX) },
 		{ "RA3ClampToPathTangent",	INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ClampToPathTangent) },
 		{ "RA3ReorientAtStart",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ReorientAtStart) },
+		{ "RA3FastTurnRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3FastTurnRadius) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
 		{ "MaximumWheelExtension", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_maximumWheelExtension) },
@@ -934,6 +935,33 @@ Bool Locomotor::ra3StartTurn(Object* obj, PhysicsBehavior *physics, const Coord3
 	if (turning == TURN_NONE)
 		m_ra3StartTurn = FALSE;
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Locomotor::ra3NewPath(Object* obj, Path* path)
+{
+	static const Bool old = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
+	if (old || !m_template->m_ra3ReorientAtStart || !path || !obj || !obj->getPhysics() || !path->getFirstNode())
+		return;
+	PhysicsBehavior *physics = obj->getPhysics();
+	const Real speed = physics->getForwardSpeed2D();
+	if (speed <= 0.0f)
+		return;	// (standing: nothing to stop)
+	const Real top = getMaxSpeedForCondition(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);
+	if (speed > 0.25f * top && m_template->m_ra3FastTurnRadius > 0.0f)
+		return;	// a curve of FastTurnRadius
+	// the path a step ahead: along its first leg (it starts where the object is)
+	PathNode *first = path->getFirstNode();
+	const PathNode *next = first->getNextOptimized();
+	if (!next)
+		return;
+	const Real dx = next->getPosition()->x - obj->getPosition()->x;
+	const Real dy = next->getPosition()->y - obj->getPosition()->y;
+	if (dx * dx + dy * dy < 0.01f)
+		return;
+	const Real off = stdAngleDiff(DETMATH_atan2(dy, dx), obj->getOrientation());
+	if (fabs(off) > PI / 4.0f)
+		physics->scrubVelocity2D(0.0f);
 }
 
 //-------------------------------------------------------------------------------------------------

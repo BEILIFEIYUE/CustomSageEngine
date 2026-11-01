@@ -586,6 +586,10 @@ public:
 	/// OpenCNC (IDA round 14, 14.2.1: 79BDE0, 76CC20): the original's timed ObjectStatus NO_AUTO_ACQUIRE, set or made
 	/// longer by a FinishAttackOnceStarted weapon's Fire: no targets of its own meanwhile (getNextMoodTarget; not saved)
 	void ra3NoAutoAcquireFor(UnsignedInt frames);
+	/// OpenCNC (IDA round 14, 14.3): on a physics curve now (Red Alert 3's unit): its AI neither runs nor moves
+	Bool ra3InFlightNow() const;
+	/// OpenCNC (IDA round 14, 14.3.1): thrown with a velocity (PhysicsBehavior::ra3LaunchWithVelocity): stored -> pending
+	void ra3OnThrown();
 	static Bool ra3StancesOn();				///< GGC_RA3_STANCE_OLD=1: the stances as before S3-4
 	Bool ra3StancesApply() const;			///< ra3StancesOn, for a Red Alert 3 unit (RA3StateMachine::usedFor)
 	/// OpenCNC (Red Alert 3, R11.1): the current locomotor's statuses and model conditions on, the last one's off

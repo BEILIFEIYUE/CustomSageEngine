@@ -1,0 +1,33 @@
+# A unit thrown (IDA round 14, 14.3: the original's 771420 / 7A9870 / 7CE130). k1, a Conscript holding its fire, is
+# told to attack tg, a Guardian tank 100 north of it; then the Peacekeeper's shotgun throws it (a shock wave: the
+# original's velocity launch). In the air the original's AI does not run its machine or move (its path and move
+# requests cleared, the state kept); on the ground, once it is up again, it goes on with what it was doing (the
+# attack): landing does not make it idle. A stored command (an ability's) would be given back then (stored ->
+# pending at the throw). m1, told to move 300 east, is thrown on its way: it goes on there.
+# Map: -ra3skirmish map_mp_2_feasel1 (as effects.txt); without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
+0: spawn k1 enemy SovietAntiInfantryInfantry near pk 25 0 facing 180
+0: spawn tg me AlliedAntiVehicleVehicleTech1 near k1 0 100 facing 270
+0: spawn p2 me AlliedAntiInfantryInfantry near start -420 -400 facing 0
+0: spawn m1 enemy SovietAntiInfantryInfantry near p2 25 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+8: k1 attack tg
+8: m1 move near m1 300 0
+10: pk attack k1
+10: p2 attack m1
+20: pk stop
+20: p2 stop
+every 10: report k1 m1
+every 20: k1 heal
+every 20: m1 heal
+30: expect k1 disabled PARALYZED
+30: expect m1 disabled PARALYZED
+120: expect k1 enabled
+120: measure k1 vs tg
+300: measure k1 report
+300: expect k1 shots > 0
+300: expect m1 distance near p2 325 0 < 30
+305: quit

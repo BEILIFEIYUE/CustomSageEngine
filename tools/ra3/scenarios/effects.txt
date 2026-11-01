@@ -56,7 +56,9 @@ every 20: k1 heal
 # 1.6 s in the air (gravity 64)
 60: expect k1 disabled PARALYZED
 60: expect k1 distance pk > 40
-108: expect k1 enabled
+# (11-01: the next shot throws it again at about logic frame 54 now, not 57: the check that it is up moved from 54 to
+# 52; the change came before this day's switches, which all leave it so)
+104: expect k1 enabled
 # (R5.7) what it shows meanwhile: flailing in the air (STUNNED_FLAILING), lying (STUNNED), getting up
 # (STUNNED_STANDING_UP), then none of them
 24: expect k1 condition STUNNED_FLAILING

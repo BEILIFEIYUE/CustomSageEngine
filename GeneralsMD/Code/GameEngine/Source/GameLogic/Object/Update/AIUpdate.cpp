@@ -1159,7 +1159,18 @@ UpdateSleepTime AIUpdateInterface::update()
 		subMachineSleep = UPDATE_SLEEP_NONE;
 	}
 
-	StateReturnType stRet = getStateMachine()->updateStateMachine();
+	// OpenCNC (IDA round 14, 14.3.2: 7A9870) Red Alert 3: in the air on a physics curve (thrown, lifted, sucked up) its AI
+	// keeps its state but neither runs it nor moves: its path and move requests go (it finds its way again on the
+	// ground); the turrets go on (above), new shots do not. Landed, it goes on with what it was doing (7CE130: no
+	// idling)
+	const Bool ra3Aloft = ra3InFlightNow();
+	if (ra3Aloft)
+	{
+		destroyPath();
+		setLocomotorGoalNone();
+	}
+
+	StateReturnType stRet = ra3Aloft ? STATE_CONTINUE : getStateMachine()->updateStateMachine();
 
 	if (IS_STATE_SLEEP(stRet))
 	{
@@ -1265,7 +1276,7 @@ UpdateSleepTime AIUpdateInterface::update()
 
 		// OpenCNC: Red Alert 3's weapon slots fire at the same time: while attacking, the slots besides the
 		// current weapon fire at the victim whenever they are ready (WeaponSet::fireIndependentWeapons)
-		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
+		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft)
 			if (Object *victim = getCurrentVictim())
 			{
 				obj->fireIndependentWeapons(victim);
@@ -1295,7 +1306,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	}
 
 	// do this objects movement
-	UpdateSleepTime tmp = doLocomotor();
+	UpdateSleepTime tmp = ra3Aloft ? UPDATE_SLEEP_NONE : doLocomotor();
 	if (tmp < subMachineSleep)
 		subMachineSleep = tmp;
 
@@ -1982,6 +1993,9 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			// Move exactly to the destination.  Normal ground pathfinding moves to a gridded location.
 			theNewPath->updateLastNode(&originalDestination);
 		}
+		// OpenCNC (IDA round 14, 14.4.1) Red Alert 3: a path with straight lines stops it if too sharp a step ahead
+		if (getCurLocomotor())
+			getCurLocomotor()->ra3NewPath(getObject(), m_path);
 		setLocomotorGoalPositionOnPath();
  		if( !getObject()->isKindOf(KINDOF_NO_COLLIDE))// If I don't collide with things, I don't need to tell them to get out of the way
 			TheAI->pathfinder()->moveAllies(getObject(), theNewPath);
@@ -2245,6 +2259,9 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 	m_blockedFrames = 0;
 	m_isBlockedAndStuck = FALSE;
 	//CRCDEBUG_LOG(("AIUpdateInterface::computeAttackPath() done"));
+	// OpenCNC (IDA round 14, 14.4.1) Red Alert 3: a path with straight lines stops it if too sharp a step ahead
+	if (m_path && getCurLocomotor())
+		getCurLocomotor()->ra3NewPath(getObject(), m_path);
 	if (m_path)
 		return TRUE;
 
@@ -3549,6 +3566,41 @@ void AIUpdateInterface::setRA3Stance(Int stance)
 			setAllowedToChase(FALSE);
 			break;
 	}
+}
+
+//----------------------------------------------------------------------------------------
+/** OpenCNC (IDA round 14, 14.3): GGC_RA3_TOSS14_OLD=1, a thrown unit's AI as before (its machine runs in the air, its
+	stored command stays stored) */
+static Bool ra3Toss14On()
+{
+	static const Bool old = getenv("GGC_RA3_TOSS14_OLD") && getenv("GGC_RA3_TOSS14_OLD")[0] == '1';
+	return !old;
+}
+
+Bool AIUpdateInterface::ra3InFlightNow() const
+{
+	const Object *obj = getObject();
+	return ra3Toss14On() && RA3StateMachine::usedFor(obj) && obj->getPhysics() && obj->getPhysics()->ra3InFlight() &&
+		!obj->isEffectivelyDead();
+}
+
+//----------------------------------------------------------------------------------------
+/** OpenCNC (IDA round 14, 14.3.1: 771420, 6D9380, 76D5D0) thrown with a velocity: unless its state is a panic, its stored
+	command becomes the pending one (none stored: none pending), the current one stays; given back at its next update
+	(it runs in the air too), and carried out once it has landed. (The original's one-step Busy on top, internal command
+	45, is not done: the flight hides it.) */
+void AIUpdateInterface::ra3OnThrown()
+{
+	if (!ra3Toss14On() || !ra3StoredCommandsOn() || !RA3StateMachine::usedFor(getObject()) || getObject()->isEffectivelyDead())
+		return;
+	if (getCurrentStateID() == AI_PANIC)
+		return;
+	m_ra3RestorePending = m_ra3HasStored;
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: thrown, stored -> pending (%s)\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), m_ra3HasStored ? "a command" : "none");
+	if (m_ra3RestorePending)
+		wakeUpNow();
 }
 
 //----------------------------------------------------------------------------------------

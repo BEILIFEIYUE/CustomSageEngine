@@ -1971,7 +1971,16 @@ StateReturnType AIInternalMoveToState::update()
 	//
 	Real onPathDistToGoal = ai->getLocomotorDistanceToGoal();
 	//DEBUG_LOG(("onPathDistToGoal = %f %s",onPathDistToGoal, obj->getTemplate()->getName().str()));
-	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist()))
+	// OpenCNC (IDA round 14, 14.4.4: 7F6940): a Red Alert 3 unit is also there when it still wants to go faster than it
+	// does and has less than two frames' way left (it slides the rest: there is no stop on the spot)
+	static const Bool arriveOld = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
+	Bool ra3There = FALSE;
+	if (!arriveOld && ai->getCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj))
+	{
+		const Real v = obj->getPhysics()->getForwardSpeed2D();
+		ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;
+	}
+	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist() || ra3There))
 	{
 		if (ai->isDoingGroundMovement()) {
 			// sanity check

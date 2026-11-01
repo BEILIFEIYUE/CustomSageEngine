@@ -2633,7 +2633,17 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	const float turnRate = rateOf(turnTime, 360.0f);
 	const float turnRateDamaged = rateOf(turnTimeDamaged, turnRate);
 	const float accel = speed / (accelS > 0.05f ? accelS : 0.05f);
-	const float brake = speed / (brakeS > 0.05f ? brakeS : 0.05f);
+	float brake = speed / (brakeS > 0.05f ? brakeS : 0.05f);
+	// (IDA round 14, 14.4.3: 777B80) Red Alert 3 brakes by its top speed / ceil(BrakingSeconds x 15) a logic frame (the
+	// Hammer's 0.01 s: all of it in one frame; 0.5 s: in 8); none of BrakingSeconds: at once (the engine's default).
+	// GGC_RA3_MOVE14_OLD=1: speed / BrakingSeconds (at least 0.05 s), as before
+	static const bool move14Old = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
+	const bool brakeSteps = !move14Old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	if (brakeSteps)
+	{
+		const float steps = ceilf(brakeS * 15.0f);
+		brake = steps >= 1.0f ? speed * 15.0f / steps : 0.0f;
+	}
 	std::string s = "Locomotor " + name + "\n";
 	s += "  Surfaces = " + surf + "\n";
 	s += "  Speed = " + num(speed) + "\n";
@@ -2642,7 +2652,8 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	s += "  TurnRateDamaged = " + num(turnRateDamaged) + "\n";
 	s += "  Acceleration = " + num(accel) + "\n";
 	s += "  AccelerationDamaged = " + num(accel) + "\n";
-	s += "  Braking = " + num(brake) + "\n";
+	if (brake > 0.0f)
+		s += "  Braking = " + num(brake) + "\n";
 	s += "  MinTurnSpeed = " + num(speed * f("MinTurnSpeed")) + "\n";
 	s += std::string("  ZAxisBehavior = ") + engineZ + "\n";
 	// on the sea: the height under (the submarines) or over the water's surface (Locomotor::getSeaLevelZ)
@@ -2725,7 +2736,13 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	static const bool startTurnOld = getenv("GGC_RA3_STARTTURN_OLD") && getenv("GGC_RA3_STARTTURN_OLD")[0] == '1';
 	if (!startTurnOld && !air && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
 	    b("ReorientIfTurnTooSharp") && f("SlowTurnRadius") == 0)
+	{
 		s += "  RA3ReorientAtStart = Yes\n";
+		// (IDA round 14, 14.4.1) the turning radius it has when it moves faster than a quarter of its top speed: then a new
+		// path is a curve, else (none: SlowTurnRadius 0) it keeps its straight lines (Locomotor::ra3NewPath)
+		if (brakeSteps && f("FastTurnRadius") > 0)
+			s += "  RA3FastTurnRadius = " + num(f("FastTurnRadius")) + "\n";
+	}
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
 	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.
 	// GGC_RA3_SHIP_TURN_OLD=1: at full speed, as before

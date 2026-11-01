@@ -569,6 +569,9 @@ Coord3D PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *launche
 	if (obj->getContainedBy() != nullptr)
 		return pos;
 	const PhysicsBehaviorModuleData *d = getPhysicsBehaviorModuleData();
+	// (IDA round 14, 14.3.1) its AI first: its stored command becomes the pending one
+	if (AIUpdateInterface *ai = obj->getAI())
+		ai->ra3OnThrown();
 	ra3InitTumble();	// (and 757840 again: six random numbers, the last three kept)
 	const Real ground = TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer(), nullptr, true);
 	const Int maxSteps = (Int)(Int64)(1.0f * (Real)LOGICFRAMES_PER_SECOND * 3.0f);
