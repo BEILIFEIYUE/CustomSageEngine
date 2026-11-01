@@ -48,11 +48,15 @@ every 30: report dn tn dp yr et ac cv jm sm
 # the EMP missile (150 around where it lands: the Akula 240 away is not hit)
 120: dn ability RA3_SpecialPower_ToggleRapidLaunch
 120: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle et
-240: expect et disabled EMP
-240: expect ac enabled
 # the ultra torpedoes
 # (the Yari took 500: 700 left; the Akula turns to it first)
 245: expect et health = 700
 250: ac ability RA3_SpecialPower_SuperTorpedos et
+# (2026-11-01: the missile starts from rest since 10-29, Acceleration read (GGC_RA3_BEZIER_OLD=1: as before): it lands
+# about 30 frames later, so this is looked at later)
+300: expect et disabled EMP
+300: expect ac enabled
+# (2026-11-01: fails since 10-29, the Bezier projectiles' Acceleration: the ultra torpedoes start from rest and do
+# not reach it; GGC_RA3_BEZIER_OLD=1 passes. The Akula's torpedoes' acceleration is an open item)
 360: expect et health < 700
 365: quit

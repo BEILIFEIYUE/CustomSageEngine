@@ -56,6 +56,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/RA3OrderChain.h"
+#include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3StateMachine.h"
 #include <typeinfo>
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
@@ -1134,6 +1135,27 @@ UpdateSleepTime AIUpdateInterface::update()
 	// OpenCNC (S3-1): Red Alert 3's order chain: a head order done gives way to the next, before and after the machine
 	// (GameLogic/RA3OrderChain.h)
 	RA3OrderChain::beforeAIUpdate(getObject(), this);
+
+	// OpenCNC (IDA round 13, 13.5): the pending command: the stored one given back by an ability done
+	if (m_ra3RestorePending)
+	{
+		m_ra3RestorePending = FALSE;
+		if (m_ra3HasStored && !getObject()->isEffectivelyDead())
+		{
+			m_ra3HasStored = FALSE;
+			AICommandParms parms(AICMD_NO_COMMAND, CMD_FROM_AI);
+			m_ra3Stored.reconstitute(parms);
+			// (76D5D0: backwards again if its locomotor is going backwards now)
+			const Bool reversing = m_ra3ReverseMove;
+			if (ra3StoredLog())
+				fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back\n", TheGameLogic->getFrame(),
+					(unsigned)getObject()->getID(), (int)parms.m_cmd);
+			aiDoCommand(&parms);
+			if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
+				m_ra3ReverseMove = TRUE;
+		}
+		subMachineSleep = UPDATE_SLEEP_NONE;
+	}
 
 	StateReturnType stRet = getStateMachine()->updateStateMachine();
 
@@ -2841,6 +2863,42 @@ Bool AIUpdateInterface::isAllowedToRespondToAiCommands(const AICommandParms* par
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (IDA round 13, 13.5): GGC_RA3_STORED_OLD=1: no stored commands (an ability done leaves the unit idle, as
+	before); GGC_RA3_STORED_LOG=1 prints them */
+Bool AIUpdateInterface::ra3StoredCommandsOn()
+{
+	static const Bool old = getenv("GGC_RA3_STORED_OLD") && getenv("GGC_RA3_STORED_OLD")[0] == '1';
+	return !old;
+}
+
+Bool AIUpdateInterface::ra3StoredLog()
+{
+	static const Bool on = getenv("GGC_RA3_STORED_LOG") != nullptr;
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3StoreCommand()
+{
+	m_ra3HasStored = m_ra3HasCurrent && m_ra3Current.getCommandType() != AICMD_NO_COMMAND;
+	m_ra3RestorePending = FALSE;
+	if (m_ra3HasStored)
+		m_ra3Stored = m_ra3Current;
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: command %d stored\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), m_ra3HasStored ? (int)m_ra3Current.getCommandType() : -1);
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3RestoreStoredCommand()
+{
+	if (!m_ra3HasStored)
+		return;
+	m_ra3RestorePending = TRUE;
+	wakeUpNow();
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
 	// TheSuperHackers @info The AiCommandParms for m_obj, m_otherObj and m_team should be null tested before use.
@@ -2852,6 +2910,17 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// (S3) the turn to a facing once there
 	m_ra3ReverseMove = FALSE;
 	m_ra3HasFinalFacing = FALSE;
+	// (IDA round 13, 13.5) its current command (see ra3StoreCommand); one of its own drops a stored one (the ability it
+	// was for is called off: the original's abort, which does not give it back)
+	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && !RA3Orders::givingModuleOrder() &&
+	    parms->m_cmd != AICMD_COMMANDBUTTON && parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
+	{
+		m_ra3HasCurrent = parms->m_path == nullptr;	// (a path object is not kept: it may be gone by then)
+		if (m_ra3HasCurrent)
+			m_ra3Current.store(*parms);
+		m_ra3HasStored = FALSE;
+		m_ra3RestorePending = FALSE;
+	}
 
 #ifdef ALLOW_SURRENDER
 	// surrendered items have very limited options, and only via AI cmds

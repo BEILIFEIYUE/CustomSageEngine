@@ -121,6 +121,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "TeleportHeight", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_teleportHeight) },
 		{ "SourceWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_sourceWeapon) },
 		{ "DestinationWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_destinationWeapon) },
+		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_reconstitute) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -222,6 +223,10 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
 	m_bestDistance = 1.0e9f;
+	// (IDA round 13, 13.5: 0x55) the unit's command is kept, to be given back when this is done
+	if (d->m_reconstitute)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			ai->ra3StoreCommand();
 	m_bestFrame = TheGameLogic->getFrame();
 	// (R8.7) a miner that turns into a building (the Prospector, an outpost): off work meanwhile (else its supply truck
 	// AI takes it back to the ore mine); back to work after when it did not
@@ -662,6 +667,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			fprintf(stderr, "[ra3ability] frame %u %s: %s %s\n", now, obj->getTemplate()->getName().str(), d->m_assemble.front().str(),
 				b && !b->isEffectivelyDead() ? "finished" : "gone");
 		finish();
+		giveCommandBack();
 		return UPDATE_SLEEP_FOREVER;
 	}
 	if (m_state == STATE_PACK)
@@ -672,8 +678,21 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		finish();
 		if (replace)
 			replaceSelf();
+		else
+			giveCommandBack();
 	}
 	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (IDA round 13, 13.5: 773E10) done normally: with RECONSTITUTE_STORED_COMMAND (and no ParalyzeDurationWhenCompleted:
+	the data sets none) the unit's command from before it, again (stored -> pending). Called off (its target gone, no room,
+	given up, a new command) it is not */
+void RA3SpecialAbilityUpdate::giveCommandBack()
+{
+	if (getRA3SpecialAbilityUpdateModuleData()->m_reconstitute)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			ai->ra3RestoreStoredCommand();
 }
 
 //-------------------------------------------------------------------------------------------------

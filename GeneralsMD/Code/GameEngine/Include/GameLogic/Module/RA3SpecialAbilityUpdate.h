@@ -121,6 +121,7 @@ public:
 	Real m_teleportHeight = 0.0f;		///< above the ground there
 	const WeaponTemplate *m_sourceWeapon = nullptr;		///< fired where it was
 	const WeaponTemplate *m_destinationWeapon = nullptr;	///< fired where it is
+	Bool m_reconstitute = FALSE;	///< (IDA round 13, 13.5) Options RECONSTITUTE_STORED_COMMAND: AIUpdateInterface::ra3StoreCommand
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -194,6 +195,7 @@ private:
 	Object *assemble();
 	/// (multi-game 1.3.17a) Teleport: there at once (a squad's members with it)
 	void teleportTo( const Coord3D &aim );
+	void giveCommandBack();
 
 	Int m_state;
 	ObjectID m_target;

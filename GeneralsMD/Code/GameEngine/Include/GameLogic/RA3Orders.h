@@ -60,6 +60,11 @@ enum Origin
 
 const char *originName(Origin origin);
 
+/// (IDA round 13, 13.5) TRUE while a module gives its own order here (an ability, an effect, a power, attaching, drones,
+/// a C&C 3 transport power): not one of the unit's commands, so AIUpdateInterface does not take it as its current
+/// command (the AI player's and a squad's orders are)
+Bool givingModuleOrder();
+
 // the AICommandInterface calls the modules make, one each
 void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);

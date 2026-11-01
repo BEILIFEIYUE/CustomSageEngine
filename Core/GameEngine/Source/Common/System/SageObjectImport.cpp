@@ -6066,6 +6066,10 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    FaceTarget = No\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				// (IDA round 13, 13.5) Options RECONSTITUTE_STORED_COMMAND (bit 26, 0x04000000): done normally, it gives the
+				// unit's command from before it back (Red Alert 3, Uprising; the other games' option lists not checked)
+				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
+					behaviors += "    ReconstituteStoredCommand = Yes\n";
 				const std::string on = flagNames(m.getFlags("SetObjectStatusOnTrigger", ObjectStatusWords), ObjectStatusNames);
 				const std::string off = flagNames(m.getFlags("ClearObjectStatusOnExit", ObjectStatusWords), ObjectStatusNames);
 				if (!on.empty())
@@ -6233,6 +6237,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";
+				// (IDA round 13, 13.5) Options RECONSTITUTE_STORED_COMMAND (bit 26, 0x04000000): done normally, it gives the
+				// unit's command from before it back (Red Alert 3, Uprising; the other games' option lists not checked)
+				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
+					behaviors += "    ReconstituteStoredCommand = Yes\n";
 				// (single model conditions: while unpacking and firing)
 				// (IDA round 9, 9.3.5) ActiveModelCondition is on for all the ability does, from the order to its end
 				// (ActiveConditions: Natasha's USER_1); ModelConditionsOnUnpack from its unpacking till it starts packing up

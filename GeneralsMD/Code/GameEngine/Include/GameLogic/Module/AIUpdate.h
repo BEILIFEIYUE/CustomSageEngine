@@ -593,6 +593,15 @@ public:
 	/// (NotifyWeaponFiredInterface::ra3FiresOnEntry): the last frame its check passed, whether it passed the frame before
 	UnsignedInt &ra3AimPermitFrame() { return m_ra3AimPermitFrame; }
 	Bool &ra3AimFireOnEntry() { return m_ra3AimFireOnEntry; }
+	/// OpenCNC (Red Alert 3, IDA round 13 13.5): the stored command. Its current command is the last one it was given
+	/// (by its player, the AI player, a script: not a module's own order, RA3Orders::givingModuleOrder, nor an ability's
+	/// button). An ability starting keeps it (the original's internal command 0x55: current -> stored); the ability done
+	/// normally, with RECONSTITUTE_STORED_COMMAND, gives it again at its next update (stored -> pending); a command of
+	/// its own meanwhile drops it. Not saved (as the reverse move)
+	void ra3StoreCommand();
+	void ra3RestoreStoredCommand();
+	static Bool ra3StoredCommandsOn();	///< GGC_RA3_STORED_OLD=1: none
+	static Bool ra3StoredLog();
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;
@@ -842,6 +851,11 @@ private:
 	Real				m_ra3FinalFacing;
 	UnsignedInt	m_ra3AimPermitFrame = 0;		///< OpenCNC (S3-2): see ra3AimPermitFrame (not saved: a frame's worth)
 	Bool				m_ra3AimFireOnEntry = FALSE;
+	AICommandParmsStorage m_ra3Current;			///< OpenCNC (IDA round 13): see ra3StoreCommand
+	AICommandParmsStorage m_ra3Stored;
+	Bool				m_ra3HasCurrent = FALSE;
+	Bool				m_ra3HasStored = FALSE;
+	Bool				m_ra3RestorePending = FALSE;
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

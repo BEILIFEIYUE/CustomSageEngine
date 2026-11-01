@@ -1,0 +1,30 @@
+# The stored command (IDA round 13, 13.5): an ability with Options RECONSTITUTE_STORED_COMMAND keeps the unit's command
+# when it starts (the original's internal command 0x55) and, done normally, gives it back (stored -> pending: at the
+# unit's next AI update). The Tsunami tank attacking a Hammer tank turns its nano armor on: it attacks the Hammer again
+# after; the Imperial Warrior walking to a place calls his banzai: he walks on to that place. The Shinobi's smoke bomb
+# while standing (no command): nothing given back. GGC_RA3_STORED_OLD=1: none kept (they never stopped either: our
+# abilities that need no aiming leave the AI alone); GGC_RA3_STORED_LOG=1 prints what is kept and given back.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn ts me JapanAntiVehicleVehicleTech1 near start -420 -250 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near ts 150 0 facing 180
+0: spawn iw me JapanAntiInfantryInfantry near start -420 -100 facing 0
+0: spawn sh me JapanInfiltrationInfantry near start -420 -550 facing 0
+0: hm stance HOLD_FIRE
+0: hm health 2000
+5: all stop
+6: ts attack hm
+6: iw move near iw 400 0
+20: ts ability RA3_SpecialPower_ToggleEnergizedArmor
+20: iw ability RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+20: sh ability RA3_SpecialPower_SmokeBomb
+every 15: report ts iw sh
+22: expect ts status GENERIC_TOGGLE_STATE
+22: expect iw modified AttributeModifier_JapanAntiInfantryInfantryBonzai
+40: expect ts attacking hm
+40: expect iw moving
+40: expect sh still
+240: expect iw distance near start -20 -100 < 40
+250: quit

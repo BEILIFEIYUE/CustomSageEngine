@@ -83,8 +83,35 @@ void logOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, const char *comma
 
 }
 
+namespace
+{
+Int s_moduleOrders = 0;
+
+/// while a module's own order is given (RA3Orders::givingModuleOrder)
+struct ModuleOrder
+{
+	Bool on;
+	explicit ModuleOrder(RA3Orders::Origin origin)
+		: on(origin != RA3Orders::ORIGIN_AI_PLAYER && origin != RA3Orders::ORIGIN_SQUAD)
+	{
+		if (on)
+			++s_moduleOrders;
+	}
+	~ModuleOrder()
+	{
+		if (on)
+			--s_moduleOrders;
+	}
+};
+}
+
 namespace RA3Orders
 {
+
+Bool givingModuleOrder()
+{
+	return s_moduleOrders > 0;
+}
 
 const char *originName(Origin origin)
 {
@@ -94,24 +121,28 @@ const char *originName(Origin origin)
 void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "idle", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiIdle(cmdSource);
 }
 
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "move", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiMoveToPosition(pos, cmdSource);
 }
 
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "move_evacuate", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiMoveToAndEvacuate(pos, cmdSource);
 }
 
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "attack", cmdSource, victim);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiAttackObject(victim, maxShotsToFire, cmdSource);
 }
 
@@ -119,36 +150,42 @@ void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D 
 	CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "attack_move", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiAttackMoveToPosition(pos, maxShotsToFire, cmdSource);
 }
 
 void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "hunt", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiHunt(cmdSource);
 }
 
 void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "enter", cmdSource, obj);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiEnter(obj, cmdSource);
 }
 
 void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "exit", cmdSource, objectToExit);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiExit(objectToExit, cmdSource);
 }
 
 void aiExitInstantly(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "exit_instantly", cmdSource, objectToExit);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiExitInstantly(objectToExit, cmdSource);
 }
 
 void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "evacuate", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiEvacuate(exposeStealthUnits, cmdSource);
 }
 
@@ -156,12 +193,14 @@ void aiGuardPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, G
 	CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "guard", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiGuardPosition(pos, guardMode, cmdSource);
 }
 
 void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "face", cmdSource);
+	const ModuleOrder moduleOrder(origin);
 	ai->aiFacePosition(pos, cmdSource);
 }
 
