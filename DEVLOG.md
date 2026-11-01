@@ -128,6 +128,22 @@
 
 ## 2026-11-01
 
+### S3-2（第二步）：武器的四段时间各自取整、各自随机，`PreAttackType` 照原版（改红警 3 结果，基线重录）
+- **依据**：IDA 第十一轮 11.5（`claude/红警3IDA第十一轮结果.md`）。原版武器状态机：Ready → PreFire（前摇）→ Fire（进入当帧发射，然后停 FiringDuration）→ 弹夹没空且仍允许开火进 CoolDown，空了进 OutOfAmmo → Reload → Ready。CoolDown 到时按 `PreAttackType` 回 PreFire（再前摇）或直接 Fire。每段时间的最小、最大值各自按"单精度乘 15 再向上取整"换成原版的帧，每次在其中取一个随机整数，除以射速后截断。
+- **以前**：导入器把几段合成将军的两个字段（`DelayBetweenShots` = FiringDuration + CoolDown + 每发的前摇，`ClipReloadTime` = FiringDuration + 换弹 + 每弹夹的前摇），每段的取整和原版相同，但随机数只抽一次；前摇一律改成 `PER_ATTACK`（每次攻击一次）。
+- **修改**：
+  - 导入器（`SageObjectImport.cpp`）另写 `RA3Times = <FiringDuration 最小 最大> <CoolDown …> <ClipReloadTime …> <PreAttackDelay …>`（原版的帧），`PreAttackType` 照原版：`PER_SHOT` → `PER_SHOT`，`PER_CLIP`、`PER_BURST` → `PER_CLIP`，`PER_TARGET`、`PER_POSITION` → `PER_ATTACK`。合成的两个字段照旧写，只给引擎的估算用。
+  - `WeaponTemplate::getRA3Frames`：取随机整数、除射速截断、换成引擎的帧（每秒 15 帧时是 1 帧）。
+  - `Weapon::privateFireWeapon`：开火时先抽 FiringDuration；弹夹没空等 FiringDuration + CoolDown，空了等 FiringDuration + 换弹（`reloadWithBonus` 加上这一段，共用换弹时间的武器也一样）。
+  - 前摇：`Weapon::ra3WantsPreFire` 判断下一发要不要先前摇。`PER_SHOT` 每发都要；`PER_CLIP` 只在"从 Ready 来"时要（弹夹第一发，或比能开火的帧晚了：许可断过，原版回到 Ready）；`PER_ATTACK` 从 Ready 来且换了目标（推测）。每次前摇各抽一个随机时长，开火后清掉；前摇完了没开火就离开开火状态的，下次重新前摇。`RA3PrematureDischargeUpdate` 用这次抽到的总长。
+  - 射速变化时（`onWeaponBonusChange`）用各段的最小值。
+  - `GGC_RA3_WEAPONTIME_OLD=1`：不写 `RA3Times`，回到合成的时间和 `PER_ATTACK`。
+- **结果**：
+  - 锤子坦克（`rof`）的命中帧不变：它的弹夹 1 发、FiringDuration 固定 3 帧，换弹 9–15 帧和以前合成的 12–18 帧宽度相同，抽到的随机数一样。
+  - 动员兵（新场景 `build/p2v/s32/rofk.txt`：AK47 弹夹 3 发，每发前摇 2 帧，FiringDuration 2–5 帧，换弹 5–8 帧）：命中帧 15、22、28 | 41、45、52 | 66、72、78 | 89、94、99 | 110、114、119……弹夹内间隔 4–7 帧（2–5 + 前摇 2），弹夹之间 11–14 帧（在 9–15 内），和原版的规则一致。以前的间隔范围相同，但每段是一次抽出的均匀分布，现在是两段之和。
+- **验证**：test1 100、6v6 180、6v6m2 181 个检查点不变；红警 3 旧基线设开关时 271 个不变，不设时从 2401 帧起不同；基线重录两次一致后替换，旧的留作 `ocn_ra3_ai12_m2_s32tpre.rep`，新基线重放 271/0。13 个快速场景的期望通过数都和以前一样（参考输出换成新的，旧的留在 `build/scenarios/sm_m2/base_s32tpre`）。
+- **S3-2 还没做**：`FinishAttackOnceStarted`（原版前摇的"没目标"分支失败、去 OutOfAmmo，和"完成攻击"怎么配合没说清，进第十四轮）；`ReAcquireDetailType`（"重新采集"具体做什么没说清，进第十四轮）；`ReloadAllWeaponsOnToggle`（单做会让 V4 的多弹头更早发射，先不做）；炮塔照原版 11 个状态；`AimFireAtObject` 和攻击、强制攻击子机照表重建。
+
 ### battle5k 的"其他"（续）：导航网格只在格子真变了时重建（新寻路默认关，结果不变）
 - **现象**：上一条之后"其他"里还剩 `navmesh` 约 2.4 ms。
 - **量**：`GGC_NAVMESH_STATS=2`（新）打印是谁让网格块变脏。battle5k 里 9924 次，全是 `out`（物体被移除），几乎都是单位：步兵、坦克、残骸、炮塔节点。单位不占寻路格，网格块却每次都按"脏"重建（每帧预算 2 块，每块三种体型）。

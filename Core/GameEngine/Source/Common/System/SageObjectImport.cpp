@@ -1733,10 +1733,35 @@ std::string Importer::weapon(const Asset &w, int depth)
 		const int reloadType = t.getInt("AutoReloadsClip");
 		s += std::string("  AutoReloadsClip = ") + RELOAD[reloadType >= 0 && reloadType < 3 ? reloadType : 0] + "\n";
 	}
+	// (S3-2, IDA round 11 11.5) Red Alert 3's weapon states: each of the four times on its own (the original's frames, 15
+	// a second, rounded up; a random whole number drawn each time, WeaponTemplate::getRA3Frames): FiringDuration after the
+	// shot, then CoolDownDelayBetweenShots before the next of the clip or ClipReloadTime after its last; PreAttackDelay as
+	// the original's PreAttackType has it (PER_SHOT: every shot; PER_CLIP, PER_BURST: from Ready, a clip's first shot;
+	// PER_TARGET, PER_POSITION: the engine's PER_ATTACK, from Ready at another target: our guess). The folded
+	// DelayBetweenShots and ClipReloadTime above stay for the engine's estimates.
+	// GGC_RA3_WEAPONTIME_OLD=1: the folded times fire, aiming once an attack (PER_ATTACK)
+	static const bool weaponTimeOld = getenv("GGC_RA3_WEAPONTIME_OLD") && getenv("GGC_RA3_WEAPONTIME_OLD")[0] == '1';
+	const bool segments = ra3Times && !weaponTimeOld;
+	if (segments)
+	{
+		auto orig = [&](const char *field, bool longest) -> int
+		{
+			const TokenObject d = t.object(field);
+			const float sec = d.valid() ? d.getFloat(longest ? "MaxSeconds" : "MinSeconds") : 0.0f;
+			return sec > 0.0f ? (int)ceilf(15.0f * sec) : 0;
+		};
+		s += "  RA3Times =";
+		for (const char *field : {"FiringDuration", "CoolDownDelayBetweenShots", "ClipReloadTime", "PreAttackDelay"})
+			s += " " + std::to_string(orig(field, false)) + " " + std::to_string(orig(field, true));
+		s += "\n";
+	}
 	if (preAttack > 0)
 	{
 		s += "  PreAttackDelay = " + num(preAttack) + "\n";
-		s += "  PreAttackType = PER_ATTACK\n";
+		if (!segments)
+			s += "  PreAttackType = PER_ATTACK\n";
+		else
+			s += std::string("  PreAttackType = ") + (prefire == 0 ? "PER_SHOT" : prefire <= 2 ? "PER_CLIP" : "PER_ATTACK") + "\n";
 	}
 	// what it can target (RequiredAntiMask): the air classes as the engine has them, and Red Alert 3's classes
 	// of what is not in the air instead of the engine's AntiGround (Weapon.h, WEAPON_ANTI_RA3_SURFACE)

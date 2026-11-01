@@ -5447,7 +5447,8 @@ StateReturnType AIAttackFireWeaponState::update()
 
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
 	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)
-	if (TheGlobalData->m_ra3Only && victim && !weapon->hasRA3AimedAt(victim))
+	// (S3-2) with Red Alert 3's times, when the original's weapon states aim (PreFire): Weapon::ra3WantsPreFire
+	if (TheGlobalData->m_ra3Only && victim && weapon->ra3WantsPreFire(victim))
 	{
 		weapon->preFireWeapon(obj, victim);
 		if (weapon->getStatus() == PRE_ATTACK)
@@ -5563,6 +5564,8 @@ void AIAttackFireWeaponState::onExit( StateExitType status )
 		weapon->setPreAttackFinishedFrame(0);
 		weapon->clearRA3Aim();// (OpenCNC, Red Alert 3) to aim again before it fires
 	}
+	else if (weapon && weapon->isRA3PreFired())
+		weapon->clearRA3Aim();// (S3-2) aimed, then left before the shot: it aims again
 }
 
 //----------------------------------------------------------------------------------------------------------

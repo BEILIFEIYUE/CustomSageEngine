@@ -481,6 +481,15 @@ public:
 	/// OpenCNC (Red Alert 3, 2026-10-29): its FiringDuration (the middle of its range, logic frames): how long a shot is
 	/// still firing (the drawing only: the Athena's converging lasers stay lit on the target meanwhile)
 	UnsignedInt getRA3FiringDuration() const { return m_ra3FiringDuration; }
+	/// OpenCNC (S3-2, IDA round 11 11.5): Red Alert 3's times, each its own as the original's weapon states have them:
+	/// FiringDuration (Fire: after the shot), CoolDownDelayBetweenShots (CoolDown: before the next of the clip),
+	/// ClipReloadTime (Reload), PreAttackDelay (PreFire); each Min, Max in the original's frames (15 a second, rounded up
+	/// on its own), a random whole number of them in between drawn each time (none drawn when they are the same), divided
+	/// by the rate of fire and truncated, then made the engine's frames (getRA3Frames; shortest: Min, nothing drawn)
+	enum RA3Time { RA3_TIME_FIRING, RA3_TIME_COOLDOWN, RA3_TIME_RELOAD, RA3_TIME_PREATTACK, RA3_TIME_COUNT };
+	Bool hasRA3Times() const { return m_ra3TimesGiven; }
+	Int getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest = FALSE) const;
+	Int getRA3PreAttackFrames(Real preAttackBonus) const;
 	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
 	Bool getRA3FiringLoopSoundStopsOnReload() const { return m_ra3FiringLoopSoundStopsOnReload; }
 	Bool isRA3ProjectileSelf() const { return m_ra3ProjectileSelf; }
@@ -546,6 +555,7 @@ private:
 	static void parseScatterTarget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseRA3Times( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseRA3Nugget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseRA3Projectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
@@ -659,6 +669,8 @@ private:
 	/// burst), and while it fires (FiringLoopSound, on during its reloads unless RA3FiringLoopSoundStopsOnReload)
 	AudioEventRTS m_ra3FireSoundPerClip;
 	UnsignedInt m_ra3FiringDuration = 0;
+	UnsignedInt m_ra3Times[RA3_TIME_COUNT][2] = {};	///< (S3-2) frames: hasRA3Times
+	Bool m_ra3TimesGiven = FALSE;
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
 	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
@@ -799,7 +811,16 @@ public:
 	/// OpenCNC (Red Alert 3): this weapon has aimed (preFireWeapon) or fired at that object since it last aimed at or
 	/// fired at another
 	Bool hasRA3AimedAt( const Object *victim ) const;
-	void clearRA3Aim() { m_ra3AimedAt = INVALID_ID; }	///< its aiming was cut short: it aims again
+	void clearRA3Aim() { m_ra3AimedAt = INVALID_ID; m_ra3PreFired = FALSE; }	///< its aiming was cut short: it aims again
+	Bool isRA3PreFired() const { return m_ra3PreFired; }	///< (S3-2) aimed, not fired yet (Red Alert 3's times only)
+	/// OpenCNC (S3-2, IDA round 11 11.5): does the next shot at this victim aim first (the original's PreFire)? With Red
+	/// Alert 3's times (WeaponTemplate::hasRA3Times): from Ready (an attack's first shot, a clip's first shot after its
+	/// reload, a shot later than it could have been: the permission lapsed), and from CoolDown too when PER_SHOT;
+	/// PER_ATTACK (the original's PER_TARGET, PER_POSITION) only at another target (our guess). Once for each shot. Without
+	/// them: the first shot at another target, as before
+	Bool ra3WantsPreFire( const Object *victim ) const;
+	/// OpenCNC (S3-2): the aiming's whole length (RA3PrematureDischargeUpdate): the one drawn with Red Alert 3's times
+	Int getRA3PreAttackTotal( const Object *source, const Object *victim ) const;
 	// If we are "reloading", then m_ammoInClip is a lie.  It will say full.
 	UnsignedInt getRemainingAmmo() const { return (getStatus() == RELOADING_CLIP) ? 0 : m_ammoInClip; }
 	WeaponReloadType getReloadType() const { return m_template->getReloadType(); }
@@ -922,6 +943,9 @@ private:
 	Bool											m_leechWeaponRangeActive;		///< This weapon has unlimited range until attack state is aborted!
 	ObjectID									m_ra3AimedAt;								///< OpenCNC (Red Alert 3): what this weapon last fired at; aiming once an attack (PER_ATTACK) is once for this weapon, not for the object's other weapons' shots at the same target
 	Bool											m_ra3FirstShotOfClip;				///< OpenCNC (Red Alert 3, R5.12): the last shot was the first of a clip (sounds only: not saved)
+	Bool											m_ra3PreFired = FALSE;			///< OpenCNC (S3-2): aimed for the next shot (ra3WantsPreFire; not saved: Red Alert 3 mode has no saved games yet)
+	Int												m_ra3PreAttackTotal = 0;		///< OpenCNC (S3-2): getRA3PreAttackTotal
+	Int												m_ra3FiringBeforeReload = 0;	///< OpenCNC (S3-2): the last shot's FiringDuration while privateFireWeapon reloads
 
 	// setter function for status that should not be used outside this class
 	void setStatus( WeaponStatus status) { m_status = status; }

@@ -228,6 +228,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3HitStoredFilter",	WeaponTemplate::parseRA3HitStoredFilter,	nullptr,	0 },
 	{ "RA3FireSoundPerClip",			INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FireSoundPerClip) },
 	{ "RA3FiringDuration",				INI::parseDurationUnsignedInt,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringDuration) },
+	{ "RA3Times",									WeaponTemplate::parseRA3Times,	nullptr,	0 },
 	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
 	{ "RA3FiringLoopSoundStopsOnReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSoundStopsOnReload) },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
@@ -482,6 +483,44 @@ void WeaponTemplate::reset()
 	self->m_clipReloadTimeMax = (Int)ceilf(ConvertDurationFromMsecsToFrames((Real)hi));
 	if (self->m_clipReloadTimeMax < self->m_clipReloadTime)
 		self->m_clipReloadTimeMax = self->m_clipReloadTime;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (S3-2): "RA3Times = <firing min> <max> <cool down min> <max> <reload min> <max> <pre-attack min> <max>"
+	(the original's frames, 15 a second; hasRA3Times) */
+/*static*/ void WeaponTemplate::parseRA3Times( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	for (Int i = 0; i < RA3_TIME_COUNT; ++i)
+		for (Int j = 0; j < 2; ++j)
+		{
+			const Int frames = INI::scanInt(ini->getNextToken());
+			self->m_ra3Times[i][j] = frames > 0 ? (UnsignedInt)frames : 0;
+		}
+	for (Int i = 0; i < RA3_TIME_COUNT; ++i)
+		if (self->m_ra3Times[i][1] < self->m_ra3Times[i][0])
+			self->m_ra3Times[i][1] = self->m_ra3Times[i][0];
+	self->m_ra3TimesGiven = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S3-2, IDA round 11 11.5) the original draws a whole number of its frames between Min and Max, divides it by the rate
+	of fire and truncates it; one of its frames is LOGICFRAMES_PER_SECOND / 15 of the engine's */
+Int WeaponTemplate::getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest) const
+{
+	const UnsignedInt lo = m_ra3Times[which][0], hi = m_ra3Times[which][1];
+	const Int drawn = (shortest || lo == hi) ? (Int)lo : GameLogicRandomValue((Int)lo, (Int)hi);
+	const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
+	return (rateOfFire > 0.0f ? REAL_TO_INT_FLOOR(drawn / rateOfFire) : drawn) * step;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int WeaponTemplate::getRA3PreAttackFrames(Real preAttackBonus) const
+{
+	const UnsignedInt lo = m_ra3Times[RA3_TIME_PREATTACK][0], hi = m_ra3Times[RA3_TIME_PREATTACK][1];
+	const Int drawn = lo == hi ? (Int)lo : GameLogicRandomValue((Int)lo, (Int)hi);
+	const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
+	return (Int)(drawn * preAttackBonus) * step;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -771,6 +810,9 @@ Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 //-------------------------------------------------------------------------------------------------
 Int WeaponTemplate::getClipReloadTimeForReload(const WeaponBonus& bonus) const
 {
+	// OpenCNC (S3-2): Red Alert 3's times: Reload alone (the shot's FiringDuration is added by privateFireWeapon)
+	if (m_ra3TimesGiven)
+		return getRA3Frames(RA3_TIME_RELOAD, bonus.getField(WeaponBonus::RATE_OF_FIRE));
 	if (m_clipReloadTimeMax <= m_clipReloadTime)
 		return getClipReloadTime(bonus);	// (no random number: Zero Hour's weapons)
 	const Int reload = GameLogicRandomValue(m_clipReloadTime, m_clipReloadTimeMax);
@@ -2200,6 +2242,8 @@ Weapon::Weapon(const Weapon& that)
 	this->m_lastFireFrame = 0;
 	this->m_ra3AimedAt = INVALID_ID;
 	this->m_ra3FirstShotOfClip = FALSE;
+	this->m_ra3PreFired = FALSE;
+	this->m_ra3PreAttackTotal = 0;
 	this->m_suspendFXFrame = that.getSuspendFXFrame();
 }
 
@@ -2223,6 +2267,8 @@ Weapon& Weapon::operator=(const Weapon& that)
 		this->m_lastFireFrame = 0;
 		this->m_ra3AimedAt = INVALID_ID;
 		this->m_ra3FirstShotOfClip = FALSE;
+		this->m_ra3PreFired = FALSE;
+		this->m_ra3PreAttackTotal = 0;
 		this->m_suspendFXFrame = that.getSuspendFXFrame();
 		this->m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		this->m_projectileStreamID = INVALID_ID;
@@ -2339,6 +2385,8 @@ void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, 
 
 	m_status = RELOADING_CLIP;
 	Real reloadTime = loadInstantly ? 0 : m_template->getClipReloadTimeForReload(bonus);
+	if (!loadInstantly)
+		reloadTime += m_ra3FiringBeforeReload;	// OpenCNC (S3-2): 0 but after a Red Alert 3 weapon's last shot of a clip
 	m_whenLastReloadStarted = TheGameLogic->getFrame();
 	m_whenWeCanFireAgain = m_whenLastReloadStarted + reloadTime;
 	//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 1", m_whenWeCanFireAgain));
@@ -2394,14 +2442,18 @@ void Weapon::onWeaponBonusChange(const Object *source)
 	Int newDelay;
 	Bool needUpdate = FALSE;
 
+	// OpenCNC (S3-2): Red Alert 3's times: the shortest Reload or CoolDown (no random number, as Zero Hour's)
+	const Real rof = bonus.getField(WeaponBonus::RATE_OF_FIRE);
 	if( getStatus() == RELOADING_CLIP )
 	{
-		newDelay = m_template->getClipReloadTime(bonus);
+		newDelay = m_template->hasRA3Times() ? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_RELOAD, rof, TRUE)
+			: m_template->getClipReloadTime(bonus);
 		needUpdate = TRUE;
 	}
 	else if( getStatus() == BETWEEN_FIRING_SHOTS )
 	{
-		newDelay = m_template->getDelayBetweenShots(bonus);
+		newDelay = m_template->hasRA3Times() ? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_COOLDOWN, rof, TRUE)
+			: m_template->getDelayBetweenShots(bonus);
 		needUpdate = TRUE;
 	}
 
@@ -3095,6 +3147,12 @@ Bool Weapon::privateFireWeapon(
 
 		m_lastFireFrame = now;
 		m_ra3AimedAt = victimObj ? victimObj->getID() : INVALID_ID;
+		m_ra3PreFired = FALSE;
+		// (S3-2, IDA round 11 11.5) Red Alert 3's times: the shot holds the weapon in Fire for its FiringDuration, then
+		// CoolDown before the next of the clip or Reload after the last: each its own random time, divided by the rate of
+		// fire (truncated)
+		const Int ra3Firing = m_template->hasRA3Times()
+			? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE)) : 0;
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
 		m_ra3FirstShotOfClip = m_template->getClipSize() <= 0 || (Int)m_ammoInClip >= m_template->getClipSize();
 		--m_ammoInClip;
@@ -3110,7 +3168,9 @@ Bool Weapon::privateFireWeapon(
 		{
 			if (m_template->getAutoReloadsClip())
 			{
+				m_ra3FiringBeforeReload = ra3Firing;	// (S3-2) Fire, then Reload (shared reload times too)
 				reloadAmmo(sourceObj);
+				m_ra3FiringBeforeReload = 0;
 				reloaded = true;
 			}
 			else
@@ -3124,7 +3184,9 @@ Bool Weapon::privateFireWeapon(
 		{
 			m_status = BETWEEN_FIRING_SHOTS;
 			//CRCDEBUG_LOG(("Weapon::privateFireWeapon() just set m_status to BETWEEN_FIRING_SHOTS"));
-			Int delay = m_template->getDelayBetweenShots(bonus);
+			Int delay = m_template->hasRA3Times()
+				? ra3Firing + m_template->getRA3Frames(WeaponTemplate::RA3_TIME_COOLDOWN, bonus.getField(WeaponBonus::RATE_OF_FIRE))
+				: m_template->getDelayBetweenShots(bonus);
 			m_whenLastReloadStarted = now;
 			m_whenWeCanFireAgain = now + delay;
 			//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d (delay is %d) in Weapon::privateFireWeapon", m_whenWeCanFireAgain, delay));
@@ -3164,7 +3226,22 @@ Bool Weapon::hasRA3AimedAt( const Object *victim ) const
 //-------------------------------------------------------------------------------------------------
 void Weapon::preFireWeapon( const Object *source, const Object *victim )
 {
-	Int delay = getPreAttackDelay( source, victim );
+	Int delay;
+	if( m_template->hasRA3Times() )
+	{
+		// (S3-2) Red Alert 3's PreFire: a random PreAttackDelay each time it aims (ra3WantsPreFire says when)
+		delay = 0;
+		if( ra3WantsPreFire( victim ) )
+		{
+			WeaponBonus bonus;
+			computeBonus( source, 0, bonus );
+			delay = m_template->getRA3PreAttackFrames( bonus.getField( WeaponBonus::PRE_ATTACK ) );
+			m_ra3PreFired = TRUE;
+			m_ra3PreAttackTotal = delay;
+		}
+	}
+	else
+		delay = getPreAttackDelay( source, victim );
 	if( victim )
 		m_ra3AimedAt = victim->getID();// (OpenCNC, Red Alert 3) aimed at it: hasRA3AimedAt
 	if( delay > 0 )
@@ -3311,6 +3388,33 @@ Bool Weapon::isDamageWeapon() const
 	}
 
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Weapon::ra3WantsPreFire( const Object *victim ) const
+{
+	if( !m_template->hasRA3Times() )
+		return victim && !hasRA3AimedAt( victim );
+	if( m_ra3PreFired )
+		return FALSE;
+	const Int clip = m_template->getClipSize();
+	const Bool firstOfClip = clip > 0 && (Int)m_ammoInClip >= clip;
+	const Bool fromReady = firstOfClip || TheGameLogic->getFrame() > m_whenWeCanFireAgain;
+	switch( m_template->getPrefireType() )
+	{
+		case PREFIRE_PER_SHOT:
+			return TRUE;
+		case PREFIRE_PER_CLIP:
+			return fromReady;
+		default:
+			return fromReady && victim && !hasRA3AimedAt( victim );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Int Weapon::getRA3PreAttackTotal( const Object *source, const Object *victim ) const
+{
+	return m_template->hasRA3Times() ? m_ra3PreAttackTotal : getPreAttackDelay( source, victim );
 }
 
 //-------------------------------------------------------------------------------------------------

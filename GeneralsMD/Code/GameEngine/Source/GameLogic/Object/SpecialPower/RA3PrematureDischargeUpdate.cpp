@@ -72,7 +72,7 @@ Bool RA3PrematureDischargeUpdate::initiateIntentToDoSpecialPower( const SpecialP
 		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const AIUpdateInterface *ai = obj->getAI();
-	const Int total = weapon->getPreAttackDelay(obj, ai ? ai->getCurrentVictim() : nullptr);
+	const Int total = weapon->getRA3PreAttackTotal(obj, ai ? ai->getCurrentVictim() : nullptr);
 	const UnsignedInt finish = weapon->getPreAttackFinishedFrame();
 	Real fraction = 1.0f;
 	if (total > 0 && finish > now)
