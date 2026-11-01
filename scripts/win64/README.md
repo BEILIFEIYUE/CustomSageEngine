@@ -10,8 +10,9 @@
 | xmake | `winget install xmake` |
 | Python 3 | 运行检查脚本和下载脚本 |
 | FFmpeg（过场视频） | `python scripts/win64/fetch-ffmpeg.py` |
+| ATL/MFC（MFC 工具） | `python scripts/win64/fetch-atlmfc-x64.py` |
 
-ATL/MFC 用仓库自带的 `Dependencies/x64-toolchain/atlmfc`（原因见文末）。不需要开发者命令行，xmake 会自己找到 MSVC 和 Windows SDK。
+ATL/MFC 由脚本从微软官方的 VS 安装包取到 `Dependencies/x64-toolchain/atlmfc`（微软的库不能再分发，不进 git；为什么要单独取见文末）。从头配置一台机器、包括回放 CRC 检查，见仓库根目录的 `SETUP.md`。不需要开发者命令行，xmake 会自己找到 MSVC 和 Windows SDK。
 
 ## 快速开始（Git Bash）
 
@@ -30,7 +31,7 @@ ATL/MFC 用仓库自带的 `Dependencies/x64-toolchain/atlmfc`（原因见文末
 | `smoketest.sh` | 在 `build/xmake/GeneralsMD` 里运行 `z_vk8_smoketest.exe`，返回它的退出码 |
 | `verify-pe.py` | 检查 PE 文件的位数和机器类型 |
 | `fetch-ffmpeg.py` | 下载预编译的 LGPL FFmpeg 到 `Dependencies/x64-deps/ffmpeg`（不进 git） |
-| `fetch-atlmfc-x64.py` | 重新生成仓库自带的 ATL/MFC 快照 |
+| `fetch-atlmfc-x64.py` | 从微软的 VS 安装包取 ATL/MFC 到 `Dependencies/x64-toolchain/atlmfc`（不进 git） |
 | `gen_shaders.py` | 生成 Vulkan 后端内嵌的 SPIR-V 着色器 |
 | `install-vscode-config.bat` | 把 `vscode/` 里的配置复制到 `.vscode/`（已有的文件不覆盖） |
 
@@ -62,18 +63,18 @@ ATL/MFC 用仓库自带的 `Dependencies/x64-toolchain/atlmfc`（原因见文末
 
 `z_vk8_smoketest.exe` 依次检查：矩阵和向量函数（`gfx/gfxx.cpp`）；直接驱动 Vulkan 60 帧；按游戏的方式创建 Gfx 设备并呈现 60 帧；通过 Gfx 设备绘制并逐像素检查颜色、朝向、剔除和像素中心规则；纹理格式、阶段混合、混合、alpha 测试、深度、模板。全部 `[PASS]` 且退出码 0 才算通过。设置 `VK8_TRACE_STDERR=1` 可以实时看到后端日志。
 
-## 为什么仓库里带了 ATL/MFC
+## 为什么要单独取 ATL/MFC
 
 MFC 工具（WorldBuilder、W3DView、wdump、ParticleEditor、DebugWindow）开箱即用会链接失败：
 
 1. Build Tools 默认不装 ATL/MFC。
 2. 即使装了，VS 2022 也不再附带 MBCS（ANSI）版 MFC 导入库 `mfc140.lib`，只有 Unicode 版 `mfc140u.lib`。
 
-改成 `_UNICODE` 不可行：`WWLib/wwstring.h` 的 `StringClass` 同时声明了 `TCHAR*` 和 `WCHAR*` 重载，`TCHAR == WCHAR` 时会重复定义，而且这个类同时被游戏（非 Unicode）和工具链接。所以仓库里带了 MBCS 版的快照，见 `Dependencies/x64-toolchain/README.md`，用 `fetch-atlmfc-x64.py` 可以重新生成。
+改成 `_UNICODE` 不可行：`WWLib/wwstring.h` 的 `StringClass` 同时声明了 `TCHAR*` 和 `WCHAR*` 重载，`TCHAR == WCHAR` 时会重复定义，而且这个类同时被游戏（非 Unicode）和工具链接。所以要用 MBCS 版的快照：`fetch-atlmfc-x64.py` 从微软官方的 VS 安装包里取出来放在 `Dependencies/x64-toolchain/atlmfc`，见 `Dependencies/x64-toolchain/README.md`。
 
 ## 常见问题
 
 - **`xmake not found`**：`winget install xmake`，然后重开终端。
 - **`FFmpeg not found ... run: python scripts/win64/fetch-ffmpeg.py`**：照提示运行下载脚本。
-- **`cannot open file 'mfc140.lib'`**：ATL/MFC 快照不完整，运行 `python scripts/win64/fetch-atlmfc-x64.py`。
+- **`cannot open file 'mfc140.lib'`**：没取 ATL/MFC 或取得不完整，运行 `python scripts/win64/fetch-atlmfc-x64.py`。
 - **VS 升级后编译器找不到**：`xmake global --clean` 清掉缓存的 VS 环境。

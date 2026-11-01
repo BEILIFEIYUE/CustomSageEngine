@@ -1,6 +1,8 @@
 > **OpenCNC note:** the unit tests and benchmarks below were part of the upstream
 > CMake build, which OpenCNC replaced with xmake. They have no xmake target yet, so
-> the CMake commands in this file no longer apply. The memory pool tests are
+> the CMake commands in this file no longer apply. The retail-compatibility replay check
+> below needs a VC6 build and does not apply either: for the replay CRC checks OpenCNC
+> uses, see [`SETUP.md`](SETUP.md) (section 六) and `tools/crccheck_local.sh`. The memory pool tests are
 > `build/xmake/Core/ggc_memory_test.exe` (xmake target `ggc_memory_test`).
 
 # Test Replays

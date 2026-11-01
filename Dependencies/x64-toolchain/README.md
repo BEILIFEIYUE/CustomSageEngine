@@ -1,5 +1,8 @@
 # Vendored ATL / MFC x64 toolchain
 
+> **Not in git:** Microsoft's libraries cannot be redistributed, so `atlmfc/` is ignored.
+> Create it once with `python scripts/win64/fetch-atlmfc-x64.py` (see also `SETUP.md`).
+
 This directory holds the ATL/MFC **x64** headers and import libraries needed to
 build the MFC-based targets of the 64-bit port (WorldBuilder, W3DView, wdump,
 ParticleEditor, DebugWindow).

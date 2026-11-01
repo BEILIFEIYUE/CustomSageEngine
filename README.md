@@ -21,9 +21,9 @@ to bring the game to 64-bit Windows:
 - Memory pools are C++ (`GgcMemory.cpp`), one lock and one free list per pool. The earlier Rust sources are archived in `rust/memory/archive` and are not built.
 - Build system: xmake instead of CMake.
 - All in-line x86 assembly replaced with portable C++.
-- A vendored ATL/MFC x64 snapshot (including the MBCS libraries that VS 2022 no
-  longer ships), so the build works fully offline — all build inputs live inside
-  the repository.
+- ATL/MFC x64 (including the MBCS libraries that VS 2022 no longer ships) is taken
+  from the official Visual Studio packages by a script; Microsoft's libraries cannot be
+  redistributed, so they are not in the repository.
 
 **Current status:** the game runs as a 64-bit Vulkan build: menus, skirmish and
 replays render, with sound (Miles API emulated on miniaudio) and cutscenes (Bink
@@ -31,12 +31,16 @@ played through FFmpeg). See the repository docs below for progress notes.
 
 ## Building
 
+Step-by-step setup (in Chinese), including the replay CRC checks:
+[`SETUP.md`](SETUP.md).
+
 Windows, Visual Studio 2022 (C++ workload), [xmake](https://xmake.io),
-and Python 3. Everything else is vendored in the repository except FFmpeg, which is
-downloaded once:
+and Python 3. Everything else is in the repository except FFmpeg and ATL/MFC, which
+are downloaded once:
 
 ```bash
 python scripts/win64/fetch-ffmpeg.py   # once: prebuilt FFmpeg for cutscenes
+python scripts/win64/fetch-atlmfc-x64.py  # once: ATL/MFC for the MFC tools
 ./scripts/win64/build-all.sh           # build + verify every artifact is x64
 ./scripts/win64/smoketest.sh           # Vulkan backend smoke test (needs a GPU)
 ```
@@ -48,6 +52,7 @@ removed in favour of xmake.
 
 ## Repository docs
 
+- [`SETUP.md`](SETUP.md) — build and test setup (in Chinese)
 - [`64-bit-port-plan.md`](64-bit-port-plan.md) — the x64 port plan
 - [`CHANGES-2026-10-16.md`](CHANGES-2026-10-16.md) / [`CHANGES-2026-10-17.md`](CHANGES-2026-10-17.md) / [`CHANGES-2026-10-17-xmake.md`](CHANGES-2026-10-17-xmake.md) / [`CHANGES-2026-10-17-cleanup.md`](CHANGES-2026-10-17-cleanup.md) — change logs
 - [`DEVLOG.md`](DEVLOG.md) — development log

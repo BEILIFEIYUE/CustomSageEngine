@@ -128,6 +128,26 @@
 
 ## 2026-11-01
 
+### 给别的开发者用的环境配置：SETUP.md、本机版 CRC 检查和红警 3 测试、注册表脚本、测试数据包
+- **现象**：有人从 GitHub 克隆后要配置测试环境，仓库里没有成套的说明：
+  - README 说 ATL/MFC 放在仓库里，其实 `.gitignore` 排除了它，新克隆的 MFC 工具链接失败；
+  - 零点行动要的 32 位注册表项只写在这里的"运行方法"，`build/generals-zh-registry.reg` 也不进 git；
+  - `tools/crccheck.sh`、`tools/switchmatrix.sh`、`tools/ra3/scnall.sh`、`ra3crc.sh` 等写死了开发机的路径、经 `runwin.sh` 排队，别的机器用不了；
+  - 录像、两张 12 人测试图、将军的基线不在仓库里；红警 3 模式怎么运行、怎么测，只散在 `tools/ra3/README.md` 和这里。
+- **修改**：
+  - `SETUP.md`（新）：准备、依赖、编译；将军模式（注册表、运行、WorldBuilder）；红警 3 模式（`.SkuDef` 的选择和语言、`RA3Base`、常用参数、用户数据和 12 人地图、测试场景的格式）；测试（数据包、回放 CRC、红警 3 的测试、改红警 3 逻辑时的步骤、自己记基线）；其他工具（哪些是开发机专用的，离线工具要什么数据）；常见问题。
+  - `tools/crccheck_local.sh`（新）：四个基准（test1、6v6、6v6m2、ra3）的本机版，游戏目录用 `GENERALS_ZH_DIR`、`RA3_DIR` 给；`base test1|6v6` 用没改过的版本记自己机器上的基线（没有 FMA3 的 CPU 用）。
+  - `tools/ra3/ra3test_local.sh`（新）：`quick`（和 `switchmatrix.sh` 同一组 13 个快速场景）、`run`、`compare`（两次运行的期望和全部 CRC）、`twice`（同一场景跑两次）、`lua`（`-ra3luatest`）、`record`（`ai6v6` 无界面跑两次、CRC 相同才把第二次的录像换成 `ocn_ra3_ai12_m2.rep`，旧的改名留着；`RA3TEST_RECORD_TO` 只存到别处）。
+  - `scripts/win64/game-registry.py`（新）：查看 32 位视图里将军、零点行动的安装路径并检查目录；给出两个目录时生成可以双击导入的 `.reg`（UTF-16）。
+  - README.md、`scripts/win64/README.md`、`Dependencies/x64-toolchain/README.md`：ATL/MFC 改成用 `fetch-atlmfc-x64.py` 取、不进 git；TESTING.md 注明上游的 VC6 回放检查不适用；`tools/ra3/README.md` 开头注明哪些脚本是开发机专用的。
+  - 数据包 `build/opencnc-testdata-20261101.zip`（7.6 MB，不进 git）：四个录像、Death Valley 12、`map_mp_12_feasel1`、两个将军基线、同一提交上快速场景的参考结果、SHA-256 和放置说明。测试图是 EA 地图改的，只私下给有正版的开发者。
+- **验证**（`a855a5de2` 的 exe，经 `runwin.sh` 在 Windows 上照别人的用法跑新脚本）：
+  - `crccheck_local.sh test1 ra3`：test1 100 个检查点、ra3 271 个，都是 0 个不同；
+  - `game-registry.py`：读出两个安装路径，目录检查通过；
+  - `ra3test_local.sh lua` 66 项通过；`quick` 13 个场景的期望通过数和最近一次 `switchmatrix.sh` 的基准相同（construction 照旧 25 过 1 不过）；`twice crush` CRC 相同；
+  - `record`（存到别处，没动基线）：两次 271 个检查点相同，CRC 和现在的 `ocn_ra3_ai12_m2.rep` 逐个相同；新录像回放 271 个、0 个不同；
+  - 各种出错的情况（没设目录、没有基线、输出不全、场景名错、两次 CRC 不同）在虚拟机里用假的游戏程序测过。
+
 ### S3-3（第一步）：移动先原地转向路径，9° 以内直接对正（第十三轮第 2 项；改红警 3 结果，基线重录）
 - **依据**：IDA 第十三轮 13.2.1。原版的移动子机是 StartMove → 找路 → RotateToPath（37）→ MoveOnPath。移动方式有 `ReorientIfTurnTooSharp`、`SlowTurnRadius` 为 0、不是飞机时，RotateToPath 在误差小于 9° 时直接写成路径方向并成功，否则请求车身原地转，转到才走。拖动朝向的移动最后的 RotateToAngle（87）也是 9° 以内直接对正。
 - **以前**：用将军履带的走法，边转边走（要转的角越大越慢，45° 以上不走）。锤子坦克被派到身后时，转过约四分之三就开始爬，航向一路摆动。

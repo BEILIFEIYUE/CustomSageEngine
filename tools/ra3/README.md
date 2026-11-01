@@ -1,5 +1,7 @@
 # 红警 3 测试工具
 
+> 下面大部分脚本（`lan.sh`、`scnall.sh`、`ra3crc.sh`、`replaycheck.sh`、`bench.sh`、`shots.sh`、`maps.sh`、`matrix.py`、`sweep.py`）是维护者开发机专用的：路径写死，经 `tools/runwin.sh` 排队到 Windows 执行。在别的机器上跑红警 3 的测试场景、Lua 自测、重录基线用 `ra3test_local.sh`，回放 CRC 用 `tools/crccheck_local.sh`，配置见仓库根目录的 `SETUP.md`（第五、六节）。
+
 - 局域网（R9.1 起，`GameClient/RA3Lan.h`）：
   - `lan.sh N <地图> <秒> ["房主参数"] ["所有实例的参数"]`：在设备上开 N 个红警 3 模式的实例联机（`-multiInstance`，地址 127.0.0.1..N），由 `-lanTest` 自动建局、加入、接受、开局；默认无界面（`LAN_WINDOWED=1` 开窗口），静音，`GGC_CRC_LOG=1`。输出在 `build/multirun`，最后报告每个实例的槽位、CRC 检查点数和是否与第一个实例一致。超过一次命令的时限时先报 "(still running)"，用 `~/tools/longwait.sh` 等完后 `lan.sh report N` 看结果。
     - 例：`lan.sh 4 map_mp_12_feasel1 330 "-lanTestAI 4" "-skirmishTeams 2 -testQuitAtFrame 6000"`：4 个玩家加 4 个电脑，两队，6000 帧。
