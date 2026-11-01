@@ -475,28 +475,20 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 			TheSteering->unregisterObstacle(obj->getID());
 	}
 
-	// OpenCNC nav redesign P2-4: the tiles under this object are rebuilt.
-	if (TheNavMesh)
-	{
-		const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
-		const Coord3D *p = obj->getPosition();
-		TheNavMesh->markDirtyCells(
-			REAL_TO_INT_FLOOR((p->x - r) / PATHFIND_CELL_SIZE_F),
-			REAL_TO_INT_FLOOR((p->y - r) / PATHFIND_CELL_SIZE_F),
-			REAL_TO_INT_FLOOR((p->x + r) / PATHFIND_CELL_SIZE_F),
-			REAL_TO_INT_FLOOR((p->y + r) / PATHFIND_CELL_SIZE_F));
-	}
-
-	// Audit A4: a footprint change makes the cached flow fields stale (a new
-	// wall would still be routed through). Cleared here; they rebuild lazily on
-	// the next update() of a group that needs one.
-	if (TheFlowField)
-		TheFlowField->reset();
+	// OpenCNC nav redesign P2-4 / audit A4: the navmesh tiles under the object are rebuilt and the flow fields cleared.
+	// (2026-11-01) Only when its cells change: a fence, or a structure's footprint (below, where the grid is changed);
+	// before, every object removed (each unit dying in battle5k: 2.4 ms a frame of tiles rebuilt from an unchanged
+	// grid). GGC_NAVMESH_DIRTY_OLD=1: every object, as before
+	static const Bool s_dirtyOld = getenv("GGC_NAVMESH_DIRTY_OLD") && getenv("GGC_NAVMESH_DIRTY_OLD")[0] == '1';
+	if (s_dirtyOld)
+		noteWalkabilityChange(obj, insert);
 
 	if (obj->getTemplate()->getFenceWidth() > 0.0f)
 	{
 		if (!obj->isKindOf(KINDOF_DEFENSIVE_WALL))
 		{
+			if (!s_dirtyOld)
+				noteWalkabilityChange(obj, insert);
 			classifyFence(obj, insert);
 			return;
 		}
@@ -565,7 +557,35 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 		return; // Don't add bounds that are up in the air.... unless a blast crater wants to do just that
 	}
 #endif
+	if (!s_dirtyOld)
+		noteWalkabilityChange(obj, insert);
 	internal_classifyObjectFootprint(obj, insert);
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC nav redesign P2-4 / audit A4: an object's cells are about to change (classifyObjectFootprint): the navmesh
+// tiles under it are rebuilt, the cached flow fields cleared (a new wall would still be routed through; they rebuild
+// lazily on the next update() of a group that needs one)
+//-------------------------------------------------------------------------------------------------
+void Pathfinder::noteWalkabilityChange( Object *obj, Bool insert )
+{
+	if (TheNavMesh)
+	{
+		// (2026-11-01) GGC_NAVMESH_STATS=2: which objects make tiles dirty (reads only)
+		static const Bool s_dirtyLog = getenv("GGC_NAVMESH_STATS") && getenv("GGC_NAVMESH_STATS")[0] == '2';
+		if (s_dirtyLog)
+			fprintf(stderr, "[navmesh] f%u dirty: %s %u %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), insert ? "in" : "out");
+		const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
+		const Coord3D *p = obj->getPosition();
+		TheNavMesh->markDirtyCells(
+			REAL_TO_INT_FLOOR((p->x - r) / PATHFIND_CELL_SIZE_F),
+			REAL_TO_INT_FLOOR((p->y - r) / PATHFIND_CELL_SIZE_F),
+			REAL_TO_INT_FLOOR((p->x + r) / PATHFIND_CELL_SIZE_F),
+			REAL_TO_INT_FLOOR((p->y + r) / PATHFIND_CELL_SIZE_F));
+	}
+	if (TheFlowField)
+		TheFlowField->reset();
 }
 
 void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )

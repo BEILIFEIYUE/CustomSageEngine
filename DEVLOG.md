@@ -128,6 +128,15 @@
 
 ## 2026-11-01
 
+### battle5k 的"其他"（续）：导航网格只在格子真变了时重建（新寻路默认关，结果不变）
+- **现象**：上一条之后"其他"里还剩 `navmesh` 约 2.4 ms。
+- **量**：`GGC_NAVMESH_STATS=2`（新）打印是谁让网格块变脏。battle5k 里 9924 次，全是 `out`（物体被移除），几乎都是单位：步兵、坦克、残骸、炮塔节点。单位不占寻路格，网格块却每次都按"脏"重建（每帧预算 2 块，每块三种体型）。
+- **原因**：`Pathfinder::classifyObjectFootprint` 里，导航网格标脏和清流场这两个钩子放在"地雷、弹体、桥塔"三个过滤之后，但放在"只有不动的、不小的建筑才占格"那几个判断之前，所以每个单位死掉都会标脏。
+- **修改**：两个钩子收进新的 `Pathfinder::noteWalkabilityChange`，只在格子真要变的两处调用：栅栏（`classifyFence`）之前，和建筑占格（`internal_classifyObjectFootprint`）之前。`GGC_NAVMESH_DIRTY_OLD=1`：照旧每个物体都标。
+- **结果**（battle5k，900 帧，新寻路开）：`navmesh` 2.45 → 0.04 ms，逻辑帧平均 28.6 → 25.7 ms，p99 46.4 → 40.8 ms。12 个检查点的 CRC 两种做法相同（从没变过的格子重建出的网格一样）。
+- 加上上一条，battle5k 的"其他"从 8.2 ms 降到 2.1 ms（剩下主要是避让 1.3 ms），逻辑帧平均 31.8 → 25.7 ms。
+- **验证**：test1 100、6v6 180、6v6m2 181、红警 3 271 个检查点不变；13 个快速场景 CRC 不变。
+
 ### battle5k 的"其他"：找到了，销毁物体时扫全部更新模块（结果不变）
 - **现象**：`battle5k`（新寻路开）的性能报告里"其他"约 8 ms，避让只占 1 ms 多，剩下的不知道在哪（批 C4 记下的）。
 - **先量**：`-perfReport` 加几个子项，量 `GameLogic::update` 里不在各项之内的部分：`terrain`、`commands`（录像器、执行命令）、`destroy`（帧末销毁物体）、`stores`（武器、移动方式库、胜负条件、失能状态）、`ra3game`、`steering`（避让）、`navmesh`（导航网格）。只读，不影响结果。`tools/perf/perf_summary.py` 多 `dstr`、`steer`、`nav` 三列。
