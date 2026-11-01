@@ -275,6 +275,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_ra3ReverseMove = FALSE;
 	m_ra3HasFinalFacing = FALSE;
 	m_ra3FinalFacing = 0;
+	m_ra3GuardPoint.zero();
 	m_nextMoodCheckTime = 0;
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
@@ -2938,6 +2939,25 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	    (parms->m_cmdSource == CMD_FROM_PLAYER || parms->m_cmdSource == CMD_FROM_SCRIPT) &&
 	    parms->m_cmd != AICMD_COMMANDBUTTON && parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
 		RA3SpecialAbilityUpdate::onCommand(getObject());
+	// (S3-4, IDA round 11 11.8) the GUARD stance's guard point: the original's guard machine goes back to the point it
+	// saved (MoveToGuardGoal), not to wherever its last fight began. Ours: where it stood when it first took a target
+	// of its own after its last command (AIIdleState's mood targeting, or a friend hurt: ActiveBody); later fights come
+	// back there too, even if it was pushed or thrown meanwhile. Any other command forgets it
+	const Coord3D *guardAt = &parms->m_pos;
+	if (ra3StancesApply())
+	{
+		if (parms->m_cmd != AICMD_GUARD_RETALIATE)
+			m_ra3HasGuardPoint = FALSE;
+		else
+		{
+			if (!m_ra3HasGuardPoint)
+			{
+				m_ra3GuardPoint = parms->m_pos;
+				m_ra3HasGuardPoint = TRUE;
+			}
+			guardAt = &m_ra3GuardPoint;
+		}
+	}
 
 #ifdef ALLOW_SURRENDER
 	// surrendered items have very limited options, and only via AI cmds
@@ -3018,7 +3038,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			privateForceAttackObject(parms->m_obj, parms->m_intValue, parms->m_cmdSource);
 			break;
 		case AICMD_GUARD_RETALIATE:
-			privateGuardRetaliate( parms->m_obj, &parms->m_pos, parms->m_intValue, parms->m_cmdSource );
+			privateGuardRetaliate( parms->m_obj, guardAt, parms->m_intValue, parms->m_cmdSource );
 			break;
 		case AICMD_ATTACK_TEAM:
 			privateAttackTeam(parms->m_team, parms->m_intValue, parms->m_cmdSource);
@@ -3529,6 +3549,41 @@ void AIUpdateInterface::setRA3Stance(Int stance)
 			setAllowedToChase(FALSE);
 			break;
 	}
+}
+
+//----------------------------------------------------------------------------------------
+/** OpenCNC (S3-4, IDA round 11 11.8): GGC_RA3_STANCE_OLD=1: the stances as before (no guard point kept, a stance change
+	only changes how the unit picks targets from then on) */
+Bool AIUpdateInterface::ra3StancesOn()
+{
+	static const Bool old = getenv("GGC_RA3_STANCE_OLD") && getenv("GGC_RA3_STANCE_OLD")[0] == '1';
+	return !old;
+}
+
+Bool AIUpdateInterface::ra3StancesApply() const
+{
+	return ra3StancesOn() && RA3StateMachine::usedFor(getObject());
+}
+
+//----------------------------------------------------------------------------------------
+/** OpenCNC (S3-4, IDA round 11 11.8): a stance set by the player or a script. In the original a unit's stance has its
+	own machine in the main one (GUARD 16 GuardPosition, AGGRESSIVE 93, HOLD_POSITION 94, HOLD_FIRE 95); a change
+	resets the unit only when it is in its idle, guard or stance state, so an explicit move or attack carries on. Ours:
+	a unit going after a target it took by itself (guard-retaliate, or an attack from CMD_FROM_AI) goes idle, and picks
+	targets by the new stance from there; an idle one does so at its next look round. Either way its guard point is
+	forgotten (the next one is where it then stands) */
+void AIUpdateInterface::ra3OrderStance(Int stance)
+{
+	const Int was = m_ra3Stance;
+	setRA3Stance(stance);
+	if (!ra3StancesApply() || was == m_ra3Stance)
+		return;
+	m_ra3HasGuardPoint = FALSE;
+	if (getObject()->isEffectivelyDead())
+		return;
+	const StateID now = getCurrentStateID();
+	if (now == AI_GUARD_RETALIATE || (now == AI_ATTACK_OBJECT && getLastCommandSource() == CMD_FROM_AI))
+		aiIdle(CMD_FROM_AI);
 }
 
 //----------------------------------------------------------------------------------------

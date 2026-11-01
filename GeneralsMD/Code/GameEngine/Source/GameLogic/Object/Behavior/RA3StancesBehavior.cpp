@@ -88,7 +88,7 @@ Bool RA3StancesBehavior::setStance(Int s)
 		return FALSE;
 	m_stance = s;
 	if (AIUpdateInterface *ai = getObject()->getAI())
-		ai->setRA3Stance(s);
+		ai->ra3OrderStance(s);	// (S3-4) the player's or a script's: may reset the unit
 	return TRUE;
 }
 Int RA3StancesBehavior::currentStance() const

@@ -159,7 +159,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			if (sb ? sb->setStance(stance) : (o->getAI() != nullptr))
 			{
 				if (!sb)
-					o->getAI()->setRA3Stance(stance);
+					o->getAI()->ra3OrderStance(stance);
 				++set;
 			}
 		}

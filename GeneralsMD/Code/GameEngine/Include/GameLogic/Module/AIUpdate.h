@@ -578,6 +578,13 @@ public:
 	Bool setRA3Stance(const char *stance);	///< by name; FALSE for an unknown one
 	void setRA3Stance(Int stance);
 	Int getRA3Stance() const { return m_ra3Stance; }
+	/// OpenCNC (S3-4, IDA round 11 11.8): a stance set by the player or a script (RA3StancesBehavior::setStance): set it,
+	/// and when it changes, reset the unit if it is acting on its own (idle, going after a target it took by itself:
+	/// the original resets only its idle, guard and stance states; an explicit move or attack carries on); its guard
+	/// point is forgotten
+	void ra3OrderStance(Int stance);
+	static Bool ra3StancesOn();				///< GGC_RA3_STANCE_OLD=1: the stances as before S3-4
+	Bool ra3StancesApply() const;			///< ra3StancesOn, for a Red Alert 3 unit (RA3StateMachine::usedFor)
 	/// OpenCNC (Red Alert 3, R11.1): the current locomotor's statuses and model conditions on, the last one's off
 	/// (Red Alert 3's ActiveObjectStatus, ActiveModelConditions)
 	void applyRA3LocomotorState();
@@ -849,6 +856,8 @@ private:
 	Bool				m_ra3ReverseMove;						///< OpenCNC (Red Alert 3, R11.3): see isRA3ReverseMove
 	Bool				m_ra3HasFinalFacing;				///< OpenCNC (Red Alert 3, S3): see setRA3FinalFacing
 	Real				m_ra3FinalFacing;
+	Coord3D			m_ra3GuardPoint;						///< OpenCNC (S3-4): the GUARD stance's saved guard point (see aiDoCommand;
+	Bool				m_ra3HasGuardPoint = FALSE;	///< not saved, as the stored command)
 	UnsignedInt	m_ra3AimPermitFrame = 0;		///< OpenCNC (S3-2): see ra3AimPermitFrame (not saved: a frame's worth)
 	Bool				m_ra3AimFireOnEntry = FALSE;
 	AICommandParmsStorage m_ra3Current;			///< OpenCNC (IDA round 13): see ra3StoreCommand

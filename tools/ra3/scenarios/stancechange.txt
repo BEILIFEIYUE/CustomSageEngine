@@ -1,0 +1,59 @@
+# Stances (S3-4, IDA round 11 11.8): a stance change resets a unit acting on its own, and the GUARD stance's guard point.
+# Guardian tanks (range 150, vision 200) and enemy Hammer tanks holding their fire, in lanes 260 apart:
+#   s1 GUARD       goes after t1 (which drives 400 away at frame 40); at frame 150 it is set to HOLD_POSITION: it stops
+#                  where it is (the original resets a unit in its guard state). Before: it went on and came back
+#   a1 AGGRESSIVE  goes after t2 (which drives away); at frame 150 it is set to HOLD_FIRE: it stops and fires no more.
+#                  Before: it went on firing while it could
+#   x1 GUARD       told to attack t3 (an explicit order); at frame 20 it is set to HOLD_FIRE: the order carries on
+#   g1 GUARD       fights t4 (which drives away) and comes back; at frame 440 it is put 160 further north at once, no
+#                  command (as if pushed); then t5 comes, fights and drives away: g1 comes back to its guard point
+#                  (where it stood at first), not to where it was put. Before: it stayed where it was put
+# GGC_RA3_STANCE_OLD=1: as before. Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start
+# position's bay, as stances.txt); without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn s1 me AlliedAntiVehicleVehicleTech1 near start -420 -600 facing 0
+0: spawn a1 me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn x1 me AlliedAntiVehicleVehicleTech1 near start -420 -80 facing 0
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -420 120 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near s1 140 0 facing 180
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near a1 140 0 facing 180
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 near x1 300 0 facing 180
+0: spawn t4 enemy SovietAntiVehicleVehicleTech1 near g1 140 0 facing 180
+0: t1 stance HOLD_FIRE
+0: t2 stance HOLD_FIRE
+0: t3 stance HOLD_FIRE
+0: t4 stance HOLD_FIRE
+0: a1 stance AGGRESSIVE
+# (a command wakes them: they look round at once, as stances.txt)
+5: all stop
+2: measure s1
+2: measure x1 vs t3
+2: measure g1
+10: x1 attack t3
+20: x1 stance HOLD_FIRE
+40: t1 move near t1 400 0
+40: t2 move near t2 400 0
+40: t4 move near t4 400 0
+150: report s1 a1
+150: s1 stance HOLD_POSITION
+150: a1 stance HOLD_FIRE
+151: measure a1 vs t2
+151: measure s1 report
+152: measure s1
+430: measure g1 report
+430: report g1 t4
+440: g1 warp near g1 0 160
+441: measure g1
+445: spawn t5 enemy SovietAntiVehicleVehicleTech1 near g1 140 0 facing 180
+445: t5 stance HOLD_FIRE
+560: t5 move near t5 400 0
+400: report s1 a1 x1 t1 t2 t3
+400: expect s1 moved < 5
+400: expect a1 shots = 0
+400: expect a1 moved < 5
+400: expect x1 shots > 0
+1000: report g1 t5
+1000: measure g1 report
+1000: expect g1 displacement > 110
+1005: quit

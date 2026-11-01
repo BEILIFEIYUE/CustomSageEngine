@@ -3677,6 +3677,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s is not an ore mine", t, c.line, w[0].c_str());
 				continue;
 			}
+			if (w[1] == "warp" && (i = 2, parseWhere(w, i, pos)))
+			{
+				// (S3-4) put there at once, on the ground, without a command (as being pushed or thrown would)
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				o->setPosition(&pos);
+				continue;
+			}
 			if (w[1] == "heal")
 			{
 				if (o->getBodyModule())

@@ -844,6 +844,12 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 					CanAttackResult result = them->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, damager, CMD_FROM_AI );
 					if( result == ATTACKRESULT_POSSIBLE_AFTER_MOVING || result == ATTACKRESULT_POSSIBLE )
 					{
+						// OpenCNC (S3-4, IDA round 11 11.8): a Red Alert 3 unit on the AGGRESSIVE stance goes after it and does
+						// not come back (the original's Aggressive machine has no way back); on GUARD it comes back to its
+						// guard point (AIUpdateInterface::aiDoCommand)
+						if (ai->ra3StancesApply() && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
+							ai->aiAttackObject( damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+						else
 						ai->aiGuardRetaliate( damager, them->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 					}
 				}
