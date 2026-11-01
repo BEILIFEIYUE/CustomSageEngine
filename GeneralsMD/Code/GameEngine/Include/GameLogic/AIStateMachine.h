@@ -952,7 +952,22 @@ public:
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const = 0;
 	virtual Bool isAttackingObject() const = 0;
 	virtual const Coord3D* getOriginalVictimPos() const = 0;
+	/// OpenCNC (S3-2, IDA round 11 §11.5): Red Alert 3's weapon is let fire a frame ahead (its weapon slot works out
+	/// "allowed to fire" after the weapons' machines), so it fires on the frame it is ready when it was let fire the
+	/// frame before, and the frame after when it is let fire for the first time. TRUE (once): this aim's check passed
+	/// the frame before too, so the Fire state fires as it is entered
+	virtual Bool ra3FiresOnEntry() { return FALSE; }
+	/// (S3-2) the check passed this frame (the aim, or the shot itself)
+	virtual void ra3NotePermitted() {}
 };
+
+/// OpenCNC (S3-2): Red Alert 3's "allowed to fire a frame ahead" (ra3FiresOnEntry) for this object (its rule set);
+/// GGC_RA3_FSM_PERMIT_OLD=1: as Generals (the aim and the fire states take turns while the weapon reloads, so a shot
+/// waits for every other frame)
+Bool ra3WeaponPermit(const Object *obj);
+/// (S3-2) an aim's check passed this frame: FALSE while the weapon is between shots or reloading (it keeps aiming);
+/// fireOnEntry: whether it passed the frame before too (permitFrame: the last frame it passed)
+Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnEntry);
 
 //-----------------------------------------------------------------------------------------------------------
 class AIAttackFireWeaponState : public State
@@ -1003,6 +1018,8 @@ public:
 	virtual void notifyNewVictimChosen(Object* victim) override;
 	virtual const Coord3D* getOriginalVictimPos() const override { return &m_originalVictimPos; }
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const override { return true; }
+	virtual Bool ra3FiresOnEntry() override;		///< (S3-2) the owner's body aim (AIUpdateInterface)
+	virtual void ra3NotePermitted() override;
 	virtual Bool isAttackingObject() const override { return m_isAttackingObject; }
 	virtual Bool isForceAttacking() const { return m_isForceAttacking; }
 #ifdef STATE_MACHINE_DEBUG

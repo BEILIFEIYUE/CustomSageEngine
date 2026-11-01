@@ -1103,6 +1103,34 @@ UpdateSleepTime AIUpdateInterface::update()
 	// assume we can sleep forever, unless the state machine (or turret, etc) demand otherwise
 	UpdateSleepTime subMachineSleep = UPDATE_SLEEP_FOREVER;
 
+	// OpenCNC (S3-2, IDA round 11 §11.9): Red Alert 3's AI update runs the turrets first, then the order chain, the
+	// pending command, the order chain again, the machine and the move (Generals': the machine first, the turrets after
+	// it). So a target the machine gives the turret this frame is aimed at from the next. GGC_RA3_FSM_TURRET_OLD=1: as
+	// Generals
+	Object *self = getObject();
+	auto turretsMayAct = [self]()
+	{
+		return !self->isEffectivelyDead() && !self->isDisabledByType( DISABLED_PARALYZED ) &&
+			!self->isDisabledByType( DISABLED_UNMANNED ) && !self->isDisabledByType( DISABLED_EMP ) &&
+			!self->isDisabledByType( DISABLED_SUBDUED ) && !self->isDisabledByType( DISABLED_HACKED );
+	};
+	auto updateTurrets = [this, &subMachineSleep]()
+	{
+		for (int i = 0; i < MAX_TURRETS; ++i)
+		{
+			if (m_turretAI[i])
+			{
+				UpdateSleepTime tmp = m_turretAI[i]->updateTurretAI();
+				if (tmp < subMachineSleep)
+					subMachineSleep = tmp;
+			}
+		}
+	};
+	static const Bool turretsFirstOld = getenv("GGC_RA3_FSM_TURRET_OLD") != nullptr && getenv("GGC_RA3_FSM_TURRET_OLD")[0] == '1';
+	const Bool turretsFirst = !turretsFirstOld && OpenCNCRules::ruleSetOf(self) == OpenCNCRules::RULESET_RA3;
+	if (turretsFirst && turretsMayAct())
+		updateTurrets();
+
 	// OpenCNC (S3-1): Red Alert 3's order chain: a head order done gives way to the next, before and after the machine
 	// (GameLogic/RA3OrderChain.h)
 	RA3OrderChain::beforeAIUpdate(getObject(), this);
@@ -1199,15 +1227,9 @@ UpdateSleepTime AIUpdateInterface::update()
 			! obj->isDisabledByType( DISABLED_HACKED ) )
 	{
 		// If we are dead, don't let the turrets do anything anymore, or else they will keep attacking
-		for (int i = 0; i < MAX_TURRETS; ++i)
-		{
-			if (m_turretAI[i])
-			{
-				UpdateSleepTime tmp = m_turretAI[i]->updateTurretAI();
-				if (tmp < subMachineSleep)
-					subMachineSleep = tmp;
-			}
-		}
+		// (OpenCNC S3-2: Red Alert 3's turrets ran before the machine)
+		if (!turretsFirst)
+			updateTurrets();
 
 		// OpenCNC: Red Alert 3's weapon slots fire at the same time: while attacking, the slots besides the
 		// current weapon fire at the victim whenever they are ready (WeaponSet::fireIndependentWeapons)

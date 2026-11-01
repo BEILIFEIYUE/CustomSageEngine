@@ -589,6 +589,10 @@ public:
 	/// OpenCNC (Red Alert 3, S3): once there (idle again), turn to this angle (radians): the move dragged to face
 	/// (MSG_RA3_MOVE_FACING, the original's command 2C). Off with its next command (not saved, as the reverse move)
 	void setRA3FinalFacing(Real angle) { m_ra3FinalFacing = angle; m_ra3HasFinalFacing = TRUE; }
+	/// OpenCNC (S3-2): the body's aim (AIAttackAimAtTargetState) for Red Alert 3's "allowed to fire a frame ahead"
+	/// (NotifyWeaponFiredInterface::ra3FiresOnEntry): the last frame its check passed, whether it passed the frame before
+	UnsignedInt &ra3AimPermitFrame() { return m_ra3AimPermitFrame; }
+	Bool &ra3AimFireOnEntry() { return m_ra3AimFireOnEntry; }
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;
@@ -836,6 +840,8 @@ private:
 	Bool				m_ra3ReverseMove;						///< OpenCNC (Red Alert 3, R11.3): see isRA3ReverseMove
 	Bool				m_ra3HasFinalFacing;				///< OpenCNC (Red Alert 3, S3): see setRA3FinalFacing
 	Real				m_ra3FinalFacing;
+	UnsignedInt	m_ra3AimPermitFrame = 0;		///< OpenCNC (S3-2): see ra3AimPermitFrame (not saved: a frame's worth)
+	Bool				m_ra3AimFireOnEntry = FALSE;
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

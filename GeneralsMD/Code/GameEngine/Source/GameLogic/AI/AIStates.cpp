@@ -63,6 +63,7 @@
 #include "GameLogic/Squad.h"
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/Weapon.h"
+#include "Common/OpenCNCRules.h"	// OpenCNC (S3-2)
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -5229,6 +5230,12 @@ StateReturnType AIAttackAimAtTargetState::update()
 			{
 				return STATE_CONTINUE;
 			}
+			// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
+			else if (ra3WeaponPermit(source) &&
+			         !ra3AimPermits(source->getCurrentWeapon(), sourceAI->ra3AimPermitFrame(), sourceAI->ra3AimFireOnEntry()))
+			{
+				return STATE_CONTINUE;
+			}
 			else
 			{
 				return ra3AttackDone(getMachineOwner(), __LINE__);
@@ -5296,6 +5303,43 @@ void AIAttackAimAtTargetState::onExit( StateExitType status )
 /**
  * Start firing.
  */
+//----------------------------------------------------------------------------------------------------------
+/** OpenCNC (S3-2, IDA round 11 §11.5): Red Alert 3's weapon slot lets a weapon fire a frame ahead
+	(NotifyWeaponFiredInterface::ra3FiresOnEntry); GGC_RA3_FSM_PERMIT_OLD=1: as Generals */
+//----------------------------------------------------------------------------------------------------------
+Bool ra3WeaponPermit(const Object *obj)
+{
+	static const Bool old = getenv("GGC_RA3_FSM_PERMIT_OLD") != nullptr && getenv("GGC_RA3_FSM_PERMIT_OLD")[0] == '1';
+	return !old && obj && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
+}
+
+Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnEntry)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool before = permitFrame != 0 && permitFrame + 1 == now;
+	permitFrame = now;
+	if (weapon && (weapon->getStatus() == BETWEEN_FIRING_SHOTS || weapon->getStatus() == RELOADING_CLIP))
+		return FALSE;
+	fireOnEntry = before;
+	return TRUE;
+}
+
+Bool AIAttackState::ra3FiresOnEntry()
+{
+	AIUpdateInterface *ai = getMachineOwner()->getAI();
+	if (!ai)
+		return FALSE;
+	const Bool fire = ai->ra3AimFireOnEntry();
+	ai->ra3AimFireOnEntry() = FALSE;
+	return fire;
+}
+
+void AIAttackState::ra3NotePermitted()
+{
+	if (AIUpdateInterface *ai = getMachineOwner()->getAI())
+		ai->ra3AimPermitFrame() = TheGameLogic->getFrame();
+}
+
 StateReturnType AIAttackFireWeaponState::onEnter()
 {
 	// contained by AIAttackState, so no separate timer
@@ -5320,6 +5364,10 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 
 	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_FIRING_WEAPON ) );
 	obj->preFireCurrentWeapon( getMachineGoalObject() );
+	// OpenCNC (S3-2): Red Alert 3: let fire the frame before too (a weapon ready again in the middle of an attack): it
+	// fires now, not next frame
+	if (m_att && ra3WeaponPermit(obj) && m_att->ra3FiresOnEntry())
+		return update();
 	return STATE_CONTINUE;
 }
 
@@ -5377,6 +5425,10 @@ StateReturnType AIAttackFireWeaponState::update()
 		if (weapon->getStatus() == PRE_ATTACK)
 			return STATE_CONTINUE;
 	}
+
+	// OpenCNC (S3-2): Red Alert 3: this frame's check passed too (the original works it out on the shot's frame as well)
+	if (m_att && ra3WeaponPermit(obj))
+		m_att->ra3NotePermitted();
 
 	// must adjust the state BEFORE calling fireWeapon, for FX to work correctly...
 	obj->setFiringConditionForCurrentWeapon();

@@ -390,6 +390,20 @@ void TurretAI::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
+/** OpenCNC (S3-2): see NotifyWeaponFiredInterface::ra3FiresOnEntry */
+Bool TurretAI::ra3FiresOnEntry()
+{
+	const Bool fire = m_ra3FireOnEntry;
+	m_ra3FireOnEntry = FALSE;
+	return fire;
+}
+
+void TurretAI::ra3NotePermitted()
+{
+	m_ra3PermitFrame = TheGameLogic->getFrame();
+}
+
+//----------------------------------------------------------------------------------------------------------
 Bool TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh)
 {
 	desiredAngle = normalizeAngle(desiredAngle);
@@ -1194,6 +1208,11 @@ StateReturnType TurretAIAimTurretState::update()
 		}
 #endif
 		if (preventing || nothingInRange)
+		{
+			return STATE_CONTINUE;
+		}
+		// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
+		if (ra3WeaponPermit(obj) && !ra3AimPermits(curWeapon, turret->m_ra3PermitFrame, turret->m_ra3FireOnEntry))
 		{
 			return STATE_CONTINUE;
 		}

@@ -288,6 +288,10 @@ public:
 	Bool isWeaponSlotOnTurret(WeaponSlotType wslot) const;
 	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }
 	Bool isForceAttacking() const { return m_isForceAttacking; }
+	virtual Bool ra3FiresOnEntry() override;		///< (S3-2) see NotifyWeaponFiredInterface
+	virtual void ra3NotePermitted() override;
+	UnsignedInt m_ra3PermitFrame = 0;				///< (S3-2) the last frame its aim's check passed
+	Bool m_ra3FireOnEntry = FALSE;					///< (S3-2) passed the frame before too: its Fire state fires as entered
 
 	// this will cause the turret to continuously track the given victim.
 	// passing null will allow the turret to revert back to "normal" position.
