@@ -157,7 +157,9 @@ public:
 
 	/// the object's, if it has one
 	static RA3FlungUpdate *of(const Object *obj);
-	/// it flies to `to` at `speed` a logic frame, and dies there; (V3) after `delayFrames`, hidden until then
+	/// it flies to `to` at `speed` a logic frame, and dies there; (V3) after `delayFrames`, hidden until then. (P2) With
+	/// its physics in Red Alert 3's ballistic flight: along the physics' curve (757840: apex 0.5, `speed` a sample's arc;
+	/// held still while it waits)
 	void launch(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0);
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
@@ -168,6 +170,9 @@ private:
 	Real m_speed;
 	Bool m_flying;
 	UnsignedInt m_waitUntil = 0;	///< (V3) the frame it starts flying (the nugget's InitialDelay)
+	Bool m_curve = FALSE;			///< (P2) its physics flies it (along the curve); dies when that lands
+
+	void startCurve();	///< (P2)
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -211,6 +216,7 @@ public:
 	UnsignedInt m_duration = 0;
 	Real m_radius = 10.0f;
 	Real m_deathHeight = 420.0f;
+	Real m_liftVelocity = 1.0f;       ///< (P2) the curve's speed (a sample's arc)
 	WeaponObjectFilter m_filter;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

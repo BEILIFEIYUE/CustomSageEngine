@@ -53,6 +53,9 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "WWMath/quat.h"
 
 const Real DEFAULT_MASS = 1.0f;
 
@@ -143,6 +146,13 @@ PhysicsBehaviorModuleData::PhysicsBehaviorModuleData()
 	*/
 	m_pitchRollYawFactor = 2.0f;
 	m_gravityMult = 1.0f;
+	// OpenCNC (P2): Red Alert 3's ballistic flight (m_ra3Shape has the XSD's defaults)
+	m_ra3TumbleRandomly = false;
+	m_ra3MaxRotationVelocity[0] = m_ra3MaxRotationVelocity[1] = m_ra3MaxRotationVelocity[2] = 360.0f;
+	m_ra3OrientToFlightPath = false;
+	m_ra3AllowBouncing = false;
+	m_ra3BounceCount = 2;
+	m_ra3GroundHitFX = nullptr;
 	m_vehicleCrashesIntoBuildingWeaponTemplate = TheWeaponStore->findWeaponTemplate("VehicleCrashesIntoBuildingWeapon");
 	m_vehicleCrashesIntoNonBuildingWeaponTemplate = TheWeaponStore->findWeaponTemplate("VehicleCrashesIntoNonBuildingWeapon");
 
@@ -163,6 +173,15 @@ static void parseFrictionPerSec( INI* ini, void * /*instance*/, void *store, con
 	Real fricPerSec = INI::scanReal(ini->getNextToken());
 	Real fricPerFrame = fricPerSec * SECONDS_PER_LOGICFRAME_REAL;
 	*(Real *)store = fricPerFrame;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (P2): n reals in a row (Red Alert 3's curve fields come in pairs, the rotation velocities in threes)
+template <int N>
+static void parseReals( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ )
+{
+	for (int i = 0; i < N; ++i)
+		((Real *)store)[i] = INI::scanReal(ini->getNextToken());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -193,6 +212,21 @@ static void parseFrictionPerSec( INI* ini, void * /*instance*/, void *store, con
 		{ "FallHeightDamageFactor",			INI::parseReal,		nullptr, offsetof( PhysicsBehaviorModuleData, m_fallHeightDamageFactor) },
 		{ "PitchRollYawFactor",			INI::parseReal,		nullptr, offsetof( PhysicsBehaviorModuleData, m_pitchRollYawFactor) },
 		{ "GravityMult",			INI::parseReal,		nullptr, offsetof( PhysicsBehaviorModuleData, m_gravityMult) },
+
+		// OpenCNC (P2): Red Alert 3's ballistic flight (only its importer writes these)
+		{ "RA3CurveHeights",				parseReals<2>,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3Shape.firstHeight ) },
+		{ "RA3CurveIndents",				parseReals<2>,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3Shape.firstIndent ) },
+		{ "RA3BounceHeights",				parseReals<2>,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3Shape.bounceFirstHeight ) },
+		{ "RA3BounceIndents",				parseReals<2>,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3Shape.bounceFirstIndent ) },
+		{ "RA3CurvePercentHeights",	parseReals<2>,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3Shape.firstPercentHeight ) },
+		{ "RA3CurveFlattenMinDist",	INI::parseReal,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3Shape.flattenMinDist ) },
+		{ "RA3IgnoreTerrainHeight",	INI::parseBool,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3Shape.ignoreTerrainHeight ) },
+		{ "RA3TumbleRandomly",			INI::parseBool,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3TumbleRandomly ) },
+		{ "RA3MaxRotationVelocity",	parseReals<3>,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3MaxRotationVelocity ) },
+		{ "RA3OrientToFlightPath",	INI::parseBool,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3OrientToFlightPath ) },
+		{ "RA3AllowBouncing",				INI::parseBool,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3AllowBouncing ) },
+		{ "RA3BounceCount",					INI::parseInt,		nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3BounceCount ) },
+		{ "RA3GroundHitFX",					INI::parseFXList,	nullptr, offsetof( PhysicsBehaviorModuleData, m_ra3GroundHitFX ) },
 
 		{ "VehicleCrashesIntoBuildingWeaponTemplate", INI::parseWeaponTemplate, nullptr, offsetof(PhysicsBehaviorModuleData, m_vehicleCrashesIntoBuildingWeaponTemplate) },
 		{ "VehicleCrashesIntoNonBuildingWeaponTemplate", INI::parseWeaponTemplate, nullptr, offsetof(PhysicsBehaviorModuleData, m_vehicleCrashesIntoNonBuildingWeaponTemplate) },
@@ -238,6 +272,7 @@ PhysicsBehavior::PhysicsBehavior( Thing *thing, const ModuleData* moduleData ) :
 
 	m_pui = nullptr;
 	m_bounceSound = nullptr;
+	m_ra3Flight = nullptr;
 
 #ifdef SLEEPY_PHYSICS
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
@@ -268,6 +303,550 @@ void PhysicsBehavior::onObjectCreated()
 //-------------------------------------------------------------------------------------------------
 PhysicsBehavior::~PhysicsBehavior()
 {
+	delete m_ra3Flight;
+	m_ra3Flight = nullptr;
+}
+
+// ================================================================================================================
+// OpenCNC (the four-line plan, P2): Red Alert 3's ballistic flight. claude/P2弹道运动规格.md (IDA round 11, batch 2:
+// 757840 the launch, 6F4210 the curve, 7D64E0 the step, 7CE130 a curve's end, 7CDF30 a bounce, 7BA340 the end of it all,
+// 6F4050 the tumbling, 771420 the launch by velocity). The arithmetic is GameLogic/RA3Ballistic.h (unit test:
+// ra3ballistic_test). Not here (the callers do these as before): the shock mode's lying and getting up (757950: ShockEffect
+// keeps its paralysis, timed by the flight's length), the object bits of 7CE130 / 7BA340 whose meaning is open (§5.2), the
+// AI check at the end (§5.4); 6A75A0 (the target's correction, not read) stands in as kept on the map, 85A780 (water?) not
+// applied.
+// ================================================================================================================
+
+struct PhysicsBehavior::RA3Flight
+{
+	std::vector<RA3Ballistic::Vec> pts;	///< +40: the samples (none: not flying)
+	Coord3D start, end;									///< +56, +68
+	Real omega[3] = { 0, 0, 0 };				///< +80: the tumbling, radians a logic frame
+	Real angle[3] = { 0, 0, 0 };				///< +92: the angles it has tumbled through (along its way)
+	Matrix3D startMtx = Matrix3D(true);	///< +104 (with matrixLerp)
+	Matrix3D endMtx = Matrix3D(true);		///< +152
+	Real speed = 0;											///< +200
+	Real apex = 0;											///< +204: the drop plus the apex (a bounce's next apex)
+	Int count = 0;											///< +208: the samples' number
+	UnsignedInt index = 0;							///< +212: the next sample
+	Int bounces = 0;										///< +216
+	Bool forceBounce = FALSE;						///< +225
+	Bool killOnLand = FALSE;						///< +227
+	Bool nearEnd = FALSE;								///< +228 (who sets it is open: §5.3)
+	Bool frozen = FALSE;								///< +240
+	Bool matrixLerp = FALSE;						///< +241
+	Bool tumble = FALSE;								///< +242
+	Bool orient = FALSE;								///< (OpenCNC) along its way as OrientToFlightPath
+	Bool releaseHeld = FALSE;						///< (OpenCNC) DISABLED_HELD and LIFTED_INTO_AIR off when it lands
+	ObjectID launcher = INVALID_ID;			///< +232
+	const WeaponTemplate *landWeapon = nullptr;	///< +236
+	UnsignedInt launchFrame = 0;				///< (OpenCNC) launched this frame: its update waits for the next
+
+	RA3Flight() { start.zero(); end.zero(); }
+};
+
+namespace
+{
+Bool ra3BallisticLog()
+{
+	static const Bool on = getenv("GGC_RA3_BALLISTICLOG") != nullptr && getenv("GGC_RA3_BALLISTICLOG")[0] == '1';
+	return on;
+}
+
+RA3Ballistic::Vec ra3Vec(const Coord3D &c)
+{
+	RA3Ballistic::Vec v;
+	v.x = c.x;
+	v.y = c.y;
+	v.z = c.z;
+	return v;
+}
+
+Coord3D ra3Coord(const RA3Ballistic::Vec &v)
+{
+	Coord3D c;
+	c.x = v.x;
+	c.y = v.y;
+	c.z = v.z;
+	return c;
+}
+
+/// 6D4010 (§1.10): (dt * dt) * -64, worked out once
+Real ra3Gravity()
+{
+	static Real g = 0.0f;
+	static Bool known = FALSE;
+	if (!known)
+	{
+		g = RA3Ballistic::gravity(1.0f / (Real)LOGICFRAMES_PER_SECOND);
+		known = TRUE;
+	}
+	return g;
+}
+
+/// 51D7A0 / 51D880 / 51D960: m times a rotation about its x, y or z (DetMath's sine and cosine)
+void ra3RotX(Matrix3D &m, Real a) { m.Rotate_X(DETMATH_sinf(a), DETMATH_cosf(a)); }
+void ra3RotY(Matrix3D &m, Real a) { m.Rotate_Y(DETMATH_sinf(a), DETMATH_cosf(a)); }
+void ra3RotZ(Matrix3D &m, Real a) { m.Rotate_Z(DETMATH_sinf(a), DETMATH_cosf(a)); }
+
+/// 99AF30: the translation linear, the rotation a slerp of their quaternions (Matrix3D::Lerp with DetMath)
+void ra3LerpMatrix(const Matrix3D &a, const Matrix3D &b, Real t, Matrix3D &out)
+{
+	const Vector3 pa = a.Get_Translation(), pb = b.Get_Translation();
+	const Vector3 pos(pa.X + (pb.X - pa.X) * t, pa.Y + (pb.Y - pa.Y) * t, pa.Z + (pb.Z - pa.Z) * t);
+	const Quaternion p = Build_Quaternion(a), q = Build_Quaternion(b);
+	Real cosT = p.X * q.X + p.Y * q.Y + p.Z * q.Z + p.W * q.W;
+	Bool flip = FALSE;
+	if (cosT < 0.0f)
+	{
+		cosT = -cosT;
+		flip = TRUE;
+	}
+	Real beta, alpha = t;
+	if (1.0f - cosT < WWMATH_EPSILON * WWMATH_EPSILON)
+		beta = 1.0f - alpha;
+	else
+	{
+		const Real theta = DETMATH_acosf(cosT > 1.0f ? 1.0f : cosT);
+		const Real inv = 1.0f / DETMATH_sinf(theta);
+		beta = DETMATH_sinf(theta - alpha * theta) * inv;
+		alpha = DETMATH_sinf(alpha * theta) * inv;
+	}
+	if (flip)
+		alpha = -alpha;
+	Quaternion r;
+	r.X = beta * p.X + alpha * q.X;
+	r.Y = beta * p.Y + alpha * q.Y;
+	r.Z = beta * p.Z + alpha * q.Z;
+	r.W = beta * p.W + alpha * q.W;
+	out.Set(r, pos);
+}
+
+/// the ground (or bridge) under (x, y) on the layer its height picks (TheTerrainLogic vt 0x1C)
+Real ra3LayerGround(Real x, Real y, Real z)
+{
+	Coord3D at;
+	at.x = x;
+	at.y = y;
+	at.z = z;
+	const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(&at);
+	return TheTerrainLogic->getLayerHeight(x, y, layer, nullptr, true);
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool PhysicsBehavior::ra3Ballistic(const Object *obj)
+{
+	return obj != nullptr && LogicPhysics::ballisticFlight(obj);
+}
+
+//-------------------------------------------------------------------------------------------------
+PhysicsBehavior::RA3Flight &PhysicsBehavior::ra3Flight()
+{
+	if (m_ra3Flight == nullptr)
+		m_ra3Flight = new RA3Flight;
+	return *m_ra3Flight;
+}
+
+Bool PhysicsBehavior::ra3InFlight() const { return m_ra3Flight != nullptr && !m_ra3Flight->pts.empty(); }
+void PhysicsBehavior::ra3SetTumble(Bool on) { ra3Flight().tumble = on; }
+void PhysicsBehavior::ra3SetKillOnLand() { ra3Flight().killOnLand = TRUE; }
+void PhysicsBehavior::ra3SetOrientToFlight(Bool on) { ra3Flight().orient = on; }
+void PhysicsBehavior::ra3SetReleaseHeldOnLand() { ra3Flight().releaseHeld = TRUE; }
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt PhysicsBehavior::ra3FlightFramesLeft() const
+{
+	if (!ra3InFlight())
+		return 0;
+	const UnsignedInt n = (UnsignedInt)m_ra3Flight->pts.size();
+	return n >= m_ra3Flight->index ? n - m_ra3Flight->index + 1 : 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6F4050 (§1.11): with tumbling, random rates up to Max?RotationVelocity (degrees a second) about x, y, z (the logic's
+	random numbers, in that order), the angles back to 0 */
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3InitTumble()
+{
+	RA3Flight &f = ra3Flight();
+	const PhysicsBehaviorModuleData *d = getPhysicsBehaviorModuleData();
+	if (!f.tumble && !d->m_ra3TumbleRandomly)
+		return;
+	const UnsignedInt fpsI = (UnsignedInt)(Int64)(1.0f * (Real)LOGICFRAMES_PER_SECOND);	// (GameLogic +0x1BC: 1)
+	const Real fps = (Real)fpsI;
+	for (Int i = 0; i < 3; ++i)
+	{
+		const Real w = ((d->m_ra3MaxRotationVelocity[i] * 0.0055555557f) * 3.1415927f) * (1.0f / fps);
+		f.omega[i] = GameLogicRandomValueReal(-w, w);
+	}
+	f.angle[0] = f.angle[1] = f.angle[2] = 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6F4210 (§1.1, §1.2): the curve from start to end (the ground's highest along it from the partition's estimate), its
+	samples */
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3BuildCurve(Bool recount, Real apex)
+{
+	RA3Flight &f = ra3Flight();
+	const RA3Ballistic::Shape &shape = getPhysicsBehaviorModuleData()->m_ra3Shape;
+	Real terrainMax = 0.0f;
+	if (!shape.ignoreTerrainHeight)
+	{
+		// (vt 0x4C, "the terrain line maximum height": the partition's estimate stands in)
+		Real lo = 0.0f, hi = 0.0f;
+		Coord2D loAt, hiAt;
+		if (ThePartitionManager && ThePartitionManager->estimateTerrainExtremesAlongLine(f.start, f.end, &lo, &hi, &loAt, &hiAt))
+			terrainMax = hi;
+		else
+		{
+			const Real a = TheTerrainLogic->getGroundHeight(f.start.x, f.start.y);
+			const Real b = TheTerrainLogic->getGroundHeight(f.end.x, f.end.y);
+			terrainMax = a > b ? a : b;
+		}
+	}
+	RA3Ballistic::Vec cp[4];
+	RA3Ballistic::controlPoints(shape, ra3Vec(f.start), ra3Vec(f.end), apex, f.bounces != 0, f.nearEnd != 0, terrainMax, cp,
+		&f.apex);
+	double length = 0.0;
+	if (recount)
+	{
+		length = RA3Ballistic::approximateLength(cp);
+		f.count = RA3Ballistic::sampleCount(length, f.speed);
+	}
+	else if (f.count < 3)
+		f.count = 3;
+	RA3Ballistic::samples(cp, f.count, f.pts);
+	if (ra3BallisticLog())
+		fprintf(stderr, "[ra3ballistic] frame %u %u %s: %s from %.1f %.1f %.1f to %.1f %.1f %.1f apex %.2f speed %.3f, P1 %.1f %.1f %.1f "
+			"P2 %.1f %.1f %.1f, ground %.1f, length %.1f, %d samples\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+			getObject()->getTemplate()->getName().str(), f.bounces ? "bounce" : "curve", f.start.x, f.start.y, f.start.z, f.end.x,
+			f.end.y, f.end.z, apex, f.speed, cp[1].x, cp[1].y, cp[1].z, cp[2].x, cp[2].y, cp[2].z, terrainMax, length, f.count);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 757840 (§1.4): to target with the apex and the speed; its first two samples at once, then one a frame */
+//-------------------------------------------------------------------------------------------------
+Bool PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon)
+{
+	Object *obj = getObject();
+	// (contained: not thrown; the original lets some containers' passengers be: open, §5.5)
+	if (obj->getContainedBy() != nullptr)
+		return FALSE;
+	RA3Flight &f = ra3Flight();
+	f.end = target;
+	f.start = *obj->getPosition();
+	f.speed = speed;
+	ra3BuildCurve(TRUE, apex);
+	f.index = 0;
+	ra3InitTumble();
+	if (launcher)
+		f.launcher = launcher->getID();
+	if (landWeapon)
+		f.landWeapon = landWeapon;
+	// (no forces meanwhile)
+	m_vel.zero();
+	m_accel.zero();
+	m_prevAccel.zero();
+	m_velMag = INVALID_VEL_MAG;
+	m_yawRate = m_pitchRate = m_rollRate = 0.0f;
+	// (two updates at once, the pose kept between them for the drawing: here the drawing interpolates from where it was)
+	ra3Step();
+	ra3Step();
+	f.launchFrame = TheGameLogic->getFrame();
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 771420 (§1.12): thrown with velocity v */
+//-------------------------------------------------------------------------------------------------
+Coord3D PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw)
+{
+	Object *obj = getObject();
+	const Coord3D pos = *obj->getPosition();
+	if (obj->getContainedBy() != nullptr)
+		return pos;
+	const PhysicsBehaviorModuleData *d = getPhysicsBehaviorModuleData();
+	ra3InitTumble();	// (and 757840 again: six random numbers, the last three kept)
+	const Real ground = TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer(), nullptr, true);
+	const Int maxSteps = (Int)(Int64)(1.0f * (Real)LOGICFRAMES_PER_SECOND * 3.0f);
+	const RA3Ballistic::VelocityLaunch l = RA3Ballistic::velocityLaunch(ra3Vec(v), pos.z - ground, d->m_gravityMult,
+		ra3Gravity(), maxSteps);
+	Coord3D tgt;
+	tgt.x = pos.x + l.disp.x;
+	tgt.y = pos.y + l.disp.y;
+	tgt.z = pos.z + l.disp.z;
+	// (6A75A0, not read: on the map)
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	tgt.x = tgt.x < extent.lo.x ? extent.lo.x : (tgt.x > extent.hi.x ? extent.hi.x : tgt.x);
+	tgt.y = tgt.y < extent.lo.y ? extent.lo.y : (tgt.y > extent.hi.y ? extent.hi.y : tgt.y);
+	tgt.z = ra3LayerGround(tgt.x, tgt.y, tgt.z + 10.0f);
+	if (randomYaw)
+	{
+		RA3Flight &f = ra3Flight();
+		const Real yaw = GameLogicRandomValueReal(0.0f, 6.2831855f);
+		Matrix3D end(true);
+		ra3RotZ(end, yaw);
+		end.Set_Translation(Vector3(tgt.x, tgt.y, tgt.z));
+		f.startMtx = *obj->getTransformMatrix();
+		f.endMtx = end;
+		f.matrixLerp = TRUE;
+	}
+	if (ra3BallisticLog())
+		fprintf(stderr, "[ra3ballistic] frame %u %u: thrown v %.3f %.3f %.3f from %.1f up: down %d, up %d, T %.0f, apex %.2f, speed %.3f%s\n",
+			TheGameLogic->getFrame(), (unsigned)obj->getID(), v.x, v.y, v.z, pos.z - ground, l.nDown, l.up, l.T, l.H, l.speed,
+			randomYaw ? ", random heading" : "");
+	ra3LaunchCurve(tgt, l.H, l.speed, launcher, landWeapon);
+	return tgt;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime PhysicsBehavior::ra3FlightUpdate()
+{
+	RA3Flight &f = *m_ra3Flight;
+	// (launched this frame: its two first steps are taken)
+	if (f.launchFrame == TheGameLogic->getFrame())
+		return UPDATE_SLEEP_NONE;
+	ra3Step();
+	m_vel.zero();
+	m_accel.zero();
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D64E0 (§1.5) without the shock timer: the next sample; along its way, tumbling, or the matrices interpolated */
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3Step()
+{
+	RA3Flight &f = *m_ra3Flight;
+	if (f.frozen)
+		return;
+	const UnsignedInt cnt = (UnsignedInt)f.pts.size();
+	if (f.index >= cnt)
+	{
+		ra3CurveEnd();
+		return;
+	}
+	Object *obj = getObject();
+	const PhysicsBehaviorModuleData *d = getPhysicsBehaviorModuleData();
+	const Coord3D p = ra3Coord(f.pts[f.index]);
+	const Bool tumbling = f.tumble || d->m_ra3TumbleRandomly;
+	Bool placed = FALSE;
+	if ((d->m_ra3OrientToFlightPath || f.orient) && f.index > 0)
+	{
+		const RA3Ballistic::Vec &q = f.pts[f.index - 1];
+		Vector3 dir(p.x - q.x, p.y - q.y, p.z - q.z);
+		if (f.bounces > 0)
+			dir.Z = ra3Gravity() * d->m_gravityMult * 100.0f;
+		const Real l2 = dir.Z * dir.Z + dir.X * dir.X + dir.Y * dir.Y;
+		if (l2 > 9.9999997e-5f)
+		{
+			const Real inv = 1.0f / sqrtf(l2);
+			dir.X *= inv;
+			dir.Y *= inv;
+			dir.Z *= inv;
+			Matrix3D m;
+			m.buildTransformMatrix(Vector3(p.x, p.y, p.z), dir);
+			if (tumbling)
+			{
+				f.angle[0] += f.omega[0];
+				f.angle[1] = f.omega[1] + f.angle[1];
+				f.angle[2] = f.omega[2] + f.angle[2];
+				ra3RotZ(m, f.angle[2]);
+				ra3RotY(m, f.angle[1]);
+				ra3RotX(m, f.angle[0]);
+			}
+			obj->setTransformMatrix(&m);
+			placed = TRUE;
+		}
+	}
+	if (!placed)
+	{
+		if (tumbling)
+		{
+			// (a little more each frame on top of how it is)
+			Matrix3D m = *obj->getTransformMatrix();
+			ra3RotZ(m, f.omega[2]);
+			ra3RotY(m, f.omega[1]);
+			ra3RotX(m, f.omega[0]);
+			obj->setTransformMatrix(&m);
+		}
+		obj->setPosition(&p);
+	}
+	if (f.matrixLerp)
+	{
+		// (over the position: straight on from the start to the end's, which it reaches at the end)
+		Matrix3D m;
+		ra3LerpMatrix(f.startMtx, f.endMtx, (Real)f.index / (Real)cnt, m);
+		obj->setTransformMatrix(&m);
+	}
+	++f.index;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7CE130 (§1.6): a curve has ended: the ground FX, then a bounce or the end */
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3CurveEnd()
+{
+	RA3Flight &f = *m_ra3Flight;
+	if (f.pts.empty())
+		return;
+	const PhysicsBehaviorModuleData *d = getPhysicsBehaviorModuleData();
+	if (d->m_ra3GroundHitFX)
+		FXList::doFXPos(d->m_ra3GroundHitFX, getObject()->getPosition());
+	if ((f.forceBounce || d->m_ra3AllowBouncing) && f.bounces < d->m_ra3BounceCount)
+		ra3Bounce();
+	else
+		ra3Finish(FALSE);
+	f.nearEnd = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7CDF30 (§1.7): on, half as far again the way it was going, apex x 0.35, speed x 0.85, tumbling x 0.35 */
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3Bounce()
+{
+	RA3Flight &f = *m_ra3Flight;
+	++f.bounces;
+	const size_t cnt = f.pts.size();
+	if (cnt < 2)
+	{
+		ra3Finish(FALSE);
+		return;
+	}
+	Object *obj = getObject();
+	Real dx = f.pts[cnt - 1].x - f.pts[cnt - 2].x, dy = f.pts[cnt - 1].y - f.pts[cnt - 2].y;
+	const Real l2 = dx * dx + dy * dy;
+	if (l2 > 1e-4f)
+	{
+		const Real inv = 1.0f / sqrtf(l2);
+		dx *= inv;
+		dy *= inv;
+	}
+	const Real ex = f.end.x - f.start.x, ey = f.end.y - f.start.y;
+	const Real half = (Real)(sqrt((double)ex * ex + (double)ey * ey) * 0.5);
+	const Coord3D *at = obj->getPosition();
+	Coord3D to;
+	to.x = half * dx + at->x;
+	to.y = dy * half + at->y;
+	to.z = ra3LayerGround(to.x, to.y, at->z);
+	if (ra3BallisticLog())
+		fprintf(stderr, "[ra3ballistic] frame %u %u: bounce %d\n", TheGameLogic->getFrame(), (unsigned)obj->getID(), f.bounces);
+	ra3LaunchCurve(to, f.apex * 0.35f, f.speed * 0.85f, nullptr, nullptr);
+	if (f.tumble || getPhysicsBehaviorModuleData()->m_ra3TumbleRandomly)
+		for (Int i = 0; i < 3; ++i)
+			f.omega[i] *= 0.35f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7BA340 (§1.8): the flight is over: the end matrix (interpolated), death where it lands, the landing weapon */
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3Finish(Bool keepMatrix)
+{
+	RA3Flight &f = *m_ra3Flight;
+	Object *obj = getObject();
+	f.pts.clear();
+	f.index = 0;
+	if (f.matrixLerp)
+	{
+		f.matrixLerp = FALSE;
+		if (!keepMatrix)
+			obj->setTransformMatrix(&f.endMtx);
+	}
+	f.bounces = 0;
+	if (ra3BallisticLog())
+		fprintf(stderr, "[ra3ballistic] frame %u %u: landed at %.1f %.1f %.1f%s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z, keepMatrix ? " (taken out of its flight)" : "");
+	if (f.releaseHeld)
+	{
+		f.releaseHeld = FALSE;
+		obj->clearDisabled(DISABLED_HELD);
+		RA3WeaponStatuses::set(obj, "LIFTED_INTO_AIR", FALSE);
+	}
+	if (keepMatrix)
+	{
+		f.launcher = INVALID_ID;
+		return;
+	}
+	// (as integrateMotion's ground hit: a stunned one lies now; it may fall no further)
+	setFlag(ALLOW_TO_FALL, false);
+	if (getFlag(IS_STUNNED) ||
+	    (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->isDisabledByType(DISABLED_PARALYZED)))
+	{
+		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+		obj->setModelConditionState(MODELCONDITION_STUNNED);
+	}
+	if ((f.killOnLand || getPhysicsBehaviorModuleData()->m_killWhenRestingOnGround) && !obj->isEffectivelyDead())
+		obj->kill();
+	if (f.landWeapon)
+	{
+		const WeaponTemplate *w = f.landWeapon;
+		f.landWeapon = nullptr;
+		Object *from = TheGameLogic->findObjectByID(f.launcher);
+		if (TheWeaponStore && !obj->isDestroyed())
+			TheWeaponStore->createAndFireTempWeapon(w, from ? from : obj, obj);
+	}
+	f.launcher = INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3AbortFlight()
+{
+	if (ra3InFlight())
+		ra3Finish(TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** the flight in a save (version 3: Red Alert 3's objects only) */
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::ra3XferFlight(Xfer *xfer)
+{
+	Bool has = m_ra3Flight != nullptr;
+	xfer->xferBool(&has);
+	if (!has)
+		return;
+	RA3Flight &f = ra3Flight();
+	UnsignedInt n = (UnsignedInt)f.pts.size();
+	xfer->xferUnsignedInt(&n);
+	if (xfer->getXferMode() == XFER_LOAD)
+		f.pts.resize(n);
+	for (RA3Ballistic::Vec &v : f.pts)
+	{
+		xfer->xferReal(&v.x);
+		xfer->xferReal(&v.y);
+		xfer->xferReal(&v.z);
+	}
+	xfer->xferCoord3D(&f.start);
+	xfer->xferCoord3D(&f.end);
+	for (Int i = 0; i < 3; ++i)
+	{
+		xfer->xferReal(&f.omega[i]);
+		xfer->xferReal(&f.angle[i]);
+	}
+	xfer->xferMatrix3D(&f.startMtx);
+	xfer->xferMatrix3D(&f.endMtx);
+	xfer->xferReal(&f.speed);
+	xfer->xferReal(&f.apex);
+	xfer->xferInt(&f.count);
+	xfer->xferUnsignedInt(&f.index);
+	xfer->xferInt(&f.bounces);
+	xfer->xferBool(&f.forceBounce);
+	xfer->xferBool(&f.killOnLand);
+	xfer->xferBool(&f.nearEnd);
+	xfer->xferBool(&f.frozen);
+	xfer->xferBool(&f.matrixLerp);
+	xfer->xferBool(&f.tumble);
+	xfer->xferBool(&f.orient);
+	xfer->xferBool(&f.releaseHeld);
+	xfer->xferObjectID(&f.launcher);
+	AsciiString w = f.landWeapon ? f.landWeapon->getName() : AsciiString::TheEmptyString;
+	xfer->xferAsciiString(&w);
+	if (xfer->getXferMode() == XFER_LOAD)
+		f.landWeapon = w.isEmpty() ? nullptr : TheWeaponStore->findWeaponTemplate(w);
+	xfer->xferUnsignedInt(&f.launchFrame);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -703,6 +1282,10 @@ UpdateSleepTime PhysicsBehavior::update()
 {
 	USE_PERF_TIMER(PhysicsBehavior)
 	UnitTrace::PhysScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, after this update
+
+	// OpenCNC (P2): Red Alert 3's ballistic flight: along its curve, nothing else
+	if (m_ra3Flight != nullptr && !m_ra3Flight->pts.empty())
+		return ra3FlightUpdate();
 
 	Object*														obj = getObject();
 	const PhysicsBehaviorModuleData*	d = getPhysicsBehaviorModuleData();
@@ -1983,13 +2566,14 @@ void PhysicsBehavior::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 3: OpenCNC (P2): Red Alert 3's ballistic flight (written for Red Alert 3's objects only) */
 // ------------------------------------------------------------------------------------------------
 void PhysicsBehavior::xfer( Xfer *xfer )
 {
 
-	// version
-	const XferVersion currentVersion = 2;
+	// version (OpenCNC (P2): 3, Red Alert 3's objects only: their ballistic flight; Generals' saves as they were)
+	const XferVersion currentVersion = LogicPhysics::sage(getObject()) ? 3 : 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2057,6 +2641,10 @@ void PhysicsBehavior::xfer( Xfer *xfer )
 
 	// mag of current vel
 	xfer->xferReal( &m_velMag );
+
+	// OpenCNC (P2): Red Alert 3's ballistic flight
+	if (version >= 3)
+		ra3XferFlight( xfer );
 
 }
 

@@ -33,6 +33,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -113,14 +114,36 @@ void RA3FlungUpdate::launch(const Coord3D &to, Real speed, UnsignedInt delayFram
 	// Collider's five beams: one a second; all five came down at once). GGC_RA3_FLINGDELAY_OLD=1: no wait (as before)
 	static const Bool delayOld = getenv("GGC_RA3_FLINGDELAY_OLD") && getenv("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
 	m_waitUntil = delayFrames > 0 && !delayOld ? TheGameLogic->getFrame() + delayFrames : 0;
+	// (P2) its physics flies it, along Red Alert 3's curve (75D740 -> 757840)
+	m_curve = PhysicsBehavior::ra3Ballistic(getObject()) && getObject()->getPhysics() != nullptr;
 	if (m_waitUntil != 0)
 	{
 		if (Drawable *draw = getObject()->getDrawable())
 			draw->setDrawableHidden(true);
+		// (held still meanwhile: its physics would let it fall)
+		if (m_curve)
+			getObject()->setDisabled(DISABLED_HELD);
 		setWakeFrame(getObject(), UPDATE_SLEEP(delayFrames));
 		return;
 	}
+	if (m_curve)
+		startCurve();
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (P2) along its physics' curve: apex 0.5 (the nugget's Height, 0 in the data), its speed a sample */
+//-------------------------------------------------------------------------------------------------
+void RA3FlungUpdate::startCurve()
+{
+	Object *obj = getObject();
+	PhysicsBehavior *physics = obj->getPhysics();
+	if (!physics)
+		return;
+	obj->clearDisabled(DISABLED_HELD);
+	if (getRA3FlungUpdateModuleData()->m_orientToFlight)
+		physics->ra3SetOrientToFlight(TRUE);
+	physics->ra3LaunchCurve(m_to, 0.0f, m_speed, nullptr, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -137,6 +160,22 @@ UpdateSleepTime RA3FlungUpdate::update()
 		m_waitUntil = 0;
 		if (Drawable *draw = obj->getDrawable())
 			draw->setDrawableHidden(false);
+		if (m_curve)
+		{
+			startCurve();
+			return UPDATE_SLEEP_NONE;
+		}
+	}
+	// (P2) along its physics' curve: dies where it lands (if KillWhenRestingOnGround has not done it)
+	if (m_curve)
+	{
+		PhysicsBehavior *physics = obj->getPhysics();
+		if (physics && physics->ra3InFlight())
+			return UPDATE_SLEEP_NONE;
+		m_flying = FALSE;
+		if (!obj->isEffectivelyDead())
+			obj->kill();
+		return UPDATE_SLEEP_FOREVER;
 	}
 	const Coord3D &at = *obj->getPosition();
 	const Real dx = m_to.x - at.x, dy = m_to.y - at.y, dz = m_to.z - at.z;
@@ -175,11 +214,12 @@ void RA3FlungUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
-	* 2: (V3) when it starts flying */
+	* 2: (V3) when it starts flying
+	* 3: (P2) along its physics' curve */
 //-------------------------------------------------------------------------------------------------
 void RA3FlungUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -189,6 +229,8 @@ void RA3FlungUpdate::xfer( Xfer *xfer )
 	// (2: V3) when it starts flying
 	if (version >= 2)
 		xfer->xferUnsignedInt( &m_waitUntil );
+	if (version >= 3)
+		xfer->xferBool( &m_curve );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -307,6 +349,7 @@ void RA3SuckUpObjectsUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Duration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SuckUpObjectsUpdateModuleData, m_duration) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3SuckUpObjectsUpdateModuleData, m_radius) },
 		{ "DeathHeight", INI::parseReal, nullptr, offsetof(RA3SuckUpObjectsUpdateModuleData, m_deathHeight) },
+		{ "LiftVelocity", INI::parseReal, nullptr, offsetof(RA3SuckUpObjectsUpdateModuleData, m_liftVelocity) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3SuckUpObjectsUpdateModuleData, m_filter) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -333,6 +376,13 @@ void RA3SuckUpObjectsUpdate::release()
 	for (ObjectID id : m_held)
 		if (Object *o = TheGameLogic->findObjectByID(id))
 		{
+			// (P2) on along its curve; let go where it lands
+			PhysicsBehavior *physics = o->getPhysics();
+			if (physics && physics->ra3InFlight() && !o->isEffectivelyDead())
+			{
+				physics->ra3SetReleaseHeldOnLand();
+				continue;
+			}
 			o->clearDisabled(DISABLED_HELD);
 			RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", FALSE);
 			if (!o->isEffectivelyDead())
@@ -370,6 +420,19 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", TRUE);
 		if (AIUpdateInterface *ai = o->getAI())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
+		// (P2, 759360) along a curve to where the satellite is, tumbling: the apex the ground there (asked from above)
+		// plus 1.25 DeathHeight (the ground's height taken as a height, as the original), LiftVelocity a sample
+		PhysicsBehavior *physics = o->getPhysics();
+		if (physics && PhysicsBehavior::ra3Ballistic(o))
+		{
+			const Coord3D at = *obj->getPosition();
+			Coord3D above = at;
+			above.z = 10000.0f;
+			const Real ground = TheTerrainLogic->getLayerHeight(at.x, at.y, TheTerrainLogic->getHighestLayerForDestination(&above),
+				nullptr, true);
+			physics->ra3SetTumble(TRUE);
+			physics->ra3LaunchCurve(at, ground + 1.25f * d->m_deathHeight, d->m_liftVelocity, nullptr, nullptr);
+		}
 	}
 	// up, so as to be at DeathHeight when it ends; there it dies
 	const UnsignedInt left = m_end > now ? m_end - now : 1;
@@ -388,6 +451,26 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		}
 		Coord3D pos = *o->getPosition();
 		const Real top = groundUnder(pos) + d->m_deathHeight;
+		PhysicsBehavior *physics = o->getPhysics();
+		if (physics && PhysicsBehavior::ra3Ballistic(o))
+		{
+			// (P2) its physics flies it; at DeathHeight it dies. Landed (the satellite's place reached): let go
+			if (pos.z >= top)
+			{
+				o->kill();
+				m_held.erase(m_held.begin() + i);
+				continue;
+			}
+			if (!physics->ra3InFlight())
+			{
+				o->clearDisabled(DISABLED_HELD);
+				RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", FALSE);
+				m_held.erase(m_held.begin() + i);
+				continue;
+			}
+			++i;
+			continue;
+		}
 		pos.z += (top - pos.z) / (Real)left;
 		o->setPosition(&pos);
 		if (pos.z >= top - 1.0f)

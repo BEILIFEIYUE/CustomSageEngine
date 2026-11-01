@@ -50,18 +50,21 @@
 41: expect w4 alive
 every 10: report k1
 every 20: k1 heal
-# thrown about 78 (50 a second outwards and upwards, gravity 64), 1.6 s in the air, 1 s lying, 1.5 s getting up
+# (P2, the ballistic flight: the original's curve for its velocity, 771420) thrown about 19 (50 a second outwards, a
+# quarter of that up at least), 6 logic frames in the air (logic frame 9 to 15), 1 s lying, 1.5 s getting up (up at
+# logic frame 52); then the next shot throws it again (logic frame 57). Before (GGC_RA3_BALLISTIC_OLD=1): about 78,
+# 1.6 s in the air (gravity 64)
 60: expect k1 disabled PARALYZED
-60: expect k1 distance pk > 60
-140: expect k1 enabled
+60: expect k1 distance pk > 40
+108: expect k1 enabled
 # (R5.7) what it shows meanwhile: flailing in the air (STUNNED_FLAILING), lying (STUNNED), getting up
 # (STUNNED_STANDING_UP), then none of them
-45: expect k1 condition STUNNED_FLAILING
-75: expect k1 condition STUNNED
-75: expect k1 nocondition STUNNED_FLAILING
-120: expect k1 condition STUNNED_STANDING_UP
-120: expect k1 nocondition STUNNED
-140: expect k1 nocondition STUNNED_STANDING_UP
+24: expect k1 condition STUNNED_FLAILING
+40: expect k1 condition STUNNED
+40: expect k1 nocondition STUNNED_FLAILING
+80: expect k1 condition STUNNED_STANDING_UP
+80: expect k1 nocondition STUNNED
+108: expect k1 nocondition STUNNED_STANDING_UP
 150: report pk k1 na n1 n2
 150: expect n1 dead
 150: expect n2 dead

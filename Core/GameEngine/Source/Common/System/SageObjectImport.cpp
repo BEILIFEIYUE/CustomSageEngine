@@ -55,6 +55,15 @@ std::string num(float v)
 	return b;
 }
 
+
+/// (P2) GGC_RA3_BALLISTIC_OLD=1: Red Alert 3's flights as before (FlingObjects straight at half their speed, without
+/// physics); GameLogic/LogicPhysics.h's ballisticOld
+static bool ballisticOldImport()
+{
+	static const bool old = getenv("GGC_RA3_BALLISTIC_OLD") != nullptr && getenv("GGC_RA3_BALLISTIC_OLD")[0] == '1';
+	return old;
+}
+
 std::string hex(uint32_t h)
 {
 	char b[16];
@@ -595,7 +604,8 @@ private:
 	// (R6.7) attach: what it makes attaches to the list's primary object (ATTACH_TO_SOURCE); ownedBySecondary: it is the
 	// other object's (OWNED_BY_SECONDARY_OBJECT: the shooter's, when the victim is the primary object)
 	struct OclOrders { bool attack = false, returnToSource = false, attach = false, ownedBySecondary = false; };
-	/// (R6.7 (3)) the objects a FlingObject nugget throws: they fly with RA3FlungUpdate, without physics
+	/// (R6.7 (3)) the objects a FlingObject nugget throws: they fly with RA3FlungUpdate (with their physics: P2's
+	/// ballistic flight; GGC_RA3_BALLISTIC_OLD=1 without)
 	std::set<uint32_t> flung;
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
@@ -2067,7 +2077,9 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		c += "    AngleMin = " + num(n.floatAt(angle)) + "\n    AngleMax = " + num(n.floatAt(angle + 4)) + "\n";
 		if (const uint32_t at = n.offset("DistanceAtTarget"))
 			c += "    LandMin = " + num(n.floatAt(at)) + "\n    LandMax = " + num(n.floatAt(at + 4)) + "\n";
-		c += "    Speed = " + num(n.getFloat("Speed") * 0.5f) + "\n";
+		// (P2) the curve's speed: a sample (a logic frame) as it is; GGC_RA3_BALLISTIC_OLD=1: halved, as when the logic ran
+		// at 30 frames a second (a straight flight)
+		c += "    Speed = " + num(n.getFloat("Speed") * (ballisticOldImport() ? 0.5f : 1.0f)) + "\n";
 		// (V3 of the comparison with the original) InitialDelay (seconds): the Proton Collider's five beams, one a second
 		if (n.getFloat("InitialDelay") > 0.0f)
 			c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
@@ -3859,9 +3871,10 @@ std::string Importer::object(const Asset &go)
 		if (m.isType("WeaponSetUpdate"))
 			weaponSetUpdates.push_back(m);
 		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) &&
-		         (flung.count(go.instanceId) || ((curved(t) || strafes(t)) && !jetAI(t))))
+		         ((flung.count(go.instanceId) && ballisticOldImport()) || ((curved(t) || strafes(t)) && !jetAI(t))))
 		{
-			// (R6.7 (3)) thrown by a FlingObject: it flies with RA3FlungUpdate, without physics; (R6.7 (4)) an airstrike's
+			// (R6.7 (3)) thrown by a FlingObject: it flies with RA3FlungUpdate, without physics (P2: with them, along the
+			// physics' curve; GGC_RA3_BALLISTIC_OLD=1 as before); (R6.7 (4)) an airstrike's
 			// bomber: with RA3ParabolicCurveUpdate; (R6.7 (5)) a plane sent at a place: with RA3StrafeAreaUpdate. Not one
 			// that flies with the engine's JetAIUpdate too (it needs its physics: SovietSupportBomber_S07)
 		}
@@ -3906,6 +3919,39 @@ std::string Importer::object(const Asset &go)
 			// (R5.11) one that dies where it comes to rest on the ground (a shot-down aircraft falling: its _Dying object)
 			if (m.getBool("KillWhenRestingOnGround"))
 				behaviors += "    KillWhenRestingOnGround = Yes\n";
+			// (P2) the ballistic flight's fields (claude/P2弹道运动规格.md §0.1, §3): only those not at the XSD's defaults.
+			// BounceDistance, GroundBounceFX, ShockStunnedTime*: not used on this way (the shock wave's lying is its own)
+			{
+				auto pair = [&](const char *key, const char *a, const char *b, float da, float db)
+				{
+					const float va = m.getFloat(a, da), vb = m.getFloat(b, db);
+					if (va != da || vb != db)
+						behaviors += std::string("    ") + key + " = " + num(va) + " " + num(vb) + "\n";
+				};
+				pair("RA3CurveHeights", "FirstHeight", "SecondHeight", 1.3f, 1.3f);
+				pair("RA3CurveIndents", "FirstPercentIndent", "SecondPercentIndent", 0.33f, 0.66f);
+				pair("RA3BounceHeights", "BounceFirstHeight", "BounceSecondHeight", 1.3f, 1.3f);
+				pair("RA3BounceIndents", "BounceFirstPercentIndent", "BounceSecondPercentIndent", 0.33f, 0.66f);
+				pair("RA3CurvePercentHeights", "FirstPercentHeight", "SecondPercentHeight", 0.33f, 0.66f);
+				if (m.getFloat("CurveFlattenMinDist", 0) != 0)
+					behaviors += "    RA3CurveFlattenMinDist = " + num(m.getFloat("CurveFlattenMinDist", 0)) + "\n";
+				if (m.getBool("IgnoreTerrainHeight"))
+					behaviors += "    RA3IgnoreTerrainHeight = Yes\n";
+				if (m.getBool("TumbleRandomly"))
+					behaviors += "    RA3TumbleRandomly = Yes\n";
+				const float rx = m.getFloat("MaxXRotationVelocity", 360), ry = m.getFloat("MaxYRotationVelocity", 360),
+				            rz = m.getFloat("MaxZRotationVelocity", 360);
+				if (rx != 360 || ry != 360 || rz != 360)
+					behaviors += "    RA3MaxRotationVelocity = " + num(rx) + " " + num(ry) + " " + num(rz) + "\n";
+				if (m.getBool("OrientToFlightPath"))
+					behaviors += "    RA3OrientToFlightPath = Yes\n";
+				if (m.getBool("AllowBouncing"))
+					behaviors += "    RA3AllowBouncing = Yes\n";
+				if (m.getInt("BounceCount", 2) != 2)
+					behaviors += "    RA3BounceCount = " + std::to_string(m.getInt("BounceCount", 2)) + "\n";
+				if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
+					behaviors += "    RA3GroundHitFX = " + fxList(*fx) + "\n";
+			}
 			// (R6.6) Red Alert 3's physics hurts nothing that comes down: an aircraft (its gravity 30 times the world's)
 			// set down on its pad, or made on it, takes no falling damage
 			for (const TokenObject &a : modules(t, "AI"))
@@ -4606,6 +4652,8 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    LiftVelocity = " + num(m.getFloat("LiftVelocity", 4)) + "\n";
 			behaviors += "    MaxElevation = " + num(m.getFloat("MaxElevationFromGround", 200)) + "\n";
 			behaviors += "    MaxTimeLifted = " + num(roundf(m.getFloat("MaxTimeLifted", 1) * 1000)) + "\n";
+			// (P2) each hold adds this much to how long it is held (MaxTimeLifted at most)
+			behaviors += "    TimeIncrement = " + num(roundf(m.getFloat("TimeIncrement", 0) * 1000)) + "\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("GrapplingHookUpdate"))
@@ -6243,6 +6291,8 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    Duration = " + num(roundf(m.getFloat("Duration", 10) * 1000)) + "\n";
 			behaviors += "    Radius = " + num(m.getFloat("Radius", 10)) + "\n";
 			behaviors += "    DeathHeight = " + num(m.getFloat("DeathHeight", 420)) + "\n";
+			// (P2) the speed of the curve it is lifted along (a sample's arc: 0.005 makes 128 samples)
+			behaviors += "    LiftVelocity = " + num(m.getFloat("LiftVelocity", 1)) + "\n";
 			const TokenObject f = m.object("ObjectFilter");
 			if (f.valid())
 				behaviors += "    Filter = " + objectFilter(f) + "\n";

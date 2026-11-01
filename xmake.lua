@@ -142,6 +142,16 @@ target("wwmath_test")
     add_deps("core_coremath")
 target_end()
 
+-- OpenCNC (P2): the unit test of Red Alert 3's ballistic arithmetic (GameLogic/RA3Ballistic.h, header-only)
+target("ra3ballistic_test")
+    set_kind("binary")
+    set_basename("ra3ballistic_test")
+    set_targetdir(path.join(GGC_OUT, "GeneralsMD"))
+    add_files(path.join(GGC_ROOT, "GeneralsMD/Code/GameEngine/Source/GameLogic/Object/RA3BallisticTest.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "GeneralsMD/Code/GameEngine/Include"))
+    add_defines("RTS_RELEASE")
+target_end()
+
 -- ---------------------------------------------------------------------------
 -- Prebuilt FFmpeg (cutscenes). Fetched by scripts/win64/fetch-ffmpeg.py.
 -- ---------------------------------------------------------------------------

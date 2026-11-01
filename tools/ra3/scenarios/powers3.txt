@@ -61,12 +61,14 @@ faction: Soviet Allies
 430: expect a1 gone
 430: expect a2 gone
 430: expect a3 dead
-# the Magnetic Satellite: held, lifted, dead at the top
-150: expect b1 disabled HELD
-150: expect b1 status LIFTED_INTO_AIR
-150: expect b1 height > 50
-300: expect b1 height > 300
-420: expect b1 gone
+# the Magnetic Satellite: held, lifted, dead at the top. (P2, the ballistic flight: along the original's curve to the
+# satellite, LiftVelocity 0.005 a sample: 128 samples, the apex the ground plus 1.25 DeathHeight; DeathHeight up about
+# 21 logic frames after it is taken, logic frame 55. Before: 8 s up at a steady pace, gone by 420)
+120: expect b1 disabled HELD
+120: expect b1 status LIFTED_INTO_AIR
+120: expect b1 height > 50
+140: expect b1 height > 300
+160: expect b1 gone
 # the Magnetic Singularity: drawn in and crushed; the infantryman's body on the ground
 # (R11.5 (6): pulled faster by GatherAcceleration each logic frame: at 15 a second the last one is in by 270, 240 at 30)
 240: expect c1 gone

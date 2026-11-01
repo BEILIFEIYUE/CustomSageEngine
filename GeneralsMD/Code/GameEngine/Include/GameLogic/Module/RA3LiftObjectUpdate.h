@@ -23,11 +23,16 @@
 // most MaxTimeLifted; when she lets go it comes down as fast, unhurt (her SoftLandingWeapon's modifier: landing safely).
 // Ours goes no higher than 25 over the ground (Red Alert 3: MaxElevationFromGround, 200): above its locomotor's
 // AirborneTargetingHeight (30) it would be an air target, which her weapon does not take. One at a time.
+// (P2, the ballistic flight: claude/P2弹道运动规格.md §2) LiftVelocity each logic frame, up to MaxElevationFromGround; each
+// hold adds TimeIncrement to how long it is held (MaxTimeLifted at most: the original's counter); let go, it is thrown
+// with no velocity (PhysicsBehavior::ra3LaunchWithVelocity: straight down, turning to a random heading). Lifting one in
+// flight takes it out of its flight. GGC_RA3_BALLISTIC_OLD=1 (or GGC_RA3_LIFT_OLD=1): as before
 //
 //   Behavior = RA3LiftObjectUpdate ModuleTag_RA3Lift
 //     LiftVelocity = 4
 //     MaxElevation = 200
 //     MaxTimeLifted = 8000
+//     TimeIncrement = 500
 //   End
 // ---------------------------------------------------------------------------
 
@@ -42,6 +47,7 @@ public:
 	Real m_liftVelocity = 4.0f;         ///< per Red Alert 3 frame
 	Real m_maxElevation = 200.0f;
 	UnsignedInt m_maxTimeLifted = 240;  ///< frames
+	Real m_timeIncrement = 0.0f;        ///< (P2) frames (Real) each hold adds
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -74,4 +80,6 @@ private:
 	UnsignedInt m_started;      ///< since then (MaxTimeLifted)
 	ObjectID m_lowering;        ///< the one it let go, coming down
 	Real m_fallSpeed;           ///< (2026-10-30) how fast that one falls (per logic frame)
+	Real m_holdLeft;            ///< (P2) the frames it is held still (TimeIncrement a hold)
+	UnsignedInt m_holds;        ///< (P2) the holds since it took it (the log)
 };

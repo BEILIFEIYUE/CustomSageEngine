@@ -42,6 +42,8 @@
 #include "Lib/BaseType.h"
 #include "Common/OpenCNCRules.h"
 
+#include <stdlib.h>
+
 class Object;
 
 namespace LogicPhysics
@@ -69,6 +71,20 @@ inline Bool flyersTakeNoFallingDamage(const Object *obj) { return sage(obj); }
 /// thrown down and paralyzed, it lies there (MODELCONDITION_STUNNED) until it gets up (Object::checkDisabledStatus):
 /// the stun relief does not clear the look, and it lies once it lands
 inline Bool liesUntilStandUp(const Object *obj) { return sage(obj); }
+
+/// (P2) Red Alert 3's ballistic flight: what is thrown (a shock wave, Yuriko's lift let go, the Magnetic Satellite, a
+/// FlingObject) goes along a precomputed cubic Bezier, a sample a logic frame (PhysicsBehavior::ra3LaunchCurve; the spec
+/// claude/P2弹道运动规格.md). Red Alert 3's objects only (C&C 3 and 4 not checked yet). GGC_RA3_BALLISTIC_OLD=1: as before
+/// (straight FlingObjects, the satellite's steady lift, the 225 units/s^2 fall, the shock wave's integrated velocity)
+inline Bool ballisticOld()
+{
+	static const Bool old = getenv("GGC_RA3_BALLISTIC_OLD") != nullptr && getenv("GGC_RA3_BALLISTIC_OLD")[0] == '1';
+	return old;
+}
+inline Bool ballisticFlight(const Object *obj)
+{
+	return OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3 && !ballisticOld();
+}
 
 // ---- collisions (PhysicsBehavior::onCollide, the crush tests, SquishCollide)
 

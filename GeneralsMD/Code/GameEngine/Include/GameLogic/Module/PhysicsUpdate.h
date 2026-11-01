@@ -33,8 +33,11 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/CollideModule.h"
+#include "GameLogic/RA3Ballistic.h"	// OpenCNC (P2): Red Alert 3's ballistic flight
 
 class Matrix3D;
+class FXList;
+class WeaponTemplate;
 
 enum ObjectID CPP_11(: Int);
 
@@ -66,6 +69,16 @@ public:
 	Real	m_fallHeightDamageFactor;
 	Real	m_pitchRollYawFactor;
 	Real	m_gravityMult;	///< OpenCNC (Red Alert 3's GravityMultiplier): this object's gravity, in parts of the world's (1)
+
+	// OpenCNC (P2): Red Alert 3's ballistic flight (claude/P2弹道运动规格.md §0.1; only Red Alert 3's importer writes these;
+	// the XSD's defaults): the curve's shape, the tumbling, along the way, the bounces, the FX where each curve ends
+	RA3Ballistic::Shape m_ra3Shape;            ///< RA3CurveHeights, RA3CurveIndents, RA3BounceHeights, ...
+	Bool	m_ra3TumbleRandomly;                ///< RA3TumbleRandomly
+	Real	m_ra3MaxRotationVelocity[3];        ///< RA3MaxRotationVelocity: degrees a second about x, y, z (360)
+	Bool	m_ra3OrientToFlightPath;            ///< RA3OrientToFlightPath
+	Bool	m_ra3AllowBouncing;                 ///< RA3AllowBouncing (not Generals' AllowBouncing)
+	Int		m_ra3BounceCount;                   ///< RA3BounceCount (2)
+	const FXList* m_ra3GroundHitFX;            ///< RA3GroundHitFX
 
 	const WeaponTemplate* m_vehicleCrashesIntoBuildingWeaponTemplate;
 	const WeaponTemplate* m_vehicleCrashesIntoNonBuildingWeaponTemplate;
@@ -162,6 +175,25 @@ public:
 		return false;
 #endif
 	}
+
+	// OpenCNC (P2): Red Alert 3's ballistic flight (claude/P2弹道运动规格.md; 1.12's PhysicsBehavior). The object goes along a
+	// precomputed cubic Bezier, one sample a logic frame, with none of the forces, the integration or the pushing apart
+	// meanwhile. Only for Red Alert 3's objects (ra3Ballistic: LogicPhysics::ballisticFlight; GGC_RA3_BALLISTIC_OLD=1 off)
+	static Bool ra3Ballistic(const Object *obj);
+	/// 757840: to target, the apex (over the higher end, the ground along the way), speed (a sample's arc). Its first two
+	/// samples are taken at once (it is at the second when this returns); then one each frame. FALSE: contained, not thrown
+	Bool ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher = nullptr, const WeaponTemplate *landWeapon = nullptr);
+	/// 771420: thrown with velocity v (a logic frame): where it lands (on the ground under T steps of v), the apex and the
+	/// speed from v and its height. randomYaw: straight from where it is to there, turning to a random heading on the
+	/// way (the matrices interpolated). Returns where it will land
+	Coord3D ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw);
+	void ra3AbortFlight();					///< 7BA340 (a3 0, a4 1): out of its flight where it is (its matrix kept)
+	Bool ra3InFlight() const;
+	UnsignedInt ra3FlightFramesLeft() const;	///< the frames till it lands (0: not flying)
+	void ra3SetTumble(Bool on);			///< +242: it tumbles as TumbleRandomly makes it (the Magnetic Satellite's)
+	void ra3SetKillOnLand();				///< +227: it dies where it lands
+	void ra3SetOrientToFlight(Bool on);	///< along its way as OrientToFlightPath (a FlingObject's projectile)
+	void ra3SetReleaseHeldOnLand();		///< (OpenCNC) DISABLED_HELD and LIFTED_INTO_AIR cleared when it lands
 
 	ObjectID getCurrentOverlap() const;					///< return object(s) being overlapped
 	ObjectID getPreviousOverlap() const;					///< return object(s) that were overlapped last frame
@@ -260,6 +292,18 @@ protected:
 
 	void testStunnedUnitForDestruction();
 
+	// OpenCNC (P2): Red Alert 3's ballistic flight (PhysicsUpdate.cpp)
+	struct RA3Flight;
+	RA3Flight &ra3Flight();
+	UpdateSleepTime ra3FlightUpdate();
+	void ra3BuildCurve(Bool recount, Real apex);	///< 6F4210
+	void ra3InitTumble();							///< 6F4050
+	void ra3Step();									///< 7D64E0's step
+	void ra3CurveEnd();								///< 7CE130
+	void ra3Bounce();								///< 7CDF30
+	void ra3Finish(Bool keepMatrix);				///< 7BA340
+	void ra3XferFlight(Xfer *xfer);
+
 private:
 
 	enum PhysicsFlagsType
@@ -307,6 +351,7 @@ private:
 	mutable Real								m_velMag;									///< magnitude of cur vel (recalced when m_vel changes)
 
 	Bool												m_originalAllowBounce;		///< original state of allow bounce
+	RA3Flight*									m_ra3Flight;							///< OpenCNC (P2): Red Alert 3's ballistic flight (none till one is asked)
 
 	void setFlag(PhysicsFlagsType f, Bool set) { if (set) m_flags |= f; else m_flags &= ~f; }
 	Bool getFlag(PhysicsFlagsType f) const { return (m_flags & f) != 0; }

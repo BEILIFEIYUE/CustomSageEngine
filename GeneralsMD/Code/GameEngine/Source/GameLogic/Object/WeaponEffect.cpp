@@ -824,10 +824,18 @@ public:
 				return;
 			if (m_skipStunned && (physics->getIsStunned() || victim->isDisabledByType(DISABLED_PARALYZED)))
 				return;
-			// as the engine's shock waves: weaker towards the edge, down to TaperOff
+			// as the engine's shock waves: weaker towards the edge, down to TaperOff. (P2, the ballistic flight: 778D00's
+			// min(1, 1 - dist / Radius + TaperOff))
+			const Bool ballistic = PhysicsBehavior::ra3Ballistic(victim);
 			Real f = m_radius > 0.0f ? dist / m_radius : 0.0f;
 			f = f > 1.0f ? 1.0f : f;
-			const Real push = m_amount * (1.0f - f * (1.0f - m_taperOff)) / LOGICFRAMES_PER_SECOND;
+			Real taper = 1.0f - f * (1.0f - m_taperOff);
+			if (ballistic)
+			{
+				taper = 1.0f - f + m_taperOff;
+				taper = taper > 1.0f ? 1.0f : taper;
+			}
+			const Real push = m_amount * taper / LOGICFRAMES_PER_SECOND;
 			if (push <= 0.0f)
 				return;
 			// away from where it hit (from the shooter when it hit there: shotguns), else the way the shooter faces
@@ -850,16 +858,39 @@ public:
 			v.x = dx / len * push;
 			v.y = dy / len * push;
 			v.z = push * m_zMult;
-			physics->addVelocityTo(&v);
-			Coord3D none;
-			none.zero();
-			physics->applyForce(&none);   // (wakes it)
-			physics->setAllowToFall(TRUE);
+			UnsignedInt flight = 0;
+			if (ballistic)
+			{
+				// (P2, 778D00 -> 771420: claude/P2弹道运动规格.md §2) along the curve its velocity makes: v the push along the
+				// way from where it hit to its middle (742E30: half its height up), the upward part times ZMult; no random
+				// heading. Its flight's length is known: down for that, then lying and getting up
+				const Real mid = victim->getPosition()->z + victim->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
+				Real fromZ = pos->z;
+				const Real hx = victim->getPosition()->x - pos->x, hy = victim->getPosition()->y - pos->y;
+				if (hx * hx + hy * hy < 0.0001f)
+					fromZ = source && source != victim ? source->getPosition()->z + source->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f : mid;
+				const Real dz = mid - fromZ;
+				const Real len3 = sqrtf(len * len + dz * dz);
+				v.x = dx / len3 * push;
+				v.y = dy / len3 * push;
+				v.z = m_zMult * (dz / len3 * push);
+				physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+				flight = physics->ra3FlightFramesLeft();
+			}
+			else
+			{
+				physics->addVelocityTo(&v);
+				Coord3D none;
+				none.zero();
+				physics->applyForce(&none);   // (wakes it)
+				physics->setAllowToFall(TRUE);
+			}
 			physics->setStunned(TRUE);
 			victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 			// down for the flight, StunTime lying and StandTime getting up: it does nothing (moves, fights) meanwhile
 			const Real gravity = fabsf(TheGlobalData->m_gravity);
-			const UnsignedInt flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
+			if (!ballistic)
+				flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
 			const UnsignedInt until = TheGameLogic->getFrame() + flight + m_stunTime + m_standTime;
 			const Bool wasDisabled = victim->isDisabled();
 			if (victim->getDisabledUntil(DISABLED_PARALYZED) < until)
