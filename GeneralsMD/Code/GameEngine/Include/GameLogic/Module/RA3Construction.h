@@ -134,6 +134,20 @@ public:
 	/// (IDA round 12) whether the placement grid's cell at pos is in one of the player's areas for that building (the
 	/// interface's grid of where the player may build)
 	static Bool coversCell(const ThingTemplate *what, const Coord3D &pos, const Player *player);
+	/// (IDA round 12) the placement grid's x translation (the map's playable height times sin 45)
+	static Real gridTranslation();
+	/// (IDA round 12, 12.2.2) where the original's interface and computer put a building: on the nearest point of the
+	/// grid, turned to the nearest of 45 + 90 n degrees. GGC_RA3_BUILDGRID_OLD=1 or GGC_RA3_BUILDSNAP_OLD=1: as it is
+	static void snapToGrid(Coord3D &pos, Real &angle);
+	/// (IDA round 12, 12.2.5) the ground: no cell of its footprint more than AllowedHeightVariationForBuildingPlacement
+	/// (3.0; the data never sets it) above or below any of its 8 neighbours (their centres; the sea's surface over the
+	/// ground), every cell's corners inside the map. Instead of Generals' flatness (the whole footprint within 10)
+	static Bool groundFlatEnough(const ThingTemplate *what, const Coord3D &pos, Real angle);
+	/// whether the ground rule above stands in for Generals' flatness (Red Alert 3 mode; GGC_RA3_BUILDGRID_OLD=1 or
+	/// GGC_RA3_BUILDGROUND_OLD=1: not)
+	static Bool gridGroundRule();
+	/// whether the placement grid is the original's (Red Alert 3 mode; GGC_RA3_BUILDGRID_OLD=1: not)
+	static Bool gridRule();
 	/// whether an area takes that building (its placement type, the area's filter)
 	static Bool areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType);
 	/// whether this building's areas take that building there (its centre in one: the rule before IDA round 12)

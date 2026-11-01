@@ -96,6 +96,15 @@ inline Bool immobileIsNotPushed(const Object *obj) { return sage(obj); }
 /// it may never be in the small window round the point)
 inline Bool sweptCrushPoints(const Object *crusher) { return sage(crusher); }
 
+/// (P2, IDA round 11 §11.11: 0x6E99D0, seven CPU cases) which part of the victim is crushed: one end already crushed,
+/// the whole (TOTAL); else the nearest to where the crusher is of its middle (TOTAL), its back (BACK_END) and its front
+/// (FRONT_END), not the one nearest the crusher's heading ray (Generals). GGC_RA3_CRUSHSEG_OLD=1: as Generals
+inline Bool crushSegmentByDistance(const Object *crusher)
+{
+	static const Bool old = getenv("GGC_RA3_CRUSHSEG_OLD") != nullptr && getenv("GGC_RA3_CRUSHSEG_OLD")[0] == '1';
+	return !old && sage(crusher);
+}
+
 /// (R5.12) the crusher plays its SoundCrushing as it crushes
 inline Bool crusherPlaysCrushingSound(const Object *crusher) { return sage(crusher); }
 

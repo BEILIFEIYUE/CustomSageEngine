@@ -2550,14 +2550,23 @@ const Real GRID = RA3PlacementGrid::CELL;
 const Real QUARTER_TURN = static_cast<Real>(3.14159265358979323846 / 2);
 const Real GRID_COS = cosf(RA3PlacementGrid::ANGLE), GRID_SIN = sinf(RA3PlacementGrid::ANGLE);
 
+/// (IDA round 12) the logic's placement grid is fixed on the map, translated by the map's playable height times sin 45
+/// along one of its axes (RA3Buildability::gridTranslation): the grid shown here is that one. GGC_RA3_BUILDGRID_OLD=1:
+/// through the map's corner, as before
+Real gridShift()
+{
+	return RA3Buildability::gridRule() ? RA3Buildability::gridTranslation() : 0.0f;
+}
+
 /// a place of the map along the grid's axes (u, v), and back
 void toGrid(Real x, Real y, Real &u, Real &v)
 {
 	u = x * GRID_COS + y * GRID_SIN;
-	v = -x * GRID_SIN + y * GRID_COS;
+	v = -x * GRID_SIN + y * GRID_COS - gridShift();
 }
 void fromGrid(Real u, Real v, Real &x, Real &y)
 {
+	v += gridShift();
 	x = u * GRID_COS - v * GRID_SIN;
 	y = u * GRID_SIN + v * GRID_COS;
 }
@@ -2591,16 +2600,33 @@ void snapToGrid(const ThingTemplate *t, Real angle, Real &x, Real &y)
 	fromGrid(snapAxis(u, hu), snapAxis(v, hv), x, y);
 }
 
+/// game.snap(name, x, y, degrees): where and how turned a building put down there goes: x, y, degrees. (IDA round 12)
+/// As the original's interface: on the nearest point of the logic's grid, turned to the nearest of 45 + 90 n degrees
+/// (RA3Buildability::snapToGrid); GGC_RA3_BUILDGRID_OLD=1: its footprint over whole cells, turned as asked
 int gSnap(lua_State *L)
 {
 	const ThingTemplate *t = templateArg(L, 1);
 	if (!t)
 		return fail(L, "no such building");
 	Real x = static_cast<Real>(luaL_checknumber(L, 2)), y = static_cast<Real>(luaL_checknumber(L, 3));
-	snapToGrid(t, static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES), x, y);
+	Real angle = static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES);
+	static const bool snap = !getenv("GGC_RA3_GRIDSNAP") || getenv("GGC_RA3_GRIDSNAP")[0] != '0';
+	if (snap && RA3Buildability::gridRule())
+	{
+		Coord3D at;
+		at.x = x;
+		at.y = y;
+		at.z = 0;
+		RA3Buildability::snapToGrid(at, angle);
+		x = at.x;
+		y = at.y;
+	}
+	else
+		snapToGrid(t, angle, x, y);
 	lua_pushnumber(L, x);
 	lua_pushnumber(L, y);
-	return 2;
+	lua_pushnumber(L, angle * DEGREES);
+	return 3;
 }
 
 /// whether the ground at a point takes a building that may stand where BuildOn says, as BuildAssistant's samples of a

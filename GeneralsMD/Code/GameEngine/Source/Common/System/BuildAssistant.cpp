@@ -1117,7 +1117,10 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		if( sampleData.terrainRestricted == TRUE )
 			return LBC_RESTRICTED_TERRAIN;
 		// check if the height across the whole footprint area is too varied (not flat enough)
-		if( sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
+		// (OpenCNC, IDA round 12, 12.2.5: Red Alert 3's flatness is each cell of its grid against its 8 neighbours:
+		// RA3Buildability::groundFlatEnough, below)
+		const Bool ra3Ground = build && RA3Buildability::gridGroundRule();
+		if( !ra3Ground && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
 			return LBC_NOT_FLAT_ENOUGH;
 
 		// careful check at full res.
@@ -1126,7 +1129,9 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		if( sampleData.terrainRestricted == TRUE )
 			return LBC_RESTRICTED_TERRAIN;
 		// check if the height across the whole footprint area is too varied (not flat enough)
-		if( sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
+		if( !ra3Ground && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
+			return LBC_NOT_FLAT_ENOUGH;
+		if( ra3Ground && !RA3Buildability::groundFlatEnough( build, *worldPos, angle ) )
 			return LBC_NOT_FLAT_ENOUGH;
 
 	}

@@ -642,11 +642,12 @@ local function showGhost(p, x, y)
     return
   end
   p.mouse = { x = x, y = y }
-  local gx, gy = game.snap(p.name, at.x, at.y, p.angle)
-  gx, gy = gx or at.x, gy or at.y
-  local ok = game.canPlace(p.yard, p.name, gx, gy, p.angle) == true
-  game.ghost(p.name, gx, gy, p.angle, ok)
-  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard, p.name, gx, gy, p.angle, ok) }
+  -- (IDA round 12: on the original's grid, turned to 45 + 90 n degrees)
+  local gx, gy, ga = game.snap(p.name, at.x, at.y, p.angle)
+  gx, gy, ga = gx or at.x, gy or at.y, ga or p.angle
+  local ok = game.canPlace(p.yard, p.name, gx, gy, ga) == true
+  game.ghost(p.name, gx, gy, ga, ok)
+  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard, p.name, gx, gy, ga, ok) }
 end
 
 local function placingInput(event, x, y)
@@ -665,11 +666,11 @@ local function placingInput(event, x, y)
   elseif event == "release" then
     local at = game.pick(x, y)
     if at.x then
-      local gx, gy = game.snap(p.name, at.x, at.y, p.angle)
-      gx, gy = gx or at.x, gy or at.y
-      local ok, why = game.canPlace(p.yard, p.name, gx, gy, p.angle)
+      local gx, gy, ga = game.snap(p.name, at.x, at.y, p.angle)
+      gx, gy, ga = gx or at.x, gy or at.y, ga or p.angle
+      local ok, why = game.canPlace(p.yard, p.name, gx, gy, ga)
       if ok then
-        game.place(p.yard, p.name, gx, gy, p.angle)
+        game.place(p.yard, p.name, gx, gy, ga)
         bar.cancelPlacing()
       else
         p.refused = why

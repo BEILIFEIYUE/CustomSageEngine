@@ -545,6 +545,89 @@ Bool RA3Buildability::coversCell(const ThingTemplate *what, const Coord3D &pos, 
 	return RA3BuildGrid::uncovered(what, d->m_placementType, one, player, tx) == 0;
 }
 
+//-------------------------------------------------------------------------------------------------
+Real RA3Buildability::gridTranslation()
+{
+	return RA3BuildGrid::translation();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Buildability::snapToGrid(Coord3D &pos, Real &angle)
+{
+	static const bool snapOld = getenv("GGC_RA3_BUILDSNAP_OLD") && getenv("GGC_RA3_BUILDSNAP_OLD")[0] == '1';
+	if (RA3BuildGrid::oldRule() || snapOld)
+		return;
+	const Real tx = RA3BuildGrid::translation();
+	Real qx, qy;
+	RA3BuildGrid::toGrid(pos.x, pos.y, tx, qx, qy);
+	qx = floorf(qx / 30.0f + 0.5f) * 30.0f;
+	qy = floorf(qy / 30.0f + 0.5f) * 30.0f;
+	RA3BuildGrid::toWorld(qx, qy, tx, pos.x, pos.y);
+	// (45 + 90 n degrees: the nearest)
+	const Real quarter = PI / 2;
+	const Real n = floorf((angle - PI / 4) / quarter + 0.5f);
+	angle = PI / 4 + n * quarter;
+	while (angle > PI)
+		angle -= 2 * PI;
+	while (angle <= -PI)
+		angle += 2 * PI;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Buildability::gridGroundRule()
+{
+	static const bool groundOld = getenv("GGC_RA3_BUILDGROUND_OLD") && getenv("GGC_RA3_BUILDGROUND_OLD")[0] == '1';
+	return gridRule() && !groundOld;
+}
+
+Bool RA3Buildability::gridRule()
+{
+	return TheGlobalData->m_ra3Only && !RA3BuildGrid::oldRule();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Buildability::groundFlatEnough(const ThingTemplate *what, const Coord3D &pos, Real angle)
+{
+	const Real ALLOWED = 3.0f;	// (BuildSystemSettings' AllowedHeightVariationForBuildingPlacement: its default)
+	const Real tx = RA3BuildGrid::translation();
+	RA3BuildGrid::Cells cells;
+	RA3BuildGrid::footprint(what, pos, angle, tx, cells);
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	static const bool gridLog = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] != '0';
+	for (const std::pair<Int, Int> &c : cells)
+	{
+		// (its four corners strictly inside the map)
+		for (Int k = 0; k < 4; ++k)
+		{
+			Real x, y;
+			RA3BuildGrid::toWorld(30.0f * (c.first + (k & 1)), 30.0f * (c.second + (k >> 1)), tx, x, y);
+			if (x <= extent.lo.x || y <= extent.lo.y || x >= extent.hi.x || y >= extent.hi.y)
+			{
+				if (gridLog)
+					fprintf(stderr, "[ra3grid] %s at %.1f %.1f: cell %d,%d not inside the map\n", what->getName().str(), pos.x, pos.y, c.first, c.second);
+				return FALSE;
+			}
+		}
+		const Real h = RA3BuildGrid::cellHeight(c.first, c.second, tx);
+		for (Int dj = -1; dj <= 1; ++dj)
+			for (Int di = -1; di <= 1; ++di)
+			{
+				if (di == 0 && dj == 0)
+					continue;
+				const Real n = RA3BuildGrid::cellHeight(c.first + di, c.second + dj, tx);
+				if (fabsf(n - h) > ALLOWED)
+				{
+					if (gridLog)
+						fprintf(stderr, "[ra3grid] %s at %.1f %.1f: cell %d,%d (%.2f) and %d,%d (%.2f) differ by more than %.1f\n",
+						        what->getName().str(), pos.x, pos.y, c.first, c.second, h, c.first + di, c.second + dj, n, ALLOWED);
+					return FALSE;
+				}
+			}
+	}
+	return TRUE;
+}
+
 void RA3Buildability::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );

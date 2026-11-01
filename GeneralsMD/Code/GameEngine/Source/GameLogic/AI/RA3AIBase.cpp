@@ -847,6 +847,10 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 			c.y += r * DETMATH_sinf(a);
 			if (c.x < extent.lo.x + mine || c.y < extent.lo.y + mine || c.x > extent.hi.x - mine || c.y > extent.hi.y - mine)
 				continue;
+			// (IDA round 12) put down from a yard: on the original's grid, turned to 45 + 90 n degrees
+			Real turned = angle;
+			if (atYard)
+				RA3Buildability::snapToGrid(c, turned);
 			c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 			Bool clear = TRUE;
 			for (const Keep &kp : keep)
@@ -855,9 +859,10 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 					clear = FALSE;
 					break;
 				}
-			if (!clear || !placeAllowed(t, builder, atYard, c, angle))
+			if (!clear || !placeAllowed(t, builder, atYard, c, turned))
 				continue;
 			pos = c;
+			angle = turned;
 			return TRUE;
 		}
 	}
@@ -992,12 +997,17 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 				Coord3D c = np;
 				c.x += d * DETMATH_cosf(a);
 				c.y += d * DETMATH_sinf(a);
+				// (IDA round 12) put down from a yard: on the original's grid, turned to 45 + 90 n degrees
+				Real turned = toBase;
+				if (atYard)
+					RA3Buildability::snapToGrid(c, turned);
 				c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 				if (avoid && distance2(c, *avoid) < mine * mine)
 					continue;
-				if (placeAllowed(t, builder, atYard, c, angle))
+				if (placeAllowed(t, builder, atYard, c, turned))
 				{
 					pos = c;
+					angle = turned;
 					return TRUE;
 				}
 			}

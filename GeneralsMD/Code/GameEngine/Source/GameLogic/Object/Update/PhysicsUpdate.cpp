@@ -2253,10 +2253,30 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 		// First decide which crush point has the shortest perp to our direction ray.
 //		Real bestPerp = 9999;
 		CrushEnum crushTarget = NO_CRUSH;
+		const Bool byDistance = LogicPhysics::crushSegmentByDistance(crusherMe);	// OpenCNC (P2)
 		if( frontCrushed || backCrushed )
 		{
 			// Degenerate case; there is only one point to consider.
-			if( frontCrushed )
+			// (OpenCNC, P2: Red Alert 3's crushes what is left of it whole)
+			if( byDistance )
+				crushTarget = TOTAL_CRUSH;
+			else if( frontCrushed )
+				crushTarget = BACK_END_CRUSH;
+			else
+				crushTarget = FRONT_END_CRUSH;
+		}
+		else if( byDistance )
+		{
+			// OpenCNC (P2, IDA round 11 §11.11): the nearest of its middle, back and front to the crusher (flat)
+			const Real cx = crusheePos->x - crusherPos->x, cy = crusheePos->y - crusherPos->y;
+			const Real center2 = cx * cx + cy * cy;
+			const Real fx = cx + crushPointOffset.x, fy = cy + crushPointOffset.y;
+			const Real front2 = fx * fx + fy * fy;
+			const Real bx = cx - crushPointOffset.x, by = cy - crushPointOffset.y;
+			const Real back2 = bx * bx + by * by;
+			if( center2 <= front2 && center2 <= back2 )
+				crushTarget = TOTAL_CRUSH;
+			else if( back2 <= front2 )
 				crushTarget = BACK_END_CRUSH;
 			else
 				crushTarget = FRONT_END_CRUSH;
