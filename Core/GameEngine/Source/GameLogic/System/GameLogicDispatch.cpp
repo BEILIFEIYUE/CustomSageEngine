@@ -624,9 +624,15 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			onDoMoveto(msg, currentlySelectedGroup);
 			if( currentlySelectedGroup && msg->getArgumentCount() > 1 )
 			{
-				static const Bool reverseOld = getenv("GGC_RA3_FACING_REVERSE_OLD") && getenv("GGC_RA3_FACING_REVERSE_OLD")[0] == '1';
+				// (IDA round 13, 13.1 / 13.3) the original's 556: position, angle, formation, flagA, flagB. It drives
+				// backwards only when flagB says so (and it can: Locomotor CanReverseMove, RA3Commands::startReverseMoves);
+				// the final facing is not a wish to reverse. GGC_RA3_FACING_REVERSE_OLD=2: as from 2026-10-31 to 11-01,
+				// backwards also when the goal is behind the final facing (our guess from test8's video)
+				static const char *reverseEnv = getenv("GGC_RA3_FACING_REVERSE_OLD");
+				static const Int reverseOld = reverseEnv ? atoi(reverseEnv) : 0;
 				const Coord3D dest = msg->getArgument( 0 )->location;
 				const Real angle = msg->getArgument( 1 )->real;
+				const Bool flagB = msg->getArgumentCount() > 2 && msg->getArgument( 2 )->boolean;
 				std::vector<ObjectID> backing;
 				const VecObjectID &ids = currentlySelectedGroup->getAllIDs();
 				for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
@@ -635,7 +641,8 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 						{
 							ai->setRA3FinalFacing(angle);
 							const Real dx = dest.x - obj->getPosition()->x, dy = dest.y - obj->getPosition()->y;
-							if (!reverseOld && dx * Cos(angle) + dy * Sin(angle) < 0)
+							const Bool guessed = reverseOld == 2 && dx * Cos(angle) + dy * Sin(angle) < 0;
+							if (flagB || guessed)
 								backing.push_back(*it);
 						}
 				RA3Commands::startReverseMoves( backing );

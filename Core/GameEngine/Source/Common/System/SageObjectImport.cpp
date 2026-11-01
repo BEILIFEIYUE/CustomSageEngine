@@ -2582,9 +2582,23 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		else if (!strcmp(app, "WINGS")) engineApp = squadHovers ? "HOVER" : "WINGS";
 		else if (!strcmp(app, "OTHER")) engineApp = "OTHER";
 	}
-	// RA3 gives the time for a half turn; the engine wants degrees per second
-	const float turnRate = turnTime > 0.01f ? 180.0f / turnTime : 360.0f;
-	const float turnRateDamaged = turnTimeDamaged > 0.01f ? 180.0f / turnTimeDamaged : turnRate;
+	// The engine wants degrees per second. (IDA round 13, 13.2.2: 6FAA90) Red Alert 3's TurnTimeSeconds is a whole turn's
+	// time, in steps: a logic frame turns at most 2 pi / ceil(seconds x 15) (the Hammer's 1.25 s: 19 steps, 18.947 degrees
+	// a frame), so the rate that makes that a frame at 15 a second. Before: a half turn's time, half as fast
+	// (GGC_RA3_TURNTIME_OLD=1; and the other SAGE games, not checked)
+	static const bool turnOld = getenv("GGC_RA3_TURNTIME_OLD") && getenv("GGC_RA3_TURNTIME_OLD")[0] == '1';
+	const bool wholeTurn = !turnOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	auto rateOf = [wholeTurn](float seconds, float fallback) -> float
+	{
+		if (seconds <= 0.01f)
+			return fallback;
+		if (!wholeTurn)
+			return 180.0f / seconds;
+		const float steps = ceilf(seconds * 15.0f);
+		return 360.0f / steps * 15.0f;
+	};
+	const float turnRate = rateOf(turnTime, 360.0f);
+	const float turnRateDamaged = rateOf(turnTimeDamaged, turnRate);
 	const float accel = speed / (accelS > 0.05f ? accelS : 0.05f);
 	const float brake = speed / (brakeS > 0.05f ? brakeS : 0.05f);
 	std::string s = "Locomotor " + name + "\n";

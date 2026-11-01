@@ -5163,6 +5163,28 @@ StateReturnType AIAttackAimAtTargetState::update()
 //			if (m_isAttackingObject && source->canCrushOrSquish(victim)) {
 //				return ra3AttackDone(getMachineOwner(), __LINE__);
 //			}
+			// OpenCNC (S3-2, IDA round 13 §13.6.1: 8018A0, 7F4650, 7F4780): Red Alert 3's AimFireAtObject turns the body
+			// towards the target as well, a whole-turn turret too: beyond max(AcceptableAimDelta, 0.035 rad) when it can
+			// turn in place; within it the turn it asked for is dropped. GGC_RA3_FSM_BODYAIM_OLD=1: the body stays
+			if (ra3BodyAims(source) && m_canTurnInPlace)
+			{
+				const Real relAngle = m_isAttackingObject ? ThePartitionManager->getRelativeAngle2D( source, victim ) :
+				                                            ThePartitionManager->getRelativeAngle2D( source, getMachineGoalPosition() );
+				const Weapon *weapon = source->getCurrentWeapon();
+				Real aimDelta = weapon ? weapon->getAimDelta() : 0.0f;
+				if (aimDelta < 0.035f)
+					aimDelta = 0.035f;
+				if (fabs(relAngle) > aimDelta)
+				{
+					sourceAI->setLocomotorGoalOrientation(source->getOrientation() + relAngle);
+					m_setLocomotor = true;
+				}
+				else if (m_setLocomotor)
+				{
+					sourceAI->setLocomotorGoalNone();
+					m_setLocomotor = false;
+				}
+			}
 			return STATE_CONTINUE;
 		}
 
@@ -5310,6 +5332,12 @@ void AIAttackAimAtTargetState::onExit( StateExitType status )
 Bool ra3WeaponPermit(const Object *obj)
 {
 	static const Bool old = getenv("GGC_RA3_FSM_PERMIT_OLD") != nullptr && getenv("GGC_RA3_FSM_PERMIT_OLD")[0] == '1';
+	return !old && obj && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
+}
+
+Bool ra3BodyAims(const Object *obj)
+{
+	static const Bool old = getenv("GGC_RA3_FSM_BODYAIM_OLD") != nullptr && getenv("GGC_RA3_FSM_BODYAIM_OLD")[0] == '1';
 	return !old && obj && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
 }
 

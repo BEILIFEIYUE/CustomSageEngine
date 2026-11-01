@@ -44,8 +44,6 @@
 40: t3 move near t3 400 0
 40: t4 move near t4 400 0
 120: report gu ag ho t2 t3 t4
-# (R11.5: with Red Alert 3's range, AttackRange - 5, it went 99 from where it stood by then, 103 before)
-250: expect gu displacement > 90
 400: measure hf report
 400: measure gu report
 400: measure ag report
@@ -57,6 +55,10 @@
 400: expect ho moved < 5
 400: expect gu shots > 0
 400: expect gu moved > 40
+# (R11.5: with Red Alert 3's range, AttackRange - 5, it went 99 from where it stood by then, 103 before; IDA round 13:
+# vehicles turn twice as fast, so it is on its way back by then: how far it went out and back instead, about 220 each
+# way)
+400: expect gu moved > 400
 400: expect gu displacement < 60
 400: expect ag shots > 0
 400: expect ag displacement > 150

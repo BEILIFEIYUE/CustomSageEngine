@@ -33,6 +33,8 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
+#include <cmath>
 #include <map>
 
 namespace
@@ -44,6 +46,10 @@ struct Order
 	GameMessage *msg = nullptr;
 	std::vector<ObjectID> participants;
 	Int refs = 0;	///< the chains that have it
+	// (IDA round 13, 13.4.1) when it is done
+	std::map<ObjectID, Coord3D> slots;	///< (a position order) where each participant was sent: its goal at its first check
+	UnsignedInt successes = 0;	///< (81D400's counter, shared by the participants) checks in a row that found an AI done
+	Bool allThere = FALSE;	///< (556, 832480) every participant was there once: done for all of them
 };
 
 /// an object's chain: orders (0: what it was doing when an order was queued behind it), the last "planned" of them
@@ -53,6 +59,7 @@ struct Chain
 	std::vector<UnsignedInt> orders;
 	Int planned = 0;
 	Bool headStarted = FALSE;
+	UnsignedInt checkedFrame = 0;	///< (IDA round 13) the frame + 1 its head order was last checked (once a frame)
 	Int active() const { return (Int)orders.size() - planned; }
 };
 
@@ -79,6 +86,13 @@ void say(const char *fmt, ...)
 	vsnprintf(text, sizeof(text), fmt, args);
 	va_end(args);
 	fprintf(stderr, "[orders] frame %u %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, text);
+}
+
+/// GGC_RA3_ORDERDONE_OLD=1: an order is done when the object's AI is idle (as from S3-1 to IDA round 13)
+Bool doneOld()
+{
+	static const Bool old = getenv("GGC_RA3_ORDERDONE_OLD") && getenv("GGC_RA3_ORDERDONE_OLD")[0] == '1';
+	return old;
 }
 
 /// the unit orders of the message stream that go into the chains (IDA round 11 11.4: moves, attacks, force attacks,
@@ -248,6 +262,71 @@ void releasePlans(Int playerIndex)
 		carryOut(s->first, s->second);
 }
 
+/// (IDA round 13, 13.4.1) is this object's head order done? A position order (81D400): the object near where it was
+/// sent (its distance to there less its radius, squared, under 20: the original's 7F2F70 / 558D20; the radius taken as
+/// the bounding circle's, our guess) ends it; else its AI done (our isIdle; the original asks the AI's slot +520) at two
+/// checks in a row (the counter is the order's, shared by its participants), or not. The move dragged to face (556,
+/// 832480): every participant still doing it near its place (centre within 20) or done, or dead: then it is done for
+/// all of them. The others (attacks, enter, dock): the AI idle, as before
+Bool headDone(UnsignedInt orderId, Object *obj, AIUpdateInterface *ai)
+{
+	std::map<UnsignedInt, Order>::iterator o = s_orders.find(orderId);
+	if (o == s_orders.end())
+		return TRUE;
+	Order &order = o->second;
+	const GameMessage::Type type = order.msg->getType();
+	if (type == GameMessage::MSG_RA3_MOVE_FACING)
+	{
+		if (order.allThere)
+			return TRUE;
+		for (ObjectID p : order.participants)
+		{
+			Object *po = TheGameLogic->findObjectByID(p);
+			AIUpdateInterface *pai = po && !po->isEffectivelyDead() ? po->getAI() : nullptr;
+			if (!pai)
+				continue;
+			std::map<ObjectID, Chain>::const_iterator pc = s_chains.find(p);
+			if (pc == s_chains.end())
+				continue;	// no longer one of its participants (a new order took its chain)
+			const std::vector<UnsignedInt> &orders = pc->second.orders;
+			const Bool has = std::find(orders.begin(), orders.end(), orderId) != orders.end();
+			if (!has)
+				continue;
+			if (orders[0] != orderId || !pc->second.headStarted)
+				return FALSE;	// not there yet: still doing what came before
+			const Coord3D *goal = pai->getGoalPosition();
+			const Real dx = goal->x - po->getPosition()->x, dy = goal->y - po->getPosition()->y;
+			if (dx * dx + dy * dy >= 400.0f && !pai->isIdle())
+				return FALSE;
+		}
+		order.allThere = TRUE;
+		say("order %u: every participant there", (unsigned)orderId);
+		return TRUE;
+	}
+	const Bool position = type == GameMessage::MSG_DO_MOVETO || type == GameMessage::MSG_DO_ATTACKMOVETO ||
+	                      type == GameMessage::MSG_DO_FORCEMOVETO || type == GameMessage::MSG_RA3_REVERSE_MOVE;
+	if (!position)
+		return ai->isIdle();
+	std::map<ObjectID, Coord3D>::iterator slot = order.slots.find(obj->getID());
+	if (slot == order.slots.end())
+		slot = order.slots.insert(std::make_pair(obj->getID(), *ai->getGoalPosition())).first;
+	const Real dx = slot->second.x - obj->getPosition()->x, dy = slot->second.y - obj->getPosition()->y;
+	Real d = sqrtf(dx * dx + dy * dy) - obj->getGeometryInfo().getBoundingCircleRadius();
+	if (d < 0.0f)
+		d = 0.0f;
+	if (d * d < 20.0f)
+	{
+		order.successes = 0;
+		return TRUE;
+	}
+	if (!ai->isIdle())
+	{
+		order.successes = 0;
+		return FALSE;
+	}
+	return ++order.successes > 1;
+}
+
 Bool checkHead(Object *obj, AIUpdateInterface *ai)
 {
 	if (s_chains.empty() || !ai || !obj)
@@ -265,7 +344,22 @@ Bool checkHead(Object *obj, AIUpdateInterface *ai)
 		std::map<ObjectID, Chain>::iterator c = s_chains.find(id);
 		if (c == s_chains.end())
 			return FALSE;
-		if (!c->second.headStarted || c->second.active() <= 0 || !ai->isIdle())
+		if (!c->second.headStarted || c->second.active() <= 0)
+			break;
+		const UnsignedInt head = c->second.orders[0];
+		Bool done = FALSE;
+		if (head == 0 || doneOld())
+			done = ai->isIdle();
+		else
+		{
+			// (IDA round 13) a kept order is asked once a frame (the original's 4E73C0, each object's queue)
+			const UnsignedInt now = TheGameLogic->getFrame() + 1;
+			if (c->second.checkedFrame == now)
+				break;
+			c->second.checkedFrame = now;
+			done = headDone(head, obj, ai);
+		}
+		if (!done)
 			break;
 		popHead(id);
 	}

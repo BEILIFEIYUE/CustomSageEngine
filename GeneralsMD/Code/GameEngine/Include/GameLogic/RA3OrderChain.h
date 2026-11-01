@@ -24,17 +24,20 @@
 //   1 queue:    goes into the chain before the planning boundary; carried out at once when the chain is empty;
 //   2 planning: goes to the end of the chain (after the boundary) and is not carried out.
 // Leaving planning mode releases every boundary in the same message: the chains whose head was the boundary start
-// their first planned order at once. An object's head order is done when its AI is idle again; then the next one
-// starts. An order is the player's message, kept with its participants: when it starts, it is carried out as the
-// player's message for the participants whose head it is then (as a group, so a group move keeps its formation).
+// their first planned order at once. An object's head order is done (IDA round 13, 13.4: asked once a frame, each
+// object on its own) when: a position order, the object near where it was sent or its AI done twice in a row; the move
+// dragged to face, every participant near its place or done (a threshold for the group); the others, its AI idle again.
+// Then the next one starts. An order is the player's message, kept with its participants: when it starts, it is carried
+// out as the player's message for the participants whose head it is then (as a group, so a group move keeps its
+// formation). GGC_RA3_ORDERDONE_OLD=1: every order done when the AI is idle (as before round 13).
 //
 // Only objects of the Red Alert 3 rule set (RA3StateMachine::usedFor) have chains. Orders are the unit orders of the
 // message stream (moves, attack moves, force moves, reverse moves, attacks, force attacks, enter, dock); a stop
 // clears the chains. GGC_RA3_ORDERCHAIN_OLD=1: no chains (the order mode is ignored), as before.
 //
 // Not as the original yet (marked in DEVLOG): an object with no chain counts as "chain empty" only when its AI is
-// idle (a busy one queues behind what it is doing); whether a shared order waits for all its participants is not known
-// (IDA round 12); the chains are not in the save game nor in the CRC; abilities and guard orders do not go into them.
+// idle (a busy one queues behind what it is doing); "its AI done" is our isIdle (the original asks the AI's slot +520);
+// the chains are not in the save game nor in the CRC; abilities and guard orders do not go into them.
 // GGC_RA3_ORDERCHAIN_LOG=1 prints what happens to the chains.
 
 #pragma once
