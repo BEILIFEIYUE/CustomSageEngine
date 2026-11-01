@@ -1212,10 +1212,18 @@ UpdateSleepTime AIUpdateInterface::update()
 	if (m_ra3HasFinalFacing && isIdle() && !getObject()->isEffectivelyDead())
 	{
 		m_ra3HasFinalFacing = FALSE;
-		Coord3D toward = *getObject()->getPosition();
-		toward.x += 100.0f * Cos(m_ra3FinalFacing);
-		toward.y += 100.0f * Sin(m_ra3FinalFacing);
-		aiFacePosition(&toward, getLastCommandSource());
+		// (S3-3, IDA round 13 13.2.1: the move machine's RotateToAngle, 87) within 9 degrees it takes the facing at once
+		static const Bool snapOld = getenv("GGC_RA3_STARTTURN_OLD") && getenv("GGC_RA3_STARTTURN_OLD")[0] == '1';
+		const Real off = stdAngleDiff(m_ra3FinalFacing, getObject()->getOrientation());
+		if (!snapOld && fabs(off) < PI / 20.0f)
+			getObject()->setOrientation(normalizeAngle(m_ra3FinalFacing));
+		else
+		{
+			Coord3D toward = *getObject()->getPosition();
+			toward.x += 100.0f * Cos(m_ra3FinalFacing);
+			toward.y += 100.0f * Sin(m_ra3FinalFacing);
+			aiFacePosition(&toward, getLastCommandSource());
+		}
 		subMachineSleep = UPDATE_SLEEP_NONE;
 	}
 

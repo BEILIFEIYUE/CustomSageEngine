@@ -240,6 +240,7 @@ private:
 	Real											m_ra3ReverseMoveSpeed;		///< OpenCNC (Red Alert 3's ReverseMoveSpeed): its speed then, a part of its own (75%)
 	Bool											m_ra3TurnSlowdown;				///< OpenCNC (Red Alert 3, 2026-10-29): a ship slows down to turn as Red Alert 3's (Locomotor::ra3TurnSpeed)
 	Bool											m_ra3ClampToPathTangent;	///< OpenCNC (Red Alert 3's ClampOrientationToPathTangent): then at 15 degrees already, at least 1 a Red Alert 3 frame
+	Bool											m_ra3ReorientAtStart;		///< OpenCNC (S3-3, Red Alert 3's ReorientIfTurnTooSharp with SlowTurnRadius 0, not flying): a move first turns on the spot to its path (Locomotor::ra3StartTurn)
 	const FXList*							m_ra3WaterTransitionFX;	///< OpenCNC (Red Alert 3's WaterToAirTransitionFX, 2026-10-30): where its object crosses the water's surface into this locomotor's medium (up for an air one, down for a water one): the Sea-Wing's splashes
 	Bool											m_hasSuspension;				///< If true, calculate 4 wheel independent suspension values.
 	Real											m_maximumWheelExtension; ///< Maximum distance wheels can move down.  (negative value)
@@ -448,6 +449,7 @@ protected:
 	void maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physics);
 
 	PhysicsTurningType rotateTowardsPosition(Object* obj, const Coord3D& goalPos, Real *relAngle=nullptr);
+	Bool ra3StartTurn(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Bool skip);	///< (S3-3) turning on the spot to its path
 
 	/*
 		return true if we can maintain the position without being called every frame (eg, we are
@@ -525,6 +527,7 @@ private:
 	Real				m_offsetIncrement;
 	UnsignedInt m_donutTimer;				///< Frame time to keep units from doing the donut. jba.
 	Int m_ra3WaterSide;							///< OpenCNC (2026-10-30): its object under the water's surface (0), over it (1), not known (-1); not saved
+	Bool m_ra3StartTurn = FALSE;				///< OpenCNC (S3-3): a move has started: it turns to its path first (ra3StartTurn); not saved
 
 
 };

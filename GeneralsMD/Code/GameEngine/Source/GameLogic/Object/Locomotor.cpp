@@ -382,6 +382,7 @@ LocomotorTemplate::LocomotorTemplate()
 	m_ra3TurnSlowdown = false;
 	m_ra3WaterTransitionFX = nullptr;
 	m_ra3ClampToPathTangent = false;
+	m_ra3ReorientAtStart = false;
 	m_hasSuspension = false;
 	m_wheelTurnAngle = 0;
 	m_maximumWheelExtension = 0;
@@ -590,6 +591,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3TurnSlowdown",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3TurnSlowdown) },
 		{ "RA3WaterTransitionFX",		INI::parseFXList,		nullptr,	offsetof(LocomotorTemplate, m_ra3WaterTransitionFX) },
 		{ "RA3ClampToPathTangent",	INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ClampToPathTangent) },
+		{ "RA3ReorientAtStart",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ReorientAtStart) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
 		{ "MaximumWheelExtension", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_maximumWheelExtension) },
@@ -897,6 +899,41 @@ void Locomotor::startMove()
 {
 	// Reset the donut timer.
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
+	// OpenCNC (S3-3): Red Alert 3's move machine turns to its path before it moves on it (RotateToPath)
+	if (m_template->m_ra3ReorientAtStart)
+		m_ra3StartTurn = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (S3-3, IDA round 13 13.2.1): Red Alert 3's RotateToPath, as a move starts (StartMove, its path, then this,
+	then MoveOnPath), for a locomotor with ReorientIfTurnTooSharp and SlowTurnRadius 0 that does not fly
+	(RA3ReorientAtStart): within 9 degrees of its path it takes the heading at once and moves on this frame; else it
+	turns on the spot at its turn rate (braking meanwhile) until it faces it, and moves from the next frame. TRUE: it
+	turned on the spot this frame (nothing else moves it). skip: not now (backing up, in the air): no turn at all. */
+Bool Locomotor::ra3StartTurn(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Bool skip)
+{
+	const Real dx = goalPos.x - obj->getPosition()->x;
+	const Real dy = goalPos.y - obj->getPosition()->y;
+	if (skip || (fabs(dx) < 0.1f && fabs(dy) < 0.1f))
+	{
+		m_ra3StartTurn = FALSE;
+		return FALSE;
+	}
+	const Real rel = stdAngleDiff(DETMATH_atan2(dy, dx), obj->getOrientation());
+	if (fabs(rel) < PI / 20.0f)
+	{
+		obj->setOrientation(normalizeAngle(obj->getOrientation() + rel));
+		m_ra3StartTurn = FALSE;
+		return FALSE;
+	}
+	const Real speed = physics->getForwardSpeed2D();
+	const Real braking = getBraking();
+	physics->scrubVelocity2D(speed > braking ? speed - braking : 0.0f);
+	const PhysicsTurningType turning = rotateTowardsPosition(obj, goalPos);
+	physics->setTurning(turning);
+	if (turning == TURN_NONE)
+		m_ra3StartTurn = FALSE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1237,9 +1274,11 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	const AIUpdateInterface *reverseAI = m_template->m_ra3CanReverseMove ? obj->getAI() : nullptr;
 	const Bool reverse = reverseAI && reverseAI->isRA3ReverseMove() && m_template->m_appearance != LOCO_WINGS &&
 	                     m_template->m_appearance != LOCO_THRUST;
-	if (reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
+	// OpenCNC (S3-3): a Red Alert 3 move that has just started turns to its path first (ra3StartTurn)
+	const Bool turningOnSpot = m_ra3StartTurn && ra3StartTurn(obj, physics, goalPos, reverse || treatAsAirborne);
+	if (!turningOnSpot && reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
 		moveTowardsPositionReverse(obj, physics, goalPos, onPathDistToGoal, desiredSpeed * m_template->m_ra3ReverseMoveSpeed);
-	if (!reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
+	if (!turningOnSpot && !reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
 	{
 		switch (m_template->m_appearance)
 		{

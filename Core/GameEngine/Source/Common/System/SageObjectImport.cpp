@@ -2711,6 +2711,13 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  TakeOffAndLandingEasing = " + num(f("EasingPercentage") * 100) + "%\n";
 	}
 	s += std::string("  Appearance = ") + engineApp + "\n";
+	// (S3-3, IDA round 13 13.2.1) ReorientIfTurnTooSharp with SlowTurnRadius 0, not in the air: Red Alert 3's move machine
+	// turns it on the spot to its path before it moves (RotateToPath; within 9 degrees it takes the heading at once:
+	// Locomotor::ra3StartTurn). GGC_RA3_STARTTURN_OLD=1: it turns as it goes, as before
+	static const bool startTurnOld = getenv("GGC_RA3_STARTTURN_OLD") && getenv("GGC_RA3_STARTTURN_OLD")[0] == '1';
+	if (!startTurnOld && !air && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+	    b("ReorientIfTurnTooSharp") && f("SlowTurnRadius") == 0)
+		s += "  RA3ReorientAtStart = Yes\n";
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
 	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.
 	// GGC_RA3_SHIP_TURN_OLD=1: at full speed, as before
