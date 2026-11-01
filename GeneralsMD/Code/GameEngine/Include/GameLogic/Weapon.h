@@ -488,6 +488,13 @@ public:
 	/// by the rate of fire and truncated, then made the engine's frames (getRA3Frames; shortest: Min, nothing drawn)
 	enum RA3Time { RA3_TIME_FIRING, RA3_TIME_COOLDOWN, RA3_TIME_RELOAD, RA3_TIME_PREATTACK, RA3_TIME_COUNT };
 	Bool hasRA3Times() const { return m_ra3TimesGiven; }
+	/// OpenCNC (IDA round 14, 14.2.4): Red Alert 3's PreAttackType PER_TARGET (3) or PER_POSITION (4), which the engine's
+	/// PER_ATTACK stands for (0: neither)
+	Int getRA3PreAttackPer() const { return m_ra3PreAttackPer; }
+	/// OpenCNC (IDA round 14, 14.2.1): FinishAttackOnceStarted (Weapon::ra3Finishing)
+	Bool isRA3FinishAttackOnceStarted() const { return m_ra3FinishAttack; }
+	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
+	static Bool ra3Round14On();
 	Int getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest = FALSE) const;
 	Int getRA3PreAttackFrames(Real preAttackBonus) const;
 	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
@@ -671,6 +678,8 @@ private:
 	UnsignedInt m_ra3FiringDuration = 0;
 	UnsignedInt m_ra3Times[RA3_TIME_COUNT][2] = {};	///< (S3-2) frames: hasRA3Times
 	Bool m_ra3TimesGiven = FALSE;
+	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
+	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
 	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
@@ -819,6 +828,13 @@ public:
 	/// PER_ATTACK (the original's PER_TARGET, PER_POSITION) only at another target (our guess). Once for each shot. Without
 	/// them: the first shot at another target, as before
 	Bool ra3WantsPreFire( const Object *victim ) const;
+	/// OpenCNC (IDA round 14, 14.2.1: 6FED50): a FinishAttackOnceStarted weapon finishing what it began: aiming (PreFire),
+	/// aimed and not fired yet, or still in Fire (its FiringDuration after the shot). The unit's attack then stays at it
+	/// though the target goes out of range, and waits for it when the target dies (AIStates)
+	Bool ra3Finishing() const;
+	/// OpenCNC (IDA round 14, 14.2.4: 7EE5B0): the unit left its aiming (to move, or its attack ended): its shots at the
+	/// target so far no longer spare a PER_TARGET weapon's aiming
+	void ra3LeftAim() { m_ra3ShotsAtAimed = 0; }
 	/// OpenCNC (S3-2): the aiming's whole length (RA3PrematureDischargeUpdate): the one drawn with Red Alert 3's times
 	Int getRA3PreAttackTotal( const Object *source, const Object *victim ) const;
 	// If we are "reloading", then m_ammoInClip is a lie.  It will say full.
@@ -946,6 +962,8 @@ private:
 	Bool											m_ra3PreFired = FALSE;			///< OpenCNC (S3-2): aimed for the next shot (ra3WantsPreFire; not saved: Red Alert 3 mode has no saved games yet)
 	Int												m_ra3PreAttackTotal = 0;		///< OpenCNC (S3-2): getRA3PreAttackTotal
 	Int												m_ra3FiringBeforeReload = 0;	///< OpenCNC (S3-2): the last shot's FiringDuration while privateFireWeapon reloads
+	Int												m_ra3ShotsAtAimed = 0;			///< OpenCNC (IDA round 14): shots at m_ra3AimedAt since the unit began aiming (ra3LeftAim; not saved)
+	UnsignedInt								m_ra3FireUntil = 0;					///< OpenCNC (IDA round 14): the frame its last shot's FiringDuration ends (ra3Finishing; not saved)
 
 	// setter function for status that should not be used outside this class
 	void setStatus( WeaponStatus status) { m_status = status; }

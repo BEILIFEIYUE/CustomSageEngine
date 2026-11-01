@@ -1761,8 +1761,16 @@ std::string Importer::weapon(const Asset &w, int depth)
 		if (!segments)
 			s += "  PreAttackType = PER_ATTACK\n";
 		else
+		{
 			s += std::string("  PreAttackType = ") + (prefire == 0 ? "PER_SHOT" : prefire <= 2 ? "PER_CLIP" : "PER_ATTACK") + "\n";
+			// (IDA round 14, 14.2.4) which of the original's two the engine's PER_ATTACK is: PER_TARGET 3, PER_POSITION 4
+			if (prefire == 3 || prefire == 4)
+				s += "  RA3PreAttackPer = " + std::to_string(prefire) + "\n";
+		}
 	}
+	// (IDA round 14, 14.2.1) FinishAttackOnceStarted: its unit's attack keeps at what the weapon began (Weapon::ra3Finishing)
+	if (ra3Rules && t.getBool("FinishAttackOnceStarted"))
+		s += "  RA3FinishAttackOnceStarted = Yes\n";
 	// what it can target (RequiredAntiMask): the air classes as the engine has them, and Red Alert 3's classes
 	// of what is not in the air instead of the engine's AntiGround (Weapon.h, WEAPON_ANTI_RA3_SURFACE)
 	s += antiLines(t);

@@ -1,0 +1,24 @@
+# FinishAttackOnceStarted (IDA round 14, 14.2.1). A Stingray (its tesla: PER_CLIP, clip 2, PreAttackDelay 0.5-0.7 s,
+# FinishAttackOnceStarted) on land is told to attack a Hammer tank (holding its fire) inside its range; while it aims
+# the Hammer drives away out of range. The original keeps it at its aiming (81C520: no leaving while the weapon is in
+# PreFire or Fire) and lets the shot go (759DF0: the range is not asked meanwhile); then it goes after it. Its Fire
+# also stops it taking targets by itself for the FiringDuration (NO_AUTO_ACQUIRE).
+# Before (GGC_RA3_WEAPON14_OLD=1): it left its aiming at once to go after it, and fired later.
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as stances.txt); without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn s1 me SovietAntiNavyShipTech1 near start -420 -400 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near s1 150 0 facing 0
+0: e1 stance HOLD_FIRE
+0: s1 stance HOLD_FIRE
+2: report s1 e1
+2: expect s1 range > 0
+4: measure s1 vs e1
+6: s1 attack e1
+8: e1 move near e1 400 0
+# (its range 120 from the edges; the Hammer 150 from its centre, then away: about 190 when it fires)
+30: report s1 e1
+30: measure s1 report
+30: expect s1 shots > 0
+30: expect s1 moved < 5
+45: quit

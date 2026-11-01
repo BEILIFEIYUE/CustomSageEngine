@@ -229,6 +229,8 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3FireSoundPerClip",			INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FireSoundPerClip) },
 	{ "RA3FiringDuration",				INI::parseDurationUnsignedInt,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringDuration) },
 	{ "RA3Times",									WeaponTemplate::parseRA3Times,	nullptr,	0 },
+	{ "RA3PreAttackPer",					INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackPer) },
+	{ "RA3FinishAttackOnceStarted",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FinishAttack) },
 	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
 	{ "RA3FiringLoopSoundStopsOnReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSoundStopsOnReload) },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
@@ -2640,6 +2642,10 @@ Bool Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
 {
 	Real distSqr = ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE );
 	Real attackRangeSqr = sqr(getAttackRange(source));
+	// OpenCNC (IDA round 14, 14.1.2: 81C350, 6F7E20, 713770): Red Alert 3's range at a place is 5 less again than at an
+	// object (AttackRange - 5 there, - 10 here)
+	if (ra3RangeRules() && WeaponTemplate::ra3Round14On())
+		attackRangeSqr = sqr(max(0.0f, getAttackRange(source) - 5.0f));
 	Real minAttackRangeSqr = sqr(m_template->getMinimumAttackRange());
 #ifdef RATIONALIZE_ATTACK_RANGE
 	if (distSqr < minAttackRangeSqr)
@@ -3146,6 +3152,11 @@ Bool Weapon::privateFireWeapon(
 		}
 
 		m_lastFireFrame = now;
+		// (IDA round 14, 14.2.4) the shots at this target since the unit began aiming (a PER_TARGET weapon's history)
+		{
+			const ObjectID shotAt = victimObj ? victimObj->getID() : INVALID_ID;
+			m_ra3ShotsAtAimed = shotAt != INVALID_ID && shotAt == m_ra3AimedAt ? m_ra3ShotsAtAimed + 1 : 1;
+		}
 		m_ra3AimedAt = victimObj ? victimObj->getID() : INVALID_ID;
 		m_ra3PreFired = FALSE;
 		// (S3-2, IDA round 11 11.5) Red Alert 3's times: the shot holds the weapon in Fire for its FiringDuration, then
@@ -3153,6 +3164,12 @@ Bool Weapon::privateFireWeapon(
 		// fire (truncated)
 		const Int ra3Firing = m_template->hasRA3Times()
 			? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE)) : 0;
+		m_ra3FireUntil = now + (UnsignedInt)ra3Firing;
+		// (IDA round 14, 14.2.1: 79BDE0) a FinishAttackOnceStarted weapon's Fire: its unit takes no targets by itself for
+		// the FiringDuration (the original's timed ObjectStatus NO_AUTO_ACQUIRE)
+		if (m_template->isRA3FinishAttackOnceStarted() && WeaponTemplate::ra3Round14On() && ra3Firing > 0)
+			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+				ai->ra3NoAutoAcquireFor((UnsignedInt)ra3Firing);
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
 		m_ra3FirstShotOfClip = m_template->getClipSize() <= 0 || (Int)m_ammoInClip >= m_template->getClipSize();
 		--m_ammoInClip;
@@ -3243,7 +3260,11 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 	else
 		delay = getPreAttackDelay( source, victim );
 	if( victim )
+	{
+		if( m_ra3AimedAt != victim->getID() )
+			m_ra3ShotsAtAimed = 0;	// (IDA round 14) another target: none at it yet
 		m_ra3AimedAt = victim->getID();// (OpenCNC, Red Alert 3) aimed at it: hasRA3AimedAt
+	}
 	if( delay > 0 )
 	{
 		setStatus( PRE_ATTACK );
@@ -3407,8 +3428,31 @@ Bool Weapon::ra3WantsPreFire( const Object *victim ) const
 		case PREFIRE_PER_CLIP:
 			return fromReady;
 		default:
+			// (IDA round 14, 14.2.4: 7AD3E0) PER_TARGET (711A80, 6F8A80): unless its hardpoints have shot at this target since
+			// the unit began aiming (a reload keeps that; leaving the aiming clears it), Ready or not. PER_POSITION (717AD0):
+			// the original writes no new time (equal shooter position: 0; another: the field as it was, 0 in the usual run of
+			// things): it does not aim
+			if( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 4 )
+				return FALSE;
+			if( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
+				return victim && !( hasRA3AimedAt( victim ) && m_ra3ShotsAtAimed > 0 );
 			return fromReady && victim && !hasRA3AimedAt( victim );
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponTemplate::ra3Round14On()
+{
+	static const Bool old = getenv("GGC_RA3_WEAPON14_OLD") && getenv("GGC_RA3_WEAPON14_OLD")[0] == '1';
+	return !old;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Weapon::ra3Finishing() const
+{
+	if( !m_template->isRA3FinishAttackOnceStarted() || !WeaponTemplate::ra3Round14On() )
+		return FALSE;
+	return getStatus() == PRE_ATTACK || m_ra3PreFired || TheGameLogic->getFrame() < m_ra3FireUntil;
 }
 
 //-------------------------------------------------------------------------------------------------

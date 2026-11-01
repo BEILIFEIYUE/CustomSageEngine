@@ -3552,6 +3552,14 @@ void AIUpdateInterface::setRA3Stance(Int stance)
 }
 
 //----------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3NoAutoAcquireFor(UnsignedInt frames)
+{
+	const UnsignedInt until = TheGameLogic->getFrame() + frames;
+	if (until > m_ra3NoAutoAcquireUntil)
+		m_ra3NoAutoAcquireUntil = until;
+}
+
+//----------------------------------------------------------------------------------------
 /** OpenCNC (S3-4, IDA round 11 11.8): GGC_RA3_STANCE_OLD=1: the stances as before (no guard point kept, a stance change
 	only changes how the unit picks targets from then on) */
 Bool AIUpdateInterface::ra3StancesOn()
@@ -5011,6 +5019,10 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY)) {
 		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
 	}
+
+	// OpenCNC (IDA round 14, 14.2.1): Red Alert 3's timed NO_AUTO_ACQUIRE (ra3NoAutoAcquireFor)
+	if (TheGameLogic->getFrame() < m_ra3NoAutoAcquireUntil)
+		return nullptr;
 
 	const AIUpdateModuleData* d = getAIUpdateModuleData();
 

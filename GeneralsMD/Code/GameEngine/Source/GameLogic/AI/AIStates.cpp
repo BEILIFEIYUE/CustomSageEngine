@@ -46,6 +46,7 @@
 
 #include "GameClient/ControlBar.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/RA3WeaponSounds.h"
 #include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
@@ -1132,6 +1133,10 @@ Bool outOfWeaponRangeObject( State *thisState, void* userData )
 	Weapon *weapon = obj->getCurrentWeapon();
 
 	CRCDEBUG_LOG(("outOfWeaponRangeObject()"));
+	// OpenCNC (IDA round 14, 14.2.1: 81C520, 759DF0): a FinishAttackOnceStarted weapon finishing what it began keeps the
+	// unit at its aiming, the target out of range or not (and fires: the range is not asked meanwhile)
+	if (weapon && weapon->ra3Finishing())
+		return false;
 	if (victim && weapon)
 	{
 		Bool viewBlocked = false;
@@ -2490,12 +2495,31 @@ Bool AIAttackApproachTargetState::computePath()
 		forceRepath = true;
 	}
 
+	// OpenCNC (IDA round 14, 14.1.3: 7FDD10, 7FDC60): Red Alert 3's move to attack finds its way again when the target,
+	// not IMMOBILE, has moved more than 0.4 of its distance from the attacker since the last time (squared: 0.16 of the
+	// distance squared, strictly), whenever it is asked; not by a least time between. GGC_RA3_APPROACH_OLD=1: the
+	// engine's (a tenth of the distance, MIN_RECOMPUTE_TIME apart)
+	static const Bool approachOld = getenv("GGC_RA3_APPROACH_OLD") && getenv("GGC_RA3_APPROACH_OLD")[0] == '1';
+	const Bool ra3Repath = !approachOld && TheGlobalData->m_ra3Only && RA3StateMachine::usedFor(getMachineOwner()) &&
+		getMachineGoalObject() != nullptr;
+
 	// force minimum time between recomputation
 	/// @todo Unify recomputation conditions & account for obj ID so everyone doesn't compute on the same frame (MSB)
-	if (!forceRepath && TheGameLogic->getFrame() - m_approachTimestamp < MIN_RECOMPUTE_TIME)
+	if (!forceRepath && !ra3Repath && TheGameLogic->getFrame() - m_approachTimestamp < MIN_RECOMPUTE_TIME)
 	{
 		//CRCDEBUG_LOG(("AIAttackApproachTargetState::computePath - bailing because of min time for object %d", getMachineOwner()->getID()));
 		return true;
+	}
+
+	// if we have a goal object, move to it, otherwise move to goal position
+	if (getMachineGoalObject() && ra3Repath && !forceRepath)
+	{
+		const Object *victim = getMachineGoalObject();
+		const Coord3D *at = victim->getPosition(), *from = getMachineOwner()->getPosition();
+		const Real mx = at->x - m_prevVictimPos.x, my = at->y - m_prevVictimPos.y;
+		const Real dx = at->x - from->x, dy = at->y - from->y;
+		if (victim->isKindOf(KINDOF_IMMOBILE) || !(mx * mx + my * my > 0.16f * (dx * dx + dy * dy)))
+			return true;
 	}
 
 	m_approachTimestamp = TheGameLogic->getFrame();
@@ -2506,7 +2530,7 @@ Bool AIAttackApproachTargetState::computePath()
 
 		Object* source = getMachineOwner();
 		// if our victim's position hasn't changed, don't re-path
-		if (!forceRepath && isSamePosition(source->getPosition(), &m_prevVictimPos, getMachineGoalObject()->getPosition() ))
+		if (!forceRepath && !ra3Repath && isSamePosition(source->getPosition(), &m_prevVictimPos, getMachineGoalObject()->getPosition() ))
 		{
 			CRCDEBUG_LOG(("AIAttackApproachTargetState::computePath - bailing because victim in same place for object %d", getMachineOwner()->getID()));
 			return true;
@@ -2640,6 +2664,9 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::onEnter() - object %d", getMachineOwner()->getID()));
 	Object* source = getMachineOwner();
 	AIUpdateInterface* ai = source->getAI();
+	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
+	if (TheGlobalData->m_ra3Only && source->getCurrentWeapon())
+		source->getCurrentWeapon()->ra3LeftAim();
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
 		if (ai->getCurLocomotor())
@@ -3056,6 +3083,9 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 	// If we return STATE_SUCCESS or STATE_FAILURE, we proceed to AIAttackApproachTargetState.
 	Object* source = getMachineOwner();
 	AIUpdateInterface* ai = source->getAI();
+	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
+	if (TheGlobalData->m_ra3Only && source->getCurrentWeapon())
+		source->getCurrentWeapon()->ra3LeftAim();
 
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
@@ -5137,6 +5167,10 @@ StateReturnType AIAttackAimAtTargetState::update()
 	Object* victim = getMachineGoalObject();
 	if (m_isAttackingObject)
 	{
+		// (OpenCNC, IDA round 14, 14.2.1: 2040 -> Busy, 7F25B0) a dying target: a FinishAttackOnceStarted weapon finishing
+		// what it began is waited for, then the attack ends
+		if (victim && victim->isEffectivelyDead() && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3Finishing())
+			return STATE_CONTINUE;
 		if (!victim || victim->isEffectivelyDead())
 			return ra3AttackFail(getMachineOwner(), __LINE__);	// can't aim at dead things
 	}
@@ -5413,6 +5447,11 @@ StateReturnType AIAttackFireWeaponState::update()
 
 	if (m_att->isAttackingObject())
 	{
+		// (OpenCNC, IDA round 14, 14.2.1) a FinishAttackOnceStarted weapon aiming at a dying target is waited for (it
+		// does not fire at it then)
+		if (victim && victim->isEffectivelyDead() && obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3Finishing() &&
+				obj->getCurrentWeapon()->getStatus() == PRE_ATTACK)
+			return STATE_CONTINUE;
 		// if our target is dead, go ahead and stop.
 		if (!victim || victim->isEffectivelyDead())
 			return ra3AttackFail(getMachineOwner(), __LINE__);
@@ -5960,6 +5999,9 @@ void AIAttackState::onExit( StateExitType status )
 	m_attackMachine = nullptr;
 
 	Object *obj = getMachineOwner();
+	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) the attack over: it left its aiming
+	if (TheGlobalData->m_ra3Only && obj->getCurrentWeapon())
+		obj->getCurrentWeapon()->ra3LeftAim();
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK4( OBJECT_STATUS_IS_FIRING_WEAPON,
 																							OBJECT_STATUS_IS_AIMING_WEAPON,
 																							OBJECT_STATUS_IS_ATTACKING,
