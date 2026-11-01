@@ -122,6 +122,9 @@ public:
 	const WeaponTemplate *m_sourceWeapon = nullptr;		///< fired where it was
 	const WeaponTemplate *m_destinationWeapon = nullptr;	///< fired where it is
 	Bool m_reconstitute = FALSE;	///< (IDA round 13, 13.5) Options RECONSTITUTE_STORED_COMMAND: AIUpdateInterface::ra3StoreCommand
+	Bool m_mustFinish = FALSE;		///< (S3-3) Options MUST_FINISH_ABILITY: a command does not call it off
+	Bool m_busyDuringUnpack = FALSE;	///< (S3-3) Options BUSY_DURING_UNPACK: not called off while it unpacks
+	Bool m_busyDuringPack = FALSE;	///< (S3-3) Options BUSY_DURING_PACK: not called off while it packs
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -166,6 +169,10 @@ public:
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
 
 	virtual UpdateSleepTime update() override;
+	/// (S3-3, IDA round 11 11.6) a command of the player's or a script's has come (AIUpdateInterface::aiDoCommand): the
+	/// object's abilities going on are called off, as the original's main machine leaving state 96 cancels the ability
+	/// (when it may be: not MUST_FINISH_ABILITY, not in a BUSY_DURING_* stage), without packing first
+	static void onCommand(Object *obj);
 	/// (R5.13) on while held in place (the Sickle in its leap packs up meanwhile)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
@@ -209,4 +216,9 @@ private:
 	Real m_bestDistance;        ///< (R8.7) at a place: the nearest it has got to it ...
 	UnsignedInt m_bestFrame;    ///< ... when
 	Real m_angle;               ///< (2026-10-30) the order's angle at the place (INVALID_ANGLE: none)
+	Bool m_madeBusy = FALSE;    ///< (S3-3) it made the unit's AI busy for its stages (not saved: Red Alert 3 has no saves yet)
+	/// (S3-3) the unit waits for it (the original's state 96): its AI busy, not looking for targets (the old way: idle)
+	void waitForIt();
+	/// (S3-3) called off by a command (not packing first); FALSE: it may not be now
+	Bool callOff();
 };

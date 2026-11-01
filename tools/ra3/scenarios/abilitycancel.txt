@@ -1,0 +1,23 @@
+# An ability called off by a command (S3-3, IDA round 11 11.6): the original's main machine waits in state 96 while the
+# ability goes on and, leaving it for a new command of the player's, cancels the ability (unless MUST_FINISH_ABILITY or
+# a BUSY_DURING_* stage), without packing first. Natasha sent to snipe the pilot of a Guardian tank 700 away (she walks
+# into range first): n1 is given a move 20 frames later (the snipe called off: the tank keeps its pilot, she goes where
+# she was sent); n2 is left alone (the tank unmanned, neutral). GGC_RA3_ABILITY_FSM_OLD=1: the move does not call it
+# off (she walks off and comes back for it). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn n1 me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near n1 700 0 facing 180
+0: spawn n2 me SovietCommandoTech1 near start -900 -500 facing 0
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near n2 700 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+10: n1 ability RA3_SpecialPower_PilotSnipe g1
+10: n2 ability RA3_SpecialPower_PilotSnipe g2
+30: n1 move near n1 0 -250
+every 30: report n1 g1 n2 g2
+300: expect g1 owner enemy
+300: expect g2 disabled UNMANNED
+300: expect g2 owner neutral
+300: expect n1 distance g1 > 520
+300: quit

@@ -67,6 +67,8 @@ Bool givingModuleOrder();
 
 // the AICommandInterface calls the modules make, one each
 void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+/// (S3-3) busy: doing nothing, not looking for targets, till another command (an ability's unit in its stages)
+void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource);

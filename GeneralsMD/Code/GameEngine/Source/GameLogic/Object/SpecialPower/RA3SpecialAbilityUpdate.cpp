@@ -122,6 +122,9 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SourceWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_sourceWeapon) },
 		{ "DestinationWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_destinationWeapon) },
 		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_reconstitute) },
+		{ "MustFinish", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_mustFinish) },
+		{ "BusyDuringUnpack", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringUnpack) },
+		{ "BusyDuringPack", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringPack) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -150,6 +153,16 @@ static bool logAbility()
 {
 	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
 	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S3-3, IDA round 11 11.6) GGC_RA3_ABILITY_FSM_OLD=1: a command does not call an ability off, its unit idle (not busy)
+	* during its stages, as before */
+//-------------------------------------------------------------------------------------------------
+static bool fsmOld()
+{
+	static const bool old = getenv("GGC_RA3_ABILITY_FSM_OLD") && getenv("GGC_RA3_ABILITY_FSM_OLD")[0] == '1';
+	return old;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -295,6 +308,14 @@ void RA3SpecialAbilityUpdate::finish()
 	if (m_state == STATE_PACK)
 		for (const AsciiString &st : d->m_exitClearStatus)
 			setStatus(getObject(), st, FALSE);
+	// (S3-3) the unit it made wait: idle again (unless something else has it now)
+	if (m_madeBusy)
+	{
+		m_madeBusy = FALSE;
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			if (ai->getAIStateType() == AI_BUSY && !getObject()->isEffectivelyDead())
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	}
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
 	m_moving = FALSE;
@@ -410,8 +431,14 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			}
 			return UPDATE_SLEEP_NONE;
 		}
-		if (m_moving && obj->getAI())
-			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		// (S3-3) there: the unit waits for the ability (busy, not idle: the old way idle when it had moved)
+		if (fsmOld())
+		{
+			if (m_moving && obj->getAI())
+				RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		}
+		else
+			waitForIt();
 		m_moving = FALSE;
 		// (R5.13) turning to face what it is aimed at first (at most 3 s); (2026-10-29, test4) not a building (the
 		// superweapons: they cannot turn, they waited the 3 s; GGC_RA3_FACE_OLD=1: as before)
@@ -455,8 +482,13 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (logAbility())
 			fprintf(stderr, "[ra3ability] frame %u %s: faces it (%.1f degrees off)\n", now, obj->getTemplate()->getName().str(),
 				off * 180.0f / PI);
-		if (obj->getAI())
-			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		if (fsmOld())
+		{
+			if (obj->getAI())
+				RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		}
+		else
+			waitForIt();
 		obj->setModelConditionFlags(d->m_unpackConditions);
 		obj->setModelConditionFlags(d->m_unpackingConditions);
 		m_state = STATE_UNPACK;
@@ -682,6 +714,44 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			giveCommandBack();
 	}
 	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::waitForIt()
+{
+	if (AIUpdateInterface *ai = getObject()->getAI())
+	{
+		RA3Orders::aiBusy(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		m_madeBusy = TRUE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::callOff()
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (m_state == STATE_IDLE || d->m_mustFinish || (m_state == STATE_UNPACK && d->m_busyDuringUnpack) ||
+	    (m_state == STATE_PACK && d->m_busyDuringPack))
+		return FALSE;
+	// (it would become something, or puts something up, or is coming down: those go on)
+	if (m_heldForReplace || m_state == STATE_ASSEMBLE || m_state == STATE_LAND)
+		return FALSE;
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: called off by a command (state %d)\n", TheGameLogic->getFrame(),
+			getObject()->getTemplate()->getName().str(), (int)m_state);
+	m_madeBusy = FALSE;	// (the command has the AI now)
+	finish();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::onCommand(Object *obj)
+{
+	if (fsmOld() || !obj)
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
+			a->callOff();
 }
 
 //-------------------------------------------------------------------------------------------------

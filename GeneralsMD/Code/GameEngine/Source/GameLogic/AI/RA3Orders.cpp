@@ -125,6 +125,13 @@ void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 	ai->aiIdle(cmdSource);
 }
 
+void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "busy", cmdSource);
+	const ModuleOrder moduleOrder(origin);
+	ai->aiBusy(cmdSource);
+}
+
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "move", cmdSource);

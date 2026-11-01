@@ -57,6 +57,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3StateMachine.h"
 #include <typeinfo>
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
@@ -2929,6 +2930,14 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		m_ra3HasStored = FALSE;
 		m_ra3RestorePending = FALSE;
 	}
+	// (S3-3, IDA round 11 11.6) a command of the player's or a script's (not its own modules', not an ability's button) while
+	// an ability goes on: the original's main machine leaves state 96 and calls the ability off when it may be, without
+	// packing first (RA3SpecialAbilityUpdate::onCommand). The skirmish AI's own commands do not (our guess: the original
+	// checks who a command is from)
+	if (RA3StateMachine::usedFor(getObject()) && !RA3Orders::givingModuleOrder() &&
+	    (parms->m_cmdSource == CMD_FROM_PLAYER || parms->m_cmdSource == CMD_FROM_SCRIPT) &&
+	    parms->m_cmd != AICMD_COMMANDBUTTON && parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
+		RA3SpecialAbilityUpdate::onCommand(getObject());
 
 #ifdef ALLOW_SURRENDER
 	// surrendered items have very limited options, and only via AI cmds

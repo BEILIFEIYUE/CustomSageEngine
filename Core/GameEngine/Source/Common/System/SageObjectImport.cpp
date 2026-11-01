@@ -6102,6 +6102,18 @@ std::string Importer::object(const Asset &go)
 				// unit's command from before it back (Red Alert 3, Uprising; the other games' option lists not checked)
 				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
 					behaviors += "    ReconstituteStoredCommand = Yes\n";
+				// (S3-3, IDA round 11 11.6) MUST_FINISH_ABILITY (bit 12): a command does not call it off; BUSY_DURING_UNPACK
+				// (bit 28), BUSY_DURING_PACK (bit 29): not while it unpacks / packs (Red Alert 3, Uprising)
+				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				{
+					const std::vector<uint32_t> options = m.getFlags("Options", 1);
+					if (flagSet(options, 12))
+						behaviors += "    MustFinish = Yes\n";
+					if (flagSet(options, 28))
+						behaviors += "    BusyDuringUnpack = Yes\n";
+					if (flagSet(options, 29))
+						behaviors += "    BusyDuringPack = Yes\n";
+				}
 				const std::string on = flagNames(m.getFlags("SetObjectStatusOnTrigger", ObjectStatusWords), ObjectStatusNames);
 				const std::string off = flagNames(m.getFlags("ClearObjectStatusOnExit", ObjectStatusWords), ObjectStatusNames);
 				if (!on.empty())
@@ -6273,6 +6285,18 @@ std::string Importer::object(const Asset &go)
 				// unit's command from before it back (Red Alert 3, Uprising; the other games' option lists not checked)
 				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
 					behaviors += "    ReconstituteStoredCommand = Yes\n";
+				// (S3-3, IDA round 11 11.6) MUST_FINISH_ABILITY (bit 12): a command does not call it off; BUSY_DURING_UNPACK
+				// (bit 28), BUSY_DURING_PACK (bit 29): not while it unpacks / packs (Red Alert 3, Uprising)
+				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				{
+					const std::vector<uint32_t> options = m.getFlags("Options", 1);
+					if (flagSet(options, 12))
+						behaviors += "    MustFinish = Yes\n";
+					if (flagSet(options, 28))
+						behaviors += "    BusyDuringUnpack = Yes\n";
+					if (flagSet(options, 29))
+						behaviors += "    BusyDuringPack = Yes\n";
+				}
 				// (single model conditions: while unpacking and firing)
 				// (IDA round 9, 9.3.5) ActiveModelCondition is on for all the ability does, from the order to its end
 				// (ActiveConditions: Natasha's USER_1); ModelConditionsOnUnpack from its unpacking till it starts packing up
