@@ -50,7 +50,8 @@
 # the Allied one: 10 s in the yard, put down, 3 s
 299: expect ay construct AlliedPowerPlant building
 303: expect ay construct AlliedPowerPlant ready
-305: ay place ap AlliedPowerPlant near start 950 300 facing 270
+# (IDA round 12) south of the Allied yard: 250 east of it the ground is more than 50 above it (out of its area), between the yards it is not free
+305: ay place ap AlliedPowerPlant near start 700 50 facing 270
 306: expect ap status UNDER_CONSTRUCTION
 392: expect ap status UNDER_CONSTRUCTION
 400: expect ap nostatus UNDER_CONSTRUCTION

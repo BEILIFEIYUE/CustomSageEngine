@@ -47,6 +47,7 @@
 #include "GameLogic/TerrainLogic.h"
 
 #include <cmath>
+#include <algorithm>
 #include <utility>
 #include <vector>
 #include <cstdio>
@@ -69,7 +70,7 @@ void RA3BuildabilityModuleData::buildFieldParse(MultiIniFieldParse &p)
 	p.add(dataFieldParse);
 }
 
-/// Area = <radius x> <radius y> <placement types...> [EXCEPT | ONLY <objects...>]
+/// Area = <radius x> <radius y> [HEIGHT <variation>] <placement types...> [EXCEPT | ONLY <objects...>]
 void RA3BuildabilityModuleData::parseArea(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
 {
 	std::vector<Area> *areas = static_cast<std::vector<Area> *>(store);
@@ -79,6 +80,11 @@ void RA3BuildabilityModuleData::parseArea(INI *ini, void * /*instance*/, void *s
 	std::vector<AsciiString> *into = &a.types;
 	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
 	{
+		if (stricmp(token, "HEIGHT") == 0)
+		{
+			a.heightVariation = INI::scanReal(ini->getNextToken());
+			continue;
+		}
 		if (stricmp(token, "EXCEPT") == 0 || stricmp(token, "ONLY") == 0)
 		{
 			a.only = stricmp(token, "ONLY") == 0;
@@ -198,6 +204,221 @@ Bool RA3Buildability::allows(const ThingTemplate *what, const AsciiString &place
 	return FALSE;
 }
 
+// --- (IDA round 12) the placement grid -------------------------------------------------------------
+//
+// The original decides where a building may stand on a grid of 30 by 30 cells, fixed on the map and turned 45 degrees
+// (qx = cos45 x - sin45 y + H sin45, qy = sin45 x + cos45 y, H the map's height; the usual set-up of its matrix). An
+// area (ProjectedBuildabilityInfo) is a box, Radius along its building's x and RadiusY along its y, from the building's
+// centre; on the grid it takes the cells whose centres lie in the box's bounding box in grid axes (with 0.51 of a cell
+// to spare; for the buildings' usual headings, 45 + 90n degrees, that is the box itself), less the cells whose ground is
+// more than AllowedBuildabilityHeightVariation from the building's height. A new building's every footprint cell (the
+// cells of each of its shapes, rasterised the same way; a cylinder's: the centres within its radius) must be in an area
+// of one of the player's buildings that takes it (its placement type, the area's filter); different cells may be in
+// different buildings' areas. Checked against test2-test8: the original's 46 placements all pass, with the grid's x
+// translation they imply (4.11 mod 30: H = 4800 on map_mp_2_feasel1). With the centre in the area alone, three of the
+// round's sample sites the original refuses would pass. GGC_RA3_BUILDGRID_OLD=1: the centre in the rectangle, as
+// before; GGC_RA3_BUILDGRID_LOG=1: each check's cells
+namespace RA3BuildGrid
+{
+static const Real SQRT_HALF = 0.70710677f;   // (float) cos 45 = (float) sin 45, as the original's
+static const Real INV_CELL = 1.0f / 30.0f;
+static const Real EDGE = 0.51f;
+
+/// the grid's x translation: the map's height (its playable area, TerrainLogic::getExtent) times sin 45
+Real translation()
+{
+	Region3D e;
+	TheTerrainLogic->getExtent(&e);
+	return e.hi.y * SQRT_HALF;
+}
+
+void toGrid(Real x, Real y, Real tx, Real &qx, Real &qy)
+{
+	qx = (-SQRT_HALF * y + SQRT_HALF * x) + tx;
+	qy = SQRT_HALF * x + SQRT_HALF * y;
+}
+
+void toWorld(Real qx, Real qy, Real tx, Real &x, Real &y)
+{
+	const Real u = qx - tx;
+	x = SQRT_HALF * (u + qy);
+	y = SQRT_HALF * (qy - u);
+}
+
+struct Span
+{
+	Int ilo, jlo, ihi, jhi;   ///< the cells ilo <= i < ihi, jlo <= j < jhi
+	Bool has(Int i, Int j) const { return i >= ilo && i < ihi && j >= jlo && j < jhi; }
+};
+
+/// a box (half sides rx along its x, ry along its y) at x, y facing heading: the cells it takes
+Span span(Real x, Real y, Real heading, Real rx, Real ry, Real tx)
+{
+	Real qx, qy;
+	toGrid(x, y, tx, qx, qy);
+	Real d = heading - PI / 4;
+	while (d > PI)
+		d -= 2 * PI;
+	while (d <= -PI)
+		d += 2 * PI;
+	const Real cs = fabsf(DETMATH_cosf(d)), sn = fabsf(DETMATH_sinf(d));
+	const Real hx = sn * rx + cs * ry, hy = cs * rx + sn * ry;
+	Span s;
+	s.ilo = (Int)ceilf((qx - hx) * INV_CELL - EDGE);
+	s.jlo = (Int)ceilf((qy - hy) * INV_CELL - EDGE);
+	s.ihi = (Int)((qx + hx) * INV_CELL + EDGE);
+	s.jhi = (Int)((qy + hy) * INV_CELL + EDGE);
+	return s;
+}
+
+typedef std::vector<std::pair<Int, Int> > Cells;
+
+void addShape(GeometryType type, Real major, Real minor, const Coord3D &at, Real angle, Real tx, Cells &out)
+{
+	if (type == GEOMETRY_BOX)
+	{
+		const Span s = span(at.x, at.y, angle, major, minor, tx);
+		for (Int j = s.jlo; j < s.jhi; ++j)
+			for (Int i = s.ilo; i < s.ihi; ++i)
+				out.push_back(std::make_pair(i, j));
+		return;
+	}
+	// (a cylinder or a sphere: the cells of its bounding box whose centres are within its radius)
+	Real qx, qy;
+	toGrid(at.x, at.y, tx, qx, qy);
+	const Span s = span(at.x, at.y, angle, major, major, tx);
+	for (Int j = s.jlo; j < s.jhi; ++j)
+		for (Int i = s.ilo; i < s.ihi; ++i)
+		{
+			const Real dx = 30.0f * i + 15.0f - qx, dy = 30.0f * j + 15.0f - qy;
+			if (dx * dx + dy * dy <= major * major)
+				out.push_back(std::make_pair(i, j));
+		}
+}
+
+/// the cells a building's footprint takes: each of its shapes
+void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real tx, Cells &out)
+{
+	out.clear();
+	const GeometryInfo &g = what->getTemplateGeometryInfo();
+	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	if (!shapes || shapes->empty())
+		addShape(g.getGeomType(), g.getMajorRadius(), g.getMinorRadius(), pos, angle, tx, out);
+	else
+		for (size_t i = 0; i < shapes->size(); ++i)
+		{
+			GeometryInfo one = g;
+			Coord3D at;
+			g.getRA3Shape(i, pos, angle, one, at);
+			addShape(one.getGeomType(), one.getMajorRadius(), one.getMinorRadius(), at, angle, tx, out);
+		}
+	std::sort(out.begin(), out.end());
+	out.erase(std::unique(out.begin(), out.end()), out.end());
+}
+
+/// the ground's height at a cell's centre (the sea's surface where it is over the ground)
+Real cellHeight(Int i, Int j, Real tx)
+{
+	Real x, y;
+	toWorld(30.0f * i + 15.0f, 30.0f * j + 15.0f, tx, x, y);
+	Real z = TheTerrainLogic->getGroundHeight(x, y);
+	Real water = 0;
+	if (TheTerrainLogic->isUnderwater(x, y, &water) && water > z)
+		z = water;
+	return z;
+}
+
+struct CoverQuery
+{
+	const ThingTemplate *what;
+	AsciiString type;
+	const Cells *cells;
+	std::vector<Bool> covered;
+	Int left;
+	Real tx;
+};
+
+void coverCells(Object *obj, void *userData)
+{
+	CoverQuery *q = static_cast<CoverQuery *>(userData);
+	if (q->left == 0 || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;   // (Red Alert 3: a building gives no room to build until it has unpacked)
+	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	static const NameKeyType key = NAMEKEY("RA3Buildability");
+	if (!d || !obj->findUpdateModule(key))
+		return;
+	for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+	{
+		if (a.radiusX <= 0 || a.radiusY <= 0 || !RA3Buildability::areaTakes(a, q->what, q->type))
+			continue;
+		const Span s = span(obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(), a.radiusX, a.radiusY, q->tx);
+		static const bool gridLog = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] == '2';
+		Int inSpan = 0, tooHigh = 0;
+		for (size_t k = 0; k < q->cells->size(); ++k)
+		{
+			if (q->covered[k])
+				continue;
+			const Int i = (*q->cells)[k].first, j = (*q->cells)[k].second;
+			if (!s.has(i, j))
+				continue;
+			++inSpan;
+			if (a.heightVariation >= 0 && fabsf(cellHeight(i, j, q->tx) - obj->getPosition()->z) > a.heightVariation)
+			{
+				++tooHigh;
+				continue;
+			}
+			q->covered[k] = TRUE;
+			if (--q->left == 0)
+				break;
+		}
+		if (gridLog)
+			fprintf(stderr, "[ra3grid]   %s %u at %.1f %.1f %.1f facing %.1f, area %.0f x %.0f: cells %d,%d .. %d,%d; %d of ours in it, %d too high or low\n",
+			        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y,
+			        obj->getPosition()->z, obj->getOrientation() * 180.0f / PI, a.radiusX, a.radiusY, s.ilo, s.jlo, s.ihi - 1, s.jhi - 1,
+			        inSpan, tooHigh);
+		if (q->left == 0)
+			return;
+	}
+}
+
+/// how many of the cells no area of the player's takes for that building
+Int uncovered(const ThingTemplate *what, const AsciiString &type, const Cells &cells, const Player *player, Real tx)
+{
+	CoverQuery q;
+	q.what = what;
+	q.type = type;
+	q.cells = &cells;
+	q.covered.assign(cells.size(), FALSE);
+	q.left = (Int)cells.size();
+	q.tx = tx;
+	if (q.left > 0)
+		player->iterateObjects(coverCells, &q);
+	return q.left;
+}
+
+Bool oldRule()
+{
+	static const bool gridOld = getenv("GGC_RA3_BUILDGRID_OLD") && getenv("GGC_RA3_BUILDGRID_OLD")[0] == '1';
+	static const bool areaOld = getenv("GGC_RA3_BUILDAREA_OLD") && getenv("GGC_RA3_BUILDAREA_OLD")[0] == '1';
+	return gridOld || areaOld;
+}
+} // namespace RA3BuildGrid
+
+Bool RA3Buildability::areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType)
+{
+	Bool typeOK = FALSE;
+	for (const AsciiString &t : a.types)
+		if (t.compareNoCase(placementType) == 0)
+			typeOK = TRUE;
+	if (!typeOK)
+		return FALSE;
+	Bool listed = FALSE;
+	for (const AsciiString &o : a.objects)
+		if (o.compareNoCase(what->getName()) == 0)
+			listed = TRUE;
+	return a.only ? listed : !listed;
+}
+
 namespace
 {
 struct PlaceQuery
@@ -264,13 +485,31 @@ void nearArea(Object *obj, void *userData)
 }
 } // namespace
 
-Bool RA3Buildability::canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player)
+Bool RA3Buildability::canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player, Real angle)
 {
 	const RA3BuildabilityModuleData *d = dataOf(what);
 	if (!d || !player)
 		return FALSE;
 	PlaceQuery q = {what, d->m_placementType, pos, FALSE};
-	player->iterateObjects(checkPlace, &q);
+	Int missing = 0, cellCount = 0;
+	if (RA3BuildGrid::oldRule())
+		player->iterateObjects(checkPlace, &q);
+	else
+	{
+		// (IDA round 12) every cell of its footprint in an area
+		const Real tx = RA3BuildGrid::translation();
+		RA3BuildGrid::Cells cells;
+		RA3BuildGrid::footprint(what, pos, angle, tx, cells);
+		cellCount = (Int)cells.size();
+		missing = RA3BuildGrid::uncovered(what, d->m_placementType, cells, player, tx);
+		q.ok = cellCount > 0 && missing == 0;
+		static const bool gridLog = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] != '0';
+		if (gridLog)
+			fprintf(stderr, "[ra3grid] frame %u: %s at %.2f %.2f facing %.1f: %d cells (%d,%d .. %d,%d), %d not in an area (grid x %.2f)\n",
+			        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, angle * 180.0f / PI, cellCount,
+			        cells.empty() ? 0 : cells.front().first, cells.empty() ? 0 : cells.front().second,
+			        cells.empty() ? 0 : cells.back().first, cells.empty() ? 0 : cells.back().second, missing, tx);
+	}
 	// (test8, V1) an original replay's player: the original put it there, so it may stand; our rule's answer and how far it
 	// missed go to the log, for the rule's comparison (the original measures more leniently than our centre in the area:
 	// a question for IDA). Only in the comparison with an original replay; the games and their replays as before.
@@ -279,13 +518,31 @@ Bool RA3Buildability::canPlace(const ThingTemplate *what, const Coord3D &pos, co
 		NearQuery n = {&pos, 1e30f, 0, 0, 0, nullptr};
 		player->iterateObjects(nearArea, &n);
 		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses, the original put it there; the nearest area: %s, "
-		        "centres %.1f apart, its edge that way %.1f (%.1f over), outside its sides by %.1f\n",
+		        "centres %.1f apart, its edge that way %.1f (%.1f over), outside its sides by %.1f; %d of %d grid cells not in an area\n",
 		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y,
 		        n.source ? n.source->getTemplate()->getName().str() : "none", n.centre, n.radius, n.centre - n.radius,
-		        n.fromFootprint);
+		        n.fromFootprint, missing, cellCount);
 		return TRUE;
 	}
 	return q.ok;
+}
+
+Bool RA3Buildability::coversCell(const ThingTemplate *what, const Coord3D &pos, const Player *player)
+{
+	const RA3BuildabilityModuleData *d = dataOf(what);
+	if (!d || !player)
+		return FALSE;
+	if (RA3BuildGrid::oldRule())
+	{
+		PlaceQuery q = {what, d->m_placementType, pos, FALSE};
+		player->iterateObjects(checkPlace, &q);
+		return q.ok;
+	}
+	const Real tx = RA3BuildGrid::translation();
+	Real qx, qy;
+	RA3BuildGrid::toGrid(pos.x, pos.y, tx, qx, qy);
+	RA3BuildGrid::Cells one(1, std::make_pair((Int)floorf(qx / 30.0f), (Int)floorf(qy / 30.0f)));
+	return RA3BuildGrid::uncovered(what, d->m_placementType, one, player, tx) == 0;
 }
 
 void RA3Buildability::crc( Xfer *xfer )
@@ -628,7 +885,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 	Player *player = yard->getControllingPlayer();
 	if (!what || !player)
 		return "no such object";
-	if (!RA3Buildability::canPlace(what, pos, player))
+	if (!RA3Buildability::canPlace(what, pos, player, angle))
 		return "not where the player may build";
 	switch (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
 	                                                  BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
@@ -705,7 +962,7 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		}
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 		// (where the player may not build, or the ground is not free: no piece there)
-		if (!RA3Buildability::canPlace(what, pos, player) ||
+		if (!RA3Buildability::canPlace(what, pos, player, angle) ||
 		    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
 		                                              yard, player) != LBC_OK)
 			continue;

@@ -3588,7 +3588,11 @@ std::string Importer::object(const Asset &go)
 				else if (!named[1].empty())
 					restriction = " EXCEPT" + named[1];
 			}
-			areas += "    Area = " + num(rx) + " " + num(ry) + types + restriction + "\n";
+			// (IDA round 12) AllowedBuildabilityHeightVariation (50 unless given; the yards' naval area -1: no limit): written
+			// when not 50
+			const float heightVariation = b.getFloat("AllowedBuildabilityHeightVariation", 50.0f);
+			const std::string height = heightVariation != 50.0f ? " HEIGHT " + num(heightVariation) : std::string();
+			areas += "    Area = " + num(rx) + " " + num(ry) + height + types + restriction + "\n";
 		}
 		const bool placed = placement && strcmp(placement, "INVALID") != 0;
 		if (placed || !areas.empty())

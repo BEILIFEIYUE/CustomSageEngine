@@ -100,6 +100,8 @@ public:
 	struct Area
 	{
 		Real radiusX = 0, radiusY = 0;
+		Real heightVariation = 50;           ///< (IDA round 12) AllowedBuildabilityHeightVariation: a cell whose ground is
+		                                     ///< further from the building's height is not in the area; negative: no limit
 		std::vector<AsciiString> types;      ///< the placement types it allows
 		std::vector<AsciiString> objects;    ///< EXCEPT / ONLY these objects
 		Bool only = FALSE;
@@ -126,9 +128,15 @@ public:
 
 	/// a template's (its placement and queue types), if it has one
 	static const RA3BuildabilityModuleData *dataOf(const ThingTemplate *t);
-	/// whether the player's finished buildings let him put that building there
-	static Bool canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player);
-	/// whether this building's areas take that building there
+	/// whether the player's finished buildings let him put that building there, facing angle (IDA round 12: every cell of
+	/// its footprint on the placement grid in one of their areas)
+	static Bool canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player, Real angle = 0.0f);
+	/// (IDA round 12) whether the placement grid's cell at pos is in one of the player's areas for that building (the
+	/// interface's grid of where the player may build)
+	static Bool coversCell(const ThingTemplate *what, const Coord3D &pos, const Player *player);
+	/// whether an area takes that building (its placement type, the area's filter)
+	static Bool areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType);
+	/// whether this building's areas take that building there (its centre in one: the rule before IDA round 12)
 	Bool allows(const ThingTemplate *what, const AsciiString &placementType, const Coord3D &pos) const;
 	/// (R7.8 (2)) where a template may stand (BUILD_ON_* bits; LAND when it has no RA3Buildability)
 	static UnsignedInt buildOnOf(const ThingTemplate *t);

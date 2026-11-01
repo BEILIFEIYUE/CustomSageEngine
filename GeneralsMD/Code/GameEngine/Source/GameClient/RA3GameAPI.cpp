@@ -2744,7 +2744,7 @@ void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Pl
 				continue;
 			bool free = cellFree(u0, v0, buildOn, extent, blockers);
 			if (free && !under)
-				free = RA3Buildability::canPlace(t, ground(mx, my), player) == TRUE;	// (where the player may build)
+				free = RA3Buildability::coversCell(t, ground(mx, my), player) == TRUE;	// (where the player may build)
 			RA3PlacementGrid::Cell cell;
 			cell.u = u0;
 			cell.v = v0;
