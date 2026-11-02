@@ -2103,6 +2103,41 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			// closest path
 			if (toNearest)
 				m_retryPath = true;
+			// (2026-11-02) just out of its factory, in a pocket its own base closes in: the grid only through the
+			// building to just beyond it (NavMeshSystem::findPocketExit), the navmesh on from there; before, the grid
+			// searched the whole way (about 18000 cells, 40-50 ms: the rules-3 baseline's worst frames).
+			// GGC_NAVMESH_POCKET_EXIT_OLD=1: the grid the whole way, as before
+			static const Bool s_pocketExitOld = getenv("GGC_NAVMESH_POCKET_EXIT_OLD") && getenv("GGC_NAVMESH_POCKET_EXIT_OLD")[0] == '1';
+			Coord3D exitPos;
+			if (theNewPath == nullptr && !s_pocketExitOld && getIgnoredObstacleID() != INVALID_ID
+				&& TheNavMesh->findPocketExit(getObject(), getObject()->getPosition(), destination, &exitPos))
+			{
+				Path *out = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), &exitPos);
+				if (out != nullptr && out->getFirstNode() != nullptr)
+				{
+					Bool onNearest = FALSE;
+					Path *on = TheNavMesh->findPath(getObject(), &exitPos, destination, &onNearest);
+					if (on != nullptr && on->getFirstNode() != nullptr)
+					{
+						for (PathNode *n = on->getFirstNode()->getNext(); n != nullptr; n = n->getNext())
+							out->appendNode(n->getPosition(), n->getLayer());
+						out->markOptimized();
+						theNewPath = out;
+						out = nullptr;
+						if (onNearest)
+							m_retryPath = true;
+						static const Bool s_exitLog = getenv("GGC_NAVMESH_STATS") && getenv("GGC_NAVMESH_STATS")[0] == '2';
+						if (s_exitLog)
+							fprintf(stderr, "[navexit] f%u %s %u: out of its pocket at %.0f %.0f, on to %.0f %.0f\n", TheGameLogic->getFrame(),
+								getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), exitPos.x, exitPos.y,
+								destination->x, destination->y);
+					}
+					if (on != nullptr)
+						deleteInstance(on);
+				}
+				if (out != nullptr)
+					deleteInstance(out);
+			}
 		}
 		if (theNewPath == nullptr)
 		{

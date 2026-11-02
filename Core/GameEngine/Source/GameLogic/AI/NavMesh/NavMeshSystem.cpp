@@ -874,3 +874,69 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	linkOptimized(path);
 	return path;
 }
+
+//-------------------------------------------------------------------------------------------------
+Bool NavMeshSystem::findPocketExit(const Object *obj, const Coord3D *from, const Coord3D *to, Coord3D *exit)
+{
+	if (!m_built || obj == nullptr || from == nullptr || to == nullptr || exit == nullptr)
+		return FALSE;
+	const AIUpdateInterface *ai = obj->getAI();
+	const Object *building = ai != nullptr && ai->getIgnoredObstacleID() != INVALID_ID
+		? TheGameLogic->findObjectByID(ai->getIgnoredObstacleID()) : nullptr;
+	if (building == nullptr)
+		return FALSE;
+	const Int sizeClass = sizeClassOf(obj);
+	const Int kind = kindOf(obj);
+	if (kind < 0)
+		return FALSE;
+	dtNavMeshQuery *query = m_impl->query[sizeClass];
+	if (query == nullptr)
+		return FALSE;
+	dtQueryFilter filter;
+	filter.setIncludeFlags(s_kindFlags[kind]);
+	filter.setExcludeFlags(0);
+	const float cs = (float)PATHFIND_CELL_SIZE;
+	// (as findPath: the start up to five cells away; not a start the far search finds, deep in a building)
+	const float extents[3] = { 5.0f * cs, 4.0f, 5.0f * cs };
+	const float startPos[3] = { from->x, NAVMESH_FLOOR_Y, from->y };
+	const float endPos[3] = { to->x, NAVMESH_FLOOR_Y, to->y };
+	dtPolyRef startPoly = 0, endPoly = 0;
+	float startPt[3], endPt[3];
+	if (dtStatusFailed(query->findNearestPoly(startPos, extents, &filter, &startPoly, startPt)) || startPoly == 0)
+		return FALSE;
+	if (dtStatusFailed(query->findNearestPoly(endPos, extents, &filter, &endPoly, endPt)) || endPoly == 0)
+		return FALSE;
+	const Int startArea = m_impl->componentOf(sizeClass, kind, startPoly);
+	const Int endArea = m_impl->componentOf(sizeClass, kind, endPoly);
+	if (startArea < 0 || endArea < 0 || startArea == endArea
+		|| m_impl->componentCells[sizeClass][kind][startArea] >= NAVMESH_POCKET_CELLS)
+		return FALSE;
+	// round the building, two cells beyond its circle, every 22.5 degrees: the nearest point (to the unit) of the goal's area
+	const Coord3D *c = building->getPosition();
+	const Real ring = building->getGeometryInfo().getBoundingCircleRadius() + 2.0f * cs;
+	const float probe[3] = { 2.0f * cs, 4.0f, 2.0f * cs };
+	Bool found = FALSE;
+	float best = 0.0f;
+	for (Int i = 0; i < 16; ++i)
+	{
+		const Real a = (Real)i * (PI / 8.0f);
+		const float p[3] = { c->x + ring * Cos(a), NAVMESH_FLOOR_Y, c->y + ring * Sin(a) };
+		dtPolyRef ref = 0;
+		float pt[3];
+		if (dtStatusFailed(query->findNearestPoly(p, probe, &filter, &ref, pt)) || ref == 0
+			|| m_impl->componentOf(sizeClass, kind, ref) != endArea)
+			continue;
+		const float d = dtVdist2DSqr(startPos, pt);
+		if (!found || d < best)
+		{
+			found = TRUE;
+			best = d;
+			exit->x = pt[0];
+			exit->y = pt[2];
+		}
+	}
+	if (!found)
+		return FALSE;
+	exit->z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(exit->x, exit->y) : 0.0f;
+	return TRUE;
+}

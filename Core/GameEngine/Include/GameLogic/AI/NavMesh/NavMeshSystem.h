@@ -74,6 +74,12 @@ public:
 	/// reached, the path ends at the nearest point the unit can reach (C2).
 	class Path *findPath(const Object *obj, const Coord3D *from, const Coord3D *to, Bool *toNearest = nullptr);
 
+	/// (2026-11-02) a unit just out of its factory (the building it ignores) in a pocket its own base closes in, the goal
+	/// in another area: the nearest point just beyond that building from which the goal's area goes on. The caller has
+	/// the grid walk it there (through the building, a short search) and the navmesh on from there; before, the grid
+	/// searched the whole way (about 18000 cells, 40-50 ms in the rules-3 baseline). FALSE: not that case, or no such point
+	Bool findPocketExit(const Object *obj, const Coord3D *from, const Coord3D *to, Coord3D *exit);
+
 	/// P2-4: the pathfind cells in this range changed (structure added/removed,
 	/// water moved): the tiles they touch are rebuilt, a few per frame.
 	void markDirtyCells(Int x0, Int y0, Int x1, Int y1);
