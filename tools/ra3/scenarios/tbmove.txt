@@ -1,5 +1,8 @@
 # Tank busters on the move (2026-11-01, the new pathfinding survey: they stood still with a path, under the old
 # pathfinding too). tb1 walks, tb2 attack-moves, tb3 dug in (its toggle) is sent to walk, tb4 dug in to attack-move.
+# (IDA round 16, 16.1.1-3) Dug in (IMMOBILE_ALLOW_ROTATE) the original takes the move or attack-move, keeps its toggle,
+# and the move fails (817C90 / 8084B0): tb3 and tb4 stay in their holes, not "moving" (before: moving at 0% speed).
+# Whether a player's click first brings it out of its hole is open (a recording of the original).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics.
 timebase: 15
 0: anchor at 1520 1980
@@ -23,6 +26,10 @@ timebase: 15
 every 30: report tb1 tb2 tb3 tb4
 200: expect tb1 moved > 250
 200: expect tb2 moved > 250
-200: expect tb3 moved > 250
-200: expect tb4 moved > 250
+200: expect tb3 moved < 20
+200: expect tb4 moved < 20
+200: expect tb3 still
+200: expect tb4 still
+200: expect tb3 status IN_SPIDER_HOLE
+200: expect tb4 status IN_SPIDER_HOLE
 210: quit

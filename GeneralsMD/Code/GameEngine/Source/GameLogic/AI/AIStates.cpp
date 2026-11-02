@@ -72,6 +72,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
@@ -1662,6 +1663,22 @@ Bool AIInternalMoveToState::computePath()
 	return true;
 }
 
+//----------------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, IDA round 16, 16.1.3: 817C90 / 8084B0): the moves (AIInternalMoveTo's enter and update) fail
+	* while the object has Red Alert 3's status IMMOBILE (51) or IMMOBILE_ALLOW_ROTATE (52): a Tank Bounty Hunter in its
+	* hole takes the order, keeps its toggle, and does not go (turning on the spot is not a move). Before, it took the
+	* move and stood "moving" at 0% speed. GGC_RA3_IMMOBILE_MOVE_OLD=1: as before (only the engine's IMMOBILE) */
+//----------------------------------------------------------------------------------------------------------
+static Bool ra3MoveBlocked( const Object *obj )
+{
+	static const Bool old = getenv("GGC_RA3_IMMOBILE_MOVE_OLD") && getenv("GGC_RA3_IMMOBILE_MOVE_OLD")[0] == '1';
+	if (old || obj == nullptr || !TheGlobalData->m_ra3Only)
+		return FALSE;
+	static const Int immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
+	static const Int allowRotate = RA3WeaponStatuses::statusIndex("IMMOBILE_ALLOW_ROTATE");
+	return (immobile >= 0 && RA3WeaponStatuses::isOn(obj, immobile)) || (allowRotate >= 0 && RA3WeaponStatuses::isOn(obj, allowRotate));
+}
+
 /**
  * We are initiating a moveTo action.
  * Pathfind from m_goalPosition to goal.
@@ -1673,7 +1690,7 @@ StateReturnType AIInternalMoveToState::onEnter()
 	AIUpdateInterface *ai = obj->getAI();
 	m_waitingForPath = ai->isWaitingForPath();
 
-	if( obj->testStatus( OBJECT_STATUS_IMMOBILE ) )
+	if( obj->testStatus( OBJECT_STATUS_IMMOBILE ) || ra3MoveBlocked( obj ) )
 	{
 		return STATE_FAILURE;
 	}
@@ -1846,6 +1863,11 @@ StateReturnType AIInternalMoveToState::update()
 	if( getMachineOwner()->testStatus( OBJECT_STATUS_RIDER8 ) )
 	{
 		blah = TRUE;
+	}
+	// OpenCNC (Red Alert 3, IDA round 16, 16.1.3): fails while IMMOBILE / IMMOBILE_ALLOW_ROTATE (ra3MoveBlocked)
+	if( ra3MoveBlocked( obj ) )
+	{
+		return STATE_FAILURE;
 	}
 
 	//If we're deployed, don't move! But keep the state around until we can packup (edge case).

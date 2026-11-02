@@ -34,6 +34,8 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
+#include "Common/RandomValue.h"
 #include "GameLogic/Weapon.h"
 
 #include <algorithm>
@@ -231,24 +233,70 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	AIUpdateInterface *ai = me->getAI();
 	if (ai == nullptr)
 		return UPDATE_SLEEP(SLAVE_FRAMES);
-	// what its master attacks, near it
+	// what its master attacks. (IDA round 16, 16.3.1: 7D6C00) The original asks only that AttackRange is not 0: the
+	// master's target whatever its distance, before the leash (300 is no radius there). GGC_RA3_SLAVE_ATTACKRANGE_OLD=1:
+	// only a target within the master's AttackRange, as before
+	static const Bool attackRangeOld = getenv("GGC_RA3_SLAVE_ATTACKRANGE_OLD") && getenv("GGC_RA3_SLAVE_ATTACKRANGE_OLD")[0] == '1';
 	const AIUpdateInterface *masterAI = master->getAI();
 	if (d->m_attackRange > 0 && masterAI)
 	{
 		Object *victim = masterAI->getCurrentVictim();
-		if (victim && !victim->isEffectivelyDead() &&
-		    distance2D(victim, master) <= d->m_attackRange + victim->getGeometryInfo().getBoundingCircleRadius())
+		if (victim && !victim->isEffectivelyDead() && (!attackRangeOld ||
+		    distance2D(victim, master) <= d->m_attackRange + victim->getGeometryInfo().getBoundingCircleRadius()))
 		{
 			if (ai->getGoalObject() != victim || ai->isIdle())
 				RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_SLAVE, victim, NO_MAX_SHOTS_LIMIT, masterAI->getLastCommandSource());
 			return UPDATE_SLEEP(SLAVE_FRAMES);
 		}
 	}
-	// on its leash; with nothing to do, by its master
-	const Real leash = d->m_leashRange > 0 ? d->m_leashRange : d->m_guardMaxRange;
-	const Real dist = distance2D(me, master);
-	if ((leash > 0 && dist > leash) || (ai->isIdle() && d->m_guardWanderRange > 0 && dist > d->m_guardWanderRange))
-		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, master->getPosition(), CMD_FROM_AI);
+	// (IDA round 16, 16.3.1 / 16.3.3: 7D6C00, 73F160) the leash and the way back:
+	// - busy (not idle) and further than LeashRange from its master (3D): it stops, LEASHED_RETURNING, back; within it
+	//   it keeps at what it does; further than GuardMaxRange: back all the same;
+	// - idle: back by its master (its position, plus GuardWanderRange round it at a random angle when that is not 0)
+	//   when more than 20 from it (XY; and, our guess, more than GuardWanderRange: not wandering on for ever);
+	//   LEASHED_RETURNING cleared once back.
+	// GGC_RA3_SLAVE_FOLLOW_OLD=1: the leash 2D (GuardMaxRange in its stead), idle back only beyond GuardWanderRange, as
+	// before
+	static const Bool followOld = getenv("GGC_RA3_SLAVE_FOLLOW_OLD") && getenv("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
+	if (followOld)
+	{
+		const Real leash = d->m_leashRange > 0 ? d->m_leashRange : d->m_guardMaxRange;
+		const Real dist = distance2D(me, master);
+		if ((leash > 0 && dist > leash) || (ai->isIdle() && d->m_guardWanderRange > 0 && dist > d->m_guardWanderRange))
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, master->getPosition(), CMD_FROM_AI);
+		return UPDATE_SLEEP(SLAVE_FRAMES);
+	}
+	const Coord3D *mp = master->getPosition(), *sp = me->getPosition();
+	const Real dx = sp->x - mp->x, dy = sp->y - mp->y, dz = sp->z - mp->z;
+	const Real d3 = dx * dx + dy * dy + dz * dz, d2 = dx * dx + dy * dy;
+	const Bool returning = RA3WeaponStatuses::isOn(me, "LEASHED_RETURNING");
+	if (!ai->isIdle())
+	{
+		const Bool beyondLeash = d->m_leashRange > 0 && d3 > d->m_leashRange * d->m_leashRange;
+		const Bool beyondMax = d->m_guardMaxRange > 0 && d3 > d->m_guardMaxRange * d->m_guardMaxRange;
+		if ((beyondLeash || beyondMax) && !returning)
+		{
+			if (beyondLeash)
+				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", TRUE);
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, mp, CMD_FROM_AI);
+		}
+		return UPDATE_SLEEP(SLAVE_FRAMES);
+	}
+	const Real home = d->m_guardWanderRange > 20.0f ? d->m_guardWanderRange : 20.0f;
+	if (d2 > home * home)
+	{
+		Coord3D to = *mp;
+		if (d->m_guardWanderRange > 0)
+		{
+			const Real a = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+			to.x += d->m_guardWanderRange * Cos(a);
+			to.y += d->m_guardWanderRange * Sin(a);
+			to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+		}
+		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, &to, CMD_FROM_AI);
+	}
+	else if (returning)
+		RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
 	return UPDATE_SLEEP(SLAVE_FRAMES);
 }
 
