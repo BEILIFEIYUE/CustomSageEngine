@@ -21602,11 +21602,20 @@ static ma_result ma_context_get_MMDevice__wasapi(ma_context* pContext, ma_device
     over to a single thread to make everything safer, but in the meantime while we wait for that to come online I'm
     happy enough to use this hack instead.
     */
-    ma_CoInitializeEx(pContext, NULL, MA_COINIT_VALUE);
+    /*
+    OpenCNC (2026-11-02): uninitialize only what this call initialized. On a thread already in another apartment (the
+    game's main thread is single-threaded: WebBrowser.cpp's global OleInitialize) CoInitializeEx fails with
+    RPC_E_CHANGED_MODE and counts nothing; the unconditional CoUninitialize then took away the thread's only reference,
+    COM went down, MMDevAPI.dll was unloaded under the enumerator just made, and the next call into it crashed
+    (0xC0000005 at startup on an i9-12900H laptop, Windows 10). As the other places here do (CoInitializeResult).
+    */
     {
+        HRESULT hrCoInit = ma_CoInitializeEx(pContext, NULL, MA_COINIT_VALUE);
         hr = ma_CoCreateInstance(pContext, &MA_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &MA_IID_IMMDeviceEnumerator, (void**)&pDeviceEnumerator);
+        if (SUCCEEDED(hrCoInit)) {
+            ma_CoUninitialize(pContext);
+        }
     }
-    ma_CoUninitialize(pContext);
 
     if (FAILED(hr)) {   /* <-- This is checking the call above to ma_CoCreateInstance(). */
         ma_log_postf(ma_context_get_log(pContext), MA_LOG_LEVEL_ERROR, "[WASAPI] Failed to create IMMDeviceEnumerator.\n");

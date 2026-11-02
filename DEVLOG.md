@@ -128,6 +128,20 @@
 
 ## 2026-11-02
 
+### 别的电脑上一启动就崩（0xC0000005）：miniaudio 取音频设备时拆掉了主线程的 COM（结果不变）
+- **现象**：i9-12900H 笔记本（Windows 10）上跑验证包，5 个录像（将军 3 个、红警 3 两个）都在建音频时崩溃：读完 MiscAudio 后 1–2 秒，`.txt` 是空的。开发机上不崩。
+- **原因**（子 agent 反汇编测试包的 exe，对上了源码）：
+  - `WebBrowser.cpp` 的全局对象 `g_OLEInitializer` 在静态构造时调用 `OleInitialize`，把主线程设成单线程套间。
+  - miniaudio 的 `ma_context_get_MMDevice__wasapi` 先用多线程模式调 `CoInitializeEx`，在这个线程上返回 `RPC_E_CHANGED_MODE`，不加引用计数。
+  - 但它随后**不管成败**都调一次 `CoUninitialize`，把主线程唯一的 COM 引用拆掉了。COM 一关，`MMDevAPI.dll` 被卸载，刚建的设备枚举器指向已卸载的代码，接下来一调用就崩。
+  - 开发机上应该是别的东西让那个 DLL 留在了内存里，所以碰巧不崩。
+- **改**：`Dependencies/x64-deps/miniaudio/miniaudio.h` 的这一处改成只在 `CoInitializeEx` 成功（`SUCCEEDED`）时才 `CoUninitialize`。miniaudio 别处（设备线程、上下文的反初始化）本来就是按结果配对的，只有这里漏了。
+- **验证**：
+  - test1 100、6v6 180、6v6m2 181，红警 3 两个基准 271 个检查点都不变（音频不进逻辑）。
+  - 崩溃只在那台笔记本上出现，修好没有要在那里重跑确认。
+- **测试包**：`outsidedata\OpenCNC_RA3_mini_20261102b.zip`，是红警 3 超小包的新版。上午那个 `OpenCNC_RA3_mini_20261102.zip` 用的是有这个问题的 exe，作废。新包换上了这个 exe 和两个当前的红警 3 基准（第十五轮第二阶段（一）录的），本机用 PowerShell 5.1 实测：两个录像都是 271 个检查点、0 个不同。
+  - 带将军的完整验证包也换上了同一个 exe 和这两个录像，新文件夹是 `outsidedata\opencnc_verify_1102`。
+
 ### IDA 第十五轮第二阶段（一）：没打中（散布在射手这一侧、命中率、没打中按地点算伤害）（改红警 3 结果，两个基准重录）
 - **来源**：第十五轮 15.1.2、15.1.3、15.1.5（6F9460 / 6F9550 / 713BD0 / 747810 / 75A5D0）。
 - **原版**：
