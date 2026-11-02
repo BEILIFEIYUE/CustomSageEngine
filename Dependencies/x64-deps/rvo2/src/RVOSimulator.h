@@ -657,6 +657,11 @@ class RVO_EXPORT RVOSimulator {
    * others; doStep computes no new velocity for it (it keeps its velocity). */
   void setAgentActive(std::size_t agentNo, bool active);
 
+  /* OpenCNC local change: the agent ignores this other agent (not one of its
+   * neighbours: the object it goes to enter, dock with or attack);
+   * RVO_ERROR: none. */
+  void setAgentIgnore(std::size_t agentNo, std::size_t otherNo);
+
  private:
   /* Not implemented. */
   RVOSimulator(const RVOSimulator &other);

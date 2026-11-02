@@ -26,7 +26,9 @@
 10: p3 enter rt
 10: p4 enter rt
 10: p5 enter rt
-12: p6 enter rt
+# (p6 two seconds after the others, when they are in: 2 frames after them, which of p5 and p6 got in first was a
+# race, and the new pathfinding's steering, 2026-11-01, let p6 win it)
+60: p6 enter rt
 10: t1 enter st
 10: t2 enter st
 every 30: report rt st p1 p6 t1 hm

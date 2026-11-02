@@ -227,6 +227,10 @@ void RVOSimulator::setAgentActive(std::size_t agentNo, bool active) {
   agents_[agentNo]->active_ = active;
 }
 
+void RVOSimulator::setAgentIgnore(std::size_t agentNo, std::size_t otherNo) {
+  agents_[agentNo]->ignoreAgentNo_ = otherNo;
+}
+
 std::size_t RVOSimulator::getAgentAgentNeighbor(std::size_t agentNo,
                                                 std::size_t neighborNo) const {
   return agents_[agentNo]->agentNeighbors_[neighborNo].second->id_;

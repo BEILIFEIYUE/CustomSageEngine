@@ -1,0 +1,28 @@
+# Tank busters on the move (2026-11-01, the new pathfinding survey: they stood still with a path, under the old
+# pathfinding too). tb1 walks, tb2 attack-moves, tb3 dug in (its toggle) is sent to walk, tb4 dug in to attack-move.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn tb1 me JapanAntiVehicleInfantry near start -420 0 facing 0
+0: spawn tb2 me JapanAntiVehicleInfantry near start -420 -100 facing 0
+0: spawn tb3 me JapanAntiVehicleInfantry near start -420 -200 facing 0
+0: spawn tb4 me JapanAntiVehicleInfantry near start -420 -300 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+5: tb3 ability RA3_SpecialPower_ToggleSpiderHole
+5: tb4 ability RA3_SpecialPower_ToggleSpiderHole
+30: report tb1 tb2 tb3 tb4
+30: measure tb1
+30: measure tb2
+30: measure tb3
+30: measure tb4
+31: tb1 move near tb1 300 0
+31: tb2 attackmove near tb2 300 0
+31: tb3 move near tb3 300 0
+31: tb4 attackmove near tb4 300 0
+every 30: report tb1 tb2 tb3 tb4
+200: expect tb1 moved > 250
+200: expect tb2 moved > 250
+200: expect tb3 moved > 250
+200: expect tb4 moved > 250
+210: quit

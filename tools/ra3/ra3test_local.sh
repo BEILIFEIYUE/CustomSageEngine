@@ -11,7 +11,8 @@
 #   tools/ra3/ra3test_local.sh twice <场景>              同一个场景跑两次，CRC 要相同（确定性）
 #   tools/ra3/ra3test_local.sh lua                       界面 Lua 的自测（-ra3luatest）
 #   tools/ra3/ra3test_local.sh record                    重录红警 3 的 CRC 基线录像：ai6v6 无界面跑两次，CRC 相同才
-#                                                         换成用户数据 Replays 里的 ocn_ra3_ai12_m2.rep（旧的改名留着）
+#                                                         换成用户数据 Replays 里的 ocn_ra3_ai12_m3.rep（规则 3，新寻路；
+#                                                         旧的改名留着）；RA3TEST_RULES=2 录规则 2 的 ocn_ra3_ai12_m2.rep
 #
 # 常用的做法：改代码前 "quick before"，改完 "quick after"，再 "compare before after"。
 #
@@ -135,6 +136,7 @@ record)
   U="$(unix "$U")"; [ -d "$U/Replays" ] || die "找不到 $U/Replays，用 OPENCNC_USERDATA 指定用户数据目录"
   [ -d "$U/data/maps/map_mp_12_feasel1" ] || die "$U/data/maps 里没有 map_mp_12_feasel1（数据包里有）"
   D="$OUT/record"; rm -rf "$D"; mkdir -p "$D"
+  RULES="${RA3TEST_RULES:-3}"; export GGC_NEW_GAME_RULES="$RULES"; BASE="ocn_ra3_ai12_m$RULES.rep"
   for i in 1 2; do
     echo "第 $i 次（12 个电脑 30 分钟，无界面）"
     rm -f "$U/Replays/00000000.rep"
@@ -147,10 +149,10 @@ record)
   if [ -n "$RA3TEST_RECORD_TO" ]; then
     cp "$D/run2.rep" "$RA3TEST_RECORD_TO"; echo "两次 $k 个检查点完全相同，第二次的录像存到 $RA3TEST_RECORD_TO（基线没动）。"; exit 0
   fi
-  t="$U/Replays/ocn_ra3_ai12_m2.rep"
+  t="$U/Replays/$BASE"
   if [ -f "$t" ]; then old="${t%.rep}_$(date +%Y%m%d-%H%M%S).rep"; mv "$t" "$old"; echo "旧基线改名为 $(basename "$old")"; fi
   cp "$D/run2.rep" "$t"
-  echo "两次 $k 个检查点完全相同，第二次的录像装成 ocn_ra3_ai12_m2.rep。再跑 tools/crccheck_local.sh ra3 确认回放一致。" ;;
+  echo "两次 $k 个检查点完全相同，第二次的录像装成 $BASE。再跑 tools/crccheck_local.sh $( [ "$RULES" = 3 ] && echo ra3m3 || echo ra3 ) 确认回放一致。" ;;
 *)
   sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

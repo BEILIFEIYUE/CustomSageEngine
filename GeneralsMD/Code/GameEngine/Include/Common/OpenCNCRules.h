@@ -28,10 +28,12 @@
 // GGC_RULES_LOG=1 prints the rules a game starts with.
 //
 // The new pathfinding (FEATURE_NEW_PATHFINDING) has four parts, asked through pathPart(): the ORCA steering, the Detour
-// navmesh, unit path queries served by the navmesh, and flow fields. With the feature on all four are on. For tests on one
-// machine the old command-line switches -ra3steering, -ra3navmesh, -ra3navquery, -ra3flowfield turn the feature on with
-// just the parts they name; like GGC_RULES_ON they are ignored in a network game, and a replay needs the same switches to
-// play back the same. For now the parts are only for rule sets other than Generals (they were tied to m_ra3Only).
+// navmesh, unit path queries served by the navmesh, and flow fields. From rules version 3 (2026-11-01, batch D) a Red
+// Alert 3 game has the first three (not the flow fields: they come with the formations, stage 5); a Generals game has
+// none of them yet (the user's decision of 11-01: Red Alert 3 first), nor C&C 3 / Kane's Wrath / C&C 4. For tests on one
+// machine GGC_RULES_ON=path turns all four on (any rule set but Generals), and the old command-line switches
+// -ra3steering, -ra3navmesh, -ra3navquery, -ra3flowfield turn on just the parts they name; like GGC_RULES_ON they are
+// ignored in a network game, and a replay needs the same switches to play back the same.
 //
 // ruleSetOf(object): which game's rules an object follows (Generals, Red Alert 3 / Uprising, C&C 3 / Kane's Wrath,
 // C&C 4). For now the whole game has one rule set; when games of several C&C titles share a match it becomes per object,

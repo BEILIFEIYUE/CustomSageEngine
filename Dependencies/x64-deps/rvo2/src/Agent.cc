@@ -44,6 +44,7 @@
 
 #include "KdTree.h"
 #include "Obstacle.h"
+#include "RVOSimulator.h" /* OpenCNC local change: RVO_ERROR */
 
 namespace RVO {
 namespace {
@@ -250,7 +251,8 @@ Agent::Agent()
       radius_(0.0F),
       timeHorizon_(0.0F),
       timeHorizonObst_(0.0F),
-      active_(true) {}
+      active_(true),
+      ignoreAgentNo_(RVO_ERROR) {}
 
 Agent::~Agent() {}
 
@@ -618,7 +620,8 @@ void Agent::computeNewVelocity(float timeStep) {
 }
 
 void Agent::insertAgentNeighbor(const Agent *agent, float &rangeSq) {
-  if (this != agent) {
+  /* OpenCNC local change: not the agent it is told to ignore (its goal) */
+  if (this != agent && agent->id_ != ignoreAgentNo_) {
     const float distSq = absSq(position_ - agent->position_);
 
     if (distSq < rangeSq) {

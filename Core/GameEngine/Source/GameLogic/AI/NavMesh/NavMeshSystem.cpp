@@ -44,7 +44,14 @@ namespace
 	const Int NAVMESH_TILE_CELLS = 40;
 	const Int NAVMESH_POLY_VERTS = 6;	// Detour's most (DT_VERTS_PER_POLYGON)
 	const Int NAVMESH_TILES_PER_FRAME = 2;	// rebuild budget per frame (each tile: every size class)
-	const Int NAVMESH_MAX_PATH_POLYS = 512;
+	const Int NAVMESH_MAX_PATH_POLYS = 2048;	// (RA3 survey 2026-11-01: 512 before; GGC_NAVMESH_NODES_OLD=1)
+	const Int NAVMESH_MAX_NODES = 8192;	// the search's node pool (2048 before: long paths on the large maps ran out)
+	// (GGC_NAVMESH_NODES_OLD=1: the old node pool and path buffer)
+	Bool navNodesOld()
+	{
+		static const Bool old = getenv("GGC_NAVMESH_NODES_OLD") && getenv("GGC_NAVMESH_NODES_OLD")[0] == '1';
+		return old;
+	}
 	const Int NAVMESH_MAX_STRAIGHT = 256;
 
 	// Recast: one voxel a grid cell; the walkable spans are one voxel high at height 0..1
@@ -499,7 +506,7 @@ void NavMeshSystem::buildIfNeeded()
 		for (Int c = 0; c < SIZE_CLASSES; ++c)
 		{
 			m_impl->query[c] = dtAllocNavMeshQuery();
-			if (m_impl->query[c] == nullptr || dtStatusFailed(m_impl->query[c]->init(m_impl->mesh[c], 2048)))
+			if (m_impl->query[c] == nullptr || dtStatusFailed(m_impl->query[c]->init(m_impl->mesh[c], navNodesOld() ? 2048 : NAVMESH_MAX_NODES)))
 			{
 				DEBUG_LOG(("NavMeshSystem: dtNavMeshQuery init failed"));
 				dtFreeNavMeshQuery(m_impl->query[c]);
@@ -712,7 +719,8 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	dtPolyRef pathPolys[NAVMESH_MAX_PATH_POLYS];
 	int pathCount = 0;
 	const dtStatus st = query->findPath(startPoly, endPoly, startPt, endPt, &filter, pathPolys, &pathCount,
-		NAVMESH_MAX_PATH_POLYS);
+		navNodesOld() ? 512 : NAVMESH_MAX_PATH_POLYS);
+	Bool cutShort = FALSE;
 	if (dtStatusFailed(st) || pathCount <= 0)
 	{
 		++m_outcomes[OUTCOME_FAILED];
@@ -746,7 +754,20 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 				dtStatusDetail(st, DT_BUFFER_TOO_SMALL) ? 1 : 0, sqrtf(gapX * gapX + gapY * gapY),
 				sqrtf((endPt[0] - to->x) * (endPt[0] - to->x) + (endPt[2] - to->y) * (endPt[2] - to->y)));
 		}
-		return nullptr;
+		// (RA3 survey, 2026-11-01) out of nodes or too many polygons (the goal is in the unit's area: a long way on a
+		// large map): as far as the search came, the polygon it found nearest the goal, and try again from there (before:
+		// the grid, up to 30 ms a search on the 12 players' map). GGC_NAVMESH_PARTIAL_OLD=1: the grid, as before
+		static const Bool s_partialOld = getenv("GGC_NAVMESH_PARTIAL_OLD") && getenv("GGC_NAVMESH_PARTIAL_OLD")[0] == '1';
+		if (s_partialOld || !(dtStatusDetail(st, DT_OUT_OF_NODES) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL)))
+			return nullptr;
+		float nearest[3];
+		query->closestPointOnPoly(pathPolys[pathCount - 1], endPt, nearest, nullptr);
+		dtVcopy(endPt, nearest);
+		endPoly = pathPolys[pathCount - 1];
+		goNearest = TRUE;
+		cutShort = TRUE;
+		if (toNearest != nullptr)
+			*toNearest = TRUE;
 	}
 
 	float straight[3 * NAVMESH_MAX_STRAIGHT];
@@ -819,8 +840,11 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
 		path->appendNode(&pos, LAYER_GROUND);
 	}
-	++m_outcomes[goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
-	++m_outcomesKind[kind][goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
+	if (!cutShort)
+	{
+		++m_outcomes[goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
+		++m_outcomesKind[kind][goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
+	}
 	++m_servedKind[kind];
 	// (RA3 survey) GGC_NAVMESH_STATS=3: each path to the nearest point, and why (the goal where the unit cannot stand,
 	// or in another connected area)

@@ -1,0 +1,19 @@
+# lan4_rules.sh (run through tools/runwin.sh): a network game of 4 instances on this machine (-multiInstance, -lanTest), 4 players and 4 computers in two teams
+# on map_mp_12_feasel1, 6000 frames, rules version 3 (the new pathfinding in a network game): the instances' CRCs
+REPO="$(pwd)"; EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"
+OUT="$REPO/build/multirun"; rm -rf "$OUT"; mkdir -p "$OUT"
+export GGC_CRC_LOG=1 MILES_EMU_MUTE=1 GGC_RULES_LOG=1
+start=$(date +%s)
+for i in 1 2 3 4; do
+  if [ $i = 1 ]; then ROLE="-lanTest host 4 map_mp_12_feasel1 -lanTestAI 4"; else ROLE="-lanTest join"; fi
+  timeout -k 5 420 "$EXE" -setCwd 'C:\personal\GeneralsGameCode\GeneralsMD\RA3Base' -ra3game C:/personal/56134 \
+    -ra3lang english -multiInstance -quickstart -nologo -noshellmap -headless $ROLE -skirmishTeams 2 -testQuitAtFrame 6000 > "$OUT/out$i.txt" 2> "$OUT/err$i.txt" &
+  sleep 4
+done
+wait
+echo "=== 4 instances done after $(( $(date +%s)-start ))s ==="
+for i in 1 2 3 4; do
+  n=$(grep -a -c "logic crc frame" $OUT/out$i.txt); same=$(diff <(grep -a "logic crc frame" $OUT/out1.txt | tr -d '\r') <(grep -a "logic crc frame" $OUT/out$i.txt | tr -d '\r') > /dev/null && echo match || echo DIFFER)
+  echo "inst $i: $n checkpoints, $same; $(grep -a '^\[rules\]' $OUT/err$i.txt | head -1 | cut -c1-120)"
+done
+echo ALLDONE

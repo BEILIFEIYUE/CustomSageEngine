@@ -41,7 +41,7 @@ namespace
 const Int s_since[OpenCNCRules::FEATURE_COUNT] =
 {
 	RULES_OPENCNC_2,	// FEATURE_DET_MATH (M2, 2026-10-31)
-	INT_MAX,	// FEATURE_NEW_PATHFINDING
+	RULES_OPENCNC_3,	// FEATURE_NEW_PATHFINDING (batch D, 2026-11-01: Red Alert 3's rule set, without the flow fields)
 	INT_MAX,	// FEATURE_NEW_PHYSICS
 	INT_MAX,	// FEATURE_RA3_STATE_MACHINE
 };
@@ -129,13 +129,17 @@ void startGame(Int rulesVersion, Bool networkGame)
 		}
 	}
 
-	// the new pathfinding's parts (A2, pathfinding bug 10): all with the feature on; on one machine the command-line
-	// switches turn it on with just the parts they name (GGC_RULES_OFF=path still wins)
+	// the new pathfinding's parts (A2, pathfinding bug 10): from the rules version (batch D), Red Alert 3's rule set
+	// alone and all but the flow fields; forced on by GGC_RULES_ON=path, all four (as before); on one machine the
+	// command-line switches turn it on with just the parts they name (GGC_RULES_OFF=path still wins)
 	{
 		const Bool pathForcedOff = !networkGame && (off & (1u << FEATURE_NEW_PATHFINDING)) != 0;
+		const Bool pathForcedOn = !networkGame && !pathForcedOff && (on & (1u << FEATURE_NEW_PATHFINDING)) != 0;
+		if (s_has[FEATURE_NEW_PATHFINDING] && !pathForcedOn && ruleSetOf(nullptr) != RULESET_RA3)
+			s_has[FEATURE_NEW_PATHFINDING] = false;	// (the version's: Red Alert 3's rule set alone, for now)
 		Bool parts[PATH_PART_COUNT];
 		for (Int i = 0; i < PATH_PART_COUNT; ++i)
-			parts[i] = s_has[FEATURE_NEW_PATHFINDING];
+			parts[i] = s_has[FEATURE_NEW_PATHFINDING] && (i != PATH_FLOWFIELD || pathForcedOn);
 		s_pathFromSwitches = false;
 		if (!networkGame && !pathForcedOff && TheGlobalData != nullptr)
 		{

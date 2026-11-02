@@ -744,6 +744,19 @@ void SteeringSystem::update()
 			// never used). GGC_STEER_SKIPIDLE_OLD=1: every agent solved, as before
 			static const Bool s_skipIdleOld = getenv("GGC_STEER_SKIPIDLE_OLD") && getenv("GGC_STEER_SKIPIDLE_OLD")[0] == '1';
 			m_impl->sim.setAgentActive(ndx, s_skipIdleOld || wantSpeed > 0.0f);
+			// (Red Alert 3 survey, 2026-11-01) the object it goes to (to get into, dock with, attack) is no neighbour to
+			// keep clear of: the conscripts went round the Bullfrog they were to get into. GGC_STEER_GOALOBJ_OLD=1: kept
+			// clear of as any other (RVO2 local change: setAgentIgnore)
+			static const Bool s_goalObjOld = getenv("GGC_STEER_GOALOBJ_OLD") && getenv("GGC_STEER_GOALOBJ_OLD")[0] == '1';
+			size_t ignoreNdx = RVO::RVO_ERROR;
+			if (!s_goalObjOld)
+				if (const Object *goalObj = ai->getGoalObject())
+				{
+					const auto g = m_impl->agents.find(goalObj->getID());
+					if (g != m_impl->agents.end())
+						ignoreNdx = g->second;
+				}
+			m_impl->sim.setAgentIgnore(ndx, ignoreNdx);
 			// (B2) at its goal the unit is still a neighbour for the others, but its own locomotor brings it in
 			if (wantSpeed > 0.0f)
 				m_impl->frameInputs.push_back({it->first, ndx, wantSpeed * dir.x, wantSpeed * dir.y});
