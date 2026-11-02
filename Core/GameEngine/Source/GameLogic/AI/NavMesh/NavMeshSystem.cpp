@@ -759,11 +759,17 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 			float lastPt[3] = { 0, 0, 0 };
 			query->closestPointOnPoly(pathPolys[pathCount - 1], endPt, lastPt, nullptr);
 			const float gapX = lastPt[0] - endPt[0], gapY = lastPt[2] - endPt[2];
-			fprintf(stderr, "[navpartial] f%u %s kind %d class %d from %.0f %.0f to %.0f %.0f polys %d oon %d small %d gap %.0f goalsnap %.0f\n",
+			const Int endArea = m_impl->componentOf(sizeClass, kind, endPoly);
+			const AIUpdateInterface *pai = obj != nullptr ? obj->getAI() : nullptr;
+			fprintf(stderr, "[navpartial] f%u %s kind %d class %d from %.0f %.0f to %.0f %.0f polys %d oon %d small %d gap %.0f goalsnap %.0f"
+				" areas %d %d (cells %.0f %.0f) farstart %d startsnap %.0f ignoring %u\n",
 				TheGameLogic ? TheGameLogic->getFrame() : 0u, obj ? obj->getTemplate()->getName().str() : "?", kind, sizeClass,
 				from->x, from->y, to->x, to->y, pathCount, dtStatusDetail(st, DT_OUT_OF_NODES) ? 1 : 0,
 				dtStatusDetail(st, DT_BUFFER_TOO_SMALL) ? 1 : 0, sqrtf(gapX * gapX + gapY * gapY),
-				sqrtf((endPt[0] - to->x) * (endPt[0] - to->x) + (endPt[2] - to->y) * (endPt[2] - to->y)));
+				sqrtf((endPt[0] - to->x) * (endPt[0] - to->x) + (endPt[2] - to->y) * (endPt[2] - to->y)),
+				startArea, endArea, startArea >= 0 ? m_impl->componentCells[sizeClass][kind][startArea] : -1.0f,
+				endArea >= 0 ? m_impl->componentCells[sizeClass][kind][endArea] : -1.0f, farStart ? 1 : 0,
+				sqrtf(dtVdist2DSqr(startPos, startPt)), pai != nullptr ? (unsigned)pai->getIgnoredObstacleID() : 0u);
 		}
 		// (RA3 survey, 2026-11-01) out of nodes or too many polygons (the goal is in the unit's area: a long way on a
 		// large map): as far as the search came, the polygon it found nearest the goal, and try again from there (before:
