@@ -355,9 +355,14 @@ void coverCells(Object *obj, void *userData)
 	CoverQuery *q = static_cast<CoverQuery *>(userData);
 	if (q->left == 0 || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;   // (Red Alert 3: a building gives no room to build until it has unpacked)
-	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	// (2026-11-02) the module by its name key first, the template's data only for those that have it: dataOf compares
+	// every module's name as text, and this runs for each of the player's objects at each place the computer tries
+	// (its placement took up to 32 ms a frame late in a 12-AI game). The same answer
 	static const NameKeyType key = NAMEKEY("RA3Buildability");
-	if (!d || !obj->findUpdateModule(key))
+	if (!obj->findUpdateModule(key))
+		return;
+	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	if (!d)
 		return;
 	for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
 	{

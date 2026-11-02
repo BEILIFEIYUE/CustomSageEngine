@@ -257,9 +257,29 @@ std::string kindName(const ThingTemplate *t)
 	return n;
 }
 
+/// (2026-11-02) a name's length without those suffixes, as kindName strips them (no string made: sameKind is asked for
+/// each of the computer's objects, several times a unit check, and the strings made cost it up to 15 ms a frame)
+static size_t kindLength(const char *n)
+{
+	size_t len = strlen(n);
+	for (const char *suffix : {"_Ground", "_Naval"})
+	{
+		const size_t l = strlen(suffix);
+		if (len > l && memcmp(n + len - l, suffix, l) == 0)
+			len -= l;
+	}
+	return len;
+}
+
 Bool sameKind(const ThingTemplate *a, const ThingTemplate *b)
 {
-	return same(a, b) || (a && b && kindName(a) == kindName(b));
+	if (same(a, b))
+		return TRUE;
+	if (!a || !b)
+		return FALSE;
+	const char *x = a->getName().str(), *y = b->getName().str();
+	const size_t lx = kindLength(x), ly = kindLength(y);
+	return lx == ly && memcmp(x, y, lx) == 0;
 }
 
 /// a unit for the unit cap (not a building, a nanocore, a harvester)

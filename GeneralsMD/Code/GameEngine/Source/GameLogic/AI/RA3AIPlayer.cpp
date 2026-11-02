@@ -106,6 +106,9 @@ struct Profile
 {
 	enum { LOOK, STATES, BUILDING, UNITS, STRATEGY, MICRO, PLACEMENT, POWERS, PARTS };
 	double ms[PARTS] = {};
+	// (2026-11-02) the worst frame of each part since the last print (all the AIs together in that frame), and which
+	double frameMs[PARTS] = {}, worstMs[PARTS] = {};
+	UnsignedInt frameOf = 0, worstFrame[PARTS] = {};
 	UnsignedInt firstFrame = 0, lastPrinted = 0;
 	std::chrono::steady_clock::time_point since;
 	Bool started = FALSE;
@@ -124,8 +127,23 @@ public:
 	}
 	~ProfilePart()
 	{
-		if (g_profiling)
-			g_profile.ms[m_part] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count();
+		if (!g_profiling)
+			return;
+		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count();
+		g_profile.ms[m_part] += ms;
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if (now != g_profile.frameOf)
+		{
+			for (Int i = 0; i < Profile::PARTS; ++i)
+				g_profile.frameMs[i] = 0.0;
+			g_profile.frameOf = now;
+		}
+		g_profile.frameMs[m_part] += ms;
+		if (g_profile.frameMs[m_part] > g_profile.worstMs[m_part])
+		{
+			g_profile.worstMs[m_part] = g_profile.frameMs[m_part];
+			g_profile.worstFrame[m_part] = now;
+		}
 	}
 private:
 	Int m_part;
@@ -163,8 +181,13 @@ void printProfile()
 	if (n > 0 && n < static_cast<Int>(sizeof(buf)))
 		snprintf(buf + n, sizeof(buf) - n, ")");
 	say("%s", buf);
+	// (the worst frames)
+	n = snprintf(buf, sizeof(buf), "profile, worst frames:");
+	for (Int i = 0; i < Profile::PARTS && n > 0 && n < static_cast<Int>(sizeof(buf)); ++i)
+		n += snprintf(buf + n, sizeof(buf) - n, " %s %.2f (f%u)", NAMES[i], g_profile.worstMs[i], g_profile.worstFrame[i]);
+	say("%s", buf);
 	for (Int i = 0; i < Profile::PARTS; ++i)
-		g_profile.ms[i] = 0.0;
+		g_profile.ms[i] = g_profile.worstMs[i] = 0.0;
 	g_profile.firstFrame = now;
 	g_profile.since = t;
 }
