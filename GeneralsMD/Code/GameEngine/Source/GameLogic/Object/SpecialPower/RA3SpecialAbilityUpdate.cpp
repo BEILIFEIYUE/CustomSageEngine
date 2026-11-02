@@ -814,11 +814,15 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 	UnsignedInt options = BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER;
 	if (!(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_IGNORE_TERRAIN_RESTRICTIONS))
 		options |= BuildAssistant::TERRAIN_RESTRICTIONS;
-	// (itself out of the way: it becomes the building; turned as it will stand, where it will stand)
+	// (itself out of the way: it becomes the building; turned as it will stand, where it will stand). (2026-11-02) Turned
+	// as replaceSelf turns it (replaceAngle: without an angle asked for, a building at its PlacementViewAngle), not as the
+	// unit happens to face: the computer's Sputnik, told where without an angle, was checked turned the way it drove up
+	// and never fitted by the ore mine (ai2: 105 times at the same place). GGC_RA3_REPLACE_FACING_OLD=1: as before
+	static const Bool facingOld = getenv("GGC_RA3_REPLACE_FACING_OLD") && getenv("GGC_RA3_REPLACE_FACING_OLD")[0] == '1';
+	const Real standAngle = facingOld && m_angle == INVALID_ANGLE ? obj->getOrientation() : replaceAngle();
 	Coord3D at = *obj->getPosition();
 	replacePlace(at);
-	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&at, tt, m_angle != INVALID_ANGLE ? replaceAngle() : obj->getOrientation(),
-	                                                                      options, obj, obj->getControllingPlayer());
+	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&at, tt, standAngle, options, obj, obj->getControllingPlayer());
 	if (logAbility() && code != LBC_OK)
 	{
 		fprintf(stderr, "[ra3ability] %s: %s may not stand here (legal build code %d)\n", obj->getTemplate()->getName().str(),
@@ -834,7 +838,7 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 	if (logAbility() && code == LBC_OK)
 	{
 		fprintf(stderr, "[ra3ability] %s: %s may stand at %.1f %.1f facing %.3f\n", obj->getTemplate()->getName().str(), tt->getName().str(),
-			at.x, at.y, m_angle != INVALID_ANGLE ? replaceAngle() : obj->getOrientation());
+			at.x, at.y, standAngle);
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 			if (o != obj && o->isKindOf(KINDOF_STRUCTURE) && ThePartitionManager->getDistanceSquared(o, obj->getPosition(), FROM_CENTER_2D) < 250.0f * 250.0f)
 			{
