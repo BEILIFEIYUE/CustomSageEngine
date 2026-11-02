@@ -48,6 +48,7 @@
 
 #pragma once
 
+class CommandSet;
 class Object;
 class Player;
 class SpecialPowerTemplate;
@@ -83,6 +84,10 @@ Real radiusOf(const Object *o);
 Real distance2(const Coord3D &a, const Coord3D &b);
 /// its command set has a button that makes it (a factory's unit, a construction yard's building or nanocore)
 Bool hasButtonFor(const Object *o, const ThingTemplate *t);
+/// its command set (found by name: a scan of all; the caller keeps it for many questions)
+const CommandSet *commandSetOf(const Object *o);
+/// the same question of a command set found before
+Bool hasButtonIn(const CommandSet *set, const ThingTemplate *t);
 /// the same thing (or one the engine takes for it)
 Bool same(const ThingTemplate *a, const ThingTemplate *b);
 /// what an object is worth: its cost, as much of it as it has health
@@ -221,8 +226,17 @@ private:
 	{
 		std::vector<std::pair<const ThingTemplate *, Real>> things;
 		Real total = 0.0f;
+		// (prepareMix: what of a unit's score does not depend on the unit, once for all the units scored)
+		struct Part
+		{
+			Real share, cost, need;
+		};
+		Bool ready = FALSE;		///< FALSE: no use (nothing in it)
+		Real average = 0.0f;		///< its average thing's cost
+		std::vector<Part> parts;	///< (by things)
 	};
 	void enemyMixes( Mix &actual, Mix &expected );
+	void prepareMix( Mix &mix, const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const;
 	/// how good one more of it would be against that enemy, with its army as it is (above 0; 0: no use)
 	Real unitScore( const ThingTemplate *t, const Mix &mix, const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const;
 	/// makes it at that factory (or yard); FALSE: it cannot now

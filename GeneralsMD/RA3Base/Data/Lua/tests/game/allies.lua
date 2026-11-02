@@ -204,7 +204,8 @@ steps[6700] = function()
   expect(p.money >= 0, "money >= 0")
 end
 -- the attack: the satellite sweep flies over their base, the proton collider (its charge skipped by the scenario)
--- destroys the yard, the army goes in
+-- hits the yard, the army goes in. (2026-11-02) The collider leaves a construction yard at about half (five shots of
+-- 400 EXPLOSIVE, 125% against its armor: 2500 at most of its 5000); the army finishes it.
 steps[6710] = function()
   local x, y = near("ey", 0, 0)
   expect(game.power(game.player().spellBook, "RA3_SpecialPowerSatelliteSweep", x, y), "the satellite sweep")
@@ -225,7 +226,9 @@ steps[6711] = function()
   game.attack(scenario.unit("es"))
 end
 steps[7000] = function()
-  expect(scenario.unit("ey") == nil, "their yard is gone")
+  local ey = scenario.unit("ey")
+  local o = ey and game.object(ey)
+  expect(o ~= nil and o.health < 3000, "their yard is hit: " .. (o and tostring(o.health) or "gone") .. " < 3000")
 end
 steps[9000] = function()
   game.select(units.army)
@@ -233,12 +236,17 @@ steps[9000] = function()
   game.select(units.air)
   game.attack(scenario.unit("ep"))
 end
-steps[11000] = function()
+steps[10200] = function()
+  game.select(units.army)
+  game.attack(scenario.unit("ey"))
+end
+steps[11400] = function()
   game.select(units.army)
   game.attack(scenario.unit("ep"))
 end
-steps[12700] = function()
-  expect(scenario.unit("eb") == nil and scenario.unit("ep") == nil, "their barracks and power plant are gone")
+steps[13500] = function()
+  expect(scenario.unit("ey") == nil and scenario.unit("eb") == nil and scenario.unit("ep") == nil,
+         "their yard, barracks and power plant are gone")
   local enemyActive = false
   for _, p in ipairs(game.players()) do
     if p.index ~= me and p.active then

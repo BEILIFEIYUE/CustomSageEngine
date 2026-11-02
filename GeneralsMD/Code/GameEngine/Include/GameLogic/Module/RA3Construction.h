@@ -131,6 +131,18 @@ public:
 	/// whether the player's finished buildings let him put that building there, facing angle (IDA round 12: every cell of
 	/// its footprint on the placement grid in one of their areas)
 	static Bool canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player, Real angle = 0.0f);
+	/// (2026-11-02) while one is alive, canPlace gathers the areas that take a building once (per player and building)
+	/// and answers from them, instead of going through all the player's objects for each place: for a caller that asks
+	/// about many places in a row with nothing built, sold or destroyed between (the computer's search for a place).
+	/// The same answers
+	class Search
+	{
+	public:
+		Search();
+		~Search();
+		Search(const Search &) = delete;
+		Search &operator=(const Search &) = delete;
+	};
 	/// (IDA round 12) whether the placement grid's cell at pos is in one of the player's areas for that building (the
 	/// interface's grid of where the player may build)
 	static Bool coversCell(const ThingTemplate *what, const Coord3D &pos, const Player *player);

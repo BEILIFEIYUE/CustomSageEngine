@@ -151,7 +151,16 @@ Real distance2(const Coord3D &a, const Coord3D &b)
 /// its command set has a button that makes it (a factory's unit, a construction yard's building or nanocore)
 Bool hasButtonFor(const Object *o, const ThingTemplate *t)
 {
-	const CommandSet *set = TheControlBar ? TheControlBar->findCommandSet(o->getCommandSetString()) : nullptr;
+	return hasButtonIn(commandSetOf(o), t);
+}
+
+const CommandSet *commandSetOf(const Object *o)
+{
+	return TheControlBar ? TheControlBar->findCommandSet(o->getCommandSetString()) : nullptr;
+}
+
+Bool hasButtonIn(const CommandSet *set, const ThingTemplate *t)
+{
 	if (!set)
 		return FALSE;
 	for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
@@ -772,6 +781,9 @@ Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, B
 Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
                              const Coord3D *avoid, const Coord3D *around )
 {
+	// (2026-11-02) nothing changes while it looks: the player's areas that take it gathered once (the same answers; a
+	// search that finds nothing tries a few hundred places, and it is tried again and again)
+	RA3Buildability::Search search;
 	// (a refinery: by an ore mine, else not at all)
 	if (t->isKindOf(KINDOF_CASH_GENERATOR))
 		return findRefineryPlace(t, builder, atYard, pos, angle, avoid);

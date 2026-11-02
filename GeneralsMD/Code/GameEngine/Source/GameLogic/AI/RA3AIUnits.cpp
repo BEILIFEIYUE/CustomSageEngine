@@ -74,6 +74,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -337,6 +338,8 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 		actual.total += e.second;
 	// what each enemy's factories can make now, each enemy alike
 	std::map<const ThingTemplate *, Real, ByTemplateID> can;
+	// (the command sets by name, found once: a scan of all of them by name each)
+	std::vector<std::pair<AsciiString, const CommandSet *>> sets;
 	for (const Player *enemy : enemies)
 	{
 		std::vector<const ThingTemplate *> kinds;
@@ -344,7 +347,21 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 		{
 			if (s.relation != 2 || s.obj->getControllingPlayer() != enemy || !s.obj->getProductionUpdateInterface())
 				continue;
-			const CommandSet *set = TheControlBar ? TheControlBar->findCommandSet(s.obj->getCommandSetString()) : nullptr;
+			const AsciiString &name = s.obj->getCommandSetString();
+			const CommandSet *set = nullptr;
+			Bool known = FALSE;
+			for (const auto &n : sets)
+				if (n.first == name)
+				{
+					set = n.second;
+					known = TRUE;
+					break;
+				}
+			if (!known)
+			{
+				set = RA3AI::commandSetOf(s.obj);
+				sets.push_back({name, set});
+			}
 			for (Int i = 0; set && i < MAX_COMMANDS_PER_SET; ++i)
 			{
 				const CommandButton *b = set->getCommandButton(i);
@@ -365,13 +382,12 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
-                             const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const
+void RA3AIPlayer::prepareMix( Mix &mix, const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const
 {
-	const RA3AI::Personality &p = *m_personality;
-	const Fighter &me = fighterOf(t);
-	if (!me.valid || mix.total <= 0.0f)
-		return 0.0f;
+	mix.ready = FALSE;
+	mix.parts.clear();
+	if (mix.total <= 0.0f)
+		return;
 	// the mix's average thing's cost (a mix by worth: so many of each)
 	Real count = 0.0f;
 	for (const auto &e : mix.things)
@@ -380,14 +396,14 @@ Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
 		count += e.second / c;
 	}
 	if (count <= 0.0f)
-		return 0.0f;
-	const Real average = mix.total / count;
+		return;
+	mix.average = mix.total / count;
 	// (the enemy as large as its army, at least as 2000 is: for the part its army deals with)
 	Real armyWorth = 0.0f;
 	for (const auto &a : army)
 		armyWorth += fighterOf(a.first).cost * a.second;
 	const Real enemyWorth = std::max(armyWorth, 2000.0f);
-	Real offense = 0.0f, incoming = 0.0f;
+	mix.parts.reserve(mix.things.size());
 	for (const auto &e : mix.things)
 	{
 		const ThingTemplate *v = e.first;
@@ -399,8 +415,29 @@ Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
 			killed += killRate(a.first, v) * a.second;
 		const Real enemies = std::max(share * enemyWorth / cost, 0.1f);
 		const Real need = share / (1.0f + killed * HORIZON / enemies);
-		offense += need * killRate(t, v) * cost / average;
-		incoming += share * killRate(v, t) * average / cost;
+		mix.parts.push_back({share, cost, need});
+	}
+	mix.ready = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
+                             const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const
+{
+	// (the mix prepared with this army: prepareMix)
+	(void)army;
+	const RA3AI::Personality &p = *m_personality;
+	const Fighter &me = fighterOf(t);
+	if (!me.valid || !mix.ready)
+		return 0.0f;
+	const Real average = mix.average;
+	Real offense = 0.0f, incoming = 0.0f;
+	for (size_t i = 0; i < mix.things.size(); ++i)
+	{
+		const ThingTemplate *v = mix.things[i].first;
+		const Mix::Part &q = mix.parts[i];
+		offense += q.need * killRate(t, v) * q.cost / average;
+		incoming += q.share * killRate(v, t) * average / q.cost;
 	}
 	if (offense <= 0.0f)
 		return 0.0f;
@@ -602,12 +639,38 @@ void RA3AIPlayer::updateUnits()
 		}
 		return n;
 	};
-	// the factory can make it now (and it may: the caps, no enemy near the factory that blocks it); why not
-	auto whyNotAt = [&](Object *factory, const RA3AI::BuildEntry &e) -> const char *
+	// (what it has of a kind, for the caps: nothing is made while the options are gathered, so each kind is counted once)
+	std::vector<std::pair<const ThingTemplate *, Int>> counted;
+	auto haveOfNow = [&](const ThingTemplate *t)
+	{
+		for (const auto &c : counted)
+			if (c.first == t)
+				return c.second;
+		const Int n = haveOf(t);
+		counted.push_back({t, n});
+		return n;
+	};
+	// (the least of the caps of its kind, INT_MAX: none; found once per kind, as the caps go by the kind's name)
+	std::vector<std::pair<const ThingTemplate *, Int>> capped;
+	auto capOf = [&](const ThingTemplate *t)
+	{
+		for (const auto &c : capped)
+			if (c.first == t)
+				return c.second;
+		Int least = INT_MAX;
+		for (const RA3AI::Personality::UnitCap &c : p.specificUnitCaps)
+			if (sameKind(c.thing, t))
+				least = std::min(least, c.cap);
+		capped.push_back({t, least});
+		return least;
+	};
+	// the factory can make it now (and it may: the caps, no enemy near the factory that blocks it); why not. (Its command
+	// set: found once for all the entries)
+	auto whyNotAt = [&](Object *factory, const CommandSet *set, const RA3AI::BuildEntry &e) -> const char *
 	{
 		const ThingTemplate *t = e.build;
 		if (!t || factory->isEffectivelyDead() || factory->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || factory->isDisabled() ||
-		    !hasButtonFor(factory, t))
+		    !RA3AI::hasButtonIn(set, t))
 			return "no button";
 		ProductionUpdateInterface *pu = factory->getProductionUpdateInterface();
 		RA3ConstructionQueue *cq = RA3ConstructionQueue::of(factory);
@@ -630,9 +693,9 @@ void RA3AIPlayer::updateUnits()
 		}
 		if (!isDefense(t) && p.unitCap >= 0 && units >= p.unitCap)
 			return "unit cap";
-		for (const RA3AI::Personality::UnitCap &c : p.specificUnitCaps)
-			if (sameKind(c.thing, t) && haveOf(t) >= c.cap)
-				return "its cap";
+		const Int cap = capOf(t);
+		if (cap != INT_MAX && haveOfNow(t) >= cap)
+			return "its cap";
 		if (e.blockNear.isSet())
 			for (const Seen &s : m_seen)
 				if (s.relation == 2 && distance2(*s.obj->getPosition(), *factory->getPosition()) < e.blockDistance * e.blockDistance &&
@@ -659,6 +722,7 @@ void RA3AIPlayer::updateUnits()
 		if (f.relation != 8 || !f.obj->isKindOf(KINDOF_STRUCTURE) ||
 		    (!f.obj->getProductionUpdateInterface() && !RA3ConstructionQueue::of(f.obj)))
 			continue;
+		const CommandSet *set = RA3AI::commandSetOf(f.obj);
 		for (size_t i = 0; i < p.buildStates.size(); ++i)
 		{
 			if (stateScores[i] <= 0.0f)
@@ -667,7 +731,7 @@ void RA3AIPlayer::updateUnits()
 			{
 				if (e.upgrade || !isUnitHeuristic(e.heuristic) || seconds < e.minTime)
 					continue;
-				const char *why = whyNotAt(f.obj, e);
+				const char *why = whyNotAt(f.obj, set, e);
 				if (!why)
 					options.push_back({&e, static_cast<Int>(i), f.obj});
 				// (RA3_AI_SCORES=1: why not, in the report)
@@ -681,6 +745,8 @@ void RA3AIPlayer::updateUnits()
 		return;
 	Mix actual, expected;
 	enemyMixes(actual, expected);
+	prepareMix(actual, army);
+	prepareMix(expected, army);
 	std::map<const ThingTemplate *, std::pair<Real, Real>> scores;	// (expected, actual)
 	auto scoresOf = [&](const ThingTemplate *t) -> const std::pair<Real, Real> &
 	{

@@ -48,6 +48,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <string>
 #include <utility>
 #include <vector>
 #include <cstdio>
@@ -398,9 +399,95 @@ void coverCells(Object *obj, void *userData)
 	}
 }
 
+/// (2026-11-02, RA3Buildability::Search) the areas that take a building: their cells' span, their height limit, their
+/// building's height
+struct AreaOf
+{
+	Span s;
+	Real heightVariation;
+	Real z;
+};
+struct Gathered
+{
+	Int depth = 0;			///< (Search objects alive)
+	Bool valid = FALSE;
+	const Player *player = nullptr;
+	const ThingTemplate *what = nullptr;
+	std::string type;		///< (not an AsciiString: this outlives the engine's memory pools)
+	Real tx = 0.0f;
+	std::vector<AreaOf> areas;
+};
+Gathered &gathered()
+{
+	static Gathered g;
+	return g;
+}
+struct GatherQuery
+{
+	const ThingTemplate *what;
+	const AsciiString *type;
+	Real tx;
+	std::vector<AreaOf> *out;
+};
+/// as coverCells takes an object's areas
+void gatherAreas(Object *obj, void *userData)
+{
+	GatherQuery *q = static_cast<GatherQuery *>(userData);
+	if (obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+	static const NameKeyType key = NAMEKEY("RA3Buildability");
+	if (!obj->findUpdateModule(key))
+		return;
+	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	if (!d)
+		return;
+	for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+	{
+		if (a.radiusX <= 0 || a.radiusY <= 0 || !RA3Buildability::areaTakes(a, q->what, *q->type))
+			continue;
+		AreaOf one;
+		one.s = span(obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(), a.radiusX, a.radiusY, q->tx);
+		one.heightVariation = a.heightVariation;
+		one.z = obj->getPosition()->z;
+		q->out->push_back(one);
+	}
+}
+
 /// how many of the cells no area of the player's takes for that building
 Int uncovered(const ThingTemplate *what, const AsciiString &type, const Cells &cells, const Player *player, Real tx)
 {
+	// (in a Search: from the areas gathered once; a cell is taken when any area takes it, as below)
+	static const bool gridLog2 = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] == '2';
+	Gathered &g = gathered();
+	if (g.depth > 0 && !gridLog2 && !cells.empty())
+	{
+		if (!g.valid || g.player != player || g.what != what || g.tx != tx || g.type != type.str())
+		{
+			g.areas.clear();
+			g.player = player;
+			g.what = what;
+			g.tx = tx;
+			g.type = type.str();
+			GatherQuery gq = {what, &type, tx, &g.areas};
+			player->iterateObjects(gatherAreas, &gq);
+			g.valid = TRUE;
+		}
+		Int left = 0;
+		for (const std::pair<Int, Int> &c : cells)
+		{
+			Bool covered = FALSE;
+			for (const AreaOf &a : g.areas)
+				if (a.s.has(c.first, c.second) &&
+				    !(a.heightVariation >= 0 && fabsf(cellHeight(c.first, c.second, tx) - a.z) > a.heightVariation))
+				{
+					covered = TRUE;
+					break;
+				}
+			if (!covered)
+				++left;
+		}
+		return left;
+	}
 	CoverQuery q;
 	q.what = what;
 	q.type = type;
@@ -420,6 +507,23 @@ Bool oldRule()
 	return gridOld || areaOld;
 }
 } // namespace RA3BuildGrid
+
+RA3Buildability::Search::Search()
+{
+	RA3BuildGrid::Gathered &g = RA3BuildGrid::gathered();
+	if (g.depth++ == 0)
+		g.valid = FALSE;
+}
+
+RA3Buildability::Search::~Search()
+{
+	RA3BuildGrid::Gathered &g = RA3BuildGrid::gathered();
+	if (--g.depth == 0)
+	{
+		g.valid = FALSE;
+		g.areas.clear();
+	}
+}
 
 Bool RA3Buildability::areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType)
 {
@@ -948,9 +1052,13 @@ static void tallShapes(const GeometryInfo &g, const Coord3D &pos, Real angle, st
 /** OpenCNC (Red Alert 3, test4: the original put its Soviet airfield where the bases of the airfield and the refinery next
 	* to it overlap, f1935): the place is clear when nothing is in the way as the engine's check says
 	* (BuildAssistant::isLocationClearOfObjects), but for buildings whose shapes standing up from the ground do not meet
-	* the new building's (the foundations may overlap). GGC_RA3_FOUNDATIONS=0: as the engine's */
+	* the new building's (the foundations may overlap). GGC_RA3_FOUNDATIONS=0: as the engine's
+	* (2026-11-02) The builder (the yard) is in the way as any other building is: it was skipped, so a building could be put
+	* down on its own yard (the engine's check skips it only with IGNORE_BUILDER, which the yard does not ask for).
+	* GGC_RA3_FOUNDATIONS_YARD_OLD=1: skipped as before */
 static Bool ra3ClearOfObjects(const ThingTemplate *what, const Coord3D &pos, Real angle, const Object *builder)
 {
+	static const Bool yardOld = getenv("GGC_RA3_FOUNDATIONS_YARD_OLD") && getenv("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
 	const GeometryInfo &g = what->getTemplateGeometryInfo();
 	std::vector<std::pair<GeometryInfo, Coord3D>> mine, theirs;
 	tallShapes(g, pos, angle, mine);
@@ -958,7 +1066,7 @@ static Bool ra3ClearOfObjects(const ThingTemplate *what, const Coord3D &pos, Rea
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *them = iter->first(); them; them = iter->next())
 	{
-		if (them == builder || TheBuildAssistant->ra3IsRemovableForConstruction(them) || them->isKindOf(KINDOF_MINE) ||
+		if ((yardOld && them == builder) || TheBuildAssistant->ra3IsRemovableForConstruction(them) || them->isKindOf(KINDOF_MINE) ||
 		    them->isKindOf(KINDOF_INERT))
 			continue;
 		const Relationship rel = builder ? builder->getRelationship(them) : NEUTRAL;

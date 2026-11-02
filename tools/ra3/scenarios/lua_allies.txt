@@ -14,4 +14,4 @@ faction: Allies Soviet
 2900: money 20000
 6710: pc charge RA3_SpecialPowerParticleCannon
 every 900: report ey ep eb
-12710: quit
+13510: quit

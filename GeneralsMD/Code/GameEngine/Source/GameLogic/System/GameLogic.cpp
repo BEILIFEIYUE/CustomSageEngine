@@ -5125,6 +5125,11 @@ void GameLogic::setControlBarOverride(const AsciiString& commandSetName, Int slo
 // ------------------------------------------------------------------------------------------------
 Bool GameLogic::findControlBarOverride(const AsciiString& commandSetName, Int slot, ConstCommandButtonPtr& commandButton) const
 {
+	// OpenCNC (2026-11-02): none (the usual case: only scripts set them): no key made and looked up. CommandSet::
+	// getCommandButton asks this for every button; the key is a new AsciiString each time, which was most of what
+	// a scan of a command set cost (the Red Alert 3 AIs ask for thousands of buttons a frame). The same answer
+	if (m_controlBarOverrides.empty())
+		return false;
 	char buf[256];
 	buf[0] = '0' + slot;
 	strcpy(&buf[1], commandSetName.str());
