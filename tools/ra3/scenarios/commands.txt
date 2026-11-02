@@ -25,7 +25,9 @@ messages: on
 214: expect ay construct AlliedPowerPlant building
 440: expect ay construct AlliedPowerPlant building
 470: expect ay construct AlliedPowerPlant ready
-475: ay place ap AlliedPowerPlant near start 950 300 facing 270
+# (2026-11-02: south of the yard, as in construction.txt: east of it the ground is 50 higher than the yard's, out of its
+# area by the original's grid rule since 10-31)
+475: ay place ap AlliedPowerPlant near start 700 50 facing 270
 480: expect ap status UNDER_CONSTRUCTION
 # a wall piece (10; a Soviet yard's are ready at once) put down in a line of 8 (7 more paid)
 480: cy build SovietWallPiece

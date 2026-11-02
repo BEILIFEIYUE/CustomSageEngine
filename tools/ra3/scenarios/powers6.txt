@@ -81,6 +81,8 @@ faction: Allies Soviet
 240: wf produce SovietAntiInfantryVehicle
 241: expect money enemy = 9325
 # the Allies' Free Trade: the first load, 250, brings 312
-900: expect money = 0
-1100: expect money = 312
+# (2026-11-02: the miner is quicker since 10-29 (it waits only for the claw at the mine, no crawl before it stops): the
+# first load comes at about logic frame 278, the second after 540)
+400: expect money = 0
+700: expect money = 312
 1110: quit

@@ -191,7 +191,8 @@ steps[5700] = function()
   placed("ts")
   build("AlliedSuperWeaponAdvanced")
 end
-steps[6605] = function() place("pc", "AlliedSuperWeaponAdvanced", 1215, 2534, 0) end
+-- (2026-11-02: 30 east: at 1215 the ground is not flat enough by the original's rule since 10-31)
+steps[6605] = function() place("pc", "AlliedSuperWeaponAdvanced", 1245, 2534, 0) end
 steps[6700] = function()
   local pc = placed("pc")
   expect(pc and not game.object(pc).underConstruction, "the proton collider is finished")

@@ -38,7 +38,9 @@
 200: report sw sl
 200: expect sw airborne
 200: expect sl airborne
-210: sw move at 1100 2200
+# (2026-11-02: inland, away from the coast; at 1100 2200 its circle came over the sea west of it, and where it was when
+# the transformation came decided whether it could land there)
+210: sw move at 1500 2100
 480: tg ability RA3_SpecialPower_JAAVT1_Transform
 480: sk ability RA3_SpecialPower_JAIV_Transform
 # (over land the Sea-wing cannot land)

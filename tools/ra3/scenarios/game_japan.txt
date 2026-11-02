@@ -57,10 +57,11 @@ every 300: report n1 n2 n3 n4 n5 n6
 5000: expect ts nostatus UNDER_CONSTRUCTION
 5000: cy produce JapanSuperWeaponAdvancedEgg
 5200: find n8 JapanSuperWeaponAdvancedEgg near cy 0 0
-5200: n8 ability RA3_SpecialPower_UnpackReplaceSelf at 1215 2534
+# (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
+5200: n8 ability RA3_SpecialPower_UnpackReplaceSelf at 1295 2454
 5400: expect wf upgraded RA3_Upgrade_JapanWarFactoryTech2
 5400: wf produce JapanAntiVehicleVehicleTech1 6
-6800: find pd JapanSuperWeaponAdvanced at 1215 2534
+6800: find pd JapanSuperWeaponAdvanced at 1295 2454
 6800: expect pd nostatus UNDER_CONSTRUCTION
 6800: expect power enough
 6800: expect objects JapanAntiVehicleVehicleTech1 >= 4

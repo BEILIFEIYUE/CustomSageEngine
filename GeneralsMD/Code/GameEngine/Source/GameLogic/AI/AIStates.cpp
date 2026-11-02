@@ -1972,10 +1972,16 @@ StateReturnType AIInternalMoveToState::update()
 	Real onPathDistToGoal = ai->getLocomotorDistanceToGoal();
 	//DEBUG_LOG(("onPathDistToGoal = %f %s",onPathDistToGoal, obj->getTemplate()->getName().str()));
 	// OpenCNC (IDA round 14, 14.4.4: 7F6940): a Red Alert 3 unit is also there when it still wants to go faster than it
-	// does and has less than two frames' way left (it slides the rest: there is no stop on the spot)
+	// does and has less than two frames' way left (it slides the rest: there is no stop on the spot). (2026-11-02) Not
+	// on the way to attack (isAttack: approach, pursuit): our next state does not let it slide, it stopped short of the
+	// point it was to attack from, at the edge of its range, asked for its attack path again within 3 frames and waited
+	// 2 s, over and over (a Terror Drone 60 from the tank it was to jump on: scenario attach). GGC_RA3_ARRIVE_ATTACK_OLD=1:
+	// as before
 	static const Bool arriveOld = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
+	static const Bool arriveAttackOld = getenv("GGC_RA3_ARRIVE_ATTACK_OLD") && getenv("GGC_RA3_ARRIVE_ATTACK_OLD")[0] == '1';
 	Bool ra3There = FALSE;
-	if (!arriveOld && ai->getCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj))
+	if (!arriveOld && ai->getCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj)
+		&& (arriveAttackOld || !isAttack()))
 	{
 		const Real v = obj->getPhysics()->getForwardSpeed2D();
 		ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;

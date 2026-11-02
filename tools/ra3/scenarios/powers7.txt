@@ -88,12 +88,14 @@ faction: Allies Soviet
 # InitialDelay 0-4 s, the original's test2: every 14-15 frames), not all at once: the target is gone after the last
 330: expect p1 gone
 330: expect p2 dead
-# the Vacuum Imploder: the seed, the effect, drawn in, crushed when the effect is gone after 8 s
-200: expect objects VacuumBombSeed = 1
-270: expect objects VacuumBombEffect = 1
-270: expect v1 disabled HELD
-270: expect v1 status LIFTED_INTO_AIR
-450: expect v1 alive
+# the Vacuum Imploder: the seed, the effect, drawn in, crushed when the effect is gone after 8 s. (2026-11-02: since 10-31
+# a building uses its power without waiting 3 s to turn, as the original's: the seed is there at logic frames 18-78, the
+# effect 78-198)
+100: expect objects VacuumBombSeed = 1
+200: expect objects VacuumBombEffect = 1
+200: expect v1 disabled HELD
+200: expect v1 status LIFTED_INTO_AIR
+330: expect v1 alive
 520: expect objects VacuumBombEffect = 0
 530: expect v1 dead
 530: expect v2 dead

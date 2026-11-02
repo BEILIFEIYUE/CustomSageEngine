@@ -30,7 +30,8 @@ faction: Soviet Allies
 900: cy build SovietPowerPlant
 902: cy place pp1 SovietPowerPlant at 1215 1934 facing 0
 905: cy build SovietBarracks
-907: cy place bk SovietBarracks at 1215 1634 facing 0
+# (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
+907: cy place bk SovietBarracks at 1295 1704 facing 0
 1000: expect pp1 status UNDER_CONSTRUCTION
 1220: expect pp1 nostatus UNDER_CONSTRUCTION
 1220: cy build SovietRefinery
@@ -49,13 +50,15 @@ faction: Soviet Allies
 2740: expect ppa nostatus UNDER_CONSTRUCTION
 2740: wf produce SovietAntiVehicleVehicleTech1 6
 2740: cy build SovietAirfield
-2742: cy place af SovietAirfield at 1215 2234 facing 0
+# (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
+2742: cy place af SovietAirfield at 1235 2214 facing 0
 2750: cy build SovietTechStructure
 2752: cy place lab SovietTechStructure at 1665 1934 facing 0
 3650: af produce SovietAntiGroundAircraft 2
 4560: expect lab nostatus UNDER_CONSTRUCTION
 4560: cy build SovietSuperWeaponAdvanced
-4562: cy place vb SovietSuperWeaponAdvanced at 1215 2534 facing 0
+# (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
+4562: cy place vb SovietSuperWeaponAdvanced at 1295 2454 facing 0
 5470: expect vb nostatus UNDER_CONSTRUCTION
 5470: expect power enough
 5470: expect objects SovietAntiVehicleVehicleTech1 = 6

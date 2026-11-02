@@ -28,8 +28,12 @@ every 60: report v4 bk h1 h2 h3
 # together and one more of them takes another's blast on the way (about 100 each against its 1000: nine are 990).
 # (R11.2 (6)) Not so: a blast reaches only what its weapon can target (the warhead: on land, on the water, buildings; not
 # projectiles), so all ten come down and the barracks (1000) is destroyed
-122: expect objects SovietAntiStructureVehicleMIRVProjectile = 0
-122: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
-230: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 0
-230: expect bk gone
-235: quit
+# (2026-11-02: since 10-29 the rocket starts slowly (the Bezier projectiles' Acceleration, as the original's test4 V4): it
+# goes off at about logic frame 92, the small ones are down by 134)
+190: expect objects SovietAntiStructureVehicleMIRVProjectile = 0
+190: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
+280: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 0
+# (2026-11-02: since 10-29 the rocket goes off nearer the V4 (its apex on the accelerating curve, logic frame 92 at
+# y 1661) and the ten come down spread over about 100 round the barracks, all of them: 865 of its 1000)
+280: expect bk health < 200
+290: quit

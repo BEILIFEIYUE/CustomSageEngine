@@ -3668,7 +3668,37 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : !where ? "no place" :
 				                  cq->place(what, at, angle, &placed);
 				if (why)
+				{
 					scn("t=%u line %d: %s cannot place %s: %s", t, c.line, w[0].c_str(), w[3].c_str(), why);
+					// (2026-11-02) for fixing a scenario: the nearest place where it may stand, facing the same, on a
+					// 10-unit lattice within 600 (only a log)
+					if (cq && what && where)
+					{
+						Real best = 1e30f;
+						Coord3D bestAt = at;
+						for (Int dy = -60; dy <= 60; ++dy)
+							for (Int dx = -60; dx <= 60; ++dx)
+							{
+								const Real d2 = (Real)(dx * dx + dy * dy);
+								if (d2 >= best || d2 > 3600)
+									continue;
+								Coord3D p = at;
+								p.x += 10.0f * dx;
+								p.y += 10.0f * dy;
+								p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+								if (!cq->whyNotHere(what, p, angle))
+								{
+									best = d2;
+									bestAt = p;
+								}
+							}
+						if (best < 1e29f)
+							scn("t=%u line %d: the nearest place for %s: at %.0f %.0f (%.0f away)", t, c.line, w[3].c_str(),
+							    bestAt.x, bestAt.y, 10.0f * sqrtf(best));
+						else
+							scn("t=%u line %d: no place for %s within 600", t, c.line, w[3].c_str());
+					}
+				}
 				else
 				{
 					g_scn.units[w[2]] = placed->getID();

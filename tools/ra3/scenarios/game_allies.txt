@@ -52,7 +52,8 @@ faction: Allies Soviet
 4700: af produce AlliedAntiGroundAircraft 2
 5605: cy place ts AlliedTechStructure at 1665 1934 facing 0
 5700: cy build AlliedSuperWeaponAdvanced
-6605: cy place pc AlliedSuperWeaponAdvanced at 1215 2534 facing 0
+# (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
+6605: cy place pc AlliedSuperWeaponAdvanced at 1245 2534 facing 0
 6700: expect pc nostatus UNDER_CONSTRUCTION
 6700: expect power enough
 6700: expect objects AlliedAntiVehicleVehicleTech1 = 6

@@ -46,8 +46,9 @@ faction: Soviet Allies
 64: expect pb status MASKED
 67: expect pb nostatus MASKED
 67: expect pb height > 300
-110: expect b1 gone
-110: expect b2 dead
+# (2026-11-02: two frames later than before: the bomb comes down at logic frame 55-56 since round 14's weapon timing)
+116: expect b1 gone
+116: expect b2 dead
 # Natasha's bomber: in after 3.5 s; the tank (gone from where she pointed) dead
 124: expect nb status MASKED
 127: expect nb nostatus MASKED

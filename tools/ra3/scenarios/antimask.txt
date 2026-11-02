@@ -19,6 +19,8 @@
 10: g attack pp2
 300: measure n report
 300: measure g report
-301: expect pp health = 1000
+# (2026-11-02: since 10-29 her attack on a building points the bombers at it (her laser designator's SpecialPowerNugget,
+# as in the original's test4): the power plant is bombed, not shot)
+301: expect pp dead
 301: expect pp2 health < 1000
 305: quit

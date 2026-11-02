@@ -41,7 +41,8 @@ faction: Allies Soviet
 10: cv upgrade RA3_Upgrade_AlliedHighTechnology
 12: expect cv modifier RECHARGE_TIME = 0.75
 20: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle et
-150: expect et disabled EMP
+# (2026-11-02: the cruise missile starts slowly since 10-29, the Bezier projectiles' Acceleration: down at about logic frame 89)
+190: expect et disabled EMP
 1300: expect cv notready RA3_SpecialPower_TriggerEMPCruiseMissle
 1460: expect cv ready RA3_SpecialPower_TriggerEMPCruiseMissle
 1470: quit

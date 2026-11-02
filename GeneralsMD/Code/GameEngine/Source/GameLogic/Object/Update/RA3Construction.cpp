@@ -312,6 +312,18 @@ void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real t
 			g.getRA3Shape(i, pos, angle, one, at);
 			addShape(one.getGeomType(), one.getMajorRadius(), one.getMinorRadius(), at, angle, tx, out);
 		}
+	// (2026-11-02) a footprint smaller than a cell can miss every cell's centre (a wall piece, 30 apart along a line
+	// that is not along the grid: every other one had no cell and could not be put down, walls had half their pieces):
+	// it takes the cell its centre is in. The original's answer for such a footprint is not known (round 12 had no
+	// sample with one). GGC_RA3_BUILDCELL_OLD=1: no cells, as before
+	static const bool cellOld = getenv("GGC_RA3_BUILDCELL_OLD") && getenv("GGC_RA3_BUILDCELL_OLD")[0] == '1';
+	if (out.empty() && !cellOld)
+	{
+		Real qx, qy;
+		toGrid(pos.x, pos.y, tx, qx, qy);
+		out.push_back(std::make_pair((Int)floorf(qx * INV_CELL), (Int)floorf(qy * INV_CELL)));
+		return;
+	}
 	std::sort(out.begin(), out.end());
 	out.erase(std::unique(out.begin(), out.end()), out.end());
 }

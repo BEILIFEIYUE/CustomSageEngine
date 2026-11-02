@@ -1,7 +1,8 @@
 # Mining (R6.1): an ore mine (OreNodeBehavior + QueueDockBehavior) as the engine's supply warehouse, a refinery (its
 # QueueDockBehavior) as its supply centre, a miner (OreMinerBehavior) as its supply truck. A refinery gives a free miner
 # when it is up (SpawnBehavior, out of its QueueProductionExitUpdate); the miner goes to the nearest mine by itself, is
-# at it for the mine's four times (3.5 + 2 + 3.5 + 2 s), takes DeliveryAmount (250) of MaximumGatheredValue (30000: 120
+# at it while the claw drops its load (DeliveryTime 2 s; the claw's other three times, 3.5 + 2 + 3.5 s, go on while the
+# miner is away: it waits only for what is left of them), takes DeliveryAmount (250) of MaximumGatheredValue (30000: 120
 # trips), unloads at the refinery for its DeliveryTime (2 s). An empty mine stays and gives DeliveryAmountWhenEmpty (60)
 # a trip. No mining while a status forbids it (ObjectStatusValidation: the Japanese miner's gun is out), back to work
 # when it is put away. Each side's own miner: Soviet and Allied for the local player, Japanese for the enemy.
@@ -27,23 +28,27 @@
 30: expect m3 distance jr < 120
 30: expect m1 moving
 every 60: report m1 m2 m3
-# at the mine: 12 s, still, loading
-400: expect m1 still
-400: expect m1 cargo = 0
-400: expect m1 distance nw < 80
+# (2026-11-02: the times below are the miner of 10-29: on the turntable the claw drops the load it already holds
+# (DeliveryTime 2 s) and fetches the next while the miner is away, the miner waits only for what is left of that; no
+# crawl before it stops. A Soviet miner's trip is about 215 logic frames now: loaded at 110, 325, 540, ..., unloaded at
+# 215, 430, 645, ...; the Allied one (its refinery on a slope here) a little longer, by the rules version too)
+# at the mine: on the turntable, still, loading
+190: expect m1 still
+190: expect m1 cargo = 0
+190: expect m1 distance nw < 80
 # loaded: 250 a trip, one trip less in the mine
-600: expect m1 cargo = 250
-600: expect nw ore = 119
-600: expect m3 cargo = 250
-600: expect nj ore = 119
-600: expect m1 moving
-750: expect m2 cargo = 250
-750: expect ne ore = 119
+300: expect m1 cargo = 250
+300: expect nw ore = 119
+300: expect m3 cargo = 250
+300: expect nj ore = 119
+300: expect m1 moving
+400: expect m2 cargo = 250
+400: expect ne ore = 119
 # unloaded at the refinery: the money
-900: expect money = 250
-900: expect money enemy = 250
-900: expect m1 cargo = 0
-1050: expect money = 500
+500: expect money = 250
+500: expect money enemy = 250
+500: expect m1 cargo = 0
+700: expect money = 500
 # the west mine is empty: 60 a trip from now on, and it stays empty
 1000: nw ore 0
 # the Japanese miner gets its gun out on its way back to the mine: it stops; puts it away: goes on
@@ -55,11 +60,13 @@ every 60: report m1 m2 m3
 1150: m3 ability RA3_SpecialPower_ToggleDeployWeapon
 1260: expect m3 mining
 1260: expect m3 moving
-# (a trip later than it would have been: the gun cost it 250 frames)
-1500: expect nj ore = 119
-1500: expect m1 cargo = 60
-1500: expect nw ore = 0
-1850: expect money = 560
+# (a trip later than it would have been: the gun cost it 250 frames; without it its third load would be at logic 540,
+# with it 665)
+1240: expect nj ore = 118
+1200: expect m1 cargo = 60
+1200: expect nw ore = 0
+1200: expect money = 1000
+1850: expect money = 1370
 1850: expect nw ore = 0
-1850: expect nj ore = 118
+1850: expect nj ore = 116
 2100: quit
