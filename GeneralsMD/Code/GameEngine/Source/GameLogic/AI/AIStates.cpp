@@ -1166,6 +1166,14 @@ Bool outOfWeaponRangeObject( State *thisState, void* userData )
 		{
 			viewBlocked = TheAI->pathfinder()->isAttackViewBlockedByObstacle(obj, *obj->getPosition(), victim, *victim->getPosition());
 		}
+		// OpenCNC (Red Alert 3): GGC_RA3_ATTACK_DEBUG=<template>: why the target counts as out of range (only a log)
+		static const char *watched = getenv("GGC_RA3_ATTACK_DEBUG");
+		if (watched && obj->getTemplate()->getName() == watched && !weapon->hasLeechRange() &&
+		    (viewBlocked || !weapon->isWithinAttackRange(obj, victim)))
+			fprintf(stderr, "[ra3attack] frame %u %s %u: out of range of %u %s (%s; %.1f apart)\n", TheGameLogic->getFrame(), watched,
+			        (unsigned)obj->getID(), (unsigned)victim->getID(), victim->getTemplate()->getName().str(),
+			        viewBlocked ? "the view blocked" : "beyond its range",
+			        sqrtf(ThePartitionManager->getDistanceSquared(obj, victim, FROM_BOUNDINGSPHERE_2D)));
 		// A weapon with leech range temporarily has unlimited range and is locked onto its target.
 		if (!weapon->hasLeechRange() && viewBlocked)
 		{
@@ -2526,8 +2534,16 @@ Bool AIAttackApproachTargetState::computePath()
 		return true;
 	}
 
+	// OpenCNC (2026-11-02): "found again" only after this state's own first path (onEnter clears m_prevVictimPos; the
+	// first request sets it). A path left from an earlier order (the AI's move to where a transport lets them out) was
+	// taken for it, and against an IMMOBILE target no path was ever asked: the approach "arrived" at the old path's end,
+	// the aim found the target out of range, the pursuit gave up, the approach again, every frame (aitransport: the
+	// conscripts let out by an Allied refinery stood still for 500 frames). GGC_RA3_APPROACH_FIRST_OLD=1: as before
+	static const Bool firstOld = getenv("GGC_RA3_APPROACH_FIRST_OLD") && getenv("GGC_RA3_APPROACH_FIRST_OLD")[0] == '1';
+	const Bool firstPath = !firstOld && m_prevVictimPos.x == 0.0f && m_prevVictimPos.y == 0.0f && m_prevVictimPos.z == 0.0f;
+
 	// if we have a goal object, move to it, otherwise move to goal position
-	if (getMachineGoalObject() && ra3Repath && !forceRepath)
+	if (getMachineGoalObject() && ra3Repath && !forceRepath && !firstPath)
 	{
 		const Object *victim = getMachineGoalObject();
 		const Coord3D *at = victim->getPosition(), *from = getMachineOwner()->getPosition();
