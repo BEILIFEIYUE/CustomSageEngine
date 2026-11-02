@@ -3932,6 +3932,7 @@ void GameLogic::update()
 
 	// Update the Recorder
 	{
+		PerfStats::SubScope perfRec(PerfStats::SUB_RECORDER);	// (2026-11-02, -perfReport: inside "commands")
 		TheRecorder->UPDATE();
 	}
 

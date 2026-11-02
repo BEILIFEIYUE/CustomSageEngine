@@ -168,7 +168,7 @@ const char *const s_sectionNames[SECTION_COUNT] =
 };
 
 const char *const s_subNames[SUB_COUNT] = { "contacts", "collide", "terrain", "commands", "destroy", "stores", "ra3game",
-	"steering", "navmesh" };
+	"steering", "navmesh", "recorder" };
 
 double ms(Int64 ticks)
 {

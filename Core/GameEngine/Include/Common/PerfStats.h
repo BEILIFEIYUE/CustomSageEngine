@@ -100,6 +100,7 @@ namespace PerfStats
 		SUB_RA3GAME,	///< RA3Game, TestSkirmish, DebugMode::watch
 		SUB_STEERING,	///< the new pathfinding's steering pass
 		SUB_NAVMESH,	///< the navmesh built
+		SUB_RECORDER,	///< (2026-11-02) the recorder alone (in "commands": the replay written, flushed)
 		SUB_COUNT
 	};
 	void addSub(SubSection sub, Int64 ticks);
