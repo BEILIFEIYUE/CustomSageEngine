@@ -4826,9 +4826,17 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("SpiderHoleUpdate"))
 		{
-			// (R5.10) the tank buster's hole: its IN_SPIDER_HOLE armor set while it is dug in (RA3SpiderHoleUpdate); its scan
-			// for the vehicles on top of it: not yet
-			behaviors += "  Behavior = RA3SpiderHoleUpdate ModuleTag_RA3SpiderHole\n  End\n";
+			// (R5.10) the tank buster's hole: its IN_SPIDER_HOLE armor set while it is dug in (RA3SpiderHoleUpdate); (IDA round
+			// 16, 16.1.5: 458EE0) its scan for the vehicles on top of it: Radius, ScanFrequency, ObjectFilter
+			behaviors += "  Behavior = RA3SpiderHoleUpdate ModuleTag_RA3SpiderHole\n";
+			if (m.getFloat("Radius") > 0)
+				behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+			if (m.getFloat("ScanFrequency") > 0)
+				behaviors += "    ScanFrequency = " + num(roundf(m.getFloat("ScanFrequency") * 1000)) + "\n";
+			const TokenObject sf = m.object("ObjectFilter");
+			if (sf.valid())
+				behaviors += "    Filter = " + objectFilter(sf) + "\n";
+			behaviors += "  End\n";
 		}
 		else if (m.isType("SecondaryDamageTracker"))
 		{

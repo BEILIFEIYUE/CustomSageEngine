@@ -22,9 +22,32 @@
 
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+
+//-------------------------------------------------------------------------------------------------
+static void parseFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SpiderHoleUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Radius", INI::parseReal, nullptr, offsetof(RA3SpiderHoleUpdateModuleData, m_radius) },
+		{ "ScanFrequency", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpiderHoleUpdateModuleData, m_scanFrames) },
+		{ "Filter", parseFilter, nullptr, offsetof(RA3SpiderHoleUpdateModuleData, m_filter) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
 
 //-------------------------------------------------------------------------------------------------
 RA3SpiderHoleUpdate::RA3SpiderHoleUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
@@ -38,11 +61,15 @@ RA3SpiderHoleUpdate::~RA3SpiderHoleUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Its armor set as it goes into the hole and out of it */
+/** Its armor set as it goes into the hole and out of it; (IDA round 16) dug in: no collisions, no targets of its own,
+	* the scan for vehicles on top of it (the header) */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SpiderHoleUpdate::update()
 {
+	static const Bool scanOld = getenv("GGC_RA3_SPIDERSCAN_OLD") && getenv("GGC_RA3_SPIDERSCAN_OLD")[0] == '1';
+	const RA3SpiderHoleUpdateModuleData *d = getRA3SpiderHoleUpdateModuleData();
 	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool inHole = !obj->isEffectivelyDead() && RA3WeaponStatuses::isOn(obj, "IN_SPIDER_HOLE");
 	if (inHole != m_inHole)
 	{
@@ -51,6 +78,51 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 			obj->setArmorSetFlag(ARMORSET_IN_SPIDER_HOLE);
 		else
 			obj->clearArmorSetFlag(ARMORSET_IN_SPIDER_HOLE);
+		if (!scanOld)
+		{
+			// (7D7300 / 758A50) dug in: intangible, no targets of its own; out: as before (and its own paralysis gone)
+			if (inHole)
+				obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
+			else
+			{
+				obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
+				if (m_paralyzed)
+				{
+					m_paralyzed = FALSE;
+					obj->clearDisabled(DISABLED_PARALYZED);
+					RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
+				}
+			}
+			RA3WeaponStatuses::set(obj, "NO_AUTO_ACQUIRE", inHole);
+			m_nextScan = now;	// (7D7400: a scan at once)
+		}
+	}
+	if (scanOld || !inHole)
+		return UPDATE_SLEEP_NONE;
+	if (AIUpdateInterface *ai = obj->getAI())
+		ai->ra3NoAutoAcquireFor(2);
+	if (now >= m_nextScan && d->m_radius > 0.0f)
+	{
+		m_nextScan = now + (d->m_scanFrames > 0 ? d->m_scanFrames : 1);
+		Bool found = FALSE;
+		// (the data's Radius is 5: a vehicle on top of it, its own size counted: from the bounding circles)
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_BOUNDINGSPHERE_2D, nullptr);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o && !found; o = iter->next())
+			if (o != obj && !o->isEffectivelyDead() && (!d->m_filter.isSet() || d->m_filter.matches(o, obj)))
+				found = TRUE;
+		if (found && !m_paralyzed)
+		{
+			m_paralyzed = TRUE;
+			obj->setDisabledUntil(DISABLED_PARALYZED, FOREVER);
+			RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", TRUE);
+		}
+		else if (!found && m_paralyzed)
+		{
+			m_paralyzed = FALSE;
+			obj->clearDisabled(DISABLED_PARALYZED);
+			RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
+		}
 	}
 	return UPDATE_SLEEP_NONE;
 }
@@ -65,15 +137,21 @@ void RA3SpiderHoleUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: whether it is in the hole */
+	* 1: Initial version: whether it is in the hole
+	* 2: (IDA round 16) the next scan, whether its scan paralyzed it */
 //-------------------------------------------------------------------------------------------------
 void RA3SpiderHoleUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferBool( &m_inHole );
+	if (version >= 2)
+	{
+		xfer->xferUnsignedInt( &m_nextScan );
+		xfer->xferBool( &m_paralyzed );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

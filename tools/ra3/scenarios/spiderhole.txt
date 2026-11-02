@@ -31,4 +31,14 @@ every 30: report tb1 tb2 g1 g2
 155: g1 attack tb1
 185: g1 stop
 190: expect tb1 health = 94
-195: quit
+# (IDA round 16, 16.1.5) dug in again: a vehicle on top of it paralyzes it (its scan: Radius, ScanFrequency, the
+# filter), IGNORE_AI_COMMAND; the vehicle gone, free again within a scan
+200: tb1 ability RA3_SpecialPower_ToggleSpiderHole
+230: expect tb1 status IN_SPIDER_HOLE
+230: expect tb1 nostatus IGNORE_AI_COMMAND
+235: g1 move near tb1 0 0
+360: expect tb1 status IGNORE_AI_COMMAND
+365: g1 move near tb1 250 0
+470: expect tb1 nostatus IGNORE_AI_COMMAND
+470: expect tb1 status IN_SPIDER_HOLE
+475: quit

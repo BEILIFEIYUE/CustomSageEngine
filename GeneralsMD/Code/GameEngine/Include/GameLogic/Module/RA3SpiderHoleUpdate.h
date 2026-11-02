@@ -19,22 +19,34 @@
 // ---------------------------------------------------------------------------
 // RA3SpiderHoleUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's SpiderHoleUpdate, the tank buster's hole. While
 // the object is dug in (Red Alert 3's status IN_SPIDER_HOLE, from its toggle) it has the IN_SPIDER_HOLE armor set
-// (JapanAntiVehicleInfantryArmor_SpiderHole: 5% from cannons, rockets...). Not yet: what its scan for the vehicles
-// on top of it (Radius, ScanFrequency, ObjectFilter) is for.
+// (JapanAntiVehicleInfantryArmor_SpiderHole: 5% from cannons, rockets...).
+// (IDA round 16, 16.1.5: 7D7300, 7CEFF0, 758A50) While dug in it does not collide and takes no targets by itself, and
+// it scans at once and then every ScanFrequency for what Filter takes within Radius of it (a vehicle on top of it): one
+// there, it is paralyzed (DISABLED_PARALYZED, the original's USER_PARALYZED) and IGNORE_AI_COMMAND; none, both off. Out
+// of the hole: colliding and taking targets again (the paralysis it set taken off too). GGC_RA3_SPIDERSCAN_OLD=1: the
+// armor set only, as before.
 //
 //   Behavior = RA3SpiderHoleUpdate ModuleTag_RA3SpiderHole
+//     Radius = 15
+//     ScanFrequency = 500
+//     Filter = ANY +VEHICLE
 //   End
 // ---------------------------------------------------------------------------
 
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 //-------------------------------------------------------------------------------------------------
 class RA3SpiderHoleUpdateModuleData : public UpdateModuleData
 {
 public:
-	static void buildFieldParse(MultiIniFieldParse &p) { UpdateModuleData::buildFieldParse(p); }
+	Real m_radius = 0.0f;
+	UnsignedInt m_scanFrames = 0;
+	WeaponObjectFilter m_filter;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -52,4 +64,6 @@ public:
 
 private:
 	Bool m_inHole = FALSE;
+	UnsignedInt m_nextScan = 0;			///< (IDA round 16) the frame of the next scan
+	Bool m_paralyzed = FALSE;				///< (IDA round 16) paralyzed by its scan
 };
