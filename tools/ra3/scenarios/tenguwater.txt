@@ -1,0 +1,23 @@
+# The Mecha Tengu on water (2026-11-01, the new pathfinding survey): its water locomotor
+# (JapanAntiInfantryVehicle_WaterLocomotor: SURFACE_RELATIVE_HEIGHT 0.1 over WATER DEEP_WATER, TWO_LEGS) walks on the
+# sea's surface. Before, its height was measured from the sea's floor: "airborne", no motive force; one that landed on
+# the sea (back from its jet form) drifted on with what speed it had and stopped for good (GGC_RA3_SURFACEREL_OLD=1).
+# One spawned in the sea walks on its floor with the land locomotor (as before): this one flies out as a jet and lands.
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay west of the first start position, as transform.txt); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn tw me JapanAntiInfantryVehicle near start -420 -340 facing 0
+0: tw stance HOLD_FIRE
+3: all stop
+10: tw ability RA3_SpecialPower_JAIV_Transform
+40: tw move near start -1100 400
+250: report tw
+250: tw ability RA3_SpecialPower_JAIV_Transform
+330: report tw
+330: expect tw grounded
+330: measure tw
+335: tw move near tw 0 300
+480: report tw
+480: expect tw moved > 200
+490: quit

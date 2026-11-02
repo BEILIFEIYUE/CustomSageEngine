@@ -393,6 +393,7 @@ LocomotorTemplate::LocomotorTemplate()
 	m_seaLevelZSpeed = 0.0f;
 	m_resubmergeDelay = 0;
 	m_ra3WaterSurfaceOffset = 0.0f;
+	m_ra3StandsOnWater = FALSE;
 	m_ra3SmoothZ = FALSE;
 	m_takeOffAndLandingSpeed = 0.0f;
 	m_takeOffAndLandingEasing = 0.0f;
@@ -605,6 +606,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "ResubmergeDelay",		INI::parseDurationUnsignedInt, nullptr, offsetof(LocomotorTemplate, m_resubmergeDelay) },
 		{ "RA3WaterSurfaceOffset",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3WaterSurfaceOffset) },
 		{ "RA3SmoothZ",		INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3SmoothZ) },
+		{ "RA3StandsOnWater",		INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3StandsOnWater) },
 		{ "TakeOffAndLandingSpeed",		INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingSpeed) },
 		{ "TakeOffAndLandingEasing",		INI::parsePercentToReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingEasing) },
 		{ "RA3ActiveStatus",		INI::parseAsciiStringVector, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveStatus) },
@@ -1234,6 +1236,17 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	Real seaZ;
 	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
 		heightAboveSurface = pos.z - seaZ;
+	// (2026-11-01, the new pathfinding survey) the Mecha Tengu on water (JapanAntiInfantryVehicle_WaterLocomotor:
+	// SURFACE_RELATIVE_HEIGHT 0.1 over WATER, no AIR: RA3StandsOnWater) stands on the water: measured from the sea's
+	// floor it was "airborne", got no motive force and drifted (the survey's map_mp_2_feasel1: 30 seconds of drift, then
+	// for good where it stopped). GGC_RA3_SURFACEREL_OLD=1: from the floor, as before
+	else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
+	{
+		static const Bool surfaceRelOld = getenv("GGC_RA3_SURFACEREL_OLD") && getenv("GGC_RA3_SURFACEREL_OLD")[0] == '1';
+		Real waterZ, floorZ;
+		if (!surfaceRelOld && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &floorZ))
+			heightAboveSurface = pos.z - waterZ;
+	}
 
 	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
 	{
@@ -1291,10 +1304,10 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	// (R11.5 (6), a test aid) GGC_RA3_LOCOLOG=<object id>: where it is and how fast each frame (reads only)
 	static const Int locoLog = getenv("GGC_RA3_LOCOLOG") ? atoi(getenv("GGC_RA3_LOCOLOG")) : 0;
 	if (locoLog && (Int)obj->getID() == locoLog)
-		fprintf(stderr, "[ra3loco] frame %u at %.2f %.2f facing %.4f vel %.3f %.3f fwd %.3f want %.3f dist %.1f braking %d/%d\n",
+		fprintf(stderr, "[ra3loco] frame %u at %.2f %.2f facing %.4f vel %.3f %.3f fwd %.3f want %.3f dist %.1f braking %d/%d air %d h %.2f start %d\n",
 			TheGameLogic->getFrame(), obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(),
 			physics->getVelocity()->x, physics->getVelocity()->y, physics->getForwardSpeed2D(), desiredSpeed, onPathDistToGoal,
-			(int)wasBraking, (int)getFlag(IS_BRAKING));
+			(int)wasBraking, (int)getFlag(IS_BRAKING), (int)treatAsAirborne, heightAboveSurface, (int)m_ra3StartTurn);
 
 	physics->setTurning(TURN_NONE);
 	// OpenCNC (Red Alert 3, R11.3): sent by the reverse move order (AIUpdateInterface::isRA3ReverseMove), one that can

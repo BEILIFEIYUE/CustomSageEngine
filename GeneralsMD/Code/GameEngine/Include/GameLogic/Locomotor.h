@@ -224,6 +224,7 @@ private:
 	Real											m_seaLevelZSpeed;				///< OpenCNC (Red Alert 3's SEA_LEVEL_SMOOTH_Z): how fast it goes up or down to its height on the sea, per frame (0: at once)
 	UnsignedInt								m_resubmergeDelay;			///< OpenCNC (Red Alert 3): frames after its last shot it keeps its ATTACKING locomotor set (a submarine stays up)
 	Real											m_ra3WaterSurfaceOffset;	///< OpenCNC (Red Alert 3's WaterSurfaceHeightOffset, R11.2 (6)): where the sea's surface counts as, from the water's height (the Akula attacking: 9 under it)
+	Bool											m_ra3StandsOnWater;	///< OpenCNC (2026-11-01): Red Alert 3's SURFACE_RELATIVE_HEIGHT on water without AIR (the Mecha Tengu's water locomotor): it stands on the water's surface, not over the sea's floor
 	Bool											m_ra3SmoothZ;				///< OpenCNC (Red Alert 3's SEA_LEVEL_SMOOTH_Z, R11.2 (6)): it sets its object's SUBMERGED / SURFACED (the submarines)
 	Real											m_takeOffAndLandingSpeed;	///< OpenCNC (Red Alert 3's EasingTakeOffAndLanding, the Japanese transformers): up to its height or down to the ground at most this fast, per frame, whatever its lift (0: not so)
 	Real											m_takeOffAndLandingEasing;	///< OpenCNC (Red Alert 3's EasingPercentage): slower near the end; the more, the slower (0: at full speed)

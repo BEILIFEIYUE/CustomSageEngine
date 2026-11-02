@@ -139,6 +139,10 @@ inline Bool wingsGoVerticalOnPad(const Object *obj) { return sage(obj); }
 /// a SEA_LEVEL locomotor keeps to the sea's surface (with its preferred height: the submarines under it)
 inline Bool seaLevelLocomotors(const Object *obj) { return sage(obj); }
 
+/// (2026-11-01, the new pathfinding survey) a SURFACE_RELATIVE_HEIGHT locomotor that does not fly (the Mecha Tengu's
+/// on water) is on the ground at its height above the water, not airborne over the sea's floor
+inline Bool surfaceRelativeOverWater(const Object *obj) { return sage(obj); }
+
 /// (R5.12, R10.14) a unit that goes on water shows whether it is over it (MODELCONDITION_OVER_WATER), as hover
 /// locomotors do
 inline Bool showsOverWater(const Object *obj) { return sage(obj); }

@@ -2656,6 +2656,11 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		s += "  Braking = " + num(brake) + "\n";
 	s += "  MinTurnSpeed = " + num(speed * f("MinTurnSpeed")) + "\n";
 	s += std::string("  ZAxisBehavior = ") + engineZ + "\n";
+	// (2026-11-01) SURFACE_RELATIVE_HEIGHT on water without AIR (the Mecha Tengu's water locomotor): it stands on the
+	// water's surface (Locomotor::locoUpdate_moveTowardsPosition: its height from there, not the sea's floor)
+	if (!air && zName && !strcmp(zName, "SURFACE_RELATIVE_HEIGHT") && ((surfaces >> enumValue(LocomotorSurfaceNames, "WATER") & 1)
+		|| (surfaces >> enumValue(LocomotorSurfaceNames, "DEEP_WATER") & 1)))
+		s += "  RA3StandsOnWater = Yes\n";
 	// on the sea: the height under (the submarines) or over the water's surface (Locomotor::getSeaLevelZ)
 	if (seaLevel && f("PreferredHeight") != 0)
 		s += "  PreferredHeight = " + num(f("PreferredHeight")) + "\n";
