@@ -34,6 +34,7 @@
 #include "Common/BuildAssistant.h"
 #include "Common/CRCDebug.h"
 #include "Common/GameState.h"
+#include "Common/OpenCNCRules.h"
 #include "Common/Player.h"
 #include "Common/Radar.h"
 #include "Common/ThingFactory.h"
@@ -174,6 +175,16 @@ ProductionEntry::ProductionEntry()
 	m_productionQuantityProduced = 0;
 	m_productionQuantityTotal = 0;
 	m_ra3OnHold = FALSE;
+	m_ra3PaysAsBuilt = FALSE;
+	m_ra3Cost = 0;
+	m_ra3Paid = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool ProductionUpdate::ra3PaysAsBuilt( const Object *factory )
+{
+	static const Bool payOld = getenv( "GGC_RA3_PAY_OLD" ) && getenv( "GGC_RA3_PAY_OLD" )[0] == '1';
+	return !payOld && factory && OpenCNCRules::ruleSetOf( factory ) == OpenCNCRules::RULESET_RA3;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -419,10 +430,18 @@ Bool ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Productio
 	// take the cost for the build away from the player
 	Player *player = getObject()->getControllingPlayer();
 	Money *money = player->getMoney();
-	money->withdraw( unitType->calcCostToBuild( player ) );
+	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5: 723F50): queued, a unit's price is only noted; it is paid for step by
+	// step as it is made (update)
+	const Bool paysAsBuilt = ra3PaysAsBuilt( getObject() );
+	const Int cost = unitType->calcCostToBuild( player );
+	if( !paysAsBuilt )
+		money->withdraw( cost );
 
 	// allocate a new production entry
 	ProductionEntry *production = newInstance(ProductionEntry);
+	production->m_ra3PaysAsBuilt = paysAsBuilt;
+	production->m_ra3Cost = cost;
+	production->m_ra3Paid = paysAsBuilt ? 0 : cost;
 
 	// Check to see if there is a quantity modifier entry. What this means is if we are building a particular unit
 	// and it has a modifier, we build that number of objects instead of just one. A good example is the Chinese
@@ -692,15 +711,38 @@ UpdateSleepTime ProductionUpdate::update()
 	if( production->m_ra3OnHold )
 		return UPDATE_SLEEP_NONE;
 
-	// increase the frames we've been under production for
-	production->m_framesUnderConstruction++;
-
 	// how many total logic frames does it take to produce this unit
 	Int totalProductionFrames;
 	if( production->m_type == PRODUCTION_UNIT )
 		totalProductionFrames = production->m_objectToProduce->calcTimeToBuild( player );
 	else
 		totalProductionFrames = production->m_upgradeToResearch->calcTimeToBuild( player );
+
+	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5: 70F440): a unit paid for as it is made pays, for each step, what its
+	// progress then comes to (the price times the progress, rounded up, never more than the price) less what is paid;
+	// short of that, the step is not made (nothing is paid in part: it waits)
+	if( production->m_type == PRODUCTION_UNIT && production->m_ra3PaysAsBuilt && production->m_ra3Paid < production->m_ra3Cost )
+	{
+		Real next = totalProductionFrames > 0
+			? INT_TO_REAL( production->m_framesUnderConstruction + 1 ) / INT_TO_REAL( totalProductionFrames ) * 100.0f : 100.0f;
+		if( next > 100.0f )
+			next = 100.0f;
+		Int due = (Int)ceilf( INT_TO_REAL( production->m_ra3Cost ) * next / 100.0f );
+		if( due > production->m_ra3Cost )
+			due = production->m_ra3Cost;
+		const Int step = due - production->m_ra3Paid;
+		if( step > 0 )
+		{
+			Money *money = player->getMoney();
+			if( money->countMoney() < (UnsignedInt)step )
+				return UPDATE_SLEEP_NONE;
+			money->withdraw( step, FALSE );
+			production->m_ra3Paid += step;
+		}
+	}
+
+	// increase the frames we've been under production for
+	production->m_framesUnderConstruction++;
 
 	// figure out our percent complete
 	production->m_percentComplete = INT_TO_REAL( production->m_framesUnderConstruction ) /
@@ -1146,8 +1188,15 @@ Bool ProductionUpdate::cancelUnitCreate( ProductionEntry *production )
 #endif
 
 	// give the player the cost of the object back
+	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5: 7993D0): what was paid for one paid for as it is made
 	Money *money = player->getMoney();
-	money->deposit( production->m_objectToProduce->calcCostToBuild( player ), TRUE, FALSE );
+	if( production->m_ra3PaysAsBuilt )
+	{
+		if( production->m_ra3Paid > 0 )
+			money->deposit( production->m_ra3Paid, TRUE, FALSE );
+	}
+	else
+		money->deposit( production->m_objectToProduce->calcCostToBuild( player ), TRUE, FALSE );
 
 	// OpenCNC (Red Alert 3, R6.9 (3)): the announcer: cancelled
 	if( TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
@@ -1334,13 +1383,14 @@ void ProductionUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
-	* 2: OpenCNC (Red Alert 3 mode only, R6.10 (3)): whether each is on hold */
+	* 2: OpenCNC (Red Alert 3 mode only, R6.10 (3)): whether each is on hold
+	* 3: OpenCNC (Red Alert 3 mode only, IDA round 15): paid for as it is made, its price, what is paid */
 // ------------------------------------------------------------------------------------------------
 void ProductionUpdate::xfer( Xfer *xfer )
 {
 
 	// version (OpenCNC (Red Alert 3, R6.10 (3)): 2 in Red Alert 3 mode, whether each is on hold)
-	XferVersion currentVersion = TheGlobalData->m_ra3Only ? 2 : 1;
+	XferVersion currentVersion = TheGlobalData->m_ra3Only ? 3 : 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1394,6 +1444,14 @@ void ProductionUpdate::xfer( Xfer *xfer )
 			// (OpenCNC (Red Alert 3, R6.10 (3)): on hold)
 			if( version >= 2 )
 				xfer->xferBool( &production->m_ra3OnHold );
+
+			// (OpenCNC (Red Alert 3, IDA round 15)): paid for as it is made; before: all paid when queued)
+			if( version >= 3 )
+			{
+				xfer->xferBool( &production->m_ra3PaysAsBuilt );
+				xfer->xferInt( &production->m_ra3Cost );
+				xfer->xferInt( &production->m_ra3Paid );
+			}
 
 		}
 
@@ -1487,6 +1545,14 @@ void ProductionUpdate::xfer( Xfer *xfer )
 			// (OpenCNC (Red Alert 3, R6.10 (3)): on hold)
 			if( version >= 2 )
 				xfer->xferBool( &production->m_ra3OnHold );
+
+			// (OpenCNC (Red Alert 3, IDA round 15)): paid for as it is made; before: all paid when queued)
+			if( version >= 3 )
+			{
+				xfer->xferBool( &production->m_ra3PaysAsBuilt );
+				xfer->xferInt( &production->m_ra3Cost );
+				xfer->xferInt( &production->m_ra3Paid );
+			}
 
 		}
 

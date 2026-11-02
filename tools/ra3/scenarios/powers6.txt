@@ -79,7 +79,8 @@ faction: Allies Soviet
 200: spawn wf enemy SovietWarFactory near start 1200 -400 facing 180
 200: money 10000 enemy
 240: wf produce SovietAntiInfantryVehicle
-241: expect money enemy = 9325
+# (2026-11-02, IDA round 15: paid as it is made, 10 s: done by about 545)
+600: expect money enemy = 9325
 # the Allies' Free Trade: the first load, 250, brings 312
 # (2026-11-02: the miner is quicker since 10-29 (it waits only for the claw at the mine, no crawl before it stops): the
 # first load comes at about logic frame 278, the second after 540)

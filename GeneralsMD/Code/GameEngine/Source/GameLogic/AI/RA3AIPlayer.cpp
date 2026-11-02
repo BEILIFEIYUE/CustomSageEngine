@@ -545,7 +545,7 @@ void RA3AIPlayer::updateBank()
 {
 	// the money as the accounts say; what came in goes to them by the budget's shares, what went out (not through the
 	// bank) is taken from the slush fund first, then from all as much as they have
-	const Real money = static_cast<Real>(m_player->getMoney()->countMoney());
+	const Real money = cash();
 	Real sum = 0.0f;
 	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
 		sum += m_account[a];
@@ -977,7 +977,7 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 		}
 		case RA3AI::H_MONEY:
 		{
-			const Real money = static_cast<Real>(m_player->getMoney()->countMoney());
+			const Real money = cash();
 			const Bool above = d.boolean("Above", TRUE);
 			const Real want = static_cast<Real>(d.integer("Money", 1000));
 			return (above ? money >= want : money < want) ? 1.0f : 0.0f;

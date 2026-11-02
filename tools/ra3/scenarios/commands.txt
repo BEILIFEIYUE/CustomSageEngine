@@ -38,14 +38,17 @@ messages: on
 487: expect money = 9120
 487: expect w1 status UNDER_CONSTRUCTION
 # conscripts (100 each): three queued, the last cancelled; the first held, going on again (each message is carried
-# out on the next logic frame: two frames here apart, one logic frame at Red Alert 3's 15 a second)
+# out on the next logic frame: two frames here apart, one logic frame at Red Alert 3's 15 a second). (IDA 15.6.5)
+# Paid as they are built: queuing takes nothing, the first pays its share at every step
 490: bk produce SovietAntiInfantryInfantry 3
 492: bk cancelproduce SovietAntiInfantryInfantry
 492: expect bk queue = 3
-492: expect money = 8820
+492: expect money > 9100
+492: expect money < 9120
 494: bk hold SovietAntiInfantryInfantry
 494: expect bk queue = 2
-494: expect money = 8920
+494: expect money > 9100
+494: expect money < 9120
 497: expect bk making SovietAntiInfantryInfantry < 5
 700: expect bk making SovietAntiInfantryInfantry < 5
 700: expect objects SovietAntiInfantryInfantry = 0

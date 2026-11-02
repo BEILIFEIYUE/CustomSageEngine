@@ -94,6 +94,9 @@ public:
 	/// OpenCNC (Red Alert 3, R6.10 (3)): whether making it is on hold (ProductionUpdate::ra3Hold)
 	Bool isRA3OnHold() const { return m_ra3OnHold; }
 
+	/// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): what is still to be paid for it (a unit paid for as it is made)
+	Int getRA3Unpaid() const { return m_ra3PaysAsBuilt ? m_ra3Cost - m_ra3Paid : 0; }
+
 protected:
 
 	ProductionType m_type;														///< production type
@@ -109,6 +112,10 @@ protected:
 	Int m_productionQuantityProduced;									///< And we need to allow pausing within an entry, so we keep track of number of sub-successes
 	ExitDoorType m_exitDoor;
 	Bool m_ra3OnHold;																	///< OpenCNC (Red Alert 3, R6.10 (3)): on hold
+	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): a unit paid for as it is made: its price when queued, what is paid
+	Bool m_ra3PaysAsBuilt;
+	Int m_ra3Cost;
+	Int m_ra3Paid;
 
 	ProductionEntry *m_next;													///< next in list
 	ProductionEntry *m_prev;													///< prev in list
@@ -237,6 +244,10 @@ public:
 
 	virtual void setHoldDoorOpen(ExitDoorType exitDoor, Bool holdIt) override;
 	virtual const char *ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold ) override;
+
+	/// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): units this factory makes are paid for as they are made, not when
+	/// queued (the Red Alert 3 rule set; GGC_RA3_PAY_OLD=1: when queued, as Generals)
+	static Bool ra3PaysAsBuilt( const Object *factory );
 
 	virtual UpdateSleepTime update() override;					///< the update
 

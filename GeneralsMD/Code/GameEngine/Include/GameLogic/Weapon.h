@@ -549,7 +549,7 @@ protected:
 
 	// actually deal out the damage.
 	void dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation,
-		ObjectID intendedID = INVALID_ID) const;	///< (test9) intendedID: WeaponHit::intendedID
+		ObjectID intendedID = INVALID_ID, Bool forced = FALSE) const;	///< (test9) intendedID, (IDA round 15) forced: WeaponHit's
 	void trimOldHistoricDamage() const;
 	void trimTriggeredHistoricDamage() const;
 	void processHistoricDamage(const Object* source, const Coord3D* pos) const;

@@ -321,6 +321,23 @@ Real RA3AIPlayer::affordable( Int account, Bool any ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+static void addOwed(Object *o, void *userData)
+{
+	ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+	if (!pu)
+		return;
+	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
+		*static_cast<Int *>(userData) += e->getRA3Unpaid();
+}
+
+Real RA3AIPlayer::cash() const
+{
+	Int owed = 0;
+	m_player->iterateObjects(addOwed, &owed);
+	return static_cast<Real>(m_player->getMoney()->countMoney()) - static_cast<Real>(owed);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::spend( Real cost, Int account, Bool any )
 {
 	// from its own account, then the slush fund, then (any) the others in their order
@@ -369,7 +386,7 @@ Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
 	if (!t)
 		return FALSE;
 	const Real cost = static_cast<Real>(t->calcCostToBuild(m_player));
-	if (cost > affordable(account, any) + 0.5f || cost > static_cast<Real>(m_player->getMoney()->countMoney()))
+	if (cost > affordable(account, any) + 0.5f || cost > cash())
 	{
 		m_why.format("costs %.0f, %.0f to spend", cost, affordable(account, any));
 		return FALSE;
@@ -476,7 +493,7 @@ Bool RA3AIPlayer::startResearch( const UpgradeTemplate *u, Int account, Bool any
 	if (!u)
 		return FALSE;
 	const Real cost = static_cast<Real>(u->calcCostToBuild(m_player));
-	if (cost > affordable(account, any) + 0.5f || cost > static_cast<Real>(m_player->getMoney()->countMoney()))
+	if (cost > affordable(account, any) + 0.5f || cost > cash())
 	{
 		m_why.format("costs %.0f, %.0f to spend", cost, affordable(account, any));
 		return FALSE;

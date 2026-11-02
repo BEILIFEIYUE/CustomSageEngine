@@ -1384,8 +1384,16 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 				// Peacekeeper force-firing at its own: the original hurts it and throws it down). GGC_RA3_SELFPOS_TARGET_OLD=1:
 				// only RadiusDamageAffects, as before
 				static const Bool selfPosOld = getenv("GGC_RA3_SELFPOS_TARGET_OLD") && getenv("GGC_RA3_SELFPOS_TARGET_OLD")[0] == '1';
-				const ObjectID intendedID = getDamageDealtAtSelfPosition() && TheGlobalData->m_ra3Only && !selfPosOld ? victimID : INVALID_ID;
-				dealDamageInternal(sourceID, damageID, damagePos, bonus, isProjectileDetonation, intendedID);
+				// (IDA round 15, 15.6.3: 713950 / 6F9410) the original has no "the one fired at" rule: a forced attack
+				// lets RadiusDamageAffects' relationships through for everything it reaches (the shooter itself still
+				// only with SELF; the filters, the arc as ever). GGC_RA3_FORCED_RADIUS_OLD=1: the one fired at only, as
+				// after test9
+				static const Bool forcedOld = getenv("GGC_RA3_FORCED_RADIUS_OLD") && getenv("GGC_RA3_FORCED_RADIUS_OLD")[0] == '1';
+				const Bool ra3 = TheGlobalData->m_ra3Only;
+				const ObjectID intendedID = getDamageDealtAtSelfPosition() && ra3 && !selfPosOld && (forcedOld || selfPosOld) ? victimID : INVALID_ID;
+				const Bool forced = ra3 && !selfPosOld && !forcedOld && sourceObj && sourceObj->getAI() &&
+					sourceObj->getAI()->getAIStateType() == AI_FORCE_ATTACK_OBJECT;
+				dealDamageInternal(sourceID, damageID, damagePos, bonus, isProjectileDetonation, intendedID, forced);
 			}
 
 			//-extraLogging
@@ -1673,7 +1681,7 @@ void WeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* 
 
 //-------------------------------------------------------------------------------------------------
 void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation,
-	ObjectID intendedID) const
+	ObjectID intendedID, Bool forced) const
 {
 	if (sourceID == 0)	// must have a source
 		return;
@@ -1691,6 +1699,7 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 	hit.sourceID = sourceID;
 	hit.victimID = victimID;
 	hit.intendedID = intendedID;
+	hit.forced = forced;
 	hit.pos = pos;
 	hit.bonus = &bonus;
 	hit.isProjectileDetonation = isProjectileDetonation;

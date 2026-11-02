@@ -448,6 +448,8 @@ Bool weaponAffects(const WeaponHit &hit, const Object *source, const Object *vic
 	const Int affects = hit.weapon->getAffectsMask();
 	if (victim == source || source->getProducerID() == victim->getID())
 		return (affects & WEAPON_AFFECTS_SELF) != 0;
+	if (hit.forced)
+		return TRUE;
 	const Relationship r = victim->getRelationship(source);
 	const Int required = r == ALLIES ? WEAPON_AFFECTS_ALLIES : r == ENEMIES ? WEAPON_AFFECTS_ENEMIES : WEAPON_AFFECTS_NEUTRALS;
 	return (affects & required) != 0;

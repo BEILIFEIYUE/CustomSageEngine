@@ -6941,6 +6941,7 @@ std::string Importer::object(const Asset &go)
 	std::string weaponSets, turret, independent, controlled;
 	std::string slotMap;        // for the draw modules: engine slot n is RA3 slot <ID> weapon <Ordering>
 	std::vector<RA3Slot> ra3Slots;  // the first combination with weapons: the slot map, the turret
+	float turretScan = -1;          // (IDA round 15, 15.6.1) its turrets' target choosers' IdleScanDelay, the shortest; -1: none
 	const unsigned upgradeChoices = (unsigned)weaponUpgrades.size() + 1;
 	for (unsigned comboAll = 0; comboAll < (1u << dynamicStatuses.size()) * upgradeChoices; ++comboAll)
 	{
@@ -7003,6 +7004,12 @@ std::string Importer::object(const Asset &go)
 				++used;
 			}
 			const TokenObject &ts = rs.turretSettings;
+			if (first && rs.turret && ts.valid())
+			{
+				const TokenObject chooser = ts.object("TurretAITargetChooserData");
+				const float delay = chooser.valid() ? chooser.getFloat("IdleScanDelay", 0.8f) : 0.8f;
+				turretScan = turretScan < 0 ? delay : std::min(turretScan, delay);
+			}
 			if (first && rs.turret && ts.valid() && turret.empty())
 			{
 				turret = "    Turret\n";
@@ -7230,6 +7237,22 @@ std::string Importer::object(const Asset &go)
 		s += turret;
 		if (aiModule.valid())
 			s += machineMode(aiModule);
+		// (IDA round 15, 15.6.1: 7D9F10, 8264F0) how often an idle unit looks for a target: its target choosers' IdleScanDelay
+		// (each updated before the machine and the move, every logic update once that time is up): its turrets', and its
+		// own when it may pick targets itself (CanPickDynamicTargets), the shortest (the Guardian's turret: 0, every update;
+		// the schema's default 0.8 s). The engine's MoodAttackCheckRate (else 2 s). GGC_RA3_IDLESCAN_OLD=1: 2 s, as before
+		static const bool idleScanOld = getenv("GGC_RA3_IDLESCAN_OLD") && getenv("GGC_RA3_IDLESCAN_OLD")[0] == '1';
+		if (!idleScanOld && aiModule.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		{
+			const TokenObject own = aiModule.object("UnitAITargetChooserData");
+			float scan = turretScan;
+			if (scan < 0 || !own.valid() || own.getBool("CanPickDynamicTargets", true))
+			{
+				const float delay = own.valid() ? own.getFloat("IdleScanDelay", 0.8f) : 0.8f;
+				scan = scan < 0 ? delay : std::min(scan, delay);
+			}
+			s += "    MoodAttackCheckRate = " + num(roundf(scan * 1000)) + "\n";
+		}
 		// (R5.10) also while stealthed or disguised (a Mirage tank firing from where it stood as a tree); (R6.7 (4)) an
 		// airstrike's bomber keeps its bombs for its target (RA3ParabolicCurveUpdate drops them)
 		s += curved(t) ? "    AutoAcquireEnemiesWhenIdle = No\n" : "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";

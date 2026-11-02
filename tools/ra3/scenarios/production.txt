@@ -1,6 +1,8 @@
 # Production (R6.3): a factory makes what its command set builds (LogicCommandSet UNIT_BUILD: the engine's CommandSet),
-# when the player has what it needs (GameDependency: RequiredObject, NeededUpgrade) and the money (BuildCost, taken
-# when it is queued); BuildTime later and its door's opening time (ProductionUpdate DoorOpeningTime 0.66 s) the unit
+# when the player has what it needs (GameDependency: RequiredObject, NeededUpgrade). Its BuildCost is paid as it is made
+# (IDA round 15, 15.6.5: queued without paying; each step pays the price times the progress, rounded up, less what is
+# paid; short of that the step waits; a cancel gives back what was paid; before: all of it when queued,
+# GGC_RA3_PAY_OLD=1); BuildTime later and its door's opening time (ProductionUpdate DoorOpeningTime 0.66 s) the unit
 # comes out (QueueProductionExitUpdate), goes to the rally point and has the factory's stance (StancesBehavior). At low
 # power (more used than made) the factories take twice as long (UnitAISettings: at most half speed,
 # MaxLowEnergyProductionSpeed 0.5). Every factory and every unit: tools/ra3/units.py produce.
@@ -16,7 +18,7 @@
 1: wf rally near start -300 0
 # (the factory's stance goes to what it makes)
 1: wf stance HOLD_FIRE
-2: expect money = 1900
+2: expect money > 2950
 2: expect bk queue = 2
 2: expect wf queue = 1
 # the Hammer tank needs the Super-Reactor (RequiredObject SovietPowerPlantAdvanced): not yet
@@ -34,14 +36,25 @@
 500: expect v1 distance near start -300 0 < 30
 500: expect v1 stance HOLD_FIRE
 500: expect wf stance HOLD_FIRE
-# the Super-Reactor: now the Hammer tank; without the money: not
+# all three paid for
+329: expect money = 1900
+# the Super-Reactor: now the Hammer tank; without the money: queued all the same, it waits at the step it cannot pay
+# for; cancelled, what was paid comes back (the second: nothing; the first: what it paid before the money went)
 330: spawn sr me SovietPowerPlantAdvanced near start -650 650 facing 270
 331: wf produce SovietAntiVehicleVehicleTech1
 332: expect wf queue = 1
-332: expect money = 900
-333: money 500
+332: expect money > 1850
+333: money 0
 333: wf produce SovietAntiVehicleVehicleTech1
-334: expect wf queue = 1
+334: expect wf queue = 2
+390: expect money = 0
+390: expect objects SovietAntiVehicleVehicleTech1 = 0
+391: wf cancelproduce SovietAntiVehicleVehicleTech1
+392: expect money = 0
+392: wf cancelproduce SovietAntiVehicleVehicleTech1
+393: expect money > 0
+393: expect money < 150
+393: expect wf queue = 0
 # low power: seven Tesla coils use 525 (made 450, used 75 so far): a conscript takes twice as long
 400: money 1000
 400: spawn c1 me SovietBaseDefenseAdvanced near start -800 300 facing 0

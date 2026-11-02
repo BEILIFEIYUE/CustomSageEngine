@@ -1417,8 +1417,11 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 	}
 
 	// make sure we have enough money to build this
+	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): a unit a factory makes is paid for as it is made: it may be queued
+	// without the money (the original's queueing, 723F50, does not look at it); a building is not (RA3ConstructionQueue)
 	Money *money = player->getMoney();
-	if( whatToBuild->calcCostToBuild( player ) > money->countMoney() )
+	const Bool paysAsBuilt = pu != nullptr && ProductionUpdate::ra3PaysAsBuilt( builder ) && !RA3Buildability::dataOf( whatToBuild );
+	if( !paysAsBuilt && whatToBuild->calcCostToBuild( player ) > money->countMoney() )
 		return CANMAKE_NO_MONEY;
 
 	// get the command set for the producer object

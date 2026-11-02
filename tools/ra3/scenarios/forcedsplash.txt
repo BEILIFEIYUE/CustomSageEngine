@@ -1,0 +1,28 @@
+# A forced attack's reach (IDA round 15, 15.6.3: 713950 / 6F9410): fired in a forced attack, RadiusDamageAffects'
+# relationships hold no one back: the Peacekeeper's shotgun (centred on the shooter, RadiusDamageAffects=ENEMIES,
+# DamageArc 5) force-fired at its own Peacekeeper also hurts the one standing behind it on the line. In an ordinary
+# attack on an enemy it does not hurt its own behind the enemy. Before (test9): only the one fired at was let through
+# (GGC_RA3_FORCED_RADIUS_OLD=1).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as test9); without
+# graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near pk 30 0 facing 180
+0: spawn p3 me AlliedAntiInfantryInfantry near pk 70 0 facing 180
+0: spawn qk me AlliedAntiInfantryInfantry near start -420 -460 facing 0
+0: spawn e1 enemy SovietAntiInfantryInfantry near qk 40 0 facing 180
+0: spawn p4 me AlliedAntiInfantryInfantry near qk 80 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+5: pk forceattack p2
+5: qk attack e1
+30: report pk p2 p3 qk e1 p4
+# forced: the one fired at and the one behind it
+30: expect p2 health < 150
+30: expect p3 health < 150
+# ordinary: the enemy only
+30: expect e1 health < 100
+30: expect p4 health = 150
+35: quit

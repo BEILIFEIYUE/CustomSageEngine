@@ -365,7 +365,7 @@ void RA3AIPlayer::updateEmergencies()
 					continue;
 				could = TRUE;
 				const Real cost = static_cast<Real>(k->calcCostToBuild(m_player));
-				if (can == CANMAKE_OK && cost <= static_cast<Real>(m_player->getMoney()->countMoney()) &&
+				if (can == CANMAKE_OK && cost <= cash() &&
 				    pu->queueCreateUnit(k, pu->requestUniqueUnitID()))
 				{
 					spend(cost, RA3AI::ACCOUNT_SLUSH_FUND, TRUE);

@@ -144,9 +144,14 @@ faction: Allies Soviet
 1005: expect evaasked EnemyRedAlertActivated = 1
 1010: expect eb seen
 1010: eb produce SovietAntiInfantryInfantry
-1015: expect eb queue = 0
-1015: expect money enemy = 5000
+# (IDA 15.6.5) paid as built: queued all the same, the thousand-fold price taken step by step until the money is
+# gone; cancelled, all of it comes back
+1015: expect eb queue = 1
+1015: expect money enemy < 5000
 1015: report eb
+1015: eb cancelproduce SovietAntiInfantryInfantry
+1019: expect eb queue = 0
+1019: expect money enemy = 5000
 1312: report eb
 1312: expect eb health >= 1085
 1312: expect eb health <= 1115

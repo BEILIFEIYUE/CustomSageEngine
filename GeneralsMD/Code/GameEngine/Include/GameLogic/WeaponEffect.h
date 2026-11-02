@@ -112,6 +112,9 @@ struct WeaponHit
 	/// (DamageDealtAtSelfPosition: victimID is then none): RadiusDamageAffects always lets it be reached, as the
 	/// targeted object (test9.3: a Peacekeeper force-firing at its own Peacekeeper hurts and throws it)
 	ObjectID intendedID = INVALID_ID;
+	/// (IDA round 15, 15.6.3) fired in a forced attack: RadiusDamageAffects' relationships do not hold anyone back (the
+	/// shooter itself still needs SELF)
+	Bool forced = FALSE;
 	const Coord3D *pos;
 	const WeaponBonus *bonus;
 	Bool isProjectileDetonation;

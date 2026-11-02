@@ -462,7 +462,7 @@ Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int accoun
 	// (what the build manager saves for a building is left; R8.7: and what is kept for the teams, but by them)
 	const Real cost = static_cast<Real>(t->calcCostToBuild(m_player));
 	const Real kept = forTeam ? 0.0f : m_teamReserve;
-	if (cost > affordable(account, FALSE) - kept + 0.5f || cost > static_cast<Real>(m_player->getMoney()->countMoney()) - m_reserve)
+	if (cost > affordable(account, FALSE) - kept + 0.5f || cost > cash() - m_reserve)
 		return FALSE;
 	if (RA3Buildability::dataOf(t))
 	{

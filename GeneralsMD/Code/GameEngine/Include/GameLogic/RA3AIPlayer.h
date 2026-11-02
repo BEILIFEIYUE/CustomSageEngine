@@ -192,6 +192,9 @@ private:
 	Bool startResearch( const UpgradeTemplate *u, Int account, Bool any );
 	/// what the accounts let it spend, and paying
 	Real affordable( Int account, Bool any ) const;
+	/// (IDA round 15, 15.6.5) its money less what it still owes for the units in its factories' queues (paid for as they
+	/// are made): what the accounts share out, what it may still spend
+	Real cash() const;
 	void spend( Real cost, Int account, Bool any );
 	/// how many of it it has, or is building (a nanocore counts as its building)
 	Int countHave( const ThingTemplate *t ) const;

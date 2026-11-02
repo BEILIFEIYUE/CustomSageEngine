@@ -2376,6 +2376,30 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 			}
 			goal = *m_path->getLastNode()->getPosition();
 			TheAI->pathfinder()->updateGoal(getObject(), &goal, TheTerrainLogic->getLayerForDestination(&goal));
+			// OpenCNC (Red Alert 3, IDA round 15, 15.2.2: 82B930) the attack point behind it: with the target ahead (its
+			// direction and the facing's dot product > 0) and the point chosen more than 135 degrees (3 x CB1A5C, pi/4) off
+			// the facing, one whose locomotor can reverse goes there backwards (a minimum range: a V4 backing off from
+			// what is too near in front). Nothing here clears it (a move done does). GGC_RA3_ATTACK_REVERSE_OLD=1: not
+			static const Bool attackReverseOld = getenv("GGC_RA3_ATTACK_REVERSE_OLD") && getenv("GGC_RA3_ATTACK_REVERSE_OLD")[0] == '1';
+			if (!attackReverseOld && OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3 && m_curLocomotor &&
+			    m_curLocomotor->ra3CanReverseMove())
+			{
+				const Coord3D *me = getObject()->getPosition();
+				const Real fx = Cos(getObject()->getOrientation()), fy = Sin(getObject()->getOrientation());
+				const Real tx = localVictimPos.x - me->x, ty = localVictimPos.y - me->y;
+				const Real gx = goal.x - me->x, gy = goal.y - me->y;
+				const Real gLen = sqrtf(gx * gx + gy * gy);
+				if (fx * tx + fy * ty > 0.0f && gLen > 0.0f && (fx * gx + fy * gy) / gLen < -0.70710677f)
+				{
+					m_ra3ReverseMove = TRUE;
+					// GGC_RA3_ATTACK_REVERSE_LOG=1: which and where (only printed)
+					static const Bool reverseLog = getenv("GGC_RA3_ATTACK_REVERSE_LOG") && getenv("GGC_RA3_ATTACK_REVERSE_LOG")[0] == '1';
+					if (reverseLog)
+						fprintf(stderr, "[ra3atkrev] f%u %s %u at %.0f %.0f: backwards to %.0f %.0f (target at %.0f %.0f)\n", TheGameLogic->getFrame(),
+							getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), me->x, me->y, goal.x, goal.y,
+							localVictimPos.x, localVictimPos.y);
+				}
+			}
 			if (m_path->getBlockedByAlly())
 			{
 	 			if( !getObject()->isKindOf(KINDOF_NO_COLLIDE))// If I don't collide with things, I don't need to tell them to get out of the way
