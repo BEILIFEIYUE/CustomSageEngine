@@ -549,7 +549,12 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		return;
 	}
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame()-3) {
+	// (OpenCNC, IDA round 15, 15.6.2: GGC_RA3_GUARD_RETURN_LOG=1: each way back that is no longer held back)
+	static const Bool atOnceLog = getenv("GGC_RA3_GUARD_RETURN_LOG") && getenv("GGC_RA3_GUARD_RETURN_LOG")[0] == '1';
+	if (atOnceLog && m_ra3PathAtOnce && m_pathTimestamp > TheGameLogic->getFrame()-3)
+		fprintf(stderr, "[ra3guardreturn] f%u %s %u: back at once (the last path %d frames ago)\n", TheGameLogic->getFrame(),
+			getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), (Int)(TheGameLogic->getFrame() - m_pathTimestamp));
+	if (m_pathTimestamp > TheGameLogic->getFrame()-3 && !m_ra3PathAtOnce) {
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 1 second",
 			//TheGameLogic->getFrame()));

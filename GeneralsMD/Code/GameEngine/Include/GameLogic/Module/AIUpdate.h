@@ -642,6 +642,11 @@ public:
 
 	void setQueueForPathTime(Int frames);
 
+	/// OpenCNC (Red Alert 3, IDA round 15, 15.6.2): while set, a path asked for (requestPath) is queued at once, not held
+	/// back for coming within 3 frames of the last one (the guard's way back: AIGuardReturnState::onEnter sets it around
+	/// its request; not saved, never set across frames)
+	void setRA3PathAtOnce( Bool on ) { m_ra3PathAtOnce = on; }
+
 	// For the attack move, that switches from move to attack, and the attack is CMD_FROM_AI,
 	// while the move is the original command source.  John A.
 	void friend_setLastCommandSource( CommandSourceType source ) {m_lastCommandSource = source;}
@@ -779,6 +784,7 @@ private:
 	Coord3D			m_requestedDestination;
 	Coord3D			m_requestedDestination2;
 	UnsignedInt	m_pathTimestamp;						///< time of path construction
+	Bool				m_ra3PathAtOnce = FALSE;		///< (OpenCNC, IDA round 15) setRA3PathAtOnce
 	ObjectID		m_ignoreObstacleID;					///< ignore this obstacle when pathfinding
 	Real				m_pathExtraDistance;				///< If we are following a waypoint path, there will be extra distance beyond the current path.
 	ICoord2D		m_pathfindGoalCell;					///< Cell we are moving towards.
