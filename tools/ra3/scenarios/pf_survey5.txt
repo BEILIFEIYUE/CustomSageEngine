@@ -1,0 +1,8 @@
+# New pathfinding survey on Red Alert 3 maps (2026-11-01): 5 computers (hard), the local player watching, twenty
+# minutes. Run with -ra3skirmish <a 5-player map>; see pf_survey2.txt.
+
+players: 5
+observe: on
+ai: hard
+faction: Allies Soviet Japan Allies Soviet
+36000: quit

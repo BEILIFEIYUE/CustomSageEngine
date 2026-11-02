@@ -32,6 +32,7 @@
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
 #include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
+#include "Common/OpenCNCRules.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 
 #include "Common/PerfStats.h"
@@ -2294,6 +2295,7 @@ void Pathfinder::processPathfindQueue()
 				const Int64 stepsBefore = PerfStats::g_openListSteps;
 				Int64 partsBefore[PerfStats::PP_COUNT];
 				memcpy(partsBefore, PerfStats::g_pathPartTicks, sizeof(partsBefore));
+				const Bool slowWasStuck = ai->isBlockedAndStuck(), slowHadPath = ai->getPath() != nullptr;
 				ai->doPathfind(this);
 				pathsFound++;
 				// (C2 diagnosis) GGC_PATH_SLOWLOG=<cells>: who asked for a grid path that took that many cells or more
@@ -2312,11 +2314,11 @@ void Pathfinder::processPathfindQueue()
 							most = PerfStats::g_pathPartTicks[i] - partsBefore[i];
 							part = i;
 						}
-					fprintf(stderr, "[pathslow] f%u %s %u layer %d surfaces %d state %d cells %d at %.0f %.0f to %.0f %.0f part %s\n",
+					fprintf(stderr, "[pathslow] f%u %s %u layer %d surfaces %d state %d cells %d at %.0f %.0f to %.0f %.0f part %s stuck %d path %d\n",
 						TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (Int)obj->getLayer(),
 						(Int)ai->getLocomotorSet().getValidSurfaces(), (Int)ai->getCurrentStateID(),
 						m_cumulativeCellsAllocated - cellsBefore, obj->getPosition()->x, obj->getPosition()->y, dest->x, dest->y,
-						part >= 0 ? partNames[part] : "?");
+						part >= 0 ? partNames[part] : "?", slowWasStuck ? 1 : 0, slowHadPath ? 1 : 0);
 				}
 				if (requestStart != 0)
 				{
@@ -7083,6 +7085,96 @@ Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet
 
 
 /** Find a short, valid path to a location that obj can attack victim from.  */
+// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): the attack path of a unit the navmesh serves (on the ground
+// layer, its victim too, not blocked and stuck): the navmesh's path toward the victim, cut at its first point (every half
+// cell along it) from which the unit may attack: in range, its view not blocked by an obstacle, a spot it may stop on
+// (the three tests the grid's search makes cell by cell, up to 2500 cells and more). No such point: when the victim
+// cannot be reached, the navmesh's path as near as it goes (the caller moves the unit closer and tries again, as with
+// the grid's closest cell); else null, and the grid searches (the victim crowded round, or seen from nowhere on the
+// way). GGC_NAVMESH_ATTACK_OLD=1: always null (the grid, as before)
+Path *Pathfinder::findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim,
+	const Coord3D *victimPos, const Weapon *weapon, Int radius, Bool centerInCell)
+{
+	static const Bool s_old = getenv("GGC_NAVMESH_ATTACK_OLD") && getenv("GGC_NAVMESH_ATTACK_OLD")[0] == '1';
+	if (s_old || obj == nullptr || weapon == nullptr || victimPos == nullptr || TheNavMesh == nullptr
+		|| !OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY))
+		return nullptr;
+	if (NavMeshSystem::kindOf(obj) < 0 || obj->getLayer() != LAYER_GROUND
+		|| (victim != nullptr && victim->getLayer() != LAYER_GROUND))
+		return nullptr;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr || ai->isBlockedAndStuck())
+		return nullptr;
+	const Coord3D goal = victim != nullptr ? *victim->getPosition() : *victimPos;
+	Bool toNearest = FALSE;
+	Path *full = TheNavMesh->findPath(obj, from, &goal, &toNearest);
+	if (full == nullptr || full->getFirstNode() == nullptr)
+	{
+		if (full != nullptr)
+			deleteInstance(full);
+		return nullptr;
+	}
+	const Bool checkLOS = victim == nullptr || !victim->isSignificantlyAboveTerrain();
+	const Real step = PATHFIND_CELL_SIZE_F * 0.5f;
+	Path *path = newInstance(Path);
+	Coord3D prev = *full->getFirstNode()->getPosition();
+	path->appendNode(&prev, LAYER_GROUND);
+	Bool found = FALSE;
+	for (PathNode *next = full->getFirstNode()->getNext(); next != nullptr && !found; next = next->getNext())
+	{
+		const Coord3D to = *next->getPosition();
+		const Real dx = to.x - prev.x, dy = to.y - prev.y;
+		const Real len = (Real)sqrt(dx * dx + dy * dy);
+		Int steps = (Int)ceil(len / step);
+		if (steps < 1)
+			steps = 1;
+		for (Int i = 1; i <= steps; ++i)
+		{
+			Coord3D p;
+			p.x = prev.x + dx * (Real)i / (Real)steps;
+			p.y = prev.y + dy * (Real)i / (Real)steps;
+			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+			const Real sx = p.x - from->x, sy = p.y - from->y;
+			if (sx * sx + sy * sy < sqr(PATHFIND_CELL_SIZE_F * 0.5f))
+				continue;	// (where it stands was tested by the caller)
+			if (!weapon->isGoalPosWithinAttackRange(obj, &p, victim, victimPos))
+				continue;
+			ICoord2D cell;
+			worldToCell(&p, &cell);
+			if (!checkDestination(obj, cell.x, cell.y, LAYER_GROUND, radius, centerInCell))
+				continue;
+			if (checkLOS && isAttackViewBlockedByObstacle(obj, p, victim, *victimPos))
+				continue;
+			path->appendNode(&p, LAYER_GROUND);
+			found = TRUE;
+			break;
+		}
+		if (!found)
+		{
+			prev = to;
+			path->appendNode(&prev, LAYER_GROUND);
+		}
+	}
+	if (found)
+	{
+		deleteInstance(full);
+		NavMeshSystem::linkOptimized(path);
+		path->markOptimized();
+		TheNavMesh->noteAttack(0);
+		return path;
+	}
+	deleteInstance(path);
+	if (toNearest)
+	{
+		full->markOptimized();
+		TheNavMesh->noteAttack(1);
+		return full;
+	}
+	deleteInstance(full);
+	TheNavMesh->noteAttack(2);
+	return nullptr;
+}
+
 Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 		const Object *victim, const Coord3D* victimPos, const Weapon *weapon )
 {
@@ -7140,6 +7232,14 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 		}
 	}
 
+	// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves goes along the navmesh's path
+	// and stops at its first point to attack from (see findNavMeshAttackPath); none such and the victim reachable: the
+	// grid's search below, as before
+	{
+		Path *navPath = findNavMeshAttackPath(obj, from, victim, victimPos, weapon, radius, centerInCell);
+		if (navPath != nullptr)
+			return navPath;
+	}
 	const Int ATTACK_CELL_LIMIT = 2500; // this is a rather expensive operation, so limit the search.
 
 	Bool isHuman = true;

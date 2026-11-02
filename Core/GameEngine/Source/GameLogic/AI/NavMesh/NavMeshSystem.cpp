@@ -87,7 +87,7 @@ namespace
 
 	const char *const s_outcomeNames[NavMeshSystem::OUTCOME_COUNT] =
 	{
-		"served", "no_start", "no_end", "same_poly", "partial", "failed", "to_nearest"
+		"served", "no_start", "no_end", "same_poly", "partial", "failed", "to_nearest", "at_end"
 	};
 
 	// The object's size class: the grid pathfinder's radius in cells (Pathfinder::getRadiusAndCenter, which is
@@ -255,6 +255,8 @@ void NavMeshSystem::reset()
 	m_buildFailures = 0;
 	for (Int i = 0; i < OUTCOME_COUNT; ++i)
 		m_outcomes[i] = 0;
+	for (Int i = 0; i < 3; ++i)
+		m_attack[i] = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -264,8 +266,9 @@ void NavMeshSystem::printStats() const
 		m_tileCount, m_polyCount, m_buildFailures);
 	for (Int i = 0; i < OUTCOME_COUNT; ++i)
 		fprintf(stderr, " %s=%d", s_outcomeNames[i], m_outcomes[i]);
-	fprintf(stderr, "; paths given: land %d water %d amphibious %d\n", m_servedKind[KIND_LAND], m_servedKind[KIND_WATER],
-		m_servedKind[KIND_AMPHIBIOUS]);
+	fprintf(stderr, "; paths given: land %d water %d amphibious %d; attack: stop=%d nearest=%d grid=%d\n",
+		m_servedKind[KIND_LAND], m_servedKind[KIND_WATER], m_servedKind[KIND_AMPHIBIOUS], m_attack[0], m_attack[1],
+		m_attack[2]);
 	static const char *const kindNames[KINDS] = { "land", "water", "amphibious" };
 	for (Int k = 0; k < KINDS; ++k)
 	{
@@ -585,6 +588,20 @@ void NavMeshSystem::markAllDirty()
 // path longer than NAVMESH_MAX_PATH_POLYS go to the grid pathfinder: before, every
 // unreachable goal did, and its closest-path search was the worst frame of ai6v6.
 //-------------------------------------------------------------------------------------------------
+// (RA3 survey, 2026-11-01) links a path's nodes as its optimized path, which is what the units follow
+// (Path::computePointOnPath walks the optimized links only). appendNode links a node only when the path is already marked
+// optimized, and these paths were marked after their nodes were added: so they had no links, and a unit drove straight at
+// the path's last point past every corner (onto cliffs, into the side of buildings). GGC_NAVMESH_LINK_OLD=1: as before
+void NavMeshSystem::linkOptimized(Path *path)
+{
+	static const Bool s_old = getenv("GGC_NAVMESH_LINK_OLD") && getenv("GGC_NAVMESH_LINK_OLD")[0] == '1';
+	if (path == nullptr || s_old)
+		return;
+	for (PathNode *n = path->getFirstNode(); n != nullptr && n->getNext() != nullptr; n = n->getNext())
+		n->setNextOptimized(n->getNext());
+	path->markOptimized();
+}
+
 Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coord3D *to, Bool *toNearest)
 {
 	if (toNearest != nullptr)
@@ -632,6 +649,14 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		// (a ship's target inland: the water nearest it, up to 40 cells away)
 		static const float goalExtents[3] = { 40.0f * (float)PATHFIND_CELL_SIZE, 4.0f, 40.0f * (float)PATHFIND_CELL_SIZE };
 		query->findNearestPoly(endPos, goalExtents, &filter, &endPoly, endPt);
+		// (RA3 survey, 2026-11-01) a ship sent at a target further inland: the water nearest it up to 150 cells away
+		// (before: the grid's closest path, up to 20000 cells a search). GGC_NAVMESH_FARSEA_OLD=1: 40 cells, as before
+		static const Bool s_farSeaOld = getenv("GGC_NAVMESH_FARSEA_OLD") && getenv("GGC_NAVMESH_FARSEA_OLD")[0] == '1';
+		if (endPoly == 0 && kind == KIND_WATER && !s_farSeaOld)
+		{
+			static const float seaExtents[3] = { 150.0f * (float)PATHFIND_CELL_SIZE, 4.0f, 150.0f * (float)PATHFIND_CELL_SIZE };
+			query->findNearestPoly(endPos, seaExtents, &filter, &endPoly, endPt);
+		}
 		farGoal = endPoly != 0;
 	}
 	if (endPoly == 0)
@@ -666,6 +691,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
 		path->appendNode(&pos, LAYER_GROUND);
 		++m_servedKind[kind];
+		linkOptimized(path);
 		return path;
 	}
 
@@ -727,6 +753,42 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	int straightCount = 0;
 	const dtStatus sst = query->findStraightPath(startPt, endPt, pathPolys, pathCount, straight, nullptr, nullptr,
 		&straightCount, NAVMESH_MAX_STRAIGHT);
+	// (RA3 survey, 2026-11-01) one point: the unit already stands at the end, most often the nearest point of a goal it
+	// cannot reach, gone there and trying again: a path to where it stands (before: the grid, which searched thousands
+	// of cells for the same answer at every try). A straight path longer than the buffer: as far as it goes, and try
+	// again from there. GGC_NAVMESH_ATEND_OLD=1: the grid for both, as before
+	static const Bool s_atEndOld = getenv("GGC_NAVMESH_ATEND_OLD") && getenv("GGC_NAVMESH_ATEND_OLD")[0] == '1';
+	if (!s_atEndOld && !dtStatusFailed(sst) && straightCount >= 1
+		&& (straightCount < 2 || dtStatusDetail(sst, DT_BUFFER_TOO_SMALL)))
+	{
+		const Bool cut = straightCount >= 2;
+		Path *path = newInstance(Path);
+		Coord3D pos = *from;
+		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
+		path->appendNode(&pos, LAYER_GROUND);
+		for (Int i = 1; i < straightCount; ++i)
+		{
+			pos.x = straight[i * 3 + 0];
+			pos.y = straight[i * 3 + 2];
+			pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
+			path->appendNode(&pos, LAYER_GROUND);
+		}
+		if (!cut)
+		{
+			// (the end: the goal itself when it may be reached, else the nearest point, where the unit is)
+			pos.x = goNearest ? endPt[0] : to->x;
+			pos.y = goNearest ? endPt[2] : to->y;
+			pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
+			path->appendNode(&pos, LAYER_GROUND);
+		}
+		if (toNearest != nullptr && (goNearest || cut))
+			*toNearest = TRUE;
+		++m_outcomes[OUTCOME_AT_END];
+		++m_outcomesKind[kind][OUTCOME_AT_END];
+		++m_servedKind[kind];
+		linkOptimized(path);
+		return path;
+	}
 	if (dtStatusFailed(sst) || straightCount < 2 || dtStatusDetail(sst, DT_BUFFER_TOO_SMALL))
 	{
 		++m_outcomes[OUTCOME_FAILED];
@@ -760,5 +822,14 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	++m_outcomes[goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
 	++m_outcomesKind[kind][goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
 	++m_servedKind[kind];
+	// (RA3 survey) GGC_NAVMESH_STATS=3: each path to the nearest point, and why (the goal where the unit cannot stand,
+	// or in another connected area)
+	static const Bool s_nearLog = getenv("GGC_NAVMESH_STATS") && getenv("GGC_NAVMESH_STATS")[0] == '3';
+	if (s_nearLog && goNearest)
+		fprintf(stderr, "[navnear] f%u %s %u kind %d class %d from %.0f %.0f to %.0f %.0f end %.0f %.0f far %d other_area %d\n",
+			TheGameLogic ? TheGameLogic->getFrame() : 0u, obj ? obj->getTemplate()->getName().str() : "?",
+			obj ? (unsigned)obj->getID() : 0u, kind, sizeClass, from->x, from->y, to->x, to->y, endPt[0], endPt[2],
+			farGoal ? 1 : 0, unreachable ? 1 : 0);
+	linkOptimized(path);
 	return path;
 }

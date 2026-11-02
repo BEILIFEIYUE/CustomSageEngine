@@ -4576,7 +4576,11 @@ void RA3Game::startSkirmish()
 	if (!md)
 	{
 		say("-ra3skirmish: map %s not found (%u maps known)", map.str(), TheMapCache ? (unsigned)TheMapCache->size() : 0u);
-		if (getenv("RA3_MAP_REPORT_EXIT"))
+		// (2026-11-01) the maps it knows, with their players; without graphics nobody can pick one: quit
+		if (TheMapCache)
+			for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
+				say("  known: %s (%d players)", it->first.str(), it->second.m_numPlayers);
+		if (getenv("RA3_MAP_REPORT_EXIT") || (TheGlobalData && TheGlobalData->m_headless))
 			TheGameEngine->setQuitting(TRUE);
 		return;
 	}

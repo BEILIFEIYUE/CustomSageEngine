@@ -81,6 +81,7 @@
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/Weapon.h"
 #include "Common/Radar.h"									// For TheRadar
+#include <map>
 
 #define SLEEPY_AI
 
@@ -448,8 +449,22 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	if (m_isApproachPath) {
 		destroyPath();
-		m_path = pathfinder->findClosestPath(getObject(), m_locomotorSet, getObject()->getPosition(),
-			&m_requestedDestination, m_isBlockedAndStuck, 0.2f, FALSE );
+		// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves gets its approach path (as
+		// near as it can go) from the navmesh, as its other paths; none there: the grid's closest path, as before (it
+		// searched up to 20000 cells for ships sent at targets inland). GGC_NAVMESH_APPROACH_OLD=1: the grid
+		static const Bool s_approachOld = getenv("GGC_NAVMESH_APPROACH_OLD") && getenv("GGC_NAVMESH_APPROACH_OLD")[0] == '1';
+		if (!s_approachOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+			&& NavMeshSystem::kindOf(getObject()) >= 0 && getObject()->getLayer() == LAYER_GROUND
+			&& TheTerrainLogic->getLayerForDestination(&m_requestedDestination) == LAYER_GROUND && !m_isBlockedAndStuck)
+		{
+			Bool toNearest = FALSE;
+			m_path = TheNavMesh->findPath(getObject(), getObject()->getPosition(), &m_requestedDestination, &toNearest);
+			if (m_path != nullptr)
+				m_path->markOptimized();
+		}
+		if (m_path == nullptr)
+			m_path = pathfinder->findClosestPath(getObject(), m_locomotorSet, getObject()->getPosition(),
+				&m_requestedDestination, m_isBlockedAndStuck, 0.2f, FALSE );
 		if (isDoingGroundMovement() && getPath()) {
 			TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
 				getPath()->getLastNode()->getLayer());
@@ -1106,9 +1121,112 @@ void AIUpdateInterface::friend_notifyStateMachineChanged()
  * The "main loop" of the AI subsystem
  */
 DECLARE_PERF_TIMER(AIUpdateInterface_update)
+// OpenCNC (new pathfinding survey) GGC_PATH_STUCKLOG=<seconds>: a unit moving on the ground along a path whose end is
+// more than 20 away, that has not moved 15 from where it was in that long, is printed once ("[stuck]"); when it moves
+// on, gets a new path or none, "[unstuck]" with how long. Only prints: nothing here goes into the game's state.
+struct SurveyStuckRec { Coord3D end; Coord3D anchor; UnsignedInt bestFrame; Bool printed; };
+static std::map<ObjectID, SurveyStuckRec> s_surveyStuck;
+static void surveyStuck(const Object *obj, Path *path, Bool blocked, Bool retry, Int state, const Coord3D *requested,
+	Int secs)
+{
+	const ObjectID id = obj->getID();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	auto it = s_surveyStuck.find(id);
+	auto release = [&](const char *why)
+	{
+		if (it != s_surveyStuck.end() && it->second.printed)
+			fprintf(stderr, "[unstuck] f%u %u %s after %.1f s: %s\n", now, (unsigned)id, obj->getTemplate()->getName().str(),
+				(now - it->second.bestFrame) / (double)LOGICFRAMES_PER_SECOND, why);
+	};
+	if (path == nullptr || path->getLastNode() == nullptr || obj->isEffectivelyDead() || obj->isContained()
+		|| obj->isAirborneTarget())
+	{
+		release("no path");
+		if (it != s_surveyStuck.end())
+			s_surveyStuck.erase(it);
+		return;
+	}
+	const Coord3D *end = path->getLastNode()->getPosition();
+	const Coord3D *pos = obj->getPosition();
+	const double dx = end->x - pos->x, dy = end->y - pos->y;
+	const Real d = (Real)sqrt(dx * dx + dy * dy);
+	if (it == s_surveyStuck.end() || fabs(it->second.end.x - end->x) + fabs(it->second.end.y - end->y) > 20.0f)
+	{
+		release("new path");
+		SurveyStuckRec r = { *end, *pos, now, FALSE };
+		s_surveyStuck[id] = r;
+		return;
+	}
+	SurveyStuckRec &r = it->second;
+	const double ax = pos->x - r.anchor.x, ay = pos->y - r.anchor.y;
+	if (ax * ax + ay * ay > 15.0 * 15.0 || d <= 20.0f)
+	{
+		release("moving again");
+		r.anchor = *pos;
+		r.bestFrame = now;
+		r.printed = FALSE;
+		return;
+	}
+	if (!r.printed && now - r.bestFrame > (UnsignedInt)(secs * LOGICFRAMES_PER_SECOND))
+	{
+		const double rx = requested->x - pos->x, ry = requested->y - pos->y;
+		fprintf(stderr, "[stuck] f%u %u %s player %d pos %.0f %.0f end %.0f %.0f dist %.0f asked %.0f blocked %d retry %d state %d\n",
+			now, (unsigned)id, obj->getTemplate()->getName().str(),
+			obj->getControllingPlayer() ? obj->getControllingPlayer()->getPlayerIndex() : -1, pos->x, pos->y, end->x, end->y,
+			d, sqrt(rx * rx + ry * ry), blocked ? 1 : 0, retry ? 1 : 0, state);
+		// GGC_PATH_STUCKDUMP=1: the grid round it (48 x 48 cells: . clear, ~ water, ^ cliff, r rubble, # structure,
+		// x impassable, m a unit moving, u a unit standing, g a unit's goal; @ this unit) and its path's nodes
+		static const Bool s_dump = getenv("GGC_PATH_STUCKDUMP") && getenv("GGC_PATH_STUCKDUMP")[0] == '1';
+		if (s_dump && TheAI != nullptr && TheAI->pathfinder() != nullptr)
+		{
+			const Int cx = REAL_TO_INT_FLOOR(pos->x / PATHFIND_CELL_SIZE_F), cy = REAL_TO_INT_FLOOR(pos->y / PATHFIND_CELL_SIZE_F);
+			const Int half = 24;
+			fprintf(stderr, "[stuckgrid] %u x0 %d y0 %d w %d h %d\n", (unsigned)id, cx - half, cy - half, 2 * half, 2 * half);
+			for (Int y = cy + half - 1; y >= cy - half; --y)
+			{
+				char row[2 * 24 + 1];
+				for (Int x = cx - half; x < cx + half; ++x)
+				{
+					const PathfindCell *c = TheAI->pathfinder()->getCell(LAYER_GROUND, x, y);
+					char ch = ' ';
+					if (c != nullptr)
+					{
+						static const char types[] = ".~^r#xx";
+						const Int t = (Int)c->getType();
+						ch = t >= 0 && t < 7 ? types[t] : '?';
+						if (ch == '.')
+						{
+							const Int f = (Int)c->getFlags();
+							if (f == PathfindCell::UNIT_PRESENT_FIXED) ch = 'u';
+							else if (f == PathfindCell::UNIT_PRESENT_MOVING || f == PathfindCell::UNIT_GOAL_OTHER_MOVING) ch = 'm';
+							else if (f == PathfindCell::UNIT_GOAL) ch = 'g';
+						}
+					}
+					if (x == cx && y == cy)
+						ch = '@';
+					row[x - (cx - half)] = ch;
+				}
+				row[2 * half] = 0;
+				fprintf(stderr, "[stuckgrid] %u %s\n", (unsigned)id, row);
+			}
+			fprintf(stderr, "[stuckpath] %u", (unsigned)id);
+			for (PathNode *n = path->getFirstNode(); n != nullptr; n = n->getNext())
+				fprintf(stderr, " %.0f,%.0f", n->getPosition()->x, n->getPosition()->y);
+			fprintf(stderr, "\n");
+		}
+		r.printed = TRUE;
+	}
+}
+
 UpdateSleepTime AIUpdateInterface::update()
 {
 	//DEBUG_LOG(("AIUpdateInterface frame %d: %08lx",TheGameLogic->getFrame(),getObject()));
+	{
+		static const Int s_stuckSecs = getenv("GGC_PATH_STUCKLOG") ? atoi(getenv("GGC_PATH_STUCKLOG")) : 0;
+		if (s_stuckSecs > 0)
+			surveyStuck(getObject(), getPath(), m_isBlockedAndStuck, m_retryPath, (Int)getCurrentStateID(),
+				&m_requestedDestination, s_stuckSecs);
+	}
 
 	USE_PERF_TIMER(AIUpdateInterface_update)
 	UnitTrace::AIScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, after this update

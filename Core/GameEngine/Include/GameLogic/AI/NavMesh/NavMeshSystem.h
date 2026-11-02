@@ -28,6 +28,7 @@
 #include "Common/GameType.h"
 
 class Object;
+class Path;
 
 class NavMeshSystem
 {
@@ -37,6 +38,8 @@ public:
 	enum { KIND_LAND = 0, KIND_WATER, KIND_AMPHIBIOUS, KINDS };
 	/// the kind by the object's locomotor surfaces; -1: the navmesh does not serve it (cliffs, rubble, air)
 	static Int kindOf(const Object *obj);
+	/// (RA3 survey) links a path's nodes as its optimized path (what the units follow) and marks it optimized
+	static void linkOptimized(Path *path);
 
 	/// what became of the path queries (GGC_NAVMESH_STATS)
 	enum Outcome
@@ -48,6 +51,7 @@ public:
 		OUTCOME_PARTIAL,		///< the goal cannot be reached (or the path is too long): the grid finds the closest way
 		OUTCOME_FAILED,			///< Detour failed
 		OUTCOME_TO_NEAREST,		///< (C2) the goal in another connected area: a path to the nearest point of the unit's
+		OUTCOME_AT_END,			///< (RA3 survey) the unit already at the end (or the straight path cut short): served
 		OUTCOME_COUNT
 	};
 
@@ -87,6 +91,8 @@ public:
 	/// addTile failed). They are missing from the mesh, so watch this number.
 	Int getBuildFailures() const { return m_buildFailures; }
 	Int getOutcomeCount(Outcome outcome) const { return m_outcomes[outcome]; }
+	/// (RA3 survey) the attack paths: 0 stopped at a point to attack from, 1 as near as it goes, 2 left to the grid
+	void noteAttack(Int what) { if (what >= 0 && what < 3) ++m_attack[what]; }
 
 private:
 	class Impl;
@@ -98,6 +104,7 @@ private:
 	Int m_outcomes[OUTCOME_COUNT] = {};
 	Int m_servedKind[KINDS] = {};
 	Int m_outcomesKind[KINDS][OUTCOME_COUNT] = {};
+	Int m_attack[3] = {};
 
 	/// Builds (or replaces) one tile of one size class's mesh from the
 	/// pathfinder grid as it is now; returns its polygon count (0: empty tile).
