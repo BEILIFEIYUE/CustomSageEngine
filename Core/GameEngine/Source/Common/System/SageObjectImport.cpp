@@ -1656,6 +1656,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (R5.11) each projectile of several its own scatter (the V4's MIRV rockets)
 	if (t.getBool("ScatterIndependently"))
 		s += "  RA3ScatterIndependently = Yes\n";
+	// (IDA round 15, 15.1.2-3) the chance to hit: below 100% a roll a shot (unless it scatters: then a miss anyway)
+	if (t.getFloat("HitPercentage", 1) < 1)
+		s += "  RA3HitPercentage = " + num(t.getFloat("HitPercentage", 1) * 100) + "%\n";
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");
@@ -7521,6 +7524,14 @@ std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
 		s += ", \"scatter\": " + num(t.getFloat("ScatterRadius"));
 	if (!t.list("ScatterRadiusVsType").empty())
 		s += ", \"scatter_vs_type\": true";
+	// (IDA round 15, 15.1.2-3) the chance to hit (below 1: a roll a shot unless it scatters), whether the target's
+	// DodgePercent counts, and the aim at the target's middle whatever its contact points
+	if (t.getFloat("HitPercentage", 1) < 1)
+		s += ", \"hit\": " + num(t.getFloat("HitPercentage", 1));
+	if (t.getBool("CanBeDodged"))
+		s += ", \"dodgeable\": true";
+	if (t.getBool("IgnoresContactPoints"))
+		s += ", \"ignores_contact_points\": true";
 	std::string nuggets;
 	for (const TokenObject &n : t.list("Nuggets"))
 		nuggets += std::string(nuggets.empty() ? "" : ", ") + jsonString(nuggetName(n.type()));
@@ -7582,11 +7593,17 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 	s += ", \"energy\": " + std::to_string(t.getInt("EnergyProduction")) + ", \"energy_bonus\": " + std::to_string(t.getInt("EnergyBonus"));
 	const TokenObject vision = t.object("VisionInfo");
 	s += ", \"vision\": " + num(vision.valid() ? vision.getFloat("VisionRange") : t.getFloat("VisionRange"));
-	float health = 0;
+	float health = 0, dodge = 0;
 	for (const TokenObject &b : modules(t, "Body"))
 		if ((health = b.getFloat("MaxHealth")) > 0)
+		{
+			dodge = b.getFloat("DodgePercent");
 			break;
+		}
 	s += ", \"health\": " + num(health);
+	// (IDA round 15, 15.1.2) the chance to dodge a shot of a weapon with CanBeDodged
+	if (dodge > 0)
+		s += ", \"dodge\": " + num(dodge);
 	// the first shape of the geometry (weapons reach to its edge)
 	const TokenObject geo = t.object("Geometry");
 	const std::vector<TokenObject> shapes = geo.valid() ? geo.list("Shape") : std::vector<TokenObject>();

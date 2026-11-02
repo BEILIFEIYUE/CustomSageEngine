@@ -222,6 +222,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3Nugget",								WeaponTemplate::parseRA3Nugget,					nullptr,							0 },
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
+	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
 	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
@@ -558,6 +559,30 @@ Int WeaponTemplate::getRA3PreAttackFrames(Real preAttackBonus) const
 /** OpenCNC (Red Alert 3, R5.10): the projectiles of a weapon of several (RA3Projectile), each launched at the place its
 	offset gives: the first is the one fireWeaponTemplate made, the others are made here. On the water, at its height */
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, IDA round 15, 15.1.5: 713BD0) where a miss lands: evenly within [0, radius] (not by the area;
+/// nothing drawn at radius 0), at an object on the shooter's side of it (within 90 degrees either way of the direction
+/// from it to the shooter), at a place anywhere round (the angle drawn even at radius 0). GGC_RA3_MISS_OLD=1: always
+/// anywhere round, as Generals
+static Bool ra3MissOld()
+{
+	static const Bool old = getenv("GGC_RA3_MISS_OLD") && getenv("GGC_RA3_MISS_OLD")[0] == '1';
+	return old;
+}
+
+static Real ra3MissOffset( Real radius, const Coord3D *shooter, const Coord3D *target, Bool atObject, Real &dx, Real &dy )
+{
+	const Real r = radius > 0.0f ? GameLogicRandomValueReal( 0, radius ) : 0.0f;
+	Real a;
+	if( atObject && shooter && target && !ra3MissOld() )
+		a = DETMATH_atan2( shooter->y - target->y, shooter->x - target->x ) + GameLogicRandomValueReal( -PI / 2, PI / 2 );
+	else
+		a = GameLogicRandomValueReal( 0, 2 * PI );
+	dx = r * Cos( a );
+	dy = r * Sin( a );
+	return r;
+}
+
+//-------------------------------------------------------------------------------------------------
 void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards,
 	const Coord3D *aim, WeaponSlotType wslot, Int specificBarrelToUse, const Object *victimObj ) const
 {
@@ -598,10 +623,11 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 			at = *towards;
 			if (i > 0 && m_ra3ScatterIndependently && aim && m_scatterRadius > 0.0f)
 			{
-				const Real r = GameLogicRandomValueReal(0, m_scatterRadius);
-				const Real a = GameLogicRandomValueReal(0, 2 * PI);
-				at.x = aim->x + r * Cos(a);
-				at.y = aim->y + r * Sin(a);
+				// (IDA round 15, 15.1.5) on the shooter's side of an object
+				Real ox, oy;
+				ra3MissOffset(m_scatterRadius, src, aim, victimObj != nullptr, ox, oy);
+				at.x = aim->x + ox;
+				at.y = aim->y + oy;
 			}
 		}
 		Real waterZ = 0.0f, seaZ = 0.0f;
@@ -1286,7 +1312,21 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			}
 		}
 	}
-	if( baseScatterRadius > 0.0f || (m_infantryInaccuracyDist > 0.0f && victimObj && victimObj->isKindOf( KINDOF_INFANTRY )) )
+	// OpenCNC (Red Alert 3, IDA round 15, 15.1.2-3: 6F9460 / 6F9550 / 747810): no scatter against infantry in the air; a
+	// scatter is a miss at once (no roll for the hit chance); otherwise HitPercentage below 1 rolls once, a miss landing
+	// at the target's middle (the angle drawn all the same). A miss is a place: an immediate weapon's damage there, not
+	// on the object (unless centred on the shooter); a projectile sent there. (CanBeDodged with a body's DodgePercent:
+	// none in the data.) GGC_RA3_MISS_OLD=1: none of it (Generals': the object still hit, the scatter all round)
+	const Bool ra3Miss = TheGlobalData->m_ra3Only && !ra3MissOld();
+	Bool ra3Missed = FALSE;
+	if( ra3Miss && victimObj )
+	{
+		if( victimObj->isKindOf( KINDOF_INFANTRY ) && victimObj->isAirborneTarget() )
+			baseScatterRadius = 0.0f;
+		if( baseScatterRadius <= 0.0f && m_ra3HitPercentage < 1.0f && GameLogicRandomValueReal( 0.0f, 1.0f ) > m_ra3HitPercentage )
+			ra3Missed = TRUE;
+	}
+	if( baseScatterRadius > 0.0f || ra3Missed || (m_infantryInaccuracyDist > 0.0f && victimObj && victimObj->isKindOf( KINDOF_INFANTRY )) )
 	{
 		// This weapon scatters, so clear the victimObj, as we are no longer shooting it directly,
 		// and find a random point within the radius to shoot at as victimPos
@@ -1311,17 +1351,46 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 
 		//victimObj = nullptr; // his position is already in victimPos, if he existed
 
+		Coord3D firingOffset;
+		firingOffset.zero();
+		if( ra3Miss )
+		{
+			// (IDA round 15, 15.1.5) on the shooter's side of an object; a miss at radius 0: the target's middle
+			ra3Missed = TRUE;
+			if( scatterRadius <= 0.0f && victimObj )
+				victimObj->getGeometryInfo().getCenterPosition( *victimObj->getPosition(), projectileDestination );
+			scatterRadius = ra3MissOffset( scatterRadius, sourcePos, victimPos, victimObj != nullptr, firingOffset.x, firingOffset.y );
+			// (GGC_RA3_MISS_LOG=1: each miss, and how far round from the way to the shooter it fell)
+			static const Bool missLog = getenv("GGC_RA3_MISS_LOG") && getenv("GGC_RA3_MISS_LOG")[0] == '1';
+			if( missLog )
+			{
+				Real off = 0.0f;
+				if( scatterRadius > 0.0f && victimObj )
+				{
+					off = (DETMATH_atan2( firingOffset.y, firingOffset.x ) - DETMATH_atan2( sourcePos->y - victimPos->y, sourcePos->x - victimPos->x )) * 180.0f / PI;
+					while( off > 180.0f ) off -= 360.0f;
+					while( off < -180.0f ) off += 360.0f;
+				}
+				fprintf( stderr, "[ra3miss] f%u %s %s at %s: %.1f out, %.0f deg from the way to the shooter%s\n", TheGameLogic->getFrame(),
+					m_name.str(), sourceObj ? sourceObj->getTemplate()->getName().str() : "-", victimObj ? victimObj->getTemplate()->getName().str() : "a place",
+					scatterRadius, off, getProjectileTemplate() == nullptr ? " (immediate: damage there)" : "" );
+			}
+		}
+		else
+		{
 		//Randomize the scatter radius (sometimes it can be more accurate than others)
 		scatterRadius = GameLogicRandomValueReal( 0, scatterRadius );
 		Real scatterAngleRadian = GameLogicRandomValueReal( 0, 2*PI );
 
-		Coord3D firingOffset;
-		firingOffset.zero();
 		firingOffset.x = scatterRadius * Cos( scatterAngleRadian );
 		firingOffset.y = scatterRadius * Sin( scatterAngleRadian );
+		}
 
 		projectileDestination.x += firingOffset.x;
 		projectileDestination.y += firingOffset.y;
+		// (a miss at radius 0 stays at the target's middle)
+		if( !ra3Missed || scatterRadius > 0.0f )
+		{
 
 		//What's suddenly become crucially important is to FIRE at the ground at this location!!!
 		//If we aim for the center point of our target and miss, the shot will go much farther than
@@ -1334,6 +1403,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		if( TheGlobalData->m_ra3Only && targetLayer == LAYER_GROUND &&
 		    TheTerrainLogic->isUnderwater( projectileDestination.x, projectileDestination.y, &waterZ ) && waterZ > projectileDestination.z )
 			projectileDestination.z = waterZ;
+		}
 	}
 
 	if (getProjectileTemplate() == nullptr || isProjectileDetonation)
@@ -1374,6 +1444,13 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		}
 
 		const Coord3D* damagePos = getDamageDealtAtSelfPosition() ? sourcePos : victimPos;
+		// (IDA round 15, 15.1.5: 747810 / 75A5D0) Red Alert 3: a miss is a place, the damage there and not on the object
+		// (centred on the shooter as ever)
+		if( ra3Missed && !getDamageDealtAtSelfPosition() )
+		{
+			damageID = INVALID_ID;
+			damagePos = &projectileDestination;
+		}
 		if (delayInFrames < 1.0f)
 		{
 			// go ahead and do it now
@@ -1483,9 +1560,10 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		else if (pui)
 		{
 			VeterancyLevel v = sourceObj->getVeterancyLevel();
-			if( scatterRadius > 0.0f )
+			if( scatterRadius > 0.0f || ra3Missed )
 			{
 				//With a scatter radius, don't follow the victim (overriding the intent).
+				// (OpenCNC, IDA round 15: a Red Alert 3 miss at radius 0 too: to the target's middle as it was)
 				pui->projectileLaunchAtObjectOrPosition( nullptr, &projectileDestination, sourceObj, wslot, specificBarrelToUse, this, m_projectileExhausts[v] );
 			}
 			else

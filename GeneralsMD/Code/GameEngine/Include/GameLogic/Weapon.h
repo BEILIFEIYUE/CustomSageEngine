@@ -666,6 +666,8 @@ private:
 	/// OpenCNC (Red Alert 3, R5.11): one without an AttackOffset goes where the weapon aims (the V4's MIRV: ten rockets onto
 	/// the target), each but the first with a scatter of its own (ScatterIndependently)
 	Bool m_ra3ScatterIndependently;
+	/// OpenCNC (Red Alert 3, IDA round 15, 15.1.2-3): HitPercentage (below 1: a roll a shot, unless it scatters; RA3HitPercentage)
+	Real m_ra3HitPercentage = 1.0f;
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
 	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)
 	Bool m_ra3ProjectileSelf;
