@@ -640,9 +640,13 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	float startPt[3], endPt[3];
 	// (C3) a ship in its naval yard, or a unit deep in a building's footprint: look further for its start
 	static const float farExtents[3] = { 12.0f * (float)PATHFIND_CELL_SIZE, 4.0f, 12.0f * (float)PATHFIND_CELL_SIZE };
+	Bool farStart = FALSE;
 	if ((dtStatusFailed(query->findNearestPoly(startPos, extents, &filter, &startPoly, startPt)) || startPoly == 0)
 		&& !s_sameOld)
+	{
 		query->findNearestPoly(startPos, farExtents, &filter, &startPoly, startPt);
+		farStart = TRUE;
+	}
 	if (startPoly == 0)
 	{
 		++m_outcomes[OUTCOME_NO_START];
@@ -711,8 +715,15 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	if (unreachable && !s_nearestOld)
 	{
 		const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
-		const Bool pocket = m_impl->componentCells[sizeClass][kind][startArea] < NAVMESH_POCKET_CELLS
-			|| (ai != nullptr && ai->getIgnoredObstacleID() != INVALID_ID);
+		// (2026-11-02) a unit ignoring a building counts as in a pocket only when its start was found by the far search
+		// (deep in the building) or its goal is near (a dock's short moves): a unit just out of its factory, attack-moving
+		// at a goal it cannot reach, went to the grid and searched its whole area (16000 cells, 40 ms, the worst frames of
+		// the rules-3 baseline). GGC_NAVMESH_POCKET_OLD=1: any unit ignoring a building, as before
+		static const Bool s_pocketOld = getenv("GGC_NAVMESH_POCKET_OLD") && getenv("GGC_NAVMESH_POCKET_OLD")[0] == '1';
+		const float near30 = 30.0f * cs;
+		const Bool ignoring = ai != nullptr && ai->getIgnoredObstacleID() != INVALID_ID
+			&& (s_pocketOld || farStart || dtVdist2DSqr(startPos, endPos) < near30 * near30);
+		const Bool pocket = m_impl->componentCells[sizeClass][kind][startArea] < NAVMESH_POCKET_CELLS || ignoring;
 		goNearest = !pocket;
 	}
 
