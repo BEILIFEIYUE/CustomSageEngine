@@ -1597,8 +1597,10 @@ public:
 		return v;
 	}
 
-	/// 6FAD50's divisor without ClampOrientationToPathTangent (flt_CB1668): not in the export; assumed pi / 2
-	static constexpr float kSlowDivisor = 1.5707964f;
+	/// 6FAD50's divisor without ClampOrientationToPathTangent (flt_CB1668 = pi / 4, 0x3F490FDB): read from the original's
+	/// .data (IDA round 17 delivery, replay/snapshot/segment_CAB000.bin), E2; the same constant as 76CEB0's gate
+	/// (RA3PushGame.cpp). Before: assumed pi / 2
+	static constexpr float kSlowDivisor = 0.78539819f;
 
 private:
 	static float goalAngle(const RA3StepObject &obj, const RA3MoverVec &goal)

@@ -128,6 +128,11 @@
 
 ## 2026-11-03
 
+### 规则 4 · 移动器：不带 ClampOrientationToPathTangent 时转弯减速的除数改为 π/4（读自原版 .data）
+- `RA3MoverPath.h` 的 `kSlowDivisor`（6FAD50 不夹角时的除数 flt_CB1668）原来假定 π/2；第十七轮交付的原始 .data 段（`replay/snapshot/segment_CAB000.bin`，偏移 0x6668）里是 0x3F490FDB = π/4（0.78539819），和 76CEB0 门（`RA3PushGame.cpp`）用的是同一个常量。E2。
+- 用到它的：不带夹角的轮式 / 履带 / 船 / 悬浮（6FAD50），和 HUGE_TWO_LEGS 的腿（79CD10，导入的数据里没有这种）。导入的 36 个不夹角的移动器里真用到它的有：镰刀的陆地移动器（FOUR_WHEELS）、悬浮的修理无人机、直升机滑行（10、30）、日本侦察步兵、日本反车步兵三级、磁力卫星效果、日本点防御无人机、气球炸弹，另有两个速度 0 的技能用移动器；其余 24 个是两条腿的步兵类（不用这个除数）。动员兵（`TestReactiveLocomotorHUMAN_50`）不夹角但走腿，不受影响；锤子、守护者、矿车都夹角。
+- **验证**：`ra3mover_test` 内置和 TSV 都是 30 / 30 逐位一致（锤子样例走夹角的一支）；规则 4 物理的 `steer_*`、`push_*`、`mover_hammer*`（physics 和 physics,fsm）CRC 序列和改前相同（这些场景里没有受影响的单位）；将军三个基准、带 `-ra3game` 的两项、红警 3 m2、m3 不变。
+
 ### 规则 4 · M3 第 6 项：场景修正（spawn 的建筑进寻路图；`push_s3` (b) 往北挪；`push_s1` 换真的一车宽缺口）
 - **为什么场景里的电厂不挡车**：正常放下的建筑（推土机 / 建造场 `BuildAssistant`、`RA3Construction`，地图上的物体，OCL）都调 `addObjectToPathfindMap`（格子、导航网格的瓦片、转向的障碍）；场景的 `spawn` 只建物体、不进寻路图，所以寻路直接穿过去，碰撞也不挡（test11 解读：`t11_gmerge` 里 b 从电厂正中间开过去）。**不是引擎的问题**，是场景工具缺的。
 - **`spawn ... solid`**（`RA3Game.cpp`）：建筑进寻路图，和放下的建筑一样（地面不压平，场景的地是平的）。不加 `solid` 照旧：128 个场景的基准里建筑都不在寻路图里，默认改的话约 70 个场景的基准要重做，先不改。
