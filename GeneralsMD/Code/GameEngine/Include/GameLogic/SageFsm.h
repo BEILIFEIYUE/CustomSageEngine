@@ -134,10 +134,19 @@ enum Site
 	SITE_COUNT
 };
 
+/// the game commands a table can start a root state for (CommandDef::command; SageMachine::enterGameState)
+enum Command
+{
+	CMD_NONE = 0,
+	CMD_SPECIAL_POWER,				///< a special power or ability
+	CMD_GARRISON,						///< into a building, a transport that fires from inside
+	CMD_PARACHUTE,						///< dropped from the air
+};
+
 /// a command and the root state it starts
 struct CommandDef
 {
-	Int command;
+	Int command;							///< Command
 	StateID root;
 };
 
@@ -220,6 +229,12 @@ const char *origName( const GameTable *table, Int mode, StateID id );
 /// GGC_FSM_ONLY: does this root state come from the native rows (true when the list is empty)
 Bool onlyNative( StateID root );
 
+/// (F1) is this row native: a class of the game's own (not makeGenerals' nor makeGap's)
+Bool rowNative( const StateDef &row );
+/// (F1) does this object's SageMachine run its root state of that number from a native row (GGC_FSM_ONLY counted).
+/// The guard of an old patch for a state a native row now has: it is per state, not per object
+Bool nativeRow( const Object *obj, StateID id );
+
 /// -dumpFsmTables: the tables built in, to a file (nullptr / "": stdout)
 void dumpTables( const char *path );
 
@@ -263,6 +278,18 @@ public:
 	Int getPath( StateID *ids, Int max ) const;
 	/// the path as text: "7:1>86" (mode : root state > child state ...); "7:-" with no state
 	void describePath( char *buf, Int size ) const;
+
+	/// (F1) the root state of this number: the row it was built from (nullptr: the machine has none)
+	const SageFsm::StateDef *rowFor( StateID id ) const;
+	/// (F1) does the root state of this number come from a native row (GGC_FSM_ONLY counted)
+	Bool isNative( StateID id ) const;
+	/// (F1) the root state a game command starts (SageFsm::Command) / a stance's idle root, when this machine has it;
+	/// INVALID_STATE_ID otherwise
+	StateID rootForCommand( Int command ) const;
+	StateID rootForStance( Int stance ) const;
+	/// (F1) goes to one of its root states by its own number (not translated, unlike setState); STATE_FAILURE when it has
+	/// none of that number
+	StateReturnType enterGameState( StateID machineState );
 
 protected:
 	// snapshot interface (crc: AIStateMachine's, nothing)

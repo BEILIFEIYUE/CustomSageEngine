@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 714, "named pool table changed size");	// 714: SageMachine, SageChildMachine, SageGapState (OpenCNC rules 4, F0)
+static_assert(kPoolSizeCount == 717, "named pool table changed size");	// 717: RA3UnitIdleState, RA3UnitBusyState, RA3UnitDeadState (OpenCNC rules 4, F1)
 
 static const DmaRow kDmaRows[] =
 {

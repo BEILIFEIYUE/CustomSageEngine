@@ -128,6 +128,26 @@
 
 ## 2026-11-02
 
+### 规则 4 · F1：根状态 0（闲置）、42（忙）、13（死亡）换成原生行；命令表（fsm 只能在单机用 `GGC_RULES_ON=fsm` 打开）
+- **改**（`RA3FsmTable.cpp`、`SageFsm.h/.cpp`）：
+  - 三个原生类 `RA3UnitIdleState`、`RA3UnitBusyState`、`RA3UnitDeadState`，成功、失败去向都是 0（第十五轮 b2 的表）。
+  - 闲置带原版的四个姿态条件（7F23C0，顺序 93、16、94、95）；这些条件只在目标根状态是原生行时才生效（F5 / F8），F1 里不会触发。
+  - 命令表：姿态 → 16 / 93 / 94 / 95，技能 → 96，驻军 → 77，伞降 → 107（目标状态仍是中性行或缺口，留给 F5 / F7 / F8 / F9）。
+  - `SageMachine::enterGameState`、`rootForCommand`、`rootForStance`。
+  - 按状态挡旧补丁用的 `SageFsm::nativeRow(obj, id)` 和 `SageMachine::isNative`。这三行没有接管任何补丁，所以还没有加守卫。
+  - `GGC_FSM_ONLY=<根状态号,...>` 生效：没列出的原生根行按中性行建。
+  - 内存池加三行，断言改成 717。
+- **缺口**（原版的回调还没照搬，保留将军的做法）：
+  - 闲置：enter 7EEE50（保留所在的寻路格）；update 8805C0（原版什么也不做，找目标靠姿态根状态）。我们保留将军的找目标，包括 R5.7 的守卫回击，到 F5 再换。
+  - 死亡：enter 801FF0（原版清 6 个武器槽的模型状态和 `ENGAGED`、通知 GameLogic）；update 7EE860；exit 什么也不做。
+  - 模式 0 原版闲置的失败去向是 76（AIGoingIdleState），表里没有体现。
+- **验证**：
+  - 将军三个基准、带 `-ra3game` 的两项不变；红警 3 两个基准 271/0；规则 3 的 128 个场景和上次相同。
+  - fsm 打开（CRC 不算状态路径）回放规则 3 基准仍是 271/0：原生闲置、死亡里包着将军的同名状态，忙和将军的完全一样，所以这一步本来就该逐位相同。日志里能看到单位进入 `7:13`、`7:42`。
+  - fsm 打开的 13 个场景（tbmove、attach、stances、commands、deaths、construction、abilities、abilities2、abilitycancel、crushdeath、combat、garrison、stancechange）：期望和规则 3 相同；跑两次 CRC 相同；开日志 CRC 也不变。
+  - T1：tbmove、deaths 的 ai / path / loco / phys 四层逐行相同，只多出 fsm 层。
+  - `fsmtable_check`：模式 7 的第 0 行，四个条件已和原版一致。
+
 ### 规则 4 · M0：导入新移动器要用的移动方式字段（只存不读，不改任何结果）
 - **为什么**：设计稿 §5.1 的移动器（M1/M2）要按原版的字段建曲线、限速：转弯半径（快 / 慢）、随机修正、不重新对正时的最大转角、高速时的转角阈值、原始的 `MinSpeed` 百分数、加减速秒数、`TurnWhileMoving`、原版的 `Appearance`（导入成引擎的枚举以后船和四轮分不开），以及飞机 `JetLocomotorData` 的 `AttackPathStartRunDistance`。
 - **改**：

@@ -29,6 +29,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/AIUpdate.h"
 
 #include <map>
 #include <set>
@@ -84,10 +85,18 @@ Bool condTrampoline( State *state, void *userData )
 	return yes;
 }
 
-/// a row's state and its conditions (terminated as StateMachine::defineState wants them); nullptr: none made
+/// a row's state and its conditions (terminated as StateMachine::defineState wants them); nullptr: none made.
+/// (F1) GGC_FSM_ONLY: a native row of a root state not listed is built as the neutral one (Generals' class of its param,
+/// without its conditions; in a child machine: a gap)
 State *makeRow( StateMachine *machine, const SageFsm::MachineDef *def, const SageFsm::StateDef &row,
-	std::vector<StateConditionInfo> &conds )
+	std::vector<StateConditionInfo> &conds, Bool root )
 {
+	if ( SageFsm::rowNative( row ) && !SageFsm::onlyNative( row.id ) )
+	{
+		State *neutral = root ? SageFsm::makeGenerals( machine, row ) : SageFsm::makeGap( machine, row );
+		if ( neutral )
+			return neutral;
+	}
 	State *state = row.make ? row.make( machine, row ) : nullptr;
 	if ( state == nullptr )
 	{
@@ -266,6 +275,19 @@ Bool SageFsm::onlyNative( StateID root )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool SageFsm::rowNative( const StateDef &row )
+{
+	return row.make != nullptr && row.make != &makeGenerals && row.make != &makeGap;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SageFsm::nativeRow( const Object *obj, StateID id )
+{
+	std::map<const Object *, SageMachine *>::const_iterator it = s_machines.find( obj );
+	return it != s_machines.end() && it->second->isNative( id );
+}
+
+//-------------------------------------------------------------------------------------------------
 // -dumpFsmTables
 //-------------------------------------------------------------------------------------------------
 namespace
@@ -285,7 +307,7 @@ void dumpMachine( FILE *f, const SageFsm::MachineDef *def, std::set<const SageFs
 		else if ( r.make == &SageFsm::makeGap )
 			snprintf( make, sizeof(make), "gap" );
 		else
-			snprintf( make, sizeof(make), "native:%d", r.param );
+			snprintf( make, sizeof(make), "native:%s", r.origClass ? r.origClass : "?" );
 		fprintf( f, "state\t%s\t%u\tsuccess=%u\tfailure=%u\tclass=%s\tmake=%s\tchild=%s\tflags=%u\n", def->name,
 			(unsigned)r.id, (unsigned)r.onSuccess, (unsigned)r.onFailure, r.origClass ? r.origClass : "-", make,
 			r.child ? r.child->name : "-", (unsigned)r.flags );
@@ -506,7 +528,7 @@ SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mo
 	{
 		const SageFsm::StateDef &row = root->rows[i];
 		std::vector<StateConditionInfo> conds;
-		State *state = makeRow( this, root, row, conds );
+		State *state = makeRow( this, root, row, conds, true );
 		m_states.push_back( state );
 		if ( state )
 			defineState( row.id, state, row.onSuccess, row.onFailure, conds.empty() ? nullptr : &conds[0] );
@@ -570,6 +592,55 @@ void SageMachine::describePath( char *buf, Int size ) const
 		len += snprintf( buf + len, size - len, "-" );
 	for ( Int i = 0; i < n && len >= 0 && len < size; ++i )
 		len += snprintf( buf + len, size - len, i == 0 ? "%u" : ">%u", (unsigned)ids[i] );
+}
+
+//-------------------------------------------------------------------------------------------------
+const SageFsm::StateDef *SageMachine::rowFor( StateID id ) const
+{
+	return stateOf( m_root, m_states, id ) ? rowOf( m_root, id ) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SageMachine::isNative( StateID id ) const
+{
+	const SageFsm::StateDef *row = rowFor( id );
+	return row && SageFsm::rowNative( *row ) && SageFsm::onlyNative( id );
+}
+
+//-------------------------------------------------------------------------------------------------
+StateID SageMachine::rootForCommand( Int command ) const
+{
+	for ( Int i = 0; i < m_table->numCommands; ++i )
+		if ( m_table->commands[i].command == command && rowFor( m_table->commands[i].root ) )
+			return m_table->commands[i].root;
+	return INVALID_STATE_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateID SageMachine::rootForStance( Int stance ) const
+{
+	if ( stance < 0 || stance >= 4 || m_table->stanceIdle[stance] == INVALID_STATE_ID || !rowFor( m_table->stanceIdle[stance] ) )
+		return INVALID_STATE_ID;
+	return m_table->stanceIdle[stance];
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageMachine::enterGameState( StateID machineState )
+{
+	if ( m_halted || machineState == INVALID_STATE_ID || !rowFor( machineState ) )
+		return STATE_FAILURE;
+	RefCountPtr<StateMachine> hold( this );
+	const StateID oldID = getCurrentStateID();
+	// (as AIStateMachine::setState, without its translation from Generals' numbers)
+	const StateReturnType status = StateMachine::setState( machineState );
+	if ( m_halted )
+		return status;
+	AIUpdateInterface *ai = getOwner()->getAI();
+	if ( ai && oldID != machineState )
+		ai->friend_notifyStateMachineChanged();
+	if ( s_log )
+		noteChange( "game state" );
+	return status;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -719,7 +790,7 @@ SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *de
 	{
 		const SageFsm::StateDef &row = def->rows[i];
 		std::vector<StateConditionInfo> conds;
-		State *state = makeRow( this, def, row, conds );
+		State *state = makeRow( this, def, row, conds, false );
 		m_states.push_back( state );
 		if ( state )
 			defineState( row.id, state, row.onSuccess, row.onFailure, conds.empty() ? nullptr : &conds[0] );

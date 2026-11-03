@@ -28,12 +28,22 @@
 // their own machines (F10 / F11). Each mode has its root (all the neutral one in F0), so the next steps change one mode
 // at a time; their native rows take the original's machines from RA3FsmTable.inl (tools/ra3/gen_fsm_table.py: the IDA
 // round 15 b2 state tables), which also names the states in logs and -dumpFsmTables.
+//
+// F1 (design 4.1 step 1, 3.6): the root states 0 Idle, 42 Busy and 13 Dead are native rows (UnitAIIdleState,
+// UnitAIBusyState, UnitAIDeadState of IDA round 15 b2: state_defs_active / state_callbacks, mode 7), with the original's
+// success / failure and conditions; and the command table (the stances' idle roots, special power, garrison,
+// parachute: the roots those start, still neutral or missing until F5 / F7 / F8 / F9). Where the original's callback is
+// not known, or rests on states not native yet, the native class keeps Generals' behaviour inside (the gaps, below at
+// each class). GGC_FSM_ONLY=<n>,...: only those root states native, the others neutral.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/SageFsm.h"
 
 #include "Common/RA3Game.h"
+#include "Common/Xfer.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Object.h"
 #include "GameLogic/RA3StateMachine.h"	// (only to check the copy of its translation)
 
 #include <stdio.h>
@@ -160,14 +170,143 @@ StateID toGenerals( Int mode, StateID ra3State )
 	return RA3_ONLY_BASE + ra3State;
 }
 
+//-------------------------------------------------------------------------------------------------
+// the native states (F1)
+//-------------------------------------------------------------------------------------------------
+
+/// 0 UnitAIIdleState (IDA round 15 b2, mode 7: enter 7EEE50, update 8805C0, exit 5FF8A0, xfer 7EDCC0; four conditions
+/// 7F23C0). The original's enter keeps the object's place in the pathfinding grid (6FB400: the partition cell at its
+/// position), its update does nothing and returns 0, its exit nothing: an object with a stance leaves it at once for that
+/// stance's idle root (16 / 93 / 94 / 95), which looks for targets. Gaps: those roots are not native yet (F5), so the
+/// conditions do not fire and the state looks for targets as Generals' idle state does (inside; it also keeps its place:
+/// AIIdleState::doInitIdleState); an object without stances never leaves it in the original and does not search there
+class RA3UnitIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitIdleState, "RA3UnitIdleState" )
+public:
+	RA3UnitIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
+	{
+		m_idle = newInstance(AIIdleState)( machine, AIIdleState::LOOK_FOR_TARGETS );
+	}
+	virtual StateReturnType onEnter() override { return m_idle->onEnter(); }
+	virtual StateReturnType update() override { return m_idle->update(); }
+	virtual void onExit( StateExitType status ) override { m_idle->onExit( status ); }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferSnapshot( m_idle );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	AIIdleState *m_idle;
+};
+RA3UnitIdleState::~RA3UnitIdleState() { deleteInstance( m_idle ); }
+
+/// 42 UnitAIBusyState (enter 8805C0, update 8805C0, exit 5FF8A0, xfer 7EDCC0): nothing at all, until something else changes
+/// the state; busy (State::isBusy: its row's SF_BUSY). As Generals' AIBusyState: no gap
+class RA3UnitBusyState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitBusyState, "RA3UnitBusyState" )
+public:
+	RA3UnitBusyState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3UnitBusyState::~RA3UnitBusyState() { }
+
+/// 13 UnitAIDeadState (enter 801FF0, update 7EE860, exit 5FF8A0, xfer 7EDCC0). The original's enter clears the six weapon
+/// slots' model conditions, MOVING and ENGAGED and sets DYING (as Generals': three slots, no ENGAGED), then tells
+/// GameLogic (as the script engine's notice?) and, for a template with the flag 0x400 at +192, a list of its; the update
+/// calls a module's +624 (the object's +884) and marks the object effectively dead (727890; Generals: setEffectivelyDead,
+/// with the locomotor's goal cleared and infantry slowed down); the exit does nothing (Generals' clears DYING). Gaps: all
+/// of those differences; it runs Generals' dead state (inside)
+class RA3UnitDeadState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitDeadState, "RA3UnitDeadState" )
+public:
+	RA3UnitDeadState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
+	{
+		m_dead = newInstance(AIDeadState)( machine );
+	}
+	virtual StateReturnType onEnter() override { return m_dead->onEnter(); }
+	virtual StateReturnType update() override { return m_dead->update(); }
+	virtual void onExit( StateExitType status ) override { m_dead->onExit( status ); }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferSnapshot( m_dead );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	AIDeadState *m_dead;
+};
+RA3UnitDeadState::~RA3UnitDeadState() { deleteInstance( m_dead ); }
+
+State *makeIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitIdleState)( machine, def ); }
+State *makeBusy( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitBusyState)( machine, def ); }
+State *makeDead( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitDeadState)( machine, def ); }
+
+/// (7F23C0) the object's stance is this one (AIUpdateInterface::RA3Stance: the argument). (F1) Only once that stance's
+/// idle root is a native state of the machine (F5); until then Idle stays (see RA3UnitIdleState). The rows with it are
+/// root rows: the machine is a SageMachine
+Bool stanceIs( State *state, Int stance )
+{
+	const SageMachine *machine = static_cast<const SageMachine *>( state->getMachine() );
+	const StateID root = machine->rootForStance( stance );
+	if ( root == INVALID_STATE_ID || !machine->isNative( root ) )
+		return false;
+	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
+	return ai && ai->ra3StancesApply() && ai->getRA3Stance() == stance;
+}
+
+/// Idle's conditions, in the original's order (mode 7, 810BD0: the stance of argument 1 first)
+const SageFsm::CondDef IDLE_CONDS[] =
+{
+	{ &stanceIs, RA3States::AGGRESSIVE,  AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance AGGRESSIVE" },
+	{ &stanceIs, RA3States::GUARD,       AIUpdateInterface::RA3_STANCE_GUARD,         "stance GUARD" },
+	{ &stanceIs, RA3States::HOLD_GROUND, AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance HOLD_POSITION" },
+	{ &stanceIs, RA3States::HOLD_FIRE,   AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
+};
+
+/// what game commands start (SageMachine::enterGameState): their roots are not states of the machine yet (F7 / F8 / F9)
+const SageFsm::CommandDef COMMANDS[] =
+{
+	{ SageFsm::CMD_SPECIAL_POWER, RA3States::DO_SPECIAL_POWER },
+	{ SageFsm::CMD_GARRISON,      RA3States::GARRISONED },
+	{ SageFsm::CMD_PARACHUTE,     RA3States::PARACHUTE_TO_GROUND },
+};
+
+/// a native row: the original's class for that number (param: the Generals AIStateType it stands for, the translation's)
+#define NATIVE( state, origClass, make, conds, numConds, flags ) \
+	{ ra3Of( state ), origClass, make, (Int)( state ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), conds, numConds, nullptr, flags }
+
 /// a neutral row: Generals' state of that AIStateType, under Red Alert 3's number, its success and failure as Generals'
 #define NEUTRAL( state, success, failure ) \
 	{ ra3Of( state ), nullptr, &SageFsm::makeGenerals, (Int)( state ), ra3Of( success ), ra3Of( failure ), nullptr, 0, nullptr, 0 }
 
-/// AIStateMachine's constructor (AIStates.cpp), row for row: the first is the default state
-const SageFsm::StateDef NEUTRAL_ROWS[] =
+/// AIStateMachine's constructor (AIStates.cpp), row for row (the first is the default state); F1: 0, 13, 42 native
+/// (their success and failure the original's, mode 7: 0 and 0, as Generals')
+const SageFsm::StateDef ROOT_ROWS[] =
 {
-	NEUTRAL( AI_IDLE,                                      AI_IDLE,                     AI_IDLE ),
+	NATIVE( AI_IDLE, "UnitAIIdleState", &makeIdle, IDLE_CONDS, 4, SageFsm::SF_IDLE ),
 	NEUTRAL( AI_MOVE_TO,                                   AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_MOVE_OUT_OF_THE_WAY,                       AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_MOVE_AND_TIGHTEN,                          AI_IDLE,                     AI_IDLE ),
@@ -195,7 +334,7 @@ const SageFsm::StateDef NEUTRAL_ROWS[] =
 	NEUTRAL( AI_ATTACK_SQUAD,                              AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_WANDER,                                    AI_IDLE,                     AI_MOVE_AWAY_FROM_REPULSORS ),
 	NEUTRAL( AI_PANIC,                                     AI_IDLE,                     AI_MOVE_AWAY_FROM_REPULSORS ),
-	NEUTRAL( AI_DEAD,                                      AI_IDLE,                     AI_IDLE ),
+	NATIVE( AI_DEAD, "UnitAIDeadState", &makeDead, nullptr, 0, 0 ),
 	NEUTRAL( AI_DOCK,                                      AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_ENTER,                                     AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_EXIT,                                      AI_IDLE,                     AI_IDLE ),
@@ -210,30 +349,32 @@ const SageFsm::StateDef NEUTRAL_ROWS[] =
 	NEUTRAL( AI_PICK_UP_CRATE,                             AI_IDLE,                     AI_IDLE ),
 
 	NEUTRAL( AI_RAPPEL_INTO,                               AI_IDLE,                     AI_IDLE ),
-	NEUTRAL( AI_BUSY,                                      AI_IDLE,                     AI_IDLE ),
+	NATIVE( AI_BUSY, "UnitAIBusyState", &makeBusy, nullptr, 0, SageFsm::SF_BUSY ),
 };
 #undef NEUTRAL
+#undef NATIVE
 
-const SageFsm::MachineDef NEUTRAL_ROOT =
+const SageFsm::MachineDef ROOT =
 {
-	"RA3Neutral", 0, NEUTRAL_ROWS, (UnsignedShort)( sizeof(NEUTRAL_ROWS) / sizeof(NEUTRAL_ROWS[0]) )
+	"RA3Root", 0, ROOT_ROWS, (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) )
 };
 
 const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
 	SageFsm::VARIANT_ANY,								// Red Alert 3 and Uprising
-	"Red Alert 3 / Uprising (F0: neutral)",
+	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native)",
 	{
-		&NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT,
-		&NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT, &NEUTRAL_ROOT,
+		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
+		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
 	},
-	&NEUTRAL_ROOT,											// (no StateMachine given: RA3StateMachine all the same)
+	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
 	1u << SageFsm::SITE_UNIT,						// (jets: F10; miners: F11)
 	&fromGenerals,
 	&toGenerals,
-	{ INVALID_STATE_ID, INVALID_STATE_ID, INVALID_STATE_ID, INVALID_STATE_ID },	// (stances: the engine's, as before)
-	nullptr, 0,
+	// each stance's idle root (AIUpdateInterface::RA3Stance's order: GUARD, AGGRESSIVE, HOLD_POSITION, HOLD_FIRE)
+	{ RA3States::GUARD, RA3States::AGGRESSIVE, RA3States::HOLD_GROUND, RA3States::HOLD_FIRE },
+	COMMANDS, (Int)( sizeof(COMMANDS) / sizeof(COMMANDS[0]) ),
 	&RA3FsmOrig::s_table,
 };
 
@@ -266,7 +407,7 @@ Int checkNeutral()
 			++bad;
 		}
 	}
-	for ( const SageFsm::StateDef &row : NEUTRAL_ROWS )
+	for ( const SageFsm::StateDef &row : ROOT_ROWS )
 	{
 		if ( row.id != RA3States::fromGenerals( (StateID)row.param ) )
 		{

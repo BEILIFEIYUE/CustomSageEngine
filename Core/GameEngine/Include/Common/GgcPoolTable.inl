@@ -57,6 +57,9 @@
 { "SageMachine", 600, 32 },	// OpenCNC (rules 4, F0): the SAGE games' AI state machines from their tables (SageFsm.h)
 { "SageChildMachine", 256, 32 },	// OpenCNC (rules 4, F0): their child machines
 { "SageGapState", 64, 32 },	// OpenCNC (rules 4, F0): their states the engine has no class for yet
+{ "RA3UnitIdleState", 600, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
+{ "RA3UnitBusyState", 600, 32 },
+{ "RA3UnitDeadState", 600, 32 },
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },
 { "AIAttackThenIdleStateMachine", 512, 32 },
