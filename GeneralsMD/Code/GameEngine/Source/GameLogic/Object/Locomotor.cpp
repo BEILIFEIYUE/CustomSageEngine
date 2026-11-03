@@ -819,6 +819,7 @@ Locomotor::Locomotor(const LocomotorTemplate* tmpl)
 	m_maxLift = BIGNUM;
 	m_maxSpeed = BIGNUM;
 	m_speedMultiplier = 1.0f;
+	m_ra3SpeedCap = -1.0f;
 	m_maxAccel = BIGNUM;
 	m_maxBraking = BIGNUM;
 	m_maxTurnRate = BIGNUM;
@@ -848,6 +849,7 @@ Locomotor::Locomotor(const Locomotor& that)
 	m_maxLift = that.m_maxLift;
 	m_maxSpeed = that.m_maxSpeed;
 	m_speedMultiplier = that.m_speedMultiplier;
+	m_ra3SpeedCap = that.m_ra3SpeedCap;
 	m_maxAccel = that.m_maxAccel;
 	m_maxBraking = that.m_maxBraking;
 	m_maxTurnRate = that.m_maxTurnRate;
@@ -873,6 +875,7 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 		m_maxLift = that.m_maxLift;
 		m_maxSpeed = that.m_maxSpeed;
 		m_speedMultiplier = that.m_speedMultiplier;
+		m_ra3SpeedCap = that.m_ra3SpeedCap;
 		m_maxAccel = that.m_maxAccel;
 		m_maxBraking = that.m_maxBraking;
 		m_maxTurnRate = that.m_maxTurnRate;
@@ -1023,6 +1026,16 @@ void Locomotor::ra3NewPath(Object* obj, Path* path)
 
 //-------------------------------------------------------------------------------------------------
 Real Locomotor::getMaxSpeedForCondition(BodyDamageType condition) const
+{
+	// (OpenCNC, rules 4 M3) 777A40: within the speed cap Red Alert 3's pushing set (Loc36)
+	Real speed = getRA3TopSpeed(condition);
+	if (m_ra3SpeedCap != -1.0f && speed > m_ra3SpeedCap)
+		speed = m_ra3SpeedCap;
+	return speed;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real Locomotor::getRA3TopSpeed(BodyDamageType condition) const
 {
 	Real speed;
 

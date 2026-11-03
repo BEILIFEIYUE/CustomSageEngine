@@ -66,6 +66,7 @@
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
+#include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -2610,7 +2611,19 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		m_ra3Mover = newInstance(RA3Mover);
 	if (!m_ra3Mover->madeFrom(getPath()))
 		m_ra3Mover->newPath(obj, m_curLocomotor, getPath());
-	const Bool stepBlocked = blocked;	// (7DCFD0's +400 > 0, as 7D7BA0 gets it)
+	Bool stepBlocked = blocked;	// (7DCFD0's +400 > 0, as 7D7BA0 gets it)
+	// (M3 item 2) with the push part on, 7DCFD0's own count (RA3Push::beforeStep): its blocked frames, and no step while
+	// it pauses (PAUSING); Generals' blocked (processCollision) is not set for it then (GGC_RA3_PUSH_CAP_OLD=1: it is, by
+	// a unit following another, for the bump limit)
+	if (RA3Push::active(obj))
+	{
+		static const Bool capOld = getenv("GGC_RA3_PUSH_CAP_OLD") && getenv("GGC_RA3_PUSH_CAP_OLD")[0] == '1';
+		Bool ra3Blocked = FALSE;
+		if (!RA3Push::beforeStep(obj, &ra3Blocked))
+			return;
+		stepBlocked = ra3Blocked;
+		blocked = ra3Blocked || (capOld && blocked);
+	}
 	Real speed = m_desiredSpeed;
 	const Real myMaxSpeed = m_curLocomotor->getMaxSpeedForCondition(obj->getBodyModule()->getDamageState());
 	if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
@@ -2635,6 +2648,17 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 			speed = m_bumpSpeedLimit;
 	}
 	m_curLocomotor->locoUpdate_ra3Mover(obj, m_ra3Mover, speed, getPathExtraDistance(), stepBlocked);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, M3 item 2, GGC_RA3_PUSH_CAP_OLD=1): blocked by other as Generals' processCollision holds a unit
+	down (the bump limit at calculateMaxBlockedSpeed), for a unit that follows another instead of the speed cap */
+void AIUpdateInterface::ra3OldBlockedSpeed(Object *other)
+{
+	m_isBlocked = TRUE;
+	const Real maxSpeed = calculateMaxBlockedSpeed(other);
+	if (maxSpeed < m_curMaxBlockedSpeed)
+		m_curMaxBlockedSpeed = maxSpeed;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2663,8 +2687,11 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 
 	// OpenCNC nav redesign P1: the moving unit takes part in the ORCA steering
 	// pass (flag off: at once; the entry drops again when the path is gone).
-	if (TheSteering && m_path && getObject()->getLayer() == LAYER_GROUND)
+	// (rules 4, M3 item 2: not an object with Red Alert 3's pushing, RA3Push::active: one kind of avoidance)
+	if (TheSteering && m_path && getObject()->getLayer() == LAYER_GROUND && !RA3Push::active(getObject()))
 		TheSteering->registerUnit(getObject());
+	if (RA3Push::active(getObject()))
+		RA3Push::releaseCap(getObject());
 
 	if (m_isBlocked)
 	{
@@ -5926,8 +5953,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// X, Y, source ID and life, as the original's save 77A290; only its objects have entries). Not in the CRC: the CRC's
 	// stream keeps the version it had and leaves the queue out (the original's CRC of it is not checked: round 17,
 	// 17.1.1.6), so no CRC changes
+	// 7 = 6 and Red Alert 3's response state (M3 item 2: RA3PushState), the same way
 	if (xfer->getXferMode() != XFER_CRC)
-		currentVersion = 6;
+		currentVersion = 7;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6177,6 +6205,53 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 				e.life = life;
 				m_ra3Disturbances.push(e);
 			}
+		}
+	}
+
+	if (version >= 7)
+	{
+		RA3PushState &st = m_ra3Push;
+		Int blockCount = st.blockCount, pauseFrames = st.pauseFrames;
+		Bool mark = st.blockedMark, gaveUp = st.gaveUp, pausing = st.pausing;
+		UnsignedByte capReason = st.capReason;
+		UnsignedInt obstacle = st.obstacle, lastRepath = st.lastRepathFrame;
+		xfer->xferInt(&blockCount);
+		xfer->xferBool(&mark);
+		xfer->xferBool(&gaveUp);
+		xfer->xferUnsignedByte(&capReason);
+		xfer->xferUnsignedInt(&obstacle);
+		xfer->xferUnsignedInt(&lastRepath);
+		xfer->xferInt(&pauseFrames);
+		xfer->xferBool(&pausing);
+		UnsignedInt n = (UnsignedInt)st.ignore.size();
+		xfer->xferUnsignedInt(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+			st.ignore.clear();
+		for (UnsignedInt i = 0; i < n; ++i)
+		{
+			RA3PushState::Ignore e = { 0, 0 };
+			if (xfer->getXferMode() != XFER_LOAD)
+				e = st.ignore[i];
+			UnsignedInt id = e.id, until = e.until;
+			xfer->xferUnsignedInt(&id);
+			xfer->xferUnsignedInt(&until);
+			if (xfer->getXferMode() == XFER_LOAD)
+			{
+				e.id = id;
+				e.until = until;
+				st.ignore.push_back(e);
+			}
+		}
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			st.blockCount = blockCount;
+			st.blockedMark = mark;
+			st.gaveUp = gaveUp;
+			st.capReason = capReason;
+			st.obstacle = obstacle;
+			st.lastRepathFrame = lastRepath;
+			st.pauseFrames = pauseFrames;
+			st.pausing = pausing;
 		}
 	}
 

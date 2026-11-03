@@ -607,6 +607,14 @@ public:
 	/// OpenCNC (rules 4, M3): Red Alert 3's disturbance queue (AI+340: GameLogic/RA3Push.h; written by RA3Push::onCollide,
 	/// read by the mover's step)
 	RA3DisturbanceQueue &getRA3Disturbances() { return m_ra3Disturbances; }
+	/// OpenCNC (rules 4, M3 item 2): Red Alert 3's response state (the blocked count, the pause, the ignore table...:
+	/// GameLogic/RA3Push.h, RA3Push::onCollide)
+	RA3PushState &getRA3PushState() { return m_ra3Push; }
+	const RA3PushState &getRA3PushState() const { return m_ra3Push; }
+	/// (M3 item 2) 76F200's detour in the engine: the move asks again for a path round units (blocked and stuck)
+	void ra3RequestDetour() { m_isBlockedAndStuck = TRUE; }
+	/// (M3 item 2, GGC_RA3_PUSH_CAP_OLD=1) held down behind other as Generals does (calculateMaxBlockedSpeed)
+	void ra3OldBlockedSpeed(Object *other);
 	const RA3DisturbanceQueue &getRA3Disturbances() const { return m_ra3Disturbances; }
 	void ra3MoverNewPath(Path *path);
 	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }
@@ -878,6 +886,7 @@ private:
 	Int					m_ra3Stance;								///< OpenCNC (Red Alert 3): RA3Stance (saved by RA3StancesBehavior)
 	Bool				m_ra3ReverseMove;						///< OpenCNC (Red Alert 3, R11.3): see isRA3ReverseMove
 	RA3DisturbanceQueue	m_ra3Disturbances;					///< OpenCNC (rules 4, M3): see getRA3Disturbances
+	RA3PushState	m_ra3Push;									///< OpenCNC (rules 4, M3 item 2): see getRA3PushState
 	RA3Mover*		m_ra3Mover;									///< OpenCNC (rules 4, M2): see getRA3Mover
 	void				doRA3MoverStep(Bool &blocked);		///< OpenCNC (rules 4, M2): doLocomotor's path move with RA3Mover
 	Bool				m_ra3HasFinalFacing;				///< OpenCNC (Red Alert 3, S3): see setRA3FinalFacing

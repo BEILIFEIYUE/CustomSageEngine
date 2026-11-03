@@ -285,7 +285,8 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// (7D7BA0 turns a blocked unit with nothing pushing it toward its goal and does not move it. Our blocked is Zero Hour's
 	// collision flag, not the original's, and nothing pushes yet (the disturbances: M3), so it would stay put for good:
 	// only with GGC_RA3_MOVER_BLOCKED=turn; else being blocked only holds its speed down, 7DCFD0's bump limit)
-	o.blocked = blocked && blockedTurn();
+	// (M3 item 2) with the push part on, blocked is the original's (7DCFD0's count: RA3Push::beforeStep): its branch on
+	o.blocked = RA3Push::active( obj ) ? blocked : (blocked && blockedTurn());
 	o.turning = turning;
 	// (M3) the disturbance queue (AI+340), with the push part on: empty, a blocked unit turns only (7D7BA0); the step
 	// consumes it (777DC0 -> 7559A0)

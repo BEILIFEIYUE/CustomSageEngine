@@ -435,6 +435,13 @@ public:
 	/// (OpenCNC, Red Alert 3) times the top speed: the object's attribute modifiers (RA3AttributeModifierPool, SPEED)
 	void setSpeedMultiplier(Real m) { m_speedMultiplier = m; }
 	Real getSpeedMultiplier() const { return m_speedMultiplier; }
+	/// (OpenCNC, Red Alert 3, rules 4 M3) Loc36, the speed cap Red Alert 3's pushing sets (786210 following another,
+	/// 76CCC0 among aircraft: RA3Push; 6FAA50's values: -1 none, else at least 0.1); getMaxSpeedForCondition (777A40, the
+	/// step's) keeps within it. Set under rules 4 only. Not saved (the original's 7152B0 saves it)
+	void setRA3SpeedCap(Real cap) { m_ra3SpeedCap = cap; }
+	Real getRA3SpeedCap() const { return m_ra3SpeedCap; }
+	/// 75C8C0: the top speed for the condition without that cap
+	Real getRA3TopSpeed(BodyDamageType condition) const;
 	void setMaxAcceleration(Real accel) { m_maxAccel = accel; }
 	void setMaxBraking(Real braking) { m_maxBraking = braking; }
 	void setMaxTurnRate(Real turn) { m_maxTurnRate = turn; }
@@ -593,6 +600,7 @@ private:
 	Real				m_maxLift;
 	Real				m_maxSpeed;
 	Real				m_speedMultiplier;			///< (Red Alert 3) setSpeedMultiplier; 1 for Zero Hour's
+	Real				m_ra3SpeedCap;				///< (Red Alert 3, rules 4 M3) setRA3SpeedCap; -1: none
 	Real				m_maxAccel;
 	Real				m_maxBraking;
 	Real				m_maxTurnRate;

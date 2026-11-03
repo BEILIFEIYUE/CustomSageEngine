@@ -1,0 +1,20 @@
+# Pushing, following (rules 4, M3 item 2; IDA round 17, 17.1.4.2 and our check 3 of its results): a Hammer tank on the
+# route of a slower Ore Collector ahead of it, catching up. The original (786210, class 4: it is
+# ahead of me, going away): the rear one caps its speed (Loc36) at the front one's current speed (its own top speed is
+# above the front one's top speed limited by its cap) or at 0.9 of it (not above); ours lets the cap go the frame after
+# the last bump (what reads the original's mark AI+0x1A8 = 2 is not known), so it follows close behind.
+# Run it with GGC_RULES_ON=physics (rules 4); GGC_RA3_PUSH_LOG=1 shows the caps. tools/ra3/pushan.py --track f2.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+# (the player's orders, as GameMessages)
+messages: on
+0: anchor at 1520 1980
+0: spawn f1 me SovietMiner near start -180 0 facing 0
+0: spawn f2 me SovietAntiVehicleVehicleTech1 near start -300 0 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+15: f1 move near start 320 0
+15: f2 move near start 300 0
+every 3: report f1 f2
+150: report f1 f2
+151: quit

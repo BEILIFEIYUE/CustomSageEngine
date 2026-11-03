@@ -75,6 +75,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 
 
 static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
@@ -2195,6 +2196,9 @@ StateReturnType AIMoveToState::onEnter()
 void AIMoveToState::onExit( StateExitType status )
 {
 	AIInternalMoveToState::onExit( status );
+	// OpenCNC (rules 4, M3 item 2): Red Alert 3's move on a path ends: its speed cap goes (802FD0, the onExit of
+	// UnitAIMoveOnPathState 86: round 17's state_defs.tsv, E2)
+	RA3Push::onMoveStateExit( getMachineOwner() );
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -2311,6 +2315,7 @@ StateReturnType AIMoveOutOfTheWayState::update()
 void AIMoveOutOfTheWayState::onExit( StateExitType status )
 {
 	AIInternalMoveToState::onExit(status);
+	RA3Push::onMoveStateExit( getMachineOwner() );	// (OpenCNC, rules 4 M3: 803120's 86 as AIMoveToState)
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	if (ai) {
 		ai->destroyPath();
@@ -3526,6 +3531,8 @@ StateReturnType AIFollowPathState::onEnter()
 void AIFollowPathState::onExit( StateExitType status )
 {
 	AIInternalMoveToState::onExit( status );
+	// OpenCNC (rules 4, M3 item 2): the speed cap goes (80BA70, the onExit of AIFollowPathState: state_defs.tsv, E2)
+	RA3Push::onMoveStateExit( getMachineOwner() );
 
 	// turn off precision-z-pos when we exit, just in case.
 	AIUpdateInterface *ai = getMachineOwner()->getAI();

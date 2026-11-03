@@ -171,3 +171,56 @@ inline RA3PushVec disturbanceOf(const RA3PushVec &rcvPos, float rcvRadius, const
 }
 
 }
+
+/// (M3 item 2) a unit's state of the pushing's response (786210 and what it calls), the AI's bytes the original keeps
+struct RA3PushState
+{
+	int blockCount = 0;				///< AI+400 (0x190): frames blocked in a row (7DCFD0); 786210 adds 2n+1 after a failed detour
+	bool blockedMark = false;		///< AI+1082: blocked this frame (73B0A0 marks it; 7DCFD0 counts and clears it)
+	bool gaveUp = false;			///< AI+0x1A9: a detour was tried (76F200) or the count ran over: no more responses
+	unsigned char capReason = 0;	///< AI+0x1A8 (424): 2 when it capped its speed behind another (76CCC0, 786210 class 4)
+	unsigned int capFrame = 0;		///< (ours) the frame it last capped it so (RA3Push::releaseCap)
+	unsigned int obstacle = 0;		///< AI+0x470: the ObjectID the detour is about (76F200)
+	unsigned int lastRepathFrame = 0;	///< AI+416 (0x1A0): the frame of the last detour search
+	int pauseFrames = 0;			///< AI+0x1A4: 73B040's frames
+	bool pausing = false;			///< AI+0x43A and the object's status 53 PAUSING (7DCFD0 does not move it)
+	struct Ignore
+	{
+		unsigned int id;
+		unsigned int until;
+	};
+	std::vector<Ignore> ignore;		///< AI+1140 (76F100): after a detour, the other for 2 seconds (no response to it)
+
+	bool ignoring(unsigned int id, unsigned int now) const
+	{
+		for (size_t i = 0; i < ignore.size(); ++i)
+			if (ignore[i].id == id && ignore[i].until > now)
+				return true;
+		return false;
+	}
+	void addIgnore(unsigned int id, unsigned int until, unsigned int now)
+	{
+		for (size_t i = 0; i < ignore.size();)
+		{
+			if (ignore[i].until <= now || ignore[i].id == id)
+				ignore.erase(ignore.begin() + i);
+			else
+				++i;
+		}
+		Ignore e = { id, until };
+		ignore.push_back(e);
+	}
+};
+
+namespace RA3PushMath
+{
+
+/// 6FAA50, the setter of Loc36 (the locomotor's speed cap): exactly -1 is "none", any other value at least 0.1
+inline float speedCap(float v)
+{
+	if (v == -1.0f)
+		return -1.0f;
+	return v > 0.1f ? v : 0.1f;
+}
+
+}
