@@ -211,6 +211,38 @@ Bool RA3WeaponStatuses::engineStatuses()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::mirrorsToEngine(Int engineBit)
+{
+	// (11-02 audit, claude/红警3已生效改动审查.md 3.1) a Red Alert 3 status set by the data (an ability, a toggle, a shield,
+	// an attachment, an upgrade, an attribute modifier) also sets the engine's status of the same name, but not those the
+	// engine keeps itself (DESTROYED, UNDER_CONSTRUCTION, SOLD, IS_ATTACKING / IS_FIRING_WEAPON / IS_AIMING_WEAPON,
+	// STEALTHED, DETECTED, CAN_STEALTH: the original's data writes none of them), nor IGNORING_STEALTH: the engine's "may
+	// target the stealthed" (WeaponSet), Red Alert 3's "not disguised by a Mirage tank" (the Athena's shield sets it);
+	// the engine's attack states clear their own bit, which left the two apart. Red Alert 3's status is set all the
+	// same. GGC_RA3_MIRROR_OLD=1: all of them, as before
+	static const Bool old = getenv("GGC_RA3_MIRROR_OLD") && getenv("GGC_RA3_MIRROR_OLD")[0] == '1';
+	if (engineBit < 0)
+		return FALSE;
+	if (old)
+		return TRUE;
+	static ObjectStatusMaskType kept;
+	static Bool made = FALSE;
+	if (!made)
+	{
+		made = TRUE;
+		static const char *const NAMES[] = { "DESTROYED", "UNDER_CONSTRUCTION", "SOLD", "IS_ATTACKING", "IS_FIRING_WEAPON",
+			"IS_AIMING_WEAPON", "STEALTHED", "DETECTED", "CAN_STEALTH", "IGNORING_STEALTH" };
+		for (const char *n : NAMES)
+		{
+			const Int b = ObjectStatusMaskType::getSingleBitFromName(n);
+			if (b >= 0)
+				kept.set(b);
+		}
+	}
+	return !kept.test(engineBit);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::setByEngine(Object *obj, const char *status, Bool on)
 {
 	if (engineStatuses())

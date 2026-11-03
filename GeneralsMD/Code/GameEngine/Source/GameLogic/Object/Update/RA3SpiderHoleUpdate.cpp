@@ -27,6 +27,22 @@
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+
+//-------------------------------------------------------------------------------------------------
+/** (11-02, claude/红警3麻痹来源核对.md) its own paralysis let go: a knock-down meanwhile (WeaponEffect's shock: the same
+	DISABLED_PARALYZED, to the end of its flight, lying and getting up) goes on to its end instead of ending with it (the
+	vehicle on top driving off had the tank buster act while it still lay). GGC_RA3_HOLE_KNOCKDOWN_OLD=1: all of it gone,
+	as before */
+static void releaseHoleParalysis(Object *obj)
+{
+	static const Bool old = getenv("GGC_RA3_HOLE_KNOCKDOWN_OLD") && getenv("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
+	const UnsignedInt knock = obj->getRA3KnockdownUntil();
+	if (!old && knock > TheGameLogic->getFrame())
+		obj->setDisabledUntil(DISABLED_PARALYZED, knock);
+	else
+		obj->clearDisabled(DISABLED_PARALYZED);
+}
+#include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -89,7 +105,7 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 				if (m_paralyzed)
 				{
 					m_paralyzed = FALSE;
-					obj->clearDisabled(DISABLED_PARALYZED);
+					releaseHoleParalysis(obj);
 					RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
 				}
 			}
@@ -120,7 +136,7 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 		else if (!found && m_paralyzed)
 		{
 			m_paralyzed = FALSE;
-			obj->clearDisabled(DISABLED_PARALYZED);
+			releaseHoleParalysis(obj);
 			RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
 		}
 	}

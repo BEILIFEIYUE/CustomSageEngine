@@ -123,7 +123,7 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 		if (RA3WeaponStatuses::statusIndex(st.str()) >= 0)
 			RA3WeaponStatuses::set(obj, st.str(), on);
 		const Int bit = ObjectStatusMaskType::getSingleBitFromName(st.str());
-		if (bit >= 0)
+		if (RA3WeaponStatuses::mirrorsToEngine(bit))
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
 	}
 	for (const AsciiString &mc : getRA3ShieldSphereUpdateModuleData()->m_modelConditions)

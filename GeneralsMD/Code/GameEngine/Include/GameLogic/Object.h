@@ -564,6 +564,9 @@ public:
 	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Not saved.
 	void setRA3StandUpFrame(UnsignedInt frame) { m_ra3StandUpFrame = frame; }
 	UnsignedInt getRA3StandUpFrame() const { return m_ra3StandUpFrame; }	///< 0: not thrown down
+	/// (OpenCNC, 11-02) the frame a knock-down's paralysis ends (WeaponEffect's shock): kept when another source lets go
+	void setRA3KnockdownUntil(UnsignedInt frame) { m_ra3KnockdownUntil = frame; }
+	UnsignedInt getRA3KnockdownUntil() const { return m_ra3KnockdownUntil; }
 	inline Bool testWeaponSetFlag(WeaponSetType wst) const { return m_curWeaponSetFlags.test(wst); }
 	inline const WeaponSetFlags& getWeaponSetFlags() const { return m_curWeaponSetFlags; }
 	Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ){ return m_weaponSet.setWeaponLock( weaponSlot, lockType ); }
@@ -760,6 +763,7 @@ private:
 	RA3AttributeModifierPool *m_ra3AttributeModifiers = nullptr;	///< (OpenCNC) getRA3AttributeModifierPool
 	RA3WeaponStatuses *m_ra3WeaponStatuses = nullptr;	///< (OpenCNC) getRA3WeaponStatuses
 	UnsignedInt				m_ra3StandUpFrame = 0;	///< (OpenCNC) setRA3StandUpFrame
+	UnsignedInt				m_ra3KnockdownUntil = 0;	///< (OpenCNC) setRA3KnockdownUntil
 	UnsignedInt				m_disabledTillFrame[ DISABLED_COUNT ];
 
 	UnsignedInt		m_smcUntil;

@@ -78,6 +78,9 @@ public:
 	static void setByEngine(Object *obj, const char *status, Bool on);
 	/// (R11.1 (2)) whether the statuses the original engine sets are on (not GGC_RA3_ENGINESTATUS_OLD=1)
 	static Bool engineStatuses();
+	/// (11-02 audit) whether a Red Alert 3 status the data sets may also set the engine's status of that name (its
+	/// bit): not those the engine keeps itself, nor IGNORING_STEALTH (a different meaning). GGC_RA3_MIRROR_OLD=1: all
+	static Bool mirrorsToEngine(Int engineBit);
 	/// Red Alert 3's index of a status name (Sage::ObjectStatusNames), -1 when unknown
 	static Int statusIndex(const char *status);
 

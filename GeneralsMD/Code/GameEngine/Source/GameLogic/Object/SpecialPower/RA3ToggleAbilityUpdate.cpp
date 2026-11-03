@@ -166,7 +166,7 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 	{
 		RA3WeaponStatuses::set(obj, s.str(), on);
 		const Int status = ObjectStatusMaskType::getSingleBitFromName(s.str());
-		if (status >= 0)
+		if (RA3WeaponStatuses::mirrorsToEngine(status))
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)status), on);
 	}
 	if (st.conditions.any())

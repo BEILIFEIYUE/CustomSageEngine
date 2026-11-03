@@ -404,7 +404,7 @@ void RA3AttributeModifierPool::apply()
 					if (const char *name = Sage::enumName(Sage::ObjectStatusNames, (Int)(w * 32 + b)))
 					{
 						const Int bit = ObjectStatusMaskType::getSingleBitFromName(name);
-						if (bit >= 0)
+						if (RA3WeaponStatuses::mirrorsToEngine(bit))
 							want.set(bit);
 					}
 	for (Int i = 0; i < OBJECT_STATUS_COUNT; ++i)

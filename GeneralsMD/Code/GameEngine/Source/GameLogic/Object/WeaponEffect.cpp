@@ -911,6 +911,7 @@ public:
 				victim->setDisabledUntil(DISABLED_PARALYZED, until);
 			// (R5.7) it lies there until it gets up for StandTime (STUNNED, then STUNNED_STANDING_UP)
 			victim->setRA3StandUpFrame(until > m_standTime ? until - m_standTime : until);
+			victim->setRA3KnockdownUntil(until);
 			// (not darkened as when paralysed by other means)
 			if (!wasDisabled && victim->getDrawable())
 				victim->getDrawable()->clearTintStatus(TINT_STATUS_DISABLED);

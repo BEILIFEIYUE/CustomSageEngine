@@ -128,6 +128,24 @@
 
 ## 2026-11-02
 
+### 状态同步只同步意思一致的；坦克杀手的洞放开时不清倒地的麻痹（审查 3.1、麻痹核对；红警 3 结果没变）
+- **状态同步**（`claude/红警3已生效改动审查.md` 3.1）：
+  - 6 个模块（技能、开关、护盾、附着、升级、属性修改）写红警 3 状态时，会顺手按名字写引擎里同名的状态。
+  - 现在由 `RA3WeaponStatuses::mirrorsToEngine` 把关，不同步两类：
+    - 引擎自己维护的：`DESTROYED`、`UNDER_CONSTRUCTION`、`SOLD`、`IS_ATTACKING` / `IS_FIRING_WEAPON` / `IS_AIMING_WEAPON`、`STEALTHED`、`DETECTED`、`CAN_STEALTH`；原版数据里都没写过。
+    - `IGNORING_STEALTH`：引擎里是"能打隐身目标"，红警 3 里是"不被幻影坦克伪装"，雅典娜开护盾时设。以前引擎的攻击状态退出会清掉引擎这一位，两边就对不上了。
+  - 红警 3 自己的状态照样设。
+  - `GGC_RA3_MIRROR_OLD=1`：全部同步，和以前一样。
+- **坦克杀手的洞**（`claude/红警3麻痹来源核对.md`）：
+  - 洞放开自己的麻痹（出洞、压在上面的车开走）时，如果这期间被冲击波抛起倒地，倒地的麻痹照常走到结束，不再一起被清掉。以前车一开走，它躺着也能行动。
+  - `Object` 记一个倒地结束帧（`setRA3KnockdownUntil`，`WeaponEffect` 的冲击效果写入）。
+  - `GGC_RA3_HOLE_KNOCKDOWN_OLD=1`：全部清掉，和以前一样。
+- **验证**：
+  - test1 100、6v6 180、6v6m2 181 个检查点不变，带 `-ra3game` 的两项也不变。
+  - 红警 3 两个基准不设开关时也是 271/0，没有重录。
+  - 两套规则各 128 个场景和上次逐个相同，期望和最后 CRC 都一样。
+  - 这两种情况在现有录像和场景里都没出现。
+
 ### 规则 4 · F1：根状态 0（闲置）、42（忙）、13（死亡）换成原生行；命令表（fsm 只能在单机用 `GGC_RULES_ON=fsm` 打开）
 - **改**（`RA3FsmTable.cpp`、`SageFsm.h/.cpp`）：
   - 三个原生类 `RA3UnitIdleState`、`RA3UnitBusyState`、`RA3UnitDeadState`，成功、失败去向都是 0（第十五轮 b2 的表）。
