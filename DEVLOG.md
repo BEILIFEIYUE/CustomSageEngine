@@ -128,6 +128,15 @@
 
 ## 2026-11-03
 
+### 规则 4 · 状态机第二阶段：原版表补第十七轮的 13 台机器；去向 999997 = 所属机器重置（只在 `GGC_RULES_ON=fsm` 下）
+- **依据**：第十七轮 17.2.1、17.2.4、17.2.6（`claude/红警3IDA第十七轮结果.md`），交付 b1 的 `state_defs.tsv`。
+- **原版的表**（`RA3FsmTable.inl`，`tools/ra3/gen_fsm_table.py` 新加 `--extra`）：第十五轮 `state_defs_active.tsv` 没有的构造器从第十七轮的 `state_defs.tsv` 补进来（只取 `default` 变体；同号后登记的替换先登记的），共 13 台：`803CB0 MoveToGoalStateMachine`（`UnitAIMoveToGoalState` 的子机：104 AttemptSkip → 87 / 83；83 → 85；85 → 37；37 → 86 / 86；86 → 87；87 → 9998）、`812610 JetMoveToGoalStateMachine`、`8377B0 JetGuardPositionStateMachine`、`7FFA40` / `7FFC40`、`807C10`、`811FC0` / `812120` / `8122C0` / `8123D0` / `8124E0`、`822F20 AttackStateMachine`、`70BCA0`。33 → 46 台、478 → 523 个状态、147 → 190 个条件。`tools/ra3/fsmtable_check.py` 也加 `--extra`。
+  - 状态引用、表里还没有的子机还有约 25 台（`802830` 被引用 32 次、`8026D0` 16 次、`803470`、`8016A0`、`7F4AA0` 等），留第十八轮。
+- **999997**（`SageFsm::RESET_MACHINE`）：原版 6015C0 调所属机器的重置（清当前状态和上下文、进默认状态；AI 的根机器先结束临时状态），不是让父状态成功。我们：一台机器的行里有去向 999997 时，建机器时多定义一个 `SageResetState`，进入时调本机器的 `resetToDefaultState`（锁住时每次 update 再试）。和原版的差别：离开的状态先收到 `EXIT_NORMAL`（原版是重置的那一次）。内核 `StateMachine.cpp` 不改。现在建出来的机器里还没有去向 999997 的行（矿车模式 9 / 10 的 7 号出厂路径在原版表里，等 F11），所以没有行为变化。
+- 顺带改 `SageFsm.h` 的注释：条件在 CONTINUE 和睡眠时都查，成功 / 失败不查（17.2.6）。
+- `SkipMoveMinDistance`（104 状态用，SDK 默认 10）没有导入：104 还不是原生行，没有读它的地方，等移动的原生行一起做。
+- **验证**：将军 test1 100 / 6v6 180 / 6v6m2 181、带 `-ra3game` 的 test1x / 6v6x 都是 0 不同；红警 3 m2、m3 271 / 0；fsm 开、CRC 关的 m3 271 / 0；`-dumpFsmTables` 对表：原版的 46 台和 TSV 一致；fsm 开的 7 个场景（abilities、attach、commands、construction、deaths、stances、tbmove）期望全过，逻辑 CRC 和 F1 时相同。
+
 ### 规则 4 · M3 第 2 项：碰撞后的其余分派（阻塞计数、绕行、等待、跟车限速；只在单机用 `GGC_RULES_ON=physics` 打开）
 - **依据**：第十七轮 17.1.4.2、补核 3、4、8；786210 的机器码（跳表 78667C、常量 BE6B84 = 0.9、BE6678 = 0.5、CAF9D0 = 15），73B0A0 / 73B040 / 76F200 / 6EF8F0 / 6EF960 / 6FB3D0 / 6DD1C0 / 777A40 / 6FAA50 / 76CCC0；Loc36 的复位见 `state_defs.tsv`（802FD0 是 86 `UnitAIMoveOnPathState` 的 onExit，80BA70 是 `AIFollowPathState` 的）。
 - **接法**：规则 4 的对象撞上另一个有 AI 的对象时全部走 `RA3Push::onCollide`，不再走将军的 `processCollision`（`calculateMaxBlockedSpeed`）、弹簧；也不再进 ORCA。撞建筑、撞没有 AI 的物体照旧（17.1.2.4 没闭合）。

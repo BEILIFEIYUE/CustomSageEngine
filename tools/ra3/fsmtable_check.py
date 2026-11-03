@@ -1,7 +1,10 @@
-"""fsmtable_check.py <dump> --tsv <IDA dir> [--mode N] [--brief]: compare the engine's SageFsm tables with the IDA tables.
+"""fsmtable_check.py <dump> --tsv <IDA dir> [--extra <state_defs.tsv>] [--mode N] [--brief]: compare the engine's SageFsm
+tables with the IDA tables.
 
   generalszh.exe -dumpFsmTables fsm.txt
-  python tools/ra3/fsmtable_check.py fsm.txt --tsv <...>/ida_exports_round15/.../20261102T034441Z_b2
+  python tools/ra3/fsmtable_check.py fsm.txt --tsv <...>/ida_exports_round15/.../20261102T034441Z_b2 \
+      --extra <...>/ida_exports_round17/.../20261103T032232Z_b1/state_defs.tsv
+(--extra: the same later round's file the .inl was generated with, gen_fsm_table.py --extra)
 
 The dump (-dumpFsmTables, GameLogic/SageFsm.h) has, for each game table, the root machine of each mode, the machines
 built in (states: number, success, failure, conditions), and the original's machines it was generated with
@@ -89,6 +92,30 @@ def read_tsv(tsv_dir):
             groups.setdefault(key, []).append({'id': int(r['id']), 'class': r['literal_getName_class'],
                                                'success': int(r['success']), 'failure': int(r['failure']),
                                                'conds': conds})
+    return groups
+
+
+def read_extra(path, groups):
+    """a later round's state_defs.tsv (round 17 b1), as gen_fsm_table.py --extra reads it: the machines whose constructor
+    `groups` has none of, "default" variant only, a later registration of a number in the earlier one's place"""
+    have = {k for (ctx, k) in groups}
+    with open(path, encoding='utf-8', newline='') as f:
+        for r in csv.DictReader(f, delimiter='\t'):
+            ctor = r['builder_hex'].strip().upper()
+            if ctor in have or r['variant'] != 'default':
+                continue
+            key = (r['machine'] or 'root@%s' % ctor, ctor)
+            conds = [(int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF)
+                     for c in json.loads(r['conditions'] or '[]')]
+            row = {'id': int(r['state_id']), 'class': r['class'], 'success': int(r['success']),
+                   'failure': int(r['failure']), 'conds': conds}
+            rows = groups.setdefault(key, [])
+            for i, old in enumerate(rows):
+                if old['id'] == row['id']:
+                    rows[i] = row
+                    break
+            else:
+                rows.append(row)
     return groups
 
 
@@ -198,11 +225,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('dump', help='the -dumpFsmTables output')
     ap.add_argument('--tsv', required=True, help='the IDA export directory with state_defs_active.tsv')
+    ap.add_argument('--extra', help='the later round\'s state_defs.tsv the .inl was generated with (round 17 b1)')
     ap.add_argument('--mode', type=int, help='only this mode')
     ap.add_argument('--brief', action='store_true', help='counts only')
     args = ap.parse_args()
     tables = read_dump(args.dump)
     groups = read_tsv(args.tsv)
+    if args.extra:
+        read_extra(args.extra, groups)
     orig_bad = 0
     total = 0
     for t in tables:

@@ -26,8 +26,13 @@
 //
 // The kernel is Generals' StateMachine as it is (Common/StateMachine.h): -1 success, -2 failure, > 0 sleep; 9998 / 9999
 // leave the machine with success / failure; 999998 no state, 999999 the default state; conditions are tested in order,
-// only after STATE_CONTINUE; transitions nest at most 20 deep. State numbers are local to a machine: a state is "a machine
-// definition + its number".
+// after STATE_CONTINUE and while asleep, not after success / failure (IDA round 17, 17.2.6: the original's too);
+// transitions nest at most 20 deep. State numbers are local to a machine: a state is "a machine definition + its
+// number". The original's 999997 (17.2.4: 6015C0 calls the machine's own reset, vtable +28: the current state leaves,
+// the context is cleared, the default state is entered; the AI's root machine, 823630, first ends a temporary state) is
+// SageFsm::RESET_MACHINE: a machine with a row going there gets a SageResetState under that number, which resets the
+// machine (resetToDefaultState) as it is entered. One difference: the state left gets EXIT_NORMAL, then the reset
+// state EXIT_RESET (the original's gets the reset's); the kernel is not changed for it.
 //
 //   SageMachine        the root machine. An AIStateMachine (the shared code and Generals' states use its goal path,
 //                      waypoint, squad and temporary state) that defines its states from the table's rows, and turns
@@ -70,6 +75,9 @@ class SageState;
 
 namespace SageFsm
 {
+
+/// (IDA round 17, 17.2.4) a row's destination: reset the machine the row belongs to (SageResetState)
+enum { RESET_MACHINE = 999997 };
 
 struct MachineDef;
 struct StateDef;
@@ -365,6 +373,26 @@ protected:
 
 	const SageFsm::StateDef *m_def;
 	SageChildMachine *m_child;
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// SageFsm::RESET_MACHINE (999997): entered, it resets its machine (resetToDefaultState: on a SageMachine, a temporary
+/// state ends first, AIStateMachine's); if the machine is locked it stays and tries again at each update
+class SageResetState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageResetState, "SageResetState" )
+
+public:
+	SageResetState( StateMachine *machine );
+
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
 };
 
 //-----------------------------------------------------------------------------------------------------------

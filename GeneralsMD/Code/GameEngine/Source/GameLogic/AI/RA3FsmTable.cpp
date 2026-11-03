@@ -27,7 +27,8 @@
 // Like RA3StateMachine, the machine is built at plain units' AI module (SITE_UNIT) whatever the mode; jets and miners keep
 // their own machines (F10 / F11). Each mode has its root (all the neutral one in F0), so the next steps change one mode
 // at a time; their native rows take the original's machines from RA3FsmTable.inl (tools/ra3/gen_fsm_table.py: the IDA
-// round 15 b2 state tables), which also names the states in logs and -dumpFsmTables.
+// round 15 b2 state tables, and the machines round 17 b1 adds: 803CB0 MoveToGoalStateMachine ...), which also names the
+// states in logs and -dumpFsmTables.
 //
 // F1 (design 4.1 step 1, 3.6): the root states 0 Idle, 42 Busy and 13 Dead are native rows (UnitAIIdleState,
 // UnitAIBusyState, UnitAIDeadState of IDA round 15 b2: state_defs_active / state_callbacks, mode 7), with the original's

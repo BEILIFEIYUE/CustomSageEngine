@@ -132,6 +132,21 @@ const SageFsm::StateDef *rowOf( const SageFsm::MachineDef *def, StateID id )
 	return nullptr;
 }
 
+/// a row of the machine goes to SageFsm::RESET_MACHINE (its success, failure or a condition)
+Bool goesToReset( const SageFsm::MachineDef *def )
+{
+	for ( UnsignedShort i = 0; def && i < def->count; ++i )
+	{
+		const SageFsm::StateDef &row = def->rows[i];
+		if ( row.onSuccess == SageFsm::RESET_MACHINE || row.onFailure == SageFsm::RESET_MACHINE )
+			return true;
+		for ( UnsignedByte c = 0; c < row.numConds; ++c )
+			if ( row.conds[c].to == SageFsm::RESET_MACHINE )
+				return true;
+	}
+	return false;
+}
+
 /// the gap log, once for each machine and number
 void noteGap( const SageFsm::StateDef &def, StateMachine *machine )
 {
@@ -533,6 +548,8 @@ SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mo
 		if ( state )
 			defineState( row.id, state, row.onSuccess, row.onFailure, conds.empty() ? nullptr : &conds[0] );
 	}
+	if ( goesToReset( root ) )
+		defineState( SageFsm::RESET_MACHINE, newInstance(SageResetState)( this ), INVALID_STATE_ID, INVALID_STATE_ID );
 	addMachine( owner, this );
 }
 
@@ -795,6 +812,8 @@ SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *de
 		if ( state )
 			defineState( row.id, state, row.onSuccess, row.onFailure, conds.empty() ? nullptr : &conds[0] );
 	}
+	if ( goesToReset( def ) )
+		defineState( SageFsm::RESET_MACHINE, newInstance(SageResetState)( this ), INVALID_STATE_ID, INVALID_STATE_ID );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -950,6 +969,55 @@ void SageState::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 void SageState::loadPostProcess()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+// SageResetState
+//-------------------------------------------------------------------------------------------------
+SageResetState::SageResetState( StateMachine *machine ) : State( machine, "SageResetState" )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+SageResetState::~SageResetState()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageResetState::onEnter()
+{
+	// (the kernel then finds another current state and goes on with it: StateMachine::internalSetState)
+	return getMachine()->resetToDefaultState();
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageResetState::update()
+{
+	// (only while the machine was locked as it entered)
+	getMachine()->resetToDefaultState();
+	return STATE_CONTINUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageResetState::crc( Xfer *xfer )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info
+	* 1: Initial version
+	*/
+void SageResetState::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageResetState::loadPostProcess()
 {
 }
 
