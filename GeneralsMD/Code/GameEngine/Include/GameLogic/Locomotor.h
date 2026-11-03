@@ -242,6 +242,7 @@ private:
 	Bool											m_ra3TurnSlowdown;				///< OpenCNC (Red Alert 3, 2026-10-29): a ship slows down to turn as Red Alert 3's (Locomotor::ra3TurnSpeed)
 	Bool											m_ra3ClampToPathTangent;	///< OpenCNC (Red Alert 3's ClampOrientationToPathTangent): then at 15 degrees already, at least 1 a Red Alert 3 frame
 	Bool											m_ra3ReorientAtStart;		///< OpenCNC (S3-3, Red Alert 3's ReorientIfTurnTooSharp with SlowTurnRadius 0, not flying): a move first turns on the spot to its path (Locomotor::ra3StartTurn)
+	Real											m_ra3CirclingSpeed = 0;	///< OpenCNC (Red Alert 3's CirclingSpeed, test10): the speed it circles at with nothing to do (maintainCurrentPositionWings), a part of its top speed (the leeched drone's 50%: 75 of 150, below its least speed); 0: its least speed, as Zero Hour's
 	Real											m_ra3FastTurnRadius = 0;	///< OpenCNC (IDA round 14, 14.4.1): Red Alert 3's FastTurnRadius (with RA3ReorientAtStart; Locomotor::ra3NewPath)
 	const FXList*							m_ra3WaterTransitionFX;	///< OpenCNC (Red Alert 3's WaterToAirTransitionFX, 2026-10-30): where its object crosses the water's surface into this locomotor's medium (up for an air one, down for a water one): the Sea-Wing's splashes
 	Bool											m_hasSuspension;				///< If true, calculate 4 wheel independent suspension values.
@@ -300,6 +301,11 @@ public:
 
 	AsciiString getTemplateName() const { return m_template->m_name;}
 	const LocomotorTemplate* getLocomotorTemplate() const { return m_template; }	///< OpenCNC (R11.1)
+	/// OpenCNC (Red Alert 3, test10 D6): the point it circles with nothing to do (none: not yet), and the radius (a slave jet's
+	/// centre follows its master: RA3SlavedUpdate)
+	const Coord3D* ra3MaintainPos() const { return getFlag(MAINTAIN_POS_IS_VALID) ? &m_maintainPos : nullptr; }
+	void ra3SetMaintainPos(const Coord3D& pos) { m_maintainPos = pos; setFlag(MAINTAIN_POS_IS_VALID, true); }
+	Real getCirclingRadius() const { return m_template->m_circlingRadius; }
 	Real getMinSpeed() const;
 	Real getMinTurnSpeed() const;
 	Real getAccelPitchLimit() const { return m_template->m_accelPitchLimit;}	///< Maximum amount we will pitch up or down under acceleration (including recoil.)

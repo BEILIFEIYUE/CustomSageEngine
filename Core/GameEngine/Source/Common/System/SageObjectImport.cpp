@@ -2714,6 +2714,12 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  MinSpeed = " + num(speed * std::min(f("MinSpeed"), 1.0f)) + "\n";
 		if (f("CirclingRadius") != 0 && !squadHovers)
 			s += "  CirclingRadius = " + num(f("CirclingRadius")) + "\n";
+		// (test10) CirclingSpeed: the speed it circles at with nothing to do, a part of its top speed (the leeched drone's 50%:
+		// it circles its master at about 75), though its MinSpeed is more (Locomotor::maintainCurrentPositionWings).
+		// GGC_RA3_CIRCLING_SPEED_OLD=1: at its least speed, as before
+		static const bool circlingSpeedOld = getenv("GGC_RA3_CIRCLING_SPEED_OLD") && getenv("GGC_RA3_CIRCLING_SPEED_OLD")[0] == '1';
+		if (f("CirclingSpeed") > 0 && !squadHovers && !circlingSpeedOld)
+			s += "  RA3CirclingSpeed = " + num(f("CirclingSpeed")) + "\n";
 	}
 	// (R5.9) EasingTakeOffAndLanding (the Japanese transformers, flying or walking): up to its height or down to the
 	// ground at TakeOffAndLandingSpeed (units per Red Alert 3 logic frame, as SEA_LEVEL_SMOOTH_Z's), slower near the end

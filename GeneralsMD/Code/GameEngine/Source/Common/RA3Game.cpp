@@ -4062,6 +4062,16 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 			const size_t end = all.find("\nObject ", at + 1);
 			fprintf(stderr, "[ra3ini] (with %s)\n%s\n", name.c_str(), all.substr(at, end == std::string::npos ? std::string::npos : end - at).c_str());
 			fflush(stderr);
+			// (test10) and the locomotors named after it
+			for (size_t p = r.locomotorIni.find("Locomotor "); p != std::string::npos; p = r.locomotorIni.find("Locomotor ", p + 1))
+			{
+				const size_t eol = r.locomotorIni.find('\n', p);
+				if ((p > 0 && r.locomotorIni[p - 1] != '\n') || r.locomotorIni.substr(p, eol - p).find(iniDump) == std::string::npos)
+					continue;
+				const size_t stop = r.locomotorIni.find("\nEnd", p);
+				fprintf(stderr, "[ra3ini] (locomotor)\n%s\nEnd\n", r.locomotorIni.substr(p, stop == std::string::npos ? std::string::npos : stop - p).c_str());
+			}
+			fflush(stderr);
 		}
 	}
 	// (which part the engine did not accept, for the message)

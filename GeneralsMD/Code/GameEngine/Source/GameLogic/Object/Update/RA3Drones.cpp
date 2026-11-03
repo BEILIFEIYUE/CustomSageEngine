@@ -27,6 +27,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
@@ -281,6 +282,34 @@ UpdateSleepTime RA3SlavedUpdate::update()
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, mp, CMD_FROM_AI);
 		}
 		return UPDATE_SLEEP(SLAVE_FRAMES);
+	}
+	// (test10, D6) A jet (a winged locomotor with a least speed: it cannot stop) circles with nothing to do, round the
+	// point it was last at (Locomotor::maintainCurrentPositionWings). The original's drone circles its master (radius
+	// about 57, the centre within 5 of it, clockwise) and follows it at once: sent back to its master each time it is
+	// more than 20 from it, it keeps circling round the master's position. Ours, sent there each time, flew through its
+	// master over and over. So: within its circle (CirclingRadius + 20) of a master that stands, its circle's centre is
+	// the master's position; further, or the master on the move, back to it as before (at its full speed: test10, 3-6
+	// frames after the master drove off it was after it at 120-132, within 80 of it, in loops it could not turn out of).
+	// GGC_RA3_SLAVE_JETORBIT_OLD=1: sent back each time, as before
+	static const Bool jetOrbitOld = getenv("GGC_RA3_SLAVE_JETORBIT_OLD") && getenv("GGC_RA3_SLAVE_JETORBIT_OLD")[0] == '1';
+	Locomotor *loco = ai->getCurLocomotor();
+	if (!jetOrbitOld && loco && loco->getAppearance() == LOCO_WINGS && loco->getMinSpeed() > 0 && me->isAboveTerrain())
+	{
+		const Real circle = fabs(loco->getCirclingRadius()) + 20.0f;
+		if (d2 <= circle * circle && !(masterAI && masterAI->isMoving()))
+		{
+			const Coord3D *centre = loco->ra3MaintainPos();
+			const Real cx = centre ? centre->x - mp->x : 0.0f, cy = centre ? centre->y - mp->y : 0.0f;
+			if (centre == nullptr || cx * cx + cy * cy > 1.0f)
+			{
+				Coord3D at = *mp;
+				at.z = sp->z;
+				loco->ra3SetMaintainPos(at);
+			}
+			if (returning)
+				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
+			return UPDATE_SLEEP(SLAVE_FRAMES);
+		}
 	}
 	const Real home = d->m_guardWanderRange > 20.0f ? d->m_guardWanderRange : 20.0f;
 	if (d2 > home * home)

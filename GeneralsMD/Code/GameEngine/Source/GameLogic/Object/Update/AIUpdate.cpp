@@ -74,6 +74,7 @@
 #include "GameLogic/Module/DeliverPayloadAIUpdate.h"
 #include "GameLogic/Module/HackInternetAIUpdate.h"
 #include "GameLogic/Module/HordeUpdate.h"
+#include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -2352,7 +2353,16 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 		// for now, airborne objects don't pathfind
 		// build a trivial one-node path containing destination
 
-		weapon->computeApproachTarget(getObject(), victim, &localVictimPos, 0, localVictimPos);
+		// OpenCNC (Red Alert 3, test10 D2; IDA round 16, 16.2.2: 82B930): an aircraft that circles for its attack (JetAIUpdate
+		// CirclesForAttack: the Hammer tank's leeched drone) flies at its target itself, not at a point its weapon's range
+		// short of it (test10: straight at it, heading 50 degrees, the target at 44), and fires as it passes
+		// (AIAttackApproachTargetState). GGC_RA3_CIRCLES_PATH_OLD=1: at that point, as before
+		static const Bool circlesPathOld = getenv("GGC_RA3_CIRCLES_PATH_OLD") && getenv("GGC_RA3_CIRCLES_PATH_OLD")[0] == '1';
+		const JetAIUpdate *jet = getJetAIUpdate();
+		const Bool atTarget = TheGlobalData->m_ra3Only && !circlesPathOld && jet && jet->friend_ra3CirclesForAttack() &&
+		                      getCurLocomotor() && getCurLocomotor()->getMinSpeed() > 0;
+		if (!atTarget)
+			weapon->computeApproachTarget(getObject(), victim, &localVictimPos, 0, localVictimPos);
 		//DEBUG_ASSERTCRASH(weapon->isGoalPosWithinAttackRange(getObject(), &localVictimPos, victim, victimPos, nullptr),
 		//	("position we just calced is not acceptable"));
 

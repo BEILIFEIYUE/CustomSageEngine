@@ -1,0 +1,9 @@
+# test10（钻地）: player 111 alone on Cabana Republic (slot 1 = observer), start position 1 (the east), Japan. The
+# construction yard 976; the barracks egg 977 (f42), unpacked at f129 into the barracks 978; Tank Bounty Hunters 979, 980,
+# 981 (f356-373; the video shows three).
+976 start JapanConstructionYard
+977 made JapanBarracksEgg 1
+978 made JapanBarracks 1
+979 made JapanAntiVehicleInfantry 1
+980 made JapanAntiVehicleInfantry 2
+981 made JapanAntiVehicleInfantry 3

@@ -65,6 +65,8 @@ COMMANDS = {
     0x0F: 'force fire pos',         # position (ctrl on the ground): Vindicator bombs, Athena beam, ...
     0x10: 'enter',                  # (0, target): garrison, IFV, bomber; (0, int5 id): target clicked on the minimap
     0x14: 'move',                   # position
+    0x15: 'attack move',            # position (test10: A, then the ground; the attack move button lit)
+    0x16: 'force move?',            # (not seen: after 0x15 in Generals' order of the messages)
     0x1A: 'stop?',                  # no arguments
     0x21: 'crc',                    # crc, (0, frame), (false, false): every 45 frames
     0x2C: 'move facing',            # position, angle, int (2..4, ?), (false, false): right-drag with the facing preview

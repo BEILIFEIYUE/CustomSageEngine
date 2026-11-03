@@ -5308,19 +5308,41 @@ StateReturnType AIAttackAimAtTargetState::update()
 		{
 			Coord3D goal = m_isAttackingObject ? *victim->getPosition() : *getMachineGoalPosition();
 			// OpenCNC (Red Alert 3, R6.10 (2)): an aircraft that circles for its attack (JetAIUpdate CirclesForAttack: the
-			// Hammer tank's leeched drone) that cannot aim at its target and is too near it to turn onto it (twice its
-			// turning radius) flies on, and comes round again for another pass
+			// Hammer tank's leeched drone) that cannot aim at its target flies on, and comes round again for another pass.
+			// (test10, D1) The original's drone flies on over its target only as long as it could not turn onto it: 0-50 straight
+			// on past it, then round at its least turning radius, never more than about 160 from it (not 4 turning radii out,
+			// as we had it). So: straight on while the target is inside the circle of its tightest turn toward it (there it
+			// would only circle round it), else at the target (its locomotor turns it round).
+			// GGC_RA3_CIRCLES_OLD=1: within twice its turning radius of the target, 4 turning radii on, as before
 			if (TheGlobalData->m_ra3Only && fabs(relAngle) >= aimDelta && isRA3CirclingAttacker(source))
 			{
+				static const Bool circlesOld = getenv("GGC_RA3_CIRCLES_OLD") && getenv("GGC_RA3_CIRCLES_OLD")[0] == '1';
 				const Real turn = sourceAI->getCurLocomotor()->calcMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
-				const Real dx = goal.x - source->getPosition()->x;
-				const Real dy = goal.y - source->getPosition()->y;
-				if (turn > 0 && dx * dx + dy * dy < sqr(2 * turn))
+				const Coord3D *pos = source->getPosition();
+				const Coord3D *dir = source->getUnitDirectionVector2D();
+				const Real dx = goal.x - pos->x;
+				const Real dy = goal.y - pos->y;
+				if (circlesOld)
 				{
-					const Coord3D *dir = source->getUnitDirectionVector2D();
-					goal = *source->getPosition();
-					goal.x += dir->x * 4 * turn;
-					goal.y += dir->y * 4 * turn;
+					if (turn > 0 && dx * dx + dy * dy < sqr(2 * turn))
+					{
+						goal = *pos;
+						goal.x += dir->x * 4 * turn;
+						goal.y += dir->y * 4 * turn;
+					}
+				}
+				else if (turn > 0)
+				{
+					// (the centre of its tightest turn to the side the target is on)
+					const Real side = (dir->x * dy - dir->y * dx) >= 0 ? 1.0f : -1.0f;
+					const Real cx = pos->x - dir->y * side * turn;
+					const Real cy = pos->y + dir->x * side * turn;
+					if (sqr(goal.x - cx) + sqr(goal.y - cy) < sqr(1.1f * turn))
+					{
+						goal = *pos;
+						goal.x += dir->x * 2 * turn;
+						goal.y += dir->y * 2 * turn;
+					}
 				}
 			}
 			sourceAI->setLocomotorGoalPositionExplicit(goal);

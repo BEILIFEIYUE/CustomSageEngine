@@ -157,6 +157,9 @@ def main():
             o = 'unselect ' + ' '.join(str(i) for i in ids)
         elif k == 0x14:
             o = ('waypoint ' if mode == 1 and standIn else 'move ') + pos(arg(c, 0)[0])
+        elif k == 0x15:
+            # (test10) attack move: A, then the ground
+            o = 'attackmove ' + pos(arg(c, 0)[0])
         elif k == 0x2C:
             # (IDA round 13, 13.3) position, angle, formation template, [flagA, flagB]: flagB drives backwards all the
             # way (flagA, the attack-move branch, not known yet)

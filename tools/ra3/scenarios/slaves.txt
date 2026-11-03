@@ -46,6 +46,10 @@
 40: expect objects AlliedAttackDrone_Leeched = 1
 40: find ld AlliedAttackDrone_Leeched near hm 0 0
 50: hm move near start -400 -150
+# (test10) with nothing to do it circles the tank, 45-70 from it (the original's 57 at 75 a second, clockwise)
+150: expect ld distance near hm 0 0 < 90
+170: expect ld distance near hm 0 0 < 90
+190: expect ld distance near hm 0 0 < 90
 200: expect ld distance near hm 0 0 < 300
 201: hm attack en
 260: expect ld status IS_ATTACKING
@@ -58,18 +62,26 @@
 471: hm kill
 480: expect objects AlliedAttackDrone_Leeched = 0
 # (R6.10 (2)) the drone fires its missiles, as it flies by (within 20 degrees of its target): it circles for its attack
-# (CirclesForAttack), when it cannot aim it flies on and comes round again. By a Hammer tank that does not fire
+# (CirclesForAttack), when it cannot aim it flies on and comes round again. By a Hammer tank that does not fire (its
+# master's HOLD_FIRE is not the drone's: test10). (test10) It flies straight at the target, one missile a pass, on over
+# it and round at its least turning radius, not more than about 160 from it and 260 from its master (the leash 300)
 500: spawn h2 me SovietAntiVehicleVehicleTech1 near start -400 0 facing 0
 500: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near start -400 -100 facing 90
 500: h2 stance HOLD_FIRE
 500: e2 stance HOLD_FIRE
 505: h2 upgrade RA3_Leech_AircraftCarrier_Upgrade
-# (one missile 150, then another pass)
-700: report e2
-700: expect e2 health = 330
-# (R11.5: with Red Alert 3's range, AttackRange - 5, its second pass that hits comes by frame 1050, before by 800)
-1100: report e2
-1100: expect e2 health < 330
+540: find l2 AlliedAttackDrone_Leeched near h2 0 0
+every 30: report e2
+# (one missile, 157.5, then another pass)
+700: expect e2 health < 480
+700: expect e2 health > 300
+600: expect l2 distance near h2 0 0 < 300
+700: expect l2 distance near h2 0 0 < 300
+800: expect l2 distance near h2 0 0 < 300
+900: expect l2 distance near h2 0 0 < 300
+1000: expect l2 distance near h2 0 0 < 300
+# (test10: 7.5-13.5 s between its shots, 4 s at least: the clip of one missile, 2 s firing and 2 s reloading)
+900: expect e2 health < 180
 # the engineer's tent
 0: spawn ae me AlliedEngineer near start 400 -300 facing 0
 0: spawn gi me AlliedAntiInfantryInfantry near ae 50 0 facing 0

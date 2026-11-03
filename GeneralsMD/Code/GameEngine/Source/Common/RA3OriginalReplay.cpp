@@ -461,7 +461,7 @@ Bool carryOut(const Order &order, std::string &note)
 
 	// the orders for what is selected
 	if (v == "move" || v == "attack" || v == "forceattack" || v == "forceground" || v == "enter" || v == "dock" ||
-	    v == "stop" || v == "waypoint")
+	    v == "stop" || v == "waypoint" || v == "attackmove")
 	{
 		const std::vector<const Object *> objs = selected();
 		if (objs.empty())
@@ -479,7 +479,7 @@ Bool carryOut(const Order &order, std::string &note)
 				return FALSE;
 			}
 		}
-		if ((v == "move" || v == "forceground" || v == "waypoint") && !readPos(w, 1, p))
+		if ((v == "move" || v == "forceground" || v == "waypoint" || v == "attackmove") && !readPos(w, 1, p))
 		{
 			note = "no place";
 			return FALSE;
@@ -515,6 +515,8 @@ Bool carryOut(const Order &order, std::string &note)
 			RA3Commands::postMoveTo(p);
 		else if (v == "waypoint")
 			RA3Commands::postAddWaypoint(p);	// (test8) the waypoint key: after the others
+		else if (v == "attackmove")
+			RA3Commands::postAttackMoveTo(p);	// (test10) command 0x15: A, then the ground
 		else if (v == "attack")
 			RA3Commands::postAttack(target);
 		else if (v == "forceattack")

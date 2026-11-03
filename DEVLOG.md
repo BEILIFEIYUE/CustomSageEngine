@@ -128,6 +128,58 @@
 
 ## 2026-11-02
 
+### IDA 第十六轮第二阶段（照原版录像 test10）：无人机直奔目标、飞过头按最小转弯半径回头、闲着绕主人转圈；钻洞时不能下地面命令；录像命令 0x15（改红警 3 结果，两个基准重录）
+- **来源**：原版录像 test10（`claude/红警3原版录像test10解读.md`），第十六轮 16.2.2、16.2.4（`claude/红警3IDA第十六轮结果.md`）。
+- **无人机攻击**（吸血坦克的 `AlliedAttackDrone_Leeched`，`CirclesForAttack`）：
+  - 原版：
+    - 从圈子里出来直接朝目标本身飞；
+    - 机头误差 ≤ 约 20° 时发一发；
+    - 飞过目标后直走 0–50，按最小转弯半径（75–90）掉头，离目标最远约 160，离主人最远 259；
+    - 没有"沿机头飞出 4 倍转弯半径"。
+  - 改：
+    - 攻击路径直接取目标的位置，不取接近点（`AIUpdateInterface::computeAttackPath`）。开关 `GGC_RA3_CIRCLES_PATH_OLD=1`。
+    - 瞄准状态里没对准时，只在目标落在自己最小转弯圆里（朝目标那一侧，半径 × 1.1）时往前直飞，否则照旧朝目标飞，由移动方式绕回来（`AIAttackAimAtTargetState::update`）。开关 `GGC_RA3_CIRCLES_OLD=1`：恢复 R6.10（二）的 4 倍飞出。
+- **无人机闲着**：
+  - 原版：绕主人顺时针转圈，半径约 57，速度约 75（`CirclingRadius` 60、`CirclingSpeed` 50%）；主人一动就以满速跟上。
+  - 我们以前：每次检查都重发"回到主人那里"，无人机一次次穿过主人，转圈的速度是 `MinSpeed`（150）。
+  - 改：
+    - 导入 `CirclingSpeed`，写成移动方式的新字段 `RA3CirclingSpeed`（最高速的比例）。`maintainCurrentPositionWings` 用它，不受最低速限制；没有这个字段时照旧用最低速，将军不变。开关 `GGC_RA3_CIRCLING_SPEED_OLD=1`。
+    - 从属的喷气机：主人站着、自己在 `CirclingRadius` + 20 以内时，只把圈心挪到主人的位置（`Locomotor::ra3SetMaintainPos`）；主人在走或离得更远时，照旧发移动回去（`RA3SlavedUpdate::update`）。开关 `GGC_RA3_SLAVE_JETORBIT_OLD=1`。
+  - 我们对照原版的测量（`build/claude-jobs/pf/t10drone.sh`，test10 的布置）：
+    - 闲着：离主人 65–75，速度约 78，顺时针；
+    - 打停火的守护者：一轮一发，间隔约 6 s，离目标最远约 145，离主人最远 265；
+    - 守护者开远：回主人身边转圈；
+    - 主人开走 400：以满速跟，带圈，离主人最远 145。
+  - 攻击时不爬到 `PreferredAttackHeight` 300：我们本来就没导入它，一致（test10 的 D5）。
+- **钻洞的坦克杀手**（T1）：
+  - 原版：选中的全在洞里时，右键地面、攻击移动、强制攻击地面都是禁止光标，什么也不发。
+  - 改：`CommandXlat.cpp`，红警 3 规则下，选中的每一个都有状态 51 `IMMOBILE` 或 52 `IMMOBILE_ALLOW_ROTATE` 时，地面上的移动、攻击移动、强制移动、强制攻击都显示 `GENERIC_INVALID` 光标、不发消息。只是界面，回放不受影响。开关 `GGC_RA3_IMMOBILE_CURSOR_OLD=1`。
+- **工具**：
+  - 原版录像命令 0x15 = 攻击移动：`ra3replay.py`、`ra3orig.py`（`attackmove`）、`RA3OriginalReplay.cpp`（`RA3Commands::postAttackMoveTo`）。
+  - test10 钻地的编号表和命令文件放进 `tools/ra3/ref/`。
+  - `GGC_RA3_INI_DUMP` 也打印物体的移动方式。
+- **场景**：
+  - `tbmove` 加两段：
+    - tb5 走路时钻洞：当场停下、在洞里；
+    - tb3 出洞后下一帧下移动：4 帧内动起来。
+  - `slaves`：
+    - 加闲着时离主人 < 90；
+    - 第二段改照原版：700 帧前恰好一发，900 帧前两发，离主人始终 < 300。去掉了按 R6.10（二）写的期望。
+- **验证**：
+  - test1 100、6v6 180、6v6m2 181 个检查点不变。
+  - 红警 3 两个基准设五个开关时 271 个不变；不设时两个都从第 1101 帧起不同。
+  - 两个都重录了两次，结果一致后替换，旧的留作 `*_r16cpre.rep`。新录像回放 271 个、0 个不同。
+  - 场景（两套规则各 128 个）：
+    - `slaves` 两套都全过（规则 2 原来的那项不过也好了）；
+    - `tbmove` 13 项全过；
+    - 两套规则都是 125 个全过，剩 `aitransport`、`guardian`、`navalabilities`；
+    - 其余期望不变。最后 CRC 变的只有飞机多的几个：`air`、`airfield`、`bombers`、`transform`、`game_allies`、`lua_allies`、`pf_survey3/5`。
+  - 性能：规则 3 录制时窗口平均 2.65 ms，最坏 19.0 ms。
+- **没做（记下）**：
+  - 原版发射时三维距离 82–163，比射程 100 远（D4）；
+  - 打完一发常回主人身边、目标进 200 再出去（D10）；我们是一轮轮连着打，间隔约 6 s，原版 7.5–13.5 s；
+  - 无人机的转弯：原版量到半径 75–90，等于 `FastTurnRadius` 75，我们按 `TurnTimeSeconds` 算出约 48。都放进第十七轮 IDA。
+
 ### IDA 第十六轮第一阶段（二）：坦克杀手的洞扫描压在上面的车辆；在洞里不碰撞、不自己找目标（改红警 3 结果，两个基准重录）
 - **原版**（16.1.5，已确定：7D7300、7CEFF0、758A50）：
   - 洞在用时：设 `NO_COLLISIONS`、`NO_AUTO_ACQUIRE`。

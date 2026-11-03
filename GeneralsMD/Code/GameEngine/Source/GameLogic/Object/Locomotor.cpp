@@ -555,6 +555,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "PreferredHeight", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_preferredHeight) },
 		{ "PreferredHeightDamping", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_preferredHeightDamping) },
 		{ "CirclingRadius", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_circlingRadius) },
+		{ "RA3CirclingSpeed", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3CirclingSpeed) },	// OpenCNC (Red Alert 3, test10)
 		{ "Extra2DFriction", parseFrictionPerSec, nullptr, offsetof(LocomotorTemplate, m_extra2DFriction) },
 		{ "SpeedLimitZ", INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_speedLimitZ) },
 		{ "MaxThrustAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_maxThrustAngle) },		// yes, angle, not angular-vel
@@ -3066,7 +3067,10 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 		Coord3D desiredPos = m_maintainPos;
 		desiredPos.x += Cos(angleTowardMaintainPos) * turnRadius;
 		desiredPos.y += Sin(angleTowardMaintainPos) * turnRadius;
-		moveTowardsPositionWings(obj, physics, desiredPos, 0, getMinSpeed());
+		// OpenCNC (Red Alert 3's CirclingSpeed, test10): at that part of its top speed (the leeched drone circles its master
+		// at 75, half its 150, though its least speed is all of it); none: at its least speed, as Zero Hour's
+		const Real circlingSpeed = m_template->m_ra3CirclingSpeed > 0 ? getMaxSpeedForCondition(bdt) * m_template->m_ra3CirclingSpeed : getMinSpeed();
+		moveTowardsPositionWings(obj, physics, desiredPos, 0, circlingSpeed);
 	}
 }
 

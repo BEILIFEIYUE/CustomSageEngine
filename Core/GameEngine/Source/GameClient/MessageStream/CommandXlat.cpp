@@ -74,6 +74,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -1627,6 +1628,45 @@ CommandTranslator::~CommandTranslator()
 
 
 //-------------------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, test10 T1): every selected unit dug in (Red Alert 3's IMMOBILE or IMMOBILE_ALLOW_ROTATE: the tank
+// busters in their holes). The original gives them no order on the ground (move, attack move, force attack or force move
+// there): the forbidden cursor, and no message (test10: the cursor was the forbidden one, the replay has no command); out
+// of the hole only by its toggle. GGC_RA3_IMMOBILE_CURSOR_OLD=1: given, as before (the move fails in the logic:
+// AIInternalMoveToState)
+static Bool ra3SelectionDugIn()
+{
+	static const Bool old = getenv("GGC_RA3_IMMOBILE_CURSOR_OLD") && getenv("GGC_RA3_IMMOBILE_CURSOR_OLD")[0] == '1';
+	if( old || !TheGlobalData->m_ra3Only )
+		return FALSE;
+	static const Int immobile = RA3WeaponStatuses::statusIndex( "IMMOBILE" );
+	static const Int allowRotate = RA3WeaponStatuses::statusIndex( "IMMOBILE_ALLOW_ROTATE" );
+	const DrawableList *all = TheInGameUI->getAllSelectedDrawables();
+	Int count = 0;
+	for( DrawableList::const_iterator it = all->begin(); it != all->end(); ++it )
+	{
+		const Object *obj = (*it) ? (*it)->getObject() : nullptr;
+		if( obj == nullptr )
+			continue;
+		if( !( immobile >= 0 && RA3WeaponStatuses::isOn( obj, immobile ) ) && !( allowRotate >= 0 && RA3WeaponStatuses::isOn( obj, allowRotate ) ) )
+			return FALSE;
+		++count;
+	}
+	return count > 0;
+}
+
+// (then: the forbidden cursor for a hint, nothing for an order)
+static GameMessage::Type ra3DugInGroundOrder( const Coord3D *pos, CommandTranslator::CommandEvaluateType type )
+{
+	if( type == CommandTranslator::DO_HINT )
+	{
+		GameMessage *hint = TheMessageStream->appendMessage( GameMessage::MSG_DO_INVALID_HINT );
+		hint->appendLocationArgument( *pos );
+		return GameMessage::MSG_DO_INVALID_HINT;
+	}
+	return GameMessage::MSG_INVALID;
+}
+
 GameMessage::Type CommandTranslator::evaluateForceAttack( Drawable *draw, const Coord3D *pos, CommandEvaluateType type )
 {
 	// evaluateForceAttack is used to determine whether or not we can force attack the
@@ -1676,6 +1716,9 @@ GameMessage::Type CommandTranslator::evaluateForceAttack( Drawable *draw, const 
 	}
 	else if( pos )
 	{
+		// OpenCNC (Red Alert 3, test10 T1): not on the ground with all of them dug in
+		if( ra3SelectionDugIn() )
+			return ra3DugInGroundOrder( pos, type );
 		CanAttackResult result = canAnyForceAttack( allSelected, nullptr, pos );
 
 		if( result == ATTACKRESULT_POSSIBLE || result == ATTACKRESULT_POSSIBLE_AFTER_MOVING )
@@ -2625,6 +2668,10 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 	{
 		return GameMessage::MSG_INVALID;
 	}
+
+	// OpenCNC (Red Alert 3, test10 T1): no move, attack move or force move on the ground with all of them dug in
+	if( draw == nullptr && pos && ( command == nullptr || command->getCommandType() == GUI_COMMAND_ATTACK_MOVE ) && ra3SelectionDugIn() )
+		return ra3DugInGroundOrder( pos, type );
 
 	if( TheInGameUI->isInWaypointMode() )
 	{
