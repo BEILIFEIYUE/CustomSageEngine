@@ -152,6 +152,18 @@ target("ra3ballistic_test")
     add_defines("RTS_RELEASE")
 target_end()
 
+-- OpenCNC (rules 4, M1): the unit test of Red Alert 3's path curve and sampling (GameLogic/RA3MoverPath.h, header-only):
+-- IDA round 15's hammer sample (30 steps) and the curve build against the Python prototype. ra3mover_test [tsv]
+target("ra3mover_test")
+    set_kind("binary")
+    set_basename("ra3mover_test")
+    set_targetdir(path.join(GGC_OUT, "GeneralsMD"))
+    add_files(path.join(GGC_ROOT, "GeneralsMD/Code/GameEngine/Source/GameLogic/Object/RA3MoverTest.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "GeneralsMD/Code/GameEngine/Include"))
+    add_defines("RTS_RELEASE")
+    add_deps("core_coremath")
+target_end()
+
 -- ---------------------------------------------------------------------------
 -- Prebuilt FFmpeg (cutscenes). Fetched by scripts/win64/fetch-ffmpeg.py.
 -- ---------------------------------------------------------------------------
