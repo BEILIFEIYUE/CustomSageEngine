@@ -128,6 +128,40 @@
 
 ## 2026-11-02
 
+### 规则 4 · F0：表驱动状态机框架 SageFsm（不改任何结果；fsm 只能在单机用 `GGC_RULES_ON=fsm` 打开）
+- **依据**：`claude/规则4设计稿.md` 第 3 节、`claude/规则4决定.md`（用户 11-02 定：规则 2/3 冻结；状态路径进 CRC；CC3、凯恩之怒各一张表，CC4 没有表；规则 4 等第十七轮把推挤做完再落地）。
+- **新文件**：
+  - `GameLogic/SageFsm.h`、`AI/SageFsm.cpp`：框架本身，不写死任何一款游戏的状态号。
+    - 表结构：`GameTable` / `MachineDef` / `StateDef` / `CondDef`，`registerGame` / `tableFor` / `makeMachine`。
+    - 机器和状态：`SageMachine`（继承 `AIStateMachine`）、`SageChildMachine`、`SageState`，缺口状态 `SageGapState`（闲置，第一次记 `[ra3gap]`）。
+    - CRC 和调试：状态路径进逻辑 CRC（`SageFsm::xferCRC`，只在有 SageMachine 时写），`describePath`（`7:1>86`），`GGC_FSM_LOG=1`，`-dumpFsmTables`。
+    - 开发用开关：`GGC_FSM_ONLY`（只解析）、`GGC_FSM_CRC_OFF=1`（单机测试用；联网时忽略）。
+  - `AI/RA3FsmTable.cpp`：红警 3 / 起义时刻的**中性表**。每行就是 `RA3StateMachine` 现在的登记（同样的将军类、红警 3 号、顺序、成功 / 失败去向）；翻译是一份拷贝，注册时和 `RA3States` 自动比对。
+  - `AI/RA3FsmTable.inl`：`tools/ra3/gen_fsm_table.py` 从第十五轮 b2 的 IDA 表生成，33 台原版机器、478 个状态、147 个条件。后面几步换行时用。
+  - `tools/ra3/fsmtable_check.py`：拿 `-dumpFsmTables` 的输出和 IDA 表比。
+- **改的已有文件**（每处只在开头加一个分支，旧代码不动）：
+  - `AIStateMachine` 加一个不定义任何状态的保护构造。
+  - `AIUpdate` / `JetAIUpdate` / `SupplyTruckAIUpdate` 的 `makeStateMachine`：`fsmTable(obj)` 非空时建 `SageMachine`。飞机、矿车在 F0 里照旧。
+  - `OpenCNCRules`：加 `PhysicsPart`、`physicsPart()`、`fsmTable()`；规则集不是红警 3 时关掉 physics、fsm。
+  - `GameInfo.h` 加 `RULES_OPENCNC_4`（`RULES_OPENCNC_CURRENT` 不动）。
+  - `GameLogic::getCRC` 接 `SageFsm::xferCRC`。
+  - 内存池加三行（断言 711 → 714）。
+  - `UnitTrace` 加 `fsm` 层。
+  - `CommandLine` 加 `-dumpFsmTables`。
+  - `xmake/targets.lua` 加两个源文件。
+  - `StateMachine.cpp`（内核）没动。
+- **和设计稿的出入**：
+  - `SageMachine::xfer` 接 `AIStateMachine::xfer`，不是 `StateMachine::xfer`：那一层还存目标路径、小队、临时状态。
+  - 将军的状态类会把自己的机器 `static_cast` 成 `AIStateMachine`，所以中性行只能放在根机里，不能放进子机。
+  - `setTemporaryState` 不是虚函数，路径和 CRC 不含临时状态（例如让路），后面几步需要时再加。
+- **验证**：
+  - test1 100、6v6 180、6v6m2 181 个检查点不变。
+  - 红警 3 两个基准（不设 `GGC_RULES_ON`）271 个不变。
+  - **中性**：`GGC_RULES_ON=fsm GGC_FSM_CRC_OFF=1` 回放规则 3 基准，271 个、0 个不同。建了 874 台 SageMachine，RA3StateMachine 0 台；53 辆矿车照旧。
+  - 规则 3 的 128 个场景和上次（`fr3`）逐个相同。
+  - fsm 打开时，`tbmove`、`attach`、`stances`、`commands` 的期望和规则 3 一样；跑两次 CRC 相同；开 `GGC_FSM_LOG` 也不变。
+  - `fsmtable_check.py`：编进去的 33 台原版机器和 TSV 一致；中性表和原版有 605 处差别，这是预期的。
+
 ### IDA 第十六轮第二阶段（照原版录像 test10）：无人机直奔目标、飞过头按最小转弯半径回头、闲着绕主人转圈；钻洞时不能下地面命令；录像命令 0x15（改红警 3 结果，两个基准重录）
 - **来源**：原版录像 test10（`claude/红警3原版录像test10解读.md`），第十六轮 16.2.2、16.2.4（`claude/红警3IDA第十六轮结果.md`）。
 - **无人机攻击**（吸血坦克的 `AlliedAttackDrone_Leeched`，`CirclesForAttack`）：

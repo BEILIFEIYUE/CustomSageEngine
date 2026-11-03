@@ -42,6 +42,8 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
 #include "GameLogic/Module/JetAIUpdate.h"
+#include "Common/OpenCNCRules.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
@@ -2087,6 +2089,11 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* JetAIUpdate::makeStateMachine()
 {
+	// OpenCNC (rules 4, F0): with fsm on, the machine of the object's game table (SageFsm) when it builds one for jets (F10; F0: none);
+	// otherwise as before
+	if (const SageFsm::GameTable *fsm = OpenCNCRules::fsmTable(getObject()))
+		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, SageFsm::SITE_JET, getObject(), getJetAIUpdateModuleData()->m_ra3MachineMode, "JetAIStateMachine"))
+			return machine;
 	if (getJetAIUpdateModuleData()->m_needsRunway)
 		return newInstance(JetAIStateMachine)( getObject(), "JetAIStateMachine");
 	else

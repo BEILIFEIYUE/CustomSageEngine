@@ -34,6 +34,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "Common/OpenCNCRules.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/WorkerAIUpdate.h"
@@ -71,6 +73,11 @@ enum {
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* SupplyTruckAIUpdate::makeStateMachine()
 {
+	// OpenCNC (rules 4, F0): with fsm on, the machine of the object's game table (SageFsm) when it builds one for miners (F11; F0: none);
+	// otherwise as before
+	if (const SageFsm::GameTable *fsm = OpenCNCRules::fsmTable(getObject()))
+		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, SageFsm::SITE_SUPPLY_TRUCK, getObject(), getSupplyTruckAIUpdateModuleData()->m_ra3MachineMode, "SupplyTruckAIUpdateMachine"))
+			return machine;
 	return newInstance(AIStateMachine)( getObject(), "SupplyTruckAIUpdateMachine");
 }
 

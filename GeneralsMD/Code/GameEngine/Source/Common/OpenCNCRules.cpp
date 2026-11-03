@@ -24,6 +24,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/SageGame.h"
+#include "GameLogic/SageFsm.h"
 #include "GameNetwork/GameInfo.h"
 #include "WWMath/DetMath.h"
 
@@ -52,6 +53,11 @@ Int s_version = RULES_RETAIL;
 Bool s_has[OpenCNCRules::FEATURE_COUNT] = {};
 Bool s_pathPart[OpenCNCRules::PATH_PART_COUNT] = {};
 Bool s_pathFromSwitches = false;	///< (the log) the parts come from the command-line switches
+
+// (rules 4) the rules version from which each part of the new physics is on, with FEATURE_NEW_PHYSICS (INT_MAX: in none
+// yet; GGC_RULES_ON=physics turns them all on)
+const Int s_physSince[OpenCNCRules::PHYS_PART_COUNT] = { INT_MAX, INT_MAX, INT_MAX };
+Bool s_physPart[OpenCNCRules::PHYS_PART_COUNT] = {};
 
 // the features named in a GGC_RULES_* variable ("math,fsm", "all")
 UnsignedInt parseFeatures(const char *text)
@@ -167,6 +173,20 @@ void startGame(Int rulesVersion, Bool networkGame)
 			s_pathPart[i] = parts[i] && ruleSetOk;
 	}
 
+	// rules 4 (F0): the new physics and the SAGE games' state machines are, from their rules version, for Red Alert 3's rule
+	// set alone (as the pathfinding's version); forced on by GGC_RULES_ON for any (the physics with all its parts)
+	{
+		const Bool physForcedOn = !networkGame && (on & (1u << FEATURE_NEW_PHYSICS)) != 0 && (off & (1u << FEATURE_NEW_PHYSICS)) == 0;
+		const Bool fsmForcedOn = !networkGame && (on & (1u << FEATURE_RA3_STATE_MACHINE)) != 0 &&
+			(off & (1u << FEATURE_RA3_STATE_MACHINE)) == 0;
+		if (s_has[FEATURE_NEW_PHYSICS] && !physForcedOn && ruleSetOf(nullptr) != RULESET_RA3)
+			s_has[FEATURE_NEW_PHYSICS] = false;
+		if (s_has[FEATURE_RA3_STATE_MACHINE] && !fsmForcedOn && ruleSetOf(nullptr) != RULESET_RA3)
+			s_has[FEATURE_RA3_STATE_MACHINE] = false;
+		for (Int i = 0; i < PHYS_PART_COUNT; ++i)
+			s_physPart[i] = s_has[FEATURE_NEW_PHYSICS] && (physForcedOn || rulesVersion >= s_physSince[i]);
+	}
+
 	// the logic's transcendental functions: CORE-MATH (the same bits on every CPU) or the C runtime (as before)
 	DetMath::setCoreMath(s_has[FEATURE_DET_MATH]);
 
@@ -181,8 +201,14 @@ void startGame(Int rulesVersion, Bool networkGame)
 			fprintf(stderr, " (path parts: steering=%d navmesh=%d navquery=%d flowfield=%d%s)", s_pathPart[PATH_STEERING],
 				s_pathPart[PATH_NAVMESH], s_pathPart[PATH_NAVQUERY], s_pathPart[PATH_FLOWFIELD],
 				s_pathFromSwitches ? ", from the command line" : "");
+		if (s_has[FEATURE_NEW_PHYSICS])
+			fprintf(stderr, " (physics parts: mover=%d push=%d shapes=%d)", s_physPart[PHYS_MOVER], s_physPart[PHYS_PUSH],
+				s_physPart[PHYS_SHAPES]);
 		fprintf(stderr, "%s\n", ((off | on) != 0 || s_pathFromSwitches) && !networkGame ? " (test overrides)" : "");
 	}
+
+	// (rules 4, F0) the state machine tables' test switches
+	SageFsm::startGame(networkGame);
 }
 
 Int version()
@@ -198,6 +224,21 @@ Bool has(Feature feature)
 Bool pathPart(PathPart part)
 {
 	return part >= 0 && part < PATH_PART_COUNT && s_pathPart[part];
+}
+
+Bool physicsPart(PhysicsPart part, const Object *obj)
+{
+	return part >= 0 && part < PHYS_PART_COUNT && s_physPart[part] && ruleSetOf(obj) == RULESET_RA3;
+}
+
+const SageFsm::GameTable *fsmTable(const Object *obj)
+{
+	if (!s_has[FEATURE_RA3_STATE_MACHINE])
+		return nullptr;
+	const RuleSet ruleSet = ruleSetOf(obj);
+	if (ruleSet == RULESET_GENERALS)
+		return nullptr;
+	return SageFsm::tableFor(ruleSet, (Int)Sage::currentGame());
 }
 
 Int sinceVersion(Feature feature)

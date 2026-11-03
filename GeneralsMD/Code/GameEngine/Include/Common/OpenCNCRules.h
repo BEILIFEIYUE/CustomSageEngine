@@ -38,12 +38,17 @@
 // ruleSetOf(object): which game's rules an object follows (Generals, Red Alert 3 / Uprising, C&C 3 / Kane's Wrath,
 // C&C 4). For now the whole game has one rule set; when games of several C&C titles share a match it becomes per object,
 // so new code asks it instead of TheGlobalData->m_ra3Only or Sage::currentGame().
+//
+// Rules 4 (in development: RULES_OPENCNC_4, on only through GGC_RULES_ON on one machine): "fsm", the SAGE games' own
+// state machines built from each game's table (GameLogic/SageFsm.h; fsmTable), and "physics", the new movement, in
+// parts like the pathfinding (physicsPart). From their rules version both are for Red Alert 3's rule set alone.
 
 #pragma once
 
 #include "Lib/BaseType.h"
 
 class Object;
+namespace SageFsm { struct GameTable; }
 
 namespace OpenCNCRules
 {
@@ -53,7 +58,7 @@ enum Feature
 	FEATURE_DET_MATH = 0,			///< "math": transcendental functions through DetMath (CORE-MATH), M2
 	FEATURE_NEW_PATHFINDING,		///< "path": navmesh / flow fields / RVO2, N1
 	FEATURE_NEW_PHYSICS,			///< "physics": the new logic physics, P2
-	FEATURE_RA3_STATE_MACHINE,		///< "fsm": RA3StateMachine, S3
+	FEATURE_RA3_STATE_MACHINE,		///< "fsm": the SAGE games' state machines from their tables (SageFsm, rules 4)
 	FEATURE_COUNT
 };
 
@@ -87,6 +92,23 @@ enum PathPart
 
 /// is this part of the new pathfinding on in the running game
 Bool pathPart(PathPart part);
+
+/// the new physics' parts (rules 4): each comes into a rules version of its own (the pushing may come later)
+enum PhysicsPart
+{
+	PHYS_MOVER = 0,		///< the units' movement
+	PHYS_PUSH,			///< units pushing each other
+	PHYS_SHAPES,		///< the collision shapes
+	PHYS_PART_COUNT
+};
+
+/// is this part of the new physics on for this object: physics on, the part in the game's rules version (every part when
+/// GGC_RULES_ON forces physics on), and the object follows Red Alert 3's rules
+Bool physicsPart(PhysicsPart part, const Object *obj);
+
+/// the table SageFsm builds this object's AI machine from: fsm on and a table registered for its rule set and variant;
+/// nullptr: the engine's machines, as before
+const SageFsm::GameTable *fsmTable(const Object *obj);
 
 /// the rules version from which a feature is on (a value above RULES_OPENCNC_CURRENT: not yet in any version)
 Int sinceVersion(Feature feature);

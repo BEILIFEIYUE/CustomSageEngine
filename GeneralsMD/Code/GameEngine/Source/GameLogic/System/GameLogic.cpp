@@ -31,6 +31,7 @@
 
 #include "Common/RA3Game.h"
 #include "GameLogic/RA3OrderChain.h"
+#include "GameLogic/SageFsm.h"
 #include "GameLogic/RA3Formation.h"
 #include "Common/TestSkirmish.h"
 #include "Common/AudioAffect.h"
@@ -4443,6 +4444,11 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	// OpenCNC (S3-1): Red Alert 3's order chains (nothing when there are none: every other game's CRC as before)
 	if (xferCRC->getXferMode() == XFER_CRC)
 		RA3OrderChain::xferCRC(xferCRC);
+
+	// OpenCNC (rules 4, F0): with fsm on, each SageMachine's state path (nothing otherwise, nor with GGC_FSM_CRC_OFF=1 on one
+	// machine: every older rule's CRC as before)
+	if (xferCRC->getXferMode() == XFER_CRC)
+		SageFsm::xferCRC(xferCRC);
 
 	if (xferCRC->getXferMode() == XFER_SAVE)
 	{

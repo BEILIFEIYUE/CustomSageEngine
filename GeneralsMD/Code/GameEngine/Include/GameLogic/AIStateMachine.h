@@ -177,6 +177,9 @@ protected:
 	/// (OpenCNC S3-0) the same states under other numbers: numberOf gives the machine's number for an AIStateType
 	/// (nullptr: as they are). RA3StateMachine's
 	AIStateMachine( Object *owner, AsciiString name, StateID (*numberOf)( StateID aiStateType ) );
+	/// (OpenCNC rules 4, F0) no states at all: the machine defines its own (SageMachine, from its game's table)
+	enum DefineNoStates { DEFINE_NO_STATES };
+	AIStateMachine( Object *owner, AsciiString name, DefineNoStates );
 
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;

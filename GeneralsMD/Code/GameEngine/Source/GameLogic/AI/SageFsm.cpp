@@ -1,0 +1,940 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// SageFsm.cpp -- see SageFsm.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameLogic/SageFsm.h"
+
+#include "Common/GameState.h"
+#include "Common/OpenCNCRules.h"
+#include "Common/RA3Game.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+
+#include <map>
+#include <set>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace
+{
+
+std::vector<const SageFsm::GameTable *> s_tables;
+Bool s_registered = false;
+
+/// the live root machines by their object (xferCRC goes through the objects in the logic's order and asks this)
+std::map<const Object *, SageMachine *> s_machines;
+
+const Bool s_log = getenv( "GGC_FSM_LOG" ) != nullptr && getenv( "GGC_FSM_LOG" )[0] == '1';
+Bool s_crcOff = false;
+std::set<StateID> s_only;
+
+/// (GGC_FSM_LOG) the table condition that fired last
+const SageFsm::CondDef *s_condFired = nullptr;
+
+void ensureRegistered()
+{
+	if ( s_registered )
+		return;
+	s_registered = true;
+	SageFsm::registerRA3Tables();
+	// (C&C 3 / Kane's Wrath: their registerCC3Tables / registerKWTables here when they come)
+}
+
+void addMachine( const Object *owner, SageMachine *machine )
+{
+	if ( owner )
+		s_machines[owner] = machine;
+}
+
+void removeMachine( const Object *owner, SageMachine *machine )
+{
+	std::map<const Object *, SageMachine *>::iterator it = s_machines.find( owner );
+	if ( it != s_machines.end() && it->second == machine )
+		s_machines.erase( it );
+}
+
+/// the StateMachine condition calling a table's: userData is the CondDef
+Bool condTrampoline( State *state, void *userData )
+{
+	const SageFsm::CondDef *cond = static_cast<const SageFsm::CondDef *>( userData );
+	const Bool yes = cond->test( state, cond->arg );
+	if ( yes )
+		s_condFired = cond;
+	return yes;
+}
+
+/// a row's state and its conditions (terminated as StateMachine::defineState wants them); nullptr: none made
+State *makeRow( StateMachine *machine, const SageFsm::MachineDef *def, const SageFsm::StateDef &row,
+	std::vector<StateConditionInfo> &conds )
+{
+	State *state = row.make ? row.make( machine, row ) : nullptr;
+	if ( state == nullptr )
+	{
+		DEBUG_CRASH( ( "SageFsm: machine %s, state %u: its factory made no state", def->name, (unsigned)row.id ) );
+		fprintf( stderr, "[fsm] machine %s, state %u: no state made (the row is left out)\n", def->name, (unsigned)row.id );
+		return nullptr;
+	}
+	for ( UnsignedByte i = 0; i < row.numConds; ++i )
+		conds.push_back( StateConditionInfo( &condTrampoline, row.conds[i].to, const_cast<SageFsm::CondDef *>( &row.conds[i] ) ) );
+	if ( !conds.empty() )
+		conds.push_back( StateConditionInfo( nullptr, 0, nullptr ) );
+	return state;
+}
+
+/// the state of the row with this number (nullptr: none)
+State *stateOf( const SageFsm::MachineDef *def, const std::vector<State *> &states, StateID id )
+{
+	if ( def == nullptr || id == INVALID_STATE_ID )
+		return nullptr;
+	for ( UnsignedShort i = 0; i < def->count && i < states.size(); ++i )
+		if ( def->rows[i].id == id )
+			return states[i];
+	return nullptr;
+}
+
+const SageFsm::StateDef *rowOf( const SageFsm::MachineDef *def, StateID id )
+{
+	if ( def == nullptr )
+		return nullptr;
+	for ( UnsignedShort i = 0; i < def->count; ++i )
+		if ( def->rows[i].id == id )
+			return &def->rows[i];
+	return nullptr;
+}
+
+/// the gap log, once for each machine and number
+void noteGap( const SageFsm::StateDef &def, StateMachine *machine )
+{
+	static std::set<std::pair<const SageFsm::StateDef *, StateID> > s_written;
+	if ( !RA3Game::gapLogging() || !s_written.insert( std::make_pair( &def, def.id ) ).second )
+		return;
+	char what[128];
+	snprintf( what, sizeof(what), "state %u (%s) has no class yet: idle instead", (unsigned)def.id,
+		def.origClass ? def.origClass : "?" );
+	const Object *obj = machine ? machine->getOwner() : nullptr;
+	RA3Game::gapNote( "rule", what, obj ? obj->getTemplate()->getName().str() : "SageFsm" );
+}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+// the tables
+//-------------------------------------------------------------------------------------------------
+void SageFsm::registerGame( const GameTable *table )
+{
+	if ( table == nullptr )
+		return;
+	for ( size_t i = 0; i < s_tables.size(); ++i )
+		if ( s_tables[i] == table )
+			return;
+	s_tables.push_back( table );
+}
+
+//-------------------------------------------------------------------------------------------------
+const SageFsm::GameTable *SageFsm::tableFor( OpenCNCRules::RuleSet ruleSet, Int variant )
+{
+	ensureRegistered();
+	for ( size_t i = 0; i < s_tables.size(); ++i )
+		if ( s_tables[i]->ruleSet == ruleSet && s_tables[i]->variant == variant )
+			return s_tables[i];
+	for ( size_t i = 0; i < s_tables.size(); ++i )
+		if ( s_tables[i]->ruleSet == ruleSet && s_tables[i]->variant == VARIANT_ANY )
+			return s_tables[i];
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageFsm::startGame( Bool networkGame )
+{
+	s_crcOff = false;
+	s_only.clear();
+	const char *crcOff = getenv( "GGC_FSM_CRC_OFF" );
+	const char *only = getenv( "GGC_FSM_ONLY" );
+	if ( networkGame )
+	{
+		if ( ( crcOff && crcOff[0] ) || ( only && only[0] ) )
+			fprintf( stderr, "[fsm] GGC_FSM_CRC_OFF / GGC_FSM_ONLY ignored in a network game\n" );
+	}
+	else
+	{
+		s_crcOff = crcOff != nullptr && crcOff[0] == '1';
+		if ( only && only[0] )
+		{
+			char buf[512];
+			strncpy( buf, only, sizeof(buf) - 1 );
+			buf[sizeof(buf) - 1] = 0;
+			for ( char *tok = strtok( buf, ", ;" ); tok; tok = strtok( nullptr, ", ;" ) )
+				s_only.insert( (StateID)strtoul( tok, nullptr, 10 ) );
+		}
+	}
+	if ( OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) )
+	{
+		const GameTable *t = OpenCNCRules::fsmTable( nullptr );
+		fprintf( stderr, "[fsm] on: table %s%s%s%s\n", t ? t->name : "none (the engine's machines)",
+			s_crcOff ? "; the state paths are not in the CRC (GGC_FSM_CRC_OFF)" : "",
+			s_only.empty() ? "" : "; GGC_FSM_ONLY given (F0: no native rows yet, all neutral)",
+			s_log ? "; GGC_FSM_LOG" : "" );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+AIStateMachine *SageFsm::makeMachine( const GameTable *table, Site site, Object *owner, Int mode, AsciiString name )
+{
+	if ( table == nullptr || owner == nullptr || site < 0 || site >= SITE_COUNT || ( table->sites & ( 1u << site ) ) == 0 )
+		return nullptr;
+	const MachineDef *root = ( mode >= 0 && mode < MODE_COUNT ) ? table->root[mode] : table->rootOtherMode;
+	if ( root == nullptr || root->count == 0 )
+		return nullptr;
+	return newInstance( SageMachine )( owner, table, mode, root, name );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageFsm::xferCRC( Xfer *xfer )
+{
+	// (nothing when fsm is off or there is no SageMachine: every other game's CRC stays as it was)
+	if ( !OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) || s_crcOff || s_machines.empty() || TheGameLogic == nullptr )
+		return;
+	AsciiString marker = "MARKER:SageFsm";
+	xfer->xferAsciiString( &marker );
+	for ( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
+	{
+		std::map<const Object *, SageMachine *>::const_iterator it = s_machines.find( obj );
+		if ( it == s_machines.end() )
+			continue;
+		StateID ids[MAX_PATH_DEPTH];
+		const Int n = it->second->getPath( ids, MAX_PATH_DEPTH );
+		ObjectID id = obj->getID();
+		xfer->xferObjectID( &id );
+		UnsignedByte depth = (UnsignedByte)n;
+		xfer->xferUnsignedByte( &depth );
+		for ( Int i = 0; i < n; ++i )
+			xfer->xferUnsignedInt( &ids[i] );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SageFsm::describeObject( const Object *obj, char *buf, Int size )
+{
+	std::map<const Object *, SageMachine *>::const_iterator it = s_machines.find( obj );
+	if ( it == s_machines.end() || buf == nullptr || size <= 0 )
+		return false;
+	it->second->describePath( buf, size );
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+const char *SageFsm::origName( const GameTable *table, Int mode, StateID id )
+{
+	if ( table == nullptr || table->orig == nullptr || mode < 0 || mode >= MODE_COUNT )
+		return "";
+	const OrigTable &o = *table->orig;
+	const Int m = o.modeMachine[mode];
+	if ( m < 0 || m >= o.numMachines )
+		return "";
+	const OrigMachine &om = o.machines[m];
+	for ( Int i = 0; i < om.numRows; ++i )
+		if ( o.rows[om.firstRow + i].id == id )
+			return o.rows[om.firstRow + i].cls;
+	return "";
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SageFsm::onlyNative( StateID root )
+{
+	return s_only.empty() || s_only.count( root ) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// -dumpFsmTables
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+
+void dumpMachine( FILE *f, const SageFsm::MachineDef *def, std::set<const SageFsm::MachineDef *> &done )
+{
+	if ( def == nullptr || !done.insert( def ).second )
+		return;
+	fprintf( f, "machine\t%s\torig=%06X\tstates=%u\n", def->name, def->origCtor, (unsigned)def->count );
+	for ( UnsignedShort i = 0; i < def->count; ++i )
+	{
+		const SageFsm::StateDef &r = def->rows[i];
+		char make[96];
+		if ( r.make == &SageFsm::makeGenerals )
+			snprintf( make, sizeof(make), "generals:%s", SageFsm::generalsClassName( r.param ) );
+		else if ( r.make == &SageFsm::makeGap )
+			snprintf( make, sizeof(make), "gap" );
+		else
+			snprintf( make, sizeof(make), "native:%d", r.param );
+		fprintf( f, "state\t%s\t%u\tsuccess=%u\tfailure=%u\tclass=%s\tmake=%s\tchild=%s\tflags=%u\n", def->name,
+			(unsigned)r.id, (unsigned)r.onSuccess, (unsigned)r.onFailure, r.origClass ? r.origClass : "-", make,
+			r.child ? r.child->name : "-", (unsigned)r.flags );
+		for ( UnsignedByte c = 0; c < r.numConds; ++c )
+			fprintf( f, "cond\t%s\t%u\tto=%u\targ=%d\tname=%s\n", def->name, (unsigned)r.id, (unsigned)r.conds[c].to,
+				r.conds[c].arg, r.conds[c].name ? r.conds[c].name : "-" );
+	}
+	for ( UnsignedShort i = 0; i < def->count; ++i )
+		dumpMachine( f, def->rows[i].child, done );
+}
+
+void dumpOrig( FILE *f, const SageFsm::OrigTable &o )
+{
+	fprintf( f, "orig\t%s\tmachines=%d\tstates=%d\tconds=%d\n", o.source, o.numMachines, o.numRows, o.numConds );
+	for ( Int m = 0; m < SageFsm::MODE_COUNT; ++m )
+		fprintf( f, "omode\t%d\t%s\t%s\n", m, o.modeName[m] ? o.modeName[m] : "",
+			o.modeMachine[m] >= 0 ? o.machines[o.modeMachine[m]].name : "-" );
+	for ( Int m = 0; m < o.numMachines; ++m )
+	{
+		const SageFsm::OrigMachine &om = o.machines[m];
+		fprintf( f, "omachine\t%s\tcontext=%s\tctor=%06X\tbase=%06X\tstates=%u\n", om.name, om.context, om.ctor, om.baseCtor,
+			(unsigned)om.numRows );
+		for ( Int i = 0; i < om.numRows; ++i )
+		{
+			const SageFsm::OrigRow &r = o.rows[om.firstRow + i];
+			fprintf( f, "ostate\t%s\t%u\tsuccess=%u\tfailure=%u\tclass=%s\tchild=%06X\n", om.name, (unsigned)r.id,
+				(unsigned)r.onSuccess, (unsigned)r.onFailure, r.cls, r.childCtor );
+			for ( Int c = 0; c < r.numConds; ++c )
+			{
+				const SageFsm::OrigCond &oc = o.conds[r.firstCond + c];
+				fprintf( f, "ocond\t%s\t%u\tto=%u\targ=%d\tfn=%06X\tword3=%08X\n", om.name, (unsigned)r.id, (unsigned)oc.to,
+					oc.arg, oc.fn, oc.word3 );
+			}
+		}
+	}
+}
+
+}
+
+void SageFsm::dumpTables( const char *path )
+{
+	ensureRegistered();
+	FILE *f = ( path && path[0] ) ? fopen( path, "w" ) : stdout;
+	if ( f == nullptr )
+	{
+		fprintf( stderr, "[fsm] -dumpFsmTables: cannot write %s\n", path );
+		return;
+	}
+	fprintf( f, "# OpenCNC SageFsm tables (-dumpFsmTables, format 1): %d table(s); tools/ra3/fsmtable_check.py\n", (Int)s_tables.size() );
+	for ( size_t t = 0; t < s_tables.size(); ++t )
+	{
+		const GameTable &g = *s_tables[t];
+		fprintf( f, "table\t%s\truleset=%d:%s\tvariant=%d\tsites=%u\tcommands=%d\n", g.name, (Int)g.ruleSet,
+			OpenCNCRules::ruleSetName( g.ruleSet ), g.variant, g.sites, g.numCommands );
+		for ( Int m = 0; m < MODE_COUNT; ++m )
+		{
+			const Int om = g.orig ? g.orig->modeMachine[m] : -1;
+			fprintf( f, "mode\t%d\t%s\torig=%s\n", m, g.root[m] ? g.root[m]->name : "-",
+				om >= 0 ? g.orig->machines[om].name : "-" );
+		}
+		fprintf( f, "mode\tother\t%s\torig=-\n", g.rootOtherMode ? g.rootOtherMode->name : "-" );
+		fprintf( f, "stance\t%u\t%u\t%u\t%u\n", (unsigned)g.stanceIdle[0], (unsigned)g.stanceIdle[1], (unsigned)g.stanceIdle[2],
+			(unsigned)g.stanceIdle[3] );
+		for ( Int c = 0; c < g.numCommands; ++c )
+			fprintf( f, "command\t%d\t%u\n", g.commands[c].command, (unsigned)g.commands[c].root );
+		// the translation, for each mode with a root (Generals' AIStateType -> the machine's number -> back)
+		for ( Int m = 0; m < MODE_COUNT; ++m )
+		{
+			if ( g.root[m] == nullptr || g.fromGenerals == nullptr )
+				continue;
+			fprintf( f, "xlat\t%d", m );
+			for ( StateID a = 0; a <= (StateID)AI_GUARD_RETALIATE; ++a )
+			{
+				const StateID s = g.fromGenerals( m, a );
+				fprintf( f, "\t%u=%u", (unsigned)a, (unsigned)s );
+			}
+			fprintf( f, "\n" );
+		}
+		std::set<const MachineDef *> done;
+		for ( Int m = 0; m < MODE_COUNT; ++m )
+			dumpMachine( f, g.root[m], done );
+		dumpMachine( f, g.rootOtherMode, done );
+		if ( g.orig )
+			dumpOrig( f, *g.orig );
+	}
+	fprintf( f, "end\n" );
+	if ( f != stdout )
+		fclose( f );
+	else
+		fflush( f );
+}
+
+//-------------------------------------------------------------------------------------------------
+// the rows' factories
+//-------------------------------------------------------------------------------------------------
+State *SageFsm::makeGenerals( StateMachine *m, const StateDef &def )
+{
+	// exactly as AIStateMachine's constructor makes them (AIStates.cpp)
+	switch ( def.param )
+	{
+	case AI_IDLE:																			return newInstance(AIIdleState)( m, AIIdleState::LOOK_FOR_TARGETS );
+	case AI_MOVE_TO:																	return newInstance(AIMoveToState)( m );
+	case AI_MOVE_OUT_OF_THE_WAY:											return newInstance(AIMoveOutOfTheWayState)( m );
+	case AI_MOVE_AND_TIGHTEN:													return newInstance(AIMoveAndTightenState)( m );
+	case AI_MOVE_AWAY_FROM_REPULSORS:									return newInstance(AIMoveAwayFromRepulsorsState)( m );
+	case AI_WANDER_IN_PLACE:													return newInstance(AIWanderInPlaceState)( m );
+	case AI_ATTACK_MOVE_TO:														return newInstance(AIAttackMoveToState)( m );
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM:				return newInstance(AIAttackFollowWaypointPathState)( m, true );
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:	return newInstance(AIAttackFollowWaypointPathState)( m, false );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM:							return newInstance(AIFollowWaypointPathState)( m, true );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:			return newInstance(AIFollowWaypointPathState)( m, false );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT:				return newInstance(AIFollowWaypointPathExactState)( m, true );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT:	return newInstance(AIFollowWaypointPathExactState)( m, false );
+	case AI_FOLLOW_PATH:															return newInstance(AIFollowPathState)( m );
+	case AI_FOLLOW_EXITPRODUCTION_PATH:								return newInstance(AIFollowPathState)( m );
+	case AI_MOVE_AND_EVACUATE:												return newInstance(AIMoveAndEvacuateState)( m );
+	case AI_MOVE_AND_EVACUATE_AND_EXIT:								return newInstance(AIMoveAndEvacuateState)( m );
+	case AI_MOVE_AND_DELETE:													return newInstance(AIMoveAndDeleteState)( m );
+	case AI_WAIT:																			return newInstance(AIWaitState)( m );
+	case AI_ATTACK_POSITION:													return newInstance(AIAttackState)( m, false, false, false, nullptr );
+	case AI_ATTACK_OBJECT:														return newInstance(AIAttackState)( m, false, true, false, nullptr );
+	case AI_FORCE_ATTACK_OBJECT:											return newInstance(AIAttackState)( m, false, true, true, nullptr );
+	case AI_ATTACK_AND_FOLLOW_OBJECT:									return newInstance(AIAttackState)( m, true, true, false, nullptr );
+	case AI_ATTACK_SQUAD:															return newInstance(AIAttackSquadState)( m, nullptr );
+	case AI_WANDER:																		return newInstance(AIWanderState)( m );
+	case AI_PANIC:																		return newInstance(AIPanicState)( m );
+	case AI_DEAD:																			return newInstance(AIDeadState)( m );
+	case AI_DOCK:																			return newInstance(AIDockState)( m );
+	case AI_ENTER:																		return newInstance(AIEnterState)( m );
+	case AI_EXIT:																			return newInstance(AIExitState)( m );
+	case AI_EXIT_INSTANTLY:														return newInstance(AIExitInstantlyState)( m );
+	case AI_GUARD:																		return newInstance(AIGuardState)( m );
+	case AI_GUARD_TUNNEL_NETWORK:											return newInstance(AITunnelNetworkGuardState)( m );
+	case AI_GUARD_RETALIATE:													return newInstance(AIGuardRetaliateState)( m );
+	case AI_HUNT:																			return newInstance(AIHuntState)( m );
+	case AI_ATTACK_AREA:															return newInstance(AIAttackAreaState)( m );
+	case AI_FACE_OBJECT:															return newInstance(AIFaceState)( m, true );
+	case AI_FACE_POSITION:														return newInstance(AIFaceState)( m, false );
+	case AI_PICK_UP_CRATE:														return newInstance(AIPickUpCrateState)( m );
+	case AI_RAPPEL_INTO:															return newInstance(AIRappelState)( m );
+	case AI_BUSY:																			return newInstance(AIBusyState)( m );
+	}
+	// (AI_GET_REPAIRED, AI_HACK_INTERNET, AI_COMBATDROP: not states of AIStateMachine, but of other modules' machines)
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+const char *SageFsm::generalsClassName( Int aiStateType )
+{
+	switch ( aiStateType )
+	{
+	case AI_IDLE: return "AIIdleState";
+	case AI_MOVE_TO: return "AIMoveToState";
+	case AI_MOVE_OUT_OF_THE_WAY: return "AIMoveOutOfTheWayState";
+	case AI_MOVE_AND_TIGHTEN: return "AIMoveAndTightenState";
+	case AI_MOVE_AWAY_FROM_REPULSORS: return "AIMoveAwayFromRepulsorsState";
+	case AI_WANDER_IN_PLACE: return "AIWanderInPlaceState";
+	case AI_ATTACK_MOVE_TO: return "AIAttackMoveToState";
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM: return "AIAttackFollowWaypointPathState(team)";
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS: return "AIAttackFollowWaypointPathState";
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM: return "AIFollowWaypointPathState(team)";
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS: return "AIFollowWaypointPathState";
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT: return "AIFollowWaypointPathExactState(team)";
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT: return "AIFollowWaypointPathExactState";
+	case AI_FOLLOW_PATH: return "AIFollowPathState";
+	case AI_FOLLOW_EXITPRODUCTION_PATH: return "AIFollowPathState(exit production)";
+	case AI_MOVE_AND_EVACUATE: return "AIMoveAndEvacuateState";
+	case AI_MOVE_AND_EVACUATE_AND_EXIT: return "AIMoveAndEvacuateState(and exit)";
+	case AI_MOVE_AND_DELETE: return "AIMoveAndDeleteState";
+	case AI_WAIT: return "AIWaitState";
+	case AI_ATTACK_POSITION: return "AIAttackState(position)";
+	case AI_ATTACK_OBJECT: return "AIAttackState(object)";
+	case AI_FORCE_ATTACK_OBJECT: return "AIAttackState(force)";
+	case AI_ATTACK_AND_FOLLOW_OBJECT: return "AIAttackState(follow)";
+	case AI_ATTACK_SQUAD: return "AIAttackSquadState";
+	case AI_WANDER: return "AIWanderState";
+	case AI_PANIC: return "AIPanicState";
+	case AI_DEAD: return "AIDeadState";
+	case AI_DOCK: return "AIDockState";
+	case AI_ENTER: return "AIEnterState";
+	case AI_EXIT: return "AIExitState";
+	case AI_EXIT_INSTANTLY: return "AIExitInstantlyState";
+	case AI_GUARD: return "AIGuardState";
+	case AI_GUARD_TUNNEL_NETWORK: return "AITunnelNetworkGuardState";
+	case AI_GUARD_RETALIATE: return "AIGuardRetaliateState";
+	case AI_HUNT: return "AIHuntState";
+	case AI_ATTACK_AREA: return "AIAttackAreaState";
+	case AI_FACE_OBJECT: return "AIFaceState(object)";
+	case AI_FACE_POSITION: return "AIFaceState(position)";
+	case AI_PICK_UP_CRATE: return "AIPickUpCrateState";
+	case AI_RAPPEL_INTO: return "AIRappelState";
+	case AI_BUSY: return "AIBusyState";
+	}
+	return "";
+}
+
+//-------------------------------------------------------------------------------------------------
+State *SageFsm::makeGap( StateMachine *machine, const StateDef &def )
+{
+	return newInstance(SageGapState)( machine, def );
+}
+
+//-------------------------------------------------------------------------------------------------
+// SageMachine
+//-------------------------------------------------------------------------------------------------
+SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mode, const SageFsm::MachineDef *root,
+	AsciiString name ) : AIStateMachine( owner, name, AIStateMachine::DEFINE_NO_STATES )
+{
+	m_table = table;
+	m_root = root;
+	m_mode = mode;
+	m_halted = false;
+	m_logged[0] = 0;
+
+	// in the table's order: the first is the default state
+	m_states.reserve( root->count );
+	for ( UnsignedShort i = 0; i < root->count; ++i )
+	{
+		const SageFsm::StateDef &row = root->rows[i];
+		std::vector<StateConditionInfo> conds;
+		State *state = makeRow( this, root, row, conds );
+		m_states.push_back( state );
+		if ( state )
+			defineState( row.id, state, row.onSuccess, row.onFailure, conds.empty() ? nullptr : &conds[0] );
+	}
+	addMachine( owner, this );
+}
+
+//-------------------------------------------------------------------------------------------------
+SageMachine::~SageMachine()
+{
+	removeMachine( getOwner(), this );
+}
+
+//-------------------------------------------------------------------------------------------------
+StateID SageMachine::machineStateFor( StateID aiStateType ) const
+{
+	return m_table->fromGenerals ? m_table->fromGenerals( m_mode, aiStateType ) : aiStateType;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateID SageMachine::aiStateTypeOf( StateID machineState ) const
+{
+	return m_table->toGenerals ? m_table->toGenerals( m_mode, machineState ) : machineState;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int SageMachine::getPath( StateID *ids, Int max ) const
+{
+	if ( ids == nullptr || max <= 0 )
+		return 0;
+	const StateID rootId = getCurrentStateID();
+	if ( rootId == INVALID_STATE_ID )
+		return 0;
+	Int n = 0;
+	ids[n++] = rootId;
+	State *state = stateOf( m_root, m_states, rootId );
+	while ( n < max )
+	{
+		SageState *sage = dynamic_cast<SageState *>( state );
+		SageChildMachine *child = sage ? sage->getChild() : nullptr;
+		if ( child == nullptr )
+			break;
+		const StateID id = child->getCurrentStateID();
+		if ( id == INVALID_STATE_ID )
+			break;
+		ids[n++] = id;
+		state = child->getCurrent();
+	}
+	return n;
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageMachine::describePath( char *buf, Int size ) const
+{
+	if ( buf == nullptr || size <= 0 )
+		return;
+	StateID ids[SageFsm::MAX_PATH_DEPTH];
+	const Int n = getPath( ids, SageFsm::MAX_PATH_DEPTH );
+	Int len = snprintf( buf, size, "%d:", m_mode );
+	if ( n == 0 && len >= 0 && len < size )
+		len += snprintf( buf + len, size - len, "-" );
+	for ( Int i = 0; i < n && len >= 0 && len < size; ++i )
+		len += snprintf( buf + len, size - len, i == 0 ? "%u" : ">%u", (unsigned)ids[i] );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (GGC_FSM_LOG) the path has changed since it was last written: write it
+void SageMachine::noteChange( const char *reason )
+{
+	char now[sizeof(m_logged)];
+	describePath( now, sizeof(now) );
+	if ( strcmp( now, m_logged ) == 0 )
+		return;
+	const Object *obj = getOwner();
+	fprintf( stderr, "[fsm] %u %u %s %s -> %s %s\n", TheGameLogic ? (unsigned)TheGameLogic->getFrame() : 0u,
+		obj ? (unsigned)obj->getID() : 0u, obj ? obj->getTemplate()->getName().str() : "?", m_logged[0] ? m_logged : "-",
+		now, reason );
+	strncpy( m_logged, now, sizeof(m_logged) - 1 );
+	m_logged[sizeof(m_logged) - 1] = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageMachine::updateStateMachine()
+{
+	if ( !s_log || m_halted )
+		return AIStateMachine::updateStateMachine();
+
+	// (the update may release this machine: AIStateMachine::updateStateMachine's own hold ends before ours)
+	RefCountPtr<StateMachine> hold( this );
+	const StateID before = getCurrentStateID();
+	const SageFsm::StateDef *row = rowOf( m_root, before );
+	s_condFired = nullptr;
+	const StateReturnType status = AIStateMachine::updateStateMachine();
+	if ( !m_halted )
+	{
+		const StateID after = getCurrentStateID();
+		const char *reason = "update";
+		if ( s_condFired )
+			reason = s_condFired->name ? s_condFired->name : "condition";
+		else if ( after == before )
+			reason = "child";
+		else if ( after == INVALID_STATE_ID )
+			reason = "exit";
+		else if ( row && after == row->onSuccess && after == row->onFailure )
+			reason = "done";
+		else if ( row && after == row->onSuccess )
+			reason = "success";
+		else if ( row && after == row->onFailure )
+			reason = "failure";
+		noteChange( reason );
+	}
+	return status;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageMachine::setState( StateID newStateID )
+{
+	if ( !s_log || m_halted )
+		return AIStateMachine::setState( newStateID );
+
+	RefCountPtr<StateMachine> hold( this );
+	const StateReturnType status = AIStateMachine::setState( newStateID );
+	if ( !m_halted )
+	{
+		char reason[32];
+		snprintf( reason, sizeof(reason), "command %u", (unsigned)newStateID );
+		noteChange( reason );
+	}
+	return status;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageMachine::resetToDefaultState()
+{
+	if ( !s_log || m_halted )
+		return AIStateMachine::resetToDefaultState();
+
+	RefCountPtr<StateMachine> hold( this );
+	const StateReturnType status = AIStateMachine::resetToDefaultState();
+	if ( !m_halted )
+		noteChange( "reset" );
+	return status;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageMachine::initDefaultState()
+{
+	if ( !s_log || m_halted )
+		return AIStateMachine::initDefaultState();
+
+	RefCountPtr<StateMachine> hold( this );
+	const StateReturnType status = AIStateMachine::initDefaultState();
+	if ( !m_halted )
+		noteChange( "init" );
+	return status;
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageMachine::clear()
+{
+	AIStateMachine::clear();
+	if ( s_log && !m_halted )
+		noteChange( "clear" );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageMachine::halt()
+{
+	m_halted = true;
+	removeMachine( getOwner(), this );
+	AIStateMachine::halt();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info
+	* 1: Initial version: the rule set and mode (checked on loading), then AIStateMachine's
+	*/
+void SageMachine::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	Int ruleSet = (Int)m_table->ruleSet;
+	Int mode = m_mode;
+	xfer->xferInt( &ruleSet );
+	xfer->xferInt( &mode );
+	if ( xfer->getXferMode() == XFER_LOAD && ( ruleSet != (Int)m_table->ruleSet || mode != m_mode ) )
+	{
+		DEBUG_CRASH( ( "SageMachine::xfer: saved for rule set %d mode %d, built for rule set %d mode %d", ruleSet, mode,
+			(Int)m_table->ruleSet, m_mode ) );
+		throw SC_INVALID_DATA;
+	}
+
+	AIStateMachine::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+// SageChildMachine
+//-------------------------------------------------------------------------------------------------
+SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *def ) :
+	StateMachine( owner, def ? def->name : "SageChildMachine" )
+{
+	m_def = def;
+	if ( def == nullptr )
+		return;
+	m_states.reserve( def->count );
+	for ( UnsignedShort i = 0; i < def->count; ++i )
+	{
+		const SageFsm::StateDef &row = def->rows[i];
+		std::vector<StateConditionInfo> conds;
+		State *state = makeRow( this, def, row, conds );
+		m_states.push_back( state );
+		if ( state )
+			defineState( row.id, state, row.onSuccess, row.onFailure, conds.empty() ? nullptr : &conds[0] );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+SageChildMachine::~SageChildMachine()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+State *SageChildMachine::getCurrent() const
+{
+	return stateOf( m_def, m_states, getCurrentStateID() );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageChildMachine::crc( Xfer *xfer )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info
+	* 1: Initial version
+	*/
+void SageChildMachine::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	StateMachine::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageChildMachine::loadPostProcess()
+{
+	StateMachine::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+// SageState
+//-------------------------------------------------------------------------------------------------
+SageState::SageState( StateMachine *machine, const SageFsm::StateDef &def ) :
+	State( machine, def.origClass ? def.origClass : "SageState" )
+{
+	m_def = &def;
+	m_child = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+SageState::~SageState()
+{
+	// (the machine is being destroyed: no state of the child leaves, as the machine's own do not)
+	if ( m_child )
+	{
+		m_child->halt();
+		deleteInstance( m_child );
+		m_child = nullptr;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageState::onEnter()
+{
+	return enterChild();
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageState::update()
+{
+	return updateChild();
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageState::onExit( StateExitType status )
+{
+	releaseChild();
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageState::enterChild()
+{
+	releaseChild();
+	if ( m_def->child == nullptr )
+		return STATE_CONTINUE;
+	m_child = newInstance(SageChildMachine)( getMachineOwner(), m_def->child );
+	prepareChild( m_child );
+	return CONVERT_SLEEP_TO_CONTINUE( m_child->initDefaultState() );
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageState::updateChild()
+{
+	// (the child's update may make this state leave, which releases the child: m_child is not used after it)
+	SageChildMachine *child = m_child;
+	if ( child == nullptr )
+		return STATE_CONTINUE;
+	return CONVERT_SLEEP_TO_CONTINUE( child->updateStateMachine() );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageState::releaseChild()
+{
+	if ( m_child == nullptr )
+		return;
+	SageChildMachine *child = m_child;
+	m_child = nullptr;
+	deleteInstance( child );		// (its current state leaves with EXIT_RESET)
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageState::prepareChild( SageChildMachine *child )
+{
+	child->setGoalObject( getMachineGoalObject() );
+	child->setGoalPosition( getMachineGoalPosition() );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageState::crc( Xfer *xfer )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info
+	* 1: Initial version: whether it has a child machine, then the child
+	*/
+void SageState::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	Bool hasChild = m_child != nullptr;
+	xfer->xferBool( &hasChild );
+	if ( xfer->getXferMode() == XFER_LOAD )
+	{
+		if ( hasChild && m_def->child == nullptr )
+		{
+			DEBUG_CRASH( ( "SageState::xfer: state %u was saved with a child machine its row has not", (unsigned)m_def->id ) );
+			throw SC_INVALID_DATA;
+		}
+		if ( hasChild && m_child == nullptr )
+			m_child = newInstance(SageChildMachine)( getMachineOwner(), m_def->child );	// (its state comes from the save)
+		else if ( !hasChild && m_child != nullptr )
+		{
+			m_child->halt();
+			deleteInstance( m_child );
+			m_child = nullptr;
+		}
+	}
+	if ( hasChild )
+		xfer->xferSnapshot( m_child );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageState::loadPostProcess()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+// SageGapState
+//-------------------------------------------------------------------------------------------------
+SageGapState::SageGapState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
+{
+	m_idle = newInstance(AIIdleState)( machine, AIIdleState::LOOK_FOR_TARGETS );
+}
+
+//-------------------------------------------------------------------------------------------------
+SageGapState::~SageGapState()
+{
+	deleteInstance( m_idle );
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageGapState::onEnter()
+{
+	noteGap( *m_def, getMachine() );
+	return m_idle->onEnter();
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageGapState::update()
+{
+	return m_idle->update();
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageGapState::onExit( StateExitType status )
+{
+	m_idle->onExit( status );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageGapState::crc( Xfer *xfer )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info
+	* 1: Initial version: SageState's, then the idle state inside
+	*/
+void SageGapState::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SageState::xfer( xfer );
+	xfer->xferSnapshot( m_idle );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageGapState::loadPostProcess()
+{
+}

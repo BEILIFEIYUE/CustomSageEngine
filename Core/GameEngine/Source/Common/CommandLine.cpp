@@ -1374,6 +1374,17 @@ Int parseRA3AIDump(char *args[], Int num)
 	return 1;
 }
 
+// -dumpFsmTables [file]: OpenCNC (rules 4, F0) the SAGE games' state machine tables built in (GameLogic/SageFsm.h),
+// written to the file (stdout without one), then quit; tools/ra3/fsmtable_check.py compares them with the IDA tables
+namespace SageFsm { void dumpTables( const char *path ); }
+Int parseDumpFsmTables(char *args[], Int num)
+{
+	const Bool file = num > 1 && args[1][0] != '-';
+	SageFsm::dumpTables(file ? args[1] : nullptr);
+	exit(0);
+	return file ? 2 : 1;
+}
+
 // -ra3test: scripted test of the spawned units (they move, then attack a target), logged to stderr
 Int parseRA3Test(char *args[], Int num)
 {
@@ -1696,6 +1707,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3scenario", parseRA3Scenario },
 	{ "-ra3luatest", parseRA3LuaTest },
 	{ "-ra3aidump", parseRA3AIDump },
+	{ "-dumpFsmTables", parseDumpFsmTables },
 	{ "-ra3apt", parseRA3Apt },
 	{ "-ra3ui", parseRA3UI },
 	{ "-skirmish", parseTestSkirmish },

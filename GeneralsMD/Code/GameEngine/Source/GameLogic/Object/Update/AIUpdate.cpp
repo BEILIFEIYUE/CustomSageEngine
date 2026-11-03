@@ -59,6 +59,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/SageFsm.h"
 #include <typeinfo>
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
@@ -212,6 +213,11 @@ const LocomotorTemplateVector* AIUpdateModuleData::findLocomotorTemplateVector(L
 // subclasses may want to override this, to use a subclass of AIStateMachine.
 AIStateMachine* AIUpdateInterface::makeStateMachine()
 {
+	// OpenCNC (rules 4, F0): with fsm on, the machine of the object's game table (SageFsm) when it builds one here (F0: the neutral table, RA3StateMachine's states);
+	// otherwise as before
+	if (const SageFsm::GameTable *fsm = OpenCNCRules::fsmTable(getObject()))
+		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, SageFsm::SITE_UNIT, getObject(), getAIUpdateModuleData()->m_ra3MachineMode, "AIUpdateInterfaceMachine"))
+			return machine;
 	// OpenCNC (S2): Red Alert 3's units get their own machine (for now with exactly AIStateMachine's states)
 	if (RA3StateMachine::usedFor(getObject()))
 		return newInstance(RA3StateMachine)( getObject(), "AIUpdateInterfaceMachine");

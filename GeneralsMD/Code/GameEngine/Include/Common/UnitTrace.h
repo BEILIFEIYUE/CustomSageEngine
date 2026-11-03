@@ -23,6 +23,7 @@
 //   path  a path asked for (requestPath & co.), and the path the pathfinder gave (doPathfind)
 //   loco  Locomotor::locoUpdate_moveTowardsPosition: the goal and the speed it was asked for
 //   phys  after PhysicsBehavior::update: position, orientation, velocity, last acceleration
+//   fsm   after AIUpdateInterface::update, for a SageFsm machine (rules 4): its state path ("7:1>86")
 // Read only: it never changes the game (nothing it calls changes state; it uses no random numbers).
 //
 //   GGC_TRACE_OBJ=all | <id>,<id>,...   which objects (none: off)

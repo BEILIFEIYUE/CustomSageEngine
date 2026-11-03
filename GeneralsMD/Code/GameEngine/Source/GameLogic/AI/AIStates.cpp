@@ -747,6 +747,23 @@ AIStateMachine::AIStateMachine( Object *obj, AsciiString name, StateID (*numberO
 }
 
 //----------------------------------------------------------------------------------------------------------
+/**
+ * (OpenCNC rules 4, F0) No states at all: a machine that defines its own (SageMachine, from its game's table,
+ * GameLogic/SageFsm.h). The two constructors above are as they were.
+ */
+AIStateMachine::AIStateMachine( Object *obj, AsciiString name, DefineNoStates ) : StateMachine( obj, name )
+{
+	DEBUG_ASSERTCRASH(getOwner(), ("An AI State Machine '%s' was constructed without an owner", name.str()));
+
+	m_goalPath.clear();
+	m_goalWaypoint = nullptr;
+	m_goalSquad = nullptr;
+
+	m_temporaryState = nullptr;
+	m_temporaryStateFramEnd = 0;
+}
+
+//----------------------------------------------------------------------------------------------------------
 AIStateMachine::~AIStateMachine()
 {
 	deleteInstance(m_goalSquad);

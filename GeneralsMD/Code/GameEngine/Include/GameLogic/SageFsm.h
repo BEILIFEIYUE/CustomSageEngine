@@ -1,0 +1,365 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// SageFsm.h -- OpenCNC (rules 4, F0): table-driven AI state machines for the SAGE games (the rules 4 design, a project
+// doc, section 8, F0).
+//
+// With fsm on (OpenCNCRules::fsmTable) an AI module's machine is built from its game's table instead of in code. The
+// engine has only this frame; each game brings its own table (GameTable): its state numbers, child machines, commands,
+// chosen by rule set and variant. Red Alert 3 and Uprising share one (GameLogic/AI/RA3FsmTable.cpp); C&C 3 and Kane's
+// Wrath are to register one each (registerCC3Tables / registerKWTables); C&C 4 has none and keeps AIStateMachine.
+//
+// The kernel is Generals' StateMachine as it is (Common/StateMachine.h): -1 success, -2 failure, > 0 sleep; 9998 / 9999
+// leave the machine with success / failure; 999998 no state, 999999 the default state; conditions are tested in order,
+// only after STATE_CONTINUE; transitions nest at most 20 deep. State numbers are local to a machine: a state is "a machine
+// definition + its number".
+//
+//   SageMachine        the root machine. An AIStateMachine (the shared code and Generals' states use its goal path,
+//                      waypoint, squad and temporary state) that defines its states from the table's rows, and turns
+//                      Generals' AIStateType into its own numbers and back by the table (machineStateFor / aiStateTypeOf).
+//   SageChildMachine   a machine a state owns: built when the state is entered, run in its update, released when it is
+//                      left.
+//   SageState          the base of the table-driven states, with the optional child machine.
+// A row is neutral (Generals' class: makeGenerals, param = its AIStateType; those belong in the root machine only, as
+// they take their machine for an AIStateMachine) or a gap (makeGap: behaves as the idle state, "[ra3gap]" once); the
+// native rows (the original's classes) come with the next steps.
+//
+// Saves: SageMachine writes its version, rule set and mode (checked on loading), then AIStateMachine's; a SageState
+// whether it has a child machine, then the child. The logic CRC gets, with fsm on, each SageMachine's object and state
+// path (xferCRC; nothing when there are none, so other games' CRC stays as it was).
+//
+// Debug:
+//   GGC_FSM_LOG=1            every change of a SageMachine's path: frame, object, template, old and new path, reason
+//                            (success / failure / done / the condition's name / command <AIStateType> / reset ...)
+//   GGC_FSM_CRC_OFF=1        (one machine only) the paths are not added to the logic CRC, so an older replay can check
+//                            that the machine alone changes nothing
+//   GGC_FSM_ONLY=<n>,<n>...  (one machine only) the root states to take from the native rows, the rest neutral (F0: read
+//                            and reported; there are no native rows yet)
+//   -dumpFsmTables <file>    writes the tables built in and quits (tools/ra3/fsmtable_check.py compares with IDA's)
+//   UnitTrace's "fsm" layer  the path of each traced object
+// A path is "<mode>:<root state>[><child state>...]", e.g. "7:1>86".
+
+#pragma once
+
+#include "Common/OpenCNCRules.h"
+#include "Common/StateMachine.h"
+#include "GameLogic/AIStateMachine.h"
+
+#include <vector>
+
+class Object;
+class Xfer;
+class SageMachine;
+class SageChildMachine;
+class SageState;
+
+namespace SageFsm
+{
+
+struct MachineDef;
+struct StateDef;
+
+/// a transition condition: true -> the row's CondDef::to (EXIT_MACHINE_WITH_SUCCESS / FAILURE: leave the machine)
+typedef Bool (*CondFn)( State *state, Int arg );
+struct CondDef
+{
+	CondFn test;
+	StateID to;
+	Int arg;
+	const char *name;					///< (logs)
+};
+
+/// makes the state of a row, for the machine it is defined in
+typedef State *(*Factory)( StateMachine *machine, const StateDef &def );
+
+/// what the shared code asks a state (State::isIdle ...): a SageState answers from these
+enum StateFlags
+{
+	SF_IDLE = 1,
+	SF_ATTACK = 2,
+	SF_GUARD_IDLE = 4,
+	SF_BUSY = 8,
+};
+
+struct StateDef
+{
+	StateID id;								///< its number in its machine (the game's own)
+	const char *origClass;		///< the original's class (nullptr: the original's class of this number in the object's mode)
+	Factory make;
+	Int param;								///< for make (makeGenerals: Generals' AIStateType)
+	StateID onSuccess;				///< EXIT_MACHINE_WITH_SUCCESS / FAILURE: leave this machine
+	StateID onFailure;
+	const CondDef *conds;
+	UnsignedByte numConds;
+	const MachineDef *child;	///< the machine its state builds on entering (nullptr: none)
+	UnsignedByte flags;				///< StateFlags (SageState)
+};
+
+struct MachineDef
+{
+	const char *name;
+	UnsignedInt origCtor;			///< the original's constructor (0: none, a machine of the engine's)
+	const StateDef *rows;			///< in order: the first is the default state
+	UnsignedShort count;
+};
+
+enum
+{
+	MODE_COUNT = 16,					///< the original's main machine kinds (Red Alert 3: the AI module's StateMachine, RA3MachineMode)
+	VARIANT_ANY = -1,					///< a table for every variant of its rule set
+	MAX_PATH_DEPTH = 8,
+};
+
+/// where an engine AI module makes its machine (AIUpdateInterface::makeStateMachine and the overrides that ask)
+enum Site
+{
+	SITE_UNIT = 0,						///< AIUpdateInterface itself
+	SITE_JET,									///< JetAIUpdate (F10)
+	SITE_SUPPLY_TRUCK,				///< SupplyTruckAIUpdate (F11)
+	SITE_COUNT
+};
+
+/// a command and the root state it starts
+struct CommandDef
+{
+	Int command;
+	StateID root;
+};
+
+/// the original's machines as the reverse engineering found them (generated: tools/ra3/gen_fsm_table.py)
+struct OrigCond
+{
+	UnsignedInt fn;						///< the condition's function in the original
+	StateID to;
+	Int arg;
+	UnsignedInt word3;
+};
+struct OrigRow
+{
+	StateID id;
+	const char *cls;
+	StateID onSuccess;
+	StateID onFailure;
+	UnsignedShort firstCond;	///< in OrigTable::conds
+	UnsignedByte numConds;
+	UnsignedInt childCtor;		///< the machine its class builds (0: none known)
+};
+struct OrigMachine
+{
+	const char *name;
+	const char *context;			///< the export's name for it
+	UnsignedInt ctor;
+	UnsignedInt baseCtor;			///< a composed machine: its initializer's rows with ctor's on top (0: not composed)
+	UnsignedShort firstRow;		///< in OrigTable::rows
+	UnsignedShort numRows;
+};
+struct OrigTable
+{
+	const char *source;
+	const OrigMachine *machines;
+	Int numMachines;
+	const OrigRow *rows;
+	Int numRows;
+	const OrigCond *conds;
+	Int numConds;
+	Short modeMachine[MODE_COUNT];		///< each mode's main machine (an index in machines; -1: none)
+	const char *modeName[MODE_COUNT];
+};
+
+/// one game's table (rule set + variant)
+struct GameTable
+{
+	OpenCNCRules::RuleSet ruleSet;
+	Int variant;							///< (Int)Sage::Game, or VARIANT_ANY
+	const char *name;
+	const MachineDef *root[MODE_COUNT];	///< each mode's root machine (nullptr: the module's own machine, as before)
+	const MachineDef *rootOtherMode;		///< a mode outside 0..MODE_COUNT-1 (-1: the data gives none)
+	UnsignedInt sites;				///< the sites it builds machines at (1 << Site); the others keep their own
+	StateID (*fromGenerals)( Int mode, StateID aiStateType );		///< the machine's number for one of Generals'
+	StateID (*toGenerals)( Int mode, StateID machineState );		///< and back
+	StateID stanceIdle[4];		///< each stance's idle root state (INVALID_STATE_ID: the engine's stances, as before)
+	const CommandDef *commands;
+	Int numCommands;
+	const OrigTable *orig;		///< (nullptr: none)
+};
+
+void registerGame( const GameTable *table );
+/// the table of this rule set and variant (one for the exact variant first, then one for VARIANT_ANY); nullptr: none
+const GameTable *tableFor( OpenCNCRules::RuleSet ruleSet, Int variant );
+
+/// OpenCNCRules::startGame: reads the test switches (GGC_FSM_CRC_OFF and GGC_FSM_ONLY are ignored in a network game)
+void startGame( Bool networkGame );
+
+/// the machine for an AI module at this site (mode: the module's RA3MachineMode); nullptr: the table builds none there
+AIStateMachine *makeMachine( const GameTable *table, Site site, Object *owner, Int mode, AsciiString name );
+
+/// GameLogic::getCRC: with fsm on, each SageMachine's object and state path (GGC_FSM_CRC_OFF: nothing)
+void xferCRC( Xfer *xfer );
+
+/// the state path of this object's SageMachine ("7:1>86"); false: it has none
+Bool describeObject( const Object *obj, char *buf, Int size );
+
+/// the original's class of a number in a mode's main machine ("" when not known)
+const char *origName( const GameTable *table, Int mode, StateID id );
+
+/// GGC_FSM_ONLY: does this root state come from the native rows (true when the list is empty)
+Bool onlyNative( StateID root );
+
+/// -dumpFsmTables: the tables built in, to a file (nullptr / "": stdout)
+void dumpTables( const char *path );
+
+/// the neutral row: Generals' state of AIStateType def.param, as AIStateMachine's constructor makes it
+State *makeGenerals( StateMachine *machine, const StateDef &def );
+/// the gap row: behaves as the idle state; written to the gap log ("[ra3gap]") the first time it is entered
+State *makeGap( StateMachine *machine, const StateDef &def );
+/// the name of Generals' class makeGenerals makes for an AIStateType ("" when none)
+const char *generalsClassName( Int aiStateType );
+
+// the games' tables built into the engine (each defined in its table's file; registered when first asked for)
+void registerRA3Tables();		///< RA3FsmTable.cpp: Red Alert 3 and Uprising
+// (C&C 3, Kane's Wrath: registerCC3Tables / registerKWTables, one table each, when they come; C&C 4: none)
+
+}
+
+//-----------------------------------------------------------------------------------------------------------
+/// the root machine of an AI module, from its game's table
+class SageMachine : public AIStateMachine
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageMachine, "SageMachine" );
+
+public:
+	SageMachine( Object *owner, const SageFsm::GameTable *table, Int mode, const SageFsm::MachineDef *root, AsciiString name );
+
+	virtual StateID machineStateFor( StateID aiStateType ) const override;
+	virtual StateID aiStateTypeOf( StateID machineState ) const override;
+
+	virtual StateReturnType updateStateMachine() override;
+	virtual StateReturnType setState( StateID newStateID ) override;
+	virtual StateReturnType resetToDefaultState() override;
+	virtual StateReturnType initDefaultState() override;
+	virtual void clear() override;
+	virtual void halt() override;
+
+	const SageFsm::GameTable *getTable() const { return m_table; }
+	Int getMode() const { return m_mode; }
+	const SageFsm::MachineDef *getRootDef() const { return m_root; }
+
+	/// the current state path, its numbers from the root down (how many; at most max)
+	Int getPath( StateID *ids, Int max ) const;
+	/// the path as text: "7:1>86" (mode : root state > child state ...); "7:-" with no state
+	void describePath( char *buf, Int size ) const;
+
+protected:
+	// snapshot interface (crc: AIStateMachine's, nothing)
+	virtual void xfer( Xfer *xfer ) override;
+
+private:
+	void noteChange( const char *reason );
+
+	const SageFsm::GameTable *m_table;
+	const SageFsm::MachineDef *m_root;
+	Int m_mode;
+	std::vector<State *> m_states;	///< the state of each row of m_root (nullptr: its factory made none)
+	Bool m_halted;
+	char m_logged[64];							///< (GGC_FSM_LOG) the path last written
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// a machine owned by a SageState
+class SageChildMachine : public StateMachine
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageChildMachine, "SageChildMachine" );
+
+public:
+	SageChildMachine( Object *owner, const SageFsm::MachineDef *def );
+
+	const SageFsm::MachineDef *getDef() const { return m_def; }
+	/// the current state (nullptr: none)
+	State *getCurrent() const;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	const SageFsm::MachineDef *m_def;
+	std::vector<State *> m_states;	///< the state of each row of m_def
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// the base of the table-driven states: by default it only runs its row's child machine (if any)
+class SageState : public State
+{
+	MEMORY_POOL_GLUE_ABC( SageState )
+
+public:
+	SageState( StateMachine *machine, const SageFsm::StateDef &def );
+
+	virtual StateReturnType onEnter() override;				///< builds and enters the child machine
+	virtual StateReturnType update() override;				///< runs the child machine
+	virtual void onExit( StateExitType status ) override;	///< releases the child machine
+
+	virtual Bool isIdle() const override { return ( m_def->flags & SageFsm::SF_IDLE ) != 0; }
+	virtual Bool isAttack() const override { return ( m_def->flags & SageFsm::SF_ATTACK ) != 0; }
+	virtual Bool isGuardIdle() const override { return ( m_def->flags & SageFsm::SF_GUARD_IDLE ) != 0; }
+	virtual Bool isBusy() const override { return ( m_def->flags & SageFsm::SF_BUSY ) != 0; }
+
+	const SageFsm::StateDef &getDef() const { return *m_def; }
+	SageChildMachine *getChild() const { return m_child; }
+
+protected:
+	StateReturnType enterChild();						///< (re)builds the row's child machine and enters its default state
+	StateReturnType updateChild();					///< one step of the child machine (STATE_CONTINUE without one)
+	void releaseChild();										///< the child's state leaves (EXIT_RESET) and the child goes
+	/// a new child machine, before it enters its default state: by default it gets this machine's goal object and position
+	virtual void prepareChild( SageChildMachine *child );
+
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+	const SageFsm::StateDef *m_def;
+	SageChildMachine *m_child;
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// a gap row: a state the engine does not have yet; behaves as Generals' idle state (it is one inside)
+class SageGapState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageGapState, "SageGapState" )
+
+public:
+	SageGapState( StateMachine *machine, const SageFsm::StateDef &def );
+
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual Bool isIdle() const override { return true; }
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	AIIdleState *m_idle;
+};
