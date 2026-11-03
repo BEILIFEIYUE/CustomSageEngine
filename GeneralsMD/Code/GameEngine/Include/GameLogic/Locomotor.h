@@ -177,6 +177,9 @@ public:
 	Real getRA3BackingUpDistanceMin() const { return m_ra3BackingUpDistanceMin; }
 	Real getRA3BackingUpDistanceMax() const { return m_ra3BackingUpDistanceMax; }
 	Real getRA3BackingUpAngle() const { return m_ra3BackingUpAngle; }
+	Real getRA3AccDecTrigger() const { return m_ra3AccDecTrigger; }
+	Real getRA3WalkDistance() const { return m_ra3WalkDistance; }
+	Real getRA3CirclingRadius() const { return m_ra3CirclingRadius; }
 
 private:
 
@@ -298,6 +301,9 @@ private:
 	Real											m_ra3BackingUpDistanceMin = 0;				///< BackingUpDistanceMin
 	Real											m_ra3BackingUpDistanceMax = 0;				///< BackingUpDistanceMax
 	Real											m_ra3BackingUpAngle = 0.5f;					///< BackingUpAngle, a part of pi
+	Real											m_ra3AccDecTrigger = 0.5f;						///< AccDecTrigger (a part of its top speed)
+	Real											m_ra3WalkDistance = 0;								///< WalkDistance
+	Real											m_ra3CirclingRadius = 0;							///< CirclingRadius, Red Alert 3's own
 	const FXList*							m_ra3WaterTransitionFX;	///< OpenCNC (Red Alert 3's WaterToAirTransitionFX, 2026-10-30): where its object crosses the water's surface into this locomotor's medium (up for an air one, down for a water one): the Sea-Wing's splashes
 	Bool											m_hasSuspension;				///< If true, calculate 4 wheel independent suspension values.
 	Real											m_maximumWheelExtension; ///< Maximum distance wheels can move down.  (negative value)
@@ -519,6 +525,11 @@ public:
 	/// (Path+32), and its next step stops it dead (speed 0) when the path a step ahead is more than 45 degrees off its
 	/// heading. GGC_RA3_MOVE14_OLD=1: not
 	void ra3NewPath(Object* obj, class Path* path);
+	/// OpenCNC (rules 4, M2): Red Alert 3's mover moves the object on its path this frame (RA3Mover::handles: physics'
+	/// mover part, a first-batch locomotor) -- its step (7D7BA0 for the ground appearances) instead of the appearance's
+	/// moveTowardsPosition; what both share runs as in locoUpdate_moveTowardsPosition (the height over the water, the
+	/// motive mark, OVER_WATER, handleBehaviorZ: the sea's level, submerging, the lift)
+	void locoUpdate_ra3Mover(Object* obj, class RA3Mover* mover, Real desiredSpeed, Real extraDistance, Bool blocked);
 private:
 
 	/*

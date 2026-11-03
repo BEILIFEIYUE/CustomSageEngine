@@ -2800,6 +2800,11 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		s += "  RA3BackingUpDistanceMin = " + rawNum(f("BackingUpDistanceMin")) + "\n";
 		s += "  RA3BackingUpDistanceMax = " + rawNum(f("BackingUpDistanceMax")) + "\n";
 		s += "  RA3BackingUpAngle = " + rawNum(t.getFloat("BackingUpAngle", 0.5f)) + "\n";
+		// (M2) 777DC0's model conditions (ACCELERATE / DECELERATE below AccDecTrigger times its top speed, WALKING within
+		// WalkDistance of the end) and 79CD10's CirclingRadius
+		s += "  RA3AccDecTrigger = " + rawNum(t.getFloat("AccDecTrigger", 0.5f)) + "\n";
+		s += "  RA3WalkDistance = " + rawNum(f("WalkDistance")) + "\n";
+		s += "  RA3CirclingRadius = " + rawNum(f("CirclingRadius")) + "\n";
 	}
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
 	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.

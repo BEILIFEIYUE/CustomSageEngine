@@ -205,6 +205,9 @@ public:
 	Bool isMotive() const;
 
 	PhysicsTurningType getTurning() const { return m_turning; }		///< 0 = not turning, -1 = turn negative, 1 = turn positive.
+	/// OpenCNC (rules 4, M2): RA3Mover's step made a pose this frame: the physics runs this frame to put it on (the AI runs
+	/// first; asleep, a force would wake it only for the next frame and the pose would be lost)
+	void ra3WakeForMoverPose() { setWakeFrame(getObject(), (UpdateSleepTime)0); }
 	void setTurning(PhysicsTurningType turning) { m_turning = turning; }
 
 	/** This is a force scrub for velocity when ai objects are colliding. */
@@ -303,6 +306,7 @@ protected:
 	void ra3Bounce();								///< 7CDF30
 	void ra3Finish(Bool keepMatrix);				///< 7BA340
 	void ra3XferFlight(Xfer *xfer);
+	void ra3MoverPose(Matrix3D &mtx, const Coord3D &prevPos);	///< OpenCNC (rules 4, M2): RA3Mover's pose
 
 private:
 

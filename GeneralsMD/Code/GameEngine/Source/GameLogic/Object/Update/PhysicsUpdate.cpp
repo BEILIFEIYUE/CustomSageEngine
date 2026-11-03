@@ -41,6 +41,7 @@
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -1395,6 +1396,10 @@ UpdateSleepTime PhysicsBehavior::update()
 			mtx.Rotate_Z(yawRateToUse);
 		}
 
+		// OpenCNC (rules 4, M2): Red Alert 3's mover stepped it on its path this frame: its XY and facing are the pose's,
+		// not the integrated velocity's (Z, gravity and a toss as before)
+		ra3MoverPose(mtx, prevPos);
+
 		// do not allow object to pass through the ground (OpenCNC, P1: its floor, with the SAGE games' sea and pads)
 		const Real groundZ = LogicPhysics::floorHeight(obj, mtx.Get_X_Translation(), mtx.Get_Y_Translation(), oldPosZ);
 		gotBounceForce = handleBounce(oldPosZ, mtx.Get_Z_Translation(), groundZ, &bounceForce);
@@ -1563,6 +1568,38 @@ UpdateSleepTime PhysicsBehavior::update()
 
 	setFlag(IS_IN_UPDATE, false);
 	return calcSleepTime();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, M2): the pose RA3Mover's step made this frame (AIUpdate runs before the physics): its position (XY)
+	and a facing without pitch or roll (the original's 78D6C0 / 999A80 matrix, which 7D7BA0's end puts on the object);
+	the velocity is the frame's move (for whatever reads it). The frame after its last step (it stopped): no velocity
+	left to drift on. */
+void PhysicsBehavior::ra3MoverPose(Matrix3D &mtx, const Coord3D &prevPos)
+{
+	const AIUpdateInterface *ai = getObject()->getAI();
+	const RA3Mover *mover = ai ? ai->getRA3Mover() : nullptr;
+	if (mover == nullptr)
+		return;
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	Coord3D pos;
+	Real ax, ay;
+	if (mover->takePose(frame, &pos, &ax, &ay))
+	{
+		const Real z = mtx.Get_Z_Translation();
+		mtx.Set(ax, -ay, 0.0f, pos.x,
+		        ay, ax, 0.0f, pos.y,
+		        0.0f, 0.0f, 1.0f, z);
+		m_vel.x = pos.x - prevPos.x;
+		m_vel.y = pos.y - prevPos.y;
+		m_velMag = INVALID_VEL_MAG;
+	}
+	else if (mover->steppedBefore(frame))
+	{
+		m_vel.x = 0.0f;
+		m_vel.y = 0.0f;
+		m_velMag = INVALID_VEL_MAG;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

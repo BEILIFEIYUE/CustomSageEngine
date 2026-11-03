@@ -128,6 +128,39 @@
 
 ## 2026-11-02
 
+### 规则 4 · M2 第 2–4 步：新移动器接进移动（只在单机用 `GGC_RULES_ON=physics` 打开）
+- **接法**：每处只在原函数开头加一个分支，旧代码不动。
+  - `Locomotor::locoUpdate_ra3Mover`：`RA3Mover::handles(obj)` 为真（物理部分打开，外观是第一批：四轮、船、履带、两腿、悬浮）时，`doLocomotor` 沿路径那一支改由移动器逐帧走。
+  - 拿到新路径时重建曲线（6AD3A0）。
+  - `PhysicsBehavior::update` 提交移动器给的候选位置：XY 不再按推力积分；Z、重力、抛飞照旧。
+  - 移动器每走一步后，用 `ra3WakeForMoverPose()` 让物理模块同一帧醒来。不然第一帧的位置会丢，下一帧一下跳两步。
+- **步进**（`RA3MoverStep`，照第十五轮 79C930 / 79C870 / 6FAD50 / 777DC0 / 78D6C0）：
+  - 速度、加减速、制动距离和制动位、按路径切线转车头（整圈步数）、Path32 转角大于 45° 时清速度；
+  - AI392 用 `m_pathExtraDistance`；
+  - 模型状态 WALKING / ACCELERATE / DECELERATE；
+  - 被挡住时降速（只转向不前进的那一支默认关，`GGC_RA3_MOVER_BLOCKED=turn` 打开）。
+- **按移动器挡住的旧补丁**：`STARTTURN`、`ATTACK_REVERSE`、`MOVE14` 的 45° 清速度、`BRAKE_CRAWL`。共用的 Z、海平面、水面代码照常调用。
+- **测试**：
+  - `ra3mover_test` 30/30 逐位一致。
+  - 游戏里让锤子坦克沿样例的三段路走（`tools/ra3/mover_hammer.txt` / `_far.txt`、`mover_hammer.py`）：位置差不超过 2.4e-4（坐标在 1200 左右时 float 的精度），朝向差不超过 8.3e-5°。
+- **物理打开时和规则 3 的对比**：
+  - commands、dogwater、naval、onwater、tbmove 期望不变；
+  - steer_column、push_s1–s3 位置有差别；
+  - 两次运行 CRC 相同；加 `GGC_RA3_MOVER_OFF=1` 时 11 个场景和规则 3 完全一样。
+- **已知问题**（记下，M3 时处理）：
+  - steer_open 的 b 队 25 辆里有 6 辆停在半路。原因是 Zero Hour 共用 AI 的时序漏洞：主移动状态还没取走新路径，"让路"临时状态就换上了自己的路径；让路结束销毁路径后，主状态以为"在等路径但没有路径"，于是失败、闲置。
+  - 移动器分支没有 ORCA，迎面互挡多得多，这个漏洞才冒出来。应在 M3 用原版的扰动和让路取代 Zero Hour 的让路临时状态。
+- **没做**：
+  - 自动倒车；7D7BA0 的图层检查和俯仰；
+  - 移动器的存档和 CRC；
+  - 过桥时更新图层；
+  - 曲线的可通行检查还没接寻路格（拐角的圆弧可能切过障碍）。
+- **第十八轮要问**：CB1668、Locomotor+12 / +16、+1082 / +161 由谁设置、vf628 / vf632、+56 由谁清零、75C8C0 倒车的倍率、Object+552 由谁使用、Path33 由谁设置。
+- **验证**：
+  - 将军三个基准、带 `-ra3game` 的两项不变；红警 3 两个基准 271/0；fsm 中性 271/0。
+  - 规则 3 的 128 个场景，每个的 CRC 序列都和上次逐行相同。
+- **另**：`tools/ra3/scnall.sh compare` 修了一个 bug：`shift 2` 以后第二个标签在 `$1`，以前等于拿空目录和空目录比，永远没有输出。之前用它做的比较已经用 `result` 逐个重比过，都相同。
+
 ### 规则 4 · M2 第 1 步：补导入移动器要读的其余原值（只存不读，不改任何结果）
 - 红警 3 和起义时刻的移动方式另外写出（`RA3*`）：
   - `BehaviorZ`、`CanMoveBackward`、`ReorientIfTurnTooSharp`、`ClampOrientationToPathTangent`；

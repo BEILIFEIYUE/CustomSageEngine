@@ -65,6 +65,7 @@
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -281,6 +282,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_allowedToChase = FALSE;
 	m_ra3Stance = RA3_STANCE_GUARD;
 	m_ra3ReverseMove = FALSE;
+	m_ra3Mover = nullptr;
 	m_ra3HasFinalFacing = FALSE;
 	m_ra3FinalFacing = 0;
 	m_ra3GuardPoint.zero();
@@ -727,6 +729,12 @@ AIUpdateInterface::~AIUpdateInterface()
 	// destroy the current path. (destroyPath is nullptr savvy)
 	destroyPath();
 
+	// OpenCNC (rules 4, M2)
+	if (m_ra3Mover)
+	{
+		deleteInstance(m_ra3Mover);
+		m_ra3Mover = nullptr;
+	}
 }
 
 //=============================================================================
@@ -1372,7 +1380,8 @@ UpdateSleepTime AIUpdateInterface::update()
 		// (S3-3, IDA round 13 13.2.1: the move machine's RotateToAngle, 87) within 9 degrees it takes the facing at once
 		static const Bool snapOld = getenv("GGC_RA3_STARTTURN_OLD") && getenv("GGC_RA3_STARTTURN_OLD")[0] == '1';
 		const Real off = stdAngleDiff(m_ra3FinalFacing, getObject()->getOrientation());
-		if (!snapOld && fabs(off) < PI / 20.0f)
+		// (rules 4, M2: not with the new mover, RA3Mover::handles)
+		if (!snapOld && !RA3Mover::handles(getObject(), m_curLocomotor) && fabs(off) < PI / 20.0f)
 			getObject()->setOrientation(normalizeAngle(m_ra3FinalFacing));
 		else
 		{
@@ -2437,8 +2446,9 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 			// the facing, one whose locomotor can reverse goes there backwards (a minimum range: a V4 backing off from
 			// what is too near in front). Nothing here clears it (a move done does). GGC_RA3_ATTACK_REVERSE_OLD=1: not
 			static const Bool attackReverseOld = getenv("GGC_RA3_ATTACK_REVERSE_OLD") && getenv("GGC_RA3_ATTACK_REVERSE_OLD")[0] == '1';
+			// (rules 4, M2: not with the new mover, RA3Mover::handles)
 			if (!attackReverseOld && OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3 && m_curLocomotor &&
-			    m_curLocomotor->ra3CanReverseMove())
+			    m_curLocomotor->ra3CanReverseMove() && !RA3Mover::handles(getObject(), m_curLocomotor))
 			{
 				const Coord3D *me = getObject()->getPosition();
 				const Real fx = Cos(getObject()->getOrientation()), fy = Sin(getObject()->getOrientation());
@@ -2589,6 +2599,55 @@ Bool AIUpdateInterface::isValidLocomotorPosition(const Coord3D* pos) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, M2): doLocomotor's path move with Red Alert 3's mover. 7DCFD0's path case: the speed it wants (its
+	top speed at most), held down while blocked (x 0.95 a frame from the blocked speed) and let up after (from 0.3 of it,
+	x 1.4 a frame) -- Zero Hour's bump limit with the original's numbers; then Locomotor::locoUpdate_ra3Mover (7D7BA0).
+	A path the mover was not made from (one that came another way than Locomotor::ra3NewPath) becomes its curve first. */
+void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
+{
+	Object *obj = getObject();
+	if (m_ra3Mover == nullptr)
+		m_ra3Mover = newInstance(RA3Mover);
+	if (!m_ra3Mover->madeFrom(getPath()))
+		m_ra3Mover->newPath(obj, m_curLocomotor, getPath());
+	const Bool stepBlocked = blocked;	// (7DCFD0's +400 > 0, as 7D7BA0 gets it)
+	Real speed = m_desiredSpeed;
+	const Real myMaxSpeed = m_curLocomotor->getMaxSpeedForCondition(obj->getBodyModule()->getDamageState());
+	if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
+		speed = myMaxSpeed;
+	if (blocked && speed > m_curMaxBlockedSpeed)
+	{
+		if (m_bumpSpeedLimit > m_curMaxBlockedSpeed)
+			m_bumpSpeedLimit = m_curMaxBlockedSpeed;
+		m_bumpSpeedLimit *= 0.95f;
+		speed = m_bumpSpeedLimit;
+	}
+	else
+	{
+		blocked = FALSE;
+		if (m_bumpSpeedLimit < FAST_AS_POSSIBLE)
+		{
+			if (speed * 0.3f > m_bumpSpeedLimit)
+				m_bumpSpeedLimit = speed * 0.3f;
+			m_bumpSpeedLimit *= 1.4f;
+		}
+		if (speed > m_bumpSpeedLimit)
+			speed = m_bumpSpeedLimit;
+	}
+	m_curLocomotor->locoUpdate_ra3Mover(obj, m_ra3Mover, speed, getPathExtraDistance(), stepBlocked);
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3MoverNewPath(Path *path)
+{
+	if (path == nullptr)
+		return;
+	if (m_ra3Mover == nullptr)
+		m_ra3Mover = newInstance(RA3Mover);
+	m_ra3Mover->newPath(getObject(), m_curLocomotor, path);
+}
+
+//-------------------------------------------------------------------------------------------------
 DECLARE_PERF_TIMER(doLocomotor)
 /**
  * Compute drive forces
@@ -2648,6 +2707,14 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 
 				case POSITION_ON_PATH:
 					{
+						// OpenCNC (rules 4, M2): Red Alert 3's mover (physics' mover part on, a first-batch locomotor:
+						// RA3Mover::handles) moves it on its path: 7DCFD0's path case, then 7D7BA0 (doRA3MoverStep)
+						if (getPath() && isDoingGroundMovement() && RA3Mover::handles(getObject(), m_curLocomotor))
+						{
+							doRA3MoverStep(blocked);
+							m_doFinalPosition = FALSE;
+							break;
+						}
 						if (!getPath())
 						{
 							if (m_waitingForPath)

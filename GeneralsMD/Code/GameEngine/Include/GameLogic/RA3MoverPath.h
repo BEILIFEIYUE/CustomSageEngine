@@ -31,7 +31,7 @@
 // step (an arc count) can differ. Transcendentals go through DetMath (the C runtime, or CORE-MATH with FEATURE_DET_MATH).
 // Assumed, not in the export (IDA round 17 to confirm): dword_CB1200 = 2 pi and flt_CB1204 = pi / 2, from their use.
 //
-// Not here: the step's speed, braking and turning (777DC0 / 7D7BA0 / 78D6C0: M2), the disturbance queue (7559A0: M3).
+// The step (M2): RA3MoverStep at the end. Not here: the disturbance queue (7559A0: M3).
 
 #pragma once
 
@@ -55,6 +55,7 @@ struct RA3MoverNode
 	int layer = 0;
 	int special = RA3_NODE_NORMAL;
 	int next = -1;			///< the next node in the path (index), -1: the last
+	int prev = -1;			///< +4: the one before it (7159F0 blends the tangent from it), -1: the first
 	bool flag = false;		///< +28, copied with the node (its meaning is not known)
 	float segLen = -1.0f;	///< +36: -1 when its next changes (nothing here reads it)
 };
@@ -187,7 +188,10 @@ public:
 		n.special = special;
 		n.next = m_head;
 		m_nodes.push_back(n);
-		m_head = (int)m_nodes.size() - 1;
+		const int i = (int)m_nodes.size() - 1;
+		if (m_head >= 0)
+			m_nodes[m_head].prev = i;
+		m_head = i;
 		if (m_tail < 0)
 			m_tail = m_head;
 		m_linked = false;
@@ -273,6 +277,7 @@ public:
 private:
 	void link(RA3MoverNode &n)
 	{
+		n.prev = m_tail;
 		m_nodes.push_back(n);
 		const int i = (int)m_nodes.size() - 1;
 		if (m_tail >= 0 && m_linked)
@@ -990,3 +995,604 @@ inline void RA3MoverPath::buildCurve(const RA3CurveParams &prm, RA3MoverEnv &env
 	else
 		m_cursor = -1;	// (the original leaves +36 on the freed node; a fresh path has none)
 }
+
+// ================================================================================================================
+// the step (rules 4, M2): 7D7BA0 for the ground appearances and what it calls -- 79C930 (four wheels, ship; treads by
+// 7ADEF0), 79CD10 (two legs), 79CFA0 (hover), each with 777DC0 (the speed, the braking, the path's samples) and 78D6C0
+// (the facing along the path), 79C870 / 78D1D0 (a turn toward a point), 7159F0 (the path's tangent), 6FAD50 (slowing for
+// a turn) -- and 68C720 (the rest of the path, as the brake chain measures it). Engine-free like the rest: the engine's
+// mover (RA3Mover) fills RA3StepParams and RA3StepObject each step and applies what RA3MoverLoco holds after it.
+// Not here yet: CanMoveBackward's own backing up (79C930 v18: its distances need Locomotor+12/+16, not known), the path
+// layer checks of 7D7BA0, the pitch (Loc64 0x1000), the disturbances (7559A0: M3), 7D7BA0's timed speed cap (+100/+104).
+
+enum
+{
+	RA3_APP_TWO_LEGS = 0, RA3_APP_FOUR_WHEELS = 1, RA3_APP_HOVER = 2, RA3_APP_HOVER_TANK = 3, RA3_APP_WINGS = 4,
+	RA3_APP_HORDE = 5, RA3_APP_HUGE_TWO_LEGS = 6, RA3_APP_TREADS = 7, RA3_APP_SHIP = 8
+};
+
+enum
+{
+	RA3_LOCO_BRAKING = 0x1,			///< Loc64 bit 1: it brakes for the end
+	RA3_LOCO_NO_END_BRAKING = 0x10,	///< no braking for the end (who sets it: not known)
+	RA3_LOCO_BACKWARDS = 0x80,		///< it moves backwards this step
+	RA3_LOCO_START_ANGLE = 0x2000	///< 7159F0 took its facing at the path's first node (+192)
+};
+
+/// what the original's locomotor keeps between steps (Locomotor +56, +64, +160, +164, +184, +192) and its matrix
+/// (+112..156: the x axis and the translation; the step builds the pose there, 7D7BA0's end puts it on the object)
+struct RA3MoverLoco
+{
+	float speed = 0.0f;			///< +56: the distance of a step
+	unsigned flags = 0;			///< +64 (RA3_LOCO_*)
+	bool reverse = false;		///< +164: it moves backwards (the reverse move order)
+	bool slowMove = false;		///< +160 (777DC0: DECELERATE may show once it went at speed)
+	int turnDir = 0;			///< +184: which way it turns (-1, 0, 1)
+	float startAngle = 0.0f;	///< +192
+	float m00 = 1.0f, m10 = 0.0f;	///< the matrix's x axis (cos, sin of its facing)
+	RA3MoverVec pos = { 0, 0, 0 };	///< its translation (+124, +140, +156): where the step puts the object
+	RA3MoverVec candidate = { 0, 0, 0 };	///< Object+552: the point a step further on
+	bool hasCandidate = false;	///< Object+566
+	bool walking = false;		///< Object+176 0x100000 WALKING (no such engine model condition: kept here)
+	bool accelerate = false;	///< Object+188 0x1000 ACCELERATE
+	bool decelerate = false;	///< Object+188 0x2000 DECELERATE
+	bool moved = false;			///< this step ran the path part (777DC0 with a path)
+};
+
+/// a step's values: the template's and the locomotor's caps (the engine's override setters), a step's units
+struct RA3StepParams
+{
+	int appearance = RA3_APP_TREADS;	///< +100
+	float maxSpeed = 0.0f;			///< 75C8C0 with Loc36 (a step)
+	float accelSeconds = 1.0f;		///< +52
+	float brakeSeconds = 1.0f;		///< +64
+	float accelCap = 1.0e30f;		///< Loc40
+	float brakeCap = 1.0e30f;		///< Loc44
+	float turnSeconds = 1.0f;		///< +20 (+24 damaged)
+	float turnCap = 1.0e30f;		///< the engine's turn rate override (the original has none)
+	float minSpeed = 0.0f;			///< +16
+	float accDecTrigger = 0.0f;		///< +124 (times the top speed: ACCELERATE / DECELERATE below it)
+	float walkDistance = 0.0f;		///< +128
+	float circlingRadius = 0.0f;	///< +88 (79CD10)
+	bool clamp = false;				///< +389 ClampOrientationToPathTangent
+	float turnThreshold = 0.2617994f;	///< +44
+	float pivot = 0.0f;				///< Object+288 x +196: the turn's pivot ahead of its centre
+	bool backingUpStopWhenTurning = false;	///< +386
+	bool halfTurn = false;			///< the AI's virtual +632 (half the turn)
+	float stepsPerSecond = 15.0f;	///< GameLogic_this[111] x flt_CDBC58
+	bool segmentTangent = false;	///< a test: the round-15 harness's tangent (the segment's direction) instead of 7159F0
+};
+
+/// the object as the step sees it (its values at the step's start)
+struct RA3StepObject
+{
+	RA3MoverVec pos = { 0, 0, 0 };	///< +56
+	float angle = 0.0f;				///< +68
+	RA3MoverVec dir = { 1, 0, 0 };	///< its cached direction (cos, sin)
+	bool blocked = false;			///< 7DCFD0: blocked this step (+400 > 0)
+	bool noDisturbances = true;		///< AI+340 == AI+344 (M3)
+	bool turning = false;			///< Object+188 0x4000 / 0x8000 (TURN_LEFT / TURN_RIGHT: 6FAD50)
+};
+
+class RA3MoverStep
+{
+public:
+	/// 7D7BA0: one step toward goal (the point desired ahead on the path: 7DCFD0's 691A70), remaining the rest of the way
+	/// (68C720 from goal, plus AI392). The pose is in loco (m00, m10, pos) when it returns
+	static void run(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+		const RA3MoverVec &goal, float remaining, float desired, RA3MoverEnv &env)
+	{
+		loco.m00 = obj.dir.x;	// (the object's matrix into the locomotor's)
+		loco.m10 = obj.dir.y;
+		loco.pos = obj.pos;
+		loco.moved = false;
+		float a5 = desired;
+		if (a5 > p.maxSpeed)
+			a5 = p.maxSpeed;
+		if (obj.blocked && obj.noDisturbances)
+		{
+			// blocked, nothing pushing it: it turns toward the goal and does not move
+			turnToward(loco, p, obj, goal, turnPerStep(p), nullptr);
+			return;
+		}
+		switch (p.appearance)
+		{
+		case RA3_APP_TWO_LEGS:
+		case RA3_APP_HUGE_TWO_LEGS:
+			legs(path, loco, p, obj, goal, remaining, a5, env);
+			break;
+		case RA3_APP_HOVER:
+			hover(path, loco, p, obj, goal, remaining, a5, env);
+			break;
+		default:	// FOUR_WHEELS, SHIP; TREADS (7ADEF0)
+			wheels(path, loco, p, obj, goal, remaining, a5, env);
+			break;
+		}
+	}
+
+	/// 79C930
+	static void wheels(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+		const RA3MoverVec &goal, float a4, float a5, RA3MoverEnv &env)
+	{
+		const float v28 = p.maxSpeed;
+		if (a5 > v28)
+			a5 = v28;
+		float v37 = goalAngle(obj, goal);
+		const float v30 = wrapPi(v37 - obj.angle);
+		float v31 = v30;
+		if (loco.reverse)	// (79C930 v18: CanMoveBackward's own backing up not yet)
+			loco.flags |= RA3_LOCO_BACKWARDS;
+		else
+			loco.flags &= ~(unsigned)RA3_LOCO_BACKWARDS;
+		if (loco.flags & RA3_LOCO_BACKWARDS)
+			v37 = wrapPi(v37 - 3.1415927f);
+		const float v33 = loco.speed;
+		const RA3MoverVec ahead = { (float)DetMath::cos((double)v37) * 1000.0f + obj.pos.x,
+			(float)DetMath::sin((double)v37) * 1000.0f + obj.pos.y, obj.pos.z };
+		preTurn(loco, p, obj, ahead);
+		if (v33 <= 0.0f || !p.clamp)
+		{
+			if (accelPerStep(p) < v33)
+			{
+				if (!(v33 <= v28 * 0.25f))
+					v31 = 0.0f;
+			}
+			else
+				v31 = v30 * 2.0f;
+		}
+		else
+			v31 = 0.0f;
+		if (v28 > 0.0f)
+		{
+			move(path, loco, p, obj, goal, a4, slowForTurn(loco, p, obj, v31, a5), env);
+			faceTangent(path, loco, p, obj, env);
+		}
+	}
+
+	/// 79CD10 (its +374 check, a goal above it, not known)
+	static void legs(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+		const RA3MoverVec &goal, float a4, float a5, RA3MoverEnv &env)
+	{
+		const float v29 = p.maxSpeed;
+		if (a5 > v29)
+			a5 = v29;
+		const float v25 = loco.speed;
+		const float v28 = wrapPi(goalAngle(obj, goal) - obj.angle);
+		float v24 = v28;
+		if (obj.noDisturbances)
+			preTurn(loco, p, obj, goal);
+		if (p.circlingRadius > 0.0f)
+		{
+			if (accelPerStep(p) >= v25)
+				v24 = v28 * 2.0f;
+			else if (v25 > v29 * 0.5f)
+				v24 = 0.0f;
+		}
+		const float div = p.clamp ? 0.2617994f : kSlowDivisor;
+		const double q = fabs((double)v24) / (double)div;
+		const float v22 = q <= 0.89999998 ? (float)q : 0.89999998f;
+		const float v23 = a5;
+		if (p.appearance == RA3_APP_HUGE_TWO_LEGS)
+			a5 = (1.0f - v22) * a5;
+		if (v23 <= 0.0f)
+			loco.speed = 0.0f;
+		else
+		{
+			move(path, loco, p, obj, goal, a4, a5, env);
+			faceTangent(path, loco, p, obj, env);
+		}
+	}
+
+	/// 79CFA0 (its 744000 at the end not here)
+	static void hover(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+		const RA3MoverVec &goal, float a4, float a5, RA3MoverEnv &env)
+	{
+		float v27 = goalAngle(obj, goal);
+		const float v12 = wrapPi(v27 - obj.angle);
+		float v23 = v12;
+		if (loco.speed > 0.0f && p.clamp)
+			v23 = 0.0f;
+		else if (accelPerStep(p) < loco.speed)
+		{
+			if (!(loco.speed <= p.maxSpeed * 0.25f))
+				v23 = 0.0f;
+		}
+		else
+			v23 = v12 * 2.0f;
+		if (loco.reverse)
+			loco.flags |= RA3_LOCO_BACKWARDS;
+		else
+			loco.flags &= ~(unsigned)RA3_LOCO_BACKWARDS;
+		if (loco.flags & RA3_LOCO_BACKWARDS)
+			v27 = wrapPi(v27 - 3.1415927f);
+		if (goal.x != obj.pos.x || goal.y != obj.pos.y)
+		{
+			const RA3MoverVec ahead = { (float)DetMath::cos((double)v27) * 1000.0f + obj.pos.x,
+				(float)DetMath::sin((double)v27) * 1000.0f + obj.pos.y, obj.pos.z };
+			preTurn(loco, p, obj, ahead);
+		}
+		move(path, loco, p, obj, goal, a4, slowForTurn(loco, p, obj, v23, a5), env);
+		faceTangent(path, loco, p, obj, env);
+	}
+
+	/// 777DC0 with a path: the speed (accelerating, braking for the end), Path32's stop, the point a step ahead (the pose,
+	/// committed by projection) and the next (the candidate), the model conditions
+	static void move(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+		const RA3MoverVec &goal, float a4, float a5, RA3MoverEnv &env)
+	{
+		// 6FD340 at its start: Object+552 (last step's candidate) less its position (the hover's model conditions)
+		float hintX = 0.0f, hintY = 0.0f, hintZ = 0.0f;
+		if (loco.hasCandidate)
+		{
+			hintX = loco.candidate.x - obj.pos.x;
+			hintY = loco.candidate.y - obj.pos.y;
+			hintZ = loco.candidate.z - obj.pos.z;
+		}
+		const float v58 = p.maxSpeed;
+		if (a5 > v58)
+			a5 = v58;
+		float v79 = a5;
+		const float v59 = loco.speed;
+		const float v57 = brakePerStep(p);
+		const float m = p.minSpeed;
+		const float dv = v59 - m;
+		const float D = dv > 0.0f ? ((dv / v57 + 1.0f) * (dv * 0.5f + m)) * 1.05f : 0.0f;
+		if (a4 > D * 3.0f)
+			loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+		float v12 = loco.speed - v57;
+		if (v12 < a5)
+			v12 = a5;
+		else
+		{
+			v79 = v12;
+			if (v12 < 0.000099999997f)
+			{
+				v12 = 0.0f;
+				v79 = 0.0f;
+			}
+		}
+		bool brake = !(D <= a4) && !(loco.flags & RA3_LOCO_NO_END_BRAKING);
+		if (path.specialEnd() && path.head() >= 0)
+		{
+			const RA3PathSample s = path.sampleAhead(0.0f, env);
+			if (s.node == path.head())
+				brake = true;
+		}
+		if (brake)
+		{
+			loco.flags |= RA3_LOCO_BRAKING;
+			const float v17 = loco.speed - brakePerStep(p);
+			v79 = v57 <= v17 ? v17 : v57;
+			v12 = v79;
+		}
+		if (v12 > loco.speed && !(loco.flags & RA3_LOCO_BRAKING))
+		{
+			v12 = v79;
+			loco.speed = accelPerStep(p) + loco.speed;
+		}
+		if (loco.speed > v12)
+		{
+			loco.speed = loco.speed - v57;
+			if (v12 > loco.speed)
+				loco.speed = v12;
+		}
+		// the path
+		if (path.head() >= 0)
+		{
+			const RA3MoverPath::Step st = path.step(&loco.speed, obj.pos, obj.dir, env);
+			loco.pos.x = st.pose.pos.x;
+			loco.pos.y = st.pose.pos.y;
+			loco.candidate.x = st.candidate.pos.x;
+			loco.candidate.y = st.candidate.pos.y;
+			loco.candidate.z = obj.pos.z;
+			loco.hasCandidate = true;
+			loco.moved = true;
+		}
+		loco.pos.z = obj.pos.z;
+		// the model conditions (WALKING, ACCELERATE, DECELERATE)
+		const float v84 = p.accDecTrigger * v58;
+		bool v53 = false;
+		if (p.appearance == RA3_APP_HOVER)
+		{
+			const float v54 = hintX * hintX + hintY * hintY;
+			v53 = v54 == 0.0f || (v54 <= 4.0f && hintZ * hintZ > 0.1f);
+		}
+		const float v80 = loco.speed - v59;
+		if (v80 > accelPerStep(p) * 0.40000001f && v84 > v59)
+		{
+			loco.decelerate = false;
+			if (p.walkDistance <= a4 && !v53)
+			{
+				loco.walking = false;
+				loco.accelerate = true;
+				return;
+			}
+			loco.accelerate = false;
+			loco.walking = true;
+			return;
+		}
+		if ((loco.flags & RA3_LOCO_BRAKING) && v84 > loco.speed)
+		{
+			loco.accelerate = false;
+			if (!loco.slowMove || v53)
+			{
+				loco.decelerate = false;
+				loco.walking = true;
+				return;
+			}
+			loco.walking = false;
+			loco.decelerate = true;
+			return;
+		}
+		loco.accelerate = false;
+		loco.decelerate = false;
+		if (v59 > v84)
+		{
+			if (a4 > p.walkDistance && loco.walking)
+				loco.walking = false;
+			if (!loco.walking)
+				loco.slowMove = true;
+		}
+	}
+
+	/// 78D6C0: along the path's tangent at the cursor, at its turn rate (ClampOrientationToPathTangent, moving)
+	static void faceTangent(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+		RA3MoverEnv &env)
+	{
+		if (!p.clamp || loco.speed == 0.0f || path.head() < 0)
+			return;
+		const RA3PathSample s = path.sampleAhead(0.0f, env);
+		loco.turnDir = 0;
+		float tangentAngle = 0.0f;
+		if (path.specialEnd() || !tangent(path, loco, obj, s.node, loco.pos, &tangentAngle, p.segmentTangent))
+			return;
+		const float v11 = turnPerStep(p);
+		float v22 = obj.angle;
+		if (loco.reverse)
+			v22 = wrapPi(obj.angle - 3.1415927f);
+		const float v14 = wrapPi(v22 - tangentAngle);	// 555610
+		float v10;
+		if (fabs((double)v14) <= (double)v11)
+			v10 = tangentAngle;
+		else if (v14 <= 0.0f)
+			v10 = v22 + v11;
+		else
+			v10 = v22 - v11;
+		float c = (float)DetMath::cos((double)v10), s2 = (float)DetMath::sin((double)v10);
+		if (loco.reverse)
+		{
+			c = c * -1.0f;
+			s2 = s2 * -1.0f;
+		}
+		loco.m00 = c;
+		loco.m10 = s2;
+	}
+
+	/// 79C870: backwards, not along the path, or standing: the object's matrix, turned toward target
+	static void preTurn(RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj, const RA3MoverVec &target)
+	{
+		if ((loco.flags & RA3_LOCO_BACKWARDS) || !p.clamp || loco.speed == 0.0f)
+		{
+			loco.m00 = obj.dir.x;
+			loco.m10 = obj.dir.y;
+			loco.pos = obj.pos;
+			turnToward(loco, p, obj, target, turnPerStep(p), nullptr);
+		}
+	}
+
+	/// 78D1D0: the matrix turned toward target (from the pivot) by at most maxTurn
+	static void turnToward(RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj, const RA3MoverVec &target,
+		float maxTurn, float *relOut)
+	{
+		const float v35 = obj.angle;
+		const float v33 = p.turnThreshold;
+		loco.turnDir = 0;
+		const float v34 = p.pivot;
+		const float v11 = loco.reverse ? -1.0f : 1.0f;
+		const float v14 = target.x - ((obj.dir.x * v11) * v34 + obj.pos.x);
+		const float v15 = target.y - ((obj.dir.y * v11) * v34 + obj.pos.y);
+		if (!(v14 > 0.1f || v14 < -0.1f || v15 > 0.1f || v15 < -0.1f))
+			return;
+		float rel = wrapPi((float)(DetMath::atan2((double)v15, (double)v14) - (double)v35));
+		if (relOut)
+			*relOut = rel;
+		float limit;
+		bool within;
+		if (rel <= 0.0f)
+		{
+			if (-0.0f - v33 > rel)
+				loco.turnDir = v11 <= 0.0f ? 1 : -1;
+			limit = -0.0f - maxTurn;
+			within = limit <= rel;
+		}
+		else
+		{
+			if (rel > v33)
+				loco.turnDir = v11 > 0.0f ? 1 : -1;
+			limit = maxTurn;
+			within = rel <= maxTurn;
+		}
+		if (!within)
+			rel = limit;
+		if (p.halfTurn)
+			rel = rel * 0.5f;
+		const float c = (float)DetMath::cos((double)rel), s = (float)DetMath::sin((double)rel);
+		const float m00 = loco.m00, m10 = loco.m10;
+		loco.m00 = c * m00 - s * m10;
+		loco.m10 = c * m10 + s * m00;
+	}
+
+	/// 7159F0: the path's direction at the pose, blended from the segment before it over its first 10 (or its length);
+	/// at the first node from the facing it had there. segmentOnly: the round-15 harness's stand-in (the segment's own)
+	static bool tangent(const RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepObject &obj, int node,
+		const RA3MoverVec &pos, float *angleOut, bool segmentOnly)
+	{
+		if (node < 0)
+			return false;
+		const RA3MoverNode &a = path.node(node);
+		if (segmentOnly)
+		{
+			double dx, dy;
+			if (a.next >= 0)
+			{
+				dx = (double)path.node(a.next).pos.x - a.pos.x;
+				dy = (double)path.node(a.next).pos.y - a.pos.y;
+			}
+			else if (a.prev >= 0)
+			{
+				dx = (double)a.pos.x - path.node(a.prev).pos.x;
+				dy = (double)a.pos.y - path.node(a.prev).pos.y;
+			}
+			else
+				return false;
+			*angleOut = (float)DetMath::atan2(dy, dx);
+			return true;
+		}
+		if (a.next < 0)
+			return false;
+		const RA3MoverNode &b = path.node(a.next);
+		RA3MoverVec d = { b.pos.x - a.pos.x, b.pos.y - a.pos.y, 0.0f };
+		const float len2 = d.y * d.y + d.x * d.x;
+		if (len2 < 0.000099999997f)
+			return false;
+		d = RA3MoverMath::normalize(d);
+		const float dist = (float)sqrt(((double)pos.x - a.pos.x) * ((double)pos.x - a.pos.x) +
+			((double)pos.y - a.pos.y) * ((double)pos.y - a.pos.y));
+		const float seg = (float)sqrt((double)len2);
+		const float span = seg >= 10.0f ? 10.0f : seg;
+		const bool rev = loco.reverse;
+		if (a.prev >= 0)
+		{
+			loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE;
+			loco.startAngle = 0.0f;
+			const RA3MoverNode &pv = path.node(a.prev);
+			RA3MoverVec q = { a.pos.x - pv.pos.x, a.pos.y - pv.pos.y, 0.0f };
+			if (q.y * q.y + q.x * q.x < 0.000099999997f)
+				return false;
+			q = RA3MoverMath::normalize(q);
+			if (fabs((double)(q.x * d.x + q.y * d.y + q.z * d.z)) == 1.0 || dist > 10.0f)
+			{
+				*angleOut = (float)DetMath::atan2((double)d.y, (double)d.x);
+				return true;
+			}
+			float t = dist / span;
+			if (t >= 1.0f)
+				t = 1.0f;
+			RA3MoverVec bl = { (d.x - q.x) * t + q.x, (d.y - q.y) * t + q.y, (d.z - q.z) + q.z };
+			bl = RA3MoverMath::normalize(bl);
+			*angleOut = (float)DetMath::atan2((double)bl.y, (double)bl.x);
+			const float cross = d.y * q.x - q.y * d.x;
+			loco.turnDir = cross >= 0.0f ? (rev ? -1 : 1) : (rev ? 1 : -1);
+			return true;
+		}
+		if (!(loco.flags & RA3_LOCO_START_ANGLE))
+		{
+			loco.startAngle = rev ? wrapPi(obj.angle - 3.1415927f) : obj.angle;
+			loco.flags |= RA3_LOCO_START_ANGLE;
+		}
+		const float v32 = loco.startAngle;
+		const float a5 = (float)DetMath::atan2((double)d.y, (double)d.x);
+		float v33 = a5;
+		if (v32 > a5)
+			v33 = RA3MoverMath::kTwoPi + a5;
+		float v34 = dist / span;
+		if (v34 >= 0.0f)
+		{
+			if (v34 > 1.0f)
+				v34 = 1.0f;
+		}
+		else
+			v34 = 0.0f;
+		if (v33 - v32 >= 3.1415927f)
+			*angleOut = (v32 - (v33 - RA3MoverMath::kTwoPi)) * (1.0f - v34) + (v33 - RA3MoverMath::kTwoPi);
+		else
+			*angleOut = (v33 - v32) * v34 + v32;
+		return true;
+	}
+
+	/// 6FAD50: the speed it may go at, turning by a3 (clamped: down from 15 degrees off, 1 at least)
+	static float slowForTurn(const RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj, float a3, float a4)
+	{
+		const float div = p.clamp ? 0.2617994f : kSlowDivisor;
+		const double q = fabs((double)a3) / (double)div;
+		const float v8 = q <= 1.0 ? (float)q : 1.0f;
+		float v10;
+		if (p.backingUpStopWhenTurning && (loco.flags & RA3_LOCO_BACKWARDS))
+			v10 = obj.turning ? 0.0f : a4;
+		else if (loco.flags & RA3_LOCO_BACKWARDS)
+			v10 = a4;
+		else
+			v10 = (1.0f - v8) * a4;
+		if (p.clamp && v10 < 1.0f)
+			return 1.0f;
+		return v10;
+	}
+
+	/// 777A80 / 777B80: the top speed over the whole steps of AccelerationSeconds / BrakingSeconds, at most Loc40 / Loc44
+	static float accelPerStep(const RA3StepParams &p) { return perStep(p.maxSpeed, p.accelSeconds, p.accelCap, p.stepsPerSecond); }
+	static float brakePerStep(const RA3StepParams &p) { return perStep(p.maxSpeed, p.brakeSeconds, p.brakeCap, p.stepsPerSecond); }
+
+	/// 6FAA90: a whole turn over the steps of TurnTimeSeconds (none: a whole turn a step)
+	static float turnPerStep(const RA3StepParams &p)
+	{
+		const unsigned n = (unsigned)(long long)ceil((double)p.stepsPerSecond * (double)p.turnSeconds);
+		float r = RA3MoverMath::kTwoPi;
+		if (n)
+			r = (float)((double)RA3MoverMath::kTwoPi / (double)n);
+		return r > p.turnCap ? p.turnCap : r;
+	}
+
+	/// 68C720: the rest of the path from a sample, each leg max(|dx|, |dy|) + min / 4 (68C6B0 for the first)
+	static float lenWalk(const RA3MoverPath &path, const RA3PathSample &s)
+	{
+		if (s.node < 0)
+			return 0.0f;
+		const int n2 = path.node(s.node).next;
+		if (n2 < 0 || n2 == s.node)
+			return 0.0f;
+		float total = quarter(path.node(n2).pos, s.pos);
+		for (int a = n2, b = path.node(n2).next; b >= 0; a = b, b = path.node(b).next)
+			total = quarter(path.node(b).pos, path.node(a).pos) + total;
+		return total;
+	}
+
+	/// the angle loops of 79C930 / 555610 / 4D4190: into (-pi, pi]
+	static float wrapPi(float v)
+	{
+		if (v > 3.1415927f)
+		{
+			do
+				v = v - RA3MoverMath::kTwoPi;
+			while (v > 3.1415927f);
+		}
+		while (v <= -3.1415927f)
+			v = RA3MoverMath::kTwoPi + v;
+		return v;
+	}
+
+	/// 6FAD50's divisor without ClampOrientationToPathTangent (flt_CB1668): not in the export; assumed pi / 2
+	static constexpr float kSlowDivisor = 1.5707964f;
+
+private:
+	static float goalAngle(const RA3StepObject &obj, const RA3MoverVec &goal)
+	{
+		const float dx = goal.x - obj.pos.x, dy = goal.y - obj.pos.y;
+		if (dx > 0.1f || dx < -0.1f || dy > 0.1f || dy < -0.1f)
+			return (float)DetMath::atan2((double)dy, (double)dx);
+		return obj.angle;
+	}
+	static float perStep(float top, float seconds, float cap, float stepsPerSecond)
+	{
+		const unsigned n = (unsigned)(long long)ceil((double)stepsPerSecond * (double)seconds);
+		const float v = top / (float)n;
+		return v > cap ? cap : v;
+	}
+	static float quarter(const RA3MoverVec &a, const RA3MoverVec &b)	// 68C6B0
+	{
+		const double ay = fabs((double)a.y - (double)b.y), ax = fabs((double)a.x - (double)b.x);
+		const float fy = (float)ay, fx = (float)ax;
+		if (ax <= ay)
+			return fx * 0.25f + fy;
+		return fy * 0.25f + fx;
+	}
+};

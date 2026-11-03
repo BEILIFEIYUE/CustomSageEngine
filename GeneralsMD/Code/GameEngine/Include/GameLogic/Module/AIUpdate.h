@@ -44,6 +44,7 @@ class Path;
 class PathfindServicesInterface;
 class PathNode;
 class PhysicsBehavior;
+class RA3Mover;
 #ifdef ALLOW_SURRENDER
 class POWTruckAIUpdateInterface;
 #endif
@@ -599,6 +600,10 @@ public:
 	/// OpenCNC (Red Alert 3, R11.3): moving by the reverse move order (its locomotor drives backwards: CanReverseMove);
 	/// off with its next command, or when it gets there (not saved: Red Alert 3 mode has no saved games yet)
 	void setRA3ReverseMove(Bool on) { m_ra3ReverseMove = on; }
+	/// OpenCNC (rules 4, M2): Red Alert 3's mover of this unit (RA3Mover; made on its first move with physics' mover part
+	/// on and a first-batch locomotor; not saved), and a new path for it (Locomotor::ra3NewPath)
+	RA3Mover *getRA3Mover() const { return m_ra3Mover; }
+	void ra3MoverNewPath(Path *path);
 	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }
 	/// OpenCNC (Red Alert 3, S3): once there (idle again), turn to this angle (radians): the move dragged to face
 	/// (MSG_RA3_MOVE_FACING, the original's command 2C). Off with its next command (not saved, as the reverse move)
@@ -867,6 +872,8 @@ private:
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Int					m_ra3Stance;								///< OpenCNC (Red Alert 3): RA3Stance (saved by RA3StancesBehavior)
 	Bool				m_ra3ReverseMove;						///< OpenCNC (Red Alert 3, R11.3): see isRA3ReverseMove
+	RA3Mover*		m_ra3Mover;									///< OpenCNC (rules 4, M2): see getRA3Mover
+	void				doRA3MoverStep(Bool &blocked);		///< OpenCNC (rules 4, M2): doLocomotor's path move with RA3Mover
 	Bool				m_ra3HasFinalFacing;				///< OpenCNC (Red Alert 3, S3): see setRA3FinalFacing
 	Real				m_ra3FinalFacing;
 	Coord3D			m_ra3GuardPoint;						///< OpenCNC (S3-4): the GUARD stance's saved guard point (see aiDoCommand;

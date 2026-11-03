@@ -1,0 +1,13 @@
+# Rules 4, M2 (the destination 141 past the legs' end, so the move goes on and the end's braking shows): IDA round 15's hammer sample in the engine (hammer_three_segments_30_steps.tsv): a Hammer tank facing
+# east is sent along three legs of 35 (0, 41, 141 degrees) given as its path, without a curve, as the sample's harness
+# did; with GGC_RULES_ON=physics (Red Alert 3's mover), GGC_RA3_MOVER_TESTPATH (the legs, from where it is),
+# GGC_RA3_MOVER_TANGENT=segment (the harness's tangent) and GGC_RA3_MOVER_LOG=1 (each step) -- tools/ra3/mover_hammer.py
+# compares the steps with the sample. Map: -ra3skirmish map_mp_2_feasel1; without graphics.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -300 0 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+15: h1 move near start -165.785273 144.988280
+75: report h1
+76: quit

@@ -39,6 +39,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AI.h"
@@ -637,6 +638,9 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3BackingUpDistanceMin",	INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3BackingUpDistanceMin) },
 		{ "RA3BackingUpDistanceMax",	INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3BackingUpDistanceMax) },
 		{ "RA3BackingUpAngle",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3BackingUpAngle) },
+		{ "RA3AccDecTrigger",				INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3AccDecTrigger) },
+		{ "RA3WalkDistance",				INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3WalkDistance) },
+		{ "RA3CirclingRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3CirclingRadius) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
 		{ "MaximumWheelExtension", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_maximumWheelExtension) },
@@ -985,6 +989,14 @@ Bool Locomotor::ra3StartTurn(Object* obj, PhysicsBehavior *physics, const Coord3
 //-------------------------------------------------------------------------------------------------
 void Locomotor::ra3NewPath(Object* obj, Path* path)
 {
+	// OpenCNC (rules 4, M2): Red Alert 3's new mover (RA3Mover::handles) makes the path its curve (6AD3A0); the stop below
+	// (MOVE14) is the old mover's
+	if (RA3Mover::handles(obj, this))
+	{
+		if (AIUpdateInterface *ai = obj->getAI())
+			ai->ra3MoverNewPath(path);
+		return;
+	}
 	static const Bool old = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
 	if (old || !m_template->m_ra3ReorientAtStart || !path || !obj || !obj->getPhysics() || !path->getFirstNode())
 		return;
@@ -1359,7 +1371,9 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	const Bool reverse = reverseAI && reverseAI->isRA3ReverseMove() && m_template->m_appearance != LOCO_WINGS &&
 	                     m_template->m_appearance != LOCO_THRUST;
 	// OpenCNC (S3-3): a Red Alert 3 move that has just started turns to its path first (ra3StartTurn)
-	const Bool turningOnSpot = m_ra3StartTurn && ra3StartTurn(obj, physics, goalPos, reverse || treatAsAirborne);
+	// (rules 4, M2: not with the new mover, RA3Mover::handles: its own turn at the start, 79C870)
+	const Bool turningOnSpot = m_ra3StartTurn && !RA3Mover::handles(obj, this) &&
+		ra3StartTurn(obj, physics, goalPos, reverse || treatAsAirborne);
 	if (!turningOnSpot && reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
 		moveTowardsPositionReverse(obj, physics, goalPos, onPathDistToGoal, desiredSpeed * m_template->m_ra3ReverseMoveSpeed);
 	if (!turningOnSpot && !reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
@@ -1466,7 +1480,9 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 				// original's do, instead of crawling the last cell at a third of it (the miner lost some 8 frames at
 				// each of the four stops of each leg). GGC_RA3_BRAKE_CRAWL_OLD=1: as before
 				static const Bool crawlOld = getenv("GGC_RA3_BRAKE_CRAWL_OLD") && getenv("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
-				if (LogicPhysics::brakesWithoutCrawl(obj) && !crawlOld && getBraking() >= maxSpeed && vel < maxSpeed)
+				// (rules 4, M2: not with the new mover, RA3Mover::handles: 777DC0's braking)
+				if (LogicPhysics::brakesWithoutCrawl(obj) && !crawlOld && !RA3Mover::handles(obj, this) && getBraking() >= maxSpeed &&
+				    vel < maxSpeed)
 					vel = maxSpeed;
 				if (vel > dist)
 					vel = dist;	// do not overcompensate!
@@ -1480,6 +1496,108 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 		obj->setPosition(&pos);
 	}
 
+}
+
+//-------------------------------------------------------------------------------------------------
+void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSpeed, Real extraDistance, Bool blocked)
+{
+	setFlag(MAINTAIN_POS_IS_VALID, false);
+	PhysicsBehavior *physics = obj->getPhysics();
+	if (physics == nullptr || mover == nullptr)
+		return;
+	if (physics->getIsStunned())
+		return;
+
+	// as locoUpdate_moveTowardsPosition: high enough over its surface to stay up 3 frames, it gets no motive (on the sea:
+	// over the water; RA3StandsOnWater: from the water's surface, SURFACEREL)
+	Bool treatAsAirborne = false;
+	const Coord3D pos = *obj->getPosition();
+	Real heightAboveSurface = pos.z - TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());
+	Real seaZ;
+	RA3Mover::countShared(RA3Mover::SHARED_SEA_LEVEL);
+	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
+		heightAboveSurface = pos.z - seaZ;
+	else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
+	{
+		RA3Mover::countShared(RA3Mover::SHARED_SURFACE_REL);
+		static const Bool surfaceRelOld = getenv("GGC_RA3_SURFACEREL_OLD") && getenv("GGC_RA3_SURFACEREL_OLD")[0] == '1';
+		Real waterZ, floorZ;
+		if (!surfaceRelOld && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &floorZ))
+			heightAboveSurface = pos.z - waterZ;
+	}
+	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
+		heightAboveSurface -= obj->getCarrierDeckHeight();
+	if (heightAboveSurface > -(3*3)*TheGlobalData->m_gravity)
+		treatAsAirborne = true;
+
+	// driven by a locomotor (not pushed about)
+	Coord3D nullAccel;
+	nullAccel.zero();
+	physics->applyMotiveForce(&nullAccel);
+	// (6FAD50's TURN_LEFT / TURN_RIGHT: the engine's turning flag of the frame before)
+	const Bool turning = physics->getTurning() != TURN_NONE;
+	physics->setTurning(TURN_NONE);
+
+	Coord3D goalPos = pos;
+	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
+	{
+		// the step's values: the template's own (RA3*), the run-time caps (Loc36: the speed override, in
+		// getMaxSpeedForCondition; Loc40 / Loc44: the acceleration and braking overrides), a Red Alert 3 frame's units
+		const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
+		const Bool damaged = !IS_CONDITION_BETTER( bdt, TheGlobalData->m_movementPenaltyDamageState );
+		const AIUpdateInterface *ai = obj->getAI();
+		RA3MoverLoco &loco = mover->getLoco();
+		// +164: the reverse move order (R11.3); its speed is ReverseMoveSpeed's part of its top speed (75C8C0)
+		loco.reverse = m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove();
+		RA3StepParams p;
+		p.appearance = m_template->m_ra3Appearance;
+		p.maxSpeed = getMaxSpeedForCondition(bdt);
+		if (loco.reverse)
+			p.maxSpeed *= m_template->m_ra3ReverseMoveSpeed;
+		p.accelSeconds = m_template->m_ra3AccelerationSeconds;
+		p.brakeSeconds = m_template->m_ra3BrakingSeconds;
+		p.accelCap = m_maxAccel;
+		p.brakeCap = m_maxBraking;
+		p.turnSeconds = damaged ? m_template->m_ra3TurnTimeDamagedSeconds : m_template->m_ra3TurnTimeSeconds;
+		p.turnCap = m_maxTurnRate;
+		p.minSpeed = m_template->m_ra3MinSpeed;
+		p.accDecTrigger = m_template->m_ra3AccDecTrigger;
+		p.walkDistance = m_template->m_ra3WalkDistance;
+		p.circlingRadius = m_template->m_ra3CirclingRadius;
+		p.clamp = m_template->m_ra3ClampOrientationToPathTangent;
+		p.turnThreshold = m_template->m_ra3TurnThreshold;
+		p.pivot = obj->getGeometryInfo().getBoundingCircleRadius() * m_template->m_ra3TurnPivotOffset;
+		p.backingUpStopWhenTurning = m_template->m_ra3BackingUpStopWhenTurning;
+		p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
+		p.segmentTangent = RA3Mover::segmentTangent();
+		mover->step(obj, p, desiredSpeed, extraDistance, blocked, turning);
+		physics->ra3WakeForMoverPose();
+		goalPos = mover->getGoal();
+		physics->setTurning(loco.turnDir > 0 ? TURN_POSITIVE : (loco.turnDir < 0 ? TURN_NEGATIVE : TURN_NONE));
+
+		// OVER_WATER, as locoUpdate_moveTowardsPosition (R5.12, R10.14)
+		if (LogicPhysics::showsOverWater(obj) && m_template->m_appearance != LOCO_HOVER)
+		{
+			RA3Mover::countShared(RA3Mover::SHARED_OVER_WATER);
+			const Coord3D *at = obj->getPosition();
+			const Bool underwater = TheTerrainLogic->isUnderwater(at->x, at->y);
+			if ((m_template->m_surfaces & LOCOMOTORSURFACE_WATER) != 0)
+			{
+				if (underwater)
+					obj->setModelConditionState(MODELCONDITION_OVER_WATER);
+				else
+					obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
+			}
+			else if (!underwater)
+				obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
+		}
+	}
+
+	// the height: the sea's level, SUBMERGED / SURFACED, the lift (as the old mover: it must run every frame)
+	RA3Mover::countShared(RA3Mover::SHARED_BEHAVIOR_Z);
+	handleBehaviorZ(obj, physics, goalPos);
+	// (777DC0 brakes by its speed: not Zero Hour's BRAKING, which moves the object straight to its goal)
+	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_BRAKING ) );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -16,13 +16,27 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Mover.h -- OpenCNC (rules 4, M1): the mover of a Red Alert 3 ground unit (the rules 4 design, the project doc of
-// that name, 5.1): one per unit, to hang on its AIUpdateInterface. It follows its path as the original does
-// (GameLogic/RA3MoverPath.h: the curve, the samples, the cursor).
+// RA3Mover.h -- OpenCNC (rules 4): the mover of a Red Alert 3 ground unit (the rules 4 design, the project doc of that
+// name, 5.1): one per unit, hung on its AIUpdateInterface. It follows its path as the original does
+// (GameLogic/RA3MoverPath.h: the curve, the samples, the cursor, the step).
 //
-// M1 has the class and its path only: nothing creates one yet and no game result can change. M2 hangs it on the AI
-// (single player, GGC_RULES_ON=physics), fills RA3CurveParams from the locomotor (its RA3* fields: they need accessors)
-// and adds the step's speed and braking (777DC0 / 7D7BA0) and the save / CRC (Snapshot).
+// M2: with the physics' mover part on (OpenCNCRules::physicsPart(PHYS_MOVER, obj): GGC_RULES_ON=physics on one machine)
+// and a locomotor of the first batch (Red Alert 3's TWO_LEGS, FOUR_WHEELS, HOVER, TREADS, SHIP; WINGS and the others keep
+// the old mover: handles()) a move on a path is this mover's (AIUpdateInterface::doLocomotor -> Locomotor::
+// locoUpdate_ra3Mover -> step), a new path becomes its curve (Locomotor::ra3NewPath -> newPath), and PhysicsBehavior::
+// update puts the object where the step left it (takePose: the locomotor's matrix, S1, which 7D7BA0's end puts on the
+// object). Not saved (no Snapshot yet: a loaded game would start each mover anew); nothing of it in a CRC of its own.
+//
+// Test switches (single player; read once):
+//   GGC_RA3_MOVER_LOG=1|<object id>   each step of each mover (or of one): pose, speed, braking, model conditions
+//   GGC_RA3_MOVER_OFF=1               physics without this mover (the old one moves them), to tell its changes apart
+//   GGC_RA3_MOVER_BLOCKED=turn        7D7BA0's blocked step (turn toward the goal, no move) on Zero Hour's blocked flag;
+//                                     without it being blocked only holds the speed down (nothing pushes before M3)
+//   GGC_RA3_MOVER_POSE=S2             the object goes to the point a step further on (Object+552) instead of the pose
+//   GGC_RA3_MOVER_TANGENT=segment     its facing follows the segment's direction (the round-15 harness), not 7159F0
+//   GGC_RA3_MOVER_TESTPATH=x,y;x,y..  the first path of the first mover (GGC_RA3_MOVER_TESTOBJ=<id>: of that one) is
+//                                     this polyline (offsets from where it is), without a curve, for good (the round-15
+//                                     hammer sample)
 
 #pragma once
 
@@ -33,8 +47,8 @@ class Locomotor;
 class Object;
 class Path;
 
-/// the world as the game answers a mover's path. M1: the random turning radius scale from the logic stream (its draw
-/// is the original's: one when hi > lo, else hi); open ground otherwise, until M2 asks the pathfinder
+/// the world as the game answers a mover's path. M2: the random turning radius scale from the logic stream (its draw
+/// is the original's: one when hi > lo, else hi); open ground otherwise (the pathfinder's answers come later)
 class RA3MoverGameEnv : public RA3MoverEnv
 {
 public:
@@ -50,16 +64,53 @@ public:
 
 	RA3MoverPath &getPath() { return m_path; }
 	const RA3MoverPath &getPath() const { return m_path; }
+	RA3MoverLoco &getLoco() { return m_loco; }
+	const RA3MoverLoco &getLoco() const { return m_loco; }
 
-	/// a new path from the pathfinder: its optimized nodes (position, layer) as the straight polyline, no cursor yet
-	/// (the curve is built by RA3MoverPath::buildCurve, as 6B20A0 and its kin do after a path result)
-	void setPath( Path *path );
+	/// a path from the pathfinder: its optimized nodes (position, layer) as the straight polyline, from where obj is
+	/// (when given), no cursor yet
+	void setPath( Path *path, const Object *obj = nullptr );
 
 	/// the curve build's parameters from the object and its locomotor (its RA3* values as Red Alert 3's data holds them):
 	/// speed the mover's own (Locomotor+56: fast above a quarter of its top speed), reversing it moves backwards. The
 	/// original's turning radii are also scaled by the object's attribute modifier 33 (6FAC70 / 6FACD0): not yet
 	static void fillCurveParams( const Object *obj, const Locomotor *loco, Real speed, Bool reversing, RA3CurveParams &out );
 
+	/// does the new mover move this object (physics' mover part on for it, its locomotor of the first batch)
+	static Bool handles( const Object *obj, const Locomotor *loco );
+
+	/// a new path (Locomotor::ra3NewPath, or one the mover was not made from): the polyline from where it is, then the
+	/// curve (6AD3A0, as 6B20A0 and its kin after a path result)
+	void newPath( Object *obj, const Locomotor *loco, Path *path );
+	Bool madeFrom( const Path *path ) const;
+
+	/// the step on the path this frame (7DCFD0's goal and rest of the way, then 7D7BA0): Locomotor::locoUpdate_ra3Mover.
+	/// desiredSpeed: 7DCFD0's (the AI's, held down when blocked); blocked: 7DCFD0's (+400 > 0); turning: the object's
+	/// TURN_LEFT / TURN_RIGHT (6FAD50)
+	void step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning );
+	const Coord3D &getGoal() const { return m_goal; }
+
+	/// PhysicsBehavior::update: the pose its step made this frame (its x axis: cos, sin of its facing)
+	Bool takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axisY ) const;
+	/// it stepped the frame before (and so moved the object then)
+	Bool steppedBefore( UnsignedInt frame ) const { return m_stepFrame != 0 && m_stepFrame + 1 == frame; }
+
+	static Bool segmentTangent();	///< GGC_RA3_MOVER_TANGENT=segment
+
+	/// (the test of the shared Locomotor code: locoUpdate_ra3Mover counts its calls of what the old mover also calls)
+	enum SharedCall { SHARED_BEHAVIOR_Z = 0, SHARED_SEA_LEVEL, SHARED_SURFACE_REL, SHARED_OVER_WATER, SHARED_COUNT };
+	static void countShared( SharedCall which );
+	static Int sharedCount( SharedCall which );
+
 private:
-	RA3MoverPath m_path;
+	void log( const Object *obj, const char *what, Real remaining, Bool blocked ) const;
+
+	RA3MoverPath		m_path;
+	RA3MoverLoco		m_loco;
+	const Path*			m_source;			///< the pathfinder's path it was made from
+	Int							m_sourceNodes;
+	Coord3D					m_sourceLast;
+	Coord3D					m_goal;				///< this step's goal (7DCFD0: the point desired ahead)
+	UnsignedInt			m_stepFrame;	///< the frame of its last step (0: none)
+	Bool						m_testPath;		///< GGC_RA3_MOVER_TESTPATH's polyline, kept
 };

@@ -50,5 +50,7 @@ result)
   [ -f "$D/done.txt" ] || echo "(still running: $(ls $D/*.exit 2>/dev/null | wc -l) done)"
   summary "$D" ;;
 compare)
-  diff <(summary "$B/scenarios/$2" | awk '{$NF=""; print}') <(summary "$B/scenarios/$3" | awk '{$NF=""; print}') ;;
+  # (11-03) after "shift 2" the second label is $1 (it compared nothing with nothing before)
+  [ -d "$B/scenarios/$LABEL" ] && [ -d "$B/scenarios/$1" ] || { echo "compare: no such run: $LABEL or $1"; exit 2; }
+  diff <(summary "$B/scenarios/$LABEL" | awk '{$NF=""; print}') <(summary "$B/scenarios/$1" | awk '{$NF=""; print}') ;;
 esac

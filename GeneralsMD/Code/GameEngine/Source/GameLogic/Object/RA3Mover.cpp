@@ -22,13 +22,52 @@
 
 #include "GameLogic/RA3Mover.h"
 
+#include "Common/OpenCNCRules.h"
+#include "Common/ThingTemplate.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/BodyModule.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <vector>
+
+namespace
+{
+Int s_shared[RA3Mover::SHARED_COUNT] = { 0, 0, 0, 0 };
+
+/// GGC_RA3_MOVER_LOG: 0 off, -1 every mover, else that object's
+Int logWhom()
+{
+	static const Int whom = getenv("GGC_RA3_MOVER_LOG") ? (atoi(getenv("GGC_RA3_MOVER_LOG")) > 1 ? atoi(getenv("GGC_RA3_MOVER_LOG")) : -1) : 0;
+	return whom;
+}
+
+Bool logs(const Object *obj)
+{
+	const Int whom = logWhom();
+	return whom == -1 || (whom > 0 && obj && (Int)obj->getID() == whom);
+}
+
+/// GGC_RA3_MOVER_BLOCKED=turn: 7D7BA0's blocked step (turn toward the goal, no move) on Zero Hour's blocked flag
+Bool blockedTurn()
+{
+	static const Bool turn = getenv("GGC_RA3_MOVER_BLOCKED") && !strcmp(getenv("GGC_RA3_MOVER_BLOCKED"), "turn");
+	return turn;
+}
+
+Int s_steps = 0;
+
+Bool poseS2()
+{
+	static const Bool s2 = getenv("GGC_RA3_MOVER_POSE") && !strcmp(getenv("GGC_RA3_MOVER_POSE"), "S2");
+	return s2;
+}
+}
 
 //-------------------------------------------------------------------------------------------------
 double RA3MoverGameEnv::randomTurnRadiusScale(float lo, float hi)
@@ -38,8 +77,14 @@ double RA3MoverGameEnv::randomTurnRadiusScale(float lo, float hi)
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3Mover::RA3Mover()
+RA3Mover::RA3Mover() :
+	m_source(nullptr),
+	m_sourceNodes(0),
+	m_stepFrame(0),
+	m_testPath(FALSE)
 {
+	m_sourceLast.zero();
+	m_goal.zero();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -48,7 +93,7 @@ RA3Mover::~RA3Mover()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3Mover::setPath( Path *path )
+void RA3Mover::setPath( Path *path, const Object *obj )
 {
 	std::vector<RA3MoverVec> points;
 	std::vector<int> layers;
@@ -58,6 +103,14 @@ void RA3Mover::setPath( Path *path )
 		RA3MoverVec p = { pos->x, pos->y, pos->z };
 		points.push_back( p );
 		layers.push_back( (int)node->getLayer() );
+	}
+	// (from where it is: the pathfinder's first node is its cell's)
+	if (obj && !points.empty())
+	{
+		const Coord3D *at = obj->getPosition();
+		points[0].x = at->x;
+		points[0].y = at->y;
+		points[0].z = at->z;
 	}
 	m_path.setPolyline( points.empty() ? nullptr : &points[0], layers.empty() ? nullptr : &layers[0], (int)points.size() );
 }
@@ -98,4 +151,210 @@ void RA3Mover::fillCurveParams( const Object *obj, const Locomotor *loco, Real s
 	out.appearance = t->getRA3Appearance();
 	out.behaviorZ = t->getRA3BehaviorZ();
 	out.surfaceMask = (int)loco->getLegalSurfaces();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
+{
+	// (GGC_RA3_MOVER_OFF=1, a test aid: physics on without this mover, to tell its changes from the rest of physics')
+	static const Bool off = getenv("GGC_RA3_MOVER_OFF") && getenv("GGC_RA3_MOVER_OFF")[0] == '1';
+	if (off || !obj || !loco || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
+		return FALSE;
+	switch (loco->getLocomotorTemplate()->getRA3Appearance())
+	{
+	case RA3_APP_TWO_LEGS:
+	case RA3_APP_FOUR_WHEELS:
+	case RA3_APP_HOVER:
+	case RA3_APP_TREADS:
+	case RA3_APP_SHIP:
+		return TRUE;
+	default:	// WINGS, HOVER_TANK, HORDE, HUGE_TWO_LEGS, OTHER: not in M2's first batch
+		return FALSE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Mover::madeFrom( const Path *path ) const
+{
+	if (path != m_source || path == nullptr)
+		return FALSE;
+	if (m_testPath)
+		return TRUE;
+	// (the same object may hold another path later, or this one changed in place)
+	Int n = 0;
+	const PathNode *last = nullptr;
+	for (const PathNode *node = const_cast<Path *>(path)->getFirstNode(); node; node = node->getNextOptimized())
+	{
+		++n;
+		last = node;
+	}
+	return n == m_sourceNodes && last && last->getPosition()->x == m_sourceLast.x && last->getPosition()->y == m_sourceLast.y;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
+{
+	if (!obj || !path)
+		return;
+	m_source = path;
+	m_sourceNodes = 0;
+	m_sourceLast.zero();
+	for (PathNode *node = path->getFirstNode(); node; node = node->getNextOptimized())
+	{
+		++m_sourceNodes;
+		m_sourceLast = *node->getPosition();
+	}
+	if (m_testPath)
+		return;	// (the test's polyline, for good)
+	static const char *testPath = getenv("GGC_RA3_MOVER_TESTPATH");
+	static const Int testObj = getenv("GGC_RA3_MOVER_TESTOBJ") ? atoi(getenv("GGC_RA3_MOVER_TESTOBJ")) : 0;
+	static Bool testUsed = FALSE;
+	if (testPath && !testUsed && (testObj == 0 || testObj == (Int)obj->getID()))
+	{
+		testUsed = TRUE;
+		m_testPath = TRUE;
+		std::vector<RA3MoverVec> points;
+		const Coord3D *at = obj->getPosition();
+		for (const char *c = testPath; *c;)
+		{
+			double dx = 0, dy = 0;
+			if (sscanf(c, "%lf,%lf", &dx, &dy) != 2)
+				break;
+			RA3MoverVec p = { (float)((double)at->x + dx), (float)((double)at->y + dy), at->z };
+			points.push_back( p );
+			const char *semi = strchr(c, ';');
+			if (!semi)
+				break;
+			c = semi + 1;
+		}
+		m_path.setPolyline( points.empty() ? nullptr : &points[0], nullptr, (int)points.size() );
+		m_path.setCursor( m_path.head(), 0.0f );
+		fprintf(stderr, "[mover] f%u %u %s: the test path (%d points from %.3f %.3f, no curve)\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), (int)points.size(), at->x, at->y);
+		return;
+	}
+	setPath( path, obj );
+	const Int before = m_path.countNodes();
+	RA3CurveParams prm;
+	fillCurveParams( obj, loco, m_loco.speed, m_loco.reverse, prm );
+	RA3MoverGameEnv env;
+	m_path.buildCurve( prm, env );
+	if (logs(obj))
+		fprintf(stderr, "[mover] f%u %u %s: new path, %d nodes, %d with its curve (%s, Path32 %d)\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), before, m_path.countNodes(), prm.fast ? "fast" : "slow",
+			(int)m_path.reorientPending());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning )
+{
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	static Bool told = FALSE;
+	if (!told)
+	{
+		told = TRUE;
+		fprintf(stderr, "[mover] Red Alert 3's mover on (rules 4, M2): the object goes to %s%s\n", poseS2() ?
+			"the point a step further on (GGC_RA3_MOVER_POSE=S2: Object+552)" : "the pose (S1: the locomotor's matrix, as 7D7BA0)",
+			segmentTangent() ? "; facing along the segment (GGC_RA3_MOVER_TANGENT=segment)" : "");
+	}
+	// (not stepped the frame before: a new move; it starts from standing -- the original's reset of Locomotor+56 is not
+	// known)
+	if (!steppedBefore(frame))
+	{
+		m_loco.speed = 0.0f;
+		m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+		m_loco.hasCandidate = false;
+	}
+	RA3MoverGameEnv env;
+	// 7DCFD0: the goal is the point the speed it wants ahead on the path (691A70), the rest of the way measured from there
+	// (68C720) plus the AI's extra (AI392)
+	const RA3PathSample goal = m_path.sampleAhead( desiredSpeed, env );
+	const Real remaining = RA3MoverStep::lenWalk( m_path, goal ) + extraDistance;
+	RA3StepObject o;
+	const Coord3D *pos = obj->getPosition();
+	const Coord3D *dir = obj->getUnitDirectionVector2D();
+	o.pos.x = pos->x;
+	o.pos.y = pos->y;
+	o.pos.z = pos->z;
+	o.angle = obj->getOrientation();
+	o.dir.x = dir->x;
+	o.dir.y = dir->y;
+	o.dir.z = 0.0f;
+	// (7D7BA0 turns a blocked unit with nothing pushing it toward its goal and does not move it. Our blocked is Zero Hour's
+	// collision flag, not the original's, and nothing pushes yet (the disturbances: M3), so it would stay put for good:
+	// only with GGC_RA3_MOVER_BLOCKED=turn; else being blocked only holds its speed down, 7DCFD0's bump limit)
+	o.blocked = blocked && blockedTurn();
+	o.turning = turning;
+	const Bool wasAccelerating = m_loco.accelerate, wasDecelerating = m_loco.decelerate;
+	RA3MoverStep::run( m_path, m_loco, p, o, goal.pos, remaining, desiredSpeed, env );
+	m_goal.x = goal.pos.x;
+	m_goal.y = goal.pos.y;
+	m_goal.z = goal.pos.z;
+	m_stepFrame = frame;
+	++s_steps;
+	// 777DC0's model conditions (WALKING is no model condition of the engine's: kept in m_loco only)
+	if (m_loco.accelerate != wasAccelerating)
+	{
+		if (m_loco.accelerate)
+			obj->setModelConditionState( MODELCONDITION_ACCELERATE );
+		else
+			obj->clearModelConditionState( MODELCONDITION_ACCELERATE );
+	}
+	if (m_loco.decelerate != wasDecelerating)
+	{
+		if (m_loco.decelerate)
+			obj->setModelConditionState( MODELCONDITION_DECELERATE );
+		else
+			obj->clearModelConditionState( MODELCONDITION_DECELERATE );
+	}
+	if (logs(obj))
+		log( obj, "step", remaining, blocked );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::log( const Object *obj, const char *what, Real remaining, Bool blocked ) const
+{
+	const RA3MoverVec &at = m_loco.pos;
+	const Coord3D *was = obj->getPosition();	// (where it was at the step's start: not the last pose if pushed since)
+	fprintf(stderr, "[mover] f%u %u %s %s pos %.9g %.9g z %.3f head %.9g speed %.9g flags %x seg %d frac %.9g rest %.3f goal %.3f %.3f"
+		" blocked %d moved %d w%d a%d d%d turn %d from %.3f %.3f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+		obj->getTemplate()->getName().str(), what, at.x, at.y, at.z, DetMath::atan2((double)m_loco.m10, (double)m_loco.m00), m_loco.speed,
+		m_loco.flags, m_path.nodeIndexInPath(m_path.cursor()), m_path.fraction(), remaining, m_goal.x, m_goal.y, (int)blocked,
+		(int)m_loco.moved, (int)m_loco.walking, (int)m_loco.accelerate, (int)m_loco.decelerate, m_loco.turnDir, was->x, was->y);
+	if (s_steps % 200 == 1)
+		fprintf(stderr, "[mover] shared Locomotor calls: handleBehaviorZ %d, getSeaLevelZ %d, surface-relative %d, OVER_WATER %d\n",
+			s_shared[SHARED_BEHAVIOR_Z], s_shared[SHARED_SEA_LEVEL], s_shared[SHARED_SURFACE_REL], s_shared[SHARED_OVER_WATER]);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Mover::takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axisY ) const
+{
+	if (m_stepFrame == 0 || m_stepFrame != frame)
+		return FALSE;
+	const RA3MoverVec &v = (poseS2() && m_loco.moved && m_loco.hasCandidate) ? m_loco.candidate : m_loco.pos;
+	pos->x = v.x;
+	pos->y = v.y;
+	pos->z = v.z;
+	*axisX = m_loco.m00;
+	*axisY = m_loco.m10;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Mover::segmentTangent()
+{
+	static const Bool segment = getenv("GGC_RA3_MOVER_TANGENT") && !strcmp(getenv("GGC_RA3_MOVER_TANGENT"), "segment");
+	return segment;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::countShared( SharedCall which )
+{
+	if (which >= 0 && which < SHARED_COUNT)
+		++s_shared[which];
+}
+
+Int RA3Mover::sharedCount( SharedCall which )
+{
+	return which >= 0 && which < SHARED_COUNT ? s_shared[which] : 0;
 }
