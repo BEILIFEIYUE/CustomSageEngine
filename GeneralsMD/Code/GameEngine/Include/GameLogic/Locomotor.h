@@ -151,6 +151,33 @@ public:
 	/// OpenCNC (Red Alert 3, R5.9): the surfaces it can use (can a transformer land here)
 	LocomotorSurfaceTypeMask getSurfaceMask() const { return m_surfaces; }
 
+	/// OpenCNC (rules 4, M0 / M2): Red Alert 3's own values as its data holds them, for the new mover (RA3Mover)
+	Real getRA3FastTurnRadius() const { return m_ra3FastTurnRadius; }
+	Real getRA3SlowTurnRadius() const { return m_ra3SlowTurnRadius; }
+	Real getRA3MinRandomTurnRadiusScale() const { return m_ra3MinRandomTurnRadiusScale; }
+	Real getRA3MaxRandomTurnRadiusScale() const { return m_ra3MaxRandomTurnRadiusScale; }
+	Real getRA3MaxTurnWithoutReform() const { return m_ra3MaxTurnWithoutReform; }
+	Real getRA3TurnThresholdHS() const { return m_ra3TurnThresholdHS; }
+	Real getRA3MinSpeed() const { return m_ra3MinSpeed; }
+	Real getRA3AccelerationSeconds() const { return m_ra3AccelerationSeconds; }
+	Real getRA3BrakingSeconds() const { return m_ra3BrakingSeconds; }
+	Bool getRA3TurnWhileMoving() const { return m_ra3TurnWhileMoving; }
+	Int getRA3Appearance() const { return m_ra3Appearance; }
+	Real getRA3AttackPathStartRunDistance() const { return m_ra3AttackPathStartRunDistance; }
+	Int getRA3BehaviorZ() const { return m_ra3BehaviorZ; }
+	Bool getRA3CanMoveBackward() const { return m_ra3CanMoveBackward; }
+	Bool getRA3ReorientIfTurnTooSharp() const { return m_ra3ReorientIfTurnTooSharp; }
+	Bool getRA3ClampOrientationToPathTangent() const { return m_ra3ClampOrientationToPathTangent; }
+	Real getRA3TurnTimeSeconds() const { return m_ra3TurnTimeSeconds; }
+	Real getRA3TurnTimeDamagedSeconds() const { return m_ra3TurnTimeDamagedSeconds; }
+	Real getRA3TurnThreshold() const { return m_ra3TurnThreshold; }
+	Real getRA3TurnPivotOffset() const { return m_ra3TurnPivotOffset; }
+	Real getRA3BackingUpSpeed() const { return m_ra3BackingUpSpeed; }
+	Bool getRA3BackingUpStopWhenTurning() const { return m_ra3BackingUpStopWhenTurning; }
+	Real getRA3BackingUpDistanceMin() const { return m_ra3BackingUpDistanceMin; }
+	Real getRA3BackingUpDistanceMax() const { return m_ra3BackingUpDistanceMax; }
+	Real getRA3BackingUpAngle() const { return m_ra3BackingUpAngle; }
+
 private:
 
 	/// TheSuperHackers @info Speeds authored in INI are understated by the forward speed the Locomotor measures
@@ -257,6 +284,20 @@ private:
 	Bool											m_ra3TurnWhileMoving = true;				///< TurnWhileMoving
 	Int												m_ra3Appearance = -1;								///< Appearance, Red Alert 3's own (TheRA3LocomotorAppearanceNames; -1: not given)
 	Real											m_ra3AttackPathStartRunDistance = 0;	///< JetLocomotorData's AttackPathStartRunDistance
+	// OpenCNC (rules 4, M2): the rest of Red Alert 3's own values the new mover reads (RA3Mover)
+	Int												m_ra3BehaviorZ = 0;									///< BehaviorZ, Red Alert 3's own (TheRA3LocoZNames; FLOATING_Z 9)
+	Bool											m_ra3CanMoveBackward = false;				///< CanMoveBackward
+	Bool											m_ra3ReorientIfTurnTooSharp = false;	///< ReorientIfTurnTooSharp
+	Bool											m_ra3ClampOrientationToPathTangent = false;	///< ClampOrientationToPathTangent (whatever the appearance)
+	Real											m_ra3TurnTimeSeconds = 1;						///< TurnTimeSeconds
+	Real											m_ra3TurnTimeDamagedSeconds = 0;		///< TurnTimeDamagedSeconds
+	Real											m_ra3TurnThreshold = 0.2617994f;			///< TurnThreshold, in radians
+	Real											m_ra3TurnPivotOffset = 0;						///< TurnPivotOffset (not clamped)
+	Real											m_ra3BackingUpSpeed = 0.75f;					///< BackingUpSpeed, a part of its speed
+	Bool											m_ra3BackingUpStopWhenTurning = false;	///< BackingUpStopWhenTurning
+	Real											m_ra3BackingUpDistanceMin = 0;				///< BackingUpDistanceMin
+	Real											m_ra3BackingUpDistanceMax = 0;				///< BackingUpDistanceMax
+	Real											m_ra3BackingUpAngle = 0.5f;					///< BackingUpAngle, a part of pi
 	const FXList*							m_ra3WaterTransitionFX;	///< OpenCNC (Red Alert 3's WaterToAirTransitionFX, 2026-10-30): where its object crosses the water's surface into this locomotor's medium (up for an air one, down for a water one): the Sea-Wing's splashes
 	Bool											m_hasSuspension;				///< If true, calculate 4 wheel independent suspension values.
 	Real											m_maximumWheelExtension; ///< Maximum distance wheels can move down.  (negative value)

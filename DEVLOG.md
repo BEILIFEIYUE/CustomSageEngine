@@ -128,6 +128,17 @@
 
 ## 2026-11-02
 
+### 规则 4 · M2 第 1 步：补导入移动器要读的其余原值（只存不读，不改任何结果）
+- 红警 3 和起义时刻的移动方式另外写出（`RA3*`）：
+  - `BehaviorZ`、`CanMoveBackward`、`ReorientIfTurnTooSharp`、`ClampOrientationToPathTangent`；
+  - `TurnTimeSeconds` / `TurnTimeDamagedSeconds`、`TurnThreshold`、`TurnPivotOffset`（不截断）；
+  - `BackingUpSpeed` / `BackingUpStopWhenTurning` / `BackingUpDistanceMin` / `BackingUpDistanceMax` / `BackingUpAngle`。
+- `LocomotorTemplate` 给全部 `RA3*` 字段加 `getRA3*()` 访问函数；`RA3Mover::fillCurveParams`（还没有调用者）。
+- 核对：锤子坦克的 `BehaviorZ` 是 `NO_MOTIVE_FORCE`，不能倒车，`ReorientIfTurnTooSharp`、`ClampOrientationToPathTangent` 都是 Yes，转一圈 1.25 s，`TurnThreshold` 0.2618。
+- 验证：
+  - 将军三个基准、带 `-ra3game` 的两项不变；红警 3 两个基准 271/0；fsm 中性 271/0。
+  - `ra3mover_test` 通过；规则 3 的 128 个场景和上次相同。
+
 ### 规则 4 · M1：原版沿路径移动的曲线和采样（新类，没有调用者，不改任何结果）
 - **依据**：IDA 第十五轮 15.4（6AD3A0 / 6A7B70 / 6A85C0 / 69DC60 建曲线，691A70 / 691D70 / 69D770 采样、投影，777DC0 的路径部分，715630 边界修正），设计稿 §5.1。
 - **新文件**：

@@ -23,7 +23,10 @@
 #include "GameLogic/RA3Mover.h"
 
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/Module/BodyModule.h"
 
 #include <vector>
 
@@ -57,4 +60,42 @@ void RA3Mover::setPath( Path *path )
 		layers.push_back( (int)node->getLayer() );
 	}
 	m_path.setPolyline( points.empty() ? nullptr : &points[0], layers.empty() ? nullptr : &layers[0], (int)points.size() );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::fillCurveParams( const Object *obj, const Locomotor *loco, Real speed, Bool reversing, RA3CurveParams &out )
+{
+	out = RA3CurveParams();
+	if (!obj)
+		return;
+	// a3: its facing; 6FAE20 / 7E2990: its position and the cosine and sine of its angle (the cached direction)
+	const Coord3D *dir = obj->getUnitDirectionVector2D();
+	const Coord3D *pos = obj->getPosition();
+	out.heading.x = dir->x;
+	out.heading.y = dir->y;
+	out.heading.z = 0.0f;
+	out.objectDir = out.heading;
+	out.objectPos.x = pos->x;
+	out.objectPos.y = pos->y;
+	out.objectPos.z = pos->z;
+	out.reversing = reversing;
+	out.hasLocomotor = loco != nullptr;
+	if (!loco)
+		return;
+	const LocomotorTemplate *t = loco->getLocomotorTemplate();
+	const BodyModuleInterface *body = obj->getBodyModule();
+	// 78D170: faster than a quarter of its top speed (with its speed ceiling, Loc36: the override)
+	const Real top = loco->getMaxSpeedForCondition( body ? body->getDamageState() : BODY_PRISTINE );
+	out.fast = speed > top * 0.25f;
+	out.slowTurnRadius = t->getRA3SlowTurnRadius();
+	out.fastTurnRadius = t->getRA3FastTurnRadius();
+	out.minRandomTurnRadiusScale = t->getRA3MinRandomTurnRadiusScale();
+	out.maxRandomTurnRadiusScale = t->getRA3MaxRandomTurnRadiusScale();
+	out.maxTurnWithoutReform = t->getRA3MaxTurnWithoutReform();
+	out.turnThresholdHS = t->getRA3TurnThresholdHS();
+	out.reorientIfTurnTooSharp = t->getRA3ReorientIfTurnTooSharp();
+	out.canMoveBackward = t->getRA3CanMoveBackward();
+	out.appearance = t->getRA3Appearance();
+	out.behaviorZ = t->getRA3BehaviorZ();
+	out.surfaceMask = (int)loco->getLegalSurfaces();
 }

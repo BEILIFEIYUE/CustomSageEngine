@@ -29,6 +29,8 @@
 #include "Common/GameMemory.h"
 #include "GameLogic/RA3MoverPath.h"
 
+class Locomotor;
+class Object;
 class Path;
 
 /// the world as the game answers a mover's path. M1: the random turning radius scale from the logic stream (its draw
@@ -52,6 +54,11 @@ public:
 	/// a new path from the pathfinder: its optimized nodes (position, layer) as the straight polyline, no cursor yet
 	/// (the curve is built by RA3MoverPath::buildCurve, as 6B20A0 and its kin do after a path result)
 	void setPath( Path *path );
+
+	/// the curve build's parameters from the object and its locomotor (its RA3* values as Red Alert 3's data holds them):
+	/// speed the mover's own (Locomotor+56: fast above a quarter of its top speed), reversing it moves backwards. The
+	/// original's turning radii are also scaled by the object's attribute modifier 33 (6FAC70 / 6FACD0): not yet
+	static void fillCurveParams( const Object *obj, const Locomotor *loco, Real speed, Bool reversing, RA3CurveParams &out );
 
 private:
 	RA3MoverPath m_path;

@@ -2783,6 +2783,23 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		const TokenObject jet = t.object("JetLocomotorData");
 		if (jet.valid() && jet.has("AttackPathStartRunDistance"))
 			s += "  RA3AttackPathStartRunDistance = " + rawNum(jet.getFloat("AttackPathStartRunDistance")) + "\n";
+		// (rules 4, M2) the rest the new mover reads (RA3Mover: 6AD3A0 the curve, 79C930 / 78D1D0 / 78D6C0 the facing,
+		// 6FAA90 the turn rate, 6FAD50 the slowing down, the backing up): BehaviorZ its own (FLOATING_Z: no second try at
+		// a curve), the turn times in seconds, angles in radians, BackingUpAngle a part of pi, BackingUpSpeed of its speed
+		if (zName)
+			s += std::string("  RA3BehaviorZ = ") + zName + "\n";
+		s += std::string("  RA3CanMoveBackward = ") + (b("CanMoveBackward") ? "Yes" : "No") + "\n";
+		s += std::string("  RA3ReorientIfTurnTooSharp = ") + (b("ReorientIfTurnTooSharp") ? "Yes" : "No") + "\n";
+		s += std::string("  RA3ClampOrientationToPathTangent = ") + (b("ClampOrientationToPathTangent") ? "Yes" : "No") + "\n";
+		s += "  RA3TurnTimeSeconds = " + rawNum(t.getFloat("TurnTimeSeconds", 1.0f)) + "\n";
+		s += "  RA3TurnTimeDamagedSeconds = " + rawNum(t.getFloat("TurnTimeDamagedSeconds", 0.0f)) + "\n";
+		s += "  RA3TurnThreshold = " + rawNum(t.getFloat("TurnThreshold", kPi / 12.0f)) + "\n";
+		s += "  RA3TurnPivotOffset = " + rawNum(f("TurnPivotOffset")) + "\n";
+		s += "  RA3BackingUpSpeed = " + rawNum(t.getFloat("BackingUpSpeed", 0.75f)) + "\n";
+		s += std::string("  RA3BackingUpStopWhenTurning = ") + (b("BackingUpStopWhenTurning") ? "Yes" : "No") + "\n";
+		s += "  RA3BackingUpDistanceMin = " + rawNum(f("BackingUpDistanceMin")) + "\n";
+		s += "  RA3BackingUpDistanceMax = " + rawNum(f("BackingUpDistanceMax")) + "\n";
+		s += "  RA3BackingUpAngle = " + rawNum(t.getFloat("BackingUpAngle", 0.5f)) + "\n";
 	}
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
 	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.
