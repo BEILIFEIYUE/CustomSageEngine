@@ -103,6 +103,13 @@ namespace
 	{
 		if (obj == nullptr)
 			return 0;
+		// (rules 4) Red Alert 3's width in cells (Pathfinder::ra3PathfindWidthCells; 5 at most, as on the grid): the
+		// mesh eroded by (w - 1) / 2. Its widths are even (the unit on a cell corner), which a mesh of cell centres
+		// cannot have: a 4-wide one gets the 3-wide one's mesh (one cell, not two, from obstacles), so that a 4-cell gap
+		// (a Hammer in a gap of 50) is open as on the grid; a 3-cell gap is open on the mesh too (the grid's path
+		// following then has its 4)
+		if (const Int w = Pathfinder::ra3PathfindWidthCells(obj))
+			return min((min(w, 5) - 1) / 2, (Int)NavMeshSystem::SIZE_CLASSES - 1);
 		Real diameter = 2 * obj->getGeometryInfo().getBoundingCircleRadius();
 		if (diameter > PATHFIND_CELL_SIZE_F && diameter < 2.0f * PATHFIND_CELL_SIZE_F)
 			diameter = 2.0f * PATHFIND_CELL_SIZE_F;

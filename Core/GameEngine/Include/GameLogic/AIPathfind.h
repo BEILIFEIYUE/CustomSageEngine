@@ -157,6 +157,8 @@ public:
 		Bool crusher);	///< Find a short, valid path of the desired width on the ground.
 
 	void addObjectToPathfindMap( class Object *obj );				///< Classify the given object's cells in the map
+	/// OpenCNC (rules 4): Red Alert 3's pathfinding width of the object in our cells (688230), 0: Generals' rule
+	static Int ra3PathfindWidthCells( const Object *obj );
 	void removeObjectFromPathfindMap( class Object *obj );	///< De-classify the given object's cells in the map
 
 	void removeUnitFromPathfindMap( Object *obj );	///< De-classify the given mobile unit's cells in the map

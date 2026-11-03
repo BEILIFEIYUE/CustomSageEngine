@@ -6149,6 +6149,27 @@ void Pathfinder::changeBridgeState( PathfindLayerEnum layer, Bool repaired)
 	}
 }
 
+/** OpenCNC (rules 4): Red Alert 3's pathfinding size (688230; IDA round 15, 15.3.4, E2): the diameter twice the
+	bounding circle's radius (the object's cached radius, +288), raised to 40 when 20 < d < 40; a positive
+	PathfindDiameter (template +272, default -1) instead (not imported: no SDK data sets one); then trunc(d x 0.05 + 0.3)
+	cells of the original's grid of 20, 0 -> 1. In our cells of 10: twice that (a Hammer, d 48.8: 2 cells, 40 wide, 4 of
+	ours; Generals' rule below gives it 5, which a 50 gap on our grid does not have; a Conscript, d 10: 1 cell, 20 wide,
+	2 of ours, Generals' 1). For Red Alert 3's objects with the physics' shapes part on (rules 4);
+	GGC_RA3_PATHDIAM_OLD=1: Generals' rule. 0: Generals' rule */
+Int Pathfinder::ra3PathfindWidthCells(const Object *obj)
+{
+	static const Bool s_old = getenv("GGC_RA3_PATHDIAM_OLD") != nullptr && getenv("GGC_RA3_PATHDIAM_OLD")[0] == '1';
+	if (s_old || obj == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_SHAPES, obj))
+		return 0;
+	float d = obj->getGeometryInfo().getBoundingCircleRadius() * 2.0f;
+	if (d > 20.0f && d < 40.0f)
+		d = 40.0f;
+	Int cells = (Int)(d * 0.050000001f + 0.30000001f);	// cvttss2si
+	if (cells == 0)
+		cells = 1;
+	return cells * 2;	// the original's cell is 20, ours PATHFIND_CELL_SIZE_F (10)
+}
+
 void Pathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center)
 {
 	enum {MAX_RADIUS = 2};
@@ -6156,6 +6177,19 @@ void Pathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &cente
 	{
 		center = true;
 		iRadius = 0;
+		return;
+	}
+	// (rules 4) Red Alert 3's width (always an even number of our cells: the unit on a cell corner); above
+	// 2 x MAX_RADIUS + 1 cells as Generals' rule: 5, centred
+	if (const Int w = ra3PathfindWidthCells(obj))
+	{
+		iRadius = w / 2;
+		center = (w & 1) != 0;
+		if (iRadius > MAX_RADIUS)
+		{
+			iRadius = MAX_RADIUS;
+			center = true;
+		}
 		return;
 	}
 	Real diameter = 2*obj->getGeometryInfo().getBoundingCircleRadius();
