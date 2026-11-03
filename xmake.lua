@@ -164,6 +164,17 @@ target("ra3mover_test")
     add_deps("core_coremath")
 target_end()
 
+-- OpenCNC (rules 4, M3): the unit test of Red Alert 3's disturbance queue (GameLogic/RA3Push.h, header-only) against
+-- IDA round 17's samples S1, S2, S3a, S3b (tools/ra3/ref/r17_push). ra3push_test [directory]
+target("ra3push_test")
+    set_kind("binary")
+    set_basename("ra3push_test")
+    set_targetdir(path.join(GGC_OUT, "GeneralsMD"))
+    add_files(path.join(GGC_ROOT, "GeneralsMD/Code/GameEngine/Source/GameLogic/Object/RA3PushTest.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "GeneralsMD/Code/GameEngine/Include"))
+    add_defines("RTS_RELEASE")
+target_end()
+
 -- ---------------------------------------------------------------------------
 -- Prebuilt FFmpeg (cutscenes). Fetched by scripts/win64/fetch-ffmpeg.py.
 -- ---------------------------------------------------------------------------

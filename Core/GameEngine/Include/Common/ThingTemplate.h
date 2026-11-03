@@ -655,6 +655,16 @@ public:
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
 	const AsciiString &getRA3UnitIntroAudio() const { return m_ra3UnitIntroAudio; }
+	/// OpenCNC (Red Alert 3, rules 4 M3): KindOfs the engine has not got that its pushing reads ("RA3KindOfExtra =
+	/// MOVE_FOR_NOONE PATH_THROUGH_INFANTRY HORDE"; the importer writes those the object has)
+	enum RA3KindOfExtra
+	{
+		RA3_KIND_MOVE_FOR_NOONE = 0,		///< 786210: it pushes no one (the miners)
+		RA3_KIND_PATH_THROUGH_INFANTRY,		///< 7B78D0: no response against infantry
+		RA3_KIND_HORDE,						///< 7B78D0 / 796AA0
+		RA3_KIND_EXTRA_COUNT
+	};
+	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -818,6 +828,7 @@ private:
 	Int m_ra3SubGroupPriority;		///< OpenCNC (Red Alert 3, R11.3): getRA3SubGroupPriority
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
+	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra
 
 
 };

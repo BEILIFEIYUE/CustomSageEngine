@@ -1,0 +1,20 @@
+# Pushing sample S2 (IDA round 17, 17.1.5): a Hammer tank driven through a row of five standing Conscripts of its own
+# side (across its way, 20 apart, its goal beyond them). No expectations yet: where each goes every 3 original frames,
+# for the original's S2 replay (who steps aside, how far, whether the tank waits or pushes through).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+# (the player's orders, as GameMessages: as the original sample's clicks)
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -300 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start 0 -40 facing 90
+0: spawn c2 me SovietAntiInfantryInfantry near start 0 -20 facing 90
+0: spawn c3 me SovietAntiInfantryInfantry near start 0 0 facing 90
+0: spawn c4 me SovietAntiInfantryInfantry near start 0 20 facing 90
+0: spawn c5 me SovietAntiInfantryInfantry near start 0 40 facing 90
+0: everyone stance HOLD_FIRE
+3: all stop
+15: h1 move near start 300 0
+every 3: report h1 c1 c2 c3 c4 c5
+450: report h1 c1 c2 c3 c4 c5
+451: quit

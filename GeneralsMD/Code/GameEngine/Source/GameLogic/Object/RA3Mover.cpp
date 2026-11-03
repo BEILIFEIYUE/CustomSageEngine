@@ -29,7 +29,9 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/RA3PushGame.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -285,8 +287,19 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// only with GGC_RA3_MOVER_BLOCKED=turn; else being blocked only holds its speed down, 7DCFD0's bump limit)
 	o.blocked = blocked && blockedTurn();
 	o.turning = turning;
+	// (M3) the disturbance queue (AI+340), with the push part on: empty, a blocked unit turns only (7D7BA0); the step
+	// consumes it (777DC0 -> 7559A0)
+	AIUpdateInterface *ai = obj->getAI();
+	RA3DisturbanceQueue *queue = (ai != nullptr && RA3Push::active( obj )) ? &ai->getRA3Disturbances() : nullptr;
+	o.disturbances = queue;
+	o.noDisturbances = queue == nullptr || queue->empty();
+	o.radius = obj->getGeometryInfo().getBoundingCircleRadius();
+	const size_t queued = queue != nullptr ? queue->count() : 0;
+	m_loco.disturbance.x = m_loco.disturbance.y = m_loco.disturbance.z = 0.0f;
 	const Bool wasAccelerating = m_loco.accelerate, wasDecelerating = m_loco.decelerate;
 	RA3MoverStep::run( m_path, m_loco, p, o, goal.pos, remaining, desiredSpeed, env );
+	if (queued > 0 && RA3Push::logs( obj ))
+		RA3Push::logConsume( obj, queued, queue->count(), m_loco.disturbance );
 	m_goal.x = goal.pos.x;
 	m_goal.y = goal.pos.y;
 	m_goal.z = goal.pos.z;

@@ -126,6 +126,9 @@ static void parseKindOfFromINI(INI* ini, void* instance, void *store, const void
 
 */
 
+/// OpenCNC (Red Alert 3, rules 4 M3): ThingTemplate::RA3KindOfExtra's names (Red Alert 3's KindOf names)
+static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", nullptr };
+
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 {
@@ -279,6 +282,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3Portrait",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3Portrait ) },
 	{ "RA3HealthBoxHeight",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxHeight ) },
 	{ "RA3SubGroupPriority",	INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3SubGroupPriority ) },
+	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
 	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
 	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
 
@@ -1095,6 +1099,7 @@ ThingTemplate::ThingTemplate() :
   m_maxSimultaneousDeterminedBySuperweaponRestriction = false;
 	m_ra3HealthBoxHeight = 0.0f;
 	m_ra3SubGroupPriority = 500;
+	m_ra3KindOfExtra = 0;
 	m_crusherLevel = 0;			//Unspecified, this object is unable to crush anything!
 	m_crushableLevel = 255; //Unspecified, this object is unable to be crushed by anything!
 

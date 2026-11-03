@@ -126,6 +126,24 @@
 
 ---
 
+## 2026-11-03
+
+### 规则 4 · M3 第 1 项：扰动队列（车侧推在走的步兵；只在单机用 `GGC_RULES_ON=physics` 打开）
+- **依据**：第十七轮 17.1.1、补核 1、2（`claude/红警3IDA第十七轮结果.md`），76D230 / 76D170 / 7559A0 / 4D9D00 / 7E30A0 的机器码。
+- **新文件**：
+  - `GameLogic/RA3Push.h`（只放算法）：`RA3DisturbanceQueue`（AI+340：同来源原地覆盖 XY、寿命 15；消费时先减寿命、删零、× 寿命 / 15 求和、× 1 / 剩余项数）、`RA3PushMath::disturbanceOf`（−n × R × (1 − clamp(|d| / R)) × (n·u)，n 是来源车头的左侧）。
+  - `GameLogic/RA3PushGame.h` / `RA3PushGame.cpp`（`RA3Push::onCollide`、`classify`）：7B78D0 → 796AA0 → 76CEB0（分类，门 π/4）→ 786210 的前段。
+- **接法**：
+  - `PhysicsBehavior::onCollide`：规则 4 的对象先走 `RA3Push::onCollide`。在动的非步兵撞上在动的步兵（分类不是 0、1）时，写进步兵的队列（来源是车），车这一侧就此结束（不走将军的 `processCollision`、弹簧）。其余碰撞这一项照旧走将军的（第 2 项再换）。
+  - 移动器的 777DC0（`RA3MoverStep::move`）消费队列：输出不为零时加到这一步的位置和下一步的点上，各过一次 715630；`noDisturbances` 取队列空不空。
+  - 队列进 AI 的存档：版本 6（项数、XY、来源、寿命）。CRC 的字节流保持原版本、不含队列，所以 CRC 不变。
+  - 导入补三个引擎没有的 KindOf（`RA3KindOfExtra`：`MOVE_FOR_NOONE` 矿车、`PATH_THROUGH_INFANTRY`、`HORDE`）。
+- **开关**：`GGC_RA3_PUSH_OFF=1`（物理开、推挤关）、`GGC_RA3_PUSH_LOG=1|<id>`。
+- **测试**：
+  - `ra3push_test`：交付样例 S1、S2、S3a、S3b 的队列列和输出（`tools/ra3/ref/r17_push/`），9490 个值逐位一致（含正负零）。
+  - 新场景 `push_s2m`：一排走着的动员兵横穿锤子的路线。推挤开时写入 41 次、消费 111 次，动员兵被沿锤子的侧向推开，全部活着；最近 5.3–17.9（推挤关 18–38，规则 3 30–44）。
+- **验证**：将军三个基准、带 `-ra3game` 的两项、红警 3 两个基准、fsm 中性都不变；规则 3、规则 2 各 128 个场景的 CRC 序列逐行不变；物理开时原来 11 个场景和 M2 逐行相同（这些场景里没有车撞在走的步兵）；`GGC_RA3_PUSH_OFF=1` 和 M2 相同；两次运行相同。
+
 ## 2026-11-02
 
 ### 规则 4 · M2 第 2–4 步：新移动器接进移动（只在单机用 `GGC_RULES_ON=physics` 打开）

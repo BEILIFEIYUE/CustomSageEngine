@@ -33,6 +33,7 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
+#include "GameLogic/RA3Push.h"	// OpenCNC (rules 4, M3)
 
 class AIGroup;
 class AIStateMachine;
@@ -603,6 +604,10 @@ public:
 	/// OpenCNC (rules 4, M2): Red Alert 3's mover of this unit (RA3Mover; made on its first move with physics' mover part
 	/// on and a first-batch locomotor; not saved), and a new path for it (Locomotor::ra3NewPath)
 	RA3Mover *getRA3Mover() const { return m_ra3Mover; }
+	/// OpenCNC (rules 4, M3): Red Alert 3's disturbance queue (AI+340: GameLogic/RA3Push.h; written by RA3Push::onCollide,
+	/// read by the mover's step)
+	RA3DisturbanceQueue &getRA3Disturbances() { return m_ra3Disturbances; }
+	const RA3DisturbanceQueue &getRA3Disturbances() const { return m_ra3Disturbances; }
 	void ra3MoverNewPath(Path *path);
 	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }
 	/// OpenCNC (Red Alert 3, S3): once there (idle again), turn to this angle (radians): the move dragged to face
@@ -872,6 +877,7 @@ private:
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Int					m_ra3Stance;								///< OpenCNC (Red Alert 3): RA3Stance (saved by RA3StancesBehavior)
 	Bool				m_ra3ReverseMove;						///< OpenCNC (Red Alert 3, R11.3): see isRA3ReverseMove
+	RA3DisturbanceQueue	m_ra3Disturbances;					///< OpenCNC (rules 4, M3): see getRA3Disturbances
 	RA3Mover*		m_ra3Mover;									///< OpenCNC (rules 4, M2): see getRA3Mover
 	void				doRA3MoverStep(Bool &blocked);		///< OpenCNC (rules 4, M2): doLocomotor's path move with RA3Mover
 	Bool				m_ra3HasFinalFacing;				///< OpenCNC (Red Alert 3, S3): see setRA3FinalFacing

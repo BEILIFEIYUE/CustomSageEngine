@@ -31,11 +31,12 @@
 // step (an arc count) can differ. Transcendentals go through DetMath (the C runtime, or CORE-MATH with FEATURE_DET_MATH).
 // Assumed, not in the export (IDA round 17 to confirm): dword_CB1200 = 2 pi and flt_CB1204 = pi / 2, from their use.
 //
-// The step (M2): RA3MoverStep at the end. Not here: the disturbance queue (7559A0: M3).
+// The step (M2): RA3MoverStep at the end; its 777DC0 reads the disturbance queue (7559A0, M3: GameLogic/RA3Push.h).
 
 #pragma once
 
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Push.h"
 
 #include <math.h>
 #include <vector>
@@ -1037,6 +1038,7 @@ struct RA3MoverLoco
 	bool accelerate = false;	///< Object+188 0x1000 ACCELERATE
 	bool decelerate = false;	///< Object+188 0x2000 DECELERATE
 	bool moved = false;			///< this step ran the path part (777DC0 with a path)
+	RA3PushVec disturbance = { 0.0f, 0.0f, 0.0f };	///< (M3) 7559A0's output this step (a log's)
 };
 
 /// a step's values: the template's and the locomotor's caps (the engine's override setters), a step's units
@@ -1070,8 +1072,10 @@ struct RA3StepObject
 	float angle = 0.0f;				///< +68
 	RA3MoverVec dir = { 1, 0, 0 };	///< its cached direction (cos, sin)
 	bool blocked = false;			///< 7DCFD0: blocked this step (+400 > 0)
-	bool noDisturbances = true;		///< AI+340 == AI+344 (M3)
+	bool noDisturbances = true;		///< AI+340 == AI+344 (M3): the queue is empty
 	bool turning = false;			///< Object+188 0x4000 / 0x8000 (TURN_LEFT / TURN_RIGHT: 6FAD50)
+	RA3DisturbanceQueue *disturbances = nullptr;	///< (M3) AI+340, 777DC0 consumes it (7559A0); none: no queue
+	float radius = 0.0f;			///< its radius (715630's)
 };
 
 class RA3MoverStep
@@ -1289,6 +1293,29 @@ public:
 			loco.moved = true;
 		}
 		loco.pos.z = obj.pos.z;
+		// 7559A0 (M3): the disturbances, added to the pose and to the point a step on (or where it stands when there is
+		// none), each through 715630 from where it was; a vector with every part within 2^-23 is none (both calls skipped)
+		if (obj.disturbances != nullptr)
+		{
+			const RA3PushVec d = obj.disturbances->consume();
+			loco.disturbance = d;
+			const float e = 1.1920929e-07f;
+			if (!(d.x <= e && d.x >= -e && d.y <= e && d.y >= -e && d.z <= e && d.z >= -e))
+			{
+				const RA3MoverVec s1 = loco.pos;
+				const RA3MoverVec to1 = { d.x + s1.x, d.y + s1.y, d.z + s1.z };
+				const RA3MoverVec p1 = RA3MoverPath::boundaryCorrect(s1, to1, obj.radius, env);
+				loco.pos.x = p1.x;
+				loco.pos.y = p1.y;
+				const RA3MoverVec s2 = loco.hasCandidate ? loco.candidate : obj.pos;
+				const RA3MoverVec to2 = { d.x + s2.x, d.y + s2.y, d.z + s2.z };
+				const RA3MoverVec p2 = RA3MoverPath::boundaryCorrect(s2, to2, obj.radius, env);
+				loco.candidate.x = p2.x;
+				loco.candidate.y = p2.y;
+				loco.candidate.z = obj.pos.z;
+				loco.hasCandidate = true;
+			}
+		}
 		// the model conditions (WALKING, ACCELERATE, DECELERATE)
 		const float v84 = p.accDecTrigger * v58;
 		bool v53 = false;

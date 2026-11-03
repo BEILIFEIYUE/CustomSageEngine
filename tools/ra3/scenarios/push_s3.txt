@@ -1,0 +1,31 @@
+# Pushing sample S3 (IDA round 17, 17.1.5): nine Hammer tanks to one point, and how they spread out there. (a) the nine
+# selected together, one order (the group's formation); (b) nine others sent one by one to one point (only pushing).
+# No expectations yet: where each is every 15 original frames, for the original's S3 replay.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+# (the player's orders, as GameMessages: (a) one selection of nine, (b) each on its own)
+messages: on
+0: anchor at 1520 1980
+0: squad a me SovietAntiVehicleVehicleTech1 9 near start -340 250 facing 0
+0: spawn b1 me SovietAntiVehicleVehicleTech1 near start -400 -310 facing 0
+0: spawn b2 me SovietAntiVehicleVehicleTech1 near start -400 -250 facing 0
+0: spawn b3 me SovietAntiVehicleVehicleTech1 near start -400 -190 facing 0
+0: spawn b4 me SovietAntiVehicleVehicleTech1 near start -340 -310 facing 0
+0: spawn b5 me SovietAntiVehicleVehicleTech1 near start -340 -250 facing 0
+0: spawn b6 me SovietAntiVehicleVehicleTech1 near start -340 -190 facing 0
+0: spawn b7 me SovietAntiVehicleVehicleTech1 near start -280 -310 facing 0
+0: spawn b8 me SovietAntiVehicleVehicleTech1 near start -280 -250 facing 0
+0: spawn b9 me SovietAntiVehicleVehicleTech1 near start -280 -190 facing 0
+0: everyone stance HOLD_FIRE
+15: a move near start 300 250
+16: b1 move near start 300 -250
+17: b2 move near start 300 -250
+18: b3 move near start 300 -250
+19: b4 move near start 300 -250
+20: b5 move near start 300 -250
+21: b6 move near start 300 -250
+22: b7 move near start 300 -250
+23: b8 move near start 300 -250
+24: b9 move near start 300 -250
+every 15: report a b1 b2 b3 b4 b5 b6 b7 b8 b9
+900: quit

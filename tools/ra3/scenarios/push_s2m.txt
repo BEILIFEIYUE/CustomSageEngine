@@ -1,0 +1,36 @@
+# Pushing, the disturbance (rules 4, M3 item 1; IDA round 17, 17.1.1 and our checks 1-2 of its results): a Hammer tank
+# drives through a row of five Conscripts of its own side that WALK across its way. The original: the moving tank writes
+# into each moving infantryman's queue (786210 -> 76D230, the tank the source), the infantryman's own step adds it
+# (777DC0 -> 7559A0): the Conscripts are pushed sideways off the tank's front, not crushed and not driven through; the
+# tank does not slow down for them. Run it with GGC_RULES_ON=physics (rules 4); GGC_RA3_PUSH_LOG=1 shows the writes and
+# the consumes. Standing infantry are another matter (the classifier's 1: no disturbance; giving way: M3 item 3).
+# The row's report every 3 original frames: tools/ra3/pushan.py (closest approach, sideways shift).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+# (the player's orders, as GameMessages)
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -300 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start -40 -110 facing 90
+0: spawn c2 me SovietAntiInfantryInfantry near start -20 -110 facing 90
+0: spawn c3 me SovietAntiInfantryInfantry near start 0 -110 facing 90
+0: spawn c4 me SovietAntiInfantryInfantry near start 20 -110 facing 90
+0: spawn c5 me SovietAntiInfantryInfantry near start 40 -110 facing 90
+0: everyone stance HOLD_FIRE
+3: all stop
+# (timed so that each walks into the tank's way as it comes by: a Conscript goes 3.3 a frame, the tank reaches x -40
+# about frame 63 and x 40 about frame 75)
+30: c1 move near start -40 150
+33: c2 move near start -20 150
+36: c3 move near start 0 150
+39: c4 move near start 20 150
+42: c5 move near start 40 150
+15: h1 move near start 300 0
+every 3: report h1 c1 c2 c3 c4 c5
+150: report h1 c1 c2 c3 c4 c5
+150: expect c1 health > 0
+150: expect c2 health > 0
+150: expect c3 health > 0
+150: expect c4 health > 0
+150: expect c5 health > 0
+151: quit

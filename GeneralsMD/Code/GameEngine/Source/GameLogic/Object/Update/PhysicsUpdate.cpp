@@ -42,6 +42,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
+#include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -1980,6 +1981,11 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 		// because Overlap doesn't require 'other' to have Physics...)
 		return;
 	}
+
+	// OpenCNC (rules 4, M3: physicsPart(PHYS_PUSH)): Red Alert 3's response to the bump first (7B78D0 -> 786210:
+	// RA3Push); when it handled it, nothing of Generals' follows (no blocking, no spring)
+	if (ai != nullptr && RA3Push::active(obj) && RA3Push::onCollide(obj, other))
+		return;
 
 	Real mass = getMass();
 	if (immobile)

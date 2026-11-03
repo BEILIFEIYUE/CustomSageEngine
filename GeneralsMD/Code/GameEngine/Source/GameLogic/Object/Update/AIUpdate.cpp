@@ -5918,10 +5918,16 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 {
   // version
 #if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 4;
+	XferVersion currentVersion = 4;
 #else
-	const XferVersion currentVersion = 5;
+	XferVersion currentVersion = 5;
 #endif
+	// OpenCNC (rules 4, M3): 6 = 5 and Red Alert 3's disturbance queue at the end (AI+340: the count, then each entry's
+	// X, Y, source ID and life, as the original's save 77A290; only its objects have entries). Not in the CRC: the CRC's
+	// stream keeps the version it had and leaves the queue out (the original's CRC of it is not checked: round 17,
+	// 17.1.1.6), so no CRC changes
+	if (xfer->getXferMode() != XFER_CRC)
+		currentVersion = 6;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6146,6 +6152,32 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	{
 		Int repulsorCountdown = 0;
 		xfer->xferInt(&repulsorCountdown);
+	}
+
+	if (version >= 6)
+	{
+		UnsignedInt count = (UnsignedInt)m_ra3Disturbances.count();
+		xfer->xferUnsignedInt(&count);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Disturbances.clear();
+		for (UnsignedInt i = 0; i < count; ++i)
+		{
+			RA3DisturbanceEntry e;
+			if (xfer->getXferMode() != XFER_LOAD)
+				e = m_ra3Disturbances.entry(i);
+			UnsignedInt source = e.sourceID;
+			UnsignedByte life = e.life;
+			xfer->xferReal(&e.x);
+			xfer->xferReal(&e.y);
+			xfer->xferUnsignedInt(&source);
+			xfer->xferUnsignedByte(&life);
+			if (xfer->getXferMode() == XFER_LOAD)
+			{
+				e.sourceID = source;
+				e.life = life;
+				m_ra3Disturbances.push(e);
+			}
+		}
 	}
 
 
