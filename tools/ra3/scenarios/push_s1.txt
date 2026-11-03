@@ -1,5 +1,8 @@
 # Pushing sample S1 (IDA round 17, 17.1.5; claude/红警3IDA第十七轮需求.md): two Hammer tanks of one player head-on in a
-# pass one tank wide (a wall of neutral power plants across, a gap of about 50 at its middle). No expectations yet: it
+# pass one tank wide (a wall of neutral power plants across, one gap at its middle). (M3 item 6) The plants (box 60 x 60)
+# touching, every 60, in the pathfinding map ("solid"), the gap 60 clear: the narrowest our pathfinder takes a Hammer
+# through (5 cells of 10 wide; at 50 and 55 both go round the wall's end). Before: plants every 100 (40-wide gaps and
+# 90 in the middle) that were not in the pathfinding map (the tanks drove through them; test11 decode). No expectations yet: it
 # records where they go, every 3 original frames, to put next to the original's S1 replay when round 17 brings it
 # (who yields, who backs off, whether one takes the long way round, how long it takes).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
@@ -7,14 +10,18 @@ timebase: 15
 # (the player's orders, as GameMessages: as the original sample's clicks)
 messages: on
 0: anchor at 1520 1980
-0: spawn w1 neutral SovietPowerPlant near start 0 75
-0: spawn w2 neutral SovietPowerPlant near start 0 -75
-0: spawn w3 neutral SovietPowerPlant near start 0 175
-0: spawn w4 neutral SovietPowerPlant near start 0 -175
-0: spawn w5 neutral SovietPowerPlant near start 0 275
-0: spawn w6 neutral SovietPowerPlant near start 0 -275
-0: spawn w7 neutral SovietPowerPlant near start 0 375
-0: spawn w8 neutral SovietPowerPlant near start 0 -375
+0: spawn w1 neutral SovietPowerPlant near start 0 60 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -60 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 120 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -120 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 180 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -180 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 240 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -240 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 300 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -300 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 360 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -360 solid
 0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -250 0 facing 0
 0: spawn h2 me SovietAntiVehicleVehicleTech1 near start 250 0 facing 180
 0: everyone stance HOLD_FIRE
