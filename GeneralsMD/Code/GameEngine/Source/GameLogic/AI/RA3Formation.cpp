@@ -25,6 +25,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "Common/SageXmlView.h"
+#include "Common/GlobalData.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -197,7 +198,9 @@ Bool RA3Formation::on()
 {
 	static const Bool old = getenv("GGC_RA3_FORMATION_OLD") && getenv("GGC_RA3_FORMATION_OLD")[0] == '1';
 	const Sage::Game game = Sage::currentGame();
-	return !old && (game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising);
+	// (11-02 audit) only with SAGE data: Sage::currentGame() is Red Alert 3 by default, also in a Generals game (with
+	// -ra3game in a Generals folder its groups would take Red Alert 3's formations)
+	return !old && TheGlobalData && TheGlobalData->m_ra3Only && (game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising);
 }
 
 //-------------------------------------------------------------------------------------------------

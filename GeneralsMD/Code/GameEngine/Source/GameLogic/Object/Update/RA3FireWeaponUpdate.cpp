@@ -35,6 +35,10 @@ static void parseDisabled(INI *ini, void *, void *store, const void *)
 	DisabledMaskType &mask = *static_cast<DisabledMaskType *>(store);
 	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
 	{
+		// (11-02 audit) Red Alert 3's USER_PARALYZED is the engine's PARALYZED (as the importer's AutoHeal has it); a name
+		// the engine has not (TEMPORARILY_BUSY, INFILTRATED) is said, not left out silently
+		if (stricmp(token, "USER_PARALYZED") == 0)
+			token = "PARALYZED";
 		AsciiString name("DISABLED_");
 		name.concat(token);
 		Int bit = DisabledMaskType::getSingleBitFromName(name.str());
@@ -42,6 +46,8 @@ static void parseDisabled(INI *ini, void *, void *store, const void *)
 			bit = DisabledMaskType::getSingleBitFromName(token);
 		if (bit >= 0)
 			mask.set(bit);
+		else
+			fprintf(stderr, "[ra3ini] RA3FireWeaponUpdate: disabled type %s not known, left out\n", token);
 	}
 }
 

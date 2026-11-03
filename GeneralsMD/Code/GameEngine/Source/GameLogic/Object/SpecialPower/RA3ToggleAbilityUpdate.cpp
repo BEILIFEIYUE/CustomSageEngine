@@ -64,14 +64,18 @@ void parseState(INI *ini, void *, void *store, const void *)
 			st.luaEvent = token + 4;
 		else if (strnicmp(token, "DISABLED:", 9) == 0)
 		{
-			// (Red Alert 3's names: HELD; the engine's: DISABLED_HELD)
+			// (Red Alert 3's names: HELD; the engine's: DISABLED_HELD. 11-02 audit: USER_PARALYZED is the engine's PARALYZED;
+			// a name the engine has not is said, not left out silently)
+			const char *dis = stricmp(token + 9, "USER_PARALYZED") == 0 ? "PARALYZED" : token + 9;
 			AsciiString name("DISABLED_");
-			name.concat(token + 9);
+			name.concat(dis);
 			Int bit = DisabledMaskType::getSingleBitFromName(name.str());
 			if (bit < 0)
-				bit = DisabledMaskType::getSingleBitFromName(token + 9);
+				bit = DisabledMaskType::getSingleBitFromName(dis);
 			if (bit >= 0)
 				st.disabled.push_back(bit);
+			else
+				fprintf(stderr, "[ra3ini] RA3ToggleAbilityUpdate: disabled type %s not known, left out\n", dis);
 		}
 		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
 		{

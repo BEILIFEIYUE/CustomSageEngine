@@ -1368,7 +1368,7 @@ public:
 		inner.isProjectileDetonation = TRUE;   // the warhead lands where the shot did
 		// (R11.2 (8)) at a projectile's end, the weapon it carries: its warhead on the target it was fired at
 		// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
-		static const Bool hitStoredOld = getenv("GGC_RA3_HITSTORED_OLD") != nullptr;
+		static const Bool hitStoredOld = (getenv("GGC_RA3_HITSTORED_OLD") && getenv("GGC_RA3_HITSTORED_OLD")[0] == '1');
 		const RA3ProjectileEnd *end = hit.depth == 0 ? RA3ProjectileEnd::current() : nullptr;
 		if (end && !hitStoredOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
 		{

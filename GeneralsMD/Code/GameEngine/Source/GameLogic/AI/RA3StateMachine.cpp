@@ -109,6 +109,10 @@ StateID RA3States::fromGenerals( StateID aiStateType )
 {
 	if ( aiStateType < GENERALS_STATES )
 		return FROM_GENERALS[aiStateType];
+	// (11-02 audit) an RA3-only state as an AIStateType (toGenerals' RA3_ONLY_BASE + n): back to n, so that reading a
+	// state and setting it again (joinTeam) comes back to the same one
+	if ( aiStateType >= RA3_ONLY_BASE && aiStateType < RA3_ONLY_BASE + GENERALS_ONLY_BASE )
+		return aiStateType - RA3_ONLY_BASE;
 	// the machine's own ids (EXIT_MACHINE_WITH_SUCCESS / FAILURE, MACHINE_DONE_STATE_ID, INVALID_STATE_ID) and
 	// anything else (a number of a module's own machine) as they are
 	return aiStateType;

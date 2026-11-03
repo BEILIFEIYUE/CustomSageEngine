@@ -127,6 +127,9 @@ StateID fromGenerals( Int mode, StateID aiStateType )
 {
 	if ( aiStateType < GENERALS_STATES )
 		return FROM.ra3[aiStateType];
+	// (11-02 audit) an RA3-only state as an AIStateType (RA3_ONLY_BASE + n): back to n (joinTeam reads and sets again)
+	if ( aiStateType >= RA3_ONLY_BASE && aiStateType < RA3_ONLY_BASE + GENERALS_ONLY_BASE )
+		return aiStateType - RA3_ONLY_BASE;
 	// the machine's own ids (EXIT_MACHINE_WITH_SUCCESS / FAILURE, MACHINE_DONE_STATE_ID, INVALID_STATE_ID) and anything
 	// else as they are
 	return aiStateType;

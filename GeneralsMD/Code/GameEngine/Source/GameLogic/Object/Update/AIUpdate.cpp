@@ -994,7 +994,7 @@ void AIUpdateInterface::applyRA3LocomotorState()
 	if (!now || now == m_ra3LocomotorApplied)
 		return;
 	const LocomotorTemplate *was = m_ra3LocomotorApplied;
-	static const Bool OLD = getenv("GGC_RA3_LOCOSTATUS_OLD") != nullptr;	// (as before R11.1: none of it; to compare)
+	static const Bool OLD = (getenv("GGC_RA3_LOCOSTATUS_OLD") && getenv("GGC_RA3_LOCOSTATUS_OLD")[0] == '1');	// (as before R11.1: none of it; to compare)
 	if (OLD || (!now->hasRA3ActiveState() && !(was && was->hasRA3ActiveState())))
 	{
 		m_ra3LocomotorApplied = now;

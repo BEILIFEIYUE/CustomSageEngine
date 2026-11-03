@@ -128,6 +128,24 @@
 
 ## 2026-11-02
 
+### 已生效红警 3 改动的审查（11-02）和四处小修（不改将军、不改红警 3 的结果）
+- **审查**：`claude/红警3已生效改动审查.md`（只读审查，子 agent）。结论：
+  - 将军碰不到红警 3 分支，唯一的例外是自动队形（下面第 1 条）。
+  - `m_ra3Only` 的意思其实是"任何 SAGE 游戏"，按红警 3 原版加的一批补丁 CC3、凯恩之怒也会执行，要在 CC3 做"单位能玩"时改成判断红警 3 规则集。
+  - 已生效补丁不看规则版本，只保护用当前构建录的红警 3 录像。
+  - 同名不同义：物体状态按名字双向镜像（雅典娜护盾的 `IGNORING_STEALTH`）、射程函数家族（AR−5 / AR−10 / 原值 / 将军的接触武器公式）、`DISABLED_PARALYZED` 合并三种来源。
+  - 规则 4 的旧补丁要按状态挡（审查 §4.3）。
+- **修**：
+  1. `RA3Formation::on()` 加 `m_ra3Only`：`Sage::currentGame()` 在将军模式下默认就是红警 3，在将军目录里带 `-ra3game` 启动时，将军的多选移动会进红警 3 的自动队形。
+  2. 5 个开关只认 `=1`（以前设成 `=0` 也算打开）：`GGC_RA3_RANGE_OLD`、`GGC_RA3_CONTACT_OLD`、`GGC_RA3_HITSTORED_OLD`、`GGC_RA3_LOCOSTATUS_OLD`、`GGC_RA3_GHOSTS_OLD`。
+  3. `RA3FireWeaponUpdate`、`RA3ToggleAbilityUpdate` 的失能类型：`USER_PARALYZED` 当成 `PARALYZED`（和导入器的 `AutoHeal` 一样）；不认识的名字打印 `[ra3ini] … not known` 一行，不再悄悄丢掉。红警 3 原版数据在这两处只用 `HELD`，结果不变。
+  4. 状态号往返可逆：`fromGenerals` 把 `RA3_ONLY_BASE + n` 还原成 `n`（`RA3StateMachine.cpp`、`RA3FsmTable.cpp`）。以前 `joinTeam` 先读后写时，红警 3 独有的状态会掉进未定义状态；现在还没有这种状态，这是为规则 4 预先修的。
+- **新检查**：将军的 test1、6v6 在将军目录里带 `-ra3game C:/personal/56134` 再回放一遍，CRC 必须和基准相同（job `r16d.sh` 的 `run_zhx`）。
+- **验证**：
+  - test1 100、6v6 180、6v6m2 181 个检查点不变；带 `-ra3game` 的 test1 100、6v6 180 也和基准相同。
+  - 红警 3 两个基准 271 个不变；`GGC_RULES_ON=fsm GGC_FSM_CRC_OFF=1` 回放规则 3 基准 271/0。
+  - 规则 3 的 128 个场景和上次逐个相同；没有打印任何"不认识的失能类型"。
+
 ### 规则 4 · F0：表驱动状态机框架 SageFsm（不改任何结果；fsm 只能在单机用 `GGC_RULES_ON=fsm` 打开）
 - **依据**：`claude/规则4设计稿.md` 第 3 节、`claude/规则4决定.md`（用户 11-02 定：规则 2/3 冻结；状态路径进 CRC；CC3、凯恩之怒各一张表，CC4 没有表；规则 4 等第十七轮把推挤做完再落地）。
 - **新文件**：

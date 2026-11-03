@@ -763,7 +763,7 @@ void WeaponTemplate::postProcessLoad()
 	engine's */
 static Bool ra3RangeRules()
 {
-	static const Bool old = getenv("GGC_RA3_RANGE_OLD") != nullptr;
+	static const Bool old = (getenv("GGC_RA3_RANGE_OLD") && getenv("GGC_RA3_RANGE_OLD")[0] == '1');
 	return !old && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
 }
 
@@ -2794,7 +2794,7 @@ Bool Weapon::isWithinAttackRange(const Object *source, const Object *target) con
 		// OpenCNC (Red Alert 3, R11.5 (3)): not in Red Alert 3, whose range check is the range plus both objects' bounding
 		// radii (the original's 0x713770 with its callers): the Kirov's bombs (AttackRange 5: a range of 0, a "contact
 		// weapon" here) drop on the building it is over, it never touches it. GGC_RA3_CONTACT_OLD=1: as before
-		static const Bool contactOld = getenv("GGC_RA3_CONTACT_OLD") != nullptr;
+		static const Bool contactOld = (getenv("GGC_RA3_CONTACT_OLD") && getenv("GGC_RA3_CONTACT_OLD")[0] == '1');
 		const Bool ra3Range = !contactOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
 		if( isContactWeapon() && target->isKindOf(KINDOF_STRUCTURE) && !ra3Range )
 		{
