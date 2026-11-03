@@ -61,6 +61,12 @@
 { "RA3UnitIdleState", 600, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
 { "RA3UnitBusyState", 600, 32 },
 { "RA3UnitDeadState", 600, 32 },
+{ "RA3UnitMoveOutOfTheWayState", 600, 32 },	// OpenCNC (rules 4, M3 item 3): 26 and its child's states (RA3FsmTable.cpp)
+{ "RA3TimedIdleState", 64, 32 },
+{ "RA3GetMoveAwayFromPathState", 64, 32 },
+{ "RA3StartMoveState", 64, 32 },
+{ "RA3RotateToPathState", 64, 32 },
+{ "RA3MoveOnPathState", 64, 32 },
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

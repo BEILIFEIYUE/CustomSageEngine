@@ -36,6 +36,10 @@
 // parachute: the roots those start, still neutral or missing until F5 / F7 / F8 / F9). Where the original's callback is
 // not known, or rests on states not native yet, the native class keeps Generals' behaviour inside (the gaps, below at
 // each class). GGC_FSM_ONLY=<n>,...: only those root states native, the others neutral.
+//
+// M3 item 3 (rules 4, IDA round 17 17.1.3, test11): 26 UnitAIMoveOutOfTheWayState native, with its child 803120
+// MoveOutOfTheWayStateMachine (8 TimedIdle, 85 GetMoveAwayFromPath, 83 StartMove, 37 RotateToPath, 86 MoveOnPath);
+// entered directly by command 48 (AIUpdateInterface::privateMoveAwayFromUnit). GGC_RA3_YIELD_OLD=1: 26 neutral.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -265,6 +269,190 @@ State *makeIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return 
 State *makeBusy( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitBusyState)( machine, def ); }
 State *makeDead( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitDeadState)( machine, def ); }
 
+//-------------------------------------------------------------------------------------------------
+// (rules 4, M3 item 3) giving way: 26 UnitAIMoveOutOfTheWayState and its child, 803120 MoveOutOfTheWayStateMachine (IDA
+// round 17 b1 state_defs.tsv, E2; 17.1.3.3 / .5 / .6; test11 S2, E3)
+//-------------------------------------------------------------------------------------------------
+
+/// 26 UnitAIMoveOutOfTheWayState (mode 7 (810BD0) and 81DEE0: enter 803300, update 7F49B0, exit 7EF320, cleanup 803370).
+/// Entered directly by command 48 (AIUpdateInterface::privateMoveAwayFromUnit: the askers in AI+488 / 492), it builds
+/// 803120 and runs it; success or failure, idle (0), the old order gone. Its cleanup: the path dropped, the askers and
+/// AI+1084 cleared (AIUpdateInterface::ra3EndMoveOutOfTheWay). Gap: 803300's object bit (Object+176 0x400000, 6FB4E0
+/// with 150: a model condition, not known which) is not set
+class RA3UnitMoveOutOfTheWayState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveOutOfTheWayState, "RA3UnitMoveOutOfTheWayState" )
+public:
+	RA3UnitMoveOutOfTheWayState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai )
+			ai->ra3EndMoveOutOfTheWay();
+	}
+};
+RA3UnitMoveOutOfTheWayState::~RA3UnitMoveOutOfTheWayState() { }
+
+/// 8 UnitAITimedIdleState (enter 7EF3B0: the count from its parameter; update 7EF3C0: one less each update, at 0
+/// success; 17.1.3.5): 803120 gives it 1, so one empty update first. As the original: no gap
+class RA3TimedIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3TimedIdleState, "RA3TimedIdleState" )
+public:
+	RA3TimedIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_count( 0 ) { }
+	virtual StateReturnType onEnter() override { m_count = getDef().param; return STATE_CONTINUE; }
+	virtual StateReturnType update() override { return --m_count <= 0 ? STATE_SUCCESS : STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferInt( &m_count );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	Int m_count;
+};
+RA3TimedIdleState::~RA3TimedIdleState() { }
+
+/// 85 UnitAIGetMoveAwayFromPathState (enter 7EECB0 -> 73B350 -> 6B4CF0 type 7, update 8805C0; 17.1.3.4): a spot off the
+/// way of the last two askers' paths, and the goal; none: failure, to 8 when the search ran out of its budget, else 9999.
+/// Ours: AIUpdateInterface::ra3FindMoveAwayPath (Generals' search with the original's rejections; its order and budget
+/// are Generals': not closed), the path set; none: 9999 (no budget)
+class RA3GetMoveAwayFromPathState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GetMoveAwayFromPathState, "RA3GetMoveAwayFromPathState" )
+public:
+	RA3GetMoveAwayFromPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		return ( ai && ai->ra3FindMoveAwayPath() ) ? STATE_SUCCESS : STATE_FAILURE;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3GetMoveAwayFromPathState::~RA3GetMoveAwayFromPathState() { }
+
+/// 83 UnitAIStartMoveState (enter 820DB0: the goal into the machine, a NEXT_MOVE_IS_REVERSE move backwards; update
+/// 7EF2A0: success). Gap: success at once (the path is the AI's already; the reverse flag: not here)
+class RA3StartMoveState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StartMoveState, "RA3StartMoveState" )
+public:
+	RA3StartMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3StartMoveState::~RA3StartMoveState() { }
+
+/// 37 UnitAIRotateToPathState (enter 7F7530, update 7EF130, cleanup 7EF190: turns to the path before it moves; success and
+/// failure both 86; its condition 7FDA00: no path, 9999). Gap: success at once (the mover's own turn at its start, 79C870)
+class RA3RotateToPathState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3RotateToPathState, "RA3RotateToPathState" )
+public:
+	RA3RotateToPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3RotateToPathState::~RA3RotateToPathState() { }
+
+/// 86 UnitAIMoveOnPathState (enter 8136B0, update 813800, cleanup 802FD0: Loc36 back to -1; its condition 7FDA00). Ours:
+/// Generals' AIMoveOutOfTheWayState inside, on the root machine (the move along the AI's path to its end); its exit
+/// also lets the speed cap go (RA3Push::onMoveStateExit, M3 item 2)
+class RA3MoveOnPathState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveOnPathState, "RA3MoveOnPathState" )
+public:
+	RA3MoveOnPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
+	{
+		AIUpdateInterface *ai = machine->getOwner()->getAI();
+		m_move = newInstance(AIMoveOutOfTheWayState)( ai ? ai->ra3RootMachine() : machine );
+	}
+	virtual StateReturnType onEnter() override { return m_move->onEnter(); }
+	virtual StateReturnType update() override { return m_move->update(); }
+	virtual void onExit( StateExitType status ) override { m_move->onExit( status ); }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferSnapshot( m_move );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	AIMoveOutOfTheWayState *m_move;
+};
+RA3MoveOnPathState::~RA3MoveOnPathState() { deleteInstance( m_move ); }
+
+State *makeMoveOutOfTheWay( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitMoveOutOfTheWayState)( machine, def ); }
+State *makeTimedIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3TimedIdleState)( machine, def ); }
+State *makeGetMoveAway( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3GetMoveAwayFromPathState)( machine, def ); }
+State *makeStartMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3StartMoveState)( machine, def ); }
+State *makeRotateToPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3RotateToPathState)( machine, def ); }
+State *makeMoveOnPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveOnPathState)( machine, def ); }
+
+/// 7FDA00: the machine's owner has no path (AI+336)
+Bool noPath( State *state, Int arg )
+{
+	const AIUpdateInterface *ai = state->getMachineOwner() ? state->getMachineOwner()->getAI() : nullptr;
+	return ai != nullptr && ai->getPath() == nullptr;
+}
+const SageFsm::CondDef NO_PATH_CONDS[] = { { &noPath, (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "no path" } };
+
+/// 803120 MoveOutOfTheWayStateMachine (state_defs.tsv b1, the original's order: 8 the default)
+const SageFsm::StateDef MOVE_OUT_OF_THE_WAY_ROWS[] =
+{
+	{ 8,  "UnitAITimedIdleState",           &makeTimedIdle,    1, 85, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAIGetMoveAwayFromPathState", &makeGetMoveAway,  0, 83, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 83, "UnitAIStartMoveState",           &makeStartMove,    0, 37, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 37, "UnitAIRotateToPathState",        &makeRotateToPath, 0, 86, 86, NO_PATH_CONDS, 1, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",          &makeMoveOnPath,   0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, NO_PATH_CONDS, 1, nullptr, 0 },
+};
+const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
+{
+	"MoveOutOfTheWayStateMachine", 0x803120, MOVE_OUT_OF_THE_WAY_ROWS,
+	(UnsignedShort)( sizeof(MOVE_OUT_OF_THE_WAY_ROWS) / sizeof(MOVE_OUT_OF_THE_WAY_ROWS[0]) )
+};
+
 /// (7F23C0) the object's stance is this one (AIUpdateInterface::RA3Stance: the argument). (F1) Only once that stance's
 /// idle root is a native state of the machine (F5); until then Idle stays (see RA3UnitIdleState). The rows with it are
 /// root rows: the machine is a SageMachine
@@ -299,6 +487,10 @@ const SageFsm::CommandDef COMMANDS[] =
 #define NATIVE( state, origClass, make, conds, numConds, flags ) \
 	{ ra3Of( state ), origClass, make, (Int)( state ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), conds, numConds, nullptr, flags }
 
+/// a native row with a child machine (success and failure the idle state, as NATIVE)
+#define NATIVE_CHILD( state, origClass, make, child ) \
+	{ ra3Of( state ), origClass, make, (Int)( state ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, child, 0 }
+
 /// a neutral row: Generals' state of that AIStateType, under Red Alert 3's number, its success and failure as Generals'
 #define NEUTRAL( state, success, failure ) \
 	{ ra3Of( state ), nullptr, &SageFsm::makeGenerals, (Int)( state ), ra3Of( success ), ra3Of( failure ), nullptr, 0, nullptr, 0 }
@@ -309,7 +501,8 @@ const SageFsm::StateDef ROOT_ROWS[] =
 {
 	NATIVE( AI_IDLE, "UnitAIIdleState", &makeIdle, IDLE_CONDS, 4, SageFsm::SF_IDLE ),
 	NEUTRAL( AI_MOVE_TO,                                   AI_IDLE,                     AI_IDLE ),
-	NEUTRAL( AI_MOVE_OUT_OF_THE_WAY,                       AI_IDLE,                     AI_IDLE ),
+	// (M3 item 3) 26 native: 803120's child (giving way); its success and failure the original's, 0 and 0
+	NATIVE_CHILD( AI_MOVE_OUT_OF_THE_WAY, "UnitAIMoveOutOfTheWayState", &makeMoveOutOfTheWay, &MOVE_OUT_OF_THE_WAY_MACHINE ),
 	NEUTRAL( AI_MOVE_AND_TIGHTEN,                          AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_MOVE_AWAY_FROM_REPULSORS,                  AI_WANDER_IN_PLACE,          AI_WANDER_IN_PLACE ),
 	NEUTRAL( AI_WANDER_IN_PLACE,                           AI_MOVE_AWAY_FROM_REPULSORS, AI_MOVE_AWAY_FROM_REPULSORS ),
@@ -353,6 +546,7 @@ const SageFsm::StateDef ROOT_ROWS[] =
 	NATIVE( AI_BUSY, "UnitAIBusyState", &makeBusy, nullptr, 0, SageFsm::SF_BUSY ),
 };
 #undef NEUTRAL
+#undef NATIVE_CHILD
 #undef NATIVE
 
 const SageFsm::MachineDef ROOT =
@@ -364,7 +558,7 @@ const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
 	SageFsm::VARIANT_ANY,								// Red Alert 3 and Uprising
-	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native)",
+	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native; M3: MoveOutOfTheWay native)",
 	{
 		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
 		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,

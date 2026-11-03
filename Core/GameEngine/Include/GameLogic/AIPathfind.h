@@ -167,13 +167,19 @@ public:
 	void removePos( Object *obj);		///< Removes the unit's position cells from the map
 
 	Bool moveAllies(Object *obj, Path *path);
+	/// (OpenCNC, rules 4 M3 item 3) Red Alert 3's path scan (696570 -> 694930): moveAllies for a unit that gives way as
+	/// the original (AIUpdateInterface::ra3YieldOn)
+	Bool moveAlliesRA3(Object *obj, Path *path);
 
 	// NOTE - The object MUST NOT MOVE between the call to createAWall... and removeWall...
 	// or BAD THINGS will happen.  jba.
 	void createAWallFromMyFootprint( Object *obj ) {internal_classifyObjectFootprint(obj, true);}  // Temporarily treat this object as an obstacle.
 	void removeWallFromMyFootprint( Object *obj ){internal_classifyObjectFootprint(obj, false);}   // Undo createAWallFromMyFootprint.
 
-	Path *getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2);
+	/// (OpenCNC, rules 4 M3 item 3) ra3Reject: Red Alert 3's rejections too (6AE650, 17.1.3.4): no spot whose box covers
+	/// either asker's centre (the others, the paths' segments and the start cell, are Generals' as well)
+	Path *getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2,
+		Bool ra3Reject = false);
 
 	void changeBridgeState( PathfindLayerEnum layer, Bool repaired );
 

@@ -286,6 +286,11 @@ const char *SageFsm::origName( const GameTable *table, Int mode, StateID id )
 //-------------------------------------------------------------------------------------------------
 Bool SageFsm::onlyNative( StateID root )
 {
+	// (rules 4, M3 item 3) GGC_RA3_YIELD_OLD=1 (one machine only): Red Alert 3's root state 26 (UnitAIMoveOutOfTheWayState)
+	// as Generals' (its temporary state, back to the old state after)
+	static const Bool yieldOld = getenv( "GGC_RA3_YIELD_OLD" ) && getenv( "GGC_RA3_YIELD_OLD" )[0] == '1';
+	if ( yieldOld && root == 26 )
+		return false;
 	return s_only.empty() || s_only.count( root ) != 0;
 }
 

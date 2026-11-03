@@ -615,6 +615,22 @@ public:
 	void ra3RequestDetour() { m_isBlockedAndStuck = TRUE; }
 	/// (M3 item 2, GGC_RA3_PUSH_CAP_OLD=1) held down behind other as Generals does (calculateMaxBlockedSpeed)
 	void ra3OldBlockedSpeed(Object *other);
+	/// (rules 4, M3 item 3) Red Alert 3's giving way for this unit: the physics' push part on (RA3Push::active), or its
+	/// machine's 26 native (SageFsm::nativeRow); GGC_RA3_YIELD_OLD=1: Generals' (the temporary state, back to the old one)
+	Bool ra3YieldOn() const;
+	/// 68BCB0: may requester ask this unit to give way (the path scan's and the forward query's gate)
+	Bool ra3YieldCandidate( const Object *requester ) const;
+	/// UnitAIGetMoveAwayFromPathState (85): the path off the way of the last two that asked (Pathfinder::
+	/// getMoveAwayFromPath with the original's rejections), set as its path; FALSE: none
+	Bool ra3FindMoveAwayPath();
+	/// UnitAIMoveOutOfTheWayState's cleanup (803370): the path dropped, the askers and the "refused" byte cleared
+	void ra3EndMoveOutOfTheWay();
+	/// is it giving way (root state 26, or Generals' temporary state of it) and one of its last two askers is id
+	Bool ra3GivingWayTo( ObjectID id ) const;
+	/// 77C090 (test11 P3): a moving vehicle asks the idle friends just ahead of it to give way
+	void ra3ForwardYield();
+	/// (M3 item 3) its root machine, for a native child state that runs one of Generals' states on it (RA3FsmTable.cpp)
+	StateMachine *ra3RootMachine() { return m_stateMachine; }
 	const RA3DisturbanceQueue &getRA3Disturbances() const { return m_ra3Disturbances; }
 	void ra3MoverNewPath(Path *path);
 	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }

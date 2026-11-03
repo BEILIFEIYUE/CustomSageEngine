@@ -1845,7 +1845,9 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 					{
 						return FALSE;
 					}
-					aiOther->aiMoveAwayFromUnit(getObject(), CMD_FROM_AI);
+					// (rules 4, M3 item 3: not with Red Alert 3's giving way; it is asked on the path, not by bumping)
+					if (!ra3YieldOn())
+						aiOther->aiMoveAwayFromUnit(getObject(), CMD_FROM_AI);
 					return FALSE;
 				}
 #define dont_MOVE_AROUND // It just causes more problems than it fixes. jba.
@@ -1887,7 +1889,9 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 						if (!hasHigherPathPriority(aiOther))
 						{
 							// get out of his way.
-							aiMoveAwayFromUnit(aiOther->getObject(), CMD_FROM_AI);
+							// (rules 4, M3 item 3: not with Red Alert 3's giving way, which is asked on the path, not by bumping)
+							if (!ra3YieldOn())
+								aiMoveAwayFromUnit(aiOther->getObject(), CMD_FROM_AI);
 							//m_isBlockedAndStuck = TRUE;
 							// Intense logging jba.
 							// DEBUG_LOG(("Blocked&Stuck other is blockedByUs, has higher priority"));
@@ -2692,6 +2696,10 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 		TheSteering->registerUnit(getObject());
 	if (RA3Push::active(getObject()))
 		RA3Push::releaseCap(getObject());
+	// (rules 4, M3 item 3) 77C090: a moving vehicle on the ground asks the idle friends just ahead to give way
+	if (m_path && isMoving() && getObject()->isKindOf(KINDOF_VEHICLE) && !getObject()->isKindOf(KINDOF_AIRCRAFT)
+		&& isDoingGroundMovement() && ra3YieldOn())
+		ra3ForwardYield();
 
 	if (m_isBlocked)
 	{
@@ -4005,6 +4013,9 @@ void AIUpdateInterface::privateTightenToPosition( const Coord3D *pos, CommandSou
  */
 Bool AIUpdateInterface::isMovingAwayFrom(Object *obj)	 const
 {
+	// (rules 4, M3 item 3) giving way as Red Alert 3 does: the root state 26
+	if (ra3YieldOn())
+		return ra3GivingWayTo(obj->getID());
 	ObjectID id = obj->getID();
 	if (m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY) {	// (S3-0) in Generals' numbers
 		if (m_moveOutOfWay1 == id) return TRUE;
@@ -4046,6 +4057,45 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 	// This can occur when a hacker is told to move away from an object when in its hacking state and is transitioning to a movement state.
 	if (!unit)
 		return;
+
+	// OpenCNC (rules 4, M3 item 3; IDA round 17, 17.1.3.2 / .3 / .7 and our check 5; test11 S2, E3): Red Alert 3's
+	// receiving end (755CD0). Not when it is already giving way to this one (77C090's check, here for every sender). A
+	// unit in a formation (the original's IN_FORMATION_TEMPLATE: a user formation here) refuses while idle: the asker's
+	// "refused" byte (AI+1084). In a container: to the container. Else the last two askers (AI+488 / 492), awake, and the
+	// root state 26 (not a temporary state): when it ends, success or failure, idle (0) and the old order gone. Its 85
+	// finds the way off (ra3FindMoveAwayPath); without fsm (the physics only) the way is found here and 26 is Generals'
+	// AIMoveOutOfTheWayState as a root state
+	if (ra3YieldOn())
+	{
+		const ObjectID askerId = unit->getID();
+		if (ra3GivingWayTo(askerId))
+			return;
+		if (getObject()->getFormationID() != NO_FORMATION_ID && m_stateMachine->aiStateTypeOf(m_stateMachine->getCurrentStateID()) == AI_IDLE)
+		{
+			if (unit->getAI())
+				unit->getAI()->getRA3PushState().yieldRefused = TRUE;
+			return;
+		}
+		Object *container = getObject()->getContainedBy();
+		if (container != nullptr)
+		{
+			if (container->getAI())
+				container->getAI()->aiMoveAwayFromUnit(unit, cmdSource);
+			return;
+		}
+		m_moveOutOfWay2 = m_moveOutOfWay1;
+		m_moveOutOfWay1 = askerId;
+		wakeUpNow();
+		static const Bool s_log = (getenv("GGC_RA3_PUSH_LOG") && getenv("GGC_RA3_PUSH_LOG")[0] == '1') ||
+			(getenv("GGC_FSM_LOG") && getenv("GGC_FSM_LOG")[0] == '1');
+		if (s_log)
+			fprintf(stderr, "[yield] f%u %u %s: command 48 from %u %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+				getObject()->getTemplate()->getName().str(), (unsigned)askerId, unit->getTemplate()->getName().str());
+		if (!SageFsm::nativeRow(getObject(), RA3States::MOVE_OUT_OF_THE_WAY) && !ra3FindMoveAwayPath())
+			return;
+		m_stateMachine->setState(AI_MOVE_OUT_OF_THE_WAY);
+		return;
+	}
 
 	ObjectID id = unit->getID();
 	if (m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY) {	// (S3-0) in Generals' numbers
@@ -4093,6 +4143,131 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 		}
 	}
 
+}
+
+//----------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3YieldOn() const
+{
+	static const Bool old = getenv("GGC_RA3_YIELD_OLD") && getenv("GGC_RA3_YIELD_OLD")[0] == '1';
+	return !old && (RA3Push::active(getObject()) || SageFsm::nativeRow(getObject(), RA3States::MOVE_OUT_OF_THE_WAY));
+}
+
+//----------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3GivingWayTo( ObjectID id ) const
+{
+	const Bool root = m_stateMachine->aiStateTypeOf(m_stateMachine->getCurrentStateID()) == AI_MOVE_OUT_OF_THE_WAY;
+	const Bool temp = m_stateMachine->aiStateTypeOf(m_stateMachine->getTemporaryState()) == AI_MOVE_OUT_OF_THE_WAY;
+	return (root || temp) && id != INVALID_ID && (m_moveOutOfWay1 == id || m_moveOutOfWay2 == id);
+}
+
+//----------------------------------------------------------------------------------------
+/** 68BCB0 (IDA round 17, our check 5), this unit the one asked: not the asker; an AI; not moving (755BD0, taken as
+	isMoving); friendly (relationship 2, its own player's too); not the asker's target nor its goal object; not in the
+	asker's group (6DD310 / AI+468, taken as the AIGroup); not both PATH_THROUGH_EACH_OTHER; not MOVE_FOR_NOONE; on the
+	same layer; no path (AI+336); idle (the AI's virtual +520; the caller's flag is not used here); not using an ability
+	(status 73: IS_USING_ABILITY). Not mapped: AI+1072, 6D9590, 6DDA90 ("a category"). test11 (E3: three times a standing
+	Hammer did not give way to Conscripts walking past, they went round it): an infantry asker does not ask a unit that is
+	not infantry (taken as that "category"; the field is not known, round 18) */
+Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
+{
+	const Object *me = getObject();
+	if (requester == nullptr || me == requester || isAiInDeadState())
+		return FALSE;
+	if (isMoving())
+		return FALSE;
+	if (requester->getRelationship(me) != ALLIES)
+		return FALSE;
+	const AIUpdateInterface *rai = requester->getAI();
+	if (rai != nullptr)
+	{
+		if (rai->getCurrentVictim() == me)
+			return FALSE;
+		if (const_cast<AIUpdateInterface *>(rai)->getGoalObject() == me)
+			return FALSE;
+		AIGroup *g = const_cast<Object *>(requester)->getGroup();
+		if (g != nullptr && g == const_cast<Object *>(me)->getGroup())
+			return FALSE;
+	}
+	const ThingTemplate *mt = me->getTemplate(), *rt = requester->getTemplate();
+	if (mt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER) && rt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER))
+		return FALSE;
+	if (mt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_MOVE_FOR_NOONE))
+		return FALSE;
+	if (requester->isKindOf(KINDOF_INFANTRY) && !me->isKindOf(KINDOF_INFANTRY))
+		return FALSE;	// (test11, E3)
+	if (me->getLayer() != requester->getLayer())
+		return FALSE;
+	if (getPath() != nullptr)
+		return FALSE;
+	if (!isIdle())
+		return FALSE;
+	if (me->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
+		return FALSE;
+	return TRUE;
+}
+
+//----------------------------------------------------------------------------------------
+/** 85's search (7EECB0 -> 73B350 -> 6B4CF0, type 7; 17.1.3.4): off the way of the last asker's path and the one before
+	it (AI+488 / 492) -- Generals' getMoveAwayFromPath with the original's rejections; its search order and budget are
+	Generals' (the original's are not closed); none: once more through units (Generals' too). The new path: the path scan
+	runs on it (a third unit may be asked: 17.1.3.8) */
+Bool AIUpdateInterface::ra3FindMoveAwayPath()
+{
+	Object *unit = TheGameLogic->findObjectByID(m_moveOutOfWay1);
+	if (unit == nullptr || unit->getAI() == nullptr || unit->getAI()->getPath() == nullptr)
+		return FALSE;
+	Object *obj2 = TheGameLogic->findObjectByID(m_moveOutOfWay2);
+	Path *path2 = (obj2 && obj2->getAI()) ? obj2->getAI()->getPath() : nullptr;
+	Path *unitPath = unit->getAI()->getPath();
+	Path *newPath = TheAI->pathfinder()->getMoveAwayFromPath(getObject(), unit, unitPath, obj2, path2, TRUE);
+	if (newPath == nullptr && !canPathThroughUnits())
+	{
+		setCanPathThroughUnits(TRUE);
+		newPath = TheAI->pathfinder()->getMoveAwayFromPath(getObject(), unit, unitPath, obj2, path2, TRUE);
+	}
+	if (newPath == nullptr)
+		return FALSE;
+	destroyPath();
+	m_path = newPath;
+	wakeUpNow();
+	if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
+		TheAI->pathfinder()->moveAllies(getObject(), m_path);
+	return TRUE;
+}
+
+//----------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3EndMoveOutOfTheWay()
+{
+	destroyPath();
+	setCanPathThroughUnits(false);
+	clearMoveOutOfWay();
+	m_ra3Push.yieldRefused = FALSE;
+}
+
+//----------------------------------------------------------------------------------------
+/** 77C090 (IDA round 17, our check 5: a module's update, which module is not known; test11 S2, E3: the second Conscript
+	on the Hammer's way stepped aside when the tank's front was 15-20 from it, before they touched): each update of a
+	moving vehicle, the area ahead (its centre forward x 0.66 x its radius, of 1.1 x its radius): each idle friend there
+	that passes the gate (ra3YieldCandidate) is asked to give way, unless it already gives way to this one. Here for the
+	rules 4 vehicles that move on the ground (which units have the module: round 18) */
+void AIUpdateInterface::ra3ForwardYield()
+{
+	Object *obj = getObject();
+	const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
+	const Coord3D *dir = obj->getUnitDirectionVector2D();
+	Coord3D c = *obj->getPosition();
+	c.x += dir->x * 0.66f * r;
+	c.y += dir->y * 0.66f * r;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&c, 1.1f * r, FROM_CENTER_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o != nullptr; o = iter->next())
+	{
+		AIUpdateInterface *oai = o->getAI();
+
+		if (o == obj || oai == nullptr || !oai->ra3YieldCandidate(obj) || oai->ra3GivingWayTo(obj->getID()))
+			continue;
+		oai->aiMoveAwayFromUnit(obj, CMD_FROM_AI);
+	}
 }
 
 //----------------------------------------------------------------------------------------

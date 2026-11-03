@@ -662,6 +662,7 @@ public:
 		RA3_KIND_MOVE_FOR_NOONE = 0,		///< 786210: it pushes no one (the miners)
 		RA3_KIND_PATH_THROUGH_INFANTRY,		///< 7B78D0: no response against infantry
 		RA3_KIND_HORDE,						///< 7B78D0 / 796AA0
+		RA3_KIND_PATH_THROUGH_EACH_OTHER,	///< 68BCB0 (M3 item 3): two of them do not ask each other to give way
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
