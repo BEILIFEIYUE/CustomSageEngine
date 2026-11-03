@@ -75,6 +75,13 @@ static const char *const TheLocomotorPriorityNames[] =
 };
 static_assert(ARRAY_SIZE(TheLocomotorPriorityNames) == LOCOMOTOR_PRIORITY_COUNT + 1, "Array size");
 
+/// OpenCNC (rules 4, M0): Red Alert 3's Appearance, in its schema's order (AssetTypeLocomotorTemplate.xsd), for RA3Appearance
+static const char *const TheRA3LocomotorAppearanceNames[] =
+{
+	"TWO_LEGS", "FOUR_WHEELS", "HOVER", "HOVER_TANK", "WINGS", "HORDE", "HUGE_TWO_LEGS", "TREADS", "SHIP", "OTHER",
+	nullptr
+};
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -595,6 +602,18 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3ClampToPathTangent",	INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ClampToPathTangent) },
 		{ "RA3ReorientAtStart",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ReorientAtStart) },
 		{ "RA3FastTurnRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3FastTurnRadius) },
+		// OpenCNC (rules 4, M0): Red Alert 3's own values for the new mover (read by nothing yet)
+		{ "RA3SlowTurnRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3SlowTurnRadius) },
+		{ "RA3MinRandomTurnRadiusScale",	INI::parseReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3MinRandomTurnRadiusScale) },
+		{ "RA3MaxRandomTurnRadiusScale",	INI::parseReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3MaxRandomTurnRadiusScale) },
+		{ "RA3MaxTurnWithoutReform",	INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3MaxTurnWithoutReform) },
+		{ "RA3TurnThresholdHS",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3TurnThresholdHS) },
+		{ "RA3MinSpeed",						INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3MinSpeed) },
+		{ "RA3AccelerationSeconds",	INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3AccelerationSeconds) },
+		{ "RA3BrakingSeconds",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3BrakingSeconds) },
+		{ "RA3TurnWhileMoving",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3TurnWhileMoving) },
+		{ "RA3Appearance",					INI::parseIndexList,	TheRA3LocomotorAppearanceNames,	offsetof(LocomotorTemplate, m_ra3Appearance) },
+		{ "RA3AttackPathStartRunDistance",	INI::parseReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3AttackPathStartRunDistance) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
 		{ "MaximumWheelExtension", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_maximumWheelExtension) },

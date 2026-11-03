@@ -244,6 +244,19 @@ private:
 	Bool											m_ra3ReorientAtStart;		///< OpenCNC (S3-3, Red Alert 3's ReorientIfTurnTooSharp with SlowTurnRadius 0, not flying): a move first turns on the spot to its path (Locomotor::ra3StartTurn)
 	Real											m_ra3CirclingSpeed = 0;	///< OpenCNC (Red Alert 3's CirclingSpeed, test10): the speed it circles at with nothing to do (maintainCurrentPositionWings), a part of its top speed (the leeched drone's 50%: 75 of 150, below its least speed); 0: its least speed, as Zero Hour's
 	Real											m_ra3FastTurnRadius = 0;	///< OpenCNC (IDA round 14, 14.4.1): Red Alert 3's FastTurnRadius (with RA3ReorientAtStart; Locomotor::ra3NewPath)
+	// OpenCNC (rules 4, M0): Red Alert 3's own locomotor values as its data holds them, for the new mover (the rules 4 design,
+	// 5.1); read by nothing yet. Zero Hour's INI does not set them: the defaults are Red Alert 3's schema's
+	Real											m_ra3SlowTurnRadius = 0;						///< SlowTurnRadius
+	Real											m_ra3MinRandomTurnRadiusScale = 1;	///< MinRandomTurnRadiusScale
+	Real											m_ra3MaxRandomTurnRadiusScale = 1;	///< MaxRandomTurnRadiusScale
+	Real											m_ra3MaxTurnWithoutReform = 6.28318531f;	///< MaxTurnWithoutReform, in radians
+	Real											m_ra3TurnThresholdHS = 3.14159265f;	///< TurnThresholdHS, in radians
+	Real											m_ra3MinSpeed = 0;									///< MinSpeed, a part of its speed (may be above 1; m_minSpeed is clamped to the speed)
+	Real											m_ra3AccelerationSeconds = 1;				///< AccelerationSeconds
+	Real											m_ra3BrakingSeconds = 1;						///< BrakingSeconds
+	Bool											m_ra3TurnWhileMoving = true;				///< TurnWhileMoving
+	Int												m_ra3Appearance = -1;								///< Appearance, Red Alert 3's own (TheRA3LocomotorAppearanceNames; -1: not given)
+	Real											m_ra3AttackPathStartRunDistance = 0;	///< JetLocomotorData's AttackPathStartRunDistance
 	const FXList*							m_ra3WaterTransitionFX;	///< OpenCNC (Red Alert 3's WaterToAirTransitionFX, 2026-10-30): where its object crosses the water's surface into this locomotor's medium (up for an air one, down for a water one): the Sea-Wing's splashes
 	Bool											m_hasSuspension;				///< If true, calculate 4 wheel independent suspension values.
 	Real											m_maximumWheelExtension; ///< Maximum distance wheels can move down.  (negative value)

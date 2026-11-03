@@ -128,6 +128,19 @@
 
 ## 2026-11-02
 
+### 规则 4 · M0：导入新移动器要用的移动方式字段（只存不读，不改任何结果）
+- **为什么**：设计稿 §5.1 的移动器（M1/M2）要按原版的字段建曲线、限速：转弯半径（快 / 慢）、随机修正、不重新对正时的最大转角、高速时的转角阈值、原始的 `MinSpeed` 百分数、加减速秒数、`TurnWhileMoving`、原版的 `Appearance`（导入成引擎的枚举以后船和四轮分不开），以及飞机 `JetLocomotorData` 的 `AttackPathStartRunDistance`。
+- **改**：
+  - `SageObjectImport.cpp` 的 `locomotor()`：红警 3 和起义时刻写出 `RA3SlowTurnRadius`、`RA3Min/MaxRandomTurnRadiusScale`、`RA3MaxTurnWithoutReform`、`RA3TurnThresholdHS`、`RA3MinSpeed`、`RA3AccelerationSeconds`、`RA3BrakingSeconds`、`RA3TurnWhileMoving`、`RA3Appearance`、`RA3AttackPathStartRunDistance`。
+  - `RA3FastTurnRadius` 改成总是写；读它的 `ra3NewPath` 在没有 `RA3ReorientAtStart` 时直接返回，行为不变。
+  - CC3、凯恩之怒、CC4 不写。
+  - `LocomotorTemplate` 加 11 个成员和解析表行，现在没有读取者。
+- **核对**：无人机继承到 `RA3FastTurnRadius` 75、`RA3AttackPathStartRunDistance` 100（都来自 `JapanAntiAirShipAirLocomotor`），`RA3MinSpeed` 1.6（原值 160%），`RA3Appearance` WINGS。
+- **验证**：
+  - test1 100、6v6 180、6v6m2 181 个检查点不变，带 `-ra3game` 的两项也和基准相同。
+  - 红警 3 两个基准 271/0；fsm 中性 271/0。
+  - 规则 3 的 128 个场景和上次相同。
+
 ### 已生效红警 3 改动的审查（11-02）和四处小修（不改将军、不改红警 3 的结果）
 - **审查**：`claude/红警3已生效改动审查.md`（只读审查，子 agent）。结论：
   - 将军碰不到红警 3 分支，唯一的例外是自动队形（下面第 1 条）。

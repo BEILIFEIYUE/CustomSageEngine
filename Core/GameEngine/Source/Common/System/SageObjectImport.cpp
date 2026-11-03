@@ -55,6 +55,14 @@ std::string num(float v)
 	return b;
 }
 
+/// (rules 4, M0) a value as the data holds it: enough digits to read back the same float
+std::string rawNum(float v)
+{
+	char b[32];
+	snprintf(b, sizeof(b), "%.9g", v);
+	return b;
+}
+
 
 /// (P2) GGC_RA3_BALLISTIC_OLD=1: Red Alert 3's flights as before (FlingObjects straight at half their speed, without
 /// physics); GameLogic/LogicPhysics.h's ballisticOld
@@ -2752,10 +2760,29 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	    b("ReorientIfTurnTooSharp") && f("SlowTurnRadius") == 0)
 	{
 		s += "  RA3ReorientAtStart = Yes\n";
-		// (IDA round 14, 14.4.1) the turning radius it has when it moves faster than a quarter of its top speed: then a new
-		// path is a curve, else (none: SlowTurnRadius 0) it keeps its straight lines (Locomotor::ra3NewPath)
-		if (brakeSteps && f("FastTurnRadius") > 0)
-			s += "  RA3FastTurnRadius = " + num(f("FastTurnRadius")) + "\n";
+	}
+	// (rules 4, M0) Red Alert 3's own values for the new mover, as its data holds them (inheritance resolved): angles in
+	// radians, MinSpeed a part of its speed (may be above 1: the engine's MinSpeed above is clamped), times in seconds,
+	// Appearance its own (ships and four-wheelers apart). Read by nothing yet but RA3FastTurnRadius, which
+	// Locomotor::ra3NewPath uses only with RA3ReorientAtStart (IDA round 14, 14.4.1: the turning radius it has when it moves
+	// faster than a quarter of its top speed: a new path is then a curve, else it keeps its straight lines)
+	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	{
+		s += "  RA3FastTurnRadius = " + rawNum(f("FastTurnRadius")) + "\n";
+		s += "  RA3SlowTurnRadius = " + rawNum(f("SlowTurnRadius")) + "\n";
+		s += "  RA3MinRandomTurnRadiusScale = " + rawNum(t.getFloat("MinRandomTurnRadiusScale", 1.0f)) + "\n";
+		s += "  RA3MaxRandomTurnRadiusScale = " + rawNum(t.getFloat("MaxRandomTurnRadiusScale", 1.0f)) + "\n";
+		s += "  RA3MaxTurnWithoutReform = " + rawNum(t.getFloat("MaxTurnWithoutReform", 2.0f * kPi)) + "\n";
+		s += "  RA3TurnThresholdHS = " + rawNum(t.getFloat("TurnThresholdHS", kPi)) + "\n";
+		s += "  RA3MinSpeed = " + rawNum(f("MinSpeed")) + "\n";
+		s += "  RA3AccelerationSeconds = " + rawNum(t.getFloat("AccelerationSeconds", 1.0f)) + "\n";
+		s += "  RA3BrakingSeconds = " + rawNum(t.getFloat("BrakingSeconds", 1.0f)) + "\n";
+		s += std::string("  RA3TurnWhileMoving = ") + (t.getBool("TurnWhileMoving", true) ? "Yes" : "No") + "\n";
+		if (app)
+			s += std::string("  RA3Appearance = ") + app + "\n";
+		const TokenObject jet = t.object("JetLocomotorData");
+		if (jet.valid() && jet.has("AttackPathStartRunDistance"))
+			s += "  RA3AttackPathStartRunDistance = " + rawNum(jet.getFloat("AttackPathStartRunDistance")) + "\n";
 	}
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
 	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.
