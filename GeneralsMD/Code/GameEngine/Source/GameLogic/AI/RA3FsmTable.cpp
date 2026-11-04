@@ -46,6 +46,10 @@
 // CreatePath, 37 RotateToPath, 86 MoveOnPath, 87 RotateToAngle; 37 and 86 back to 83 when there is no path or 76F200
 // found no way round, status 201). The other modes keep 1 neutral (their original's 1 is another class, or part 2).
 // GGC_FSM_ONLY without 1 (and with 803120's 8,85,83,37,86): 1 neutral, as before.
+//
+// F2 part 2 (round 18 fsm_child.c 8136B0 / 813800 / 7F6940 / 802FD0, E1): 803CB0's 86 is the original's (no Generals move
+// inside: it watches the AI's move, never asks for a path itself; no path or not able to move: it goes on, 7FDA00 takes
+// it back to 83); 85 moves the claimed destination to the path's end; 803120's 86 runs its update once on entering.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -61,6 +65,13 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3StateMachine.h"	// (only to check the copy of its translation)
+#include "GameLogic/RA3PushGame.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
+#include "GameClient/Module/RA3SoundClientUpdate.h"
 
 #include <stdio.h>
 
@@ -413,8 +424,9 @@ protected:
 RA3RotateToPathState::~RA3RotateToPathState() { }
 
 /// 86 UnitAIMoveOnPathState (enter 8136B0, update 813800, cleanup 802FD0: Loc36 back to -1; its condition 7FDA00). Ours:
-/// Generals' AIMoveOutOfTheWayState inside, on the root machine (the move along the AI's path to its end); its exit
-/// also lets the speed cap go (RA3Push::onMoveStateExit, M3 item 2)
+/// Generals' AIMoveOutOfTheWayState inside, on the root machine (the move along the AI's path to its end), its update
+/// run once in the enter (F2 part 2: 8136B0 ends with 7F6940, the update's arrival check, so the move starts on the frame
+/// 86 is entered, as in 803CB0); its exit also lets the speed cap go (RA3Push::onMoveStateExit, M3 item 2)
 class RA3MoveOnPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveOnPathState, "RA3MoveOnPathState" )
@@ -424,7 +436,13 @@ public:
 		AIUpdateInterface *ai = machine->getOwner()->getAI();
 		m_move = newInstance(AIMoveOutOfTheWayState)( ai ? ai->ra3RootMachine() : machine );
 	}
-	virtual StateReturnType onEnter() override { return m_move->onEnter(); }
+	virtual StateReturnType onEnter() override
+	{
+		StateReturnType ret = m_move->onEnter();
+		if ( ret == STATE_CONTINUE )
+			ret = m_move->update();
+		return ret;
+	}
 	virtual StateReturnType update() override { return m_move->update(); }
 	virtual void onExit( StateExitType status ) override { m_move->onExit( status ); }
 protected:
@@ -483,14 +501,22 @@ const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
 /// a second point +72 with its flag +68, the angle +84, +124) and starts it at its first state (104); the update runs it.
 /// The cleanup (998-1027, E1) drops the child, then with the object's status 157 (BACKING_UP) only clears that, else
 /// sets the AI's path to none (70D440 with the empty reference) and calls 6D9320 (not known). Ours: the goal object and
-/// position (SageState::prepareChild); the path dropped (destroyPath, which also clears the locomotor's goal). Gaps: the
+/// position (SageState::prepareChild); AI392 set to 0 first (a stand-in); the path dropped (destroyPath, which also
+/// clears the locomotor's goal). Gaps: the
 /// second point, the angle and +124 (we carry none), status 157 (not ours), 6D9320
 class RA3UnitMoveToGoalState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveToGoalState, "RA3UnitMoveToGoalState" )
 public:
 	RA3UnitMoveToGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType onEnter() override
+	{
+		// (F2 part 2, a stand-in) AI392 (the way on past the path's end, 7F6940) 0: nobody in 803CB0 writes it, the
+		// original's writers (8026D0's 83 ...) clear it in their cleanup (7F5C30); Generals' neutral states do not
+		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+			ai->setPathExtraDistance( 0 );
+		return enterChild();
+	}
 	virtual StateReturnType update() override { return updateChild(); }
 	virtual void onExit( StateExitType status ) override
 	{
@@ -546,12 +572,13 @@ RA3AttemptSkipMoveState::~RA3AttemptSkipMoveState() { }
 /// when it may be, then AIUpdateInterface::requestPath and friend_startingMove, as AIInternalMoveToState::computePath:
 /// its blocked counts cleared, for 7A9580's AI+356 / AI+1076; without it a unit blocked head-on asked its path as
 /// "blocked and stuck" and got none, t12_head); the waiting and the answer as 7F51E0 (our paths start at the object).
-/// Gap: 7EE810
+/// (F2 part 2) With the path there, the claimed destination moves to its end (or, not adjusted, goes): Generals' move did
+/// that in its first update, 86 has none now. Gap: 7EE810
 class RA3CreatePathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CreatePathState, "RA3CreatePathState" )
 public:
-	RA3CreatePathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	RA3CreatePathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_adjust( FALSE ) { }
 	virtual StateReturnType onEnter() override
 	{
 		Object *obj = getMachineOwner();
@@ -573,6 +600,7 @@ public:
 		}
 		ai->requestPath( &goal, adjust );
 		ai->friend_startingMove();
+		m_adjust = adjust;
 		return answer();
 	}
 	virtual StateReturnType update() override { return answer(); }
@@ -581,104 +609,207 @@ protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		// 2: (F2 part 2) whether the destination was adjusted
+		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
+		if ( version >= 2 )
+			xfer->xferBool( &m_adjust );
 	}
 	virtual void loadPostProcess() override { }
 private:
 	/// 7F51E0
 	StateReturnType answer()
 	{
-		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
 		if ( ai == nullptr )
 			return STATE_FAILURE;
 		if ( ai->isWaitingForPath() )
 			return STATE_CONTINUE;
-		return ai->getPath() != nullptr ? STATE_SUCCESS : STATE_FAILURE;
+		Path *path = ai->getPath();
+		if ( path == nullptr )
+			return STATE_FAILURE;
+		if ( m_adjust && path->getLastNode() )
+			TheAI->pathfinder()->updateGoal( obj, path->getLastNode()->getPosition(), path->getLastNode()->getLayer() );
+		else
+			TheAI->pathfinder()->removeGoal( obj );
+		return STATE_SUCCESS;
 	}
+	Bool m_adjust;		///< the destination was adjusted (and claimed)
 };
 RA3CreatePathState::~RA3CreatePathState() { }
 
-/// (the stand-in inside 803CB0's 86) Generals' AIMoveToState on the path 85 made: the request of its enter takes the AI's
-/// path (waited for in its first update, as AIMoveOutOfTheWayState::computePath does); later requests are its own (its
-/// repaths when blocked or when the goal object moved)
-class RA3MoveToGoalMove : public AIMoveToState
+/// (8136B0 / 813800: the bits 0x80000 / 0x100000 of the object's +132) the object may not move: Red Alert 3's statuses
+/// IMMOBILE (51) and IMMOBILE_ALLOW_ROTATE (52) (as AIInternalMoveToState's ra3MoveBlocked), or the engine's IMMOBILE
+Bool ra3Immobile( const Object *obj )
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToGoalMove, "RA3MoveToGoalMove" )
-public:
-	RA3MoveToGoalMove( StateMachine *machine ) : AIMoveToState( machine ), m_entering( FALSE ) { }
-	virtual StateReturnType onEnter() override
-	{
-		m_entering = TRUE;
-		const StateReturnType ret = AIMoveToState::onEnter();
-		m_entering = FALSE;
-		return ret;
-	}
-protected:
-	virtual Bool computePath() override
-	{
-		if ( !m_entering )
-			return AIInternalMoveToState::computePath();
-		m_waitingForPath = true;
-		getMachineOwner()->getAI()->friend_startingMove();
-		return true;
-	}
-private:
-	Bool m_entering;		///< (only inside onEnter: not saved)
-};
-RA3MoveToGoalMove::~RA3MoveToGoalMove() { }
+	if ( obj->testStatus( OBJECT_STATUS_IMMOBILE ) )
+		return TRUE;
+	static const Int immobile = RA3WeaponStatuses::statusIndex( "IMMOBILE" );
+	static const Int allowRotate = RA3WeaponStatuses::statusIndex( "IMMOBILE_ALLOW_ROTATE" );
+	return ( immobile >= 0 && RA3WeaponStatuses::isOn( obj, immobile ) )
+		|| ( allowRotate >= 0 && RA3WeaponStatuses::isOn( obj, allowRotate ) );
+}
 
-/// 86 UnitAIMoveOnPathState in 803CB0 (enter 8136B0, update 813800, cleanup 802FD0; its conditions 7FDA00 and
-/// 7FDEB0(201), both to 83). 8136B0 (round 18 fsm_child.c 4149-4200, E1) fails with the object's status bit 0x80000 or
-/// 0x100000 of +132 (51 / 52: IMMOBILE, IMMOBILE_ALLOW_ROTATE), sets the move up (the AI's virtual +604 ...) and ends
-/// with the arrival check 7F6940, as the update: the move starts on the frame 86 is entered. Ours: RA3MoveToGoalMove
-/// inside, on the root machine (its goal object and position: the root's), its update run once in the enter (not while
-/// 76F200's status 201 is there); an update while status 201 is there does not run it (7FDEB0 takes it, to 83: the path
-/// made again there, not also by Generals' repath). Its exit lets the speed cap go (RA3Push::onMoveStateExit, 802FD0's
-/// Loc36). Gaps: 8136B0's other steps and 813800 (Generals' move: its own repaths stay)
+/// 86 UnitAIMoveOnPathState in 803CB0 (enter 8136B0, update 813800, cleanup 802FD0; round 18 fsm_child.c 4149-4207,
+/// 4568-4690, 4690-4760, E1; its conditions 7FDA00 and 7FDEB0(201), both to 83). The move is the AI's (its virtual +604
+/// each frame: AIUpdateInterface::setLocomotorGoalPositionOnPath; the locomotor runs in the AI's update); the state
+/// watches it:
+/// - enter (8136B0): failure while the object may not move (ra3Immobile); the locomotor's start (6FAA30: Loc64 0x2000
+///   and +192 cleared; Generals' Locomotor::startMove), the AI's move started (76D470: friend_startingMove), the moving
+///   look (model condition 143, MOVING) when further than 5 from the goal and already faster than a quarter of its top
+///   speed (78D170), else off (802EE0); the speed (6D9290: the machine's virtual +64 into AI+76; Generals' FAST_AS_POSSIBLE
+///   or the formation's), the move sound (80D950), then the arrival check (7F6940): it moves on the frame 86 is entered;
+/// - update (813800): with no path, or while it may not move, only goes on (0; with no path 7FDA00 takes it back to 83);
+///   else the move, the moving look (off when close enough, stopped (6FB3D0: may not move or blocked frames, AI+400) or
+///   with no top speed (777A40)) and 7F6940. It never asks for a path itself: no repath when blocked or when the goal
+///   object moved (Generals' AIMoveToState did; the original goes back to 83 by its conditions only);
+/// - 7F6940: there when less than the locomotor's close-enough distance is left, or when the path goes on (AI392) further
+///   than its speed (Loc+56) and less than two frames are left; a ground mover also within 80 of the path's end
+///   (AI virtual +628 taken as isDoingGroundMovement, Generals' place of that check); then the locomotor's goal goes
+///   (6FBFD0 -> AI virtual +624: setLocomotorGoalNone; 6FBFD0 not exported, taken as always);
+/// - cleanup (802FD0): the moving look off, the path dropped and the move ended (70D440 with no path, 6D9320), the
+///   speed cap let go (Loc36 = -1: RA3Push::onMoveStateExit). Ours: the move ended (friend_endingMove) but the path
+///   kept: our mover cannot brake without one, dropping it here stopped a unit dead on the frame 7FDEB0 took it back to
+///   83 (t12_head: the Hammers 38 apart, not 28; the original brakes 14-15 frames); 85's request replaces it, the
+///   root's cleanup (7F6D30) drops it.
+/// Stand-ins / gaps: the sound as Generals' Red Alert 3 one; 78D170 /
+/// 777A40 without the speed cap (Loc36); 6FB3D0's status 53; Flag_or140 (8136B0, not known); 802FD0's exceptions
+/// (status 157 RESET_GOAL_POSITION, 78: not ours), its model conditions 157-159 (BACKING_UP ...), Loc+164 (reverse:
+/// not ours) and AI+380
 class RA3MoveToGoalOnPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToGoalOnPathState, "RA3MoveToGoalOnPathState" )
 public:
-	RA3MoveToGoalOnPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
-	{
-		AIUpdateInterface *ai = machine->getOwner()->getAI();
-		m_move = newInstance(RA3MoveToGoalMove)( ai ? ai->ra3RootMachine() : machine );
-	}
+	RA3MoveToGoalOnPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		StateReturnType ret = m_move->onEnter();
-		if ( ret == STATE_CONTINUE && !noWayRoundPending() )
-			ret = m_move->update();
-		return ret;
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		if ( ai == nullptr || ra3Immobile( obj ) )
+			return STATE_FAILURE;
+		Locomotor *loco = ai->getCurLocomotor();
+		if ( loco )
+			loco->startMove();
+		ai->friend_startingMove();
+		if ( ai->getPath() )
+			ai->setLocomotorGoalPositionOnPath();
+		const Coord3D *pos = obj->getPosition();
+		const Coord3D *goal = getMachineGoalPosition();
+		const Real dz = pos->z - goal->z;
+		const Real dy = pos->y - goal->y;
+		const Real dx = pos->x - goal->x;
+		if ( dz * dz + dy * dy + dx * dx > 25.0f )
+		{
+			const Real left = leftToGo( ai );
+			if ( !stopped( obj, ai ) && loco && currentSpeed( obj ) > ai->getCurLocomotorSpeed() * 0.25f
+				&& left > loco->getCloseEnoughDist() )
+				obj->setModelConditionState( MODELCONDITION_MOVING );
+			else
+				obj->clearModelConditionState( MODELCONDITION_MOVING );
+		}
+		ai->setDesiredSpeed( FAST_AS_POSSIBLE );
+		if ( obj->getFormationID() != NO_FORMATION_ID && ai->getGroup() )
+			ai->setDesiredSpeed( ai->getGroup()->getSpeed() );
+		moveSound( obj );
+		return arrival();
 	}
 	virtual StateReturnType update() override
 	{
-		if ( noWayRoundPending() )
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		if ( ai == nullptr || ra3Immobile( obj ) || ai->getPath() == nullptr )
 			return STATE_CONTINUE;
-		return m_move->update();
+		ai->setLocomotorGoalPositionOnPath();
+		const Locomotor *loco = ai->getCurLocomotor();
+		if ( loco == nullptr || leftToGo( ai ) < loco->getCloseEnoughDist() || stopped( obj, ai )
+			|| ai->getCurLocomotorSpeed() == 0.0f )
+			obj->clearModelConditionState( MODELCONDITION_MOVING );
+		else
+			obj->setModelConditionState( MODELCONDITION_MOVING );
+		return arrival();
 	}
-	virtual void onExit( StateExitType status ) override { m_move->onExit( status ); }
+	virtual void onExit( StateExitType status ) override
+	{
+		Object *obj = getMachineOwner();
+		obj->clearModelConditionState( MODELCONDITION_MOVING );
+		AIUpdateInterface *ai = obj->getAI();
+		if ( ai )
+			ai->friend_endingMove();
+		RA3Push::onMoveStateExit( obj );
+	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		// 2: (F2 part 2) no Generals move inside
+		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
-		xfer->xferSnapshot( m_move );
 	}
 	virtual void loadPostProcess() override { }
 private:
-	Bool noWayRoundPending()
+	/// 70D500: the way left on the path (Generals' getLocomotorDistanceToGoal); 200 with no path
+	static Real leftToGo( AIUpdateInterface *ai )
 	{
-		const AIUpdateInterface *ai = getMachineOwner()->getAI();
-		return ai != nullptr && ai->ra3PathRebuildPending();
+		return ai->getPath() ? ai->getLocomotorDistanceToGoal() : 200.0f;
 	}
-	RA3MoveToGoalMove *m_move;
+	/// Loc+56: the speed it goes now (per frame)
+	static Real currentSpeed( const Object *obj )
+	{
+		return obj->getPhysics() ? obj->getPhysics()->getForwardSpeed2D() : 0.0f;
+	}
+	/// 6FB3D0: it may not move, or it was blocked (AI+400: the blocked frames)
+	static Bool stopped( const Object *obj, const AIUpdateInterface *ai )
+	{
+		return ra3Immobile( obj ) || ai->getNumFramesBlocked() > 0;
+	}
+	/// 80D950: the move's start sound (as AIInternalMoveToState::startMoveSound for Red Alert 3)
+	static void moveSound( const Object *obj )
+	{
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const AudioEventRTS *start = nullptr;
+		if ( body && IS_CONDITION_WORSE( body->getDamageState(), BODY_DAMAGED ) )
+			start = RA3SoundSelectorClientUpdate::find( obj, "SoundMoveStartDamaged" );
+		if ( start == nullptr )
+			start = RA3SoundSelectorClientUpdate::find( obj, "SoundMoveStart" );
+		if ( start )
+		{
+			AudioEventRTS sound( *start );
+			sound.setObjectID( obj->getID() );
+			TheAudio->addAudioEvent( &sound );
+		}
+	}
+	/// 7F6940
+	StateReturnType arrival()
+	{
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		const Locomotor *loco = ai->getCurLocomotor();
+		if ( loco == nullptr )
+			return STATE_CONTINUE;
+		const Real left = leftToGo( ai );
+		if ( loco->getCloseEnoughDist() <= left )
+		{
+			const Real speed = currentSpeed( obj );
+			if ( ai->getPathExtraDistance() <= speed || speed + speed <= left )
+				return STATE_CONTINUE;
+		}
+		Path *path = ai->getPath();
+		if ( path && ai->isDoingGroundMovement() )
+		{
+			const Coord3D *end = path->getLastNode() ? path->getLastNode()->getPosition() : getMachineGoalPosition();
+			const Real dy = obj->getPosition()->y - end->y;
+			const Real dx = obj->getPosition()->x - end->x;
+			if ( dy * dy + dx * dx > 6400.0f )
+				return STATE_CONTINUE;
+		}
+		ai->setLocomotorGoalNone();
+		return STATE_SUCCESS;
+	}
 };
-RA3MoveToGoalOnPathState::~RA3MoveToGoalOnPathState() { deleteInstance( m_move ); }
+RA3MoveToGoalOnPathState::~RA3MoveToGoalOnPathState() { }
 
 /// 87 UnitAIRotateToAngleState (enter 7F73E0, update 7EF130, cleanup 7EF140: none of them in the exports). 7EF130 jumps
 /// to 7EF080 (round 17 fresh run b123 yield.c 1961-2000, E1, "UnitAIRotateToAngleState +20"): toward the machine's angle
