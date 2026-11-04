@@ -615,6 +615,8 @@ public:
 	void ra3SetDetourPath(Path *path);
 	/// (M3) 76F200 found no way round (its 2, the object's status 201): TRUE once, the move state makes its path again
 	Bool ra3TakePathRebuild() { const Bool r = m_ra3Push.rebuildPath; m_ra3Push.rebuildPath = FALSE; return r; }
+	/// (rules 4, F2) the same, not taken (803CB0's 86: its update waits for 7FDEB0(201) to take it)
+	Bool ra3PathRebuildPending() const { return m_ra3Push.rebuildPath; }
 	/// (M3 item 2, GGC_RA3_PUSH_CAP_OLD=1) held down behind other as Generals does (calculateMaxBlockedSpeed)
 	void ra3OldBlockedSpeed(Object *other);
 	/// (rules 4, M3 item 3) Red Alert 3's giving way for this unit: the physics' push part on (RA3Push::active), or its

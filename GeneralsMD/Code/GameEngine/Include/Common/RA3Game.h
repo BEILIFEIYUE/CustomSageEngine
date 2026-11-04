@@ -61,6 +61,9 @@ namespace RA3Game
 // ends ("[ra3gap] <kind> ..."). tools/ra3/gapsum.py adds up the logs of many runs.
 /// whether the gap log is on (GGC_RA3_GAP=1)
 bool gapLogging();
+/// (rules 4, F2) UnitAISettings' SkipMoveMinDistance (importGameData; SDK default 10): a move to a goal nearer than this
+/// (XY) is skipped (803CB0's 104 UnitAIAttemptSkipMoveState: 7F4C20 reads the AI settings' +128, CE9808)
+float skipMoveMinDistance();
 /// the importer left these out of the definition of this engine template (and its own objects', "<name>: ..." items)
 void gapTemplate(const std::string &templateName, const std::vector<std::string> &items);
 /// an object of an imported template was made (RA3WeaponStatuses::onObjectCreated)

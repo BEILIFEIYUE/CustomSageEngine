@@ -4192,6 +4192,8 @@ static void reportUnits()
 	say("unit report: %u units, %u armors", count, (unsigned)armors.size());
 }
 
+namespace { float s_skipMoveMinDistance = 10.0f; }	// (rules 4, F2) importGameData: UnitAISettings' SkipMoveMinDistance
+
 void RA3Game::importGameData()
 {
 	if (!TheSageAssetManager || !TheGlobalData->m_ra3Only)
@@ -4301,6 +4303,7 @@ void RA3Game::importGameData()
 		g.m_MaxLowEnergyProductionSpeed = gd.unitAI.maxLowEnergyProductionSpeed;
 		g.m_LowEnergyPenaltyModifier = gd.unitAI.lowEnergyPenaltyModifier;
 		g.m_sellPercentage = gd.unitAI.sellPercentage;
+		s_skipMoveMinDistance = gd.unitAI.skipMoveMinDistance;
 	}
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
@@ -5518,6 +5521,11 @@ bool RA3Game::gapLogging()
 {
 	static const bool on = getenv("GGC_RA3_GAP") && getenv("GGC_RA3_GAP")[0] == '1';
 	return on;
+}
+
+float RA3Game::skipMoveMinDistance()
+{
+	return s_skipMoveMinDistance;
 }
 
 void RA3Game::gapTemplate(const std::string &templateName, const std::vector<std::string> &items)

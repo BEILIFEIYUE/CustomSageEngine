@@ -67,6 +67,12 @@
 { "RA3StartMoveState", 64, 32 },
 { "RA3RotateToPathState", 64, 32 },
 { "RA3MoveOnPathState", 64, 32 },
+{ "RA3UnitMoveToGoalState", 600, 32 },	// OpenCNC (rules 4, F2): 1 and its child 803CB0's states (RA3FsmTable.cpp)
+{ "RA3AttemptSkipMoveState", 256, 32 },
+{ "RA3CreatePathState", 256, 32 },
+{ "RA3MoveToGoalOnPathState", 256, 32 },
+{ "RA3MoveToGoalMove", 256, 32 },
+{ "RA3RotateToAngleState", 256, 32 },
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

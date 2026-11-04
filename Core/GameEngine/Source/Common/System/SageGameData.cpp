@@ -570,7 +570,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 	}
 
 	// --- UnitAISettings: MinLowEnergyProductionSpeed, MaxLowEnergyProductionSpeed, LowEnergyPenaltyModifier,
-	// SellPercentage (a fraction)
+	// SellPercentage (a fraction), SkipMoveMinDistance (rules 4, F2: 803CB0's 104)
 	const TokenObject ua = view(db.find("UnitAISettings", "Settings_UnitAI"));
 	if (ua.isStructure())
 	{
@@ -580,6 +580,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		ai.maxLowEnergyProductionSpeed = ua.getFloat("MaxLowEnergyProductionSpeed");
 		ai.lowEnergyPenaltyModifier = ua.getFloat("LowEnergyPenaltyModifier");
 		ai.sellPercentage = ua.getFloat("SellPercentage");
+		ai.skipMoveMinDistance = ua.getFloat("SkipMoveMinDistance", 10.0f);
 	}
 
 	// --- AIData: the fields the engine's AIData has too. Times are milliseconds (the engine's durations),

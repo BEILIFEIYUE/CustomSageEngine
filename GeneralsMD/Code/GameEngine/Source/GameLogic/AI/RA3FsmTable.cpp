@@ -40,6 +40,12 @@
 // M3 item 3 (rules 4, IDA round 17 17.1.3, test11): 26 UnitAIMoveOutOfTheWayState native, with its child 803120
 // MoveOutOfTheWayStateMachine (8 TimedIdle, 85 GetMoveAwayFromPath, 83 StartMove, 37 RotateToPath, 86 MoveOnPath);
 // entered directly by command 48 (AIUpdateInterface::privateMoveAwayFromUnit). GGC_RA3_YIELD_OLD=1: 26 neutral.
+//
+// F2 part 1 (rules 4, design 4.1 step 2; IDA round 17 17.2.1 / 17.1.3.9, round 18 18.5.3): in mode 7 (UnitAIStateMachine)
+// 1 UnitAIMoveToGoalState native, with its child 803CB0 MoveToGoalStateMachine (104 AttemptSkipMove, 83 StartMove, 85
+// CreatePath, 37 RotateToPath, 86 MoveOnPath, 87 RotateToAngle; 37 and 86 back to 83 when there is no path or 76F200
+// found no way round, status 201). The other modes keep 1 neutral (their original's 1 is another class, or part 2).
+// GGC_FSM_ONLY without 1 (and with 803120's 8,85,83,37,86): 1 neutral, as before.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -47,8 +53,13 @@
 
 #include "Common/RA3Game.h"
 #include "Common/Xfer.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/AIStateMachine.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3StateMachine.h"	// (only to check the copy of its translation)
 
 #include <stdio.h>
@@ -349,14 +360,22 @@ protected:
 };
 RA3GetMoveAwayFromPathState::~RA3GetMoveAwayFromPathState() { }
 
-/// 83 UnitAIStartMoveState (enter 820DB0: the goal into the machine, a NEXT_MOVE_IS_REVERSE move backwards; update
-/// 7EF2A0: success). Gap: success at once (the path is the AI's already; the reverse flag: not here)
+/// 83 UnitAIStartMoveState (enter 820DB0, round 18 fsm_child.c 3976-4020, E1: the goal (6114D0: the goal object's
+/// position, else the machine's point) into the machine's point (+44); with the object's status 50 NEXT_MOVE_IS_REVERSE
+/// that is cleared and the locomotor's +164 (backwards) set, else +164 cleared; success. Update 7EF2A0: success). Ours
+/// (F2): the goal object's position into the machine's goal position (803120: nobody reads it after). Gap: the reverse
+/// flag (not ours), 6114D0's other cases (see 104)
 class RA3StartMoveState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StartMoveState, "RA3StartMoveState" )
 public:
 	RA3StartMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
+	virtual StateReturnType onEnter() override
+	{
+		if ( const Object *goalObj = getMachineGoalObject() )
+			getMachine()->setGoalPosition( goalObj->getPosition() );
+		return STATE_SUCCESS;
+	}
 	virtual StateReturnType update() override { return STATE_SUCCESS; }
 	virtual void onExit( StateExitType status ) override { }
 protected:
@@ -453,6 +472,278 @@ const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
 	(UnsignedShort)( sizeof(MOVE_OUT_OF_THE_WAY_ROWS) / sizeof(MOVE_OUT_OF_THE_WAY_ROWS[0]) )
 };
 
+//-------------------------------------------------------------------------------------------------
+// (rules 4, F2 part 1) the move: 1 UnitAIMoveToGoalState and its child, 803CB0 MoveToGoalStateMachine (IDA round 17 b1
+// state_defs.tsv and 17.2.1, E2; the callbacks: round 17 fresh run b123 yield.c and round 18 b1234 fsm_child.c, E1).
+// Mode 7 only (UNIT_ROOT)
+//-------------------------------------------------------------------------------------------------
+
+/// 1 UnitAIMoveToGoalState (mode 7, 810BD0: success and failure 0; enter 7F6D00, update 7F49B0, cleanup 7F6D30). The
+/// enter (fsm_child.c 936-990, E1) builds 803CB0 (the factory 803E90), gives it the root's goal (609A70: the point +44,
+/// a second point +72 with its flag +68, the angle +84, +124) and starts it at its first state (104); the update runs it.
+/// The cleanup (998-1027, E1) drops the child, then with the object's status 157 (BACKING_UP) only clears that, else
+/// sets the AI's path to none (70D440 with the empty reference) and calls 6D9320 (not known). Ours: the goal object and
+/// position (SageState::prepareChild); the path dropped (destroyPath, which also clears the locomotor's goal). Gaps: the
+/// second point, the angle and +124 (we carry none), status 157 (not ours), 6D9320
+class RA3UnitMoveToGoalState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveToGoalState, "RA3UnitMoveToGoalState" )
+public:
+	RA3UnitMoveToGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai )
+			ai->destroyPath();
+	}
+};
+RA3UnitMoveToGoalState::~RA3UnitMoveToGoalState() { }
+
+/// 104 UnitAIAttemptSkipMoveState (enter 7F4C20, round 17 fresh run b123 yield.c 1124-1150, E1; update 7EF2A0: success;
+/// 17.1.3.9): the goal (6114D0: the goal object's position, else the machine's point) nearer in XY than the AI settings'
+/// SkipMoveMinDistance (CE9808 +128: UnitAISettings, SDK default 10; strictly nearer) clears the object's status 50
+/// (NEXT_MOVE_IS_REVERSE) and succeeds (to 87: no move), else fails (to 83). Gaps: 6114D0's other cases (the goal
+/// object's point only when its +220 matches the AI's, a flag of 71B740 may move the point), status 50 (not ours)
+class RA3AttemptSkipMoveState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AttemptSkipMoveState, "RA3AttemptSkipMoveState" )
+public:
+	RA3AttemptSkipMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		const Object *obj = getMachineOwner();
+		const Object *goalObj = getMachineGoalObject();
+		const Coord3D *goal = goalObj ? goalObj->getPosition() : getMachineGoalPosition();
+		const Real dy = goal->y - obj->getPosition()->y;
+		const Real dx = goal->x - obj->getPosition()->x;
+		const Real skip = RA3Game::skipMoveMinDistance();
+		return ( skip * skip <= dy * dy + dx * dx ) ? STATE_FAILURE : STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3AttemptSkipMoveState::~RA3AttemptSkipMoveState() { }
+
+/// 85 UnitAICreatePathState (803CB0's; enter 801F90, update 801FE0 -> 7F51E0, cleanup 7EE810; round 18 fsm_child.c
+/// 4847-4995, E1). The enter puts the machine's point through 6DD230 (the object's +268, with 6DD310's value: not known)
+/// and asks the AI for a path there (7A9580: the point into AI+360, its offset from the second point (or from itself)
+/// into AI+372, AI+356 and AI+1076 cleared, then 7A9510), then answers as the update, 7F51E0: while the AI waits for its
+/// path (AI+1072) 0, no path (AI+336, or no first node) failure, else success (the path's start moved to the object
+/// when it is not there). The cleanup sets AI+396 to 1.0 (not known). Ours: Generals' way of asking as the stand-in for
+/// 6DD230 / 7A9580 (AIMoveToState / AIInternalMoveToState::onEnter: the destination moved to a free spot and claimed
+/// when it may be, then AIUpdateInterface::requestPath and friend_startingMove, as AIInternalMoveToState::computePath:
+/// its blocked counts cleared, for 7A9580's AI+356 / AI+1076; without it a unit blocked head-on asked its path as
+/// "blocked and stuck" and got none, t12_head); the waiting and the answer as 7F51E0 (our paths start at the object).
+/// Gap: 7EE810
+class RA3CreatePathState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CreatePathState, "RA3CreatePathState" )
+public:
+	RA3CreatePathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		if ( ai == nullptr )
+			return STATE_FAILURE;
+		Coord3D goal = *getMachineGoalPosition();
+		Bool adjust = !obj->testStatus( OBJECT_STATUS_PARACHUTING ) && ai->isAllowedToAdjustDestination();
+		const Object *goalObj = getMachineGoalObject();
+		if ( goalObj && goalObj->getID() == ai->getIgnoredObstacleID() )
+			adjust = FALSE;
+		if ( ai->getCurLocomotor() && ai->getCurLocomotor()->isUltraAccurate() )
+			adjust = FALSE;
+		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
+		{
+			if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getLocomotorSet(), &goal ) )
+				TheAI->pathfinder()->snapClosestGoalPosition( obj, &goal );
+			TheAI->pathfinder()->updateGoal( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
+		}
+		ai->requestPath( &goal, adjust );
+		ai->friend_startingMove();
+		return answer();
+	}
+	virtual StateReturnType update() override { return answer(); }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	/// 7F51E0
+	StateReturnType answer()
+	{
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai == nullptr )
+			return STATE_FAILURE;
+		if ( ai->isWaitingForPath() )
+			return STATE_CONTINUE;
+		return ai->getPath() != nullptr ? STATE_SUCCESS : STATE_FAILURE;
+	}
+};
+RA3CreatePathState::~RA3CreatePathState() { }
+
+/// (the stand-in inside 803CB0's 86) Generals' AIMoveToState on the path 85 made: the request of its enter takes the AI's
+/// path (waited for in its first update, as AIMoveOutOfTheWayState::computePath does); later requests are its own (its
+/// repaths when blocked or when the goal object moved)
+class RA3MoveToGoalMove : public AIMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToGoalMove, "RA3MoveToGoalMove" )
+public:
+	RA3MoveToGoalMove( StateMachine *machine ) : AIMoveToState( machine ), m_entering( FALSE ) { }
+	virtual StateReturnType onEnter() override
+	{
+		m_entering = TRUE;
+		const StateReturnType ret = AIMoveToState::onEnter();
+		m_entering = FALSE;
+		return ret;
+	}
+protected:
+	virtual Bool computePath() override
+	{
+		if ( !m_entering )
+			return AIInternalMoveToState::computePath();
+		m_waitingForPath = true;
+		getMachineOwner()->getAI()->friend_startingMove();
+		return true;
+	}
+private:
+	Bool m_entering;		///< (only inside onEnter: not saved)
+};
+RA3MoveToGoalMove::~RA3MoveToGoalMove() { }
+
+/// 86 UnitAIMoveOnPathState in 803CB0 (enter 8136B0, update 813800, cleanup 802FD0; its conditions 7FDA00 and
+/// 7FDEB0(201), both to 83). 8136B0 (round 18 fsm_child.c 4149-4200, E1) fails with the object's status bit 0x80000 or
+/// 0x100000 of +132 (51 / 52: IMMOBILE, IMMOBILE_ALLOW_ROTATE), sets the move up (the AI's virtual +604 ...) and ends
+/// with the arrival check 7F6940, as the update: the move starts on the frame 86 is entered. Ours: RA3MoveToGoalMove
+/// inside, on the root machine (its goal object and position: the root's), its update run once in the enter (not while
+/// 76F200's status 201 is there); an update while status 201 is there does not run it (7FDEB0 takes it, to 83: the path
+/// made again there, not also by Generals' repath). Its exit lets the speed cap go (RA3Push::onMoveStateExit, 802FD0's
+/// Loc36). Gaps: 8136B0's other steps and 813800 (Generals' move: its own repaths stay)
+class RA3MoveToGoalOnPathState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToGoalOnPathState, "RA3MoveToGoalOnPathState" )
+public:
+	RA3MoveToGoalOnPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
+	{
+		AIUpdateInterface *ai = machine->getOwner()->getAI();
+		m_move = newInstance(RA3MoveToGoalMove)( ai ? ai->ra3RootMachine() : machine );
+	}
+	virtual StateReturnType onEnter() override
+	{
+		StateReturnType ret = m_move->onEnter();
+		if ( ret == STATE_CONTINUE && !noWayRoundPending() )
+			ret = m_move->update();
+		return ret;
+	}
+	virtual StateReturnType update() override
+	{
+		if ( noWayRoundPending() )
+			return STATE_CONTINUE;
+		return m_move->update();
+	}
+	virtual void onExit( StateExitType status ) override { m_move->onExit( status ); }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferSnapshot( m_move );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	Bool noWayRoundPending()
+	{
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		return ai != nullptr && ai->ra3PathRebuildPending();
+	}
+	RA3MoveToGoalMove *m_move;
+};
+RA3MoveToGoalOnPathState::~RA3MoveToGoalOnPathState() { deleteInstance( m_move ); }
+
+/// 87 UnitAIRotateToAngleState (enter 7F73E0, update 7EF130, cleanup 7EF140: none of them in the exports). 7EF130 jumps
+/// to 7EF080 (round 17 fresh run b123 yield.c 1961-2000, E1, "UnitAIRotateToAngleState +20"): toward the machine's angle
+/// (+84) the AI turns (its virtual +620) while it is more than pi/20 off (0), else the object is set to it (success).
+/// The angle is the root's (609A70); 601890 writes it (orders with a facing: AIUpdateInterface_order37*), else it is
+/// FLT_MAX. Stand-in: we carry no angle, so success at once (what 7F73E0 is taken to do with FLT_MAX: not seen)
+class RA3RotateToAngleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3RotateToAngleState, "RA3RotateToAngleState" )
+public:
+	RA3RotateToAngleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3RotateToAngleState::~RA3RotateToAngleState() { }
+
+State *makeMoveToGoal( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitMoveToGoalState)( machine, def ); }
+State *makeAttemptSkipMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3AttemptSkipMoveState)( machine, def ); }
+State *makeCreatePath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3CreatePathState)( machine, def ); }
+State *makeMoveToGoalOnPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveToGoalOnPathState)( machine, def ); }
+State *makeRotateToAngle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3RotateToAngleState)( machine, def ); }
+
+/// 7FDEB0 with the argument 201 (803CB0's 37 and 86, to 83: the path made again): the object's status 201, which 76F200
+/// sets when it finds no way round (its result 2; round 17 fresh check, E1 fsm_frame.c 3997-4119; the condition's own
+/// body is not exported: read from the table row and its argument, E2). Ours: RA3PushState::rebuildPath (RA3Push's
+/// repath, rules 4 physics), taken here (it lasts to the end of this machine update anyway)
+Bool noWayRound( State *state, Int arg )
+{
+	AIUpdateInterface *ai = state->getMachineOwner() ? state->getMachineOwner()->getAI() : nullptr;
+	return ai != nullptr && ai->ra3TakePathRebuild();
+}
+
+/// 803CB0's conditions of 37 and 86, in the original's order (C580EC: 7FDA00 -> 83, 7FDEB0(201) -> 83)
+const SageFsm::CondDef MOVE_TO_GOAL_CONDS[] =
+{
+	{ &noPath,     83, 0,   "no path" },
+	{ &noWayRound, 83, 201, "no way round (status 201)" },
+};
+
+/// 803CB0 MoveToGoalStateMachine (state_defs.tsv b1, the original's order: 104 the default)
+const SageFsm::StateDef MOVE_TO_GOAL_ROWS[] =
+{
+	{ 104, "UnitAIAttemptSkipMoveState", &makeAttemptSkipMove,  0, 87, 83, nullptr, 0, nullptr, 0 },
+	{ 83,  "UnitAIStartMoveState",       &makeStartMove,        0, 85, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 85,  "UnitAICreatePathState",      &makeCreatePath,       0, 37, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 37,  "UnitAIRotateToPathState",    &makeRotateToPath,     0, 86, 86, MOVE_TO_GOAL_CONDS, 2, nullptr, 0 },
+	{ 86,  "UnitAIMoveOnPathState",      &makeMoveToGoalOnPath, 0, 87, EXIT_MACHINE_WITH_FAILURE, MOVE_TO_GOAL_CONDS, 2, nullptr, 0 },
+	{ 87,  "UnitAIRotateToAngleState",   &makeRotateToAngle,    0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef MOVE_TO_GOAL_MACHINE =
+{
+	"MoveToGoalStateMachine", 0x803CB0, MOVE_TO_GOAL_ROWS,
+	(UnsignedShort)( sizeof(MOVE_TO_GOAL_ROWS) / sizeof(MOVE_TO_GOAL_ROWS[0]) )
+};
+
 /// (7F23C0) the object's stance is this one (AIUpdateInterface::RA3Stance: the argument). (F1) Only once that stance's
 /// idle root is a native state of the machine (F5); until then Idle stays (see RA3UnitIdleState). The rows with it are
 /// root rows: the machine is a SageMachine
@@ -545,6 +836,10 @@ const SageFsm::StateDef ROOT_ROWS[] =
 	NEUTRAL( AI_RAPPEL_INTO,                               AI_IDLE,                     AI_IDLE ),
 	NATIVE( AI_BUSY, "UnitAIBusyState", &makeBusy, nullptr, 0, SageFsm::SF_BUSY ),
 };
+
+/// (F2) mode 7's row 1: UnitAIMoveToGoalState native with its child 803CB0 (its success and failure the original's, 0 and 0)
+const SageFsm::StateDef MOVE_TO_GOAL_ROOT_ROW =
+	NATIVE_CHILD( AI_MOVE_TO, "UnitAIMoveToGoalState", &makeMoveToGoal, &MOVE_TO_GOAL_MACHINE );
 #undef NEUTRAL
 #undef NATIVE_CHILD
 #undef NATIVE
@@ -554,13 +849,28 @@ const SageFsm::MachineDef ROOT =
 	"RA3Root", 0, ROOT_ROWS, (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) )
 };
 
+const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) );
+
+/// (F2) mode 7 (UnitAIStateMachine, 810BD0): ROOT's rows with 1 native (MOVE_TO_GOAL_ROOT_ROW; filled when the table is
+/// registered, buildUnitRoot). The other modes keep 1 neutral: the original's 1 there is another class (mode 0
+/// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
+/// 812610) or, in 3 (Horde) and the miners' 9 / 10, this same 803CB0 (F2 part 2)
+SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
+const SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
+
+void buildUnitRoot()
+{
+	for ( UnsignedShort i = 0; i < ROOT_COUNT; ++i )
+		s_unitRootRows[i] = ROOT_ROWS[i].id == MOVE_TO_GOAL_ROOT_ROW.id ? MOVE_TO_GOAL_ROOT_ROW : ROOT_ROWS[i];
+}
+
 const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
 	SageFsm::VARIANT_ANY,								// Red Alert 3 and Uprising
-	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native; M3: MoveOutOfTheWay native)",
+	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native; M3: MoveOutOfTheWay native; F2: MoveToGoal native in mode 7)",
 	{
-		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
+		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &UNIT_ROOT,
 		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
 	},
 	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
@@ -622,5 +932,6 @@ Int checkNeutral()
 void SageFsm::registerRA3Tables()
 {
 	checkNeutral();
+	buildUnitRoot();
 	registerGame( &s_ra3Table );
 }

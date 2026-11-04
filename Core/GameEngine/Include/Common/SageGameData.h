@@ -78,6 +78,7 @@ struct GameDataIni
 		bool valid = false;
 		float minLowEnergyProductionSpeed = 0, maxLowEnergyProductionSpeed = 0, lowEnergyPenaltyModifier = 0;
 		float sellPercentage = 0;           ///< a fraction (0.5: 50%)
+		float skipMoveMinDistance = 10;     ///< (rules 4, F2) a move to a nearer goal is skipped (SDK default 10)
 	} unitAI;
 	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
 	/// (R6.7) the secret protocols: every PlayerTech as a "Science" block (named RA3_<PlayerTech>, the ones it needs first),
