@@ -5341,7 +5341,13 @@ StateReturnType AIAttackAimAtTargetState::update()
 			if (TheGlobalData->m_ra3Only && fabs(relAngle) >= aimDelta && isRA3CirclingAttacker(source))
 			{
 				static const Bool circlesOld = getenv("GGC_RA3_CIRCLES_OLD") && getenv("GGC_RA3_CIRCLES_OLD")[0] == '1';
-				const Real turn = sourceAI->getCurLocomotor()->calcMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
+				Real turn = sourceAI->getCurLocomotor()->calcMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
+				// (round 17, 17.3.2.1) a Red Alert 3 winged one's tightest turn: its turning radius (Locomotor::
+				// ra3WingsTurnRadius; the Vampire tank's drone's 75, not its TurnRate's 48)
+				const Real wingsTurn = sourceAI->getCurLocomotor()->ra3WingsTurnRadius(source,
+					source->getPhysics() ? source->getPhysics()->getForwardSpeed2D() : 0.0f);
+				if (!circlesOld && wingsTurn > turn)
+					turn = wingsTurn;
 				const Coord3D *pos = source->getPosition();
 				const Coord3D *dir = source->getUnitDirectionVector2D();
 				const Real dx = goal.x - pos->x;

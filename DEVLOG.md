@@ -128,6 +128,21 @@
 
 ## 2026-11-03
 
+### 红警 3 · 有翼单位按转弯半径转弯（第十七轮 17.3.2.1、E1 的 6AD3A0 / 6FAA90；第十五轮 15.4.1；test10、test11b D1）
+- **依据**：test11b（E3）吸血坦克攻击无人机的 20 次攻击转弯：14 次半径 68–82，6 次 46–60；满速 148 时约 100°/s，顺时针、逆时针都有。第十七轮的 IDA 9.3 Hex-Rays 导出（E1）：WINGS 走 7D7BA0（Appearance 第 4 支）→ 7D02A0 → 7C1C30 = 79C870，再 777DC0（路径一步）、78D6C0；位置沿 6AD3A0 造的曲线走，半径 R × 比例；朝向跟切线，但每帧最多转 6FAA90 的 2π / ceil(15 × TurnTimeSeconds)（受损到移动惩罚状态时用 TurnTimeDamaged）。R **只在造路径 / 曲线时选**：当时速度 > 0.25 × min(最高速, Loc36 上限)（严格大于）用 `FastTurnRadius`，否则 `SlowTurnRadius`（从静止造的路径整条都是 Slow）；比例同时抽一次逻辑随机数（Max <= Min 不抽，取 Max）。原版两个半径还乘属性修正 33（`COLLISION_GEOMETRY_SIZE_MULT`）、TurnTime 除以它：我们没有这个修正，没做。`MinSpeed` 只进刹车距离，`MinTurnSpeed` 不读：都没用。我们原来按 `TurnRate`（180°/s）转，满速 150 时半径约 48。
+- **我们**（`Locomotor::ra3NewPath`、`ra3WingsTurnRadius`、`rotateTowardsPosition`）：红警 3 的 WINGS 移动器、`RA3FastTurnRadius` > 0：每条新路径（`AIUpdateInterface` 的两处 `ra3NewPath`：移动、攻击路径，重寻路也是）按当时的前进速度选 R、抽比例，存成 `m_ra3WingsRadius`；在 `locoUpdate_moveTowardsPosition` 里移动时，转速 = 对地速度 / (R × 比例)，上限仍是 `TurnRate`；选到的 R 为 0（Slow 为 0、从静止起）或站着时照旧。还没造过路径时按当时速度选、不乘比例。
+  - 用对地速度：无人机转弯时侧滑约 25°，按前进分量算路径半径是 88。
+  - 闲着绕圈（`maintainCurrentPositionWings`：`CirclingRadius`、`CirclingSpeed`）不用这个，绕主人的距离改前改后都是 67。
+  - `CirclesForAttack` 的"目标在最小转弯圆里就先直飞"（`AIAttackApproachTargetState`）也用这个半径（75，不是 48）。
+  - 喷气机的路径都经过 `ra3NewPath`（`carrier`：航母无人机 Fast 40 / Slow 30、比例 0.6–1.7，每条路径抽一次）。
+- **量**（`slaves`，`GGC_RA3_WINGS_LOG=1` 的 `[ra3wings]` 行）：第二段 7 次攻击转弯半径 73–76（中位 74），100–118°/s，顺 3 次、逆 4 次；第一段跟主人时 75–79。改前（按 48 转，再加侧滑）路径半径 83–121、中位 89。这台的两个半径都是 75、比例 1–1（不抽）：满速造的路径选 fast，刚出厂（速度 0）造的选 slow。
+- **场景**：
+  - `slaves`：主人开走后无人机要多绕一两圈才进主人 90 以内（test10 也说"绕不出来的圈"），检查从 150–190 挪到 250–290，攻击从 201 挪到 301；第二段 e2 的第一发在 780（每趟飞到离目标约 220），第二发 1020（间隔 8 s；原版 7.5–13.5 s、8.3 s），期望从 700 / 900 挪到 810 / 1080；每 5 帧报告 `ld hm l2 h2` 的位置。
+  - `airfield`：维和者起飞时按半径转，爬升稍慢（1740 时离地 98，改前 105），检查挪到 1750。
+  - 只开这一项 CRC 就变的（规则 3、规则 2）：`air`、`airfield`、`bombers`、`carrier`、`game_allies`、`lua_allies`；和命令保留一起变的：`pf_survey3`、`pf_survey5`、`transform`、`slaves`。
+- **开关**：`GGC_RA3_WINGS_RADIUS_OLD=1`；日志 `GGC_RA3_WINGS_LOG=1`（或对象号）。
+- **验证**（三项一起跑）：将军 test1 100、6v6 180、6v6m2 181、带 `-ra3game` 的 test1x / 6v6x 都是 0 处不同；红警 3 m2、m3 的原版录像（`ocn_ra3_ai12_m2_s3pre.rep`、`_m3_s3pre.rep`）在 `GGC_RA3_WINGS_RADIUS_OLD=1 GGC_RA3_DIG_KEEP_ORDER_OLD=1` 下 271 / 0；只开转弯半径 m2、m3 260 处不同（第 1101 帧起），只开命令保留 m2 251（1901 起）、m3 247（2401 起）。两份都重录（各录两次逐行一致），回放 271 / 0；m3 录制时逻辑平均 3.26 ms、最坏 23.8 ms。fsm 中性 m3（`GGC_RULES_ON=fsm GGC_FSM_CRC_OFF=1`）265 / 271 不同（第 601 帧起，同改前，根 26 在 fsm 下是原生行），加 `GGC_RA3_YIELD_OLD=1` 271 / 0。规则 3、规则 2 各 128 个场景期望都不变差，存成新基准 `build/scenarios/fv3`、`fv2`（`ft3` / `ft2` 留着是改前的）；CRC 变了的规则 3 34 个、规则 2 33 个（少 `ai2`）。规则 4 的 63 个场景（m8 的三组）期望不变差，每组 5 个 CRC 变了（`air`、`bombers`、`carrier`、`navalabilities`、`tbmove`）。
+
 ### 规则 4 · 寻路宽度照原版（688230）：铁锤过得了 50 宽的缺口
 - **依据**：第十五轮 15.3.4（E2）：直径 = 包围圆半径 × 2，20 < d < 40 时升到 40；模板 +272 的 `PathfindDiameter` 为正时代替它（默认 −1，SDK 数据里没有设正值的，没导入）；格数 = trunc(d × 0.05 + 0.3)，原版格子 20，0 升为 1。
 - **我们**（`Pathfinder::ra3PathfindWidthCells`，`AIPathfind.cpp`）：原版格数 × 2 = 我们 10 的格子的宽度（总是偶数，单位在格角上）；`getRadiusAndCenter` 用它（半径 = 宽 / 2，超过 `MAX_RADIUS` 2 照将军：5 格、居中）。只对红警 3 的对象、物理的形状部分开着时（规则 4）；`GGC_RA3_PATHDIAM_OLD=1` 回将军的。

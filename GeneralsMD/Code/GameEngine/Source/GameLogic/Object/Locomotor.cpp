@@ -42,6 +42,7 @@
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
+#include "Common/ThingTemplate.h"	// (OpenCNC, round 17: the WINGS log's names)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -990,8 +991,58 @@ Bool Locomotor::ra3StartTurn(Object* obj, PhysicsBehavior *physics, const Coord3
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (IDA round 17, 17.3.2.1, E1: 7D7BA0 -> 7D02A0 -> 79C870, 777DC0, 78D6C0; round 15, 15.4.1; test10, test11b D1):
+	a Red Alert 3 winged locomotor moves on a curve of its turning radius (6AD3A0), picked when the path is built (each new
+	path, each path again): FastTurnRadius when its speed then is above a quarter of its top speed (with the Loc36 cap;
+	strictly), else SlowTurnRadius (a path from standing keeps it all along), times a scale drawn then from the logic's
+	random numbers (MinRandomTurnRadiusScale to MaxRandomTurnRadiusScale; none drawn, the Max, when Max <= Min). Its heading
+	follows the curve, at most at its TurnRate (6FAA90: 2 pi / ceil(15 TurnTimeSeconds) a frame, TurnTimeDamaged when
+	damaged). So its turn rate here is its speed over the radius, at most its TurnRate: the Vampire tank's drone (radius
+	75, 150 a second) turned at about 100 degrees a second (test11b: 14 of its 20 attack turns 68-82 across, the rest
+	46-60, both ways), not at its TurnRate's 180 (a radius of 48). The original also multiplies both radii by the attribute
+	modifier 33 (COLLISION_GEOMETRY_SIZE_MULT) and divides TurnTime by it: we have no such modifier, left out. MinSpeed only
+	counts for its braking there (no speed floor), MinTurnSpeed is not read: neither is used here. Not its circling with
+	nothing to do (maintainCurrentPositionWings: CirclingRadius, at CirclingSpeed). GGC_RA3_WINGS_RADIUS_OLD=1: its
+	TurnRate, as before */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3WingsRadiusOn(const Locomotor *loco)
+{
+	static const Bool old = getenv("GGC_RA3_WINGS_RADIUS_OLD") && getenv("GGC_RA3_WINGS_RADIUS_OLD")[0] == '1';
+	return !old && TheGlobalData->m_ra3Only && loco->getAppearance() == LOCO_WINGS &&
+	       loco->getLocomotorTemplate()->getRA3FastTurnRadius() > 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real Locomotor::ra3WingsTurnRadius(const Object* obj, Real speed) const
+{
+	if (!ra3WingsRadiusOn(this) || obj == nullptr || speed <= 0.01f)
+		return 0.0f;
+	if (m_ra3WingsRadius >= 0.0f)
+		return m_ra3WingsRadius;
+	const Real top = getMaxSpeedForCondition(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);
+	return speed > 0.25f * top ? m_template->m_ra3FastTurnRadius : m_template->m_ra3SlowTurnRadius;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Locomotor::ra3NewPath(Object* obj, Path* path)
 {
+	// OpenCNC (round 17, E1: 6AD3A0) a winged one's turning radius, picked with its scale as its path is built (each new
+	// path and each path again): Fast above a quarter of its top speed now (strictly), else Slow; the scale one draw (as
+	// RA3MoverGameEnv::randomTurnRadiusScale: none, the Max, when Max <= Min: the Vampire tank's drone's 1 and 1)
+	if (obj && ra3WingsRadiusOn(this))
+	{
+		const Real speed = obj->getPhysics() ? obj->getPhysics()->getForwardSpeed2D() : 0.0f;
+		const Real top = getMaxSpeedForCondition(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);
+		const Real base = speed > 0.25f * top ? m_template->m_ra3FastTurnRadius : m_template->m_ra3SlowTurnRadius;
+		const Real scale = GameLogicRandomValueReal(m_template->m_ra3MinRandomTurnRadiusScale, m_template->m_ra3MaxRandomTurnRadiusScale);
+		m_ra3WingsRadius = base * scale;
+		static const Int wingsLog = getenv("GGC_RA3_WINGS_LOG") ? atoi(getenv("GGC_RA3_WINGS_LOG")) : 0;
+		if (wingsLog && (wingsLog == 1 || wingsLog == (Int)obj->getID()))
+			fprintf(stderr, "[ra3wings] frame %u id %u %s new path: speed %.1f of %.1f, %s radius %.1f, scale %.3f (%.2f-%.2f)\n",
+				TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(), speed * LOGICFRAMES_PER_SECOND,
+				top * LOGICFRAMES_PER_SECOND, speed > 0.25f * top ? "fast" : "slow", m_ra3WingsRadius, scale,
+				m_template->m_ra3MinRandomTurnRadiusScale, m_template->m_ra3MaxRandomTurnRadiusScale);
+	}
 	// OpenCNC (rules 4, M2): Red Alert 3's new mover (RA3Mover::handles) makes the path its curve (6AD3A0); the stop below
 	// (MOVE14) is the old mover's
 	if (RA3Mover::handles(obj, this))
@@ -1204,6 +1255,24 @@ PhysicsTurningType Locomotor::rotateTowardsPosition(Object* obj, const Coord3D& 
 {
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 	Real turnRate = getMaxTurnRate(bdt);
+	// OpenCNC (round 17, 17.3.2.1): a Red Alert 3 winged one on the move turns by its turning radius (ra3WingsTurnRadius),
+	// at most at its TurnRate. Its speed over the ground, not only the forward part of it: it slides out of its turns (its
+	// velocity some 25 degrees off its heading), and by its forward speed alone its path's radius came out 88, not 75
+	if (m_ra3WingsMove && obj->getPhysics())
+	{
+		const Coord3D *vel = obj->getPhysics()->getVelocity();
+		const Real speed = sqrtf(vel->x * vel->x + vel->y * vel->y);
+		const Real radius = ra3WingsTurnRadius(obj, speed);
+		if (radius > 0.0f && speed / radius < turnRate)
+			turnRate = speed / radius;
+		static const Int wingsLog = getenv("GGC_RA3_WINGS_LOG") ? atoi(getenv("GGC_RA3_WINGS_LOG")) : 0;
+		if (wingsLog && (wingsLog == 1 || wingsLog == (Int)obj->getID()))
+			fprintf(stderr, "[ra3wings] frame %u id %u %s at %.1f %.1f facing %.4f speed %.1f radius %.1f rate %.1f deg/s (TurnRate %.1f)\n",
+				TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(), obj->getPosition()->x,
+				obj->getPosition()->y, obj->getOrientation(),
+				speed * LOGICFRAMES_PER_SECOND, radius, turnRate * LOGICFRAMES_PER_SECOND * 180.0f / PI,
+				getMaxTurnRate(bdt) * LOGICFRAMES_PER_SECOND * 180.0f / PI);
+	}
 
 	PhysicsTurningType rotating = rotateObjAroundLocoPivot(obj, goalPos, turnRate, relAngle);
 	return rotating;
@@ -1414,7 +1483,12 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 					if (isRA3Vertical())
 						moveTowardsPositionHover(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
 					else
+					{
+						// (round 17, 17.3.2.1: by its turning radius while it moves, rotateTowardsPosition)
+						m_ra3WingsMove = TRUE;
 						moveTowardsPositionWings(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
+						m_ra3WingsMove = FALSE;
+					}
 					break;
 			case LOCO_THRUST:
 					moveTowardsPositionThrust(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);

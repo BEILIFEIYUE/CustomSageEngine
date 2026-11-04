@@ -532,6 +532,11 @@ public:
 	/// (Path+32), and its next step stops it dead (speed 0) when the path a step ahead is more than 45 degrees off its
 	/// heading. GGC_RA3_MOVE14_OLD=1: not
 	void ra3NewPath(Object* obj, class Path* path);
+	/// OpenCNC (IDA round 17, 17.3.2.1, E1: 6AD3A0 / 6FAA90; round 15, 15.4.1; test10, test11b D1): the turning radius a
+	/// Red Alert 3 winged locomotor (FastTurnRadius above 0) moves by: the one picked with its random scale when its path
+	/// was built (ra3NewPath); none built yet, as one built at this speed would have it (unscaled); 0: none (the turn
+	/// rate as before: not Red Alert 3, not WINGS, SlowTurnRadius 0 picked, standing; GGC_RA3_WINGS_RADIUS_OLD=1)
+	Real ra3WingsTurnRadius(const Object* obj, Real speed) const;
 	/// OpenCNC (rules 4, M2): Red Alert 3's mover moves the object on its path this frame (RA3Mover::handles: physics'
 	/// mover part, a first-batch locomotor) -- its step (7D7BA0 for the ground appearances) instead of the appearance's
 	/// moveTowardsPosition; what both share runs as in locoUpdate_moveTowardsPosition (the height over the water, the
@@ -617,6 +622,8 @@ private:
 	UnsignedInt m_donutTimer;				///< Frame time to keep units from doing the donut. jba.
 	Int m_ra3WaterSide;							///< OpenCNC (2026-10-30): its object under the water's surface (0), over it (1), not known (-1); not saved
 	Bool m_ra3StartTurn = FALSE;				///< OpenCNC (S3-3): a move has started: it turns to its path first (ra3StartTurn); not saved
+	Real m_ra3WingsRadius = -1.0f;			///< OpenCNC (round 17, E1: 6AD3A0): its turning radius times its scale, picked when its path was built (ra3NewPath); -1: none yet; not saved
+	Bool m_ra3WingsMove = FALSE;				///< OpenCNC (round 17): moving on wings now (locoUpdate_moveTowardsPosition): it turns by ra3WingsTurnRadius
 
 
 };

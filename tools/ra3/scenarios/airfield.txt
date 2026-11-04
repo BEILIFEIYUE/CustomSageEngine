@@ -45,8 +45,9 @@
 # (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
 1500: expect vi height < 8
 # (R11.5 (6): down on its pad at its locomotor's PreferredHeightDamping, a part of the height left each logic frame
-# (the data's, per frame of the original's 15 a second): 4 s at 15, 2 s at 30; reloaded 10 s after, up again by 1740)
-1740: expect vi height > 100
+# (the data's, per frame of the original's 15 a second): 4 s at 15, 2 s at 30; reloaded 10 s after, up again by 1740;
+# test11b D1: turning by its turning radius (75) as it takes off, it climbs a little slower: 98 at 1740, 115 at 1750)
+1750: expect vi height > 100
 2000: expect vi shots >= 2
 # the four Apollos on their pads
 1300: expect objects AlliedFighterAircraft = 4
