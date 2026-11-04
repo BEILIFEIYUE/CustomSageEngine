@@ -1323,7 +1323,12 @@ UpdateSleepTime AIUpdateInterface::update()
 		setLocomotorGoalNone();
 	}
 
+	// OpenCNC (rules 4, M3) 7D9F10: Red Alert 3's pause (73B040) counted down before the machine; 76F200's status 201 (a
+	// path made again: RA3PushState::rebuildPath) lasts to this machine update (the move states take it)
+	if (RA3Push::active(getObject()))
+		RA3Push::updatePause(getObject());
 	StateReturnType stRet = ra3Aloft ? STATE_CONTINUE : getStateMachine()->updateStateMachine();
+	m_ra3Push.rebuildPath = FALSE;
 
 	if (IS_STATE_SLEEP(stRet))
 	{
@@ -2617,7 +2622,7 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		m_ra3Mover->newPath(obj, m_curLocomotor, getPath());
 	Bool stepBlocked = blocked;	// (7DCFD0's +400 > 0, as 7D7BA0 gets it)
 	// (M3 item 2) with the push part on, 7DCFD0's own count (RA3Push::beforeStep): its blocked frames, and no step while
-	// it pauses (PAUSING); Generals' blocked (processCollision) is not set for it then (GGC_RA3_PUSH_CAP_OLD=1: it is, by
+	// it pauses (PAUSING, counted down by the AI's update: RA3Push::updatePause); Generals' blocked (processCollision) is not set for it then (GGC_RA3_PUSH_CAP_OLD=1: it is, by
 	// a unit following another, for the bump limit)
 	if (RA3Push::active(obj))
 	{
@@ -2663,6 +2668,21 @@ void AIUpdateInterface::ra3OldBlockedSpeed(Object *other)
 	const Real maxSpeed = calculateMaxBlockedSpeed(other);
 	if (maxSpeed < m_curMaxBlockedSpeed)
 		m_curMaxBlockedSpeed = maxSpeed;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, M3): 76F200's splice (round 17 fresh check, E1 fsm_frame.c 3997-4119): the way round a unit
+	(RA3Push) becomes the path; the curve made anew from it (Locomotor::ra3NewPath, 6AD3A0) */
+void AIUpdateInterface::ra3SetDetourPath(Path *path)
+{
+	if (path == nullptr)
+		return;
+	destroyPath();
+	m_path = path;
+	if (getCurLocomotor())
+		getCurLocomotor()->ra3NewPath(getObject(), m_path);
+	setLocomotorGoalPositionOnPath();
+	m_blockedFrames = 0;
 }
 
 //-------------------------------------------------------------------------------------------------

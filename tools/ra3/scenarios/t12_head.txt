@@ -1,0 +1,37 @@
+# test12 H (f6178; claude_docs/test12_decode.md 2.1): two Hammers head-on through a one-tank gap, both sent in one
+# frame. Original: both stop ~13 frames (14-15 from braking) with their centres 8-9 apart, restart a frame apart and
+# drive through each other; nobody backs off or takes another path; 15-19 frames later than unhindered.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+# Geometry in test12's gap coordinates (decode section 2): x = -n (n: from the wall line, + the south-east side), y = -s
+# (s along the wall to the north-east; a rotation of the original's); the wall: neutral power plants (box 60 x 60) touching, in the pathfinding map ("solid"), one gap
+# 50 clear at the anchor (test12's is "about one tank wide"; its wall is thin, ours 60 deep).
+# Expectations (ours, 2026-11-04): both stand together (centres 28 apart: they stop at once, ours) t33-45, then drive
+# through each other (apart again by t54) and arrive through the gap (by t100; round the wall's end is ~400 longer)
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn w1 neutral SovietPowerPlant near start 0 55 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -55 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 115 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -115 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 175 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -175 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 235 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -235 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 295 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -295 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 355 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -355 solid
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -77 3 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start 106 -10 facing 180
+0: everyone stance HOLD_FIRE
+15: h1 move near start 193 -11
+15: h2 move near start -184 19
+every 1: report h1 h2
+200: report h1 h2
+33: expect h1 distance h2 < 35
+45: expect h1 distance h2 < 35
+54: expect h1 distance h2 > 50
+100: expect h1 distance near start 193 -11 < 25
+100: expect h2 distance near start -184 19 < 25
+201: quit

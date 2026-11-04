@@ -159,6 +159,8 @@ public:
 	void addObjectToPathfindMap( class Object *obj );				///< Classify the given object's cells in the map
 	/// OpenCNC (rules 4): Red Alert 3's pathfinding width of the object in our cells (688230), 0: Generals' rule
 	static Int ra3PathfindWidthCells( const Object *obj );
+	/// OpenCNC (rules 4, M3): getRadiusAndCenter for Red Alert 3's cell queries (RA3PushGame.cpp: 69D240)
+	void radiusAndCenterOf( const Object *obj, Int &iRadius, Bool &center ) { getRadiusAndCenter( obj, iRadius, center ); }
 	void removeObjectFromPathfindMap( class Object *obj );	///< De-classify the given object's cells in the map
 
 	void removeUnitFromPathfindMap( Object *obj );	///< De-classify the given mobile unit's cells in the map

@@ -1928,6 +1928,11 @@ StateReturnType AIInternalMoveToState::update()
 	if (thePath==nullptr) {
 		forceRecompute = true;
 	}
+	// OpenCNC (rules 4, M3): Red Alert 3's detour round a unit found no way (76F200's 2, status 201: 803CB0's 37 / 86 go
+	// back to 83 StartMove, round 17 fresh check E1): the path made again, once (RA3PushGame.cpp)
+	if (ai->ra3TakePathRebuild()) {
+		forceRecompute = true;
+	}
 	Bool blocked=false;
 	if (ai->isBlockedAndStuck() || ai->getNumFramesBlocked()>2*LOGICFRAMES_PER_SECOND) {
 		forceRecompute = true;

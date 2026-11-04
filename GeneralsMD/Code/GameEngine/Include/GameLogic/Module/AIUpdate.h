@@ -611,8 +611,10 @@ public:
 	/// GameLogic/RA3Push.h, RA3Push::onCollide)
 	RA3PushState &getRA3PushState() { return m_ra3Push; }
 	const RA3PushState &getRA3PushState() const { return m_ra3Push; }
-	/// (M3 item 2) 76F200's detour in the engine: the move asks again for a path round units (blocked and stuck)
-	void ra3RequestDetour() { m_isBlockedAndStuck = TRUE; }
+	/// (M3) 76F200's splice: its way round a unit becomes the path (RA3Push), the curve made anew (6AD3A0)
+	void ra3SetDetourPath(Path *path);
+	/// (M3) 76F200 found no way round (its 2, the object's status 201): TRUE once, the move state makes its path again
+	Bool ra3TakePathRebuild() { const Bool r = m_ra3Push.rebuildPath; m_ra3Push.rebuildPath = FALSE; return r; }
 	/// (M3 item 2, GGC_RA3_PUSH_CAP_OLD=1) held down behind other as Generals does (calculateMaxBlockedSpeed)
 	void ra3OldBlockedSpeed(Object *other);
 	/// (rules 4, M3 item 3) Red Alert 3's giving way for this unit: the physics' push part on (RA3Push::active), or its

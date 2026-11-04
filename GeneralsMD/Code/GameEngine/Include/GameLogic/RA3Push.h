@@ -176,15 +176,19 @@ inline RA3PushVec disturbanceOf(const RA3PushVec &rcvPos, float rcvRadius, const
 struct RA3PushState
 {
 	int blockCount = 0;				///< AI+400 (0x190): frames blocked in a row (7DCFD0); 786210 adds 2n+1 after a failed detour
-	bool blockedMark = false;		///< AI+1082: blocked this frame (73B0A0 marks it; 7DCFD0 counts and clears it)
-	bool gaveUp = false;			///< AI+0x1A9: a detour was tried (76F200) or the count ran over: no more responses
+	bool blockedMark = false;		///< AI+1082 (= AI+0x43A: one byte): blocked this frame (73B040 and 73B0A0 set it; 7DCFD0 counts and clears it)
+	bool gaveUp = false;			///< AI+0x1A9: a detour was tried (76F200) or the count ran over: no more responses. Never
+									///< cleared at run time (round 17 fresh check, E2: written at 76F275 / 786299 only, 0 by the
+									///< constructor and the load); GGC_RA3_GAVEUP_CLEAR_OLD=1: cleared at a move state's exit, as before
 	bool yieldRefused = false;		///< (M3 item 3) AI+1084: one it asked to give way refused (755CD0); 26's cleanup clears it
-	unsigned char capReason = 0;	///< AI+0x1A8 (424): 2 when it capped its speed behind another (76CCC0, 786210 class 4)
+	unsigned char capReason = 0;	///< AI+0x1A8 (424): 2 when it capped its speed behind another (76CCC0, 786210 class 4); nothing in the original reads it
 	unsigned int capFrame = 0;		///< (ours) the frame it last capped it so (RA3Push::releaseCap)
 	unsigned int obstacle = 0;		///< AI+0x470: the ObjectID the detour is about (76F200)
 	unsigned int lastRepathFrame = 0;	///< AI+416 (0x1A0): the frame of the last detour search
-	int pauseFrames = 0;			///< AI+0x1A4: 73B040's frames
-	bool pausing = false;			///< AI+0x43A and the object's status 53 PAUSING (7DCFD0 does not move it)
+	int pauseFrames = 0;			///< AI+0x1A4: 73B040's frames (counted down by the AI's update, 7D9F10)
+	bool pausing = false;			///< the object's status 53 PAUSING (73B040; 7DCFD0 does not move it)
+	bool rebuildPath = false;		///< (ours) 76F200 found no way round (its 2: the object's status 201): the move state
+									///< makes its path again, once (803CB0's 37 / 86: 7FDEB0(201) -> 83); not saved (the next AI update takes it)
 	struct Ignore
 	{
 		unsigned int id;

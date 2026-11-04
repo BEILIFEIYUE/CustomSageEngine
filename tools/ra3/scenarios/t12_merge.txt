@@ -1,0 +1,38 @@
+# test12 D (f4643; decode 2.5) without the infantry: two Hammers (one selection) from ~290 before a one-tank gap to
+# ~315 beyond it, A straight along s -17, B slanting in from s -73. Original: A stops ~14 frames 60 before the wall
+# while B turns into the gap ahead of it, and restarts when B is 55-60 away; both at 74-79 otherwise.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+# Geometry in test12's gap coordinates (decode section 2): x = -n (n: from the wall line, + the south-east side), y = -s
+# (s along the wall to the north-east; a rotation of the original's); the wall: neutral power plants (box 60 x 60) touching, in the pathfinding map ("solid"), one gap
+# 50 clear at the anchor (test12's is "about one tank wide"; its wall is thin, ours 60 deep).
+# Expectations (ours, 2026-11-04): here they meet before the gap (b crosses in front of a at x -168); a stands from t41
+# to t56 (its pause, 15 frames from the last bump, ends early once the way ahead is free: b 59 away), then both arrive
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn w1 neutral SovietPowerPlant near start 0 55 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -55 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 115 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -115 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 175 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -175 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 235 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -235 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 295 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -295 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 355 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -355 solid
+0: spawn a me SovietAntiVehicleVehicleTech1 near start -288 17 facing 0
+0: spawn b me SovietAntiVehicleVehicleTech1 near start -268 73 facing 0
+0: everyone stance HOLD_FIRE
+15: a move near start 315 48
+15: b move near start 315 48
+every 1: report a b
+300: report a b
+45: expect a distance near start -168 18 < 2
+55: expect a distance near start -168 18 < 2
+57: expect a distance b > 54
+62: expect a distance near start -168 18 > 10
+150: expect a distance near start 315 48 < 40
+150: expect b distance near start 315 48 < 40
+301: quit

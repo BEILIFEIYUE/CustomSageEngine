@@ -1,0 +1,41 @@
+# test12 I (f7791; decode 2.3): six Hammers (one selection, in formation) and ten Conscripts (one selection) sent in one
+# frame, the ways crossing at about right angles (the tanks at the crossing ~0.5 s first). Original: the tanks keep
+# 74-76; a Conscript the tank comes close to stops 5-11 frames (the tank centre ~21-25 from it), walks on when the
+# centre is 20-25 past; only one right ahead of the nose (G c0) was moved ~20 sideways in 2 frames. No wall.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+# Positions: the original's relative to the tanks' start (5211, 2058), turned by 49 degrees (the tanks go east) and
+# moved 250 west, 50 north (the open grass the other scenarios use; the original's way, south-east here, bent the tanks'
+# paths round the bay), the Conscripts' goal 100 short of theirs. The tanks as a formation that keeps its shape (three
+# rows of two, 62 apart, each sent the same way: parallel; a squad move gave them crossing ways and pauses among themselves)
+# Expectations (ours, 2026-11-04): no tank is held up (each 300 or more from its start by t80: 315 unhindered); the
+# Conscripts arrive
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn t1 me SovietAntiVehicleVehicleTech1 near start -188 81 facing 0
+0: spawn t2 me SovietAntiVehicleVehicleTech1 near start -188 19 facing 0
+0: spawn t3 me SovietAntiVehicleVehicleTech1 near start -250 81 facing 0
+0: spawn t4 me SovietAntiVehicleVehicleTech1 near start -250 19 facing 0
+0: spawn t5 me SovietAntiVehicleVehicleTech1 near start -312 81 facing 0
+0: spawn t6 me SovietAntiVehicleVehicleTech1 near start -312 19 facing 0
+0: squad c me SovietAntiInfantryInfantry 10 near start -55 -97 facing 96 spacing 20
+0: everyone stance HOLD_FIRE
+15: t1 move near start 237 81
+15: t2 move near start 237 19
+15: t3 move near start 175 81
+15: t4 move near start 175 19
+15: t5 move near start 113 81
+15: t6 move near start 113 19
+15: c move near start -87 230
+every 1: report t1 t2 t3 t4 t5 t6 c
+300: report t1 t2 t3 t4 t5 t6 c
+80: expect t1 distance near start -188 81 > 300
+80: expect t2 distance near start -188 19 > 300
+80: expect t3 distance near start -250 81 > 300
+80: expect t4 distance near start -250 19 > 300
+80: expect t5 distance near start -312 81 > 300
+80: expect t6 distance near start -312 19 > 300
+300: expect c#1 distance near start -87 230 < 110
+300: expect c#5 distance near start -87 230 < 110
+300: expect c#10 distance near start -87 230 < 110
+301: quit

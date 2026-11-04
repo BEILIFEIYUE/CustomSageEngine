@@ -31,6 +31,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Pathfinder/Path.h"
@@ -130,14 +131,15 @@ void setCap( Object *obj, Real v )
 		loco->setRA3SpeedCap( RA3PushMath::speedCap( v ) );
 }
 
-/// 73B040: a pause (the object's PAUSING, AI+0x1A4 the frames, AI+0x43A); blocked from now if it was not
+/// 73B040: a pause of so many frames: the object's status 53 PAUSING, AI+0x1A4 the frames and AI+0x43A (the blocked
+/// mark, AI+1082: one byte), each call anew (round 17 fresh check, E2 73B040). The AI's update counts it down and ends it
+/// early when the way a footprint ahead is free (RA3Push::updatePause, 7D9F10)
 void pause( Object *obj, Int frames )
 {
 	RA3PushState &st = obj->getAI()->getRA3PushState();
 	st.pausing = TRUE;
 	st.pauseFrames = frames;
-	if (st.blockCount == 0)
-		st.blockCount = 1;
+	st.blockedMark = TRUE;
 }
 
 /// 73B0A0's mark (blocked this frame)
@@ -178,30 +180,59 @@ Int react( Object *obj, Object *other, Int r )
 	return 1;
 }
 
-/// Cell_squareQueryStep (69D240) as the engine can ask it: no other ground unit (an object with an AI, not obj, not
-/// airborne) overlaps obj's circle at p
+/// Cell_squareQueryStep (69D240; with a path, its unit query: our check of its code, round 17 fresh check) as the
+/// engine can: obj's footprint at p (the grid's cells of its width, laid as Pathfinder::updatePos lays a unit's) holds
+/// no other unit (a cell's posUnit: units in the air are not on the grid). Before: no other ground unit's circle over
+/// obj's circle at p
 Bool pointFree( const Object *obj, const Coord3D &p )
 {
-	const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( &p, r + 40.0f, FROM_CENTER_2D );
-	MemoryPoolObjectHolder hold( iter );
-	for (Object *o = iter->first(); o != nullptr; o = iter->next())
+	Pathfinder *pf = TheAI->pathfinder();
+	Int radius = 0;
+	Bool center = FALSE;
+	pf->radiusAndCenterOf( obj, radius, center );
+	const Int above = center ? radius + 1 : radius;
+	ICoord2D c;
+	if (center)
 	{
-		if (o == obj || o->getAI() == nullptr || o->isAirborneTarget() || o->isEffectivelyDead())
-			continue;
-		const Coord3D *q = o->getPosition();
-		const Real rr = r + o->getGeometryInfo().getBoundingCircleRadius();
-		if ((q->x - p.x) * (q->x - p.x) + (q->y - p.y) * (q->y - p.y) < rr * rr)
-			return FALSE;
+		c.x = REAL_TO_INT_FLOOR( p.x / PATHFIND_CELL_SIZE_F );
+		c.y = REAL_TO_INT_FLOOR( p.y / PATHFIND_CELL_SIZE_F );
+	}
+	else
+	{
+		c.x = REAL_TO_INT_FLOOR( 0.5f + p.x / PATHFIND_CELL_SIZE_F );
+		c.y = REAL_TO_INT_FLOOR( 0.5f + p.y / PATHFIND_CELL_SIZE_F );
+	}
+	for (Int i = c.x - radius; i < c.x + above; ++i)
+	{
+		for (Int j = c.y - radius; j < c.y + above; ++j)
+		{
+			const PathfindCell *cell = pf->getCell( obj->getLayer(), i, j );
+			if (cell == nullptr)
+				return FALSE;
+			const ObjectID u = cell->getPosUnit();
+			if (u != INVALID_ID && u != obj->getID())
+				return FALSE;
+		}
 	}
 	return TRUE;
 }
 
-/// 6EF670: the point a footprint ahead on its path (688230's cells x 10; the engine: the circle's width in cells), or
-/// along its facing when it has no mover path
+/// 688230: the original's path width in its cells (20 each): the diameter (above 20 and below 40: 40) x 0.05 + 0.3,
+/// truncated; at least 1
+Int originalWidthCells( const Object *obj )
+{
+	float d = obj->getGeometryInfo().getBoundingCircleRadius() * 2.0f;
+	if (d > 20.0f && d < 40.0f)
+		d = 40.0f;
+	const Int cells = (Int)(d * 0.050000001f + 0.30000001f);
+	return cells == 0 ? 1 : cells;
+}
+
+/// 6EF670: the point 688230's cells x 10 (BE66D4, read from the original's .rdata: 20 for a Hammer, 10 for a Conscript)
+/// ahead on its path (691A70), or along its facing when it has no mover path. (Before: the engine's width x 10, 50)
 Coord3D aheadPoint( const Object *obj )
 {
-	const Real d = (Real)((Int)(obj->getGeometryInfo().getBoundingCircleRadius() * 2.0f / PATHFIND_CELL_SIZE_F) + 1) * 10.0f;
+	const Real d = (Real)originalWidthCells( obj ) * 10.0f;
 	const AIUpdateInterface *ai = obj->getAI();
 	RA3Mover *m = ai ? ai->getRA3Mover() : nullptr;
 	Coord3D out = *obj->getPosition();
@@ -231,12 +262,121 @@ Bool nearPathEnd( const Object *obj )
 	return 100.0f >= (dz * dz + dy * dy) + dx * dx;
 }
 
-/** 76F200: a detour round the other (AI+0x470). 0: no obstacle; 5: tried already (AI+0x1A9) or within 15 frames of the
-	last; else AI+0x1A9 is set and it looks along its path from 40 on, every 20, for a free point before the last
-	segment: none, 1 (the other is in the way to the end). Else the original searches a path to that point round the
-	other (6B4E90) and splices it in: here Generals' blocked-and-stuck path (round units) to its goal
-	(AIUpdateInterface::ra3RequestDetour), taken as found: the other ignored for 2 seconds, the blocked count and mark
-	cleared, 4. (2 and 3, no path or the search's failure, come later in the engine, not as a result here.) */
+/// a leg of the detour (detourPath): every 5 along it obj's centre and the two edges of its width on ground it can go
+/// on (Pathfinder::validMovementPosition), its centre never inside the other's circle
+Bool legClear( const Object *obj, const Coord3D &a, const Coord3D &b, const Coord3D &o, Real otherRadius )
+{
+	const AIUpdateInterface *ai = obj->getAI();
+	const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
+	const Real dx = b.x - a.x, dy = b.y - a.y;
+	const Real len = (Real)sqrt((double)(dx * dx + dy * dy));
+	const Int steps = 1 + (Int)(len / 5.0f);
+	const Real half = r > 1.0f ? r - 1.0f : 0.0f;
+	const Real ex = len > 0.0f ? -dy / len * half : 0.0f, ey = len > 0.0f ? dx / len * half : 0.0f;
+	const Bool crusher = obj->getCrusherLevel() > 0;
+	for (Int i = 0; i <= steps; ++i)
+	{
+		const Real t = (Real)i / (Real)steps;
+		Coord3D p = a;
+		p.x += dx * t;
+		p.y += dy * t;
+		if ((p.x - o.x) * (p.x - o.x) + (p.y - o.y) * (p.y - o.y) < otherRadius * otherRadius)
+			return FALSE;
+		for (Int k = -1; k <= 1; ++k)
+		{
+			Coord3D q = p;
+			q.x += ex * (Real)k;
+			q.y += ey * (Real)k;
+			if (!TheAI->pathfinder()->validMovementPosition( crusher, obj->getLayer(), ai->getLocomotorSet(), &q ))
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/** 6B4E90 (76F200's search) as the engine can: a way to the free point round the other, near it. One point beside the
+	other (its circle and obj's half a cell apart; first on the side the other is less over), free of ground units
+	(pointFree), both legs clear (legClear). The original's search (its range, its cells) is not in the export (round 18,
+	18.1.2): here that one point either side and nothing farther (round a wall's end is no detour). Found: obj's path
+	through it to the free point and on along its old path (from the node after the old path's segment nearest the free
+	point); else null */
+Path *detourPath( Object *obj, const Object *other, const Coord3D &to )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	Path *old = ai->getPath();
+	if (old == nullptr || old->getFirstNode() == nullptr)
+		return nullptr;
+	const Coord3D s = *obj->getPosition();
+	const Coord3D o = *other->getPosition();
+	const Real rs = obj->getGeometryInfo().getBoundingCircleRadius();
+	const Real ro = other->getGeometryInfo().getBoundingCircleRadius();
+	Real ux = to.x - s.x, uy = to.y - s.y;
+	const Real len = (Real)sqrt((double)(ux * ux + uy * uy));
+	if (len < 1.0f)
+		return nullptr;
+	ux /= len;
+	uy /= len;
+	const Real nx = -uy, ny = ux;
+	const Real along = (o.x - s.x) * ux + (o.y - s.y) * uy;
+	const Real across = (o.x - s.x) * nx + (o.y - s.y) * ny;
+	const Real apart = rs + ro + PATHFIND_CELL_SIZE_F * 0.5f;
+	Real side[2] = { across - apart, across + apart };
+	if (fabs(side[1]) < fabs(side[0]))
+	{
+		const Real t = side[0];
+		side[0] = side[1];
+		side[1] = t;
+	}
+	for (Int i = 0; i < 2; ++i)
+	{
+		Coord3D w = s;
+		w.x += ux * along + nx * side[i];
+		w.y += uy * along + ny * side[i];
+		w.z = TheTerrainLogic->getGroundHeight( w.x, w.y );
+		if (!pointFree( obj, w ) || !legClear( obj, s, w, o, ro ) || !legClear( obj, w, to, o, ro ))
+			continue;
+		PathNode *after = nullptr;
+		Real best = 1.0e30f;
+		for (PathNode *n = old->getFirstNode(); n != nullptr && n->getNext() != nullptr; n = n->getNext())
+		{
+			const Coord3D *a = n->getPosition(), *b = n->getNext()->getPosition();
+			const Real sx = b->x - a->x, sy = b->y - a->y, l2 = sx * sx + sy * sy;
+			Real t = l2 > 0.0f ? ((to.x - a->x) * sx + (to.y - a->y) * sy) / l2 : 0.0f;
+			t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+			const Real qx = a->x + sx * t - to.x, qy = a->y + sy * t - to.y;
+			if (qx * qx + qy * qy < best)
+			{
+				best = qx * qx + qy * qy;
+				after = n->getNext();
+			}
+		}
+		Path *way = newInstance(Path);
+		way->markOptimized();	// (first: appendNode links each node as the path to follow, Path::computePointOnPath)
+		Coord3D p = to;
+		p.z = TheTerrainLogic->getGroundHeight( p.x, p.y );
+		way->appendNode( &s, obj->getLayer() );
+		way->appendNode( &w, obj->getLayer() );
+		way->appendNode( &p, obj->getLayer() );
+		for (PathNode *n = after; n != nullptr; n = n->getNext())
+		{
+			const Coord3D *q = n->getPosition();
+			if (n == after && (q->x - p.x) * (q->x - p.x) + (q->y - p.y) * (q->y - p.y) < 1.0f)
+				continue;
+			way->appendNode( q, n->getLayer() );
+		}
+		return way;
+	}
+	return nullptr;
+}
+
+/** 76F200 (round 17 fresh check, E1 fsm_frame.c 3997-4119): a detour round the other (AI+0x470). 0: no obstacle; 5:
+	tried already (AI+0x1A9) or within 15 frames of the last; else AI+0x1A9 is set and it looks along its path from 40
+	on, every 20, for a free point before the last segment: none, 1. Else a way to it round the other (6B4E90,
+	detourPath). Found: spliced in, its curve made anew (6AD3A0: AIUpdateInterface::ra3SetDetourPath), the other ignored
+	for 2 seconds, the blocked count and mark cleared, 4. None: 2 and the object's status 201 (803CB0's 37 / 86 go back
+	to 83: its path made again, RA3PushState::rebuildPath), no ignore. (3, the search's own wait, is not here.) Before,
+	always taken as found (Generals' blocked-and-stuck path round units); test12 H (E3): in a one-tank gap both Hammers
+	stand 13-15 frames, then (0x1A9 set: no more responses) drive through each other */
 Int repath( Object *obj, Object *other )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -249,36 +389,44 @@ Int repath( Object *obj, Object *other )
 		return 5;
 	st.gaveUp = TRUE;
 	RA3Mover *m = ai->getRA3Mover();
+	Bool found = FALSE;
+	Coord3D to = *obj->getPosition();
 	if (m != nullptr && m->getPath().head() >= 0)
 	{
 		RA3MoverGameEnv env;
-		Bool found = FALSE;
 		for (Real d = 40.0f; d < 100000.0f; d += 20.0f)
 		{
 			const RA3PathSample s = m->getPath().sampleAhead( d, env );
 			if (s.node < 0 || m->getPath().node( s.node ).next < 0)
-				break;	// (the last segment)
+				break;    // (the last segment)
 			Coord3D p = *obj->getPosition();
 			p.x = s.pos.x;
 			p.y = s.pos.y;
 			if (pointFree( obj, p ))
 			{
+				to = p;
 				found = TRUE;
 				break;
 			}
 		}
-		if (!found)
-		{
-			st.obstacle = 0;
-			return 1;
-		}
 	}
-	ai->ra3RequestDetour();
+	if (!found)
+	{
+		st.obstacle = 0;
+		return 1;
+	}
+	Path *way = detourPath( obj, other, to );
+	st.obstacle = 0;
+	st.lastRepathFrame = now;
+	if (way == nullptr)
+	{
+		st.rebuildPath = TRUE;
+		return 2;
+	}
+	ai->ra3SetDetourPath( way );
 	st.addIgnore( (unsigned int)other->getID(), now + 2 * kFrames, now );
 	st.blockCount = 0;
 	st.blockedMark = FALSE;
-	st.obstacle = 0;
-	st.lastRepathFrame = now;
 	return 4;
 }
 
@@ -500,6 +648,8 @@ Bool onCollide( Object *obj, Object *other )
 	}
 	if (cls != 1 && other->isKindOf( KINDOF_INFANTRY ) && !obj->isKindOf( KINDOF_INFANTRY ))
 	{
+		// (76D230 as is, round 17 fresh check E2: 0 dead ahead; test12 G's one dead-ahead shove, E3, has another source not
+		// known, round 18 18.1.13. The infantry's waits come from its own collision: 73B040 and the early end)
 		// 76D230 (this = other's AI, the source obj): other's locomotor, obj's AI and locomotor, other's path
 		if (aiOther->getCurLocomotor() != nullptr && ai->getCurLocomotor() != nullptr && aiOther->getPath() != nullptr)
 		{
@@ -528,7 +678,8 @@ Bool onCollide( Object *obj, Object *other )
 		if (!nearPathEnd( obj ))
 			detour( obj, other, cls, TRUE, TRUE );
 		break;
-	case 2:	// head-on: the lower (or the other already blocked) goes round; the higher waits
+	case 2:	// head-on: the lower (or with the other blocked) looks for a way round (76F200; in a one-tank gap none: a pause
+			// of 15, then 0x1A9 set, through each other: test12 H, E3); the higher does nothing (E2 786210)
 		if (iYield || otherBlocked)
 			detour( obj, other, cls, FALSE, TRUE );
 		else if (logsPair( obj, other ))
@@ -583,27 +734,37 @@ Bool beforeStep( Object *obj, Bool *blocked )
 	RA3PushState &st = obj->getAI()->getRA3PushState();
 	st.blockCount = st.blockedMark ? st.blockCount + 1 : 0;
 	st.blockedMark = FALSE;
-	if (st.pausing)
-	{
-		// (who counts 73B040's frames down is not in the export: here, a frame each move update)
-		if (st.pauseFrames > 0)
-			--st.pauseFrames;
-		if (st.pauseFrames > 0)
-		{
-			*blocked = st.blockCount > 0;
-			return FALSE;
-		}
-		st.pausing = FALSE;
-	}
 	*blocked = st.blockCount > 0;
-	return TRUE;
+	return !st.pausing;	// (status 53: no step; the pause is counted down by the AI's update, updatePause. Standing, the
+							// mover starts again from rest: RA3Mover::step)
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D9F10 (7DA19C-7DA1DF; round 17 fresh check, E2): the AI's update counts the pause (73B040) down, a frame each, and
+	ends it early when the point a footprint ahead on its path is free (6EF670 aheadPoint, 69D240 pointFree). test12
+	(E3): of two merging the straight one restarts once the other is 55-60 away (D); head-on in a gap both wait it out
+	(H). Before, the move update counted it down and it never ended early */
+void updatePause( Object *obj )
+{
+	RA3PushState &st = obj->getAI()->getRA3PushState();
+	if (!st.pausing)
+		return;
+	if (st.pauseFrames > 0)
+		--st.pauseFrames;
+	const Bool early = st.pauseFrames > 0 && pointFree( obj, aheadPoint( obj ) );
+	if (st.pauseFrames > 0 && !early)
+		return;
+	st.pausing = FALSE;
+	st.pauseFrames = 0;
+	if (logs( obj ))
+		say( obj, nullptr, -1, early ? "pause ends early" : "pause ends" );
 }
 
 //-------------------------------------------------------------------------------------------------
 /** The cap behind another (AI+0x1A8 = 2) lasts while it keeps bumping into the one it follows: released the frame after
-	the last such collision. (An inference: the original marks the cap with AI+0x1A8 = 2, and what reads that mark is not
-	in the export; kept until the move's end, a cap set while the other was still starting, 0.1, holds it at a crawl
-	for good.) */
+	the last such collision. A deliberate deviation: the original keeps the cap to the move state's exit (802FD0, 80BA70:
+	Loc36 back to -1), nothing reading AI+0x1A8 (round 17 fresh check, E2 and E1 loccaps.c); kept so long, a cap set
+	while the other was still starting (0.1) holds it at a crawl for the rest of its move. */
 void releaseCap( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -626,7 +787,11 @@ void onMoveStateExit( Object *obj )
 		return;
 	setCap( obj, -1.0f );
 	RA3PushState &st = obj->getAI()->getRA3PushState();
-	st.gaveUp = FALSE;
+	// (AI+0x1A9: the original never clears it at run time, round 17 fresh check E2; GGC_RA3_GAVEUP_CLEAR_OLD=1: here,
+	// as before, until round 18 (18.1.3) confirms it)
+	static const Bool clearOld = getenv("GGC_RA3_GAVEUP_CLEAR_OLD") && getenv("GGC_RA3_GAVEUP_CLEAR_OLD")[0] == '1';
+	if (clearOld)
+		st.gaveUp = FALSE;
 	st.obstacle = 0;
 	st.capReason = 0;
 }
