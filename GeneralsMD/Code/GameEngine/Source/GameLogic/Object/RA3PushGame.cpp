@@ -133,7 +133,7 @@ void setCap( Object *obj, Real v )
 
 /// 73B040: a pause of so many frames: the object's status 53 PAUSING, AI+0x1A4 the frames and AI+0x43A (the blocked
 /// mark, AI+1082: one byte), each call anew (round 17 fresh check, E2 73B040). The AI's update counts it down and ends it
-/// early when the way a footprint ahead is free (RA3Push::updatePause, 7D9F10)
+/// early when the way a footprint ahead is free (RA3Push::aiUpdate, 7D9F10)
 void pause( Object *obj, Int frames )
 {
 	RA3PushState &st = obj->getAI()->getRA3PushState();
@@ -180,13 +180,16 @@ Int react( Object *obj, Object *other, Int r )
 	return 1;
 }
 
-/// Cell_squareQueryStep (69D240; with a path, its unit query: our check of its code, round 17 fresh check) as the
+/// Cell_squareQueryStep (69D240; with a path, its unit query: E2, its machine code read, 2026-11-04) as the
 /// engine can: obj's footprint at p (the grid's cells of its width, laid as Pathfinder::updatePos lays a unit's) holds
-/// no other unit (a cell's posUnit: units in the air are not on the grid). Before: no other ground unit's circle over
-/// obj's circle at p
-Bool pointFree( const Object *obj, const Coord3D &p )
+/// no other unit (a cell's posUnit: units in the air are not on the grid). skipIgnored: the units of obj's ignore table
+/// (AI+1140) do not count (the pause's early end and the cap's release; not in 76F200: round 18, E1). Before: no other
+/// ground unit's circle over obj's circle at p
+Bool pointFree( const Object *obj, const Coord3D &p, Bool skipIgnored = FALSE )
 {
 	Pathfinder *pf = TheAI->pathfinder();
+	const RA3PushState &st = obj->getAI()->getRA3PushState();
+	const UnsignedInt now = TheGameLogic->getFrame();
 	Int radius = 0;
 	Bool center = FALSE;
 	pf->radiusAndCenterOf( obj, radius, center );
@@ -210,7 +213,7 @@ Bool pointFree( const Object *obj, const Coord3D &p )
 			if (cell == nullptr)
 				return FALSE;
 			const ObjectID u = cell->getPosUnit();
-			if (u != INVALID_ID && u != obj->getID())
+			if (u != INVALID_ID && u != obj->getID() && !(skipIgnored && st.ignoring( (unsigned int)u, now )))
 				return FALSE;
 		}
 	}
@@ -228,7 +231,7 @@ Int originalWidthCells( const Object *obj )
 	return cells == 0 ? 1 : cells;
 }
 
-/// 6EF670: the point 688230's cells x 10 (BE66D4, read from the original's .rdata: 20 for a Hammer, 10 for a Conscript)
+/// 6EF670 (E2, its machine code read, 2026-11-04): the point 688230's cells x 10 (BE66D4 in the original's .rdata: 20 for a Hammer, 10 for a Conscript)
 /// ahead on its path (691A70), or along its facing when it has no mover path. (Before: the engine's width x 10, 50)
 Coord3D aheadPoint( const Object *obj )
 {
@@ -421,23 +424,31 @@ Int repath( Object *obj, Object *other )
 	if (way == nullptr)
 	{
 		st.rebuildPath = TRUE;
+		// Ours, a stand-in (E3, test12 H; mechanism unknown, round 19): two Hammers in a one-tank gap stand once, 13
+		// frames, then drive through each other. With 0x1A9 cleared each AI update (round 18) the code as read would have
+		// them wait again every 15 frames (contact vs blocked, 18.1.12, still open). So when this pause ends the other is
+		// ignored 2 s, as by the ignore table (not flagged). GGC_RA3_STALL_IGNORE_OFF=1: not
+		static const Bool stallOff = getenv("GGC_RA3_STALL_IGNORE_OFF") && getenv("GGC_RA3_STALL_IGNORE_OFF")[0] == '1';
+		if (!stallOff)
+			st.stalledOn = (unsigned int)other->getID();
 		return 2;
 	}
 	ai->ra3SetDetourPath( way );
-	st.addIgnore( (unsigned int)other->getID(), now + 2 * kFrames, now );
+	st.addIgnore( (unsigned int)other->getID(), now + 2 * kFrames, now, TRUE );
 	st.blockCount = 0;
 	st.blockedMark = FALSE;
 	return 4;
 }
 
 /// 786210's detour step (classes 1, 2, 5 and 6): 76F200, then 73B0A0 unless it spliced one in (keep: its answer kept,
-/// class 1 only); a result 1 the answer was not 1 to adds 2n + 1 to the blocked count
+/// class 1 only; classes 5 and 6: not while any flagged entry of its ignore table runs, 6F04D0); a result 1 the answer
+/// was not 1 to adds 2n + 1 to the blocked count
 void detour( Object *obj, Object *other, Int cls, Bool keep, Bool reactIfIgnored )
 {
 	RA3PushState &st = obj->getAI()->getRA3PushState();
 	const Int r = repath( obj, other );
 	Int v = 0;
-	if (r != 4 && (reactIfIgnored || !st.ignoring( (unsigned int)other->getID(), TheGameLogic->getFrame() )))
+	if (r != 4 && (reactIfIgnored || !st.ignoringAny( TheGameLogic->getFrame() )))
 	{
 		const Int a = react( obj, other, r );
 		if (keep)
@@ -471,7 +482,6 @@ void aircraft( Object *obj, Object *other )
 	{
 		setCap( obj, otherSpeed * 0.80000001f );
 		ai->getRA3PushState().capReason = 2;
-		ai->getRA3PushState().capFrame = TheGameLogic->getFrame();
 		if (logsPair( obj, other ))
 			say( obj, other, -1, "aircraft cap", otherSpeed * 0.80000001f );
 	}
@@ -499,7 +509,6 @@ void follow( Object *obj, Object *other, Int cls )
 	const Real cap = mine > his ? cur : cur * 0.89999998f;	// (BE6B84)
 	setCap( obj, cap );
 	ai->getRA3PushState().capReason = 2;
-	ai->getRA3PushState().capFrame = TheGameLogic->getFrame();
 	if (logsPair( obj, other ))
 		say( obj, other, cls, "cap", RA3PushMath::speedCap( cap ) );
 }
@@ -685,8 +694,8 @@ Bool onCollide( Object *obj, Object *other )
 		else if (logsPair( obj, other ))
 			say( obj, other, cls, "waits for it" );
 		break;
-	case 3:	// ahead of me, across: a pause of 15 frames (not when I ignore it)
-		if (!st.ignoring( (unsigned int)other->getID(), now ))
+	case 3:	// ahead of me, across: a pause of 15 frames (not while any flagged entry of my ignore table runs: 6F04D0, round 18)
+		if (!st.ignoringAny( now ))
 		{
 			pause( obj, kFrames );
 			if (logsPair( obj, other ))
@@ -709,7 +718,7 @@ Bool onCollide( Object *obj, Object *other )
 		}
 		if (!otherBlocked && iYield)
 		{
-			if (!st.ignoring( (unsigned int)other->getID(), now ))
+			if (!st.ignoringAny( now ))
 			{
 				pause( obj, kFrames );
 				if (logsPair( obj, other ))
@@ -735,48 +744,54 @@ Bool beforeStep( Object *obj, Bool *blocked )
 	st.blockCount = st.blockedMark ? st.blockCount + 1 : 0;
 	st.blockedMark = FALSE;
 	*blocked = st.blockCount > 0;
-	return !st.pausing;	// (status 53: no step; the pause is counted down by the AI's update, updatePause. Standing, the
+	return !st.pausing;	// (status 53: no step; the pause is counted down by the AI's update, aiUpdate. Standing, the
 							// mover starts again from rest: RA3Mover::step)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** 7D9F10 (7DA19C-7DA1DF; round 17 fresh check, E2): the AI's update counts the pause (73B040) down, a frame each, and
-	ends it early when the point a footprint ahead on its path is free (6EF670 aheadPoint, 69D240 pointFree). test12
-	(E3): of two merging the straight one restarts once the other is 55-60 away (D); head-on in a gap both wait it out
-	(H). Before, the move update counted it down and it never ended early */
-void updatePause( Object *obj )
+/** 7D9F10, Red Alert 3's AI update, its parts for the pushing (before the machine; round 17 fresh check and round 18,
+	E1 / E2 machine code): 7D9F99 clears AI+0x1A9 (a detour tried this frame: 76F200 sets it again when it runs); then
+	7DA19C-7DA1DF the pause (73B040) counted down, a frame each, ended early once the point a footprint ahead on its path
+	is free (6EF670 aheadPoint, 69D240 pointFree, my ignore table's units not counted); then 7DA1E4-7DA240 the cap behind
+	another (AI+0x1A8 = 2) counted down, and at 0 let go (Loc36 -1) only with that point free, else 2 again (template
+	+0xC0 bit 14, which skips that test, not mapped). test12 (E3): of two merging the straight one restarts once the other
+	is 55-60 away (D). Ours: when a pause after a failed detour (76F200's 2) ends, that unit is ignored for 2 s (stand-in,
+	see repath) */
+void aiUpdate( Object *obj )
 {
 	RA3PushState &st = obj->getAI()->getRA3PushState();
-	if (!st.pausing)
-		return;
-	if (st.pauseFrames > 0)
-		--st.pauseFrames;
-	const Bool early = st.pauseFrames > 0 && pointFree( obj, aheadPoint( obj ) );
-	if (st.pauseFrames > 0 && !early)
-		return;
-	st.pausing = FALSE;
-	st.pauseFrames = 0;
-	if (logs( obj ))
-		say( obj, nullptr, -1, early ? "pause ends early" : "pause ends" );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** The cap behind another (AI+0x1A8 = 2) lasts while it keeps bumping into the one it follows: released the frame after
-	the last such collision. A deliberate deviation: the original keeps the cap to the move state's exit (802FD0, 80BA70:
-	Loc36 back to -1), nothing reading AI+0x1A8 (round 17 fresh check, E2 and E1 loccaps.c); kept so long, a cap set
-	while the other was still starting (0.1) holds it at a crawl for the rest of its move. */
-void releaseCap( Object *obj )
-{
-	AIUpdateInterface *ai = obj->getAI();
-	if (ai == nullptr)
-		return;
-	RA3PushState &st = ai->getRA3PushState();
-	if (st.capReason == 2 && TheGameLogic->getFrame() > st.capFrame + 1)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	st.gaveUp = FALSE;
+	if (st.pausing)
 	{
-		setCap( obj, -1.0f );
-		st.capReason = 0;
-		if (logs( obj ))
-			say( obj, nullptr, 4, "cap released" );
+		if (st.pauseFrames > 0)
+			--st.pauseFrames;
+		const Bool early = st.pauseFrames > 0 && pointFree( obj, aheadPoint( obj ), TRUE );
+		if (st.pauseFrames <= 0 || early)
+		{
+			st.pausing = FALSE;
+			st.pauseFrames = 0;
+			if (st.stalledOn != 0)
+			{
+				st.addIgnore( st.stalledOn, now + 2 * kFrames, now, FALSE );
+				if (logs( obj ))
+					say( obj, nullptr, 2, "stand-in: ignores the one it could not get round, id", (Real)st.stalledOn );
+				st.stalledOn = 0;
+			}
+			if (logs( obj ))
+				say( obj, nullptr, -1, early ? "pause ends early" : "pause ends" );
+		}
+	}
+	if (st.capReason > 0 && --st.capReason == 0)
+	{
+		if (!pointFree( obj, aheadPoint( obj ), TRUE ))
+			st.capReason = 2;
+		else
+		{
+			setCap( obj, -1.0f );
+			if (logs( obj ))
+				say( obj, nullptr, 4, "cap released" );
+		}
 	}
 }
 
@@ -787,11 +802,6 @@ void onMoveStateExit( Object *obj )
 		return;
 	setCap( obj, -1.0f );
 	RA3PushState &st = obj->getAI()->getRA3PushState();
-	// (AI+0x1A9: the original never clears it at run time, round 17 fresh check E2; GGC_RA3_GAVEUP_CLEAR_OLD=1: here,
-	// as before, until round 18 (18.1.3) confirms it)
-	static const Bool clearOld = getenv("GGC_RA3_GAVEUP_CLEAR_OLD") && getenv("GGC_RA3_GAVEUP_CLEAR_OLD")[0] == '1';
-	if (clearOld)
-		st.gaveUp = FALSE;
 	st.obstacle = 0;
 	st.capReason = 0;
 }

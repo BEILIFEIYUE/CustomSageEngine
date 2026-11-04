@@ -1,0 +1,52 @@
+# test12 B (f3546; decode 2.2): two Hammers parked in and behind a one-tank gap (no way round), ten Conscripts sent
+# through from ~350 away. Original: both tanks start 4-10 frames after the order (the infantry still 330 away), drive
+# 35-40 at their speed to one side of the infantry's way (both to its right) and idle; the infantry never stops.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+# Geometry in test12's gap coordinates (decode section 2): x = -n (n: from the wall line, + the south-east side), y = -s
+# (s along the wall to the north-east; a rotation of the original's); the wall: neutral power plants (box 60 x 60) touching, in the pathfinding map ("solid"), one gap
+# 50 clear at the anchor (test12's is "about one tank wide"; its wall is thin, ours 60 deep), the wall 1430 long (the way
+# round its end ~900 longer than through the gap: no way round, as test12 B's)
+# Expectations (ours, 2026-11-04): both tanks under way by t25 (10 frames after the order), 30 or more aside by t60;
+# the Conscripts arrive
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn w1 neutral SovietPowerPlant near start 0 55 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -55 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 115 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -115 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 175 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -175 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 235 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -235 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 295 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -295 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 355 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -355 solid
+0: spawn w13 neutral SovietPowerPlant near start 0 415 solid
+0: spawn w14 neutral SovietPowerPlant near start 0 -415 solid
+0: spawn w15 neutral SovietPowerPlant near start 0 475 solid
+0: spawn w16 neutral SovietPowerPlant near start 0 -475 solid
+0: spawn w17 neutral SovietPowerPlant near start 0 535 solid
+0: spawn w18 neutral SovietPowerPlant near start 0 -535 solid
+0: spawn w19 neutral SovietPowerPlant near start 0 595 solid
+0: spawn w20 neutral SovietPowerPlant near start 0 -595 solid
+0: spawn w21 neutral SovietPowerPlant near start 0 655 solid
+0: spawn w22 neutral SovietPowerPlant near start 0 -655 solid
+0: spawn w23 neutral SovietPowerPlant near start 0 715 solid
+0: spawn w24 neutral SovietPowerPlant near start 0 -715 solid
+0: spawn p me SovietAntiVehicleVehicleTech1 near start -20 0 facing 0
+0: spawn q me SovietAntiVehicleVehicleTech1 near start 45 1 facing 0
+0: squad c me SovietAntiInfantryInfantry 10 near start -293 165 facing -18 spacing 20
+0: everyone stance HOLD_FIRE
+15: c move near start 166 15
+every 1: report p q c
+300: report p q c
+25: expect p distance near start -20 0 > 10
+25: expect q distance near start 45 1 > 10
+60: expect p distance near start -20 0 > 30
+60: expect q distance near start 45 1 > 30
+300: expect c#1 distance near start 166 15 < 110
+300: expect c#5 distance near start 166 15 < 110
+300: expect c#10 distance near start 166 15 < 110
+301: quit

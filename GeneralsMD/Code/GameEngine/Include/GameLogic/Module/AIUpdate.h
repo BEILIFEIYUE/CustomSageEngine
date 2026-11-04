@@ -629,7 +629,7 @@ public:
 	void ra3EndMoveOutOfTheWay();
 	/// is it giving way (root state 26, or Generals' temporary state of it) and one of its last two askers is id
 	Bool ra3GivingWayTo( ObjectID id ) const;
-	/// 77C090 (test11 P3): a moving vehicle asks the idle friends just ahead of it to give way
+	/// (M3) a stand-in (77C090 is a gate's, round 18): a moving crusher asks the idle friends just ahead it could crush to give way
 	void ra3ForwardYield();
 	/// (M3 item 3) its root machine, for a native child state that runs one of Generals' states on it (RA3FsmTable.cpp)
 	StateMachine *ra3RootMachine() { return m_stateMachine; }

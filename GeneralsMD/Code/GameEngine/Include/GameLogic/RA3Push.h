@@ -177,12 +177,10 @@ struct RA3PushState
 {
 	int blockCount = 0;				///< AI+400 (0x190): frames blocked in a row (7DCFD0); 786210 adds 2n+1 after a failed detour
 	bool blockedMark = false;		///< AI+1082 (= AI+0x43A: one byte): blocked this frame (73B040 and 73B0A0 set it; 7DCFD0 counts and clears it)
-	bool gaveUp = false;			///< AI+0x1A9: a detour was tried (76F200) or the count ran over: no more responses. Never
-									///< cleared at run time (round 17 fresh check, E2: written at 76F275 / 786299 only, 0 by the
-									///< constructor and the load); GGC_RA3_GAVEUP_CLEAR_OLD=1: cleared at a move state's exit, as before
+	bool gaveUp = false;			///< AI+0x1A9: a detour tried this frame (76F200) or the count ran over: no more responses
+									///< this frame. Each AI update clears it first (7D9F99, round 18; round 17's scan missed it)
 	bool yieldRefused = false;		///< (M3 item 3) AI+1084: one it asked to give way refused (755CD0); 26's cleanup clears it
-	unsigned char capReason = 0;	///< AI+0x1A8 (424): 2 when it capped its speed behind another (76CCC0, 786210 class 4); nothing in the original reads it
-	unsigned int capFrame = 0;		///< (ours) the frame it last capped it so (RA3Push::releaseCap)
+	unsigned char capReason = 0;	///< AI+0x1A8 (424): 2 when it capped its speed behind another (76CCC0, 786210 class 4); the AI update counts it down (7DA1E4-7DA240)
 	unsigned int obstacle = 0;		///< AI+0x470: the ObjectID the detour is about (76F200)
 	unsigned int lastRepathFrame = 0;	///< AI+416 (0x1A0): the frame of the last detour search
 	int pauseFrames = 0;			///< AI+0x1A4: 73B040's frames (counted down by the AI's update, 7D9F10)
@@ -193,8 +191,10 @@ struct RA3PushState
 	{
 		unsigned int id;
 		unsigned int until;
+		bool flagged;	///< 76F200 spliced a detour round it (the byte 6F04D0 tests); the stand-in's entries are not
 	};
-	std::vector<Ignore> ignore;		///< AI+1140 (76F100): after a detour, the other for 2 seconds (no response to it)
+	std::vector<Ignore> ignore;		///< AI+1140 (AI+0x474, 76F100): after a detour, the other for 2 seconds (7B78D0 drops collisions with it)
+	unsigned int stalledOn = 0;		///< (ours, a stand-in) the unit a pause after a failed detour is against: ignored 2 s when it ends
 
 	bool ignoring(unsigned int id, unsigned int now) const
 	{
@@ -203,7 +203,15 @@ struct RA3PushState
 				return true;
 		return false;
 	}
-	void addIgnore(unsigned int id, unsigned int until, unsigned int now)
+	/// 6F04D0 (round 18, E1 / E2: it reads no argument): any flagged entry still running (classes 3, 5 and 6 do not react)
+	bool ignoringAny(unsigned int now) const
+	{
+		for (size_t i = 0; i < ignore.size(); ++i)
+			if (ignore[i].flagged && ignore[i].until > now)
+				return true;
+		return false;
+	}
+	void addIgnore(unsigned int id, unsigned int until, unsigned int now, bool flagged)
 	{
 		for (size_t i = 0; i < ignore.size();)
 		{
@@ -212,7 +220,7 @@ struct RA3PushState
 			else
 				++i;
 		}
-		Ignore e = { id, until };
+		Ignore e = { id, until, flagged };
 		ignore.push_back(e);
 	}
 };

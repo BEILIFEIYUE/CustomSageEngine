@@ -174,6 +174,8 @@ public:
 	/// (OpenCNC, rules 4 M3 item 3) Red Alert 3's path scan (696570 -> 694930): moveAllies for a unit that gives way as
 	/// the original (AIUpdateInterface::ra3YieldOn)
 	Bool moveAlliesRA3(Object *obj, Path *path);
+	/// OpenCNC (rules 4, M3): the path's footprint is over a cell of a standing friendly unit (as the grid's search sees it)
+	Bool ra3PathOverStandingAllies(const Object *obj, Path *path);
 
 	// NOTE - The object MUST NOT MOVE between the call to createAWall... and removeWall...
 	// or BAD THINGS will happen.  jba.

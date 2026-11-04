@@ -6700,19 +6700,22 @@ if (g_UT_startTiming) return false;
 
 
 /**
- * OpenCNC (rules 4, M3 item 3; IDA round 17, 17.1.3.1 and our check 5; test11 S2, E3): Red Alert 3's path scan. 696570
- * walks the path's footprint cell by cell and 694930 looks at each cell's two lists of units: the first that passes
- * 68BCB0 (AIUpdateInterface::ra3YieldCandidate) gets command 48 (aiMoveAwayFromUnit, source 2). No "the path is blocked by
- * an ally" requirement, no "infantry do not ask infantry" (Generals'); test11's: infantry do not ask a vehicle (in the
- * gate). test11 S2 (E3): only the first one on the path gave way when the path was made (the others when the tank came
- * near: AIUpdateInterface::ra3ForwardYield), so the scan ends at the first it asks. Here: the segments of the path cell
- * by cell from its start (Generals' looks at its nodes only), each cell's unit and goal unit. When the original scans
- * (696570's timing) is not known: Generals' calls. The depth limit (2) is Generals' (the original has no field for it:
- * 17.1.3.8).
+ * OpenCNC (rules 4, M3 item 3; IDA round 17, 17.1.3.1, our check 5; its fresh check, E1 fsm_frame.c 216-262 (70CD00)
+ * and E2 6A0905, 696570, 694930): Red Alert 3's path scan. Only on a new path (70CD00) flagged blocked by an ally (the
+ * path's +31: Path::getBlockedByAlly, set when the planner had to go over a standing friend:
+ * AIUpdateInterface::computePath, ra3PathOverStandingAllies), or for a PATH_THROUGH_INFANTRY unit. 696570 walks the
+ * path's footprint cell by cell and 694930 looks at each cell's two lists of units: every one along the whole path that
+ * passes 68BCB0 (AIUpdateInterface::ra3YieldCandidate: one giving way already does not) gets command 48
+ * (aiMoveAwayFromUnit, source 2); 694930 always answers 0. test12 B (E3): both Hammers parked in the gap moved, 3-6
+ * frames apart. (Before: no gate, and the first one asked ended the scan, as test11 S2 was read.) Here: the segments of
+ * the path cell by cell from its start, each cell's unit and goal unit. The depth limit (2) is Generals' (the original
+ * has no field for it: 17.1.3.8).
  */
 Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 {
 	if (path == nullptr || path->getFirstNode() == nullptr)
+		return FALSE;
+	if (!path->getBlockedByAlly() && !obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY))
 		return FALSE;
 	LatchRestore<Int> recursiveDepth(m_moveAlliesDepth, m_moveAlliesDepth+1);
 	if (m_moveAlliesDepth > 2)
@@ -6757,7 +6760,6 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 							continue;
 						asked.push_back(unitId);
 						otherObj->getAI()->aiMoveAwayFromUnit(obj, CMD_FROM_AI);
-						return TRUE;	// (the first on the path: test11 S2)
 					}
 				}
 			}
@@ -6765,7 +6767,56 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 		if (next == nullptr)
 			break;
 	}
-	return TRUE;
+	return FALSE;
+}
+
+/**
+ * OpenCNC (rules 4, M3; round 17 fresh check: the path is flagged blocked by an ally only when the planner must go over
+ * a standing friend; test11 crowd / S2, test12 B, E3): the path's footprint, walked as moveAlliesRA3 walks it, is over a
+ * cell of a standing friend (checkForMovement's allyFixedCount: a friendly unit on its own goal cell, not obj, as the
+ * grid's search sees it). Cost: the path's cells times the footprint's (at most 25), up to the first such cell
+ */
+Bool Pathfinder::ra3PathOverStandingAllies(const Object *obj, Path *path)
+{
+	if (obj == nullptr || obj->getAI() == nullptr || path == nullptr || path->getFirstNode() == nullptr)
+		return FALSE;
+	Bool centerInCell;
+	Int radius;
+	getRadiusAndCenter(obj, radius, centerInCell);
+	ICoord2D last;
+	last.x = last.y = -1000000;
+	PathNode *node = path->getFirstNode();
+	for (PathNode *next = node->getNext(); node != nullptr; node = next, next = next ? next->getNext() : nullptr)
+	{
+		const Coord3D *a = node->getPosition();
+		const Coord3D *b = next ? next->getPosition() : a;
+		const Real dx = b->x - a->x, dy = b->y - a->y;
+		const Int steps = 1 + (Int)(sqrtf(dx * dx + dy * dy) / PATHFIND_CELL_SIZE_F);
+		for (Int s = 0; s <= steps; ++s)
+		{
+			Coord3D p = *a;
+			p.x += dx * (Real)s / (Real)steps;
+			p.y += dy * (Real)s / (Real)steps;
+			ICoord2D cell;
+			worldToCell(&p, &cell);
+			if (cell.x == last.x && cell.y == last.y)
+				continue;
+			last = cell;
+			TCheckMovementInfo info;
+			info.cell = cell;
+			info.layer = node->getLayer();
+			info.centerInCell = centerInCell;
+			info.radius = radius;
+			info.considerTransient = false;
+			info.acceptableSurfaces = obj->getAI()->getLocomotorSet().getValidSurfaces();
+			checkForMovement(obj, info);
+			if (info.allyFixedCount > 0)
+				return TRUE;
+		}
+		if (next == nullptr)
+			break;
+	}
+	return FALSE;
 }
 
 /**

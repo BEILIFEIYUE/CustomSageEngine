@@ -504,6 +504,22 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 			ignoreObstacle(victim);
 		}
 	}
+	// OpenCNC (rules 4, M3): a stand-in, E3 (test11: of two vehicles sent to one point the later stops ~36 short; round
+	// 18 A's guess: whichever plans first claims the goal; mechanism not found, round 19): the final goal moved to the
+	// nearest spot no other unit claims (Pathfinder::adjustDestination: no other unit's goal, nor a standing unit, on its
+	// cells), then claimed (updateGoal below); the claim goes with the unit's next goal. Red Alert 3's pushing does not
+	// keep units apart (they may overlap), so 25 sent to one point stood on one spot. GGC_RA3_GOALCLAIM_OFF=1: the goal as given
+	static const Bool s_goalClaimOff = getenv("GGC_RA3_GOALCLAIM_OFF") && getenv("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
+	if (!s_goalClaimOff && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement() && RA3Push::active(getObject()))
+	{
+		const Coord3D asked = m_requestedDestination;
+		if (!TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
+			m_requestedDestination = asked;
+		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[claim] f%u %u %s: goal %.1f %.1f -> %.1f %.1f\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+				getObject()->getTemplate()->getName().str(), asked.x, asked.y, m_requestedDestination.x, m_requestedDestination.y);
+	}
 	computePath(pathfinder, &m_requestedDestination);
 	if (m_isFinalGoal && isDoingGroundMovement() && getPath()) {
 		TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
@@ -1323,10 +1339,11 @@ UpdateSleepTime AIUpdateInterface::update()
 		setLocomotorGoalNone();
 	}
 
-	// OpenCNC (rules 4, M3) 7D9F10: Red Alert 3's pause (73B040) counted down before the machine; 76F200's status 201 (a
+	// OpenCNC (rules 4, M3) 7D9F10: AI+0x1A9 cleared, Red Alert 3's pause (73B040) and cap (AI+0x1A8) counted down before
+	// the machine (RA3Push::aiUpdate); 76F200's status 201 (a
 	// path made again: RA3PushState::rebuildPath) lasts to this machine update (the move states take it)
 	if (RA3Push::active(getObject()))
-		RA3Push::updatePause(getObject());
+		RA3Push::aiUpdate(getObject());
 	StateReturnType stRet = ra3Aloft ? STATE_CONTINUE : getStateMachine()->updateStateMachine();
 	m_ra3Push.rebuildPath = FALSE;
 
@@ -2125,6 +2142,37 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination, &toNearest);
 			if (theNewPath != nullptr)
 				theNewPath->markOptimized();
+			// OpenCNC (rules 4, M3; round 17 fresh check: 70CD00 scans only a path flagged blocked by an ally; test11 crowd
+			// / S2 and test12 B, E3: the original goes round standing friends where it can and asks them to give way where it
+			// cannot): the navmesh does not see units, so its path over a standing friend
+			// (Pathfinder::ra3PathOverStandingAllies) is planned on the grid instead, whose cells of standing friends cost
+			// 3 x COST_DIAGONAL more and which flags the path blocked by an ally only when it goes over them; the grid
+			// finding none, the navmesh's path stays, so flagged. Only with Red Alert 3's giving way (ra3YieldOn)
+			// The cost (3 x COST_DIAGONAL a cell, Generals' grid's) is ours: round 18 (18.2.1) found none in the original, nor
+			// that it routes round standing friends (only test11 / test12 B, E3, by their outcome). GGC_RA3_PLAN_ALLY_COST_OFF=1:
+			// the navmesh's path as it is (never flagged: no scan on it)
+			static const Bool s_planCostOff = getenv("GGC_RA3_PLAN_ALLY_COST_OFF") && getenv("GGC_RA3_PLAN_ALLY_COST_OFF")[0] == '1';
+			if (theNewPath != nullptr && !toNearest && !s_planCostOff && ra3YieldOn()
+				&& TheAI->pathfinder()->ra3PathOverStandingAllies(getObject(), theNewPath))
+			{
+				Path *grid = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), destination);
+				const Bool useGrid = grid != nullptr && grid->getFirstNode() != nullptr;
+				if (RA3Push::logs(getObject()))
+					fprintf(stderr, "[yield] f%u %u %s: path over standing friends: %s\n", TheGameLogic->getFrame(),
+						(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+						useGrid ? (grid->getBlockedByAlly() ? "grid, through them" : "grid, round them") : "no grid path, through them");
+				if (useGrid)
+				{
+					deleteInstance(theNewPath);
+					theNewPath = grid;
+				}
+				else
+				{
+					if (grid != nullptr)
+						deleteInstance(grid);
+					theNewPath->setBlockedByAlly(TRUE);
+				}
+			}
 			// (C2) the goal cannot be reached: the path goes to the nearest point; try again later, as after the grid's
 			// closest path
 			if (toNearest)
@@ -2622,7 +2670,7 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		m_ra3Mover->newPath(obj, m_curLocomotor, getPath());
 	Bool stepBlocked = blocked;	// (7DCFD0's +400 > 0, as 7D7BA0 gets it)
 	// (M3 item 2) with the push part on, 7DCFD0's own count (RA3Push::beforeStep): its blocked frames, and no step while
-	// it pauses (PAUSING, counted down by the AI's update: RA3Push::updatePause); Generals' blocked (processCollision) is not set for it then (GGC_RA3_PUSH_CAP_OLD=1: it is, by
+	// it pauses (PAUSING, counted down by the AI's update: RA3Push::aiUpdate); Generals' blocked (processCollision) is not set for it then (GGC_RA3_PUSH_CAP_OLD=1: it is, by
 	// a unit following another, for the bump limit)
 	if (RA3Push::active(obj))
 	{
@@ -2683,6 +2731,9 @@ void AIUpdateInterface::ra3SetDetourPath(Path *path)
 		getCurLocomotor()->ra3NewPath(getObject(), m_path);
 	setLocomotorGoalPositionOnPath();
 	m_blockedFrames = 0;
+	// (70CD00 on the new path too, round 18: the scan, behind its blocked-by-an-ally gate)
+	if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
+		TheAI->pathfinder()->moveAllies(getObject(), m_path);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2714,9 +2765,8 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	// (rules 4, M3 item 2: not an object with Red Alert 3's pushing, RA3Push::active: one kind of avoidance)
 	if (TheSteering && m_path && getObject()->getLayer() == LAYER_GROUND && !RA3Push::active(getObject()))
 		TheSteering->registerUnit(getObject());
-	if (RA3Push::active(getObject()))
-		RA3Push::releaseCap(getObject());
-	// (rules 4, M3 item 3) 77C090: a moving vehicle on the ground asks the idle friends just ahead to give way
+	// (rules 4, M3) a stand-in: a moving crusher on the ground asks the idle friends just ahead to give way
+	// (ra3ForwardYield; 77C090 is a gate's, round 18)
 	if (m_path && isMoving() && getObject()->isKindOf(KINDOF_VEHICLE) && !getObject()->isKindOf(KINDOF_AIRCRAFT)
 		&& isDoingGroundMovement() && ra3YieldOn())
 		ra3ForwardYield();
@@ -4215,9 +4265,10 @@ Bool AIUpdateInterface::ra3GivingWayTo( ObjectID id ) const
 	isMoving); friendly (relationship 2, its own player's too); not the asker's target nor its goal object; not in the
 	asker's group (6DD310 / AI+468, taken as the AIGroup); not both PATH_THROUGH_EACH_OTHER; not MOVE_FOR_NOONE; on the
 	same layer; no path (AI+336); idle (the AI's virtual +520; the caller's flag is not used here); not using an ability
-	(status 73: IS_USING_ABILITY). Not mapped: AI+1072, 6D9590, 6DDA90 ("a category"). test11 (E3: three times a standing
-	Hammer did not give way to Conscripts walking past, they went round it): an infantry asker does not ask a unit that is
-	not infantry (taken as that "category"; the field is not known, round 18) */
+	(status 73: IS_USING_ABILITY). Not mapped: AI+1072, 6D9590, 6DDA90 (a category: the locomotor template's +8 bit
+	0x8 alike on both sides, round 17 fresh check E2). No infantry / vehicle test (E2): test11's standing Hammer that
+	Conscripts went round (E3) is the planner's (a way round: computePath, ra3PathOverStandingAllies); test12 B (E3), none:
+	the parked Hammers gave way to Conscripts. (Before: an infantry asker did not ask a unit not infantry) */
 Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 {
 	const Object *me = getObject();
@@ -4243,8 +4294,6 @@ Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 		return FALSE;
 	if (mt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_MOVE_FOR_NOONE))
 		return FALSE;
-	if (requester->isKindOf(KINDOF_INFANTRY) && !me->isKindOf(KINDOF_INFANTRY))
-		return FALSE;	// (test11, E3)
 	if (me->getLayer() != requester->getLayer())
 		return FALSE;
 	if (getPath() != nullptr)
@@ -4259,7 +4308,8 @@ Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 //----------------------------------------------------------------------------------------
 /** 85's search (7EECB0 -> 73B350 -> 6B4CF0, type 7; 17.1.3.4): off the way of the last asker's path and the one before
 	it (AI+488 / 492) -- Generals' getMoveAwayFromPath with the original's rejections; its search order and budget are
-	Generals' (the original's are not closed); none: once more through units (Generals' too). The new path: the path scan
+	Generals' (round 18, 6B4CF0: the first acceptable 20-unit cell in a fixed neighbour order, up to 500 cells, the
+	box half width 10 x (my cells + the asker's) - 5; ours R + R' + a cell: not changed yet); none: once more through units (Generals' too). The new path: the path scan
 	runs on it (a third unit may be asked: 17.1.3.8) */
 Bool AIUpdateInterface::ra3FindMoveAwayPath()
 {
@@ -4295,14 +4345,21 @@ void AIUpdateInterface::ra3EndMoveOutOfTheWay()
 }
 
 //----------------------------------------------------------------------------------------
-/** 77C090 (IDA round 17, our check 5: a module's update, which module is not known; test11 S2, E3: the second Conscript
-	on the Hammer's way stepped aside when the tank's front was 15-20 from it, before they touched): each update of a
-	moving vehicle, the area ahead (its centre forward x 0.66 x its radius, of 1.1 x its radius): each idle friend there
-	that passes the gate (ra3YieldCandidate) is asked to give way, unless it already gives way to this one. Here for the
-	rules 4 vehicles that move on the ground (which units have the module: round 18) */
+/** OpenCNC (rules 4, M3): a stand-in. E1 (round 18): 77C090 is the gate (GateOpenAndCloseBehavior), not a unit query.
+	The real source of test11's late make-way (S2: the second Conscript on the Hammer's way stepped aside with the tank's
+	front 15-20 from it, before they touched) and of test12's dead-ahead dodge (G c0) is unknown (the crush
+	notification module, NotifyTargetsOfImminentProbableCrushingUpdate, is unused in Red Alert 3's data); this is an
+	E3-shaped stand-in: each update of a moving crusher on the ground, the area ahead (its centre forward x 0.66 x its
+	radius, of 1.1 x its radius): each idle friend there it could crush (its CrusherLevel above the friend's
+	CrushableLevel, the relationship not asked) that passes the gate (ra3YieldCandidate) is asked to give way, unless it
+	gives way to this one already. GGC_RA3_CRUSHNOTE_OLD=1: any idle friend there (M3 item 3's reading of 77C090) */
 void AIUpdateInterface::ra3ForwardYield()
 {
+	static const Bool old = getenv("GGC_RA3_CRUSHNOTE_OLD") && getenv("GGC_RA3_CRUSHNOTE_OLD")[0] == '1';
 	Object *obj = getObject();
+	const UnsignedByte crusher = obj->getCrusherLevel();
+	if (!old && crusher == 0)
+		return;
 	const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
 	const Coord3D *dir = obj->getUnitDirectionVector2D();
 	Coord3D c = *obj->getPosition();
@@ -4315,6 +4372,8 @@ void AIUpdateInterface::ra3ForwardYield()
 		AIUpdateInterface *oai = o->getAI();
 
 		if (o == obj || oai == nullptr || !oai->ra3YieldCandidate(obj) || oai->ra3GivingWayTo(obj->getID()))
+			continue;
+		if (!old && !(crusher > o->getCrushableLevel()))
 			continue;
 		oai->aiMoveAwayFromUnit(obj, CMD_FROM_AI);
 	}
@@ -6179,8 +6238,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// stream keeps the version it had and leaves the queue out (the original's CRC of it is not checked: round 17,
 	// 17.1.1.6), so no CRC changes
 	// 7 = 6 and Red Alert 3's response state (M3 item 2: RA3PushState), the same way
+	// 8 = 7 and the ignore entries' flags (6F04D0) and RA3PushState::stalledOn (M3, the stand-in), the same way
 	if (xfer->getXferMode() != XFER_CRC)
-		currentVersion = 7;
+		currentVersion = 8;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6478,6 +6538,23 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 			st.pauseFrames = pauseFrames;
 			st.pausing = pausing;
 		}
+	}
+	if (version >= 8)
+	{
+		RA3PushState &st = m_ra3Push;
+		UnsignedInt stalled = st.stalledOn;
+		xfer->xferUnsignedInt(&stalled);
+		UnsignedInt n = (UnsignedInt)st.ignore.size();
+		xfer->xferUnsignedInt(&n);
+		for (UnsignedInt i = 0; i < n; ++i)
+		{
+			Bool f = i < st.ignore.size() ? st.ignore[i].flagged : FALSE;
+			xfer->xferBool(&f);
+			if (xfer->getXferMode() == XFER_LOAD && i < st.ignore.size())
+				st.ignore[i].flagged = f;
+		}
+		if (xfer->getXferMode() == XFER_LOAD)
+			st.stalledOn = stalled;
 	}
 
 
