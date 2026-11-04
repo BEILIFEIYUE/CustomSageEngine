@@ -52,7 +52,8 @@
 // it back to 83); 85 moves the claimed destination to the path's end; 803120's 86 runs its update once on entering.
 // Then the other move roots of mode 7: 6 / 7 (child 8026D0 FollowPathStateMachine), 2 / 3 (802830
 // FollowWaypointPathStateMachine: the next waypoint at random, as the original), 4 / 5 (802830's Exact rows), with the
-// original's writes of AI392 (the way on past a path's end).
+// original's writes of AI392 (the way on past a path's end). And 803CB0's gaps the evidence covers: 83's reverse flag
+// (status 50 NEXT_MOVE_IS_REVERSE), 104 clearing it, 1's cleanup (status 157 RESET_GOAL_POSITION; 6D9320 friend_endingMove).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -379,20 +380,39 @@ RA3GetMoveAwayFromPathState::~RA3GetMoveAwayFromPathState() { }
 /// the child machine a state is in (its own fields: SageChildMachine::getCursor ...)
 SageChildMachine *childOf( State *state ) { return static_cast<SageChildMachine *>( state->getMachine() ); }
 
-/// 820DB0 (83 UnitAIStartMoveState's enter; also the end of 820E60 / 820F20): the goal object's position into the
-/// machine's point; success. Gaps: see RA3StartMoveState
+/// Red Alert 3's object status, by its name (-1: not known)
+Int ra3Status( const char *name ) { return RA3WeaponStatuses::statusIndex( name ); }
+
+/// 820DB0 (83 UnitAIStartMoveState's enter; also the end of 820E60 / 820F20; round 18 fsm_child.c 3976-4020, E1): the
+/// goal object's position into the machine's point; with a locomotor: the object's status 50 (NEXT_MOVE_IS_REVERSE)
+/// set -> cleared and the locomotor's +164 set (it drives backwards), else +164 cleared; success. Ours: +164 is the
+/// AI's reverse move (AIUpdateInterface::setRA3ReverseMove). Our reverse order sets it itself, just after the move
+/// has started (RA3Commands::startReverseMoves, after this first 83): the same as the original's first 83 taking
+/// status 50; a later 83 (the path made again, the next point) clears it, as the original's. Gaps: 6114D0's other
+/// cases (see 104), Object_Free_820CB0 (with the object's +140 0x40: not known)
 StateReturnType startMove( State *state )
 {
 	if ( const Object *goalObj = state->getMachineGoalObject() )
 		state->getMachine()->setGoalPosition( goalObj->getPosition() );
+	Object *obj = state->getMachineOwner();
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr || ai->getCurLocomotor() == nullptr )
+		return STATE_SUCCESS;
+	static const Int nextReverse = ra3Status( "NEXT_MOVE_IS_REVERSE" );
+	if ( nextReverse >= 0 && RA3WeaponStatuses::isOn( obj, nextReverse ) )
+	{
+		RA3WeaponStatuses::set( obj, "NEXT_MOVE_IS_REVERSE", FALSE );
+		ai->setRA3ReverseMove( TRUE );
+	}
+	else
+		ai->setRA3ReverseMove( FALSE );
 	return STATE_SUCCESS;
 }
 
 /// 83 UnitAIStartMoveState (enter 820DB0, round 18 fsm_child.c 3976-4020, E1: the goal (6114D0: the goal object's
 /// position, else the machine's point) into the machine's point (+44); with the object's status 50 NEXT_MOVE_IS_REVERSE
-/// that is cleared and the locomotor's +164 (backwards) set, else +164 cleared; success. Update 7EF2A0: success). Ours
-/// (F2): the goal object's position into the machine's goal position (803120: nobody reads it after). Gap: the reverse
-/// flag (not ours), 6114D0's other cases (see 104)
+/// that is cleared and the locomotor's +164 (backwards) set, else +164 cleared; success. Update 7EF2A0: success). Ours:
+/// startMove (F2 part 2: with the reverse flag). Gap: 6114D0's other cases (see 104)
 class RA3StartMoveState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StartMoveState, "RA3StartMoveState" )
@@ -511,11 +531,12 @@ const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
 /// 1 UnitAIMoveToGoalState (mode 7, 810BD0: success and failure 0; enter 7F6D00, update 7F49B0, cleanup 7F6D30). The
 /// enter (fsm_child.c 936-990, E1) builds 803CB0 (the factory 803E90), gives it the root's goal (609A70: the point +44,
 /// a second point +72 with its flag +68, the angle +84, +124) and starts it at its first state (104); the update runs it.
-/// The cleanup (998-1027, E1) drops the child, then with the object's status 157 (BACKING_UP) only clears that, else
-/// sets the AI's path to none (70D440 with the empty reference) and calls 6D9320 (not known). Ours: the goal object and
-/// position (SageState::prepareChild); AI392 set to 0 first (a stand-in); the path dropped (destroyPath, which also
-/// clears the locomotor's goal). Gaps: the
-/// second point, the angle and +124 (we carry none), status 157 (not ours), 6D9320
+/// The cleanup (998-1027, E1) drops the child, then with the object's status 157 (RESET_GOAL_POSITION; round 18: the
+/// ObjectStatus bits are XSD's order) only clears that, else sets the AI's path to none (70D440 with the empty
+/// reference) and calls 6D9320 (the move ended: AI+1080 1, +1081 0, as friend_endingMove; +496 and +324 0). Ours: the
+/// goal object and position (SageState::prepareChild); AI392 set to 0 first (a stand-in); the cleanup as the original
+/// (destroyPath, which also clears the locomotor's goal; friend_endingMove). Gaps: the second point, the angle and
+/// +124 (we carry none), 6D9320's +496 / +324 (not known)
 class RA3UnitMoveToGoalState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveToGoalState, "RA3UnitMoveToGoalState" )
@@ -533,9 +554,19 @@ public:
 	virtual void onExit( StateExitType status ) override
 	{
 		releaseChild();
-		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		Object *obj = getMachineOwner();
+		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
+		if ( resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) )
+		{
+			RA3WeaponStatuses::set( obj, "RESET_GOAL_POSITION", FALSE );
+			return;
+		}
+		AIUpdateInterface *ai = obj->getAI();
 		if ( ai )
+		{
 			ai->destroyPath();
+			ai->friend_endingMove();
+		}
 	}
 };
 RA3UnitMoveToGoalState::~RA3UnitMoveToGoalState() { }
@@ -544,7 +575,7 @@ RA3UnitMoveToGoalState::~RA3UnitMoveToGoalState() { }
 /// 17.1.3.9): the goal (6114D0: the goal object's position, else the machine's point) nearer in XY than the AI settings'
 /// SkipMoveMinDistance (CE9808 +128: UnitAISettings, SDK default 10; strictly nearer) clears the object's status 50
 /// (NEXT_MOVE_IS_REVERSE) and succeeds (to 87: no move), else fails (to 83). Gaps: 6114D0's other cases (the goal
-/// object's point only when its +220 matches the AI's, a flag of 71B740 may move the point), status 50 (not ours)
+/// object's point only when its +220 matches the AI's, a flag of 71B740 may move the point)
 class RA3AttemptSkipMoveState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AttemptSkipMoveState, "RA3AttemptSkipMoveState" )
@@ -558,7 +589,12 @@ public:
 		const Real dy = goal->y - obj->getPosition()->y;
 		const Real dx = goal->x - obj->getPosition()->x;
 		const Real skip = RA3Game::skipMoveMinDistance();
-		return ( skip * skip <= dy * dy + dx * dx ) ? STATE_FAILURE : STATE_SUCCESS;
+		if ( skip * skip <= dy * dy + dx * dx )
+			return STATE_FAILURE;
+		static const Int nextReverse = ra3Status( "NEXT_MOVE_IS_REVERSE" );
+		if ( nextReverse >= 0 && RA3WeaponStatuses::isOn( obj, nextReverse ) )
+			RA3WeaponStatuses::set( const_cast<Object *>( obj ), "NEXT_MOVE_IS_REVERSE", FALSE );
+		return STATE_SUCCESS;
 	}
 	virtual StateReturnType update() override { return STATE_SUCCESS; }
 	virtual void onExit( StateExitType status ) override { }

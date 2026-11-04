@@ -1,0 +1,16 @@
+# Rules 4, F2 part 2: the reverse move order (MSG_RA3_REVERSE_MOVE; R11.3). A Hammer facing east is sent 150 west:
+# it drives backwards (its locomotor's CanMoveBackward; ours the AI's reverse move, Locomotor +164 in the original,
+# which 820DB0 sets from status 50 and a later 83 clears) and keeps facing east; a second one sent east as a check.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start 0 80 facing 0
+0: everyone stance HOLD_FIRE
+15: h1 reverse near start -150 0
+15: h2 move near start 150 80
+every 5: report h1 h2
+200: expect h1 distance near start -150 0 < 25
+200: expect h2 distance near start 150 80 < 25
+201: quit

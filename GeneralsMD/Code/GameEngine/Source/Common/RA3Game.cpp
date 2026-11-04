@@ -1810,14 +1810,14 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 	else if (verb == "stance" && w.size() >= 3)
 		RA3Commands::postStance(objects, AIUpdateInterface::ra3StanceByName(w[2].c_str()));
 	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "forceattack" || verb == "move" ||
-	         verb == "attackmove")
+	         verb == "attackmove" || verb == "reverse")
 	{
 		// orders to what is selected: the selection first
 		Coord3D pos;
 		size_t k = 2;
 		Object *target = w.size() >= 3 ? unitByName(w[2]) : nullptr;
-		const bool place = (verb == "move" || verb == "attackmove") && parseWhere(w, k, pos);
-		if ((verb == "move" || verb == "attackmove") && !place)
+		const bool place = (verb == "move" || verb == "attackmove" || verb == "reverse") && parseWhere(w, k, pos);
+		if ((verb == "move" || verb == "attackmove" || verb == "reverse") && !place)
 			return false;
 		if ((verb == "enter" || verb == "attack" || verb == "forceattack") && !target)
 		{
@@ -1830,6 +1830,8 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 			if (verb == "move")
 				RA3Commands::postMoveTo(pos);
+			else if (verb == "reverse")
+				RA3Commands::postReverseMoveTo(pos);	// (F2 part 2 test: the reverse move order)
 			else
 				RA3Commands::postAttackMoveTo(pos);
 		}
