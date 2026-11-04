@@ -127,6 +127,17 @@
 
 ---
 
+## 2026-11-04
+
+### 规则 4 · 状态机：原版表补第十八轮的 23 台子机（46 → 69 台）
+- **依据**：第十八轮 18.5（`claude_docs/r18_results_B.md`），交付 b1234 的 `state_defs_r18.tsv`（87 行）。
+- **原版的表**（`RA3FsmTable.inl`，`tools/ra3/gen_fsm_table.py`）：`--extra` 可以给多次，按顺序读，每个文件只补前面还没有的构造器；这次在第十七轮 b1 的 `state_defs.tsv` 后面再给第十八轮的 `state_defs_r18.tsv`。第十八轮的文件没有 `default` 变体（变体是每个调用点的线索 `branch@<地址>`）：有 `default` 行的构造器照旧只取 `default`（第十七轮），没有的取全部行（同号后登记的替换先登记的）；没有类名的行（`?`：Hex-Rays 复制出来的分配失败分支，802830 的 86）丢掉；整台都是 614B00 替换行的构造器先跑一个基构造器（第十八轮 fsm_child.c：811490 调 8016A0、827510 调 820760、837850 调 8370C0），它的机器是基机器的行、同号的换成自己的（`OVERLAY_BASE`，表里 `baseCtor` 记基构造器）。只给第十七轮的文件时生成的 .inl 和改前逐字节相同。
+  - 补进来的 23 台：`802830 FollowWaypointPathStateMachine`（被状态引用 32 次）、`8026D0 FollowPathStateMachine`（16 次）、`8016A0 AggressiveStateMachine`、`811490` / `827510` / `837850` `Disguise{Aggressive,HoldGround,GuardPosition}StateMachine`（组合在 8016A0 / 820760 / 8370C0 上）、`813450 AICombinedUnitStateMachine`；另外 16 台的名字是第十八轮猜的（E0，表里写成 `...? (E0) (guess)`，只是注释和日志用）：`7F4AA0`、`7F55A0`、`7F6550`、`7F7090`、`800850`、`800A80`、`801070`、`802BC0`、`802D90`、`803470`、`803B20`、`811530`、`8116E0`、`811E40`、`812850`、`8205F0`。
+  - **46 → 69 台、523 → 611 个状态、190 → 227 个条件**。新出现 22 个状态类名（`UnitAIDeliverToRefineryState`、`UnitAIDisguiseState`、`UnitAIEnterCoverState`、`UnitAIHordeEnterGoalState`、`UnitAIKillMinerState` 等）。原版的表只给名字（日志、`describePath`）和 `-dumpFsmTables` 用，引擎建的机器还是 `RA3FsmTable.cpp` 里的行，不按原版表的类名建状态，所以 C++ 不用改（没有新的状态类、内存池）。Horde 的组合机器从第 45 台挪到第 68 台（新机器排在它前面），它的行不变。
+  - 状态引用了、表里还没有的子机只剩 `803970`（`UnitAIMoveToAttackPositionState` 的子机，1 行），留第十九轮。
+- `tools/ra3/fsmtable_check.py`：`--extra` 同样可以给多次，读法照生成器（`default` / 全部行、丢 `?`、组合）。
+- **验证**：将军 test1 100 / 6v6 180 / 6v6m2 181、带 `-ra3game` 的 test1x / 6v6x 都是 0 不同；红警 3 m2、m3 271 / 0；fsm 中性的 m3 265 / 271（第 601 帧起），`GGC_RA3_YIELD_OLD=1` 时 271 / 0，CRC 行都和改前一样；`-dumpFsmTables` 对表（两个 `--extra`）：原版的 69 台和 TSV 一致，605 处不同（同改前：比的是各模式的主机器，没变）；dump 里引擎建的机器和改前相同；推挤测试、移动器测试都过；规则 2、规则 3 的 128 个场景和 fv2 / fv3 比 0 个 CRC 变；规则 4 的 75 个场景（fca / fcb / fcp）和 16 个 t11 / t12 / steer 场景和上一轮（fc）比 0 个 CRC 变。
+
 ## 2026-11-03
 
 ### 规则 4 · M3：让路扫描和规划器（扫描只在路径"被友军挡"时、扫整条路；规划器绕开站着的友军）；第十八轮对推挤的五处更正；终点占位（替身）
@@ -154,6 +165,7 @@
   - `push_s3` (b)：堆 282 × 350（改前 300 × 331）。
 - **开关**：`GGC_RA3_PLAN_ALLY_COST_OFF=1`、`GGC_RA3_STALL_IGNORE_OFF=1`、`GGC_RA3_CRUSHNOTE_OLD=1`、`GGC_RA3_GOALCLAIM_OFF=1`；去掉 `GGC_RA3_GAVEUP_CLEAR_OLD`；`GGC_RA3_PUSH_LOG=1` 另打 `[yield] ... path over standing friends` 和 `[claim]` 行。
 - **验证**：将军 test1 100、6v6 180、6v6m2 181、带 `-ra3game` 的 test1x / 6v6x 都是 0 处不同；红警 3 m2、m3 原版录像 271 / 0（不重录）；fsm 中性 m3 265 / 271（第 601 帧起，同改前），加 `GGC_RA3_YIELD_OLD=1` 271 / 0；状态表核对 605 处（同改前）；`ra3push_test` 9490 个值 0 偏、`ra3mover_test` 30 / 30。规则 3、规则 2 各 128 个场景对 `fv3` / `fv2` CRC 序列逐行不变。规则 4 的 25 个场景（`physics,fsm` 两次、`physics` 一次）：期望都不变差（`t12_*` 四个 27 条全过），两次逐行相同；对第三阶段后的规则 4 基准（`s3v4a`）CRC 变了 14 个。
+- **提交**：`059bdd21e`
 
 ### 规则 4 · M3：碰撞反应按第十七轮新跑核对改（76F200 找不到绕路就停 15 帧、重建路径；停的倒数挪到 AI 更新、前方空了提前结束；0x1A9 不清）
 - **依据**：第十七轮新跑（IDA 9.3 Hex-Rays，E1）和原版机器码核对（E2码）：`claude_docs/r17_fresh_check.md` 第三、四节；test12（E3）：`claude_docs/test12_decode.md` 第二、五节。

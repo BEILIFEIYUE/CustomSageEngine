@@ -1,7 +1,7 @@
 """Generate RA3FsmTable.inl: Red Alert 3's original state machines, as the reverse engineering found them (rules 4, F0).
 
   python tools/ra3/gen_fsm_table.py --tsv <IDA round 15 b2 dir> \
-      [--extra <IDA round 17 b1 state_defs.tsv>] \
+      [--extra <IDA round 17 b1 state_defs.tsv>] [--extra <IDA round 18 b1234 state_defs_r18.tsv>] \
       [--modes <round 11 factory_modes.tsv>] [--nested <round 11 nested_machines.tsv>] \
       --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3FsmTable.inl
 
@@ -11,7 +11,13 @@ SageFsm::OrigTable data (GameLogic/SageFsm.h) for RA3FsmTable.cpp: the original'
 -dumpFsmTables, and the rows later steps build native machines from. --extra adds, from a later round's state_defs.tsv
 (round 17: builder_hex, variant, machine, state_id, class, success, failure, the callbacks, conditions), the machines
 whose constructor state_defs_active.tsv does not have (round 17: 803CB0 MoveToGoalStateMachine, the child machine of
-UnitAIMoveToGoalState; 812610 JetMoveToGoalStateMachine; ...), their "default" variant only, after the others. The machines the engine runs are not here: they
+UnitAIMoveToGoalState; 812610 JetMoveToGoalStateMachine; ...), their "default" variant only, after the others.
+--extra may repeat; the files are read in order and each adds only constructors still missing (round 18
+state_defs_r18.tsv, after round 17: 23 more child machines). A builder without "default" rows (round 18: a clue per
+call site, "branch@<site>") takes all its rows, a later registration of a number replacing the earlier one; rows without
+a class are dropped; a builder whose rows all replace (811490 over 8016A0, 827510 over 820760, 837850 over 8370C0: it
+runs that base constructor first) gets the base's rows with its own in place (OVERLAY_BASE). The machines the engine
+runs are not here: they
 are in RA3FsmTable.cpp (F0: the neutral table, exactly RA3StateMachine's states).
 
 The main machine of each mode (the AI module's StateMachine field, RA3MachineMode) comes from the IDA round 11
@@ -113,9 +119,18 @@ def load_extra(path, machines):
     "circles_attack": the same machine built for CirclesForAttack or not, left out); -> the constructors added"""
     have = {m.ctor for m in machines}
     added = collections.OrderedDict()
-    for r in read_tsv(path):
+    rows_in = read_tsv(path)
+    # (r18b patch) round 18's state_defs_r18.tsv has no "default": its variant is a clue per call ("branch@<site>").
+    # A builder with "default" rows keeps only those (round 17); one without takes all its rows (a later registration
+    # of a number replaces the earlier one, as below). Rows without a class ("?": Hex-Rays' copy of the allocation-failed
+    # path, 802830 86) are dropped.
+    has_default = {r['builder_hex'].strip().upper() for r in rows_in if r['variant'] == 'default'}
+    overlay = {}
+    for r in rows_in:
         ctor = r['builder_hex'].strip().upper()
-        if ctor in have or r['variant'] != 'default':
+        if ctor in have or (ctor in has_default and r['variant'] != 'default'):
+            continue
+        if r['class'].strip() in ('', '?'):
             continue
         name = r['machine'] or 'root@%s' % ctor
         m = added.get(ctor)
@@ -126,6 +141,8 @@ def load_extra(path, machines):
             conds.append((int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF))
         row = {'id': int(r['state_id']), 'cls': r['class'], 'success': int(r['success']),
                'failure': int(r['failure']), 'conds': conds, 'child': 0}
+        if r.get('kind') == 'replace':
+            overlay[ctor] = True
         # (a later registration of a number takes the earlier one's place: 8377B0 JetGuardPositionStateMachine builds
         # GuardPosition's rows, then 1 again as JetAIMoveToGoalState)
         for j, old in enumerate(m.rows):
@@ -134,8 +151,29 @@ def load_extra(path, machines):
                 break
         else:
             m.rows.append(row)
+    # (r18b patch) a builder whose rows are all 614B00 replaces runs a base constructor first (round 18 fsm_child.c:
+    # 811490 calls 8016A0, 827510 calls 820760, 837850 calls 8370C0): its machine is the base's rows with its own in place
+    by_ctor = {m.ctor: m for m in machines}
+    by_ctor.update(added)
+    for ctor, m in added.items():
+        base = OVERLAY_BASE.get(ctor)
+        if not (overlay.get(ctor) and base and base in by_ctor):
+            continue
+        rows = [dict(x) for x in by_ctor[base].rows]
+        for r in m.rows:
+            for j, old in enumerate(rows):
+                if old['id'] == r['id']:
+                    rows[j] = r
+                    break
+            else:
+                rows.append(r)
+        m.rows = rows
+        m.base = base
     machines.extend(added.values())
     return list(added.keys())
+
+
+OVERLAY_BASE = {'811490': '8016A0', '827510': '820760', '837850': '8370C0'}
 
 
 def name_machines(machines, modes):
@@ -200,13 +238,14 @@ def write(out, tsv_dir, machines, mode_machine, modes, nested_used, extra=None, 
     nrows = sum(len(m.rows) for m in machines)
     nconds = sum(len(r['conds']) for m in machines for r in m.rows)
     source = 'IDA %s' % os.path.basename(os.path.normpath(tsv_dir))
-    if extra:
-        source += ' + %s' % os.path.basename(os.path.dirname(os.path.abspath(extra)))
+    extra = list(extra or [])
+    for e in extra:
+        source += ' + %s' % os.path.basename(os.path.dirname(os.path.abspath(e)))
     L = []
     L.append('// GENERATED by tools/ra3/gen_fsm_table.py from the IDA exports (%s/state_defs_active.tsv%s). Do not edit.'
              % (os.path.basename(os.path.normpath(tsv_dir)),
-                ' + %s/%s: %s' % (os.path.basename(os.path.dirname(os.path.abspath(extra))), os.path.basename(extra),
-                                  ' '.join(extra_ctors)) if extra else ''))
+                ''.join(' + %s/%s' % (os.path.basename(os.path.dirname(os.path.abspath(e))), os.path.basename(e))
+                        for e in extra) + (': %s' % ' '.join(extra_ctors) if extra else '')))
     L.append('// Red Alert 3\'s original state machines (rules 4, F0): %d machines, %d states, %d conditions%s.'
              % (len(machines), nrows, nconds, ', child machines from nested_machines.tsv' if nested_used else ''))
     L.append('// For RA3FsmTable.cpp (SageFsm::OrigTable, GameLogic/SageFsm.h); the modes: IDA round 11 factory_modes.tsv.')
@@ -267,12 +306,16 @@ def main():
     ap.add_argument('--tsv', required=True, help='the IDA export directory with state_defs_active.tsv')
     ap.add_argument('--modes', help='IDA round 11 factory_modes.tsv (default: the copy built in)')
     ap.add_argument('--nested', help='IDA round 11 nested_machines.tsv: the child machine of each state class')
-    ap.add_argument('--extra', help='a later round\'s state_defs.tsv (round 17 b1): machines the main TSV lacks')
+    ap.add_argument('--extra', action='append', default=[],
+                    help='a later round\'s state_defs.tsv (round 17 b1; round 18 state_defs_r18.tsv): machines the main '
+                         'TSV lacks; may repeat, read in order')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     modes = read_modes(args.modes) if args.modes else MODES
     machines = load_machines(args.tsv)
-    extra_ctors = load_extra(args.extra, machines) if args.extra else []
+    extra_ctors = []
+    for path in args.extra:
+        extra_ctors += load_extra(path, machines)
     nested_used = False
     if args.nested:
         nested = read_nested(args.nested)

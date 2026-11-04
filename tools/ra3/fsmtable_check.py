@@ -1,10 +1,11 @@
-"""fsmtable_check.py <dump> --tsv <IDA dir> [--extra <state_defs.tsv>] [--mode N] [--brief]: compare the engine's SageFsm
+"""fsmtable_check.py <dump> --tsv <IDA dir> [--extra <state_defs.tsv> ...] [--mode N] [--brief]: compare the engine's SageFsm
 tables with the IDA tables.
 
   generalszh.exe -dumpFsmTables fsm.txt
   python tools/ra3/fsmtable_check.py fsm.txt --tsv <...>/ida_exports_round15/.../20261102T034441Z_b2 \
-      --extra <...>/ida_exports_round17/.../20261103T032232Z_b1/state_defs.tsv
-(--extra: the same later round's file the .inl was generated with, gen_fsm_table.py --extra)
+      --extra <...>/ida_exports_round17/.../20261103T032232Z_b1/state_defs.tsv \
+      --extra <...>/ida_exports_round18/.../20261104T014247Z_b1234/state_defs_r18.tsv
+(--extra: the same later rounds' files the .inl was generated with, in the same order, gen_fsm_table.py --extra)
 
 The dump (-dumpFsmTables, GameLogic/SageFsm.h) has, for each game table, the root machine of each mode, the machines
 built in (states: number, success, failure, conditions), and the original's machines it was generated with
@@ -95,27 +96,62 @@ def read_tsv(tsv_dir):
     return groups
 
 
+# gen_fsm_table.py's OVERLAY_BASE: a builder whose rows all replace runs this base constructor first (round 18)
+OVERLAY_BASE = {'811490': '8016A0', '827510': '820760', '837850': '8370C0'}
+# the (context, ctor) of the machines read_extra composed over their base: tsv_rows takes their rows as they are
+COMPOSED = set()
+
+
 def read_extra(path, groups):
-    """a later round's state_defs.tsv (round 17 b1), as gen_fsm_table.py --extra reads it: the machines whose constructor
-    `groups` has none of, "default" variant only, a later registration of a number in the earlier one's place"""
+    """a later round's state_defs.tsv (round 17 b1, round 18 state_defs_r18.tsv), as gen_fsm_table.py --extra reads it:
+    the machines whose constructor `groups` has none of; a builder with "default" rows those only, one without all its
+    rows; rows without a class dropped; a later registration of a number in the earlier one's place; a builder whose
+    rows replace (OVERLAY_BASE) composed over its base's rows"""
     have = {k for (ctx, k) in groups}
     with open(path, encoding='utf-8', newline='') as f:
-        for r in csv.DictReader(f, delimiter='\t'):
-            ctor = r['builder_hex'].strip().upper()
-            if ctor in have or r['variant'] != 'default':
-                continue
-            key = (r['machine'] or 'root@%s' % ctor, ctor)
-            conds = [(int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF)
-                     for c in json.loads(r['conditions'] or '[]')]
-            row = {'id': int(r['state_id']), 'class': r['class'], 'success': int(r['success']),
-                   'failure': int(r['failure']), 'conds': conds}
-            rows = groups.setdefault(key, [])
+        rows_in = list(csv.DictReader(f, delimiter='\t'))
+    has_default = {r['builder_hex'].strip().upper() for r in rows_in if r['variant'] == 'default'}
+    added = collections.OrderedDict()
+    overlay = set()
+    for r in rows_in:
+        ctor = r['builder_hex'].strip().upper()
+        if ctor in have or (ctor in has_default and r['variant'] != 'default'):
+            continue
+        if r['class'].strip() in ('', '?'):
+            continue
+        key = (r['machine'] or 'root@%s' % ctor, ctor)
+        conds = [(int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF)
+                 for c in json.loads(r['conditions'] or '[]')]
+        row = {'id': int(r['state_id']), 'class': r['class'], 'success': int(r['success']),
+               'failure': int(r['failure']), 'conds': conds}
+        if r.get('kind') == 'replace':
+            overlay.add(ctor)
+        rows = added.setdefault(key, [])
+        for i, old in enumerate(rows):
+            if old['id'] == row['id']:
+                rows[i] = row
+                break
+        else:
+            rows.append(row)
+    # the base: the last machine of that constructor (gen_fsm_table.py's by_ctor), this file's own included
+    by_ctor = {}
+    for (ctx, k), rows in list(groups.items()) + list(added.items()):
+        by_ctor[k] = rows
+    for (ctx, ctor), own in added.items():
+        base = OVERLAY_BASE.get(ctor)
+        if ctor not in overlay or base not in by_ctor:
+            continue
+        rows = [dict(x) for x in by_ctor[base]]
+        for r in own:
             for i, old in enumerate(rows):
-                if old['id'] == row['id']:
-                    rows[i] = row
+                if old['id'] == r['id']:
+                    rows[i] = r
                     break
             else:
-                rows.append(row)
+                rows.append(r)
+        added[(ctx, ctor)] = rows
+        COMPOSED.add((ctx, ctor))
+    groups.update(added)
     return groups
 
 
@@ -131,6 +167,8 @@ def tsv_rows(groups, om):
         return None
 
     if base == '0':
+        return find(om['context'], ctor)
+    if any(ctx == om['context'] and (k.lstrip('0') or '0') == ctor for (ctx, k) in COMPOSED):
         return find(om['context'], ctor)
     base_rows = None
     for (ctx, k), rows in groups.items():
@@ -225,14 +263,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('dump', help='the -dumpFsmTables output')
     ap.add_argument('--tsv', required=True, help='the IDA export directory with state_defs_active.tsv')
-    ap.add_argument('--extra', help='the later round\'s state_defs.tsv the .inl was generated with (round 17 b1)')
+    ap.add_argument('--extra', action='append', default=[],
+                    help='a later round\'s state_defs.tsv the .inl was generated with (round 17 b1, round 18 '
+                         'state_defs_r18.tsv); may repeat, in gen_fsm_table.py --extra\'s order')
     ap.add_argument('--mode', type=int, help='only this mode')
     ap.add_argument('--brief', action='store_true', help='counts only')
     args = ap.parse_args()
     tables = read_dump(args.dump)
     groups = read_tsv(args.tsv)
-    if args.extra:
-        read_extra(args.extra, groups)
+    for path in args.extra:
+        read_extra(path, groups)
     orig_bad = 0
     total = 0
     for t in tables:
