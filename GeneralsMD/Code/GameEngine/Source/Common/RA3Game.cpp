@@ -68,7 +68,9 @@
 #include "Common/Upgrade.h"
 #include "Common/SageEnums.h"
 #include "Common/RA3OriginalReplay.h"
+#include "Common/OpenCNCRules.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3BridgeView.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -1885,6 +1887,76 @@ void namePlaced(UnsignedInt t)
 	}
 }
 
+/// (bridges, commit 0) a Red Alert 3 bridge's shell: what its RA3BridgeBuilderBehavior shows (RA3BridgeView.h); nullptr:
+/// not a shell
+static const RA3BridgeView *bridgeViewOf(const Object *o)
+{
+	if (!o)
+		return nullptr;
+	for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
+		if (const RA3BridgeView *v = dynamic_cast<const RA3BridgeView *>(*m))
+			return v;
+	return nullptr;
+}
+
+/// (bridges, commit 0) the bridges' shells, in the map file's order (their ObjectIDs grow in it): bridge k is [k - 1]
+static std::vector<Object *> bridgeShells()
+{
+	std::vector<Object *> out;
+	for (Object *x = TheGameLogic->getFirstObject(); x; x = x->getNextObject())
+		if (bridgeViewOf(x))
+			out.push_back(x);
+	std::sort(out.begin(), out.end(), [](const Object *a, const Object *b) { return (UnsignedInt)a->getID() < (UnsignedInt)b->getID(); });
+	return out;
+}
+
+/// (bridges, commit 0) "report bridges": per bridge its shell, its parts' IDs, nA / nB, the deck's height, its layer, the
+/// quadrangle and the broken stretches; then a line per part (where it is)
+static void reportBridges(UnsignedInt t)
+{
+	const std::vector<Object *> shells = bridgeShells();
+	scn("t=%u bridges: %u", t, (unsigned)shells.size());
+	for (size_t k = 0; k < shells.size(); ++k)
+	{
+		const Object *s = shells[k];
+		const RA3BridgeView *v = bridgeViewOf(s);
+		std::string parts, burnt, gaps;
+		for (Int i = 0; i < v->getPartCount(); ++i)
+			parts += (i ? " " : "") + std::to_string((unsigned)v->getPartID(i));
+		for (Int i = 0; i < 4; ++i)
+			burnt += (i ? " " : "") + std::to_string((unsigned)v->getBurntID(i));
+		for (Int i = 0; i < v->getGapCount(); ++i)
+		{
+			Real from = 0, to = 0;
+			v->getGap(i, &from, &to);
+			char g[64];
+			snprintf(g, sizeof(g), "%s%.1f-%.1f", i ? " " : "", from, to);
+			gaps += g;
+		}
+		const Coord3D *at = s->getPosition();
+		const Coord3D end = v->getEnd();
+		Coord3D q[4];
+		v->getQuad(q);
+		scn("t=%u bridge %u: %s shell id %u at %.1f %.1f %.1f, end %.1f %.1f %.1f; nA %d nB %d; deck z %.1f; layer %d",
+			t, (unsigned)(k + 1), s->getTemplate()->getName().str(), (unsigned)s->getID(), at->x, at->y, at->z, end.x, end.y,
+			end.z, v->getCountA(), v->getCountB(), v->getDeckZ(), v->getLayer());
+		scn("t=%u bridge %u: parts [%s]; IDs taken unused before parts 0-3 [%s]", t, (unsigned)(k + 1), parts.c_str(),
+			burnt.c_str());
+		scn("t=%u bridge %u: quad %.1f %.1f / %.1f %.1f / %.1f %.1f / %.1f %.1f (from-left, from-right, to-right, to-left); "
+			"gaps [%s]", t, (unsigned)(k + 1), q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y, gaps.c_str());
+		for (Int i = 0; i < v->getPartCount(); ++i)
+		{
+			const Object *p = TheGameLogic->findObjectByID(v->getPartID(i));
+			if (p)
+				scn("t=%u bridge %u part %d: id %u %s at %.1f %.1f %.1f angle %.1f%s", t, (unsigned)(k + 1), (int)i,
+					(unsigned)p->getID(), p->getTemplate()->getName().str(), p->getPosition()->x, p->getPosition()->y,
+					p->getPosition()->z, p->getOrientation() * 180.0f / PI, p->isEffectivelyDead() ? " (dead)" : "");
+			else
+				scn("t=%u bridge %u part %d: id %u gone", t, (unsigned)(k + 1), (int)i, (unsigned)v->getPartID(i));
+		}
+	}
+}
+
 void runCommand(const ScnCommand &c, UnsignedInt t)
 {
 	const std::vector<std::string> &w = c.words;
@@ -2082,6 +2154,36 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		g_scn.mine[w[1]] = best->getControllingPlayer() == me;
 		scn("t=%u found %s = %s (id %u) at %.1f %.1f", t, w[1].c_str(), w[2].c_str(), (unsigned)best->getID(),
 		    best->getPosition()->x, best->getPosition()->y);
+		return;
+	}
+	if (w[0] == "name" && w.size() >= 4 && (w[2] == "id" || w[2] == "bridge"))
+	{
+		// (bridges, commit 0) name <name> id <n>: the object with that ObjectID (looking for test9's 19); name <name> bridge
+		// <k> part <i>|shell: the k-th bridge's (from 1, in the map file's order) part i (RA3BridgeView.h: 0, 1 the
+		// gatehouses, 2, 3 the end caps, 4.. the centre pieces) or its shell
+		Object *o = nullptr;
+		if (w[2] == "id")
+			o = TheGameLogic->findObjectByID((ObjectID)atoi(w[3].c_str()));
+		else if (w.size() >= 6 && w[4] == "part")
+		{
+			const std::vector<Object *> shells = bridgeShells();
+			const size_t k = (size_t)atoi(w[3].c_str());
+			Object *shell = k >= 1 && k <= shells.size() ? shells[k - 1] : nullptr;
+			if (shell && w[5] == "shell")
+				o = shell;
+			else if (shell && !w[5].empty() && w[5].find_first_not_of("0123456789") == std::string::npos)
+				o = TheGameLogic->findObjectByID(bridgeViewOf(shell)->getPartID(atoi(w[5].c_str())));
+		}
+		if (!o)
+		{
+			scn("t=%u line %d: name %s: no such object", t, c.line, w[1].c_str());
+			return;
+		}
+		g_scn.units[w[1]] = o->getID();
+		g_scn.kinds[w[1]] = o->getTemplate();
+		g_scn.mine[w[1]] = o->getControllingPlayer() == me;
+		scn("t=%u named %s = %s (id %u) at %.1f %.1f %.1f", t, w[1].c_str(), o->getTemplate()->getName().str(),
+			(unsigned)o->getID(), o->getPosition()->x, o->getPosition()->y, o->getPosition()->z);
 		return;
 	}
 	if (w[0] == "member" && w.size() >= 4)
@@ -2305,6 +2407,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		AudioEventRTS ev(AsciiString(w[1].c_str()));
 		const AudioHandle h = TheAudio ? TheAudio->addAudioEvent(&ev) : 0;
 		scn("t=%u play %s (handle %u)", t, w[1].c_str(), (unsigned)h);
+		return;
+	}
+	if (w[0] == "report" && w.size() == 2 && w[1] == "bridges" && !g_scn.units.count(w[1]) && !g_scn.groups.count(w[1]))
+	{
+		// (bridges, commit 0) Red Alert 3's bridges (a unit or group of that name: as before)
+		reportBridges(t);
 		return;
 	}
 	if (w[0] == "report")
@@ -3241,6 +3349,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		// (bridges, commit 0) z <cmp> <value>: its height (the logic's position); id <cmp> <n>: its ObjectID (the
+		// construction yard's 625 in test9); layer ground|bridge|<n>: its pathfinding layer (bridge: any bridge's)
+		if ((what == "z" || what == "id") && w.size() >= 5)
+		{
+			const Real v = what == "z" ? o->getPosition()->z : (Real)(UnsignedInt)o->getID();
+			snprintf(text, sizeof(text), "%s %s %.1f %s %s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "layer" && w.size() >= 4)
+		{
+			const Int layer = (Int)o->getLayer();
+			const bool ok = w[3] == "ground" ? layer == LAYER_GROUND :
+							w[3] == "bridge" ? layer > LAYER_GROUND && layer < LAYER_WALL : layer == atoi(w[3].c_str());
+			snprintf(text, sizeof(text), "%s layer %d (%s)", w[1].c_str(), (int)layer, w[3].c_str());
+			expectResult(c, ok, text);
+			return;
+		}
 		if (what == "health" && w.size() >= 5 && o->getBodyModule())
 		{
 			const Real h = o->getBodyModule()->getHealth();
@@ -3983,6 +4109,9 @@ static Sage::ImportOptions importOptions()
 	opt.find = [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); };
 	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
 	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
+	// (bridges, commit 1) Red Alert 3's bridges (BridgeBuilder, the managed bodies) with the rules' "bridge" (set by
+	// GameLogic::startNewGame before prepareMap imports the map's objects), and for RA3_IMPORT_ALL (every object anyway)
+	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || getenv("RA3_IMPORT_ALL") != nullptr;
 	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
 	if (TheGlobalData->m_ra3Only && TheScienceStore)
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };

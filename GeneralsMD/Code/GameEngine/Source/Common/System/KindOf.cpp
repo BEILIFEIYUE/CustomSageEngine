@@ -166,6 +166,9 @@ const char* const KindOfMaskType::s_bitNameList[] =
 	"GARRISON",
 	"HUSK",
 	"BRIDGE_SEGMENT",
+	"BRIDGE_ENDCAP",
+	"BRIDGE_GATEHOUSE",
+	"DONT_DESTROY_IF_ON_BRIDGE",
 
 	nullptr
 };

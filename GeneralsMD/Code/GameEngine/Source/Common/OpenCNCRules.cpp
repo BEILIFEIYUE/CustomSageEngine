@@ -45,9 +45,10 @@ const Int s_since[OpenCNCRules::FEATURE_COUNT] =
 	RULES_OPENCNC_3,	// FEATURE_NEW_PATHFINDING (batch D, 2026-11-01: Red Alert 3's rule set, without the flow fields)
 	INT_MAX,	// FEATURE_NEW_PHYSICS
 	INT_MAX,	// FEATURE_RA3_STATE_MACHINE
+	RULES_OPENCNC_4,	// FEATURE_RA3_BRIDGES (in no game while RULES_OPENCNC_CURRENT is 3: GGC_RULES_ON=bridge)
 };
 
-const char *const s_names[OpenCNCRules::FEATURE_COUNT] = { "math", "path", "physics", "fsm" };
+const char *const s_names[OpenCNCRules::FEATURE_COUNT] = { "math", "path", "physics", "fsm", "bridge" };
 
 Int s_version = RULES_RETAIL;
 Bool s_has[OpenCNCRules::FEATURE_COUNT] = {};
@@ -82,7 +83,7 @@ UnsignedInt parseFeatures(const char *text)
 			}
 		}
 		if (!known)
-			fprintf(stderr, "[rules] unknown feature \"%s\" (math, path, physics, fsm, all)\n", tok);
+			fprintf(stderr, "[rules] unknown feature \"%s\" (math, path, physics, fsm, bridge, all)\n", tok);
 	}
 	return mask;
 }
@@ -183,6 +184,9 @@ void startGame(Int rulesVersion, Bool networkGame)
 			s_has[FEATURE_NEW_PHYSICS] = false;
 		if (s_has[FEATURE_RA3_STATE_MACHINE] && !fsmForcedOn && ruleSetOf(nullptr) != RULESET_RA3)
 			s_has[FEATURE_RA3_STATE_MACHINE] = false;
+		// (bridges) Red Alert 3's rule set alone, forced on or not (only its data has the bridges' BridgeBuilder)
+		if (s_has[FEATURE_RA3_BRIDGES] && ruleSetOf(nullptr) != RULESET_RA3)
+			s_has[FEATURE_RA3_BRIDGES] = false;
 		for (Int i = 0; i < PHYS_PART_COUNT; ++i)
 			s_physPart[i] = s_has[FEATURE_NEW_PHYSICS] && (physForcedOn || rulesVersion >= s_physSince[i]);
 	}

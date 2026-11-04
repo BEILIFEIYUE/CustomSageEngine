@@ -200,6 +200,7 @@ const char *const MODULE_NAMES[] = {
 	"StrafeAreaUpdate", "PlayerPowerManager", "PlayerUpgradeSpecialPower", "GiveProductionBonusSpecialPower",
 	"EvaAnnounceSpecialPowerReadyClientUpdate", "BombardAreaUpdate", "SqueezeFlingUpdate", "SuckUpObjectsUpdate",
 	"LineSegmentDamageUpdate", "MoneyGainAttachUpdate", "HeightDieUpdate", "EncloseBehavior", "SelectiveVisibilityBehavior",
+	"BridgeBuilder", "ManagerBody", "ManagedActiveBody", "ManagedImmortalBody",
 };
 
 /// a module container: a list of modules, or a single one
@@ -4011,6 +4012,7 @@ std::string Importer::object(const Asset &go)
 	float laserLifetime = -1;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
+		bool unhandled = false;	// (bridges) for the second chain below
 		if (m.isType("WeaponSetUpdate"))
 			weaponSetUpdates.push_back(m);
 		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) &&
@@ -6860,6 +6862,44 @@ std::string Importer::object(const Asset &go)
 			}
 		}
 		else
+			unhandled = true;
+		// (bridges, commit 1) a second chain for the modules the first one did not take: one more "else if" up there
+		// passes MSVC's block nesting limit (C1061)
+		if (!unhandled)
+			continue;
+		if (m.isType("BridgeBuilder") && opt.ra3Bridges)
+		{
+			// (bridges, commit 1; with the rules' "bridge") a bridge's shell: RA3BridgeBuilderBehavior, read by field name
+			// (Schemas/Modules/BridgeBuilderBehavior.xsd); the parts it names are imported with it (their CreateObjectDie
+			// brings their *_Dying props). The Percentage is a fraction already
+			std::string bb = "  Behavior = RA3BridgeBuilderBehavior ModuleTag_RA3BridgeBuilder\n";
+			bool complete = true;
+			for (const char *f : {"EndCap", "EndCap2", "CenterPiece", "CenterPieceB", "GateHouse", "GateHouse2"})
+			{
+				if (const Asset *go = ref(m, f, "GameObject"))
+					bb += std::string("    ") + f + " = " + createdObject(*go) + "\n";
+				else if (!strcmp(f, "EndCap") || !strcmp(f, "CenterPiece") || !strcmp(f, "GateHouse"))
+					complete = false;	// (required)
+			}
+			for (const char *f : {"EndCapLen", "CenterPieceLen", "CenterPieceBLen", "Width"})
+				if (m.has(f))
+					bb += std::string("    ") + f + " = " + num(m.getFloat(f)) + "\n";
+			bb += "    DamageNeighborSegementsAtHealthPercent = " +
+				  num(m.getFloat("DamageNeighborSegementsAtHealthPercent", 0.6666666f)) + "\n  End\n";
+			if (complete)
+				behaviors += bb;
+			else
+				res.skipped.push_back("Behaviors/BridgeBuilder (a part it needs is not in the data)");
+		}
+		else if (m.isType("FreefallUpdate"))
+		{
+			// (bridges, commit 1) Red Alert 3's FreefallUpdate (BaseInfantry, the King Oni: 7CCCB0 drops them when the
+			// bridge under them breaks): the template's RA3Freefall, not a module (a sleeping update module on every
+			// infantry would change the update heap: the bridge design); the numbers as the data has them (SageReal)
+			behaviors += "  RA3Freefall = " + num(m.getFloat("InitialVelocity", 0)) + " " + num(m.getFloat("Acceleration", 1)) +
+						 " " + num(m.getFloat("TerminalVelocity", 15)) + conditionNames(m, "ModelConditionsToSet", nullptr) + "\n";
+		}
+		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
 	// (R6.9 (2)) spies but no engineers
@@ -7179,6 +7219,20 @@ std::string Importer::object(const Asset &go)
 			engineBody = "HighlanderBody";
 		else if (b.isType("ImmortalBody"))
 			engineBody = "ImmortalBody";
+		// (bridges, commit 1; with the rules' "bridge") the bridges' bodies: the shell's ManagerBody (Red Alert 3's
+		// ImmortalBody under it), the centre pieces' ManagedActiveBody, the end caps' and gatehouses' ManagedImmortalBody.
+		// What makes them managed (the shell's damage passed on to the pieces: B8, round 19) is not known yet: the engine's
+		// bodies alone (the shell's part list says which objects are a bridge's)
+		else if (opt.ra3Bridges && b.isType("ManagerBody"))
+			engineBody = "ImmortalBody";
+		else if (opt.ra3Bridges && b.isType("ManagedActiveBody"))
+			engineBody = "ActiveBody";
+		else if (opt.ra3Bridges && b.isType("ManagedImmortalBody"))
+		{
+			engineBody = "ImmortalBody";
+			if (!b.list("DamageRangeModifier").empty())
+				res.skipped.push_back("Body/ManagedImmortalBody DamageRangeModifier (not yet)");
+		}
 		if (!engineBody)
 		{
 			res.skipped.push_back("Body/" + moduleName(b.type()));

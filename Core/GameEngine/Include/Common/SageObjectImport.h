@@ -127,6 +127,10 @@ struct ImportOptions
 	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes): the current game's (0.5:
 	/// RA3_, CC3_..., Common/SageGame.h definitionPrefix)
 	std::string prefix = definitionPrefix();
+	/// (Red Alert 3, bridges, commit 1) its bridges: a shell's BridgeBuilder (RA3BridgeBuilderBehavior, the parts
+	/// imported with it) and the parts' ManagerBody / ManagedActiveBody / ManagedImmortalBody; false: left out as
+	/// before (the rules' "bridge" off: a bridge map's templates keep their numbers)
+	bool ra3Bridges = false;
 };
 
 struct ImportResult

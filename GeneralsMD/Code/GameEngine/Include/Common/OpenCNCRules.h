@@ -42,6 +42,8 @@
 // Rules 4 (in development: RULES_OPENCNC_4, on only through GGC_RULES_ON on one machine): "fsm", the SAGE games' own
 // state machines built from each game's table (GameLogic/SageFsm.h; fsmTable), and "physics", the new movement, in
 // parts like the pathfinding (physicsPart). From their rules version both are for Red Alert 3's rule set alone.
+// "bridge" (rules 4 too): Red Alert 3's bridges built from the map's bridge points (GameLogic/Module/
+// RA3BridgeBuilderBehavior.h), for Red Alert 3's rule set alone even when GGC_RULES_ON forces it.
 
 #pragma once
 
@@ -59,6 +61,7 @@ enum Feature
 	FEATURE_NEW_PATHFINDING,		///< "path": navmesh / flow fields / RVO2, N1
 	FEATURE_NEW_PHYSICS,			///< "physics": the new logic physics, P2
 	FEATURE_RA3_STATE_MACHINE,		///< "fsm": the SAGE games' state machines from their tables (SageFsm, rules 4)
+	FEATURE_RA3_BRIDGES,			///< "bridge": Red Alert 3's bridges (RA3BridgeBuilderBehavior, rules 4)
 	FEATURE_COUNT
 };
 

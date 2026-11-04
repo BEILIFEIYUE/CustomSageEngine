@@ -171,7 +171,7 @@ enum RulesVersion CPP_11(: Int)
 	RULES_OPENCNC_1 = 1,		///< 16 slots, 32 players (stage 3.2)
 	RULES_OPENCNC_2 = 2,		///< deterministic math: CORE-MATH, the same results on every CPU (M2)
 	RULES_OPENCNC_3 = 3,		///< the new pathfinding for Red Alert 3: navmesh, navmesh path queries, ORCA steering (batch D)
-	RULES_OPENCNC_4 = 4,		///< (in development, no game plays by it yet) Red Alert 3's own state machines, the new physics
+	RULES_OPENCNC_4 = 4,		///< (in development, no game plays by it yet) Red Alert 3's own state machines, the new physics, its bridges
 	RULES_OPENCNC_CURRENT = RULES_OPENCNC_3
 };
 

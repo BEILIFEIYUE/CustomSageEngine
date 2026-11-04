@@ -179,6 +179,7 @@
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
 #include "GameLogic/Module/CC3CaptureBehavior.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
@@ -678,6 +679,7 @@ void ModuleFactory::init()
 	addModule( CC3DispatchSpecialPower );
 	addModule( CC3HordeDispatchSpecialPower );
 	addModule( CC3CaptureBehavior );
+	addModule( RA3BridgeBuilderBehavior );
 	addModule( CC3SuppressionUpdate );
 	addModule( CC3FindCoverBehavior );
 	addModule( CC3ShieldBody );

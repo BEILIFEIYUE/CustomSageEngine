@@ -666,6 +666,20 @@ public:
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
+	/// OpenCNC (Red Alert 3, bridges, commit 1): its FreefallUpdate (BaseInfantry, the King Oni: the original's 7CCCB0
+	/// drops it when the bridge under it breaks). A field, not a module: a sleeping update module on every infantry would
+	/// change the update heap (the bridge design, commit 1). "RA3Freefall = <InitialVelocity> <Acceleration>
+	/// <TerminalVelocity> [<ModelConditionsToSet>...]": the numbers as the data has them (SageReal); nothing reads it yet
+	struct RA3Freefall
+	{
+		Bool has = FALSE;
+		Real initialVelocity = 0.0f;
+		Real acceleration = 1.0f;
+		Real terminalVelocity = 15.0f;
+		std::vector<Int> conditions;	///< ModelConditionsToSet: the engine's bits
+	};
+	const RA3Freefall &getRA3Freefall() const { return m_ra3Freefall; }
+	static void parseRA3Freefall( INI* ini, void *instance, void *store, const void* userData );
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -830,6 +844,7 @@ private:
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra
+	RA3Freefall m_ra3Freefall;			///< OpenCNC (Red Alert 3, bridges): getRA3Freefall
 
 
 };

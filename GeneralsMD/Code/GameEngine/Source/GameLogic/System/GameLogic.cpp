@@ -106,6 +106,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DestroyModule.h"
 #include "GameLogic/Module/OpenContain.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptActions.h"
@@ -1834,6 +1835,12 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	DEBUG_LOG(("%s", Buf));
 	#endif
 
+	// OpenCNC (Red Alert 3, bridges, commit 2): Red Alert 3's bridges from the map's bridge points (616AF0) with the rules'
+	// "bridge", before the ordinary map objects (GGC_RA3_BRIDGE_AFTER=1: after them, below); not when loading a save (the
+	// original's 6234A0 neither: the save has them)
+	if (!loadingSaveGame && RA3BridgeBuilderBehavior::buildsBridges() && !RA3BridgeBuilderBehavior::buildsAfterMapObjects())
+		RA3BridgeBuilderBehavior::buildAll(FALSE);
+
 		// Special case, load any bridge map objects.
 	for (MapObject *pMapObj = MapObject::getFirstMapObject(); pMapObj; pMapObj = pMapObj->getNext())
 	{
@@ -2077,6 +2084,10 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	sprintf(Buf,"After loading objects=%f",((double)(endTime64-startTime64)/(double)(freq64)*1000.0));
 	DEBUG_LOG(("%s", Buf));
 	#endif
+
+	// OpenCNC (Red Alert 3, bridges, commit 2): GGC_RA3_BRIDGE_AFTER=1: Red Alert 3's bridges after the ordinary map objects
+	if (!loadingSaveGame && RA3BridgeBuilderBehavior::buildsBridges() && RA3BridgeBuilderBehavior::buildsAfterMapObjects())
+		RA3BridgeBuilderBehavior::buildAll(TRUE);
 
 	// place initial network buildings/units
 	if (TheGameInfo && !loadingSaveGame)

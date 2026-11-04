@@ -286,6 +286,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
 	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
 	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
+	{ "RA3Freefall",				ThingTemplate::parseRA3Freefall,	nullptr, 0 },
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1305,6 +1306,27 @@ void ThingTemplate::parseRA3Eva( INI* ini, void *instance, void * /*store*/, con
 	const char *type = ini->getNextToken();
 	const char *event = ini->getNextToken();
 	self->m_ra3Eva.push_back(std::make_pair(AsciiString(type), AsciiString(event)));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 1): "RA3Freefall = <InitialVelocity> <Acceleration> <TerminalVelocity>
+	* [<ModelConditionsToSet>...]" (getRA3Freefall) */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3Freefall( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	RA3Freefall f;
+	f.has = TRUE;
+	f.initialVelocity = INI::scanReal(ini->getNextToken());
+	f.acceleration = INI::scanReal(ini->getNextToken());
+	f.terminalVelocity = INI::scanReal(ini->getNextToken());
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		const Int bit = ModelConditionFlags::getSingleBitFromName(token);
+		if (bit >= 0)
+			f.conditions.push_back(bit);
+	}
+	self->m_ra3Freefall = f;
 }
 
 //-------------------------------------------------------------------------------------------------

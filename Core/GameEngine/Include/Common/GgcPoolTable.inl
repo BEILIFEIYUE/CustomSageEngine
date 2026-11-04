@@ -383,6 +383,7 @@
 { "CC3DispatchSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a power that uses others (CC3DispatchSpecialPower.h)
 { "CC3HordeDispatchSpecialPower", 128, 64 }, // Command & Conquer 3, Kane's Wrath a squad's power its members use (CC3DispatchSpecialPower.h)
 { "CC3CaptureBehavior", 16, 16 }, // Command & Conquer 3, Kane's Wrath what a building does for whoever takes it (CC3CaptureBehavior.h)
+{ "RA3BridgeBuilderBehavior", 16, 16 }, // Red Alert 3 a bridge's shell: its parts (RA3BridgeBuilderBehavior.h)
 { "CC3SuppressionUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath infantry pinned down by fire (CC3SuppressionUpdate.h)
 { "CC3FindCoverBehavior", 256, 64 }, // Command & Conquer 3, Kane's Wrath infantry in cover (CC3FindCoverBehavior.h)
 { "CC3ShieldBody", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Scrin's force field (CC3ShieldBody.h)
