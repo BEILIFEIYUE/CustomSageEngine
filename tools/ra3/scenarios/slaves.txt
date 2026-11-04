@@ -3,7 +3,8 @@
 # a damaged vehicle of its side within 200 of the factory (AttachUpdate FIND_BEST_PARENT: the most damaged first, one
 # drone a vehicle), flies to it, sits on it and repairs it 20 a second (PassiveAreaEffectBehavior AffectAttached) till it
 # is whole, then looks again. A Hammer tank that leeched an Aircraft carrier (Leech_AircraftCarrier_Upgrade) gets a
-# drone (ObjectCreationUpgrade): it keeps within 300 of the tank and attacks what the tank attacks; when it dies the
+# drone (ObjectCreationUpgrade): it keeps within 300 of the tank and attacks what the tank attacks (while the tank has a
+# target, with no leash: test11b D4, the original's 277-718 from it; IDA round 17, E1: 7D6C00); when it dies the
 # tank loses the upgrade (SlaveWatcherBehavior) and can get another; it dies with the tank. The same healing as the
 # repair drones', round an object: the Allied engineer's medical tent (its toggle on) heals the damaged infantry of its
 # side within 100 by 10% a second, also while under attack.
@@ -66,9 +67,12 @@
 # (R6.10 (2)) the drone fires its missiles, as it flies by (within 20 degrees of its target): it circles for its attack
 # (CirclesForAttack), when it cannot aim it flies on and comes round again. By a Hammer tank that does not fire (its
 # master's HOLD_FIRE is not the drone's: test10). (test10) It flies straight at the target, one missile a pass, on over
-# it and round at its least turning radius, not more than about 160 from it and 260 from its master (the leash 300):
-# its distance from its master reported every 5 frames. (test11b D1) Its turns at full speed are about 75 across
-# (FastTurnRadius; 68-82, about 100 degrees a second), measured from the GGC_RA3_WINGS_LOG=1 log
+# it and round at its least turning radius, not more than about 160 from it and 260 from its master. (IDA round 17, E1:
+# 7D6C00) The leash (LeashRange 300) is let go only while its master has a target (above: no check while the tank
+# attacks; test11b D4: 277-718 from it); here the tank holds its fire, so the leash holds, looked at every 10 frames
+# (SLAVE_FRAMES) and the way back on its turning radius: its distance from its master reported every 5 frames.
+# (test11b D1) Its turns at full speed are about 75 across (FastTurnRadius; 68-82, about 100 degrees a second),
+# measured from the GGC_RA3_WINGS_LOG=1 log
 500: spawn h2 me SovietAntiVehicleVehicleTech1 near start -400 0 facing 0
 500: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near start -400 -100 facing 90
 500: h2 stance HOLD_FIRE
