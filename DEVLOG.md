@@ -128,6 +128,23 @@
 
 ## 2026-11-03
 
+### 红警 3 · 开关记住单位的命令、钻洞时的命令只记不跑（`RECONSTITUTE_STORED_COMMAND`；第十七轮 E1 的 787500；test11b T3、T4、T5）
+- **依据**：test11b（E3，13 次开关、每次 2–3 个单位）：走路时钻洞当场停下（≤ 3 帧），但那次移动没丢，出洞接着往原终点走（f1685 → f1705）；一半钻着的组发出的移动、攻击、强制移动，钻着的留在洞里不动，出洞时执行**最后收到的那个**（f1685、f1797、f1903）；开关对一组是每个单位各自翻转；全选钻着时地面命令是禁止光标、不发（我们的 `CommandXlat` 已经这样）。这和 test10 的推断、`tbmove` 原来的 tb5（"移动丢了"）矛盾。
+  - 数据：坦克杀手的 `ToggleStatusSpecialAbilityUpdate` 带 `Options="RECONSTITUTE_STORED_COMMAND"`（25 个开关里 22 个带）：开关开始时把当前命令存起来，切换完再发一遍（第十三轮 13.5 的 0x55 / 773E10，和技能一样）。
+  - 第十七轮的 IDA 9.3 导出（E1）的 787500（AI 的命令入口）：对象带状态 77 `IGNORE_AI_COMMAND`（Object+136 的 0x2000，从 Object+128 第 0 位数）或 93 `IS_LEAVING_FACTORY`（0x20000000），或 AI 不容忍的失能位时，每个来的命令只抄进 AI+784（当前命令记录）、不执行（例外：命令 45 且 +68 > 0），最后一个算数，出来以后执行。名字出自第十七轮交付的 `evidence/object_status_names.json`。钻洞的状态（`IMMOBILE_ALLOW_ROTATE NO_ATTACK IMMUNE_TO_BARK IN_SPIDER_HOLE`）里没有 77：平常钻着时命令照跑、在洞里失败（第十六轮 16.1.1–3 的 817C90 / 8084B0），但成了当前命令；有车压在洞上时我们的 `RA3SpiderHoleUpdate` 设 77，这时命令只记不跑。
+- **我们**：
+  - 导入（`SageObjectImport.cpp`）：开关的 `Options` 第 26 位 → `RA3ToggleAbilityUpdate` 的 `ReconstituteStoredCommand = Yes`（红警 3、起义时刻）。
+  - `RA3ToggleAbilityUpdate`：带它的开关开始时 `ra3StoreCommand`（当前命令 → 存着），切换完（没有展开时间的当场，有的在 `update` 里）`ra3RestoreStoredCommand`（下一次 AI 更新再发）；展开中途被叫停的不发。
+  - `AIUpdateInterface::aiDoCommand`：红警 3 的对象带 `IGNORE_AI_COMMAND` 或 `IS_LEAVING_FACTORY` 时，命令（技能按钮除外）只记成当前命令、清掉存着的、不执行。没做：原版的例外"命令 45 且 +68 > 0"（对不上我们哪个命令），失能位（我们照旧拒收，`isAllowedToRespondToAiCommands`）。
+  - 走路时钻洞：再发的移动在洞里失败，单位停下、闲着；出洞那次再发一遍，接着走。钻着时收到的命令同样是当前命令，出洞时发的就是最后一个。
+- **场景**：
+  - `tbmove`：tb3（洞里收到移动）、tb4（洞里收到攻击移动）出洞后走到原来的终点；tb5 走路时钻洞，停下，出洞后走到原终点；新加 tb6（钻着）+ tb7（没钻）一起收到移动、再一起开关：tb6 出洞 3 帧内起步、走到终点，tb7 钻洞停下，再开关后走到自己的终点（每个单位各自翻转）。30 个检查全过（`GGC_RA3_DIG_KEEP_ORDER_OLD=1` 时 10 个不过）。
+  - `spiderhole`：加一段：车压在洞上（`IGNORE_AI_COMMAND`）时给的移动只记不跑（`[ra3stored] ... kept, not run`），车开走、出洞后走到那里。13 个检查全过（开关关掉 2 个不过）。
+  - `mirv`：V4 的开关把第 5 帧的"停"再发一遍，闲着的状态多抽一个随机数，十枚小火箭散得不同，兵营剩的 135 也打掉了（R11.2 (6) 说原版就是打掉）：280 的 `health < 200` 改成 `dead`。
+  - 只开这一项 CRC 就变的（规则 3；规则 2 少 `ai2`）22 个：`abilities2`、`ai2`、`aitransport`、`aiwalls`、`attach`、`disguise`、`enginestatus`、`evaplayer`、`grapple`、`hitstored`、`leech`、`magnet`、`mining`、`mirv`、`navalabilities`、`orig_test8`、`pf_survey2`、`scrambler`、`scripts`、`tenguwater`、`toggles`、`toggles2`（都有带这个选项的开关：命令再发一遍）；和转弯半径一起变的：`pf_survey3`、`pf_survey5`、`transform`。m3 的回放里开关存了 1354 次、发回 1211 次（移动、攻击移动最多）。
+- **开关**：`GGC_RA3_DIG_KEEP_ORDER_OLD=1`（开关不存不发、命令照跑，同改前）；`GGC_RA3_STORED_LOG=1` 打 `[ra3stored]` 行。
+- **验证**（三项一起跑）：将军 test1 100、6v6 180、6v6m2 181、带 `-ra3game` 的 test1x / 6v6x 都是 0 处不同；红警 3 m2、m3 的原版录像（`ocn_ra3_ai12_m2_s3pre.rep`、`_m3_s3pre.rep`）在 `GGC_RA3_WINGS_RADIUS_OLD=1 GGC_RA3_DIG_KEEP_ORDER_OLD=1` 下 271 / 0；只开转弯半径 m2、m3 260 处不同（第 1101 帧起），只开命令保留 m2 251（1901 起）、m3 247（2401 起）。两份都重录（各录两次逐行一致），回放 271 / 0；m3 录制时逻辑平均 3.26 ms、最坏 23.8 ms。fsm 中性 m3（`GGC_RULES_ON=fsm GGC_FSM_CRC_OFF=1`）265 / 271 不同（第 601 帧起，同改前，根 26 在 fsm 下是原生行），加 `GGC_RA3_YIELD_OLD=1` 271 / 0。规则 3、规则 2 各 128 个场景期望都不变差，存成新基准 `build/scenarios/fv3`、`fv2`（`ft3` / `ft2` 留着是改前的）；CRC 变了的规则 3 34 个、规则 2 33 个（少 `ai2`）。规则 4 的 63 个场景（m8 的三组）期望不变差，每组 5 个 CRC 变了（`air`、`bombers`、`carrier`、`navalabilities`、`tbmove`）。
+
 ### 红警 3 · 无人机的拴绳：只在主人有目标时不拴（第十七轮 E1 的 7D6C00；test11b D4）
 - **依据**：test11b（E3）：吸血坦克的无人机攻击时离主人 277–601、最远 718（`LeashRange` 300），主人"停"或开走后它飞完这一趟才回。第十七轮的 IDA 9.3 导出（E1）的 7D6C00：主人有目标时重新指定目标（命令 11）后直接返回，在一切距离检查之前——只有这时不拴；无人机有自己的目标而主人没有时，离主人超过数据 +12 就回守护点；不闲着、超过数据 +8（`LeashRange`）就回去；更新按倒数每 N 帧一次。
 - **我们**：`RA3SlavedUpdate::update`（`RA3Drones.cpp`）本来就是这样（第十六轮 16.3.1 改的：主人有目标时在拴绳之前返回，忙着超过 `LeashRange` 回去，`GuardMaxRange` 当 +12），代码不改。先前按录像做的"攻击途中都不拴"太宽（E1 否定），没有提交。录像里那些 277–718 都是主人有目标的时候。

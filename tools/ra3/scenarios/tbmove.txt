@@ -5,8 +5,11 @@
 # A player cannot give them these orders at all (test10: the original's cursor is the forbidden one for a move, an attack
 # move or a force attack on the ground while all of the selection is dug in, and no command is sent; CommandXlat): tb3
 # and tb4 get the logic's orders straight from the scenario, as a script or the AI would.
-# (test10) tb5 digs in while it walks: it stops there and then, in its hole, and the move is gone. tb3 comes out (its
-# toggle, at once) and is sent off the next frame: it walks at once (the original's at f925, the frame of the order).
+# (test11b T3 / T4, E3) The order is not lost: the toggle (RECONSTITUTE_STORED_COMMAND) gives the unit's command again
+# after each switch. tb5 digs in while it walks: it stops there and then, in its hole, and when it comes out it walks on
+# to where it was going. tb3 and tb4 do, when they come out, what they were told in their holes. (T5) The toggle flips
+# each unit: tb6 dug in and tb7 not are sent off together; tb7 walks, tb6 stays; one switch for both: tb6 comes out and
+# walks to its move's end at once (within 3 frames), tb7 digs in and stops; tb7 out again, it walks on to its own.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics.
 timebase: 15
 0: anchor at 1520 1980
@@ -15,10 +18,13 @@ timebase: 15
 0: spawn tb3 me JapanAntiVehicleInfantry near start -420 -200 facing 0
 0: spawn tb4 me JapanAntiVehicleInfantry near start -420 -300 facing 0
 0: spawn tb5 me JapanAntiVehicleInfantry near start -420 -400 facing 0
+0: spawn tb6 me JapanAntiVehicleInfantry near start -420 100 facing 0
+0: spawn tb7 me JapanAntiVehicleInfantry near start -420 200 facing 0
 0: everyone stance HOLD_FIRE
 3: all stop
 5: tb3 ability RA3_SpecialPower_ToggleSpiderHole
 5: tb4 ability RA3_SpecialPower_ToggleSpiderHole
+5: tb6 ability RA3_SpecialPower_ToggleSpiderHole
 30: report tb1 tb2 tb3 tb4
 30: measure tb1
 30: measure tb2
@@ -34,13 +40,18 @@ timebase: 15
 80: expect tb5 moved < 10
 80: expect tb5 still
 80: expect tb5 status IN_SPIDER_HOLE
-every 30: report tb1 tb2 tb3 tb4 tb5
+every 30: report tb1 tb2 tb3 tb4 tb5 tb6 tb7
+# tb5 out again: on to where it was going
+100: tb5 ability RA3_SpecialPower_ToggleSpiderHole
+101: measure tb5
+104: expect tb5 moved > 0
+104: expect tb5 nostatus IN_SPIDER_HOLE
 140: expect tb3 moved < 20
 140: expect tb3 still
 140: expect tb3 status IN_SPIDER_HOLE
+# tb3 out: the move it was given in its hole (at 31), no new order
 150: tb3 ability RA3_SpecialPower_ToggleSpiderHole
 151: measure tb3
-151: tb3 move near tb3 300 0
 155: expect tb3 moved > 0
 180: expect tb3 nostatus IN_SPIDER_HOLE
 200: expect tb1 moved > 250
@@ -48,4 +59,35 @@ every 30: report tb1 tb2 tb3 tb4 tb5
 200: expect tb4 moved < 20
 200: expect tb4 still
 200: expect tb4 status IN_SPIDER_HOLE
-210: quit
+# tb4 out: the attack move it was given in its hole (at 31)
+210: tb4 ability RA3_SpecialPower_ToggleSpiderHole
+211: measure tb4
+216: expect tb4 moved > 0
+# (T5) tb6 dug in, tb7 not: sent off together; then one switch for both
+220: measure tb6
+220: measure tb7
+220: tb6 move near tb6 300 0
+220: tb7 move near tb7 300 0
+236: expect tb6 moved < 5
+236: expect tb6 still
+236: expect tb7 moved > 10
+240: tb6 ability RA3_SpecialPower_ToggleSpiderHole
+240: tb7 ability RA3_SpecialPower_ToggleSpiderHole
+241: measure tb6
+244: expect tb6 moved > 0
+244: expect tb6 nostatus IN_SPIDER_HOLE
+244: expect tb7 status IN_SPIDER_HOLE
+246: measure tb7
+262: expect tb7 moved < 10
+262: expect tb7 still
+# tb7 out: on to its own move's end
+280: tb7 ability RA3_SpecialPower_ToggleSpiderHole
+281: measure tb7
+286: expect tb7 moved > 0
+# all of them where they were sent
+430: expect tb3 distance near start -120 -200 < 30
+430: expect tb4 distance near start -120 -300 < 30
+430: expect tb5 distance near start -120 -400 < 30
+480: expect tb6 distance near start -120 100 < 30
+500: expect tb7 distance near start -120 200 < 30
+501: quit

@@ -101,6 +101,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "TriggerModifier", INI::parseAsciiString, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_triggerModifier) },
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_unpackFrames) },
 		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_packFrames) },
+		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_reconstitute) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -229,6 +230,30 @@ void RA3ToggleAbilityUpdate::switchTo( Int next )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (test11b T3 / T4, E3; IDA round 13, 13.5): with RECONSTITUTE_STORED_COMMAND (the data's Options: the Tank
+	Bounty Hunter's, the Peacekeeper's, the Hammer tank's... 22 of the 25 toggles) a switch keeps the unit's command
+	(its current one: the last it was given, AIUpdateInterface::ra3StoreCommand) and gives it again once switched
+	(ra3RestoreStoredCommand: its next AI update). The original's Tank Bounty Hunter digging in as it walks stops there
+	(its move given again fails in the hole: IMMOBILE_ALLOW_ROTATE, AIInternalMoveToState) and, out again, walks on to
+	where it was going (f1685 -> f1705, every one of 13 switches); one in its hole sent to move, attack or force-move (half
+	of a selection dug in) stays there and does the last of them when it comes out (f1685, f1797, f1903). Called off while
+	unpacking, it is not given back. GGC_RA3_DIG_KEEP_ORDER_OLD=1: not kept, as before */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3KeepsOrder( const RA3ToggleAbilityUpdateModuleData *d )
+{
+	static const Bool old = getenv("GGC_RA3_DIG_KEEP_ORDER_OLD") && getenv("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
+	return d->m_reconstitute && !old;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ToggleAbilityUpdate::giveCommandBack()
+{
+	if (ra3KeepsOrder(getRA3ToggleAbilityUpdateModuleData()))
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			ai->ra3RestoreStoredCommand();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (R5.13) unpacked or packed up: on to the state it was switching to */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3ToggleAbilityUpdate::update()
@@ -242,6 +267,7 @@ UpdateSleepTime RA3ToggleAbilityUpdate::update()
 	const Int next = m_pending;
 	m_pending = -1;
 	switchTo(next);
+	giveCommandBack();	// (test11b T3 / T4)
 	return UPDATE_SLEEP_FOREVER;
 }
 
@@ -287,6 +313,10 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 		if (const AIUpdateInterface *ai = getObject()->getAI())
 			if (!ai->ra3LocomotorSetWorksHere((LocomotorSetType)nextSet))
 				return FALSE;
+	// (test11b T3 / T4) its command kept, given back once switched (giveCommandBack)
+	if (ra3KeepsOrder(d))
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			ai->ra3StoreCommand();
 	// (R5.13) unpacking to a state but the first, packing up back to it: the state when that is done (update)
 	const UnsignedInt delay = next == 0 ? d->m_packFrames : d->m_unpackFrames;
 	if (delay > 0)
@@ -297,7 +327,10 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 		setWakeFrame(getObject(), UPDATE_SLEEP(delay));
 	}
 	else
+	{
 		switchTo(next);
+		giveCommandBack();
+	}
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier);

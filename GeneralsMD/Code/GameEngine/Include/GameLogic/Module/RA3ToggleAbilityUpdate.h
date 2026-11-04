@@ -72,6 +72,7 @@ public:
 	AsciiString m_triggerModifier;
 	UnsignedInt m_unpackFrames = 0;   ///< (R5.13) to a state but the first
 	UnsignedInt m_packFrames = 0;     ///< back to the first
+	Bool m_reconstitute = FALSE;      ///< (test11b T3 / T4) Options RECONSTITUTE_STORED_COMMAND: the unit's command again after a switch (giveCommandBack)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -115,6 +116,7 @@ public:
 private:
 	void applyState( Int state, Bool on );
 	void switchTo( Int next );
+	void giveCommandBack();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
 
 	Int m_state;
 	Int m_pending;                ///< (R5.13) the state it is unpacking / packing to, -1 none

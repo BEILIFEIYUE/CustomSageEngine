@@ -35,5 +35,8 @@ every 60: report v4 bk h1 h2 h3
 280: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 0
 # (2026-11-02: since 10-29 the rocket goes off nearer the V4 (its apex on the accelerating curve, logic frame 92 at
 # y 1661) and the ten come down spread over about 100 round the barracks, all of them: 865 of its 1000)
-280: expect bk health < 200
+# (2026-11-03, test11b T3 / T4: the V4's toggle gives its command, the stop at 5, back once switched: its idle state
+# again, one more of the logic's random numbers drawn, so the ten scatter otherwise: they take the barracks' last 135
+# too, destroyed, as R11.2 (6) has the original's)
+280: expect bk dead
 290: quit

@@ -3245,6 +3245,36 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// TheSuperHackers @info The AiCommandParms for m_obj, m_otherObj and m_team should be null tested before use.
 	// These variables could relate to a deleted object when a pending command is reconstituted.
 
+	// OpenCNC (IDA round 17, E1: 787500, the AI's command entry; test11b T3): while its object has Red Alert 3's status
+	// IGNORE_AI_COMMAND (77: Object+136 0x2000, counted from Object+128 bit 0; ours: RA3SpiderHoleUpdate's, a Tank Bounty
+	// Hunter in its hole with a vehicle on top of it) or IS_LEAVING_FACTORY (93: Object+136 0x20000000; nothing of ours
+	// sets it), a command is not run: it only becomes its current one (AI+784; the last one wins), given back by a toggle
+	// with RECONSTITUTE_STORED_COMMAND (RA3ToggleAbilityUpdate: out of the hole). Not here: the original's exception
+	// (its command 45 with +68 above 0: which of ours is not known; our abilities' buttons are let through), nor its
+	// disabled bits (ours refuse a command, isAllowedToRespondToAiCommands). GGC_RA3_DIG_KEEP_ORDER_OLD=1: run, as before
+	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && parms->m_cmd != AICMD_COMMANDBUTTON &&
+	    parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
+	{
+		static const Bool keepOld = getenv("GGC_RA3_DIG_KEEP_ORDER_OLD") && getenv("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
+		static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+		if (!keepOld && ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(getObject(), ignoreAI)) ||
+		                 (leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving))))
+		{
+			if (!RA3Orders::givingModuleOrder())
+			{
+				m_ra3HasCurrent = parms->m_path == nullptr;
+				if (m_ra3HasCurrent)
+					m_ra3Current.store(*parms);
+				m_ra3HasStored = FALSE;
+				m_ra3RestorePending = FALSE;
+			}
+			if (ra3StoredLog())
+				fprintf(stderr, "[ra3stored] frame %u object %u: command %d kept, not run (IGNORE_AI_COMMAND / IS_LEAVING_FACTORY)\n",
+					TheGameLogic->getFrame(), (unsigned)getObject()->getID(), (int)parms->m_cmd);
+			return;
+		}
+	}
 	if (!isAllowedToRespondToAiCommands(parms))
 		return;
 	// OpenCNC (Red Alert 3, R11.3): a new command ends a reverse move (its order sets it again after the move), and

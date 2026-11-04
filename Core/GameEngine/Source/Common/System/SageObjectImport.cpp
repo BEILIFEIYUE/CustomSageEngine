@@ -6349,6 +6349,10 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    UnpackTime = " + num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n";
 				if (m.getFloat("PackTime") > 0)
 					behaviors += "    PackTime = " + num(roundf(m.getFloat("PackTime") * 1000)) + "\n";
+				// (test11b T3 / T4) Options RECONSTITUTE_STORED_COMMAND (bit 26, as the abilities' above): the unit's command
+				// given back after each switch (the Tank Bounty Hunter's dig in and out)
+				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
+					behaviors += "    ReconstituteStoredCommand = Yes\n";
 				// an attribute modifier on each switch (the transformers': the transformation's animation)
 				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
 					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";

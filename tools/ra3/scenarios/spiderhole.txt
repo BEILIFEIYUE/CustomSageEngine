@@ -41,4 +41,12 @@ every 30: report tb1 tb2 g1 g2
 365: g1 move near tb1 250 0
 470: expect tb1 nostatus IGNORE_AI_COMMAND
 470: expect tb1 status IN_SPIDER_HOLE
-475: quit
+# (IDA round 17, E1: 787500) under the vehicle (IGNORE_AI_COMMAND) a command is not run, only kept as its current one:
+# out of its hole (its toggle, RECONSTITUTE_STORED_COMMAND, gives it back) it walks there
+362: tb1 move near tb1 0 200
+470: expect tb1 still
+475: tb1 ability RA3_SpecialPower_ToggleSpiderHole
+476: measure tb1
+490: expect tb1 moved > 0
+760: expect tb1 distance near start -420 200 < 30
+761: quit
