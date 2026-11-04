@@ -320,6 +320,28 @@ PathfindLayerEnum Pathfinder::addBridge(Bridge *theBridge)
 }
 
 /**
+ * OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge's layer (TerrainLogic::addRA3BridgeToLogic): addBridge
+ * (the first free from 2, as the original's 699C60). Before newMap (the bridges built before the map objects, the
+ * default) that is all: newMap allocates and classifies it with the others. After it (GGC_RA3_BRIDGE_AFTER=1, or again
+ * after a load) the layer's cells are allocated and classified here and the zones calculated again, as newMap and
+ * classifyMap do; the navmesh and the flow fields as forceMapRecalculation (the ground cells under the deck change)
+ */
+PathfindLayerEnum Pathfinder::addRA3Bridge(Bridge *theBridge)
+{
+	const PathfindLayerEnum layer = addBridge(theBridge);
+	if (layer == LAYER_GROUND || m_map == nullptr)
+		return layer;
+	m_layers[layer].allocateCells(&m_extent);
+	m_layers[layer].classifyCells();
+	m_zoneManager.calculateZones(m_map, m_layers, m_extent);
+	if (TheNavMesh)
+		TheNavMesh->markAllDirty();
+	if (TheFlowField)
+		TheFlowField->reset();
+	return layer;
+}
+
+/**
  * Updates an object's layer, making sure the object is actually on the bridge first.
  */
 void Pathfinder::updateLayer(Object *obj, PathfindLayerEnum layer)
@@ -464,6 +486,17 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 
 	if (obj->isKindOf(KINDOF_BRIDGE_TOWER)) {
 		return;  // It is important to not abuse bridge towers.
+	}
+
+	// OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge's parts with NO_COLLIDE (the centre pieces and the end
+	// caps: the deck, which is the bridge's own layer) take no ground cells and are no steering obstacles, as the bridge
+	// towers above; ships pass under them. The gatehouses (no NO_COLLIDE) take theirs. With the rules' "bridge" and Red
+	// Alert 3's rule set; GGC_RA3_BRIDGE_FOOTPRINT_OLD=1: as before
+	static const Bool s_ra3BridgeFootprintOld = getenv("GGC_RA3_BRIDGE_FOOTPRINT_OLD") && getenv("GGC_RA3_BRIDGE_FOOTPRINT_OLD")[0] == '1';
+	if (!s_ra3BridgeFootprintOld && obj->isKindOf(KINDOF_NO_COLLIDE)
+		&& (obj->isKindOf(KINDOF_BRIDGE_SEGMENT) || obj->isKindOf(KINDOF_BRIDGE_ENDCAP) || obj->isKindOf(KINDOF_BRIDGE_GATEHOUSE))
+		&& OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3) {
+		return;
 	}
 
 	// OpenCNC nav redesign P1-S3: the same structure (its true geometry, not the

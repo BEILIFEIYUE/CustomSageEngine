@@ -129,6 +129,32 @@
 
 ## 2026-11-04
 
+### 红警 3 · 桥第 3 项：旧（格子）寻路器里的桥层：陆军从桥上过去，船从桥下过去
+- **依据**：设计稿 `claude_docs/bridge_design_draft.md`（一 #9、二.1、三的第 3 项、四.2）；原版 699C60（层号取第一个空的，从 2 起）、7923D0 188–257（桥的四边形：从壳的位置沿桥长 2E + nA·LA + nB·LB，两边各半个 Width，高是桥面）。脚本 `c3_edit.py` 一次打上（10 个文件），一次编过。
+- **修改**：
+  - `TerrainLogic`：`RA3BridgeGeom`；新构造函数 `Bridge(const RA3BridgeGeom &)`（桥的物体就是壳；没有 TerrainRoads 模板、桥塔、GenericBridge 物体、W3DBridgeBuffer 模型，bridgeIndex −1；四角取 `getQuad`，起止和 z 是桥面）；`m_ra3`（成员默认值 FALSE，将军的两个构造函数一行没动）、`isRA3()`、`ra3CrossesLine()`（一端在四边形上，或穿过它的一条边）；`addRA3BridgeToLogic()`（照 `addLandmarkBridgeToLogic`）、`lineCrossesRA3Bridge()`（只看 m_ra3 的桥）。
+  - `Pathfinder::addRA3Bridge`：`addBridge`（从 2 起第一个空的）；newMap 已经跑过时（`GGC_RA3_BRIDGE_AFTER=1`、读档后）在这里分配、分类这层的格子，重算分区，导航网格 `markAllDirty`、流场 `reset`（照 `forceMapRecalculation`）。格子照将军的桥分类（`classifyLayerMapCell` 的四角规则、两端的入口线、净空检查），`PathfindLayer.cpp` 不改；将军的 `addBridge`、`updateLayer`、`classifyLayerMapCell`、`updateDamageState` 也一行没动。
+  - 占地（`AIPathfind.cpp`，桥塔那一条的后面、转向障碍登记的前面）：带 NO_COLLIDE 的桥部件（中段、端头，就是桥面，是桥自己的层）不占地面格子、也不当转向障碍；门楼（没有 NO_COLLIDE）照旧占。只在规则 `bridge` 且红警 3 规则集时。
+  - `NavMeshSystem::findPath` 开头：起点、终点或两点的连线碰到红警 3 桥的四边形就返回空，调用方照每次没找到那样去问格子寻路器（单位或目标在桥层上时调用方本来就不问导航网格）。没有红警 3 的桥时只多走一遍桥的链表。
+  - `AIUpdate::doRA3MoverStep`：照将军路径跟随取层的规则（`Path::computePointOnPath`：当前节点、前一个、后一个节点的桥层），在红警 3 移动器的路径上取层（`RA3Mover::setPath` 把寻路器的层存在节点里），交给 `Pathfinder::updateLayer`（单位真在那座桥上、离桥面 10 以内才换层，否则留在地面）。只在 `RA3BridgeBuilderBehavior::buildsBridges()`（规则 `bridge` + 红警 3）时。
+  - `RA3Game.cpp` 场景的 `move / attackmove / reverse at x y`：点落在红警 3 桥的四边形上时 z 取桥面（和客户端点选一样：`W3DView::screenToTerrain` 用 `TerrainLogic::pickBridge`），`getLayerForDestination` 才会挑桥层。只看 m_ra3 的桥。
+  - `RA3BridgeBuilderBehavior`：`registerLayer()`（几何取自壳；只一次，`m_registered`；没有 Width 或长度就不登记；stderr 一行 `[ra3bridge] ... pathfinding layer N`），`buildAll` 在 `buildParts` 之后调；读档后由第一个做 `loadPostProcess` 的壳调 `registerAllAfterLoad()`（所有壳按 ObjectID 排，和建桥时的先后一样，各自拿回原来的层号）。
+  - 新场景 `tools/ra3/scenarios/bridge_cross.txt`（Snow Plow 第 2 座桥，1 人苏联）：动员兵（50/秒）、铁锤（75/秒）从近端门楼前沿桥轴走到对岸（远端外约 90 和 130）；牛蛙（水里 100/秒）和无畏舰（50/秒）在河上从桥下横穿（离桥轴 350，沿桥 200 和 400 处，地面 123–145）。
+- **写脚本时查出的设计稿的问题**：
+  - AIUpdate 那条路：设计稿以为 AIUpdate 2855 的 `updateLayer` 够用，可红警 3 移动器的单位到不了那里（POSITION_ON_PATH 在 `doRA3MoverStep` 之后就 break），不加这一处就永远不换层。
+  - 门楼的占地偏了：寻路器的占地不看红警 3 形状的偏移（`AIPathfind.cpp` 里没有 RA3Shape），门楼的盒子（13.3 × 13.7，SDK 里 y 偏 −105.4）落在桥轴上、近端的入口线上，挡掉 23 个入口格子里的约 3 个，单位从旁边绕上桥。以后改成占地放在形状的位置（远端那个在水上 60 高处，没有格子）。
+  - 远端的出口：四边形在 550 处结束，岸的陡坎在 550–558，入口线 23 个格子里 12 个是水（一角在海下）、11 个能走；`checkChangeLayers` 不看地面格子的类型。原来担心分区会拒绝过桥，实际过得去（下面的场景）；要是别的桥不行，再在 `PathfindLayer.cpp` 加 m_ra3 的入口规则（接到外面第一个能走的地面格子）。
+  - 转向障碍：转向的障碍登记在占地的高度检查之前，水上的中段本来会成 ORCA 障碍、挡住桥上的单位（设计稿只看了高度检查），所以跳过放在登记之前。
+  - 导航网格只看直线：只测两点的连线；陆军去对岸一个连线不碰四边形的点时，照旧问导航网格（没路或最近点），要到第 7 项（导航网格的桥层）。容易补的一步：导航网格回答 toNearest 时也退回格子。
+  - 桥下的陆地变成不能走：桥在陆上那一段（第 2 座近岸 t 0..97，宽 180）的地面格子按将军的净空规则（< 10）变成 BRIDGE_IMPASSABLE，沿岸走的单位要从桥前面绕过去。
+- **存档**：读档后层重新登记（按壳的 ID 顺序 = 建桥的顺序），层号本身还没存：有别的桥的地图可能重新编号，第 6 项（存档）要存 `m_layer`。单位自己的层是存了的。
+- **开关**：`GGC_RA3_BRIDGE_FOOTPRINT_OLD=1`（NO_COLLIDE 的桥部件照旧占地面格子、当转向障碍）、`GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1`（过桥的查询照旧给导航网格）；原有的 `GGC_RULES_ON=bridge` 打开这一切，`GGC_RA3_BRIDGE_AFTER=1` 现在也走晚加层那一支。都只读一次。
+- **场景**（`bridge_cross`，`GGC_RULES_ON=physics,fsm,bridge`）：27 / 0。四座桥的层是 2、3、4、5（第 2 座是 3；`AFTER=1` 时也一样）。铁锤第 70、95 帧、动员兵第 100、140 帧在桥层上、z 210（桥面）；铁锤第 200 帧、动员兵第 450 帧前到了对岸的目标（差 4 以内），回到地面层；牛蛙第 120 帧前、无畏舰第 450 帧前从桥下到了对面（一直是地面层、在水里）。只开 `bridge`、加 `AFTER=1`、加 `FOOTPRINT_OLD=1` 也都是 27 / 0（这张图上船没被桥部件的格子挡住）；加 `NAVFALLBACK_OFF=1` 是 21 / 6，不开桥也是 21 / 6：陆军上不了桥层，最后离目标约 900–1000（导航网格的路或最近点），可见退回格子这一步是要的。远端出口和门楼那两处担心都没出事。
+- **`bridge_build`**：和第 2 项的输出（`brq`）逐行比，开桥时只有 `report bridges` 的 "layer 0" 变成 2–5，ObjectID 都没变（建造场 443 对 625 那一条照旧不过）；不开桥时逐行相同。
+- **截图**（`-win`，`bridge_cross` 的前一半，`camera at 1900 3440`、`zoom 0.5`，第 112 帧）：铁锤和动员兵在第 2 座桥的桥面上往对岸开，桥下是河。图在 `build/brshot/cross_a.jpg`、`cross_b.jpg`（EA 的数据，不提交）。
+- **验证**：将军 test1 100、6v6 180、6v6m2 181、带 `-ra3game` 的 test1x / 6v6x 都是 0 处不同；红警 3 m2、m3 原版录像 271 / 0，`GGC_RULES_ON=bridge` 的 m3 也是 271 / 0（feasel1 没有桥，桥上取层那一处只是每步给地面单位设一次地面层）；fsm 中性 m3 269 / 271（第 201 帧起）、加 `YIELD_OLD` 269、1 中性 265（第 601 帧起）、两个都加 0，四个都和 `g4x` 逐行相同；状态机表 1138 行，同前；推挤测试 9490 / 0，移动器 30 / 30。规则 4 的 27 个场景（`physics,fsm` 两遍）、只开 physics、t11 / t12 的 16 个变体、1 中性的 27 个、`planning` 的 3 个：和 `g4x` 比期望 0 个变、CRC 0 个变，两遍逐行相同；`planning` 照旧在第 54 帧无界面崩（139）。规则 2 / 规则 3：各 128 个场景，和 `fv2` / `fv3` 比 期望 0 个变、CRC 0 个变。
+- **还没做**：门楼的占地按形状的偏移放；层号存档（第 6 项）；导航网格的桥层（第 7 项；现在只退直线）；桥的空缺（第 4 项，`PathfindLayer.cpp` 的 m_ra3 分支）；断桥（第 5 项起：`Bridge::updateDamageState` 读壳的血量，壳变 RUBBLE 时会杀掉层上所有单位，到时要给 m_ra3 跳过）；`tools/ra3/pfsurvey.py` 在 5 张有桥的地图上的普查、桥上走到一半存档再读的测试还没跑。
+
 ### 规则 4 · F2 第二部分（四）：803CB0 证据够的缺口：83 的倒车标记（状态 50）、104 清状态 50、1 的清理（状态 157 那一支和 6D9320）
 - **依据**：第十八轮 b1234 `fsm_child.c` 的 820DB0（3976–4020）、7F4C20（第十七轮新跑 yield.c 1124–1150）、7F6D30（998–1027）、6D9320，E1；18 结果 B 的"对象的两个位组"（ObjectStatus 的位号 = XSD 的次序：50 NEXT_MOVE_IS_REVERSE、157 RESET_GOAL_POSITION）。
 - **83（820DB0，`startMove`，803CB0、803120、8026D0、802830 的 83 都用它）**：有移动方式时，对象状态 50 置着就清掉、Locomotor +164 置 1（倒着开），否则 +164 清 0。我们的 +164 是 AI 的倒车（`setRA3ReverseMove`）；状态 50 用红警 3 的状态表（`RA3WeaponStatuses`，按名字）。我们的倒车命令不经状态 50：移动开始后（第一个 83 之后）直接置倒车（`RA3Commands::startReverseMoves`），效果同原版第一个 83 拿走状态 50；之后再进 83（7FDEB0 重建路径、路径的下一个点）就清掉，同原版。缺：Object_Free_820CB0（对象 +140 的 0x40 时，不明）。

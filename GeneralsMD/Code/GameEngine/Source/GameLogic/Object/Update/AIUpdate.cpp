@@ -66,6 +66,7 @@
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"	// OpenCNC (bridges, commit 3)
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
@@ -2703,6 +2704,27 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 		}
 		if (speed > m_bumpSpeedLimit)
 			speed = m_bumpSpeedLimit;
+	}
+	// OpenCNC (Red Alert 3, bridges, commit 3): the layer from the path, as Generals' path follower takes it (doLocomotor:
+	// Path::computePointOnPath, then Pathfinder::updateLayer, which this case does not reach): the bridge layer of the
+	// mover's node, of the one before it or of the next one (its nodes keep the pathfinder's layers: RA3Mover::setPath);
+	// updateLayer keeps the ground until the unit is on that bridge at its deck's height. With Red Alert 3's bridges
+	if (RA3BridgeBuilderBehavior::buildsBridges())
+	{
+		const RA3MoverPath &mp = m_ra3Mover->getPath();
+		const int at = mp.cursor() >= 0 ? mp.cursor() : mp.head();
+		PathfindLayerEnum layer = LAYER_GROUND;
+		if (at >= 0)
+		{
+			const RA3MoverNode &n = mp.node(at);
+			if (n.prev >= 0 && mp.node(n.prev).layer > LAYER_GROUND)
+				layer = (PathfindLayerEnum)n.layer;
+			if (n.layer > LAYER_GROUND)
+				layer = (PathfindLayerEnum)n.layer;
+			if (n.next >= 0 && mp.node(n.next).layer > LAYER_GROUND)
+				layer = (PathfindLayerEnum)mp.node(n.next).layer;
+		}
+		TheAI->pathfinder()->updateLayer(obj, layer);
 	}
 	m_curLocomotor->locoUpdate_ra3Mover(obj, m_ra3Mover, speed, getPathExtraDistance(), stepBlocked);
 }

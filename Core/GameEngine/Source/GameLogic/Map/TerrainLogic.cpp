@@ -419,6 +419,66 @@ Bridge::Bridge(Object *bridgeObj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge, from its BridgeBuilder's quadrangle (7923D0 188-257;
+	* RA3BridgeBuilderBehavior::registerLayer): the bridge's object is its shell; no TerrainRoads template, no towers, no
+	* GenericBridge object, no W3DBridgeBuffer model (bridgeIndex -1). Its cells are classified as Generals' bridges'
+	* (PathfindLayer::classifyLayerMapCell: the four corners, the entry lines at the ends) */
+//-------------------------------------------------------------------------------------------------
+Bridge::Bridge(const RA3BridgeGeom &geom)
+{
+	m_templateName = geom.templateName;
+	m_bridgeInfo.from = geom.from;
+	m_bridgeInfo.to = geom.to;
+	m_bridgeInfo.bridgeWidth = geom.width;
+	m_bridgeInfo.fromLeft = geom.corners[0];
+	m_bridgeInfo.fromRight = geom.corners[1];
+	m_bridgeInfo.toRight = geom.corners[2];
+	m_bridgeInfo.toLeft = geom.corners[3];
+	m_bridgeInfo.bridgeIndex = -1;
+	m_bridgeInfo.curDamageState = BODY_PRISTINE;
+	m_bridgeInfo.bridgeObjectID = geom.shellID;
+
+	m_bounds.lo = m_bridgeInfo.fromLeft.asCoord2D();
+	m_bounds.hi = m_bounds.lo;
+	m_bounds.uniteWith(m_bridgeInfo.fromRight.asCoord2D());
+	m_bounds.uniteWith(m_bridgeInfo.toLeft.asCoord2D());
+	m_bounds.uniteWith(m_bridgeInfo.toRight.asCoord2D());
+
+	m_layer = LAYER_GROUND;
+	m_ra3 = TRUE;
+	m_next = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 3): does the segment from-to (two-dimensional) touch the quadrangle: an end on
+	* it (isPointOnBridge), or across one of its four sides */
+//-------------------------------------------------------------------------------------------------
+Bool Bridge::ra3CrossesLine(const Coord3D *from, const Coord3D *to)
+{
+	const Real loX = from->x < to->x ? from->x : to->x, hiX = from->x < to->x ? to->x : from->x;
+	const Real loY = from->y < to->y ? from->y : to->y, hiY = from->y < to->y ? to->y : from->y;
+	if (hiX < m_bounds.lo.x || loX > m_bounds.hi.x || hiY < m_bounds.lo.y || loY > m_bounds.hi.y)
+		return false;
+	if (isPointOnBridge(from) || isPointOnBridge(to))
+		return true;
+	const Coord3D *c[4] = { &m_bridgeInfo.fromLeft, &m_bridgeInfo.fromRight, &m_bridgeInfo.toRight, &m_bridgeInfo.toLeft };
+	const Real ux = to->x - from->x, uy = to->y - from->y;
+	for (Int k = 0; k < 4; ++k)
+	{
+		const Coord3D *a = c[k];
+		const Coord3D *b = c[(k + 1) & 3];
+		const Real d1 = ux * (a->y - from->y) - uy * (a->x - from->x);
+		const Real d2 = ux * (b->y - from->y) - uy * (b->x - from->x);
+		const Real vx = b->x - a->x, vy = b->y - a->y;
+		const Real d3 = vx * (from->y - a->y) - vy * (from->x - a->x);
+		const Real d4 = vx * (to->y - a->y) - vy * (to->x - a->x);
+		if (((d1 > 0.0f) != (d2 > 0.0f)) && ((d3 > 0.0f) != (d4 > 0.0f)))
+			return true;
+	}
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 Bridge::~Bridge()
 {
@@ -1521,6 +1581,41 @@ void TerrainLogic::addLandmarkBridgeToLogic(Object *bridgeObj)
 	if (TheTacticalView) {
 		TheTacticalView->onBridgeChanged();
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge (RA3BridgeBuilderBehavior::registerLayer), as
+	* addLandmarkBridgeToLogic: its Bridge in the list, its layer from the pathfinder (Pathfinder::addRA3Bridge: the
+	* first free from 2, as the original's 699C60; after newMap its cells are classified there) */
+//-------------------------------------------------------------------------------------------------
+PathfindLayerEnum TerrainLogic::addRA3BridgeToLogic(const RA3BridgeGeom &geom)
+{
+	Bridge *pBridge = newInstance(Bridge)(geom);
+	pBridge->setNext(m_bridgeListHead);
+	m_bridgeListHead = pBridge;
+	PathfindLayerEnum layer = TheAI->pathfinder()->addRA3Bridge(pBridge);
+	pBridge->setLayer(layer);
+
+	if (TheTacticalView) {
+		TheTacticalView->onBridgeChanged();
+	}
+	return layer;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 3): does the segment from-to touch a Red Alert 3 bridge's quadrangle (only the
+	* bridges Bridge(const RA3BridgeGeom &) built: Generals' never) */
+//-------------------------------------------------------------------------------------------------
+Bool TerrainLogic::lineCrossesRA3Bridge(const Coord3D *from, const Coord3D *to) const
+{
+	if (from == nullptr || to == nullptr)
+		return false;
+	for (Bridge *pBridge = m_bridgeListHead; pBridge; pBridge = pBridge->getNext())
+	{
+		if (pBridge->isRA3() && pBridge->ra3CrossesLine(from, to))
+			return true;
+	}
+	return false;
 }
 
 //-------------------------------------------------------------------------------------------------

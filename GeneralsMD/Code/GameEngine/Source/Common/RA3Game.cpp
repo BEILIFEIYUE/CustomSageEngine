@@ -1828,6 +1828,12 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		if (place)
 		{
 			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			// (bridges, commit 3) a point on a Red Alert 3 bridge's quadrangle: its deck's height, as the client's pick gives
+			// (W3DView::screenToTerrain: TerrainLogic::pickBridge, above the terrain), so the order goes onto the bridge
+			// (TerrainLogic::getLayerForDestination takes the layer nearest the order's z)
+			for (Bridge *b = TheTerrainLogic->getFirstBridge(); b; b = b->getNext())
+				if (b->isRA3() && b->isPointOnBridge(&pos) && b->getBridgeHeight(&pos, nullptr) > pos.z)
+					pos.z = b->getBridgeHeight(&pos, nullptr);
 			if (verb == "move")
 				RA3Commands::postMoveTo(pos);
 			else if (verb == "reverse")

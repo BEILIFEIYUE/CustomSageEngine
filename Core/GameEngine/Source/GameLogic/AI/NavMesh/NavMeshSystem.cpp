@@ -622,6 +622,13 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		*toNearest = FALSE;
 	if (!m_built)
 		return nullptr;
+	// OpenCNC (Red Alert 3, bridges, commit 3): the navmesh has no bridge layer yet (commit 7): a query whose start, goal
+	// or the line between them is on a Red Alert 3 bridge's quadrangle is the old pathfinder's (nullptr: the callers ask
+	// the grid, as after every miss; they already do when the unit or the goal is on a bridge's layer).
+	// GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1: not (the navmesh's path, over the water or round)
+	static const Bool s_bridgeFallbackOff = getenv("GGC_RA3_BRIDGE_NAVFALLBACK_OFF") && getenv("GGC_RA3_BRIDGE_NAVFALLBACK_OFF")[0] == '1';
+	if (!s_bridgeFallbackOff && TheTerrainLogic != nullptr && TheTerrainLogic->lineCrossesRA3Bridge(from, to))
+		return nullptr;
 
 	const Int sizeClass = sizeClassOf(obj);
 	const Int kind = kindOf(obj);

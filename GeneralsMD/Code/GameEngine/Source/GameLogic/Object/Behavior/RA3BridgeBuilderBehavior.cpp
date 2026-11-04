@@ -40,6 +40,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,7 +71,7 @@ void RA3BridgeBuilderBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3BridgeBuilderBehavior::RA3BridgeBuilderBehavior( Thing *thing, const ModuleData *moduleData )
-	: BehaviorModule( thing, moduleData ), m_countA(0), m_countB(0), m_deckZ(0), m_length(0), m_layer(0)
+	: BehaviorModule( thing, moduleData ), m_countA(0), m_countB(0), m_deckZ(0), m_length(0), m_layer(0), m_registered(FALSE)
 {
 	m_end.zero();
 	m_dir.zero();
@@ -237,6 +238,9 @@ void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 		shell->setOrientation(shellAngleOld ? normalizeAngle(m->getAngle()) : DetMath::atan2f(to.y - from.y, to.x - from.x));
 		shell->setPosition(&from);
 		builder->buildParts(to, team, afterMapObjects);
+		// (commit 3) its layer in the old pathfinder (before the pathfinder's newMap: newMap classifies it; after it:
+		// Pathfinder::addRA3Bridge does)
+		builder->registerLayer();
 		// 78EC20: the map's properties to the shell once its parts are there (its name: 72B800)
 		shell->updateObjValuesFromMapProperties(props);
 		team->setActive();
@@ -396,6 +400,64 @@ const AsciiString &RA3BridgeBuilderBehavior::partTemplateName(Int index, Bool *t
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (commit 3) the bridge's layer in the old (grid) pathfinder: TerrainLogic::addRA3BridgeToLogic with the quadrangle
+	* (7923D0 188-257: from the shell's position along the bridge for 2 E + nA LA + nB LB, half the Width to each side, at
+	* the deck's height: getQuad); the layer: the first free from 2 (Pathfinder::addBridge, as the original's 699C60).
+	* Once (m_registered); no Width or no length: none */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::registerLayer()
+{
+	if (m_registered || TheTerrainLogic == nullptr)
+		return;
+	m_registered = TRUE;
+	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
+	const Object *shell = getObject();
+	if (d->m_width <= 0.0f || m_length <= 0.0f)
+	{
+		fprintf(stderr, "[ra3bridge] %s shell %u: Width %.1f, length %.1f: no pathfinding layer\n",
+				shell->getTemplate()->getName().str(), (unsigned)shell->getID(), d->m_width, m_length);
+		return;
+	}
+	RA3BridgeGeom geom;
+	const Coord3D *from = shell->getPosition();
+	geom.from.set(from->x, from->y, m_deckZ);
+	geom.to.set(from->x + m_dir.x * m_length, from->y + m_dir.y * m_length, m_deckZ);
+	getQuad(geom.corners);
+	geom.width = d->m_width;
+	geom.shellID = shell->getID();
+	geom.templateName = shell->getTemplate()->getName();
+	const PathfindLayerEnum layer = TheTerrainLogic->addRA3BridgeToLogic(geom);
+	m_layer = layer > LAYER_GROUND ? (Int)layer : 0;
+	fprintf(stderr, "[ra3bridge] %s shell %u: pathfinding layer %d (%.1f %.1f)-(%.1f %.1f), width %.1f, deck z %.1f\n",
+			shell->getTemplate()->getName().str(), (unsigned)shell->getID(), (int)m_layer, geom.from.x, geom.from.y,
+			geom.to.x, geom.to.y, geom.width, m_deckZ);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 3) after a load: every bridge's layer again (the pathfinder's newMap during the load had none of them), in
+	* the shells' ObjectID order, the order buildAll gave them theirs: each gets its number back while the map has no
+	* other bridges (the objects' own layers are saved). The first shell's loadPostProcess does it for all (the object
+	* list runs newest first). Commit 6 (save and load) is to save the layer itself */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::registerAllAfterLoad()
+{
+	std::vector<RA3BridgeBuilderBehavior *> shells;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		RA3BridgeBuilderBehavior *b = of(obj);
+		if (b != nullptr && !b->m_registered && !b->m_parts.empty())
+			shells.push_back(b);
+	}
+	std::sort(shells.begin(), shells.end(), [](const RA3BridgeBuilderBehavior *a, const RA3BridgeBuilderBehavior *b)
+			  { return (UnsignedInt)a->getObject()->getID() < (UnsignedInt)b->getObject()->getID(); });
+	for (size_t i = 0; i < shells.size(); ++i)
+	{
+		shells[i]->layOut();
+		shells[i]->registerLayer();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::crc( Xfer *xfer )
 {
 	BehaviorModule::crc( xfer );
@@ -432,4 +494,7 @@ void RA3BridgeBuilderBehavior::loadPostProcess()
 	// (commit 2) the direction, the counts, the deck and the length again (761A30 recomputes the counts)
 	if (!m_parts.empty())
 		layOut();
+	// (commit 3) the bridges' layers in the old pathfinder again: all of them at the first shell's turn
+	if (!m_parts.empty() && !m_registered && buildsBridges())
+		registerAllAfterLoad();
 }

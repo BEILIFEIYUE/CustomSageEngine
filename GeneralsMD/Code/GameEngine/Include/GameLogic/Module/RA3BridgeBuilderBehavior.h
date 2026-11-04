@@ -21,7 +21,7 @@
 // Red Alert 3's BridgeBuilder, on a bridge's shell (the object a map's first bridge point names: HV_Bridge_01,
 // Bridge1...). At the map's start the shell builds the bridge's parts along the line to the second point (the
 // original's 616AF0, 7923D0, 792110, 6E1370) and keeps their ObjectIDs by part number (RA3BridgeView.h).
-// Commit 2: built at the map's start (buildAll; no pathfinding layer yet: commit 3).
+// Commits 2-3: built at the map's start (buildAll), with a layer in the old (grid) pathfinder (registerLayer).
 //
 //   Behavior = RA3BridgeBuilderBehavior ModuleTag_RA3BridgeBuilder
 //     EndCap = HV_Bridge_01_End
@@ -114,6 +114,8 @@ private:
 	Real pieceLength(Int k) const;					///< (commit 2) centre piece k's length
 	Real partOffset(Int index) const;				///< (commit 2) 6E1370: where part index goes along the bridge
 	const AsciiString &partTemplateName(Int index, Bool *turned) const;	///< (commit 2) 792110
+	void registerLayer();							///< (commit 3) its layer in the old pathfinder
+	static void registerAllAfterLoad();				///< (commit 3) every bridge's layer again after a load
 
 	Coord3D m_end;					///< the second map point (after 74B7B0); z: its ground + its map z
 	std::vector<ObjectID> m_parts;	///< by part number (RA3BridgeView.h); INVALID_ID: gone (761A30 saves them)
@@ -123,5 +125,6 @@ private:
 	Real m_deckZ;					///< the deck's height (the higher end)
 	Coord3D m_dir;					///< the bridge's direction (unit, two-dimensional)
 	Real m_length;					///< the quadrangle's length: 2 E + nA LA + nB LB
-	Int m_layer;					///< its pathfinding layer (0: none; commit 3)
+	Int m_layer;					///< its pathfinding layer (0: none: not registered, or none free; commit 3)
+	Bool m_registered;				///< (commit 3) registerLayer has run (not saved: after a load it runs again)
 };
