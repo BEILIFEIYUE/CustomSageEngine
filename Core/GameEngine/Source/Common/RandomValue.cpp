@@ -261,6 +261,23 @@ Real GetGameClientRandomValueReal( Real lo, Real hi, const char *file, int line 
 	return rval;
 }
 
+// OpenCNC (diagnosis, 2026-11-04): GGC_RANDOM_LOG=<last frame>: each logic random number to stderr up to that frame
+// ("[rnd] f<frame> <file>:<line>"), to see where two runs' sequences part. Changes nothing
+static void logRA3LogicRandom(const char *file, int line)
+{
+	static const UnsignedInt s_last = getenv("GGC_RANDOM_LOG") ? (UnsignedInt)atoi(getenv("GGC_RANDOM_LOG")) : 0u;
+	if (s_last == 0u)
+		return;
+	const UnsignedInt frame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u;
+	if (frame > s_last)
+		return;
+	const char *base = file != nullptr ? file : "?";
+	for (const char *p = base; *p; ++p)
+		if (*p == '/' || *p == '\\')
+			base = p + 1;
+	fprintf(stderr, "[rnd] f%u %s:%d\n", frame, base, line);
+}
+
 //
 // Integer random value
 //
@@ -278,6 +295,7 @@ Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 #endif
 
 	const Int rval = ((Int)(randomValue(theGameLogicSeed) % delta)) + lo;
+	logRA3LogicRandom(file, line);
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValue = %d (%d - %d), %s line %d",
@@ -305,6 +323,7 @@ Real GetGameLogicRandomValueReal( Real lo, Real hi, const char *file, int line )
 #endif
 
 	const Real rval = ((Real)(randomValue(theGameLogicSeed)) * theMultFactor) * delta + lo;
+	logRA3LogicRandom(file, line);
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValueReal = %f, %s line %d",

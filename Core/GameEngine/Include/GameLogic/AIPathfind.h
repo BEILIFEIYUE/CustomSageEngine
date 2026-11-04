@@ -176,6 +176,12 @@ public:
 	Bool moveAlliesRA3(Object *obj, Path *path);
 	/// OpenCNC (rules 4, M3): the path's footprint is over a cell of a standing friendly unit (as the grid's search sees it)
 	Bool ra3PathOverStandingAllies(const Object *obj, Path *path);
+	/// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): the grid's path (findPath: the services interface's, private
+	/// here), for NavMeshSystem::findPathOverRA3Bridge's leg over a bridge
+	Path *findGridPathRA3(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to)
+	{
+		return findPath(obj, locomotorSet, from, to);
+	}
 
 	// NOTE - The object MUST NOT MOVE between the call to createAWall... and removeWall...
 	// or BAD THINGS will happen.  jba.

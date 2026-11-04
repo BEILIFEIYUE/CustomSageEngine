@@ -1619,6 +1619,19 @@ Bool TerrainLogic::lineCrossesRA3Bridge(const Coord3D *from, const Coord3D *to) 
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): is there a Red Alert 3 bridge (Bridge(const RA3BridgeGeom &)) */
+//-------------------------------------------------------------------------------------------------
+Bool TerrainLogic::hasRA3Bridge() const
+{
+	for (Bridge *pBridge = m_bridgeListHead; pBridge; pBridge = pBridge->getNext())
+	{
+		if (pBridge->isRA3())
+			return true;
+	}
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Given a name, return the associated waypoint. */
 //-------------------------------------------------------------------------------------------------
 Waypoint *TerrainLogic::getWaypointByName( AsciiString name )

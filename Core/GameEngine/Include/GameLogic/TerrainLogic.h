@@ -317,6 +317,8 @@ public:
 	/// OpenCNC (bridges, commit 3): does the segment from-to touch a Red Alert 3 bridge's quadrangle (the navmesh,
 	/// which has no bridge layer, leaves such a query to the grid: NavMeshSystem::findPath)
 	Bool lineCrossesRA3Bridge(const Coord3D *from, const Coord3D *to) const;
+	/// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): is there a Red Alert 3 bridge on the map (NavMeshSystem::findPath)
+	Bool hasRA3Bridge() const;
 	virtual void deleteBridge( Bridge *bridge );	///< remove a bridge
 
 	virtual void updateBridgeDamageStates(); ///< Updates bridge's damage info.

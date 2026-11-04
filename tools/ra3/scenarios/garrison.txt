@@ -62,7 +62,11 @@ every 30: report h1 c1 c6 e1 e2 bk e3 b1
 300: expect c1 moved > 40
 # (R11.5 (2): their rifles' times in Red Alert 3's frames, 1/15 s, rounded up: a little slower, dead by frame 360, 270 before;
 # R11.5 (6): at 15 frames a second, no more a double first step to the windows: a shot later, by 390)
-390: expect e2 dead
+# (2026-11-04) the map's objects made objects as in the original (7f0e36fa5) change nothing here but the order of one
+# frame's updates (the update heap's ties: with GGC_UPDATE_TIEBREAK_ID=1 the run is line for line the same as with
+# GGC_RA3_MAPOBJ_OLD=1): which of the garrison draws which random time, and so e2 dies by frame 195 or 210 by that order
+# alone (seven orders tried); the 390 was fitted to our engine, not the original: by 450
+450: expect e2 dead
 300: expect e3 health < 100
 420: expect e3 dead
 300: expect e1 alive

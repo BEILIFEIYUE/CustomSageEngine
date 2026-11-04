@@ -52,6 +52,8 @@ public:
 		OUTCOME_FAILED,			///< Detour failed
 		OUTCOME_TO_NEAREST,		///< (C2) the goal in another connected area: a path to the nearest point of the unit's
 		OUTCOME_AT_END,			///< (RA3 survey) the unit already at the end (or the straight path cut short): served
+		OUTCOME_BRIDGE_GRID,	///< (RA3 bridges) the goal in another area joined by a bridge: the grid the whole way
+		OUTCOME_BRIDGE_ROUTE,	///< (RA3 bridges) the same: the navmesh to the bridge, the grid over it, the navmesh on
 		OUTCOME_COUNT
 	};
 
@@ -101,6 +103,14 @@ public:
 	void noteAttack(Int what) { if (what >= 0 && what < 3) ++m_attack[what]; }
 
 private:
+	/// OpenCNC (Red Alert 3, bridge 7 crossing): the goal in another area that a Red Alert 3 bridge route joins to the
+	/// start's: 0 no route (*path untouched), 1 a route and *path its path (nullptr: the grid's), see findPath
+	Int findPathOverRA3Bridge(const Object *obj, const Coord3D *from, const Coord3D *to, Int sizeClass, Int kind,
+		Int startArea, Int endArea, Bool *toNearest, class Path **path);
+	/// (findPathOverRA3Bridge) the frame until which each Red Alert 3 bridge (in the bridge list's order) is left out of the
+	/// routes: its grid leg found nothing
+	enum { RA3_ROUTE_MAX_BRIDGES = 64 };
+	UnsignedInt m_ra3LegBlockedUntil[RA3_ROUTE_MAX_BRIDGES] = {};
 	class Impl;
 	Impl *m_impl = nullptr;
 	bool m_built = false;

@@ -644,6 +644,33 @@ static void reserveRA3SpellBookIDs()
 }
 
 /// (4): an OPTIMIZED_SOUND the map gives a sound of its own (objectSoundAmbient, a string that is not empty) is an object
+/// OpenCNC (diagnosis, 2026-11-04): with the original's rule, which of the map's objects take the Generals branches again
+/// (a tree, prop or fluff the old rule did not make an object of; an ambient sound an object again), to find which of
+/// the new objects changes a scenario. GGC_RA3_MAPOBJ_DIAG=<groups> (comma list: tree, prop, fluff, shrub, amb, all),
+/// GGC_RA3_MAPOBJ_DIAG_NEAR=x,y,r (only those within r of x, y) / _FAR=x,y,r (only those further), GGC_RA3_MAPOBJ_DIAG_NAME=<a
+/// part of the template's name>. Nothing set: none
+static Bool ra3MapObjDiag(const char *group, const ThingTemplate *tt, const Coord3D *pos)
+{
+	static const char *s_groups = getenv("GGC_RA3_MAPOBJ_DIAG");
+	static const char *s_name = getenv("GGC_RA3_MAPOBJ_DIAG_NAME");
+	static const char *s_near = getenv("GGC_RA3_MAPOBJ_DIAG_NEAR");
+	static const char *s_far = getenv("GGC_RA3_MAPOBJ_DIAG_FAR");
+	if (s_groups == nullptr && s_name == nullptr)
+		return FALSE;
+	if (s_groups != nullptr && strstr(s_groups, group) == nullptr && strstr(s_groups, "all") == nullptr)
+		return FALSE;
+	if (s_name != nullptr && strstr(tt->getName().str(), s_name) == nullptr)
+		return FALSE;
+	Real x, y, r;
+	if (s_near != nullptr && sscanf(s_near, "%f,%f,%f", &x, &y, &r) == 3
+		&& (pos->x - x) * (pos->x - x) + (pos->y - y) * (pos->y - y) > r * r)
+		return FALSE;
+	if (s_far != nullptr && sscanf(s_far, "%f,%f,%f", &x, &y, &r) == 3
+		&& (pos->x - x) * (pos->x - x) + (pos->y - y) * (pos->y - y) <= r * r)
+		return FALSE;
+	return TRUE;
+}
+
 static Bool ra3SoundOfItsOwn(MapObject *pMapObj)
 {
 	Dict *d = pMapObj->getProperties();
@@ -2113,7 +2140,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			// unless the map gives it a sound of its own); the branches below (trees, props, fluff, no trees) are not asked
 			if (ra3Rule && (ra3Pass == 0) != (thingTemplate->isKindOf(KINDOF_WALK_ON_TOP_OF_WALL) != 0))
 				continue;	// (the other pass's)
-			if (ra3Rule && thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_SOUND))
+			if (ra3Rule && thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_SOUND)
+				&& !ra3MapObjDiag("amb", thingTemplate, pMapObj->getLocation()))
 			{
 				if (!ra3SoundOfItsOwn(pMapObj))
 				{
@@ -2123,7 +2151,21 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 				}
 				++ra3SoundObjects;
 			}
-			const Bool ra3Object = ra3Rule && !thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_PROP);
+			Bool ra3Object = ra3Rule && !thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_PROP);
+			// (diagnosis: GGC_RA3_MAPOBJ_DIAG*, above ra3SoundOfItsOwn) the Generals branches for this one
+			Bool ra3DiagOld = FALSE;
+			if (ra3Object)
+			{
+				const Bool fluff = thingTemplate->isKindOf(KINDOF_CLEARED_BY_BUILD) && thingTemplate->getFenceWidth() == 0.0f;
+				const char *group = (thingTemplate->isKindOf(KINDOF_SHRUBBERY) && !useTrees) ? "shrub"
+					: thingTemplate->isKindOf(KINDOF_OPTIMIZED_TREE) ? "tree" : thingTemplate->isKindOf(KINDOF_PROP) ? "prop"
+					: (fluff && forceFluffToProp) ? "fluff" : nullptr;
+				if (group != nullptr && ra3MapObjDiag(group, thingTemplate, pMapObj->getLocation()))
+				{
+					ra3Object = FALSE;
+					ra3DiagOld = TRUE;
+				}
+			}
 
 			// don't create trees and shrubs if this is one and we have that option off
 			if( thingTemplate->isKindOf( KINDOF_SHRUBBERY ) && !useTrees && !ra3Object )
@@ -2154,7 +2196,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 				continue;
 			}
 			// (Red Alert 3's rule) an OPTIMIZED_PROP the branches above would have made an object of: a prop
-			if (ra3Rule && !ra3Object) {
+			if (ra3Rule && !ra3Object && !ra3DiagOld) {
 				TheTerrainVisual->addProp(thingTemplate, &pos, angle);
 				++ra3Props;
 				++ra3PropsWereObjects;
@@ -3181,6 +3223,15 @@ inline Bool isLowerPriority(const UpdateModulePtr a, const UpdateModulePtr b)
 	DEBUG_ASSERTCRASH(a && b, ("these may no longer be null"));
 	UnsignedInt f1 = a->friend_getPriority();
 	UnsignedInt f2 = b->friend_getPriority();
+	// OpenCNC (diagnosis, 2026-11-04): GGC_UPDATE_TIEBREAK_ID=1: of two updates due in the same frame and phase, the
+	// object with the smaller ID first (as it is, the heap's shape decides: it changes with every object that has an
+	// update, anywhere on the map). Changes the order of updates: for diagnosis only
+	static const Bool s_tieById = getenv("GGC_UPDATE_TIEBREAK_ID") && getenv("GGC_UPDATE_TIEBREAK_ID")[0] == '1';
+	if (s_tieById && f1 == f2)
+	{
+		const Object *oa = a->friend_getObject(), *ob = b->friend_getObject();
+		return oa != nullptr && ob != nullptr && oa->getID() > ob->getID();
+	}
 	return f1 > f2;
 }
 

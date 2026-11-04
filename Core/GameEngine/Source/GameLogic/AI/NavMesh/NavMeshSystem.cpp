@@ -94,7 +94,8 @@ namespace
 
 	const char *const s_outcomeNames[NavMeshSystem::OUTCOME_COUNT] =
 	{
-		"served", "no_start", "no_end", "same_poly", "partial", "failed", "to_nearest", "at_end"
+		"served", "no_start", "no_end", "same_poly", "partial", "failed", "to_nearest", "at_end", "bridge_grid",
+		"bridge_route"
 	};
 
 	// The object's size class: the grid pathfinder's radius in cells (Pathfinder::getRadiusAndCenter, which is
@@ -269,6 +270,8 @@ void NavMeshSystem::reset()
 	m_buildFailures = 0;
 	for (Int i = 0; i < OUTCOME_COUNT; ++i)
 		m_outcomes[i] = 0;
+	for (Int i = 0; i < RA3_ROUTE_MAX_BRIDGES; ++i)
+		m_ra3LegBlockedUntil[i] = 0;
 	for (Int i = 0; i < 3; ++i)
 		m_attack[i] = 0;
 }
@@ -725,6 +728,38 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	static const Bool s_nearestOld = getenv("GGC_NAVMESH_NEAREST_OLD") && getenv("GGC_NAVMESH_NEAREST_OLD")[0] == '1';
 	const Int startArea = m_impl->componentOf(sizeClass, kind, startPoly);
 	const Bool unreachable = startArea >= 0 && startArea != m_impl->componentOf(sizeClass, kind, endPoly);
+	// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): the navmesh has no bridge layer (bridge item 7), so to it the
+	// two ends of a Red Alert 3 bridge are in different connected areas, and the test above sees only a way straight over
+	// a bridge: a conscript sent from (2525, 1288) to (3407, 4314) on Secret Shrine went to the nearest point, bridge 7's
+	// west end, and stayed there. A goal the navmesh cannot reach (in another area, or found only by the far search) on a
+	// map with a Red Alert 3 bridge, which the grid's zones (with the bridges' layers) say may be reached, and a route of
+	// bridges joins the two areas (findPathOverRA3Bridge): the navmesh to the first bridge's near end, the grid over the
+	// bridge (a short search), the navmesh on from its far end; the grid the whole way when a leg is not found. Else (no
+	// bridge between them, or the grid cannot reach it either) the navmesh's nearest point, as before. Only maps with a
+	// Red Alert 3 bridge (Generals' never). GGC_RA3_BRIDGE_NAVPARTIAL_OFF=1: none of this (the nearest point);
+	// GGC_RA3_BRIDGE_NAVROUTE_OFF=1: the grid the whole way whenever the zones say it may be reached
+	static const Bool s_bridgePartialOff = getenv("GGC_RA3_BRIDGE_NAVPARTIAL_OFF") && getenv("GGC_RA3_BRIDGE_NAVPARTIAL_OFF")[0] == '1';
+	static const Bool s_bridgeRouteOff = getenv("GGC_RA3_BRIDGE_NAVROUTE_OFF") && getenv("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
+	if ((unreachable || farGoal) && !s_bridgePartialOff && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge()
+		&& obj != nullptr && obj->getAI() != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr
+		&& TheAI->pathfinder()->clientSafeQuickDoesPathExist(obj->getAI()->getLocomotorSet(), from, to))
+	{
+		Path *route = nullptr;
+		if (s_bridgeRouteOff)
+		{
+			++m_outcomes[OUTCOME_BRIDGE_GRID];
+			++m_outcomesKind[kind][OUTCOME_BRIDGE_GRID];
+			return nullptr;
+		}
+		if (findPathOverRA3Bridge(obj, from, to, sizeClass, kind, startArea, m_impl->componentOf(sizeClass, kind, endPoly),
+			toNearest, &route) != 0)
+		{
+			const Outcome o = route != nullptr ? OUTCOME_BRIDGE_ROUTE : OUTCOME_BRIDGE_GRID;
+			++m_outcomes[o];
+			++m_outcomesKind[kind][o];
+			return route;
+		}
+	}
 	Bool goNearest = farGoal;
 	if (unreachable && !s_nearestOld)
 	{
@@ -887,6 +922,293 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 			farGoal ? 1 : 0, unreachable ? 1 : 0);
 	linkOptimized(path);
 	return path;
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): see findPath. Each Red Alert 3 bridge joins the areas of the
+// navmesh points nearest its two ends (2 cells beyond the ends of its axis, off the deck); a breadth-first search over
+// them from the goal's area gives each area its number of bridges to the goal; of the bridges from the start's area
+// towards it, the one with the fewest, then the shortest way (start to its near end, its far end to the goal, in straight
+// lines). Its path: the navmesh's to the near end, the grid's over the bridge (from end to end), the navmesh's from the
+// far end to the goal when that is in the goal's area (else more bridges to go: *toNearest, and the unit asks again
+// there). Returns 0 when no route of bridges joins the two areas; 1 with *path the route, or nullptr when a leg was not
+// found (the grid the whole way)
+Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from, const Coord3D *to, Int sizeClass,
+	Int kind, Int startArea, Int endArea, Bool *toNearest, Path **path)
+{
+	*path = nullptr;
+	if (startArea < 0 || endArea < 0 || startArea == endArea)
+		return 0;
+	dtNavMeshQuery *query = m_impl->query[sizeClass];
+	if (query == nullptr)
+		return 0;
+	dtQueryFilter filter;
+	filter.setIncludeFlags(s_kindFlags[kind]);
+	filter.setExcludeFlags(0);
+	const float cs = (float)PATHFIND_CELL_SIZE;
+	const float extents[3] = { 5.0f * cs, 4.0f, 5.0f * cs };
+	struct End { Coord3D at; Int area; };
+	struct Span { End e[2]; Int ordinal; };
+	enum { MAX_SPANS = 64 };
+	Span spans[MAX_SPANS];
+	Int spanCount = 0;
+	const UnsignedInt frameNow = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+	Int ordinal = -1;
+	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr && spanCount < MAX_SPANS; b = b->getNext())
+	{
+		if (!b->isRA3())
+			continue;
+		++ordinal;
+		// (its grid leg found nothing a little while ago)
+		if (ordinal < RA3_ROUTE_MAX_BRIDGES && m_ra3LegBlockedUntil[ordinal] > frameNow)
+			continue;
+		BridgeInfo info;
+		b->getBridgeInfo(&info);
+		const Real dx = info.to.x - info.from.x, dy = info.to.y - info.from.y;
+		const Real len = sqrtf(dx * dx + dy * dy);
+		if (len < 1.0f)
+			continue;
+		Span s;
+		s.ordinal = ordinal;
+		Bool ok = TRUE;
+		for (Int k = 0; k < 2 && ok; ++k)
+		{
+			const Coord3D &p = k == 0 ? info.from : info.to;
+			const Real sign = k == 0 ? -1.0f : 1.0f;
+			const float pos[3] = { p.x + sign * dx / len * 2.0f * cs, NAVMESH_FLOOR_Y, p.y + sign * dy / len * 2.0f * cs };
+			dtPolyRef ref = 0;
+			float pt[3];
+			if (dtStatusFailed(query->findNearestPoly(pos, extents, &filter, &ref, pt)) || ref == 0)
+				ok = FALSE;
+			else
+			{
+				s.e[k].at.x = pt[0];
+				s.e[k].at.y = pt[2];
+				s.e[k].at.z = TheTerrainLogic->getGroundHeight(pt[0], pt[2]);
+				s.e[k].area = m_impl->componentOf(sizeClass, kind, ref);
+				ok = s.e[k].area >= 0;
+			}
+		}
+		// (a bridge the grid's zones do not join end to end, for this unit: not one to go over)
+		if (ok && s.e[0].area != s.e[1].area
+			&& TheAI->pathfinder()->clientSafeQuickDoesPathExist(obj->getAI()->getLocomotorSet(), &s.e[0].at, &s.e[1].at))
+			spans[spanCount++] = s;
+	}
+	// (the shortest way: Dijkstra over the start (node 0), the goal (1) and the bridges' ends (2 + 2 i + k); within an area
+	// the straight line between two of them, over a bridge its length)
+	enum { MAX_NODES = 2 + 2 * MAX_SPANS };
+	const Int nodes = 2 + 2 * spanCount;
+	Real dist[MAX_NODES];
+	Int prev[MAX_NODES];
+	Bool done[MAX_NODES];
+	auto nodeAt = [&](Int n) -> const Coord3D & { return n == 0 ? *from : n == 1 ? *to : spans[(n - 2) / 2].e[(n - 2) % 2].at; };
+	auto nodeArea = [&](Int n) -> Int { return n == 0 ? startArea : n == 1 ? endArea : spans[(n - 2) / 2].e[(n - 2) % 2].area; };
+	for (Int n = 0; n < nodes; ++n)
+	{
+		dist[n] = -1.0f;
+		prev[n] = -1;
+		done[n] = FALSE;
+	}
+	dist[0] = 0.0f;
+	for (;;)
+	{
+		Int u = -1;
+		for (Int n = 0; n < nodes; ++n)
+			if (!done[n] && dist[n] >= 0.0f && (u < 0 || dist[n] < dist[u]))
+				u = n;
+		if (u < 0 || u == 1)
+			break;
+		done[u] = TRUE;
+		for (Int v = 1; v < nodes; ++v)
+		{
+			if (done[v] || v == u)
+				continue;
+			Real w = -1.0f;
+			const Coord3D &pu = nodeAt(u), &pv = nodeAt(v);
+			const Real straight = sqrtf((pu.x - pv.x) * (pu.x - pv.x) + (pu.y - pv.y) * (pu.y - pv.y));
+			if (u >= 2 && v >= 2 && (u - 2) / 2 == (v - 2) / 2)
+				w = straight;	// (over the bridge)
+			else if (nodeArea(u) == nodeArea(v))
+				w = straight;	// (on the navmesh, in one area)
+			if (w >= 0.0f && (dist[v] < 0.0f || dist[u] + w < dist[v]))
+			{
+				dist[v] = dist[u] + w;
+				prev[v] = u;
+			}
+		}
+	}
+	if (dist[1] < 0.0f)
+		return 0;
+	// (the bridges on it, in order: two nodes after another that are one bridge's ends)
+	Int way[MAX_NODES];
+	Int wayCount = 0;
+	for (Int n = 1; n >= 0 && wayCount < MAX_NODES; n = prev[n])
+		way[wayCount++] = n;	// (goal first)
+	Coord3D nears[MAX_SPANS], fars[MAX_SPANS];
+	Int ordinals[MAX_SPANS];
+	Int bridges = 0;
+	for (Int j = wayCount - 1; j >= 1 && bridges < MAX_SPANS; --j)
+	{
+		const Int n = way[j], m = way[j - 1];
+		if (n >= 2 && m >= 2 && (n - 2) / 2 == (m - 2) / 2)
+		{
+			nears[bridges] = nodeAt(n);
+			ordinals[bridges] = spans[(n - 2) / 2].ordinal;
+			fars[bridges++] = nodeAt(m);
+		}
+	}
+	if (bridges == 0)
+		return 0;
+	// (the legs: the grid's from the start, then from each bridge's far end, over the next bridge to its far end (the search
+	// goes straight at it); the navmesh's from the last one's far end to the goal)
+	static const Bool s_routeLog = getenv("GGC_NAVMESH_STATS") && getenv("GGC_NAVMESH_STATS")[0] == '2';
+	Path *route = newInstance(Path);
+	Bool cut = FALSE;
+	Coord3D at = *from;
+	Int crossed = 0;
+	auto append = [&](Path *leg, Bool optimizedOnly)
+	{
+		PathNode *n0 = leg->getFirstNode();
+		const Bool opt = optimizedOnly && n0->getNextOptimized() != nullptr;
+		if (route->getFirstNode() == nullptr)
+			route->appendNode(n0->getPosition(), n0->getLayer());
+		for (PathNode *n = opt ? n0->getNextOptimized() : n0->getNext(); n != nullptr; n = opt ? n->getNextOptimized() : n->getNext())
+			route->appendNode(n->getPosition(), n->getLayer());
+	};
+	// (a budget of grid legs a frame, so that many units asking at once do not make one long frame)
+	enum { RA3_ROUTE_LEGS_PER_FRAME = 4 };
+	static UnsignedInt s_legFrame = 0;
+	static Int s_legs = 0;
+	if (frameNow != s_legFrame)
+	{
+		s_legFrame = frameNow;
+		s_legs = 0;
+	}
+	if (s_legs + bridges > RA3_ROUTE_LEGS_PER_FRAME)
+	{
+		deleteInstance(route);
+		return 0;
+	}
+	const LocomotorSet &locos = obj->getAI()->getLocomotorSet();
+	for (Int i = 0; i < bridges && !cut; ++i)
+	{
+		// (the navmesh's way towards the bridge, as far as APPROACH from its near end: the grid's search starts there, on open
+		// ground, and is short)
+		const Real APPROACH = 30.0f * PATHFIND_CELL_SIZE_F;
+		auto distNear = [&](const Coord3D &p) -> Real { return sqrtf((p.x - nears[i].x) * (p.x - nears[i].x) + (p.y - nears[i].y) * (p.y - nears[i].y)); };
+		if (distNear(at) > APPROACH)
+		{
+			Bool legCut = FALSE;
+			Path *leg = findPath(obj, &at, &nears[i], &legCut);
+			if (leg != nullptr && leg->getFirstNode() != nullptr)
+			{
+				Coord3D split = at;
+				PathfindLayerEnum splitLayer = LAYER_GROUND;
+				Bool found = FALSE;
+				PathNode *prevNode = nullptr;
+				for (PathNode *n = leg->getFirstNode(); n != nullptr && !found; prevNode = n, n = n->getNext())
+				{
+					if (distNear(*n->getPosition()) > APPROACH || prevNode == nullptr)
+					{
+						if (route->getFirstNode() == nullptr || prevNode != nullptr)
+							route->appendNode(n->getPosition(), n->getLayer());
+						split = *n->getPosition();
+						splitLayer = n->getLayer();
+						continue;
+					}
+					// (the point on this segment APPROACH from the near end)
+					Coord3D a = *prevNode->getPosition(), b = *n->getPosition();
+					for (Int k = 0; k < 12; ++k)
+					{
+						Coord3D m;
+						m.x = 0.5f * (a.x + b.x);
+						m.y = 0.5f * (a.y + b.y);
+						m.z = 0.5f * (a.z + b.z);
+						if (distNear(m) > APPROACH)
+							a = m;
+						else
+							b = m;
+					}
+					split = a;
+					split.z = TheTerrainLogic->getGroundHeight(split.x, split.y);
+					route->appendNode(&split, splitLayer);
+					found = TRUE;
+				}
+				if (!found || legCut)
+				{
+					// (the navmesh's path did not come that near: its end, and ask again there)
+					deleteInstance(leg);
+					cut = TRUE;
+					break;
+				}
+				at = split;
+			}
+			const Bool none = leg == nullptr || leg->getFirstNode() == nullptr;
+			if (leg != nullptr)
+				deleteInstance(leg);
+			if (none)
+			{
+				// (no navmesh way there: not the grid from this far, whose search would be long)
+				if (s_routeLog)
+					fprintf(stderr, "[navbridge] f%u %u from %.0f %.0f to %.0f %.0f: no navmesh way from %.0f %.0f to the bridge end %.0f %.0f\n",
+						frameNow, (unsigned)obj->getID(), from->x, from->y, to->x, to->y, at.x, at.y, nears[i].x, nears[i].y);
+				cut = TRUE;
+				break;
+			}
+		}
+		// (only a leg the grid's zones join: a search that finds nothing searches its whole area)
+		Path *over = nullptr;
+		if (TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &fars[i]))
+		{
+			++s_legs;
+			over = TheAI->pathfinder()->findGridPathRA3(const_cast<Object *>(obj), locos, &at, &fars[i]);
+		}
+		if (over == nullptr || over->getFirstNode() == nullptr)
+		{
+			// (left out for 10 s)
+			if (over != nullptr || TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &fars[i]))
+				if (ordinals[i] >= 0 && ordinals[i] < RA3_ROUTE_MAX_BRIDGES)
+					m_ra3LegBlockedUntil[ordinals[i]] = frameNow + 10 * LOGICFRAMES_PER_SECOND;
+			if (s_routeLog)
+				fprintf(stderr, "[navbridge] f%u %u from %.0f %.0f to %.0f %.0f: no grid path over the bridge %.0f %.0f - %.0f %.0f\n",
+					TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)obj->getID(), from->x, from->y, to->x, to->y,
+					nears[i].x, nears[i].y, fars[i].x, fars[i].y);
+			if (over != nullptr)
+				deleteInstance(over);
+			cut = TRUE;
+			break;
+		}
+		append(over, TRUE);
+		deleteInstance(over);
+		at = fars[i];
+		++crossed;
+	}
+	if (!cut)
+	{
+		Bool legCut = FALSE;
+		Path *leg = findPath(obj, &at, to, &legCut);
+		if (leg != nullptr && leg->getFirstNode() != nullptr)
+			append(leg, FALSE);
+		cut = leg == nullptr || leg->getFirstNode() == nullptr || legCut;
+		if (leg != nullptr)
+			deleteInstance(leg);
+	}
+	if (crossed == 0)
+	{
+		// (not even the first bridge: the navmesh's nearest point, as before; not the grid the whole way, whose search
+		// would not find it either)
+		deleteInstance(route);
+		return 0;
+	}
+	if (toNearest != nullptr)
+		*toNearest = cut;
+	if (s_routeLog)
+		fprintf(stderr, "[navbridge] f%u %s %u from %.0f %.0f to %.0f %.0f: over %d of %d bridges, the first %.0f %.0f - %.0f %.0f%s\n",
+			TheGameLogic ? TheGameLogic->getFrame() : 0u, obj->getTemplate()->getName().str(), (unsigned)obj->getID(), from->x,
+			from->y, to->x, to->y, crossed, bridges, nears[0].x, nears[0].y, fars[0].x, fars[0].y, cut ? ", ask again there" : "");
+	linkOptimized(route);
+	*path = route;
+	return 1;
 }
 
 //-------------------------------------------------------------------------------------------------

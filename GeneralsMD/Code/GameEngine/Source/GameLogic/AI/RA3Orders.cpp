@@ -86,21 +86,28 @@ void logOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, const char *comma
 namespace
 {
 Int s_moduleOrders = 0;
+Int s_aiPlayerOrders = 0;	// (2026-11-04) RA3Orders::givingAIPlayerOrder
 
-/// while a module's own order is given (RA3Orders::givingModuleOrder)
+/// while a module's own order is given (RA3Orders::givingModuleOrder); and the AI player's (givingAIPlayerOrder)
 struct ModuleOrder
 {
 	Bool on;
+	Bool aiPlayer;
 	explicit ModuleOrder(RA3Orders::Origin origin)
-		: on(origin != RA3Orders::ORIGIN_AI_PLAYER && origin != RA3Orders::ORIGIN_SQUAD)
+		: on(origin != RA3Orders::ORIGIN_AI_PLAYER && origin != RA3Orders::ORIGIN_SQUAD),
+		  aiPlayer(origin == RA3Orders::ORIGIN_AI_PLAYER)
 	{
 		if (on)
 			++s_moduleOrders;
+		if (aiPlayer)
+			++s_aiPlayerOrders;
 	}
 	~ModuleOrder()
 	{
 		if (on)
 			--s_moduleOrders;
+		if (aiPlayer)
+			--s_aiPlayerOrders;
 	}
 };
 }
@@ -111,6 +118,11 @@ namespace RA3Orders
 Bool givingModuleOrder()
 {
 	return s_moduleOrders > 0;
+}
+
+Bool givingAIPlayerOrder()
+{
+	return s_aiPlayerOrders > 0;
 }
 
 const char *originName(Origin origin)

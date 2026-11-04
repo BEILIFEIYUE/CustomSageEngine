@@ -1,6 +1,9 @@
-# The skirmish AI's transports (R8.6): on an island map (map_mp_2_feasel3: no way on land between the two start
-# positions) a Soviet computer with conscripts and a Bullfrog sends them over by transport (SovietTransportAttack: its
-# CreateUnits): they get in, it takes them to the target and lets them out there.
+# The skirmish AI's transports (R8.6), now its way by land: map_mp_2_feasel3 (Secret Shrine) was taken for an island map
+# (no way on land between the two start positions), so a Soviet computer with conscripts and a Bullfrog sent them over by
+# transport. The original's map has eight bridges, which the game builds from 2026-11-04 in every Red Alert 3 game: the
+# start positions are joined on land (bridge 7, then bridge 6 to the Allied base), so the computer sends its conscripts on
+# foot (ShockSpecialist_HitAndRun_Land), the Bullfrog stays empty. "No way on land" was a wrong premise; the transport
+# itself is not exercised here any more (DEVLOG 2026-11-04, bridge 7 crossing).
 # Map: -ra3skirmish map_mp_2_feasel3 (the game's data); without graphics: -headless -noFPSLimit.
 # RA3_AI_REPORT=<seconds>: the computers' report ("gets in", "goes by transport", "is out of its transports").
 
@@ -15,17 +18,13 @@ faction: Soviet Allies
 0: spawn c5 p2 SovietAntiInfantryInfantry at 2250 1250
 0: spawn bf p2 SovietAntiAirShip at 2350 1250
 every 300: report bf c1 c5
-# (an attack: ShockSpecialist_HitAndRun_Land takes them, at 60 s; in, over the sea, out near the Allied base. R11.5 (6):
-# at 15 frames a second the way there and back takes longer; the computer's own buildings, put up sooner (a building
-# unpacking counts as a prerequisite), may leave one of them behind: four or five go)
-2000: expect c5 inside bf
-2000: expect bf passengers >= 4
+# (an attack: ShockSpecialist_HitAndRun_Land takes them, at 60 s, on foot: not in the Bullfrog)
+2000: expect c5 outside
+2000: expect bf passengers = 0
+# (over bridge 7, its points (3384.1, 2272.5) / (2900.4, 1788.1): its east end is 2042 from the Allied base; the team
+# gathers first, rules 3 goes on later: on the bridge at frame 1650; they fight what they meet there, Allied infantry,
+# and do not get into the base itself)
 3350: expect c5 outside
 3350: expect c5 land
-3350: expect c5 distance at 3407 4314 < 800
-# (too weak there: back in, home by transport; at home (in it or out: the one left behind may get in for the next
-# time))
-4200: expect c5 inside bf
-4200: expect bf passengers >= 4
-5600: expect c5 distance at 2007 1054 < 800
-5650: quit
+3800: expect c5 distance at 3407 4314 < 2000
+3810: quit

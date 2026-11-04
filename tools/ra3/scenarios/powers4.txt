@@ -66,5 +66,8 @@ faction: Soviet Allies
 340: expect a3 health > 400
 # off the map, they are gone
 # (R11.5 (6): the last one off by 600 at 15 frames a second)
-610: expect objects AlliedSupersonicBomber+Soviet_BombingRun = 0
-620: quit
+# (2026-11-04) by the order of one frame's updates alone (see garrison.txt: the map's objects change it; with
+# GGC_UPDATE_TIEBREAK_ID=1 the run is the same with GGC_RA3_MAPOBJ_OLD=1) Natasha's bomber leaves at -28 degrees, not -32,
+# and is off the map at frame 310-315, not 300-305: by 640
+640: expect objects AlliedSupersonicBomber+Soviet_BombingRun = 0
+650: quit

@@ -2232,6 +2232,29 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		m_retryPath = true;
 	}
 	TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
+	// OpenCNC (diagnosis, 2026-11-04): GGC_PATH_LOG=<object ID>: each path computePath gives that unit, with the layer of
+	// each node ("[pathlog]"); only prints
+	static const UnsignedInt s_pathLogId = getenv("GGC_PATH_LOG") ? (UnsignedInt)atoi(getenv("GGC_PATH_LOG")) : 0u;
+	if (s_pathLogId != 0u && (UnsignedInt)getObject()->getID() == s_pathLogId)
+	{
+		const Coord3D *p = getObject()->getPosition();
+		Int count = 0;
+		for (PathNode *n = theNewPath != nullptr ? theNewPath->getFirstNode() : nullptr; n != nullptr; n = n->getNext())
+			++count;
+		fprintf(stderr, "[pathlog] f%u %u state %d at %.0f %.0f %.0f layer %d to %.0f %.0f %.0f (layer %d)%s%s, %d nodes:",
+			TheGameLogic->getFrame(), (unsigned)getObject()->getID(), (int)getCurrentStateID(), p->x, p->y, p->z,
+			(int)getObject()->getLayer(), originalDestination.x, originalDestination.y, originalDestination.z,
+			(int)TheTerrainLogic->getLayerForDestination(&originalDestination), theNewPath == nullptr ? " none" : "",
+			m_retryPath ? " retry" : "", count);
+		Int k = 0, lastLayer = -1;
+		for (PathNode *n = theNewPath != nullptr ? theNewPath->getFirstNode() : nullptr; n != nullptr; n = n->getNext(), ++k)
+			if (k % 8 == 0 || n->getNext() == nullptr || (int)n->getLayer() != lastLayer)
+			{
+				fprintf(stderr, " %d(%.0f %.0f L%d)", k, n->getPosition()->x, n->getPosition()->y, (int)n->getLayer());
+				lastLayer = (int)n->getLayer();
+			}
+		fprintf(stderr, "\n");
+	}
 	if (theNewPath) {
 		// destroy previous path
 		destroyPath();
@@ -3682,7 +3705,17 @@ void AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSource
 	//doesn't want to get reset when ordered to move.
 	//chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 
-	if (!isIdle() && cmdSource == CMD_FROM_AI) {
+	// OpenCNC (Red Alert 3, 2026-11-04): the skirmish AI player's move (RA3Orders, ORIGIN_AI_PLAYER: a team gathering,
+	// retreating home, guarding) is an order, as a player's or a script's: before, it came here as CMD_FROM_AI and, the
+	// unit being busy, was taken for a state's own move: a temporary move for 20 seconds, after which the unit went back
+	// to its old order (aitransport on Secret Shrine: the conscripts retreating home turned back to their attack-move at
+	// bridge 7, 20 s after the retreat, and went to and fro). A STAND-IN: no original evidence (no IDA, no recording), our
+	// inference from that bounce; how the original's skirmish AI gives its team moves and whether they are temporary is
+	// for IDA round 20. Red Alert 3's rule set only. GGC_RA3_AI_MOVE_TEMP_OLD=1: as before
+	static const Bool s_aiMoveTempOld = getenv("GGC_RA3_AI_MOVE_TEMP_OLD") && getenv("GGC_RA3_AI_MOVE_TEMP_OLD")[0] == '1';
+	const Bool aiPlayerOrder = !s_aiMoveTempOld && RA3Orders::givingAIPlayerOrder()
+		&& OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3;
+	if (!isIdle() && cmdSource == CMD_FROM_AI && !aiPlayerOrder) {
 		// This is an internally generated move to, and we are in a non-idle state. [8/19/2003]
 		// Our state could be the source of this command, so
 		// Move for 20 seconds [8/19/2003]

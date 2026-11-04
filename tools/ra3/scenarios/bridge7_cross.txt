@@ -1,11 +1,10 @@
-# Map: -ra3skirmish map_mp_2_feasel3 (Secret Shrine), no switches. (2026-11-04) Repro for an open bug: in aitransport the
-# computer's conscript c5 goes by land towards bridge 7 (its points (3384.1, 2272.5) and (2900.4, 1788.1)) and bounces
-# between (2525, 1288) and (2711, 1972) without ever crossing (rules 2 and 3; GGC_RA3_BRIDGE_OFF=1 restores aitransport).
-# c: ordered from the first point to the second, then over bridge 7 to its far end: this PASSES (a lone ordered conscript
-# crosses). d: from the same point straight to the computer's target in aitransport, the Allied base (3407, 4314), as c5
-# was sent: FAILS in rules 3 (it stops for good at (2698.6, 2025.3), at bridge 7's west end, 2396 short: the navmesh has
-# no bridge layer, bridge item 7), passes in rules 2 (GGC_NEW_GAME_RULES=2). aitransport's c5 also fails in rules 2 (it
-# bounces there under the computer's orders). DEVLOG 2026-11-04, ~/p2tools/rr/HANDOFF.md.
+# Map: -ra3skirmish map_mp_2_feasel3 (Secret Shrine), no switches. (2026-11-04) Bridge 7 (map objects 654/655, points
+# (3384.1, 2272.5) / (2900.4, 1788.1)). c: from (2525, 1288) to (2711, 1972), then over bridge 7 to its far end. d: from the
+# same point straight to the Allied base (3407, 4314), as aitransport's c5 is sent: the straight line does not touch a
+# bridge, the navmesh (no bridge layer) took the goal for one it cannot reach and d stopped for good at bridge 7's west end
+# (2698.6, 2025.3) in rules 3; now the navmesh's bridge route (bridge 7, then bridge 6; NavMeshSystem::findPathOverRA3Bridge)
+# takes it there (GGC_RA3_BRIDGE_NAVPARTIAL_OFF=1: as before, fails). Rules 2 (GGC_NEW_GAME_RULES=2, the grid) passes too.
+# DEVLOG 2026-11-04 (bridge 7 crossing).
 timebase: 15
 faction: Soviet
 players: 1
