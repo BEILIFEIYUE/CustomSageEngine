@@ -1,0 +1,17 @@
+# Rules 4, F2 part 2: a path of points (AI_FOLLOW_PATH: the original's 6 UnitAIFollowPathState with 8026D0
+# FollowPathStateMachine: 83 StartPathMove -> 85 CreatePath -> 86 MoveOnPath -> 84 EndPathMove -> 83 ...). Two Hammers,
+# h1 through three points (a U), h2 through two (an L). Ours (2026-11-04): each ends at its last point, and is near
+# its middle points on the way (they do not stop at them: AI392, the way on past each point)
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -150 -20 facing 90
+0: everyone stance HOLD_FIRE
+15: h1 path near start 200 0 near start 200 200 near start 0 200
+15: h2 path near start -150 120 near start -60 120
+every 5: report h1 h2
+400: expect h1 distance near start 0 200 < 25
+400: expect h2 distance near start -60 120 < 25
+401: quit

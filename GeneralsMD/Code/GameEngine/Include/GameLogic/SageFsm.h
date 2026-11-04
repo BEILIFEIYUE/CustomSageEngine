@@ -327,6 +327,17 @@ public:
 	/// the current state (nullptr: none)
 	State *getCurrent() const;
 
+	/// (F2 part 2) the original's own fields of its path machines (8026D0 FollowPathStateMachine, 802830
+	/// FollowWaypointPathStateMachine): +128 the point's index or the waypoint (here its ID, -1: none), +136 / +140 the
+	/// offset from it (a team member's), and what the machine is (its virtual +80: as a team, leaving the factory; Exact)
+	enum { CHILD_AS_TEAM = 1, CHILD_EXIT_PRODUCTION = 2, CHILD_EXACT = 4 };
+	Int getCursor() const { return m_cursor; }
+	void setCursor( Int cursor ) { m_cursor = cursor; }
+	const Coord2D &getOffset() const { return m_offset; }
+	void setOffset( const Coord2D &offset ) { m_offset = offset; }
+	UnsignedInt getFlags() const { return m_flags; }
+	void setFlags( UnsignedInt flags ) { m_flags = flags; }
+
 protected:
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
@@ -336,6 +347,9 @@ protected:
 private:
 	const SageFsm::MachineDef *m_def;
 	std::vector<State *> m_states;	///< the state of each row of m_def
+	Int m_cursor;										///< (F2 part 2, see getCursor)
+	Coord2D m_offset;
+	UnsignedInt m_flags;
 };
 
 //-----------------------------------------------------------------------------------------------------------

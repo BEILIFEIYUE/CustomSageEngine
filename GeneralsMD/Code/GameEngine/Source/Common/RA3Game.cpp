@@ -4043,6 +4043,59 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				else
 					ai->aiAttackMoveToPosition(&pos, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 			}
+			else if (w[1] == "path" && (i = 2, parseWhere(w, i, pos)))
+			{
+				// (rules 4, F2 part 2) through these points (AI_FOLLOW_PATH: the original's 6 with 8026D0)
+				std::vector<Coord3D> points;
+				do
+				{
+					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+					points.push_back(pos);
+				} while (i < w.size() && parseWhere(w, i, pos));
+				ai->aiFollowPath(&points, nullptr, CMD_FROM_SCRIPT);
+			}
+			else if (w[1] == "waypath" && w.size() >= 3)
+			{
+				// (rules 4, F2 part 2) along the map's waypoints from this one ("linked": the first with links; the
+				// original's 3 / 5 with 802830): waypath <waypoint>|linked|nearest [exact]
+				Waypoint *way = nullptr;
+				if (w[2] == "linked")
+				{
+					for (Waypoint *p = TheTerrainLogic->getFirstWaypoint(); p && way == nullptr; p = p->getNext())
+						if (p->getNumLinks() > 0)
+							way = p;
+				}
+				else if (w[2] == "nearest")
+				{
+					Real best = 0;
+					for (Waypoint *p = TheTerrainLogic->getFirstWaypoint(); p; p = p->getNext())
+					{
+						const Real dx = p->getLocation()->x - o->getPosition()->x, dy = p->getLocation()->y - o->getPosition()->y;
+						if (way == nullptr || dx * dx + dy * dy < best)
+						{
+							way = p;
+							best = dx * dx + dy * dy;
+						}
+					}
+				}
+				else
+					way = TheTerrainLogic->getWaypointByName(AsciiString(w[2].c_str()));
+				if (way == nullptr)
+					scn("line %d: no waypoint %s", c.line, w[2].c_str());
+				else
+				{
+					const Waypoint *end = way;
+					for (Int n = 0; n < 32 && end->getNumLinks() > 0; ++n)
+						end = end->getLink(0);
+					scn("t=%u %s waypath from %s at %.1f %.1f (%d links) to (by the first links) %s at %.1f %.1f", t,
+						w[0].c_str(), way->getName().str(), way->getLocation()->x, way->getLocation()->y, (int)way->getNumLinks(),
+						end->getName().str(), end->getLocation()->x, end->getLocation()->y);
+					if (w.size() >= 4 && w[3] == "exact")
+						ai->aiFollowWaypointPathExact(way, CMD_FROM_SCRIPT);
+					else
+						ai->aiFollowWaypointPath(way, CMD_FROM_SCRIPT);
+				}
+			}
 			else
 				scn("line %d: unknown order %s", c.line, w[1].c_str());
 		}

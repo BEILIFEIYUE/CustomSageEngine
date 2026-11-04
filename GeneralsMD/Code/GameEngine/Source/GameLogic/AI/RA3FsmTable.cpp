@@ -50,6 +50,9 @@
 // F2 part 2 (round 18 fsm_child.c 8136B0 / 813800 / 7F6940 / 802FD0, E1): 803CB0's 86 is the original's (no Generals move
 // inside: it watches the AI's move, never asks for a path itself; no path or not able to move: it goes on, 7FDA00 takes
 // it back to 83); 85 moves the claimed destination to the path's end; 803120's 86 runs its update once on entering.
+// Then the other move roots of mode 7: 6 / 7 (child 8026D0 FollowPathStateMachine), 2 / 3 (802830
+// FollowWaypointPathStateMachine: the next waypoint at random, as the original), 4 / 5 (802830's Exact rows), with the
+// original's writes of AI392 (the way on past a path's end).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -72,6 +75,8 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "Common/RandomValue.h"
+#include "Common/Team.h"
 
 #include <stdio.h>
 
@@ -371,6 +376,18 @@ protected:
 };
 RA3GetMoveAwayFromPathState::~RA3GetMoveAwayFromPathState() { }
 
+/// the child machine a state is in (its own fields: SageChildMachine::getCursor ...)
+SageChildMachine *childOf( State *state ) { return static_cast<SageChildMachine *>( state->getMachine() ); }
+
+/// 820DB0 (83 UnitAIStartMoveState's enter; also the end of 820E60 / 820F20): the goal object's position into the
+/// machine's point; success. Gaps: see RA3StartMoveState
+StateReturnType startMove( State *state )
+{
+	if ( const Object *goalObj = state->getMachineGoalObject() )
+		state->getMachine()->setGoalPosition( goalObj->getPosition() );
+	return STATE_SUCCESS;
+}
+
 /// 83 UnitAIStartMoveState (enter 820DB0, round 18 fsm_child.c 3976-4020, E1: the goal (6114D0: the goal object's
 /// position, else the machine's point) into the machine's point (+44); with the object's status 50 NEXT_MOVE_IS_REVERSE
 /// that is cleared and the locomotor's +164 (backwards) set, else +164 cleared; success. Update 7EF2A0: success). Ours
@@ -381,12 +398,7 @@ class RA3StartMoveState : public SageState
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StartMoveState, "RA3StartMoveState" )
 public:
 	RA3StartMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override
-	{
-		if ( const Object *goalObj = getMachineGoalObject() )
-			getMachine()->setGoalPosition( goalObj->getPosition() );
-		return STATE_SUCCESS;
-	}
+	virtual StateReturnType onEnter() override { return startMove( this ); }
 	virtual StateReturnType update() override { return STATE_SUCCESS; }
 	virtual void onExit( StateExitType status ) override { }
 protected:
@@ -592,6 +604,10 @@ public:
 			adjust = FALSE;
 		if ( ai->getCurLocomotor() && ai->getCurLocomotor()->isUltraAccurate() )
 			adjust = FALSE;
+		// (F2 part 2) 8026D0's and 802830's 85 (param 1): only at the path's last point (no way on past it, AI392 0) and
+		// on the ground, as Generals' AIFollowPathState / AIFollowWaypointPathState (6DD230's own rule not known)
+		if ( getDef().param == 1 && ( ai->getPathExtraDistance() != 0.0f || !ai->isDoingGroundMovement() ) )
+			adjust = FALSE;
 		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 		{
 			if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getLocomotorSet(), &goal ) )
@@ -660,7 +676,7 @@ Bool ra3Immobile( const Object *obj )
 ///   and +192 cleared; Generals' Locomotor::startMove), the AI's move started (76D470: friend_startingMove), the moving
 ///   look (model condition 143, MOVING) when further than 5 from the goal and already faster than a quarter of its top
 ///   speed (78D170), else off (802EE0); the speed (6D9290: the machine's virtual +64 into AI+76; Generals' FAST_AS_POSSIBLE
-///   or the formation's), the move sound (80D950), then the arrival check (7F6940): it moves on the frame 86 is entered;
+///   or, in a formation or a team's waypoint path, the group's), the move sound (80D950), then the arrival check (7F6940): it moves on the frame 86 is entered;
 /// - update (813800): with no path, or while it may not move, only goes on (0; with no path 7FDA00 takes it back to 83);
 ///   else the move, the moving look (off when close enough, stopped (6FB3D0: may not move or blocked frames, AI+400) or
 ///   with no top speed (777A40)) and 7F6940. It never asks for a path itself: no repath when blocked or when the goal
@@ -668,7 +684,8 @@ Bool ra3Immobile( const Object *obj )
 /// - 7F6940: there when less than the locomotor's close-enough distance is left, or when the path goes on (AI392) further
 ///   than its speed (Loc+56) and less than two frames are left; a ground mover also within 80 of the path's end
 ///   (AI virtual +628 taken as isDoingGroundMovement, Generals' place of that check); then the locomotor's goal goes
-///   (6FBFD0 -> AI virtual +624: setLocomotorGoalNone; 6FBFD0 not exported, taken as always);
+///   (6FBFD0 -> AI virtual +624: setLocomotorGoalNone; 6FBFD0 not exported: taken as "the path's end is the move's",
+///   AI392 0, as Generals' moves (only when the destination is adjusted: at the last point));
 /// - cleanup (802FD0): the moving look off, the path dropped and the move ended (70D440 with no path, 6D9320), the
 ///   speed cap let go (Loc36 = -1: RA3Push::onMoveStateExit). Ours: the move ended (friend_endingMove) but the path
 ///   kept: our mover cannot brake without one, dropping it here stopped a unit dead on the frame 7FDEB0 took it back to
@@ -710,7 +727,8 @@ public:
 				obj->clearModelConditionState( MODELCONDITION_MOVING );
 		}
 		ai->setDesiredSpeed( FAST_AS_POSSIBLE );
-		if ( obj->getFormationID() != NO_FORMATION_ID && ai->getGroup() )
+		const Bool asTeam = ( childOf( this )->getFlags() & SageChildMachine::CHILD_AS_TEAM ) != 0;
+		if ( ( asTeam || obj->getFormationID() != NO_FORMATION_ID ) && ai->getGroup() )
 			ai->setDesiredSpeed( ai->getGroup()->getSpeed() );
 		moveSound( obj );
 		return arrival();
@@ -805,7 +823,8 @@ private:
 			if ( dy * dy + dx * dx > 6400.0f )
 				return STATE_CONTINUE;
 		}
-		ai->setLocomotorGoalNone();
+		if ( ai->getPathExtraDistance() == 0.0f )
+			ai->setLocomotorGoalNone();
 		return STATE_SUCCESS;
 	}
 };
@@ -873,6 +892,450 @@ const SageFsm::MachineDef MOVE_TO_GOAL_MACHINE =
 {
 	"MoveToGoalStateMachine", 0x803CB0, MOVE_TO_GOAL_ROWS,
 	(UnsignedShort)( sizeof(MOVE_TO_GOAL_ROWS) / sizeof(MOVE_TO_GOAL_ROWS[0]) )
+};
+
+//-------------------------------------------------------------------------------------------------
+// (rules 4, F2 part 2) the paths (IDA round 18 b1234 fsm_child.c, E1; state_defs_r18.tsv, 18.5, 18.5.3): 6
+// UnitAIFollowPathState and 7 AIFollowExitProductionPathState with their child 8026D0 FollowPathStateMachine, 2 / 3
+// UnitAIFollowWaypointPath(AsTeam)State with 802830 FollowWaypointPathStateMachine, 4 / 5
+// UnitAIFollowWaypointPathExactState with 802830's Exact rows. 86 is 803CB0's (RA3MoveToGoalOnPathState). The machines'
+// own fields (+128 the point or the waypoint, +136 / +140 the offset, the virtual +80) are SageChildMachine's cursor,
+// offset and flags
+//-------------------------------------------------------------------------------------------------
+
+/// 7EEBC0 / 7F5740: one of a waypoint's links at random (600A80 Rand_rangeInt(0, n - 1): the logic stream, no draw with
+/// one link (lo >= hi); ours GameLogicRandomValue, which draws even then (RETAIL_COMPATIBLE_CRC), so only with more than
+/// one); none with no links, or past the eighth
+const Waypoint *randomLink( const Waypoint *way )
+{
+	const Int n = way ? way->getNumLinks() : 0;
+	if ( n <= 0 )
+		return nullptr;
+	const Int k = n > 1 ? GameLogicRandomValue( 0, n - 1 ) : 0;
+	return k > 7 ? nullptr : way->getLink( k );
+}
+
+/// the machine's waypoint (+128; the cursor holds its ID, -1: none)
+const Waypoint *cursorWaypoint( const SageChildMachine *machine )
+{
+	return machine->getCursor() < 0 ? nullptr : TheTerrainLogic->getWaypointByID( (UnsignedInt)machine->getCursor() );
+}
+
+/// 83 UnitAIStartPathMoveState (8026D0's; enter 820E60, fsm_child.c 5123-5150, E1; update 7EF2A0: success; cleanup
+/// 5B8550): the machine's point (+128) of the root's path (614BA0 gave it the root machine's +88; ours: the AI's goal
+/// path); none: failure (to 9998, the path done). The way on past it (AI392, 6D9B50): to the next point, +80 when there
+/// is one after that (Generals' AIFollowPathState: 4 cells); the point the machine's goal (no angle: FLT_MAX), then 83's
+/// own (820DB0). Ours also the AI's goal-path index (Generals': what AI+484 holds, 7F5C30 sets it to -1)
+class RA3StartPathMoveState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StartPathMoveState, "RA3StartPathMoveState" )
+public:
+	RA3StartPathMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai == nullptr )
+			return STATE_FAILURE;
+		SageChildMachine *machine = childOf( this );
+		const Int i = machine->getCursor();
+		const Coord3D *p = ai->friend_getGoalPathPosition( i );
+		if ( p == nullptr )
+			return STATE_FAILURE;
+		Real extra = 0.0f;
+		if ( const Coord3D *next = ai->friend_getGoalPathPosition( i + 1 ) )
+		{
+			const Real dx = next->x - p->x;
+			const Real dy = next->y - p->y;
+			extra = (Real)sqrt( dx * dx + dy * dy );
+			if ( ai->friend_getGoalPathPosition( i + 2 ) )
+				extra += 80.0f;
+		}
+		ai->setPathExtraDistance( extra );
+		ai->friend_setCurrentGoalPathIndex( i );
+		machine->setGoalPosition( p );
+		return startMove( this );
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3StartPathMoveState::~RA3StartPathMoveState() { }
+
+/// 84 UnitAIEndPathMoveState (8026D0's; enter 7EEA70, fsm_child.c 5161-5168, E1; update 7EF2A0): the next point (+128
+/// one on); success (back to 83). With the machine's virtual +76 AI+384 is set to 0 (not known), with its +80 746B00 is
+/// called (not known; ours: the exit production path's machine (813670), and Generals' stand-in at each point, the
+/// obstacle it ignored (the factory) no longer ignored)
+class RA3EndPathMoveState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EndPathMoveState, "RA3EndPathMoveState" )
+public:
+	RA3EndPathMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		SageChildMachine *machine = childOf( this );
+		machine->setCursor( machine->getCursor() + 1 );
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) )
+			ai->ignoreObstacleID( INVALID_ID );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3EndPathMoveState::~RA3EndPathMoveState() { }
+
+/// 83 UnitAIStartWaypointPathMoveState (802830's; enter 820F20, fsm_child.c 3717-3810, E1; update 7EF2A0): the machine's
+/// waypoint (+128); none: failure (to 9998). As a team (the machine's virtual +80) the team's current waypoint (the
+/// object's +1044, +48) instead when it has one; the way on (AI392): to one of its links (7EEBC0: at random, see
+/// randomLink), +80 when that one has links too; the goal the waypoint plus the machine's offset (+136 / +140), no
+/// angle; then 83's own (820DB0). Gaps: 805040 (the offset turned when the object's +1112 is set: not known), the goal's
+/// cell check and the search round it (Cell_atOrAlt / 735590)
+class RA3StartWaypointPathMoveState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StartWaypointPathMoveState, "RA3StartWaypointPathMoveState" )
+public:
+	RA3StartWaypointPathMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		SageChildMachine *machine = childOf( this );
+		const Waypoint *way = cursorWaypoint( machine );
+		if ( ai == nullptr || way == nullptr )
+			return STATE_FAILURE;
+		if ( ( machine->getFlags() & SageChildMachine::CHILD_AS_TEAM ) && obj->getTeam() )
+		{
+			const Waypoint *teamWay = obj->getTeam()->getCurrentWaypoint();
+			if ( teamWay && teamWay != way )
+			{
+				way = teamWay;
+				machine->setCursor( (Int)way->getID() );
+			}
+		}
+		Coord3D goal = *way->getLocation();
+		Real extra = 0.0f;
+		if ( way->getNumLinks() > 0 )
+		{
+			if ( const Waypoint *next = randomLink( way ) )
+			{
+				const Real dx = next->getLocation()->x - goal.x;
+				const Real dy = next->getLocation()->y - goal.y;
+				extra = (Real)sqrt( dx * dx + dy * dy );
+				if ( next->getNumLinks() > 0 )
+					extra += 80.0f;
+			}
+		}
+		goal.x += machine->getOffset().x;
+		goal.y += machine->getOffset().y;
+		ai->setPathExtraDistance( extra );
+		machine->setGoalPosition( &goal );
+		return startMove( this );
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3StartWaypointPathMoveState::~RA3StartWaypointPathMoveState() { }
+
+/// 84 UnitAIEndWaypointPathMoveState (802830's; enter 7F5740, fsm_child.c 5010-5039, E1; update 7EF2A0): the next
+/// waypoint, one of the links at random (randomLink); as a team it is the team's current waypoint too; with one:
+/// failure (back to 83: the row's failure), else the AI's completed waypoint (70D230: AI+328) and success (9998)
+class RA3EndWaypointPathMoveState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EndWaypointPathMoveState, "RA3EndWaypointPathMoveState" )
+public:
+	RA3EndWaypointPathMoveState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		SageChildMachine *machine = childOf( this );
+		const Waypoint *way = cursorWaypoint( machine );
+		const Waypoint *next = randomLink( way );
+		machine->setCursor( next ? (Int)next->getID() : -1 );
+		if ( ( machine->getFlags() & SageChildMachine::CHILD_AS_TEAM ) && obj->getTeam() )
+			obj->getTeam()->setCurrentWaypoint( next );
+		if ( next )
+			return STATE_FAILURE;
+		if ( AIUpdateInterface *ai = obj->getAI() )
+			ai->setCompletedWaypoint( way );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3EndWaypointPathMoveState::~RA3EndWaypointPathMoveState() { }
+
+/// 85 UnitAICreatePathExactState (802830's Exact rows; enter 7F5250, E1; update 8805C0): the AI's path through the
+/// waypoints from the machine's (+128) with its offset (Path_bind332: AIUpdateInterface::setPathFromWaypoint); no
+/// waypoint: failure; success
+class RA3CreatePathExactState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CreatePathExactState, "RA3CreatePathExactState" )
+public:
+	RA3CreatePathExactState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		SageChildMachine *machine = childOf( this );
+		const Waypoint *way = cursorWaypoint( machine );
+		if ( ai == nullptr || way == nullptr )
+			return STATE_FAILURE;
+		ai->setPathFromWaypoint( way, &machine->getOffset() );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3CreatePathExactState::~RA3CreatePathExactState() { }
+
+/// 7F5C30 (6's cleanup, and 7's after its own): the AI's goal-path index (AI+484) -1, AI392 and AI+384 0, the object's
+/// status 149 (IS_MOVING_TO_RALLY_POINT) cleared. Ours also: the path dropped (802FD0, 86's cleanup, drops it in the
+/// original; ours keeps it, see 86) and the locomotor's precise height off (Generals' AIFollowPathState). Gaps: AI+384,
+/// status 149 (not ours)
+void leavePath( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr )
+		return;
+	ai->friend_setCurrentGoalPathIndex( -1 );
+	ai->setPathExtraDistance( 0 );
+	ai->destroyPath();
+	if ( ai->getCurLocomotor() )
+		ai->getCurLocomotor()->setUsePreciseZPos( false );
+}
+
+/// 6 UnitAIFollowPathState (mode 7; enter 7F5BF0, fsm_child.c 1232-1245, update 7F49B0, cleanup 7F5C30, 1394-1417, E1;
+/// success and failure 0) and 7 AIFollowExitProductionPathState (enter 802610, 1454-1478, cleanup 802690, 1830-1839,
+/// E1). 6 builds 8026D0 (the factory 802800), gives it the root's path (614BA0) and starts it, its point the first;
+/// its cleanup: the child gone, then leavePath. 7 first sets the object's status 93 (IS_LEAVING_FACTORY) and AI+1084
+/// (ours: setCanPathThroughUnits, Generals' too), keeps the locomotor set and takes set 17 (7A9750), then as 6 (8026D0
+/// from the factory 813670: its virtual +80 true, ours CHILD_EXIT_PRODUCTION); its cleanup: 746B00 (not known; ours, as
+/// in 84: the obstacle ignored no longer), the locomotor set back, then 7F5C30; ours also AI+1084 back off (Generals').
+/// Gaps: UnitAIFollowPath_Process (7F5BF0, not exported), status 93, the locomotor sets (17: which of ours not known)
+class RA3UnitFollowPathState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitFollowPathState, "RA3UnitFollowPathState" )
+public:
+	RA3UnitFollowPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai && exitProduction() )
+			ai->setCanPathThroughUnits( TRUE );
+		return enterChild();
+	}
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai && exitProduction() )
+		{
+			ai->ignoreObstacleID( INVALID_ID );
+			ai->setCanPathThroughUnits( FALSE );
+		}
+		leavePath( getMachineOwner() );
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		SageState::prepareChild( child );
+		child->setCursor( 0 );
+		child->setFlags( exitProduction() ? SageChildMachine::CHILD_EXIT_PRODUCTION : 0 );
+	}
+private:
+	Bool exitProduction() const { return getDef().id == ra3Of( AI_FOLLOW_EXITPRODUCTION_PATH ); }
+};
+RA3UnitFollowPathState::~RA3UnitFollowPathState() { }
+
+/// 2 UnitAIFollowWaypointPathAsTeamState, 3 UnitAIFollowWaypointPathState (mode 7; enter 7F5F10 / 7F5E30: not exported;
+/// update 7F49B0; cleanup not in the exports) with 802830 (its a4 = 0 rows), and 4 / 5
+/// UnitAIFollowWaypointPathExactState (enter 7F5F50, round 18 mover.c, E1: 3's enter (7F5E30), then with a child the
+/// child's virtual +76(1), no locomotor: failure, AI+1084 1, Loc64 |= 2) with 802830's Exact rows (a4 != 0). Stand-ins
+/// for the enters not exported: the machine's waypoint (+128) the root's goal waypoint; as a team (2, 4: the machine's
+/// virtual +80) the offset (+136 / +140) from the group's centre and the team's current waypoint that one (or, with
+/// none given, the team's), as Generals' AIFollowWaypointPathState; Exact: AI+1084 is setCanPathThroughUnits, Loc64 2
+/// taken as Generals' setAllowInvalidPosition. Cleanup (stand-in): AI392 0, the path dropped, the locomotor's precise
+/// height and ultra accuracy off (Generals'); Exact: AI+1084 off, invalid positions no longer allowed
+class RA3UnitFollowWaypointPathState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitFollowWaypointPathState, "RA3UnitFollowWaypointPathState" )
+public:
+	RA3UnitFollowWaypointPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ),
+		m_wayID( -1 ) { m_offset.x = m_offset.y = 0.0f; }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		if ( ai == nullptr )
+			return STATE_FAILURE;
+		const Waypoint *way = static_cast<AIStateMachine *>( getMachine() )->getGoalWaypoint();
+		m_offset.x = m_offset.y = 0.0f;
+		if ( asTeam() )
+		{
+			if ( AIGroup *group = ai->getGroup() )
+			{
+				Coord3D center;
+				group->getCenter( &center );
+				m_offset.x = obj->getPosition()->x - center.x;
+				m_offset.y = obj->getPosition()->y - center.y;
+			}
+			if ( obj->getTeam() )
+			{
+				if ( way )
+					obj->getTeam()->setCurrentWaypoint( way );
+				else
+					way = obj->getTeam()->getCurrentWaypoint();
+			}
+		}
+		if ( way == nullptr )
+			return STATE_FAILURE;
+		m_wayID = (Int)way->getID();
+		if ( exact() )
+		{
+			if ( ai->getCurLocomotor() == nullptr )
+				return STATE_FAILURE;
+			ai->setCanPathThroughUnits( TRUE );
+			ai->getCurLocomotor()->setAllowInvalidPosition( TRUE );
+		}
+		return enterChild();
+	}
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai == nullptr )
+			return;
+		ai->setPathExtraDistance( 0 );
+		ai->destroyPath();
+		if ( Locomotor *loco = ai->getCurLocomotor() )
+		{
+			loco->setUsePreciseZPos( false );
+			loco->setUltraAccurate( false );
+			if ( exact() )
+				loco->setAllowInvalidPosition( false );
+		}
+		if ( exact() )
+			ai->setCanPathThroughUnits( FALSE );
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		SageState::prepareChild( child );
+		child->setCursor( m_wayID );
+		child->setOffset( m_offset );
+		child->setFlags( ( asTeam() ? SageChildMachine::CHILD_AS_TEAM : 0 ) | ( exact() ? SageChildMachine::CHILD_EXACT : 0 ) );
+	}
+private:
+	Bool asTeam() const
+	{
+		return getDef().id == ra3Of( AI_FOLLOW_WAYPOINT_PATH_AS_TEAM ) || getDef().id == ra3Of( AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT );
+	}
+	Bool exact() const
+	{
+		return getDef().id == ra3Of( AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT ) || getDef().id == ra3Of( AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT );
+	}
+	Int m_wayID;				///< (only for prepareChild)
+	Coord2D m_offset;
+};
+RA3UnitFollowWaypointPathState::~RA3UnitFollowWaypointPathState() { }
+
+State *makeStartPathMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3StartPathMoveState)( machine, def ); }
+State *makeEndPathMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3EndPathMoveState)( machine, def ); }
+State *makeStartWaypointPathMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3StartWaypointPathMoveState)( machine, def ); }
+State *makeEndWaypointPathMove( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3EndWaypointPathMoveState)( machine, def ); }
+State *makeCreatePathExact( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3CreatePathExactState)( machine, def ); }
+State *makeFollowPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitFollowPathState)( machine, def ); }
+State *makeFollowWaypointPath( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitFollowWaypointPathState)( machine, def ); }
+
+/// 8026D0's and 802830's 86: 7FDA00 -> 83 (C4FBC8 / C4FC38)
+const SageFsm::CondDef PATH_MOVE_CONDS[] = { { &noPath, 83, 0, "no path" } };
+
+/// 8026D0 FollowPathStateMachine (state_defs_r18.tsv, the original's order: 83 the default). 85's param 1: the
+/// destination adjusted only at the path's last point (see RA3CreatePathState)
+const SageFsm::StateDef FOLLOW_PATH_ROWS[] =
+{
+	{ 83, "UnitAIStartPathMoveState", &makeStartPathMove,    0, 85, EXIT_MACHINE_WITH_SUCCESS, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAICreatePathState",    &makeCreatePath,       1, 86, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",    &makeMoveToGoalOnPath, 0, 84, EXIT_MACHINE_WITH_FAILURE, PATH_MOVE_CONDS, 1, nullptr, 0 },
+	{ 84, "UnitAIEndPathMoveState",   &makeEndPathMove,      0, 83, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef FOLLOW_PATH_MACHINE =
+{
+	"FollowPathStateMachine", 0x8026D0, FOLLOW_PATH_ROWS, (UnsignedShort)( sizeof(FOLLOW_PATH_ROWS) / sizeof(FOLLOW_PATH_ROWS[0]) )
+};
+
+/// 802830 FollowWaypointPathStateMachine (state_defs_r18.tsv, its a4 = 0 rows, the original's order: 83 the default)
+const SageFsm::StateDef FOLLOW_WAYPOINT_PATH_ROWS[] =
+{
+	{ 83, "UnitAIStartWaypointPathMoveState", &makeStartWaypointPathMove, 0, 85, EXIT_MACHINE_WITH_SUCCESS, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAICreatePathState",            &makeCreatePath,            1, 86, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",            &makeMoveToGoalOnPath,      0, 84, EXIT_MACHINE_WITH_FAILURE, PATH_MOVE_CONDS, 1, nullptr, 0 },
+	{ 84, "UnitAIEndWaypointPathMoveState",   &makeEndWaypointPathMove,   0, EXIT_MACHINE_WITH_SUCCESS, 83, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_MACHINE =
+{
+	"FollowWaypointPathStateMachine", 0x802830, FOLLOW_WAYPOINT_PATH_ROWS,
+	(UnsignedShort)( sizeof(FOLLOW_WAYPOINT_PATH_ROWS) / sizeof(FOLLOW_WAYPOINT_PATH_ROWS[0]) )
+};
+
+/// 802830's Exact rows (a4 != 0, fsm_child.c 36-75: 83, 85 CreatePathExact, 86, then it returns: no 84, 86's success
+/// names a state the machine does not have; what 609B20 does with it is not known (round 18 open): ours the end, 9998;
+/// 86's condition taken as the other rows' 7FDA00 -> 83)
+const SageFsm::StateDef FOLLOW_WAYPOINT_PATH_EXACT_ROWS[] =
+{
+	{ 83, "UnitAIStartWaypointPathMoveState", &makeStartWaypointPathMove, 0, 85, EXIT_MACHINE_WITH_SUCCESS, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAICreatePathExactState",       &makeCreatePathExact,       0, 86, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",            &makeMoveToGoalOnPath,      0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, PATH_MOVE_CONDS, 1, nullptr, 0 },
+};
+const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_EXACT_MACHINE =
+{
+	"FollowWaypointPathStateMachine (Exact)", 0x802830, FOLLOW_WAYPOINT_PATH_EXACT_ROWS,
+	(UnsignedShort)( sizeof(FOLLOW_WAYPOINT_PATH_EXACT_ROWS) / sizeof(FOLLOW_WAYPOINT_PATH_EXACT_ROWS[0]) )
 };
 
 /// (7F23C0) the object's stance is this one (AIUpdateInterface::RA3Stance: the argument). (F1) Only once that stance's
@@ -968,9 +1431,22 @@ const SageFsm::StateDef ROOT_ROWS[] =
 	NATIVE( AI_BUSY, "UnitAIBusyState", &makeBusy, nullptr, 0, SageFsm::SF_BUSY ),
 };
 
-/// (F2) mode 7's row 1: UnitAIMoveToGoalState native with its child 803CB0 (its success and failure the original's, 0 and 0)
-const SageFsm::StateDef MOVE_TO_GOAL_ROOT_ROW =
-	NATIVE_CHILD( AI_MOVE_TO, "UnitAIMoveToGoalState", &makeMoveToGoal, &MOVE_TO_GOAL_MACHINE );
+/// (F2) mode 7's native move rows (their success and failure the original's, 0 and 0): 1 UnitAIMoveToGoalState with its
+/// child 803CB0; (part 2) 6 / 7 with 8026D0, 2 / 3 with 802830, 4 / 5 with 802830's Exact rows
+const SageFsm::StateDef MODE7_ROWS[] =
+{
+	NATIVE_CHILD( AI_MOVE_TO, "UnitAIMoveToGoalState", &makeMoveToGoal, &MOVE_TO_GOAL_MACHINE ),
+	NATIVE_CHILD( AI_FOLLOW_PATH, "UnitAIFollowPathState", &makeFollowPath, &FOLLOW_PATH_MACHINE ),
+	NATIVE_CHILD( AI_FOLLOW_EXITPRODUCTION_PATH, "AIFollowExitProductionPathState", &makeFollowPath, &FOLLOW_PATH_MACHINE ),
+	NATIVE_CHILD( AI_FOLLOW_WAYPOINT_PATH_AS_TEAM, "UnitAIFollowWaypointPathAsTeamState", &makeFollowWaypointPath,
+		&FOLLOW_WAYPOINT_PATH_MACHINE ),
+	NATIVE_CHILD( AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS, "UnitAIFollowWaypointPathState", &makeFollowWaypointPath,
+		&FOLLOW_WAYPOINT_PATH_MACHINE ),
+	NATIVE_CHILD( AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT, "UnitAIFollowWaypointPathExactState", &makeFollowWaypointPath,
+		&FOLLOW_WAYPOINT_PATH_EXACT_MACHINE ),
+	NATIVE_CHILD( AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT, "UnitAIFollowWaypointPathExactState", &makeFollowWaypointPath,
+		&FOLLOW_WAYPOINT_PATH_EXACT_MACHINE ),
+};
 #undef NEUTRAL
 #undef NATIVE_CHILD
 #undef NATIVE
@@ -982,27 +1458,40 @@ const SageFsm::MachineDef ROOT =
 
 const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) );
 
-/// (F2) mode 7 (UnitAIStateMachine, 810BD0): ROOT's rows with 1 native (MOVE_TO_GOAL_ROOT_ROW; filled when the table is
-/// registered, buildUnitRoot). The other modes keep 1 neutral: the original's 1 there is another class (mode 0
+/// (F2) mode 7 (UnitAIStateMachine, 810BD0): ROOT's rows with MODE7_ROWS native (filled when the table is registered,
+/// buildUnitRoot). The other modes keep 1 neutral: the original's 1 there is another class (mode 0
 /// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
-/// 812610) or, in 3 (Horde) and the miners' 9 / 10, this same 803CB0 (F2 part 2)
+/// 812610). (F2 part 2) Mode 3 (Horde) has these rows too; the miners' 9 / 10 only 1 (MINER_ROOT)
 SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
 const SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
+
+/// (F2 part 2) the miners' modes 9 / 10 (OreMinerStateMachine 80FD40, OreMinerOffensiveStateMachine 810170): their 1 is
+/// UnitAIMoveToGoalState with 803CB0 too (their 7 goes to 999997, 9's 33 is a MoveToGoal: not the same rows, neutral).
+/// No effect yet: the miners' AI is not built from this table (SITE_SUPPLY_TRUCK, F11)
+SageFsm::StateDef s_minerRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
+const SageFsm::MachineDef MINER_ROOT = { "RA3MinerRoot", 0, s_minerRootRows, ROOT_COUNT };
 
 void buildUnitRoot()
 {
 	for ( UnsignedShort i = 0; i < ROOT_COUNT; ++i )
-		s_unitRootRows[i] = ROOT_ROWS[i].id == MOVE_TO_GOAL_ROOT_ROW.id ? MOVE_TO_GOAL_ROOT_ROW : ROOT_ROWS[i];
+	{
+		s_unitRootRows[i] = ROOT_ROWS[i];
+		for ( const SageFsm::StateDef &row : MODE7_ROWS )
+			if ( row.id == ROOT_ROWS[i].id )
+				s_unitRootRows[i] = row;
+		s_minerRootRows[i] = ROOT_ROWS[i].id == MODE7_ROWS[0].id ? MODE7_ROWS[0] : ROOT_ROWS[i];
+	}
 }
 
 const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
 	SageFsm::VARIANT_ANY,								// Red Alert 3 and Uprising
-	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native; M3: MoveOutOfTheWay native; F2: MoveToGoal native in mode 7)",
+	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native; M3: MoveOutOfTheWay native; F2: MoveToGoal, the paths native in mode 7)",
 	{
-		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &UNIT_ROOT,
-		&ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
+		// (F2 part 2) 3 HordeAIStateMachine is built over 7's 810BD0 (80F5F0): the same move rows
+		&ROOT, &ROOT, &ROOT, &UNIT_ROOT, &ROOT, &ROOT, &ROOT, &UNIT_ROOT,
+		&ROOT, &MINER_ROOT, &MINER_ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
 	},
 	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
 	1u << SageFsm::SITE_UNIT,						// (jets: F10; miners: F11)

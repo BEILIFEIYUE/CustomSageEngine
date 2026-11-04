@@ -72,6 +72,13 @@
 { "RA3CreatePathState", 256, 32 },
 { "RA3MoveToGoalOnPathState", 256, 32 },
 { "RA3RotateToAngleState", 256, 32 },
+{ "RA3UnitFollowPathState", 256, 32 },	// OpenCNC (rules 4, F2 part 2): 6 / 7, 2-5 and their children's states (RA3FsmTable.cpp)
+{ "RA3UnitFollowWaypointPathState", 256, 32 },
+{ "RA3StartPathMoveState", 256, 32 },
+{ "RA3EndPathMoveState", 256, 32 },
+{ "RA3StartWaypointPathMoveState", 256, 32 },
+{ "RA3EndWaypointPathMoveState", 256, 32 },
+{ "RA3CreatePathExactState", 64, 32 },
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

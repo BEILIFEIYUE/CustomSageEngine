@@ -805,6 +805,9 @@ SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *de
 	StateMachine( owner, def ? def->name : "SageChildMachine" )
 {
 	m_def = def;
+	m_cursor = 0;
+	m_offset.x = m_offset.y = 0.0f;
+	m_flags = 0;
 	if ( def == nullptr )
 		return;
 	m_states.reserve( def->count );
@@ -841,13 +844,21 @@ void SageChildMachine::crc( Xfer *xfer )
 /** Xfer Method
 	* Version Info
 	* 1: Initial version
+	* 2: (F2 part 2) the cursor, the offset and the flags
 	*/
 void SageChildMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	StateMachine::xfer( xfer );
+	if ( version >= 2 )
+	{
+		xfer->xferInt( &m_cursor );
+		xfer->xferReal( &m_offset.x );
+		xfer->xferReal( &m_offset.y );
+		xfer->xferUnsignedInt( &m_flags );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
