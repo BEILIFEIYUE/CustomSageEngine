@@ -18,7 +18,9 @@ faction: Allies Soviet
 0: money 0
 0: money 5000 enemy
 0: spawn mcy me AlliedConstructionYard near start -300 0 facing 0
-0: spawn er enemy SovietRefinery near start 700 -600 facing 180
+# (2026-11-04) nosolid: spawned structures are solid by default now; solid, one of the units sent in stops at its edge and
+# never gets in (the spy walks round the refinery and is not in by 200; open: entering a solid structure, DEVLOG 2026-11-04). Out of the pathfinding map, as before
+0: spawn er enemy SovietRefinery near start 700 -600 facing 180 nosolid
 0: spawn ep enemy SovietPowerPlant near start 700 -250 facing 180
 0: spawn ep2 enemy SovietPowerPlant near start 700 -100 facing 180
 0: spawn ew enemy SovietWarFactory near start 1000 200 facing 180

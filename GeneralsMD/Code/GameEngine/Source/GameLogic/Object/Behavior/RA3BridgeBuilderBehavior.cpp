@@ -153,9 +153,13 @@ Bool bridgeSwitchOn(const char *name)
 	return v != nullptr && v[0] == '1';
 }
 
-/// GGC_RA3_BRIDGE_NSEG=nearest|floor|ceil: how the centre pieces' count is rounded (the original's 6E1520 is not in the
-/// export: round 19); nearest by default
-enum SegmentRounding { SEG_ROUND_NEAREST, SEG_ROUND_FLOOR, SEG_ROUND_CEIL };
+/// GGC_RA3_BRIDGE_NSEG=orig|nearest|floor|ceil: how the centre pieces are counted. orig, the default (2026-11-04): the
+/// original's 6E1520 (IDA round 19 reader B, E1; claude_docs/test13_ids.md, the ObjectIDs of four maps' bridges, E3):
+/// R = D - 2 E (D two-dimensional, after buildParts' 1.95 E for an end nearer than 1.9 E, 74B7B0); none if R < 0, else
+/// one piece at a time (A, B, A... with CenterPieceB and its length) taking its length off R until R < 0: the first n whose
+/// sum passes D - 2 E, floor(R / L) + 1 with LA = LB.
+/// nearest / floor / ceil: (D - 2 E) / ((LA + LB) / 2) rounded so, as before (nearest was the default)
+enum SegmentRounding { SEG_ROUND_NEAREST, SEG_ROUND_FLOOR, SEG_ROUND_CEIL, SEG_ROUND_ORIG };
 
 SegmentRounding segmentRounding()
 {
@@ -166,14 +170,16 @@ SegmentRounding segmentRounding()
 			return SEG_ROUND_FLOOR;
 		if (v != nullptr && strcmp(v, "ceil") == 0)
 			return SEG_ROUND_CEIL;
-		if (v != nullptr && strcmp(v, "nearest") != 0)
-			fprintf(stderr, "[ra3bridge] GGC_RA3_BRIDGE_NSEG=%s: not nearest, floor or ceil: nearest\n", v);
-		return SEG_ROUND_NEAREST;
+		if (v != nullptr && strcmp(v, "nearest") == 0)
+			return SEG_ROUND_NEAREST;
+		if (v != nullptr && strcmp(v, "orig") != 0)
+			fprintf(stderr, "[ra3bridge] GGC_RA3_BRIDGE_NSEG=%s: not orig, nearest, floor or ceil: orig\n", v);
+		return SEG_ROUND_ORIG;
 	}();
 	return rounding;
 }
 
-const char *const SEG_ROUNDING_NAMES[] = { "nearest", "floor", "ceil" };
+const char *const SEG_ROUNDING_NAMES[] = { "nearest", "floor", "ceil", "orig" };
 
 /// more centre pieces than this: bad data (the longest official bridge has about a dozen)
 const Int MAX_CENTRE_PIECES = 200;
@@ -202,6 +208,7 @@ Bool RA3BridgeBuilderBehavior::buildsAfterMapObjects()
 void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 {
 	static const Bool shellAngleOld = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLANGLE_OLD");
+	static const Bool shellAngleLine = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLANGLE_LINE");
 	static const Bool doubleOff = bridgeSwitchOn("GGC_RA3_BRIDGE_DOUBLE_OFF");
 	const UnsignedInt firstID = (UnsignedInt)TheGameLogic->getObjectIDCounter();
 	Int bridges = 0;
@@ -234,8 +241,11 @@ void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 		RA3BridgeBuilderBehavior *builder = of(shell);
 		if (builder == nullptr)
 			continue;
-		// its orientation: the line's (the original's is not read yet; GGC_RA3_BRIDGE_SHELLANGLE_OLD=1: the map's angle)
-		shell->setOrientation(shellAngleOld ? normalizeAngle(m->getAngle()) : DetMath::atan2f(to.y - from.y, to.x - from.x));
+		// its orientation: 0, as the original's (IDA round 19 reader B, E1; 2026-11-04). GGC_RA3_BRIDGE_SHELLANGLE_LINE=1:
+		// the line's (the default before); GGC_RA3_BRIDGE_SHELLANGLE_OLD=1: the map's angle. The parts and the bridge's
+		// layer go by the line (m_dir), whatever the shell's angle
+		shell->setOrientation(shellAngleOld ? normalizeAngle(m->getAngle()) :
+							  shellAngleLine ? DetMath::atan2f(to.y - from.y, to.x - from.x) : 0.0f);
 		shell->setPosition(&from);
 		builder->buildParts(to, team, afterMapObjects);
 		// (commit 3) its layer in the old pathfinder (before the pathfinder's newMap: newMap classifies it; after it:
@@ -266,6 +276,7 @@ void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool afterMapObjects)
 {
 	static const Bool doubleOff = bridgeSwitchOn("GGC_RA3_BRIDGE_DOUBLE_OFF");
+	static const Bool realCopy = bridgeSwitchOn("GGC_RA3_BRIDGE_REALCOPY") && !doubleOff;
 	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
 	const Coord3D from = *getObject()->getPosition();
 	m_end = end;
@@ -283,7 +294,11 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 	m_parts.assign(count, INVALID_ID);
 	for (Int i = 0; i < count; ++i)
 	{
-		if (i < 4)
+		// 792110 makes each of parts 0-3 twice and keeps the second (IDA round 19 reader B 19.5.2.4, E1): the first is a
+		// real object (the shell's team, at the origin, angle 0, in the object list, never deleted; it also draws a logic
+		// random number, which ours do not). Ours takes its ID only; GGC_RA3_BRIDGE_REALCOPY=1 makes it (at the origin,
+		// never deleted); GGC_RA3_BRIDGE_DOUBLE_OFF=1: neither
+		if (i < 4 && !realCopy)
 			m_burnt[i] = doubleOff ? INVALID_ID : TheGameLogic->allocateObjectID();
 		Bool turned = FALSE;
 		const AsciiString &name = partTemplateName(i, &turned);
@@ -293,6 +308,11 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 			fprintf(stderr, "[ra3bridge] %s part %d: no template \"%s\": not built\n", getObject()->getTemplate()->getName().str(),
 					(int)i, name.str());
 			continue;
+		}
+		if (i < 4 && realCopy)
+		{
+			Object *copy = TheThingFactory->newObject(t, team);
+			m_burnt[i] = copy != nullptr ? copy->getID() : INVALID_ID;
 		}
 		Object *part = TheThingFactory->newObject(t, team);
 		if (part == nullptr)
@@ -328,20 +348,42 @@ void RA3BridgeBuilderBehavior::layOut()
 	const Real la = d->m_centerPieceLen;
 	const Real lb = hasB && d->m_centerPieceBLen > 0.0f ? d->m_centerPieceBLen : la;
 	const Real mean = (la + lb) * 0.5f;
-	const Real x = mean > 0.0f ? (len - 2.0f * d->m_endCapLen) / mean : 0.0f;
-	Int n;
-	switch (segmentRounding())
+	if (segmentRounding() == SEG_ROUND_ORIG)
 	{
-		case SEG_ROUND_FLOOR: n = (Int)floorf(x); break;
-		case SEG_ROUND_CEIL: n = (Int)ceilf(x); break;
-		default: n = (Int)floorf(x + 0.5f); break;
+		// 6E1520: R = D - 2 E; a piece (A, then B, A... with CenterPieceB) while R stays >= 0 after the one before
+		Real r = len - 2.0f * d->m_endCapLen;
+		Int count[2] = { 0, 0 };
+		Int k = 0;
+		if (r >= 0.0f && la > 0.0f && lb > 0.0f)
+		{
+			do
+			{
+				++count[k];
+				r -= k == 0 ? la : lb;
+				if (hasB && d->m_centerPieceBLen > 0.0f)	// (both, as 6E1520's data +0x1C and +0x20)
+					k ^= 1;
+			} while (r >= 0.0f && count[0] + count[1] < MAX_CENTRE_PIECES);
+		}
+		m_countA = count[0];
+		m_countB = count[1];
 	}
-	if (n < 0)
-		n = 0;
-	if (n > MAX_CENTRE_PIECES)
-		n = MAX_CENTRE_PIECES;
-	m_countA = hasB ? (n + 1) / 2 : n;
-	m_countB = n - m_countA;
+	else
+	{
+		const Real x = mean > 0.0f ? (len - 2.0f * d->m_endCapLen) / mean : 0.0f;
+		Int n;
+		switch (segmentRounding())
+		{
+			case SEG_ROUND_FLOOR: n = (Int)floorf(x); break;
+			case SEG_ROUND_CEIL: n = (Int)ceilf(x); break;
+			default: n = (Int)floorf(x + 0.5f); break;
+		}
+		if (n < 0)
+			n = 0;
+		if (n > MAX_CENTRE_PIECES)
+			n = MAX_CENTRE_PIECES;
+		m_countA = hasB ? (n + 1) / 2 : n;
+		m_countB = n - m_countA;
+	}
 	m_length = 2.0f * d->m_endCapLen + (Real)m_countA * la + (Real)m_countB * lb;
 	m_deckZ = from->z > m_end.z ? from->z : m_end.z;
 }

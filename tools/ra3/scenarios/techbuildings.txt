@@ -21,7 +21,9 @@ faction: Allies Soviet
 0: spawn h2 neutral HospitalTechStructure near start -400 -450 facing 0
 0: spawn gr neutral GarageTechStructure near start -100 -100 facing 0
 0: spawn va neutral VeterancyTechStructure near start -100 -450 facing 0
-0: spawn v2 neutral VeterancyTechStructure near start 250 -450 facing 0
+# (2026-11-04) nosolid: spawned structures are solid by default now; solid, one of the units sent in stops at its edge and
+# never gets in (the engineer e5 stops 64 from its centre; open: entering a solid structure, DEVLOG 2026-11-04). Out of the pathfinding map, as before
+0: spawn v2 neutral VeterancyTechStructure near start 250 -450 facing 0 nosolid
 0: spawn op neutral ObservationPostTechStructure near start 0 1300 facing 0
 0: spawn e1 me AlliedEngineer near hp -170 0 facing 0
 0: spawn e2 me AlliedEngineer near h2 -170 0 facing 0

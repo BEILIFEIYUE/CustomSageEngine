@@ -584,6 +584,89 @@ static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateNam
 	return obj;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-11-04): the map's start as the original's. The order: IDA round 19 reader B 19.5.2 (E1:
+	* 623E40 -> 6234A0 -> 616AF0, 83BF50, 616D60, 616E40); the counts: claude_docs/test13_ids.md (the construction yards'
+	* ObjectIDs on five maps, E3). The IDs go, one at a time, from the first free one:
+	* (1) the bridges, 9 + n each, in the map file's order (RA3BridgeBuilderBehavior::buildAll, 616AF0; n:
+	*     GGC_RA3_BRIDGE_NSEG);
+	* (2) the map's objects with KindOf WALK_ON_TOP_OF_WALL (616390 from 616AF0's end);
+	* (3) each player's PlayerSpellBook (83BF50 / 83B430: one per player whose template names one; not an observer). Ours
+	*     is made later, with his construction yard (placeNetworkBuildingsForPlayer, at his start), with the ID kept for it
+	*     here; one that cannot be made leaves its ID unused;
+	* (4) the rest of the map's objects (616390 from 616D60), in the file's order. 616390's rule: every one with a
+	*     template is an object but a road's points (flags 6), a BRIDGE, an OPTIMIZED_PROP (a prop) and an
+	*     OPTIMIZED_SOUND (the ambient sounds, Amb_*: a drawable without an object, which plays the sound as the object's
+	*     did) unless the map gives it a sound of its own (objectSoundAmbient, a string: read as the original's CB0728,
+	*     inferred); not done, rare: SHRUBBERY dropped by an option in some single-player games (v58), a map property's bit
+	*     (CB0898, key unknown), an object of an absent Player_ slot without NEVER_CULL_FOR_MP (none on test13's maps);
+	* (5) GameInfo[29]'s object (unknown; none on test13's maps): not done;
+	* (6) the construction yards, in the slots' order.
+	* Red Alert 3's rule set; GGC_RA3_MAPOBJ_OLD=1: as before (no IDs kept; the map's objects by the Generals branches) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3MapStartRule()
+{
+	static const Bool old = getenv("GGC_RA3_MAPOBJ_OLD") && getenv("GGC_RA3_MAPOBJ_OLD")[0] == '1';
+	return !old && OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3;
+}
+
+/// (3): the ID kept for each slot's player's spell book (INVALID_ID: none)
+static ObjectID s_ra3SpellBookID[MAX_SLOTS];
+/// the IDs at each step of the map's start (the "[ra3ids]" line)
+static UnsignedInt s_ra3IdStart = 0, s_ra3IdBridges = 0, s_ra3IdWalls = 0, s_ra3IdBooks = 0, s_ra3IdMapObjects = 0;
+
+/// a new map: nothing kept yet
+static void resetRA3MapStart()
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		s_ra3SpellBookID[i] = INVALID_ID;
+	s_ra3IdStart = s_ra3IdBridges = s_ra3IdWalls = s_ra3IdBooks = s_ra3IdMapObjects = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+}
+
+/// (3): one ID for each player (an occupied slot, not an observer's) whose template names a spell book we have, in the
+/// slots' order
+static void reserveRA3SpellBookIDs()
+{
+	s_ra3IdWalls = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+	if (TheGameInfo != nullptr && ra3MapStartRule())
+	{
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			GameSlot *slot = TheGameInfo->getSlot(i);
+			if (slot == nullptr || !slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
+				continue;
+			const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate(slot->getPlayerTemplate());
+			if (pt && pt->getRA3SpellBook().isNotEmpty() && TheThingFactory->findTemplate(pt->getRA3SpellBook(), FALSE))
+				s_ra3SpellBookID[i] = TheGameLogic->allocateObjectID();
+		}
+	}
+	s_ra3IdBooks = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+}
+
+/// (4): an OPTIMIZED_SOUND the map gives a sound of its own (objectSoundAmbient, a string that is not empty) is an object
+static Bool ra3SoundOfItsOwn(MapObject *pMapObj)
+{
+	Dict *d = pMapObj->getProperties();
+	if (d == nullptr || d->getType(TheKey_objectSoundAmbient) != Dict::DICT_ASCIISTRING)
+		return FALSE;
+	return d->getAsciiString(TheKey_objectSoundAmbient).isNotEmpty();
+}
+
+/// (4): an ambient sound (OPTIMIZED_SOUND): a drawable without an object at its place, with the map's settings for it
+/// (the sound plays from Drawable::onLevelStart, as an object's drawable's did); no ObjectID
+static Bool createRA3AmbientDrawable(const ThingTemplate *tt, MapObject *pMapObj)
+{
+	Drawable *draw = TheThingFactory->newDrawable(tt);
+	if (draw == nullptr)
+		return FALSE;
+	Coord3D pos = *pMapObj->getLocation();
+	pos.z += TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	draw->setOrientation(normalizeAngle(pMapObj->getAngle()));
+	draw->setPosition(&pos);
+	Object::updateDrawableValuesFromMapProperties(draw, pMapObj->getProperties());
+	return TRUE;
+}
+
 static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, Player *pPlayer, const PlayerTemplate *pTemplate)
 {
 	Int startPos = pSlot->getStartPos();
@@ -607,7 +690,19 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 	if (TheGlobalData->m_ra3Only && pTemplate->getRA3SpellBook().isNotEmpty()
 		&& TheThingFactory->findTemplate(pTemplate->getRA3SpellBook(), FALSE))
 	{
+		// (2026-11-04) with the ID kept for it at the map's start (reserveRA3SpellBookIDs)
+		const ObjectID kept = slotNum >= 0 && slotNum < MAX_SLOTS ? s_ra3SpellBookID[slotNum] : INVALID_ID;
+		const ObjectID next = TheGameLogic->getObjectIDCounter();
+		if (kept != INVALID_ID)
+			TheGameLogic->setObjectIDCounter(kept);
 		Object *book = placeObjectAtPosition(slotNum, pTemplate->getRA3SpellBook(), pos, pPlayer, pTemplate);
+		if (kept != INVALID_ID)
+		{
+			if ((UnsignedInt)TheGameLogic->getObjectIDCounter() != (UnsignedInt)kept + 1)
+				fprintf(stderr, "[ra3ids] player %d's spell book took IDs %u-%u, not just %u\n", (int)slotNum, (unsigned)kept,
+						(unsigned)TheGameLogic->getObjectIDCounter() - 1, (unsigned)kept);
+			TheGameLogic->setObjectIDCounter(next);
+		}
 		if (book)
 		{
 			book->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
@@ -627,6 +722,9 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 
 	if (!conYard)
 		return;
+	if (OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3)	// (2026-11-04) the map's start, (6)
+		fprintf(stderr, "[ra3ids] slot %d: construction yard %u (%s)\n", (int)slotNum, (unsigned)conYard->getID(),
+				conYard->getTemplate()->getName().str());
 
 	pPlayer->onStructureCreated(nullptr, conYard);
 	pPlayer->onStructureConstructionComplete(nullptr, conYard, FALSE);
@@ -1835,11 +1933,15 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	DEBUG_LOG(("%s", Buf));
 	#endif
 
+	// OpenCNC (Red Alert 3, 2026-11-04): the map's start's steps (above placeNetworkBuildingsForPlayer)
+	resetRA3MapStart();
+
 	// OpenCNC (Red Alert 3, bridges, commit 2): Red Alert 3's bridges from the map's bridge points (616AF0) with the rules'
 	// "bridge", before the ordinary map objects (GGC_RA3_BRIDGE_AFTER=1: after them, below); not when loading a save (the
 	// original's 6234A0 neither: the save has them)
 	if (!loadingSaveGame && RA3BridgeBuilderBehavior::buildsBridges() && !RA3BridgeBuilderBehavior::buildsAfterMapObjects())
 		RA3BridgeBuilderBehavior::buildAll(FALSE);
+	s_ra3IdBridges = (UnsignedInt)TheGameLogic->getObjectIDCounter();
 
 		// Special case, load any bridge map objects.
 	for (MapObject *pMapObj = MapObject::getFirstMapObject(); pMapObj; pMapObj = pMapObj->getNext())
@@ -1972,6 +2074,14 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	{
 		Int progressCount = LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS;
 		Int timer = timeGetTime();
+		// OpenCNC (Red Alert 3, 2026-11-04): with the original's rule the map's objects in two passes, as its 616390 is
+		// called twice: the WALK_ON_TOP_OF_WALL ones (2), the spell books' IDs (3), then the rest (4); one pass otherwise
+		const Bool ra3Rule = ra3MapStartRule();
+		Int ra3Sounds = 0, ra3SoundObjects = 0, ra3Props = 0, ra3PropsWereObjects = 0;	// (the "[ra3ids]" line)
+		for (Int ra3Pass = ra3Rule ? 0 : 1; ra3Pass < 2; ++ra3Pass)
+		{
+		if (ra3Pass == 1)
+			reserveRA3SpellBookIDs();
 		for (MapObject *pMapObj = MapObject::getFirstMapObject(); pMapObj; pMapObj = pMapObj->getNext())
 		{
 
@@ -1998,15 +2108,32 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			if (thingTemplate->isBridgeLike())
 				continue; // bridges have to be added earlier.
 
+			// OpenCNC (Red Alert 3, 2026-11-04): the original's rule (above placeNetworkBuildingsForPlayer, (2) and (4)):
+			// an object unless its KindOf has OPTIMIZED_PROP (a prop) or OPTIMIZED_SOUND (a drawable without an object,
+			// unless the map gives it a sound of its own); the branches below (trees, props, fluff, no trees) are not asked
+			if (ra3Rule && (ra3Pass == 0) != (thingTemplate->isKindOf(KINDOF_WALK_ON_TOP_OF_WALL) != 0))
+				continue;	// (the other pass's)
+			if (ra3Rule && thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_SOUND))
+			{
+				if (!ra3SoundOfItsOwn(pMapObj))
+				{
+					if (createRA3AmbientDrawable(thingTemplate, pMapObj))
+						++ra3Sounds;
+					continue;
+				}
+				++ra3SoundObjects;
+			}
+			const Bool ra3Object = ra3Rule && !thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_PROP);
+
 			// don't create trees and shrubs if this is one and we have that option off
-			if( thingTemplate->isKindOf( KINDOF_SHRUBBERY ) && !useTrees )
+			if( thingTemplate->isKindOf( KINDOF_SHRUBBERY ) && !useTrees && !ra3Object )
 				continue;
 
 			Coord3D pos = *pMapObj->getLocation();
 			pos.z += TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 			Real angle = normalizeAngle(pMapObj->getAngle());
 
-			if (thingTemplate->isKindOf(KINDOF_OPTIMIZED_TREE)) {
+			if (!ra3Object && thingTemplate->isKindOf(KINDOF_OPTIMIZED_TREE)) {
 				createOptimizedTree(thingTemplate, &pos, angle);
 				continue;
 			}
@@ -2020,8 +2147,17 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 					isFluff = true;
 				}
 			}
-			if (isProp || (isFluff && forceFluffToProp)) {
+			if (!ra3Object && (isProp || (isFluff && forceFluffToProp))) {
 				TheTerrainVisual->addProp(thingTemplate, &pos, angle);
+				if (ra3Rule)
+					++ra3Props;
+				continue;
+			}
+			// (Red Alert 3's rule) an OPTIMIZED_PROP the branches above would have made an object of: a prop
+			if (ra3Rule && !ra3Object) {
+				TheTerrainVisual->addProp(thingTemplate, &pos, angle);
+				++ra3Props;
+				++ra3PropsWereObjects;
 				continue;
 			}
 #endif
@@ -2076,7 +2212,17 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			}
 
 		}
+		}	// (2026-11-04) the passes
 
+		// (2026-11-04) Red Alert 3's rule set: the map's start, (1)-(4) (above placeNetworkBuildingsForPlayer)
+		s_ra3IdMapObjects = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+		if (OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3)
+			fprintf(stderr, "[ra3ids] %s: bridges %u-%u, wall objects %u-%u, spell books %u-%u, map objects %u-%u (%u); %d props "
+					"(%d of them OPTIMIZED_PROP the old branches made objects of), %d ambient sounds without an object, %d with "
+					"a sound of their own as objects\n", ra3Rule ? "the original's rule" : "GGC_RA3_MAPOBJ_OLD", s_ra3IdStart,
+					s_ra3IdBridges - 1u, s_ra3IdBridges, s_ra3IdWalls - 1u, s_ra3IdWalls, s_ra3IdBooks - 1u, s_ra3IdBooks,
+					s_ra3IdMapObjects - 1u, s_ra3IdMapObjects - s_ra3IdBooks, ra3Props, ra3PropsWereObjects, ra3Sounds,
+					ra3SoundObjects);
 	}
 
 	#ifdef DUMP_PERF_STATS

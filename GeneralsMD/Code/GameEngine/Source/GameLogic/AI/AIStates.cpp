@@ -3709,8 +3709,13 @@ StateReturnType AIMoveAndEvacuateState::update()
 			return ra3AttackFail(getMachineOwner(), __LINE__);
 		}
 
+		// OpenCNC (Red Alert 3, IDA round 18 C 18.9.2, E1: 830680): they are let out only when the move has succeeded
+		// (Generals: whenever it has ended). The evacuation itself (privateEvacuate) orders them out of the container and
+		// is done at once, as the original's 7EEB10. GGC_RA3_EVACUATE_OLD=1: as before
+		static const Bool s_evacuateOld = getenv("GGC_RA3_EVACUATE_OLD") && getenv("GGC_RA3_EVACUATE_OLD")[0] == '1';
 		AIUpdateInterface *ai = obj->getAI();
-		ai->aiEvacuate(FALSE, CMD_FROM_AI);
+		if (status == STATE_SUCCESS || !TheGlobalData->m_ra3Only || s_evacuateOld)
+			ai->aiEvacuate(FALSE, CMD_FROM_AI);
 		obj->getTeam()->setActive();
 	}
 

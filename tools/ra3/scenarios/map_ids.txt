@@ -1,0 +1,15 @@
+# Map: any; run it once per map (-ra3skirmish <map>), with no switches. (2026-11-04) The map's start's ObjectIDs as the
+# original's (claude_docs/test13_ids.md): one Allied player alone (slot 0), as in the original's test13 recordings (and
+# test3-8, 11, 12 on Cabana Republic). The first construction yard's ID is printed with the PASS of "expect cy#1 id > 0";
+# the engine's "[ra3ids]" lines give each step's IDs (IDA round 19 reader B 19.5.2: the bridges from 1, the map's
+# WALK_ON_TOP_OF_WALL objects, one spell book a player, the other map objects, the construction yards). The original's:
+#   map_mp_2_feasel5 (Snow Plow) 625, map_mp_2_feasel3 (Secret Shrine) 2280, map_mp_4_stewart_1 (Cold Showdown) 2882,
+#   map_mp_6_ssmith2 (Carville) 1372, map_mp_2_feasel1 (Cabana Republic) 976.
+# GGC_RA3_MAPOBJ_OLD=1 gives the IDs as before (the spell books with the construction yards; the map objects by the
+# Generals branches).
+timebase: 15
+faction: Allies
+players: 1
+1: group cy AlliedConstructionYard
+1: expect cy#1 id > 0
+2: quit

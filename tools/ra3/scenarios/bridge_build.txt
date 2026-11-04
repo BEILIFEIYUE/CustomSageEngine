@@ -1,11 +1,15 @@
-# Map: -ra3skirmish map_mp_2_feasel5. Run it with GGC_RULES_ON=bridge (rules 4); without it no bridge is built.
+# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1: none;
+# before: GGC_RULES_ON=bridge, rules 4).
 # (bridges, commit 2; claude_docs/bridge_design_draft.md, four 1) Red Alert 3's bridges built at the map's start: Snow
 # Plow (map_mp_2_feasel5), one Soviet player, GGC_RULES_ON=bridge. "report bridges" gives each bridge's shell and part
 # IDs, nA / nB, deck z, layer and quadrangle. Run it once per combination to find the one that gives the original's
 # ObjectIDs (test9: the map's objects 2-624, the construction yard 625; the Apocalypse force-fires at 19):
-#   GGC_RA3_BRIDGE_NSEG=nearest|floor|ceil (default nearest), GGC_RA3_BRIDGE_AFTER=1 (after the ordinary map objects),
-#   GGC_RA3_BRIDGE_DOUBLE_OFF=1 (no unused ID before parts 0-3).
-# Expected with the defaults (nearest): 4 bridges with 5 + 4 + 6 + 5 = 20 centre pieces, bridge 2's gatehouse 0 at
+#   GGC_RA3_BRIDGE_NSEG=orig|nearest|floor|ceil (default orig since 2026-11-04, before nearest), GGC_RA3_BRIDGE_AFTER=1
+#   (after the ordinary map objects), GGC_RA3_BRIDGE_DOUBLE_OFF=1 (no unused ID before parts 0-3).
+# (2026-11-04) With the defaults (orig, and the map's start as the original's: IDA round 19 reader B 19.5.2,
+# claude_docs/test13_ids.md): the bridges 1-57, the spell book 58, the map objects 59-624, the construction yard 625 (the
+# original's, test9.2 and test13), with 4 bridges of 5 + 5 + 6 + 5 = 21 centre pieces (nearest: 5 + 4 + 6 + 5 = 20, 56
+# IDs); 19 is the second of bridge 2's first pair (its gatehouse 0, the one kept). Bridge 2's gatehouse 0 at
 # (1711.7, 3131.2), its end cap at (1728.7, 3164.6), its first centre piece at (1768, 3243), its far gatehouse at
 # (1961.5, 3621.2), z 210.
 timebase: 15
@@ -13,10 +17,18 @@ faction: Soviet
 players: 1
 0: report bridges
 1: expect objects HV_Bridge_01 = 4
-1: expect objects HV_Bridge_01_Center+HV_Bridge_01_Center2 = 20
+1: expect objects HV_Bridge_01_Center+HV_Bridge_01_Center2 = 21
 1: expect objects HV_Bridge_01_GateHouse = 8
 1: name obj19 id 19
 1: report obj19
 1: group cy SovietConstructionYard
 1: expect cy#1 id = 625
+# (2026-11-04) the original's, by the user's in-game ID plugin (claude_docs/id19.md): bridge 2 is 15-28, the shell 15, the
+# gatehouses 17 and 19 (19 the far one, at 2006.9 3710.3 with n = 5), the end caps 21 and 23, the centre pieces 24-28; 16,
+# 18, 20 and 22 the first copies made and thrown away (7921E3 keeps the second)
+1: find sh2 HV_Bridge_01 at 1711.7 3131.2
+1: expect sh2 id = 15
+1: find gh19 HV_Bridge_01_GateHouse at 2006.9 3710.3
+1: expect gh19 id = 19
+1: expect gh19 distance at 2006.9 3710.3 < 5
 5: quit

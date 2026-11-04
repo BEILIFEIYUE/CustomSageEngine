@@ -128,7 +128,7 @@ static void parseKindOfFromINI(INI* ini, void* instance, void *store, const void
 
 /// OpenCNC (Red Alert 3, rules 4 M3): ThingTemplate::RA3KindOfExtra's names (Red Alert 3's KindOf names)
 static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE",
-	"PATH_THROUGH_EACH_OTHER", nullptr };
+	"PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP", "OPTIMIZED_SOUND", nullptr };
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =

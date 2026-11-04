@@ -3920,7 +3920,22 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		++upgradeNum;
 	} while (!valStr.isEmpty());
 
-	Drawable	*drawable = getDrawable();
+	updateDrawableValuesFromMapProperties( getDrawable(), properties );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (2026-11-04): the drawable's part of updateObjValuesFromMapProperties, as it was there (moved out unchanged),
+	* for a drawable without an object too (Red Alert 3's ambient sounds) */
+//-------------------------------------------------------------------------------------------------
+void Object::updateDrawableValuesFromMapProperties( Drawable *drawable, Dict *properties )
+{
+	Bool exists;
+
+	AsciiString valStr;
+	Bool valBool = false;
+	Int valInt = 0;
+	Real valReal = 0.0f;
+
   if ( drawable )
   {
     valInt = properties->getInt(TheKey_objectTime, &exists);

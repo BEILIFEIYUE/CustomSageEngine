@@ -449,10 +449,11 @@ void report(UnsignedInt frame)
 //   <frame>: lua <module>      (R7.5) Data/Lua/<module>.lua gives the player's steps by frame, in the interface's Lua
 //                              (see openScenarioModule)
 // Commands:
-//   spawn <unit> me|enemy|neutral|p<k> <GameObject or engine template> <where> [facing <degrees>] [onwater] [solid]
-//                                       (solid (M3 item 6): a structure goes into the pathfinding map, as one a dozer
-//                                       or a construction yard puts down does (BuildAssistant, RA3Construction);
-//                                       without it a spawned structure is only an object: units path through it)
+//   spawn <unit> me|enemy|neutral|p<k> <GameObject or engine template> <where> [facing <degrees>] [onwater] [nosolid]
+//                                       (M3 item 6, 2026-11-04 by default: a structure goes into the pathfinding map, as
+//                                       one a dozer or a construction yard puts down does (BuildAssistant,
+//                                       RA3Construction) and one on the map does; nosolid: it is only an object, units
+//                                       path through it (as before 2026-11-04); "solid" is still accepted)
 //   squad <name> me|enemy|neutral|p<k> <GameObject> <count> <where> [facing <degrees>] [spacing <d>]   (R7.8 (4): that
 //                                       many in rows around <where>, <d> apart (default 40): the group <name>,
 //                                       "<name>#<n>" each)
@@ -1981,13 +1982,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		Real angle = 0;
-		Bool onWater = FALSE, solid = FALSE;
+		Bool onWater = FALSE, solid = TRUE;
 		for (size_t k = i; k < w.size(); ++k)
 		{
 			if (w[k] == "facing" && k + 1 < w.size())
 				angle = (Real)atof(w[++k].c_str()) * PI / 180;
 			else if (w[k] == "solid")
 				solid = TRUE;
+			else if (w[k] == "nosolid")
+				solid = FALSE;
 			else if (w[k] == "onwater")
 				onWater = TRUE;   // (R11.2 (6)) at the sea's surface, as an OCL's USE_WATER_SURFACE puts it (a radiation field)
 		}
@@ -2005,8 +2008,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			o->setPosition(&at);
 		}
 		// (M3 item 6) "solid": into the pathfinding map (the grid, the navmesh's tiles, the steering's obstacles), as a
-		// building put down is; the terrain is not flattened (the scenarios' ground is flat). Not by default: the 128
-		// scenarios' baselines have their structures out of the map
+		// building put down is; the terrain is not flattened (the scenarios' ground is flat). By default since 2026-11-04
+		// (the baselines re-recorded); "nosolid": out of the map, as before
 		if (solid)
 			TheAI->pathfinder()->addObjectToPathfindMap(o);
 		g_scn.units[w[1]] = o->getID();

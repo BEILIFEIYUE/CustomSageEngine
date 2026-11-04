@@ -13,9 +13,11 @@
 0: find nw OreNode at 984 1477
 0: find ne OreNode at 1662 1456
 0: find nj OreNode at 5756 1477
-0: spawn rf me SovietRefinery at 1100 1720 facing 270
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270
-0: spawn jr enemy JapanRefinery at 5640 1720 facing 270
+# (2026-11-04) nosolid: spawned structures are solid by default now; solid, rules 2's grid pathfinder takes the miners
+# round each refinery to its dock and the trips come later (one fewer by 925): this scenario is about the amounts
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+0: spawn jr enemy JapanRefinery at 5640 1720 facing 270 nosolid
 0: money 0
 0: money 0 enemy
 0: expect nw ore = 120

@@ -179,6 +179,9 @@ public:
 	void friend_setPrevObject(Object* obj) { m_prev = obj; }
 
 	void updateObjValuesFromMapProperties(Dict* properties);			///< Brings in properties set in the editor.
+	/// OpenCNC (2026-11-04): the drawable's part of that (time of day, weather, the ambient sound), also for a drawable
+	/// without an object (Red Alert 3's ambient sounds, GameLogic::startNewGame)
+	static void updateDrawableValuesFromMapProperties(Drawable *drawable, Dict *properties);
 
 	// ids and binding
 	ObjectID getID() const { return m_id; }												///< this object's unique ID

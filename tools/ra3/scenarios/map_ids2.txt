@@ -1,0 +1,11 @@
+# Map: any (-ra3skirmish <map>), with no switches. (2026-11-04) map_ids.txt with two players: an Allied one in slot 0 and
+# a Soviet computer in slot 1. The bridges, a spell book each, the map's objects, then the construction yards in the
+# slots' order: one more than map_ids.txt's for the first, two more for the second (the original's test1 / test2 on
+# Cabana Republic, map_mp_2_feasel1, a human and a computer: 977 and 978). The engine's "[ra3ids]" lines give them.
+timebase: 15
+faction: Allies Soviet
+players: 2
+1: group cy AlliedConstructionYard
+1: expect cy#1 id > 0
+1: expect objects AlliedConstructionYard+SovietConstructionYard = 2
+2: quit

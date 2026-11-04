@@ -1,0 +1,22 @@
+# Map: -ra3skirmish map_mp_2_feasel3 (Secret Shrine), no switches. (2026-11-04) Repro for an open bug: in aitransport the
+# computer's conscript c5 goes by land towards bridge 7 (its points (3384.1, 2272.5) and (2900.4, 1788.1)) and bounces
+# between (2525, 1288) and (2711, 1972) without ever crossing (rules 2 and 3; GGC_RA3_BRIDGE_OFF=1 restores aitransport).
+# c: ordered from the first point to the second, then over bridge 7 to its far end: this PASSES (a lone ordered conscript
+# crosses). d: from the same point straight to the computer's target in aitransport, the Allied base (3407, 4314), as c5
+# was sent: FAILS in rules 3 (it stops for good at (2698.6, 2025.3), at bridge 7's west end, 2396 short: the navmesh has
+# no bridge layer, bridge item 7), passes in rules 2 (GGC_NEW_GAME_RULES=2). aitransport's c5 also fails in rules 2 (it
+# bounces there under the computer's orders). DEVLOG 2026-11-04, ~/p2tools/rr/HANDOFF.md.
+timebase: 15
+faction: Soviet
+players: 1
+0: report bridges
+0: spawn c me SovietAntiInfantryInfantry at 2525 1288 facing 70
+0: spawn d me SovietAntiInfantryInfantry at 2545 1288 facing 70
+5: d move at 3407 4314
+every 30: report c d
+5: c move at 2711 1972
+300: expect c distance at 2711 1972 < 30
+305: c move at 3384.1 2272.5
+900: expect c distance at 3384.1 2272.5 < 60
+2000: expect d distance at 3407 4314 < 100
+2005: quit

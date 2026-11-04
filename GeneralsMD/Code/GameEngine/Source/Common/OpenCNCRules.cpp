@@ -45,7 +45,8 @@ const Int s_since[OpenCNCRules::FEATURE_COUNT] =
 	RULES_OPENCNC_3,	// FEATURE_NEW_PATHFINDING (batch D, 2026-11-01: Red Alert 3's rule set, without the flow fields)
 	INT_MAX,	// FEATURE_NEW_PHYSICS
 	INT_MAX,	// FEATURE_RA3_STATE_MACHINE
-	RULES_OPENCNC_4,	// FEATURE_RA3_BRIDGES (in no game while RULES_OPENCNC_CURRENT is 3: GGC_RULES_ON=bridge)
+	RULES_RETAIL,	// FEATURE_RA3_BRIDGES (2026-11-04: in every Red Alert 3 game, whatever the rules version; startGame keeps
+					// it to that rule set; off: GGC_RULES_OFF=bridge or GGC_RA3_BRIDGE_OFF=1. Before: rules 4, GGC_RULES_ON=bridge)
 };
 
 const char *const s_names[OpenCNCRules::FEATURE_COUNT] = { "math", "path", "physics", "fsm", "bridge" };
@@ -187,6 +188,18 @@ void startGame(Int rulesVersion, Bool networkGame)
 		// (bridges) Red Alert 3's rule set alone, forced on or not (only its data has the bridges' BridgeBuilder)
 		if (s_has[FEATURE_RA3_BRIDGES] && ruleSetOf(nullptr) != RULESET_RA3)
 			s_has[FEATURE_RA3_BRIDGES] = false;
+		// (2026-11-04) the bridges are in every Red Alert 3 game (s_since); GGC_RA3_BRIDGE_OFF=1 turns them off, as
+		// GGC_RULES_OFF=bridge does (one machine only)
+		{
+			const char *bridgeOff = getenv("GGC_RA3_BRIDGE_OFF");
+			if (bridgeOff != nullptr && bridgeOff[0] == '1')
+			{
+				if (networkGame)
+					fprintf(stderr, "[rules] GGC_RA3_BRIDGE_OFF ignored in a network game\n");
+				else
+					s_has[FEATURE_RA3_BRIDGES] = false;
+			}
+		}
 		for (Int i = 0; i < PHYS_PART_COUNT; ++i)
 			s_physPart[i] = s_has[FEATURE_NEW_PHYSICS] && (physForcedOn || rulesVersion >= s_physSince[i]);
 	}

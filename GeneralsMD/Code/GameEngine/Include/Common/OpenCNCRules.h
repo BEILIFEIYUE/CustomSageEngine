@@ -61,7 +61,7 @@ enum Feature
 	FEATURE_NEW_PATHFINDING,		///< "path": navmesh / flow fields / RVO2, N1
 	FEATURE_NEW_PHYSICS,			///< "physics": the new logic physics, P2
 	FEATURE_RA3_STATE_MACHINE,		///< "fsm": the SAGE games' state machines from their tables (SageFsm, rules 4)
-	FEATURE_RA3_BRIDGES,			///< "bridge": Red Alert 3's bridges (RA3BridgeBuilderBehavior, rules 4)
+	FEATURE_RA3_BRIDGES,			///< "bridge": Red Alert 3's bridges (RA3BridgeBuilderBehavior; every Red Alert 3 game since 2026-11-04)
 	FEATURE_COUNT
 };
 

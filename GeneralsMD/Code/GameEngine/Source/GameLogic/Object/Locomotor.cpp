@@ -3302,18 +3302,33 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 				obj->getOrientation() :
 				DETMATH_atan2(dy, dx);
 
-		Real aimDir = (PI - PI/8);
+		// OpenCNC (Red Alert 3, IDA round 18 C 18.8.2, E1: 7D02D0; confirmed by round 19 C 19.9.1): the spot is
+		// pi - pi/16 round from it (Zero Hour's pi - pi/8), 0.75 of the distance it is at now plus 0.25 of the radius
+		// from the centre (Zero Hour's: the radius); a positive radius circles clockwise, as Zero Hour's. And (round 19
+		// C 19.9.1, E1: 7D02D0 3274-3279) the heading is put straight onto the spot every frame, without the turn
+		// rate's cap (6 degrees a frame for the leeched drone); then it flies on towards it. GGC_RA3_WINGS_CIRCLE_OLD=1:
+		// as before (Zero Hour's spot, turned to at the turn rate)
+		static const Bool s_circleOld = getenv("GGC_RA3_WINGS_CIRCLE_OLD") && getenv("GGC_RA3_WINGS_CIRCLE_OLD")[0] == '1';
+		const Bool ra3Circle = TheGlobalData->m_ra3Only && !s_circleOld;
+		Real aimDir = ra3Circle ? (PI - PI/16) : (PI - PI/8);
 		if (turnRadius < 0)
 		{
 			turnRadius = -turnRadius;
 			aimDir = -aimDir;
 		}
 		angleTowardMaintainPos += aimDir;
+		const Real spotDist = ra3Circle ? 0.75f * sqrtf(dx * dx + dy * dy) + 0.25f * turnRadius : turnRadius;
 
 		// project a spot "radius" dist away from it, in that dir
 		Coord3D desiredPos = m_maintainPos;
-		desiredPos.x += Cos(angleTowardMaintainPos) * turnRadius;
-		desiredPos.y += Sin(angleTowardMaintainPos) * turnRadius;
+		desiredPos.x += Cos(angleTowardMaintainPos) * spotDist;
+		desiredPos.y += Sin(angleTowardMaintainPos) * spotDist;
+		if (ra3Circle)
+		{
+			const Real tx = desiredPos.x - pos->x, ty = desiredPos.y - pos->y;
+			if (!isNearlyZero(tx) || !isNearlyZero(ty))
+				obj->setOrientation(DETMATH_atan2(ty, tx));
+		}
 		// OpenCNC (Red Alert 3's CirclingSpeed, test10): at that part of its top speed (the leeched drone circles its master
 		// at 75, half its 150, though its least speed is all of it); none: at its least speed, as Zero Hour's
 		const Real circlingSpeed = m_template->m_ra3CirclingSpeed > 0 ? getMaxSpeedForCondition(bdt) * m_template->m_ra3CirclingSpeed : getMinSpeed();

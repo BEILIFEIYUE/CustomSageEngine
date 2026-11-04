@@ -3597,10 +3597,12 @@ std::string Importer::object(const Asset &go)
 		// (R11.3) its place among the kinds selected together (the selection panel's subgroups: the lower first)
 		if (t.has("SubGroupPriority"))
 			s += "  RA3SubGroupPriority = " + std::to_string(t.getInt("SubGroupPriority", 500)) + "\n";
-		// (rules 4, M3) the KindOfs the engine has not got that the pushing reads (786210, 7B78D0, 796AA0, 68BCB0)
+		// (rules 4, M3) the KindOfs the engine has not got that the pushing reads (786210, 7B78D0, 796AA0, 68BCB0);
+		// (2026-11-04) and the two the map's start reads (616390: OPTIMIZED_PROP, OPTIMIZED_SOUND are no objects)
 		{
 			std::string extra;
-			for (const char *k : { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", "PATH_THROUGH_EACH_OTHER" })
+			for (const char *k : { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", "PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP",
+			                       "OPTIMIZED_SOUND" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())
