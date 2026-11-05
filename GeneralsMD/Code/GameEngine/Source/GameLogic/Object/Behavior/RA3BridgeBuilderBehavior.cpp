@@ -35,7 +35,16 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "Common/RA3Game.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
@@ -64,6 +73,11 @@ void RA3BridgeBuilderBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "GateHouse2", INI::parseAsciiString, nullptr, offsetof(RA3BridgeBuilderBehaviorModuleData, m_gateHouse2) },
 		{ "DamageNeighborSegementsAtHealthPercent", INI::parseReal, nullptr,
 		  offsetof(RA3BridgeBuilderBehaviorModuleData, m_damageNeighborsAt) },
+		// (commit 4; test14's U3) the gatehouses' and end caps' DamageRangeModifier (as the importer reads it)
+		{ "PartDamageRangeMin", INI::parseReal, nullptr, offsetof(RA3BridgeBuilderBehaviorModuleData, m_partRangeMin) },
+		{ "PartDamageRangeMax", INI::parseReal, nullptr, offsetof(RA3BridgeBuilderBehaviorModuleData, m_partRangeMax) },
+		{ "PartDamageRangeModifier", INI::parseAsciiString, nullptr,
+		  offsetof(RA3BridgeBuilderBehaviorModuleData, m_partRangeModifier) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -71,7 +85,8 @@ void RA3BridgeBuilderBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3BridgeBuilderBehavior::RA3BridgeBuilderBehavior( Thing *thing, const ModuleData *moduleData )
-	: BehaviorModule( thing, moduleData ), m_countA(0), m_countB(0), m_deckZ(0), m_length(0), m_layer(0), m_registered(FALSE)
+	: BehaviorModule( thing, moduleData ), m_countA(0), m_countB(0), m_deckZ(0), m_length(0), m_layer(0), m_registered(FALSE),
+	m_impassable(FALSE), m_scored(FALSE), m_rangeOn(0)
 {
 	m_end.zero();
 	m_dir.zero();
@@ -130,13 +145,14 @@ void RA3BridgeBuilderBehavior::getQuad(Coord3D corners[4]) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3BridgeBuilderBehavior::getGap(Int /*index*/, Real *from, Real *to) const
+void RA3BridgeBuilderBehavior::getGap(Int index, Real *from, Real *to) const
 {
-	// (none yet: commit 4)
+	// (commit 4) the broken stretches, in the order they broke (breakPiece; after a load: restoreGaps)
+	const Bool there = index >= 0 && 2 * (size_t)index + 1 < m_gaps.size();
 	if (from)
-		*from = 0;
+		*from = there ? m_gaps[2 * (size_t)index] : 0.0f;
 	if (to)
-		*to = 0;
+		*to = there ? m_gaps[2 * (size_t)index + 1] : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -183,6 +199,11 @@ const char *const SEG_ROUNDING_NAMES[] = { "nearest", "floor", "ceil", "orig" };
 
 /// more centre pieces than this: bad data (the longest official bridge has about a dozen)
 const Int MAX_CENTRE_PIECES = 200;
+
+/// (commit 4) the falling units' and the frame's lists emptied (with them, below: registerAllAfterLoad uses it first)
+void clearFrameLists();
+/// (commit 4) after a load: the units marked as falling fall on (below)
+void fallAgainAfterLoad();
 
 }
 
@@ -483,6 +504,9 @@ void RA3BridgeBuilderBehavior::registerLayer()
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::registerAllAfterLoad()
 {
+	// (commit 4) the lists are not saved: the units falling at the save fall on from where they are (fallAgainAfterLoad)
+	clearFrameLists();
+	fallAgainAfterLoad();
 	std::vector<RA3BridgeBuilderBehavior *> shells;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
@@ -496,7 +520,775 @@ void RA3BridgeBuilderBehavior::registerAllAfterLoad()
 	{
 		shells[i]->layOut();
 		shells[i]->registerLayer();
+		shells[i]->restoreGaps();	// (commit 4; save and load, commit 6) the broken stretches again
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// (commit 4) a centre piece's death: the bridge breaks there (7D1030); the units falling from it (7CCCB0)
+//-------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+/// a unit falling from a broken bridge (7CCCB0): dead since it started; its height is ours until it lands
+struct RA3BridgeFall
+{
+	ObjectID id;
+	UnsignedInt wake;		///< the first frame it moves (0..10 frames after the break, + 1: 7D1030 849, 7CCCB0)
+	Real x, y, z;			///< where it is now (ours from the break: GGC_RA3_BRIDGE_FALL_OLD=1, z only)
+	Real vx, vy;			///< its speed over the ground, a frame (7CCCB0: its estimated speed at the start; FALL_OLD: 0)
+	Real vz;				///< its speed up (+) or down, a frame
+	Real acceleration;		///< RA3Freefall's Acceleration: the speed lost each frame
+	Real terminal;			///< RA3Freefall's TerminalVelocity: the fastest it falls
+	Real landZ;				///< the ground under it, or the water's surface over that
+};
+
+std::vector<RA3BridgeFall> s_falls;
+UnsignedInt s_listFrame = 0;	///< the frame something was last put in the lists (a new game's frames start lower: cleared)
+
+/// the frame lists emptied (a new game, a load)
+void clearFrameLists()
+{
+	s_falls.clear();
+	s_listFrame = 0;
+}
+
+/// as the original's 79EA50: damage of the object's full health, of the type and death given, from that source, that kills
+void killWith(Object *o, DeathType death, ObjectID source)
+{
+	BodyModuleInterface *body = o != nullptr ? o->getBodyModule() : nullptr;
+	if (body == nullptr || o->isEffectivelyDead())
+		return;
+	DamageInfo di;
+	di.in.m_damageType = DAMAGE_UNRESISTABLE;
+	di.in.m_deathType = death;
+	di.in.m_sourceID = source;
+	di.in.m_amount = body->getMaxHealth();
+	di.in.m_kill = TRUE;
+	o->attemptDamage(&di);
+}
+
+/// a live centre piece (KindOf BRIDGE_SEGMENT, not dead)
+Object *livePiece(ObjectID id)
+{
+	Object *o = id != INVALID_ID ? TheGameLogic->findObjectByID(id) : nullptr;
+	return o != nullptr && !o->isEffectivelyDead() && o->isKindOf(KINDOF_BRIDGE_SEGMENT) ? o : nullptr;
+}
+
+/// GGC_RA3_BRIDGE_DMGSPLIT_OLD=1: a shell's, gatehouse's or end cap's damage is its own (an ImmortalBody's: as before
+/// commit 4)
+Bool damageSplitOld()
+{
+	static const Bool old = bridgeSwitchOn("GGC_RA3_BRIDGE_DMGSPLIT_OLD");
+	return old;
+}
+
+/// GGC_RA3_BRIDGE_FALL_OLD=1: the falling as before IDA round 20 (killed at the start, the height first, then the speed, x
+/// and y left alone, one already down there only dies)
+Bool fallOld()
+{
+	static const Bool old = bridgeSwitchOn("GGC_RA3_BRIDGE_FALL_OLD");
+	return old;
+}
+
+/** (commit 4) 7D1030's spared units: the original's third test (IDA round 20 reader B, item 11, E1): the object named by
+	* the unit's first module answering slot +180 (6DDD60, its ID at +44; Object+1233) is a BRIDGE_GATEHOUSE. What that
+	* module is (a link of a commando to a gatehouse) is not known: none here, so no unit is spared (the original's
+	* result whenever the link is missing). A stand-in until the module is known */
+Bool linkedToGatehouse(const Object * /*o*/)
+{
+	return FALSE;
+}
+
+/// GGC_RA3_BRIDGE_SHELLDMG_OFF=1: a shell's damage is its own (its ImmortalBody's, not passed on: as before test14's U2)
+Bool shellDamageOff()
+{
+	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLDMG_OFF");
+	return off;
+}
+
+/// GGC_RA3_BRIDGE_HEALSPLIT_OFF=1: a gatehouse's or end cap's heal is its own, the shell's goes nowhere (as before IDA
+/// round 20 reader B, 20.11.1: 765720 / 765A90)
+Bool healSplitOff()
+{
+	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_HEALSPLIT_OFF");
+	return off;
+}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) a Red Alert 3 bridge's part: its shell's BridgeBuilder and its part number (RA3BridgeView.h); the bridges
+	* are TerrainLogic's Red Alert 3 Bridges, each naming its shell (registerLayer). nullptr: none (not a part, the rules'
+	* "bridge" off, not Red Alert 3's rules) */
+//-------------------------------------------------------------------------------------------------
+RA3BridgeBuilderBehavior *RA3BridgeBuilderBehavior::ownerOf(const Object *part, Int *index)
+{
+	if (part == nullptr || TheTerrainLogic == nullptr || TheGameLogic == nullptr || !buildsBridges())
+		return nullptr;
+	const ObjectID id = part->getID();
+	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b; b = b->getNext())
+	{
+		if (!b->isRA3())
+			continue;
+		RA3BridgeBuilderBehavior *builder = of(TheGameLogic->findObjectByID(b->peekBridgeInfo()->bridgeObjectID));
+		if (builder == nullptr)
+			continue;
+		for (size_t i = 0; i < builder->m_parts.size(); ++i)
+		{
+			if (builder->m_parts[i] == id)
+			{
+				if (index != nullptr)
+					*index = (Int)i;
+				return builder;
+			}
+		}
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) the live centre pieces (KindOf BRIDGE_SEGMENT): 7D1030 918-995 counts them */
+//-------------------------------------------------------------------------------------------------
+Int RA3BridgeBuilderBehavior::livePieces() const
+{
+	Int n = 0;
+	for (size_t i = 0; i < m_parts.size(); ++i)
+		if (livePiece(m_parts[i]) != nullptr)
+			++n;
+	return n;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) ActiveBody::attemptDamage, any object's damage: a Red Alert 3 bridge's shell (KindOf BRIDGE, the original's
+	* ManagerBody), gatehouse or end cap (KindOf BRIDGE_GATEHOUSE, BRIDGE_ENDCAP, parts 0-3; ManagedImmortalBody). The
+	* hit goes to every live centre piece and to each of the four gatehouses and end caps, the one hit counted once
+	* (test14's U2, U3, E3: the shell attacked, all five pieces, gatehouse 3 and end cap 7 went down together, the same
+	* each step; test13's T1 and test14's f7264: a gatehouse attacked, the whole bridge breaks in one frame). The
+	* gatehouses and end caps are ImmortalBody: they never die (at their floor, 1 of 1000, the data's DamageRangeModifier:
+	* updateDeathModifiers). The shell takes none of it itself (its own health is 1; what it reports: shellHealth). Each
+	* takes all of it, the same DamageInfo for each, nothing divided: the original (IDA round 20 reader B, 20.11.1, E1:
+	* ManagerBody's 7D3270 and the managed bodies' 7D3170 hand the same info to every live part, each its own armor and
+	* health, 765190 / 765860; test14's U1). GGC_RA3_BRIDGE_DMGSPLIT_EVEN=1 (an experiment, not the original): shared out
+	* evenly among those it goes to. GGC_RA3_BRIDGE_SHELLDMG_OFF=1: the shell's
+	* damage its own (not passed on, as before); GGC_RA3_BRIDGE_PARTDMG_OFF=1: the gatehouses and end caps take none of it
+	* (the live centre pieces only, as before); GGC_RA3_BRIDGE_DMGSPLIT_OLD=1: none of this (each its own, as before
+	* commit 4). With no centre piece left nothing is passed on and the one hit takes none either (T10). Healing is passed
+	* on the same way (20.11.1, E1: the managed bodies' 765720 hands a heal to the shell, ManagerBody's 765A90 the same
+	* heal to every live part), also with no centre piece left (the gatehouses and end caps are alive); ActiveBody's
+	* attemptDamage and attemptHealing both come here. GGC_RA3_BRIDGE_HEALSPLIT_OFF=1: a gatehouse's or end cap's heal is
+	* its own, the shell takes none (as before). TRUE: taken here; FALSE: its body goes on */
+//-------------------------------------------------------------------------------------------------
+Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
+{
+	static const Bool even = bridgeSwitchOn("GGC_RA3_BRIDGE_DMGSPLIT_EVEN");
+	static const Bool partOff = bridgeSwitchOn("GGC_RA3_BRIDGE_PARTDMG_OFF");
+	static Bool s_passing = FALSE;	// the shares handed out below: each one's own body takes its share
+	if (s_passing || part == nullptr || damageInfo == nullptr)
+		return FALSE;
+	const Bool gate = part->isKindOf(KINDOF_BRIDGE_GATEHOUSE) || part->isKindOf(KINDOF_BRIDGE_ENDCAP);
+	if ((!gate && !part->isKindOf(KINDOF_BRIDGE)) || damageSplitOld())
+		return FALSE;
+	Int index = -1;
+	RA3BridgeBuilderBehavior *builder = nullptr;
+	if (gate)
+		builder = ownerOf(part, &index);
+	else if (!shellDamageOff() && buildsBridges())
+		builder = of(part);		// a Red Alert 3 bridge's shell (Generals' bridges have no BridgeBuilder)
+	if (builder == nullptr || (gate && (index < 0 || index > 3)))
+		return FALSE;
+	const Bool own = gate && !partOff;	// the gatehouse or end cap hit takes its share itself
+	const Bool heal = damageInfo->in.m_damageType == DAMAGE_HEALING;
+	if (heal && healSplitOff())
+		return own ? FALSE : TRUE;
+	damageInfo->out.m_actualDamageDealt = 0.0f;
+	damageInfo->out.m_actualDamageClipped = 0.0f;
+	if (!heal && builder->livePieces() <= 0)
+		return TRUE;
+	// those it goes to: the other gatehouses and end caps (GGC_RA3_BRIDGE_PARTDMG_OFF=1: not), then the live centre
+	// pieces in the vector's order (a piece's death breaks the bridge there at once, onPieceDied, which may kill the next)
+	std::vector<ObjectID> to;
+	for (size_t i = 0; i < builder->m_parts.size(); ++i)
+	{
+		if ((Int)i == index || (i < 4 && partOff))
+			continue;
+		const Object *o = builder->m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(builder->m_parts[i]) : nullptr;
+		if (o != nullptr && !o->isEffectivelyDead())
+			to.push_back(builder->m_parts[i]);
+	}
+	const Real share = even ? damageInfo->in.m_amount / (Real)(to.size() + (own ? 1 : 0)) : damageInfo->in.m_amount;
+	s_passing = TRUE;
+	if (own)
+	{
+		// the one hit first, by its body (its object's part of attemptDamage is done); what it took is what the hit did
+		DamageInfo mine = *damageInfo;
+		mine.in.m_amount = share;
+		if (heal)
+			part->getBodyModule()->attemptHealing(&mine);
+		else
+			part->getBodyModule()->attemptDamage(&mine);
+		damageInfo->out = mine.out;
+	}
+	for (size_t k = 0; k < to.size(); ++k)
+	{
+		Object *o = TheGameLogic->findObjectByID(to[k]);
+		if (o == nullptr || o->isEffectivelyDead())
+			continue;		// a centre piece the cascade took on the way
+		DamageInfo each = *damageInfo;
+		each.in.m_amount = share;
+		if (!heal)
+			o->attemptDamage(&each);
+		else if (o->getBodyModule() != nullptr)
+			o->getBodyModule()->attemptHealing(&each);
+	}
+	s_passing = FALSE;
+	builder->updateDeathModifiers();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) ActiveBody::estimateDamage: a shell, gatehouse or end cap whose bridge has no live centre piece left cannot
+	* be hurt (passDamage), so the weapons find nothing to do against it and its attackers drop the attack (test13's T10).
+	* The original's result is the same (IDA round 20 reader B, item 7, E1): its attack state's update (80CBB0) clears its
+	* goal and fails (-2) when the target has UNATTACKABLE, and its target picking (7FE650) skips UNATTACKABLE targets;
+	* the UNATTACKABLE is AttributeModifier_BridgeImmortalDeath's (updateDeathModifiers), on at the ImmortalBody floor
+	* (0.1 %: only once the bridge has broken). test13's "the order was not cancelled" was the Javelins' laser,
+	* SpecialPower_RadarLock, not the attack. Ours by the estimate, not the status: Red Alert 3's UNATTACKABLE is
+	* RA3WeaponStatuses' only (the engine's targeting does not read it; the engine's MASKED would also keep the engineers
+	* out). GGC_RA3_BRIDGE_SHELLDMG_OFF=1: not for the shell */
+//-------------------------------------------------------------------------------------------------
+Bool RA3BridgeBuilderBehavior::takesNoDamage(const Object *part)
+{
+	if (part == nullptr)
+		return FALSE;
+	const Bool gate = part->isKindOf(KINDOF_BRIDGE_GATEHOUSE) || part->isKindOf(KINDOF_BRIDGE_ENDCAP);
+	if ((!gate && !part->isKindOf(KINDOF_BRIDGE)) || damageSplitOld())
+		return FALSE;
+	if (!gate && (shellDamageOff() || !buildsBridges()))
+		return FALSE;
+	Int index = -1;
+	const RA3BridgeBuilderBehavior *builder = gate ? ownerOf(part, &index) : of(part);
+	return builder != nullptr && (!gate || (index >= 0 && index <= 3)) && builder->livePieces() == 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) ImmortalBody's getHealth / getMaxHealth: a Red Alert 3 bridge's shell reports its parts' health, not its
+	* own (IDA round 20 reader B, 20.11.1, E1: ManagerBody's 72F980 getHealth = the sum of the live parts' health / n,
+	* 72FBC0 getMaxHealth = the sum of their full health / n, so 72FA80's ratio = the sum of health / the sum of full
+	* health; n the size of its part list, a dead part counted until the next damage or heal pass prunes it; an empty
+	* list: its own). Ours: n the parts not yet taken out of m_parts (a centre piece's slot is cleared when it dies:
+	* breakPiece), the live ones summed. Its own health (1) is still what its body changes and saves. FALSE: not a
+	* shell (or GGC_RA3_BRIDGE_SHELLHP_OWN=1, as before: its own) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3BridgeBuilderBehavior::shellHealth(const Object *shell, Real *health, Real *maxHealth)
+{
+	static const Bool own = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLHP_OWN");
+	if (own || shell == nullptr || !shell->isKindOf(KINDOF_BRIDGE) || !buildsBridges())
+		return FALSE;
+	const RA3BridgeBuilderBehavior *builder = of(shell);
+	if (builder == nullptr)
+		return FALSE;
+	Real h = 0.0f, m = 0.0f;
+	Int n = 0;
+	for (size_t i = 0; i < builder->m_parts.size(); ++i)
+	{
+		if (builder->m_parts[i] == INVALID_ID)
+			continue;
+		++n;
+		const Object *o = TheGameLogic->findObjectByID(builder->m_parts[i]);
+		const BodyModuleInterface *body = o != nullptr && !o->isEffectivelyDead() ? o->getBodyModule() : nullptr;
+		if (body == nullptr)
+			continue;
+		h += body->getHealth();
+		m += body->getMaxHealth();
+	}
+	if (n == 0)
+		return FALSE;
+	if (health)
+		*health = h / (Real)n;
+	if (maxHealth)
+		*maxHealth = m / (Real)n;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) is part index (0-3) within the data's DamageRangeModifier (PartDamageRangeMin to Max of its full health);
+	* FALSE: not, no such part, or no modifier */
+//-------------------------------------------------------------------------------------------------
+Bool RA3BridgeBuilderBehavior::inDeathRange(Int index) const
+{
+	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
+	const Object *o = index >= 0 && index < (Int)m_parts.size() && m_parts[index] != INVALID_ID ?
+		TheGameLogic->findObjectByID(m_parts[index]) : nullptr;
+	const BodyModuleInterface *body = o != nullptr ? o->getBodyModule() : nullptr;
+	if (d->m_partRangeModifier.isEmpty() || body == nullptr || body->getMaxHealth() <= 0)
+		return FALSE;
+	const Real f = body->getHealth() / body->getMaxHealth();
+	// (IDA round 20 reader B, item 6) 1 of 1000, the ImmortalBody floor, is right on the 0.1 % edge
+	return f >= d->m_partRangeMin - 1e-6f && f <= d->m_partRangeMax + 1e-6f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) the gatehouses and end caps (parts 0-3): the data's DamageRangeModifier (their ManagedImmortalBody's; the
+	* shell's BridgeBuilder carries the gatehouse's, PartDamageRange*: 0 to 0.1 %, AttributeModifier_BridgeImmortalDeath,
+	* ObjectStatusToSet UNATTACKABLE; test14's U3) on while the part's health is within it, off when not, by its
+	* RA3AttributeModifierPool (passDamage; the repair, commit 5). Its UNATTACKABLE is Red Alert 3's status: nothing in
+	* the engine's targeting reads it (takesNoDamage stays T10's). m_rangeOn: which have it (the pools save theirs;
+	* restoreGaps marks them again after a load) */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::updateDeathModifiers()
+{
+	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
+	if (d->m_partRangeModifier.isEmpty())
+		return;
+	for (Int i = 0; i < 4 && i < (Int)m_parts.size(); ++i)
+	{
+		Object *o = m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(m_parts[i]) : nullptr;
+		RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
+		if (pool == nullptr)
+			continue;
+		const Bool want = inDeathRange(i);
+		const UnsignedByte bit = (UnsignedByte)(1u << i);
+		if (want == ((m_rangeOn & bit) != 0))
+			continue;
+		if (want)
+			pool->add(d->m_partRangeModifier);
+		else
+			pool->remove(d->m_partRangeModifier);
+		m_rangeOn = (UnsignedByte)(want ? (m_rangeOn | bit) : (m_rangeOn & ~bit));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) Object::onDie, after its die modules: a centre piece (KindOf BRIDGE_SEGMENT) of a Red Alert 3 bridge died:
+	* the bridge breaks there (7D1030), the killer the damage's source. GGC_RA3_BRIDGE_BREAK_OFF=1: nothing (as before) */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::onPieceDied(Object *piece, const DamageInfo *damageInfo)
+{
+	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_BREAK_OFF");
+	if (off || piece == nullptr)
+		return;
+	Int index = -1;
+	RA3BridgeBuilderBehavior *builder = ownerOf(piece, &index);
+	if (builder == nullptr || index < 4)
+		return;
+	builder->breakPiece(index, damageInfo != nullptr ? damageInfo->in.m_sourceID : INVALID_ID);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) 7D1030: centre piece index is gone (IDA round 19 reader B, 19.5.3-19.5.4; test13's T1-T6). In the
+	* original's order:
+	*   - its slot cleared; the broken stretch [t - r / 2 - 1, t + r / 2 + 1] along the axis (t its place, r = sqrt(W^2 +
+	*     L^2), L its length: 765-766) added, and the layer's cells classified again (TerrainLogic::setRA3BridgeGaps: a
+	*     cell with a corner in a broken stretch is not on the bridge; the water under it is free again);
+	*   - the units on or under it (dropUnits, 805-849);
+	*   - the cascade (856-906): an empty slot to the left (slot 0 not looked at): the left neighbour killed; the first
+	*     empty slot to the right: the one before it killed; each such death comes back here, so the run between two
+	*     gaps goes in this frame. The vector's order [gatehouse 0, gatehouse 1, end cap, end cap 2, centre pieces...]
+	*     (only centre pieces can die); (UNRESISTABLE, NORMAL), the killer passed on. GGC_RA3_BRIDGE_CASCADE_OFF=1: none;
+	*   - B8 (72B080, 909-911): the live neighbours (vector order) above DamageNeighborSegementsAtHealthPercent of their
+	*     full health brought down to it (GGC_RA3_BRIDGE_NEIGHBOR_OFF=1: not);
+	*   - no live centre piece left and a killer (918-995): 83C750 counts a destroyed bridge for the killer's player;
+	*     ours a gap note only (the score has no such count);
+	*   - the shell's status BRIDGE_IMPASSABLE (997-1002) */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
+{
+	static const Bool cascadeOff = bridgeSwitchOn("GGC_RA3_BRIDGE_CASCADE_OFF");
+	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
+	Object *shell = getObject();
+	const Int count = (Int)m_parts.size();
+	if (index < 4 || index >= count)
+		return;
+	m_parts[index] = INVALID_ID;
+	const Real t = partOffset(index);
+	const Real len = pieceLength(index - 4);
+	const Real r = sqrtf(d->m_width * d->m_width + len * len);
+	m_gaps.push_back(t - 0.5f * r - 1.0f);
+	m_gaps.push_back(t + 0.5f * r + 1.0f);
+	if (TheTerrainLogic != nullptr)
+		TheTerrainLogic->setRA3BridgeGaps(shell->getID(), m_gaps);
+	fprintf(stderr, "[ra3bridge] frame %u: %s shell %u: part %d broke (killer %u): %.1f-%.1f along it is no bridge\n",
+			TheGameLogic->getFrame(), shell->getTemplate()->getName().str(), (unsigned)shell->getID(), (int)index,
+			(unsigned)killer, t - 0.5f * r - 1.0f, t + 0.5f * r + 1.0f);
+	// the units on or under it
+	const Coord3D *from = shell->getPosition();
+	Coord3D centre;
+	centre.set(from->x + m_dir.x * t, from->y + m_dir.y * t, m_deckZ);
+	dropUnits(centre, r);
+	// the cascade, in the vector's order
+	if (!cascadeOff)
+	{
+		for (Int j = index - 1; j >= 1; --j)
+		{
+			if (m_parts[j] == INVALID_ID)
+			{
+				killWith(livePiece(m_parts[index - 1]), DEATH_NORMAL, killer);
+				break;
+			}
+		}
+		for (Int j = index + 1; j < count; ++j)
+		{
+			if (m_parts[j] == INVALID_ID)
+			{
+				if (j - 1 > index)
+					killWith(livePiece(m_parts[j - 1]), DEATH_NORMAL, killer);
+				break;
+			}
+		}
+	}
+	// B8
+	dropNeighbour(index - 1);
+	dropNeighbour(index + 1);
+	// no live centre piece left
+	if (!m_scored && killer != INVALID_ID && livePieces() == 0)
+	{
+		m_scored = TRUE;
+		const Object *k = TheGameLogic->findObjectByID(killer);
+		const Player *p = k != nullptr ? k->getControllingPlayer() : nullptr;
+		fprintf(stderr, "[ra3bridge] frame %u: %s shell %u: no centre piece left (killer %u, player %d)\n", TheGameLogic->getFrame(),
+				shell->getTemplate()->getName().str(), (unsigned)shell->getID(), (unsigned)killer, p != nullptr ? (int)p->getPlayerIndex() : -1);
+		RA3Game::gapNote("rule", "a bridge destroyed: the original's 83C750 counts it for the killer's player (not counted)",
+						 shell->getTemplate()->getName().str());
+	}
+	if (!m_impassable)
+	{
+		m_impassable = TRUE;
+		RA3WeaponStatuses::set(shell, "BRIDGE_IMPASSABLE", TRUE);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) B8, 72B080: part j, a live centre piece above DamageNeighborSegementsAtHealthPercent (the data's fraction,
+	* 0.6666666 by default) of its full health, brought down to it; not killed. GGC_RA3_BRIDGE_NEIGHBOR_OFF=1: not */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::dropNeighbour(Int j)
+{
+	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_NEIGHBOR_OFF");
+	if (off || j < 0 || j >= (Int)m_parts.size())
+		return;
+	Object *o = livePiece(m_parts[j]);
+	BodyModuleInterface *body = o != nullptr ? o->getBodyModule() : nullptr;
+	if (body == nullptr || body->getMaxHealth() <= 0.0f)
+		return;
+	const Real at = getRA3BridgeBuilderBehaviorModuleData()->m_damageNeighborsAt * body->getMaxHealth();
+	if (body->getHealth() > at)
+		body->internalChangeHealth(at - body->getHealth());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) is the point (two-dimensional) on the bridge's quadrangle (getQuad) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3BridgeBuilderBehavior::onQuad(const Coord3D *pos) const
+{
+	const Coord3D *from = getObject()->getPosition();
+	const Real dx = pos->x - from->x, dy = pos->y - from->y;
+	const Real along = dx * m_dir.x + dy * m_dir.y;
+	const Real across = dy * m_dir.x - dx * m_dir.y;
+	const Real half = getRA3BridgeBuilderBehaviorModuleData()->m_width * 0.5f;
+	return along >= 0.0f && along <= m_length && across >= -half && across <= half;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) 7D1030 765-849: the objects within r of a broken piece's centre (two-dimensional, r plus the object's own
+	* bounding circle: the query's distance method 1, 9946B0, IDA round 20 reader B, item 10, E1; GGC_RA3_BRIDGE_QUERY_
+	* CENTRE=1: the centres only, as before) that are on the bridge's layer or over its quadrangle (two-dimensional,
+	* 85B450: test13's T4, the hovercraft and the swimming dog right under the high bridge died, those 130 off its axis
+	* did not). Not: in the air, dead, inside something (a
+	* gatehouse's, a transport's), and not the bridge's parts nor what is no unit (KindOf STRUCTURE, IMMOBILE,
+	* NO_COLLIDE, PROJECTILE, UNATTACKABLE, INERT: the original's filter is not known; it cannot take the neighbours,
+	* which B8 only brings down). Then:
+	*   - KindOf DONT_DESTROY_IF_ON_BRIDGE: an idle order (54B0A0's command 5, Generals' IDLE), not killed;
+	*   - Red Alert 3's KindOf COMMANDO and CAN_PLACE_CHARGE, not SNIPER, linked to a BRIDGE_GATEHOUSE: nothing (round 20,
+	*     item 11, E1; the link is not known: linkedToGatehouse; GGC_RA3_BRIDGE_COMMANDO_OLD=1: COMMANDO or
+	*     CAN_PLACE_CHARGE, not SNIPER, as before);
+	*   - a template with RA3Freefall (FreefallUpdate): falls (startFall) after 0..10 frames, a logic random number each
+	*     in the query's order (Rand_rangeInt(0, 10), 7D1030 849; round 20, item 9, E1 + E2; GGC_RA3_BRIDGE_FALLDELAY_
+	*     OFF=1: none, as before);
+	*   - the rest: killed where it is, (UNRESISTABLE, KNOCKBACK), the original's (6, 15) (test13's T6: the IFV on the
+	*     deck blew up in that frame); GGC_RA3_BRIDGE_DEATHNORMAL=1: (UNRESISTABLE, NORMAL).
+	* GGC_RA3_BRIDGE_FALL_OFF=1: those with RA3Freefall are killed as the rest */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
+{
+	static const Bool fallOff = bridgeSwitchOn("GGC_RA3_BRIDGE_FALL_OFF");
+	static const Bool deathNormal = bridgeSwitchOn("GGC_RA3_BRIDGE_DEATHNORMAL");
+	static const Bool queryCentre = bridgeSwitchOn("GGC_RA3_BRIDGE_QUERY_CENTRE");
+	static const Bool commandoOld = bridgeSwitchOn("GGC_RA3_BRIDGE_COMMANDO_OLD");
+	static const Bool delayOff = bridgeSwitchOn("GGC_RA3_BRIDGE_FALLDELAY_OFF");
+	if (ThePartitionManager == nullptr)
+		return;
+	std::vector<ObjectID> found;
+	{
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&centre, r,
+			queryCentre ? FROM_CENTER_2D : FROM_BOUNDINGSPHERE_2D, nullptr, ITER_FASTEST);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o; o = iter->next())
+			found.push_back(o->getID());
+	}
+	const PathfindLayerEnum layer = m_layer > 0 ? (PathfindLayerEnum)m_layer : LAYER_INVALID;
+	Int ordered = 0, spared = 0, fell = 0, killed = 0;
+	for (size_t k = 0; k < found.size(); ++k)
+	{
+		Object *o = TheGameLogic->findObjectByID(found[k]);
+		if (o == nullptr || o->isEffectivelyDead() || o->isAirborneTarget() || o->getContainedBy() != nullptr)
+			continue;
+		if (o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_NO_COLLIDE) ||
+			o->isKindOf(KINDOF_PROJECTILE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))
+			continue;
+		if (!(layer != LAYER_INVALID && o->getLayer() == layer) && !onQuad(o->getPosition()))
+			continue;
+		if (o->isKindOf(KINDOF_DONT_DESTROY_IF_ON_BRIDGE))
+		{
+			if (AIUpdateInterface *ai = o->getAI())
+				ai->aiIdle(CMD_FROM_AI);
+			++ordered;
+			continue;
+		}
+		const ThingTemplate *tt = o->getTemplate();
+		const Bool commando = tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_COMMANDO);
+		const Bool charge = tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_PLACE_CHARGE);
+		if (!tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SNIPER) &&
+			(commandoOld ? (commando || charge) : (commando && charge && linkedToGatehouse(o))))
+		{
+			++spared;
+			continue;
+		}
+		if (tt->getRA3Freefall().has && !fallOff)
+		{
+			startFall(o, delayOff ? 0u : (UnsignedInt)GameLogicRandomValue(0, 10));
+			++fell;
+			continue;
+		}
+		killWith(o, deathNormal ? DEATH_NORMAL : DEATH_KNOCKBACK, INVALID_ID);
+		++killed;
+	}
+	if (ordered + spared + fell + killed > 0)
+		fprintf(stderr, "[ra3bridge] frame %u: on or under it: %d fall, %d killed, %d ordered to stop, %d spared\n",
+				TheGameLogic->getFrame(), (int)fell, (int)killed, (int)ordered, (int)spared);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) 7CCCB0: a unit with RA3Freefall starts to fall (IDA round 20 reader B, items 8 and 9, 20.11.2: E2, the
+	* machine code of 7AA980; 20.12.1). At the break it gets the dead mark (Object+1137: out of targeting, selection and
+	* the rest, as a dead one; ours EFFECTIVELY_DEAD and deselected; it is not killed yet) and its ModelConditionsToSet
+	* (STUNNED_FLAILING); its speed is its estimated speed over the ground (6FD340; ours its physics' velocity in x and
+	* y, none without physics: a stand-in) and InitialVelocity upwards, and it lands on the ground or the water's surface
+	* under it. It moves from the frame after its delay (now + delay + 1). Its place is ours from the break: held where
+	* it was until then and set each frame after (after the objects' updates: its own, its physics' or locomotor's,
+	* would move it; the original's 7AA980 adds to the object's own place, nothing else moving it). Each frame (7AA980): the speed less Acceleration first, at most
+	* TerminalVelocity down, then x, y and z by it; once at or below the landing height its ModelConditionsToSet are
+	* cleared, it is put there, its mark cleared and it is killed (UNRESISTABLE, NORMAL). With the data's 5, 1, 15 it
+	* rises 4, 7, 9, 10, 10, 9, 7, 4, 0 (back at the deck after 9 frames), then falls; one already down there (in the
+	* water under the bridge) bobs up 10 and dies when it is back (test13: about 12 frames still, then about 30 down).
+	* GGC_RA3_BRIDGE_FALL_OLD=1: as before round 20: killed at once, the height first, then the speed, x and y alone, one
+	* already down there only dies */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
+{
+	const ThingTemplate::RA3Freefall &ff = o->getTemplate()->getRA3Freefall();
+	const Coord3D pos = *o->getPosition();
+	Real landZ = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	Real waterZ = 0.0f;
+	if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > landZ)
+		landZ = waterZ;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	RA3BridgeFall f;
+	f.id = o->getID();
+	f.x = pos.x;
+	f.y = pos.y;
+	f.z = pos.z;
+	f.vx = 0.0f;
+	f.vy = 0.0f;
+	f.vz = ff.initialVelocity;
+	f.acceleration = ff.acceleration;
+	f.terminal = ff.terminalVelocity > 0.0f ? ff.terminalVelocity : 15.0f;
+	f.landZ = landZ;
+	if (fallOld())
+	{
+		const Bool falls = pos.z - landZ > 1.0f;
+		if (falls)
+			o->setLayer(LAYER_GROUND);
+		killWith(o, DEATH_NORMAL, INVALID_ID);
+		for (size_t k = 0; k < ff.conditions.size(); ++k)
+			o->setModelConditionState((ModelConditionFlagType)ff.conditions[k]);
+		if (!falls)
+			return;
+		f.wake = now + delay;
+	}
+	else
+	{
+		if (pos.z > landZ)
+			o->setLayer(LAYER_GROUND);
+		if (const PhysicsBehavior *phys = o->getPhysics())
+		{
+			f.vx = phys->getVelocity()->x;
+			f.vy = phys->getVelocity()->y;
+		}
+		o->setEffectivelyDead(TRUE);
+		TheGameLogic->deselectObject(o, PLAYERMASK_ALL, TRUE);
+		for (size_t k = 0; k < ff.conditions.size(); ++k)
+			o->setModelConditionState((ModelConditionFlagType)ff.conditions[k]);
+		f.wake = now + delay + 1;
+		fprintf(stderr, "[ra3bridge] frame %u: %s %u falls from z %.1f to %.1f, delay %u\n", now,
+				o->getTemplate()->getName().str(), (unsigned)o->getID(), pos.z, landZ, delay);
+	}
+	s_falls.push_back(f);
+	s_listFrame = now;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4) GameLogic::update, each frame after the objects': the falling units (startFall, 7AA980). Nothing to do:
+	* at once */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::updateAll()
+{
+	if (s_falls.empty())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < s_listFrame)
+	{
+		clearFrameLists();
+		return;
+	}
+	const Bool old = fallOld();
+	for (size_t i = 0; i < s_falls.size();)
+	{
+		RA3BridgeFall &f = s_falls[i];
+		Object *o = TheGameLogic->findObjectByID(f.id);
+		if (o == nullptr)
+		{
+			s_falls.erase(s_falls.begin() + i);
+			continue;
+		}
+		if (now < f.wake)
+		{
+			if (!old)
+			{
+				Coord3D held = *o->getPosition();
+				held.x = f.x;
+				held.y = f.y;
+				held.z = f.z;
+				o->setPosition(&held);
+			}
+			++i;
+			continue;
+		}
+		if (old)
+		{
+			f.z += f.vz;
+			f.vz -= f.acceleration;
+			if (f.vz < -f.terminal)
+				f.vz = -f.terminal;
+			const Bool landed = f.z <= f.landZ;
+			Coord3D pos = *o->getPosition();
+			pos.z = landed ? f.landZ : f.z;
+			o->setPosition(&pos);
+			if (landed)
+				s_falls.erase(s_falls.begin() + i);
+			else
+				++i;
+			continue;
+		}
+		f.vz -= f.acceleration;
+		if (f.vz < -f.terminal)
+			f.vz = -f.terminal;
+		f.x += f.vx;
+		f.y += f.vy;
+		f.z += f.vz;
+		Coord3D pos = *o->getPosition();
+		pos.x = f.x;
+		pos.y = f.y;
+		pos.z = f.z;
+		if (f.landZ >= pos.z)
+		{
+			const ThingTemplate::RA3Freefall &ff = o->getTemplate()->getRA3Freefall();
+			for (size_t k = 0; k < ff.conditions.size(); ++k)
+				o->clearModelConditionState((ModelConditionFlagType)ff.conditions[k]);
+			pos.z = f.landZ;
+			o->setPosition(&pos);
+			o->setEffectivelyDead(FALSE);
+			fprintf(stderr, "[ra3bridge] frame %u: %u landed at %.1f %.1f %.1f: killed\n", now, (unsigned)o->getID(),
+					pos.x, pos.y, pos.z);
+			s_falls.erase(s_falls.begin() + i);
+			killWith(o, DEATH_NORMAL, INVALID_ID);
+			continue;
+		}
+		o->setPosition(&pos);
+		++i;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4; save and load, commit 6) after a load (the lists are not saved): a unit with RA3Freefall that has the dead
+	* mark and health left (startFall's, not killed yet) falls on from where it is, its speed gone, at once (else it would
+	* stay marked for good) */
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+void fallAgainAfterLoad()
+{
+	if (fallOld())
+		return;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		const ThingTemplate::RA3Freefall &ff = o->getTemplate()->getRA3Freefall();
+		const BodyModuleInterface *body = o->getBodyModule();
+		if (!ff.has || !o->isEffectivelyDead() || body == nullptr || body->getHealth() <= 0.0f)
+			continue;
+		const Coord3D pos = *o->getPosition();
+		Real landZ = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		Real waterZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > landZ)
+			landZ = waterZ;
+		RA3BridgeFall f;
+		f.id = o->getID();
+		f.wake = TheGameLogic->getFrame() + 1;
+		f.x = pos.x;
+		f.y = pos.y;
+		f.z = pos.z;
+		f.vx = 0.0f;
+		f.vy = 0.0f;
+		f.vz = 0.0f;
+		f.acceleration = ff.acceleration;
+		f.terminal = ff.terminalVelocity > 0.0f ? ff.terminalVelocity : 15.0f;
+		f.landZ = landZ;
+		s_falls.push_back(f);
+		s_listFrame = TheGameLogic->getFrame();
+	}
+}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 4; save and load, commit 6) after a load: the broken stretches again from the empty centre slots (the parts'
+	* IDs are saved, the stretches are not: 761A30), the layer's cells classified with them (registerAllAfterLoad, once the
+	* layer is there). The shell's BRIDGE_IMPASSABLE is RA3WeaponStatuses' (saved there). The units falling at the save
+	* fall no further (dead already; not saved) */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::restoreGaps()
+{
+	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
+	m_gaps.clear();
+	for (Int i = 4; i < (Int)m_parts.size(); ++i)
+	{
+		if (m_parts[i] != INVALID_ID)
+			continue;
+		const Real t = partOffset(i);
+		const Real len = pieceLength(i - 4);
+		const Real r = sqrtf(d->m_width * d->m_width + len * len);
+		m_gaps.push_back(t - 0.5f * r - 1.0f);
+		m_gaps.push_back(t + 0.5f * r + 1.0f);
+	}
+	m_impassable = !m_gaps.empty();
+	m_scored = !m_gaps.empty() && livePieces() == 0;
+	// the gatehouses' and end caps' DamageRangeModifier: their pools saved it; which have it (updateDeathModifiers)
+	m_rangeOn = 0;
+	for (Int i = 0; i < 4 && i < (Int)m_parts.size(); ++i)
+		if (inDeathRange(i))
+			m_rangeOn = (UnsignedByte)(m_rangeOn | (1u << i));
+	if (!m_gaps.empty() && TheTerrainLogic != nullptr)
+		TheTerrainLogic->setRA3BridgeGaps(getObject()->getID(), m_gaps);
 }
 
 //-------------------------------------------------------------------------------------------------

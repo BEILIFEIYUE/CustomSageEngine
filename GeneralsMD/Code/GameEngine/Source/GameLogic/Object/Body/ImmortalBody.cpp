@@ -33,6 +33,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/ImmortalBody.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 
@@ -55,7 +56,8 @@ ImmortalBody::~ImmortalBody()
 void ImmortalBody::internalChangeHealth( Real delta )
 {
 	// Don't let anything changes us to below one hit point
-	delta = max( delta, -getHealth() + 1 );
+	// (OpenCNC: its own health, ActiveBody's; a bridge shell's getHealth reports its parts')
+	delta = max( delta, -ActiveBody::getHealth() + 1 );
 
 	// extend functionality, but I go first because I can't let you die and then fix it, I must prevent
 	ActiveBody::internalChangeHealth( delta );
@@ -63,6 +65,28 @@ void ImmortalBody::internalChangeHealth( Real delta )
 	// nothing -- never mark it as dead.
 	DEBUG_ASSERTCRASH( (getHealth() > 0 && !getObject()->isEffectivelyDead() ), ("Immortal objects should never get marked as dead!"));
 
+}
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 4; IDA round 20, 20.11.1): a Red Alert 3 bridge's shell (the original's
+	* ManagerBody) reports its parts' average health (RA3BridgeBuilderBehavior::shellHealth; GGC_RA3_BRIDGE_SHELLHP_OWN=1:
+	* its own); everything else, and its own body's changes, its own */
+// ------------------------------------------------------------------------------------------------
+Real ImmortalBody::getHealth() const
+{
+	Real h;
+	if (getObject()->isKindOf(KINDOF_BRIDGE) && RA3BridgeBuilderBehavior::shellHealth(getObject(), &h, nullptr))
+		return h;
+	return ActiveBody::getHealth();
+}
+
+// ------------------------------------------------------------------------------------------------
+Real ImmortalBody::getMaxHealth() const
+{
+	Real m;
+	if (getObject()->isKindOf(KINDOF_BRIDGE) && RA3BridgeBuilderBehavior::shellHealth(getObject(), nullptr, &m))
+		return m;
+	return ActiveBody::getMaxHealth();
 }
 
 // ------------------------------------------------------------------------------------------------

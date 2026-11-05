@@ -342,6 +342,33 @@ PathfindLayerEnum Pathfinder::addRA3Bridge(Bridge *theBridge)
 }
 
 /**
+ * OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's layer's cells classified again after its broken
+ * stretches changed (TerrainLogic::setRA3BridgeGaps): the deck's cells over them off the bridge, the ground or water
+ * cells under them free (PathfindLayer::classifyLayerMapCell); the zones marked dirty as changeBridgeState does, the
+ * navmesh's tiles over it and the flow fields as an obstacle's change (classifyObjectFootprint)
+ */
+void Pathfinder::reclassifyRA3Bridge(Bridge *theBridge)
+{
+	if (theBridge == nullptr || m_map == nullptr)
+		return;
+	const PathfindLayerEnum layer = theBridge->getLayer();
+	if (layer <= LAYER_GROUND || layer >= LAYER_LAST || m_layers[layer].isUnused())
+		return;
+	m_layers[layer].classifyCells();
+	m_zoneManager.markZonesDirty();
+	if (TheNavMesh)
+	{
+		// the tiles over the bridge's cells (a margin of 2), as an obstacle's
+		const Region2D *bounds = theBridge->getBounds();
+		TheNavMesh->markDirtyCells(REAL_TO_INT_FLOOR(bounds->lo.x / PATHFIND_CELL_SIZE_F) - 2,
+			REAL_TO_INT_FLOOR(bounds->lo.y / PATHFIND_CELL_SIZE_F) - 2, REAL_TO_INT_FLOOR(bounds->hi.x / PATHFIND_CELL_SIZE_F) + 2,
+			REAL_TO_INT_FLOOR(bounds->hi.y / PATHFIND_CELL_SIZE_F) + 2);
+	}
+	if (TheFlowField)
+		TheFlowField->reset();
+}
+
+/**
  * Updates an object's layer, making sure the object is actually on the bridge first.
  */
 void Pathfinder::updateLayer(Object *obj, PathfindLayerEnum layer)

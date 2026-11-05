@@ -59,6 +59,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/DieModule.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageXmlView.h"
 #include "GameClient/FXList.h"
@@ -292,6 +293,11 @@ Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 {
 	validateArmorAndDamageFX();
 
+	// OpenCNC (Red Alert 3, bridges, commit 4): a bridge's shell, gatehouse or end cap with no centre piece left takes no
+	// damage (its attackers hold their fire: test13's T10)
+	if (RA3BridgeBuilderBehavior::takesNoDamage(getObject()))
+		return 0.0f;
+
 	//Subdual damage can't affect you if you can't be subdued
 	if( IsSubdualDamage(damageInfo.m_damageType)  &&  !canBeSubdued() )
 		return 0.0f;
@@ -467,6 +473,11 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		return;
 
 	if ( m_indestructible )
+		return;
+
+	// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's shell, gatehouse or end cap (the original's
+	// ManagerBody, ManagedImmortalBody): the hit goes to the bridge's parts (RA3BridgeBuilderBehavior::passDamage)
+	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))
 		return;
 
 	// initialize these, just in case we bail out early
@@ -945,6 +956,11 @@ void ActiveBody::attemptHealing( DamageInfo *damageInfo )
 		attemptDamage( damageInfo );
 		return;
 	}
+
+	// OpenCNC (Red Alert 3, bridges, commit 4; IDA round 20, 20.11.1: 765720 / 765A90): a heal on a Red Alert 3 bridge's
+	// shell, gatehouse or end cap goes to the bridge's parts, as its damage does (RA3BridgeBuilderBehavior::passDamage)
+	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))
+		return;
 
 	Object* obj = getObject();
 

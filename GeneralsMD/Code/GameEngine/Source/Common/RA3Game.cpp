@@ -487,6 +487,7 @@ void report(UnsignedInt frame)
 //   select <unit>     camera <unit> | <where>     report <unit> [<unit> ...]
 //   reveal                              (R7.8 (4): the local player sees the whole map from now on)
 //   expect <unit> health <|<=|=|>=|> <value>
+//   expect <unit> healthpct <|<=|=|>=|> <percent>   (bridges, commit 4: of its full health; B8's 66.67)
 //   expect <unit> facing = <degrees>             (R10.11: within 2 degrees)
 //   expect <unit> level <|<=|=|>=|> <0..3>       expect <unit> experience <|<=|=|>=|> <points>
 //   expect <unit> crusher | crushable <|<=|=|>=|> <level>   (now: with ExtraCrushLevels, R5.10)
@@ -1959,6 +1960,47 @@ static void reportBridges(UnsignedInt t)
 			burnt.c_str());
 		scn("t=%u bridge %u: quad %.1f %.1f / %.1f %.1f / %.1f %.1f / %.1f %.1f (from-left, from-right, to-right, to-left); "
 			"gaps [%s]", t, (unsigned)(k + 1), q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y, gaps.c_str());
+		// (bridges, commit 4; IDA round 20 reader B, item 4) under the deck: the cell centres (10 apart) on the quadrangle,
+		// deck - water over the water, deck - ground on land (the clearance blocks a cell when it is under 10)
+		{
+			Int nw = 0, nl = 0;
+			Real wLo = 1e9f, wHi = -1e9f, lLo = 1e9f;
+			Real lx = q[0].x, hx = q[0].x, ly = q[0].y, hy = q[0].y;
+			for (Int c = 1; c < 4; ++c)
+			{
+				lx = min(lx, q[c].x); hx = max(hx, q[c].x); ly = min(ly, q[c].y); hy = max(hy, q[c].y);
+			}
+			for (Real y = floorf(ly / 10.0f) * 10.0f + 5.0f; y <= hy; y += 10.0f)
+				for (Real x = floorf(lx / 10.0f) * 10.0f + 5.0f; x <= hx; x += 10.0f)
+				{
+					Bool in = true;
+					for (Int c = 0; c < 4 && in; ++c)
+					{
+						const Coord3D &a = q[c], &b = q[(c + 1) % 4];
+						const Real cr = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+						const Real cr0 = (b.x - a.x) * (q[(c + 2) % 4].y - a.y) - (b.y - a.y) * (q[(c + 2) % 4].x - a.x);
+						in = cr * cr0 >= 0.0f;
+					}
+					if (!in)
+						continue;
+					const Real ground = TheTerrainLogic->getGroundHeight(x, y);
+					Real waterZ = 0.0f;
+					if (TheTerrainLogic->isUnderwater(x, y, &waterZ) && waterZ > ground)
+					{
+						++nw;
+						wLo = min(wLo, v->getDeckZ() - waterZ);
+						wHi = max(wHi, v->getDeckZ() - waterZ);
+					}
+					else
+					{
+						++nl;
+						lLo = min(lLo, v->getDeckZ() - ground);
+					}
+				}
+			scn("t=%u bridge %u: under the deck (cell centres on the quad): %d over water, deck - water %.4f to %.4f; %d on "
+				"land, deck - ground from %.4f", t, (unsigned)(k + 1), (int)nw, nw ? wLo : 0.0f, nw ? wHi : 0.0f, (int)nl,
+				nl ? lLo : 0.0f);
+		}
 		for (Int i = 0; i < v->getPartCount(); ++i)
 		{
 			const Object *p = TheGameLogic->findObjectByID(v->getPartID(i));
@@ -3382,6 +3424,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 							w[3] == "bridge" ? layer > LAYER_GROUND && layer < LAYER_WALL : layer == atoi(w[3].c_str());
 			snprintf(text, sizeof(text), "%s layer %d (%s)", w[1].c_str(), (int)layer, w[3].c_str());
 			expectResult(c, ok, text);
+			return;
+		}
+		// (bridges, commit 4) healthpct: its health as a percentage of its full health (a bridge's centre pieces, B8)
+		if (what == "healthpct" && w.size() >= 5 && o->getBodyModule() && o->getBodyModule()->getMaxHealth() > 0)
+		{
+			const Real p = 100.0f * o->getBodyModule()->getHealth() / o->getBodyModule()->getMaxHealth();
+			snprintf(text, sizeof(text), "%s healthpct %.2f %s %s", w[1].c_str(), p, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(p, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "health" && w.size() >= 5 && o->getBodyModule())

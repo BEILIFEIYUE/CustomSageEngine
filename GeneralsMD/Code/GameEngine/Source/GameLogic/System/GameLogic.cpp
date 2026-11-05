@@ -4246,6 +4246,9 @@ void GameLogic::update()
 	if (perfObjectsStart != 0)
 		PerfStats::add(PerfStats::OBJECTS, PerfStats::now() - perfObjectsStart);
 
+	// OpenCNC (Red Alert 3, bridges, commit 4): the units falling from a broken bridge (RA3BridgeBuilderBehavior: 7CCCB0)
+	RA3BridgeBuilderBehavior::updateAll();
+
 	// update the Artificial Intelligence system
 	{
 		TheAI->UPDATE();

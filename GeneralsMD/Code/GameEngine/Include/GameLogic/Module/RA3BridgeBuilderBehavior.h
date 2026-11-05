@@ -35,7 +35,7 @@
 //     GateHouse = HV_Bridge_01_GateHouse
 //     GateHouse2 = ...                               (optional: else GateHouse turned 180 degrees; no official bridge has it)
 //     DamageNeighborSegementsAtHealthPercent = 0.6667  (a fraction, as the importer reads the Percentage; the original's
-//                                                       spelling; nothing reads it yet: B8, round 19)
+//                                                       spelling; B8: 72B080, commit 4)
 //   End
 // ---------------------------------------------------------------------------
 
@@ -47,6 +47,7 @@
 
 #include <vector>
 
+class DamageInfo;
 class Team;
 class ThingTemplate;
 
@@ -64,7 +65,12 @@ public:
 	Real m_width = 0;				///< the deck's width
 	AsciiString m_gateHouse;		///< part 0 (and 1 turned round, without GateHouse2)
 	AsciiString m_gateHouse2;		///< part 1
-	Real m_damageNeighborsAt = 0.6666666f;	///< DamageNeighborSegementsAtHealthPercent, a fraction (not used yet)
+	Real m_damageNeighborsAt = 0.6666666f;	///< DamageNeighborSegementsAtHealthPercent, a fraction (B8, 72B080: commit 4)
+	/// (commit 4; test14's U3) the gatehouse's ManagedImmortalBody DamageRangeModifier (the importer puts it here; the
+	/// end caps' is the same): from Min to Max of their full health they have that modifier (updateDeathModifiers)
+	Real m_partRangeMin = 0;			///< PartDamageRangeMin (a fraction)
+	Real m_partRangeMax = 0;			///< PartDamageRangeMax
+	AsciiString m_partRangeModifier;	///< PartDamageRangeModifier (AttributeModifier_BridgeImmortalDeath; none: not one)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -94,6 +100,21 @@ public:
 	/// (616AF0), its shell then its parts (7923D0, 792110, 6E1370). afterMapObjects: put them on the pathfinding map too
 	/// (its newMap has classified the objects there were then)
 	static void buildAll(Bool afterMapObjects);
+	/// (commit 4) a Red Alert 3 bridge's part: its shell's BridgeBuilder and its part number (nullptr: not one)
+	static RA3BridgeBuilderBehavior *ownerOf(const Object *part, Int *index);
+	/// (commit 4) ActiveBody::attemptDamage / attemptHealing: a shell's, gatehouse's or end cap's damage or heal goes to
+	/// the live centre pieces and the four gatehouses and end caps (TRUE: taken)
+	static Bool passDamage(Object *part, DamageInfo *damageInfo);
+	/// (commit 4) ActiveBody::estimateDamage: a shell, gatehouse or end cap whose bridge has no live centre piece takes none
+	static Bool takesNoDamage(const Object *part);
+	/// (commit 4; IDA round 20, 20.11.1) ImmortalBody::getHealth / getMaxHealth: a shell's are its parts' averages (TRUE)
+	static Bool shellHealth(const Object *shell, Real *health, Real *maxHealth);
+	/// (commit 4) Object::onDie: a centre piece died: the bridge breaks there (7D1030)
+	static void onPieceDied(Object *piece, const DamageInfo *damageInfo);
+	/// (commit 4) GameLogic::update, each frame: the units falling from broken bridges (7CCCB0)
+	static void updateAll();
+	/// (commit 4) its live centre pieces (KindOf BRIDGE_SEGMENT)
+	Int livePieces() const;
 
 	// RA3BridgeView (the scenario tool's "report bridges")
 	virtual Int getPartCount() const override { return (Int)m_parts.size(); }
@@ -104,7 +125,7 @@ public:
 	virtual Real getDeckZ() const override { return m_deckZ; }
 	virtual Int getLayer() const override { return m_layer; }
 	virtual void getQuad(Coord3D corners[4]) const override;
-	virtual Int getGapCount() const override { return 0; }
+	virtual Int getGapCount() const override { return (Int)(m_gaps.size() / 2); }
 	virtual void getGap(Int index, Real *from, Real *to) const override;
 	virtual Coord3D getEnd() const override { return m_end; }
 
@@ -116,6 +137,14 @@ private:
 	const AsciiString &partTemplateName(Int index, Bool *turned) const;	///< (commit 2) 792110
 	void registerLayer();							///< (commit 3) its layer in the old pathfinder
 	static void registerAllAfterLoad();				///< (commit 3) every bridge's layer again after a load
+	void breakPiece(Int index, ObjectID killer);	///< (commit 4) 7D1030: centre piece index is gone
+	void dropNeighbour(Int index);					///< (commit 4) B8, 72B080
+	Bool onQuad(const Coord3D *pos) const;			///< (commit 4) on the quadrangle (two-dimensional)
+	void dropUnits(const Coord3D &centre, Real r);	///< (commit 4) 7D1030 765-849: the units on or under it
+	void startFall(Object *o, UnsignedInt delay);	///< (commit 4) 7CCCB0
+	void updateDeathModifiers();					///< (commit 4) the gatehouses' and end caps' DamageRangeModifier on / off
+	Bool inDeathRange(Int index) const;				///< (commit 4) part index (0-3) is within it
+	void restoreGaps();								///< (commit 4; 6) after a load: the broken stretches again
 
 	Coord3D m_end;					///< the second map point (after 74B7B0); z: its ground + its map z
 	std::vector<ObjectID> m_parts;	///< by part number (RA3BridgeView.h); INVALID_ID: gone (761A30 saves them)
@@ -127,4 +156,8 @@ private:
 	Real m_length;					///< the quadrangle's length: 2 E + nA LA + nB LB
 	Int m_layer;					///< its pathfinding layer (0: none: not registered, or none free; commit 3)
 	Bool m_registered;				///< (commit 3) registerLayer has run (not saved: after a load it runs again)
+	std::vector<Real> m_gaps;		///< (commit 4) the broken stretches along the axis, (from, to) pairs (not saved: restoreGaps)
+	Bool m_impassable;				///< (commit 4) the shell has BRIDGE_IMPASSABLE (a centre piece broke)
+	Bool m_scored;					///< (commit 4) no centre piece left: noted
+	UnsignedByte m_rangeOn;			///< (commit 4) parts 0-3 with the DamageRangeModifier's AttributeModifier (bits)
 };

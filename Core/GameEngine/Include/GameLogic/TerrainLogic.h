@@ -190,6 +190,7 @@ protected:
 	Region2D					m_bounds; /// 2d bounds for quick screening.
 	PathfindLayerEnum	m_layer;  ///< Pathfind layer for this bridge.
 	Bool						m_ra3 = FALSE;	///< OpenCNC (bridges, commit 3): a Red Alert 3 bridge (Bridge(const RA3BridgeGeom &))
+	std::vector<Real>			m_ra3Gaps;	///< OpenCNC (bridges, commit 4): the broken stretches (ra3SetGaps)
 
 public:
 	// should be protected, but friendly access needed (srj)
@@ -222,6 +223,14 @@ public:
 	/// OpenCNC (bridges, commit 3): does the segment from-to (two-dimensional) touch the quadrangle: an end on it, or
 	/// across one of its sides
 	Bool ra3CrossesLine(const Coord3D *from, const Coord3D *to);
+	/// OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches along the axis from `from`, (lo, hi) pairs
+	/// (RA3BridgeBuilderBehavior's breakPiece): a point over one is not on the bridge (isPointOnBridge)
+	void ra3SetGaps(const std::vector<Real> &gaps) { m_ra3Gaps = gaps; }
+	/// OpenCNC (bridges, commit 4): is the point (two-dimensional) over one of the broken stretches
+	Bool ra3InGap(const Coord3D *pLoc) const;
+	/// OpenCNC (bridges, commit 4): is the point on the quadrangle, broken stretches or not (PathfindLayer: the cells
+	/// under the bridge that are its)
+	Bool ra3OnQuad(const Coord3D *pLoc);
 
 	void setBridgeObjectID( ObjectID id ) { m_bridgeInfo.bridgeObjectID = id; }
 	void setTowerObjectID( ObjectID id, BridgeTowerType which ) { m_bridgeInfo.towerObjectID[ which ] = id; }
@@ -317,6 +326,9 @@ public:
 	/// OpenCNC (bridges, commit 3): does the segment from-to touch a Red Alert 3 bridge's quadrangle (the navmesh,
 	/// which has no bridge layer, leaves such a query to the grid: NavMeshSystem::findPath)
 	Bool lineCrossesRA3Bridge(const Coord3D *from, const Coord3D *to) const;
+	/// OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches of the Red Alert 3 bridge whose shell this is
+	/// (Bridge::ra3SetGaps), and its layer's cells classified again (Pathfinder::reclassifyRA3Bridge)
+	void setRA3BridgeGaps(ObjectID shellID, const std::vector<Real> &gaps);
 	/// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): is there a Red Alert 3 bridge on the map (NavMeshSystem::findPath)
 	Bool hasRA3Bridge() const;
 	virtual void deleteBridge( Bridge *bridge );	///< remove a bridge

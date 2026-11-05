@@ -50,6 +50,10 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual void internalChangeHealth( Real delta ) override;								///< change health
+	/// OpenCNC (Red Alert 3, bridges, commit 4; IDA round 20, 20.11.1): a Red Alert 3 bridge's shell reports its parts'
+	/// average health and full health (ManagerBody 72F980 / 72FBC0: RA3BridgeBuilderBehavior::shellHealth); else its own
+	virtual Real getHealth() const override;
+	virtual Real getMaxHealth() const override;
 
 protected:
 

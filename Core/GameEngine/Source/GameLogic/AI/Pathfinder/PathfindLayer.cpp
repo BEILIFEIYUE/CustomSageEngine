@@ -493,6 +493,116 @@ PathfindCell *PathfindLayer::getCell(Int x, Int y)
 
 
 /**
+ * OpenCNC (Red Alert 3, bridges, commit 4): the clearance under a Red Alert 3 bridge below which its ground (water)
+ * cells are impassable: the original's CE3E2C+60 (IDA round 19, 19.5.4.1d), PathfindSettings' LayerZCloseEnough, 10
+ * (IDA round 20 reader B, item 4, E1, and the SDK's Xml/System/PathfindSettings.xml): Generals' LAYER_Z_CLOSE_ENOUGH_F
+ * and the same test (strict in the original; ours >=, a stand-in: below), over the water's surface where there is
+ * water. test13 (T7): the low bridge (its deck
+ * about 10 over the water) keeps the ships back until it is broken, the high one (80) does not: the low one is right
+ * on the threshold (the scenarios' "report bridges" gives deck - water under each deck). GGC_RA3_BRIDGE_CLEARANCE=
+ * <value> (40: the guess before round 20). (Generals' bridges: their deck less than LAYER_Z_CLOSE_ENOUGH_F over the
+ * ground, below, unchanged)
+ */
+static Real ra3BridgeClearance()
+{
+	static const Real clearance = []()
+	{
+		const char *v = getenv("GGC_RA3_BRIDGE_CLEARANCE");
+		return v != nullptr && v[0] != 0 ? (Real)atof(v) : 10.0f;
+	}();
+	return clearance;
+}
+
+/**
+ * OpenCNC (Red Alert 3, bridges, commit 4): GGC_RA3_BRIDGE_CLEARANCE_OLD=1: a Red Alert 3 bridge's ground cells as before
+ * commit 4 (Generals' test below: the ground's height, not the water's, + LAYER_Z_CLOSE_ENOUGH_F; no cell freed again).
+ * No CLEARANCE value gives that: 0 frees the banks under the deck's ends, 10 and up count the water's surface
+ */
+static Bool ra3BridgeClearanceStrict();
+
+static Bool ra3BridgeClearanceOld()
+{
+	static const Bool old = []()
+	{
+		const char *v = getenv("GGC_RA3_BRIDGE_CLEARANCE_OLD");
+		return v != nullptr && v[0] == '1';
+	}();
+	return old;
+}
+
+/**
+ * OpenCNC (Red Alert 3, bridges, commit 4): GGC_RA3_BRIDGE_CLEARANCE_STRICT=1: the clearance's test strict (deck tied
+ * with water / ground + clearance not blocked: the original's, E1); by default the tie is blocked (a stand-in, below)
+ */
+static Bool ra3BridgeClearanceStrict()
+{
+	static const Bool strict = []()
+	{
+		const char *v = getenv("GGC_RA3_BRIDGE_CLEARANCE_STRICT");
+		return v != nullptr && v[0] == '1';
+	}();
+	return strict;
+}
+
+/**
+ * OpenCNC (Red Alert 3, bridges, commit 4): the ground (water) cell under a Red Alert 3 bridge's layer cell (19.5.4.1d):
+ * impassable when the layer cell is on the deck (not impassable, not an end cell joining the ground) and the deck is less
+ * than ra3BridgeClearance() over the ground, or over the water's surface where there is water, and the cell's centre is
+ * not over a broken stretch (Generals' layer keeps the cells on the side lines BRIDGE_IMPASSABLE through a gap,
+ * isCellOnSide: the water there must not be fenced off: test13's H, the units swam through the gap). Else, when it is
+ * impassable so (a broken stretch, a repaired one), classified again (Pathfinder::classifyMapCell: clear, cliff, water;
+ * an obstacle kept). The cells Generals' test looks at (the layer's cells that are not impassable: the deck, its sides,
+ * its end lines) and those with a corner on the quadrangle in a broken stretch (no other bridge's)
+ */
+static void classifyRA3BridgeGround(Int i, Int j, PathfindCell *cell, Bridge *theBridge, const Coord3D &topLeftCorner,
+	const Coord3D &center)
+{
+	PathfindCell *groundCell = TheAI->pathfinder()->getCell(LAYER_GROUND, i, j);
+	if (groundCell == nullptr)
+		return;
+	Coord3D c[4];
+	c[0] = topLeftCorner;
+	c[1] = topLeftCorner;
+	c[1].x += PATHFIND_CELL_SIZE_F;
+	c[2] = c[1];
+	c[2].y += PATHFIND_CELL_SIZE_F;
+	c[3] = topLeftCorner;
+	c[3].y += PATHFIND_CELL_SIZE_F;
+	Bool mine = cell->getType() != PathfindCell::CELL_IMPASSABLE;
+	for (Int k = 0; k < 4 && !mine; ++k)
+		mine = theBridge->ra3OnQuad(&c[k]);
+	if (!mine)
+		return;
+#if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
+	const PathfindCell::CellType blocked = PathfindCell::CELL_IMPASSABLE;
+#else
+	const PathfindCell::CellType blocked = PathfindCell::CELL_BRIDGE_IMPASSABLE;
+#endif
+	Bool block = false;
+	if (cell->getType() != PathfindCell::CELL_IMPASSABLE && !(cell->getConnectLayer() == LAYER_GROUND) &&
+		!theBridge->ra3InGap(&center))
+	{
+		Real surface = TheTerrainLogic->getLayerHeight(center.x, center.y, LAYER_GROUND);
+		Real waterZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater(center.x, center.y, &waterZ) && waterZ > surface)
+			surface = waterZ;
+		// STAND-IN: the original's test is strict (IDA round 20 reader B, E1), so its deck - water on these bridges must be
+		// a little under 10; our deck / water heights tie at exactly 10.0 (Snow Plow's bridges 2 and 4), and test13's T7
+		// (E3: the low bridge keeps the ships back) needs the tie blocked. Where the original's layer height and water
+		// height come from is asked in round 21. GGC_RA3_BRIDGE_CLEARANCE_STRICT=1: the strict test (E1)
+		const Real deck = theBridge->getBridgeHeight(&center, nullptr);
+		block = ra3BridgeClearanceStrict() ? surface + ra3BridgeClearance() > deck : surface + ra3BridgeClearance() >= deck;
+	}
+	if (block)
+	{
+		if (!(groundCell->getType() == PathfindCell::CELL_OBSTACLE))
+			groundCell->setType(blocked);
+	}
+	else if (groundCell->getType() == blocked)
+		Pathfinder::classifyMapCell(i, j, groundCell);
+}
+
+/**
  * Classify the given map cell as clear, or not, etc.
  */
 void PathfindLayer::classifyLayerMapCell( Int i, Int j , PathfindCell *cell, Bridge *theBridge)
@@ -577,6 +687,12 @@ void PathfindLayer::classifyLayerMapCell( Int i, Int j , PathfindCell *cell, Bri
 	Coord3D center = topLeftCorner;
 	center.x += PATHFIND_CELL_SIZE/2;
 	center.y += PATHFIND_CELL_SIZE/2;
+	// OpenCNC (Red Alert 3, bridges, commit 4): under a Red Alert 3 bridge its own clearance, over the water's surface
+	// where there is water (classifyRA3BridgeGround); Generals' bridges as before
+	if (theBridge->isRA3() && !ra3BridgeClearanceOld()) {
+		classifyRA3BridgeGround(i, j, cell, theBridge, topLeftCorner, center);
+		return;
+	}
 	if (cell->getType()!=PathfindCell::CELL_IMPASSABLE) {
 		if (!(cell->getConnectLayer()==LAYER_GROUND) ) {
 			// Check for bridge clearance.  If the ground isn't 1 pathfind cells below, mark impassable.

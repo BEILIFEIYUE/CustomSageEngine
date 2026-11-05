@@ -3602,7 +3602,9 @@ std::string Importer::object(const Asset &go)
 		{
 			std::string extra;
 			for (const char *k : { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", "PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP",
-			                       "OPTIMIZED_SOUND" })
+			                       "OPTIMIZED_SOUND",
+			                       // (bridges, commit 4) the three 7D1030 reads (a bridge breaking under it)
+			                       "COMMANDO", "CAN_PLACE_CHARGE", "SNIPER" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())
@@ -6887,7 +6889,23 @@ std::string Importer::object(const Asset &go)
 				if (m.has(f))
 					bb += std::string("    ") + f + " = " + num(m.getFloat(f)) + "\n";
 			bb += "    DamageNeighborSegementsAtHealthPercent = " +
-				  num(m.getFloat("DamageNeighborSegementsAtHealthPercent", 0.6666666f)) + "\n  End\n";
+				  num(m.getFloat("DamageNeighborSegementsAtHealthPercent", 0.6666666f)) + "\n";
+			// (bridges, commit 4; test14's U3) the gatehouse's ManagedImmortalBody DamageRangeModifier (BaseBridge.xml:
+			// Min 0, Max 0.1, AttributeModifier_BridgeImmortalDeath: UNATTACKABLE; the end caps' is the same): the bridge
+			// puts it on its gatehouses and end caps while their health is in it (RA3BridgeBuilderBehavior's
+			// updateDeathModifiers)
+			if (const Asset *gh = ref(m, "GateHouse", "GameObject"))
+			{
+				const TokenObject g = TokenObject::root(*gh);
+				for (const TokenObject &body : modules(g, "Body"))
+					if (body.isType("ManagedImmortalBody"))
+						for (const TokenObject &r : body.list("DamageRangeModifier"))
+							if (const Asset *am = ref(r, "AttributeModifier", "AttributeModifier"))
+								bb += "    PartDamageRangeMin = " + num(r.getFloat("Min", 0)) +
+									  "\n    PartDamageRangeMax = " + num(r.getFloat("Max", 0)) +
+									  "\n    PartDamageRangeModifier = " + am->instanceName() + "\n";
+			}
+			bb += "  End\n";
 			if (complete)
 				behaviors += bb;
 			else
@@ -7232,8 +7250,7 @@ std::string Importer::object(const Asset &go)
 		else if (opt.ra3Bridges && b.isType("ManagedImmortalBody"))
 		{
 			engineBody = "ImmortalBody";
-			if (!b.list("DamageRangeModifier").empty())
-				res.skipped.push_back("Body/ManagedImmortalBody DamageRangeModifier (not yet)");
+			// (bridges, commit 4) its DamageRangeModifier: the shell's BridgeBuilder carries the gatehouse's
 		}
 		if (!engineBody)
 		{

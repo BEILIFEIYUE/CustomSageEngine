@@ -1,4 +1,5 @@
-# Map: -ra3skirmish map_mp_2_feasel5. Run it with GGC_RULES_ON=bridge (rules 4); without it there is no bridge to cross.
+# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1: none,
+# and nothing to cross; before: GGC_RULES_ON=bridge, rules 4).
 # (bridges, commit 3; claude_docs/bridge_design_draft.md, four 2) Red Alert 3's bridges in the old (grid) pathfinder:
 # Snow Plow (map_mp_2_feasel5), one Soviet player. Bridge 2 (the test9 bridge) runs from its gatehouse 0 at
 # (1711.7, 3131.2) to its far gatehouse at (1961.5, 3621.2) (63 degrees, 550 long, 180 wide, deck z 210). Along its axis
@@ -6,8 +7,17 @@
 # about 552 (the SDK map's heightmap: ~/p2tools/bridge3/tools/water_pts.py).
 #   A Conscript (50 a second) and a Hammer (75) on the axis before the near end cross to the far bank: on the bridge
 #   (layer bridge, z over 205) at mid-bridge, then on the ground at their goals (about 90 and 130 beyond the far end).
-#   A Bullfrog (100, in the water) and a Dreadnought (50) cross under it on the river, 350 to each side of the axis
-#   (200 and 400 along it, ground 123-145): always layer ground, in the water, then at their goals.
+#   A Bullfrog (100, in the water) and a Dreadnought (50) cross under a bridge on the river: always layer ground, in the
+#   water, right under the deck half way, then at their goals.
+#   (2026-11-05, bridges commit 4) Their legs are under bridge 1 now, not bridge 2: the low bridge 2 (its deck 10 over
+#   the water) keeps ships back while it stands (claude_docs/test13_bridge_decode.md, T7: the clearance,
+#   GGC_RA3_BRIDGE_CLEARANCE, 40), the high bridge 1 (deck 280, 80 over the water) does not. Bridge 1 runs from
+#   (1010.2, 3910.4) to (952.3, 3263.0) (-95.1 degrees, 650 long, 180 wide); the river under it from about 125 to 525
+#   along its axis (ground 80-130). The Bullfrog takes test13's hovercraft track (644, f4234-f4405: (1139, 3527) ->
+#   (790, 3465), 370 to 464 along the axis, 162 east of it to 188 west), under the axis at (977, 3498); the Dreadnought
+#   the same track back the other way, 150 further up the axis ((803.4, 3614.4) -> (1152.4, 3676.4), under the axis at
+#   (987, 3647)), so that the two do not meet under the deck (~/p2tools/bridge45/tools/w1.py: water all the way, 40 to
+#   either side too). The check times are ours (set for these legs), not the original's.
 # "report bridges" gives each bridge's layer (no longer 0). Switches: GGC_RA3_BRIDGE_FOOTPRINT_OLD=1 (the deck's parts
 # take ground cells again: the ships may be stopped), GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1 (the navmesh's path: no bridge,
 # the land units go round or stop at the bank), GGC_RA3_BRIDGE_AFTER=1 (the layers registered after newMap).
@@ -17,43 +27,51 @@ players: 1
 0: report bridges
 0: spawn c me SovietAntiInfantryInfantry at 1690 3090 facing 63
 0: spawn h me SovietAntiVehicleVehicleTech1 at 1671 3051 facing 63
-0: spawn f me SovietAntiAirShip at 2114.4 3150.4 facing 153
-0: spawn d me SovietAntiStructureShip at 1581.6 3646.5 facing -27
+0: spawn f me SovietAntiAirShip at 1139 3527 facing -169.9
+0: spawn d me SovietAntiStructureShip at 803.4 3614.4 facing 10.1
 1: expect c layer ground
 1: expect h layer ground
 1: expect f water
 1: expect d water
 10: c move at 2000 3700
 10: h move at 2020.6 3737
-10: f move at 1490.7 3468.3
-10: d move at 2205.2 3328.6
+10: f move at 790 3465
+10: d move at 1152.4 3676.4
+20: report f d
+30: report f d
+30: expect f layer ground
 40: report c h f d
 40: expect f layer ground
 40: expect f water
-60: expect f layer ground
+40: expect f distance at 977 3498 < 90
+50: report f d
+50: expect f layer ground
+60: report f d
+60: expect d layer ground
+60: expect d water
 70: expect h layer bridge
 70: expect h z > 205
-80: expect f layer ground
+70: report f d
+70: expect d distance at 987 3647 < 90
+80: expect d layer ground
 80: report c h f d
 95: expect h layer bridge
 95: expect h z > 205
 100: expect c layer bridge
 100: expect c z > 205
-115: expect d layer ground
-115: expect d water
+100: report d
 120: report c h f d
 140: expect c layer bridge
 140: expect c z > 205
-140: expect d layer ground
 160: report c h f d
 200: report c h f d
-300: expect f distance at 1490.7 3468.3 < 60
+300: expect f distance at 790 3465 < 60
 300: expect f layer ground
 450: expect c distance at 2000 3700 < 30
 450: expect c layer ground
 450: expect h distance at 2020.6 3737 < 30
 450: expect h layer ground
-450: expect d distance at 2205.2 3328.6 < 80
+450: expect d distance at 1152.4 3676.4 < 80
 450: expect d layer ground
 450: report c h f d
 460: quit

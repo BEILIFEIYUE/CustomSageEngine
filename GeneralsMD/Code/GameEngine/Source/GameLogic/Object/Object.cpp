@@ -88,6 +88,7 @@
 #include "GameLogic/Module/ObjectWeaponStatusHelper.h"
 #include "GameLogic/Module/OverchargeBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3Superweapons.h"
@@ -4986,6 +4987,11 @@ void Object::onDie( DamageInfo *damageInfo )
 		if (die)
 			die->onDie(damageInfo);
 	}
+
+	// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's centre piece: the bridge breaks there, after the
+	// piece's own die modules (its *_Dying, its DestroyDie): RA3BridgeBuilderBehavior::onPieceDied (7D1030)
+	if (isKindOf(KINDOF_BRIDGE_SEGMENT))
+		RA3BridgeBuilderBehavior::onPieceDied(this, damageInfo);
 
 	// When objects die we remove from the radar as they're really not interesting anymore
 	if( m_radarData )

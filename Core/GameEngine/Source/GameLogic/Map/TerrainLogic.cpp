@@ -479,6 +479,38 @@ Bool Bridge::ra3CrossesLine(const Coord3D *from, const Coord3D *to)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 4): is the point (two-dimensional) over one of the broken stretches: its place
+	* along the axis (from `from` towards `to`) within one (RA3BridgeBuilderBehavior's breakPiece: [t - r / 2 - 1,
+	* t + r / 2 + 1], the original's 7D1030 765-766) */
+//-------------------------------------------------------------------------------------------------
+Bool Bridge::ra3InGap(const Coord3D *pLoc) const
+{
+	const Real dx = m_bridgeInfo.to.x - m_bridgeInfo.from.x, dy = m_bridgeInfo.to.y - m_bridgeInfo.from.y;
+	const Real len = sqrtf(dx * dx + dy * dy);
+	if (len <= 0.0f)
+		return false;
+	const Real t = ((pLoc->x - m_bridgeInfo.from.x) * dx + (pLoc->y - m_bridgeInfo.from.y) * dy) / len;
+	for (size_t k = 0; k + 1 < m_ra3Gaps.size(); k += 2)
+		if (t >= m_ra3Gaps[k] && t <= m_ra3Gaps[k + 1])
+			return true;
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 4): isPointOnBridge with the broken stretches left out */
+//-------------------------------------------------------------------------------------------------
+Bool Bridge::ra3OnQuad(const Coord3D *pLoc)
+{
+	if (m_ra3Gaps.empty())
+		return isPointOnBridge(pLoc);
+	std::vector<Real> gaps;
+	gaps.swap(m_ra3Gaps);
+	const Bool on = isPointOnBridge(pLoc);
+	gaps.swap(m_ra3Gaps);
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 Bridge::~Bridge()
 {
@@ -495,6 +527,8 @@ Bool Bridge::isPointOnBridge(const Coord3D *pLoc)
 	if (pLoc->x > m_bounds.hi.x) return(false);
 	if (pLoc->y < m_bounds.lo.y) return(false);
 	if (pLoc->y > m_bounds.hi.y) return(false);
+	// OpenCNC (Red Alert 3, bridges, commit 4): a broken stretch of a Red Alert 3 bridge is not on it
+	if (m_ra3 && !m_ra3Gaps.empty() && ra3InGap(pLoc)) return(false);
 
 	Vector3 testPt(pLoc->x, pLoc->y, pLoc->z);
 	Vector3 left1(m_bridgeInfo.fromLeft.x, m_bridgeInfo.fromLeft.y, m_bridgeInfo.fromLeft.z);
@@ -1616,6 +1650,28 @@ Bool TerrainLogic::lineCrossesRA3Bridge(const Coord3D *from, const Coord3D *to) 
 			return true;
 	}
 	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches of the Red Alert 3 bridge whose shell this is
+	* (RA3BridgeBuilderBehavior: breakPiece, repair, restoreGaps), and its layer's cells classified again: a cell with a
+	* corner over one is not on the bridge; the ground or the water under them as without a bridge
+	* (Pathfinder::reclassifyRA3Bridge) */
+//-------------------------------------------------------------------------------------------------
+void TerrainLogic::setRA3BridgeGaps(ObjectID shellID, const std::vector<Real> &gaps)
+{
+	for (Bridge *pBridge = m_bridgeListHead; pBridge; pBridge = pBridge->getNext())
+	{
+		if (pBridge->isRA3() && pBridge->peekBridgeInfo()->bridgeObjectID == shellID)
+		{
+			pBridge->ra3SetGaps(gaps);
+			if (TheAI != nullptr && TheAI->pathfinder() != nullptr)
+				TheAI->pathfinder()->reclassifyRA3Bridge(pBridge);
+			if (TheTacticalView)
+				TheTacticalView->onBridgeChanged();
+			return;
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

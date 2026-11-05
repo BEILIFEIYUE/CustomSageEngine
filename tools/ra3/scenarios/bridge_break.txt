@@ -1,0 +1,200 @@
+# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1:
+# none). (bridges, commit 4; claude_docs/test13_bridge_decode.md, five, T1-T7, T10; test14_bridge_decode.md, five, U2-U4;
+# IDA round 19 reader B, 19.5.3-19.5.4)
+# Snow Plow, one Allied player, messages on (the player's orders as GameMessages: a move onto a deck goes onto it).
+#   Bridge 2 (the low one, deck 210 over water 200: test9's and test13's; its gatehouse 1 is ObjectID 19) from its shell
+#   (1711.7, 3131.2) at 63.0 degrees, 650 long (gatehouse 1 at (2006.9, 3710.3)), 180 wide, centre pieces (parts 4-8) at
+#   125 ... 525 along it. Bridge 1 (the high one, deck 280) from (1010.2, 3910.4) to its gatehouse 1 at (952.3, 3263.0).
+#   - T7: a Hydrofoil (h1, a ship only) east of bridge 2 cannot get under it to the west while it stands; another (h2)
+#     passes under bridge 1. Once bridge 2 is broken h1 goes through.
+#   - U2, U4 (test14): a Guardian (g1) force-attacks bridge 2's shell from 300 to 360 (the order is carried out: "query
+#     g1 b2s u4", shots > 0); each hit goes to all five centre pieces and the four gatehouses and end caps (all below
+#     100 %). Then gatehouse 0 is damaged down to 30 %: all nine at 30 % (they were the same, the one hit counted once:
+#     U3). The original's click on the deck gives the shell; ours has no model (BaseBridge's proxy draw: a click picks
+#     a centre piece, RA3ModelDraw::pick), so the scenario names the shell (the interface: not done).
+#   - T1: bridge 2's gatehouse 1 killed: its damage goes to all five centre pieces and the other gatehouses and end caps:
+#     the pieces die in that frame (the log's "[ra3bridge] frame F: ... part k broke" lines, one F); the gatehouses and
+#     end caps stay (ImmortalBody: 1 of 1000 left, with AttributeModifier_BridgeImmortalDeath, 0-0.1 %: Red Alert 3's
+#     UNATTACKABLE; U3); the shell has BRIDGE_IMPASSABLE.
+#   - T4-T6: the two Javelins and the dog on its deck fall (STUNNED_FLAILING and the dead mark at once; after 0..10
+#     frames a hop of 10, back on the deck 9 frames on, then down, killed in the water: IDA round 20 reader B, items 8, 9,
+#     7AA980; in the water by 473 whatever the delay), the IFV on it dies there; a dog swimming
+#     130 off its axis (inside r = 206, outside the quadrangle) and the far bank's units are left alone.
+#   - T10: a Guardian ordered to force-attack the gatehouse afterwards fires no shot (nothing left to break).
+#   - T2, T3, T4 on bridge 1: centre piece 6 killed: the dog swimming right under it and the Riptide in the water under
+#     it die; the dog 189 off the axis lives; Tanya on its deck (COMMANDO, CAN_PLACE_CHARGE) falls as well (2026-11-05:
+#     the original spares one only when it is also linked to a gatehouse, round 20 item 11; that link is not known
+#     here, so no one is spared; GGC_RA3_BRIDGE_COMMANDO_OLD=1: spared, as before); pieces 5 and 7
+#     (B8) are down to 66.67 % of their health, 4 and 8 untouched. Then piece 8 killed: 7, between the two gaps, goes in
+#     that frame too (the cascade); 4 and 5 stay. U2: then bridge 1's shell is killed: 4 and 5 go in that frame.
+# Switches: GGC_RA3_BRIDGE_CLEARANCE=<v> (10), GGC_RA3_BRIDGE_CLEARANCE_OLD=1, GGC_RA3_BRIDGE_DMGSPLIT_OLD=1 / _EVEN=1,
+# GGC_RA3_BRIDGE_SHELLDMG_OFF=1, GGC_RA3_BRIDGE_HEALSPLIT_OFF=1, GGC_RA3_BRIDGE_SHELLHP_OWN=1,
+# GGC_RA3_BRIDGE_PARTDMG_OFF=1, GGC_RA3_BRIDGE_FALLDELAY_OFF=1, GGC_RA3_BRIDGE_FALL_OLD=1, GGC_RA3_BRIDGE_QUERY_CENTRE=1,
+# GGC_RA3_BRIDGE_COMMANDO_OLD=1,
+# GGC_RA3_BRIDGE_FALL_OFF=1, GGC_RA3_BRIDGE_DEATHNORMAL=1, GGC_RA3_BRIDGE_NEIGHBOR_OFF=1, GGC_RA3_BRIDGE_CASCADE_OFF=1,
+# GGC_RA3_BRIDGE_BREAK_OFF=1 (as before: these expectations fail).
+timebase: 15
+faction: Allied
+players: 1
+messages: on
+0: report bridges
+0: name b2s bridge 2 part shell
+0: name b2g0 bridge 2 part 0
+0: name b2g1 bridge 2 part 1
+0: name b2e2 bridge 2 part 2
+0: name b2e3 bridge 2 part 3
+0: name b2p4 bridge 2 part 4
+0: name b2p5 bridge 2 part 5
+0: name b2p6 bridge 2 part 6
+0: name b2p7 bridge 2 part 7
+0: name b2p8 bridge 2 part 8
+0: name b1s bridge 1 part shell
+0: name b1p4 bridge 1 part 4
+0: name b1p5 bridge 1 part 5
+0: name b1p6 bridge 1 part 6
+0: name b1p7 bridge 1 part 7
+0: name b1p8 bridge 1 part 8
+1: spawn a1 me AlliedAntiVehicleInfantry at 1690.4 3089.3 facing 63
+1: spawn a2 me AlliedAntiVehicleInfantry at 1662.2 3089.1 facing 63
+1: spawn d1 me AlliedScoutInfantry at 1706.7 3066.4 facing 63
+1: spawn v1 me AlliedAntiAirVehicleTech1 at 1675.4 3059.9 facing 63
+1: spawn ok1 me AlliedScoutInfantry at 1934.2 3281.5 onwater
+1: spawn fb me AlliedAntiVehicleInfantry at 2038.7 3772.7 facing 243
+1: spawn gt me AlliedAntiVehicleVehicleTech1 at 2021.0 3804.1 facing 243
+1: spawn h1 me AlliedAntiAirShip at 2070.7 3284.9 facing 153 onwater
+1: spawn h2 me AlliedAntiAirShip at 1139 3527 facing 190 onwater
+1: spawn tn me AlliedCommandoTech1 at 1014.7 3960.2 facing 265
+1: spawn g1 me AlliedAntiVehicleVehicleTech1 at 1655.0 3020.0 facing 63
+2: expect ok1 water
+2: expect h1 water
+2: expect h2 water
+2: expect g1 land
+5: a1 move at 1832.6 3434.4
+5: a2 move at 1931.4 3496.2
+5: d1 move at 1868.6 3350.9
+5: v1 move at 1880.6 3462.6
+5: tn move at 980.8 3581.7
+5: h1 move at 1625.2 3512.0
+5: h2 move at 790 3465
+100: report h1 h2
+200: report h1 h2
+200: spawn sw me AlliedScoutInfantry at 997.1 3550.1 onwater
+200: spawn rt me AlliedAntiInfantryVehicle at 1014.8 3512.4 onwater
+200: spawn ok2 me AlliedScoutInfantry at 1163.5 3503.1 onwater
+300: report h1 h2
+300: expect h2 distance at 790 3465 < 80
+300: expect h1 distance at 1625.2 3512.0 > 250
+299: query g1 b2s u4
+300: measure g1 vs b2s
+300: g1 forceattack b2s
+360: g1 stop
+361: measure g1 report
+361: expect g1 shots > 0
+362: expect b2p4 healthpct < 99.99
+362: expect b2p5 healthpct < 99.99
+362: expect b2p6 healthpct < 99.99
+362: expect b2p7 healthpct < 99.99
+362: expect b2p8 healthpct < 99.99
+362: expect b2g0 healthpct < 99.99
+362: expect b2g1 healthpct < 99.99
+362: expect b2e2 healthpct < 99.99
+362: expect b2e3 healthpct < 99.99
+362: report b2p4 b2p5 b2p6 b2p7 b2p8 b2g0 b2g1 b2e2 b2e3
+363: b2g0 health 30
+364: expect b2p4 healthpct > 29.99
+364: expect b2p4 healthpct < 30.01
+364: expect b2p5 healthpct > 29.99
+364: expect b2p5 healthpct < 30.01
+364: expect b2p6 healthpct > 29.99
+364: expect b2p6 healthpct < 30.01
+364: expect b2p7 healthpct > 29.99
+364: expect b2p7 healthpct < 30.01
+364: expect b2p8 healthpct > 29.99
+364: expect b2p8 healthpct < 30.01
+364: expect b2g0 healthpct > 29.99
+364: expect b2g0 healthpct < 30.01
+364: expect b2g1 healthpct > 29.99
+364: expect b2g1 healthpct < 30.01
+364: expect b2e2 healthpct > 29.99
+364: expect b2e2 healthpct < 30.01
+364: expect b2e3 healthpct > 29.99
+364: expect b2e3 healthpct < 30.01
+364: expect b2g0 unmodified AttributeModifier_BridgeImmortalDeath
+440: report a1 a2 d1 v1 tn
+440: expect a1 layer bridge
+440: expect a1 z > 205
+440: expect a2 layer bridge
+440: expect d1 layer bridge
+440: expect v1 layer bridge
+440: expect v1 z > 205
+440: expect tn layer bridge
+440: expect tn z > 275
+440: expect sw alive
+440: expect rt alive
+450: b2g1 kill
+451: expect b2p4 dead
+451: expect b2p5 dead
+451: expect b2p6 dead
+451: expect b2p7 dead
+451: expect b2p8 dead
+451: expect b2g0 alive
+451: expect b2g1 alive
+451: expect b2e2 alive
+451: expect b2e3 alive
+451: expect b2s status BRIDGE_IMPASSABLE
+451: expect b2g0 healthpct < 0.2
+451: expect b2g1 healthpct < 0.2
+451: expect b2e2 healthpct < 0.2
+451: expect b2e3 healthpct < 0.2
+451: expect b2g1 modified AttributeModifier_BridgeImmortalDeath
+451: expect b2e2 modified AttributeModifier_BridgeImmortalDeath
+451: expect b2g1 status UNATTACKABLE
+451: expect a1 dead
+451: expect a2 dead
+451: expect d1 dead
+451: expect v1 dead
+451: expect a1 condition STUNNED_FLAILING
+451: expect ok1 alive
+451: expect fb alive
+451: expect gt alive
+451: report bridges
+455: expect a1 z > 209.9
+460: h1 move at 1625.2 3512.0
+460: gt forceattack b2g1
+461: measure gt vs b2g1
+470: report h1
+476: expect a1 z < 202
+500: b1p6 kill
+501: expect b1p6 dead
+501: expect b1p5 healthpct < 66.7
+501: expect b1p5 healthpct > 66.6
+501: expect b1p7 healthpct < 66.7
+501: expect b1p7 healthpct > 66.6
+501: expect b1p4 healthpct > 99.9
+501: expect b1p8 healthpct > 99.9
+501: expect sw dead
+501: expect rt dead
+501: expect ok2 alive
+501: expect tn dead
+501: expect b1s status BRIDGE_IMPASSABLE
+501: report bridges
+501: report h1
+520: b1p8 kill
+521: expect b1p8 dead
+521: expect b1p7 dead
+521: expect b1p6 dead
+521: expect b1p5 alive
+521: expect b1p4 alive
+521: expect tn dead
+521: report bridges
+521: report h1
+600: b1s kill
+601: expect b1p4 dead
+601: expect b1p5 dead
+601: report bridges
+601: report h1
+700: measure gt report
+700: expect gt shots = 0
+700: report h1
+700: expect h1 distance at 1625.2 3512.0 < 80
+710: quit

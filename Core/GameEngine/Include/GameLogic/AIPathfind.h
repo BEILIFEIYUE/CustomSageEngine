@@ -262,6 +262,9 @@ public:
 	/// OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge's layer (TerrainLogic::addRA3BridgeToLogic): as
 	/// addBridge; added after newMap (GGC_RA3_BRIDGE_AFTER=1, a load) its cells allocated and classified here
 	PathfindLayerEnum addRA3Bridge(Bridge *theBridge);
+	/// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's layer's cells classified again (its broken
+	/// stretches changed: TerrainLogic::setRA3BridgeGaps), the zones marked dirty (as changeBridgeState)
+	void reclassifyRA3Bridge(Bridge *theBridge);
 
 	void addWallPiece(Object *wallPiece); // Adds a wall piece.
 	void removeWallPiece(Object *wallPiece);  // Removes a wall piece.
