@@ -2,7 +2,8 @@
 
   python tools/ra3/gen_fsm_table.py --tsv <IDA round 15 b2 dir> \
       [--extra <IDA round 17 b1 state_defs.tsv>] [--extra <IDA round 18 b1234 state_defs_r18.tsv>] \
-      [--extra <IDA round 19 b1234 state_defs_r19.tsv>] \
+      [--extra <IDA round 19 b1234 state_defs_r19.tsv>] [--extra <IDA round 20 b1234 state_defs_r20.tsv>] \
+      [--extra tools/ra3/fsm_hand_rows.tsv] [--names <IDA round 20 b1234 dir>] [--skip <constructor>,...] \
       [--modes <round 11 factory_modes.tsv>] [--nested <round 11 nested_machines.tsv>] \
       --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3FsmTable.inl
 
@@ -21,6 +22,19 @@ a class are dropped; a builder whose rows all replace (811490 over 8016A0, 82751
 runs that base constructor first) gets the base's rows with its own in place (OVERLAY_BASE). The machines the engine
 runs are not here: they
 are in RA3FsmTable.cpp (F0: the neutral table, exactly RA3StateMachine's states).
+
+(F3-0, IDA round 20 C: r20_results_C.md Q5, 20.8.1) Round 20's state_defs_r20.tsv is the fourth --extra (81FCC0
+AttackObjectStateMachine, 8203C0 ForceAttackObjectStateMachine, 81E420 / 81E720 the helicopters', 8118F0 the dive
+bombers'); --skip leaves builders out of the --extra files (the mode 0 AIAttackState family: 823180 807810 8073E0
+8075E0 8165D0 807BB0 807E30, low priority). tools/ra3/fsm_hand_rows.tsv is the last --extra; its "kind" column:
+"define" rows are a builder's machine as any --extra's (the inline 8233C0 AttackPositionStateMachine and 8274F0
+HeliAttackPositionStateMachine, from round 11 b1 state_defs.tsv, E2), "fix" rows take the place of the row of that
+number in the machine of that builder (appended when it has none: 8205F0's 10, the jets' 1), "branch" rows are a
+machine of their own under their "machine" name although the builder has one (822F20's pursue branches). CTOR_ALIAS
+reads a constructor found under an address inside it as the constructor (8122C0 is in 81E180). --names takes each
+machine's name from its getName (round 20 20.8.1: the machine vtable's slot 2; the vtable a constructor stores, read
+from machine_names.tsv, builder_hosts.tsv and the constructor's pseudo-code, named by classes.tsv at vtable + 4); the
+TSVs' "machine" column (with its "(guess)" names) stays the context fsmtable_check.py finds the machines by.
 
 The main machine of each mode (the AI module's StateMachine field, RA3MachineMode) comes from the IDA round 11
 factory_modes.tsv (built in below; --modes reads it again). A mode whose constructor registers rows of its own on top of
@@ -85,6 +99,7 @@ class Machine:
         self.base = ''              # a composed machine: its initializer (hex)
         self.name = context
         self.rows = []              # dicts: id, cls, success, failure, conds [(fn, to, arg, word3)]
+        self.branch = False         # (F3-0) a "branch" machine: another one of a builder already there
 
 
 def load_machines(tsv_dir):
@@ -94,7 +109,7 @@ def load_machines(tsv_dir):
     machines = collections.OrderedDict()
     seen = set()
     for r in rows:
-        key = (r['machine_or_context'], r['root_constructor_hex'].upper())
+        key = (r['machine_or_context'], alias(r['root_constructor_hex']))
         m = machines.get(key)
         if m is None:
             m = machines[key] = Machine(key[0], key[1])
@@ -119,9 +134,14 @@ def load_extra(path, machines):
     """the machines of a round 17 state_defs.tsv whose constructor none of `machines` has, in the file's order, appended
     to `machines`; "default" variant rows only (round 17 also has 807C10 / 822F20 "circles", "linear_attack",
     "circles_attack": the same machine built for CirclesForAttack or not, left out); -> the constructors added"""
-    have = {m.ctor for m in machines}
+    have = {m.ctor for m in machines if not m.branch}
     added = collections.OrderedDict()
     rows_in = read_tsv(path)
+    # (F3-0) the constructors CTOR_ALIAS renames; the hand file's "fix" rows apply after the machines are in
+    for r in rows_in:
+        r['builder_hex'] = alias(r['builder_hex'])
+    fixes = [r for r in rows_in if r.get('kind') == 'fix']
+    rows_in = [r for r in rows_in if r.get('kind') != 'fix']
     # (r18b patch) round 18's state_defs_r18.tsv has no "default": its variant is a clue per call ("branch@<site>").
     # A builder with "default" rows keeps only those (round 17); one without takes all its rows (a later registration
     # of a number replaces the earlier one, as below). Rows without a class ("?": Hex-Rays' copy of the allocation-failed
@@ -130,14 +150,17 @@ def load_extra(path, machines):
     overlay = {}
     for r in rows_in:
         ctor = r['builder_hex'].strip().upper()
-        if ctor in have or (ctor in has_default and r['variant'] != 'default'):
+        branch = r.get('kind') == 'branch'
+        if (ctor in have and not branch) or (ctor in has_default and r['variant'] != 'default') or ctor in SKIP:
             continue
         if r['class'].strip() in ('', '?'):
             continue
         name = r['machine'] or 'root@%s' % ctor
-        m = added.get(ctor)
+        key = (ctor, name) if branch else ctor
+        m = added.get(key)
         if m is None:
-            m = added[ctor] = Machine(name, ctor)
+            m = added[key] = Machine(name, ctor)
+            m.branch = branch
         conds = []
         for c in json.loads(r['conditions'] or '[]'):
             conds.append((int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF))
@@ -172,26 +195,96 @@ def load_extra(path, machines):
         m.rows = rows
         m.base = base
     machines.extend(added.values())
-    return list(added.keys())
+    # (F3-0) a "fix" row takes the place of the row of its number in its builder's machine (appended when it has none)
+    fixed = []
+    for r in fixes:
+        ctor = r['builder_hex'].strip().upper()
+        targets = [m for m in machines if m.ctor == ctor and not m.branch and not m.context.startswith('root@')]
+        if len(targets) != 1:
+            raise SystemExit('%s: fix row %s %s: %d machines of that builder' % (path, ctor, r['state_id'], len(targets)))
+        conds = []
+        for c in json.loads(r['conditions'] or '[]'):
+            conds.append((int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF))
+        row = {'id': int(r['state_id']), 'cls': r['class'], 'success': int(r['success']),
+               'failure': int(r['failure']), 'conds': conds, 'child': 0}
+        m = targets[0]
+        for j, old in enumerate(m.rows):
+            if old['id'] == row['id']:
+                m.rows[j] = row
+                break
+        else:
+            m.rows.append(row)
+        fixed.append('%s.%d(fix)' % (ctor, row['id']))
+    return [k if isinstance(k, str) else '%s(branch)' % k[0] for k in added.keys()] + fixed
 
 
 OVERLAY_BASE = {'811490': '8016A0', '827510': '820760', '837850': '8370C0'}
 
+# (F3-0, IDA round 20 Q5) a constructor found under an address inside it: 8122C0 is in 81E180's builder
+# (JetAttackPositionStateMachine, the jets' vt+0x58, inline): read as 81E180 (fsmtable_check.py the same)
+CTOR_ALIAS = {'8122C0': '81E180'}
+# (F3-0, --skip) builders not taken from the --extra files
+SKIP = set()
 
-def name_machines(machines, modes):
+
+def alias(ctor):
+    c = ctor.strip().upper()
+    return CTOR_ALIAS.get(c, c)
+
+
+def read_names(export_dir):
+    """(F3-0, IDA round 20 20.8.1) constructor -> its machine's name from getName (the machine vtable's slot 2): the
+    vtable a constructor stores (machine_names.tsv "vtable" rows, slot 2; builder_hosts.tsv "getName" rows of a builder
+    that stores it; else the first store of a machine's vtable in the constructor's pseudo-code, <item>.c), named by
+    classes.tsv (its <Name>StateMachine_getName at that vtable + 4)"""
+    import glob
+    import re
+    vtable_name = {}
+    for r in read_tsv(os.path.join(export_dir, 'classes.tsv')):
+        if r['class'].endswith('StateMachine'):
+            for v in r['vtables (slots)'].split():
+                vtable_name[int(v.split('(')[0], 16) - 4] = r['class']
+    names = {}
+    for r in read_tsv(os.path.join(export_dir, 'machine_names.tsv')):
+        if r["constructor (or 'vtable')"] == 'vtable' and r['slot'] == '2' and r['string']:
+            names[r['store at (or the functions storing the vtable)'].split()[0].upper()] = r['string']
+    for r in read_tsv(os.path.join(export_dir, 'builder_hosts.tsv')):
+        fn = r['builder (defines states) or slot function']
+        if r['kind'] == 'getName' and fn.startswith('0x') and r['note'] == 'stores the vtable':
+            names.setdefault(fn[2:].upper(), r['what'])
+    head = re.compile(r'// ===== ([0-9A-F]+) ')
+    store = re.compile(r'= &off_([0-9A-F]{6});')
+    for path in sorted(glob.glob(os.path.join(export_dir, '*.c'))):
+        cur = None
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                h = head.match(line)
+                if h:
+                    cur = h.group(1)
+                    continue
+                if cur is None or cur in names:
+                    continue
+                s = store.search(line)
+                if s and int(s.group(1), 16) in vtable_name:
+                    names[cur] = vtable_name[int(s.group(1), 16)]
+    return names
+
+
+def name_machines(machines, modes, getnames=None):
     """a root machine: the name of the first mode it is the whole machine of ("root@..." when none); another: its
-    context's name, "<name>@<constructor>" when that name is not unique"""
+    getName's (getnames, F3-0: read_names; a "branch" machine and one without: its context's), "<name>@<constructor>"
+    when that name is not unique"""
     for m in machines:
         if m.context.startswith('root@'):
             names = [n for (mode, n, ctor, init) in modes if init == m.ctor and not any(
                 x.ctor == ctor and not x.context.startswith('root@') for x in machines)]
             m.name = names[0] if names else m.context.split(' ')[0]
         else:
-            m.name = m.context
+            m.name = m.context if m.branch or getnames is None else getnames.get(m.ctor, m.context)
     count = collections.Counter(m.name for m in machines)
     for m in machines:
         if count[m.name] > 1 and not m.context.startswith('root@'):
-            m.name = '%s@%s' % (m.context, m.ctor)
+            m.name = '%s@%s' % (m.name, m.ctor)
     count = collections.Counter(m.name for m in machines)
     for m in machines:
         if count[m.name] > 1:
@@ -311,8 +404,11 @@ def main():
     ap.add_argument('--extra', action='append', default=[],
                     help='a later round\'s state_defs.tsv (round 17 b1; round 18 state_defs_r18.tsv): machines the main '
                          'TSV lacks; may repeat, read in order')
+    ap.add_argument('--names', help='(F3-0) IDA round 20 b1234 export directory: the machines\' names from getName')
+    ap.add_argument('--skip', default='', help='(F3-0) builders not taken from the --extra files, comma separated')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
+    SKIP.update(alias(c) for c in args.skip.split(',') if c.strip())
     modes = read_modes(args.modes) if args.modes else MODES
     machines = load_machines(args.tsv)
     extra_ctors = []
@@ -325,7 +421,7 @@ def main():
             for r in m.rows:
                 r['child'] = nested.get(r['cls'], 0)
         nested_used = True
-    name_machines(machines, modes)
+    name_machines(machines, modes, read_names(args.names) if args.names else None)
     mode_machine = compose_modes(machines, modes)
     nrows, nconds = write(args.out, args.tsv, machines, mode_machine, modes, nested_used, args.extra, extra_ctors)
     print('%d machines, %d states, %d conditions; modes: %s' % (len(machines), nrows, nconds,

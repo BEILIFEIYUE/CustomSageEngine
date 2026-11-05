@@ -5,7 +5,9 @@ tables with the IDA tables.
   python tools/ra3/fsmtable_check.py fsm.txt --tsv <...>/ida_exports_round15/.../20261102T034441Z_b2 \
       --extra <...>/ida_exports_round17/.../20261103T032232Z_b1/state_defs.tsv \
       --extra <...>/ida_exports_round18/.../20261104T014247Z_b1234/state_defs_r18.tsv \
-      --extra <...>/ida_exports_round19/.../20261104T153640Z_b1234/state_defs_r19.tsv
+      --extra <...>/ida_exports_round19/.../20261104T153640Z_b1234/state_defs_r19.tsv \
+      --extra <...>/ida_exports_round20/.../20261105T041536Z_b1234/state_defs_r20.tsv \
+      --extra tools/ra3/fsm_hand_rows.tsv
 (--extra: the same later rounds' files the .inl was generated with, in the same order, gen_fsm_table.py --extra)
 
 The dump (-dumpFsmTables, GameLogic/SageFsm.h) has, for each game table, the root machine of each mode, the machines
@@ -84,7 +86,7 @@ def read_tsv(tsv_dir):
     seen = set()
     with open(path, encoding='utf-8', newline='') as f:
         for r in csv.DictReader(f, delimiter='\t'):
-            key = (r['machine_or_context'], r['root_constructor_hex'].upper())
+            key = (r['machine_or_context'], alias(r['root_constructor_hex']))
             dkey = (key, r['site_hex'].upper(), int(r['id']))
             if dkey in seen:
                 continue
@@ -99,6 +101,15 @@ def read_tsv(tsv_dir):
 
 # gen_fsm_table.py's OVERLAY_BASE: a builder whose rows all replace runs this base constructor first (round 18)
 OVERLAY_BASE = {'811490': '8016A0', '827510': '820760', '837850': '8370C0'}
+# (F3-0) gen_fsm_table.py's CTOR_ALIAS: 8122C0 is read as 81E180 (an address inside its builder)
+CTOR_ALIAS = {'8122C0': '81E180'}
+# (F3-0) the (context, ctor) of the "branch" machines (fsm_hand_rows.tsv: another machine of a builder already there)
+BRANCHES = set()
+
+
+def alias(ctor):
+    c = ctor.strip().upper()
+    return CTOR_ALIAS.get(c, c)
 # the (context, ctor) of the machines read_extra composed over their base: tsv_rows takes their rows as they are
 COMPOSED = set()
 
@@ -108,19 +119,27 @@ def read_extra(path, groups):
     the machines whose constructor `groups` has none of; a builder with "default" rows those only, one without all its
     rows; rows without a class dropped; a later registration of a number in the earlier one's place; a builder whose
     rows replace (OVERLAY_BASE) composed over its base's rows"""
-    have = {k for (ctx, k) in groups}
+    have = {k for (ctx, k) in groups if (ctx, k) not in BRANCHES}
     with open(path, encoding='utf-8', newline='') as f:
         rows_in = list(csv.DictReader(f, delimiter='\t'))
+    # (F3-0) gen_fsm_table.py's reading: CTOR_ALIAS; "fix" rows after the machines; "branch" rows a machine of their own
+    for r in rows_in:
+        r['builder_hex'] = alias(r['builder_hex'])
+    fixes = [r for r in rows_in if r.get('kind') == 'fix']
+    rows_in = [r for r in rows_in if r.get('kind') != 'fix']
     has_default = {r['builder_hex'].strip().upper() for r in rows_in if r['variant'] == 'default'}
     added = collections.OrderedDict()
     overlay = set()
     for r in rows_in:
         ctor = r['builder_hex'].strip().upper()
-        if ctor in have or (ctor in has_default and r['variant'] != 'default'):
+        branch = r.get('kind') == 'branch'
+        if (ctor in have and not branch) or (ctor in has_default and r['variant'] != 'default'):
             continue
         if r['class'].strip() in ('', '?'):
             continue
         key = (r['machine'] or 'root@%s' % ctor, ctor)
+        if branch:
+            BRANCHES.add(key)
         conds = [(int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF)
                  for c in json.loads(r['conditions'] or '[]')]
         row = {'id': int(r['state_id']), 'class': r['class'], 'success': int(r['success']),
@@ -153,6 +172,22 @@ def read_extra(path, groups):
         added[(ctx, ctor)] = rows
         COMPOSED.add((ctx, ctor))
     groups.update(added)
+    for r in fixes:
+        ctor = r['builder_hex'].strip().upper()
+        keys = [k for k in groups if k[1] == ctor and k not in BRANCHES and not k[0].startswith('root@')]
+        if len(keys) != 1:
+            raise SystemExit('%s: fix row %s %s: %d machines of that builder' % (path, ctor, r['state_id'], len(keys)))
+        conds = [(int(c['function']), int(c['destination']), int(c['argument']), int(c['word3']) & 0xFFFFFFFF)
+                 for c in json.loads(r['conditions'] or '[]')]
+        row = {'id': int(r['state_id']), 'class': r['class'], 'success': int(r['success']),
+               'failure': int(r['failure']), 'conds': conds}
+        rows = groups[keys[0]]
+        for i, old in enumerate(rows):
+            if old['id'] == row['id']:
+                rows[i] = row
+                break
+        else:
+            rows.append(row)
     return groups
 
 

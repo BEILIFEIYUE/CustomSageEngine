@@ -1158,6 +1158,65 @@ const SageFsm::MachineDef MOVE_TO_GOAL_MACHINE =
 };
 
 //-------------------------------------------------------------------------------------------------
+// (rules 4, F3-0) the attack machines' conditions (IDA round 20 C 20.5.2: atk20.c, E1; 81C5E0 and 7F22B0, 8233C0's 92:
+// round 11 b1 state_defs.tsv, E2, their code not exported), in the original's order for each row: 81FCC0
+// AttackObjectStateMachine (91 C5A720, 1 C5A6D0, 8 C5A6AC), 8203C0 ForceAttackObjectStateMachine (91 C5A898, 1 C5A858),
+// 8233C0 AttackPositionStateMachine (92 C5A7D8). Named stubs, never true: nothing builds these machines yet (F3-1)
+//-------------------------------------------------------------------------------------------------
+
+Bool attackRelationshipChanged( State *, Int ) { return false; }	// (F3-0 stub) 7F2610
+Bool attackTargetGone( State *, Int ) { return false; }	// (F3-0 stub) 80DB20
+Bool attackNotAllowed( State *, Int ) { return false; }	// (F3-0 stub) 7F22E0
+Bool forceAttackNotAllowed( State *, Int ) { return false; }	// (F3-0 stub) 7F2320
+Bool attackWeaponIdle( State *, Int ) { return false; }	// (F3-0 stub) 7F25B0
+Bool attackInRange( State *, Int ) { return false; }	// (F3-0 stub) 81C350
+Bool attackOutOfRange( State *, Int ) { return false; }	// (F3-0 stub) 81C520
+Bool attackPositionOutOfRange( State *, Int ) { return false; }	// (F3-0 stub) 81C5E0
+Bool attackPositionNotAllowed( State *, Int ) { return false; }	// (F3-0 stub) 7F22B0
+
+/// 81FCC0's 91 (C5A720)
+[[maybe_unused]] const SageFsm::CondDef ATTACK_AIM_CONDS[] =
+{
+	{ &attackRelationshipChanged, (StateID)EXIT_MACHINE_WITH_SUCCESS, 0, "relationship changed (7F2610)" },
+	{ &attackTargetGone,          2040,                               0, "target gone (80DB20)" },
+	{ &attackNotAllowed,          (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F22E0)" },
+	{ &attackOutOfRange,          1,                                  0, "out of range, weapon idle (81C520)" },
+};
+/// 81FCC0's 1 (C5A6D0)
+[[maybe_unused]] const SageFsm::CondDef ATTACK_MOVE_CONDS[] =
+{
+	{ &attackRelationshipChanged, 86,                                 0, "relationship changed (7F2610)" },
+	{ &attackTargetGone,          111,                                0, "target gone (80DB20)" },
+	{ &attackNotAllowed,          (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F22E0)" },
+	{ &attackInRange,             91,                                 1, "in range (81C350)" },
+};
+/// 81FCC0's 8 (C5A6AC)
+[[maybe_unused]] const SageFsm::CondDef ATTACK_BUSY_CONDS[] =
+{
+	{ &attackWeaponIdle,          (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "weapon idle (7F25B0)" },
+};
+/// 8203C0's 91 (C5A898)
+[[maybe_unused]] const SageFsm::CondDef FORCE_ATTACK_AIM_CONDS[] =
+{
+	{ &attackTargetGone,          (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "target gone (80DB20)" },
+	{ &forceAttackNotAllowed,     (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F2320)" },
+	{ &attackOutOfRange,          1,                                  0, "out of range, weapon idle (81C520)" },
+};
+/// 8203C0's 1 (C5A858)
+[[maybe_unused]] const SageFsm::CondDef FORCE_ATTACK_MOVE_CONDS[] =
+{
+	{ &attackTargetGone,          (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "target gone (80DB20)" },
+	{ &forceAttackNotAllowed,     (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F2320)" },
+	{ &attackInRange,             91,                                 1, "in range (81C350)" },
+};
+/// 8233C0's 92 (C5A7D8, round 11 E2)
+[[maybe_unused]] const SageFsm::CondDef ATTACK_POSITION_AIM_CONDS[] =
+{
+	{ &attackPositionOutOfRange,  1,                                  0, "out of range, weapon idle (81C5E0)" },
+	{ &attackPositionNotAllowed,  (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F22B0)" },
+};
+
+//-------------------------------------------------------------------------------------------------
 // (rules 4, F2 part 2) the paths (IDA round 18 b1234 fsm_child.c, E1; state_defs_r18.tsv, 18.5, 18.5.3): 6
 // UnitAIFollowPathState and 7 AIFollowExitProductionPathState with their child 8026D0 FollowPathStateMachine, 2 / 3
 // UnitAIFollowWaypointPath(AsTeam)State with 802830 FollowWaypointPathStateMachine, 4 / 5
