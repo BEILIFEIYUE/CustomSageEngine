@@ -563,6 +563,18 @@ public:
 	// both of these assume that you are starting at one extreme 100% or 0% opacity and are trying to go to the other!! -- amit
 	void fadeOut( UnsignedInt frames );		///< fade object out...how gradually this is done is determined by frames
 	void fadeIn( UnsignedInt frames );		///< fade object in...how gradually this is done is determined by frames
+	/// OpenCNC (Red Alert 3, bridges, commit 5): fade in from opacity start (0..1) to all of it over frames (a rebuilt
+	/// bridge piece: test13, 0.45 to 1 in 20 frames)
+	void fadeInFrom( Real start, UnsignedInt frames )
+	{
+		if (start < 0.0f)
+			start = 0.0f;
+		if (start > 0.95f)
+			start = 0.95f;
+		fadeIn((UnsignedInt)((Real)frames / (1.0f - start) + 0.5f));
+		m_timeElapsedFade = start * (Real)m_timeToFade;
+		setDrawableOpacity(start);
+	}
 
 	void preloadAssets( TimeOfDay timeOfDay );	///< preload the assets
 

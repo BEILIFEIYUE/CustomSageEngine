@@ -129,6 +129,15 @@
 
 ## 2026-11-05
 
+### 红警 3 · 桥第 5 项：工程师修桥
+- **依据**：`claude_docs/test13_bridge_decode.md` 第五节 T1、T9–T11，`test14_bridge_decode.md` U9–U11，IDA 第十九轮 B 19.5.5，第二十轮 B 第 5 项（72B150，E1）。
+- **进门楼**（`RA3EngineerContain`，`RA3BridgeBuilderBehavior::gateOf`，门楼 = 部件 0 / 1）：桥不需要修时不让进（原版让进、什么也不做：我们更简单，U9）；处理到工程师时已经不用修了就放他出来。要修 = 有空格、或任何部件（门楼端头也算）血不满（`needsRepair`，72B150：**这就是原版**，第二十轮 5，E1）；`GGC_RA3_BRIDGE_REPAIR_GAPONLY=1` 只看空格，**不是原版**（试验；test14 U9 的工程师多半走到门口前被叫走了）。工程师要走到多近才算进去还不知道（20.11.14）。
+- **修**（`repair`，7A04C0）：一次修好：活的部件补满（`healCompletely`，经提交 4 的治疗转发给全桥）、门楼端头的修饰器去掉（U10）；缺的中段按序号重建（`makePart`，不烧 ID：792110 只给部件 0–3 烧，它们不会缺，U11；`GGC_RA3_BRIDGE_REPAIR_BURNALL=1` 每段前烧一个）；清壳的 BRIDGE_IMPASSABLE 和断段区间、整层重分类；新段 UNPACKING 3 秒（74B700；模型状态计时没做）、画面从 0.45 淡入到 1、20 帧（`Drawable::fadeInFrom`，只在客户端；test13 测的）；工程师销毁，不动钱（T11）。
+- **开关**：`GGC_RA3_BRIDGE_REPAIR_OFF=1`（门楼是普通建筑，工程师照旧占领）、`_REPAIR_GAPONLY=1`、`_REPAIR_BURNALL=1`；原有的 `_DOUBLE_OFF=1` 也不烧。
+- **场景**：新的 `bridge_repair.txt`（Snow Plow 第 2 座桥）：桥完整时工程师进不去；三个 Guardian 强制攻击门楼 1（ObjectID 19），五段同一帧断（第 71 帧）；断后门楼 1 剩 0.1 %、门楼 0 带修饰器；工程师进门楼 0，第 644 帧五段重建、没有空格、BRIDGE_IMPASSABLE 去掉、钱不变，IFV 开过桥；门楼满血、修饰器去掉。
+- **验证**（并行全套，对提交 4 那次的 `c4n` 和一个接一个的 `pts`）：将军 test1 100、6v6 180、6v6m2 181、test1x 100、6v6x 180：0 处不同；红警 3 冻结录像和五个 fsm 中性的 m3 对 pts 逐行相同；推挤 9490 / 0，移动器 30 / 30。全套 13 个集对 `c4n`：期望 0、CRC 0、退出码 0 处变化（修桥只在有工程师进门楼时发生）。桥的运行对 `c4nbr` 逐行相同；新场景 `bridge_repair` 27 / 0（第 71 帧五段同断，第 644 帧修好、五段重建）。**强检查**（`GGC_RA3_BRIDGE_REPAIR_OFF=1` 加提交 4 的整组）：全套对 pts 逐行相同，桥的 10 次运行对改前（`b45pre`）逐行相同。
+- **还没做**：UNPACKING 的模型状态（第二十轮建议 12 号、45 帧）、淡入照原版 0 → 1、45 帧（第二十轮 10，可选，只是画面）、点桥面选壳；工程师的进门距离；存档的 UNPACKING 计时（第 6 项）。
+
 ### 红警 3 · 桥第 4 项：断段、桥上桥下的单位、掉落、桥下净空；伤害和治疗传给各部件，壳的血量是部件的平均（IDA 第二十轮 B）
 - **依据**：`claude_docs/test13_bridge_decode.md` 第五节 T1–T12，`claude_docs/test14_bridge_decode.md` 第五节 U1–U15，IDA 第十九轮 B 19.5.3–19.5.5，**IDA 第二十轮 B**（`claude_docs/r20_results_B.md` 开头 "CHANGE FOR BRIDGE 4/5" 1–4、6–11，20.11.1 / 20.11.2 / 20.11.6 / 20.12.1）。
 - **断段**（`Object::onDie` → `RA3BridgeBuilderBehavior::onPieceDied` → `breakPiece`，照 7D1030）：清格；区间 [t − r/2 − 1, t + r/2 + 1]（r = √(W² + L²)）进 `Bridge::m_ra3Gaps`，`isPointOnBridge` 对红警 3 桥在区间里返回假，整层重分类（`TerrainLogic::setRA3BridgeGaps` → `Pathfinder::reclassifyRA3Bridge`）；连塌（向量次序，同一帧）；B8（72B080，邻段 > 0.6667 降到 0.6667）；全部中段没了且有凶手：缺口日志；壳置 BRIDGE_IMPASSABLE。

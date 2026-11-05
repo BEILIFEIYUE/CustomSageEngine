@@ -115,6 +115,13 @@ public:
 	static void updateAll();
 	/// (commit 4) its live centre pieces (KindOf BRIDGE_SEGMENT)
 	Int livePieces() const;
+	/// (commit 5) a Red Alert 3 bridge's gatehouse: its bridge (nullptr: not one; RA3EngineerContain)
+	static RA3BridgeBuilderBehavior *gateOf(const Object *gatehouse);
+	/// (commit 5) 72B150: a part is missing or not at its full health (GGC_RA3_BRIDGE_REPAIR_GAPONLY=1: missing only, not
+	/// the original)
+	Bool needsRepair() const;
+	/// (commit 5) 7A04C0: the bridge repaired at once (RA3EngineerContain: an engineer in its gatehouse)
+	void repair();
 
 	// RA3BridgeView (the scenario tool's "report bridges")
 	virtual Int getPartCount() const override { return (Int)m_parts.size(); }
@@ -145,6 +152,7 @@ private:
 	void updateDeathModifiers();					///< (commit 4) the gatehouses' and end caps' DamageRangeModifier on / off
 	Bool inDeathRange(Int index) const;				///< (commit 4) part index (0-3) is within it
 	void restoreGaps();								///< (commit 4; 6) after a load: the broken stretches again
+	Object *makePart(Int index);					///< (commit 5) 792110 again: a missing part made (repair)
 
 	Coord3D m_end;					///< the second map point (after 74B7B0); z: its ground + its map z
 	std::vector<ObjectID> m_parts;	///< by part number (RA3BridgeView.h); INVALID_ID: gone (761A30 saves them)

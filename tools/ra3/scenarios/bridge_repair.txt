@@ -1,0 +1,84 @@
+# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1:
+# none). (bridges, commits 4 and 5; claude_docs/test13_bridge_decode.md, five, T1, T9-T11; IDA round 19 reader B, 19.5.5)
+# Snow Plow, one Allied player, messages on. Bridge 2 (the low one: bridge_break.txt has its numbers).
+#   - An engineer may not go into its gatehouse 0 while the bridge is whole (72B150: nothing to repair; the original lets
+#     him in and does nothing: ours does not let him in; test14's U9: the original's order goes through, E1).
+#   - T1: three Guardians force-attack its gatehouse 1 (ObjectID 19) from the far bank: the gatehouse passes each hit to
+#     every live centre piece and the other gatehouses and end caps and takes it itself (test14's U3; each takes all of
+#     it: the original, IDA round 20 reader B, E1), so all five go in one frame (the log's "[ra3bridge] frame F: ... part k broke" lines, one F); by
+#     frame 600 it must be broken (if not, the gatehouse is killed then, so that the rest still runs; the T1
+#     expectations show it). T10: after that the Guardians fire no more.
+#   - T9: then the engineer goes into gatehouse 0: in that frame all five pieces are made again (new ObjectIDs; "report
+#     bridges": no gaps), the shell's BRIDGE_IMPASSABLE is off, the engineer is gone, the money is as it was (T11), and an
+#     IFV crosses the bridge to the far bank. The rebuilt pieces fade in (0.45 to 1 in 20 frames: the client only) and are
+#     UNPACKING for 3 seconds. The gatehouses are at full health again, AttributeModifier_BridgeImmortalDeath off
+#     (test14's U10).
+# Switches: GGC_RA3_BRIDGE_REPAIR_OFF=1 (the gatehouse an ordinary building: the engineer captures it),
+# GGC_RA3_BRIDGE_REPAIR_GAPONLY=1 (only a missing piece needs repairing: NOT the original, whose 72B150 also repairs a
+# part below its full health, IDA round 20 reader B item 5, E1; these lines hold either way),
+# plus bridge_break.txt's.
+timebase: 15
+faction: Allied
+players: 1
+messages: on
+0: name b2s bridge 2 part shell
+0: name b2g0 bridge 2 part 0
+0: name b2g1 bridge 2 part 1
+0: name b2p4 bridge 2 part 4
+0: name b2p5 bridge 2 part 5
+0: name b2p6 bridge 2 part 6
+0: name b2p7 bridge 2 part 7
+0: name b2p8 bridge 2 part 8
+0: report bridges
+1: money 10000
+1: spawn eng me AlliedEngineer at 1644.3 3087.0 facing 63
+1: spawn v2 me AlliedAntiAirVehicleTech1 at 1679.7 3046.5 facing 63
+1: spawn eng2 me AlliedEngineer at 1662.2 3089.1 facing 63
+1: spawn k1 me AlliedAntiVehicleVehicleTech1 at 2092.5 3790.1 facing 243
+1: spawn k2 me AlliedAntiVehicleVehicleTech1 at 2056.9 3808.3 facing 243
+1: spawn k3 me AlliedAntiVehicleVehicleTech1 at 2021.2 3826.5 facing 243
+3: expect eng cannotenter b2g0
+4: measure k1 vs b2g1
+5: k1 forceattack b2g1
+5: k2 forceattack b2g1
+5: k3 forceattack b2g1
+600: expect b2p4 dead
+600: expect b2p5 dead
+600: expect b2p6 dead
+600: expect b2p7 dead
+600: expect b2p8 dead
+600: expect b2g1 alive
+600: expect b2s status BRIDGE_IMPASSABLE
+600: expect b2g1 healthpct < 0.2
+600: expect b2g0 modified AttributeModifier_BridgeImmortalDeath
+600: measure k1 report
+601: b2g1 kill
+602: measure k1 vs b2g1
+603: expect eng canenter b2g0
+605: eng enter b2g0
+760: measure k1 report
+760: expect k1 shots = 0
+760: expect eng gone
+760: name n4 bridge 2 part 4
+760: name n5 bridge 2 part 5
+760: name n6 bridge 2 part 6
+760: name n7 bridge 2 part 7
+760: name n8 bridge 2 part 8
+760: expect n4 alive
+760: expect n5 alive
+760: expect n6 alive
+760: expect n7 alive
+760: expect n8 alive
+760: expect objects HV_Bridge_01_Center+HV_Bridge_01_Center2 = 21
+760: expect b2s nostatus BRIDGE_IMPASSABLE
+760: expect b2g0 healthpct > 99.9
+760: expect b2g1 healthpct > 99.9
+760: expect b2g1 unmodified AttributeModifier_BridgeImmortalDeath
+760: expect money = 10000
+760: expect eng2 cannotenter b2g0
+760: report bridges
+765: v2 move at 2038.7 3772.7
+1100: report v2
+1100: expect v2 distance at 2038.7 3772.7 < 40
+1100: expect v2 layer ground
+1110: quit

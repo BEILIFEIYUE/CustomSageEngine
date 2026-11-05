@@ -31,6 +31,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -181,6 +182,10 @@ Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapac
 		return FALSE;
 	if (checkCapacity && getContainCount() > 0)
 		return FALSE;
+	// (bridges, commit 5) a Red Alert 3 bridge's gatehouse (750290): any engineer its filter takes, whoever's he is, only
+	// while the bridge needs repairing (72B150); else not (the original lets him in and does nothing: he stays)
+	if (const RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us))
+		return bridge->needsRepair();
 	if (isFriendly(obj))
 	{
 		const BodyModuleInterface *body = us->getBodyModule();
@@ -198,10 +203,29 @@ UpdateSleepTime RA3EngineerContain::update()
 	Object *us = getObject();
 	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
 	ContainedItemsList::const_iterator it = getContainList().begin();
+	// (bridges, commit 5) a Red Alert 3 bridge's gatehouse: the engineers repair the bridge (7C5990, 7A50F0, 7A04C0)
+	RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us);
 	while (it != getContainList().end())
 	{
 		Object *engineer = *it;
 		++it;
+		// (bridges, commit 5) the bridge repaired at once (7A04C0), the FX and announcement a repair's, the engineer used
+		// up; no money either way (test13's T9, T11). Not needed any more (repaired meanwhile): he comes out (750290: 0)
+		if (bridge != nullptr)
+		{
+			if (bridge->needsRepair())
+			{
+				bridge->repair();
+				FXList::doFXObj(d->m_fxForRepair, us);
+				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
+					TheEva->playRA3(d->m_evaForRepair);
+				removeFromContain(engineer);
+				TheGameLogic->destroyObject(engineer);
+			}
+			else
+				removeFromContain(engineer);
+			continue;
+		}
 		if (!us->isEffectivelyDead() && isInfiltrator(engineer))
 			infiltrate(engineer);
 		else if (!us->isEffectivelyDead())

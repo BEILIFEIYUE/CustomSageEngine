@@ -44,6 +44,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -545,12 +546,22 @@ struct RA3BridgeFall
 };
 
 std::vector<RA3BridgeFall> s_falls;
+
+/// (commit 5) a rebuilt piece's UNPACKING (74B700), until that frame
+struct RA3BridgeUnpack
+{
+	ObjectID id;
+	UnsignedInt until;
+};
+
+std::vector<RA3BridgeUnpack> s_unpacking;
 UnsignedInt s_listFrame = 0;	///< the frame something was last put in the lists (a new game's frames start lower: cleared)
 
 /// the frame lists emptied (a new game, a load)
 void clearFrameLists()
 {
 	s_falls.clear();
+	s_unpacking.clear();
 	s_listFrame = 0;
 }
 
@@ -1144,7 +1155,7 @@ void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::updateAll()
 {
-	if (s_falls.empty())
+	if (s_falls.empty() && s_unpacking.empty())
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < s_listFrame)
@@ -1218,6 +1229,18 @@ void RA3BridgeBuilderBehavior::updateAll()
 		o->setPosition(&pos);
 		++i;
 	}
+	// (commit 5) the rebuilt pieces' UNPACKING over (74B700)
+	for (size_t i = 0; i < s_unpacking.size();)
+	{
+		if (now < s_unpacking[i].until)
+		{
+			++i;
+			continue;
+		}
+		if (Object *o = TheGameLogic->findObjectByID(s_unpacking[i].id))
+			RA3WeaponStatuses::set(o, "UNPACKING", FALSE);
+		s_unpacking.erase(s_unpacking.begin() + i);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1289,6 +1312,134 @@ void RA3BridgeBuilderBehavior::restoreGaps()
 			m_rangeOn = (UnsignedByte)(m_rangeOn | (1u << i));
 	if (!m_gaps.empty() && TheTerrainLogic != nullptr)
 		TheTerrainLogic->setRA3BridgeGaps(getObject()->getID(), m_gaps);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 5) RA3EngineerContain: a Red Alert 3 bridge's gatehouse (KindOf BRIDGE_GATEHOUSE, part 0 or 1): its bridge
+	* (750290: the building has a shell); nullptr: not one. GGC_RA3_BRIDGE_REPAIR_OFF=1: none (a gatehouse is an
+	* ordinary building to the engineers, as before) */
+//-------------------------------------------------------------------------------------------------
+RA3BridgeBuilderBehavior *RA3BridgeBuilderBehavior::gateOf(const Object *gatehouse)
+{
+	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_REPAIR_OFF");
+	if (off || gatehouse == nullptr || !gatehouse->isKindOf(KINDOF_BRIDGE_GATEHOUSE))
+		return nullptr;
+	Int index = -1;
+	RA3BridgeBuilderBehavior *builder = ownerOf(gatehouse, &index);
+	return builder != nullptr && (index == 0 || index == 1) ? builder : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 5) 72B150: a part is missing (one that can be made: its template is there) or alive below its full health,
+	* each part's own, the gatehouses and end caps too: the original (IDA round 20 reader B, item 5, E1: any empty slot,
+	* or any part with health < its full health). GGC_RA3_BRIDGE_REPAIR_GAPONLY=1: only a missing one, NOT the original
+	* (an experiment: test14's U9 engineer at a whole bridge, its parts at 0.68, most likely called away before he
+	* reached the door). How near the engineer must come is not known yet (round 20, 20.11.14) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3BridgeBuilderBehavior::needsRepair() const
+{
+	static const Bool gapOnly = bridgeSwitchOn("GGC_RA3_BRIDGE_REPAIR_GAPONLY");
+	for (Int i = 0; i < (Int)m_parts.size(); ++i)
+	{
+		const Object *o = m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(m_parts[i]) : nullptr;
+		if (o == nullptr || o->isEffectivelyDead())
+		{
+			Bool turned = FALSE;
+			const AsciiString &name = partTemplateName(i, &turned);
+			if (name.isNotEmpty() && TheThingFactory->findTemplate(name, FALSE) != nullptr)
+				return TRUE;
+			continue;
+		}
+		const BodyModuleInterface *body = o->getBodyModule();
+		if (!gapOnly && body != nullptr && body->getHealth() < body->getMaxHealth())
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 5) 792110 again for a missing part (7A04C0): its template, the shell's team, its place and angle as
+	* buildParts gives them. Parts 0-3 after one ObjectID taken and left unused, as at the start (IDA round 19 reader B,
+	* the corrections, 5; GGC_RA3_BRIDGE_DOUBLE_OFF=1: not; they never go missing: immortal); the centre pieces once, as
+	* 792110 makes them (GGC_RA3_BRIDGE_REPAIR_BURNALL=1: one taken before each of them too) */
+//-------------------------------------------------------------------------------------------------
+Object *RA3BridgeBuilderBehavior::makePart(Int index)
+{
+	static const Bool doubleOff = bridgeSwitchOn("GGC_RA3_BRIDGE_DOUBLE_OFF");
+	static const Bool burnAll = bridgeSwitchOn("GGC_RA3_BRIDGE_REPAIR_BURNALL");
+	Bool turned = FALSE;
+	const AsciiString &name = partTemplateName(index, &turned);
+	const ThingTemplate *t = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name, FALSE);
+	if (t == nullptr)
+		return nullptr;
+	if (!doubleOff && (index < 4 || burnAll))
+	{
+		const ObjectID burnt = TheGameLogic->allocateObjectID();
+		if (index < 4)
+			m_burnt[index] = burnt;
+	}
+	Object *shell = getObject();
+	Object *part = TheThingFactory->newObject(t, shell->getTeam());
+	if (part == nullptr)
+		return nullptr;
+	const Coord3D *from = shell->getPosition();
+	const Real at = partOffset(index);
+	const Real angle = DetMath::atan2f(m_dir.y, m_dir.x);
+	Coord3D pos;
+	pos.set(from->x + m_dir.x * at, from->y + m_dir.y * at, m_deckZ);
+	part->setOrientation(turned ? normalizeAngle(angle + PI) : angle);
+	part->setPosition(&pos);
+	m_parts[index] = part->getID();
+	TheAI->pathfinder()->addObjectToPathfindMap(part);
+	return part;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (commit 5) 7A04C0: the whole bridge repaired at once (an engineer in its gatehouse: RA3EngineerContain; test13's T9:
+	* all five pieces in the frame he went in, no money). In the parts' number order the live ones healed to full
+	* (6FBB50; the gatehouses and end caps too, their DamageRangeModifier off again: test14's U10), the missing ones made
+	* again (makePart; test14's U11: no ObjectID burnt for them); the shell's BRIDGE_IMPASSABLE off; the broken stretches
+	* gone and the layer's cells classified again (the water under a low deck closed again). The rebuilt pieces: UNPACKING for
+	* 3 x LOGICFRAMES_PER_SECOND frames (74B700; its model condition timer is not done) and faded in from 0.45 of their
+	* opacity to all of it in 20 frames (test13, measured; 74B700's Fade is 3 seconds: IDA round 20, 4; the client only) */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::repair()
+{
+	Object *shell = getObject();
+	std::vector<Object *> rebuilt;
+	for (Int i = 0; i < (Int)m_parts.size(); ++i)
+	{
+		Object *o = m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(m_parts[i]) : nullptr;
+		if (o != nullptr && !o->isEffectivelyDead())
+		{
+			o->healCompletely();
+			continue;
+		}
+		if (Object *part = makePart(i))
+			rebuilt.push_back(part);
+	}
+	updateDeathModifiers();	// the gatehouses and end caps at full health again: their AttributeModifier off (commit 4)
+	RA3WeaponStatuses::set(shell, "BRIDGE_IMPASSABLE", FALSE);
+	m_impassable = FALSE;
+	m_scored = FALSE;
+	m_gaps.clear();
+	if (TheTerrainLogic != nullptr)
+		TheTerrainLogic->setRA3BridgeGaps(shell->getID(), m_gaps);
+	const UnsignedInt until = TheGameLogic->getFrame() + (UnsignedInt)(3 * LOGICFRAMES_PER_SECOND);
+	for (size_t k = 0; k < rebuilt.size(); ++k)
+	{
+		RA3WeaponStatuses::set(rebuilt[k], "UNPACKING", TRUE);
+		RA3BridgeUnpack u;
+		u.id = rebuilt[k]->getID();
+		u.until = until;
+		s_unpacking.push_back(u);
+		if (Drawable *draw = rebuilt[k]->getDrawable())
+			draw->fadeInFrom(0.45f, 20);
+	}
+	if (!rebuilt.empty())
+		s_listFrame = TheGameLogic->getFrame();
+	fprintf(stderr, "[ra3bridge] frame %u: %s shell %u repaired: %d parts made again\n", TheGameLogic->getFrame(),
+			shell->getTemplate()->getName().str(), (unsigned)shell->getID(), (int)rebuilt.size());
 }
 
 //-------------------------------------------------------------------------------------------------
