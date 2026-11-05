@@ -58,6 +58,7 @@
 { "SageChildMachine", 256, 32 },	// OpenCNC (rules 4, F0): their child machines
 { "SageGapState", 64, 32 },	// OpenCNC (rules 4, F0): their states the engine has no class for yet
 { "SageResetState", 32, 32 },	// OpenCNC (rules 4, IDA round 17 17.2.4): their machines' "reset the machine" (999997)
+{ "SageEmptyState", 32, 32 },	// OpenCNC (rules 4, F2 part 3, IDA round 19 19.6.3.1): a child machine's number none of its rows is (609B20)
 { "RA3UnitIdleState", 600, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
 { "RA3UnitBusyState", 600, 32 },
 { "RA3UnitDeadState", 600, 32 },

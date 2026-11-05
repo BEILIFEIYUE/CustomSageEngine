@@ -54,6 +54,13 @@
 // FollowWaypointPathStateMachine: the next waypoint at random, as the original), 4 / 5 (802830's Exact rows), with the
 // original's writes of AI392 (the way on past a path's end). And 803CB0's gaps the evidence covers: 83's reverse flag
 // (status 50 NEXT_MOVE_IS_REVERSE), 104 clearing it, 1's cleanup (status 157 RESET_GOAL_POSITION; 6D9320 friend_endingMove).
+//
+// F2 part 3 (IDA round 19 C 19.6.3 / 19.6.6, fsm19.c, E1): 803CB0's turns native. 87 RotateToAngle turns to the child
+// machine's angle (SageChildMachine::getAngle, the original's +84: the root's, copied at 1's enter; ours the AI's facing
+// of the move dragged to face), 37 RotateToPath first turns on the spot to its path (ReorientIfTurnTooSharp, SlowTurnRadius
+// 0, not WINGS; its speed 0 meanwhile), else on to 86 at once. 802830 Exact's 86 goes to 84, a number that machine has
+// not: as 609B20, the machine is left with no state and fails at its next update (SageFsm: SageEmptyState).
+// GGC_RA3_ROTATE_ANGLE_OLD=1 / GGC_RA3_ROTATE_PATH_OLD=1 / GGC_RA3_UNDEFINED_STATE_OLD=1: each as before.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -70,6 +77,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3StateMachine.h"	// (only to check the copy of its translation)
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3Mover.h"	// (F2 part 3: 37's speed 0, RA3_APP_WINGS)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -78,8 +86,11 @@
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
+#include "WWMath/DetMath.h"	// (F2 part 3: 7F7400's atan2)
 
+#include <float.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "RA3FsmTable.inl"
 
@@ -383,6 +394,46 @@ SageChildMachine *childOf( State *state ) { return static_cast<SageChildMachine 
 /// Red Alert 3's object status, by its name (-1: not known)
 Int ra3Status( const char *name ) { return RA3WeaponStatuses::statusIndex( name ); }
 
+/// (rules 4, F2 part 3) GGC_RA3_ROTATE_ANGLE_OLD=1: 87 succeeds at once and the AI turns to the order's facing once idle
+/// (AIUpdateInterface, S3-3), as before
+Bool rotateAngleOld()
+{
+	static const Bool old = getenv( "GGC_RA3_ROTATE_ANGLE_OLD" ) && getenv( "GGC_RA3_ROTATE_ANGLE_OLD" )[0] == '1';
+	return old;
+}
+
+/// (rules 4, F2 part 3) GGC_RA3_ROTATE_PATH_OLD=1: 37 succeeds at once (the old mover's turn at its start,
+/// Locomotor::ra3StartTurn, as before)
+Bool rotatePathOld()
+{
+	static const Bool old = getenv( "GGC_RA3_ROTATE_PATH_OLD" ) && getenv( "GGC_RA3_ROTATE_PATH_OLD" )[0] == '1';
+	return old;
+}
+
+/// 7EF080 (IDA round 19 fsm19.c 1392-1440, E1; 37's and 87's update 7EF130 jumps to it, 2902-2913): a step of the turn
+/// to the machine's angle a (+84): d = a - the object's facing (+68), brought into (-pi, pi] (more than pi: less 2 pi,
+/// at most -pi: plus 2 pi, as often as it takes); |d| pi/20 or more: the AI's locomotor goal that angle (its virtual
+/// +620, setLocomotorGoalOrientation: the locomotor turns it at its own rate), go on (0); else the object's facing set
+/// to a (7E3170, setOrientation), success (-1)
+StateReturnType rotateStep( State *state )
+{
+	Object *obj = state->getMachineOwner();
+	const Real a = childOf( state )->getAngle();
+	Real d = a - obj->getOrientation();
+	while ( d > PI )
+		d -= 2.0f * PI;
+	while ( d <= -PI )
+		d += 2.0f * PI;
+	if ( fabs( d ) >= PI / 20.0f )
+	{
+		if ( AIUpdateInterface *ai = obj->getAI() )
+			ai->setLocomotorGoalOrientation( a );
+		return STATE_CONTINUE;
+	}
+	obj->setOrientation( a );
+	return STATE_SUCCESS;
+}
+
 /// 820DB0 (83 UnitAIStartMoveState's enter; also the end of 820E60 / 820F20; round 18 fsm_child.c 3976-4020, E1): the
 /// goal object's position into the machine's point; with a locomotor: the object's status 50 (NEXT_MOVE_IS_REVERSE)
 /// set -> cleared and the locomotor's +164 set (it drives backwards), else +164 cleared; success. Ours: +164 is the
@@ -433,25 +484,137 @@ protected:
 };
 RA3StartMoveState::~RA3StartMoveState() { }
 
-/// 37 UnitAIRotateToPathState (enter 7F7530, update 7EF130, cleanup 7EF190: turns to the path before it moves; success and
-/// failure both 86; its condition 7FDA00: no path, 9999). Gap: success at once (the mover's own turn at its start, 79C870)
+/// 691A70 with 1.0 (7F7400's sample) on Generals' path: the point dist on along it from where obj is (as
+/// RA3Mover::setPath: the first node is its cell's, so obj's position instead, then the optimized nodes; lengths in XY,
+/// as 691A70's), past its end the last node. Gaps: 691A70's special nodes (its kinds 1 and 3) and the sample cache it
+/// writes (+44..52) are not here; with SlowTurnRadius 0 the new mover keeps the path's straight lines (6AD3A0), so the
+/// point is the one the original samples on its own path
+Bool pointAlong( const Object *obj, Path *path, Real dist, Coord3D *out )
+{
+	PathNode *node = path->getFirstNode();
+	if ( node == nullptr )
+		return FALSE;
+	Coord3D a = *obj->getPosition();
+	Real left = dist < 0.1f ? 0.1f : dist;
+	for ( PathNode *next = node->getNextOptimized(); next; next = next->getNextOptimized() )
+	{
+		const Coord3D *b = next->getPosition();
+		const Real dx = b->x - a.x, dy = b->y - a.y;
+		const Real seg = (Real)sqrt( dx * dx + dy * dy );
+		if ( seg >= left )
+		{
+			const Real f = left / seg;
+			out->x = a.x + dx * f;
+			out->y = a.y + dy * f;
+			out->z = a.z + ( b->z - a.z ) * f;
+			return TRUE;
+		}
+		left -= seg;
+		a = *b;
+	}
+	*out = a;
+	return TRUE;
+}
+
+/// 7F7400 (IDA round 19 fsm19.c 1549-1602, E1; the template's fields named by XSD's order, E3): the angle 37 turns to,
+/// FLT_MAX when it does not turn. With a current locomotor (AI+540) whose template has ReorientIfTurnTooSharp (+390),
+/// SlowTurnRadius 0 (6FAC70 with 0: its own value, the attribute modifier not applied; air19.c 3890-3910) and is not
+/// WINGS (+100 != 4), and a path (AI+336): the point 1.0 on along the path (691A70, pointAlong), more than 0.01 from the
+/// object (its square in 3D more than 0.0001): atan2 to it in XY, less pi (not brought back into range) when the
+/// locomotor drives backwards (+164: ours the AI's reverse move, as 820DB0's)
+Real pathAngle( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	if ( loco == nullptr )
+		return FLT_MAX;
+	const LocomotorTemplate *t = loco->getLocomotorTemplate();
+	const Bool wings = t->getRA3Appearance() >= 0 ? t->getRA3Appearance() == RA3_APP_WINGS : loco->getAppearance() == LOCO_WINGS;
+	if ( !t->getRA3ReorientIfTurnTooSharp() || t->getRA3SlowTurnRadius() != 0.0f || wings )
+		return FLT_MAX;
+	Path *path = ai->getPath();
+	Coord3D p;
+	if ( path == nullptr || !pointAlong( obj, path, 1.0f, &p ) )
+		return FLT_MAX;
+	const Coord3D *at = obj->getPosition();
+	const Real dx = p.x - at->x, dy = p.y - at->y, dz = p.z - at->z;
+	if ( dz * dz + dy * dy + dx * dx <= 0.0001f )
+		return FLT_MAX;
+	const Real a = DETMATH_atan2( dy, dx );
+	return ai->isRA3ReverseMove() ? a - PI : a;
+}
+
+/// 7F7530: while it still turns, the current locomotor's speed (+56) 0. Ours: the new mover's (RA3Mover's Locomotor +56)
+/// when it moves this unit; else the old mover's, which the physics keeps (its speed on the ground 0)
+void stopForTurn( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	if ( loco == nullptr )
+		return;
+	RA3Mover *mover = ai->getRA3Mover();
+	if ( mover && RA3Mover::handles( obj, loco ) )
+		mover->getLoco().speed = 0.0f;
+	else if ( PhysicsBehavior *physics = obj->getPhysics() )
+		physics->scrubVelocity2D( 0.0f );
+}
+
+/// 37 UnitAIRotateToPathState (enter 7F7530, update 7EF130, cleanup 7EF190; success and failure both 86; its
+/// conditions 7FDA00, no path, and in 803CB0 also 7FDEB0(201), to 83). F2 part 3 (IDA round 19 19.6.6.2 / 19.6.6.4,
+/// fsm19.c 1516-1546 and 1468-1482, E1): the enter keeps the machine's angle (+84, in its own +32), makes the angle to
+/// its path (7F7400, pathAngle; FLT_MAX: it does not turn, failure: on to 86 at once) the machine's (601890: not while
+/// the machine is locked; still FLT_MAX after that: success), then a step of the turn (7EF080); while it still turns
+/// the locomotor's speed is 0 (Locomotor +56, stopForTurn). The update: the step (7EF130; the speed left as it is). The
+/// cleanup gives the machine its angle back (601890) for 87 and sets its own to 0. So only a locomotor with
+/// ReorientIfTurnTooSharp, SlowTurnRadius 0 and not WINGS turns on the spot (Red Alert 3's data: most vehicles and
+/// ships; the importer's RA3ReorientAtStart, S3-3). GGC_RA3_ROTATE_PATH_OLD=1: success at once, as before. Gaps: the
+/// old mover's own turn at its start (Locomotor::ra3StartTurn, S3-3's stand-in for this) stays on: after this one it
+/// finds the path within pi/20 and only takes the heading, unless its goal point is off 691A70's by more
 class RA3RotateToPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3RotateToPathState, "RA3RotateToPathState" )
 public:
-	RA3RotateToPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
-	virtual StateReturnType update() override { return STATE_SUCCESS; }
-	virtual void onExit( StateExitType status ) override { }
+	RA3RotateToPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_saved( 0.0f ) { }
+	virtual StateReturnType onEnter() override
+	{
+		if ( rotatePathOld() )
+			return STATE_SUCCESS;
+		SageChildMachine *machine = childOf( this );
+		m_saved = machine->getAngle();
+		const Real a = pathAngle( getMachineOwner() );
+		if ( a == FLT_MAX )
+			return STATE_FAILURE;
+		machine->setAngle( a );
+		if ( machine->getAngle() == FLT_MAX )
+			return STATE_SUCCESS;
+		const StateReturnType r = rotateStep( this );
+		if ( r == STATE_CONTINUE )
+			stopForTurn( getMachineOwner() );
+		return r;
+	}
+	virtual StateReturnType update() override { return rotatePathOld() ? STATE_SUCCESS : rotateStep( this ); }
+	virtual void onExit( StateExitType status ) override
+	{
+		// (EXIT_RESET: the machine is being deleted, nothing to give back to)
+		if ( rotatePathOld() || status == EXIT_RESET )
+			return;
+		childOf( this )->setAngle( m_saved );
+		m_saved = 0.0f;
+	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
+	// version 2 (F2 part 3): the machine's angle it keeps
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
+		if ( version >= 2 )
+			xfer->xferReal( &m_saved );
 	}
 	virtual void loadPostProcess() override { }
+private:
+	Real m_saved;	///< the machine's angle (+84) as it entered, given back as it leaves (7F7530 / 7EF190: its +32)
 };
 RA3RotateToPathState::~RA3RotateToPathState() { }
 
@@ -535,8 +698,10 @@ const SageFsm::MachineDef MOVE_OUT_OF_THE_WAY_MACHINE =
 /// ObjectStatus bits are XSD's order) only clears that, else sets the AI's path to none (70D440 with the empty
 /// reference) and calls 6D9320 (the move ended: AI+1080 1, +1081 0, as friend_endingMove; +496 and +324 0). Ours: the
 /// goal object and position (SageState::prepareChild); AI392 set to 0 first (a stand-in); the cleanup as the original
-/// (destroyPath, which also clears the locomotor's goal; friend_endingMove). Gaps: the second point, the angle and
-/// +124 (we carry none), 6D9320's +496 / +324 (not known)
+/// (destroyPath, which also clears the locomotor's goal; friend_endingMove). F2 part 3: the angle (+84) is the order's
+/// facing (prepareChild; see 87), and the facing is taken off the AI as 1 ends. Gaps: the second point and +124 (we
+/// carry none); 6D9320 (IDA round 19 fsm19.c 1499-1513, E1) also sets AI+496 and AI+324 to 0: which of ours they are is
+/// not known (not written; round 20)
 class RA3UnitMoveToGoalState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitMoveToGoalState, "RA3UnitMoveToGoalState" )
@@ -555,6 +720,10 @@ public:
 	{
 		releaseChild();
 		Object *obj = getMachineOwner();
+		// (F2 part 3, ours) the order's facing was this move's (its 87's): off the AI, which would else turn to it once
+		// idle as well (GGC_RA3_ROTATE_ANGLE_OLD=1: it does, as before)
+		if ( !rotateAngleOld() && obj->getAI() )
+			obj->getAI()->clearRA3FinalFacing();
 		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
 		if ( resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) )
 		{
@@ -567,6 +736,19 @@ public:
 			ai->destroyPath();
 			ai->friend_endingMove();
 		}
+	}
+protected:
+	/// 609A70 (round 18 fsm_child.c 958-990, E1): the root's goal into the child (not when the child is locked): ours
+	/// the goal object and position, and (F2 part 3) the angle (+84): the order's facing when the AI has one, else
+	/// FLT_MAX as the child was made (60D7C0). Our facing order writes it just after the move began (after this): 87
+	/// takes it then
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		SageState::prepareChild( child );
+		Real facing;
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( !rotateAngleOld() && ai && ai->getRA3FinalFacing( &facing ) )
+			child->setAngle( facing );
 	}
 };
 RA3UnitMoveToGoalState::~RA3UnitMoveToGoalState() { }
@@ -866,19 +1048,44 @@ private:
 };
 RA3MoveToGoalOnPathState::~RA3MoveToGoalOnPathState() { }
 
-/// 87 UnitAIRotateToAngleState (enter 7F73E0, update 7EF130, cleanup 7EF140: none of them in the exports). 7EF130 jumps
-/// to 7EF080 (round 17 fresh run b123 yield.c 1961-2000, E1, "UnitAIRotateToAngleState +20"): toward the machine's angle
-/// (+84) the AI turns (its virtual +620) while it is more than pi/20 off (0), else the object is set to it (success).
-/// The angle is the root's (609A70); 601890 writes it (orders with a facing: AIUpdateInterface_order37*), else it is
-/// FLT_MAX. Stand-in: we carry no angle, so success at once (what 7F73E0 is taken to do with FLT_MAX: not seen)
+/// 87 UnitAIRotateToAngleState (enter 7F73E0, update 7EF130, cleanup 7EF140). F2 part 3 (IDA round 19 19.6.6.1 /
+/// 19.6.6.2, fsm19.c 1376-1389 and 1443-1465, E1): the enter succeeds at once when the machine has no angle (+84
+/// FLT_MAX), else it is a step of the turn (7EF080, rotateStep); the update the step: within pi/20 the facing is set to
+/// the angle, success. The angle is the root's, copied at 1's enter (609A70); 601890 writes the root's (orders with a
+/// facing: AIUpdateInterface_order37*, 17 callers; round 20). The cleanup: the AI's angle (+500) FLT_MAX, its locomotor
+/// goal none only while it is still an angle (+548 == 3: setLocomotorGoalNone). Ours: the root's angle is the order's
+/// facing (MSG_RA3_MOVE_FACING: AIUpdateInterface::setRA3FinalFacing), written just after the move began, so after
+/// 1's enter: taken here when the machine has none (1's cleanup takes it off the AI). +500 not written: our
+/// m_locomotorGoalData is also an explicit position's, and unused with the goal none. GGC_RA3_ROTATE_ANGLE_OLD=1:
+/// success at once, the AI turns to the facing once idle (S3-3), as before. Gap: a move that ends in its own enter (104
+/// skips it) is over before the order writes its facing: the AI's turn once idle does it
 class RA3RotateToAngleState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3RotateToAngleState, "RA3RotateToAngleState" )
 public:
 	RA3RotateToAngleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
-	virtual StateReturnType update() override { return STATE_SUCCESS; }
-	virtual void onExit( StateExitType status ) override { }
+	virtual StateReturnType onEnter() override
+	{
+		if ( rotateAngleOld() )
+			return STATE_SUCCESS;
+		SageChildMachine *machine = childOf( this );
+		Real facing;
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( machine->getAngle() == FLT_MAX && ai && ai->getRA3FinalFacing( &facing ) )
+			machine->setAngle( facing );
+		if ( machine->getAngle() == FLT_MAX )
+			return STATE_SUCCESS;
+		return rotateStep( this );
+	}
+	virtual StateReturnType update() override { return rotateAngleOld() ? STATE_SUCCESS : rotateStep( this ); }
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( rotateAngleOld() )
+			return;
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( ai && ai->isLocomotorGoalAngle() )
+			ai->setLocomotorGoalNone();
+	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
@@ -898,8 +1105,9 @@ State *makeMoveToGoalOnPath( StateMachine *machine, const SageFsm::StateDef &def
 State *makeRotateToAngle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3RotateToAngleState)( machine, def ); }
 
 /// 7FDEB0 with the argument 201 (803CB0's 37 and 86, to 83: the path made again): the object's status 201, which 76F200
-/// sets when it finds no way round (its result 2; round 17 fresh check, E1 fsm_frame.c 3997-4119; the condition's own
-/// body is not exported: read from the table row and its argument, E2). Ours: RA3PushState::rebuildPath (RA3Push's
+/// sets when it finds no way round (its result 2; round 17 fresh check, E1 fsm_frame.c 3997-4119); the condition tests
+/// it and takes it off (round 19 19.6.6.3: not in a function, its machine code fsm19.c 6608-6619 / fsm19.asm 8352 on,
+/// E2). Ours: RA3PushState::rebuildPath (RA3Push's
 /// repath, rules 4 physics), taken here (it lasts to the end of this machine update anyway)
 Bool noWayRound( State *state, Int arg )
 {
@@ -1359,14 +1567,17 @@ const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_MACHINE =
 	(UnsignedShort)( sizeof(FOLLOW_WAYPOINT_PATH_ROWS) / sizeof(FOLLOW_WAYPOINT_PATH_ROWS[0]) )
 };
 
-/// 802830's Exact rows (a4 != 0, fsm_child.c 36-75: 83, 85 CreatePathExact, 86, then it returns: no 84, 86's success
-/// names a state the machine does not have; what 609B20 does with it is not known (round 18 open): ours the end, 9998;
-/// 86's condition taken as the other rows' 7FDA00 -> 83)
+/// 802830's Exact rows (a4 != 0, fsm_child.c 36-75: 83, 85 CreatePathExact, 86, then it returns: no 84; 86's condition
+/// taken as the other rows' 7FDA00 -> 83). 86's success is 84, a number this machine has not: (F2 part 3, IDA round 19
+/// 19.6.3.1, E1 609B20 fsm19.c 144-203, round 11 6015C0 / 6039A0) 86 leaves, the machine is left with no state, the
+/// frame goes on (0), and its next update fails (-2): so the root's 4 / 5 (7F49B0 passes the child's result on) fail a
+/// frame after 86's success (to 0, as their success would). Ours: SageChildMachine's empty state under 84
+/// (SageEmptyState); GGC_RA3_UNDEFINED_STATE_OLD=1: the end with success at once, as F2 part 2 took it
 const SageFsm::StateDef FOLLOW_WAYPOINT_PATH_EXACT_ROWS[] =
 {
 	{ 83, "UnitAIStartWaypointPathMoveState", &makeStartWaypointPathMove, 0, 85, EXIT_MACHINE_WITH_SUCCESS, nullptr, 0, nullptr, 0 },
 	{ 85, "UnitAICreatePathExactState",       &makeCreatePathExact,       0, 86, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
-	{ 86, "UnitAIMoveOnPathState",            &makeMoveToGoalOnPath,      0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, PATH_MOVE_CONDS, 1, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",            &makeMoveToGoalOnPath,      0, 84, EXIT_MACHINE_WITH_FAILURE, PATH_MOVE_CONDS, 1, nullptr, 0 },
 };
 const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_EXACT_MACHINE =
 {

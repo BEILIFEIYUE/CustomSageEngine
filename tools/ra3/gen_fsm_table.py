@@ -2,6 +2,7 @@
 
   python tools/ra3/gen_fsm_table.py --tsv <IDA round 15 b2 dir> \
       [--extra <IDA round 17 b1 state_defs.tsv>] [--extra <IDA round 18 b1234 state_defs_r18.tsv>] \
+      [--extra <IDA round 19 b1234 state_defs_r19.tsv>] \
       [--modes <round 11 factory_modes.tsv>] [--nested <round 11 nested_machines.tsv>] \
       --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3FsmTable.inl
 
@@ -13,7 +14,8 @@ SageFsm::OrigTable data (GameLogic/SageFsm.h) for RA3FsmTable.cpp: the original'
 whose constructor state_defs_active.tsv does not have (round 17: 803CB0 MoveToGoalStateMachine, the child machine of
 UnitAIMoveToGoalState; 812610 JetMoveToGoalStateMachine; ...), their "default" variant only, after the others.
 --extra may repeat; the files are read in order and each adds only constructors still missing (round 18
-state_defs_r18.tsv, after round 17: 23 more child machines). A builder without "default" rows (round 18: a clue per
+state_defs_r18.tsv, after round 17: 23 more child machines; round 19 state_defs_r19.tsv, after both: 803970
+MoveToAttackPositionStateMachine, 70 machines in all). A builder without "default" rows (round 18: a clue per
 call site, "branch@<site>") takes all its rows, a later registration of a number replacing the earlier one; rows without
 a class are dropped; a builder whose rows all replace (811490 over 8016A0, 827510 over 820760, 837850 over 8370C0: it
 runs that base constructor first) gets the base's rows with its own in place (OVERLAY_BASE). The machines the engine

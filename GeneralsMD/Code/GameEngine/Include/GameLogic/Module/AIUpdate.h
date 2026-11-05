@@ -641,6 +641,12 @@ public:
 	/// OpenCNC (Red Alert 3, S3): once there (idle again), turn to this angle (radians): the move dragged to face
 	/// (MSG_RA3_MOVE_FACING, the original's command 2C). Off with its next command (not saved, as the reverse move)
 	void setRA3FinalFacing(Real angle) { m_ra3FinalFacing = angle; m_ra3HasFinalFacing = TRUE; }
+	/// OpenCNC (rules 4, F2 part 3) that facing (FALSE: none) and its end: Red Alert 3's move machine turns to it as the
+	/// move ends (803CB0's 87, RA3FsmTable.cpp), and its root state 1 takes it off as it ends (then not again once idle)
+	Bool getRA3FinalFacing(Real *angle) const { if (m_ra3HasFinalFacing && angle) *angle = m_ra3FinalFacing; return m_ra3HasFinalFacing; }
+	void clearRA3FinalFacing() { m_ra3HasFinalFacing = FALSE; }
+	/// OpenCNC (rules 4, F2 part 3) the locomotor's goal is an angle (setLocomotorGoalOrientation; the original's AI+548 == 3)
+	Bool isLocomotorGoalAngle() const { return m_locomotorGoalType == ANGLE; }
 	/// OpenCNC (S3-2): the body's aim (AIAttackAimAtTargetState) for Red Alert 3's "allowed to fire a frame ahead"
 	/// (NotifyWeaponFiredInterface::ra3FiresOnEntry): the last frame its check passed, whether it passed the frame before
 	UnsignedInt &ra3AimPermitFrame() { return m_ra3AimPermitFrame; }

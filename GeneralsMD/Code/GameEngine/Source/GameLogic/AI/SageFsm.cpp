@@ -31,6 +31,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 
+#include <float.h>
 #include <map>
 #include <set>
 #include <stdio.h>
@@ -130,6 +131,23 @@ const SageFsm::StateDef *rowOf( const SageFsm::MachineDef *def, StateID id )
 		if ( def->rows[i].id == id )
 			return &def->rows[i];
 	return nullptr;
+}
+
+/// (F2 part 3, IDA round 19 19.6.3.1) a number a row goes to that is none of the machine's rows, nor a machine exit,
+/// the reset, 999998 or 999999 (609B20: 999998 is not looked up, 999999 is the default state, any other is looked up
+/// in the machine's own table)
+Bool undefinedTarget( const SageFsm::MachineDef *def, StateID id )
+{
+	return id != EXIT_MACHINE_WITH_SUCCESS && id != EXIT_MACHINE_WITH_FAILURE && id != SageFsm::RESET_MACHINE &&
+		id != MACHINE_DONE_STATE_ID && id != INVALID_STATE_ID && rowOf( def, id ) == nullptr;
+}
+
+/// (F2 part 3) GGC_RA3_UNDEFINED_STATE_OLD=1: such a number is the machine's end with success (as F2 part 2 took
+/// 802830 Exact's 84)
+Bool undefinedOld()
+{
+	static const Bool old = getenv( "GGC_RA3_UNDEFINED_STATE_OLD" ) && getenv( "GGC_RA3_UNDEFINED_STATE_OLD" )[0] == '1';
+	return old;
 }
 
 /// a row of the machine goes to SageFsm::RESET_MACHINE (its success, failure or a condition)
@@ -808,20 +826,44 @@ SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *de
 	m_cursor = 0;
 	m_offset.x = m_offset.y = 0.0f;
 	m_flags = 0;
+	m_angle = FLT_MAX;
 	if ( def == nullptr )
 		return;
 	m_states.reserve( def->count );
+	const Bool old = undefinedOld();
 	for ( UnsignedShort i = 0; i < def->count; ++i )
 	{
 		const SageFsm::StateDef &row = def->rows[i];
 		std::vector<StateConditionInfo> conds;
 		State *state = makeRow( this, def, row, conds, false );
 		m_states.push_back( state );
-		if ( state )
-			defineState( row.id, state, row.onSuccess, row.onFailure, conds.empty() ? nullptr : &conds[0] );
+		if ( state == nullptr )
+			continue;
+		// (F2 part 3) GGC_RA3_UNDEFINED_STATE_OLD=1: a number none of the rows is, the machine's end with success
+		const StateID onSuccess = old && undefinedTarget( def, row.onSuccess ) ? (StateID)EXIT_MACHINE_WITH_SUCCESS : row.onSuccess;
+		const StateID onFailure = old && undefinedTarget( def, row.onFailure ) ? (StateID)EXIT_MACHINE_WITH_SUCCESS : row.onFailure;
+		defineState( row.id, state, onSuccess, onFailure, conds.empty() ? nullptr : &conds[0] );
 	}
 	if ( goesToReset( def ) )
 		defineState( SageFsm::RESET_MACHINE, newInstance(SageResetState)( this ), INVALID_STATE_ID, INVALID_STATE_ID );
+	// (F2 part 3, IDA round 19 19.6.3.1) each number the rows go to (success, failure, conditions) that none of them is:
+	// an empty state under it (SageEmptyState: entered, the frame goes on; its update fails, and so the machine)
+	if ( old )
+		return;
+	std::set<StateID> undefinedIds;
+	for ( UnsignedShort i = 0; i < def->count; ++i )
+	{
+		const SageFsm::StateDef &row = def->rows[i];
+		if ( undefinedTarget( def, row.onSuccess ) )
+			undefinedIds.insert( row.onSuccess );
+		if ( undefinedTarget( def, row.onFailure ) )
+			undefinedIds.insert( row.onFailure );
+		for ( UnsignedByte c = 0; c < row.numConds; ++c )
+			if ( undefinedTarget( def, row.conds[c].to ) )
+				undefinedIds.insert( row.conds[c].to );
+	}
+	for ( std::set<StateID>::const_iterator it = undefinedIds.begin(); it != undefinedIds.end(); ++it )
+		defineState( *it, newInstance(SageEmptyState)( this ), EXIT_MACHINE_WITH_FAILURE, EXIT_MACHINE_WITH_FAILURE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -845,10 +887,11 @@ void SageChildMachine::crc( Xfer *xfer )
 	* Version Info
 	* 1: Initial version
 	* 2: (F2 part 2) the cursor, the offset and the flags
+	* 3: (F2 part 3) the angle (+84)
 	*/
 void SageChildMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	StateMachine::xfer( xfer );
@@ -859,6 +902,8 @@ void SageChildMachine::xfer( Xfer *xfer )
 		xfer->xferReal( &m_offset.y );
 		xfer->xferUnsignedInt( &m_flags );
 	}
+	if ( version >= 3 )
+		xfer->xferReal( &m_angle );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1034,6 +1079,54 @@ void SageResetState::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 void SageResetState::loadPostProcess()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+// SageEmptyState
+//-------------------------------------------------------------------------------------------------
+SageEmptyState::SageEmptyState( StateMachine *machine ) : State( machine, "SageEmptyState" )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+SageEmptyState::~SageEmptyState()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageEmptyState::onEnter()
+{
+	// (609B20: the state before has left, the machine has none now; it returns 0: the frame goes on)
+	return STATE_CONTINUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+StateReturnType SageEmptyState::update()
+{
+	// (6039A0: a machine with no current state fails; this row's failure leaves the machine with failure)
+	return STATE_FAILURE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageEmptyState::crc( Xfer *xfer )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info
+	* 1: Initial version
+	*/
+void SageEmptyState::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+}
+
+//-------------------------------------------------------------------------------------------------
+void SageEmptyState::loadPostProcess()
 {
 }
 

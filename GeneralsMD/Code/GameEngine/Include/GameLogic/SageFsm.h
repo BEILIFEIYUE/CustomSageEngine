@@ -32,7 +32,9 @@
 // the context is cleared, the default state is entered; the AI's root machine, 823630, first ends a temporary state) is
 // SageFsm::RESET_MACHINE: a machine with a row going there gets a SageResetState under that number, which resets the
 // machine (resetToDefaultState) as it is entered. One difference: the state left gets EXIT_NORMAL, then the reset
-// state EXIT_RESET (the original's gets the reset's); the kernel is not changed for it.
+// state EXIT_RESET (the original's gets the reset's); the kernel is not changed for it. (F2 part 3) A child machine's row
+// going to a number none of its rows is (IDA round 19 19.6.3.1: 609B20 lets the state leave and leaves the machine with
+// none, the frame goes on, and the machine's next update fails, 6039A0) gets a SageEmptyState under that number.
 //
 //   SageMachine        the root machine. An AIStateMachine (the shared code and Generals' states use its goal path,
 //                      waypoint, squad and temporary state) that defines its states from the table's rows, and turns
@@ -338,6 +340,12 @@ public:
 	UnsignedInt getFlags() const { return m_flags; }
 	void setFlags( UnsignedInt flags ) { m_flags = flags; }
 
+	/// (F2 part 3) the original's +84: the machine's angle (60D7C0: FLT_MAX, none). 803CB0's root state 1 copies the
+	/// root's in (609A70), 37 borrows it while it turns to its path (7F7530 / 7EF190), 87 turns to it (7F73E0, 7EF080).
+	/// setAngle is 601890: not while the machine is locked (+120)
+	Real getAngle() const { return m_angle; }
+	void setAngle( Real angle ) { if ( !isLocked() ) m_angle = angle; }
+
 protected:
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
@@ -350,6 +358,7 @@ private:
 	Int m_cursor;										///< (F2 part 2, see getCursor)
 	Coord2D m_offset;
 	UnsignedInt m_flags;
+	Real m_angle;	///< (F2 part 3, see getAngle)
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -398,6 +407,29 @@ class SageResetState : public State
 
 public:
 	SageResetState( StateMachine *machine );
+
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/// (F2 part 3, IDA round 19 19.6.3.1, E1) a number a child machine's rows go to that none of its rows is (802830
+/// Exact's 84): 609B20 (fsm19.c 144-203) lets the current state leave, leaves the machine with none and goes on (0);
+/// the machine's update with no state fails (6039A0, round 11 fsm_core.c 254-315: -2). Ours: this state under that
+/// number: entered, it goes on; its update fails, and so does the machine (its success and failure:
+/// EXIT_MACHINE_WITH_FAILURE). GGC_RA3_UNDEFINED_STATE_OLD=1: none made, the number the machine's end with success
+class SageEmptyState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageEmptyState, "SageEmptyState" )
+
+public:
+	SageEmptyState( StateMachine *machine );
 
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;

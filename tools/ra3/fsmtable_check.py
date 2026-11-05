@@ -4,7 +4,8 @@ tables with the IDA tables.
   generalszh.exe -dumpFsmTables fsm.txt
   python tools/ra3/fsmtable_check.py fsm.txt --tsv <...>/ida_exports_round15/.../20261102T034441Z_b2 \
       --extra <...>/ida_exports_round17/.../20261103T032232Z_b1/state_defs.tsv \
-      --extra <...>/ida_exports_round18/.../20261104T014247Z_b1234/state_defs_r18.tsv
+      --extra <...>/ida_exports_round18/.../20261104T014247Z_b1234/state_defs_r18.tsv \
+      --extra <...>/ida_exports_round19/.../20261104T153640Z_b1234/state_defs_r19.tsv
 (--extra: the same later rounds' files the .inl was generated with, in the same order, gen_fsm_table.py --extra)
 
 The dump (-dumpFsmTables, GameLogic/SageFsm.h) has, for each game table, the root machine of each mode, the machines

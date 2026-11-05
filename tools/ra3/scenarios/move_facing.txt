@@ -1,0 +1,26 @@
+# Rules 4, F2 part 3: the move dragged to face (MSG_RA3_MOVE_FACING, the original's command 2C) and 803CB0's turns
+# (IDA round 19 19.6.6). h1 is sent 150 east to face north: it drives there, then turns on the spot to the facing (87
+# RotateToAngle: within pi/20 the facing is set). h2 is sent 150 west, behind it, to face south: a Hammer's locomotor
+# has ReorientIfTurnTooSharp and SlowTurnRadius 0 (not WINGS), so it first turns on the spot to its path, its speed 0
+# (37 RotateToPath; see its "report" lines: it stays where it is while it turns), then drives, then turns to the
+# facing. h3 is sent 150 east with the facing it has (87 succeeds at once). Each ends at its place and facing, with
+# the old switches too (GGC_RA3_ROTATE_ANGLE_OLD=1: the AI's turn once idle; GGC_RA3_ROTATE_PATH_OLD=1: no turn first).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start 0 80 facing 0
+0: spawn h3 me SovietAntiVehicleVehicleTech1 near start 0 160 facing 0
+0: everyone stance HOLD_FIRE
+15: h1 move near start 150 0 facing 90
+15: h2 move near start -150 80 facing 270
+15: h3 move near start 150 160 facing 0
+every 5: report h1 h2 h3
+300: expect h1 distance near start 150 0 < 25
+300: expect h1 facing = 90
+300: expect h2 distance near start -150 80 < 25
+300: expect h2 facing = 270
+300: expect h3 distance near start 150 160 < 25
+300: expect h3 facing = 0
+301: quit
