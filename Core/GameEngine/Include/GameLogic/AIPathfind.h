@@ -243,6 +243,9 @@ public:
 	// Adjusts the destination to a spot near dest that is not occupied by other units.
 	Bool adjustDestination(Object *obj, const LocomotorSet& locomotorSet,
 		Coord3D *dest, const Coord3D *groupDest=nullptr);
+	/// OpenCNC (Red Alert 3, rules 4, M3 commit D2; IDA round 21 B D-4) the original's goal adjust 6ACF10: the cell's centre,
+	/// or the first of the 3 x 3 cells round it that fits with no other claim (never fails). RA3Push::goalAdjust3x3 says when
+	void adjustGoalRA3(Object *obj, Coord3D *dest);
 
 	// Adjusts the destination to a spot near dest for landing that is not occupied by other units.
 	Bool adjustToLandingDestination(Object *obj, Coord3D *dest);

@@ -624,6 +624,9 @@ public:
 	Bool ra3YieldOn() const;
 	/// 68BCB0: may requester ask this unit to give way (the path scan's and the forward query's gate)
 	Bool ra3YieldCandidate( const Object *requester ) const;
+	/// OpenCNC (rules 4, M3 commit D2) item 7, the footprint give-way instead of ra3ForwardYield: GGC_RA3_FOOTPRINT_YIELD_ON=1
+	/// (off by default: E1 mechanism, but it loses test11 S2's step-aside; IDA round 22)
+	static Bool ra3FootprintYieldOn();
 	/// UnitAIGetMoveAwayFromPathState (85): the path off the way of the last two that asked (Pathfinder::
 	/// getMoveAwayFromPath with the original's rejections), set as its path; FALSE: none
 	Bool ra3FindMoveAwayPath();

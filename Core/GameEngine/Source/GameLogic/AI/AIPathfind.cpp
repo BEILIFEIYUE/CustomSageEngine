@@ -33,6 +33,7 @@
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
 #include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
 #include "Common/OpenCNCRules.h"
+#include "GameLogic/RA3PushGame.h"	// (rules 4, M3 commit D2: RA3Push::rules3Up)
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 
 #include "Common/PerfStats.h"
@@ -1858,6 +1859,106 @@ Bool Pathfinder::adjustDestination(Object *obj, const LocomotorSet& locomotorSet
 		return(adjustDestination(obj, locomotorSet, dest, nullptr));
 	}
 	return false;
+}
+
+/**
+ * OpenCNC (Red Alert 3, rules 4, M3 commit D2; IDA round 21 B 21.5.2 and "CHANGE FOR PUSH D" 4, E1 push21.c 2040-2252):
+ * 6ACF10, the original's goal adjust (callers: 817C90, the enter of AIInternalMoveToState; 6114D0, Goal_pickPoint).
+ * 1. The point to the centre of its cell for the footprint, on the original's grid of 20 (2 of our cells): a footprint of
+ *    an odd count of its cells in the middle of one, an even count on a corner (ra3PathfindWidthCells; without it, or
+ *    above 5 of our cells, Generals' snap on ours).
+ * 2. Kept if the footprint fits there with no other unit's claim (6A6E40 with n == 0: ours checkDestination, which
+ *    also refuses an ally's claim, and no other unit's goal on its cells).
+ * 3. Else the first of the 3 x 3 cells round it (its cells: 2 of ours) that does, x outer (x-1..x+1), y inner.
+ * 4. Else, for a one-cell unit (its radius 0: infantry), the first of the 3 x 3 whose units are none or only itself
+ *    (our cells' unit present), then the first no other unit claims.
+ * 5. Else the centred point (no wider search: it never fails).
+ * Not mapped: PathfindSettings' byte ([CE3E30]+40 -> +8: the adjust skipped when off; the asset system's, taken as on).
+ * Generals' adjustDestination (the spiral) differs: up to MAX_ADJUSTMENT_CELL_COUNT cells, quick path checks, the
+ * logical map's edge for a human player, cliffs.
+ */
+void Pathfinder::adjustGoalRA3(Object *obj, Coord3D *dest)
+{
+	if (obj == nullptr || dest == nullptr)
+		return;
+	Int iRadius;
+	Bool center;
+	getRadiusAndCenter(obj, iRadius, center);
+	const Int w = ra3PathfindWidthCells(obj);
+	const Bool ra3Grid = w != 0 && !center;
+	const Int step = ra3Grid ? 2 : 1;
+	const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(dest);
+	ICoord2D cell;
+	if (ra3Grid)
+	{
+		const Real g = 2.0f * PATHFIND_CELL_SIZE_F;
+		const Bool odd = ((w / 2) & 1) != 0;
+		const Real gx = odd ? (Real)floor(dest->x / g) * g + 0.5f * g : (Real)floor(dest->x / g + 0.5f) * g;
+		const Real gy = odd ? (Real)floor(dest->y / g) * g + 0.5f * g : (Real)floor(dest->y / g + 0.5f) * g;
+		cell.x = REAL_TO_INT_FLOOR(gx / PATHFIND_CELL_SIZE_F + 0.5f);
+		cell.y = REAL_TO_INT_FLOOR(gy / PATHFIND_CELL_SIZE_F + 0.5f);
+	}
+	else
+	{
+		Coord3D cellDest = *dest;
+		if (!center)
+		{
+			cellDest.x += PATHFIND_CELL_SIZE_F/2;
+			cellDest.y += PATHFIND_CELL_SIZE_F/2;
+		}
+		worldToCell(&cellDest, &cell);
+	}
+	const ObjectID me = obj->getID();
+	const Int above = iRadius + (center ? 1 : 0);
+	// the footprint's cells: none holds another unit's goal claim (claims), none another unit (units)
+	auto none = [&](Int x, Int y, Bool claims) -> Bool {
+		for (Int i = x - iRadius; i < x + above; ++i)
+			for (Int j = y - iRadius; j < y + above; ++j)
+			{
+				PathfindCell *c = getCell(layer, i, j);
+				if (c == nullptr)
+					return FALSE;
+				const ObjectID id = claims ? c->getGoalUnit() : c->getPosUnit();
+				if (id != INVALID_ID && id != me)
+					return FALSE;
+			}
+		return TRUE;
+	};
+	auto place = [&](Int x, Int y) {
+		PathfindCell *c = getCell(layer, x, y);
+		adjustCoordToCell(x, y, center, *dest, c ? c->getLayer() : layer);
+	};
+	if (checkDestination(obj, cell.x, cell.y, layer, iRadius, center) && none(cell.x, cell.y, TRUE))
+	{
+		place(cell.x, cell.y);
+		return;
+	}
+	for (Int dx = -1; dx <= 1; ++dx)
+		for (Int dy = -1; dy <= 1; ++dy)
+		{
+			const Int x = cell.x + dx * step, y = cell.y + dy * step;
+			if (checkDestination(obj, x, y, layer, iRadius, center) && none(x, y, TRUE))
+			{
+				place(x, y);
+				return;
+			}
+		}
+	const Bool oneCell = ra3Grid ? w == 2 : iRadius == 0;
+	if (oneCell)
+	{
+		for (Int pass = 0; pass < 2; ++pass)
+			for (Int dx = -1; dx <= 1; ++dx)
+				for (Int dy = -1; dy <= 1; ++dy)
+				{
+					const Int x = cell.x + dx * step, y = cell.y + dy * step;
+					if (none(x, y, pass == 1))
+					{
+						place(x, y);
+						return;
+					}
+				}
+	}
+	place(cell.x, cell.y);
 }
 
 Bool Pathfinder::checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
@@ -6775,7 +6876,15 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 {
 	if (path == nullptr || path->getFirstNode() == nullptr)
 		return FALSE;
-	if (!path->getBlockedByAlly() && !obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY))
+	// (M3 commit D2, round 20 A 20.4.2 and item 7, E1: 694930 / 68BCB0) the asking is this walk, for any idle, pathless
+	// friend on the footprint, with no crush or type test (item 7, GGC_RA3_FOOTPRINT_YIELD_ON=1, off by
+	// default: E1 mechanism, but something else in the original produces test11 S2, asked in IDA round 22; with it
+	// ra3ForwardYield is off); in each cell
+	// the first that passes 68BCB0 is asked (below). When 6A05F0 runs is open (round 21, request 5): round 17's gate
+	// (70CD00, E1: a path flagged blocked by an ally) is kept. GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test): every new path
+	static const Bool s_anyPath = getenv("GGC_RA3_FOOTPRINT_YIELD_ANYPATH") && getenv("GGC_RA3_FOOTPRINT_YIELD_ANYPATH")[0] == '1';
+	const Bool newYield = AIUpdateInterface::ra3FootprintYieldOn() && RA3Push::rules3Up(obj);
+	if (!(newYield && s_anyPath) && !path->getBlockedByAlly() && !obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY))
 		return FALSE;
 	LatchRestore<Int> recursiveDepth(m_moveAlliesDepth, m_moveAlliesDepth+1);
 	if (m_moveAlliesDepth > 2)
@@ -6820,6 +6929,8 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 							continue;
 						asked.push_back(unitId);
 						otherObj->getAI()->aiMoveAwayFromUnit(obj, CMD_FROM_AI);
+						if (newYield)
+							break;	// (M3 commit D2) 694930: the first that passes in each cell
 					}
 				}
 			}

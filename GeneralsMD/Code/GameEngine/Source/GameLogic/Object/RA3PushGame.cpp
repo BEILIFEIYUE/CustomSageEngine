@@ -947,6 +947,16 @@ Bool stillMoving( const Object *obj, Bool lv1 )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (M3 commit D2, round 21 B D-4) GGC_RA3_GOAL_ADJUST_OLD: 1 Generals' spiral (Pathfinder::adjustDestination), 0 6ACF10's
+	3 x 3 (Pathfinder::adjustGoalRA3); unset: the default (chosen after the steer / push / t11 runs, DEVLOG) */
+Bool goalAdjust3x3( const Object *obj )
+{
+	static const char *e = getenv( "GGC_RA3_GOAL_ADJUST_OLD" );
+	static const Bool old = e != nullptr && e[0] != 0 ? e[0] == '1' : TRUE;
+	return !old && active( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool rules3Up( const Object *obj )
 {
 	return obj != nullptr && OpenCNCRules::ruleSetOf( obj ) == OpenCNCRules::RULESET_RA3 && OpenCNCRules::version() >= 3;	// RULES_OPENCNC_3

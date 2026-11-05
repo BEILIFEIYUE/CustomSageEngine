@@ -423,6 +423,14 @@ void AIUpdateInterface::setGoalPositionClipped(const Coord3D* in, CommandSourceT
 	}
 }
 
+/// OpenCNC (rules 4, M3 commit D2) GGC_RA3_GOALCLAIM_EARLY_OLD=1: the goal claimed when the pathfinder's queue reaches
+/// the unit (doPathfind), as before; else as the path is asked for (requestPath)
+static Bool ra3GoalClaimEarlyOld()
+{
+	static const Bool old = getenv("GGC_RA3_GOALCLAIM_EARLY_OLD") && getenv("GGC_RA3_GOALCLAIM_EARLY_OLD")[0] == '1';
+	return old;
+}
+
 /* Called by the pathfinder when it processes the pathfind queue.  Basically, it's our turn
 to call use the PathfindServicesInterface to do a pathfind operation.  This shouldn't be called
 (and in fact is very hard to do because PathfindServicesInterace is private to the pathfinder)
@@ -509,12 +517,16 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	// 18 A's guess: whichever plans first claims the goal; mechanism not found, round 19): the final goal moved to the
 	// nearest spot no other unit claims (Pathfinder::adjustDestination: no other unit's goal, nor a standing unit, on its
 	// cells), then claimed (updateGoal below); the claim goes with the unit's next goal. Red Alert 3's pushing does not
-	// keep units apart (they may overlap), so 25 sent to one point stood on one spot. GGC_RA3_GOALCLAIM_OFF=1: the goal as given
+	// keep units apart (they may overlap), so 25 sent to one point stood on one spot. GGC_RA3_GOALCLAIM_OFF=1: the goal as given.
+	// (M3 commit D2: round 20 A 20.3.1 confirms it in direction, E1 for the order, the search body not seen; it is made as
+	// the path is asked for, requestPath: here only with GGC_RA3_GOALCLAIM_EARLY_OLD=1)
 	static const Bool s_goalClaimOff = getenv("GGC_RA3_GOALCLAIM_OFF") && getenv("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
-	if (!s_goalClaimOff && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement() && RA3Push::active(getObject()))
+	if (!s_goalClaimOff && ra3GoalClaimEarlyOld() && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement() && RA3Push::active(getObject()))
 	{
 		const Coord3D asked = m_requestedDestination;
-		if (!TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
+		if (RA3Push::goalAdjust3x3(getObject()))	// (M3 commit D2, round 21 B D-4: 6ACF10's 3 x 3)
+			TheAI->pathfinder()->adjustGoalRA3(getObject(), &m_requestedDestination);
+		else if (!TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
 			m_requestedDestination = asked;
 		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
 		if (RA3Push::logs(getObject()))
@@ -571,8 +583,35 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 	m_requestedVictimID = INVALID_ID;
 	m_isApproachPath = FALSE;
 	m_isSafePath = FALSE;
+	// OpenCNC (rules 4, M3 commit D2; IDA round 20 A 20.3.1 and item 6, E1: 83 StartMove's enter 820DB0 -> 6114D0 moves
+	// the goal (6ACF10, not exported), 85 CreatePath's enter 801F90 -> 6DD230 -> Cell_keep8 claims it at once, the old
+	// claim given back first (6982C0), before the path exists): the goal claim (doPathfind's stand-in) as the path is
+	// asked for, unit by unit in the frame's order, so a later one sees the claims made before it in the same frame
+	// (test11 S1', E3; DEVLOG: "the first plan of a group moves no goal"). Claimed but not moved for a goal object or with
+	// the status 93 IS_LEAVING_FACTORY (6FBFD0); not mapped: status 8, the AI's virtual +508 / +648, 690AD0, 6D9BC0, the move machine's
+	// +124 "may adjust" byte (taken as m_isFinalGoal). The quick path goes to the claimed point too. (Our fsm's 85 has
+	// claimed it already: the same point again.) GGC_RA3_GOALCLAIM_EARLY_OLD=1: as before (doPathfind)
+	static const Bool s_goalClaimOffEarly = getenv("GGC_RA3_GOALCLAIM_OFF") && getenv("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
+	Bool ra3Claimed = FALSE;
+	if (!s_goalClaimOffEarly && !ra3GoalClaimEarlyOld() && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement()
+		&& RA3Push::active(getObject()))
+	{
+		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+		const Bool mayMove = getStateMachine()->getGoalObject() == nullptr && !(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving));
+		const Coord3D asked = m_requestedDestination;
+		if (mayMove && RA3Push::goalAdjust3x3(getObject()))	// (round 21 B D-4: 6ACF10's 3 x 3)
+			TheAI->pathfinder()->adjustGoalRA3(getObject(), &m_requestedDestination);
+		else if (mayMove && !TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
+			m_requestedDestination = asked;
+		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
+		ra3Claimed = TRUE;
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[claim] f%u %u %s: goal %.1f %.1f -> %.1f %.1f (as asked for%s)\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), asked.x, asked.y,
+				m_requestedDestination.x, m_requestedDestination.y, mayMove ? "" : "; a goal object or leaving its factory: not moved");
+	}
 	if (canComputeQuickPath()) {
-		computeQuickPath(destination);
+		computeQuickPath(ra3Claimed ? &m_requestedDestination : destination);
 		return;
 	}
 	m_waitingForPath = TRUE;
@@ -2873,10 +2912,15 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	// (rules 4, M3 item 2: not an object with Red Alert 3's pushing, RA3Push::active: one kind of avoidance)
 	if (TheSteering && m_path && getObject()->getLayer() == LAYER_GROUND && !RA3Push::active(getObject()))
 		TheSteering->registerUnit(getObject());
-	// (rules 4, M3) a stand-in: a moving crusher on the ground asks the idle friends just ahead to give way
-	// (ra3ForwardYield; 77C090 is a gate's, round 18)
+	// (rules 4, M3) a STAND-IN, KEPT (M3 commit D2): a moving crusher on the ground asks the idle friends just ahead to
+	// give way (ra3ForwardYield; 77C090 is a gate's, round 18). Round 20 A (20.4, item 7, E1) found the original's asking
+	// mechanism: 694930's walk of a new path's footprint (Pathfinder::moveAlliesRA3), no crush or type test; the crush
+	// notifier is unused in Red Alert 3's data. But that mechanism alone loses test11 S2's step-aside (E3: c2 steps ~42
+	// aside with the tank ~35 away; without this stand-in the Hammer pushes c2, 2026-11-05): something else in the
+	// original produces S2 (asked in IDA round 22). Kept by default; GGC_RA3_FOOTPRINT_YIELD_ON=1: item 7 instead (from
+	// rules 3 on: RA3Push::rules3Up). test12 G's lunge is still open (20.4.1)
 	if (m_path && isMoving() && getObject()->isKindOf(KINDOF_VEHICLE) && !getObject()->isKindOf(KINDOF_AIRCRAFT)
-		&& isDoingGroundMovement() && ra3YieldOn())
+		&& isDoingGroundMovement() && ra3YieldOn() && (!ra3FootprintYieldOn() || !RA3Push::rules3Up(getObject())))
 		ra3ForwardYield();
 
 	if (m_isBlocked)
@@ -4390,6 +4434,13 @@ Bool AIUpdateInterface::ra3YieldOn() const
 }
 
 //----------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3FootprintYieldOn()
+{
+	static const Bool on = getenv("GGC_RA3_FOOTPRINT_YIELD_ON") && getenv("GGC_RA3_FOOTPRINT_YIELD_ON")[0] == '1';
+	return on;
+}
+
+//----------------------------------------------------------------------------------------
 Bool AIUpdateInterface::ra3GivingWayTo( ObjectID id ) const
 {
 	const Bool root = m_stateMachine->aiStateTypeOf(m_stateMachine->getCurrentStateID()) == AI_MOVE_OUT_OF_THE_WAY;
@@ -4402,7 +4453,7 @@ Bool AIUpdateInterface::ra3GivingWayTo( ObjectID id ) const
 	isMoving); friendly (relationship 2, its own player's too); not the asker's target nor its goal object; not in the
 	asker's group (6DD310 / AI+468, taken as the AIGroup); not both PATH_THROUGH_EACH_OTHER; not MOVE_FOR_NOONE; on the
 	same layer; no path (AI+336); idle (the AI's virtual +520; the caller's flag is not used here); not using an ability
-	(status 73: IS_USING_ABILITY). Not mapped: AI+1072, 6D9590, 6DDA90 (a category: the locomotor template's +8 bit
+	(status 73: IS_USING_ABILITY). Not mapped: AI+1072 (M3 commit D2: m_waitingForPath, below), 6D9590, 6DDA90 (a category: the locomotor template's +8 bit
 	0x8 alike on both sides, round 17 fresh check E2). No infantry / vehicle test (E2): test11's standing Hammer that
 	Conscripts went round (E3) is the planner's (a way round: computePath, ra3PathOverStandingAllies); test12 B (E3), none:
 	the parked Hammers gave way to Conscripts. (Before: an infantry asker did not ask a unit not infantry) */
@@ -4435,6 +4486,16 @@ Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 		return FALSE;
 	if (getPath() != nullptr)
 		return FALSE;
+	// (M3 commit D2, round 20 A item 7: 68BCB0 crush20.c 1879-1914, E1) nor a path asked for and not there yet (AI+1072),
+	// nor in the asker's formation (AI+468). only with item 7 (GGC_RA3_FOOTPRINT_YIELD_ON=1, from rules 3 on;
+	// E1 mechanism, but something else in the original produces test11 S2: asked in IDA round 22)
+	if (ra3FootprintYieldOn() && RA3Push::rules3Up(me))
+	{
+		if (m_waitingForPath)
+			return FALSE;
+		if (me->getFormationID() != NO_FORMATION_ID && me->getFormationID() == requester->getFormationID())
+			return FALSE;
+	}
 	if (!isIdle())
 		return FALSE;
 	if (me->testStatus(OBJECT_STATUS_IS_USING_ABILITY))

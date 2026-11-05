@@ -52,6 +52,11 @@
 // AI+0x190 / 0x43A), GGC_RA3_PATHPRIO_OLD (the kinds instead of PathPriority), GGC_RA3_FORMPRIO_OFF (6EF7A0's step 1:
 // AI+324 all 0), GGC_RA3_NEWCMD_CLEAR_OLD (AIUpdate.cpp: an
 // ability's button leaves a stored command).
+// M3 commit D2 (items 6 and 7, round 21 B D-4): GGC_RA3_GOALCLAIM_EARLY_OLD=1 (AIUpdate.cpp: the goal claimed when the
+// pathfinder's queue reaches the unit, not as it asks: as before); GGC_RA3_GOAL_ADJUST_OLD (1, the default: Generals'
+// spiral; 0: 6ACF10's 3 x 3, which fails test12 H / B windows); GGC_RA3_FOOTPRINT_YIELD_ON=1 (item 7, off by default:
+// the footprint give-way instead of ra3ForwardYield, from rules 3 on; it loses test11 S2's step-aside);
+// GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test, with _ON): every new path scanned.
 //
 // Not mapped, or mapped to the nearest the engine has (each in RA3PushGame.cpp where it is used): 7B78D0's AI+1044 / 1045
 // flags and its rider / container cases beyond Generals' own; 796AA0's loco +64 0x80, AI virtual +628 (taken as "not
@@ -121,6 +126,9 @@ void setFormationPriority( Object *obj, Int prio );
 /// a stored command) hold from rules 3 on, not only with the push: Red Alert 3's rule set and rules version 3 or later
 /// (OpenCNCRules::version). Rules 2 stays as it was
 Bool rules3Up( const Object *obj );
+/// (M3 commit D2, IDA round 21 B D-4) the goal adjust is 6ACF10's (Pathfinder::adjustGoalRA3, 3 x 3 cells) for this
+/// object: the push part on and not GGC_RA3_GOAL_ADJUST_OLD=1 (=0: the 3 x 3; unset: the default, RA3PushGame.cpp)
+Bool goalAdjust3x3( const Object *obj );
 
 /// a move on a path or a path follow ended (AIMoveToState, AIMoveOutOfTheWayState, AIFollowPathState onExit): the speed
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
