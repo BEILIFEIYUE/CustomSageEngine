@@ -90,6 +90,11 @@
 { "RA3SetDestinationBoneState", 64, 32 },
 { "RA3DockActionState", 64, 32 },
 { "RA3KillMinerState", 64, 32 },
+{ "RA3EnterGoalState", 64, 32 },	// OpenCNC (rules 4, F6): 15 / 38 / 28 and their children 802190 / 802370 / 803590 (RA3FsmTable.cpp)
+{ "RA3CanEnterState", 64, 32 },
+{ "RA3ExitGoalState", 64, 32 },
+{ "RA3MoveToAndEvacuateState", 64, 32 },
+{ "RA3EvacuateState", 64, 32 },
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

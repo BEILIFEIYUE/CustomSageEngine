@@ -62,6 +62,12 @@
 // not: as 609B20, the machine is left with no state and fails at its next update (SageFsm: SageEmptyState).
 // GGC_RA3_ROTATE_ANGLE_OLD=1 / GGC_RA3_ROTATE_PATH_OLD=1 / GGC_RA3_UNDEFINED_STATE_OLD=1: each as before.
 //
+// F6 (IDA round 20 C 20.7, fsurvey.c, E1): entering and leaving native in mode 7 (and 3: the same rows): 15 EnterGoal
+// (child 802190: 1 MoveToGoal -> 2000 CanEnter), 38 ExitGoal (child 802370: 1 MoveToGoal), 28 MoveToAndEvacuate (child
+// 803590: 1 MoveToGoal -> 108 Evacuate). Who is let in and out stays our contain modules' (driven as Generals'
+// AIEnterState / AIExitState / AIMoveAndEvacuateState did: stand-ins, see the F6 block). GGC_RA3_ENTER_OLD=1 /
+// GGC_RA3_EXIT_OLD=1 / GGC_RA3_MOVE_EVACUATE_OLD=1: that root neutral, as before.
+//
 // F11 (IDA round 20 C 20.10, fminer.c, E1): the ore miners' loop native (modes 9 / 10, 80FD40 / 810170): 2000
 // LocateNode -> 105 DockWithNode (child 801070 DockWithNodeStateMachine) -> 2001 LocateRefinery -> 14 DeliverOre (child
 // 800A80 DeliverOreStateMachine) -> 2000, 2002 / 2003 TimedIdle between tries; 2000 the default state. The miners' AI
@@ -94,6 +100,8 @@
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
 #include "WWMath/DetMath.h"	// (F2 part 3: 7F7400's atan2)
+#include "Common/ActionManager.h"	// (F6: canEnterObject)
+#include "GameLogic/Module/ContainModule.h"	// (F6)
 #include "Common/Player.h"	// (F11: the miner's player's gathering manager)
 #include "Common/ResourceGatheringManager.h"
 #include "GameLogic/GameLogic.h"
@@ -2128,6 +2136,372 @@ const SageFsm::StateDef ORE_MINER_ROWS[] =
 const SageFsm::StateDef DELIVER_ORE_ROW =
 	{ 14, "UnitAIDeliverOreState", &makeOreDock, (Int)AI_DOCK, 2000, 2003, MINER_CONDS, 1, &DELIVER_ORE_MACHINE, 0 };
 
+//-------------------------------------------------------------------------------------------------
+// (rules 4, F6) entering and leaving: mode 7's (and 3's: UNIT_ROOT) 15 UnitAIEnterGoalState (child 802190
+// EnterGoalStateMachine: 1 MoveToGoal -> 2000 CanEnter), 38 UnitAIExitGoalState (child 802370 ExitGoalStateMachine: 1
+// MoveToGoal) and 28 UnitAIAIMoveToAndEvacuateState (child 803590 MoveToAndEvacuateStateMachine: 1 MoveToGoal -> 108
+// Evacuate). IDA round 20 C 20.7 (claude_docs/r20_results_C.md: F6 76 / 76 callbacks E1; the pseudo-code
+// ida_exports_round20/.../20261105T041536Z_b1234/fsurvey.c, the rows state_defs_r20.tsv and root_callbacks.tsv, E1).
+// Who is let in on touching, the doors and the letting out stay our contain modules' (Generals' OpenContain family and
+// the R-steps'); the states drive them as Generals' AIEnterState / AIExitState / AIMoveAndEvacuateState did (stand-ins
+// at each class). Not here, as nothing in our engine reaches them: 54 MoveToGoalAndEnter (803EC0: no AIStateType, the
+// original's order that starts it not known), 107 ParachuteToGround (7EEE80: CMD_PARACHUTE has no caller), mode 0's 32
+// BackAwayAndCower (809090, its enter 818270: mode 0's rows have no 32 and nothing starts it), mode 3's own 54 / 38
+// (802D90 / 7F6550: mode 3 takes mode 7's rows). GGC_RA3_ENTER_OLD=1, GGC_RA3_EXIT_OLD=1, GGC_RA3_MOVE_EVACUATE_OLD=1:
+// that root neutral (Generals' state), as before
+//-------------------------------------------------------------------------------------------------
+
+/// (F6) GGC_RA3_ENTER_OLD=1: 15 neutral (Generals' AIEnterState), as before
+Bool enterOld()
+{
+	static const Bool old = getenv( "GGC_RA3_ENTER_OLD" ) && getenv( "GGC_RA3_ENTER_OLD" )[0] == '1';
+	return old;
+}
+/// (F6) GGC_RA3_EXIT_OLD=1: 38 neutral (Generals' AIExitState), as before
+Bool exitOld()
+{
+	static const Bool old = getenv( "GGC_RA3_EXIT_OLD" ) && getenv( "GGC_RA3_EXIT_OLD" )[0] == '1';
+	return old;
+}
+/// (F6) GGC_RA3_MOVE_EVACUATE_OLD=1: 28 neutral (Generals' AIMoveAndEvacuateState with the round 18 rule), as before
+Bool moveEvacuateOld()
+{
+	static const Bool old = getenv( "GGC_RA3_MOVE_EVACUATE_OLD" ) && getenv( "GGC_RA3_MOVE_EVACUATE_OLD" )[0] == '1';
+	return old;
+}
+
+/// (F6) 7F2430 (fsurvey.c, E1): the machine's owner and goal there and the owner's container (744EE0) is the goal: true
+/// (root 15: -> 77 GarrisonedState; 803EC0's 15: -> 9998). Ours: root 15 -> 0 (77 is not a row of our root before F9;
+/// so, as Generals' AI_ENTER, to the idle state)
+Bool insideGoal( State *state, Int arg )
+{
+	const Object *obj = state->getMachineOwner();
+	const Object *goal = state->getMachineGoalObject();
+	return obj && goal && obj->getContainedBy() == goal;
+}
+
+/// (F6) 7FDDF0 (fsurvey.c, E1; 802190's 1 and 2000 -> 9999): no goal: true; else the owner's own check of entering it
+/// (Gate_or0 with the AI's command source, its virtual +648) and the goal's slot for it (6FDB00, its +36 virtual +72):
+/// false when they let it, else true. Ours (stand-in): no goal: true; inside it already: false; else Generals' check,
+/// TheActionManager::canEnterObject (the AI's last command source, CHECK_CAPACITY), failing: true
+Bool cannotEnter( State *state, Int arg )
+{
+	Object *obj = state->getMachineOwner();
+	Object *goal = state->getMachineGoalObject();
+	if ( goal == nullptr )
+		return true;
+	if ( obj->getContainedBy() == goal )
+		return false;
+	const AIUpdateInterface *ai = obj->getAI();
+	return ai == nullptr || !TheActionManager->canEnterObject( obj, goal, ai->getLastCommandSource(), CHECK_CAPACITY );
+}
+
+/// (F6) 15 UnitAIEnterGoalState (enter 8022B0, update 7F49B0, cleanup 7F5910, fsurvey.c, E1): no goal: failure; the
+/// goal's entry point (6FDB80); the AI's link to the goal (its +884's +96 = the goal's id, 73B320) and the goal's flag
+/// (its +540's +64 bit 2); the child 802190 with the goal and that point (the angle FLT_MAX); status 97 ENTERING_GOAL on;
+/// the child's default state. Its update: the child's. Its cleanup: the link and the flag off, status 97 off, the child
+/// deleted. Condition 7F2430 -> 77 (ours 0). Ours (stand-in, Generals' AIEnterState): the link is the contain's "wants
+/// to enter" (onObjectWantsToEnterOrExit: it takes the unit when they touch, OpenContain::onCollide; the AI's enter
+/// target is the root's goal while the root is 15, AI_ENTER); the goal not an obstacle to the path (ignoreObstacle) and
+/// the locomotor allowed into its footprint (setAllowInvalidPosition); the point is the goal's position. Generals'
+/// enemy-took-it attack and held (DISABLED_HELD) cases are not the original's: not carried
+class RA3EnterGoalState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EnterGoalState, "RA3EnterGoalState" )
+public:
+	RA3EnterGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_entryToClear( INVALID_ID ) { }
+	virtual StateReturnType onEnter() override
+	{
+		m_entryToClear = INVALID_ID;
+		Object *obj = getMachineOwner();
+		Object *goal = getMachineGoalObject();
+		if ( goal == nullptr )
+			return STATE_FAILURE;
+		if ( ContainModuleInterface *contain = goal->getContain() )
+		{
+			contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
+			m_entryToClear = goal->getID();
+		}
+		if ( AIUpdateInterface *ai = obj->getAI() )
+		{
+			ai->ignoreObstacle( goal );
+			if ( ai->getCurLocomotor() )
+				ai->getCurLocomotor()->setAllowInvalidPosition( true );
+		}
+		RA3WeaponStatuses::set( obj, "ENTERING_GOAL", TRUE );
+		return enterChild();
+	}
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		Object *obj = getMachineOwner();
+		RA3WeaponStatuses::set( obj, "ENTERING_GOAL", FALSE );
+		if ( AIUpdateInterface *ai = obj->getAI() )
+		{
+			ai->ignoreObstacle( nullptr );
+			if ( ai->getCurLocomotor() )
+				ai->getCurLocomotor()->setAllowInvalidPosition( false );
+		}
+		if ( m_entryToClear != INVALID_ID )
+			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
+				if ( ContainModuleInterface *contain = goal->getContain() )
+					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
+		m_entryToClear = INVALID_ID;
+	}
+protected:
+	virtual void xfer( Xfer *xfer ) override
+	{
+		SageState::xfer( xfer );
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferObjectID( &m_entryToClear );
+	}
+private:
+	ObjectID m_entryToClear;	///< (Generals' AIEnterState's) the goal told the unit wants in
+};
+RA3EnterGoalState::~RA3EnterGoalState() { }
+
+/// (F6) 802190's 2000 UnitAICanEnterState (enter 8805C0: go on; update 7F4CB0, fsurvey.c, E1): the owner and the goal
+/// there and the owner's container the goal: success (-> 9998), else failure (-> 1: the move again). Ours as the
+/// original; and (stand-in, Generals' AIEnterState after its move: where no collision is made, the map's border) within
+/// the goal's radius it is put into the goal's contain
+class RA3CanEnterState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CanEnterState, "RA3CanEnterState" )
+public:
+	RA3CanEnterState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		Object *goal = getMachineGoalObject();
+		if ( goal == nullptr )
+			return STATE_FAILURE;
+		if ( obj->getContainedBy() == goal )
+			return STATE_SUCCESS;
+		const Real dx = obj->getPosition()->x - goal->getPosition()->x;
+		const Real dy = obj->getPosition()->y - goal->getPosition()->y;
+		const Real radius = goal->getGeometryInfo().getGeomType() == GEOMETRY_BOX ? goal->getGeometryInfo().getMinorRadius()
+			: goal->getGeometryInfo().getMajorRadius();
+		if ( dx * dx + dy * dy < radius * radius )
+			if ( ContainModuleInterface *contain = goal->getContain() )
+			{
+				contain->addToContain( obj );
+				if ( obj->getContainedBy() == goal )
+					return STATE_SUCCESS;
+			}
+		return STATE_FAILURE;
+	}
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3CanEnterState::~RA3CanEnterState() { }
+
+/// (F6) 38 UnitAIExitGoalState (enter 802450, update 7F49B0, cleanup 7F5980, fsurvey.c, E1): no goal or the goal no
+/// contain (Object_getPrimary): failure; the contain's exit points for the owner (its virtual +104 from the goal's
+/// position and facing), the contain told the owner wants out (its virtual +64 with 1), the child 802370 with the last
+/// point (the angle FLT_MAX), its default state (none: failure). Its update: the child's. Its cleanup: the contain told
+/// it wants neither (virtual +64 with 2), the root's goal object none, the child deleted. Ours (stand-in, Generals'
+/// AIExitState): the contain's "wants to exit" (onObjectWantsToEnterOrExit), then as AIExitState: wait while the
+/// container's AI says to (getAiFreeToExit WAIT_TO_EXIT) or its exit is busy, a door (reserveDoorForExit; none:
+/// failure), out through it (exitObjectViaDoor; when that gave the unit another order, the machine has left 38); then
+/// the child 802370 to where it stands (the exit points are the door's: the original's last point not known to us), no
+/// goal object for it; the root's goal object cleared at the end only while it is still the container
+class RA3ExitGoalState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ExitGoalState, "RA3ExitGoalState" )
+public:
+	RA3ExitGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_entryToClear( INVALID_ID ),
+		m_exited( FALSE ) { }
+	virtual StateReturnType onEnter() override
+	{
+		m_entryToClear = INVALID_ID;
+		m_exited = FALSE;
+		Object *goal = getMachineGoalObject();
+		ContainModuleInterface *contain = goal ? goal->getContain() : nullptr;
+		if ( contain == nullptr )
+			return STATE_FAILURE;
+		contain->onObjectWantsToEnterOrExit( getMachineOwner(), WANTS_TO_EXIT );
+		m_entryToClear = goal->getID();
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override
+	{
+		if ( m_exited )
+			return updateChild();
+		Object *obj = getMachineOwner();
+		Object *goal = getMachineGoalObject();
+		if ( goal == nullptr )
+			return STATE_FAILURE;
+		const AIUpdateInterface *goalAI = goal->getAI();
+		if ( goalAI && goalAI->getAiFreeToExit( obj ) == WAIT_TO_EXIT )
+			return STATE_CONTINUE;
+		ExitInterface *door = goal->getContain() ? goal->getContain()->getContainExitInterface() : nullptr;
+		if ( door == nullptr )
+			return STATE_FAILURE;
+#if !RETAIL_COMPATIBLE_CRC
+		if ( goal->isEffectivelyDead() )
+			return STATE_FAILURE;
+#endif
+		if ( door->isExitBusy() )
+			return STATE_CONTINUE;
+		const ExitDoorType exitDoor = door->reserveDoorForExit( obj->getTemplate(), obj );
+		if ( exitDoor == DOOR_NONE_AVAILABLE )
+			return STATE_FAILURE;
+		StateMachine *machine = getMachine();
+		const StateID me = getID();
+		door->exitObjectViaDoor( obj, exitDoor );
+		if ( machine->getCurrentStateID() != me )
+			return STATE_CONTINUE;
+		m_exited = TRUE;
+		machine->setGoalPosition( obj->getPosition() );
+		return enterChild();
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		releaseChild();
+		Object *obj = getMachineOwner();
+		if ( m_entryToClear != INVALID_ID )
+		{
+			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
+				if ( ContainModuleInterface *contain = goal->getContain() )
+					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
+			const Object *goal = getMachineGoalObject();
+			if ( goal && goal->getID() == m_entryToClear )
+				getMachine()->setGoalObject( nullptr );
+		}
+		m_entryToClear = INVALID_ID;
+		m_exited = FALSE;
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		SageState::prepareChild( child );
+		child->setGoalObject( nullptr );
+		child->setGoalPosition( getMachineGoalPosition() );
+	}
+	virtual void xfer( Xfer *xfer ) override
+	{
+		SageState::xfer( xfer );
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferObjectID( &m_entryToClear );
+		xfer->xferBool( &m_exited );
+	}
+private:
+	ObjectID m_entryToClear;	///< the container told the unit wants out
+	Bool m_exited;					///< out through the door: the child runs
+};
+RA3ExitGoalState::~RA3ExitGoalState() { }
+
+/// (F6) 28 UnitAIAIMoveToAndEvacuateState (enter 7F6AF0, update 7F49B0, cleanup 7F73C0, fsurvey.c, E1): the child
+/// 803590 with the root's point (+44, the angle FLT_MAX) and the root's angle (+84, 601890), its default state; the
+/// child's result; the child deleted. Ours: the point only (no goal object; the angle is the order's facing, which the
+/// child's 1 takes itself, RA3UnitMoveToGoalState). Generals' AIMoveAndEvacuateState locks the machine (no player
+/// order breaks it); the original's 7F6AF0 does not: not locked
+class RA3MoveToAndEvacuateState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToAndEvacuateState, "RA3MoveToAndEvacuateState" )
+public:
+	RA3MoveToAndEvacuateState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override { releaseChild(); }
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		SageState::prepareChild( child );
+		child->setGoalObject( nullptr );
+		child->setGoalPosition( getMachineGoalPosition() );
+	}
+};
+RA3MoveToAndEvacuateState::~RA3MoveToAndEvacuateState() { }
+
+/// (F6) 803590's 108 UnitAIAIEvacuateState (enter 7EEB00: go on; update 7EEB10, fsurvey.c, E1): the owner's contain
+/// (Object_getPrimary) none: failure; else its virtual +136 with the AI's command source (its virtual +648): all out;
+/// success. Ours (stand-in, as Generals' AIMoveAndEvacuateState with the round 18 rule, 830680 / 7EEB10: after the
+/// move's success only, which is how 108 is reached): AIUpdateInterface::aiEvacuate (the passengers ordered out at
+/// once) with the AI's last command source (Generals': CMD_FROM_AI), and the team set active as Generals'
+class RA3EvacuateState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EvacuateState, "RA3EvacuateState" )
+public:
+	RA3EvacuateState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		AIUpdateInterface *ai = obj->getAI();
+		if ( obj->getContain() == nullptr || ai == nullptr )
+			return STATE_FAILURE;
+		ai->aiEvacuate( FALSE, ai->getLastCommandSource() );
+		if ( obj->getTeam() )
+			obj->getTeam()->setActive();
+		return STATE_SUCCESS;
+	}
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3EvacuateState::~RA3EvacuateState() { }
+
+State *makeEnterGoal( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3EnterGoalState)( machine, def ); }
+State *makeCanEnter( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3CanEnterState)( machine, def ); }
+State *makeExitGoal( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3ExitGoalState)( machine, def ); }
+State *makeMoveToAndEvacuate( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveToAndEvacuateState)( machine, def ); }
+State *makeEvacuate( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3EvacuateState)( machine, def ); }
+
+/// 802190's 1 and 2000 (their tables C5... in state_defs_r20.tsv): 7FDDF0 -> 9999
+const SageFsm::CondDef ENTER_CONDS[] = { { &cannotEnter, (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "cannot enter" } };
+
+/// 802190 EnterGoalStateMachine (state_defs_r20.tsv, the original's order: 1 the default)
+const SageFsm::StateDef ENTER_GOAL_ROWS[] =
+{
+	{ 1,    "UnitAIMoveToGoalState", &makeMoveToGoal, 0, 2000, EXIT_MACHINE_WITH_FAILURE, ENTER_CONDS, 1, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2000, "UnitAICanEnterState",   &makeCanEnter,   0, EXIT_MACHINE_WITH_SUCCESS, 1, ENTER_CONDS, 1, nullptr, 0 },
+};
+const SageFsm::MachineDef ENTER_GOAL_MACHINE =
+{
+	"EnterGoalStateMachine", 0x802190, ENTER_GOAL_ROWS, (UnsignedShort)( sizeof(ENTER_GOAL_ROWS) / sizeof(ENTER_GOAL_ROWS[0]) )
+};
+
+/// 802370 ExitGoalStateMachine (state_defs_r20.tsv)
+const SageFsm::StateDef EXIT_GOAL_ROWS[] =
+{
+	{ 1, "UnitAIMoveToGoalState", &makeMoveToGoal, 0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+};
+const SageFsm::MachineDef EXIT_GOAL_MACHINE =
+{
+	"ExitGoalStateMachine", 0x802370, EXIT_GOAL_ROWS, (UnsignedShort)( sizeof(EXIT_GOAL_ROWS) / sizeof(EXIT_GOAL_ROWS[0]) )
+};
+
+/// 803590 MoveToAndEvacuateStateMachine (state_defs_r20.tsv, the original's order: 1 the default)
+const SageFsm::StateDef MOVE_TO_AND_EVACUATE_ROWS[] =
+{
+	{ 1,   "UnitAIMoveToGoalState", &makeMoveToGoal, 0, 108, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 108, "UnitAIAIEvacuateState", &makeEvacuate,   0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef MOVE_TO_AND_EVACUATE_MACHINE =
+{
+	"MoveToAndEvacuateStateMachine", 0x803590, MOVE_TO_AND_EVACUATE_ROWS,
+	(UnsignedShort)( sizeof(MOVE_TO_AND_EVACUATE_ROWS) / sizeof(MOVE_TO_AND_EVACUATE_ROWS[0]) )
+};
+
+/// root 15's condition (810BD0, root_callbacks.tsv): 7F2430 -> 77 (ours 0, see insideGoal)
+const SageFsm::CondDef ENTER_ROOT_CONDS[] = { { &insideGoal, ra3Of( AI_IDLE ), 0, "inside goal" } };
+
+/// (F6) mode 7's rows (810BD0, root_callbacks.tsv: 15 success 77 (ours 0) failure 0; 38 and 28 0 and 0); param the
+/// AIStateType (the neutral state when GGC_FSM_ONLY leaves one out). Put into UNIT_ROOT by buildEnterExitRows
+const SageFsm::StateDef ENTER_EXIT_ROWS[] =
+{
+	{ ra3Of( AI_ENTER ), "UnitAIEnterGoalState", &makeEnterGoal, (Int)AI_ENTER, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ),
+		ENTER_ROOT_CONDS, 1, &ENTER_GOAL_MACHINE, 0 },
+	{ ra3Of( AI_EXIT ), "UnitAIExitGoalState", &makeExitGoal, (Int)AI_EXIT, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ),
+		nullptr, 0, &EXIT_GOAL_MACHINE, 0 },
+	{ ra3Of( AI_MOVE_AND_EVACUATE ), "UnitAIAIMoveToAndEvacuateState", &makeMoveToAndEvacuate, (Int)AI_MOVE_AND_EVACUATE,
+		ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, &MOVE_TO_AND_EVACUATE_MACHINE, 0 },
+};
+
 /// (7F23C0) the object's stance is this one (AIUpdateInterface::RA3Stance: the argument). (F1) Only once that stance's
 /// idle root is a native state of the machine (F5); until then Idle stays (see RA3UnitIdleState). The rows with it are
 /// root rows: the machine is a SageMachine
@@ -2292,6 +2666,20 @@ void buildOreMinerRoot()
 	s_oreMinerRoot.count = n;
 }
 
+/// (F6) 15 / 38 / 28 native in UNIT_ROOT (modes 7 and 3), each unless its switch is on
+void buildEnterExitRows()
+{
+	for ( const SageFsm::StateDef &row : ENTER_EXIT_ROWS )
+	{
+		if ( ( row.id == ra3Of( AI_ENTER ) && enterOld() ) || ( row.id == ra3Of( AI_EXIT ) && exitOld() ) ||
+			( row.id == ra3Of( AI_MOVE_AND_EVACUATE ) && moveEvacuateOld() ) )
+			continue;
+		for ( UnsignedShort i = 0; i < ROOT_COUNT; ++i )
+			if ( s_unitRootRows[i].id == row.id )
+				s_unitRootRows[i] = row;
+	}
+}
+
 const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
@@ -2362,6 +2750,7 @@ void SageFsm::registerRA3Tables()
 {
 	checkNeutral();
 	buildUnitRoot();
+	buildEnterExitRows();	// (F6)
 	buildOreMinerRoot();	// (F11)
 	registerGame( &s_ra3Table );
 }

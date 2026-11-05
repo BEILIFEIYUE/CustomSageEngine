@@ -1,0 +1,66 @@
+# Rules 4, F6: entering and leaving native (IDA round 20 C 20.7: mode 7's 15 UnitAIEnterGoalState with 802190, 1
+# MoveToGoal -> 2000 CanEnter; 38 UnitAIExitGoalState with 802370). Two peacekeepers into a Riptide ACV on land, two
+# conscripts into a hotel (garrison); each let out (evacuate: the passengers' 38); one peacekeeper back in. Ours: who is
+# let in and out stays the contain modules' (touching, the doors), the states drive them (GGC_FSM_LOG=1: 7:15>1,
+# 7:15>2000, 7:38, 7:38>1). 28 (move and evacuate) has no scenario verb (scripts and the skirmish AI order it).
+# Expectations: at 150 / 310 / 450 from evacuate.txt's and garrison.txt's setups and times (their runs, not rules 4);
+# the ones marked "ours" are our own numbers from the first rules-4 run (2026-11-05, F6 apply; logic frame = time / 2):
+# both peacekeepers in at frame 29 (58), the conscripts at 47 / 51 (94 / 102), everyone out at 103 (206), the
+# peacekeeper back in at 173 (346); a few frames' margin. The units are taken in while still in 1 MoveToGoal (the
+# touch; cond 7F2430 -> 0), so 2000 CanEnter is not reached here; the evacuees' 38 is left the next frame for the
+# door's path (6). With GGC_RA3_ENTER_OLD=1 GGC_RA3_EXIT_OLD=1 GGC_RA3_MOVE_EVACUATE_OLD=1 (Generals' states, as
+# before) every expectation holds as well (first run: the same reports and CRC).
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn rt me AlliedAntiInfantryVehicle_Ground near start -400 -150 facing 90
+0: spawn p1 me AlliedAntiInfantryInfantry near rt -80 -40 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near rt -80 40 facing 0
+0: spawn h1 neutral HV_Hotel02 near start -400 -560 facing 0 nosolid
+0: spawn c1 me SovietAntiInfantryInfantry near h1 -160 -20 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near h1 -160 20 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+9: expect p1 canenter rt
+9: expect c1 canenter h1
+10: p1 enter rt
+10: p2 enter rt
+10: c1 enter h1
+10: c2 enter h1
+every 30: report rt p1 p2 h1 c1 c2
+# ours (first rules-4 run): in by 58 / 102
+64: expect rt passengers = 2
+64: expect p1 inside rt
+64: expect p2 inside rt
+110: expect h1 passengers = 2
+110: expect c2 inside h1
+# in (garrison.txt: five conscripts in the hotel by 150)
+150: expect rt passengers = 2
+150: expect p1 inside rt
+150: expect p2 inside rt
+150: expect h1 passengers = 2
+150: expect h1 owner me
+150: expect c1 inside h1
+150: expect c2 inside h1
+# out (garrison.txt: the hotel empty 110 frames after its evacuate)
+200: rt evacuate
+200: h1 evacuate
+# ours (first rules-4 run): out at 206
+214: expect rt passengers = 0
+214: expect h1 passengers = 0
+214: expect p1 outside
+214: expect c1 outside
+310: expect rt passengers = 0
+310: expect p1 outside
+310: expect p2 outside
+310: expect h1 passengers = 0
+310: expect h1 owner neutral
+310: expect c1 outside
+310: expect c2 outside
+# in again
+330: p1 enter rt
+# ours (first rules-4 run): back in at 346
+352: expect p1 inside rt
+450: expect p1 inside rt
+450: expect rt passengers = 1
+460: quit
