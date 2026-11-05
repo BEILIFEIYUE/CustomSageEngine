@@ -71,6 +71,7 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Formation.h"
+#include "GameLogic/RA3PushGame.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/VictoryConditions.h"
@@ -136,6 +137,11 @@ static Bool ra3AutoFormationMove( GameLogic *logic, const Coord3D &dest, Bool re
 	const Bool fromChain = RA3OrderChain::carryingOrder(participants, kept, laidOut);
 	std::map<ObjectID, Coord3D> now;
 	std::map<ObjectID, Coord3D> &places = fromChain ? *kept : now;
+	// (rules 4, M3 commit D; round 21 B 21.5.4) each member's AI+324, its slot's row priority, kept with the order as the
+	// places are (the original: on the group order, 54E780)
+	std::map<ObjectID, Int> nowPrio;
+	std::map<ObjectID, Int> *keptPrio = fromChain ? RA3OrderChain::carryingFormationPriorities() : nullptr;
+	std::map<ObjectID, Int> &prios = keptPrio ? *keptPrio : nowPrio;
 	if (!fromChain || !*laidOut)
 	{
 		std::vector<Object *> all;
@@ -150,9 +156,13 @@ static Bool ra3AutoFormationMove( GameLogic *logic, const Coord3D &dest, Bool re
 		else
 			all = movers;
 		std::vector<Coord3D> out;
-		if (RA3Formation::layoutMove(all, dest, reverse, out))
+		std::vector<Int> prio;
+		if (RA3Formation::layoutMove(all, dest, reverse, out, &prio))
 			for (size_t i = 0; i < all.size(); ++i)
+			{
 				places[all[i]->getID()] = out[i];
+				prios[all[i]->getID()] = prio[i];
+			}
 	}
 	if (places.empty())
 		return FALSE;
@@ -161,6 +171,11 @@ static Bool ra3AutoFormationMove( GameLogic *logic, const Coord3D &dest, Bool re
 		std::map<ObjectID, Coord3D>::const_iterator p = places.find(obj->getID());
 		Coord3D at = p != places.end() ? p->second : dest;
 		obj->getAI()->aiMoveToPosition(&at, CMD_FROM_PLAYER);
+		// (rules 4, M3 commit D; IDA round 20 A 20.2.1, round 21 B 21.5.4) AI+324, the formation slot priority: 54E780 gives
+		// each member its slot's value (rows + 1 - r) as the layout is made; ours after the move is issued (issuing it ends
+		// the old move, 6D9320, which clears it; 82AD10 keeps it round a re-issued move). A member without a slot: 0
+		std::map<ObjectID, Int>::const_iterator q = prios.find(obj->getID());
+		RA3Push::setFormationPriority(obj, q != prios.end() ? q->second : 0);
 	}
 	return TRUE;
 }
@@ -699,12 +714,16 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 						if (obj->getAI())
 							objs.push_back(obj);
 				std::vector<Coord3D> places;
+				std::vector<Int> prios;	// (rules 4, M3 commit D) AI+324 per member (round 21 B 21.5.4)
 				const Int formation = msg->getArgumentCount() > 3 ? msg->getArgument( 3 )->integer : -1;
-				if (!objs.empty() && RA3Formation::layout(objs, msg->getArgument( 0 )->location, msg->getArgument( 1 )->real, formation, places))
+				if (!objs.empty() && RA3Formation::layout(objs, msg->getArgument( 0 )->location, msg->getArgument( 1 )->real, formation, places, &prios))
 				{
 					currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);
 					for (size_t i = 0; i < objs.size(); ++i)
+					{
 						objs[i]->getAI()->aiMoveToPosition(&places[i], CMD_FROM_PLAYER);
+						RA3Push::setFormationPriority(objs[i], i < prios.size() ? prios[i] : 0);	// (M3 commit D: after the move, as above)
+					}
 					formed = TRUE;
 				}
 			}

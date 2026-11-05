@@ -238,6 +238,10 @@ void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
 	setPath( path, obj );
 	const Int before = m_path.countNodes();
 	RA3CurveParams prm;
+	// (M3 commit D, round 20 A item 11, record: 79C930) the original's own reverse (template +376 allows it, Loc+164 does
+	// not force it): it reverses unless (d > T+292 and a4 > T+296) or |angle| > T+300 x pi, d = max(|dx|, |dy|) + 0.25 x
+	// min from Loc+12 / +16, a point no code writes (so (0, 0): the distance to the map's origin). Not built here: only
+	// the reverse order's (m_loco.reverse). When built, log each time the distance part decides
 	fillCurveParams( obj, loco, m_loco.speed, m_loco.reverse, prm );
 	RA3MoverGameEnv env;
 	m_path.buildCurve( prm, env );

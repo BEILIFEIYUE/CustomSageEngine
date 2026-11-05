@@ -205,7 +205,7 @@ Bool RA3Formation::on()
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex,
-	std::vector<Coord3D> &out)
+	std::vector<Coord3D> &out, std::vector<Int> *slotPriority)
 {
 	load();
 	if (s_data.selection.empty() || objs.empty())
@@ -272,9 +272,11 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 		Real x, y;
 		UnsignedInt def;
 		Int unit;
+		Int row;	// (M3 commit D) its row (0: the first): the slot priority
 	};
 	std::vector<Slot> slots;
 	Real depth = 0.0f;
+	Int rowIndex = 0;
 	for (const std::vector<Placed> &row : rows)
 	{
 		std::vector<Real> size;
@@ -290,10 +292,11 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 		Real x = -0.5f * across;
 		for (size_t i = 0; i < row.size(); ++i)
 		{
-			slots.push_back({x + 0.5f * size[i], depth, row[i].def, row[i].unit});
+			slots.push_back({x + 0.5f * size[i], depth, row[i].def, row[i].unit, rowIndex});
 			x += size[i] + s_data.columnPadding;
 		}
 		depth += deepest + s_data.rowPadding;
+		++rowIndex;
 	}
 
 	// turned by angle + pi/2: across is to the left of the facing, depth behind it
@@ -331,6 +334,14 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 			}
 	}
 
+	// (rules 4, M3 commit D; IDA round 21 B 21.5.4, E2 550C00 / E1 54E780) each one's slot priority, AI+324: a counter of
+	// rows + 1, one less after each row (row r: rows + 1 - r; the front row the largest, the last 2), with the slot (54E810)
+	if (slotPriority)
+	{
+		slotPriority->assign(n, 0);
+		for (size_t i = 0; i < slots.size(); ++i)
+			(*slotPriority)[slots[i].unit] = (Int)rows.size() + 1 - slots[i].row;
+	}
 	out.assign(n, at);
 	for (size_t i = 0; i < slots.size(); ++i)
 	{
@@ -351,7 +362,8 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out)
+Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
+	std::vector<Int> *slotPriority)
 {
 	static const Bool old = getenv("GGC_RA3_AUTOFORM_OLD") && getenv("GGC_RA3_AUTOFORM_OLD")[0] == '1';
 	if (old || !on() || objs.size() < 2)
@@ -427,9 +439,11 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 	{
 		Real x, y;
 		Int unit;
+		Int row;	// (M3 commit D) its row (0: the first): the slot priority
 	};
 	std::vector<Slot> slots;
 	Int depth = 0;
+	Int rowIndex = 0;
 	for (const std::vector<Int> &units : rowUnits)
 	{
 		const Int c = (Int)units.size();
@@ -447,11 +461,12 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 		for (Int step = 1, left = c; left > 0; ++step, --left)
 		{
 			if (units[idx] >= 0)
-				slots.push_back({(Real)(centre[idx] - half), (Real)depth, units[idx]});
+				slots.push_back({(Real)(centre[idx] - half), (Real)depth, units[idx], rowIndex});
 			idx += step * sign;
 			sign = -sign;
 		}
 		depth = (Int)((Real)deepest + s_data.rowPadding + (Real)depth);
+		++rowIndex;
 	}
 
 	// turned (54CDE0) to face from the centre to the place
@@ -506,6 +521,14 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 			break;
 	}
 
+	// (rules 4, M3 commit D; IDA round 21 B 21.5.4) each one's slot priority, AI+324: row r of rows gets rows + 1 - r
+	// (550C00), with the slot (54E810); one no cell takes: 0
+	if (slotPriority)
+	{
+		slotPriority->assign(n, 0);
+		for (size_t i = 0; i < slots.size(); ++i)
+			(*slotPriority)[slots[i].unit] = (Int)rowUnits.size() + 1 - slots[i].row;
+	}
 	out.assign(n, at);
 	for (size_t i = 0; i < slots.size(); ++i)
 	{

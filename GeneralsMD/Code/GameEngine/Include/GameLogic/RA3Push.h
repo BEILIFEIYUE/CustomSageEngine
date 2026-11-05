@@ -200,6 +200,13 @@ struct RA3PushState
 	unsigned int queryExcept = 0;	///< (M3 commit C) AI+0x180 (384): the unit 69D240's query does not count (6F0360 -> 690680,
 									///< headon.c 4056, E1); 786210 classes 5 / 6 name the other round the ahead check and 76F200
 									///< (70CA90). 0: none (the original then takes AI+0x184: not mapped). Not saved (set and put back in one call)
+	bool onPathFlag = false;		///< (M3 commit D) AI+1081: following a path (803CB0's 86 MoveOnPath): 76D470 sets it as the
+									///< path following starts (ours: a new path handed to the mover, RA3Push::onPathEnter); 6D9320
+									///< clears it as the move ends or 86 is left for a re-plan (status 201; ours: friend_endingMove,
+									///< onMoveStateExit). 755BD0 reads it first (RA3Push::stillMoving). Saved (AIUpdate xfer 10)
+	int formationPrio = 0;			///< (M3 commit D) AI+324 (0x144): the formation slot priority (54E780 as a formation is assigned,
+									///< swapped with the slot by 54E810, kept round a re-issued move by 82AD10, cleared by 6D9320):
+									///< 6EF7A0's step 1: rows + 1 - r for the slot's row r (round 21 B 21.5.4). Saved (AIUpdate xfer 10)
 
 	bool ignoring(unsigned int id, unsigned int now) const
 	{

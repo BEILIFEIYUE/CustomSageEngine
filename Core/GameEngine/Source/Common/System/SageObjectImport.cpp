@@ -3597,6 +3597,10 @@ std::string Importer::object(const Asset &go)
 		// (R11.3) its place among the kinds selected together (the selection panel's subgroups: the lower first)
 		if (t.has("SubGroupPriority"))
 			s += "  RA3SubGroupPriority = " + std::to_string(t.getInt("SubGroupPriority", 500)) + "\n";
+		// (rules 4, M3 commit D; IDA round 20 A 20.2.3, E2: 4B0350 -> +0x12C) its PathPriority: 786210's a6 / a7 (the larger
+		// goes on); the XSD's default 25, BaseVehicle.xml 30
+		if (t.has("PathPriority"))
+			s += "  RA3PathPriority = " + std::to_string(t.getInt("PathPriority", 25)) + "\n";
 		// (rules 4, M3) the KindOfs the engine has not got that the pushing reads (786210, 7B78D0, 796AA0, 68BCB0);
 		// (2026-11-04) and the two the map's start reads (616390: OPTIMIZED_PROP, OPTIMIZED_SOUND are no objects)
 		{

@@ -284,6 +284,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3Portrait",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3Portrait ) },
 	{ "RA3HealthBoxHeight",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxHeight ) },
 	{ "RA3SubGroupPriority",	INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3SubGroupPriority ) },
+	{ "RA3PathPriority",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3PathPriority ) },	// (M3 commit D)
 	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
 	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
 	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
@@ -1102,6 +1103,7 @@ ThingTemplate::ThingTemplate() :
   m_maxSimultaneousDeterminedBySuperweaponRestriction = false;
 	m_ra3HealthBoxHeight = 0.0f;
 	m_ra3SubGroupPriority = 500;
+	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
 	m_ra3KindOfExtra = 0;
 	m_crusherLevel = 0;			//Unspecified, this object is unable to crush anything!
 	m_crushableLevel = 255; //Unspecified, this object is unable to be crushed by anything!

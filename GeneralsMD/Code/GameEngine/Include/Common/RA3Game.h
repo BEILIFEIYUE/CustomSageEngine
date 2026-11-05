@@ -64,6 +64,10 @@ bool gapLogging();
 /// (rules 4, F2) UnitAISettings' SkipMoveMinDistance (importGameData; SDK default 10): a move to a goal nearer than this
 /// (XY) is skipped (803CB0's 104 UnitAIAttemptSkipMoveState: 7F4C20 reads the AI settings' +128, CE9808)
 float skipMoveMinDistance();
+/// (rules 4, M3 commit D; IDA round 20 A 20.3.4, E2: hash 977BD7C6 -> CE9808 +0x48) UnitAISettings' FormationMoveClusterRange
+/// (SDK default 200): round 18's single-link clustering distance of a group move. Not used yet: our auto formation
+/// (GameLogicDispatch.cpp ra3AutoFormationMove) lays the whole group out as one; the clustering reads it when it is built
+float formationMoveClusterRange();
 /// the importer left these out of the definition of this engine template (and its own objects', "<name>: ..." items)
 void gapTemplate(const std::string &templateName, const std::vector<std::string> &items);
 /// an object of an imported template was made (RA3WeaponStatuses::onObjectCreated)

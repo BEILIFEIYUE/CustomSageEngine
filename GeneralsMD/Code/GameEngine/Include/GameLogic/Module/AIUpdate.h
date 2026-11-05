@@ -647,6 +647,10 @@ public:
 	void clearRA3FinalFacing() { m_ra3HasFinalFacing = FALSE; }
 	/// OpenCNC (rules 4, F2 part 3) the locomotor's goal is an angle (setLocomotorGoalOrientation; the original's AI+548 == 3)
 	Bool isLocomotorGoalAngle() const { return m_locomotorGoalType == ANGLE; }
+	/// OpenCNC (rules 4, M3 commit D) a locomotor goal at all (the original's AI+548 != 0: RA3Push::stillMoving)
+	Bool hasLocomotorGoal() const { return m_locomotorGoalType != NONE; }
+	/// OpenCNC (M3 commit D, round 21 B D-1) the locomotor goal is the path's (POSITION_ON_PATH: RA3Push::stillMoving)
+	Bool isLocomotorGoalOnPath() const { return m_locomotorGoalType == POSITION_ON_PATH; }
 	/// OpenCNC (S3-2): the body's aim (AIAttackAimAtTargetState) for Red Alert 3's "allowed to fire a frame ahead"
 	/// (NotifyWeaponFiredInterface::ra3FiresOnEntry): the last frame its check passed, whether it passed the frame before
 	UnsignedInt &ra3AimPermitFrame() { return m_ra3AimPermitFrame; }

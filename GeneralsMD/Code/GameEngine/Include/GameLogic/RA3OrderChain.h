@@ -74,6 +74,9 @@ void fillGroup(AIGroup *group);
 /// out for now) and its places for them (a plain move's auto formation, laid out once, when it is first carried out:
 /// the original keeps it on the order, 82B410), laidOut once that was tried. FALSE when no kept order is
 Bool carryingOrder(const std::vector<ObjectID> *&participants, std::map<ObjectID, Coord3D> *&places, Bool *&laidOut);
+/// (rules 4, M3 commit D; IDA round 21 B 21.5.4) while a kept order is being carried out: each participant's formation
+/// slot priority (AI+324, rows + 1 - r), laid out with its places; null when no kept order is
+std::map<ObjectID, Int> *carryingFormationPriorities();
 
 /// AIUpdateInterface::update, before and after the state machine: a head order done (the AI idle) gives way to the
 /// next. TRUE (after): the object has a chain, so its AI should not sleep

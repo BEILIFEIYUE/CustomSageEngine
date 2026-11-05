@@ -53,7 +53,10 @@ Bool on();
 /// where each object goes for a move dragged to face: the formation of the selection template at templateIndex (by
 /// MaxDragLength; -1: the smallest that takes this many units), anchored at the place, turned to angle (radians).
 /// out[i] is objs[i]'s place. FALSE: no formation data (out untouched)
-Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex, std::vector<Coord3D> &out);
+/// (rules 4, M3 commit D; IDA round 21 B 21.5.4) slotPriority (if given): each object's formation slot priority, AI+324
+/// (550C00: row r of the layout gets rows + 1 - r: the front row the largest, the last 2; 0 for none)
+Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex, std::vector<Coord3D> &out,
+	std::vector<Int> *slotPriority = nullptr);
 
 /// (IDA round 14, 14.6.1) where each object goes for a plain move of several (the original's 532: 82B410 calls 832C20
 /// when the order has more than one participant). The selection template that takes this many (549DF0: the smallest
@@ -65,8 +68,9 @@ Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, In
 /// pi for a reverse move) by angle + pi/2 (54CDE0); then units swap places when that makes the two's squared
 /// distances strictly smaller, up to 4 passes of at most n^2 swaps (553990, 54E810). An object no cell takes (more of
 /// them than the largest template holds) goes to the place itself (8272B0). FALSE: fewer than two, no data, or
-/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before)
-Bool layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out);
+/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before). slotPriority (if given): as layout's (an object no cell takes: 0)
+Bool layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
+	std::vector<Int> *slotPriority = nullptr);
 
 /// GameLogic::reset: the data is read again next time (another game's)
 void reset();

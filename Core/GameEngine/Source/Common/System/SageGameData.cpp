@@ -581,6 +581,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		ai.lowEnergyPenaltyModifier = ua.getFloat("LowEnergyPenaltyModifier");
 		ai.sellPercentage = ua.getFloat("SellPercentage");
 		ai.skipMoveMinDistance = ua.getFloat("SkipMoveMinDistance", 10.0f);
+		ai.formationMoveClusterRange = ua.getFloat("FormationMoveClusterRange", 200.0f);	// (rules 4, M3 commit D)
 	}
 
 	// --- AIData: the fields the engine's AIData has too. Times are milliseconds (the engine's durations),

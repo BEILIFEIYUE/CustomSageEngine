@@ -34,6 +34,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/Pathfinder/PathNode.h"
 #include <math.h>
@@ -140,7 +141,8 @@ void setCap( Object *obj, Real v )
 
 /// 73B040: a pause of so many frames: the object's status 53 PAUSING, AI+0x1A4 the frames and AI+0x43A (the blocked
 /// mark, AI+1082: one byte), each call anew (round 17 fresh check, E2 73B040). The AI's update counts it down and ends it
-/// early when the way a footprint ahead is free (RA3Push::aiUpdate, 7D9F10)
+/// early when the way a footprint ahead is free (RA3Push::aiUpdate, 7D9F10). (M3 commit D, round 20 A item 10: checked)
+/// every call renews the frames in full, so every class-3 contact does (73B040, rescue_786210.c 73-80: unless 6F04D0)
 void pause( Object *obj, Int frames )
 {
 	RA3PushState &st = obj->getAI()->getRA3PushState();
@@ -444,6 +446,11 @@ Int repath( Object *obj, Object *other )
 		// ignored 2 s, as by the ignore table (not flagged). GGC_RA3_STALL_IGNORE_OFF=1: not. (M3 commit C: round 19 A,
 		// 19.2.2: the code has no such rule; what keeps the original from pausing again is round 20's question 1. Kept,
 		// a labelled stand-in: t12_head run without it after commit C decides whether it stays on by default, DEVLOG)
+		// (M3 commit D: round 20 A 20.1.3 refutes it as a rule: no ignore entry; the 201 re-plan leaves 86, AI+1081 0, and
+		// 76D470 clears 0x190 / 0x43A on the new path: stillMoving, onPathEnter. t12_head with GGC_RA3_STALL_IGNORE_OFF=1
+		// decides; if it passes, this stand-in goes in a later commit)
+		if (RA3Push::logs( obj ))
+			say( obj, other, -1, "no way round: status 201, its path made again" );
 		static const Bool stallOff = getenv("GGC_RA3_STALL_IGNORE_OFF") && getenv("GGC_RA3_STALL_IGNORE_OFF")[0] == '1';
 		if (!stallOff)
 			st.stalledOn = (unsigned int)other->getID();
@@ -485,7 +492,7 @@ void aircraft( Object *obj, Object *other )
 	AIGroup *g = ai->getGroup(), *go = aiOther->getGroup();
 	if ((g != nullptr && g->getCount() > 1) || (go != nullptr && go->getCount() > 1))
 		return;
-	if (!ai->isMoving() || !aiOther->isMoving())
+	if (!RA3Push::stillMoving( obj ) || !RA3Push::stillMoving( other ))	// (M3 commit D: 755BD0)
 		return;
 	const Coord3D *a = obj->getUnitDirectionVector2D(), *b = other->getUnitDirectionVector2D();
 	if (!(a->x * b->x + a->y * b->y > 0.70710677f))
@@ -563,12 +570,30 @@ Bool atGoalCell( const Object *x )
 /// (M3 commit C) 786210's a6 / a7 (my priority, its: 796AA0, template +20 -> +300, +100 moving to a rally point; not
 /// known which field), compared first (rescue_786210.c 65, 98): a stand-in, the kinds Generals' hasHigherPathPriority
 /// put first, as before this commit (a dozer over the others, a vehicle over infantry), else equal. > 0: mine higher,
-/// < 0: its, 0: a tie (6EF7A0 decides). GGC_RA3_PRIO_KINDS_OFF=1: always a tie
+/// < 0: its, 0: a tie (6EF7A0 decides). GGC_RA3_PRIO_KINDS_OFF=1: always a tie.
+/// (M3 commit D; IDA round 20 A, 20.2.3, E1 + E2: 796AA0 prio20.c 1094-1100, the parser 4B0350 at 4B1AEC) a6 / a7 are
+/// the template's PathPriority (+0x12C: priorityValue; the XSD's default 25, BaseVehicle 30), plus 100 with the status 149
+/// IS_MOVING_TO_RALLY_POINT (Object+144 0x200000; nothing of ours sets it yet); the larger goes on (a dozer has no rank of
+/// its own: the kinds refuted). GGC_RA3_PATHPRIO_OLD=1: the kinds, as before
+Int priorityValue( const Object *obj )
+{
+	static const Int rally = RA3WeaponStatuses::statusIndex( "IS_MOVING_TO_RALLY_POINT" );
+	Int v = obj->getTemplate()->getRA3PathPriority();
+	if (rally >= 0 && RA3WeaponStatuses::isOn( obj, rally ))
+		v += 100;
+	return v;
+}
 Int priorityOrder( const Object *me, const Object *other )
 {
 	static const Bool kindsOff = envOn( "GGC_RA3_PRIO_KINDS_OFF" );
 	if (kindsOff)
 		return 0;
+	static const Bool pathPrioOld = envOn( "GGC_RA3_PATHPRIO_OLD" );
+	if (!pathPrioOld)
+	{
+		const Int mine = priorityValue( me ), his = priorityValue( other );
+		return mine > his ? 1 : (mine < his ? -1 : 0);
+	}
 	const Bool d1 = me->isKindOf( KINDOF_DOZER ), d2 = other->isKindOf( KINDOF_DOZER );
 	if (d1 != d2)
 		return d1 ? 1 : -1;
@@ -581,13 +606,20 @@ Int priorityOrder( const Object *me, const Object *other )
 
 /** (M3 commit C) 6EF7A0 (this = other's AI, a2 = me; headon.c 2095-2168, E1; round 19 A correction 2): other beats me (I
 	give way: 786210 classes 2 and 6 when the priorities tie). In order: (1) both AI+0x144 set and not the same: the larger
-	wins (2116-2124). Not mapped (who writes it: round 20, question 2): taken as 0 on both, the step skipped. (2) one stands
+	wins (2116-2124). (M3 commit D, round 20 A 20.2.1: AI+324 = RA3PushState::formationPrio, the formation slot
+	priority: rows + 1 - r for the slot's row r, round 21 B 21.5.4. GGC_RA3_FORMPRIO_OFF=1: skipped.) (2) one stands
 	on the other's goal and not the other way round (694AA0 both ways, 2125-2142): the one on the other's goal gives way.
 	(3) each "at its goal" (68C030, or 694AA0 on its own goal; 2143-2167): one at it and not the other: the one at it wins;
 	(4) else the larger ObjectID wins (test12 H, E3: 1026 against 1032, 1026 stops first). Reader A's summary leaves step 3
 	out; it is in the code. Before: Generals' hasHigherPathPriority (head-on: the smaller ID wins: the other way round) */
 Bool beatsMe( const Object *other, const Object *me )
 {
+	// (M3 commit D, round 20 A item 5: prio20.c 489-554 step 1, E1) both AI+324 set and not the same: the larger wins
+	static const Bool formOff = envOn( "GGC_RA3_FORMPRIO_OFF" );
+	const Int hisF = other->getAI() ? other->getAI()->getRA3PushState().formationPrio : 0;
+	const Int mineF = me->getAI() ? me->getAI()->getRA3PushState().formationPrio : 0;
+	if (!formOff && hisF != 0 && mineF != 0 && hisF != mineF)
+		return hisF > mineF;
 	const Bool hisOnMine = onGoalOf( other, me ), mineOnHis = onGoalOf( me, other );
 	if (hisOnMine != mineOnHis)
 		return mineOnHis;
@@ -647,7 +679,7 @@ Int classify( const Object *obj, const Object *other )
 		return 0;
 	if (ai->getCurLocomotor() == nullptr)
 		return 0;
-	if (aiOther == nullptr || !aiOther->isMoving())
+	if (aiOther == nullptr || !stillMoving( other ))	// (M3 commit D: 755BD0(other, 0), pause20.c 2670)
 		return 1;
 	const Coord3D *op = other->getPosition();
 	const Real dx = pos->x - op->x, dy = pos->y - op->y;
@@ -680,7 +712,7 @@ Int classify( const Object *obj, const Object *other )
 	7B78D0's filters; here the rest the engine can tell: the ignore table (AI+1140), both aircraft (76CCC0: the cap
 	only), the same HORDE, PATH_THROUGH_INFANTRY against infantry. Then 796AA0: obj crushes other (an enemy); HORDE
 	among allies; other going for obj (its goal object), or both for one goal with obj within 20 of it; a dead AI; obj
-	not moving (755BD0, taken as isMoving): nothing. Then 786210 (our check 3). An immobile other (a building) or one
+	not moving (755BD0: stillMoving, M3 commit D): nothing. Then 786210 (our check 3). An immobile other (a building) or one
 	without an AI: FALSE (Generals' bounce). */
 Bool onCollide( Object *obj, Object *other )
 {
@@ -719,8 +751,20 @@ Bool onCollide( Object *obj, Object *other )
 	}
 	if (ai->isAiInDeadState() || aiOther->isAiInDeadState())
 		return TRUE;
-	if (!ai->isMoving())
-		return TRUE;	// (796AA0's branch for a standing obj answers 7B78D0, which drops the answer)
+	if (!stillMoving( obj ))
+	{
+		// (796AA0's branch for a standing obj answers 7B78D0, which drops the answer.) (M3 commit D, round 20 A item 4:
+		// prio20.c 1137-1152, E1) it answers 1 (ignore) when the other is moving, or my priority is the larger, or they
+		// tie and 6EF7A0 (mine against it) says I win; else its own checks (state 42, 0x200, 1137 & 8, template +214).
+		// Nothing is done either way: a 0 is only logged
+		if (logsPair( obj, other ))
+		{
+			const Int p = priorityOrder( obj, other );
+			if (!(stillMoving( other ) || p > 0 || (p == 0 && beatsMe( obj, other ))))
+				say( obj, other, 0, "standing: 796AA0 would not ignore it, priority order", (Real)p );
+		}
+		return TRUE;
+	}
 	const Int cls = classify( obj, other );
 	if (cls == 0)
 		return TRUE;
@@ -774,6 +818,11 @@ Bool onCollide( Object *obj, Object *other )
 	static const Bool tieOld = envOn( "GGC_RA3_TIEBREAK_OLD" );
 	const Int prio = tieOld ? 0 : priorityOrder( obj, other );
 	const Bool iYield = tieOld ? aiOther->hasHigherPathPriority( ai ) : (prio < 0 || (prio == 0 && beatsMe( other, obj )));
+	if ((cls == 2 || cls == 6) && logsPair( obj, other ))	// (M3 commit D) the priorities (PathPriority + 100: priorityValue)
+		fprintf(stderr, "[push] f%u %u %s vs %u %s: class %d, %s, priorities %d / %d (PathPriority + 100 to a rally point)\n",
+			now, (unsigned)obj->getID(), obj->getTemplate()->getName().str(), (unsigned)other->getID(),
+			other->getTemplate()->getName().str(), cls, iYield ? "it gives way" : "it goes on", (int)priorityValue( obj ),
+			(int)priorityValue( other ));
 	switch (cls)
 	{
 	case 1:	// it stands: unless my path ends within 10, a detour
@@ -860,6 +909,98 @@ Bool aiUpdateOrderOld()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (M3 commit D; IDA round 20 A, 20.1.1 and item 2: 755BD0, pause20.c 2616-2666, E1) "still moving" for the push. 0 when
+	its disabled bits are not all ones its AI allows (ours: disabled at all); else AI+1081 (onPathFlag: following a path;
+	ours only with a path, so a flag left set never counts), or its locomotor's +88 above 0 (not mapped: left out, as
+	reader A's item 2), or, not idle (AI virtual +520 taken as isIdle), a locomotor goal (AI+548: m_locomotorGoalType)
+	not the angle (3) when lv1. Not mapped: template +192 0x10, the walk up to a container's AI. Every caller in the
+	round-20 export passes lv1 0 (76CEB0, 796AA0, 68BCB0, 697FE0). Before: Generals' isMoving() (not idle, and a locomotor
+	goal or m_isMoving: friend_startingMove, which our 85 calls too). GGC_RA3_STILLMOVING_OLD=1, or before rules 3 (rules3Up: rules 2 as it was): isMoving().
+	(Round 21 B, D-1, E1: 86's exit 802FD0 drops the path and AI+1081 (70D440 -> vt+624), 85's request drops it again
+	(6EFA70); AI+548 is set again only as the new path is delivered (70D310 -> vt+604): while a path is asked for 755BD0 is
+	FALSE. Ours keeps the path at 86's exit (the mover brakes on it) and the POSITION_ON_PATH goal through requestPath:
+	so FALSE while waiting for a path (AI+0x430: m_waitingForPath), and the path's goal counts only with AI+1081 where our
+	mover sets it (the physics' mover part: onPathEnter; elsewhere nothing sets it, so it counts as before).
+	GGC_RA3_STILLMOVING_REPLAN_OLD=1: round 20's reading, without the two.) The AI's virtual +520 is isIdle (76C560 in all
+	ten AI classes, round 21 B 21.4.1); in the original a unit in UnitAIMoveToRallyPointState counts as idle */
+Bool stillMoving( const Object *obj, Bool lv1 )
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai == nullptr)
+		return FALSE;
+	static const Bool old = envOn( "GGC_RA3_STILLMOVING_OLD" );
+	if (old || !rules3Up( obj ))
+		return ai->isMoving();
+	if (obj->isDisabled())
+		return FALSE;
+	static const Bool replanOld = envOn( "GGC_RA3_STILLMOVING_REPLAN_OLD" );
+	if (!replanOld && ai->isWaitingForPath())
+		return FALSE;
+	const Bool onPath = ai->getRA3PushState().onPathFlag;
+	if (onPath && ai->getPath() != nullptr)
+		return TRUE;
+	if (ai->isIdle() || !ai->hasLocomotorGoal() || (lv1 && ai->isLocomotorGoalAngle()))
+		return FALSE;
+	if (!replanOld && !onPath && ai->isLocomotorGoalOnPath() && OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
+		return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool rules3Up( const Object *obj )
+{
+	return obj != nullptr && OpenCNCRules::ruleSetOf( obj ) == OpenCNCRules::RULESET_RA3 && OpenCNCRules::version() >= 3;	// RULES_OPENCNC_3
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (M3 commit D; round 20 A items 2 and 3: 76D470, pause20.c 1235-1267, E1) the path following starts: AI+1080 0 (not
+	mapped), AI+1081 1, AI+400 (0x190) 0, AI+1082 (0x43A) 0. The original calls it from the enter of 86 (8136B0) and of
+	the other path-following states; ours as a new path is handed to the mover (AIUpdateInterface::ra3MoverNewPath, or
+	doRA3MoverStep for a path made another way): after a re-plan that is as 85 gets its path, 37's turn earlier than
+	the original (a detour spliced in comes here too: 76F200 clears the same counts then). GGC_RA3_PATHENTER_RESET_OLD=1:
+	the counts not cleared (the flag is set all the same: only stillMoving reads it) */
+void onPathEnter( Object *obj )
+{
+	if (obj == nullptr || obj->getAI() == nullptr || !rules3Up( obj ))
+		return;
+	RA3PushState &st = obj->getAI()->getRA3PushState();
+	st.onPathFlag = TRUE;	// (from rules 3 on: stillMoving reads it; the counts below are the push's)
+	static const Bool resetOld = envOn( "GGC_RA3_PATHENTER_RESET_OLD" );
+	if (resetOld || !active( obj ))
+		return;
+	if (logs( obj ) && (st.blockCount != 0 || st.blockedMark))
+		say( obj, nullptr, -1, "path entered (76D470): blocked count cleared, it was", (Real)st.blockCount );
+	st.blockCount = 0;
+	st.blockedMark = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (M3 commit D; round 20 A 20.1.1 / 20.2.1: 6D9320, pause20.c 151-158, E1) the move ended (86's exit 802FD0, the move
+	root's 7F6D30; ours: AIUpdateInterface::friend_endingMove and onMoveStateExit): AI+1081 0 (so after a status 201 the
+	unit is not "moving" by it while it re-plans: stillMoving), AI+324 0; AI+1080 1 and AI+496 0 not mapped */
+void onMoveEnd( Object *obj )
+{
+	if (obj == nullptr || obj->getAI() == nullptr)
+		return;
+	RA3PushState &st = obj->getAI()->getRA3PushState();
+	st.onPathFlag = FALSE;
+	st.formationPrio = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (M3 commit D; round 20 A 20.2.1 and item 5: 6D92E0, prio20.c 765-768, E1) AI+324: 54E780 sets it as a formation is
+	assigned (each member its entry's +32: 550C00 gives row r of the layout rows + 1 - r, round 21 B 21.5.4, E2 + E1), 54E810 swaps it with the slot,
+	82AD10 / 82B180 keep it round a re-issued move (ours: set after each member's move is issued, as issuing it ends the
+	old move, 6D9320: GameLogicDispatch.cpp, the plain move's auto formation and the move dragged to face).
+	GGC_RA3_FORMPRIO_OFF=1: 0 */
+void setFormationPriority( Object *obj, Int prio )
+{
+	static const Bool off = envOn( "GGC_RA3_FORMPRIO_OFF" );
+	if (obj != nullptr && obj->getAI() != nullptr)
+		obj->getAI()->getRA3PushState().formationPrio = off ? 0 : prio;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (M3 commit C; round 19 A corrections 3 and 6) 7D9F10's first part (aiupd.c 391-392, E1): 7D9F99 clears AI+0x1A9;
 	then 7560C0 (aiupd.c 511-600, E1) culls the ignore table (AI+1140): an entry goes when its ID is 0, its object is gone,
 	its count (2 x 15, one off each AI update) runs out, or its object is more than 1.0 from where 76F100 saw it (XY, the
@@ -916,6 +1057,8 @@ void aiUpdateAfter( Object *obj )
 	{
 		if (st.pauseFrames > 0)
 			--st.pauseFrames;
+		// (M3 commit D, round 20 A item 10: checked) 69D240 with flag 1 (query bit 0x40, goal20.c 1062-1070) leaves out only
+		// the units of my ignore table (69BBF0, goal20.c 126); moving units count, as here (a cell's unit, moving or not)
 		const Bool early = st.pauseFrames > 0 && pointFree( obj, aheadPoint( obj ), TRUE );
 		if (st.pauseFrames <= 0 || early)
 		{
@@ -935,7 +1078,11 @@ void aiUpdateAfter( Object *obj )
 	if (st.capReason > 0 && --st.capReason == 0)
 	{
 		if (!pointFree( obj, aheadPoint( obj ), TRUE ))
+		{
 			st.capReason = 2;
+			if (logs( obj ))	// (M3 commit D, round 20 A item 10: t12_merge b's late start)
+				say( obj, nullptr, 4, "cap kept: the point ahead is not free" );
+		}
 		else
 		{
 			setCap( obj, -1.0f );
@@ -954,6 +1101,7 @@ void onMoveStateExit( Object *obj )
 	RA3PushState &st = obj->getAI()->getRA3PushState();
 	st.obstacle = 0;
 	st.capReason = 0;
+	onMoveEnd( obj );	// (M3 commit D) 6D9320's AI+1081 / AI+324 (friend_endingMove does it too)
 }
 
 }

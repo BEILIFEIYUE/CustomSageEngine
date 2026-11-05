@@ -55,6 +55,7 @@ struct Order
 	// (IDA round 14, 14.6.1) a plain move's auto formation: each participant's place, laid out when first carried out
 	std::map<ObjectID, Coord3D> formation;
 	Bool formationLaidOut = FALSE;
+	std::map<ObjectID, Int> formationPrio;	///< (rules 4, M3 commit D) each participant's slot priority (AI+324), with formation
 };
 
 /// an object's chain: orders (0: what it was doing when an order was queued behind it), the last "planned" of them
@@ -579,6 +580,15 @@ Bool RA3OrderChain::carryingOrder(const std::vector<ObjectID> *&participants, st
 	places = &o->second.formation;
 	laidOut = &o->second.formationLaidOut;
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::map<ObjectID, Int> *RA3OrderChain::carryingFormationPriorities()
+{
+	if (!s_carrying || s_carryingOrder == 0)
+		return nullptr;
+	std::map<UnsignedInt, Order>::iterator o = s_orders.find(s_carryingOrder);
+	return o == s_orders.end() ? nullptr : &o->second.formationPrio;
 }
 
 //-------------------------------------------------------------------------------------------------

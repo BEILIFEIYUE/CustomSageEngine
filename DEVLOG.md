@@ -129,6 +129,24 @@
 
 ## 2026-11-05
 
+### 规则 4 · M3 D1：推挤里的"还在走"按 755BD0（第二十一轮 B 修正：等路径时不算）；进路径时清 0x190 / 0x43A；谁让先比 PathPriority；编队槽优先级（行数 + 1 − 行号）；按钮也清掉存着的命令（第 2、8 项从规则 3 起）
+- **依据**：第二十轮 IDA 读者 A（`claude_docs/r20_results_A.md`"给施工的结论"1–5、8–12；`pause20.c`、`prio20.c`、`goal20.c`、`mover20.c`）；第二十一轮读者 B（`claude_docs/r21_results_B.md`"CHANGE FOR PUSH D"1、2、5）。每项一个开关，`=1` 照改前。用户 2026-11-05 的决定：第 2、7、8 项规则 3 也生效（`RA3Push::rules3Up`：红警 3 规则集、规则版本 ≥ 3；规则 2 不动）。D2（第 6、7 项、第二十一轮 B 的 D-4）另一个提交。
+- **改动**（`RA3PushGame.cpp`、`RA3Push.h`、`RA3PushGame.h`、`AIUpdate.cpp/.h`、`ThingTemplate.h/.cpp`、`SageObjectImport.cpp`、`SageGameData.h/.cpp`、`RA3Game.h/.cpp`、`GameLogicDispatch.cpp`、`RA3Formation.cpp/.h`、`RA3OrderChain.cpp/.h`，注释：`RA3Mover.cpp`）：
+  1. 电脑的移动（替身 1）：不改代码，注释改为有依据：883210 发 501 + 532，4F23E0 对每个玩家一样走玩家的命令管理器，没有计时（20.13.1，E1）。`GGC_RA3_AI_MOVE_TEMP_OLD` 保留。`aiwalls` 第 3000 帧的墙数是我们自己的中间检查：期望改成 `>= 105`（这次规则 2 / 3 跑出来的数里取小的），不改代码。
+  2. 755BD0"还在走"（`RA3Push::stillMoving`）：被禁用就不算；**正在要路径（`m_waitingForPath`，AI+0x430）就不算**（第二十一轮 B D-1：原版 86 退出时丢掉路径和 AI+1081，85 要路径时又丢一次，新路径交来时 AI+548 才再置 1）；否则 AI+1081（`onPathFlag`，有路径时）或（不空闲、有移动目标、lv1 时不是角度，**路径目标只在 AI+1081 时算**——我们的移动器设它的地方；物理移动器没开时没人设，照旧算）。用在 76CCC0、76CEB0、796AA0、68BCB0（`ra3YieldCandidate`）。规则 2 照旧用 `isMoving()`。`GGC_RA3_STILLMOVING_OLD=1` 照旧；`GGC_RA3_STILLMOVING_REPLAN_OLD=1` 是第二十轮的读法（没有"要路径"那条）。vt+520 确认是 isIdle（第二十一轮 B 21.4.1）。
+  3. 76D470（进路径）：`RA3Push::onPathEnter`：AI+1081 = 1（规则 3 起），推挤开着时 `blockCount`（0x190）、`blockedMark`（0x43A）清 0；新路径交给移动器时调。6D9320（移动结束，`onMoveEnd`）：AI+1081、AI+324 清 0（`friend_endingMove`、`onMoveStateExit`）。`GGC_RA3_PATHENTER_RESET_OLD=1` 不清计数。
+  4. 谁让（替身 3）：模板的 `PathPriority`（+0x12C；XSD 默认 25，BaseVehicle 30；导入成 `RA3PathPriority`），状态 149 再加 100，大的走；平手按 6EF7A0。站着的一方 796AA0 的回答只记日志。`GGC_RA3_PATHPRIO_OLD=1` 照旧按种类。日志 `priorities 25 / 30`（t12_cross：步兵对锤子）证实导入对了。
+  5. 6EF7A0 第 (1) 步：两边 AI+324 都非 0 且不等，大的赢。**AI+324 的值**（第二十一轮 B D-2，550C00 E2 + 54E780 E1）：布局时第 r 行（模板第一行 r = 0）给 `行数 + 1 − r`（前排最大，最后一排 2，编队里没有 0），跟着槽交换走；`RA3Formation::layout` / `layoutMove` 给出，`GameLogicDispatch.cpp` 在每个成员的移动发出后设（发移动会结束旧移动，6D9320 会清它），命令链里跟位置一起存在命令上（`RA3OrderChain::carryingFormationPriorities`）。`GGC_RA3_FORMPRIO_OFF=1` 全是 0。
+  8. 新命令清掉存着的命令：到 `aiDoCommand` 的命令本来就清，只差技能按钮；现在按钮也先清。模块自己的命令仍不清。**规则 3 起**（用户决定）。`GGC_RA3_NEWCMD_CLEAR_OLD=1` 照旧。
+  9. `FormationMoveClusterRange`（默认 200）读进 `RA3Game::formationMoveClusterRange()`，还没人用（我们的自动编队整组一起排，没有聚类）。
+  10. 查过（都对得上）并加日志：`status 201 taken / not taken`、`no way round: status 201`、`cap kept`、`path entered (76D470)`、分类 2 / 6 的 `priorities a / b`、站着一方 796AA0 不会忽略时的一行。
+  11、12（记录）：79C930 的自动倒车写在 `RA3Mover.cpp`；命令 48 的状态机 37 → 86 → 结束写在 `ra3FindMoveAwayPath`。
+  存档：AIUpdate xfer 10 = 9 + AI+1081、AI+324（不进 CRC）。
+- **规则 3 的实际影响**：规则 3（不开 fsm、不开推挤）里 `ra3YieldCandidate` / `moveAlliesRA3` / `ra3ForwardYield` 都不跑（`ra3YieldOn` 要 fsm 原生行或推挤），所以第 2 项在规则 3 场景里没有代码路径；第 8 项走存着的命令（红警 3 规则集都有），规则 3 有路径。结果：规则 3 的 128 个场景 CRC、期望都没变（第 8 项碰到的"按钮时有存着的命令"在规则 3 的场景里没有发生）；只有 `aiwalls` 的期望行改了（3/1 → 4/0）。`fv3r` 按新期望重录（旧的存为 `fv3r_m3dpre`；`fv2r` 不动：规则 2 冻结，`aiwalls` 在规则 2 读 109，新期望照样过）。
+- **替身 2（`stalledOn`）这次不删**（第二十轮说它作为规则不成立）；见 D2 之后的 t12_head。
+- **验证**：（并行全套 `d1n`，对 F3-1 的 `f31n`）：将军 test1 100、6v6 180、6v6m2 181、test1x 100、6v6x 180：0 处不同；红警 3 m2 / m3 / bridge 的 m3 / fsm 中性的 m3f、m3fo、m3fn、m3fno、m3fx3：271 / 0。规则 2、规则 3 各 128：0 / 0。规则 4 变的（期望都不变）：`steer_open` / `steer_column` / `steer_choke`、`t12_park`（a、b、o）、`push_s3`（只开 physics 的 p 和根中性的 o）；t11 组：`steer_*_gco`、`t11_crowd_pf` / `_pc`、`t11_ghead_pf`、`t12_park_pc` 的 CRC，`t12_head_so`（不带 stalledOn）期望 2 / 3 → 4 / 1（只剩第 54 帧"两车距离 > 50"）。散开（t2700 平均离中心）：open 552 → 550，column 54 → 58，choke 50 → 62。F6 的 12 个、F3 的 37 个：0 / 0。`ra3push_test` 9490 / 0，`ra3mover_test` 30 / 30。**最强检查**（D1 的六个开关全开，`d1o`）：502 个运行和 `f31n` 逐行相同（规则 3 也是），F6 / F3 的也相同。**哪项引起的**（每个开关单开，`m3da1`）：`steer_*` 是第 2、3 项合起来（`STILLMOVING_REPLAN_OLD`、`STILLMOVING_OLD`、`PATHENTER_RESET_OLD` 单开都又变，单开哪个都回不到改前）；`t12_park`、`t11_ghead` 是第 3 项（进路径时清计数）；`push_s3`、`t11_crowd` 是第 5 项（编队槽优先级）；第 4 项（PathPriority）单独不改任何场景（30 / 25 和原来按种类的结果一样）。`aiwalls`（改成 `>= 105` 后）规则 2、3 都 4 / 0。
+- **编译**：第一次构建就过（253 秒，构建输出里没有警告）；运行期没有改。`planning_*` 退出 139 和改前（`f31n`）一样（没变）。预先假设的接口都有：`Object::getAI() const`、`StateMachine::getGoalObject()`、`TokenObject::has/getInt`、`UnitAISettings` 的 `getFloat`。
+
 ### 规则 4 · F3-1：攻击三件套照原版（10 / 11 / 9 和它们的子机；第二十一轮 A 的"CHANGE FOR F3"1–15、17 已并入）
 - **依据**：第二十轮 C 20.5（`atk20.c`、`fair.c` E1；根状态到主机 vt+0x50 / +0x54 / +0x58 是 E2）；第十一轮 b1（8036B0、8233C0 的表，E2）；第二十一轮 A（`claude_docs/r21_results_A.md`，`ida_exports_round21/…/20261105T144338Z_b1234` 的 `fire21.c` / `mtao21.c` / `apos21.c`，E1）：谁开火、8036B0 的回调、8233C0 的 1 和 92、找替代。代码里每段注释写了地址、文件和级别。
 - **主机的工厂**（`attackChild`）：模式 0 / 3 / 5 / 6 / 7 / 8 / 9 / 10 / 12 的 vt+0x50 / +0x54 / +0x58 → 81FCC0 / 8203C0 / 8233C0；直升机、喷气机、俯冲轰炸机的留给 F10（第二十一轮 A 第 16 条的飞机行也留给 F10）。根行只在 7（和 3）原生。

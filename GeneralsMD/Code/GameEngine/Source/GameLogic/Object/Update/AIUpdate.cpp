@@ -1390,7 +1390,12 @@ UpdateSleepTime AIUpdateInterface::update()
 		RA3Push::aiUpdateBefore(getObject());
 		RA3Push::aiUpdateAfter(getObject());
 	}
+	const Bool ra3Had201 = m_ra3Push.rebuildPath;
 	StateReturnType stRet = ra3Aloft ? STATE_CONTINUE : getStateMachine()->updateStateMachine();
+	// (M3 commit D, round 20 A item 10: t12_merge) the status 201: taken by the move machine (803CB0's 37 / 86 -> 83) or not
+	if (ra3Had201 && RA3Push::logs(getObject()))
+		fprintf(stderr, "[push] f%u %u %s: status 201 %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+			getObject()->getTemplate()->getName().str(), m_ra3Push.rebuildPath ? "not taken" : "taken: back to 83, a new path");
 	m_ra3Push.rebuildPath = FALSE;
 
 	if (IS_STATE_SLEEP(stRet))
@@ -2658,6 +2663,8 @@ void AIUpdateInterface::friend_endingMove()
 {
 	m_movementComplete = TRUE;
 	m_isMoving = FALSE;
+	// OpenCNC (rules 4, M3 commit D) 6D9320: AI+1081 and AI+324 cleared (RA3Push::onMoveEnd)
+	RA3Push::onMoveEnd(getObject());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2741,7 +2748,11 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 	if (m_ra3Mover == nullptr)
 		m_ra3Mover = newInstance(RA3Mover);
 	if (!m_ra3Mover->madeFrom(getPath()))
+	{
 		m_ra3Mover->newPath(obj, m_curLocomotor, getPath());
+		if (getPath() != nullptr)
+			RA3Push::onPathEnter(obj);	// (M3 commit D) 76D470: the path following starts
+	}
 	Bool stepBlocked = blocked;	// (7DCFD0's +400 > 0, as 7D7BA0 gets it)
 	// (M3 item 2) with the push part on, 7DCFD0's own count (RA3Push::beforeStep): its blocked frames, and no step while
 	// it pauses (PAUSING, counted down by the AI's update: RA3Push::aiUpdate); Generals' blocked (processCollision) is not set for it then (GGC_RA3_PUSH_CAP_OLD=1: it is, by
@@ -2839,6 +2850,8 @@ void AIUpdateInterface::ra3MoverNewPath(Path *path)
 	if (m_ra3Mover == nullptr)
 		m_ra3Mover = newInstance(RA3Mover);
 	m_ra3Mover->newPath(getObject(), m_curLocomotor, path);
+	// OpenCNC (rules 4, M3 commit D) 76D470: the path following starts (RA3Push::onPathEnter)
+	RA3Push::onPathEnter(getObject());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3446,6 +3459,23 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// (S3) the turn to a facing once there
 	m_ra3ReverseMove = FALSE;
 	m_ra3HasFinalFacing = FALSE;
+	// OpenCNC (rules 4, M3 commit D; IDA round 20 A 20.1.4, E1: 755E20, 755F10, 6D9630, 6D97D0, 6F0110-6F0290, the AI's
+	// order functions, all write -1 to 784 / 880 / 976) a new command drops a stored or pending one. Every command here
+	// did already (below) but an ability's button, which now does too, before the ability keeps the current one
+	// (RA3SpecialAbilityUpdate / RA3ToggleAbilityUpdate store as the button runs: after this). Not a module's own order
+	// (an ability's approach: the original's ability machine, no order function). From rules 3 on (RA3Push::rules3Up, the
+	// user's decision of 2026-11-05; rules 2 as before). GGC_RA3_NEWCMD_CLEAR_OLD=1: as before
+	static const Bool newCmdClearOld = getenv("GGC_RA3_NEWCMD_CLEAR_OLD") && getenv("GGC_RA3_NEWCMD_CLEAR_OLD")[0] == '1';
+	if (!newCmdClearOld && (m_ra3HasStored || m_ra3RestorePending) && ra3StoredCommandsOn() &&
+		RA3StateMachine::usedFor(getObject()) && !RA3Orders::givingModuleOrder() && RA3Push::rules3Up(getObject()) &&
+		(parms->m_cmd == AICMD_COMMANDBUTTON || parms->m_cmd == AICMD_COMMANDBUTTON_POS || parms->m_cmd == AICMD_COMMANDBUTTON_OBJ))
+	{
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: stored command dropped by a new command (button, %d)\n",
+				TheGameLogic->getFrame(), (unsigned)getObject()->getID(), (int)parms->m_cmd);
+		m_ra3HasStored = FALSE;
+		m_ra3RestorePending = FALSE;
+	}
 	// (IDA round 13, 13.5) its current command (see ra3StoreCommand); one of its own drops a stored one (the ability it
 	// was for is called off: the original's abort, which does not give it back)
 	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && !RA3Orders::givingModuleOrder() &&
@@ -3759,9 +3789,11 @@ void AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSource
 	// retreating home, guarding) is an order, as a player's or a script's: before, it came here as CMD_FROM_AI and, the
 	// unit being busy, was taken for a state's own move: a temporary move for 20 seconds, after which the unit went back
 	// to its old order (aitransport on Secret Shrine: the conscripts retreating home turned back to their attack-move at
-	// bridge 7, 20 s after the retreat, and went to and fro). A STAND-IN: no original evidence (no IDA, no recording), our
-	// inference from that bounce; how the original's skirmish AI gives its team moves and whether they are temporary is
-	// for IDA round 20. Red Alert 3's rule set only. GGC_RA3_AI_MOVE_TEMP_OLD=1: as before
+	// bridge 7, 20 s after the retreat, and went to and fro). Original (IDA round 20 A, 20.13.1): 883210 sends 501 + 532;
+	// 4F23E0 handles 532 / 533 / 534 / 566 / 568 the same for every player through the player's order manager; no timer
+	// (E1). The team senders 896980 / 8BC2C0 are E2 (their bodies not exported: whether they give or call off orders of
+	// their own is round 21's). (Until round 20 a stand-in, our inference from that bounce.) Red Alert 3's rule set only.
+	// GGC_RA3_AI_MOVE_TEMP_OLD=1: as before
 	static const Bool s_aiMoveTempOld = getenv("GGC_RA3_AI_MOVE_TEMP_OLD") && getenv("GGC_RA3_AI_MOVE_TEMP_OLD")[0] == '1';
 	const Bool aiPlayerOrder = !s_aiMoveTempOld && RA3Orders::givingAIPlayerOrder()
 		&& OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3;
@@ -4379,7 +4411,7 @@ Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 	const Object *me = getObject();
 	if (requester == nullptr || me == requester || isAiInDeadState())
 		return FALSE;
-	if (isMoving())
+	if (RA3Push::stillMoving(me))	// (M3 commit D: 755BD0, RA3Push::stillMoving; rules 2: isMoving())
 		return FALSE;
 	if (requester->getRelationship(me) != ALLIES)
 		return FALSE;
@@ -4415,7 +4447,9 @@ Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 	it (AI+488 / 492) -- Generals' getMoveAwayFromPath with the original's rejections; its search order and budget are
 	Generals' (round 18, 6B4CF0: the first acceptable 20-unit cell in a fixed neighbour order, up to 500 cells, the
 	box half width 10 x (my cells + the asker's) - 5; ours R + R' + a cell: not changed yet); none: once more through units (Generals' too). The new path: the path scan
-	runs on it (a third unit may be asked: 17.1.3.8) */
+	runs on it (a third unit may be asked: 17.1.3.8). (M3 commit D, round 20 A item 12, record: command 48's machine,
+	MoveOutOfTheWay 803120, is 37 RotateToPath -> 86 MoveOnPath -> done: it turns to its path first and has no last turn;
+	only a move with a facing ends with 87 RotateToAngle) */
 Bool AIUpdateInterface::ra3FindMoveAwayPath()
 {
 	Object *unit = TheGameLogic->findObjectByID(m_moveOutOfWay1);
@@ -6345,8 +6379,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// 7 = 6 and Red Alert 3's response state (M3 item 2: RA3PushState), the same way
 	// 8 = 7 and the ignore entries' flags (6F04D0) and RA3PushState::stalledOn (M3, the stand-in), the same way
 	// 9 = 8 and the ignore entries' X, Y (76F100: where the other was; 7560C0 culls by it: M3 commit C), the same way
+	// 10 = 9 and AI+1081 (RA3PushState::onPathFlag) and AI+324 (formationPrio) (M3 commit D), the same way
 	if (xfer->getXferMode() != XFER_CRC)
-		currentVersion = 9;
+		currentVersion = 10;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6678,6 +6713,19 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 				st.ignore[i].x = x;
 				st.ignore[i].y = y;
 			}
+		}
+	}
+	if (version >= 10)
+	{
+		RA3PushState &st = m_ra3Push;
+		Bool onPath = st.onPathFlag;
+		Int formationPrio = st.formationPrio;
+		xfer->xferBool(&onPath);
+		xfer->xferInt(&formationPrio);
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			st.onPathFlag = onPath;
+			st.formationPrio = formationPrio;
 		}
 	}
 

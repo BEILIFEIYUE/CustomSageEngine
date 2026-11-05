@@ -4445,7 +4445,7 @@ static void reportUnits()
 	say("unit report: %u units, %u armors", count, (unsigned)armors.size());
 }
 
-namespace { float s_skipMoveMinDistance = 10.0f; }	// (rules 4, F2) importGameData: UnitAISettings' SkipMoveMinDistance
+namespace { float s_skipMoveMinDistance = 10.0f; float s_formationMoveClusterRange = 200.0f; }	// (rules 4, F2) importGameData: UnitAISettings' SkipMoveMinDistance
 
 void RA3Game::importGameData()
 {
@@ -4557,6 +4557,7 @@ void RA3Game::importGameData()
 		g.m_LowEnergyPenaltyModifier = gd.unitAI.lowEnergyPenaltyModifier;
 		g.m_sellPercentage = gd.unitAI.sellPercentage;
 		s_skipMoveMinDistance = gd.unitAI.skipMoveMinDistance;
+		s_formationMoveClusterRange = gd.unitAI.formationMoveClusterRange;	// (rules 4, M3 commit D)
 	}
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
@@ -5779,6 +5780,11 @@ bool RA3Game::gapLogging()
 float RA3Game::skipMoveMinDistance()
 {
 	return s_skipMoveMinDistance;
+}
+
+float RA3Game::formationMoveClusterRange()
+{
+	return s_formationMoveClusterRange;
 }
 
 void RA3Game::gapTemplate(const std::string &templateName, const std::vector<std::string> &items)

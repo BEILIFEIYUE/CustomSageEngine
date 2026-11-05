@@ -46,12 +46,18 @@
 // GGC_RA3_IGNORE_CULL_OLD (the ignore entries end by time alone), GGC_RA3_BLOCKMARK_OLD (73B040 leaves AI+0x190, giving
 // up leaves AI+0x43A), GGC_RA3_STORED_GATE_OLD (AIUpdate.cpp: the stored command given back at once),
 // GGC_RA3_AIUPD_ORDER_OLD (both parts of the AI update's before the machine: the countdowns a frame early).
+// M3 commit D (IDA round 20 A's construction items, round 21 B's corrections; items 2, 7 and 8 from rules 3 on:
+// rules3Up; each =1: as before): GGC_RA3_STILLMOVING_OLD (755BD0 as Generals' isMoving), GGC_RA3_STILLMOVING_REPLAN_OLD
+// (755BD0 as round 20 read it: true also while a path is asked for), GGC_RA3_PATHENTER_RESET_OLD (a new path leaves
+// AI+0x190 / 0x43A), GGC_RA3_PATHPRIO_OLD (the kinds instead of PathPriority), GGC_RA3_FORMPRIO_OFF (6EF7A0's step 1:
+// AI+324 all 0), GGC_RA3_NEWCMD_CLEAR_OLD (AIUpdate.cpp: an
+// ability's button leaves a stored command).
 //
 // Not mapped, or mapped to the nearest the engine has (each in RA3PushGame.cpp where it is used): 7B78D0's AI+1044 / 1045
 // flags and its rider / container cases beyond Generals' own; 796AA0's loco +64 0x80, AI virtual +628 (taken as "not
 // dead"), 6EF8A0, state 18; 76CEB0's 716850 and AI+1086; 75CE20 (with 2) taken as "can crush"; the priorities (template
-// +20 -> +300, +100 moving to a rally point: not known which field) as the kinds Generals'
-// hasHigherPathPriority puts first (priorityOrder), 6EF7A0 in its order (beatsMe; its AI+0x144 not mapped: skipped);
+// +20 -> +300 = PathPriority, +100 moving to a rally point: M3 commit D, priorityOrder), 6EF7A0 in its order (beatsMe;
+// its AI+0x144 = RA3PushState::formationPrio, the slot's row r: rows + 1 - r); 755BD0 as RA3Push::stillMoving;
 // 76F200's detour search (6B4E90) as one point beside the other (detourPath); 69D240's cell query as "no other
 // ground unit overlaps the point"; AI+0x1A9 cleared at each AI update's start (7D9F99, round 18);
 // 6B4E90's range not known (round 18). Object+288 (whose radius is not known) is the bounding
@@ -96,6 +102,25 @@ void aiUpdateBefore( Object *obj );
 void aiUpdateAfter( Object *obj );
 /// GGC_RA3_AIUPD_ORDER_OLD=1: both parts just before the machine, as before M3 commit C
 Bool aiUpdateOrderOld();
+
+/// (M3 commit D, IDA round 20 A item 2, round 21 B D-1) 755BD0: "still moving" (lv1: every caller in the round-20 export
+/// passes 0). FALSE when disabled, or while a path is asked for; else AI+1081 (onPathFlag, with a path), or not idle with
+/// a locomotor goal (AI+548) that is not the angle when lv1, nor the path's goal without AI+1081 (where our mover sets
+/// it). GGC_RA3_STILLMOVING_OLD=1, or before rules 3 (rules3Up): Generals' isMoving(). GGC_RA3_STILLMOVING_REPLAN_OLD=1:
+/// round 20's reading (no path-request test; the path's goal counts without AI+1081)
+Bool stillMoving( const Object *obj, Bool lv1 = FALSE );
+/// (M3 commit D, items 2 and 3) 76D470: the path following starts (a new path handed to the mover): AI+1081 set,
+/// AI+0x190 and AI+0x43A cleared (GGC_RA3_PATHENTER_RESET_OLD=1: not cleared)
+void onPathEnter( Object *obj );
+/// (M3 commit D, items 2 and 5) 6D9320: the move ended (friend_endingMove, onMoveStateExit): AI+1081 and AI+324 cleared
+void onMoveEnd( Object *obj );
+/// (M3 commit D, item 5) 6D92E0: AI+324, the formation slot priority (54E780 as a formation is assigned; round 21 B
+/// 21.5.4: rows + 1 - r for the slot's row r). GGC_RA3_FORMPRIO_OFF=1: 0
+void setFormationPriority( Object *obj, Int prio );
+/// (M3 commit D, the user's decision of 2026-11-05) items 2, 7 and 8 (755BD0, the footprint give-way, a button dropping
+/// a stored command) hold from rules 3 on, not only with the push: Red Alert 3's rule set and rules version 3 or later
+/// (OpenCNCRules::version). Rules 2 stays as it was
+Bool rules3Up( const Object *obj );
 
 /// a move on a path or a path follow ended (AIMoveToState, AIMoveOutOfTheWayState, AIFollowPathState onExit): the speed
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
