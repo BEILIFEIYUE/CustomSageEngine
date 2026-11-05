@@ -159,7 +159,7 @@
   - `tbmove` 30 / 0、`spiderhole` 13 / 0（规则 4 下跑；`GGC_RA3_STORED_GATE_OLD=1` 时 CRC 一样）；`GGC_RA3_STORED_LOG=1` 时没有"given back later"。
 - **开关**：`GGC_RA3_AHEAD_EXCEPT_OLD`、`GGC_RA3_TIEBREAK_OLD`、`GGC_RA3_IGNORE_CULL_OLD`、`GGC_RA3_BLOCKMARK_OLD`、`GGC_RA3_STORED_GATE_OLD`、`GGC_RA3_AIUPD_ORDER_OLD`（都是 `=1` 照改前），`GGC_RA3_PRIO_KINDS_OFF=1`（替身关）；`GGC_RA3_STALL_IGNORE_OFF` 照旧。`GGC_RA3_PUSH_LOG=1` 另打 `ignore entry culled` 行。
 - **验证**：将军 test1 100、6v6 180、6v6m2 181、带 `-ra3game` 的 test1x / 6v6x：0 处不同。红警 3 m2、m3 录像（`fc4ed8df4` 重录的）271 / 0（不重录）；`GGC_RULES_ON=bridge` 的 m3 271 / 0；fsm 中性 m3 269（第 201 帧起）、加 `GGC_RA3_YIELD_OLD=1` 269、根状态 1 中性 265（第 601 帧起）、两者都加 0：和 `fc4ed8df4` 的逐行相同（没开物理，推挤不起作用）。`ra3push_test` 9490 个值 0 偏，`ra3mover_test` 30 / 30 逐位一致。规则 2、规则 3 各 128 个场景对 `fc4ed8df4` 的全套验证（`b7xg2` / `b7xg3`）：只有 `aitransport` 的 CRC 变（规则 3 的期望 4 / 1 → 5 / 0），和 `fc4ed8df4` 最后一步（`s4b`：电脑的移动只在红警 3 规则下是命令）以后的单跑逐行相同，不是这次的；`tbmove` 30 / 0、`spiderhole` 13 / 0 不变（新门只在规则 4）。规则 4（27 个场景 `physics,fsm` 两次、`physics` 一次，`t11` 16 个，根状态 1 中性 27 个，planning 3 个）：两次逐行相同；期望只有 `t12_merge` 变差（6 / 0 → 5 / 1，见上）；CRC 变了 27 个里的 10 个（`garrison`、`push_s1`、`push_s2m`、`push_s3`、`steer_*`、`t12_cross`、`t12_merge`、`t12_park`）和 `t11` 的 15 个。**六个 `_OLD` 都设 `=1`**（`GGC_RA3_PRIO_KINDS_OFF` 不设）：这几组对 `fc4ed8df4` 的结果 0 处期望、0 处 CRC 不同。planning 无图形第 54 帧崩溃（exit 139）以前就有。
-- **提交**：（见下一条提交）
+- **提交**：`e2c094a2d`
 
 ### 红警 3 · 过桥：导航网格到不了、桥能连上的终点走桥路线；电脑玩家的移动是命令，不是 20 秒的临时移动；`garrison` / `powers4` / `slaves` 的二分（改红警 3 结果，两个录像重录）
 - **现象**（`7f0e36fa5` 的已知问题表）：`bridge7_cross`（Secret Shrine）规则 3 里一个动员兵从 (2525, 1288) 去 (3407, 4314)，永远停在 7 号桥西头 (2698.6, 2025.3)；`aitransport` 的 c5 在 7 号桥两头来回（规则 2、3）；地图物体照原版建成物体以后 `garrison`、`powers4`（规则 3）、`slaves`（规则 2、3）期望变差。
