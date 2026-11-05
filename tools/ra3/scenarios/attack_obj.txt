@@ -1,0 +1,36 @@
+# Rules 4, F3-1: the attack on an object (root 10 UnitAIAttackObjectState, its child 81FCC0 AttackObjectStateMachine;
+# IDA round 20 C 20.5). h1 is sent at g1, 450 away (out of its gun's reach): 91 sees it out of range (81C520) -> 1, whose
+# child 8036B0 (83 -> 85 the attack path -> 2000 no wall -> 37 -> 86) drives it closer until it is in range (81C350)
+# -> 91, which aims (status 27 while the turret / body turns) and fires (F3 stand-in 3: Generals' weapon code). h2 is
+# sent at g2, already in range but facing north: it fires without moving. g2 is killed at 400: h2's 80DB20 -> 2040
+# FindReplacement (none: 8) -> the attack fails -> idle (still). Everyone holds fire, so only the orders shoot.
+# The switches: GGC_RA3_ATTACK_OLD=1 (Generals' AIAttackState), GGC_RA3_ATTACK_APPROACH_OFF=1 (h1 drives with 803CB0),
+# GGC_RA3_ATTACK_FIRE_OFF=1 (nothing fires: the shots / health expectations fail, the distance ones hold).
+# Expectations: ours, set from F3-1's first native run (f3q1, 2026-11-05; no original recording of this): h1 stops 188.5
+# from g1 and fires from about 75 on (its turret; not while it drives: 1 has no firing, the weapon set's test from the
+# root does, and its gun is not in reach before), g1 gone at 270 (Generals' AIAttackState: 285).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start 0 160 facing 90
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 450 0 facing 180
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near start 180 160 facing 180
+0: everyone stance HOLD_FIRE
+15: measure h1 vs g1
+15: measure h2 vs g2
+15: h1 attack g1
+15: h2 attack g2
+every 15: report h1 h2 g1 g2
+120: expect h2 shots > 0
+120: expect g2 healthpct < 100
+120: expect h2 distance near start 0 160 < 20
+120: expect h1 distance g1 < 200
+120: expect h1 shots > 0
+120: expect g1 healthpct < 100
+300: expect g1 gone
+400: g2 kill
+460: expect h2 still
+460: expect h1 alive
+461: quit

@@ -459,6 +459,7 @@ void report(UnsignedInt frame)
 //                                       "<name>#<n>" each)
 //   <unit> move <where>                 <unit> attack <unit2>
 //   <unit> attackmove <where>           <unit> stop
+//   <unit> attackground <where>         (F3: the force attack on the ground, MSG_DO_FORCE_ATTACK_GROUND: root 9)
 //   <unit> move <where> facing <degrees>   (F2 part 3: the move dragged to face, MSG_RA3_MOVE_FACING)
 //   <unit> heal                         (back to full health)
 //   <unit> health <percent>             (damaged down to that much of its full health)
@@ -1813,14 +1814,15 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 	else if (verb == "stance" && w.size() >= 3)
 		RA3Commands::postStance(objects, AIUpdateInterface::ra3StanceByName(w[2].c_str()));
 	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "forceattack" || verb == "move" ||
-	         verb == "attackmove" || verb == "reverse")
+	         verb == "attackmove" || verb == "reverse" || verb == "attackground")
 	{
 		// orders to what is selected: the selection first
 		Coord3D pos;
 		size_t k = 2;
 		Object *target = w.size() >= 3 ? unitByName(w[2]) : nullptr;
-		const bool place = (verb == "move" || verb == "attackmove" || verb == "reverse") && parseWhere(w, k, pos);
-		if ((verb == "move" || verb == "attackmove" || verb == "reverse") && !place)
+		const bool place = (verb == "move" || verb == "attackmove" || verb == "reverse" || verb == "attackground") &&
+		                   parseWhere(w, k, pos);
+		if ((verb == "move" || verb == "attackmove" || verb == "reverse" || verb == "attackground") && !place)
 			return false;
 		if ((verb == "enter" || verb == "attack" || verb == "forceattack") && !target)
 		{
@@ -1846,6 +1848,8 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 				RA3Commands::postMoveTo(pos);
 			else if (verb == "reverse")
 				RA3Commands::postReverseMoveTo(pos);	// (F2 part 2 test: the reverse move order)
+			else if (verb == "attackground")
+				RA3Commands::postForceAttackGround(pos);	// (F3 test: the ground attacked, 9 UnitAIAttackPositionState)
 			else
 				RA3Commands::postAttackMoveTo(pos);
 		}

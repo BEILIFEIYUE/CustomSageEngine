@@ -1,0 +1,26 @@
+# Rules 4, F3-1: firing on the move (IDA round 21 A items 5 / 7 / 10, E1): h1 attacks g1, a V4 (slower than h1), which is
+# in its gun's reach and then drives away (east). While g1 runs away (80DB80: facing away, faster than a quarter of its
+# top speed) and is in reach, h1's state 1 sets status 115 (MATCH_TARGETS_SPEED): 81C350 says "not in range" (h1 stays in
+# 1 and keeps following), its top speed is at most g1's (75C8C0), and it fires on the move (the weapon set's test, from
+# the root). Out of reach, 85 (82B930) takes the plain path to g1's point (no attack spot). Everyone holds fire, so only
+# the order shoots. GGC_RA3_ATTACK_FIREMOVE_OFF=1: 115 read by nobody (h1 stops and goes at the edge of its reach, 91 / 1,
+# and does no harm to g1 after it starts: the g1 expectations fail); GGC_RA3_ATTACK_OLD=1: Generals' AIAttackState.
+# Expectations: ours, set from F3-1's first native run (f3fl, 2026-11-05; no original recording of this): h1 follows g1
+# 190 behind at its speed and hits it on the move from 75 on; g1 (400) gone at 135.
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as attack_obj.txt); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn g1 enemy SovietAntiStructureVehicle near start 150 0 facing 0
+0: everyone stance HOLD_FIRE
+15: measure h1 vs g1
+15: h1 attack g1
+45: g1 move at 2500 1980
+every 15: report h1 g1
+105: expect h1 status MATCH_TARGETS_SPEED
+105: expect h1 moved > 100
+120: expect g1 healthpct < 50
+150: expect g1 gone
+150: expect h1 nostatus MATCH_TARGETS_SPEED
+151: quit

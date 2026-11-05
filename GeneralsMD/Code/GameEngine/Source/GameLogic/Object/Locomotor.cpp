@@ -1586,6 +1586,26 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, F3; IDA round 21 A item 5: 75C8C0, E1): with status 115 (MATCH_TARGETS_SPEED: the attack's state 1
+/// sets it while a target that runs away is in reach), alive and a target (AI+1156 or the weapon set's: ours the AI's
+/// current victim), the top speed is at most the target's locomotor speed (+56: ours its Red Alert 3 mover's step).
+/// Where 75C8C0 takes it against the reverse speed: not known (ours after). GGC_RA3_ATTACK_FIREMOVE_OFF=1: not capped
+static Real ra3MatchTargetsSpeed(const Object *obj, Real top)
+{
+	static const Bool off = getenv("GGC_RA3_ATTACK_FIREMOVE_OFF") && getenv("GGC_RA3_ATTACK_FIREMOVE_OFF")[0] == '1';
+	static const Int matchSpeed = RA3WeaponStatuses::statusIndex("MATCH_TARGETS_SPEED");
+	if (off || matchSpeed < 0 || !RA3WeaponStatuses::isOn(obj, matchSpeed) || obj->isEffectivelyDead())
+		return top;
+	const AIUpdateInterface *ai = obj->getAI();
+	const Object *target = ai ? ai->getCurrentVictim() : nullptr;
+	const AIUpdateInterface *targetAI = target ? target->getAI() : nullptr;
+	const RA3Mover *targetMover = targetAI ? targetAI->getRA3Mover() : nullptr;
+	if (targetMover == nullptr || targetMover->getLoco().speed >= top)
+		return top;
+	return targetMover->getLoco().speed;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSpeed, Real extraDistance, Bool blocked)
 {
 	setFlag(MAINTAIN_POS_IS_VALID, false);
@@ -1641,6 +1661,7 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 		p.maxSpeed = getMaxSpeedForCondition(bdt);
 		if (loco.reverse)
 			p.maxSpeed *= m_template->m_ra3ReverseMoveSpeed;
+		p.maxSpeed = ra3MatchTargetsSpeed(obj, p.maxSpeed);	// OpenCNC (rules 4, F3): 75C8C0's status 115 cap
 		p.accelSeconds = m_template->m_ra3AccelerationSeconds;
 		p.brakeSeconds = m_template->m_ra3BrakingSeconds;
 		p.accelCap = m_maxAccel;

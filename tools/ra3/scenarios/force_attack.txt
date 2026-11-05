@@ -1,0 +1,34 @@
+# Rules 4, F3-1: the force attack (root 11 UnitAIForceAttackObjectState, its child 8203C0 ForceAttackObjectStateMachine:
+# 91 / 1 only, no relationship test, no replacement; 7F6040: status 142 FORCE_ATTACKING on, the AI's target set as the
+# order is the player's). f1 force-attacks its own power plant p1 in range (7F2320 never stops it: same player); f2
+# force-attacks the enemy g1, 450 away: it drives into range (1, 8036B0) and fires. At 300 f1 is stopped: the attack
+# ends (status 142 off, the AI's target none) and p1 takes no more damage.
+# The switches as attack_obj.txt (GGC_RA3_ATTACK_OLD=1: Generals' AIAttackState, forced).
+# Expectations: ours (test13's recording shows FORCE_ATTACKING while a Javelin force-attacks a bridge gatehouse, E2;
+# no numbers of it apply here). Set from F3-1's first native run (f3q1, 2026-11-05): f2 stops 190 from g1, g1 gone at
+# 270 (Generals' AIAttackState: 285); p1 at 370 / 1000 when f1 stops at 300 (both).
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as attack_obj.txt); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn f1 me SovietAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn f2 me SovietAntiVehicleVehicleTech1 near start 0 160 facing 0
+0: spawn p1 me SovietPowerPlant near start 200 -120 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 450 160 facing 180
+0: everyone stance HOLD_FIRE
+15: measure f1 vs p1
+15: measure f2 vs g1
+15: f1 forceattack p1
+15: f2 forceattack g1
+every 15: report f1 f2 p1 g1
+150: expect f1 shots > 0
+150: expect p1 healthpct < 100
+150: expect f2 distance g1 < 200
+150: expect f2 shots > 0
+150: expect g1 healthpct < 100
+300: expect g1 gone
+300: f1 stop
+301: measure f1 vs p1
+420: expect f1 shots = 0
+420: expect f1 still
+421: quit

@@ -827,6 +827,8 @@ SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *de
 	m_offset.x = m_offset.y = 0.0f;
 	m_flags = 0;
 	m_angle = FLT_MAX;
+	m_goalType = 1;
+	m_relationship = 0;
 	if ( def == nullptr )
 		return;
 	m_states.reserve( def->count );
@@ -878,6 +880,18 @@ State *SageChildMachine::getCurrent() const
 }
 
 //-------------------------------------------------------------------------------------------------
+Object *SageChildMachine::goalObject()
+{
+	if ( m_goalType == 0 )
+	{
+		Object *owner = getOwner();
+		AIUpdateInterface *ai = owner ? owner->getAI() : nullptr;
+		return ai ? ai->getCurrentVictim() : nullptr;
+	}
+	return getGoalObject();
+}
+
+//-------------------------------------------------------------------------------------------------
 void SageChildMachine::crc( Xfer *xfer )
 {
 }
@@ -888,10 +902,11 @@ void SageChildMachine::crc( Xfer *xfer )
 	* 1: Initial version
 	* 2: (F2 part 2) the cursor, the offset and the flags
 	* 3: (F2 part 3) the angle (+84)
+	* 4: (F3) the goal type (+108) and the relationship (+128)
 	*/
 void SageChildMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	StateMachine::xfer( xfer );
@@ -904,6 +919,11 @@ void SageChildMachine::xfer( Xfer *xfer )
 	}
 	if ( version >= 3 )
 		xfer->xferReal( &m_angle );
+	if ( version >= 4 )
+	{
+		xfer->xferInt( &m_goalType );
+		xfer->xferInt( &m_relationship );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -956,9 +976,10 @@ void SageState::onExit( StateExitType status )
 StateReturnType SageState::enterChild()
 {
 	releaseChild();
-	if ( m_def->child == nullptr )
+	const SageFsm::MachineDef *def = childDef();
+	if ( def == nullptr )
 		return STATE_CONTINUE;
-	m_child = newInstance(SageChildMachine)( getMachineOwner(), m_def->child );
+	m_child = newInstance(SageChildMachine)( getMachineOwner(), def );
 	prepareChild( m_child );
 	return CONVERT_SLEEP_TO_CONTINUE( m_child->initDefaultState() );
 }
@@ -1010,13 +1031,13 @@ void SageState::xfer( Xfer *xfer )
 	xfer->xferBool( &hasChild );
 	if ( xfer->getXferMode() == XFER_LOAD )
 	{
-		if ( hasChild && m_def->child == nullptr )
+		if ( hasChild && childDef() == nullptr )
 		{
 			DEBUG_CRASH( ( "SageState::xfer: state %u was saved with a child machine its row has not", (unsigned)m_def->id ) );
 			throw SC_INVALID_DATA;
 		}
 		if ( hasChild && m_child == nullptr )
-			m_child = newInstance(SageChildMachine)( getMachineOwner(), m_def->child );	// (its state comes from the save)
+			m_child = newInstance(SageChildMachine)( getMachineOwner(), childDef() );	// (its state comes from the save)
 		else if ( !hasChild && m_child != nullptr )
 		{
 			m_child->halt();

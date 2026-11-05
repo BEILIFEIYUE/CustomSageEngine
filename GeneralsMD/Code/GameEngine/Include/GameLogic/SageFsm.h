@@ -35,6 +35,9 @@
 // state EXIT_RESET (the original's gets the reset's); the kernel is not changed for it. (F2 part 3) A child machine's row
 // going to a number none of its rows is (IDA round 19 19.6.3.1: 609B20 lets the state leave and leaves the machine with
 // none, the frame goes on, and the machine's next update fails, 6039A0) gets a SageEmptyState under that number.
+// (F3) A child machine has the original's goal type (+108) and relationship (+128): its goal object (goalObject, 6112F0)
+// is the owner's current target with goal type 0, else the object set (setGoalObject, vt+60); a state may build its
+// child from another definition than its row's (childDef: the attack roots take theirs from the main machine's factories).
 //
 //   SageMachine        the root machine. An AIStateMachine (the shared code and Generals' states use its goal path,
 //                      waypoint, squad and temporary state) that defines its states from the table's rows, and turns
@@ -346,6 +349,19 @@ public:
 	Real getAngle() const { return m_angle; }
 	void setAngle( Real angle ) { if ( !isLocked() ) m_angle = angle; }
 
+	/// (F3, IDA round 20 20.5.1 / 20.5.3) the original's +108, the goal type (StateMachine_ctor's / init_StateMachine's
+	/// argument): 1 (the default) the goal object set (setGoalObject, its vt+60: the id at +40), 0 the owner's current
+	/// target (Alt_or892: the AI's target, AI+1156, else its weapon set's; ours AIUpdateInterface::getCurrentVictim)
+	Int getGoalType() const { return m_goalType; }
+	void setGoalType( Int goalType ) { m_goalType = goalType; }
+	/// (F3) 6112F0: the goal object by the goal type
+	Object *goalObject();
+	/// (F3) the original's +128: the relationship to the target as the attack began (81FCC0's argument; 7F2610 tests it)
+	Int getRelationship() const { return m_relationship; }
+	void setRelationship( Int relationship ) { m_relationship = relationship; }
+	/// (F3) Goal_setPoint: the goal position (+44) and the angle (+84; setAngle: not while locked)
+	void setGoalPoint( const Coord3D *pos, Real angle ) { setGoalPosition( pos ); setAngle( angle ); }
+
 protected:
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
@@ -359,6 +375,8 @@ private:
 	Coord2D m_offset;
 	UnsignedInt m_flags;
 	Real m_angle;	///< (F2 part 3, see getAngle)
+	Int m_goalType;	///< (F3, see getGoalType)
+	Int m_relationship;	///< (F3, see getRelationship)
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -381,6 +399,9 @@ public:
 
 	const SageFsm::StateDef &getDef() const { return *m_def; }
 	SageChildMachine *getChild() const { return m_child; }
+	/// (F3) the definition of the child machine this state builds: its row's, unless the class picks another (the
+	/// original's factory slot of the state, vt+80: the attack roots ask the main machine's +0x50 / +0x54 / +0x58)
+	virtual const SageFsm::MachineDef *childDef() { return m_def->child; }
 
 protected:
 	StateReturnType enterChild();						///< (re)builds the row's child machine and enters its default state

@@ -80,6 +80,14 @@
 { "RA3StartWaypointPathMoveState", 256, 32 },
 { "RA3EndWaypointPathMoveState", 256, 32 },
 { "RA3CreatePathExactState", 64, 32 },
+{ "RA3UnitAttackObjectState", 600, 32 },	// OpenCNC (rules 4, F3): 10 / 11 / 9 and their children's states (RA3FsmTable.cpp)
+{ "RA3UnitAttackPositionState", 256, 32 },
+{ "RA3AimFireState", 600, 32 },
+{ "RA3MoveToAttackState", 600, 32 },
+{ "RA3FindReplacementState", 256, 32 },
+{ "RA3CreateAttackPathState", 256, 32 },
+{ "RA3WallGapState", 64, 32 },
+{ "RA3SetGoalToTargetState", 64, 32 },
 { "RA3LocateNodeState", 64, 32 },	// OpenCNC (rules 4, F11): the ore miners' loop and its children 801070 / 800A80 (RA3FsmTable.cpp)
 { "RA3LocateRefineryState", 64, 32 },
 { "RA3OreDockState", 64, 32 },
