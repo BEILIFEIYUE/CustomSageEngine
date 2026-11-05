@@ -63,7 +63,7 @@ void RA3ModelPreview::render(unsigned screenWidth, unsigned screenHeight)
 		g_model = RA3Render::model(TheGlobalData->m_ra3View.str());
 		if (!g_model)
 		{
-			say("W3DContainer:%s cannot be drawn (is RA3 data loaded with -ra3game?)", TheGlobalData->m_ra3View.str());
+			say("Model %s cannot be drawn (see the loader diagnostic above)", TheGlobalData->m_ra3View.str());
 			g_failed = true;
 			return;
 		}
@@ -71,7 +71,7 @@ void RA3ModelPreview::render(unsigned screenWidth, unsigned screenHeight)
 		const AsciiString &only = TheGlobalData->m_ra3Anim;
 		if (only.isNotEmpty())
 		{
-			if (const Sage::W3DAnimationData *a = RA3Render::animation(Sage::instanceHash(only.str())))
+			if (const Sage::W3DAnimationData *a = RA3Render::animation(*g_model,only.str()))
 				g_anims.push_back(a);
 		}
 		else
@@ -120,7 +120,7 @@ void RA3ModelPreview::render(unsigned screenWidth, unsigned screenHeight)
 		anim = a;
 		frame = fmodf((time - begin) * (a->frameRate ? a->frameRate : 30), (float)a->frameCount);
 	}
-	std::vector<Xform> pivots;
+	Pose pivots;
 	pose(*g_model, world, anim, frame, nullptr, 0, pivots);
 
 	const float r = g_model->radius, dist = r * 2.0f;

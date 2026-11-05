@@ -36,6 +36,8 @@
 #include "gfxprogram.h"
 #include "gfx_support.h"
 #include "WW3D2/texture.h"
+#include "WW3D2/gltf/gltfrender.h"
+#include <filesystem>
 
 #include <algorithm>
 #include <cctype>
@@ -1164,6 +1166,17 @@ struct Part
 
 struct Model::Impl
 {
+	struct GltfClip
+	{
+		std::string name;
+		Sage::Asset asset = {};
+		Sage::W3DAnimationData animation;
+	};
+	std::shared_ptr<Gltf::Scene> gltf;
+	std::unique_ptr<Gltf::Renderer> gltfRenderer;
+	std::string gltfName;
+	Sage::Asset gltfAsset = {};
+	std::vector<std::unique_ptr<GltfClip>> gltfClips;
 	std::vector<Part> parts;
 	std::vector<Sage::W3DPivot> hierarchy;      // base pose of every pivot
 	const Sage::Asset *hierarchyAsset = nullptr;
@@ -1172,10 +1185,16 @@ struct Model::Impl
 	std::map<const Sage::Asset *, std::vector<int>> remaps;
 };
 
+struct GltfPoseData
+{
+	Gltf::Pose pose;
+};
+
 namespace
 {
 
 std::map<uint32_t, std::unique_ptr<Model>> g_models;       // by container id; null = failed
+std::map<std::string, std::unique_ptr<Model>> g_gltfModels;
 std::map<uint32_t, std::unique_ptr<Sage::W3DAnimationData>> g_animations;
 
 std::string upper(std::string s)
@@ -1210,7 +1229,7 @@ Model *loadModel(const Sage::Asset &c)
 	im.hierarchyAsset = cont.hierarchy;
 	if (cont.hierarchy)
 		Sage::readHierarchy(*cont.hierarchy, im.hierarchy, err);
-	std::vector<Xform> rest;
+	Pose rest;
 	pose(*m, Xform(), nullptr, 0, nullptr, 0, rest);
 
 	float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
@@ -2645,7 +2664,80 @@ const Model *model(uint32_t containerId)
 
 const Model *model(const char *name)
 {
+	if (Gltf::isModelPath(name))
+	{
+		// Explicit file extensions are the only new route; native asset hashes
+		// and their caches retain their original behaviour.
+		const std::string key = std::filesystem::absolute(std::filesystem::u8path(name)).lexically_normal().string();
+		auto found = g_gltfModels.find(key);
+		if (found != g_gltfModels.end()) return found->second.get();
+		auto scene = std::make_shared<Gltf::Scene>();
+		std::string error;
+		if (!Gltf::load(key, *scene, error))
+		{
+			say("glTF %s: %s", name, error.c_str());
+			g_gltfModels[key].reset();
+			return nullptr;
+		}
+		std::unique_ptr<Model> result(new Model);
+		result->impl = new Model::Impl;
+		auto &im = *result->impl;
+		im.gltf = scene;
+		im.gltfRenderer.reset(new Gltf::Renderer(scene));
+		im.gltfName = "glTF:" + key;
+		im.gltfAsset.name = im.gltfName.c_str();
+		result->container = &im.gltfAsset;
+		// Pivot zero is the engine's world/root; glTF node i is pivot i + 1.
+		im.hierarchy.resize(scene->nodes.size() + 1);
+		im.hierarchy[0].parent = -1;
+		for (size_t i = 0; i < scene->nodes.size(); ++i)
+		{
+			im.hierarchy[i+1].parent = scene->nodes[i].parent + 1;
+			im.hierarchy[i+1].name = Sage::hash(scene->nodes[i].name.c_str());
+		}
+		for (unsigned node : scene->drawNodes)
+			for (const auto &primitive : scene->meshes[scene->nodes[node].mesh].primitives)
+			{
+				Part part;
+				part.bone = node + 1;
+				part.subObject = upper(scene->nodes[node].name);
+				part.blended = primitive.material >= 0 && scene->materials[primitive.material].alpha == Gltf::Material::ALPHA_BLEND;
+				im.parts.push_back(std::move(part));
+			}
+		for (const auto &clip : scene->animations)
+		{
+			std::unique_ptr<Model::Impl::GltfClip> wrapper(new Model::Impl::GltfClip);
+			wrapper->name = "glTFAnimation:" + clip.name;
+			wrapper->asset.name = wrapper->name.c_str();
+			wrapper->animation.asset = &wrapper->asset;
+			wrapper->animation.frameRate = 30;
+			wrapper->animation.frameCount = std::max(1u, unsigned(std::ceil(clip.duration * 30)));
+			im.gltfClips.push_back(std::move(wrapper));
+		}
+		const auto bounds = Gltf::bounds(*scene, Gltf::sample(*scene,-1,0));
+		float radius = 0;
+		for (unsigned k = 0; k < 3; ++k)
+		{
+			result->center[k] = (bounds.min[k]+bounds.max[k])*0.5f;
+			result->extent[k] = (bounds.max[k]-bounds.min[k])*0.5f;
+			radius += result->extent[k]*result->extent[k];
+		}
+		result->radius = std::max(std::sqrt(radius),0.01f);
+		say("glTF %s: %u parts, %u nodes, %u animations",name,unsigned(im.parts.size()),unsigned(scene->nodes.size()),unsigned(scene->animations.size()));
+		const Model *loaded = result.get();
+		g_gltfModels[key] = std::move(result);
+		return loaded;
+	}
 	return model(Sage::instanceHash(name));
+}
+
+bool Model::isGltf() const { return impl && bool(impl->gltf); }
+
+const Sage::W3DAnimationData *animation(const Model &m, const char *name)
+{
+	if (!m.isGltf()) return animation(Sage::instanceHash(name));
+	const int index = Gltf::animationIndex(*m.impl->gltf,name ? name : "");
+	return index >= 0 ? &m.impl->gltfClips[index]->animation : nullptr;
 }
 
 const Sage::W3DAnimationData *animation(uint32_t animationId)
@@ -2698,6 +2790,11 @@ const Sage::W3DAnimationData *animation(uint32_t animationId)
 std::vector<const Sage::W3DAnimationData *> animationsFor(const Model &m)
 {
 	std::vector<const Sage::W3DAnimationData *> out;
+	if (m.isGltf())
+	{
+		for (const auto &clip : m.impl->gltfClips) out.push_back(&clip->animation);
+		return out;
+	}
 	if (!m.impl || !m.impl->hierarchyAsset || !TheSageAssetManager)
 		return out;
 	const uint32_t animType = Sage::hash("W3DAnimation");
@@ -2743,6 +2840,12 @@ const std::vector<int> *remapFor(const Model &m, const Sage::W3DAnimationData *a
 
 bool canPlay(const Model &m, const Sage::W3DAnimationData *anim)
 {
+	if (m.isGltf())
+	{
+		if (!anim) return true;
+		for (const auto &clip : m.impl->gltfClips) if (&clip->animation == anim) return true;
+		return false;
+	}
 	const std::vector<int> *remap = remapFor(m, anim);
 	if (!remap)
 		return true;
@@ -2753,8 +2856,46 @@ bool canPlay(const Model &m, const Sage::W3DAnimationData *anim)
 }
 
 void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim, float frame,
-          const BoneControl *controls, unsigned controlCount, std::vector<Xform> &out)
+          const BoneControl *controls, unsigned controlCount, Pose &out)
 {
+	out.gltf.reset();
+	if (m.isGltf())
+	{
+		const auto &scene = *m.impl->gltf;
+		int clip = -1;
+		for (size_t i = 0; i < m.impl->gltfClips.size(); ++i)
+			if (&m.impl->gltfClips[i]->animation == anim) clip = int(i);
+		std::vector<Gltf::Matrix> post(scene.nodes.size());
+		Gltf::Matrix basis, inverseBasis;
+		basis.v = {1,0,0,0, 0,0,1,0, 0,-1,0,0, 0,0,0,1};
+		inverseBasis.v = {1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1};
+		for (unsigned c = 0; c < controlCount; ++c)
+			if (controls[c].pivot > 0 && size_t(controls[c].pivot) <= scene.nodes.size())
+			{
+				Gltf::Vec4 q; std::copy_n(controls[c].q,4,q.begin());
+				post[controls[c].pivot-1] = inverseBasis * Gltf::Matrix::trs({0,0,0},q,{1,1,1}) * basis;
+			}
+		auto data = std::make_shared<GltfPoseData>();
+		data->pose = Gltf::sample(scene,clip,frame/30.0f,true,&post);
+		out.assign(scene.nodes.size()+1,Xform()); out[0] = world;
+		Gltf::Matrix worldMatrix; const Mat wm = toMat(world);
+		std::memcpy(worldMatrix.v.data(),wm.m,64);
+		for (size_t i = 0; i < scene.nodes.size(); ++i)
+		{
+			const auto matrix = worldMatrix * Gltf::engineMatrix(data->pose.world[i]);
+			std::copy_n(matrix.v.data()+12,3,out[i+1].t);
+			float rows[3][3];
+			for (unsigned r = 0; r < 3; ++r)
+			{
+				float length = 0;
+				for (unsigned c = 0; c < 3; ++c) { rows[r][c] = matrix.v[r*4+c]; length += rows[r][c]*rows[r][c]; }
+				if (length > 1e-12f) for (float &value : rows[r]) value /= std::sqrt(length);
+			}
+			quatFromRows(rows,out[i+1].q);
+		}
+		out.gltf = data;
+		return;
+	}
 	const std::vector<Sage::W3DPivot> &h = m.impl->hierarchy;
 	const size_t n = h.size();
 	out.assign(n ? n : 1, Xform());
@@ -3042,9 +3183,32 @@ const Material *material(const Sage::TokenObject &fx)
 	return made;
 }
 
-void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes, Pass pass,
+void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB, bool showFlashes, Pass pass,
           const DrawOptions *options)
 {
+	if (m.isGltf())
+	{
+		if (!pivots.gltf || pivots.empty() || !ready() || !GfxDrawingToBackBuffer()) return;
+		Gltf::DrawContext context;
+		const Mat world = toMat(pivots[0]);
+		std::memcpy(context.world.v.data(),world.m,64);
+		std::memcpy(context.viewProjection.v.data(),view.viewProj.m,64);
+		std::copy_n(view.eye,3,context.eye.begin());
+		context.viewport = {view.x,view.y,view.width,view.height,view.minZ,view.maxZ};
+		context.pass = pass; context.outline = g_outlineMark;
+		context.gammaOutput = g_gammaOut && !g_sceneLinear;
+		if (options) { context.opacity = options->opacity; context.hiddenParts = options->hiddenParts; }
+		const auto &lights = g_environment.objects;
+		if (lights.count)
+		{
+			std::copy_n(lights.ambient,3,context.ambient.begin());
+			std::copy_n(lights.direction[0],3,context.lightDirection.begin());
+			std::copy_n(lights.color[0],3,context.lightColor.begin());
+		}
+		std::string error;
+		if (!m.impl->gltfRenderer->draw(g_api,pivots.gltf->pose,context,error)) say("%s",error.c_str());
+		return;
+	}
 	const ShaderOverride *over = options ? options->shaderOverride : nullptr;
 	// (2026-10-30) the model condition state's material (a shader override wins)
 	const Material *mat = !over && options ? options->material : nullptr;
@@ -3245,6 +3409,8 @@ void clear(unsigned x, unsigned y, unsigned width, unsigned height, uint32_t arg
 
 void shutdown()
 {
+	for (auto &entry : g_gltfModels) if (entry.second) delete entry.second->impl;
+	g_gltfModels.clear();
 	if (g_api)
 	{
 		for (auto &kv : g_lightSpaceCubes)

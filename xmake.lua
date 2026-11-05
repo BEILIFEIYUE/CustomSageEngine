@@ -106,7 +106,10 @@ target("core_coremath")
     set_kind("static")
     set_basename("coremath")
     set_targetdir(path.join(GGC_OUT, "Core"))
-    local cm_flags = {"/TP", "/W0", "/FI" .. path.join(GGC_ROOT, "Dependencies/core-math/port/cm_port.h")}
+    -- TheSuperHackers @build Let xmake quote the include directory; /FI's filename
+    -- then stays one argument even when the checkout's absolute path has spaces.
+    add_includedirs(path.join(GGC_ROOT, "Dependencies/core-math/port"))
+    local cm_flags = {"/TP", "/W0", "/FIcm_port.h"}
     for _, f in ipairs({"sin/sinf", "cos/cosf", "tan/tanf", "asin/asinf", "acos/acosf", "atan/atanf", "atan2/atan2f", "exp/expf", "log/logf", "log10/log10f", "pow/powf"}) do
         add_files(path.join(GGC_ROOT, "Dependencies/core-math/src/binary32", f .. ".c"), {sourcekind = "cxx", force = {cxflags = cm_flags}})
     end
@@ -215,3 +218,4 @@ target("upscalers")
 target_end()
 
 includes("xmake/targets.lua")
+includes("xmake/gltf.lua")

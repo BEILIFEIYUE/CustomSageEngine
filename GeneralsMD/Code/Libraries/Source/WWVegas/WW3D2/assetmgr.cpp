@@ -78,6 +78,8 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "assetmgr.h"
+#include "WW3D2/gltf/gltfmodel.h"
+#include "WW3D2/gltf/gltfrobj.h"
 #include <assert.h>
 
 #include "WWLib/bittype.h"
@@ -619,6 +621,17 @@ void WW3DAssetManager::Create_Asset_List(DynamicVectorClass<StringClass> & model
  *=============================================================================================*/
 bool WW3DAssetManager::Load_3D_Assets( const char * filename )
 {
+	// TheSuperHackers @feature glTF uses an explicit extension; W3D chunk
+	// loading and existing prototype names retain their original path.
+	if (Gltf::isModelPath(filename))
+	{
+		if (Find_Prototype(filename)) return true;
+		std::string error;
+		PrototypeClass *prototype = CreateGltfPrototype(filename,error);
+		if (!prototype) { fprintf(stderr,"[gltf] %s\n",error.c_str()); return false; }
+		Add_Prototype(prototype);
+		return true;
+	}
 	bool result = false;
 
 	FileClass * file = _TheFileFactory->Get_File( filename );
@@ -787,6 +800,11 @@ bool WW3DAssetManager::Load_Prototype(ChunkLoadClass & cload)
  *=============================================================================================*/
 RenderObjClass * WW3DAssetManager::Create_Render_Obj(const char * name)
 {
+	if (Gltf::isModelPath(name))
+	{
+		if (!Load_3D_Assets(name)) return nullptr;
+		return Find_Prototype(name)->Create();
+	}
 	WWPROFILE( "WW3DAssetManager::Create_Render_Obj" );
 	WWMEMLOG(MEM_GEOMETRY);
 

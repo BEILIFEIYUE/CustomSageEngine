@@ -1378,6 +1378,20 @@ UnsignedInt GlobalData::generateExeCRC()
 
 AsciiString GlobalData::BuildUserDataPathFromRegistry()
 {
+	// TheSuperHackers @feature Allow a portable run to keep saves, logs and replays
+	// beside its checkout without changing the user's installed game settings.
+	const char *userDataOverride = getenv("GGC_USER_DATA_DIR");
+	if (userDataOverride && *userDataOverride)
+	{
+		char fullPath[MAX_PATH];
+		const DWORD length = GetFullPathNameA(userDataOverride, MAX_PATH, fullPath, nullptr);
+		if (length > 0 && length < MAX_PATH)
+		{
+			AsciiString result(fullPath);
+			if (!result.endsWith("\\")) result.concat('\\');
+			return result;
+		}
+	}
 #if defined(_MSC_VER) && (_MSC_VER < 1300)
 	// VC6 lacks FOLDERID_Documents and KF_FLAG_DEFAULT
 	const GUID FOLDERID_Documents = { 0xFDD39AD0, 0x238F, 0x46AF, 0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7 };

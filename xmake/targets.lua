@@ -2215,6 +2215,8 @@ target_end()
 
 target("z_ww3d2")
     set_kind("static")
+    add_deps("core_gltf")
+    add_files(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WW3D2/gltf/gltfrobj.cpp"))
     set_basename("ww3d2")
     add_defines("DISABLE_MEMORYPOOL_CHECKPOINTING=1")
     add_defines("DISABLE_MEMORYPOOL_STACKTRACE=1")

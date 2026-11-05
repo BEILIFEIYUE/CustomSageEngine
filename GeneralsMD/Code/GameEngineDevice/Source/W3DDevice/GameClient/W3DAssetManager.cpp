@@ -45,6 +45,7 @@
 
 #include <WWLib/always.h>
 #include "W3DDevice/GameClient/W3DAssetManager.h"
+#include "WW3D2/gltf/gltfmodel.h"
 #include "WW3D2/proto.h"
 #include "WW3D2/rendobj.h"
 #include <WWMath/vector3.h>
@@ -719,6 +720,14 @@ RenderObjClass * W3DAssetManager::Create_Render_Obj(
 	const char *newTexture
 )
 {
+	// TheSuperHackers @feature glTF keeps its own materials. Native team-colour
+	// texture rewriting assumes W3D mesh objects; scale the glTF clone directly.
+	if (Gltf::isModelPath(name))
+	{
+		RenderObjClass *object=WW3DAssetManager::Create_Render_Obj(name);
+		if (object) object->Scale(scale);
+		return object;
+	}
 	#ifdef DUMP_PERF_STATS
 	__int64 startTime64,endTime64;
 	GetPrecisionTimer(&startTime64);
@@ -1339,6 +1348,12 @@ static inline void Munge_Texture_Name(char *newname, const char *oldname, const 
 
 RenderObjClass * W3DAssetManager::Create_Render_Obj(const char * name,float scale, const Vector3 &hsv_shift)
 {
+	if (Gltf::isModelPath(name))
+	{
+		RenderObjClass *object=WW3DAssetManager::Create_Render_Obj(name);
+		if (object) object->Scale(scale);
+		return object;
+	}
 	Bool isGranny = false;
 	Bool reallyscale = (WWMath::Fabs(scale - ident_scale) > scale_epsilon);
 	Bool reallyhsv_shift = (WWMath::Fabs(hsv_shift.X - ident_HSV.X) > H_epsilon ||

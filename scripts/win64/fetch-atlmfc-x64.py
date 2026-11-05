@@ -92,7 +92,15 @@ def main() -> int:
     if bt is None:
         print("ERROR: '%s' not found in the channel manifest." % BUILDTOOLS_ID, file=sys.stderr)
         return 1
-    product_url = bt["payloads"][0]["url"]
+    # TheSuperHackers @build New VS channels put the shared package manifest in
+    # a Manifest item; ChannelProduct no longer carries its own payload.
+    manifest = bt if bt.get("payloads") else next(
+        (i for i in channel.get("channelItems", [])
+         if i.get("id") == "Microsoft.VisualStudio.Manifests.VisualStudio" and i.get("payloads")), None)
+    if manifest is None:
+        print("ERROR: Visual Studio package manifest is missing.", file=sys.stderr)
+        return 1
+    product_url = manifest["payloads"][0]["url"]
     print("BuildTools manifest: %s" % product_url)
 
     product = load_json(fetch(product_url, os.path.join(cache, "buildtools.vsman")))
@@ -147,6 +155,11 @@ def main() -> int:
                 target = os.path.join(include_dst, *rel.split("/")) if rel else include_dst
             elif "/atlmfc/lib" in norm:
                 rel = norm.split("/atlmfc/lib", 1)[1].lstrip("/")
+                # lib_dst already includes x64; VSIX payloads include it too.
+                if rel == "x64":
+                    rel = ""
+                elif rel.startswith("x64/"):
+                    rel = rel[4:]
                 target = os.path.join(lib_dst, *rel.split("/")) if rel else lib_dst
             else:
                 continue

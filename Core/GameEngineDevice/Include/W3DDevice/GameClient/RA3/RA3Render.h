@@ -46,6 +46,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -77,6 +78,14 @@ struct Xform
 	float q[4] = {0, 0, 0, 1};
 	float t[3] = {0, 0, 0};
 	float visibility = 1;
+};
+
+// TheSuperHackers @feature Keep glTF affine transforms and morph weights with
+// each instance's pose. Native W3D pivots keep their existing representation.
+struct GltfPoseData;
+struct Pose : std::vector<Xform>
+{
+	std::shared_ptr<const GltfPoseData> gltf;
 };
 
 void qmul(const float a[4], const float b[4], float out[4]);    ///< a * b: b first, then a
@@ -133,6 +142,7 @@ public:
 	bool partHidden(size_t i) const;
 	/// the W3DHierarchy the model is skinned to (animations made for it fit)
 	const Sage::Asset *hierarchy() const;
+	bool isGltf() const;
 
 	struct Impl;
 	Impl *impl = nullptr;
@@ -166,6 +176,7 @@ const Model *model(uint32_t containerId);
 const Model *model(const char *name);
 /// animations: by W3DAnimation instance id; all animations of a hierarchy
 const Sage::W3DAnimationData *animation(uint32_t animationId);
+const Sage::W3DAnimationData *animation(const Model &model, const char *name);
 std::vector<const Sage::W3DAnimationData *> animationsFor(const Model &m);
 
 /// whether an animation can be played on the model: made for its skeleton, or (1.1.6) for another one whose every pivot
@@ -174,7 +185,7 @@ std::vector<const Sage::W3DAnimationData *> animationsFor(const Model &m);
 bool canPlay(const Model &m, const Sage::W3DAnimationData *anim);
 /// pivot transforms in world space; anim may be null (rest pose)
 void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim, float frame,
-          const BoneControl *controls, unsigned controlCount, std::vector<Xform> &out);
+          const BoneControl *controls, unsigned controlCount, Pose &out);
 /// a texture of the model's materials drawn as another (a model condition state's Texture)
 struct TextureSwap
 {
@@ -221,7 +232,7 @@ struct DrawOptions
 /// (R10.4) OUTLINE_MARKS: the shown opaque parts again over themselves (drawn already this frame: depth test
 /// less or equal), writing nothing but the outline mark (setOutlineMark) into the stencil buffer
 enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3, SHADOW_CASTERS = 4, OUTLINE_MARKS = 8 };
-void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes,
+void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB, bool showFlashes,
           Pass pass = ALL_PARTS, const DrawOptions *options = nullptr);
 /// A set of lights as the shaders take them (Sas.AmbientLight[0], Sas.DirectionalLight[*]): linear
 /// colours (the maps and the game's XML give gamma colours, 8-bit values with room for overbright;
