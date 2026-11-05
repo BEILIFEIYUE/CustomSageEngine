@@ -62,6 +62,40 @@ static const char* statenames[] =
 };
 #endif
 
+// OpenCNC (rules 4, F11): Red Alert 3's miner loop native in the miner's SageMachine (RA3FsmTable.cpp, modes 9 / 10:
+// 80FD40 OreMinerStateMachine, 810170 OreMinerOffensiveStateMachine): 2000 LocateNode -> 105 DockWithNode -> 2001
+// LocateRefinery -> 14 DeliverOre, 2002 / 2003 their waits. The machine then finds the ore and the refinery itself, and
+// the brain below (SupplyTruckStateMachine) stands aside. GGC_RA3_MINER_OLD=1: no such machine (the brain, as before)
+enum { RA3_LOCATE_NODE = 2000, RA3_NODE_WAIT = 2002, RA3_DOCK_WITH_NODE = 105, RA3_LOCATE_REFINERY = 2001,
+	RA3_REFINERY_WAIT = 2003, RA3_DELIVER_ORE = 14 };
+
+/// does the miner's machine run the loop natively (a SageMachine with 2000 native)
+static Bool ra3LoopNative( const AIStateMachine *machine )
+{
+	const SageMachine *sage = dynamic_cast<const SageMachine *>( machine );
+	return sage != nullptr && sage->isNative( RA3_LOCATE_NODE );
+}
+
+/// the miner's SageMachine when it runs the loop natively (nullptr: Generals' machine and the brain)
+static SageMachine *ra3MinerLoop( AIStateMachine *machine )
+{
+	return ra3LoopNative( machine ) ? static_cast<SageMachine *>( machine ) : nullptr;
+}
+
+/// the native loop at work: in one of its states (the original's mode 9 / 10 roots of the loop)
+static Bool ra3AtWork( const AIStateMachine *machine )
+{
+	if( !ra3LoopNative( machine ) )
+		return FALSE;
+	switch( machine->getCurrentStateID() )
+	{
+		case RA3_LOCATE_NODE: case RA3_NODE_WAIT: case RA3_DOCK_WITH_NODE:
+		case RA3_LOCATE_REFINERY: case RA3_REFINERY_WAIT: case RA3_DELIVER_ORE:
+			return TRUE;
+	}
+	return FALSE;
+}
+
 enum {
 	REGROUP_SUCCESS_DISTANCE_SQUARED = 225
 };
@@ -137,12 +171,30 @@ UpdateSleepTime SupplyTruckAIUpdate::update()
 		}
 	}
 
-	StateReturnType stRet = m_supplyTruckStateMachine->updateStateMachine();
+	// OpenCNC (rules 4, F11): with the miner loop native the brain stands aside (its way back to work: below)
+	StateReturnType stRet = STATE_CONTINUE;
+	if( !ra3LoopNative( getStateMachine() ) )
+		stRet = m_supplyTruckStateMachine->updateStateMachine();
 
 	UpdateSleepTime mine = IS_STATE_SLEEP(stRet) ? UPDATE_SLEEP(GET_STATE_SLEEP_FRAMES(stRet)) : UPDATE_SLEEP_NONE;
 
 	// extend
 	UpdateSleepTime ret = AIUpdateInterface::update();
+
+	// OpenCNC (rules 4, F11): the native loop told to go to work (the brain's forced wanting: a refinery's new miner, an
+	// ability's end, a forbidding status gone, the skirmish AI) starts again at 2000 unless it is at work (stand-in: the
+	// original's way back to work is not known). After the AI's update: a command given back there in the same frame
+	// (RA3ToggleAbilityUpdate's stored one: the Japanese miner's gun put away gives back the AICMD_IDLE of its stop)
+	// would stop it again (miner_loop.txt, mining.txt: m3 idle from frame 578 on)
+	if( SageMachine *loop = ra3MinerLoop( getStateMachine() ) )
+	{
+		if( m_forcePending && !m_ra3Suspended && !getObject()->isEffectivelyDead() )
+		{
+			m_forcePending = FALSE;
+			if( !ra3AtWork( loop ) )
+				loop->enterGameState( RA3_LOCATE_NODE );
+		}
+	}
 	return (mine < ret) ? mine : ret;
 }
 
@@ -151,6 +203,9 @@ Bool SupplyTruckAIUpdate::isCurrentlyFerryingSupplies() const
 {
 	if (m_ra3Suspended)
 		return false;	// (OpenCNC, Red Alert 3: a status keeps it from work)
+	// OpenCNC (rules 4, F11): the native miner loop: at work in its states
+	if (ra3LoopNative(getStateMachine()))
+		return ra3AtWork(getStateMachine());
 	if (m_supplyTruckStateMachine)
 	{
 		switch (m_supplyTruckStateMachine->getCurrentStateID())
@@ -244,7 +299,20 @@ void SupplyTruckAIUpdate::privateIdle(CommandSourceType cmdSource)
 //----------------------------------------------------------------------------------------
 void SupplyTruckAIUpdate::privateDock( Object *dock, CommandSourceType cmdSource )
 {
-	AIUpdateInterface::privateDock( dock, cmdSource );
+	// OpenCNC (rules 4, F11): with the miner loop native, an order to an ore mine starts 105 (UnitAIDockWithNodeState, its
+	// goal the mine; stand-in: the root the original's order starts is not known); to a refinery 14 (AI_DOCK:
+	// UnitAIDeliverOreState) as before
+	static const NameKeyType key_ra3WarehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
+	SageMachine *loop = ra3MinerLoop( getStateMachine() );
+	if( loop && dock && getObject()->isMobile() && dock->findUpdateModule( key_ra3WarehouseUpdate ) )
+	{
+		loop->clear();
+		loop->setGoalObject( dock );
+		setLastCommandSource( cmdSource );
+		loop->enterGameState( RA3_DOCK_WITH_NODE );
+	}
+	else
+		AIUpdateInterface::privateDock( dock, cmdSource );
 
 	// If this is a command from a player, I will remember this as my favorite dock to override
 	// ResourceManager searches.

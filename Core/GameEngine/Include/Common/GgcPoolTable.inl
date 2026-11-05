@@ -80,6 +80,16 @@
 { "RA3StartWaypointPathMoveState", 256, 32 },
 { "RA3EndWaypointPathMoveState", 256, 32 },
 { "RA3CreatePathExactState", 64, 32 },
+{ "RA3LocateNodeState", 64, 32 },	// OpenCNC (rules 4, F11): the ore miners' loop and its children 801070 / 800A80 (RA3FsmTable.cpp)
+{ "RA3LocateRefineryState", 64, 32 },
+{ "RA3OreDockState", 64, 32 },
+{ "RA3DockCanGoDirectState", 64, 32 },
+{ "RA3GetBestBoneState", 64, 32 },
+{ "RA3DockMoveToGoalState", 64, 32 },
+{ "RA3UpdateNodeState", 64, 32 },
+{ "RA3SetDestinationBoneState", 64, 32 },
+{ "RA3DockActionState", 64, 32 },
+{ "RA3KillMinerState", 64, 32 },
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

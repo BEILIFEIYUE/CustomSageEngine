@@ -61,6 +61,13 @@
 // 0, not WINGS; its speed 0 meanwhile), else on to 86 at once. 802830 Exact's 86 goes to 84, a number that machine has
 // not: as 609B20, the machine is left with no state and fails at its next update (SageFsm: SageEmptyState).
 // GGC_RA3_ROTATE_ANGLE_OLD=1 / GGC_RA3_ROTATE_PATH_OLD=1 / GGC_RA3_UNDEFINED_STATE_OLD=1: each as before.
+//
+// F11 (IDA round 20 C 20.10, fminer.c, E1): the ore miners' loop native (modes 9 / 10, 80FD40 / 810170): 2000
+// LocateNode -> 105 DockWithNode (child 801070 DockWithNodeStateMachine) -> 2001 LocateRefinery -> 14 DeliverOre (child
+// 800A80 DeliverOreStateMachine) -> 2000, 2002 / 2003 TimedIdle between tries; 2000 the default state. The miners' AI
+// (SupplyTruckAIUpdate) is now built here too (SITE_SUPPLY_TRUCK) and its brain stands aside. The original's node and
+// refinery docks (their bones 0 / 1 / 2 and the line 1000 + i) are the engine's supply warehouse and centre docks
+// (stand-ins, see the F11 block). GGC_RA3_MINER_OLD=1: the miners as before (Generals' machine and the brain).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -87,6 +94,10 @@
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
 #include "WWMath/DetMath.h"	// (F2 part 3: 7F7400's atan2)
+#include "Common/Player.h"	// (F11: the miner's player's gathering manager)
+#include "Common/ResourceGatheringManager.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (F11: SupplyTruckAIInterface)
 
 #include <float.h>
 #include <stdio.h>
@@ -1585,6 +1596,538 @@ const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_EXACT_MACHINE =
 	(UnsignedShort)( sizeof(FOLLOW_WAYPOINT_PATH_EXACT_ROWS) / sizeof(FOLLOW_WAYPOINT_PATH_EXACT_ROWS[0]) )
 };
 
+//-------------------------------------------------------------------------------------------------
+// (rules 4, F11) the ore miners' loop: modes 9 OreMinerStateMachine (80FD40) and 10 OreMinerOffensiveStateMachine
+// (810170), IDA round 20 C 20.10 (claude_docs/r20_results_C.md: 103 / 103 callbacks and conditions E1; the pseudo-code
+// ida_exports_round20/.../20261105T041536Z_b1234/fminer.c, the rows state_defs_r20.tsv and root_callbacks.tsv, E1):
+// 2000 UnitAILocateNodeState -> 105 UnitAIDockWithNodeState (child 801070 DockWithNodeStateMachine) -> 2001
+// UnitAILocateRefineryState -> 14 UnitAIDeliverOreState (child 800A80 DeliverOreStateMachine) -> 2000 again; 2002 /
+// 2003 UnitAITimedIdleState wait, then try again. The original's ore node and refinery keep a dock (the goal's +916:
+// three bones, 0 enter, 1 dock, 2 exit, and a line of waiting bones 1000 + i; 6D4DE0 takes a bone, 6D4EF0 the best one,
+// 6D4D40 its place). Ours (stand-in, R6.1): the ore mine and the refinery are the engine's supply warehouse and supply
+// centre, whose DockUpdateInterface keeps the line (its approach positions) and the one docker inside (its active
+// docker): bone 0 / 1 / 2 = its enter / dock / exit position, 1000 + i = approach position i; the miner's bone (the
+// original's miner+924+28) is the child machine's cursor. The load and the unload are the docks' action() as
+// AIDockProcessDockState calls it (the crane, the turntable and the amounts: R6.1). The miner's AI is a SageMachine
+// only with this (SITE_SUPPLY_TRUCK); SupplyTruckAIUpdate's brain then stands aside. GGC_RA3_MINER_OLD=1: none of it.
+//-------------------------------------------------------------------------------------------------
+
+/// (F11) GGC_RA3_MINER_OLD=1: the miners keep Generals' AIStateMachine and SupplyTruckAIUpdate's brain (no SageMachine
+/// at SITE_SUPPLY_TRUCK), as before
+Bool minerOld()
+{
+	static const Bool old = getenv( "GGC_RA3_MINER_OLD" ) && getenv( "GGC_RA3_MINER_OLD" )[0] == '1';
+	return old;
+}
+
+/// the miner's bones on a dock (the original's numbers; ours the dock's positions, see above)
+enum { BONE_ENTER = 0, BONE_DOCK = 1, BONE_EXIT = 2, BONE_LINE = 1000 };
+
+/// the dock of the state's machine's goal (6112F0 the goal: the object by its id; ours its DockUpdateInterface)
+DockUpdateInterface *goalDock( State *state )
+{
+	Object *goal = state->getMachineGoalObject();
+	return goal ? goal->getDockUpdateInterface() : nullptr;
+}
+
+/// (F11) 7ED9D0 (fminer.c 174-200, 6EA2A0 201-243, E1): the miner module's (miner+924) status validation (its +24: the
+/// statuses that must be on and those that must be off, against the object's +128) fails: true (-> 0, the idle state).
+/// Ours: the miner's ObjectStatusValidation (SupplyTruckAIUpdate's forbidden statuses, R6.1) keeps it from work
+/// (isAvailableForSupplying false)
+Bool minerBlocked( State *state, Int arg )
+{
+	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
+	const SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	return truck != nullptr && !truck->isAvailableForSupplying();
+}
+
+/// (F11) 7FDF80 (fminer.c 1281-1304, E1): the goal is there and the miner cannot reach it (6AFFC0 false) or the goal's
+/// +620 has bit 4: true (105: -> 2002; the dock machines' moves: -> 9999). Stand-in: the goal's dock is closed
+/// (isDockOpen false: AIDockMachine's failure); the reach test and the +620 bit not made (no goal, no dock: false)
+Bool goalBlocked( State *state, Int arg )
+{
+	DockUpdateInterface *dock = goalDock( state );
+	return dock != nullptr && !dock->isDockOpen();
+}
+
+/// (F11) 7F2460 (fminer.c 1806-1836, E1): the goal's dock's best bone for the miner (6D4EF0) is not the one it goes to
+/// (miner+924+28): true (-> its GetBestBone again). Ours (stand-in): going to a place in the line, the dock lets it in
+/// (isClearToEnter: it is the active docker) or the place ahead is free for it (isClearToAdvance); going to the enter
+/// bone, the dock is no longer its
+Bool bestBoneChanged( State *state, Int arg )
+{
+	DockUpdateInterface *dock = goalDock( state );
+	if ( dock == nullptr )
+		return false;
+	const Object *obj = state->getMachineOwner();
+	const Int bone = childOf( state )->getCursor();
+	if ( bone >= BONE_LINE )
+		return dock->isClearToEnter( obj ) || ( bone > BONE_LINE && dock->isClearToAdvance( obj, bone - BONE_LINE ) );
+	return bone == BONE_ENTER && !dock->isClearToEnter( obj );
+}
+
+/// (F11) 7FDFD0 (fminer.c 2617-2631, E1): the refinery's template +208 has bit 8 and its +1137 bit 1: true (-> 2014,
+/// the miner killed). Stand-in: never (what the two flags are is not known; no refinery of ours has them)
+Bool refineryTakesMiner( State *state, Int arg )
+{
+	return false;
+}
+
+/// (F11) 2000 UnitAILocateNodeState (enter and update 827680, fminer.c 4-34; 81F430 35-66, 812D10 67-173, E1): the
+/// object not placed yet (its x and z 0): go on (0); the node the miner remembers (miner+924+52: the last it was loaded
+/// at, 7EDEC0) still there: the goal, success; else the nearest object within 10000 (a partition query, closest first)
+/// with an ore node module (+920) that has ore (7A8B70) and that the miner can reach (6AFF90), one whose owner is not of
+/// relationship 2 to the miner first, else the first: the goal, success; none: failure (-> 2002). Ours (stand-in, R6.1):
+/// ResourceGatheringManager::findBestSupplyWarehouse (the engine's supply truck's choice: its preferred dock, the last
+/// dock the player sent it to, first, else the best mine with ore in SupplyWarehouseScanDistance); the remembered node
+/// is that preferred dock (not the last one it was loaded at)
+class RA3LocateNodeState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LocateNodeState, "RA3LocateNodeState" )
+public:
+	RA3LocateNodeState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return locate(); }
+	virtual StateReturnType update() override { return locate(); }
+	virtual void onExit( StateExitType status ) override { }
+private:
+	StateReturnType locate()
+	{
+		Object *obj = getMachineOwner();
+		if ( obj->getPosition()->x == 0.0f && obj->getPosition()->z == 0.0f )
+			return STATE_CONTINUE;
+		Player *player = obj->getControllingPlayer();
+		ResourceGatheringManager *manager = player ? player->getResourceGatheringManager() : nullptr;
+		Object *node = manager ? manager->findBestSupplyWarehouse( obj ) : nullptr;
+		if ( node == nullptr )
+			return STATE_FAILURE;
+		getMachine()->setGoalObject( node );
+		return STATE_SUCCESS;
+	}
+};
+RA3LocateNodeState::~RA3LocateNodeState() { }
+
+/// (F11) 2001 UnitAILocateRefineryState (enter 7EDD60, fminer.c 695-741, E1; update 8805C0: go on): the nearest object
+/// within 100000 of the miner's player (Obj_fieldPointer418X) with KindOf 131 (a refinery), not the miner (a partition
+/// query, Query_mid0): the goal, the goal point its position (the angle FLT_MAX), success; none: failure (-> 2003).
+/// Ours (stand-in, R6.1): ResourceGatheringManager::findBestSupplyCenter (the supply truck's: its preferred dock first,
+/// else the nearest of the player's supply centres); setGoalObject also sets the point
+class RA3LocateRefineryState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LocateRefineryState, "RA3LocateRefineryState" )
+public:
+	RA3LocateRefineryState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		Player *player = obj->getControllingPlayer();
+		ResourceGatheringManager *manager = player ? player->getResourceGatheringManager() : nullptr;
+		Object *refinery = manager ? manager->findBestSupplyCenter( obj ) : nullptr;
+		if ( refinery == nullptr )
+			return STATE_FAILURE;
+		getMachine()->setGoalObject( refinery );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3LocateRefineryState::~RA3LocateRefineryState() { }
+
+/// (F11) 105 UnitAIDockWithNodeState / 14 UnitAIDeliverOreState (enter 7F3D80, fminer.c 244-269, E1: the child, from
+/// the factory 801430 / 800E90, gets the root's goal (6112F0) and starts at its default state; update 7F49B0: the
+/// child's result; cleanup 7F3DC0 / 7F3A70, 333-374 / 782-814, E1: the miner's +884 link cleared (73B320), the miner
+/// off all the goal's bones (6D4DE0 with 2000), 105 with exit type 1 also the node's crane (6D4980(.., 0)), the child
+/// deleted). Ours: the child gets the goal object and position (SageState::prepareChild); the cleanup: through the exit
+/// bone with the dock still its, onExitReached (the dock lets the next in); then cancelDock (off the line and the dock,
+/// the turntable stopped: our crane); the dock no longer an obstacle the miner's path ignores
+class RA3OreDockState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3OreDockState, "RA3OreDockState" )
+public:
+	RA3OreDockState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		const Int bone = getChild() ? getChild()->getCursor() : -1;
+		releaseChild();
+		Object *obj = getMachineOwner();
+		Object *goal = getMachineGoalObject();
+		if ( DockUpdateInterface *dock = goal ? goal->getDockUpdateInterface() : nullptr )
+		{
+			if ( bone == BONE_EXIT && status == EXIT_NORMAL && dock->isClearToEnter( obj ) )
+				dock->onExitReached( obj );
+			dock->cancelDock( obj );
+		}
+		AIUpdateInterface *ai = obj->getAI();
+		if ( ai && goal && ai->getIgnoredObstacleID() == goal->getID() )
+			ai->ignoreObstacle( nullptr );
+	}
+};
+RA3OreDockState::~RA3OreDockState() { }
+
+/// (F11) UnitAIDockCanGoDirect (801070's 2001, 800A80's 2002; enter 81F0F0, fminer.c 1108-1258, E1; update 8805C0): the
+/// goal's dock has another miner at one of its three bones (6D50A0) or 7FDF80 holds: failure (-> the line); a goal
+/// with AssistedPlacementInfoBehavior: failure when the miner is more than 40 from the point 0.66 of the way to the
+/// goal's placement spot and on its near side, or more than ~63 from it; a goal with AssistedPlacementBehavior: failure
+/// when the node the miner remembers (miner+924+52) has its placement spot more than 40 from the goal; else success
+/// (-> the dock bone at once: 801070's 2004, 800A80's 2009). No goal: success (the next state fails). Ours (stand-in):
+/// the engine's dock lets a docker in only from its line (DockUpdate::update: the first that reached its place becomes
+/// the active docker), so success only when the miner is that already (isClearToEnter), else failure; the placement
+/// geometry not modelled
+class RA3DockCanGoDirectState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockCanGoDirectState, "RA3DockCanGoDirectState" )
+public:
+	RA3DockCanGoDirectState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		DockUpdateInterface *dock = goalDock( this );
+		if ( dock == nullptr )
+			return STATE_SUCCESS;
+		if ( goalBlocked( this, 0 ) || !dock->isClearToEnter( getMachineOwner() ) )
+			return STATE_FAILURE;
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3DockCanGoDirectState::~RA3DockCanGoDirectState() { }
+
+/// (F11) UnitAIGetBestBoneState (801070's 2010, 800A80's 2003; enter 8805C0: go on; update 7F3E40, fminer.c 1377-1422,
+/// 6D4EF0 1423-1553, E1; cleanup 7EDCA0 1570-1582: the object's status 157 RESET_GOAL_POSITION on, so the next move's
+/// cleanup keeps its path, 7F6D30): the miner's bone (miner+924+28) the dock's best for it (6D4EF0: the place nearest
+/// the dock in its line that is free or its own, or 0, the enter bone, when the line's first place and the enter and
+/// dock bones are free or its own); below 1000: success (-> SetDestinationBone 0); else the goal point that place, the
+/// machine's +124 1, failure (-> the move there). No goal or dock: failure. Ours (stand-in): the dock lets the miner in
+/// (isClearToEnter): bone 0, success; else its place in the line (the one ahead when that is free and it reached its
+/// own, advanceApproachPosition; else the one it has or the first free, reserveApproachPosition): bone 1000 + its
+/// index, the goal point that place, failure; the line full: go on (it waits where it is; the original's line always
+/// has a place). The +124 flag (6FBFD0's) not carried
+class RA3GetBestBoneState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GetBestBoneState, "RA3GetBestBoneState" )
+public:
+	RA3GetBestBoneState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_CONTINUE; }
+	virtual StateReturnType update() override
+	{
+		DockUpdateInterface *dock = goalDock( this );
+		if ( dock == nullptr )
+			return STATE_FAILURE;
+		Object *obj = getMachineOwner();
+		SageChildMachine *machine = childOf( this );
+		if ( dock->isClearToEnter( obj ) )
+		{
+			machine->setCursor( BONE_ENTER );
+			return STATE_SUCCESS;
+		}
+		Coord3D pos;
+		Int index = machine->getCursor() >= BONE_LINE ? machine->getCursor() - BONE_LINE : -1;
+		Bool placed = false;
+		if ( index > 0 && dock->isClearToAdvance( obj, index ) )
+			placed = dock->advanceApproachPosition( obj, &pos, &index );
+		if ( !placed )
+			placed = dock->reserveApproachPosition( obj, &pos, &index );
+		if ( !placed )
+			return STATE_CONTINUE;
+		machine->setCursor( BONE_LINE + index );
+		machine->setGoalPosition( &pos );
+		return STATE_FAILURE;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		RA3WeaponStatuses::set( getMachineOwner(), "RESET_GOAL_POSITION", TRUE );
+	}
+};
+RA3GetBestBoneState::~RA3GetBestBoneState() { }
+
+/// (F11) UnitAIMoveToGoalState in 801070 / 800A80 (the callbacks of root 1: 7F6D00 / 7F49B0 / 7F6D30 with 803CB0;
+/// conditions 7F2460 -> GetBestBone and 7FDF80 -> 9999 on the line's and the enter bone's moves): as 1
+/// (RA3UnitMoveToGoalState) to the machine's point, the bone's. Ours (stand-in): 803CB0 gets the point and no goal
+/// object (our 104 and 85 would take the dock's own position or adjust round it; the original's 6114D0 takes the
+/// machine's point unless the goal object is the AI's own goal, E0); to a bone (not the line) of a dock that lets
+/// dockers through (isAllowPassthroughType), the dock is no obstacle to the path (ignoreObstacle, as AIDockMachine's
+/// moves; the pathfinder's checkDestination honours it); to a turntable's dock bone the path at once (as
+/// AIDockMoveToDockState, R6.1: friend_ra3ForgetPathTime)
+class RA3DockMoveToGoalState : public RA3UnitMoveToGoalState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockMoveToGoalState, "RA3DockMoveToGoalState" )
+public:
+	RA3DockMoveToGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : RA3UnitMoveToGoalState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *goal = getMachineGoalObject();
+		DockUpdateInterface *dock = goal ? goal->getDockUpdateInterface() : nullptr;
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		const Int bone = childOf( this )->getCursor();
+		if ( ai && dock && bone < BONE_LINE && dock->isAllowPassthroughType() )
+			ai->ignoreObstacle( goal );
+		AsciiString table;
+		Real angle = 0.0f;
+		if ( ai && dock && bone == BONE_DOCK && dock->getRA3TurnTable( table, 0.0f, angle ) )
+			ai->friend_ra3ForgetPathTime();
+		return RA3UnitMoveToGoalState::onEnter();
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		RA3UnitMoveToGoalState::prepareChild( child );
+		child->setGoalObject( nullptr );
+		child->setGoalPosition( getMachineGoalPosition() );
+	}
+};
+RA3DockMoveToGoalState::~RA3DockMoveToGoalState() { }
+
+/// (F11) UnitAIUpdateNodeState (enter 7EDE70, fminer.c 1837-1858, 6D4DE0 400-452, E1; update 8805C0): no goal:
+/// failure; else the miner takes its bone (miner+924+28) at the goal's dock (and leaves any other: the line's places,
+/// the three bones), success. Ours (stand-in): the dock is told the miner reached it: a place in the line
+/// onApproachReached (the dock lets the first that reached its place in), the enter bone onEnterReached (off the line,
+/// inside), the dock bone onDockReached
+class RA3UpdateNodeState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UpdateNodeState, "RA3UpdateNodeState" )
+public:
+	RA3UpdateNodeState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		DockUpdateInterface *dock = goalDock( this );
+		if ( dock == nullptr )
+			return STATE_FAILURE;
+		Object *obj = getMachineOwner();
+		const Int bone = childOf( this )->getCursor();
+		if ( bone >= BONE_LINE )
+			dock->onApproachReached( obj );
+		else if ( bone == BONE_ENTER )
+			dock->onEnterReached( obj );
+		else if ( bone == BONE_DOCK )
+			dock->onDockReached( obj );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3UpdateNodeState::~RA3UpdateNodeState() { }
+
+/// (F11) UnitAISetDestinationBoneState (enter and update 801460 -> 7F3F00, fminer.c 1859-1922, E1; its bone the
+/// constructor's: 801070's 2000 / 2004 / 2007 and 800A80's 2006 / 2009 / 2012 are 0 / 1 / 2, the builders 801070 /
+/// 800A80 in fminer.c): no goal: failure; the miner's bone (miner+924+28) that bone and its +32 the goal's id, the goal
+/// point the bone's place on the goal's dock (6D4D40; the angle FLT_MAX); bone 0: the machine's +124 1 and the
+/// miner's +884 link cleared, else +124 0 and the link the goal; bone 1 while the goal's +148 has bit 2: go on (it
+/// waits, asked again each frame); else success. Ours (stand-in): the dock's enter / dock / exit position
+/// (getEnterPosition / getDockPosition / getExitPosition); bone 1 waits while the dock does not let the miner in
+/// (isClearToEnter false; what the +148 bit is is not known); +124 and the +884 link not carried
+class RA3SetDestinationBoneState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SetDestinationBoneState, "RA3SetDestinationBoneState" )
+public:
+	RA3SetDestinationBoneState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return setBone(); }
+	virtual StateReturnType update() override { return setBone(); }
+	virtual void onExit( StateExitType status ) override { }
+private:
+	StateReturnType setBone()
+	{
+		DockUpdateInterface *dock = goalDock( this );
+		if ( dock == nullptr )
+			return STATE_FAILURE;
+		Object *obj = getMachineOwner();
+		const Int bone = getDef().param;
+		childOf( this )->setCursor( bone );
+		Coord3D pos;
+		if ( bone == BONE_ENTER )
+			dock->getEnterPosition( obj, &pos );
+		else if ( bone == BONE_DOCK )
+			dock->getDockPosition( obj, &pos );
+		else
+			dock->getExitPosition( obj, &pos );
+		getMachine()->setGoalPosition( &pos );
+		if ( bone == BONE_DOCK && !dock->isClearToEnter( obj ) )
+			return STATE_CONTINUE;
+		return STATE_SUCCESS;
+	}
+};
+RA3SetDestinationBoneState::~RA3SetDestinationBoneState() { }
+
+/// (F11) 801070's 2009 UnitAIWaitForDeliveryState (enter 7EDEC0, update 7EDF30, cleanup 7EDF60, fminer.c 2728-2872,
+/// E1: the node's dock must serve the miner (6E4590), else failure; the node's crane started (6D4940(.., 0, 1)); the
+/// miner remembers the node (miner+924+52) and starts its wait with the node's time (7622B0); success once the miner
+/// module says it is loaded (its +56), go on meanwhile; the cleanup clears that) and 800A80's 2001
+/// UnitAIDeliverToRefineryState (enter 800EC0, update 7F3AD0, cleanup 800FD0, fminer.c 1923-2199 / 2506-2552, E1: its
+/// time the miner's DeliveryTime in frames, by the game speed; the refinery's dock must serve it, else failure; status
+/// 52 on meanwhile; the money at the end; condition 7FDFD0 -> 2014). Ours (stand-in, R6.1, as AIDockProcessDockState):
+/// the dock's action() each time the miner's action delay for it has passed (SupplyTruckAIInterface::
+/// getActionDelayForDock: the crane asked each frame, the refinery's SupplyCenterActionDelay = DeliveryTime), success
+/// once it says it is done or the dock closed; the load, the money, the crane and the turntable are the docks'
+/// (SupplyWarehouseDockUpdate / SupplyCenterDockUpdate); at the refinery (param 1) status 52 IMMOBILE_ALLOW_ROTATE on
+/// meanwhile, as 800EC0 / 800FD0; the remembered node not carried
+class RA3DockActionState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockActionState, "RA3DockActionState" )
+public:
+	RA3DockActionState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_next( 0 ) { }
+	virtual StateReturnType onEnter() override
+	{
+		if ( goalDock( this ) == nullptr )
+			return STATE_FAILURE;
+		if ( getDef().param == 1 )
+			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", TRUE );
+		m_next = TheGameLogic->getFrame() + delay();
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override
+	{
+		DockUpdateInterface *dock = goalDock( this );
+		if ( dock == nullptr )
+			return STATE_FAILURE;
+		if ( TheGameLogic->getFrame() < m_next )
+			return STATE_CONTINUE;
+		m_next = TheGameLogic->getFrame() + delay();
+		if ( !dock->isDockOpen() || !dock->action( getMachineOwner(), nullptr ) )
+			return STATE_SUCCESS;
+		return STATE_CONTINUE;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( getDef().param == 1 )
+			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", FALSE );
+	}
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferUnsignedInt( &m_next );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	UnsignedInt delay()
+	{
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+		Object *goal = getMachineGoalObject();
+		return truck && goal ? truck->getActionDelayForDock( goal ) : 0;
+	}
+	UnsignedInt m_next;
+};
+RA3DockActionState::~RA3DockActionState() { }
+
+/// (F11) 800A80's 2014 UnitAIKillMinerState (enter 7EDCF0, fminer.c 2632-2663, E1: the refinery's +828 module's virtual
+/// +100(0) and, with a result, an event for the miner, 79EA50; update 7EF2A0: success). Not reached here (7FDFD0 is
+/// never true, a stand-in): success
+class RA3KillMinerState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3KillMinerState, "RA3KillMinerState" )
+public:
+	RA3KillMinerState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return STATE_SUCCESS; }
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3KillMinerState::~RA3KillMinerState() { }
+
+State *makeLocateNode( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3LocateNodeState)( machine, def ); }
+State *makeLocateRefinery( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3LocateRefineryState)( machine, def ); }
+State *makeOreDock( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3OreDockState)( machine, def ); }
+State *makeDockCanGoDirect( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DockCanGoDirectState)( machine, def ); }
+State *makeGetBestBone( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3GetBestBoneState)( machine, def ); }
+State *makeDockMoveToGoal( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DockMoveToGoalState)( machine, def ); }
+State *makeUpdateNode( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UpdateNodeState)( machine, def ); }
+State *makeSetDestinationBone( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3SetDestinationBoneState)( machine, def ); }
+State *makeDockAction( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DockActionState)( machine, def ); }
+State *makeKillMiner( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3KillMinerState)( machine, def ); }
+
+/// 801070's moves to the line and to the enter bone (2011, 2002: C5756C): 7F2460 -> 2010, 7FDF80 -> 9999
+const SageFsm::CondDef NODE_LINE_CONDS[] =
+{
+	{ &bestBoneChanged, 2010, 0, "best bone changed" },
+	{ &goalBlocked, (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "goal blocked" },
+};
+/// 800A80's (2004, 2007: C574D8): 7F2460 -> 2003, 7FDF80 -> 9999
+const SageFsm::CondDef REFINERY_LINE_CONDS[] =
+{
+	{ &bestBoneChanged, 2003, 0, "best bone changed" },
+	{ &goalBlocked, (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "goal blocked" },
+};
+/// 800A80's 2001 (C574B8): 7FDFD0 -> 2014
+const SageFsm::CondDef DELIVER_CONDS[] = { { &refineryTakesMiner, 2014, 0, "refinery takes the miner" } };
+
+/// 801070 DockWithNodeStateMachine (state_defs_r20.tsv, the original's order: 2001 the default; the bones of 2000 / 2004
+/// / 2007 their constructor's 0 / 1 / 2, in param)
+const SageFsm::StateDef DOCK_WITH_NODE_ROWS[] =
+{
+	{ 2001, "UnitAIDockCanGoDirect",         &makeDockCanGoDirect,    0, 2004, 2010, nullptr, 0, nullptr, 0 },
+	{ 2010, "UnitAIGetBestBoneState",        &makeGetBestBone,        0, 2000, 2011, nullptr, 0, nullptr, 0 },
+	{ 2011, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, 2012, EXIT_MACHINE_WITH_FAILURE, NODE_LINE_CONDS, 2, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2012, "UnitAIUpdateNodeState",         &makeUpdateNode,         0, 2010, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2000, "UnitAISetDestinationBoneState", &makeSetDestinationBone, BONE_ENTER, 2002, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2002, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, 2003, EXIT_MACHINE_WITH_FAILURE, NODE_LINE_CONDS, 2, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2003, "UnitAIUpdateNodeState",         &makeUpdateNode,         0, 2004, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2004, "UnitAISetDestinationBoneState", &makeSetDestinationBone, BONE_DOCK, 2005, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2005, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, 2006, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2006, "UnitAIUpdateNodeState",         &makeUpdateNode,         0, 2009, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2009, "UnitAIWaitForDeliveryState",    &makeDockAction,         0, 2007, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2007, "UnitAISetDestinationBoneState", &makeSetDestinationBone, BONE_EXIT, 2008, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2008, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+};
+const SageFsm::MachineDef DOCK_WITH_NODE_MACHINE =
+{
+	"DockWithNodeStateMachine", 0x801070, DOCK_WITH_NODE_ROWS, (UnsignedShort)( sizeof(DOCK_WITH_NODE_ROWS) / sizeof(DOCK_WITH_NODE_ROWS[0]) )
+};
+
+/// 800A80 DeliverOreStateMachine (state_defs_r20.tsv, the original's order: 2002 the default; the bones of 2006 / 2009
+/// / 2012 their constructor's 0 / 1 / 2)
+const SageFsm::StateDef DELIVER_ORE_ROWS[] =
+{
+	{ 2002, "UnitAIDockCanGoDirect",         &makeDockCanGoDirect,    0, 2009, 2003, nullptr, 0, nullptr, 0 },
+	{ 2003, "UnitAIGetBestBoneState",        &makeGetBestBone,        0, 2006, 2004, nullptr, 0, nullptr, 0 },
+	{ 2004, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, 2005, EXIT_MACHINE_WITH_FAILURE, REFINERY_LINE_CONDS, 2, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2005, "UnitAIUpdateNodeState",         &makeUpdateNode,         0, 2003, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2006, "UnitAISetDestinationBoneState", &makeSetDestinationBone, BONE_ENTER, 2007, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2007, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, 2008, EXIT_MACHINE_WITH_FAILURE, REFINERY_LINE_CONDS, 2, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2008, "UnitAIUpdateNodeState",         &makeUpdateNode,         0, 2009, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2009, "UnitAISetDestinationBoneState", &makeSetDestinationBone, BONE_DOCK, 2010, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2010, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, 2011, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2011, "UnitAIUpdateNodeState",         &makeUpdateNode,         0, 2001, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2001, "UnitAIDeliverToRefineryState",  &makeDockAction,         1, 2012, EXIT_MACHINE_WITH_FAILURE, DELIVER_CONDS, 1, nullptr, 0 },
+	{ 2012, "UnitAISetDestinationBoneState", &makeSetDestinationBone, BONE_EXIT, 2013, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 2013, "UnitAIMoveToGoalState",         &makeDockMoveToGoal,     0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 2014, "UnitAIKillMinerState",          &makeKillMiner,          0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef DELIVER_ORE_MACHINE =
+{
+	"DeliverOreStateMachine", 0x800A80, DELIVER_ORE_ROWS, (UnsignedShort)( sizeof(DELIVER_ORE_ROWS) / sizeof(DELIVER_ORE_ROWS[0]) )
+};
+
+/// 80FD40's 2000 / 2001 / 14 (C5940C): 7ED9D0 -> 0
+const SageFsm::CondDef MINER_CONDS[] = { { &minerBlocked, 0, 0, "miner blocked" } };
+/// 80FD40's 105 (C593DC / C593EC): 7ED9D0 -> 0, 7FDF80 -> 2002
+const SageFsm::CondDef DOCK_WITH_NODE_ROOT_CONDS[] =
+{
+	{ &minerBlocked, 0, 0, "miner blocked" },
+	{ &goalBlocked, 2002, 0, "goal blocked" },
+};
+
+/// (stand-in) 2002 / 2003's count (7EF3B0 copies the constructor's +32; 80FD40's builder is not in round 20's export):
+/// a second
+const Int MINER_WAIT_FRAMES = 30;
+
+/// (F11) the miner loop's root rows (80FD40 / 810170, root_callbacks.tsv rows 128-133 / their 810170 copies: success,
+/// failure, conditions; 2000 the default state). 2002's and 2003's failure (ebx) and 105's is 0. param: none (-1:
+/// no Generals state to stand in when GGC_FSM_ONLY leaves a row out; 2002 / 2003: the count; 14: AI_DOCK's)
+const SageFsm::StateDef ORE_MINER_ROWS[] =
+{
+	{ 2000, "UnitAILocateNodeState",     &makeLocateNode,     -1, 105, 2002, MINER_CONDS, 1, nullptr, 0 },
+	{ 2002, "UnitAITimedIdleState",      &makeTimedIdle,      MINER_WAIT_FRAMES, 2000, 0, nullptr, 0, nullptr, 0 },
+	{ 105,  "UnitAIDockWithNodeState",   &makeOreDock,        -1, 2001, 0, DOCK_WITH_NODE_ROOT_CONDS, 2, &DOCK_WITH_NODE_MACHINE, 0 },
+	{ 2001, "UnitAILocateRefineryState", &makeLocateRefinery, -1, 14, 2003, MINER_CONDS, 1, nullptr, 0 },
+	{ 2003, "UnitAITimedIdleState",      &makeTimedIdle,      MINER_WAIT_FRAMES, 2001, 0, nullptr, 0, nullptr, 0 },
+};
+/// 14 UnitAIDeliverOreState: in MINER_ROOT's place of 14 (RA3States::DOCK: the neutral AIDockState of Generals' AI_DOCK)
+const SageFsm::StateDef DELIVER_ORE_ROW =
+	{ 14, "UnitAIDeliverOreState", &makeOreDock, (Int)AI_DOCK, 2000, 2003, MINER_CONDS, 1, &DELIVER_ORE_MACHINE, 0 };
+
 /// (7F23C0) the object's stance is this one (AIUpdateInterface::RA3Stance: the argument). (F1) Only once that stance's
 /// idle root is a native state of the machine (F5); until then Idle stays (see RA3UnitIdleState). The rows with it are
 /// root rows: the machine is a SageMachine
@@ -1714,7 +2257,7 @@ const SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_C
 
 /// (F2 part 2) the miners' modes 9 / 10 (OreMinerStateMachine 80FD40, OreMinerOffensiveStateMachine 810170): their 1 is
 /// UnitAIMoveToGoalState with 803CB0 too (their 7 goes to 999997, 9's 33 is a MoveToGoal: not the same rows, neutral).
-/// No effect yet: the miners' AI is not built from this table (SITE_SUPPLY_TRUCK, F11)
+/// (F11) the miners' modes take these rows with the loop's (s_oreMinerRoot, buildOreMinerRoot)
 SageFsm::StateDef s_minerRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
 const SageFsm::MachineDef MINER_ROOT = { "RA3MinerRoot", 0, s_minerRootRows, ROOT_COUNT };
 
@@ -1730,6 +2273,25 @@ void buildUnitRoot()
 	}
 }
 
+/// (F11) modes 9 / 10's root: the miner loop's rows first (2000 the default state, 80FD40's first row), then
+/// MINER_ROOT's with 14 the native DeliverOre. GGC_RA3_MINER_OLD=1: MINER_ROOT's rows as they are (and unused: no
+/// SageMachine at SITE_SUPPLY_TRUCK then); GGC_FSM_ONLY without 2000 (read by SageFsm::startGame, before the table is
+/// registered): MINER_ROOT's rows too, so the miners are neutral (Generals' states, the brain) as F0's
+SageFsm::StateDef s_oreMinerRows[ sizeof(ORE_MINER_ROWS) / sizeof(ORE_MINER_ROWS[0]) + sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
+SageFsm::MachineDef s_oreMinerRoot = { "RA3MinerRoot", 0, s_oreMinerRows, 0 };
+
+void buildOreMinerRoot()
+{
+	const Bool loop = !minerOld() && SageFsm::onlyNative( ORE_MINER_ROWS[0].id );
+	UnsignedShort n = 0;
+	if ( loop )
+		for ( const SageFsm::StateDef &row : ORE_MINER_ROWS )
+			s_oreMinerRows[n++] = row;
+	for ( UnsignedShort i = 0; i < MINER_ROOT.count; ++i )
+		s_oreMinerRows[n++] = loop && MINER_ROOT.rows[i].id == DELIVER_ORE_ROW.id ? DELIVER_ORE_ROW : MINER_ROOT.rows[i];
+	s_oreMinerRoot.count = n;
+}
+
 const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
@@ -1738,10 +2300,10 @@ const SageFsm::GameTable s_ra3Table =
 	{
 		// (F2 part 2) 3 HordeAIStateMachine is built over 7's 810BD0 (80F5F0): the same move rows
 		&ROOT, &ROOT, &ROOT, &UNIT_ROOT, &ROOT, &ROOT, &ROOT, &UNIT_ROOT,
-		&ROOT, &MINER_ROOT, &MINER_ROOT, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
+		&ROOT, &s_oreMinerRoot, &s_oreMinerRoot, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
 	},
 	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
-	1u << SageFsm::SITE_UNIT,						// (jets: F10; miners: F11)
+	( 1u << SageFsm::SITE_UNIT ) | ( minerOld() ? 0u : 1u << SageFsm::SITE_SUPPLY_TRUCK ),	// (jets: F10; F11: the miners)
 	&fromGenerals,
 	&toGenerals,
 	// each stance's idle root (AIUpdateInterface::RA3Stance's order: GUARD, AGGRESSIVE, HOLD_POSITION, HOLD_FIRE)
@@ -1800,5 +2362,6 @@ void SageFsm::registerRA3Tables()
 {
 	checkNeutral();
 	buildUnitRoot();
+	buildOreMinerRoot();	// (F11)
 	registerGame( &s_ra3Table );
 }

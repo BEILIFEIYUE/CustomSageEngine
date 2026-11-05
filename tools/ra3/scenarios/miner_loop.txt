@@ -1,0 +1,63 @@
+# Rules 4, F11: the ore miners' loop native (IDA round 20 C 20.10: modes 9 / 10, 80FD40 / 810170): 2000 LocateNode ->
+# 105 DockWithNode (801070: the line, the enter, dock and exit bones, the load) -> 2001 LocateRefinery -> 14 DeliverOre
+# (800A80: the same at the refinery, the unload) -> 2000. Ours: the ore mine and the refinery are the engine's supply
+# warehouse and centre docks (R6.1), the miner's AI a SageMachine (GGC_FSM_LOG=1: 9:2000, 9:105>2010, 9:105>2009 ...).
+# mining.txt's setup (R6.1) with a second Soviet miner at the same mine (the line: one waits while the other loads), a
+# stop (the miner stays idle after: mode 9's idle state has no way back, as the original's) and the Japanese miner's
+# gun (its status validation, 7ED9D0 -> 0; back to work when the gun is put away, as R6.1).
+# Expectations: the amounts are mining.txt's (R6.1: 250 a load, the money per unload); the frames are looser, as rules
+# 4's own trip times were not known before its first run (F11's first run, 2026-11-05, ours: money 500 / enemy 250
+# at 700, 1750 at 1800; the west mine 117 at 900; 24 / 0). Native only: GGC_RA3_MINER_OLD=1 (the miners as before)
+# and GGC_RULES_ON=physics (no fsm) give 17 / 7: the brain's miners not yet at work at 30, two loads at the
+# west mine by 900 (not three), the stopped m2 goes on working (the loop's 0 has no way back; the brain's has).
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: find ne OreNode at 1662 1456
+0: find nj OreNode at 5756 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+0: spawn jr enemy JapanRefinery at 5640 1720 facing 270 nosolid
+0: money 0
+0: money 0 enemy
+0: expect nw ore = 120
+# the free miners, and a second Soviet one for the same mine
+30: find m1 SovietMiner near rf 0 0
+30: find m2 AlliedMiner near ar 0 0
+30: find m3 JapanMiner near jr 0 0
+30: spawn m4 me SovietMiner near rf 80 0
+30: expect m1 mining
+30: expect m2 mining
+30: expect m3 mining
+every 60: report m1 m2 m3 m4
+60: expect m4 mining
+60: expect m1 moving
+# the first loads (mining.txt, R6.1: m1 loaded at 300, m2 at 400): each mine a trip less
+450: expect ne ore < 120
+450: expect nj ore < 120
+450: expect m2 mining
+# the first unloads (mining.txt, R6.1: 250 each by 500)
+700: expect money >= 500
+700: expect money enemy >= 250
+# two Soviet miners at the west mine: both have loaded once by now (one waited in the line)
+900: expect nw ore <= 117
+900: expect m1 mining
+900: expect m4 mining
+# the Japanese miner gets its gun out: it stops (0); puts it away: back to work (mining.txt's times)
+880: expect m3 mining
+900: m3 ability RA3_SpecialPower_ToggleDeployWeapon
+960: expect m3 notmining
+1100: expect m3 notmining
+1150: m3 ability RA3_SpecialPower_ToggleDeployWeapon
+1260: expect m3 mining
+# the Allied miner stopped by the player: it stays idle
+1000: m2 stop
+1030: expect m2 notmining
+1300: expect m2 notmining
+1600: expect m2 notmining
+# the Soviet miners go on
+1600: expect m1 mining
+1600: expect m4 mining
+1800: expect money >= 1000
+1850: quit
