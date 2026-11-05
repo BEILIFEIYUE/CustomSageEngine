@@ -127,6 +127,19 @@
 
 ---
 
+## 2026-11-05
+
+### 工具 · 全套检查并行跑：`tools/ra3/runpar.sh` 和模板 `build/claude-jobs/pf/fullpar.sh`
+- **做什么**：全套检查（将军 5 个回放、红警 3 的 8 个录像、规则 2 / 3 / 4 的场景集，共 503 次无画面运行）原来一个接一个跑，一次要 93 分钟，是最慢的一环。`runpar.sh` 读运行行（每行启动一次 `"$EXE"`，自己写 .out / .err / .exit，和以前任务文件里的写法一样），用 N 个工人同时跑（默认 `NUMBER_OF_PROCESSORS / 2`，最多 6；开发机 16 个逻辑核，N = 6），全部跑完后每个集打印一行小结（运行数、各退出码的个数、用时、最长的一个），最后一行总计。按上次的用时先跑长的（`build/q/runpar/durations.tsv`）。`-s`：照原样一个接一个跑（对照用）。
+- **并行时互不干扰**（逐项查过：工作目录 RA3Base、exe 目录、红警 3 目录、TEMP、AppData、注册表）：
+  1. 实例互斥量：不带 `-multiInstance` 的第二个游戏进程一启动就退出（`ClientInstance.cpp`），所以 runpar 在每行第一个 `"$EXE"` 后面加 `-multiInstance`（`-replay` 本来就是多实例，不加）。
+  2. 用户数据目录（文档\Command and Conquer Generals Zero Hour Data，没有变量能按进程改）：第 2 个以后的实例读写 `Options_InstanceNN.ini`、`Skirmish_InstanceNN.ini`、`SkirmishStats_InstanceNN.ini`、`Replays\00000000_InstanceNN.rep`。开发机上原有的 `Options_Instance02–12.ini` 是局域网测试留下的（47 字节，和 `Options.ini` 不同），所以跑的时候把 `Options.ini`、`Skirmish.ini` 复制成 02–16 号，不管拿到几号读到的设置都一样；原有的先改名 `*.runpar_bak`，跑完（中断也一样）放回。`MapPreviews\*.tga` 各次写的一样，没人读。
+  3. 每个工人自己的 TEMP / TMP（游戏在 TEMP 里留两个 .tmp）。
+  4. 时间上限：6 个一起跑时每次慢 1.7 倍左右（最长的约 2 倍），battle5k（单独 80 秒）和将军回放 6v6m2 第一次并行时碰到 150 / 200 秒的上限被截断。所以并行时每行的 `timeout [-k K] T` 变成 T × `RUNPAR_TIMEOUT_SCALE`（默认 2.5；1 = 照写的）。
+- **模板**：`bash build/claude-jobs/pf/fullpar.sh <前缀>`（照 f2cx.sh 转来）：编译、单元测试、状态机表检查照旧一个接一个；第一池是回放和不带开关的集（g2 g3 a b p t11 o pl），第二池是带三个 F2c `_OLD` 开关的集。输出的文件和以前一样，只是都在前缀下面：`build/scenarios/<前缀><集>`、`build/q/<前缀>/`（单元测试、红警 3 录像、各集的运行行 `sets/*.txt`）、`build/crccheck/<前缀>/`（将军回放）。`FULLPAR_SERIAL=1` 一个接一个，`FULLPAR_JOBS=N` 定工人数，`FULLPAR_NOBUILD=1` 不编译。以后改检查内容就改模板里的运行行（`@P@` 代表前缀）。
+- **确定性测试**（HEAD e0257ae1b，同一个编译）：一个接一个（pts）对并行（ptp，N = 6）：503 次运行逐个比 CRC 行、期望行、退出码。时间上限放大之前只有被截断的 3 个不同（battle5k 两个集各一次、6v6m2）；其余 500 次全同，场景的 .out 逐字节相同，回放只差"Elapsed Time"一行。放大 2.5 倍后把回放和 g2、g3 重跑（pt2）：269 次运行（13 个回放和 g2、g3）和 pts 全同（CRC 行、期望行、退出码；场景的 .out 逐字节相同，回放只差"Elapsed Time"），battle5k 这次用了 146 / 159 秒（放大前在 150 秒被截断）。`orders`（每个集都 124，跑满上限）和 `planning`（139）两种方式都一样，是原来就有的。
+- **速度**：一个接一个 5584 秒（93 分钟），并行 1426 秒（24 分钟），快 3.9 倍。放大时间上限以后 `orders`（每个集都跑满上限）一次要 375 秒，全套估计 25–28 分钟。
+
 ## 2026-11-04
 
 ### 规则 4 · F2 第三部分：状态机表 70 台；87 转到朝向、37 转到路径照原版；没定义的状态号照原版；场景的"带朝向移动"
