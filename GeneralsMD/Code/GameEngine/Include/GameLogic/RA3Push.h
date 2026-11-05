@@ -192,9 +192,14 @@ struct RA3PushState
 		unsigned int id;
 		unsigned int until;
 		bool flagged;	///< 76F200 spliced a detour round it (the byte 6F04D0 tests); the stand-in's entries are not
+		float x, y;		///< (M3 commit C) 76F100 (headon.c 3628-3660, E1): where the other was (the entry's +0 / +4); 7560C0
+						///< drops the entry once the other is more than 1.0 from it (aiupd.c 583-587, E1)
 	};
 	std::vector<Ignore> ignore;		///< AI+1140 (AI+0x474, 76F100): after a detour, the other for 2 seconds (7B78D0 drops collisions with it)
 	unsigned int stalledOn = 0;		///< (ours, a stand-in) the unit a pause after a failed detour is against: ignored 2 s when it ends
+	unsigned int queryExcept = 0;	///< (M3 commit C) AI+0x180 (384): the unit 69D240's query does not count (6F0360 -> 690680,
+									///< headon.c 4056, E1); 786210 classes 5 / 6 name the other round the ahead check and 76F200
+									///< (70CA90). 0: none (the original then takes AI+0x184: not mapped). Not saved (set and put back in one call)
 
 	bool ignoring(unsigned int id, unsigned int now) const
 	{
@@ -211,7 +216,7 @@ struct RA3PushState
 				return true;
 		return false;
 	}
-	void addIgnore(unsigned int id, unsigned int until, unsigned int now, bool flagged)
+	void addIgnore(unsigned int id, unsigned int until, unsigned int now, bool flagged, float x = 0.0f, float y = 0.0f)
 	{
 		for (size_t i = 0; i < ignore.size();)
 		{
@@ -220,7 +225,7 @@ struct RA3PushState
 			else
 				++i;
 		}
-		Ignore e = { id, until, flagged };
+		Ignore e = { id, until, flagged, x, y };
 		ignore.push_back(e);
 	}
 };

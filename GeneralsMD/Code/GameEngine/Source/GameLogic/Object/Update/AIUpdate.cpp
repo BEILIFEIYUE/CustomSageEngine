@@ -1304,12 +1304,53 @@ UpdateSleepTime AIUpdateInterface::update()
 	if (turretsFirst && turretsMayAct())
 		updateTurrets();
 
+	// OpenCNC (rules 4, M3 commit C; IDA round 19 A correction 6, E1: aiupd.c 391-392) 7D9F10 clears AI+0x1A9 and culls
+	// the ignore table (7560C0) first, before the order queue (419), the stored command (421-440) and the machine (443):
+	// RA3Push::aiUpdateBefore; the countdowns after the move (RA3Push::aiUpdateAfter, after doLocomotor below).
+	// GGC_RA3_AIUPD_ORDER_OLD=1: all of it just before the machine, as before
+	const Bool ra3PushOn = RA3Push::active(getObject());
+	const Bool ra3PushOrderOld = RA3Push::aiUpdateOrderOld();
+	if (ra3PushOn && !ra3PushOrderOld)
+		RA3Push::aiUpdateBefore(getObject());
+
 	// OpenCNC (S3-1): Red Alert 3's order chain: a head order done gives way to the next, before and after the machine
 	// (GameLogic/RA3OrderChain.h)
 	RA3OrderChain::beforeAIUpdate(getObject(), this);
 
-	// OpenCNC (IDA round 13, 13.5): the pending command: the stored one given back by an ability done
-	if (m_ra3RestorePending)
+	// OpenCNC (IDA round 13, 13.5): the pending command: the stored one given back by an ability done.
+	// (rules 4, M3 commit C; IDA round 19 A, E1: 7D9F10 aiupd.c 421-440, 6D3AD0 aiupd.c 996-1016) With the push part on it
+	// is given back only when the unit has no path (AI+336: its mover's), or no locomotor goal (AI+548: m_locomotorGoalType
+	// NONE), or the node after its path's cursor (the cursor's own at the end) is an ordinary one (+32 0x7FFFFFFF:
+	// RA3_NODE_NORMAL), and it has neither status 77 IGNORE_AI_COMMAND nor 93 IS_LEAVING_FACTORY (Object+136 0x2000 /
+	// 0x20000000); else it waits, looked at again each AI update (kept awake). Not mapped: Object+620's 0x100 (which of
+	// ours is not known: taken as clear), the status 111 held round the command (74AD30 / 74AD80), AI+1188 = -1 and
+	// AI+1284 = 0 after it. Rules 2 and 3, and GGC_RA3_STORED_GATE_OLD=1: at the next AI update whatever (68137d814)
+	auto ra3StoredWaits = [this]() -> Bool
+	{
+		static const Bool gateOld = getenv("GGC_RA3_STORED_GATE_OLD") && getenv("GGC_RA3_STORED_GATE_OLD")[0] == '1';
+		Object *me = getObject();
+		if (gateOld || !RA3Push::active(me))
+			return FALSE;
+		static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+		if ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(me, ignoreAI)) || (leaving >= 0 && RA3WeaponStatuses::isOn(me, leaving)))
+			return TRUE;
+		if (m_ra3Mover == nullptr || m_locomotorGoalType == NONE)
+			return FALSE;
+		const RA3MoverPath &p = m_ra3Mover->getPath();
+		if (p.head() < 0 || p.cursor() < 0)
+			return FALSE;
+		const Int next = p.node(p.cursor()).next;
+		return p.node(next >= 0 ? next : p.cursor()).special != RA3_NODE_NORMAL;
+	};
+	if (m_ra3RestorePending && m_ra3HasStored && !getObject()->isEffectivelyDead() && ra3StoredWaits())
+	{
+		subMachineSleep = UPDATE_SLEEP_NONE;
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: given back later (status 77 / 93, or on a special path node)\n",
+				TheGameLogic->getFrame(), (unsigned)getObject()->getID());
+	}
+	else if (m_ra3RestorePending)
 	{
 		m_ra3RestorePending = FALSE;
 		if (m_ra3HasStored && !getObject()->isEffectivelyDead())
@@ -1341,10 +1382,14 @@ UpdateSleepTime AIUpdateInterface::update()
 	}
 
 	// OpenCNC (rules 4, M3) 7D9F10: AI+0x1A9 cleared, Red Alert 3's pause (73B040) and cap (AI+0x1A8) counted down before
-	// the machine (RA3Push::aiUpdate); 76F200's status 201 (a
-	// path made again: RA3PushState::rebuildPath) lasts to this machine update (the move states take it)
-	if (RA3Push::active(getObject()))
-		RA3Push::aiUpdate(getObject());
+	// the machine with GGC_RA3_AIUPD_ORDER_OLD=1 (M3 commit C: else the first part above, the countdowns after the move);
+	// 76F200's status 201 (a path made again: RA3PushState::rebuildPath) lasts to this machine update (the move states
+	// take it; the original clears it after the countdowns, aiupd.c 492-495: nothing in between reads it)
+	if (ra3PushOn && ra3PushOrderOld)
+	{
+		RA3Push::aiUpdateBefore(getObject());
+		RA3Push::aiUpdateAfter(getObject());
+	}
 	StateReturnType stRet = ra3Aloft ? STATE_CONTINUE : getStateMachine()->updateStateMachine();
 	m_ra3Push.rebuildPath = FALSE;
 
@@ -1486,6 +1531,11 @@ UpdateSleepTime AIUpdateInterface::update()
 	UpdateSleepTime tmp = ra3Aloft ? UPDATE_SLEEP_NONE : doLocomotor();
 	if (tmp < subMachineSleep)
 		subMachineSleep = tmp;
+
+	// OpenCNC (rules 4, M3 commit C; IDA round 19 A correction 6, E1: aiupd.c 466-491, after 7215B0, the move) the pause
+	// and the cap behind another counted down after the machine and the move: a pause of n frames holds n (before: n - 1)
+	if (ra3PushOn && !ra3PushOrderOld)
+		RA3Push::aiUpdateAfter(getObject());
 
 	// OpenCNC (Red Alert 3): under the sea's surface or not, for the weapons that need one or the other (a submarine:
 	// its torpedoes once it is up). Its height above the sea: Object::calculateHeightAboveTerrain. (R11.2 (6)) not
@@ -6294,8 +6344,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// 17.1.1.6), so no CRC changes
 	// 7 = 6 and Red Alert 3's response state (M3 item 2: RA3PushState), the same way
 	// 8 = 7 and the ignore entries' flags (6F04D0) and RA3PushState::stalledOn (M3, the stand-in), the same way
+	// 9 = 8 and the ignore entries' X, Y (76F100: where the other was; 7560C0 culls by it: M3 commit C), the same way
 	if (xfer->getXferMode() != XFER_CRC)
-		currentVersion = 8;
+		currentVersion = 9;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6610,6 +6661,24 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		}
 		if (xfer->getXferMode() == XFER_LOAD)
 			st.stalledOn = stalled;
+	}
+	if (version >= 9)
+	{
+		RA3PushState &st = m_ra3Push;
+		UnsignedInt n = (UnsignedInt)st.ignore.size();
+		xfer->xferUnsignedInt(&n);
+		for (UnsignedInt i = 0; i < n; ++i)
+		{
+			Real x = i < st.ignore.size() ? st.ignore[i].x : 0.0f;
+			Real y = i < st.ignore.size() ? st.ignore[i].y : 0.0f;
+			xfer->xferReal(&x);
+			xfer->xferReal(&y);
+			if (xfer->getXferMode() == XFER_LOAD && i < st.ignore.size())
+			{
+				st.ignore[i].x = x;
+				st.ignore[i].y = y;
+			}
+		}
 	}
 
 

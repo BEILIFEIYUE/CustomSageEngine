@@ -43,6 +43,13 @@
 namespace
 {
 
+/// (M3 commit C) a test switch: GGC_RA3_..._OLD=1 (each caller keeps it in a static: read once)
+Bool envOn( const char *name )
+{
+	const char *v = getenv( name );
+	return v != nullptr && v[0] == '1';
+}
+
 /// 6FD230: the angle (radians, -pi..pi) from obj's facing to the point (XY; 0 when it is at the point)
 Real angleTo( const Object *obj, const Coord3D &p )
 {
@@ -140,6 +147,11 @@ void pause( Object *obj, Int frames )
 	st.pausing = TRUE;
 	st.pauseFrames = frames;
 	st.blockedMark = TRUE;
+	// (M3 commit C; round 19 A correction 4: 73B040, headon.c 2210-2214, E1) and AI+0x190 1 when it is 0: the others see
+	// it blocked at once (786210's v24, 6FB3D0). GGC_RA3_BLOCKMARK_OLD=1: the mark only (the count from its next step)
+	static const Bool markOld = envOn( "GGC_RA3_BLOCKMARK_OLD" );
+	if (!markOld && st.blockCount == 0)
+		st.blockCount = 1;
 }
 
 /// 73B0A0's mark (blocked this frame)
@@ -184,7 +196,8 @@ Int react( Object *obj, Object *other, Int r )
 /// engine can: obj's footprint at p (the grid's cells of its width, laid as Pathfinder::updatePos lays a unit's) holds
 /// no other unit (a cell's posUnit: units in the air are not on the grid). skipIgnored: the units of obj's ignore table
 /// (AI+1140) do not count (the pause's early end and the cap's release; not in 76F200: round 18, E1). Before: no other
-/// ground unit's circle over obj's circle at p
+/// ground unit's circle over obj's circle at p. (M3 commit C) Nor the unit AI+0x180 names (RA3PushState::queryExcept: 6F0360,
+/// 690680's two `id != a8`, headon.c 4056; round 19 A correction 1, E1); its fallback AI+0x184 is not mapped
 Bool pointFree( const Object *obj, const Coord3D &p, Bool skipIgnored = FALSE )
 {
 	Pathfinder *pf = TheAI->pathfinder();
@@ -213,7 +226,8 @@ Bool pointFree( const Object *obj, const Coord3D &p, Bool skipIgnored = FALSE )
 			if (cell == nullptr)
 				return FALSE;
 			const ObjectID u = cell->getPosUnit();
-			if (u != INVALID_ID && u != obj->getID() && !(skipIgnored && st.ignoring( (unsigned int)u, now )))
+			if (u != INVALID_ID && u != obj->getID() && !(skipIgnored && st.ignoring( (unsigned int)u, now )) &&
+				!(st.queryExcept != 0 && (unsigned int)u == st.queryExcept))
 				return FALSE;
 		}
 	}
@@ -427,14 +441,16 @@ Int repath( Object *obj, Object *other )
 		// Ours, a stand-in (E3, test12 H; mechanism unknown, round 19): two Hammers in a one-tank gap stand once, 13
 		// frames, then drive through each other. With 0x1A9 cleared each AI update (round 18) the code as read would have
 		// them wait again every 15 frames (contact vs blocked, 18.1.12, still open). So when this pause ends the other is
-		// ignored 2 s, as by the ignore table (not flagged). GGC_RA3_STALL_IGNORE_OFF=1: not
+		// ignored 2 s, as by the ignore table (not flagged). GGC_RA3_STALL_IGNORE_OFF=1: not. (M3 commit C: round 19 A,
+		// 19.2.2: the code has no such rule; what keeps the original from pausing again is round 20's question 1. Kept,
+		// a labelled stand-in: t12_head run without it after commit C decides whether it stays on by default, DEVLOG)
 		static const Bool stallOff = getenv("GGC_RA3_STALL_IGNORE_OFF") && getenv("GGC_RA3_STALL_IGNORE_OFF")[0] == '1';
 		if (!stallOff)
 			st.stalledOn = (unsigned int)other->getID();
 		return 2;
 	}
 	ai->ra3SetDetourPath( way );
-	st.addIgnore( (unsigned int)other->getID(), now + 2 * kFrames, now, TRUE );
+	st.addIgnore( (unsigned int)other->getID(), now + 2 * kFrames, now, TRUE, other->getPosition()->x, other->getPosition()->y );
 	st.blockCount = 0;
 	st.blockedMark = FALSE;
 	return 4;
@@ -511,6 +527,75 @@ void follow( Object *obj, Object *other, Int cls )
 	ai->getRA3PushState().capReason = 2;
 	if (logsPair( obj, other ))
 		say( obj, other, cls, "cap", RA3PushMath::speedCap( cap ) );
+}
+
+/// (M3 commit C) 694AA0 (headon.c 3769-3816, E1; the mapping ours): x stands on y's goal. The original: x's pathfinding
+/// record (Object+268: +4 / +8 its cell, -666666 none) set, x within (its cells + 2) x 20 of y's goal point (6DD2D0),
+/// then its footprint walked at its cell (by its 20-cells, its angle +12 and layer +16; 693000) with a visitor (68C060,
+/// not read) taken as "this is y's goal cell". Ours: y's goal cell (AIUpdateInterface::getPathfindGoalCell, as
+/// Pathfinder::updateGoal sets it) inside x's footprint at its cell (getCurPathfindCell, the grid's radius, as
+/// Pathfinder::updatePos lays it); the distance test holds then already (not done)
+Bool onGoalOf( const Object *x, const Object *y )
+{
+	const AIUpdateInterface *ax = x->getAI(), *ay = y->getAI();
+	if (ax == nullptr || ay == nullptr)
+		return FALSE;
+	const ICoord2D c = *ax->getCurPathfindCell(), g = *ay->getPathfindGoalCell();
+	if (c.x < 0 || c.y < 0 || g.x < 0 || g.y < 0)
+		return FALSE;
+	Int radius = 0;
+	Bool center = FALSE;
+	TheAI->pathfinder()->radiusAndCenterOf( x, radius, center );
+	const Int above = center ? radius + 1 : radius;
+	return g.x >= c.x - radius && g.x < c.x + above && g.y >= c.y - radius && g.y < c.y + above;
+}
+
+/// (M3 commit C) 68C030 (headon.c 3818-3827, E1): x at its goal cell (its record's +32 / +36 the same as +4 / +8, set)
+Bool atGoalCell( const Object *x )
+{
+	const AIUpdateInterface *ax = x->getAI();
+	if (ax == nullptr)
+		return FALSE;
+	const ICoord2D *c = ax->getCurPathfindCell(), *g = ax->getPathfindGoalCell();
+	return c->x >= 0 && g->x >= 0 && c->x == g->x && c->y == g->y;
+}
+
+/// (M3 commit C) 786210's a6 / a7 (my priority, its: 796AA0, template +20 -> +300, +100 moving to a rally point; not
+/// known which field), compared first (rescue_786210.c 65, 98): a stand-in, the kinds Generals' hasHigherPathPriority
+/// put first, as before this commit (a dozer over the others, a vehicle over infantry), else equal. > 0: mine higher,
+/// < 0: its, 0: a tie (6EF7A0 decides). GGC_RA3_PRIO_KINDS_OFF=1: always a tie
+Int priorityOrder( const Object *me, const Object *other )
+{
+	static const Bool kindsOff = envOn( "GGC_RA3_PRIO_KINDS_OFF" );
+	if (kindsOff)
+		return 0;
+	const Bool d1 = me->isKindOf( KINDOF_DOZER ), d2 = other->isKindOf( KINDOF_DOZER );
+	if (d1 != d2)
+		return d1 ? 1 : -1;
+	if (me->isKindOf( KINDOF_VEHICLE ) && other->isKindOf( KINDOF_INFANTRY ))
+		return 1;
+	if (me->isKindOf( KINDOF_INFANTRY ) && other->isKindOf( KINDOF_VEHICLE ))
+		return -1;
+	return 0;
+}
+
+/** (M3 commit C) 6EF7A0 (this = other's AI, a2 = me; headon.c 2095-2168, E1; round 19 A correction 2): other beats me (I
+	give way: 786210 classes 2 and 6 when the priorities tie). In order: (1) both AI+0x144 set and not the same: the larger
+	wins (2116-2124). Not mapped (who writes it: round 20, question 2): taken as 0 on both, the step skipped. (2) one stands
+	on the other's goal and not the other way round (694AA0 both ways, 2125-2142): the one on the other's goal gives way.
+	(3) each "at its goal" (68C030, or 694AA0 on its own goal; 2143-2167): one at it and not the other: the one at it wins;
+	(4) else the larger ObjectID wins (test12 H, E3: 1026 against 1032, 1026 stops first). Reader A's summary leaves step 3
+	out; it is in the code. Before: Generals' hasHigherPathPriority (head-on: the smaller ID wins: the other way round) */
+Bool beatsMe( const Object *other, const Object *me )
+{
+	const Bool hisOnMine = onGoalOf( other, me ), mineOnHis = onGoalOf( me, other );
+	if (hisOnMine != mineOnHis)
+		return mineOnHis;
+	const Bool hisAt = atGoalCell( other ) || onGoalOf( other, other );
+	const Bool mineAt = atGoalCell( me ) || onGoalOf( me, me );
+	if (hisAt == mineAt)
+		return (UnsignedInt)other->getID() > (UnsignedInt)me->getID();
+	return hisAt;
 }
 
 }
@@ -644,7 +729,12 @@ Bool onCollide( Object *obj, Object *other )
 		return TRUE;
 	if (st.blockCount > 2 * kFrames + 1)
 	{
-		// (6D8E40 = 15: more than 2n + 1 blocked) it gives up: the counts cleared, no pause, no cap, AI+0x1A9 set
+		// (6D8E40 = 15: more than 2n + 1 blocked) it gives up: the counts cleared, no pause, no cap, AI+0x1A9 set; (M3
+		// commit C; round 19 A correction 4: rescue_786210.c 29, E1) the blocked mark AI+0x43A cleared first
+		// (GGC_RA3_BLOCKMARK_OLD=1: not)
+		static const Bool markOld = envOn( "GGC_RA3_BLOCKMARK_OLD" );
+		if (!markOld)
+			st.blockedMark = FALSE;
 		st.blockCount = 0;
 		st.pauseFrames = 0;
 		st.pausing = FALSE;
@@ -679,8 +769,11 @@ Bool onCollide( Object *obj, Object *other )
 		}
 	}
 	const Bool otherBlocked = aiOther->getRA3PushState().blockCount > 0;
-	// (the priorities: not known which field; taken as equal, 6EF7A0 (it beats me) as Generals' hasHigherPathPriority)
-	const Bool iYield = aiOther->hasHigherPathPriority( ai );
+	// (M3 commit C, round 19 A correction 2; rescue_786210.c 65 / 98, E1) I give way: my priority lower (priorityOrder:
+	// a stand-in), or a tie and 6EF7A0 (it beats me: beatsMe). GGC_RA3_TIEBREAK_OLD=1: Generals' hasHigherPathPriority
+	static const Bool tieOld = envOn( "GGC_RA3_TIEBREAK_OLD" );
+	const Int prio = tieOld ? 0 : priorityOrder( obj, other );
+	const Bool iYield = tieOld ? aiOther->hasHigherPathPriority( ai ) : (prio < 0 || (prio == 0 && beatsMe( other, obj )));
 	switch (cls)
 	{
 	case 1:	// it stands: unless my path ends within 10, a detour
@@ -728,8 +821,19 @@ Bool onCollide( Object *obj, Object *other )
 		}
 		// (else as 5)
 	case 5:	// beside me, toward me: if the way a footprint ahead is not clear, a detour
-		if (!pointFree( obj, aheadPoint( obj ) ))
-			detour( obj, other, cls, FALSE, FALSE );
+		{
+			// (M3 commit C; round 19 A correction 1, E1: rescue_786210.c 101-110, 70CA90 headon.c 2302-2323) AI+0x180 = the
+			// other round the check and 76F200 (its free point, its way round): pointFree does not count it there. (Our
+			// detourPath's legs still keep off its circle: the stand-in's way is round it.) The original puts back the old
+			// +0x180, or +0x184 when that was 0 (+0x184 not mapped: the old value back). GGC_RA3_AHEAD_EXCEPT_OLD=1: counted
+			static const Bool exceptOld = envOn( "GGC_RA3_AHEAD_EXCEPT_OLD" );
+			const unsigned int was = st.queryExcept;
+			if (!exceptOld)
+				st.queryExcept = (unsigned int)other->getID();
+			if (!pointFree( obj, aheadPoint( obj ) ))
+				detour( obj, other, cls, FALSE, FALSE );
+			st.queryExcept = was;
+		}
 		break;
 	default:	// 7-10: beside me going away, behind me: nothing
 		break;
@@ -749,7 +853,54 @@ Bool beforeStep( Object *obj, Bool *blocked )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** 7D9F10, Red Alert 3's AI update, its parts for the pushing (before the machine; round 17 fresh check and round 18,
+Bool aiUpdateOrderOld()
+{
+	static const Bool old = envOn( "GGC_RA3_AIUPD_ORDER_OLD" );
+	return old;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (M3 commit C; round 19 A corrections 3 and 6) 7D9F10's first part (aiupd.c 391-392, E1): 7D9F99 clears AI+0x1A9;
+	then 7560C0 (aiupd.c 511-600, E1) culls the ignore table (AI+1140): an entry goes when its ID is 0, its object is gone,
+	its count (2 x 15, one off each AI update) runs out, or its object is more than 1.0 from where 76F100 saw it (XY, the
+	squares' sum above 1: 583-587). The count as our frames: the update of frame until - 1 is its last (an AI asleep counts
+	no updates: not done). So "2 s" holds only for one standing still. The stand-in's entries (not flagged; 76F100 always
+	flags) only by time, as before. GGC_RA3_IGNORE_CULL_OLD=1: no cull (the entries end by time alone) */
+void aiUpdateBefore( Object *obj )
+{
+	RA3PushState &st = obj->getAI()->getRA3PushState();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	st.gaveUp = FALSE;
+	static const Bool cullOld = envOn( "GGC_RA3_IGNORE_CULL_OLD" );
+	if (cullOld)
+		return;
+	for (size_t i = 0; i < st.ignore.size();)
+	{
+		const RA3PushState::Ignore &e = st.ignore[i];
+		Bool drop = FALSE;
+		if (e.flagged)
+		{
+			const Object *o = e.id != 0 ? TheGameLogic->findObjectByID( (ObjectID)e.id ) : nullptr;
+			drop = o == nullptr || now + 1 >= e.until;
+			if (!drop)
+			{
+				const Real dy = o->getPosition()->y - e.y, dx = o->getPosition()->x - e.x;
+				drop = dy * dy + dx * dx > 1.0f;
+			}
+			if (drop && logs( obj ))
+				say( obj, o, -1, "ignore entry culled, id", (Real)e.id );
+		}
+		if (drop)
+			st.ignore.erase( st.ignore.begin() + i );
+		else
+			++i;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D9F10, Red Alert 3's AI update, its parts for the pushing after the machine and the move (M3 commit C, aiupd.c
+	466-491 after 7215B0, the move, whose sleep is taken with the machine's as Generals' doLocomotor's; before, with
+	AI+0x1A9's clearing before the machine; round 17 fresh check and round 18,
 	E1 / E2 machine code): 7D9F99 clears AI+0x1A9 (a detour tried this frame: 76F200 sets it again when it runs); then
 	7DA19C-7DA1DF the pause (73B040) counted down, a frame each, ended early once the point a footprint ahead on its path
 	is free (6EF670 aheadPoint, 69D240 pointFree, my ignore table's units not counted); then 7DA1E4-7DA240 the cap behind
@@ -757,11 +908,10 @@ Bool beforeStep( Object *obj, Bool *blocked )
 	+0xC0 bit 14, which skips that test, not mapped). test12 (E3): of two merging the straight one restarts once the other
 	is 55-60 away (D). Ours: when a pause after a failed detour (76F200's 2) ends, that unit is ignored for 2 s (stand-in,
 	see repath) */
-void aiUpdate( Object *obj )
+void aiUpdateAfter( Object *obj )
 {
 	RA3PushState &st = obj->getAI()->getRA3PushState();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	st.gaveUp = FALSE;
 	if (st.pausing)
 	{
 		if (st.pauseFrames > 0)

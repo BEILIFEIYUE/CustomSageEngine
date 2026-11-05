@@ -34,19 +34,25 @@
 // none: a pause and the path made again), a pause of 15 or 7 frames (73B040), or, following it, the locomotor's speed cap (Loc36:
 // Locomotor::setRA3SpeedCap) at its speed (x 0.9 when not faster than it); aircraft against aircraft only that cap (x 0.8,
 // 76CCC0). The counts and flags are the AI's (RA3PushState); the AI's move update counts the blocked frames and holds a
-// pausing unit (beforeStep, 7DCFD0's start); the AI's update counts the pause and the cap down (aiUpdate, 7D9F10). Against an immobile object (a building) or one without an AI: Generals' bounce
+// pausing unit (beforeStep, 7DCFD0's start); the AI's update counts the pause and the cap down (aiUpdateAfter, 7D9F10). Against an immobile object (a building) or one without an AI: Generals' bounce
 // (17.1.2.4 is not closed).
 //
 // Test switches (single player; read once): GGC_RA3_PUSH_OFF=1: the push part off (physics on: the M2 movement alone);
 // GGC_RA3_PUSH_LOG=1 (or an ObjectID): every write, consume and response ("[push] ..."); GGC_RA3_PUSH_CAP_OLD=1: a unit
 // following another is held down as Generals' (calculateMaxBlockedSpeed, the bump limit) instead of the speed cap;
 // GGC_RA3_STALL_IGNORE_OFF=1: no stand-in pass-through after a pause with no way round (RA3PushGame.cpp repath).
+// M3 commit C (IDA round 19 A's corrections; each =1: as before): GGC_RA3_AHEAD_EXCEPT_OLD (classes 5 / 6 count the other
+// in the ahead check and 76F200), GGC_RA3_TIEBREAK_OLD (Generals' hasHigherPathPriority for 6EF7A0),
+// GGC_RA3_IGNORE_CULL_OLD (the ignore entries end by time alone), GGC_RA3_BLOCKMARK_OLD (73B040 leaves AI+0x190, giving
+// up leaves AI+0x43A), GGC_RA3_STORED_GATE_OLD (AIUpdate.cpp: the stored command given back at once),
+// GGC_RA3_AIUPD_ORDER_OLD (both parts of the AI update's before the machine: the countdowns a frame early).
 //
 // Not mapped, or mapped to the nearest the engine has (each in RA3PushGame.cpp where it is used): 7B78D0's AI+1044 / 1045
 // flags and its rider / container cases beyond Generals' own; 796AA0's loco +64 0x80, AI virtual +628 (taken as "not
 // dead"), 6EF8A0, state 18; 76CEB0's 716850 and AI+1086; 75CE20 (with 2) taken as "can crush"; the priorities (template
-// +20 -> +300, +100 moving to a rally point: not known which field) taken as equal, 6EF7A0 as Generals'
-// hasHigherPathPriority; 76F200's detour search (6B4E90) as one point beside the other (detourPath); 69D240's cell query as "no other
+// +20 -> +300, +100 moving to a rally point: not known which field) as the kinds Generals'
+// hasHigherPathPriority puts first (priorityOrder), 6EF7A0 in its order (beatsMe; its AI+0x144 not mapped: skipped);
+// 76F200's detour search (6B4E90) as one point beside the other (detourPath); 69D240's cell query as "no other
 // ground unit overlaps the point"; AI+0x1A9 cleared at each AI update's start (7D9F99, round 18);
 // 6B4E90's range not known (round 18). Object+288 (whose radius is not known) is the bounding
 // circle's radius.
@@ -81,10 +87,15 @@ void logConsume( const Object *obj, size_t before, size_t after, const RA3PushVe
 /// 7DCFD0's start, in AIUpdateInterface::doRA3MoverStep before the step: the blocked frames counted (a mark: one more,
 /// none: 0). FALSE: it pauses (status 53: the step is not taken this frame). *blocked: AI+400 > 0
 Bool beforeStep( Object *obj, Bool *blocked );
-/// 7D9F10's parts, in AIUpdateInterface::update before the machine: AI+0x1A9 cleared; the pause (73B040) counted down,
-/// ended early when the point a footprint ahead on the path is free (6EF670, 69D240); the cap behind another (AI+0x1A8)
-/// counted down and let go with that point free
-void aiUpdate( Object *obj );
+/// (M3 commit C) 7D9F10's first part (aiupd.c 391-392), in AIUpdateInterface::update before the order chain, the stored
+/// command and the machine: AI+0x1A9 cleared, the ignore table culled (7560C0)
+void aiUpdateBefore( Object *obj );
+/// 7D9F10's part after the machine and the move (aiupd.c 466-491; AIUpdateInterface::update after doLocomotor): the pause
+/// (73B040) counted down, ended early when the point a footprint ahead on the path is free (6EF670, 69D240); the cap
+/// behind another (AI+0x1A8) counted down and let go with that point free
+void aiUpdateAfter( Object *obj );
+/// GGC_RA3_AIUPD_ORDER_OLD=1: both parts just before the machine, as before M3 commit C
+Bool aiUpdateOrderOld();
 
 /// a move on a path or a path follow ended (AIMoveToState, AIMoveOutOfTheWayState, AIFollowPathState onExit): the speed
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
