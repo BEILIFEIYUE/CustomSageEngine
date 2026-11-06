@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 规则 4 体检（P0-4）· 场景修正：`deploy` 的纳米核心朝石头再近 10（我们自己的场景前提）
+- **问题**：规则 4 下 `deploy` 第 52、53 行失败：本该“石头上没地方、还是纳米核心”的 rk 展开成了电厂。`GGC_RA3_ABILITY=1`：目标点 start + (0, 500) = (1520, 2480) 本身放得下电厂；规则 3 的移动停在 7 外（2487），电厂脚印碰到 `YU_LargeRocks01`（OBJECTS_IN_THE_WAY），所以“没地方”；规则 4 的原生移动走到 2480.5，放得下就展开了。场景的前提靠的是停的位置，不是那块地方。
+- **改动**（`deploy.txt` 第 27 行）：`near start 0 500` → `near start 0 510`：那里电厂脚印压在石头上，停在哪都放不下。说明加在第 26 行注释尾，行数不变。不是原版录像来的窗口。
+- **验证**：规则 2 / 3 / 4 的 `deploy` 都 33/0（`l4f3` 的 g2 / g3、`l4f3x` 的 r4 / r4g2）。
+
 ### 规则 4 体检（P0-4）· 修 2：过桥的格子段，远端点先挪到单位站得下的格（`GGC_RA3_BRIDGE_LEGFIT_OLD`）
 - **问题**：规则 4 下 `aitransport` 第 29 行失败：动员兵 c5 从第 1500 帧起停在 (2700, 2030)，过不了 7 号桥。`GGC_RA3_PATHDIAM_OLD=1`（将军的寻路宽度）就过。`GGC_NAVMESH_STATS=2`：每次 `findPathOverRA3Bridge` 的格子段都是 "no grid path over the bridge 2839 1727 - 3401 2289"，这座桥被搁 10 秒，别的桥也不行，只好去导航网格的最近点；`GGC_RA3_BRIDGE_NAVROUTE_OFF=1`（整条用格子搜）能过：桥本身走得通（桥面 190 宽）。原因：规则 4 用原版的宽度（`ra3PathfindWidthCells`：动员兵 2 格，偶数，单位在格角上），格子段的远端点（桥端外 2 格的导航网格点）放不下 2 × 2 的脚印，`findPath` 对站不下的终点（`checkDestination`）直接不给路。
 - **改动**：`Pathfinder::nearestStandableRA3`（`AIPathfind.cpp / .h`）：离给定点最近、单位脚印放得下的点（本格，再一圈圈往外，最多 3 格，固定顺序，`checkDestination`）。`NavMeshSystem::findPathOverRA3Bridge`：只在原版宽度生效时（规则 4），格子段的远端先挪到这点，下一段也从这里接。`GGC_RA3_BRIDGE_LEGFIT_OLD=1`：照旧。规则 2 / 3 不走这段（宽度为 0）。

@@ -18,13 +18,13 @@
 0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
 0: spawn sp me SovietSurveyor near start 0 1600 facing 270
 0: spawn cr me SovietCrane near start -300 150 facing 270
-# (a nanocore told to unpack by the rocks north of the grass)
+# (a nanocore told to unpack by the rocks north of the grass; at 0 510 the power plant's footprint is on YU_LargeRocks01 even where the nanocore gets to exactly: at 0 500 only rules 3's stop 7 short touched it, 11-06)
 0: spawn rk me JapanPowerPlantEgg near start 0 650 facing 270
 5: eg ability RA3_SpecialPower_UnpackReplaceSelf near start 0 150
 5: mcv ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300
 5: ay ability RA3_SpecialPower_PackReplaceSelf
 5: sp ability RA3_SpecialPower_UnpackReplaceSelf near start 0 1600
-5: rk ability RA3_SpecialPower_UnpackReplaceSelf near start 0 500
+5: rk ability RA3_SpecialPower_UnpackReplaceSelf near start 0 510
 # the Allied yard is its MCV at once, held while it unpacks (2 s)
 10: expect ay gone
 10: find am AlliedMCV near start -150 450
