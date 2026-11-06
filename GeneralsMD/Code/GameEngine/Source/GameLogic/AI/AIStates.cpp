@@ -77,6 +77,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
+#include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, P0-4: test9, the arrival with the new mover)
 
 
 static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
@@ -2038,7 +2039,17 @@ StateReturnType AIInternalMoveToState::update()
 		&& (arriveAttackOld || !isAttack()))
 	{
 		const Real v = obj->getPhysics()->getForwardSpeed2D();
-		ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;
+		// (rules 4, P0-4 rules-4 health check, test9, 2026-11-06) with Red Alert 3's mover (RA3Mover::handles) 7F6940 as
+		// IDA round 18 reads it (E1, fsm_child.c 7F6940; the same as 86's RA3MoveToGoalOnPathState::arrival): AI+392 is
+		// the way on past the path's end (AI392), not the desired speed (round 14's reading, kept for the old mover):
+		// there early only when the path goes on further than the speed and less than two frames are left. With round
+		// 14's reading the new mover, which does not brake before the end, was "there" with two steps to go and stopped
+		// dead 10 short (test9.1's Guardian home 10.7 from its guard point). GGC_RA3_ARRIVE18_OLD=1: round 14's reading
+		const Bool arrive18Old = GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD")[0] == '1';
+		if (!arrive18Old && RA3Mover::handles(obj, ai->getCurLocomotor()))
+			ra3There = ai->getPathExtraDistance() > v && onPathDistToGoal < 2.0f * v;
+		else
+			ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;
 	}
 	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist() || ra3There))
 	{
