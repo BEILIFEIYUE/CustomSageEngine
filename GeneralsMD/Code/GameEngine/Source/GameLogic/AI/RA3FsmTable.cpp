@@ -1944,11 +1944,13 @@ Bool spotCell( AttackSpotSearch &s, Int x, Int y )
 
 /// 829BA0 -> 826C20 (f3e22.c E1): the cells on the line from one place to another (each 0.05 of its x / y, truncated:
 /// CB11F4), Bresenham's way, while they are on the map (Cell_atOrAlt on the ground layer); the first that 813540 takes
-/// wins; none after the walk has stopped
+/// wins; none after the walk has stopped. Ours (F3-3b fix, 2026-11-06): our cells (1 / PATHFIND_CELL_SIZE_F, 0.1; the
+/// original's 0.05 is its cells of 20), as cellSpot, the grid and the footprint test read them
 Bool spotOnLine( AttackSpotSearch &s, const Coord3D &from, const Coord3D &to )
 {
-	Int x = (Int)( from.x * 0.05f ), y = (Int)( from.y * 0.05f );
-	const Int x1 = (Int)( to.x * 0.05f ), y1 = (Int)( to.y * 0.05f );
+	const Real k = 1.0f / PATHFIND_CELL_SIZE_F;
+	Int x = (Int)( from.x * k ), y = (Int)( from.y * k );
+	const Int x1 = (Int)( to.x * k ), y1 = (Int)( to.y * k );
 	const Int dx = abs( x1 - x ), dy = abs( y1 - y );
 	Int n, e, straight, diagonal, sx, sy;
 	if ( dx < dy )
@@ -2044,9 +2046,9 @@ Bool spotAlongLine( Object *obj, const Object *target, const Coord3D &point, Coo
 	return true;
 }
 
-/// the cells 82B7D0 may look at ([CE3E2C+24], a pathfinder setting filled at run time: not known). Ours: 900, about 15
-/// rings (300, as 82B560's line)
-const Int ATTACK_SPOT_RING_CELLS = 900;
+/// the cells 82B7D0 may look at ([CE3E2C+24], a pathfinder setting filled at run time: not known). Ours: 900 of the
+/// original's cells of 20, about 15 rings (300, as 82B560's line); in our cells of 10 the same area, 3600 (F3-3b fix)
+const Int ATTACK_SPOT_RING_CELLS = 3600;
 
 /// 826A10 (f3e22.c E1): rings of cells round a centre, from the offset (x, y) with the side `side`: each ring the four
 /// sides (side, side, side + 1, side + 1 cells), the budget less 4 x side + 2; in the first ring with cells 813540
@@ -2101,13 +2103,17 @@ Bool spotRoundOwner( Object *obj, const Object *target, const Coord3D &point, Co
 	if ( !initAttackSpot( s, obj, target, point ) )
 		return false;
 	const Coord3D *o = obj->getPosition();
-	const Int cx = (Int)( o->x * 0.05f + 0.5f ), cy = (Int)( o->y * 0.05f + 0.5f );
-	const Int r = (Int)( 0.05f * s.weapon->getTemplate()->getRA3MinimumAttackRange() );
+	// (F3-3b fix) our cells: the owner's cell 1 / PATHFIND_CELL_SIZE_F of its place; r and the budget's extra counted
+	// in the original's cells of 20 (0.05), then doubled (r) / four times (the area)
+	const Real k = 1.0f / PATHFIND_CELL_SIZE_F;
+	const Int cx = (Int)( o->x * k + 0.5f ), cy = (Int)( o->y * k + 0.5f );
+	const Int r20 = (Int)( 0.05f * s.weapon->getTemplate()->getRA3MinimumAttackRange() );
+	const Int r = 2 * r20;
 	Int budget = ATTACK_SPOT_RING_CELLS, side = 1;
 	if ( r != 0 )
 	{
 		side = 2 * r + 1;
-		budget += ( r - 1 ) * ( r - 1 );
+		budget += 4 * ( r20 - 1 ) * ( r20 - 1 );
 	}
 	Int x = 0, y = 0;
 	if ( !spotRings( s, cx, cy, budget, side, -r, -r, &x, &y ) )

@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · F3-3b 修正：攻击站位的格子按我们的格子（10）算（`~/p2tools/land/apply/f33b_cells_edit.py`）
+- **现象**：F3-3b（7f666d622）在哪个组里都没让 CRC 变，计划里预计 attack_obj h1、force_attack、attack_ground 会变。
+- **原因**：临时诊断（已撤掉）：85 每次都进了站位查找，但沿线查找第一格就停了。`spotOnLine` / `spotRoundOwner` 取格子号用的是原版的 0.05（原版格子 20），而格子的位置（`cellSpot`）、网格（`getCell`）和占位检查用的是我们的格子（10）：attack_obj 里 h1 在 (1520, 1980)，查的却是 (76, 99) 那一格，也就是 (760, 990) 附近的水面格，地面单位走不了，查找停下，从来找不到站位，总是退回将军的攻击路径。
+- **修改**：`RA3FsmTable.cpp`：沿线和绕圈都按我们的格子（1 / PATHFIND_CELL_SIZE_F）；最小射程那圈的 r 先按原版格子数再乘 2；绕圈预算按同样面积从 900（原版格子）换成 3600（我们的格子），约 15 圈原版格子、300。不加新开关：`GGC_RA3_ATTACK_SPOT_OLD=1` 照旧整个关掉站位（= F3-3b 之前）。
+- **验证**：编译一次过。完整周期 `l4g3` 对 `l4g2`（F3-3b）：将军 5 个录像 0 差异、红警 3 m2 / m3 0，g2 / g3 各 128 CRC 逐行相同；规则 4 的组只有 `garrison`（a、b、olda）和 m3f / m3fo / m3fx3 录像 CRC 变，期望全都没变。F3 那组（`l4g3e3`）：19 个 CRC 变（attack_obj / attack_ground / force_attack 的规则 4 各跑法），期望 49 个全相同；attack_obj 的 h1 停在离 g1 190.0（之前 188.5，期望 < 200）。规则 4 的 128 + 128（`l4g3x`）：仍过 124 / 128，没有新的失败；37 个 CRC 变（用到攻击的：game_*、lua_allies、ai2、pf_survey2/3/5、orig_test8 / orig_test9_1 的规则 4 跑法、garrison、c4、sub 等），原版录像的窗口都照过。强检查：`GGC_RA3_ATTACK_SPOT_OLD=1`（`l4g3h`）对 `l4g2x` CRC 256 个逐行相同，F3 那组 49 个逐行相同、期望相同。
+
 ### 规则 4 · F3-3b：85 的攻击站位和打地面的射程（IDA 第二十二轮 A 第 12、4 条；`c3b_edit.py`）
 - **依据**：同 F3-3（`claude_docs/r22_results_A.md`，E1）。脚本同样先过 `n1norm.py`；F3-3 已在盘上时从 F3-3 之后接着改。
 - **第 12 条 85 的攻击站位**：先找站位 7F5160（CARPET_BOMBER，我们没有，永远不成立）→ 82B560（从本单位朝目标 300 的直线上第一个能打到且视线不挡的格子；最小射程大于 5 时再往后退找）→ 82B7D0（以本单位为中心一圈圈找，最近的格子；预算 [CE3E2C+24] 运行时才有，**我们定 900 格**）；找到就普通寻路过去，找不到才用将军的 requestAttackPath。开关 `GGC_RA3_ATTACK_SPOT_OLD`。
