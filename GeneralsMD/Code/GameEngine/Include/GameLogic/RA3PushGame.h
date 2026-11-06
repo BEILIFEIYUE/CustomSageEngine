@@ -130,6 +130,12 @@ Bool rules3Up( const Object *obj );
 /// object: the push part on and not GGC_RA3_GOAL_ADJUST_OLD=1 (=0: the 3 x 3; unset: the default, RA3PushGame.cpp)
 Bool goalAdjust3x3( const Object *obj );
 
+/// (rules 4, IDA round 23 23.2.3) 75CE20(obj, other, 2): obj may crush other, where the goal test (69FCF0), the collision's
+/// classifier (76CEB0) and its response (796AA0) ask it: the levels (with ExtraCrushLevels) obj's above other's, other not
+/// contained, obj on its path or a quick path to other, other obj's enemy. Not Red Alert 3's rule set, or
+/// GGC_RA3_EXTRACRUSH_OLD=1: Generals' canCrushOrSquish (squishToo: TEST_CRUSH_OR_SQUISH, else TEST_CRUSH_ONLY), as before
+Bool crushes( const Object *obj, const Object *other, Bool squishToo );
+
 /// a move on a path or a path follow ended (AIMoveToState, AIMoveOutOfTheWayState, AIFollowPathState onExit): the speed
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
 /// (AI+0x1A9: each AI update clears it, aiUpdate)

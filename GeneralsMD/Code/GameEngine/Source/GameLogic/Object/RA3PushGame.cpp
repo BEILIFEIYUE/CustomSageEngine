@@ -673,7 +673,7 @@ Int classify( const Object *obj, const Object *other )
 	if (goal != nullptr && (Int)(goal->x / PATHFIND_CELL_SIZE_F + 0.5f) > 0 && (Int)(goal->y / PATHFIND_CELL_SIZE_F + 0.5f) > 0
 		&& fabs(goal->x - pos->x) < 20.0f && fabs(goal->y - pos->y) < 20.0f)
 		return 0;
-	if (obj->canCrushOrSquish( const_cast<Object *>(other), TEST_CRUSH_ONLY ))
+	if (crushes( obj, other, FALSE ))	// (round 23: 75CE20 with 2, RA3Push::crushes; GGC_RA3_EXTRACRUSH_OLD=1: as before)
 		return 0;
 	const AIUpdateInterface *aiOther = other->getAI();
 	if (aiOther != nullptr && aiOther->isAiInDeadState())
@@ -737,7 +737,7 @@ Bool onCollide( Object *obj, Object *other )
 		return TRUE;
 	// 796AA0
 	const Relationship rel = obj->getRelationship( other );
-	if (rel == ENEMIES && obj->canCrushOrSquish( other, TEST_CRUSH_ONLY ))
+	if (rel == ENEMIES && crushes( obj, other, FALSE ))	// (round 23: 75CE20 with 2, RA3Push::crushes)
 		return TRUE;
 	if (extraKind( obj, ThingTemplate::RA3_KIND_HORDE ) && rel == ALLIES)
 		return TRUE;
@@ -955,6 +955,46 @@ Bool goalAdjust3x3( const Object *obj )
 	const char *e = GGC_LOGIC_ENV("GGC_RA3_GOAL_ADJUST_OLD");
 	static const Bool old = e != nullptr && e[0] != 0 ? e[0] == '1' : TRUE;
 	return !old && active( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4; IDA round 23 23.2.3: the goal test 69FCF0, sh23.c 1382, E1; 75CE20 / 75CD30: round 18 push.c 2172 / 2383, E1;
+	the crush levels 716690 / 716700, capstone on the original's code, E2) 75CE20(obj, other, 2), "obj may crush other", as
+	the goal test (69FCF0: Pathfinder::ra3GoalFits), the collision's classifier (76CEB0: classify) and its response (796AA0:
+	onCollide) ask it:
+	- 75CD30: other not inside a container (its statuses 61 INSIDE_GARRISON / 64 ENCLOSED; ours: contained); obj's crusher
+	  level above 0 and above other's crushable level. Both levels with ExtraCrushLevels, as Object::getCrusherLevel /
+	  getCrushableLevel already take them (R5.10): the first entry whose model condition the object is in, else the
+	  CrusherInfo's own, which is 716700 / 716690's rule (the template's CrusherInfo +0x22c, its list at +0x18 of 8-byte
+	  entries, Object+0xA0's model-condition bits; no CrusherInfo: 0 / 127). Then obj moving on its path (755BD0 with a
+	  path: stillMoving) or a quick path from obj to other (6AF940: clientSafeQuickDoesPathExist with obj's locomotors);
+	  code 2's last test (other+1232, or the levels again) holds;
+	- 75CE20: and other is obj's enemy (6FB8D0 == 0): a neutral or an ally is not crushed here.
+	Not mapped: 75CD30's first test (obj's status 205 with other's 206: yes at once), 75CE20's other+620 0x20 with its
+	template's +216 0x1000, 716770's zero cases (template +778, Object+0xB0 / +0x88 bits), the attribute modifiers
+	CRUSHER_LEVEL (24) / CRUSHABLE_LEVEL (26) that 716770 / 716800 add (no Red Alert 3 AttributeModifier has them:
+	GlobalData/AttributeModifier.xml); without an AI, obj crushes nothing here (no locomotors for the quick path).
+	Not Red Alert 3's rule set, or GGC_RA3_EXTRACRUSH_OLD=1: Generals' canCrushOrSquish (TEST_CRUSH_OR_SQUISH when
+	squishToo, else TEST_CRUSH_ONLY), as before */
+Bool crushes( const Object *obj, const Object *other, Bool squishToo )
+{
+	if (obj == nullptr || other == nullptr)
+		return FALSE;
+	const Bool old = envOn( GGC_LOGIC_ENV("GGC_RA3_EXTRACRUSH_OLD") );
+	if (old || OpenCNCRules::ruleSetOf( obj ) != OpenCNCRules::RULESET_RA3)
+		return obj->canCrushOrSquish( const_cast<Object *>(other), squishToo ? TEST_CRUSH_OR_SQUISH : TEST_CRUSH_ONLY );
+	if (other->isContained())
+		return FALSE;
+	const UnsignedByte crusher = obj->getCrusherLevel();
+	if (crusher == 0 || other->getCrushableLevel() >= crusher)
+		return FALSE;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return FALSE;
+	const Bool onPath = stillMoving( obj ) && ai->getPath() != nullptr;
+	if (!onPath && !TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getLocomotorSet(), obj->getPosition(), other->getPosition() ))
+		return FALSE;
+	return obj->getRelationship( other ) == ENEMIES;
 }
 
 //-------------------------------------------------------------------------------------------------

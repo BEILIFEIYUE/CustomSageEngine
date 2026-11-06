@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 规则 4 · 推挤里"碾得动吗"按原版的 75CE20（`~/p2tools/sh23f/extracrush_edit.py`，用户 11-06 批准；开关 `GGC_RA3_EXTRACRUSH_OLD`）
+- **依据**：第二十三轮 IDA 23.2.3、第十八轮 push.c 2172 / 2383（75CE20 / 75CD30，E1），设计见 `~/p2tools/sh23f/DESIGN.md` 第 1 节。ExtraCrushLevels（按模型条件换碾压等级）我们 R5.10 就有了（E2），这里只补 75CE20 自己的其他条件。
+- **修改**：`RA3PushGame.h/.cpp` 新增 `RA3Push::crushes(obj, other)` = 75CE20(…, 2)：对方是敌人（中立不算）、对方没被装在什么里面（`isContained`，代用 ENCLOSED / INSIDE_GARRISON）、碾压者等级 > 对方的可碾压等级（`getCrusherLevel` / `getCrushableLevel`，含 ExtraCrushLevels），且碾压者沿路径在走（`stillMoving` 且有路径）或快速判断能走到对方那里（`clientSafeQuickDoesPathExist`，代用 6AF940）。推挤的分类（76CEB0）和碰撞（796AA0）改用它；开关开或不是红警 3 的物体时照旧用将军的 `canCrushOrSquish`。碾压本身没改（原版也直接读等级）。未映射：状态 205 / 206、属性修正 24 / 26、+620 / +216 的特例。
+- **验证**：编译一次过。完整周期 `l4s1` 对 `l4c1`：503 个跑法（将军 5 个录像、红警 3 的 8 个录像、g2 / g3 / 规则 4 各组）全部逐行相同；F3 那组 49 个、F6 那组 12 个相同。规则 4 的 128 + 128（`l4s1x`）：r4 128 个 CRC 全相同（123 / 128），r4g2 只有 `battle5k` CRC 变（期望没变，121 / 128），没有新的失败。强检查：`GGC_RA3_EXTRACRUSH_OLD=1`（`l4s1h`）对 `l4c1x` CRC 256 个逐行相同，F3 49 个、F6 12 个逐行相同。
+
 ### 规则 4 · P0-5：红警 3 的寻路上限、半截路径和续路（`~/p2tools/p05f/pathcap_edit.py`，用户 11-06 批准；开关 `GGC_RA3_PATHCAP_OLD`）
 - **问题**：P0-5（12 人 30 分钟，去掉 AI 玩家后没有超过 33 ms 的逻辑帧）规则 4 不过：单次格子图寻路 50–80 ms（l4perf4 / l4perf5，每局 3–9 帧超过 33）。
 - **依据**（第二十三轮 IDA A 23.1，pq23.c E1 / E2，设计见 `~/p2tools/p05f/DESIGN.md`）：原版每次格子搜索上限 500 格（CB11BC），按 68A870 的点数邻格；到上限普通搜索给到"最好的格"的半截路径（6AEA20 / 6B26E0），别的种类给不出；半截路径走到快完时从现在的位置再要一次（续路，6B4830）；每帧预算 2000 格（只在请求之间查）；半截路径不认领终点（6988B0）。没有"可续的搜索"（替掉 p05 的方案）。
