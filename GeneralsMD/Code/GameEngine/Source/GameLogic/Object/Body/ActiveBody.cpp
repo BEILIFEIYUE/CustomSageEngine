@@ -476,7 +476,8 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		return;
 
 	// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's shell, gatehouse or end cap (the original's
-	// ManagerBody, ManagedImmortalBody): the hit goes to the bridge's parts (RA3BridgeBuilderBehavior::passDamage)
+	// ManagerBody, ManagedImmortalBody; commit 4b: a centre piece's too, 7D3170): the hit goes to the bridge's parts, one
+	// from each source a logic frame (RA3BridgeBuilderBehavior::passDamage)
 	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))
 		return;
 

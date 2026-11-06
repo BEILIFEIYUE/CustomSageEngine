@@ -102,11 +102,16 @@ public:
 	static void buildAll(Bool afterMapObjects);
 	/// (commit 4) a Red Alert 3 bridge's part: its shell's BridgeBuilder and its part number (nullptr: not one)
 	static RA3BridgeBuilderBehavior *ownerOf(const Object *part, Int *index);
-	/// (commit 4) ActiveBody::attemptDamage / attemptHealing: a shell's, gatehouse's or end cap's damage or heal goes to
-	/// the live centre pieces and the four gatehouses and end caps (TRUE: taken)
+	/// (commit 4; 4b) ActiveBody::attemptDamage / attemptHealing: a shell's, gatehouse's, end cap's or centre piece's
+	/// damage or heal goes to the live centre pieces and the four gatehouses and end caps, one from each source a logic
+	/// frame (7659B0) (TRUE: taken)
 	static Bool passDamage(Object *part, DamageInfo *damageInfo);
 	/// (commit 4) ActiveBody::estimateDamage: a shell, gatehouse or end cap whose bridge has no live centre piece takes none
 	static Bool takesNoDamage(const Object *part);
+	/// (4b; test15's C2) a weapon's blast: TRUE when `victim` is a Red Alert 3 bridge's part and not the shot's target
+	/// (`target`, `intended`, or the projectile's stored target) nor of a shot at the same bridge: the blast passes it by
+	/// (GGC_RA3_BRIDGE_SPLASH_ON=1: never; GGC_RA3_BRIDGE_SPLASH_EXACT=1: the shot's target only counts on that part)
+	static Bool splashSpares(const Object *victim, ObjectID target, ObjectID intended, Bool heal);
 	/// (commit 4; IDA round 20, 20.11.1) ImmortalBody::getHealth / getMaxHealth: a shell's are its parts' averages (TRUE)
 	static Bool shellHealth(const Object *shell, Real *health, Real *maxHealth);
 	/// (commit 4) Object::onDie: a centre piece died: the bridge breaks there (7D1030)
@@ -117,8 +122,8 @@ public:
 	Int livePieces() const;
 	/// (commit 5) a Red Alert 3 bridge's gatehouse: its bridge (nullptr: not one; RA3EngineerContain)
 	static RA3BridgeBuilderBehavior *gateOf(const Object *gatehouse);
-	/// (commit 5) 72B150: a part is missing or not at its full health (GGC_RA3_BRIDGE_REPAIR_GAPONLY=1: missing only, not
-	/// the original)
+	/// (commit 5) 72B150: a part is missing or not at its full health (GGC_RA3_BRIDGE_REPAIR_GAPONLY=1: missing only,
+	/// refuted by test15 (E3), experiment only)
 	Bool needsRepair() const;
 	/// (commit 5) 7A04C0: the bridge repaired at once (RA3EngineerContain: an engineer in its gatehouse)
 	void repair();
@@ -151,7 +156,8 @@ private:
 	void startFall(Object *o, UnsignedInt delay);	///< (commit 4) 7CCCB0
 	void updateDeathModifiers();					///< (commit 4) the gatehouses' and end caps' DamageRangeModifier on / off
 	Bool inDeathRange(Int index) const;				///< (commit 4) part index (0-3) is within it
-	void restoreGaps();								///< (commit 4; 6) after a load: the broken stretches again
+	Bool firstHitThisFrame(ObjectID source);		///< (4b) 7659B0: the shell's filter, one hit or heal a source a frame
+	void restoreGaps();								///< (commit 4) after a load: the broken stretches again
 	Object *makePart(Int index);					///< (commit 5) 792110 again: a missing part made (repair)
 
 	Coord3D m_end;					///< the second map point (after 74B7B0); z: its ground + its map z
@@ -168,4 +174,6 @@ private:
 	Bool m_impassable;				///< (commit 4) the shell has BRIDGE_IMPASSABLE (a centre piece broke)
 	Bool m_scored;					///< (commit 4) no centre piece left: noted
 	UnsignedByte m_rangeOn;			///< (commit 4) parts 0-3 with the DamageRangeModifier's AttributeModifier (bits)
+	UnsignedInt m_hitFrame;			///< (4b) 7659B0: the logic frame of m_hitSources (not saved: firstHitThisFrame)
+	std::vector<ObjectID> m_hitSources;	///< (4b) the sources whose hit or heal was passed on in that frame
 };

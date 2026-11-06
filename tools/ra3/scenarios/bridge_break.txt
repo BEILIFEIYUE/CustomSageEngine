@@ -25,12 +25,29 @@
 #     it die; the dog 189 off the axis lives; Tanya on its deck (COMMANDO, CAN_PLACE_CHARGE) falls as well (2026-11-05:
 #     the original spares one only when it is also linked to a gatehouse, round 20 item 11; that link is not known
 #     here, so no one is spared; GGC_RA3_BRIDGE_COMMANDO_OLD=1: spared, as before); pieces 5 and 7
-#     (B8) are down to 66.67 % of their health, 4 and 8 untouched. Then piece 8 killed: 7, between the two gaps, goes in
+#     (B8) are down to 66.67 % of their health, 4 and 8 untouched (GGC_RA3_BRIDGE_PIECEDMG_OWN=1's: by default the kill
+#     takes all five in that frame, 4b below). Then piece 8 killed: 7, between the two gaps, goes in
 #     that frame too (the cascade); 4 and 5 stay. U2: then bridge 1's shell is killed: 4 and 5 go in that frame.
-# Switches: GGC_RA3_BRIDGE_CLEARANCE=<v> (10), GGC_RA3_BRIDGE_CLEARANCE_OLD=1, GGC_RA3_BRIDGE_DMGSPLIT_OLD=1 / _EVEN=1,
+# (2026-11-05, bridges, commit 4b: claude_docs/test15_bridge_decode.md, four, C1, C2; r21_results_C.md, top)
+#   - C1: a hit on a centre piece goes to the whole bridge (7D3170): at 250 bridge 2's piece 6 takes 300 (30 % of its
+#     1000) and all nine parts are at 70 % in that frame; healed at 252, the heal going round the same way. So the kill
+#     of bridge 1's piece 6 at 500 takes all of bridge 1 in that frame (T2-T4 as above; B8 and the cascade run inside
+#     it); B8 and the cascade by themselves (pieces 5 and 7 at 66.67 %, 4 and 8 untouched, 4 and 5 left at 521) are
+#     GGC_RA3_BRIDGE_PIECEDMG_OWN=1's ("ifenv" lines): the old expectations, which still hold with it.
+#   - C2: a blast does not hurt a bridge's parts: a Javelin of ours (sv) on bridge 1's deck, force-attacked by a V4 from
+#     the north bank (351), dies; bridge 1's shell and all nine parts stay at 100 % (GGC_RA3_BRIDGE_SPLASH_ON=1: those
+#     near it do not). If "v4 shots > 0" fails, the V4 did not fire at it and the 480 lines say nothing.
+#     Calibrated by the first run (b4bn, 2026-11-05; our own numbers, no recording): at 250 all nine at 700 / 1000;
+#     sv on bridge 1's deck at 350 (989.1 3746.8, z 280, layer 2), the V4 (on land, z 280) fired once at 361 from
+#     264.7, one hit of 100, sv dead at 434 (the 480 lines: 46 frames to spare).
+#   - 7659B0: one hit or heal from each source a logic frame (GGC_RA3_BRIDGE_HITFILTER_OFF=1: every one). The clearance:
+#     694DE0 and the T7 stand-in, on by default (T7 as above; GGC_RA3_BRIDGE_T7_STANDIN=0: h1 is not held back).
+# Switches: GGC_RA3_BRIDGE_CLEARANCE=<v> (10), GGC_RA3_BRIDGE_T7_STANDIN=0, GGC_RA3_BRIDGE_CLEARANCE_OLD=1,
+# GGC_RA3_BRIDGE_DMGSPLIT_OLD=1 / _EVEN=1, GGC_RA3_BRIDGE_PIECEDMG_OWN=1 (its own lines here), GGC_RA3_BRIDGE_HITFILTER_OFF=1,
+# GGC_RA3_BRIDGE_SPLASH_ON=1, GGC_RA3_BRIDGE_ESTVEL_Z_OFF=1,
 # GGC_RA3_BRIDGE_SHELLDMG_OFF=1, GGC_RA3_BRIDGE_HEALSPLIT_OFF=1, GGC_RA3_BRIDGE_SHELLHP_OWN=1,
 # GGC_RA3_BRIDGE_PARTDMG_OFF=1, GGC_RA3_BRIDGE_FALLDELAY_OFF=1, GGC_RA3_BRIDGE_FALL_OLD=1, GGC_RA3_BRIDGE_QUERY_CENTRE=1,
-# GGC_RA3_BRIDGE_COMMANDO_OLD=1,
+# GGC_RA3_BRIDGE_COMMANDO_OLD=1 (refuted by test15-2: Tanya 646 fell),
 # GGC_RA3_BRIDGE_FALL_OFF=1, GGC_RA3_BRIDGE_DEATHNORMAL=1, GGC_RA3_BRIDGE_NEIGHBOR_OFF=1, GGC_RA3_BRIDGE_CASCADE_OFF=1,
 # GGC_RA3_BRIDGE_BREAK_OFF=1 (as before: these expectations fail).
 timebase: 15
@@ -49,6 +66,10 @@ messages: on
 0: name b2p7 bridge 2 part 7
 0: name b2p8 bridge 2 part 8
 0: name b1s bridge 1 part shell
+0: name b1g0 bridge 1 part 0
+0: name b1g1 bridge 1 part 1
+0: name b1e2 bridge 1 part 2
+0: name b1e3 bridge 1 part 3
 0: name b1p4 bridge 1 part 4
 0: name b1p5 bridge 1 part 5
 0: name b1p6 bridge 1 part 6
@@ -81,6 +102,67 @@ messages: on
 200: spawn sw me AlliedScoutInfantry at 997.1 3550.1 onwater
 200: spawn rt me AlliedAntiInfantryVehicle at 1014.8 3512.4 onwater
 200: spawn ok2 me AlliedScoutInfantry at 1163.5 3503.1 onwater
+200: spawn sv me AlliedAntiVehicleInfantry at 1014.7 3960.2 facing 265
+200: spawn v4 me SovietAntiStructureVehicle at 1014.7 4010.2 facing 265
+201: sv move at 994.2 3731.1
+250: b2p6 health 70
+250: expect b2p6 healthpct > 69.99
+250: expect b2p6 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p4 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p4 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p5 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p5 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p7 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p7 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p8 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2p8 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2g0 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2g0 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2g1 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2g1 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2e2 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2e2 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2e3 healthpct > 69.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b2e3 healthpct < 70.01
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2p4 healthpct > 99.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2p5 healthpct > 99.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2p7 healthpct > 99.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2p8 healthpct > 99.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2g0 healthpct > 99.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2g1 healthpct > 99.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2e2 healthpct > 99.99
+250: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b2e3 healthpct > 99.99
+250: report b2p4 b2p5 b2p6 b2p7 b2p8 b2g0 b2g1 b2e2 b2e3
+252: b2p6 heal
+253: expect b2p4 healthpct > 99.99
+253: expect b2p5 healthpct > 99.99
+253: expect b2p6 healthpct > 99.99
+253: expect b2p7 healthpct > 99.99
+253: expect b2p8 healthpct > 99.99
+253: expect b2g0 healthpct > 99.99
+253: expect b2g1 healthpct > 99.99
+253: expect b2e2 healthpct > 99.99
+253: expect b2e3 healthpct > 99.99
+350: report sv v4
+350: expect sv layer bridge
+350: expect sv z > 275
+351: measure v4 vs sv
+351: v4 forceattack sv
+480: measure v4 report
+480: expect v4 shots > 0
+480: expect sv dead
+480: expect b1s healthpct > 99.99
+480: expect b1g0 healthpct > 99.99
+480: expect b1g1 healthpct > 99.99
+480: expect b1e2 healthpct > 99.99
+480: expect b1e3 healthpct > 99.99
+480: expect b1p4 healthpct > 99.99
+480: expect b1p5 healthpct > 99.99
+480: expect b1p6 healthpct > 99.99
+480: expect b1p7 healthpct > 99.99
+480: expect b1p8 healthpct > 99.99
+480: report b1s b1p4 b1p5 b1p6
+481: v4 stop
 300: report h1 h2
 300: expect h2 distance at 790 3465 < 80
 300: expect h1 distance at 1625.2 3512.0 > 250
@@ -166,12 +248,16 @@ messages: on
 476: expect a1 z < 202
 500: b1p6 kill
 501: expect b1p6 dead
-501: expect b1p5 healthpct < 66.7
-501: expect b1p5 healthpct > 66.6
-501: expect b1p7 healthpct < 66.7
-501: expect b1p7 healthpct > 66.6
-501: expect b1p4 healthpct > 99.9
-501: expect b1p8 healthpct > 99.9
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b1p4 dead
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b1p5 dead
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b1p7 dead
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b1p8 dead
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p5 healthpct < 66.7
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p5 healthpct > 66.6
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p7 healthpct < 66.7
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p7 healthpct > 66.6
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p4 healthpct > 99.9
+501: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p8 healthpct > 99.9
 501: expect sw dead
 501: expect rt dead
 501: expect ok2 alive
@@ -179,12 +265,14 @@ messages: on
 501: expect b1s status BRIDGE_IMPASSABLE
 501: report bridges
 501: report h1
-520: b1p8 kill
+520: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 b1p8 kill
 521: expect b1p8 dead
 521: expect b1p7 dead
 521: expect b1p6 dead
-521: expect b1p5 alive
-521: expect b1p4 alive
+521: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p5 alive
+521: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN=1 expect b1p4 alive
+521: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b1p5 dead
+521: ifenv GGC_RA3_BRIDGE_PIECEDMG_OWN!=1 expect b1p4 dead
 521: expect tn dead
 521: report bridges
 521: report h1

@@ -52,6 +52,7 @@
 #include "GameLogic/Module/RA3SweepDamageUpdate.h"
 #include "GameLogic/Module/RA3KillListener.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -620,6 +621,10 @@ public:
 
 	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID) const
 	{
+		// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2, E3): a Red Alert 3 bridge's part is hurt only as the shot's
+		// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; GGC_RA3_BRIDGE_SPLASH_ON=1: as before)
+		if (RA3BridgeBuilderBehavior::splashSpares(victim, hit.victimID, hit.intendedID, m_damageType == DAMAGE_HEALING))
+			return;
 		// (R11.2 (4)) the first DamageScalarDetails that takes it (the original: 0x75B330); GGC_RA3_SCALAR_OLD=1: all
 		// that take it, one after the other
 		static const Bool scalarOld = getenv("GGC_RA3_SCALAR_OLD") && getenv("GGC_RA3_SCALAR_OLD")[0] == '1';

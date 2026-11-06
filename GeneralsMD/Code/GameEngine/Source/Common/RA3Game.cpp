@@ -2022,6 +2022,25 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 {
 	const std::vector<std::string> &w = c.words;
 	Player *me = scenarioPlayer();
+	// (bridges, commit 4b) "ifenv NAME=VALUE <command>", "ifenv NAME!=VALUE <command>": the command only when the
+	// environment variable NAME is (is not) VALUE; an empty VALUE: unset or empty; "ifenv NAME <command>": NAME=1. A
+	// switch's expectations next to the default's in one scenario (bridge_break.txt's GGC_RA3_BRIDGE_PIECEDMG_OWN=1)
+	if (w[0] == "ifenv" && w.size() >= 3)
+	{
+		const size_t ne = w[1].find("!=");
+		const size_t eq = ne != std::string::npos ? ne : w[1].find('=');
+		const std::string name = w[1].substr(0, eq);
+		const std::string want = eq == std::string::npos ? std::string("1") : w[1].substr(eq + (ne != std::string::npos ? 2 : 1));
+		const char *v = getenv(name.c_str());
+		const bool is = std::string(v != nullptr ? v : "") == want;
+		if (is == (ne == std::string::npos))
+		{
+			ScnCommand rest = c;
+			rest.words.erase(rest.words.begin(), rest.words.begin() + 2);
+			runCommand(rest, t);
+		}
+		return;
+	}
 	if (w[0] == "spawn" && w.size() >= 5)
 	{
 		// (R5.8) neutral: the map's neutral player (a civilian building); (R7.8 (4)) p<k>: the k-th slot's

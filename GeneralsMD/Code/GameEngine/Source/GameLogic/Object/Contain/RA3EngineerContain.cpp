@@ -183,7 +183,8 @@ Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapac
 	if (checkCapacity && getContainCount() > 0)
 		return FALSE;
 	// (bridges, commit 5) a Red Alert 3 bridge's gatehouse (750290): any engineer its filter takes, whoever's he is, only
-	// while the bridge needs repairing (72B150); else not (the original lets him in and does nothing: he stays)
+	// while the bridge needs repairing (72B150); else not (test15: the original UI gives no enter cursor, E3; IDA round
+	// 21 reader C, 21.8.1: 7673A0's 750290 says yes only while 72B150 does, E1)
 	if (const RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us))
 		return bridge->needsRepair();
 	if (isFriendly(obj))

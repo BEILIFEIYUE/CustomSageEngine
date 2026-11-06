@@ -1,21 +1,23 @@
 # Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1:
 # none). (bridges, commits 4 and 5; claude_docs/test13_bridge_decode.md, five, T1, T9-T11; IDA round 19 reader B, 19.5.5)
 # Snow Plow, one Allied player, messages on. Bridge 2 (the low one: bridge_break.txt has its numbers).
-#   - An engineer may not go into its gatehouse 0 while the bridge is whole (72B150: nothing to repair; the original lets
-#     him in and does nothing: ours does not let him in; test14's U9: the original's order goes through, E1).
+#   - An engineer may not go into its gatehouse 0 while the bridge is whole (72B150: nothing to repair; test15: the
+#     original UI gives no enter cursor, E3; ours does not let him in).
 #   - T1: three Guardians force-attack its gatehouse 1 (ObjectID 19) from the far bank: the gatehouse passes each hit to
 #     every live centre piece and the other gatehouses and end caps and takes it itself (test14's U3; each takes all of
 #     it: the original, IDA round 20 reader B, E1), so all five go in one frame (the log's "[ra3bridge] frame F: ... part k broke" lines, one F); by
 #     frame 600 it must be broken (if not, the gatehouse is killed then, so that the rest still runs; the T1
-#     expectations show it). T10: after that the Guardians fire no more.
+#     expectations show it). T10: after that the Guardians fire no more (test15: the original also drops the order,
+#     80CBB0, E2). (4b) Each Guardian's hits count once a logic frame (7659B0) and their blasts do not reach the
+#     other parts (test15's C2): the gatehouse they fire at passes each counted hit on.
 #   - T9: then the engineer goes into gatehouse 0: in that frame all five pieces are made again (new ObjectIDs; "report
 #     bridges": no gaps), the shell's BRIDGE_IMPASSABLE is off, the engineer is gone, the money is as it was (T11), and an
 #     IFV crosses the bridge to the far bank. The rebuilt pieces fade in (0.45 to 1 in 20 frames: the client only) and are
 #     UNPACKING for 3 seconds. The gatehouses are at full health again, AttributeModifier_BridgeImmortalDeath off
 #     (test14's U10).
 # Switches: GGC_RA3_BRIDGE_REPAIR_OFF=1 (the gatehouse an ordinary building: the engineer captures it),
-# GGC_RA3_BRIDGE_REPAIR_GAPONLY=1 (only a missing piece needs repairing: NOT the original, whose 72B150 also repairs a
-# part below its full health, IDA round 20 reader B item 5, E1; these lines hold either way),
+# GGC_RA3_BRIDGE_REPAIR_GAPONLY=1 (only a missing piece needs repairing: refuted by test15 (E3: a whole bridge at 0.37
+# was repaired), experiment only; these lines hold either way),
 # plus bridge_break.txt's.
 timebase: 15
 faction: Allied
