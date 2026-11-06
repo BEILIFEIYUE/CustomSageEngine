@@ -499,7 +499,8 @@ void report(UnsignedInt frame)
 //   expect objects <GameObject>[+<GameObject>...] <|<=|=|>=|> <n>   (how many there are now: the wrecks deaths leave, R5.11)
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
-//   expect <unit> condition | nocondition <MODELCONDITION>   (its model condition now)
+//   expect <unit> condition | nocondition <MODELCONDITION>[|<MODELCONDITION>...]   (its model condition now; with "A|B":
+//                                       condition: any of them set, nocondition: none of them)
 //   expect <unit> inside <unit2> | outside              (in a transport or building, or not)
 //   expect <unit> passengers <|<=|=|>=|> <count>         (how many are in it)
 //   expect <unit> owner me|enemy|neutral
@@ -3099,12 +3100,25 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if ((what == "condition" || what == "nocondition") && w.size() >= 4)
 		{
-			// (R5.7) a model condition is set (or not) on it now
-			const Int bit = ModelConditionFlags::getSingleBitFromName(w[3].c_str());
+			// (R5.7) a model condition is set (or not) on it now. (Rules-4 triage, crushdeath (b), ours) "A|B": condition passes
+			// when any of them is set, nocondition when none is; a name that is no condition fails the line, as before
 			const Drawable *d = o->getDrawable();
-			const bool set = bit >= 0 && d && d->getModelConditionFlags().test((ModelConditionFlagType)bit);
-			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), bit < 0 ? " (no such condition)" : "");
-			expectResult(c, bit >= 0 && (what == "condition" ? set : !set), text);
+			bool known = true, set = false;
+			for (size_t from = 0;;)
+			{
+				const size_t bar = w[3].find('|', from);
+				const std::string name = w[3].substr(from, bar == std::string::npos ? std::string::npos : bar - from);
+				const Int bit = ModelConditionFlags::getSingleBitFromName(name.c_str());
+				if (bit < 0)
+					known = false;
+				else if (d && d->getModelConditionFlags().test((ModelConditionFlagType)bit))
+					set = true;
+				if (bar == std::string::npos)
+					break;
+				from = bar + 1;
+			}
+			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), known ? "" : " (no such condition)");
+			expectResult(c, known && (what == "condition" ? set : !set), text);
 			return;
 		}
 		if (what == "inside" || what == "outside")
