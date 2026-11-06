@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 性能报告：逻辑帧去掉 AI 玩家的时间单独统计（P0-5 按用户 11-06 16:00 UTC 的决定）
+- **问题**：用户决定 P0-5（“没有超过 33 ms 的逻辑帧”）只看对战本身：逻辑时间去掉电脑玩家的更新（性能报告里的 `players=`）来判；AI 玩家的性能另立工作项，不算在规则 4 里。原来的报告只有整帧逻辑时间的分布。
+- **修改**（`~/p2tools/land/apply/perf_nopl_edit.py`）：`PerfStats.cpp` 每个逻辑帧另记“逻辑减 PLAYERS 段”的时间（同样 0.1 ms 一格的直方图、总和、最慢那帧），结束时多打一行 `[perf] summary nopl_avg= nopl_p50= nopl_p99= nopl_p999= nopl_max= nopl_over16= nopl_over33= nopl_frame=`。只在 `-perfReport` 时算，不读写任何游戏状态。`perfcmp.py`（`build/claude-jobs/land/`）每局、每组列出这几项，每个规则 4 组多一行 `VERDICT-NOPL`（P0-5 的判定）；顺手修了它把 `summary worst request_parts` 当成最慢帧那行读的毛病。
+- **验证**：编译一次过。`l4g4`（只跑录像和 g2 / g3）对 `l4g3`：将军 5 个录像 0 差异，红警 3 的 8 个录像（m2n…m3fx3）全相同，g2 / g3 各 128 CRC 逐行相同。r4perf `l4perf4`（12 人 30 分钟，规则 3 / 4 各 2 局）：去掉 AI 玩家后，规则 3 最慢 24.27 ms、没有超过 33 ms 的帧（整帧最慢 27.64 ms 是 AI 玩家 23.2 ms）；规则 4 最慢 81.70 ms、每局最多 3 帧超过 33 ms，都是单次格子图寻路（find 56.2 ms / 76.7 ms），P0-5 仍不过（记在 TRIAGE）。
+
 ### 规则 4 · F3-3b 修正：攻击站位的格子按我们的格子（10）算（`~/p2tools/land/apply/f33b_cells_edit.py`）
 - **现象**：F3-3b（7f666d622）在哪个组里都没让 CRC 变，计划里预计 attack_obj h1、force_attack、attack_ground 会变。
 - **原因**：临时诊断（已撤掉）：85 每次都进了站位查找，但沿线查找第一格就停了。`spotOnLine` / `spotRoundOwner` 取格子号用的是原版的 0.05（原版格子 20），而格子的位置（`cellSpot`）、网格（`getCell`）和占位检查用的是我们的格子（10）：attack_obj 里 h1 在 (1520, 1980)，查的却是 (76, 99) 那一格，也就是 (760, 990) 附近的水面格，地面单位走不了，查找停下，从来找不到站位，总是退回将军的攻击路径。

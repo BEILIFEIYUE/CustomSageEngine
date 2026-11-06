@@ -108,6 +108,12 @@ std::vector<float> s_windowLogicMs;
 /// the logic frame times of the whole game, 0.1 ms buckets (the last one: 200 ms and more)
 const Int HIST_BUCKETS = 2000;
 Int s_hist[HIST_BUCKETS + 1];
+/// (P0-5, user 11-06) the logic frame times less the players' update (the skirmish-AI players: section PLAYERS), the
+/// whole game's (as s_hist); their sum, the slowest and its frame
+Int s_histNoPl[HIST_BUCKETS + 1];
+double s_noPlSumMs = 0.0;
+double s_noPlMaxMs = 0.0;
+UnsignedInt s_noPlMaxFrame = 0;
 /// (R7.8 (4)) the times between drawn frames: the period's (milliseconds), the whole game's (as s_hist)
 std::vector<float> s_windowGapMs;
 Int s_gapHist[HIST_BUCKETS + 1];
@@ -331,6 +337,10 @@ void start(UnsignedInt frame)
 	s_game.clear();
 	s_windowLogicMs.clear();
 	memset(s_hist, 0, sizeof(s_hist));
+	memset(s_histNoPl, 0, sizeof(s_histNoPl));
+	s_noPlSumMs = 0.0;
+	s_noPlMaxMs = 0.0;
+	s_noPlMaxFrame = 0;
 	s_windowGapMs.clear();
 	memset(s_gapHist, 0, sizeof(s_gapHist));
 	s_firstFrame = frame;
@@ -527,6 +537,21 @@ void reportSummary()
 	say("summary logic_avg=%.2f logic_p50=%.1f logic_p99=%.1f logic_p999=%.1f logic_max=%.2f over16=%d over33=%d %s pathfind_max=%.2f",
 		ms(s_game.section[LOGIC]) / n, histPercentile(0.5), histPercentile(0.99), histPercentile(0.999),
 		ms(s_game.logicMax), over16, over33, sections, ms(s_game.pathfindMax));
+	{
+		// (P0-5, user 11-06) the logic less the players' update
+		Int noPlOver16 = 0;
+		Int noPlOver33 = 0;
+		for (Int i = 0; i <= HIST_BUCKETS; ++i)
+		{
+			if (i >= 160)
+				noPlOver16 += s_histNoPl[i];
+			if (i >= 330)
+				noPlOver33 += s_histNoPl[i];
+		}
+		say("summary nopl_avg=%.2f nopl_p50=%.1f nopl_p99=%.1f nopl_p999=%.1f nopl_max=%.2f nopl_over16=%d nopl_over33=%d nopl_frame=%u",
+			s_noPlSumMs / n, histPercentile(0.5, s_histNoPl), histPercentile(0.99, s_histNoPl),
+			histPercentile(0.999, s_histNoPl), s_noPlMaxMs, noPlOver16, noPlOver33, s_noPlMaxFrame);
+	}
 	reportWorst("summary worst", s_game);
 	if (s_game.zones > 0)
 	{
@@ -812,6 +837,19 @@ void PerfStats::logicFrameDone()
 	const double logicMs = ms(logic);
 	s_windowLogicMs.push_back((float)logicMs);
 	s_hist[min(HIST_BUCKETS, (Int)(logicMs * 10.0))]++;
+	{
+		// (P0-5, user 11-06) the logic less the players' update
+		double noPlMs = ms(logic - s_frame[PLAYERS]);
+		if (noPlMs < 0.0)
+			noPlMs = 0.0;
+		s_noPlSumMs += noPlMs;
+		s_histNoPl[min(HIST_BUCKETS, (Int)(noPlMs * 10.0))]++;
+		if (noPlMs > s_noPlMaxMs)
+		{
+			s_noPlMaxMs = noPlMs;
+			s_noPlMaxFrame = frame;
+		}
+	}
 
 	if (s_every > 0 && frame % s_every == 0)
 		reportWindow(frame);
