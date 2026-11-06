@@ -6361,6 +6361,12 @@ Int Pathfinder::ra3PathfindWidthCells(const Object *obj)
 	const Bool s_old = GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_OLD")[0] == '1';
 	if (s_old || obj == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_SHAPES, obj))
 		return 0;
+	// (2026-11-06, P0-4 rules-4 health check: airfield, slaves) aircraft keep Generals' rule: 688230 is the size on the
+	// ground grid (15.3.4); with it a Vindicator's landing on its pad and its take-off each came ~30 frames late and a
+	// leeched drone's circling drifted out of 90 (the mechanism not traced; an even width, on a cell corner); a stand-in until IDA
+	// shows how the original sizes aircraft. GGC_RA3_PATHDIAM_AIR_OLD=1: aircraft get the width too, as before
+	if (obj->isKindOf(KINDOF_AIRCRAFT) && !(GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_AIR_OLD") && GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_AIR_OLD")[0] == '1'))
+		return 0;
 	float d = obj->getGeometryInfo().getBoundingCircleRadius() * 2.0f;
 	if (d > 20.0f && d < 40.0f)
 		d = 40.0f;
