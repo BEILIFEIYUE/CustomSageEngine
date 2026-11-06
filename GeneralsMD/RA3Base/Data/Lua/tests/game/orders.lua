@@ -161,8 +161,12 @@ local steps = {
       ui.input.key("D", true)
       ui.input.key("D", false)
       local aimed = aim.what()
-      ui.input.key("ESC", true)
-      ui.input.key("ESC", false)
+      -- (nothing aimed -- nothing selected, as without a window: ESC would open the pause menu and stop the game,
+      -- the scenario never reaching its end)
+      if aimed then
+        ui.input.key("ESC", true)
+        ui.input.key("ESC", false)
+      end
       memo.log = "aimed " .. tostring(aimed) .. ", then " .. tostring(aim.what())
       return aimed == "reverseMove" and aim.what() == nil
     end, 10 },

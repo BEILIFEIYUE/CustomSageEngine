@@ -396,10 +396,16 @@ local steps = {
       end
       memo.again = memo.again + 1
       if memo.again == 10 then
-        press("ESC")
+        -- (the profile not open -- without a window it does not open: ESC would open the pause menu and stop the
+        -- game, the scenario never reaching its end; the step fails then, as before)
+        memo.wasOpen = unitintro.isOpen()
+        if memo.wasOpen then
+          press("ESC")
+        end
       end
       memo.log = "open " .. tostring(unitintro.isOpen()) .. ", pause menu " .. tostring(ui.screen("igm_pausemenu"))
-      return memo.again > 10 and not unitintro.isOpen() and game.movie() == nil and ui.screen("igm_pausemenu") == nil
+      return memo.again > 10 and memo.wasOpen and not unitintro.isOpen() and game.movie() == nil
+        and ui.screen("igm_pausemenu") == nil
     end, 90 },
 }
 

@@ -1051,7 +1051,9 @@ GameMessageDisposition SelectionTranslator::onRawMouseLeftButtonUp(MAYBE_UNUSED 
 
 		//Added support to cancel the GUI command without deselecting the unit(s) involved
 		//when you right click.
-		if( !TheInGameUI->getGUICommand() && !TheKeyboard->isShift() && !TheKeyboard->isCtrl() && !TheKeyboard->isAlt() )
+		// OpenCNC (P0-3): no keyboard without a window (-headless): no modifier held
+		if( !TheInGameUI->getGUICommand() &&
+		    !(TheKeyboard && (TheKeyboard->isShift() || TheKeyboard->isCtrl() || TheKeyboard->isAlt())) )
 		{
 			//No GUI command mode, so deselect everyone if we're in alternate mouse mode.
 			if( TheGlobalData->m_useAlternateMouse && TheInGameUI->getPendingPlaceSourceObjectID() == INVALID_ID )

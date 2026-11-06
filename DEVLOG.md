@@ -129,6 +129,14 @@
 
 ## 2026-11-05
 
+### 网络测试就绪 · P0-3：无头跑 planning 不再崩（139）、orders / planning 不再停住（124）
+- **原因**（`claude_docs/网络测试就绪差距11-05.md` P0-3；不是规则 4，默认规则、只开物理也一样）：两个场景的文件头写明要开窗口（`-win -xres 1280 -yres 720`，用视图和鼠标），完整周期却一直无头跑。
+  - planning：没有窗口就没有 `TheKeyboard`（`GameClient.cpp` 只在非无头时建）；场景按的 A 键没人接（框选无头失败、没有选中），走到 `HotKeyTranslator`，`HotKey.cpp` 对每个没修饰键的 MSG_RAW_KEY_UP 调 `TheKeyboard->getPrintableKey` → 空指针，退出码 139。`SelectionXlat.cpp` 右键处的 `TheKeyboard->isShift()` 是同一个潜在崩溃。
+  - orders：「D 瞄准倒车、ESC 放弃」一步里什么也没瞄准，ESC 落到 `hud/tactical.lua` → 暂停菜单 → `game.pause(true)`；场景的时钟是逻辑帧，于是永远到不了 2400 的 quit，被 timeout 杀掉（124）。planning 修掉崩溃后在最后一步「再开、Esc 关」遇到同样的事（无头时单位简介打不开，ESC 也开了暂停菜单）。
+- **改动**：`HotKey.cpp` 没有键盘就不找热键；`SelectionXlat.cpp` 没有键盘 = 没按修饰键（有键盘时代码不变，没有时原来只会崩，所以不设 `_OLD` 开关；将军录像里没有原始按键）。`orders.lua` 只在瞄准了东西时按 ESC；`planning.lua` 只在简介开着时按 ESC（`memo.wasOpen`：没开时这一步照旧判失败）。开窗口时两步都和以前一样。
+- **没改**：`fullpar.sh` 不把这两组改成开窗口跑（`--harness` 没用）。并行开窗口不互相干扰（runpar -j 4 和串行的通过/失败一样），但开窗口的 planning 每步在哪一帧完成取决于客户端的时序（默认规则串行对并行 19 条 CRC 有 16 条不同），放进完整周期会让每次 parcmp 都有差异。另加 `build/claude-jobs/pf/p0win.sh <前缀>`：两组开窗口、规则 4 和默认规则，默认串行。
+- **验证**：完整周期 p0cn 对 F3-2 的 f32n：将军 5 个录像 0 差异；红警 3 m2 / m3 / m3b / m3f / m3fo / m3fn / m3fno 0；规则 2 / 3（128 + 128）、t11、oldt11 0 / 0；差异只有 orders（a / b / p / o / olda / oldp / oldo：124 → 0，6 过 19 败）和 planning（pl / oldpl 各 3 条：139 → 0，1 过 15 败）：无头仍然过不了看屏幕和鼠标的步骤，这是预期的。开窗口（p0win p0cn，串行）：规则 4 planning 16 / 16、orders 25 / 25；默认规则 planning 16 / 16、orders 24 / 25（「倒车到那里、朝向不变」转了 26 度：只在默认规则下失败，规则 4 通过；开窗口时这次的改动不起作用，与它无关）。
+
 ### 规则 4 · F3-2：攻击状态机里的最小射程和 FinishAttackOnceStarted（改正 F3-1 的两处读法）
 - **依据**：第二十二轮 A 22.1.8（`claude_docs/r22_results_A.md` "CHANGE FOR F3-2"，`ida_exports_round22/20261105T201149Z_b123456` 的 `f3e22.c`，E1；字段的 XML 名字来自 SAGE 哈希，E2）：武器模板 +4 = AttackRange，**+8 = MinimumAttackRange**，**+314 = FinishAttackOnceStarted**（布尔），`[[w+4]+4]` 就是模板起点。第二十一轮 A 把 6FEA10 / 6DED20 读的 +8 当成"射程"，+314 当成不知道的字段；F3-1（2c836ceb0）照那个做了。第二十二轮草稿先用哈希对出来（E2），第二十二轮 A 用伪代码和 CPU 样例证实（C22.1a–d）。
 - **重读**（第二十一轮 `mtao21.c` / `fire21.c` / `fld21.c`，按改正后的字段）：
