@@ -127,6 +127,13 @@
 
 ---
 
+## 2026-11-06
+
+### 规则 4 体检（P0-4）· 修 1：F3 原生的接近（1）补将军的“不追”规则（`GGC_RA3_ATTACK_HOLD_OLD`）
+- **问题**（`claude_docs/网络测试就绪差距11-05.md` P0-4；分诊表 `~/p2tools/land/TRIAGE.md`）：规则 4（`GGC_RULES_ON=physics,fsm`）下跑规则 3 的 128 个场景（`l4xr4`，对 `n2cng3`），`stances` 第 55 行失败：HOLD_POSITION 的 `ho` 自己选中目标后追了 390。只开 fsm 就有，`GGC_RA3_ATTACK_OLD=1` 就过。F3 原生的 1 UnitAIMoveToAttackObjectState 没有姿态的规矩；规则 3 靠将军 `AIAttackApproachTargetState::onEnter` 的一条：人类玩家的单位、上一条命令来自 AI（自己选的目标）、`isAllowedToChase` 为假（`setRA3Stance`：除 AGGRESSIVE 外都假）、不是近战武器、不在 AI_GUARD_RETALIATE → 攻击失败。原版靠姿态的闲置根状态（16 / 93 / 94 / 95，HOLD_GROUND）管，F5 才做原生。
+- **改动**（`RA3FsmTable.cpp`）：`attackMayNotChase`，在 `RA3MoveToAttackState::onEnter`（只对目标物体，不对地点）照上面那条返回失败；81FCC0 表里 1 失败 → 整个攻击失败。被装着的单位（驻军里的步兵去窗口也走 1，R11.5 (2)，`garrison` 的 c1）不算追，照旧。`GGC_RA3_ATTACK_HOLD_OLD=1`：照旧追（F3-1 / F3-2）。
+- **验证**：编译一次过。完整周期 `l4f2` 对 `n2cn`：502 个运行 0 差异（将军 5 个录像、红警 3 录像、各组场景，含规则 4 的 a / b / t11 / old* 组）。规则 4 跑规则 2 / 3 的 128 + 128 个场景（`l4f2x`）：`stances` 过，没有新的失败（`garrison` 的驻军步兵去窗口照旧）；`GGC_RA3_ATTACK_HOLD_OLD=1`（`l4f2h`）的 CRC 行和改前（`l4x`）256 个逐行相同。
+
 ## 2026-11-05
 
 ### 网络测试就绪 · P0-8（net0 N2）：加入局域网对战要程序、引擎 INI、红警 3 数据、逻辑开关指纹都相同（只在红警 3 模式）

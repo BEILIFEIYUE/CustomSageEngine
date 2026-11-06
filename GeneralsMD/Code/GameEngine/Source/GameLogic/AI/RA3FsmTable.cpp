@@ -85,6 +85,9 @@
 // "nearer than the minimum range less 5", by the edges' 2D distance (GGC_RA3_ATTACK_MINRANGE_OLD=1: within the range
 // less 5 by the centres', as F3-1); 6FED50's "busy" and 81C350 read the weapon's FinishAttackOnceStarted
 // (GGC_RA3_ATTACK_FINISHONCE_OLD=1: clear for every weapon, as F3-1).
+// F3 stand-in (5) (2026-11-06, P0-4 rules-4 health check, stances.txt): 1's enter fails for a human player's unit that
+// auto-acquired its target and may not chase (Generals' rule, while the stance roots are not native: attackMayNotChase);
+// GGC_RA3_ATTACK_HOLD_OLD=1: it goes after it, as before.
 //
 // F6 (IDA round 20 C 20.7, fsurvey.c, E1): entering and leaving native in mode 7 (and 3: the same rows): 15 EnterGoal
 // (child 802190: 1 MoveToGoal -> 2000 CanEnter), 38 ExitGoal (child 802370: 1 MoveToGoal), 28 MoveToAndEvacuate (child
@@ -1890,6 +1893,29 @@ RA3AimFireState::~RA3AimFireState() { }
 /// firing here (the weapon set's, from the roots: round 21 A item 1). The
 /// cleanup (803920): 6D96F0(AI, 0) (not known), statuses 115 and 157 off, then 7F6D30's: the child goes, the AI's path
 /// none and the move ended (friend_endingMove). GGC_RA3_ATTACK_APPROACH_OFF=1: the child is 803CB0 (F3 stand-in 1)
+/// (rules 4, F3 stand-in 5: the stances' gap) a human player's unit that took its target by itself (its AI's last command
+/// from the AI: auto-acquired) and may not chase (setRA3Stance: every stance but AGGRESSIVE) does not go after it: 1's
+/// enter fails, and so the attack (81FCC0: 1 -> failure), as Generals' AIAttackApproachTargetState::onEnter does (not in
+/// AI_GUARD_RETALIATE; a contact weapon still goes). The original's stance roots (16 / 93 / 94 / 95: HOLD_GROUND keeps a
+/// unit on HOLD_POSITION where it is) are not native yet (F5), so their rule comes from the rules-3 stand-in; so a unit on
+/// HOLD_POSITION holds (stances.txt: ho). GGC_RA3_ATTACK_HOLD_OLD=1: it goes after it (as F3-1 / F3-2)
+static Bool attackMayNotChase( Object *obj, Object *target )
+{
+	if ( GGC_LOGIC_ENV( "GGC_RA3_ATTACK_HOLD_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_ATTACK_HOLD_OLD" )[0] == '1' )
+		return FALSE;
+	AIUpdateInterface *ai = obj->getAI();
+	const Player *player = obj->getControllingPlayer();
+	const Weapon *weapon = obj->getCurrentWeapon();
+	if ( ai == nullptr || target == nullptr || player == nullptr || weapon == nullptr )
+		return FALSE;
+	// (a unit in a garrison goes to a window through 1, R11.5 (2): not a chase; garrison.txt c1)
+	if ( obj->getContainedBy() != nullptr )
+		return FALSE;
+	if ( player->getPlayerType() != PLAYER_HUMAN || ai->getCurrentStateID() == AI_GUARD_RETALIATE )
+		return FALSE;
+	return ai->getLastCommandSource() == CMD_FROM_AI && !ai->isAllowedToChase() && !weapon->isContactWeapon();
+}
+
 class RA3MoveToAttackState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToAttackState, "RA3MoveToAttackState" )
@@ -1898,6 +1924,8 @@ public:
 	virtual StateReturnType onEnter() override
 	{
 		if ( !isPosition() && goalOf( this ) == nullptr )
+			return STATE_FAILURE;
+		if ( !isPosition() && attackMayNotChase( getMachineOwner(), goalOf( this ) ) )
 			return STATE_FAILURE;
 		return enterChild();
 	}
