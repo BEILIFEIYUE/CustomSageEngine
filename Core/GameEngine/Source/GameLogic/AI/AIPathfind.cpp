@@ -199,6 +199,21 @@ void Pathfinder::reset()
 	m_isMapReady = false;
 	m_cumulativeCellsAllocated = 0;
 
+	// OpenCNC (P0-5 path cap): nothing counted, no search running
+	m_ra3FrameCount = 0;
+	m_ra3ExtraMoveAway = 0;
+	m_ra3CapOn = false;
+	m_ra3SearchStart = 0;
+	m_ra3Cap = 0;
+	m_ra3WantPartial = false;
+	m_ra3TrackBest = false;
+	m_ra3LastPartial = false;
+	m_ra3StartCell = nullptr;
+	m_ra3Best = nullptr;
+	m_ra3BestScore = FLT_MAX;
+	m_ra3BestIndex = -1;
+	m_ra3HierPath = nullptr;
+
 	debugPathPos.x = 0.0f;
 	debugPathPos.y = 0.0f;
 	debugPathPos.z = 0.0f;
@@ -2404,6 +2419,154 @@ Path *Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 }
 
 
+// ---------------------------------------------------------------------------------------------------------------------
+// OpenCNC (P0-5 path cap, rules 4 only; IDA round 23 23.1 (pq23, E1 / E2), the user's OK of 2026-11-06; replaces the
+// resumable search, which the original does not have). Red Alert 3's search limits:
+// - every grid search object (69B450) has a cap of 500 (dword CB11BC) counted neighbours: unvisited neighbour cells
+//   (68A870: not yet on the open / closed list, the layer and extent tests), counted before the passability test, at most 8
+//   an expansion; times AI+396 (7EE790: MinimumAttackRange - 5 > 50 ? (MinimumAttackRange - 5) * 0.02 : 1.0, set for 85's
+//   attack path). At the cap the expansion (6AA960) refuses (-1) and the driver (69B5E0) takes its failure branch, as when
+//   the open list runs out: NORMAL / ATTACK (6B26E0 / 6B24E0) give a partial path to the best cell seen (6AEA20: the
+//   furthest along the hierarchical route, else the least distance^2 + cost^2 * 0.01 * factor), the other kinds none
+//   (5FF8A0 = ret; a collision reaction cut also sets status 201 EXCEEDED_PATH_NEIGHBOR_COUNT);
+// - the hierarchical search (6AB980) has the same cap but cuts only once its closest node is 17 cells or more from the
+//   start (else it goes on); then the route to that node;
+// - a partial path is not searched on: the same request is made again later from where the unit is (ring 1 -> 70D950 ->
+//   6B4830, "extend"; AIUpdateInterface::ra3MaybeExtendPath here);
+// - the frame's budget (MaxPathfindCellsPerFrame 2000) is looked at between requests only; over it one move-away (+56)
+//   and five collision-reaction (+52) searches a frame still pass.
+// Ours, in our cells (Red Alert 3's are 20 wide, ours 10: its numbers x 4 by area; a stand-in, see DESIGN.md):
+// - the count: m_ra3FrameCount, where 68A870 counts (examineNeighboringCells, after the open / closed and diagonal tests,
+//   before the passability ones) and for each cell the line walk (examineCellsCallback, ours) opens or re-opens, so that
+//   the cap bounds the work; one search's count is m_ra3FrameCount - m_ra3SearchStart (ra3BeginSearch);
+// - the cap RA3_PATH_CELL_CAP for internalFindPath, findClosestPath, findAttackPath (with AI+396's rule on the weapon's
+//   MinimumAttackRange), getMoveAwayFromPath, patchPath and findSafePath: at it the search stops before its next
+//   expansion. internalFindPath for computePath's main search (m_ra3WantPartial) keeps its best cell (ra3NoteBest) and
+//   gives the partial path to it at the cap and when its open list runs out; findClosestPath and findAttackPath give
+//   their closest cell's path (Generals' closest cell as the stand-in); the others none. ra3TakePartial tells computePath;
+// - the hierarchical search: RA3_HIER_CELL_CAP and the 17-cell rule (34 of ours), then its closest route;
+// - the budget: RA3_PATH_CELLS_PER_FRAME instead of Generals' PATHFIND_CELLS_PER_FRAME, between requests; over it one
+//   getMoveAwayFromPath a frame. The five collision reactions have no grid search here (RA3PushGame's detourPath).
+// Red Alert 3's rule set with the new physics (rules 4) only; GGC_RA3_PATHCAP_OLD=1: as before. Rules 2 / 3 and Generals
+// as before (m_ra3FrameCount is counted in every game, read only under rules 4).
+// ---------------------------------------------------------------------------------------------------------------------
+static const Int RA3_PATH_CELL_CAP = 2000;			///< 500 (CB11BC) x 4
+static const Int RA3_PATH_CELLS_PER_FRAME = 8000;	///< 2000 (MaxPathfindCellsPerFrame) x 4
+static const Int RA3_EXTRA_MOVE_AWAY = 1;			///< MaxExtraMoveAwayFromPathPathsPerFrame
+static const Int RA3_HIER_CELL_CAP = 5120;			///< 500 x (320 / 100)^2: RA3's blocks are 16 of its cells, ours 10 of ours
+static const Int RA3_HIER_CUT_DIST_SQR = 34 * 34;	///< 6AB980's 289 (17 RA3 cells) in our cells
+static const Real RA3_ROUTE_NEAR = 60.0f;			///< 6AEA20: 3.0 (RA3 cells) off the route
+static const Real RA3_ROUTE_DZ = 20.0f;				///< 6AEA20: 20 in height
+static const Real RA3_BEST_COST_FACTOR = 0.0f;		///< 6AEA20's req+60 for a move: not known (Generals' closest path uses 0)
+
+Bool Pathfinder::ra3PathCapOn()
+{
+	if (!OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::ruleSetOf(nullptr) != OpenCNCRules::RULESET_RA3)
+		return false;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (path cap) a search begins: its cap (times capScale: AI+396), its start, whether it keeps its best cell
+void Pathfinder::ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest )
+{
+	m_ra3CapOn = ra3PathCapOn();
+	m_ra3SearchStart = m_ra3FrameCount;
+	m_ra3Cap = (Int)(RA3_PATH_CELL_CAP * capScale);
+	m_ra3TrackBest = m_ra3CapOn && trackBest;
+	m_ra3LastPartial = false;
+	m_ra3StartCell = start;
+	m_ra3Best = nullptr;
+	m_ra3BestScore = FLT_MAX;
+	m_ra3BestIndex = -1;
+}
+
+/// (path cap) 6AEA20, each cell taken off the open list: the best cell for a partial path. With a hierarchical route
+/// (findPath's, m_ra3HierPath) the furthest along it: within RA3_ROUTE_NEAR of one of its segments, within RA3_ROUTE_DZ in
+/// height (or on the ground with the route below), at the best's place or later; without, the least distance^2 to the
+/// goal (+ cost^2 * 0.01 * RA3_BEST_COST_FACTOR). Either way a spot it may stop on (checkDestination: 6A6E40's family;
+/// validMovementPosition: the terrain gate), not the start, and on a bridge's layer only when the goal is on one.
+/// Not mapped: 6AEA20's radius test (Radius_dispatchChain) and its line test for a height step over 20
+void Pathfinder::ra3NoteBest( const Object *obj, PathfindCell *cell, const PathfindCell *goalCell, Int radius,
+	Bool centerInCell, Bool isCrusher, LocomotorSurfaceTypeMask surfaces )
+{
+	if (m_isTunneling || cell == m_ra3StartCell || obj == nullptr || goalCell == nullptr)
+		return;
+	const Bool cellOnBridge = cell->getLayer() != LAYER_GROUND && cell->getLayer() != LAYER_WALL;
+	const Bool goalOnBridge = goalCell->getLayer() != LAYER_GROUND && goalCell->getLayer() != LAYER_WALL;
+	if (cellOnBridge && !goalOnBridge)
+		return;
+	if (m_ra3HierPath != nullptr)
+	{
+		Coord3D pos;
+		adjustCoordToCell(cell->getXIndex(), cell->getYIndex(), centerInCell, pos, cell->getLayer());
+		Real nodeZ = pos.z;
+		const Int index = ra3RouteIndex(pos, nodeZ);
+		if (index < 0 || index < m_ra3BestIndex)
+			return;
+		if (fabs(nodeZ - pos.z) > RA3_ROUTE_DZ && (cell->getLayer() != LAYER_GROUND || nodeZ > pos.z))
+			return;
+		if (!checkDestination(obj, cell->getXIndex(), cell->getYIndex(), cell->getLayer(), radius, centerInCell)
+			|| !validMovementPosition(isCrusher, surfaces, cell))
+			return;
+		m_ra3Best = cell;
+		m_ra3BestIndex = index;
+		return;
+	}
+	const Int dx = goalCell->getXIndex() - cell->getXIndex();
+	const Int dy = goalCell->getYIndex() - cell->getYIndex();
+	const Real cost = (Real)cell->getCostSoFar();
+	const Real score = (Real)(dx * dx + dy * dy) + cost * cost * COST_TO_DISTANCE_FACTOR_SQR * RA3_BEST_COST_FACTOR;
+	if (score >= m_ra3BestScore)
+		return;
+	if (!checkDestination(obj, cell->getXIndex(), cell->getYIndex(), cell->getLayer(), radius, centerInCell)
+		|| !validMovementPosition(isCrusher, surfaces, cell))
+		return;
+	m_ra3Best = cell;
+	m_ra3BestScore = score;
+}
+
+/// (path cap) the last segment of m_ra3HierPath within RA3_ROUTE_NEAR of pos (its index, its start's height), or -1
+Int Pathfinder::ra3RouteIndex( const Coord3D &pos, Real &nodeZ )
+{
+	Int found = -1;
+	Int index = 0;
+	for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext(), ++index)
+	{
+		const Coord3D *a = node->getPosition();
+		const Coord3D *b = node->getNext() != nullptr ? node->getNext()->getPosition() : a;
+		const Real abx = b->x - a->x;
+		const Real aby = b->y - a->y;
+		const Real apx = pos.x - a->x;
+		const Real apy = pos.y - a->y;
+		const Real len2 = abx * abx + aby * aby;
+		Real t = len2 > 0.0f ? (apx * abx + apy * aby) / len2 : 0.0f;
+		if (t < 0.0f)
+			t = 0.0f;
+		if (t > 1.0f)
+			t = 1.0f;
+		const Real ox = apx - t * abx;
+		const Real oy = apy - t * aby;
+		if (ox * ox + oy * oy <= RA3_ROUTE_NEAR * RA3_ROUTE_NEAR)
+		{
+			found = index;
+			nodeZ = a->z;
+		}
+	}
+	return found;
+}
+
+/// (path cap) 6B3C90's gate for a move-away search: under the frame's budget always, over it RA3_EXTRA_MOVE_AWAY a frame
+Bool Pathfinder::ra3MoveAwayAllowed()
+{
+	if (!ra3PathCapOn() || m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME)
+		return true;
+	if (m_ra3ExtraMoveAway >= RA3_EXTRA_MOVE_AWAY)
+		return false;
+	++m_ra3ExtraMoveAway;
+	return true;
+}
+
 /**
  * Process some path requests in the pathfind queue.
  */
@@ -2411,6 +2574,9 @@ Path *Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 void Pathfinder::processPathfindQueue()
 {
 	//USE_PERF_TIMER(processPathfindQueue)
+	// OpenCNC (P0-5 path cap): a new frame's count (6B45F0: +24 / +28 / +32 = 0)
+	m_ra3FrameCount = 0;
+	m_ra3ExtraMoveAway = 0;
 	if (!m_isMapReady) {
 		return;
 	}
@@ -2445,7 +2611,9 @@ void Pathfinder::processPathfindQueue()
 
 	m_cumulativeCellsAllocated = 0;	// Number of pathfind cells examined.
 	Int pathsFound = 0;
-	while (m_cumulativeCellsAllocated < PATHFIND_CELLS_PER_FRAME &&
+	// OpenCNC (P0-5 path cap, rules 4): Red Alert 3's budget in our cells, looked at between requests (6B4160)
+	const Bool ra3Budget = ra3PathCapOn();
+	while ((ra3Budget ? m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME : m_cumulativeCellsAllocated < PATHFIND_CELLS_PER_FRAME) &&
 		m_queuePRTail!=m_queuePRHead) {
 		Object *obj = TheGameLogic->findObjectByID(m_queuedPathfindRequests[m_queuePRHead]);
 		m_queuedPathfindRequests[m_queuePRHead] = INVALID_ID;
@@ -2459,6 +2627,7 @@ void Pathfinder::processPathfindQueue()
 				Int64 partsBefore[PerfStats::PP_COUNT];
 				memcpy(partsBefore, PerfStats::g_pathPartTicks, sizeof(partsBefore));
 				const Bool slowWasStuck = ai->isBlockedAndStuck(), slowHadPath = ai->getPath() != nullptr;
+				m_ra3LastPartial = false;	// (OpenCNC P0-5 path cap) only this request's searches tell computePath
 				ai->doPathfind(this);
 				pathsFound++;
 				// (C2 diagnosis) GGC_PATH_SLOWLOG=<cells>: who asked for a grid path that took that many cells or more
@@ -2657,6 +2826,9 @@ struct ExamineCellsStruct
 					return 0; // keep going.
 			}
 
+			// OpenCNC (P0-5 path cap): each cell the line walk opens or re-opens counts (ours: so the cap bounds the work)
+			++d->thePathfinder->m_ra3FrameCount;
+
 			// (OpenCNC R9.5: computed only when needed)
 			Int costRemaining = 0;
 			costRemaining = to->costToGoal( d->goalCell );
@@ -2804,6 +2976,10 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 					continue;
 				}
 			}
+
+			// OpenCNC (P0-5 path cap): Red Alert 3 counts the neighbour here (68A870: not looked at yet, before the passability
+			// tests; 6AA960 adds them to the search's count)
+			++m_ra3FrameCount;
 
 			// do the gravity check here
 			if ( locomotorSet.isDownhillOnly() )
@@ -2973,12 +3149,21 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 	m_zoneManager.clearPassableFlags();
 	Path *hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
 	if (hPat) {
-		deleteInstance(hPat);
+		// OpenCNC (P0-5 path cap, rules 4): computePath's search keeps the route for its best cell (6AEA20)
+		if (m_ra3WantPartial && ra3PathCapOn())
+			m_ra3HierPath = hPat;
+		else
+			deleteInstance(hPat);
 	}	else {
 		m_zoneManager.setAllPassable();
 	}
 
 	Path *pat = internalFindPath(obj, locomotorSet, from, rawTo);
+	if (m_ra3HierPath != nullptr)
+	{
+		deleteInstance(m_ra3HierPath);
+		m_ra3HierPath = nullptr;
+	}
 	if (pat!=nullptr) {
 		return pat;
 	}
@@ -3143,6 +3328,8 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 	m_closedList.reset();
 
 	Int cellCount = 0;
+	// OpenCNC (P0-5 path cap): Red Alert 3's NORMAL search (C18BB0)
+	ra3BeginSearch(1.0f, parentCell, m_ra3WantPartial);
 
 	//
 	// Continue search until "open" list is empty, or
@@ -3196,6 +3383,12 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 
 		// put parent cell onto closed list - its evaluation is finished
 		parentCell->putOnClosedList( m_closedList );
+
+		// OpenCNC (P0-5 path cap, rules 4): the best cell (6AEA20), then the cap (6AA960: no expansion at it)
+		if (m_ra3TrackBest)
+			ra3NoteBest(obj, parentCell, goalCell, radius, centerInCell, isCrusher, locomotorSet.getValidSurfaces());
+		if (ra3CapReached())
+			break;
 
 		// Check to see if we can change layers in this cell.
 		checkChangeLayers(parentCell);
@@ -3265,6 +3458,30 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 	}
 #endif
 
+	// OpenCNC (P0-5 path cap, rules 4; 6B26E0): computePath's search, cut by the cap or with its open list run out (the
+	// same failure branch, 69B5E0), gives the partial path to its best cell; none: no path, as before
+	if (m_ra3TrackBest && m_ra3Best != nullptr)
+	{
+		PathfindCell *best = m_ra3Best;
+		m_ra3Best = nullptr;
+		m_isTunneling = false;
+		Path *partial = buildActualPath( obj, locomotorSet.getValidSurfaces(), from, best, centerInCell, false );
+		m_ra3LastPartial = partial != nullptr;
+#if RETAIL_COMPATIBLE_PATHFINDING
+		if (!s_useFixedPathfinding)
+		{
+			goalCell->releaseInfo();
+			cleanOpenAndClosedLists();
+		}
+		else
+#endif
+		{
+			cleanOpenAndClosedLists();
+			parentCell->releaseInfo();
+			goalCell->releaseInfo();
+		}
+		return partial;
+	}
 	m_isTunneling = false;
 #if RETAIL_COMPATIBLE_PATHFINDING
 	if (!s_useFixedPathfinding)
@@ -4256,6 +4473,8 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 
 	PathfindCell *closestCell = nullptr;
 	Real closestDistSqr = sqr(HUGE_DIST);
+	const Bool ra3HierCap = ra3PathCapOn();	// OpenCNC (P0-5 path cap): 6AB980's cut
+	Bool ra3HierCut = false;
 
 	//
 	// Continue search until "open" list is empty, or
@@ -4449,6 +4668,21 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 		// put parent cell onto closed list - its evaluation is finished
 		parentCell->putOnClosedList( m_closedList );
 
+		// OpenCNC (P0-5 path cap, rules 4; 6AB980): past its cap the search stops once its closest node is 17 RA3 cells
+		// (34 of ours) or more from the start, and gives the route to it (6ABD90); nearer, it goes on
+		if (ra3HierCap && cellCount >= RA3_HIER_CELL_CAP && closestCell != nullptr)
+		{
+			ICoord2D ra3From;
+			worldToCell(&clipFrom, &ra3From);
+			const Int ex = closestCell->getXIndex() - ra3From.x;
+			const Int ey = closestCell->getYIndex() - ra3From.y;
+			if (ex * ex + ey * ey >= RA3_HIER_CUT_DIST_SQR)
+			{
+				ra3HierCut = true;
+				break;
+			}
+		}
+
 		Int i;
 		zoneStorageType examinedZones[PathfindZoneManager::ZONE_BLOCK_SIZE];
 		Int numExZones = 0;
@@ -4579,7 +4813,7 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 		}
 	}
 
-	if (closestOK && closestCell) {
+	if ((closestOK || ra3HierCut) && closestCell) {	// (OpenCNC P0-5 path cap: or cut)
 		m_isTunneling = false;
 		// construct and return path
 		Path *path =  buildHierarchicalPath( from, closestCell );
@@ -5354,6 +5588,7 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 	// until goal is found.
 	//
 	Bool foundGoal = false;
+	ra3BeginSearch(1.0f, parentCell, false);	// OpenCNC (P0-5 path cap): a NORMAL-like search
 	while( !m_openList.empty() )
 	{
 		Real dx;
@@ -5455,6 +5690,11 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 			if (skip) {
 				continue;
 			}
+		}
+		// OpenCNC (P0-5 path cap, rules 4): at the cap the closest cell's path, as when the open list runs out (partial)
+		if (ra3CapReached()) {
+			m_ra3LastPartial = closesetCell != nullptr;
+			break;
 		}
 		// If we haven't already found the goal cell, continue examining. [8/25/2003]
 		if (!foundGoal) {
@@ -7045,6 +7285,9 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 	PerfStats::PathScope perfScope(PerfStats::PP_AWAY);	// -perfReport (R9.5): reads only
 	if (!m_isMapReady)
 		return nullptr; // Should always be ok.
+	// OpenCNC (P0-5 path cap, rules 4; 6B3C90's gate): over the frame's budget only RA3_EXTRA_MOVE_AWAY a frame
+	if (!ra3MoveAwayAllowed())
+		return nullptr;
 
 #ifdef DEBUG_LOGGING
 	Int startTimeMS = ::GetTickCount();
@@ -7135,6 +7378,7 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 		boxHalfWidth = obj->getGeometryInfo().getBoundingCircleRadius() + otherObj->getGeometryInfo().getBoundingCircleRadius()
 			+ PATHFIND_CELL_SIZE_F;
 
+	ra3BeginSearch(1.0f, nullptr, false);	// OpenCNC (P0-5 path cap): MOVE AWAY FROM, none at the cap
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -7213,6 +7457,9 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 		}
 		// put parent cell onto closed list - its evaluation is finished
 		parentCell->putOnClosedList( m_closedList );
+
+		if (ra3CapReached())	// OpenCNC (P0-5 path cap, rules 4): none at the cap (5FF8A0)
+			break;
 
 		// Check to see if we can change layers in this cell.
 		checkChangeLayers(parentCell);
@@ -7388,6 +7635,7 @@ Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet
 		return nullptr;
 	}
 
+	ra3BeginSearch(1.0f, nullptr, false);	// OpenCNC (P0-5 path cap): PATCH, none at the cap
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -7438,6 +7686,8 @@ Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet
 		// put parent cell onto closed list - its evaluation is finished
 		parentCell->putOnClosedList( m_closedList );
 
+		if (ra3CapReached())	// OpenCNC (P0-5 path cap, rules 4): none at the cap (5FF8A0)
+			break;
 		if (cellCount < CELL_LIMIT) {
 			// Check to see if we can change layers in this cell.
 			checkChangeLayers(parentCell);
@@ -7717,6 +7967,11 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 		checkLOS = true;
 	}
 
+	// OpenCNC (P0-5 path cap, rules 4): Red Alert 3's ATTACK search (C189D0), its cap times AI+396's rule (7EE790)
+	{
+		const Real ra3MinRange = (weapon != nullptr && weapon->getTemplate() != nullptr) ? weapon->getTemplate()->getMinimumAttackRange() - 5.0f : 0.0f;
+		ra3BeginSearch(ra3MinRange > 50.0f ? ra3MinRange * 0.02f : 1.0f, parentCell, false);
+	}
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -7879,7 +8134,13 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 		// put parent cell onto closed list - its evaluation is finished
 		parentCell->putOnClosedList( m_closedList );
 
-		if (cellCount < ATTACK_CELL_LIMIT) {
+		// OpenCNC (P0-5 path cap, rules 4): at the cap the closest cell's path (6B24E0; Generals' closest cell as the stand-in
+		// for its best), partial; Generals' ATTACK_CELL_LIMIT then not used
+		if (ra3CapReached()) {
+			m_ra3LastPartial = closestCell != nullptr;
+			break;
+		}
+		if (cellCount < ATTACK_CELL_LIMIT || m_ra3CapOn) {
 				// Check to see if we can change layers in this cell.
 			checkChangeLayers(parentCell);
 			cellCount += examineNeighboringCells(parentCell, goalCell, locomotorSet, isHuman, centerInCell,
@@ -7995,6 +8256,7 @@ Path *Pathfinder::findSafePath( const Object *obj, const LocomotorSet& locomotor
 
 	Real farthestDistanceSqr = 0;
 
+	ra3BeginSearch(1.0f, nullptr, false);	// OpenCNC (P0-5 path cap): SAFE, none at the cap
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -8076,6 +8338,9 @@ Path *Pathfinder::findSafePath( const Object *obj, const LocomotorSet& locomotor
 
 		// put parent cell onto closed list - its evaluation is finished
 		parentCell->putOnClosedList( m_closedList );
+
+		if (ra3CapReached())	// OpenCNC (P0-5 path cap, rules 4): none at the cap (5FF8A0)
+			break;
 
 		// Check to see if we can change layers in this cell.
 		checkChangeLayers(parentCell);

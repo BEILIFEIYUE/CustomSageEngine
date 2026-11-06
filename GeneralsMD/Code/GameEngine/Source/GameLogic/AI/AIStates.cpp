@@ -2051,7 +2051,9 @@ StateReturnType AIInternalMoveToState::update()
 		else
 			ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;
 	}
-	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist() || ra3There))
+	// OpenCNC (P0-5 path cap, rules 4): not there on a partial path (its extend is asked for)
+	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist() || ra3There)
+		&& !ai->ra3PathPartial())
 	{
 		if (ai->isDoingGroundMovement()) {
 			// sanity check

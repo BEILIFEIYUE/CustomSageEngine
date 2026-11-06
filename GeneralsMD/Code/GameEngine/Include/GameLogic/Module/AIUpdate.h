@@ -787,6 +787,10 @@ public:
 	Int getTmpValue() {return m_tmpInt;}
 
 	Bool getRetryPath() {return m_retryPath;}
+	/// OpenCNC (P0-5 path cap, rules 4): the path is partial (Red Alert 3's search cap cut it): asked for again near its
+	/// end (ra3MaybeExtendPath); a move does not end on it
+	Bool ra3PathPartial() const { return m_ra3PathPartial; }
+	void ra3MaybeExtendPath();
 
 	void setAllowedToChase( Bool allow ) { m_allowedToChase = allow; }
 	Bool isAllowedToChase() const { return m_allowedToChase; }
@@ -914,6 +918,9 @@ private:
 	Bool				m_isAiDead;									///< TRUE if dead
 	Bool				m_isRecruitable;						///< TRUE if recruitable by the ai.
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
+	Bool				m_ra3PathPartial;				///< OpenCNC (P0-5 path cap): ra3PathPartial
+	Bool				m_ra3Extending;					///< (P0-5 path cap) this request is an extend (doPathfind -> computePath)
+	Coord3D				m_ra3ExtendGoal;				///< (P0-5 path cap) the goal the partial path was asked for
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Int					m_ra3Stance;								///< OpenCNC (Red Alert 3): RA3Stance (saved by RA3StancesBehavior)

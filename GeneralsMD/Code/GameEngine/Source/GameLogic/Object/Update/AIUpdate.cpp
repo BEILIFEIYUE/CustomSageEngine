@@ -316,6 +316,9 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_isRecruitable = TRUE; // Things default to being recruitable.
 	m_executingWaypointQueue = FALSE;
 	m_retryPath = FALSE;
+	m_ra3PathPartial = FALSE;	// OpenCNC (P0-5 path cap)
+	m_ra3Extending = FALSE;
+	m_ra3ExtendGoal.set(0.0f, 0.0f, 0.0f);
 	m_isInUpdate = FALSE;
 	m_fixLocoInPostProcess = FALSE;
 
@@ -444,6 +447,9 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	//CRCDEBUG_LOG(("AIUpdateInterface::doPathfind() for object %d", getObject()->getID()));
 	m_waitingForPath = FALSE;
+	// OpenCNC (P0-5 path cap): an extend (ra3MaybeExtendPath) is for computePath below only
+	const Bool ra3Extend = m_ra3Extending;
+	m_ra3Extending = FALSE;
 	UnitTrace::PathScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, the path it got
 	if (m_isSafePath) {
 		destroyPath();
@@ -497,7 +503,8 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 			victim = TheGameLogic->findObjectByID(m_requestedVictimID);
 		}
 		if (computeAttackPath(pathfinder, victim, &m_requestedDestination))	{
-			if (getPath()) {
+			// OpenCNC (P0-5 path cap, rules 4): a partial attack path (6B24E0) places no goal claim (70D310: 6988B0)
+			if (getPath() && !TheAI->pathfinder()->ra3TakePartial()) {
 				TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
 					getPath()->getLastNode()->getLayer());
 			}
@@ -534,8 +541,12 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 			fprintf(stderr, "[claim] f%u %u %s: goal %.1f %.1f -> %.1f %.1f\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
 				getObject()->getTemplate()->getName().str(), asked.x, asked.y, m_requestedDestination.x, m_requestedDestination.y);
 	}
+	m_ra3Extending = ra3Extend;	// OpenCNC (P0-5 path cap)
 	computePath(pathfinder, &m_requestedDestination);
-	if (m_isFinalGoal && isDoingGroundMovement() && getPath()) {
+	m_ra3Extending = FALSE;
+	// (P0-5 path cap, rules 4) a partial path places no goal claim (70D310: 6988B0 false); the claim made as it was asked
+	// for stays
+	if (m_isFinalGoal && isDoingGroundMovement() && getPath() && !m_ra3PathPartial) {
 		TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
 			getPath()->getLastNode()->getLayer());
 	}
@@ -549,6 +560,33 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		wakeUpNow();
 	}
 #endif
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (P0-5 path cap, rules 4; IDA round 23 23.1: ring 1 -> 70D950 -> 6B4830, E1): a partial path (computePath:
+/// Red Alert 3's search cap cut it, m_ra3PathPartial) is not searched on: the same request is made again from where the
+/// unit is ("extend": 6B4830 copies the path's request, ++req+152, puts the object's position as its start and swaps the
+/// new path into the old one). When: who pushes ring 1 is not known (E0); ours when less than RA3_PATH_EXTEND_DIST of
+/// the partial path is left. Queued as any request (the frame's budget holds it back, as it holds back ring 1); the old
+/// path stays until the new one is there (computePath, m_ra3Extending), and is kept, then complete, when none is found.
+/// Red Alert 3's 86 and Generals' move do not end on a partial path (they wait for the extend)
+static const Real RA3_PATH_EXTEND_DIST = 4.0f * PATHFIND_CELL_SIZE_F;
+void AIUpdateInterface::ra3MaybeExtendPath()
+{
+	if (m_path == nullptr || !m_isMoving || m_waitingForPath || m_locomotorGoalType != POSITION_ON_PATH
+		|| !Pathfinder::ra3PathCapOn())
+		return;
+	if (getLocomotorDistanceToGoal() > RA3_PATH_EXTEND_DIST)
+		return;
+	m_requestedDestination = m_ra3ExtendGoal;
+	m_waitingForPath = TRUE;
+	m_ra3Extending = TRUE;
+	if (!TheAI->pathfinder()->queueForPath(getObject()->getID()))
+	{
+		m_waitingForPath = FALSE;
+		m_ra3Extending = FALSE;
+		m_ra3PathPartial = FALSE;
+	}
 }
 
 /* Requests a path to be found.  Note that if it is possible to do it without having to use the
@@ -1511,6 +1549,10 @@ UpdateSleepTime AIUpdateInterface::update()
 	if (RA3OrderChain::afterAIUpdate(getObject(), this))
 		subMachineSleep = UPDATE_SLEEP_NONE;
 
+	// OpenCNC (P0-5 path cap, rules 4): a partial path near its end is asked for again (ra3MaybeExtendPath)
+	if (m_ra3PathPartial)
+		ra3MaybeExtendPath();
+
 	UnsignedInt now = TheGameLogic->getFrame();
 	if (m_queueForPathFrame != 0)
 	{
@@ -2156,7 +2198,8 @@ Bool AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Coord3D *destination )
 {
 
-	if (!m_isBlockedAndStuck)	{
+	// OpenCNC (P0-5 path cap): an extend keeps the partial path until the new one is there (6B4830 swaps it in)
+	if (!m_isBlockedAndStuck && !m_ra3Extending)	{
 		destroyPath();
 	}
 
@@ -2189,6 +2232,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 
 	Path *theNewPath = nullptr;
 	TheAI->pathfinder()->setIgnoreObstacleID( getIgnoredObstacleID() );
+	Bool ra3Partial = FALSE;	// OpenCNC (P0-5 path cap): the new path is partial
 
 	Coord3D originalDestination = *destination;
 	// sanity check - if destination cell is invalid, don't bother pathing
@@ -2315,8 +2359,13 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 				theNewPath = pathServices->patchPath( getObject(), m_locomotorSet,
 					getPath(), m_isBlockedAndStuck);
 			}	else {
+				// OpenCNC (P0-5 path cap, rules 4): Red Alert 3's NORMAL search may give a partial path (6B26E0)
+				TheAI->pathfinder()->ra3SetWantPartial( TRUE );
 				theNewPath = pathServices->findPath( getObject(), m_locomotorSet, getObject()->getPosition(),
 					destination);
+				TheAI->pathfinder()->ra3SetWantPartial( FALSE );
+				const Bool ra3FindPartial = TheAI->pathfinder()->ra3TakePartial();
+				ra3Partial = theNewPath != nullptr && ra3FindPartial;
 			}
 		}
 	}
@@ -2325,6 +2374,8 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		theNewPath = pathServices->findClosestPath( getObject(), m_locomotorSet, getObject()->getPosition(),
 			destination, m_isBlockedAndStuck, pathCostFactor, FALSE );
 		m_retryPath = true;
+		const Bool ra3ClosestCut = TheAI->pathfinder()->ra3TakePartial();	// (OpenCNC P0-5 path cap) cut by the cap
+		ra3Partial = theNewPath != nullptr && ra3ClosestCut;
 	}
 	TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
 	// OpenCNC (diagnosis, 2026-11-04): GGC_PATH_LOG=<object ID>: each path computePath gives that unit, with the layer of
@@ -2354,6 +2405,23 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// destroy previous path
 		destroyPath();
 		m_path = theNewPath;
+		// OpenCNC (P0-5 path cap, rules 4): a partial path is asked for again near its end (ra3MaybeExtendPath), for the
+		// goal asked now; one ending where the unit is (no way on) is taken as complete
+		if (ra3Partial && theNewPath->getLastNode() != nullptr)
+		{
+			const Coord3D *end = theNewPath->getLastNode()->getPosition();
+			const Coord3D *at = getObject()->getPosition();
+			const Real ex = end->x - at->x;
+			const Real ey = end->y - at->y;
+			if (ex * ex + ey * ey <= RA3_PATH_EXTEND_DIST * RA3_PATH_EXTEND_DIST)
+				ra3Partial = FALSE;
+		}
+		m_ra3PathPartial = ra3Partial;
+		if (ra3Partial)
+		{
+			m_ra3ExtendGoal = originalDestination;
+			m_retryPath = true;
+		}
 		if (getCurLocomotor() && getCurLocomotor()->isUltraAccurate()) {
 			// Move exactly to the destination.  Normal ground pathfinding moves to a gridded location.
 			theNewPath->updateLastNode(&originalDestination);
@@ -2365,6 +2433,9 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
  		if( !getObject()->isKindOf(KINDOF_NO_COLLIDE))// If I don't collide with things, I don't need to tell them to get out of the way
 			TheAI->pathfinder()->moveAllies(getObject(), theNewPath);
 	} else {
+		// OpenCNC (P0-5 path cap): an extend that found none: the partial path is all there is (no more extends)
+		if (m_ra3Extending)
+			m_ra3PathPartial = FALSE;
 		// Keep using the old path.
  		if (m_path && m_isBlockedAndStuck) {
 			destroyPath();
@@ -2676,6 +2747,7 @@ void AIUpdateInterface::destroyPath()
 	// destroy previous path
 	deleteInstance(m_path);
 	m_path = nullptr;
+	m_ra3PathPartial = FALSE;	// OpenCNC (P0-5 path cap)
 
 	m_waitingForPath = FALSE; // we no longer need it.
 	//CRCDEBUG_LOG(("AIUpdateInterface::destroyPath() - m_isAttackPath = FALSE for object %d", getObject()->getID()));

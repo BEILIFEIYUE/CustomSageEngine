@@ -1070,7 +1070,11 @@ private:
 		Path *path = ai->getPath();
 		if ( path == nullptr )
 			return STATE_FAILURE;
-		if ( m_adjust && path->getLastNode() )
+		// OpenCNC (P0-5 path cap, rules 4): a partial path moves no claim (70D310: 6988B0 false)
+		if ( ai->ra3PathPartial() )
+		{
+		}
+		else if ( m_adjust && path->getLastNode() )
 			TheAI->pathfinder()->updateGoal( obj, path->getLastNode()->getPosition(), path->getLastNode()->getLayer() );
 		else
 			TheAI->pathfinder()->removeGoal( obj );
@@ -1230,6 +1234,10 @@ private:
 		AIUpdateInterface *ai = obj->getAI();
 		const Locomotor *loco = ai->getCurLocomotor();
 		if ( loco == nullptr )
+			return STATE_CONTINUE;
+		// OpenCNC (P0-5 path cap, rules 4): not there on a partial path (its extend is asked for: AIUpdateInterface::
+		// ra3MaybeExtendPath)
+		if ( ai->ra3PathPartial() )
 			return STATE_CONTINUE;
 		const Real left = leftToGo( ai );
 		if ( loco->getCloseEnoughDist() <= left )

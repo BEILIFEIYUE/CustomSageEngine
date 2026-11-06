@@ -149,6 +149,13 @@ public:
 
 	Bool queueForPath(ObjectID id);	 ///< The object wants to request a pathfind, so put it on the list to process.
 	void processPathfindQueue(); ///< Process some or all of the queued pathfinds.
+	/// OpenCNC (P0-5 path cap, rules 4; IDA round 23 23.1): Red Alert 3's per-search cap, partial path and frame budget
+	/// (AIPathfind.cpp, before processPathfindQueue). True under rules 4 unless GGC_RA3_PATHCAP_OLD=1
+	static Bool ra3PathCapOn();
+	/// (path cap) AIUpdateInterface::computePath's main grid search (findPath) may give a partial path (6B26E0)
+	void ra3SetWantPartial( Bool want ) { m_ra3WantPartial = want; }
+	/// (path cap) the last capped search's path is partial (cut by the cap, or to its best cell); reading clears it
+	Bool ra3TakePartial() { const Bool partial = m_ra3LastPartial; m_ra3LastPartial = false; return partial; }
 	void forceMapRecalculation();	///< Force pathfind map recomputation. If region is given, only that area is recomputed
 
 	/** Returns an aircraft path to the goal.  */
@@ -429,6 +436,27 @@ private:
 	Int						m_queuePRHead;
 	Int						m_queuePRTail;
 	Int						m_cumulativeCellsAllocated;
+
+	// OpenCNC (P0-5 path cap, rules 4): AIPathfind.cpp, before processPathfindQueue. Not saved, not in the CRC
+	Int m_ra3FrameCount;					///< this frame's counted cells, every search's (RA3's pathfinder +24)
+	Int m_ra3ExtraMoveAway;					///< move-away searches let through over the frame's budget (+32)
+	Bool m_ra3CapOn;						///< the running search is capped
+	Int m_ra3SearchStart;					///< m_ra3FrameCount when it began
+	Int m_ra3Cap;							///< its cap
+	Bool m_ra3WantPartial;					///< computePath's main findPath: a partial path is wanted
+	Bool m_ra3TrackBest;					///< the running search keeps its best cell (6AEA20)
+	Bool m_ra3LastPartial;					///< the last capped search's path is partial (ra3TakePartial)
+	PathfindCell *m_ra3StartCell;			///< the running search's start (never its best cell)
+	PathfindCell *m_ra3Best;				///< its best cell so far
+	Real m_ra3BestScore;					///< (no route) the best cell's score
+	Int m_ra3BestIndex;						///< (route) the best cell's place along the route
+	Path *m_ra3HierPath;					///< findPath's hierarchical route, kept for internalFindPath's best cell
+	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
+	Bool ra3CapReached() const { return m_ra3CapOn && m_ra3FrameCount - m_ra3SearchStart >= m_ra3Cap; }
+	void ra3NoteBest( const Object *obj, PathfindCell *cell, const PathfindCell *goalCell, Int radius, Bool centerInCell,
+		Bool isCrusher, LocomotorSurfaceTypeMask surfaces );
+	Int ra3RouteIndex( const Coord3D &pos, Real &nodeZ );
+	Bool ra3MoveAwayAllowed();
 
 #if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC
 public:
