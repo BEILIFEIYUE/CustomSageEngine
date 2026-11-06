@@ -21,6 +21,7 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/GameCommon.h"
 #include "Common/MapObject.h"
@@ -164,10 +165,10 @@ void RA3BridgeBuilderBehavior::getGap(Int index, Real *from, Real *to) const
 namespace
 {
 
-/// a test switch "<name>=1" (read once by the caller: LogicPhysics.h's way)
-Bool bridgeSwitchOn(const char *name)
+/// a test switch "<name>=1": bridgeSwitchOn(GGC_LOGIC_ENV("<name>")) (net0: read in each game, off in a network game:
+/// Common/LogicSwitch.h)
+Bool bridgeSwitchOn(const char *v)
 {
-	const char *v = getenv(name);
 	return v != nullptr && v[0] == '1';
 }
 
@@ -181,16 +182,18 @@ enum SegmentRounding { SEG_ROUND_NEAREST, SEG_ROUND_FLOOR, SEG_ROUND_CEIL, SEG_R
 
 SegmentRounding segmentRounding()
 {
-	static const SegmentRounding rounding = []()
+	// (net0, P0-7: read in each game, the default in a network game: Common/LogicSwitch.h)
+	const SegmentRounding rounding = []()
 	{
-		const char *v = getenv("GGC_RA3_BRIDGE_NSEG");
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NSEG");
 		if (v != nullptr && strcmp(v, "floor") == 0)
 			return SEG_ROUND_FLOOR;
 		if (v != nullptr && strcmp(v, "ceil") == 0)
 			return SEG_ROUND_CEIL;
 		if (v != nullptr && strcmp(v, "nearest") == 0)
 			return SEG_ROUND_NEAREST;
-		if (v != nullptr && strcmp(v, "orig") != 0)
+		static const char *s_said = nullptr;	// (said once for a value)
+		if (v != nullptr && strcmp(v, "orig") != 0 && v != s_said && (s_said = v) != nullptr)
 			fprintf(stderr, "[ra3bridge] GGC_RA3_BRIDGE_NSEG=%s: not orig, nearest, floor or ceil: orig\n", v);
 		return SEG_ROUND_ORIG;
 	}();
@@ -219,7 +222,7 @@ Bool RA3BridgeBuilderBehavior::buildsBridges()
 //-------------------------------------------------------------------------------------------------
 Bool RA3BridgeBuilderBehavior::buildsAfterMapObjects()
 {
-	static const Bool after = bridgeSwitchOn("GGC_RA3_BRIDGE_AFTER");
+	const Bool after = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_AFTER"));
 	return after;
 }
 
@@ -230,9 +233,9 @@ Bool RA3BridgeBuilderBehavior::buildsAfterMapObjects()
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 {
-	static const Bool shellAngleOld = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLANGLE_OLD");
-	static const Bool shellAngleLine = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLANGLE_LINE");
-	static const Bool doubleOff = bridgeSwitchOn("GGC_RA3_BRIDGE_DOUBLE_OFF");
+	const Bool shellAngleOld = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SHELLANGLE_OLD"));
+	const Bool shellAngleLine = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SHELLANGLE_LINE"));
+	const Bool doubleOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DOUBLE_OFF"));
 	const UnsignedInt firstID = (UnsignedInt)TheGameLogic->getObjectIDCounter();
 	Int bridges = 0;
 	for (MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
@@ -298,8 +301,8 @@ void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool afterMapObjects)
 {
-	static const Bool doubleOff = bridgeSwitchOn("GGC_RA3_BRIDGE_DOUBLE_OFF");
-	static const Bool realCopy = bridgeSwitchOn("GGC_RA3_BRIDGE_REALCOPY") && !doubleOff;
+	const Bool doubleOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DOUBLE_OFF"));
+	const Bool realCopy = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_REALCOPY")) && !doubleOff;
 	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
 	const Coord3D from = *getObject()->getPosition();
 	m_end = end;
@@ -606,7 +609,7 @@ Object *livePiece(ObjectID id)
 /// commit 4)
 Bool damageSplitOld()
 {
-	static const Bool old = bridgeSwitchOn("GGC_RA3_BRIDGE_DMGSPLIT_OLD");
+	const Bool old = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DMGSPLIT_OLD"));
 	return old;
 }
 
@@ -614,7 +617,7 @@ Bool damageSplitOld()
 /// and y left alone, one already down there only dies)
 Bool fallOld()
 {
-	static const Bool old = bridgeSwitchOn("GGC_RA3_BRIDGE_FALL_OLD");
+	const Bool old = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FALL_OLD"));
 	return old;
 }
 
@@ -634,7 +637,7 @@ Bool linkedToGatehouse(const Object * /*o*/)
 /// GGC_RA3_BRIDGE_SHELLDMG_OFF=1: a shell's damage is its own (its ImmortalBody's, not passed on: as before test14's U2)
 Bool shellDamageOff()
 {
-	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLDMG_OFF");
+	const Bool off = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SHELLDMG_OFF"));
 	return off;
 }
 
@@ -642,7 +645,7 @@ Bool shellDamageOff()
 /// round 20 reader B, 20.11.1: 765720 / 765A90)
 Bool healSplitOff()
 {
-	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_HEALSPLIT_OFF");
+	const Bool off = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_HEALSPLIT_OFF"));
 	return off;
 }
 
@@ -723,9 +726,9 @@ Int RA3BridgeBuilderBehavior::livePieces() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
 {
-	static const Bool even = bridgeSwitchOn("GGC_RA3_BRIDGE_DMGSPLIT_EVEN");
-	static const Bool partOff = bridgeSwitchOn("GGC_RA3_BRIDGE_PARTDMG_OFF");
-	static const Bool pieceOwn = bridgeSwitchOn("GGC_RA3_BRIDGE_PIECEDMG_OWN");
+	const Bool even = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DMGSPLIT_EVEN"));
+	const Bool partOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PARTDMG_OFF"));
+	const Bool pieceOwn = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PIECEDMG_OWN"));
 	static Bool s_passing = FALSE;	// the shares handed out below: each one's own body takes its share
 	if (s_passing || s_ownKill || part == nullptr || damageInfo == nullptr)
 		return FALSE;
@@ -807,7 +810,7 @@ Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
 //-------------------------------------------------------------------------------------------------
 Bool RA3BridgeBuilderBehavior::firstHitThisFrame(ObjectID source)
 {
-	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_HITFILTER_OFF");
+	const Bool off = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_HITFILTER_OFF"));
 	if (off)
 		return TRUE;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -842,7 +845,7 @@ Bool RA3BridgeBuilderBehavior::firstHitThisFrame(ObjectID source)
 //-------------------------------------------------------------------------------------------------
 Bool RA3BridgeBuilderBehavior::splashSpares(const Object *victim, ObjectID target, ObjectID intended, Bool heal)
 {
-	static const Bool on = bridgeSwitchOn("GGC_RA3_BRIDGE_SPLASH_ON");
+	const Bool on = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SPLASH_ON"));
 	if (on || heal || victim == nullptr)
 		return FALSE;
 	if (!victim->isKindOf(KINDOF_BRIDGE) && !victim->isKindOf(KINDOF_BRIDGE_SEGMENT) &&
@@ -855,7 +858,7 @@ Bool RA3BridgeBuilderBehavior::splashSpares(const Object *victim, ObjectID targe
 		mine = ownerOf(victim, nullptr);
 	if (mine == nullptr)
 		return FALSE;
-	static const Bool exact = bridgeSwitchOn("GGC_RA3_BRIDGE_SPLASH_EXACT");
+	const Bool exact = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SPLASH_EXACT"));
 	static const Bool log = bridgeSwitchOn("GGC_RA3_BRIDGE_SPLASH_LOG");
 	const ObjectID id = victim->getID();
 	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
@@ -918,7 +921,7 @@ Bool RA3BridgeBuilderBehavior::takesNoDamage(const Object *part)
 //-------------------------------------------------------------------------------------------------
 Bool RA3BridgeBuilderBehavior::shellHealth(const Object *shell, Real *health, Real *maxHealth)
 {
-	static const Bool own = bridgeSwitchOn("GGC_RA3_BRIDGE_SHELLHP_OWN");
+	const Bool own = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SHELLHP_OWN"));
 	if (own || shell == nullptr || !shell->isKindOf(KINDOF_BRIDGE) || !buildsBridges())
 		return FALSE;
 	const RA3BridgeBuilderBehavior *builder = of(shell);
@@ -1002,7 +1005,7 @@ void RA3BridgeBuilderBehavior::updateDeathModifiers()
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::onPieceDied(Object *piece, const DamageInfo *damageInfo)
 {
-	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_BREAK_OFF");
+	const Bool off = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_BREAK_OFF"));
 	if (off || piece == nullptr)
 		return;
 	Int index = -1;
@@ -1032,7 +1035,7 @@ void RA3BridgeBuilderBehavior::onPieceDied(Object *piece, const DamageInfo *dama
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
 {
-	static const Bool cascadeOff = bridgeSwitchOn("GGC_RA3_BRIDGE_CASCADE_OFF");
+	const Bool cascadeOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CASCADE_OFF"));
 	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
 	Object *shell = getObject();
 	const Int count = (Int)m_parts.size();
@@ -1102,7 +1105,7 @@ void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::dropNeighbour(Int j)
 {
-	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_NEIGHBOR_OFF");
+	const Bool off = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NEIGHBOR_OFF"));
 	if (off || j < 0 || j >= (Int)m_parts.size())
 		return;
 	Object *o = livePiece(m_parts[j]);
@@ -1149,11 +1152,11 @@ Bool RA3BridgeBuilderBehavior::onQuad(const Coord3D *pos) const
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 {
-	static const Bool fallOff = bridgeSwitchOn("GGC_RA3_BRIDGE_FALL_OFF");
-	static const Bool deathNormal = bridgeSwitchOn("GGC_RA3_BRIDGE_DEATHNORMAL");
-	static const Bool queryCentre = bridgeSwitchOn("GGC_RA3_BRIDGE_QUERY_CENTRE");
-	static const Bool commandoOld = bridgeSwitchOn("GGC_RA3_BRIDGE_COMMANDO_OLD");	// refuted by test15-2 (Tanya 646 fell)
-	static const Bool delayOff = bridgeSwitchOn("GGC_RA3_BRIDGE_FALLDELAY_OFF");
+	const Bool fallOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FALL_OFF"));
+	const Bool deathNormal = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DEATHNORMAL"));
+	const Bool queryCentre = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_QUERY_CENTRE"));
+	const Bool commandoOld = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_COMMANDO_OLD"));	// refuted by test15-2 (Tanya 646 fell)
+	const Bool delayOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FALLDELAY_OFF"));
 	if (ThePartitionManager == nullptr)
 		return;
 	std::vector<ObjectID> found;
@@ -1227,7 +1230,7 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 //-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 {
-	static const Bool estVelZOff = bridgeSwitchOn("GGC_RA3_BRIDGE_ESTVEL_Z_OFF");
+	const Bool estVelZOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_ESTVEL_Z_OFF"));
 	const ThingTemplate::RA3Freefall &ff = o->getTemplate()->getRA3Freefall();
 	const Coord3D pos = *o->getPosition();
 	Real landZ = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -1466,7 +1469,7 @@ void RA3BridgeBuilderBehavior::restoreGaps()
 //-------------------------------------------------------------------------------------------------
 RA3BridgeBuilderBehavior *RA3BridgeBuilderBehavior::gateOf(const Object *gatehouse)
 {
-	static const Bool off = bridgeSwitchOn("GGC_RA3_BRIDGE_REPAIR_OFF");
+	const Bool off = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_REPAIR_OFF"));
 	if (off || gatehouse == nullptr || !gatehouse->isKindOf(KINDOF_BRIDGE_GATEHOUSE))
 		return nullptr;
 	Int index = -1;
@@ -1489,7 +1492,7 @@ RA3BridgeBuilderBehavior *RA3BridgeBuilderBehavior::gateOf(const Object *gatehou
 //-------------------------------------------------------------------------------------------------
 Bool RA3BridgeBuilderBehavior::needsRepair() const
 {
-	static const Bool gapOnly = bridgeSwitchOn("GGC_RA3_BRIDGE_REPAIR_GAPONLY");
+	const Bool gapOnly = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_REPAIR_GAPONLY"));
 	for (Int i = 0; i < (Int)m_parts.size(); ++i)
 	{
 		const Object *o = m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(m_parts[i]) : nullptr;
@@ -1516,8 +1519,8 @@ Bool RA3BridgeBuilderBehavior::needsRepair() const
 //-------------------------------------------------------------------------------------------------
 Object *RA3BridgeBuilderBehavior::makePart(Int index)
 {
-	static const Bool doubleOff = bridgeSwitchOn("GGC_RA3_BRIDGE_DOUBLE_OFF");
-	static const Bool burnAll = bridgeSwitchOn("GGC_RA3_BRIDGE_REPAIR_BURNALL");
+	const Bool doubleOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DOUBLE_OFF"));
+	const Bool burnAll = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_REPAIR_BURNALL"));
 	Bool turned = FALSE;
 	const AsciiString &name = partTemplateName(index, &turned);
 	const ThingTemplate *t = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name, FALSE);

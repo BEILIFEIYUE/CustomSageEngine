@@ -27,6 +27,7 @@
 /////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"
+#include "Common/LogicSwitch.h"
 
 #include "Common/BIGFileSystem.h"
 
@@ -81,7 +82,7 @@ static void setSageLogicRate()
 		game = Sage::gameOfSkuDef(mod);
 	const bool ra3 = game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising;
 	Int fps = ra3 ? 15 : WWSyncPerSecond;
-	if (const char *e = getenv("GGC_RA3_LOGIC_FPS"))
+	if (const char *e = GGC_LOGIC_ENV("GGC_RA3_LOGIC_FPS"))
 		if (ra3 && atoi(e) > 0)
 			fps = atoi(e);
 	SetLogicFramesPerSecond(fps);

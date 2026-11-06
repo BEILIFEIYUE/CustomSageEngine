@@ -26,6 +26,7 @@
 // Implementation of AI behavior states
 // Author: Michael S. Booth, January 2002
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #include "Common/ActionManager.h"
@@ -1689,7 +1690,7 @@ Bool AIInternalMoveToState::computePath()
 //----------------------------------------------------------------------------------------------------------
 static Bool ra3MoveBlocked( const Object *obj )
 {
-	static const Bool old = getenv("GGC_RA3_IMMOBILE_MOVE_OLD") && getenv("GGC_RA3_IMMOBILE_MOVE_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_IMMOBILE_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_IMMOBILE_MOVE_OLD")[0] == '1';
 	if (old || obj == nullptr || !TheGlobalData->m_ra3Only)
 		return FALSE;
 	static const Int immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
@@ -2030,8 +2031,8 @@ StateReturnType AIInternalMoveToState::update()
 	// point it was to attack from, at the edge of its range, asked for its attack path again within 3 frames and waited
 	// 2 s, over and over (a Terror Drone 60 from the tank it was to jump on: scenario attach). GGC_RA3_ARRIVE_ATTACK_OLD=1:
 	// as before
-	static const Bool arriveOld = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
-	static const Bool arriveAttackOld = getenv("GGC_RA3_ARRIVE_ATTACK_OLD") && getenv("GGC_RA3_ARRIVE_ATTACK_OLD")[0] == '1';
+	const Bool arriveOld = GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD")[0] == '1';
+	const Bool arriveAttackOld = GGC_LOGIC_ENV("GGC_RA3_ARRIVE_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE_ATTACK_OLD")[0] == '1';
 	Bool ra3There = FALSE;
 	if (!arriveOld && ai->getCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj)
 		&& (arriveAttackOld || !isAttack()))
@@ -2571,7 +2572,7 @@ Bool AIAttackApproachTargetState::computePath()
 	// not IMMOBILE, has moved more than 0.4 of its distance from the attacker since the last time (squared: 0.16 of the
 	// distance squared, strictly), whenever it is asked; not by a least time between. GGC_RA3_APPROACH_OLD=1: the
 	// engine's (a tenth of the distance, MIN_RECOMPUTE_TIME apart)
-	static const Bool approachOld = getenv("GGC_RA3_APPROACH_OLD") && getenv("GGC_RA3_APPROACH_OLD")[0] == '1';
+	const Bool approachOld = GGC_LOGIC_ENV("GGC_RA3_APPROACH_OLD") && GGC_LOGIC_ENV("GGC_RA3_APPROACH_OLD")[0] == '1';
 	const Bool ra3Repath = !approachOld && TheGlobalData->m_ra3Only && RA3StateMachine::usedFor(getMachineOwner()) &&
 		getMachineGoalObject() != nullptr;
 
@@ -2588,7 +2589,7 @@ Bool AIAttackApproachTargetState::computePath()
 	// taken for it, and against an IMMOBILE target no path was ever asked: the approach "arrived" at the old path's end,
 	// the aim found the target out of range, the pursuit gave up, the approach again, every frame (aitransport: the
 	// conscripts let out by an Allied refinery stood still for 500 frames). GGC_RA3_APPROACH_FIRST_OLD=1: as before
-	static const Bool firstOld = getenv("GGC_RA3_APPROACH_FIRST_OLD") && getenv("GGC_RA3_APPROACH_FIRST_OLD")[0] == '1';
+	const Bool firstOld = GGC_LOGIC_ENV("GGC_RA3_APPROACH_FIRST_OLD") && GGC_LOGIC_ENV("GGC_RA3_APPROACH_FIRST_OLD")[0] == '1';
 	const Bool firstPath = !firstOld && m_prevVictimPos.x == 0.0f && m_prevVictimPos.y == 0.0f && m_prevVictimPos.z == 0.0f;
 
 	// if we have a goal object, move to it, otherwise move to goal position
@@ -3712,7 +3713,7 @@ StateReturnType AIMoveAndEvacuateState::update()
 		// OpenCNC (Red Alert 3, IDA round 18 C 18.9.2, E1: 830680): they are let out only when the move has succeeded
 		// (Generals: whenever it has ended). The evacuation itself (privateEvacuate) orders them out of the container and
 		// is done at once, as the original's 7EEB10. GGC_RA3_EVACUATE_OLD=1: as before
-		static const Bool s_evacuateOld = getenv("GGC_RA3_EVACUATE_OLD") && getenv("GGC_RA3_EVACUATE_OLD")[0] == '1';
+		const Bool s_evacuateOld = GGC_LOGIC_ENV("GGC_RA3_EVACUATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_EVACUATE_OLD")[0] == '1';
 		AIUpdateInterface *ai = obj->getAI();
 		if (status == STATE_SUCCESS || !TheGlobalData->m_ra3Only || s_evacuateOld)
 			ai->aiEvacuate(FALSE, CMD_FROM_AI);
@@ -5350,7 +5351,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 			// GGC_RA3_CIRCLES_OLD=1: within twice its turning radius of the target, 4 turning radii on, as before
 			if (TheGlobalData->m_ra3Only && fabs(relAngle) >= aimDelta && isRA3CirclingAttacker(source))
 			{
-				static const Bool circlesOld = getenv("GGC_RA3_CIRCLES_OLD") && getenv("GGC_RA3_CIRCLES_OLD")[0] == '1';
+				const Bool circlesOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLES_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLES_OLD")[0] == '1';
 				Real turn = sourceAI->getCurLocomotor()->calcMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
 				// (round 17, 17.3.2.1) a Red Alert 3 winged one's tightest turn: its turning radius (Locomotor::
 				// ra3WingsTurnRadius; the Vampire tank's drone's 75, not its TurnRate's 48)
@@ -5480,13 +5481,13 @@ void AIAttackAimAtTargetState::onExit( StateExitType status )
 //----------------------------------------------------------------------------------------------------------
 Bool ra3WeaponPermit(const Object *obj)
 {
-	static const Bool old = getenv("GGC_RA3_FSM_PERMIT_OLD") != nullptr && getenv("GGC_RA3_FSM_PERMIT_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FSM_PERMIT_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_FSM_PERMIT_OLD")[0] == '1';
 	return !old && obj && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
 }
 
 Bool ra3BodyAims(const Object *obj)
 {
-	static const Bool old = getenv("GGC_RA3_FSM_BODYAIM_OLD") != nullptr && getenv("GGC_RA3_FSM_BODYAIM_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FSM_BODYAIM_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_FSM_BODYAIM_OLD")[0] == '1';
 	return !old && obj && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
 }
 

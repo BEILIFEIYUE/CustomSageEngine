@@ -31,6 +31,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "Common/Debug.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
@@ -410,7 +411,7 @@ void W3DGhostObject::snapShot(int playerIndex)
 	// while they are in the fog (RA3GhostSnapshot). GGC_RA3_GHOSTS_OLD=1: none, the building itself drawn in the fog as
 	// before (R10.10)
 	Bool ra3Captured = FALSE;
-	static const Bool ra3GhostsOld = (getenv("GGC_RA3_GHOSTS_OLD") && getenv("GGC_RA3_GHOSTS_OLD")[0] == '1');
+	const Bool ra3GhostsOld = (GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD")[0] == '1');
 	if (TheGlobalData->m_ra3Only && !ra3GhostsOld)
 	{
 		RA3GhostSnapshot *ra3 = RA3GhostSnapshot::capture(draw, playerIndex);

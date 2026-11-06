@@ -19,6 +19,7 @@
 // LogicPhysics.cpp -- OpenCNC: the rule-set-dependent parts of the logic physics (the four-line plan, P1; see the header)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/LogicPhysics.h"
 
@@ -60,7 +61,7 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
 		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
 		// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
-		static const Bool padOld = getenv("GGC_RA3_PAD_OLD") && getenv("GGC_RA3_PAD_OLD")[0] == '1';
+		const Bool padOld = GGC_LOGIC_ENV("GGC_RA3_PAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_OLD")[0] == '1';
 		if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
 			if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))
 				for (BehaviorModule **m = producer->getBehaviorModules(); *m; ++m)

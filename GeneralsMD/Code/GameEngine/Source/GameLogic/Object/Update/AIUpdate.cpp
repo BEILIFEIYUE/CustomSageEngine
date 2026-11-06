@@ -28,6 +28,7 @@
 // Subsequently : John Ahlquist 2002 and a cast of thousands.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_LOCOMOTORSET_NAMES					// for TheLocomotorSetNames[]
 #define DEFINE_AUTOACQUIRE_NAMES
@@ -427,7 +428,7 @@ void AIUpdateInterface::setGoalPositionClipped(const Coord3D* in, CommandSourceT
 /// the unit (doPathfind), as before; else as the path is asked for (requestPath)
 static Bool ra3GoalClaimEarlyOld()
 {
-	static const Bool old = getenv("GGC_RA3_GOALCLAIM_EARLY_OLD") && getenv("GGC_RA3_GOALCLAIM_EARLY_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_EARLY_OLD") && GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_EARLY_OLD")[0] == '1';
 	return old;
 }
 
@@ -471,7 +472,7 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves gets its approach path (as
 		// near as it can go) from the navmesh, as its other paths; none there: the grid's closest path, as before (it
 		// searched up to 20000 cells for ships sent at targets inland). GGC_NAVMESH_APPROACH_OLD=1: the grid
-		static const Bool s_approachOld = getenv("GGC_NAVMESH_APPROACH_OLD") && getenv("GGC_NAVMESH_APPROACH_OLD")[0] == '1';
+		const Bool s_approachOld = GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD")[0] == '1';
 		if (!s_approachOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
 			&& NavMeshSystem::kindOf(getObject()) >= 0 && getObject()->getLayer() == LAYER_GROUND
 			&& TheTerrainLogic->getLayerForDestination(&m_requestedDestination) == LAYER_GROUND && !m_isBlockedAndStuck)
@@ -520,7 +521,7 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	// keep units apart (they may overlap), so 25 sent to one point stood on one spot. GGC_RA3_GOALCLAIM_OFF=1: the goal as given.
 	// (M3 commit D2: round 20 A 20.3.1 confirms it in direction, E1 for the order, the search body not seen; it is made as
 	// the path is asked for, requestPath: here only with GGC_RA3_GOALCLAIM_EARLY_OLD=1)
-	static const Bool s_goalClaimOff = getenv("GGC_RA3_GOALCLAIM_OFF") && getenv("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
+	const Bool s_goalClaimOff = GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF") && GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
 	if (!s_goalClaimOff && ra3GoalClaimEarlyOld() && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement() && RA3Push::active(getObject()))
 	{
 		const Coord3D asked = m_requestedDestination;
@@ -561,7 +562,7 @@ will be processed when we get to the front of the pathfind queue. jba */
 /// a second, as before
 static Int ra3QuickRepathWait(const Object *obj, UnsignedInt pathTimestamp)
 {
-	static const Bool old = getenv("GGC_RA3_REPATH_WAIT_OLD") && getenv("GGC_RA3_REPATH_WAIT_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_REPATH_WAIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_REPATH_WAIT_OLD")[0] == '1';
 	if (old || !TheGlobalData->m_ra3Only || !RA3StateMachine::usedFor(obj))
 		return LOGICFRAMES_PER_SECOND;
 	const Int wait = (Int)(pathTimestamp + 3) - (Int)TheGameLogic->getFrame();
@@ -591,7 +592,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 	// the status 93 IS_LEAVING_FACTORY (6FBFD0); not mapped: status 8, the AI's virtual +508 / +648, 690AD0, 6D9BC0, the move machine's
 	// +124 "may adjust" byte (taken as m_isFinalGoal). The quick path goes to the claimed point too. (Our fsm's 85 has
 	// claimed it already: the same point again.) GGC_RA3_GOALCLAIM_EARLY_OLD=1: as before (doPathfind)
-	static const Bool s_goalClaimOffEarly = getenv("GGC_RA3_GOALCLAIM_OFF") && getenv("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
+	const Bool s_goalClaimOffEarly = GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF") && GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
 	Bool ra3Claimed = FALSE;
 	if (!s_goalClaimOffEarly && !ra3GoalClaimEarlyOld() && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement()
 		&& RA3Push::active(getObject()))
@@ -1059,7 +1060,7 @@ void AIUpdateInterface::applyRA3LocomotorState()
 	if (!now || now == m_ra3LocomotorApplied)
 		return;
 	const LocomotorTemplate *was = m_ra3LocomotorApplied;
-	static const Bool OLD = (getenv("GGC_RA3_LOCOSTATUS_OLD") && getenv("GGC_RA3_LOCOSTATUS_OLD")[0] == '1');	// (as before R11.1: none of it; to compare)
+	const Bool OLD = (GGC_LOGIC_ENV("GGC_RA3_LOCOSTATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCOSTATUS_OLD")[0] == '1');	// (as before R11.1: none of it; to compare)
 	if (OLD || (!now->hasRA3ActiveState() && !(was && was->hasRA3ActiveState())))
 	{
 		m_ra3LocomotorApplied = now;
@@ -1338,7 +1339,7 @@ UpdateSleepTime AIUpdateInterface::update()
 			}
 		}
 	};
-	static const Bool turretsFirstOld = getenv("GGC_RA3_FSM_TURRET_OLD") != nullptr && getenv("GGC_RA3_FSM_TURRET_OLD")[0] == '1';
+	const Bool turretsFirstOld = GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD")[0] == '1';
 	const Bool turretsFirst = !turretsFirstOld && OpenCNCRules::ruleSetOf(self) == OpenCNCRules::RULESET_RA3;
 	if (turretsFirst && turretsMayAct())
 		updateTurrets();
@@ -1366,7 +1367,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	// AI+1284 = 0 after it. Rules 2 and 3, and GGC_RA3_STORED_GATE_OLD=1: at the next AI update whatever (68137d814)
 	auto ra3StoredWaits = [this]() -> Bool
 	{
-		static const Bool gateOld = getenv("GGC_RA3_STORED_GATE_OLD") && getenv("GGC_RA3_STORED_GATE_OLD")[0] == '1';
+		const Bool gateOld = GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD")[0] == '1';
 		Object *me = getObject();
 		if (gateOld || !RA3Push::active(me))
 			return FALSE;
@@ -1491,7 +1492,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	{
 		m_ra3HasFinalFacing = FALSE;
 		// (S3-3, IDA round 13 13.2.1: the move machine's RotateToAngle, 87) within 9 degrees it takes the facing at once
-		static const Bool snapOld = getenv("GGC_RA3_STARTTURN_OLD") && getenv("GGC_RA3_STARTTURN_OLD")[0] == '1';
+		const Bool snapOld = GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD")[0] == '1';
 		const Real off = stdAngleDiff(m_ra3FinalFacing, getObject()->getOrientation());
 		// (rules 4, M2: not with the new mover, RA3Mover::handles)
 		if (!snapOld && !RA3Mover::handles(getObject(), m_curLocomotor) && fabs(off) < PI / 20.0f)
@@ -2204,7 +2205,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		theNewPath = nullptr;
 		// (C3) a goal where the unit cannot stand (a ship's on the shore): the navmesh's nearest point, if it has one near;
 		// else the grid's closest path searches (for ships: often the whole sea). GGC_NAVMESH_INVALIDGOAL_OLD=1: the grid
-		static const Bool s_invalidGoalOld = getenv("GGC_NAVMESH_INVALIDGOAL_OLD") && getenv("GGC_NAVMESH_INVALIDGOAL_OLD")[0] == '1';
+		const Bool s_invalidGoalOld = GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD")[0] == '1';
 		if (!s_invalidGoalOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
 			&& NavMeshSystem::kindOf(getObject()) >= 0 && getObject()->getLayer() == LAYER_GROUND
 			&& destinationLayer == LAYER_GROUND && !m_isBlockedAndStuck)
@@ -2227,7 +2228,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// for units that go on land alone, on the ground layer both ends; a unit
 		// blocked and stuck keeps the grid's patched path.
 		// (C3) and the water's: ships and amphibious units too (GGC_NAVMESH_WATER_OLD=1: land alone, as before)
-		static const Bool s_navWaterOld = getenv("GGC_NAVMESH_WATER_OLD") && getenv("GGC_NAVMESH_WATER_OLD")[0] == '1';
+		const Bool s_navWaterOld = GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD")[0] == '1';
 		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
 			&& (s_navWaterOld ? surfaces == LOCOMOTORSURFACE_GROUND : NavMeshSystem::kindOf(getObject()) >= 0)
 			&& getObject()->getLayer() == LAYER_GROUND
@@ -2246,7 +2247,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			// The cost (3 x COST_DIAGONAL a cell, Generals' grid's) is ours: round 18 (18.2.1) found none in the original, nor
 			// that it routes round standing friends (only test11 / test12 B, E3, by their outcome). GGC_RA3_PLAN_ALLY_COST_OFF=1:
 			// the navmesh's path as it is (never flagged: no scan on it)
-			static const Bool s_planCostOff = getenv("GGC_RA3_PLAN_ALLY_COST_OFF") && getenv("GGC_RA3_PLAN_ALLY_COST_OFF")[0] == '1';
+			const Bool s_planCostOff = GGC_LOGIC_ENV("GGC_RA3_PLAN_ALLY_COST_OFF") && GGC_LOGIC_ENV("GGC_RA3_PLAN_ALLY_COST_OFF")[0] == '1';
 			if (theNewPath != nullptr && !toNearest && !s_planCostOff && ra3YieldOn()
 				&& TheAI->pathfinder()->ra3PathOverStandingAllies(getObject(), theNewPath))
 			{
@@ -2276,7 +2277,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			// building to just beyond it (NavMeshSystem::findPocketExit), the navmesh on from there; before, the grid
 			// searched the whole way (about 18000 cells, 40-50 ms: the rules-3 baseline's worst frames).
 			// GGC_NAVMESH_POCKET_EXIT_OLD=1: the grid the whole way, as before
-			static const Bool s_pocketExitOld = getenv("GGC_NAVMESH_POCKET_EXIT_OLD") && getenv("GGC_NAVMESH_POCKET_EXIT_OLD")[0] == '1';
+			const Bool s_pocketExitOld = GGC_LOGIC_ENV("GGC_NAVMESH_POCKET_EXIT_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_POCKET_EXIT_OLD")[0] == '1';
 			Coord3D exitPos;
 			if (theNewPath == nullptr && !s_pocketExitOld && getIgnoredObstacleID() != INVALID_ID
 				&& TheNavMesh->findPocketExit(getObject(), getObject()->getPosition(), destination, &exitPos))
@@ -2548,7 +2549,7 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 		// CirclesForAttack: the Hammer tank's leeched drone) flies at its target itself, not at a point its weapon's range
 		// short of it (test10: straight at it, heading 50 degrees, the target at 44), and fires as it passes
 		// (AIAttackApproachTargetState). GGC_RA3_CIRCLES_PATH_OLD=1: at that point, as before
-		static const Bool circlesPathOld = getenv("GGC_RA3_CIRCLES_PATH_OLD") && getenv("GGC_RA3_CIRCLES_PATH_OLD")[0] == '1';
+		const Bool circlesPathOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLES_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLES_PATH_OLD")[0] == '1';
 		const JetAIUpdate *jet = getJetAIUpdate();
 		const Bool atTarget = TheGlobalData->m_ra3Only && !circlesPathOld && jet && jet->friend_ra3CirclesForAttack() &&
 		                      getCurLocomotor() && getCurLocomotor()->getMinSpeed() > 0;
@@ -2621,7 +2622,7 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 			// direction and the facing's dot product > 0) and the point chosen more than 135 degrees (3 x CB1A5C, pi/4) off
 			// the facing, one whose locomotor can reverse goes there backwards (a minimum range: a V4 backing off from
 			// what is too near in front). Nothing here clears it (a move done does). GGC_RA3_ATTACK_REVERSE_OLD=1: not
-			static const Bool attackReverseOld = getenv("GGC_RA3_ATTACK_REVERSE_OLD") && getenv("GGC_RA3_ATTACK_REVERSE_OLD")[0] == '1';
+			const Bool attackReverseOld = GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD")[0] == '1';
 			// (rules 4, M2: not with the new mover, RA3Mover::handles)
 			if (!attackReverseOld && OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3 && m_curLocomotor &&
 			    m_curLocomotor->ra3CanReverseMove() && !RA3Mover::handles(getObject(), m_curLocomotor))
@@ -2798,7 +2799,7 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 	// a unit following another, for the bump limit)
 	if (RA3Push::active(obj))
 	{
-		static const Bool capOld = getenv("GGC_RA3_PUSH_CAP_OLD") && getenv("GGC_RA3_PUSH_CAP_OLD")[0] == '1';
+		const Bool capOld = GGC_LOGIC_ENV("GGC_RA3_PUSH_CAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_PUSH_CAP_OLD")[0] == '1';
 		Bool ra3Blocked = FALSE;
 		if (!RA3Push::beforeStep(obj, &ra3Blocked))
 			return;
@@ -3430,7 +3431,7 @@ Bool AIUpdateInterface::isAllowedToRespondToAiCommands(const AICommandParms* par
 	before); GGC_RA3_STORED_LOG=1 prints them */
 Bool AIUpdateInterface::ra3StoredCommandsOn()
 {
-	static const Bool old = getenv("GGC_RA3_STORED_OLD") && getenv("GGC_RA3_STORED_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_STORED_OLD") && GGC_LOGIC_ENV("GGC_RA3_STORED_OLD")[0] == '1';
 	return !old;
 }
 
@@ -3477,7 +3478,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && parms->m_cmd != AICMD_COMMANDBUTTON &&
 	    parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
 	{
-		static const Bool keepOld = getenv("GGC_RA3_DIG_KEEP_ORDER_OLD") && getenv("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
+		const Bool keepOld = GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
 		static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
 		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
 		if (!keepOld && ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(getObject(), ignoreAI)) ||
@@ -3509,7 +3510,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// (RA3SpecialAbilityUpdate / RA3ToggleAbilityUpdate store as the button runs: after this). Not a module's own order
 	// (an ability's approach: the original's ability machine, no order function). From rules 3 on (RA3Push::rules3Up, the
 	// user's decision of 2026-11-05; rules 2 as before). GGC_RA3_NEWCMD_CLEAR_OLD=1: as before
-	static const Bool newCmdClearOld = getenv("GGC_RA3_NEWCMD_CLEAR_OLD") && getenv("GGC_RA3_NEWCMD_CLEAR_OLD")[0] == '1';
+	const Bool newCmdClearOld = GGC_LOGIC_ENV("GGC_RA3_NEWCMD_CLEAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_NEWCMD_CLEAR_OLD")[0] == '1';
 	if (!newCmdClearOld && (m_ra3HasStored || m_ra3RestorePending) && ra3StoredCommandsOn() &&
 		RA3StateMachine::usedFor(getObject()) && !RA3Orders::givingModuleOrder() && RA3Push::rules3Up(getObject()) &&
 		(parms->m_cmd == AICMD_COMMANDBUTTON || parms->m_cmd == AICMD_COMMANDBUTTON_POS || parms->m_cmd == AICMD_COMMANDBUTTON_OBJ))
@@ -3838,7 +3839,7 @@ void AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSource
 	// (E1). The team senders 896980 / 8BC2C0 are E2 (their bodies not exported: whether they give or call off orders of
 	// their own is round 21's). (Until round 20 a stand-in, our inference from that bounce.) Red Alert 3's rule set only.
 	// GGC_RA3_AI_MOVE_TEMP_OLD=1: as before
-	static const Bool s_aiMoveTempOld = getenv("GGC_RA3_AI_MOVE_TEMP_OLD") && getenv("GGC_RA3_AI_MOVE_TEMP_OLD")[0] == '1';
+	const Bool s_aiMoveTempOld = GGC_LOGIC_ENV("GGC_RA3_AI_MOVE_TEMP_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_MOVE_TEMP_OLD")[0] == '1';
 	const Bool aiPlayerOrder = !s_aiMoveTempOld && RA3Orders::givingAIPlayerOrder()
 		&& OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3;
 	if (!isIdle() && cmdSource == CMD_FROM_AI && !aiPlayerOrder) {
@@ -4168,7 +4169,7 @@ void AIUpdateInterface::setRA3Stance(Int stance)
 	stored command stays stored) */
 static Bool ra3Toss14On()
 {
-	static const Bool old = getenv("GGC_RA3_TOSS14_OLD") && getenv("GGC_RA3_TOSS14_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TOSS14_OLD") && GGC_LOGIC_ENV("GGC_RA3_TOSS14_OLD")[0] == '1';
 	return !old;
 }
 
@@ -4211,7 +4212,7 @@ void AIUpdateInterface::ra3NoAutoAcquireFor(UnsignedInt frames)
 	only changes how the unit picks targets from then on) */
 Bool AIUpdateInterface::ra3StancesOn()
 {
-	static const Bool old = getenv("GGC_RA3_STANCE_OLD") && getenv("GGC_RA3_STANCE_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_STANCE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STANCE_OLD")[0] == '1';
 	return !old;
 }
 
@@ -4429,14 +4430,14 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 //----------------------------------------------------------------------------------------
 Bool AIUpdateInterface::ra3YieldOn() const
 {
-	static const Bool old = getenv("GGC_RA3_YIELD_OLD") && getenv("GGC_RA3_YIELD_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_YIELD_OLD") && GGC_LOGIC_ENV("GGC_RA3_YIELD_OLD")[0] == '1';
 	return !old && (RA3Push::active(getObject()) || SageFsm::nativeRow(getObject(), RA3States::MOVE_OUT_OF_THE_WAY));
 }
 
 //----------------------------------------------------------------------------------------
 Bool AIUpdateInterface::ra3FootprintYieldOn()
 {
-	static const Bool on = getenv("GGC_RA3_FOOTPRINT_YIELD_ON") && getenv("GGC_RA3_FOOTPRINT_YIELD_ON")[0] == '1';
+	const Bool on = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ON") && GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ON")[0] == '1';
 	return on;
 }
 
@@ -4555,7 +4556,7 @@ void AIUpdateInterface::ra3EndMoveOutOfTheWay()
 	gives way to this one already. GGC_RA3_CRUSHNOTE_OLD=1: any idle friend there (M3 item 3's reading of 77C090) */
 void AIUpdateInterface::ra3ForwardYield()
 {
-	static const Bool old = getenv("GGC_RA3_CRUSHNOTE_OLD") && getenv("GGC_RA3_CRUSHNOTE_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSHNOTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_CRUSHNOTE_OLD")[0] == '1';
 	Object *obj = getObject();
 	const UnsignedByte crusher = obj->getCrusherLevel();
 	if (!old && crusher == 0)
@@ -5237,7 +5238,7 @@ void AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourceTy
 	// OpenCNC (V3 of the comparison with the original): in Red Alert 3 the player's order to let them out replaces what the
 	// transport was doing: an attack stops (the original's test2: the IFV firing at the ground with its Peacekeeper was
 	// silent once he got out; ours went on firing at the ground for 45 s, until its next order). GGC_RA3_EVACFIRE=1: as before
-	static const Bool evacFire = getenv("GGC_RA3_EVACFIRE") && getenv("GGC_RA3_EVACFIRE")[0] == '1';
+	const Bool evacFire = GGC_LOGIC_ENV("GGC_RA3_EVACFIRE") && GGC_LOGIC_ENV("GGC_RA3_EVACFIRE")[0] == '1';
 	if (TheGlobalData->m_ra3Only && !evacFire && cmdSource == CMD_FROM_PLAYER && isAttacking())
 		privateIdle(cmdSource);
 

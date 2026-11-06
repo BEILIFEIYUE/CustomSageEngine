@@ -29,6 +29,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 #include "Common/CRCDebug.h"
 #include "Common/Xfer.h"
 #include "Common/ThingTemplate.h"
@@ -927,7 +928,7 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 				// OpenCNC (Red Alert 3, IDA round 9, 9.2.2: 0x74C0A0) one made at the helipad with no rally point leaves it for
 				// the point QueueDistance (100: the data never sets it) ahead of the building, its own x axis (the Kirov, the
 				// Twinblade, the Cryocopter); before, it stayed over the helipad. GGC_RA3_HELI_EXIT_OLD=1: as before
-				static const Bool heliExitOld = getenv("GGC_RA3_HELI_EXIT_OLD") && getenv("GGC_RA3_HELI_EXIT_OLD")[0] == '1';
+				const Bool heliExitOld = GGC_LOGIC_ENV("GGC_RA3_HELI_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_EXIT_OLD")[0] == '1';
 				if( TheGlobalData->m_ra3Only && !heliExitOld )
 				{
 					const Real RA3_QUEUE_DISTANCE = 100.0f;

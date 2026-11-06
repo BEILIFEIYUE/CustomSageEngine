@@ -56,6 +56,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/OpenCNCRules.h"
+#include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
 #include "Common/Recorder.h"
 #include "Common/StatsCollector.h"
@@ -606,7 +607,7 @@ static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateNam
 //-------------------------------------------------------------------------------------------------
 static Bool ra3MapStartRule()
 {
-	static const Bool old = getenv("GGC_RA3_MAPOBJ_OLD") && getenv("GGC_RA3_MAPOBJ_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MAPOBJ_OLD") && GGC_LOGIC_ENV("GGC_RA3_MAPOBJ_OLD")[0] == '1';
 	return !old && OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3;
 }
 
@@ -1358,6 +1359,10 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 
 void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 {
+	// OpenCNC (net0, P0-7): a network game, and the replay of one, reads the logic's test switches as not set (the
+	// defaults: Common/LogicSwitch.h); every read site reads again in this game
+	LogicSwitch::startGame(TheNetwork != nullptr,
+		TheRecorder != nullptr && TheRecorder->isPlaybackMode() && rts::isMultiplayerGame(TheRecorder->getGameMode()));
 
 	#ifdef DUMP_PERF_STATS
 	__int64 startTime64;
@@ -1473,7 +1478,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	}
 
 	// OpenCNC (T4): the rules this game plays by: features of later rules versions are on only from their version
-	OpenCNCRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion() : RULES_RETAIL, TheNetwork != nullptr);
+	// (net0: a network game's replay refuses the rules' test switches as the game did: LogicSwitch::isNetworkGame)
+	OpenCNCRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion() : RULES_RETAIL, LogicSwitch::isNetworkGame());
 
   // On a NEW game, we need to copy the superweapon restrictions from the game info to here
   // (because TheGameInfo is not always saved and doesn't carry over to replays). On a save
@@ -2887,7 +2893,7 @@ void GameLogic::processDestroyList()
 		// its behavior modules' updates), sorted by their place in it: the same ones in the same order as the scan of
 		// the whole heap found, without going through every update of the world for each object destroyed (battle5k:
 		// 4 ms a frame). GGC_DESTROY_SCAN_OLD=1: the scan, as before
-		static const Bool scanOld = getenv("GGC_DESTROY_SCAN_OLD") && getenv("GGC_DESTROY_SCAN_OLD")[0] == '1';
+		const Bool scanOld = GGC_LOGIC_ENV("GGC_DESTROY_SCAN_OLD") && GGC_LOGIC_ENV("GGC_DESTROY_SCAN_OLD")[0] == '1';
 		if (scanOld)
 		{
 			for (std::vector<UpdateModulePtr>::iterator it2 = m_sleepyUpdates.begin(); it2 != m_sleepyUpdates.end(); ++it2)
@@ -3226,7 +3232,7 @@ inline Bool isLowerPriority(const UpdateModulePtr a, const UpdateModulePtr b)
 	// OpenCNC (diagnosis, 2026-11-04): GGC_UPDATE_TIEBREAK_ID=1: of two updates due in the same frame and phase, the
 	// object with the smaller ID first (as it is, the heap's shape decides: it changes with every object that has an
 	// update, anywhere on the map). Changes the order of updates: for diagnosis only
-	static const Bool s_tieById = getenv("GGC_UPDATE_TIEBREAK_ID") && getenv("GGC_UPDATE_TIEBREAK_ID")[0] == '1';
+	const Bool s_tieById = GGC_LOGIC_ENV("GGC_UPDATE_TIEBREAK_ID") && GGC_LOGIC_ENV("GGC_UPDATE_TIEBREAK_ID")[0] == '1';
 	if (s_tieById && f1 == f2)
 	{
 		const Object *oa = a->friend_getObject(), *ob = b->friend_getObject();

@@ -19,6 +19,7 @@
 // RA3PlayerPowers.cpp -- what the secret protocols' powers put on the map (RA3PlayerPowers.h, R6.7 (3))
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #define DEFINE_DEATH_NAMES
@@ -112,7 +113,7 @@ void RA3FlungUpdate::launch(const Coord3D &to, Real speed, UnsignedInt delayFram
 	m_flying = TRUE;
 	// (V3 of the comparison with the original) a FlingObject's InitialDelay: it waits, not drawn, then flies (the Proton
 	// Collider's five beams: one a second; all five came down at once). GGC_RA3_FLINGDELAY_OLD=1: no wait (as before)
-	static const Bool delayOld = getenv("GGC_RA3_FLINGDELAY_OLD") && getenv("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
+	const Bool delayOld = GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
 	m_waitUntil = delayFrames > 0 && !delayOld ? TheGameLogic->getFrame() + delayFrames : 0;
 	// (P2) its physics flies it, along Red Alert 3's curve (75D740 -> 757840)
 	m_curve = PhysicsBehavior::ra3Ballistic(getObject()) && getObject()->getPhysics() != nullptr;

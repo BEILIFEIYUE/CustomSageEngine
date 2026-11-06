@@ -19,6 +19,7 @@
 // RA3ModelDraw.cpp -- see RA3ModelDraw.h.
 
 #include <windows.h>
+#include "Common/LogicSwitch.h"
 #include <stdlib.h>
 
 #include "Common/AudioEventRTS.h"
@@ -705,7 +706,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.fireFXBones = def.fireFXBones;
 				// (R10.16, the user's issue 20: the Guardian tank's painter states, USER_1, name no turret: the default's
 				// turned with the logic's turret)
-				static const bool before = getenv("GGC_RA3_WEAPONBONES_OLD") && getenv("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
+				const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
 				if (!before && (!tu.valid() || m.turret.empty()))
 				{
 					m.turret = def.turret;
@@ -3336,7 +3337,7 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	// is the engine's PRIMARY while it paints: from its FX_Laser bone, not the cannon's muzzle)
 	// GGC_RA3_WEAPONBONES_OLD=1: the bones as before R10.16 (the engine slot's weapon of the default set; a state with
 	// no turret of its own has none), to compare
-	static const bool before = getenv("GGC_RA3_WEAPONBONES_OLD") && getenv("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
+	const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
 	const Object *obj = getDrawable() && !before ? getDrawable()->getObject() : nullptr;
 	// (2026-10-29, the user's issue) a special ability's weapon this object is firing now: from the game's slot the ability
 	// names (Drawable::ra3FiringSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)

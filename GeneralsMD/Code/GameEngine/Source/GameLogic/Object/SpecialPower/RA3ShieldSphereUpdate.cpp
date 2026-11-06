@@ -20,6 +20,7 @@
 // RA3ShieldSphereUpdate.cpp -- the Athena cannon's shield (RA3ShieldSphereUpdate.h, R5.10)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #include "Common/NameKeyGenerator.h"
@@ -166,7 +167,7 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTe
 	// (V3 of the comparison with the original) the shield's order replaces what the Athena was doing: an attack stops (the
 	// original's test2: one beam at the ground, none once the shield was up; ours fired 7 more, one every 110 frames).
 	// GGC_RA3_SHIELDFIRE=1: as before
-	static const Bool shieldFire = getenv("GGC_RA3_SHIELDFIRE") && getenv("GGC_RA3_SHIELDFIRE")[0] == '1';
+	const Bool shieldFire = GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE") && GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE")[0] == '1';
 	if (AIUpdateInterface *ai = obj->getAI())
 		if (!shieldFire && ai->isAttacking())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);

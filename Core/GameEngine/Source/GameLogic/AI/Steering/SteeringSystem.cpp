@@ -11,6 +11,7 @@
 #include "Common/GlobalData.h"
 #include "Common/Debug.h"
 #include "Common/OpenCNCRules.h"
+#include "Common/LogicSwitch.h"
 #include "WWMath/DetMath.h"
 
 #include "GameLogic/GameLogic.h"
@@ -46,20 +47,21 @@ SteeringSystem *TheSteering = nullptr;
 
 namespace
 {
-	// (B2) tuning aids for tests (read once; the defaults are the values in use): GGC_STEER_TH / GGC_STEER_THO the
+	// (B2) tuning aids for tests (the defaults are the values in use): GGC_STEER_TH / GGC_STEER_THO the
 	// time horizons in seconds (other units / obstacles), GGC_STEER_RSCALE the agent radius as a share of the bounding
 	// circle, GGC_STEER_PUSH=1 steered units keep the physics' spring push
-	Real envReal(const char *name, Real def)
+	// (net0, P0-7: logic switches, Common/LogicSwitch.h: read in each game, the defaults in a network game; they were
+	// read once when the program started)
+	Real envReal(const char *e, Real def)
 	{
-		const char *e = getenv(name);
 		return e != nullptr && e[0] != 0 ? (Real)atof(e) : def;
 	}
-	const Real s_timeHorizonSec = envReal("GGC_STEER_TH", 1.0f);
-	const Real s_timeHorizonObstSec = envReal("GGC_STEER_THO", 1.0f);
-	const Real s_radiusScale = envReal("GGC_STEER_RSCALE", 1.0f);
-	const Bool s_keepPush = envReal("GGC_STEER_PUSH", 0.0f) != 0.0f;
+	Real timeHorizonSec() { return envReal(GGC_LOGIC_ENV("GGC_STEER_TH"), 1.0f); }
+	Real timeHorizonObstSec() { return envReal(GGC_LOGIC_ENV("GGC_STEER_THO"), 1.0f); }
+	Real radiusScale() { return envReal(GGC_LOGIC_ENV("GGC_STEER_RSCALE"), 1.0f); }
+	Bool keepPush() { return envReal(GGC_LOGIC_ENV("GGC_STEER_PUSH"), 0.0f) != 0.0f; }
 	// (C1) structures and cliffs are not RVO2 obstacles (GGC_STEER_OBSTACLES=1: they are, as before)
-	const Bool s_staticObstacles = envReal("GGC_STEER_OBSTACLES", 0.0f) != 0.0f;
+	Bool staticObstacles() { return envReal(GGC_LOGIC_ENV("GGC_STEER_OBSTACLES"), 0.0f) != 0.0f; }
 }
 
 // The RVO2 side of the system (hidden from the engine's headers).
@@ -328,7 +330,7 @@ void SteeringSystem::unregisterUnit(ObjectID id)
 //-------------------------------------------------------------------------------------------------
 void SteeringSystem::registerObstacle(const Object *obj)
 {
-	if (!isEnabled() || obj == nullptr || !s_staticObstacles)
+	if (!isEnabled() || obj == nullptr || !staticObstacles())
 		return;	// (C1) RVO2 avoids units only
 	if (m_impl->obstacles.find(obj->getID()) != m_impl->obstacles.end())
 		return;
@@ -420,7 +422,7 @@ void SteeringSystem::rebuildObstacleSet()
 //-------------------------------------------------------------------------------------------------
 void SteeringSystem::buildTerrainObstacles()
 {
-	if (!s_staticObstacles)
+	if (!staticObstacles())
 	{
 		m_impl->terrainBuilt = true;	// (C1) cliffs are not RVO2 obstacles: nothing to build
 		return;
@@ -695,7 +697,7 @@ void SteeringSystem::update()
 		}
 
 		const Coord3D *pos = obj->getPosition();
-		const Real radius = obj->getGeometryInfo().getBoundingCircleRadius() * s_radiusScale;
+		const Real radius = obj->getGeometryInfo().getBoundingCircleRadius() * radiusScale();
 
 		// (B2, bug 7) Desired speed, per frame: what doLocomotor gave the
 		// locomotor this frame (the AI's desired speed, at most the locomotor's
@@ -708,8 +710,8 @@ void SteeringSystem::update()
 		const Real fps = (Real)LOGICFRAMES_PER_SECOND;
 		// frames: other units and obstacles (buildings, cliffs) one second ahead (B2 tuning: the best balance of the
 		// three steering scenarios; 0.75-2 s tried)
-		const Real timeHorizon = s_timeHorizonSec * fps;
-		const Real timeHorizonObst = s_timeHorizonObstSec * fps;
+		const Real timeHorizon = timeHorizonSec() * fps;
+		const Real timeHorizonObst = timeHorizonObstSec() * fps;
 
 		const size_t ndx = it->second;
 		if (ndx < m_impl->sim.getNumAgents())
@@ -742,12 +744,12 @@ void SteeringSystem::update()
 			m_impl->sim.setAgentPrefVelocity(ndx, wantSpeed * RVO::Vector2(dir.x, dir.y));
 			// (10-31) a unit not steered this frame is only a neighbour: no solve for it (its solved velocity was
 			// never used). GGC_STEER_SKIPIDLE_OLD=1: every agent solved, as before
-			static const Bool s_skipIdleOld = getenv("GGC_STEER_SKIPIDLE_OLD") && getenv("GGC_STEER_SKIPIDLE_OLD")[0] == '1';
+			const Bool s_skipIdleOld = GGC_LOGIC_ENV("GGC_STEER_SKIPIDLE_OLD") && GGC_LOGIC_ENV("GGC_STEER_SKIPIDLE_OLD")[0] == '1';
 			m_impl->sim.setAgentActive(ndx, s_skipIdleOld || wantSpeed > 0.0f);
 			// (Red Alert 3 survey, 2026-11-01) the object it goes to (to get into, dock with, attack) is no neighbour to
 			// keep clear of: the conscripts went round the Bullfrog they were to get into. GGC_STEER_GOALOBJ_OLD=1: kept
 			// clear of as any other (RVO2 local change: setAgentIgnore)
-			static const Bool s_goalObjOld = getenv("GGC_STEER_GOALOBJ_OLD") && getenv("GGC_STEER_GOALOBJ_OLD")[0] == '1';
+			const Bool s_goalObjOld = GGC_LOGIC_ENV("GGC_STEER_GOALOBJ_OLD") && GGC_LOGIC_ENV("GGC_STEER_GOALOBJ_OLD")[0] == '1';
 			size_t ignoreNdx = RVO::RVO_ERROR;
 			if (!s_goalObjOld)
 				if (const Object *goalObj = ai->getGoalObject())
@@ -910,7 +912,7 @@ Bool SteeringSystem::isSteered(ObjectID id) const
 	// its locomotor velocity and MUST keep the physics spring repulsion, or
 	// overlaps that form near walls never separate again (the choke disaster:
 	// collisions 10->446/frame).
-	if (!isEnabled() || s_keepPush)
+	if (!isEnabled() || keepPush())
 		return false;
 	// Audit B1: O(log n) lookup; the map only holds this frame's applied units.
 	return m_appliedFrame.find(id) != m_appliedFrame.end();

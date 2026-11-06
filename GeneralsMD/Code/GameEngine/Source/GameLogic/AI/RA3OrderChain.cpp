@@ -19,6 +19,7 @@
 // RA3OrderChain.cpp -- see RA3OrderChain.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/RA3OrderChain.h"
 
@@ -78,7 +79,7 @@ UnsignedInt s_carryingOrder = 0;	///< (IDA round 14) the order s_carrying is for
 
 Bool oldWay()
 {
-	static const Bool old = getenv("GGC_RA3_ORDERCHAIN_OLD") && getenv("GGC_RA3_ORDERCHAIN_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ORDERCHAIN_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORDERCHAIN_OLD")[0] == '1';
 	return old;
 }
 
@@ -98,7 +99,7 @@ void say(const char *fmt, ...)
 /// GGC_RA3_ORDERDONE_OLD=1: an order is done when the object's AI is idle (as from S3-1 to IDA round 13)
 Bool doneOld()
 {
-	static const Bool old = getenv("GGC_RA3_ORDERDONE_OLD") && getenv("GGC_RA3_ORDERDONE_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ORDERDONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORDERDONE_OLD")[0] == '1';
 	return old;
 }
 

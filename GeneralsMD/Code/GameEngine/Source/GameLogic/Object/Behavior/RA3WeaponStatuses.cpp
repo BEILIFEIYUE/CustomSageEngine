@@ -19,6 +19,7 @@
 // RA3WeaponStatuses.cpp -- the statuses an object's weapons depend on (RA3WeaponStatuses.h, R5.9)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/RA3Game.h"
 #include "Common/SageEnums.h"
@@ -206,7 +207,7 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 Bool RA3WeaponStatuses::engineStatuses()
 {
 	// GGC_RA3_ENGINESTATUS_OLD=1: not the statuses the original engine sets by itself (R11.1 (2)), as before
-	static const Bool on = !(getenv("GGC_RA3_ENGINESTATUS_OLD") && getenv("GGC_RA3_ENGINESTATUS_OLD")[0] == '1');
+	const Bool on = !(GGC_LOGIC_ENV("GGC_RA3_ENGINESTATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENGINESTATUS_OLD")[0] == '1');
 	return on;
 }
 
@@ -220,7 +221,7 @@ Bool RA3WeaponStatuses::mirrorsToEngine(Int engineBit)
 	// target the stealthed" (WeaponSet), Red Alert 3's "not disguised by a Mirage tank" (the Athena's shield sets it);
 	// the engine's attack states clear their own bit, which left the two apart. Red Alert 3's status is set all the
 	// same. GGC_RA3_MIRROR_OLD=1: all of them, as before
-	static const Bool old = getenv("GGC_RA3_MIRROR_OLD") && getenv("GGC_RA3_MIRROR_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MIRROR_OLD") && GGC_LOGIC_ENV("GGC_RA3_MIRROR_OLD")[0] == '1';
 	if (engineBit < 0)
 		return FALSE;
 	if (old)

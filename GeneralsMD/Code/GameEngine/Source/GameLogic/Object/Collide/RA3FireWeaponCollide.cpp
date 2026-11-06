@@ -20,6 +20,7 @@
 // RA3FireWeaponCollide.cpp -- a weapon going off when the object runs into another (RA3FireWeaponCollide.h, R5.10)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -102,7 +103,7 @@ void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coor
 	// (2026-10-30, test5 f11156) it dies there, so what it does when it dies happens (the torpedo spread's
 	// FX_WaterTorpedoExplosion, the white column of water: before, it was taken away without a death).
 	// GGC_RA3_COLLIDE_KILL_OLD=1: taken away, as before
-	static const Bool killOld = getenv("GGC_RA3_COLLIDE_KILL_OLD") && getenv("GGC_RA3_COLLIDE_KILL_OLD")[0] == '1';
+	const Bool killOld = GGC_LOGIC_ENV("GGC_RA3_COLLIDE_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_COLLIDE_KILL_OLD")[0] == '1';
 	if (d->m_destroySelf)
 	{
 		if (killOld)

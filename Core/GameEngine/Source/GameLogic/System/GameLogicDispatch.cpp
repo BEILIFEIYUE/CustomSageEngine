@@ -29,6 +29,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -735,7 +736,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 				// backwards only when flagB says so (and it can: Locomotor CanReverseMove, RA3Commands::startReverseMoves);
 				// the final facing is not a wish to reverse. GGC_RA3_FACING_REVERSE_OLD=2: as from 2026-10-31 to 11-01,
 				// backwards also when the goal is behind the final facing (our guess from test8's video)
-				static const char *reverseEnv = getenv("GGC_RA3_FACING_REVERSE_OLD");
+				const char *reverseEnv = GGC_LOGIC_ENV("GGC_RA3_FACING_REVERSE_OLD");
 				static const Int reverseOld = reverseEnv ? atoi(reverseEnv) : 0;
 				const Coord3D dest = msg->getArgument( 0 )->location;
 				const Real angle = msg->getArgument( 1 )->real;

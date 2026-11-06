@@ -19,6 +19,7 @@
 // SageObjectImport.cpp -- see SageObjectImport.h.
 
 #include "Common/SageObjectImport.h"
+#include "Common/LogicSwitch.h"
 #include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
 
@@ -68,7 +69,7 @@ std::string rawNum(float v)
 /// physics); GameLogic/LogicPhysics.h's ballisticOld
 static bool ballisticOldImport()
 {
-	static const bool old = getenv("GGC_RA3_BALLISTIC_OLD") != nullptr && getenv("GGC_RA3_BALLISTIC_OLD")[0] == '1';
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD")[0] == '1';
 	return old;
 }
 
@@ -683,7 +684,7 @@ std::string Importer::upgrade(uint32_t id)
 		buildTime = t.getFloat("BuildTime");
 		cost = t.getInt("BuildCost");
 		const TokenObject dep = t.object("GameDependency");
-		static const bool prereqOld = getenv("GGC_RA3_UPGRADE_PREREQ_OLD") && getenv("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
+		const bool prereqOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
 		if (dep.valid() && !prereqOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
 		{
 			for (const uint32_t off : dep.valueList("RequiredObject"))
@@ -895,7 +896,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (Flags NEEDS_OBJECT_FILTER: the disguises, the spy's and the Sudden transport's): its shooter uses that power at
 	// what it hits (the original's spy told to attack, or force attack, an infantryman, his own side's too, looks like
 	// him). GGC_RA3_DISGUISE_NUGGET_OLD=1: not (the weapon did nothing)
-	static const bool disguiseNuggetOld = getenv("GGC_RA3_DISGUISE_NUGGET_OLD") && getenv("GGC_RA3_DISGUISE_NUGGET_OLD")[0] == '1';
+	const bool disguiseNuggetOld = GGC_LOGIC_ENV("GGC_RA3_DISGUISE_NUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_NUGGET_OLD")[0] == '1';
 	auto filteredPower = [&](const TokenObject &n)
 	{
 		if (disguiseNuggetOld || !n.isType("SpecialPowerNugget") ||
@@ -918,7 +919,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		// (R5.9) one that attaches its shooter (the terror drone's leap): some damage for the AI's estimate, which
 		// would not use it with none. (R5.10) Likewise the harpoon's, the molotov's in a garrison, and a part of the
 		// full health (Yuriko's psychic crush, 4%: as of a 1000 one)
-		static const bool zeroOld = getenv("GGC_RA3_ZERO_DAMAGE_OLD") && getenv("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
+		const bool zeroOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
 		const bool ra3Holds = !zeroOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
 		const bool hinted = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
 		for (const TokenObject &n : t.list("Nuggets"))
@@ -965,7 +966,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 				// (2026-10-31, test5) or attaches its shooter (the Burst Drone's: its warhead's AttachNugget; with none the
 				// engine never attacks with it: WeaponSet::getAbleToAttackSpecificObject's INVALID_SHOT, the drone told to
 				// attack a vehicle flew up to it and stopped; the original's f6442 sticks on). GGC_RA3_WARHEAD_ATTACH_OLD=1: not
-				static const bool warheadAttachOld = getenv("GGC_RA3_WARHEAD_ATTACH_OLD") && getenv("GGC_RA3_WARHEAD_ATTACH_OLD")[0] == '1';
+				const bool warheadAttachOld = GGC_LOGIC_ENV("GGC_RA3_WARHEAD_ATTACH_OLD") && GGC_LOGIC_ENV("GGC_RA3_WARHEAD_ATTACH_OLD")[0] == '1';
 				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
 					for (const TokenObject &m : TokenObject::root(*wh).list("Nuggets"))
 						if (m.isType("WeaponOCLNugget") || (m.isType("AttachNugget") && !warheadAttachOld))
@@ -1023,7 +1024,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// the bombing run's) calls that power at what it hits, as Command & Conquer 3's (SpecialPower: her OCLSpecialPower's
 	// bombers); the others not yet (the disguises, the target painter: their powers are other modules').
 	// GGC_RA3_ZERO_DAMAGE_OLD=1: none
-	static const bool powerNuggetsOld = getenv("GGC_RA3_ZERO_DAMAGE_OLD") && getenv("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
+	const bool powerNuggetsOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
 	const bool hintedPower = ra3Rules && !powerNuggetsOld &&
 	                         ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
 	auto powerOfHint = [&](const TokenObject &) { return hintedPower; };
@@ -1226,7 +1227,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
 			// (2026-10-30, test5) its DamageFXType (JAPAN_PSIONIC: the purple glow round what Yuriko holds,
 			// FX_JapanPsyonicMind each hit). GGC_RA3_STRIP_FX_OLD=1: none, as before
-			static const bool stripFxOld = getenv("GGC_RA3_STRIP_FX_OLD") && getenv("GGC_RA3_STRIP_FX_OLD")[0] == '1';
+			const bool stripFxOld = GGC_LOGIC_ENV("GGC_RA3_STRIP_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRIP_FX_OLD")[0] == '1';
 			if (n.has("DamageFXType") && !stripFxOld)
 				effects += "    DamageFXType = " + std::to_string(n.getInt("DamageFXType")) + "\n";
 			effects += filterLine + "  End\n";
@@ -1618,7 +1619,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// the Delayed effect), not after the distance / WeaponSpeed (the original's DamageNugget: 0x75B330, 0x7AD680; the
 	// Soviet engineer's pistol, WeaponSpeed 2). GGC_RA3_SPEED_OLD=1: as before
 	// (one that is itself the projectile, ProjectileSelf: its leap's speed)
-	static const bool speedOld = getenv("GGC_RA3_SPEED_OLD") && getenv("GGC_RA3_SPEED_OLD")[0] == '1';
+	const bool speedOld = GGC_LOGIC_ENV("GGC_RA3_SPEED_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPEED_OLD")[0] == '1';
 	const bool instant = ra3Rules && !speedOld && projectileName.empty() && !t.getBool("ProjectileSelf");
 	if (instant)
 		speed = 99999;
@@ -1637,7 +1638,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
 	// (R11.2 (5)) PREFER_LEAST_MOVEMENT counts a melee weapon's whole distance: MeleeWeapon (IDA round 6, 6.5: the
 	// original's 0x6F8B60 reads the template's +303, MeleeWeapon; R11.2 (7). GGC_RA3_MELEE_OLD=1: ChaseWeapon, as before)
-	static const bool meleeOld = getenv("GGC_RA3_MELEE_OLD") && getenv("GGC_RA3_MELEE_OLD")[0] == '1';
+	const bool meleeOld = GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD") && GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD")[0] == '1';
 	if (ra3Rules && t.getBool(meleeOld ? "ChaseWeapon" : "MeleeWeapon"))
 		s += "  RA3MeleeWeapon = Yes\n";
 	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
@@ -1704,7 +1705,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// 0x6DC660 CoolDownDelayBetweenShots, 0x6DC6E0, 0x6DC760 ClipReloadTime, their Min and Max), two engine frames each
 	// (the engine's 30 a second); the sums written as the milliseconds the engine rounds up to those frames exactly.
 	// GGC_RA3_TIME_OLD=1: milliseconds, each sum rounded up to the engine's frames
-	static const bool timeOld = getenv("GGC_RA3_TIME_OLD") && getenv("GGC_RA3_TIME_OLD")[0] == '1';
+	const bool timeOld = GGC_LOGIC_ENV("GGC_RA3_TIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_TIME_OLD")[0] == '1';
 	const bool ra3Times = ra3Rules && !timeOld;
 	auto frames15 = [&](const char *field, bool longest) -> int
 	{
@@ -1752,7 +1753,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// PER_TARGET, PER_POSITION: the engine's PER_ATTACK, from Ready at another target: our guess). The folded
 	// DelayBetweenShots and ClipReloadTime above stay for the engine's estimates.
 	// GGC_RA3_WEAPONTIME_OLD=1: the folded times fire, aiming once an attack (PER_ATTACK)
-	static const bool weaponTimeOld = getenv("GGC_RA3_WEAPONTIME_OLD") && getenv("GGC_RA3_WEAPONTIME_OLD")[0] == '1';
+	const bool weaponTimeOld = GGC_LOGIC_ENV("GGC_RA3_WEAPONTIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONTIME_OLD")[0] == '1';
 	const bool segments = ra3Times && !weaponTimeOld;
 	if (segments)
 	{
@@ -1812,7 +1813,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 /// storage) imported; GGC_CC3_ECONOMY_OLD=1: as before (to tell what it changes)
 static bool cc3Economy()
 {
-	static const bool old = getenv("GGC_CC3_ECONOMY_OLD") && getenv("GGC_CC3_ECONOMY_OLD")[0] == '1';
+	const bool old = GGC_LOGIC_ENV("GGC_CC3_ECONOMY_OLD") && GGC_LOGIC_ENV("GGC_CC3_ECONOMY_OLD")[0] == '1';
 	return structuredGame(currentGame()) && !old;
 }
 
@@ -2201,7 +2202,7 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		c += "    Disposition = " + (d.empty() ? std::string("LIKE_EXISTING") : d) + "\n";
 		// (2026-10-29) USE_WATER_SURFACE: over the sea on its surface (the Chronosphere's sphere was under the water).
 		// GGC_RA3_OCL_WATER_OLD=1: on the sea floor, as before
-		static const bool oclWaterOld = getenv("GGC_RA3_OCL_WATER_OLD") && getenv("GGC_RA3_OCL_WATER_OLD")[0] == '1';
+		const bool oclWaterOld = GGC_LOGIC_ENV("GGC_RA3_OCL_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_OCL_WATER_OLD")[0] == '1';
 		if (disp("USE_WATER_SURFACE") && !oclWaterOld)
 			c += "    RA3UseWaterSurface = Yes\n";
 		if (n.getFloat("MaxLifetime") > 0)
@@ -2265,7 +2266,7 @@ const float RA3_LOGIC_FPS = 15.0f;
 /// GGC_RA3_TIME_OLD=1: the milliseconds, rounded (the engine then rounds them up to its frames)
 static bool ra3TimesOn()
 {
-	static const bool old = getenv("GGC_RA3_TIME_OLD") && getenv("GGC_RA3_TIME_OLD")[0] == '1';
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_TIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_TIME_OLD")[0] == '1';
 	return !old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
 }
 static std::string ra3TruncatedMs(float seconds, int minFrames = 0)
@@ -2390,7 +2391,7 @@ std::string Importer::projectile(const Asset &go)
 			// (the V4's rocket: 54 at its speed); Acceleration: it sets off standing and goes faster by that each Red Alert 3
 			// logic frame (15 a second; the V4 rocket, 0.25: off its launcher slowly, down on its target 13 frames later than
 			// at its full speed all the way); CurveFlattenMinDist. GGC_RA3_BEZIER_OLD=1: none of these, as before
-			static const bool bezierOld = getenv("GGC_RA3_BEZIER_OLD") && getenv("GGC_RA3_BEZIER_OLD")[0] == '1';
+			const bool bezierOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD")[0] == '1';
 			if (!bezierOld)
 			{
 				flight += "    RA3MaxPathPoints = 42\n";
@@ -2426,7 +2427,7 @@ std::string Importer::projectile(const Asset &go)
 			// (2026-10-29, test4) it dies where it goes off, so what it does when it dies happens (its FXListBehavior's
 			// onDeath: the Kirov's bombs, FX_SOV_KirovV4Explosion; before, the engine took it away without a death).
 			// GGC_RA3_PROJ_KILL_OLD=1: as before
-			static const bool projKillOld = getenv("GGC_RA3_PROJ_KILL_OLD") && getenv("GGC_RA3_PROJ_KILL_OLD")[0] == '1';
+			const bool projKillOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_PROJ_KILL_OLD")[0] == '1';
 			if (!projKillOld)
 				flight += "    DetonateCallsKill = Yes\n";
 			if (projectileSpeed(go) <= 0)
@@ -2631,7 +2632,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// time, in steps: a logic frame turns at most 2 pi / ceil(seconds x 15) (the Hammer's 1.25 s: 19 steps, 18.947 degrees
 	// a frame), so the rate that makes that a frame at 15 a second. Before: a half turn's time, half as fast
 	// (GGC_RA3_TURNTIME_OLD=1; and the other SAGE games, not checked)
-	static const bool turnOld = getenv("GGC_RA3_TURNTIME_OLD") && getenv("GGC_RA3_TURNTIME_OLD")[0] == '1';
+	const bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TURNTIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURNTIME_OLD")[0] == '1';
 	const bool wholeTurn = !turnOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
 	auto rateOf = [wholeTurn](float seconds, float fallback) -> float
 	{
@@ -2649,7 +2650,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// (IDA round 14, 14.4.3: 777B80) Red Alert 3 brakes by its top speed / ceil(BrakingSeconds x 15) a logic frame (the
 	// Hammer's 0.01 s: all of it in one frame; 0.5 s: in 8); none of BrakingSeconds: at once (the engine's default).
 	// GGC_RA3_MOVE14_OLD=1: speed / BrakingSeconds (at least 0.05 s), as before
-	static const bool move14Old = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
+	const bool move14Old = GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD")[0] == '1';
 	const bool brakeSteps = !move14Old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
 	if (brakeSteps)
 	{
@@ -2696,7 +2697,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		// in the air, where there is none (no AerodynamicFriction), so whatever pushed it sideways (stopping after a turn,
 		// another ship) went on for ever: the Dreadnought made at f3276 drifted 600 off sideways onto the beach.
 		// GGC_RA3_SEA_FRICTION_OLD=1: as before
-		static const bool seaFrictionOld = getenv("GGC_RA3_SEA_FRICTION_OLD") && getenv("GGC_RA3_SEA_FRICTION_OLD")[0] == '1';
+		const bool seaFrictionOld = GGC_LOGIC_ENV("GGC_RA3_SEA_FRICTION_OLD") && GGC_LOGIC_ENV("GGC_RA3_SEA_FRICTION_OLD")[0] == '1';
 		if (!air && !seaFrictionOld)
 			s += "  Apply2DFrictionWhenAirborne = Yes\n";
 	}
@@ -2726,7 +2727,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		// (test10) CirclingSpeed: the speed it circles at with nothing to do, a part of its top speed (the leeched drone's 50%:
 		// it circles its master at about 75), though its MinSpeed is more (Locomotor::maintainCurrentPositionWings).
 		// GGC_RA3_CIRCLING_SPEED_OLD=1: at its least speed, as before
-		static const bool circlingSpeedOld = getenv("GGC_RA3_CIRCLING_SPEED_OLD") && getenv("GGC_RA3_CIRCLING_SPEED_OLD")[0] == '1';
+		const bool circlingSpeedOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLING_SPEED_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLING_SPEED_OLD")[0] == '1';
 		if (f("CirclingSpeed") > 0 && !squadHovers && !circlingSpeedOld)
 			s += "  RA3CirclingSpeed = " + num(f("CirclingSpeed")) + "\n";
 	}
@@ -2742,7 +2743,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// at its TakeOffAndLandingSpeed too (the original's was in the air within a few frames; on its lift, 120% of gravity,
 	// it took over 2 s to reach the surface). And that FX where it crosses the water's surface (RA3WaterTransitionFX: the
 	// white splash; the water locomotor's, FX_JapanAntiAirShipTransitionToWater, as it goes in). GGC_RA3_W2A_OLD=1: neither
-	static const bool w2aOld = getenv("GGC_RA3_W2A_OLD") && getenv("GGC_RA3_W2A_OLD")[0] == '1';
+	const bool w2aOld = GGC_LOGIC_ENV("GGC_RA3_W2A_OLD") && GGC_LOGIC_ENV("GGC_RA3_W2A_OLD")[0] == '1';
 	const Asset *waterFx = w2aOld ? nullptr : ref(t, "WaterToAirTransitionFX", "FXList");
 	if (waterFx)
 		s += "  RA3WaterTransitionFX = " + fxList(*waterFx) + "\n";
@@ -2756,7 +2757,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// (S3-3, IDA round 13 13.2.1) ReorientIfTurnTooSharp with SlowTurnRadius 0, not in the air: Red Alert 3's move machine
 	// turns it on the spot to its path before it moves (RotateToPath; within 9 degrees it takes the heading at once:
 	// Locomotor::ra3StartTurn). GGC_RA3_STARTTURN_OLD=1: it turns as it goes, as before
-	static const bool startTurnOld = getenv("GGC_RA3_STARTTURN_OLD") && getenv("GGC_RA3_STARTTURN_OLD")[0] == '1';
+	const bool startTurnOld = GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD")[0] == '1';
 	if (!startTurnOld && !air && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
 	    b("ReorientIfTurnTooSharp") && f("SlowTurnRadius") == 0)
 	{
@@ -2810,7 +2811,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
 	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.
 	// GGC_RA3_SHIP_TURN_OLD=1: at full speed, as before
-	static const bool shipTurnOld = getenv("GGC_RA3_SHIP_TURN_OLD") && getenv("GGC_RA3_SHIP_TURN_OLD")[0] == '1';
+	const bool shipTurnOld = GGC_LOGIC_ENV("GGC_RA3_SHIP_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHIP_TURN_OLD")[0] == '1';
 	if (!air && !strcmp(engineApp, "HOVER") && !shipTurnOld)
 	{
 		s += "  RA3TurnSlowdown = Yes\n";
@@ -3744,7 +3745,7 @@ std::string Importer::object(const Asset &go)
 							named[k] += std::string(" ") + objectName(a->instanceName());
 					}
 				// (GGC_RA3_NAVALAREA_OLD=1: as before)
-				static const bool navalOld = getenv("GGC_RA3_NAVALAREA_OLD") && getenv("GGC_RA3_NAVALAREA_OLD")[0] == '1';
+				const bool navalOld = GGC_LOGIC_ENV("GGC_RA3_NAVALAREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_NAVALAREA_OLD")[0] == '1';
 				if (navalOld)
 					restriction = named[0].empty() ? std::string() : (rule == 2 ? " ONLY" : " EXCEPT") + named[0];
 				else if (rule != 1)
@@ -4346,7 +4347,7 @@ std::string Importer::object(const Asset &go)
 			// (2026-10-31, test5) the death it dies (DeathType: the Nanoswarm dome's FADED, whose SlowDeath fades it out over
 			// 2 s; with NORMAL it sank for 5 s: the original's f9616-9646 gone, ours till f9691).
 			// GGC_RA3_LIFETIME_DEATH_OLD=1: NORMAL, as before
-			static const bool lifetimeDeathOld = getenv("GGC_RA3_LIFETIME_DEATH_OLD") && getenv("GGC_RA3_LIFETIME_DEATH_OLD")[0] == '1';
+			const bool lifetimeDeathOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_DEATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_LIFETIME_DEATH_OLD")[0] == '1';
 			if (!lifetimeDeathOld)
 				if (const char *death = engineDeath(enumName(DeathTypeNames, m.getInt("DeathType", -1))))
 					if (strcmp(death, "NORMAL") != 0)
@@ -5385,7 +5386,7 @@ std::string Importer::object(const Asset &go)
 					e += "    HideSubObjects =" + hide + "\n";
 				// (2026-10-29) the upgrade gone (the IFV's passenger out): its parts back as before (before, the IFV kept the
 				// last passenger's gun). GGC_RA3_SUBOBJECTS_REMOVE_OLD=1: as before
-				static const bool removeOld = getenv("GGC_RA3_SUBOBJECTS_REMOVE_OLD") && getenv("GGC_RA3_SUBOBJECTS_REMOVE_OLD")[0] == '1';
+				const bool removeOld = GGC_LOGIC_ENV("GGC_RA3_SUBOBJECTS_REMOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBOBJECTS_REMOVE_OLD")[0] == '1';
 				if (!removeOld && n.getBool("HideSubObjectsOnRemove"))
 					e += "    RA3HideSubObjectsOnRemove = Yes\n";
 				if (!removeOld && n.getBool("UnHideSubObjectsOnRemove"))
@@ -6421,7 +6422,7 @@ std::string Importer::object(const Asset &go)
 				// (ActiveConditions: Natasha's USER_1); ModelConditionsOnUnpack from its unpacking till it starts packing up
 				// (UnpackConditions: the Proton Collider's USER_6); UNPACKING besides them. GGC_RA3_ABILITY_TIMING_OLD=1: both as
 				// UnpackConditions, UNPACKING only when it names neither, as before
-				static const bool timingOld = getenv("GGC_RA3_ABILITY_TIMING_OLD") && getenv("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
+				const bool timingOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
 				std::string conditions, activeConditions;
 				for (const char *field : {"ModelConditionsOnUnpack", "ActiveModelCondition"})
 					if (m.has(field))
@@ -6444,7 +6445,7 @@ std::string Importer::object(const Asset &go)
 				// (2026-10-29, test4) as the engine's abilities: UNPACKING while it unpacks (when it names none of its
 				// own: the Stingray's charge, StingrayWepCharge2nd), PACKING while it packs up (the bear's roar,
 				// SUScoutInfantry_RORA). GGC_RA3_PACKING_OLD=1: neither
-				static const bool packingOld = getenv("GGC_RA3_PACKING_OLD") && getenv("GGC_RA3_PACKING_OLD")[0] == '1';
+				const bool packingOld = GGC_LOGIC_ENV("GGC_RA3_PACKING_OLD") && GGC_LOGIC_ENV("GGC_RA3_PACKING_OLD")[0] == '1';
 				auto known = [&](const char *c) { return !opt.knowsModelCondition || opt.knowsModelCondition(c); };
 				if (!packingOld && (conditions.empty() || !timingOld) && m.getFloat("UnpackTime") > 0 && known("UNPACKING"))
 					behaviors += "    UnpackingConditions = UNPACKING\n";
@@ -7052,7 +7053,7 @@ std::string Importer::object(const Asset &go)
 		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n";
 		// (2026-10-29) a projectile (ProjectileUpdate: the Proton Collider's five beams) points along its way (down:
 		// before, only turned to it about z, it lay on its side). GGC_RA3_FLUNG_TURN_OLD=1: as before
-		static const bool flungTurnOld = getenv("GGC_RA3_FLUNG_TURN_OLD") && getenv("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
+		const bool flungTurnOld = GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
 		bool projectileFlight = false;
 		for (const TokenObject &m : t.list("Behaviors"))
 			projectileFlight |= m.isType("ProjectileUpdate");
@@ -7114,7 +7115,7 @@ std::string Importer::object(const Asset &go)
 		int used = 0;
 		// (R11.2 (5)) Red Alert 3, Uprising: each engine slot's RA3 slot and that slot's WeaponChoiceCriteria (a later slot's
 		// alternatives too, while there are engine slots: the Riptide's torpedo for bridges); GGC_RA3_CHOICE_OLD=1: as before
-		static const bool choiceOld = getenv("GGC_RA3_CHOICE_OLD") && getenv("GGC_RA3_CHOICE_OLD")[0] == '1';
+		const bool choiceOld = GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD") && GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD")[0] == '1';
 		const bool slotChoice = !choiceOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
 		std::string slotGroups, slotCriteria;
 		for (size_t k = 0; k < slots.size(); ++k)
@@ -7162,7 +7163,7 @@ std::string Importer::object(const Asset &go)
 				// turning at IdleTurnRateModifier of its rate (attack aiming at the full rate); its natural angle and turn range
 				// (MaxDeflectionClockwise / AntiClockwise, RecenterWhenOutOfTurnRange); with an InvalidIdleScanObjectStatus (the
 				// busy branch) no idle scan. GGC_RA3_TURRETDATA_OLD=1: only the turn rate and pitch, as before
-				static const bool turretDataOld = getenv("GGC_RA3_TURRETDATA_OLD") && getenv("GGC_RA3_TURRETDATA_OLD")[0] == '1';
+				const bool turretDataOld = GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD")[0] == '1';
 				if (!turretDataOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
 				{
 					const float scanTime = ts.getFloat("MaxIdleScanTime"), scanAngle = ts.getFloat("MaxIdleScanAngle");
@@ -7397,7 +7398,7 @@ std::string Importer::object(const Asset &go)
 		// (each updated before the machine and the move, every logic update once that time is up): its turrets', and its
 		// own when it may pick targets itself (CanPickDynamicTargets), the shortest (the Guardian's turret: 0, every update;
 		// the schema's default 0.8 s). The engine's MoodAttackCheckRate (else 2 s). GGC_RA3_IDLESCAN_OLD=1: 2 s, as before
-		static const bool idleScanOld = getenv("GGC_RA3_IDLESCAN_OLD") && getenv("GGC_RA3_IDLESCAN_OLD")[0] == '1';
+		const bool idleScanOld = GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD")[0] == '1';
 		if (!idleScanOld && aiModule.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
 		{
 			const TokenObject own = aiModule.object("UnitAITargetChooserData");
@@ -7436,7 +7437,7 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    StealthDelay = 0\n    InnateStealth = No\n    GrantedBySpecialPower = Yes\n    GrantKeptOnCommands = Yes\n";
 			// (2026-10-30, test7) its own player and his allies see it as it is: the original's units in the field are
 			// drawn whole (not the engine's see-through pulse, 50%..100%). GGC_RA3_FIELD_OPACITY_OLD=1: the pulse, as before
-			static const bool fieldOpacityOld = getenv("GGC_RA3_FIELD_OPACITY_OLD") && getenv("GGC_RA3_FIELD_OPACITY_OLD")[0] == '1';
+			const bool fieldOpacityOld = GGC_LOGIC_ENV("GGC_RA3_FIELD_OPACITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FIELD_OPACITY_OLD")[0] == '1';
 			if (!fieldOpacityOld)
 				behaviors += "    FriendlyOpacityMin = 100%\n    FriendlyOpacityMax = 100%\n";
 			behaviors += "    StealthForbiddenConditions = FIRING_PRIMARY FIRING_SECONDARY FIRING_TERTIARY\n";
@@ -7464,7 +7465,7 @@ std::string Importer::object(const Asset &go)
 			s += std::string("  GeometryIsSmall = ") + (geo.getBool("IsSmall") ? "Yes" : "No") + "\n";
 			// (R11.5 (5)) all its shapes (IDA round 5, 4.4: the bounding circle over them all, collisions with any of them),
 			// when it has more than one or one off its position; Red Alert 3 and Uprising. GGC_RA3_SHAPES_OLD=1: the first one
-			static const bool shapesOld = getenv("GGC_RA3_SHAPES_OLD") && getenv("GGC_RA3_SHAPES_OLD")[0] == '1';
+			const bool shapesOld = GGC_LOGIC_ENV("GGC_RA3_SHAPES_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHAPES_OLD")[0] == '1';
 			// (a shape's Offset: a Vector3, its X, Y, Z one after the other)
 			auto offsetOf = [](const TokenObject &shape, int axis) -> float
 			{

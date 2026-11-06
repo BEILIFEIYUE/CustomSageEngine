@@ -27,6 +27,7 @@
 // Author: Steven Johnson, April 2002
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_WEAPONSLOTTYPE_NAMES
 
@@ -973,7 +974,7 @@ void TurretAI::friend_checkForIdleMoodTarget()
 	// the machine, so this look came first and kept the target for the turret alone: the unit fired from where it stood
 	// and never went after it (stancechange's g1). In test9.1 the original's idle Guardians fight as their stance says.
 	// GGC_RA3_TURRET_IDLE_OLD=1: the turret's alone, as before
-	static const Bool turretIdleOld = getenv("GGC_RA3_TURRET_IDLE_OLD") && getenv("GGC_RA3_TURRET_IDLE_OLD")[0] == '1';
+	const Bool turretIdleOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD")[0] == '1';
 	if (enemy && !turretIdleOld && TheGlobalData->m_ra3Only && RA3StateMachine::usedFor(obj) && ai->isIdle())
 	{
 		if (ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_GUARD && !obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy())

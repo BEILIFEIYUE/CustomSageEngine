@@ -5,6 +5,7 @@
 */
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h"
 
@@ -49,7 +50,7 @@ namespace
 	// (GGC_NAVMESH_NODES_OLD=1: the old node pool and path buffer)
 	Bool navNodesOld()
 	{
-		static const Bool old = getenv("GGC_NAVMESH_NODES_OLD") && getenv("GGC_NAVMESH_NODES_OLD")[0] == '1';
+		const Bool old = GGC_LOGIC_ENV("GGC_NAVMESH_NODES_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_NODES_OLD")[0] == '1';
 		return old;
 	}
 	const Int NAVMESH_MAX_STRAIGHT = 256;
@@ -332,7 +333,7 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 		return 0;
 	}
 	// (C3) 1: land (CLEAR), 2: water (WATER), 0: neither or off the map. GGC_NAVMESH_WATER_OLD=1: land only, as before
-	static const Bool s_waterOld = getenv("GGC_NAVMESH_WATER_OLD") && getenv("GGC_NAVMESH_WATER_OLD")[0] == '1';
+	const Bool s_waterOld = GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD")[0] == '1';
 	auto cellKind = [&](Int gx, Int gy) -> Int
 	{
 		if (gx < 0 || gy < 0 || gx >= cellsX || gy >= cellsY)
@@ -611,7 +612,7 @@ void NavMeshSystem::markAllDirty()
 // the path's last point past every corner (onto cliffs, into the side of buildings). GGC_NAVMESH_LINK_OLD=1: as before
 void NavMeshSystem::linkOptimized(Path *path)
 {
-	static const Bool s_old = getenv("GGC_NAVMESH_LINK_OLD") && getenv("GGC_NAVMESH_LINK_OLD")[0] == '1';
+	const Bool s_old = GGC_LOGIC_ENV("GGC_NAVMESH_LINK_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_LINK_OLD")[0] == '1';
 	if (path == nullptr || s_old)
 		return;
 	for (PathNode *n = path->getFirstNode(); n != nullptr && n->getNext() != nullptr; n = n->getNext())
@@ -629,7 +630,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// or the line between them is on a Red Alert 3 bridge's quadrangle is the old pathfinder's (nullptr: the callers ask
 	// the grid, as after every miss; they already do when the unit or the goal is on a bridge's layer).
 	// GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1: not (the navmesh's path, over the water or round)
-	static const Bool s_bridgeFallbackOff = getenv("GGC_RA3_BRIDGE_NAVFALLBACK_OFF") && getenv("GGC_RA3_BRIDGE_NAVFALLBACK_OFF")[0] == '1';
+	const Bool s_bridgeFallbackOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF")[0] == '1';
 	if (!s_bridgeFallbackOff && TheTerrainLogic != nullptr && TheTerrainLogic->lineCrossesRA3Bridge(from, to))
 		return nullptr;
 
@@ -650,7 +651,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	const float cs = (float)PATHFIND_CELL_SIZE;
 	const float extents[3] = { 5.0f * cs, 4.0f, 5.0f * cs };
 	const float startPos[3] = { from->x, NAVMESH_FLOOR_Y, from->y };
-	static const Bool s_sameOld = getenv("GGC_NAVMESH_SAME_OLD") && getenv("GGC_NAVMESH_SAME_OLD")[0] == '1';
+	const Bool s_sameOld = GGC_LOGIC_ENV("GGC_NAVMESH_SAME_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_SAME_OLD")[0] == '1';
 	const float endPos[3] = { to->x, NAVMESH_FLOOR_Y, to->y };
 
 	dtPolyRef startPoly = 0, endPoly = 0;
@@ -679,7 +680,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		query->findNearestPoly(endPos, goalExtents, &filter, &endPoly, endPt);
 		// (RA3 survey, 2026-11-01) a ship sent at a target further inland: the water nearest it up to 150 cells away
 		// (before: the grid's closest path, up to 20000 cells a search). GGC_NAVMESH_FARSEA_OLD=1: 40 cells, as before
-		static const Bool s_farSeaOld = getenv("GGC_NAVMESH_FARSEA_OLD") && getenv("GGC_NAVMESH_FARSEA_OLD")[0] == '1';
+		const Bool s_farSeaOld = GGC_LOGIC_ENV("GGC_NAVMESH_FARSEA_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_FARSEA_OLD")[0] == '1';
 		if (endPoly == 0 && kind == KIND_WATER && !s_farSeaOld)
 		{
 			static const float seaExtents[3] = { 150.0f * (float)PATHFIND_CELL_SIZE, 4.0f, 150.0f * (float)PATHFIND_CELL_SIZE };
@@ -725,7 +726,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 
 	// (C2) the goal in another connected area: to the nearest point of ours, unless ours is a pocket (or the unit is
 	// just out of its factory, standing where the grid lets it ignore the building)
-	static const Bool s_nearestOld = getenv("GGC_NAVMESH_NEAREST_OLD") && getenv("GGC_NAVMESH_NEAREST_OLD")[0] == '1';
+	const Bool s_nearestOld = GGC_LOGIC_ENV("GGC_NAVMESH_NEAREST_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_NEAREST_OLD")[0] == '1';
 	const Int startArea = m_impl->componentOf(sizeClass, kind, startPoly);
 	const Bool unreachable = startArea >= 0 && startArea != m_impl->componentOf(sizeClass, kind, endPoly);
 	// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): the navmesh has no bridge layer (bridge item 7), so to it the
@@ -738,8 +739,8 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// bridge between them, or the grid cannot reach it either) the navmesh's nearest point, as before. Only maps with a
 	// Red Alert 3 bridge (Generals' never). GGC_RA3_BRIDGE_NAVPARTIAL_OFF=1: none of this (the nearest point);
 	// GGC_RA3_BRIDGE_NAVROUTE_OFF=1: the grid the whole way whenever the zones say it may be reached
-	static const Bool s_bridgePartialOff = getenv("GGC_RA3_BRIDGE_NAVPARTIAL_OFF") && getenv("GGC_RA3_BRIDGE_NAVPARTIAL_OFF")[0] == '1';
-	static const Bool s_bridgeRouteOff = getenv("GGC_RA3_BRIDGE_NAVROUTE_OFF") && getenv("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
+	const Bool s_bridgePartialOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF")[0] == '1';
+	const Bool s_bridgeRouteOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
 	if ((unreachable || farGoal) && !s_bridgePartialOff && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge()
 		&& obj != nullptr && obj->getAI() != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr
 		&& TheAI->pathfinder()->clientSafeQuickDoesPathExist(obj->getAI()->getLocomotorSet(), from, to))
@@ -768,7 +769,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		// (deep in the building) or its goal is near (a dock's short moves): a unit just out of its factory, attack-moving
 		// at a goal it cannot reach, went to the grid and searched its whole area (16000 cells, 40 ms, the worst frames of
 		// the rules-3 baseline). GGC_NAVMESH_POCKET_OLD=1: any unit ignoring a building, as before
-		static const Bool s_pocketOld = getenv("GGC_NAVMESH_POCKET_OLD") && getenv("GGC_NAVMESH_POCKET_OLD")[0] == '1';
+		const Bool s_pocketOld = GGC_LOGIC_ENV("GGC_NAVMESH_POCKET_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_POCKET_OLD")[0] == '1';
 		const float near30 = 30.0f * cs;
 		const Bool ignoring = ai != nullptr && ai->getIgnoredObstacleID() != INVALID_ID
 			&& (s_pocketOld || farStart || dtVdist2DSqr(startPos, endPos) < near30 * near30);
@@ -823,7 +824,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		// (RA3 survey, 2026-11-01) out of nodes or too many polygons (the goal is in the unit's area: a long way on a
 		// large map): as far as the search came, the polygon it found nearest the goal, and try again from there (before:
 		// the grid, up to 30 ms a search on the 12 players' map). GGC_NAVMESH_PARTIAL_OLD=1: the grid, as before
-		static const Bool s_partialOld = getenv("GGC_NAVMESH_PARTIAL_OLD") && getenv("GGC_NAVMESH_PARTIAL_OLD")[0] == '1';
+		const Bool s_partialOld = GGC_LOGIC_ENV("GGC_NAVMESH_PARTIAL_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_PARTIAL_OLD")[0] == '1';
 		if (s_partialOld || !(dtStatusDetail(st, DT_OUT_OF_NODES) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL)))
 			return nullptr;
 		float nearest[3];
@@ -844,7 +845,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// cannot reach, gone there and trying again: a path to where it stands (before: the grid, which searched thousands
 	// of cells for the same answer at every try). A straight path longer than the buffer: as far as it goes, and try
 	// again from there. GGC_NAVMESH_ATEND_OLD=1: the grid for both, as before
-	static const Bool s_atEndOld = getenv("GGC_NAVMESH_ATEND_OLD") && getenv("GGC_NAVMESH_ATEND_OLD")[0] == '1';
+	const Bool s_atEndOld = GGC_LOGIC_ENV("GGC_NAVMESH_ATEND_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_ATEND_OLD")[0] == '1';
 	if (!s_atEndOld && !dtStatusFailed(sst) && straightCount >= 1
 		&& (straightCount < 2 || dtStatusDetail(sst, DT_BUFFER_TOO_SMALL)))
 	{

@@ -34,6 +34,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/ActionManager.h"
 #include "Common/BuildAssistant.h"
@@ -112,7 +113,7 @@ static Bool isObjectShroudedForAction ( const Object *source, const Object *targ
 	// may send his units to them (an engineer to a tech building: the user's issue 4, nothing happened): only the
 	// shroud keeps a target out of reach. (Units in the fog are not drawn: nothing to click.)
 	// GGC_RA3_FOGACTIONS=0: as Zero Hour's (to compare).
-	static const Bool fogActions = !getenv("GGC_RA3_FOGACTIONS") || getenv("GGC_RA3_FOGACTIONS")[0] != '0';
+	const Bool fogActions = !GGC_LOGIC_ENV("GGC_RA3_FOGACTIONS") || GGC_LOGIC_ENV("GGC_RA3_FOGACTIONS")[0] != '0';
 	const ObjectShroudStatus outOfReach = TheGlobalData->m_ra3Only && fogActions ? OBJECTSHROUD_SHROUDED : OBJECTSHROUD_FOGGED;
 	if( source && target && source->getControllingPlayer() )
 	{

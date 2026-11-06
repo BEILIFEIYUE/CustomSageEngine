@@ -19,6 +19,7 @@
 // RA3LiftObjectUpdate.cpp -- Yuriko's psychic crush (RA3LiftObjectUpdate.h, R5.10)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #include "Common/NameKeyGenerator.h"
@@ -48,7 +49,7 @@ Real groundUnder(const Object *o)
 /// 225 units/s^2). GGC_RA3_LIFT_OLD=1: as before (25 up at most, lowered as fast as it rose)
 bool liftOld()
 {
-	static const bool old = getenv("GGC_RA3_LIFT_OLD") && getenv("GGC_RA3_LIFT_OLD")[0] == '1';
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD") && GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD")[0] == '1';
 	return old;
 }
 

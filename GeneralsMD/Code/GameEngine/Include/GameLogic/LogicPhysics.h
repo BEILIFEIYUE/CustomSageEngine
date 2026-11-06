@@ -40,6 +40,7 @@
 #pragma once
 
 #include "Lib/BaseType.h"
+#include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 
 #include <stdlib.h>
@@ -78,7 +79,7 @@ inline Bool liesUntilStandUp(const Object *obj) { return sage(obj); }
 /// (straight FlingObjects, the satellite's steady lift, the 225 units/s^2 fall, the shock wave's integrated velocity)
 inline Bool ballisticOld()
 {
-	static const Bool old = getenv("GGC_RA3_BALLISTIC_OLD") != nullptr && getenv("GGC_RA3_BALLISTIC_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD")[0] == '1';
 	return old;
 }
 inline Bool ballisticFlight(const Object *obj)
@@ -101,7 +102,7 @@ inline Bool sweptCrushPoints(const Object *crusher) { return sage(crusher); }
 /// (FRONT_END), not the one nearest the crusher's heading ray (Generals). GGC_RA3_CRUSHSEG_OLD=1: as Generals
 inline Bool crushSegmentByDistance(const Object *crusher)
 {
-	static const Bool old = getenv("GGC_RA3_CRUSHSEG_OLD") != nullptr && getenv("GGC_RA3_CRUSHSEG_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSHSEG_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSHSEG_OLD")[0] == '1';
 	return !old && sage(crusher);
 }
 

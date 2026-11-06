@@ -19,6 +19,7 @@
 // RA3ToggleAbilityUpdate.cpp -- Red Alert 3's ToggleStatusSpecialAbilityUpdate (RA3ToggleAbilityUpdate.h, R5.9)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_LOCOMOTORSET_NAMES
 
@@ -241,7 +242,7 @@ void RA3ToggleAbilityUpdate::switchTo( Int next )
 //-------------------------------------------------------------------------------------------------
 static Bool ra3KeepsOrder( const RA3ToggleAbilityUpdateModuleData *d )
 {
-	static const Bool old = getenv("GGC_RA3_DIG_KEEP_ORDER_OLD") && getenv("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
 	return d->m_reconstitute && !old;
 }
 
@@ -291,7 +292,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	// stays in its state (the Rocket Angel toggled at f5822, f5860 and f5866, 6 frames into its 1 s packing up, and shot
 	// the lockdown beam at f5898; ours refused the third, stayed with the missiles and fired them). Which of "calls it off"
 	// or "switches at once, packs up after" the original does: IDA 10.e9. GGC_RA3_TOGGLE_PENDING_OLD=1: refused, as before
-	static const Bool pendingOld = getenv("GGC_RA3_TOGGLE_PENDING_OLD") && getenv("GGC_RA3_TOGGLE_PENDING_OLD")[0] == '1';
+	const Bool pendingOld = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_PENDING_OLD") && GGC_LOGIC_ENV("GGC_RA3_TOGGLE_PENDING_OLD")[0] == '1';
 	if (m_pending >= 0)
 	{
 		if (pendingOld)

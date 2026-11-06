@@ -19,6 +19,7 @@
 // RA3EjectPassengersUpdate.cpp -- Red Alert 3's EjectPassengersSpecialAbilityUpdate (RA3EjectPassengersUpdate.h, R5.9)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #include "Common/SpecialPower.h"
@@ -99,7 +100,7 @@ Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 //-------------------------------------------------------------------------------------------------
 Bool RA3EjectPassengersUpdate::hiddenFlight()
 {
-	static const Bool hidden = getenv("GGC_RA3_EJECT_HIDDEN") && getenv("GGC_RA3_EJECT_HIDDEN")[0] == '1';
+	const Bool hidden = GGC_LOGIC_ENV("GGC_RA3_EJECT_HIDDEN") && GGC_LOGIC_ENV("GGC_RA3_EJECT_HIDDEN")[0] == '1';
 	return hidden;
 }
 

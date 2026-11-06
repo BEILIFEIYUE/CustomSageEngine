@@ -30,6 +30,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_SURFACECATEGORY_NAMES
 #define DEFINE_LOCO_Z_NAMES
@@ -1007,7 +1008,7 @@ Bool Locomotor::ra3StartTurn(Object* obj, PhysicsBehavior *physics, const Coord3
 //-------------------------------------------------------------------------------------------------
 static Bool ra3WingsRadiusOn(const Locomotor *loco)
 {
-	static const Bool old = getenv("GGC_RA3_WINGS_RADIUS_OLD") && getenv("GGC_RA3_WINGS_RADIUS_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WINGS_RADIUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_RADIUS_OLD")[0] == '1';
 	return !old && TheGlobalData->m_ra3Only && loco->getAppearance() == LOCO_WINGS &&
 	       loco->getLocomotorTemplate()->getRA3FastTurnRadius() > 0.0f;
 }
@@ -1051,7 +1052,7 @@ void Locomotor::ra3NewPath(Object* obj, Path* path)
 			ai->ra3MoverNewPath(path);
 		return;
 	}
-	static const Bool old = getenv("GGC_RA3_MOVE14_OLD") && getenv("GGC_RA3_MOVE14_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD")[0] == '1';
 	if (old || !m_template->m_ra3ReorientAtStart || !path || !obj || !obj->getPhysics() || !path->getFirstNode())
 		return;
 	PhysicsBehavior *physics = obj->getPhysics();
@@ -1379,7 +1380,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	// for good where it stopped). GGC_RA3_SURFACEREL_OLD=1: from the floor, as before
 	else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
 	{
-		static const Bool surfaceRelOld = getenv("GGC_RA3_SURFACEREL_OLD") && getenv("GGC_RA3_SURFACEREL_OLD")[0] == '1';
+		const Bool surfaceRelOld = GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD")[0] == '1';
 		Real waterZ, floorZ;
 		if (!surfaceRelOld && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &floorZ))
 			heightAboveSurface = pos.z - waterZ;
@@ -1566,7 +1567,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 				// speed: BrakingSeconds 0.01, most of them) goes on at its speed to the very spot and stops there, as the
 				// original's do, instead of crawling the last cell at a third of it (the miner lost some 8 frames at
 				// each of the four stops of each leg). GGC_RA3_BRAKE_CRAWL_OLD=1: as before
-				static const Bool crawlOld = getenv("GGC_RA3_BRAKE_CRAWL_OLD") && getenv("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
+				const Bool crawlOld = GGC_LOGIC_ENV("GGC_RA3_BRAKE_CRAWL_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
 				// (rules 4, M2: not with the new mover, RA3Mover::handles: 777DC0's braking)
 				if (LogicPhysics::brakesWithoutCrawl(obj) && !crawlOld && !RA3Mover::handles(obj, this) && getBraking() >= maxSpeed &&
 				    vel < maxSpeed)
@@ -1592,7 +1593,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 /// Where 75C8C0 takes it against the reverse speed: not known (ours after). GGC_RA3_ATTACK_FIREMOVE_OFF=1: not capped
 static Real ra3MatchTargetsSpeed(const Object *obj, Real top)
 {
-	static const Bool off = getenv("GGC_RA3_ATTACK_FIREMOVE_OFF") && getenv("GGC_RA3_ATTACK_FIREMOVE_OFF")[0] == '1';
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF")[0] == '1';
 	static const Int matchSpeed = RA3WeaponStatuses::statusIndex("MATCH_TARGETS_SPEED");
 	if (off || matchSpeed < 0 || !RA3WeaponStatuses::isOn(obj, matchSpeed) || obj->isEffectivelyDead())
 		return top;
@@ -1627,7 +1628,7 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 	else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
 	{
 		RA3Mover::countShared(RA3Mover::SHARED_SURFACE_REL);
-		static const Bool surfaceRelOld = getenv("GGC_RA3_SURFACEREL_OLD") && getenv("GGC_RA3_SURFACEREL_OLD")[0] == '1';
+		const Bool surfaceRelOld = GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD")[0] == '1';
 		Real waterZ, floorZ;
 		if (!surfaceRelOld && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &floorZ))
 			heightAboveSurface = pos.z - waterZ;
@@ -2646,7 +2647,7 @@ Bool Locomotor::getSeaLevelZ(Real x, Real y, Real *z) const
 //-------------------------------------------------------------------------------------------------
 Bool Locomotor::ra3SubmergeOld()
 {
-	static const Bool old = getenv("GGC_RA3_SUBMERGE_OLD") && getenv("GGC_RA3_SUBMERGE_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_OLD")[0] == '1';
 	return old;
 }
 
@@ -2749,7 +2750,7 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	// with its lift pushing down in ultra-accurate mode), and no faster than its SpeedLimitZ. And one resting on the
 	// ground that should stay there gets no lift (no gravity pulls it there: the lift would throw it up).
 	// GGC_RA3_LIFT_OLD=1: as before
-	static const Bool liftOld = getenv("GGC_RA3_LIFT_OLD") && getenv("GGC_RA3_LIFT_OLD")[0] == '1';
+	const Bool liftOld = GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD") && GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD")[0] == '1';
 	if (LogicPhysics::liftReachesHeightNextFrame(obj) && !liftOld)
 	{
 		const Bool ultra = getFlag(ULTRA_ACCURATE);
@@ -3329,7 +3330,7 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 		// C 19.9.1, E1: 7D02D0 3274-3279) the heading is put straight onto the spot every frame, without the turn
 		// rate's cap (6 degrees a frame for the leeched drone); then it flies on towards it. GGC_RA3_WINGS_CIRCLE_OLD=1:
 		// as before (Zero Hour's spot, turned to at the turn rate)
-		static const Bool s_circleOld = getenv("GGC_RA3_WINGS_CIRCLE_OLD") && getenv("GGC_RA3_WINGS_CIRCLE_OLD")[0] == '1';
+		const Bool s_circleOld = GGC_LOGIC_ENV("GGC_RA3_WINGS_CIRCLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_CIRCLE_OLD")[0] == '1';
 		const Bool ra3Circle = TheGlobalData->m_ra3Only && !s_circleOld;
 		Real aimDir = ra3Circle ? (PI - PI/16) : (PI - PI/8);
 		if (turnRadius < 0)

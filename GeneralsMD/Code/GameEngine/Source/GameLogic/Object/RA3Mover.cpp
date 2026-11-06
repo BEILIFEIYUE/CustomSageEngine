@@ -19,6 +19,7 @@
 // RA3Mover.cpp -- see RA3Mover.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/RA3Mover.h"
 
@@ -58,7 +59,7 @@ Bool logs(const Object *obj)
 /// GGC_RA3_MOVER_BLOCKED=turn: 7D7BA0's blocked step (turn toward the goal, no move) on Zero Hour's blocked flag
 Bool blockedTurn()
 {
-	static const Bool turn = getenv("GGC_RA3_MOVER_BLOCKED") && !strcmp(getenv("GGC_RA3_MOVER_BLOCKED"), "turn");
+	const Bool turn = GGC_LOGIC_ENV("GGC_RA3_MOVER_BLOCKED") && !strcmp(GGC_LOGIC_ENV("GGC_RA3_MOVER_BLOCKED"), "turn");
 	return turn;
 }
 
@@ -66,7 +67,7 @@ Int s_steps = 0;
 
 Bool poseS2()
 {
-	static const Bool s2 = getenv("GGC_RA3_MOVER_POSE") && !strcmp(getenv("GGC_RA3_MOVER_POSE"), "S2");
+	const Bool s2 = GGC_LOGIC_ENV("GGC_RA3_MOVER_POSE") && !strcmp(GGC_LOGIC_ENV("GGC_RA3_MOVER_POSE"), "S2");
 	return s2;
 }
 }
@@ -159,7 +160,7 @@ void RA3Mover::fillCurveParams( const Object *obj, const Locomotor *loco, Real s
 Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 {
 	// (GGC_RA3_MOVER_OFF=1, a test aid: physics on without this mover, to tell its changes from the rest of physics')
-	static const Bool off = getenv("GGC_RA3_MOVER_OFF") && getenv("GGC_RA3_MOVER_OFF")[0] == '1';
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF") && GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF")[0] == '1';
 	if (off || !obj || !loco || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
 		return FALSE;
 	switch (loco->getLocomotorTemplate()->getRA3Appearance())
@@ -208,8 +209,8 @@ void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
 	}
 	if (m_testPath)
 		return;	// (the test's polyline, for good)
-	static const char *testPath = getenv("GGC_RA3_MOVER_TESTPATH");
-	static const Int testObj = getenv("GGC_RA3_MOVER_TESTOBJ") ? atoi(getenv("GGC_RA3_MOVER_TESTOBJ")) : 0;
+	const char *testPath = GGC_LOGIC_ENV("GGC_RA3_MOVER_TESTPATH");
+	const Int testObj = GGC_LOGIC_ENV("GGC_RA3_MOVER_TESTOBJ") ? atoi(GGC_LOGIC_ENV("GGC_RA3_MOVER_TESTOBJ")) : 0;
 	static Bool testUsed = FALSE;
 	if (testPath && !testUsed && (testObj == 0 || testObj == (Int)obj->getID()))
 	{
@@ -361,7 +362,7 @@ Bool RA3Mover::takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axi
 //-------------------------------------------------------------------------------------------------
 Bool RA3Mover::segmentTangent()
 {
-	static const Bool segment = getenv("GGC_RA3_MOVER_TANGENT") && !strcmp(getenv("GGC_RA3_MOVER_TANGENT"), "segment");
+	const Bool segment = GGC_LOGIC_ENV("GGC_RA3_MOVER_TANGENT") && !strcmp(GGC_LOGIC_ENV("GGC_RA3_MOVER_TANGENT"), "segment");
 	return segment;
 }
 

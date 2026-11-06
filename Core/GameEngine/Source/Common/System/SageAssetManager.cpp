@@ -19,6 +19,7 @@
 // SageAssetManager.cpp -- loading layer for Red Alert 3 data, see SageAssetManager.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/SageAssetManager.h"
 
@@ -237,7 +238,7 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 	mapmetadata_mod.manifest stands in for another's. GGC_RA3_ADDMAPS_OLD=1: not loaded (as before). */
 void SageAssetManager::loadAdditionalMaps()
 {
-	static const Bool old = getenv("GGC_RA3_ADDMAPS_OLD") && getenv("GGC_RA3_ADDMAPS_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ADDMAPS_OLD") && GGC_LOGIC_ENV("GGC_RA3_ADDMAPS_OLD")[0] == '1';
 	if (old || !TheFileSystem)
 		return;
 	// (the archives' search takes "*.<extension>" patterns only)

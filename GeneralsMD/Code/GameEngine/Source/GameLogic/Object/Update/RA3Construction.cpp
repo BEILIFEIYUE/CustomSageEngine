@@ -19,6 +19,7 @@
 // RA3Construction.cpp -- Red Alert 3's construction yards and the buildings they put down (RA3Construction.h, R6.4)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
@@ -180,7 +181,7 @@ Bool RA3Buildability::allows(const ThingTemplate *what, const AsciiString &place
 	// player put a power plant 297.3 from a war factory's centre (radius 240) -- in its corner, 216.6 and 203.6 along
 	// the factory's sides. The original lays a grid of 30 over it when a building is put down (which cells must be
 	// inside: IDA round 12); here its centre must be. GGC_RA3_BUILDAREA_OLD=1: the ellipse, as before
-	static const bool areaOld = getenv("GGC_RA3_BUILDAREA_OLD") && getenv("GGC_RA3_BUILDAREA_OLD")[0] == '1';
+	const bool areaOld = GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD")[0] == '1';
 	for (const RA3BuildabilityModuleData::Area &a : getRA3BuildabilityModuleData()->m_areas)
 	{
 		if (a.radiusX <= 0 || a.radiusY <= 0)
@@ -317,7 +318,7 @@ void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real t
 	// that is not along the grid: every other one had no cell and could not be put down, walls had half their pieces):
 	// it takes the cell its centre is in. The original's answer for such a footprint is not known (round 12 had no
 	// sample with one). GGC_RA3_BUILDCELL_OLD=1: no cells, as before
-	static const bool cellOld = getenv("GGC_RA3_BUILDCELL_OLD") && getenv("GGC_RA3_BUILDCELL_OLD")[0] == '1';
+	const bool cellOld = GGC_LOGIC_ENV("GGC_RA3_BUILDCELL_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDCELL_OLD")[0] == '1';
 	if (out.empty() && !cellOld)
 	{
 		Real qx, qy;
@@ -502,8 +503,8 @@ Int uncovered(const ThingTemplate *what, const AsciiString &type, const Cells &c
 
 Bool oldRule()
 {
-	static const bool gridOld = getenv("GGC_RA3_BUILDGRID_OLD") && getenv("GGC_RA3_BUILDGRID_OLD")[0] == '1';
-	static const bool areaOld = getenv("GGC_RA3_BUILDAREA_OLD") && getenv("GGC_RA3_BUILDAREA_OLD")[0] == '1';
+	const bool gridOld = GGC_LOGIC_ENV("GGC_RA3_BUILDGRID_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDGRID_OLD")[0] == '1';
+	const bool areaOld = GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD")[0] == '1';
 	return gridOld || areaOld;
 }
 } // namespace RA3BuildGrid
@@ -675,7 +676,7 @@ Real RA3Buildability::gridTranslation()
 //-------------------------------------------------------------------------------------------------
 void RA3Buildability::snapToGrid(Coord3D &pos, Real &angle)
 {
-	static const bool snapOld = getenv("GGC_RA3_BUILDSNAP_OLD") && getenv("GGC_RA3_BUILDSNAP_OLD")[0] == '1';
+	const bool snapOld = GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD")[0] == '1';
 	if (RA3BuildGrid::oldRule() || snapOld)
 		return;
 	const Real tx = RA3BuildGrid::translation();
@@ -697,7 +698,7 @@ void RA3Buildability::snapToGrid(Coord3D &pos, Real &angle)
 //-------------------------------------------------------------------------------------------------
 Bool RA3Buildability::gridGroundRule()
 {
-	static const bool groundOld = getenv("GGC_RA3_BUILDGROUND_OLD") && getenv("GGC_RA3_BUILDGROUND_OLD")[0] == '1';
+	const bool groundOld = GGC_LOGIC_ENV("GGC_RA3_BUILDGROUND_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDGROUND_OLD")[0] == '1';
 	return gridRule() && !groundOld;
 }
 
@@ -1058,7 +1059,7 @@ static void tallShapes(const GeometryInfo &g, const Coord3D &pos, Real angle, st
 	* GGC_RA3_FOUNDATIONS_YARD_OLD=1: skipped as before */
 static Bool ra3ClearOfObjects(const ThingTemplate *what, const Coord3D &pos, Real angle, const Object *builder)
 {
-	static const Bool yardOld = getenv("GGC_RA3_FOUNDATIONS_YARD_OLD") && getenv("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
+	const Bool yardOld = GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
 	const GeometryInfo &g = what->getTemplateGeometryInfo();
 	std::vector<std::pair<GeometryInfo, Coord3D>> mine, theirs;
 	tallShapes(g, pos, angle, mine);
@@ -1109,7 +1110,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		case LBC_OBJECTS_IN_THE_WAY:
 		{
 			// (test4) only the foundations overlap: it may stand there (the ground as the engine's check says)
-			static const bool foundations = !getenv("GGC_RA3_FOUNDATIONS") || getenv("GGC_RA3_FOUNDATIONS")[0] != '0';
+			const bool foundations = !GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS") || GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS")[0] != '0';
 			if (foundations && ra3ClearOfObjects(what, pos, angle, yard) &&
 			    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS, yard, player) == LBC_OK)
 				return nullptr;
@@ -1442,7 +1443,7 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	// (V3 of the comparison with the original) and then it is gone: nothing of a sold building stays. It stayed dead in
 	// the world, drawn as its RUBBLE state -- on the water the packed crate, floating there for good (the original's
 	// test2: the naval yard's crate gone 32 frames after the order, ours never). GGC_RA3_SOLDRUBBLE=1: as before
-	static const Bool soldRubble = getenv("GGC_RA3_SOLDRUBBLE") && getenv("GGC_RA3_SOLDRUBBLE")[0] == '1';
+	const Bool soldRubble = GGC_LOGIC_ENV("GGC_RA3_SOLDRUBBLE") && GGC_LOGIC_ENV("GGC_RA3_SOLDRUBBLE")[0] == '1';
 	if (!soldRubble)
 		TheGameLogic->destroyObject(obj);
 	return UPDATE_SLEEP_FOREVER;

@@ -26,6 +26,7 @@
 // AI pathfinding system
 // Author: Michael S. Booth, October 2001
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
@@ -520,7 +521,7 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 	// caps: the deck, which is the bridge's own layer) take no ground cells and are no steering obstacles, as the bridge
 	// towers above; ships pass under them. The gatehouses (no NO_COLLIDE) take theirs. With the rules' "bridge" and Red
 	// Alert 3's rule set; GGC_RA3_BRIDGE_FOOTPRINT_OLD=1: as before
-	static const Bool s_ra3BridgeFootprintOld = getenv("GGC_RA3_BRIDGE_FOOTPRINT_OLD") && getenv("GGC_RA3_BRIDGE_FOOTPRINT_OLD")[0] == '1';
+	const Bool s_ra3BridgeFootprintOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FOOTPRINT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FOOTPRINT_OLD")[0] == '1';
 	if (!s_ra3BridgeFootprintOld && obj->isKindOf(KINDOF_NO_COLLIDE)
 		&& (obj->isKindOf(KINDOF_BRIDGE_SEGMENT) || obj->isKindOf(KINDOF_BRIDGE_ENDCAP) || obj->isKindOf(KINDOF_BRIDGE_GATEHOUSE))
 		&& OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3) {
@@ -542,7 +543,7 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 	// (2026-11-01) Only when its cells change: a fence, or a structure's footprint (below, where the grid is changed);
 	// before, every object removed (each unit dying in battle5k: 2.4 ms a frame of tiles rebuilt from an unchanged
 	// grid). GGC_NAVMESH_DIRTY_OLD=1: every object, as before
-	static const Bool s_dirtyOld = getenv("GGC_NAVMESH_DIRTY_OLD") && getenv("GGC_NAVMESH_DIRTY_OLD")[0] == '1';
+	const Bool s_dirtyOld = GGC_LOGIC_ENV("GGC_NAVMESH_DIRTY_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_DIRTY_OLD")[0] == '1';
 	if (s_dirtyOld)
 		noteWalkabilityChange(obj, insert);
 
@@ -6319,7 +6320,7 @@ void Pathfinder::changeBridgeState( PathfindLayerEnum layer, Bool repaired)
 	GGC_RA3_PATHDIAM_OLD=1: Generals' rule. 0: Generals' rule */
 Int Pathfinder::ra3PathfindWidthCells(const Object *obj)
 {
-	static const Bool s_old = getenv("GGC_RA3_PATHDIAM_OLD") != nullptr && getenv("GGC_RA3_PATHDIAM_OLD")[0] == '1';
+	const Bool s_old = GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_OLD")[0] == '1';
 	if (s_old || obj == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_SHAPES, obj))
 		return 0;
 	float d = obj->getGeometryInfo().getBoundingCircleRadius() * 2.0f;
@@ -6882,7 +6883,7 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 	// ra3ForwardYield is off); in each cell
 	// the first that passes 68BCB0 is asked (below). When 6A05F0 runs is open (round 21, request 5): round 17's gate
 	// (70CD00, E1: a path flagged blocked by an ally) is kept. GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test): every new path
-	static const Bool s_anyPath = getenv("GGC_RA3_FOOTPRINT_YIELD_ANYPATH") && getenv("GGC_RA3_FOOTPRINT_YIELD_ANYPATH")[0] == '1';
+	const Bool s_anyPath = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ANYPATH") && GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ANYPATH")[0] == '1';
 	const Bool newYield = AIUpdateInterface::ra3FootprintYieldOn() && RA3Push::rules3Up(obj);
 	if (!(newYield && s_anyPath) && !path->getBlockedByAlly() && !obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY))
 		return FALSE;
@@ -7440,7 +7441,7 @@ Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet
 Path *Pathfinder::findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim,
 	const Coord3D *victimPos, const Weapon *weapon, Int radius, Bool centerInCell)
 {
-	static const Bool s_old = getenv("GGC_NAVMESH_ATTACK_OLD") && getenv("GGC_NAVMESH_ATTACK_OLD")[0] == '1';
+	const Bool s_old = GGC_LOGIC_ENV("GGC_NAVMESH_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_ATTACK_OLD")[0] == '1';
 	if (s_old || obj == nullptr || weapon == nullptr || victimPos == nullptr || TheNavMesh == nullptr
 		|| !OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY))
 		return nullptr;

@@ -30,6 +30,7 @@
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/Player.h"
 #include "Common/Science.h"
@@ -422,7 +423,7 @@ Bool SpecialPowerStore::canUseSpecialPower( Object *obj, const SpecialPowerTempl
 //-------------------------------------------------------------------------------------------------
 static Bool ra3ConditionsOld()
 {
-	static const Bool old = getenv( "GGC_RA3_SPCOND_OLD" ) != nullptr;
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SPCOND_OLD") != nullptr;
 	return old;
 }
 

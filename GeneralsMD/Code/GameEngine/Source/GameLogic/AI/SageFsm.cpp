@@ -19,6 +19,7 @@
 // SageFsm.cpp -- see SageFsm.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/SageFsm.h"
 
@@ -146,7 +147,7 @@ Bool undefinedTarget( const SageFsm::MachineDef *def, StateID id )
 /// 802830 Exact's 84)
 Bool undefinedOld()
 {
-	static const Bool old = getenv( "GGC_RA3_UNDEFINED_STATE_OLD" ) && getenv( "GGC_RA3_UNDEFINED_STATE_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_UNDEFINED_STATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_UNDEFINED_STATE_OLD")[0] == '1';
 	return old;
 }
 
@@ -306,7 +307,7 @@ Bool SageFsm::onlyNative( StateID root )
 {
 	// (rules 4, M3 item 3) GGC_RA3_YIELD_OLD=1 (one machine only): Red Alert 3's root state 26 (UnitAIMoveOutOfTheWayState)
 	// as Generals' (its temporary state, back to the old state after)
-	static const Bool yieldOld = getenv( "GGC_RA3_YIELD_OLD" ) && getenv( "GGC_RA3_YIELD_OLD" )[0] == '1';
+	const Bool yieldOld = GGC_LOGIC_ENV("GGC_RA3_YIELD_OLD") && GGC_LOGIC_ENV("GGC_RA3_YIELD_OLD")[0] == '1';
 	if ( yieldOld && root == 26 )
 		return false;
 	return s_only.empty() || s_only.count( root ) != 0;

@@ -25,6 +25,7 @@
 // JetAIUpdate.cpp //////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_LOCOMOTORSET_NAMES
 
@@ -1265,7 +1266,7 @@ public:
 		// the point over the pad keeps its height (adjustDestination put it on the ground, so the takeoff ended at once and
 		// it climbed slowly on its way, flying off from the pad sideways); up there once it is within
 		// TakeOffAndLandingSlowDownDelta (25) of it. GGC_RA3_TAKEOFF_UP=0: as before
-		static const Bool ra3Up = !getenv("GGC_RA3_TAKEOFF_UP") || getenv("GGC_RA3_TAKEOFF_UP")[0] != '0';
+		const Bool ra3Up = !GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_UP") || GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_UP")[0] != '0';
 		const Bool straightUp = ra3Up && TheGlobalData->m_ra3Only && !m_landing && m_index == 1;
 		if (jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD) || !m_landing)
 		{
@@ -1332,7 +1333,7 @@ public:
 			// the runway; the user's issue 7). It turned there in the air (JetOrHeliParkOrientState), drifted on the way
 			// down, and on its taxiing locomotor then turned to face its goal, its own place: always 0
 			// (GGC_RA3_PARKFACE=0: as before, to compare)
-			static const Bool parkFace = !getenv("GGC_RA3_PARKFACE") || getenv("GGC_RA3_PARKFACE")[0] != '0';
+			const Bool parkFace = !GGC_LOGIC_ENV("GGC_RA3_PARKFACE") || GGC_LOGIC_ENV("GGC_RA3_PARKFACE")[0] != '0';
 			if (parkFace && TheGlobalData->m_ra3Only && status == EXIT_NORMAL && !jet->isEffectivelyDead() &&
 			    !jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
 			{
@@ -1412,7 +1413,7 @@ public:
 		// OpenCNC (V3 of the comparison with the original): in Red Alert 3 an aircraft that stopped short of its pad goes
 		// the rest of the way at its top speed instead of jumping there (the Vindicator jumped 150-400 world units in one
 		// frame back over its airfield: the original's test2). GGC_RA3_PARKJUMP=1: as before
-		static const Bool parkJump = getenv("GGC_RA3_PARKJUMP") && getenv("GGC_RA3_PARKJUMP")[0] == '1';
+		const Bool parkJump = GGC_LOGIC_ENV("GGC_RA3_PARKJUMP") && GGC_LOGIC_ENV("GGC_RA3_PARKJUMP")[0] == '1';
 		const Bool slide = TheGlobalData->m_ra3Only && !parkJump;
 		if (fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH && !slide)
 			return STATE_SUCCESS;

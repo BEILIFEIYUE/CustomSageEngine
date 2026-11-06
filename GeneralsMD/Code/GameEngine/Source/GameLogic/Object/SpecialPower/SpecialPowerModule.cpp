@@ -29,6 +29,7 @@
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/GameAudio.h"
 #include "Common/GameUtility.h"
@@ -609,7 +610,7 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	if (TheGlobalData->m_ra3Only && TheRA3FXListPlayer)
 		if (const UnsignedInt fx = ra3TriggerFX(getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate))
 		{
-			static const Bool turnOld = getenv("GGC_RA3_TRIGGERFX_TURN_OLD") && getenv("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
+			const Bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
 			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
 			                   getObject(), nullptr);
 		}
@@ -638,7 +639,7 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 
 	// OpenCNC (Red Alert 3, 2026-10-31, test5): see-through for a while (TimedOpacityUpdate: the Shinobi's smoke bomb, half
 	// for 10 s; the original's f5304-5455, ours stayed solid). Only the look. GGC_RA3_TIMED_OPACITY_OLD=1: not
-	static const Bool timedOpacityOld = getenv("GGC_RA3_TIMED_OPACITY_OLD") && getenv("GGC_RA3_TIMED_OPACITY_OLD")[0] == '1';
+	const Bool timedOpacityOld = GGC_LOGIC_ENV("GGC_RA3_TIMED_OPACITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_TIMED_OPACITY_OLD")[0] == '1';
 	if (md->m_ra3SelfOpacityTime > 0 && !timedOpacityOld)
 		if (Drawable *draw = getObject()->getDrawable())
 			draw->setRA3TimedOpacity(md->m_ra3SelfOpacity, TheGameLogic->getFrame() + md->m_ra3SelfOpacityTime);

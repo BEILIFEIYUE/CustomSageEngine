@@ -19,6 +19,7 @@
 // RA3PushGame.cpp -- OpenCNC (rules 4, M3): Red Alert 3's pushing in the engine. See GameLogic/RA3PushGame.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 #include "GameLogic/RA3PushGame.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/ThingTemplate.h"
@@ -44,10 +45,10 @@
 namespace
 {
 
-/// (M3 commit C) a test switch: GGC_RA3_..._OLD=1 (each caller keeps it in a static: read once)
-Bool envOn( const char *name )
+/// (M3 commit C) a test switch: envOn( GGC_LOGIC_ENV("GGC_RA3_..._OLD") ), =1 (net0: read in each game, off in a
+/// network game: Common/LogicSwitch.h)
+Bool envOn( const char *v )
 {
-	const char *v = getenv( name );
 	return v != nullptr && v[0] == '1';
 }
 
@@ -151,7 +152,7 @@ void pause( Object *obj, Int frames )
 	st.blockedMark = TRUE;
 	// (M3 commit C; round 19 A correction 4: 73B040, headon.c 2210-2214, E1) and AI+0x190 1 when it is 0: the others see
 	// it blocked at once (786210's v24, 6FB3D0). GGC_RA3_BLOCKMARK_OLD=1: the mark only (the count from its next step)
-	static const Bool markOld = envOn( "GGC_RA3_BLOCKMARK_OLD" );
+	const Bool markOld = envOn( GGC_LOGIC_ENV("GGC_RA3_BLOCKMARK_OLD") );
 	if (!markOld && st.blockCount == 0)
 		st.blockCount = 1;
 }
@@ -451,7 +452,7 @@ Int repath( Object *obj, Object *other )
 		// decides; if it passes, this stand-in goes in a later commit)
 		if (RA3Push::logs( obj ))
 			say( obj, other, -1, "no way round: status 201, its path made again" );
-		static const Bool stallOff = getenv("GGC_RA3_STALL_IGNORE_OFF") && getenv("GGC_RA3_STALL_IGNORE_OFF")[0] == '1';
+		const Bool stallOff = GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF") && GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF")[0] == '1';
 		if (!stallOff)
 			st.stalledOn = (unsigned int)other->getID();
 		return 2;
@@ -522,7 +523,7 @@ void follow( Object *obj, Object *other, Int cls )
 			say( obj, other, cls, "pause", 7.0f );
 		return;
 	}
-	static const Bool capOld = getenv("GGC_RA3_PUSH_CAP_OLD") && getenv("GGC_RA3_PUSH_CAP_OLD")[0] == '1';
+	const Bool capOld = GGC_LOGIC_ENV("GGC_RA3_PUSH_CAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_PUSH_CAP_OLD")[0] == '1';
 	if (capOld)
 	{
 		ai->ra3OldBlockedSpeed( other );
@@ -585,10 +586,10 @@ Int priorityValue( const Object *obj )
 }
 Int priorityOrder( const Object *me, const Object *other )
 {
-	static const Bool kindsOff = envOn( "GGC_RA3_PRIO_KINDS_OFF" );
+	const Bool kindsOff = envOn( GGC_LOGIC_ENV("GGC_RA3_PRIO_KINDS_OFF") );
 	if (kindsOff)
 		return 0;
-	static const Bool pathPrioOld = envOn( "GGC_RA3_PATHPRIO_OLD" );
+	const Bool pathPrioOld = envOn( GGC_LOGIC_ENV("GGC_RA3_PATHPRIO_OLD") );
 	if (!pathPrioOld)
 	{
 		const Int mine = priorityValue( me ), his = priorityValue( other );
@@ -615,7 +616,7 @@ Int priorityOrder( const Object *me, const Object *other )
 Bool beatsMe( const Object *other, const Object *me )
 {
 	// (M3 commit D, round 20 A item 5: prio20.c 489-554 step 1, E1) both AI+324 set and not the same: the larger wins
-	static const Bool formOff = envOn( "GGC_RA3_FORMPRIO_OFF" );
+	const Bool formOff = envOn( GGC_LOGIC_ENV("GGC_RA3_FORMPRIO_OFF") );
 	const Int hisF = other->getAI() ? other->getAI()->getRA3PushState().formationPrio : 0;
 	const Int mineF = me->getAI() ? me->getAI()->getRA3PushState().formationPrio : 0;
 	if (!formOff && hisF != 0 && mineF != 0 && hisF != mineF)
@@ -638,7 +639,7 @@ namespace RA3Push
 //-------------------------------------------------------------------------------------------------
 Bool active( const Object *obj )
 {
-	static const Bool off = getenv("GGC_RA3_PUSH_OFF") && getenv("GGC_RA3_PUSH_OFF")[0] == '1';
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_PUSH_OFF") && GGC_LOGIC_ENV("GGC_RA3_PUSH_OFF")[0] == '1';
 	return !off && obj != nullptr && OpenCNCRules::physicsPart( OpenCNCRules::PHYS_PUSH, obj );
 }
 
@@ -776,7 +777,7 @@ Bool onCollide( Object *obj, Object *other )
 		// (6D8E40 = 15: more than 2n + 1 blocked) it gives up: the counts cleared, no pause, no cap, AI+0x1A9 set; (M3
 		// commit C; round 19 A correction 4: rescue_786210.c 29, E1) the blocked mark AI+0x43A cleared first
 		// (GGC_RA3_BLOCKMARK_OLD=1: not)
-		static const Bool markOld = envOn( "GGC_RA3_BLOCKMARK_OLD" );
+		const Bool markOld = envOn( GGC_LOGIC_ENV("GGC_RA3_BLOCKMARK_OLD") );
 		if (!markOld)
 			st.blockedMark = FALSE;
 		st.blockCount = 0;
@@ -815,7 +816,7 @@ Bool onCollide( Object *obj, Object *other )
 	const Bool otherBlocked = aiOther->getRA3PushState().blockCount > 0;
 	// (M3 commit C, round 19 A correction 2; rescue_786210.c 65 / 98, E1) I give way: my priority lower (priorityOrder:
 	// a stand-in), or a tie and 6EF7A0 (it beats me: beatsMe). GGC_RA3_TIEBREAK_OLD=1: Generals' hasHigherPathPriority
-	static const Bool tieOld = envOn( "GGC_RA3_TIEBREAK_OLD" );
+	const Bool tieOld = envOn( GGC_LOGIC_ENV("GGC_RA3_TIEBREAK_OLD") );
 	const Int prio = tieOld ? 0 : priorityOrder( obj, other );
 	const Bool iYield = tieOld ? aiOther->hasHigherPathPriority( ai ) : (prio < 0 || (prio == 0 && beatsMe( other, obj )));
 	if ((cls == 2 || cls == 6) && logsPair( obj, other ))	// (M3 commit D) the priorities (PathPriority + 100: priorityValue)
@@ -875,7 +876,7 @@ Bool onCollide( Object *obj, Object *other )
 			// other round the check and 76F200 (its free point, its way round): pointFree does not count it there. (Our
 			// detourPath's legs still keep off its circle: the stand-in's way is round it.) The original puts back the old
 			// +0x180, or +0x184 when that was 0 (+0x184 not mapped: the old value back). GGC_RA3_AHEAD_EXCEPT_OLD=1: counted
-			static const Bool exceptOld = envOn( "GGC_RA3_AHEAD_EXCEPT_OLD" );
+			const Bool exceptOld = envOn( GGC_LOGIC_ENV("GGC_RA3_AHEAD_EXCEPT_OLD") );
 			const unsigned int was = st.queryExcept;
 			if (!exceptOld)
 				st.queryExcept = (unsigned int)other->getID();
@@ -904,7 +905,7 @@ Bool beforeStep( Object *obj, Bool *blocked )
 //-------------------------------------------------------------------------------------------------
 Bool aiUpdateOrderOld()
 {
-	static const Bool old = envOn( "GGC_RA3_AIUPD_ORDER_OLD" );
+	const Bool old = envOn( GGC_LOGIC_ENV("GGC_RA3_AIUPD_ORDER_OLD") );
 	return old;
 }
 
@@ -928,12 +929,12 @@ Bool stillMoving( const Object *obj, Bool lv1 )
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	if (ai == nullptr)
 		return FALSE;
-	static const Bool old = envOn( "GGC_RA3_STILLMOVING_OLD" );
+	const Bool old = envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_OLD") );
 	if (old || !rules3Up( obj ))
 		return ai->isMoving();
 	if (obj->isDisabled())
 		return FALSE;
-	static const Bool replanOld = envOn( "GGC_RA3_STILLMOVING_REPLAN_OLD" );
+	const Bool replanOld = envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_REPLAN_OLD") );
 	if (!replanOld && ai->isWaitingForPath())
 		return FALSE;
 	const Bool onPath = ai->getRA3PushState().onPathFlag;
@@ -951,7 +952,7 @@ Bool stillMoving( const Object *obj, Bool lv1 )
 	3 x 3 (Pathfinder::adjustGoalRA3); unset: the default (chosen after the steer / push / t11 runs, DEVLOG) */
 Bool goalAdjust3x3( const Object *obj )
 {
-	static const char *e = getenv( "GGC_RA3_GOAL_ADJUST_OLD" );
+	const char *e = GGC_LOGIC_ENV("GGC_RA3_GOAL_ADJUST_OLD");
 	static const Bool old = e != nullptr && e[0] != 0 ? e[0] == '1' : TRUE;
 	return !old && active( obj );
 }
@@ -975,7 +976,7 @@ void onPathEnter( Object *obj )
 		return;
 	RA3PushState &st = obj->getAI()->getRA3PushState();
 	st.onPathFlag = TRUE;	// (from rules 3 on: stillMoving reads it; the counts below are the push's)
-	static const Bool resetOld = envOn( "GGC_RA3_PATHENTER_RESET_OLD" );
+	const Bool resetOld = envOn( GGC_LOGIC_ENV("GGC_RA3_PATHENTER_RESET_OLD") );
 	if (resetOld || !active( obj ))
 		return;
 	if (logs( obj ) && (st.blockCount != 0 || st.blockedMark))
@@ -1005,7 +1006,7 @@ void onMoveEnd( Object *obj )
 	GGC_RA3_FORMPRIO_OFF=1: 0 */
 void setFormationPriority( Object *obj, Int prio )
 {
-	static const Bool off = envOn( "GGC_RA3_FORMPRIO_OFF" );
+	const Bool off = envOn( GGC_LOGIC_ENV("GGC_RA3_FORMPRIO_OFF") );
 	if (obj != nullptr && obj->getAI() != nullptr)
 		obj->getAI()->getRA3PushState().formationPrio = off ? 0 : prio;
 }
@@ -1022,7 +1023,7 @@ void aiUpdateBefore( Object *obj )
 	RA3PushState &st = obj->getAI()->getRA3PushState();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	st.gaveUp = FALSE;
-	static const Bool cullOld = envOn( "GGC_RA3_IGNORE_CULL_OLD" );
+	const Bool cullOld = envOn( GGC_LOGIC_ENV("GGC_RA3_IGNORE_CULL_OLD") );
 	if (cullOld)
 		return;
 	for (size_t i = 0; i < st.ignore.size();)

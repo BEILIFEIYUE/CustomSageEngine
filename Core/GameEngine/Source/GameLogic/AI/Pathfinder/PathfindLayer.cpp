@@ -17,6 +17,7 @@
 */
 
 #include "GameLogic/AIPathfind.h"
+#include "Common/LogicSwitch.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Pathfinder/PathfindCell.h"
@@ -503,9 +504,9 @@ PathfindCell *PathfindLayer::getCell(Int x, Int y)
  */
 static Real ra3BridgeClearance()
 {
-	static const Real clearance = []()
+	const Real clearance = []()
 	{
-		const char *v = getenv("GGC_RA3_BRIDGE_CLEARANCE");
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CLEARANCE");
 		return v != nullptr && v[0] != 0 ? (Real)atof(v) : 10.0f;
 	}();
 	return clearance;
@@ -520,9 +521,9 @@ static Bool ra3BridgeT7StandIn();
 
 static Bool ra3BridgeClearanceOld()
 {
-	static const Bool old = []()
+	const Bool old = []()
 	{
-		const char *v = getenv("GGC_RA3_BRIDGE_CLEARANCE_OLD");
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CLEARANCE_OLD");
 		return v != nullptr && v[0] == '1';
 	}();
 	return old;
@@ -542,9 +543,9 @@ static Bool ra3BridgeClearanceOld()
  */
 static Bool ra3BridgeT7StandIn()
 {
-	static const Bool on = []()
+	const Bool on = []()
 	{
-		const char *v = getenv("GGC_RA3_BRIDGE_T7_STANDIN");
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_T7_STANDIN");
 		return !(v != nullptr && v[0] == '0');
 	}();
 	return on;

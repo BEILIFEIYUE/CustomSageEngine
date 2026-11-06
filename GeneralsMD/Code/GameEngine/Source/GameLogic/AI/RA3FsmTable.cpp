@@ -100,6 +100,7 @@
 // (stand-ins, see the F11 block). GGC_RA3_MINER_OLD=1: the miners as before (Generals' machine and the brain).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/SageFsm.h"
 
@@ -446,14 +447,14 @@ Int ra3Status( const char *name ) { return RA3WeaponStatuses::statusIndex( name 
 /// (AIUpdateInterface, S3-3), as before
 Bool rotateAngleOld()
 {
-	static const Bool old = getenv( "GGC_RA3_ROTATE_ANGLE_OLD" ) && getenv( "GGC_RA3_ROTATE_ANGLE_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ROTATE_ANGLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ROTATE_ANGLE_OLD")[0] == '1';
 	return old;
 }
 
 /// (rules 4, F3) GGC_RA3_ATTACK_OLD=1: the root states 10 / 11 / 9 neutral (Generals' AIAttackState), as before
 Bool attackOld()
 {
-	static const Bool old = getenv( "GGC_RA3_ATTACK_OLD" ) && getenv( "GGC_RA3_ATTACK_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_OLD")[0] == '1';
 	return old;
 }
 
@@ -461,21 +462,21 @@ Bool attackOld()
 /// move to where the target was) instead of 8036B0 with our attack path and no wall
 Bool attackApproachOff()
 {
-	static const Bool off = getenv( "GGC_RA3_ATTACK_APPROACH_OFF" ) && getenv( "GGC_RA3_ATTACK_APPROACH_OFF" )[0] == '1';
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACK_APPROACH_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_APPROACH_OFF")[0] == '1';
 	return off;
 }
 
 /// (rules 4, F3 stand-in 2) GGC_RA3_ATTACK_AIMPOS_OFF=1: 92 UnitAIAimFireAtPositionState only waits (no turn, no fire)
 Bool attackAimPositionOff()
 {
-	static const Bool off = getenv( "GGC_RA3_ATTACK_AIMPOS_OFF" ) && getenv( "GGC_RA3_ATTACK_AIMPOS_OFF" )[0] == '1';
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACK_AIMPOS_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_AIMPOS_OFF")[0] == '1';
 	return off;
 }
 
 /// (rules 4, F3 stand-in 3) GGC_RA3_ATTACK_FIRE_OFF=1: the attack machines never fire (nor give a turret its target)
 Bool attackFireOff()
 {
-	static const Bool off = getenv( "GGC_RA3_ATTACK_FIRE_OFF" ) && getenv( "GGC_RA3_ATTACK_FIRE_OFF" )[0] == '1';
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIRE_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIRE_OFF")[0] == '1';
 	return off;
 }
 
@@ -484,7 +485,7 @@ Bool attackFireOff()
 /// MinimumAttackRange less 5 and the edges' distance (2D)
 Bool attackMinRangeOld()
 {
-	static const Bool old = getenv( "GGC_RA3_ATTACK_MINRANGE_OLD" ) && getenv( "GGC_RA3_ATTACK_MINRANGE_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_MINRANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_MINRANGE_OLD")[0] == '1';
 	return old;
 }
 
@@ -492,8 +493,8 @@ Bool attackMinRangeOld()
 /// for every weapon (F3-1) instead of the weapon's FinishAttackOnceStarted: 6FED50 never busy, 81C350's veto for all
 Bool attackFinishOnceOld()
 {
-	static const Bool old = getenv( "GGC_RA3_ATTACK_FINISHONCE_OLD" )
-		&& getenv( "GGC_RA3_ATTACK_FINISHONCE_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_FINISHONCE_OLD")
+		&& GGC_LOGIC_ENV("GGC_RA3_ATTACK_FINISHONCE_OLD")[0] == '1';
 	return old;
 }
 
@@ -501,7 +502,7 @@ Bool attackFinishOnceOld()
 /// nobody: 81C350 without its veto, the locomotor's top speed not capped to the target's (75C8C0, Locomotor.cpp)
 Bool attackFireMoveOff()
 {
-	static const Bool off = getenv( "GGC_RA3_ATTACK_FIREMOVE_OFF" ) && getenv( "GGC_RA3_ATTACK_FIREMOVE_OFF" )[0] == '1';
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF")[0] == '1';
 	return off;
 }
 
@@ -509,7 +510,7 @@ Bool attackFireMoveOff()
 /// Locomotor::ra3StartTurn, as before)
 Bool rotatePathOld()
 {
-	static const Bool old = getenv( "GGC_RA3_ROTATE_PATH_OLD" ) && getenv( "GGC_RA3_ROTATE_PATH_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ROTATE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_ROTATE_PATH_OLD")[0] == '1';
 	return old;
 }
 
@@ -2675,7 +2676,7 @@ const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_EXACT_MACHINE =
 /// at SITE_SUPPLY_TRUCK), as before
 Bool minerOld()
 {
-	static const Bool old = getenv( "GGC_RA3_MINER_OLD" ) && getenv( "GGC_RA3_MINER_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MINER_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_OLD")[0] == '1';
 	return old;
 }
 
@@ -3205,19 +3206,19 @@ const SageFsm::StateDef DELIVER_ORE_ROW =
 /// (F6) GGC_RA3_ENTER_OLD=1: 15 neutral (Generals' AIEnterState), as before
 Bool enterOld()
 {
-	static const Bool old = getenv( "GGC_RA3_ENTER_OLD" ) && getenv( "GGC_RA3_ENTER_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ENTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_OLD")[0] == '1';
 	return old;
 }
 /// (F6) GGC_RA3_EXIT_OLD=1: 38 neutral (Generals' AIExitState), as before
 Bool exitOld()
 {
-	static const Bool old = getenv( "GGC_RA3_EXIT_OLD" ) && getenv( "GGC_RA3_EXIT_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXIT_OLD")[0] == '1';
 	return old;
 }
 /// (F6) GGC_RA3_MOVE_EVACUATE_OLD=1: 28 neutral (Generals' AIMoveAndEvacuateState with the round 18 rule), as before
 Bool moveEvacuateOld()
 {
-	static const Bool old = getenv( "GGC_RA3_MOVE_EVACUATE_OLD" ) && getenv( "GGC_RA3_MOVE_EVACUATE_OLD" )[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVE_EVACUATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE_EVACUATE_OLD")[0] == '1';
 	return old;
 }
 

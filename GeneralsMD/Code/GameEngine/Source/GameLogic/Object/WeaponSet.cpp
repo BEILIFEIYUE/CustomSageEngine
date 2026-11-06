@@ -30,6 +30,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_WEAPONSLOTTYPE_NAMES
 #define DEFINE_COMMANDSOURCEMASK_NAMES
@@ -400,7 +401,7 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 		// and its MIRV, by GENERIC_TOGGLE_STATE: after the toggle the MIRV waits for the reload). From one Red Alert 3 set
 		// to another the weapon in the same slot (its RA3SlotGroups) goes on with the one before's next shot and status.
 		// GGC_RA3_KEEP_RELOAD_OLD=1: every one with a full clip, ready (as Zero Hour)
-		static const Bool keepReloadOld = getenv("GGC_RA3_KEEP_RELOAD_OLD") && getenv("GGC_RA3_KEEP_RELOAD_OLD")[0] == '1';
+		const Bool keepReloadOld = GGC_LOGIC_ENV("GGC_RA3_KEEP_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_KEEP_RELOAD_OLD")[0] == '1';
 		const WeaponTemplateSet *before = m_curWeaponTemplateSet;
 		const Bool keepReload = !keepReloadOld && before && before->hasRA3Groups() && set->hasRA3Groups();
 		for (Int i = WEAPONSLOT_COUNT - 1; i >= PRIMARY_WEAPON ; --i)
@@ -507,7 +508,7 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 	// AIRBORNE_VEHICLE and VEHICLE, else infantry AIRBORNE_INFANTRY and INFANTRY; one lifted (LIFTED_INTO_AIR) also
 	// LIFTED_GROUND_UNIT; a building no INFANTRY or VEHICLE; on the ground INFANTRY, else VEHICLE (not both).
 	// GGC_RA3_ANTI2_OLD=1: as R11.2 (3)
-	static const Bool old2 = getenv("GGC_RA3_ANTI2_OLD") && getenv("GGC_RA3_ANTI2_OLD")[0] == '1';
+	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_ANTI2_OLD") && GGC_LOGIC_ENV("GGC_RA3_ANTI2_OLD")[0] == '1';
 	if (victim->isAirborneTarget())
 	{
 		if (!old && !old2)
@@ -644,14 +645,14 @@ Int WeaponSet::victimAntiMask(const Object *victim, Bool ra3)
 //-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3AntiOld()
 {
-	static const Bool old = getenv("GGC_RA3_ANTI_OLD") && getenv("GGC_RA3_ANTI_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_ANTI_OLD")[0] == '1';
 	return old;
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3ChoiceOld()
 {
-	static const Bool old = getenv("GGC_RA3_CHOICE_OLD") && getenv("GGC_RA3_CHOICE_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD") && GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD")[0] == '1';
 	return old;
 }
 
@@ -750,7 +751,7 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 //-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3ReachOld()
 {
-	static const Bool old = getenv("GGC_RA3_REACH_OLD") && getenv("GGC_RA3_REACH_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_REACH_OLD") && GGC_LOGIC_ENV("GGC_RA3_REACH_OLD")[0] == '1';
 	return old;
 }
 

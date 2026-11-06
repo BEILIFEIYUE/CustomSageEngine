@@ -19,6 +19,7 @@
 // RA3Formation.cpp -- see RA3Formation.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/RA3Formation.h"
 
@@ -196,7 +197,7 @@ UnsignedInt takenBy(const Cell &cell, const Object *obj)
 //-------------------------------------------------------------------------------------------------
 Bool RA3Formation::on()
 {
-	static const Bool old = getenv("GGC_RA3_FORMATION_OLD") && getenv("GGC_RA3_FORMATION_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FORMATION_OLD") && GGC_LOGIC_ENV("GGC_RA3_FORMATION_OLD")[0] == '1';
 	const Sage::Game game = Sage::currentGame();
 	// (11-02 audit) only with SAGE data: Sage::currentGame() is Red Alert 3 by default, also in a Generals game (with
 	// -ra3game in a Generals folder its groups would take Red Alert 3's formations)
@@ -365,7 +366,7 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
 	std::vector<Int> *slotPriority)
 {
-	static const Bool old = getenv("GGC_RA3_AUTOFORM_OLD") && getenv("GGC_RA3_AUTOFORM_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_AUTOFORM_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUTOFORM_OLD")[0] == '1';
 	if (old || !on() || objs.size() < 2)
 		return FALSE;
 	load();

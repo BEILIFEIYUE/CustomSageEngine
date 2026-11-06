@@ -129,6 +129,13 @@
 
 ## 2026-11-05
 
+### 网络测试就绪 · P0-7（net0 N1）：联网对战不读逻辑开关（新头文件 `Common/LogicSwitch.h`）
+- **问题**（`claude_docs/网络测试就绪差距11-05.md` P0-7）：除了 `GGC_RULES_ON / OFF`、`GGC_FSM_ONLY / CRC_OFF`、`GGC_RA3_BRIDGE_OFF` 之外，几百个改逻辑的环境开关（`*_OLD`、`*_OFF`、`*_ON`、数值开关）都是直接 `getenv`，大多锁在第一次用到时的 `static const` 里。一台机器设了，联机就不同步。
+- **做法**：逻辑开关一律经 `GGC_LOGIC_ENV("名字")` 读（每个读取点按局缓存：`LogicSwitch::startGame` 在 `GameLogic::tryStartNewGame` 一开始换代，各点在新的一局第一次用时重读）。联网对战和联网对战的录像（录像头里的模式是局域网 / 互联网）里一律读作没设，第一次读到设了的打印 `[switch] X=v ignored in a network game`。单机、遭遇战、场景工具和它们的录像照旧。`OpenCNCRules::startGame` 改拿 `LogicSwitch::isNetworkGame()`（联网录像也拒绝规则开关）。读取的值来自 `static const` 的一律去掉 `static`（否则遭遇战里锁住的值会带进之后的联机局）。程序启动时就用掉的开关（逻辑帧率、SAGE 导入）撤不回来，都记进 `LogicSwitch::fingerprint()`，留给 N2 的加入检查比。`GGC_NET_ALLOW_SWITCHES=1`：本机多开测试时让联机局也读开关（指纹里带上所有非日志的 GGC_* / RA3_* 变量）。
+- **分类**（`~/p2tools/net0/classify.py`）：逻辑文件里 `_OLD / _OFF / _ON` 和人工核对的数值开关算逻辑；名字带 LOG / TRACE / DUMP / REPORT 等的和人工核对的只打印的算诊断（不动）；客户端文件里的算客户端（不动），只有 RA3ModelDraw 的 `GGC_RA3_WEAPONBONES_OLD`（射击起点）算逻辑；逻辑文件里没有规则的新开关默认按逻辑拦并在 `--check` 里列出。这次 `--check` 列出 D2 / 桥 4b / F3-2 之后新加的三个：`GGC_RA3_BRIDGE_PIECEDMG_OWN`、`GGC_RA3_BRIDGE_SPLASH_EXACT`（桥的伤害，经 `bridgeSwitchOn`）、`GGC_RA3_BRIDGE_T7_STANDIN`（PathfindLayer 封格），三个都是逻辑，补进 `LOGIC_NAMES`；其余新开关（`GGC_RA3_ATTACK_MINRANGE_OLD`、`_FINISHONCE_OLD`、`GGC_RA3_GOALCLAIM_EARLY_OLD`、`GGC_RA3_GOAL_ADJUST_OLD`、`GGC_RA3_FOOTPRINT_YIELD_ON`）按后缀已经是逻辑。
+- **改动**：467 处读取（237 个名字），255 个 `static` 去掉，51 个文件加 include，55 个文件（`~/p2tools/net0/files_n1.txt`，其中 GameLogic、OpenCNCRules、SteeringSystem、RA3BridgeBuilderBehavior、RA3PushGame 有手改）加新头文件；实现接在 `OpenCNCRules.cpp` 末尾（xmake 的源文件是列出来的，不加 .cpp）。MSVC 第一次编译就通过，没有新的警告。
+- **验证**：完整周期 n1cn 对 p0cn：502 个运行 0 差异（将军 5 个录像、红警 3 七个录像、13 组场景，含 `_OLD` 的 old* 组：单机下开关行为不变）。局域网 4 开（`build/claude-jobs/pf/netlan.sh`，`-multiInstance -lanTest`，无头，规则 3，300 秒到第 1400 / 1500 帧）：没开关 4 台一致；2 号机 `GGC_RA3_GOALCLAIM_OFF=1 GGC_RA3_ATTACK_FIRE_OFF=1`：4 台一致、和没开关时逐条相同，2 号机打印 GOALCLAIM_OFF 被忽略（规则 3 没开状态机，FIRE_OFF 没读到）；主机设 GOALCLAIM_OFF：同样；2 号机 `GGC_STEER_TH=3`：4 台一致、和没开关时相同、打印被忽略。对照：2 号机 `GGC_NET_ALLOW_SWITCHES=1 GGC_STEER_TH=3`（开关真被读）：从第 200 帧起不同步。
+
 ### 网络测试就绪 · P0-3：无头跑 planning 不再崩（139）、orders / planning 不再停住（124）
 - **原因**（`claude_docs/网络测试就绪差距11-05.md` P0-3；不是规则 4，默认规则、只开物理也一样）：两个场景的文件头写明要开窗口（`-win -xres 1280 -yres 720`，用视图和鼠标），完整周期却一直无头跑。
   - planning：没有窗口就没有 `TheKeyboard`（`GameClient.cpp` 只在非无头时建）；场景按的 A 键没人接（框选无头失败、没有选中），走到 `HotKeyTranslator`，`HotKey.cpp` 对每个没修饰键的 MSG_RAW_KEY_UP 调 `TheKeyboard->getPrintableKey` → 空指针，退出码 139。`SelectionXlat.cpp` 右键处的 `TheKeyboard->isShift()` 是同一个潜在崩溃。

@@ -29,6 +29,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_DEATH_NAMES
 #define DEFINE_WEAPONBONUSCONDITION_NAMES
@@ -566,7 +567,7 @@ Int WeaponTemplate::getRA3PreAttackFrames(Real preAttackBonus) const
 /// anywhere round, as Generals
 static Bool ra3MissOld()
 {
-	static const Bool old = getenv("GGC_RA3_MISS_OLD") && getenv("GGC_RA3_MISS_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MISS_OLD") && GGC_LOGIC_ENV("GGC_RA3_MISS_OLD")[0] == '1';
 	return old;
 }
 
@@ -764,7 +765,7 @@ void WeaponTemplate::postProcessLoad()
 	engine's */
 static Bool ra3RangeRules()
 {
-	static const Bool old = (getenv("GGC_RA3_RANGE_OLD") && getenv("GGC_RA3_RANGE_OLD")[0] == '1');
+	const Bool old = (GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD")[0] == '1');
 	return !old && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
 }
 
@@ -1461,12 +1462,12 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 				// (test9) Red Alert 3: centred on the shooter, the object fired at is still the one always reached (a
 				// Peacekeeper force-firing at its own: the original hurts it and throws it down). GGC_RA3_SELFPOS_TARGET_OLD=1:
 				// only RadiusDamageAffects, as before
-				static const Bool selfPosOld = getenv("GGC_RA3_SELFPOS_TARGET_OLD") && getenv("GGC_RA3_SELFPOS_TARGET_OLD")[0] == '1';
+				const Bool selfPosOld = GGC_LOGIC_ENV("GGC_RA3_SELFPOS_TARGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_SELFPOS_TARGET_OLD")[0] == '1';
 				// (IDA round 15, 15.6.3: 713950 / 6F9410) the original has no "the one fired at" rule: a forced attack
 				// lets RadiusDamageAffects' relationships through for everything it reaches (the shooter itself still
 				// only with SELF; the filters, the arc as ever). GGC_RA3_FORCED_RADIUS_OLD=1: the one fired at only, as
 				// after test9
-				static const Bool forcedOld = getenv("GGC_RA3_FORCED_RADIUS_OLD") && getenv("GGC_RA3_FORCED_RADIUS_OLD")[0] == '1';
+				const Bool forcedOld = GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD")[0] == '1';
 				const Bool ra3 = TheGlobalData->m_ra3Only;
 				const ObjectID intendedID = getDamageDealtAtSelfPosition() && ra3 && !selfPosOld && (forcedOld || selfPosOld) ? victimID : INVALID_ID;
 				const Bool forced = ra3 && !selfPosOld && !forcedOld && sourceObj && sourceObj->getAI() &&
@@ -2799,7 +2800,7 @@ Bool Weapon::isWithinAttackRange(const Object *source, const Object *target) con
 		// OpenCNC (Red Alert 3, R11.5 (3)): not in Red Alert 3, whose range check is the range plus both objects' bounding
 		// radii (the original's 0x713770 with its callers): the Kirov's bombs (AttackRange 5: a range of 0, a "contact
 		// weapon" here) drop on the building it is over, it never touches it. GGC_RA3_CONTACT_OLD=1: as before
-		static const Bool contactOld = (getenv("GGC_RA3_CONTACT_OLD") && getenv("GGC_RA3_CONTACT_OLD")[0] == '1');
+		const Bool contactOld = (GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD")[0] == '1');
 		const Bool ra3Range = !contactOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
 		if( isContactWeapon() && target->isKindOf(KINDOF_STRUCTURE) && !ra3Range )
 		{
@@ -3209,7 +3210,7 @@ Bool Weapon::privateFireWeapon(
 		// plain attack: the shooter flies there itself, as with an ability's (RA3SelfProjectileUpdate: the Burst Drone told
 		// to attack, or force attack, a vehicle flies onto it and sticks, the original's f6442). GGC_RA3_SELF_ATTACK_OLD=1:
 		// fired as a weapon without a projectile, as before
-		static const Bool selfAttackOld = getenv("GGC_RA3_SELF_ATTACK_OLD") && getenv("GGC_RA3_SELF_ATTACK_OLD")[0] == '1';
+		const Bool selfAttackOld = GGC_LOGIC_ENV("GGC_RA3_SELF_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_SELF_ATTACK_OLD")[0] == '1';
 		RA3SelfProjectileUpdate *selfProjectile = TheGlobalData->m_ra3Only && m_template->isRA3ProjectileSelf() && !selfAttackOld &&
 			!RA3SelfProjectileUpdate::isDetonating() ? RA3SelfProjectileUpdate::of(sourceObj) : nullptr;
 		if (selfProjectile && (victimObj || victimPos))
@@ -3542,7 +3543,7 @@ Bool Weapon::ra3WantsPreFire( const Object *victim ) const
 //-------------------------------------------------------------------------------------------------
 Bool WeaponTemplate::ra3Round14On()
 {
-	static const Bool old = getenv("GGC_RA3_WEAPON14_OLD") && getenv("GGC_RA3_WEAPON14_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WEAPON14_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON14_OLD")[0] == '1';
 	return !old;
 }
 

@@ -38,6 +38,7 @@
 /*		3/29/2002 : Initial creation                                           */
 /*---------------------------------------------------------------------------*/
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
@@ -666,7 +667,7 @@ StateReturnType AIGuardReturnState::onEnter()
 	// OpenCNC (Red Alert 3, IDA round 15, 15.6.2): the guard turns back at once: the way back queued now, not held back
 	// because the chase's last path came within 3 frames (the Guardian of test9.1 drove on up to 2 frames more).
 	// GGC_RA3_GUARD_RETURN_OLD=1: held back, as before
-	static const Bool returnOld = getenv("GGC_RA3_GUARD_RETURN_OLD") && getenv("GGC_RA3_GUARD_RETURN_OLD")[0] == '1';
+	const Bool returnOld = GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD")[0] == '1';
 	const Bool atOnce = ai != nullptr && TheGlobalData->m_ra3Only && !returnOld;
 	if (atOnce)
 		ai->setRA3PathAtOnce(TRUE);

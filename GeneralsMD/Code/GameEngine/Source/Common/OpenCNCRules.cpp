@@ -21,6 +21,9 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/OpenCNCRules.h"
+#include "Common/LogicSwitch.h"
+#include "Common/crc.h"
+#include "Common/SageAssetManager.h"
 
 #include "Common/GlobalData.h"
 #include "Common/SageGame.h"
@@ -33,6 +36,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <map>
+#include <set>
+#include <string>
 
 namespace
 {
@@ -191,7 +198,7 @@ void startGame(Int rulesVersion, Bool networkGame)
 		// (2026-11-04) the bridges are in every Red Alert 3 game (s_since); GGC_RA3_BRIDGE_OFF=1 turns them off, as
 		// GGC_RULES_OFF=bridge does (one machine only)
 		{
-			const char *bridgeOff = getenv("GGC_RA3_BRIDGE_OFF");
+			const char *bridgeOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_OFF");
 			if (bridgeOff != nullptr && bridgeOff[0] == '1')
 			{
 				if (networkGame)
@@ -296,6 +303,203 @@ RuleSet ruleSetOf(const Object *)
 		return RULESET_CC4;
 	}
 	return RULESET_RA3;
+}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+// LogicSwitch (Common/LogicSwitch.h; net0, P0-7 and P0-8 of the network test plan)
+//-------------------------------------------------------------------------------------------------
+namespace LogicSwitch
+{
+
+unsigned g_generation = 0;
+
+namespace
+{
+
+bool s_network = false;		// the game being played is a network game or the replay of one
+bool s_ignoring = false;	// ...and reads the logic switches as not set
+
+// the logic switches read as set (name=value), and those this game has ignored (each said once a game)
+// (functions: read from the start-up's static initializers too)
+std::map<std::string, std::string> &usedSwitches()
+{
+	static std::map<std::string, std::string> s_used;
+	return s_used;
+}
+
+std::set<std::string> &ignoredSwitches()
+{
+	static std::set<std::string> s_ignored;
+	return s_ignored;
+}
+
+std::string &fingerprintTextBuffer()
+{
+	static std::string s_text;
+	return s_text;
+}
+
+/// GGC_NET_ALLOW_SWITCHES=1: network games read the switches too (a local multi-instance test; LogicSwitch.h)
+bool allowedInNetworkGames()
+{
+	static const bool allow = []()
+	{
+		const char *v = getenv("GGC_NET_ALLOW_SWITCHES");
+		return v != nullptr && v[0] == '1';
+	}();
+	return allow;
+}
+
+/// a GGC_* / RA3_* variable GGC_NET_ALLOW_SWITCHES does not count: one whose name has a word (between underscores) that
+/// is or ends in LOG, TRACE, DUMP, REPORT, STATS, DEBUG, DIAG, TIMING or PROFILE, or is CRC, HANG, CRASH, WATCH, PERF;
+/// GGC_NEW_GAME_RULES (the host's setting, it goes with the game options) and GGC_NET_ALLOW_SWITCHES itself
+bool notCounted(const std::string &name)
+{
+	if (name == "GGC_NEW_GAME_RULES" || name == "GGC_NET_ALLOW_SWITCHES")
+		return true;
+	static const char *const endings[] = { "LOG", "TRACE", "DUMP", "REPORT", "STATS", "DEBUG", "DIAG", "TIMING", "PROFILE" };
+	static const char *const words[] = { "CRC", "HANG", "CRASH", "WATCH", "PERF" };
+	size_t start = 0;
+	while (start <= name.size())
+	{
+		size_t end = name.find('_', start);
+		if (end == std::string::npos)
+			end = name.size();
+		const std::string word = name.substr(start, end - start);
+		for (const char *e : endings)
+		{
+			const size_t n = strlen(e);
+			if (word.size() >= n && word.compare(word.size() - n, n, e) == 0)
+				return true;
+		}
+		for (const char *w : words)
+			if (word == w)
+				return true;
+		start = end + 1;
+	}
+	return false;
+}
+
+}
+
+const char *read(const char *name)
+{
+	const char *v = getenv(name);
+	if (v == nullptr)
+		return nullptr;
+	if (s_ignoring)
+	{
+		if (ignoredSwitches().insert(name).second)
+			fprintf(stderr, "[switch] %s=%s ignored in a network game (Common/LogicSwitch.h)\n", name, v);
+		return nullptr;
+	}
+	usedSwitches()[name] = v;
+	return v;
+}
+
+void startGame(bool networkGame, bool networkReplay)
+{
+	++g_generation;
+	if (g_generation == ~0u)
+		g_generation = 1;	// (never the sites' "not read yet")
+	s_network = networkGame || networkReplay;
+	s_ignoring = s_network && !allowedInNetworkGames();
+	ignoredSwitches().clear();
+	if (s_network)
+	{
+		const unsigned print = fingerprint();
+		if (!s_ignoring)
+			fprintf(stderr, "[switch] GGC_NET_ALLOW_SWITCHES=1: this %s reads the logic switches (%08X: %s)\n",
+				networkGame ? "network game" : "network game's replay", print, fingerprintText());
+		else if (print != 0)
+			fprintf(stderr, "[switch] this program read logic switches before this %s; what was made from them stays (%08X: %s)\n",
+				networkGame ? "network game" : "network game's replay", print, fingerprintText());
+	}
+}
+
+bool isNetworkGame()
+{
+	return s_network;
+}
+
+bool ignoring()
+{
+	return s_ignoring;
+}
+
+unsigned fingerprint()
+{
+	std::map<std::string, std::string> counted = usedSwitches();
+	if (allowedInNetworkGames())
+	{
+		counted["GGC_NET_ALLOW_SWITCHES"] = "1";
+		if (char *env = GetEnvironmentStringsA())
+		{
+			for (const char *e = env; *e != 0; e += strlen(e) + 1)
+			{
+				const char *eq = strchr(e, '=');
+				if (eq == nullptr || eq == e)
+					continue;
+				const std::string name(e, eq - e);
+				if ((name.compare(0, 4, "GGC_") == 0 || name.compare(0, 4, "RA3_") == 0) && !notCounted(name))
+					counted[name] = eq + 1;
+			}
+			FreeEnvironmentStringsA(env);
+		}
+	}
+	std::string &text = fingerprintTextBuffer();
+	text.clear();
+	if (counted.empty())
+		return 0;
+	CRC crc;
+	crc.clear();
+	for (std::map<std::string, std::string>::const_iterator it = counted.begin(); it != counted.end(); ++it)
+	{
+		const std::string item = it->first + "=" + it->second;
+		crc.computeCRC(item.data(), (Int)item.size() + 1);
+		if (!text.empty())
+			text += ' ';
+		text += item;
+	}
+	const unsigned value = crc.get();
+	return value != 0 ? value : 1;
+}
+
+const char *fingerprintText()
+{
+	return fingerprintTextBuffer().c_str();
+}
+
+unsigned dataFingerprint()
+{
+	if (TheSageAssetManager == nullptr)
+		return 0;
+	CRC crc;
+	crc.clear();
+	unsigned streams = 0;
+	for (const Sage::AssetStream *s : TheSageAssetManager->database().streams())
+	{
+		const std::string &name = s->getName();	// (lower case: AssetDatabase::loadStream)
+		if (s->isLazy() || name.find("\\maps\\") != std::string::npos || name.find("/maps/") != std::string::npos ||
+			name.find("locale") != std::string::npos || name.find("audio") != std::string::npos)
+			continue;
+		crc.computeCRC(name.data(), (Int)name.size() + 1);
+		const UnsignedInt head[4] = { s->getChecksum(), s->getAllTypesHash(), (UnsignedInt)s->getAssetCount(), s->getVersion() };
+		crc.computeCRC(head, sizeof(head));
+		for (size_t i = 0; i < s->getAssetCount(); ++i)
+		{
+			const Sage::Asset &a = s->getAsset(i);
+			const UnsignedInt ids[3] = { a.typeId, a.instanceId, a.instanceHash };
+			crc.computeCRC(ids, sizeof(ids));
+		}
+		++streams;
+	}
+	if (streams == 0)
+		return 0;
+	const unsigned value = crc.get();
+	return value != 0 ? value : 1;
 }
 
 }

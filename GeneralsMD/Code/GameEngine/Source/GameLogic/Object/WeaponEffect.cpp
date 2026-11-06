@@ -19,6 +19,7 @@
 // WeaponEffect.cpp -- see WeaponEffect.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #define DEFINE_DEATH_NAMES
 
@@ -188,7 +189,7 @@ Bool WeaponObjectFilter::includesThing(const Object *victim) const
 Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) const
 {
 	// (R11.2 (4)) GGC_RA3_FILTER2_OLD=1: as R11.2 (1)
-	static const Bool old2 = getenv("GGC_RA3_FILTER2_OLD") && getenv("GGC_RA3_FILTER2_OLD")[0] == '1';
+	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
 	// 1 the relationships
 	if (!relationshipAllows(victim, source))
 		return FALSE;
@@ -263,7 +264,7 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 	if (!victim)
 		return FALSE;
 	// (R11.2 (1)) Red Alert 3 and Uprising: the original's seven steps; GGC_RA3_FILTER_OLD=1: as before
-	static const Bool old = getenv("GGC_RA3_FILTER_OLD") && getenv("GGC_RA3_FILTER_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
 	if (!old && TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
 		return matchesRA3(victim, source);
 	const AsciiString &name = victim->getTemplate()->getName();
@@ -310,11 +311,11 @@ WeaponEffect::Say WeaponEffect::byFilter(const WeaponObjectFilter &filter, const
 	as an attack (WeaponNuggetCheck, the original's rule); GGC_RA3_LEGAL_OLD=1: by its effects, as R11.2 (3) */
 Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source, Int depth) const
 {
-	static const Bool legalOld = getenv("GGC_RA3_LEGAL_OLD") && getenv("GGC_RA3_LEGAL_OLD")[0] == '1';
+	const Bool legalOld = GGC_LOGIC_ENV("GGC_RA3_LEGAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_LEGAL_OLD")[0] == '1';
 	// (R11.2 (5)) and before the nuggets, whom the weapon affects (its RadiusDamageAffects, the original's 0x713950): not
 	// itself without SELF; an enemy only with ENEMIES; one like the shooter among its allies not with NOT_SIMILAR; one in
 	// the air not with NOT_AIRBORNE (the Spectrum tower's link at an enemy). GGC_RA3_AFFECTS_OLD=1: not looked at
-	static const Bool affectsOld = getenv("GGC_RA3_AFFECTS_OLD") && getenv("GGC_RA3_AFFECTS_OLD")[0] == '1';
+	const Bool affectsOld = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD")[0] == '1';
 	if (m_ra3NuggetsGiven && !legalOld && victim && depth <= 8 && !WeaponSet::ra3ReachOld() &&
 	    TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
 	{
@@ -627,7 +628,7 @@ public:
 			return;
 		// (R11.2 (4)) the first DamageScalarDetails that takes it (the original: 0x75B330); GGC_RA3_SCALAR_OLD=1: all
 		// that take it, one after the other
-		static const Bool scalarOld = getenv("GGC_RA3_SCALAR_OLD") && getenv("GGC_RA3_SCALAR_OLD")[0] == '1';
+		const Bool scalarOld = GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD")[0] == '1';
 		for (const DamageScalar &d : m_scalars)
 			if (d.filter.matches(victim, source))
 			{
@@ -690,7 +691,7 @@ public:
 		// original's DamageNugget, 0x7BE800 / 0x7BE8D0, asks each one what its 0x79C150 asks of a target, 0x7138F0 among
 		// it): a bomb on the ground does not hurt what flies over it, the Desolator's radiation not a submerged
 		// submarine. GGC_RA3_AREAANTI_OLD=1: everyone in its radius, as before
-		static const Bool areaAntiOld = getenv("GGC_RA3_AREAANTI_OLD") && getenv("GGC_RA3_AREAANTI_OLD")[0] == '1';
+		const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
 		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
 		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *)
@@ -834,7 +835,7 @@ public:
 			// ForbiddenTargetModelCondition STUNNED_FLAILING (the Peacekeeper's shotgun, the King Oni): not one in the air,
 			// being thrown. (test9) The original throws one lying down or getting up again (test9.3: hit again 21 frames
 			// after the first, while getting up); GGC_RA3_SHOCK_RESTUN_OLD=1: none already down, as before
-			static const Bool restunOld = getenv("GGC_RA3_SHOCK_RESTUN_OLD") && getenv("GGC_RA3_SHOCK_RESTUN_OLD")[0] == '1';
+			const Bool restunOld = GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESTUN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESTUN_OLD")[0] == '1';
 			if (m_skipStunned && restunOld && (physics->getIsStunned() || victim->isDisabledByType(DISABLED_PARALYZED)))
 				return;
 			if (m_skipStunned && !restunOld &&
@@ -1374,7 +1375,7 @@ public:
 		inner.isProjectileDetonation = TRUE;   // the warhead lands where the shot did
 		// (R11.2 (8)) at a projectile's end, the weapon it carries: its warhead on the target it was fired at
 		// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
-		static const Bool hitStoredOld = (getenv("GGC_RA3_HITSTORED_OLD") && getenv("GGC_RA3_HITSTORED_OLD")[0] == '1');
+		const Bool hitStoredOld = (GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD") && GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD")[0] == '1');
 		const RA3ProjectileEnd *end = hit.depth == 0 ? RA3ProjectileEnd::current() : nullptr;
 		if (end && !hitStoredOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
 		{

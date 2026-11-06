@@ -20,6 +20,7 @@
 // (Common/RA3OriginalReplay.h; the orders file: tools/ra3/ra3orig.py)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/RA3OriginalReplay.h"
 #include "Common/Science.h"
@@ -497,7 +498,7 @@ Bool carryOut(const Order &order, std::string &note)
 		}
 		// (S3) a move dragged to face (command 2C): the units turn to it once there. GGC_RA3_ORIG_FACING_OLD=1: a plain
 		// move, as before
-		static const Bool facingOld = getenv("GGC_RA3_ORIG_FACING_OLD") && getenv("GGC_RA3_ORIG_FACING_OLD")[0] == '1';
+		const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_ORIG_FACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORIG_FACING_OLD")[0] == '1';
 		// (IDA round 13) "move x y z facing a [template k] [reverse]": the formation template's index; the original's
 		// flagB set (it drives backwards there)
 		if (v == "move" && w.size() >= 6 && w[4] == "facing" && !facingOld)
@@ -920,7 +921,7 @@ void stepOne(UnsignedInt t)
 	// (2026-10-29, test4) a frame early: an order goes as a message, which the logic carries out the frame after; the
 	// original's frame is the one it is carried out in (the Sickle turned at once at f4378 for its leap, ours from f4379).
 	// GGC_RA3_ORIG_LATE_OLD=1: in its frame, as before (carried out a frame late)
-	static const Bool lateOld = getenv("GGC_RA3_ORIG_LATE_OLD") && getenv("GGC_RA3_ORIG_LATE_OLD")[0] == '1';
+	const Bool lateOld = GGC_LOGIC_ENV("GGC_RA3_ORIG_LATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORIG_LATE_OLD")[0] == '1';
 	const UnsignedInt lead = lateOld ? 0 : 1;
 	while (S().next < S().orders.size() && (unsigned long long)S().orders[S().next].frame * fps <= (unsigned long long)(t + lead) * 15)
 	{

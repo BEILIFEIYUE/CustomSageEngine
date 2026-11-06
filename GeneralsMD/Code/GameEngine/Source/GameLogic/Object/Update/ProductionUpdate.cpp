@@ -29,6 +29,7 @@
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/BitFlagsIO.h"
 #include "Common/BuildAssistant.h"
@@ -183,7 +184,7 @@ ProductionEntry::ProductionEntry()
 //-------------------------------------------------------------------------------------------------
 Bool ProductionUpdate::ra3PaysAsBuilt( const Object *factory )
 {
-	static const Bool payOld = getenv( "GGC_RA3_PAY_OLD" ) && getenv( "GGC_RA3_PAY_OLD" )[0] == '1';
+	const Bool payOld = GGC_LOGIC_ENV("GGC_RA3_PAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAY_OLD")[0] == '1';
 	return !payOld && factory && OpenCNCRules::ruleSetOf( factory ) == OpenCNCRules::RULESET_RA3;
 }
 

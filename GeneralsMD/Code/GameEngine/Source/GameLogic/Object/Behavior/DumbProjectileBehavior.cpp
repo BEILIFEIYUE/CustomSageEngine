@@ -27,6 +27,7 @@
 // Desc:
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/BezierSegment.h"
 #include "Common/GameCommon.h"
@@ -535,7 +536,7 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 		// OpenCNC (Red Alert 3, IDA round 9, 9.1.1: 0x6EA4A0) a straight shell (ProjectileUpdate's MoveInStraightLine, no
 		// Acceleration) gets there in a whole number of Red Alert 3 frames, floor(distance / MuzzleVelocity) (at least one):
 		// its speed is made up to fit (100 at 40 a frame: two frames at 50, not three). GGC_RA3_STRAIGHT_OLD=1: as before
-		static const Bool straightOld = getenv("GGC_RA3_STRAIGHT_OLD") && getenv("GGC_RA3_STRAIGHT_OLD")[0] == '1';
+		const Bool straightOld = GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD")[0] == '1';
 		if( d->m_ra3StraightLine && !straightOld && TheGlobalData->m_ra3Only && m_flightPathSpeed > 0.0f )
 		{
 			const Int per = LOGICFRAMES_PER_SECOND / 15 > 1 ? LOGICFRAMES_PER_SECOND / 15 : 1;
@@ -597,7 +598,7 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 	// OpenCNC (Red Alert 3, R11.2 (6)): to a torpedo the sea's surface is no ground (Object's height is above the water);
 	// under it, it goes on to its target (a submerged submarine: the Riptide ACV's at the Akula). The sea's floor still
 	// is. GGC_RA3_TORPEDO_OLD=1: it goes off at the surface, as before
-	static const Bool torpedoOld = getenv("GGC_RA3_TORPEDO_OLD") && getenv("GGC_RA3_TORPEDO_OLD")[0] == '1';
+	const Bool torpedoOld = GGC_LOGIC_ENV("GGC_RA3_TORPEDO_OLD") && GGC_LOGIC_ENV("GGC_RA3_TORPEDO_OLD")[0] == '1';
 	if (other == nullptr && d->m_ra3Torpedo && !torpedoOld && TheGlobalData->m_ra3Only)
 	{
 		const Coord3D *p = getObject()->getPosition();

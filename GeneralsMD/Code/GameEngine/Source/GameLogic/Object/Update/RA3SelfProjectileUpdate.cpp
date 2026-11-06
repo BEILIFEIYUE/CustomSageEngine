@@ -19,6 +19,7 @@
 // RA3SelfProjectileUpdate.cpp -- a unit that flies itself as a projectile (RA3SelfProjectileUpdate.h, R5.13)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #include "Common/NameKeyGenerator.h"
@@ -69,7 +70,7 @@ bool logFlight()
 /// GGC_RA3_THROWN_OLD=1: as before
 bool thrownOld()
 {
-	static const bool old = getenv("GGC_RA3_THROWN_OLD") && getenv("GGC_RA3_THROWN_OLD")[0] == '1';
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_THROWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_THROWN_OLD")[0] == '1';
 	return old;
 }
 } // namespace

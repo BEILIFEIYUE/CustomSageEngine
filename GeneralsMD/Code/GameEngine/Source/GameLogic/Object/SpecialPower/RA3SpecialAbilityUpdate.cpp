@@ -19,6 +19,7 @@
 // RA3SpecialAbilityUpdate.cpp -- Red Alert 3's SpecialAbilityUpdate, WeaponFireSpecialAbilityUpdate (RA3SpecialAbilityUpdate.h, R5.9)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #include "Common/AudioEventRTS.h"
@@ -161,7 +162,7 @@ static bool logAbility()
 //-------------------------------------------------------------------------------------------------
 static bool fsmOld()
 {
-	static const bool old = getenv("GGC_RA3_ABILITY_FSM_OLD") && getenv("GGC_RA3_ABILITY_FSM_OLD")[0] == '1';
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_ABILITY_FSM_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_FSM_OLD")[0] == '1';
 	return old;
 }
 
@@ -171,7 +172,7 @@ static bool fsmOld()
 //-------------------------------------------------------------------------------------------------
 static bool abilityTimingOld()
 {
-	static const bool old = getenv("GGC_RA3_ABILITY_TIMING_OLD") && getenv("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
 	return old;
 }
 
@@ -231,7 +232,7 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	// (2026-10-30, test5) the order's angle (the nanocores' building turned as the player turned its ghost: the original's
 	// replay gives refineries -135 degrees, the war factory 135); before, the building's PlacementViewAngle, and its room
 	// was looked for turned as the core stood. GGC_RA3_UNPACK_ANGLE_OLD=1: as before
-	static const bool angleOld = getenv("GGC_RA3_UNPACK_ANGLE_OLD") && getenv("GGC_RA3_UNPACK_ANGLE_OLD")[0] == '1';
+	const bool angleOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_ANGLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_UNPACK_ANGLE_OLD")[0] == '1';
 	m_angle = m_atPos && !angleOld ? s_orderAngle : INVALID_ANGLE;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
@@ -442,7 +443,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		m_moving = FALSE;
 		// (R5.13) turning to face what it is aimed at first (at most 3 s); (2026-10-29, test4) not a building (the
 		// superweapons: they cannot turn, they waited the 3 s; GGC_RA3_FACE_OLD=1: as before)
-		static const Bool faceOld = getenv("GGC_RA3_FACE_OLD") && getenv("GGC_RA3_FACE_OLD")[0] == '1';
+		const Bool faceOld = GGC_LOGIC_ENV("GGC_RA3_FACE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FACE_OLD")[0] == '1';
 		const Bool cannotTurn = !faceOld && (obj->isKindOf(KINDOF_IMMOBILE) || obj->isKindOf(KINDOF_STRUCTURE));
 		if (d->m_faceTarget && !cannotTurn && (m_atPos || m_target != INVALID_ID) && obj->getAI())
 		{
@@ -566,7 +567,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			// (2026-10-29, the user's issue) from the bones of the game's weapon slot the ability names (WeaponSlotID,
 			// WeaponSlotType: the carrier's EMP missile from slot 2's RunwayTakeOff, not the drones' slot 1 of the engine
 			// PRIMARY), while it fires (Drawable::ra3FiringSlot). GGC_RA3_ABILITY_SLOT_OLD=1: the engine PRIMARY's, as before
-			static const Bool slotOld = getenv("GGC_RA3_ABILITY_SLOT_OLD") && getenv("GGC_RA3_ABILITY_SLOT_OLD")[0] == '1';
+			const Bool slotOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_SLOT_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_SLOT_OLD")[0] == '1';
 			Int *firing = Drawable::ra3FiringSlot();
 			if (d->m_weaponSlotId >= 0 && !slotOld)
 			{
@@ -652,7 +653,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// finished its 10 s unpacking at f350; the barracks' likewise within a few frames). The transition is the new
 		// object's own (the building's unpacking, the MCV's UNPACKING fold-up for NewObjectUnpackTime).
 		// GGC_RA3_REPLACE_PACK_OLD=1: it packs for its PackTime first, as before
-		static const Bool replacePackOld = getenv("GGC_RA3_REPLACE_PACK_OLD") && getenv("GGC_RA3_REPLACE_PACK_OLD")[0] == '1';
+		const Bool replacePackOld = GGC_LOGIC_ENV("GGC_RA3_REPLACE_PACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_REPLACE_PACK_OLD")[0] == '1';
 		if (!d->m_replaceWith.empty() && !replacePackOld)
 		{
 			finish();
@@ -818,7 +819,7 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 	// as replaceSelf turns it (replaceAngle: without an angle asked for, a building at its PlacementViewAngle), not as the
 	// unit happens to face: the computer's Sputnik, told where without an angle, was checked turned the way it drove up
 	// and never fitted by the ore mine (ai2: 105 times at the same place). GGC_RA3_REPLACE_FACING_OLD=1: as before
-	static const Bool facingOld = getenv("GGC_RA3_REPLACE_FACING_OLD") && getenv("GGC_RA3_REPLACE_FACING_OLD")[0] == '1';
+	const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_REPLACE_FACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_REPLACE_FACING_OLD")[0] == '1';
 	const Real standAngle = facingOld && m_angle == INVALID_ANGLE ? obj->getOrientation() : replaceAngle();
 	Coord3D at = *obj->getPosition();
 	replacePlace(at);

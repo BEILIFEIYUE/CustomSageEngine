@@ -23,6 +23,7 @@
 // Common/SageXmlView.h), so the same code reads Red Alert 3's, Uprising's and Command & Conquer 3's.
 
 #include "Common/SageGameData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 
@@ -514,7 +515,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		// turn: 37.5 degrees from straight down), and the pictures of our view from there, with Red Alert 3's field of view
 		// (W3DView::applyRA3FieldOfView), are the original's video's. (R10.2 took it as from straight down, 37.5 from
 		// the horizon, matching screenshots with the engine's narrower view.) GGC_RA3_CAMERA_OLD=1: as R10.2
-		const bool cameraOld = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
+		const bool cameraOld = GGC_LOGIC_ENV("GGC_RA3_CAMERA_OLD") && GGC_LOGIC_ENV("GGC_RA3_CAMERA_OLD")[0] == '1';
 		cam.pitch = cameraOld ? 90.0f - cs.getFloat("DefaultPitchAngle") : cs.getFloat("DefaultPitchAngle");
 		cam.yaw = cs.getFloat("DefaultYawAngle");
 		cam.scrollAmountCutoff = cs.getFloat("ScrollAmountCutoff");

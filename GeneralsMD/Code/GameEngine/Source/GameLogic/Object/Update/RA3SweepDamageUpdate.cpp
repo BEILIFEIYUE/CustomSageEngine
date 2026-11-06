@@ -20,6 +20,7 @@
 // RA3SweepDamageUpdate.cpp -- the Dolphin's sonar, the Stingray's Tesla nova (RA3SweepDamageUpdate.h, R5.10)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
@@ -201,7 +202,7 @@ void RA3SweepDamageUpdate::playRing(Real radius) const
 void RA3SweepDamageUpdate::playFront(Real reach) const
 {
 	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
-	static const Bool old = getenv("GGC_RA3_LINE_FX_OLD") && getenv("GGC_RA3_LINE_FX_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_LINE_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_LINE_FX_OLD")[0] == '1';
 	if (!d->m_sweepFX || old || sweepFXOld())
 		return;
 	Coord3D at = m_origin;
@@ -223,7 +224,7 @@ void RA3SweepDamageUpdate::playFront(Real reach) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3SweepDamageUpdate::sweepFXOld()
 {
-	static const Bool old = getenv("GGC_RA3_SWEEP_FX_OLD") && getenv("GGC_RA3_SWEEP_FX_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_SWEEP_FX_OLD")[0] == '1';
 	return old;
 }
 

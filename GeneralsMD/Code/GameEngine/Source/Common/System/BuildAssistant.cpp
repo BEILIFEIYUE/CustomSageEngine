@@ -30,6 +30,7 @@
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/ProductionPrerequisite.h"
@@ -686,7 +687,7 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 	// The box half a unit smaller each way, so that touching is not taken for overlapping. GGC_RA3_PLACE_TOUCH_OLD=1: as
 	// before
 	GeometryInfo geom = build->getTemplateGeometryInfo();
-	static const Bool touchOld = getenv( "GGC_RA3_PLACE_TOUCH_OLD" ) && getenv( "GGC_RA3_PLACE_TOUCH_OLD" )[0] == '1';
+	const Bool touchOld = GGC_LOGIC_ENV("GGC_RA3_PLACE_TOUCH_OLD") && GGC_LOGIC_ENV("GGC_RA3_PLACE_TOUCH_OLD")[0] == '1';
 	if( TheGlobalData->m_ra3Only && !touchOld && geom.getGeomType() == GEOMETRY_BOX &&
 			geom.getMajorRadius() > 1.0f && geom.getMinorRadius() > 1.0f )
 	{
@@ -833,7 +834,7 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 	}
 	// OpenCNC (Red Alert 3, 2026-10-30, test5): touching is not overlapping here either (see isLocationClearOfObjects)
 	{
-		static const Bool touchOld = getenv( "GGC_RA3_PLACE_TOUCH_OLD" ) && getenv( "GGC_RA3_PLACE_TOUCH_OLD" )[0] == '1';
+		const Bool touchOld = GGC_LOGIC_ENV("GGC_RA3_PLACE_TOUCH_OLD") && GGC_LOGIC_ENV("GGC_RA3_PLACE_TOUCH_OLD")[0] == '1';
 		if( TheGlobalData->m_ra3Only && !touchOld && myBounds.getMajorRadius() > 1.0f && myBounds.getMinorRadius() > 1.0f )
 		{
 			myBounds.setMajorRadius( myBounds.getMajorRadius() - 0.5f );
@@ -1598,7 +1599,7 @@ Bool BuildAssistant::isSellable( const Object *obj )
 {
 	if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
 		return FALSE;
-	static const Bool sellAll = getenv( "GGC_RA3_SELLALL" ) && getenv( "GGC_RA3_SELLALL" )[0] == '1';
+	const Bool sellAll = GGC_LOGIC_ENV("GGC_RA3_SELLALL") && GGC_LOGIC_ENV("GGC_RA3_SELLALL")[0] == '1';
 	return !( TheGlobalData->m_ra3Only && !sellAll && TheSageAssetManager &&
 	          TheSageAssetManager->gameObjectKindOf( obj->getTemplate()->getName().str(), "NOT_SELLABLE" ) );
 }

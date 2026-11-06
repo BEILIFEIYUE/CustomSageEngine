@@ -19,6 +19,7 @@
 // RA3Drones.cpp -- drones, the objects that live on what made them (RA3Drones.h, R6.6)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 
 #include "Common/NameKeyGenerator.h"
@@ -237,7 +238,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// what its master attacks. (IDA round 16, 16.3.1: 7D6C00) The original asks only that AttackRange is not 0: the
 	// master's target whatever its distance, before the leash (300 is no radius there). GGC_RA3_SLAVE_ATTACKRANGE_OLD=1:
 	// only a target within the master's AttackRange, as before
-	static const Bool attackRangeOld = getenv("GGC_RA3_SLAVE_ATTACKRANGE_OLD") && getenv("GGC_RA3_SLAVE_ATTACKRANGE_OLD")[0] == '1';
+	const Bool attackRangeOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD")[0] == '1';
 	const AIUpdateInterface *masterAI = master->getAI();
 	if (d->m_attackRange > 0 && masterAI)
 	{
@@ -258,7 +259,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	//   LEASHED_RETURNING cleared once back.
 	// GGC_RA3_SLAVE_FOLLOW_OLD=1: the leash 2D (GuardMaxRange in its stead), idle back only beyond GuardWanderRange, as
 	// before
-	static const Bool followOld = getenv("GGC_RA3_SLAVE_FOLLOW_OLD") && getenv("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
+	const Bool followOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
 	if (followOld)
 	{
 		const Real leash = d->m_leashRange > 0 ? d->m_leashRange : d->m_guardMaxRange;
@@ -291,7 +292,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// the master's position; further, or the master on the move, back to it as before (at its full speed: test10, 3-6
 	// frames after the master drove off it was after it at 120-132, within 80 of it, in loops it could not turn out of).
 	// GGC_RA3_SLAVE_JETORBIT_OLD=1: sent back each time, as before
-	static const Bool jetOrbitOld = getenv("GGC_RA3_SLAVE_JETORBIT_OLD") && getenv("GGC_RA3_SLAVE_JETORBIT_OLD")[0] == '1';
+	const Bool jetOrbitOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD")[0] == '1';
 	Locomotor *loco = ai->getCurLocomotor();
 	if (!jetOrbitOld && loco && loco->getAppearance() == LOCO_WINGS && loco->getMinSpeed() > 0 && me->isAboveTerrain())
 	{

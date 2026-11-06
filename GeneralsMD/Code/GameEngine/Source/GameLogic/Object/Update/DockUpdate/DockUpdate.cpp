@@ -28,6 +28,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 #include "Common/Debug.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -581,7 +582,7 @@ void DockUpdate::ra3FinishTurn()
 // ------------------------------------------------------------------------------------------------
 Real DockUpdate::ra3TableTurn() const
 {
-	static const Bool old = getenv("GGC_RA3_TABLE_TURN_OLD") && getenv("GGC_RA3_TABLE_TURN_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TABLE_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TABLE_TURN_OLD")[0] == '1';
 	if( old )
 		return m_ra3TurnBy;
 	const Real halves = floorf( m_ra3TurnBy / PI + 0.5f );

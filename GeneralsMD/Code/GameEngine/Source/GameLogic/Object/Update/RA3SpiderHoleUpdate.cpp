@@ -19,6 +19,7 @@
 // RA3SpiderHoleUpdate.cpp -- the tank buster's hole (RA3SpiderHoleUpdate.h, R5.10)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
@@ -35,7 +36,7 @@
 	as before */
 static void releaseHoleParalysis(Object *obj)
 {
-	static const Bool old = getenv("GGC_RA3_HOLE_KNOCKDOWN_OLD") && getenv("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
 	const UnsignedInt knock = obj->getRA3KnockdownUntil();
 	if (!old && knock > TheGameLogic->getFrame())
 		obj->setDisabledUntil(DISABLED_PARALYZED, knock);
@@ -82,7 +83,7 @@ RA3SpiderHoleUpdate::~RA3SpiderHoleUpdate()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SpiderHoleUpdate::update()
 {
-	static const Bool scanOld = getenv("GGC_RA3_SPIDERSCAN_OLD") && getenv("GGC_RA3_SPIDERSCAN_OLD")[0] == '1';
+	const Bool scanOld = GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD")[0] == '1';
 	const RA3SpiderHoleUpdateModuleData *d = getRA3SpiderHoleUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();

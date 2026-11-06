@@ -19,6 +19,7 @@
 // RA3Game.cpp -- see RA3Game.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
 
 #include "Common/RA3Game.h"
 
@@ -195,7 +196,7 @@ void loadIni(const std::string &name, const std::string &textIn)
 		return;
 	// RA3_IMPORT_SKIP=<module>[,<module>...]: the imported objects without those modules (finding what breaks)
 	std::string text = textIn;
-	if (const char *skip = getenv("RA3_IMPORT_SKIP"))
+	if (const char *skip = GGC_LOGIC_ENV("RA3_IMPORT_SKIP"))
 	{
 		std::string list = std::string(",") + skip + ",";
 		size_t at = 0;
@@ -4254,7 +4255,7 @@ static Sage::ImportOptions importOptions()
 	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
 	// (bridges, commit 1) Red Alert 3's bridges (BridgeBuilder, the managed bodies) with the rules' "bridge" (set by
 	// GameLogic::startNewGame before prepareMap imports the map's objects), and for RA3_IMPORT_ALL (every object anyway)
-	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || getenv("RA3_IMPORT_ALL") != nullptr;
+	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || GGC_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
 	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
 	if (TheGlobalData->m_ra3Only && TheScienceStore)
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
@@ -4717,7 +4718,7 @@ void RA3Game::importObjects()
 			if (!findThing(n.c_str()) && std::find(names.begin(), names.end(), n) == names.end())
 				names.push_back(n);
 	}
-	const char *all = getenv("RA3_IMPORT_ALL");
+	const char *all = GGC_LOGIC_ENV("RA3_IMPORT_ALL");
 	if (names.empty() && !all)
 		return;
 	if (!TheSageAssetManager)
