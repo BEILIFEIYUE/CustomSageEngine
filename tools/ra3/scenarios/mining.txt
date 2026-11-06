@@ -46,22 +46,22 @@ every 60: report m1 m2 m3
 300: expect m1 moving
 400: expect m2 cargo = 250
 400: expect ne ore = 119
-# unloaded at the refinery: the money
-500: expect money = 250
+# unloaded at the refinery: the money (at 460: after m1's first unload, logic 205-215, before m2's, 245 by rules 4 - 280 by rules 3; 500 was rules 3's, 11-06)
+460: expect money = 250
 500: expect money enemy = 250
 500: expect m1 cargo = 0
 700: expect money = 500
 # the west mine is empty: 60 a trip from now on, and it stays empty
 1000: nw ore 0
-# the Japanese miner gets its gun out on its way back to the mine: it stops; puts it away: goes on
+# the Japanese miner gets its gun out on its way back to the mine: it stops; puts it away: goes on (11-06: rules 4's trips are a little quicker, so it stops further from its refinery, 125-159 against rules 3's 85: < 170; and it is at the mine by logic 630: moving checked at 1180, logic 590)
 880: expect m3 mining
 900: m3 ability RA3_SpecialPower_ToggleDeployWeapon
 960: expect m3 notmining
 1100: expect m3 notmining
-1100: expect m3 distance jr < 120
+1100: expect m3 distance jr < 170
 1150: m3 ability RA3_SpecialPower_ToggleDeployWeapon
 1260: expect m3 mining
-1260: expect m3 moving
+1180: expect m3 moving
 # (a trip later than it would have been: the gun cost it 250 frames; without it its third load would be at logic 540,
 # with it 665)
 1240: expect nj ore = 118
