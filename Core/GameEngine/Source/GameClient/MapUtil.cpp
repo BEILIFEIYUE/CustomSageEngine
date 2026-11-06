@@ -59,6 +59,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/FPUControl.h"
 #include "GameNetwork/GameInfo.h"
+
+#include <string>
 #include "GameNetwork/NetworkDefs.h"
 
 
@@ -102,6 +104,43 @@ static UnsignedInt calcCRC( AsciiString fname )
 
 	fp->close();
 	fp = nullptr;
+
+	// OpenCNC (net0, P0-8): a Red Alert 3 map's own asset stream is part of the map (its objects, scripts and the art only
+	// it has: SageAssetManager::loadMapStreams, <folder>\map.manifest, or the version <folder>\map.version names). Its
+	// manifest (the stream's checksum and every asset's hash) goes into the map's CRC too, so a player whose stream is not
+	// the host's "does not have the map" (RA3Lan's start check), as with another .map file
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		std::string base = fname.str();
+		const size_t slash = base.find_last_of("\\/");
+		base = (slash == std::string::npos ? std::string() : base.substr(0, slash + 1)) + "map";
+		const std::string versionFile = base + ".version";
+		if (TheFileSystem->doesFileExist(versionFile.c_str()))
+		{
+			if (File *vf = TheFileSystem->openFile(versionFile.c_str(), File::READ | File::BINARY))
+			{
+				char v[32] = {};
+				const Int n = vf->read(v, sizeof(v) - 1);
+				vf->close();
+				std::string ver(v, n > 0 ? (size_t)n : 0);
+				while (!ver.empty() && (ver.back() == '\r' || ver.back() == '\n' || ver.back() == ' ' || ver.back() == 0))
+					ver.pop_back();
+				base += ver;
+			}
+		}
+		const std::string manifest = base + ".manifest";
+		if (TheFileSystem->doesFileExist(manifest.c_str()))
+		{
+			if (File *mf = TheFileSystem->openFile(manifest.c_str(), File::READ | File::BINARY))
+			{
+				while ( (num=mf->read(buf, 4096)) > 0 )
+				{
+					theCRC.computeCRC(buf, num);
+				}
+				mf->close();
+			}
+		}
+	}
 
 	return theCRC.get();
 }
@@ -455,9 +494,13 @@ void MapCache::updateCache()
 	}
 
 	// Load user map cache first.
+	// OpenCNC (net0, P0-8): not in a SAGE game: a cache written before a Red Alert 3 map's CRC took its stream in
+	// (calcCRC) would keep the old CRC (a map whose size is the same is not read again), and RA3Lan's start check would
+	// find the players without the same map. The user's maps are read from disk instead (a few files)
 	if (m_doLoadUserMapCacheINI)
 	{
-		loadMapsFromMapCacheINI(userMapDir);
+		if (!TheGlobalData->m_ra3Only)
+			loadMapsFromMapCacheINI(userMapDir);
 		m_doLoadUserMapCacheINI = FALSE;
 	}
 

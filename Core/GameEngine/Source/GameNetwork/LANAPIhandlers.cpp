@@ -31,6 +31,9 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/crc.h"
+#include "Common/LogicSwitch.h"
+
+#include <stdio.h>
 #include "Common/GameState.h"
 #include "Common/Registry.h"
 #include "Common/GlobalData.h"
@@ -305,6 +308,41 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 			}
 #endif
 
+			// OpenCNC (net0, P0-8): in a SAGE game (Red Alert 3 mode) every player must have the same program, engine INI
+			// files, game data (the asset streams: LogicSwitch::dataFingerprint) and logic switches used (Common/LogicSwitch.h),
+			// else the game goes out of sync without a word. (Zero Hour's own check above stays as it was.) The map has its
+			// own check: RA3Lan starts only when every player has the host's map (MapUtil.cpp: its CRC takes its stream in)
+			if (canJoin && TheGlobalData->m_ra3Only)
+			{
+				const UnsignedInt dataCRC = LogicSwitch::dataFingerprint();
+				const UnsignedInt switchCRC = LogicSwitch::fingerprint();
+				const char *what = nullptr;
+				if (msg->GameToJoin.exeCRC != TheGlobalData->m_exeCRC)
+					what = "program (exe)";
+				else if (msg->GameToJoin.iniCRC != TheGlobalData->m_iniCRC)
+					what = "engine INI files";
+				else if (msg->GameToJoin.dataCRC != dataCRC)
+					what = "game data (asset streams)";
+				else if (msg->GameToJoin.switchCRC != switchCRC)
+					what = "logic switches used (Common/LogicSwitch.h)";
+				if (what != nullptr)
+				{
+					fprintf(stderr, "[net] join refused: not the same %s (them / us: exe %08X / %08X, ini %08X / %08X, "
+						"data %08X / %08X, switches %08X / %08X%s%s)\n", what, msg->GameToJoin.exeCRC, TheGlobalData->m_exeCRC,
+						msg->GameToJoin.iniCRC, TheGlobalData->m_iniCRC, msg->GameToJoin.dataCRC, dataCRC,
+						msg->GameToJoin.switchCRC, switchCRC, switchCRC != 0 ? ": ours " : "", LogicSwitch::fingerprintText());
+					reply.messageType = LANMessage::MSG_JOIN_DENY;
+					reply.GameNotJoined.reason = LANAPIInterface::RET_CRC_MISMATCH;
+					reply.GameNotJoined.gameIP = m_localIP;
+					reply.GameNotJoined.playerIP = senderIP;
+					reply.GameNotJoined.exeCRC = TheGlobalData->m_exeCRC;
+					reply.GameNotJoined.iniCRC = TheGlobalData->m_iniCRC;
+					reply.GameNotJoined.dataCRC = dataCRC;
+					reply.GameNotJoined.switchCRC = switchCRC;
+					canJoin = false;
+				}
+			}
+
 // TheSuperHackers @tweak Disables the duplicate serial check
 #if 0
 			// check for a duplicate serial
@@ -494,6 +532,21 @@ void LANAPI::handleJoinDeny( LANMessage *msg, UnsignedInt senderIP )
 	{
 		if (m_pendingAction == ACT_JOIN) // Are we trying to join?
 		{
+			// OpenCNC (net0, P0-8): a SAGE game's host says what it has: which of ours is not the same
+			if (msg->GameNotJoined.reason == LANAPIInterface::RET_CRC_MISMATCH && TheGlobalData->m_ra3Only)
+			{
+				const UnsignedInt dataCRC = LogicSwitch::dataFingerprint();
+				const UnsignedInt switchCRC = LogicSwitch::fingerprint();
+				fprintf(stderr, "[net] the host refused us: not the same %s%s%s%s(host / us: exe %08X / %08X, ini %08X / %08X, "
+					"data %08X / %08X, switches %08X / %08X%s%s)\n",
+					msg->GameNotJoined.exeCRC != TheGlobalData->m_exeCRC ? "program (exe), " : "",
+					msg->GameNotJoined.iniCRC != TheGlobalData->m_iniCRC ? "engine INI files, " : "",
+					msg->GameNotJoined.dataCRC != dataCRC ? "game data (asset streams), " : "",
+					msg->GameNotJoined.switchCRC != switchCRC ? "logic switches used, " : "",
+					msg->GameNotJoined.exeCRC, TheGlobalData->m_exeCRC, msg->GameNotJoined.iniCRC, TheGlobalData->m_iniCRC,
+					msg->GameNotJoined.dataCRC, dataCRC, msg->GameNotJoined.switchCRC, switchCRC,
+					switchCRC != 0 ? ": ours " : "", LogicSwitch::fingerprintText());
+			}
 			OnGameJoin(msg->GameNotJoined.reason, LookupGame(UnicodeString(msg->GameNotJoined.gameName)));
 			m_pendingAction = ACT_NONE;
 			m_expiration = 0;

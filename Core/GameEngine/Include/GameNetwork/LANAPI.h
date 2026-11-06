@@ -215,6 +215,8 @@ struct LANMessage
 			UnsignedInt exeCRC;
 			UnsignedInt iniCRC;
 			char serial[g_maxSerialLength];
+			UnsignedInt dataCRC;		///< OpenCNC (net0, P0-8): a SAGE game's data (LogicSwitch::dataFingerprint); 0 otherwise
+			UnsignedInt switchCRC;	///< OpenCNC (net0, P0-8): the logic switches used (LogicSwitch::fingerprint); 0 otherwise
 		} GameToJoin;
 
 		// GameJoined is sent with JOIN_ACCEPT
@@ -233,6 +235,7 @@ struct LANMessage
 			UnsignedInt gameIP;
 			UnsignedInt playerIP;
 			LANAPIInterface::ReturnType reason;
+			UnsignedInt exeCRC, iniCRC, dataCRC, switchCRC;	///< OpenCNC (net0, P0-8): the host's, with RET_CRC_MISMATCH (SAGE games)
 		} GameNotJoined;
 
 		// Accept is sent with SET_ACCEPT

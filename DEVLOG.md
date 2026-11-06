@@ -129,6 +129,11 @@
 
 ## 2026-11-05
 
+### 网络测试就绪 · P0-8（net0 N2）：加入局域网对战要程序、引擎 INI、红警 3 数据、逻辑开关指纹都相同（只在红警 3 模式）
+- **问题**（`claude_docs/网络测试就绪差距11-05.md` P0-8）：`LANAPIhandlers.cpp` 原来的 exe / INI CRC 加入检查在 `#if !RTS_ZEROHOUR` 里，而所有 xmake 目标都定义 `RTS_ZEROHOUR=1`：实际什么也不查。INI CRC 只覆盖引擎 INI，不含 SAGE 导入的数据；地图只比 `.map` 文件，不比地图自己的流（`map.manifest`）。
+- **改动**（四个文件，都以 `TheGlobalData->m_ra3Only` 为条件；将军 / 绝命时刻不变，零时刻的 `#if` 块原样留着）：`LANAPI.h` 的 GameToJoin 加 dataCRC、switchCRC，GameNotJoined 加主机的 exe / ini / data / switch 四个值（在联合体里，`sizeof(LANMessage)` 不变）；`LANAPI.cpp` 请求加入时填上；`LANAPIhandlers.cpp` 主机按 exe、INI、`LogicSwitch::dataFingerprint()`（已载入的流：名字、校验和、全部类型哈希、资源数、版本、每个资源的类型 / 实例 / 哈希；跳过地图、懒加载、语言、音频流）、`LogicSwitch::fingerprint()` 依次比，第一个不同就回 `MSG_JOIN_DENY` / `RET_CRC_MISMATCH`，打印 `[net] join refused: not the same <哪一项>`；加入方打印 `[net] the host refused us: not the same <不同的各项>`（带自己的开关清单）。`MapUtil.cpp`：红警 3 模式下地图 CRC 加上 `<目录>\map[.版本].manifest`，并且不读用户的 MapCache.ini（里面可能是旧 CRC）。
+- **验证**：编译第一次通过。完整周期 n2cn 对 n1cn：502 个运行 0 差异（将军 5 个录像 0）。局域网 4 开（`build/claude-jobs/pf/netlan.sh`）：(a) 正常一局照常开始，4 台 CRC 一致（和 N1 时逐条相同）；(b) 2 号机 `GGC_NET_ALLOW_SWITCHES=1 GGC_RA3_LOGIC_FPS=30`：被拒（重试 24 次都拒），主机 `join refused: not the same logic switches used`，exe / ini / data 三项相同、开关 68BC84F4 / 00000000；2 号机 `the host refused us: not the same logic switches used ... ours GGC_NET_ALLOW_SWITCHES=1 GGC_RA3_LOGIC_FPS=30 ...`、`joinFailed crcMismatch`，游戏没有开始；只设 `GGC_RA3_LOGIC_FPS=30`（启动时就用掉的开关）：同样被拒（ours GGC_RA3_LOGIC_FPS=30）；2 号机设每局读的 `GGC_STEER_TH=3`：加入成功（开局前没读过），被忽略，4 台一致。没测：换数据目录（data 不同）和地图流不同的拒绝。
+
 ### 网络测试就绪 · P0-7（net0 N1）：联网对战不读逻辑开关（新头文件 `Common/LogicSwitch.h`）
 - **问题**（`claude_docs/网络测试就绪差距11-05.md` P0-7）：除了 `GGC_RULES_ON / OFF`、`GGC_FSM_ONLY / CRC_OFF`、`GGC_RA3_BRIDGE_OFF` 之外，几百个改逻辑的环境开关（`*_OLD`、`*_OFF`、`*_ON`、数值开关）都是直接 `getenv`，大多锁在第一次用到时的 `static const` 里。一台机器设了，联机就不同步。
 - **做法**：逻辑开关一律经 `GGC_LOGIC_ENV("名字")` 读（每个读取点按局缓存：`LogicSwitch::startGame` 在 `GameLogic::tryStartNewGame` 一开始换代，各点在新的一局第一次用时重读）。联网对战和联网对战的录像（录像头里的模式是局域网 / 互联网）里一律读作没设，第一次读到设了的打印 `[switch] X=v ignored in a network game`。单机、遭遇战、场景工具和它们的录像照旧。`OpenCNCRules::startGame` 改拿 `LogicSwitch::isNetworkGame()`（联网录像也拒绝规则开关）。读取的值来自 `static const` 的一律去掉 `static`（否则遭遇战里锁住的值会带进之后的联机局）。程序启动时就用掉的开关（逻辑帧率、SAGE 导入）撤不回来，都记进 `LogicSwitch::fingerprint()`，留给 N2 的加入检查比。`GGC_NET_ALLOW_SWITCHES=1`：本机多开测试时让联机局也读开关（指纹里带上所有非日志的 GGC_* / RA3_* 变量）。
