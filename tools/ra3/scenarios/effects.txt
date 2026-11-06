@@ -61,8 +61,8 @@ every 20: k1 heal
 # about 72; the third (logic 54) no longer reaches it. GGC_RA3_SHOCK_RESTUN_OLD=1: up at 52, as before)
 150: expect k1 enabled
 # (R5.7) what it shows meanwhile: flailing in the air (STUNNED_FLAILING), lying (STUNNED), getting up
-# (STUNNED_STANDING_UP), then none of them
-24: expect k1 condition STUNNED_FLAILING
+# (STUNNED_STANDING_UP), then none of them (in the air at 14-24, rules 4 at 12-22: its native attack fires a frame sooner; checked at 22)
+22: expect k1 condition STUNNED_FLAILING
 40: expect k1 condition STUNNED
 40: expect k1 nocondition STUNNED_FLAILING
 64: expect k1 condition STUNNED_FLAILING

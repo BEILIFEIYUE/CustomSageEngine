@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 体检（P0-4）· 改期望：三处都是我们自己的临时数（不动原版录像来的窗口）
+- `effects.txt` 第 65 行 `k1 condition STUNNED_FLAILING`：场景帧 24 → 22。规则 4 的原生攻击早一帧开火（被扔在空中：规则 2 / 3 场景帧 14–24，规则 4 12–22，飞的长短一样），22 两边都在空中。R5.7 我们自己的检查。
+- `voices.txt` 第 73 行 `rw sound ALL_ACVRiptide_MoveStartWater`（“开局以来听到过”）：160 → 185。规则 4 原生移动先原地转（37 RotateToPath），86 起步时才放起步声（80D950），逻辑帧 89；规则 3 是 80。
+- `aiwalls.txt` 第 143 行 `objects AlliedWallPiece >= 105` → `>= 100`：M3 commit D 时校准的临时数；规则 4 到 6000 剩 102（第 144、145 行“基地被毁、墙被打破”照过）。
+- 行数不变（说明加在原有注释行尾）。规则 2 / 3 / 4 都过（`l4f2`（规则 2 / 3）与 `l4f2x`（规则 4））。
+
 ### 规则 4 体检（P0-4）· 修 1：F3 原生的接近（1）补将军的“不追”规则（`GGC_RA3_ATTACK_HOLD_OLD`）
 - **问题**（`claude_docs/网络测试就绪差距11-05.md` P0-4；分诊表 `~/p2tools/land/TRIAGE.md`）：规则 4（`GGC_RULES_ON=physics,fsm`）下跑规则 3 的 128 个场景（`l4xr4`，对 `n2cng3`），`stances` 第 55 行失败：HOLD_POSITION 的 `ho` 自己选中目标后追了 390。只开 fsm 就有，`GGC_RA3_ATTACK_OLD=1` 就过。F3 原生的 1 UnitAIMoveToAttackObjectState 没有姿态的规矩；规则 3 靠将军 `AIAttackApproachTargetState::onEnter` 的一条：人类玩家的单位、上一条命令来自 AI（自己选的目标）、`isAllowedToChase` 为假（`setRA3Stance`：除 AGGRESSIVE 外都假）、不是近战武器、不在 AI_GUARD_RETALIATE → 攻击失败。原版靠姿态的闲置根状态（16 / 93 / 94 / 95，HOLD_GROUND）管，F5 才做原生。
 - **改动**（`RA3FsmTable.cpp`）：`attackMayNotChase`，在 `RA3MoveToAttackState::onEnter`（只对目标物体，不对地点）照上面那条返回失败；81FCC0 表里 1 失败 → 整个攻击失败。被装着的单位（驻军里的步兵去窗口也走 1，R11.5 (2)，`garrison` 的 c1）不算追，照旧。`GGC_RA3_ATTACK_HOLD_OLD=1`：照旧追（F3-1 / F3-2）。

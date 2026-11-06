@@ -139,8 +139,8 @@ faction: Soviet Allies
 every 1200: report h1 yd
 6000: expect yd alive
 # (M3 commit D, IDA round 20 A 20.13.1: the computer's moves are orders, E1) frame 3000: not 109 any more (our own
-# interim check, from the Generals temporary move); the count of a run of commit D (calibrated), at least
-6000: expect objects AlliedWallPiece >= 105
+# interim check, from the Generals temporary move); the count of a run of commit D (calibrated), at least (105; 100 since rules 4 left 102, 11-06)
+6000: expect objects AlliedWallPiece >= 100
 10800: expect yd dead
 10800: expect objects AlliedWallPiece < 109
 10800: quit

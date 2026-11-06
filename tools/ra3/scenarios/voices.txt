@@ -63,14 +63,14 @@ every 60: report rt h1 na rt2 gd c1 c2 rw cc c3 c4
 95: rt voice move near rt -100 0
 97: expect rt sound VoiceRetreat
 100: h1 stop
-# on the water: the Riptide's other voices and sounds
+# on the water: the Riptide's other voices and sounds (its start sound at 160, by rules 4 at 178: the native move turns in place first, 37, and 86 plays it as it sets off)
 20: rw move at 330 2250
 150: expect rw condition OVER_WATER
 150: expect rw sound Ship_Small_MoveLoopWater
 150: rw voice select
 152: expect rw sound ALL_ACVRiptide_Water_VoiceSelectMS
 155: rw move at 380 2050
-160: expect rw sound ALL_ACVRiptide_MoveStartWater
+185: expect rw sound ALL_ACVRiptide_MoveStartWater
 # later: attack-move; to the sea (west of the bay)
 260: rt voice attackmove near rt 100 0
 262: expect rt sound VoiceAttackAfterMoving
