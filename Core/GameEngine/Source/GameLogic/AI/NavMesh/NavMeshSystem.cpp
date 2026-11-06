@@ -1157,17 +1157,26 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 				break;
 			}
 		}
+		// (rules 4, P0-4 aitransport, 2026-11-06) with Red Alert 3's widths (Pathfinder::ra3PathfindWidthCells: even, the
+		// unit on a cell corner) the far point, 2 cells beyond the bridge's end, may not take the unit's footprint, and the
+		// grid's search gives nothing for a goal it cannot stand on (checkDestination): a conscript never got a leg over
+		// bridge 7 and went to the navmesh's nearest point. The leg goes to the nearest point there that takes it
+		// (Pathfinder::nearestStandableRA3). GGC_RA3_BRIDGE_LEGFIT_OLD=1: the far point as it is, as before
+		const Bool legFitOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_LEGFIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_LEGFIT_OLD")[0] == '1';
+		Coord3D farAt = fars[i];
+		if (!legFitOld && Pathfinder::ra3PathfindWidthCells(obj) != 0)
+			TheAI->pathfinder()->nearestStandableRA3(obj, &farAt);
 		// (only a leg the grid's zones join: a search that finds nothing searches its whole area)
 		Path *over = nullptr;
-		if (TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &fars[i]))
+		if (TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &farAt))
 		{
 			++s_legs;
-			over = TheAI->pathfinder()->findGridPathRA3(const_cast<Object *>(obj), locos, &at, &fars[i]);
+			over = TheAI->pathfinder()->findGridPathRA3(const_cast<Object *>(obj), locos, &at, &farAt);
 		}
 		if (over == nullptr || over->getFirstNode() == nullptr)
 		{
 			// (left out for 10 s)
-			if (over != nullptr || TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &fars[i]))
+			if (over != nullptr || TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &farAt))
 				if (ordinals[i] >= 0 && ordinals[i] < RA3_ROUTE_MAX_BRIDGES)
 					m_ra3LegBlockedUntil[ordinals[i]] = frameNow + 10 * LOGICFRAMES_PER_SECOND;
 			if (s_routeLog)
@@ -1181,7 +1190,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		}
 		append(over, TRUE);
 		deleteInstance(over);
-		at = fars[i];
+		at = farAt;
 		++crossed;
 	}
 	if (!cut)

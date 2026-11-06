@@ -6318,6 +6318,44 @@ void Pathfinder::changeBridgeState( PathfindLayerEnum layer, Bool repaired)
 	ours; Generals' rule below gives it 5, which a 50 gap on our grid does not have; a Conscript, d 10: 1 cell, 20 wide,
 	2 of ours, Generals' 1). For Red Alert 3's objects with the physics' shapes part on (rules 4);
 	GGC_RA3_PATHDIAM_OLD=1: Generals' rule. 0: Generals' rule */
+/** OpenCNC (rules 4, P0-4 rules-4 health check, aitransport, 2026-11-06): the point nearest pos where obj's footprint may
+	stand, as findPath asks of its goal (checkDestination on pos's layer, with the object's radius and centring): pos's own
+	cell, then the rings round it (3 cells out at most), each in a fixed order (rows up, cells left to right); the point is
+	the cell's as findPath reads a goal (its centre, or its corner when the width is even). FALSE, pos unchanged, when none.
+	For NavMeshSystem::findPathOverRA3Bridge's grid leg over a bridge, whose far point (2 cells beyond the bridge's end)
+	may not take an even-width footprint */
+Bool Pathfinder::nearestStandableRA3(const Object *obj, Coord3D *pos)
+{
+	Int iRadius;
+	Bool center;
+	getRadiusAndCenter(obj, iRadius, center);
+	Coord3D c = *pos;
+	if (!center)
+	{
+		c.x += PATHFIND_CELL_SIZE_F / 2;
+		c.y += PATHFIND_CELL_SIZE_F / 2;
+	}
+	ICoord2D cell;
+	worldToCell(&c, &cell);
+	const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(pos);
+	for (Int r = 0; r <= 3; ++r)
+		for (Int dy = -r; dy <= r; ++dy)
+			for (Int dx = -r; dx <= r; ++dx)
+			{
+				if (dx != -r && dx != r && dy != -r && dy != r)
+					continue;	// (inside the ring: done)
+				if (!checkDestination(obj, cell.x + dx, cell.y + dy, layer, iRadius, center))
+					continue;
+				if (r == 0)
+					return TRUE;	// (pos itself)
+				pos->x = (Real)(cell.x + dx) * PATHFIND_CELL_SIZE_F + (center ? PATHFIND_CELL_SIZE_F / 2 : 0.0f);
+				pos->y = (Real)(cell.y + dy) * PATHFIND_CELL_SIZE_F + (center ? PATHFIND_CELL_SIZE_F / 2 : 0.0f);
+				pos->z = TheTerrainLogic->getLayerHeight(pos->x, pos->y, layer);
+				return TRUE;
+			}
+	return FALSE;
+}
+
 Int Pathfinder::ra3PathfindWidthCells(const Object *obj)
 {
 	const Bool s_old = GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_PATHDIAM_OLD")[0] == '1';

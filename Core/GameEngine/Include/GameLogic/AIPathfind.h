@@ -182,6 +182,9 @@ public:
 	{
 		return findPath(obj, locomotorSet, from, to);
 	}
+	/// OpenCNC (rules 4, P0-4: aitransport, 2026-11-06) the point nearest pos where obj may stand (checkDestination on pos's
+	/// layer: its cell, then the rings round it, 3 cells out at most); FALSE (pos unchanged) when none. For such a leg's goal
+	Bool nearestStandableRA3(const Object *obj, Coord3D *pos);
 
 	// NOTE - The object MUST NOT MOVE between the call to createAWall... and removeWall...
 	// or BAD THINGS will happen.  jba.

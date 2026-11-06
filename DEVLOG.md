@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 规则 4 体检（P0-4）· 修 2：过桥的格子段，远端点先挪到单位站得下的格（`GGC_RA3_BRIDGE_LEGFIT_OLD`）
+- **问题**：规则 4 下 `aitransport` 第 29 行失败：动员兵 c5 从第 1500 帧起停在 (2700, 2030)，过不了 7 号桥。`GGC_RA3_PATHDIAM_OLD=1`（将军的寻路宽度）就过。`GGC_NAVMESH_STATS=2`：每次 `findPathOverRA3Bridge` 的格子段都是 "no grid path over the bridge 2839 1727 - 3401 2289"，这座桥被搁 10 秒，别的桥也不行，只好去导航网格的最近点；`GGC_RA3_BRIDGE_NAVROUTE_OFF=1`（整条用格子搜）能过：桥本身走得通（桥面 190 宽）。原因：规则 4 用原版的宽度（`ra3PathfindWidthCells`：动员兵 2 格，偶数，单位在格角上），格子段的远端点（桥端外 2 格的导航网格点）放不下 2 × 2 的脚印，`findPath` 对站不下的终点（`checkDestination`）直接不给路。
+- **改动**：`Pathfinder::nearestStandableRA3`（`AIPathfind.cpp / .h`）：离给定点最近、单位脚印放得下的点（本格，再一圈圈往外，最多 3 格，固定顺序，`checkDestination`）。`NavMeshSystem::findPathOverRA3Bridge`：只在原版宽度生效时（规则 4），格子段的远端先挪到这点，下一段也从这里接。`GGC_RA3_BRIDGE_LEGFIT_OLD=1`：照旧。规则 2 / 3 不走这段（宽度为 0）。
+- **验证**：编译一次过。`aitransport` 规则 4 5/0（c5 第 1350 帧上桥，1650 帧到对岸），`GGC_RA3_BRIDGE_LEGFIT_OLD=1` 照旧 4/1。完整周期 `l4f3` 对 `l4f2`：将军 5 个录像 0 差异、红警 3 录像不变；场景只有 `deploy` 的 CRC 变（同时改了它的场景，见下一条），别的 0。规则 4 的 128 + 128（`l4f3x`）：`aitransport` 过、没有新的失败；`GGC_RA3_BRIDGE_LEGFIT_OLD=1`（`l4f3h`）对修 1 后的 `l4f2x`：CRC 行 127 / 128 相同，只差 `deploy`（场景改了）。
+
 ### 规则 4 体检（P0-4）· 改期望：三处都是我们自己的临时数（不动原版录像来的窗口）
 - `effects.txt` 第 65 行 `k1 condition STUNNED_FLAILING`：场景帧 24 → 22。规则 4 的原生攻击早一帧开火（被扔在空中：规则 2 / 3 场景帧 14–24，规则 4 12–22，飞的长短一样），22 两边都在空中。R5.7 我们自己的检查。
 - `voices.txt` 第 73 行 `rw sound ALL_ACVRiptide_MoveStartWater`（“开局以来听到过”）：160 → 185。规则 4 原生移动先原地转（37 RotateToPath），86 起步时才放起步声（80D950），逻辑帧 89；规则 3 是 80。
