@@ -1784,6 +1784,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (IDA round 14, 14.2.1) FinishAttackOnceStarted: its unit's attack keeps at what the weapon began (Weapon::ra3Finishing)
 	if (ra3Rules && t.getBool("FinishAttackOnceStarted"))
 		s += "  RA3FinishAttackOnceStarted = Yes\n";
+	// (F3-3, IDA round 22 A 22.1.5) Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4, E2 by the schema's
+	// order): 69FED0's attack view test (RA3FsmTable.cpp, attackViewBlocker)
+	if (ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT"))
+		s += "  RA3AttackNeedsLineOfSight = Yes\n";
 	// what it can target (RequiredAntiMask): the air classes as the engine has them, and Red Alert 3's classes
 	// of what is not in the air instead of the engine's AntiGround (Weapon.h, WEAPON_ANTI_RA3_SURFACE)
 	s += antiLines(t);

@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 规则 4 · F3-3：攻击状态机按 IDA 第二十二轮 A 的 6–15 条改（`c3_edit.py`；F3-3b 单独一次）
+- **依据**：`claude_docs/r22_results_A.md` "CHANGE FOR F3-2"，导出 ida_exports_round22/20261105T201149Z_b123456（f3e22.c / tgt22.c / aivt22.c，E1）。脚本在 net0 N1 之前写的：锚点和新代码都先过 N1 的改写（`~/p2tools/land/n1/n1norm.py`，读开关一律 `GGC_LOGIC_ENV`），头注释那一对挪到修 1 的“F3 stand-in (5)”之后。
+- **第 6 条 7F22E0 / 7F2320 = 隐身判断**（7185B0）：目标对我方隐身（100 / 99 / 19 都关，且 17 STEALTHED 或 154 CAN_STEALTH_FROM_PRODUCER 开）才退出；不再用将军的 getAbleToAttackSpecificObject。开关 `GGC_RA3_ATTACK_STEALTHCOND_OLD`。
+- **第 7 条 7FDC60**：目标离记录点移动超过它到本单位距离的 40%（0.16 倍平方）且不是 IMMOBILE，就置状态 157 并转 84；157 只由 1 的清理关掉。记录点（机器 +56/+60，84 的 7EF210 写）我们用机器目标点（替身）。开关 `GGC_RA3_ATTACK_MOVED_OLD`。
+- **第 8 条 601580**：92 瞄准用的武器 = 武器槽里第一个“有目标”的（当前武器，或炮塔有目标物体的），否则当前武器。开关 `GGC_RA3_ATTACK_AIMWEAPON_OLD`。
+- **第 9 条 7F22B0**：区域判断（注册表 52，E0），我们没有区域 → 永远不成立。开关 `GGC_RA3_ATTACK_REGION_OLD`。
+- **第 10 条 4DEBA0**：替换表（GameLogic+104 的 map），我们没有写入者 → FindReplacement 一律失败。开关 `GGC_RA3_ATTACK_REPLACE_OLD`。
+- **第 11 条 墙**：2000 用 6A01A0（将军 isAttackViewBlockedByObstacle 加挡路物 id，沿线格子用将军的 iterateCellsAlongLine）和 7F6760（打掉挡路物比绕路快：血量/伤害 × 每发时间 对比 路径各段平方和/速度²）；10 在挡路物上开一个 81FCC0 子机，AI 目标改成挡路物，清理时还回原目标。武器 Flags 的 ATTACK_NEEDS_LINE_OF_SIGHT（模板 +172 第 4 位，按 schema 顺序 E2；337 个武器里 133 个有）现在由导入器写成 `RA3AttackNeedsLineOfSight`。开关 `GGC_RA3_ATTACK_WALL_OLD`。
+- **第 13 条 AI 目标（AI+1156）**：根状态 10 进入时，非 AI 自己下的命令写目标（相当于 aiDoCommand 清空 + order10 写入）；AI 自己的命令只在记录为空时写（837E90 的替身）；每帧的 weaponSetFire 也只在空时写，并朝 AI 目标开火（墙的攻击靠这个）。开关 `GGC_RA3_ATTACK_VICTIM_OLD`。
+- 第 14 条（7F49C0 总是清 AI 目标和炮塔）F3-1 的 endAttack 已经如此，只加注释；第 15 条（AI 虚表槽）是常量，只加注释；第 5 条 F3-2 已有注释。
+- **替身**（未知的写入者等）：7185B0 的 t+244/+318、t+200、玩家 +44 那段；6FB880；7FDC60 记录点；601580 的“有目标”；注册表 52；4DEBA0 的写入者；69FED0 的 LINE_OF_SIGHT_IGNORES_BUILDINGS / 桥层 / slaver；7F6760 的两组时间；10 的子机（vt+80 未导出，用 81FCC0）；837E90；aiDoCommand 对非 AI 命令的清空（AIUpdate.cpp 未动）；82B930 的盘旋、+226、武器第 6 位、Dir_if268、7EE790 / moveShared；CARPET_BOMBER；725950 物体分支的高度项等。详见 PLAN_NOTES.md。
+- **验证**：编译一次过。完整周期 `l4g1` 对 `l4f7`（crush (b) 之后）：将军 5 个录像 0 差异、红警 3 m2 / m3 0，规则 2 / 3 各 128 CRC 逐行相同；规则 4 的组只有 `carrier`（a、b）CRC 变，期望没变差。F3 自己的一组（`f3ee`）：期望只 `attack_flee_fo` 1/4 → 2/3（更好），13 个 CRC 变（attack_flee 系列：第 7 条）。规则 4 的 128 + 128（`l4g1x`）：**`finishattack` 过了**（F3-2 留下的已知空缺），没有新的失败，规则 4 过 124 / 128；22 个 CRC 变。强检查：九个开关全开（`l4g1h`）对 `l4f7x` CRC 256 个逐行相同，F3 那组 49 个逐行相同、期望相同。
+
 ### 规则 4 体检（P0-4）· crushdeath 按用户的选择 (b)：期望接受两种压扁样子之一（场景工具加 `condition A|B`）
 - **问题**：规则 4 下 `crushdeath` 第 27 行（`c1 condition FRONTCRUSHED`）失败。`GGC_CRUSH_LOG` 诊断：是刀口上的事——规则 4 的坦克正好在第 45 帧停在动员兵中心上（dot +0.004，不算“过了”），下一步（15 帧/秒一步 5）最近的是后点，压了后半截，只有 BACKCRUSHED；规则 3 的坦克横向偏 1.7，中心先算过了，整个压（两种样子都有）。我们的压扁判定照的是第十一轮 11.11 读的 6E99D0（取现在最近的点），规则没错。这一行是我们 R5.11 (3) 的期望，不是原版录像。用户 11-06 选 (b)。
 - **改动**（`~/p2tools/p05/crush_optb_edit.py`）：`RA3Game.cpp`（场景工具）：`expect <单位> condition A|B` 有其中任一就过，`nocondition A|B` 一个都没有才过；单个名字照旧。`crushdeath.txt` 第 27 行 → `condition FRONTCRUSHED|BACKCRUSHED`（行尾注释，行数不变）。不改逻辑，没有开关。

@@ -493,6 +493,9 @@ public:
 	Int getRA3PreAttackPer() const { return m_ra3PreAttackPer; }
 	/// OpenCNC (IDA round 14, 14.2.1): FinishAttackOnceStarted (Weapon::ra3Finishing)
 	Bool isRA3FinishAttackOnceStarted() const { return m_ra3FinishAttack; }
+	/// OpenCNC (F3-3, IDA round 22 A 22.1.5): Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4): the attack
+	/// view test of Red Alert 3's attack states (RA3FsmTable.cpp, 69FED0)
+	Bool isRA3AttackNeedsLineOfSight() const { return m_ra3NeedsLineOfSight; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
 	static Bool ra3Round14On();
 	Int getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest = FALSE) const;
@@ -683,6 +686,7 @@ private:
 	Bool m_ra3TimesGiven = FALSE;
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
+	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
 	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,

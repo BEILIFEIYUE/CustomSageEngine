@@ -87,7 +87,17 @@
 // (GGC_RA3_ATTACK_FINISHONCE_OLD=1: clear for every weapon, as F3-1).
 // F3 stand-in (5) (2026-11-06, P0-4 rules-4 health check, stances.txt): 1's enter fails for a human player's unit that
 // auto-acquired its target and may not chase (Generals' rule, while the stance roots are not native: attackMayNotChase);
-// GGC_RA3_ATTACK_HOLD_OLD=1: it goes after it, as before.
+// GGC_RA3_ATTACK_HOLD_OLD=1: it goes after it, as before. F3-3 (IDA round 22 A "CHANGE FOR F3-2" 6-15;
+// f3e22.c / tgt22.c / aivt22.c, E1): 7F22E0 and 7F2320 are "the target is hidden from us" (7185B0;
+// GGC_RA3_ATTACK_STEALTHCOND_OLD=1: Generals' test, as F3-1); 7FDD10's 7FDC60 sets status 157 when the target has moved
+// away from the recorded point by more than 40 % of its distance (GGC_RA3_ATTACK_MOVED_OLD=1: 157 tested and taken
+// off); 92's weapon is 601580's (GGC_RA3_ATTACK_AIMWEAPON_OLD=1: the current one); 7F22B0 is a region test, never in
+// ours (GGC_RA3_ATTACK_REGION_OLD=1: isAbleToAttack); 8202C0's replacement is 4DEBA0's map, empty in ours
+// (GGC_RA3_ATTACK_REPLACE_OLD=1: the AI's victim); 2000 / 10 find the blocker of the view and attack it when that is
+// quicker than the walk (6A01A0 / 7F6760, 81FB00 / 81FC20; GGC_RA3_ATTACK_WALL_OLD=1: no wall); the AI's target
+// (AI+1156) is the command's (order10, an order not from the AI) or written only when it has none (837E90's own), and
+// the roots fire at it (GGC_RA3_ATTACK_VICTIM_OLD=1: their goal each frame). Change 14 (7F49C0 clears the AI's target
+// and the turrets always) was so already (endAttack); 15 (the AI's virtual slots) constants. All the switches =1: F3-2
 //
 // F6 (IDA round 20 C 20.7, fsurvey.c, E1): entering and leaving native in mode 7 (and 3: the same rows): 15 EnterGoal
 // (child 802190: 1 MoveToGoal -> 2000 CanEnter), 38 ExitGoal (child 802370: 1 MoveToGoal), 28 MoveToAndEvacuate (child
@@ -507,6 +517,65 @@ Bool attackFireMoveOff()
 {
 	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF")[0] == '1';
 	return off;
+}
+
+/// (rules 4, F3-3; IDA round 22 A change 6, E1) GGC_RA3_ATTACK_STEALTHCOND_OLD=1: 7F22E0 / 7F2320 are Generals' test
+/// for an attack going on (getAbleToAttackSpecificObject: not possible), as F3-1, instead of 7185B0's "hidden from us"
+Bool attackStealthCondOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_STEALTHCOND_OLD")
+		&& GGC_LOGIC_ENV("GGC_RA3_ATTACK_STEALTHCOND_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3; IDA round 22 A change 7, E1) GGC_RA3_ATTACK_MOVED_OLD=1: 7FDD10's second half is status 157
+/// tested and taken off (F3-1) instead of 7FDC60, which sets 157 when the target has moved away from the recorded point
+Bool attackMovedOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_MOVED_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_MOVED_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3; IDA round 22 A change 8, E1) GGC_RA3_ATTACK_AIMWEAPON_OLD=1: 92's weapon (601580) is the current one
+/// (F3-1's stand-in 2) instead of the first of the weapon set's with a target
+Bool attackAimWeaponOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_AIMWEAPON_OLD")
+		&& GGC_LOGIC_ENV("GGC_RA3_ATTACK_AIMWEAPON_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3; IDA round 22 A change 9, E1) GGC_RA3_ATTACK_REGION_OLD=1: 7F22B0 is "not able to attack" (F3-1)
+/// instead of the region test (never in ours)
+Bool attackRegionOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_REGION_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_REGION_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3; IDA round 22 A change 10, E1) GGC_RA3_ATTACK_REPLACE_OLD=1: 8202C0's replacement is the AI's
+/// current victim (F3-1) instead of 4DEBA0's map (empty in ours: no replacement)
+Bool attackReplaceOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_REPLACE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_REPLACE_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3; IDA round 22 A change 11, E1) GGC_RA3_ATTACK_WALL_OLD=1: 2000 finds no wall and 10 fails at once
+/// (F3-1's stand-in 1) instead of 6A01A0 / 7F6760 and the attack on the blocker
+Bool attackWallOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_WALL_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_WALL_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3; IDA round 22 A changes 13 / 22.2, E1) GGC_RA3_ATTACK_VICTIM_OLD=1: the roots give the AI's target
+/// (AI+1156) their goal each frame and fire at the goal (F3-1) instead of the command's write and 837E90's (only with
+/// no target), firing at the AI's target
+Bool attackVictimOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_VICTIM_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_VICTIM_OLD")[0] == '1';
+	return old;
 }
 
 /// (rules 4, F2 part 3) GGC_RA3_ROTATE_PATH_OLD=1: 37 succeeds at once (the old mover's turn at its start,
@@ -1376,27 +1445,57 @@ Bool attackTargetGone( State *state, Int arg )
 	return target == nullptr || target->isEffectivelyDead() || target->isDestroyed();
 }
 
+/// 7185B0 with its third argument 1 (IDA round 22 A 22.1.2, f3e22.c E1): the target is hidden from the player p
+/// (6DD460: the owner's, owner+0x418): not when its +244's +318 bit 0 is set (not known: not ours); statuses 100
+/// INVISIBLE_DETECTED, 99 INVISIBLE_DETECTED_BY_FRIEND and 19 DETECTED off; 17 STEALTHED or 154
+/// CAN_STEALTH_FROM_PRODUCER on, or its +200 0x800 / 0x1000 (6FDA40: not known, not ours); and not when p's +44 is 1
+/// and 7183F0 (a time from the target template's +356: not known, not ours). Ours: RA3WeaponStatuses::isOn (Red Alert
+/// 3's statuses, and the engine's of the same name: STEALTHED, DETECTED)
+Bool hiddenFromUs( const Object *target )
+{
+	static const Int invisibleDetected = ra3Status( "INVISIBLE_DETECTED" );
+	static const Int detectedByFriend = ra3Status( "INVISIBLE_DETECTED_BY_FRIEND" );
+	static const Int detected = ra3Status( "DETECTED" );
+	static const Int stealthed = ra3Status( "STEALTHED" );
+	static const Int fromProducer = ra3Status( "CAN_STEALTH_FROM_PRODUCER" );
+	const Int seen[] = { invisibleDetected, detectedByFriend, detected };
+	for ( Int i = 0; i < 3; ++i )
+		if ( seen[i] >= 0 && RA3WeaponStatuses::isOn( target, seen[i] ) )
+			return false;
+	return ( stealthed >= 0 && RA3WeaponStatuses::isOn( target, stealthed ) )
+		|| ( fromProducer >= 0 && RA3WeaponStatuses::isOn( target, fromProducer ) );
+}
+
 /// 7F22E0 (E1: 7185B0(target, the owner's player, 1) && !6FB880(target, owner)): the owner may not attack the goal
-/// object. Ours: Generals' test for an attack going on (ATTACK_CONTINUED_TARGET) says not possible. E0 for the match
+/// object. F3-3 (IDA round 22 A 22.1.2 / change 6, f3e22.c E1): it is a stealth test, the target hidden from us
+/// (hiddenFromUs) and we not attached to it (6FB880: the owner's KindOf 275 ATTACH_ATTACK and its id in the target's
+/// +1208 list; neither is ours: never); no weapon, anti-mask, relationship or garrison test (a Hammer against an
+/// aircraft does not end here). GGC_RA3_ATTACK_STEALTHCOND_OLD=1: Generals' test for an attack going on
+/// (ATTACK_CONTINUED_TARGET) says not possible (F3-1)
 Bool attackNotAllowed( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Object *target = goalOf( state );
 	if ( target == nullptr )
 		return false;
+	if ( !attackStealthCondOld() )
+		return hiddenFromUs( target );
 	const AIUpdateInterface *ai = obj->getAI();
 	return obj->getAbleToAttackSpecificObject( ATTACK_CONTINUED_TARGET, target, ai ? ai->getLastCommandSource() : CMD_FROM_AI )
 		== ATTACKRESULT_NOT_POSSIBLE;
 }
 
 /// 7F2320 (E1): the force attack's: only another player's object (Obj_fieldPointer418X, the player, differs), with
-/// 7F22E0's 7185B0. Ours: Generals' forced test (ATTACK_CONTINUED_TARGET_FORCED) says not possible
+/// 7F22E0's 7185B0 (round 20 atk20.c E1: 7185B0(target, the owner's player, 1); no 6FB880). F3-3: hiddenFromUs.
+/// GGC_RA3_ATTACK_STEALTHCOND_OLD=1: Generals' forced test (ATTACK_CONTINUED_TARGET_FORCED) says not possible (F3-1)
 Bool forceAttackNotAllowed( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Object *target = goalOf( state );
 	if ( target == nullptr || target->getControllingPlayer() == obj->getControllingPlayer() )
 		return false;
+	if ( !attackStealthCondOld() )
+		return hiddenFromUs( target );
 	const AIUpdateInterface *ai = obj->getAI();
 	return obj->getAbleToAttackSpecificObject( ATTACK_CONTINUED_TARGET_FORCED, target,
 		ai ? ai->getLastCommandSource() : CMD_FROM_AI ) == ATTACKRESULT_NOT_POSSIBLE;
@@ -1443,9 +1542,17 @@ Bool attackPositionOutOfRange( State *state, Int arg )
 	return !( weapon != nullptr && weapon->isWithinAttackRange( obj, state->getMachineGoalPosition() ) );
 }
 
-/// 7F22B0 (8233C0's 92 -> 9999; round 11 E2, its code not exported): as 7F22E0 for a point: the owner able to attack at
-/// all (Object::isAbleToAttack). E0
-Bool attackPositionNotAllowed( State *state, Int arg ) { return !state->getMachineOwner()->isAbleToAttack(); }
+/// 7F22B0 (8233C0's 92 -> 9999; IDA round 22 A 22.1.1 / change 9, f3e22.c E1 for its structure, E0 for what the
+/// regions are): owner && 7D1670(owner, the machine's point, 0, 1): with registry 52 (CD8D08) on, the owner's body
+/// (+828, vt+208) region id (not 999999) differs from the point's (its grid cell's flag 0x20000 -> 7C3880's tree of
+/// registry 52, else 0); the same veto is in Gate_or3 83AEE0. Ours has no such regions (F3-3 stand-in: registry 52
+/// off): never. GGC_RA3_ATTACK_REGION_OLD=1: the owner not able to attack at all (Object::isAbleToAttack, F3-1)
+Bool attackPositionNotAllowed( State *state, Int arg )
+{
+	if ( !attackRegionOld() )
+		return false;
+	return !state->getMachineOwner()->isAbleToAttack();
+}
 
 /// 81FCC0's 91 (C5A720)
 const SageFsm::CondDef ATTACK_AIM_CONDS[] =
@@ -1538,14 +1645,27 @@ Bool bodyAimed( const Object *obj, const Coord3D *at )
 /// object, attacking or not; who gives root 10 its AI target: round 21 open, ours this, the child machine's goal), with
 /// Generals' weapon code: the AI's target and the current weapon's turret (setAttackTarget), which aims and fires by
 /// itself; else, the body aimed and in range (unless busy), the current weapon fires when it is ready (after its
-/// aiming, S3-2's ra3WantsPreFire). Status 27 is read by nobody (round 21 A item 3). GGC_RA3_ATTACK_FIRE_OFF=1: never
+/// aiming, S3-2's ra3WantsPreFire). Status 27 is read by nobody (round 21 A item 3). GGC_RA3_ATTACK_FIRE_OFF=1: never.
+/// F3-3 (IDA round 22 A 22.2.1 / change 13, tgt22.c E1): AIUpdate's update (7D9F10) runs the AI target record's own
+/// upkeep 837E90 on AI+1156 each frame, which looks for a target only when it has none (7FE520). Ours: the AI's target
+/// written only when it has none (the root's goal: the stand-in for 837E90's choice), the turret kept on it, the firing
+/// at it. GGC_RA3_ATTACK_VICTIM_OLD=1: the AI's target the goal each frame and the firing at the goal (F3-1)
 void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force )
 {
 	AIUpdateInterface *ai = obj->getAI();
 	if ( ai == nullptr || ( victim == nullptr && pos == nullptr ) || attackFireOff() )
 		return;
-	if ( victim )
+	if ( victim && attackVictimOld() )
 		setAttackTarget( obj, victim, force );
+	else if ( victim )
+	{
+		if ( ai->getCurrentVictim() == nullptr )
+			ai->setCurrentVictim( victim );
+		victim = ai->getCurrentVictim();
+		if ( victim == nullptr )
+			return;
+		setAttackTarget( obj, victim, force );
+	}
 	Weapon *weapon = obj->getCurrentWeapon();
 	if ( weapon == nullptr )
 		return;
@@ -1575,20 +1695,51 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 		obj->fireCurrentWeapon( pos );
 }
 
+/// 601580 with its argument 1 (92's virtual +0x44, which 7F4650 calls with 1; IDA round 22 A 22.1.7 / change 8,
+/// f3e22.c E1): the first weapon of the weapon set's slots (Object+892, +36..+40, each slot's vt+36) that has a target
+/// (its +92 not -1: an object or a point), else the current weapon (Id_or892(owner, -1)); with 0, the current one.
+/// Ours: the slots in their order; a weapon has a target when it is the current one (the root gives it its point:
+/// weaponSetFire) or its turret has an object (getTurretTargetObject). *tur: its turret.
+/// GGC_RA3_ATTACK_AIMWEAPON_OLD=1: the current weapon (F3-1's stand-in 2)
+const Weapon *aimWeapon( Object *obj, WhichTurretType *tur )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	const Weapon *current = obj->getCurrentWeapon();
+	*tur = ai && current ? ai->getWhichTurretForCurWeapon() : TURRET_INVALID;
+	if ( attackAimWeaponOld() || ai == nullptr )
+		return current;
+	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		if ( weapon == nullptr )
+			continue;
+		const WhichTurretType t = ai->getWhichTurretForWeaponSlot( (WeaponSlotType)i, nullptr );
+		if ( weapon == current || ( t != TURRET_INVALID && ai->getTurretTargetObject( t, FALSE ) != nullptr ) )
+		{
+			*tur = t;
+			return weapon;
+		}
+	}
+	return current;
+}
+
 /// 7F4650 (atk20.c, E1): does the body still turn to aim at `at` (true), with the angle d it has left (*turnBy) and the
 /// tolerance (*tolerance). The weapon's turret takes the aim when it can (6F7D10's turret, its virtual +8 with the
 /// point): the body not; a locomotor goal that is an angle (AI+548 == 3) goes (vt+624). Else the tolerance is the
 /// weapon template's +28 (ours: AimDelta), at least 0.035, and d the angle to the point from the facing (Vec_angleFrom;
 /// less the template's +32 when above 0: not ours). Ours: a turret takes it when it turns (getTurretTurnRate);
-/// 6D93A0 (the AI's test before the turret's) not known
-Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy )
+/// 6D93A0 (the AI's test before the turret's) not known. F3-3: in 92 (position) the weapon and its turret are 601580's
+/// (aimWeapon)
+Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bool position = FALSE )
 {
 	Object *obj = state->getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
-	const Weapon *weapon = obj->getCurrentWeapon();
+	WhichTurretType tur = TURRET_INVALID;
+	const Weapon *weapon = position ? aimWeapon( obj, &tur ) : obj->getCurrentWeapon();
 	if ( weapon && ai )
 	{
-		const WhichTurretType tur = ai->getWhichTurretForCurWeapon();
+		if ( !position )
+			tur = ai->getWhichTurretForCurWeapon();
 		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f )
 		{
 			if ( ai->isLocomotorGoalAngle() )
@@ -1618,18 +1769,33 @@ void aimStep( Object *obj, Real tolerance, Real turnBy )
 		ai->setLocomotorGoalOrientation( obj->getOrientation() + turnBy );
 }
 
-/// 7FDD10 with the argument 157 (8036B0's 37 and 86 -> 84; round 11 E2, its code not exported): the object's status 157
-/// (RESET_GOAL_POSITION); ours takes it off as it tests it, as 7FDEB0 its 201 (nobody sets 157 for a ground unit in
-/// ours: 20.6.4). E0
-/// IDA round 21 A item 9 (E1): 7FDD10 first says no when the goal object is nearer than the weapon's minimum range less
-/// 5 (6FEA10; F3-2, round 22 A 22.1.8, E1: round 21 A had "within the range less 5"): the goal point stays while the
-/// target is too near (157 left as it is). Nothing in ours sets 157 for a unit that attacks (only the miners' 2010), so
-/// this is not reached yet
+/// 7FDD10 with the argument 157 (8036B0's 37 and 86 -> 84): IDA round 21 A item 9 (E1): it first says no when the goal
+/// object is nearer than the weapon's minimum range less 5 (6FEA10; F3-2, round 22 A 22.1.8, E1): the goal point stays
+/// while the target is too near. F3-3 (IDA round 22 A 22.1.3 / change 7, f3e22.c E1): then 7FDC60(state, 157): no goal
+/// object, or one that is IMMOBILE (KindOf 4), -> no; the target's 2D distance from the machine's recorded point
+/// (+56 / +60: written by 84's 7EF210, round 21 A; ours the machine's goal point, which 1's enter and 84 set) squared
+/// at most 0.16 times its squared distance from the owner (40 %) -> no; else status 157 (RESET_GOAL_POSITION) on and
+/// yes (-> 84). 157 is only set here; 1's cleanup (803920 / 7F6D30) takes it off. GGC_RA3_ATTACK_MOVED_OLD=1: status
+/// 157 tested and taken off (F3-1: nothing in ours sets it for a unit that attacks, only the miners' 2010)
 Bool resetGoalTaken( State *state, Int arg )
 {
 	Object *obj = state->getMachineOwner();
-	if ( insideMinimumRange( obj->getCurrentWeapon(), obj, goalOf( state ) ) )
+	const Object *target = goalOf( state );
+	if ( insideMinimumRange( obj->getCurrentWeapon(), obj, target ) )
 		return false;
+	if ( !attackMovedOld() )
+	{
+		if ( target == nullptr || target->isKindOf( KINDOF_IMMOBILE ) )
+			return false;
+		const Coord3D *t = target->getPosition();
+		const Coord3D *at = state->getMachineGoalPosition();
+		const Coord3D *o = obj->getPosition();
+		const Real mx = t->x - at->x, ox = t->x - o->x, my = t->y - at->y, oy = t->y - o->y;
+		if ( mx * mx + my * my <= ox * ox * 0.16f + oy * oy * 0.16f )
+			return false;
+		RA3WeaponStatuses::set( obj, "RESET_GOAL_POSITION", TRUE );
+		return true;
+	}
 	static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
 	if ( resetGoal < 0 || !RA3WeaponStatuses::isOn( obj, resetGoal ) )
 		return false;
@@ -1703,29 +1869,227 @@ private:
 };
 RA3CreateAttackPathState::~RA3CreateAttackPathState() { }
 
+/// the cell test of 69FED0's walk (Cell_findChain's, with the context 688370 builds: not exported; ours Generals'
+/// attackBlockedByObstacleCallback, keeping the blocker's id): a structure's cell (CELL_OBSTACLE) that is not the
+/// owner's, the target's, the target's cell's, the owner's container's, nor see-through; the first cells skipped (3
+/// when the owner is not on the ground). Generals' slaver tests are not ours
+struct WallLine
+{
+	const Object *obj;
+	const Object *victim;
+	const PathfindCell *victimCell;
+	ObjectID container;
+	Int skip;
+	ObjectID blocker;
+};
+Int wallCellBlocks( Pathfinder *pathfinder, PathfindCell *from, PathfindCell *to, Int toX, Int toY, void *userData )
+{
+	WallLine *d = (WallLine *)userData;
+	if ( d->skip > 0 )
+	{
+		--d->skip;
+		return 0;
+	}
+	if ( to == nullptr || to->getType() != PathfindCell::CELL_OBSTACLE )
+		return 0;
+	if ( to->isObstaclePresent( d->obj->getID() ) || ( d->victim && to->isObstaclePresent( d->victim->getID() ) ) )
+		return 0;
+	if ( d->container != INVALID_ID && to->isObstaclePresent( d->container ) )
+		return 0;
+	if ( to->isObstacleTransparent() )
+		return 0;
+	if ( d->victimCell && to->isObstaclePresent( d->victimCell->getObstacleID() ) )
+		return 0;
+	d->blocker = to->getObstacleID();
+	return 1;
+}
+
+/// 6A01A0 -> 69FED0 (IDA round 22 A 22.1.5 / change 11, f3e22.c E1): Generals'
+/// Pathfinder::isAttackViewBlockedByObstacle with the blocker's id (*blocker; none: the terrain, or nothing). No when
+/// the pathfinder's map is not ready (ours: no cells, nothing found) or the AI data's +207 (Generals'
+/// m_attackUsesLineOfSight) is off. With a weapon (the current one): no unless its template's flag bit 4 (+172, Flags:
+/// WeaponFlagsType's ATTACK_NEEDS_LINE_OF_SIGHT by the schema's order, E2; 133 of the 337 weapons; imported since F3-3:
+/// isRA3AttackNeedsLineOfSight); the terrain in the way (719D10 / 6FECA0: ours
+/// Weapon::isClearGoalFiringLineOfSightTerrain) -> yes, no blocker; a target that is AIRBORNE_TARGET (status 7) -> no.
+/// The owner's KindOf 250 LINE_OF_SIGHT_IGNORES_BUILDINGS -> no, and two layers with a bridge (2..15) on either side
+/// whose ends Point_classify alike -> yes: neither ours. A line of no length -> no. Else 69F260: the cells along the
+/// line (ours Pathfinder::iterateCellsAlongLine) on the target's layer (the owner's when that is the ground and the
+/// owner is not), the two ends in order (5BA910, 820830 / 81FB00 pass 1: the lower x, then y, first), with
+/// wallCellBlocks
+Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker )
+{
+	*blocker = INVALID_ID;
+	Pathfinder *pathfinder = TheAI ? TheAI->pathfinder() : nullptr;
+	if ( pathfinder == nullptr || !TheAI->getAiData()->m_attackUsesLineOfSight )
+		return false;
+	if ( const Weapon *weapon = obj->getCurrentWeapon() )
+	{
+		if ( !weapon->getTemplate()->isRA3AttackNeedsLineOfSight() )
+			return false;
+		const Bool clear = target ? weapon->isClearGoalFiringLineOfSightTerrain( obj, from, target )
+			: weapon->isClearGoalFiringLineOfSightTerrain( obj, from, to );
+		if ( !clear )
+			return true;
+		if ( target && target->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) )
+			return false;
+	}
+	const Real dx = from.x - to.x, dy = from.y - to.y;
+	if ( dx * dx + dy * dy < 0.0001f )
+		return false;
+	WallLine line;
+	line.obj = obj;
+	line.victim = target;
+	PathfindLayerEnum layer = target ? target->getLayer() : LAYER_GROUND;
+	line.victimCell = pathfinder->getCell( layer, &to );
+	const Object *container = obj->getContainedBy();
+	line.container = container ? container->getID() : INVALID_ID;
+	line.skip = 0;
+	line.blocker = INVALID_ID;
+	if ( obj->getLayer() != LAYER_GROUND )
+	{
+		line.skip = 3;
+		if ( layer == LAYER_GROUND )
+			layer = obj->getLayer();
+	}
+	const Bool fromFirst = to.x > from.x || ( from.x == to.x && to.y > from.y );
+	const Int found = pathfinder->ra3CellsAlongLine( fromFirst ? from : to, fromFirst ? to : from, layer, &wallCellBlocks,
+		&line );
+	*blocker = line.blocker;
+	return found != 0;
+}
+
+/// 7F6760 (IDA round 22 A 22.1.5 / change 11, f3e22.c E1): killing the blocker is quicker than the walk. No blocker, a
+/// dead one, or no weapon (the current one): no. The shots: its health (+828 vt+60) over the weapon's damage to it
+/// (714250, its nuggets against its armour: ours Weapon::estimateWeaponDamage); the time: the shots times the weapon's
+/// two mean times ((min + max + 1) >> 1 each, frames, of its +236 and +240 pairs: which two is not known; ours its
+/// DelayBetweenShots and its FiringDuration); the walk: the sum of the AI's path's (AI+336) legs, each squared, over
+/// the locomotor's speed (743C70; 1 with none) squared. Yes when the path has no leg, or the walk is above the time. No
+/// enemy, wall or anti-mask test
+Bool killBlockerQuicker( Object *obj, Object *blocker )
+{
+	if ( blocker == nullptr || blocker->isEffectivelyDead() )
+		return false;
+	Weapon *weapon = obj->getCurrentWeapon();
+	AIUpdateInterface *ai = obj->getAI();
+	if ( weapon == nullptr || ai == nullptr )
+		return false;
+	const BodyModuleInterface *body = blocker->getBodyModule();
+	const Real shots = ( body ? body->getHealth() : 0.0f ) / weapon->estimateWeaponDamage( obj, blocker );
+	const WeaponTemplate *tmpl = weapon->getTemplate();
+	const Int frames = (Int)( tmpl->getAverageDelayBetweenShots() + 0.5f ) + (Int)tmpl->getRA3FiringDuration();
+	const Real time = (Real)frames * shots;
+	Path *path = ai->getPath();
+	const PathNode *node = path ? path->getFirstNode() : nullptr;
+	if ( node == nullptr || node->getNext() == nullptr )
+		return true;
+	Real walk = 0.0f;
+	for ( ; node->getNext() != nullptr; node = node->getNext() )
+	{
+		const Coord3D *a = node->getPosition();
+		const Coord3D *b = node->getNext()->getPosition();
+		walk += ( b->x - a->x ) * ( b->x - a->x ) + ( b->y - a->y ) * ( b->y - a->y ) + ( b->z - a->z ) * ( b->z - a->z );
+	}
+	Real speed = 1.0f;
+	if ( const Locomotor *loco = ai->getCurLocomotor() )
+	{
+		const BodyModuleInterface *own = obj->getBodyModule();
+		speed = loco->getMaxSpeedForCondition( own ? own->getDamageState() : BODY_PRISTINE );
+	}
+	return walk / ( speed * speed ) > time;
+}
+
+extern const SageFsm::MachineDef ATTACK_OBJECT_MACHINE;
+
 /// 2000 UnitAIIsBlockedByWall (C518E0) and 10 UnitAIAttackBlockingObjectState (C57710) of 8036B0 (round 11 E2, round 21
 /// state_defs_r21.tsv E1: 85 -> 2000; 2000 blocked -> 10, else 37; 10 -> 83 either way). IDA round 21 A item 8 (E1):
 /// 2000's enter 820830: no goal, or dead, or no blocker on the line to it (Span_callM1, 6A01A0) -> 37; a blocker that
 /// 7F6760 takes -> 10. 10's enter 81FB00: an attack machine (vt+80) on the blocker, the AI's and turrets' target the
-/// blocker (717480); its cleanup 81FC20 gives the old goal back. 6A01A0 and 7F6760 are not exported (F3 stand-in 1):
-/// ours finds no wall (2000 -> 37); 10 is never reached (ours fails at once -> 83)
+/// blocker (717480); its cleanup 81FC20 gives the old goal back. F3-3 (IDA round 22 A 22.1.5 / change 11, E1): 2000
+/// with attackViewBlocker (6A01A0, from the owner to the goal object) and killBlockerQuicker (7F6760). 10 (81FB00,
+/// round 21 A E1): the goal's id kept; the child (vt+80: not exported; ours 81FCC0 AttackObjectStateMachine, as the
+/// root's) on the blocker 6A01A0 finds again, with its relationship (ours, as 7F4930's); while that lives the AI's and
+/// turrets' target it (717480); the machine's +125 0 and 727690: not ours. Update 7F49B0: the child's. Cleanup 81FC20:
+/// +125 1, the AI's and turrets' target the old goal (717480), the child goes. The firing is the root's, at the AI's
+/// target (weaponSetFire, change 13). GGC_RA3_ATTACK_WALL_OLD=1: 2000 finds no wall, 10 fails at once (F3-1's stand-in)
 class RA3WallGapState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3WallGapState, "RA3WallGapState" )
 public:
-	RA3WallGapState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return STATE_FAILURE; }
-	virtual StateReturnType update() override { return STATE_FAILURE; }
-	virtual void onExit( StateExitType status ) override { }
+	RA3WallGapState( StateMachine *machine, const SageFsm::StateDef &def )
+		: SageState( machine, def ), m_oldGoal( INVALID_ID ) { }
+	virtual StateReturnType onEnter() override
+	{
+		if ( attackWallOld() )
+			return STATE_FAILURE;
+		Object *obj = getMachineOwner();
+		Object *goal = goalOf( this );
+		if ( !attacksBlocker() )
+		{
+			ObjectID blocker = INVALID_ID;
+			if ( goal == nullptr || goal->isEffectivelyDead()
+				|| !attackViewBlocker( obj, *obj->getPosition(), goal, *goal->getPosition(), &blocker ) )
+				return STATE_FAILURE;
+			return killBlockerQuicker( obj, TheGameLogic->findObjectByID( blocker ) ) ? STATE_SUCCESS : STATE_FAILURE;
+		}
+		m_oldGoal = goal ? goal->getID() : INVALID_ID;
+		return enterChild();
+	}
+	virtual StateReturnType update() override
+	{
+		if ( attackWallOld() || !attacksBlocker() )
+			return STATE_FAILURE;
+		return updateChild();
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( attackWallOld() || !attacksBlocker() )
+			return;
+		setAttackTarget( getMachineOwner(), TheGameLogic->findObjectByID( m_oldGoal ), FALSE );
+		releaseChild();
+	}
+	virtual const SageFsm::MachineDef *childDef() override
+	{
+		return attacksBlocker() && !attackWallOld() ? &ATTACK_OBJECT_MACHINE : nullptr;
+	}
 protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		Object *obj = getMachineOwner();
+		Object *goal = goalOf( this );
+		ObjectID id = INVALID_ID;
+		Object *blocker = goal && attackViewBlocker( obj, *obj->getPosition(), goal, *goal->getPosition(), &id )
+			? TheGameLogic->findObjectByID( id ) : nullptr;
+		if ( blocker && !blocker->isEffectivelyDead() )
+		{
+			setAttackTarget( obj, blocker, FALSE );
+			child->setRelationship( (Int)obj->getRelationship( blocker ) );
+		}
+		child->setGoalType( 1 );
+		child->setGoalObject( blocker );
+		if ( blocker )
+			child->setGoalPoint( blocker->getPosition(), FLT_MAX );
+	}
 	virtual void crc( Xfer *xfer ) override { }
+	/** Xfer Method
+		* Version Info
+		* 1: Initial version (nothing)
+		* 2: (F3-3) SageState's (10's child), then the old goal's id
+		*/
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
+		if ( version >= 2 )
+		{
+			SageState::xfer( xfer );
+			xfer->xferObjectID( &m_oldGoal );
+		}
 	}
 	virtual void loadPostProcess() override { }
+private:
+	Bool attacksBlocker() const { return getDef().id == 10; }
+	ObjectID m_oldGoal;		///< 81FB00's +44: the goal object's id as 10 began
 };
 RA3WallGapState::~RA3WallGapState() { }
 
@@ -1813,7 +2177,7 @@ const SageFsm::MachineDef MOVE_TO_ATTACK_POSITION_MACHINE =
 /// 91 UnitAIAimFireAtObjectState (C54758) / 92 UnitAIAimFireAtPositionState (C50D28): enter 7EE570, update 8018A0,
 /// cleanup 7EE5B0 (atk20.c E1; 92's: the same functions, IDA round 15 b2 state_callbacks.tsv, OffensiveStructure's
 /// root 9; IDA round 21 A item 15, E1: C50D28's +0x10 / +0x14 / +0x1C are 91's, its +0x50 7F4630 the machine's point;
-/// its +0x44 weapon getter 601580 ours, the current weapon: F3 stand-in 2). Its update
+/// its +0x44 weapon getter 601580: aimWeapon since F3-3, IDA round 22 A change 8). Its update
 /// never ends it (only its conditions do): 7F4650 says the body still turns -> status 27 (IS_AIMING_WEAPON; ours the
 /// engine's bit, which Red Alert 3's status of that name reads) on and 7F4780's turn; else 27 off and the locomotor's
 /// goal none (vt+624; the template's +204 0x400, a horde's: not ours). The enter keeps the AI's locomotor set and takes
@@ -1823,7 +2187,8 @@ const SageFsm::MachineDef MOVE_TO_ATTACK_POSITION_MACHINE =
 /// A item 1: the weapon set's, weaponSetFire from the roots; status 27 read by nobody, item 3). 8203C0's 91
 /// (UnitAIAimForceFireAtObjectState) enters by 7EE650 (round 21 A item 2, E1): status 142 (FORCE_ATTACKING) on and,
 /// unless the AI's command is its own (vt+648 == 2), the AI's target the goal (717480). GGC_RA3_ATTACK_AIMPOS_OFF=1: 92
-/// only waits
+/// only waits. IDA round 22 A change 15 (aivt22.c E1, capstone E2): vt+624 (slot 156, 6D9420) is AI+548 = 0 (ours
+/// setLocomotorGoalNone); vt+592 (148: 82B930's and 1's "circling") false for all but JetAIUpdate (F10): ours false
 class RA3AimFireState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AimFireState, "RA3AimFireState" )
@@ -1853,7 +2218,7 @@ public:
 		if ( at == nullptr )
 			return STATE_CONTINUE;
 		Real tolerance = 0.0f, turnBy = 0.0f;
-		const Bool turning = aimTurn( this, at, &tolerance, &turnBy );
+		const Bool turning = aimTurn( this, at, &tolerance, &turnBy, position );
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ), turning );
 		if ( turning )
 			aimStep( obj, tolerance, turnBy );
@@ -1986,7 +2351,9 @@ RA3MoveToAttackState::~RA3MoveToAttackState() { }
 /// AI's target (717480), success. Ours: the AI's current target when Generals' transferAttack has moved it to another
 /// live object (the replacement registry 4DEBA0, keyed by the old target's id, is not ours: E0). IDA round 21 A item 17
 /// (E1): a target that just died has no replacement: failure; ours too (the roots keep the AI's target = their child's
-/// goal each frame, so only Generals' transferAttack moves it)
+/// goal each frame, so only Generals' transferAttack moves it). F3-3 (IDA round 22 A 22.1.4 / change 10, f3e22.c E1):
+/// 4DEBA0 is a std::map lookup at GameLogic+104 (the old id -> the new; 0 -> 0), read only by 8202C0; who writes it
+/// is not in the export (E0). Ours has no such map: failure. GGC_RA3_ATTACK_REPLACE_OLD=1: the AI's victim (F3-1)
 class RA3FindReplacementState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3FindReplacementState, "RA3FindReplacementState" )
@@ -1995,6 +2362,8 @@ public:
 	virtual StateReturnType onEnter() override
 	{
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( !attackReplaceOld() )
+			return STATE_FAILURE;
 		Object *next = ai ? ai->getCurrentVictim() : nullptr;
 		if ( next == nullptr || next == getMachineGoalObject() || next->isEffectivelyDead() )
 			return STATE_FAILURE;
@@ -2091,7 +2460,10 @@ const SageFsm::MachineDef *attackChild( Int mode, Int slot )
 /// the end of an attack root: what the original's cleanups do (7F49C0 / 7F6090 / 801B30: 717480(owner, 0), the AI's
 /// target none; 6D3E20 -> vt+4(0) / 6DDBF0(owner, 0): ours the turrets' targets none, as AIAttackState::onExit; 745470
 /// not known) and ours (as AIAttackState::onExit): the engine's IS_ATTACKING off, the weapons' firing poses and
-/// firing loops end (R5.12)
+/// firing loops end (R5.12). F3-3 (IDA round 22 A 22.2.3 / change 14, tgt22.c E1): 7F49C0 clears the AI's target and
+/// every turret always, whatever ends the root (an order too): this does (F3-1 had it: no switch). aiDoCommand
+/// (787500) also clears them before any order not from the AI (source 2): not ours (AIUpdate's command path); the
+/// root's enter writes the goal for such an order (RA3UnitAttackObjectState), as order10 does after it
 void endAttack( Object *obj )
 {
 	if ( AIUpdateInterface *ai = obj->getAI() )
@@ -2115,7 +2487,12 @@ void endAttack( Object *obj )
 /// AI's target the child's goal). The cleanup (7F49C0;
 /// 7F6090: 142 off first): endAttack, the child goes. Ours too: no goal object (the original has always one) ->
 /// failure; the weapon for the target (Generals' choice: the original's weapon set chooses) and the engine's
-/// IS_ATTACKING, as AIAttackState::onEnter. GGC_RA3_ATTACK_OLD=1: the rows neutral (buildUnitRoot)
+/// IS_ATTACKING, as AIAttackState::onEnter. GGC_RA3_ATTACK_OLD=1: the rows neutral (buildUnitRoot). F3-3 (IDA round 22
+/// A 22.2.1 / change 13, tgt22.c E1): neither 7F4930 nor aiDoCommand (787500) nor order10 (76E690) writes the AI's
+/// target for an order from the AI itself (source 2); for any other aiDoCommand clears it and order10 writes the goal
+/// (717480) before 10 begins. Ours at the enter: an order not from the AI -> the AI's target the goal (10; 11's 7F6040
+/// has done so); from the AI -> only when it has none (the stand-in for the record's own choice, 837E90). Not with
+/// GGC_RA3_ATTACK_FIRE_OFF=1; GGC_RA3_ATTACK_VICTIM_OLD=1: not (the update writes it each frame, F3-1)
 class RA3UnitAttackObjectState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitAttackObjectState, "RA3UnitAttackObjectState" )
@@ -2133,6 +2510,12 @@ public:
 			RA3WeaponStatuses::set( obj, "FORCE_ATTACKING", TRUE );
 			if ( ai->getLastCommandSource() != CMD_FROM_AI )
 				setAttackTarget( obj, target, TRUE );
+		}
+		if ( !attackVictimOld() && !attackFireOff() )
+		{
+			const Bool fromAI = ai->getLastCommandSource() == CMD_FROM_AI;
+			if ( fromAI ? ai->getCurrentVictim() == nullptr : !isForce() )
+				setAttackTarget( obj, target, isForce() );
 		}
 		m_relationship = (Int)obj->getRelationship( target );
 		obj->chooseBestWeaponForTarget( target, PREFER_MOST_DAMAGE, ai->getLastCommandSource() );

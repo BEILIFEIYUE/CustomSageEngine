@@ -161,6 +161,11 @@ public:
 	static Int ra3PathfindWidthCells( const Object *obj );
 	/// OpenCNC (rules 4, M3): getRadiusAndCenter for Red Alert 3's cell queries (RA3PushGame.cpp: 69D240)
 	void radiusAndCenterOf( const Object *obj, Int &iRadius, Bool &center ) { getRadiusAndCenter( obj, iRadius, center ); }
+	/// OpenCNC (rules 4, F3-3): iterateCellsAlongLine for Red Alert 3's attack view (RA3FsmTable.cpp: 69FED0's walk,
+	/// which gives the blocker's id)
+	Int ra3CellsAlongLine( const Coord3D &from, const Coord3D &to, PathfindLayerEnum layer,
+		Int (*proc)( Pathfinder *, PathfindCell *, PathfindCell *, Int, Int, void * ), void *userData )
+		{ return iterateCellsAlongLine( from, to, layer, proc, userData ); }
 	void removeObjectFromPathfindMap( class Object *obj );	///< De-classify the given object's cells in the map
 
 	void removeUnitFromPathfindMap( Object *obj );	///< De-classify the given mobile unit's cells in the map
