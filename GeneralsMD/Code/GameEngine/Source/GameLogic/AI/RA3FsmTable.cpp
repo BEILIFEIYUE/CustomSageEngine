@@ -98,6 +98,9 @@
 // (AI+1156) is the command's (order10, an order not from the AI) or written only when it has none (837E90's own), and
 // the roots fire at it (GGC_RA3_ATTACK_VICTIM_OLD=1: their goal each frame). Change 14 (7F49C0 clears the AI's target
 // and the turrets always) was so already (endAttack); 15 (the AI's virtual slots) constants. All the switches =1: F3-2
+// F3-3b (IDA round 22 A changes 12 and 4, f3e22.c E1): 85 looks for 82B930's attack spot first (7F5160, 82B560,
+// 82B7D0: GGC_RA3_ATTACK_SPOT_OLD=1: Generals' attack path only) and a point's range is 725950's (the AttackRange less
+// 10, from the edge: GGC_RA3_ATTACK_RANGE_OLD=1: Weapon's). Both =1: F3-3
 //
 // F6 (IDA round 20 C 20.7, fsurvey.c, E1): entering and leaving native in mode 7 (and 3: the same rows): 15 EnterGoal
 // (child 802190: 1 MoveToGoal -> 2000 CanEnter), 38 ExitGoal (child 802370: 1 MoveToGoal), 28 MoveToAndEvacuate (child
@@ -575,6 +578,22 @@ Bool attackWallOld()
 Bool attackVictimOld()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_VICTIM_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_VICTIM_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3b; IDA round 22 A change 12, E1) GGC_RA3_ATTACK_SPOT_OLD=1: 85 asks Generals' attack path
+/// (requestAttackPath, F3-1's stand-in 1) instead of looking for 82B930's attack spot first
+Bool attackSpotOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_SPOT_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_SPOT_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-3b; IDA round 22 A change 4, E1) GGC_RA3_ATTACK_RANGE_OLD=1: a point's range is Weapon's
+/// (isWithinAttackRange / isGoalPosWithinAttackRange, F3-2) instead of 725950's (the AttackRange less 10, the edge)
+Bool attackRangeOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_RANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_RANGE_OLD")[0] == '1';
 	return old;
 }
 
@@ -1532,14 +1551,39 @@ Bool attackOutOfRange( State *state, Int arg )
 	return !weaponBusy( state->getMachineOwner() ) && !attackInRange( state, arg );
 }
 
+/// 725950 for a point (IDA round 22 A change 4, f3e22.c E1; the base of 7471E0): the distance from the shooter's place
+/// (from) to the point, 2D, less the owner's radius (558CC0, Object+288: our bounding circle; at least 0), squared
+/// (the centres' with the template's +325: not known, not ours); the reach 713770 (the AttackRange less 5 with a height
+/// term from the template's +12 / +16 / +20 and its +168, times the range bonus and the ammo's share: ours
+/// Weapon::getAttackRange, R11.5, without the height term) less 5 again (the AttackRange less 10); too near when the
+/// minimum range less 5 (6DED20; 0 with the owner's +132 0x80: not ours), squared, less 1 is above the distance
+/// squared (747220 / 7471E0 pass 1); else in reach when the reach squared is at least the distance squared (a reach
+/// below 0 squared, as the original). An object's 725950 (the edges, the MeleeWeapon layers, the height term) stays
+/// Weapon::isWithinAttackRange (R11.5). GGC_RA3_ATTACK_RANGE_OLD=1: Weapon::isWithinAttackRange (from the owner) or
+/// isGoalPosWithinAttackRange (from another place), as F3-2
+Bool pointInRange( const Weapon *weapon, const Object *obj, const Coord3D *from, const Coord3D *at )
+{
+	if ( attackRangeOld() )
+		return from == obj->getPosition() ? weapon->isWithinAttackRange( obj, at )
+			: weapon->isGoalPosWithinAttackRange( obj, from, nullptr, at );
+	const Real dx = from->x - at->x, dy = from->y - at->y;
+	const Real d = sqrtf( dx * dx + dy * dy ) - obj->getGeometryInfo().getBoundingCircleRadius();
+	const Real distSqr = d < 0.0f ? 0.0f : d * d;
+	const Real reach = weapon->getAttackRange( obj ) - 5.0f;
+	const Real least = weapon->getTemplate()->getRA3MinimumAttackRange();
+	if ( least * least - 1.0f > distSqr )
+		return false;
+	return reach * reach >= distSqr;
+}
+
 /// 81C5E0 (8233C0's 92 -> 1; IDA round 21 A item 13, E1: !81C560): not (the point in the weapon set's reach and a clear
 /// line to it, 10 above it: Gate_add10, skipped for the weapons with the template flags 6DC390 / 6DC380). No busy test.
-/// Ours: the current weapon's range; the clear line is not ours (F3 stand-in 2)
+/// Ours: the current weapon's range (F3-3b: pointInRange); the clear line is not ours (F3 stand-in 2)
 Bool attackPositionOutOfRange( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Weapon *weapon = obj->getCurrentWeapon();
-	return !( weapon != nullptr && weapon->isWithinAttackRange( obj, state->getMachineGoalPosition() ) );
+	return !( weapon != nullptr && pointInRange( weapon, obj, obj->getPosition(), state->getMachineGoalPosition() ) );
 }
 
 /// 7F22B0 (8233C0's 92 -> 9999; IDA round 22 A 22.1.1 / change 9, f3e22.c E1 for its structure, E0 for what the
@@ -1678,7 +1722,8 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	}
 	if ( !bodyAimed( obj, victim ? victim->getPosition() : pos ) )
 		return;
-	if ( !weaponBusy( obj ) && ( victim ? !weapon->isWithinAttackRange( obj, victim ) : !weapon->isWithinAttackRange( obj, pos ) ) )
+	if ( !weaponBusy( obj ) && ( victim ? !weapon->isWithinAttackRange( obj, victim )
+		: !pointInRange( weapon, obj, obj->getPosition(), pos ) ) )
 		return;
 	if ( weapon->getStatus() != READY_TO_FIRE )
 		return;
@@ -1803,20 +1848,301 @@ Bool resetGoalTaken( State *state, Int arg )
 	return true;
 }
 
+/// 69FED0's walk (F3-3, the wall), for 813540's 7F78D0
+Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker );
+
+/// 7F5090's context of 82B560 / 82B7D0 (IDA round 22 A 22.1.6, f3e22.c E1): the owner, the goal object and the point T
+/// (the goal object's place, else the machine's point), the current weapon (none: no spot), the AI's surfaces (AI+528:
+/// ours the locomotor set's), the owner's cell radius and centring (6882A0: Generals' getRadiusAndCenter, with the
+/// template's +272: ours radiusAndCenterOf), the walk's stop (+49) and the cell found (+16..+24). Not ours: +36 / +37 /
+/// +40 / +44 (the template's +589 / +268, 6DD470, AI+533)
+struct AttackSpotSearch
+{
+	Object *obj;
+	const Object *target;
+	Coord3D at;
+	const Weapon *weapon;
+	LocomotorSurfaceTypeMask surfaces;
+	Int radius;
+	Bool center;
+	Bool stopped;
+	Coord3D found;
+};
+Bool initAttackSpot( AttackSpotSearch &s, Object *obj, const Object *target, const Coord3D &point )
+{
+	const AIUpdateInterface *ai = obj->getAI();
+	s.obj = obj;
+	s.target = target;
+	s.at = target ? *target->getPosition() : point;
+	s.weapon = obj->getCurrentWeapon();
+	s.surfaces = ai ? ai->getLocomotorSet().getValidSurfaces() : 0;
+	s.radius = 0;
+	s.center = FALSE;
+	TheAI->pathfinder()->radiusAndCenterOf( obj, s.radius, s.center );
+	s.stopped = FALSE;
+	s.found.zero();
+	return s.weapon != nullptr && ai != nullptr;
+}
+
+/// Point_times20 (f3e22.c E1): a cell's place, its centre or (not centred) 0.05 of a cell in (as Generals'
+/// adjustCoordToCell), at the layer's height; on the ground a water cell (type 1 or 7: ours CELL_WATER) at the water's
+/// surface when that is above (Sample_below15: ours TerrainLogic::isUnderwater)
+Coord3D cellSpot( Int x, Int y, Bool center, PathfindLayerEnum layer )
+{
+	const Real f = center ? 0.5f : 0.05f;
+	Coord3D p;
+	p.x = ( (Real)x + f ) * PATHFIND_CELL_SIZE_F;
+	p.y = ( (Real)y + f ) * PATHFIND_CELL_SIZE_F;
+	p.z = TheTerrainLogic->getLayerHeight( p.x, p.y, layer );
+	if ( layer == LAYER_GROUND )
+	{
+		const PathfindCell *cell = TheAI->pathfinder()->getCell( LAYER_GROUND, x, y );
+		Real water = 0.0f;
+		if ( cell && cell->getType() == PathfindCell::CELL_WATER && TheTerrainLogic->isUnderwater( p.x, p.y, &water )
+			&& water > p.z )
+			p.z = water;
+	}
+	return p;
+}
+
+/// 804620(owner, the cell's place, weapon, T, 0, 1) (not exported: "can attack from there"): ours the weapon's range
+/// from that place, Weapon::isGoalPosWithinAttackRange for an object, pointInRange for a point
+Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
+{
+	if ( s.target )
+		return s.weapon->isGoalPosWithinAttackRange( s.obj, &from, s.target, s.target->getPosition() );
+	return pointInRange( s.weapon, s.obj, &from, &s.at );
+}
+
+/// 813540 (IDA round 22 A 22.1.6, f3e22.c E1): one cell, on the owner's layer (Cell_atOrAlt: a bridge's cell, else the
+/// ground's). None there: no. Not passable for the AI's surfaces (Cell_gateIsZero: ours validMovementPosition, not a
+/// crusher), the owner not fitting (SpatialQuery_Process: ours Pathfinder::checkDestination, ra3CellFits), or the
+/// owner more than 10 above the cell's place (unless the AI's Slot_code234: not known, not ours) -> no, and the walk
+/// stops (+49). Else yes when the weapon reaches T from the cell's place (804620: spotInReach) and the view is clear
+/// (7F78D0, 69FED0: attackViewBlocker from there), the place kept
+Bool spotCell( AttackSpotSearch &s, Int x, Int y )
+{
+	Pathfinder *pathfinder = TheAI->pathfinder();
+	const PathfindLayerEnum layer = s.obj->getLayer();
+	PathfindCell *cell = pathfinder->getCell( layer, x, y );
+	if ( cell == nullptr )
+		return false;
+	const Coord3D at = cellSpot( x, y, s.center, layer );
+	if ( !pathfinder->validMovementPosition( FALSE, s.surfaces, cell )
+		|| !pathfinder->ra3CellFits( s.obj, x, y, layer, s.radius, s.center )
+		|| s.obj->getPosition()->z - at.z > 10.0f )
+	{
+		s.stopped = TRUE;
+		return false;
+	}
+	ObjectID blocker = INVALID_ID;
+	if ( !spotInReach( s, at ) || attackViewBlocker( s.obj, at, s.target, s.at, &blocker ) )
+		return false;
+	s.found = at;
+	return true;
+}
+
+/// 829BA0 -> 826C20 (f3e22.c E1): the cells on the line from one place to another (each 0.05 of its x / y, truncated:
+/// CB11F4), Bresenham's way, while they are on the map (Cell_atOrAlt on the ground layer); the first that 813540 takes
+/// wins; none after the walk has stopped
+Bool spotOnLine( AttackSpotSearch &s, const Coord3D &from, const Coord3D &to )
+{
+	Int x = (Int)( from.x * 0.05f ), y = (Int)( from.y * 0.05f );
+	const Int x1 = (Int)( to.x * 0.05f ), y1 = (Int)( to.y * 0.05f );
+	const Int dx = abs( x1 - x ), dy = abs( y1 - y );
+	Int n, e, straight, diagonal, sx, sy;
+	if ( dx < dy )
+	{
+		n = dy + 1;
+		straight = 2 * dx;
+		e = 2 * dx - dy;
+		diagonal = 2 * ( dx - dy );
+		sx = 0;
+		sy = 1;
+	}
+	else
+	{
+		n = dx + 1;
+		straight = 2 * dy;
+		e = 2 * dy - dx;
+		diagonal = 2 * ( dy - dx );
+		sx = 1;
+		sy = 0;
+	}
+	Int dxs = 1, dys = 1;
+	if ( x > x1 )
+	{
+		sx = -sx;
+		dxs = -1;
+	}
+	if ( y > y1 )
+	{
+		sy = -sy;
+		dys = -1;
+	}
+	Pathfinder *pathfinder = TheAI->pathfinder();
+	for ( Int i = 0; i < n && pathfinder->getCell( LAYER_GROUND, x, y ) != nullptr; ++i )
+	{
+		if ( !s.stopped && spotCell( s, x, y ) )
+			return true;
+		if ( e >= 0 )
+		{
+			e += diagonal;
+			x += dxs;
+			y += dys;
+		}
+		else
+		{
+			e += straight;
+			x += sx;
+			y += sy;
+		}
+	}
+	return false;
+}
+
+/// 82B560 UnitAI_attackPath_buildPathA (IDA round 22 A 22.1.6, f3e22.c E1): the unit line from the owner O to T (+x
+/// when they are at one place); the cells from O to O + 300 times it (spotOnLine); none, and the weapon's minimum range
+/// less 5 (6DED20) above 0: those from O to O - 300 times it (backing off), the stop cleared first
+Bool spotAlongLine( Object *obj, const Object *target, const Coord3D &point, Coord3D *spot )
+{
+	AttackSpotSearch s;
+	if ( !initAttackSpot( s, obj, target, point ) )
+		return false;
+	const Coord3D o = *obj->getPosition();
+	Real ux = s.at.x - o.x, uy = s.at.y - o.y, uz = s.at.z - o.z;
+	const Real lengthSqr = uz * uz + uy * uy + ux * ux;
+	if ( lengthSqr >= 0.0001f )
+	{
+		const Real inv = 1.0f / sqrtf( lengthSqr );
+		ux *= inv;
+		uy *= inv;
+		uz *= inv;
+	}
+	else
+	{
+		ux = 1.0f;
+		uy = 0.0f;
+		uz = 0.0f;
+	}
+	Coord3D end;
+	end.x = ux * 300.0f + o.x;
+	end.y = uy * 300.0f + o.y;
+	end.z = uz * 300.0f + o.z;
+	if ( !spotOnLine( s, o, end ) )
+	{
+		if ( s.weapon->getTemplate()->getRA3MinimumAttackRange() <= 0.0f )
+			return false;
+		end.x = o.x - ux * 300.0f;
+		end.y = o.y - uy * 300.0f;
+		end.z = o.z - uz * 300.0f;
+		s.stopped = FALSE;
+		if ( !spotOnLine( s, o, end ) )
+			return false;
+	}
+	*spot = s.found;
+	return true;
+}
+
+/// the cells 82B7D0 may look at ([CE3E2C+24], a pathfinder setting filled at run time: not known). Ours: 900, about 15
+/// rings (300, as 82B560's line)
+const Int ATTACK_SPOT_RING_CELLS = 900;
+
+/// 826A10 (f3e22.c E1): rings of cells round a centre, from the offset (x, y) with the side `side`: each ring the four
+/// sides (side, side, side + 1, side + 1 cells), the budget less 4 x side + 2; in the first ring with cells 813540
+/// takes, the one with the least squared offset (an offset of 0 counts as none); else the side 2 more, while the
+/// budget lasts
+Bool spotRings( AttackSpotSearch &s, Int cx, Int cy, Int budget, Int side, Int x, Int y, Int *outX, Int *outY )
+{
+	Int best = 0;
+	if ( budget <= 0 )
+		return false;
+	Int n = side, ring = 4 * side;
+	for ( ;; )
+	{
+		budget += -2 - ring;
+		for ( Int k = 0; k < 4; ++k )
+		{
+			for ( Int left = k < 2 ? n : n + 1; left > 0; --left )
+			{
+				if ( k == 0 )
+					++x;
+				else if ( k == 1 )
+					++y;
+				else if ( k == 2 )
+					--x;
+				else
+					--y;
+				const Int d = y * y + x * x;
+				if ( ( best == 0 || d < best ) && spotCell( s, x + cx, y + cy ) )
+				{
+					best = d;
+					*outX = x + cx;
+					*outY = y + cy;
+				}
+			}
+		}
+		if ( best != 0 )
+			return true;
+		ring += 8;
+		n += 2;
+		if ( budget <= 0 )
+			return false;
+	}
+}
+
+/// 82B7D0 UnitAI_attackPath_buildPathB (IDA round 22 A 22.1.6, f3e22.c E1): rings round the owner's cell (its place
+/// times 0.05, rounded), the first at r = 0.05 x (the minimum range less 5) cells (6DED20; the side 2r + 1, the budget
+/// [CE3E2C+24] + (r - 1)^2; with r 0 the side 1); the cell 826A10 finds, its place centred as the owner (Count_bit0)
+/// on the ground (Point_times20 with layer 1)
+Bool spotRoundOwner( Object *obj, const Object *target, const Coord3D &point, Coord3D *spot )
+{
+	AttackSpotSearch s;
+	if ( !initAttackSpot( s, obj, target, point ) )
+		return false;
+	const Coord3D *o = obj->getPosition();
+	const Int cx = (Int)( o->x * 0.05f + 0.5f ), cy = (Int)( o->y * 0.05f + 0.5f );
+	const Int r = (Int)( 0.05f * s.weapon->getTemplate()->getRA3MinimumAttackRange() );
+	Int budget = ATTACK_SPOT_RING_CELLS, side = 1;
+	if ( r != 0 )
+	{
+		side = 2 * r + 1;
+		budget += ( r - 1 ) * ( r - 1 );
+	}
+	Int x = 0, y = 0;
+	if ( !spotRings( s, cx, cy, budget, side, -r, -r, &x, &y ) )
+		return false;
+	*spot = cellSpot( x, y, s.center, LAYER_GROUND );
+	return true;
+}
+
+/// 7F5160 (f3e22.c E1): only for an owner of KindOf 282 CARPET_BOMBER (template +224 0x4000000): 691120 -> 690F20
+/// (Generals' Pathfinder::adjustDestination, with AI+508) on the machine's point. Not ours: no CARPET_BOMBER (not
+/// imported; the carpet bombers are F10's aircraft): never
+Bool carpetBomberSpot( Object *obj, const Coord3D &point, Coord3D *spot ) { return false; }
+
+/// 82B930's attack spot (IDA round 22 A 22.1.6 / change 12, f3e22.c E1): 7F5160, then 82B560, then 82B7D0; the first
+/// that finds one gives it. GGC_RA3_ATTACK_SPOT_OLD=1: none (Generals' attack path, F3-1's stand-in 1)
+Bool attackSpot( Object *obj, const Object *target, const Coord3D &point, Coord3D *spot )
+{
+	if ( attackSpotOld() || TheAI == nullptr || TheAI->pathfinder() == nullptr )
+		return false;
+	return carpetBomberSpot( obj, point, spot ) || spotAlongLine( obj, target, point, spot )
+		|| spotRoundOwner( obj, target, point, spot );
+}
+
 /// 85 UnitAICreateAttackPathState (8036B0's and 803970's; enter 82B930, fair.c E1; update as 803CB0's 85, 7F51E0).
-/// 82B930: unless the AI circles (vt+592), with the goal object and a weapon that must get closer, an attack spot
-/// (7F5160, then two path builders) where the weapon reaches it, the move backwards when that spot is behind; the goal
-/// cells (6DD230); then 7A9580's path request there (as 85's), or with no spot AIInternal_moveShared after 7EE790
-/// (AI+396 from the weapon's minimum range, F3-2). Ours (F3 stand-in 1): Generals' attack path
-/// (AIUpdateInterface::requestAttackPath: to a place the current weapon reaches the goal object, or the point, from);
-/// without a weapon the point's path (requestPath); the answer as 7F51E0 (waiting: go on; no path: failure; else
-/// success). IDA round 21 A item 7 (82B930, E1): a goal object that runs away (80DB80) and is not nearer than the
-/// minimum range less 5 (6FEA10; F3-2, round 22 A 22.1.8, E1: round 21 A had "beyond the range less 5"; with a
-/// MinimumAttackRange of 5 or less, every one that runs away) gets the plain path to the machine's point (7A9580, no
-/// attack spot): ours too. Not ours: the circling (AI vt+592), the template's +226 0x1 and the weapon's bit 6
-/// (Bit_at172) that also take the plain path, the weapon set's update before the spot search, the team path's turn
-/// (locomotor +164), 7EE790 (AI+396: the MinimumAttackRange less 5 times 0.02 when that is above 50, else 1.0; F3-2,
-/// round 22 A 22.1.8 item 5, E1)
+/// 82B930 (IDA round 22 A 22.1.6, f3e22.c E1): unless the AI circles (vt+592: false but for JetAIUpdate, change 15;
+/// ours never) and unless the goal object runs away and is not inside the minimum range (80DB80 / 6FEA10), or the
+/// template's +226 0x1, or the weapon's bit 6 (+172: IGNORE_TARGET_AS_OBSTACLE by the schema's order, E2; neither
+/// imported: not ours), the weapon set's update (not ours) and the attack spot (attackSpot: 7F5160, 82B560, 82B7D0, for
+/// a goal object or the point); with one, the plain move there (7A9580: ours requestPath; the team path's turn,
+/// locomotor +164, not ours); without, 7EE790 (AI+396, the minimum range's share: not ours) and AIInternal_moveShared
+/// to the goal (ours, F3-1's stand-in 1: Generals' attack path, AIUpdateInterface::requestAttackPath: to a place the
+/// current weapon reaches the goal object, or the point, from). A goal object that runs away (and the others above):
+/// the plain path to the machine's point (7A9580, no spot). Without a weapon ours the point's path (requestPath; the
+/// original: no spot, AIInternal_moveShared). Dir_if268 (the facing to the spot) not ours. The answer as 7F51E0
+/// (waiting: go on; no path: failure; else success). GGC_RA3_ATTACK_SPOT_OLD=1: no spot (F3-2)
 class RA3CreateAttackPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CreateAttackPathState, "RA3CreateAttackPathState" )
@@ -1833,8 +2159,11 @@ public:
 		const Weapon *weapon = obj->getCurrentWeapon();
 		const Bool runsAway = goalObj != nullptr && !insideMinimumRange( weapon, obj, goalObj )
 			&& targetRunsAway( obj, goalObj );
+		Coord3D spot;
 		if ( weapon == nullptr || runsAway )
 			ai->requestPath( &pos, FALSE );
+		else if ( attackSpot( obj, goalObj, pos, &spot ) )
+			ai->requestPath( &spot, FALSE );
 		else if ( goalObj )
 		{
 			goalObj->getGeometryInfo().getCenterPosition( *goalObj->getPosition(), pos );

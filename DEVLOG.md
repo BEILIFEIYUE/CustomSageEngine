@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 规则 4 · F3-3b：85 的攻击站位和打地面的射程（IDA 第二十二轮 A 第 12、4 条；`c3b_edit.py`）
+- **依据**：同 F3-3（`claude_docs/r22_results_A.md`，E1）。脚本同样先过 `n1norm.py`；F3-3 已在盘上时从 F3-3 之后接着改。
+- **第 12 条 85 的攻击站位**：先找站位 7F5160（CARPET_BOMBER，我们没有，永远不成立）→ 82B560（从本单位朝目标 300 的直线上第一个能打到且视线不挡的格子；最小射程大于 5 时再往后退找）→ 82B7D0（以本单位为中心一圈圈找，最近的格子；预算 [CE3E2C+24] 运行时才有，**我们定 900 格**）；找到就普通寻路过去，找不到才用将军的 requestAttackPath。开关 `GGC_RA3_ATTACK_SPOT_OLD`。
+- **第 4 条 725950 打地面的射程**：2D 边缘距离，射程 = AttackRange − 10（getAttackRange 再减 5），最小射程平方减 1；用于 81C5E0、weaponSetFire 的地面目标和站位判断。对物体仍用 Weapon::isWithinAttackRange（R11.5 已有 713770）。开关 `GGC_RA3_ATTACK_RANGE_OLD`。`AIPathfind.h` 加公开的 `ra3CellFits`（包 checkDestination）。
+- **验证**：编译一次过。完整周期 `l4g2` 对 `l4g1`（F3-3）：将军 5 个录像 0 差异、红警 3 m2 / m3 0，g2 / g3 / a / b / p / o / t11 各组 CRC 逐行相同；F3 那组（`l4g2e3`，49 个）CRC 逐行相同、期望相同；规则 4 的 128 + 128（`l4g2x`）对 `l4g1x` CRC 256 个逐行相同，规则 4 过 124 / 128。**哪里都没有 CRC 变**（计划里预计 attack_obj h1、force_attack、attack_ground 会变）：fsm 日志里 85 确实进了（attack_obj `7:10>1>85` 两次），所以是站位没找到、退回将军的攻击路径，原因还没查（下一步单独查，不改期望）。强检查：九个开关全开（`l4g2h`）对 `l4f7x`（F3-3 之前）CRC 256 个逐行相同，F3 那组 49 个逐行相同、期望相同。
+- **finishattack**（用户 11-06 16:00 UTC 的决定）：规则 4 下从 F3-3 起已经过了。以后要是再失败，按已知空缺落地 L（IDA fa23 / 725950：打地面的射程，即这里的第 4 条），记在 TRIAGE。
+
 ### 规则 4 · F3-3：攻击状态机按 IDA 第二十二轮 A 的 6–15 条改（`c3_edit.py`；F3-3b 单独一次）
 - **依据**：`claude_docs/r22_results_A.md` "CHANGE FOR F3-2"，导出 ida_exports_round22/20261105T201149Z_b123456（f3e22.c / tgt22.c / aivt22.c，E1）。脚本在 net0 N1 之前写的：锚点和新代码都先过 N1 的改写（`~/p2tools/land/n1/n1norm.py`，读开关一律 `GGC_LOGIC_ENV`），头注释那一对挪到修 1 的“F3 stand-in (5)”之后。
 - **第 6 条 7F22E0 / 7F2320 = 隐身判断**（7185B0）：目标对我方隐身（100 / 99 / 19 都关，且 17 STEALTHED 或 154 CAN_STEALTH_FROM_PRODUCER 开）才退出；不再用将军的 getAbleToAttackSpecificObject。开关 `GGC_RA3_ATTACK_STEALTHCOND_OLD`。

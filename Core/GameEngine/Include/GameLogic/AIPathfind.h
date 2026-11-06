@@ -166,6 +166,10 @@ public:
 	Int ra3CellsAlongLine( const Coord3D &from, const Coord3D &to, PathfindLayerEnum layer,
 		Int (*proc)( Pathfinder *, PathfindCell *, PathfindCell *, Int, Int, void * ), void *userData )
 		{ return iterateCellsAlongLine( from, to, layer, proc, userData ); }
+	/// OpenCNC (rules 4, F3-3b): checkDestination for Red Alert 3's attack spot (RA3FsmTable.cpp: 813540's "the unit
+	/// fits")
+	Bool ra3CellFits( const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool center )
+		{ return checkDestination( obj, cellX, cellY, layer, iRadius, center ); }
 	void removeObjectFromPathfindMap( class Object *obj );	///< De-classify the given object's cells in the map
 
 	void removeUnitFromPathfindMap( Object *obj );	///< De-classify the given mobile unit's cells in the map
