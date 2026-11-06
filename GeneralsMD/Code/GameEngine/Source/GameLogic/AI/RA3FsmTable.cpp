@@ -78,9 +78,13 @@
 // set's per-frame test (759DF0) runs from the roots 10 / 11 / 9, with Generals' weapon code: the turret's target, or the
 // current weapon when the body is aimed and it is in range (GGC_RA3_ATTACK_FIRE_OFF=1: nothing fires); (4) firing on
 // the move (round 21 A 5 / 10: status 115 MATCH_TARGETS_SPEED, set in 1 while a target that runs away is in reach,
-// keeps 1 going and caps the speed to the target's: the template's +314 is not known, ours clear)
-// (GGC_RA3_ATTACK_FIREMOVE_OFF=1: 115 read by nobody). GGC_RA3_ATTACK_OLD=1: 10 / 11 / 9 neutral (Generals'
-// AIAttackState), as before.
+// keeps 1 going and caps the speed to the target's: the template's +314, FinishAttackOnceStarted since F3-2, from the
+// weapon) (GGC_RA3_ATTACK_FIREMOVE_OFF=1: 115 read by nobody). GGC_RA3_ATTACK_OLD=1: 10 / 11 / 9 neutral (Generals'
+// AIAttackState), as before. F3-2 (IDA round 22 A 22.1.8, E1: the weapon template's +8 is MinimumAttackRange, +314
+// FinishAttackOnceStarted; round 21 A read +8 as the range and did not know +314): 6FEA10 (in 7FDD10 and 82B930) is
+// "nearer than the minimum range less 5", by the edges' 2D distance (GGC_RA3_ATTACK_MINRANGE_OLD=1: within the range
+// less 5 by the centres', as F3-1); 6FED50's "busy" and 81C350 read the weapon's FinishAttackOnceStarted
+// (GGC_RA3_ATTACK_FINISHONCE_OLD=1: clear for every weapon, as F3-1).
 //
 // F6 (IDA round 20 C 20.7, fsurvey.c, E1): entering and leaving native in mode 7 (and 3: the same rows): 15 EnterGoal
 // (child 802190: 1 MoveToGoal -> 2000 CanEnter), 38 ExitGoal (child 802370: 1 MoveToGoal), 28 MoveToAndEvacuate (child
@@ -473,6 +477,24 @@ Bool attackFireOff()
 {
 	static const Bool off = getenv( "GGC_RA3_ATTACK_FIRE_OFF" ) && getenv( "GGC_RA3_ATTACK_FIRE_OFF" )[0] == '1';
 	return off;
+}
+
+/// (rules 4, F3-2; IDA round 22 A 22.1.8, E1) GGC_RA3_ATTACK_MINRANGE_OLD=1: 6FEA10 reads the weapon template's
+/// AttackRange less 5 and the centres' distance (3D) (F3-1, round 21 A's reading of +8) instead of its
+/// MinimumAttackRange less 5 and the edges' distance (2D)
+Bool attackMinRangeOld()
+{
+	static const Bool old = getenv( "GGC_RA3_ATTACK_MINRANGE_OLD" ) && getenv( "GGC_RA3_ATTACK_MINRANGE_OLD" )[0] == '1';
+	return old;
+}
+
+/// (rules 4, F3-2; IDA round 22 A 22.1.8, E1) GGC_RA3_ATTACK_FINISHONCE_OLD=1: the weapon template's +314 clear
+/// for every weapon (F3-1) instead of the weapon's FinishAttackOnceStarted: 6FED50 never busy, 81C350's veto for all
+Bool attackFinishOnceOld()
+{
+	static const Bool old = getenv( "GGC_RA3_ATTACK_FINISHONCE_OLD" )
+		&& getenv( "GGC_RA3_ATTACK_FINISHONCE_OLD" )[0] == '1';
+	return old;
 }
 
 /// (rules 4, F3; IDA round 21 A items 5 / 10) GGC_RA3_ATTACK_FIREMOVE_OFF=1: status 115 (MATCH_TARGETS_SPEED) read by
@@ -1243,34 +1265,58 @@ const SageFsm::MachineDef MOVE_TO_GOAL_MACHINE =
 Object *goalOf( State *state ) { return childOf( state )->goalObject(); }
 
 /// the weapon template's +314 byte (IDA round 21 A items 4 / 10, E1: 6FED50's "busy" needs it set, 81C350's firing on
-/// the move needs it clear). Its field is not known (round 21: open); ours: clear for every weapon (F3 stand-in 4)
-Bool weaponTemplate314( const Weapon *weapon ) { return false; }
+/// the move needs it clear). F3-2: +314 is FinishAttackOnceStarted (IDA round 22 A 22.1.8, E1: 496930 stores that bool
+/// there; its only readers are 6FED50 and 81C350), which our importer gives (RA3FinishAttackOnceStarted, IDA round 14
+/// 14.2.1); clear with GGC_RA3_WEAPON14_OLD=1, as everywhere. GGC_RA3_ATTACK_FINISHONCE_OLD=1: clear for every
+/// weapon (F3-1's stand-in 4)
+Bool weaponTemplate314( const Weapon *weapon )
+{
+	if ( weapon == nullptr || attackFinishOnceOld() )
+		return false;
+	return weapon->getTemplate()->isRA3FinishAttackOnceStarted() && WeaponTemplate::ra3Round14On();
+}
 
 /// 6FED50 (IDA round 21 A item 4, E1): the weapon template's +314 set and the weapon's own state machine in PreFire (1)
-/// or Fire (2), or in Ready (0) with its fire request (+96). Ours: the current weapon aiming its shot or between its
-/// shots (PRE_ATTACK, BETWEEN_FIRING_SHOTS), with weaponTemplate314
+/// or Fire (2), or in Ready (0) with its fire request (+96) (IDA round 22 A 22.1.8 item 3, E1: so too with no weapon
+/// state machine; one with no current state is not busy). Ours (F3-2): Weapon::ra3Finishing, IDA round 14's port of
+/// this same 6FED50 (aiming its shot, aimed and not fired yet, or in Fire for its FiringDuration); F3-1's PRE_ATTACK /
+/// BETWEEN_FIRING_SHOTS also counted the time between shots, which 6FED50 does not. GGC_RA3_ATTACK_FINISHONCE_OLD=1:
+/// never busy (F3-1: +314 clear)
 Bool weaponBusy( const Object *obj )
 {
 	const Weapon *weapon = obj ? obj->getCurrentWeapon() : nullptr;
 	if ( weapon == nullptr || !weaponTemplate314( weapon ) )
 		return false;
-	const WeaponStatus status = weapon->getStatus();
-	return status == PRE_ATTACK || status == BETWEEN_FIRING_SHOTS;
+	return weapon->ra3Finishing();
 }
 
-/// 6FEA10 (IDA round 21 A items 7 / 9, mtao21.c E1): the target within the weapon template's range (+8) less 5, that
-/// above 0. The distance (Ptr_Leaf: not read) ours: the positions' (3D)
-Bool withinRangeLess5( const Weapon *weapon, const Object *obj, const Object *target )
+/// 6FEA10 (IDA round 21 A items 7 / 9, mtao21.c E1): the target nearer than the weapon template's +8 less 5, that above
+/// 0. F3-2: +8 is MinimumAttackRange (IDA round 22 A 22.1.8, E1; its CPU cases C22.1a-c E2), so it says "too near to
+/// shoot", not "in range" (round 21 A's reading); +8 less 5, at least 0, is 6DED20, our
+/// WeaponTemplate::getRA3MinimumAttackRange (R11.2, IDA round 6). The distance 68A450 (22.1.8 item 1, E1): the 2D one
+/// between the edges (the centres' less both radii, Object+288: our bounding circles; at least 0), squared.
+/// GGC_RA3_ATTACK_MINRANGE_OLD=1: the AttackRange less 5 and the centres' distance (3D), as F3-1
+Bool insideMinimumRange( const Weapon *weapon, const Object *obj, const Object *target )
 {
 	if ( weapon == nullptr || target == nullptr )
 		return false;
-	const Real range = weapon->getTemplate()->getUnmodifiedAttackRange() - 5.0f;
+	const WeaponTemplate *tmpl = weapon->getTemplate();
+	const Real range = attackMinRangeOld() ? tmpl->getUnmodifiedAttackRange() - 5.0f : tmpl->getRA3MinimumAttackRange();
 	if ( range <= 0.0f )
 		return false;
 	const Coord3D *a = obj->getPosition();
 	const Coord3D *b = target->getPosition();
-	const Real dx = b->x - a->x, dy = b->y - a->y, dz = b->z - a->z;
-	return range * range > dx * dx + dy * dy + dz * dz;
+	if ( attackMinRangeOld() )
+	{
+		const Real dx = b->x - a->x, dy = b->y - a->y, dz = b->z - a->z;
+		return range * range > dx * dx + dy * dy + dz * dz;
+	}
+	const Real dx = b->x - a->x, dy = b->y - a->y;
+	Real d = sqrtf( dx * dx + dy * dy ) - obj->getGeometryInfo().getBoundingCircleRadius()
+		- target->getGeometryInfo().getBoundingCircleRadius();
+	if ( d < 0.0f )
+		d = 0.0f;
+	return range * range > d * d;
 }
 
 /// 80DB80 (IDA round 21 A items 7 / 10, fire21.c E1): the target runs away from the owner: (with an AI target record,
@@ -1359,7 +1405,8 @@ Bool attackWeaponIdle( State *state, Int arg ) { return !weaponBusy( state->getM
 /// the target's lead, 8044E0, 80DB80's aim direction; with the machine's +125 also 6DD370, with the argument also
 /// 7FDA80). Ours: the current weapon's range (Weapon::isWithinAttackRange); the target template's +204 0x400 (a horde:
 /// the owner's own target instead), +125 and the argument left out (not known)
-/// IDA round 21 A item 10 (E1): a target that runs away (80DB80) with the template's +314 clear: status 115 on -> false
+/// IDA round 21 A item 10 (E1): a target that runs away (80DB80) with the template's +314 clear (F3-2: the weapon's
+/// FinishAttackOnceStarted, weaponTemplate314): status 115 on -> false
 /// (1 goes on moving while it fires), else the range with the target's lead point (Flag_Op: ours without).
 /// GGC_RA3_ATTACK_FIREMOVE_OFF=1: no veto
 Bool attackInRange( State *state, Int arg )
@@ -1570,11 +1617,14 @@ void aimStep( Object *obj, Real tolerance, Real turnBy )
 /// 7FDD10 with the argument 157 (8036B0's 37 and 86 -> 84; round 11 E2, its code not exported): the object's status 157
 /// (RESET_GOAL_POSITION); ours takes it off as it tests it, as 7FDEB0 its 201 (nobody sets 157 for a ground unit in
 /// ours: 20.6.4). E0
-/// IDA round 21 A item 9 (E1): 7FDD10 first says no when the goal object is within the weapon's range less 5 (6FEA10)
+/// IDA round 21 A item 9 (E1): 7FDD10 first says no when the goal object is nearer than the weapon's minimum range less
+/// 5 (6FEA10; F3-2, round 22 A 22.1.8, E1: round 21 A had "within the range less 5"): the goal point stays while the
+/// target is too near (157 left as it is). Nothing in ours sets 157 for a unit that attacks (only the miners' 2010), so
+/// this is not reached yet
 Bool resetGoalTaken( State *state, Int arg )
 {
 	Object *obj = state->getMachineOwner();
-	if ( withinRangeLess5( obj->getCurrentWeapon(), obj, goalOf( state ) ) )
+	if ( insideMinimumRange( obj->getCurrentWeapon(), obj, goalOf( state ) ) )
 		return false;
 	static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
 	if ( resetGoal < 0 || !RA3WeaponStatuses::isOn( obj, resetGoal ) )
@@ -1587,13 +1637,16 @@ Bool resetGoalTaken( State *state, Int arg )
 /// 82B930: unless the AI circles (vt+592), with the goal object and a weapon that must get closer, an attack spot
 /// (7F5160, then two path builders) where the weapon reaches it, the move backwards when that spot is behind; the goal
 /// cells (6DD230); then 7A9580's path request there (as 85's), or with no spot AIInternal_moveShared after 7EE790
-/// (AI+396 from the weapon's range). Ours (F3 stand-in 1): Generals' attack path (AIUpdateInterface::requestAttackPath:
-/// to a place the current weapon reaches the goal object, or the point, from); without a weapon the point's path
-/// (requestPath); the answer as 7F51E0 (waiting: go on; no path: failure; else success). IDA round 21 A item 7 (82B930,
-/// E1): a goal object that runs away (80DB80) beyond the range less 5 (6FEA10) gets the plain path to the machine's
-/// point (7A9580, no attack spot): ours too. Not ours: the circling (AI vt+592), the template's +226 0x1 and the
-/// weapon's bit 6 (Bit_at172) that also take the plain path, the weapon set's update before the spot search, the team
-/// path's turn (locomotor +164), 7EE790 (AI+396)
+/// (AI+396 from the weapon's minimum range, F3-2). Ours (F3 stand-in 1): Generals' attack path
+/// (AIUpdateInterface::requestAttackPath: to a place the current weapon reaches the goal object, or the point, from);
+/// without a weapon the point's path (requestPath); the answer as 7F51E0 (waiting: go on; no path: failure; else
+/// success). IDA round 21 A item 7 (82B930, E1): a goal object that runs away (80DB80) and is not nearer than the
+/// minimum range less 5 (6FEA10; F3-2, round 22 A 22.1.8, E1: round 21 A had "beyond the range less 5"; with a
+/// MinimumAttackRange of 5 or less, every one that runs away) gets the plain path to the machine's point (7A9580, no
+/// attack spot): ours too. Not ours: the circling (AI vt+592), the template's +226 0x1 and the weapon's bit 6
+/// (Bit_at172) that also take the plain path, the weapon set's update before the spot search, the team path's turn
+/// (locomotor +164), 7EE790 (AI+396: the MinimumAttackRange less 5 times 0.02 when that is above 50, else 1.0; F3-2,
+/// round 22 A 22.1.8 item 5, E1)
 class RA3CreateAttackPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CreateAttackPathState, "RA3CreateAttackPathState" )
@@ -1608,7 +1661,8 @@ public:
 		const Object *goalObj = getMachineGoalObject();
 		Coord3D pos = *getMachineGoalPosition();
 		const Weapon *weapon = obj->getCurrentWeapon();
-		const Bool runsAway = goalObj != nullptr && !withinRangeLess5( weapon, obj, goalObj ) && targetRunsAway( obj, goalObj );
+		const Bool runsAway = goalObj != nullptr && !insideMinimumRange( weapon, obj, goalObj )
+			&& targetRunsAway( obj, goalObj );
 		if ( weapon == nullptr || runsAway )
 			ai->requestPath( &pos, FALSE );
 		else if ( goalObj )
