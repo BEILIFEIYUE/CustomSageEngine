@@ -1788,6 +1788,19 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// order): 69FED0's attack view test (RA3FsmTable.cpp, attackViewBlocker)
 	if (ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT"))
 		s += "  RA3AttackNeedsLineOfSight = Yes\n";
+	// (f3d, IDA round 23 B 23.3.3) 725950 / 713770's fields: the height bonus (RangeBonusMinHeight +12, RangeBonus +16,
+	// RangeBonusPerFoot +20), RestrictedHeightRange (+168), UseCenterForRangeCheck (+325), ContactWeapon (+324): rules 4's
+	// range test (RA3FsmTable.cpp objectInRange, Weapon::getRA3Reach)
+	if (ra3Rules)
+	{
+		for (const char *field : {"RangeBonusMinHeight", "RangeBonus", "RangeBonusPerFoot", "RestrictedHeightRange"})
+			if (t.getFloat(field) != 0)
+				s += std::string("  RA3") + field + " = " + num(t.getFloat(field)) + "\n";
+		if (t.getBool("UseCenterForRangeCheck"))
+			s += "  RA3UseCenterForRangeCheck = Yes\n";
+		if (t.getBool("ContactWeapon"))
+			s += "  RA3ContactWeapon = Yes\n";
+	}
 	// what it can target (RequiredAntiMask): the air classes as the engine has them, and Red Alert 3's classes
 	// of what is not in the air instead of the engine's AntiGround (Weapon.h, WEAPON_ANTI_RA3_SURFACE)
 	s += antiLines(t);

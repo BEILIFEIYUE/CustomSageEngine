@@ -638,6 +638,15 @@ Bool attackRangeOld()
 	return old;
 }
 
+/// (rules 4, f3d; IDA round 23 B 23.3.3, E1) GGC_RA3_RANGE_OBJ_OLD=1: an object's range is Weapon's (isWithinAttackRange /
+/// isGoalPosWithinAttackRange, F3-3 / F3-3b) instead of 725950's object branch (objectInRange), and a point's reach
+/// getAttackRange less 5 (F3-3b) instead of 713770's with its height term and UseCenterForRangeCheck
+Bool rangeObjOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_RANGE_OBJ_OLD") && GGC_LOGIC_ENV("GGC_RA3_RANGE_OBJ_OLD")[0] == '1';
+	return old;
+}
+
 /// (rules 4, F2 part 3) GGC_RA3_ROTATE_PATH_OLD=1: 37 succeeds at once (the old mover's turn at its start,
 /// Locomotor::ra3StartTurn, as before)
 Bool rotatePathOld()
@@ -1431,6 +1440,54 @@ Bool weaponBusy( const Object *obj )
 	return weapon->ra3Finishing();
 }
 
+/// 725950 for an object (f3d; IDA round 23 B 23.3.3, fa23.c E1) with its last argument 1 (747220, and 7421B0 from
+/// Slot_match52: the minimum range asked) and its a6 0, from `from` (the owner's place, or a cell's for 804620):
+/// - a MeleeWeapon (+303): the owner's layer (+1108) 1 and the target's 18 or above -> no (no layer of ours is 18 or
+///   above: left out); the layers differ and the two heights more than 10 apart -> no (ours: Object::getLayer);
+/// - the distance squared: with UseCenterForRangeCheck (+325) the centres' in 2D, the owner's own place (a2+56 / +60, not
+///   `from`: as the original); else between the two geometries from `from` (9860B0 / 7189B0 / 68A3E0: ours the
+///   partition's 2D distance between the bounding circles, as Weapon::isWithinAttackRange, getGoalDistanceSquared from
+///   another place);
+/// - too near when the minimum range (MinimumAttackRange less 5, at least 0: getRA3MinimumAttackRange; 0 with the
+///   owner's +132 0x80: not ours) squared less 1 is above it; out of reach when 713770's reach (Weapon::getRA3Reach, the
+///   target's height less `from`'s) squared is below it;
+/// - a ContactWeapon (+324) against a target whose template has +192 0x200 (KindOf 9, STRUCTURE): only when the two
+///   geometries touch at their places (9881D0 with the owner's angle 0 and the target's +68: ours
+///   PartitionManager::geomCollidesWithGeom).
+/// A bridge: Weapon's (its two attack points). GGC_RA3_RANGE_OBJ_OLD=1: Weapon::isWithinAttackRange from the owner's
+/// place, isGoalPosWithinAttackRange from another (F3-3 / F3-3b)
+Bool objectInRange( const Weapon *weapon, const Object *obj, const Coord3D *from, const Object *target )
+{
+	const Bool here = from == obj->getPosition();
+	if ( rangeObjOld() || target->isKindOf( KINDOF_BRIDGE ) )
+		return here ? weapon->isWithinAttackRange( obj, target )
+			: weapon->isGoalPosWithinAttackRange( obj, from, target, target->getPosition() );
+	const WeaponTemplate *tmpl = weapon->getTemplate();
+	const Coord3D *at = target->getPosition();
+	if ( tmpl->isRA3MeleeWeapon() && obj->getLayer() != target->getLayer() && fabs( from->z - at->z ) > 10.0f )
+		return false;
+	Real distSqr;
+	if ( tmpl->isRA3UseCenterForRangeCheck() )
+	{
+		const Coord3D *own = obj->getPosition();
+		const Real dx = at->x - own->x, dy = at->y - own->y;
+		distSqr = dx * dx + dy * dy;
+	}
+	else
+		distSqr = here ? ThePartitionManager->getDistanceSquared( obj, target, FROM_BOUNDINGSPHERE_2D )
+			: ThePartitionManager->getGoalDistanceSquared( obj, from, target, FROM_BOUNDINGSPHERE_2D );
+	const Real least = tmpl->getRA3MinimumAttackRange();
+	if ( least * least - 1.0f > distSqr )
+		return false;
+	const Real reach = weapon->getRA3Reach( obj, at->z - from->z );
+	if ( reach * reach < distSqr )
+		return false;
+	if ( !tmpl->isRA3ContactWeapon() || !target->isKindOf( KINDOF_STRUCTURE ) )
+		return true;
+	return ThePartitionManager->geomCollidesWithGeom( from, obj->getGeometryInfo(), 0.0f, at, target->getGeometryInfo(),
+		target->getOrientation() );
+}
+
 /// 6FEA10 (IDA round 21 A items 7 / 9, mtao21.c E1): the target nearer than the weapon template's +8 less 5, that above
 /// 0. F3-2: +8 is MinimumAttackRange (IDA round 22 A 22.1.8, E1; its CPU cases C22.1a-c E2), so it says "too near to
 /// shoot", not "in range" (round 21 A's reading); +8 less 5, at least 0, is 6DED20, our
@@ -1596,7 +1653,8 @@ Bool attackInRange( State *state, Int arg )
 	if ( !attackFireMoveOff() && matchSpeed >= 0 && !weaponTemplate314( weapon ) && targetRunsAway( obj, target )
 		&& RA3WeaponStatuses::isOn( obj, matchSpeed ) )
 		return false;
-	return weapon->isWithinAttackRange( obj, target );
+	// (f3d, IDA round 23 B 23.3.3) 7421B0's 725950, its object branch (GGC_RA3_RANGE_OBJ_OLD=1: Weapon's)
+	return objectInRange( weapon, obj, obj->getPosition(), target );
 }
 
 /// 81C520 (E1): no weapon or one not busy, and not in range (81C350)
@@ -1622,8 +1680,16 @@ Bool pointInRange( const Weapon *weapon, const Object *obj, const Coord3D *from,
 			: weapon->isGoalPosWithinAttackRange( obj, from, nullptr, at );
 	const Real dx = from->x - at->x, dy = from->y - at->y;
 	const Real d = sqrtf( dx * dx + dy * dy ) - obj->getGeometryInfo().getBoundingCircleRadius();
-	const Real distSqr = d < 0.0f ? 0.0f : d * d;
-	const Real reach = weapon->getAttackRange( obj ) - 5.0f;
+	Real distSqr = d < 0.0f ? 0.0f : d * d;
+	// (f3d, IDA round 23 B 23.3.3, E1) UseCenterForRangeCheck (+325): the owner's own centre to the point, squared (2D,
+	// no radius; the owner's place, not `from`, as the original); the reach 713770 with its height term (the point's
+	// height less `from`'s: Weapon::getRA3Reach). GGC_RA3_RANGE_OBJ_OLD=1: as F3-3b
+	if ( !rangeObjOld() && weapon->getTemplate()->isRA3UseCenterForRangeCheck() )
+	{
+		const Coord3D *own = obj->getPosition();
+		distSqr = ( own->x - at->x ) * ( own->x - at->x ) + ( own->y - at->y ) * ( own->y - at->y );
+	}
+	const Real reach = ( rangeObjOld() ? weapon->getAttackRange( obj ) : weapon->getRA3Reach( obj, at->z - from->z ) ) - 5.0f;
 	const Real least = weapon->getTemplate()->getRA3MinimumAttackRange();
 	if ( least * least - 1.0f > distSqr )
 		return false;
@@ -1776,7 +1842,8 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	}
 	if ( !bodyAimed( obj, victim ? victim->getPosition() : pos ) )
 		return;
-	if ( !weaponBusy( obj ) && ( victim ? !weapon->isWithinAttackRange( obj, victim )
+	// (f3d, IDA round 23 B 23.3.3) the first request's range: 747220 = 725950's object branch, as 81C350's
+	if ( !weaponBusy( obj ) && ( victim ? !objectInRange( weapon, obj, obj->getPosition(), victim )
 		: !pointInRange( weapon, obj, obj->getPosition(), pos ) ) )
 		return;
 	if ( weapon->getStatus() != READY_TO_FIRE )
@@ -1967,8 +2034,9 @@ Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 	// first, for an object (GGC_RA3_ATTACK_ANTIMASK_OLD=1: not asked)
 	if ( s.target && !weaponAntiTakes( s.weapon, s.target ) )
 		return otherSlotReaches( s.obj, s.weapon, s.target, &from );
+	// (f3d, IDA round 23 B 23.3.3) 804620 -> 7421B0 -> 725950's object branch from the cell's place
 	if ( s.target )
-		return s.weapon->isGoalPosWithinAttackRange( s.obj, &from, s.target, s.target->getPosition() );
+		return objectInRange( s.weapon, s.obj, &from, s.target );
 	return pointInRange( s.weapon, s.obj, &from, &s.at );
 }
 

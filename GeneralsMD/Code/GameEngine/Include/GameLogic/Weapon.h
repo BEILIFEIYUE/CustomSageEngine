@@ -496,6 +496,15 @@ public:
 	/// OpenCNC (F3-3, IDA round 22 A 22.1.5): Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4): the attack
 	/// view test of Red Alert 3's attack states (RA3FsmTable.cpp, 69FED0)
 	Bool isRA3AttackNeedsLineOfSight() const { return m_ra3NeedsLineOfSight; }
+	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): 725950 / 713770's fields (the importer's RA3* lines): the height bonus
+	/// (RangeBonusMinHeight +12, RangeBonus +16, RangeBonusPerFoot +20), RestrictedHeightRange (+168),
+	/// UseCenterForRangeCheck (+325), ContactWeapon (+324): Weapon::getRA3Reach, RA3FsmTable.cpp's objectInRange
+	Real getRA3RangeBonusMinHeight() const { return m_ra3RangeBonusMinHeight; }
+	Real getRA3RangeBonus() const { return m_ra3RangeBonus; }
+	Real getRA3RangeBonusPerFoot() const { return m_ra3RangeBonusPerFoot; }
+	Real getRA3RestrictedHeightRange() const { return m_ra3RestrictedHeightRange; }
+	Bool isRA3UseCenterForRangeCheck() const { return m_ra3UseCenterForRange; }
+	Bool isRA3ContactWeapon() const { return m_ra3ContactWeapon; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
 	static Bool ra3Round14On();
 	Int getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest = FALSE) const;
@@ -687,6 +696,12 @@ private:
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
+	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight
+	Real m_ra3RangeBonus = 0.0f;			///< (f3d) getRA3RangeBonus
+	Real m_ra3RangeBonusPerFoot = 0.0f;		///< (f3d) getRA3RangeBonusPerFoot
+	Real m_ra3RestrictedHeightRange = 0.0f;	///< (f3d) getRA3RestrictedHeightRange
+	Bool m_ra3UseCenterForRange = FALSE;	///< (f3d) isRA3UseCenterForRangeCheck
+	Bool m_ra3ContactWeapon = FALSE;		///< (f3d) isRA3ContactWeapon
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
 	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
@@ -767,6 +782,8 @@ public:
 	Bool isTooClose(const Object *source, const Coord3D *pos) const;
 
 	Bool isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const;
+	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): Red Alert 3's reach 713770 against a target dz above the shooter
+	Real getRA3Reach(const Object *source, Real dz) const;
 
 	//Used only by garrison contains that move objects around before doing the range check.
 	//If target object is specified, we'll use his position, but if it's nullptr we will use the

@@ -235,6 +235,12 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3PreAttackPer",					INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackPer) },
 	{ "RA3FinishAttackOnceStarted",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FinishAttack) },
 	{ "RA3AttackNeedsLineOfSight",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NeedsLineOfSight) },
+	{ "RA3RangeBonusMinHeight",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusMinHeight) },
+	{ "RA3RangeBonus",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonus) },
+	{ "RA3RangeBonusPerFoot",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusPerFoot) },
+	{ "RA3RestrictedHeightRange",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RestrictedHeightRange) },
+	{ "RA3UseCenterForRangeCheck",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3UseCenterForRange) },
+	{ "RA3ContactWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ContactWeapon) },
 	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
 	{ "RA3FiringLoopSoundStopsOnReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSoundStopsOnReload) },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
@@ -2966,6 +2972,34 @@ Real Weapon::getAttackRange(const Object *source) const
 	//	attackRange += container->getGeometryInfo().getBoundingCircleRadius();
 	//}
 	//return attackRange;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3, fa23.c E1): Red Alert 3's reach 713770 against a target dz above the
+	shooter (the target's height less the shooter's place's): AttackRange less 5; when the shooter is at least
+	RangeBonusMinHeight above it (-dz >= +12), plus RangeBonus (+16) and RangeBonusPerFoot (+20) for every foot beyond; 0
+	when RestrictedHeightRange (+168) is above 0 and |dz| beyond it, or the sum below 0; times the range bonus (6F9260:
+	ours the weapon bonus's RANGE, as getAttackRange; 7EF6F0's cap with the owner's +132 0x20000000: not ours); with
+	ScaleAttackRangeByAmmoRemaining (+295) times the clip's share left (as getAttackRange). With none of the height
+	fields it is getAttackRange (the same arithmetic). Without Red Alert 3's range rules (ra3RangeRules: GGC_RA3_RANGE_OLD=1,
+	not Red Alert 3): getAttackRange */
+Real Weapon::getRA3Reach(const Object *source, Real dz) const
+{
+	if (!ra3RangeRules())
+		return getAttackRange(source);
+	WeaponBonus bonus;
+	computeBonus(source, 0, bonus);
+	const Real minHeight = m_template->getRA3RangeBonusMinHeight();
+	Real reach = m_template->getUnmodifiedAttackRange() - 5.0f;
+	if (-dz >= minHeight)
+		reach += m_template->getRA3RangeBonus() + (-dz - minHeight) * m_template->getRA3RangeBonusPerFoot();
+	const Real restricted = m_template->getRA3RestrictedHeightRange();
+	if ((restricted > 0.0f && fabs(dz) > restricted) || reach < 0.0f)
+		reach = 0.0f;
+	reach = reach * bonus.getField(WeaponBonus::RANGE);
+	if (m_template->isRA3ScaleRangeByAmmo() && m_template->getClipSize() > 0)
+		return reach * (Real)m_ammoInClip / (Real)m_template->getClipSize();
+	return reach;
 }
 
 //-------------------------------------------------------------------------------------------------
