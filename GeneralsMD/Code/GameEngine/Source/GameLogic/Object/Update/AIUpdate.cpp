@@ -532,7 +532,12 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	if (!s_goalClaimOff && ra3GoalClaimEarlyOld() && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement() && RA3Push::active(getObject()))
 	{
 		const Coord3D asked = m_requestedDestination;
-		if (RA3Push::goalAdjust3x3(getObject()))	// (M3 commit D2, round 21 B D-4: 6ACF10's 3 x 3)
+		if (RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, Pathfinder::adjustGoalRA3v23)
+		{
+			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination))
+				TheAI->pathfinder()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
+		}
+		else if (RA3Push::goalAdjust3x3(getObject()))	// (M3 commit D2, round 21 B D-4: 6ACF10's 3 x 3)
 			TheAI->pathfinder()->adjustGoalRA3(getObject(), &m_requestedDestination);
 		else if (!TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
 			m_requestedDestination = asked;
@@ -638,7 +643,12 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
 		const Bool mayMove = getStateMachine()->getGoalObject() == nullptr && !(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving));
 		const Coord3D asked = m_requestedDestination;
-		if (mayMove && RA3Push::goalAdjust3x3(getObject()))	// (round 21 B D-4: 6ACF10's 3 x 3)
+		if (mayMove && RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, Pathfinder::adjustGoalRA3v23)
+		{
+			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination))
+				TheAI->pathfinder()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
+		}
+		else if (mayMove && RA3Push::goalAdjust3x3(getObject()))	// (round 21 B D-4: 6ACF10's 3 x 3)
 			TheAI->pathfinder()->adjustGoalRA3(getObject(), &m_requestedDestination);
 		else if (mayMove && !TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
 			m_requestedDestination = asked;

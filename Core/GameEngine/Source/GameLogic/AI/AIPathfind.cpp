@@ -2070,6 +2070,319 @@ void Pathfinder::adjustGoalRA3(Object *obj, Coord3D *dest)
 	place(cell.x, cell.y);
 }
 
+/**
+ * OpenCNC (Red Alert 3, rules 4; IDA round 23 23.2.1-23.2.3, E1: sh23.c 6A6E40 (422), 69FCF0 (1382); 6DD350 -> 68C030: E2)
+ * the original's "the footprint fits" for a goal: 6A6E40 walks the footprint's cells through 69FCF0 (its count n is always
+ * 0: the context's +8 byte is 0, so 6ACF10's and 6B1A30's "n == 0" test nothing). A cell does not fit when it is off the
+ * map, a cliff (type 2), impassable (5 / 6), or a structure's (4) that is not the ignored obstacle; else the goal claims on
+ * it decide (69FCF0 reads only the claim list 0, the goal claims: a standing unit claims its own cells, 755F70 -> 6B3100 ->
+ * 6B1B40), other than obj's own and the ignored obstacle's:
+ *  - an ally's (6FB8D0 == 2): no (69FCF0's template +216 0x400 rule, KindOf bit 202, not mapped);
+ *  - an enemy's or a neutral's: no only when all three hold: it stands at its own goal (6DD350 -> 68C030, its goal cell is
+ *    its position cell; ours: the cell UNIT_PRESENT_FIXED, its goal and position claims both on it), obj cannot crush it
+ *    (75CE20 with 2: RA3Push::crushes, the crush levels with ExtraCrushLevels: a tank buster idle in its hole, USER_6, is
+ *    30), and not obj PATH_THROUGH_INFANTRY while it is INFANTRY.
+ * No status is tested (NO_COLLISIONS 4, IMMOBILE 51, IN_SPIDER_HOLE 222: none in the original's pathfinder, round 23's
+ * bit_readers.tsv). Kept from checkDestination: an aircraft that adjusts its goal tests the aircraft goals alone; a squad and
+ * its members share their places (1.3.2). Not mapped: 69FCF0's gate (+0x14, Cell_gateCode), the cell bit 0x40000 with
+ * 6DD470, the units not looked at (6A6E40's a8: AI+1084), the count mode. Differs from checkDestination in the cliff, in
+ * the neutral claimant, in PATH_THROUGH_INFANTRY and in the crush test (75CE20 for Generals' canCrushOrSquish).
+ */
+Bool Pathfinder::ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell)
+{
+	const Int numCellsAbove = iRadius + (centerInCell ? 1 : 0);
+	Bool checkForAircraft = false;
+	ObjectID ignoreId = INVALID_ID;
+	ObjectID objID = INVALID_ID;
+	if (obj && obj->getAIUpdateInterface()) {
+		ignoreId = obj->getAIUpdateInterface()->getIgnoredObstacleID();
+		checkForAircraft = obj->getAI()->isAircraftThatAdjustsDestination();
+		objID = obj->getID();
+	}
+	const Bool pathThroughInfantry = obj != nullptr && obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY);
+	for (Int i = cellX - iRadius; i < cellX + numCellsAbove; i++) {
+		for (Int j = cellY - iRadius; j < cellY + numCellsAbove; j++) {
+			PathfindCell *cell = getCell(layer, i, j);
+			if (!cell) {
+				return false;
+			}
+			if (checkForAircraft) {
+				if (!cell->isAircraftGoal() || cell->getGoalAircraft() == objID) {
+					continue;
+				}
+				return false;
+			}
+			if (cell->getType() == PathfindCell::CELL_OBSTACLE) {
+				if (cell->isObstaclePresent(ignoreId)) {
+					continue;
+				}
+				return false;
+			}
+			if (cell->getType() == PathfindCell::CELL_CLIFF || IS_IMPASSABLE(cell->getType())) {
+				return false;	// (69FCF0: types 2, 5, 6)
+			}
+			if (cell->getFlags() == PathfindCell::NO_UNITS) {
+				continue;
+			}
+			const ObjectID goalUnitID = cell->getGoalUnit();
+			if (goalUnitID == objID || goalUnitID == ignoreId || goalUnitID == INVALID_ID) {
+				continue;
+			}
+			if (!obj) {
+				return false;
+			}
+			Object *unit = TheGameLogic->findObjectByID(goalUnitID);
+			if (!unit) {
+				continue;
+			}
+			if (sameSquad(obj, unit)) {
+				continue;
+			}
+			if (obj->getRelationship(unit) == ALLIES) {
+				return false;	// (an ally's goal claim)
+			}
+			if (cell->getFlags() != PathfindCell::UNIT_PRESENT_FIXED) {
+				continue;	// (6DD350: it does not stand at its goal)
+			}
+			if (RA3Push::crushes(obj, unit, TRUE)) {
+				continue;	// (75CE20 with 2)
+			}
+			if (pathThroughInfantry && unit->isKindOf(KINDOF_INFANTRY)) {
+				continue;
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
+/** OpenCNC (rules 4; IDA round 21 B, round 23) the start cell of the original's goal adjust (6ACF10 / 690F20: Point_scale
+	with Count_halfOdd's parity) as adjustGoalRA3 takes it: on the original's grid of 20 for a Red Alert 3 width (an odd
+	count of its cells: the middle of one; even: a corner), else Generals' snap on ours */
+static ICoord2D ra3GoalStartCell(Pathfinder *pf, const Coord3D &dest, Int w, Bool ra3Grid, Bool center)
+{
+	ICoord2D cell;
+	if (ra3Grid)
+	{
+		const Real g = 2.0f * PATHFIND_CELL_SIZE_F;
+		const Bool odd = ((w / 2) & 1) != 0;
+		const Real gx = odd ? (Real)floor(dest.x / g) * g + 0.5f * g : (Real)floor(dest.x / g + 0.5f) * g;
+		const Real gy = odd ? (Real)floor(dest.y / g) * g + 0.5f * g : (Real)floor(dest.y / g + 0.5f) * g;
+		cell.x = REAL_TO_INT_FLOOR(gx / PATHFIND_CELL_SIZE_F + 0.5f);
+		cell.y = REAL_TO_INT_FLOOR(gy / PATHFIND_CELL_SIZE_F + 0.5f);
+	}
+	else
+	{
+		Coord3D cellDest = dest;
+		if (!center)
+		{
+			cellDest.x += PATHFIND_CELL_SIZE_F/2;
+			cellDest.y += PATHFIND_CELL_SIZE_F/2;
+		}
+		pf->worldToCell(&cellDest, &cell);
+	}
+	return cell;
+}
+
+/**
+ * OpenCNC (Red Alert 3, rules 4; IDA round 23 23.2.1 / 23.2.4, E1: sh23.c 6ACF10 (4-215)) 6ACF10 as round 23 reads it: the
+ * goal adjust of a move's start (83's enter 820DB0 -> 6114D0 -> 6ACF10, sh23.c 4929: ours 85's enter and requestPath) and
+ * 817C90's after 690F20 found nothing (ours AIInternalMoveToState::onEnter):
+ * 1. the point to its cell's point for the footprint (the original's grid of 20 for a Red Alert 3 width: ra3GoalStartCell);
+ * 2. kept if the footprint fits there (6A6E40: ra3GoalFits; its count n is always 0, so nothing else is asked);
+ * 3. else the first of the 3 x 3 cells round it that fits, x outer (x-1..x+1), y inner;
+ * 4. else, for a one-cell unit (Count_halfOdd's half 0), the first of the 3 x 3 whose goal claims (the cell's claim list 0)
+ *    are none or its own, then the first whose Grid_Accessor(cell, id) is 0 (not known; ours: no other unit present);
+ * 5. else the point of 1 (it never fails).
+ * D-4 (adjustGoalRA3) differs in 2-3 (another unit's goal claim refused as well: round 21's reading of n) and in 4's order.
+ */
+void Pathfinder::adjustGoalRA3v23(Object *obj, Coord3D *dest)
+{
+	if (obj == nullptr || dest == nullptr)
+		return;
+	Int iRadius;
+	Bool center;
+	getRadiusAndCenter(obj, iRadius, center);
+	const Int w = ra3PathfindWidthCells(obj);
+	const Bool ra3Grid = w != 0 && !center;
+	const Int step = ra3Grid ? 2 : 1;
+	const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(dest);
+	const ICoord2D cell = ra3GoalStartCell(this, *dest, w, ra3Grid, center);
+	const ObjectID me = obj->getID();
+	// (the user's option (a), 2026-11-07) only an occupied goal is adjusted: when the footprint fits at the asked point's
+	// own cell (ours, the 10-grid), the goal stays exactly where it was asked. The original's goals sit on its 20-grid,
+	// but ours claim, push and crush on the 10-grid: snapping a free goal moved the encounters (t12_head, t12_merge,
+	// voices); an occupied one goes to the 20-grid as round 23 reads 6ACF10 (spiderhole, test16-1)
+	{
+		const ICoord2D own = ra3GoalStartCell(this, *dest, w, FALSE, center);
+		if (ra3GoalFits(obj, own.x, own.y, layer, iRadius, center))
+			return;
+	}
+	const Int above = iRadius + (center ? 1 : 0);
+	// the footprint's cells: none holds another unit's goal claim (claims), none another unit (units)
+	auto none = [&](Int x, Int y, Bool claims) -> Bool {
+		for (Int i = x - iRadius; i < x + above; ++i)
+			for (Int j = y - iRadius; j < y + above; ++j)
+			{
+				PathfindCell *c = getCell(layer, i, j);
+				if (c == nullptr)
+					return FALSE;
+				const ObjectID id = claims ? c->getGoalUnit() : c->getPosUnit();
+				if (id != INVALID_ID && id != me)
+					return FALSE;
+			}
+		return TRUE;
+	};
+	auto place = [&](Int x, Int y) {
+		PathfindCell *c = getCell(layer, x, y);
+		adjustCoordToCell(x, y, center, *dest, c ? c->getLayer() : layer);
+	};
+	if (ra3GoalFits(obj, cell.x, cell.y, layer, iRadius, center))
+	{
+		place(cell.x, cell.y);
+		return;
+	}
+	for (Int dx = -1; dx <= 1; ++dx)
+		for (Int dy = -1; dy <= 1; ++dy)
+		{
+			const Int x = cell.x + dx * step, y = cell.y + dy * step;
+			if (ra3GoalFits(obj, x, y, layer, iRadius, center))
+			{
+				place(x, y);
+				return;
+			}
+		}
+	const Bool oneCell = ra3Grid ? w == 2 : iRadius == 0;
+	if (oneCell)
+	{
+		for (Int pass = 0; pass < 2; ++pass)
+			for (Int dx = -1; dx <= 1; ++dx)
+				for (Int dy = -1; dy <= 1; ++dy)
+				{
+					const Int x = cell.x + dx * step, y = cell.y + dy * step;
+					if (none(x, y, pass == 0))
+					{
+						place(x, y);
+						return;
+					}
+				}
+	}
+	place(cell.x, cell.y);
+}
+
+/**
+ * OpenCNC (Red Alert 3, rules 4; IDA round 23 23.2.4, E1: pq23.c 690F20 (11434); 68D810: round 22 f3e22.c 2950; 68A130's
+ * spiral and 6B1A30: capstone on the original's code, E2; 6B0180: sh23.c 7818, E1) 690F20, the goal adjust of the original's
+ * AIInternalMoveToState enter (817C90: AI_moveTo, AI_moveAside, AI_tighten, AI_panic... ; ours AIInternalMoveToState::onEnter,
+ * so also AIMoveOutOfTheWayState's give-way), before 6ACF10:
+ * - the start cell as 6ACF10's (ra3GoalStartCell); the goal's height (its layer's) and layer;
+ * - 68D810: the start cell, then 68A130's square spiral (+x, +y, -x, -y; laps of four runs of s, s, s+1, s+1 cells,
+ *   s = 1, 3, 5, ...; one of the original's cells a step: 2 of ours for a Red Alert 3 width). PathfindSettings'
+ *   MaxCellsAdjustToNearestValidCell (CE3E2C +40: 400, our MAX_ADJUSTMENT_CELL_COUNT) less 4s + 2 before each lap, laps while
+ *   some is left: 10 laps, 420 cells. Once a cell passes, the rest of its lap is still walked and a later cell passes only
+ *   nearer (dx^2 + dy^2 smaller, in cells); the lap's best is taken at its end;
+ * - a cell passes (6B1A30 -> 6B0180; its quick-path rule is Generals' checkForAdjust's): it is on the map; not a cliff (type
+ *   2) for a ground unit; inside the logical map for a human player (6B0180's a3: the player not a computer); the footprint
+ *   fits (6A6E40: ra3GoalFits; its count n being 0, 6B1A30's fewest-units fallback, +0x20 / +0x28, is never used); an
+ *   aircraft then passes; else its point not over 100 above or below the goal's height (when that is above 0), and a quick
+ *   path from the object to it, or, when there is none to the goal, from the goal to it (6AF940: clientSafeQuickDoesPathExist);
+ * - found: the goal is that cell's point (Point_times20), TRUE; none: the goal as it was, FALSE (then 6ACF10).
+ * Not mapped: AI+1084 (6A6E40's a8, the units not looked at: taken as 0), the height for template +212 0x200000
+ * (Sample_below15), 6B0180's layer test of each footprint cell (our cells are the layer's own). Generals' adjustDestination
+ * differs: the first cell that passes (no lap), checkDestination's test, the exact point kept for a human's single unit.
+ */
+Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest)
+{
+	if (obj == nullptr || dest == nullptr)
+		return FALSE;
+	Int iRadius;
+	Bool center;
+	getRadiusAndCenter(obj, iRadius, center);
+	const Int w = ra3PathfindWidthCells(obj);
+	const Bool ra3Grid = w != 0 && !center;
+	const Int step = ra3Grid ? 2 : 1;
+	const PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(dest);
+	const ICoord2D start = ra3GoalStartCell(this, *dest, w, ra3Grid, center);
+	const Bool isAircraft = obj->isKindOf(KINDOF_AIRCRAFT);
+	Bool isHuman = true;
+	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getPlayerType() == PLAYER_COMPUTER)
+		isHuman = false;
+	const Coord3D goal = *dest;
+	const Real goalZ = TheTerrainLogic->getLayerHeight(goal.x, goal.y, layer);
+	const Bool pathToGoal = isAircraft || clientSafeQuickDoesPathExist(locomotorSet, obj->getPosition(), &goal);
+	auto passes = [&](Int x, Int y, Coord3D &out) -> Bool {
+		PathfindCell *c = getCell(layer, x, y);
+		if (c == nullptr)
+			return FALSE;
+		if (!isAircraft && c->getType() == PathfindCell::CELL_CLIFF)
+			return FALSE;
+		if (isHuman && (x < m_logicalExtent.lo.x || y < m_logicalExtent.lo.y || x > m_logicalExtent.hi.x || y > m_logicalExtent.hi.y))
+			return FALSE;
+		if (!ra3GoalFits(obj, x, y, layer, iRadius, center))
+			return FALSE;
+		adjustCoordToCell(x, y, center, out, c->getLayer());
+		if (isAircraft)
+			return TRUE;
+		const Real dz = out.z - goalZ;
+		if (goalZ > 0.0f && (dz > 100.0f || dz < -100.0f))
+			return FALSE;
+		if (clientSafeQuickDoesPathExist(locomotorSet, obj->getPosition(), &out))
+			return TRUE;
+		return !pathToGoal && clientSafeQuickDoesPathExist(locomotorSet, &goal, &out);
+	};
+	Coord3D p;
+	// (the user's option (a), 2026-11-07) only an occupied goal is adjusted: when the asked point's own cell (ours, the
+	// 10-grid) passes, the goal stays exactly where it was asked (see adjustGoalRA3v23)
+	{
+		const ICoord2D own = ra3GoalStartCell(this, goal, w, FALSE, center);
+		if (passes(own.x, own.y, p))
+			return TRUE;
+	}
+	if (passes(start.x, start.y, p))
+	{
+		*dest = p;
+		return TRUE;
+	}
+	static const Int dirX[4] = { 1, 0, -1, 0 };
+	static const Int dirY[4] = { 0, 1, 0, -1 };
+	Int remaining = (Int)MAX_ADJUSTMENT_CELL_COUNT;	// (MaxCellsAdjustToNearestValidCell: 400 in the original's data too)
+	Int dx = 0, dy = 0;
+	// (test16-1, E3) a tie of the nearest: the smaller x offset first (both recorded stops took (-1, 0) where (0, -1) and
+	// (0, +1) also fitted). GGC_RA3_GOAL_NEAREST_TIE_OLD=1: the spiral's first, as before
+	const Bool tieOld = GGC_LOGIC_ENV("GGC_RA3_GOAL_NEAREST_TIE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GOAL_NEAREST_TIE_OLD")[0] == '1';
+	for (Int side = 1; remaining > 0; side += 2)
+	{
+		remaining -= 4 * side + 2;
+		Int bestD2 = 0;	// (0: none yet)
+		Int bestDx = 0;
+		Coord3D best = goal;
+		for (Int run = 0; run < 4; ++run)
+		{
+			const Int len = run < 2 ? side : side + 1;
+			for (Int k = 0; k < len; ++k)
+			{
+				dx += dirX[run];
+				dy += dirY[run];
+				const Int d2 = dx * dx + dy * dy;
+				if (bestD2 != 0 && (d2 > bestD2 || (d2 == bestD2 && (tieOld || dx >= bestDx))))
+					continue;
+				if (passes(start.x + dx * step, start.y + dy * step, p))
+				{
+					best = p;
+					bestD2 = d2;
+					bestDx = dx;
+				}
+			}
+		}
+		if (bestD2 != 0)
+		{
+			*dest = best;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 Bool Pathfinder::checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
 																const Object *victim, const Coord3D *victimPos,
 																Int iRadius, Bool center,Coord3D *dest)

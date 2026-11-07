@@ -1115,9 +1115,18 @@ public:
 			adjust = FALSE;
 		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 		{
+			// (rules 4, IDA round 23 23.2.4, E1: 83's enter 820DB0 -> 6114D0 -> 6ACF10 alone; 85's own enter only claims) the
+			// original's 6ACF10 as round 23 reads it (Pathfinder::adjustGoalRA3v23: 69FCF0's test, ExtraCrushLevels);
+			// 690F20 first (test16-1, E3; GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1: 6ACF10 alone); GGC_RA3_GOAL_ADJUST23_OLD=1: as
+			// before (below)
+			if ( RA3Push::goalAdjust23( obj ) )
+			{
+				if ( !RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getLocomotorSet(), &goal ) )
+					TheAI->pathfinder()->adjustGoalRA3v23( obj, &goal );
+			}
 			// (rules 4, M3 commit D2; IDA round 21 B D-4, E1) with the push: the original's goal adjust 6ACF10 (3 x 3 cells,
 			// never fails: Pathfinder::adjustGoalRA3); GGC_RA3_GOAL_ADJUST_OLD=1: Generals' spiral, as before
-			if ( RA3Push::goalAdjust3x3( obj ) )
+			else if ( RA3Push::goalAdjust3x3( obj ) )
 				TheAI->pathfinder()->adjustGoalRA3( obj, &goal );
 			else if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getLocomotorSet(), &goal ) )
 				TheAI->pathfinder()->snapClosestGoalPosition( obj, &goal );

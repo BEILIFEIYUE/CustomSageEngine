@@ -965,6 +965,30 @@ Bool goalAdjust3x3( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (rules 4, IDA round 23 23.2.4) GGC_RA3_GOAL_ADJUST23_OLD: unset, the original's goal adjust as round 23 reads it
+	(Pathfinder::adjustGoalRA3v23: 6ACF10 with 69FCF0's test; Pathfinder::adjustGoalNearestRA3: 690F20, before it where the
+	original's AIInternalMoveToState enter 817C90 has it) for Red Alert 3's rule set with rules 4's physics or state machine
+	on; it comes before D-4 (goalAdjust3x3) and Generals' spiral. =1: those, as before */
+Bool goalAdjust23( const Object *obj )
+{
+	if (obj == nullptr || envOn( GGC_LOGIC_ENV("GGC_RA3_GOAL_ADJUST23_OLD") ))
+		return FALSE;
+	return OpenCNCRules::ruleSetOf( obj ) == OpenCNCRules::RULESET_RA3
+		&& (OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, round 23; test16-1, E3) the stand-ins of 83's 6114D0 (85's enter, requestPath) scan for the nearest cell
+	first (690F20) as 817C90 does: the original recording test16-1 (claude_docs/test16_1_decode.md) has a player's move onto
+	a dug-in Tank Buster stop at the nearest free cell (-1, 0), 33 and 38 from it, whichever way the Guardian came (round
+	23 read 6114D0 as 6ACF10 alone, sh23.c 4929, E1: its 3 x 3 with (-1, -1) first does not match the recording).
+	GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1: 6ACF10 alone (sh23f's first default) */
+Bool goalAdjust23Nearest()
+{
+	return !envOn( GGC_LOGIC_ENV("GGC_RA3_GOAL_ADJUST23_NEAREST_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (rules 4; IDA round 23 23.2.3: the goal test 69FCF0, sh23.c 1382, E1; 75CE20 / 75CD30: round 18 push.c 2172 / 2383, E1;
 	the crush levels 716690 / 716700, capstone on the original's code, E2) 75CE20(obj, other, 2), "obj may crush other", as
 	the goal test (69FCF0: Pathfinder::ra3GoalFits), the collision's classifier (76CEB0: classify) and its response (796AA0:

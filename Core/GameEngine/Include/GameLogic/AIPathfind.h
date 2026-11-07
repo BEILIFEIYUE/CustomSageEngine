@@ -265,6 +265,16 @@ public:
 	/// OpenCNC (Red Alert 3, rules 4, M3 commit D2; IDA round 21 B D-4) the original's goal adjust 6ACF10: the cell's centre,
 	/// or the first of the 3 x 3 cells round it that fits with no other claim (never fails). RA3Push::goalAdjust3x3 says when
 	void adjustGoalRA3(Object *obj, Coord3D *dest);
+	/// OpenCNC (Red Alert 3, rules 4; IDA round 23 23.2.1-23.2.3) the original's "the footprint fits" for a goal (6A6E40 ->
+	/// 69FCF0): an ally's goal claim refuses, an enemy's or a neutral's only when it stands at its goal, obj cannot crush it
+	/// (RA3Push::crushes) and not PATH_THROUGH_INFANTRY against INFANTRY; cliffs refuse; no status test
+	Bool ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell);
+	/// OpenCNC (rules 4; round 23 23.2.4) 6ACF10 as round 23 reads it: ra3GoalFits alone (its count n is 0), the one-cell
+	/// passes no other goal claim then no other unit; never fails. RA3Push::goalAdjust23 says when
+	void adjustGoalRA3v23(Object *obj, Coord3D *dest);
+	/// OpenCNC (rules 4; round 23 23.2.4) 690F20: the nearest cell where the goal may be (68A130's lap spiral, 400 cells,
+	/// 6B1A30 -> 6B0180's checks); FALSE, dest unchanged, when none (then adjustGoalRA3v23)
+	Bool adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest);
 
 	// Adjusts the destination to a spot near dest for landing that is not occupied by other units.
 	Bool adjustToLandingDestination(Object *obj, Coord3D *dest);

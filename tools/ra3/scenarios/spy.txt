@@ -39,7 +39,7 @@ faction: Allies Soviet
 0: spawn ew2 enemy SovietWarFactory at 1965 2084 facing 0
 0: spawn er2 enemy SovietRefinery at 1515 1634 facing 0
 0: spawn s8 me AlliedInfiltrationInfantry at 2165 2084 facing 180
-0: spawn s9 me AlliedInfiltrationInfantry at 1715 1634 facing 180
+0: spawn s9 me AlliedInfiltrationInfantry at 1515 1470 facing 90
 0: everyone stance HOLD_FIRE
 5: expect radar enemy
 5: expect ev notspied
@@ -58,9 +58,11 @@ faction: Allies Soviet
 200: s6 enter er
 300: expect s6 alive
 300: expect money = 2000
-# the other refinery, by its front (its ore collector comes out there)
-# (11-07, c611: with the miners going to the dock directly (81F0F0) the enemy's collector comes out by er2's front as s9
-# walks there and s9 dies at logic 185 under rules 4 on rules 2 (r4g2): it goes 15 frames later, 310 -> 340, 500 -> 560)
+# the other refinery (its ore collector comes and goes by its front, east)
+# (11-07: s9 started east of er2, in front of it, and its way in crossed the lane the enemy's collector leaves the dock by:
+# the collector ran it over at logic 185-210 under rules 4 once the miners go to the dock directly (c611, 81F0F0) and the
+# goals are adjusted nearest first (goaladj23 (a)). It starts north of er2 now (1715 1634 -> 1515 1470) and goes 15 frames
+# later, 310 -> 340, 500 -> 560; all versions pass, l4xspl)
 340: s9 enter er2
 560: expect s9 gone
 560: expect money = 4000

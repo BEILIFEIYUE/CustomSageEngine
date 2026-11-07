@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十三轮的目标调整（6ACF10 / 690F20）按用户的选项 (a)：只有目标格被占时才调；移动命令也先找最近的空格（test16-1，E3）
+- **依据**：第二十三轮 23.2（`sh23.c` 6ACF10 4–215、690F20，E1；`claude_docs/r23_results_A.md`；`~/p2tools/sh23f/DESIGN.md`）；原版录像 test16-1（`claude_docs/test16_1_decode.md`，E3：玩家把车开到挖好洞的坦克杀手身上，停在西边最近的空格，离它 33 / 38，不管从哪边来）。脚本 `~/p2tools/sh23f/goaladj23_edit.py`（变体 (a)，原来每个目标都对齐的版本留作 `goaladj23_edit.py.pre_a` / `snip/pathfind23.cpp.pre_a`）和 `test16_goal_edit.py`。
+- **做了什么**：`Pathfinder::ra3GoalFits`（6A6E40 → 69FCF0：脚印放得下；盟友的目标声明拒绝；敌人 / 中立只在它站在自己目标上、我们压不过它（75CE20：`RA3Push::crushes`）且不是 PATH_THROUGH_INFANTRY 对 INFANTRY 时拒绝）；`adjustGoalRA3v23`（6ACF10：格点、放得下就留、否则 3 × 3、单格单位再按声明 / 占位找、都不行就格点）；`adjustGoalNearestRA3`（690F20：68A130 的螺旋 400 格、6B0180 的检查）。挂在 817C90 的替身（AIInternalMoveToState::onEnter：先 690F20 再 6ACF10）和 6114D0 的替身（85 的进入、requestPath / doPathfind）。test16-1：移动命令的地方也先 690F20（`GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1` 只 6ACF10）；螺旋里距离相同的取 x 偏移小的（两次录像都停在 (-1, 0)；`GGC_RA3_GOAL_NEAREST_TIE_OLD=1` 照螺旋顺序）。
+- **用户的选项 (a)（11-07）**：原版的目标在它 20 宽的格子上，我们的声明、推挤、碾压在 10 宽的格子上；每个目标都对齐到 20 格会把相遇的地方挪开（t12_head 34、t12_merge 37、voices 96 / 97 失败，11-06 的 l4s2）。现在两个函数都先看问的那一点自己（我们的 10 格）的格子：放得下就原样不动；被占了才按第二十三轮的读法对齐到 20 格去找。spiderhole（坦克杀手占着格子）照 E3 停在西边。
+- **开关**：`GGC_RA3_GOAL_ADJUST23_OLD=1` 整个不要（再由 `GGC_RA3_GOAL_ADJUST_OLD` 选 D-4 还是将军的螺旋，同以前）；`GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1`、`GGC_RA3_GOAL_NEAREST_TIE_OLD=1` 见上。只在红警 3 规则下物理或状态机开着时（规则 4）；规则 2 / 3 和将军不变。
+- **场景**：spy 的 s9 原来从 er2 正东（它前面）走进去，路正好穿过敌方矿车出码头的那条道：c611 以后矿车直接去码头、这里又按最近空格调目标，规则 4 下 s9 在第 185–210 帧被矿车压死（探针 `l4xspk`：矿车 y 1633.6 朝东，s9 y 1634 朝西）。改成从 er2 北边出发（1715 1634 → 1515 1470），时间沿用 c611 的 340 / 560；规则 2 / 3 / 物理 / 状态机 / 4 / 2 + 4、ADJUST23_OLD、两个矿车开关都过（`l4xspl`）。spy 在所有规则下的 CRC 都会变（场景动作变了）。
+- **核对**：编译一次过。完整周期 `l4s7` 对 `l4q6`：将军 5 个录像 0 差异，红警 3 的录像 m2 / m3 / m3b 相同；g2 / g3 只有 spy 变（c611 提交里改的 s9 时间，那次周期之后才改）；规则 4 和物理的组 CRC 变了一半左右（a / b / p / o 各 16 个、t11 8 个），期望一个没变（t12_head 第 33 行仍是 F5 记下的更新顺序缺口；t12_head 34、t12_merge 37 过）。F6 那组不变；F3 那组只有 attack_flee_ao（`GGC_RA3_ATTACK_OLD` 变体）第 24 / 25 行失败（默认的过）；f459 那组 mining 全过。规则 4 的 128 + 128（`l4s7x`）：**spiderhole 16 / 0（E3 那几行都过）**、voices 过、slaves 好了一行；新失败只有 spy 第 66 行（见上，场景已改）。强检查：`GGC_RA3_GOAL_ADJUST23_OLD=1`（`l4s7h`）对 `l4q6x` CRC 256 个里 254 个逐行相同（r4、r4g2 各一个 spy：场景改动），F6 12、F3 49 个相同，f459 那组逐行相同（mining 是 c611 的改期望）。
+- **还没查**：mining 第 71 行（11-06 的 l4s2 里 690F20 默认让钱早一车）：c611 已把这一行改成 `>= 1370`（c611 自己的时间原因），所以这里看不出来；按用户要求单独查（NEAREST_OLD 对比 1850 时的钱）。
+
 ### 规则 4 · F6 / F11 补（f459 c611）：矿车等 15 帧、DockCanGoDirect 照 81F0F0、6FDB80 注释、54 留给 F10
 - **依据**：第二十二轮 C "CHANGE FOR F6/F11"（`claude_docs/r22_results_C.md`，E1）。
 - **1**：2002 / 2003 等 15 帧（80FD40：(int)(CDBC58 × GameLogic+0x1BC)，CDBC58 = 15.0，时间倍率 1.0），不是 F11 猜的 30；`GGC_RA3_MINER_WAIT30_OLD=1` 回 30。

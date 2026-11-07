@@ -1753,7 +1753,16 @@ StateReturnType AIInternalMoveToState::onEnter()
 
 	if( getAdjustsDestination() && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 	{
-		if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition))
+		// OpenCNC (rules 4, IDA round 23 23.2.4, E1: 817C90, the original's AIInternalMoveToState enter: AI_moveTo,
+		// AI_moveAside (the give-way), AI_tighten, AI_panic...) Red Alert 3's goal adjust: 690F20, the nearest cell where the
+		// goal may be, else 6ACF10 (Pathfinder::adjustGoalNearestRA3 / adjustGoalRA3v23); GGC_RA3_GOAL_ADJUST23_OLD=1:
+		// Generals' spiral, as before
+		if (RA3Push::goalAdjust23(obj))
+		{
+			if (!TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getLocomotorSet(), &m_goalPosition))
+				TheAI->pathfinder()->adjustGoalRA3v23(obj, &m_goalPosition);
+		}
+		else if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition))
 		{
 			TheAI->pathfinder()->snapClosestGoalPosition(obj, &m_goalPosition);
 		}

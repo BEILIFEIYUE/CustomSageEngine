@@ -129,6 +129,14 @@ Bool rules3Up( const Object *obj );
 /// (M3 commit D2, IDA round 21 B D-4) the goal adjust is 6ACF10's (Pathfinder::adjustGoalRA3, 3 x 3 cells) for this
 /// object: the push part on and not GGC_RA3_GOAL_ADJUST_OLD=1 (=0: the 3 x 3; unset: the default, RA3PushGame.cpp)
 Bool goalAdjust3x3( const Object *obj );
+/// (rules 4, IDA round 23 23.2.4) the goal adjust is the original's as round 23 reads it (Pathfinder::adjustGoalRA3v23:
+/// 6ACF10 with 69FCF0's test; Pathfinder::adjustGoalNearestRA3: 690F20, first where the original's 817C90 has it) for this
+/// object: Red Alert 3's rule set with rules 4's physics or state machine on, and not GGC_RA3_GOAL_ADJUST23_OLD=1. It
+/// comes before D-4 (goalAdjust3x3) and Generals' spiral
+Bool goalAdjust23( const Object *obj );
+/// (test16-1, E3) the stand-ins of 83's 6114D0 (85's enter, requestPath) scan first (690F20);
+/// GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1: 6ACF10 alone
+Bool goalAdjust23Nearest();
 
 /// (rules 4, IDA round 23 23.2.3) 75CE20(obj, other, 2): obj may crush other, where the goal test (69FCF0), the collision's
 /// classifier (76CEB0) and its response (796AA0) ask it: the levels (with ExtraCrushLevels) obj's above other's, other not
