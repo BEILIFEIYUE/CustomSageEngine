@@ -2379,7 +2379,12 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			}
 		}
 	}
-	if (theNewPath==nullptr && m_path==nullptr) {
+	// OpenCNC (P0-5 path cap, p05f gap ii; the user's decision of 2026-11-07): an extend toward a goal the main search
+	// cannot reach (its quick test says no way, so it gives none) takes the closest path too, as the first request did;
+	// the partial path stays meanwhile. Before, the extend found none and the unit stopped at the first partial path's
+	// end (naval: the Naginata 415 from mk). GGC_RA3_PATHCAP_EXTEND_OLD=1: as before
+	const Bool ra3ExtendOld = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_EXTEND_OLD") && GGC_LOGIC_ENV("GGC_RA3_PATHCAP_EXTEND_OLD")[0] == '1';
+	if (theNewPath==nullptr && (m_path==nullptr || (m_ra3Extending && !ra3ExtendOld))) {
 		Real pathCostFactor = 0.0f;
 		theNewPath = pathServices->findClosestPath( getObject(), m_locomotorSet, getObject()->getPosition(),
 			destination, m_isBlockedAndStuck, pathCostFactor, FALSE );

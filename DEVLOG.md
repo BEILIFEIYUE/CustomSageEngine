@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路上限（P0-5）缺口 (ii)：续路找不到路时也退到最近格
+- **现象**：p05f 以后，到上限的部分路径之后由"续路"（`ra3MaybeExtendPath`，原版 ring 1 → 70D950 → 6B4830 再从当前位置请求一次）接着找；目标到不了时主搜索的快速测试直接说没路，computePath 只有在手上没路径时才走 findClosestPath，所以续路什么都拿不到，单位停在第一段部分路径的尽头（naval：Naginata 停在岸边，离 mk 415；aiwalls）。
+- **修改**（用户 11-07 的决定，L 之前；`~/p2tools/land/apply/p05gap2_edit.py`，来自 11-06 试过的 `pathcap_fix1_edit.py` 的 fix 2）：续路时找不到路也走 findClosestPath（同第一次请求），部分路径在拿到新路之前保留。`GGC_RA3_PATHCAP_EXTEND_OLD=1` 照旧。
+- **核对**：编译一次过。完整周期 `l4u2` 对 `l4u1`：503 个跑法一个不差（将军、红警 3 录像、g2 / g3、规则 4 的组）；F6、F3、f459 那组不变。规则 4 的 128 + 128（`l4u2x`）：r4 只有 orig_test9_2 的 CRC 变，r4g2 13 个（ai2、aiwalls、battle5k、naval 等），结论都没变：**naval 38 / 40、aiwalls 144 / 145（r4g2）仍失败**——Naginata 停在 (905, 1725, 202.8)，离 mk 411.9（以前 (895, 1715) 415），高度 202.8 不在水面（第 38 行），说明上限下的最近格搜索在规则 2 的网格里拿到的是岸边的一个局部最近格，续路再找也只往旁边挪 10；aitransport 29 仍是电脑路线（见上一条）。**用户 11-07 13:31（多伦多）的决定：aitransport 第 29 行是已知缺口，L 可以带着它过（L 验收第 ③ 条的例外，和 11-06 允许的 finishattack 第 29 行并列），原因是电脑队伍的进攻路线随随机序列翻转，不改期望；naval / aiwalls 在 L 之前查。**强检查：`GGC_RA3_PATHCAP_EXTEND_OLD=1`（`l4u2h`）对 `l4u1x` CRC 256 个逐行相同，F6 12、F3 49 个相同，f459 那组逐行相同。
+
 ### 规则 4 · 寻路上限（P0-5）缺口 (i)：findClosestPath 到上限时按分层路线取最好的格（6AEA20 的规则）
 - **现象**：p05f（c12b4b6b9）以后，被自己队伍堵住的单位走 findClosestPath，到上限时拿将军的"最近格"，没有分层路线：aitransport 的 c5 停在 7 号桥西边的河岸（2700, 2030），以后每次请求都是同样两个点（TRIAGE p05f）。
 - **原版**：第二十三轮 23.1（pq23，E1 / E2）：NORMAL / ATTACK 搜索到上限或开放表用完时，给到最好格的部分路径（6AEA20：沿分层路线走得最远的那个，否则距离² + 代价² × 0.01 × 系数最小的）。我们 computePath 的主搜索已经这样（`ra3NoteBest`、`m_ra3HierPath`）；findClosestPath 是将军的退路（没有原版对应），之前到上限时用将军的最近格当替身。
