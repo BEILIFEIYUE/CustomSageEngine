@@ -2549,6 +2549,13 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			}
 		}
 
+		// OpenCNC (rules 4; IDA round 23 reader C, 23.6.5: SquishCollide's onCollide 7A34E0, E1 + E2): Red Alert 3 crushes
+		// on contact, when the victim is not behind the crusher (LogicPhysics::crushesOnContact, crushDirectionPasses); the
+		// passed-point test above is not used then (which end: CrushDie, the nearest now). GGC_RA3_CRUSH_CONTACT_OLD=1: as
+		// before
+		if( LogicPhysics::crushesOnContact(crusherMe, crusheeOther) )
+			crushIt = LogicPhysics::crushDirectionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f);
+
 		if( crushIt )
 		{
 			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes

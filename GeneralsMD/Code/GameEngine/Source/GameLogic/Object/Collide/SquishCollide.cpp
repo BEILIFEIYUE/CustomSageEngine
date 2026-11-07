@@ -100,11 +100,15 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 		if (otherPhysics == nullptr)
 			return;
 
+		// OpenCNC (rules 4; IDA round 23 reader C, 23.6.5: SquishCollide's onCollide 7A34E0, E1 + E2): Red Alert 3's squish
+		// is this contact itself, the victim not behind the crusher (LogicPhysics::crushDirectionPasses), the crusher on the
+		// move (as PhysicsBehavior's crush). GGC_RA3_CRUSH_CONTACT_OLD=1: Generals' 1.0 radius and "moving toward", as before
+		const Bool onContact = LogicPhysics::crushesOnContact(other, self);
 		// use a 1.0 crush radius so the tank has to actually hit the infantry.
  		GeometryInfo myGeom = self->getGeometryInfo();
 		myGeom.setMajorRadius(1.0f);
 		myGeom.setMinorRadius(1.0f);
-		if (!ThePartitionManager->geomCollidesWithGeom(other->getPosition(), other->getGeometryInfo(), other->getOrientation(),
+		if (!onContact && !ThePartitionManager->geomCollidesWithGeom(other->getPosition(), other->getGeometryInfo(), other->getOrientation(),
 			self->getPosition(), myGeom, self->getOrientation())) {
 			return;
 		}
@@ -119,7 +123,11 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 		to.y = myPos->y - pos->y;
 		to.z = myPos->z - pos->z;
 
-		if (to.x * vel->x + to.y * vel->y > 0.0f)
+		const Bool squish = onContact ?
+			((fabs(vel->x) >= 0.01f || fabs(vel->y) >= 0.01f || fabs(vel->z) >= 0.01f) &&
+			 LogicPhysics::crushDirectionPasses(other, self, *vel, otherPhysics->getForwardSpeed2D() < 0.0f)) :
+			(to.x * vel->x + to.y * vel->y > 0.0f);
+		if (squish)
 		{
 			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
 			if (LogicPhysics::crusherPlaysCrushingSound(other) && !getObject()->isEffectivelyDead())

@@ -24,7 +24,7 @@ every 30: report h1 c1 h2 f2 h3 f3
 55: h2 move near h2 200 0
 55: h3 move near h3 200 0
 120: expect c1 dead
-120: expect c1 condition FRONTCRUSHED|BACKCRUSHED   # (rules-4 triage 4 (b), ours) either crushed look: which end is a knife-edge of where the tank stands at the frame (rules 4: BACKCRUSHED alone)
+120: expect c1 condition FRONTCRUSHED   # (11-06: the crush on contact, IDA round 23 C 23.6.5: one look, the front, as the original; option (b) taken back)
 120: expect f2 dead
 120: expect f3 dead
 120: expect h2 health < 550

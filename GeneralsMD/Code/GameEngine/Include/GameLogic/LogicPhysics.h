@@ -115,6 +115,22 @@ inline Bool crusherPlaysCrushingSound(const Object *crusher) { return sage(crush
 Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Real distanceTooFarSquared,
 	const Coord3D& dir, const Coord3D& point, const Coord3D& crusherPos, const Coord3D& velocity);
 
+/// (rules 4; IDA round 23 reader C, 23.6.5: SquishCollide's onCollide 7A34E0, CrushDie's onDie 7520C0 -> 6E99D0, E1 + E2)
+/// Red Alert 3 crushes on contact: the first collision with a victim it may crush whose centre is not behind the crusher
+/// (UseDirectionCheck, its default true; the data sets it false only for the parked cars and crushable obstacles, not
+/// imported: crushDirectionPasses for all) kills the victim at once; there is no "passed the crush point". Which end:
+/// CrushDie, the nearest of its middle, front and back to where the crusher is at that moment (no half step back). With
+/// the physics' push part (the collision responses: physicsPart(PHYS_PUSH)); not a vehicle crushing a vehicle (the
+/// original's vehicle-style crush: IMMOBILE at contact, the kill after CrushKillDelay, 1.5 s for BaseVehicle: not done,
+/// those keep the passed-point test). GGC_RA3_CRUSH_CONTACT_OLD=1: Generals' passed-point test and CrushDie's half step
+Bool crushesOnContact(const Object *crusher, const Object *victim);
+
+/// (23.6.5, 7A3651-7A371A, E2) the direction check: the victim's centre is not behind the crusher along its facing
+/// (reversed when it moves backwards: Loc+64 & 0x80; ours: backwards = its forward speed < 0) from where it is, or from its
+/// second position (6FD200, its drawn position, not exported; ours: where it was before this frame's move, its position
+/// less its velocity: E0)
+Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards);
+
 /// (the new pathfinding, PATH_STEERING) a unit the steering drives avoids other units through ORCA only, so the push
 /// apart (PhysicsBehavior::pushApart) leaves it alone, except against immobile objects (the bounce off a building stays
 /// as the last resort when the steering's obstacles lag). The plan's rule for stage 5: avoidance changes velocities

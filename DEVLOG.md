@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 碰到就压（第二十三轮 C 23.6.5：SquishCollide 7A34E0 / CrushDie 6E99D0；`~/p2tools/c23f/crush_contact_edit.py`；开关 `GGC_RA3_CRUSH_CONTACT_OLD`）；crushdeath 第 27 行收回选项 (b)
+- **依据**：sh23.c 7A34E0（E1，asm E2）、pth23.c 7520C0 → 6E99D0（E1）；红警 3 XML 的 SquishCollide 默认（UseDirectionCheck true）。原版没有将军的"过了碾压点（点乘 < 0）才压"：接触时受害者不在碾压者身后就立刻压死；压扁的样子取死亡那一帧离碾压者最近的点。
+- **修改**（只在规则 4：`physicsPart(PHYS_PUSH)`，车压车照旧）：`LogicPhysics::crushesOnContact` / `crushDirectionPasses`；`PhysicsUpdate.cpp` 的 checkForOverlapCollision 改成接触 + 方向检查（倒车时反过来；"画出来的位置"用位置减速度代用，E0）；`SquishCollide.cpp` 接触本身（不要 1.0 的半径）、同样的方向检查、碾压者要在动；`CrushDie.cpp` 用碾压者现在的位置（不再退半步）。没做：车压车的"先定住、CrushKillDelay 后再杀"、UseDirectionCheck=false / AllowAllyCrush 的数据（没导入）、等级的 > 还是 ≥（test16-1 第 5 步没录到）。
+- **crushdeath 第 27 行**：规则 4 下现在每次都只有 FRONTCRUSHED（原版也只一种样子，R5.11 (3)）；规则 2 / 3 同样只有前面（试跑 l4xcdp：r2 / r3 / r4 都过 `condition FRONTCRUSHED` + `nocondition BACKCRUSHED`，开关开时规则 4 两行都不过）。所以把用户 11-06 选的 (b)（`FRONTCRUSHED|BACKCRUSHED`）收回成单一的 `condition FRONTCRUSHED`。
+- **验证**：编译一次过。完整周期 `l4k1` 对 `l4s3`：将军 5 个录像 0 差异，红警 3 的录像全相同，g2 / g3 各 128 CRC 逐行相同；规则 4 的组里 bombers、path_follow、push_s3、steer_* CRC 变，期望没变；F3 / F6 两组相同。规则 4 的 128 + 128（`l4k1x`）：r4 123 / 128、r4g2 121 / 128，没有新的失败；26 / 28 个 CRC 变。强检查：`GGC_RA3_CRUSH_CONTACT_OLD=1`（`l4k1h`）对 `l4s3x` CRC 256 个逐行相同，F3 49 个、F6 12 个逐行相同。
+
 ### 场景：原版录像 test16-9（横穿全图的长路，E3）加成 `tools/ra3/scenarios/test16_9.txt`（只加场景，不改代码）
 - **依据**：`claude_docs/test16_9_decode.md`（E3）：原版三台守护者各走 6150–7430 的长路，从头到尾 80 / 秒，没有停顿、减速或回头，停在离点击最近的 20 格格角。场景草稿 `~/p2tools/t16c/test16_9_scenario_draft.txt`（T1、T2、T3b，map_mp_6_feasel1；途中点 150 内、停点 15 内、到达 ±30 帧、路长、平均速度 ≥ 76）。不在任何组里（组是 fullpar.sh 里写死的），单独跑。
 - **结果**（规则 4，HEAD 565b35e45；上限开 / `GGC_RA3_PATHCAP_OLD=1` 各一次）：两次 **CRC 逐行相同**、都是 29 过 6 不过：规则 4 的长路走导航网格，不是封顶的格子搜索，所以没有续路的"接缝"（不用改 RA3_PATH_EXTEND_DIST）。速度 79.98、停点离格角 9.5、路长 7219（原版 7430，窗口内）都对；不过的是路线：T1 途中第 3、4 点差 152 / 278，比原版早到（第 35 行 1381 帧时已停下：我们的路短 211），T2 途中三点差 326–1024。是我们的导航网格路线和原版的格子路线不同（已知差别，窗口照原版，没放宽）。

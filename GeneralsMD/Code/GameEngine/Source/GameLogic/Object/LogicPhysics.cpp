@@ -102,6 +102,32 @@ Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Rea
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool crushesOnContact(const Object *crusher, const Object *victim)
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD")[0] == '1';
+	if (old || crusher == nullptr || victim == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher))
+		return FALSE;
+	// (the original's vehicle-style crush, 7A34E0: not done; these keep the passed-point test)
+	return !(crusher->isKindOf(KINDOF_VEHICLE) && victim->isKindOf(KINDOF_VEHICLE));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards)
+{
+	Coord3D dir = *crusher->getUnitDirectionVector2D();
+	if (backwards)
+	{
+		dir.x = -dir.x;
+		dir.y = -dir.y;
+	}
+	const Coord3D *at = crusher->getPosition();
+	const Coord3D *v = victim->getPosition();
+	if ((v->x - at->x) * dir.x + (v->y - at->y) * dir.y >= 0.0f)
+		return TRUE;
+	return (v->x - (at->x - velocity.x)) * dir.x + (v->y - (at->y - velocity.y)) * dir.y >= 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool steeringReplacesPush(const Object *obj, Bool otherImmobile)
 {
 	return !otherImmobile && TheSteering != nullptr && TheSteering->isSteered(obj->getID());
