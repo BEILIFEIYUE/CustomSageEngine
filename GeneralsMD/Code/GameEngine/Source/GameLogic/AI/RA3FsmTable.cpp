@@ -589,6 +589,47 @@ Bool attackSpotOld()
 	return old;
 }
 
+/// (rules 4, f3d; IDA round 23 B 23.3.4, E1) GGC_RA3_ATTACK_ANTIMASK_OLD=1: 81C350 (attackInRange) and 85's attack spot
+/// (spotInReach) ask only the current weapon's range (F3-3 / F3-3b), not 7421B0's anti-mask test first
+Bool attackAntiMaskOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_ANTIMASK_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_ANTIMASK_OLD")[0] == '1';
+	return old;
+}
+
+/// 7138F0 (IDA round 23 B 23.3.4, fa23.c E1): the start of a weapon slot's "can attack it" 7421B0 (the slot base's
+/// vt+0x34, round 21 vtables.tsv E2), which Slot_match52 asks of every slot for 81C350 (and 804620 for 85's spot):
+/// the target's classes (711780) meet the template's RequiredAntiMask (+208) and none of its ForbiddenAntiMask (+212);
+/// then 725950's range. 759DF0's 747260 has the same test each frame (ours: Generals' weapon code refuses such a shot).
+/// Ours: the weapon's masks (R11.2 (3) / (4): RequiredAntiMask = getAntiMask, ForbiddenAntiMask = getForbiddenAntiMask,
+/// 711780 = the weapon set's getVictimAntiMask) through WeaponSet::antiMaskTakes, as the weapon set's choice (79B8D0)
+/// has them. Mask_gate7 (+301) not ours. GGC_RA3_ATTACK_ANTIMASK_OLD=1: always
+Bool weaponAntiTakes( const Weapon *weapon, const Object *target )
+{
+	if ( weapon == nullptr || target == nullptr || attackAntiMaskOld() )
+		return true;
+	return WeaponSet::antiMaskTakes( weapon->getAntiMask(), target, weapon->getForbiddenAntiMask() );
+}
+
+/// Slot_match52's other slots (IDA round 23 B 23.3.4, E1: every slot is asked, 7421B0 each) when the current weapon's
+/// masks refuse the target: a weapon in another of the owner's weapon slots whose masks take it and that reaches it
+/// from `from` (Weapon::isWithinAttackRange from the owner's place, else isGoalPosWithinAttackRange). Ours (f3d
+/// stand-in): the engine's weapon slots stand for the original's slots (an alternative of the current weapon's own
+/// group is asked too); their range is Weapon's (not 725950's object branch)
+Bool otherSlotReaches( const Object *obj, const Weapon *current, const Object *target, const Coord3D *from )
+{
+	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		if ( weapon == nullptr || weapon == current || !weaponAntiTakes( weapon, target ) )
+			continue;
+		if ( from == obj->getPosition() ? weapon->isWithinAttackRange( obj, target )
+			: weapon->isGoalPosWithinAttackRange( obj, from, target, target->getPosition() ) )
+			return true;
+	}
+	return false;
+}
+
 /// (rules 4, F3-3b; IDA round 22 A change 4, E1) GGC_RA3_ATTACK_RANGE_OLD=1: a point's range is Weapon's
 /// (isWithinAttackRange / isGoalPosWithinAttackRange, F3-2) instead of 725950's (the AttackRange less 10, the edge)
 Bool attackRangeOld()
@@ -1546,6 +1587,11 @@ Bool attackInRange( State *state, Int arg )
 	const Weapon *weapon = obj->getCurrentWeapon();
 	if ( target == nullptr || weapon == nullptr )
 		return false;
+	// (f3d, IDA round 23 B 23.3.4, E1) Slot_match52 -> 7421B0: the anti-mask test (7138F0) before the range; a target
+	// the current weapon's masks refuse is in reach only by another slot's weapon (otherSlotReaches). The original's
+	// Hammer told to attack an aircraft never enters 91 and follows it in 1. GGC_RA3_ATTACK_ANTIMASK_OLD=1: not asked
+	if ( !weaponAntiTakes( weapon, target ) )
+		return otherSlotReaches( obj, weapon, target, obj->getPosition() );
 	static const Int matchSpeed = ra3Status( "MATCH_TARGETS_SPEED" );
 	if ( !attackFireMoveOff() && matchSpeed >= 0 && !weaponTemplate314( weapon ) && targetRunsAway( obj, target )
 		&& RA3WeaponStatuses::isOn( obj, matchSpeed ) )
@@ -1917,6 +1963,10 @@ Coord3D cellSpot( Int x, Int y, Bool center, PathfindLayerEnum layer )
 /// from that place, Weapon::isGoalPosWithinAttackRange for an object, pointInRange for a point
 Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 {
+	// (f3d, IDA round 23 B 23.3.4, E1) 804620 goes through Slot_match52 -> 7421B0 too: the anti-mask test (7138F0)
+	// first, for an object (GGC_RA3_ATTACK_ANTIMASK_OLD=1: not asked)
+	if ( s.target && !weaponAntiTakes( s.weapon, s.target ) )
+		return otherSlotReaches( s.obj, s.weapon, s.target, &from );
 	if ( s.target )
 		return s.weapon->isGoalPosWithinAttackRange( s.obj, &from, s.target, s.target->getPosition() );
 	return pointInRange( s.weapon, s.obj, &from, &s.at );

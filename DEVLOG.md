@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 规则 4 · F3 跟进：攻击判断加上武器的 Anti 掩码（第二十三轮 B 23.3.4；`~/p2tools/f3d/antimask_edit.py`；开关 `GGC_RA3_ATTACK_ANTIMASK_OLD`）
+- **依据**：fa23.c / f3e23.c（E1）：81C350 问 Slot_match52 → 每个槽的 7421B0 = 7138F0（RequiredAntiMask +208 对上目标的类别 711780，ForbiddenAntiMask +212 对不上），再 725950。
+- **修改**：`RA3FsmTable.cpp`：`weaponAntiTakes(weapon, target)`（和挑武器用的同一套掩码 `WeaponSet::antiMaskTakes`）放在 `attackInRange`（81C350，也就是 81C520 和它的所有用户：F9 的 8204B0、F10 的 S4）和 85 的站位 `spotInReach`（804620）最前面；当前武器的掩码不收这个目标时，别的武器槽掩码收、又在射程内也算（`otherSlotReaches`：原版问每个槽；我们用引擎的槽和 Weapon 的射程，代用）。效果：叫锤子打飞机，它留在 1 跟着走（原版），不再停在 91 瞄着不打。
+- **验证**：编译一次过。完整周期 `l4d1` 对 `l4j1`：将军 5 个录像 0 差异，红警 3 m2 / m3 / m3b 0，g2 / g3 逐行相同；规则 4 的组只有 air（a、b、olda）和 AI 录像 m3f / m3fo / m3fx3 CRC 变，期望没变；F3 那组相同。规则 4 的 128 + 128（`l4d1x`）：没有新的失败（123 / 128、121 / 128），6 / 8 个 CRC 变（air、aitransport、pf_survey、scrambler 等）。强检查：`GGC_RA3_ATTACK_ANTIMASK_OLD=1`（`l4d1h`）对 `l4j1x` CRC 256 个逐行相同，F3 49 个逐行相同。
+
 ### 推挤：盘旋的移动器（CirclingRadius > 0）总算"还在动"（第二十三轮 C 第 4 / 10 行，755BD0；`~/p2tools/land/apply/circling_edit.py`；开关 `GGC_RA3_STILLMOVING_CIRCLING_OLD`）
 - **依据**：psh23.c 755BD0（E1）：当前移动器模板 +88 > 0 时恒为"还在动"；+88 = CirclingRadius（44C0DD，E2）。所以盘旋的飞机从不做站立认领（755F70）、也不被叫去让路（68BCB0）。
 - **修改**：`RA3PushGame.cpp` 的 `RA3Push::stillMoving`：禁用判断之后、我们的"在等路径"判断之前，当前移动器的 `getRA3CirclingRadius() > 0` 就返回真。闸门照 stillMoving 原来的（从规则 3 起，`rules3Up`；规则 2 照旧用 isMoving）。我们没有每帧的站立认领（755F70），所以只有 stillMoving 这一处。
