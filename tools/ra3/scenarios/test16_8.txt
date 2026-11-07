@@ -1,0 +1,161 @@
+# DRAFT (2026-11-06, test16-8 decode; claude_docs/test16_8_decode.md). Not in the repo yet: for the landing agent to copy
+# into tools/ra3/scenarios/ (suggested name: bridge_mirv.txt) and calibrate. Frames below are our own scenario frames
+# (timebase 15); the original's numbers each case is compared with are in the comments (E3 = read off test16-8).
+# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow), bridge 1 (the high one, deck 280, water 200): shell 1 at
+# (1010.2, 3910.4), gatehouse 0 (the original's ObjectID 3) on the axis at the same point, its kiosk (the gatehouse's
+# Geometry, Offset y -105.4) at (905.2, 3919.8); end cap 2 (ID 7) at (1006.9, 3873.0); centre pieces 4-8 (IDs 10-14) at
+# 125 ... 525 along the axis to gatehouse 1 at (952.3, 3263.0).
+# Run with GGC_RA3_BRIDGE_SPLASH_LOG=1 GGC_RA3_EFFECTS=1 the first time: each sub-rocket's destination and each blast on a
+# bridge part, with its target / fired-at / stored target, are in the log; check that the sub-rockets' stored target is
+# INVALID (our FireWeaponWhenDead fires the MIRVLauncher at a position: RA3AtDestination).
+#   A (test16-8 step 1, E3): MIRV V4 force-attacks the SHELL (the original: three volleys, 10 sub-rockets each, landed on
+#     the north bank, ON the deck at end cap 7 and at the shell / gatehouse point, and on centre piece 10; gatehouse 3
+#     stayed 1000/1000 by the object watch). Expect: every part at 100 %.
+#   B (step 2, E3): MIRV V4 force-attacks GATEHOUSE 0 (ID 3) (the original: the volley scattered round the kiosk, two
+#     sub-rockets went off on the kiosk itself, about 10 from its box; gatehouse 3 stayed 1000/1000). Expect: 100 %.
+#     Also the 3-V4 version (the original's f12959: dozens of sub-rockets round the axis point, on end cap 7 and next to the
+#     kiosk; 1000/1000; the civilian tower next to it lost ~4 % in the same volleys): case C.
+#   D (step 3, E3): a normal V4 (no MIRV) force-attacks gatehouse 0, one shot: the rocket goes off on the kiosk 87 frames
+#     after the order, and gatehouse 3 reads 375/1000 (= 1000 - 500 x 125 %). All nine parts the same (test15, E3).
+#     The user's "V4 on the shell" was in fact this order (replay: 0E obj 3).
+#   E (prediction, no original number): a normal V4 force-attacks the shell, one shot: test14 U2 (a hit on the shell
+#     goes to all parts, E3) + the warhead: 37.5 % everywhere.
+#   F (step 4, E3): a conscript on centre piece 6 (s 315, d 20; the original's 740 stood at (970, 3590) z 280) while two
+#     normal V4 rockets break the bridge. The original: the break at f11264 (all bars red in one frame); the conscript's z
+#     stays 280 for 10 frames (delay 9 of 0..10, + 1), then 284 287 289 290 290 289 287 284 280 275 269 262 254 245 235 224
+#     212, and at the 18th move it is at the water (200) with 0/100, RUBBLE (f11291 = break + 27); x, y unchanged.
+#     After the break the gatehouse / end cap bars are full-length red, blinking at 1 Hz (client; no logic check here).
+timebase: 15
+faction: Soviet
+players: 1
+messages: on
+0: report bridges
+0: name b1s bridge 1 part shell
+0: name b1g0 bridge 1 part 0
+0: name b1g1 bridge 1 part 1
+0: name b1e2 bridge 1 part 2
+0: name b1e3 bridge 1 part 3
+0: name b1p4 bridge 1 part 4
+0: name b1p5 bridge 1 part 5
+0: name b1p6 bridge 1 part 6
+0: name b1p7 bridge 1 part 7
+0: name b1p8 bridge 1 part 8
+# the original's V4s fired from (1118, 4233) [639, MIRV] and (1160, 4240) [638, normal]: 340 / 409 from the targets
+1: spawn vm me SovietAntiStructureVehicle at 1118.0 4233.0 facing 250
+1: spawn vn me SovietAntiStructureVehicle at 1160.0 4240.0 facing 250
+1: spawn vb me SovietAntiStructureVehicle at 1220.0 4228.0 facing 250
+1: spawn vc me SovietAntiStructureVehicle at 1181.0 4221.0 facing 250
+2: expect vm land
+2: expect vn land
+10: vm ability RA3_SpecialPower_MIRV
+10: vb ability RA3_SpecialPower_MIRV
+10: vc ability RA3_SpecialPower_MIRV
+60: expect vm status GENERIC_TOGGLE_STATE
+60: expect vm weapon RA3_SovietAntiStructureVehicleMIRVRocket
+60: expect vn nostatus GENERIC_TOGGLE_STATE
+# ---- A: MIRV at the shell (the original kept at it 394 frames, three volleys) ----
+65: measure vm vs b1s
+65: vm forceattack b1s
+455: measure vm report
+455: expect vm shots > 1
+456: vm stop
+460: expect b1s healthpct > 99.99
+460: expect b1g0 healthpct > 99.99
+460: expect b1g1 healthpct > 99.99
+460: expect b1e2 healthpct > 99.99
+460: expect b1e3 healthpct > 99.99
+460: expect b1p4 healthpct > 99.99
+460: expect b1p5 healthpct > 99.99
+460: expect b1p6 healthpct > 99.99
+460: expect b1p7 healthpct > 99.99
+460: expect b1p8 healthpct > 99.99
+460: report b1s b1g0 b1e2 b1p4
+# ---- B: MIRV at gatehouse 0 (the original: one volley, on and round the kiosk) ----
+470: measure vm vs b1g0
+470: vm forceattack b1g0
+700: measure vm report
+700: expect vm shots > 0
+701: vm stop
+760: expect b1g0 healthpct > 99.99
+760: expect b1g1 healthpct > 99.99
+760: expect b1e2 healthpct > 99.99
+760: expect b1e3 healthpct > 99.99
+760: expect b1p4 healthpct > 99.99
+760: expect b1p6 healthpct > 99.99
+760: expect b1p8 healthpct > 99.99
+760: report b1s b1g0 b1e2 b1p4
+# ---- C: three MIRV V4s at gatehouse 0 (the original's f12959) ----
+770: measure vb vs b1g0
+770: vm forceattack b1g0
+770: vb forceattack b1g0
+770: vc forceattack b1g0
+1000: measure vb report
+1000: expect vb shots > 0
+1001: vm stop
+1001: vb stop
+1001: vc stop
+1060: expect b1g0 healthpct > 99.99
+1060: expect b1e2 healthpct > 99.99
+1060: expect b1p4 healthpct > 99.99
+1060: expect b1p6 healthpct > 99.99
+1060: report b1s b1g0 b1e2 b1p4
+# ---- D: one normal V4 rocket at gatehouse 0 (the original: hit 87 frames after the order, 375 / 1000) ----
+1070: measure vn vs b1g0
+1070: vn forceattack b1g0
+# stop after the first launch, before the second (the original's reload: 4.5-5.5 s + 0.5 + 1.0): calibrate on the first run
+1130: vn stop
+1200: measure vn report
+1200: expect vn shots = 1
+1200: expect b1g0 healthpct > 37.49
+1200: expect b1g0 healthpct < 37.51
+1200: expect b1g1 healthpct > 37.49
+1200: expect b1g1 healthpct < 37.51
+1200: expect b1e2 healthpct > 37.49
+1200: expect b1e2 healthpct < 37.51
+1200: expect b1e3 healthpct > 37.49
+1200: expect b1e3 healthpct < 37.51
+1200: expect b1p4 healthpct > 37.49
+1200: expect b1p4 healthpct < 37.51
+1200: expect b1p6 healthpct > 37.49
+1200: expect b1p6 healthpct < 37.51
+1200: expect b1p8 healthpct > 37.49
+1200: expect b1p8 healthpct < 37.51
+1200: report b1s b1g0 b1g1 b1e2 b1e3 b1p4 b1p5 b1p6 b1p7 b1p8
+1201: b1g0 heal
+1203: expect b1g0 healthpct > 99.99
+1203: expect b1p6 healthpct > 99.99
+# ---- E: one normal V4 rocket at the shell (prediction: test14 U2) ----
+1210: measure vn vs b1s
+1210: vn forceattack b1s
+1270: vn stop
+1340: measure vn report
+1340: expect vn shots = 1
+1340: expect b1g0 healthpct > 37.49
+1340: expect b1g0 healthpct < 37.51
+1340: expect b1p6 healthpct > 37.49
+1340: expect b1p6 healthpct < 37.51
+1340: report b1s b1g0 b1e2 b1p6
+1341: b1g0 heal
+1343: expect b1p6 healthpct > 99.99
+# ---- F: a conscript on the deck while two V4 rockets break the bridge ----
+1350: spawn cn me SovietAntiInfantryInfantry at 1014.7 3960.2 facing 265
+1351: cn move at 970.0 3590.0
+1600: report cn
+1600: expect cn layer bridge
+1600: expect cn z > 275
+1600: expect cn distance at 970.0 3590.0 < 30
+1601: measure vn vs b1g0
+1601: vn forceattack b1g0
+# the original: break 188 frames after the order (two rockets); the conscript dead 27 frames after the break
+every 2: report cn
+1900: measure vn report
+1900: expect vn shots > 1
+1900: expect b1p4 dead
+1900: expect b1p6 dead
+1900: expect b1p8 dead
+1900: expect cn dead
+1900: expect b1g0 healthpct < 0.2
+1900: expect b1e2 healthpct < 0.2
+1900: report b1s b1g0 b1e2 cn
+1901: vn stop
+1910: quit

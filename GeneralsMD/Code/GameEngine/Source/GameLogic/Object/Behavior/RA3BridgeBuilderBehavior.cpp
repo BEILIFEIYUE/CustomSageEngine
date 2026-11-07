@@ -859,7 +859,7 @@ Bool RA3BridgeBuilderBehavior::splashSpares(const Object *victim, ObjectID targe
 	if (mine == nullptr)
 		return FALSE;
 	const Bool exact = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_SPLASH_EXACT"));
-	static const Bool log = bridgeSwitchOn("GGC_RA3_BRIDGE_SPLASH_LOG");
+	static const Bool log = bridgeSwitchOn(getenv("GGC_RA3_BRIDGE_SPLASH_LOG"));	// (a log: getenv; it read its own name since N1)
 	const ObjectID id = victim->getID();
 	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
 	const ObjectID stored = end != nullptr ? end->m_storedTarget : INVALID_ID;

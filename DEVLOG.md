@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 场景：原版录像 test16-8（多弹头 / V4 打桥、桥断时桥面上的人）加成 `tools/ra3/scenarios/test16_8.txt`；修 `GGC_RA3_BRIDGE_SPLASH_LOG`（只改日志）
+- **依据**：`claude_docs/test16_8_decode.md`（E3），场景草稿 `~/p2tools/t16d/test16_8_scenario_draft.txt`（A–F，map_mp_2_feasel5 的 1 号桥）。不在任何组里，单独跑。
+- **日志**：`RA3BridgeBuilderBehavior::splashSpares` 的 `GGC_RA3_BRIDGE_SPLASH_LOG` 自 net0 N1 起读的是开关自己的名字（`bridgeSwitchOn("GGC_…")`），从没打印过；改成 `getenv`（日志不是逻辑开关）。不影响逻辑。
+- **结果**（规则 3、规则 4 各一次，`GGC_RA3_BRIDGE_SPLASH_LOG=1 GGC_RA3_EFFECTS=1`）：两种规则一样，47 过 15 不过。
+  - A–C（多弹头打壳 / 打门楼、三车）**全部 100 %，和原版一样**：子弹头的 target / fired at / stored 都是 0，4b 的"同一座桥"不算它们直接命中（日志 303 行全是 spared）。
+  - **D（一发普通 V4 打 0 号门楼）不对**：九个部件都是 72.61 %（掉 27.4 %），原版 37.5 %（1000 → 375，500 × 125 %）。这一发在第 1155 帧落下，四个部件都算直接命中（stored 3）。伤害量差一倍多，原因没查（猜：爆炸到门楼的距离量到门楼中心，原版量到门楼的几何（岗亭，Offset y −105.4），我们的范围伤害因此衰减；也可能是护甲）。E（打壳一发）是预测，标出来了。
+  - **F（两发 V4 炸断、桥面上的动员兵掉水）没到**：三发后还剩 17.84 %，桥没断，所以掉落曲线这次没验到。
+  - 场景里一发的时机（1130 帧停火）照草稿，射了一发（shots = 1）。
+
 ### 红警 3 的桥：T7 按原版的机制——桥段 / 端盖只占它脚下的水格（第二十三轮 C 第 6 项 / 23.7.1；`~/p2tools/c23f/bridge_footprint_edit.py`；开关 `GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD`）
 - **依据**：brg23.c 6A8EB0（物体脚印进寻路图）、7E2A90（离水面 / 地面的高度）、6A7900（盖格子），E1；BaseBridge.xml（桥段 / 端盖 NO_COLLIDE、CAN_BUILD_ON_WATER / DEEP_WATER）。原版 STRUCTURE 离 max(地面, 水面) ≤ 20 才进格子，BRIDGE_SEGMENT / BRIDGE_ENDCAP 是 ≤ 30，而且桥段 / 端盖只盖水格（类型 1、7），从不盖陆地；矮桥（10）挡船、80 高的不挡，桥断了就通。6A8EB0 不看 NO_COLLIDE。
 - **修改**：`AIPathfind.h/.cpp`：红警 3 的桥段 / 端盖（不管 NO_COLLIDE）去掉 commit 3 的豁免，高度门槛 30（量到 max(地面, 水面)），脚印只取 CELL_WATER 的格（`ra3StampCell`；拿走时 `ra3UnstampCell` 重新分类回水格），陆地格一格不动；`PathfindLayer.cpp`：T7 替身在桥段脚印开时默认关（`GGC_RA3_BRIDGE_T7_STANDIN` 照旧可强开 / 强关）。规则 4（`physicsPart(PHYS_SHAPES)`）另外让红警 3 的其他建筑用 20 的门槛（离 max(地面, 水面)），代替零点行动的 10（离地面）。桥段部分在每种规则的红警 3 对局里都生效（桥不分规则版本，用户 11-05 同意桥图的规则 2 / 3 基线跟着变）；`GGC_RA3_BRIDGE_PIECE_FOOTPRINT_RULES4=1` 只在规则 4、`GGC_RA3_FOOTPRINT_HEIGHT_OLD=1` 只还原其他建筑的门槛、`GGC_RA3_BRIDGE_PIECE_LOG=1` 打日志。
