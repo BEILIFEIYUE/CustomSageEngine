@@ -1,0 +1,91 @@
+# test16-9 (DRAFT, 2026-11-06, claude_docs/test16_9_decode.md section 7): the original's long routes across
+# Burnt-Out Paradise, as checks for P0-5's path cap + partial path + extend (rules 4, c12b4b6b9).
+#   The original (test16-9.RA3Replay, E3, read frame by frame from the object watch): three Guardians, one at a time,
+#   one plain move each from corner to corner (paths 7430, 6976, 6150; 310-370 RA3 cells long, so by IDA round 23
+#   23.1 each must have been cut at 500 neighbour cells and extended 1-3 times). Yet each drove at 80 a second
+#   (5.33 a frame) from its first step to its stop: no pause, no slow-down, no turning back (only a turn on the spot
+#   at a 77 degree corner), arriving at path / 80 after the start. It stops on the 20-grid corner nearest the click
+#   (2 x 2 footprint, as in test16-1). Here: the same moves; the expectations are the original's, with tolerances.
+#   g1 (T1)  south-west corner -> north-east corner; original: starts +8, passes the checkpoints below, stops +1401
+#            at (5681, 5681)
+#   g2 (T2)  south-east corner -> north-west corner; original: starts +8, stops +1316 at (801, 5541)
+#   g3 (T3b) the original's 1929 from the point it passed after the player's walls (3776 1656, frame 6609) -> the
+#            north shore; original: from there +882 to (3221, 6000). (T3a, from its real start (3261 541) round the
+#            walls, needs the walls' pieces: PENDING, see the end.)
+#   Compare with GGC_RA3_PATHCAP_OLD=1 too: both runs should pass; a pause or a late arrival only with the cap on
+#   points at the extend's seam (RA3_PATH_EXTEND_DIST = 40 asks too late).
+# Map: -ra3skirmish map_mp_6_feasel1 (or map_mp_12_feasel1: the same ground); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+every 30: report all
+# --- T1: g1, (861 741) -> (5679.03 5683.65) (original f2678; it had come there driving west: facing ~180, not measured)
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 at 861 741 facing 180
+5: g1 stop
+10: measure g1
+10: g1 move at 5679.03 5683.65
+310: expect g1 moving
+310: expect g1 distance at 2236 1236 < 150
+610: expect g1 distance at 3270 2382 < 150
+910: expect g1 distance at 4361 3520 < 150
+1210: expect g1 distance at 5429 4709 < 150
+1210: expect g1 moving
+# (original: arrives at 10 + 1401; 30 frames either way; mean speed 79.5 from the order on)
+1381: expect g1 moving
+1381: expect g1 speed > 76
+1441: expect g1 still
+1441: expect g1 distance at 5680 5680 < 15
+1441: expect g1 moved > 7180
+1441: expect g1 moved < 7680
+1441: measure g1 report
+# --- T2: g2, (5701 961) -> (801.86 5534.86) (original f4813; its last drive was south-east: facing ~290)
+1450: spawn g2 me AlliedAntiVehicleVehicleTech1 at 5701 961 facing 290
+1455: g2 stop
+1460: measure g2
+1460: g2 move at 801.86 5534.86
+1760: expect g2 moving
+1760: expect g2 distance at 4447 1836 < 150
+2060: expect g2 distance at 3145 2559 < 150
+2360: expect g2 distance at 2234 3857 < 150
+2660: expect g2 distance at 1206 5082 < 150
+2660: expect g2 moving
+# (original: arrives at 1460 + 1316)
+2746: expect g2 moving
+2746: expect g2 speed > 76
+2806: expect g2 still
+2806: expect g2 distance at 800 5540 < 15
+2806: expect g2 moved > 6726
+2806: expect g2 moved < 7226
+2806: measure g2 report
+# --- T3b: g3, (3776 1656) -> (3224.7 6008.55) (the original passed (3779, 1661) at f6609 driving north-east, the walls
+# behind it; from rest here, so up to ~10 frames later)
+2820: spawn g3 me AlliedAntiVehicleVehicleTech1 at 3776 1656 facing 45
+2825: g3 stop
+2830: measure g3
+2830: g3 move at 3224.7 6008.55
+2955: expect g3 moving
+2955: expect g3 distance at 4074 2146 < 150
+3130: expect g3 distance at 3933 3066 < 150
+3355: expect g3 distance at 3521 4172 < 150
+3355: expect g3 moving
+# (original: arrives at 2830 + 882, + up to 10 for the start)
+3682: expect g3 moving
+3682: expect g3 speed > 76
+3752: expect g3 still
+3752: expect g3 distance at 3220 6000 < 15
+3752: expect g3 moved > 4500
+3752: expect g3 moved < 4900
+3752: measure g3 report
+3760: quit
+# --- T3a (PENDING): the original's 1929 from its real start, facing 67 (its move-facing f2054), order at f6334:
+# starts +1, north along the south-east side of the player's wall line to (3449, 1100), turns east there on the spot
+# (-77 degrees, ~4 frames: f6447), and one frame later (f6448) the player put a new wall piece down at
+# (3623.08, 1149.89) (angle 3.927) in front of it; round its end via (3619 1102) (3659 1144) (3629 1312) (3567 1411)
+# (3776 1656); then as T3b; stops +1157 at (3221, 6000). Needs the base (power plant 3400 609, refinery 2806 842,
+# war factory 2923 938, construction yard ?) and the wall pieces 1930-1958 (placements f2132 (3050.32 916.55),
+# f2235 (3241.24 1107.47), f2420 (3453.37 1319.6), f6448 (3623.08 1149.89), each angle 3.927; the single pieces'
+# positions are not read yet).
+#   0: spawn g3 me AlliedAntiVehicleVehicleTech1 at 3261 541 facing 67
+#   10: g3 move at 3224.7 6008.55
+#   1167: expect g3 distance at 3220 6000 < 15
