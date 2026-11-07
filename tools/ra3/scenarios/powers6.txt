@@ -84,6 +84,6 @@ faction: Allies Soviet
 # the Allies' Free Trade: the first load, 250, brings 312
 # (2026-11-02: the miner is quicker since 10-29 (it waits only for the claw at the mine, no crawl before it stops): the
 # first load comes at about logic frame 278, the second after 540)
-400: expect money = 0
+360: expect money = 0   # (11-07, c611: miners go to the dock directly (81F0F0) and wait 15: rules 4's first unload is at 190-195, rules 3's 285: 400 -> 360)
 700: expect money = 312
 1110: quit

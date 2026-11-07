@@ -294,6 +294,9 @@ public:
 			so you must continually ask.
 	*/
 	virtual Bool isClearToEnter( Object const* docker ) const = 0;
+	/// OpenCNC (rules 4, F11 follow-up; IDA round 22 C item 4: 81F0F0): no other docker holds the dock: this one may go to
+	/// it at once (it becomes the dock's, where the dock keeps one). By default: isClearToEnter
+	virtual Bool ra3ClaimDock( Object const* docker ) { return isClearToEnter( docker ); }
 
 	/** Return true when it is OK for docker to request a new Approach position.  The dock is in
 			charge of keeping track of holes in the line, but the docker will remind us of their spot.

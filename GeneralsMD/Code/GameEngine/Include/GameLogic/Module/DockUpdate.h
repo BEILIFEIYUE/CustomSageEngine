@@ -93,6 +93,8 @@ public:
 			so you must continually ask.
 	*/
 	virtual Bool isClearToEnter( Object const* docker ) const override;
+	/// OpenCNC (rules 4, F11 follow-up): with no active docker (and not crippled) this one becomes it; TRUE when it is it
+	virtual Bool ra3ClaimDock( Object const* docker ) override;
 
 	/** Return true when it is OK for docker to request a new Approach position.  The dock is in
 			charge of keeping track of holes in the line, but the docker will remind us of their spot.

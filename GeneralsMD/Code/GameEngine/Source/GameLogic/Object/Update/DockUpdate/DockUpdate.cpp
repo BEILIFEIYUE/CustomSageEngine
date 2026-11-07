@@ -131,6 +131,14 @@ DockUpdate::~DockUpdate()
 {
 }
 
+/// OpenCNC (rules 4, F11 follow-up): with no active docker (and not crippled) this one becomes it; TRUE when it is it
+Bool DockUpdate::ra3ClaimDock( Object const* docker )
+{
+	if ( m_activeDocker == INVALID_ID && !m_dockCrippled )
+		m_activeDocker = docker->getID();
+	return m_activeDocker == docker->getID();
+}
+
 Bool DockUpdate::isClearToApproach( Object const* docker ) const
 {
 	// If we allow infinite approaches, we don't even need to look up.  Just say yes.

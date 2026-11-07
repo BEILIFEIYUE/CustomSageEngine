@@ -4283,6 +4283,21 @@ Bool minerOld()
 	return old;
 }
 
+/// (F11 follow-up) GGC_RA3_MINER_WAIT30_OLD=1: 2002 / 2003 wait 30 frames (F11's guess), as before
+Bool minerWait30Old()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MINER_WAIT30_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_WAIT30_OLD")[0] == '1';
+	return old;
+}
+
+/// (F11 follow-up) GGC_RA3_MINER_DIRECT_OLD=1: DockCanGoDirect succeeds only for the dock's active docker (F11's), as
+/// before
+Bool minerDirectOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MINER_DIRECT_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_DIRECT_OLD")[0] == '1';
+	return old;
+}
+
 /// the miner's bones on a dock (the original's numbers; ours the dock's positions, see above)
 enum { BONE_ENTER = 0, BONE_DOCK = 1, BONE_EXIT = 2, BONE_LINE = 1000 };
 
@@ -4433,10 +4448,12 @@ RA3OreDockState::~RA3OreDockState() { }
 /// with AssistedPlacementInfoBehavior: failure when the miner is more than 40 from the point 0.66 of the way to the
 /// goal's placement spot and on its near side, or more than ~63 from it; a goal with AssistedPlacementBehavior: failure
 /// when the node the miner remembers (miner+924+52) has its placement spot more than 40 from the goal; else success
-/// (-> the dock bone at once: 801070's 2004, 800A80's 2009). No goal: success (the next state fails). Ours (stand-in):
-/// the engine's dock lets a docker in only from its line (DockUpdate::update: the first that reached its place becomes
-/// the active docker), so success only when the miner is that already (isClearToEnter), else failure; the placement
-/// geometry not modelled
+/// (-> the dock bone at once: 801070's 2004, 800A80's 2009). No goal: success (the next state fails). IDA round 22 C item
+/// 4 (E1): with Red Alert 3's data (no AssistedPlacement / AssistedPlacementInfo module in any SDK XML) that is: success
+/// unless another unit holds one of the dock's 3 slots (6D50A0), or 7FDF80 holds. Ours (stand-in): the engine's dock's
+/// active docker stands for the 3 slots: another's -> failure; none -> the miner takes it (ra3ClaimDock), success; the
+/// placement branches (dead code for the data) not made. GGC_RA3_MINER_DIRECT_OLD=1: success only when the miner is the
+/// active docker already (isClearToEnter: the engine's line made it so), F11's
 class RA3DockCanGoDirectState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockCanGoDirectState, "RA3DockCanGoDirectState" )
@@ -4447,7 +4464,9 @@ public:
 		DockUpdateInterface *dock = goalDock( this );
 		if ( dock == nullptr )
 			return STATE_SUCCESS;
-		if ( goalBlocked( this, 0 ) || !dock->isClearToEnter( getMachineOwner() ) )
+		if ( goalBlocked( this, 0 ) )
+			return STATE_FAILURE;
+		if ( minerDirectOld() ? !dock->isClearToEnter( getMachineOwner() ) : !dock->ra3ClaimDock( getMachineOwner() ) )
 			return STATE_FAILURE;
 		return STATE_SUCCESS;
 	}
@@ -4772,9 +4791,10 @@ const SageFsm::CondDef DOCK_WITH_NODE_ROOT_CONDS[] =
 	{ &goalBlocked, 2002, 0, "goal blocked" },
 };
 
-/// (stand-in) 2002 / 2003's count (7EF3B0 copies the constructor's +32; 80FD40's builder is not in round 20's export):
-/// a second
-const Int MINER_WAIT_FRAMES = 30;
+/// 2002 / 2003's count (7EF3B0 copies the constructor's +32): 80FD40's (int)(CDBC58 x GameLogic+0x1BC) = 15 (IDA round
+/// 22 C item 1, E1: CDBC58 = float(CAF9D0) = 15.0, +0x1BC the time scale, 1.0). GGC_RA3_MINER_WAIT30_OLD=1: 30, F11's
+/// guess
+const Int MINER_WAIT_FRAMES = minerWait30Old() ? 30 : 15;
 
 /// (F11) the miner loop's root rows (80FD40 / 810170, root_callbacks.tsv rows 128-133 / their 810170 copies: success,
 /// failure, conditions; 2000 the default state). 2002's and 2003's failure (ebx) and 105's is 0. param: none (-1:
@@ -4799,8 +4819,9 @@ const SageFsm::StateDef DELIVER_ORE_ROW =
 // ida_exports_round20/.../20261105T041536Z_b1234/fsurvey.c, the rows state_defs_r20.tsv and root_callbacks.tsv, E1).
 // Who is let in on touching, the doors and the letting out stay our contain modules' (Generals' OpenContain family and
 // the R-steps'); the states drive them as Generals' AIEnterState / AIExitState / AIMoveAndEvacuateState did (stand-ins
-// at each class). Not here, as nothing in our engine reaches them: 54 MoveToGoalAndEnter (803EC0: no AIStateType, the
-// original's order that starts it not known), 107 ParachuteToGround (7EEE80: CMD_PARACHUTE has no caller), mode 0's 32
+// at each class). Not here, as nothing in our engine reaches them: 54 MoveToGoalAndEnter (803EC0: no AIStateType; IDA
+// round 22 C item 2, E1: the player's enter order is AI command 61 (from the group move 833E80, and five script
+// actions) -> AI vt+0x84 (796E70) setState(54), not 15: ours goes to 15 until 803EC0 is built, F10), 107 ParachuteToGround (7EEE80: CMD_PARACHUTE has no caller), mode 0's 32
 // BackAwayAndCower (809090, its enter 818270: mode 0's rows have no 32 and nothing starts it), mode 3's own 54 / 38
 // (802D90 / 7F6550: mode 3 takes mode 7's rows). GGC_RA3_ENTER_OLD=1, GGC_RA3_EXIT_OLD=1, GGC_RA3_MOVE_EVACUATE_OLD=1:
 // that root neutral (Generals' state), as before
@@ -4859,7 +4880,10 @@ Bool cannotEnter( State *state, Int arg )
 /// link is the contain's "wants
 /// to enter" (onObjectWantsToEnterOrExit: it takes the unit when they touch, OpenContain::onCollide; the AI's enter
 /// target is the root's goal while the root is 15, AI_ENTER); the goal not an obstacle to the path (ignoreObstacle) and
-/// the locomotor allowed into its footprint (setAllowInvalidPosition); the point is the goal's position. Generals'
+/// the locomotor allowed into its footprint (setAllowInvalidPosition); the point is the goal's position (6FDB80, IDA
+/// round 22 C item 3, E1: the goal's position; with the template's +192 0x200 the centre of the box around all its
+/// geometries, turned with the goal, z the goal's: the same for one shape at the centre; for our objects with several
+/// RA3 shapes (GeometryInfo::getRA3Shapes) not taken: the flag has no name of ours, a gap). Generals'
 /// enemy-took-it attack and held (DISABLED_HELD) cases are not the original's: not carried
 class RA3EnterGoalState : public SageState
 {
