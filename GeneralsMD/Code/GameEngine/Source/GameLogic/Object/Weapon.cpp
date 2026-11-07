@@ -30,6 +30,7 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
 
 #define DEFINE_DEATH_NAMES
 #define DEFINE_WEAPONBONUSCONDITION_NAMES
@@ -3111,6 +3112,16 @@ void Weapon::createLaser( const Object *sourceObj, const Object *victimObj, cons
 
 //-------------------------------------------------------------------------------------------------
 // return true if we auto-reloaded our clip after firing.
+/// OpenCNC (rules 4: the physics or the state machine on; IDA round 23 B 23.3.1, E1; test16-7b, E3): the original's Fire
+/// state asks no range: a FinishAttackOnceStarted shot begun (Weapon::ra3Finishing) goes off out of range too.
+/// GGC_RA3_FINISHATTACK_OLD=1: Generals' range test, as before
+static Bool ra3FinishIgnoresRange()
+{
+	if (GGC_LOGIC_ENV("GGC_RA3_FINISHATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_FINISHATTACK_OLD")[0] == '1')
+		return FALSE;
+	return OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+}
+
 //DECLARE_PERF_TIMER(fireWeapon)
 Bool Weapon::privateFireWeapon(
 	const Object *sourceObj,
@@ -3130,6 +3141,12 @@ Bool Weapon::privateFireWeapon(
 
 	if (!m_template)
 		return false;
+
+	// OpenCNC (rules 4, test16-7b): a shot of FinishAttackOnceStarted begun goes off whatever the range: while finishing,
+	// and the clip's later shots in the frame of its first (both of the Stingray's, FiringDuration 0)
+	if (!ignoreRanges && m_template->isRA3FinishAttackOnceStarted() && ra3FinishIgnoresRange()
+		&& (ra3Finishing() || m_lastFireFrame == TheGameLogic->getFrame()))
+		ignoreRanges = TRUE;
 
 	// If we are a networked weapon, tell everyone nearby they might want to get in on this shot
 	if( m_template->getRequestAssistRange()  &&  victimObj )

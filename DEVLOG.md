@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 规则 4 · FinishAttackOnceStarted 开了火的那一发不看射程（第二十三轮 B 23.3.1，原版录像 test16-7b，E3）；finishattack.txt 照录像改（`~/p2tools/land/apply/finishattack_edit.py`；开关 `GGC_RA3_FINISHATTACK_OLD`）
+- **依据**：r23_results_B 23.3.1（E1：原版的 Fire 状态不问射程）；`claude_docs/test16_7b_decode.md`（E3）：前摇开始时目标在射程内、前摇中跑出射程，这一夹照样在 218 处打出去，两发都中（−88）；刺鳐在开火前不动，开火后下一帧就追；第二夹要追回射程才打。
+- **修改**：`Weapon.cpp` 的 `privateFireWeapon`：规则 4（新物理或原生状态机开）下，FinishAttackOnceStarted 的武器在收尾中（`ra3Finishing`）或同一帧里这一夹后面的几发，传 ignoreRanges 给 fireWeaponTemplate。以前将军的射程检查把出了射程的那一发丢掉（计了发数、没有弹）。
+- **finishattack.txt**：期望换成录像的（解读第五节的草稿，删掉和原版相反的 `moved < 5`）；时间换成本场景的单位（每秒 30，第 6 帧的命令是逻辑第 3 帧；草稿的 18 / 24 / 30 / 45 是从第 6 帧算的逻辑帧）：30 / 42 / 54 / 84。
+- **已知空缺**（录像窗口，没改期望；见 TRIAGE）：我们的这一发在逻辑第 14 帧（命令后 11 帧），原版是命令后 13–15 帧，所以第 29 行（原版最早开火之前 e1 满血）在规则 4 下不过；一夹两发只中一发（−44）：我们的第二发不在第一发那一帧。射程：我们读到 120（AttackRange 125 − 5，713770），录像里边界约 125 + 两车半长（盒子对盒子），只记下。
+- **验证**：编译一次过。完整周期 `l4f1` 对 `l4d3`：将军 5 个录像 0 差异，红警 3 m2 / m3 / m3b 0，g2 / g3 CRC 逐行相同（finishattack 的新期望在规则 2 / 3 下有 2 行不过：没有这条规则，打不中）；规则 4 的 AI 录像 m3f* CRC 变；F3 / F6 两组相同。规则 4 的 128 + 128（`l4f1x`）：finishattack 7 / 1（第 29 行，见上），pf_survey2 / 3 / 5 CRC 变，没有别的新失败。强检查：`GGC_RA3_FINISHATTACK_OLD=1`（`l4f1h`）对 `l4d3x` CRC 256 个逐行相同，F3 49 个、F6 12 个逐行相同。
+
 ### F3-3 的注释：7F22B0 / 837E90 按第二十三轮 B 确认（`~/p2tools/f3d/f3ccomments_edit.py`，只改注释）
 - 7F22B0 = EncloseBehavior 的围场判断，837E90 只写目标记录：第二十三轮 B 确认了 F3-3 的读法，`RA3FsmTable.cpp` 两处注释写明。不改代码。
 - **验证**：只改注释；编译一次过。

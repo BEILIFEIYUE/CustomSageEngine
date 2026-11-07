@@ -17,8 +17,23 @@
 6: s1 attack e1
 8: e1 move near e1 400 0
 # (its range 120 from the edges; the Hammer 150 from its centre, then away: about 190 when it fires)
+# Original (test16-7b, planning mode 2, E3, claude_docs/test16_7b_decode.md section 5): PreFire 4 frames after the
+# order, PreFire 9-11 frames, the shot 15 frames after the order with the Hammer ~40 beyond the range (218 from its
+# centre); both shots of the clip in that frame, both hit (rear: 2 x 44); the Stingray stays put until the shot, then
+# goes after it at once. No second clip while the Hammer is out of range. (The old "30: expect s1 moved < 5" was ours
+# and is not the original's.)
+# (Times here are this scenario's, 30 a second: the order at 6 is logic frame 3; the decode's draft counted logic
+# frames from an order at 6, so its 18 / 24 / 30 / 45 are logic 15 / 21 / 27 / 42 after ours: 30 / 42 / 54 / 84 here.)
 30: report s1 e1
-30: measure s1 report
-30: expect s1 shots > 0
 30: expect s1 moved < 5
-45: quit
+30: expect e1 health = 550
+42: report s1 e1
+42: expect s1 shots > 0
+42: expect e1 health < 550
+54: report s1 e1
+54: measure s1 report
+54: expect s1 moved > 5
+84: report s1 e1
+84: expect e1 health > 440
+84: expect e1 health < 550
+90: quit
