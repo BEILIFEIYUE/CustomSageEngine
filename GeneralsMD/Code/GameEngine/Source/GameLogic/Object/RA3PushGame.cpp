@@ -912,8 +912,10 @@ Bool aiUpdateOrderOld()
 //-------------------------------------------------------------------------------------------------
 /** (M3 commit D; IDA round 20 A, 20.1.1 and item 2: 755BD0, pause20.c 2616-2666, E1) "still moving" for the push. 0 when
 	its disabled bits are not all ones its AI allows (ours: disabled at all); else AI+1081 (onPathFlag: following a path;
-	ours only with a path, so a flag left set never counts), or its locomotor's +88 above 0 (not mapped: left out, as
-	reader A's item 2), or, not idle (AI virtual +520 taken as isIdle), a locomotor goal (AI+548: m_locomotorGoalType)
+	ours only with a path, so a flag left set never counts), or its locomotor's +88 above 0 (IDA round 23 C rows 4 / 10:
+	+88 is the locomotor template's CirclingRadius, 44C0DD E2, and 755BD0 tests it first, E1: ours m_ra3CirclingRadius of
+	the current locomotor, tested right after the disabled test, before our waiting-for-a-path one;
+	GGC_RA3_STILLMOVING_CIRCLING_OLD=1: left out, as before), or, not idle (AI virtual +520 taken as isIdle), a locomotor goal (AI+548: m_locomotorGoalType)
 	not the angle (3) when lv1. Not mapped: template +192 0x10, the walk up to a container's AI. Every caller in the
 	round-20 export passes lv1 0 (76CEB0, 796AA0, 68BCB0, 697FE0). Before: Generals' isMoving() (not idle, and a locomotor
 	goal or m_isMoving: friend_startingMove, which our 85 calls too). GGC_RA3_STILLMOVING_OLD=1, or before rules 3 (rules3Up: rules 2 as it was): isMoving().
@@ -934,6 +936,11 @@ Bool stillMoving( const Object *obj, Bool lv1 )
 		return ai->isMoving();
 	if (obj->isDisabled())
 		return FALSE;
+	// (IDA round 23 C rows 4 / 10) a circling locomotor (CirclingRadius > 0: the jets) is always still moving
+	if (!envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_CIRCLING_OLD") ) && ai->getCurLocomotor() != nullptr
+		&& ai->getCurLocomotor()->getLocomotorTemplate() != nullptr
+		&& ai->getCurLocomotor()->getLocomotorTemplate()->getRA3CirclingRadius() > 0.0f)
+		return TRUE;
 	const Bool replanOld = envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_REPLAN_OLD") );
 	if (!replanOld && ai->isWaitingForPath())
 		return FALSE;

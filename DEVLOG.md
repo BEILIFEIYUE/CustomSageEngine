@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 推挤：盘旋的移动器（CirclingRadius > 0）总算"还在动"（第二十三轮 C 第 4 / 10 行，755BD0；`~/p2tools/land/apply/circling_edit.py`；开关 `GGC_RA3_STILLMOVING_CIRCLING_OLD`）
+- **依据**：psh23.c 755BD0（E1）：当前移动器模板 +88 > 0 时恒为"还在动"；+88 = CirclingRadius（44C0DD，E2）。所以盘旋的飞机从不做站立认领（755F70）、也不被叫去让路（68BCB0）。
+- **修改**：`RA3PushGame.cpp` 的 `RA3Push::stillMoving`：禁用判断之后、我们的"在等路径"判断之前，当前移动器的 `getRA3CirclingRadius() > 0` 就返回真。闸门照 stillMoving 原来的（从规则 3 起，`rules3Up`；规则 2 照旧用 isMoving）。我们没有每帧的站立认领（755F70），所以只有 stillMoving 这一处。
+- **试验**（协调者的问题：它能不能替掉修 3）：airfield / slaves 在规则 4 下：修 3 开 + 这条规则 19 / 0、34 / 2（照旧）；修 3 关（`GGC_RA3_PATHDIAM_AIR_OLD=1`）+ 这条规则 16 / 3、30 / 6，和修 3 关、没有这条规则一样。所以**它不是修 3 那两个现象的原因，修 3 留着**（仍是代用）。
+- **验证**：编译一次过。完整周期 `l4j1` 对 `l4b1`：503 个跑法逐行相同（将军、红警 3 录像、规则 2 / 3 / 4 各组）；F3 / F6 两组相同。规则 4 的 128 + 128（`l4j1x`）：r4 只有 game_allies、lua_allies（盟军有喷气机的 AI 对局）CRC 变，r4g2 全相同，没有新的失败（123 / 128、121 / 128）。强检查：`GGC_RA3_STILLMOVING_CIRCLING_OLD=1`（`l4j1h`）对 `l4b1x` CRC 256 个逐行相同，F3 49 个、F6 12 个逐行相同。
+
 ### 场景：原版录像 test16-8（多弹头 / V4 打桥、桥断时桥面上的人）加成 `tools/ra3/scenarios/test16_8.txt`；修 `GGC_RA3_BRIDGE_SPLASH_LOG`（只改日志）
 - **依据**：`claude_docs/test16_8_decode.md`（E3），场景草稿 `~/p2tools/t16d/test16_8_scenario_draft.txt`（A–F，map_mp_2_feasel5 的 1 号桥）。不在任何组里，单独跑。
 - **日志**：`RA3BridgeBuilderBehavior::splashSpares` 的 `GGC_RA3_BRIDGE_SPLASH_LOG` 自 net0 N1 起读的是开关自己的名字（`bridgeSwitchOn("GGC_…")`），从没打印过；改成 `getenv`（日志不是逻辑开关）。不影响逻辑。
