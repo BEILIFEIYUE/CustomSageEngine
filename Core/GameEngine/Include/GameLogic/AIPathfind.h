@@ -468,6 +468,9 @@ private:
 	Int m_ra3BestIndex;						///< (route) the best cell's place along the route
 	Path *m_ra3HierPath;					///< findPath's hierarchical route, kept for internalFindPath's best cell
 	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
+	/// (path cap, p05f gap i) findClosestPath at the cap takes its best cell by the hierarchical route (6AEA20's rule);
+	/// GGC_RA3_PATHCAP_CLOSEST_OLD=1: Generals' closest cell, as before
+	static Bool ra3ClosestByRoute();
 	Bool ra3CapReached() const { return m_ra3CapOn && m_ra3FrameCount - m_ra3SearchStart >= m_ra3Cap; }
 	void ra3NoteBest( const Object *obj, PathfindCell *cell, const PathfindCell *goalCell, Int radius, Bool centerInCell,
 		Bool isCrusher, LocomotorSurfaceTypeMask surfaces );

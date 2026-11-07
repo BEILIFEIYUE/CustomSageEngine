@@ -2873,6 +2873,17 @@ Bool Pathfinder::ra3PathCapOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+/// (path cap, p05f gap i; the user's decision of 2026-11-07) findClosestPath at the cap: its best cell by its hierarchical
+/// route, as computePath's main search (6AEA20: the furthest along the route), not Generals' closest cell (aitransport:
+/// c5 went to the river bank west of bridge 7 and stayed). GGC_RA3_PATHCAP_CLOSEST_OLD=1: Generals' closest, as before
+Bool Pathfinder::ra3ClosestByRoute()
+{
+	if (!ra3PathCapOn())
+		return false;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_CLOSEST_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// (path cap) a search begins: its cap (times capScale: AI+396), its start, whether it keeps its best cell
 void Pathfinder::ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest )
 {
@@ -5943,12 +5954,23 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 		m_zoneManager.clearPassableFlags();
 		Path *hPat = findClosestHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
 		if (hPat) {
-			deleteInstance(hPat);
+			// OpenCNC (P0-5 path cap, p05f gap i): the route kept for the best cell at the cap (6AEA20)
+			if (m_ra3HierPath == nullptr && ra3ClosestByRoute())
+				m_ra3HierPath = hPat;
+			else
+				deleteInstance(hPat);
 			gotHierarchicalPath = true;
 		}	else {
 			m_zoneManager.setAllPassable();
 		}
 	}
+	// (p05f gap i) the kept route goes with this search, whichever way it ends
+	struct RA3ClosestRoute
+	{
+		Pathfinder *pf;
+		Path *route;
+		~RA3ClosestRoute() { if (route != nullptr && pf->m_ra3HierPath == route) { deleteInstance(route); pf->m_ra3HierPath = nullptr; } }
+	} ra3ClosestRoute = { this, m_ra3HierPath };
 	const Bool startedStuck = m_isTunneling;
 
 	ICoord2D pos2d;
@@ -5994,7 +6016,7 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 	// until goal is found.
 	//
 	Bool foundGoal = false;
-	ra3BeginSearch(1.0f, parentCell, false);	// OpenCNC (P0-5 path cap): a NORMAL-like search
+	ra3BeginSearch(1.0f, parentCell, ra3ClosestRoute.route != nullptr);	// OpenCNC (P0-5 path cap): a NORMAL-like search
 	while( !m_openList.empty() )
 	{
 		Real dx;
@@ -6077,6 +6099,9 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 				}
 			}
 		}
+		// OpenCNC (P0-5 path cap, p05f gap i): the best cell by the route (6AEA20), for the cap
+		if (m_ra3TrackBest)
+			ra3NoteBest(obj, parentCell, goalCell, radius, centerInCell, isCrusher, locomotorSet.getValidSurfaces());
 
 		dx = IABS(goalCell->getXIndex()-parentCell->getXIndex());
 		dy = IABS(goalCell->getYIndex()-parentCell->getYIndex());
@@ -6097,8 +6122,11 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 				continue;
 			}
 		}
-		// OpenCNC (P0-5 path cap, rules 4): at the cap the closest cell's path, as when the open list runs out (partial)
+		// OpenCNC (P0-5 path cap, rules 4): at the cap the closest cell's path, as when the open list runs out (partial);
+		// with a route (p05f gap i) its best cell by the route
 		if (ra3CapReached()) {
+			if (m_ra3TrackBest && m_ra3Best != nullptr)
+				closesetCell = m_ra3Best;
 			m_ra3LastPartial = closesetCell != nullptr;
 			break;
 		}

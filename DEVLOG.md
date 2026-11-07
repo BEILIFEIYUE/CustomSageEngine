@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路上限（P0-5）缺口 (i)：findClosestPath 到上限时按分层路线取最好的格（6AEA20 的规则）
+- **现象**：p05f（c12b4b6b9）以后，被自己队伍堵住的单位走 findClosestPath，到上限时拿将军的"最近格"，没有分层路线：aitransport 的 c5 停在 7 号桥西边的河岸（2700, 2030），以后每次请求都是同样两个点（TRIAGE p05f）。
+- **原版**：第二十三轮 23.1（pq23，E1 / E2）：NORMAL / ATTACK 搜索到上限或开放表用完时，给到最好格的部分路径（6AEA20：沿分层路线走得最远的那个，否则距离² + 代价² × 0.01 × 系数最小的）。我们 computePath 的主搜索已经这样（`ra3NoteBest`、`m_ra3HierPath`）；findClosestPath 是将军的退路（没有原版对应），之前到上限时用将军的最近格当替身。
+- **修改**（用户 11-07 的决定，L 之前；`~/p2tools/land/apply/p05gap1_edit.py`）：findClosestPath 有分层路线时（不是一开始就卡住、走 tunneling 的那种）把 `findClosestHierarchicalPath` 的路线留下给这次搜索，每个出开放表的格子过一遍 `ra3NoteBest`；到上限时取沿路线最远的那个格，没有就仍是将军的最近格。路线由这次搜索的局部对象在任何返回路径上删掉。只在规则 4（上限开着）；`GGC_RA3_PATHCAP_CLOSEST_OLD=1` 照旧。
+- **核对**：编译一次过。完整周期 `l4u1` 对 `l4s7`：将军 5 个录像 0 差异，红警 3 的录像全相同，g2 / g3 只有 spy（上一提交改的场景）；规则 4 的组、F6、F3、f459 那组 CRC 和期望都不变（这些场景里没有到上限的 findClosestPath）。规则 4 的 128 + 128（`l4u1x`）：r4 只有 orig_test9_2 的 CRC 变，r4g2 8 个（ai2、battle5k、orig_test8、orig_test9_2 等），结论没变。aitransport 第 29 行 r4 / r4g2 仍失败：这次 c5 的队伍改走西边（1800,1429 → 1312,2006 → 1767,2738 → 1310,2810，F5 以来随随机序列变的电脑路线），不再是河岸那种停住，所以这一条看不出缺口 (i) 的效果；naval 38 / 40、aiwalls 144 / 145（r4g2）是缺口 (ii) 的事。强检查：`GGC_RA3_PATHCAP_CLOSEST_OLD=1`（`l4u1h`）对 `l4s7x` CRC 256 个里 254 个相同（两个 spy：场景改动），F6 12、F3 49 个相同，f459 那组逐行相同。
+
 ### 规则 4 · 第二十三轮的目标调整（6ACF10 / 690F20）按用户的选项 (a)：只有目标格被占时才调；移动命令也先找最近的空格（test16-1，E3）
 - **依据**：第二十三轮 23.2（`sh23.c` 6ACF10 4–215、690F20，E1；`claude_docs/r23_results_A.md`；`~/p2tools/sh23f/DESIGN.md`）；原版录像 test16-1（`claude_docs/test16_1_decode.md`，E3：玩家把车开到挖好洞的坦克杀手身上，停在西边最近的空格，离它 33 / 38，不管从哪边来）。脚本 `~/p2tools/sh23f/goaladj23_edit.py`（变体 (a)，原来每个目标都对齐的版本留作 `goaladj23_edit.py.pre_a` / `snip/pathfind23.cpp.pre_a`）和 `test16_goal_edit.py`。
 - **做了什么**：`Pathfinder::ra3GoalFits`（6A6E40 → 69FCF0：脚印放得下；盟友的目标声明拒绝；敌人 / 中立只在它站在自己目标上、我们压不过它（75CE20：`RA3Push::crushes`）且不是 PATH_THROUGH_INFANTRY 对 INFANTRY 时拒绝）；`adjustGoalRA3v23`（6ACF10：格点、放得下就留、否则 3 × 3、单格单位再按声明 / 占位找、都不行就格点）；`adjustGoalNearestRA3`（690F20：68A130 的螺旋 400 格、6B0180 的检查）。挂在 817C90 的替身（AIInternalMoveToState::onEnter：先 690F20 再 6ACF10）和 6114D0 的替身（85 的进入、requestPath / doPathfind）。test16-1：移动命令的地方也先 690F20（`GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1` 只 6ACF10）；螺旋里距离相同的取 x 偏移小的（两次录像都停在 (-1, 0)；`GGC_RA3_GOAL_NEAREST_TIE_OLD=1` 照螺旋顺序）。
