@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 钻洞坦克杀手的瘫痪扫描按车的盒子（原版录像 test16-1，E3）；`spiderhole.txt` 照录像改，新场景 `spiderhole_top.txt`（`~/p2tools/sh23f/test16_spider_edit.py`；开关 `GGC_RA3_SPIDERSCAN_BOX_OLD`）
+- **依据**：用户 11-06 录的 test16-1（`claude_docs/test16_1_decode.md`，E3）：坦克杀手钻着时，"出洞"按钮只在车的**实际盒子**离它中心不超过 5（SpiderHoleUpdate 的 Radius 5，7CEFF0 的 mode 4）时变灰：停在 27–38 处不瘫，横穿时瘫一次扫描（8 帧），停在身上一直瘫，开走后一次扫描内恢复。我们原来用包围圆（5 + 守护者 23.3 + 自己的），约 28 内就瘫。
+- **修改**：`RA3SpiderHoleUpdate.cpp`：仍用包围圆找候选，再要求车的形状离坦克杀手中心 ≤ Radius（盒子按朝向算点到盒子的距离，别的形状按包围圆）。只在规则 4（新物理或原生状态机开）；规则 2 / 3 照旧。`spiderhole.txt`：第 39 行之后照录像期望 g1 停在 tb1 西边 30–40（我们 10 格的认领约 40，格子代用）、不瘫（原第 40 行"瘫"改成"不瘫"）；第 44–51 行（瘫着时的命令）标"待原版"。新场景 `spiderhole_top.txt`：车开过去、停在它身上 → 瘫；开走 → 一次扫描内恢复（时间是我们一次运行量的）；"待原版"那几行照原第 46–51 行。
+- **没做（等用户）**：第二十三轮的终点调整（`goaladj23_edit.py`）和 test16-1 的"先找最近、平局 −x 先"（`test16_goal_edit.py`）：它们让 spiderhole 全过（16 / 0，g1 停在西边 39.3），但把所有终点都按原版 20 格的格角放，而我们的认领 / 推挤 / 碾压在 10 格上，t12_head 第 34 行、t12_merge 第 37 行（test12 原版录像）和 voices 第 96 / 97 行、mining 第 71 行因此失败（见 TRIAGE）。所以现在规则 4 下 g1 由 D-4 的 3 × 3 放到 tb1 **东边**约 33：距离和"不瘫"对，"在西边"那一行（第 46 行）失败，是已知空缺。
+- **验证**：编译一次过。完整周期 `l4s3` 对 `l4s1`：将军 5 个录像 0 差异，红警 3 m2 / m3 / m3b 0，g2 / g3 各 128 CRC 逐行相同（spiderhole 的期望因新行 13 / 0 → 13 / 3：规则 2 / 3 没有原版的终点调整也不按盒子扫描）；规则 4 的 AI 录像 m3f / m3fo / m3fn / m3fno / m3fx3 CRC 变；F3 / F6 两组相同。规则 4 的 128 + 128（`l4s3x`）：r4 CRC 全相同，r4g2 只有 pf_survey2 变；spiderhole 15 / 1（之前 12 / 1）。`spiderhole_top`：规则 4、规则 3 都 11 / 0。强检查：`GGC_RA3_SPIDERSCAN_BOX_OLD=1`（`l4s3h`）对 `l4s1x` CRC 256 个逐行相同，F3 49 个、F6 12 个逐行相同。
+
 ### 规则 4 · 推挤里"碾得动吗"按原版的 75CE20（`~/p2tools/sh23f/extracrush_edit.py`，用户 11-06 批准；开关 `GGC_RA3_EXTRACRUSH_OLD`）
 - **依据**：第二十三轮 IDA 23.2.3、第十八轮 push.c 2172 / 2383（75CE20 / 75CD30，E1），设计见 `~/p2tools/sh23f/DESIGN.md` 第 1 节。ExtraCrushLevels（按模型条件换碾压等级）我们 R5.10 就有了（E2），这里只补 75CE20 自己的其他条件。
 - **修改**：`RA3PushGame.h/.cpp` 新增 `RA3Push::crushes(obj, other)` = 75CE20(…, 2)：对方是敌人（中立不算）、对方没被装在什么里面（`isContained`，代用 ENCLOSED / INSIDE_GARRISON）、碾压者等级 > 对方的可碾压等级（`getCrusherLevel` / `getCrushableLevel`，含 ExtraCrushLevels），且碾压者沿路径在走（`stillMoving` 且有路径）或快速判断能走到对方那里（`clientSafeQuickDoesPathExist`，代用 6AF940）。推挤的分类（76CEB0）和碰撞（796AA0）改用它；开关开或不是红警 3 的物体时照旧用将军的 `canCrushOrSquish`。碾压本身没改（原版也直接读等级）。未映射：状态 205 / 206、属性修正 24 / 26、+620 / +216 的特例。

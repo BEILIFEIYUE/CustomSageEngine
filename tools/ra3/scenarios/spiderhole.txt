@@ -36,13 +36,21 @@ every 30: report tb1 tb2 g1 g2
 200: tb1 ability RA3_SpecialPower_ToggleSpiderHole
 230: expect tb1 status IN_SPIDER_HOLE
 230: expect tb1 nostatus IGNORE_AI_COMMAND
+# (the original recording test16-1, E3, 2026-11-06: a move onto a dug-in Tank Buster stops at the nearest free cell west
+# of it, 33 and 38 from its centre, whichever way the vehicle came; stopped there it is not paralysed: the vehicle's box
+# is more than Radius 5 from it. Ours: claims on our 10-grid, about 40 (a grid stand-in); crossing it on the way may
+# paralyse it for one scan, 8 frames. On top of it: spiderhole_top.txt)
 235: g1 move near tb1 0 0
-360: expect tb1 status IGNORE_AI_COMMAND
+360: expect g1 distance tb1 > 28
+360: expect g1 distance tb1 < 43
+360: expect g1 distance near tb1 -35 0 < 20
+360: expect tb1 nostatus IGNORE_AI_COMMAND
 365: g1 move near tb1 250 0
 470: expect tb1 nostatus IGNORE_AI_COMMAND
 470: expect tb1 status IN_SPIDER_HOLE
 # (IDA round 17, E1: 787500) under the vehicle (IGNORE_AI_COMMAND) a command is not run, only kept as its current one:
-# out of its hole (its toggle, RECONSTITUTE_STORED_COMMAND, gives it back) it walks there
+# out of its hole (its toggle, RECONSTITUTE_STORED_COMMAND, gives it back) it walks there. PENDING ORIGINAL: not in the
+# recording (test16-1 gave no command while paralysed); here it is not paralysed any more (line 40), see spiderhole_top.txt
 362: tb1 move near tb1 0 200
 470: expect tb1 still
 475: tb1 ability RA3_SpecialPower_ToggleSpiderHole

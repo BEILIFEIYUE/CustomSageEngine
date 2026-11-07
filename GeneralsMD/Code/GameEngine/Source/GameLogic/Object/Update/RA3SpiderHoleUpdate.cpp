@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
 
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
@@ -78,6 +79,27 @@ RA3SpiderHoleUpdate::~RA3SpiderHoleUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (test16-1, E3; 7CEFF0 mode 4) a vehicle on top of it: its own shape within r of this centre (2D): a box at its facing
+	(the distance from the centre to the box), else its bounding circle */
+static Bool ra3ShapeWithin( const Object *o, const Coord3D *at, Real r )
+{
+	const GeometryInfo &g = o->getGeometryInfo();
+	const Coord3D *p = o->getPosition();
+	const Real dx = at->x - p->x, dy = at->y - p->y;
+	if (g.getGeomType() == GEOMETRY_BOX)
+	{
+		const Real a = o->getOrientation();
+		const Real c = (Real)Cos( a ), s = (Real)Sin( a );
+		const Real lx = dx * c + dy * s, ly = -dx * s + dy * c;
+		const Real ex = (Real)fabs( lx ) - g.getMajorRadius(), ey = (Real)fabs( ly ) - g.getMinorRadius();
+		const Real ox = ex > 0.0f ? ex : 0.0f, oy = ey > 0.0f ? ey : 0.0f;
+		return ox * ox + oy * oy <= r * r;
+	}
+	const Real rr = g.getBoundingCircleRadius() + r;
+	return dx * dx + dy * dy <= rr * rr;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Its armor set as it goes into the hole and out of it; (IDA round 16) dug in: no collisions, no targets of its own,
 	* the scan for vehicles on top of it (the header) */
 //-------------------------------------------------------------------------------------------------
@@ -122,11 +144,17 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 	{
 		m_nextScan = now + (d->m_scanFrames > 0 ? d->m_scanFrames : 1);
 		Bool found = FALSE;
-		// (the data's Radius is 5: a vehicle on top of it, its own size counted: from the bounding circles)
+		// (the data's Radius is 5: a vehicle on top of it, its own size counted: the bounding circles find the candidates;
+		// test16-1 (E3): the vehicle's own box within Radius of this centre (ra3ShapeWithin, 7CEFF0 mode 4): stopped 27-38
+		// away a Guardian does not paralyse it, on top it does. Rules 4 (its physics or state machine on; rules 2 / 3 as they
+		// were). GGC_RA3_SPIDERSCAN_BOX_OLD=1: the bounding circles, as before)
+		const Bool boxOld = (GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_BOX_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_BOX_OLD")[0] == '1')
+			|| !(OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ));
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_BOUNDINGSPHERE_2D, nullptr);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o && !found; o = iter->next())
-			if (o != obj && !o->isEffectivelyDead() && (!d->m_filter.isSet() || d->m_filter.matches(o, obj)))
+			if (o != obj && !o->isEffectivelyDead() && (!d->m_filter.isSet() || d->m_filter.matches(o, obj))
+				&& (boxOld || ra3ShapeWithin(o, obj->getPosition(), d->m_radius)))
 				found = TRUE;
 		if (found && !m_paralyzed)
 		{

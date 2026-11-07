@@ -1,0 +1,40 @@
+# The tank buster's hole, a vehicle on top of it (the original recording test16-1, E3, 2026-11-06,
+# claude_docs/test16_1_decode.md): dug in, a Guardian driven onto it and stopped on top paralyses it (IGNORE_AI_COMMAND)
+# for as long as it stays (11 scans recorded); gone, free again within one scan (ScanFrequency 0.5 s = 8 logic frames).
+# SpiderHoleUpdate Radius 5: the vehicle's own box within 5 of the Tank Buster's centre (7CEFF0 mode 4). Times here are
+# ours (a run of 2026-11-06: g1 stops 9 east of tb1's centre; its box is within 5 until logic frame 92 as it leaves).
+# From "pending original" on: ours (IDA round 17, E1: 787500), not recorded (test16-1 gave no command while paralysed).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn tb1 me JapanAntiVehicleInfantry near start -420 0 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near tb1 110 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: g1 stop
+every 30: report tb1 g1
+10: tb1 ability RA3_SpecialPower_ToggleSpiderHole
+40: expect tb1 status IN_SPIDER_HOLE
+40: expect tb1 nostatus IGNORE_AI_COMMAND
+# driven over it (to its far side), stopped as it is on top of it
+45: g1 move near tb1 -110 0
+86: g1 stop
+100: expect g1 distance tb1 < 20
+100: expect tb1 status IGNORE_AI_COMMAND
+# (pending original) a command while paralysed: kept, not run
+120: tb1 move near tb1 0 200
+140: expect tb1 status IGNORE_AI_COMMAND
+140: expect tb1 still
+# it drives off: free again within a scan (8 logic frames) of its box leaving 5 (logic 92 here)
+160: g1 move near tb1 250 0
+# (our run, rules 4: its box leaves 5 at logic frame 92, scenario time 184; rules 3 drives off faster)
+200: expect tb1 nostatus IGNORE_AI_COMMAND
+200: expect tb1 status IN_SPIDER_HOLE
+# (pending original) out of its hole (its toggle, RECONSTITUTE_STORED_COMMAND, gives the command back) it walks there
+200: expect tb1 still
+206: tb1 ability RA3_SpecialPower_ToggleSpiderHole
+207: measure tb1
+222: expect tb1 moved > 0
+490: expect tb1 distance near start -420 200 < 30
+492: quit
