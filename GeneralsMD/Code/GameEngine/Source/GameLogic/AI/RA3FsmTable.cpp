@@ -572,6 +572,14 @@ Bool attackWallOld()
 	return old;
 }
 
+/// (rules 4, f3d; IDA round 23 B 23.3.5, E1) GGC_RA3_PREATTACK_OLD=1: 7F6760's time per shot is DelayBetweenShots' mean
+/// and the FiringDuration (F3-3's reading of the +236 / +240 pairs) instead of PreAttackDelay's and FiringDuration's means
+Bool preAttackOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_PREATTACK_OLD")[0] == '1';
+	return old;
+}
+
 /// (rules 4, F3-3; IDA round 22 A changes 13 / 22.2, E1) GGC_RA3_ATTACK_VICTIM_OLD=1: the roots give the AI's target
 /// (AI+1156) their goal each frame and fire at the goal (F3-1) instead of the command's write and 837E90's (only with
 /// no target), firing at the AI's target
@@ -2422,8 +2430,11 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 /// 7F6760 (IDA round 22 A 22.1.5 / change 11, f3e22.c E1): killing the blocker is quicker than the walk. No blocker, a
 /// dead one, or no weapon (the current one): no. The shots: its health (+828 vt+60) over the weapon's damage to it
 /// (714250, its nuggets against its armour: ours Weapon::estimateWeaponDamage); the time: the shots times the weapon's
-/// two mean times ((min + max + 1) >> 1 each, frames, of its +236 and +240 pairs: which two is not known; ours its
-/// DelayBetweenShots and its FiringDuration); the walk: the sum of the AI's path's (AI+336) legs, each squared, over
+/// two mean times ((min + max + 1) >> 1 each, frames, of its +236 and +240 pairs: f3d, IDA round 23 B 23.3.5 (E1):
+/// PreAttackDelay and FiringDuration, as the weapon's own PreFire / Fire read them (7132E0, 79BDE0); ours their Min and
+/// Max in the original's frames, made the engine's (getRA3Frames' step); GGC_RA3_PREATTACK_OLD=1 or a template without
+/// Red Alert 3's times: DelayBetweenShots' mean and the FiringDuration, as F3-3); the walk: the sum of the AI's path's
+/// (AI+336) legs, each squared, over
 /// the locomotor's speed (743C70; 1 with none) squared. Yes when the path has no leg, or the walk is above the time. No
 /// enemy, wall or anti-mask test
 Bool killBlockerQuicker( Object *obj, Object *blocker )
@@ -2437,7 +2448,18 @@ Bool killBlockerQuicker( Object *obj, Object *blocker )
 	const BodyModuleInterface *body = blocker->getBodyModule();
 	const Real shots = ( body ? body->getHealth() : 0.0f ) / weapon->estimateWeaponDamage( obj, blocker );
 	const WeaponTemplate *tmpl = weapon->getTemplate();
-	const Int frames = (Int)( tmpl->getAverageDelayBetweenShots() + 0.5f ) + (Int)tmpl->getRA3FiringDuration();
+	Int frames = (Int)( tmpl->getAverageDelayBetweenShots() + 0.5f ) + (Int)tmpl->getRA3FiringDuration();
+	if ( !preAttackOld() && tmpl->hasRA3Times() )
+	{
+		// (f3d, IDA round 23 B 23.3.5) +236 PreAttackDelay, +240 FiringDuration: each (Min + Max + 1) >> 1 of the original's
+		// frames (15 a second), no draw (getRA3Frames would draw a random number)
+		const UnsignedInt aim = ( tmpl->getRA3TimeMin( WeaponTemplate::RA3_TIME_PREATTACK )
+			+ tmpl->getRA3TimeMax( WeaponTemplate::RA3_TIME_PREATTACK ) + 1 ) >> 1;
+		const UnsignedInt fire = ( tmpl->getRA3TimeMin( WeaponTemplate::RA3_TIME_FIRING )
+			+ tmpl->getRA3TimeMax( WeaponTemplate::RA3_TIME_FIRING ) + 1 ) >> 1;
+		const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
+		frames = (Int)( aim + fire ) * step;
+	}
 	const Real time = (Real)frames * shots;
 	Path *path = ai->getPath();
 	const PathNode *node = path ? path->getFirstNode() : nullptr;

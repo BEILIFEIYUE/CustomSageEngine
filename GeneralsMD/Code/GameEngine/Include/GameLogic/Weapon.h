@@ -509,6 +509,10 @@ public:
 	static Bool ra3Round14On();
 	Int getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest = FALSE) const;
 	Int getRA3PreAttackFrames(Real preAttackBonus) const;
+	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.5): one of Red Alert 3's times' Min / Max in the original's frames (15 a
+	/// second), nothing drawn (RA3FsmTable.cpp's 7F6760: the means of PreAttackDelay and FiringDuration)
+	UnsignedInt getRA3TimeMin(RA3Time which) const { return m_ra3Times[which][0]; }
+	UnsignedInt getRA3TimeMax(RA3Time which) const { return m_ra3Times[which][1]; }
 	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
 	Bool getRA3FiringLoopSoundStopsOnReload() const { return m_ra3FiringLoopSoundStopsOnReload; }
 	Bool isRA3ProjectileSelf() const { return m_ra3ProjectileSelf; }

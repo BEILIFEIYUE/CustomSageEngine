@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 规则 4 · F3 跟进：墙的"打掉更快"里每发的时间用 PreAttackDelay（第二十三轮 B 23.3.5；`~/p2tools/f3d/preattack_edit.py`；开关 `GGC_RA3_PREATTACK_OLD`）
+- **依据**：f3e23.c 7F6760（E1）：每发时间 = ((PreAttackDelay Min + Max + 1) >> 1) + ((FiringDuration Min + Max + 1) >> 1)（原版的帧），F3-3 原来用的是 DelayBetweenShots 的平均 + FiringDuration。
+- **修改**：`RA3FsmTable.cpp` 的 `killBlockerQuicker`；`Weapon.h` 新增不抽随机数的 `WeaponTemplate::getRA3TimeMin / getRA3TimeMax`。没有红警 3 时间的模板照 F3-3 的算法。
+- **验证**：编译一次过。完整周期 `l4d3` 对 `l4d2`：503 个跑法逐行相同；F3 那组相同；规则 4 的 128 + 128（`l4d3x`）对 `l4d2x` 逐行相同（组里没有挡路墙要打的跑法）。强检查：`GGC_RA3_PREATTACK_OLD=1`（`l4d3h`）对 `l4d2x` CRC 256 个、F3 49 个逐行相同。
+
 ### 规则 4 · F3 跟进：725950 打物体的那一支（第二十三轮 B 23.3.3；`~/p2tools/f3d/range725950obj_edit.py`；开关 `GGC_RA3_RANGE_OBJ_OLD`）
 - **依据**：fa23.c 725950 / 713770（E1）。
 - **修改**：`RA3FsmTable.cpp` 的 `objectInRange`：MeleeWeapon 的层判断（层不同且高差 > 10）、UseCenterForRangeCheck（+325：用本单位自己的中心，二维，不算半径）、否则两个包围圆的二维距离、最小射程 `m² − 1 > d²`、射程 713770（`Weapon::getRA3Reach`：AttackRange − 5、高度加成 RangeBonusMinHeight / RangeBonus / RangeBonusPerFoot、RestrictedHeightRange、RANGE 加成、ScaleAttackRangeByAmmoRemaining 的弹夹比例）、ContactWeapon 打建筑只在几何接触时；用在 81C350、weaponSetFire 的第一次请求（747220）和站位（804620）。F3-3b 的地面那支（`pointInRange`）也用同一个 713770 和 +325。`Weapon.h/.cpp`、`SageObjectImport.cpp`：导入这几个字段（不为 0 / 置位时），只有上面的代码读。
