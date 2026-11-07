@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 规则 4 · F9：驻军照原版（根 77 原生，子机 8205F0；15 → 77）；驻军的环顾守姿态（HOLD_FIRE 不找目标）
+- **依据**：第二十轮 C Q5 和 F9 一行（8205F0 的 10 有 3 个条件）；`fsurvey.c` 的 802AD0 / 802B20 / 7F25E0 / 802B70 / 7F61D0 / 8204B0 / 7F6130，8205F0 构造的目标类型 0（E1）；第二十三轮 B 23.3.2（8204B0 / 10 的 81C520 = 整个 81C350：F3 的 attackInRange，再加视线 7F7990 和 7FDA80）。脚本 `~/p2tools/f459/c9_edit.py`。
+- **行**：8205F0：0 GarrisonedIdle（进入 802B70、更新 7F61D0：面朝外，背对容器中心，7F6130；8204B0 → 10，SF_IDLE）；10 AimFireAtObject（F3 的 91）80DB20 / 7F22E0 / 81C520 → 0。根 77：进入 802AD0（状态 21 开）、清理 802B20（21 关），条件 7F25E0（没容器或容器死了）→ 0。`buildGarrisonRows` 把原生 15 的成功和 7F2430 改到 77（F6 是 0）。
+- **替身**：(1) 受害者同 F4（`lookRound`，idle 版）；(2) 8204B0 的射击口（容器模板 +216 0x1000：哪个方向都行；否则单位的槽位 6FDB00 和它的朝向）用我们容器的 `isPassengerAllowedToFire` 加 81C350；(3) 开火：原版是状态机外的武器组，我们由 77 的更新在子机处于 10 时调 F3 的 `weaponSetFire`；(4) 状态 21 按编号设，**我们表里的名字是 SOLD**（GARRISONED 是 108、INSIDE_GARRISON 是 61；表的名字没核对），`GGC_RA3_GARRISON_STATUS_OFF=1` 不设。缺口：802B70 里容器主模块的 vt+8 → vt+112(单位)。
+- **周期里查出来、一起改的**（`~/p2tools/land/apply/f9hold_edit.py`，已并进 `c9_fsm.py`，备份 `.pre_seam`）：8204B0 的受害者（替身 1：`lookRound`）在 HOLD_FIRE 下也找目标：将军的闲时环顾先看情绪矩阵（MM_Action_Idle 的 MAA_Affect_Range_IgnoreAll：HOLD_FIRE），`lookRound` 不看；原版的受害者来自瞄准模块，HOLD_FIRE 不拿目标。结果是运输车里被按住的坦克杀手从第 30 帧开火（transport 第 53 行：Hammer 120 前就没了），酒店里的 c1 第 60 帧就到窗口开火（garrison 第 62 行：比第 76 帧的 GUARD 早，之后不再走动）。现在 `garrisonVictim` 先过这道门；`GGC_RA3_GARRISON_HOLD_OLD=1` 不过（同改前）。
+- **不做**：68 PrepareForBoarding（7F7090）和 81 CombinedUnit（813450）：将军没有对应的 AIStateType，没有命令会进去。模式 3 自己的 77（没子机）不做，用模式 7 的行。
+- **开关**：`GGC_RA3_GARRISON_OLD=1` 没有 77、15 → 0（同 F6）；`GGC_RA3_GARRISON_STATUS_OFF=1`；`GGC_RA3_GARRISON_LOS_OLD=1`（81C350 只问 attackInRange）；`GGC_RA3_GARRISON_HOLD_OLD=1`（见上）。
+- **场景**：`garrison_fsm.txt`（新；两个动员兵进酒店，敌人走近后转身开火，打死后回 0；撤出后 77 → 0、21 关）。期望是估计；e1 走到的距离从 200 改成 170（200 在酒店里动员兵的射程外，规则 3、4 都打不到；170 是 garrison.txt 里 e2 的距离）。首次原生跑：7:15>1>86 → 7:77>0（52）→ 7:77>10（293，8204B0）→ 7:77>0（367，80DB20 目标没了）。GARRISON_OLD / 规则 3 / STATUS_OFF 三个变体只有状态 21 那行失败（场景头里写明的）。
+- **核对**：编译一次过。完整周期 `l4m9` 对 `l4k5`：将军 5 个录像 0 差异，红警 3 的录像 m2 / m3 / m3b 相同，g2 / g3 逐行相同；规则 4 的组只有 garrison 的 CRC 变（a / b / o / olda / oldo），期望不变（24 / 0）；F6 那组 garrison_log 24 / 0，F3 那组不变；f459 那组 garrison_fsm a / b / log 9 / 0。规则 4 的 128 + 128（`l4m9x`）：CRC 变 15 / 12 个，结论一个都没变（transport、garrison 过）。强检查：`GGC_RA3_GARRISON_OLD=1`（`l4m9h`）对 `l4k5x` CRC 256 个逐行相同，F6 12、F3 49 个相同，f459 那组除 guard_fsm（F5 提交前加的注释行让行号挪了，内容相同）和新的 garrison_fsm 外逐行相同。
+
 ### 规则 4 · F5：守卫照原版（根 16 原生，79 加行；子机 8370C0 / 802BC0）；原生 0 进入不再抽随机数；换姿态也重置闲着的单位
 - **依据**：第二十轮 C（`fsurvey.c` 的 7F62C0 / 7F6200 / 7F73C0 / 7FF410 / 7FDBF0 / 7FDB60 / 836700 / 7F2370 和 8370C0 的构造，E1）；第二十一轮 B（状态 vt+0x24 isIdle：有子机的状态看子机当前状态 7F10A0，UnitAIGuardIdle / UnitAITimedIdle 回 1）；第二十二轮 C 第 1 条（CDBC58 = 15.0）。脚本 `~/p2tools/f459/c5_edit.py`。
 - **行**：8370C0：1 MoveToGuardGoal（803CB0，0 / 0，7FDBF0 → 10）；0 GuardIdle（什么都不做，7FDBF0 → 10）；10（里面的攻击，目标类型 0）→ 1 / 1，7FDB60 → 1，836700 → 8；8 TimedIdle 15 帧 → 1 / 0。802BC0：1、0 同上，10 的 7F2370 → 1。

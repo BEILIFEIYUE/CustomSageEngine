@@ -125,6 +125,10 @@
 // GuardIdle, 7FDBF0 -> 10 AttackObject (goal type 0) -> 1, 7FDB60 -> 1, 836700 -> 8 TimedIdle -> 1); 79 GuardArea
 // (802BC0, unreached). An idle unit on the GUARD stance goes to 16 (IDLE_CONDS) and fights from there, back to its
 // // guard point (16's own place). GGC_RA3_GUARD_OLD=1: 16 neutral and no 79, as before.
+//
+// F9 (IDA round 20 C, E1): garrisoned native in mode 7 (and 3): 77 Garrisoned (child 8205F0: 0 GarrisonedIdle facing
+// out, 8204B0 -> 10 AimFireAtObject -> 0 by its 3 conditions); 15's success and 7F2430 go to 77 (F6: 0). 68 / 81 not
+// built (unreached). GGC_RA3_GARRISON_OLD=1: no 77, as before.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
@@ -4014,6 +4018,248 @@ const SageFsm::StateDef GUARD_ROWS[] =
 };
 
 //-------------------------------------------------------------------------------------------------
+// (rules 4, F9) garrisoned: mode 7's root 77 UnitAIGarrisonedState (child 8205F0 GarrisonedStateMachine). IDA round 20
+// C (claude_docs/r20_results_C.md Q5 and the F9 row; fsurvey.c, state_defs_r20.tsv, root_callbacks.tsv, E1). A unit
+// that got in (15's success, or 7F2430 "inside the goal") goes to 77 (the original's 15 -> 77; F6 took 0 until now);
+// 77 leaves to 0 when it has no container or a dead one (7F25E0). Inside, 0 GarrisonedIdle keeps the unit facing out
+// of the container's centre (7F6130); 8204B0 (a victim, a container, and the victim in reach through the container's
+// fire port, 81C350) takes it to 10 UnitAIAimFireAtObjectState (F3's 91: turns to aim), which goes back to 0 when the
+// target is gone (80DB20), may not be attacked (7F22E0) or is out of reach with the weapon idle (81C520).
+// Stand-ins: (1) the victim: F4's lookRound (idle); (2) 8204B0's fire port (the container's template +216 0x1000: any
+// direction; else the slot 6FDB00 for the unit and its facing, vt+248(vt+336)): ours the contain's own rule
+// (isPassengerAllowedToFire) and the whole 81C350 (IDA round 23 B 23.3.2: F3's attackInRange, then the line of sight
+// as the machine's +125 is 1, and 7FDA80 with the argument; GGC_RA3_GARRISON_LOS_OLD=1: attackInRange only); (3) the firing: the original's weapon set (outside the machines) at
+// the AI's target; ours 77's update runs F3's weaponSetFire at the child's victim while it is in 10; (4) status 21 by
+// its index (802AD0 / 802B20): our list's name for 21 is SOLD (the SDK list's, not checked; GGC_RA3_GARRISON_STATUS_OFF=1
+// leaves it alone). Gaps: 802B70's container's primary module call (vt+8 -> vt+112 with the unit: not known). Mode 3
+// takes these rows too (its own 77 UnitAIHordeGarrisonedState has no child: not ours). Not here, as nothing in our
+// engine reaches them: 68 UnitAIPrepareForBoardingState (7F7090: the amphibious transport's beach pick-up, 2000 / 2002 /
+// 2005 MoveToGoal, 2001 SetLocomotor, 2003 WaitForOccupants, 2004 DepartBeach) and 81 UnitAICombinedUnitState (813450:
+// a unit joined to another, 1 CombinedUnitMoveTo / 0 CombinedUnitIdle, model conditions 419 / 420, AI vt+484): no
+// Generals AIStateType and no order of ours starts them. GGC_RA3_GARRISON_OLD=1: no 77, 15 to 0 as F6 had it, as before
+//-------------------------------------------------------------------------------------------------
+
+/// (F9) GGC_RA3_GARRISON_OLD=1: no 77, 15's success and 7F2430 to 0 (F6's), as before
+Bool garrisonOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GARRISON_OLD") && GGC_LOGIC_ENV("GGC_RA3_GARRISON_OLD")[0] == '1';
+	return old;
+}
+
+/// (F9 stand-in 4) GGC_RA3_GARRISON_STATUS_OFF=1: 77 leaves status 21 alone (to tell its share of a change)
+Bool garrisonStatusOff()
+{
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_GARRISON_STATUS_OFF") && GGC_LOGIC_ENV("GGC_RA3_GARRISON_STATUS_OFF")[0] == '1';
+	return off;
+}
+
+/// (F9, IDA round 23 B 23.3.2) GGC_RA3_GARRISON_LOS_OLD=1: 8204B0 and 10's 81C520 ask F3's attackInRange only (F9 as
+/// prepared before round 23), not the rest of 81C350 (the machine's +125: the line of sight; with the argument 7FDA80)
+Bool garrisonLosOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GARRISON_LOS_OLD") && GGC_LOGIC_ENV("GGC_RA3_GARRISON_LOS_OLD")[0] == '1';
+	return old;
+}
+
+/// 7F7990 (IDA round 23 B 23.3.1.2, fa23.c E1; 81C350 calls it through 6DD370 without the cache): asked only for a
+/// weapon with ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4: ours RA3AttackNeedsLineOfSight, F3-3; the owner
+/// template's +218 bit 0 and the owner's +128 0x80 also ask it: not ours); a MeleeWeapon (+303) with the heights less
+/// than 20 apart: clear (a ContactWeapon +324 too: not here, f3d's range725950obj imports it); else the terrain's line
+/// (719630: ours PartitionManager::isClearLineOfSightTerrain; its Pair_callM1 part not ours)
+Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *weapon )
+{
+	if ( weapon == nullptr || target == nullptr || !weapon->getTemplate()->isRA3AttackNeedsLineOfSight() )
+		return true;
+	if ( weapon->getTemplate()->isRA3MeleeWeapon() && fabs( obj->getPosition()->z - target->getPosition()->z ) < 20.0f )
+		return true;
+	return ThePartitionManager->isClearLineOfSightTerrain( obj, *obj->getPosition(), target, *target->getPosition() );
+}
+
+/// 7FDA80 (IDA round 23 B, fa23.c E1; 81C350 with its argument): the owner may stop where it is: no AI path (AI+336),
+/// or within 10 (3D) of the path's node at +20 (ours its last node: E0 which), or its footprint fits on its own cell
+/// (SpatialQuery_Process: ours Pathfinder::ra3CellFits, as F3-3b's spot test)
+Bool mayStopHere( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	Path *path = ai ? ai->getPath() : nullptr;
+	PathNode *node = path ? path->getLastNode() : nullptr;
+	if ( node == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr )
+		return true;
+	const Coord3D *p = obj->getPosition();
+	const Coord3D *e = node->getPosition();
+	if ( ( e->x - p->x ) * ( e->x - p->x ) + ( e->y - p->y ) * ( e->y - p->y ) + ( e->z - p->z ) * ( e->z - p->z ) <= 100.0f )
+		return true;
+	Int radius = 0;
+	Bool center = FALSE;
+	TheAI->pathfinder()->radiusAndCenterOf( obj, radius, center );
+	return TheAI->pathfinder()->ra3CellFits( obj, (Int)( p->x / PATHFIND_CELL_SIZE_F ), (Int)( p->y / PATHFIND_CELL_SIZE_F ),
+		obj->getLayer(), radius, center );
+}
+
+/// 81C350 whole (IDA round 23 B 23.3.2, fa23.c E1): F3's attackInRange (Slot_match52, with f3d's anti-mask when that is
+/// applied; the 115 veto; 8044E0 true for a unit without riders), then with the machine's +125 (1 from the machines'
+/// constructor, round 20 fsurvey.c StateMachine_ctor E1; only 81FB00's wall attack clears it, not in 8205F0) the line of
+/// sight (lineOfSightClear) and, with the argument, 7FDA80 (mayStopHere). GGC_RA3_GARRISON_LOS_OLD=1: attackInRange only
+Bool garrisonInRange( State *state, Int arg )
+{
+	if ( !attackInRange( state, arg ) )
+		return false;
+	if ( garrisonLosOld() )
+		return true;
+	Object *obj = state->getMachineOwner();
+	return lineOfSightClear( obj, goalOf( state ), obj->getCurrentWeapon() ) && ( arg == 0 || mayStopHere( obj ) );
+}
+
+/// 81C520 for 8205F0's 10 (IDA round 23 B 23.3.2, rescue_81C520.c E1): no weapon or one not busy (6FED50), and not
+/// 81C350 (garrisonInRange: the same 81C350 as 8204B0's)
+Bool garrisonOutOfRange( State *state, Int arg )
+{
+	return !weaponBusy( state->getMachineOwner() ) && !garrisonInRange( state, arg );
+}
+
+/// 7F25E0 (fsurvey.c, E1; root 77 -> 0): no container (744EE0), or a dead one (+1137 bit 0)
+Bool notGarrisoned( State *state, Int arg )
+{
+	const Object *container = state->getMachineOwner()->getContainedBy();
+	return container == nullptr || container->isEffectivelyDead();
+}
+
+/// 8204B0 (fsurvey.c, E1; 8205F0's 0 -> 10): the owner's victim (Alt_or892: ours lookRound, idle) and its container;
+/// the container's template +216 0x1000: 81C350; else the container's slot for it (6FDB00) and, with one, the
+/// direction to the victim (2D) against the slot's facing (vt+248(vt+336)): not behind it -> 81C350; without a slot
+/// false. Ours (stand-in 2): the contain lets its passengers fire (isPassengerAllowedToFire), then 81C350 with the
+/// row's argument (8204B0 passes its own; round 23 B: garrisonInRange, the whole 81C350)
+/// (F9 seam, 2026-11-07) GGC_RA3_GARRISON_HOLD_OLD=1: garrisonVictim's look round without the stance's gate
+static Bool garrisonHoldOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GARRISON_HOLD_OLD") && GGC_LOGIC_ENV("GGC_RA3_GARRISON_HOLD_OLD")[0] == '1';
+	return old;
+}
+
+Bool garrisonVictim( State *state, Int arg )
+{
+	Object *obj = state->getMachineOwner();
+	// (F9 seam, 2026-11-07) the look round honours the stance as Generals' idle look does (the mood matrix: HOLD_FIRE
+	// ignores all); the original's targeting module takes no target on HOLD_FIRE. lookRound alone does not ask it
+	const AIUpdateInterface *ai = obj->getAI();
+	if ( ai != nullptr && !garrisonHoldOld() &&
+			( ai->getMoodMatrixActionAdjustment( MM_Action_Idle ) & MAA_Affect_Range_IgnoreAll ) != 0 )
+		return false;
+	const Object *victim = lookRound( obj, TRUE );
+	const Object *container = obj->getContainedBy();
+	if ( victim == nullptr || victim->isEffectivelyDead() || container == nullptr )
+		return false;
+	const ContainModuleInterface *contain = container->getContain();
+	return contain && contain->isPassengerAllowedToFire( obj->getID() ) && garrisonInRange( state, arg );
+}
+
+/// 7F6130 (fsurvey.c, E1): the unit's angle away from the container's centre (atan2 of the XY from it; within 0.01 of
+/// it, the container's angle)
+void faceOutOf( Object *obj, const Object *container )
+{
+	const Real dx = obj->getPosition()->x - container->getPosition()->x;
+	const Real dy = obj->getPosition()->y - container->getPosition()->y;
+	if ( dx * dx + dy * dy <= 0.000099999997f )
+		obj->setOrientation( container->getOrientation() );
+	else
+		obj->setOrientation( DETMATH_atan2( dy, dx ) );
+}
+
+/// 0 UnitAIGarrisonedIdleState (8205F0's; enter 802B70, update 7F61D0, fsurvey.c E1): with a container, enter and update
+/// face out of it (7F6130); both go on (0). Idle (7A8B70: its row's SF_IDLE). Gap: the enter's container's primary
+/// module call (vt+8 -> vt+112(owner), not known)
+class RA3GarrisonedIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GarrisonedIdleState, "RA3GarrisonedIdleState" )
+public:
+	RA3GarrisonedIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return update(); }
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		if ( const Object *container = obj->getContainedBy() )
+			faceOutOf( obj, container );
+		return STATE_CONTINUE;
+	}
+	virtual void onExit( StateExitType status ) override { }
+};
+RA3GarrisonedIdleState::~RA3GarrisonedIdleState() { }
+
+/// 77 UnitAIGarrisonedState (C55050; enter 802AD0, update 7F49B0, cleanup 802B20, fsurvey.c E1): the child from the
+/// factory (8205F0, goal type 0), status 21 on (when off: stand-in 4), the child's default state. Cleanup: 21 off, the
+/// child goes. Ours too (stand-in 3): after the child's update, while it is in 10, F3's weaponSetFire at its victim
+class RA3UnitGarrisonedState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitGarrisonedState, "RA3UnitGarrisonedState" )
+public:
+	RA3UnitGarrisonedState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		if ( !garrisonStatusOff() )
+			setStatusAt( getMachineOwner(), 21, "SOLD", TRUE );
+		return enterChild();
+	}
+	virtual StateReturnType update() override
+	{
+		const StateReturnType result = updateChild();
+		SageChildMachine *child = getChild();
+		if ( child && child->getCurrentStateID() == 10 )
+			weaponSetFire( getMachineOwner(), child->goalObject(), nullptr, FALSE );
+		return result;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( !garrisonStatusOff() )
+			setStatusAt( getMachineOwner(), 21, "SOLD", FALSE );
+		Object *obj = getMachineOwner();
+		if ( AIUpdateInterface *ai = obj->getAI() )
+			ai->setCurrentVictim( nullptr );	// (ours: the victim weaponSetFire gave the AI, as endAttack's)
+		releaseChild();
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		SageState::prepareChild( child );
+		child->setGoalType( 0 );
+	}
+};
+RA3UnitGarrisonedState::~RA3UnitGarrisonedState() { }
+
+State *makeGarrisoned( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitGarrisonedState)( machine, def ); }
+State *makeGarrisonedIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3GarrisonedIdleState)( machine, def ); }
+
+/// root 77's (810BD0, root_callbacks.tsv): 7F25E0 -> 0
+const SageFsm::CondDef GARRISON_ROOT_CONDS[] = { { &notGarrisoned, ra3Of( AI_IDLE ), 0, "no container (7F25E0)" } };
+/// 8205F0's 0: 8204B0 -> 10
+const SageFsm::CondDef GARRISON_IDLE_CONDS[] = { { &garrisonVictim, 10, 0, "victim in reach (8204B0)" } };
+/// 8205F0's 10 (round 20 C Q5: three conditions, all -> 0)
+const SageFsm::CondDef GARRISON_AIM_CONDS[] =
+{
+	{ &attackTargetGone, 0, 0, "target gone (80DB20)" },
+	{ &attackNotAllowed, 0, 0, "may not attack (7F22E0)" },
+	{ &garrisonOutOfRange, 0, 0, "out of range, weapon idle (81C520)" },
+};
+
+/// 8205F0 GarrisonedStateMachine (state_defs_r20.tsv, E1; goal type 0; 0 the default)
+const SageFsm::StateDef GARRISONED_ROWS[] =
+{
+	{ 0,  "UnitAIGarrisonedIdleState",  &makeGarrisonedIdle, 0,          0, 0, GARRISON_IDLE_CONDS, 1, nullptr, SageFsm::SF_IDLE },
+	{ 10, "UnitAIAimFireAtObjectState", &makeAimFire,        AIM_OBJECT, 0, 0, GARRISON_AIM_CONDS,  3, nullptr, 0 },
+};
+const SageFsm::MachineDef GARRISONED_MACHINE =
+{
+	"GarrisonedStateMachine", 0x8205F0, GARRISONED_ROWS, (UnsignedShort)( sizeof(GARRISONED_ROWS) / sizeof(GARRISONED_ROWS[0]) )
+};
+
+/// (F9) mode 7's 77 (810BD0, root_callbacks.tsv: success and failure 0; no AIStateType: param -1). Put into UNIT_ROOT by
+/// buildGarrisonRows
+const SageFsm::StateDef GARRISON_ROW =
+{
+	RA3States::GARRISONED, "UnitAIGarrisonedState", &makeGarrisoned, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ),
+	GARRISON_ROOT_CONDS, 1, &GARRISONED_MACHINE, 0
+};
+
+//-------------------------------------------------------------------------------------------------
 // (rules 4, F11) the ore miners' loop: modes 9 OreMinerStateMachine (80FD40) and 10 OreMinerOffensiveStateMachine
 // (810170), IDA round 20 C 20.10 (claude_docs/r20_results_C.md: 103 / 103 callbacks and conditions E1; the pseudo-code
 // ida_exports_round20/.../20261105T041536Z_b1234/fminer.c, the rows state_defs_r20.tsv and root_callbacks.tsv, E1):
@@ -4580,8 +4826,8 @@ Bool moveEvacuateOld()
 }
 
 /// (F6) 7F2430 (fsurvey.c, E1): the machine's owner and goal there and the owner's container (744EE0) is the goal: true
-/// (root 15: -> 77 GarrisonedState; 803EC0's 15: -> 9998). Ours: root 15 -> 0 (77 is not a row of our root before F9;
-/// so, as Generals' AI_ENTER, to the idle state)
+/// (root 15: -> 77 GarrisonedState; 803EC0's 15: -> 9998). Ours: root 15 -> 77 (F9, buildGarrisonRows; with
+/// GGC_RA3_GARRISON_OLD=1 -> 0, as Generals' AI_ENTER, to the idle state)
 Bool insideGoal( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
@@ -4609,7 +4855,8 @@ Bool cannotEnter( State *state, Int arg )
 /// goal's entry point (6FDB80); the AI's link to the goal (its +884's +96 = the goal's id, 73B320) and the goal's flag
 /// (its +540's +64 bit 2); the child 802190 with the goal and that point (the angle FLT_MAX); status 97 ENTERING_GOAL on;
 /// the child's default state. Its update: the child's. Its cleanup: the link and the flag off, status 97 off, the child
-/// deleted. Condition 7F2430 -> 77 (ours 0). Ours (stand-in, Generals' AIEnterState): the link is the contain's "wants
+/// deleted. Condition 7F2430 -> 77 (F9: ours too, GGC_RA3_GARRISON_OLD=1: 0). Ours (stand-in, Generals' AIEnterState): the
+/// link is the contain's "wants
 /// to enter" (onObjectWantsToEnterOrExit: it takes the unit when they touch, OpenContain::onCollide; the AI's enter
 /// target is the root's goal while the root is 15, AI_ENTER); the goal not an obstacle to the path (ignoreObstacle) and
 /// the locomotor allowed into its footprint (setAllowInvalidPosition); the point is the goal's position. Generals'
@@ -5141,6 +5388,23 @@ void buildGuardRows()
 		addUnitRootRow( row );
 }
 
+/// (F9) root 15's 7F2430 as the original has it: -> 77 (F6's insideGoal)
+const SageFsm::CondDef ENTER_ROOT_CONDS_77[] = { { &insideGoal, RA3States::GARRISONED, 0, "inside goal" } };
+
+/// (F9) 77 added in UNIT_ROOT (modes 7 and 3) and a native 15's success and 7F2430 to it, unless GGC_RA3_GARRISON_OLD=1
+void buildGarrisonRows()
+{
+	if ( garrisonOld() )
+		return;
+	addUnitRootRow( GARRISON_ROW );
+	for ( UnsignedShort i = 0; i < UNIT_ROOT.count; ++i )
+		if ( s_unitRootRows[i].id == ra3Of( AI_ENTER ) && s_unitRootRows[i].make == &makeEnterGoal )
+		{
+			s_unitRootRows[i].onSuccess = RA3States::GARRISONED;
+			s_unitRootRows[i].conds = ENTER_ROOT_CONDS_77;
+		}
+}
+
 const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
@@ -5214,6 +5478,7 @@ void SageFsm::registerRA3Tables()
 	buildEnterExitRows();	// (F6)
 	buildAttackMoveRows();	// (F4)
 	buildGuardRows();	// (F5)
+	buildGarrisonRows();	// (F9: after F6's 15)
 	buildOreMinerRoot();	// (F11)
 	registerGame( &s_ra3Table );
 }
