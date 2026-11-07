@@ -287,6 +287,11 @@ public:
 	/// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's layer's cells classified again (its broken
 	/// stretches changed: TerrainLogic::setRA3BridgeGaps), the zones marked dirty (as changeBridgeState)
 	void reclassifyRA3Bridge(Bridge *theBridge);
+	/// OpenCNC (Red Alert 3, bridges; IDA round 23 reader C, 23.7.1: 6A8EB0 / 6A7900): a bridge's centre pieces and end caps
+	/// take the water cells under them (at most 30 over the water's surface or the ground: test13's T7); the T7 stand-in is
+	/// off by default then. Every Red Alert 3 game with the bridges; GGC_RA3_BRIDGE_PIECE_FOOTPRINT_RULES4=1: rules 4 alone;
+	/// GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD=1 or GGC_RA3_BRIDGE_FOOTPRINT_OLD=1: not (as before)
+	static Bool ra3BridgePieceFootprint();
 
 	void addWallPiece(Object *wallPiece); // Adds a wall piece.
 	void removeWallPiece(Object *wallPiece);  // Removes a wall piece.
@@ -367,7 +372,8 @@ protected:
 																																If 'insert' is true, object is being added
 																																If 'insert' is false, object is being removed */
 	void noteWalkabilityChange( Object *obj, Bool insert );	///< OpenCNC: its cells change: the navmesh tiles, the flow fields
-	void internal_classifyObjectFootprint( Object *obj, Bool insert );	/** Classify the cells under the given object
+	/// (OpenCNC, Red Alert 3, bridges, 23.7.1) ra3WaterOnly: a bridge's centre piece or end cap: its water cells alone (6A7900)
+	void internal_classifyObjectFootprint( Object *obj, Bool insert, Bool ra3WaterOnly = false );	/** Classify the cells under the given object
 																																If 'insert' is true, object is being added
 																																If 'insert' is false, object is being removed */
 	void classifyFence( Object *obj, Bool insert );	/** Classify the cells under the given fence object. */

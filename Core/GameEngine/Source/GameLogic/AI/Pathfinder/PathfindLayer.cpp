@@ -538,24 +538,27 @@ static Bool ra3BridgeClearanceOld()
  * surface gets the ground layer; 85FC20 / 85FD30 run only for a unit already on a bridge layer). Unverified guess: ships
  * collide with the bridge piece objects (E0). Its term is commit 4's test: the water's surface (or the ground)
  * + the clearance at or over the deck (inclusive: the tie on Snow Plow's bridges 2 and 4 blocked), so with it on the
- * cells blocked are commit 4's, on every map. On by default; GGC_RA3_BRIDGE_T7_STANDIN=0: 694DE0 alone.
+ * cells blocked are commit 4's, on every map. GGC_RA3_BRIDGE_T7_STANDIN=0: 694DE0 alone; =1: on. (IDA round 23 reader C,
+ * 23.7.1: T7 found: 6A8EB0, the low bridge's centre pieces and end caps take the water cells under them, AIPathfind.cpp
+ * Pathfinder::ra3BridgePieceFootprint. Where that is on the stand-in is off by default; elsewhere on, as before)
  * (GGC_RA3_BRIDGE_CLEARANCE_STRICT, commit 4's strict test over the water, is gone: 694DE0 is the strict test)
  */
 static Bool ra3BridgeT7StandIn()
 {
-	const Bool on = []()
-	{
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_T7_STANDIN");
-		return !(v != nullptr && v[0] == '0');
-	}();
-	return on;
+	// (IDA round 23 reader C, 23.7.1) set: =0 off, anything else on, as before; unset: off where the original's mechanism is
+	// on (the pieces take the water cells: Pathfinder::ra3BridgePieceFootprint), on elsewhere
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_T7_STANDIN");
+	if (v != nullptr && v[0] != 0)
+		return v[0] != '0';
+	return !Pathfinder::ra3BridgePieceFootprint();
 }
 
 /**
  * OpenCNC (Red Alert 3, bridges, commit 4): the ground (water) cell under a Red Alert 3 bridge's layer cell (19.5.4.1d):
  * impassable when the layer cell is on the deck (not impassable, not an end cell joining the ground) and the deck is less
- * than ra3BridgeClearance() over the height map's ground (694DE0, strict) or, the T7 stand-in (ra3BridgeT7StandIn, on
- * by default), at most that over the water's surface where there is water (or the ground), and the cell's centre is
+ * than ra3BridgeClearance() over the height map's ground (694DE0, strict) or, the T7 stand-in (ra3BridgeT7StandIn: off
+ * by default where the pieces take the water cells, 23.7.1), at most that over the water's surface where there is water
+ * (or the ground), and the cell's centre is
  * not over a broken stretch (Generals' layer keeps the cells on the side lines BRIDGE_IMPASSABLE through a gap,
  * isCellOnSide: the water there must not be fenced off: test13's H, the units swam through the gap). Else, when it is
  * impassable so (a broken stretch, a repaired one), classified again (Pathfinder::classifyMapCell: clear, cliff, water;

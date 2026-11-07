@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 红警 3 的桥：T7 按原版的机制——桥段 / 端盖只占它脚下的水格（第二十三轮 C 第 6 项 / 23.7.1；`~/p2tools/c23f/bridge_footprint_edit.py`；开关 `GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD`）
+- **依据**：brg23.c 6A8EB0（物体脚印进寻路图）、7E2A90（离水面 / 地面的高度）、6A7900（盖格子），E1；BaseBridge.xml（桥段 / 端盖 NO_COLLIDE、CAN_BUILD_ON_WATER / DEEP_WATER）。原版 STRUCTURE 离 max(地面, 水面) ≤ 20 才进格子，BRIDGE_SEGMENT / BRIDGE_ENDCAP 是 ≤ 30，而且桥段 / 端盖只盖水格（类型 1、7），从不盖陆地；矮桥（10）挡船、80 高的不挡，桥断了就通。6A8EB0 不看 NO_COLLIDE。
+- **修改**：`AIPathfind.h/.cpp`：红警 3 的桥段 / 端盖（不管 NO_COLLIDE）去掉 commit 3 的豁免，高度门槛 30（量到 max(地面, 水面)），脚印只取 CELL_WATER 的格（`ra3StampCell`；拿走时 `ra3UnstampCell` 重新分类回水格），陆地格一格不动；`PathfindLayer.cpp`：T7 替身在桥段脚印开时默认关（`GGC_RA3_BRIDGE_T7_STANDIN` 照旧可强开 / 强关）。规则 4（`physicsPart(PHYS_SHAPES)`）另外让红警 3 的其他建筑用 20 的门槛（离 max(地面, 水面)），代替零点行动的 10（离地面）。桥段部分在每种规则的红警 3 对局里都生效（桥不分规则版本，用户 11-05 同意桥图的规则 2 / 3 基线跟着变）；`GGC_RA3_BRIDGE_PIECE_FOOTPRINT_RULES4=1` 只在规则 4、`GGC_RA3_FOOTPRINT_HEIGHT_OLD=1` 只还原其他建筑的门槛、`GGC_RA3_BRIDGE_PIECE_LOG=1` 打日志。
+- **验证**：编译一次过。完整周期 `l4b1` 对 `l4k1`：将军 5 个录像 0 差异，红警 3 的录像全相同；g2 的 aitransport、orig_test9_2 和 g3 的 orig_test9_2（桥图）CRC 变，期望没变；规则 4 的组相同。规则 4 的 128 + 128（`l4b1x`）：r4 CRC 全相同，r4g2 只有 orig_test9_2 变，没有新的失败。桥的那组（`l4b1br` 对动之前的 `l4bfprebr`）：期望全相同（test13 的 bridge_break 133 / 0、bridge_repair 27 / 0、bridge7_cross 3 / 0），bridge_break、bridge_cross_old、pf_feasel3 / 5 CRC 变。`GGC_RA3_BRIDGE_PIECE_FOOTPRINT_RULES4=1`：规则 2 / 3 和录像与 `l4k1` 逐行相同（变化只来自桥段那部分）。强检查：`GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD=1`（`l4b1h`）完整周期 503 个跑法对 `l4k1` 逐行相同，规则 4 的 128 + 128 对 `l4k1x` 逐行相同，桥的那组 13 个对 `l4bfprebr` 逐行相同、期望相同。fv2r / fv3r 重录（旧的留作 `_bfpre`）。
+
 ### 规则 4 · 碰到就压（第二十三轮 C 23.6.5：SquishCollide 7A34E0 / CrushDie 6E99D0；`~/p2tools/c23f/crush_contact_edit.py`；开关 `GGC_RA3_CRUSH_CONTACT_OLD`）；crushdeath 第 27 行收回选项 (b)
 - **依据**：sh23.c 7A34E0（E1，asm E2）、pth23.c 7520C0 → 6E99D0（E1）；红警 3 XML 的 SquishCollide 默认（UseDirectionCheck true）。原版没有将军的"过了碾压点（点乘 < 0）才压"：接触时受害者不在碾压者身后就立刻压死；压扁的样子取死亡那一帧离碾压者最近的点。
 - **修改**（只在规则 4：`physicsPart(PHYS_PUSH)`，车压车照旧）：`LogicPhysics::crushesOnContact` / `crushDirectionPasses`；`PhysicsUpdate.cpp` 的 checkForOverlapCollision 改成接触 + 方向检查（倒车时反过来；"画出来的位置"用位置减速度代用，E0）；`SquishCollide.cpp` 接触本身（不要 1.0 的半径）、同样的方向检查、碾压者要在动；`CrushDie.cpp` 用碾压者现在的位置（不再退半步）。没做：车压车的"先定住、CrushKillDelay 后再杀"、UseDirectionCheck=false / AllowAllyCrush 的数据（没导入）、等级的 > 还是 ≥（test16-1 第 5 步没录到）。

@@ -511,6 +511,47 @@ void Pathfinder::classifyFence( Object *obj, Bool insert )
 }
 
 /**
+ * OpenCNC (Red Alert 3, bridges; IDA round 23 reader C, 23.7.1: 6A8EB0, 7E2A90, 6A7900, E1): test13's T7. The original puts
+ * a structure's footprint into the grid when it stands at most 20 over the water's surface (where the water is over the
+ * height map) or the ground, 30 for a BRIDGE_SEGMENT or BRIDGE_ENDCAP, NO_COLLIDE or not; a centre piece or end cap (in the
+ * data KindOf CAN_BUILD_ON_WATER and CAN_BUILD_ON_DEEP_WATER) takes the water cells alone (6A7900: cell types 1 and 7),
+ * never land. So Snow Plow's low bridge (its deck 10 over the water) keeps the ships back, the high one (80) does not, a
+ * broken stretch lets them through, a repaired one stops them again (test13 D, H, J, L: E3), and the end caps on the banks
+ * never close the way onto the bridge. On in every Red Alert 3 game with the bridges (the rules' "bridge", whatever the
+ * rules version, as commits 4 and 4b); GGC_RA3_BRIDGE_PIECE_FOOTPRINT_RULES4=1: rules 4 alone (physicsPart(PHYS_SHAPES)).
+ * Off with GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD=1 (as before: commit 3's exemption, the T7 stand-in) or commit 3's
+ * GGC_RA3_BRIDGE_FOOTPRINT_OLD=1. When it is on the T7 stand-in (PathfindLayer.cpp) is off unless GGC_RA3_BRIDGE_T7_STANDIN=1
+ */
+Bool Pathfinder::ra3BridgePieceFootprint()
+{
+	const char *pieceOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD");
+	const char *footprintOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FOOTPRINT_OLD");
+	const char *rules4 = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PIECE_FOOTPRINT_RULES4");
+	if ((pieceOld != nullptr && pieceOld[0] == '1') || (footprintOld != nullptr && footprintOld[0] == '1'))
+		return FALSE;
+	if (!OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || OpenCNCRules::ruleSetOf(nullptr) != OpenCNCRules::RULESET_RA3)
+		return FALSE;
+	return !(rules4 != nullptr && rules4[0] == '1') || OpenCNCRules::physicsPart(OpenCNCRules::PHYS_SHAPES, nullptr);
+}
+
+/**
+ * OpenCNC (rules 4; IDA round 23 reader C, 23.7.1: 6A8EB0, 7E2A90, E1): the original's height limit for Red Alert 3's other
+ * structures: at most 20 over the water's surface or the ground (Thing::getHeightAboveTerrainOrWater, 7E2A90's measure),
+ * not Zero Hour's 10 over the ground (and no blast crater's exception). Rules 4 (physicsPart(PHYS_SHAPES), as the
+ * pathfinding width); GGC_RA3_FOOTPRINT_HEIGHT_OLD=1 or GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD=1: Zero Hour's, as before. Not
+ * done: the original stamps each of the object's shapes at its offset (those at most 20 up), ours the first shape at the
+ * object's position (a gatehouse's box is 105 to the side of it in the data: ours sits on the bridge's axis)
+ */
+static Bool ra3StructureHeightRule(const Object *obj)
+{
+	const char *pieceOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PIECE_FOOTPRINT_OLD");
+	const char *heightOld = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_HEIGHT_OLD");
+	if ((pieceOld != nullptr && pieceOld[0] == '1') || (heightOld != nullptr && heightOld[0] == '1'))
+		return FALSE;
+	return OpenCNCRules::physicsPart(OpenCNCRules::PHYS_SHAPES, obj);
+}
+
+/**
  * Classify the cells under the given object
  * If 'insert' is true, object is being added
  * If 'insert' is false, object is being removed
@@ -537,16 +578,21 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 	// towers above; ships pass under them. The gatehouses (no NO_COLLIDE) take theirs. With the rules' "bridge" and Red
 	// Alert 3's rule set; GGC_RA3_BRIDGE_FOOTPRINT_OLD=1: as before
 	const Bool s_ra3BridgeFootprintOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FOOTPRINT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FOOTPRINT_OLD")[0] == '1';
+	// (IDA round 23 reader C, 23.7.1) with ra3BridgePieceFootprint the centre pieces and end caps are not exempt (6A8EB0 does
+	// not look at NO_COLLIDE): they take the water cells under them (below: ra3StampCell); still no steering obstacles
+	const Bool ra3PieceFootprint = (obj->isKindOf(KINDOF_BRIDGE_SEGMENT) || obj->isKindOf(KINDOF_BRIDGE_ENDCAP))
+		&& OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3 && ra3BridgePieceFootprint();
 	if (!s_ra3BridgeFootprintOld && obj->isKindOf(KINDOF_NO_COLLIDE)
 		&& (obj->isKindOf(KINDOF_BRIDGE_SEGMENT) || obj->isKindOf(KINDOF_BRIDGE_ENDCAP) || obj->isKindOf(KINDOF_BRIDGE_GATEHOUSE))
-		&& OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3) {
+		&& OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3
+		&& !ra3PieceFootprint) {
 		return;
 	}
 
 	// OpenCNC nav redesign P1-S3: the same structure (its true geometry, not the
 	// grid's rasterisation of it) as an ORCA obstacle. No-ops when the steering
 	// layer is off; structures only (registerObstacle filters the rest).
-	if (TheSteering)
+	if (TheSteering && !(ra3PieceFootprint && obj->isKindOf(KINDOF_NO_COLLIDE)))	// (23.7.1: a piece, as commit 3: none)
 	{
 		if (insert)
 			TheSteering->registerObstacle(obj);
@@ -631,14 +677,26 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 		return; // Don't add bounds that are up in the air.
 	}
 #else
-	if (obj->getHeightAboveTerrain() > PATHFIND_CELL_SIZE_F && ( ! obj->isKindOf( KINDOF_BLAST_CRATER ) ) )
+	// OpenCNC (Red Alert 3; IDA round 23 reader C, 23.7.1: 6A8EB0 / 7E2A90, E1): the original's limit, over the water's
+	// surface or the ground: 30 for a bridge's centre piece or end cap (ra3BridgePieceFootprint), 20 for the other structures
+	// under rules 4 (ra3StructureHeightRule); else Zero Hour's, as before
+	const Bool ra3Height = ra3PieceFootprint || ra3StructureHeightRule(obj);
+	const Real ra3Up = ra3Height ? obj->getHeightAboveTerrainOrWater() : 0.0f;
+	// (a log, not a logic switch) GGC_RA3_BRIDGE_PIECE_LOG=1: each bridge piece in or out, its height, whether it takes cells
+	if (ra3PieceFootprint && getenv("GGC_RA3_BRIDGE_PIECE_LOG") != nullptr)
+		fprintf(stderr, "[ra3bridge] f%u piece %s %u %s: %.1f over the water or ground: %s\n",
+			TheGameLogic ? TheGameLogic->getFrame() : 0u, obj->getTemplate()->getName().str(), (unsigned)obj->getID(),
+			insert ? "in" : "out", ra3Up, ra3Up > 30.0f ? "no cells (over 30)" : "its water cells");
+	if (ra3Height ? (ra3Up > (ra3PieceFootprint ? 30.0f : 20.0f)) :
+		(obj->getHeightAboveTerrain() > PATHFIND_CELL_SIZE_F && ( ! obj->isKindOf( KINDOF_BLAST_CRATER ) ) ) )
   {
 		return; // Don't add bounds that are up in the air.... unless a blast crater wants to do just that
 	}
 #endif
 	if (!s_dirtyOld)
 		noteWalkabilityChange(obj, insert);
-	internal_classifyObjectFootprint(obj, insert);
+	// (23.7.1, 6A7900) a bridge's centre piece or end cap: its water cells alone
+	internal_classifyObjectFootprint(obj, insert, ra3PieceFootprint);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -667,7 +725,38 @@ void Pathfinder::noteWalkabilityChange( Object *obj, Bool insert )
 		TheFlowField->reset();
 }
 
-void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
+#if !(RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING)
+/**
+ * OpenCNC (Red Alert 3, bridges; IDA round 23 reader C, 23.7.1: 6A7900, E1): a cell under a bridge's centre piece or end
+ * cap (waterOnly): a water cell alone is taken (the original's cell types 1 and 7 for the pieces' KindOf CAN_BUILD_ON_WATER
+ * and CAN_BUILD_ON_DEEP_WATER; never land), and not for a dying piece's rubble (its cells stay water: it is gone at once);
+ * else setTypeAsObstacle, as before
+ */
+static Bool ra3StampCell(PathfindCell &cell, Object *obj, const ICoord2D &pos, Bool waterOnly)
+{
+	if (!waterOnly)
+		return cell.setTypeAsObstacle(obj, false, pos);
+	if (cell.getType() != PathfindCell::CELL_WATER)
+		return false;
+	cell.setType(PathfindCell::CELL_CLEAR);	// (setTypeAsObstacle takes a clear cell)
+	if (cell.setTypeAsObstacle(obj, false, pos) && cell.getType() == PathfindCell::CELL_OBSTACLE)
+		return true;
+	cell.setType(PathfindCell::CELL_WATER);	// (rubble, or no cell info left: water again)
+	return false;
+}
+
+/** (23.7.1) a piece's cell taken off: water again (it took water cells alone; removeObstacle leaves a cell clear) */
+static Bool ra3UnstampCell(Int i, Int j, PathfindCell &cell, Object *obj, Bool waterOnly)
+{
+	if (!cell.removeObstacle(obj))
+		return false;
+	if (waterOnly)
+		Pathfinder::classifyMapCell(i, j, &cell);
+	return true;
+}
+#endif
+
+void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert, Bool ra3WaterOnly )
 {
 	const Coord3D *pos = obj->getPosition();
 
@@ -731,12 +820,12 @@ void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
 							ICoord2D pos;
 							pos.x = cx;
 							pos.y = cy;
-							if (m_map[cx][cy].setTypeAsObstacle( obj, false, pos )) {
+							if (ra3StampCell(m_map[cx][cy], obj, pos, ra3WaterOnly)) {
  								m_map[cx][cy].setZone(PathfindZoneManager::UNINITIALIZED_ZONE);
 							}
 						}
 						else {
-							if (m_map[cx][cy].removeObstacle(obj)) {
+							if (ra3UnstampCell(cx, cy, m_map[cx][cy], obj, ra3WaterOnly)) {
  								m_map[cx][cy].setZone(PathfindZoneManager::UNINITIALIZED_ZONE);
 							}
 						}
@@ -802,12 +891,12 @@ void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
 								ICoord2D pos;
 								pos.x = i;
 								pos.y = j;
-								if (m_map[i][j].setTypeAsObstacle( obj, false, pos )) {
+								if (ra3StampCell(m_map[i][j], obj, pos, ra3WaterOnly)) {
  									m_map[i][j].setZone(PathfindZoneManager::UNINITIALIZED_ZONE);
 								}
 							}
 							else {
-								if (m_map[i][j].removeObstacle(obj)) {
+								if (ra3UnstampCell(i, j, m_map[i][j], obj, ra3WaterOnly)) {
  									m_map[i][j].setZone(PathfindZoneManager::UNINITIALIZED_ZONE);
 								}
 							}
@@ -834,6 +923,10 @@ void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
 	cellBounds.hi.y = REAL_TO_INT_CEIL(bounds.hi.y/PATHFIND_CELL_SIZE_F)+1;
 #else
 	m_zoneManager.updateZonesForModify(m_map, m_layers, cellBounds, m_extent);
+	// OpenCNC (Red Alert 3, bridges, 23.7.1): a bridge piece took water cells alone (ra3StampCell): no land cell round it
+	// changed, so the passes below (pinched clear cells closed, the clear cells next to a building marked) are not run for it
+	if (ra3WaterOnly)
+		return;
 
 	cellBounds.lo.x -= 2;
 	cellBounds.lo.y -= 2;
