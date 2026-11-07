@@ -114,6 +114,12 @@
 // (SupplyTruckAIUpdate) is now built here too (SITE_SUPPLY_TRUCK) and its brain stands aside. The original's node and
 // refinery docks (their bones 0 / 1 / 2 and the line 1000 + i) are the engine's supply warehouse and centre docks
 // (stand-ins, see the F11 block). GGC_RA3_MINER_OLD=1: the miners as before (Generals' machine and the brain).
+//
+// F4 (IDA round 20 C 20.5.3, E1): the attack-moves native in mode 7 (and 3): 33 AttackMoveToGoal (child 813280: 1
+// MoveToGoal, 80DCB0 -> 10 AttackObject -> 1), 34 / 35 AttackMoveFollowWaypointPath (813190: 83 -> 85 -> 86 -> 84, 86's
+// 80DCB0 -> 10 -> 83), 59 AttackMoveFollowPathAsTeam (813070, unreached). The 10 inside has the goal type 0 (the owner's
+// current victim); the victim comes from Generals' look round (stand-in for the targeting module), status 153 by index.
+// GGC_RA3_ATTACKMOVE_OLD=1: 33 / 34 / 35 neutral and no 59, as before.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
@@ -2986,12 +2992,14 @@ class RA3UnitAttackObjectState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitAttackObjectState, "RA3UnitAttackObjectState" )
 public:
-	RA3UnitAttackObjectState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_relationship( 0 ) { }
+	RA3UnitAttackObjectState( StateMachine *machine, const SageFsm::StateDef &def, Int goalType = 1 ) : SageState( machine, def ),
+		m_relationship( 0 ), m_goalType( goalType ) { }
 	virtual StateReturnType onEnter() override
 	{
 		Object *obj = getMachineOwner();
 		AIUpdateInterface *ai = obj->getAI();
-		Object *target = getMachineGoalObject();
+		// (F4) a nested 10 (goal type 0: attack-move's, guard's): 6112F0 on its machine, the owner's current victim
+		Object *target = m_goalType == 1 ? getMachineGoalObject() : goalOf( this );
 		if ( ai == nullptr || target == nullptr || childDef() == nullptr )
 			return STATE_FAILURE;
 		if ( isForce() )
@@ -3028,15 +3036,20 @@ public:
 	}
 	virtual const SageFsm::MachineDef *childDef() override
 	{
+		// (F4) a nested 10: its row's child (only in UNIT_ROOT's machines, modes 3 / 7: 81FCC0); its machine is not the root
+		if ( m_goalType != 1 )
+			return SageState::childDef();
 		return attackChild( static_cast<SageMachine *>( getMachine() )->getMode(), isForce() ? FORCE_ATTACK_SLOT : ATTACK_OBJECT_SLOT );
 	}
 protected:
 	virtual void prepareChild( SageChildMachine *child ) override
 	{
-		Object *target = getMachineGoalObject();
-		child->setGoalType( 1 );
+		// (F4) 7F4930: the factory gets the state's +36 as the child's goal type, and only with 1 the goal object (vt+60)
+		Object *target = m_goalType == 1 ? getMachineGoalObject() : goalOf( this );
+		child->setGoalType( m_goalType );
 		child->setRelationship( m_relationship );
-		child->setGoalObject( target );
+		if ( m_goalType == 1 )
+			child->setGoalObject( target );
 		if ( target )
 			child->setGoalPoint( target->getPosition(), FLT_MAX );
 	}
@@ -3057,6 +3070,7 @@ protected:
 private:
 	Bool isForce() const { return getDef().param == AI_FORCE_ATTACK_OBJECT; }
 	Int m_relationship;		///< the original's +40: the target's relationship as the attack began
+	Int m_goalType;				///< (F4) the original's +36: 1 the roots' 10 / 11; 0 a nested 10 (attack-move's, guard's)
 };
 RA3UnitAttackObjectState::~RA3UnitAttackObjectState() { }
 
@@ -3107,6 +3121,8 @@ protected:
 RA3UnitAttackPositionState::~RA3UnitAttackPositionState() { }
 
 State *makeAttackObject( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitAttackObjectState)( machine, def ); }
+/// (F4) a nested 10: UnitAIAttackObjectState with +36 0 (813280, 813190, 813070, 8370C0, 802BC0: their constructors, E1)
+State *makeAttackVictim( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitAttackObjectState)( machine, def, 0 ); }
 State *makeAttackPosition( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitAttackPositionState)( machine, def ); }
 
 //-------------------------------------------------------------------------------------------------
@@ -3554,6 +3570,245 @@ const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_EXACT_MACHINE =
 {
 	"FollowWaypointPathStateMachine (Exact)", 0x802830, FOLLOW_WAYPOINT_PATH_EXACT_ROWS,
 	(UnsignedShort)( sizeof(FOLLOW_WAYPOINT_PATH_EXACT_ROWS) / sizeof(FOLLOW_WAYPOINT_PATH_EXACT_ROWS[0]) )
+};
+
+//-------------------------------------------------------------------------------------------------
+// (rules 4, F4) the attack-moves: mode 7's roots 33 UnitAIAttackMoveToGoalState (child 813280
+// AttackMoveToGoalStateMachine), 34 / 35 UnitAIAttackMoveFollowWaypointPathState (813190
+// AttackMoveFollowWaypointPathStateMachine) and 59 UnitAIAttackMoveFollowPathAsTeamState (813070
+// AttackMoveFollowPathAsTeamStateMachine). IDA round 20 C 20.5.3 (claude_docs/r20_results_C.md; the pseudo-code
+// ida_exports_round20/.../20261105T041536Z_b1234/fsurvey.c and atk20.c, the rows state_defs_r20.tsv, root_callbacks.tsv,
+// factories.tsv, E1). The unit moves (813280's 1 with 803CB0; 813190 / 813070: the path machines' 83 -> 85 -> 86 -> 84)
+// and while it moves 80DCB0 ("my targeting has a victim I can attack now") takes it to 10, a UnitAIAttackObjectState
+// whose +36 is 0: its child 81FCC0 gets the goal type 0 and follows the owner's current victim. 10's success and failure
+// go back to the move: 1 (the move to the root's point again), or 83 (the path again from where it is).
+// Stand-ins: (1) the victim: the original's AI target record (AI+1156; its own upkeep 837E90 only writes the record,
+// IDA round 23 B 23.4.3, E1; Alt_or892 reads it, else the weapon set's first other target) finds it; ours Generals'
+// look round (lookRound: getNextMoodTarget) when 80DCB0 is asked; (2) status 153 by its index (8019C0 /
+// 801A40, E1): its name in our list is SPECIALABILITY_ACTIVE (the list's, not checked; IDA round 21 A item 6: no reader
+// on the firing path); (3) 59: nothing in our engine asks for it (no Generals AIStateType; the original's sender not
+// known): its row is there, unreached. Round 23 B 23.4.4 (E1): 80DCB0's Gate_or3 == 3 is "7AE610 != NOT_POSSIBLE" (no
+// range test; GGC_RA3_ATTACKMOVE_INRANGE_OLD=1: in range only, as prepared before), 80DAD0 also has 7FDA30 (the
+// enclosures: ours ENCLOSED by index only) and the owner's status 78 (GGC_RA3_ATTACKMOVE_VALID_OLD=1: without). The
+// miners' modes 9 / 10 keep their 33 / 34 / 35 neutral (MINER_ROOT). GGC_RA3_ATTACKMOVE_OLD=1: 33 / 34 / 35 neutral
+// (Generals' AIAttackMoveToState / AIAttackFollowWaypointPathState) and no 59, as before
+//-------------------------------------------------------------------------------------------------
+
+/// (F4) GGC_RA3_ATTACKMOVE_OLD=1: 33 / 34 / 35 neutral and no 59 (buildAttackMoveRows), as before
+Bool attackMoveOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_OLD")[0] == '1';
+	return old;
+}
+
+/// (F4 stand-in 2) GGC_RA3_ATTACKMOVE_STATUS_OFF=1: 33 leaves status 153 alone (to tell its share of a CRC change)
+Bool attackMoveStatusOff()
+{
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_STATUS_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_STATUS_OFF")[0] == '1';
+	return off;
+}
+
+/// an object status by the original's index (Slot_code362's argument): set only when our list (RA3AILayout.inl, the
+/// SDK's names) gives that index the name
+void setStatusAt( Object *obj, Int index, const char *name, Bool on )
+{
+	if ( ra3Status( name ) == index )
+		RA3WeaponStatuses::set( obj, name, on );
+}
+
+/// (F4 stand-in 1; F5) the original's targeting module (AI+1156, what Alt_or892 reads first) finds the owner's victim
+/// outside the machines (not exported). Ours: a live victim is kept; with none, Generals' look round (getNextMoodTarget
+/// with its own timing, the mood and the stance; idle: also AutoAcquireEnemiesWhenIdle), and what it finds becomes the
+/// AI's current victim (the machines' goal type 0 reads it: SageChildMachine::goalObject)
+Object *lookRound( Object *obj, Bool idle )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr )
+		return nullptr;
+	Object *victim = ai->getCurrentVictim();
+	if ( victim != nullptr && !victim->isEffectivelyDead() )
+		return victim;
+	if ( Object *found = ai->getNextMoodTarget( true, idle ) )
+	{
+		ai->setCurrentVictim( found );
+		return found;
+	}
+	return victim;
+}
+
+/// (F4, IDA round 23 B 23.4.4) GGC_RA3_ATTACKMOVE_INRANGE_OLD=1: 80DCB0 takes only our ATTACKRESULT_POSSIBLE (in range:
+/// WeaponSet::getAbleToAttackSpecificObject gives POSSIBLE_AFTER_MOVING out of range), F4 as prepared before round 23
+/// (whose test switch GGC_RA3_ATTACKMOVE_AFTERMOVING=1 is now the default and gone)
+Bool attackMoveInRangeOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_INRANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_INRANGE_OLD")[0] == '1';
+	return old;
+}
+
+/// (F4, IDA round 23 B 23.4.4) GGC_RA3_ATTACKMOVE_VALID_OLD=1: 80DAD0 without 7FDA30 and the owner's status 78 (F4 as
+/// prepared before round 23: dead and destroyed only)
+Bool attackMoveValidOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_VALID_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_VALID_OLD")[0] == '1';
+	return old;
+}
+
+/// 7FDA30 (IDA round 23 B 23.4.4, f3e23.c E1; 80DB20 asks it too): the victim out of the owner's reach by the
+/// enclosures: its +1004 id resolves (744E70) and the owner's (+180's first object, its +48) is not the victim's +220 ->
+/// true; the victim's status 64 (+136 bit 0: ENCLOSED in our list, EncloseBehavior's, 23.4.1) -> true; else
+/// Id_differ208(owner, victim) (not exported, E0). Ours has no EncloseBehavior (f3c's 7F22B0 is never true for the same
+/// reason): ENCLOSED by its index when our list names it so; the +1004 / +220 / +208 parts not ours (false)
+Bool victimEnclosed( const Object *victim )
+{
+	static const Int enclosed = ra3Status( "ENCLOSED" );
+	return enclosed == 64 && RA3WeaponStatuses::isOn( victim, enclosed );
+}
+
+/// 80DCB0 (IDA round 20 C 20.5.3; round 23 B 23.4.4, f3e23.c E1): the owner's victim (Alt_or892: the AI target record's,
+/// AI+1156, else the weapon set's first other target; ours lookRound, stand-in 1), a weapon (Any_or892), the victim valid
+/// (80DAD0: not dead (+1137 bit 0), not destroyed (status 0), not 7FDA30 (victimEnclosed), the owner's status 78 (+136
+/// 0x4000; RUNNING_DOWN_FROM_BEHIND in our list, by index) off) and Gate_or3 == 3 with the AI's command source (vt+648).
+/// Gate_or3's 3 is its command wrapper's vt+28 (7C30D0: 7AE610(owner, 0, victim, source) != 0, capstone E2): 7AE610's
+/// result is Generals' AttackResult, so any but NOT_POSSIBLE (POSSIBLE, POSSIBLE_AFTER_MOVING, INVALID_SHOT): no range
+/// test. GGC_RA3_ATTACKMOVE_INRANGE_OLD=1: ATTACKRESULT_POSSIBLE only; GGC_RA3_ATTACKMOVE_VALID_OLD=1: 80DAD0 without
+/// 7FDA30 and status 78
+Bool attackMoveVictim( State *state, Int arg )
+{
+	Object *obj = state->getMachineOwner();
+	const AIUpdateInterface *ai = obj->getAI();
+	const Object *victim = lookRound( obj, FALSE );
+	if ( ai == nullptr || victim == nullptr || victim->isEffectivelyDead() || victim->isDestroyed() || !obj->hasAnyWeapon() )
+		return false;
+	if ( !attackMoveValidOld() )
+	{
+		static const Int runningDown = ra3Status( "RUNNING_DOWN_FROM_BEHIND" );
+		if ( victimEnclosed( victim ) || ( runningDown == 78 && RA3WeaponStatuses::isOn( obj, runningDown ) ) )
+			return false;
+	}
+	const CanAttackResult can = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, victim, ai->getLastCommandSource() );
+	if ( attackMoveInRangeOld() )
+		return can == ATTACKRESULT_POSSIBLE;
+	return can != ATTACKRESULT_NOT_POSSIBLE;
+}
+
+/// 33 UnitAIAttackMoveToGoalState (C54850; enter 8019C0, update 7F49B0, cleanup 801A40, fsurvey.c E1): the child from
+/// its factory (813370 -> 813280, goal type 0), the root's point (+44) with the root's angle (+84: ours the AI's order
+/// facing, as root 1's 609A70), status 153 on (when it is off), the child's default state. Cleanup: 153 off, the child
+/// goes. Stand-in 2 for 153's name
+class RA3UnitAttackMoveToGoalState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitAttackMoveToGoalState, "RA3UnitAttackMoveToGoalState" )
+public:
+	RA3UnitAttackMoveToGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		if ( !attackMoveStatusOff() )
+			setStatusAt( getMachineOwner(), 153, "SPECIALABILITY_ACTIVE", TRUE );
+		return enterChild();
+	}
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( !attackMoveStatusOff() )
+			setStatusAt( getMachineOwner(), 153, "SPECIALABILITY_ACTIVE", FALSE );
+		releaseChild();
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		child->setGoalType( 0 );
+		Real facing = FLT_MAX;
+		const AIUpdateInterface *ai = getMachineOwner()->getAI();
+		if ( rotateAngleOld() || ai == nullptr || !ai->getRA3FinalFacing( &facing ) )
+			facing = FLT_MAX;
+		child->setGoalPoint( getMachineGoalPosition(), facing );
+	}
+};
+RA3UnitAttackMoveToGoalState::~RA3UnitAttackMoveToGoalState() { }
+
+State *makeAttackMoveToGoal( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitAttackMoveToGoalState)( machine, def ); }
+
+/// 813280's 1 (C59E98): 80DCB0 -> 10
+const SageFsm::CondDef ATTACK_MOVE_GOAL_CONDS[] = { { &attackMoveVictim, 10, 0, "victim to attack (80DCB0)" } };
+/// 813190's 86 (C59DE4): 7FDA00 -> 83, 80DCB0 -> 10
+const SageFsm::CondDef ATTACK_MOVE_WAYPOINT_CONDS[] =
+{
+	{ &noPath,           83, 0, "no path" },
+	{ &attackMoveVictim, 10, 0, "victim to attack (80DCB0)" },
+};
+/// 813070's 86 (C59D34): 7FDA00 -> 86 (itself: the original's row), 80DCB0 -> 10
+const SageFsm::CondDef ATTACK_MOVE_PATH_CONDS[] =
+{
+	{ &noPath,           86, 0, "no path" },
+	{ &attackMoveVictim, 10, 0, "victim to attack (80DCB0)" },
+};
+
+/// 813280 AttackMoveToGoalStateMachine (state_defs_r20.tsv, E1; StateMachine_ctor's goal type 0: 1 the default)
+const SageFsm::StateDef ATTACK_MOVE_TO_GOAL_ROWS[] =
+{
+	{ 1,  "UnitAIMoveToGoalState",   &makeMoveToGoal,   0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE,
+		ATTACK_MOVE_GOAL_CONDS, 1, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 10, "UnitAIAttackObjectState", &makeAttackVictim, (Int)AI_ATTACK_OBJECT, 1, 1, nullptr, 0, &ATTACK_OBJECT_MACHINE,
+		SageFsm::SF_ATTACK },
+};
+const SageFsm::MachineDef ATTACK_MOVE_TO_GOAL_MACHINE =
+{
+	"AttackMoveToGoalStateMachine", 0x813280, ATTACK_MOVE_TO_GOAL_ROWS,
+	(UnsignedShort)( sizeof(ATTACK_MOVE_TO_GOAL_ROWS) / sizeof(ATTACK_MOVE_TO_GOAL_ROWS[0]) )
+};
+
+/// 813190 AttackMoveFollowWaypointPathStateMachine (fsurvey.c 813190, E1: 802830's rows with a3 = a4 = 0, then 86 again
+/// with its conditions and 10 -> 83 / 83; 83 the default)
+const SageFsm::StateDef ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS[] =
+{
+	{ 83, "UnitAIStartWaypointPathMoveState", &makeStartWaypointPathMove, 0, 85, EXIT_MACHINE_WITH_SUCCESS, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAICreatePathState",            &makeCreatePath,            1, 86, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",            &makeMoveToGoalOnPath,      0, 84, EXIT_MACHINE_WITH_FAILURE,
+		ATTACK_MOVE_WAYPOINT_CONDS, 2, nullptr, 0 },
+	{ 84, "UnitAIEndWaypointPathMoveState",   &makeEndWaypointPathMove,   0, EXIT_MACHINE_WITH_SUCCESS, 83, nullptr, 0, nullptr, 0 },
+	{ 10, "UnitAIAttackObjectState",          &makeAttackVictim,          (Int)AI_ATTACK_OBJECT, 83, 83, nullptr, 0,
+		&ATTACK_OBJECT_MACHINE, SageFsm::SF_ATTACK },
+};
+const SageFsm::MachineDef ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_MACHINE =
+{
+	"AttackMoveFollowWaypointPathStateMachine", 0x813190, ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS,
+	(UnsignedShort)( sizeof(ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS) / sizeof(ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_ROWS[0]) )
+};
+
+/// 813070 AttackMoveFollowPathAsTeamStateMachine (fsurvey.c 813070, E1: 8026D0's rows, then 86 again with its
+/// conditions and 10 -> 83 / 83; 83 the default)
+const SageFsm::StateDef ATTACK_MOVE_FOLLOW_PATH_ROWS[] =
+{
+	{ 83, "UnitAIStartPathMoveState", &makeStartPathMove,    0, 85, EXIT_MACHINE_WITH_SUCCESS, nullptr, 0, nullptr, 0 },
+	{ 85, "UnitAICreatePathState",    &makeCreatePath,       1, 86, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 86, "UnitAIMoveOnPathState",    &makeMoveToGoalOnPath, 0, 84, EXIT_MACHINE_WITH_FAILURE, ATTACK_MOVE_PATH_CONDS, 2, nullptr, 0 },
+	{ 84, "UnitAIEndPathMoveState",   &makeEndPathMove,      0, 83, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 10, "UnitAIAttackObjectState",  &makeAttackVictim,     (Int)AI_ATTACK_OBJECT, 83, 83, nullptr, 0, &ATTACK_OBJECT_MACHINE,
+		SageFsm::SF_ATTACK },
+};
+const SageFsm::MachineDef ATTACK_MOVE_FOLLOW_PATH_MACHINE =
+{
+	"AttackMoveFollowPathAsTeamStateMachine", 0x813070, ATTACK_MOVE_FOLLOW_PATH_ROWS,
+	(UnsignedShort)( sizeof(ATTACK_MOVE_FOLLOW_PATH_ROWS) / sizeof(ATTACK_MOVE_FOLLOW_PATH_ROWS[0]) )
+};
+
+/// (F4) mode 7's rows (810BD0, root_callbacks.tsv, success and failure 0): 33 (8019C0 / 801A40); 34 and 35 (one class
+/// C57808, one factory 813250 -> 813190: 3's enter 7F5E30 and cleanup 7F5EC0, so RA3UnitFollowWaypointPathState; its
+/// child's virtual +80 is its +148 byte, 0 (802830's a3), and the state's +84 7F5D70 gives the offset (0, 0): neither is
+/// as a team, 35 neither); 59 (6's enter 7F5BF0 and cleanup 7F5C30: RA3UnitFollowPathState; param -1: no AIStateType).
+/// Put into UNIT_ROOT by buildAttackMoveRows
+const SageFsm::StateDef ATTACK_MOVE_ROWS[] =
+{
+	{ ra3Of( AI_ATTACK_MOVE_TO ), "UnitAIAttackMoveToGoalState", &makeAttackMoveToGoal, (Int)AI_ATTACK_MOVE_TO,
+		ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, &ATTACK_MOVE_TO_GOAL_MACHINE, 0 },
+	{ ra3Of( AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS ), "UnitAIAttackMoveFollowWaypointPathState", &makeFollowWaypointPath,
+		(Int)AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		&ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_MACHINE, 0 },
+	{ ra3Of( AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM ), "UnitAIAttackMoveFollowWaypointPathState", &makeFollowWaypointPath,
+		(Int)AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		&ATTACK_MOVE_FOLLOW_WAYPOINT_PATH_MACHINE, 0 },
+	{ RA3States::ATTACKMOVE_FOLLOW_PATH_AS_TEAM, "UnitAIAttackMoveFollowPathAsTeamState", &makeFollowPath, -1,
+		ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, &ATTACK_MOVE_FOLLOW_PATH_MACHINE, 0 },
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -4586,8 +4841,10 @@ const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROO
 /// buildUnitRoot). The other modes keep 1 neutral: the original's 1 there is another class (mode 0
 /// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
 /// 812610). (F2 part 2) Mode 3 (Horde) has these rows too; the miners' 9 / 10 only 1 (MINER_ROOT)
-SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
-const SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
+/// (F4) and after them, mode 7's roots Generals has no AIStateType for (addUnitRootRow)
+const UnsignedShort RA3_ONLY_ROOTS = 4;
+SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
+SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
 
 /// (F2 part 2) the miners' modes 9 / 10 (OreMinerStateMachine 80FD40, OreMinerOffensiveStateMachine 810170): their 1 is
 /// UnitAIMoveToGoalState with 803CB0 too (their 7 goes to 999997, 9's 33 is a MoveToGoal: not the same rows, neutral).
@@ -4597,6 +4854,7 @@ const SageFsm::MachineDef MINER_ROOT = { "RA3MinerRoot", 0, s_minerRootRows, ROO
 
 void buildUnitRoot()
 {
+	UNIT_ROOT.count = ROOT_COUNT;	// (F4: the rows Generals has no AIStateType for are added after, addUnitRootRow)
 	for ( UnsignedShort i = 0; i < ROOT_COUNT; ++i )
 	{
 		s_unitRootRows[i] = ROOT_ROWS[i];
@@ -4638,6 +4896,38 @@ void buildEnterExitRows()
 			if ( s_unitRootRows[i].id == row.id )
 				s_unitRootRows[i] = row;
 	}
+}
+
+/// (F4) a row of UNIT_ROOT by its number (false: it has none)
+Bool setUnitRootRow( const SageFsm::StateDef &row )
+{
+	for ( UnsignedShort i = 0; i < UNIT_ROOT.count; ++i )
+		if ( s_unitRootRows[i].id == row.id )
+		{
+			s_unitRootRows[i] = row;
+			return true;
+		}
+	return false;
+}
+
+/// (F4) a row put into UNIT_ROOT: in place of the row of its number, else after the rows (a number Generals has no
+/// AIStateType for: 59 (F4), 77 (F9))
+void addUnitRootRow( const SageFsm::StateDef &row )
+{
+	if ( setUnitRootRow( row ) )
+		return;
+	DEBUG_ASSERTCRASH( UNIT_ROOT.count < ROOT_COUNT + RA3_ONLY_ROOTS, ( "UNIT_ROOT: no room for row %u", (unsigned)row.id ) );
+	if ( UNIT_ROOT.count < ROOT_COUNT + RA3_ONLY_ROOTS )
+		s_unitRootRows[UNIT_ROOT.count++] = row;
+}
+
+/// (F4) 33 / 34 / 35 native and 59 added in UNIT_ROOT (modes 7 and 3), unless GGC_RA3_ATTACKMOVE_OLD=1
+void buildAttackMoveRows()
+{
+	if ( attackMoveOld() )
+		return;
+	for ( const SageFsm::StateDef &row : ATTACK_MOVE_ROWS )
+		addUnitRootRow( row );
 }
 
 const SageFsm::GameTable s_ra3Table =
@@ -4711,6 +5001,7 @@ void SageFsm::registerRA3Tables()
 	checkNeutral();
 	buildUnitRoot();
 	buildEnterExitRows();	// (F6)
+	buildAttackMoveRows();	// (F4)
 	buildOreMinerRoot();	// (F11)
 	registerGame( &s_ra3Table );
 }

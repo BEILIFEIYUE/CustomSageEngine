@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 规则 4 · F4：攻击移动照原版（根 33 / 34 / 35 原生，59 加行；子机 813280 / 813190 / 813070）
+- **依据**：第二十轮 C 20.5.3（`claude_docs/r20_results_C.md`；导出 `ida_exports_round20/…/20261105T041536Z_b1234` 的 `fsurvey.c`、`atk20.c`、`state_defs_r20.tsv`、`root_callbacks.tsv`、`factories.tsv`、`vtables.tsv`，E1）；第二十一轮 B 21.4.3（Gate_or3 只回 0 / 3）。
+- **行**：813280：1 MoveToGoal（803CB0，9998 / 9999，80DCB0 → 10），10 → 1 / 1；813190：802830 的行（a3 = a4 = 0）+ 86 的 7FDA00 → 83、80DCB0 → 10，10 → 83 / 83；813070：8026D0 的行 + 86 的 7FDA00 → 86（转回自己，照原版行）、80DCB0 → 10。三台子机的目标类型都是 0（StateMachine_ctor 的参数）。
+- **根**：33 进入 8019C0（子机拿根的点 +44 和根的角度 +84：我们用命令朝向，同根 1；状态 153 没开就开）、清理 801A40（153 关、子机删）。34 和 35 是同一个类 C57808、同一个工厂 813250 → 813190，所以都用 `RA3UnitFollowWaypointPathState`；原版子机的 vt+80 是它的 +148 字节（802830 给 0），状态的 +84（7F5D70）给偏移 (0, 0)：**35 在原版里也不算"成队"**。59 用 6 的 7F5BF0 / 7F5C30（`RA3UnitFollowPathState`）。
+- **里面的 10**：`makeAttackVictim`，状态 +36 = 0：7F4930 把 +36 当目标类型传给工厂，所以孙机 81FCC0 的目标类型是 0，跟着单位当前的受害者走，不调 setGoalObject；`childDef` 用行里的子机（只有 UNIT_ROOT 的模式 3 / 7 用这些行，都是 81FCC0；子机里不能把机器当 SageMachine 用）。
+- **80DCB0**：受害者（Alt_or892）、有武器、受害者有效（80DAD0：没死、没毁；7FDA30 和拥有者 +136 0x4000 不知道，略）、Gate_or3 == 3：第二十三轮 B 读出它是命令包装的 vt+28 = 7AE610（返回将军的 AttackResult，没有射程判断），所以默认 `!= ATTACKRESULT_NOT_POSSIBLE`（`GGC_RA3_ATTACKMOVE_INRANGE_OLD=1`：只认 POSSIBLE，原来准备的）。80DAD0 补上第二十三轮的两条（7FDA30 被围、拥有者状态 78；`GGC_RA3_ATTACKMOVE_VALID_OLD=1` 不要这两条）。
+- **UNIT_ROOT**：多留 4 行给将军没有 AIStateType 的根（`addUnitRootRow`：F4 的 59、F5 的 79、F9 的 77）。`SageState::isAttack` 也看子机当前状态（同将军 AIAttackMoveToState）。
+- **替身**：(1) 受害者：原版是状态机外的瞄准模块（AI+1156，没导出）找的；我们在 80DCB0 里先用将军的环顾（`lookRound` = `getNextMoodTarget`，没有活的受害者时）。(2) 状态 153 按编号设，我们表里的名字是 SPECIALABILITY_ACTIVE（表的名字，没核对；第二十一轮 A 第 6 条：开火路上没人读）。(3) 59 没人进（将军没有对应的 AIStateType，原版谁发的不知道）：行在，不可达。
+- **开关**：`GGC_RA3_ATTACKMOVE_OLD=1` 33 / 34 / 35 中性、没有 59（同以前）；`GGC_RA3_ATTACKMOVE_STATUS_OFF=1` 不设 153；`GGC_RA3_ATTACKMOVE_INRANGE_OLD=1`、`GGC_RA3_ATTACKMOVE_VALID_OLD=1` 见上。
+- **场景**：`attackmove_fsm.txt`（h1 攻击移动途中打 g1，打完接着走到点；h2 一路没敌人；153 开关）。期望值是**我们的估计**（时间取 F3-1 attack_obj 的跑法），首次原生跑后用 `f459ee.sh` 的结果换掉。
+- **核对**（待填）：编译一次过。完整周期 `l4h4` 对 `l4f1`：将军 5 个录像 0 差异，红警 3 的录像全相同，g2 / g3 逐行相同；规则 4 的组（a / b / olda 27 / 28、t11、planning）CRC 大面积变（原生状态机的组；p、o 不变），期望没变；F6 那组 8 个、F3 那组 36 个 CRC 变，期望没变。规则 4 的 128 + 128（`l4h4x`）：aitransport 在 r4 下过了（5 / 0）；新失败 powers3 第 55 行（见下）；102 / 128 个 CRC 变。强检查：`GGC_RA3_ATTACKMOVE_OLD=1`（`l4h4h`）对 `l4f1x` CRC 256 个逐行相同，F6 12 个、F3 49 个逐行相同。
+- **改期望（都是我们的数，原因写明）**：`attackmove_fsm.txt`（新场景，期望是估计）第 34 行：g1 在 285–300 之间就被打死，300 时量不到距离 → 换成第一次原生跑的 270（h1 在 105 停在离 g1 189 处开火）。`powers3.txt` 第 55 行（R11.5 我们的）：`GGC_RANDOM_LOG` 对比显示 F4 开时第 10 帧少了 6 次 AIIdleState::onEnter 的随机数（AIStates.cpp:1395），逻辑随机序列整体后移，陨石发射器的随机延迟跟着变，第一颗陨石从逻辑第 24 帧变成第 31 帧 → 60 改成 70。规则 2 / 3 / 4 都 35 / 0。
+
 ### 规则 4 · FinishAttackOnceStarted 开了火的那一发不看射程（第二十三轮 B 23.3.1，原版录像 test16-7b，E3）；finishattack.txt 照录像改（`~/p2tools/land/apply/finishattack_edit.py`；开关 `GGC_RA3_FINISHATTACK_OLD`）
 - **依据**：r23_results_B 23.3.1（E1：原版的 Fire 状态不问射程）；`claude_docs/test16_7b_decode.md`（E3）：前摇开始时目标在射程内、前摇中跑出射程，这一夹照样在 218 处打出去，两发都中（−88）；刺鳐在开火前不动，开火后下一帧就追；第二夹要追回射程才打。
 - **修改**：`Weapon.cpp` 的 `privateFireWeapon`：规则 4（新物理或原生状态机开）下，FinishAttackOnceStarted 的武器在收尾中（`ra3Finishing`）或同一帧里这一夹后面的几发，传 ignoreRanges 给 fireWeaponTemplate。以前将军的射程检查把出了射程的那一发丢掉（计了发数、没有弹）。

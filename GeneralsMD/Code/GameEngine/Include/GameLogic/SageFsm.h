@@ -393,7 +393,12 @@ public:
 	virtual void onExit( StateExitType status ) override;	///< releases the child machine
 
 	virtual Bool isIdle() const override { return ( m_def->flags & SageFsm::SF_IDLE ) != 0; }
-	virtual Bool isAttack() const override { return ( m_def->flags & SageFsm::SF_ATTACK ) != 0; }
+	/// (F4) also while its child machine's current state is one (attack-move's / guard's 10: as Generals'
+	/// AIAttackMoveToState, whose isAttack is its attack machine's)
+	virtual Bool isAttack() const override
+	{
+		return ( m_def->flags & SageFsm::SF_ATTACK ) != 0 || ( m_child && m_child->getCurrent() && m_child->getCurrent()->isAttack() );
+	}
 	virtual Bool isGuardIdle() const override { return ( m_def->flags & SageFsm::SF_GUARD_IDLE ) != 0; }
 	virtual Bool isBusy() const override { return ( m_def->flags & SageFsm::SF_BUSY ) != 0; }
 

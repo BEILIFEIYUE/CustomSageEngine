@@ -52,7 +52,7 @@ faction: Soviet Allies
 # Orbital Refuse: the spawners, the meteors thrown, then the debris and the bombarding effect
 31: expect objects OrbitalRefuseSpawnerLvl1 = 1
 31: expect objects OrbitalMeteorSpawner = 4
-60: expect objects OrbitalRefuseMeteor >= 1
+70: expect objects OrbitalRefuseMeteor >= 1   # (11-07, F4: was 60 (ours, R11.5); the spawners' random delays follow the logic random sequence, which F4 moves (fewer AIIdleState draws, AIStates.cpp:1395, at frame 10): first meteor at logic 31, was 24)
 120: expect objects OrbitalRefuseSatteliteDebris_Level1 = 3
 120: expect objects OrbitalRefuseEffectLvl1 = 1
 # (R11.5 (6): the debris fly at their FlingObject Speed, a distance a logic frame of the original's 15 a second: at 15
