@@ -1718,7 +1718,10 @@ Bool attackPositionOutOfRange( State *state, Int arg )
 /// regions are): owner && 7D1670(owner, the machine's point, 0, 1): with registry 52 (CD8D08) on, the owner's body
 /// (+828, vt+208) region id (not 999999) differs from the point's (its grid cell's flag 0x20000 -> 7C3880's tree of
 /// registry 52, else 0); the same veto is in Gate_or3 83AEE0. Ours has no such regions (F3-3 stand-in: registry 52
-/// off): never. GGC_RA3_ATTACK_REGION_OLD=1: the owner not able to attack at all (Object::isAbleToAttack, F3-1)
+/// off): never. IDA round 23 B 23.4.1 (f3e23.c E1, classes.tsv E2): registry 52 is EncloseBehavior's enclosures (7D8C40
+/// from its destructor 7DB7B0; EnclosureRadius): the region is the enclosure an object or a point is in, and with no
+/// EncloseBehavior object its switch is 0: we have no EncloseBehavior, so never (confirmed). GGC_RA3_ATTACK_REGION_OLD=1:
+/// the owner not able to attack at all (Object::isAbleToAttack, F3-1)
 Bool attackPositionNotAllowed( State *state, Int arg )
 {
 	if ( !attackRegionOld() )
@@ -1821,7 +1824,10 @@ Bool bodyAimed( const Object *obj, const Coord3D *at )
 /// F3-3 (IDA round 22 A 22.2.1 / change 13, tgt22.c E1): AIUpdate's update (7D9F10) runs the AI target record's own
 /// upkeep 837E90 on AI+1156 each frame, which looks for a target only when it has none (7FE520). Ours: the AI's target
 /// written only when it has none (the root's goal: the stand-in for 837E90's choice), the turret kept on it, the firing
-/// at it. GGC_RA3_ATTACK_VICTIM_OLD=1: the AI's target the goal each frame and the firing at the goal (F3-1)
+/// at it. IDA round 23 B 23.4.3 (f3e23.c E1): 837E90 only writes the record (8316F0 / 8318D0 / 831810 / 835610), it
+/// issues no command (the original's "source 2" attack is no order); 759DF0 fires at the record's target directly (the
+/// slot's vt+0x38 = 6F8930), so an idle unit fires at it too (confirmed in direction; the choice itself stays ours).
+/// GGC_RA3_ATTACK_VICTIM_OLD=1: the AI's target the goal each frame and the firing at the goal (F3-1)
 void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force )
 {
 	AIUpdateInterface *ai = obj->getAI();

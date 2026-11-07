@@ -129,6 +129,10 @@
 
 ## 2026-11-06
 
+### F3-3 的注释：7F22B0 / 837E90 按第二十三轮 B 确认（`~/p2tools/f3d/f3ccomments_edit.py`，只改注释）
+- 7F22B0 = EncloseBehavior 的围场判断，837E90 只写目标记录：第二十三轮 B 确认了 F3-3 的读法，`RA3FsmTable.cpp` 两处注释写明。不改代码。
+- **验证**：只改注释；编译一次过。
+
 ### 规则 4 · F3 跟进：墙的"打掉更快"里每发的时间用 PreAttackDelay（第二十三轮 B 23.3.5；`~/p2tools/f3d/preattack_edit.py`；开关 `GGC_RA3_PREATTACK_OLD`）
 - **依据**：f3e23.c 7F6760（E1）：每发时间 = ((PreAttackDelay Min + Max + 1) >> 1) + ((FiringDuration Min + Max + 1) >> 1)（原版的帧），F3-3 原来用的是 DelayBetweenShots 的平均 + FiringDuration。
 - **修改**：`RA3FsmTable.cpp` 的 `killBlockerQuicker`；`Weapon.h` 新增不抽随机数的 `WeaponTemplate::getRA3TimeMin / getRA3TimeMax`。没有红警 3 时间的模板照 F3-3 的算法。
