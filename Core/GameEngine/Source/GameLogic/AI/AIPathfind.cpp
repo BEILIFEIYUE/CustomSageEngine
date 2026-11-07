@@ -2345,7 +2345,11 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 	}
 	static const Int dirX[4] = { 1, 0, -1, 0 };
 	static const Int dirY[4] = { 0, 1, 0, -1 };
-	Int remaining = (Int)MAX_ADJUSTMENT_CELL_COUNT;	// (MaxCellsAdjustToNearestValidCell: 400 in the original's data too)
+	// (naval / aiwalls triage, 2026-11-07) a Red Alert 3 width walked on our 10-wide cells (a centred footprint: step 1)
+	// takes the original's area, 4 times the cells (its 400 are 20 wide; as RA3_PATH_CELL_CAP); before, half its radius:
+	// the Naginata's goal on land (naval) found no water 115 away. GGC_RA3_GOAL_NEAREST_AREA_OLD=1: 400 cells, as before
+	const Bool areaOld = GGC_LOGIC_ENV("GGC_RA3_GOAL_NEAREST_AREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_GOAL_NEAREST_AREA_OLD")[0] == '1';
+	Int remaining = (Int)MAX_ADJUSTMENT_CELL_COUNT * ((step == 1 && w != 0 && !areaOld) ? 4 : 1);	// (MaxCellsAdjustToNearestValidCell: 400 in the original's data too)
 	Int dx = 0, dy = 0;
 	// (test16-1, E3) a tie of the nearest: the smaller x offset first (both recorded stops took (-1, 0) where (0, -1) and
 	// (0, +1) also fitted). GGC_RA3_GOAL_NEAREST_TIE_OLD=1: the spiral's first, as before
