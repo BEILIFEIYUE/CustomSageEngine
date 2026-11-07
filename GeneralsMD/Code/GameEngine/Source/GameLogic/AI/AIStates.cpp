@@ -1343,6 +1343,7 @@ AIIdleState::AIIdleState( StateMachine *machine, AIIdleState::AIIdleTargetingTyp
 {
 		m_inited = FALSE;
 		m_initialSleepOffset = -1;
+		m_ra3NoEnterDraw = FALSE;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1392,7 +1393,8 @@ StateReturnType AIIdleState::onEnter()
 
 	// reset the idle countdown so that we don't do expensive checks too often,
 	// randomized so we avoid spikes
-	m_initialSleepOffset = (UnsignedShort)GameLogicRandomValue(0, IDLE_COUNTDOWN_DELAY);
+	// OpenCNC (rules 4): Red Alert 3's native idle (RA3UnitIdleState) draws nothing on enter (7EEE50): offset 0
+	m_initialSleepOffset = m_ra3NoEnterDraw ? 0 : (UnsignedShort)GameLogicRandomValue(0, IDLE_COUNTDOWN_DELAY);
 
 	// never sleep at the start, since we have to do checkGoalPos first time thru
 	return STATE_CONTINUE;

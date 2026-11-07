@@ -4310,7 +4310,17 @@ void AIUpdateInterface::ra3OrderStance(Int stance)
 	if (getObject()->isEffectivelyDead())
 		return;
 	const StateID now = getCurrentStateID();
-	if (now == AI_GUARD_RETALIATE || (now == AI_ATTACK_OBJECT && getLastCommandSource() == CMD_FROM_AI))
+	// OpenCNC (rules 4, F5 seam, 2026-11-07): an idle unit given the GUARD stance leaves its idle for 16 at once in the
+	// original (0's 7F23C0 asked every frame); ours sleeps in Generals' idle until its next look round: reset it too
+	// (the rule above: "in its idle, guard or stance state"), once 16 is native
+	if (now == AI_IDLE && m_ra3Stance == RA3_STANCE_GUARD && SageFsm::nativeRow(getObject(), RA3States::GUARD))
+	{
+		aiIdle(CMD_FROM_AI);
+		return;
+	}
+	// OpenCNC (rules 4, F5): with the GUARD stance's root 16 native (its guard state), a unit in it is reset too
+	if (now == AI_GUARD_RETALIATE || (now == AI_ATTACK_OBJECT && getLastCommandSource() == CMD_FROM_AI) ||
+			(now == AI_GUARD && SageFsm::nativeRow(getObject(), RA3States::GUARD)))
 		aiIdle(CMD_FROM_AI);
 }
 

@@ -1,0 +1,41 @@
+# Rules 4, F5: the guard (root 16 UnitAIGuardPositionState, its child 8370C0 GuardPositionStateMachine; IDA round 20 C,
+# E1). h1 stands on the GUARD stance (the default): idle, it goes to 16 at once (0's 7F23C0(0) -> 16), 1 finds it there
+# (803CB0: nothing to do) -> 0 GuardIdle. g1 (enemy) drives in from the east and stops 220 away: 7FDBF0 (h1's victim:
+# the look round, F4 stand-in 1, idle) -> 10 (goal type 0): h1 goes after it and fires; g1 is killed by the scenario at
+# 300 -> 10 fails -> 1: h1 drives back to where it stood (16's point) -> 0. h2 on HOLD_POSITION stays idle (94 is not
+# native: F8) and never leaves its place. h3 is sent with a move order and stops: 1 -> 0 -> 16 (its new place).
+# Switches: GGC_RA3_GUARD_OLD=1 (R5.7's guard-retaliate around where it stood: the same outline, other frames).
+# Expectations: ours, ESTIMATES before the first native run (no original recording of a guard fight in the test9-15
+# decodes); the distances are the outline's, replace the frames with the first f459 run's (f459ee.sh: the _log run's
+# paths 7:16>0, 7:16>10>91 / 7:16>10>1, 7:16>1>86).
+# (2026-11-07, first native runs l4i5 / l4k5) h1, a turreted unit, still fights from 16>0 through R5.7's guard-retaliate
+# (7:16>0 -> 7:60 command 43): the turret's idle look (test9) comes before the machine and F5's isIdle() is true in
+# 16>0. Handing that look to 16's 7FDBF0 instead made test9 line 38 (E3) fail (836700's stand-in turns the unit back at
+# once; its weapon test is a gap), so it is left out; units without a turret take 16's own 10 (7:16>10>1>85).
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as attack_obj).
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start 0 -200 facing 0
+0: spawn h3 me SovietAntiVehicleVehicleTech1 near start -200 200 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 900 0 facing 180
+0: g1 stance HOLD_FIRE
+0: h2 stance HOLD_POSITION
+15: measure h1 vs g1
+15: measure h2
+15: g1 move near start 220 0   # (11-07: was 300, beyond the Hammer's look-round reach: h1 never reacted in rules 3 nor 4)
+15: h3 move near start -200 400
+every 15: report h1 h2 h3 g1
+30: expect h1 still
+30: expect h1 stance GUARD
+200: expect h1 shots > 0
+200: expect h2 distance near start 0 -200 < 10
+300: g1 kill
+300: expect h1 displacement > 20
+600: expect h1 distance near start 0 0 < 30
+600: expect h1 still
+600: expect h2 distance near start 0 -200 < 10
+600: expect h3 distance near start -200 400 < 30
+600: expect h3 still
+601: quit

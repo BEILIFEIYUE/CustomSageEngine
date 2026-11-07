@@ -104,6 +104,7 @@
 { "RA3MoveToAndEvacuateState", 64, 32 },
 { "RA3EvacuateState", 64, 32 },
 { "RA3UnitAttackMoveToGoalState", 600, 32 },	// OpenCNC (rules 4, F4): root 33 (RA3FsmTable.cpp)
+{ "RA3UnitGuardState", 600, 32 },	// OpenCNC (rules 4, F5): roots 16 / 79 (RA3FsmTable.cpp)
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

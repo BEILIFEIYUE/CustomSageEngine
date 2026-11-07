@@ -120,6 +120,11 @@
 // 80DCB0 -> 10 -> 83), 59 AttackMoveFollowPathAsTeam (813070, unreached). The 10 inside has the goal type 0 (the owner's
 // current victim); the victim comes from Generals' look round (stand-in for the targeting module), status 153 by index.
 // GGC_RA3_ATTACKMOVE_OLD=1: 33 / 34 / 35 neutral and no 59, as before.
+//
+// F5 (IDA round 20 C, E1): the guard native in mode 7 (and 3): 16 GuardPosition (child 8370C0: 1 MoveToGuardGoal, 0
+// GuardIdle, 7FDBF0 -> 10 AttackObject (goal type 0) -> 1, 7FDB60 -> 1, 836700 -> 8 TimedIdle -> 1); 79 GuardArea
+// (802BC0, unreached). An idle unit on the GUARD stance goes to 16 (IDLE_CONDS) and fights from there, back to its
+// // guard point (16's own place). GGC_RA3_GUARD_OLD=1: 16 neutral and no 79, as before.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
@@ -289,10 +294,19 @@ StateID toGenerals( Int mode, StateID ra3State )
 // the native states (F1)
 //-------------------------------------------------------------------------------------------------
 
+/// (c5 triage, 2026-11-07) 7EEE50 is 14 bytes (functions.tsv: 7EEE50-7EEE5E) and draws no random number; Generals'
+/// AIIdleState::onEnter draws the look's initial offset. GGC_RA3_IDLE_DRAW_OLD=1: the draw as before
+static Bool idleDrawOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_IDLE_DRAW_OLD") && GGC_LOGIC_ENV("GGC_RA3_IDLE_DRAW_OLD")[0] == '1';
+	return old;
+}
+
 /// 0 UnitAIIdleState (IDA round 15 b2, mode 7: enter 7EEE50, update 8805C0, exit 5FF8A0, xfer 7EDCC0; four conditions
 /// 7F23C0). The original's enter keeps the object's place in the pathfinding grid (6FB400: the partition cell at its
 /// position), its update does nothing and returns 0, its exit nothing: an object with a stance leaves it at once for that
-/// stance's idle root (16 / 93 / 94 / 95), which looks for targets. Gaps: those roots are not native yet (F5), so the
+/// stance's idle root (16 / 93 / 94 / 95), which looks for targets. (F5: 16 native, so on GUARD it leaves at once.) Gaps:
+/// 93 / 94 / 95 are not native yet (F8), so there the
 /// conditions do not fire and the state looks for targets as Generals' idle state does (inside; it also keeps its place:
 /// AIIdleState::doInitIdleState); an object without stances never leaves it in the original and does not search there
 class RA3UnitIdleState : public SageState
@@ -302,6 +316,9 @@ public:
 	RA3UnitIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 	{
 		m_idle = newInstance(AIIdleState)( machine, AIIdleState::LOOK_FOR_TARGETS );
+		// the original's enter (7EEE50) draws no random number: no initial offset drawn (offset 0)
+		if ( !idleDrawOld() )
+			m_idle->setRA3NoEnterDraw( TRUE );
 	}
 	virtual StateReturnType onEnter() override { return m_idle->onEnter(); }
 	virtual StateReturnType update() override { return m_idle->update(); }
@@ -3812,6 +3829,191 @@ const SageFsm::StateDef ATTACK_MOVE_ROWS[] =
 };
 
 //-------------------------------------------------------------------------------------------------
+// (rules 4, F5) the guard: mode 7's root 16 UnitAIGuardPositionState (child 8370C0 GuardPositionStateMachine) and 79
+// UnitAIGuardAreaState (802BC0 GuardAreaStateMachine). IDA round 20 C (claude_docs/r20_results_C.md; fsurvey.c,
+// state_defs_r20.tsv, root_callbacks.tsv, E1). An idle unit on the GUARD stance goes to 16 at once (0's 7F23C0(0) -> 16:
+// IDLE_CONDS, now that 16 is native); 16 keeps its place: 1 moves to it (803CB0), 0 waits; 7FDBF0 (a victim and a
+// weapon; on HOLD_POSITION / HOLD_FIRE also attackable now) takes 1 or 0 to 10 (the nested UnitAIAttackObjectState, goal
+// type 0: F4's); 10 ends back at 1 (to the guard point again), or earlier: 7FDB60 (further from the point than the
+// owner's 6FCA80 range) -> 1, 836700 (the path to the victim leaves that range) -> 8, a timed idle, -> 1.
+// Stand-ins: (1) the victim: F4's lookRound (idle: AutoAcquireEnemiesWhenIdle), asked by 7FDBF0; (2) 6FCA80 (Object+600
+// x +604, attribute modifier 17, a height bonus: E1; its name E0) taken as the vision range (Object::getVisionRange);
+// (3) 1 UnitAIMoveToGuardGoalState (enter 7FF410) is 1's class (RA3UnitMoveToGoalState: 7F6D00 and the same cleanup
+// 7F6D30) without 7FF410's side test (status 50 when the point is behind the unit: not ours); (4) 0 UnitAIGuardIdleState
+// (8805C0 / 8805C0: nothing) is 42's class without SF_BUSY; (5) 79 is unreached (our AI_GUARD is 16: Generals' guard
+// position / object / area are one AIStateType), its 7F2370 (the victim outside the AI's guard area, AI vt+564) taken
+// as "further than the range from the machine's point". Gaps: 16's enter's child +124, AI vt+552(point) and
+// 7053A0(owner, 1, 0) (not known); 7FDB60's / 836700's Id_Leaf and +140 bit 6 (not known: left out); 836700's weapon
+// test (Id_or892 / 6DC3A0). Not here: 80 / 60 are mode 0's (816990 AIGuardObjectState / AIGuardRetaliateState), not in
+// mode 7's machine: mode 7's 60 stays our neutral row (R5.7's guard-retaliate, which no GUARD-stance idle unit reaches
+// now); 837850 (DisguiseGuardPosition) is mode 12's (F8). GGC_RA3_GUARD_OLD=1: 16 neutral (Generals' AIGuardState; the
+// GUARD stance's idle then looks round as before, R5.7) and no 79, as before
+//-------------------------------------------------------------------------------------------------
+
+/// (F5) GGC_RA3_GUARD_OLD=1: 16 neutral and no 79 (buildGuardRows), as before
+Bool guardOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GUARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_OLD")[0] == '1';
+	return old;
+}
+
+/// (F5) 8370C0's 8's count: the constructor's (int64)(GameLogic+0x1BC x CDBC58) = 15 (IDA round 22 C item 1, E1: the
+/// time scale 1.0 x 15.0)
+const Int GUARD_WAIT_FRAMES = 15;
+
+/// (F5 stand-in 2) 6FCA80: the owner's range for the guard (Object+600 x +604 with modifier 17 and a height bonus, E1;
+/// what it is: E0). Ours: the vision range
+Real guardRange( const Object *obj ) { return obj->getVisionRange(); }
+
+/// 7FDBF0 (fsurvey.c, E1; 8370C0's / 802BC0's 1 and 0 -> 10): the owner's victim (Alt_or892: ours lookRound, idle) and
+/// a weapon (Any_or892); then true with no stance (6DE200 none) or a stance below 2 (GUARD, AGGRESSIVE: A81360 its index,
+/// in RA3Stance's order), else Gate_or3 (through 6E6AA0) == 3 (ours ATTACKRESULT_POSSIBLE). Ours also not a dead victim
+/// (our victim's pointer stays until 10's cleanup)
+Bool guardVictim( State *state, Int arg )
+{
+	Object *obj = state->getMachineOwner();
+	const AIUpdateInterface *ai = obj->getAI();
+	const Object *victim = lookRound( obj, TRUE );
+	if ( ai == nullptr || victim == nullptr || victim->isEffectivelyDead() || !obj->hasAnyWeapon() )
+		return false;
+	if ( !ai->ra3StancesApply() || ai->getRA3Stance() < AIUpdateInterface::RA3_STANCE_HOLD_POSITION )
+		return true;
+	return obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, victim, ai->getLastCommandSource() ) == ATTACKRESULT_POSSIBLE;
+}
+
+/// the square of the 2D distance from a point to the machine's point (+44, the guard point)
+Real fromGuardPoint2( State *state, const Coord3D *pos )
+{
+	const Coord3D *at = state->getMachineGoalPosition();
+	const Real dx = pos->x - at->x, dy = pos->y - at->y;
+	return dx * dx + dy * dy;
+}
+
+/// 7FDB60 (fsurvey.c, E1; 8370C0's 10 -> 1): the owner further (2D) from the machine's point than 6FCA80 (stand-in 2),
+/// unless Id_Leaf or the owner's +140 bit 6 (not known: left out)
+Bool guardTooFar( State *state, Int arg )
+{
+	const Object *obj = state->getMachineOwner();
+	const Real range = guardRange( obj );
+	return fromGuardPoint2( state, obj->getPosition() ) > range * range;
+}
+
+/// 836700 (fsurvey.c, E1; 8370C0's 10 -> 8): not on the frame (object id + frame) % 15 == 0; not with Id_Leaf, the
+/// owner's +140 bit 6 or 836700's weapon test (not known: left out); not while a path is asked for (AI+1072) or with
+/// none (AI+336); then true when one of the path's points (ours its optimized points) is further from the machine's
+/// point than 6FCA80, and then the targeting record is cleared (6DDC10 -> 835750: ours the AI's current victim none)
+Bool guardPathLeaves( State *state, Int arg )
+{
+	Object *obj = state->getMachineOwner();
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr || ( (UnsignedInt)obj->getID() + TheGameLogic->getFrame() ) % 15 == 0 || ai->isWaitingForPath() )
+		return false;
+	Path *path = ai->getPath();
+	if ( path == nullptr )
+		return false;
+	const Real range = guardRange( obj );
+	for ( PathNode *node = path->getFirstNode(); node; node = node->getNextOptimized() )
+	{
+		if ( fromGuardPoint2( state, node->getPosition() ) > range * range )
+		{
+			ai->setCurrentVictim( nullptr );
+			return true;
+		}
+	}
+	return false;
+}
+
+/// 7F2370 (fsurvey.c, E1; 802BC0's 10 -> 1): the AI's guard area (AI vt+564) and the victim (Alt_or892) not in it
+/// (Cell_boundsAt16). Ours (stand-in 5): the victim further than 6FCA80 from the machine's point
+Bool guardVictimOutside( State *state, Int arg )
+{
+	const Object *obj = state->getMachineOwner();
+	const AIUpdateInterface *ai = obj->getAI();
+	const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+	const Real range = guardRange( obj );
+	return victim != nullptr && fromGuardPoint2( state, victim->getPosition() ) > range * range;
+}
+
+/// 16 UnitAIGuardPositionState (C55130; enter 7F62C0, update 7F49B0, cleanup 7F73C0, fsurvey.c E1) and 79
+/// UnitAIGuardAreaState (C550C0; enter 7F6200, the same update and cleanup): the child from the factory (8370C0 / 802BC0,
+/// goal type 0), its point the owner's position (16) or the root's (+44, 79) with no angle, and then (when the AI's
+/// vt+592 is false: ours always, no jets here) the owner's angle (+68); the child's default state. Cleanup: the child
+/// goes. Gaps: the child's +124 byte 0, AI vt+552(point), 7053A0(owner, 1, 0) (not known). isIdle / isAttack: the
+/// child's state's (SageState, as 7F10A0)
+class RA3UnitGuardState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitGuardState, "RA3UnitGuardState" )
+public:
+	RA3UnitGuardState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override { releaseChild(); }
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		const Object *obj = getMachineOwner();
+		child->setGoalType( 0 );
+		child->setGoalPoint( getDef().id == RA3States::GUARD_AREA ? getMachineGoalPosition() : obj->getPosition(), FLT_MAX );
+		child->setAngle( obj->getOrientation() );
+	}
+};
+RA3UnitGuardState::~RA3UnitGuardState() { }
+
+State *makeGuard( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitGuardState)( machine, def ); }
+
+/// 8370C0's / 802BC0's 1 and 0 (C4FA04 / their tables): 7FDBF0 -> 10
+const SageFsm::CondDef GUARD_WAIT_CONDS[] = { { &guardVictim, 10, 0, "victim (7FDBF0)" } };
+/// 8370C0's 10 (C5B268): 7FDB60 -> 1, 836700 -> 8
+const SageFsm::CondDef GUARD_ATTACK_CONDS[] =
+{
+	{ &guardTooFar,     1, 0, "too far from the guard point (7FDB60)" },
+	{ &guardPathLeaves, 8, 0, "the path leaves the guard range (836700)" },
+};
+/// 802BC0's 10: 7F2370 -> 1
+const SageFsm::CondDef GUARD_AREA_ATTACK_CONDS[] = { { &guardVictimOutside, 1, 0, "victim outside the area (7F2370)" } };
+
+/// 8370C0 GuardPositionStateMachine (state_defs_r20.tsv and its constructor, fsurvey.c, E1; goal type 0; 1 the default).
+/// 0 and 8 are idle (7A8B70), 0 also the guard's idle
+const SageFsm::StateDef GUARD_POSITION_ROWS[] =
+{
+	{ 1,  "UnitAIMoveToGuardGoalState", &makeMoveToGoal,   0, 0, 0, GUARD_WAIT_CONDS, 1, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 0,  "UnitAIGuardIdleState",       &makeBusy,         0, 0, 0, GUARD_WAIT_CONDS, 1, nullptr,
+		SageFsm::SF_IDLE | SageFsm::SF_GUARD_IDLE },
+	{ 10, "UnitAIAttackObjectState",    &makeAttackVictim, (Int)AI_ATTACK_OBJECT, 1, 1, GUARD_ATTACK_CONDS, 2,
+		&ATTACK_OBJECT_MACHINE, SageFsm::SF_ATTACK },
+	{ 8,  "UnitAITimedIdleState",       &makeTimedIdle,    GUARD_WAIT_FRAMES, 1, 0, nullptr, 0, nullptr, SageFsm::SF_IDLE },
+};
+const SageFsm::MachineDef GUARD_POSITION_MACHINE =
+{
+	"GuardPositionStateMachine", 0x8370C0, GUARD_POSITION_ROWS,
+	(UnsignedShort)( sizeof(GUARD_POSITION_ROWS) / sizeof(GUARD_POSITION_ROWS[0]) )
+};
+
+/// 802BC0 GuardAreaStateMachine (state_defs_r20.tsv, E1; goal type 0; 1 the default)
+const SageFsm::StateDef GUARD_AREA_ROWS[] =
+{
+	{ 1,  "UnitAIMoveToGoalState",   &makeMoveToGoal,   0, 0, 0, GUARD_WAIT_CONDS, 1, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 0,  "UnitAIGuardIdleState",    &makeBusy,         0, 0, 0, GUARD_WAIT_CONDS, 1, nullptr,
+		SageFsm::SF_IDLE | SageFsm::SF_GUARD_IDLE },
+	{ 10, "UnitAIAttackObjectState", &makeAttackVictim, (Int)AI_ATTACK_OBJECT, 1, 1, GUARD_AREA_ATTACK_CONDS, 1,
+		&ATTACK_OBJECT_MACHINE, SageFsm::SF_ATTACK },
+};
+const SageFsm::MachineDef GUARD_AREA_MACHINE =
+{
+	"GuardAreaStateMachine", 0x802BC0, GUARD_AREA_ROWS, (UnsignedShort)( sizeof(GUARD_AREA_ROWS) / sizeof(GUARD_AREA_ROWS[0]) )
+};
+
+/// (F5) mode 7's rows (810BD0, root_callbacks.tsv, success and failure 0): 16 (param AI_GUARD) and 79 (no AIStateType:
+/// param -1, unreached). Put into UNIT_ROOT by buildGuardRows
+const SageFsm::StateDef GUARD_ROWS[] =
+{
+	{ ra3Of( AI_GUARD ), "UnitAIGuardPositionState", &makeGuard, (Int)AI_GUARD, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		&GUARD_POSITION_MACHINE, 0 },
+	{ RA3States::GUARD_AREA, "UnitAIGuardAreaState", &makeGuard, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		&GUARD_AREA_MACHINE, 0 },
+};
+
+//-------------------------------------------------------------------------------------------------
 // (rules 4, F11) the ore miners' loop: modes 9 OreMinerStateMachine (80FD40) and 10 OreMinerOffensiveStateMachine
 // (810170), IDA round 20 C 20.10 (claude_docs/r20_results_C.md: 103 / 103 callbacks and conditions E1; the pseudo-code
 // ida_exports_round20/.../20261105T041536Z_b1234/fminer.c, the rows state_defs_r20.tsv and root_callbacks.tsv, E1):
@@ -4930,6 +5132,15 @@ void buildAttackMoveRows()
 		addUnitRootRow( row );
 }
 
+/// (F5) 16 native and 79 added in UNIT_ROOT (modes 7 and 3), unless GGC_RA3_GUARD_OLD=1
+void buildGuardRows()
+{
+	if ( guardOld() )
+		return;
+	for ( const SageFsm::StateDef &row : GUARD_ROWS )
+		addUnitRootRow( row );
+}
+
 const SageFsm::GameTable s_ra3Table =
 {
 	OpenCNCRules::RULESET_RA3,
@@ -5002,6 +5213,7 @@ void SageFsm::registerRA3Tables()
 	buildUnitRoot();
 	buildEnterExitRows();	// (F6)
 	buildAttackMoveRows();	// (F4)
+	buildGuardRows();	// (F5)
 	buildOreMinerRoot();	// (F11)
 	registerGame( &s_ra3Table );
 }

@@ -392,14 +392,23 @@ public:
 	virtual StateReturnType update() override;				///< runs the child machine
 	virtual void onExit( StateExitType status ) override;	///< releases the child machine
 
-	virtual Bool isIdle() const override { return ( m_def->flags & SageFsm::SF_IDLE ) != 0; }
+	/// (F5) also its child machine's current state's (the original's 7F10A0, IDA round 21 B: a state with a child machine
+	/// is idle as its child's state is: 16 in 0 GuardIdle)
+	virtual Bool isIdle() const override
+	{
+		return ( m_def->flags & SageFsm::SF_IDLE ) != 0 || ( m_child && m_child->getCurrent() && m_child->getCurrent()->isIdle() );
+	}
 	/// (F4) also while its child machine's current state is one (attack-move's / guard's 10: as Generals'
 	/// AIAttackMoveToState, whose isAttack is its attack machine's)
 	virtual Bool isAttack() const override
 	{
 		return ( m_def->flags & SageFsm::SF_ATTACK ) != 0 || ( m_child && m_child->getCurrent() && m_child->getCurrent()->isAttack() );
 	}
-	virtual Bool isGuardIdle() const override { return ( m_def->flags & SageFsm::SF_GUARD_IDLE ) != 0; }
+	/// (F5) also its child machine's current state's (as Generals' AIGuardState::isGuardIdle)
+	virtual Bool isGuardIdle() const override
+	{
+		return ( m_def->flags & SageFsm::SF_GUARD_IDLE ) != 0 || ( m_child && m_child->getCurrent() && m_child->getCurrent()->isGuardIdle() );
+	}
 	virtual Bool isBusy() const override { return ( m_def->flags & SageFsm::SF_BUSY ) != 0; }
 
 	const SageFsm::StateDef &getDef() const { return *m_def; }

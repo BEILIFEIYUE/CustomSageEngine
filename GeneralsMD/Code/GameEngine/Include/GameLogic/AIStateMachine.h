@@ -230,6 +230,7 @@ private:
 	UnsignedShort m_initialSleepOffset;
 	Bool m_shouldLookForTargets;
 	Bool m_inited;
+	Bool m_ra3NoEnterDraw;		///< OpenCNC (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
 
 	void doInitIdleState();
 
@@ -241,6 +242,9 @@ public:
 	};
 	virtual Bool isIdle() const override { return true; }
 	AIIdleState( StateMachine *machine, AIIdleTargetingType shouldLookForTargets);
+	/// OpenCNC (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
+	/// nothing; RA3UnitIdleState)
+	void setRA3NoEnterDraw( Bool on ) { m_ra3NoEnterDraw = on; }
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 
