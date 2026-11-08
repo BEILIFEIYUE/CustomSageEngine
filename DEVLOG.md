@@ -145,7 +145,7 @@
 - **原版**：模式 9 / 10 的根 7 AIFollowExitProductionPathState 成功、失败都到 **999997 = RESET_MACHINE**，机器复位到默认的 2000（LocateNode）。我们的 7 用的是模式 7 的行，结束到 0；矿车出厂那一步（1a05320ab）靠留着的"强制想干活"在同一帧把它从 0 送进 2000，结果一样，但 0 被走了一下，没有"想干活"的矿车会停在 0。
 - **修改**（`~/p2tools/land/apply/minerreset_edit.py`，`RA3FsmTable.cpp`）：`buildOreMinerRoot` 给矿车的 7 那一行把成功、失败改成 `SageFsm::RESET_MACHINE`（`SageResetState`：复位到默认状态 2000）。`GGC_RA3_MINER_RESET_OLD=1` 照旧。
 - **顺带（只是注释）**：F4 的状态 153、F9 的状态 21 按编号取名的两处注释写上"已对过 SDK 的 ObjectStatus.xsd 顺序（0–206 一致）"（核对见 TRIAGE；207 起两份 XSD 差一个 TAKEOFF_IN_PROGRESS，记进 DEFERRED.md）。
-- **核对**：完整周期 `l4m7` 对 `l4b9`：将军录像、红警 3 的 m2 / m3 / m3b、各场景组一个不差，只有 m3f / m3fo / m3fx3 的 CRC 变（电脑录像：矿车的状态路径不再经过 0）；F6 / F3 一样；f459 判定一样，报告行只差日本矿车的炮塔角（在 0 里那一帧将军的闲状态转了它的炮塔）；r4all 判定不变，CRC 变的是有矿车的场景（ai2、aiemergency、aipowers、aitransport、aiwalls、game_japan、mining、orig_test9_1、pf_survey*、tech，r4g2 还有 orig_test8）。强检查（`GGC_RA3_MINER_RESET_OLD=1`）：r4all 256 行 CRC 和 `l4b9` 一样，F6 / F3 / f459 一样。
+- **核对**：完整周期 `l4m7` 对 `l4b9`：将军录像、红警 3 的 m2 / m3 / m3b、各场景组一个不差，只有 m3f / m3fo / m3fx3 的 CRC 变（电脑录像：矿车的状态路径不再经过 0）；F6 / F3 一样；f459 判定一样，报告行只差日本矿车的炮塔角（在 0 里那一帧将军的闲状态转了它的炮塔）；r4all 判定只有 `ai2`（r4）变：1 过 2 不过 → 3 / 0 全过（11-08 更正：当时写成"判定不变"是漏看了；用户定的已知缺口 ai2 第 11 / 13 行从这一提交起不再失败，`GGC_RA3_MINER_RESET_OLD=1` 时照旧失败），CRC 变的是有矿车的场景（ai2、aiemergency、aipowers、aitransport、aiwalls、game_japan、mining、orig_test9_1、pf_survey*、tech，r4g2 还有 orig_test8）。强检查（`GGC_RA3_MINER_RESET_OLD=1`）：r4all 256 行 CRC 和 `l4b9` 一样，F6 / F3 / f459 一样。
 
 ### 红警 3 桥 · 第 7 项（第二步）：导航网格的桥层默认打开，提交 3 的退路和桥路线不再用
 - **改动**（`~/p2tools/b7/b7c2_edit.py`，`NavMeshSystem.cpp/.h`）：第一步的桥层在**规则 4**（新物理开着）默认打开；规则 2 / 3 照旧（用户 11-02 的冻结），除非明确给 `GGC_RA3_BRIDGE_NAVLAYER_ON=1`；`GGC_RA3_BRIDGE_NAVLAYER_OFF=1` 规则 4 也照旧（没有桥面 tile，直线过桥交给旧寻路，两岸走桥路线）。多留的 256 个 tile 只在有红警 3 桥的图上（没有桥的图和以前一模一样）。协调员按用户"继续跑"的意思把它排在 L 之前（L 在等 test16-4），用户早上可以否掉。
@@ -191,7 +191,7 @@
 - **我们之前**（F11 的替身）：大脑的"强制想干活"一来就把矿车从 7 拉到 2000，出厂路径只走 1 帧。
 - **修改**（`~/p2tools/land/apply/minerexit_edit.py`，`SupplyTruckAIUpdate.cpp`）：根是 7 的时候强制想干活留着不动，等 7 走完（我们的 7 结束到 0，留着的想干活同一帧把它送进 2000；原版是 999997 → 2000，同一帧，结果一样）。`GGC_RA3_MINER_EXIT_OLD=1` 照旧。
 - **期望**：`miner_loop` 的"开工"和西边矿第三车是 F11 第一次跑时我们自己定的窗口：矿车 m1 / m3 第 20 帧、m2 第 26 帧才开工（替身 4），西边矿第三车约第 470 帧（替身 430）。第 30–32 行"30 时三辆在干活"改到 90，第 44 行"900 时西边矿 ≤ 117"改到 1000（原因写在场景头）。`mining` 不变（32 / 0）。
-- **已知（不改期望）**：`ai2`（R8.7，规则 4）第 11 / 13 行：苏联电脑 3721 帧展开（替身 3706），但盟军的 Vindicator 那一仗在它的矿场放下前把前哨打掉（3862 起"没地方放矿场"）；替身那一局 3777 放下了矿场。矿车出厂改了矿车的时间，电脑的仗跟着变——和 `aitransport` 29 一类（电脑的随机），不改期望，用户 11-07 19:50（多伦多）定：**已知缺口，L 可以带着它过**（L 验收 ③ 的例外，和 finishattack 29、aitransport 29 并列），不改期望。
+- **已知（不改期望）**：`ai2`（R8.7，规则 4）第 11 / 13 行：苏联电脑 3721 帧展开（替身 3706），但盟军的 Vindicator 那一仗在它的矿场放下前把前哨打掉（3862 起"没地方放矿场"）；替身那一局 3777 放下了矿场。矿车出厂改了矿车的时间，电脑的仗跟着变——和 `aitransport` 29 一类（电脑的随机），不改期望，用户 11-07 19:50（多伦多）定：**已知缺口，L 可以带着它过**（L 验收 ③ 的例外，和 finishattack 29、aitransport 29 并列），不改期望。（11-08 更正：从矿车复位 fff8e8314 起 r4 的 ai2 3 / 0 全过，这个缺口没了。）
 - **核对**：周期 `l4y2`（和桥断不打门楼一起）：fullpar 只有 m3f / m3fo / m3fx3（电脑录像：矿车先走出厂路径）；F6 / F3 不变；f459 只有 `miner_loop` 4 行（上面改期望的）；r4all 只有 `ai2`（r4）。强检查（两个 _OLD 一起开）r4all `l4y2h` = `l4v1x` 256 行 CRC 一样，F6 / F3 / f459 也一样。改期望后的 `miner_loop` 核对见 `l4mlv`：f459 的 4 个规则 4 变体 a / b / log / old 24 / 0，`GGC_RA3_MINER_EXIT_OLD=1` 24 / 0，规则 3 17 / 7 → 20 / 4（只剩西边矿第三车和停下的 m2，原来就失败的）。
 
 ### 规则 4 · 桥断后不再打门楼：原生攻击根照 80CBB0 在目标"不可攻击"时放弃（bridge_repair 第 62 行，T10）
