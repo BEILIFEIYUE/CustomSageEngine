@@ -93,6 +93,7 @@ PathfindCellInfo *PathfindCellInfo::getACellInfo(PathfindCell *cell,const ICoord
 		info->m_open = 0;
 		info->m_closed = 0;
 		info->m_lineStamp = 0;	// (OpenCNC R9.5) no line checks passed
+		info->m_ra3Progress = -1;	// (OpenCNC aiwalls step 1) no progress along a route
 #if RETAIL_COMPATIBLE_PATHFINDING
 		info->m_openBlock = nullptr;	// (OpenCNC R9.5) in no block of the open list's index
 		info->m_openEpoch = 0;

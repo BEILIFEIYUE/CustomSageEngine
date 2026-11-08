@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · aiwalls 第 1、2 步：格子沿分层路线的进度（继承、4 段窗口）和走廊代价（第二十四轮 C (a)）
+- **原版**（hp24 E1：691730、6AEA20；693C20 / 687F80）：NORMAL 搜索的每个格子带自己的路线进度（+16，6.6 定点），从父格继承，只在父格所在段的前后 4 段里投影；截断时的"最好格"按这个进度取（不会跳到路线后面的回程段）；搜索的代价有走廊项：离路线 > 10 个红警格每格 +100，3 格以内且比父格更往前 −5——代替将军"只在路线经过的块里搜"。
+- **修改**（`~/p2tools/r24/hier/s1_edit.py`、`s2_edit.py`）：`PathfindCellInfo` 加进度，`ra3RouteProgress` / `ra3SetCellProgress`（起点用整条路线投影，换层的格拷父格的）；`ra3NoteBest` 用格子自己的进度（离它的段 > 60 不要）；`examineNeighboringCells` 有路线时用 `ra3CorridorCost` 代替将军的 `notZonePassable`（+1000）。只在规则 4 的截断搜索有路线时起作用。`GGC_RA3_HIER24_OLD=1` 照旧。
+- **结果**：aiwalls（r4g2）第 144 / 145 行**仍然失败**（这两步没让它离开口袋）；后面的第 3–6 步（分层上限的计数口径、17 的切点次序、续搜、600 延长）没做，记进 DEFERRED。
+- **核对**：完整周期 `l4hw` 对 `l4c2`：fullpar 503 个跑法（将军、红警 3 录像、g2 / g3、规则 4 的组）一个不差；F6 / F3 / f459 一样；r4all 的 r4 128 个一个不差，r4g2 有 12 个 CRC 变（ai2、aiwalls、battle5k、game_allies、game_japan、lua_allies 等：规则 2 的格子寻路加截断时才走到这里），判定不变。强核对（`GGC_RA3_HIER24_OLD=1`）：r4all `l4hwh` = `l4c2x` 128 + 128，F6 12 / F3 49 / f459 63 = `l4c2`。
+
 ### 规则 4 · 碾压的友军规则（第二十四轮 C 24.6.2，7A34E0）和它要的数据
 - **原版**（cr24 E1）：6FB8D0 是"碾压者看受害者"的关系，0 敌人、1 中立、2 友军。7A34E0（SquishCollide 的 onCollide）里**中立和友军都不碾**，除非：碾压者状态 60 RAMPAGING 或 54 FLEE_OFF_MAP、碾压者在冲锋（Object+0xB0 位 21）、受害者是 CRUSHABLE_OBSTACLE、碾压者 CrusherInfo 有 CrushAllies、受害者 SquishCollide 有 AllowAllyCrush（这几条任何一条成立就不看关系）；否则只碾敌人，另外受害者是 CRUSHABLE_BUILDING、或受害者是没人开的车（DISABLED_UNMANNED 且 VEHICLE）也碾。碾压者还要在动（CrushWhileStationary 的例外），"立刻杀"还要碾压者速度至少是最大速度 × MinCrushVelocityPercent（78E220）。将军是：只拒绝友军，碾压者没人开时一律不碾，中立照碾。
 - **修改**（`~/p2tools/r24/c2/c2_edit.py`）：导入器写 `RA3CrushAllies`、`RA3CrushWhileStationary`、`RA3MinCrushVelocity`（CrusherInfo）、`RA3AllowAllyCrush`（SquishCollide），`RA3KindOfExtra` 加 CRUSHABLE_OBSTACLE / CRUSHABLE_BUILDING；LogicPhysics 加 `ra3CrushRelation` / `ra3MayCrush` / `ra3CrushesStationary` / `ra3CrushFastEnough`，物理的碾压（`checkForOverlapCollision` 两个方向）和 SquishCollide 的门用它们；`RA3Push::crushes`（75CE20）加"没人开的车"。规则 4 的推挤部分打开时生效，`GGC_RA3_CRUSH_ALLY_OLD=1` 照旧。

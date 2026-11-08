@@ -130,6 +130,10 @@ public:
 	Bool isLineChecked() const { return m_info != nullptr && m_info->m_lineStamp == s_lineStamp; }
 	void setLineChecked() { m_info->m_lineStamp = s_lineStamp; }
 	static void newLineSearch() { ++s_lineStamp; }
+	/// OpenCNC (aiwalls step 1, round 24 C 24.4.2: the NORMAL class's +16): its progress along the search's hierarchical
+	/// route (segment x 64 + the share along it x 64), -1: none (Pathfinder::ra3RouteProgress)
+	Int getRA3Progress() const { return m_info != nullptr ? m_info->m_ra3Progress : -1; }
+	void setRA3Progress( Int p ) { if (m_info) m_info->m_ra3Progress = p; }
 
 	PathfindCell *getNextOpen() {return m_info->m_nextOpen?m_info->m_nextOpen->m_cell: nullptr;}
 	PathfindCell *getPrevOpen() {return m_info->m_prevOpen?m_info->m_prevOpen->m_cell: nullptr;}

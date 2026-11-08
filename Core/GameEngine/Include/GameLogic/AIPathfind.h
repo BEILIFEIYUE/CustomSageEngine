@@ -475,6 +475,17 @@ private:
 	void ra3NoteBest( const Object *obj, PathfindCell *cell, const PathfindCell *goalCell, Int radius, Bool centerInCell,
 		Bool isCrusher, LocomotorSurfaceTypeMask surfaces );
 	Int ra3RouteIndex( const Coord3D &pos, Real &nodeZ );
+	/// (aiwalls step 1, round 24 C 24.4.2: 691730) pos's progress along m_ra3HierPath (segment x 64 + share x 64), projected
+	/// on the segments k-2 .. k+1 of from's segment k (from < 0: all, 68C0C0); dist: its distance off that segment; nodeZ:
+	/// the segment's start height; -1 without a route
+	Int ra3RouteProgress( Int from, const Coord3D &pos, Real &dist, Real &nodeZ );
+	/// (aiwalls) GGC_RA3_HIER24_OLD=1: the route rules before round 24 (ra3RouteIndex)
+	static Bool ra3Hier24Old();
+	/// (aiwalls step 1) a new cell's progress from its parent's (a cell changing layers keeps the parent's)
+	void ra3SetCellProgress( PathfindCell *cell, PathfindCell *parent, Bool centerInCell );
+	/// (aiwalls step 2, round 24 C (a) 2) the corridor's cost of stepping from parent to cell (cell at x, y): d off the
+	/// route in Red Alert 3 cells over 10: (d - 10) x 100; within 3 and further along: -5 (returned as a signed amount)
+	Int ra3CorridorCost( PathfindCell *parent, Int x, Int y, PathfindLayerEnum layer, Bool centerInCell );
 	Bool ra3MoveAwayAllowed();
 
 #if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC

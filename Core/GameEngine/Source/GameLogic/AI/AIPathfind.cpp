@@ -2922,7 +2922,37 @@ void Pathfinder::ra3NoteBest( const Object *obj, PathfindCell *cell, const Pathf
 		Coord3D pos;
 		adjustCoordToCell(cell->getXIndex(), cell->getYIndex(), centerInCell, pos, cell->getLayer());
 		Real nodeZ = pos.z;
-		const Int index = ra3RouteIndex(pos, nodeZ);
+		Int index;
+		if (ra3Hier24Old())
+			index = ra3RouteIndex(pos, nodeZ);
+		else
+		{
+			// (aiwalls step 1, round 24 C 24.4.2, E1: 6AEA20 with 691730) the cell's own progress (inherited along the
+			// search), within RA3_ROUTE_NEAR of its segment
+			index = cell->getRA3Progress();
+			if (index < 0)
+				return;
+			Real d2 = 0.0f, z2 = nodeZ;
+			const Int seg = index / 64;
+			Int k = 0;
+			for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext(), ++k)
+			{
+				if (k != seg)
+					continue;
+				const Coord3D *a = node->getPosition();
+				const Coord3D *b = node->getNext() != nullptr ? node->getNext()->getPosition() : a;
+				const Real abx = b->x - a->x, aby = b->y - a->y, apx = pos.x - a->x, apy = pos.y - a->y;
+				const Real len2 = abx * abx + aby * aby;
+				Real t = len2 > 0.0f ? (apx * abx + apy * aby) / len2 : 0.0f;
+				t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+				d2 = sqrtf((apx - t * abx) * (apx - t * abx) + (apy - t * aby) * (apy - t * aby));
+				z2 = a->z;
+				break;
+			}
+			nodeZ = z2;
+			if (d2 > RA3_ROUTE_NEAR)
+				return;
+		}
 		if (index < 0 || index < m_ra3BestIndex)
 			return;
 		if (fabs(nodeZ - pos.z) > RA3_ROUTE_DZ && (cell->getLayer() != LAYER_GROUND || nodeZ > pos.z))
@@ -2945,6 +2975,80 @@ void Pathfinder::ra3NoteBest( const Object *obj, PathfindCell *cell, const Pathf
 		return;
 	m_ra3Best = cell;
 	m_ra3BestScore = score;
+}
+
+/// (aiwalls) GGC_RA3_HIER24_OLD=1: the route rules before round 24
+Bool Pathfinder::ra3Hier24Old()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD")[0] == '1';
+	return old;
+}
+
+/// (aiwalls step 1, round 24 C 24.4.2, E1: 691730) see the header
+Int Pathfinder::ra3RouteProgress( Int from, const Coord3D &pos, Real &dist, Real &nodeZ )
+{
+	dist = 1.0e9f;
+	if (m_ra3HierPath == nullptr || m_ra3HierPath->getFirstNode() == nullptr)
+		return -1;
+	const Int k = from >= 0 ? from / 64 : -1;
+	Int best = -1;
+	Int index = 0;
+	for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext(), ++index)
+	{
+		if (k >= 0 && (index < k - 2 || index > k + 1))
+			continue;
+		const Coord3D *a = node->getPosition();
+		const Coord3D *b = node->getNext() != nullptr ? node->getNext()->getPosition() : a;
+		const Real abx = b->x - a->x, aby = b->y - a->y;
+		const Real apx = pos.x - a->x, apy = pos.y - a->y;
+		const Real len2 = abx * abx + aby * aby;
+		Real t = len2 > 0.0f ? (apx * abx + apy * aby) / len2 : 0.0f;
+		if (t < 0.0f)
+			t = 0.0f;
+		if (t > 1.0f)
+			t = 1.0f;
+		const Real ox = apx - t * abx, oy = apy - t * aby;
+		const Real d = sqrtf(ox * ox + oy * oy);
+		if (d < dist)
+		{
+			dist = d;
+			nodeZ = a->z;
+			best = index * 64 + (Int)(t * 64.0f);
+		}
+	}
+	return best;
+}
+
+Int Pathfinder::ra3CorridorCost( PathfindCell *parent, Int x, Int y, PathfindLayerEnum layer, Bool centerInCell )
+{
+	if (m_ra3HierPath == nullptr || ra3Hier24Old() || parent == nullptr || layer != parent->getLayer())
+		return 0;
+	Coord3D pos;
+	adjustCoordToCell(x, y, centerInCell, pos, layer);
+	Real dist = 0.0f, nodeZ = 0.0f;
+	const Int progress = ra3RouteProgress(parent->getRA3Progress(), pos, dist, nodeZ);
+	const Real d = dist / 20.0f;
+	if (d > 10.0f)
+		return (Int)((d - 10.0f) * 100.0f);
+	if (d <= 3.0f && progress > parent->getRA3Progress())
+		return -5;
+	return 0;
+}
+
+void Pathfinder::ra3SetCellProgress( PathfindCell *cell, PathfindCell *parent, Bool centerInCell )
+{
+	if (m_ra3HierPath == nullptr || ra3Hier24Old())
+		return;
+	if (parent == nullptr || cell->getLayer() != parent->getLayer())
+	{
+		if (parent != nullptr)
+			cell->setRA3Progress(parent->getRA3Progress());
+		return;
+	}
+	Coord3D pos;
+	adjustCoordToCell(cell->getXIndex(), cell->getYIndex(), centerInCell, pos, cell->getLayer());
+	Real dist = 0.0f, nodeZ = 0.0f;
+	cell->setRA3Progress(ra3RouteProgress(parent->getRA3Progress(), pos, dist, nodeZ));
 }
 
 /// (path cap) the last segment of m_ra3HierPath within RA3_ROUTE_NEAR of pos (its index, its start's height), or -1
@@ -3139,6 +3243,8 @@ void Pathfinder::checkChangeLayers(PathfindCell *parentCell)
 	// compute cost of path thus far
 	// keep track of path we're building - point back to cell we moved here from
 	newCell->setParentCell(parentCell) ;
+	if (m_ra3HierPath != nullptr && !ra3Hier24Old())
+		newCell->setRA3Progress(parentCell->getRA3Progress());	// (OpenCNC aiwalls step 1: layers changed, the parent's)
 	// store cost of this path
 	newCell->setCostSoFar(parentCell->getCostSoFar()); // same as parent cost
 	newCell->setTotalCost(parentCell->getTotalCost());
@@ -3515,7 +3621,15 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 				}
 			}
 
-			if (notZonePassable) {
+			// OpenCNC (aiwalls step 2, round 24 C (a) 2): with a route, the corridor's cost instead of Generals' "only the
+			// route's blocks" (GGC_RA3_HIER24_OLD=1: Generals', as before)
+			if (m_ra3HierPath != nullptr && !ra3Hier24Old()) {
+				const Int corridor = ra3CorridorCost(parentCell, newCellCoord.x, newCellCoord.y, parentCell->getLayer(), centerInCell);
+				if (corridor < 0 && newCostSoFar > (UnsignedInt)(-corridor))
+					newCostSoFar -= (UnsignedInt)(-corridor);
+				else if (corridor > 0)
+					newCostSoFar += (UnsignedInt)corridor;
+			} else if (notZonePassable) {
 				newCostSoFar += 100*COST_ORTHOGONAL;
 			}
 
@@ -3532,6 +3646,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			newCell->setCostSoFar(newCostSoFar);
 			// keep track of path we're building - point back to cell we moved here from
 			newCell->setParentCell(parentCell) ;
+			ra3SetCellProgress(newCell, parentCell, centerInCell);	// (OpenCNC aiwalls step 1: with a route only)
 			if (m_isTunneling) {
 				costRemaining = 0; // find the closest valid cell.
 			}
@@ -3751,6 +3866,12 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 	Int cellCount = 0;
 	// OpenCNC (P0-5 path cap): Red Alert 3's NORMAL search (C18BB0)
 	ra3BeginSearch(1.0f, parentCell, m_ra3WantPartial);
+	// (aiwalls step 1, round 24 C 24.4.2: the start's progress on the whole route, 68C0C0, E0)
+	if (m_ra3HierPath != nullptr && !ra3Hier24Old())
+	{
+		Real dist = 0.0f, nodeZ = 0.0f;
+		parentCell->setRA3Progress(ra3RouteProgress(-1, *from, dist, nodeZ));
+	}
 
 	//
 	// Continue search until "open" list is empty, or
@@ -6021,6 +6142,11 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 	//
 	Bool foundGoal = false;
 	ra3BeginSearch(1.0f, parentCell, ra3ClosestRoute.route != nullptr);	// OpenCNC (P0-5 path cap): a NORMAL-like search
+	if (m_ra3HierPath != nullptr && !ra3Hier24Old())	// (aiwalls step 1: the start's progress on the whole route)
+	{
+		Real dist = 0.0f, nodeZ = 0.0f;
+		parentCell->setRA3Progress(ra3RouteProgress(-1, *from, dist, nodeZ));
+	}
 	while( !m_openList.empty() )
 	{
 		Real dx;
