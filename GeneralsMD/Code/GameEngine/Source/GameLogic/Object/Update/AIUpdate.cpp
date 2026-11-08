@@ -480,8 +480,8 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		// searched up to 20000 cells for ships sent at targets inland). GGC_NAVMESH_APPROACH_OLD=1: the grid
 		const Bool s_approachOld = GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD")[0] == '1';
 		if (!s_approachOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
-			&& NavMeshSystem::kindOf(getObject()) >= 0 && getObject()->getLayer() == LAYER_GROUND
-			&& TheTerrainLogic->getLayerForDestination(&m_requestedDestination) == LAYER_GROUND && !m_isBlockedAndStuck)
+			&& NavMeshSystem::kindOf(getObject()) >= 0 && NavMeshSystem::layerServed(getObject()->getLayer())
+			&& NavMeshSystem::layerServed(TheTerrainLogic->getLayerForDestination(&m_requestedDestination)) && !m_isBlockedAndStuck)
 		{
 			Bool toNearest = FALSE;
 			m_path = TheNavMesh->findPath(getObject(), getObject()->getPosition(), &m_requestedDestination, &toNearest);
@@ -2261,8 +2261,8 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// else the grid's closest path searches (for ships: often the whole sea). GGC_NAVMESH_INVALIDGOAL_OLD=1: the grid
 		const Bool s_invalidGoalOld = GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD")[0] == '1';
 		if (!s_invalidGoalOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
-			&& NavMeshSystem::kindOf(getObject()) >= 0 && getObject()->getLayer() == LAYER_GROUND
-			&& destinationLayer == LAYER_GROUND && !m_isBlockedAndStuck)
+			&& NavMeshSystem::kindOf(getObject()) >= 0 && NavMeshSystem::layerServed(getObject()->getLayer())
+			&& NavMeshSystem::layerServed(destinationLayer) && !m_isBlockedAndStuck)
 		{
 			Bool toNearest = FALSE;
 			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination, &toNearest);
@@ -2285,8 +2285,8 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		const Bool s_navWaterOld = GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD")[0] == '1';
 		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
 			&& (s_navWaterOld ? surfaces == LOCOMOTORSURFACE_GROUND : NavMeshSystem::kindOf(getObject()) >= 0)
-			&& getObject()->getLayer() == LAYER_GROUND
-			&& destinationLayer == LAYER_GROUND && !m_isBlockedAndStuck)
+			&& NavMeshSystem::layerServed(getObject()->getLayer())
+			&& NavMeshSystem::layerServed(destinationLayer) && !m_isBlockedAndStuck)
 		{
 			Bool toNearest = FALSE;
 			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination, &toNearest);

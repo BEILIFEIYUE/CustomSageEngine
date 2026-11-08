@@ -57,6 +57,50 @@ namespace
 
 	// Recast: one voxel a grid cell; the walkable spans are one voxel high at height 0..1
 	const float NAVMESH_FLOOR_Y = 1.0f;	// the polygons' height (Detour's y)
+
+	// OpenCNC (Red Alert 3, bridges item 7, 2026-11-08): the bridges' layers in the mesh (claude_docs/bridge_design_draft.md
+	// commit 7): each Red Alert 3 bridge's pathfind layer has its own tiles (Detour's tile layer = the pathfind layer),
+	// built from the layer's CLEAR cells as the ground's from its, at Detour height 10 x the layer (the ground's at 1: a
+	// query's extents, 4, see one layer); off-mesh links both ways join each connect cell of the layer (the grid's way
+	// on and off, PathfindLayer) to the ground cell under it; a path's points carry their layers. Default off (commit 1):
+	// GGC_RA3_BRIDGE_NAVLAYER_ON=1; then commit 3's fallback (the grid for a line over a bridge) and the bridge route
+	// (findPathOverRA3Bridge) are not used
+	Bool navLayerOn()
+	{
+		const Bool on = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON")[0] == '1';
+		return on;
+	}
+	const float NAVMESH_LAYER_STEP = 10.0f;
+	// a layer's polygons' Detour height (y); 0 or the ground: the ground's
+	float layerY(Int layer)
+	{
+		return layer > LAYER_GROUND ? NAVMESH_LAYER_STEP * (float)layer + NAVMESH_FLOOR_Y : NAVMESH_FLOOR_Y;
+	}
+	// the layer of a Detour height (0: the ground)
+	Int layerOfY(float y)
+	{
+		return y < NAVMESH_LAYER_STEP * 0.5f ? 0 : (Int)((y + NAVMESH_LAYER_STEP * 0.5f) / NAVMESH_LAYER_STEP);
+	}
+	// the layer if it is a Red Alert 3 bridge's (with item 7 on), else 0
+	Int ra3BridgeLayer(Int layer)
+	{
+		if (layer <= LAYER_GROUND || layer > LAYER_LAST || TheTerrainLogic == nullptr || !navLayerOn())
+			return 0;
+		for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
+			if (b->isRA3() && (Int)b->getLayer() == layer)
+				return layer;
+		return 0;
+	}
+	// a path's point on a layer (0: the ground): its height there, the ground's or the deck's
+	void appendNavNode(Path *path, Coord3D pos, Int layer)
+	{
+		const PathfindLayerEnum l = layer > LAYER_GROUND ? (PathfindLayerEnum)layer : LAYER_GROUND;
+		if (TheTerrainLogic == nullptr)
+			pos.z = 0.0f;
+		else
+			pos.z = l == LAYER_GROUND ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : TheTerrainLogic->getLayerHeight(pos.x, pos.y, l);
+		path->appendNode(&pos, l);
+	}
 	const Int RECAST_WALKABLE_HEIGHT = 2;	// voxels of clearance a span needs (nothing is stacked: always met)
 	const Int RECAST_WALKABLE_CLIMB = 1;
 	const Int RECAST_MERGE_REGION_AREA = 400;	// small regions are merged into their neighbours (fewer polygons)
@@ -121,6 +165,12 @@ namespace
 		iRadius /= 2;
 		return min(iRadius, (Int)NavMeshSystem::SIZE_CLASSES - 1);
 	}
+}
+
+// (bridges item 7) the ground, or with GGC_RA3_BRIDGE_NAVLAYER_ON=1 a Red Alert 3 bridge's layer
+Bool NavMeshSystem::layerServed(Int layer)
+{
+	return layer == LAYER_GROUND || ra3BridgeLayer(layer) != 0;
 }
 
 // (C3) which polygons the object may use, by the surfaces its locomotors take: land, water, both; -1: neither (cliffs,
@@ -303,7 +353,7 @@ void NavMeshSystem::printStats() const
 // the erosion and the contours at the tile's edge see the cells beyond it; the polygons are clipped to the tile, their
 // edges on the tile's border marked as portals (Detour links them to the neighbouring tiles' when they are added).
 //-------------------------------------------------------------------------------------------------
-Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
+Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass, Int layer)
 {
 	for (Int k = 0; k < KINDS; ++k)
 		m_impl->componentsDirty[sizeClass][k] = true;
@@ -322,7 +372,10 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 	const float cs = (float)PATHFIND_CELL_SIZE;
 
 	const float bmin[3] = { (cx0 - border) * cs, 0.0f, (cy0 - border) * cs };
-	const float bmax[3] = { (cx0 + NAVMESH_TILE_CELLS + border) * cs, 4.0f, (cy0 + NAVMESH_TILE_CELLS + border) * cs };
+	const float bmax[3] = { (cx0 + NAVMESH_TILE_CELLS + border) * cs, layer > 0 ? layerY(layer) + 4.0f : 4.0f,
+		(cy0 + NAVMESH_TILE_CELLS + border) * cs };
+	// (bridges item 7) a bridge layer's spans at 10 x the layer (the ground's at 0)
+	const Int spanMin = layer > 0 ? (Int)(NAVMESH_LAYER_STEP * (float)layer) : 0;
 
 	rcContext ctx(false);
 	rcHeightfield *hf = rcAllocHeightfield();
@@ -338,6 +391,12 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 	{
 		if (gx < 0 || gy < 0 || gx >= cellsX || gy >= cellsY)
 			return 0;
+		// (bridges item 7) a bridge layer: its own CLEAR cells (getCell gives the ground's where the layer has none)
+		if (layer > 0)
+		{
+			const PathfindCell *b = pf->getCell((PathfindLayerEnum)layer, gx, gy);
+			return b != nullptr && (Int)b->getLayer() == layer && b->getType() == PathfindCell::CELL_CLEAR ? 1 : 0;
+		}
 		const PathfindCell *c = pf->getCell(LAYER_GROUND, gx, gy);
 		if (c == nullptr)
 			return 0;
@@ -366,7 +425,7 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 					shore = other != 0 && other != kind;
 				}
 			const unsigned char area = kind == 1 ? (shore ? AREA_LAND_SHORE : AREA_LAND) : (shore ? AREA_WATER_SHORE : AREA_WATER);
-			rcAddSpan(&ctx, *hf, x, z, 0, 1, area, 1);
+			rcAddSpan(&ctx, *hf, x, z, (unsigned short)spanMin, (unsigned short)(spanMin + 1), area, 1);
 			if (x >= border && x < border + NAVMESH_TILE_CELLS && z >= border && z < border + NAVMESH_TILE_CELLS)
 				++walkable;
 		}
@@ -424,7 +483,42 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 	tp.walkableClimb = (float)RECAST_WALKABLE_CLIMB;
 	tp.tileX = tx;
 	tp.tileY = ty;
-	tp.tileLayer = 0;
+	tp.tileLayer = layer;
+	// (bridges item 7) a bridge layer's ways on and off: off-mesh links both ways from each of its connect cells in the
+	// tile (the grid's: the layer's cell connects to the ground, PathfindLayer) to the ground cell under it
+	std::vector<float> omVerts, omRad;
+	std::vector<unsigned short> omFlags;
+	std::vector<unsigned char> omAreas, omDir;
+	std::vector<unsigned int> omIds;
+	if (layer > 0)
+	{
+		for (Int gy = cy0; gy < min(cy0 + NAVMESH_TILE_CELLS, cellsY); ++gy)
+			for (Int gx = cx0; gx < min(cx0 + NAVMESH_TILE_CELLS, cellsX); ++gx)
+			{
+				const PathfindCell *b = pf->getCell((PathfindLayerEnum)layer, gx, gy);
+				if (b == nullptr || (Int)b->getLayer() != layer || b->getConnectLayer() != LAYER_GROUND
+					|| b->getType() != PathfindCell::CELL_CLEAR)
+					continue;
+				const float x = ((float)gx + 0.5f) * cs, y = ((float)gy + 0.5f) * cs;
+				const float v[6] = { x, layerY(layer), y, x, NAVMESH_FLOOR_Y, y };
+				omVerts.insert(omVerts.end(), v, v + 6);
+				omRad.push_back((float)(radius + 1) * cs);
+				omFlags.push_back(FLAG_LAND);
+				omAreas.push_back(AREA_LAND);
+				omDir.push_back(DT_OFFMESH_CON_BIDIR);
+				omIds.push_back((unsigned int)(layer * 1000000 + gy * 1000 + gx));
+			}
+		if (!omRad.empty())
+		{
+			tp.offMeshConVerts = &omVerts[0];
+			tp.offMeshConRad = &omRad[0];
+			tp.offMeshConFlags = &omFlags[0];
+			tp.offMeshConAreas = &omAreas[0];
+			tp.offMeshConDir = &omDir[0];
+			tp.offMeshConUserID = &omIds[0];
+			tp.offMeshConCount = (int)omRad.size();
+		}
+	}
 	rcVcopy(tp.bmin, pmesh->bmin);
 	rcVcopy(tp.bmax, pmesh->bmax);
 	tp.cs = cs;
@@ -450,6 +544,39 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 		return 0;
 	}
 	return polyCount;
+}
+
+//-------------------------------------------------------------------------------------------------
+// (bridges item 7, GGC_RA3_BRIDGE_NAVLAYER_ON=1) the deck tiles of the Red Alert 3 bridges whose bounds (and 3 cells) meet
+// this tile, each layer once; their polygon count
+//-------------------------------------------------------------------------------------------------
+Int NavMeshSystem::buildBridgeTiles(Int tx, Int ty, Int sizeClass)
+{
+	if (!navLayerOn() || TheTerrainLogic == nullptr)
+		return 0;
+	const float tileWorld = (float)(NAVMESH_TILE_CELLS * PATHFIND_CELL_SIZE);
+	const float margin = 3.0f * (float)PATHFIND_CELL_SIZE;
+	Int polys = 0;
+	std::set<Int> done;
+	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
+	{
+		const Int layer = (Int)b->getLayer();
+		if (!b->isRA3() || layer <= LAYER_GROUND || layer > LAYER_LAST || done.count(layer) != 0)
+			continue;
+		const Region2D *r = b->getBounds();
+		if (r->hi.x + margin < tx * tileWorld || r->lo.x - margin >= (tx + 1) * tileWorld
+			|| r->hi.y + margin < ty * tileWorld || r->lo.y - margin >= (ty + 1) * tileWorld)
+			continue;
+		done.insert(layer);
+		const Int p = buildTile(tx, ty, sizeClass, layer);
+		if (p > 0)
+		{
+			++m_tileCount;
+			m_polyCount += p;
+			polys += p;
+		}
+	}
+	return polys;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -482,7 +609,7 @@ void NavMeshSystem::buildIfNeeded()
 		params.orig[2] = 0.0f;
 		params.tileWidth = tileWorld;
 		params.tileHeight = tileWorld;
-		params.maxTiles = tilesX * tilesY;
+		params.maxTiles = tilesX * tilesY + (navLayerOn() ? 256 : 0);	// (bridges item 7: the deck tiles)
 		params.maxPolys = 4096;		// per tile
 
 		for (Int c = 0; c < SIZE_CLASSES; ++c)
@@ -507,6 +634,13 @@ void NavMeshSystem::buildIfNeeded()
 						m_polyCount += polys;
 					}
 				}
+
+		// (bridges item 7) the decks, once the ground's tiles are there (their off-mesh links land on them)
+		if (navLayerOn())
+			for (Int ty = 0; ty < tilesY; ++ty)
+				for (Int tx = 0; tx < tilesX; ++tx)
+					for (Int c = 0; c < SIZE_CLASSES; ++c)
+						buildBridgeTiles(tx, ty, c);
 
 		m_built = true;
 		DEBUG_LOG(("NavMeshSystem: built %d tiles, %d polygons, %d build failures (map %dx%d cells)", m_tileCount, m_polyCount, m_buildFailures, cellsX, cellsY));
@@ -549,12 +683,29 @@ void NavMeshSystem::buildIfNeeded()
 				--m_tileCount;
 				m_impl->mesh[c]->removeTile(m_impl->mesh[c]->getTileRef(tile), nullptr, nullptr);
 			}
+			// (bridges item 7) the deck tiles there too
+			if (navLayerOn())
+			{
+				const dtMeshTile *layers[16];
+				const int n = const_cast<const dtNavMesh *>(m_impl->mesh[c])->getTilesAt(tx, ty, layers, 16);
+				std::vector<dtTileRef> drop;
+				for (int k = 0; k < n; ++k)
+					if (layers[k] != nullptr && layers[k]->header != nullptr && layers[k]->header->layer > 0)
+					{
+						m_polyCount -= layers[k]->header->polyCount;
+						--m_tileCount;
+						drop.push_back(m_impl->mesh[c]->getTileRef(layers[k]));
+					}
+				for (size_t k = 0; k < drop.size(); ++k)
+					m_impl->mesh[c]->removeTile(drop[k], nullptr, nullptr);
+			}
 			const Int polys = buildTile(tx, ty, c);
 			if (polys > 0)
 			{
 				++m_tileCount;
 				m_polyCount += polys;
 			}
+			buildBridgeTiles(tx, ty, c);
 		}
 		++rebuilt;
 	}
@@ -631,8 +782,12 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// the grid, as after every miss; they already do when the unit or the goal is on a bridge's layer).
 	// GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1: not (the navmesh's path, over the water or round)
 	const Bool s_bridgeFallbackOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF")[0] == '1';
-	if (!s_bridgeFallbackOff && TheTerrainLogic != nullptr && TheTerrainLogic->lineCrossesRA3Bridge(from, to))
+	// (bridges item 7) GGC_RA3_BRIDGE_NAVLAYER_ON=1: the mesh has the bridges' layers: no fallback, no bridge route
+	const Bool layered = navLayerOn() && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge();
+	if (!layered && !s_bridgeFallbackOff && TheTerrainLogic != nullptr && TheTerrainLogic->lineCrossesRA3Bridge(from, to))
 		return nullptr;
+	const Int startLayer = layered && obj != nullptr ? ra3BridgeLayer((Int)obj->getLayer()) : 0;
+	const Int endLayer = layered ? ra3BridgeLayer((Int)TheTerrainLogic->getLayerForDestination(to)) : 0;
 
 	const Int sizeClass = sizeClassOf(obj);
 	const Int kind = kindOf(obj);
@@ -650,9 +805,9 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// the mesh: look up to five cells away
 	const float cs = (float)PATHFIND_CELL_SIZE;
 	const float extents[3] = { 5.0f * cs, 4.0f, 5.0f * cs };
-	const float startPos[3] = { from->x, NAVMESH_FLOOR_Y, from->y };
+	const float startPos[3] = { from->x, layerY(startLayer), from->y };
 	const Bool s_sameOld = GGC_LOGIC_ENV("GGC_NAVMESH_SAME_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_SAME_OLD")[0] == '1';
-	const float endPos[3] = { to->x, NAVMESH_FLOOR_Y, to->y };
+	const float endPos[3] = { to->x, layerY(endLayer), to->y };
 
 	dtPolyRef startPoly = 0, endPoly = 0;
 	float startPt[3], endPt[3];
@@ -706,8 +861,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 			return nullptr;
 		Path *path = newInstance(Path);
 		Coord3D pos = *from;
-		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-		path->appendNode(&pos, LAYER_GROUND);
+		appendNavNode(path, pos, startLayer);
 		pos = *to;
 		if (farGoal)
 		{
@@ -717,8 +871,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 			if (toNearest != nullptr)
 				*toNearest = TRUE;
 		}
-		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-		path->appendNode(&pos, LAYER_GROUND);
+		appendNavNode(path, pos, farGoal ? layerOfY(endPt[1]) : endLayer);
 		++m_servedKind[kind];
 		linkOptimized(path);
 		return path;
@@ -741,7 +894,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// GGC_RA3_BRIDGE_NAVROUTE_OFF=1: the grid the whole way whenever the zones say it may be reached
 	const Bool s_bridgePartialOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF")[0] == '1';
 	const Bool s_bridgeRouteOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
-	if ((unreachable || farGoal) && !s_bridgePartialOff && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge()
+	if ((unreachable || farGoal) && !layered && !s_bridgePartialOff && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge()
 		&& obj != nullptr && obj->getAI() != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr
 		&& TheAI->pathfinder()->clientSafeQuickDoesPathExist(obj->getAI()->getLocomotorSet(), from, to))
 	{
@@ -852,22 +1005,19 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		const Bool cut = straightCount >= 2;
 		Path *path = newInstance(Path);
 		Coord3D pos = *from;
-		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-		path->appendNode(&pos, LAYER_GROUND);
+		appendNavNode(path, pos, startLayer);
 		for (Int i = 1; i < straightCount; ++i)
 		{
 			pos.x = straight[i * 3 + 0];
 			pos.y = straight[i * 3 + 2];
-			pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-			path->appendNode(&pos, LAYER_GROUND);
+			appendNavNode(path, pos, layerOfY(straight[i * 3 + 1]));
 		}
 		if (!cut)
 		{
 			// (the end: the goal itself when it may be reached, else the nearest point, where the unit is)
 			pos.x = goNearest ? endPt[0] : to->x;
 			pos.y = goNearest ? endPt[2] : to->y;
-			pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-			path->appendNode(&pos, LAYER_GROUND);
+			appendNavNode(path, pos, goNearest ? layerOfY(endPt[1]) : endLayer);
 		}
 		if (toNearest != nullptr && (goNearest || cut))
 			*toNearest = TRUE;
@@ -888,24 +1038,26 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	for (Int i = 0; i < straightCount; ++i)
 	{
 		Coord3D pos;
+		Int layer = layerOfY(straight[i * 3 + 1]);	// (bridges item 7: a deck point's layer; else the ground)
 		// the first point is where the unit is and the last its goal (not the polygons' nearest points)
 		if (i == 0)
 		{
 			pos.x = from->x;
 			pos.y = from->y;
+			layer = startLayer;
 		}
 		else if (i == straightCount - 1 && !goNearest)
 		{
 			pos.x = to->x;
 			pos.y = to->y;
+			layer = endLayer;
 		}
 		else
 		{
 			pos.x = straight[i * 3 + 0];
 			pos.y = straight[i * 3 + 2];	// Detour z = world y
 		}
-		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-		path->appendNode(&pos, LAYER_GROUND);
+		appendNavNode(path, pos, layer);
 	}
 	if (!cutShort)
 	{
