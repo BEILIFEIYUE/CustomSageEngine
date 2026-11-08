@@ -40,8 +40,8 @@ public:
 	static Int kindOf(const Object *obj);
 	/// (RA3 survey) links a path's nodes as its optimized path (what the units follow) and marks it optimized
 	static void linkOptimized(Path *path);
-	/// (Red Alert 3, bridges item 7) the mesh serves a unit or a goal on this pathfind layer: the ground; with
-	/// GGC_RA3_BRIDGE_NAVLAYER_ON=1 also a Red Alert 3 bridge's layer (its deck tiles)
+	/// (Red Alert 3, bridges item 7) the mesh serves a unit or a goal on this pathfind layer: the ground, and in rules 4 a
+	/// Red Alert 3 bridge's layer (its deck tiles; GGC_RA3_BRIDGE_NAVLAYER_OFF / _ON=1: the ground only / also rules 2-3)
 	static Bool layerServed(Int layer);
 
 	/// what became of the path queries (GGC_NAVMESH_STATS)
@@ -129,7 +129,7 @@ private:
 	/// pathfinder grid as it is now; returns its polygon count (0: empty tile).
 	/// (Red Alert 3, bridges item 7) layer 0: the ground; else a Red Alert 3 bridge's pathfind layer (its deck's tile)
 	Int buildTile(Int tx, Int ty, Int sizeClass, Int layer = 0);
-	/// (bridges item 7, GGC_RA3_BRIDGE_NAVLAYER_ON=1) the deck tiles of the Red Alert 3 bridges at this tile (none: 0)
+	/// (bridges item 7; GGC_RA3_BRIDGE_NAVLAYER_OFF=1: none) the deck tiles of the Red Alert 3 bridges at this tile
 	Int buildBridgeTiles(Int tx, Int ty, Int sizeClass);
 
 	void printStats() const;

@@ -129,6 +129,11 @@
 
 ## 2026-11-06
 
+### 红警 3 桥 · 第 7 项（第二步）：导航网格的桥层默认打开，提交 3 的退路和桥路线不再用
+- **改动**（`~/p2tools/b7/b7c2_edit.py`，`NavMeshSystem.cpp/.h`）：第一步的桥层在**规则 4**（新物理开着）默认打开；规则 2 / 3 照旧（用户 11-02 的冻结），除非明确给 `GGC_RA3_BRIDGE_NAVLAYER_ON=1`；`GGC_RA3_BRIDGE_NAVLAYER_OFF=1` 规则 4 也照旧（没有桥面 tile，直线过桥交给旧寻路，两岸走桥路线）。多留的 256 个 tile 只在有红警 3 桥的图上（没有桥的图和以前一模一样）。协调员按用户"继续跑"的意思把它排在 L 之前（L 在等 test16-4），用户早上可以否掉。
+- **验收**（设计稿提交 7：5 张桥图的 `pf_survey`）：规则 4，同一份代码开 / 关（`l4b9r4` / `l4b9r4o`）：feasel5 最慢一帧 28.2 → 21.1 ms（寻路最慢 14.9 → 12.5）；feasel3 卡住 2 → 1、最慢 23.3 → 19.8，陆地"最近点" 123 → 12、"走到头" 270 → 0；stewart1"最近点" 8 → 0；ssmith2 卡住 3 → 3（卡住秒数 32 → 49，远 1 → 3）、"最近点" 1434 → 448、"走到头" 1209 → 0；feasel2（没有红警 3 的桥）计数一样。桥的场景判定开关一样。
+- **核对**：完整周期 `l4b9` 对 `l4v8`：503 个跑法一个不差（g2 / g3、将军 5 个录像、红警 3 录像都一样：规则 2 / 3 不变）；F6 12 / F3 49 / f459 63 一样；r4all 判定不变，CRC 只有规则 4 的两张桥图的场景（`aitransport` feasel3、`orig_test9_2` feasel5），r4g2 一样。强检查（`GGC_RA3_BRIDGE_NAVLAYER_OFF=1`）：r4all 256 行 CRC 和 `l4v8` 一样，F6 / F3 / f459 一样；规则 4 关时桥那一组和第一步的关一样（13 个 CRC 同），规则 3 的桥那一组和以前一样。（第一版默认在规则 2 / 3 也打开，协调员按用户 11-02 的冻结改成只在规则 4；那一版的周期 `l4b8` 作废。）
+
 ### 规则 4 · 车压车照原版：接触时 IMMOBILE、CrushKillDelay 之后才死（第二十三轮 C 23.6.5，7A34E0 的车辆式分支）
 - **原版**（sh23.c 7A34E0 E1，汇编 E2）：SquishCollide 的 onCollide 里，碾压者是 VEHICLE、而受害者有 UseVehicleStyleCrush 或也是 VEHICLE 时走"车辆式"：接触（方向检查通过）那一刻受害者置状态 51 **IMMOBILE**，模块按 **CrushKillDelay** 之后醒来再杀（BaseVehicle 1.5 s）；碾压者有状态 70 NO_SQUISHCOLLIDE_DELAY 时 1 帧后就杀。c23f 的"碰到就压"当时把车压车留在了将军的"过了压点才死"。
 - **我们**（`~/p2tools/vc/vehcrush_edit.py`，`LogicPhysics.h/.cpp`，`PhysicsUpdate.h/.cpp`）：规则 4（物理的推挤部分）下 VEHICLE 压 VEHICLE：接触且方向检查通过时受害者的物理 `ra3StartVehicleCrush`：IMMOBILE（引擎的和红警 3 的状态），记下碾压者，`vehicleCrushKillDelay` 帧后（碾压者有 NO_SQUISHCOLLIDE_DELAY：1；否则 1.5 s = 23 个逻辑帧，**替身**：BaseVehicle 的值，各模板的 CrushKillDelay 没导入）物理更新里以碾压者为来源、CRUSHED 死；碾压声在接触时。存档：物理模块红警 3 的版本 4 存这两项。`GGC_RA3_VEHICLE_CRUSH_OLD=1` 照旧（过了压点才死）。

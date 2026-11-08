@@ -62,13 +62,18 @@ namespace
 	// commit 7): each Red Alert 3 bridge's pathfind layer has its own tiles (Detour's tile layer = the pathfind layer),
 	// built from the layer's CLEAR cells as the ground's from its, at Detour height 10 x the layer (the ground's at 1: a
 	// query's extents, 4, see one layer); off-mesh links both ways join each connect cell of the layer (the grid's way
-	// on and off, PathfindLayer) to the ground cell under it; a path's points carry their layers. Default off (commit 1):
-	// GGC_RA3_BRIDGE_NAVLAYER_ON=1; then commit 3's fallback (the grid for a line over a bridge) and the bridge route
-	// (findPathOverRA3Bridge) are not used
+	// on and off, PathfindLayer) to the ground cell under it; a path's points carry their layers; commit 3's fallback (the
+	// grid for a line over a bridge) and the bridge route (findPathOverRA3Bridge) are not used. On by default in rules 4
+	// (commit 2: the new physics on; the 5 bridge maps' pf_survey); rules 2 / 3 keep the old way (the user's freeze of
+	// 11-02) unless GGC_RA3_BRIDGE_NAVLAYER_ON=1; GGC_RA3_BRIDGE_NAVLAYER_OFF=1: the old way in rules 4 too (no bridge
+	// layers in the mesh, the fallback and the route)
 	Bool navLayerOn()
 	{
 		const Bool on = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON")[0] == '1';
-		return on;
+		if (on)
+			return TRUE;
+		const Bool off = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_OFF")[0] == '1';
+		return !off && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS);
 	}
 	const float NAVMESH_LAYER_STEP = 10.0f;
 	// a layer's polygons' Detour height (y); 0 or the ground: the ground's
@@ -167,7 +172,7 @@ namespace
 	}
 }
 
-// (bridges item 7) the ground, or with GGC_RA3_BRIDGE_NAVLAYER_ON=1 a Red Alert 3 bridge's layer
+// (bridges item 7) the ground, or a Red Alert 3 bridge's layer (GGC_RA3_BRIDGE_NAVLAYER_OFF=1: the ground only)
 Bool NavMeshSystem::layerServed(Int layer)
 {
 	return layer == LAYER_GROUND || ra3BridgeLayer(layer) != 0;
@@ -547,7 +552,7 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass, Int layer)
 }
 
 //-------------------------------------------------------------------------------------------------
-// (bridges item 7, GGC_RA3_BRIDGE_NAVLAYER_ON=1) the deck tiles of the Red Alert 3 bridges whose bounds (and 3 cells) meet
+// (bridges item 7; GGC_RA3_BRIDGE_NAVLAYER_OFF=1: none) the deck tiles of the Red Alert 3 bridges whose bounds (and 3 cells) meet
 // this tile, each layer once; their polygon count
 //-------------------------------------------------------------------------------------------------
 Int NavMeshSystem::buildBridgeTiles(Int tx, Int ty, Int sizeClass)
@@ -609,7 +614,8 @@ void NavMeshSystem::buildIfNeeded()
 		params.orig[2] = 0.0f;
 		params.tileWidth = tileWorld;
 		params.tileHeight = tileWorld;
-		params.maxTiles = tilesX * tilesY + (navLayerOn() ? 256 : 0);	// (bridges item 7: the deck tiles)
+		// (bridges item 7: the deck tiles, on a map with a Red Alert 3 bridge)
+		params.maxTiles = tilesX * tilesY + (navLayerOn() && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge() ? 256 : 0);
 		params.maxPolys = 4096;		// per tile
 
 		for (Int c = 0; c < SIZE_CLASSES; ++c)
@@ -782,7 +788,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// the grid, as after every miss; they already do when the unit or the goal is on a bridge's layer).
 	// GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1: not (the navmesh's path, over the water or round)
 	const Bool s_bridgeFallbackOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF")[0] == '1';
-	// (bridges item 7) GGC_RA3_BRIDGE_NAVLAYER_ON=1: the mesh has the bridges' layers: no fallback, no bridge route
+	// (bridges item 7) the mesh has the bridges' layers: no fallback, no bridge route (GGC_RA3_BRIDGE_NAVLAYER_OFF=1: both)
 	const Bool layered = navLayerOn() && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge();
 	if (!layered && !s_bridgeFallbackOff && TheTerrainLogic != nullptr && TheTerrainLogic->lineCrossesRA3Bridge(from, to))
 		return nullptr;
