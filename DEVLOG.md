@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · F11 补 2：矿车的根 7 结束时复位到 2000（999997），不是到 0（第二十三轮 C 23.8.1）
+- **原版**：模式 9 / 10 的根 7 AIFollowExitProductionPathState 成功、失败都到 **999997 = RESET_MACHINE**，机器复位到默认的 2000（LocateNode）。我们的 7 用的是模式 7 的行，结束到 0；矿车出厂那一步（1a05320ab）靠留着的"强制想干活"在同一帧把它从 0 送进 2000，结果一样，但 0 被走了一下，没有"想干活"的矿车会停在 0。
+- **修改**（`~/p2tools/land/apply/minerreset_edit.py`，`RA3FsmTable.cpp`）：`buildOreMinerRoot` 给矿车的 7 那一行把成功、失败改成 `SageFsm::RESET_MACHINE`（`SageResetState`：复位到默认状态 2000）。`GGC_RA3_MINER_RESET_OLD=1` 照旧。
+- **顺带（只是注释）**：F4 的状态 153、F9 的状态 21 按编号取名的两处注释写上"已对过 SDK 的 ObjectStatus.xsd 顺序（0–206 一致）"（核对见 TRIAGE；207 起两份 XSD 差一个 TAKEOFF_IN_PROGRESS，记进 DEFERRED.md）。
+- **核对**：完整周期 `l4m7` 对 `l4b9`：将军录像、红警 3 的 m2 / m3 / m3b、各场景组一个不差，只有 m3f / m3fo / m3fx3 的 CRC 变（电脑录像：矿车的状态路径不再经过 0）；F6 / F3 一样；f459 判定一样，报告行只差日本矿车的炮塔角（在 0 里那一帧将军的闲状态转了它的炮塔）；r4all 判定不变，CRC 变的是有矿车的场景（ai2、aiemergency、aipowers、aitransport、aiwalls、game_japan、mining、orig_test9_1、pf_survey*、tech，r4g2 还有 orig_test8）。强检查（`GGC_RA3_MINER_RESET_OLD=1`）：r4all 256 行 CRC 和 `l4b9` 一样，F6 / F3 / f459 一样。
+
 ### 红警 3 桥 · 第 7 项（第二步）：导航网格的桥层默认打开，提交 3 的退路和桥路线不再用
 - **改动**（`~/p2tools/b7/b7c2_edit.py`，`NavMeshSystem.cpp/.h`）：第一步的桥层在**规则 4**（新物理开着）默认打开；规则 2 / 3 照旧（用户 11-02 的冻结），除非明确给 `GGC_RA3_BRIDGE_NAVLAYER_ON=1`；`GGC_RA3_BRIDGE_NAVLAYER_OFF=1` 规则 4 也照旧（没有桥面 tile，直线过桥交给旧寻路，两岸走桥路线）。多留的 256 个 tile 只在有红警 3 桥的图上（没有桥的图和以前一模一样）。协调员按用户"继续跑"的意思把它排在 L 之前（L 在等 test16-4），用户早上可以否掉。
 - **验收**（设计稿提交 7：5 张桥图的 `pf_survey`）：规则 4，同一份代码开 / 关（`l4b9r4` / `l4b9r4o`）：feasel5 最慢一帧 28.2 → 21.1 ms（寻路最慢 14.9 → 12.5）；feasel3 卡住 2 → 1、最慢 23.3 → 19.8，陆地"最近点" 123 → 12、"走到头" 270 → 0；stewart1"最近点" 8 → 0；ssmith2 卡住 3 → 3（卡住秒数 32 → 49，远 1 → 3）、"最近点" 1434 → 448、"走到头" 1209 → 0；feasel2（没有红警 3 的桥）计数一样。桥的场景判定开关一样。

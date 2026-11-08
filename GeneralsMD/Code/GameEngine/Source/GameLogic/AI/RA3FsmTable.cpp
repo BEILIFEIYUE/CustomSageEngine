@@ -3629,7 +3629,8 @@ const SageFsm::MachineDef FOLLOW_WAYPOINT_PATH_EXACT_MACHINE =
 // Stand-ins: (1) the victim: the original's AI target record (AI+1156; its own upkeep 837E90 only writes the record,
 // IDA round 23 B 23.4.3, E1; Alt_or892 reads it, else the weapon set's first other target) finds it; ours Generals'
 // look round (lookRound: getNextMoodTarget) when 80DCB0 is asked; (2) status 153 by its index (8019C0 /
-// 801A40, E1): its name in our list is SPECIALABILITY_ACTIVE (the list's, not checked; IDA round 21 A item 6: no reader
+// 801A40, E1): its name in our list is SPECIALABILITY_ACTIVE (the list's; 2026-11-08: the list is the SDK's
+// ObjectStatus.xsd order for 0..206, 153 included; IDA round 21 A item 6: no reader
 // on the firing path); (3) 59: nothing in our engine asks for it (no Generals AIStateType; the original's sender not
 // known): its row is there, unreached. Round 23 B 23.4.4 (E1): 80DCB0's Gate_or3 == 3 is "7AE610 != NOT_POSSIBLE" (no
 // range test; GGC_RA3_ATTACKMOVE_INRANGE_OLD=1: in range only, as prepared before), 80DAD0 also has 7FDA30 (the
@@ -4055,7 +4056,8 @@ const SageFsm::StateDef GUARD_ROWS[] =
 // (isPassengerAllowedToFire) and the whole 81C350 (IDA round 23 B 23.3.2: F3's attackInRange, then the line of sight
 // as the machine's +125 is 1, and 7FDA80 with the argument; GGC_RA3_GARRISON_LOS_OLD=1: attackInRange only); (3) the firing: the original's weapon set (outside the machines) at
 // the AI's target; ours 77's update runs F3's weaponSetFire at the child's victim while it is in 10; (4) status 21 by
-// its index (802AD0 / 802B20): our list's name for 21 is SOLD (the SDK list's, not checked; GGC_RA3_GARRISON_STATUS_OFF=1
+// its index (802AD0 / 802B20): our list's name for 21 is SOLD (the SDK list's; 2026-11-08: ObjectStatus.xsd's order for
+// 0..206, 21 included; GGC_RA3_GARRISON_STATUS_OFF=1
 // leaves it alone). Gaps: 802B70's container's primary module call (vt+8 -> vt+112 with the unit: not known). Mode 3
 // takes these rows too (its own 77 UnitAIHordeGarrisonedState has no child: not ours). Not here, as nothing in our
 // engine reaches them: 68 UnitAIPrepareForBoardingState (7F7090: the amphibious transport's beach pick-up, 2000 / 2002 /
@@ -5545,8 +5547,19 @@ void buildOreMinerRoot()
 	if ( loop )
 		for ( const SageFsm::StateDef &row : ORE_MINER_ROWS )
 			s_oreMinerRows[n++] = row;
+	// (F11 follow-up 2, IDA round 23 C 23.8.1, E1) the miners' 7 (AIFollowExitProductionPathState) ends in 999997, the
+	// machine's reset to its default 2000, not in 0 (as mode 7's). GGC_RA3_MINER_RESET_OLD=1: 0, as before
+	const Bool resetOld = GGC_LOGIC_ENV("GGC_RA3_MINER_RESET_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_RESET_OLD")[0] == '1';
 	for ( UnsignedShort i = 0; i < MINER_ROOT.count; ++i )
-		s_oreMinerRows[n++] = loop && MINER_ROOT.rows[i].id == DELIVER_ORE_ROW.id ? DELIVER_ORE_ROW : MINER_ROOT.rows[i];
+	{
+		s_oreMinerRows[n] = loop && MINER_ROOT.rows[i].id == DELIVER_ORE_ROW.id ? DELIVER_ORE_ROW : MINER_ROOT.rows[i];
+		if ( loop && !resetOld && s_oreMinerRows[n].id == ra3Of( AI_FOLLOW_EXITPRODUCTION_PATH ) )
+		{
+			s_oreMinerRows[n].onSuccess = SageFsm::RESET_MACHINE;
+			s_oreMinerRows[n].onFailure = SageFsm::RESET_MACHINE;
+		}
+		++n;
+	}
 	s_oreMinerRoot.count = n;
 }
 
