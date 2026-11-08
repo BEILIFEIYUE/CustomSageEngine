@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/ThingTemplate.h"	// (the SquishCollide data)
 
 #include "GameLogic/LogicPhysics.h"
 
@@ -102,13 +103,32 @@ Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Rea
 }
 
 //-------------------------------------------------------------------------------------------------
+// (2026-11-08) GGC_RA3_SQUISH_DATA_OLD=1: the SquishCollide data not used (the stand-ins: 1.5 s, VEHICLE victims only for
+// the vehicle-style crush, the direction check for all)
+static Bool squishDataOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SQUISH_DATA_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_SQUISH_DATA_OLD")[0] == '1';
+	return old;
+}
+
+//-------------------------------------------------------------------------------------------------
+// (7A34E0's branch: the victim a VEHICLE or its SquishCollide's UseVehicleStyleCrush) a victim for the vehicle-style crush;
+// one by the flag only with physics (ours keeps the kill's timer there: PhysicsBehavior::ra3StartVehicleCrush)
+static Bool vehicleStyleVictim(const Object *victim)
+{
+	if (victim->isKindOf(KINDOF_VEHICLE))
+		return TRUE;
+	return !squishDataOld() && victim->getTemplate()->getRA3VehicleStyleCrush() && victim->getPhysics() != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool crushesOnContact(const Object *crusher, const Object *victim)
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD")[0] == '1';
 	if (old || crusher == nullptr || victim == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher))
 		return FALSE;
 	// (the original's vehicle-style crush, 7A34E0: not done; these keep the passed-point test)
-	return !(crusher->isKindOf(KINDOF_VEHICLE) && victim->isKindOf(KINDOF_VEHICLE));
+	return !(crusher->isKindOf(KINDOF_VEHICLE) && vehicleStyleVictim(victim));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -119,7 +139,7 @@ Bool vehicleStyleCrush(const Object *crusher, const Object *victim)
 		return FALSE;
 	// (crushesOnContact's own switch too: GGC_RA3_CRUSH_CONTACT_OLD=1 is the whole crush as before)
 	const Bool contactOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD")[0] == '1';
-	return !contactOld && crusher->isKindOf(KINDOF_VEHICLE) && victim->isKindOf(KINDOF_VEHICLE);
+	return !contactOld && crusher->isKindOf(KINDOF_VEHICLE) && vehicleStyleVictim(victim);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -127,13 +147,19 @@ UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim)
 {
 	if (crusher != nullptr && RA3WeaponStatuses::isOn(crusher, "NO_SQUISHCOLLIDE_DELAY"))
 		return 1;
-	const UnsignedInt frames = (UnsignedInt)ceilf(1.5f * (Real)LOGICFRAMES_PER_SECOND);	// (BaseVehicle's CrushKillDelay)
+	// (2026-11-08) the victim's CrushKillDelay (its SquishCollide's); none: BaseVehicle's 1.5 s, the stand-in
+	const Int ms = victim != nullptr && !squishDataOld() ? victim->getTemplate()->getRA3CrushKillDelayMs() : -1;
+	const UnsignedInt frames = ms >= 0 ? (UnsignedInt)ceilf((Real)ms * LOGICFRAMES_PER_MSEC_REAL)
+		: (UnsignedInt)ceilf(1.5f * (Real)LOGICFRAMES_PER_SECOND);
 	return frames > 0 ? frames : 1;
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards)
 {
+	// (2026-11-08) the victim's SquishCollide without UseDirectionCheck (the parked cars, the crushable obstacles): any way
+	if (!squishDataOld() && !victim->getTemplate()->getRA3CrushDirectionCheck())
+		return TRUE;
 	Coord3D dir = *crusher->getUnitDirectionVector2D();
 	if (backwards)
 	{

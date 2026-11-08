@@ -278,6 +278,9 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "CrusherLevel",					INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crusherLevel ) },
 	{ "CrushableLevel",				INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crushableLevel ) },
 	{ "RA3ExtraCrushLevels",	ThingTemplate::parseRA3ExtraCrush,	nullptr, 0 },
+	{ "RA3CrushKillDelay",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3CrushKillDelayMs ) },
+	{ "RA3CrushDirectionCheck",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushDirectionCheck ) },
+	{ "RA3VehicleStyleCrush",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3VehicleStyleCrush ) },
 	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
 	{ "RA3QueueType",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3QueueType ) },
 	{ "RA3ButtonImage",				INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3ButtonImage ) },
@@ -1104,6 +1107,9 @@ ThingTemplate::ThingTemplate() :
 	m_ra3HealthBoxHeight = 0.0f;
 	m_ra3SubGroupPriority = 500;
 	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
+	m_ra3CrushKillDelayMs = -1;	// (no SquishCollide)
+	m_ra3CrushDirectionCheck = TRUE;
+	m_ra3VehicleStyleCrush = FALSE;
 	m_ra3KindOfExtra = 0;
 	m_crusherLevel = 0;			//Unspecified, this object is unable to crush anything!
 	m_crushableLevel = 255; //Unspecified, this object is unable to be crushed by anything!

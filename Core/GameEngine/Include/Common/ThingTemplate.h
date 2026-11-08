@@ -634,6 +634,12 @@ public:
 	};
 	const std::vector<RA3ExtraCrush> &getRA3ExtraCrush() const { return m_ra3ExtraCrush; }
 	static void parseRA3ExtraCrush( INI* ini, void *instance, void *store, const void* userData );
+	/// OpenCNC (Red Alert 3): its SquishCollide's data (Modules/SquishCollide.xsd): CrushKillDelay in ms (-1: no
+	/// SquishCollide), UseDirectionCheck, UseVehicleStyleCrush ("RA3CrushKillDelay", "RA3CrushDirectionCheck",
+	/// "RA3VehicleStyleCrush", from the importer)
+	Int getRA3CrushKillDelayMs() const { return m_ra3CrushKillDelayMs; }
+	Bool getRA3CrushDirectionCheck() const { return m_ra3CrushDirectionCheck; }
+	Bool getRA3VehicleStyleCrush() const { return m_ra3VehicleStyleCrush; }
 	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
 	/// (dieOwner, damagedOwner, productionStarted...; a type may have several). "RA3Eva = <type> <EvaEvent>"
 	const std::vector<std::pair<AsciiString, AsciiString> > &getRA3Eva() const { return m_ra3Eva; }
@@ -843,6 +849,9 @@ private:
 	UnsignedByte	m_crusherLevel;							///< crusher > crushable level to actually crush
 	UnsignedByte	m_crushableLevel;						///< Specifies the level of crushability (must be hit by a crusher greater than this to crush me).
 	std::vector<RA3ExtraCrush> m_ra3ExtraCrush;	///< OpenCNC (Red Alert 3): getRA3ExtraCrush
+	Int m_ra3CrushKillDelayMs;		///< OpenCNC (Red Alert 3): getRA3CrushKillDelayMs
+	Bool m_ra3CrushDirectionCheck;	///< OpenCNC (Red Alert 3): getRA3CrushDirectionCheck
+	Bool m_ra3VehicleStyleCrush;	///< OpenCNC (Red Alert 3): getRA3VehicleStyleCrush
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
 	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType
 	AsciiString m_ra3ButtonImage;	///< OpenCNC (Red Alert 3): getRA3ButtonImage

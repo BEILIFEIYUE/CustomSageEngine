@@ -117,29 +117,33 @@ Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Rea
 
 /// (rules 4; IDA round 23 reader C, 23.6.5: SquishCollide's onCollide 7A34E0, CrushDie's onDie 7520C0 -> 6E99D0, E1 + E2)
 /// Red Alert 3 crushes on contact: the first collision with a victim it may crush whose centre is not behind the crusher
-/// (UseDirectionCheck, its default true; the data sets it false only for the parked cars and crushable obstacles, not
-/// imported: crushDirectionPasses for all) kills the victim at once; there is no "passed the crush point". Which end:
+/// (UseDirectionCheck, its default true; the data sets it false only for the parked cars and crushable obstacles:
+/// imported 2026-11-08, crushDirectionPasses) kills the victim at once; there is no "passed the crush point". Which end:
 /// CrushDie, the nearest of its middle, front and back to where the crusher is at that moment (no half step back). With
 /// the physics' push part (the collision responses: physicsPart(PHYS_PUSH)); not a vehicle crushing a vehicle (the
-/// original's vehicle-style crush: IMMOBILE at contact, the kill after CrushKillDelay, 1.5 s for BaseVehicle: not done,
-/// those keep the passed-point test). GGC_RA3_CRUSH_CONTACT_OLD=1: Generals' passed-point test and CrushDie's half step
+/// original's vehicle-style crush, vehicleStyleCrush; with the data (2026-11-08) also a victim with physics whose
+/// SquishCollide has UseVehicleStyleCrush). GGC_RA3_CRUSH_CONTACT_OLD=1: Generals' passed-point test and CrushDie's half step
 Bool crushesOnContact(const Object *crusher, const Object *victim);
 
 /// (rules 4, the vehicle-style crush; 23.6.5: 7A34E0's branch when the victim's SquishCollide has UseVehicleStyleCrush or
 /// the victim is a VEHICLE, and the crusher is a VEHICLE; sh23.c E1, asm E2) at the contact (the direction check passing)
 /// the victim gets IMMOBILE (status 51) and is killed after its CrushKillDelay (Wake_addFrame); with the crusher's
-/// NO_SQUISHCOLLIDE_DELAY (status 70) after 1 frame. Ours: a VEHICLE on a VEHICLE (UseVehicleStyleCrush, the parked cars'
-/// and crushable obstacles', is not imported), with the physics' push part; GGC_RA3_VEHICLE_CRUSH_OLD=1: none (the
-/// passed-point test, as before)
+/// NO_SQUISHCOLLIDE_DELAY (status 70) after 1 frame. Ours: a VEHICLE crusher, with the physics' push part, on a VEHICLE or
+/// (2026-11-08, the data imported: ThingTemplate::getRA3VehicleStyleCrush) a victim whose SquishCollide has
+/// UseVehicleStyleCrush and that has physics (the kill's timer is its physics': ra3StartVehicleCrush; the original's is
+/// in the SquishCollide. The parked cars and crushable obstacles have none: those as before, at once: DEFERRED);
+/// GGC_RA3_VEHICLE_CRUSH_OLD=1: none (the passed-point test, as before); GGC_RA3_SQUISH_DATA_OLD=1: VEHICLE victims only
 Bool vehicleStyleCrush(const Object *crusher, const Object *victim);
 /// (vehicle-style crush) the frames to the kill: the crusher's NO_SQUISHCOLLIDE_DELAY: 1; else the victim's CrushKillDelay
-/// (stand-in: BaseVehicle's 1.5 s for every vehicle, the per-template value not imported), at least 1
+/// (its SquishCollide's, imported 2026-11-08: ThingTemplate::getRA3CrushKillDelayMs; one without SquishCollide, or
+/// GGC_RA3_SQUISH_DATA_OLD=1: BaseVehicle's 1.5 s, the stand-in before), rounded up (Scale_orCeil), at least 1
 UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim);
 
 /// (23.6.5, 7A3651-7A371A, E2) the direction check: the victim's centre is not behind the crusher along its facing
 /// (reversed when it moves backwards: Loc+64 & 0x80; ours: backwards = its forward speed < 0) from where it is, or from its
 /// second position (6FD200, its drawn position, not exported; ours: where it was before this frame's move, its position
-/// less its velocity: E0)
+/// less its velocity: E0). A victim whose SquishCollide has UseDirectionCheck false (the parked cars, the crushable
+/// obstacles; imported 2026-11-08): always (7A34E0: +16 zero skips the check); GGC_RA3_SQUISH_DATA_OLD=1: checked for all
 Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards);
 
 /// (the new pathfinding, PATH_STEERING) a unit the steering drives avoids other units through ORCA only, so the push

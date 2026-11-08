@@ -4441,6 +4441,11 @@ std::string Importer::object(const Asset &go)
 			// may crush (crushable level 0); the others by the levels
 			if (crushableLevel == 0)
 				behaviors += "  Behavior = SquishCollide ModuleTag_RA3Squish\n  End\n";
+			// (rules 4's crush, 2026-11-08) its data (Modules/SquishCollide.xsd): the kill's delay, the direction check, the
+			// vehicle-style crush (LogicPhysics::vehicleStyleCrush / vehicleCrushKillDelay / crushDirectionPasses)
+			s += "  RA3CrushKillDelay = " + std::to_string((int)roundf(m.getFloat("CrushKillDelay", 0.5f) * 1000)) + "\n";
+			s += std::string("  RA3CrushDirectionCheck = ") + (m.getBool("UseDirectionCheck", true) ? "Yes" : "No") + "\n";
+			s += std::string("  RA3VehicleStyleCrush = ") + (m.getBool("UseVehicleStyleCrush", false) ? "Yes" : "No") + "\n";
 		}
 		else if (m.isType("AutoHealBehavior"))
 		{

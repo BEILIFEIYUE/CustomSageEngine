@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 规则 4 · 碾压：读进红警 3 每个模板 SquishCollide 的数据（CrushKillDelay / UseDirectionCheck / UseVehicleStyleCrush）
+- **原版**（第二十三轮 C 23.6.5，sh23.c 7A34E0，E1）：SquishCollide 的 onCollide 用自己的模块数据：+16 UseDirectionCheck 为假时不做方向检查（直接到 LABEL_34）；"车压车"的条件是 **碾压者是 VEHICLE，且（受害者是 VEHICLE 或 +17 UseVehicleStyleCrush）**；杀的延时是 +12 CrushKillDelay（Scale_orCeil 取整到帧，XSD 缺省 0.5 s；碾压者有 70 NO_SQUISHCOLLIDE_DELAY 时 1 帧）。
+- **数据**（SDK SageXml）：只有 BaseVehicle 写了 CrushKillDelay 1.5 s（所有车辆都继承它，和我们先前的替代值一样）；BaseParkedCar、BaseCrushableObstacle 写了 UseDirectionCheck=false、UseVehicleStyleCrush=true；BaseWallPiece 写了 AllowAllyCrush=true；步兵、平民、建筑用缺省。
+- **修改**（`~/p2tools/sq/sqdata_edit.py`）：导入器在 SquishCollide 那一支给对象写 `RA3CrushKillDelay`（毫秒）、`RA3CrushDirectionCheck`、`RA3VehicleStyleCrush`，ThingTemplate 读进来（没有 SquishCollide：-1 / 是 / 否）。LogicPhysics：`vehicleCrushKillDelay` 用受害者自己的 CrushKillDelay（没有时还是 1.5 s）；`crushDirectionPasses` 对 UseDirectionCheck 为假的受害者直接通过；"车压车"的受害者加上 UseVehicleStyleCrush 的、**有物理的**对象（我们的杀的计时在受害者的物理上，`ra3StartVehicleCrush`）。`crushesOnContact` 跟着同一个判断。`GGC_RA3_SQUISH_DATA_OLD=1` 照旧。
+- **没做**（记进 DEFERRED.md）：停着的车、可压的障碍物没有物理模块，原版的计时在它们的 SquishCollide 里（Wake_addFrame），我们这里它们照旧在接触时就死（早 0.5 s）；AllowAllyCrush（墙）没用。
+- **核对**：完整周期 `l4sq` 对 `l4m7`：将军录像（test1 / 6v6 / 6v6m2 / test1x / 6v6x）、红警 3 的 m2 / m3 / m3b / m3f 各变体、g2 / g3 / a / b / t11 / pl 各组一个不差；CRC 变的只有 p、o、olda、oldp、oldo 的 `steer_open`，olda / oldo 的 `steer_column`，oldt11 的 `steer_choke_gco` / `steer_open_gco`（50 辆守护者坦克穿过 feasel1 东边的街，那里的 CC_Auto / HV_Auto / YU_STREETLIGHT01 是可压的障碍物，UseDirectionCheck=false：现在从哪边碰到都压），判定没变；F6 / F3 / f459 一样；r4all 判定不变，CRC 变的是 `battle5k`（r4、r4g2）和 `orig_test9_1`（r4）。强核对（`GGC_RA3_SQUISH_DATA_OLD=1`）：r4all `l4sqh` = `l4m7x` 128 + 128，F6 12 / F3 49 / f459 63 = `l4m7`，上面 9 个 CRC 变了的场景也都回到 `l4m7`。导入的值（`GGC_RA3_INI_DUMP`）：锤子坦克 1500 / 是 / 否，步兵 500 / 是 / 否。
+
 ### 红警 3 桥 · `bridge_cross` 里动员兵的目标挪出桥的四边形（我们自己的腿；第 70 / 71 行）
 - **原因**（11-08 追查，TRIAGE "br_cross 70 / 71 traced"）：动员兵的目标 (2000, 3700) 在 2 号桥的四边形里，离它远端的边还有 12（四边形比远端门楼还长约 100，当初的腿把门楼当成了桥头），寻路把目标挪到旁边的地面格：规则 4 离 31.6、规则 3 离 35.4，第 70 行（< 30）从桥的提交 4 起在规则 3 就一直失败；规则 4 的单位停在端带里，层还是桥（第 71 行）。
 - **改动**（`~/p2tools/land/apply/brcross_goal_edit.py`，只改场景）：目标挪到 (1991.7, 3768.7)：四边形远端外 45、桥轴左边 40（离锤子的目标 42）；这条腿和检查时间本来就是我们定的（场景头写着），原因写在场景里。
