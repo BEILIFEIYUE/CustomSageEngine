@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 规则 4 · 守卫拴绳补全（第二十四轮 B 24.3）：836700 的武器测试、Id_Leaf / ATTACHED，GUARD 上 fix 1 和炮塔环顾退下；站姿根不在创建时进
+- **原版**（gd24 E1）：16 的子机 8370C0 里，10（攻击）先测 7FDB60（**自己**离守卫点 > 视野 6FCA80，且不是 `Id_Leaf`、没有 102 ATTACHED）→ 1，再测 836700 → 8。836700 要全部满足：(帧 + id) % 15 ≠ 0、不是 `Id_Leaf`（AGGRESSIVE 站姿 + 196 REPAIR_ALLIES_WHEN_IDLE）、没有 ATTACHED、**当前武器的模板字节 +304 为真（没有武器不拦）**、不在等路径、有路径、路径的**原始节点**有一个离守卫点 > 视野。守护者的武器 +304 为假，所以原版守护者只受 7FDB60 拴：自己出了 200 才回（test9.1 的"出去约 210"）。7FDBF0（0 / 1 → 10）只认 AI 已存的目标，不自己扫描。
+- **修改**（`~/p2tools/r24/leash/leash_edit.py`）：武器模板读 `RA3CapableOfFollowingWaypoints`（导入器从武器的 CapableOfFollowingWaypoints 写；**替身**：+304 的名字没钉，按 XSD 次序最可能是它，缺省假）；`guardNotLeashed` = Id_Leaf 或 ATTACHED；`guardTooFar`（7FDB60）加它；`guardPathLeaves`（836700）加它、加武器测试、改走原始节点（`getNext`）；`guardVictim` 在 1（回守卫点途中）只认 `getCurrentVictim()`、不再 lookRound（规格第 4 条的退路：0 里仍是替身 1 的扫描）；`ra3StanceRootNative` 把 GUARD 也算进去，fix 1 的不追规则和炮塔的空闲环顾在 GUARD 上也退下（16 自己的 10 来管）。`GGC_RA3_GUARD_LEASH_WEAPON_OLD=1` 照旧。
+- **顺带查出的错**（`create_edit.py`）：站姿根（16 / 93 …）是在 `AIUpdateInterface::onObjectCreated` 的第一次 `initDefaultState` 里就进的（Idle 的 7F23C0 条件当场成立），那时创建者（地图、脚本、OCL、场景）还没给对象放位置，16 / 93 的子机把**原点**当守卫点：guard_fsm 的 h1 一进 10 就"离守卫点太远"，开到 (980, 1330) 去。改成创建那一下 `stanceIs` 不成立（`AIUpdateInterface::ra3MachineCreating`），根在对象的第一次更新里进（第 3 帧），守卫点是它站的地方。**替身**：原版创建和放位置的先后不知道（第二十五轮）。`GGC_RA3_STANCE_ROOT_CREATE_OLD=1` 照旧。诊断：`GGC_RA3_GUARD_LOG=<物体 id>` 打印 7FDB60 每次的位置、守卫点、距离（只读）。
+- **结果**：guard_fsm 规则 4 8 / 2（第 32、36 行）→ **10 / 0**；test9 第 38–40 行（g1 出去回来）moved 415.9、位移 0.0（原来 417.4 / 0.7，走的是将军的 guard-retaliate），stances 第 61 / 62 行 405.3 / 0.0（原来 414.8 / 0.7）：现在是 16 自己的 10 → 7FDB60 → 1 在拴；guardian 4 / 2（17、25，和开关开着一样）。
+- **核对**：完整周期 `l4lw` 对 `l4hw`：将军录像、红警 3 的 m2 / m3 / m3b / m3fn 一个不差；g2 / g3 / p / t11 / o / pl 和 old* 大多一个不差，a / b / olda 的 `naval` CRC 变；m3f / m3fo / m3fx3（规则 4 跑录像）CRC 变；F6 / F3 一样；f459 13 个 CRC 变（combat、guard_fsm、stancechange、stances 各变体）；r4all 的 r4 34 个、r4g2 31 个 CRC 变（默认站姿就是 GUARD：电脑对战、技能、空军、潜艇等），**判定一个不变**。强核对（两个开关都开）：r4all `l4lwh` = `l4hwx` 128 + 128，F6 12 / F3 49 / f459 63 = `l4hw`。
+
 ### 规则 4 · aiwalls 第 1、2 步：格子沿分层路线的进度（继承、4 段窗口）和走廊代价（第二十四轮 C (a)）
 - **原版**（hp24 E1：691730、6AEA20；693C20 / 687F80）：NORMAL 搜索的每个格子带自己的路线进度（+16，6.6 定点），从父格继承，只在父格所在段的前后 4 段里投影；截断时的"最好格"按这个进度取（不会跳到路线后面的回程段）；搜索的代价有走廊项：离路线 > 10 个红警格每格 +100，3 格以内且比父格更往前 −5——代替将军"只在路线经过的块里搜"。
 - **修改**（`~/p2tools/r24/hier/s1_edit.py`、`s2_edit.py`）：`PathfindCellInfo` 加进度，`ra3RouteProgress` / `ra3SetCellProgress`（起点用整条路线投影，换层的格拷父格的）；`ra3NoteBest` 用格子自己的进度（离它的段 > 60 不要）；`examineNeighboringCells` 有路线时用 `ra3CorridorCost` 代替将军的 `notZonePassable`（+1000）。只在规则 4 的截断搜索有路线时起作用。`GGC_RA3_HIER24_OLD=1` 照旧。

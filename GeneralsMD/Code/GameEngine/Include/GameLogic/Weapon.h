@@ -496,6 +496,9 @@ public:
 	/// OpenCNC (F3-3, IDA round 22 A 22.1.5): Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4): the attack
 	/// view test of Red Alert 3's attack states (RA3FsmTable.cpp, 69FED0)
 	Bool isRA3AttackNeedsLineOfSight() const { return m_ra3NeedsLineOfSight; }
+	/// OpenCNC (round 24 B 24.3.1): 836700's weapon test reads the template's byte +304 (its name not pinned: a STAND-IN,
+	/// CapableOfFollowingWaypoints, the XSD's neighbour; default false): only such a weapon's chase is leashed by its path
+	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
 	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): 725950 / 713770's fields (the importer's RA3* lines): the height bonus
 	/// (RangeBonusMinHeight +12, RangeBonus +16, RangeBonusPerFoot +20), RestrictedHeightRange (+168),
 	/// UseCenterForRangeCheck (+325), ContactWeapon (+324): Weapon::getRA3Reach, RA3FsmTable.cpp's objectInRange
@@ -700,6 +703,7 @@ private:
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
+	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight
 	Real m_ra3RangeBonus = 0.0f;			///< (f3d) getRA3RangeBonus
 	Real m_ra3RangeBonusPerFoot = 0.0f;		///< (f3d) getRA3RangeBonusPerFoot

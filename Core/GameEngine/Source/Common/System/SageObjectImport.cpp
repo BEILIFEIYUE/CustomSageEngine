@@ -1788,6 +1788,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// order): 69FED0's attack view test (RA3FsmTable.cpp, attackViewBlocker)
 	if (ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT"))
 		s += "  RA3AttackNeedsLineOfSight = Yes\n";
+	// (round 24 B 24.3.1) 836700's weapon test: the template's byte +304 (stand-in: CapableOfFollowingWaypoints)
+	if (ra3Rules && t.getBool("CapableOfFollowingWaypoints"))
+		s += "  RA3CapableOfFollowingWaypoints = Yes\n";
 	// (f3d, IDA round 23 B 23.3.3) 725950 / 713770's fields: the height bonus (RangeBonusMinHeight +12, RangeBonus +16,
 	// RangeBonusPerFoot +20), RestrictedHeightRange (+168), UseCenterForRangeCheck (+325), ContactWeapon (+324): rules 4's
 	// range test (RA3FsmTable.cpp objectInRange, Weapon::getRA3Reach)

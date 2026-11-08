@@ -2792,7 +2792,8 @@ RA3AimFireState::~RA3AimFireState() { }
 /// HOLD_POSITION holds (stances.txt: ho). GGC_RA3_ATTACK_HOLD_OLD=1: it goes after it (as F3-1 / F3-2).
 /// (F8, 2026-11-08: fix 1's stand-in retired for three stances) once the root of the unit's stance is native (93 / 94 /
 /// 95) the stance's rule is that root's (the original's 1 has none: 94 aims and fires where it stands and never moves,
-/// 95 takes no target, 93 chases), so this rule stands aside for that unit; on GUARD it stays (16's leash has F5's gaps;
+/// 95 takes no target, 93 chases), so this rule stands aside for that unit; on GUARD it stayed (16's leash had F5's gaps)
+/// until round 24 B completed 16's leash: now GUARD too (GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: it stays on GUARD;
 /// AIUpdateInterface::ra3StanceRootNative); GGC_RA3_STANCE_ROOTS_OLD=1: it holds for every stance, as before
 static Bool attackMayNotChase( Object *obj, Object *target )
 {
@@ -3893,6 +3894,24 @@ const Int GUARD_WAIT_FRAMES = 15;
 /// what it is: E0). Ours: the vision range
 Real guardRange( const Object *obj ) { return obj->getVisionRange(); }
 
+/// (round 24 B 24.3) GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: 16's leash as F5 left it (no Id_Leaf, ATTACHED or weapon test)
+Bool guardLeashOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GUARD_LEASH_WEAPON_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_LEASH_WEAPON_OLD")[0] == '1';
+	return old;
+}
+
+/// (round 24 B 24.3.1 / 24.3.2, E1) 6FB800 Id_Leaf: the stance AGGRESSIVE (the stance object's +56 == 1) and status 196
+/// REPAIR_ALLIES_WHEN_IDLE; or status 102 ATTACHED (+140 bit 6): not leashed
+Bool guardNotLeashed( const Object *obj )
+{
+	const AIUpdateInterface *ai = obj->getAI();
+	if ( ai != nullptr && ai->ra3StancesApply() && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE
+		&& RA3WeaponStatuses::isOn( obj, "REPAIR_ALLIES_WHEN_IDLE" ) )
+		return true;
+	return RA3WeaponStatuses::isOn( obj, "ATTACHED" );
+}
+
 /// 7FDBF0 (fsurvey.c, E1; 8370C0's / 802BC0's 1 and 0 -> 10): the owner's victim (Alt_or892: ours lookRound, idle) and
 /// a weapon (Any_or892); then true with no stance (6DE200 none) or a stance below 2 (GUARD, AGGRESSIVE: A81360 its index,
 /// in RA3Stance's order), else Gate_or3 (through 6E6AA0) == 3 (ours ATTACKRESULT_POSSIBLE). Ours also not a dead victim
@@ -3901,7 +3920,11 @@ Bool guardVictim( State *state, Int arg )
 {
 	Object *obj = state->getMachineOwner();
 	const AIUpdateInterface *ai = obj->getAI();
-	const Object *victim = lookRound( obj, TRUE );
+	// (round 24 B 24.3.2 / spec 4, E1: 7FDBF0 reads the target record, it does not look round itself) in 1, on the way
+	// back to the guard point, only a victim already stored (no new look round: no turning back at the range's edge for
+	// what is still in view); GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: a look round in 1 too, as before
+	const Object *victim = ( !guardLeashOld() && state->getID() == 1 ) ? ( ai != nullptr ? ai->getCurrentVictim() : nullptr )
+		: lookRound( obj, TRUE );
 	if ( ai == nullptr || victim == nullptr || victim->isEffectivelyDead() || !obj->hasAnyWeapon() )
 		return false;
 	if ( !ai->ra3StancesApply() || ai->getRA3Stance() < AIUpdateInterface::RA3_STANCE_HOLD_POSITION )
@@ -3922,7 +3945,15 @@ Real fromGuardPoint2( State *state, const Coord3D *pos )
 Bool guardTooFar( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
+	if ( !guardLeashOld() && guardNotLeashed( obj ) )	// (round 24 B 24.3.2: Id_Leaf, ATTACHED)
+		return false;
 	const Real range = guardRange( obj );
+	// (diagnosis, reads only) GGC_RA3_GUARD_LOG=<object ID>: the test's numbers
+	static const UnsignedInt s_guardLog = getenv( "GGC_RA3_GUARD_LOG" ) ? (UnsignedInt)atoi( getenv( "GGC_RA3_GUARD_LOG" ) ) : 0u;
+	if ( s_guardLog != 0u && (UnsignedInt)obj->getID() == s_guardLog )
+		fprintf( stderr, "[guard] f%u %u: 7FDB60 at %.0f %.0f, guard point %.0f %.0f, range %.0f, state %u\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y, state->getMachineGoalPosition()->x,
+			state->getMachineGoalPosition()->y, range, (unsigned)state->getID() );
 	return fromGuardPoint2( state, obj->getPosition() ) > range * range;
 }
 
@@ -3939,8 +3970,20 @@ Bool guardPathLeaves( State *state, Int arg )
 	Path *path = ai->getPath();
 	if ( path == nullptr )
 		return false;
+	// (round 24 B 24.3.1, E1) Id_Leaf / ATTACHED: false; the weapon test: the current weapon without the template's +304
+	// (stand-in: CapableOfFollowingWaypoints; a Guardian's: false) is not leashed by the path; no weapon: no test; the
+	// path's raw nodes (path+16 on, not the optimized ones). GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: as before
+	const Bool leashOld = guardLeashOld();
+	if ( !leashOld )
+	{
+		if ( guardNotLeashed( obj ) )
+			return false;
+		const Weapon *weapon = obj->getCurrentWeapon();
+		if ( weapon != nullptr && !weapon->getTemplate()->isRA3CapableOfFollowingWaypoints() )
+			return false;
+	}
 	const Real range = guardRange( obj );
-	for ( PathNode *node = path->getFirstNode(); node; node = node->getNextOptimized() )
+	for ( PathNode *node = path->getFirstNode(); node; node = leashOld ? node->getNextOptimized() : node->getNext() )
 	{
 		if ( fromGuardPoint2( state, node->getPosition() ) > range * range )
 		{
@@ -5385,6 +5428,10 @@ Bool stanceIs( State *state, Int stance )
 	const SageMachine *machine = static_cast<const SageMachine *>( state->getMachine() );
 	const StateID root = machine->rootForStance( stance );
 	if ( root == INVALID_STATE_ID || !machine->isNative( root ) )
+		return false;
+	// (round 24 B, 2026-11-08) not while the object is being created: it has no place yet (AIUpdateInterface::
+	// ra3MachineCreating); Idle goes on at its first update
+	if ( AIUpdateInterface::ra3MachineCreating() )
 		return false;
 	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
 	return ai && ai->ra3StancesApply() && ai->getRA3Stance() == stance;

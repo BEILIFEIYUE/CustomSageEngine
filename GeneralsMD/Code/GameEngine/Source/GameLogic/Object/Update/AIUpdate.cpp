@@ -796,6 +796,18 @@ void AIUpdateInterface::setPathFromWaypoint(const Waypoint *way, const Coord2D *
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (round 24 B, 2026-11-08): TRUE inside onObjectCreated's first initDefaultState. The creator (ThingFactory's
+	callers: the map, scripts, OCLs, factories) places the object only after newObject returns, so a stance root entered
+	there (Idle's 7F23C0 conditions: 16 / 93 take the owner's position as their point, 7F62C0 / 7F4540) would keep the
+	origin as the guard point; with it the root is entered at the object's first update, where it stands. A stand-in: the
+	original's creation and placing order is not known (round 25). GGC_RA3_STANCE_ROOT_CREATE_OLD=1: always FALSE */
+static Bool s_ra3MachineCreating = FALSE;
+Bool AIUpdateInterface::ra3MachineCreating()
+{
+	return s_ra3MachineCreating;
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::onObjectCreated()
 {
 	// create the behavior state machine.
@@ -804,7 +816,10 @@ void AIUpdateInterface::onObjectCreated()
 	if (m_stateMachine == nullptr)
 	{
 		m_stateMachine = makeStateMachine();
+		static const Bool s_createOld = GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOT_CREATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOT_CREATE_OLD")[0] == '1';
+		s_ra3MachineCreating = !s_createOld;
 		m_stateMachine->initDefaultState();
+		s_ra3MachineCreating = FALSE;
 		// (S2) GGC_RA3_FSM_LOG=1: which machine each AI object got
 		static const Bool s_fsmLog = getenv("GGC_RA3_FSM_LOG") != nullptr;
 		if (s_fsmLog)
@@ -4316,7 +4331,11 @@ Bool AIUpdateInterface::ra3StancesApply() const
 Bool AIUpdateInterface::ra3StanceRootNative() const
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOTS_OLD")[0] == '1';
-	if (old || !ra3StancesApply() || m_ra3Stance <= RA3_STANCE_GUARD || m_ra3Stance >= RA3_STANCE_COUNT)
+	// (round 24 B 24.3: 16's leash completed) GUARD's root 16 counts too: the turret's idle look and fix 1 stand aside on
+	// GUARD as on the other stances; GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: not on GUARD, as after F8
+	const Bool leashOld = GGC_LOGIC_ENV("GGC_RA3_GUARD_LEASH_WEAPON_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_LEASH_WEAPON_OLD")[0] == '1';
+	const Int lowest = leashOld ? RA3_STANCE_GUARD + 1 : RA3_STANCE_GUARD;
+	if (old || !ra3StancesApply() || m_ra3Stance < lowest || m_ra3Stance >= RA3_STANCE_COUNT)
 		return FALSE;
 	static const StateID roots[RA3_STANCE_COUNT] =
 		{ RA3States::GUARD, RA3States::AGGRESSIVE, RA3States::HOLD_GROUND, RA3States::HOLD_FIRE };

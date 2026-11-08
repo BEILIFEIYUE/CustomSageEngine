@@ -236,6 +236,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3PreAttackPer",					INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackPer) },
 	{ "RA3FinishAttackOnceStarted",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FinishAttack) },
 	{ "RA3AttackNeedsLineOfSight",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NeedsLineOfSight) },
+	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3RangeBonusMinHeight",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusMinHeight) },
 	{ "RA3RangeBonus",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonus) },
 	{ "RA3RangeBonusPerFoot",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusPerFoot) },
