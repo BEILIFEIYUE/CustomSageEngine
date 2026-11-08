@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 桥断后不再打门楼：原生攻击根照 80CBB0 在目标"不可攻击"时放弃（bridge_repair 第 62 行，T10）
+- **问题**（HEAD 上第一次用规则 4 跑桥那一组，`l4z4br`）：`bridge_repair` 14 / 13。第 62 行（T10：test15 E3、第二十轮 B 第 7 项 E1，桥断之后进攻的单位不再开火）失败：F3 原生的攻击根（10 / 11）一直留着打已经断掉的门楼的命令，修好的桥又被守护者坦克打断，后面 13 行跟着错。规则 3 是 27 / 0（将军的攻击状态从伤害估算知道打不动：`RA3BridgeBuilderBehavior::takesNoDamage`）。
+- **原版**：攻击的 update 80CBB0 在目标有 UNATTACKABLE 时清掉目标、返回失败（-2）；桥断后部件的 `AttributeModifier_BridgeImmortalDeath`（ImmortalBody 降到底时打开）给的就是这个状态。
+- **修改**（`~/p2tools/land/apply/bridgedrop_edit.py`，`RA3FsmTable.cpp`）：`RA3UnitAttackObjectState::update` 开头，目标（goal type 1 用机器的目标物体，否则 `goalOf`）是红警 3 桥的部件、`takesNoDamage` 为真时返回失败（我们的 UNATTACKABLE 就是这个判断）。`GGC_RA3_ATTACK_BRIDGE_DROP_OLD=1` 照旧。
+- **核对**：周期 `l4y2`（和矿车出厂一起跑，强检查两个 _OLD 一起开）：fullpar 只有 m3f / m3fo / m3fx3 的 CRC 变（矿车出厂的），F6 / F3 / f459 / r4all 的判定只有矿车出厂那几行变；强检查 r4all `l4y2h` = `l4v1x`（r4 128 + r4g2 128 CRC 一行不差），F6 12 / F3 49 / f459 63 一样。桥那一组：规则 3（`l4y2r3br`）和 `l4z3br` 完全一样；规则 4（`l4y2r4br`）`bridge_repair` 14 / 13 → **27 / 0**，其余和 `l4z4br` 一样（`bridge_cross` 27 / 2 的原因见 TRIAGE：第 70 行是规则 3 早就有的目标调整，第 71 行是规则 4 路径最后一段从桥端点出发、单位停在端带里，将军自己的层规则）。
+
 ### 规则 4 · naval / aiwalls（规则 2 的行上开规则 4）：690F20 的螺旋按原版的面积找；aiwalls 的原因查清，缺口记下
 - **naval 38 / 40**：Naginata（`w` 10，Generals 的 `getRadiusAndCenter` 说居中）被叫去陆上的 mk（第 33 行：mk + (0, 50)）。690F20 的螺旋按原版的格子走（20 宽：400 格、10 圈、半径 200）；我们对 20 格上的红警 3 宽度一步走 2 个我们的格，但居中的脚印留在我们 10 宽的格上、一步 1 格，400 格只有 10 圈 × 10 = 半径 100，离它约 115 的水没找到（诊断打印：`nearest none`），目标留在陆上，上限下的最近格搜索把它丢在岸边 (905, 1725, 202.8)，离 mk 412，不在水面。
 - **修改**（`~/p2tools/land/apply/nearestarea_edit.py`）：红警 3 宽度在我们格子上走（一步 1 格）时给 4 × 400 格（20 圈 × 10 = 原版的半径；和 RA3_PATH_CELL_CAP 一样按面积 × 4 的替身）。`GGC_RA3_GOAL_NEAREST_AREA_OLD=1` 照旧 400。

@@ -162,6 +162,7 @@
 #include "Common/Team.h"
 #include "WWMath/DetMath.h"	// (F2 part 3: 7F7400's atan2)
 #include "Common/ActionManager.h"	// (F6: canEnterObject)
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"	// (bridge drop: takesNoDamage)
 #include "GameLogic/Module/ContainModule.h"	// (F6)
 #include "Common/Player.h"	// (F11: the miner's player's gathering manager)
 #include "Common/ResourceGatheringManager.h"
@@ -3051,6 +3052,13 @@ public:
 	}
 	virtual StateReturnType update() override
 	{
+		// (2026-11-08; IDA round 20 B item 7, E1: 80CBB0 clears its goal and fails when the target has UNATTACKABLE, a
+		// bridge part's AttributeModifier_BridgeImmortalDeath once the bridge has broken; test15, E3: no shot after the
+		// break) ours as Generals' attack state learns it: the part takes no damage. GGC_RA3_ATTACK_BRIDGE_DROP_OLD=1: not
+		const Object *target = m_goalType == 1 ? getMachineGoalObject() : goalOf( this );
+		if ( target != nullptr && RA3BridgeBuilderBehavior::takesNoDamage( target ) &&
+				!( GGC_LOGIC_ENV("GGC_RA3_ATTACK_BRIDGE_DROP_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_BRIDGE_DROP_OLD")[0] == '1' ) )
+			return STATE_FAILURE;
 		const StateReturnType result = updateChild();
 		if ( SageChildMachine *child = getChild() )
 			weaponSetFire( getMachineOwner(), child->goalObject(), nullptr, isForce() );
