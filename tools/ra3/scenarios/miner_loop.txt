@@ -10,6 +10,11 @@
 # at 700, 1750 at 1800; the west mine 117 at 900; 24 / 0). Native only: GGC_RA3_MINER_OLD=1 (the miners as before)
 # and GGC_RULES_ON=physics (no fsm) give 17 / 7: the brain's miners not yet at work at 30, two loads at the
 # west mine by 900 (not three), the stopped m2 goes on working (the loop's 0 has no way back; the brain's has).
+# (2026-11-08, F11's miner exit; IDA round 23 C 23.8, E1) the free miners run the factory's exit path (root 7) to its
+# end before they go to work: at work from logic 20 / 26 / 20 (m1 / m2 / m3; F11's stand-in, GGC_RA3_MINER_EXIT_OLD=1:
+# 4), and the west mine's third load comes at about logic 470 (430): "at work" is checked at 90, not 30, and the
+# west mine's 117 at 1000, not 900 (our F11 first-run windows, re-expected from the run with the exit path). Rules 3
+# (GGC_NEW_GAME_RULES=3): 20 / 4 now (at work by 90; still two loads at the west mine by 1000; the stopped m2 works on)
 # Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
 
 0: anchor at 1520 1980
@@ -27,9 +32,9 @@
 30: find m2 AlliedMiner near ar 0 0
 30: find m3 JapanMiner near jr 0 0
 30: spawn m4 me SovietMiner near rf 80 0
-30: expect m1 mining
-30: expect m2 mining
-30: expect m3 mining
+90: expect m1 mining
+90: expect m2 mining
+90: expect m3 mining
 every 60: report m1 m2 m3 m4
 60: expect m4 mining
 60: expect m1 moving
@@ -41,7 +46,7 @@ every 60: report m1 m2 m3 m4
 700: expect money >= 500
 700: expect money enemy >= 250
 # two Soviet miners at the west mine: both have loaded once by now (one waited in the line)
-900: expect nw ore <= 117
+1000: expect nw ore <= 117
 900: expect m1 mining
 900: expect m4 mining
 # the Japanese miner gets its gun out: it stops (0); puts it away: back to work (mining.txt's times)

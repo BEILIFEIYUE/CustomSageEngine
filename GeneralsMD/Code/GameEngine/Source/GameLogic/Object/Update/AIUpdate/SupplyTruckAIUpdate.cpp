@@ -40,6 +40,7 @@
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/WorkerAIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "Common/LogicSwitch.h"
 
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
@@ -68,6 +69,18 @@ static const char* statenames[] =
 // the brain below (SupplyTruckStateMachine) stands aside. GGC_RA3_MINER_OLD=1: no such machine (the brain, as before)
 enum { RA3_LOCATE_NODE = 2000, RA3_NODE_WAIT = 2002, RA3_DOCK_WITH_NODE = 105, RA3_LOCATE_REFINERY = 2001,
 	RA3_REFINERY_WAIT = 2003, RA3_DELIVER_ORE = 14 };
+
+/// (rules 4, F11 follow-up; IDA round 23 C 23.8.1-23.8.4, E1) mode 9's root 7, AIFollowExitProductionPathState (enter
+/// 802610, cleanup 802690; success and failure 999997, the reset to the default 2000). The original has no way to send
+/// a miner to work (SupplyTruckAIUpdate's own slots 35 / 67 / 68 / 69 / 154 ask for no 2000): a new miner reaches 2000
+/// only when 7 ends. Ours keeps the brain's forced wanting while the root is 7 (below), so the exit path runs to its end.
+/// GGC_RA3_MINER_EXIT_OLD=1: the wanting takes it out of 7 at once (F11's stand-in: 7 for one frame, then 2000)
+enum { RA3_EXIT_PRODUCTION = 7 };
+static Bool ra3MinerExitOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_MINER_EXIT_OLD");
+	return v != nullptr && v[0] == '1';
+}
 
 /// does the miner's machine run the loop natively (a SageMachine with 2000 native)
 static Bool ra3LoopNative( const AIStateMachine *machine )
@@ -188,7 +201,10 @@ UpdateSleepTime SupplyTruckAIUpdate::update()
 	// would stop it again (miner_loop.txt, mining.txt: m3 idle from frame 578 on)
 	if( SageMachine *loop = ra3MinerLoop( getStateMachine() ) )
 	{
-		if( m_forcePending && !m_ra3Suspended && !getObject()->isEffectivelyDead() )
+		// (IDA round 23 C 23.8.4) not while the root is 7, the factory exit path: kept until 7's reset has put it in
+		// 2000 (then at work: dropped). GGC_RA3_MINER_EXIT_OLD=1: at once, as before
+		if( m_forcePending && !m_ra3Suspended && !getObject()->isEffectivelyDead()
+			&& ( loop->getCurrentStateID() != RA3_EXIT_PRODUCTION || ra3MinerExitOld() ) )
 		{
 			m_forcePending = FALSE;
 			if( !ra3AtWork( loop ) )
