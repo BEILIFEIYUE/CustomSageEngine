@@ -43,6 +43,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "Common/OpenCNCRules.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Weapon.h"
@@ -130,6 +131,7 @@ DumbProjectileBehavior::DumbProjectileBehavior( Thing *thing, const ModuleData* 
 	m_launcherID = INVALID_ID;
 	m_victimID = INVALID_ID;
 	m_ra3StoredTargetID = INVALID_ID;
+	m_ra3Direct = FALSE;
 	m_detonationWeaponTmpl = nullptr;
 	m_lifespanFrame = 0;
 	m_flightPath.clear();
@@ -380,7 +382,13 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 	// if an object, aim at the center, not the ground part
 	Coord3D victimPosToUse;
 	if (victim)
+	{
 		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), victimPosToUse);
+		// OpenCNC (rules 4; round 24 D 24.8 (b) change 1) to its Red Alert 3 shape (the gatehouse's kiosk: ra3AimAtGeometry)
+		Coord3D ra3Aim;
+		if (ra3AimAtGeometry(victim, ra3Aim))
+			victimPosToUse = ra3Aim;
+	}
 	else
 		victimPosToUse = *victimPos;
 
@@ -447,6 +455,9 @@ void DumbProjectileBehavior::ra3Redirect( const Object *victim )
 	m_victimID = victim->getID();
 	m_flightPathStart = *getObject()->getPosition();
 	victim->getGeometryInfo().getCenterPosition( *victim->getPosition(), m_flightPathEnd );
+	Coord3D ra3Aim;	// (rules 4, round 24 D 24.8 (b): its Red Alert 3 shape, ra3AimAtGeometry)
+	if( ra3AimAtGeometry( victim, ra3Aim ) )
+		m_flightPathEnd = ra3Aim;
 	if( calcFlightPath( true ) )
 	{
 		m_currentFlightPathStep = 0;
@@ -679,7 +690,7 @@ void DumbProjectileBehavior::detonate()
 	if (m_detonationWeaponTmpl)
 	{
 		// (OpenCNC, R11.2 (8)) its warheads land by Red Alert 3's rule (RA3ProjectileEnd)
-		RA3ProjectileEnd end( m_ra3StoredTargetID, obj->getPosition() );
+		RA3ProjectileEnd end( m_ra3StoredTargetID, obj->getPosition(), m_ra3Direct );
 		TheWeaponStore->handleProjectileDetonation(m_detonationWeaponTmpl, obj, obj->getPosition(), m_extraBonusFlags);
 
 		if ( getDumbProjectileBehaviorModuleData()->m_detonateCallsKill )
@@ -750,6 +761,11 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		{
 			Coord3D newVictimPos;
 			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), newVictimPos);
+			// OpenCNC (rules 4, round 24 D 24.8 (b) change 1: "the follow too") the point it follows is the one it was
+			// fired at (ra3AimAtGeometry), not the object's centre: the V4 at the gatehouse came 49 back toward the axis
+			Coord3D ra3Aim;
+			if (ra3AimAtGeometry(victim, ra3Aim))
+				newVictimPos = ra3Aim;
 			Coord3D delta;
 			delta.x = newVictimPos.x - m_flightPathEnd.x;
 			delta.y = newVictimPos.y - m_flightPathEnd.y;
@@ -891,7 +907,11 @@ UpdateSleepTime DumbProjectileBehavior::update()
 	PathfindLayerEnum newLayer = TheTerrainLogic->getHighestLayerForDestination(getObject()->getPosition());
 	getObject()->setLayer(newLayer);
 
-	if (oldLayer != LAYER_GROUND && newLayer == LAYER_GROUND)
+	// OpenCNC (rules 4; round 24 D 24.8 (b) change 2, data E2): a Red Alert 3 bridge's deck is NO_COLLIDE objects, not a
+	// terrain layer: the original's projectile goes off at its flight's end, on something it collides with or on the
+	// ground, never on falling through a bridge's layer (the V4 at the gatehouse went off on the deck 30 short of the
+	// kiosk). GGC_RA3_V4AIM_OLD=1: as Generals
+	if (oldLayer != LAYER_GROUND && newLayer == LAYER_GROUND && !ra3V4AimOn())
 	{
 		// see if we' still in the bridge's xy area
 		Coord3D tmp = *getObject()->getPosition();
@@ -965,7 +985,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 #else
 	// 3: (OpenCNC, R11.2 (8)) the object the shot was fired at (setRA3StoredTarget)
 	// 4: (OpenCNC, Red Alert 3's Acceleration) its speed, how far it has gone, whether it is up to speed
-	XferVersion currentVersion = 4;
+	// 5: (OpenCNC, rules 4, round 24 D (d)) fired at an object, not scattered (setRA3DirectShot)
+	XferVersion currentVersion = 5;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1029,6 +1050,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 		xfer->xferReal( &m_ra3Gone );
 		xfer->xferBool( &m_ra3AtSpeed );
 	}
+	if( version >= 5 )
+		xfer->xferBool( &m_ra3Direct );
 
 }
 

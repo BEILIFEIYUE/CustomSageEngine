@@ -351,6 +351,13 @@ struct HistoricWeaponDamageInfo
 typedef std::list<HistoricWeaponDamageInfo> HistoricWeaponDamageList;
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4; round 24 D 24.8 (b) change 1; test16-8 case D, E3): the point a projectile fired at an object with
+/// Red Alert 3 shapes goes to (the stand-in for its geometry's contact point: the shape's centre); FALSE: aim as Generals
+/// does. GGC_RA3_V4AIM_OLD=1: always FALSE (Weapon.cpp)
+Bool ra3AimAtGeometry( const Object *victim, Coord3D &out );
+/// OpenCNC (rules 4; round 24 D 24.8 (b) change 2): GGC_RA3_V4AIM_OLD=1 off; Red Alert 3's game in rules 4
+Bool ra3V4AimOn();
+
 class WeaponTemplate : public MemoryPoolObject
 {
 	friend class WeaponStore;
@@ -1079,6 +1086,7 @@ private:
 		Bool m_ra3End;
 		ObjectID m_ra3StoredTarget;
 		Coord3D m_ra3EndAt;
+		Bool m_ra3Direct;		///< (rules 4, round 24 D (d)) RA3ProjectileEnd::m_direct
 	};
 
 	std::vector<WeaponTemplate*> m_weaponTemplateVector;

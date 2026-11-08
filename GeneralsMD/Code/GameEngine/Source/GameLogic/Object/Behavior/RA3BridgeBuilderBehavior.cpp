@@ -862,7 +862,12 @@ Bool RA3BridgeBuilderBehavior::splashSpares(const Object *victim, ObjectID targe
 	static const Bool log = bridgeSwitchOn(getenv("GGC_RA3_BRIDGE_SPLASH_LOG"));	// (a log: getenv; it read its own name since N1)
 	const ObjectID id = victim->getID();
 	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
-	const ObjectID stored = end != nullptr ? end->m_storedTarget : INVALID_ID;
+	// (rules 4, round 24 D 24.10 (d), E1 + E2) the stored target counts only for a shot fired at an object and not
+	// scattered (the original's request at an object; a scattered MIRV's children are fired at points): the V4 at the
+	// gatehouse (no scatter at a STRUCTURE) keeps its direct hit. GGC_RA3_DIRECT_BIT_OLD=1: whatever the shot
+	const Bool directOld = !(OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE))
+		|| ( GGC_LOGIC_ENV("GGC_RA3_DIRECT_BIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_DIRECT_BIT_OLD")[0] == '1' );
+	const ObjectID stored = end != nullptr && ( end->m_direct || directOld ) ? end->m_storedTarget : INVALID_ID;
 	// a part of the same bridge (the shell's own BridgeBuilder, or a part in its list)
 	auto sameBridge = [mine](ObjectID other) -> Bool
 	{

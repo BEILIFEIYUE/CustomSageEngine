@@ -1095,6 +1095,62 @@ Bool WeaponTemplate::shouldProjectileCollideWith(
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4; round 24 D 24.8 (b) change 2): Red Alert 3's game with the physics or the state machine of rules 4,
+	unless GGC_RA3_V4AIM_OLD=1 */
+Bool ra3V4AimOn()
+{
+	if ( !TheGlobalData->m_ra3Only )
+		return FALSE;
+	if ( !(OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE)) )
+		return FALSE;
+	return !( GGC_LOGIC_ENV("GGC_RA3_V4AIM_OLD") && GGC_LOGIC_ENV("GGC_RA3_V4AIM_OLD")[0] == '1' );
+}
+
+/** OpenCNC (rules 4; round 24 D 24.8 (b) change 1, v424 E1 + data E2 + the recording test16-8 case D, E3): the
+	original's projectile fired at an object goes to a contact point of the target's geometry (the gatehouse's one BOX,
+	ContactPointGeneration STRUCTURE, Offset (0.3, -105.4): its kiosk), not to its position (6FDB80 is not on the
+	weapon's way: E1). Stand-in (how STRUCTURE makes its contact points and which one the projectile takes are not in the
+	exports, r25): the shape's centre, its Offset turned by the object's facing, its height's middle; with several
+	shapes the centre of the box around them, at half the highest top. Objects without Red Alert 3 shapes: as Generals.
+	Neither the V4's weapon nor its projectile has IgnoresContactPoints / IGNORE_CONTACT_POINTS (E2; we do not read
+	them: a gap). GGC_RA3_V4AIM_OLD=1: FALSE */
+Bool ra3AimAtGeometry( const Object *victim, Coord3D &out )
+{
+	if ( victim == nullptr || !ra3V4AimOn() )
+		return FALSE;
+	const std::vector<GeometryInfo::RA3Shape> *shapes = victim->getGeometryInfo().getRA3Shapes();
+	if ( shapes == nullptr || shapes->empty() )
+		return FALSE;
+	Real lox = FLT_MAX, hix = -FLT_MAX, loy = FLT_MAX, hiy = -FLT_MAX, top = 0.0f;
+	for ( size_t i = 0; i < shapes->size(); ++i )
+	{
+		const GeometryInfo::RA3Shape &s = (*shapes)[i];
+		const Real rx = s.majorRadius;
+		const Real ry = s.type == GEOMETRY_BOX ? s.minorRadius : s.majorRadius;
+		if ( s.x - rx < lox ) lox = s.x - rx;
+		if ( s.x + rx > hix ) hix = s.x + rx;
+		if ( s.y - ry < loy ) loy = s.y - ry;
+		if ( s.y + ry > hiy ) hiy = s.y + ry;
+		if ( s.z + s.height > top ) top = s.z + s.height;
+	}
+	Real cx = 0.5f * ( lox + hix ), cy = 0.5f * ( loy + hiy ), cz = 0.5f * top;
+	if ( shapes->size() == 1 )
+	{
+		const GeometryInfo::RA3Shape &s = (*shapes)[0];
+		cx = s.x;
+		cy = s.y;
+		cz = s.z + 0.5f * s.height;
+	}
+	const Real angle = victim->getOrientation();
+	const Real c = Cos( angle ), sn = Sin( angle );
+	out = *victim->getPosition();
+	out.x += cx * c - cy * sn;
+	out.y += cx * sn + cy * c;
+	out.z += cz;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt WeaponTemplate::fireWeaponTemplate
 (
 	const Object *sourceObj,
@@ -1584,6 +1640,9 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			// OpenCNC (R11.2 (8)): what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd), whatever
 			// its scatter
 			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
+			// (rules 4, round 24 D 24.10 (d), E1: only the original's request at an object carries its victim, +28) fired
+			// at an object and not scattered: its end may count the stored target as a direct hit (splashSpares)
+			pui->setRA3DirectShot(victimObj != nullptr && !(scatterRadius > 0.0f || ra3Missed));
 		}
 		else
 		{
@@ -2175,7 +2234,7 @@ void WeaponStore::update()
 			const Bool isProjectileDetonation = false;
 			if (ddi->m_ra3End)
 			{
-				RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt);
+				RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt, ddi->m_ra3Direct);
 				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
 			}
 			else
@@ -2241,6 +2300,7 @@ void WeaponStore::setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* 
 	wi.m_ra3End = end != nullptr;
 	wi.m_ra3StoredTarget = end ? end->m_storedTarget : INVALID_ID;
 	wi.m_ra3EndAt = end && end->m_at ? *end->m_at : *pos;
+	wi.m_ra3Direct = end ? end->m_direct : FALSE;
 	m_weaponDDI.push_back(wi);
 }
 

@@ -269,6 +269,8 @@ public:
 	/// OpenCNC (Red Alert 3, R11.2 (8)): the object the shot was fired at, kept for its end (a warhead with HitStoredTarget
 	/// lands on it: RA3ProjectileEnd, WeaponEffect.h); it does not follow it
 	virtual void setRA3StoredTarget( ObjectID id ) {}
+	/// OpenCNC (rules 4, round 24 D 24.10 (d)): fired at an object, not scattered (RA3ProjectileEnd::m_direct)
+	virtual void setRA3DirectShot( Bool direct ) {}
 };
 
 //-------------------------------------------------------------------------------------------------

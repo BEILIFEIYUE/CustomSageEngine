@@ -211,7 +211,7 @@ void RA3SelfProjectileUpdate::detonate()
 	{
 		// (R11.2 (8)) its warheads land by Red Alert 3's rule: with HitStoredTarget on its target, else where it is
 		// (RA3ProjectileEnd)
-		RA3ProjectileEnd end(target ? target->getID() : INVALID_ID, obj->getPosition());
+		RA3ProjectileEnd end(target ? target->getID() : INVALID_ID, obj->getPosition(), target != nullptr);	// (round 24 D (d): it flew at it)
 		s_detonating = TRUE;
 		if (target && !target->isEffectivelyDead())
 			TheWeaponStore->createAndForceFireTempWeapon(m_weapon, obj, target);

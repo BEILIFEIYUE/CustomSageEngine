@@ -191,12 +191,16 @@ private:
 class RA3ProjectileEnd
 {
 public:
-	RA3ProjectileEnd( ObjectID storedTarget, const Coord3D *at ) : m_storedTarget( storedTarget ), m_at( at ), m_outer( s_current ) { s_current = this; }
+	RA3ProjectileEnd( ObjectID storedTarget, const Coord3D *at, Bool direct ) : m_storedTarget( storedTarget ), m_at( at ),
+		m_direct( direct ), m_outer( s_current ) { s_current = this; }
 	~RA3ProjectileEnd() { s_current = m_outer; }
 	/// the one going off (the innermost), or nullptr
 	static const RA3ProjectileEnd *current() { return s_current; }
 	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
 	const Coord3D *m_at;		///< where the projectile is
+	/// (rules 4, round 24 D 24.10 (d)) fired at an object and not scattered (the original's request at an object, +28):
+	/// only then a bridge's part counts the stored target as a direct hit (RA3BridgeBuilderBehavior::splashSpares)
+	Bool m_direct;
 private:
 	const RA3ProjectileEnd *m_outer;
 	static const RA3ProjectileEnd *s_current;

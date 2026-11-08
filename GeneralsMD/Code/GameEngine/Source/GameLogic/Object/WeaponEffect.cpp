@@ -457,6 +457,32 @@ Bool weaponAffects(const WeaponHit &hit, const Object *source, const Object *vic
 	return (affects & required) != 0;
 }
 
+/// (rules 4, round 24 D 24.8 (b) change 3) how far a point is from an object with Red Alert 3 shapes: from its nearest
+/// shape's bounding sphere, each shape where it is (its offset turning with its object); without shapes distSqr as it
+/// came (the partition's, from its bounding sphere)
+static Real ra3ShapeDistSqr( const Object *victim, const Coord3D *pos, Real distSqr )
+{
+	const GeometryInfo &g = victim->getGeometryInfo();
+	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	if ( shapes == nullptr || shapes->empty() )
+		return distSqr;
+	Real best = -1.0f;
+	GeometryInfo geom = g;
+	for ( size_t i = 0; i < shapes->size(); ++i )
+	{
+		Coord3D at;
+		g.getRA3Shape( i, *victim->getPosition(), victim->getOrientation(), geom, at );
+		at.z += 0.5f * geom.getMaxHeightAbovePosition();
+		const Real dx = pos->x - at.x, dy = pos->y - at.y, dz = pos->z - at.z;
+		Real d = sqrtf( dx * dx + dy * dy + dz * dz ) - geom.getBoundingSphereRadius();
+		if ( d < 0.0f )
+			d = 0.0f;
+		if ( best < 0.0f || d < best )
+			best = d;
+	}
+	return best * best;
+}
+
 /** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
 	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
 	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
@@ -474,6 +500,10 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	SimpleObjectIterator *iter = nullptr;
 	Object *victim;
 	Real distSqr;
+	// (rules 4, round 24 D 24.8 (b) change 3, data E2 + test16-8 case D E3) a victim with Red Alert 3 shapes is as far
+	// as its nearest shape, each where it is (the gatehouse's kiosk, 105 off its position): the search goes
+	// SEARCH_MARGIN further and that distance decides (ra3ShapeDistSqr). GGC_RA3_V4AIM_OLD=1: its bounding sphere
+	const Bool ra3Shapes = radius > 0.0f && ra3V4AimOn();
 	// (R5.13) the damage of a weapon centred on its shooter (DamageDealtAtSelfPosition: the Peacekeeper's shotgun, the
 	// King Oni's blows) reaches as its range does, from the shooter's bounding circle to the victims' (a Peacekeeper at
 	// the end of its range, 150, reaches a building with its 155; from its centre it fell 2 short)
@@ -486,7 +516,7 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	if (radius > 0.0f)
 	{
 		iter = atSelf ? ThePartitionManager->iterateObjectsInRange(source, radius + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D)
-		              : ThePartitionManager->iterateObjectsInRange(pos, radius, FROM_BOUNDINGSPHERE_3D);   // as the engine's weapons
+		              : ThePartitionManager->iterateObjectsInRange(pos, ra3Shapes ? radius + SEARCH_MARGIN : radius, FROM_BOUNDINGSPHERE_3D);   // as the engine's weapons
 		victim = iter->firstWithNumeric(&distSqr);
 	}
 	else
@@ -496,14 +526,30 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 		if (victim == nullptr && hit.isProjectileDetonation)
 		{
 			const Real TOUCH = 5.0f;
-			SimpleObjectIterator *touching = ThePartitionManager->iterateObjectsInRange(pos, TOUCH, FROM_BOUNDINGSPHERE_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+			// (rules 4, round 24 D 24.8 (b) change 3) an object with Red Alert 3 shapes touches the end by its nearest
+			// shape (the gatehouse by its kiosk): the search goes SEARCH_MARGIN further, the nearest within TOUCH by
+			// that distance is the one (ra3ShapeDistSqr). GGC_RA3_V4AIM_OLD=1: the first by its bounding sphere
+			const Bool shapesTouch = ra3V4AimOn();
+			SimpleObjectIterator *touching = ThePartitionManager->iterateObjectsInRange(pos, shapesTouch ? TOUCH + SEARCH_MARGIN : TOUCH,
+				FROM_BOUNDINGSPHERE_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
 			MemoryPoolObjectHolder holdTouching(touching);
-			for (Object *o = touching->first(); o; o = touching->next())
+			Real bestD2 = TOUCH * TOUCH;
+			Real d2 = 0.0f;
+			for (Object *o = touching->firstWithNumeric(&d2); o; o = touching->nextWithNumeric(&d2))
 			{
 				if (o == source || o->getID() == creditID || o->isKindOf(KINDOF_PROJECTILE) || o->isEffectivelyDead())
 					continue;
-				victim = o;
-				break;
+				if (!shapesTouch)
+				{
+					victim = o;
+					break;
+				}
+				const Real s2 = ra3ShapeDistSqr(o, pos, d2);
+				if (s2 <= bestD2 && (victim == nullptr || s2 < bestD2))
+				{
+					victim = o;
+					bestD2 = s2;
+				}
 			}
 		}
 	}
@@ -529,6 +575,12 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	{
 		if (atSelf && distSqr > radius * radius)
 			continue;
+		if (ra3Shapes && !atSelf && iter)
+		{
+			distSqr = ra3ShapeDistSqr(victim, pos, distSqr);
+			if (distSqr > radius * radius)
+				continue;
+		}
 		const Bool affects = weaponAffects(hit, source, victim, intended);
 		const Bool matches = affects && filter.matches(victim, source);
 		const Bool arcOk = matches && inArc(source, victim, arc, arcInverted);
