@@ -966,6 +966,12 @@ void TurretAI::friend_checkForIdleMoodTarget()
 	UnsignedInt moodAdjust = ai->getMoodMatrixActionAdjustment(MM_Action_Idle);
 	if (moodAdjust & MAA_Affect_Range_IgnoreAll)
 		return;
+	// OpenCNC (rules 4, F8): an idle unit whose stance root is native (93 / 94 / 95; not GUARD: see
+	// AIUpdateInterface::ra3StanceRootNative) chooses its victim there
+	// (7FDBF0 / 820700, the targeting module's stand-in lookRound) and its weapon set fires from there: the look below
+	// (the idle's stand-in) stands aside. GGC_RA3_STANCE_ROOTS_OLD=1: as before
+	if (TheGlobalData->m_ra3Only && ai->isIdle() && ai->ra3StanceRootNative())
+		return;
 
 	// If we're supposed to attack based on mood, etc, then we will do so.
 	Object* enemy = ai->getNextMoodTarget( true, true );

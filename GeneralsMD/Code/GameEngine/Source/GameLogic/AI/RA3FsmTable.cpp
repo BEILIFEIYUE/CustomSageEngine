@@ -2789,7 +2789,11 @@ RA3AimFireState::~RA3AimFireState() { }
 /// enter fails, and so the attack (81FCC0: 1 -> failure), as Generals' AIAttackApproachTargetState::onEnter does (not in
 /// AI_GUARD_RETALIATE; a contact weapon still goes). The original's stance roots (16 / 93 / 94 / 95: HOLD_GROUND keeps a
 /// unit on HOLD_POSITION where it is) are not native yet (F5), so their rule comes from the rules-3 stand-in; so a unit on
-/// HOLD_POSITION holds (stances.txt: ho). GGC_RA3_ATTACK_HOLD_OLD=1: it goes after it (as F3-1 / F3-2)
+/// HOLD_POSITION holds (stances.txt: ho). GGC_RA3_ATTACK_HOLD_OLD=1: it goes after it (as F3-1 / F3-2).
+/// (F8, 2026-11-08: fix 1's stand-in retired for three stances) once the root of the unit's stance is native (93 / 94 /
+/// 95) the stance's rule is that root's (the original's 1 has none: 94 aims and fires where it stands and never moves,
+/// 95 takes no target, 93 chases), so this rule stands aside for that unit; on GUARD it stays (16's leash has F5's gaps;
+/// AIUpdateInterface::ra3StanceRootNative); GGC_RA3_STANCE_ROOTS_OLD=1: it holds for every stance, as before
 static Bool attackMayNotChase( Object *obj, Object *target )
 {
 	if ( GGC_LOGIC_ENV( "GGC_RA3_ATTACK_HOLD_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_ATTACK_HOLD_OLD" )[0] == '1' )
@@ -2798,6 +2802,8 @@ static Bool attackMayNotChase( Object *obj, Object *target )
 	const Player *player = obj->getControllingPlayer();
 	const Weapon *weapon = obj->getCurrentWeapon();
 	if ( ai == nullptr || target == nullptr || player == nullptr || weapon == nullptr )
+		return FALSE;
+	if ( ai->ra3StanceRootNative() )
 		return FALSE;
 	// (a unit in a garrison goes to a window through 1, R11.5 (2): not a chase; garrison.txt c1)
 	if ( obj->getContainedBy() != nullptr )
@@ -3960,7 +3966,8 @@ Bool guardVictimOutside( State *state, Int arg )
 /// goal type 0), its point the owner's position (16) or the root's (+44, 79) with no angle, and then (when the AI's
 /// vt+592 is false: ours always, no jets here) the owner's angle (+68); the child's default state. Cleanup: the child
 /// goes. Gaps: the child's +124 byte 0, AI vt+552(point), 7053A0(owner, 1, 0) (not known). isIdle / isAttack: the
-/// child's state's (SageState, as 7F10A0)
+/// child's state's (SageState, as 7F10A0). (F8) 93 AIAggressiveState (C546F0; enter 7F4540, round 15 b2 E1; the same
+/// update and cleanup) too: its child 8016A0 at the owner's position, no angle (its enter sets none)
 class RA3UnitGuardState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitGuardState, "RA3UnitGuardState" )
@@ -3975,7 +3982,8 @@ protected:
 		const Object *obj = getMachineOwner();
 		child->setGoalType( 0 );
 		child->setGoalPoint( getDef().id == RA3States::GUARD_AREA ? getMachineGoalPosition() : obj->getPosition(), FLT_MAX );
-		child->setAngle( obj->getOrientation() );
+		if ( getDef().id != RA3States::AGGRESSIVE )
+			child->setAngle( obj->getOrientation() );
 	}
 };
 RA3UnitGuardState::~RA3UnitGuardState() { }
@@ -4274,6 +4282,174 @@ const SageFsm::StateDef GARRISON_ROW =
 {
 	RA3States::GARRISONED, "UnitAIGarrisonedState", &makeGarrisoned, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ),
 	GARRISON_ROOT_CONDS, 1, &GARRISONED_MACHINE, 0
+};
+
+//-------------------------------------------------------------------------------------------------
+// (rules 4, F8) the stances' roots: mode 7's 93 AIAggressiveState (child 8016A0 AggressiveStateMachine), 94
+// UnitAIHoldGroundState (child 820760 HoldGroundStateMachine) and 95 UnitAIHoldFireState (no child), where an idle unit
+// goes on its stance (0's 7F23C0(1 / 2 / 3): IDLE_CONDS) as on GUARD to 16 (F5). IDA: the rows state_defs_r20.tsv and
+// root_callbacks.tsv (E1); the enters 7F4540 / 7F6380 / 7EED50 (round 15 functions, E1); 820700 (fsurvey.c, E1); isIdle
+// (round 21 B: 95 is 7A8B70 "return 1", 93 / 94 ask the child, 7F10A0; E2). 93 and 94 (update 7F49B0, cleanup 7F73C0, as
+// 16): the child from the factory (goal type 0) at the owner's position with no angle, AI vt+552(point) and 7053A0(owner,
+// 1, 0) (gaps, as F5's), the child's default state (0). 8016A0: 0 UnitAIGuardIdleState (7FDBF0 -> 10: F5's guardVictim)
+// and 10 UnitAIAttackObjectState (the nested attack, goal type 0; success and failure 0: no way back to a point). 820760:
+// 0 UnitAIGuardIdleState (820700 -> 10: 7FDBF0, then the owner's weapon busy (6FED50) or the victim in reach (81C350
+// whole: F9's garrisonInRange)) and 10 UnitAIAimFireAtObjectState (F3's 91: turns to aim, never moves), back to 0 on the
+// three conditions of 8205F0's 10 (80DB20, 7F22E0, 81C520: the same functions). 95 (enter 7EED50, update 8805C0, exit
+// 5FF8A0, cleanup 5B8550): 7053A0(owner, 0, 1) (the targeting module and the weapon set off; ours the mood matrix, which
+// gives HOLD_FIRE no target) and nothing else; idle (its row's SF_IDLE). Stand-ins: 94 fires as F9's 77 (stand-in 3: after
+// the child's update, while it is in 10, F3's weaponSetFire at its victim; the original's weapon set fires outside the
+// machines); the victim (lookRound) as F5's; the standing unit's claim (755F70) is the idle's goal cell, set by 95 and the
+// children's 0 on enter (standHere). A stance change resets a unit in its stance root too (ra3OrderStance), and
+// fix 1's no-chase rule (attackMayNotChase) and the turret's idle look (TurretAI::friend_checkForIdleMoodTarget, its
+// stand-in for the idle's look round) stand aside once the stance root is native (not on GUARD: 16's leash has F5's
+// gaps, AIUpdateInterface::ra3StanceRootNative). Not here: mode 12's Disguise*
+// roots (811490 / 827510 / 837850 / 7F55A0, the spy's). GGC_RA3_STANCE_ROOTS_OLD=1: no 93 / 94 / 95 (on those stances the
+// idle stays in 0 with Generals' look round, and fix 1's rule holds for every stance), as before
+//-------------------------------------------------------------------------------------------------
+
+/// (F8) GGC_RA3_STANCE_ROOTS_OLD=1: no 93 / 94 / 95 (buildStanceRows) and fix 1's no-chase rule for every stance, as before
+Bool stanceRootsOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOTS_OLD")[0] == '1';
+	return old;
+}
+
+/// 820700 (fsurvey.c, E1; 820760's 0 -> 10): 7FDBF0 (guardVictim), then the owner's current weapon busy (Id_or892(-1),
+/// 6FED50: weaponBusy) or the victim in reach (81C350 with the row's argument: garrisonInRange)
+Bool holdGroundVictim( State *state, Int arg )
+{
+	if ( !guardVictim( state, arg ) )
+		return false;
+	return weaponBusy( state->getMachineOwner() ) || garrisonInRange( state, arg );
+}
+
+/// (F8 stand-in) the standing unit's claim: the original claims the cells of a unit that stands still on each update
+/// (755F70, outside the machines); ours is the pathfinder's goal cell, which Generals' idle sets to where the unit stands
+/// on its first update (AIIdleState::doInitIdleState). A unit that goes on from 0 to a stance root in the same frame never
+/// runs that update, so 95 and the 0 of 8016A0 / 820760 set it on their enter as the idle's would (the position, put on
+/// the cell's goal position in the first two frames): a moving friend's planner then sees it standing and asks it to
+/// give way (t12_park: the parked Hammers on HOLD_FIRE)
+static void standHere( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr || !ai->isDoingGroundMovement() )
+		return;
+	Coord3D goalPos = *obj->getPosition();
+	if ( !( goalPos.x || goalPos.y || goalPos.z ) )
+		return;
+	TheAI->pathfinder()->updateGoal( obj, &goalPos, obj->getLayer() );
+	const Locomotor *loco = ai->getCurLocomotor();
+	if ( !( loco != nullptr && loco->isUltraAccurate() ) && TheAI->pathfinder()->goalPosition( obj, &goalPos ) )
+	{
+		if ( TheGameLogic->getFrame() <= 1 )
+			obj->setPosition( &goalPos );
+		TheAI->pathfinder()->updateGoal( obj, &goalPos, obj->getLayer() );
+	}
+}
+
+/// 95 UnitAIHoldFireState (enter 7EED50, update 8805C0) and the 0 UnitAIGuardIdleState of 8016A0 / 820760 (8805C0 /
+/// 8805C0): nothing, as 42's class (7EED50's 7053A0(owner, 0, 1): a gap, above); ours also the standing unit's goal cell
+/// on enter (standHere)
+class RA3StanceIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StanceIdleState, "RA3StanceIdleState" )
+public:
+	RA3StanceIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		standHere( getMachineOwner() );
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3StanceIdleState::~RA3StanceIdleState() { }
+
+State *makeStanceIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3StanceIdleState)( machine, def ); }
+
+/// 94 UnitAIHoldGroundState (C551A0; enter 7F6380, update 7F49B0, cleanup 7F73C0): the child 820760 (goal type 0) at the
+/// owner's position, no angle; the child's default state. Ours too (F9's stand-in 3): after the child's update, while it
+/// is in 10, F3's weaponSetFire at its victim; the cleanup also leaves the AI no victim (the one weaponSetFire gave it)
+class RA3UnitHoldGroundState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitHoldGroundState, "RA3UnitHoldGroundState" )
+public:
+	RA3UnitHoldGroundState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override
+	{
+		const StateReturnType result = updateChild();
+		SageChildMachine *child = getChild();
+		if ( child && child->getCurrentStateID() == 10 )
+			weaponSetFire( getMachineOwner(), child->goalObject(), nullptr, FALSE );
+		return result;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+			ai->setCurrentVictim( nullptr );
+		releaseChild();
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		child->setGoalType( 0 );
+		child->setGoalPoint( getMachineOwner()->getPosition(), FLT_MAX );
+	}
+};
+RA3UnitHoldGroundState::~RA3UnitHoldGroundState() { }
+
+State *makeHoldGround( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3UnitHoldGroundState)( machine, def ); }
+
+/// 820760's 0: 820700 -> 10
+const SageFsm::CondDef HOLD_GROUND_IDLE_CONDS[] = { { &holdGroundVictim, 10, 0, "victim, weapon busy or in reach (820700)" } };
+
+/// 8016A0 AggressiveStateMachine (state_defs_r20.tsv, E1; goal type 0; 0 the default)
+const SageFsm::StateDef AGGRESSIVE_ROWS[] =
+{
+	{ 0,  "UnitAIGuardIdleState",    &makeStanceIdle,   0, 0, 0, GUARD_WAIT_CONDS, 1, nullptr,
+		SageFsm::SF_IDLE | SageFsm::SF_GUARD_IDLE },
+	{ 10, "UnitAIAttackObjectState", &makeAttackVictim, (Int)AI_ATTACK_OBJECT, 0, 0, nullptr, 0,
+		&ATTACK_OBJECT_MACHINE, SageFsm::SF_ATTACK },
+};
+const SageFsm::MachineDef AGGRESSIVE_MACHINE =
+{
+	"AggressiveStateMachine", 0x8016A0, AGGRESSIVE_ROWS, (UnsignedShort)( sizeof(AGGRESSIVE_ROWS) / sizeof(AGGRESSIVE_ROWS[0]) )
+};
+
+/// 820760 HoldGroundStateMachine (state_defs_r20.tsv, E1; goal type 0; 0 the default)
+const SageFsm::StateDef HOLD_GROUND_ROWS[] =
+{
+	{ 0,  "UnitAIGuardIdleState",       &makeStanceIdle, 0,       0, 0, HOLD_GROUND_IDLE_CONDS, 1, nullptr,
+		SageFsm::SF_IDLE | SageFsm::SF_GUARD_IDLE },
+	{ 10, "UnitAIAimFireAtObjectState", &makeAimFire, AIM_OBJECT, 0, 0, GARRISON_AIM_CONDS,     3, nullptr, 0 },
+};
+const SageFsm::MachineDef HOLD_GROUND_MACHINE =
+{
+	"HoldGroundStateMachine", 0x820760, HOLD_GROUND_ROWS,
+	(UnsignedShort)( sizeof(HOLD_GROUND_ROWS) / sizeof(HOLD_GROUND_ROWS[0]) )
+};
+
+/// (F8) mode 7's 93 / 94 / 95 (810BD0, root_callbacks.tsv: success and failure 0, no conditions; no AIStateType: param
+/// -1). Put into UNIT_ROOT by buildStanceRows
+const SageFsm::StateDef STANCE_ROWS[] =
+{
+	{ RA3States::AGGRESSIVE,  "AIAggressiveState",     &makeGuard,      -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		&AGGRESSIVE_MACHINE, 0 },
+	{ RA3States::HOLD_GROUND, "UnitAIHoldGroundState", &makeHoldGround, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		&HOLD_GROUND_MACHINE, 0 },
+	{ RA3States::HOLD_FIRE,   "UnitAIHoldFireState",   &makeStanceIdle, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		nullptr, SageFsm::SF_IDLE },
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -5332,7 +5508,7 @@ const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROO
 /// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
 /// 812610). (F2 part 2) Mode 3 (Horde) has these rows too; the miners' 9 / 10 only 1 (MINER_ROOT)
 /// (F4) and after them, mode 7's roots Generals has no AIStateType for (addUnitRootRow)
-const UnsignedShort RA3_ONLY_ROOTS = 4;
+const UnsignedShort RA3_ONLY_ROOTS = 7;	// 59 (F4), 79 (F5), 77 (F9), 93 / 94 / 95 (F8), one spare
 SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
 SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
 
@@ -5432,6 +5608,15 @@ void buildGuardRows()
 /// (F9) root 15's 7F2430 as the original has it: -> 77 (F6's insideGoal)
 const SageFsm::CondDef ENTER_ROOT_CONDS_77[] = { { &insideGoal, RA3States::GARRISONED, 0, "inside goal" } };
 
+/// (F8) 93 / 94 / 95 added in UNIT_ROOT (modes 7 and 3), unless GGC_RA3_STANCE_ROOTS_OLD=1
+void buildStanceRows()
+{
+	if ( stanceRootsOld() )
+		return;
+	for ( const SageFsm::StateDef &row : STANCE_ROWS )
+		addUnitRootRow( row );
+}
+
 /// (F9) 77 added in UNIT_ROOT (modes 7 and 3) and a native 15's success and 7F2430 to it, unless GGC_RA3_GARRISON_OLD=1
 void buildGarrisonRows()
 {
@@ -5520,6 +5705,7 @@ void SageFsm::registerRA3Tables()
 	buildAttackMoveRows();	// (F4)
 	buildGuardRows();	// (F5)
 	buildGarrisonRows();	// (F9: after F6's 15)
+	buildStanceRows();	// (F8)
 	buildOreMinerRoot();	// (F11)
 	registerGame( &s_ra3Table );
 }

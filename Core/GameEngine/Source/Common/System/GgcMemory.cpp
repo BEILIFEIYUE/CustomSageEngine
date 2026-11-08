@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 766, "named pool table changed size");	// 766: the garrison states (F9); 764: the guard root (F5); 763: the attack-move root (F4); 762: the attack states (F3); 754: entering and leaving's 5 states (F6); 749: the miner loop's 10 states (F11); 739: SageEmptyState (F2 part 3); 738: the path states (F2 part 2); 731: RA3MoveToGoalMove gone; 732: RA3BridgeBuilderBehavior (bridges); 731: RA3RotateToAngleState ... (OpenCNC rules 4, F2)
+static_assert(kPoolSizeCount == 768, "named pool table changed size");	// 768: the stance roots (F8); 766: the garrison states (F9); 764: the guard root (F5); 763: the attack-move root (F4); 762: the attack states (F3); 754: entering and leaving's 5 states (F6); 749: the miner loop's 10 states (F11); 739: SageEmptyState (F2 part 3); 738: the path states (F2 part 2); 731: RA3MoveToGoalMove gone; 732: RA3BridgeBuilderBehavior (bridges); 731: RA3RotateToAngleState ... (OpenCNC rules 4, F2)
 
 static const DmaRow kDmaRows[] =
 {

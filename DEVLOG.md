@@ -129,12 +129,28 @@
 
 ## 2026-11-06
 
+### 规则 4 · F8（第一部分）：姿态的根照原版（93 / 94 / 95 原生，子机 8016A0 / 820760）；修 1 的"不追"替身在这三种姿态上退下
+- **原版**（模式 7 的 810BD0，`state_defs_r20.tsv` / `root_callbacks.tsv` E1）：闲着的单位按姿态从 0 进根（0 的 7F23C0：AGGRESSIVE → 93，GUARD → 16，HOLD_POSITION → 94，HOLD_FIRE → 95），93 / 94 / 95 的成功、失败都回 0，没有条件。
+  - **93 AIAggressiveState**（进入 7F4540，第十五轮 b2 E1；更新 7F49B0，清理 7F73C0，和 16 一样）：子机 8016A0 AggressiveStateMachine 放在自己的位置、**不设朝向**；0 UnitAIGuardIdleState（7FDBF0 → 10，F5 的 guardVictim）、10 UnitAIAttackObjectState（嵌套的攻击，目标类型 0；成功失败都回 0：不回原点）。
+  - **94 UnitAIHoldGroundState**（进入 7F6380，E1）：子机 820760 HoldGroundStateMachine；0 的 820700（fsurvey.c E1）= 7FDBF0 且（自己当前武器在忙 6FED50，或受害者够得着 81C350 整个，F9 的 garrisonInRange）→ 10；10 UnitAIAimFireAtObjectState（F3 的 91：转过去瞄，不走），8205F0 的 10 那三个条件（80DB20 / 7F22E0 / 81C520，同样的函数）回 0。
+  - **95 UnitAIHoldFireState**（进入 7EED50 E1：7053A0(owner, 0, 1) 关掉瞄准模块和武器组；更新 8805C0 什么也不做）：闲（第二十一轮 B：7A8B70 `return 1`，E2）；93 / 94 的 isIdle 问子机（7F10A0）。
+- **我们**（`~/p2tools/f8/f8_edit.py`）：
+  - `RA3FsmTable.cpp`：93 用 F5 的 `RA3UnitGuardState`（93 不设朝向）；94 新类 `RA3UnitHoldGroundState`（开火照 F9 77 的替身 3：子机在 10 时用 F3 的 weaponSetFire 打它的受害者，清理时把 AI 的受害者清掉）；95 和两台子机的 0 用新类 `RA3StanceIdleState`（什么也不做；**替身**：进入时把站着的单位的目标格登记在寻路图里，照将军闲状态第一次更新的 doInitIdleState——原版是每次更新的站立认领 755F70；同一帧从 0 进姿态根的单位跑不到闲状态的那次更新，不登记的话别人的规划看不见它站着，`t12_park` 的停车锤子不让路、`spiderhole` 的 V4 开到坦克杀手头上）；三行加进 UNIT_ROOT（模式 7 和 3），`RA3_ONLY_ROOTS` 4 → 7。
+  - **修 1 在 AGGRESSIVE / HOLD_POSITION / HOLD_FIRE 上退下**（`AIUpdateInterface::ra3StanceRootNative`）：`attackMayNotChase`（将军的"人类玩家自己挑的目标、不准追就不追"）和炮塔的闲时环顾（`TurretAI::friend_checkForIdleMoodTarget`，test9 时加的"闲着的红警 3 单位把炮塔找到的目标当成自己的攻击命令"）在单位的姿态根是原生 93 / 94 / 95 时让开——原版的 1 没有姿态规则，姿态的规矩在根里（94 原地瞄准开火、95 不找目标、93 去追），目标由根里的 7FDBF0 / 820700 选（瞄准模块的替身 lookRound）。**GUARD 不动**：试过把 16 也算上，炮塔单位就跑 16 自己的子机，出去约 80 就回（`test9` 第 38 行 E3 要约 210、`stances` 第 61 行），是 F5 的 836700 / 7FDB60 缺口（记进 DEFERRED.md）；GUARD 上炮塔环顾（将军的守卫反击）和修 1 照 F5 留下的样子。
+  - `AIUpdate.cpp`（`ra3OrderStance`）：换姿态时闲着的单位、在原生 93 / 94 / 95 里的单位也重置（原版"在闲、守卫或姿态状态里才重置"；F5 只做了 16）。
+  - 内存池：`RA3UnitHoldGroundState`、`RA3StanceIdleState`（768）。
+  - 缺口照 F5：AI vt+552(point)、7053A0（我们的瞄准模块替身是心情矩阵，HOLD_FIRE 本来就不给目标）。
+  - 不在这次：模式 12 的 Disguise* 根（811490 / 827510 / 837850 / 7F55A0，幻影坦克 / 间谍；2000 的 7F54F0 / 7EE9A0 调的 83FA00、753BB0、模块 +108 是什么要 IDA，记进 DEFERRED.md）。
+  - `GGC_RA3_STANCE_ROOTS_OLD=1`：没有 93 / 94 / 95（这几种姿态闲在 0 里用将军的环顾），修 1 和炮塔环顾对所有姿态照旧。
+- **另**：用户 11-07 19:50（多伦多）定 `ai2` 第 11 / 13 行为已知缺口（见上一条矿车出厂的"已知"）。
+- **核对**：编译一次过。完整周期 `l4s2` 对 `l4y2`：将军 5 个录像 0 差异，红警 3 的 m2 / m3 / m3b 相同，g2 / g3 逐行相同；规则 4 的组只有 CRC 变（a / b / olda 20、t11 / oldt11 16、m3f / m3fo / m3fx3），期望一个不变；F6 / F3 不变，f459 只有 `miner_loop`（上一提交改的期望）；r4all（`l4s2x`）没有新失败的行，CRC r4 62 / r4g2 63 个变。强检查（`GGC_RA3_STANCE_ROOTS_OLD=1`）：r4all `l4s2h` = `l4y2x` 256 行 CRC 一样，F6 12 / F3 49 / f459 58 和 `l4y2` 一样、`miner_loop` 5 个和 `l4mlv` 一样。第一版（`l4s1`）没有站立登记和炮塔让开时 `stances` 55（ho 去追）、`spiderhole` 44 / 46 / 47、`t12_park` 46 / 48 失败，探针 `l4s8d` / `l4s8e` 定位后修好。
+
 ### 规则 4 · F11 补：新矿车把出厂路径（根 7）走完再去干活（第二十三轮 C 23.8，E1）
 - **原版**：模式 9 / 10 的根 7 AIFollowExitProductionPathState（进入 802610，清理 802690；成功、失败都是 999997，复位到默认的 2000）。SupplyTruckAIUpdate 自己的几个槽（35 / 67 / 68 / 69 / 154）都不叫 2000：新矿车只在 7 走完时才到 2000。
 - **我们之前**（F11 的替身）：大脑的"强制想干活"一来就把矿车从 7 拉到 2000，出厂路径只走 1 帧。
 - **修改**（`~/p2tools/land/apply/minerexit_edit.py`，`SupplyTruckAIUpdate.cpp`）：根是 7 的时候强制想干活留着不动，等 7 走完（我们的 7 结束到 0，留着的想干活同一帧把它送进 2000；原版是 999997 → 2000，同一帧，结果一样）。`GGC_RA3_MINER_EXIT_OLD=1` 照旧。
 - **期望**：`miner_loop` 的"开工"和西边矿第三车是 F11 第一次跑时我们自己定的窗口：矿车 m1 / m3 第 20 帧、m2 第 26 帧才开工（替身 4），西边矿第三车约第 470 帧（替身 430）。第 30–32 行"30 时三辆在干活"改到 90，第 44 行"900 时西边矿 ≤ 117"改到 1000（原因写在场景头）。`mining` 不变（32 / 0）。
-- **已知（不改期望）**：`ai2`（R8.7，规则 4）第 11 / 13 行：苏联电脑 3721 帧展开（替身 3706），但盟军的 Vindicator 那一仗在它的矿场放下前把前哨打掉（3862 起"没地方放矿场"）；替身那一局 3777 放下了矿场。矿车出厂改了矿车的时间，电脑的仗跟着变——和 `aitransport` 29 一类（电脑的随机），不改期望，交用户定是否也当已知缺口放行 L。
+- **已知（不改期望）**：`ai2`（R8.7，规则 4）第 11 / 13 行：苏联电脑 3721 帧展开（替身 3706），但盟军的 Vindicator 那一仗在它的矿场放下前把前哨打掉（3862 起"没地方放矿场"）；替身那一局 3777 放下了矿场。矿车出厂改了矿车的时间，电脑的仗跟着变——和 `aitransport` 29 一类（电脑的随机），不改期望，用户 11-07 19:50（多伦多）定：**已知缺口，L 可以带着它过**（L 验收 ③ 的例外，和 finishattack 29、aitransport 29 并列），不改期望。
 - **核对**：周期 `l4y2`（和桥断不打门楼一起）：fullpar 只有 m3f / m3fo / m3fx3（电脑录像：矿车先走出厂路径）；F6 / F3 不变；f459 只有 `miner_loop` 4 行（上面改期望的）；r4all 只有 `ai2`（r4）。强检查（两个 _OLD 一起开）r4all `l4y2h` = `l4v1x` 256 行 CRC 一样，F6 / F3 / f459 也一样。改期望后的 `miner_loop` 核对见 `l4mlv`：f459 的 4 个规则 4 变体 a / b / log / old 24 / 0，`GGC_RA3_MINER_EXIT_OLD=1` 24 / 0，规则 3 17 / 7 → 20 / 4（只剩西边矿第三车和停下的 m2，原来就失败的）。
 
 ### 规则 4 · 桥断后不再打门楼：原生攻击根照 80CBB0 在目标"不可攻击"时放弃（bridge_repair 第 62 行，T10）

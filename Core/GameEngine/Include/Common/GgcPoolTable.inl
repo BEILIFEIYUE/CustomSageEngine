@@ -107,6 +107,8 @@
 { "RA3UnitGuardState", 600, 32 },	// OpenCNC (rules 4, F5): roots 16 / 79 (RA3FsmTable.cpp)
 { "RA3UnitGarrisonedState", 256, 32 },	// OpenCNC (rules 4, F9): root 77 and its child 8205F0's 0 (RA3FsmTable.cpp)
 { "RA3GarrisonedIdleState", 256, 32 },
+{ "RA3UnitHoldGroundState", 256, 32 },	// OpenCNC (rules 4, F8): root 94 (RA3FsmTable.cpp)
+{ "RA3StanceIdleState", 600, 32 },	// OpenCNC (rules 4, F8): 95 and 8016A0's / 820760's 0 (RA3FsmTable.cpp)
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

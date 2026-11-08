@@ -4308,6 +4308,21 @@ Bool AIUpdateInterface::ra3StancesApply() const
 	return ra3StancesOn() && RA3StateMachine::usedFor(getObject());
 }
 
+/** OpenCNC (rules 4, F8): on AGGRESSIVE / HOLD_POSITION / HOLD_FIRE, the root of the unit's stance (93 / 94 / 95) is a
+	native row of its SageMachine. Not GUARD: with 16 native (F5) a turreted unit's idle look still sends it after its
+	target as Generals' guard-retaliate, which test9.1 (E3: out about 210 and back) matches, while 16's own child leashes
+	it after about 80 (836700 and 7FDB60 without their gaps: F5's, DEFERRED.md); so on GUARD fix 1 and the turret's look
+	stay as F5 left them. GGC_RA3_STANCE_ROOTS_OLD=1: FALSE (as before F8) */
+Bool AIUpdateInterface::ra3StanceRootNative() const
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_STANCE_ROOTS_OLD")[0] == '1';
+	if (old || !ra3StancesApply() || m_ra3Stance <= RA3_STANCE_GUARD || m_ra3Stance >= RA3_STANCE_COUNT)
+		return FALSE;
+	static const StateID roots[RA3_STANCE_COUNT] =
+		{ RA3States::GUARD, RA3States::AGGRESSIVE, RA3States::HOLD_GROUND, RA3States::HOLD_FIRE };
+	return SageFsm::nativeRow(getObject(), roots[m_ra3Stance]);
+}
+
 //----------------------------------------------------------------------------------------
 /** OpenCNC (S3-4, IDA round 11 11.8): a stance set by the player or a script. In the original a unit's stance has its
 	own machine in the main one (GUARD 16 GuardPosition, AGGRESSIVE 93, HOLD_POSITION 94, HOLD_FIRE 95); a change
@@ -4328,14 +4343,23 @@ void AIUpdateInterface::ra3OrderStance(Int stance)
 	// OpenCNC (rules 4, F5 seam, 2026-11-07): an idle unit given the GUARD stance leaves its idle for 16 at once in the
 	// original (0's 7F23C0 asked every frame); ours sleeps in Generals' idle until its next look round: reset it too
 	// (the rule above: "in its idle, guard or stance state"), once 16 is native
-	if (now == AI_IDLE && m_ra3Stance == RA3_STANCE_GUARD && SageFsm::nativeRow(getObject(), RA3States::GUARD))
+	// (F8) the same for AGGRESSIVE / HOLD_POSITION / HOLD_FIRE once their roots 93 / 94 / 95 are native
+	static const StateID stanceRoots[RA3_STANCE_COUNT] =
+		{ RA3States::GUARD, RA3States::AGGRESSIVE, RA3States::HOLD_GROUND, RA3States::HOLD_FIRE };
+	if (now == AI_IDLE && m_ra3Stance >= 0 && m_ra3Stance < RA3_STANCE_COUNT &&
+			SageFsm::nativeRow(getObject(), stanceRoots[m_ra3Stance]))
 	{
 		aiIdle(CMD_FROM_AI);
 		return;
 	}
-	// OpenCNC (rules 4, F5): with the GUARD stance's root 16 native (its guard state), a unit in it is reset too
+	// OpenCNC (rules 4, F5): with the GUARD stance's root 16 native (its guard state), a unit in it is reset too; (F8) and
+	// one in a native 93 / 94 / 95 (Red Alert 3's own states: RA3_ONLY_BASE + the number as an AIStateType)
+	Bool inStanceRoot = FALSE;
+	for (Int s = RA3_STANCE_AGGRESSIVE; s < RA3_STANCE_COUNT; ++s)
+		if (now == (StateID)(RA3States::RA3_ONLY_BASE + stanceRoots[s]) && SageFsm::nativeRow(getObject(), stanceRoots[s]))
+			inStanceRoot = TRUE;
 	if (now == AI_GUARD_RETALIATE || (now == AI_ATTACK_OBJECT && getLastCommandSource() == CMD_FROM_AI) ||
-			(now == AI_GUARD && SageFsm::nativeRow(getObject(), RA3States::GUARD)))
+			(now == AI_GUARD && SageFsm::nativeRow(getObject(), RA3States::GUARD)) || inStanceRoot)
 		aiIdle(CMD_FROM_AI);
 }
 

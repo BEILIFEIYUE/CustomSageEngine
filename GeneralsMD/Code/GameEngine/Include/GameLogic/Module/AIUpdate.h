@@ -594,6 +594,10 @@ public:
 	void ra3OnThrown();
 	static Bool ra3StancesOn();				///< GGC_RA3_STANCE_OLD=1: the stances as before S3-4
 	Bool ra3StancesApply() const;			///< ra3StancesOn, for a Red Alert 3 unit (RA3StateMachine::usedFor)
+	/// (rules 4, F8) on AGGRESSIVE / HOLD_POSITION / HOLD_FIRE, the root of its stance (93 / 94 / 95) is a native row of
+	/// its SageMachine: the stance's rules are that root's (fix 1's no-chase rule and the turret's idle look stand aside).
+	/// Not GUARD (16, F5: both stay, see the definition); GGC_RA3_STANCE_ROOTS_OLD=1: never
+	Bool ra3StanceRootNative() const;
 	/// OpenCNC (Red Alert 3, R11.1): the current locomotor's statuses and model conditions on, the last one's off
 	/// (Red Alert 3's ActiveObjectStatus, ActiveModelConditions)
 	void applyRA3LocomotorState();
