@@ -33,7 +33,12 @@ players: 1
 1: expect h layer ground
 1: expect f water
 1: expect d water
-10: c move at 2000 3700
+# (2026-11-08) c's goal moved from (2000, 3700) to (1991.7, 3768.7): (2000, 3700) lies on bridge 2's quadrangle, 12 inside
+# its far end (the quadrangle runs about 100 past the far gatehouse, which the leg took as the end), so the pathfinder
+# moved the goal to a ground cell 31.6 (rules 4) / 35.4 (rules 3) away (line 70 failed in rules 3 since bridges commit
+# 4), and rules 4's unit stopped in the end's band still on the bridge layer (line 71). The new goal is 45 beyond the
+# quadrangle's end and 40 to the left of the axis (42 from h's): on the bank, as the leg meant (ours, as the times)
+10: c move at 1991.7 3768.7
 10: h move at 2020.6 3737
 10: f move at 790 3465
 10: d move at 1152.4 3676.4
@@ -67,7 +72,7 @@ players: 1
 200: report c h f d
 300: expect f distance at 790 3465 < 60
 300: expect f layer ground
-450: expect c distance at 2000 3700 < 30
+450: expect c distance at 1991.7 3768.7 < 30
 450: expect c layer ground
 450: expect h distance at 2020.6 3737 < 30
 450: expect h layer ground
