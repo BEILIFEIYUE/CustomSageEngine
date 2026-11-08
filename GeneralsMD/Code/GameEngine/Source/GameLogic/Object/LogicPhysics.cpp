@@ -149,6 +149,14 @@ UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim)
 		return 1;
 	// (2026-11-08) the victim's CrushKillDelay (its SquishCollide's); none: BaseVehicle's 1.5 s, the stand-in
 	const Int ms = victim != nullptr && !squishDataOld() ? victim->getTemplate()->getRA3CrushKillDelayMs() : -1;
+	// (round 24 C 24.6.3, E1: 4D45D0 truncates: frames a second x seconds, to an int; 1.5 s = 22.5 -> 22)
+	const Bool truncOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD")[0] == '1';
+	if (!truncOld)
+	{
+		const Real seconds = ms >= 0 ? (Real)ms / 1000.0f : 1.5f;
+		const UnsignedInt cut = (UnsignedInt)((Real)LOGICFRAMES_PER_SECOND * seconds);
+		return cut > 0 ? cut : 1;
+	}
 	const UnsignedInt frames = ms >= 0 ? (UnsignedInt)ceilf((Real)ms * LOGICFRAMES_PER_MSEC_REAL)
 		: (UnsignedInt)ceilf(1.5f * (Real)LOGICFRAMES_PER_SECOND);
 	return frames > 0 ? frames : 1;

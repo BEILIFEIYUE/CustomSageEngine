@@ -136,7 +136,9 @@ Bool crushesOnContact(const Object *crusher, const Object *victim);
 Bool vehicleStyleCrush(const Object *crusher, const Object *victim);
 /// (vehicle-style crush) the frames to the kill: the crusher's NO_SQUISHCOLLIDE_DELAY: 1; else the victim's CrushKillDelay
 /// (its SquishCollide's, imported 2026-11-08: ThingTemplate::getRA3CrushKillDelayMs; one without SquishCollide, or
-/// GGC_RA3_SQUISH_DATA_OLD=1: BaseVehicle's 1.5 s, the stand-in before), rounded up (Scale_orCeil), at least 1
+/// GGC_RA3_SQUISH_DATA_OLD=1: BaseVehicle's 1.5 s, the stand-in before), truncated (round 24 C 24.6.3, E1: 4D45D0
+/// Scale_orCeil(GameLogic, seconds, 0), its third argument 0: (int)(frames a second x seconds); 1.5 s = 22 frames),
+/// at least 1. GGC_RA3_CRUSH_TRUNC_OLD=1: rounded up (23), as before
 UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim);
 
 /// (23.6.5, 7A3651-7A371A, E2) the direction check: the victim's centre is not behind the crusher along its facing

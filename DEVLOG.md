@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 碾压：车式碾压的延时按原版截断成帧（1.5 s = 22 帧，不是 23）
+- **原版**（第二十四轮 C 24.6.3，cr24 E1：4D45D0 `Scale_orCeil(GameLogic, 秒, 0)`，第三参的低字节 0 → `(int)(每秒帧数 × 秒)`，截断）：CrushKillDelay 和 CrushAnimTime 都这样换成帧。我们先前向上取整：1.5 s 得 23 帧（应 22），0.5 s 得 8 帧（应 7）。
+- **修改**（`~/p2tools/r24/c3/c3_edit.py`，`LogicPhysics.cpp`）：`vehicleCrushKillDelay` 改成 `(UnsignedInt)(每秒帧数 × 秒)`，至少 1（碾压者有 70 号状态时仍是 1）。`GGC_RA3_CRUSH_TRUNC_OLD=1` 照旧向上取整。CrushAnimTime 我们没用（碾压者的 VEHICLE_CRUSH_CENTER 模型条件没做），没有可改的。
+- **场景**：`vehcrush` 只改了头和注释（锤子 / 镰刀早死一帧；第 50 / 70 / 90 / 110 帧的窗口是我们自己的，22 和 23 都在里面，不用动）。
+- **核对**：完整周期 `l4t3` 对 `l4sq`：将军录像、红警 3 录像、g2 / g3 和别的组一个不差；F6 / F3 / f459 一样；r4all 判定不变，CRC 只有 r4 的 `battle5k`、`pf_survey3`、`pf_survey5`（电脑对战里有车压车）。`vehcrush`（不在周期的组里，单跑 `l4t3v`）：默认 7 / 0、`GGC_RA3_CRUSH_TRUNC_OLD=1` 7 / 0（每 2 帧一报，锤子最后一报都在 60、镰刀 96）、`GGC_RA3_VEHICLE_CRUSH_OLD=1` 3 / 4（照旧）。强核对（`GGC_RA3_CRUSH_TRUNC_OLD=1`）：r4all `l4t3h` = `l4sqx` 128 + 128，F6 12 / F3 49 / f459 63 = `l4sq`。
+
 ### 规则 4 · 碾压：读进红警 3 每个模板 SquishCollide 的数据（CrushKillDelay / UseDirectionCheck / UseVehicleStyleCrush）
 - **原版**（第二十三轮 C 23.6.5，sh23.c 7A34E0，E1）：SquishCollide 的 onCollide 用自己的模块数据：+16 UseDirectionCheck 为假时不做方向检查（直接到 LABEL_34）；"车压车"的条件是 **碾压者是 VEHICLE，且（受害者是 VEHICLE 或 +17 UseVehicleStyleCrush）**；杀的延时是 +12 CrushKillDelay（Scale_orCeil 取整到帧，XSD 缺省 0.5 s；碾压者有 70 NO_SQUISHCOLLIDE_DELAY 时 1 帧）。
 - **数据**（SDK SageXml）：只有 BaseVehicle 写了 CrushKillDelay 1.5 s（所有车辆都继承它，和我们先前的替代值一样）；BaseParkedCar、BaseCrushableObstacle 写了 UseDirectionCheck=false、UseVehicleStyleCrush=true；BaseWallPiece 写了 AllowAllyCrush=true；步兵、平民、建筑用缺省。
