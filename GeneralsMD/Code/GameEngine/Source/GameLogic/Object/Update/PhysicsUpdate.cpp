@@ -275,6 +275,8 @@ PhysicsBehavior::PhysicsBehavior( Thing *thing, const ModuleData* moduleData ) :
 	m_pui = nullptr;
 	m_bounceSound = nullptr;
 	m_ra3Flight = nullptr;
+	m_ra3CrushKillFrame = 0;
+	m_ra3CrushKiller = INVALID_ID;
 
 #ifdef SLEEPY_PHYSICS
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
@@ -1288,6 +1290,22 @@ UpdateSleepTime PhysicsBehavior::update()
 	USE_PERF_TIMER(PhysicsBehavior)
 	UnitTrace::PhysScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, after this update
 
+	// OpenCNC (rules 4, the vehicle-style crush): its time is up: crushed by its crusher
+	if (m_ra3CrushKillFrame != 0 && TheGameLogic->getFrame() >= m_ra3CrushKillFrame)
+	{
+		m_ra3CrushKillFrame = 0;
+		Object *victim = getObject();
+		if (!victim->isEffectivelyDead())
+		{
+			DamageInfo damageInfo;
+			damageInfo.in.m_damageType = DAMAGE_CRUSH;
+			damageInfo.in.m_deathType = DEATH_CRUSHED;
+			damageInfo.in.m_sourceID = m_ra3CrushKiller;
+			damageInfo.in.m_amount = HUGE_DAMAGE_AMOUNT;
+			victim->attemptDamage(&damageInfo);
+		}
+	}
+
 	// OpenCNC (P2): Red Alert 3's ballistic flight: along its curve, nothing else
 	if (m_ra3Flight != nullptr && !m_ra3Flight->pts.empty())
 		return ra3FlightUpdate();
@@ -1606,6 +1624,9 @@ void PhysicsBehavior::ra3MoverPose(Matrix3D &mtx, const Coord3D &prevPos)
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime PhysicsBehavior::calcSleepTime() const
 {
+	// OpenCNC (rules 4, the vehicle-style crush): awake until its kill
+	if (m_ra3CrushKillFrame != 0)
+		return UPDATE_SLEEP_NONE;
 #ifdef SLEEPY_PHYSICS
 	if (isZero3D(m_vel) &&
 			isZero3D(m_accel) &&
@@ -2556,6 +2577,26 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 		if( LogicPhysics::crushesOnContact(crusherMe, crusheeOther) )
 			crushIt = LogicPhysics::crushDirectionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f);
 
+		// OpenCNC (rules 4, the vehicle-style crush; 23.6.5: 7A34E0's branch, sh23.c E1 / E2): a vehicle on a vehicle, at the
+		// contact (the direction check passing): the victim IMMOBILE, its kill after its CrushKillDelay (the victim's
+		// physics, ra3StartVehicleCrush), the crusher's crushing sound then; not the passed-point kill. Not ours (E0):
+		// 7A34E0's squish volume handed to the crusher's AI (SquishVolume_ctor / 5F450), its 0x19D for CrushAnimTime, the
+		// FX. GGC_RA3_VEHICLE_CRUSH_OLD=1: the passed-point test, as before
+		if( LogicPhysics::vehicleStyleCrush(crusherMe, crusheeOther) )
+		{
+			PhysicsBehavior *victimPhysics = crusheeOther->getPhysics();
+			if( victimPhysics != nullptr
+				&& LogicPhysics::crushDirectionPasses(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f)
+				&& victimPhysics->ra3StartVehicleCrush(crusherMe)
+				&& LogicPhysics::crusherPlaysCrushingSound(crusherMe) )
+			{
+				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound( "SoundCrushing" );
+				crushing.setObjectID( crusherMe->getID() );
+				TheAudio->addAudioEvent( &crushing );
+			}
+			crushIt = FALSE;
+		}
+
 		if( crushIt )
 		{
 			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
@@ -2645,8 +2686,9 @@ void PhysicsBehavior::crc( Xfer *xfer )
 void PhysicsBehavior::xfer( Xfer *xfer )
 {
 
-	// version (OpenCNC (P2): 3, Red Alert 3's objects only: their ballistic flight; Generals' saves as they were)
-	const XferVersion currentVersion = LogicPhysics::sage(getObject()) ? 3 : 2;
+	// version (OpenCNC (P2): 3, Red Alert 3's objects only: their ballistic flight; 4: the vehicle-style crush's kill;
+	// Generals' saves as they were)
+	const XferVersion currentVersion = LogicPhysics::sage(getObject()) ? 4 : 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2719,6 +2761,30 @@ void PhysicsBehavior::xfer( Xfer *xfer )
 	if (version >= 3)
 		ra3XferFlight( xfer );
 
+	// OpenCNC (rules 4): the vehicle-style crush's kill
+	if (version >= 4)
+	{
+		xfer->xferUnsignedInt( &m_ra3CrushKillFrame );
+		xfer->xferObjectID( &m_ra3CrushKiller );
+	}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, the vehicle-style crush; 7A34E0, sh23.c E1): IMMOBILE (status 51: the engine's and Red Alert 3's),
+	the kill after LogicPhysics::vehicleCrushKillDelay; once */
+//-------------------------------------------------------------------------------------------------
+Bool PhysicsBehavior::ra3StartVehicleCrush(Object *crusher)
+{
+	Object *victim = getObject();
+	if (m_ra3CrushKillFrame != 0 || crusher == nullptr || victim->isEffectivelyDead())
+		return FALSE;
+	victim->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IMMOBILE));
+	RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", TRUE);
+	m_ra3CrushKillFrame = TheGameLogic->getFrame() + LogicPhysics::vehicleCrushKillDelay(crusher, victim);
+	m_ra3CrushKiller = crusher->getID();
+	setWakeFrame(victim, UPDATE_SLEEP_NONE);
+	return TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------

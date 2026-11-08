@@ -1,0 +1,27 @@
+# The vehicle-style crush (rules 4; IDA round 23 reader C, 23.6.5: SquishCollide's onCollide 7A34E0, its branch for a
+# VEHICLE crusher on a VEHICLE victim, sh23.c E1 / E2). An Apocalypse tank (crusher 30) drives through two enemy
+# vehicles (crushable 20: a Hammer tank and a Sickle) standing across its way: at the contact each gets IMMOBILE and
+# is killed CrushKillDelay later (BaseVehicle's 1.5 s = 23 logic frames; stand-in for every vehicle, the per-template
+# value is not imported), not at once. GGC_RA3_VEHICLE_CRUSH_OLD=1: killed when the crusher has passed its crush point
+# (Generals' test), as before. The times are ours (the first run's), not a recording's.
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -560 0 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near start -420 0 facing 90
+0: spawn s1 enemy SovietAntiInfantryVehicle near start -300 0 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+5: ap move near start -150 0
+every 2: report ap h1 s1
+# (the first run, 2026-11-08: the Apocalypse touches the Hammer at about 38 and the Sickle at about 74, drives on through
+# both; the Hammer goes at about 61, the Sickle at about 97; with GGC_RA3_VEHICLE_CRUSH_OLD=1 at about 49 and 88, lines
+# 20-21 and 23-24 fail)
+50: expect h1 alive
+50: expect h1 status IMMOBILE
+70: expect h1 dead
+90: expect s1 alive
+90: expect s1 status IMMOBILE
+110: expect s1 dead
+110: expect ap alive
+200: quit

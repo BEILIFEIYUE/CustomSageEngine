@@ -112,6 +112,26 @@ Bool crushesOnContact(const Object *crusher, const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool vehicleStyleCrush(const Object *crusher, const Object *victim)
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_VEHICLE_CRUSH_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_VEHICLE_CRUSH_OLD")[0] == '1';
+	if (old || crusher == nullptr || victim == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher))
+		return FALSE;
+	// (crushesOnContact's own switch too: GGC_RA3_CRUSH_CONTACT_OLD=1 is the whole crush as before)
+	const Bool contactOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD")[0] == '1';
+	return !contactOld && crusher->isKindOf(KINDOF_VEHICLE) && victim->isKindOf(KINDOF_VEHICLE);
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim)
+{
+	if (crusher != nullptr && RA3WeaponStatuses::isOn(crusher, "NO_SQUISHCOLLIDE_DELAY"))
+		return 1;
+	const UnsignedInt frames = (UnsignedInt)ceilf(1.5f * (Real)LOGICFRAMES_PER_SECOND);	// (BaseVehicle's CrushKillDelay)
+	return frames > 0 ? frames : 1;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards)
 {
 	Coord3D dir = *crusher->getUnitDirectionVector2D();

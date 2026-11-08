@@ -125,6 +125,17 @@ Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Rea
 /// those keep the passed-point test). GGC_RA3_CRUSH_CONTACT_OLD=1: Generals' passed-point test and CrushDie's half step
 Bool crushesOnContact(const Object *crusher, const Object *victim);
 
+/// (rules 4, the vehicle-style crush; 23.6.5: 7A34E0's branch when the victim's SquishCollide has UseVehicleStyleCrush or
+/// the victim is a VEHICLE, and the crusher is a VEHICLE; sh23.c E1, asm E2) at the contact (the direction check passing)
+/// the victim gets IMMOBILE (status 51) and is killed after its CrushKillDelay (Wake_addFrame); with the crusher's
+/// NO_SQUISHCOLLIDE_DELAY (status 70) after 1 frame. Ours: a VEHICLE on a VEHICLE (UseVehicleStyleCrush, the parked cars'
+/// and crushable obstacles', is not imported), with the physics' push part; GGC_RA3_VEHICLE_CRUSH_OLD=1: none (the
+/// passed-point test, as before)
+Bool vehicleStyleCrush(const Object *crusher, const Object *victim);
+/// (vehicle-style crush) the frames to the kill: the crusher's NO_SQUISHCOLLIDE_DELAY: 1; else the victim's CrushKillDelay
+/// (stand-in: BaseVehicle's 1.5 s for every vehicle, the per-template value not imported), at least 1
+UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim);
+
 /// (23.6.5, 7A3651-7A371A, E2) the direction check: the victim's centre is not behind the crusher along its facing
 /// (reversed when it moves backwards: Loc+64 & 0x80; ours: backwards = its forward speed < 0) from where it is, or from its
 /// second position (6FD200, its drawn position, not exported; ours: where it was before this frame's move, its position

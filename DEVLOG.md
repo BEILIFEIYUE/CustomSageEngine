@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 规则 4 · 车压车照原版：接触时 IMMOBILE、CrushKillDelay 之后才死（第二十三轮 C 23.6.5，7A34E0 的车辆式分支）
+- **原版**（sh23.c 7A34E0 E1，汇编 E2）：SquishCollide 的 onCollide 里，碾压者是 VEHICLE、而受害者有 UseVehicleStyleCrush 或也是 VEHICLE 时走"车辆式"：接触（方向检查通过）那一刻受害者置状态 51 **IMMOBILE**，模块按 **CrushKillDelay** 之后醒来再杀（BaseVehicle 1.5 s）；碾压者有状态 70 NO_SQUISHCOLLIDE_DELAY 时 1 帧后就杀。c23f 的"碰到就压"当时把车压车留在了将军的"过了压点才死"。
+- **我们**（`~/p2tools/vc/vehcrush_edit.py`，`LogicPhysics.h/.cpp`，`PhysicsUpdate.h/.cpp`）：规则 4（物理的推挤部分）下 VEHICLE 压 VEHICLE：接触且方向检查通过时受害者的物理 `ra3StartVehicleCrush`：IMMOBILE（引擎的和红警 3 的状态），记下碾压者，`vehicleCrushKillDelay` 帧后（碾压者有 NO_SQUISHCOLLIDE_DELAY：1；否则 1.5 s = 23 个逻辑帧，**替身**：BaseVehicle 的值，各模板的 CrushKillDelay 没导入）物理更新里以碾压者为来源、CRUSHED 死；碾压声在接触时。存档：物理模块红警 3 的版本 4 存这两项。`GGC_RA3_VEHICLE_CRUSH_OLD=1` 照旧（过了压点才死）。
+- **不在这次**（E0，记进 DEFERRED.md 带地址）：7A34E0 交给碾压者 AI 的"压扁体积"（6DFEB0 / 77B610）、碾压者 +308 的 0x19D（734FC0，CrushAnimTime）、特效 78DE40、醒来后的杀法细节；UseVehicleStyleCrush（停着的车、可压障碍）等数据没导入。
+- **场景**：新的 `vehcrush.txt`（天启坦克开过横在路上的敌方锤子和镰刀）：接触后各自 IMMOBILE、约 23 帧后死（我们第一次跑的时间，不是录像）；`GGC_RA3_VEHICLE_CRUSH_OLD=1` 第 20、21、23、24 行失败（过了压点就死）。
+- **核对**：完整周期 `l4v8` 对 `l4b7c`：503 个跑法一个不差（这些场景里没有车压车）；F6 12 / F3 49 / f459 63 一样；r4all 判定不变，CRC 只有规则 4 的 `battle5k`（第 600 帧起：天启坦克压车）。强检查（`GGC_RA3_VEHICLE_CRUSH_OLD=1`）：r4all 128 + 128 行 CRC 和 `l4b7c` 一样，F6 / F3 / f459 一样。`vehcrush.txt` 7 / 0（`OLD` 3 / 4）；`crush`、`crushdeath`、`crushlevels` 照旧通过。
+
 ### 红警 3 桥 · 第 7 项（第一步，默认关）：导航网格里有桥层（桥面自己的 tile、两端的离网连接、路径点带层号）
 - **为什么**：导航网格（新寻路，规则 3 起）只有地面一层，红警 3 的桥面不在里面。到现在是两个退路：直线穿过桥的四边形就交给旧寻路（提交 3），两岸是不同连通区时走"桥路线"（导航网格到近端、格子过桥、导航网格到目标，11-04）。设计稿的提交 7：桥面进导航网格、两端用 `DT_OFFMESH_CON` 双向连接、路径点带层号，然后去掉提交 3 的退路；验收是 5 张桥图的 `pf_survey`。
 - **做法**（`~/p2tools/b7/b7_edit.py`，`NavMeshSystem.cpp/.h`，`AIUpdate.cpp`；`GGC_RA3_BRIDGE_NAVLAYER_ON=1` 打开，**默认关：什么都不变**）：

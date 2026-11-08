@@ -208,6 +208,9 @@ public:
 	/// OpenCNC (rules 4, M2): RA3Mover's step made a pose this frame: the physics runs this frame to put it on (the AI runs
 	/// first; asleep, a force would wake it only for the next frame and the pose would be lost)
 	void ra3WakeForMoverPose() { setWakeFrame(getObject(), (UpdateSleepTime)0); }
+	/// OpenCNC (rules 4, the vehicle-style crush, LogicPhysics::vehicleStyleCrush): this vehicle is crushed by another:
+	/// IMMOBILE now, killed (crushed, by it) after LogicPhysics::vehicleCrushKillDelay; FALSE when it already is
+	Bool ra3StartVehicleCrush(Object *crusher);
 	void setTurning(PhysicsTurningType turning) { m_turning = turning; }
 
 	/** This is a force scrub for velocity when ai objects are colliding. */
@@ -356,6 +359,8 @@ private:
 
 	Bool												m_originalAllowBounce;		///< original state of allow bounce
 	RA3Flight*									m_ra3Flight;							///< OpenCNC (P2): Red Alert 3's ballistic flight (none till one is asked)
+	UnsignedInt									m_ra3CrushKillFrame;			///< OpenCNC (rules 4): the vehicle-style crush's kill (0: none)
+	ObjectID										m_ra3CrushKiller;					///< OpenCNC (rules 4): who crushes it
 
 	void setFlag(PhysicsFlagsType f, Bool set) { if (set) m_flags |= f; else m_flags &= ~f; }
 	Bool getFlag(PhysicsFlagsType f) const { return (m_flags & f) != 0; }
