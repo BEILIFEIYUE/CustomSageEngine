@@ -109,6 +109,23 @@ inline Bool crushSegmentByDistance(const Object *crusher)
 /// (R5.12) the crusher plays its SoundCrushing as it crushes
 inline Bool crusherPlaysCrushingSound(const Object *crusher) { return sage(crusher); }
 
+/// (rules 4, the physics' push part; IDA round 24 C 24.6.2, E1: 7A34E0's ally rule, 6FB8D0 0 enemy / 1 neutral / 2 ally)
+/// -1: not ours (Generals' canCrushOrSquish: no allies, an UNMANNED crusher crushes nothing, neutrals crushed);
+/// 1: the relationship lets crusher crush victim: the crusher RAMPAGING (60) or FLEE_OFF_MAP (54), the victim
+/// CRUSHABLE_OBSTACLE, the crusher's CrushAllies, the victim's AllowAllyCrush (any of these: no relationship asked); else
+/// an enemy, or the victim CRUSHABLE_BUILDING, or an UNMANNED VEHICLE victim; 0: refused (a neutral, an ally). Not mapped:
+/// the crusher's "charging" bit (Object+0xB0 bit 21). GGC_RA3_CRUSH_ALLY_OLD=1: -1 always
+Int ra3CrushRelation(const Object *crusher, const Object *victim);
+/// (24.6.2) the physics' crush test with the ally rule: generals (canCrushOrSquish's answer) when ra3CrushRelation is
+/// -1; else the relationship as above, the crusher's level above the victim's, and the crusher not IMMOBILE (51) unless
+/// it has CrushWhileStationary
+Bool ra3MayCrush(const Object *crusher, const Object *victim, Bool generals);
+/// (24.6.2) a crusher with CrushWhileStationary crushes standing (7A34E0's "on the move" test passes); only with the rule
+Bool ra3CrushesStationary(const Object *crusher);
+/// (24.6.3, E1: 78E220) the kill at once needs the crusher's speed at least its top speed x MinCrushVelocityPercent (else
+/// it only slows: 79E630, not done); TRUE when the rule does not apply
+Bool ra3CrushFastEnough(const Object *crusher);
+
 /// whether a crusher has passed a crush point: it is past it (dot < 0) and not too far from it; with sweptCrushPoints
 /// also when its way this frame (velocity) went past the point that near it. dir: the crusher's facing; dot: the
 /// point's distance ahead along it

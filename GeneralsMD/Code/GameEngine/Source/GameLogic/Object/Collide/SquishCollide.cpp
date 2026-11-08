@@ -94,7 +94,14 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 	}
 
 	// order matters: we want to know if IT considers ME to be an ally (a reversal of the usual situation)
-	if( other->getCrusherLevel() > 0 && other->getRelationship(getObject()) != ALLIES)
+	// OpenCNC (rules 4, round 24 C 24.6.2, E1: 7A34E0's ally rule, LogicPhysics::ra3CrushRelation): a neutral or a friend
+	// only by its exceptions; Generals' (not a friend) otherwise
+	const Int ra3Rel = LogicPhysics::ra3CrushRelation(other, getObject());
+	static const Bool s_crushLog = getenv("GGC_RA3_CRUSH_LOG") != nullptr && getenv("GGC_RA3_CRUSH_LOG")[0] == '1';
+	if (s_crushLog && ra3Rel >= 0 && other->getCrusherLevel() > 0 && (ra3Rel == 1) != (other->getRelationship(getObject()) != ALLIES))
+		fprintf(stderr, "[crushrule] f%u squish %u %s -> %u %s: rel %d\n", TheGameLogic->getFrame(), (unsigned)other->getID(),
+			other->getTemplate()->getName().str(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), ra3Rel);
+	if( other->getCrusherLevel() > 0 && (ra3Rel >= 0 ? ra3Rel == 1 : other->getRelationship(getObject()) != ALLIES))
 	{
 		PhysicsBehavior *otherPhysics = other->getPhysics();
 		if (otherPhysics == nullptr)
@@ -127,7 +134,7 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 			((fabs(vel->x) >= 0.01f || fabs(vel->y) >= 0.01f || fabs(vel->z) >= 0.01f) &&
 			 LogicPhysics::crushDirectionPasses(other, self, *vel, otherPhysics->getForwardSpeed2D() < 0.0f)) :
 			(to.x * vel->x + to.y * vel->y > 0.0f);
-		if (squish)
+		if (squish && LogicPhysics::ra3CrushFastEnough(other))	// (24.6.3: 78E220's MinCrushVelocityPercent)
 		{
 			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
 			if (LogicPhysics::crusherPlaysCrushingSound(other) && !getObject()->isEffectivelyDead())

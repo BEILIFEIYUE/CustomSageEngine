@@ -640,6 +640,13 @@ public:
 	Int getRA3CrushKillDelayMs() const { return m_ra3CrushKillDelayMs; }
 	Bool getRA3CrushDirectionCheck() const { return m_ra3CrushDirectionCheck; }
 	Bool getRA3VehicleStyleCrush() const { return m_ra3VehicleStyleCrush; }
+	/// OpenCNC (Red Alert 3, round 24 C 24.6.2, the crush ally rule): its SquishCollide's AllowAllyCrush (+18; walls);
+	/// its CrusherInfo's CrushAllies (+784), CrushWhileStationary (+785), MinCrushVelocityPercent (+744, a fraction; the
+	/// XSD's default 1 %)
+	Bool getRA3AllowAllyCrush() const { return m_ra3AllowAllyCrush; }
+	Bool getRA3CrushAllies() const { return m_ra3CrushAllies; }
+	Bool getRA3CrushWhileStationary() const { return m_ra3CrushWhileStationary; }
+	Real getRA3MinCrushVelocity() const { return m_ra3MinCrushVelocity; }
 	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
 	/// (dieOwner, damagedOwner, productionStarted...; a type may have several). "RA3Eva = <type> <EvaEvent>"
 	const std::vector<std::pair<AsciiString, AsciiString> > &getRA3Eva() const { return m_ra3Eva; }
@@ -677,6 +684,8 @@ public:
 		RA3_KIND_COMMANDO,					///< (bridges, commit 4) 7D1030: not dropped when the bridge under it breaks (not with SNIPER)
 		RA3_KIND_CAN_PLACE_CHARGE,			///< (bridges, commit 4) 7D1030: as COMMANDO
 		RA3_KIND_SNIPER,					///< (bridges, commit 4) 7D1030: dropped all the same
+		RA3_KIND_CRUSHABLE_OBSTACLE,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies too (kindof 231)
+		RA3_KIND_CRUSHABLE_BUILDING,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies and neutrals (kindof 271)
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
@@ -852,6 +861,10 @@ private:
 	Int m_ra3CrushKillDelayMs;		///< OpenCNC (Red Alert 3): getRA3CrushKillDelayMs
 	Bool m_ra3CrushDirectionCheck;	///< OpenCNC (Red Alert 3): getRA3CrushDirectionCheck
 	Bool m_ra3VehicleStyleCrush;	///< OpenCNC (Red Alert 3): getRA3VehicleStyleCrush
+	Bool m_ra3AllowAllyCrush;		///< OpenCNC (Red Alert 3): getRA3AllowAllyCrush
+	Bool m_ra3CrushAllies;			///< OpenCNC (Red Alert 3): getRA3CrushAllies
+	Bool m_ra3CrushWhileStationary;	///< OpenCNC (Red Alert 3): getRA3CrushWhileStationary
+	Real m_ra3MinCrushVelocity;		///< OpenCNC (Red Alert 3): getRA3MinCrushVelocity
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
 	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType
 	AsciiString m_ra3ButtonImage;	///< OpenCNC (Red Alert 3): getRA3ButtonImage

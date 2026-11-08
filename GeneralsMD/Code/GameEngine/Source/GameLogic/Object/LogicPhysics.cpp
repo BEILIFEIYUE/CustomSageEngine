@@ -29,6 +29,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"	// (round 24 C 24.6.3: the crusher's speed)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -160,6 +161,83 @@ UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim)
 	const UnsignedInt frames = ms >= 0 ? (UnsignedInt)ceilf((Real)ms * LOGICFRAMES_PER_MSEC_REAL)
 		: (UnsignedInt)ceilf(1.5f * (Real)LOGICFRAMES_PER_SECOND);
 	return frames > 0 ? frames : 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+// (round 24 C 24.6.2) the ally rule applies: rules 4's push part on the crusher, not GGC_RA3_CRUSH_ALLY_OLD=1
+static Bool ra3AllyRuleOn(const Object *crusher)
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLY_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLY_OLD")[0] == '1';
+	return !old && crusher != nullptr && OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher);
+}
+
+//-------------------------------------------------------------------------------------------------
+Int ra3CrushRelation(const Object *crusher, const Object *victim)
+{
+	if (victim == nullptr || !ra3AllyRuleOn(crusher))
+		return -1;
+	static const Int s_rampage = RA3WeaponStatuses::statusIndex("RAMPAGING");
+	static const Int s_flee = RA3WeaponStatuses::statusIndex("FLEE_OFF_MAP");
+	if ((s_rampage >= 0 && RA3WeaponStatuses::isOn(crusher, s_rampage)) || (s_flee >= 0 && RA3WeaponStatuses::isOn(crusher, s_flee)))
+		return 1;
+	const ThingTemplate *ct = crusher->getTemplate(), *vt = victim->getTemplate();
+	if (vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CRUSHABLE_OBSTACLE) || ct->getRA3CrushAllies() || vt->getRA3AllowAllyCrush())
+		return 1;
+	if (crusher->getRelationship(victim) == ENEMIES)
+		return 1;
+	if (vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CRUSHABLE_BUILDING))
+		return 1;
+	if (victim->isDisabledByType(DISABLED_UNMANNED) && victim->isKindOf(KINDOF_VEHICLE))
+		return 1;
+	return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool ra3MayCrushRule(const Object *crusher, const Object *victim, Int rel)
+{
+	if (rel == 0)
+		return FALSE;
+	const UnsignedByte level = crusher->getCrusherLevel();
+	if (level == 0 || level <= victim->getCrushableLevel())
+		return FALSE;
+	static const Int s_immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
+	if (!crusher->getTemplate()->getRA3CrushWhileStationary() && s_immobile >= 0 && RA3WeaponStatuses::isOn(crusher, s_immobile))
+		return FALSE;
+	return TRUE;
+}
+
+Bool ra3MayCrush(const Object *crusher, const Object *victim, Bool generals)
+{
+	const Int rel = ra3CrushRelation(crusher, victim);
+	if (rel < 0)
+		return generals;
+	const Bool may = ra3MayCrushRule(crusher, victim, rel);
+	// (diagnosis, reads only) GGC_RA3_CRUSH_LOG=1: where the rule answers otherwise than Generals'
+	static const Bool s_log = getenv("GGC_RA3_CRUSH_LOG") != nullptr && getenv("GGC_RA3_CRUSH_LOG")[0] == '1';
+	if (s_log && may != generals)
+		fprintf(stderr, "[crushrule] f%u %u %s -> %u %s: rel %d, generals %d, ours %d\n", TheGameLogic->getFrame(),
+			(unsigned)crusher->getID(), crusher->getTemplate()->getName().str(), (unsigned)victim->getID(),
+			victim->getTemplate()->getName().str(), rel, (int)generals, (int)may);
+	return may;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool ra3CrushesStationary(const Object *crusher)
+{
+	return ra3AllyRuleOn(crusher) && crusher->getTemplate()->getRA3CrushWhileStationary();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool ra3CrushFastEnough(const Object *crusher)
+{
+	if (!ra3AllyRuleOn(crusher))
+		return TRUE;
+	const AIUpdateInterface *ai = crusher->getAI();
+	const PhysicsBehavior *phys = crusher->getPhysics();
+	if (ai == nullptr || ai->getCurLocomotor() == nullptr || phys == nullptr)
+		return TRUE;
+	const Real top = ai->getCurLocomotor()->getMaxSpeedForCondition(BODY_PRISTINE);
+	return phys->getVelocityMagnitude() >= top * crusher->getTemplate()->getRA3MinCrushVelocity();
 }
 
 //-------------------------------------------------------------------------------------------------

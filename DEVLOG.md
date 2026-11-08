@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 碾压的友军规则（第二十四轮 C 24.6.2，7A34E0）和它要的数据
+- **原版**（cr24 E1）：6FB8D0 是"碾压者看受害者"的关系，0 敌人、1 中立、2 友军。7A34E0（SquishCollide 的 onCollide）里**中立和友军都不碾**，除非：碾压者状态 60 RAMPAGING 或 54 FLEE_OFF_MAP、碾压者在冲锋（Object+0xB0 位 21）、受害者是 CRUSHABLE_OBSTACLE、碾压者 CrusherInfo 有 CrushAllies、受害者 SquishCollide 有 AllowAllyCrush（这几条任何一条成立就不看关系）；否则只碾敌人，另外受害者是 CRUSHABLE_BUILDING、或受害者是没人开的车（DISABLED_UNMANNED 且 VEHICLE）也碾。碾压者还要在动（CrushWhileStationary 的例外），"立刻杀"还要碾压者速度至少是最大速度 × MinCrushVelocityPercent（78E220）。将军是：只拒绝友军，碾压者没人开时一律不碾，中立照碾。
+- **修改**（`~/p2tools/r24/c2/c2_edit.py`）：导入器写 `RA3CrushAllies`、`RA3CrushWhileStationary`、`RA3MinCrushVelocity`（CrusherInfo）、`RA3AllowAllyCrush`（SquishCollide），`RA3KindOfExtra` 加 CRUSHABLE_OBSTACLE / CRUSHABLE_BUILDING；LogicPhysics 加 `ra3CrushRelation` / `ra3MayCrush` / `ra3CrushesStationary` / `ra3CrushFastEnough`，物理的碾压（`checkForOverlapCollision` 两个方向）和 SquishCollide 的门用它们；`RA3Push::crushes`（75CE20）加"没人开的车"。规则 4 的推挤部分打开时生效，`GGC_RA3_CRUSH_ALLY_OLD=1` 照旧。
+- **没做**：冲锋的那一位（谁置位没导出）、相等等级只碾道具的那条（CrushEqualLevelProps）、速度不够时只减速（79E630）；寻路里将军的 `checkForMovement` 还把中立当成碾得动。
+- **核对**：完整周期 `l4c2` 对 `l4t3`：将军录像、红警 3 录像、g2 / g3 一个不差；F6 / F3 一样；规则 4 的组（a / b / p / o / t11 和 old*）、f459 那组（miner_loop、mining）和 r4all（r4、r4g2 各 27 个）有 CRC 变，**判定一个不变**。变的原因（`GGC_RA3_CRUSH_LOG=1` 的探针 `l4c2g`）：全是**中立的树和路牌**（HV_Tree01、HB_Tree09、CC_Tree03、HB_Tree07、HB_Sign07）：将军的规则把它们当可碾的压死，原版的规则中立不碾（树照旧由 ToppleUpdate 推倒）；可压的障碍物（CC_Auto 等，CRUSHABLE_OBSTACLE）照旧压。`crush`、`crushdeath`、`crushlevels`、`voices` 96 / 97 都是敌人，不变。导入的值（`GGC_RA3_INI_DUMP`）：盟军墙 AllowAllyCrush、CrushableLevel 25；锤子 20 / 20、天启 30 / 31，MinCrushVelocity 0.01。强核对（`GGC_RA3_CRUSH_ALLY_OLD=1`）：r4all `l4c2h` = `l4t3x` 128 + 128，F6 12 / F3 49 / f459 63 = `l4t3`。提交时加了只读的诊断输出 `GGC_RA3_CRUSH_LOG=1`（`[crushrule]`：规则和将军答得不一样的地方）。
+
 ### 规则 4 · 碾压：车式碾压的延时按原版截断成帧（1.5 s = 22 帧，不是 23）
 - **原版**（第二十四轮 C 24.6.3，cr24 E1：4D45D0 `Scale_orCeil(GameLogic, 秒, 0)`，第三参的低字节 0 → `(int)(每秒帧数 × 秒)`，截断）：CrushKillDelay 和 CrushAnimTime 都这样换成帧。我们先前向上取整：1.5 s 得 23 帧（应 22），0.5 s 得 8 帧（应 7）。
 - **修改**（`~/p2tools/r24/c3/c3_edit.py`，`LogicPhysics.cpp`）：`vehicleCrushKillDelay` 改成 `(UnsignedInt)(每秒帧数 × 秒)`，至少 1（碾压者有 70 号状态时仍是 1）。`GGC_RA3_CRUSH_TRUNC_OLD=1` 照旧向上取整。CrushAnimTime 我们没用（碾压者的 VEHICLE_CRUSH_CENTER 模型条件没做），没有可改的。

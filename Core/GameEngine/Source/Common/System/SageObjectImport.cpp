@@ -3561,6 +3561,16 @@ std::string Importer::object(const Asset &go)
 		crushableLevel = std::max(0, level("CrushableLevel", 127));
 		s += "  CrusherLevel = " + std::to_string(crusherLevel) + "\n";
 		s += "  CrushableLevel = " + std::to_string(crushableLevel) + "\n";
+		// (round 24 C 24.6.2, the crush ally rule: 7A34E0 / 78E220) CrushAllies, CrushWhileStationary, MinCrushVelocityPercent
+		if (ci.valid())
+		{
+			if (ci.getBool("CrushAllies", false))
+				s += "  RA3CrushAllies = Yes\n";
+			if (ci.getBool("CrushWhileStationary", false))
+				s += "  RA3CrushWhileStationary = Yes\n";
+			if (ci.has("MinCrushVelocityPercent"))
+				s += "  RA3MinCrushVelocity = " + num(ci.getFloat("MinCrushVelocityPercent", 0.01f)) + "\n";
+		}
 		for (const TokenObject &ex : ci.valid() ? ci.list("ExtraCrushLevels") : std::vector<TokenObject>())
 		{
 			auto exLevel = [&](const char *field, int fallback)
@@ -3626,7 +3636,9 @@ std::string Importer::object(const Asset &go)
 			for (const char *k : { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", "PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP",
 			                       "OPTIMIZED_SOUND",
 			                       // (bridges, commit 4) the three 7D1030 reads (a bridge breaking under it)
-			                       "COMMANDO", "CAN_PLACE_CHARGE", "SNIPER" })
+			                       "COMMANDO", "CAN_PLACE_CHARGE", "SNIPER",
+			                       // (round 24 C 24.6.2) the two 7A34E0's ally rule reads
+			                       "CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())
@@ -4446,6 +4458,9 @@ std::string Importer::object(const Asset &go)
 			s += "  RA3CrushKillDelay = " + std::to_string((int)roundf(m.getFloat("CrushKillDelay", 0.5f) * 1000)) + "\n";
 			s += std::string("  RA3CrushDirectionCheck = ") + (m.getBool("UseDirectionCheck", true) ? "Yes" : "No") + "\n";
 			s += std::string("  RA3VehicleStyleCrush = ") + (m.getBool("UseVehicleStyleCrush", false) ? "Yes" : "No") + "\n";
+			// (round 24 C 24.6.2) AllowAllyCrush (+18): its allies may crush it (the walls)
+			if (m.getBool("AllowAllyCrush", false))
+				s += "  RA3AllowAllyCrush = Yes\n";
 		}
 		else if (m.isType("AutoHealBehavior"))
 		{

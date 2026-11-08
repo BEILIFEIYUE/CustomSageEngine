@@ -2243,7 +2243,8 @@ static Bool perpsLogicallyEqual( Real perpOne, Real perpTwo )
 Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 {
 	//This is the most Supreme Truth... that unless I am moving right now, I may not crush anything!
-	if ( isVerySmall3D( *getVelocity() ) )
+	// OpenCNC (rules 4, round 24 C 24.6.2: 7A34E0) but one with CrushWhileStationary (LogicPhysics::ra3CrushesStationary)
+	if ( isVerySmall3D( *getVelocity() ) && !LogicPhysics::ra3CrushesStationary( getObject() ) )
 		return false;
 
 
@@ -2251,8 +2252,10 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
   Object* crusheeOther = other;
 
 	//Determine if we can crush the other object.
-	Bool selfCrushingOther = crusherMe->canCrushOrSquish( crusheeOther, TEST_CRUSH_ONLY );
-	Bool selfBeingCrushed = crusheeOther->canCrushOrSquish( crusherMe, TEST_CRUSH_ONLY );
+	// OpenCNC (rules 4, round 24 C 24.6.2, E1: 7A34E0's ally rule, LogicPhysics::ra3MayCrush): no neutral or friend
+	// crushed but by its exceptions, an UNMANNED victim (not crusher) the vehicles' exception; Generals' otherwise
+	Bool selfCrushingOther = LogicPhysics::ra3MayCrush( crusherMe, crusheeOther, crusherMe->canCrushOrSquish( crusheeOther, TEST_CRUSH_ONLY ) );
+	Bool selfBeingCrushed = LogicPhysics::ra3MayCrush( crusheeOther, crusherMe, crusheeOther->canCrushOrSquish( crusherMe, TEST_CRUSH_ONLY ) );
 
 	if( selfCrushingOther && selfBeingCrushed )
 	{
@@ -2596,6 +2599,10 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			}
 			crushIt = FALSE;
 		}
+
+		// OpenCNC (rules 4, round 24 C 24.6.3, E1: 78E220) the kill at once only at MinCrushVelocityPercent of its top speed
+		if( crushIt && !LogicPhysics::ra3CrushFastEnough(crusherMe) )
+			crushIt = FALSE;
 
 		if( crushIt )
 		{

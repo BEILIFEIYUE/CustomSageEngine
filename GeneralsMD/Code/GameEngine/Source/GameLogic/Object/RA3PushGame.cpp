@@ -1025,6 +1025,12 @@ Bool crushes( const Object *obj, const Object *other, Bool squishToo )
 	const Bool onPath = stillMoving( obj ) && ai->getPath() != nullptr;
 	if (!onPath && !TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getLocomotorSet(), obj->getPosition(), other->getPosition() ))
 		return FALSE;
+	// (round 24 C 24.6.1, E1: 75CE20 = 75CD30 && (an UNMANNED VEHICLE || 6FB8D0 == 0)): an UNMANNED vehicle too (rules 4's
+	// push part; GGC_RA3_CRUSH_ALLY_OLD=1: enemies only, as before)
+	const Bool allyOld = envOn( GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLY_OLD") );
+	if (!allyOld && OpenCNCRules::physicsPart( OpenCNCRules::PHYS_PUSH, obj ) && other->isDisabledByType( DISABLED_UNMANNED )
+		&& other->isKindOf( KINDOF_VEHICLE ))
+		return TRUE;
 	return obj->getRelationship( other ) == ENEMIES;
 }
 

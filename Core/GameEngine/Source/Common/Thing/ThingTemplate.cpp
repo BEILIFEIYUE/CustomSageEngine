@@ -129,7 +129,8 @@ static void parseKindOfFromINI(INI* ini, void* instance, void *store, const void
 /// OpenCNC (Red Alert 3, rules 4 M3): ThingTemplate::RA3KindOfExtra's names (Red Alert 3's KindOf names)
 static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE",
 	"PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP", "OPTIMIZED_SOUND",
-	"COMMANDO", "CAN_PLACE_CHARGE", "SNIPER", nullptr };	// (bridges, commit 4) 7D1030's three
+	"COMMANDO", "CAN_PLACE_CHARGE", "SNIPER",	// (bridges, commit 4) 7D1030's three
+	"CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING", nullptr };	// (round 24 C 24.6.2) 7A34E0's two
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =
@@ -281,6 +282,10 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3CrushKillDelay",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3CrushKillDelayMs ) },
 	{ "RA3CrushDirectionCheck",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushDirectionCheck ) },
 	{ "RA3VehicleStyleCrush",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3VehicleStyleCrush ) },
+	{ "RA3AllowAllyCrush",		INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3AllowAllyCrush ) },
+	{ "RA3CrushAllies",			INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3CrushAllies ) },
+	{ "RA3CrushWhileStationary",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushWhileStationary ) },
+	{ "RA3MinCrushVelocity",	INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3MinCrushVelocity ) },
 	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
 	{ "RA3QueueType",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3QueueType ) },
 	{ "RA3ButtonImage",				INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3ButtonImage ) },
@@ -1110,6 +1115,10 @@ ThingTemplate::ThingTemplate() :
 	m_ra3CrushKillDelayMs = -1;	// (no SquishCollide)
 	m_ra3CrushDirectionCheck = TRUE;
 	m_ra3VehicleStyleCrush = FALSE;
+	m_ra3AllowAllyCrush = FALSE;
+	m_ra3CrushAllies = FALSE;
+	m_ra3CrushWhileStationary = FALSE;
+	m_ra3MinCrushVelocity = 0.01f;	// (the XSD's default, 1 %)
 	m_ra3KindOfExtra = 0;
 	m_crusherLevel = 0;			//Unspecified, this object is unable to crush anything!
 	m_crushableLevel = 255; //Unspecified, this object is unable to be crushed by anything!
