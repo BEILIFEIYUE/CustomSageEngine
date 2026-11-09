@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 幻影坦克的伪装进状态机：模式 12 的 Disguise 姿态根、0 → 15 次更新 → 2000（第二十四轮 D 24.9 (c)）
+- **原版**（dg24 E1）：模式 12（DisguiseWhenIdleAIStateMachine）在单位的根表上把 93 / 16 / 79 / 94 / 95 换成 Disguise 版（81DEE0 只有替换行）：93 的子机 811490、16 / 79 的 837850、94 的 827510 都是原姿态子机把 0 换成 `UnitAIDisguiseWhenIdleState`，95 的子机直接是 7F55A0；7F55A0 = {0 TimedIdle（15 次更新）→ 2000，2000 `UnitAIDisguiseState`}。2000 的进入 = 更新 = 7F54F0：已伪装且能力不能用 → 现形（753BB0），没伪装且能用 → 伪装（vt+0x6C，7CA0D0），永不自己结束；清理 7EE9A0 = 现形。
+- **修改**（`~/p2tools/r24/dg/dg_edit.py`）：模式 12 的根换成 `RA3DisguiseRoot`（UNIT_ROOT 建好以后复制，换上面五行）；新状态 `RA3DisguiseState`（2000）、`RA3DisguiseWhenIdleState`（Disguise 的 0 和 95）；Disguise 子机由原子机复制、只换 0（**替身**：换上的 0 的条件表 C5944C / C5B304 / C5ACC0 没导出，沿用原 0 的条件；95 的 7053A0 用 F8 的 standHere）。`RA3DisguiseUpdate` 在规则 4 的模式 12 下只管"怎么变 / 怎么还原"（`ra3PropUsable` = 有道具伪装、有隐身模块、PreventStatus 都没开），它自己的 AutoDelay 和"移动 / 攻击就现形"让给状态机。`GGC_RA3_DISGUISE_FSM_OLD=1` 照旧（模式 12 用 ROOT，模块自己计时）。
+- **结果**：disguise（规则 4）20 / 0：mt 在 95（HOLD_FIRE）的 0 从第 5 帧数起，第 20 帧进 2000 变树，下移动命令的第 87 帧离开 2000、当帧现形；规则 3 和开关开着时一样 20 / 0。
+- **核对**：完整周期 `l4dg` 对 `l4pm`：fullpar（将军录像、红警 3 录像、g2 / g3、规则 4 各组）一个不差，F6 / F3 / f459 一样；r4all 的 r4 / r4g2 各 4 个 CRC 变（battle5k、beams、disguise、evaplayer：有幻影坦克的），**判定一个不变**。强核对（开关开）：r4all `l4dgh` = `l4pmx` 128 + 128，F6 / F3 / f459 = `l4pm`。
+
 ### 规则 4 · 开火请求和前摇隔一帧（第二十四轮 D 24.7 (a) 改动 1）
 - **原版**（fa24 E1）：武器槽的每帧更新 7AD200 先跑完槽里所有武器的状态机、把各武器的请求位 +96 清零，**最后**才用 759DF0 重新给当前武器请求；Ready（75A460 / 6DC190）只看 +96，所以第 k 帧第一次给请求，第 k + 1 帧状态机才进 PreFire（7AD3E0：开始帧 k + 1、长度 N）。PreAttackDelay 换帧（ceil(15 × 秒)、两端都含的随机）和我们一样，差的只是这一帧。
 - **修改**（`~/p2tools/r24/prefire/prefire_edit.py`、`prefire2_edit.py`）：`Weapon::ra3NoteRequest`——每帧瞄准 / 射程测试成立就记一次请求（`ra3AimPermits`、`weaponSetFire`，不管武器在什么状态）；`ra3PreFireRequestMatured`——武器在 READY、这一发要前摇（`ra3WantsPreFire`）时，只有上一帧也有请求才 `preFireWeapon`，所以新出现的请求要等一帧，冷却 / 换弹完回到 READY、请求一直在的武器当帧就走（75A460 的 `−(+96 != 0)`）。第一版只在 READY 时记请求，等于每一发都晚一帧，attack_flee（F3）第 24 / 25 行坏了，已改。三处用它：`AIAttackFireWeaponState` 的进入和更新、`weaponSetFire`（车身武器）。只在规则 4、红警 3 的武器时间下；请求帧不进存档（红警 3 模式还没有存档，和同类字段一样）。`GGC_RA3_PREFIRE_LATENCY_OLD=1` 照旧同帧。

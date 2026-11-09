@@ -138,6 +138,41 @@ Bool RA3DisguiseUpdate::prevented() const
 }
 
 //-------------------------------------------------------------------------------------------------
+RA3DisguiseUpdate *RA3DisguiseUpdate::of( Object *obj )
+{
+	if ( obj == nullptr )
+		return nullptr;
+	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+		if ( RA3DisguiseUpdate *d = dynamic_cast<RA3DisguiseUpdate *>( *m ) )
+			return d;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3DisguiseUpdate::ra3PropUsable() const
+{
+	if ( getRA3DisguiseUpdateModuleData()->m_propDisguise.isEmpty() || getObject()->getStealth() == nullptr )
+		return FALSE;
+	return !prevented();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3DisguiseUpdate::ra3PropDisguised() const
+{
+	const StealthUpdate *stealth = getObject()->getStealth();
+	return stealth && stealth->isDisguised();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3DisguiseUpdate::ra3Undisguise()
+{
+	m_stillSince = 0;
+	if ( StealthUpdate *stealth = getObject()->getStealth() )
+		if ( stealth->isDisguised() )
+			stealth->disguiseAsObject( nullptr );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (PropDisguise) whether it is moving or attacking: what ends the disguise as a prop */
 //-------------------------------------------------------------------------------------------------
 Bool RA3DisguiseUpdate::busy() const
@@ -286,6 +321,9 @@ UpdateSleepTime RA3DisguiseUpdate::update()
 	}
 	if (d->m_propDisguise.isEmpty() || !stealth)
 		return UPDATE_SLEEP_FOREVER;
+	// (rules 4, round 24 D 24.9 (c)) its state machine's 0 -> 2000 and leaving 2000 do it (ra3DisguiseByMachine)
+	if (ra3DisguiseByMachine(obj))
+		return UPDATE_SLEEP(3);
 
 	// by itself: after standing still for AutoDelay; moving, attacking or a PreventStatus ends it
 	const Bool stop = busy() || prevented();

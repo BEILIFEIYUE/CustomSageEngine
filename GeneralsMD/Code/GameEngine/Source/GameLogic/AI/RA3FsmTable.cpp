@@ -168,6 +168,7 @@
 #include "Common/ResourceGatheringManager.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (F11: SupplyTruckAIInterface)
+#include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
 
 #include <float.h>
 #include <stdio.h>
@@ -5682,6 +5683,163 @@ void buildStanceRows()
 }
 
 /// (F9) 77 added in UNIT_ROOT (modes 7 and 3) and a native 15's success and 7F2430 to it, unless GGC_RA3_GARRISON_OLD=1
+//-------------------------------------------------------------------------------------------------
+// (rules 4, round 24 D 24.9 (c); dg24 E1: 7F54F0, 7EE9A0, 7F55A0, 811490 / 837850 / 827510, root_callbacks.tsv 81DEE0)
+// mode 12 DisguiseWhenIdleAIStateMachine (the Mirage tank): the unit's root (810BD0's rows, UNIT_ROOT; 81DEE0's own
+// rows are replacements only) with the stance roots' Disguise versions: 93 UnitAIDisguiseAggressiveState (child 811490:
+// 8016A0 with its 0 replaced), 16 / 79 UnitAIDisguiseGuardPositionState (837850: 8370C0 with its 0 replaced), 94
+// UnitAIDisguiseHoldGroundState (827510: 820760 with its 0 replaced), 95 UnitAIDisguiseHoldFireState (7F55A0 itself).
+// The 0 they get: UnitAIDisguiseWhenIdleState (C54C38), child 7F55A0 DisguiseWhenIdleStateMachine: 0 TimedIdle 15
+// updates -> 2000 UnitAIDisguiseState, which each frame disguises the unit as a prop while its power may be used and
+// takes the disguise off when not (7F54F0); leaving 2000 takes it off (7EE9A0). Stand-ins: the replaced 0's conditions
+// (C5944C / C5B304 / C5ACC0 not exported: the original 0's kept), 95's 7053A0 (ours: standHere, as F8's 95).
+// GGC_RA3_DISGUISE_FSM_OLD=1: mode 12 on ROOT, the module's own AutoDelay (as before)
+Bool disguiseFsmOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DISGUISE_FSM_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_FSM_OLD")[0] == '1';
+	return old;
+}
+
+/// 2000 UnitAIDisguiseState (C51150; enter = update 7F54F0 through 802170, cleanup 7EE9A0)
+class RA3DisguiseState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DisguiseState, "RA3DisguiseState" )
+public:
+	RA3DisguiseState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return step(); }
+	virtual StateReturnType update() override { return step(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( RA3DisguiseUpdate *m = RA3DisguiseUpdate::of( getMachineOwner() ) )
+			m->ra3Undisguise();
+	}
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	/// 7F54F0: disguised and not usable -> off (753BB0); not disguised and usable -> on (vt+0x6C, 7CA0D0); never done
+	StateReturnType step()
+	{
+		RA3DisguiseUpdate *m = RA3DisguiseUpdate::of( getMachineOwner() );
+		if ( m == nullptr )
+			return STATE_CONTINUE;
+		const Bool disguised = m->ra3PropDisguised();
+		const Bool usable = m->ra3PropUsable();
+		if ( disguised && !usable )
+			m->ra3Undisguise();
+		else if ( !disguised && usable )
+			m->ra3DisguiseAsProp();
+		return STATE_CONTINUE;
+	}
+};
+RA3DisguiseState::~RA3DisguiseState() { }
+
+/// UnitAIDisguiseWhenIdleState (C54C38) and 95 UnitAIDisguiseHoldFireState (C56E78; enter 7FF3B0: 7053A0(owner, 0, 1),
+/// then the child): the child 7F55A0 (the row's); the cleanup: the child goes (2000 takes the disguise off)
+class RA3DisguiseWhenIdleState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DisguiseWhenIdleState, "RA3DisguiseWhenIdleState" )
+public:
+	RA3DisguiseWhenIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		if ( getDef().id == RA3States::HOLD_FIRE )
+			standHere( getMachineOwner() );
+		return enterChild();
+	}
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override { releaseChild(); }
+};
+RA3DisguiseWhenIdleState::~RA3DisguiseWhenIdleState() { }
+
+State *makeDisguise( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DisguiseState)( machine, def ); }
+State *makeDisguiseWhenIdle( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DisguiseWhenIdleState)( machine, def ); }
+
+/// 7F55A0 DisguiseWhenIdleStateMachine (dg24 E1): 0 UnitAITimedIdleState (15 updates; 2000 / 0), 2000 (0 / 0)
+const SageFsm::StateDef DISGUISE_IDLE_ROWS[] =
+{
+	{ 0,    "UnitAITimedIdleState", &makeTimedIdle, 15, 2000, 0, nullptr, 0, nullptr, SageFsm::SF_IDLE },
+	{ 2000, "UnitAIDisguiseState",  &makeDisguise,  0,  0,    0, nullptr, 0, nullptr, SageFsm::SF_IDLE },
+};
+const SageFsm::MachineDef DISGUISE_IDLE_MACHINE =
+{
+	"DisguiseWhenIdleStateMachine", 0x7F55A0, DISGUISE_IDLE_ROWS, (UnsignedShort)( sizeof(DISGUISE_IDLE_ROWS) / sizeof(DISGUISE_IDLE_ROWS[0]) )
+};
+
+/// the Disguise stance children: the stance's own child with its 0 UnitAIDisguiseWhenIdleState (child 7F55A0)
+SageFsm::StateDef s_dgAggressiveRows[ sizeof(AGGRESSIVE_ROWS) / sizeof(AGGRESSIVE_ROWS[0]) ];
+SageFsm::StateDef s_dgGuardRows[ sizeof(GUARD_POSITION_ROWS) / sizeof(GUARD_POSITION_ROWS[0]) ];
+SageFsm::StateDef s_dgHoldRows[ sizeof(HOLD_GROUND_ROWS) / sizeof(HOLD_GROUND_ROWS[0]) ];
+SageFsm::MachineDef s_dgAggressive = { "DisguiseAggressiveStateMachine", 0x811490, s_dgAggressiveRows, 0 };
+SageFsm::MachineDef s_dgGuard = { "DisguiseGuardPositionStateMachine", 0x837850, s_dgGuardRows, 0 };
+SageFsm::MachineDef s_dgHold = { "DisguiseHoldGroundStateMachine", 0x827510, s_dgHoldRows, 0 };
+SageFsm::StateDef s_disguiseRows[ sizeof(s_unitRootRows) / sizeof(s_unitRootRows[0]) ];
+SageFsm::MachineDef s_disguiseRoot = { "RA3Root", 0, nullptr, 0 };
+
+void disguiseChild( SageFsm::MachineDef &out, SageFsm::StateDef *rows, const SageFsm::MachineDef &in )
+{
+	for ( UnsignedShort i = 0; i < in.count; ++i )
+	{
+		rows[i] = in.rows[i];
+		if ( rows[i].id == 0 )
+		{
+			rows[i].origClass = "UnitAIDisguiseWhenIdleState";
+			rows[i].make = &makeDisguiseWhenIdle;
+			rows[i].child = &DISGUISE_IDLE_MACHINE;
+		}
+	}
+	out.count = in.count;
+}
+
+/// (round 24 D (c)) mode 12's root, after UNIT_ROOT is complete; GGC_RA3_DISGUISE_FSM_OLD=1: ROOT
+void buildDisguiseRoot()
+{
+	if ( disguiseFsmOld() )
+	{
+		s_disguiseRoot = ROOT;
+		return;
+	}
+	disguiseChild( s_dgAggressive, s_dgAggressiveRows, AGGRESSIVE_MACHINE );
+	disguiseChild( s_dgGuard, s_dgGuardRows, GUARD_POSITION_MACHINE );
+	disguiseChild( s_dgHold, s_dgHoldRows, HOLD_GROUND_MACHINE );
+	for ( UnsignedShort i = 0; i < UNIT_ROOT.count; ++i )
+	{
+		SageFsm::StateDef row = s_unitRootRows[i];
+		if ( row.id == RA3States::AGGRESSIVE && row.child == &AGGRESSIVE_MACHINE )
+		{
+			row.origClass = "UnitAIDisguiseAggressiveState";
+			row.child = &s_dgAggressive;
+		}
+		else if ( ( row.id == RA3States::GUARD || row.id == RA3States::GUARD_AREA ) && row.make == &makeGuard )
+		{
+			row.origClass = "UnitAIDisguiseGuardPositionState";
+			row.child = &s_dgGuard;
+		}
+		else if ( row.id == RA3States::HOLD_GROUND && row.child == &HOLD_GROUND_MACHINE )
+		{
+			row.origClass = "UnitAIDisguiseHoldGroundState";
+			row.child = &s_dgHold;
+		}
+		else if ( row.id == RA3States::HOLD_FIRE && row.make == &makeStanceIdle )
+		{
+			row.origClass = "UnitAIDisguiseHoldFireState";
+			row.make = &makeDisguiseWhenIdle;
+			row.child = &DISGUISE_IDLE_MACHINE;
+		}
+		s_disguiseRows[i] = row;
+	}
+	s_disguiseRoot.name = "RA3DisguiseRoot";
+	s_disguiseRoot.origCtor = 0;
+	s_disguiseRoot.rows = s_disguiseRows;
+	s_disguiseRoot.count = UNIT_ROOT.count;
+}
+
 void buildGarrisonRows()
 {
 	if ( garrisonOld() )
@@ -5703,7 +5861,7 @@ const SageFsm::GameTable s_ra3Table =
 	{
 		// (F2 part 2) 3 HordeAIStateMachine is built over 7's 810BD0 (80F5F0): the same move rows
 		&ROOT, &ROOT, &ROOT, &UNIT_ROOT, &ROOT, &ROOT, &ROOT, &UNIT_ROOT,
-		&ROOT, &s_oreMinerRoot, &s_oreMinerRoot, &ROOT, &ROOT, &ROOT, &ROOT, &ROOT,
+		&ROOT, &s_oreMinerRoot, &s_oreMinerRoot, &ROOT, &s_disguiseRoot, &ROOT, &ROOT, &ROOT,	// (12: round 24 D (c))
 	},
 	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
 	( 1u << SageFsm::SITE_UNIT ) | ( minerOld() ? 0u : 1u << SageFsm::SITE_SUPPLY_TRUCK ),	// (jets: F10; F11: the miners)
@@ -5714,6 +5872,21 @@ const SageFsm::GameTable s_ra3Table =
 	COMMANDS, (Int)( sizeof(COMMANDS) / sizeof(COMMANDS[0]) ),
 	&RA3FsmOrig::s_table,
 };
+
+} // namespace (round 24 D (c): ra3DisguiseByMachine is the module's)
+
+/// (rules 4, round 24 D 24.9 (c)) the object's machine is mode 12's Disguise root (RA3DisguiseUpdate.h)
+Bool ra3DisguiseByMachine( const Object *obj )
+{
+	if ( obj == nullptr || disguiseFsmOld() )
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>( obj )->getAI();
+	const SageMachine *machine = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	return machine != nullptr && machine->getMode() == 12 && SageFsm::nativeRow( obj, RA3States::HOLD_FIRE );
+}
+
+namespace
+{
 
 const char *ra3Name( Int mode, StateID id )
 {
@@ -5770,6 +5943,7 @@ void SageFsm::registerRA3Tables()
 	buildGuardRows();	// (F5)
 	buildGarrisonRows();	// (F9: after F6's 15)
 	buildStanceRows();	// (F8)
+	buildDisguiseRoot();	// (round 24 D (c): after UNIT_ROOT is complete)
 	buildOreMinerRoot();	// (F11)
 	registerGame( &s_ra3Table );
 }

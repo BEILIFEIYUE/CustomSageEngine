@@ -67,6 +67,10 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, round 24 D 24.9 (c)): the object's disguise as a prop is its state machine's (mode 12's 2000:
+/// RA3FsmTable.cpp), not the module's own AutoDelay; FALSE with GGC_RA3_DISGUISE_FSM_OLD=1 or without that machine
+Bool ra3DisguiseByMachine( const Object *obj );
+
 class RA3DisguiseUpdate : public SpecialPowerUpdateModule
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DisguiseUpdate, "RA3DisguiseUpdate" )
@@ -96,6 +100,15 @@ public:
 	/// 0 unknown). Without one (headless), TerrainDisguise is not used
 	typedef Int (*TerrainClassQuery)(Real x, Real y);
 	static void setTerrainClassQuery(TerrainClassQuery q);
+
+	/// OpenCNC (rules 4, round 24 D 24.9 (c)): for mode 12's 2000 UnitAIDisguiseState (RA3FsmTable.cpp): the object's
+	/// module (nullptr: none), whether its disguise as a prop may be used now (7F54F0's 83FA00: it has one, a stealth
+	/// module, and none of PreventStatus is on), whether it is disguised, and the disguise on / off
+	static RA3DisguiseUpdate *of( Object *obj );
+	Bool ra3PropUsable() const;
+	Bool ra3PropDisguised() const;
+	void ra3DisguiseAsProp() { disguiseAsProp(); }
+	void ra3Undisguise();
 
 private:
 	Bool prevented() const;
