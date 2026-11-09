@@ -1,0 +1,59 @@
+# Rules 4, F10: back to the airfield to rearm, native (54 UnitAIReturnForLandingState, 7F2540 -> 54 on the idle and
+# attack roots). vi, a Vindicator, and ap, an Apollo (neither has KindOf PRODUCED_AT_HELIPAD: 54's child 812990, S1 by
+# IDA round 23 B: 1020 clearance (a pad kept: S2) -> 1019 straight to over the pad -> 1013 (the Vindicator, WINGS: a
+# turn on the spot; the Apollo, HOVER: none) -> 1010 straight down, turning as it goes -> 1014 reload -> 1011 parked),
+# from a2 and af (GGC_RA3_AIRCRAFT_S1_MODE_OLD=1: the Apollo by its mode, 812610 + the root's 1013 ..., S7). Up and
+# down at their TakeOffAndLandingSpeed a logic frame (20, 10; the original's test16-5,6, E3). Each is made at its
+# airfield, attacks till its weapons that reload there are empty, goes back to its pad, lands, reloads and is sent
+# again. GGC_RA3_AIRCRAFT_LANDING_PAD=1 (S1 by the pad: the Apollo through 812990 too) should give the same landings.
+# GGC_RA3_AIRCRAFT_OLD=1: Generals' RETURNING_FOR_LANDING (the expectations are airfield.txt's, which it passes).
+# Expectations: OURS: the Vindicator's are airfield.txt's (its two missiles, down within 80 of its pad at 5.4 over the
+# ground, health 350); the Apollo's set loose until F10's first native run (f10q1). No original numbers for these.
+# (F10 third, IDA round 25 B 5.3: set-up errors) shots count only measured units: ap measured at 700 too. 1451's attack
+# order: the original's 787500 stores an order only while the machine is locked or the unit disabled, so the rearming
+# Vindicator takes off at once (n: 175 up at 1500): 1500 "height < 8" was against the IDA, now "> 100"; by 1750 it has
+# fired its two and is back down on its pad (5.4), so "> 100" there was wrong too: now down at a2. 721 / 727 (test16-5,6
+# take-off times) only on the native path (GGC_RA3_AIRCRAFT_OLD!=1 as well).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: money 20000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn wf enemy SovietWarFactory near start 300 -700 facing 90
+0: spawn tw enemy SovietAntiGroundAircraft near start 300 -400 facing 90
+0: everyone stance HOLD_FIRE
+2: a2 produce AlliedAntiGroundAircraft
+2: af produce AlliedFighterAircraft
+5: tw stop
+470: find vi AlliedAntiGroundAircraft near a2 0 0
+470: find ap AlliedFighterAircraft near af 0 0
+470: expect vi height < 8
+470: expect vi distance near a2 0 0 < 80
+700: measure vi
+700: measure ap
+701: vi attack wf
+701: ap attack tw
+760: expect vi height > 100
+760: expect ap height > 100
+# (test16-5,6, E3: up 2 logic frames after the order, straight, at 20 / 10 a logic frame, at 175 in about 12 / 22: drafts
+# of ours, not with GGC_RA3_AIR_TAKEOFF16_OLD=1)
+721: ifenv GGC_RA3_AIR_TAKEOFF16_OLD!=1 ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi height > 150
+727: ifenv GGC_RA3_AIR_TAKEOFF16_OLD!=1 ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect ap height > 150
+1150: expect vi shots >= 2
+1150: expect ap shots > 0
+1400: expect vi height < 8
+1400: expect vi distance near a2 0 0 < 80
+1400: expect vi health = 350
+1400: expect ap height < 8
+1400: expect ap distance near af 0 0 < 120
+1450: measure vi
+1451: vi attack wf
+1500: expect vi height > 100
+1750: expect vi height < 8
+1750: expect vi distance near a2 0 0 < 80
+2000: expect vi shots >= 2
+2001: quit

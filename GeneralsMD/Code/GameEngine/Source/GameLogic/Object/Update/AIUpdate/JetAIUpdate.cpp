@@ -2020,6 +2020,459 @@ HeliAIStateMachine::~HeliAIStateMachine()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, F10): HeliAIStateMachine's states one by one (Red Alert 3's aircraft machine, RA3FsmTable.cpp, has
+	them as its neutral rows and inside its native ones) */
+State *JetAIUpdate::ra3MakeGeneralsState( StateMachine *machine, Int jetState )
+{
+	static_assert( (Int)TAXI_FROM_HANGAR == (Int)RA3_JET_TAXI_FROM_HANGAR && (Int)RETURNING_FOR_LANDING == (Int)RA3_JET_RETURNING_FOR_LANDING
+		&& (Int)RA3_LAND_HERE == (Int)RA3_JET_LAND_HERE, "JetAIUpdate::RA3JetState is JetAIStateType" );
+	switch ( jetState )
+	{
+		case RETURNING_FOR_LANDING:				return newInstance(JetOrHeliReturnForLandingState)( machine );
+		case TAKING_OFF_AWAIT_CLEARANCE:	return newInstance(SuccessState)( machine );
+		case TAKING_OFF:									return newInstance(HeliTakeoffOrLandingState)( machine, false );
+		case LANDING_AWAIT_CLEARANCE:			return newInstance(SuccessState)( machine );
+		case ORIENT_FOR_PARKING_PLACE:		return newInstance(JetOrHeliParkOrientState)( machine );
+		case LANDING:											return newInstance(HeliTakeoffOrLandingState)( machine, true );
+		case RELOAD_AMMO:									return newInstance(JetOrHeliReloadAmmoState)( machine );
+		case RETURN_TO_DEAD_AIRFIELD:			return newInstance(JetOrHeliReturningToDeadAirfieldState)( machine );
+		case CIRCLING_DEAD_AIRFIELD:			return newInstance(JetOrHeliCirclingDeadAirfieldState)( machine );
+		case TAXI_FROM_HANGAR:						return newInstance(JetOrHeliTaxiState)( machine, FROM_HANGAR );
+		case RA3_LAND_HERE:								return newInstance(RA3LandHereState)( machine );
+		default:													return nullptr;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool JetAIUpdate::ra3HasPad() const
+{
+	const Object *jet = getObject();
+	ParkingPlaceBehaviorInterface *pp = getPP( jet->getProducerID() );
+	if ( pp == nullptr )
+		return FALSE;
+	return jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) || pp->hasReservedSpace( jet->getID() );
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *JetAIUpdate::ra3Airfield()
+{
+	Object *jet = getObject();
+	Object *airfield = nullptr;
+	if ( getPP( jet->getProducerID(), &airfield ) != nullptr && airfield != nullptr )
+		return airfield;
+	jet->setProducer( nullptr );
+	airfield = findSuitableAirfield( jet );
+	if ( airfield == nullptr || getPP( airfield->getID() ) == nullptr )
+		return nullptr;
+	jet->setProducer( airfield );
+	return airfield;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool JetAIUpdate::ra3PadPosition( Coord3D *pos )
+{
+	Object *jet = getObject();
+	ParkingPlaceBehaviorInterface *pp = getPP( jet->getProducerID() );
+	if ( pp == nullptr )
+		return FALSE;
+	if ( jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+	{
+		*pos = m_landingPosForHelipadStuff;
+		return TRUE;
+	}
+	ParkingPlaceBehaviorInterface::PPInfo ppinfo;
+	if ( !pp->reserveSpace( jet->getID(), getJetAIUpdateModuleData()->m_parkingOffset, &ppinfo ) )
+		return FALSE;
+	*pos = ppinfo.parkingSpace;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, F10; the original's test16-5,6: claude_docs/test16_5_6_decode.md sections 0 / 7, E3): Red Alert 3's
+	aircraft go straight up out of their pad and straight down into it at their locomotor's TakeOffAndLandingSpeed a
+	logic frame (the data's: the Vindicator 20, the Apollo 10; RA3TakeOffAndLandingSpeed), slower within
+	TakeOffAndLandingSlowDownDelta (25) of the end. A step: that speed; within the delta the part of it the distance left
+	is of the delta, at least a quarter of it (our reading of the slow-down: the record's last steps down were 14, 11,
+	5); never past the end */
+static Real ra3VerticalStep( const Locomotor *loco, Real left )
+{
+	const Real speed = loco->getRA3TakeOffAndLandingSpeed();
+	const Real delta = loco->getRA3TakeOffAndLandingSlowDownDelta();
+	Real step = speed;
+	if ( delta > 0.0f && left < delta )
+	{
+		step = speed * left / delta;
+		if ( step < speed * 0.25f )
+			step = speed * 0.25f;
+	}
+	return step < left ? step : left;
+}
+
+/// (F10, test16) the aircraft put where it should be this frame, its velocity scrubbed (as JetOrHeliParkOrientState
+/// holds it over its pad); what its locomotor and physics add within the frame is put right the next one
+static void ra3HoldAt( Object *jet, const Coord3D &at )
+{
+	jet->setPosition( &at );
+	if ( PhysicsBehavior *physics = jet->getPhysics() )
+	{
+		physics->scrubVelocity2D( 0.0f );
+		physics->scrubVelocityZ( 0.0f );
+	}
+}
+
+/// (F10, test16) a frame's way (its top speed) from `at` toward `to` in the plane (JetOrHeliParkOrientState's slide);
+/// true: over it
+static Bool ra3SlideToward( Coord3D &at, const Coord3D &to, const Locomotor *loco )
+{
+	const Real dx = to.x - at.x, dy = to.y - at.y, d = sqrtf( dx * dx + dy * dy );
+	const Real step = loco ? loco->getMaxSpeedForCondition( BODY_PRISTINE ) : 0.0f;
+	if ( step > 0.0f && d > step )
+	{
+		at.x += dx * step / d;
+		at.y += dy * step / d;
+		return FALSE;
+	}
+	at.x = to.x;
+	at.y = to.y;
+	return TRUE;
+}
+
+/// (F10, test16) its pad (reserved again, as HeliTakeoffOrLandingState / JetOrHeliParkOrientState have it) and its
+/// facing; produced at a helipad: its landing place and its own facing. False: no airfield, or no pad
+static Bool ra3PadOf( Object *jet, JetAIUpdate *jetAI, Coord3D *pad, Real *facing )
+{
+	ParkingPlaceBehaviorInterface *pp = getPP( jet->getProducerID() );
+	if ( pp == nullptr )
+		return FALSE;
+	if ( jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+	{
+		*pad = jetAI->friend_getLandingPosForHelipadStuff();
+		*facing = jet->getOrientation();
+		return TRUE;
+	}
+	ParkingPlaceBehaviorInterface::PPInfo ppinfo;
+	if ( !pp->reserveSpace( jet->getID(), jetAI->friend_getParkingOffset(), &ppinfo ) )
+		return FALSE;
+	*pad = ppinfo.parkingSpace;
+	*facing = ppinfo.parkingOrientation;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*
+	OpenCNC (rules 4, F10 S9 and S2's 1010; test16-5,6, E3): 1002 UnitAITakeOffState and 1010 UnitAILandState, straight up
+	and down. (Round 24 B, air24 E1: 8006A0 / 7F3980 / 812C80, 81EB30 / 800410 / 812800.) Up: from where it is, at once
+	(no wait: 1002 starts in its enter; the record's 2 frames after the order are not 1002's), with the AI's
+	DefaultLocomotorSet (the Sea-Wing's SUPERSONIC, not its NORMAL on the water), to the surface (ground or water) under
+	it plus its locomotor's PreferredHeight (the original: + the locomotor's +84, a run-time amount made 0, its writer
+	not known, + its +68 = PreferredHeight: round 25 B 25.4.2), and
+	only then on (the record: the Vindicator at 175 in about 12 frames, the Apollo in about 22); no failure but without
+	an AI; the model condition TAKING_OFF while it goes. Down: its airfield gone (no parking place behind it): done at
+	once (81EB30); else first over its pad at its own height (it is there after 1013), then down to it, the pad taken
+	again each frame (it may move: a carrier); the DefaultLocomotorSet; FLYING off as it begins (RA3HostedJetState).
+	The exits as HeliTakeoffOrLandingState's. A locomotor without RA3TakeOffAndLandingSpeed (none in its data):
+	HeliTakeoffOrLandingState itself, as before. GGC_RA3_AIR_TAKEOFF16_OLD=1 / GGC_RA3_AIR_LAND16_OLD=1:
+	HeliTakeoffOrLandingState always (ra3MakeT16State)
+*/
+class RA3AirVerticalState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AirVerticalState, "RA3AirVerticalState")
+protected:
+	virtual void crc( Xfer *xfer ) override {}
+	/** Xfer Method
+		* Version Info
+		* 1: Initial version: Generals' state on, where, the pad, its facing, the end's height, Generals' state
+		*/
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferBool( &m_generalsOn );
+		xfer->xferCoord3D( &m_at );
+		xfer->xferCoord3D( &m_pad );
+		xfer->xferReal( &m_facing );
+		xfer->xferReal( &m_endZ );
+		xfer->xferSnapshot( m_generals );
+	}
+	virtual void loadPostProcess() override {}
+
+private:
+	Bool m_landing;
+	State *m_generals;		///< HeliTakeoffOrLandingState: a locomotor without RA3TakeOffAndLandingSpeed
+	Bool m_generalsOn;
+	Coord3D m_at;			///< where it is put this frame
+	Coord3D m_pad;
+	Real m_facing;
+	Real m_endZ;
+
+public:
+	RA3AirVerticalState( StateMachine *machine, Bool landing ) : State( machine, "RA3AirVerticalState" ), m_landing( landing ),
+		m_generals( newInstance(HeliTakeoffOrLandingState)( machine, landing ) ), m_generalsOn( FALSE ), m_facing( 0.0f ),
+		m_endZ( 0.0f )
+	{
+		m_at.zero();
+		m_pad.zero();
+	}
+
+	virtual StateReturnType onEnter() override
+	{
+		m_generalsOn = FALSE;
+		Object* jet = getMachineOwner();
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		if( !jetAI )
+			return STATE_FAILURE;
+		// (round 24 B B2, 81EB30) a landing with no parking place behind it is done at once (before anything else)
+		if (m_landing && getPP(jet->getProducerID()) == nullptr)
+			return STATE_SUCCESS;
+		// (round 24 B A2 / B2, 8006A0 / 800350) the AI's DefaultLocomotorSet, not NORMAL
+		jetAI->friend_setAllowAirLoco(true);
+		jetAI->chooseLocomotorSet(jetAI->friend_ra3DefaultLocomotorSet());
+		const Locomotor* loco = jetAI->getCurLocomotor();
+		if (loco == nullptr || loco->getRA3TakeOffAndLandingSpeed() <= 0.0f)
+		{
+			m_generalsOn = TRUE;
+			return m_generals->onEnter();
+		}
+		// (land 2026-11-07, c10 cycle l4w1; round 24 B 24.2.1, E1) no parking place behind it (a scenario's or an OCL's
+		// aircraft: the carrier's drones, a Cryocopter set down anywhere, a Sea-Wing transformed on the water): a take-off
+		// goes straight up from where it is (8006A0 has no parking place test); a landing: see above
+		jetAI->friend_setTakeoffInProgress(!m_landing);
+		jetAI->friend_setLandingInProgress(m_landing);
+		jetAI->ignoreObstacleID(jet->getProducerID());
+		if (!m_landing)
+			jet->setModelConditionState(MODELCONDITION_TAKING_OFF);
+		m_at = *jet->getPosition();
+		if (m_landing)
+		{
+			if (!ra3PadOf(jet, jetAI, &m_pad, &m_facing))
+				return STATE_FAILURE;
+			m_endZ = m_pad.z;
+			return STATE_CONTINUE;
+		}
+		m_pad = m_at;
+		m_facing = jet->getOrientation();
+		Real surface = TheTerrainLogic->getGroundHeight(m_at.x, m_at.y);
+		Real water = 0.0f;
+		if (TheTerrainLogic->isUnderwater(m_at.x, m_at.y, &water) && water > surface)
+			surface = water;
+		m_endZ = surface + loco->getPreferredHeight();
+		return STATE_CONTINUE;
+	}
+
+	virtual StateReturnType update() override
+	{
+		if (m_generalsOn)
+			return m_generals->update();
+		Object* jet = getMachineOwner();
+		if (jet->isEffectivelyDead())
+			return STATE_FAILURE;
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		const Locomotor* loco = jetAI ? jetAI->getCurLocomotor() : nullptr;
+		if (loco == nullptr)
+			return STATE_FAILURE;
+		Bool over = TRUE;
+		if (m_landing)
+		{
+			// (round 24 B B2, 800410) the pad again each frame (it may move); first over it at its own height (waypoint
+			// 0), then down (waypoint 1)
+			Coord3D pad;
+			Real facing;
+			if (ra3PadOf(jet, jetAI, &pad, &facing))
+			{
+				m_pad = pad;
+				m_facing = facing;
+				m_endZ = pad.z;
+			}
+			over = ra3SlideToward(m_at, m_pad, loco);
+			jetAI->setLocomotorGoalOrientation(m_facing);
+			if (!over)
+			{
+				ra3HoldAt(jet, m_at);
+				return STATE_CONTINUE;
+			}
+		}
+		else
+		{
+			Coord3D up = m_pad;
+			up.z = m_endZ;
+			jetAI->setLocomotorGoalPositionExplicit(up);
+		}
+		const Real left = (Real)fabs(m_endZ - m_at.z);
+		const Real step = ra3VerticalStep(loco, left);
+		if (step >= left)
+			m_at.z = m_endZ;
+		else
+			m_at.z += m_endZ > m_at.z ? step : -step;
+		ra3HoldAt(jet, m_at);
+		return over && m_at.z == m_endZ ? STATE_SUCCESS : STATE_CONTINUE;
+	}
+
+	virtual void onExit( StateExitType status ) override
+	{
+		if (m_generalsOn)
+		{
+			m_generalsOn = FALSE;
+			m_generals->onExit(status);
+			return;
+		}
+		Object* jet = getMachineOwner();
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		if( !jetAI )
+			return;
+		jetAI->friend_setTakeoffInProgress(false);
+		jetAI->friend_setLandingInProgress(false);
+		jet->clearModelConditionState(MODELCONDITION_TAKING_OFF);
+		if (Locomotor* loco = jetAI->getCurLocomotor())
+		{
+			// (as HeliTakeoffOrLandingState: not if dead, for JetSlowDeathBehavior)
+			if (!jet->isEffectivelyDead())
+				loco->setMaxLift(BIGNUM);
+		}
+		jetAI->ignoreObstacleID(INVALID_ID);
+		ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
+		if (m_landing)
+		{
+			jetAI->friend_setAllowAirLoco(false);
+			jetAI->chooseLocomotorSet(LOCOMOTORSET_TAXIING);
+			if (status == EXIT_NORMAL && !jet->isEffectivelyDead() && !jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
+			{
+				jet->setOrientation(m_facing);
+				jetAI->setLocomotorGoalOrientation(m_facing);
+			}
+		}
+		else if (pp && !jetAI->friend_keepsParkingSpaceWhenAirborne())
+		{
+			pp->releaseSpace(jet->getID());
+		}
+	}
+};
+RA3AirVerticalState::~RA3AirVerticalState() { if (m_generals) deleteInstance(m_generals); }
+
+//-------------------------------------------------------------------------------------------------
+/*
+	OpenCNC (rules 4, F10 S2's 1013; test16-5,6, E3; round 24 B B1, air24 E1: 8004B0 / 7F3800 / 7F3760 / 7EF080 / 800540):
+	every aircraft (WINGS or HOVER alike) is put over its pad at its own height each frame (7F3760: setPosition to the
+	pad's x, y, not a slide; the pad reserved again, none: failure) and turns there to the pad's facing (the record:
+	about 90 degrees in about 9 logic frames; ours its locomotor's turn rate, 12 degrees a frame from TurnTimeSeconds
+	2 s); within pi / 20 the facing is set and it is done (7EF080). Produced at a helipad: done at once. Dead: failure.
+	The exit: the landing flag off, the facing goal none (800540). GGC_RA3_AIR_ORIENT16_OLD=1:
+	JetOrHeliParkOrientState (ra3MakeT16State)
+*/
+class RA3AirHoverOrientState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AirHoverOrientState, "RA3AirHoverOrientState")
+protected:
+	virtual void crc( Xfer *xfer ) override {}
+	/** Xfer Method
+		* Version Info
+		* 1: Initial version: where, the pad, its facing
+		*/
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferCoord3D( &m_at );
+		xfer->xferCoord3D( &m_pad );
+		xfer->xferReal( &m_facing );
+	}
+	virtual void loadPostProcess() override {}
+
+private:
+	Coord3D m_at;
+	Coord3D m_pad;
+	Real m_facing;
+
+public:
+	RA3AirHoverOrientState( StateMachine *machine ) : State( machine, "RA3AirHoverOrientState" ), m_facing( 0.0f )
+	{
+		m_at.zero();
+		m_pad.zero();
+	}
+
+	virtual StateReturnType onEnter() override
+	{
+		Object* jet = getMachineOwner();
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		if( !jetAI )
+			return STATE_FAILURE;
+		if (jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
+			return STATE_SUCCESS;
+		jetAI->friend_setTakeoffInProgress(false);
+		jetAI->friend_setLandingInProgress(true);
+		jetAI->ignoreObstacleID(jet->getProducerID());
+		return turn(jet, jetAI);
+	}
+
+	virtual StateReturnType update() override
+	{
+		Object* jet = getMachineOwner();
+		if (jet->isEffectivelyDead())
+			return STATE_FAILURE;
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		if( !jetAI )
+			return STATE_FAILURE;
+		return turn(jet, jetAI);
+	}
+
+	/// 7F3760 then 7EF080: over the pad at its own height, then the turn (failure: no pad)
+	StateReturnType turn( Object* jet, JetAIUpdate* jetAI )
+	{
+		if (!ra3PadOf(jet, jetAI, &m_pad, &m_facing))
+			return STATE_FAILURE;
+		m_at.set(m_pad.x, m_pad.y, jet->getPosition()->z);
+		ra3HoldAt(jet, m_at);
+		const Real TURNED = PI / 20.0f;
+		if (fabs(stdAngleDiff(m_facing, jet->getOrientation())) >= TURNED)
+		{
+			jetAI->setLocomotorGoalOrientation(m_facing);
+			return STATE_CONTINUE;
+		}
+		jet->setOrientation(m_facing);
+		return STATE_SUCCESS;
+	}
+
+	virtual void onExit( StateExitType status ) override
+	{
+		Object* jet = getMachineOwner();
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		if( !jetAI )
+			return;
+		jetAI->friend_setTakeoffInProgress(false);
+		jetAI->friend_setLandingInProgress(false);
+		jetAI->ignoreObstacleID(INVALID_ID);
+		jetAI->setLocomotorGoalNone();
+	}
+};
+EMPTY_DTOR(RA3AirHoverOrientState)
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, F10, test16-5,6): RA3AirVerticalState for TAKING_OFF / LANDING, RA3AirHoverOrientState for
+	ORIENT_FOR_PARKING_PLACE, unless GGC_RA3_AIR_TAKEOFF16_OLD=1 / GGC_RA3_AIR_LAND16_OLD=1 / GGC_RA3_AIR_ORIENT16_OLD=1
+	(then nullptr: the caller makes Generals' state, ra3MakeGeneralsState) */
+State *JetAIUpdate::ra3MakeT16State( StateMachine *machine, Int jetState )
+{
+	switch ( jetState )
+	{
+		case TAKING_OFF:
+			if ( GGC_LOGIC_ENV("GGC_RA3_AIR_TAKEOFF16_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_TAKEOFF16_OLD")[0] == '1' )
+				return nullptr;
+			return newInstance(RA3AirVerticalState)( machine, FALSE );
+		case LANDING:
+			if ( GGC_LOGIC_ENV("GGC_RA3_AIR_LAND16_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_LAND16_OLD")[0] == '1' )
+				return nullptr;
+			return newInstance(RA3AirVerticalState)( machine, TRUE );
+		case ORIENT_FOR_PARKING_PLACE:
+			if ( GGC_LOGIC_ENV("GGC_RA3_AIR_ORIENT16_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_ORIENT16_OLD")[0] == '1' )
+				return nullptr;
+			return newInstance(RA3AirHoverOrientState)( machine );
+		default:
+			return nullptr;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
@@ -2047,6 +2500,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 	m_ra3ReturnToBaseWhenVictimDead = false;
 	m_ra3TransportHelicopter = false;
 	m_ra3CirclesForAttack = false;
+	m_ra3DefaultLocomotorSet = LOCOMOTORSET_NORMAL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2078,6 +2532,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 		{ "RA3ReturnToBaseWhenVictimDead",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3ReturnToBaseWhenVictimDead ) },
 		{ "RA3TransportHelicopter",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3TransportHelicopter ) },
 		{ "RA3CirclesForAttack",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3CirclesForAttack ) },
+		{ "RA3DefaultLocomotorSet",	INI::parseInt, nullptr, offsetof( JetAIUpdateModuleData, m_ra3DefaultLocomotorSet ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -2093,8 +2548,16 @@ AIStateMachine* JetAIUpdate::makeStateMachine()
 	// OpenCNC (rules 4, F0): with fsm on, the machine of the object's game table (SageFsm) when it builds one for jets (F10; F0: none);
 	// otherwise as before
 	if (const SageFsm::GameTable *fsm = OpenCNCRules::fsmTable(getObject()))
-		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, SageFsm::SITE_JET, getObject(), getJetAIUpdateModuleData()->m_ra3MachineMode, "JetAIStateMachine"))
+	{
+		// (F10, a test) GGC_RA3_DIVEBOMBER_TEST=<template>: that jet (mode 4) as a dive bomber (mode 15, 8118F0: no aircraft
+		// of Red Alert 3's has that mode in the data)
+		Int mode = getJetAIUpdateModuleData()->m_ra3MachineMode;
+		static const char *diveTest = getenv("GGC_RA3_DIVEBOMBER_TEST");
+		if (diveTest && mode == 4 && getObject()->getTemplate()->getName() == diveTest)
+			mode = 15;
+		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, SageFsm::SITE_JET, getObject(), mode, "JetAIStateMachine"))
 			return machine;
+	}
 	if (getJetAIUpdateModuleData()->m_needsRunway)
 		return newInstance(JetAIStateMachine)( getObject(), "JetAIStateMachine");
 	else
@@ -2123,6 +2586,19 @@ JetAIUpdate::JetAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdat
 	m_ra3AttackPos.zero();
 	m_ra3AttackSource = CMD_FROM_AI;
 	m_ra3LandedHere = FALSE;
+	m_ra3Flying = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, F10; round 24 B A1, air24 E1): Red Alert 3's FLYING (Object+0xB4 & 0x10, the model condition 164)
+	as 1002 sets it (done) and 800350 (1010's enter) clears it; the model condition FLYING with it, for the models */
+void JetAIUpdate::ra3SetFlying( Bool flying )
+{
+	m_ra3Flying = flying;
+	if ( flying )
+		getObject()->setModelConditionState( MODELCONDITION_FLYING );
+	else
+		getObject()->clearModelConditionState( MODELCONDITION_FLYING );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2149,7 +2625,7 @@ Bool JetAIUpdate::isIdle() const
 //-------------------------------------------------------------------------------------------------
 Bool JetAIUpdate::isReloading() const
 {
-	StateID stateID = getStateMachine()->getCurrentStateID();
+	StateID stateID = getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );	// (F10) in Generals' numbers
 	if( stateID == RELOAD_AMMO )
 	{
 		return TRUE;
@@ -2160,7 +2636,7 @@ Bool JetAIUpdate::isReloading() const
 //-------------------------------------------------------------------------------------------------
 Bool JetAIUpdate::isTaxiingToParking() const
 {
-	StateID stateID = getStateMachine()->getCurrentStateID();
+	StateID stateID = getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );	// (F10) in Generals' numbers
 	switch( stateID )
 	{
 		case TAXI_FROM_HANGAR:
@@ -2270,9 +2746,26 @@ UpdateSleepTime JetAIUpdate::update()
 		else
 			aiAttackPosition(&m_ra3AttackPos, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource);
 	}
-	// OpenCNC (Red Alert 3, R6.6): made to come back to its source (the carrier's drones)
-	if (m_ra3ReturnTo != INVALID_ID && ra3UpdateReturnToSource())
+	// OpenCNC (Red Alert 3, R6.6): made to come back to its source (the carrier's drones); (rules 4, F10, round 24 B C1)
+	// not when its machine does it (mode 14's native 54, RA3ReturnToSourceState)
+	const SageMachine* ra3Machine = dynamic_cast<const SageMachine*>(getStateMachine());
+	if (m_ra3ReturnTo != INVALID_ID && !(ra3Machine && ra3Machine->getMode() == 14 && SageFsm::nativeRow(getObject(), 54)) &&
+	    ra3UpdateReturnToSource())
 		return UPDATE_SLEEP_NONE;
+	// (rules 4, F10; round 24 B, airfield 71 / 72) Red Alert 3's machine: empty with nowhere to land it waits in 8 (54
+	// fails without an airfield, 81EE40: 8 -> 54 -> 8 ...); its OutOfAmmoDamagePerSecond hurts it there, as Generals'
+	// JetOrHeliCirclingDeadAirfieldState does (where the original does it is not in the exports: a stand-in)
+	if (ra3Machine && SageFsm::nativeRow(getObject(), 54) && getStateMachine()->getCurrentStateID() == 8 &&
+	    isOutOfSpecialReloadAmmo() && d->m_outOfAmmoDamagePerSecond > 0)
+	{
+		Object* jet = getObject();
+		DamageInfo damageInfo;
+		damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
+		damageInfo.in.m_deathType = DEATH_NORMAL;
+		damageInfo.in.m_sourceID = INVALID_ID;
+		damageInfo.in.m_amount = d->m_outOfAmmoDamagePerSecond * SECONDS_PER_LOGICFRAME_REAL * jet->getBodyModule()->getMaxHealth();
+		jet->attemptDamage( &damageInfo );
+	}
 
 	// OpenCNC (Red Alert 3, R6.6): a transport helicopter with nothing to do lands where it is while passengers want to
 	// get in or out, and flies again when none do
@@ -2296,7 +2789,7 @@ UpdateSleepTime JetAIUpdate::update()
 	// srj sez: not 100% sure on this. calling RELOAD_AMMO "idle" allows us to get healed while reloading,
 	// but might have other side effects we didn't want. if this does prove to cause a bug, be sure
 	// that jets (and ESPECIALLY comanches) are still getting healed at airfields.
-	if (AIUpdateInterface::isIdle() || getStateMachine()->getCurrentStateID() == RELOAD_AMMO)
+	if (AIUpdateInterface::isIdle() || getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) == RELOAD_AMMO)	// (F10)
 	{
 		if (pp != nullptr)
 		{
@@ -2346,7 +2839,7 @@ UpdateSleepTime JetAIUpdate::update()
 		}
 		else if (getFlag(HAS_PENDING_COMMAND) &&
 			// srj sez: if we are reloading ammo, wait will we are done before processing the pending command.
-			getStateMachine()->getCurrentStateID() != RELOAD_AMMO)
+			getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) != RELOAD_AMMO)	// (F10)
 		{
 			m_returnToBaseFrame = 0;
 
@@ -2396,7 +2889,7 @@ UpdateSleepTime JetAIUpdate::update()
 	Drawable* draw = jet->getDrawable();
 	if (draw != nullptr)
 	{
-		StateID id = getStateMachine()->getCurrentStateID();
+		StateID id = getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );	// (F10) in Generals' numbers
 		Bool needToCheckMinHeight = (id >= JETAISTATETYPE_FIRST && id <= JETAISTATETYPE_LAST) ||
 																	!jet->isAboveTerrain() ||
 																	!getFlag(ALLOW_AIR_LOCO);
@@ -2869,6 +3362,23 @@ Bool JetAIUpdate::ra3ParkedAtAirfield() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, F10): an order whose root row is native in the aircraft roots (1 / 10 / 11 / 9), its child
+	beginning with 1002 (812610, 811FC0 / 812120, 8123D0 / 8124E0, 81E180; the helicopters' 81E420 / 81E720 / 8274F0) */
+static Bool ra3OrderTakesOffItself( AICommandType cmd )
+{
+	switch ( cmd )
+	{
+		case AICMD_MOVE_TO_POSITION:
+		case AICMD_ATTACK_OBJECT:
+		case AICMD_FORCE_ATTACK_OBJECT:
+		case AICMD_ATTACK_POSITION:
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 {
 	// call this from aiDoCommand as well as update, because this can
@@ -2888,7 +3398,7 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 		setFlag(HAS_PENDING_COMMAND, true);
 		return;
 	}
-	else if (parms->m_cmd == AICMD_IDLE && getStateMachine()->getCurrentStateID() == RELOAD_AMMO)
+	else if (parms->m_cmd == AICMD_IDLE && getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ) == RELOAD_AMMO)	// (F10)
 	{
 		// uber-special-case... if we are told to idle, but are reloading ammo, ignore it for now,
 		// since we're already doing "nothing" and responding to this will cease our reload...
@@ -2915,7 +3425,12 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 		getStateMachine()->setState( RA3_LAND_HERE );
 		return;
 	}
-	else if (!getFlag(ALLOW_AIR_LOCO) && !(m_ra3LandedHere && (parms->m_cmd == AICMD_EVACUATE || parms->m_cmd == AICMD_EXIT)))
+	// (rules 4, F10; round 24 B A4 / 24.2.4, air24 E1: 787500 stores an order only while the machine is locked or the
+	// unit disabled) an aircraft whose machine is Red Alert 3's (its 54 native) takes a move or an attack on its pad as in
+	// the air: those rows' children begin with 1002, which takes it off; not Generals' take-off first with the order
+	// pending. The orders into Generals' states (guard-retaliate, hunt, ...: no 1002) still take off first
+	else if (!getFlag(ALLOW_AIR_LOCO) && !(m_ra3LandedHere && (parms->m_cmd == AICMD_EVACUATE || parms->m_cmd == AICMD_EXIT)) &&
+	         !(ra3OrderTakesOffItself(parms->m_cmd) && SageFsm::nativeRow(getObject(), 54)))
 	{
 #if RETAIL_COMPATIBLE_CRC
 		// RA3 (as the tweak below, which retail-compatible builds leave out): a parked aircraft out of ammo keeps an
@@ -3103,6 +3618,7 @@ void JetAIUpdate::crc( Xfer *xfer )
 	* 3: TheSuperHackers @bugfix Save landing position.
 	* 4: OpenCNC (Red Alert 3, R6.6): the source it comes back to (Red Alert 3's games only).
 	* 5: OpenCNC (Red Alert 3, R6.6): a transport helicopter landed where it was (Red Alert 3's games only).
+	* 6: OpenCNC (rules 4, F10; round 24 B A1): Red Alert 3's FLYING (Red Alert 3's games only).
 	*/
 // ------------------------------------------------------------------------------------------------
 void JetAIUpdate::xfer( Xfer *xfer )
@@ -3117,7 +3633,7 @@ void JetAIUpdate::xfer( Xfer *xfer )
 	// OpenCNC (Red Alert 3, R6.6): version 4, the source it comes back to; 5, landed where it was (Zero Hour's saves stay
 	// as they were)
 	if (TheGlobalData->m_ra3Only)
-		currentVersion = 5;
+		currentVersion = 6;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -3189,6 +3705,11 @@ void JetAIUpdate::xfer( Xfer *xfer )
 	if (version >= 5)
 	{
 		xfer->xferBool(&m_ra3LandedHere);
+	}
+
+	if (version >= 6)
+	{
+		xfer->xferBool(&m_ra3Flying);
 	}
 }
 

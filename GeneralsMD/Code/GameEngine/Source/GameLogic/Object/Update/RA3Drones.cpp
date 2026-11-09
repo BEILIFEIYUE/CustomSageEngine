@@ -30,6 +30,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3Drones.h"
@@ -50,6 +51,16 @@ namespace
 const UnsignedInt CHECK_FRAMES = 3;
 // how often a slave looks at its master, a watcher at its slaves
 const UnsignedInt SLAVE_FRAMES = 10;
+
+// OpenCNC (F10 third re-apply, IDA round 25 B 25.3.2 / section 4.1, E1: 7D6C00 / 73F160 / 6DB010): a drone whose machine
+// is Red Alert 3's native aircraft one (rules 4, F10: a SageMachine of an aircraft mode; GGC_RA3_AIRCRAFT_OLD=1: none)
+static Bool ra3NativeAircraft( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const Int mode = m != nullptr ? m->getMode() : -1;
+	return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15;
+}
 const UnsignedInt WATCH_FRAMES = 15;
 // how often an area effect heals, how often its FX shows
 const UnsignedInt HEAL_FRAMES = 5;
@@ -235,6 +246,11 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	AIUpdateInterface *ai = me->getAI();
 	if (ai == nullptr)
 		return UPDATE_SLEEP(SLAVE_FRAMES);
+	// (F10 third, r25 B D-1, E1: 6DB010) on the native aircraft path it looks every LOGICFRAMES_PER_SECOND >> 2 frames
+	// (3); GGC_RA3_SLAVE_PERIOD_OLD=1: SLAVE_FRAMES (10), as before. (Repairing, our attach module leads: as before)
+	const Bool native = ra3NativeAircraft(me);
+	const Bool periodOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_PERIOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_PERIOD_OLD")[0] == '1';
+	const UnsignedInt period = (native && !periodOld) ? (UnsignedInt)(LOGICFRAMES_PER_SECOND >> 2) : SLAVE_FRAMES;
 	// what its master attacks. (IDA round 16, 16.3.1: 7D6C00) The original asks only that AttackRange is not 0: the
 	// master's target whatever its distance, before the leash (300 is no radius there). GGC_RA3_SLAVE_ATTACKRANGE_OLD=1:
 	// only a target within the master's AttackRange, as before
@@ -248,7 +264,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		{
 			if (ai->getGoalObject() != victim || ai->isIdle())
 				RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_SLAVE, victim, NO_MAX_SHOTS_LIMIT, masterAI->getLastCommandSource());
-			return UPDATE_SLEEP(SLAVE_FRAMES);
+			return UPDATE_SLEEP(period);
 		}
 	}
 	// (IDA round 16, 16.3.1 / 16.3.3: 7D6C00, 73F160) the leash and the way back:
@@ -266,7 +282,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		const Real dist = distance2D(me, master);
 		if ((leash > 0 && dist > leash) || (ai->isIdle() && d->m_guardWanderRange > 0 && dist > d->m_guardWanderRange))
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, master->getPosition(), CMD_FROM_AI);
-		return UPDATE_SLEEP(SLAVE_FRAMES);
+		return UPDATE_SLEEP(period);
 	}
 	const Coord3D *mp = master->getPosition(), *sp = me->getPosition();
 	const Real dx = sp->x - mp->x, dy = sp->y - mp->y, dz = sp->z - mp->z;
@@ -282,7 +298,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", TRUE);
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, mp, CMD_FROM_AI);
 		}
-		return UPDATE_SLEEP(SLAVE_FRAMES);
+		return UPDATE_SLEEP(period);
 	}
 	// (test10, D6) A jet (a winged locomotor with a least speed: it cannot stop) circles with nothing to do, round the
 	// point it was last at (Locomotor::maintainCurrentPositionWings). The original's drone circles its master (radius
@@ -309,7 +325,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 			}
 			if (returning)
 				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
-			return UPDATE_SLEEP(SLAVE_FRAMES);
+			return UPDATE_SLEEP(period);
 		}
 	}
 	const Real home = d->m_guardWanderRange > 20.0f ? d->m_guardWanderRange : 20.0f;
@@ -327,7 +343,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	}
 	else if (returning)
 		RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
-	return UPDATE_SLEEP(SLAVE_FRAMES);
+	return UPDATE_SLEEP(period);
 }
 
 //-------------------------------------------------------------------------------------------------

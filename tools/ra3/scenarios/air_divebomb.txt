@@ -1,0 +1,30 @@
+# Rules 4, F10: the dive bomber's machine (mode 15, 8118F0: 1002 take off -> 2000 far enough -> 1 the initial run
+# (7FFC40) -> 85 the attack path -> 86 the dive (7FFB60) -> 2001 the follow-through (7FFA40) -> 85 again). No aircraft
+# of Red Alert 3's has mode 15 in the data searched, so the Century bomber (mode 4) is made one for this test:
+# GGC_RA3_DIVEBOMBER_TEST=AlliedBomberAircraft (the job sets it; without it this is the bomber's mode-4 attack, 811FC0's
+# passes, as bombers.txt). The places of the runs are F10's stand-ins (S5: 300 out, 100 on past: E0). The bomber
+# attacks the Hammer tg, then the ground at tg2's place (9: 8118F0 too, its target a point: never "gone").
+# Expectations: OURS, set loose (bombers.txt's: tg dead by 700 under the mode-4 attack) until F10's first native run
+# (f10q1). No original numbers for these.
+# (F10 third, IDA round 25 B 5.3: a set-up error) healthpct of a dead unit fails: in the F10 re-apply of 11-08 the
+# native dive's strike killed t2 (one hit, 550) before 1300; with the third re-apply (fixd) and with
+# GGC_RA3_AIRCRAFT_OLD=1 it is only damaged (287.5): the line asks damaged (ours; dead would fail it).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn cb me AlliedBomberAircraft near start 300 -400 facing 90
+0: spawn tg enemy SovietAntiVehicleVehicleTech1 near start 300 200 facing 0
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near start -200 200 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: tg stop
+6: t2 stop
+every 60: report cb tg t2
+150: cb attack tg
+300: expect cb airborne
+700: expect tg dead
+701: cb attackground near t2 0 0
+1300: expect cb alive
+1300: expect t2 healthpct < 100
+1301: quit

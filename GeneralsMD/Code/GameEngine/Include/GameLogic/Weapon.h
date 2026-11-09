@@ -506,6 +506,9 @@ public:
 	/// OpenCNC (round 24 B 24.3.1): 836700's weapon test reads the template's byte +304 (its name not pinned: a STAND-IN,
 	/// CapableOfFollowingWaypoints, the XSD's neighbour; default false): only such a weapon's chase is leashed by its path
 	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
+	/// OpenCNC (F10 third, IDA round 25 B 25.4.1): the template's +304 is ChaseWeapon (836700's weapon test; the stand-in
+	/// above was +307, CapableOfFollowingWaypoints' own place)
+	Bool isRA3ChaseWeapon() const { return m_ra3ChaseWeapon; }
 	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): 725950 / 713770's fields (the importer's RA3* lines): the height bonus
 	/// (RangeBonusMinHeight +12, RangeBonus +16, RangeBonusPerFoot +20), RestrictedHeightRange (+168),
 	/// UseCenterForRangeCheck (+325), ContactWeapon (+324): Weapon::getRA3Reach, RA3FsmTable.cpp's objectInRange
@@ -711,6 +714,7 @@ private:
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
+	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight
 	Real m_ra3RangeBonus = 0.0f;			///< (f3d) getRA3RangeBonus
 	Real m_ra3RangeBonusPerFoot = 0.0f;		///< (f3d) getRA3RangeBonusPerFoot

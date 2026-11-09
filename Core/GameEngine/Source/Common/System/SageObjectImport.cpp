@@ -1791,6 +1791,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (round 24 B 24.3.1) 836700's weapon test: the template's byte +304 (stand-in: CapableOfFollowingWaypoints)
 	if (ra3Rules && t.getBool("CapableOfFollowingWaypoints"))
 		s += "  RA3CapableOfFollowingWaypoints = Yes\n";
+	// (F10 third, round 25 B 25.4.1, E1 + E2) +304 is ChaseWeapon (the parser's store): 836700's weapon test reads it
+	if (ra3Rules && t.getBool("ChaseWeapon"))
+		s += "  RA3ChaseWeapon = Yes\n";
 	// (f3d, IDA round 23 B 23.3.3) 725950 / 713770's fields: the height bonus (RangeBonusMinHeight +12, RangeBonus +16,
 	// RangeBonusPerFoot +20), RestrictedHeightRange (+168), UseCenterForRangeCheck (+325), ContactWeapon (+324): rules 4's
 	// range test (RA3FsmTable.cpp objectInRange, Weapon::getRA3Reach)
@@ -2750,6 +2753,20 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		const bool circlingSpeedOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLING_SPEED_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLING_SPEED_OLD")[0] == '1';
 		if (f("CirclingSpeed") > 0 && !squadHovers && !circlingSpeedOld)
 			s += "  RA3CirclingSpeed = " + num(f("CirclingSpeed")) + "\n";
+		// (rules 4, F10 S5; IDA round 23 B 23.4.5.2) AttackPathTrailDistance (the template's +324): 80DD30's "too
+		// close to strafe" is 0.75 of it (RA3FsmTable.cpp tooCloseToStrafe)
+		if (f("AttackPathTrailDistance") > 0)
+			s += "  RA3AttackPathTrailDistance = " + num(f("AttackPathTrailDistance")) + "\n";
+		// (rules 4, F10; the original's test16-5,6, E3) its aircraft go straight up out of their pad and down into it at
+		// TakeOffAndLandingSpeed a logic frame (the Vindicator 20, the Apollo 10: times 15 a second, as the Japanese
+		// transformers' TakeOffAndLandingSpeed below), slower within TakeOffAndLandingSlowDownDelta (25) of the end: read
+		// only by Red Alert 3's aircraft machine (JetAIUpdate.cpp RA3AirVerticalState); the engine's own
+		// TakeOffAndLandingSpeed (handleBehaviorZ for every rules) stays as it is
+		if (f("TakeOffAndLandingSpeed") > 0)
+		{
+			s += "  RA3TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
+			s += "  RA3TakeOffAndLandingSlowDownDelta = " + num(f("TakeOffAndLandingSlowDownDelta")) + "\n";
+		}
 	}
 	// (R5.9) EasingTakeOffAndLanding (the Japanese transformers, flying or walking): up to its height or down to the
 	// ground at TakeOffAndLandingSpeed (units per Red Alert 3 logic frame, as SEA_LEVEL_SMOOTH_Z's), slower near the end
@@ -7423,6 +7440,15 @@ std::string Importer::object(const Asset &go)
 		// leeched drone, the Vindicator, the Century bomber)
 		if (jet.getBool("CirclesForAttack"))
 			s += "    RA3CirclesForAttack = Yes\n";
+		// (rules 4, F10; round 24 B A2) the locomotor set its take-off and landing take (DefaultLocomotorSet: the Sea-Wing's
+		// SUPERSONIC); the schema's numbers are the engine's LocomotorSetType up to SUPERSONIC, ATTACKING is its own
+		{
+			const int set = jet.getInt("DefaultLocomotorSet", enumValue(LocomotorSetTypeNames, "NORMAL"));
+			const int ours = set >= 1 && set <= enumValue(LocomotorSetTypeNames, "SUPERSONIC") ? set
+				: set == enumValue(LocomotorSetTypeNames, "ATTACKING") ? 8 : 0;
+			if (ours != 0)
+				s += "    RA3DefaultLocomotorSet = " + std::to_string(ours) + "\n";
+		}
 		s += "  End\n";
 		// (multi-game 1.3.16) one called for (the Ox): gone once it has let its passengers out (FlyOffMapOnUnload)
 		if (transportHelicopterAI(jet) && jet.getBool("FlyOffMapOnUnload"))

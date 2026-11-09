@@ -50,6 +50,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/SageFsm.h"	// (F10 third, D-3: the native aircraft path)
 #include "Common/UnitTrace.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameClient/FXList.h"
@@ -575,6 +576,9 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "PreferredHeightDamping", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_preferredHeightDamping) },
 		{ "CirclingRadius", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_circlingRadius) },
 		{ "RA3CirclingSpeed", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3CirclingSpeed) },	// OpenCNC (Red Alert 3, test10)
+		{ "RA3AttackPathTrailDistance", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathTrailDistance) },	// OpenCNC (rules 4, F10 S5)
+		{ "RA3TakeOffAndLandingSpeed", INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSpeed) },	// OpenCNC (rules 4, F10, test16)
+		{ "RA3TakeOffAndLandingSlowDownDelta", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSlowDownDelta) },	// OpenCNC (rules 4, F10, test16)
 		{ "Extra2DFriction", parseFrictionPerSec, nullptr, offsetof(LocomotorTemplate, m_extra2DFriction) },
 		{ "SpeedLimitZ", INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_speedLimitZ) },
 		{ "MaxThrustAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_maxThrustAngle) },		// yes, angle, not angular-vel
@@ -3301,6 +3305,23 @@ void Locomotor::maintainCurrentPositionThrust(Object* obj, PhysicsBehavior *phys
 	moveTowardsPositionThrust(obj, physics, m_maintainPos, 0, getMinSpeed());
 }
 
+
+// (diagnosis, F10 third D-3; prints only) GGC_RA3_FACING_LOG=<object ID>: a facing put more than 30 degrees off at once
+static void ra3FacingLog( const Object *obj, Real to, const char *who )
+{
+	static const UnsignedInt s_id = getenv("GGC_RA3_FACING_LOG") ? (UnsignedInt)atoi(getenv("GGC_RA3_FACING_LOG")) : 0u;
+	if (s_id == 0u || obj == nullptr || (UnsignedInt)obj->getID() != s_id)
+		return;
+	Real d = to - obj->getOrientation();
+	while (d > PI)
+		d -= 2.0f * PI;
+	while (d < -PI)
+		d += 2.0f * PI;
+	if (fabs(d) > PI / 6.0f)
+		fprintf(stderr, "[facing] f%u %u %s: %.0f -> %.0f degrees\n", TheGameLogic->getFrame(), (unsigned)obj->getID(), who,
+			obj->getOrientation() * 180.0f / PI, to * 180.0f / PI);
+}
+
 //-------------------------------------------------------------------------------------------------
 void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physics)
 {
@@ -3349,7 +3370,29 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 		{
 			const Real tx = desiredPos.x - pos->x, ty = desiredPos.y - pos->y;
 			if (!isNearlyZero(tx) || !isNearlyZero(ty))
-				obj->setOrientation(DETMATH_atan2(ty, tx));
+			{
+				// OpenCNC (F10 third, IDA round 25 B D-3; the diagnosis GGC_RA3_FACING_LOG found this the writer): as a move
+				// ends the maintain point is where the jet is, its heading is then the spot's behind it and the jet turned
+				// round at once (169 degrees, twice in two frames: slaves f46 / f47). A WINGS locomotor with a least speed,
+				// in the air, turns to the spot at most its turn rate a frame; within it, at once as before (7D02D0). Only
+				// on the native aircraft path (rules 4: a SageMachine of an aircraft mode, F10; rules 2 / 3 as before).
+				// GGC_RA3_WINGS_IDLE_FACING_OLD=1: at once always, as before
+				Real heading = DETMATH_atan2(ty, tx);
+				const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_WINGS_IDLE_FACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_IDLE_FACING_OLD")[0] == '1';
+				AIUpdateInterface *ra3Ai = obj->getAI();
+				const SageMachine *ra3Machine = ra3Ai != nullptr ? dynamic_cast<const SageMachine *>(ra3Ai->ra3RootMachine()) : nullptr;
+				const Int ra3Mode = ra3Machine != nullptr ? ra3Machine->getMode() : -1;
+				const Bool ra3NativeAir = ra3Mode == 1 || ra3Mode == 2 || ra3Mode == 4 || ra3Mode == 13 || ra3Mode == 14 || ra3Mode == 15;
+				if (!facingOld && ra3NativeAir && getMinSpeed() > 0 && obj->isAboveTerrain())
+				{
+					const Real turn = getMaxTurnRate(bdt);
+					const Real off = stdAngleDiff(heading, obj->getOrientation());
+					if (fabs(off) > turn)
+						heading = normalizeAngle(obj->getOrientation() + (off > 0 ? turn : -turn));
+				}
+				ra3FacingLog(obj, heading, "maintainCurrentPositionWings (7D02D0's circle)");
+				obj->setOrientation(heading);
+			}
 		}
 		// OpenCNC (Red Alert 3's CirclingSpeed, test10): at that part of its top speed (the leeched drone circles its master
 		// at 75, half its 150, though its least speed is all of it); none: at its least speed, as Zero Hour's

@@ -1,0 +1,30 @@
+# Rules 4, F10, after the original's test16-5,6 (claude_docs/test16_5_6_decode.md section 5, E3): a Vindicator made at
+# an airfield with a rally point flies there and circles it (its locomotor's CirclingRadius 60 at CirclingSpeed 50%: in
+# the record a circle of radius 60 within 7 of the point at about 94 a second) and does not go back to its pad; it went
+# up straight from its pad (S9: TakeOffAndLandingSpeed 20 a logic frame). Ours: an idle aircraft in the air keeps its
+# place (the winged ones circle it, Locomotor's maintainCurrentPositionWings with RA3CirclingSpeed, test10); nothing of
+# F10 sends it home (7F2540 only when its weapons are spent; no ReturnToBaseIdleTime in the data).
+# Expectations: OURS (drafts from the record's circle, not timed against the original): from 30 s after it is made to
+# 75 s, above 100 and within 80 of the point. Map: -ra3skirmish map_mp_2_feasel1 (as airfield.txt); without graphics:
+#   -headless -noFPSLimit.
+# (F10 third, IDA round 25 B 5.3) not a set-up error and not F10's (n and o alike): our airfield's aircraft do not take
+# / carry out the rally point's order (it stays on its pad, 5.4 up, 380 from the point). The lines stay; to be found:
+# our rally order (a ground factory's first), then the airfield's exit (ParkingPlace: the original's 93
+# IS_LEAVING_FACTORY, 1020's condition 93 -> 1011).
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+1: a2 rally near start -300 250
+2: a2 produce AlliedAntiGroundAircraft
+# made after 15 s (logic 225); up from its pad, 400 to the point at 180 a second
+300: find vi AlliedAntiGroundAircraft near a2 0 0
+300: measure vi
+680: expect vi height > 100
+680: expect vi distance near start -300 250 < 80
+1350: expect vi height > 100
+1350: expect vi distance near start -300 250 < 80
+1350: measure vi report
+1351: quit

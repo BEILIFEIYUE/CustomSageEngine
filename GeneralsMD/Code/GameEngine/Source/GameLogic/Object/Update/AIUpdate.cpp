@@ -1566,6 +1566,9 @@ UpdateSleepTime AIUpdateInterface::update()
 		// (rules 4, M2: not with the new mover, RA3Mover::handles)
 		if (!snapOld && !RA3Mover::handles(getObject(), m_curLocomotor) && fabs(off) < PI / 20.0f)
 			getObject()->setOrientation(normalizeAngle(m_ra3FinalFacing));
+		else if (getenv("GGC_RA3_FACING_LOG") && (UnsignedInt)atoi(getenv("GGC_RA3_FACING_LOG")) == (UnsignedInt)getObject()->getID())
+			fprintf(stderr, "[facing] f%u %u S3-3 final facing: face %.0f degrees (from %.0f)\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), m_ra3FinalFacing * 180.0f / PI, getObject()->getOrientation() * 180.0f / PI);
 		else
 		{
 			Coord3D toward = *getObject()->getPosition();

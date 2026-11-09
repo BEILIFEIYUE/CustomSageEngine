@@ -1,0 +1,40 @@
+# Rules 4, F10: a full airfield, and one lost. af has four pads: four Apollos fill them, a fifth cannot be made (the
+# queue stays). Their airfield sold or destroyed, those with empty weapons look for another (JetAIUpdate::ra3Airfield,
+# as Generals' JetOrHeliReturnForLandingState: a2 has free pads) and land there; with none left (a2 gone too), 54 fails
+# and 8 TimedIdle sends them to 54 again (the table: 0 / 8, 54 / 0; Generals circled the dead airfield: not in it), and
+# the empty weapons hurt them (OutOfAmmoDamagePerSecond). GGC_RA3_AIRCRAFT_OLD=1: as airfield.txt (circling).
+# Expectations: OURS: the queue and the four on their pads are airfield.txt's; the rest set loose until F10's first
+# native run (f10q1). No original numbers for these.
+# (F10 third, IDA round 25 B 5.3: set-up errors) shots count only measured units: ap measured at 1300. Its airfield
+# gone, the original's 54 enters 81EE40 -> 81ED60, which finds only its own airfield (none: -2, round 24 B): whether it
+# goes to another one has no IDA ground (Generals' JetOrHeliReturnForLandingState does): the 2300 lines "down at a2"
+# taken out (round 26: 81ED60); kept: alive, still in the air (the 54 -> 8 -> 54 loop).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: money 30000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn tw enemy SovietAntiGroundAircraft near start 300 -400 facing 90
+0: everyone stance HOLD_FIRE
+2: af produce AlliedFighterAircraft 4
+3: af produce AlliedFighterAircraft
+4: expect af queue = 4
+5: tw stop
+1300: expect objects AlliedFighterAircraft = 4
+1300: find ap AlliedFighterAircraft near af 0 0
+1300: expect ap height < 8
+1300: measure ap
+1310: ap attack tw
+1700: expect ap shots > 0
+1701: af kill
+2300: expect ap alive
+2300: expect ap airborne
+2301: ap attack tw
+2700: a2 kill
+3300: expect ap alive
+3300: expect ap airborne
+3301: quit

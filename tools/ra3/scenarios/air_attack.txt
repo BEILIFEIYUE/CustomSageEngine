@@ -1,0 +1,57 @@
+# Rules 4, F10: the aircraft's attacks native (IDA round 22 B 22.3: the roots 10 / 11 / 9 with the aircraft's children).
+# tb, a Twinblade (mode 13, helicopter: 81E420 1002 take off -> 91 / 1 with 8036B0), attacks the Guardian g1; mg, a MiG
+# (mode 2: 81E420 too) attacks the enemy Apollo ea in the air; vi, a Vindicator (mode 4, jet: 811FC0, a pass after
+# another, no aiming state: the root's weapon set fires on the way) attacks the war factory wf; t2, a second Twinblade,
+# attacks the ground (9: 8274F0, 1 -> 92 when in reach, 81C560) and is force-attacking g2 (11: 81E720) after. Everyone
+# holds fire, so only the orders shoot. The switches: GGC_RA3_AIRCRAFT_OLD=1 (HeliAIStateMachine, Generals' attacks; the
+# expectations hold there too), GGC_RA3_AIRCRAFT_MODES=13 (only the Twinblades native), GGC_RA3_ATTACK_OLD=1 (the
+# attacks neutral, the rest of F10 native).
+# Expectations: OURS, provisional: the heights and the Vindicator's are air.txt's / airfield.txt's (our runs: the same
+# units, the same map); the rest set loose until F10's first native run (f10q1) sets them, as F3-1 did. No original
+# recording of these units attacking (test10 has only the leeched drone, mode 4: one shot a pass, aimed to 20 degrees,
+# at its height 80 not 300: not this scenario's units).
+# (F10 third, IDA round 25 B 5.3: set-up errors, not F10's; n and o failed alike) shots count only measured units
+# (RA3Game's g_measures): tb / t2 / mg / vi measured at 99; g1 is dead before 400 (tb kills it; healthpct of a dead
+# unit fails): damaged at 250, dead at 400; g2 likewise (t2 kills it before 900): damaged at 540, dead at 900.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn tb me SovietAntiGroundAircraft near start -420 -340 facing 0
+0: spawn t2 me SovietAntiGroundAircraft near start -420 -640 facing 0
+0: spawn mg me SovietFighterAircraft near start -420 -240 facing 0
+0: spawn vi me AlliedAntiGroundAircraft near start -420 -440 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 200 -340 facing 180
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near start 200 -640 facing 180
+0: spawn ea enemy AlliedFighterAircraft near start -900 -200 facing 0
+0: spawn wf enemy SovietWarFactory near start 300 -900 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+6: ea stop
+every 30: report tb t2 mg vi g1 g2 ea wf
+90: expect tb height > 120
+90: expect mg height > 165
+90: expect ea airborne
+99: measure tb
+99: measure t2
+99: measure mg
+99: measure vi
+100: tb attack g1
+100: mg attack ea
+100: vi attack wf
+100: t2 attackground near g2 0 120
+160: expect vi height > 100
+250: expect g1 healthpct < 100
+400: expect tb shots > 0
+400: expect g1 dead
+400: expect mg shots > 0
+400: expect ea healthpct < 100
+400: expect t2 shots > 0
+450: t2 forceattack g2
+700: expect vi shots >= 2
+700: expect wf healthpct < 100
+540: expect g2 healthpct < 100
+900: expect g2 dead
+900: expect tb alive
+900: expect vi alive
+901: quit

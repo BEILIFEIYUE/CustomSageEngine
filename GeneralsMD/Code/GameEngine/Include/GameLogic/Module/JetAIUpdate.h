@@ -65,6 +65,7 @@ public:
 	Bool										m_ra3ReturnToBaseWhenVictimDead;	///< OpenCNC (Red Alert 3, R6.6): back to its airfield once its victim is dead, without a runway too
 	Bool										m_ra3TransportHelicopter;	///< OpenCNC (Red Alert 3, R6.6): it lands where it is to take in and let out passengers (the Twinblade)
 	Bool										m_ra3CirclesForAttack;		///< OpenCNC (Red Alert 3, R6.10 (2)): it comes round again when it cannot aim at its target (the leeched drone)
+	Int											m_ra3DefaultLocomotorSet;	///< OpenCNC (rules 4, F10; round 24 B A2): Red Alert 3's DefaultLocomotorSet (a LocomotorSetType; NORMAL when not given)
 
 	JetAIUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -126,7 +127,36 @@ public:
 	Bool friend_needsRunway() const { return getJetAIUpdateModuleData()->m_needsRunway; }
 	/// OpenCNC (R11.1 (2)): in its place at its airfield, not taking off or landing (Red Alert 3's PARKED_AT_AIRFIELD)
 	Bool ra3ParkedAtAirfield() const;
+	/// OpenCNC (rules 4, F10): its own states (JetAIStateType, JetAIUpdate.cpp) as Red Alert 3's aircraft machine
+	/// (RA3FsmTable.cpp, SageFsm) has them, the same numbers
+	enum RA3JetState
+	{
+		RA3_JET_TAXI_FROM_HANGAR = 1001, RA3_JET_TAKING_OFF_AWAIT_CLEARANCE, RA3_JET_TAXI_TO_TAKEOFF, RA3_JET_PAUSE_BEFORE_TAKEOFF,
+		RA3_JET_TAKING_OFF, RA3_JET_LANDING_AWAIT_CLEARANCE, RA3_JET_LANDING, RA3_JET_TAXI_FROM_LANDING,
+		RA3_JET_ORIENT_FOR_PARKING_PLACE, RA3_JET_RELOAD_AMMO, RA3_JET_RETURNING_FOR_LANDING, RA3_JET_RETURN_TO_DEAD_AIRFIELD,
+		RA3_JET_CIRCLING_DEAD_AIRFIELD, RA3_JET_LAND_HERE
+	};
+	/// (F10) one of those states as HeliAIStateMachine makes it, for that machine (nullptr: not one of its states)
+	static State *ra3MakeGeneralsState( StateMachine *machine, Int jetState );
+	/// (F10, the original's test16-5,6) Red Alert 3's own take-off (TAKING_OFF), turn over the pad
+	/// (ORIENT_FOR_PARKING_PLACE) and landing (LANDING) for that machine; nullptr: another state, or its _OLD switch on
+	static State *ra3MakeT16State( StateMachine *machine, Int jetState );
+	/// (F10) a pad kept for it at its airfield (ParkingPlaceBehavior's reservation; produced at a helipad: its airfield)
+	Bool ra3HasPad() const;
+	/// (F10) where it lands at its airfield (the pad kept, reserved again as JetOrHeliReturnForLandingState does; at a
+	/// helipad its landing place); false: none (pos as it was)
+	Bool ra3PadPosition( Coord3D *pos );
+	/// (F10) its airfield: its producer's, else (gone) a suitable one, then its producer, as JetOrHeliReturnForLandingState
+	/// finds one; nullptr: none
+	Object *ra3Airfield();
 	Bool friend_ra3CirclesForAttack() const { return getJetAIUpdateModuleData()->m_ra3CirclesForAttack; }
+	/// (F10, round 24 B A1) Red Alert 3's FLYING as its 1002 / 1010 keep it (8006A0 / 7F3980: set as a take-off is done;
+	/// 800350: cleared as a landing begins), not its height; false when made (round 25 B 25.4.5: only 1002 / 1010 write
+	/// FLYING, the spawner does not, determined). Its model condition FLYING with it
+	Bool ra3Flying() const { return m_ra3Flying; }
+	void ra3SetFlying( Bool flying );
+	/// (F10, round 24 B A2) the locomotor set its take-off and landing take (8006A0 / 800350: the AI's DefaultLocomotorSet)
+	LocomotorSetType friend_ra3DefaultLocomotorSet() const { return (LocomotorSetType)getJetAIUpdateModuleData()->m_ra3DefaultLocomotorSet; }
 	Real friend_getTakeoffDistForMaxLift() const { return getJetAIUpdateModuleData()->m_takeoffDistForMaxLift; }
 	Real friend_getMinHeight() const { return getJetAIUpdateModuleData()->m_minHeight; }
 	Real friend_getParkingOffset() const { return getJetAIUpdateModuleData()->m_parkingOffset; }
@@ -200,6 +230,7 @@ private:
 	Coord3D									m_ra3AttackPos;
 	CommandSourceType				m_ra3AttackSource;
 	Bool										m_ra3LandedHere;			///< OpenCNC (Red Alert 3, R6.6): a transport helicopter landed where it was (for its passengers)
+	Bool										m_ra3Flying;					///< OpenCNC (rules 4, F10; round 24 B A1): see ra3Flying
 
 	void getProducerLocation();
 	void buildLockonDrawableIfNecessary();

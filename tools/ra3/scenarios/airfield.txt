@@ -34,21 +34,36 @@
 700: measure vi
 701: vi attack wf
 760: expect vi height > 100
+# (rules 4, F10, after the original's test16-5,6, E3: up from its pad 2 logic frames after the order, straight, at its
+# TakeOffAndLandingSpeed 20 a logic frame, at its PreferredHeight 175 in about 12: a draft of ours, above 150 within 20
+# logic frames of the order, 40 of this file's frames (30 a second); not with GGC_RA3_AIR_TAKEOFF16_OLD=1)
+741: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIR_TAKEOFF16_OLD!=1 ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi height > 150
 1150: expect vi shots >= 2
 # (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+# (test16-5,6, E3: the original lands in 75 logic frames from an attack order 208 from its target: straight up, the two
+# missiles, straight back to over its pad, a turn on the spot of about 9 frames, straight down in about 11; for this
+# target about logic 640-670, 1280-1340 here. Rules 4 with F10 lands earlier than rules 3's 690 (1380); the window stays)
 1400: expect vi height < 8
 1400: expect vi distance near a2 0 0 < 80
 1400: expect vi health = 350
 # again: empty, it first reloads on its pad (10 s), then goes
 1450: measure vi
 1451: vi attack wf
-# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
-1500: expect vi height < 8
-# (R11.5 (6): down on its pad at its locomotor's PreferredHeightDamping, a part of the height left each logic frame
-# (the data's, per frame of the original's 15 a second): 4 s at 15, 2 s at 30; reloaded 10 s after, up again by 1740;
-# test11b D1: turning by its turning radius (75) as it takes off, it climbs a little slower: 98 at 1740, 115 at 1750)
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground. (Rules 4 with F10,
+# round 24 B: the order goes into the machine on the pad as in the air (787500 keeps no order pending for a take-off:
+# air24 E1); its 10's 7F2540 holds only while every weapon is empty, and one missile is back by then (5 s each), so it
+# goes with that one at once (1002), fires it and comes back. What the original does with an order in the first
+# seconds of a reload is recording ask 2 of r24_results_B (DEFERRED.md): these two lines are ours, provisional)
+1500: ifenv GGC_RULES_ON!=physics,fsm expect vi height < 8
+1500: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi height > 100
+# (rules 2 / 3, R11.5 (6): down on its pad at its locomotor's PreferredHeightDamping, a part of the height left each
+# logic frame: about 4 s; test11b D1: turning by its turning radius (75) as it takes off, it climbs a little slower: 98 at
+# 1740, 115 at 1750. The original (test16-5,6, E3) goes straight down and up at its TakeOffAndLandingSpeed a logic frame,
+# the Vindicator 20 (the Apollo 10), slower within TakeOffAndLandingSlowDownDelta 25 of the end: down from 175 in about
+# 11 logic frames, up in about 12, as rules 4 does (F10). Reloaded a missile at a time, 5 s each (E2), up by 1750)
 1750: expect vi height > 100
-2000: expect vi shots >= 2
+2000: ifenv GGC_RULES_ON!=physics,fsm expect vi shots >= 2
+2000: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi shots >= 1
 # the four Apollos on their pads
 1300: expect objects AlliedFighterAircraft = 4
 1300: find ap AlliedFighterAircraft near af 0 0

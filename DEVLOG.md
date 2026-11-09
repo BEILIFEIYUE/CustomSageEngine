@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 规则 4 · F10 第三次重上：飞机原生状态机 + 第二十五轮 B 的 fixd（D-1 / D-3 / D-4）、N-1 / N-3 / N-4、air_* 场景布置
+- **底**：`~/p2tools/land/diag/f10r_partial`（第二次重上的三方合并 + fixab / fixc / fixcmd / fixcmd2 / scn1）对 HEAD fb0ce133d 再做一次三方合并（`~/p2tools/f10r3`，底 = c946509b1）：只有两处冲突——GgcMemory 的池表计数（768 + F10 的 10 + 模式 12 的 2 = 780）和 RA3FsmTable.cpp（JetAIUpdate.h 与 RA3DisguiseUpdate.h 两个 include；模式 7 表那一行同时放 F10 的 aircraftRoot 13 / 14 / 15 和模式 12 的 s_disguiseRoot）。
+- **原版**（第二十五轮 B，air25 / nm25，E1）：86 对喷气机的"到达"公式和我们一样（不加特例）；SlavedUpdate 每 `LOGICFRAMES_PER_SECOND >> 2`（3）帧看一次；86 的清理对空中单位放掉路径、清移动器目标；6FBFD0 = 不是 PARACHUTING、不是 IS_LEAVING_FACTORY；武器模板 +304 = ChaseWeapon；804220 的条件表（C582B4 / C58294）；15 EnterAndDie = 进入当帧交给生产者（820210），更新即失败。
+- **修改**（`~/p2tools/f10r3/scripts`：fixd_edit / fixd2 / fixd3 / revert_d5_d2 / scn3_edit）：
+  - D-1 `RA3SlavedUpdate`：原生飞机路径下检查周期 3 帧（`GGC_RA3_SLAVE_PERIOD_OLD=1`：10 帧）。
+  - D-3（先跑诊断 `GGC_RA3_FACING_LOG`）：移动结束时的瞬间转向来自 `maintainCurrentPositionWings` 的 7D02D0 圆（维持点就是飞机自己的位置 → 目标点在身后，169° 一帧翻过去，f46 / f47 连翻两次）；原生飞机路径、空中的 WINGS 改成每帧最多转"转向速度"那么多（**替身**：原版维持点待第二十六轮），`GGC_RA3_WINGS_IDLE_FACING_OLD=1` 照旧。
+  - D-4 `RA3MoveToGoalOnPathState`：原生飞机路径下，空中单位的 86 退出时（没有 157）清移动器目标、放掉路径；到达时按 6FBFD0 的替身条件清目标，不再看 `extra == 0`；当前速度取速度的模（`GGC_RA3_MOVE86_EXIT_OLD=1`）。
+  - N-1：导入 `ChaseWeapon` → `RA3ChaseWeapon`，836700 的武器测试用它（`GGC_RA3_GUARD_CHASEWEAPON_OLD=1`：CapableOfFollowingWaypoints 替身）。
+  - N-3：804220 的 1 加两条条件（移动的生产者 50 以内 → 1010；生产者离开记下的点 > 0.4 × 它到我的距离 → 置 157 → 83），1010 加"被生产者装着 → 成功"（我们永不成立，占位）（`GGC_RA3_RETURN_ENTER_CONDS_OLD=1`）。
+  - N-4：15 照 820210：进入当帧交出（销毁）并成功，更新失败；"生产者一个容纳模块都没有 → 失败"那条**没映射**（我们的航母没导入 SlaughterHordeContain，照做会让 carrier 第 20 / 23 行坏），写为替身（`GGC_RA3_ENTERDIE_OLD=1`：飞近包围圆再删）。
+  - N-2 / N-5：只改注释。
+  - air_* 五个场景（我们自己的，不是录像窗口）：照 B 5.3 改布置，原因写在各自开头（measure、死了的单位、IDA 依据、ifenv 门）；air_rally 不是布置问题（我们机场出来的飞机不执行集结点），期望不动。
+- **没做 / 推迟**：D-2（原生路径去掉 jetOrbit、闲着 XY > 20 就发回主人）——和 D-1 / D-3 / D-4 一起时 slaves 54 / 55（test10 / test11b 窗口）坏（无人机离主人 117–161），保留 jetOrbit 替身；D-5（空中转向点 7DCFD0）——照规格做后 slaves 53 / 54 / 55 更坏、airfield 58 / 64 / 66 / 78 / 81 / 82 坏，已撤；两条进 DEFERRED（第二十六轮）。
+- **结果**：规则 4 的组只有 air / bombers / carrier 的 CRC 变，判定不变；slaves 35 / 1（96 = HEAD 的）、carrier 9 / 0、airfield 20 / 0、guardian 4 / 2（= HEAD）；f10d：air_attack 16 / 0、air_full 8 / 0、air_divebomb 4 / 0、air_rearm 15 / 2（1400 帧 ap 的两行，HEAD 也不过）、air_rally 0 / 4（= HEAD）；r4all r4 / r4g2 各 23 个 CRC，判定只有 ai2 第 11 / 13 行在 r4 过、在 r4g2 不过（用户认的已知缺口，随时序翻）。
+- **核对**：完整周期 `l4f3` 对 `l4e6`：g2 / g3、将军录像、m2 / m3 / m3b 一个不差；F6 / F3 / f459 一样；m3f* 的 CRC 变（规则 4）。强核对（`GGC_RA3_AIRCRAFT_OLD=1` + `GGC_RA3_GUARD_CHASEWEAPON_OLD=1`）：r4all `l4f3h` 与 `l4e6x` CRC 全同（air / airfield 只差 F10 场景里按开关门住的期望行数），F6 / F3 / f459 = `l4e6`，f10d（HEAD 的 exe 用同样的场景文件重跑的 `l4e6d`）CRC 全同。
+
 ### 规则 4 · aiwalls 第 6 步：不完整路径剩 600 以内就延长（第二十四轮 C (a)）
 - **原版**（hp24 / pth23：69D770 → 698960，路径不完整（6988B0）且剩下的长度 ≤ 600 → 推环 1 延长；调用关系 E1，函数体是第二十三轮的 E0）：截断的路径还剩 600 世界单位时就重新求路。
 - **修改**（`~/p2tools/r24/ext600/ext600_edit.py`）：`ra3MaybeExtendPath` 的门槛从 4 格（40）改为 600。`GGC_RA3_EXTEND600_OLD=1`（或 `GGC_RA3_HIER24_OLD=1`）照旧。
