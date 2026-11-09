@@ -575,13 +575,19 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 /// the partial path is left. Queued as any request (the frame's budget holds it back, as it holds back ring 1); the old
 /// path stays until the new one is there (computePath, m_ra3Extending), and is kept, then complete, when none is found.
 /// Red Alert 3's 86 and Generals' move do not end on a partial path (they wait for the extend)
+/// (aiwalls step 6, round 24 C 24.4.1 (7): 69D770 -> 698960, the path not complete (6988B0) and 600 or less of it left
+/// -> ring 1; E0 from round 23's pth23.c, its caller E1 in hp24) RA3_PATH_EXTEND_DIST24; GGC_RA3_EXTEND600_OLD=1 (or
+/// GGC_RA3_HIER24_OLD=1): 4 cells, as before
 static const Real RA3_PATH_EXTEND_DIST = 4.0f * PATHFIND_CELL_SIZE_F;
+static const Real RA3_PATH_EXTEND_DIST24 = 600.0f;
 void AIUpdateInterface::ra3MaybeExtendPath()
 {
 	if (m_path == nullptr || !m_isMoving || m_waitingForPath || m_locomotorGoalType != POSITION_ON_PATH
 		|| !Pathfinder::ra3PathCapOn())
 		return;
-	if (getLocomotorDistanceToGoal() > RA3_PATH_EXTEND_DIST)
+	const Bool extendOld = (GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD")[0] == '1')
+		|| (GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD")[0] == '1');
+	if (getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
 		return;
 	m_requestedDestination = m_ra3ExtendGoal;
 	m_waitingForPath = TRUE;
