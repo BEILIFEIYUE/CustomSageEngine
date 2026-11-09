@@ -466,6 +466,7 @@ private:
 	PathfindCell *m_ra3Best;				///< its best cell so far
 	Real m_ra3BestScore;					///< (no route) the best cell's score
 	Int m_ra3BestIndex;						///< (route) the best cell's place along the route
+	Bool m_ra3HierCount24;					///< (aiwalls step 3) the running hierarchical search counts as 6A6770 (see the .cpp)
 	Path *m_ra3HierPath;					///< findPath's hierarchical route, kept for internalFindPath's best cell
 	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
 	/// (path cap, p05f gap i) findClosestPath at the cap takes its best cell by the hierarchical route (6AEA20's rule);

@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · aiwalls 第 3、4 步：分层上限按原版的口径计数（约 3200），17 格切点在更新"最近"之前判（第二十四轮 C (a)）
+- **原版**（hp24 E1）：分层搜索 6A6770 对"对面格在、没开没关、在范围内"就计数，**在区域测试之前**（一块开阔的 320 × 320 块每次扩展约 45 个，上限 500 ≈ 11 块）；6AB980 一进来先判切点（上限到了、至今"离终点最近"的节点离起点 ≥ 17 RA3 格），**再**用当前弹出的节点更新"最近"。
+- **修改**（`~/p2tools/r24/hier34/hier34_edit.py`）：`processHierarchicalCell` 在对面格的开 / 关检查之后、区域比较之前计数（不再是真开了才计数）；上限改为 `RA3_HIER_CELL_CAP24 = 3200`（**替身**：按面积换算，500 × (102400 / 45) / (10000 / 28)；我们的块仍是将军的 10 格，ZONE_BLOCK_SIZE 是将军的区域常数，不动）；切点的判断挪到更新"最近"之前。只在规则 4 的截断搜索里。`GGC_RA3_HIER34_OLD=1`（或 `GGC_RA3_HIER24_OLD=1`）照旧。
+- **结果**：路径那一组（aiwalls、naval、aitransport、ai2、battle5k、pf_survey2 / 3 / 5、game_allies / soviet，r4 和 r4g2）**一个 CRC 都没变**：这些场景里分层搜索都到不了上限（搜完了才停），切点和计数口径不起作用；aiwalls（r4g2）第 144 / 145 行照旧不过。第 5 步（被切以后接着搜）因此在现有场景里也碰不到。
+- **核对**：完整周期 `l4h3` 对 `l4dg`：每一个跑法都一样（fullpar 503 个、F6 / F3 / f459、r4all 的 r4 / r4g2 256 个）。强核对（开关开）：r4all `l4h3h` = `l4dgx`，F6 / F3 / f459 = `l4dg`。
+
 ### 规则 4 · 幻影坦克的伪装进状态机：模式 12 的 Disguise 姿态根、0 → 15 次更新 → 2000（第二十四轮 D 24.9 (c)）
 - **原版**（dg24 E1）：模式 12（DisguiseWhenIdleAIStateMachine）在单位的根表上把 93 / 16 / 79 / 94 / 95 换成 Disguise 版（81DEE0 只有替换行）：93 的子机 811490、16 / 79 的 837850、94 的 827510 都是原姿态子机把 0 换成 `UnitAIDisguiseWhenIdleState`，95 的子机直接是 7F55A0；7F55A0 = {0 TimedIdle（15 次更新）→ 2000，2000 `UnitAIDisguiseState`}。2000 的进入 = 更新 = 7F54F0：已伪装且能力不能用 → 现形（753BB0），没伪装且能用 → 伪装（vt+0x6C，7CA0D0），永不自己结束；清理 7EE9A0 = 现形。
 - **修改**（`~/p2tools/r24/dg/dg_edit.py`）：模式 12 的根换成 `RA3DisguiseRoot`（UNIT_ROOT 建好以后复制，换上面五行）；新状态 `RA3DisguiseState`（2000）、`RA3DisguiseWhenIdleState`（Disguise 的 0 和 95）；Disguise 子机由原子机复制、只换 0（**替身**：换上的 0 的条件表 C5944C / C5B304 / C5ACC0 没导出，沿用原 0 的条件；95 的 7053A0 用 F8 的 standHere）。`RA3DisguiseUpdate` 在规则 4 的模式 12 下只管"怎么变 / 怎么还原"（`ra3PropUsable` = 有道具伪装、有隐身模块、PreventStatus 都没开），它自己的 AutoDelay 和"移动 / 攻击就现形"让给状态机。`GGC_RA3_DISGUISE_FSM_OLD=1` 照旧（模式 12 用 ROOT，模块自己计时）。

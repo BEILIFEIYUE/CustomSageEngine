@@ -213,6 +213,7 @@ void Pathfinder::reset()
 	m_ra3BestScore = FLT_MAX;
 	m_ra3BestIndex = -1;
 	m_ra3HierPath = nullptr;
+	m_ra3HierCount24 = false;
 
 	debugPathPos.x = 0.0f;
 	debugPathPos.y = 0.0f;
@@ -2865,6 +2866,11 @@ static const Int RA3_PATH_CELLS_PER_FRAME = 8000;	///< 2000 (MaxPathfindCellsPer
 static const Int RA3_EXTRA_MOVE_AWAY = 1;			///< MaxExtraMoveAwayFromPathPathsPerFrame
 static const Int RA3_HIER_CELL_CAP = 5120;			///< 500 x (320 / 100)^2: RA3's blocks are 16 of its cells, ours 10 of ours
 static const Int RA3_HIER_CUT_DIST_SQR = 34 * 34;	///< 6AB980's 289 (17 RA3 cells) in our cells
+/// (aiwalls step 3, round 24 C 24.4.3 (2), hp24 E1: 6A6770) the original counts each opposite cell that is there, not
+/// open nor closed and in range, before the zone tests (about 45 a 320 x 320 block, 500 its cap: about 11 blocks); ours
+/// so counted, about 28 a 100 x 100 block: the cap by area, 500 x (102400 / 45) / (10000 / 28) ~ 3200 (a stand-in: our
+/// blocks stay Generals' 10 cells, ZONE_BLOCK_SIZE is Generals' zone constant)
+static const Int RA3_HIER_CELL_CAP24 = 3200;
 static const Real RA3_ROUTE_NEAR = 60.0f;			///< 6AEA20: 3.0 (RA3 cells) off the route
 static const Real RA3_ROUTE_DZ = 20.0f;				///< 6AEA20: 20 in height
 static const Real RA3_BEST_COST_FACTOR = 0.0f;		///< 6AEA20's req+60 for a move: not known (Generals' closest path uses 0)
@@ -4766,6 +4772,9 @@ void Pathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord
 		}
 		PathfindCell *adjNewCell = getCell(LAYER_GROUND, adjacentCell.x, adjacentCell.y);
 		if (adjNewCell->hasInfo() && (adjNewCell->getOpen() || adjNewCell->getClosed())) return; // already looked at this one.
+		// (aiwalls step 3, 6A6770) counted here, before the zone tests, not once opened (m_ra3HierCount24)
+		if (m_ra3HierCount24)
+			cellCount++;
 		zoneStorageType parentGlobalZone = m_zoneManager.getEffectiveZone(LOCOMOTORSURFACE_GROUND, crusher, parentZone);
 
 		/// @todo - somehow out of bounds or bogus newZone.
@@ -4799,7 +4808,8 @@ void Pathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord
 		if (adjNewCell->allocateInfo(adjacentCell))
 		{
 
-			cellCount++;
+			if (!m_ra3HierCount24)
+				cellCount++;
 			Int curCost = adjNewCell->costToHierGoal(parentCell);
 			Int remCost = adjNewCell->costToHierGoal(goalCell);
 			if (adjNewCell->getPinched() || newCell->getPinched()) {
@@ -5017,6 +5027,13 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 	Real closestDistSqr = sqr(HUGE_DIST);
 	const Bool ra3HierCap = ra3PathCapOn();	// OpenCNC (P0-5 path cap): 6AB980's cut
 	Bool ra3HierCut = false;
+	// (aiwalls steps 3 + 4, round 24 C 24.4.1 (4) / 24.4.3 (2), hp24 E1) 6A6770's count (processHierarchicalCell) with
+	// its cap, and 6AB980's order (the cut tested before the popped node may become the closest). GGC_RA3_HIER34_OLD=1
+	// (or GGC_RA3_HIER24_OLD=1): as before
+	const Bool ra3Hier34 = ra3HierCap && !ra3Hier24Old()
+		&& !( GGC_LOGIC_ENV("GGC_RA3_HIER34_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER34_OLD")[0] == '1' );
+	m_ra3HierCount24 = ra3Hier34;
+	const Int ra3HierCellCap = ra3Hier34 ? RA3_HIER_CELL_CAP24 : RA3_HIER_CELL_CAP;
 
 	//
 	// Continue search until "open" list is empty, or
@@ -5199,6 +5216,20 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 		}
 #endif
 #endif
+		// (aiwalls step 4) 6AB980 tests its cut first, with the closest so far (this node not yet among them)
+		if (ra3Hier34 && cellCount >= ra3HierCellCap && closestCell != nullptr)
+		{
+			ICoord2D ra3From;
+			worldToCell(&clipFrom, &ra3From);
+			const Int ex = closestCell->getXIndex() - ra3From.x;
+			const Int ey = closestCell->getYIndex() - ra3From.y;
+			if (ex * ex + ey * ey >= RA3_HIER_CUT_DIST_SQR)
+			{
+				ra3HierCut = true;
+				break;
+			}
+		}
+
 		Real dx = IABS(goalCell->getXIndex()-parentCell->getXIndex());
 		Real dy = IABS(goalCell->getYIndex()-parentCell->getYIndex());
 		Real distSqr = dx*dx+dy*dy;
@@ -5212,7 +5243,7 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 
 		// OpenCNC (P0-5 path cap, rules 4; 6AB980): past its cap the search stops once its closest node is 17 RA3 cells
 		// (34 of ours) or more from the start, and gives the route to it (6ABD90); nearer, it goes on
-		if (ra3HierCap && cellCount >= RA3_HIER_CELL_CAP && closestCell != nullptr)
+		if (ra3HierCap && !ra3Hier34 && cellCount >= RA3_HIER_CELL_CAP && closestCell != nullptr)
 		{
 			ICoord2D ra3From;
 			worldToCell(&clipFrom, &ra3From);
