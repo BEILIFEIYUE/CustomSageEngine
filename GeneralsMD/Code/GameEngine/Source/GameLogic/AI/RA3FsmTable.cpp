@@ -1897,10 +1897,14 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	if ( !weaponBusy( obj ) && ( victim ? !objectInRange( weapon, obj, obj->getPosition(), victim )
 		: !pointInRange( weapon, obj, obj->getPosition(), pos ) ) )
 		return;
+	weapon->ra3NoteRequest();	// (round 24 D 24.7 (a): 759DF0 held, in any weapon state)
 	if ( weapon->getStatus() != READY_TO_FIRE )
 		return;
 	if ( victim && weapon->ra3WantsPreFire( victim ) )
 	{
+		// (round 24 D 24.7 (a)) the request a frame before its PreFire (Weapon::ra3PreFireRequestMatured)
+		if ( !weapon->ra3PreFireRequestMatured( obj, victim ) )
+			return;
 		weapon->preFireWeapon( obj, victim );
 		if ( weapon->getStatus() == PRE_ATTACK )
 			return;

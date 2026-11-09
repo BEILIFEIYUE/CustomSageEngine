@@ -3454,6 +3454,31 @@ Bool Weapon::hasRA3AimedAt( const Object *victim ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool Weapon::ra3PreFireRequestMatured( const Object *source, const Object *victim )
+{
+	if ( GGC_LOGIC_ENV("GGC_RA3_PREFIRE_LATENCY_OLD") && GGC_LOGIC_ENV("GGC_RA3_PREFIRE_LATENCY_OLD")[0] == '1' )
+		return TRUE;
+	if ( !TheGlobalData->m_ra3Only || !m_template->hasRA3Times() || getStatus() != READY_TO_FIRE || !ra3WantsPreFire( victim ) )
+		return TRUE;
+	if ( source == nullptr || OpenCNCRules::ruleSetOf( source ) != OpenCNCRules::RULESET_RA3 )
+		return TRUE;
+	if ( !OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) && !OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) )
+		return TRUE;
+	ra3NoteRequest();
+	return m_ra3RequestBefore != 0 && m_ra3RequestBefore + 1 == TheGameLogic->getFrame();
+}
+
+//-------------------------------------------------------------------------------------------------
+void Weapon::ra3NoteRequest() const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ( m_ra3RequestFrame == now )
+		return;
+	m_ra3RequestBefore = m_ra3RequestFrame;
+	m_ra3RequestFrame = now;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Weapon::preFireWeapon( const Object *source, const Object *victim )
 {
 	Int delay;

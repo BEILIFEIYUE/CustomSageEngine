@@ -5520,6 +5520,9 @@ Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnE
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool before = permitFrame != 0 && permitFrame + 1 == now;
 	permitFrame = now;
+	// (rules 4, round 24 D 24.7 (a)) aimed and in range: the weapon's request this frame, in any of its states
+	if (weapon)
+		weapon->ra3NoteRequest();
 	if (weapon && (weapon->getStatus() == BETWEEN_FIRING_SHOTS || weapon->getStatus() == RELOADING_CLIP))
 		return FALSE;
 	fireOnEntry = before;
@@ -5565,7 +5568,10 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	}
 
 	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_FIRING_WEAPON ) );
-	obj->preFireCurrentWeapon( getMachineGoalObject() );
+	// (rules 4, round 24 D 24.7 (a)) the request this frame, its PreFire the next (update: ra3PreFireRequestMatured)
+	Weapon *requested = obj->getCurrentWeapon();
+	if ( requested == nullptr || victim == nullptr || requested->ra3PreFireRequestMatured( obj, victim ) )
+		obj->preFireCurrentWeapon( getMachineGoalObject() );
 	// OpenCNC (S3-2): Red Alert 3: let fire the frame before too (a weapon ready again in the middle of an attack): it
 	// fires now, not next frame
 	if (m_att && ra3WeaponPermit(obj) && m_att->ra3FiresOnEntry())
@@ -5629,6 +5635,9 @@ StateReturnType AIAttackFireWeaponState::update()
 	// (S3-2) with Red Alert 3's times, when the original's weapon states aim (PreFire): Weapon::ra3WantsPreFire
 	if (TheGlobalData->m_ra3Only && victim && weapon->ra3WantsPreFire(victim))
 	{
+		// (rules 4, round 24 D 24.7 (a)) the request a frame before its PreFire
+		if (!weapon->ra3PreFireRequestMatured(obj, victim))
+			return STATE_CONTINUE;
 		weapon->preFireWeapon(obj, victim);
 		if (weapon->getStatus() == PRE_ATTACK)
 			return STATE_CONTINUE;

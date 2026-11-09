@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · 开火请求和前摇隔一帧（第二十四轮 D 24.7 (a) 改动 1）
+- **原版**（fa24 E1）：武器槽的每帧更新 7AD200 先跑完槽里所有武器的状态机、把各武器的请求位 +96 清零，**最后**才用 759DF0 重新给当前武器请求；Ready（75A460 / 6DC190）只看 +96，所以第 k 帧第一次给请求，第 k + 1 帧状态机才进 PreFire（7AD3E0：开始帧 k + 1、长度 N）。PreAttackDelay 换帧（ceil(15 × 秒)、两端都含的随机）和我们一样，差的只是这一帧。
+- **修改**（`~/p2tools/r24/prefire/prefire_edit.py`、`prefire2_edit.py`）：`Weapon::ra3NoteRequest`——每帧瞄准 / 射程测试成立就记一次请求（`ra3AimPermits`、`weaponSetFire`，不管武器在什么状态）；`ra3PreFireRequestMatured`——武器在 READY、这一发要前摇（`ra3WantsPreFire`）时，只有上一帧也有请求才 `preFireWeapon`，所以新出现的请求要等一帧，冷却 / 换弹完回到 READY、请求一直在的武器当帧就走（75A460 的 `−(+96 != 0)`）。第一版只在 READY 时记请求，等于每一发都晚一帧，attack_flee（F3）第 24 / 25 行坏了，已改。三处用它：`AIAttackFireWeaponState` 的进入和更新、`weaponSetFire`（车身武器）。只在规则 4、红警 3 的武器时间下；请求帧不进存档（红警 3 模式还没有存档，和同类字段一样）。`GGC_RA3_PREFIRE_LATENCY_OLD=1` 照旧同帧。
+- **结果**：finishattack 的第一发从命令后第 11 帧到第 12 帧；第 29 行（原版 +15）**仍不过**——原版命令到第一次请求的 +3 在"命令 → AI 记录 → 炮塔 AI 拿到目标"这段（838150 / 837E90 / 717480 / 76E690 没导出），按规格不加没来源的延迟，留给第二十五轮。
+- **核对**：完整周期 `l4pl` 对 `l4v4`：将军录像、红警 3 的 m2 / m3 / m3b、g2 / g3 一个不差（规则 3 不变）；规则 4 的组和 old* 只有 `garrison`、`carrier` CRC 变，m3f 各变体 CRC 变；F6 1 个、F3 0 个、f459 9 个 CRC 变（garrison 各变体）；r4all 的 r4 / r4g2 各 37 个 CRC 变，判定只有 r4 的 `ai2` 3 / 0 → 1 / 2（第 11 / 13 行：苏军 AI 没造出前哨、2 座矿场——**正是用户 11-08 定为 L 的已知缺口的那两行**，矿车复位以后碰巧过，电脑对战的经济对时间很敏感；规则 3 和 r4g2 都过）。强核对（开关开）：r4all `l4pmh` = `l4v4x` 128 + 128，F6 / F3 / f459 = `l4v4`。
+
 ### 规则 4 · V4 打门楼按原版：弹飞到门楼形状（亭子）上，桥层不截弹，范围伤害按最近的形状量距离；"打物体、没散布"位（第二十四轮 D 24.8 (b)、24.10 (d)）
 - **原版**（v424 / vic24 E1，数据 E2，录像 test16-8 D 例 E3）：6FDB80 不在武器 / 弹体路径上；弹打物体时飞到目标几何的接触点（门楼只有一个 BOX，`ContactPointGeneration = STRUCTURE`，Offset (0.34, −105.4)：亭子），`FlightPathAdjustDistPerSecond` 追的也是这一点；红警 3 的桥面是 `NO_COLLIDE` 物体、不是地形层，弹不会"掉过桥层就在桥面上炸"；录像里火箭炸在亭子上，门楼 1000 → 375（500 × 125 %）。开火请求只有"朝物体"的那种带受害者（+28），散布把它变成朝点的请求；V4 对结构不散布。
 - **修改**（`~/p2tools/r24/v4/v424_edit.py`、`v424b_edit.py`、`v424c_edit.py`、`v424d_edit.py`）：`ra3AimAtGeometry`——有红警 3 形状的物体，弹的终点 = 形状中心（Offset 随朝向转，z 取形状高度一半；几个形状时取外包盒中心）。**替身**：STRUCTURE 怎样生成接触点、弹取哪一个没导出（第二十五轮），武器的 IgnoresContactPoints / 弹的 IGNORE_CONTACT_POINTS 我们没读（V4 两个都没设）。DumbProjectile 的追踪和改向用同一点；规则 4 里不再做将军的"掉过桥层就在桥面引爆"。范围伤害（WeaponEffect）对有形状的物体按最近形状的外接球量距离（搜索多 100），弹在终点的"直接命中"（半径 0）也按形状找碰到的物体。`GGC_RA3_V4AIM_OLD=1` 照旧。`RA3ProjectileEnd` 加 `m_direct`（发射时打的是物体且没散布：DumbProjectile 记下、存档版本 5；延迟伤害带着；自身即弹的单位按"飞向物体"），规则 4 里桥部件的 `splashSpares` 只对这种弹把 stored 当直接命中（多弹头母弹散布 → 子弹不算）。`GGC_RA3_DIRECT_BIT_OLD=1` 照旧。

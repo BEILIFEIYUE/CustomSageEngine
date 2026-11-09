@@ -867,6 +867,16 @@ public:
 	/// PER_ATTACK (the original's PER_TARGET, PER_POSITION) only at another target (our guess). Once for each shot. Without
 	/// them: the first shot at another target, as before
 	Bool ra3WantsPreFire( const Object *victim ) const;
+	/// OpenCNC (rules 4, round 24 D 24.7 (a) change 1, fa24 E1: 7AD200 gives a weapon's request (+96) after every weapon
+	/// state machine of the slot has run, so Ready (75A460 / 6DC190) sees it, and goes to PreFire, the next frame): from
+	/// READY, a shot that aims (ra3WantsPreFire) may begin its PreFire only when the request was there the frame before
+	/// (ra3NoteRequest: each frame the aim / range test holds, whatever the weapon's state); so a request new this frame
+	/// waits a frame, and a weapon back to Ready from its CoolDown / Reload with the request there all along (75A460:
+	/// -(+96 != 0)) goes at once. TRUE always with GGC_RA3_PREFIRE_LATENCY_OLD=1, outside rules 4 or without Red Alert 3's
+	/// times
+	Bool ra3PreFireRequestMatured( const Object *source, const Object *victim );
+	/// (rules 4, round 24 D (a)) 759DF0 held this frame (the request, +96): ra3PreFireRequestMatured's
+	void ra3NoteRequest() const;
 	/// OpenCNC (IDA round 14, 14.2.1: 6FED50): a FinishAttackOnceStarted weapon finishing what it began: aiming (PreFire),
 	/// aimed and not fired yet, or still in Fire (its FiringDuration after the shot). The unit's attack then stays at it
 	/// though the target goes out of range, and waits for it when the target dies (AIStates)
@@ -1000,6 +1010,8 @@ private:
 	Bool											m_ra3FirstShotOfClip;				///< OpenCNC (Red Alert 3, R5.12): the last shot was the first of a clip (sounds only: not saved)
 	Bool											m_ra3PreFired = FALSE;			///< OpenCNC (S3-2): aimed for the next shot (ra3WantsPreFire; not saved: Red Alert 3 mode has no saved games yet)
 	Int												m_ra3PreAttackTotal = 0;		///< OpenCNC (S3-2): getRA3PreAttackTotal
+	mutable UnsignedInt				m_ra3RequestFrame = 0;			///< OpenCNC (rules 4, round 24 D (a)): the last frame of ra3NoteRequest (not saved)
+	mutable UnsignedInt				m_ra3RequestBefore = 0;			///< OpenCNC (rules 4, round 24 D (a)): the one before it (not saved)
 	Int												m_ra3FiringBeforeReload = 0;	///< OpenCNC (S3-2): the last shot's FiringDuration while privateFireWeapon reloads
 	Int												m_ra3ShotsAtAimed = 0;			///< OpenCNC (IDA round 14): shots at m_ra3AimedAt since the unit began aiming (ra3LeftAim; not saved)
 	UnsignedInt								m_ra3FireUntil = 0;					///< OpenCNC (IDA round 14): the frame its last shot's FiringDuration ends (ra3Finishing; not saved)
