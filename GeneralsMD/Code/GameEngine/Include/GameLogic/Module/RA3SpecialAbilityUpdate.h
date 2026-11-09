@@ -173,6 +173,11 @@ public:
 	/// object's abilities going on are called off, as the original's main machine leaving state 96 cancels the ability
 	/// (when it may be: not MUST_FINISH_ABILITY, not in a BUSY_DURING_* stage), without packing first
 	static void onCommand(Object *obj);
+	/// (rules 4, F7) state 96's questions (IDA round 22 B 22.4.1): an ability of this power going on (7EEA00's module,
+	/// its vt[1]: 70A540 -> the update module's +36 interface [2] isActive, IDA round 23 B 23.4.6), and calling it off
+	/// as 96 is left (7EEA40 -> 773E10(0, 1): callOff's rules; isSpecialAbility && isActive, 23.4.6)
+	static Bool activeFor(Object *obj, UnsignedInt powerID);
+	static void callOffFor(Object *obj, UnsignedInt powerID);
 	/// (R5.13) on while held in place (the Sickle in its leap packs up meanwhile)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 

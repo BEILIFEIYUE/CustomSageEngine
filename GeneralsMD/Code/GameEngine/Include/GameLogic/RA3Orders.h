@@ -72,6 +72,10 @@ Bool givingAIPlayerOrder();
 void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
 /// (S3-3) busy: doing nothing, not looking for targets, till another command (an ability's unit in its stages)
 void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+/// (rules 4, F7: IDA round 22 B 22.4.3, 787EC0 order96 = AI vt+0xDC, AI command 85) its root state 96 when its machine has
+/// it native (Red Alert 3's, modes 7 / 3 and the aircraft's): the goal (vt+56, vt+60), the power's id (machine+112), the
+/// command's source (AI+0x50), setState(96). FALSE: not there (no SageMachine, no native 96): nothing done
+Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID, Object *goal, CommandSourceType cmdSource);
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource);

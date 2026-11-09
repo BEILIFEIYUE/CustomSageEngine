@@ -121,6 +121,7 @@
 { "RA3StanceIdleState", 600, 32 },	// OpenCNC (rules 4, F8): 95 and 8016A0's / 820760's 0 (RA3FsmTable.cpp)
 { "RA3DisguiseState", 64, 32 },	// OpenCNC (rules 4, round 24 D (c)): mode 12's 2000 (RA3FsmTable.cpp)
 { "RA3DisguiseWhenIdleState", 128, 32 },	// OpenCNC (rules 4, round 24 D (c)): mode 12's DisguiseWhenIdle / 95 (RA3FsmTable.cpp)
+{ "RA3DoSpecialPowerState", 128, 32 },	// OpenCNC (rules 4, F7 / c7): 96 UnitAIDoSpecialPowerState (RA3FsmTable.cpp)
 { "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },

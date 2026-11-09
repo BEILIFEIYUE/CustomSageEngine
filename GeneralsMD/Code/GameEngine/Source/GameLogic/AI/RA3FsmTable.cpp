@@ -125,6 +125,13 @@
 // ones). GGC_RA3_AIRCRAFT_OLD=1: the aircraft as before (HeliAIStateMachine); GGC_RA3_AIRCRAFT_MODES=2,4: only those
 // modes native. The stand-ins: see the F10 block.
 //
+// F7 (IDA round 22 B 22.4, spw22.c, E1): 96 UnitAIDoSpecialPowerState native in modes 7 / 3 and the aircraft's: an ability
+// (RA3SpecialAbilityUpdate) holds its unit in 96 for its stages (RA3Orders::aiDoSpecialPower = order96, 787EC0: the
+// power's id, the target), 96 points the unit's targeting at the target, ends (-> 0) once the ability is done (7EEA00)
+// and calls off the ability still going when another command takes the unit (7EEA40 -> 773E10(0, 1)); 7EDA50 -> 0 in
+// modes 7 / 3. The ability's own steps stay RA3SpecialAbilityUpdate's. GGC_RA3_SPECIALPOWER96_OLD=1: no 96 row, the
+// ability makes its unit busy (42) as before (S3-3).
+//
 // F4 (IDA round 20 C 20.5.3, E1): the attack-moves native in mode 7 (and 3): 33 AttackMoveToGoal (child 813280: 1
 // MoveToGoal, 80DCB0 -> 10 AttackObject -> 1), 34 / 35 AttackMoveFollowWaypointPath (813190: 83 -> 85 -> 86 -> 84, 86's
 // 80DCB0 -> 10 -> 83), 59 AttackMoveFollowPathAsTeam (813070, unreached). The 10 inside has the goal type 0 (the owner's
@@ -179,6 +186,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (F11: SupplyTruckAIInterface)
 #include "GameLogic/Module/JetAIUpdate.h"	// (F10: its own states, the pads)
+#include "Common/SpecialPower.h"	// (F7: 96's power)
+#include "GameLogic/RA3Orders.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
 
 #include <float.h>
@@ -5589,7 +5599,8 @@ const SageFsm::CondDef IDLE_CONDS[] =
 	{ &stanceIs, RA3States::HOLD_FIRE,   AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
 };
 
-/// what game commands start (SageMachine::enterGameState): their roots are not states of the machine yet (F7 / F8 / F9)
+/// what game commands start (SageMachine::enterGameState): their roots are not states of the machine yet (F8 / F9; F7: 96
+/// is, in modes 7 / 3 and the aircraft's, unless GGC_RA3_SPECIALPOWER96_OLD=1)
 const SageFsm::CommandDef COMMANDS[] =
 {
 	{ SageFsm::CMD_SPECIAL_POWER, RA3States::DO_SPECIAL_POWER },
@@ -6266,6 +6277,99 @@ const SageFsm::StateDef ROOT_ROWS[] =
 	NEUTRAL( AI_RAPPEL_INTO,                               AI_IDLE,                     AI_IDLE ),
 	NATIVE( AI_BUSY, "UnitAIBusyState", &makeBusy, nullptr, 0, SageFsm::SF_BUSY ),
 };
+
+//-------------------------------------------------------------------------------------------------
+// (F7) 96 UnitAIDoSpecialPowerState (IDA round 22 B 22.4, spw22.c, E1). The stand-ins:
+//   P1 7EEA00's vt[1] of the power's SpecialPowerModule interface (confirmed, IDA round 23 B 23.4.6, E1 table + E2
+//      capstone: the module's +12 "interface" table slot 9 gives the SpecialPowerModule interface (module+16, C27530),
+//      its [1] = 70A540 finds the power's update module and returns its +36 interface's [2] isActive (SpecialAbility-
+//      Update: its +148 byte)): the power's RA3SpecialAbilityUpdate still going (isActive), the only module that enters
+//      96 here
+//   P2 7EEA40's t->vt[1] / vt[2] (confirmed, 23.4.6, E1 + E2: each module's +12 table slot 33 (vt+132) = its +36
+//      SpecialPowerUpdate interface; [1] isSpecialAbility, [2] isActive, and the module's power the same; then the
+//      module's own vt+144 = 773E10(0, 1)): isSpecialAbility() && isActive() (SpecialPowerUpdateInterface's), the call-off
+//      callOff's rules (not MUST_FINISH_ABILITY, not BUSY_DURING_*); not while the ability gives its own order
+//   P3 7F56E0's 0x4000000 "no target object" (the template's +8 +28, E0): the goal object when there is one
+//   P4 order96's goal (AI+1156's object, else the weapon set's first target): the ability's target; who sends AI
+//      command 85 (71B6C0's callers, E0): RA3SpecialAbilityUpdate::waitForIt (where it made its unit busy, S3-3)
+//   P5 7EDA50's statuses 6 / 215 by index: NO_SPECIAL_ABILITY, SCRAMBLED (SageEnums, the XSD's order; the names E2);
+//      the template's 0x10000000 (E0): not set
+//-------------------------------------------------------------------------------------------------
+
+/// (F7) GGC_RA3_SPECIALPOWER96_OLD=1: no 96 row; the abilities make their units busy (42), as before (S3-3)
+Bool specialPower96Old()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SPECIALPOWER96_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPECIALPOWER96_OLD")[0] == '1';
+	return old;
+}
+
+/// (F7) 96: enter 7F56E0 (state+32 = machine+112, the power's id: order96's 6018B0, ours SageFsm::takeCommandArg; the
+/// template 839C30; P3: the target the goal object; 6DDBF0(owner, 0) the targeting's point none, 717480(owner, target):
+/// setAttackTarget); update 7EEA00 (the power's module, P1: still going -> 0, else -2 -> the root's failure, 0);
+/// cleanup 7EEA40 (P2: the ability of this power still going called off, 773E10(0, 1)). No success. P1 / P2 confirmed
+/// by IDA round 23 B 23.4.6 (E1 tables, E2 capstone)
+class RA3DoSpecialPowerState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DoSpecialPowerState, "RA3DoSpecialPowerState" )
+public:
+	RA3DoSpecialPowerState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_power( 0 ) { }
+	virtual StateReturnType onEnter() override
+	{
+		m_power = (UnsignedInt)SageFsm::takeCommandArg();
+		Object *obj = getMachineOwner();
+		setAttackTarget( obj, m_power ? getMachineGoalObject() : nullptr, FALSE );
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override
+	{
+		return RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) ? STATE_CONTINUE : STATE_FAILURE;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		if ( !RA3Orders::givingModuleOrder() )
+			RA3SpecialAbilityUpdate::callOffFor( getMachineOwner(), m_power );
+	}
+	UnsignedInt getPower() const { return m_power; }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	/** Xfer Method
+		* Version Info
+		* 1: Initial version: the power's id
+		*/
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferUnsignedInt( &m_power );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	UnsignedInt m_power;	///< the original's state+32: the power's id (machine+112)
+};
+RA3DoSpecialPowerState::~RA3DoSpecialPowerState() { }
+
+State *makeDoSpecialPower( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3DoSpecialPowerState)( machine, def ); }
+
+/// (F7) 7EDA50 (96 -> 0 on 810BD0 / 81DEE0 / Horde, E1): no template, or 6FB480: status 6 (owner+128 & 0x40), or status
+/// 215 (owner+152 & 0x800000) unless the template has 0x10000000 (P5)
+Bool specialPowerDropped( State *state, Int arg )
+{
+	const RA3DoSpecialPowerState *s = static_cast<const RA3DoSpecialPowerState *>( state );
+	if ( TheSpecialPowerStore->findSpecialPowerTemplateByID( s->getPower() ) == nullptr )
+		return true;
+	static const Int noAbility = ra3Status( "NO_SPECIAL_ABILITY" );
+	static const Int scrambled = ra3Status( "SCRAMBLED" );
+	const Object *obj = state->getMachineOwner();
+	return ( noAbility >= 0 && RA3WeaponStatuses::isOn( obj, noAbility ) ) || ( scrambled >= 0 && RA3WeaponStatuses::isOn( obj, scrambled ) );
+}
+
+/// (F7) the 96 rows (0 / 0): modes 7 / 3 with 7EDA50, the aircraft's without (root_callbacks.tsv, E1)
+const SageFsm::CondDef SPECIAL_POWER_CONDS[] = { { &specialPowerDropped, 0, 0, "no power / status 6 / 215 (7EDA50)" } };
+const SageFsm::StateDef DO_SPECIAL_POWER_ROW =
+	{ RA3States::DO_SPECIAL_POWER, "UnitAIDoSpecialPowerState", &makeDoSpecialPower, (Int)AI_BUSY, 0, 0, SPECIAL_POWER_CONDS, 1, nullptr, 0 };
+const SageFsm::StateDef DO_SPECIAL_POWER_AIR_ROW =
+	{ RA3States::DO_SPECIAL_POWER, "UnitAIDoSpecialPowerState", &makeDoSpecialPower, (Int)AI_BUSY, 0, 0, nullptr, 0, nullptr, 0 };
 
 /// (F2) mode 7's native move rows (their success and failure the original's, 0 and 0): 1 UnitAIMoveToGoalState with its
 /// child 803CB0; (part 2) 6 / 7 with 8026D0, 2 / 3 with 802830, 4 / 5 with 802830's Exact rows
@@ -7015,6 +7119,8 @@ void buildAircraftRoots()
 				continue;	// (F3: GGC_RA3_ATTACK_OLD=1, the attacks neutral)
 			airRow( s_airRows[v], n, row );
 		}
+		if ( !specialPower96Old() )
+			airRow( s_airRows[v], n, DO_SPECIAL_POWER_AIR_ROW );	// (F7)
 		for ( const SageFsm::StateDef &row : JET_ROWS )
 			airRow( s_airRows[v], n, row );
 		s_airRoot[v].count = n;
@@ -7125,6 +7231,8 @@ void SageFsm::registerRA3Tables()
 	buildGarrisonRows();	// (F9: after F6's 15)
 	buildStanceRows();	// (F8)
 	buildDisguiseRoot();	// (round 24 D (c): after UNIT_ROOT is complete)
+	if ( !specialPower96Old() )
+		addUnitRootRow( DO_SPECIAL_POWER_ROW );	// (F7; F4's room in UNIT_ROOT)
 	buildOreMinerRoot();	// (F11)
 	buildAircraftRoots();	// (F10)
 	registerGame( &s_ra3Table );

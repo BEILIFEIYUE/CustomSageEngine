@@ -309,7 +309,8 @@ void RA3SpecialAbilityUpdate::finish()
 	if (m_state == STATE_PACK)
 		for (const AsciiString &st : d->m_exitClearStatus)
 			setStatus(getObject(), st, FALSE);
-	// (S3-3) the unit it made wait: idle again (unless something else has it now)
+	// (S3-3) the unit it made wait: idle again (unless something else has it now; (F7) in 96 its update ends it, 7EEA00:
+	// -2 -> 0)
 	if (m_madeBusy)
 	{
 		m_madeBusy = FALSE;
@@ -722,7 +723,12 @@ void RA3SpecialAbilityUpdate::waitForIt()
 {
 	if (AIUpdateInterface *ai = getObject()->getAI())
 	{
-		RA3Orders::aiBusy(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		// (rules 4, F7: IDA round 22 B 22.4.3) in state 96 when the unit's machine has it native (order96: the power, the
+		// target; GGC_RA3_SPECIALPOWER96_OLD=1: none), else busy (S3-3)
+		const SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+		if (power == nullptr || !RA3Orders::aiDoSpecialPower(ai, RA3Orders::ORIGIN_ABILITY, power->getID(),
+			TheGameLogic->findObjectByID(m_target), CMD_FROM_AI))
+			RA3Orders::aiBusy(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_madeBusy = TRUE;
 	}
 }
@@ -743,6 +749,35 @@ Bool RA3SpecialAbilityUpdate::callOff()
 	m_madeBusy = FALSE;	// (the command has the AI now)
 	finish();
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::activeFor(Object *obj, UnsignedInt powerID)
+{
+	if (!obj)
+		return FALSE;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m))
+		{
+			const SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+			if (a->isActive() && power && power->getID() == powerID)
+				return TRUE;
+		}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID)
+{
+	if (!obj)
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
+		{
+			const SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+			if (a->isActive() && power && power->getID() == powerID)
+				a->callOff();
+		}
 }
 
 //-------------------------------------------------------------------------------------------------

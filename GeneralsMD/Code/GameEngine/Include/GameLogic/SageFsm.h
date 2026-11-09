@@ -247,6 +247,10 @@ Bool rowNative( const StateDef &row );
 /// (F1) does this object's SageMachine run its root state of that number from a native row (GGC_FSM_ONLY counted).
 /// The guard of an old patch for a state a native row now has: it is per state, not per object
 Bool nativeRow( const Object *obj, StateID id );
+/// (rules 4, F7) the argument of the game command being started (SageMachine::enterGameState; the original's machine+112,
+/// 6018B0: 96's power id), set just before it and taken (once, then 0) by the root state it enters
+void setCommandArg( Int arg );
+Int takeCommandArg();
 
 /// -dumpFsmTables: the tables built in, to a file (nullptr / "": stdout)
 void dumpTables( const char *path );

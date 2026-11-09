@@ -1,0 +1,52 @@
+# Rules 4, F7: 96 UnitAIDoSpecialPowerState native (IDA round 22 B 22.4): an ability (RA3SpecialAbilityUpdate) holds its
+# unit in 96 for its stages (order96: the power, the target), 96 ends (-> 0) once the ability is done, and a new command
+# leaving 96 calls the ability off (7EEA40). One ability a faction: the Allied dog's bark (around itself), Natasha's
+# pilot snipe at a Guardian 700 away (Soviet: she walks to 500 first, then 96 while she aims and fires), Yuriko's
+# psychic blast (Japan); n2, a second Natasha, is given a move 20 frames after her snipe (called off: the tank keeps
+# its pilot). GGC_RA3_SPECIALPOWER96_OLD=1: the units busy (42) as before (S3-3): the same expectations hold; with
+# GGC_RA3_FSM_LOG=1 the units' paths show 7:96 (native) instead of 7:42.
+# Expectations: OURS, the same as abilities.txt / abilities2.txt / abilitycancel.txt (our runs of these abilities on
+# this map); none from the original's recordings (test10 / test11 have no abilities of these units).
+# (c7 with F10 third, 11-09) "moved" counts only measured units (RA3Game's g_measures): na measured at 5 (line 43
+# failed alike with and without GGC_RA3_SPECIALPOWER96_OLD: a set-up error).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn dg me AlliedScoutInfantry near start -420 -100 facing 0
+0: spawn e1 enemy SovietAntiInfantryInfantry near dg 60 0 facing 180
+0: spawn e2 enemy SovietAntiInfantryInfantry near dg 60 40 facing 180
+0: spawn e3 enemy SovietAntiInfantryInfantry near dg 200 0 facing 180
+0: spawn na me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near na 700 0 facing 180
+0: spawn n2 me SovietCommandoTech1 near start -900 -500 facing 0
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near n2 700 0 facing 180
+0: spawn ya me JapanCommandoTech1 near start -500 300 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry near ya 100 0 facing 180
+0: spawn c2 enemy SovietAntiInfantryInfantry near ya 0 200 facing 270
+0: spawn c3 enemy SovietAntiInfantryInfantry near ya -320 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+5: expect ya ready RA3_SpecialPower_PsyonicBlast
+5: measure na
+10: dg ability RA3_SpecialPower_Bark
+10: na ability RA3_SpecialPower_PilotSnipe gt
+10: n2 ability RA3_SpecialPower_PilotSnipe g2
+10: ya ability RA3_SpecialPower_PsyonicBlast
+30: n2 move near n2 0 -250
+every 30: report dg e1 e2 e3 na gt n2 g2 ya c1 c2 c3
+30: expect e1 disabled EMP
+30: expect e2 disabled EMP
+30: expect e3 enabled
+90: expect c1 dead
+90: expect c2 dead
+90: expect c3 alive
+90: expect ya notready RA3_SpecialPower_PsyonicBlast
+300: expect na distance gt < 520
+300: expect na moved > 150
+300: expect gt disabled UNMANNED
+300: expect gt owner neutral
+300: expect g2 owner enemy
+300: expect n2 distance g2 > 520
+360: expect e1 enabled
+361: quit

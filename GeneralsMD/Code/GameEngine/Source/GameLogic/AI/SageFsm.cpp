@@ -320,6 +320,18 @@ Bool SageFsm::rowNative( const StateDef &row )
 }
 
 //-------------------------------------------------------------------------------------------------
+static Int s_commandArg = 0;	///< (F7) setCommandArg: read at once by the state entered (not saved)
+
+void SageFsm::setCommandArg( Int arg ) { s_commandArg = arg; }
+
+Int SageFsm::takeCommandArg()
+{
+	const Int arg = s_commandArg;
+	s_commandArg = 0;
+	return arg;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool SageFsm::nativeRow( const Object *obj, StateID id )
 {
 	std::map<const Object *, SageMachine *>::const_iterator it = s_machines.find( obj );

@@ -129,6 +129,12 @@
 
 ## 2026-11-06
 
+### 规则 4 · c7（F7）：96 UnitAIDoSpecialPowerState 原生（F10 第三次重上之后）
+- **原版**（第二十二轮 B 22.4，spw22.c，E1；第二十五轮 B 4.4：c7 不需要新的 IDA）：能力（RA3SpecialAbilityUpdate）在它的几个阶段里把单位留在 96（order96：能力号、目标），能力做完 96 → 0；新命令离开 96 时叫停能力（7EEA40）。模式 7 / 3 和飞机的根都有 96（飞机的 0 / 0，无条件）。
+- **修改**：`~/p2tools/f10f7/c7_edit.py` 的那一笔（F10 已在盘上，`~/p2tools/f10r3/c7/c7only.py` 只套它；锚点全中）：RA3FsmTable.cpp 的 96 行（模式 7 / 3 的 UNIT_ROOT 用 F4 留的空位；飞机根经 `airRow` 按编号放，扫射根若已有 96 就覆盖，不重复——r25 B 4.4 的去重）、SageFsm.h / .cpp（命令参数）、RA3Orders（aiDoSpecialPower = order96）、RA3SpecialAbilityUpdate（96 代替 busy）；新场景 specialpower96.txt。另补 GgcPoolTable 的 `RA3DoSpecialPowerState` 池行（池表 781；没有它时所有生成都抛 ERROR_BUG，c7q 第一次跑法全坏）；specialpower96 第 43 行的 "moved" 要 `measure`（场景布置，开头写了原因）。`GGC_RA3_SPECIALPOWER96_OLD=1` 照旧。
+- **结果**：abilities / abilities2 / abilitycancel / specials / selfabilities / powers / powers2 / spconditions（规则 4）n 与 so 全过；specialpower96 15 / 0（n / o / so / log）；fullpar 只有 navalabilities 的 CRC 变（a / b / olda），判定不变；r4all r4 9 / r4g2 10 个 CRC，判定不变；m3f / m3fo / m3fx3 的 CRC 变（规则 4）。
+- **核对**：完整周期 `l4c7` 对 `l4f3`：g2 / g3、将军录像、m2 / m3 / m3b 一个不差；F6 / F3 / f459 一样。强核对（`GGC_RA3_SPECIALPOWER96_OLD=1`）：r4all `l4c7h` = `l4f3x`（256 个全同），F6 / F3 / f459 = `l4f3`，f10d = `l4f3d`。
+
 ### 规则 4 · F10 第三次重上：飞机原生状态机 + 第二十五轮 B 的 fixd（D-1 / D-3 / D-4）、N-1 / N-3 / N-4、air_* 场景布置
 - **底**：`~/p2tools/land/diag/f10r_partial`（第二次重上的三方合并 + fixab / fixc / fixcmd / fixcmd2 / scn1）对 HEAD fb0ce133d 再做一次三方合并（`~/p2tools/f10r3`，底 = c946509b1）：只有两处冲突——GgcMemory 的池表计数（768 + F10 的 10 + 模式 12 的 2 = 780）和 RA3FsmTable.cpp（JetAIUpdate.h 与 RA3DisguiseUpdate.h 两个 include；模式 7 表那一行同时放 F10 的 aircraftRoot 13 / 14 / 15 和模式 12 的 s_disguiseRoot）。
 - **原版**（第二十五轮 B，air25 / nm25，E1）：86 对喷气机的"到达"公式和我们一样（不加特例）；SlavedUpdate 每 `LOGICFRAMES_PER_SECOND >> 2`（3）帧看一次；86 的清理对空中单位放掉路径、清移动器目标；6FBFD0 = 不是 PARACHUTING、不是 IS_LEAVING_FACTORY；武器模板 +304 = ChaseWeapon；804220 的条件表（C582B4 / C58294）；15 EnterAndDie = 进入当帧交给生产者（820210），更新即失败。

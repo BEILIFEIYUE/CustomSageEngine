@@ -26,6 +26,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/SageFsm.h"	// (F7: order96)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -142,6 +143,25 @@ void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 	logOrder(ai, origin, "busy", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiBusy(cmdSource);
+}
+
+Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID, Object *goal, CommandSourceType cmdSource)
+{
+	SageMachine *machine = dynamic_cast<SageMachine *>(ai->ra3RootMachine());
+	if (machine == nullptr)
+		return FALSE;
+	const StateID root = machine->rootForCommand(SageFsm::CMD_SPECIAL_POWER);
+	if (root == INVALID_STATE_ID || !machine->isNative(root))
+		return FALSE;
+	logOrder(ai, origin, "special power (96)", cmdSource);
+	const ModuleOrder moduleOrder(origin);
+	// 787EC0: vt+56 / 76D500 / vt+60 (the goal), 6018B0 (machine+112), AI+0x50, setState(96)
+	machine->setGoalObject(goal);
+	SageFsm::setCommandArg((Int)powerID);
+	ai->friend_setLastCommandSource(cmdSource);
+	machine->enterGameState(root);
+	SageFsm::takeCommandArg();	// (none left if the state was not entered)
+	return TRUE;
 }
 
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
