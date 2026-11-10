@@ -33,6 +33,9 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"	// (round 26 C 8 (c): the crush weapon)
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Damage.h"
 
 namespace LogicPhysics
 {
@@ -169,6 +172,58 @@ static Bool ra3AllyRuleOn(const Object *crusher)
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLY_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLY_OLD")[0] == '1';
 	return !old && crusher != nullptr && OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher);
+}
+
+//-------------------------------------------------------------------------------------------------
+// (round 26 C 8 (c) c1', E1: 713950, gl26.c 12205-12235) a weapon's direct victim filter. Not mapped (stand-ins: never):
+// PROJECTILES, SAME_HEIGHT_ONLY (not in our mask), IGNORE_WALL_RELATIONSHIP, the three victim kindof exceptions
+static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crusher, const Object *victim)
+{
+	const Int m = w->getAffectsMask();
+	if (crusher == victim)
+		return (m & WEAPON_AFFECTS_SELF) != 0;
+	const Relationship rel = crusher->getRelationship(victim);
+	if ((m & WEAPON_DOESNT_AFFECT_SIMILAR) && rel == ALLIES && crusher->getTemplate()->isEquivalentTo(victim->getTemplate()))
+		return FALSE;
+	if ((m & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isSignificantlyAboveTerrain())
+		return FALSE;
+	return (m & (rel == ALLIES ? WEAPON_AFFECTS_ALLIES : rel == NEUTRAL ? WEAPON_AFFECTS_NEUTRALS : WEAPON_AFFECTS_ENEMIES)) != 0;
+}
+
+Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce)
+{
+	if (victim == nullptr || victim->isEffectivelyDead())
+		return TRUE;
+	// the gate: rules 4's push part (the crusher's, or with it gone the victim's)
+	const Object *gateObj = crusher != nullptr ? crusher : victim;
+	if (!OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, gateObj))
+		return FALSE;
+	const Bool weaponOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_WEAPON_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_WEAPON_OLD")[0] == '1';
+	const Bool maxOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD")[0] == '1';
+	const WeaponTemplate *w = crusher != nullptr ? crusher->getTemplate()->getRA3CrushWeapon() : nullptr;
+	const Bool prop = victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SIMPLE_OBJECT_PROP);
+	const Bool horde = crusher != nullptr && crusher->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_HORDE);
+	// (diagnosis, reads only) GGC_RA3_CRUSH_LOG=1: each kill's way
+	if (getenv("GGC_RA3_CRUSH_LOG") != nullptr)
+		fprintf(stderr, "[crushkill] f%u %s %u -> %s %u: %s, weapon %s%s\n", TheGameLogic->getFrame(),
+			crusher != nullptr ? crusher->getTemplate()->getName().str() : "(gone)", (unsigned)crusherId,
+			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), atOnce ? "at once" : "delayed",
+			w != nullptr ? w->getName().str() : "none",
+			w != nullptr && crusher != nullptr && !prop ? (ra3WeaponAffectsVictim(w, crusher, victim) ? " (affects)" : " (filtered out)") : "");
+	if (!weaponOld && w != nullptr && crusher != nullptr && !crusher->isEffectivelyDead() && !prop && !(atOnce && horde))
+	{
+		if (ra3WeaponAffectsVictim(w, crusher, victim))
+			TheWeaponStore->createAndFireTempWeapon(w, crusher, victim);
+		return TRUE;
+	}
+	BodyModuleInterface *body = victim->getBodyModule();
+	DamageInfo damageInfo;
+	damageInfo.in.m_damageType = DAMAGE_CRUSH;
+	damageInfo.in.m_deathType = DEATH_CRUSHED;
+	damageInfo.in.m_sourceID = crusherId;
+	damageInfo.in.m_amount = maxOld ? HUGE_DAMAGE_AMOUNT : (body != nullptr ? body->getMaxHealth() : 0.0f);
+	victim->attemptDamage(&damageInfo);
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

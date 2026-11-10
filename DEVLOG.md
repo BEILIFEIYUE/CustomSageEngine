@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十六轮 C (c)：碾压致死走碾压者的 CrushWeapon（c1'）、没有武器时按最大生命值（c1''）
+- **原版**（第二十六轮 C 26.5.7、八 (c)，E1：7A3AD0 / 7A34E0 LABEL_67、713950）：碾死不是将军的 HUGE 伤害。碾压者的 CrusherInfo 有 CrushWeapon 时，对直接受害者开一发临时武器；开火前先过武器的直接受害者过滤（713950：关系位，`RA3_SovietCrushWeapon` = ENEMIES + NEUTRALS），盟友被滤掉、不受伤。没有武器时受害者吃等于自己最大生命值的伤害。
+- **修改**：`~/p2tools/cc/cc_edit.py`（+ 诊断打印）。ThingTemplate：`RA3CrushWeapon`（`getRA3CrushWeapon()`）和种类 `RA3_KIND_SIMPLE_OBJECT_PROP`；SageObjectImport 把 CrusherInfo 的 CrushWeapon 写成 `RA3CrushWeapon`，SIMPLE_OBJECT_PROP 进 extras。LogicPhysics 加 `ra3CrushKill`（门：物理部分 PHYS_PUSH）和静态的 `ra3WeaponAffectsVictim`（713950 的关系位、SELF、DOESNT_AFFECT_SIMILAR、DOESNT_AFFECT_AIRBORNE；没映射的 PROJECTILES、SAME_HEIGHT_ONLY、IGNORE_WALL_RELATIONSHIP 和三种受害者种类例外是替身：一律不算）。有武器（碾压者活着、受害者不是 SIMPLE_OBJECT_PROP、也不是群体的立即碾压）就开火，否则按最大生命值。PhysicsUpdate 的两处碾死都改调它；它返回 FALSE（规则 3）时照旧 HUGE。开关：`GGC_RA3_CRUSH_WEAPON_OLD=1`（不用武器）、`GGC_RA3_CRUSH_MAXHEALTH_OLD=1`（没有武器时仍 HUGE）。`GGC_RA3_CRUSH_LOG=1` 打印每次碾压（只读）。
+- **用户决定**（11-09 23:08；11-10 04:08 确认）：盟友不会被碾死（照原版），c1' 成立。
+- **新场景 crushally**（f10d，规则 4）：天启开过自己的一块墙（墙的 SquishCollide AllowAllyCrush 让盟友能碾它）。我们的寻路会绕开墙（它是结构，不是篱笆），所以等路线算好之后再把墙放到天启前面，天启直接开过去。期望来自 IDA 第二十六轮 C 26.5.7（713950），没有录像。
+  - n 6/0：从第 67 帧起每帧碾一次，都被过滤，墙满血留下。
+  - o（两个 `_OLD`）5/0：墙被碾死。
+  - 规则 3 6/0：将军的规则根本不碾盟友。
+  - 只有 f10d 跑它。
+- **结果**：ccq 里 crush / crushdeath / crushlevels / vehcrush / push_s2m / voices / grapple / powers3 / 7 / 9 / garrison 在 n / o / w / m 下判定一样，CRC 也 n = o。苏联碾压者用武器打死的都是敌人；盟军碾压者（voices）没有武器，按最大生命值。死法一样，CRC 不变。
+- **核对**：
+  - 完整周期 `l4cc` 对 `l4cw`：fullpar 503 个一个不差；F6 / F3 / f459 = `l4cw`；f10d = `l4cwd`；r4all r4 / r4g2 256 个全同。
+  - 强核对（两个 `_OLD=1`）：r4all `l4cch` = `l4cwx`（256 个全同）；F6 / F3 / f459 = `l4cw`；f10d `l4cchd` = `l4cwd`（0 差）。
+  - crushally 是周期之后才加的（只有场景文件和 f10d 名单），单跑 `cca` 验证。
+
 ### 规则 4 · 第二十五轮 C (b)：分层路线的进度窗口（b1）、起点进度（b3）、被切的分层搜索续搜（b4）
 - **原版**（第二十五轮 C 25.4，E1：691730、68C0C0、6ABD90 / 6AB380 / 6AB630；第二十六轮 C 八 (b) 的更正）：691730 把一点投到路线上时只看"后 1 段、当前段、前 2 段"，从最前那段往回看，严格更近才换（相等留更靠前的）；进度刻度是 段 × 64 + 段内比例 + 128（起点前一段也非负）。68C0C0 的起点进度：路线节点从终点往回找离起点最近（高差 20 以内）的那个节点，在"以它为终点的那一段"的窗口里投影。分层搜索被切（6AB980）时 6ABD90 把开放表、关闭表、最近点存在请求上，6D9200 立刻排一次延长，下一次同一单位、同一目标的分层搜索从存的表接着搜（6AB380 / 6AB630：计数从 0、新起点不在表里才入开放表、17 格的切点对新起点量）；6A5550 沿父链走到底、不截前缀（gl26.c 5206），所以路线开头仍是旧起点那段；6AE890 只置 +192，搜索照跑（第二十六轮 C 26.5.5）。
 - **修改**：`~/p2tools/cb/scripts/cb13_edit.py`（b1 / b3）、`cb4_edit.py` + `cb4ai_edit.py`（b4）、`cb_fix1.py`。`ra3RouteProgress` 的窗口和扫描方向（`GGC_RA3_ROUTE_WINDOW_OLD=1`：原来的 k−2..k+1、从前往后）；新的 `ra3StartProgress`（68C0C0）和 +128 刻度，`ra3NoteBest` 取段号用 `ra3ProgressSegment`（`GGC_RA3_START_PROGRESS_OLD=1`：整条路线投影、原刻度）；续搜：Pathfinder 按单位 ID 存（原版存在请求上），findPath / findClosestPath 记下是谁的搜索，被切时存表、没切就忘，下一次同目标时恢复（开放表按存的次序排序插入——我们这里不是堆，替身；关闭表逐个头插），AIUpdate 的 `m_ra3ExtendNow` 让延长立刻排（`GGC_RA3_HIER_RESUME_OLD=1`：不存、不续、不提前）。新场景 `hiercap.txt`（41 座电厂的长墙，铁锤在墙西 600、目标在墙东 300），加进 f10d 组（n / o）。

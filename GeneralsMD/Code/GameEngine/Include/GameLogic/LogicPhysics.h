@@ -125,6 +125,15 @@ Bool ra3CrushesStationary(const Object *crusher);
 /// (24.6.3, E1: 78E220) the kill at once needs the crusher's speed at least its top speed x MinCrushVelocityPercent (else
 /// it only slows: 79E630, not done); TRUE when the rule does not apply
 Bool ra3CrushFastEnough(const Object *crusher);
+/// (rules 4, round 25 C c1 with round 26 C section 8 (c) c1' / c1''; E1: 7A3AD0, 7A34E0 LABEL_67, 713950, 79EA50) a crush's
+/// kill of victim by crusher (crusherId: the crusher, which may be gone): with the crusher there and alive and its
+/// CrushWeapon (not for a SIMPLE_OBJECT_PROP victim; at once: not a HORDE crusher) the weapon is fired at the victim when
+/// 713950's direct-victim filter lets it (its RadiusDamageAffects by the crusher's relationship to the victim, SELF,
+/// NOT_SIMILAR, NOT_AIRBORNE; SovietCrushWeapon: ENEMIES NEUTRALS, so an ally let through by the ally rule takes nothing),
+/// else nothing; without it CRUSH / CRUSHED damage of the victim's max health (79EA50: Body vt+72; Inactive / Prop body 0).
+/// FALSE: not under rules 4's push part (the caller does Generals' HUGE damage). GGC_RA3_CRUSH_WEAPON_OLD=1: no weapon;
+/// GGC_RA3_CRUSH_MAXHEALTH_OLD=1: HUGE damage
+Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce);
 
 /// whether a crusher has passed a crush point: it is past it (dot < 0) and not too far from it; with sweptCrushPoints
 /// also when its way this frame (velocity) went past the point that near it. dir: the crusher's facing; dot: the

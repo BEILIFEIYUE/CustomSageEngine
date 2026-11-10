@@ -1305,7 +1305,9 @@ UpdateSleepTime PhysicsBehavior::update()
 	{
 		m_ra3CrushKillFrame = 0;
 		Object *victim = getObject();
-		if (!victim->isEffectivelyDead())
+		// (rules 4, round 26 C 8 (c) c1' / c1'': 7A3AD0) the crusher's CrushWeapon, or the victim's max health
+		if (!victim->isEffectivelyDead()
+			&& !LogicPhysics::ra3CrushKill(TheGameLogic->findObjectByID(m_ra3CrushKiller), m_ra3CrushKiller, victim, FALSE))
 		{
 			DamageInfo damageInfo;
 			damageInfo.in.m_damageType = DAMAGE_CRUSH;
@@ -2624,12 +2626,16 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 				TheAudio->addAudioEvent( &crushing );
 			}
 			// do a boat load of crush damage, and the onDie will handle cases like crushed car object
+			// (OpenCNC rules 4, round 26 C 8 (c) c1' / c1'': 7A34E0 LABEL_67) the crusher's CrushWeapon, or the max health
+			if( !LogicPhysics::ra3CrushKill( crusherMe, crusherMe->getID(), crusheeOther, TRUE ) )
+			{
 			DamageInfo damageInfo;
 			damageInfo.in.m_damageType = DAMAGE_CRUSH;
 			damageInfo.in.m_deathType = DEATH_CRUSHED;
 			damageInfo.in.m_sourceID = crusherMe->getID();
 			damageInfo.in.m_amount = HUGE_DAMAGE_AMOUNT;			// make sure they die
 			crusheeOther->attemptDamage( &damageInfo );
+			}
 		}
 
 	}

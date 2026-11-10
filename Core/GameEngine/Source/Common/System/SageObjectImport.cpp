@@ -3586,6 +3586,9 @@ std::string Importer::object(const Asset &go)
 		{
 			if (ci.getBool("CrushAllies", false))
 				s += "  RA3CrushAllies = Yes\n";
+			// (round 25 C c1, round 26 C 8 (c)) its CrushWeapon (7A3AD0 / 7A34E0 fire it at the victim)
+			if (const Asset *cw = ref(ci, "CrushWeapon", "WeaponTemplate"))
+				s += "  RA3CrushWeapon = " + weapon(*cw) + "\n";
 			if (ci.getBool("CrushWhileStationary", false))
 				s += "  RA3CrushWhileStationary = Yes\n";
 			if (ci.has("MinCrushVelocityPercent"))
@@ -3658,7 +3661,9 @@ std::string Importer::object(const Asset &go)
 			                       // (bridges, commit 4) the three 7D1030 reads (a bridge breaking under it)
 			                       "COMMANDO", "CAN_PLACE_CHARGE", "SNIPER",
 			                       // (round 24 C 24.6.2) the two 7A34E0's ally rule reads
-			                       "CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING" })
+			                       "CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING",
+			                       // (round 25 C c1) 7A3AD0's: a simple prop dies without the crush weapon
+			                       "SIMPLE_OBJECT_PROP" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())

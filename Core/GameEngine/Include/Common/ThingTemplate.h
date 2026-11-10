@@ -62,6 +62,7 @@ enum ScienceType CPP_11(: Int);
 enum EditorSortingType CPP_11(: Int);
 enum ShadowType CPP_11(: Int);
 class WeaponTemplateSet;
+class WeaponTemplate;
 class ArmorTemplateSet;
 class FXList;
 
@@ -645,6 +646,8 @@ public:
 	/// XSD's default 1 %)
 	Bool getRA3AllowAllyCrush() const { return m_ra3AllowAllyCrush; }
 	Bool getRA3CrushAllies() const { return m_ra3CrushAllies; }
+	/// (round 25 C c1, round 26 C 8 (c) c1') its CrusherInfo's CrushWeapon (nullptr: none)
+	const WeaponTemplate *getRA3CrushWeapon() const { return m_ra3CrushWeapon; }
 	Bool getRA3CrushWhileStationary() const { return m_ra3CrushWhileStationary; }
 	Real getRA3MinCrushVelocity() const { return m_ra3MinCrushVelocity; }
 	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
@@ -686,6 +689,7 @@ public:
 		RA3_KIND_SNIPER,					///< (bridges, commit 4) 7D1030: dropped all the same
 		RA3_KIND_CRUSHABLE_OBSTACLE,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies too (kindof 231)
 		RA3_KIND_CRUSHABLE_BUILDING,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies and neutrals (kindof 271)
+		RA3_KIND_SIMPLE_OBJECT_PROP,		///< (round 25 C c1) 7A3AD0: crushed to death without the crush weapon (kindof 180)
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
@@ -863,6 +867,7 @@ private:
 	Bool m_ra3VehicleStyleCrush;	///< OpenCNC (Red Alert 3): getRA3VehicleStyleCrush
 	Bool m_ra3AllowAllyCrush;		///< OpenCNC (Red Alert 3): getRA3AllowAllyCrush
 	Bool m_ra3CrushAllies;			///< OpenCNC (Red Alert 3): getRA3CrushAllies
+	const WeaponTemplate *m_ra3CrushWeapon;	///< OpenCNC (Red Alert 3): getRA3CrushWeapon
 	Bool m_ra3CrushWhileStationary;	///< OpenCNC (Red Alert 3): getRA3CrushWhileStationary
 	Real m_ra3MinCrushVelocity;		///< OpenCNC (Red Alert 3): getRA3MinCrushVelocity
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva

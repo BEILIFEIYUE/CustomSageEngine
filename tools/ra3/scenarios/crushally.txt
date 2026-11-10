@@ -1,0 +1,28 @@
+# crushally (land 11-10, r26 C (c) c1'): an Apocalypse drives over one of its own wall pieces. Expectation from IDA
+# r26 C 26.5.7 (713950), no recording; user decision 11-09 23:08 (allies are not crushed to death, as the original).
+# The wall piece's SquishCollide AllowAllyCrush lets an ally crush it (round 24 C 24.6.2), so the crush happens; the
+# kill is then the crusher's CrushWeapon (RA3_SovietCrushWeapon), fired only if its direct victim filter (713950: the
+# relationship bits, ENEMIES + NEUTRALS) lets the victim through: an allied wall is filtered out, takes no damage and
+# stays. With GGC_RA3_CRUSH_WEAPON_OLD=1 GGC_RA3_CRUSH_MAXHEALTH_OLD=1 (f10d's crushally_o) the old way: crushed to death
+# (HUGE damage) and gone. GGC_RA3_CRUSH_LOG=1 prints each crush ("[crushkill] ... (filtered out)").
+# Route: our pathfinder plans round a wall piece (a structure, not a fence), so the piece is put down in front of the
+# Apocalypse after its path is made; it drives straight over it (no detour). Rules 4 only (the crush rules are the
+# physics part): f10d runs it; no other set. (Rules 3, Generals' rule: an ally is never crushed; it passes there too.)
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start position's bay); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -400 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+5: ap move near start 300 0
+60: spawn w3 me SovietWallPiece near start -200 0 facing 90
+60: expect objects SovietWallPiece = 1
+# it drives over the piece's spot (the crush from frame 67 while they overlap)
+69: expect ap distance near start -200 0 < 25
+100: expect ap distance near start -200 0 > 60
+100: ifenv GGC_RA3_CRUSH_WEAPON_OLD!=1 expect objects SovietWallPiece = 1
+100: ifenv GGC_RA3_CRUSH_WEAPON_OLD!=1 expect w3 healthpct > 99.99
+100: ifenv GGC_RA3_CRUSH_WEAPON_OLD=1 expect objects SovietWallPiece = 0
+240: expect ap distance near start 300 0 < 40
+250: quit
