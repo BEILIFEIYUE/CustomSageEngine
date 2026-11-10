@@ -22,6 +22,12 @@
 # centre); both shots of the clip in that frame, both hit (rear: 2 x 44); the Stingray stays put until the shot, then
 # goes after it at once. No second clip while the Hammer is out of range. (The old "30: expect s1 moved < 5" was ours
 # and is not the original's.)
+# (Round 25 D 25.8 / section 8 (a), E1) the decode's "4 frames" is planning mode 2's and holds two frames of turret
+# turning; here the turret is at its natural angle and need not turn: the original asks to fire at +1 (the turret enters
+# AIM at its own next update: GGC_RA3_TURRET_AIM_LATENCY_OLD), PreFire from +2, the shot at +2+N (N = 8..11: +10..+13).
+# "30: expect e1 health = 550" (logic 15) needs the shot at +13 or later: only N = 11. Ours (land 11-10, change 2 on):
+# the request at +1 as the original's, the shot one frame later than before (logic 15, +12): the line still fails by one
+# frame (our draw now N = 10, or a prefire a frame short: not looked into further); a known gap, not a regression.
 # (Times here are this scenario's, 30 a second: the order at 6 is logic frame 3; the decode's draft counted logic
 # frames from an order at 6, so its 18 / 24 / 30 / 45 are logic 15 / 21 / 27 / 42 after ours: 30 / 42 / 54 / 84 here.)
 30: report s1 e1

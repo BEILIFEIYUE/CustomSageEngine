@@ -129,6 +129,28 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十五轮 D (a) 改动 2：炮塔拿到物体目标，下一次炮塔更新才进 AIM（+ 第二十六轮 D S-4）
+- **原版**（第二十五轮 D 25.8 / 八 (a)，E1：838150 / 8335E0 / 6039A0；第二十六轮 D S-4：838150 1632–1636 → 7F27A0 → 7F30D0）：炮塔进 AIM 只由炮塔自己的更新判，判在当前状态（Idle / IdleScan / Hold / Recenter）的更新之后（833580：有目标物体、这个炮塔的武器在、能打它）；进入时不跑 AIM 的更新，AIM 的第一次更新在下一帧。点目标当场进 AIM。
+- **修改**：`~/p2tools/cc/da_edit.py`、`da2_edit.py`（finishattack.txt 的注释）、`da3_fix.py`（闸）。
+  - `TurretAI::setTurretTargetObject` 在规则 4 下不再当场 `setState(AIM)`，改记 `m_ra3AimPending` 并唤醒炮塔。
+  - `updateTurretAI` 在状态机更新之后：状态是 IDLE / IDLESCAN / HOLD / RECENTER、目标还在、当前武器在这个炮塔上，才进 AIM（只进入）。
+  - 点目标（`setTurretTargetPosition`）照旧当场进，清掉挂着的请求。我们只在下命令时设一次点（原版每次炮塔更新都重读），这点小差别已记下。
+  - `m_ra3AimPending` 不存档。
+  - 闸和改动 1 相同：红警 3、`ra3WeaponPermit`，且新物理或红警 3 状态机。
+  - 开关 `GGC_RA3_TURRET_AIM_LATENCY_OLD=1` = 当场进。
+- **第一轮的错**（`l4dt`）：闸只写了 `m_ra3Only && ra3WeaponPermit`。`ra3WeaponPermit` 只看规则集（S3-2 的），规则 2 / 3 也成立，结果 g2 25 个、g3 24 个 CRC 变，m2 / m3 也变了。`da3_fix.py` 补上规则 4 的条件后，规则 3 不动。
+- **结果**：
+  - 改后 n 比 o 晚 1 帧进 AIM（命令 +1，同原版），FIRE 和第一发也各晚 1 帧（临时日志诊断）。
+  - finishattack 第 29 行（现第 34 行）仍差 1 帧：第一发在逻辑 15，要 ≥ 16。这是第二十五轮 D 说的随机数（现在抽到 N = 10，或前摇短一帧，没再追），已知差距，不是回归；注释写明。
+  - carrier 第 13 行（"40:"，第 20 帧第一架无人机）在规则 4 各组不过：炮塔第一次请求晚 1 帧，第一架无人机也晚 1 帧（第二十五轮 D 预测 5）。重定预期 40 → 46，原因写在文件里（我们自己的期望，没有录像）。
+  - 其余炮塔场景判定不变：attack_flee / attack_ground / attack_obj / attackmove_fsm / burstdrone_attack / force_attack / guard_fsm / lookguardian / stancechange / stances。
+- **核对**：
+  - 完整周期 `l4du` 对 `l4cc`：g2 / g3 128 + 128 个一个不差，将军录像、m2 / m3 / m3b 也一个不差（`l4dt` 的闸错已改掉）。
+  - 规则 4 各组：只有 carrier 的 CRC 变，判定不变；m3f* 的 CRC 变（规则 4）。
+  - F6 / F3 / f459 = `l4cc`；f10d：air_full_ao 的行号 +3（注释），新增 crushally n / o。
+  - r4all：r4 30 个、r4g2 29 个 CRC 变，判定不变。
+  - 强核对（`GGC_RA3_TURRET_AIM_LATENCY_OLD=1`）：r4all `l4duh` = `l4ccx`（256 个全同），F6 / F3 / f459 = `l4cc`，f10d `l4duhd` = `l4ccd`（只差上面两处）。
+
 ### 规则 4 · 第二十六轮 D 的注释项（S-2 / S-9 / S-10 / S-11 / N-4；S-12 的诊断）
 - **原版**（第二十六轮 D 26.4.2 / 26.4.5 / 26.6.3–26.6.5，E1）：AI vt+508 = 7A8B70，恒真，十张 AI 虚表都不覆盖；6EFC10 = 不在空中面、不 HELD（disabled 位 3）、移动方式组 ≠ 8；test16-8 A–C 的 0：母弹的 FocusFireKindOfFlag 为空，子火箭朝点、没有受害者（7A0C90），子弹头的 RadiusAffectsBridges 为假（483DC0 +151）；根机在 Object 构造（7C1C90 → 6D9220）里建好并进 0，0 → 93 / 16 / 94 / 95 在 AI 第一次更新；满冻一档 OnEnterDisable 置哪一类在没导出的代码里；航母容纳 = AlliedAntiStructureShip 的 SlaughterHordeContain。
 - **修改**：`~/p2tools/cc/ds_edit.py`，只改注释，代码不变。

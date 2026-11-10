@@ -28,6 +28,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
 
 #define DEFINE_WEAPONSLOTTYPE_NAMES
 
@@ -648,6 +649,20 @@ void TurretAI::removeSelfAsTargeter()
 }
 
 //----------------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, round 25 D (a) change 2, E1: 838150 / 8335E0 / 6039A0; round 26 D S-4) an object target goes into AIM
+// by the turret's own update only, after its state's update (833580: a target object, the weapon on this turret, able to
+// hit it), so AIM's first update is the next one; a point target (setTurretTargetPosition) goes into AIM at once (838150
+// 1632-1636 -> 7F27A0 10-41 -> 7F30D0 262-282; the original reads the point again at each turret update, ours sets it once
+// as ordered: a small difference, noted). GGC_RA3_TURRET_AIM_LATENCY_OLD=1: at once for both, as before
+static Bool ra3AimLatencyOn( Object *owner )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TURRET_AIM_LATENCY_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_AIM_LATENCY_OLD")[0] == '1';
+	if ( old || !TheGlobalData->m_ra3Only || !ra3WeaponPermit( owner ) )
+		return FALSE;
+	// rules 4 only (as change 1's gate, Weapon::ra3PreFireRequestMatured): ra3WeaponPermit holds in rules 3 too (S3-2)
+	return OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE );
+}
+
 void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
 {
 	if( !victim || victim->isEffectivelyDead() ||	!isOwnersCurWeaponOnTurret() )
@@ -671,13 +686,23 @@ void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
 	m_isForceAttacking = forceAttacking;
 
 	StateID sid = m_turretStateMachine->getCurrentStateID();
+	m_ra3AimPending = FALSE;
 	if (victim != nullptr)
 	{
 		// if we're already in the aim state, don't call setState, since
 		// it would go thru the exit/enter stuff, which we don't really want
 		// to do...
 		if (sid != TURRETAI_AIM && sid != TURRETAI_FIRE)
-			m_turretStateMachine->setState( TURRETAI_AIM );
+		{
+			if (ra3AimLatencyOn( getOwner() ))
+			{
+				// (OpenCNC rules 4, change 2) AIM at the turret's next update (woken for it)
+				m_ra3AimPending = TRUE;
+				friend_notifyStateMachineChanged();
+			}
+			else
+				m_turretStateMachine->setState( TURRETAI_AIM );
+		}
 		m_victimInitialTeam = victim->getTeam();
 	}
 	else
@@ -705,6 +730,7 @@ void TurretAI::setTurretTargetPosition( const Coord3D* pos )
 	removeSelfAsTargeter();
 
 	m_turretStateMachine->setGoalObject( nullptr );
+	m_ra3AimPending = FALSE;	// (OpenCNC rules 4, r26 D S-4: a point target into AIM at once, below)
 	if (pos)
 		m_turretStateMachine->setGoalPosition( pos );
 	m_target = pos ? TARGET_POSITION : TARGET_NONE;
@@ -797,6 +823,22 @@ UpdateSleepTime TurretAI::updateTurretAI()
 
 		// run the behavior state machine BEFORE doing sound check
 		StateReturnType stRet = m_turretStateMachine->updateStateMachine();
+
+		// OpenCNC (rules 4, round 25 D (a) change 2: 833580 after the state's update) an object target set since: into AIM
+		// now (its entry only; AIM's first update next time) when idle, scanning, holding or recentring, the target still
+		// there and the weapon on this turret ("able to hit it": not mapped further); else nothing
+		if (m_ra3AimPending)
+		{
+			m_ra3AimPending = FALSE;
+			const StateID now = m_turretStateMachine->getCurrentStateID();
+			Object *goal = m_turretStateMachine->getGoalObject();
+			if ((now == TURRETAI_IDLE || now == TURRETAI_IDLESCAN || now == TURRETAI_HOLD || now == TURRETAI_RECENTER)
+				&& m_target == TARGET_OBJECT && goal != nullptr && !goal->isEffectivelyDead() && isOwnersCurWeaponOnTurret())
+			{
+				m_turretStateMachine->setState( TURRETAI_AIM );
+				stRet = STATE_CONTINUE;
+			}
+		}
 
 		if (m_didFire)
 		{

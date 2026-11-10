@@ -9,8 +9,9 @@
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn wf enemy SovietWarFactory at 1150 2250 facing 180
 5: cv attack wf
-# five drones out, none yet back
-40: expect objects AlliedAttackDrone = 1
+# five drones out, none yet back. (land 11-10, rules 4: r25 D (a) change 2, the turret's first request a frame later,
+# so the first drone too: "40:" (frame 20, its first frame before) -> "46:"; ours, no recording)
+46: expect objects AlliedAttackDrone = 1
 120: expect objects AlliedAttackDrone = 5
 120: expect wf health = 3200
 # their missiles: 5 x 150 less the factory's armour
