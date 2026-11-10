@@ -4547,9 +4547,26 @@ static void standHere( Object *obj )
 	}
 }
 
-/// 95 UnitAIHoldFireState (enter 7EED50, update 8805C0) and the 0 UnitAIGuardIdleState of 8016A0 / 820760 (8805C0 /
-/// 8805C0): nothing, as 42's class (7EED50's 7053A0(owner, 0, 1): a gap, above); ours also the standing unit's goal cell
-/// on enter (standHere)
+/// (rules 4, round 25 D (d) d3, E1: 7053A0) 7053A0(owner, autoOn, attackMoveToo): autoOn 0 clears the AI's victim and every
+/// turret's target, command or automatic alike (95 is entered with none given), and stops the idle looking (attack-move
+/// looks all the same); 1 lets it look again. Ours: the clearing; the looking is the mood matrix's, which gives HOLD_FIRE
+/// no target (a stand-in for the stop and the restart: autoOn 1, 93 / 16 / 79 / 94's enter, has nothing to do).
+/// GGC_RA3_HOLDFIRE_ACQUIRE_OLD=1: not called
+static void ra3TargetAcquire( Object *obj, Bool autoOn, Bool attackMoveToo )
+{
+	(void)attackMoveToo;
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLDFIRE_ACQUIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLDFIRE_ACQUIRE_OLD")[0] == '1';
+	AIUpdateInterface *ai = obj->getAI();
+	if ( old || autoOn || ai == nullptr )
+		return;
+	ai->setCurrentVictim( nullptr );
+	for ( Int t = 0; t < MAX_TURRETS; ++t )
+		ai->setTurretTargetObject( (WhichTurretType)t, nullptr, FALSE );
+}
+
+/// 95 UnitAIHoldFireState (enter 7EED50: 7053A0(owner, 0, 1), ra3TargetAcquire; update 8805C0) and the 0
+/// UnitAIGuardIdleState of 8016A0 / 820760 (8805C0 / 8805C0): nothing more, as 42's class; ours also the standing unit's
+/// goal cell on enter (standHere: F8's stand-in for 755F70's claim, not 7053A0's)
 class RA3StanceIdleState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StanceIdleState, "RA3StanceIdleState" )
@@ -4557,6 +4574,8 @@ public:
 	RA3StanceIdleState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
+		if ( getDef().id == RA3States::HOLD_FIRE )
+			ra3TargetAcquire( getMachineOwner(), FALSE, TRUE );	// (r25 D (d) d3: 7EED50's 7053A0(owner, 0, 1))
 		standHere( getMachineOwner() );
 		return STATE_CONTINUE;
 	}
@@ -6541,8 +6560,10 @@ void buildStanceRows()
 // UnitAIDisguiseHoldGroundState (827510: 820760 with its 0 replaced), 95 UnitAIDisguiseHoldFireState (7F55A0 itself).
 // The 0 they get: UnitAIDisguiseWhenIdleState (C54C38), child 7F55A0 DisguiseWhenIdleStateMachine: 0 TimedIdle 15
 // updates -> 2000 UnitAIDisguiseState, which each frame disguises the unit as a prop while its power may be used and
-// takes the disguise off when not (7F54F0); leaving 2000 takes it off (7EE9A0). Stand-ins: the replaced 0's conditions
-// (C5944C / C5B304 / C5ACC0 not exported: the original 0's kept), 95's 7053A0 (ours: standHere, as F8's 95).
+// takes the disguise off when not (7F54F0); leaving 2000 takes it off (7EE9A0). The replaced 0's conditions (round 25 D
+// (d), E1): Aggressive's and GuardPosition's own (7FDBF0), HoldGround's replaced by that one too (d1, buildDisguiseRoot);
+// 95's 7053A0: ra3TargetAcquire (d3); 79 is entered as 16 (makeGuard: 7F62C0, the guard point where it stands; d2,
+// checked).
 // GGC_RA3_DISGUISE_FSM_OLD=1: mode 12 on ROOT, the module's own AutoDelay (as before)
 Bool disguiseFsmOld()
 {
@@ -6600,7 +6621,10 @@ public:
 	virtual StateReturnType onEnter() override
 	{
 		if ( getDef().id == RA3States::HOLD_FIRE )
+		{
+			ra3TargetAcquire( getMachineOwner(), FALSE, TRUE );	// (r25 D (d) d3: 7FF3B0's 7053A0(owner, 0, 1))
 			standHere( getMachineOwner() );
+		}
 		return enterChild();
 	}
 	virtual StateReturnType update() override { return updateChild(); }
@@ -6658,6 +6682,16 @@ void buildDisguiseRoot()
 	disguiseChild( s_dgAggressive, s_dgAggressiveRows, AGGRESSIVE_MACHINE );
 	disguiseChild( s_dgGuard, s_dgGuardRows, GUARD_POSITION_MACHINE );
 	disguiseChild( s_dgHold, s_dgHoldRows, HOLD_GROUND_MACHINE );
+	// (rules 4, round 25 D (d) d1, E1: 827510) DisguiseHoldGround's 0 takes Aggressive's / GuardPosition's 0 condition (7FDBF0:
+	// a victim found -> 10), not HoldGround's 820700 (also busy or in reach): a Mirage tank on HOLD_GROUND leaves its 0 (and
+	// so does not disguise) as soon as it sees an enemy. GGC_RA3_DISGUISE_HOLD_COND_OLD=1: HoldGround's, as before
+	if ( !( GGC_LOGIC_ENV("GGC_RA3_DISGUISE_HOLD_COND_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_HOLD_COND_OLD")[0] == '1' ) )
+		for ( UnsignedShort i = 0; i < s_dgHold.count; ++i )
+			if ( s_dgHoldRows[i].id == 0 )
+			{
+				s_dgHoldRows[i].conds = GUARD_WAIT_CONDS;
+				s_dgHoldRows[i].numConds = 1;
+			}
 	for ( UnsignedShort i = 0; i < UNIT_ROOT.count; ++i )
 	{
 		SageFsm::StateDef row = s_unitRootRows[i];

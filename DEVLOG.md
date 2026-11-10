@@ -129,6 +129,26 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十五轮 D (d) 模式 12 的 d1 / d3 + 第二十六轮 D S-7 FocusFireKindOfFlag
+- **原版**：
+  - d1（第二十五轮 D 25.11 / 八 (d)，E1：827510、C5ACC0 / C5AA38）：DisguiseHoldGround 的 0 用 Aggressive / GuardPosition 的条件（7FDBF0：找到目标 → 10），不是 HoldGround 的 820700（还要忙或够得着）。
+  - d3（7053A0）：进 95 时清 AI 的受害者和每个炮塔的目标（不分命令 / 自动），并停掉闲时找目标。
+  - d2：79 在模式 12 里按 16 进（7F62C0），已核对。
+  - S-7（第二十六轮 D，E1：7A0C90 3308–3346）：FireWeaponWhenDead 的 FocusFireKindOfFlag。母弹记着的目标还活着、且 KindOf 和它相交，就朝那个物体开火（带受害者），否则朝终点。
+- **修改**：`~/p2tools/cc/dd_edit.py`、`~/p2tools/cd/s7_edit.py`。
+  - RA3FsmTable：`buildDisguiseRoot` 里 DisguiseHoldGround 的 0 换成 `GUARD_WAIT_CONDS`；新的 `ra3TargetAcquire`，由 95 的两处进入调用；注释（去掉替身字样，写明 d2 已核）。
+  - 导入：`RA3FocusFireKindOf`；FireWeaponWhenDeadBehavior 增加模块数据和朝目标开火的那一支；DumbProjectileBehavior 加 `getRA3StoredTarget()`。
+  - 开关：`GGC_RA3_DISGUISE_HOLD_COND_OLD`、`GGC_RA3_HOLDFIRE_ACQUIRE_OLD`、`GGC_RA3_FOCUSFIRE_OLD`。
+- **替身 / 差距**：
+  - d3 只做"清掉"；停找和恢复找是 mood 矩阵的事（HOLD_FIRE 本来就不给目标）。
+  - S-7 只认我们 KindOf 掩码里有的种类。阵营目录（Allied / Soviet / Japan / BaseObjects / EP1 / Neutral / Misc / Civilian）里没有一个物体设这个字段，所以不改变任何一局。
+  - **d4 没加**：我们 7FDBF0 的受害者来自 lookRound（将军的 getNextMoodTarget）。在 HOLD_POSITION 下它只在射程内找，"看得见但打不着"的情形到不了 d1 的条件（dgp 探针：幻影坦克射程 125、视野 200，敌人在 160 时 n / c 都离开 0，190 / 300 时都留在 0 伪装）。要原版的找目标模块（AI+1156）才行，记入 DEFERRED。
+- **结果**（ddq）：disguise / stances / stancechange / guard_fsm / finishattack / attack_obj 在 n 和各 `_OLD` 下判定、CRC 全同；test16_8 n 和 FOCUSFIRE_OLD 的 CRC 也相同。
+- **核对**：
+  - 完整周期 `l4dd` 对 `l4du`：fullpar 503 个一个不差；F6 / F3 / f459 / f10d 一样。
+  - r4all：r4 / r4g2 各只有 upgradevalues 的 CRC 变（13/0 不变），来自 d3（uva 单项：HOLDFIRE_ACQUIRE_OLD 回到 `l4du`，另两个开关不动）。航母的 96（能力）在 44 回到 95，d3 清掉了能力留下的目标，所以不再放出无人机——这是 7053A0 的行为。
+  - 强核对（三个 `_OLD=1`）：r4all `l4ddh` = `l4dux`（256 个全同），F6 / F3 / f459 = `l4du`，f10d `l4ddhd` = `l4dud`。
+
 ### 规则 4 · 第二十五轮 D (a) 改动 2：炮塔拿到物体目标，下一次炮塔更新才进 AIM（+ 第二十六轮 D S-4）
 - **原版**（第二十五轮 D 25.8 / 八 (a)，E1：838150 / 8335E0 / 6039A0；第二十六轮 D S-4：838150 1632–1636 → 7F27A0 → 7F30D0）：炮塔进 AIM 只由炮塔自己的更新判，判在当前状态（Idle / IdleScan / Hold / Recenter）的更新之后（833580：有目标物体、这个炮塔的武器在、能打它）；进入时不跑 AIM 的更新，AIM 的第一次更新在下一帧。点目标当场进 AIM。
 - **修改**：`~/p2tools/cc/da_edit.py`、`da2_edit.py`（finishattack.txt 的注释）、`da3_fix.py`（闸）。

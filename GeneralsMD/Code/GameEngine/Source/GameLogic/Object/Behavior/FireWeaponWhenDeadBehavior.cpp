@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #define DEFINE_SLOWDEATHPHASE_NAMES
 
+#include "Common/LogicSwitch.h"
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
 #include "Common/INI.h"
@@ -116,11 +117,23 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 				if (!killer->isEffectivelyDead())
 					source = killer;
 		const Coord3D *at = obj->getPosition();
+		Object *focus = nullptr;
 		if (d->m_ra3AtDestination)
 		{
 			static const NameKeyType key = NAMEKEY("DumbProjectileBehavior");
 			if (const DumbProjectileBehavior *dp = static_cast<const DumbProjectileBehavior *>(obj->findUpdateModule(key)))
+			{
 				at = &dp->getRA3Destination();
+				// OpenCNC (rules 4, round 26 D S-7, E1: 7A0C90 3308-3346 + fd26.asm 7A0F31-7A0F37) FocusFireKindOfFlag: the
+				// stored target alive and of one of its kinds -> at it, as the victim; else at the destination. Stand-in:
+				// the kinds our KindOf mask knows (Red Alert 3's own extra kinds are not in it). An empty field (every Red
+				// Alert 3 object: the V4's MIRV too) changes nothing. GGC_RA3_FOCUSFIRE_OLD=1: always at the destination
+				const Bool focusOld = GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD")[0] == '1';
+				if (!focusOld && d->m_ra3FocusFireKindOf.any() && ra3V4AimOn())
+					if (Object *t = TheGameLogic->findObjectByID(dp->getRA3StoredTarget()))
+						if (!t->isEffectivelyDead() && t->getTemplate()->isAnyKindOf(d->m_ra3FocusFireKindOf))
+							focus = t;
+			}
 		}
 		// (GGC_RA3_EFFECTS=1: each in the log)
 		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
@@ -132,7 +145,10 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 		{
 			Weapon *w = TheWeaponStore->allocateNewWeapon(d->m_deathWeapon, PRIMARY_WEAPON);
 			w->loadAmmoNow(source);
-			w->forceFireWeapon(source, at);
+			if (focus != nullptr)
+				w->forceFireWeaponAt(source, focus);	// (S-7) at the focus target, as the victim
+			else
+				w->forceFireWeapon(source, at);
 			deleteInstance(w);
 		}
 		else

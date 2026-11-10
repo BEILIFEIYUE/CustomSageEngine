@@ -2510,6 +2510,11 @@ std::string Importer::projectile(const Asset &go)
 					others += "    RA3AtDestination = Yes\n";
 				if (m.getBool("UseMyKillerAsWeaponSource"))
 					others += "    RA3KillerIsSource = Yes\n";
+				// (round 26 D S-7, E1: 7A0C90 3308-3346) FocusFireKindOfFlag: the mother's stored target of one of these
+				// kinds is fired at as the victim (no Red Alert 3 object in the faction dirs sets it: E2)
+				const std::string focus = flagNames(m.getFlags("FocusFireKindOfFlag", KindOfWords), KindOfNames);
+				if (!focus.empty())
+					others += "    RA3FocusFireKindOf = " + focus + "\n";
 				others += "  End\n";
 			}
 			else

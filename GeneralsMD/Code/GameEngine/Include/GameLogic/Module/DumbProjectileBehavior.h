@@ -113,6 +113,7 @@ public:
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) override {}
 	virtual void projectileNowJammed() override {}
 	virtual void setRA3StoredTarget( ObjectID id ) override { m_ra3StoredTargetID = id; }
+	ObjectID getRA3StoredTarget() const { return m_ra3StoredTargetID; }	///< OpenCNC (r26 D S-7): the object it was fired at
 	virtual void setRA3DirectShot( Bool direct ) override { m_ra3Direct = direct; }
 
 protected:
