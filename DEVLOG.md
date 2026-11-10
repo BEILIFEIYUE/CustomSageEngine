@@ -129,6 +129,35 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十五轮 D (b) 第一步：接触点（选点规则照原版，点集用替身）
+- **原版**（第二十五轮 D 八 (b)，E1：747810 + 7B0040、717190 / 9892A0 / 988D40、7D8670）：
+  - 武器有 IgnoresContactPoints 或弹有 IGNORE_CONTACT_POINTS → 打受害者位置（同将军）。
+  - 受害者是 STRUCTURE 或 IMMOBILE，或有接触点 → 抽一个逻辑随机数 r（0..12345678）。n 个点：0 → 最里面那点（没有就用物体位置），1 → 那一点，≥2 → 第 r % (n−1) 段上 t = ((r >> 8) & 255) / 255 处。
+  - z 夹到各形状最高顶（球用半径）的 [0.1, 1] 倍；点不在任何形状里 → 第一个形状的中心。
+  - 从开火者到这一点打射线：打中 → 落在那面往里 1；打不中 → 随机一个形状的中心、高在 1/3，再打一次；还不中 → 受害者位置。INFANTRY 只有一个点时不打射线。
+  - 点存在受害者的局部坐标里，发射时按受害者当时的变换换回世界。STRUCTURE / IMMOBILE 不追，别的按局部点追。
+- **替身**：
+  - 点集：每个 ContactPointGeneration ≠ NONE 的形状一个点，取它的中心。原版的点是资产编译器生成的；我们读的资产里没有（门楼的 ContactPoint 列表为 0：GGC_RA3_CONTACT_DUMP），要等第二步。
+  - 选点时刻：发射时（原版在换目标、进前摇、开火前后）。
+  - 开火者位置取其物体的位置；不算缩放；USE_ATTACHPOS_ON_VICTIM / TARGET_OFFSET_ALONG_TARGET_VECTOR 没读。
+  - 距离：会吃接触点的受害者，范围伤害和弹的触碰量到形状本身（盒 / 圆柱的最近点、球面），不再量到形状中高处的包围球。否则落在屋顶往里 1 的点会在自己的爆炸外（antimask：轰炸弹 5 的半径离电厂圆柱顶的包围球 5.1）。原版怎么量没导出。
+- **修改**：`~/p2tools/cd/cp1_edit.py`、`cp1_log.py`、`cp3_edit.py`。
+  - 导入：`RA3ContactPoint`、`RA3IgnoresContactPoints`、`RA3IgnoreContactPoints`。
+  - ThingTemplate：`getRA3ContactPoints()`；Weapon.cpp：`ra3PickContactPoint`、`ra3ContactLocalToWorld`。
+  - DumbProjectileBehavior：`ra3PickAim`；局部点、`fixed` 存档版本 6。
+  - WeaponEffect.cpp：`ra3ShapeExactDist`。
+  - 开关 `GGC_RA3_CONTACT_POINT_OLD=1` = 形状中心、包围球，同以前。诊断（只读）：`GGC_RA3_CONTACT_LOG=1` 打印每次选点，`GGC_RA3_CONTACT_DUMP=<物体>` 打印形状和资产里的接触点。
+- **过程**：
+  - `l4ct`：antimask 1/1。炸弹落在电厂圆柱顶往里 1，5 半径的爆炸按形状中高处的包围球量，差 5.1 → 加 cp3（量到形状本身）。
+  - `l4ck`：两处出问题。carrier 在 p / o 组 8/1：弹"飞到头"时离预定点差一步，离战车工厂的面差 14.5。mirv 5/1：只按形状本身量，小火箭够不到兵营。→ 加 cp4：取形状本身和包围球中较近的那个；有接触点的弹在飞到头时就在那一点炸。
+  - navalabilities：EMP 导弹落在目标船朝航母的那个船尾面上，离我们的 Akula 近了 47，把它也瘫痪了。这一行是我们自己的期望，按规则环境改了（原因写在文件里）。
+- **核对**：
+  - 完整周期 `l4cm` 对 `l4dd`：g2 / g3、将军录像、m2 / m3 / m3b 一个不差。
+  - 规则 4 各组：只有 CRC 变（a 3、b 3、p 4、o 4、olda 3、oldp 4、oldo 4），判定不变；m3f* 的 CRC 变。
+  - F6 / F3 / f459 / f10d = `l4dd`。
+  - r4all：r4 36 个、r4g2 34 个 CRC 变；判定只有 slaves r4 35/1 → 36/0（第 96 行转过）。
+  - 强核对（`GGC_RA3_CONTACT_POINT_OLD=1`）：r4all `l4cmh` = `l4ddx`（256 个全同），F6 / F3 / f459 / f10d = `l4dd`。
+
 ### 规则 4 · 第二十五轮 D (d) 模式 12 的 d1 / d3 + 第二十六轮 D S-7 FocusFireKindOfFlag
 - **原版**：
   - d1（第二十五轮 D 25.11 / 八 (d)，E1：827510、C5ACC0 / C5AA38）：DisguiseHoldGround 的 0 用 Aggressive / GuardPosition 的条件（7FDBF0：找到目标 → 10），不是 HoldGround 的 820700（还要忙或够得着）。

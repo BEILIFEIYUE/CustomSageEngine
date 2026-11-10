@@ -55,7 +55,15 @@ every 30: report dn tn dp yr et ac cv jm sm
 # (2026-11-01: the missile starts from rest since 10-29, Acceleration read (GGC_RA3_BEZIER_OLD=1: as before): it lands
 # about 30 frames later, so this is looked at later)
 300: expect et disabled EMP
-300: expect ac enabled
+# (land 11-10, rules 4: r25 D section 8 (b) step 1, contact points) the missile now ends on et's face toward the carrier
+# (its stern, 47 nearer the Akula) and the blast takes our Akula too: disabled where the contact points are on (the new
+# physics or the state machine: GGC_RULES_ON physics / fsm / physics,fsm); ours, no recording
+300: ifenv GGC_RA3_CONTACT_POINT_OLD=1 expect ac enabled
+300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON= expect ac enabled
+300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON=bridge expect ac enabled
+300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON=physics expect ac disabled EMP
+300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON=fsm expect ac disabled EMP
+300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON=physics,fsm expect ac disabled EMP
 # (2026-11-01: fails since 10-29, the Bezier projectiles' Acceleration: the ultra torpedoes start from rest and do
 # not reach it; GGC_RA3_BEZIER_OLD=1 passes. The Akula's torpedoes' acceleration is an open item)
 360: expect et health < 700

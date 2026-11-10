@@ -357,6 +357,13 @@ typedef std::list<HistoricWeaponDamageInfo> HistoricWeaponDamageList;
 Bool ra3AimAtGeometry( const Object *victim, Coord3D &out );
 /// OpenCNC (rules 4; round 24 D 24.8 (b) change 2): GGC_RA3_V4AIM_OLD=1 off; Red Alert 3's game in rules 4
 Bool ra3V4AimOn();
+/// OpenCNC (rules 4, round 25 D section 8 (b) step 1): the point on the victim a projectile from `from` goes to, in the
+/// victim's frame (FALSE: not this way: the shape's centre or Generals' as before); fixed: a structure's or IMMOBILE's
+/// (not followed)
+Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const WeaponTemplate *weapon, Bool projectileIgnores,
+	Coord3D &local, Bool &fixed );
+/// a point in the victim's frame where it is now
+void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D &world );
 
 class WeaponTemplate : public MemoryPoolObject
 {
@@ -517,6 +524,8 @@ public:
 	Real getRA3RangeBonusPerFoot() const { return m_ra3RangeBonusPerFoot; }
 	Real getRA3RestrictedHeightRange() const { return m_ra3RestrictedHeightRange; }
 	Bool isRA3UseCenterForRangeCheck() const { return m_ra3UseCenterForRange; }
+	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): aimed at the victim's position (IgnoresContactPoints)
+	Bool isRA3IgnoresContactPoints() const { return m_ra3IgnoresContactPoints; }
 	Bool isRA3ContactWeapon() const { return m_ra3ContactWeapon; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
 	static Bool ra3Round14On();
@@ -697,6 +706,8 @@ private:
 	Bool m_ra3ScatterIndependently;
 	/// OpenCNC (Red Alert 3, IDA round 15, 15.1.2-3): HitPercentage (below 1: a roll a shot, unless it scatters; RA3HitPercentage)
 	Real m_ra3HitPercentage = 1.0f;
+	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): IgnoresContactPoints (isRA3IgnoresContactPoints)
+	Bool m_ra3IgnoresContactPoints = FALSE;
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
 	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)
 	Bool m_ra3ProjectileSelf;

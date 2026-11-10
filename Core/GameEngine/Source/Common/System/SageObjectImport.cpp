@@ -1669,6 +1669,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (IDA round 15, 15.1.2-3) the chance to hit: below 100% a roll a shot (unless it scatters: then a miss anyway)
 	if (t.getFloat("HitPercentage", 1) < 1)
 		s += "  RA3HitPercentage = " + num(t.getFloat("HitPercentage", 1) * 100) + "%\n";
+	// (round 25 D section 8 (b) step 1, E1: the template's +294, 747810) aimed at the victim's position, not a contact point
+	if (t.getBool("IgnoresContactPoints"))
+		s += "  RA3IgnoresContactPoints = Yes\n";
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");
@@ -2437,6 +2440,9 @@ std::string Importer::projectile(const Asset &go)
 			// (R5.11) going off at the top of its flight (the V4's MIRV, which then sends its rockets on: its FireWeaponWhenDead)
 			if (flag("DETONATE_ON_APEX"))
 				flight += "    RA3DetonateOnApex = Yes\n";
+			// (round 25 D section 8 (b) step 1, E1: the data's +8 & 0x4000, 7B0040) not to a contact point
+			if (flag("IGNORE_CONTACT_POINTS"))
+				flight += "    RA3IgnoreContactPoints = Yes\n";
 			// (R11.2 (6)) a torpedo goes on under the sea's surface (Type: MISSILE, TORPEDO, in the schema's order)
 			const int BEZIER_TORPEDO = 1;
 			if (m.getInt("Type") == BEZIER_TORPEDO)
@@ -7561,6 +7567,42 @@ std::string Importer::object(const Asset &go)
 					     " " + num(other.getFloat("Height", 10)) + " " + num(other.getFloat("MajorRadius", 10)) + " " +
 					     num(other.getFloat("MinorRadius", 10)) + " " + num(offsetOf(other, 0)) + " " + num(offsetOf(other, 1)) + " " +
 					     num(offsetOf(other, 2)) + "\n";
+				}
+			// (rules 4, round 25 D section 8 (b) step 1) the stand-in contact points: one per shape whose
+			// ContactPointGeneration is not NONE, its centre in the object's frame (Offset; z + half its height, a sphere's
+			// its Offset). The original's points are the asset compiler's, made from ContactPointGeneration (no making in
+			// game.dat, E1): to be read from the compiled assets (step 2). Red Alert 3 and Uprising
+			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				for (const TokenObject &other : shapes)
+				{
+					if (other.has("BActive") && !other.getBool("BActive"))
+						continue;
+					if (other.getInt("ContactPointGeneration", 0) == 0)
+						continue;
+					const char *ot = enumName(GeometryTypeNames, other.getInt("Type"));
+					const bool sphere = !(ot && (!strcmp(ot, "BOX") || !strcmp(ot, "CYLINDER")));
+					s += "  RA3ContactPoint = " + num(offsetOf(other, 0)) + " " + num(offsetOf(other, 1)) + " " +
+					     num(offsetOf(other, 2) + (sphere ? 0.0f : other.getFloat("Height", 10) / 2)) + "\n";
+				}
+			// (diagnosis, reads only) GGC_RA3_CONTACT_DUMP=<object>: its shapes' ContactPointGeneration and the asset's own
+			// ContactPoint list (whether the game's compiled assets carry points: step 2)
+			if (const char *dump = getenv("GGC_RA3_CONTACT_DUMP"))
+				if (id == dump)
+				{
+					fprintf(stderr, "[contactdump] %s: %zu shapes:", id.c_str(), shapes.size());
+					for (const TokenObject &other : shapes)
+						fprintf(stderr, " [type %d gen %d has %d h %.1f off %.1f %.1f %.1f]", (int)other.getInt("Type"),
+							(int)other.getInt("ContactPointGeneration", -1), (int)other.has("ContactPointGeneration"),
+							other.getFloat("Height", 10), offsetOf(other, 0), offsetOf(other, 1), offsetOf(other, 2));
+					const std::vector<TokenObject> cps = geo.list("ContactPoint");
+					fprintf(stderr, "; %zu contact points:", cps.size());
+					for (const TokenObject &cp : cps)
+					{
+						const uint32_t off = cp.offset("Pos");
+						fprintf(stderr, " (%.1f %.1f %.1f)", off ? cp.floatAt(off) : 0.0f, off ? cp.floatAt(off + 4) : 0.0f,
+							off ? cp.floatAt(off + 8) : 0.0f);
+					}
+					fprintf(stderr, "\n");
 				}
 			// (R10.2) the health bar over the highest of the shapes (the engine's geometry is the first one only). (R11.5 (5)
 			// its offset's Z: read as a Vector3 now, before always 0)

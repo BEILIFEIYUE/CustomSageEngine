@@ -89,6 +89,7 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "TumbleRandomly", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_tumbleRandomly ) },
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_detonateCallsKill ) },
 		{ "RA3DetonateOnApex", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3DetonateOnApex ) },
+		{ "RA3IgnoreContactPoints", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3IgnoreContactPoints ) },
 		{ "RA3Torpedo", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Torpedo ) },
 		{ "RA3StraightLine", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3StraightLine ) },
 		{ "OrientToFlightPath", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_orientToFlightPath ) },
@@ -132,6 +133,9 @@ DumbProjectileBehavior::DumbProjectileBehavior( Thing *thing, const ModuleData* 
 	m_victimID = INVALID_ID;
 	m_ra3StoredTargetID = INVALID_ID;
 	m_ra3Direct = FALSE;
+	m_ra3HasLocalAim = FALSE;
+	m_ra3AimFixed = FALSE;
+	m_ra3LocalAim.zero();
 	m_detonationWeaponTmpl = nullptr;
 	m_lifespanFrame = 0;
 	m_flightPath.clear();
@@ -388,9 +392,14 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 		Coord3D ra3Aim;
 		if (ra3AimAtGeometry(victim, ra3Aim))
 			victimPosToUse = ra3Aim;
+		// OpenCNC (rules 4, round 25 D section 8 (b) step 1) to a contact point, when the rule gives one (ra3PickAim)
+		ra3PickAim(victim, detWeap, victimPosToUse);
 	}
 	else
+	{
 		victimPosToUse = *victimPos;
+		m_ra3HasLocalAim = FALSE;
+	}
 
 	if( detWeap  &&  detWeap->isScaleWeaponSpeed() )
 	{
@@ -458,11 +467,36 @@ void DumbProjectileBehavior::ra3Redirect( const Object *victim )
 	Coord3D ra3Aim;	// (rules 4, round 24 D 24.8 (b): its Red Alert 3 shape, ra3AimAtGeometry)
 	if( ra3AimAtGeometry( victim, ra3Aim ) )
 		m_flightPathEnd = ra3Aim;
+	ra3PickAim( victim, m_detonationWeaponTmpl, m_flightPathEnd );	// (r25 D 8 (b) step 1) a contact point on the new one
 	if( calcFlightPath( true ) )
 	{
 		m_currentFlightPathStep = 0;
 		m_ra3Gone = 0.0f;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3PickAim( const Object *victim, const WeaponTemplate *weapon, Coord3D &aim )
+{
+	m_ra3HasLocalAim = FALSE;
+	m_ra3AimFixed = FALSE;
+	const Object *launcher = TheGameLogic->findObjectByID( m_launcherID );
+	const Coord3D *from = launcher != nullptr ? launcher->getPosition() : getObject()->getPosition();
+	Coord3D local;
+	Bool fixed = FALSE;
+	if( !ra3PickContactPoint( from, victim, weapon, getDumbProjectileBehaviorModuleData()->m_ra3IgnoreContactPoints, local, fixed ) )
+		return;
+	m_ra3HasLocalAim = TRUE;
+	m_ra3AimFixed = fixed;
+	m_ra3LocalAim = local;
+	ra3ContactLocalToWorld( victim, local, aim );
+	// (diagnosis, reads only) GGC_RA3_CONTACT_LOG=1: each contact point chosen
+	if( getenv( "GGC_RA3_CONTACT_LOG" ) != nullptr )
+		fprintf( stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
+			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
+			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getRA3ContactPoints().size(),
+			fixed ? ", fixed" : "", from->x, from->y, from->z, local.x, local.y, local.z, aim.x, aim.y, aim.z,
+			victim->getPosition()->x, victim->getPosition()->y, victim->getPosition()->z );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -749,6 +783,17 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		// No more steps to use. Would go out of bounds on vector, so have to do something.
 		// We could allow physics to take over and make us fall, but the point of this whole task
 		// is to guarantee where the shell explodes.  This way, it _will_ explode at the target point.
+		// OpenCNC (rules 4, round 25 D section 8 (b) step 1) STAND-IN: a shot with a contact point goes off at that point
+		// (ours, stepping by its speed, ends up to a step off its curve's end: the drone missiles 14.5 short of the war
+		// factory's face). Where the original's contact-point shot goes off is not exported (r27 ask)
+		if (m_ra3HasLocalAim)
+		{
+			Coord3D at = m_flightPathEnd;
+			if (!m_ra3AimFixed)
+				if (const Object *victim = TheGameLogic->findObjectByID(m_victimID))
+					ra3ContactLocalToWorld(victim, m_ra3LocalAim, at);
+			getObject()->setPosition(&at);
+		}
 		logDetonation(getObject(), "at the end of its flight", nullptr);
 		detonate();
 		return UPDATE_SLEEP_NONE;
@@ -757,14 +802,19 @@ UpdateSleepTime DumbProjectileBehavior::update()
 	if (m_victimID != INVALID_ID && d->m_flightPathAdjustDistPerFrame > 0.0f)
 	{
 		Object* victim = TheGameLogic->findObjectByID(m_victimID);
-		if (victim)
+		// OpenCNC (rules 4, round 25 D section 8 (b) step 1, E1: 7D8670) a contact point on a STRUCTURE or IMMOBILE: the end
+		// stays where it was set (not followed)
+		if (victim && !(m_ra3HasLocalAim && m_ra3AimFixed))
 		{
 			Coord3D newVictimPos;
 			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), newVictimPos);
 			// OpenCNC (rules 4, round 24 D 24.8 (b) change 1: "the follow too") the point it follows is the one it was
-			// fired at (ra3AimAtGeometry), not the object's centre: the V4 at the gatehouse came 49 back toward the axis
+			// fired at (ra3AimAtGeometry), not the object's centre: the V4 at the gatehouse came 49 back toward the axis;
+			// (r25 D 8 (b) step 1) its contact point where the victim is now
 			Coord3D ra3Aim;
-			if (ra3AimAtGeometry(victim, ra3Aim))
+			if (m_ra3HasLocalAim)
+				ra3ContactLocalToWorld(victim, m_ra3LocalAim, newVictimPos);
+			else if (ra3AimAtGeometry(victim, ra3Aim))
 				newVictimPos = ra3Aim;
 			Coord3D delta;
 			delta.x = newVictimPos.x - m_flightPathEnd.x;
@@ -986,7 +1036,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	// 3: (OpenCNC, R11.2 (8)) the object the shot was fired at (setRA3StoredTarget)
 	// 4: (OpenCNC, Red Alert 3's Acceleration) its speed, how far it has gone, whether it is up to speed
 	// 5: (OpenCNC, rules 4, round 24 D (d)) fired at an object, not scattered (setRA3DirectShot)
-	XferVersion currentVersion = 5;
+	// 6: (OpenCNC, rules 4, round 25 D section 8 (b) step 1) its contact point in the victim's frame
+	XferVersion currentVersion = 6;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1052,6 +1103,12 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	}
 	if( version >= 5 )
 		xfer->xferBool( &m_ra3Direct );
+	if( version >= 6 )
+	{
+		xfer->xferBool( &m_ra3HasLocalAim );
+		xfer->xferBool( &m_ra3AimFixed );
+		xfer->xferCoord3D( &m_ra3LocalAim );
+	}
 
 }
 

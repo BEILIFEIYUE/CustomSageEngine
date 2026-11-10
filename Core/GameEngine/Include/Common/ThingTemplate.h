@@ -635,6 +635,10 @@ public:
 	};
 	const std::vector<RA3ExtraCrush> &getRA3ExtraCrush() const { return m_ra3ExtraCrush; }
 	static void parseRA3ExtraCrush( INI* ini, void *instance, void *store, const void* userData );
+	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): its contact points, in its frame ("RA3ContactPoint =
+	/// x y z", one a line); a stand-in set: one per shape whose ContactPointGeneration is not NONE, its centre
+	const std::vector<Coord3D> &getRA3ContactPoints() const { return m_ra3ContactPoints; }
+	static void parseRA3ContactPoint( INI* ini, void *instance, void *store, const void* userData );
 	/// OpenCNC (Red Alert 3): its SquishCollide's data (Modules/SquishCollide.xsd): CrushKillDelay in ms (-1: no
 	/// SquishCollide), UseDirectionCheck, UseVehicleStyleCrush ("RA3CrushKillDelay", "RA3CrushDirectionCheck",
 	/// "RA3VehicleStyleCrush", from the importer)
@@ -862,6 +866,7 @@ private:
 	UnsignedByte	m_crusherLevel;							///< crusher > crushable level to actually crush
 	UnsignedByte	m_crushableLevel;						///< Specifies the level of crushability (must be hit by a crusher greater than this to crush me).
 	std::vector<RA3ExtraCrush> m_ra3ExtraCrush;	///< OpenCNC (Red Alert 3): getRA3ExtraCrush
+	std::vector<Coord3D> m_ra3ContactPoints;	///< OpenCNC (Red Alert 3): getRA3ContactPoints
 	Int m_ra3CrushKillDelayMs;		///< OpenCNC (Red Alert 3): getRA3CrushKillDelayMs
 	Bool m_ra3CrushDirectionCheck;	///< OpenCNC (Red Alert 3): getRA3CrushDirectionCheck
 	Bool m_ra3VehicleStyleCrush;	///< OpenCNC (Red Alert 3): getRA3VehicleStyleCrush

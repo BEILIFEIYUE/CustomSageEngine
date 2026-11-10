@@ -226,6 +226,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
 	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
+	{ "RA3IgnoresContactPoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoresContactPoints) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
 	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
@@ -1148,6 +1149,287 @@ Bool ra3AimAtGeometry( const Object *victim, Coord3D &out )
 	out.x += cx * c - cy * sn;
 	out.y += cx * sn + cy * c;
 	out.z += cz;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, round 25 D section 8 (b) step 1, E1: 747810 + 7B0040, 717190 / 9892A0 / 988D40, 7D8670) the contact
+// point a projectile fired at an object goes to. The rule is the original's: a weapon with IgnoresContactPoints or a
+// projectile with IGNORE_CONTACT_POINTS -> the victim's position (as Generals); a victim that is a STRUCTURE or IMMOBILE,
+// or has contact points -> r = a logic random number (0..12345678); n points: 0 -> the innermost (none: the object's
+// position), 1 -> it, 2 or more -> on segment r % (n - 1) at t = ((r >> 8) & 255) / 255 (t * p[i] + (1 - t) * p[i + 1]);
+// z held to [0.1, 1] x the highest top of its shapes (a sphere's: its radius); a point in none of its shapes -> the first
+// shape's centre (z + half its height); then a ray from the firer to it against the shapes: hit -> 1 inside the face it
+// hits; none -> a random shape's centre at a third of its height, the ray again; none -> the victim's position; no ray
+// for INFANTRY with exactly one point. Kept in the victim's frame (where it is when the shot is launched, and followed
+// unless the victim is a STRUCTURE or IMMOBILE: 7D8670). Stand-ins: the points (one per shape whose
+// ContactPointGeneration is not NONE: its centre; the original's are the asset compiler's: step 2 reads them); chosen
+// when the projectile is launched (the original: on a new target, entering the pre-attack, before / after firing); the
+// firer's position is its object's; no scale; USE_ATTACHPOS_ON_VICTIM / TARGET_OFFSET_ALONG_TARGET_VECTOR not read.
+// GGC_RA3_CONTACT_POINT_OLD=1: FALSE (the shape's centre, ra3AimAtGeometry, as before); GGC_RA3_V4AIM_OLD=1 also FALSE
+namespace
+{
+struct RA3CpShape
+{
+	GeometryType type;
+	Real height, major, minor, x, y, z;
+};
+
+void ra3CpShapes( const Object *victim, std::vector<RA3CpShape> &out )
+{
+	const GeometryInfo &g = victim->getGeometryInfo();
+	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	if ( shapes != nullptr && !shapes->empty() )
+	{
+		for ( size_t i = 0; i < shapes->size(); ++i )
+		{
+			const GeometryInfo::RA3Shape &s = (*shapes)[i];
+			const RA3CpShape c = { s.type, s.height, s.majorRadius, s.type == GEOMETRY_BOX ? s.minorRadius : s.majorRadius, s.x, s.y, s.z };
+			out.push_back( c );
+		}
+		return;
+	}
+	const GeometryType t = g.getGeomType();
+	const RA3CpShape c = { t, g.getMaxHeightAbovePosition(), g.getMajorRadius(), t == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius(),
+		0.0f, 0.0f, 0.0f };
+	out.push_back( c );
+}
+
+Real ra3CpTop( const RA3CpShape &s )
+{
+	return s.type == GEOMETRY_SPHERE ? s.z + s.major : s.z + s.height;
+}
+
+void ra3CpCentre( const RA3CpShape &s, Real share, Coord3D &p )
+{
+	p.x = s.x;
+	p.y = s.y;
+	p.z = s.type == GEOMETRY_SPHERE ? s.z : s.z + share * s.height;
+}
+
+Bool ra3CpInside( const RA3CpShape &s, const Coord3D &p )
+{
+	const Real e = 0.001f;
+	const Real dx = p.x - s.x, dy = p.y - s.y;
+	if ( s.type == GEOMETRY_SPHERE )
+	{
+		const Real dz = p.z - s.z;
+		return dx * dx + dy * dy + dz * dz <= s.major * s.major + e;
+	}
+	if ( p.z < s.z - e || p.z > s.z + s.height + e )
+		return FALSE;
+	if ( s.type == GEOMETRY_BOX )
+		return fabs( dx ) <= s.major + e && fabs( dy ) <= s.minor + e;
+	return dx * dx + dy * dy <= s.major * s.major + e;
+}
+
+/// where the segment a -> b first goes into the shape (t in 0..1) and the face's outward normal; FALSE when it does not
+/// go in (or starts inside)
+Bool ra3CpEnter( const RA3CpShape &s, const Coord3D &a, const Coord3D &b, Real &tHit, Coord3D &n )
+{
+	if ( ra3CpInside( s, a ) )
+		return FALSE;
+	const Real dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+	n.zero();
+	if ( s.type == GEOMETRY_BOX )
+	{
+		const Real lo[3] = { s.x - s.major, s.y - s.minor, s.z }, hi[3] = { s.x + s.major, s.y + s.minor, s.z + s.height };
+		const Real o[3] = { a.x, a.y, a.z }, d[3] = { dx, dy, dz };
+		Real tEnter = 0.0f, tExit = 1.0f, sign = 0.0f;
+		Int axis = -1;
+		for ( Int k = 0; k < 3; ++k )
+		{
+			if ( fabs( d[k] ) < 1.0e-6f )
+			{
+				if ( o[k] < lo[k] || o[k] > hi[k] )
+					return FALSE;
+				continue;
+			}
+			Real t0 = ( lo[k] - o[k] ) / d[k], t1 = ( hi[k] - o[k] ) / d[k], sg = -1.0f;
+			if ( t0 > t1 )
+			{
+				const Real tmp = t0;
+				t0 = t1;
+				t1 = tmp;
+				sg = 1.0f;
+			}
+			if ( t0 > tEnter )
+			{
+				tEnter = t0;
+				axis = k;
+				sign = sg;
+			}
+			if ( t1 < tExit )
+				tExit = t1;
+			if ( tEnter > tExit )
+				return FALSE;
+		}
+		if ( axis < 0 )
+			return FALSE;
+		tHit = tEnter;
+		if ( axis == 0 ) n.x = sign; else if ( axis == 1 ) n.y = sign; else n.z = sign;
+		return TRUE;
+	}
+	const Real ox = a.x - s.x, oy = a.y - s.y;
+	if ( s.type == GEOMETRY_SPHERE )
+	{
+		const Real oz = a.z - s.z;
+		const Real qa = dx * dx + dy * dy + dz * dz, qb = 2.0f * ( ox * dx + oy * dy + oz * dz );
+		const Real qc = ox * ox + oy * oy + oz * oz - s.major * s.major, disc = qb * qb - 4.0f * qa * qc;
+		if ( qa < 1.0e-9f || disc < 0.0f )
+			return FALSE;
+		const Real t = ( -qb - sqrtf( disc ) ) / ( 2.0f * qa );
+		if ( t < 0.0f || t > 1.0f || s.major <= 0.0f )
+			return FALSE;
+		tHit = t;
+		n.x = ( ox + t * dx ) / s.major;
+		n.y = ( oy + t * dy ) / s.major;
+		n.z = ( oz + t * dz ) / s.major;
+		return TRUE;
+	}
+	// a cylinder: its side, then its two ends
+	Real best = 2.0f;
+	const Real qa = dx * dx + dy * dy;
+	if ( qa > 1.0e-9f && s.major > 0.0f )
+	{
+		const Real qb = 2.0f * ( ox * dx + oy * dy ), qc = ox * ox + oy * oy - s.major * s.major, disc = qb * qb - 4.0f * qa * qc;
+		if ( disc >= 0.0f )
+		{
+			const Real t = ( -qb - sqrtf( disc ) ) / ( 2.0f * qa );
+			const Real z = a.z + t * dz;
+			if ( t >= 0.0f && t <= 1.0f && z >= s.z && z <= s.z + s.height )
+			{
+				best = t;
+				n.x = ( ox + t * dx ) / s.major;
+				n.y = ( oy + t * dy ) / s.major;
+				n.z = 0.0f;
+			}
+		}
+	}
+	if ( fabs( dz ) > 1.0e-6f )
+	{
+		const Real zc = dz > 0.0f ? s.z : s.z + s.height;
+		const Real t = ( zc - a.z ) / dz;
+		const Real px = ox + t * dx, py = oy + t * dy;
+		if ( t >= 0.0f && t <= 1.0f && t < best && px * px + py * py <= s.major * s.major )
+		{
+			best = t;
+			n.x = 0.0f;
+			n.y = 0.0f;
+			n.z = dz > 0.0f ? -1.0f : 1.0f;
+		}
+	}
+	if ( best > 1.0f )
+		return FALSE;
+	tHit = best;
+	return TRUE;
+}
+
+/// the ray from a to p against all the shapes: the nearest face hit -> p = 1 inside it; FALSE when none
+Bool ra3CpRay( const std::vector<RA3CpShape> &shapes, const Coord3D &a, Coord3D &p )
+{
+	Real best = 2.0f;
+	Coord3D bn;
+	bn.zero();
+	for ( size_t i = 0; i < shapes.size(); ++i )
+	{
+		Real t;
+		Coord3D n;
+		if ( ra3CpEnter( shapes[i], a, p, t, n ) && t < best )
+		{
+			best = t;
+			bn = n;
+		}
+	}
+	if ( best > 1.0f )
+		return FALSE;
+	Coord3D hit;
+	hit.x = a.x + best * ( p.x - a.x ) - bn.x;
+	hit.y = a.y + best * ( p.y - a.y ) - bn.y;
+	hit.z = a.z + best * ( p.z - a.z ) - bn.z;
+	p = hit;
+	return TRUE;
+}
+
+void ra3CpToLocal( const Object *victim, const Coord3D &w, Coord3D &l )
+{
+	const Coord3D *pos = victim->getPosition();
+	const Real angle = victim->getOrientation();
+	const Real c = Cos( angle ), sn = Sin( angle );
+	const Real dx = w.x - pos->x, dy = w.y - pos->y;
+	l.x = dx * c + dy * sn;
+	l.y = -dx * sn + dy * c;
+	l.z = w.z - pos->z;
+}
+}
+
+void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D &world )
+{
+	const Coord3D *pos = victim->getPosition();
+	const Real angle = victim->getOrientation();
+	const Real c = Cos( angle ), sn = Sin( angle );
+	world.x = pos->x + local.x * c - local.y * sn;
+	world.y = pos->y + local.x * sn + local.y * c;
+	world.z = pos->z + local.z;
+}
+
+Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const WeaponTemplate *weapon, Bool projectileIgnores,
+	Coord3D &local, Bool &fixed )
+{
+	if ( victim == nullptr || !ra3V4AimOn() )
+		return FALSE;
+	if ( GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD")[0] == '1' )
+		return FALSE;
+	if ( ( weapon != nullptr && weapon->isRA3IgnoresContactPoints() ) || projectileIgnores )
+		return FALSE;
+	const std::vector<Coord3D> &points = victim->getTemplate()->getRA3ContactPoints();
+	fixed = victim->isKindOf( KINDOF_STRUCTURE ) || victim->isKindOf( KINDOF_IMMOBILE );
+	if ( !fixed && points.empty() )
+		return FALSE;
+	std::vector<RA3CpShape> shapes;
+	ra3CpShapes( victim, shapes );
+	const Int n = (Int)points.size();
+	const Int r = GameLogicRandomValue( 0, 12345678 );
+	Coord3D p;
+	p.zero();
+	if ( n == 1 )
+		p = points[0];
+	else if ( n >= 2 )
+	{
+		const Int i = r % ( n - 1 );
+		const Real t = (Real)( ( r >> 8 ) & 255 ) / 255.0f;
+		p.x = t * points[i].x + ( 1.0f - t ) * points[i + 1].x;
+		p.y = t * points[i].y + ( 1.0f - t ) * points[i + 1].y;
+		p.z = t * points[i].z + ( 1.0f - t ) * points[i + 1].z;
+	}
+	Real top = 0.0f;
+	for ( size_t i = 0; i < shapes.size(); ++i )
+		if ( ra3CpTop( shapes[i] ) > top )
+			top = ra3CpTop( shapes[i] );
+	if ( p.z < 0.1f * top )
+		p.z = 0.1f * top;
+	if ( p.z > top )
+		p.z = top;
+	Bool inside = FALSE;
+	for ( size_t i = 0; i < shapes.size() && !inside; ++i )
+		inside = ra3CpInside( shapes[i], p );
+	if ( !inside && !shapes.empty() )
+		ra3CpCentre( shapes[0], 0.5f, p );
+	if ( from != nullptr && !shapes.empty() && !( victim->isKindOf( KINDOF_INFANTRY ) && n == 1 ) )
+	{
+		Coord3D a;
+		ra3CpToLocal( victim, *from, a );
+		if ( !ra3CpRay( shapes, a, p ) )
+		{
+			Coord3D q;
+			ra3CpCentre( shapes[GameLogicRandomValue( 0, (Int)shapes.size() - 1 )], 1.0f / 3.0f, q );
+			if ( ra3CpRay( shapes, a, q ) )
+				p = q;
+			else
+				p.zero();
+		}
+	}
+	local = p;
 	return TRUE;
 }
 

@@ -280,6 +280,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "CrusherLevel",					INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crusherLevel ) },
 	{ "CrushableLevel",				INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crushableLevel ) },
 	{ "RA3ExtraCrushLevels",	ThingTemplate::parseRA3ExtraCrush,	nullptr, 0 },
+	{ "RA3ContactPoint",		ThingTemplate::parseRA3ContactPoint,	nullptr, 0 },
 	{ "RA3CrushKillDelay",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3CrushKillDelayMs ) },
 	{ "RA3CrushDirectionCheck",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushDirectionCheck ) },
 	{ "RA3VehicleStyleCrush",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3VehicleStyleCrush ) },
@@ -1316,6 +1317,19 @@ void ThingTemplate::parseRA3ExtraCrush( INI* ini, void *instance, void * /*store
 	}
 	if (!e.conditions.empty())
 		self->m_ra3ExtraCrush.push_back(e);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): "RA3ContactPoint = <x> <y> <z>" */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3ContactPoint( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	Coord3D p;
+	p.x = INI::scanReal(ini->getNextToken());
+	p.y = INI::scanReal(ini->getNextToken());
+	p.z = INI::scanReal(ini->getNextToken());
+	self->m_ra3ContactPoints.push_back(p);
 }
 
 //-------------------------------------------------------------------------------------------------

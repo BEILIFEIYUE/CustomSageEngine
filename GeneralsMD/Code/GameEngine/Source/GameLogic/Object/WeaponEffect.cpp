@@ -460,12 +460,55 @@ Bool weaponAffects(const WeaponHit &hit, const Object *source, const Object *vic
 /// (rules 4, round 24 D 24.8 (b) change 3) how far a point is from an object with Red Alert 3 shapes: from its nearest
 /// shape's bounding sphere, each shape where it is (its offset turning with its object); without shapes distSqr as it
 /// came (the partition's, from its bounding sphere)
+static Real ra3ShapeExactDist( GeometryType type, Real height, Real major, Real minor, Real ox, Real oy, Real oz,
+	const Object *victim, const Coord3D *pos );
+static Real ra3ShapeSpheresDistSqr( const Object *victim, const Coord3D *pos );
+
 static Real ra3ShapeDistSqr( const Object *victim, const Coord3D *pos, Real distSqr )
 {
 	const GeometryInfo &g = victim->getGeometryInfo();
 	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	// (rules 4, round 25 D section 8 (b) step 1, with the contact points) a victim that takes contact points (a STRUCTURE,
+	// IMMOBILE, or one with points: ra3PickContactPoint) is also measured to its shapes themselves (a box's or a
+	// cylinder's nearest point, a sphere's surface) and the nearer of that and the spheres about their middles counts: a
+	// shot that ends 1 inside its roof is within its own blast (antimask: the bombing run's 5 on the power plant's
+	// cylinder top was 5.1 out); elsewhere the spheres as before (mirv's barracks). STAND-IN: the original's measure for
+	// such victims is not exported (r27 ask). GGC_RA3_CONTACT_POINT_OLD=1: the spheres only, as before
+	const Bool contactOld = GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD")[0] == '1';
+	if ( !contactOld && ( victim->isKindOf( KINDOF_STRUCTURE ) || victim->isKindOf( KINDOF_IMMOBILE ) ||
+		!victim->getTemplate()->getRA3ContactPoints().empty() ) )
+	{
+		Real best = -1.0f;
+		if ( shapes != nullptr && !shapes->empty() )
+		{
+			for ( size_t i = 0; i < shapes->size(); ++i )
+			{
+				const GeometryInfo::RA3Shape &s = (*shapes)[i];
+				const Real d = ra3ShapeExactDist( s.type, s.height, s.majorRadius, s.minorRadius, s.x, s.y, s.z, victim, pos );
+				if ( best < 0.0f || d < best )
+					best = d;
+			}
+		}
+		else
+		{
+			best = ra3ShapeExactDist( g.getGeomType(), g.getMaxHeightAbovePosition(), g.getMajorRadius(), g.getMinorRadius(),
+				0.0f, 0.0f, 0.0f, victim, pos );
+			return best * best < distSqr ? best * best : distSqr;
+		}
+		const Real exactSqr = best * best;
+		const Real spheresSqr = ra3ShapeSpheresDistSqr( victim, pos );
+		return exactSqr < spheresSqr ? exactSqr : spheresSqr;
+	}
 	if ( shapes == nullptr || shapes->empty() )
 		return distSqr;
+	return ra3ShapeSpheresDistSqr( victim, pos );
+}
+
+/// (rules 4, round 24 D 24.8 (b) change 3) from its nearest shape's bounding sphere about its middle
+static Real ra3ShapeSpheresDistSqr( const Object *victim, const Coord3D *pos )
+{
+	const GeometryInfo &g = victim->getGeometryInfo();
+	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
 	Real best = -1.0f;
 	GeometryInfo geom = g;
 	for ( size_t i = 0; i < shapes->size(); ++i )
@@ -481,6 +524,38 @@ static Real ra3ShapeDistSqr( const Object *victim, const Coord3D *pos, Real dist
 			best = d;
 	}
 	return best * best;
+}
+
+/// (rules 4, round 25 D section 8 (b) step 1) a point's distance from one shape itself, the shape where it is (its offset
+/// turning with its object): a box / cylinder from its nearest point (z from its offset to its height), a sphere from
+/// its surface (its centre at its offset); 0 inside
+static Real ra3ShapeExactDist( GeometryType type, Real height, Real major, Real minor, Real ox, Real oy, Real oz,
+	const Object *victim, const Coord3D *pos )
+{
+	const Coord3D *at = victim->getPosition();
+	const Real angle = victim->getOrientation();
+	const Real c = Cos( angle ), sn = Sin( angle );
+	const Real wx = pos->x - at->x, wy = pos->y - at->y;
+	const Real lx = wx * c + wy * sn - ox, ly = -wx * sn + wy * c - oy, lz = pos->z - at->z - oz;
+	if ( type == GEOMETRY_SPHERE )
+	{
+		const Real d = sqrtf( lx * lx + ly * ly + lz * lz ) - major;
+		return d > 0.0f ? d : 0.0f;
+	}
+	const Real dz = lz < 0.0f ? -lz : ( lz > height ? lz - height : 0.0f );
+	Real dxy;
+	if ( type == GEOMETRY_BOX )
+	{
+		const Real ex = fabs( lx ) - major, ey = fabs( ly ) - minor;
+		const Real qx = ex > 0.0f ? ex : 0.0f, qy = ey > 0.0f ? ey : 0.0f;
+		dxy = sqrtf( qx * qx + qy * qy );
+	}
+	else
+	{
+		const Real r = sqrtf( lx * lx + ly * ly ) - major;
+		dxy = r > 0.0f ? r : 0.0f;
+	}
+	return sqrtf( dxy * dxy + dz * dz );
 }
 
 /** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from

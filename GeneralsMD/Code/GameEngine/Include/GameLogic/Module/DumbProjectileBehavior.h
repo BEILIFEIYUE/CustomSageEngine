@@ -57,6 +57,7 @@ public:
 	Bool m_tumbleRandomly;
 	Bool m_orientToFlightPath;
 	Bool m_detonateCallsKill;
+	Bool m_ra3IgnoreContactPoints = FALSE;	///< OpenCNC (Red Alert 3, rules 4, r25 D 8 (b) step 1): IGNORE_CONTACT_POINTS
 	Bool m_ra3DetonateOnApex = FALSE;		///< OpenCNC (Red Alert 3, R5.11): goes off at the top of its flight (DETONATE_ON_APEX: the V4's MIRV)
 	Bool m_ra3Torpedo = FALSE;				///< OpenCNC (Red Alert 3, R11.2 (6)): a torpedo (BezierProjectile Type=TORPEDO): it goes on under the sea's surface
 	Bool m_ra3StraightLine = FALSE;			///< OpenCNC (Red Alert 3, IDA round 9, 9.1.1): a straight shell (MoveInStraightLine, no Acceleration): a whole number of its frames
@@ -104,6 +105,8 @@ public:
 	virtual Bool projectileHandleCollision( Object *other ) override;
 	/// OpenCNC (Red Alert 3, R5.10): from where it is now to that object instead (an Assault destroyer's black hole armor)
 	void ra3Redirect( const Object *victim );
+	/// OpenCNC (rules 4, round 25 D section 8 (b) step 1): the contact point on the victim (ra3PickContactPoint) into aim
+	void ra3PickAim( const Object *victim, const WeaponTemplate *weapon, Coord3D &aim );
 	ObjectID getVictimID() const { return m_victimID; }
 	/// OpenCNC (Red Alert 3, R5.11): where its flight ends (a FireWeaponWhenDead's RA3AtDestination)
 	const Coord3D &getRA3Destination() const { return m_flightPathEnd; }
@@ -127,6 +130,9 @@ private:
 	ObjectID							m_victimID;								///< ID of object we are targeting (zero if not yet launched)
 	ObjectID							m_ra3StoredTargetID;			///< OpenCNC (Red Alert 3, R11.2 (8)): setRA3StoredTarget
 	Bool									m_ra3Direct;							///< OpenCNC (rules 4, round 24 D (d)): setRA3DirectShot
+	Bool									m_ra3HasLocalAim;					///< OpenCNC (rules 4, r25 D 8 (b) step 1): m_ra3LocalAim holds its contact point
+	Bool									m_ra3AimFixed;						///< and the victim is a STRUCTURE or IMMOBILE: not followed (7D8670)
+	Coord3D								m_ra3LocalAim;						///< the contact point in the victim's frame
 	const WeaponTemplate*	m_detonationWeaponTmpl;		///< weapon to fire at end (or null)
 	UnsignedInt						m_lifespanFrame;					///< if we haven't collided by this frame, blow up anyway
 	VecCoord3D						m_flightPath;							///< The frame by frame flight path in a Bezier curve
