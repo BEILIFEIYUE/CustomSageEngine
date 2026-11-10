@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十六轮 D S-8：RadiusAffectsBridges（只在规则 4）
+- **原版**（第二十六轮 D S-8，E1：483DC0 10264 / 10294–10300，+151，缺省假；E2：AssetTypeWeaponTemplate.xsd 335；test16-8 A–C，E3）：范围伤害只有在 DamageNugget 的 RadiusAffectsBridges 为真时，才伤桥的各部件（BRIDGE / BRIDGE_SEGMENT / BRIDGE_ENDCAP / BRIDGE_GATEHOUSE，75A5D0 的掩码）。
+- **修改**：`~/p2tools/cd/s8_edit.py`。
+  - 导入 `RadiusAffectsBridges`。
+  - DamageEffect：`splashSpares` 要放过桥件时，在规则 4 下、这个 nugget 有 RadiusAffectsBridges，就照伤。没有这个字段的照旧放过。
+  - 读 +151 的代码没导出，这是替身：判在我们放过桥件的地方。
+  - 用户 11-10 定：只在规则 4。开关 `GGC_RA3_RADIUS_BRIDGES_OLD=1` = 一律放过。
+- **结果**：Weapon.xml 里有 17 把武器写了 RadiusAffectsBridges="true"（定时炸弹、轨道垃圾、真空弹、精确炸弹、气球炸弹等），现有场景都没把它们用在桥边，所以没有一局改变。test16_8 A–C 仍是 0，D 37.5 %。
+- **核对**：完整周期 `l4s8` 对 `l4cm`：fullpar 503 个一个不差；F6 / F3 / f459 / f10d、r4all 256 个全同。强核对（`GGC_RA3_RADIUS_BRIDGES_OLD=1`）：r4all `l4s8h` = `l4cmx`，F6 / F3 / f459 / f10d = `l4cm`。
+
 ### 规则 4 · 第二十五轮 D (b) 第一步：接触点（选点规则照原版，点集用替身）
 - **原版**（第二十五轮 D 八 (b)，E1：747810 + 7B0040、717190 / 9892A0 / 988D40、7D8670）：
   - 武器有 IgnoresContactPoints 或弹有 IGNORE_CONTACT_POINTS → 打受害者位置（同将军）。

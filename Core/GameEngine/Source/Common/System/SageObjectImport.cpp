@@ -1167,6 +1167,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// (R5.13) it kills the shooter, nothing else (the Burst drone's self destruction, 3 s after: DelayTimeSeconds)
 			if (n.getBool("OnlyKillOwnerWhenTriggered"))
 				e += "    KillShooter = Yes\n";
+			// (rules 4, round 26 D S-8, E1: 483DC0 +151, default false; E2: AssetTypeWeaponTemplate.xsd 335) its blast hurts
+			// a bridge's parts too
+			if (n.getBool("RadiusAffectsBridges"))
+				e += "    RadiusAffectsBridges = Yes\n";
 			for (const TokenObject &sd : n.list("DamageScalarDetails"))
 			{
 				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())

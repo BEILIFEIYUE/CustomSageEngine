@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
 
 #define DEFINE_DEATH_NAMES
 
@@ -693,6 +694,7 @@ public:
 	Real m_healShooter = 0;         ///< (R5.10, LeechHealthDamageNugget) the shooter heals this part of what it takes away
 	Bool m_notifyOnKill = FALSE;    ///< (R5.10, NotifyOwnerOnVictimDeath) the shooter's RA3KillListener hears of what it kills
 	Bool m_killShooter = FALSE;     ///< (R5.13, OnlyKillOwnerWhenTriggered) it kills the shooter instead (the Burst drone's bomb)
+	Bool m_radiusAffectsBridges = FALSE;	///< (rules 4, r26 D S-8, RadiusAffectsBridges) its blast hurts a bridge's parts too
 	// LineDamage
 	Bool m_line = FALSE;
 	Real m_width = 0;         ///< the line's width
@@ -739,6 +741,7 @@ public:
 			{ "HealShooter", INI::parsePercentToReal,                 nullptr,       offsetof( DamageEffect, m_healShooter ) },
 			{ "NotifyOnKill", INI::parseBool,                         nullptr,       offsetof( DamageEffect, m_notifyOnKill ) },
 			{ "KillShooter", INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_killShooter ) },
+			{ "RadiusAffectsBridges", INI::parseBool,                 nullptr,       offsetof( DamageEffect, m_radiusAffectsBridges ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -752,7 +755,16 @@ public:
 		// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2, E3): a Red Alert 3 bridge's part is hurt only as the shot's
 		// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; GGC_RA3_BRIDGE_SPLASH_ON=1: as before)
 		if (RA3BridgeBuilderBehavior::splashSpares(victim, hit.victimID, hit.intendedID, m_damageType == DAMAGE_HEALING))
-			return;
+		{
+			// OpenCNC (rules 4, round 26 D S-8, E1: 483DC0 10264 / 10294-10300; test16-8 A-C, E3; user 11-10: rules 4 only)
+			// a blast whose nugget has RadiusAffectsBridges (+151) hurts a bridge's part too (the four bridge kinds, 75A5D0's
+			// mask); without it the parts are spared, as before. The code that reads +151 is not exported: a stand-in
+			// (here, where our blasts spare them). GGC_RA3_RADIUS_BRIDGES_OLD=1: always spared
+			const Bool radiusOld = GGC_LOGIC_ENV("GGC_RA3_RADIUS_BRIDGES_OLD") && GGC_LOGIC_ENV("GGC_RA3_RADIUS_BRIDGES_OLD")[0] == '1';
+			const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+			if (radiusOld || !rules4 || !m_radiusAffectsBridges)
+				return;
+		}
 		// (R11.2 (4)) the first DamageScalarDetails that takes it (the original: 0x75B330); GGC_RA3_SCALAR_OLD=1: all
 		// that take it, one after the other
 		const Bool scalarOld = GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD")[0] == '1';
