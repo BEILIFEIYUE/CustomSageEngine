@@ -3413,6 +3413,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "turret" && w.size() >= 5)
+		{
+			// (r26 D S-6) turret = <degrees>: its main turret's angle to its body (as the reports show it) within 2 degrees
+			// of that (the way round counted), or a comparison
+			Real tr = 0, tp = 0;
+			if (o->getAI())
+				o->getAI()->getTurretRotAndPitch(TURRET_MAIN, &tr, &tp);
+			const Real now = tr * 180 / PI;
+			Real d = (Real)fmod(now - (Real)atof(w[4].c_str()) + 540.0, 360.0) - 180;
+			snprintf(text, sizeof(text), "%s turret %.1f %s %s", w[1].c_str(), now, w[3].c_str(), w[4].c_str());
+			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "shield" && w.size() >= 5)
 		{
 			// (multi-game 1.3.15) what its force field has now (CC3ShieldBody; -1: it has none)

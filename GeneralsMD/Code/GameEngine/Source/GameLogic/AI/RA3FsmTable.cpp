@@ -2101,7 +2101,10 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 	{
 		if ( !position )
 			tur = ai->getWhichTurretForCurWeapon();
-		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f )
+		// (rules 4, r26 D S-6) a busy turret (TurretAI::isRA3Busy) does not take the aim: the body turns (the turret's 9
+		// waits for the body within 0.1 rad: 7EE380). STAND-IN: what 6F7D10's turret answers (its vt+8) in the busy family
+		// is not exported; the body has to turn for 9 to pass (r27 ask)
+		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f && !ai->isTurretRA3Busy( tur ) )
 		{
 			if ( ai->isLocomotorGoalAngle() )
 				ai->setLocomotorGoalNone();

@@ -129,6 +129,27 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十六轮 D S-6：炮塔"忙"一族（状态 6–10）和挂点武器离开炮塔
+- **原版**（第二十六轮 D 26.6.1 (3)，E1：8335E0 的状态表 state_defs_r26.tsv、7FF2F0 / 7FF350 / 833580 / 7EE380；E2：数据的 InvalidIdleScanObjectStatus，Hammer = SWITCHED_WEAPONS（吸取光束开着），天启 = GENERIC_TOGGLE_STATE（鱼叉））：
+  - 主人有炮塔数据 InvalidIdleScanObjectStatus 里的状态 = "忙"。0 / 1 / 5 忙 → 6，2（AIM）忙 → 8。
+  - 6 回正 → 7 等；7 有目标（833580：目标物体、武器在这个炮塔槽）→ 8 回正 → 9。
+  - 9 = AIM 的更新，但炮塔不转，"对准"改成车身朝向差 ≤ 0.1 弧度（7EE380）→ 10；10 = UnitAIBusyState，6DBFF0 把它当 3 那样允许开火。
+  - 6 / 8 / 9 / 10 / 7 不忙 → 0。
+- **修改**：`~/p2tools/cd/s6_edit.py`、`s6b_edit.py`、`s6c_edit.py`、`s6h_edit.py`。
+  - TurretAI：五个新状态，条件行照表；9 是 `TurretAIAimTurretState(ra3Busy)`。
+  - 10 用我们的 FIRE 状态：打一发回 9。9 对同一目标只看一次车身（`m_ra3BusyAimed`）。原版 10 是一直停着、由武器槽开火，这里是替身。
+  - 物体目标在忙的一族里交给条件（7 的 833580），`setTurretTargetObject` 不再直接设 AIM。忙时回正和 RECENTER 一样，炮塔停用时也转。内存池表加 `TurretAIRA3BusyState`（782）。
+  - 规则 4 的 91（aimTurn，7F4650）：忙的炮塔不接手瞄准，车身转（`AIUpdateInterface::isTurretRA3Busy`）。原版 6F7D10 的炮塔 vt+8 在忙时怎么答没导出，是替身，第二十七轮问。
+  - 导入：原版挂点槽（WeaponSlotHardpoint）的武器，若落在炮塔控制的引擎槽里（天启的鱼叉和炮一样是 PRIMARY），记为 `RA3HardpointWeapons`。规则 4 下 `isOwnersCurWeaponOnTurret` 对它们为假：车身瞄、武器组开火（712EE0），炮塔留在 7。
+  - 场景工具：`expect <单位> turret <比较> <度>`。
+  - 开关：`GGC_RA3_TURRET_BUSY_OLD=1` = 没有忙的一族（只有 S3-2 的不扫视）；`GGC_RA3_TURRET_HARDPOINT_OLD=1` = 鱼叉照旧算炮塔的。
+- **新场景** `turretbusy`（预期来自 IDA r26 D 26.6.1，没有录像；帧数是我们第一次跑的）：
+  - Hammer 开吸取光束，打左边 90° 的目标：炮塔一直 0°，车身 18 帧转到 90°，20 帧第一次伤害。以前是炮塔转到 90°、车身不动、19 帧伤害。
+  - 天启先用炮瞄目标，炮塔转到 32° 时放鱼叉：车身 19 帧转到差 2°，21 帧鱼叉第一次命中，炮塔 51 帧回到 0°。以前是炮塔转到 66°、17 帧由炮塔射出鱼叉、车身停在 24°。
+  - 两个开关都开：第 33–36、40、41、43 行失败；只开挂点开关：第 42 行失败（鱼叉要等炮塔回正）。
+- **结果**：判定都不变。CRC 变的：aiwalls、enginestatus、grapple、leech、orig_test8、toggles（规则 4，Hammer / 天启开了状态的局）。
+- **核对**：完整周期 `l4ts` 对 `l4bf`：fullpar 503 个一个不差（规则 2 / 3、回放、a / b / o 各组都同）；F6 / F3 / f459 同；f10d 原有 51 个同，新加 turretbusy 三个（n 11/0，o 第 33–36、40、41、43 行失败，hp 第 42 行失败）；r4all 判定全同，CRC 只在上面六局变。强核对（两个开关都 =1）：r4all `l4tsh` = `l4bfx`，F6 / F3 / f459 / f10d = `l4bf`。
+
 ### 规则 4 · 第二十六轮 D S-5：BlindFireDistance（盲射距离）
 - **原版**（第二十六轮 D 26.6.1 (4)，E1：4AB6C0 17480–17485 解析 TurretAIData +80 = BlindFireDistance，缺省 0；833900 1333–1350；E2：SovietBomberAircraft.xml 217，只有基洛夫有，100）：炮塔 AIM 状态每次更新、转炮塔之前：BlindFireDistance ≠ 0、有武器、主人到瞄准点的 XY 距离 ≤ 它 → 武器的开火请求（+96）当场置上，不等对准（+36 = 0x7FFFFFFF 我们没对应）。
 - **修改**：`~/p2tools/cd/s5_edit.py`。

@@ -449,6 +449,7 @@ public:
 	void recenterTurret(WhichTurretType tur);
 	Bool isTurretEnabled( WhichTurretType tur ) const;
 	Bool isTurretInNaturalPosition(WhichTurretType tur) const;
+	Bool isTurretRA3Busy(WhichTurretType tur) const;	///< (rules 4, r26 D S-6) its turret in the busy family's case (TurretAI::isRA3Busy)
 
 	// "Planning Mode" -----------------------------------------------------------------------------------
 	Bool queueWaypoint( const Coord3D *pos );				///< add waypoint to end of move list. return true if success, false if queue was full and those the waypoint not added

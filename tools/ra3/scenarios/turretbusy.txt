@@ -1,0 +1,44 @@
+# The turret's busy family (rules 4; IDA round 26 D 26.6.1 (3), S-6: 8335E0's states 6-10 with 7FF2F0 / 7FF350 / 833580 /
+# 7EE380, E1; who has one: the data's InvalidIdleScanObjectStatus, E2). Expectation from IDA r26 D 26.6.1 (7FF2F0 /
+# states 6-10), no recording; the frames are ours (the first run's, 2026-11-10). While its owner has one of the turret's
+# InvalidIdleScanObjectStatus the turret goes back to its natural angle and stays there (6 / 8), and a shot of the
+# turret's weapon comes only once the BODY faces the target within 0.1 rad (9 -> 10); ours: the busy turret does not take
+# 91's aim, so the body turns (a stand-in: 6F7D10's answer for a busy turret not exported). The Apocalypse's harpoon is a
+# hardpoint weapon (WeaponSlotHardpoint): the body aims it and the weapon set fires it, the turret stays busy (ours: our
+# import puts it in the turret's PRIMARY slot; RA3HardpointWeapons takes it off the turret).
+# GGC_RA3_TURRET_BUSY_OLD=1 GGC_RA3_TURRET_HARDPOINT_OLD=1: as before: the turrets turn to the targets and fire (lines
+# 33-36, 40, 41, 43 fail); GGC_RA3_TURRET_HARDPOINT_OLD=1 alone: the harpoon waits for the turret's recentring (line 42 fails).
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn t1 enemy AlliedAntiVehicleVehicleTech1 near hm 0 200 facing 0
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -420 -400 facing 0
+0: spawn t2 enemy AlliedAntiVehicleVehicleTech1 near ap 0 220 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: t1 stop
+6: t2 stop
+# (the Apocalypse aims its cannon at t2 first: its turret at 32 degrees when the harpoon comes out)
+6: ap attack t2
+10: hm ability RA3_SpecialPower_ToggleLeechBeam
+10: ap ability RA3_SpecialPower_Harpoon
+12: expect hm status SWITCHED_WEAPONS
+12: expect ap status GENERIC_TOGGLE_STATE
+13: hm attack t1
+13: ap attack t2
+every 5: report hm t1 ap t2
+# the Hammer (t1 90 degrees to its left): the turret stays at 0, the body turns (at 90 by 18), the beam's first damage at
+# 20 (as before: the turret turned to 90 by 18, the body stayed, the first damage at 19)
+16: expect hm turret = 0
+16: expect hm facing > 30
+18: expect hm facing = 90
+19: expect t1 health = 480
+21: expect t1 health < 480
+# the Apocalypse: the body turns (to 88 by 19: its aim, 2 degrees), the harpoon's first hit at 21, the turret back at 0
+# by 51 (as before: the turret turned to 66 and fired the harpoon at 17, the body stayed at 24)
+19: expect ap facing > 80
+19: expect t2 health = 480
+25: expect t2 health < 480
+55: expect ap turret = 0
+80: quit

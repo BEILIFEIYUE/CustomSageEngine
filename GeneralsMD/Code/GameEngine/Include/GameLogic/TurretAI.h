@@ -49,6 +49,13 @@ enum TurretStateType CPP_11(: Int)
 	TURRETAI_FIRE,														///< fire turret at GoalObject
 	TURRETAI_RECENTER,												///< rotate turret back to default position
 	TURRETAI_HOLD,														///< hold turret position for a bit before recenter
+	// OpenCNC (rules 4, IDA round 26 D 26.6.1 (3), S-6: 8335E0's states 6-10, the busy family, E1 + E2; only while the
+	// owner has one of its InvalidIdleScanObjectStatus: TurretAI::isRA3Busy)
+	TURRETAI_RA3_BUSY_RECENTER,							///< 6: recenter, then wait (7)
+	TURRETAI_RA3_BUSY,										///< 7: TurretAIBusyState: wait (8805C0)
+	TURRETAI_RA3_BUSY_RECENTER_AIM,					///< 8: recenter, then aim by the body (9)
+	TURRETAI_RA3_BUSY_AIM,								///< 9: TurretAIAimTurretStateWhenBusy: the body within 0.1 rad of the target
+	TURRETAI_RA3_BUSY_FIRE,								///< 10: UnitAIBusyState: may fire (6DBFF0 takes 10 as 3)
 
 	NUM_TURRETAI_STATES
 };
@@ -150,8 +157,10 @@ private:
 #ifdef INTER_TURRET_DELAY
 	UnsignedInt m_extraDelay;
 #endif
+	Bool m_ra3Busy;		///< (rules 4, r26 D S-6) 9: TurretAIAimTurretStateWhenBusy: the body aims, not the turret
 public:
-	TurretAIAimTurretState( TurretStateMachine* machine ) : TurretState( machine, "TurretAIAimTurretState" )
+	TurretAIAimTurretState( TurretStateMachine* machine, Bool ra3Busy = FALSE ) :
+		TurretState( machine, ra3Busy ? "TurretAIAimTurretStateWhenBusy" : "TurretAIAimTurretState" ), m_ra3Busy( ra3Busy )
 	{
 
 	}
@@ -211,6 +220,24 @@ protected:
 };
 EMPTY_DTOR(TurretAIHoldTurretState)
 
+//-----------------------------------------------------------------------------------------------------------
+/**
+ * OpenCNC (rules 4, r26 D S-6) 7: TurretAIBusyState (enter / update 8805C0: it waits); its conditions take it on
+ */
+class TurretAIRA3BusyState : public TurretState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIRA3BusyState, "TurretAIRA3BusyState")
+public:
+	TurretAIRA3BusyState( TurretStateMachine* machine ) : TurretState( machine, "TurretAIBusyState" ) { }
+	virtual StateReturnType onEnter() override;
+	virtual StateReturnType update() override { return STATE_CONTINUE; }
+protected:
+	virtual void crc( Xfer *xfer ) override {};
+	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
+	virtual void loadPostProcess() override {};
+};
+EMPTY_DTOR(TurretAIRA3BusyState)
+
 //-------------------------------------------------------------------------------------------------
 class TurretAIData : public MemoryPoolObject
 {
@@ -244,6 +271,7 @@ public:
 	Bool						m_ra3Deflects = FALSE;			///< its turn range is limited about its natural angle
 	Bool						m_ra3RecenterOutOfRange = TRUE;	///< RecenterWhenOutOfTurnRange: a target out of range: back to the natural angle
 	std::vector<AsciiString>	m_ra3InvalidIdleScanStatus;	///< InvalidIdleScanObjectStatus (Red Alert 3's statuses, RA3WeaponStatuses): no idle scan while one is on (the busy branch)
+	std::vector<AsciiString>	m_ra3HardpointWeapons;	///< (rules 4, r26 D S-6) weapons of the original's hardpoint slots in an engine slot this turret controls: not its
 	Real						m_ra3BlindFireDistance = 0.0f;	///< (rules 4, r26 D S-5) BlindFireDistance (TurretAIData +80): the weapon's request within it, aimed or not
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 
@@ -294,6 +322,8 @@ public:
 	UnsignedInt getRecenterTime() const { return m_data->m_recenterTime;	}
 	Real getIdleTurnRateModifier() const { return m_data->m_ra3IdleTurnRate; }	///< (S3-2) 0.5 but Red Alert 3's IdleTurnRateModifier
 	Bool isRA3IdleScanBlocked() const;	///< (S3-2) it has an InvalidIdleScanObjectStatus (the original's busy branch)
+	Bool isRA3Busy() const;				///< (rules 4, r26 D S-6: 7FF2F0) busy: GGC_RA3_TURRET_BUSY_OLD unset and isRA3IdleScanBlocked
+	Bool ra3HasTurretTargetObject();	///< (r26 D S-6: 833580) a live target object and the current weapon on this turret
 	Real getRA3BlindFireDistance() const { return m_data->m_ra3BlindFireDistance; }	///< (r26 D S-5) 0: none
 	Object* getOwner() { return m_owner; }
 	const Object* getOwner() const { return m_owner; }
@@ -307,6 +337,7 @@ public:
 	UnsignedInt m_ra3PermitFrame = 0;				///< (S3-2) the last frame its aim's check passed
 	Bool m_ra3FireOnEntry = FALSE;					///< (S3-2) passed the frame before too: its Fire state fires as entered
 	Bool m_ra3AimPending = FALSE;					///< (r25 D (a) change 2) an object target to aim at, at the next update (not saved)
+	Bool m_ra3BusyAimed = FALSE;					///< (r26 D S-6) 9 passed for this target: 10 does not look again (not saved)
 
 	// this will cause the turret to continuously track the given victim.
 	// passing null will allow the turret to revert back to "normal" position.

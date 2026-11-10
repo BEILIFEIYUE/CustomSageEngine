@@ -945,6 +945,12 @@ Bool AIUpdateInterface::isTurretInNaturalPosition(WhichTurretType tur) const
 }
 
 //=============================================================================
+Bool AIUpdateInterface::isTurretRA3Busy(WhichTurretType tur) const
+{
+	return tur != TURRET_INVALID && m_turretAI[tur] != nullptr && m_turretAI[tur]->isRA3Busy();
+}
+
+//=============================================================================
 Bool AIUpdateInterface::isWeaponSlotOnTurretAndAimingAtTarget(WeaponSlotType wslot, const Object* victim) const
 {
 	for (int i = 0; i < MAX_TURRETS; i++)

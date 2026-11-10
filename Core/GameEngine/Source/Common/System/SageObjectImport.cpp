@@ -7160,6 +7160,9 @@ std::string Importer::object(const Asset &go)
 		behaviors += "  Behavior = RA3WeaponSetUpgrade ModuleTag_RA3WeaponSetUpgrade" + std::to_string(k + 1) + "\n    TriggeredBy = " +
 		             upgrade(weaponUpgrades[k]) + "\n    Index = " + std::to_string(k + 1) + "\n  End\n";
 	std::string weaponSets, turret, independent, controlled;
+	// (rules 4 in use, r26 D S-6) the weapons of turret slots, and of hardpoint slots with their engine slot
+	std::set<std::string> turretSlotWeapons;
+	std::vector<std::pair<std::string, std::string>> hardpointAt;
 	std::string slotMap;        // for the draw modules: engine slot n is RA3 slot <ID> weapon <Ordering>
 	std::vector<RA3Slot> ra3Slots;  // the first combination with weapons: the slot map, the turret
 	float turretScan = -1;          // (IDA round 15, 15.6.1) its turrets' target choosers' IdleScanDelay, the shortest; -1: none
@@ -7206,7 +7209,12 @@ std::string Importer::object(const Asset &go)
 					                      (used >= 3 ? " (no engine weapon slot left)" : " (a later slot's alternative)"));
 					continue;
 				}
-				weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weapon(*rs.weapons[i].second) + "\n";
+				const std::string weaponName = weapon(*rs.weapons[i].second);
+				weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weaponName + "\n";
+				if (rs.turret)
+					turretSlotWeapons.insert(weaponName);
+				else
+					hardpointAt.push_back(std::make_pair(weaponName, std::string(SLOTS[used])));
 				if (k > 0)
 					setIndependent += std::string(setIndependent.empty() ? "" : " ") + SLOTS[used];
 				if (slotChoice)
@@ -7294,6 +7302,19 @@ std::string Importer::object(const Asset &go)
 		const size_t at = turret.find("@SLOTS@");
 		if (at != std::string::npos)
 			turret.replace(at, 7, controlled.empty() ? std::string("PRIMARY") : controlled);
+	}
+	{
+		// (rules 4 in use, r26 D S-6) a hardpoint slot's weapon (WeaponSlotHardpoint) in an engine slot the turret controls
+		// (the Apocalypse's harpoon: PRIMARY, as its turret's cannon) is not the turret's (TurretAI::isOwnersCurWeaponOnTurret)
+		const std::string ctl = " " + (controlled.empty() ? std::string("PRIMARY") : controlled) + " ";
+		std::string list;
+		for (const std::pair<std::string, std::string> &h : hardpointAt)
+			if (ctl.find(" " + h.second + " ") != std::string::npos && !turretSlotWeapons.count(h.first) &&
+			    (" " + list + " ").find(" " + h.first + " ") == std::string::npos)
+				list += (list.empty() ? "" : " ") + h.first;
+		const size_t at = turret.find("      ControlledWeaponSlots = ");
+		if (!list.empty() && at != std::string::npos)
+			turret.insert(turret.find("\n", at) + 1, "      RA3HardpointWeapons = " + list + "\n");
 	}
 	const std::string weaponSet = ra3Slots.empty() ? std::string() : weaponSets;
 	s += weaponSet;
