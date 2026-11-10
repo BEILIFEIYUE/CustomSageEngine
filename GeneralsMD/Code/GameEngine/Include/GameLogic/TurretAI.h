@@ -244,6 +244,7 @@ public:
 	Bool						m_ra3Deflects = FALSE;			///< its turn range is limited about its natural angle
 	Bool						m_ra3RecenterOutOfRange = TRUE;	///< RecenterWhenOutOfTurnRange: a target out of range: back to the natural angle
 	std::vector<AsciiString>	m_ra3InvalidIdleScanStatus;	///< InvalidIdleScanObjectStatus (Red Alert 3's statuses, RA3WeaponStatuses): no idle scan while one is on (the busy branch)
+	Real						m_ra3BlindFireDistance = 0.0f;	///< (rules 4, r26 D S-5) BlindFireDistance (TurretAIData +80): the weapon's request within it, aimed or not
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 
 	TurretAIData();
@@ -293,6 +294,7 @@ public:
 	UnsignedInt getRecenterTime() const { return m_data->m_recenterTime;	}
 	Real getIdleTurnRateModifier() const { return m_data->m_ra3IdleTurnRate; }	///< (S3-2) 0.5 but Red Alert 3's IdleTurnRateModifier
 	Bool isRA3IdleScanBlocked() const;	///< (S3-2) it has an InvalidIdleScanObjectStatus (the original's busy branch)
+	Real getRA3BlindFireDistance() const { return m_data->m_ra3BlindFireDistance; }	///< (r26 D S-5) 0: none
 	Object* getOwner() { return m_owner; }
 	const Object* getOwner() const { return m_owner; }
 

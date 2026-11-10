@@ -7263,6 +7263,9 @@ std::string Importer::object(const Asset &go)
 					const std::string busy = flagNames(ts.getFlags("InvalidIdleScanObjectStatus", ObjectStatusWords), ObjectStatusNames);
 					if (!busy.empty())
 						turret += "      RA3InvalidIdleScanStatus = " + busy + "\n";
+					// (rules 4 only in use, r26 D S-5) BlindFireDistance (TurretAIData +80; only the Kirov has one, 100)
+					if (ts.getFloat("BlindFireDistance") > 0)
+						turret += "      RA3BlindFireDistance = " + num(ts.getFloat("BlindFireDistance")) + "\n";
 				}
 				if (ts.getBool("AllowsPitch"))
 				{

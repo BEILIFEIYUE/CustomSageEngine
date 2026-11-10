@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十六轮 D S-5：BlindFireDistance（盲射距离）
+- **原版**（第二十六轮 D 26.6.1 (4)，E1：4AB6C0 17480–17485 解析 TurretAIData +80 = BlindFireDistance，缺省 0；833900 1333–1350；E2：SovietBomberAircraft.xml 217，只有基洛夫有，100）：炮塔 AIM 状态每次更新、转炮塔之前：BlindFireDistance ≠ 0、有武器、主人到瞄准点的 XY 距离 ≤ 它 → 武器的开火请求（+96）当场置上，不等对准（+36 = 0x7FFFFFFF 我们没对应）。
+- **修改**：`~/p2tools/cd/s5_edit.py`。
+  - 导入 TurretSettings 的 `BlindFireDistance`（> 0 才写），存到 TurretAIData `m_ra3BlindFireDistance`。
+  - `TurretAIAimTurretState::update`：取到武器之后、转炮塔之前，在规则 4 下、瞄准点在距离内，就 `Weapon::ra3NoteRequest()`。
+  - 833900 的门 `Bits_or128(主人)` 没导出，是替身：当作恒真（第二十七轮问）。开关 `GGC_RA3_BLINDFIRE_OLD=1` = 不做。
+- **结果**：没有一局改变。我们的模型里，请求在哪一帧只影响前摇（`ra3PreFireRequestMatured`），基洛夫的炸弹武器没有 PreAttackDelay，所以对它不起作用。导入用 `GGC_RA3_INI_DUMP` 查过：`RA3BlindFireDistance = 100`。r26 D 原本预期基洛夫场景的 CRC 会变；若 +36 是射程一类的字段，原版基洛夫也许在 100 以内就投弹，这一条留作第二十七轮的问题。
+- **核对**：完整周期 `l4bf` 对 `l4s8`：fullpar 503 个一个不差；F6 / F3 / f459 / f10d、r4all 256 个全同。强核对（`GGC_RA3_BLINDFIRE_OLD=1`）：r4all `l4bfh` = `l4s8x`，F6 / F3 / f459 / f10d = `l4s8`。
+
 ### 规则 4 · 第二十六轮 D S-8：RadiusAffectsBridges（只在规则 4）
 - **原版**（第二十六轮 D S-8，E1：483DC0 10264 / 10294–10300，+151，缺省假；E2：AssetTypeWeaponTemplate.xsd 335；test16-8 A–C，E3）：范围伤害只有在 DamageNugget 的 RadiusAffectsBridges 为真时，才伤桥的各部件（BRIDGE / BRIDGE_SEGMENT / BRIDGE_ENDCAP / BRIDGE_GATEHOUSE，75A5D0 的掩码）。
 - **修改**：`~/p2tools/cd/s8_edit.py`。

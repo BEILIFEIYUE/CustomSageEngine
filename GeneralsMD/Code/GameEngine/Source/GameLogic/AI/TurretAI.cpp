@@ -285,6 +285,7 @@ void TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3MaxDeflection",				TurretAIData::parseRA3Deflection,			nullptr, 0 },
 		{ "RA3RecenterWhenOutOfTurnRange", INI::parseBool,									nullptr, offsetof( TurretAIData, m_ra3RecenterOutOfRange ) },
 		{ "RA3InvalidIdleScanStatus",	INI::parseAsciiStringVectorAppend,		nullptr, offsetof( TurretAIData, m_ra3InvalidIdleScanStatus ) },
+		{ "RA3BlindFireDistance",	INI::parseReal,										nullptr, offsetof( TurretAIData, m_ra3BlindFireDistance ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -660,6 +661,20 @@ static Bool ra3AimLatencyOn( Object *owner )
 	if ( old || !TheGlobalData->m_ra3Only || !ra3WeaponPermit( owner ) )
 		return FALSE;
 	// rules 4 only (as change 1's gate, Weapon::ra3PreFireRequestMatured): ra3WeaponPermit holds in rules 3 too (S3-2)
+	return OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE );
+}
+
+//----------------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, IDA round 26 D 26.6.1 (4), S-5: 833900 1333-1350, E1; BlindFireDistance = TurretAIData +80, 4AB6C0
+// 17480-17485, E1): AIM's update, before it turns: with BlindFireDistance set (only the Kirov's, 100: E2) and the aim point
+// within it of the owner (XY), the weapon's request (+96) is there this update, aimed or not (so its PreFire need not
+// wait the frame for a request new at alignment: Weapon::ra3PreFireRequestMatured). Not mapped: +36 = 0x7FFFFFFF.
+// STAND-IN: 833900's gate Bits_or128(owner) is not exported, taken as true (r27 ask). GGC_RA3_BLINDFIRE_OLD=1: not
+static Bool ra3BlindFireOn( Object *owner )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_OLD")[0] == '1';
+	if ( old || !TheGlobalData->m_ra3Only || !ra3WeaponPermit( owner ) )
+		return FALSE;
 	return OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE );
 }
 
@@ -1214,6 +1229,15 @@ StateReturnType TurretAIAimTurretState::update()
 	{
 		DEBUG_CRASH(("TurretAIAimTurretState::update - curWeapon is null."));
 		return STATE_FAILURE;
+	}
+
+	// OpenCNC (rules 4, r26 D S-5) BlindFireDistance: the request within it, before turning (ra3BlindFireOn)
+	if (turret->getRA3BlindFireDistance() > 0.0f && ra3BlindFireOn(obj))
+	{
+		const Coord3D *own = obj->getPosition();
+		const Real bdx = enemyPosition.x - own->x, bdy = enemyPosition.y - own->y, bd = turret->getRA3BlindFireDistance();
+		if (bdx * bdx + bdy * bdy <= bd * bd)
+			curWeapon->ra3NoteRequest();
 	}
 
 	Real turnSpeedModifier = 1.0f;// Just like how recentering turns you half speed, sweeping can change your turn speed
