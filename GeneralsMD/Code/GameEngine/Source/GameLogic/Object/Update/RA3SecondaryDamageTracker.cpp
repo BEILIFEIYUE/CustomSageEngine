@@ -140,6 +140,10 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		const RA3SecondaryDamageTrackerModuleData::Effect &e = d->m_effects[m_level];
 		if (pool && e.modifier.isNotEmpty())
 			pool->add(e.modifier);
+		// (round 26 D 26.6.5) the original's data has the full freeze level OnEnterDisable (BaseVehicle.xml 93-124); which
+		// disabled type the SecondaryDamageTracker sets is in code not exported (round 27); Red Alert 3 has no SUBDUED:
+		// DISABLED_SUBDUED is a stand-in (another type would move rules 3: the user's decision); UNDER_FROZEN does not
+		// become a disabled type itself. OnEnterCancelSpecialAbilities: not done
 		if (e.disable)
 			obj->setDisabled(DISABLED_SUBDUED);
 		if (e.armor)

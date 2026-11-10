@@ -6,9 +6,12 @@
 # Expectations: OURS: the queue and the four on their pads are airfield.txt's; the rest set loose until F10's first
 # native run (f10q1). No original numbers for these.
 # (F10 third, IDA round 25 B 5.3: set-up errors) shots count only measured units: ap measured at 1300. Its airfield
-# gone, the original's 54 enters 81EE40 -> 81ED60, which finds only its own airfield (none: -2, round 24 B): whether it
-# goes to another one has no IDA ground (Generals' JetOrHeliReturnForLandingState does): the 2300 lines "down at a2"
-# taken out (round 26: 81ED60); kept: alive, still in the air (the 54 -> 8 -> 54 loop).
+# gone, the original's 54 enters 81EE40 -> 81ED60. (Round 26 D 26.4.5, E1) 81ED60's third step searches the whole map for
+# the nearest airfield that will take it when its own is gone, and 81EE40 looks again each time 54 is entered. The 2300
+# lines "down at a2" (r25 B 5.3 took them out) still cannot come back with this set-up (land 11-10): ap stops shooting at
+# 1438 (the Twinblade out of its reach) with 68 of its cannon's 90 rounds, so 7F2540 / 7251E0 (every weapon empty, not
+# AUTO_RELOAD) never sends it to 54; it stays idle in the air from 1439 on (fsm log: 85 -> 0, nothing after), af alive
+# or not. The lines need a set-up that empties its cannon (a sturdier air target): DEFERRED.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15
 messages: on

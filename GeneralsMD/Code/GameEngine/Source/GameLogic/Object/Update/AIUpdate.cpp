@@ -809,8 +809,13 @@ void AIUpdateInterface::setPathFromWaypoint(const Waypoint *way, const Coord2D *
 /** OpenCNC (round 24 B, 2026-11-08): TRUE inside onObjectCreated's first initDefaultState. The creator (ThingFactory's
 	callers: the map, scripts, OCLs, factories) places the object only after newObject returns, so a stance root entered
 	there (Idle's 7F23C0 conditions: 16 / 93 take the owner's position as their point, 7F62C0 / 7F4540) would keep the
-	origin as the guard point; with it the root is entered at the object's first update, where it stands. A stand-in: the
-	original's creation and placing order is not known (round 25). GGC_RA3_STANCE_ROOT_CREATE_OLD=1: always FALSE */
+	origin as the guard point; with it the root is entered at the object's first update, where it stands. (Round 26 D 26.6.4
+	and C 26.5.1, E1) the original builds the root machine in the Object constructor (7C1C90 -> each module's main vtable
+	+24: the AI's 6D9220) and enters 0 there, before the registration (4EE040) and before it is placed; 0 -> 93 / 16 / 94 /
+	95 at the AI's first update (the next frame), the guard point being where it is then (7F62C0); entering our root at the
+	first update is the same for the stance roots (that frame, that point). 4EE150 is destroyObject and 787FB0 the AI's
+	onDestroy: nothing to do with the root; round 25 D's "placed, then registered" is void. GGC_RA3_STANCE_ROOT_CREATE_OLD=1:
+	always FALSE */
 static Bool s_ra3MachineCreating = FALSE;
 Bool AIUpdateInterface::ra3MachineCreating()
 {
@@ -3283,6 +3288,8 @@ void AIUpdateInterface::setLocomotorGoalNone()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (OpenCNC, round 26 D 26.4.2: Red Alert 3's 6EFC10 = not on an air surface, not HELD (disabled bit 3), its movement group
+/// not 8; ours does not look at HELD: noted, not changed, no scenario meets it)
 Bool AIUpdateInterface::isDoingGroundMovement() const
 {
 

@@ -199,7 +199,10 @@ public:
 	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
 	const Coord3D *m_at;		///< where the projectile is
 	/// (rules 4, round 24 D 24.10 (d)) fired at an object and not scattered (the original's request at an object, +28):
-	/// only then a bridge's part counts the stored target as a direct hit (RA3BridgeBuilderBehavior::splashSpares)
+	/// only then a bridge's part counts the stored target as a direct hit (RA3BridgeBuilderBehavior::splashSpares).
+	/// (Round 26 D 26.6.3) test16-8 A-C's 0: the mother rocket's FocusFireKindOfFlag is empty, so its rockets go to the
+	/// point with no victim (7A0C90), and their warheads' RadiusAffectsBridges is false, so the radius damage spares the
+	/// bridge's parts (483DC0 +151). DamageInfo: +28 DamageType, +32 DamageFXType, +52 DeathType; +12..+24 not named
 	Bool m_direct;
 private:
 	const RA3ProjectileEnd *m_outer;

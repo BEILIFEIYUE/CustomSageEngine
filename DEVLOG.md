@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十六轮 D 的注释项（S-2 / S-9 / S-10 / S-11 / N-4；S-12 的诊断）
+- **原版**（第二十六轮 D 26.4.2 / 26.4.5 / 26.6.3–26.6.5，E1）：AI vt+508 = 7A8B70，恒真，十张 AI 虚表都不覆盖；6EFC10 = 不在空中面、不 HELD（disabled 位 3）、移动方式组 ≠ 8；test16-8 A–C 的 0：母弹的 FocusFireKindOfFlag 为空，子火箭朝点、没有受害者（7A0C90），子弹头的 RadiusAffectsBridges 为假（483DC0 +151）；根机在 Object 构造（7C1C90 → 6D9220）里建好并进 0，0 → 93 / 16 / 94 / 95 在 AI 第一次更新；满冻一档 OnEnterDisable 置哪一类在没导出的代码里；航母容纳 = AlliedAntiStructureShip 的 SlaughterHordeContain。
+- **修改**：`~/p2tools/cc/ds_edit.py`，只改注释，代码不变。
+  - RA3FsmTable.cpp：86 到达的 vt+508、N-4 的航母。
+  - AIUpdate.cpp：`isDoingGroundMovement`（我们不看 HELD，记一笔不改）、站姿根的时刻（r25 D 的"先放后注册"作废）。
+  - WeaponEffect.h：`m_direct`（DamageInfo：+28 / +32 DamageFXType / +52）。
+  - RA3SecondaryDamageTracker.cpp：DISABLED_SUBDUED 是替身；OnEnterCancelSpecialAbilities 没做。
+- **S-12**：air_full 的两行"降到 a2"按 IDA 恢复后，10 个变体全不过。诊断（afd，临时日志已删）：
+  - ap 在 1438 停火（Twinblade 出了够得着的范围），机炮 90 发还剩 68。
+  - 7F2540 / 7251E0 要"每把武器都空、且不是 AUTO_RELOAD"，所以它从不进 54。从 1439 起停在空中（85 → 0，之后没有转移），af 在不在都一样；l4ccd 的 air_full_log 里战机也没有 54 / 8。
+  - 这不是我们 54 的问题，是场景从没打空机炮。两行仍不放回（"expect ap airborne"照旧），注释写明诊断；要一个能打空机炮的空中目标的新场景（DEFERRED）。
+- **核对**：和第二十五轮 D (a) 改动 2 同一轮完整周期 `l4du`（见改动 2 那一条）。这一条只改注释，air_full 的期望不变（f10d = `l4cc`）。
+
 ### 规则 4 · 第二十六轮 C (c)：碾压致死走碾压者的 CrushWeapon（c1'）、没有武器时按最大生命值（c1''）
 - **原版**（第二十六轮 C 26.5.7、八 (c)，E1：7A3AD0 / 7A34E0 LABEL_67、713950）：碾死不是将军的 HUGE 伤害。碾压者的 CrusherInfo 有 CrushWeapon 时，对直接受害者开一发临时武器；开火前先过武器的直接受害者过滤（713950：关系位，`RA3_SovietCrushWeapon` = ENEMIES + NEUTRALS），盟友被滤掉、不受伤。没有武器时受害者吃等于自己最大生命值的伤害。
 - **修改**：`~/p2tools/cc/cc_edit.py`（+ 诊断打印）。ThingTemplate：`RA3CrushWeapon`（`getRA3CrushWeapon()`）和种类 `RA3_KIND_SIMPLE_OBJECT_PROP`；SageObjectImport 把 CrusherInfo 的 CrushWeapon 写成 `RA3CrushWeapon`，SIMPLE_OBJECT_PROP 进 extras。LogicPhysics 加 `ra3CrushKill`（门：物理部分 PHYS_PUSH）和静态的 `ra3WeaponAffectsVictim`（713950 的关系位、SELF、DOESNT_AFFECT_SIMILAR、DOESNT_AFFECT_AIRBORNE；没映射的 PROJECTILES、SAME_HEIGHT_ONLY、IGNORE_WALL_RELATIONSHIP 和三种受害者种类例外是替身：一律不算）。有武器（碾压者活着、受害者不是 SIMPLE_OBJECT_PROP、也不是群体的立即碾压）就开火，否则按最大生命值。PhysicsUpdate 的两处碾死都改调它；它返回 FALSE（规则 3）时照旧 HUGE。开关：`GGC_RA3_CRUSH_WEAPON_OLD=1`（不用武器）、`GGC_RA3_CRUSH_MAXHEALTH_OLD=1`（没有武器时仍 HUGE）。`GGC_RA3_CRUSH_LOG=1` 打印每次碾压（只读）。

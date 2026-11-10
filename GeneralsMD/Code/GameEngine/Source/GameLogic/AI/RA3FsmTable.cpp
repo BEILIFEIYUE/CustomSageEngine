@@ -1481,7 +1481,8 @@ private:
 				return STATE_CONTINUE;
 		}
 		// (F10 third, r25 B D-4, E1: 6FBFD0) on the native aircraft path: not PARACHUTING, not 93 IS_LEAVING_FACTORY (AI
-		// vt+508 and the child's +124: not known, taken as yes) -> the locomotor's goal goes, whatever the way on (AI392)
+		// vt+508 = 7A8B70, always true, overridden by none of the ten AI vtables: round 26 D 26.4.2; the child's +124: not
+		// known, taken as yes) -> the locomotor's goal goes, whatever the way on (AI392)
 		if ( nativeAircraftMove( obj ) )
 		{
 			static const Int leaving = ra3Status( "IS_LEAVING_FACTORY" );
@@ -6839,7 +6840,9 @@ public:
 			Object *obj = getMachineOwner();
 			const Object *producer = obj->getProducerID() != INVALID_ID ? TheGameLogic->findObjectByID( obj->getProducerID() ) : nullptr;
 			// (6FDB00's "no contain module at all": our import gives the carrier none (its SlaughterHordeContain is not
-			// ours), so the producer there is enough, a stand-in)
+			// ours), so the producer there is enough, a stand-in. Round 26 D: the carrier is AlliedAntiStructureShip with a
+			// SlaughterHordeContain (CanAlwaysEnter = AlliedAttackDrone, 0 % of the cost back); the original's 820210
+			// succeeds on that frame; its three remaining slots: round 27)
 			if ( producer == nullptr || obj->isEffectivelyDead() )
 				return STATE_FAILURE;
 			TheGameLogic->destroyObject( obj );
