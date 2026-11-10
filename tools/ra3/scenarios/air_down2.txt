@@ -1,0 +1,38 @@
+# Rules 4, S-12 (IDA round 26 D 26.4.5, E1: 81EE40 -> 81ED60): an aircraft whose airfield is gone lands at another one.
+# An Apollo empties its cannon (90 rounds of 20) on a Kirov (6000: it outlasts them), so 7F2540 / 7251E0 (every weapon
+# empty, not AUTO_RELOAD: the cannon is RETURN_TO_BASE) sends it to 54; its own airfield af was destroyed while it was
+# out, and 81ED60's third step finds the nearest airfield on the whole map that will take it (a2), 81EE40 looking again
+# each time 54 is entered. These are air_full's two "down at a2" lines, which its set-up cannot reach (its Apollo stops
+# shooting at a Twinblade out of reach with 68 rounds left: air_full.txt's header).
+# Expectations: OURS, written from the IDA description above; no recording; the frames are this scenario's first run
+# (2026-11-10): the cannon empty at 740 (54), down on a2's pad by 840 (GGC_RA3_AIRCRAFT_OLD=1: Generals' return for
+# landing finds a2 too, down by 900: the lines pass in both).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: money 30000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn kv enemy SovietBomberAircraft near start 300 -400 facing 90
+0: everyone stance HOLD_FIRE
+2: af produce AlliedFighterAircraft
+5: kv stop
+every 60: report ap kv
+400: expect objects AlliedFighterAircraft = 1
+400: find ap AlliedFighterAircraft near af 0 0
+400: measure ap
+410: ap attack kv
+480: af kill
+490: expect af dead
+600: expect ap shots > 0
+# the cannon's 90 rounds spent (1800 of the Kirov's 6000), the Kirov alive
+800: expect kv alive
+800: expect kv health < 4400
+# down at a2 (its own airfield gone)
+1000: expect ap alive
+1000: expect ap height < 8
+1000: expect ap distance near a2 0 0 < 120
+1001: quit
