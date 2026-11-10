@@ -1,0 +1,58 @@
+# Synthetic (round 25 C b4 / b5, no recording): a long north-south wall (41 neutral power plants, solid, 2460 long) with
+# a way round only past its ends; a Hammer 600 west of its middle sent to the point 300 east of it, behind the wall. The
+# hierarchical search should hit its cap (500 cells: Red Alert 3's 11 blocks) with its closest (at the wall's west face)
+# 17 cells or more from the start and be cut (6AB980); its lists kept (6ABD90) and an extend asked for at once, which
+# resumes it (6AB380 / 6AB630): GGC_PATH_LOG=<the Hammer's ID> prints "[hier] ... cut, kept" and "resumed".
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start position's bay); without graphics.
+# Expectations (ours, 2026-11-10): it gets there
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn w1 neutral SovietPowerPlant near start 0 -1200 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -1140 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 -1080 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -1020 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 -960 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -900 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 -840 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -780 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 -720 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -660 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 -600 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -540 solid
+0: spawn w13 neutral SovietPowerPlant near start 0 -480 solid
+0: spawn w14 neutral SovietPowerPlant near start 0 -420 solid
+0: spawn w15 neutral SovietPowerPlant near start 0 -360 solid
+0: spawn w16 neutral SovietPowerPlant near start 0 -300 solid
+0: spawn w17 neutral SovietPowerPlant near start 0 -240 solid
+0: spawn w18 neutral SovietPowerPlant near start 0 -180 solid
+0: spawn w19 neutral SovietPowerPlant near start 0 -120 solid
+0: spawn w20 neutral SovietPowerPlant near start 0 -60 solid
+0: spawn w21 neutral SovietPowerPlant near start 0 0 solid
+0: spawn w22 neutral SovietPowerPlant near start 0 60 solid
+0: spawn w23 neutral SovietPowerPlant near start 0 120 solid
+0: spawn w24 neutral SovietPowerPlant near start 0 180 solid
+0: spawn w25 neutral SovietPowerPlant near start 0 240 solid
+0: spawn w26 neutral SovietPowerPlant near start 0 300 solid
+0: spawn w27 neutral SovietPowerPlant near start 0 360 solid
+0: spawn w28 neutral SovietPowerPlant near start 0 420 solid
+0: spawn w29 neutral SovietPowerPlant near start 0 480 solid
+0: spawn w30 neutral SovietPowerPlant near start 0 540 solid
+0: spawn w31 neutral SovietPowerPlant near start 0 600 solid
+0: spawn w32 neutral SovietPowerPlant near start 0 660 solid
+0: spawn w33 neutral SovietPowerPlant near start 0 720 solid
+0: spawn w34 neutral SovietPowerPlant near start 0 780 solid
+0: spawn w35 neutral SovietPowerPlant near start 0 840 solid
+0: spawn w36 neutral SovietPowerPlant near start 0 900 solid
+0: spawn w37 neutral SovietPowerPlant near start 0 960 solid
+0: spawn w38 neutral SovietPowerPlant near start 0 1020 solid
+0: spawn w39 neutral SovietPowerPlant near start 0 1080 solid
+0: spawn w40 neutral SovietPowerPlant near start 0 1140 solid
+0: spawn w41 neutral SovietPowerPlant near start 0 1200 solid
+0: spawn h me SovietAntiVehicleVehicleTech1 near start -600 0 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+15: h move near start 300 0
+every 60: report h
+2400: expect h distance near start 300 0 < 60
+2401: quit

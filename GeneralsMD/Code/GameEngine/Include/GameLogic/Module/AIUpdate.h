@@ -931,6 +931,7 @@ private:
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
 	Bool				m_ra3PathPartial;				///< OpenCNC (P0-5 path cap): ra3PathPartial
 	Bool				m_ra3Extending;					///< (P0-5 path cap) this request is an extend (doPathfind -> computePath)
+	Bool				m_ra3ExtendNow;					///< (round 25 C b4) a cut hierarchical search: extend at once (not saved)
 	Coord3D				m_ra3ExtendGoal;				///< (P0-5 path cap) the goal the partial path was asked for
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.

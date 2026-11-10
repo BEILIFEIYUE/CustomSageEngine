@@ -29,6 +29,8 @@
 #pragma once
 
 #include "Common/GameType.h"
+#include <map>	// (OpenCNC round 25 C b4: the resumed hierarchical searches)
+#include <vector>
 #include "Common/Snapshot.h"
 //#include "GameLogic/Locomotor.h"	// no, do not include this, unless you like long recompiles
 #include "GameLogic/LocomotorSet.h"
@@ -156,6 +158,11 @@ public:
 	void ra3SetWantPartial( Bool want ) { m_ra3WantPartial = want; }
 	/// (path cap) the last capped search's path is partial (cut by the cap, or to its best cell); reading clears it
 	Bool ra3TakePartial() { const Bool partial = m_ra3LastPartial; m_ra3LastPartial = false; return partial; }
+	/// (round 25 C b4) GGC_RA3_HIER_RESUME_OLD=1: a cut hierarchical search starts afresh next time
+	static Bool ra3HierResumeOld();
+	/// (round 25 C b4) the last hierarchical search for id was cut and saved: an extend is asked for at once (6D9200); read
+	/// once
+	Bool ra3TakeHierCut( ObjectID id ) { const Bool cut = m_ra3HierCutFor == id && id != INVALID_ID; if (cut) m_ra3HierCutFor = INVALID_ID; return cut; }
 	void forceMapRecalculation();	///< Force pathfind map recomputation. If region is given, only that area is recomputed
 
 	/** Returns an aircraft path to the goal.  */
@@ -466,6 +473,14 @@ private:
 	PathfindCell *m_ra3Best;				///< its best cell so far
 	Real m_ra3BestScore;					///< (no route) the best cell's score
 	Int m_ra3BestIndex;						///< (route) the best cell's place along the route
+	// OpenCNC (round 25 C b4, E1: 6ABD90 saves, 6AB380 / 6AB630 resume): a cut hierarchical search's lists, by the unit
+	// that asked (the original keeps them on the request: ours on the pathfinder by the unit's ID); not saved
+	struct RA3HierResumeCell { Int x, y, px, py; PathfindLayerEnum layer, playerLayer; Bool hasParent; UnsignedInt cost, total; };
+	struct RA3HierResume { Int goalX, goalY; PathfindLayerEnum goalLayer; std::vector<RA3HierResumeCell> open, closed;
+		Int closestX, closestY; PathfindLayerEnum closestLayer; };
+	std::map<ObjectID, RA3HierResume> m_ra3HierResume;
+	ObjectID m_ra3HierObj;					///< the unit the running hierarchical search is for (findPath / findClosestPath)
+	ObjectID m_ra3HierCutFor;				///< ra3TakeHierCut
 	Bool m_ra3HierCount24;					///< (aiwalls step 3) the running hierarchical search counts as 6A6770 (see the .cpp)
 	Path *m_ra3HierPath;					///< findPath's hierarchical route, kept for internalFindPath's best cell
 	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
@@ -476,10 +491,18 @@ private:
 	void ra3NoteBest( const Object *obj, PathfindCell *cell, const PathfindCell *goalCell, Int radius, Bool centerInCell,
 		Bool isCrusher, LocomotorSurfaceTypeMask surfaces );
 	Int ra3RouteIndex( const Coord3D &pos, Real &nodeZ );
-	/// (aiwalls step 1, round 24 C 24.4.2: 691730) pos's progress along m_ra3HierPath (segment x 64 + share x 64), projected
-	/// on the segments k-2 .. k+1 of from's segment k (from < 0: all, 68C0C0); dist: its distance off that segment; nodeZ:
-	/// the segment's start height; -1 without a route
+	/// (aiwalls step 1, round 24 C 24.4.2: 691730) pos's progress along m_ra3HierPath (segment x 64 + share x 64, + 128 with
+	/// round 25 C b3), projected on a window round from's segment k (round 25 C b1: k-1 .. k+2 from the far end back; before:
+	/// k-2 .. k+1) (from < 0: all); dist: its distance off that segment; nodeZ: the segment's start height; -1 without a route
 	Int ra3RouteProgress( Int from, const Coord3D &pos, Real &dist, Real &nodeZ );
+	/// (round 25 C b3, E1: 68C0C0) the start's progress: the window round the segment that ends at the route node nearest the
+	/// start (within 20 in height); GGC_RA3_START_PROGRESS_OLD=1: the whole route (ra3RouteProgress(-1))
+	Int ra3StartProgress( const Coord3D &from, Real &dist, Real &nodeZ );
+	/// (round 25 C b1 / b3) GGC_RA3_ROUTE_WINDOW_OLD=1 / GGC_RA3_START_PROGRESS_OLD=1
+	static Bool ra3RouteWindowOld();
+	static Bool ra3StartProgressOld();
+	/// the segment a progress is on (b3's scale: less 2)
+	static Int ra3ProgressSegment( Int p ) { return p / 64 - (ra3StartProgressOld() ? 0 : 2); }
 	/// (aiwalls) GGC_RA3_HIER24_OLD=1: the route rules before round 24 (ra3RouteIndex)
 	static Bool ra3Hier24Old();
 	/// (aiwalls step 1) a new cell's progress from its parent's (a cell changing layers keeps the parent's)

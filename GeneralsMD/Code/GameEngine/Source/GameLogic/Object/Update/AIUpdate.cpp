@@ -317,6 +317,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_executingWaypointQueue = FALSE;
 	m_retryPath = FALSE;
 	m_ra3PathPartial = FALSE;	// OpenCNC (P0-5 path cap)
+	m_ra3ExtendNow = FALSE;	// (round 25 C b4)
 	m_ra3Extending = FALSE;
 	m_ra3ExtendGoal.set(0.0f, 0.0f, 0.0f);
 	m_isInUpdate = FALSE;
@@ -587,8 +588,11 @@ void AIUpdateInterface::ra3MaybeExtendPath()
 		return;
 	const Bool extendOld = (GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD")[0] == '1')
 		|| (GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD")[0] == '1');
-	if (getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
+	// (round 25 C b4, E1: 6D9200 -> ring 1) after a cut hierarchical search the extend is asked for at once, not near the
+	// partial path's end (its search resumes: Pathfinder::m_ra3HierResume)
+	if (!m_ra3ExtendNow && getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
 		return;
+	m_ra3ExtendNow = FALSE;
 	m_requestedDestination = m_ra3ExtendGoal;
 	m_waitingForPath = TRUE;
 	m_ra3Extending = TRUE;
@@ -2267,6 +2271,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	Path *theNewPath = nullptr;
 	TheAI->pathfinder()->setIgnoreObstacleID( getIgnoredObstacleID() );
 	Bool ra3Partial = FALSE;	// OpenCNC (P0-5 path cap): the new path is partial
+	Bool ra3HierCut = FALSE;	// (round 25 C b4) its hierarchical search was cut (Pathfinder::ra3TakeHierCut)
 
 	Coord3D originalDestination = *destination;
 	// sanity check - if destination cell is invalid, don't bother pathing
@@ -2400,6 +2405,8 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 				TheAI->pathfinder()->ra3SetWantPartial( FALSE );
 				const Bool ra3FindPartial = TheAI->pathfinder()->ra3TakePartial();
 				ra3Partial = theNewPath != nullptr && ra3FindPartial;
+				// (round 25 C b4) its hierarchical search was cut and kept: the extend at once
+				ra3HierCut = TheAI->pathfinder()->ra3TakeHierCut( getObject()->getID() );
 			}
 		}
 	}
@@ -2456,6 +2463,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 				ra3Partial = FALSE;
 		}
 		m_ra3PathPartial = ra3Partial;
+		m_ra3ExtendNow = ra3Partial && ra3HierCut;	// (round 25 C b4)
 		if (ra3Partial)
 		{
 			m_ra3ExtendGoal = originalDestination;

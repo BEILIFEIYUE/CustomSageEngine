@@ -208,6 +208,9 @@ void Pathfinder::reset()
 	m_ra3WantPartial = false;
 	m_ra3TrackBest = false;
 	m_ra3LastPartial = false;
+	m_ra3HierResume.clear();	// (round 25 C b4)
+	m_ra3HierObj = INVALID_ID;
+	m_ra3HierCutFor = INVALID_ID;
 	m_ra3StartCell = nullptr;
 	m_ra3Best = nullptr;
 	m_ra3BestScore = FLT_MAX;
@@ -2939,7 +2942,7 @@ void Pathfinder::ra3NoteBest( const Object *obj, PathfindCell *cell, const Pathf
 			if (index < 0)
 				return;
 			Real d2 = 0.0f, z2 = nodeZ;
-			const Int seg = index / 64;
+			const Int seg = ra3ProgressSegment(index);	// (round 25 C b3: the +128 scale)
 			Int k = 0;
 			for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext(), ++k)
 			{
@@ -2990,18 +2993,75 @@ Bool Pathfinder::ra3Hier24Old()
 	return old;
 }
 
-/// (aiwalls step 1, round 24 C 24.4.2, E1: 691730) see the header
+Bool Pathfinder::ra3HierResumeOld()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_HIER_RESUME_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER_RESUME_OLD")[0] == '1';
+}
+
+Bool Pathfinder::ra3RouteWindowOld()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_ROUTE_WINDOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_ROUTE_WINDOW_OLD")[0] == '1';
+}
+
+Bool Pathfinder::ra3StartProgressOld()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_START_PROGRESS_OLD") && GGC_LOGIC_ENV("GGC_RA3_START_PROGRESS_OLD")[0] == '1';
+}
+
+/// (aiwalls step 1, round 24 C 24.4.2, E1: 691730) see the header. (Round 25 C b1, E1: 691730) the window is the segments
+/// k-1 .. k+2 (in the route), looked at from k+2 back, a nearer one taking over only when strictly nearer (a tie keeps the
+/// one further along); the route's last node is no segment. (Round 25 C b3) the progress is on the original's scale: +128,
+/// so that the segment before the first (68C0C0's start) is not negative; k = from / 64 - 2
 Int Pathfinder::ra3RouteProgress( Int from, const Coord3D &pos, Real &dist, Real &nodeZ )
 {
 	dist = 1.0e9f;
 	if (m_ra3HierPath == nullptr || m_ra3HierPath->getFirstNode() == nullptr)
 		return -1;
-	const Int k = from >= 0 ? from / 64 : -1;
+	const Bool b3 = !ra3StartProgressOld();
+	const Int scale = b3 ? 128 : 0;
+	Int numNodes = 0;
+	for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext())
+		++numNodes;
+	if (!ra3RouteWindowOld() && numNodes >= 2)
+	{
+		Int lo = 0, hi = numNodes - 2;
+		if (from >= 0)
+		{
+			const Int k = b3 ? from / 64 - 2 : from / 64;
+			lo = k - 1 < 0 ? 0 : (k - 1 > numNodes - 2 ? numNodes - 2 : k - 1);
+			hi = k + 2 < 0 ? 0 : (k + 2 > numNodes - 2 ? numNodes - 2 : k + 2);
+		}
+		std::vector<PathNode *> nodes;
+		nodes.reserve( (size_t)numNodes );
+		for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext())
+			nodes.push_back( node );
+		Int best = -1;
+		for (Int seg = hi; seg >= lo; --seg)
+		{
+			const Coord3D *a = nodes[seg]->getPosition(), *b = nodes[seg + 1]->getPosition();
+			const Real abx = b->x - a->x, aby = b->y - a->y;
+			const Real apx = pos.x - a->x, apy = pos.y - a->y;
+			const Real len2 = abx * abx + aby * aby;
+			Real t = len2 > 0.0f ? (apx * abx + apy * aby) / len2 : 0.0f;
+			t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+			const Real ox = apx - t * abx, oy = apy - t * aby;
+			const Real d = sqrtf(ox * ox + oy * oy);
+			if (d < dist)
+			{
+				dist = d;
+				nodeZ = a->z;
+				best = seg * 64 + (Int)(t * 64.0f) + scale;
+			}
+		}
+		return best;
+	}
+	// (GGC_RA3_ROUTE_WINDOW_OLD=1, or a route of one node) as before
+	const Int k = from >= 0 ? (b3 ? from / 64 - 2 : from / 64) : -1;
 	Int best = -1;
 	Int index = 0;
 	for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext(), ++index)
 	{
-		if (k >= 0 && (index < k - 2 || index > k + 1))
+		if (from >= 0 && (index < k - 2 || index > k + 1))
 			continue;
 		const Coord3D *a = node->getPosition();
 		const Coord3D *b = node->getNext() != nullptr ? node->getNext()->getPosition() : a;
@@ -3019,10 +3079,43 @@ Int Pathfinder::ra3RouteProgress( Int from, const Coord3D &pos, Real &dist, Real
 		{
 			dist = d;
 			nodeZ = a->z;
-			best = index * 64 + (Int)(t * 64.0f);
+			best = index * 64 + (Int)(t * 64.0f) + scale;
 		}
 	}
 	return best;
+}
+
+/// (round 25 C b3, E1: 68C0C0) see the header: the route's nodes from the last back, the nearest (squared distance in the
+/// plane, strictly nearer; the original's integer cells of its own: a stand-in) of those within 20 of the start in height;
+/// none: the last; the window round the segment that ends at it ((n + 1) x 64 on the +128 scale: the original's (N - j) <<
+/// 6), and the start projected in it
+Int Pathfinder::ra3StartProgress( const Coord3D &from, Real &dist, Real &nodeZ )
+{
+	if (ra3StartProgressOld() || m_ra3HierPath == nullptr || m_ra3HierPath->getFirstNode() == nullptr)
+		return ra3RouteProgress( -1, from, dist, nodeZ );
+	std::vector<PathNode *> nodes;
+	for (PathNode *node = m_ra3HierPath->getFirstNode(); node != nullptr; node = node->getNext())
+		nodes.push_back( node );
+	const Int numNodes = (Int)nodes.size();
+	if (numNodes < 2)
+		return ra3RouteProgress( -1, from, dist, nodeZ );
+	Real best = 1.0e30f;
+	Int nearest = -1;
+	for (Int n = numNodes - 1; n >= 0; --n)
+	{
+		const Coord3D *p = nodes[n]->getPosition();
+		if (fabs( p->z - from.z ) > 20.0f)
+			continue;
+		const Real d2 = (p->x - from.x) * (p->x - from.x) + (p->y - from.y) * (p->y - from.y);
+		if (d2 < best)
+		{
+			best = d2;
+			nearest = n;
+		}
+	}
+	if (nearest < 0)
+		nearest = numNodes - 1;
+	return ra3RouteProgress( (nearest + 1) * 64, from, dist, nodeZ );
 }
 
 Int Pathfinder::ra3CorridorCost( PathfindCell *parent, Int x, Int y, PathfindLayerEnum layer, Bool centerInCell )
@@ -3689,7 +3782,9 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 	}
 
 	m_zoneManager.clearPassableFlags();
+	m_ra3HierObj = obj != nullptr ? obj->getID() : INVALID_ID;	// (round 25 C b4: whose search may resume)
 	Path *hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
+	m_ra3HierObj = INVALID_ID;
 	if (hPat) {
 		// OpenCNC (P0-5 path cap, rules 4): computePath's search keeps the route for its best cell (6AEA20)
 		if (m_ra3WantPartial && ra3PathCapOn())
@@ -3872,11 +3967,11 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 	Int cellCount = 0;
 	// OpenCNC (P0-5 path cap): Red Alert 3's NORMAL search (C18BB0)
 	ra3BeginSearch(1.0f, parentCell, m_ra3WantPartial);
-	// (aiwalls step 1, round 24 C 24.4.2: the start's progress on the whole route, 68C0C0, E0)
+	// (aiwalls step 1, round 24 C 24.4.2: the start's progress; round 25 C b3, E1: 68C0C0's: ra3StartProgress)
 	if (m_ra3HierPath != nullptr && !ra3Hier24Old())
 	{
 		Real dist = 0.0f, nodeZ = 0.0f;
-		parentCell->setRA3Progress(ra3RouteProgress(-1, *from, dist, nodeZ));
+		parentCell->setRA3Progress(ra3StartProgress(*from, dist, nodeZ));
 	}
 
 	//
@@ -5034,6 +5129,93 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 		&& !( GGC_LOGIC_ENV("GGC_RA3_HIER34_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER34_OLD")[0] == '1' );
 	m_ra3HierCount24 = ra3Hier34;
 	const Int ra3HierCellCap = ra3Hier34 ? RA3_HIER_CELL_CAP24 : RA3_HIER_CELL_CAP;
+	// OpenCNC (round 25 C b4, E1: 6AB380 / 6AB630; GGC_RA3_HIER_RESUME_OLD=1: afresh) the unit's search cut last time toward
+	// the same goal goes on: its open list put back in its order (sorted in: ours is no heap here, a stand-in for the
+	// original's push_back + make_heap 692C00), its closed list in its order (each to the head: the original's order the
+	// other way round), the closest so far kept and measured again to this goal; the count from 0 (69B450); the new start
+	// only when in neither list (else its restored values); the cut's 17 cells measured from the new start. Another goal,
+	// a start off the ground, or a cell it cannot have: afresh
+	const Bool ra3Resume = ra3Hier34 && !ra3HierResumeOld() && m_ra3HierObj != INVALID_ID;
+	if (!ra3Resume && m_ra3HierObj != INVALID_ID)
+		m_ra3HierResume.erase(m_ra3HierObj);
+	if (ra3Resume)
+	{
+		std::map<ObjectID, RA3HierResume>::iterator it = m_ra3HierResume.find(m_ra3HierObj);
+		if (it != m_ra3HierResume.end())
+		{
+			const RA3HierResume r = it->second;
+			m_ra3HierResume.erase(it);
+			Bool ok = r.goalX == goalCell->getXIndex() && r.goalY == goalCell->getYIndex() && r.goalLayer == goalCell->getLayer()
+				&& parentCell->getLayer() == LAYER_GROUND;
+			std::vector<PathfindCell *> cells;
+			for (Int pass = 0; pass < 2 && ok; ++pass)
+			{
+				const std::vector<RA3HierResumeCell> &list = pass == 0 ? r.open : r.closed;
+				for (size_t k = 0; k < list.size() && ok; ++k)
+				{
+					PathfindCell *c = getCell(list[k].layer, list[k].x, list[k].y);
+					ICoord2D xy;
+					xy.x = list[k].x;
+					xy.y = list[k].y;
+					if (c == nullptr || (c != parentCell && c != goalCell && c->hasInfo() && (c->getOpen() || c->getClosed())))
+						ok = FALSE;
+					else if (!c->allocateInfo(xy))
+						ok = FALSE;
+					else
+						cells.push_back(c);
+				}
+			}
+			if (ok)
+			{
+				Bool startRestored = FALSE;
+				for (size_t k = 0; k < cells.size(); ++k)
+					if (cells[k] == parentCell)
+						startRestored = TRUE;
+				if (startRestored && parentCell->getOpen())
+					parentCell->removeFromOpenList(m_openList);
+				size_t n = 0;
+				for (Int pass = 0; pass < 2; ++pass)
+				{
+					const std::vector<RA3HierResumeCell> &list = pass == 0 ? r.open : r.closed;
+					for (size_t k = 0; k < list.size(); ++k, ++n)
+					{
+						PathfindCell *c = cells[n];
+						c->setCostSoFar(list[k].cost);
+						c->setTotalCost(list[k].total);
+						PathfindCell *p = list[k].hasParent ? getCell(list[k].playerLayer, list[k].px, list[k].py) : nullptr;
+						if (p != nullptr && p->hasInfo())
+							c->setParentCellHierarchical(p);
+						else
+							c->clearParentCell();
+					}
+				}
+				n = 0;
+				for (size_t k = 0; k < r.open.size(); ++k, ++n)
+					cells[n]->putOnSortedOpenList(m_openList);
+				for (size_t k = 0; k < r.closed.size(); ++k, ++n)
+					cells[n]->putOnClosedList(m_closedList);
+				closestCell = getCell(r.closestLayer, r.closestX, r.closestY);
+				if (closestCell != nullptr && closestCell->hasInfo())
+				{
+					const Real cdx = IABS(goalCell->getXIndex() - closestCell->getXIndex());
+					const Real cdy = IABS(goalCell->getYIndex() - closestCell->getYIndex());
+					closestDistSqr = cdx * cdx + cdy * cdy;
+				}
+				else
+					closestCell = nullptr;
+				if (getenv("GGC_PATH_LOG") != nullptr)
+					fprintf(stderr, "[hier] f%u %u: resumed (open %d, closed %d)\n", TheGameLogic->getFrame(), (unsigned)m_ra3HierObj,
+						(int)r.open.size(), (int)r.closed.size());
+			}
+			else
+			{
+				// (a cell it could not have back: the ones it took are given back; afresh)
+				for (size_t k = 0; k < cells.size(); ++k)
+					if (cells[k] != parentCell && cells[k] != goalCell && !cells[k]->getOpen() && !cells[k]->getClosed())
+						cells[k]->releaseInfo();
+			}
+		}
+	}
 
 	//
 	// Continue search until "open" list is empty, or
@@ -5386,9 +5568,54 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 		}
 	}
 
+	// OpenCNC (round 25 C b4, E1: 6ABD90) cut: its lists and closest kept for the unit's next search toward this goal, and
+	// an extend asked for at once (6D9200: ra3TakeHierCut); not cut: nothing kept (the original keeps them but resumes only
+	// a cut one: req+169; its other two bits, +181 / +183, not known: E0)
+	if (ra3Resume)
+	{
+		if (ra3HierCut && closestCell != nullptr)
+		{
+			RA3HierResume r;
+			r.goalX = goalCell->getXIndex();
+			r.goalY = goalCell->getYIndex();
+			r.goalLayer = goalCell->getLayer();
+			r.closestX = closestCell->getXIndex();
+			r.closestY = closestCell->getYIndex();
+			r.closestLayer = closestCell->getLayer();
+			for (Int pass = 0; pass < 2; ++pass)
+			{
+				std::vector<RA3HierResumeCell> &list = pass == 0 ? r.open : r.closed;
+				for (PathfindCell *c = (pass == 0 ? m_openList : m_closedList).getHead(); c != nullptr; c = c->getNextOpen())
+				{
+					RA3HierResumeCell e;
+					e.x = c->getXIndex();
+					e.y = c->getYIndex();
+					e.layer = c->getLayer();
+					PathfindCell *p = c->getParentCell();
+					e.hasParent = p != nullptr;
+					e.px = p != nullptr ? p->getXIndex() : 0;
+					e.py = p != nullptr ? p->getYIndex() : 0;
+					e.playerLayer = p != nullptr ? p->getLayer() : LAYER_GROUND;
+					e.cost = c->getCostSoFar();
+					e.total = c->getTotalCost();
+					list.push_back(e);
+				}
+			}
+			m_ra3HierResume[m_ra3HierObj] = r;
+			m_ra3HierCutFor = m_ra3HierObj;
+			if (getenv("GGC_PATH_LOG") != nullptr)
+				fprintf(stderr, "[hier] f%u %u: cut, kept (open %d, closed %d)\n", TheGameLogic->getFrame(), (unsigned)m_ra3HierObj,
+					(int)r.open.size(), (int)r.closed.size());
+		}
+		else
+			m_ra3HierResume.erase(m_ra3HierObj);
+	}
+
 	if ((closestOK || ra3HierCut) && closestCell) {	// (OpenCNC P0-5 path cap: or cut)
 		m_isTunneling = false;
-		// construct and return path
+		// construct and return path (round 25 C b4 3, round 26 C 26.5.5 (3): a resumed search's chain still runs back to the
+		// old start; 6A5550 (gl26.c 5206) walks the parents to the end and cuts nothing, so the prefix stays; the grid search's
+		// start progress (b3) takes the route point nearest the unit, so it does not go back)
 		Path *path =  buildHierarchicalPath( from, closestCell );
 
 #if RETAIL_COMPATIBLE_PATHFINDING
@@ -6108,7 +6335,9 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 		m_zoneManager.setAllPassable(); // can't optimize.
 	}	else {
 		m_zoneManager.clearPassableFlags();
+		m_ra3HierObj = obj != nullptr ? obj->getID() : INVALID_ID;	// (round 25 C b4: whose search may resume)
 		Path *hPat = findClosestHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
+		m_ra3HierObj = INVALID_ID;
 		if (hPat) {
 			// OpenCNC (P0-5 path cap, p05f gap i): the route kept for the best cell at the cap (6AEA20)
 			if (m_ra3HierPath == nullptr && ra3ClosestByRoute())
@@ -6173,10 +6402,10 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 	//
 	Bool foundGoal = false;
 	ra3BeginSearch(1.0f, parentCell, ra3ClosestRoute.route != nullptr);	// OpenCNC (P0-5 path cap): a NORMAL-like search
-	if (m_ra3HierPath != nullptr && !ra3Hier24Old())	// (aiwalls step 1: the start's progress on the whole route)
+	if (m_ra3HierPath != nullptr && !ra3Hier24Old())	// (aiwalls step 1: the start's progress; round 25 C b3: 68C0C0's)
 	{
 		Real dist = 0.0f, nodeZ = 0.0f;
-		parentCell->setRA3Progress(ra3RouteProgress(-1, *from, dist, nodeZ));
+		parentCell->setRA3Progress(ra3StartProgress(*from, dist, nodeZ));
 	}
 	while( !m_openList.empty() )
 	{
