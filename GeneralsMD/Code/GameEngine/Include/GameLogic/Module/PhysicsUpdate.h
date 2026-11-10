@@ -278,6 +278,9 @@ protected:
 		either before or after the locomotive force, making for huge stuttery messes. (srj)
 	*/
 	virtual SleepyUpdatePhase getUpdatePhase() const override { return PHASE_PHYSICS; }
+	/// OpenCNC (rules 4, IDA round 25 C (a)): Red Alert 3's update phase (UpdateModule::getRA3UpdatePhase): 2 as the
+	/// original's; a projectile's 1 (PhysicsUpdate.cpp)
+	virtual Int getRA3UpdatePhase() const override;
 
 	Real getAerodynamicFriction() const;
 	Real getForwardFriction() const;

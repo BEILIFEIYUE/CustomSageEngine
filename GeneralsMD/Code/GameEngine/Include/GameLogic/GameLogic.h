@@ -273,6 +273,11 @@ private:
 	void pauseGameInput(Bool paused);
 
 	void pushSleepyUpdate(UpdateModulePtr u);
+	/// OpenCNC (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out, a frame's run
+	void ra3AppendUpdate(UpdateModulePtr u, Int a);
+	void ra3RemoveUpdate(UpdateModulePtr u);
+	void ra3UpdatePhases(UnsignedInt now);
+	void ra3ClearUpdateArrays();
 	UpdateModulePtr peekSleepyUpdate() const;
 	void popSleepyUpdate();
 	void eraseSleepyUpdate(Int i);
@@ -410,6 +415,11 @@ private:
 	// (for an excellent discussion of priority queues, please see:
 	// http://dogma.net/markn/articles/pq_stl/priority.htm)
 	std::vector<UpdateModulePtr> m_sleepyUpdates;
+	// OpenCNC (rules 4, IDA round 25 C (a), E1: 4F81F0 / 4EDEC0 / 4EE040): Red Alert 3's update order, four phase arrays
+	// run in turn and a forever list, instead of the heap (GameLogic.cpp, ra3UpdatePhases). Fixed for a game at its start
+	Bool m_ra3UpdateOrder = FALSE;
+	std::vector<UpdateModulePtr> m_ra3Phase[4];
+	std::vector<UpdateModulePtr> m_ra3Forever;
 
 #ifdef ALLOW_NONSLEEPY_UPDATES
 	// this is a plain old list, not a pq.

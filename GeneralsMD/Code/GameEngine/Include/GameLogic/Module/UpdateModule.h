@@ -140,6 +140,7 @@ private:
 	// actually, it's not a real frame at all, it has phase info in the lower bits...
 	UnsignedInt m_nextCallFrameAndPhase;
 	Int m_indexInLogic;
+	Char m_ra3Array;	///< OpenCNC (rules 4, round 25 C (a)): GameLogic's phase array 0-3, -1 the forever list, -2 none
 
 protected:
 
@@ -220,11 +221,18 @@ public:
 		return getObject();
 	}
 
+	/// OpenCNC (rules 4, IDA round 25 C (a), E1: 25.5.1's vt+4 per update record): Red Alert 3's update phase, the array
+	/// GameLogic runs it in (0: the AI's, 1: the horde contain's, 2: the rest; 3: none of the original's records)
+	virtual Int getRA3UpdatePhase() const { return 2; }
+	UPDATEMODULE_FRIEND_DECLARATOR Int friend_getRA3Array() const { return m_ra3Array; }
+	UPDATEMODULE_FRIEND_DECLARATOR void friend_setRA3Array(Int a) { m_ra3Array = (Char)a; }
+
 };
 inline UpdateModule::UpdateModule( Thing *thing, const ModuleData* moduleData ) :
 	BehaviorModule( thing, moduleData ),
 	m_indexInLogic(-1),
-	m_nextCallFrameAndPhase(0)
+	m_nextCallFrameAndPhase(0),
+	m_ra3Array(-2)
 {
 	// nothing
 }

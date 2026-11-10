@@ -727,6 +727,8 @@ protected:
 		either before or after the locomotive force, making for huge stuttery messes. (srj)
 	*/
 	virtual SleepyUpdatePhase getUpdatePhase() const override { return PHASE_INITIAL; }
+	/// OpenCNC (rules 4, round 25 C (a), E1: C4852C / C4E124 phase 0) the AI and all its kinds run in phase 0
+	virtual Int getRA3UpdatePhase() const override { return 0; }
 
 	void setGoalPositionClipped(const Coord3D* in, CommandSourceType cmdSource);
 

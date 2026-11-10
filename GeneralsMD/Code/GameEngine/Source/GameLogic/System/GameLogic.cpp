@@ -517,6 +517,7 @@ void GameLogic::reset()
 		(*it)->friend_setIndexInLogic(-1);
 	}
 	m_sleepyUpdates.clear();
+	ra3ClearUpdateArrays();	// OpenCNC (rules 4, round 25 C (a))
 	m_curUpdateModule = nullptr;
 
 	m_isScoringEnabled = TRUE;
@@ -1480,6 +1481,14 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	// OpenCNC (T4): the rules this game plays by: features of later rules versions are on only from their version
 	// (net0: a network game's replay refuses the rules' test switches as the game did: LogicSwitch::isNetworkGame)
 	OpenCNCRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion() : RULES_RETAIL, LogicSwitch::isNetworkGame());
+	// OpenCNC (rules 4, IDA round 25 C (a)): Red Alert 3's update order (the phase arrays) for this game, with Red Alert 3's
+	// rule set and the full rules 4 (the new physics and the state machines: physics alone made t12_head worse); fixed now, before any object is registered. GGC_RA3_UPDATE_ORDER_OLD=1: the heap
+	{
+		const Bool orderOld = GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD")[0] == '1';
+		ra3ClearUpdateArrays();
+		m_ra3UpdateOrder = !orderOld && TheGlobalData->m_ra3Only && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS)
+			&& OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE) && m_sleepyUpdates.empty();
+	}
 
   // On a NEW game, we need to copy the superweapon restrictions from the game info to here
   // (because TheGameInfo is not always saved and doesn't carry over to replays). On a save
@@ -2894,7 +2903,22 @@ void GameLogic::processDestroyList()
 		// the whole heap found, without going through every update of the world for each object destroyed (battle5k:
 		// 4 ms a frame). GGC_DESTROY_SCAN_OLD=1: the scan, as before
 		const Bool scanOld = GGC_LOGIC_ENV("GGC_DESTROY_SCAN_OLD") && GGC_LOGIC_ENV("GGC_DESTROY_SCAN_OLD")[0] == '1';
-		if (scanOld)
+		if (m_ra3UpdateOrder)
+		{
+			// OpenCNC (rules 4, round 25 C (a); round 26 C 26.5.1 (4), E1: 4E2F60, gl26.c 3166-3204): out of its array (a phase's or the forever
+			// list), each swapped with the last, in the order of the object's module table, each at its place then (not the
+			// heap's higher places first)
+			for (BehaviorModule** b = currentObject->getBehaviorModules(); *b && numSUO < MAX_SUO; ++b)
+			{
+				UpdateModulePtr u = (UpdateModulePtr)((*b)->getUpdate());
+				if (u && u->friend_getIndexInLogic() >= 0 && u->friend_getObject() == currentObject)
+					sleepyUpdatesForThisObject[numSUO++] = u;
+			}
+			for (Int k = 0; k < numSUO; ++k)
+				ra3RemoveUpdate(sleepyUpdatesForThisObject[k]);
+			numSUO = 0;
+		}
+		else if (scanOld)
 		{
 			for (std::vector<UpdateModulePtr>::iterator it2 = m_sleepyUpdates.begin(); it2 != m_sleepyUpdates.end(); ++it2)
 			{
@@ -3375,6 +3399,146 @@ void GameLogic::remakeSleepyUpdate()
 	validateSleepyUpdate();
 }
 
+
+// OpenCNC (diagnosis, round 25 C (a); prints only): GGC_RA3_UPDATE_ORDER_LOG=<first frame>,<last frame> with
+// GGC_RA3_UPDATE_ORDER_IDS=<id>,<id>... (or <first>-<last>): each update of those objects run in those frames, in its order ("[uorder]")
+static Bool ra3OrderLogged( const Object *obj, UnsignedInt frame )
+{
+	static Int s_f0 = -1, s_f1 = -1;
+	static UnsignedInt s_ids[8];
+	static Int s_n = -1;
+	if (s_n < 0)
+	{
+		s_n = 0;
+		const char *f = getenv("GGC_RA3_UPDATE_ORDER_LOG");
+		if (f != nullptr)
+			sscanf(f, "%d,%d", &s_f0, &s_f1);
+		const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
+		for (const char *p = ids; p != nullptr && *p != 0 && s_n < 8; )
+		{
+			s_ids[s_n++] = (UnsignedInt)atoi(p);
+			p = strchr(p, ',');
+			if (p != nullptr)
+				++p;
+		}
+	}
+	if (s_f0 < 0 || (Int)frame < s_f0 || (Int)frame > s_f1 || obj == nullptr)
+		return false;
+	const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
+	if (ids != nullptr && strchr(ids, '-') != nullptr)	// a range <first id>-<last id>
+		return (UnsignedInt)obj->getID() >= s_ids[0] && (UnsignedInt)obj->getID() <= (UnsignedInt)atoi(strchr(ids, '-') + 1);
+	for (Int k = 0; k < s_n; ++k)
+		if (s_ids[k] == (UnsignedInt)obj->getID())
+			return true;
+	return false;
+}
+
+// ------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, IDA round 25 C (a), E1): Red Alert 3's update order. Its updates are kept in four phase arrays (the
+/// AI 0, the horde contain 1, the rest 2; 3 empty) and a forever list, appended in the order they come (registration in
+/// the object's module order: 4EE040; a forever one woken: to the end of its phase's array: 4EDEC0); never reordered, an
+/// update's place is where it was put (the heap's place followed its wake frame and the heap's shape). A frame runs the
+/// arrays in turn, each from its start, its size read again each step (one appended in this phase runs in it); one due
+/// and not disabled beyond its mask runs (an object DESTROYED does not: forever, 4F87C9); then the array's forever ones
+/// go to the forever list from its end back (each swapped with the last: 4F8850). A wake between phases is next frame's.
+/// Not mapped: phase 0's split in two (25.5.3); the pathfinding before phase 0 (ours after all); the masks (ours as
+/// before). Saved games: the arrays are rebuilt in the objects' order as they load (a deviation: the original's order is
+/// not saved by us yet)
+void GameLogic::ra3AppendUpdate(UpdateModulePtr u, Int a)
+{
+	std::vector<UpdateModulePtr> &arr = a < 0 ? m_ra3Forever : m_ra3Phase[a];
+	u->friend_setRA3Array(a < 0 ? -1 : a);
+	u->friend_setIndexInLogic((Int)arr.size());
+	arr.push_back(u);
+}
+
+void GameLogic::ra3RemoveUpdate(UpdateModulePtr u)
+{
+	const Int a = u->friend_getRA3Array();
+	const Int i = u->friend_getIndexInLogic();
+	if (a < -1 || i < 0)
+		return;
+	std::vector<UpdateModulePtr> &arr = a < 0 ? m_ra3Forever : m_ra3Phase[a];
+	if (i >= (Int)arr.size() || arr[i] != u)
+	{
+		RELEASE_CRASH("fatal error! update module array index mismatch.");
+		return;
+	}
+	if (i != (Int)arr.size() - 1)
+	{
+		arr[i] = arr.back();
+		arr[i]->friend_setIndexInLogic(i);
+	}
+	arr.pop_back();
+	u->friend_setIndexInLogic(-1);
+	u->friend_setRA3Array(-2);
+}
+
+void GameLogic::ra3ClearUpdateArrays()
+{
+	for (Int p = -1; p < 4; ++p)
+	{
+		std::vector<UpdateModulePtr> &arr = p < 0 ? m_ra3Forever : m_ra3Phase[p];
+		for (size_t i = 0; i < arr.size(); ++i)
+		{
+			arr[i]->friend_setIndexInLogic(-1);
+			arr[i]->friend_setRA3Array(-2);
+		}
+		arr.clear();
+	}
+}
+
+void GameLogic::ra3UpdatePhases(UnsignedInt now)
+{
+	for (Int p = 0; p < 4; ++p)
+	{
+		std::vector<UpdateModulePtr> &arr = m_ra3Phase[p];
+		for (size_t i = 0; i < arr.size(); ++i)
+		{
+			UpdateModulePtr u = arr[i];
+			if (u->friend_getNextCallFrame() > now)
+				continue;
+			UpdateSleepTime sleepLen = UPDATE_SLEEP_NONE;	// disabled: again next frame
+			Object *obj = const_cast<Object *>(u->friend_getObject());
+			DisabledMaskType dis = obj->getDisabledFlags();
+#if RETAIL_COMPATIBLE_CRC
+			if (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
+#else
+			if (u->getDisabledTypesToProcess().testForAll(dis))
+#endif
+			{
+				if (obj->isDestroyed())
+					sleepLen = UPDATE_SLEEP_FOREVER;
+				else
+				{
+					if (ra3OrderLogged(obj, now))
+						fprintf(stderr, "[uorder] f%u phase %d place %d: %u %s %s at %.1f %.1f %.1f\n", now, p, (int)i, (unsigned)obj->getID(),
+							obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
+							obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z);
+					USE_PERF_TIMER(GameLogic_update_sleepy)
+					m_curUpdateModule = u;
+					const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
+					sleepLen = u->update();
+					if (perfStart != 0)
+						PerfStats::moduleUpdate(u->getModuleNameKey(), PerfStats::now() - perfStart);
+					if (sleepLen < 1)
+						sleepLen = UPDATE_SLEEP_NONE;
+					m_curUpdateModule = nullptr;
+				}
+			}
+			u->friend_setNextCallFrame(now + sleepLen);
+		}
+		for (Int k = (Int)arr.size() - 1; k >= 0; --k)
+		{
+			if (arr[k]->friend_getNextCallFrame() < UPDATE_SLEEP_FOREVER)
+				continue;
+			UpdateModulePtr u = arr[k];
+			ra3RemoveUpdate(u);
+			ra3AppendUpdate(u, -1);
+		}
+	}
+}
+
 // ------------------------------------------------------------------------------------------------
 void GameLogic::pushSleepyUpdate(UpdateModulePtr u)
 {
@@ -3450,6 +3614,19 @@ void GameLogic::friend_awakenUpdateModule(Object* obj, UpdateModulePtr u, Unsign
 		// since that would prevent us from getting called THIS frame. since UPDATE_SLEEP_NONE
 		// really means "wake up as soon as possible", we don't want to change our status
 		// if we are already awake. (srj)
+		return;
+	}
+
+	// OpenCNC (rules 4, IDA round 25 C (a), E1: 4EDEC0): no reordering: one on the forever list woken goes to the end of
+	// its phase's array; one in an array (even one that has just returned forever this phase) only gets its frame
+	if (m_ra3UpdateOrder)
+	{
+		if (obj->isInList(&m_objList) && u->friend_getRA3Array() == -1 && whenToWakeUp < UPDATE_SLEEP_FOREVER)
+		{
+			ra3RemoveUpdate(u);
+			ra3AppendUpdate(u, u->getRA3UpdatePhase());
+		}
+		u->friend_setNextCallFrame(whenToWakeUp);
 		return;
 	}
 
@@ -4193,6 +4370,9 @@ void GameLogic::update()
 	}
 #endif
 
+	if (m_ra3UpdateOrder)
+		ra3UpdatePhases(now);	// OpenCNC (rules 4, round 25 C (a))
+	else
 	{
 		while (!m_sleepyUpdates.empty())
 		{
@@ -4227,6 +4407,11 @@ void GameLogic::update()
 				USE_PERF_TIMER(GameLogic_update_sleepy)
 
 				//DEBUG_LOG(("calling update %08lx (%d %d)...",update,update->friend_getNextCallFrame(),update->friend_getNextCallPhase()));
+				if (ra3OrderLogged(u->friend_getObject(), now))	// (OpenCNC diagnosis, round 25 C (a))
+					fprintf(stderr, "[uorder] f%u heap phase %d: %u %s %s at %.1f %.1f %.1f\n", now, (int)u->friend_getNextCallPhase(),
+						(unsigned)u->friend_getObject()->getID(), u->friend_getObject()->getTemplate()->getName().str(),
+						u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
+						u->friend_getObject()->getPosition()->x, u->friend_getObject()->getPosition()->y, u->friend_getObject()->getPosition()->z);
 				m_curUpdateModule = u;
 
 				const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
@@ -4459,6 +4644,16 @@ void GameLogic::registerObject( Object *obj )
 #endif
 		{
 			DEBUG_ASSERTCRASH(u->friend_getNextCallFrame() >= now, ("you may not specify a zero initial sleep time for sleepy modules (%d %d)",u->friend_getNextCallFrame(),now));
+			// OpenCNC (rules 4, round 25 C (a); round 26 C 26.5.1 (2), E1: 4EE040, gl26.c 864-930, its one caller the Object
+			// constructor 7C1C90): appended to its phase's array (909-913), in the object's module order (885-888); a wake frame
+			// of forever: to the forever list (900-906) (the original asserts nothing on a wake frame before now)
+			if (ra3OrderLogged(obj, getFrame()))	// (OpenCNC diagnosis, round 25 C (a))
+				fprintf(stderr, "[uorder] f%u register %u %s %s wake %u\n", getFrame(), (unsigned)obj->getID(),
+					obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
+					(unsigned)u->friend_getNextCallFrame());
+			if (m_ra3UpdateOrder)
+				ra3AppendUpdate(u, u->friend_getNextCallFrame() >= UPDATE_SLEEP_FOREVER ? -1 : u->getRA3UpdatePhase());
+			else
 			pushSleepyUpdate(u);
 		}
 	}

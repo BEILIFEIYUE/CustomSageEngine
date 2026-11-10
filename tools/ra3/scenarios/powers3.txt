@@ -60,7 +60,10 @@ faction: Soviet Allies
 430: expect objects OrbitalRefuseSatteliteDebris_Level1 = 0
 430: expect a1 gone
 430: expect a2 gone
-430: expect a3 dead
+# (11-09, round 25 C (a), Red Alert 3's update order: a3 was killed by a random debris piece (OrbitalRefuseRandomDebris,
+# 17 from it in Generals' heap order); where those land follows the logic random sequence, which the update order
+# moves (with the phase arrays the nearest lands 64 away). The first fall hits it in both orders: 14.1 of 150 left)
+430: expect a3 health < 150
 # the Magnetic Satellite: held, lifted, dead at the top. (P2, the ballistic flight: along the original's curve to the
 # satellite, LiftVelocity 0.005 a sample: 128 samples, the apex the ground plus 1.25 DeathHeight; DeathHeight up about
 # 21 logic frames after it is taken, logic frame 55. Before: 8 s up at a steady pace, gone by 420)

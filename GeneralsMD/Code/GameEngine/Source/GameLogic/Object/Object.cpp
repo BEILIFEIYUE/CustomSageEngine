@@ -2638,6 +2638,31 @@ void Object::updateTriggerAreaFlags()
 //-------------------------------------------------------------------------------------------------
 void Object::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
 {
+	// OpenCNC (diagnosis, round 25 C (a); prints only): GGC_RA3_UPDATE_ORDER_LOG=<f0>,<f1> with GGC_RA3_UPDATE_ORDER_IDS:
+	// the collisions of those objects in their order ("[uorder] ... collide a -> b")
+	{
+		static Int s_f0 = -2, s_f1 = -1;
+		if (s_f0 == -2)
+		{
+			s_f0 = -1;
+			const char *f = getenv("GGC_RA3_UPDATE_ORDER_LOG");
+			if (f != nullptr)
+				sscanf(f, "%d,%d", &s_f0, &s_f1);
+		}
+		const Int fr = (Int)TheGameLogic->getFrame();
+		const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
+		if (s_f0 >= 0 && fr >= s_f0 && fr <= s_f1 && ids != nullptr && other != nullptr)
+		{
+			char a[16], b[16];
+			snprintf(a, sizeof(a), "%u", (unsigned)getID());
+			snprintf(b, sizeof(b), "%u", (unsigned)other->getID());
+			const char *dash = strchr(ids, '-');	// a range <first id>-<last id>
+			const UnsignedInt lo = (UnsignedInt)atoi(ids), hi = dash != nullptr ? (UnsignedInt)atoi(dash + 1) : 0;
+			if (dash != nullptr ? ((getID() >= lo && getID() <= hi) || (other->getID() >= lo && other->getID() <= hi))
+				: (strstr(ids, a) != nullptr || strstr(ids, b) != nullptr))
+				fprintf(stderr, "[uorder] f%d collide %s -> %s\n", fr, a, b);
+		}
+	}
 	for (BehaviorModule** m = m_behaviors; *m; ++m)
 	{
 		CollideModuleInterface* collide = (*m)->getCollide();

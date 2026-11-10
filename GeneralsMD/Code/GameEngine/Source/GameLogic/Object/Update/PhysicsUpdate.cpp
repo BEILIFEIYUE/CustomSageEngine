@@ -1279,6 +1279,16 @@ Real PhysicsBehavior::integrateMotion(Matrix3D& mtx)
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, IDA round 25 C (a)): a projectile's PhysicsBehavior is ours (the importer's stand-in: Red Alert 3's
+// BezierProjectile has none, its flight sets the position alone): phase 1, so that the projectile behaviour (phase 2)
+// has the last word on the position, as with the heap's PHASE_PHYSICS (after it, its gravity took the EMP missile into
+// the water on its second frame: navalabilities 57 / 58, upgradevalues 45 / 47); the others 2, as the original's
+Int PhysicsBehavior::getRA3UpdatePhase() const
+{
+	return getObject()->isKindOf(KINDOF_PROJECTILE) ? 1 : 2;
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * Basic rigid body physics using an Euler integrator.
  * @todo Currently, only translations are integrated. Rotations should also be integrated. (MSB)
