@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 规则 4 · 第二十七轮 D M-1 和 C 的"移动器 +84 / 6EFC10"：只改注释
+- **原版**（第二十七轮 D 27.5.1 / 27.5.3 / 27.5.4 / 27.5.6 / 27.6.4 / 27.6.5，C 27.2.7，E1 + E2）：CE3E34 从不被写（60AE80 只写登记时给的持有者 &CE3E30，全库只有 6A9EAD 一处读）；6D9220 只在 AI+60 为空时建根机（幂等）；不动的东西（IMMOBILE）和 body vt+0xB8 为假的物体没有 +0x10C 记录（没有终点格）；模式 0 的 AIAttackState 的 +0x4C 进入时总被覆盖，1 / 2 / 8 / 0 到不了，冲锋是单独的 AIChargeTargetState（C56658）；54 找机场是 70B750 的三遍（自己的 → 盟友的 → 关系 2 + vt+88）；74F200 / 7B2580 不设 disabled，OnEnterDisable 是布尔；移动器 +84 的写者只有 BehaviorZ 0 / 1（715ED0 / 778AA0），空中单位从不写；6EFC10 = AI+528 不是纯 AIR、移动方式不含 AIR、没有 HELD。
+- **修改**：`~/p2tools/sq/m1_edit.py`，只改注释，代码不变。
+  - AIPathfind.cpp：`ra3GoalFits` 补 6DD350 的记录（IMMOBILE、body vt+0xB8 为假的没有终点格）；`adjustGoalRA3` 头注释补 CE3E34（已确定：6A9DE0 那一支在零售版是死代码，我们的优化器没有它）。
+  - AIUpdate.cpp：站姿根补 6D9220 幂等（用户 11-10 定保持我们的写法）；`isDoingGroundMovement` 补 6EFC10 的三个条件。
+  - RA3FsmTable.cpp：攻击子机工厂处补模式 0 AIAttackState 的 +0x4C 和 AIChargeTargetState（从哪进：第二十八轮）。
+  - RA3SecondaryDamageTracker.cpp：满冻置哪一类 disabled 仍待原版（74F200 / 7B2580 不是）。
+  - JetAIUpdate.cpp：起降高度里的 +84（我们取 0，对空中单位就是原版）。
+  - air_down2.txt 头注释写 70B750 的三遍和我们的一遍（将军的 findSuitableAirfield：最近的自己或盟友、有停机位）；air_full.txt 指向它。两个文件多了几行注释，预期的行号跟着往后移，判定、CRC 不变。
+  - 没做：W-4（±168.75° 的符号）、W-3 的注释在停着的 W（`diag/w_partial`）里，HEAD 没有对应代码；CE3E34 那句 E 的 `ra3OptimizePath` 落地时也要补。
+- **核对**：完整周期 `l4m1` 对 `l4hd`（HEAD 698578c01 的基准，和 `l4ad` 逐个相同）：fullpar 503 个一个不差（将军五个录像 0 处不同，m2 / m3 271 / 0）；F6 / F3 / f459 / f10d、r4all 256 个全同。没有开关，不跑强核对。
+
 ### 规则 4 · 第二十六轮 D S-12：新场景 air_down2（自己的机场没了，降到另一座）
 - **依据**（第二十六轮 D 26.4.5，E1：81EE40 → 81ED60）：武器全空（7F2540 / 7251E0，非 AUTO_RELOAD）→ 54；81ED60 的第三步在自己的机场没了时找全图最近、肯收它的机场，81EE40 每次进 54 都重找。
 - **为什么要新场景**：air_full 的两行"降到 a2"一直够不着。它的 Apollo 打旋翼机打到够不着时还剩 68 / 90 发，不会进 54。

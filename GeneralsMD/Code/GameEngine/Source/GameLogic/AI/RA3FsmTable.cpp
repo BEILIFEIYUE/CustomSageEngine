@@ -3125,6 +3125,12 @@ const SageFsm::MachineDef ATTACK_POSITION_MACHINE =
 /// helicopters' (1 / 2 / 13: 81E420, 81E720, 8274F0), the jets' (4 / 14: 81E0B0 / 81E120 by the target, 81E180) and the
 /// dive bombers' (15: 8118F0) come with F10: aircraftAttackChild (the jets' by the target: airborne or not, 81E0B0 /
 /// 81E120, E1; ours Object::isAirborneTarget)
+/// (Round 27 D 27.6.4, E1) mode 0's AIAttackState (7FC550: 816990's 9 / 12 / 48 / 49; ours Generals' states there) builds
+/// its child by its +0x4C (824730): 9 823180, 1 807810, 2 8073E0, 6 8075E0, 5 8165D0, 8 807BB0
+/// AttackFireWhileChargingMachine, 0 the AI's vt+496, 4 807C10, 7 807E30, else (3) the default. Its enter (824A30) always
+/// writes it (9 when the AI's vt+432, 5 in state 39, 6 / 7 for a HORDE, else 4 / 3) and only xfer (824950) else: 1 / 2 /
+/// 8 / 0 are never reached but from a save. The charge is its own state, AIChargeTargetState (C56658: its enter 834FF0
+/// clears +76, copies the target point to +32 and moves), not +0x4C = 8; which machine's rows enter it: round 28
 enum { ATTACK_OBJECT_SLOT = 0, FORCE_ATTACK_SLOT, ATTACK_POSITION_SLOT };
 const SageFsm::MachineDef *aircraftAttackChild( Int mode, Int slot, const Object *target );	// (F10, below)
 const SageFsm::MachineDef *attackChild( Int mode, Int slot, const Object *target = nullptr )

@@ -814,7 +814,10 @@ void AIUpdateInterface::setPathFromWaypoint(const Waypoint *way, const Coord2D *
 	+24: the AI's 6D9220) and enters 0 there, before the registration (4EE040) and before it is placed; 0 -> 93 / 16 / 94 /
 	95 at the AI's first update (the next frame), the guard point being where it is then (7F62C0); entering our root at the
 	first update is the same for the stance roots (that frame, that point). 4EE150 is destroyObject and 787FB0 the AI's
-	onDestroy: nothing to do with the root; round 25 D's "placed, then registered" is void. GGC_RA3_STANCE_ROOT_CREATE_OLD=1:
+	onDestroy: nothing to do with the root; round 25 D's "placed, then registered" is void. (Round 27 D 27.5.3, E1 + E2)
+	6D9220 builds the root only when AI+60 is empty (vt+676 -> AI+60, then the root's vt+24: initialise, enter 0): it is
+	idempotent, the root is built once (a load or another vt+24 call neither rebuilds it nor enters 0 again); only the +0x18
+	slot of the ten AI vtables holds it (no direct call). The user (11-10) keeps our form. GGC_RA3_STANCE_ROOT_CREATE_OLD=1:
 	always FALSE */
 static Bool s_ra3MachineCreating = FALSE;
 Bool AIUpdateInterface::ra3MachineCreating()
@@ -3295,7 +3298,9 @@ void AIUpdateInterface::setLocomotorGoalNone()
 
 //-------------------------------------------------------------------------------------------------
 /// (OpenCNC, round 26 D 26.4.2: Red Alert 3's 6EFC10 = not on an air surface, not HELD (disabled bit 3), its movement group
-/// not 8; ours does not look at HELD: noted, not changed, no scenario meets it)
+/// not 8; ours does not look at HELD: noted, not changed, no scenario meets it. Round 27 C 27.2.7, E1 + E2: 6EFC10 =
+/// AI+528 (the current locomotor set's Surfaces bits) != AIR (8), the locomotor's Surfaces (the copy at the mover's +4
+/// record's +8) without AIR, and not HELD (Object+620 bit 3))
 Bool AIUpdateInterface::isDoingGroundMovement() const
 {
 

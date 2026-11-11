@@ -4,6 +4,11 @@
 # out, and 81ED60's third step finds the nearest airfield on the whole map that will take it (a2), 81EE40 looking again
 # each time 54 is entered. These are air_full's two "down at a2" lines, which its set-up cannot reach (its Apollo stops
 # shooting at a Twinblade out of reach with 68 rounds left: air_full.txt's header).
+# (Round 27 D 27.5.4, E1) 81ED60's search is 70B750: three passes, each the nearest on the whole map (radius 1,000,000):
+# (1) an AIRFIELD not under construction or sold, the aircraft's own player's, alive, the same +1137 bit 3, whose parking
+# interface's vt+4 takes it; (2) the same, an ally's (not its own); (3) relationship 2 (mask 4), the interface's vt+88
+# (the two slots' meaning not known: E0, a free pad / a place in the queue). Ours: Generals' findSuitableAirfield, one
+# pass, the nearest own or allied with a parking place for it (JetAIUpdate::ra3Airfield).
 # Expectations: OURS, written from the IDA description above; no recording; the frames are this scenario's first run
 # (2026-11-10): the cannon empty at 740 (54), down on a2's pad by 840 (GGC_RA3_AIRCRAFT_OLD=1: Generals' return for
 # landing finds a2 too, down by 900: the lines pass in both).

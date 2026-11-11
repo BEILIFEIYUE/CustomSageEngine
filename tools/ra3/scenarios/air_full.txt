@@ -12,6 +12,8 @@
 # 1438 (the Twinblade out of its reach) with 68 of its cannon's 90 rounds, so 7F2540 / 7251E0 (every weapon empty, not
 # AUTO_RELOAD) never sends it to 54; it stays idle in the air from 1439 on (fsm log: 85 -> 0, nothing after), af alive
 # or not. The lines need a set-up that empties its cannon (a sturdier air target): they are in air_down2.txt (11-10).
+# The original's search for another airfield (70B750's three passes: own, allied, relationship 2; round 27 D 27.5.4)
+# is in air_down2.txt's header.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15
 messages: on

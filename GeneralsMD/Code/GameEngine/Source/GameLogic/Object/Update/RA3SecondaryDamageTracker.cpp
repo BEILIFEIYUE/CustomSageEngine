@@ -143,7 +143,10 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		// (round 26 D 26.6.5) the original's data has the full freeze level OnEnterDisable (BaseVehicle.xml 93-124); which
 		// disabled type the SecondaryDamageTracker sets is in code not exported (round 27); Red Alert 3 has no SUBDUED:
 		// DISABLED_SUBDUED is a stand-in (another type would move rules 3: the user's decision); UNDER_FROZEN does not
-		// become a disabled type itself. OnEnterCancelSpecialAbilities: not done
+		// become a disabled type itself. OnEnterCancelSpecialAbilities: not done. (Round 27 D 27.5.1, E1 + E2) 74F200 and
+		// 7B2580 do not set disabled (a module's own update: its +620 is an object id it turns to, not Object+620);
+		// OnEnterDisable is a bool (SecondaryDamageTracker.xsd 18), so the type is fixed in the code: still to come from the
+		// original (the tracker's update)
 		if (e.disable)
 			obj->setDisabled(DISABLED_SUBDUED);
 		if (e.armor)

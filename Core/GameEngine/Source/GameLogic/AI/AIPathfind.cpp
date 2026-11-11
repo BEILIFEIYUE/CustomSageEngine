@@ -1987,6 +1987,10 @@ Bool Pathfinder::adjustDestination(Object *obj, const LocomotorSet& locomotorSet
  *    (our cells' unit present), then the first no other unit claims.
  * 5. Else the centred point (no wider search: it never fails).
  * Not mapped: PathfindSettings' byte ([CE3E30]+40 -> +8: the adjust skipped when off; the asset system's, taken as on).
+ *   (Round 26 B 26.2.3, round 27 D 27.6.5, E1 + E2: settled) CE3E30 is the pathfinder's holder: 627A20 registers &CE3E30
+ *   (628D84) with 60AE80, which writes only that one dword. The byte after it, CE3E34, is read at one place only (6A9EAD,
+ *   in 6A9DE0's optimizer: a line 6A7400 refuses would pass when exactly 20 x windows long, straight or at 45 degrees)
+ *   and never written: always 0, so that branch is dead in the retail game; no optimizer of ours has it.
  * Generals' adjustDestination (the spiral) differs: up to MAX_ADJUSTMENT_CELL_COUNT cells, quick path checks, the
  * logical map's edge for a human player, cliffs.
  */
@@ -2091,6 +2095,10 @@ void Pathfinder::adjustGoalRA3(Object *obj, Coord3D *dest)
  * its members share their places (1.3.2). Not mapped: 69FCF0's gate (+0x14, Cell_gateCode), the cell bit 0x40000 with
  * 6DD470, the units not looked at (6A6E40's a8: AI+1084), the count mode. Differs from checkDestination in the cliff, in
  * the neutral claimant, in PATH_THROUGH_INFANTRY and in the crush test (75CE20 for Generals' canCrushOrSquish).
+ * (Round 27 D 27.5.6, E1 + E2) 6DD350's record is the object's +0x10C (its goal cell), made in the Object constructor
+ * (7C1C90 7C236E-7C2391, 68BF90) only when the template is not KindOf IMMOBILE (+0xC0 bit 4) and the body (+0x33C, filed
+ * there by 79D530) answers true at its vt+0xB8 (its name not known): an IMMOBILE thing, or one whose body says no, has no
+ * record and so no goal cell (755BD0 begins with the same "IMMOBILE -> false"). Ours reads the cell's flags.
  */
 Bool Pathfinder::ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell)
 {

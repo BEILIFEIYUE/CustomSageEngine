@@ -2164,8 +2164,10 @@ static Bool ra3PadOf( Object *jet, JetAIUpdate *jetAI, Coord3D *pad, Real *facin
 	and down. (Round 24 B, air24 E1: 8006A0 / 7F3980 / 812C80, 81EB30 / 800410 / 812800.) Up: from where it is, at once
 	(no wait: 1002 starts in its enter; the record's 2 frames after the order are not 1002's), with the AI's
 	DefaultLocomotorSet (the Sea-Wing's SUPERSONIC, not its NORMAL on the water), to the surface (ground or water) under
-	it plus its locomotor's PreferredHeight (the original: + the locomotor's +84, a run-time amount made 0, its writer
-	not known, + its +68 = PreferredHeight: round 25 B 25.4.2), and
+	it plus its locomotor's PreferredHeight (the original: + the locomotor's +84, made 0 here: round 27 C 27.2.7 (E1) found
+	its only writers, 715ED0 / 778AA0 for BehaviorZ 0 / 1: what is left of a height change from +80 to +68, gone frame by
+	frame; an air unit (SURFACE_RELATIVE_HEIGHT, 744BA0) never writes it, so 0 is the original's; + its +68 =
+	PreferredHeight: round 25 B 25.4.2), and
 	only then on (the record: the Vindicator at 175 in about 12 frames, the Apollo in about 22); no failure but without
 	an AI; the model condition TAKING_OFF while it goes. Down: its airfield gone (no parking place behind it): done at
 	once (81EB30); else first over its pad at its own height (it is there after 1013), then down to it, the pad taken
