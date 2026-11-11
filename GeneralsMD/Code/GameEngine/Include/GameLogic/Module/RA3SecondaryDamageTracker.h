@@ -79,6 +79,9 @@ public:
 	static RA3SecondaryDamageTracker *of(const Object *obj);
 	/// that much secondary damage into the object (nothing without a tracker)
 	static void add(Object *obj, Real amount);
+	/// (rules 4 in use, S-11; test16-2 B1, E3) the frames the object has been frozen (its DISABLE effect on) since it was
+	/// made, one going on counted up to this frame; 0 without a tracker (JetAIUpdate's reload on the pad leaves them out)
+	static UnsignedInt frozenFrames(const Object *obj);
 
 	Real getAmount() const { return m_amount; }
 
@@ -92,4 +95,7 @@ private:
 
 	Real m_amount = 0.0f;
 	Int m_level = -1;
+	Bool m_frozen = FALSE;				///< (S-11) its DISABLE effect on since m_frozenSince
+	UnsignedInt m_frozenSince = 0;
+	UnsignedInt m_frozenTotal = 0;		///< (S-11) the frames of its DISABLE effects that have ended
 };

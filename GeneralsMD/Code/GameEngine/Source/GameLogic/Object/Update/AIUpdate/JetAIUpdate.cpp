@@ -47,6 +47,7 @@
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// (S-11) frozenFrames
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
@@ -1773,12 +1774,28 @@ public:
 EMPTY_DTOR(JetPauseBeforeTakeoffState)
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, S-11; test16-2 B1, claude_docs/test16_2_B1_B2_decode_p2.md sections 3 / 5, E3: a Vindicator frozen 24
+// frames after landing on its pad reloaded nothing in its 720 frozen frames (its first missile normally 75 after landing)
+// and was full within 230 frames of the thaw): the reload on the pad (1014, this state) leaves out the frames its owner is
+// frozen (RA3SecondaryDamageTracker::frozenFrames: our freeze, the DISABLE effect's DISABLED_SUBDUED with UNDER_FROZEN).
+// Which of the original's clocks stops (1014's, the whole machine's, the weapon's) the recording cannot tell. STAND-IN:
+// after the thaw it goes on where it stopped (going on or starting again: not recorded, both within the 230). Rules 4
+// proper (RA3, rules version 3 up, physics); GGC_RA3_FREEZE_RELOAD_OLD=1: the frozen frames count, as before (round 24
+// B 24.2.5's reading: 1014 times by the logic frames)
+static Bool ra3FreezeStopsReload( const Object *jet )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FREEZE_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_FREEZE_RELOAD_OLD")[0] == '1';
+	return !old && TheGlobalData->m_ra3Only && OpenCNCRules::ruleSetOf( jet ) == OpenCNCRules::RULESET_RA3 &&
+		OpenCNCRules::version() >= 3 && OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS );
+}
+
 class JetOrHeliReloadAmmoState : public State
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(JetOrHeliReloadAmmoState, "JetOrHeliReloadAmmoState")
 private:
 	UnsignedInt		m_reloadTime;
 	UnsignedInt		m_reloadDoneFrame;
+	UnsignedInt		m_ra3FrozenAtEnter = 0;	///< (S-11) RA3SecondaryDamageTracker::frozenFrames at the enter
 
 protected:
 
@@ -1791,13 +1808,16 @@ protected:
 	virtual void xfer( Xfer *xfer ) override
 	{
 		// version
-		XferVersion currentVersion = 1;
+		// 2: (OpenCNC, S-11) the frozen frames at the enter
+		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
 
 		// set on create. xfer->xferBool(&m_landing);
 		xfer->xferUnsignedInt(&m_reloadTime);
 		xfer->xferUnsignedInt(&m_reloadDoneFrame);
+		if (version >= 2)
+			xfer->xferUnsignedInt(&m_ra3FrozenAtEnter);
 	}
 	virtual void loadPostProcess() override
 	{
@@ -1841,6 +1861,7 @@ public:
 		if (m_reloadTime < 1)
 			m_reloadTime = 1;
 		m_reloadDoneFrame = m_reloadTime + TheGameLogic->getFrame();
+		m_ra3FrozenAtEnter = RA3SecondaryDamageTracker::frozenFrames(jet);	// (S-11)
 		return STATE_CONTINUE;
 	}
 
@@ -1855,6 +1876,10 @@ public:
 #endif
 
 		UnsignedInt now = TheGameLogic->getFrame();
+		// (OpenCNC, rules 4, S-11) the frames frozen since the enter put the end off (ra3FreezeStopsReload)
+		UnsignedInt doneFrame = m_reloadDoneFrame;
+		if (ra3FreezeStopsReload(jet))
+			doneFrame += RA3SecondaryDamageTracker::frozenFrames(jet) - m_ra3FrozenAtEnter;
 		Bool allDone = true;
 		for (Int i = 0; i < WEAPONSLOT_COUNT;	++i)
 		{
@@ -1862,10 +1887,10 @@ public:
 			if (w == nullptr)
 				continue;
 
-			if (now >= m_reloadDoneFrame)
+			if (now >= doneFrame)
 				w->setClipPercentFull(1.0f, false);
 			else
-				w->setClipPercentFull((Real)(m_reloadTime - (m_reloadDoneFrame - now)) / m_reloadTime, false);
+				w->setClipPercentFull((Real)(m_reloadTime - (doneFrame - now)) / m_reloadTime, false);
 
 			if (w->getRemainingAmmo() != w->getClipSize())
 				allDone = false;

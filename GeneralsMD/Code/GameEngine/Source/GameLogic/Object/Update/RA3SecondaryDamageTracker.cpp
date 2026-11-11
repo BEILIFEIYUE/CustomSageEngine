@@ -130,7 +130,12 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		if (pool && old.modifier.isNotEmpty())
 			pool->remove(old.modifier);
 		if (old.disable)
+		{
 			obj->clearDisabled(DISABLED_SUBDUED);
+			if (m_frozen)	// (S-11) its frozen frames (frozenFrames)
+				m_frozenTotal += TheGameLogic->getFrame() - m_frozenSince;
+			m_frozen = FALSE;
+		}
 		if (old.armor)
 			obj->clearArmorSetFlag(ARMORSET_SECONDARY_DAMAGE);
 	}
@@ -148,7 +153,12 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		// OnEnterDisable is a bool (SecondaryDamageTracker.xsd 18), so the type is fixed in the code: still to come from the
 		// original (the tracker's update)
 		if (e.disable)
+		{
 			obj->setDisabled(DISABLED_SUBDUED);
+			if (!m_frozen)
+				m_frozenSince = TheGameLogic->getFrame();
+			m_frozen = TRUE;
+		}
 		if (e.armor)
 			obj->setArmorSetFlag(ARMORSET_SECONDARY_DAMAGE);
 	}
@@ -185,6 +195,15 @@ void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 }
 
 //-------------------------------------------------------------------------------------------------
+UnsignedInt RA3SecondaryDamageTracker::frozenFrames(const Object *obj)
+{
+	const RA3SecondaryDamageTracker *t = of(obj);
+	if (!t)
+		return 0;
+	return t->m_frozenTotal + (t->m_frozen ? TheGameLogic->getFrame() - t->m_frozenSince : 0);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Every UpdateDuration while it has any: down by DissipateAmount */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SecondaryDamageTracker::update()
@@ -212,16 +231,23 @@ void RA3SecondaryDamageTracker::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the amount, the level */
+	* 1: Initial version: the amount, the level
+	* 2: (S-11) the frozen frames: frozen, since, the total */
 //-------------------------------------------------------------------------------------------------
 void RA3SecondaryDamageTracker::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferReal( &m_amount );
 	xfer->xferInt( &m_level );
+	if (version >= 2)
+	{
+		xfer->xferBool( &m_frozen );
+		xfer->xferUnsignedInt( &m_frozenSince );
+		xfer->xferUnsignedInt( &m_frozenTotal );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -1,0 +1,66 @@
+# Rules 4, S-11 (the original's test16-2 B1: claude_docs/test16_2_B1_B2_decode_p2.md sections 3 / 5 / 7.2, E3): a
+# Vindicator frozen on its airfield's pad while it reloads. In the recording it landed empty, was frozen 24 frames later
+# by three Cryocopters, stayed frozen 720 frames with nothing reloaded (normally its first missile 75 frames after
+# landing), thawed 216 frames after the beams stopped (its 350 health of cold above the full freeze, 25 a second going)
+# and was full again within 230 frames of the thaw. Ours: the reload on the pad (1014, JetOrHeliReloadAmmoState) leaves
+# out the frozen frames and goes on after the thaw where it stopped (STAND-IN: going on or starting again is not
+# recorded; both are within the 230). Also checked: the cold of the Cryo Satellite (its filter's StatusBitFlagsExclude
+# AIRBORNE_TARGET, as the Cryocopter's; the user: no weapon of the original freezes aircraft in the air) does not reach
+# a helicopter in the air, a tank under it freezes.
+# Expectations: from the recording (E3) as noted at each; the frames are this scenario's (2026-11-11: down on its pad at
+# 507, frozen 534 to 1252, the reload's first missile at 1302, full at 1378: 49 / 125 after the thaw).
+# GGC_RA3_FREEZE_RELOAD_OLD=1: the frozen frames count, full at the thaw (line 56 fails). Rules 4 only (f10d n / o).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
+timebase: 15
+messages: on
+faction: Allies Allies
+0: anchor at 1520 1980
+0: money 30000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn wf enemy SovietWarFactory near start 300 -700 facing 90
+0: spawn c1 enemy AlliedSupportAircraft near af -90 -40 facing 0
+0: spawn c2 enemy AlliedSupportAircraft near af -100 40 facing 0
+0: spawn c3 enemy AlliedSupportAircraft near af -60 -90 facing 0
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start -400 650 facing 0
+0: spawn h1 me AlliedSupportAircraft near start -400 550 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 360 enemy
+4: protocol PlayerTech_Allied_AirPower enemy
+5: protocol PlayerTech_Allied_CryoSatellite_Rank1 enemy
+2: af produce AlliedAntiGroundAircraft
+260: find vi AlliedAntiGroundAircraft near af 0 0
+300: vi attack wf
+300: h1 move near t1 30 0
+# the Cryocopters up beside the pad; they freeze it 9 frames after it is down (E3: the beams 9-11 frames after landing)
+400: c1 move near af -90 -40
+400: c2 move near af -100 40
+400: c3 move near af -60 -90
+516: c1 attack vi
+516: c2 attack vi
+516: c3 attack vi
+# frozen on the pad, nothing reloaded (E3: 0 / 2 at landing +1..+127 and +651..+737; normally 1 at +75)
+607: expect vi height < 8
+607: expect vi status UNDER_FROZEN
+607: expect vi ammo = 0
+1030: expect vi status UNDER_FROZEN
+1030: expect vi ammo = 0
+# the beams stop (E3: 527 after landing); it thaws about 216 frames later (E3 / E2: 180-216 for 300-350 of health)
+1034: c1 move near af -500 0
+1034: c2 move near af -500 60
+1034: c3 move near af -500 -60
+1200: expect vi status UNDER_FROZEN
+1280: expect vi nostatus UNDER_FROZEN
+# the frozen frames did not count: 60 frames after the thaw at most 26 + 60 of its 150 (E3: none while frozen)
+1310: expect vi ammo < 2
+# full within 230 frames of the thaw (E3)
+1480: expect vi ammo = 2
+1480: expect vi height < 8
+# the Cryo Satellite on a tank and a helicopter in the air over it: the tank freezes, the helicopter gets no cold
+700: expect h1 airborne
+700: enemyspellbook ability RA3_SpecialPowerCryoSatelliteLvl1 near t1 15 0
+820: expect t1 status UNDER_FROZEN
+820: expect h1 nostatus UNDER_FROZEN
+820: expect h1 unmodified AttributeModifer_CryoBeam_02
+1481: quit

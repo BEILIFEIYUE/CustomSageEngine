@@ -3601,6 +3601,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "ammo" && w.size() >= 5)
+		{
+			// (S-11) the rounds left in its weapons' clips (every slot whose weapon has a clip)
+			Real n = 0.0f;
+			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+				if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
+					if (wp->getClipSize() > 0)
+						n += (Real)wp->getRemainingAmmo();
+			snprintf(text, sizeof(text), "%s ammo %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "shots" && w.size() >= 5)
 		{
 			// the shots it fired, of its measurement so far (measure <unit>)
