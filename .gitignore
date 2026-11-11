@@ -80,3 +80,6 @@ __pycache__/
 
 # MSVC compiler program database left at the root by a build
 /vc140.pdb
+
+# Per-machine game location; runtime output remains under build/.
+/OpenCNC.local.json

@@ -1245,7 +1245,7 @@ unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View 
 	const RA3Render::Model *m = RA3Render::model(t.drawable);
 	if (!m)
 		return 0;
-	static std::vector<RA3Render::Xform> pivots;
+	static RA3Render::Pose pivots;
 	unsigned drawn = 0;
 	for (const Particle &p : s.particles)
 	{

@@ -860,7 +860,7 @@ int bestState(const std::vector<STATE> &states, const ModelConditionFlags &now)
 struct RestPose
 {
 	std::vector<uint32_t> names;                // hash of each pivot's name
-	std::vector<RA3Render::Xform> pivots;
+	RA3Render::Pose pivots;
 
 	int find(const std::string &nameOrHash) const
 	{
@@ -1010,12 +1010,12 @@ struct Runtime
 	UnsignedInt lastAnimFrame = 0;  // (GGC_RA3_LOGIC_CLOCK=1) the logic frame the animation was last advanced at
 	// the pose of the frame being drawn, from its opaque pass, reused by its blended pass
 	UnsignedInt poseFrame = 0;
-	std::vector<RA3Render::Xform> pivots;
+	RA3Render::Pose pivots;
 	// (V4, step 2) the animations blend (AnimationBlendTime): the model and object transform of the last pose, and while
 	// a new animation blends in, the pose it started from (in the object: pivots relative to the object's transform)
 	const RA3Render::Model *poseModel = nullptr;
 	RA3Render::Xform poseWorld;
-	std::vector<RA3Render::Xform> blendFrom;
+	RA3Render::Pose blendFrom;
 	float blendLeft = 0, blendTotal = 0;     // frames
 	// (IDA round 8, 8.9.2) the animation before goes on while the new one blends in: the last pose's animation, frame and
 	// pace (frames a second, backwards negative; looping), and while blending, the one before's
@@ -1025,7 +1025,7 @@ struct Runtime
 	const Sage::W3DAnimationData *blendAnim = nullptr;
 	float blendAnimFrame = 0, blendAnimStep = 0;
 	bool blendAnimLoop = false;
-	std::vector<RA3Render::Xform> blendPose;
+	RA3Render::Pose blendPose;
 	unsigned rgb = 0;
 	bool flashes = false;
 	// (R10.18, the user's issue 22) the size it is drawn at (shrunk: its COLLISION_GEOMETRY_SIZE_MULT), going there
@@ -1220,7 +1220,7 @@ void startAnimation(Runtime &r, bool keepTime)
 	// (IDA round 8, 8.9.3) the blend's length is kept within 1 .. the new animation's frames - 1 (none for one shorter)
 	const float newFrames = e.anim && e.anim->frameCount ? (float)e.anim->frameCount : 0.0f;
 	const float blendTime = std::min(std::max(e.blendTime, 1.0f), newFrames - 1.0f);
-	if (blending && !keepTime && e.blendTime > 0 && blendTime >= 1.0f && r.model && r.poseModel == r.model && !r.pivots.empty() &&
+	if (blending && r.model && !r.model->isGltf() && !keepTime && e.blendTime > 0 && blendTime >= 1.0f && r.model && r.poseModel == r.model && !r.pivots.empty() &&
 	    r.pivots.size() == r.model->pivotCount() && !(r.states && r.states->dynamics))
 	{
 		const RA3Render::Xform toObject = inverseOf(r.poseWorld);
@@ -1662,7 +1662,7 @@ const RA3Render::Model *defaultModelOf(const ThingTemplate *t)
 						break;
 					}
 		if (!found && md->m_model.isNotEmpty())
-			found = RA3Render::model(idOf(md->m_model));
+			found = RA3Render::model(md->m_model.str());
 	}
 	s_defaultModels[t] = found;
 	return found;
@@ -2175,7 +2175,7 @@ void RA3ModelDraw::poseNow()
 		{
 			// the INI's model, turret and animations (no GameObject to read the states from)
 			ModelState m;
-			m.model = RA3Render::model(idOf(d->m_model));
+			m.model = RA3Render::model(d->m_model.str());
 			m.turret = d->m_turretBone.str();
 			m.pitch = d->m_turretPitchBone.str();
 			r.legacy.models.push_back(m);
@@ -2183,7 +2183,7 @@ void RA3ModelDraw::poseNow()
 			if (d->m_idleAnimation.isNotEmpty())
 			{
 				AnimEntry e;
-				e.anim = RA3Render::animation(idOf(d->m_idleAnimation));
+				e.anim = m.model ? RA3Render::animation(*m.model,d->m_idleAnimation.str()) : nullptr;
 				idle.anims.push_back(e);
 			}
 			r.legacy.anims.push_back(idle);
@@ -2193,7 +2193,7 @@ void RA3ModelDraw::poseNow()
 				move.cond.yes.set(MODELCONDITION_MOVING);
 				move.cond.count = 1;
 				AnimEntry e;
-				e.anim = RA3Render::animation(idOf(d->m_moveAnimation));
+				e.anim = m.model ? RA3Render::animation(*m.model,d->m_moveAnimation.str()) : nullptr;
 				move.anims.push_back(e);
 				r.legacy.anims.push_back(move);
 			}
@@ -3676,7 +3676,7 @@ void RA3ModelDraw::loadPostProcess()
 struct RA3GhostSnapshot::Piece
 {
 	const RA3Render::Model *model = nullptr;
-	std::vector<RA3Render::Xform> pivots;
+	RA3Render::Pose pivots;
 	unsigned rgb = 0;
 	std::vector<uint8_t> hidden;
 	std::vector<RA3Render::TextureSwap> textures;
