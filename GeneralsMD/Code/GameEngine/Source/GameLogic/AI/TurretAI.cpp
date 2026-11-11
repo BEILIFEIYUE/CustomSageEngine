@@ -90,9 +90,9 @@ static StateReturnType frameToSleepTime(
 // the Hammer's SWITCHED_WEAPONS (leech beam) and the Apocalypse's GENERIC_TOGGLE_STATE (harpoon), E2): the turret's busy
 // family. 0 / 1 / 5 [7FF2F0 -> 6]; 2 [7FF2F0 -> 8]; 6 recenter -> 7; 7 waits [7FF350 -> 0, 833580 -> 8]; 8 recenter -> 9;
 // 9 = AIM with the body aiming (within 0.1 rad: 7EE380) -> 10, failing -> 7; 10 may fire (6DBFF0 takes it as 3); 6 / 8 /
-// 9 / 10 [7FF350 -> 0]. Ours: 10 is our FIRE state (a shot, back to 9; 9 does not look at the body again for that target:
-// the original's 10 stays and its slot fires: STAND-IN). Rules 4 only; GGC_RA3_TURRET_BUSY_OLD=1: none of it (S3-2's
-// no-scan only)
+// 9 / 10 [7FF350 -> 0]. Ours: 10 is TurretAIRA3BusyFireState (r27 D S-6b (a): it stays and fires; GGC_RA3_TURRET_BUSY10_OLD=1:
+// r26's stand-in, a shot and back to 9, 9 not looking at the body again for that target). Rules 4 only;
+// GGC_RA3_TURRET_BUSY_OLD=1: none of it (S3-2's no-scan only)
 static Bool ra3TurretBusyOn( const Object *owner )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TURRET_BUSY_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_BUSY_OLD")[0] == '1';
@@ -111,6 +111,32 @@ static Bool ra3HardpointSplitOn( const Object *owner )
 		return FALSE;
 	return OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE );
 }
+// (rules 4, r27 D S-6b) rules 4 proper: the Red Alert 3 rule set, rules version 3 up with the physics on (the r4 sets' form;
+// rules 2 with the physics forced, r4g2, keeps r26's turret)
+static Bool ra3TurretRules4( const Object *owner )
+{
+	return TheGlobalData->m_ra3Only && ra3WeaponPermit( owner ) && OpenCNCRules::version() >= 3 &&
+		OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS );
+}
+// (rules 4, r27 D S-6b (a); IDA r27 D 27.4.2 (3), E1: state_defs_r27 row 10, UnitAIBusyState C50E10, enter and update 8805C0
+// (always 0), its success / failure 7 never reached, its one condition 7FF350 -> 0; 835540 takes 10 as 3 (the same target):
+// the weapon may fire every frame) 10 stays in 10 and fires whenever its weapon is ready and the target in reach, until the
+// turret is not busy (-> 0); it looks neither at the body again nor at a changed target (both follow the turret's record),
+// and 9 always looks at the body (m_ra3BusyAimed unused). GGC_RA3_TURRET_BUSY10_OLD=1: r26's stand-in
+static Bool ra3Busy10On( const Object *owner )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TURRET_BUSY10_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_BUSY10_OLD")[0] == '1';
+	return !old && ra3TurretRules4( owner );
+}
+// (rules 4, r27 D S-6b (c); 27.4.2 (2), E1: 838150 updates the turret machine again the next frame when its state returns
+// <= 0 (1889), and no state of 0-10 returns more (7EE450, 812F20, 7F1F30, 812FD0, 833900, 833AA0, 8805C0): it runs every
+// frame, a change of InvalidIdleScanObjectStatus is seen the next frame; only a dead owner sleeps (15 frames)) ours idle
+// (0) and hold (5) do not sleep till their next look either. GGC_RA3_TURRET_POLL_OLD=1: they sleep, as Generals'
+static Bool ra3TurretPollOn( const Object *owner )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TURRET_POLL_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_POLL_OLD")[0] == '1';
+	return !old && ra3TurretRules4( owner );
+}
 static Bool isRA3BusyState( StateID sid )
 {
 	return sid == TURRETAI_RA3_BUSY_RECENTER || sid == TURRETAI_RA3_BUSY || sid == TURRETAI_RA3_BUSY_RECENTER_AIM ||
@@ -120,6 +146,39 @@ static TurretAI *ra3TurretOf( State *st ) { return ((TurretStateMachine *)st->ge
 static Bool ra3TurretBusyCond( State *st, void * ) { TurretAI *t = ra3TurretOf( st ); return t != nullptr && t->isRA3Busy(); }
 static Bool ra3TurretNotBusyCond( State *st, void * ) { TurretAI *t = ra3TurretOf( st ); return t != nullptr && !t->isRA3Busy(); }
 static Bool ra3TurretTargetCond( State *st, void * ) { TurretAI *t = ra3TurretOf( st ); return t != nullptr && t->ra3HasTurretTargetObject(); }
+// (r27 D S-6b (a)) the original's 10 has no range condition (7FF350 alone); GGC_RA3_TURRET_BUSY10_OLD=1: out of range -> 9
+static Bool ra3BusyFireOutOfRange( State *st, void *ud )
+{
+	return !ra3Busy10On( st->getMachineOwner() ) && outOfWeaponRangeObject( st, ud );
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, r27 D S-6b (a)) 10, UnitAIBusyState: it stays. Each update, the target there and in reach (the weapon
+	set's own test, outOfWeaponRangeObject), the weapon's request is noted and FIRE's shot tried (AIAttackFireWeaponState:
+	the PreFire, the clip, the sounds; it fires only when the weapon is ready); never a success or a failure (the turret
+	leaves 10 by its condition, not busy -> 0). GGC_RA3_TURRET_BUSY10_OLD=1, or not rules 4 proper: FIRE's update as
+	before (a shot, back to 9) */
+class TurretAIRA3BusyFireState : public AIAttackFireWeaponState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIRA3BusyFireState, "TurretAIRA3BusyFireState")
+public:
+	TurretAIRA3BusyFireState( StateMachine *machine, NotifyWeaponFiredInterface *att ) : AIAttackFireWeaponState( machine, att ) { }
+	virtual StateReturnType update() override
+	{
+		Object *obj = getMachineOwner();
+		if ( !ra3Busy10On( obj ) )
+			return AIAttackFireWeaponState::update();
+		Object *victim = getMachineGoalObject();
+		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) )
+		{
+			if ( Weapon *weapon = obj->getCurrentWeapon() )
+				weapon->ra3NoteRequest();
+			(void)AIAttackFireWeaponState::update();
+		}
+		return STATE_CONTINUE;
+	}
+};
+EMPTY_DTOR(TurretAIRA3BusyFireState)
 
 TurretStateMachine::TurretStateMachine( TurretAI* tai, Object *obj, AsciiString name ) : m_turretAI(tai), StateMachine( obj, name )
 {
@@ -154,7 +213,7 @@ TurretStateMachine::TurretStateMachine( TurretAI* tai, Object *obj, AsciiString 
 	static const StateConditionInfo busyFires[] =
 	{
 		StateConditionInfo(ra3TurretNotBusyCond, TURRETAI_IDLE, nullptr),
-		StateConditionInfo(outOfWeaponRangeObject, TURRETAI_RA3_BUSY_AIM, nullptr),
+		StateConditionInfo(ra3BusyFireOutOfRange, TURRETAI_RA3_BUSY_AIM, nullptr),
 		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
 	};
 
@@ -169,7 +228,7 @@ TurretStateMachine::TurretStateMachine( TurretAI* tai, Object *obj, AsciiString 
 	defineState( TURRETAI_RA3_BUSY,					newInstance(TurretAIRA3BusyState)( this ), TURRETAI_IDLE, TURRETAI_RA3_BUSY_AIM, busyWaits );
 	defineState( TURRETAI_RA3_BUSY_RECENTER_AIM,	newInstance(TurretAIRecenterTurretState)( this ), TURRETAI_RA3_BUSY_AIM, TURRETAI_RA3_BUSY_AIM, busyEnds );
 	defineState( TURRETAI_RA3_BUSY_AIM,			newInstance(TurretAIAimTurretState)( this, TRUE ), TURRETAI_RA3_BUSY_FIRE, TURRETAI_RA3_BUSY, busyEnds );
-	defineState( TURRETAI_RA3_BUSY_FIRE,			newInstance(AIAttackFireWeaponState)( this, tai ), TURRETAI_RA3_BUSY_AIM, TURRETAI_RA3_BUSY_AIM, busyFires );
+	defineState( TURRETAI_RA3_BUSY_FIRE,			newInstance(TurretAIRA3BusyFireState)( this, tai ), TURRETAI_RA3_BUSY_AIM, TURRETAI_RA3_BUSY_AIM, busyFires );
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1358,8 +1417,9 @@ StateReturnType TurretAIAimTurretState::update()
 	const Real REL_THRESH = 0.035f;	// about 2 degrees. (getRelativeAngle2D is current only accurate to about 1.25 degrees)
 	// OpenCNC (rules 4, r26 D S-6) 9 (TurretAIAimTurretStateWhenBusy: 833900 with vt+0x50 = 7EE380): the turret is not turned
 	// (8 recentred it); aimed = the body faces the aim point within 0.1 rad (the body turns: AIAttackAimAtTargetState's
-	// ra3BodyAims); once passed for this target, not looked at again (m_ra3BusyAimed: the original's 10 stays)
-	Bool turnAlignedToNemesis = m_ra3Busy ? (turret->m_ra3BusyAimed || fabs(relAngle) <= 0.1f)
+	// ra3BodyAims). GGC_RA3_TURRET_BUSY10_OLD=1 (r26's stand-in): once passed for this target, not looked at again
+	// (m_ra3BusyAimed); r27 D S-6b (a): 10 stays, so 9 always looks
+	Bool turnAlignedToNemesis = m_ra3Busy ? ((turret->m_ra3BusyAimed && !ra3Busy10On(obj)) || fabs(relAngle) <= 0.1f)
 		: turret->friend_turnTowardsAngle(aimAngle, turnSpeedModifier, REL_THRESH);
 
 	// this section we do even if sweep is "disabled", so that we can start firing
@@ -1587,6 +1647,8 @@ StateReturnType TurretAIIdleState::onEnter()
 	resetIdleScan();
 
 	TurretAI* turret = getTurretAI();
+	if (ra3TurretPollOn(getMachineOwner()))
+		return STATE_CONTINUE;	// (rules 4, r27 D S-6b (c): every frame, as 7EE450)
 	return frameToSleepTime(turret->friend_getNextIdleMoodTargetFrame(), m_nextIdleScan);
 }
 
@@ -1608,6 +1670,8 @@ StateReturnType TurretAIIdleState::update()
 	TurretAI* turret = getTurretAI();
 	turret->friend_checkForIdleMoodTarget();
 
+	if (ra3TurretPollOn(getMachineOwner()))
+		return STATE_CONTINUE;	// (rules 4, r27 D S-6b (c): every frame, as 7EE450)
 	return frameToSleepTime(turret->friend_getNextIdleMoodTargetFrame(), m_nextIdleScan);
 }
 
@@ -1731,6 +1795,8 @@ StateReturnType TurretAIHoldTurretState::onEnter()
 	m_timestamp = TheGameLogic->getFrame() + getTurretAI()->getRecenterTime();
 
 	TurretAI* turret = getTurretAI();
+	if (ra3TurretPollOn(getMachineOwner()))
+		return STATE_CONTINUE;	// (rules 4, r27 D S-6b (c): every frame, as 7F1F30)
 	return frameToSleepTime(turret->friend_getNextIdleMoodTargetFrame(), m_timestamp);
 }
 
@@ -1754,5 +1820,7 @@ StateReturnType TurretAIHoldTurretState::update()
 	TurretAI* turret = getTurretAI();
 	turret->friend_checkForIdleMoodTarget();
 
+	if (ra3TurretPollOn(getMachineOwner()))
+		return STATE_CONTINUE;	// (rules 4, r27 D S-6b (c): every frame, as 7F1F30)
 	return frameToSleepTime(turret->friend_getNextIdleMoodTargetFrame(), m_timestamp);
 }

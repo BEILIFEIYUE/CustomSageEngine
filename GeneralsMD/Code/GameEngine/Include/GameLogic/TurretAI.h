@@ -337,7 +337,7 @@ public:
 	UnsignedInt m_ra3PermitFrame = 0;				///< (S3-2) the last frame its aim's check passed
 	Bool m_ra3FireOnEntry = FALSE;					///< (S3-2) passed the frame before too: its Fire state fires as entered
 	Bool m_ra3AimPending = FALSE;					///< (r25 D (a) change 2) an object target to aim at, at the next update (not saved)
-	Bool m_ra3BusyAimed = FALSE;					///< (r26 D S-6) 9 passed for this target: 10 does not look again (not saved)
+	Bool m_ra3BusyAimed = FALSE;					///< (r26 D S-6) 9 passed for this target: 10 does not look again (not saved; GGC_RA3_TURRET_BUSY10_OLD=1 only since r27 D S-6b)
 
 	// this will cause the turret to continuously track the given victim.
 	// passing null will allow the turret to revert back to "normal" position.

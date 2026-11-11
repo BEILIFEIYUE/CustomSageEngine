@@ -585,6 +585,7 @@
 { "TurretAIRecenterTurretState", 600, 32 },
 { "TurretAIHoldTurretState", 600, 32 },
 { "TurretAIRA3BusyState", 600, 32 },	// OpenCNC (rules 4, r26 D S-6): the turret's busy wait
+{ "TurretAIRA3BusyFireState", 600, 32 },	// OpenCNC (rules 4, r27 D S-6b): the turret's busy 10 (it stays)
 { "JetOrHeliTaxiState", 64, 32 },
 { "JetTakeoffOrLandingState", 64, 32 },
 { "JetPauseBeforeTakeoffState", 64, 32 },

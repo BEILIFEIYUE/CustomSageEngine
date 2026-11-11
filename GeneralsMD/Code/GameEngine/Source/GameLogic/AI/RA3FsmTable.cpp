@@ -2102,8 +2102,11 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		if ( !position )
 			tur = ai->getWhichTurretForCurWeapon();
 		// (rules 4, r26 D S-6) a busy turret (TurretAI::isRA3Busy) does not take the aim: the body turns (the turret's 9
-		// waits for the body within 0.1 rad: 7EE380). STAND-IN: what 6F7D10's turret answers (its vt+8) in the busy family
-		// is not exported; the body has to turn for 9 to pass (r27 ask)
+		// waits for the body within 0.1 rad: 7EE380). Settled (r28 B 28.5.1, E1 + E2): 7F4650 does not look at the turret's
+		// machine; 6F7D10's slot gives the turret's target record (81C600), whose vt+8 (C5A2B8[2] = 80E2B0) is true with no
+		// turret, false while the owner has a status of the turret's InvalidIdleScanObjectStatus (the busy test 7FF2F0's
+		// mask), else 7F2940's arc test: a busy turret does not take the aim, the body turns. The arc test (the body-relative
+		// angle less NaturalTurretAngle within the turret's MaxDeflection) is not done: the default 180 / 180 always takes it
 		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f && !ai->isTurretRA3Busy( tur ) )
 		{
 			if ( ai->isLocomotorGoalAngle() )
