@@ -29,7 +29,9 @@ build/xmake/GeneralsMD/ra3push_test.exe > $Q/push_test.txt 2>&1; echo "ra3push_t
 build/xmake/GeneralsMD/ra3mover_test.exe > $Q/mover_builtin.txt 2>&1; echo "ra3mover_test exit $?"; grep -a "hammer:\|PASS:\|FAIL" $Q/mover_builtin.txt | tr -d '\r' | head
 build/xmake/GeneralsMD/ra3mover_test.exe "C:/personal/outsidedata/ida_exports_round15/ida_exports_round15/20261102T034441Z_b2/hammer_three_segments_30_steps.tsv" > $Q/mover_tsv.txt 2>&1; echo "ra3mover_test (tsv) exit $?"; grep -a "hammer:\|PASS:\|FAIL" $Q/mover_tsv.txt | tr -d '\r' | head
 cmp2() { l=$(grep -a "^crc frame" $1 | tr -d '\r'); c=$(echo "$l" | grep -c .); d=$(echo "$l" | awk '$5 != $7' | grep -c .); f=$(echo "$l" | awk '$5 != $7' | head -1 | awk '{print $3}'); echo "$2: $c checkpoints, $d differ ${f:+(first $f)}"; }
-sets() { sed "s/@P@/$P/g" > "$Q/sets/$1.txt"; }  # sets <name> < run lines
+sets() { sed "s/@P@/$P/g${2:+; s/^/$2 /}" > "$Q/sets/$1.txt"; }  # sets <name> [environment for every line] < run lines
+# (landing L) rules 4 is the Red Alert 3 default: the rules-3 sets (g3, p, oldp) are pinned by GGC_NEW_GAME_RULES=3; g4 is
+# the 128 of g3 by the default rules; the a / b / o / pl / t11 sets keep GGC_RULES_ON (the same features as the default)
 sets replays <<'EOF'
 rm -f "$GOUT/test1.txt"; cd "$ZH" && MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 200 "$EXE" -useCwd -headless -replay test1.rep > "$GOUT/test1.txt" 2> "$GOUT/test1.err"
 rm -f "$GOUT/6v6.txt"; cd "$ZH" && MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 200 "$EXE" -useCwd -headless -replay ocn_6v6_base.rep > "$GOUT/6v6.txt" 2> "$GOUT/6v6.err"
@@ -38,6 +40,7 @@ rm -f "$GOUT/test1x.txt"; cd "$ZH" && MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 
 rm -f "$GOUT/6v6x.txt"; cd "$ZH" && MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 200 "$EXE" -useCwd -headless -ra3game C:/personal/56134 -replay ocn_6v6_base.rep > "$GOUT/6v6x.txt" 2> "$GOUT/6v6x.err"
 env MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 600 "$EXE" $RA3 -replay ocn_ra3_ai12_m2.rep > $Q/m2n.txt 2> $Q/m2n.err
 env MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 600 "$EXE" $RA3 -replay ocn_ra3_ai12_m3.rep > $Q/m3n.txt 2> $Q/m3n.err
+env MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 600 "$EXE" $RA3 -replay ocn_ra3_ai12_m4.rep > $Q/m4n.txt 2> $Q/m4n.err
 env GGC_RULES_ON=bridge MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 600 "$EXE" $RA3 -replay ocn_ra3_ai12_m3.rep > $Q/m3b.txt 2> $Q/m3b.err
 env GGC_RULES_ON=fsm GGC_FSM_CRC_OFF=1 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 600 "$EXE" $RA3 -replay ocn_ra3_ai12_m3.rep > $Q/m3f.txt 2> $Q/m3f.err
 env GGC_RULES_ON=fsm GGC_FSM_CRC_OFF=1 GGC_RA3_YIELD_OLD=1 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 600 "$EXE" $RA3 -replay ocn_ra3_ai12_m3.rep > $Q/m3fo.txt 2> $Q/m3fo.err
@@ -175,7 +178,7 @@ GGC_NEW_GAME_RULES=2 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -set
 GGC_NEW_GAME_RULES=2 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\walls.txt' > build/scenarios/@P@g2/walls.out 2> build/scenarios/@P@g2/walls.err; echo "exit $?" > build/scenarios/@P@g2/walls.exit
 GGC_NEW_GAME_RULES=2 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\wrecks.txt' > build/scenarios/@P@g2/wrecks.out 2> build/scenarios/@P@g2/wrecks.err; echo "exit $?" > build/scenarios/@P@g2/wrecks.exit
 EOF
-sets g3 <<'EOF'
+sets g3 GGC_NEW_GAME_RULES=3 <<'EOF'
 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\abilities.txt' > build/scenarios/@P@g3/abilities.out 2> build/scenarios/@P@g3/abilities.err; echo "exit $?" > build/scenarios/@P@g3/abilities.exit
 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\abilities2.txt' > build/scenarios/@P@g3/abilities2.out 2> build/scenarios/@P@g3/abilities2.err; echo "exit $?" > build/scenarios/@P@g3/abilities2.exit
 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\abilitycancel.txt' > build/scenarios/@P@g3/abilitycancel.out 2> build/scenarios/@P@g3/abilitycancel.err; echo "exit $?" > build/scenarios/@P@g3/abilitycancel.exit
@@ -305,6 +308,7 @@ MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\Ge
 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\walls.txt' > build/scenarios/@P@g3/walls.out 2> build/scenarios/@P@g3/walls.err; echo "exit $?" > build/scenarios/@P@g3/walls.exit
 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\wrecks.txt' > build/scenarios/@P@g3/wrecks.out 2> build/scenarios/@P@g3/wrecks.err; echo "exit $?" > build/scenarios/@P@g3/wrecks.exit
 EOF
+sed "s/^GGC_NEW_GAME_RULES=3 //; s#/${P}g3/#/${P}g4/#g" "$Q/sets/g3.txt" > "$Q/sets/g4.txt"   # (landing L) g4: g3 by the default rules
 sets a <<'EOF'
 GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\automove.txt' > build/scenarios/@P@a/automove.out 2> build/scenarios/@P@a/automove.err; echo "exit $?" > build/scenarios/@P@a/automove.exit
 GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\orders.txt' > build/scenarios/@P@a/orders.out 2> build/scenarios/@P@a/orders.err; echo "exit $?" > build/scenarios/@P@a/orders.exit
@@ -365,7 +369,7 @@ GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" 
 GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\reverse_move.txt' > build/scenarios/@P@b/reverse_move.out 2> build/scenarios/@P@b/reverse_move.err; echo "exit $?" > build/scenarios/@P@b/reverse_move.exit
 GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\move_facing.txt' > build/scenarios/@P@b/move_facing.out 2> build/scenarios/@P@b/move_facing.err; echo "exit $?" > build/scenarios/@P@b/move_facing.exit
 EOF
-sets p <<'EOF'
+sets p GGC_NEW_GAME_RULES=3 <<'EOF'
 GGC_RULES_ON=physics MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\automove.txt' > build/scenarios/@P@p/automove.out 2> build/scenarios/@P@p/automove.err; echo "exit $?" > build/scenarios/@P@p/automove.exit
 GGC_RULES_ON=physics MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\orders.txt' > build/scenarios/@P@p/orders.out 2> build/scenarios/@P@p/orders.err; echo "exit $?" > build/scenarios/@P@p/orders.exit
 GGC_RULES_ON=physics MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\production.txt' > build/scenarios/@P@p/production.out 2> build/scenarios/@P@p/production.err; echo "exit $?" > build/scenarios/@P@p/production.exit
@@ -478,7 +482,7 @@ GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" 
 GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\reverse_move.txt' > build/scenarios/@P@olda/reverse_move.out 2> build/scenarios/@P@olda/reverse_move.err; echo "exit $?" > build/scenarios/@P@olda/reverse_move.exit
 GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\move_facing.txt' > build/scenarios/@P@olda/move_facing.out 2> build/scenarios/@P@olda/move_facing.err; echo "exit $?" > build/scenarios/@P@olda/move_facing.exit
 EOF
-sets oldp <<'EOF'
+sets oldp GGC_NEW_GAME_RULES=3 <<'EOF'
 GGC_RULES_ON=physics MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\automove.txt' > build/scenarios/@P@oldp/automove.out 2> build/scenarios/@P@oldp/automove.err; echo "exit $?" > build/scenarios/@P@oldp/automove.exit
 GGC_RULES_ON=physics MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\orders.txt' > build/scenarios/@P@oldp/orders.out 2> build/scenarios/@P@oldp/orders.err; echo "exit $?" > build/scenarios/@P@oldp/orders.exit
 GGC_RULES_ON=physics MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish 'map_mp_2_feasel1' -ra3scenario 'C:\\personal\\GeneralsGameCode\\tools\\ra3\\scenarios\\production.txt' > build/scenarios/@P@oldp/production.out 2> build/scenarios/@P@oldp/production.err; echo "exit $?" > build/scenarios/@P@oldp/production.exit
@@ -561,13 +565,14 @@ env GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$E
 env GGC_RULES_ON=physics,fsm MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" $B -ra3scenario 'C:\personal\GeneralsGameCode\tools\ra3\scenarios\planning.txt' > build/scenarios/@P@oldpl/planning_b.out 2> build/scenarios/@P@oldpl/planning_b.err; r=$?; echo "planning_b exit $r"; echo "exit $r" > build/scenarios/@P@oldpl/planning_b.exit
 env GGC_RULES_ON=physics,fsm GGC_FSM_ONLY=0,13,42,26,8,85,83,37,86 MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" $B -ra3scenario 'C:\personal\GeneralsGameCode\tools\ra3\scenarios\planning.txt' > build/scenarios/@P@oldpl/planning_n1.out 2> build/scenarios/@P@oldpl/planning_n1.err; r=$?; echo "planning_n1 exit $r"; echo "exit $r" > build/scenarios/@P@oldpl/planning_n1.exit
 EOF
-for s in g2 g3 a b p t11 o pl olda oldp oldt11 oldo oldpl; do rm -rf build/scenarios/$P$s; mkdir -p build/scenarios/$P$s; done
-$RP "$Q/sets/replays.txt" "$Q/sets/g2.txt" "$Q/sets/g3.txt" "$Q/sets/a.txt" "$Q/sets/b.txt" "$Q/sets/p.txt" "$Q/sets/t11.txt" "$Q/sets/o.txt" "$Q/sets/pl.txt"
+for s in g2 g3 g4 a b p t11 o pl olda oldp oldt11 oldo oldpl; do rm -rf build/scenarios/$P$s; mkdir -p build/scenarios/$P$s; done
+$RP "$Q/sets/replays.txt" "$Q/sets/g2.txt" "$Q/sets/g3.txt" "$Q/sets/g4.txt" "$Q/sets/a.txt" "$Q/sets/b.txt" "$Q/sets/p.txt" "$Q/sets/t11.txt" "$Q/sets/o.txt" "$Q/sets/pl.txt"
 l=$(grep -a "^crc frame" $GOUT/6v6m2.txt | tr -d '\r'); c=$(echo "$l" | grep -c .); d=$(echo "$l" | awk '$5 != $7' | grep -c .); echo "6v6m2: $c checkpoints, $d differ"
 for n in test1 6v6; do l=$(grep -a "^crc frame" $GOUT/$n.txt | tr -d '\r'); c=$(echo "$l" | grep -c .); d=$(diff <(echo "$l" | awk '{print $3,$5}') <(tr -d '\r' < build/crc_base_$n.txt | awk '{print $3,$5}') | grep -c '^<'); echo "$n: $c checkpoints, $d differ"; done
 for n in test1x 6v6x; do b=${n%x}; l=$(grep -a "^crc frame" $GOUT/$n.txt | tr -d '\r'); c=$(echo "$l" | grep -c .); d=$(diff <(echo "$l" | awk '{print $3,$5}') <(tr -d '\r' < build/crc_base_$b.txt | awk '{print $3,$5}') | grep -c '^<'); echo "$n (Generals with -ra3game): $c checkpoints, $d differ"; done
 cmp2 $Q/m2n.txt "ocn_ra3_ai12_m2 (b7 recording)"
 cmp2 $Q/m3n.txt "ocn_ra3_ai12_m3 (b7 recording)"
+cmp2 $Q/m4n.txt "ocn_ra3_ai12_m4 (rules 4, landing L)"
 cmp2 $Q/m3b.txt "ocn_ra3_ai12_m3 (frozen, GGC_RULES_ON=bridge)"
 cmp2 $Q/m3f.txt "ocn_ra3_ai12_m3 (fsm neutral)"
 cmp2 $Q/m3fo.txt "ocn_ra3_ai12_m3 (fsm neutral, GGC_RA3_YIELD_OLD=1)"
@@ -577,6 +582,6 @@ cmp2 $Q/m3fx3.txt "ocn_ra3_ai12_m3 (fsm neutral, the three F2c _OLD=1)"
 export GGC_RA3_ROTATE_ANGLE_OLD=1 GGC_RA3_ROTATE_PATH_OLD=1 GGC_RA3_UNDEFINED_STATE_OLD=1; echo "--- all three F2c _OLD=1 from here"
 $RP "$Q/sets/olda.txt" "$Q/sets/oldp.txt" "$Q/sets/oldt11.txt" "$Q/sets/oldo.txt" "$Q/sets/oldpl.txt"
 unset GGC_RA3_ROTATE_ANGLE_OLD GGC_RA3_ROTATE_PATH_OLD GGC_RA3_UNDEFINED_STATE_OLD; echo "--- _OLD unset"
-for s in g2 g3 a b p olda oldp; do echo all done > build/scenarios/$P$s/done.txt; done
+for s in g2 g3 g4 a b p olda oldp; do echo all done > build/scenarios/$P$s/done.txt; done
 echo "fullpar $P: $(( $(date +%s) - T0 )) s"
 echo ALLDONE
