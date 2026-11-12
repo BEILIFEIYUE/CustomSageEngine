@@ -141,7 +141,7 @@ rem 跑一个测试场景（不开窗口、全速）
 
 | 文件 | 放到 |
 |---|---|
-| `test1.rep`、`ocn_6v6_base.rep`、`ocn_6v6_m2.rep`、`ocn_ra3_ai12_m2.rep`、`ocn_ra3_ai12_m3.rep` | `文档\Command and Conquer Generals Zero Hour Data\Replays\` |
+| `test1.rep`、`ocn_6v6_base.rep`、`ocn_6v6_m2.rep`、`ocn_ra3_ai12_m2.rep`、`ocn_ra3_ai12_m3.rep`、`ocn_ra3_ai12_m4.rep` | `文档\Command and Conquer Generals Zero Hour Data\Replays\` |
 | `Death Valley 12\`（将军的 12 人图） | `文档\Command and Conquer Generals Zero Hour Data\Maps\` |
 | `map_mp_12_feasel1\`（红警 3 的 12 人图） | `文档\Command and Conquer Generals Zero Hour Data\data\maps\` |
 | `crc_base_test1.txt`、`crc_base_6v6.txt` | 仓库的 `build\` |
@@ -156,7 +156,8 @@ rem 跑一个测试场景（不开窗口、全速）
 | `6v6` | `ocn_6v6_base.rep` | OpenCNC 规则 1 | 180 | 基线文件 `crc_base_6v6.txt` |
 | `6v6m2` | `ocn_6v6_m2.rep` | 规则 2（CORE-MATH） | 181 | 录像里记的 CRC |
 | `ra3` | `ocn_ra3_ai12_m2.rep` | 红警 3，规则 2 | 271（每秒 15 个逻辑帧） | 录像里记的 CRC |
-| `ra3m3` | `ocn_ra3_ai12_m3.rep` | 红警 3，规则 3（新寻路，2026-11-01 起新对局默认） | 271 | 录像里记的 CRC |
+| `ra3m3` | `ocn_ra3_ai12_m3.rep` | 红警 3，规则 3（新寻路，2026-11-01 到落地 L 的新对局默认） | 271 | 录像里记的 CRC |
+| `ra3m4` | `ocn_ra3_ai12_m4.rep` | 红警 3，规则 4（红警 3 自己的状态机、新物理；落地 L 起新对局默认） | 271 | 录像里记的 CRC |
 
 两个将军的 6v6 录像是 12 个电脑在 Death Valley 12 上打 18000 个逻辑帧；红警 3 的是 12 个电脑在 `map_mp_12_feasel1` 上打 30 分钟。
 
@@ -196,7 +197,7 @@ tools/ra3/ra3test_local.sh record             # 重录红警 3 的基线录像�
 ```
 
 - 快速场景：`crush stances naval air sub production construction armor veterancy deaths wrecks c4 freeze`，覆盖碾压、姿态、海军、空军、潜艇、生产、建造、护甲、老兵、死亡、残骸、C4、冰冻。每个场景一行：期望通过数、最后的 CRC 和检查点数。现在 `construction` 本来就有 1 项不过，看的是改动前后有没有变。
-- `record`：12 个电脑的 `ai6v6` 场景无界面跑两次，两次的 CRC 完全相同，才把第二次的录像换成用户数据里的 `ocn_ra3_ai12_m3.rep`（规则 3；旧的改名留着；`RA3TEST_RULES=2` 录规则 2 的 `ocn_ra3_ai12_m2.rep`）。之后再跑一次 `tools/crccheck_local.sh ra3m3`（或 `ra3`）确认回放一致。想先试一试、不动现有的基线：设 `RA3TEST_RECORD_TO=<文件>`，新录像只存到那个文件。
+- `record`：12 个电脑的 `ai6v6` 场景无界面跑两次，两次的 CRC 完全相同，才把第二次的录像换成用户数据里的 `ocn_ra3_ai12_m4.rep`（规则 4；旧的改名留着；`RA3TEST_RULES=2` / `3` 录规则 2 / 3 的 `ocn_ra3_ai12_m2.rep` / `_m3.rep`）。之后再跑一次 `tools/crccheck_local.sh ra3m4`（或 `ra3m3`、`ra3`）确认回放一致。想先试一试、不动现有的基线：设 `RA3TEST_RECORD_TO=<文件>`，新录像只存到那个文件。
 
 ### 怎样算通过
 
@@ -218,7 +219,7 @@ tools/ra3/ra3test_local.sh record             # 重录红警 3 的基线录像�
   ```
   `6v6m2` 用 CORE-MATH（确定性的数学库），换 CPU 结果也一样。
 - **红警 3**：红警 3 的对局用规则 2（CORE-MATH），和 CPU 无关；但游戏数据（语言、版本）不同时 `ra3` 可能对不上。先用没改过的提交跑 `ra3test_local.sh record`，录一个自己的基线，再按上面的步骤比。快速场景也是先在没改过的提交上跑一次当作"before"。
-- 录像和代码要对应：维护者有意改红警 3 逻辑时会重录 `ocn_ra3_ai12_m2.rep` / `ocn_ra3_ai12_m3.rep`。拿到的录像和你的代码不是同一个提交时，`ra3` 对不上不一定是你改坏的；向维护者要对应的录像，或者自己 `record`。
+- 录像和代码要对应：维护者有意改红警 3 逻辑时会重录 `ocn_ra3_ai12_m2.rep` / `ocn_ra3_ai12_m3.rep` / `ocn_ra3_ai12_m4.rep`（落地 L 起红警 3 新对局默认规则 4，规则 4 的改动看 `ra3m4`）。拿到的录像和你的代码不是同一个提交时，`ra3` 对不上不一定是你改坏的；向维护者要对应的录像，或者自己 `record`。
 
 ## 七、其他工具
 

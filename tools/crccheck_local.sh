@@ -3,7 +3,7 @@
 # tools/crccheck.sh 是维护者开发机专用的（路径写死，经 tools/runwin.sh 排队），别的机器用这个。
 #
 # 用法：
-#   tools/crccheck_local.sh [test1|6v6|6v6m2|ra3|ra3m3|zh|all]...   放录像、比较 CRC（默认 zh = test1 6v6 6v6m2）
+#   tools/crccheck_local.sh [test1|6v6|6v6m2|ra3|ra3m3|ra3m4|zh|all]...   放录像、比较 CRC（默认 zh = test1 6v6 6v6m2）
 #   tools/crccheck_local.sh base test1|6v6                    用当前版本放一遍，记成基线 crc_base_<名>.txt
 #
 # 四个基准：
@@ -12,6 +12,7 @@
 #   6v6m2   ocn_6v6_m2.rep      规则 2（CORE-MATH），181 个，和录像里记的 CRC 比
 #   ra3     ocn_ra3_ai12_m2.rep 红警 3，规则 2，271 个（每秒 15 个逻辑帧），和录像里记的 CRC 比
 #   ra3m3   ocn_ra3_ai12_m3.rep 红警 3，规则 3（新寻路），271 个，和录像里记的 CRC 比
+#   ra3m4   ocn_ra3_ai12_m4.rep 红警 3，规则 4（落地 L 起默认：状态机、新物理），和录像里记的 CRC 比
 # 录像放在 文档\Command and Conquer Generals Zero Hour Data\Replays；两个 6v6 录像还要测试图（同一目录的 Maps）。
 #
 # 环境变量：
@@ -36,7 +37,7 @@ unix() { if command -v cygpath > /dev/null; then cygpath -u "$1"; else echo "$1"
 win()  { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 mixed(){ if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 
-replay_of() { case $1 in test1) echo test1.rep;; 6v6) echo ocn_6v6_base.rep;; 6v6m2) echo ocn_6v6_m2.rep;; ra3) echo ocn_ra3_ai12_m2.rep;; ra3m3) echo ocn_ra3_ai12_m3.rep;; esac; }
+replay_of() { case $1 in test1) echo test1.rep;; 6v6) echo ocn_6v6_base.rep;; 6v6m2) echo ocn_6v6_m2.rep;; ra3) echo ocn_ra3_ai12_m2.rep;; ra3m3) echo ocn_ra3_ai12_m3.rep;; ra3m4) echo ocn_ra3_ai12_m4.rep;; esac; }
 
 MODE=check
 if [ "$1" = base ]; then MODE=base; shift; [ $# -gt 0 ] || die "base 要指定 test1 或 6v6"; fi
@@ -44,9 +45,9 @@ NAMES=()
 for a in "${@:-zh}"; do
   case $a in
     zh) NAMES+=(test1 6v6 6v6m2);;
-    all) NAMES+=(test1 6v6 6v6m2 ra3 ra3m3);;
-    test1|6v6|6v6m2|ra3|ra3m3) NAMES+=("$a");;
-    *) die "不认识的基准 '$a'（test1、6v6、6v6m2、ra3、ra3m3、zh、all）";;
+    all) NAMES+=(test1 6v6 6v6m2 ra3 ra3m3 ra3m4);;
+    test1|6v6|6v6m2|ra3|ra3m3|ra3m4) NAMES+=("$a");;
+    *) die "不认识的基准 '$a'（test1、6v6、6v6m2、ra3、ra3m3、ra3m4、zh、all）";;
   esac
 done
 if [ $MODE = base ]; then
@@ -69,7 +70,7 @@ run_one() {
   check_replay "$rep"
   rm -f "$OUT/$n.txt" "$OUT/$n.err" "$OUT/$n.exit"
   echo "放 $rep ..."
-  if [ $n = ra3 ] || [ $n = ra3m3 ]; then
+  if [ $n = ra3 ] || [ $n = ra3m3 ] || [ $n = ra3m4 ]; then
     [ -n "$RA3_DIR" ] || die "测 ra3 要设置 RA3_DIR（红警 3 安装目录）"
     env $CRCCHECK_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 $((T * 5 / 2)) "$EXE" \
       -setCwd "$(win "$REPO/GeneralsMD/RA3Base")" -quickstart -nologo -noshellmap -headless \
@@ -109,7 +110,7 @@ for n in "${NAMES[@]}"; do
   if [ "$c" -eq 0 ]; then
     echo "$n: 没有检查点（$ex），录像或测试图放对了吗？看 $OUT/$n.err"; FAIL=1; continue
   fi
-  if [ $n = 6v6m2 ] || [ $n = ra3 ] || [ $n = ra3m3 ]; then
+  if [ $n = 6v6m2 ] || [ $n = ra3 ] || [ $n = ra3m3 ] || [ $n = ra3m4 ]; then
     bad=$(echo "$lines" | awk '$5 != $7' | grep -c .); what="个和录像里记的不同"
     first=$(echo "$lines" | awk '$5 != $7 {print $3; exit}')
   else

@@ -159,7 +159,8 @@ protected:
 /**
 	OpenCNC: the rules a game is played by.  RULES_RETAIL is the original game's, exactly.  OpenCNC's
 	versions may change game logic behind a new number (Common/OpenCNCRules.h says which feature comes
-	with which).  New games play by RULES_OPENCNC_CURRENT (the four-line plan, decision 1; the
+	with which).  New games play by OpenCNCRules::newGameRulesVersion(): RULES_OPENCNC_CURRENT for Red
+	Alert 3, RULES_OPENCNC_CURRENT_OTHERS for the other rule sets (landing L; the four-line plan, decision 1; the
 	environment variable GGC_NEW_GAME_RULES=<n> picks another for tests; more than 8 slots need at least
 	RULES_OPENCNC_1).  The version is recorded in the slot list string ("RV", only when it is not
 	RULES_RETAIL: a slot list without it is an original-rules game) and in skirmish saves, so that
@@ -171,8 +172,9 @@ enum RulesVersion CPP_11(: Int)
 	RULES_OPENCNC_1 = 1,		///< 16 slots, 32 players (stage 3.2)
 	RULES_OPENCNC_2 = 2,		///< deterministic math: CORE-MATH, the same results on every CPU (M2)
 	RULES_OPENCNC_3 = 3,		///< the new pathfinding for Red Alert 3: navmesh, navmesh path queries, ORCA steering (batch D)
-	RULES_OPENCNC_4 = 4,		///< (in development, no game plays by it yet) Red Alert 3's own state machines, the new physics, its bridges
-	RULES_OPENCNC_CURRENT = RULES_OPENCNC_3
+	RULES_OPENCNC_4 = 4,		///< Red Alert 3's own state machines (fsm) and the new physics, Red Alert 3's rule set alone (landing L)
+	RULES_OPENCNC_CURRENT = RULES_OPENCNC_4,			///< the newest version this build knows (an RV= above it cannot be played); new Red Alert 3 games
+	RULES_OPENCNC_CURRENT_OTHERS = RULES_OPENCNC_3	///< new Generals, C&C 3 and C&C 4 games (landing L: rules 4 is Red Alert 3's alone)
 };
 
 /**
@@ -267,7 +269,7 @@ public:
   inline void setOldFactionsOnly( Bool oldFactionsOnly );
 
 	/// OpenCNC: the RulesVersion of this game: the recorded one (replays, saves, a host's slot list),
-	/// otherwise the one for new games (RULES_OPENCNC_CURRENT, see RulesVersion)
+	/// otherwise the one for new games (OpenCNCRules::newGameRulesVersion(), see RulesVersion)
 	Int getRulesVersion() const;
 	void setRulesVersion( Int rulesVersion ) { m_rulesVersion = rulesVersion; }	///< -1: decide by the slots
 

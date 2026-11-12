@@ -2034,7 +2034,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const std::string name = w[1].substr(0, eq);
 		const std::string want = eq == std::string::npos ? std::string("1") : w[1].substr(eq + (ne != std::string::npos ? 2 : 1));
 		const char *v = getenv(name.c_str());
-		const bool is = std::string(v != nullptr ? v : "") == want;
+		std::string have = v != nullptr ? v : "";
+		// (landing L) GGC_RULES_ON unset: since rules 4 became the Red Alert 3 default a run without it can have the physics
+		// and the fsm on; the scenarios' "ifenv GGC_RULES_ON=physics,fsm" lines mean those rules, so an unset GGC_RULES_ON
+		// reads as the features this game has on ("physics,fsm", "physics", "fsm"; none: unset, as before L)
+		if (name == "GGC_RULES_ON" && have.empty())
+		{
+			const Bool ph = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS);
+			const Bool fs = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+			have = ph && fs ? "physics,fsm" : ph ? "physics" : fs ? "fsm" : "";
+		}
+		const bool is = have == want;
 		if (is == (ne == std::string::npos))
 		{
 			ScnCommand rest = c;

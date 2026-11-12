@@ -40,6 +40,7 @@
 #include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GameSpy/ThreadUtils.h"
+#include "Common/OpenCNCRules.h"	// OpenCNC (landing L): the rules version of a new game, by its rule set
 #include "GameNetwork/GameSpy/StagingRoomGameInfo.h"
 #include "GameNetwork/LANAPI.h"						// for testing packet size
 #include "GameNetwork/LANAPICallbacks.h"	// for testing packet size
@@ -343,13 +344,15 @@ Int GameInfo::getRulesVersion() const
 {
 	if (m_rulesVersion >= 0)
 		return m_rulesVersion;
-	// a new game: the current OpenCNC rules (the four-line plan, decision 1), or GGC_NEW_GAME_RULES=<n> for tests
+	// a new game: the current OpenCNC rules of its rule set (the four-line plan, decision 1; landing L: 4 for Red Alert 3,
+	// 3 for the others), or GGC_NEW_GAME_RULES=<n> for tests (any version this build knows; a host's goes to its
+	// players through "RV=" in the game's settings)
 	static const Int s_forced = []() {
 		const char *v = getenv("GGC_NEW_GAME_RULES");
 		const Int n = v ? atoi(v) : -1;
 		return (v && n >= RULES_RETAIL && n <= RULES_OPENCNC_CURRENT) ? n : -1;
 	}();
-	Int rules = s_forced >= 0 ? s_forced : RULES_OPENCNC_CURRENT;
+	Int rules = s_forced >= 0 ? s_forced : OpenCNCRules::newGameRulesVersion();
 	if (rules < RULES_OPENCNC_1 && GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT)
 		rules = RULES_OPENCNC_1;		// the original rules have 8 slots
 	return rules;

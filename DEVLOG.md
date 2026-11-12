@@ -129,6 +129,40 @@
 
 ## 2026-11-06
 
+### 规则 4 · 落地 L：规则 4 成为红警 3 新对局的默认（只给红警 3 规则集；改红警 3 新对局的结果，新基准 m4）
+- **依据**：`claude_docs/网络测试就绪差距11-05.md` P0-6 和第 4 节 M3（用户的五条验收）；规则 3 落地的做法（2026-11-01 批 D）；用户决定 8 (a)(b)（m2 / m3 冻结、m4 当规则 4 基准、默认关的照关）。前置：推挤 E（e98007c9d）和它的桥修正（afae39873）；P0-4：规则 4 的 128 个对规则 3 只有两条已知例外（`aitransport` 29、`finishattack` 35）；P0-5 再量（afae39873，`le5perf`）：`ai6v6` 规则 4 平均 3.64 ms、最坏 21.34（去掉 AI 玩家 17.03），Carville 规则 4 平均 2.65、最坏 12.32，超过 33 ms 的 0 帧。脚本和计划：`~/p2tools/land/`（`PLAN_NOTES.md`、`land_commits.py`）。
+- **规则版本**（`GameInfo.h`、`GameInfo.cpp`、`OpenCNCRules.h/.cpp`）：
+  - `RULES_OPENCNC_CURRENT = RULES_OPENCNC_4`：这个程序认得的最新版本（`RV=`、存档、`GGC_NEW_GAME_RULES` 的上限，三处检查代码不变）。新加 `RULES_OPENCNC_CURRENT_OTHERS = RULES_OPENCNC_3`。
+  - 新对局的版本按规则集取：`OpenCNCRules::newGameRulesVersion()`，`GameInfo::getRulesVersion` 没有录下的版本时用。红警 3 规则集（红警 3、起义时刻）是 4；将军、CC3 / 凯恩之怒、CC4 照旧是 3。和规则 3 落地不同（那次将军的新对局也记成 3），这次将军的新对局照旧写 `RV=3`，设置字符串、录像一个字节都不变。
+  - `FEATURE_NEW_PHYSICS`、`FEATURE_RA3_STATE_MACHINE` 从版本 4 起生效（以前 `INT_MAX`）。物理的三块（移动、推挤、形状）也从 4 起（`s_physSince`，以前 `INT_MAX`；不改的话版本 4 有物理却一块都不开）。`GGC_RULES_ON=physics,fsm` 以前就是强制全开，所以默认的规则 4 和以前的强制完全一样（验收 ③：128 个场景逐个 CRC 相同）。`startGame` 本来就把这两个特性限在红警 3 规则集，将军看不到。
+  - 版本怎么定：
+    - 新的红警 3 对局：4。
+    - `GGC_NEW_GAME_RULES=2 / 3`：照旧。局域网里房主设了，经设置里的 `RV=` 传给所有人（网络局要用规则 3 就这么开）。
+    - 录像、存档：按录下的 `RV=`。m2、m3 照旧用 2、3 放，环境里设 `GGC_NEW_GAME_RULES` 也不管用。
+    - 加入的人：用房主的 `RV=`。旧程序不认 `RV=4`，不能加入。
+    - `GGC_RULES_ON / OFF`：照旧只在单机有效，网络局和网络局的录像里不认。
+  - 代码里按版本号分支的只有 4 处 `version() >= 3`，规则 4 下照样成立；`GGC_RULES_ON` 只在 `OpenCNCRules.cpp` 读。
+- **场景驱动**（`RA3Game.cpp` 的 `ifenv`）：`GGC_RULES_ON` 没设时按游戏实际开着的特性取值（`physics,fsm` / `physics` / `fsm`，都没开就是空，和以前一样），只影响期望行的挑选，不进游戏逻辑、不改 CRC。原因：air、airfield、garrison、navalabilities、spiderhole 五个场景用 `ifenv GGC_RULES_ON=physics,fsm` / `!=physics,fsm` 挑规则 4 / 规则 3 的期望行（22 行）；L 后默认就是规则 4、环境里没有这个变量，不改的话规则 4 的对局会拿去对规则 3 的期望（g4 里 5 个场景假失败，CRC 和强制时全同）。L 前没设 = 规则 3 = 特性全关 = 空，挑到的行不变；设了的照旧。
+- **脚本**（提交里的）：`tools/ra3/lan4_rules.sh` 加 `LAN_RULES=<n>`（默认按规则 4）；`tools/ra3/ra3test_local.sh record` 默认录规则 4 的 `ocn_ra3_ai12_m4.rep`（`RA3TEST_RULES=2 / 3` 录 m2 / m3）；`tools/crccheck.sh`、`crccheck_local.sh` 加 `ra3m4`；`SETUP.md` 跟着改。
+  - 本地（git 忽略的 `build/claude-jobs`，不在提交里）：`fullpar.sh` 的 g3、p、oldp 用 `GGC_NEW_GAME_RULES=3` 钉住，新组 g4 = g3 的 128 个按默认规则，回放组加 m4；F6 / F3 的 `_p` 行（只开物理）同样钉规则 3（L 前钉不钉 CRC 一样，已核）。落地用的作业在 `build/claude-jobs/land/`（`lpre.sh`、`lsg.sh`、`lai.sh`、`lpostA/B/C.sh`、`acc*.sh`），对照工具 `~/p2tools/land/lcmp.py`。
+  - 不设规则环境变量的脚本（`scnall.sh`、`ra3test_local.sh quick`、`units.py coverage`、`matrix.py`、`sweep.py`、`switchmatrix.sh`、`lan*.sh`、`tests/shell/lan*.lua`）从这次起跑的是规则 4。要和以前的规则 3 结果比，加 `GGC_NEW_GAME_RULES=3`。
+  - 注意：落地前设 `GGC_NEW_GAME_RULES=4` 会悄悄变成 3（超过上限），所以脚本都看 `[rules] rules version N` 那一行。
+- **基准**：
+  - 红警 3 冻结录像 `ocn_ra3_ai12_m2.rep`（规则 2）、`_m3.rep`（规则 3）不重录，留作规则 2 / 3 的回归基准（录像里的 `RV=` 自己定版本，不用加环境变量）。
+  - 新基准 `ocn_ra3_ai12_m4.rep`（规则 4，`ai6v6`，12 个电脑 30 分钟，271 个检查点；验收 ②）。
+  - 规则 4 的场景基准：这次的 g4（`lpostg4`），和落地前 `GGC_RULES_ON=physics,fsm` 的 `le5xr4` 逐个 CRC 相同。
+  - `~/p2tools/accum_r23.md` 里攒下的六条规则 2 / 3 修正 11-04 都已经进去了，这次没有要并的。
+  - 规则 4 里仍默认不开的（这次不打开）：D-4 终点调整（第二十一轮读的 6ACF10 3 × 3，`adjustGoalRA3`：要设 `GGC_RA3_GOAL_ADJUST_OLD=0`，且只在 `GGC_RA3_GOAL_ADJUST23_OLD=1` 时轮到它）、桥的溅射过滤的旧做法开关 `GGC_RA3_BRIDGE_SPLASH_ON`、E 的 6.4 暂停提前结束（`GGC_RA3_PAUSE_EARLYEND`，等 690680 导出）。脚印让路（第七项）随 E 已经总是开，不再是开关项。
+- **验证**（用户的五条；L 前参照 `le5`（桥修正的周期，afae39873）、L 后 `lpost`，同一棵树只差 L1 / L2）：
+  1. 将军 test1 100、6v6 180、6v6m2 181、test1x 100、6v6x 180：0 处不同。红警 3 m2、m3 271 / 0，分别按规则 2、3 放；m3 在环境里设 `GGC_NEW_GAME_RULES=4` 仍按 3 放、0 处不同。新开的将军遭遇战：规则 3，物理、状态机关。新开的红警 3 对局：规则 4，物理（三块）和状态机开，没有 "(test overrides)"。12 / 12（`acc1_baselines.sh`）。
+  2. `ai6v6` 按默认规则录两次：都是规则 4，271 行 CRC 逐行相同，录像的设置里是 `RV=4;`。装成 `ocn_ra3_ai12_m4.rep` 后回放 271 / 0；`GGC_FMA3_OFF=1`、环境里设 `GGC_NEW_GAME_RULES=3` 回放也都是 271 / 0、规则 4。7 / 7（`acc2_record_m4.sh`）。
+  3. 场景：g4（g3 的 128 个按默认规则 4）和 L 前强制规则 4 的 `le5xr4` 逐个 CRC 相同，每个场景的每行期望判定也相同；和规则 3 的 g3 比只多 P0-4 的两条已知例外（`aitransport` 29、`finishattack` 35）。g2、g3、a、b、o、t11、pl、p 和 old* 与 L 前逐个 CRC、判定相同（`acc3_scenarios.sh`；g4 那一项按脚本是"子集不成立"，差的正是这两条例外）。
+  4. 一台机器 4 个实例的局域网（4 人 + 4 电脑，12 人图，6000 帧）：默认 4 个实例都是规则 4，22 个检查点全同；房主设 `GGC_NEW_GAME_RULES=3` 时都是规则 3、全同；一个客户端设 `GGC_RULES_OFF=fsm`：不认（"ignored in a network game"），没有不同步。6 / 6（`acc4_lan4.sh`）。
+  5. `ai6v6` 按默认规则 4 两局：逻辑平均 4.24 ms、p99 13.6、最坏 23.97，超过 33 ms 的 0 帧（去掉 AI 玩家最坏 18.90）；和强制规则 4 的两局 CRC 相同。同一个程序的规则 3：平均 3.25、最坏 30.28。Carville 规则 4 平均 3.26、最坏 17.08（`acc5_perf.sh`）。
+  - 其余对照（L 后 `lpost2` 对 L 前 `le5`，共 1134 个运行 0 处不同：CRC、期望判定、退出码）：fullpar 的全部组；F6 / F3 / f459 / f10d；r4all r4 / r4g2；桥组（规则 3 钉住、强制规则 4、默认规则 4，后者等于 L 前强制的）；单跑（test16_8 / 9、E 的四个验收场景，同上三种）；AI 对局（ai1v1 三局、ai3v3、ai12、battle12、longgame，同上三种）。将军 5 个回放 0 处不同，m2 / m3 / m3b 271 / 0，新的 m4n 271 / 0。
+- **已知不过、待原版**（不挡 L，同 E 的条目）：r4 的 `aitransport` 29、`finishattack` 35（验收 ③ 的例外；finishattack 用户已批改成规则范围，排在 L 之后）；`slaves` 96；`t12_merge` 32 / 33；`t12_head` 34（H-1）；`t12_park` 45；`test16_9` 规则 4 25 / 10（E 起，等 hp29 和 8E5330）。
+- **以后的规矩**：规则 4 是红警 3 默认；每个提交的全套里 g4 和 4 实例局域网一起看。给测试者发版本以后，改规则 4 的逻辑要么进下一个版本号，要么明说测试版之间录像不通用（用户定）。给寻路加搜索的提交要加跑一次 `l4perf12`（Carville 规则 4 最坏 29 ms，余量约 4 ms）。
+
 ### 规则 4 · 推挤 E 的回归：20 格搜索不认桥层，地面单位过不了桥（STAND-IN）
 - **现象**（落地 L 的同事在 L 前参照 lpre 里查出）：规则 4 下 bridge_cross 23/6（57 63 65 69 75 77 行），bridge_repair 26/1（84 行），crossnew 23/6。铁锤和动员兵不上桥，绕陆路走远了：t450 离终点约 1150。规则 3 全过；E 之前全过（设 GGC_RA3_GRID20_OLD=1 或 GGC_RA3_PUSH_E1_OLD=1 也全过）。
 - **原因**：E4 的 20 格 NORMAL 搜索只有地面层（m_ra3Cells），看不见桥层。原版的 20 格寻路是有层的：

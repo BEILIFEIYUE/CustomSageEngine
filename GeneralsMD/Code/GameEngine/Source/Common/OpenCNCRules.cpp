@@ -50,8 +50,8 @@ const Int s_since[OpenCNCRules::FEATURE_COUNT] =
 {
 	RULES_OPENCNC_2,	// FEATURE_DET_MATH (M2, 2026-10-31)
 	RULES_OPENCNC_3,	// FEATURE_NEW_PATHFINDING (batch D, 2026-11-01: Red Alert 3's rule set, without the flow fields)
-	INT_MAX,	// FEATURE_NEW_PHYSICS
-	INT_MAX,	// FEATURE_RA3_STATE_MACHINE
+	RULES_OPENCNC_4,	// FEATURE_NEW_PHYSICS (landing L: Red Alert 3's rule set alone, startGame)
+	RULES_OPENCNC_4,	// FEATURE_RA3_STATE_MACHINE (landing L: Red Alert 3's rule set alone, startGame)
 	RULES_RETAIL,	// FEATURE_RA3_BRIDGES (2026-11-04: in every Red Alert 3 game, whatever the rules version; startGame keeps
 					// it to that rule set; off: GGC_RULES_OFF=bridge or GGC_RA3_BRIDGE_OFF=1. Before: rules 4, GGC_RULES_ON=bridge)
 };
@@ -64,8 +64,9 @@ Bool s_pathPart[OpenCNCRules::PATH_PART_COUNT] = {};
 Bool s_pathFromSwitches = false;	///< (the log) the parts come from the command-line switches
 
 // (rules 4) the rules version from which each part of the new physics is on, with FEATURE_NEW_PHYSICS (INT_MAX: in none
-// yet; GGC_RULES_ON=physics turns them all on)
-const Int s_physSince[OpenCNCRules::PHYS_PART_COUNT] = { INT_MAX, INT_MAX, INT_MAX };
+// yet; GGC_RULES_ON=physics turns them all on). Landing L: all three from rules 4, as GGC_RULES_ON=physics had them; a
+// part that changes later comes into a later version
+const Int s_physSince[OpenCNCRules::PHYS_PART_COUNT] = { RULES_OPENCNC_4, RULES_OPENCNC_4, RULES_OPENCNC_4 };
 Bool s_physPart[OpenCNCRules::PHYS_PART_COUNT] = {};
 
 // the features named in a GGC_RULES_* variable ("math,fsm", "all")
@@ -238,6 +239,12 @@ void startGame(Int rulesVersion, Bool networkGame)
 Int version()
 {
 	return s_version;
+}
+
+Int newGameRulesVersion()
+{
+	// (landing L) rules 4 is Red Alert 3's alone: the other rule sets' new games stay at 3, exactly as before
+	return ruleSetOf(nullptr) == RULESET_RA3 ? (Int)RULES_OPENCNC_CURRENT : (Int)RULES_OPENCNC_CURRENT_OTHERS;
 }
 
 Bool has(Feature feature)

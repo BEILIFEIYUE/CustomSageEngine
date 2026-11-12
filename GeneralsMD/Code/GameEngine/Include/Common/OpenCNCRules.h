@@ -39,7 +39,8 @@
 // C&C 4). For now the whole game has one rule set; when games of several C&C titles share a match it becomes per object,
 // so new code asks it instead of TheGlobalData->m_ra3Only or Sage::currentGame().
 //
-// Rules 4 (in development: RULES_OPENCNC_4, on only through GGC_RULES_ON on one machine): "fsm", the SAGE games' own
+// Rules 4 (RULES_OPENCNC_4; landing L: the default of new Red Alert 3 games, newGameRulesVersion; before it only through
+// GGC_RULES_ON on one machine, which still forces them; GGC_NEW_GAME_RULES=3 plays a new game by rules 3): "fsm", the SAGE games' own
 // state machines built from each game's table (GameLogic/SageFsm.h; fsmTable), and "physics", the new movement, in
 // parts like the pathfinding (physicsPart). From their rules version both are for Red Alert 3's rule set alone.
 // "bridge" (rules 4 too): Red Alert 3's bridges built from the map's bridge points (GameLogic/Module/
@@ -79,6 +80,10 @@ void startGame(Int rulesVersion, Bool networkGame);
 
 /// the rules version of the running game
 Int version();
+
+/// the rules version of a new game (GameInfo::getRulesVersion without a recorded one, GGC_NEW_GAME_RULES unset):
+/// RULES_OPENCNC_CURRENT for Red Alert 3's rule set, RULES_OPENCNC_CURRENT_OTHERS for the others (landing L)
+Int newGameRulesVersion();
 
 /// is this feature on in the running game (its rules version, then the test overrides)
 Bool has(Feature feature);

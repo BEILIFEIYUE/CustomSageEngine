@@ -6,7 +6,8 @@
 #   6v6m2   ocn_6v6_m2.rep (rules 2, CORE-MATH, 181; recorded 2026-10-31): every CRC as the replay has it
 #   ra3     ocn_ra3_ai12_m2.rep (Red Alert 3, rules 2, 271 at 15 logic frames a second): as the replay has it
 #   ra3m3   ocn_ra3_ai12_m3.rep (Red Alert 3, rules 3: the new pathfinding; recorded 2026-11-01): as the replay has it
-# zh: test1, 6v6, 6v6m2; ra3all: ra3, ra3m3; all: the five (about eight minutes): start it, then "crccheck.sh all result"
+#   ra3m4   ocn_ra3_ai12_m4.rep (Red Alert 3, rules 4: its state machines, the new physics; landing L): as the replay has it
+# zh: test1, 6v6, 6v6m2; ra3all: ra3, ra3m3, ra3m4; all: the six (about ten minutes): start it, then "crccheck.sh all result"
 # until done.
 # Output: build/crccheck/<name>.txt (the game's stdout); prints "<name>: N checkpoints, M differ".
 # CRCCHECK_ENV="VAR=value ...": more variables for the games (e.g. GGC_FMA3_OFF=1: the rules-2 ones must not change).
@@ -14,11 +15,11 @@ R="$HOME/mnt/GeneralsGameCode"; B="$R/build"; D="$B/crccheck"
 WHAT="${1:-all}"; ACT="${2:-start}"
 want() { [ "$WHAT" = all ] || [ "$WHAT" = "$1" ] || { [ "$WHAT" = zh ] && [ "${1#ra3}" = "$1" ]; } || { [ "$WHAT" = ra3all ] && [ "${1#ra3}" != "$1" ]; }; }
 report() {
-  for n in test1 6v6 6v6m2 ra3 ra3m3; do
+  for n in test1 6v6 6v6m2 ra3 ra3m3 ra3m4; do
     want $n || continue
     f="$D/$n.txt"; [ -f "$f" ] || { echo "$n: no output"; continue; }
     lines=$(grep -a "^crc frame" "$f" | tr -d '\r'); c=$(echo "$lines" | grep -c .)
-    if [ $n = ra3 ] || [ $n = ra3m3 ] || [ $n = 6v6m2 ]; then
+    if [ $n = ra3 ] || [ $n = ra3m3 ] || [ $n = ra3m4 ] || [ $n = 6v6m2 ]; then
       # our own recordings: every CRC as the replay has it ("game" = this build's, "replay" = the recorded one)
       bad=$(echo "$lines" | awk '$5 != $7' | grep -c .); what="not as the replay has them"
       first=$(echo "$lines" | awk '$5 != $7 {print $3; exit}')
@@ -49,6 +50,7 @@ $(want 6v6 && echo 'run_zh 6v6 ocn_6v6_base.rep')
 $(want 6v6m2 && echo 'run_zh 6v6m2 ocn_6v6_m2.rep')
 $(want ra3 && echo 'run_ra3 ra3 ocn_ra3_ai12_m2.rep')
 $(want ra3m3 && echo 'run_ra3 ra3m3 ocn_ra3_ai12_m3.rep')
+$(want ra3m4 && echo 'run_ra3 ra3m4 ocn_ra3_ai12_m4.rep')
 EOS
 bash "$R/tools/runwin.sh" "$JOB" 0 > /dev/null
 echo "started $WHAT"
