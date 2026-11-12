@@ -295,6 +295,12 @@ public:
 	Bool ra3G20FallbackOn( const Object *obj, const Coord3D *goal ) const;
 	Bool ra3G20NoteStuck( const Object *obj, const Coord3D *goal, Bool stuck );
 	static Bool ra3G20FallbackOld();
+	/// OpenCNC (e4_bridge, STAND-IN) the running request of unit id needs a bridge's layer (the 20-unit cells have none): it takes
+	/// the way before E4 (ra3G20FallbackOn says yes for it); AIUpdateInterface::computePath sets it for its own request.
+	/// GGC_RA3_G20_BRIDGE_OLD=1: never (as before)
+	void ra3SetBridgeRequest( ObjectID id ) { m_ra3BridgeReqFor = id; }
+	ObjectID ra3BridgeRequestId() const { return m_ra3BridgeReqFor; }
+	static Bool ra3G20BridgeOld();
 	/// OpenCNC (e4_r28; r27 A 2.5) a point of the hierarchical route (goal first), with the next one toward the start (px, py)
 	struct RA3RoutePt { Int x, y, px, py; };
 	/// OpenCNC (e4_r28; r25 C b4's reading on the 20-unit route: 6ABD90 keeps a cut search, 6AB380 / 6AB630 resume it) a route
@@ -628,6 +634,7 @@ private:
 	ObjectID m_ra3LineMovingId;				///< (e4_r28, r28 B 8.8) the unit whose request has req+56 (ra3SetLineMoving); not saved
 	std::map<ObjectID, RA3RouteSave> m_ra3RouteSaved;	///< (e4_r28) the cut 20-unit route searches by unit (ra3G20Route); not saved
 	std::map<ObjectID, RA3G20Fallback> m_ra3G20Fallback;	///< (e4_r28) the 20-unit search's safety net by unit; not saved
+	ObjectID m_ra3BridgeReqFor;				///< (e4_bridge) the unit whose running request needs a bridge (ra3SetBridgeRequest)
 	Bool m_ra3TrackBest;					///< the running search keeps its best cell (6AEA20)
 	Bool m_ra3LastPartial;					///< the last capped search's path is partial (ra3TakePartial)
 	PathfindCell *m_ra3StartCell;			///< the running search's start (never its best cell)

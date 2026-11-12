@@ -221,6 +221,7 @@ void Pathfinder::reset()
 	m_ra3LineMovingId = INVALID_ID;	// (e4_r28, r28 B 8.8)
 	m_ra3RouteSaved.clear();	// (e4_r28: the cut route searches)
 	m_ra3G20Fallback.clear();	// (e4_r28: the 20-unit search's safety net)
+	m_ra3BridgeReqFor = INVALID_ID;	// (e4_bridge)
 	m_ra3TrackBest = false;
 	m_ra3LastPartial = false;
 	m_ra3HierResume.clear();	// (round 25 C b4)
@@ -2406,7 +2407,12 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 			{
 				const RA3Cell *b = ra3Cell(i, j);
 				if (b == nullptr || b->type == 2 || b->type == 5 || b->type == 6)
+				{
+					if (glog)	// (a log only, e4_bridge) which box cell, its type and flags
+						fprintf(stderr, "[g20goal]   box cell %d %d: %s type %d flags %x\n", i, j, b == nullptr ? "off" : "on",
+							b != nullptr ? (int)b->type : -1, b != nullptr ? (unsigned)b->flags : 0u);
 					return why(X, Y, "a box cell: off / cliff / 5 / 6");
+				}
 				if (b->type == 4 && (b->owner == INVALID_ID || b->owner != ignore))
 					return why(X, Y, "a box cell: another's structure");
 				if (ignoreUnits)
@@ -11489,8 +11495,19 @@ Bool Pathfinder::ra3LineMovingFor( const Object *obj ) const
 // that goal (within 40) to the way before E4 (findPath and computePath skip the 20-unit search: our cells' search, the
 // hierarchical one with its cut and resume); a request toward another goal drops it. GGC_RA3_G20_FALLBACK_OLD=1: never
 Bool Pathfinder::ra3G20FallbackOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_FALLBACK_OLD") ); }
+// (e4_bridge; the coordinator's 11-12 orders: bridge_cross / bridge_repair / crossnew under rules 4) STAND-IN: Red Alert 3's
+// pathfinder has the bridges' layers on its 20-unit cells (r26 A 26.1.1: 6A54A0's 15 layer slots, 694DE0's bridge layer of
+// types 0 / 5 / 6, the cell's layer bits 4-9; 69BBF0 refuses a bridge-layer query on a ground cell more than 60 below; the
+// NORMAL search skips a neighbour on another layer, r27 A section 8), but how a search steps from the ground onto a bridge's
+// layer is not exported (DEFERRED), and ours (m_ra3Cells) has the ground only: a request that needs a bridge (computePath:
+// ra3SetBridgeRequest) takes the way before E4, whose grid and navmesh have the bridges' layers. A unit on a bridge, or a
+// goal on one, never took the 20-unit search. GGC_RA3_G20_BRIDGE_OLD=1: never (the 20-unit search goes round or stops)
+Bool Pathfinder::ra3G20BridgeOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BRIDGE_OLD") ); }
+
 Bool Pathfinder::ra3G20FallbackOn( const Object *obj, const Coord3D *goal ) const
 {
+	if (obj != nullptr && m_ra3BridgeReqFor != INVALID_ID && obj->getID() == m_ra3BridgeReqFor)
+		return TRUE;	// (e4_bridge: this request needs a bridge)
 	if (obj == nullptr || goal == nullptr || m_ra3G20Fallback.empty())
 		return FALSE;
 	std::map<ObjectID, RA3G20Fallback>::const_iterator it = m_ra3G20Fallback.find( obj->getID() );

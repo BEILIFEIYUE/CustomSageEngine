@@ -2377,6 +2377,45 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	};
 	const Bool ra3LineMoving = ra3E1 && !Pathfinder::ra3LineMovingOld() && !m_ra3Extending && m_ra3Push.blockCount > 0 && ra3HadPath;
 	RA3LineMovingScope ra3LineMovingScope( ra3LineMoving ? getObject()->getID() : INVALID_ID );
+	// (e4_bridge, STAND-IN: Pathfinder::ra3G20BridgeOld's note) under rules 4 on a map with Red Alert 3 bridges, a unit that goes
+	// on the ground alone (no water, no air: a ship, an amphibious unit or an aircraft is never sent back for a line over a
+	// bridge) whose line to the goal crosses a bridge's quadrangle, or whose navmesh path (the mesh has the bridges' layers)
+	// goes over a bridge's layer: this request takes the way before E4. Decided for each request from its input alone (the
+	// unit, its position, the goal, the bridges as they stand: a broken one has its gaps in the mesh); nothing is kept
+	struct RA3BridgeScope
+	{
+		ObjectID m_was;
+		RA3BridgeScope( ObjectID id ) : m_was( TheAI->pathfinder()->ra3BridgeRequestId() ) { TheAI->pathfinder()->ra3SetBridgeRequest( id ); }
+		~RA3BridgeScope() { TheAI->pathfinder()->ra3SetBridgeRequest( m_was ); }
+	};
+	Bool ra3NeedsBridge = FALSE;
+	{
+		const LocomotorSurfaceTypeMask ra3Surf = m_locomotorSet.getValidSurfaces();
+		if (ra3E1 && !Pathfinder::ra3G20BridgeOld() && (ra3Surf & LOCOMOTORSURFACE_GROUND) != 0
+			&& (ra3Surf & (LOCOMOTORSURFACE_WATER | LOCOMOTORSURFACE_AIR)) == 0
+			&& getObject()->getLayer() == LAYER_GROUND && TheTerrainLogic->getLayerForDestination(destination) == LAYER_GROUND
+			&& TheTerrainLogic->hasRA3Bridge() && TheAI->pathfinder()->ra3Grid20On(getObject(), ra3Surf))
+		{
+			ra3NeedsBridge = TheTerrainLogic->lineCrossesRA3Bridge(getObject()->getPosition(), destination);
+			if (!ra3NeedsBridge && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+				&& NavMeshSystem::kindOf(getObject()) >= 0)
+			{
+				Bool toNearest = FALSE;
+				Path *nav = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination, &toNearest);
+				if (nav != nullptr)
+				{
+					for (PathNode *q = nav->getFirstNode(); q != nullptr && !ra3NeedsBridge; q = q->getNext())
+						if (q->getLayer() != LAYER_GROUND)
+							ra3NeedsBridge = TRUE;
+					deleteInstance(nav);
+				}
+			}
+			if (ra3NeedsBridge && RA3Push::logs(getObject()))
+				fprintf(stderr, "[g20] f%u %u: toward %.0f %.0f over a bridge: the way before E4\n", TheGameLogic->getFrame(),
+					(unsigned)getObject()->getID(), destination->x, destination->y);
+		}
+	}
+	RA3BridgeScope ra3BridgeScope( ra3NeedsBridge ? getObject()->getID() : TheAI->pathfinder()->ra3BridgeRequestId() );
 	if (ra3LineMoving && RA3Push::logs(getObject()))
 		fprintf(stderr, "[yield] f%u %u %s: a request with req+56 (blocked count %d): its line tests see moving friends\n",
 			TheGameLogic->getFrame(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), m_ra3Push.blockCount);
