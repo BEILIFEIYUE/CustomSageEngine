@@ -4,6 +4,8 @@
 # (6) to the one outside, 5% (3) to the one in the hole.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
+# Rules 4 (push E with r28, the user's decision of 11-11): line 46's stop is the 20-unit goal snap's (test16-2, 17 of 18
+# stops: the spiral's first on a tie), not test16-1's west cell: see the lines after 46.
 
 0: anchor at 1520 1980
 0: spawn tb1 me JapanAntiVehicleInfantry near start -420 0 facing 0
@@ -43,7 +45,14 @@ every 30: report tb1 tb2 g1 g2
 235: g1 move near tb1 0 0
 360: expect g1 distance tb1 > 28
 360: expect g1 distance tb1 < 43
-360: expect g1 distance near tb1 -35 0 < 20
+360: ifenv GGC_RULES_ON!=physics,fsm expect g1 distance near tb1 -35 0 < 20
+360: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_NEW_GAME_RULES=2 expect g1 distance near tb1 -35 0 < 20
+# (rules 4, push E rewrite 3 (IDA round 27 B 8.1), the user's decision of 11-11: the goal snaps on Red Alert 3's 20-unit
+# cells, always; a ring's tie goes to the first of the square spiral (+x first), as the original recording test16-2 has it
+# in 17 of its 18 stops (claude_docs/test16_2_B1_B2_decode_p2.md section 7.1; goaladj16_2 checks them). Coming from the east, g1
+# stops on the cell east of tb1, 41 from it (test16-1's "west whichever way it came" is the old reading, kept above for
+# rules 2 / 3)
+360: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_NEW_GAME_RULES!=2 expect g1 distance near tb1 41 1 < 20
 360: expect tb1 nostatus IGNORE_AI_COMMAND
 365: g1 move near tb1 250 0
 470: expect tb1 nostatus IGNORE_AI_COMMAND

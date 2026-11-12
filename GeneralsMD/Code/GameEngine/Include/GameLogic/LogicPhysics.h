@@ -114,7 +114,9 @@ inline Bool crusherPlaysCrushingSound(const Object *crusher) { return sage(crush
 /// 1: the relationship lets crusher crush victim: the crusher RAMPAGING (60) or FLEE_OFF_MAP (54), the victim
 /// CRUSHABLE_OBSTACLE, the crusher's CrushAllies, the victim's AllowAllyCrush (any of these: no relationship asked); else
 /// an enemy, or the victim CRUSHABLE_BUILDING, or an UNMANNED VEHICLE victim; 0: refused (a neutral, an ally). Not mapped:
-/// the crusher's "charging" bit (Object+0xB0 bit 21). GGC_RA3_CRUSH_ALLY_OLD=1: -1 always
+/// the crusher's "charging" bit (Object+0xB0 bit 21; round 26 B 26.3.2: only AIChargeTargetState sets / clears it, 81BE80 /
+/// 80D2D0, which we have not; Red Alert 3's data uses neither CHARGING nor CrushOnlyWhileCharging: a crusher here never
+/// charges, a stand-in). CrushAllies: the template's +784 (round 26 B 26.3.1, E1: 7EC920). GGC_RA3_CRUSH_ALLY_OLD=1: -1 always
 Int ra3CrushRelation(const Object *crusher, const Object *victim);
 /// (24.6.2) the physics' crush test with the ally rule: generals (canCrushOrSquish's answer) when ra3CrushRelation is
 /// -1; else the relationship as above, the crusher's level above the victim's, and the crusher not IMMOBILE (51) unless

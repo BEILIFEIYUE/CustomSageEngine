@@ -75,6 +75,8 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3PushGame.h"	// (OpenCNC, IDA round 28 A 6.6: RA3Push::contactBound)
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
 
@@ -2586,7 +2588,36 @@ void PartitionContactList::processContactList()
 		// before proceeding...
 		CollideLocAndNormal cinfo;
 		if (!cd->m_obj->friend_collidesWith(cd->m_other, &cinfo))
+		{
+			// OpenCNC (rules 4; IDA round 28 A 6.6, e4_r28): Red Alert 3's contact manager reports the pair from farther off
+			// (RA3Push::contactBound: the shapes swept along their steps); their shapes apart, only their physics' onCollide
+			// (the push's response, RA3Push::onCollide), each way. GGC_RA3_CONTACT_BOUND_OLD=1: not
+			Object *ra = cd->m_obj->getObject(), *rb = cd->m_other->getObject();
+			if (ra != nullptr && rb != nullptr && !ra->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS )
+				&& !rb->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) && RA3Push::contactBound( ra, rb ))
+			{
+				cd->m_obj = nullptr;
+				cd->m_other = nullptr;
+				Coord3D loc = *ra->getPosition(), nrm = *rb->getPosition();
+				loc.x = (loc.x + nrm.x) * 0.5f;
+				loc.y = (loc.y + nrm.y) * 0.5f;
+				loc.z = (loc.z + nrm.z) * 0.5f;
+				nrm.x -= ra->getPosition()->x;
+				nrm.y -= ra->getPosition()->y;
+				nrm.z = 0.0f;
+				const Real len = (Real)sqrt( (double)(nrm.x * nrm.x + nrm.y * nrm.y) );
+				if (len > 0.0f)
+				{
+					nrm.x /= len;
+					nrm.y /= len;
+				}
+				ra->getPhysics()->onCollide( rb, &loc, &nrm );
+				flipCoord3D( &nrm );
+				if (!ra->isDestroyed() && !rb->isDestroyed() && rb->getPhysics() != nullptr)
+					rb->getPhysics()->onCollide( ra, &loc, &nrm );
+			}
 			continue;
+		}
 
 		Object* obj = cd->m_obj->getObject();
 		Object* other = cd->m_other->getObject();

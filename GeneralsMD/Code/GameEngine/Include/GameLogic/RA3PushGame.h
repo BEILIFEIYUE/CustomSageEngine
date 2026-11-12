@@ -57,6 +57,16 @@
 // spiral; 0: 6ACF10's 3 x 3, which fails test12 H / B windows); GGC_RA3_FOOTPRINT_YIELD_ON=1 (item 7, off by default:
 // the footprint give-way instead of ra3ForwardYield, from rules 3 on; it loses test11 S2's step-aside);
 // GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test, with _ON): every new path scanned.
+// Push E rewrite 3 + IDA round 28 A section 6 (e4_r28; rules 4 on Red Alert 3's 20-unit cells: Pathfinder::ra3E1R4 and
+// ra3Grid20On; each =1: as before): GGC_RA3_DETOUR76F_OLD (76F200 as round 28 reads it: the point along the path or its end,
+// the type-10 way round (a STAND-IN search), the splice, 6B0AE0's optimizer, the scan), GGC_RA3_AVOIDREC_OLD (76F100's
+// record: 30 AI updates, no older one of the ID taken out); GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch, off by default
+// until 690680 is exported: 7D9F10's early end by our 69D240 stand-in); GGC_RA3_CONTACT_BOUND_OLD (the contact manager's
+// reach, as the trace's model has it: PartitionManager.cpp, contactBound).
+// AI+0x1A9 (round 28 A 6.3) is RA3PushState::gaveUp as before (M3 commit C): no change.
+// Also (e4_r28; each =1: as before): GGC_RA3_CONTACT_BOUND_OLD (6.6: the contact bound, RA3Push::contactBound, called by
+// PartitionManager.cpp), GGC_RA3_WATERDEPTH_OLD, GGC_RA3_CORRIDOR_OLD and GGC_RA3_LINE_MOVING_OLD (AIPathfind.cpp: 6891F0's
+// water depths, 693C20's corridor term, round 28 B 8.8's req+56).
 //
 // Not mapped, or mapped to the nearest the engine has (each in RA3PushGame.cpp where it is used): 7B78D0's AI+1044 / 1045
 // flags and its rider / container cases beyond Generals' own; 796AA0's loco +64 0x80, AI virtual +628 (taken as "not
@@ -95,6 +105,10 @@ Bool logs( const Object *obj );
 /// a consume's log line (RA3Mover::step)
 void logConsume( const Object *obj, size_t before, size_t after, const RA3PushVec &out );
 
+/// (IDA round 28 A 6.6, e4_r28) rules 4: a and b meet by Red Alert 3's contact manager though their shapes do not (each
+/// one's shape by its velocity swept a step back and a step ahead; RA3PushGame.cpp). GGC_RA3_CONTACT_BOUND_OLD=1: never
+Bool contactBound( Object *a, Object *b );
+
 /// 7DCFD0's start, in AIUpdateInterface::doRA3MoverStep before the step: the blocked frames counted (a mark: one more,
 /// none: 0). FALSE: it pauses (status 53: the step is not taken this frame). *blocked: AI+400 > 0
 Bool beforeStep( Object *obj, Bool *blocked );
@@ -126,6 +140,11 @@ void setFormationPriority( Object *obj, Int prio );
 /// a stored command) hold from rules 3 on, not only with the push: Red Alert 3's rule set and rules version 3 or later
 /// (OpenCNCRules::version). Rules 2 stays as it was
 Bool rules3Up( const Object *obj );
+/// (push E change 1, IDA round 24 A: 6EF770) a unit's path priority (the template's PathPriority, +100 with
+/// IS_MOVING_TO_RALLY_POINT): the file's priorityValue
+Int pathPriority( const Object *obj );
+/// (push E change 1, round 24 A: 6DD350 -> 68C030) it stands at its goal cell (its pathfinding goal cell is its cell)
+Bool standsAtGoal( const Object *obj );
 /// (M3 commit D2, IDA round 21 B D-4) the goal adjust is 6ACF10's (Pathfinder::adjustGoalRA3, 3 x 3 cells) for this
 /// object: the push part on and not GGC_RA3_GOAL_ADJUST_OLD=1 (=0: the 3 x 3; unset: the default, RA3PushGame.cpp)
 Bool goalAdjust3x3( const Object *obj );

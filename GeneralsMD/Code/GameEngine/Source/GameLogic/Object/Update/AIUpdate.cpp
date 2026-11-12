@@ -319,6 +319,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_ra3PathPartial = FALSE;	// OpenCNC (P0-5 path cap)
 	m_ra3ExtendNow = FALSE;	// (round 25 C b4)
 	m_ra3Extending = FALSE;
+	m_ra3PathFromSearch = FALSE;
 	m_ra3ExtendGoal.set(0.0f, 0.0f, 0.0f);
 	m_isInUpdate = FALSE;
 	m_fixLocoInPostProcess = FALSE;
@@ -581,6 +582,52 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 /// GGC_RA3_HIER24_OLD=1): 4 cells, as before
 static const Real RA3_PATH_EXTEND_DIST = 4.0f * PATHFIND_CELL_SIZE_F;
 static const Real RA3_PATH_EXTEND_DIST24 = 600.0f;
+/// OpenCNC (push E change 1, round 25 A 25.1.5 (1), E1: 68C720) a path's length left as Red Alert 3 measures it: from pos
+/// along the optimized chain to its end, each piece max(|dx|, |dy|) + min / 4; segStart: the node the piece nearest to pos
+/// starts at (the first such on a tie)
+static Real ra3PathLeft(Path *path, const Coord3D &pos, PathNode **segStart)
+{
+	PathNode *first = path->getFirstNode();
+	if (segStart != nullptr)
+		*segStart = first;
+	if (first == nullptr)
+		return 0.0f;
+	PathNode *best = first;
+	Real bestD2 = 1.0e30f;
+	for (PathNode *a = first; a != nullptr; )
+	{
+		PathNode *b = a->getNextOptimized() != nullptr ? a->getNextOptimized() : a->getNext();
+		if (b == nullptr)
+			break;
+		const Real abx = b->getPosition()->x - a->getPosition()->x, aby = b->getPosition()->y - a->getPosition()->y;
+		const Real apx = pos.x - a->getPosition()->x, apy = pos.y - a->getPosition()->y;
+		const Real len2 = abx * abx + aby * aby;
+		Real t = len2 > 0.0f ? (apx * abx + apy * aby) / len2 : 0.0f;
+		t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+		const Real ox = apx - t * abx, oy = apy - t * aby;
+		const Real d2 = ox * ox + oy * oy;
+		if (d2 < bestD2)
+		{
+			bestD2 = d2;
+			best = a;
+		}
+		a = b;
+	}
+	if (segStart != nullptr)
+		*segStart = best;
+	PathNode *next = best->getNextOptimized() != nullptr ? best->getNextOptimized() : best->getNext();
+	Coord3D at = pos;
+	Real left = 0.0f;
+	for (PathNode *n = next; n != nullptr; )
+	{
+		const Real dx = fabs(n->getPosition()->x - at.x), dy = fabs(n->getPosition()->y - at.y);
+		left += dx > dy ? dx + 0.25f * dy : dy + 0.25f * dx;
+		at = *n->getPosition();
+		n = n->getNextOptimized() != nullptr ? n->getNextOptimized() : n->getNext();
+	}
+	return left;
+}
+
 void AIUpdateInterface::ra3MaybeExtendPath()
 {
 	if (m_path == nullptr || !m_isMoving || m_waitingForPath || m_locomotorGoalType != POSITION_ON_PATH
@@ -589,8 +636,15 @@ void AIUpdateInterface::ra3MaybeExtendPath()
 	const Bool extendOld = (GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD")[0] == '1')
 		|| (GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD")[0] == '1');
 	// (round 25 C b4, E1: 6D9200 -> ring 1) after a cut hierarchical search the extend is asked for at once, not near the
-	// partial path's end (its search resumes: Pathfinder::m_ra3HierResume)
-	if (!m_ra3ExtendNow && getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
+	// partial path's end (its search resumes: Pathfinder::m_ra3HierResume). (push E change 1, round 25 A 25.1.5 (1)) else
+	// 600 left along the optimized chain as Red Alert 3 measures it (ra3PathLeft); GGC_RA3_EXTEND_SEED_OLD=1: the
+	// locomotor's distance to the goal, as before
+	if (!m_ra3ExtendNow && !extendOld && !Pathfinder::ra3ExtendSeedOld() && Pathfinder::ra3E1R4(getObject()))
+	{
+		if (ra3PathLeft(m_path, *getObject()->getPosition(), nullptr) > RA3_PATH_EXTEND_DIST24)
+			return;
+	}
+	else if (!m_ra3ExtendNow && getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
 		return;
 	m_ra3ExtendNow = FALSE;
 	m_requestedDestination = m_ra3ExtendGoal;
@@ -2249,6 +2303,8 @@ Bool AIUpdateInterface::computeQuickPath( const Coord3D *destination )
  */
 Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Coord3D *destination )
 {
+	// OpenCNC (e4_r28, r28 B 8.8: 786940 reads AI+336) the path in hand as the request is made (ours drops it just below)
+	const Bool ra3HadPath = m_path != nullptr;
 
 	// OpenCNC (P0-5 path cap): an extend keeps the partial path until the new one is there (6B4830 swaps it in)
 	if (!m_isBlockedAndStuck && !m_ra3Extending)	{
@@ -2275,6 +2331,16 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	if ((getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH) && canPathThroughUnits()) {	// (S3-0) in Generals' numbers
 		Bool ok = computeQuickPath(destination);
 		if (ok) {
+			// OpenCNC (push E change 1, round 24 A 24.1.1.4: AI+1084 is set while leaving the factory, and 7866A0 flags the
+			// path with it): the path flagged and scanned (70CD00); Generals' push of the units at the destination is not
+			// done (rules 4: Pathfinder::ra3E1R4). GGC_RA3_PUSH_E1_OLD=1: Generals', as before
+			if (Pathfinder::ra3E1R4(getObject())) {
+				if (m_path != nullptr) {
+					m_path->setBlockedByAlly(TRUE);
+					if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
+						TheAI->pathfinder()->moveAllies(getObject(), m_path);
+				}
+			} else
 			TheAI->pathfinder()->moveAlliesAwayFromDestination(getObject(), *destination);
 			setCanPathThroughUnits(false);
 			setGoalPositionClipped(destination, CMD_FROM_AI);
@@ -2291,13 +2357,98 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	// sanity check - if destination cell is invalid, don't bother pathing
 
 	LocomotorSurfaceTypeMask surfaces = m_locomotorSet.getValidSurfaces();
-	if (!m_isFinalGoal && TheAI->pathfinder()->isLinePassable( getObject(), surfaces,
+	// OpenCNC (push E change 1, round 24 A 24.1.1, E1: 786940): Red Alert 3 asks its line query first, for every goal
+	// (0x3E; 0x3C with AI+1084: one asked refused, RA3PushState::yieldRefused); through: the straight path (7866A0),
+	// flagged (+31) when it let a friend through or with AI+1084, and scanned. A goal on another layer, or blocked and
+	// stuck: as before. GGC_RA3_PUSH_E1_OLD=1: Generals' test for a goal not final, as before. (Round 25 A section 8.0: rules
+	// 4 only, Pathfinder::ra3E1R4; under rules 3 the path as before, ra3PathOverStandingAllies' +31)
+	const Bool ra3E1 = Pathfinder::ra3E1R4(getObject());
+	// (e4_r28; IDA round 28 B 8.8, 28.2.2, E1 + E2: 786940 -> 6B3360) a unit blocked before (AI+400: the push's blockCount
+	// > 0) with a path in hand asks with req+56 = 1: this request's line tests (the line query below and the optimizer's)
+	// look at moving friends too (69BBF0's ctx+17: one not at its goal cell, not still moving, within 2 s, by 0x20); a
+	// first path, an extend (6B4830) and a giving way (6B4CF0) with 0. STAND-INs: the path in hand as computePath begins;
+	// 786940's region test (Pack_call440) taken as passed (its other branch, 6B3250 with AI+400 > 0 alone: not mapped).
+	// GGC_RA3_LINE_MOVING_OLD=1: never, as before
+	struct RA3LineMovingScope
+	{
+		ObjectID m_was;
+		RA3LineMovingScope( ObjectID id ) : m_was( TheAI->pathfinder()->ra3LineMovingId() ) { TheAI->pathfinder()->ra3SetLineMoving( id ); }
+		~RA3LineMovingScope() { TheAI->pathfinder()->ra3SetLineMoving( m_was ); }
+	};
+	const Bool ra3LineMoving = ra3E1 && !Pathfinder::ra3LineMovingOld() && !m_ra3Extending && m_ra3Push.blockCount > 0 && ra3HadPath;
+	RA3LineMovingScope ra3LineMovingScope( ra3LineMoving ? getObject()->getID() : INVALID_ID );
+	if (ra3LineMoving && RA3Push::logs(getObject()))
+		fprintf(stderr, "[yield] f%u %u %s: a request with req+56 (blocked count %d): its line tests see moving friends\n",
+			TheGameLogic->getFrame(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), m_ra3Push.blockCount);
+	// (push E change 1, round 25 A 25.1.5 (2) / (3), E1: 70D950 -> 6B4830 -> 6A61A0) an extend of a partial path Red Alert
+	// 3's NORMAL search gave (the cost mode: m_ra3PathFromSearch) searches on from the old path: seeded with it from the node
+	// the unit's piece of it starts at (Pathfinder::ra3SeedSearch), straight into that search (no line query, no navmesh);
+	// its +31 its own; none found: as any extend (the closest path, below). GGC_RA3_EXTEND_SEED_OLD=1: as before
+	Bool ra3FromSearch = FALSE;
+	Bool ra3SeedTried = FALSE;
+	if (ra3E1 && m_ra3Extending && m_ra3PathFromSearch && m_path != nullptr && !m_isBlockedAndStuck
+		&& !Pathfinder::ra3ExtendSeedOld())
+	{
+		PathNode *segStart = nullptr;
+		ra3PathLeft(m_path, *getObject()->getPosition(), &segStart);
+		ra3SeedTried = TRUE;
+		TheAI->pathfinder()->ra3SetAllyCostMode(TRUE);
+		TheAI->pathfinder()->ra3SetWantPartial(TRUE);
+		TheAI->pathfinder()->ra3SetSeed(m_path, segStart);
+		theNewPath = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), destination);
+		TheAI->pathfinder()->ra3SetSeed(nullptr, nullptr);
+		TheAI->pathfinder()->ra3SetWantPartial(FALSE);
+		TheAI->pathfinder()->ra3SetAllyCostMode(FALSE);
+		const Bool seededPartial = TheAI->pathfinder()->ra3TakePartial();
+		ra3HierCut = TheAI->pathfinder()->ra3TakeHierCut(getObject()->getID());	// (e4_r28) its route search cut again: the extend at once
+		if (theNewPath != nullptr && theNewPath->getFirstNode() == nullptr)
+		{
+			deleteInstance(theNewPath);
+			theNewPath = nullptr;
+		}
+		ra3Partial = theNewPath != nullptr && seededPartial;
+		ra3FromSearch = theNewPath != nullptr;
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[yield] f%u %u %s: extend seeded from %.0f %.0f: %s%s%s\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+				segStart != nullptr ? segStart->getPosition()->x : 0.0f, segStart != nullptr ? segStart->getPosition()->y : 0.0f,
+				theNewPath != nullptr ? "a path" : "none", ra3Partial ? " (partial)" : "",
+				theNewPath != nullptr ? (theNewPath->getBlockedByAlly() ? ", flagged" : "") : "");
+	}
+	if (ra3SeedTried) {
+		// (above)
+	}
+	else if (ra3E1 && !m_isBlockedAndStuck && TheTerrainLogic->getLayerForDestination(destination) == getObject()->getLayer()) {
+		const Bool ai1084 = m_ra3Push.yieldRefused;
+		Bool passed = FALSE;
+		const UnsignedInt flags = ai1084 ? 0x3C : 0x3E;
+		if (TheAI->pathfinder()->ra3LineQuery(getObject(), *getObject()->getPosition(), originalDestination, flags, FALSE, &passed)) {
+			// the straight path (computeQuickPath's two nodes), handed over below as the others are (the curve, the goal
+			// on the path, the scan: 70D310)
+			theNewPath = newInstance(Path);
+			theNewPath->prependNode( destination, LAYER_GROUND );
+			Coord3D from = *getObject()->getPosition();
+			from.z = destination->z;
+			theNewPath->prependNode( &from, getObject()->getLayer() );
+			theNewPath->getFirstNode()->setNextOptimized(theNewPath->getFirstNode()->getNext());
+			theNewPath->setBlockedByAlly(passed || ai1084);
+			if (RA3Push::logs(getObject()))
+				fprintf(stderr, "[yield] f%u %u %s: line query 0x%X through%s\n", TheGameLogic->getFrame(),
+					(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), flags,
+					(passed || ai1084) ? ", flagged" : "");
+		}
+	}
+	else if (!m_isFinalGoal && TheAI->pathfinder()->isLinePassable( getObject(), surfaces,
 			getObject()->getLayer(), *getObject()->getPosition(), originalDestination, false, true)) {
 		return computeQuickPath(destination);
 	}
 
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(destination);
-	if (TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, destinationLayer, m_locomotorSet, destination ) == FALSE)
+	if (theNewPath != nullptr || ra3SeedTried)
+	{
+		// (push E change 1) the line query's straight path, or the extend's seeded search (above)
+	}
+	else if (TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, destinationLayer, m_locomotorSet, destination ) == FALSE)
 	{
 		theNewPath = nullptr;
 		// (C3) a goal where the unit cannot stand (a ship's on the shore): the navmesh's nearest point, if it has one near;
@@ -2315,6 +2466,35 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 				m_retryPath = true;
 			}
 		}
+	}
+	else if (ra3E1 && !m_isBlockedAndStuck && destinationLayer == LAYER_GROUND
+		&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces())
+		&& !TheAI->pathfinder()->ra3G20FallbackOn(getObject(), destination))
+	{
+		// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 A section 8, rules 4): the line query refused, Red Alert 3's
+		// NORMAL search (6B3150) on its 20-unit cells with its optimizer (Pathfinder::ra3Grid20Search): no navmesh, no band
+		// test; capped: its best cell's path, partial (extended as P0-5's). None: the closest path below.
+		// GGC_RA3_GRID20_OLD=1: as before (the navmesh, then the band's grid search)
+		TheAI->pathfinder()->ra3SetAllyCostMode(TRUE);
+		TheAI->pathfinder()->ra3SetWantPartial(TRUE);
+		Path *grid = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), destination);
+		TheAI->pathfinder()->ra3SetWantPartial(FALSE);
+		TheAI->pathfinder()->ra3SetAllyCostMode(FALSE);
+		const Bool gridPartial = TheAI->pathfinder()->ra3TakePartial();
+		ra3HierCut = TheAI->pathfinder()->ra3TakeHierCut(getObject()->getID());	// (e4_r28) its route search cut: the extend at once
+		if (grid != nullptr && grid->getFirstNode() == nullptr)
+		{
+			deleteInstance(grid);
+			grid = nullptr;
+		}
+		theNewPath = grid;
+		ra3Partial = grid != nullptr && gridPartial;
+		ra3FromSearch = grid != nullptr;
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[yield] f%u %u %s: grid20 search: %s%s%s (count %d)\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+				grid != nullptr ? "a path" : "none", ra3Partial ? " (partial)" : "",
+				grid != nullptr && grid->getBlockedByAlly() ? ", flagged" : "", TheAI->pathfinder()->ra3SearchCount());
 	}
 	else
 	{
@@ -2345,7 +2525,44 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			// that it routes round standing friends (only test11 / test12 B, E3, by their outcome). GGC_RA3_PLAN_ALLY_COST_OFF=1:
 			// the navmesh's path as it is (never flagged: no scan on it)
 			const Bool s_planCostOff = GGC_LOGIC_ENV("GGC_RA3_PLAN_ALLY_COST_OFF") && GGC_LOGIC_ENV("GGC_RA3_PLAN_ALLY_COST_OFF")[0] == '1';
-			if (theNewPath != nullptr && !toNearest && !s_planCostOff && ra3YieldOn()
+			// OpenCNC (push E change 1, round 24 A 24.1.2 / section 7.2, E1 + E2): the line query said no; the original's
+			// NORMAL search (6B3150) never lets friends block: they cost (+50, +30 a claimed goal) and mark the cells; its
+			// optimizer (6ADDD0, 0x3C) straightens past lower-priority ones (+31 when it does). Ours: the navmesh's path when
+			// its band holds no standing friend (Pathfinder::ra3BandHasStandingFriends), else the grid's search in the cost
+			// mode with Red Alert 3's optimizer; none: the navmesh's, flagged (as E); a capped one: partial, extended (P0-5)
+			if (theNewPath != nullptr && !toNearest && ra3E1)
+			{
+				if (TheAI->pathfinder()->ra3BandHasStandingFriends(getObject(), theNewPath))
+				{
+					TheAI->pathfinder()->ra3SetAllyCostMode(TRUE);
+					TheAI->pathfinder()->ra3SetWantPartial(TRUE);
+					Path *grid = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), destination);
+					TheAI->pathfinder()->ra3SetWantPartial(FALSE);
+					TheAI->pathfinder()->ra3SetAllyCostMode(FALSE);
+					const Bool gridPartial = TheAI->pathfinder()->ra3TakePartial();
+					ra3HierCut = TheAI->pathfinder()->ra3TakeHierCut(getObject()->getID());	// (e4_r28) its route search cut: the extend at once
+					const Bool useGrid = grid != nullptr && grid->getFirstNode() != nullptr;
+					if (RA3Push::logs(getObject()))
+						fprintf(stderr, "[yield] f%u %u %s: standing friends in the band: %s%s%s (count %d)\n", TheGameLogic->getFrame(),
+							(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+							useGrid ? "grid" : "no grid path, the navmesh's flagged", useGrid && gridPartial ? " (partial)" : "",
+							useGrid ? (grid->getBlockedByAlly() ? ", flagged" : ", round them") : "", TheAI->pathfinder()->ra3SearchCount());
+					if (useGrid)
+					{
+						deleteInstance(theNewPath);
+						theNewPath = grid;
+						ra3Partial = gridPartial;
+						ra3FromSearch = TRUE;
+					}
+					else
+					{
+						if (grid != nullptr)
+							deleteInstance(grid);
+						theNewPath->setBlockedByAlly(TRUE);
+					}
+				}
+			}
+			else if (theNewPath != nullptr && !toNearest && !s_planCostOff && ra3YieldOn()
 				&& TheAI->pathfinder()->ra3PathOverStandingAllies(getObject(), theNewPath))
 			{
 				Path *grid = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), destination);
@@ -2467,6 +2684,12 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		m_path = theNewPath;
 		// OpenCNC (P0-5 path cap, rules 4): a partial path is asked for again near its end (ra3MaybeExtendPath), for the
 		// goal asked now; one ending where the unit is (no way on) is taken as complete
+		// (e4_r28, the coordinator's (c); STAND-IN: Pathfinder::ra3G20NoteStuck) a 20-unit search's path: one such turns the
+		// unit's requests toward this goal to the way before E4, asked again at once; any other clears the net
+		const Bool ra3G20Path = ra3E1 && ra3FromSearch && !Pathfinder::ra3G20FallbackOld()
+			&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces())
+			&& !TheAI->pathfinder()->ra3G20FallbackOn(getObject(), &originalDestination);
+		Bool ra3G20Stuck = FALSE;
 		if (ra3Partial && theNewPath->getLastNode() != nullptr)
 		{
 			const Coord3D *end = theNewPath->getLastNode()->getPosition();
@@ -2474,9 +2697,22 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			const Real ex = end->x - at->x;
 			const Real ey = end->y - at->y;
 			if (ex * ex + ey * ey <= RA3_PATH_EXTEND_DIST * RA3_PATH_EXTEND_DIST)
+			{
 				ra3Partial = FALSE;
+				ra3G20Stuck = TRUE;
+			}
+		}
+		if (ra3G20Path && TheAI->pathfinder()->ra3G20NoteStuck(getObject(), &originalDestination, ra3G20Stuck))
+		{
+			ra3Partial = TRUE;	// (the net: asked again at once, the way before E4: not seeded, the navmesh's first)
+			ra3HierCut = TRUE;
+			ra3FromSearch = FALSE;
+			if (RA3Push::logs(getObject()))
+				fprintf(stderr, "[g20] f%u %u: the 20-unit search is stuck (its partial path ends where the unit is): the way before E4 toward %.0f %.0f\n",
+					TheGameLogic->getFrame(), (unsigned)getObject()->getID(), originalDestination.x, originalDestination.y);
 		}
 		m_ra3PathPartial = ra3Partial;
+		m_ra3PathFromSearch = ra3Partial && ra3FromSearch;	// (push E change 1: its extend is seeded)
 		m_ra3ExtendNow = ra3Partial && ra3HierCut;	// (round 25 C b4)
 		if (ra3Partial)
 		{
@@ -3004,8 +3240,14 @@ void AIUpdateInterface::ra3SetDetourPath(Path *path)
 {
 	if (path == nullptr)
 		return;
+	// (push E change 2, round 24 A 24.1.3.3, E1: 76F200 splices the detour into the main path, whose +31 stays, and scans
+	// it) the path's blocked-by-a-friend flag carried to the detour; GGC_RA3_PUSH_E1_OLD=1: dropped, as before
+	// (round 25 A section 8.0: rules 4 only, Pathfinder::ra3E1R4; rules 3 has the scan and its candidate test alone)
+	const Bool keepFlag = Pathfinder::ra3E1R4(getObject()) && m_path != nullptr && m_path->getBlockedByAlly();
 	destroyPath();
 	m_path = path;
+	if (keepFlag)
+		m_path->setBlockedByAlly(TRUE);
 	if (getCurLocomotor())
 		getCurLocomotor()->ra3NewPath(getObject(), m_path);
 	setLocomotorGoalPositionOnPath();
@@ -4612,6 +4854,10 @@ Bool AIUpdateInterface::ra3YieldOn() const
 //----------------------------------------------------------------------------------------
 Bool AIUpdateInterface::ra3FootprintYieldOn()
 {
+	// (push E change 1, round 24 A section 7.3) item 7 always (from rules 3 on: the callers ask RA3Push::rules3Up too);
+	// GGC_RA3_PUSH_E1_OLD=1: as before (off unless GGC_RA3_FOOTPRINT_YIELD_ON=1)
+	if (!Pathfinder::ra3PushE1Old())
+		return TRUE;
 	const Bool on = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ON") && GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ON")[0] == '1';
 	return on;
 }
@@ -4658,7 +4904,21 @@ Bool AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 		return FALSE;
 	if (mt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_MOVE_FOR_NOONE))
 		return FALSE;
-	if (me->getLayer() != requester->getLayer())
+	// (push E change 1, round 24 A 24.1.4.1, E1: 68BCB0 in full) not the asker's spawner (AI+1296), not one the asker is
+	// giving way to (6D9590), not the asker's ignored obstacle; both SUBMERGED or neither (6FC5D0); no layer test (the
+	// locomotors' category bit, 6DDA90: not mapped). GGC_RA3_PUSH_E1_OLD=1: the same layer, as before
+	const Bool e1 = !Pathfinder::ra3PushE1Old() && RA3Push::rules3Up(me);
+	if (e1)
+	{
+		if (requester->getProducerID() == me->getID())
+			return FALSE;
+		if (rai != nullptr && (rai->ra3GivingWayTo(me->getID()) || rai->getIgnoredObstacleID() == me->getID()))
+			return FALSE;
+		static const Int s_submerged = RA3WeaponStatuses::statusIndex("SUBMERGED");
+		if (s_submerged >= 0 && RA3WeaponStatuses::isOn(me, s_submerged) != RA3WeaponStatuses::isOn(requester, s_submerged))
+			return FALSE;
+	}
+	else if (me->getLayer() != requester->getLayer())
 		return FALSE;
 	if (getPath() != nullptr)
 		return FALSE;
@@ -4700,11 +4960,22 @@ Bool AIUpdateInterface::ra3FindMoveAwayPath()
 	{
 		setCanPathThroughUnits(TRUE);
 		newPath = TheAI->pathfinder()->getMoveAwayFromPath(getObject(), unit, unitPath, obj2, path2, TRUE);
+		// (push E, round 26 B 8.1; r25 A 25.2.1) rules 4: AI+1084 back to 0 after the second search;
+		// GGC_RA3_MOVEAWAY_SEARCH_OLD=1: left on, as before
+		if (Pathfinder::ra3E1R4(getObject()) && !Pathfinder::ra3MoveAwaySearchOld())
+			setCanPathThroughUnits(FALSE);
 	}
 	if (newPath == nullptr)
 		return FALSE;
 	destroyPath();
 	m_path = newPath;
+	// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.5: 70D310 -> 6B3100 -> 6B1B40) rules 4: the way off's end is
+	// claimed as my goal at once, so that those who search after me in this frame see it (ra3GoalFits); the over-budget
+	// retry (8) is not mapped: our search has no frame budget to run out of (STAND-IN). GGC_RA3_MOVEAWAY_CLAIM_OLD=1: the
+	// claim when the move begins, as before
+	if (Pathfinder::ra3E1R4(getObject()) && m_path->getLastNode() != nullptr
+		&& !(GGC_LOGIC_ENV("GGC_RA3_MOVEAWAY_CLAIM_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVEAWAY_CLAIM_OLD")[0] == '1'))
+		TheAI->pathfinder()->updateGoal(getObject(), m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer());
 	wakeUpNow();
 	if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
 		TheAI->pathfinder()->moveAllies(getObject(), m_path);

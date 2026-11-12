@@ -1,0 +1,35 @@
+# t17b_Bs_co (committed with E: the base of the acceptance file t17b_*_cw, the user's decision of 11-11): t17b_Bs.txt with the units spawned in the original's creation order (object IDs:
+# test17-1 c3 988, c4 990, H 991, c2 992, c1 993, c5 994; test17b c5 1020, c2 1021, H 1022, c4 1023, c1 1024, c3 1025, c6 1026,
+# c7 1027): c5 c2 h c4 c1 c3 c6 c7. h at the original's own stand point (20k + 1: decode 5601.00 1921.00); everything else as t17b_Bs.txt
+# (the base draft named here and below, diag/t17_prep, is not committed: this file holds all of it)
+# t17b_Bs (DIAGNOSIS, item 9; diag/t17_prep/item9/make_t17b.py; untracked, not committed): test17b = the original's
+# test17-1-2 (claude_docs/test17b_decode_p1.md / _p2.md section 9). B alone (a control): everything spawned at the decode's B places, h facing 76.7, the order at t15.
+# Frames: t = 15 + (the replay's frame - 24539). Default stance. Log lines only (reports every frame + [yield]);
+# diag/t17_prep/t17sum.py with T17SUM_ALIGN=order T17SUM_ORDER=<t> [T17SUM_FROM / _TO] gives the decode's "+k".
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 5406.5 2103.0
+0: spawn n1 me SovietPowerPlant at 5448.89 2145.44 facing 315
+0: spawn n2 me SovietPowerPlant at 5491.31 2187.87 facing 315
+0: spawn n3 me SovietPowerPlant at 5533.74 2230.29 facing 315
+0: spawn n4 me SovietPowerPlant at 5576.16 2272.72 facing 315
+0: spawn n5 me SovietPowerPlant at 5618.59 2315.15 facing 315
+0: spawn s1 me SovietPowerPlant at 5364.03 2060.59 facing 315
+0: spawn s2 me SovietPowerPlant at 5321.61 2018.16 facing 315
+0: spawn s3 me SovietPowerPlant at 5279.18 1975.74 facing 315
+0: spawn s4 me SovietPowerPlant at 5236.75 1933.31 facing 315
+0: spawn s5 me SovietPowerPlant at 5194.33 1890.88 facing 315
+0: spawn s6 me SovietPowerPlant at 5151.90 1848.46 facing 315
+0: spawn c5 me SovietAntiInfantryInfantry at 5450.00 2090.00 facing 315
+0: spawn c2 me SovietAntiInfantryInfantry at 5410.00 2110.00 facing 315
+0: spawn h me SovietAntiVehicleVehicleTech1 at 5601.00 1921.00 facing 76.7
+0: spawn c4 me SovietAntiInfantryInfantry at 5410.00 2070.00 facing 315
+0: spawn c1 me SovietAntiInfantryInfantry at 5410.00 2130.00 facing 315
+0: spawn c3 me SovietAntiInfantryInfantry at 5430.00 2090.00 facing 315
+0: spawn c6 me SovietAntiInfantryInfantry at 5390.00 2130.00 facing 315
+0: spawn c7 me SovietAntiInfantryInfantry at 5370.00 2130.00 facing 315
+3: all stop
+every 1: report h c1 c2 c3 c4 c5 c6 c7
+15: h move at 5267.47 2260.94   # B f25607 (as t15)
+200: quit

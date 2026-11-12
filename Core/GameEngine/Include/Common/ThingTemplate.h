@@ -647,7 +647,8 @@ public:
 	Bool getRA3VehicleStyleCrush() const { return m_ra3VehicleStyleCrush; }
 	/// OpenCNC (Red Alert 3, round 24 C 24.6.2, the crush ally rule): its SquishCollide's AllowAllyCrush (+18; walls);
 	/// its CrusherInfo's CrushAllies (+784), CrushWhileStationary (+785), MinCrushVelocityPercent (+744, a fraction; the
-	/// XSD's default 1 %)
+	/// XSD's default 1 %). (Round 26 B 26.3.1, E1: 7EC920 copies CrusherInfo +0x21 / +0x22 to the template's +784 / +785 as
+	/// it loads: tw26.c 465-466, machine code 7ED478 / 7ED488)
 	Bool getRA3AllowAllyCrush() const { return m_ra3AllowAllyCrush; }
 	Bool getRA3CrushAllies() const { return m_ra3CrushAllies; }
 	/// (round 25 C c1, round 26 C 8 (c) c1') its CrusherInfo's CrushWeapon (nullptr: none)
@@ -694,6 +695,13 @@ public:
 		RA3_KIND_CRUSHABLE_OBSTACLE,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies too (kindof 231)
 		RA3_KIND_CRUSHABLE_BUILDING,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies and neutrals (kindof 271)
 		RA3_KIND_SIMPLE_OBJECT_PROP,		///< (round 25 C c1) 7A3AD0: crushed to death without the crush weapon (kindof 180)
+		// (push E, round 26 A 26.1.1 / 26.1.2) the ones 6A8EB0 (a structure's cells of Red Alert 3) reads
+		RA3_KIND_WALL_PIECE,				///< its cells type 10; the first two passes skipped (kindof 152)
+		RA3_KIND_CLASSIFY_ENTIRE_FOOTPRINT,	///< a box takes every cell it covers, not only those near their middles (kindof 58)
+		RA3_KIND_SCALEABLE_WALL,			///< its cells get 0x400000
+		RA3_KIND_CAN_BUILD_ON_WATER,		///< it takes shallow water (type 1)
+		RA3_KIND_CAN_BUILD_ON_DEEP_WATER,	///< it takes deep water (type 7)
+		RA3_KIND_DO_NOT_CLASSIFY,			///< no cells at all
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }

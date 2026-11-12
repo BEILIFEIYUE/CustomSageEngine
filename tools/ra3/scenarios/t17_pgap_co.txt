@@ -1,0 +1,45 @@
+# t17_pgap_co (push E's acceptance scenario with the t17b _cw files, committed with E: the user's decision of 11-11): t17_pgap.txt with the units spawned in the original's creation order (object IDs:
+# test17-1 c3 988, c4 990, H 991, c2 992, c1 993, c5 994; test17b c5 1020, c2 1021, H 1022, c4 1023, c1 1024, c3 1025, c6 1026,
+# c7 1027): c3 c4 h c2 c1 c5. Everything else as t17_pgap.txt
+# (the base draft named here and below, diag/t17_prep, is not committed: this file holds all of it)
+# t17_pgap (DRAFT, diag/t17_prep: not committed, not in f10d): test17 (the original's power-plant gap + standing
+# conscripts + a Hammer through it; 红警3原版录像test17录制建议.md) rebuilt in our engine: the c2 line of t11_gs2 checked
+# against the original. Takes: T17_TAKE=1 (unset: 1) all five; 2: c4 parked 300 away first; 3: only c2 (c1 / c3 / c4 / c5
+# parked). Directions as the guide's: the plant line south-west <-> north-east, front = south-east (where the Hammer
+# comes from), side + = north-east; positions = G + ((front + side) / sqrt 2, (side - front) / sqrt 2).
+# LOG LINES ONLY (no expectations yet): every frame's report of h c1-c5 and the push / yield log (GGC_RA3_PUSH_LOG=1);
+# the guide's section 5 table is made from them by diag/t17_prep/t17sum.py.
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+# ===== REAL places from the test17 decode (claude_docs/test17_decode.md section 7; G = (5406.460, 2103.015)): the replay's plant placements, the men / h as the object watch read them, the click of f59105 = t15 =====
+0: anchor at 5406.5 2103.0
+0: spawn n1 me SovietPowerPlant at 5448.89 2145.44 facing 315
+0: spawn n2 me SovietPowerPlant at 5491.31 2187.87 facing 315
+0: spawn n3 me SovietPowerPlant at 5533.74 2230.29 facing 315
+0: spawn n4 me SovietPowerPlant at 5576.17 2272.72 facing 315
+0: spawn n5 me SovietPowerPlant at 5618.59 2315.15 facing 315
+0: spawn s1 me SovietPowerPlant at 5364.03 2060.59 facing 315
+0: spawn s2 me SovietPowerPlant at 5321.61 2018.16 facing 315
+0: spawn s3 me SovietPowerPlant at 5279.18 1975.74 facing 315
+0: spawn s4 me SovietPowerPlant at 5236.75 1933.31 facing 315
+0: spawn s5 me SovietPowerPlant at 5194.33 1890.88 facing 315
+0: spawn s6 me SovietPowerPlant at 5151.90 1848.46 facing 315
+0: ifenv T17_TAKE!=3 spawn c3 me SovietAntiInfantryInfantry at 5444.00 2093.00 facing 315
+0: ifenv T17_TAKE=3 spawn c3 me SovietAntiInfantryInfantry at 5822.2 2153.9 facing 315
+0: ifenv T17_TAKE!=2 ifenv T17_TAKE!=3 spawn c4 me SovietAntiInfantryInfantry at 5441.00 2067.00 facing 315
+0: ifenv T17_TAKE=2 spawn c4 me SovietAntiInfantryInfantry at 5843.5 2175.1 facing 315
+0: ifenv T17_TAKE=3 spawn c4 me SovietAntiInfantryInfantry at 5843.5 2175.1 facing 315
+0: spawn h me SovietAntiVehicleVehicleTech1 at 5588.00 1920.00 facing 134
+0: spawn c2 me SovietAntiInfantryInfantry at 5411.00 2118.01 facing 315
+0: ifenv T17_TAKE!=3 spawn c1 me SovietAntiInfantryInfantry at 5422.00 2171.00 facing 315
+0: ifenv T17_TAKE=3 spawn c1 me SovietAntiInfantryInfantry at 5801.0 2132.7 facing 315
+0: ifenv T17_TAKE!=3 spawn c5 me SovietAntiInfantryInfantry at 5462.00 2072.00 facing 315
+0: ifenv T17_TAKE=3 spawn c5 me SovietAntiInfantryInfantry at 5864.7 2196.4 facing 315
+15: h move at 5240.42 2277.38
+# ===== end of the NOMINAL block =====
+0: everyone stance HOLD_FIRE
+3: all stop
+every 1: report h c1 c2 c3 c4 c5
+240: report h c1 c2 c3 c4 c5
+241: quit

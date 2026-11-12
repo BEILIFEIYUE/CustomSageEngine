@@ -3678,7 +3678,10 @@ std::string Importer::object(const Asset &go)
 			                       // (round 24 C 24.6.2) the two 7A34E0's ally rule reads
 			                       "CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING",
 			                       // (round 25 C c1) 7A3AD0's: a simple prop dies without the crush weapon
-			                       "SIMPLE_OBJECT_PROP" })
+			                       "SIMPLE_OBJECT_PROP",
+			                       // (push E, round 26 A 26.1.1 / 26.1.2) the six 6A8EB0 reads (a structure's cells)
+			                       "WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER",
+			                       "CAN_BUILD_ON_DEEP_WATER", "DO_NOT_CLASSIFY" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())

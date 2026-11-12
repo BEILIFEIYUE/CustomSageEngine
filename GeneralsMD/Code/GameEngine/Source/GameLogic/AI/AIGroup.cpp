@@ -44,6 +44,7 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "Common/LogicSwitch.h"	// (OpenCNC e4_grid20: GGC_LOGIC_ENV)
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -56,6 +57,16 @@
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/ObjectIter.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+
+// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.1, rules 4): a unit the 20-unit search serves
+// (Pathfinder::ra3Grid20On) gets the asked point as it is; its move snaps it once (adjustGoalNearestRA3, 690F20).
+// GGC_RA3_GROUP_PREADJUST_OLD=1: Generals' adjustDestination here first, as before
+static Bool ra3GroupAdjustSkipped( Object *obj, AIUpdateInterface *ai )
+{
+	if (GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD")[0] == '1')
+		return FALSE;
+	return ai != nullptr && TheAI->pathfinder()->ra3Grid20On(obj, ai->getLocomotorSet().getValidSurfaces());
+}
 
 
 /**
@@ -542,9 +553,11 @@ void AIGroup::computeIndividualDestination( Coord3D *dest, const Coord3D *groupD
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (ai && ai->isDoingGroundMovement()) {
 		if (isFormation) {
-			TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), dest, nullptr);
+			if (!ra3GroupAdjustSkipped(obj, ai))
+				TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), dest, nullptr);
 		}	else {
-			TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), dest, groupDest);
+			if (!ra3GroupAdjustSkipped(obj, ai))
+				TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), dest, groupDest);
 		}
 		TheAI->pathfinder()->updateGoal(obj, dest, LAYER_GROUND);
 	}
@@ -1061,7 +1074,7 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 			}
 		}
 		clampToMap(&dest, controllingPlayerType);
-		TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
+		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
 		TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 		path.push_back(dest);
 		ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -1160,7 +1173,7 @@ void AIGroup::friend_moveFormationToPos( const Coord3D *pos, CommandSourceType c
 			dest.x += offset.x;
 			dest.y += offset.y;
 
-			TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
+			if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
 			TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 			path.push_back(dest);
 			ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -1544,7 +1557,7 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			}
 		}
 		clampToMap(&dest, controllingPlayerType);
-		TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
+		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
 		TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 		path.push_back(dest);
 		ai->aiFollowPath( &path, nullptr, cmdSource );

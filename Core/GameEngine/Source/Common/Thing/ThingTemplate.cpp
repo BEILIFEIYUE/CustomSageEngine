@@ -131,7 +131,9 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP", "OPTIMIZED_SOUND",
 	"COMMANDO", "CAN_PLACE_CHARGE", "SNIPER",	// (bridges, commit 4) 7D1030's three
 	"CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING",	// (round 24 C 24.6.2) 7A34E0's two
-	"SIMPLE_OBJECT_PROP", nullptr };	// (round 25 C c1) 7A3AD0's
+	"SIMPLE_OBJECT_PROP",	// (round 25 C c1) 7A3AD0's
+	"WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER", "CAN_BUILD_ON_DEEP_WATER",
+	"DO_NOT_CLASSIFY", nullptr };	// (push E, round 26 A 26.1.1 / 26.1.2) 6A8EB0's six
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =

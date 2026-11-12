@@ -30,7 +30,9 @@ every 30: report od e1 eb e2 mb e3
 200: expect od owner me
 # (R6.1) the oil derrick's money (AutoDepositUpdate): 500 when it is taken, then 15 every 2 s
 100: expect money = 500
-150: expect money = 515
+# (11-10, push E: the engineer's way to the derrick follows Red Alert 3's cells: the cells next to a structure are by an
+# obstacle (+14 / +10), it goes in diagonally and enters about 5 frames later, so the first 15 lands about frame 76)
+160: expect money = 515
 180: expect money = 515
 200: expect e1 dead
 200: expect eb owner me

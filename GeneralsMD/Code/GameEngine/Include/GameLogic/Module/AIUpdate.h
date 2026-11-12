@@ -803,6 +803,8 @@ public:
 	/// end (ra3MaybeExtendPath); a move does not end on it
 	Bool ra3PathPartial() const { return m_ra3PathPartial; }
 	void ra3MaybeExtendPath();
+	/// (push E change 1, round 25 A 25.1.5 (4)) an extend is queued (the pathfind queue runs it after the frame's others)
+	Bool ra3ExtendQueued() const { return m_ra3Extending && m_waitingForPath; }
 
 	void setAllowedToChase( Bool allow ) { m_allowedToChase = allow; }
 	Bool isAllowedToChase() const { return m_allowedToChase; }
@@ -932,6 +934,7 @@ private:
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
 	Bool				m_ra3PathPartial;				///< OpenCNC (P0-5 path cap): ra3PathPartial
 	Bool				m_ra3Extending;					///< (P0-5 path cap) this request is an extend (doPathfind -> computePath)
+	Bool				m_ra3PathFromSearch;			///< (push E change 1) the partial path is Red Alert 3's NORMAL search's (its extend is seeded)
 	Bool				m_ra3ExtendNow;					///< (round 25 C b4) a cut hierarchical search: extend at once (not saved)
 	Coord3D				m_ra3ExtendGoal;				///< (P0-5 path cap) the goal the partial path was asked for
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.

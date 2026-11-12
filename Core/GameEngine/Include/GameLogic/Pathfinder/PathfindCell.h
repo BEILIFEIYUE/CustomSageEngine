@@ -146,6 +146,10 @@ public:
 
 	Bool getOpen() const {return m_info->m_open;}
 	Bool getClosed() const {return m_info->m_closed;}
+	/// OpenCNC (push E change 1, round 25 A 25.1.2 (1)): Red Alert 3's open list is a heap (Pathfinder::ra3HeapPush): a
+	/// cell in it is marked open, not linked
+	void ra3MarkOpen() { m_info->m_open = true; m_info->m_closed = false; }
+	void ra3UnmarkOpen() { m_info->m_open = false; }
 	UnsignedInt getCostSoFar() const {return m_info->m_costSoFar;}
 	UnsignedInt getTotalCost() const {return m_info->m_totalCost;}
 

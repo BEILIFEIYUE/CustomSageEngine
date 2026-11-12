@@ -28,8 +28,11 @@
 
 #pragma once
 
+#include <vector>	// (OpenCNC push E change 1: the search's heap)
+
 #include "Common/GameType.h"
 #include <map>	// (OpenCNC round 25 C b4: the resumed hierarchical searches)
+#include <set>	// (OpenCNC e4_r28: the 20-unit route searches kept)
 #include <vector>
 #include "Common/Snapshot.h"
 //#include "GameLogic/Locomotor.h"	// no, do not include this, unless you like long recompiles
@@ -199,6 +202,112 @@ public:
 	Bool moveAlliesRA3(Object *obj, Path *path);
 	/// OpenCNC (rules 4, M3): the path's footprint is over a cell of a standing friendly unit (as the grid's search sees it)
 	Bool ra3PathOverStandingAllies(const Object *obj, Path *path);
+	/// OpenCNC (push E change 1, IDA round 24 A section 7; AIPathfind.cpp): Red Alert 3's unit rule, line query, search
+	/// costs, optimizer and path scan on its 20-unit cells, from rules 3 on with its giving way (ra3E1On);
+	/// GGC_RA3_PUSH_E1_OLD=1: the stand-ins before
+	struct RA3CellCtx
+	{
+		Bool allyPassed;			///< a5[11]: a friend of another group let through
+		Bool allyHigherOrEqual;		///< +48: ... whose priority is not below mine
+		Bool enemyUncrushable;		///< +49: a unit not friendly that I cannot crush
+		Bool goalClaim;				///< +51: a goal claimed in the cell
+		Int blockedCells;			///< a5[13]: the footprint's cells I cannot stand on
+		void clear() { allyPassed = allyHigherOrEqual = enemyUncrushable = goalClaim = FALSE; blockedCells = 0; }
+	};
+	enum { RA3Q_FRIEND = 0x02, RA3Q_TERRAIN = 0x04, RA3Q_LAYER = 0x08, RA3Q_ENEMY = 0x10, RA3Q_FRIEND_PRIO = 0x20 };
+	struct RA3TerrainLineInfo { Bool isCrusher; LocomotorSurfaceTypeMask surfaces; Int radius; Bool centerInCell; Bool allowPinched;
+		Bool exempt; Int exemptRX; Int exemptRY; };
+	static Bool ra3PushE1Old();
+	static Bool ra3E1On( const Object *obj );
+	/// (round 25 A section 8.0) the parts of change 1 that hold under rules 4 only (the line query, Red Alert 3's NORMAL
+	/// search, its optimizer, the extend's seeds, the count): ra3E1On with the path cap (ra3PathCapOn). Rules 3 has the
+	/// scan (moveAlliesRA3E1) and the candidate test (68BCB0) only
+	static Bool ra3E1R4( const Object *obj );
+	/// (round 25 A 25.1.5) GGC_RA3_EXTEND_SEED_OLD=1: an extend searches afresh from the unit, in the queue's order (HEAD's)
+	static Bool ra3ExtendSeedOld();
+	/// (round 25 A 25.1.5 (2), 6A61A0) the next search in the cost mode is seeded with path, from node on (one search)
+	void ra3SetSeed( Path *path, PathNode *node ) { m_ra3SeedPath = path; m_ra3SeedNode = node; }
+	/// (diagnosis) the last search's count (our units: Red Alert 3's cells x 4 in the cost mode)
+	Int ra3SearchCount() const { return m_ra3FrameCount - m_ra3SearchStart; }
+	static Int ra3FootprintN( const Object *obj );
+	static void ra3Box( Int n, const Coord3D &pos, Int &x0, Int &y0 );
+	Bool ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLayerEnum layer, UnsignedInt flags, Bool movingToo,
+		RA3CellCtx &ctx );
+	Bool ra3LineQuery( const Object *obj, const Coord3D &from, const Coord3D &to, UnsignedInt flags, Bool optimizer,
+		Bool *passedFriends, Bool firstCellExempt = FALSE );
+	Bool ra3BandHasStandingFriends( const Object *obj, Path *path );
+	Bool ra3SearchStep( const Object *obj, PathfindCell *parentCell, const ICoord2D &newCoord, Bool centerInCell,
+		LocomotorSurfaceTypeMask surfaces, Bool isCrusher, RA3CellCtx &ctx );
+	void ra3OptimizePath( const Object *obj, Path *path );
+	Bool moveAlliesRA3E1( Object *obj, Path *path );
+	static Int ra3TerrainLineCallback( Pathfinder *pf, PathfindCell *from, PathfindCell *to, Int to_x, Int to_y, void *userData );
+	/// (push E change 1) examineNeighboringCells' cost mode: computePath's search past standing friends
+	void ra3SetAllyCostMode( Bool on ) { m_ra3AllyCostMode = on; }
+	/// OpenCNC (push E, IDA round 26 A section 8; AIPathfind.cpp): Red Alert 3's own classification of its 20-unit cells (a
+	/// block of 2 x 2 of ours): the cell type (0 clear, 1 shallow water, 2 cliff, 4 a structure's, 5 impassable, 7 deep
+	/// water, 9 a crushable obstacle's, 10 a wall piece's) and flags (0x10000 by an obstacle, 0x400000 SCALEABLE_WALL,
+	/// 0x800000 the deep water's edge band), made with the map (classifyMap: 6891F0 / 6895E0 / 689A00) and kept by the
+	/// structures (classifyObjectFootprint: 6A8EB0), read under rules 4 (ra3E1R4) by the NORMAL search, the optimizer's line
+	/// test, the box count and the MOVE AWAY FROM search. Our cells (walkability) are not changed by it (a stand-in)
+	enum { RA3_CELL_PINCHED = 0x10000, RA3_CELL_SCALEABLE = 0x400000, RA3_CELL_WATER_EDGE = 0x800000 };
+	struct RA3Cell
+	{
+		UnsignedByte type;			///< the cell type (above)
+		UnsignedByte base;			///< its terrain's type (6891F0's: 0 / 2 / 7), what a structure going leaves
+		UnsignedByte ownerBits;		///< 4: its owner is a wall piece
+		UnsignedInt flags;
+		ObjectID owner;
+	};
+	/// the cell of Red Alert 3 (X, Y); nullptr off the map or without the classification
+	const RA3Cell *ra3Cell( Int X, Int Y ) const;
+	/// the flags of the cell of Red Alert 3 our cell (i, j) is in (off the map: by an obstacle)
+	UnsignedInt ra3CellFlagsOf( Int i, Int j ) const;
+	/// the classification is there and read (GGC_RA3_PINCH_CLASS_OLD=1: not: e2's stand-ins on our cells)
+	Bool ra3PinchClassOn() const;
+	/// (26.1.5) GGC_RA3_E1_NODEBOX_OLD=1: a node's box round the corner nearest its point (e2's ra3Box)
+	static Bool ra3NodeBoxOld();
+	/// (26.1.5, E1: 69C2E0 / 68F260) the n x n box of a node in our cell (i, j), on its cell of Red Alert 3 (i >> 1, j >> 1):
+	/// [X - n / 2, X - n / 2 + n) (n = 2: {X - 1, X}, round the cell's lower-left corner; odd n: round the cell)
+	static void ra3NodeBox( Int n, Int i, Int j, Int &x0, Int &y0 ) { x0 = (i >> 1) - n / 2; y0 = (j >> 1) - n / 2; }
+	/// (round 26 B 8.1) GGC_RA3_MOVEAWAY_SEARCH_OLD=1: getMoveAwayFromPath's search on our cells, as before
+	static Bool ra3MoveAwaySearchOld();
+	/// OpenCNC (push E rewrite 3, e4_grid20: IDA round 27 A section 8, B 8.2; rules 4 only): Red Alert 3's NORMAL search, line
+	/// test (Bresenham, the whole box) and optimizer (mode 0) on its own 20-unit cells (m_ra3Cells) for a unit on the ground
+	/// (AIPathfind.cpp, "e4_grid20"). GGC_RA3_GRID20_OLD=1: none of it (E on our 10-unit cells, as before)
+	static Bool ra3Grid20Old();
+	Bool ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfaces ) const;
+	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
+	static Bool ra3Classify20On();
+	/// (B 8.1) the move goal's snap on Red Alert 3's 20-unit cells (adjustGoalNearestRA3 for a unit ra3Grid20On serves)
+	Bool ra3G20AdjustGoal( Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest );
+	/// rules 4 only (decision 5, 11-09): physics on (ra3PathCapOn) and the rules version 3 or later; the E4 defaults' gate
+	static Bool ra3Rules4Game();
+	/// OpenCNC (e4_r28; IDA round 28 B 8.8) the running request's req+56 (its line tests look at moving friends too: 69BBF0's
+	/// ctx+17) for the unit id (INVALID_ID: none); AIUpdateInterface::computePath. GGC_RA3_LINE_MOVING_OLD=1: never
+	void ra3SetLineMoving( ObjectID id ) { m_ra3LineMovingId = id; }
+	ObjectID ra3LineMovingId() const { return m_ra3LineMovingId; }
+	static Bool ra3LineMovingOld();
+	Bool ra3LineMovingFor( const Object *obj ) const;
+	/// OpenCNC (e4_r28; the coordinator's (c) of 11-12, STAND-IN) the 20-unit search's safety net: obj's requests toward goal go
+	/// the way before E4 (ra3G20FallbackOn); ra3G20NoteStuck(obj, goal, stuck): a 20-unit path of obj's toward goal, stuck or
+	/// not; TRUE when it turns the net on. Not saved. GGC_RA3_G20_FALLBACK_OLD=1: never
+	struct RA3G20Fallback { Real gx, gy; Bool on; };
+	Bool ra3G20FallbackOn( const Object *obj, const Coord3D *goal ) const;
+	Bool ra3G20NoteStuck( const Object *obj, const Coord3D *goal, Bool stuck );
+	static Bool ra3G20FallbackOld();
+	/// OpenCNC (e4_r28; r27 A 2.5) a point of the hierarchical route (goal first), with the next one toward the start (px, py)
+	struct RA3RoutePt { Int x, y, px, py; };
+	/// OpenCNC (e4_r28; r25 C b4's reading on the 20-unit route: 6ABD90 keeps a cut search, 6AB380 / 6AB630 resume it) a route
+	/// search's node, its heap entry, and a cut search kept for the unit that asked (its goal cell, start, best node); not saved
+	struct RA3RouteNode { Int g, f, parent; UnsignedByte state; };
+	struct RA3RouteHeap { Int f, idx; };
+	struct RA3RouteSave { Int gX, gY, sX, sY, bestIdx, bestH; Bool done; std::vector<RA3RoutePt> route; std::map<Int, RA3RouteNode> nodes; std::vector<RA3RouteHeap> heap; std::set<Int> closed; };
+	/// OpenCNC (IDA round 28 A 6.4, e4_r28) 69D240: obj may stand at p (the N x N box of Red Alert 3's cells round p's cell;
+	/// ignoreAvoid: the units of its avoid records left out). RA3PushGame.cpp: 76F200's point and the pause's early end
+	Bool ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid );
+	/// OpenCNC (IDA round 28 A 6.1, e4_r28) 76F200's way round to tgt (6B4E90 type 10: a STAND-IN search), spliced into obj's
+	/// path (69E810) and optimized again (6B0AE0); nullptr: none
+	Path *ra3Detour76F( Object *obj, const Coord3D &tgt );
 	/// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): the grid's path (findPath: the services interface's, private
 	/// here), for NavMeshSystem::findPathOverRA3Bridge's leg over a bridge
 	Path *findGridPathRA3(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to)
@@ -452,6 +561,55 @@ private:
 	Real					m_wallHeight;
 
 	Int						m_moveAlliesDepth;
+	Bool					m_ra3AllyCostMode;	///< OpenCNC (push E change 1): ra3SetAllyCostMode; not saved
+	// OpenCNC (push E, round 26 A section 8): Red Alert 3's cells (ra3Cell), row by row; not saved (made again with the
+	// map and the structures)
+	std::vector<RA3Cell>	m_ra3Cells;
+	Int						m_ra3X0, m_ra3Y0, m_ra3X1, m_ra3Y1;	///< their range, closed (our m_extent >> 1)
+	Bool ra3In( Int X, Int Y ) const { return !m_ra3Cells.empty() && X >= m_ra3X0 && X <= m_ra3X1 && Y >= m_ra3Y0 && Y <= m_ra3Y1; }
+	RA3Cell *ra3CellW( Int X, Int Y ) { return ra3In( X, Y ) ? &m_ra3Cells[(size_t)((Y - m_ra3Y0) * (m_ra3X1 - m_ra3X0 + 1) + (X - m_ra3X0))] : nullptr; }
+	void ra3BuildCells();
+	void ra3ClassifyObject( Object *obj, Bool insert );
+	Bool ra3StampRA3Cell( RA3Cell &c, const Object *obj, Bool bridgePiece, Bool wallPiece );
+	/// (round 26 B 8.1) the original's MOVE AWAY FROM search (C18B60) on its cells
+	Path *ra3MoveAwaySearch( Object *obj, Object *asker, Path *askerPath, Path *path2 );
+	// OpenCNC (push E change 1, round 25 A section 8.1 / 8.3; AIPathfind.cpp): Red Alert 3's NORMAL search's open list (a
+	// binary heap with its own tie rules) and an extend's seeds. Not saved
+	struct RA3HeapEntry { UnsignedInt key; PathfindCell *cell; };
+	std::vector<RA3HeapEntry> m_ra3Heap;
+	Bool					m_ra3HeapOn;		///< the running search's open list is m_ra3Heap (internalFindPath)
+	UnsignedInt				m_ra3PopKey;		///< the key of the cell last taken off it
+	Path					*m_ra3SeedPath;		///< ra3SetSeed
+	PathNode				*m_ra3SeedNode;
+	void ra3HeapSiftUp( Int h, const RA3HeapEntry &e );
+	void ra3HeapPush( PathfindCell *cell, UnsignedInt key );
+	PathfindCell *ra3HeapPop();
+	Int ra3HeapRelease();
+	Bool ra3BlockFirstSeen( const ICoord2D &coord, PathfindLayerEnum layer );
+	Int ra3CorridorH( PathfindCell *parent, Int x, Int y, PathfindLayerEnum layer, Bool centerInCell );
+	PathfindCell *ra3SeedSearch( PathfindCell *unitCell, PathfindCell *goalCell, Bool centerInCell );
+	// OpenCNC (e4_grid20): the 20-unit search's nodes (index (Y - m_ra3Y0) * W + (X - m_ra3X0)), the cells it touched, its heap
+	struct RA3G20Node { UnsignedShort g, f; Int parent; UnsignedByte state, mark; UnsignedShort prog; };	///< prog: 693C20's route progress (node +16)
+	struct RA3G20Heap { UnsignedShort f; Int idx; };
+	struct RA3G20Ctx { Bool reject; Int blocked; Bool allyPassed; Bool enemyUncrushable; };
+	std::vector<RA3G20Node> m_ra3G20Nodes;
+	std::vector<Int> m_ra3G20Touched;
+	std::vector<RA3G20Heap> m_ra3G20Heap;
+	Int ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces ) const;
+	void ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, Int pX, Int pY, UnsignedInt unitFlags, Bool movingToo,
+		Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out );
+	Bool ra3G20Line( const Object *obj, const Coord3D &a, const Coord3D &b, Bool anySuccess, Bool pinchCheck,
+		LocomotorSurfaceTypeMask surfaces, Bool *allyPassed );
+	void ra3G20Optimize( const Object *obj, Path *path, LocomotorSurfaceTypeMask surfaces );
+	Path *ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surfaces, const Coord3D *from, const Coord3D *to, Bool &partial );
+	void ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
+		ObjectID ignore, std::vector<RA3RoutePt> &route, Bool &cut );
+	Int ra3G20Window( const Object *obj, const std::vector<PathNode *> &v, Int anchor, Int W, Bool anySuccess, Path *path,
+		LocomotorSurfaceTypeMask surfaces, std::vector<Int> &opt );
+	// (A 4.2) ring 2: the units whose 20-unit path it straightens on (path, where it goes on from, done, last position)
+	struct RA3Ring2 { ObjectID id; Path *path; PathNode *from; Bool done; Coord3D lastPos; };
+	std::vector<RA3Ring2> m_ra3Ring2;
+	void ra3Ring2Run();
 
 
 	// Pathfind queue
@@ -467,6 +625,9 @@ private:
 	Int m_ra3SearchStart;					///< m_ra3FrameCount when it began
 	Int m_ra3Cap;							///< its cap
 	Bool m_ra3WantPartial;					///< computePath's main findPath: a partial path is wanted
+	ObjectID m_ra3LineMovingId;				///< (e4_r28, r28 B 8.8) the unit whose request has req+56 (ra3SetLineMoving); not saved
+	std::map<ObjectID, RA3RouteSave> m_ra3RouteSaved;	///< (e4_r28) the cut 20-unit route searches by unit (ra3G20Route); not saved
+	std::map<ObjectID, RA3G20Fallback> m_ra3G20Fallback;	///< (e4_r28) the 20-unit search's safety net by unit; not saved
 	Bool m_ra3TrackBest;					///< the running search keeps its best cell (6AEA20)
 	Bool m_ra3LastPartial;					///< the last capped search's path is partial (ra3TakePartial)
 	PathfindCell *m_ra3StartCell;			///< the running search's start (never its best cell)
