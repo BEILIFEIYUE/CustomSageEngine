@@ -104,6 +104,8 @@ public:
 	void xferSelfAndCurLocoPtr(Xfer *xfer, Locomotor** loco);
 
 	LocomotorSurfaceTypeMask getValidSurfaces() const { return m_validLocomotorSurfaces; }
+	/// OpenCNC (e7_surf) the union of its locomotors' Red Alert 3 surface bits (Locomotor.cpp; 0: none given)
+	UnsignedInt getValidRA3Surfaces() const;
 	Bool isDownhillOnly() const { return m_downhillOnly; };
 
 };

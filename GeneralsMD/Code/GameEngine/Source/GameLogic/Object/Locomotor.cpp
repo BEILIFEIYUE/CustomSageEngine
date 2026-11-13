@@ -618,6 +618,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3ClampToPathTangent",	INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ClampToPathTangent) },
 		{ "RA3ReorientAtStart",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ReorientAtStart) },
 		{ "RA3FastTurnRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3FastTurnRadius) },
+		{ "RA3Surfaces",				INI::parseUnsignedInt,	nullptr,	offsetof(LocomotorTemplate, m_ra3Surfaces) },	// (e7_surf)
 		// OpenCNC (rules 4, M0): Red Alert 3's own values for the new mover (read by nothing yet)
 		{ "RA3SlowTurnRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3SlowTurnRadius) },
 		{ "RA3MinRandomTurnRadiusScale",	INI::parseReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3MinRandomTurnRadiusScale) },
@@ -3463,6 +3464,16 @@ void Locomotor::maintainCurrentPositionOther(Object* obj, PhysicsBehavior *physi
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (e7_surf) the union of its locomotors' Red Alert 3 surface bits (as m_validLocomotorSurfaces is of ours); 0: none given
+UnsignedInt LocomotorSet::getValidRA3Surfaces() const
+{
+	UnsignedInt m = 0;
+	for (size_t i = 0; i < m_locomotors.size(); ++i)
+		if (m_locomotors[i] != nullptr && m_locomotors[i]->getLocomotorTemplate() != nullptr)
+			m |= m_locomotors[i]->getLocomotorTemplate()->getRA3Surfaces();
+	return m;
+}
+
 LocomotorSet::LocomotorSet()
 {
 	m_locomotors.clear();

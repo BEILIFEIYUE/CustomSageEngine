@@ -221,8 +221,9 @@ void Pathfinder::reset()
 	m_ra3ZBX = m_ra3ZBY = 0;
 	m_ra3ZKey.clear();
 	for (Int l = 0; l < 2; ++l)
-		for (Int k = 0; k < 3; ++k)
+		for (Int k = 0; k < 7; ++k)
 			m_ra3ZPar[l][k].clear();
+	m_ra3ZLevel1Dirty = FALSE;
 	m_ra3ZoneBuilt = m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
 
 	// pathfind grid cells have not been classified yet
@@ -2435,7 +2436,8 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 	// our 10-unit cells' quick test, as before (whose zones do not take Red Alert 3's bridges' layers: every test onto a deck
 	// failed, Snow Plow's bridge 1)
 	const Bool zone1 = gL >= 2 && m_ra3ZoneBuilt && ra3Rules4Game() && !ra3ZoneOld();
-	const Int zcls = ra3ZoneClass(locomotorSet.getValidSurfaces());
+	const UnsignedInt zsurf = ra3SurfMask(obj);	// (e7_surf)
+	const Int zcls = zsurf != 0 ? ra3ZoneClassMask(zsurf) : ra3ZoneClass(locomotorSet.getValidSurfaces());
 	auto quick = [&](const Coord3D &a, const Coord3D &b) -> Bool
 	{
 		if (zone1)
@@ -3878,13 +3880,34 @@ Int Pathfinder::ra3ZoneClass( LocomotorSurfaceTypeMask s )
 	}
 }
 
+// (e7_surf; r29 A 29.1.6 / pf28.c 688C70, E1) on Red Alert 3's surface bits: AIR (8): -2 (68C950: 1, one zone); m = bits &
+// 0x687: 1 / 2 / 4 / 0x80 alone 0, 0x83 1, 0x82 2, 0x201 3, 0x283 4, 0x601 5, 0x683 6, others -1 (-666: 68C950 says 0)
+Int Pathfinder::ra3ZoneClassMask( UnsignedInt s )
+{
+	if ((s & 8) != 0)
+		return -2;
+	switch (s & 0x687)
+	{
+	case 1: case 2: case 4: case 0x80: return 0;
+	case 0x83: return 1;
+	case 0x82: return 2;
+	case 0x201: return 3;
+	case 0x283: return 4;
+	case 0x601: return 5;
+	case 0x683: return 6;
+	default: return -1;
+	}
+}
+
 Int Pathfinder::ra3ZoneRoot( Int level, Int cls, Int zone ) const
 {
 	if (cls == -2)
 		return 1;
 	if (cls < 0 || !m_ra3ZoneBuilt)
 		return 0;
-	const std::vector<Int> &par = m_ra3ZPar[level & 1][cls > 2 ? 0 : cls];
+	if ((level & 1) != 0 && m_ra3ZLevel1Dirty)
+		const_cast<Pathfinder *>( this )->ra3ZoneLevel1();	// (e7_surf: made when first asked; the zones change only before the frame's searches)
+	const std::vector<Int> &par = m_ra3ZPar[level & 1][cls > 6 ? 0 : cls];
 	if (zone < 0 || zone >= (Int)par.size())
 		return zone;
 	return par[(size_t)zone];
@@ -3928,8 +3951,10 @@ static Bool ra3ZoneJoin( Int k, UnsignedInt ka, UnsignedInt kc )
 		return TRUE;
 	if (k >= 1 && la == lc)
 	{
-		auto in = [k]( UnsignedInt t ) { return k == 1 ? (t == 0 || t == 1 || t == 7) : (t == 1 || t == 7); };
-		return in( ta ) && in( tc );
+		// the class's types (688F30): 1 {0, 1, 7}, 2 {1, 7}, 3 {0, 9}, 4 {0, 1, 7, 9}, 5 {0, 9, 10}, 6 {0, 1, 7, 9, 10}
+		static const UnsignedInt SETS[7] = { 0, 0x83, 0x82, 0x201, 0x283, 0x601, 0x683 };
+		const UnsignedInt set = SETS[k > 6 ? 0 : k];
+		return ta < 16 && tc < 16 && ((set >> ta) & 1) != 0 && ((set >> tc) & 1) != 0;
 	}
 	return FALSE;
 }
@@ -4032,7 +4057,7 @@ void Pathfinder::ra3ZoneLabelBlock( Int b )
 				}
 			}
 		}
-	for (Int k = 0; k < 3; ++k)
+	for (Int k = 0; k < 7; ++k)
 	{
 		std::vector<Int> &par = m_ra3ZPar[0][k];
 		for (Int q = 0; q < 256; ++q)
@@ -4101,7 +4126,7 @@ void Pathfinder::ra3ZoneRebuild()
 			m_ra3ZBlocks[(size_t)b].dirty = TRUE;
 		m_ra3ZKey.assign( (size_t)nz, 0xFFFFFFFFu );
 		for (Int l = 0; l < 2; ++l)
-			for (Int k = 0; k < 3; ++k)
+			for (Int k = 0; k < 7; ++k)
 			{
 				m_ra3ZPar[l][k].resize( (size_t)nz );
 				for (Int z = 0; z < nz; ++z)
@@ -4134,9 +4159,32 @@ void Pathfinder::ra3ZoneRebuild()
 	for (Int b = 0; b < nb; ++b)
 		if (edgeAgain[(size_t)b])
 			ra3ZoneEdges( b );
-	for (Int k = 0; k < 3; ++k)
+	m_ra3ZLevel1Dirty = TRUE;	// (e7_surf: level 1 made when first asked, ra3ZoneLevel1)
+	for (size_t q = 0; q < dirty.size(); ++q)
+		m_ra3ZBlocks[(size_t)dirty[q]].dirty = FALSE;
+	m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
+	m_ra3ZoneBuilt = TRUE;
+	if (getenv( "GGC_RA3_ZONELOG" ) != nullptr)	// (diagnosis only: prints)
+	{
+		Int nzUsed = 0;
+		for (Int z = 0; z < nz; ++z)
+			nzUsed += m_ra3ZKey[(size_t)z] != 0xFFFFFFFFu;
+		fprintf( stderr, "[g20zone] f%u: %s, %d blocks again, %d zones\n", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0,
+			full ? "whole" : "blocks", (Int)dirty.size(), nzUsed );
+	}
+}
+
+// (e7_surf) the zones' level 1 (695C10 (1, ...) along the adjacency), all the classes, when first asked after the zones were
+// made again: the same tables as making it with them (nothing else changes the zones between)
+void Pathfinder::ra3ZoneLevel1()
+{
+	m_ra3ZLevel1Dirty = FALSE;
+	const Int nb = (Int)m_ra3ZBlocks.size(), nz = (Int)m_ra3ZKey.size();
+	for (Int k = 0; k < 7; ++k)
 	{
 		std::vector<Int> &par = m_ra3ZPar[1][k];
+		if ((Int)par.size() != nz)
+			par.resize( (size_t)nz );
 		for (Int z = 0; z < nz; ++z)
 			par[(size_t)z] = z;
 		for (Int b = 0; b < nb; ++b)
@@ -4153,18 +4201,6 @@ void Pathfinder::ra3ZoneRebuild()
 		}
 		for (Int z = 0; z < nz; ++z)
 			par[(size_t)z] = ra3ZFind( par, z );
-	}
-	for (size_t q = 0; q < dirty.size(); ++q)
-		m_ra3ZBlocks[(size_t)dirty[q]].dirty = FALSE;
-	m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
-	m_ra3ZoneBuilt = TRUE;
-	if (getenv( "GGC_RA3_ZONELOG" ) != nullptr)	// (diagnosis only: prints)
-	{
-		Int nzUsed = 0;
-		for (Int z = 0; z < nz; ++z)
-			nzUsed += m_ra3ZKey[(size_t)z] != 0xFFFFFFFFu;
-		fprintf( stderr, "[g20zone] f%u: %s, %d blocks again, %d zones\n", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0,
-			full ? "whole" : "blocks", (Int)dirty.size(), nzUsed );
 	}
 }
 
@@ -10256,14 +10292,39 @@ static Int ra3UnitsInCell( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum lay
 // impassable (5) always, water (1 / 7) without WATER, clear (0) without GROUND, off the map always (the mapping a stand-in:
 // 696FC0's table CB122C not exported). Else (other layers, GGC_RA3_PINCH_CLASS_OLD=1 or GGC_RA3_PINCH_STAMP_OLD=1): one of
 // our four in it where it cannot be (e2's stand-in)
+// OpenCNC (e7_surf; IDA r27 data_tables.tsv CB122C, r26 A 696FC0, E1 + E2) a cell type's passable-surface mask (Red Alert 3's
+// surface bits: 0 GROUND 0x09, 1 shallow 0x0A, 2 cliff 0x0C, 3 rubble 0x18, 4 obstacle 0x28, 5 / 6 impassable 0x48, 7 deep
+// 0x88, 8 0x08, 9 crushable 0x208, 10 crushable wall 0x408)
+static UnsignedInt ra3CB122C( Int t )
+{
+	static const UnsignedInt m[11] = { 0x9, 0xA, 0xC, 0x18, 0x28, 0x48, 0x48, 0x88, 0x8, 0x208, 0x408 };
+	return t >= 0 && t <= 10 ? m[t] : 0;
+}
+Bool Pathfinder::ra3SurfacesOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_SURFACES_OLD") ); }
+UnsignedInt Pathfinder::ra3SurfMask( const Object *obj ) const
+{
+	if (obj == nullptr || !ra3Rules4Game() || ra3SurfacesOld())
+		return 0;
+	const AIUpdateInterface *ai = obj->getAI();
+	return ai != nullptr ? ai->getLocomotorSet().getValidRA3Surfaces() : 0;
+}
+
+// (e7_surf) ra3Surfaces (Pathfinder::ra3SurfMask, not 0): the ground's cell by 696FC0: a structure's (4) of the ignored object
+// passes; else its type's CB122C against the bits (a crushable obstacle's 9 for a unit with CRUSHABLE_OBSTACLE, ...)
 static Bool ra3CellGroundBlocked( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum layer, Bool isCrusher,
-	LocomotorSurfaceTypeMask surfaces, ObjectID ignoreId = INVALID_ID )
+	LocomotorSurfaceTypeMask surfaces, ObjectID ignoreId = INVALID_ID, UnsignedInt ra3Surfaces = 0 )
 {
 	if (layer == LAYER_GROUND && pf->ra3PinchClassOn() && !ra3PinchStampOld())
 	{
 		const Pathfinder::RA3Cell *c = pf->ra3Cell( rx, ry );
 		if (c == nullptr)
 			return TRUE;
+		if (ra3Surfaces != 0)
+		{
+			if (c->type == 4 && c->owner != INVALID_ID && c->owner == ignoreId)
+				return FALSE;
+			return (ra3CB122C( c->type ) & ra3Surfaces) == 0;
+		}
 		switch (c->type)
 		{
 		case 0: return (surfaces & LOCOMOTORSURFACE_GROUND) == 0;
@@ -10495,7 +10556,7 @@ Bool Pathfinder::ra3LineQuery( const Object *obj, const Coord3D &from, const Coo
 				if (havePrev && i >= px0 && i < px0 + n && j >= py0 && j < py0 + n)
 					continue;
 				if ((flags & RA3Q_TERRAIN) && !(firstCellExempt && i == startRX && j == startRY)
-					&& ra3CellGroundBlocked( this, i, j, layer, isCrusher, surfaces, ignoreId ))
+					&& ra3CellGroundBlocked( this, i, j, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ) ))
 					return FALSE;
 				if (!ra3CellUnitRule( obj, i, j, layer, flags, lineMoving, ctx ))
 					return FALSE;
@@ -10595,7 +10656,7 @@ Bool Pathfinder::ra3SearchStep( const Object *obj, PathfindCell *parentCell, con
 				continue;
 			if (!ra3CellUnitRule( obj, i, j, layer, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, ctx ))
 				return FALSE;
-			if (ra3CellGroundBlocked( this, i, j, layer, isCrusher, surfaces, ignoreId ))
+			if (ra3CellGroundBlocked( this, i, j, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ) ))
 				++ctx.blockedCells;
 			// +51: a goal claimed there (one of our cells' goal units, not mine; the original's this[24] condition: not
 			// mapped)
@@ -11064,7 +11125,7 @@ Path *Pathfinder::ra3MoveAwaySearch( Object *obj, Object *asker, Path *askerPath
 			const Int idx = (Int)nodes.size();
 			nodes.push_back( nn );
 			seen[key] = idx;
-			if (ra3CellGroundBlocked( this, nx, ny, layer, isCrusher, surfaces, ignoreId ))
+			if (ra3CellGroundBlocked( this, nx, ny, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ) ))
 				continue;
 			RA3CellCtx ctx;
 			ctx.clear();
@@ -11080,7 +11141,7 @@ Path *Pathfinder::ra3MoveAwaySearch( Object *obj, Object *asker, Path *askerPath
 						ok = FALSE;
 						break;
 					}
-					if (ra3CellGroundBlocked( this, k, j, layer, isCrusher, surfaces, ignoreId ))
+					if (ra3CellGroundBlocked( this, k, j, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ) ))
 						++ctx.blockedCells;
 				}
 			if (!ok)
@@ -12467,15 +12528,29 @@ static inline Real ra3G20PointOf( Int c, Bool odd ) { return ((Real)c + (odd ? 0
 
 // (696FC0, the ground case) 0: a unit on the ground may stand on the cell: clear, or a structure's / a crushable's / a wall
 // piece's (4 / 9 / 10) whose owner is the one it ignores (AI+384 / +388)
-Int Pathfinder::ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces ) const
+Int Pathfinder::ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces ) const
 {
-	return ra3G20GateC( ra3Cell( X, Y ), ignore, surfaces );
+	return ra3G20GateC( ra3Cell( X, Y ), ignore, surfaces, ra3Surfaces );
 }
 // (e6_r30) on a cell (a layer's too: its 5 / 6 refused, CB122C's 0x48)
-Int Pathfinder::ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces ) const
+// (e7_surf; r26 A 696FC0, E1 + E2: no cell 1; 0x40000 for a human 2 (never set: R31-1); type 3 off the ground's layer 3; a
+// structure's (4) of the ignored object 0 (the gate's own owner and 6D5820's leave: not mapped); CB122C[type] & the bits == 0:
+// 5; gate +12 with type 4 not 0x400000: 7 (+12 not mapped); else 0) with Red Alert 3's surface bits (ra3SurfMask, not 0);
+// else (GGC_RA3_SURFACES_OLD=1, or none given) the stand-in on our surfaces, as before
+Int Pathfinder::ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces ) const
 {
 	if (c == nullptr)
 		return 1;
+	if (ra3Surfaces != 0)
+	{
+		if (c->type == 3 && c->layer != 1)
+			return 3;
+		if (c->type == 4 && c->owner != INVALID_ID && c->owner == ignore)
+			return 0;
+		if ((ra3CB122C( c->type ) & ra3Surfaces) == 0)
+			return 5;
+		return 0;
+	}
 	switch (c->type)
 	{
 	case 0: return (surfaces & LOCOMOTORSURFACE_GROUND) != 0 ? 0 : 1;
@@ -12527,7 +12602,7 @@ void Pathfinder::ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, I
 			{
 				if (c->type == 5)
 					++out.blocked;
-				if (gateCount && ra3G20GateC( c, ignore, surfaces ) != 0)
+				if (gateCount && ra3G20GateC( c, ignore, surfaces, ra3SurfMask( obj ) ) != 0)
 					++out.blocked;
 			}
 			if (!inP)
@@ -12587,7 +12662,7 @@ Bool Pathfinder::ra3G20Line( const Object *obj, const Coord3D &a, const Coord3D 
 				return FALSE;
 			if (pinchCheck && c != nullptr && (c->flags & RA3_CELL_PINCHED) != 0)
 				return FALSE;
-			if (!(first && !anySuccess) && ra3G20GateC( c, ignore, surfaces ) != 0)
+			if (!(first && !anySuccess) && ra3G20GateC( c, ignore, surfaces, ra3SurfMask( obj ) ) != 0)
 				return FALSE;
 			if (ctx.allyPassed)
 				passed = TRUE;
@@ -12979,13 +13054,14 @@ void Pathfinder::ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX,
 	auto kL = [&]( Int k ) -> Int { return k / WH + 1; };
 	const Bool layersOn = ra3LayersActive();	// (e6_r30)
 	const Bool zoneOn = ra3Rules4Game() && !ra3ZoneOld();
-	const Int cls = ra3ZoneClass( surfaces );
+	const UnsignedInt rsurf = ra3SurfMask( TheGameLogic->findObjectByID( who ) );	// (e7_surf: 696FC0 / 688C70 on Red Alert 3's bits)
+	const Int cls = rsurf != 0 ? ra3ZoneClassMask( rsurf ) : ra3ZoneClass( surfaces );
 	auto dist = []( Int ax, Int ay, Int bx, Int by ) -> Int
 	{
 		const Int dx = abs( ax - bx ), dy = abs( ay - by );
 		return 10 * (dx > dy ? dx : dy) + 4 * (dx > dy ? dy : dx);
 	};
-	auto open = [&]( Int X, Int Y ) -> Bool { return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces ) == 0; };
+	auto open = [&]( Int X, Int Y ) -> Bool { return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces, rsurf ) == 0; };
 	// the regions (above): a block's 16 x 16 labels (0: not open), made when first asked; a region's number: block x 256 + label
 	std::map<Int, std::vector<UnsignedShort> > labels;
 	auto regionAt = [&]( Int X, Int Y ) -> Int
@@ -13349,7 +13425,8 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	auto kL = [&]( Int k ) -> Int { return k / WH + 1; };
 	const Bool layersOn = ra3LayersActive();	// (e6_r30)
 	const Bool zoneOn = ra3Rules4Game() && !ra3ZoneOld();
-	const Int cls = ra3ZoneClass( surfaces );
+	const UnsignedInt rsurf = ra3SurfMask( TheGameLogic->findObjectByID( who ) );	// (e7_surf: 696FC0 / 688C70 on Red Alert 3's bits)
+	const Int cls = rsurf != 0 ? ra3ZoneClassMask( rsurf ) : ra3ZoneClass( surfaces );
 	auto dist = []( Int ax, Int ay, Int bx, Int by ) -> Int
 	{
 		const Int dx = abs( ax - bx ), dy = abs( ay - by );
@@ -13372,7 +13449,7 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	}
 	R.r181 = TRUE;
 	out.ranV8 = v8;	// (6AB630 runs: an extend's old path cut after its cursor's next node, 69DB00)
-	auto open = [&]( Int X, Int Y ) -> Bool { return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces ) == 0; };
+	auto open = [&]( Int X, Int Y ) -> Bool { return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces, rsurf ) == 0; };
 	std::map<Int, std::vector<UnsignedShort> > labels;
 	auto regionAt = [&]( Int X, Int Y ) -> Int
 	{
@@ -13886,6 +13963,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	m_ra3G20Heap.clear();
 	const AIUpdateInterface *ai = obj->getAI();
 	const ObjectID ignore = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
+	const UnsignedInt rsurf = ra3SurfMask( obj );	// (e7_surf: 696FC0 with Red Alert 3's bits)
 	{
 		static Bool s_dumped = FALSE;
 		const char *dumpEnv = getenv( "GGC_RA3_G20_CELLDUMP" );
@@ -13899,7 +13977,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				for (Int x = bx0; x <= bx1; ++x)
 				{
 					const RA3Cell *c = ra3Cell( x, y );
-					const Int g = c != nullptr ? ra3G20Gate( x, y, ignore, surfaces ) : 9;
+					const Int g = c != nullptr ? ra3G20Gate( x, y, ignore, surfaces, ra3SurfMask( obj ) ) : 9;
 					fprintf( stderr, " %c%c", c == nullptr ? '?' : (char)('0' + c->type), g != 0 ? '#' : ((c->flags & RA3_CELL_PINCHED) != 0 ? 'p' : '.') );
 				}
 				fprintf( stderr, "\n" );
@@ -14005,7 +14083,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	auto standTest = [&]( Int k ) -> Bool
 	{
 		const Int X = kX( k ), Y = kY( k ), L = kL( k );
-		if (ra3G20GateC( ra3CellL( L, X, Y ), ignore, surfaces ) != 0)
+		if (ra3G20GateC( ra3CellL( L, X, Y ), ignore, surfaces, rsurf ) != 0)
 			return FALSE;
 		RA3G20Ctx ctx;
 		ra3G20Box( obj, n, X, Y, FALSE, X, Y, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, TRUE, !boxOld, ignore, surfaces, ctx, L );
@@ -14341,7 +14419,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				continue;
 			++c;
 			m_ra3G20Touched.push_back( mi );
-			if (ra3G20GateC( mcL, ignore, surfaces ) != 0)
+			if (ra3G20GateC( mcL, ignore, surfaces, rsurf ) != 0)
 			{
 				m.state = 1;
 				continue;
@@ -14455,7 +14533,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 			RA3G20Ctx ctx;
 			ra3G20Box( obj, n, mX, mY, TRUE, sX, sY, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, TRUE, !boxOld, ignore, surfaces, ctx );
 			fprintf( stderr, "[g20] f%u %u: start's neighbour %d %d: gate %d type %d flags %x owner %u; box reject %d blocked %d\n",
-				TheGameLogic->getFrame(), (unsigned)obj->getID(), mX, mY, (int)ra3G20Gate( mX, mY, ignore, surfaces ), (int)mc->type,
+				TheGameLogic->getFrame(), (unsigned)obj->getID(), mX, mY, (int)ra3G20Gate( mX, mY, ignore, surfaces, rsurf ), (int)mc->type,
 				(unsigned)mc->flags, (unsigned)mc->owner, (int)ctx.reject, (int)ctx.blocked );
 			for (Int j = mY - n / 2; j < mY - n / 2 + n; ++j)
 				for (Int k = mX - n / 2; k < mX - n / 2 + n; ++k)
@@ -14582,7 +14660,7 @@ Bool Pathfinder::ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid 
 		{
 			if (ra3Cell( i, j ) == nullptr)
 				return FALSE;
-			if (noPath && ra3G20Gate( i, j, ignore, surfaces ) != 0)
+			if (noPath && ra3G20Gate( i, j, ignore, surfaces, ra3SurfMask( obj ) ) != 0)
 				return FALSE;
 		}
 	const Object *victim = ai->getCurrentVictim();
@@ -14687,7 +14765,7 @@ Path *Pathfinder::ra3Detour76F( Object *obj, const Coord3D &tgt )
 		ctx.blocked = 0;
 		ctx.allyPassed = FALSE;
 		ctx.enemyUncrushable = FALSE;
-		if (!ra3In( X, Y ) || ra3G20Gate( X, Y, ignore, surfaces ) != 0)
+		if (!ra3In( X, Y ) || ra3G20Gate( X, Y, ignore, surfaces, ra3SurfMask( obj ) ) != 0)
 			return FALSE;
 		ra3G20Box( obj, n, X, Y, TRUE, pX, pY, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, TRUE, !boxOld, ignore, surfaces, ctx );
 		if (ctx.reject)

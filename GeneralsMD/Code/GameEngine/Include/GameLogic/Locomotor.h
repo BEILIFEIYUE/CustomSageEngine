@@ -150,6 +150,8 @@ public:
 
 	/// OpenCNC (Red Alert 3, R5.9): the surfaces it can use (can a transformer land here)
 	LocomotorSurfaceTypeMask getSurfaceMask() const { return m_surfaces; }
+	/// OpenCNC (e7_surf) Red Alert 3's surface bits as its data holds them (RA3Surfaces; 0: not given)
+	UnsignedInt getRA3Surfaces() const { return m_ra3Surfaces; }
 
 	/// OpenCNC (rules 4, M0 / M2): Red Alert 3's own values as its data holds them, for the new mover (RA3Mover)
 	Real getRA3FastTurnRadius() const { return m_ra3FastTurnRadius; }
@@ -277,6 +279,7 @@ private:
 	Real											m_ra3TakeOffAndLandingSlowDownDelta = 0;	///< OpenCNC (F10, test16): Red Alert 3's TakeOffAndLandingSlowDownDelta
 	Real											m_ra3CirclingSpeed = 0;	///< OpenCNC (Red Alert 3's CirclingSpeed, test10): the speed it circles at with nothing to do (maintainCurrentPositionWings), a part of its top speed (the leeched drone's 50%: 75 of 150, below its least speed); 0: its least speed, as Zero Hour's
 	Real											m_ra3FastTurnRadius = 0;	///< OpenCNC (IDA round 14, 14.4.1): Red Alert 3's FastTurnRadius (with RA3ReorientAtStart; Locomotor::ra3NewPath)
+	UnsignedInt										m_ra3Surfaces = 0;	///< OpenCNC (e7_surf): Red Alert 3's Surfaces bits (RA3Surfaces; 0: not given, Zero Hour's data)
 	// OpenCNC (rules 4, M0): Red Alert 3's own locomotor values as its data holds them, for the new mover (the rules 4 design,
 	// 5.1); read by nothing yet. Zero Hour's INI does not set them: the defaults are Red Alert 3's schema's
 	Real											m_ra3SlowTurnRadius = 0;						///< SlowTurnRadius

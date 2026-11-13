@@ -283,6 +283,10 @@ public:
 	/// none (the bridge's STAND-IN, as before); (B7.1) the zones: GGC_RA3_ZONE_OLD=1 E4's regions (as before)
 	static Bool ra3G20LayersOld();
 	static Bool ra3ZoneOld();
+	/// OpenCNC (e7_surf) obj's Red Alert 3 surface bits (its locomotor set's RA3Surfaces) for 696FC0 / 688C70: rules 4 and
+	/// GGC_RA3_SURFACES_OLD unset; else (or none given) 0: the stand-ins on our surfaces, as before
+	static Bool ra3SurfacesOld();
+	UnsignedInt ra3SurfMask( const Object *obj ) const;
 	Bool ra3G20LayersBuilt() const { return m_ra3LayersBuilt; }	///< (e6_r30) the layers made with the cells (rules 4, not old)
 	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
 	static Bool ra3Classify20On();
@@ -624,12 +628,12 @@ private:
 	std::vector<RA3G20Node> m_ra3G20Nodes;
 	std::vector<Int> m_ra3G20Touched;
 	std::vector<RA3G20Heap> m_ra3G20Heap;
-	Int ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces ) const;
+	Int ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces = 0 ) const;
 	void ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, Int pX, Int pY, UnsignedInt unitFlags, Bool movingToo,
 		Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out, Int L = 1 );
 	Bool ra3G20Line( const Object *obj, const Coord3D &a, const Coord3D &b, Bool anySuccess, Bool pinchCheck,
 		LocomotorSurfaceTypeMask surfaces, Bool *allyPassed, Int L = 1 );
-	Int ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces ) const;
+	Int ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces = 0 ) const;
 	// OpenCNC (e6_r30; IDA round 30 A B1-B5, 699C60 / 698520 / 694DE0 / 6A54A0) a bridge's layer of the 20-unit cells: its
 	// sub-grid (cells by x columns: (x - ox) * h + (y - oy)), its end cells (rec+24..+36: -1 none); slot L = the layer (2..15)
 	struct RA3Layer { Int ox, oy, w, h; std::vector<RA3Cell> cells; Int ax, ay, bx, by; Bool on; };
@@ -652,7 +656,10 @@ private:
 	std::vector<RA3ZBlock> m_ra3ZBlocks;
 	Int m_ra3ZBX, m_ra3ZBY;
 	std::vector<UnsignedInt> m_ra3ZKey;
-	std::vector<Int> m_ra3ZPar[2][3];
+	std::vector<Int> m_ra3ZPar[2][7];	///< (e7_surf: the classes 0..6)
+	Bool m_ra3ZLevel1Dirty;	///< (e7_surf) level 1 made again when first asked (ra3ZoneLevel1)
+	void ra3ZoneLevel1();
+	static Int ra3ZoneClassMask( UnsignedInt ra3Surfaces );	///< 688C70 on Red Alert 3's surface bits (e7_surf)
 	Bool m_ra3ZoneBuilt, m_ra3ZoneFull, m_ra3ZoneSome;
 	void ra3ZoneMarkCell( Int X, Int Y );
 	void ra3ZoneRebuild();

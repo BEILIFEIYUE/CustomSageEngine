@@ -129,6 +129,24 @@
 
 ## 2026-11-06
 
+### 规则 4 · 移动面位照原版：门测按 696FC0 + CB122C，区的地表类按 688C70（新开关 GGC_RA3_SURFACES_OLD）
+- **依据**：r26 A 的 696FC0；r27 导出 `data_tables.tsv` 的 CB122C 全表；r29 A 29.1.6 的 688C70 / 688F30 / 68C950；第三十轮 trace（e6_r30 对照时发现原版铁锤的移动面带 CRUSHABLE_OBSTACLE，类型 9 的格可走）。
+- **做了什么**：
+  - 导入（`SageObjectImport.cpp`）：RA3 / 起义的移动器多写一行 `RA3Surfaces`，即原版 Surfaces 的原样 u32（位号同 LocomotorSurfaceNames：GROUND 0 … DEEP_WATER 7、CRUSHABLE_OBSTACLE 9、CRUSHABLE_WALL 10）。引擎自己的 Surfaces 仍只留 5 位。
+  - 模板（`Locomotor.h/.cpp`、`LocomotorSet.h`）：LocomotorTemplate 加 `m_ra3Surfaces`；`LocomotorSet::getValidRA3Surfaces()` 取各移动器的并集。将军的数据不设这一项（0），一切照旧。
+  - 寻路（`AIPathfind.cpp/.h`，只在规则 4）：
+    - 20 格门测照 696FC0：类型 3 不在地面层 → 3；忽略物体的建筑格（4）放行；`CB122C[类型] & 掩码 == 0` → 5。CB122C：0:0x9 1:0xA 2:0xC 3:0x18 4:0x28 5/6:0x48 7:0x88 8:0x8 9:0x208 10:0x408。
+    - 10 格的方框计数 `ra3CellGroundBlocked` 原是替身映射，也改成同一规则。
+    - 区的地表类照 688C70 有了 0..6。
+    - 层级 1 改成首次被查询时才算：只有桥上目标吸附读它，而区只在每帧寻路前变，结果相同。
+  - 单位数据里没有这项（0）或 `GGC_RA3_SURFACES_OLD=1` 时，逐帧回到原来的替身。
+- **替身**：696FC0 的"门的属主 / 6D5820"放行和"门+12 && !0x400000 && 类型 4 → 7"那支没映射；0x40000 那支不接（R31-1）；20 格目标吸附（690F20）的框格判据仍是原写法。
+- **和原版 trace 对照**（Snow Plow 桥 1）：
+  - 下桥：分层 6 个出堆全同（含类型 9 的 (55,159)）。四个寻路开关全 =0 时，NORMAL 51 / 51 也全同，整趟对到底。
+  - 完整过桥：分层前 7 个同；之后的分叉属四个寻路开关那一包（被关的开表节点出堆、500 截断、走廊在桥层门格上的 −5），已记 DEFERRED。
+  - 上桥：目标高度在上游（AIGroup）就落到了地面，我们这趟走的不是同一个搜索，要等下一项（AIGroup 桥面高度）后再对。
+- **验证**（c32，对 lr31）：将军 g2 / g3 / pl / oldpl 0 处不同；规则 4 全周期只有 CRC 变、判定 0 变（g4 16、AI 21 局里 12、桥组 6、steer_* / push_s3）；强检 48 个 =1（r4 / r4g2 各 128、F6 / F3 / f459 / f10d）对 lr31h 0 处不同；补查 k 74 趟 1 个 CRC 变；t30_bridge 10/0（SURFACES_OLD=1 也 10/0）；test16_9 默认 26/9 判定同，四开关全 =0 时 26/9 → 28/7（37 38 转过）；四开关全 =0 记录 128 趟 19 个 CRC 变、判定 0 变；perf r4 最坏 29.80 ms（lr31 28.73）PASS。
+
 ### 规则 4 · 20 格寻路的桥层、区、悬崖位面照第三十轮 A 写成原版（三个新开关）
 - **依据**：`claude_docs/r30_results_A.md` 第二、三节及续一（30.1.1–30.1.6）、续二（trace 对照）；`r30_results_B_p1.md` 30.2.1 / 30.2.4（节点每次搜索后清空、区的脏标志和层级 0 / 1）；第三十轮三趟 trace（完整过桥 / 上桥 / 下桥）。
 - **做了什么**（`AIPathfind.cpp/.h`、`AIUpdate.cpp`、`TerrainLogic.h`，只在规则 4 的 20 格网格上）：

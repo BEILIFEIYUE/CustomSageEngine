@@ -2822,6 +2822,9 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// faster than a quarter of its top speed: a new path is then a curve, else it keeps its straight lines)
 	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
 	{
+		// (e7_surf) Red Alert 3's surface bits as they are (the engine's Surfaces above keeps five): 696FC0's gate (CB122C) and
+		// 688C70's surface class read them (Pathfinder::ra3SurfMask, rules 4)
+		s += "  RA3Surfaces = " + std::to_string((unsigned long)surfaces) + "\n";
 		s += "  RA3FastTurnRadius = " + rawNum(f("FastTurnRadius")) + "\n";
 		s += "  RA3SlowTurnRadius = " + rawNum(f("SlowTurnRadius")) + "\n";
 		s += "  RA3MinRandomTurnRadiusScale = " + rawNum(t.getFloat("MinRandomTurnRadiusScale", 1.0f)) + "\n";
