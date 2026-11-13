@@ -10370,6 +10370,24 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 	{
 		if (ids[k] == obj->getID() || ids[k] == ignoreId)
 			continue;
+		// (e9_stand) 0x80 (ours): the query's exception (AI+384, RA3PushState::queryExcept) left out; 0x40 (69BBF0, 6F04A0):
+		// the units of my avoid records (AI+1140: the flagged entries still running) left out
+		if (ai != nullptr && (flags & (RA3Q_AVOID | RA3Q_EXCEPT)) != 0)
+		{
+			const RA3PushState &qst = ai->getRA3PushState();
+			if ((flags & RA3Q_EXCEPT) != 0 && qst.queryExcept != 0 && (unsigned int)ids[k] == qst.queryExcept)
+				continue;
+			if ((flags & RA3Q_AVOID) != 0)
+			{
+				const UnsignedInt qnow = TheGameLogic->getFrame();
+				Bool avoided = FALSE;
+				for (size_t q = 0; q < qst.ignore.size() && !avoided; ++q)
+					if (qst.ignore[q].flagged && qst.ignore[q].id == (unsigned int)ids[k] && qst.ignore[q].until > qnow)
+						avoided = TRUE;
+				if (avoided)
+					continue;
+			}
+		}
 		Object *u = TheGameLogic->findObjectByID( ids[k] );
 		if (u == nullptr || u->isEffectivelyDead())
 			continue;
@@ -14633,6 +14651,264 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 // for the pause only with GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch: 690680 not exported).
 //-------------------------------------------------------------------------------------------------
 
+// OpenCNC (e9_stand; IDA round 29 B 29.2.1 / 29.2.3, round 30 B 30.3.2 / 30.3.3; rules 4) GGC_RA3_CANSTAND_OLD=1: 69D240
+// (ra3CanStandAt), the cap's release (RA3PushGame.cpp), 76F200's type 10 unit rule and 6EF7A0's step 2 (694AA0) as before
+/*static*/ Bool Pathfinder::ra3CanStandOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_CANSTAND_OLD");
+	return v != nullptr && v[0] == '1';
+}
+
+// (e9_stand) a unit's goal claim on Red Alert 3's cells (6B1B40's record +32 / +36; its N x N box, 6B0620). STAND-IN: taken
+// from our goal cell (Pathfinder::updateGoal's, 10 units; its point as updateGoal took it: the cell's centre with
+// centerInCell, else its corner) by the unit's N (odd truncated, even rounded)
+static Bool ra3GoalCellOf( Pathfinder *pf, const Object *u, Int &gX, Int &gY )
+{
+	const AIUpdateInterface *ai = u != nullptr ? u->getAI() : nullptr;
+	if (ai == nullptr)
+		return FALSE;
+	const ICoord2D g = *ai->getPathfindGoalCell();
+	if (g.x < 0 || g.y < 0)
+		return FALSE;
+	Int radius = 0;
+	Bool center = FALSE;
+	pf->radiusAndCenterOf( u, radius, center );
+	const Real px = center ? ((Real)g.x + 0.5f) * PATHFIND_CELL_SIZE_F : (Real)g.x * PATHFIND_CELL_SIZE_F;
+	const Real py = center ? ((Real)g.y + 0.5f) * PATHFIND_CELL_SIZE_F : (Real)g.y * PATHFIND_CELL_SIZE_F;
+	const Int n = Pathfinder::ra3FootprintN( u );
+	const Bool odd = (n & 1) != 0;
+	gX = ra3G20CellOf( px, odd );
+	gY = ra3G20CellOf( py, odd );
+	return TRUE;
+}
+
+// (e9_stand) the units in Red Alert 3's cell (rx, ry) by its goal claim chain (cell info +12, class 0): the units whose goal
+// box (ra3GoalCellOf, N x N) covers the cell, found through our cells' goal units round it, each once (STAND-IN: our cells
+// hold one goal unit each)
+static Int ra3GoalUnitsInCell( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum layer, ObjectID *out, Int maxOut )
+{
+	Int count = 0;
+	ObjectID looked[32];
+	Int numLooked = 0;
+	for (Int j = 2 * ry - 2; j <= 2 * ry + 3; ++j)
+		for (Int i = 2 * rx - 2; i <= 2 * rx + 3; ++i)
+		{
+			PathfindCell *cell = pf->getCell( layer, i, j );
+			if (cell == nullptr)
+				continue;
+			const ObjectID id = cell->getGoalUnit();
+			if (id == INVALID_ID)
+				continue;
+			Bool seen = FALSE;
+			for (Int k = 0; k < numLooked; ++k)
+				if (looked[k] == id)
+					seen = TRUE;
+			if (seen)
+				continue;
+			if (numLooked < 32)
+				looked[numLooked++] = id;
+			const Object *u = TheGameLogic->findObjectByID( id );
+			Int gX = 0, gY = 0;
+			if (u == nullptr || !ra3GoalCellOf( pf, u, gX, gY ))
+				continue;
+			const Int un = Pathfinder::ra3FootprintN( u );
+			const Int ux0 = gX - un / 2, uy0 = gY - un / 2;
+			if (rx < ux0 || rx >= ux0 + un || ry < uy0 || ry >= uy0 + un)
+				continue;
+			if (count < maxOut)
+				out[count++] = id;
+		}
+	return count;
+}
+
+// (e9_stand; IDA round 29 B 29.2.1 (2)-(4), E1, its comparisons E2; round 30 B 30.3.2) 690680: the unit rule of the box
+// [c - h, c + h2)^2 (the cells of skip's box of the same size and those off the cells left out), x outer, y inner, each
+// cell's three chains: (1) the goal claims (ours: ra3GoalUnitsInCell): each U but me, a8 and one I hold, with an AI, its
+// priority (6EF770: PathPriority, +100 to a rally point; unsigned, friend or foe alike) above mine or a tie it wins
+// (6EF7A0(me, U) false): standing at its goal (6DD350) -> -1; both with a locomotor: +2 when I get to the box's point P
+// (68F330: (X + 0.5) x 20 odd N, (X + 0.05) x 20 even) later than U (2-D distance / 777A40, strictly; IEEE as the
+// original's: a top speed 0 is +inf, 0 / 0 no); one without: +4. (2) the position claims of the units not moving (6EFAC0
+// false and able to go on the ground, 6B1C90; ours: ra3UnitsInCell's): each U but me, a8, the last one this chain saw
+// (one for the whole call) and one I hold, with an AI, through the same gate: not still moving (6883B0 -> 755BD0) -> -1,
+// else +4. (3) unless noHorde (a7), the HORDE units' position claims: U not me, with an AI, my priority not above its
+// -> -1. 0: none (a grid not built, no AI of mine)
+Int Pathfinder::ra3Units690680( Object *obj, const ICoord2D *skip, Int cX, Int cY, PathfindLayerEnum layer, Int h, Int h2,
+	Bool noHorde, ObjectID a8 )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (m_ra3Cells.empty() || ai == nullptr)
+		return 0;
+	const Int n = ra3FootprintN( obj );
+	const Bool odd = (n & 1) != 0;
+	const Real po = odd ? 0.5f : 0.05f;
+	const Real pX = ((Real)cX + po) * 20.0f, pY = ((Real)cY + po) * 20.0f;
+	const UnsignedInt myPrio = (UnsignedInt)RA3Push::pathPriority( obj );
+	const Bool myLoco = ai->getCurLocomotor() != nullptr;
+	Bool etaDone = FALSE;
+	Real myEta = 0.0f;
+	ObjectID last2 = INVALID_ID;
+	Int count = 0;
+	auto gate = [&]( const Object *u ) -> Bool
+	{
+		const UnsignedInt hp = (UnsignedInt)RA3Push::pathPriority( u );
+		if (hp > myPrio)
+			return TRUE;
+		if (hp < myPrio)
+			return FALSE;
+		return !RA3Push::beatsMe( obj, u );
+	};
+	ObjectID ids[16];
+	for (Int i = cX - h; i < cX + h2; ++i)
+		for (Int j = cY - h; j < cY + h2; ++j)
+		{
+			if (skip != nullptr && i >= skip->x - h && i < skip->x + h2 && j >= skip->y - h && j < skip->y + h2)
+				continue;
+			if (ra3Cell( i, j ) == nullptr)
+				continue;
+			// (1) the goal claims
+			Int c = ra3GoalUnitsInCell( this, i, j, layer, ids, 16 );
+			for (Int k = 0; k < c; ++k)
+			{
+				if (ids[k] == obj->getID() || ids[k] == a8)
+					continue;
+				Object *u = TheGameLogic->findObjectByID( ids[k] );
+				if (u == nullptr || u->isEffectivelyDead() || u->getContainedBy() == obj || u->getAI() == nullptr)
+					continue;
+				if (!gate( u ))
+					continue;
+				if (RA3Push::standsAtGoal( u ))
+					return -1;
+				if (myLoco && u->getAI()->getCurLocomotor() != nullptr)
+				{
+					if (!etaDone)
+					{
+						const Real dx = obj->getPosition()->x - pX, dy = obj->getPosition()->y - pY;
+						myEta = sqrtf( dx * dx + dy * dy ) / RA3Push::arrivalSpeed( obj );
+						etaDone = TRUE;
+					}
+					const Real ux = u->getPosition()->x - pX, uy = u->getPosition()->y - pY;
+					const Real hisEta = sqrtf( ux * ux + uy * uy ) / RA3Push::arrivalSpeed( u );
+					if (myEta > hisEta)
+						count += 2;
+				}
+				else
+					count += 4;
+			}
+			// (2) / (3) the position claims of the units not moving
+			c = ra3UnitsInCell( this, i, j, layer, ids, 16 );
+			for (Int k = 0; k < c; ++k)
+			{
+				Object *u = TheGameLogic->findObjectByID( ids[k] );
+				if (u == nullptr || u->isEffectivelyDead() || !RA3Push::canMoveOnGround( u ) || RA3Push::movingOnPath( u ))
+					continue;
+				if (u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE ))
+				{
+					if (noHorde || u == obj || u->getAI() == nullptr)
+						continue;
+					if (myPrio <= (UnsignedInt)RA3Push::pathPriority( u ))
+						return -1;
+					continue;
+				}
+				if (u == obj || ids[k] == a8 || ids[k] == last2 || u->getContainedBy() == obj)
+					continue;
+				last2 = ids[k];
+				if (!gate( u ))
+					continue;
+				if (!RA3Push::stillMoving( u ))
+					return -1;
+				count += 4;
+			}
+		}
+	return count;
+}
+
+// (e9_stand; IDA round 30 B 30.3.3, E1 + E2) 694AA0: x stands on y's goal: (1) x holds a position claim (able to go on the
+// ground, not moving: 6B1C90); (2) y's goal point (6DD2D0 -> 68F110: its goal claim's cell at its layer; ours ra3GoalCellOf
+// and the cell's point, 20 X + 10 odd, 20 X + 1 even) within (N + 2) x 20 of x (3-D); (3) x's footprint at its claim's cell
+// (68EFE0: odd truncated, even rounded): N x N when N <= 3 or its facing in 12 steps (Dir_to12: STAND-IN, rounded) is 0 or 6,
+// else the rectangle turned by it (68E960's 8.8 rows: STAND-IN, its rows as here); (4) a cell of y's goal claim (its N x N
+// box) in it, by x's layer (ours: the two layers the same)
+Bool Pathfinder::ra3OnGoalOf( const Object *x, const Object *y )
+{
+	if (m_ra3Cells.empty() || x == nullptr || y == nullptr || x->getAI() == nullptr)
+		return FALSE;
+	if (!RA3Push::canMoveOnGround( x ) || RA3Push::movingOnPath( x ))
+		return FALSE;
+	Int gX = 0, gY = 0;
+	if (!ra3GoalCellOf( this, y, gX, gY ))
+		return FALSE;
+	const Int ny = ra3FootprintN( y ), nx = ra3FootprintN( x );
+	const Bool oddY = (ny & 1) != 0, oddX = (nx & 1) != 0;
+	const PathfindLayerEnum yl = y->getDestinationLayer();
+	const Real gpx = ra3G20PointOf( gX, oddY ), gpy = ra3G20PointOf( gY, oddY );
+	const Real gpz = TheTerrainLogic->getLayerHeight( gpx, gpy, yl );
+	const Coord3D *xp = x->getPosition();
+	const Real dx = xp->x - gpx, dy = xp->y - gpy, dz = xp->z - gpz;
+	const Real lim = (Real)((nx + 2) * 20);
+	if (lim * lim < dx * dx + dy * dy + dz * dz)
+		return FALSE;
+	if (x->getLayer() != yl)
+		return FALSE;
+	const Int gx0 = gX - ny / 2, gy0 = gY - ny / 2;
+	auto inGoal = [&]( Int i, Int j ) -> Bool { return i >= gx0 && i < gx0 + ny && j >= gy0 && j < gy0 + ny; };
+	const Int cx = ra3G20CellOf( xp->x, oddX ), cy = ra3G20CellOf( xp->y, oddX );
+	Real a = x->getOrientation();
+	while (a < 0.0f)
+		a += 6.2831855f;
+	while (a >= 6.2831855f)
+		a -= 6.2831855f;
+	const Int bin = ((Int)floorf( a * 12.0f / 6.2831855f + 0.5f )) % 12;
+	if (nx <= 3 || bin == 0 || bin == 6)
+	{
+		for (Int i = cx - nx / 2; i <= cx - nx / 2 + nx - 1; ++i)
+			for (Int j = cy - nx / 2; j <= cy - nx / 2 + nx - 1; ++j)
+				if (inGoal( i, j ))
+					return TRUE;
+		return FALSE;
+	}
+	const Real ang = 6.2831855f * 0.083333336f * (Real)bin;
+	const Real hh = (Real)nx * 0.5f, cs = (Real)Cos( ang ), sn = (Real)Sin( ang );
+	const Real ex[4] = { -hh, hh, hh, -hh }, ey[4] = { -hh, -hh, hh, hh };
+	Int vx[4], vy[4];
+	for (Int k = 0; k < 4; ++k)
+	{
+		vx[k] = (Int)((Real)cx + ex[k] * cs - ey[k] * sn);
+		vy[k] = (Int)((Real)cy + ex[k] * sn + ey[k] * cs);
+	}
+	Int ymin = vy[0], ymax = vy[0];
+	for (Int k = 1; k < 4; ++k)
+	{
+		ymin = vy[k] < ymin ? vy[k] : ymin;
+		ymax = vy[k] > ymax ? vy[k] : ymax;
+	}
+	for (Int j = ymin; j <= ymax; ++j)
+	{
+		Int lo = 0x7FFFFFFF, hi = -0x7FFFFFFF;
+		for (Int k = 0; k < 4; ++k)
+		{
+			const Int a0 = k, b0 = (k + 1) & 3;
+			if (!((vy[a0] <= j && j <= vy[b0]) || (vy[b0] <= j && j <= vy[a0])))
+				continue;
+			if (vy[a0] == vy[b0])
+			{
+				lo = vx[a0] < lo ? vx[a0] : lo;
+				hi = vx[a0] > hi ? vx[a0] : hi;
+				lo = vx[b0] < lo ? vx[b0] : lo;
+				hi = vx[b0] > hi ? vx[b0] : hi;
+				continue;
+			}
+			const Int fx = (vx[a0] << 8) + ((j - vy[a0]) * ((vx[b0] - vx[a0]) << 8)) / (vy[b0] - vy[a0]);
+			const Int xv = (fx + 128) / 256;
+			lo = xv < lo ? xv : lo;
+			hi = xv > hi ? xv : hi;
+		}
+		for (Int i = lo; i <= hi; ++i)
+			if (inGoal( i, j ))
+				return TRUE;
+	}
+	return FALSE;
+}
+
 // (69D240 -> 6882A0 / 696FC0 / 69C160 + 69BBF0 / 690680; r28 A 6.4) obj may stand at p: the N x N box of Red Alert 3's
 // cells round p's cell (odd N truncated, even rounded); off the cells: no; without a path of its own each cell's ground
 // gate first (696FC0); then each unit in the box but obj, its ignored obstacle and the query exception (690680's id != a8:
@@ -14646,6 +14922,49 @@ Bool Pathfinder::ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid 
 	AIUpdateInterface *ai = obj->getAI();
 	if (ai == nullptr)
 		return FALSE;
+	// (e9_stand; IDA round 29 B 29.2.1 (7), E1; its pushes and flags E2) 69D240: no cells -> no; the box [c - h, c + h + odd)^2
+	// round p's cell; without a path of its own each cell on the cells and through the ground gate (696FC0); 69C160: each
+	// cell on the cells and 69BBF0 (ra3CellUnitRule) with 0x10, a VEHICLE 0x02 and the moving ones looked at, ignoreAvoid
+	// (a3 = 1) 0x40, the query's exception left out; then 690680 (ra3Units690680, a7 0, a8 AI+384: queryExcept, else
+	// AI+388: STAND-IN, the ignored obstacle) == 0 (-1 and a count both refuse)
+	if (!ra3CanStandOld())
+	{
+		if (m_ra3Cells.empty())
+			return FALSE;
+		const Int sn = ra3FootprintN( obj );
+		const Bool sodd = (sn & 1) != 0;
+		const Int sX = ra3G20CellOf( p.x, sodd ), sY = ra3G20CellOf( p.y, sodd );
+		const Int sx0 = sX - sn / 2, sy0 = sY - sn / 2;
+		const PathfindLayerEnum sL = obj->getLayer();
+		const ObjectID sIgnore = ai->getIgnoredObstacleID();
+		const RA3PushState &sst = ai->getRA3PushState();
+		const ObjectID except = sst.queryExcept != 0 ? (ObjectID)sst.queryExcept : sIgnore;
+		if (ai->getPath() == nullptr)
+		{
+			const LocomotorSurfaceTypeMask ssurf = ai->getLocomotorSet().getValidSurfaces();
+			for (Int j = sy0; j < sy0 + sn; ++j)
+				for (Int i = sx0; i < sx0 + sn; ++i)
+				{
+					if (ra3Cell( i, j ) == nullptr)
+						return FALSE;
+					if (ra3G20Gate( i, j, sIgnore, ssurf, ra3SurfMask( obj ) ) != 0)
+						return FALSE;
+				}
+		}
+		const Bool vehicle = obj->isKindOf( KINDOF_VEHICLE );
+		const UnsignedInt qflags = RA3Q_ENEMY | RA3Q_EXCEPT | (vehicle ? RA3Q_FRIEND : 0) | (ignoreAvoid ? RA3Q_AVOID : 0);
+		RA3CellCtx qctx;
+		qctx.clear();
+		for (Int j = sy0; j < sy0 + sn; ++j)
+			for (Int i = sx0; i < sx0 + sn; ++i)
+			{
+				if (ra3Cell( i, j ) == nullptr)
+					return FALSE;
+				if (!ra3CellUnitRule( obj, i, j, sL, qflags, vehicle, qctx ))
+					return FALSE;
+			}
+		return ra3Units690680( obj, nullptr, sX, sY, sL, sn / 2, sn / 2 + (sodd ? 1 : 0), FALSE, except ) == 0;
+	}
 	const Int n = ra3FootprintN( obj );
 	const Bool odd = (n & 1) != 0;
 	const Int X = ra3G20CellOf( p.x, odd ), Y = ra3G20CellOf( p.y, odd );
@@ -14759,17 +15078,34 @@ Path *Pathfinder::ra3Detour76F( Object *obj, const Coord3D &tgt )
 	// has it pass them: "c5 / c7 below the Hammer"); 0x3C's rule (moving friends let through) finds a way through the Hammer
 	// coming the other way in t12_head's one-tank gap (r28 A 6.8: none there). Men among men (pgap c4, Bs c3): all the same
 	const Int myPrio = RA3Push::pathPriority( obj );
+	// (e9_stand; IDA round 29 B 29.2.1 (6), E1) C18A70's 69FC20: the goal cell, with a path of its own (always here), goes in;
+	// else 690680 (a7 1, a8 the request's ignored obstacle, the parent's box left out) not -1 and the gate; 693D20 adds
+	// 690680's count (a8: the original's 0, ours the ignored obstacle: STAND-IN, below; -1: 500) to g. The terrain's
+	// stand-ins (the box, its costs) as before. GGC_RA3_CANSTAND_OLD=1: the unit rule before (a unit that blocks closes the
+	// cell, no unit costs)
+	const Bool standNew = !ra3CanStandOld();
+	const Int hUp = n / 2 + (odd ? 1 : 0);
 	auto open = [&]( Int X, Int Y, Int pX, Int pY, RA3G20Ctx &ctx ) -> Bool
 	{
 		ctx.reject = TRUE;
 		ctx.blocked = 0;
 		ctx.allyPassed = FALSE;
 		ctx.enemyUncrushable = FALSE;
+		if (standNew && X == gX && Y == gY && ra3In( X, Y ))
+		{
+			ctx.reject = FALSE;
+			return TRUE;
+		}
 		if (!ra3In( X, Y ) || ra3G20Gate( X, Y, ignore, surfaces, ra3SurfMask( obj ) ) != 0)
 			return FALSE;
 		ra3G20Box( obj, n, X, Y, TRUE, pX, pY, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, TRUE, !boxOld, ignore, surfaces, ctx );
 		if (ctx.reject)
 			return FALSE;
+		if (standNew)
+		{
+			const ICoord2D par = { pX, pY };
+			return ra3Units690680( obj, &par, X, Y, LAYER_GROUND, n / 2, hUp, TRUE, ignore ) != -1;
+		}
 		ObjectID ids[16];
 		for (Int j = Y - n / 2; j < Y - n / 2 + n; ++j)
 			for (Int i = X - n / 2; i < X - n / 2 + n; ++i)
@@ -14872,6 +15208,18 @@ Path *Pathfinder::ra3Detour76F( Object *obj, const Coord3D &tgt )
 			if (mc->type == 4 && mc->owner != ignore)
 				extra += 1000;
 			extra += 10 * ctx.blocked;
+			// STAND-IN (e9_stand c34, the coordinator's decision 11-13): the original's 693D20 passes a8 = 0 (r29 B 29.2.1 (6),
+			// E1). Copied, infantry cannot get into a transport: the one being entered (our ignored obstacle) stands at its goal
+			// with a priority above theirs (30 > 25), so chain 1 gives -1, every cell of its box g +500, the search runs into its
+			// 500 and 76F200 finds no way round (transport, enter_exit). Here a8 is the request's ignored obstacle, as 69FC20's.
+			// Why the original has no such trouble is round 31's question (its type 10 request when entering a container, the
+			// container's goal claim, the priorities compared)
+			if (standNew)
+			{
+				const ICoord2D par = { cX, cY };
+				const Int r = ra3Units690680( obj, &par, mX, mY, LAYER_GROUND, n / 2, hUp, TRUE, ignore );
+				extra += r >= 0 ? r : 500;
+			}
 			m.g = (UnsignedShort)(nd.g + step + extra);
 			m.parent = cur;
 			const Int f = (Int)m.g + hOf( mX, mY );

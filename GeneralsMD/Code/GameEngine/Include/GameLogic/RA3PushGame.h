@@ -163,6 +163,18 @@ Bool goalAdjust23Nearest();
 /// GGC_RA3_EXTRACRUSH_OLD=1: Generals' canCrushOrSquish (squishToo: TEST_CRUSH_OR_SQUISH, else TEST_CRUSH_ONLY), as before
 Bool crushes( const Object *obj, const Object *other, Bool squishToo );
 
+/// (e9_stand; IDA round 29 B 29.2.1 (5), round 30 B 30.3.3) 6EF7A0 (this = other's AI, a2 = me): other beats me on a tie of
+/// path priorities (690680's gate asks it as beatsMe(me, U): "I beat U")
+Bool beatsMe( const Object *other, const Object *me );
+/// (e9_stand; round 29 B 29.2.1 (4)) 777A40: its top speed within its speed cap (Loc36); 0 without a locomotor
+Real arrivalSpeed( const Object *obj );
+/// (e9_stand; round 30 A / B 30.3.2) 6EFAC0 (AI vt+632, "moving"): a locomotor, its goal the path's (AI+548 1 / 4), a path
+/// not run out. A unit not moving (and able to go on the ground: canMoveOnGround) holds a position claim (6B1C90)
+Bool movingOnPath( const Object *obj );
+/// (e9_stand; round 29 B 29.2.2 (4), 30.3.4) 6EFC10 (AI vt+628): not only the air's surfaces (AI+528 != 8), a locomotor,
+/// not HELD (the locomotor template's +8 bit 3: not mapped)
+Bool canMoveOnGround( const Object *obj );
+
 /// a move on a path or a path follow ended (AIMoveToState, AIMoveOutOfTheWayState, AIFollowPathState onExit): the speed
 /// cap goes (802FD0, the onExit of UnitAIMoveOnPathState 86; 80BA70, of AIFollowPathState: round 17's state_defs.tsv, E2),
 /// (AI+0x1A9: each AI update clears it, aiUpdate)

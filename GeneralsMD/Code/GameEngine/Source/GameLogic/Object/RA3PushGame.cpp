@@ -680,6 +680,10 @@ void follow( Object *obj, Object *other, Int cls )
 /// Pathfinder::updatePos lays it); the distance test holds then already (not done)
 Bool onGoalOf( const Object *x, const Object *y )
 {
+	// (e9_stand; IDA round 30 B 30.3.3, E1 + E2) rules 4: 694AA0 on Red Alert 3's cells (Pathfinder::ra3OnGoalOf: x's position
+	// claim, the distance gate, its footprint, y's goal claim by x's layer). GGC_RA3_CANSTAND_OLD=1: as below, as before
+	if (!Pathfinder::ra3CanStandOld() && Pathfinder::ra3E1R4( x ))
+		return TheAI->pathfinder()->ra3OnGoalOf( x, y );
 	const AIUpdateInterface *ax = x->getAI(), *ay = y->getAI();
 	if (ax == nullptr || ay == nullptr)
 		return FALSE;
@@ -740,6 +744,20 @@ Int priorityOrder( const Object *me, const Object *other )
 	return 0;
 }
 
+/// (e9_stand; IDA round 29 B 29.2.2 (4), E1) 716850: I am in 205 UNDER_RUSH_ATTACK and other may give way: not IMMOBILE (the
+/// kind, and the status as ra3CellUnitRule's rushPass has it), not disabled at all, not using an ability (73), not
+/// MOVE_FOR_NOONE, and a friend (6FB8D0 == 2)
+Bool rushPass76( const Object *obj, const Object *other )
+{
+	static const Int s_rush = RA3WeaponStatuses::statusIndex( "UNDER_RUSH_ATTACK" );
+	static const Int s_immobile = RA3WeaponStatuses::statusIndex( "IMMOBILE" );
+	if (!(s_rush >= 0 && RA3WeaponStatuses::isOn( obj, s_rush )))
+		return FALSE;
+	return !other->isKindOf( KINDOF_IMMOBILE ) && !(s_immobile >= 0 && RA3WeaponStatuses::isOn( other, s_immobile ))
+		&& !other->isDisabled() && !other->testStatus( OBJECT_STATUS_IS_USING_ABILITY )
+		&& !other->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_MOVE_FOR_NOONE ) && obj->getRelationship( other ) == ALLIES;
+}
+
 /** (M3 commit C) 6EF7A0 (this = other's AI, a2 = me; headon.c 2095-2168, E1; round 19 A correction 2): other beats me (I
 	give way: 786210 classes 2 and 6 when the priorities tie). In order: (1) both AI+0x144 set and not the same: the larger
 	wins (2116-2124). (M3 commit D, round 20 A 20.2.1: AI+324 = RA3PushState::formationPrio, the formation slot
@@ -770,6 +788,42 @@ Bool beatsMe( const Object *other, const Object *me )
 
 namespace RA3Push
 {
+
+//-------------------------------------------------------------------------------------------------
+// (e9_stand) for the pathfinder's 690680 / 694AA0 (RA3PushGame.h)
+Bool beatsMe( const Object *other, const Object *me )
+{
+	return ::beatsMe( other, me );
+}
+Real arrivalSpeed( const Object *obj )
+{
+	return effectiveTopSpeed( obj );
+}
+Bool movingOnPath( const Object *obj )
+{
+	// (round 30 A / B 30.3.2, w27.c 23834-23856, E1) 6EFAC0: a locomotor (AI+540), AI+548 1 or 4 (ours: the path's goal,
+	// not while a path is asked for: the original drops AI+548 then, round 21 B D-1), a path (AI+336) with nodes, its node
+	// not the last (+32 != 0x7FFFFFFF; ours: the mover's path not run out, head >= 0)
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai == nullptr || ai->getCurLocomotor() == nullptr || !ai->isLocomotorGoalOnPath() || ai->isWaitingForPath())
+		return FALSE;
+	Path *path = const_cast<AIUpdateInterface *>( ai )->getPath();
+	if (path == nullptr || path->getFirstNode() == nullptr)
+		return FALSE;
+	RA3Mover *m = ai->getRA3Mover();
+	return m == nullptr || m->getPath().head() >= 0;
+}
+Bool canMoveOnGround( const Object *obj )
+{
+	// (round 26 B / 29 B 29.2.2 (4), ai26.c 3438-3446, E1) 6EFC10: AI+528 != 8 (not the air's surface alone), a locomotor,
+	// the locomotor template's +8 bit 3 (not mapped), not HELD (+620 bit 3)
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai == nullptr || ai->getCurLocomotor() == nullptr)
+		return FALSE;
+	if (ai->getLocomotorSet().getValidSurfaces() == LOCOMOTORSURFACE_AIR)
+		return FALSE;
+	return !obj->isDisabledByType( DISABLED_HELD );
+}
 
 //-------------------------------------------------------------------------------------------------
 Bool active( const Object *obj )
@@ -803,18 +857,49 @@ Int classify( const Object *obj, const Object *other )
 	const AIUpdateInterface *ai = obj->getAI();
 	if (ai == nullptr)
 		return 0;
+	// (e9_stand; IDA round 29 B 29.2.2 (4), round 30 B 30.3.1 / 30.3.4, E1 + E2) rules 4: the goal (the root machine's +44:
+	// cleared by a stop, StateMachine::clear: the lock's exception ours too, no temporary state of ours with +0x8C == -1)
+	// in Red Alert 3's cells by my N's parity (688400: odd truncated, even rounded), above 0 and within 20 -> 0; crushes ->
+	// 0; 716850 (rushPass76) -> 0; other with an AI that cannot go on the ground (6EFC10) or whose AI is dead (AI+1086) ->
+	// 0; my locomotor backing up (+64 0x80: RA3_LOCO_BACKWARDS) -> 0, no locomotor going on. GGC_RA3_CLASSIFY76C_OLD=1:
+	// as before (our cells of 10, 716850 not, the dead AI alone, no locomotor -> 0)
+	const Bool c76 = !envOn( GGC_LOGIC_ENV("GGC_RA3_CLASSIFY76C_OLD") ) && Pathfinder::ra3E1R4( obj );
 	const Coord3D *pos = obj->getPosition();
 	const Coord3D *goal = ai->getGoalPosition();
-	if (goal != nullptr && (Int)(goal->x / PATHFIND_CELL_SIZE_F + 0.5f) > 0 && (Int)(goal->y / PATHFIND_CELL_SIZE_F + 0.5f) > 0
+	if (c76)
+	{
+		const Bool odd = (originalWidthCells( obj ) & 1) != 0;
+		if (goal != nullptr)
+		{
+			const Int gx = odd ? (Int)(goal->x * 0.05f) : (Int)(goal->x * 0.05f + 0.5f);
+			const Int gy = odd ? (Int)(goal->y * 0.05f) : (Int)(goal->y * 0.05f + 0.5f);
+			if (gx > 0 && gy > 0 && fabs(goal->x - pos->x) < 20.0f && fabs(goal->y - pos->y) < 20.0f)
+				return 0;
+		}
+	}
+	else if (goal != nullptr && (Int)(goal->x / PATHFIND_CELL_SIZE_F + 0.5f) > 0 && (Int)(goal->y / PATHFIND_CELL_SIZE_F + 0.5f) > 0
 		&& fabs(goal->x - pos->x) < 20.0f && fabs(goal->y - pos->y) < 20.0f)
 		return 0;
 	if (crushes( obj, other, FALSE ))	// (round 23: 75CE20 with 2, RA3Push::crushes; GGC_RA3_EXTRACRUSH_OLD=1: as before)
 		return 0;
 	const AIUpdateInterface *aiOther = other->getAI();
-	if (aiOther != nullptr && aiOther->isAiInDeadState())
-		return 0;
-	if (ai->getCurLocomotor() == nullptr)
-		return 0;
+	if (c76)
+	{
+		if (rushPass76( obj, other ))
+			return 0;
+		if (aiOther != nullptr && (!canMoveOnGround( other ) || aiOther->isAiInDeadState()))
+			return 0;
+		const RA3Mover *m = ai->getCurLocomotor() != nullptr ? ai->getRA3Mover() : nullptr;
+		if (m != nullptr && (m->getLoco().flags & RA3_LOCO_BACKWARDS) != 0)
+			return 0;
+	}
+	else
+	{
+		if (aiOther != nullptr && aiOther->isAiInDeadState())
+			return 0;
+		if (ai->getCurLocomotor() == nullptr)
+			return 0;
+	}
 	if (aiOther == nullptr || !stillMoving( other ))	// (M3 commit D: 755BD0(other, 0), pause20.c 2670)
 		return 1;
 	const Coord3D *op = other->getPosition();
@@ -1458,7 +1543,18 @@ void aiUpdateAfter( Object *obj )
 	}
 	if (st.capReason > 0 && --st.capReason == 0)
 	{
-		if (!pointFree( obj, aheadPoint( obj ), TRUE ))
+		// (e9_stand; IDA round 29 B 29.2.3 (1), E2: 7DA1E4-7DA240) rules 4: template +0xC0 bit 14 (KindOf 14 AIRCRAFT) lets go
+		// at once, else 69D240(obj, the point ahead, 1) (ra3CanStandAt, on Red Alert 3's cells); GGC_RA3_CANSTAND_OLD=1:
+		// pointFree, as before
+		const Bool standNew = !Pathfinder::ra3CanStandOld() && Pathfinder::ra3E1R4( obj );
+		Bool freeAhead;
+		if (standNew && obj->isKindOf( KINDOF_AIRCRAFT ))
+			freeAhead = TRUE;
+		else if (standNew && onGrid20R4( obj ))
+			freeAhead = TheAI->pathfinder()->ra3CanStandAt( obj, aheadPoint( obj ), TRUE );
+		else
+			freeAhead = pointFree( obj, aheadPoint( obj ), TRUE );
+		if (!freeAhead)
 		{
 			st.capReason = 2;
 			if (logs( obj ))	// (M3 commit D, round 20 A item 10: t12_merge b's late start)

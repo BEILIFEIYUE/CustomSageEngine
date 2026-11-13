@@ -214,7 +214,9 @@ public:
 		Int blockedCells;			///< a5[13]: the footprint's cells I cannot stand on
 		void clear() { allyPassed = allyHigherOrEqual = enemyUncrushable = goalClaim = FALSE; blockedCells = 0; }
 	};
-	enum { RA3Q_FRIEND = 0x02, RA3Q_TERRAIN = 0x04, RA3Q_LAYER = 0x08, RA3Q_ENEMY = 0x10, RA3Q_FRIEND_PRIO = 0x20 };
+	enum { RA3Q_FRIEND = 0x02, RA3Q_TERRAIN = 0x04, RA3Q_LAYER = 0x08, RA3Q_ENEMY = 0x10, RA3Q_FRIEND_PRIO = 0x20,
+		RA3Q_AVOID = 0x40,		///< (e9_stand, 69BBF0's 0x40: 6F04A0) the units of my avoid records (flagged entries) left out
+		RA3Q_EXCEPT = 0x80 };	///< (e9_stand, ours) the query's exception (RA3PushState::queryExcept, AI+384) left out too
 	struct RA3TerrainLineInfo { Bool isCrusher; LocomotorSurfaceTypeMask surfaces; Int radius; Bool centerInCell; Bool allowPinched;
 		Bool exempt; Int exemptRX; Int exemptRY; };
 	static Bool ra3PushE1Old();
@@ -338,6 +340,17 @@ public:
 	/// OpenCNC (IDA round 28 A 6.4, e4_r28) 69D240: obj may stand at p (the N x N box of Red Alert 3's cells round p's cell;
 	/// ignoreAvoid: the units of its avoid records left out). RA3PushGame.cpp: 76F200's point and the pause's early end
 	Bool ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid );
+	/// OpenCNC (e9_stand; IDA round 29 B 29.2.1, round 30 B 30.3.2 / 30.3.3) GGC_RA3_CANSTAND_OLD=1: 69D240 (ra3CanStandAt),
+	/// the cap's release, 76F200's type 10 unit rule and 6EF7A0's step 2 (694AA0) as before e9_stand
+	static Bool ra3CanStandOld();
+	/// OpenCNC (e9_stand; round 29 B 29.2.1 (2)-(4)) 690680: the unit rule of the box [c - h, c + h2)^2 of Red Alert 3's cells
+	/// (skip: the box of the same size round that cell left out; noHorde: a7, the HORDE chain not read; a8: the unit left out
+	/// of the first two chains): -1 a hard block, else the soft count (+2 / +4 each), 0 none
+	Int ra3Units690680( Object *obj, const ICoord2D *skip, Int cX, Int cY, PathfindLayerEnum layer, Int h, Int h2, Bool noHorde,
+		ObjectID a8 );
+	/// OpenCNC (e9_stand; round 30 B 30.3.3) 694AA0: x stands on y's goal (x's position claim's footprint holds a cell of
+	/// y's goal claim, by x's layer, within (N + 2) x 20 of y's goal point)
+	Bool ra3OnGoalOf( const Object *x, const Object *y );
 	/// OpenCNC (IDA round 28 A 6.1, e4_r28) 76F200's way round to tgt (6B4E90 type 10: a STAND-IN search), spliced into obj's
 	/// path (69E810) and optimized again (6B0AE0); nullptr: none
 	Path *ra3Detour76F( Object *obj, const Coord3D &tgt );
