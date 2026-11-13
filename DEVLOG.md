@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 规则 4 · AIGroup 对桥层上的单位也跳过将军的预调整（新开关 GGC_RA3_GROUP_DECK_OLD）
+- **现象**：t30_bridge 用消息模式（RA3_SCN_MESSAGES=1，相当于玩家点击）跑时，铁锤站在桥 1 桥面上、再点桥面上的 (981,3601)：AIGroup 先把目标挪到 (980.5,3610.5)，寻路吸附又挪到 (981,3621)。之后下桥那趟的起点是 (49,181)，原版 trace 是 (49,180)。
+- **原因**：`ra3GroupAdjustSkipped` 问 `ra3Grid20On` 时没带 forSearch。单位不在地面层时它返回假，于是又走了将军的 adjustDestination（带 groupDest）。搜索那边早已按"层建好时桥层单位也归 20 格搜索"来问。
+- **修改**（`AIGroup.cpp`，只在规则 4：ra3Grid20On 本身按 ra3E1R4 门控）：`ra3GroupAdjustSkipped` 带 forSearch=TRUE 去问，桥层上的单位也跳过预调整，和地面上的单位一样，目标原样交给移动（690F20 只吸附一次）。`GGC_RA3_GROUP_DECK_OLD=1` 时逐帧回到原来的问法；`GGC_RA3_G20_LAYERS_OLD=1`（层没建）时也和原来一样。
+- **顺带查清**（e8_deck 诊断，不落地）：第三十轮"上桥那趟目标高度丢了"不是 AIGroup 丢的。t30_bridge 的 `<单位> move at` 是场景驱动的单位直令，`RA3Game.cpp` 先把 z 设成地面高，再 aiMoveToPosition(CMD_FROM_SCRIPT)，根本不经过 AIGroup。消息模式（点击那条路：派发 → AIGroup）的高度一路保住：280、层 2。直令取地面高照旧，原版脚本移动给什么 z 记 DEFERRED。
+- **和原版 trace 对照**（Snow Plow 桥 1，消息模式）：
+  - 上桥（213943Z）：分层出堆 2/2，6A6520 不放点（两边都是 []），NORMAL 82/82 全同，一直对到底（这一趟不靠这次修改，HEAD 就对得上）。
+  - 下桥（214507Z）：这次修改后起点 (49,180) 和 trace 相同，分层 6/6，NORMAL 前 39 个同。之后是进度值不同，属 ROUTE_RESUME 那一包。
+  - 完整过桥（213255Z）：和以前一样，属四个寻路开关那一包。
+- **验证**（c33，对 lr32）：全周期 1134 趟 0 处不同（将军、规则 3、规则 4 的 g4 / 桥组 / AI 21 局都没有用到"桥层上的单位经 AIGroup 移动"）；强检 49 个 =1 对 lr32h 0 处不同；补查 k 74 趟、pf 8 趟、四开关全 =0 记录 128 趟都是 0 处不同；t30_bridge 直令 / LAYERS_OLD / 消息模式 / 消息模式 + GROUP_DECK_OLD=1 都 10/0，消息模式那趟从 f400 起和 =1 的不同（桥上那一步）；perf r4 最坏 32.13 ms（lr32 29.80），但逐帧同一局（271 个 CRC 检查点相同），r4−r3 +1.41（lr32 +1.46），去掉 AI 玩家后最坏 20.90，是机器这一趟慢。
+
 ### 规则 4 · 移动面位照原版：门测按 696FC0 + CB122C，区的地表类按 688C70（新开关 GGC_RA3_SURFACES_OLD）
 - **依据**：r26 A 的 696FC0；r27 导出 `data_tables.tsv` 的 CB122C 全表；r29 A 29.1.6 的 688C70 / 688F30 / 68C950；第三十轮 trace（e6_r30 对照时发现原版铁锤的移动面带 CRUSHABLE_OBSTACLE，类型 9 的格可走）。
 - **做了什么**：

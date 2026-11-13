@@ -61,11 +61,16 @@
 // OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.1, rules 4): a unit the 20-unit search serves
 // (Pathfinder::ra3Grid20On) gets the asked point as it is; its move snaps it once (adjustGoalNearestRA3, 690F20).
 // GGC_RA3_GROUP_PREADJUST_OLD=1: Generals' adjustDestination here first, as before
+// (e8_deck, rules 4) asked as a search asks (ra3Grid20On's forSearch): a unit on a bridge's layer is served by the 20-unit
+// search too once the layers are built, so it skips the pre-adjust as a unit on the ground does (t30_bridge in message
+// mode: the move on bridge 1's deck kept at 981,3601, not moved to 980.5,3610.5 and then 981,3621).
+// GGC_RA3_GROUP_DECK_OLD=1: asked as before (a unit off the ground got Generals' adjustDestination)
 static Bool ra3GroupAdjustSkipped( Object *obj, AIUpdateInterface *ai )
 {
 	if (GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD")[0] == '1')
 		return FALSE;
-	return ai != nullptr && TheAI->pathfinder()->ra3Grid20On(obj, ai->getLocomotorSet().getValidSurfaces());
+	const Bool deckOld = GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD")[0] == '1';
+	return ai != nullptr && TheAI->pathfinder()->ra3Grid20On(obj, ai->getLocomotorSet().getValidSurfaces(), !deckOld);
 }
 
 
