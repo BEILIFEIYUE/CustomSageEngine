@@ -2411,7 +2411,9 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	Bool ra3NeedsBridge = FALSE;
 	{
 		const LocomotorSurfaceTypeMask ra3Surf = m_locomotorSet.getValidSurfaces();
-		if (ra3E1 && !Pathfinder::ra3G20BridgeOld() && (ra3Surf & LOCOMOTORSURFACE_GROUND) != 0
+		// (e6_r30; r30 A B6 9) with the bridges' layers on the 20-unit cells (rules 4, GGC_RA3_G20_LAYERS_OLD unset) no request
+		// is sent this way: the 20-unit search crosses the bridges itself
+		if (ra3E1 && !Pathfinder::ra3G20BridgeOld() && !TheAI->pathfinder()->ra3G20LayersBuilt() && (ra3Surf & LOCOMOTORSURFACE_GROUND) != 0
 			&& (ra3Surf & (LOCOMOTORSURFACE_WATER | LOCOMOTORSURFACE_AIR)) == 0
 			&& getObject()->getLayer() == LAYER_GROUND && TheTerrainLogic->getLayerForDestination(destination) == LAYER_GROUND
 			&& TheTerrainLogic->hasRA3Bridge() && TheAI->pathfinder()->ra3Grid20On(getObject(), ra3Surf))
@@ -2526,8 +2528,8 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			}
 		}
 	}
-	else if (ra3E1 && !m_isBlockedAndStuck && destinationLayer == LAYER_GROUND
-		&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces())
+	else if (ra3E1 && !m_isBlockedAndStuck && (destinationLayer == LAYER_GROUND || TheAI->pathfinder()->ra3G20LayersBuilt())
+		&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces(), TRUE)
 		&& !TheAI->pathfinder()->ra3G20FallbackOn(getObject(), destination))
 	{
 		// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 A section 8, rules 4): the line query refused, Red Alert 3's
@@ -2747,7 +2749,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// unit's requests toward this goal to the way before E4, asked again at once; any other clears the net
 		// (e5_r29) the 20-unit search's path (not the net's, not a bridge's)
 		const Bool ra3G20Searched = ra3E1 && ra3FromSearch
-			&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces())
+			&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces(), TRUE)
 			&& !TheAI->pathfinder()->ra3G20FallbackOn(getObject(), &originalDestination);
 		const Bool ra3G20Path = ra3G20Searched && !Pathfinder::ra3G20FallbackOld();
 		Bool ra3G20Stuck = FALSE;

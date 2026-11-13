@@ -226,6 +226,8 @@ public:
 	/// OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches along the axis from `from`, (lo, hi) pairs
 	/// (RA3BridgeBuilderBehavior's breakPiece): a point over one is not on the bridge (isPointOnBridge)
 	void ra3SetGaps(const std::vector<Real> &gaps) { m_ra3Gaps = gaps; }
+	/// OpenCNC (e6_r30: the 20-unit cells' bridge layers, 85B5C0) the broken stretches as they stand (read only)
+	const std::vector<Real> &ra3Gaps() const { return m_ra3Gaps; }
 	/// OpenCNC (bridges, commit 4): is the point (two-dimensional) over one of the broken stretches
 	Bool ra3InGap(const Coord3D *pLoc) const;
 	/// OpenCNC (bridges, commit 4): is the point on the quadrangle, broken stretches or not (PathfindLayer: the cells

@@ -257,6 +257,9 @@ public:
 		UnsignedByte ownerBits;		///< 4: its owner is a wall piece
 		UnsignedInt flags;
 		ObjectID owner;
+		UnsignedByte layer;			///< (e6_r30, r30 A B1: cell+12 bits 4-9) 1 the ground; a bridge's layer cell: its layer L (2..15)
+		UnsignedByte conn;			///< (bits 10-15) 0 none; a door: the layer cell 1, the ground cell under it L (694DE0)
+		Int zone;					///< (cell+8) the raw zone (ra3ZoneRebuild; -1 none)
 	};
 	/// the cell of Red Alert 3 (X, Y); nullptr off the map or without the classification
 	const RA3Cell *ra3Cell( Int X, Int Y ) const;
@@ -275,7 +278,12 @@ public:
 	/// test (Bresenham, the whole box) and optimizer (mode 0) on its own 20-unit cells (m_ra3Cells) for a unit on the ground
 	/// (AIPathfind.cpp, "e4_grid20"). GGC_RA3_GRID20_OLD=1: none of it (E on our 10-unit cells, as before)
 	static Bool ra3Grid20Old();
-	Bool ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfaces ) const;
+	Bool ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfaces, Bool forSearch = FALSE ) const;
+	/// OpenCNC (e6_r30; IDA round 30 A section 2, B1-B9) the bridges' layers on the 20-unit cells (rules 4): GGC_RA3_G20_LAYERS_OLD=1
+	/// none (the bridge's STAND-IN, as before); (B7.1) the zones: GGC_RA3_ZONE_OLD=1 E4's regions (as before)
+	static Bool ra3G20LayersOld();
+	static Bool ra3ZoneOld();
+	Bool ra3G20LayersBuilt() const { return m_ra3LayersBuilt; }	///< (e6_r30) the layers made with the cells (rules 4, not old)
 	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
 	static Bool ra3Classify20On();
 	/// (B 8.1) the move goal's snap on Red Alert 3's 20-unit cells (adjustGoalNearestRA3 for a unit ra3Grid20On serves)
@@ -313,12 +321,12 @@ public:
 	ObjectID ra3BridgeRequestId() const { return m_ra3BridgeReqFor; }
 	static Bool ra3G20BridgeOld();
 	/// OpenCNC (e4_r28; r27 A 2.5) a point of the hierarchical route (goal first), with the next one toward the start (px, py)
-	struct RA3RoutePt { Int x, y, px, py; };
+	struct RA3RoutePt { Int x, y, px, py; Int l; Real z; };	///< (e6_r30) l: its layer, z: 68D0F0's height on it (6A5550)
 	/// OpenCNC (e4_r28; r25 C b4's reading on the 20-unit route: 6ABD90 keeps a cut search, 6AB380 / 6AB630 resume it) a route
 	/// search's node, its heap entry, and a cut search kept for the unit that asked (its goal cell, start, best node); not saved
 	struct RA3RouteNode { Int g, f, parent; UnsignedByte state; };
 	struct RA3RouteHeap { Int f, idx; };
-	struct RA3RouteSave { Int gX, gY, sX, sY, bestIdx, bestH; Bool done; std::vector<RA3RoutePt> route; std::map<Int, RA3RouteNode> nodes; std::vector<RA3RouteHeap> heap; std::set<Int> closed;
+	struct RA3RouteSave { Int gX, gY, sX, sY, sL, gL, bestIdx, bestH; Bool done; std::vector<RA3RoutePt> route; std::map<Int, RA3RouteNode> nodes; std::vector<RA3RouteHeap> heap; std::set<Int> closed;
 		Bool r169, r181, hasRecord; Real bestD2; };	///< (e5_r29: ra3G20RouteR29) the request's +169 / +181, its record +196 (the lists, best, bestD2)
 	/// OpenCNC (e5_r29) what ra3G20RouteR29 tells the NORMAL search: cut (6ABD90's ring 1 push), ranV8 (an extend that ran the
 	/// hierarchical search: 6AB630's 69DB00 cuts the old path after the cursor's next node), r181 (the request's +181)
@@ -618,15 +626,52 @@ private:
 	std::vector<RA3G20Heap> m_ra3G20Heap;
 	Int ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces ) const;
 	void ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, Int pX, Int pY, UnsignedInt unitFlags, Bool movingToo,
-		Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out );
+		Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out, Int L = 1 );
 	Bool ra3G20Line( const Object *obj, const Coord3D &a, const Coord3D &b, Bool anySuccess, Bool pinchCheck,
-		LocomotorSurfaceTypeMask surfaces, Bool *allyPassed );
+		LocomotorSurfaceTypeMask surfaces, Bool *allyPassed, Int L = 1 );
+	Int ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces ) const;
+	// OpenCNC (e6_r30; IDA round 30 A B1-B5, 699C60 / 698520 / 694DE0 / 6A54A0) a bridge's layer of the 20-unit cells: its
+	// sub-grid (cells by x columns: (x - ox) * h + (y - oy)), its end cells (rec+24..+36: -1 none); slot L = the layer (2..15)
+	struct RA3Layer { Int ox, oy, w, h; std::vector<RA3Cell> cells; Int ax, ay, bx, by; Bool on; };
+	RA3Layer m_ra3Layer[16];
+	Bool m_ra3LayersBuilt;		///< made with the cells (rules 4, GGC_RA3_G20_LAYERS_OLD unset)
+	Int m_ra3MaxL;				///< the highest layer with a sub-grid (1: none)
+	Bool m_ra3Repave;			///< pf+86264: all the layers paved again before the next frame's searches
+	Bool ra3LayersActive() const { return m_ra3LayersBuilt && m_ra3MaxL >= 2; }
+	const RA3Cell *ra3CellL( Int L, Int X, Int Y ) const;	///< 544720 + 693DE0: the layer's cell (not 5), else the ground's
+	RA3Cell *ra3LayerCellW( Int L, Int X, Int Y );
+	Bridge *ra3BridgeOfLayer( Int L ) const;
+	void ra3LayerAlloc( Int L );
+	void ra3PaveLayer( Int L );
+	Int ra3PointLayer( const Coord3D &p ) const;	///< 85F8C0
+	Real ra3NodeZ( Int X, Int Y, Int L ) const;	///< 68D0F0 at the cell's centre on the layer
+	// OpenCNC (e6_r30; IDA round 30 A B7.1, B 30.2.4; 6A4430 / 698CE0 / 6A0B70 / 695C10 / 68C950) the zones: the raw zone of each
+	// cell (block-local, cells of one class), a block's adjacency (pairs) and bridge doors (door zone, bridge zone), the class
+	// words, and the union-find tables (level 0 / 1 by the surface class 0..2)
+	struct RA3ZBlock { std::vector<Int> adj; std::vector<Int> edge; std::vector<Int> portals; Bool dirty; };
+	std::vector<RA3ZBlock> m_ra3ZBlocks;
+	Int m_ra3ZBX, m_ra3ZBY;
+	std::vector<UnsignedInt> m_ra3ZKey;
+	std::vector<Int> m_ra3ZPar[2][3];
+	Bool m_ra3ZoneBuilt, m_ra3ZoneFull, m_ra3ZoneSome;
+	void ra3ZoneMarkCell( Int X, Int Y );
+	void ra3ZoneRebuild();
+	void ra3ZoneLabelBlock( Int b );
+	void ra3ZoneEdges( Int b );
+	Int ra3ZoneRoot( Int level, Int cls, Int zone ) const;	///< 68C950
+	Int ra3Zone0( Int cls, Int X, Int Y ) const;	///< 68CD90
+	Bool ra3ZoneBlockPortal( Int bx, Int by ) const;	///< 68CA00
+	static Int ra3ZoneClass( LocomotorSurfaceTypeMask surfaces );	///< 688C70 (STAND-IN: our surfaces)
 	void ra3G20Optimize( const Object *obj, Path *path, LocomotorSurfaceTypeMask surfaces );
 	Path *ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surfaces, const Coord3D *from, const Coord3D *to, Bool &partial );
 	void ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
-		ObjectID ignore, std::vector<RA3RoutePt> &route, Bool &cut );
+		ObjectID ignore, std::vector<RA3RoutePt> &route, Bool &cut, Int sL = 1, Int gL = 1 );
 	void ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
-		ObjectID ignore, std::vector<RA3RoutePt> &route, RA3RouteOut &out );
+		ObjectID ignore, std::vector<RA3RoutePt> &route, RA3RouteOut &out, Int sL = 1, Int gL = 1 );
+	// (e6_r30) the bridges in the route searches: 6AE570's test with 6AB7B0 / 6A6520, 6AB630 (AIPathfind.cpp)
+	struct RA3RouteBridgeCtx;
+	Bool ra3RouteSuccess( RA3RouteBridgeCtx &b, Int key, Int &count );
+	void ra3RoutePlace( RA3RouteBridgeCtx &b, Int fx, Int fy, Int nx, Int ny, Int k, Int parent, Int flag, Int &count );
 	// (e5_r29; r29 A 29.1.1 (2), 6D9200 -> 692830 -> 6B45F0) ring 1: the units whose cut route search is extended at once,
 	// after the frame's requests, while the frame's count is under its budget (ra3Ring1Run); not saved
 	std::vector<ObjectID> m_ra3Ring1;
