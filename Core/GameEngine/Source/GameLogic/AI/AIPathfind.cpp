@@ -220,6 +220,10 @@ void Pathfinder::reset()
 	m_ra3WantPartial = false;
 	m_ra3LineMovingId = INVALID_ID;	// (e4_r28, r28 B 8.8)
 	m_ra3RouteSaved.clear();	// (e4_r28: the cut route searches)
+	m_ra3Ring1.clear();	// (e5_r29: ring 1)
+	m_ra3DiagHier = 0;
+	m_ra3DiagExtends = 0;
+	m_ra3G20NoProgress = FALSE;
 	m_ra3G20Fallback.clear();	// (e4_r28: the 20-unit search's safety net)
 	m_ra3BridgeReqFor = INVALID_ID;	// (e4_bridge)
 	m_ra3TrackBest = false;
@@ -4185,6 +4189,8 @@ void Pathfinder::processPathfindQueue()
 	// OpenCNC (P0-5 path cap): a new frame's count (6B45F0: +24 / +28 / +32 = 0)
 	m_ra3FrameCount = 0;
 	m_ra3ExtraMoveAway = 0;
+	m_ra3DiagHier = 0;
+	m_ra3DiagExtends = 0;
 	if (!m_isMapReady) {
 		return;
 	}
@@ -4299,6 +4305,7 @@ void Pathfinder::processPathfindQueue()
 				m_ra3LastPartial = false;
 				ai->doPathfind(this);
 				pathsFound++;
+				++m_ra3DiagExtends;
 			}
 		for (size_t j = ra3Extends.size(); j > k; --j)
 		{
@@ -4310,8 +4317,16 @@ void Pathfinder::processPathfindQueue()
 		PROFILER_PLOT("PathfindCells", (double)m_cumulativeCellsAllocated);
 		PROFILER_PLOT("PathfindPaths", (double)pathsFound);
 	}
+	// OpenCNC (e5_r29) ring 1: the cut route searches' extends, in this frame (ra3Ring1Run; empty but under rules 4's 20-unit
+	// search with GGC_RA3_ROUTE_RESUME_OLD unset)
+	ra3Ring1Run();
 	// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 A 4.2): ring 2 after the queue (and ring 1, the extends, in it)
 	ra3Ring2Run();
+	// (e5_r29, diagnosis: prints only) GGC_RA3_PFFRAME_LOG=1: this frame's count, route count, extends, ring 1 left
+	static const Bool s_pfFrameLog = getenv("GGC_RA3_PFFRAME_LOG") != nullptr && getenv("GGC_RA3_PFFRAME_LOG")[0] == '1';
+	if (s_pfFrameLog && (m_ra3FrameCount > 0 || m_ra3DiagExtends > 0 || !m_ra3Ring1.empty()))
+		fprintf(stderr, "[pfframe] f%u count %d hier %d requests %d extends %d ring1 %d\n", TheGameLogic->getFrame(), m_ra3FrameCount,
+			m_ra3DiagHier, pathsFound, m_ra3DiagExtends, (int)m_ra3Ring1.size());
 	// -perfReport: what the queue did this frame (reads only)
 	PerfStats::pathfindQueue(pathsFound, m_cumulativeCellsAllocated,
 		(m_queuePRTail - m_queuePRHead + PATHFIND_QUEUE_LEN) % PATHFIND_QUEUE_LEN);
@@ -4925,8 +4940,9 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 													 const Coord3D *rawTo)
 {
 	// OpenCNC (push E rewrite 3, e4_grid20; rules 4: ra3Grid20On): the cost mode's search (computePath's NORMAL search) on
-	// Red Alert 3's 20-unit cells (ra3Grid20Search), ground to ground; an extend's seed (ra3SetSeed) is not used there
-	// (STAND-IN: a fresh search from the unit). GGC_RA3_GRID20_OLD=1: as before
+	// Red Alert 3's 20-unit cells (ra3Grid20Search), ground to ground; an extend's seed (ra3SetSeed) is the old path it
+	// searches on from there with GGC_RA3_G20_SEED_OLD=0 (e5_r29, 6A61A0; off by default: a fresh search from the unit).
+	// GGC_RA3_GRID20_OLD=1: as before
 	if (m_ra3AllyCostMode && obj != nullptr && ra3Grid20On( obj, locomotorSet.getValidSurfaces() )
 		&& TheTerrainLogic->getLayerForDestination( rawTo ) == LAYER_GROUND && !ra3G20FallbackOn( obj, rawTo ))
 	{
@@ -11466,10 +11482,62 @@ void Pathfinder::loadPostProcess()
 Bool Pathfinder::ra3Grid20Old() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_GRID20_OLD") ); }
 static Bool ra3BoxCountOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_BOXCOUNT_OLD") ); }
 static Bool ra3LineWalkOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_LINEWALK_OLD") ); }
-// (e4_r28, f10d hiercap) GGC_RA3_ROUTE_RESUME_OLD=1: a cut route search gives no route and is not kept (as before);
-// GGC_RA3_G20_BEST_ROUTE_OLD=1: the NORMAL search's partial path ends at its least-h cell even with a route (as before)
-static Bool ra3RouteResumeOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_RESUME_OLD") ); }
-static Bool ra3G20BestRouteOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_ROUTE_OLD") ); }
+// (e5_r29; IDA round 29 A 29.1.1-29.1.4, E1; the coordinator's decision A of 11-13) four switches OFF BY DEFAULT, read through
+// GGC_LOGIC_ENV: unset (or anything but "0") the way before (HEAD 750f87054's, E4's), "=0" the E1 way. Built as round 29 A
+// reads the original (E1), kept off: on alone or in part they go wrong with our stand-ins (the regions, ZONE: 698CE0's
+// classes and the two level tables not done; the open edge cells, below): the route search alone -> hiercap's Hammer turns
+// on the spot (its route loops round a gap the 2 x 2 box cannot pass, the net never set off); the best cell without the
+// seeds -> aiemergency 23 (the MCV's best cell goes back on a looping route); all four -> selfabilities 53, spy 59,
+// test16_9 g1 31 / 37 and ai6v6's ring 1 holding up to 206 units. To be turned on with the regions as the original's
+// and test19 H1's live trace (t29).
+// GGC_RA3_ROUTE_RESUME_OLD: unset / 1 the route search as E4 made it (ra3G20Route: cut at 500, its lists kept by unit and
+// resumed from the first start by a seeded extend, asked for through the queue; no ring 1); =0 the original's
+// (ra3G20RouteR29, ring 1). GGC_RA3_G20_BEST_ROUTE_OLD: unset / 1 the NORMAL search's best cell as E4 made it (the furthest
+// along the route, then the least h; without one the least h; the start never); =0 6AEA20's. GGC_RA3_G20_SEED_OLD (r29 A
+// 29.1.4, E1: 6A61A0): unset / 1 an extend's 20-unit NORMAL search from the unit; =0 seeded with its old path.
+// GGC_RA3_G20_COMPLETE_OLD (r29 A 29.1.3, E1: 6B26E0 / 6988B0): see the .h; =0 6B26E0's own rule (its reading of an odd
+// footprint, 68D0F0 with 0 against the path's 0.5, to be checked: DEFERRED, round 31)
+static Bool ra3DefaultOldEnv( const char *v ) { return v == nullptr || v[0] != '0'; }
+static Bool ra3RouteResumeOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_RESUME_OLD") ); }
+static Bool ra3G20BestRouteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_ROUTE_OLD") ); }
+static Bool ra3G20SeedOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
+Bool Pathfinder::ra3G20CompleteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_COMPLETE_OLD") ); }
+Bool Pathfinder::ra3Ring1On() { return !ra3RouteResumeOld(); }
+void Pathfinder::ra3PushRing1( ObjectID id )
+{
+	// (692830: not twice; 512 entries at most)
+	if (id == INVALID_ID || ra3InRing1( id ) || m_ra3Ring1.size() >= 512)
+		return;
+	m_ra3Ring1.push_back( id );
+}
+Bool Pathfinder::ra3InRing1( ObjectID id ) const
+{
+	for (size_t q = 0; q < m_ra3Ring1.size(); ++q)
+		if (m_ra3Ring1[q] == id)
+			return TRUE;
+	return FALSE;
+}
+// (e5_r29; r29 A 29.1.1 (2), E1: 6B45F0 gp27.c 11890-12055) ring 1 after the frame's requests: while it holds a unit and the
+// frame's count is under its budget, its first unit's extend (70D950 -> 6B4830) runs now; a cut again puts it back (at the
+// end); what is left waits for the next frame's (after its requests). A unit whose partial path went (another request, its
+// move over) is dropped
+void Pathfinder::ra3Ring1Run()
+{
+	while (!m_ra3Ring1.empty() && m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME)
+	{
+		const ObjectID id = m_ra3Ring1.front();
+		m_ra3Ring1.erase( m_ra3Ring1.begin() );
+		Object *obj = TheGameLogic->findObjectByID( id );
+		AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+		if (ai == nullptr || obj->isEffectivelyDead() || !ai->ra3RingExtendReady())
+			continue;
+		if (RA3Push::logs( obj ))
+			fprintf( stderr, "[g20] f%u %u: ring 1 extend (count %d)\n", TheGameLogic->getFrame(), (unsigned)id, m_ra3FrameCount );
+		m_ra3LastPartial = false;
+		ai->ra3RunRingExtend( this );
+		++m_ra3DiagExtends;
+	}
+}
 // (rules 4 only: the user's decision 5 of 11-09, rules 3 frozen) the game runs rules 4: the new physics on for Red Alert 3
 // (ra3PathCapOn: FEATURE_NEW_PHYSICS, in no rules version before L: on only when forced) and the rules version 3 or later
 // (RA3Push::rules3Up's version test, E's own gate ra3E1R4 at the game's level); a rules-3 game (no physics) and r4g2 (rules
@@ -11869,13 +11937,13 @@ void Pathfinder::ra3Ring2Run()
 // on), from the start it had; the route meanwhile from the best node (STAND-IN: the least distance to the goal) back to the
 // start, and cut set (the extend at once, 6D9200: ra3TakeHierCut). A route found is kept too: the extends of the request
 // take it (6A2350: no hierarchical search while the request has its route, +164); a new request searches afresh.
-// GGC_RA3_ROUTE_RESUME_OLD=1: cut, no route, nothing kept (as before)
+// (e5_r29) The default (GGC_RA3_ROUTE_RESUME_OLD unset / 1); =0 the original's, ra3G20RouteR29 below
 void Pathfinder::ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
 	ObjectID ignore, std::vector<RA3RoutePt> &route, Bool &cut )
 {
 	route.clear();
 	cut = FALSE;
-	const Bool resumeOn = !ra3RouteResumeOld();
+	const Bool resumeOn = TRUE;	// (e5_r29: run by default, GGC_RA3_ROUTE_RESUME_OLD unset / 1: E4's, with its resume as HEAD's)
 	if (m_ra3RouteSaved.size() > 64)
 	{
 		// (the kept searches of units gone: dropped)
@@ -12069,6 +12137,7 @@ void Pathfinder::ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX,
 		if (count >= 500)
 			break;
 	}
+	m_ra3DiagHier += count;	// (diagnosis only)
 	Bool partialRoute = FALSE;
 	if (found < 0)
 	{
@@ -12129,9 +12198,465 @@ void Pathfinder::ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX,
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (e5_r29; IDA round 29 A 29.1.1, E1 + E2: 6AB980 gp27.c 7271-7518 (6AB986-6AB9D9), 6A6770 7521-7616, 6ABD90
+// mx27.c 5777-5893 (6ABDFB-6ABE0D), 6AB380 / 6AB630 / 696CF0 / 6A69E0 ar28.c 3034-3363, 6B4830 gp27.c 11243-11382
+// (6B48C5-6B4A67), 696950 3183-3215, 68AA70 / 6A6180 hp29.c 1027-1059) the hierarchical route search as the original's:
+// - the request (ours: by the unit who asked; a new request drops what it had) keeps its route (+164), its +169 (1 at
+//   first: 69D630), +181 (1; 0 when its start's cell is of type 4: 696CF0, no search) and its record (+196: the lists and
+//   the best node). Its extend (6B4830: extend, the same goal cell) runs the search again (v8 = +183 || !+181 || +169;
+//   +183 is S+108's, whose writer is not exported: 0, STAND-IN) from the record (+148), else takes the request's route
+//   (and the record goes: N+196 is 0);
+// - a search: from its own start (an extend's: the unit where it is; 696CF0: the start's cell of type 4 or the goal's
+//   cell: no search, no route, +169 = 1); a start not in its lists pushed (6AA8E0: g 0, f = h); a count from 0, cap 500
+//   x AI+396; each pop closed (696950); in the goal's block: found (6AE570; STAND-IN: its region test, 68CD90 = the
+//   goal's, needs the regions: ZONE, not done; no bridges); else 6AB980: count >= cap with a best node 17 cells or more
+//   from the start ((dx^2 + dy^2) >= 289): cut (S+220); else the best node (every node expanded, the start too:
+//   (goal - node)^2 < S+216, 1.0e6 at first, strictly), then its four edges with no cap of their own; an edge cell in a
+//   list is passed over (but for the start's expansion) and closed when looked at (not 7 / 8, not in a list: STAND-IN, as
+//   E4: only a closed one passed over, an open one looked at and closed: with E1's rule test16_9's g1 (E3, the original's
+//   route) took another way round, e5_r29 e5f); 6A6770: the
+//   cell across off the cells or in a list (open or closed): 2; else counted; then 7 (the edge cell not in the node's
+//   region), 6 (its region pushed this expansion: the cell across closed), 1 (not connected: closed), else pushed (g =
+//   the parent's + 10 max + 4 min, f = g + the same to the goal; 8 in the goal's block) and its region noted (16 at most);
+// - found: the route (the goal's cell, then the node back: 6A69E0), +169 = 0, the record gone; cut: the route to the
+//   best node, +169 = 1, the record kept, the extend at once (6D9200: cut, ring 1); the lists out: the route to the best
+//   node, +169 = 0, the record kept; no best node: +169 = 0, no route;
+// - the count goes into the frame's budget (69B5E0: req+192).
+// STAND-INs: the regions (one per 4-connected part of a block's standable cells, as E4: 29.1.6 / ZONE); 689130 (across
+// open); the request's state changed as the search runs (the original copies
+// N back only when the NORMAL search gives a path).
+//-------------------------------------------------------------------------------------------------
+void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
+	ObjectID ignore, std::vector<RA3RoutePt> &route, RA3RouteOut &out )
+{
+	route.clear();
+	out.cut = FALSE;
+	out.ranV8 = FALSE;
+	out.r181 = TRUE;
+	if (m_ra3RouteSaved.size() > 64)
+	{
+		for (std::map<ObjectID, RA3RouteSave>::iterator it = m_ra3RouteSaved.begin(); it != m_ra3RouteSaved.end(); )
+		{
+			if (TheGameLogic->findObjectByID( it->first ) == nullptr)
+				m_ra3RouteSaved.erase( it++ );
+			else
+				++it;
+		}
+	}
+	Bool v8 = FALSE;
+	std::map<ObjectID, RA3RouteSave>::iterator sv = m_ra3RouteSaved.find( who );
+	if (sv != m_ra3RouteSaved.end() && !(extend && sv->second.gX == gX && sv->second.gY == gY))
+	{
+		m_ra3RouteSaved.erase( sv );	// (a new request: its own state)
+		sv = m_ra3RouteSaved.end();
+	}
+	if (sv == m_ra3RouteSaved.end())
+	{
+		RA3RouteSave fresh;
+		fresh.gX = gX;
+		fresh.gY = gY;
+		fresh.sX = sX;
+		fresh.sY = sY;
+		fresh.bestIdx = -1;
+		fresh.bestH = 0;
+		fresh.done = FALSE;
+		fresh.r169 = TRUE;	// (69D630)
+		fresh.r181 = TRUE;
+		fresh.hasRecord = FALSE;
+		fresh.bestD2 = 1.0e6f;
+		sv = m_ra3RouteSaved.insert( std::make_pair( who, fresh ) ).first;
+	}
+	else
+	{
+		RA3RouteSave &R0 = sv->second;
+		if (R0.r181 && !R0.r169)
+		{
+			// (6B4830, v8 false) the request's route, no search; N+196 (0) copied back: the record goes
+			route = R0.route;
+			R0.hasRecord = FALSE;
+			R0.nodes.clear();
+			R0.heap.clear();
+			R0.closed.clear();
+			return;
+		}
+		v8 = TRUE;
+	}
+	RA3RouteSave &R = sv->second;
+	const Int W = m_ra3X1 - m_ra3X0 + 1;
+	auto idxOf = [&]( Int X, Int Y ) -> Int { return (Y - m_ra3Y0) * W + (X - m_ra3X0); };
+	auto dist = []( Int ax, Int ay, Int bx, Int by ) -> Int
+	{
+		const Int dx = abs( ax - bx ), dy = abs( ay - by );
+		return 10 * (dx > dy ? dx : dy) + 4 * (dx > dy ? dy : dx);
+	};
+	// 696CF0: the start's cell of type 4 (+181 = 0) or the goal's cell: no search (no callback: no route, +169 = 1, no record)
+	const RA3Cell *startCell = ra3Cell( sX, sY );
+	const Bool type4 = startCell != nullptr && startCell->type == 4;
+	if (type4 || (sX == gX && sY == gY))
+	{
+		R.r181 = !type4;
+		R.r169 = TRUE;
+		R.route.clear();
+		R.hasRecord = FALSE;
+		R.nodes.clear();
+		R.heap.clear();
+		R.closed.clear();
+		out.r181 = R.r181;
+		return;
+	}
+	R.r181 = TRUE;
+	out.ranV8 = v8;	// (6AB630 runs: an extend's old path cut after its cursor's next node, 69DB00)
+	auto open = [&]( Int X, Int Y ) -> Bool { return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces ) == 0; };
+	std::map<Int, std::vector<UnsignedShort> > labels;
+	auto regionAt = [&]( Int X, Int Y ) -> Int
+	{
+		if (!open( X, Y ))
+			return 0;
+		const Int bx = X / 16, by = Y / 16, key = by * 4096 + bx;
+		std::map<Int, std::vector<UnsignedShort> >::iterator it = labels.find( key );
+		if (it == labels.end())
+		{
+			std::vector<UnsignedShort> lab( 256, 0 );
+			UnsignedShort next = 0;
+			std::vector<Int> stack;
+			static const Int NX[4] = { 1, -1, 0, 0 };
+			static const Int NY[4] = { 0, 0, 1, -1 };
+			for (Int j = 0; j < 16; ++j)
+				for (Int i = 0; i < 16; ++i)
+				{
+					if (lab[j * 16 + i] != 0 || !open( bx * 16 + i, by * 16 + j ))
+						continue;
+					lab[j * 16 + i] = ++next;
+					stack.push_back( j * 16 + i );
+					while (!stack.empty())
+					{
+						const Int c = stack.back();
+						stack.pop_back();
+						for (Int q = 0; q < 4; ++q)
+						{
+							const Int ni = (c & 15) + NX[q], nj = (c >> 4) + NY[q];
+							if (ni < 0 || ni > 15 || nj < 0 || nj > 15 || lab[nj * 16 + ni] != 0 || !open( bx * 16 + ni, by * 16 + nj ))
+								continue;
+							lab[nj * 16 + ni] = next;
+							stack.push_back( nj * 16 + ni );
+						}
+					}
+				}
+			it = labels.insert( std::make_pair( key, lab ) ).first;
+		}
+		return key * 256 + (Int)it->second[(Y - by * 16) * 16 + (X - bx * 16)];
+	};
+	typedef RA3RouteNode HNode;
+	typedef RA3RouteHeap HHeap;
+	std::map<Int, HNode> nodes;
+	std::vector<HHeap> heap;
+	std::set<Int> closed;
+	auto heapLess = []( const HHeap &p, const HHeap &q ) { return p.f > q.f; };
+	Int bestIdx = -1;
+	Real bestD2 = 1.0e6f;	// (S+216: 0x49742400)
+	if (v8 && R.hasRecord)
+	{
+		// 6AB380: the record's open list (made a heap again), closed list and best node
+		nodes.swap( R.nodes );
+		heap.swap( R.heap );
+		closed.swap( R.closed );
+		std::make_heap( heap.begin(), heap.end(), heapLess );
+		bestIdx = R.bestIdx;
+		if (bestIdx >= 0)
+		{
+			const Int bX = m_ra3X0 + bestIdx % W, bY = m_ra3Y0 + bestIdx / W;
+			bestD2 = (Real)(gY - bY) * (Real)(gY - bY) + (Real)(gX - bX) * (Real)(gX - bX);
+		}
+	}
+	R.hasRecord = FALSE;
+	R.nodes.clear();
+	R.heap.clear();
+	R.closed.clear();
+	auto inList = [&]( Int k ) -> Bool { return nodes.count( k ) != 0 || closed.count( k ) != 0; };	// (+21 != 0)
+	const Int sIdx = idxOf( sX, sY );
+	const Int gbx = gX / 16, gby = gY / 16;
+	if (!inList( sIdx ))
+	{
+		// 6AA8E0: the start pushed (g 0, no parent), f = h
+		HNode s = { 0, dist( sX, sY, gX, gY ), -1, 2 };
+		nodes[sIdx] = s;
+		HHeap e = { s.f, sIdx };
+		heap.push_back( e );
+		std::push_heap( heap.begin(), heap.end(), heapLess );
+	}
+	else if (nodes.count( sIdx ) != 0)
+		nodes[sIdx].f = dist( sX, sY, gX, gY );	// (6AA8E0's f = h on a node in a list; its heap place not changed)
+	const Int cap = (Int)(500 * 1.0f);	// (68A720: 500 x AI+396 = 1.0)
+	Int count = 0, found = -1;
+	Bool cut = FALSE;
+	while (!heap.empty() && found < 0)
+	{
+		std::pop_heap( heap.begin(), heap.end(), heapLess );
+		const Int cur = heap.back().idx;
+		heap.pop_back();
+		if (closed.count( cur ) != 0)
+			continue;
+		closed.insert( cur );	// (696950)
+		const Int cX = m_ra3X0 + cur % W, cY = m_ra3Y0 + cur / W;
+		if (cX / 16 == gbx && cY / 16 == gby)
+		{
+			found = cur;	// (6AE570)
+			break;
+		}
+		// 6AB980: the cap, then the best node
+		if (count >= cap && bestIdx >= 0)
+		{
+			const Int bX = m_ra3X0 + bestIdx % W, bY = m_ra3Y0 + bestIdx / W;
+			if ((sY - bY) * (sY - bY) + (sX - bX) * (sX - bX) >= 289)
+			{
+				cut = TRUE;
+				break;
+			}
+		}
+		{
+			const Real d2 = (Real)(gY - cY) * (Real)(gY - cY) + (Real)(gX - cX) * (Real)(gX - cX);
+			if (bestD2 > d2)
+			{
+				bestIdx = cur;
+				bestD2 = d2;
+			}
+		}
+		const HNode nd = nodes[cur];
+		const Int bx = cX / 16, by = cY / 16;
+		const Int curRegion = regionAt( cX, cY );
+		Int regions[16];
+		Int nRegions = 0;
+		const Bool isStart = cur == sIdx;
+		for (Int i = 0; i < 4; ++i)
+		{
+			Int ex, ey, ddx, ddy;
+			switch (i)
+			{
+			case 0: ex = 16 * bx; ey = 16 * by + 7; ddx = -1; ddy = 0; break;
+			case 1: ex = 16 * bx + 15; ey = 16 * by + 7; ddx = 1; ddy = 0; break;
+			case 2: ex = 16 * bx + 7; ey = 16 * by; ddx = 0; ddy = -1; break;
+			default: ex = 16 * bx + 7; ey = 16 * by + 15; ddx = 0; ddy = 1; break;
+			}
+			const Int len = i < 2 ? 16 : 14;
+			for (Int k = 1; k <= len; ++k)
+			{
+				Int off = k >> 1;
+				if ((k & 1) != 0)
+					off = -off;
+				const Int x = i < 2 ? ex : ex + off, y = i < 2 ? ey + off : ey;
+				if (!ra3In( x, y ))
+					continue;
+				const Int eIdx = idxOf( x, y );
+				if (eIdx == cur && !isStart)
+					continue;
+				if (closed.count( eIdx ) != 0 && !isStart)
+					continue;	// (STAND-IN, E4's: only a closed one; see above)
+				Int r;
+				const Int ax = x + ddx, ay = y + ddy;
+				const Int aIdx = ra3In( ax, ay ) ? idxOf( ax, ay ) : -1;
+				if (aIdx < 0)
+					r = 2;	// (693DE0: no node)
+				else if (inList( aIdx ))
+					r = 2;
+				else
+				{
+					++count;
+					const Int region = regionAt( ax, ay );
+					Bool seen = FALSE;
+					for (Int q = 0; q < nRegions; ++q)
+						if (regions[q] == region)
+							seen = TRUE;
+					if (curRegion != 0 ? regionAt( x, y ) != curRegion : !open( x, y ))
+						r = 7;
+					else if (seen)
+					{
+						closed.insert( aIdx );	// (68AA70)
+						r = 6;
+					}
+					else if (region == 0)
+					{
+						closed.insert( aIdx );	// (689130 no: 68AA70)
+						r = 1;
+					}
+					else
+					{
+						if (nRegions < 16)
+							regions[nRegions++] = region;
+						const Int g = nd.g + dist( ax, ay, cX, cY );
+						HNode a = { g, g + dist( ax, ay, gX, gY ), cur, 2 };
+						nodes[aIdx] = a;
+						HHeap h = { a.f, aIdx };
+						heap.push_back( h );
+						std::push_heap( heap.begin(), heap.end(), heapLess );
+						r = (ax / 16 == gbx && ay / 16 == gby) ? 8 : 0;
+					}
+				}
+				if (r != 7 && r != 8)
+					closed.insert( eIdx );	// (the edge cell's +21; STAND-IN, E4's: an open one too)
+			}
+		}
+	}
+	m_ra3FrameCount += count * RA3_BLOCK_COUNT;	// (69B5E0: req+192 += S+100; the frame's budget)
+	m_ra3DiagHier += count;	// (diagnosis only)
+	{
+		const Object *lo = TheGameLogic->findObjectByID( who );
+		if (lo != nullptr && RA3Push::logs( lo ))
+			fprintf( stderr, "[g20] f%u %u: route search (%s) from %d %d: %s, count %d, heap %d, best %d %d\n", TheGameLogic->getFrame(),
+				(unsigned)who, v8 ? "the extend's, again" : "new", sX, sY, found >= 0 ? "found" : (cut ? "cut" : "out"), count,
+				(int)heap.size(), bestIdx >= 0 ? m_ra3X0 + bestIdx % W : -1, bestIdx >= 0 ? m_ra3Y0 + bestIdx / W : -1 );
+	}
+	Int end = found;
+	if (found >= 0)
+		R.r169 = FALSE;	// (6A69E0: +168 = +169 = 0, the record gone)
+	else
+	{
+		R.r169 = cut;	// (6ABD90: +169 = S+220)
+		if (bestIdx < 0)
+		{
+			R.route.clear();
+			return;
+		}
+		end = bestIdx;
+		R.hasRecord = TRUE;
+		R.bestIdx = bestIdx;
+		R.bestD2 = bestD2;
+		R.nodes.swap( nodes );
+		R.heap.swap( heap );
+		R.closed.swap( closed );
+		out.cut = cut;
+	}
+	// the route (6A5550, mx27.c 5896-6002), goal first: the chain's nodes (found: the goal's cell, its parent the found node
+	// unless it is that cell: 6A69E0; else the best node), each back to the root; a node after the first whose block the one
+	// before reaches in a step (the one before stepped one cell toward the node's block on each axis) gets 6A1DB0's points
+	// inside its block (hp29.c 31-280): from that stepped cell (a5) to the node (a6), both in its region: the straight walk
+	// (a step on each axis at once) staying in the region -> the node alone; else a best-first search in the node's block
+	// from the node (8 neighbours, x -1 0 1 by y -1 0 1, x 0 without y 0; each marked once; the region's pushed; the
+	// heap's key -1 - d^2 to a5 above x, y) until a5: the cells from a5's parent back to the node; none: the node alone.
+	// (A cell off the cells or the two in other regions: the node alone.) Its points' heights: 68D0F0's at their centres.
+	std::vector<std::pair<Int, Int> > chain;
+	if (found >= 0 && !(m_ra3X0 + found % W == gX && m_ra3Y0 + found / W == gY))
+		chain.push_back( std::make_pair( gX, gY ) );
+	const std::map<Int, HNode> &chainNodes = found >= 0 ? nodes : R.nodes;
+	for (Int k = end; k >= 0; )
+	{
+		chain.push_back( std::make_pair( m_ra3X0 + k % W, m_ra3Y0 + k / W ) );
+		std::map<Int, HNode>::const_iterator it = chainNodes.find( k );
+		k = it != chainNodes.end() ? it->second.parent : -1;
+	}
+	std::vector<std::pair<Int, Int> > pts;
+	auto inBlock = [&]( Int ax, Int ay, Int nX, Int nY )
+	{
+		if (!ra3In( ax, ay ) || !ra3In( nX, nY ))
+		{
+			pts.push_back( std::make_pair( nX, nY ) );
+			return;
+		}
+		const Int reg = regionAt( ax, ay );
+		if (reg == 0 || regionAt( nX, nY ) != reg)
+		{
+			pts.push_back( std::make_pair( nX, nY ) );
+			return;
+		}
+		Int cx = ax, cy = ay;
+		Bool left = FALSE;
+		while (cx != nX || cy != nY)
+		{
+			cx += cx < nX ? 1 : (cx > nX ? -1 : 0);
+			cy += cy < nY ? 1 : (cy > nY ? -1 : 0);
+			if (regionAt( cx, cy ) != reg)
+			{
+				left = TRUE;
+				break;
+			}
+		}
+		if (!left)
+		{
+			pts.push_back( std::make_pair( nX, nY ) );
+			return;
+		}
+		const Int ox = nX - nX % 16, oy = nY - nY % 16;
+		UnsignedShort seen[16];
+		for (Int q = 0; q < 16; ++q)
+			seen[q] = 0;
+		Int par[256];
+		for (Int q = 0; q < 256; ++q)
+			par[q] = -1;
+		std::vector<Int> bh;
+		bh.push_back( (Int)(((UnsignedInt)(nX - ox) << 8) | (UnsignedInt)(nY - oy)) );
+		seen[nX - ox] |= (UnsignedShort)(1 << (nY - oy));
+		Bool reached = FALSE;
+		while (!bh.empty())
+		{
+			std::pop_heap( bh.begin(), bh.end() );
+			const Int e = bh.back();
+			bh.pop_back();
+			const Int ix = (e >> 8) & 0xFF, iy = e & 0xFF;
+			if (ix + ox == ax && iy + oy == ay)
+			{
+				reached = TRUE;
+				break;
+			}
+			for (Int dx = -1; dx <= 1; ++dx)
+				for (Int dy = -1; dy <= 1; dy += (dx != 0 ? 1 : 2))
+				{
+					const Int jx = ix + dx, jy = iy + dy;
+					if (jx < 0 || jy < 0 || jx > 15 || jy > 15 || !ra3In( jx + ox, jy + oy ) || (seen[jx] & (1 << jy)) != 0)
+						continue;
+					seen[jx] |= (UnsignedShort)(1 << jy);
+					if (regionAt( jx + ox, jy + oy ) != reg)
+						continue;
+					par[jx * 16 + jy] = ix * 16 + iy;
+					const Int ddx = jx + ox - ax, ddy = jy + oy - ay;
+					const Int key = -1 - ddy * ddy - ddx * ddx;
+					bh.push_back( (Int)(((UnsignedInt)key << 16) | ((UnsignedInt)jx << 8) | (UnsignedInt)jy) );
+					std::push_heap( bh.begin(), bh.end() );
+				}
+		}
+		if (!reached)
+		{
+			pts.push_back( std::make_pair( nX, nY ) );
+			return;
+		}
+		for (Int c = (ax - ox) * 16 + (ay - oy); c != (nX - ox) * 16 + (nY - oy) && par[c] >= 0; )
+		{
+			c = par[c];
+			pts.push_back( std::make_pair( ox + c / 16, oy + c % 16 ) );
+		}
+	};
+	for (size_t q = 0; q < chain.size(); ++q)
+	{
+		const Int X = chain[q].first, Y = chain[q].second;
+		if (q == 0)
+		{
+			pts.push_back( chain[q] );
+			continue;
+		}
+		Int sx = chain[q - 1].first, sy = chain[q - 1].second;
+		if (sx / 16 < X / 16) ++sx; else if (sx / 16 > X / 16) --sx;
+		if (sy / 16 < Y / 16) ++sy; else if (sy / 16 > Y / 16) --sy;
+		if (sx / 16 == X / 16 && sy / 16 == Y / 16)
+			inBlock( sx, sy, X, Y );
+		else
+			pts.push_back( chain[q] );
+	}
+	for (size_t q = 0; q < pts.size(); ++q)
+	{
+		RA3RoutePt r;
+		r.x = (Short)pts[q].first;
+		r.y = (Short)pts[q].second;
+		const size_t nx = q + 1 < pts.size() ? q + 1 : q;
+		r.px = (Short)pts[nx].first;
+		r.py = (Short)pts[nx].second;
+		route.push_back( r );
+	}
+	R.route = route;
+}
+
 // 691730: the distance (in cells) from (X, Y) to the route near the progress prog (the segments from (n - (prog >> 6) - 2)
 // to (n - (prog >> 6) + 1), within [0, n - 2]), and prog the nearest one's: (n - k) x 64 + its fraction x 64; n < 2: 0, prog kept
-static Real ra3RouteDist( const std::vector<Pathfinder::RA3RoutePt> &r, Int X, Int Y, UnsignedShort &prog )
+static Real ra3RouteDist( const std::vector<Pathfinder::RA3RoutePt> &r, Int X, Int Y, UnsignedShort &prog,
+	Int *nearX = nullptr, Int *nearY = nullptr )
 {
 	const Int n = (Int)r.size();
 	if (n < 2)
@@ -12164,6 +12689,11 @@ static Real ra3RouteDist( const std::vector<Pathfinder::RA3RoutePt> &r, Int X, I
 		{
 			prog = (UnsignedShort)((((UnsignedShort)n - (UnsignedShort)k) << 6) - (Int)((proj / len) * -64.0f));
 			best = d2;
+			if (nearX != nullptr)
+			{
+				*nearX = (Int)qx;	// (e5_r29: 691730's a4, the near point truncated)
+				*nearY = (Int)qy;
+			}
 		}
 	}
 	return (Real)sqrt( (double)best );
@@ -12193,6 +12723,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	Bool &partial )
 {
 	partial = FALSE;
+	m_ra3G20NoProgress = FALSE;
 	const Int n = ra3FootprintN( obj );
 	const Bool odd = (n & 1) != 0;
 	const Int W = m_ra3X1 - m_ra3X0 + 1, H = m_ra3Y1 - m_ra3Y0 + 1;
@@ -12222,6 +12753,26 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	m_ra3G20Heap.clear();
 	const AIUpdateInterface *ai = obj->getAI();
 	const ObjectID ignore = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
+	{
+		static Bool s_dumped = FALSE;
+		const char *dumpEnv = getenv( "GGC_RA3_G20_CELLDUMP" );
+		Int bx0, by0, bx1, by1;
+		if (!s_dumped && dumpEnv != nullptr && sscanf( dumpEnv, "%d,%d,%d,%d", &bx0, &by0, &bx1, &by1 ) == 4)
+		{
+			s_dumped = TRUE;
+			for (Int y = by1; y >= by0; --y)
+			{
+				fprintf( stderr, "[g20cells] %3d:", y );
+				for (Int x = bx0; x <= bx1; ++x)
+				{
+					const RA3Cell *c = ra3Cell( x, y );
+					const Int g = c != nullptr ? ra3G20Gate( x, y, ignore, surfaces ) : 9;
+					fprintf( stderr, " %c%c", c == nullptr ? '?' : (char)('0' + c->type), g != 0 ? '#' : ((c->flags & RA3_CELL_PINCHED) != 0 ? 'p' : '.') );
+				}
+				fprintf( stderr, "\n" );
+			}
+		}
+	}
 	auto idxOf = [&]( Int X, Int Y ) -> Int { return (Y - m_ra3Y0) * W + (X - m_ra3X0); };
 	auto hOf = [&]( Int X, Int Y ) -> Int
 	{
@@ -12231,10 +12782,23 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	// (e4_r28; r27 A 2.5, E1 693C20 / 691730 / 68C0C0) the corridor: the hierarchical route (ra3G20Route) and 693C20's term:
 	// the node's progress first its parent's, then 691730's; d (cells) above 10: + (d - 10) x 100; d (or d - 10 above 10) up
 	// to 3 and the parent's progress below the node's: - 5. GGC_RA3_CORRIDOR_OLD=1: no route, the base alone (as before)
+	// (e5_r29) the route search: E4's (ra3G20Route) by default; GGC_RA3_ROUTE_RESUME_OLD=0 the original's (ra3G20RouteR29)
 	std::vector<RA3RoutePt> route;
 	Bool routeCut = FALSE;
+	RA3RouteOut routeOut;
+	routeOut.cut = FALSE;
+	routeOut.ranV8 = FALSE;
+	routeOut.r181 = TRUE;
 	if (!ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_CORRIDOR_OLD") ))
-		ra3G20Route( obj->getID(), m_ra3SeedPath != nullptr, sX, sY, gX, gY, surfaces, ignore, route, routeCut );	// (an extend: seeded)
+	{
+		if (ra3RouteResumeOld())
+			ra3G20Route( obj->getID(), m_ra3SeedPath != nullptr, sX, sY, gX, gY, surfaces, ignore, route, routeCut );	// (an extend: seeded)
+		else
+		{
+			ra3G20RouteR29( obj->getID(), m_ra3SeedPath != nullptr, sX, sY, gX, gY, surfaces, ignore, route, routeOut );
+			routeCut = routeOut.cut;
+		}
+	}
 	if (routeCut)
 		m_ra3HierCutFor = obj->getID();	// (e4_r28) the route search cut and kept: the extend at once (6D9200, ra3TakeHierCut)
 	auto hCor = [&]( Int X, Int Y, Bool hasParent, UnsignedShort parentProg, UnsignedShort &prog ) -> Int
@@ -12267,14 +12831,239 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		fprintf( stderr, "\n" );
 	}
 	auto heapLess = []( const RA3G20Heap &p, const RA3G20Heap &q ) { return p.f > q.f; };	// only f (A 2.2)
-	const Int sIdx = idxOf( sX, sY ), gIdx = idxOf( gX, gY );
+	const Int gIdx = idxOf( gX, gY );
+	Int sIdx = idxOf( sX, sY );
+	const Int cap = (Int)(500 * 1.0f);	// AI+396 = 1.0 (r27 A 1 (6), E1: 7B71A0 writes 1.0 as the AI is made, its only writer)
+	const Bool boxOld = ra3BoxCountOld();
+	static const Int DX[8] = { 1, 0, -1, 0, 1, -1, -1, 1 };	// E N W S NE NW SW SE
+	static const Int DY[8] = { 0, 1, 0, -1, 1, 1, -1, -1 };
+	Int count = 0, found = -1, best = -1, bestH = 0x7FFFFFFF;
+	// (e4_r28; E4's, the default: GGC_RA3_G20_BEST_ROUTE_OLD unset / 1) with a route the partial path's best cell is the one furthest along it (its
+	// progress; then the least h); without, the least h; never the start
+	const Bool e4Best = ra3G20BestRouteOld();
+	const Bool bestByRoute = route.size() >= 2;
+	UnsignedShort bestProg = 0;
+	const Bool logs = RA3Push::logs( obj );
+	// (e5_r29; IDA round 29 A 29.1.2, E1 + E2: 6AEA20 gp27.c 3887-4061, 68C1C0 4064-4082, 691730 2984-3084; 69B5E0 6153-6204
+	// for its result) the best cell, looked at for each node popped (the start too) and each seed as it is pushed: S+204
+	// (best), S+200 (by the route: 1 at first), S+208 (its progress, -1 at first), S+212 (the score, 0x7FFFFFFF at first).
+	// No route: the score (int)(g x 0.01 x g x req+60 + dx^2 + dy^2) to the goal's cell (req+60: RA3_BEST_COST_FACTOR),
+	// strictly less, and the cell stood on; S+200 = 0; always expanded. A route (+164, any size): the node's progress p
+	// below S+208: not; the cell's point's height z and the route's at p (68C1C0: none -> z + 1000) more than 20 apart with
+	// the route's above (ground cells): not; 691730 from p over 3 cells off the route: not (p rewritten by it); not stood on:
+	// not; within 20: the best (S+208 = p); else the line query (6A7380) from the cell's point to the route's near cell's:
+	// the best, or (fails) the node not expanded (69B5E0: vt+0x1C 0). STAND-IN: 6AC440 (6A6E40's box) and 690C20 (the
+	// footprint's cells and units: its unit rule is 690680's, now in r29 B 29.2.1, to come with item 3 of after L): a node
+	// an expansion pushed passed our neighbour test (the gate and the box) as it was pushed; the start and the seeds: the gate
+	// (696FC0) and the box with no parent; 6A7380 as ra3G20Line; the layer gates (bridges): our cells are the ground.
+	// Off by default (E4's, above); GGC_RA3_G20_BEST_ROUTE_OLD=0: this
+	Int bestP = -1;
+	Int bestScore = 0x7FFFFFFF;
+	std::map<Int, Bool> standOf;	// (the start's and the seeds')
+	auto standAt = [&]( Int k ) -> Bool
+	{
+		std::map<Int, Bool>::const_iterator it = standOf.find( k );
+		return it == standOf.end() ? TRUE : it->second;
+	};
+	auto standTest = [&]( Int k ) -> Bool
+	{
+		const Int X = m_ra3X0 + k % W, Y = m_ra3Y0 + k / W;
+		if (ra3G20Gate( X, Y, ignore, surfaces ) != 0)
+			return FALSE;
+		RA3G20Ctx ctx;
+		ra3G20Box( obj, n, X, Y, FALSE, X, Y, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, TRUE, !boxOld, ignore, surfaces, ctx );
+		return !ctx.reject;
+	};
+	auto routeZAt = [&]( Int k ) -> Real
+	{
+		return TheTerrainLogic->getGroundHeight( ((Real)route[(size_t)k].x + 0.5f) * 20.0f, ((Real)route[(size_t)k].y + 0.5f) * 20.0f );
+	};
+	const char *bestLogEnv = getenv( "GGC_RA3_G20_BESTLOG" );
+	const Bool bestLog = bestLogEnv != nullptr && (UnsignedInt)atoi( bestLogEnv ) == (UnsignedInt)obj->getID();
+	auto bestCell0 = [&]( Int k, Int &why, Real &dz, Real &dd ) -> Bool
+	{
+		why = 0;
+		dz = 0.0f;
+		dd = 0.0f;
+		RA3G20Node &nd = m_ra3G20Nodes[(size_t)k];
+		const Int X = m_ra3X0 + k % W, Y = m_ra3Y0 + k / W;
+		if (route.empty())
+		{
+			const Int dx = abs( gX - X ), dy = abs( gY - Y );
+			const Int score = (Int)(float)((float)((float)((float)nd.g * 0.01f) * (float)nd.g) * RA3_BEST_COST_FACTOR + (float)(dx * dx + dy * dy));
+			if (score < bestScore && standAt( k ))
+			{
+				bestScore = score;
+				best = k;
+			}
+			return TRUE;
+		}
+		UnsignedShort p = nd.prog;
+		if ((Int)p < bestP)
+		{
+			why = 1;
+			return TRUE;
+		}
+		const Real px = ra3G20PointOf( X, odd ), py = ra3G20PointOf( Y, odd );
+		const Real z = TheTerrainLogic->getGroundHeight( px, py );
+		Real rz = z + 1000.0f;
+		const Int rn = (Int)route.size(), ri = rn - (Int)(p >> 6);
+		if (ri >= 0 && ri <= rn - 2)
+		{
+			const Real za = routeZAt( ri ), zb = routeZAt( ri + 1 );
+			rz = (Real)((float)((float)(p & 63) * 0.015625f) * (float)(za - zb)) + zb;
+		}
+		dz = rz - z;
+		if (fabs( rz - z ) > 20.0f && rz > z)
+		{
+			why = 2;
+			return TRUE;
+		}
+		Int nX = 0, nY = 0;
+		dd = ra3RouteDist( route, X, Y, p, &nX, &nY );
+		if (dd > 3.0f)
+		{
+			why = 3;
+			return TRUE;
+		}
+		if (!standAt( k ))
+		{
+			why = 4;
+			return TRUE;
+		}
+		if (fabs( rz - z ) > 20.0f)
+		{
+			Coord3D a, b;
+			a.set( px, py, z );
+			b.set( ra3G20PointOf( nX, odd ), ra3G20PointOf( nY, odd ), 0.0f );
+			b.z = TheTerrainLogic->getGroundHeight( b.x, b.y );
+			Bool ap = FALSE;
+			if (!ra3G20Line( obj, a, b, FALSE, FALSE, surfaces, &ap ))
+			{
+				why = 5;
+				return FALSE;
+			}
+		}
+		why = 9;
+		best = k;
+		bestP = (Int)p;
+		return TRUE;
+	};
+	auto bestCell = [&]( Int k ) -> Bool
+	{
+		Int why;
+		Real dz, dd;
+		const Bool r = bestCell0( k, why, dz, dd );
+		if (bestLog && !route.empty())
+			fprintf( stderr, "[g20best] f%u %d %d prog %d best %d: %s dz %.1f d %.2f\n", TheGameLogic->getFrame(), m_ra3X0 + k % W,
+				m_ra3Y0 + k / W, (int)m_ra3G20Nodes[(size_t)k].prog, bestP, why == 9 ? "BEST" : (why == 1 ? "behind" : (why == 2 ? "height" :
+				(why == 3 ? "off" : (why == 4 ? "stand" : (why == 5 ? "line, not expanded" : "?"))))), dz, dd );
+		return r;
+	};
+	// (e5_r29; IDA round 29 A 29.1.4, E1: 6A61A0 gp27.c 17021-17229, 696880 16756-16795, 6AA8E0 3831-3866, 68A960 3087-3112,
+	// 687F40 / 687F80 / 68A9C0 2797-2930) an extend (the old path: ra3SetSeed) searches on from it: from the cursor (the node
+	// the unit's piece of it starts at) along the nodes, each point's cell (odd N truncated, even rounded; clamped to the
+	// cells), a point not on the ground no seed; the start (S+88) each point's node in turn; a node met again in a row
+	// passed over; one already in a list ends the seeds (it the start); the last point the start, its parent the seed
+	// before (pushed below: 6AA8E0, its progress 68C0C0's, f = h, g 0); each other seed: its parent the one before, g = 10
+	// (+14 pinched: 68A9C0 on itself) + 687F80's on itself (+98 a cliff's cell, else +10 pinched or the water's edge more
+	// than 3 from the goal; +1000 another's obstacle; the box's terms 0), h with its progress from the parent's (693C20),
+	// f = g + h (0xFFFF at most), + 100 (0xFF9B: 0xFFFF), pushed, not counted; its progress then the running one through
+	// 691730 (the first 68C0C0 at the cursor's cell); the best cell looked at (6AEA20). An extend that ran the route search
+	// (ranV8: 6AB630's 69DB00 cut the old path after the cursor's next node) seeds the cursor and its next node only.
+	// STAND-INs: a node's g before (6969D0 not exported: 0); 68C0C0's height test (as E4's: none); no cursor: no search.
+	// Off by default (from the unit, as before); GGC_RA3_G20_SEED_OLD=0: seeded
+	const Bool seeded = m_ra3SeedPath != nullptr && !ra3G20SeedOld();
+	Int nSeeds = 0;
+	if (seeded)
+	{
+		if (m_ra3SeedNode == nullptr)
+			return nullptr;
+		PathNode *seedEnd = nullptr;
+		if (routeOut.ranV8)
+			seedEnd = m_ra3SeedNode->getNext() != nullptr ? m_ra3SeedNode->getNext() : m_ra3SeedNode;
+		UnsignedShort t = 0;
+		if (!route.empty())
+			t = ra3RouteStartProg( route, ra3G20CellOf( m_ra3SeedNode->getPosition()->x, odd ), ra3G20CellOf( m_ra3SeedNode->getPosition()->y, odd ) );
+		Int prev = -1, start = -1;
+		for (PathNode *q = m_ra3SeedNode; q != nullptr; q = q->getNext())
+		{
+			const Bool lastPt = q->getNext() == nullptr || q == seedEnd;
+			Int X = ra3G20CellOf( q->getPosition()->x, odd ), Y = ra3G20CellOf( q->getPosition()->y, odd );
+			X = X < m_ra3X0 ? m_ra3X0 : (X > m_ra3X1 ? m_ra3X1 : X);
+			Y = Y < m_ra3Y0 ? m_ra3Y0 : (Y > m_ra3Y1 ? m_ra3Y1 : Y);
+			const Int k = q->getLayer() == LAYER_GROUND ? idxOf( X, Y ) : -1;
+			start = k;
+			if (k >= 0 && k != prev)
+			{
+				RA3G20Node &s = m_ra3G20Nodes[(size_t)k];
+				if (s.state != 0)
+					break;	// (in a list: the seeds end, it the start)
+				s.parent = prev;
+				if (lastPt)
+					break;
+				const RA3Cell *mc = ra3Cell( X, Y );
+				const Bool pinched = (mc->flags & RA3_CELL_PINCHED) != 0;
+				Int g = 10 + (pinched ? 14 : 0);
+				if (mc->type == 2 && !pinched)
+					g += 98;
+				else if ((pinched || (mc->flags & RA3_CELL_WATER_EDGE) != 0) && abs( X - gX ) + abs( Y - gY ) > 3)
+					g += 10;
+				if (mc->type == 4 && mc->owner != ignore)
+					g += 1000;
+				const Int h = hCor( X, Y, prev >= 0, prev >= 0 ? m_ra3G20Nodes[(size_t)prev].prog : (UnsignedShort)0, s.prog );
+				UnsignedInt tot = (UnsignedInt)(h + g);
+				if (tot >= 0xFFFF)
+					tot = 0xFFFF;
+				s.g = (UnsignedShort)g;
+				s.f = tot == 0xFF9B ? (UnsignedShort)0xFFFF : (UnsignedShort)(tot + 100);
+				s.state = 2;
+				s.mark = 0;
+				m_ra3G20Touched.push_back( k );
+				RA3G20Heap e = { s.f, k };
+				m_ra3G20Heap.push_back( e );
+				std::push_heap( m_ra3G20Heap.begin(), m_ra3G20Heap.end(), heapLess );
+				++nSeeds;
+				if (!route.empty())
+				{
+					s.prog = t;
+					ra3RouteDist( route, X, Y, s.prog );
+					t = s.prog;
+				}
+				standOf[k] = standTest( k );
+				if (!e4Best)
+					bestCell( k );
+				prev = k;
+			}
+			if (lastPt)
+				break;
+		}
+		if (start < 0)
+			return nullptr;	// (the last point no node: S+88 0, no search)
+		sIdx = start;
+		if (m_ra3G20Nodes[(size_t)sIdx].state != 0)
+		{
+			// (6AA8E0 on a node in a list: f = h; the heap's entry again with it)
+			RA3G20Node &s = m_ra3G20Nodes[(size_t)sIdx];
+			const Int sx = m_ra3X0 + sIdx % W, sy = m_ra3Y0 + sIdx / W;
+			const Int pp = s.parent;
+			const Int h = hCor( sx, sy, pp >= 0, pp >= 0 ? m_ra3G20Nodes[(size_t)pp].prog : s.prog, s.prog );
+			s.f = (UnsignedShort)h;
+			RA3G20Heap e = { s.f, sIdx };
+			m_ra3G20Heap.push_back( e );
+			std::push_heap( m_ra3G20Heap.begin(), m_ra3G20Heap.end(), heapLess );
+		}
+	}
+	if (!seeded || m_ra3G20Nodes[(size_t)sIdx].state == 0)
 	{
 		RA3G20Node &s = m_ra3G20Nodes[(size_t)sIdx];
+		const Int sx = m_ra3X0 + sIdx % W, sy = m_ra3Y0 + sIdx / W;
+		const Int pp = seeded ? s.parent : -1;	// (a seeded start's parent: the seed before)
 		s.g = 0;
-		s.prog = ra3RouteStartProg( route, sX, sY );	// (68C0C0)
-		const Int h = hCor( sX, sY, FALSE, s.prog, s.prog );
+		s.prog = ra3RouteStartProg( route, sx, sy );	// (68C0C0)
+		const Int h = hCor( sx, sy, pp >= 0, pp >= 0 ? m_ra3G20Nodes[(size_t)pp].prog : s.prog, s.prog );
 		s.f = (UnsignedShort)(h > 0xFFFF ? 0xFFFF : h);
-		s.parent = -1;
+		s.parent = pp;
 		s.state = 2;
 		s.mark = 0;
 		m_ra3G20Touched.push_back( sIdx );
@@ -12282,23 +13071,19 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		m_ra3G20Heap.push_back( e );
 		std::push_heap( m_ra3G20Heap.begin(), m_ra3G20Heap.end(), heapLess );
 	}
-	const Int cap = (Int)(500 * 1.0f);	// AI+396 = 1.0 (r27 A 1 (6), E1: 7B71A0 writes 1.0 as the AI is made, its only writer)
-	const Bool boxOld = ra3BoxCountOld();
-	static const Int DX[8] = { 1, 0, -1, 0, 1, -1, -1, 1 };	// E N W S NE NW SW SE
-	static const Int DY[8] = { 0, 1, 0, -1, 1, 1, -1, -1 };
-	Int count = 0, found = -1, best = -1, bestH = 0x7FFFFFFF;
-	// (e4_r28; 6AEA20, as HEAD's capped search on our cells: the furthest along the route) with a route the partial path's
-	// best cell is the one furthest along it (its progress; then the least h); without, the least h. GGC_RA3_G20_BEST_ROUTE_OLD=1:
-	// the least h always (as before)
-	const Bool bestByRoute = route.size() >= 2 && !ra3G20BestRouteOld();
-	UnsignedShort bestProg = 0;
-	const Bool logs = RA3Push::logs( obj );
+	if (!e4Best)
+		standOf[sIdx] = standTest( sIdx );
+	if (seeded && logs)
+		fprintf( stderr, "[g20] f%u %u: seeded with %d cells of the old path%s, the start %d %d\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), nSeeds, routeOut.ranV8 ? " (cut after the cursor's next node)" : "", m_ra3X0 + sIdx % W, m_ra3Y0 + sIdx / W );
 	while (!m_ra3G20Heap.empty())
 	{
 		std::pop_heap( m_ra3G20Heap.begin(), m_ra3G20Heap.end(), heapLess );
 		const Int cur = m_ra3G20Heap.back().idx;
 		m_ra3G20Heap.pop_back();
 		RA3G20Node &nd = m_ra3G20Nodes[(size_t)cur];
+		if (nd.state == 1)
+			continue;	// (e5_r29: an entry left over, its node popped already; none but a seeded start's)
 		nd.state = 1;
 		const Int cX = m_ra3X0 + cur % W, cY = m_ra3Y0 + cur / W;
 		if (popLog)
@@ -12312,13 +13097,18 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 			found = cur;
 			break;
 		}
-		const Int ch = hOf( cX, cY );
-		if (cur != sIdx && (bestByRoute ? (best < 0 || nd.prog > bestProg || (nd.prog == bestProg && ch < bestH)) : ch < bestH))
+		if (e4Best)
 		{
-			bestH = ch;	// (STAND-IN: the least h without a route; 6AEA20's own test with one, r25 C b3, not re-read)
-			bestProg = nd.prog;
-			best = cur;
+			const Int ch = hOf( cX, cY );
+			if (cur != sIdx && (bestByRoute ? (best < 0 || nd.prog > bestProg || (nd.prog == bestProg && ch < bestH)) : ch < bestH))
+			{
+				bestH = ch;	// (STAND-IN: the least h without a route; 6AEA20's own test with one, r25 C b3, not re-read)
+				bestProg = nd.prog;
+				best = cur;
+			}
 		}
+		else if (!bestCell( cur ))
+			continue;	// (6AEA20: 0, the node not expanded)
 		if (count >= cap)
 			break;
 		Bool opened[4] = { FALSE, FALSE, FALSE, FALSE };
@@ -12393,6 +13183,39 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		end = best;
 		partial = TRUE;
 	}
+	// (e5_r29; IDA round 29 A 29.1.3, E1: 6B26E0 gp27.c 4802-4910, 6988B0 11185-11217, 68D0F0 (r21 clear21.c)) the partial path
+	// is complete (req+180 = 0) when the request has an old path and a route and its best cell's point (68D0F0 with 0: (X +
+	// 0.05) x 20, the cell's height) is its old path's last node's, all three alike (no distance rule); and (6988B0) a partial
+	// path with no route is complete unless the start's cell was of type 4 (+181 = 0). With GGC_RA3_G20_COMPLETE_OLD=0 only
+	// (off by default: AIUpdateInterface::computePath's 40, as before)
+	Bool completeBy = FALSE;
+	if (partial && end >= 0 && !ra3G20CompleteOld())
+	{
+		// (the old path's last node: after 69DB00, for an extend that ran the route search, the cursor's next node)
+		PathNode *tailNode = m_ra3SeedPath != nullptr ? m_ra3SeedPath->getLastNode() : nullptr;
+		if (routeOut.ranV8 && m_ra3SeedNode != nullptr)
+			tailNode = m_ra3SeedNode->getNext() != nullptr ? m_ra3SeedNode->getNext() : m_ra3SeedNode;
+		if (m_ra3SeedPath != nullptr && !route.empty() && tailNode != nullptr)
+		{
+			const Coord3D *tail = tailNode->getPosition();
+			const Real bx = ra3G20PointOf( m_ra3X0 + end % W, FALSE ), by = ra3G20PointOf( m_ra3Y0 + end / W, FALSE );
+			const Real bz = TheTerrainLogic->getGroundHeight( bx, by );
+			if (bx == tail->x && by == tail->y && bz == tail->z)
+			{
+				partial = FALSE;
+				completeBy = TRUE;
+				m_ra3G20NoProgress = TRUE;	// (STAND-IN: the net, AIUpdateInterface::computePath)
+			}
+		}
+		if (partial && route.empty() && routeOut.r181)
+		{
+			partial = FALSE;
+			completeBy = TRUE;
+		}
+	}
+	if (logs && completeBy)
+		fprintf( stderr, "[g20] f%u %u: the partial path complete (%s)\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			route.empty() ? "6988B0: no route" : "6B26E0: its best cell is the old path's end" );
 	if (logs)
 		fprintf( stderr, "[g20] f%u %u %s: search %d %d -> %d %d (n %d): %s, count %d\n", TheGameLogic->getFrame(),
 			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), sX, sY, gX, gY, n,
@@ -12430,7 +13253,10 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		return nullptr;
 	Path *path = newInstance(Path);
 	Bool marked = FALSE;
-	for (Int k = end; k >= 0 && k != sIdx; k = m_ra3G20Nodes[(size_t)k].parent)
+	// (e5_r29) a seeded path goes back to its first seed (the cursor's: 69A070 from the root; nothing put before it); the
+	// start the best cell (6AEA20): its cell's point after the unit's
+	const Bool startBest = !e4Best && found < 0 && end == sIdx;
+	for (Int k = end; k >= 0 && (seeded || k != sIdx || startBest); k = m_ra3G20Nodes[(size_t)k].parent)
 	{
 		const Int X = m_ra3X0 + k % W, Y = m_ra3Y0 + k / W;
 		Coord3D p;
@@ -12447,7 +13273,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		path->prependNode( &p, LAYER_GROUND );
 	}
 	PathNode *firstNode = path->getFirstNode();
-	if (firstNode == nullptr || firstNode->getPosition()->x != from->x || firstNode->getPosition()->y != from->y)
+	if (!seeded && (firstNode == nullptr || firstNode->getPosition()->x != from->x || firstNode->getPosition()->y != from->y))
 	{
 		Coord3D head = *from;
 		path->prependNode( &head, LAYER_GROUND );

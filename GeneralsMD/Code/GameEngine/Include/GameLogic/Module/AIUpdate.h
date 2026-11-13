@@ -805,6 +805,10 @@ public:
 	void ra3MaybeExtendPath();
 	/// (push E change 1, round 25 A 25.1.5 (4)) an extend is queued (the pathfind queue runs it after the frame's others)
 	Bool ra3ExtendQueued() const { return m_ra3Extending && m_waitingForPath; }
+	/// OpenCNC (e5_r29; r29 A 29.1.1 (2), ring 1 -> 70D950 -> 6B4830) the extend of a cut route search, run by the pathfinder's
+	/// ring 1 in the frame of the cut: ready while the partial path it was asked for stays (no other request since)
+	Bool ra3RingExtendReady() const;
+	void ra3RunRingExtend( PathfindServicesInterface *pathfinder );
 
 	void setAllowedToChase( Bool allow ) { m_allowedToChase = allow; }
 	Bool isAllowedToChase() const { return m_allowedToChase; }

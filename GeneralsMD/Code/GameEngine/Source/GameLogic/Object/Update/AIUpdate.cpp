@@ -628,10 +628,29 @@ static Real ra3PathLeft(Path *path, const Coord3D &pos, PathNode **segStart)
 	return left;
 }
 
+/// OpenCNC (e5_r29; IDA round 29 A 29.1.1 (2), E1: 6B45F0's ring 1 -> 70D950 -> 6B4830) a cut route search's extend runs in
+/// the pathfinder's ring 1 in the frame of the cut (Pathfinder::ra3Ring1Run), as a queued extend would (doPathfind), a
+/// complete path's too (6D9200 pushes on the cut whatever the NORMAL search gave; 70D950 / 6B4830 extend any path)
+Bool AIUpdateInterface::ra3RingExtendReady() const
+{
+	return m_path != nullptr && m_ra3ExtendNow && !m_waitingForPath && Pathfinder::ra3PathCapOn();
+}
+void AIUpdateInterface::ra3RunRingExtend( PathfindServicesInterface *pathfinder )
+{
+	m_ra3ExtendNow = FALSE;
+	m_requestedDestination = m_ra3ExtendGoal;
+	m_waitingForPath = TRUE;
+	m_ra3Extending = TRUE;
+	doPathfind(pathfinder);
+}
+
 void AIUpdateInterface::ra3MaybeExtendPath()
 {
 	if (m_path == nullptr || !m_isMoving || m_waitingForPath || m_locomotorGoalType != POSITION_ON_PATH
 		|| !Pathfinder::ra3PathCapOn())
+		return;
+	// (e5_r29) in ring 1 (its extend this frame or the next): not asked again (692830: once in the ring)
+	if (TheAI->pathfinder()->ra3InRing1(getObject()->getID()))
 		return;
 	const Bool extendOld = (GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD")[0] == '1')
 		|| (GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD")[0] == '1');
@@ -2305,6 +2324,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 {
 	// OpenCNC (e4_r28, r28 B 8.8: 786940 reads AI+336) the path in hand as the request is made (ours drops it just below)
 	const Bool ra3HadPath = m_path != nullptr;
+	TheAI->pathfinder()->ra3TakeG20NoProgress();	// (e5_r29: this request's own, below)
 
 	// OpenCNC (P0-5 path cap): an extend keeps the partial path until the new one is there (6B4830 swaps it in)
 	if (!m_isBlockedAndStuck && !m_ra3Extending)	{
@@ -2725,11 +2745,20 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// goal asked now; one ending where the unit is (no way on) is taken as complete
 		// (e4_r28, the coordinator's (c); STAND-IN: Pathfinder::ra3G20NoteStuck) a 20-unit search's path: one such turns the
 		// unit's requests toward this goal to the way before E4, asked again at once; any other clears the net
-		const Bool ra3G20Path = ra3E1 && ra3FromSearch && !Pathfinder::ra3G20FallbackOld()
+		// (e5_r29) the 20-unit search's path (not the net's, not a bridge's)
+		const Bool ra3G20Searched = ra3E1 && ra3FromSearch
 			&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces())
 			&& !TheAI->pathfinder()->ra3G20FallbackOn(getObject(), &originalDestination);
+		const Bool ra3G20Path = ra3G20Searched && !Pathfinder::ra3G20FallbackOld();
 		Bool ra3G20Stuck = FALSE;
-		if (ra3Partial && theNewPath->getLastNode() != nullptr)
+		// (e5_r29; IDA round 29 A 29.1.3, E1: 6B26E0 has no distance rule) the 20-unit search's partial path is complete only
+		// as 6B26E0 / 6988B0 say (Pathfinder::ra3Grid20Search) with GGC_RA3_G20_COMPLETE_OLD=0: no 40 here (off by default:
+		// within 40 of the unit too, and the net, as before). STAND-IN (the net kept, e5_r29): complete by 6B26E0 (its best cell the old path's end:
+		// no way on found) sets the net off instead (hiercap: the route through a gap our regions, ZONE's STAND-IN, let by and
+		// the 2 x 2 box does not; the original's way there not known: test19 H1). GGC_RA3_G20_FALLBACK_OLD=1: never
+		if (ra3G20Searched && !Pathfinder::ra3G20CompleteOld() && TheAI->pathfinder()->ra3TakeG20NoProgress())
+			ra3G20Stuck = TRUE;
+		if (ra3Partial && theNewPath->getLastNode() != nullptr && (!ra3G20Searched || Pathfinder::ra3G20CompleteOld()))
 		{
 			const Coord3D *end = theNewPath->getLastNode()->getPosition();
 			const Coord3D *at = getObject()->getPosition();
@@ -2753,6 +2782,16 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		m_ra3PathPartial = ra3Partial;
 		m_ra3PathFromSearch = ra3Partial && ra3FromSearch;	// (push E change 1: its extend is seeded)
 		m_ra3ExtendNow = ra3Partial && ra3HierCut;	// (round 25 C b4)
+		// (e5_r29; r29 A 29.1.1 (1), E1: 6ABD90 -> 6D9200) the 20-unit route search cut: its extend in ring 1, this frame while
+		// the frame's count is under its budget, the path partial or not (6D9200 is the cut's; 6B4830 extends any path: seeded,
+		// toward this goal). With GGC_RA3_ROUTE_RESUME_OLD=0 only (off by default: a partial path's, through the queue, as before)
+		if (ra3HierCut && ra3FromSearch && ra3G20Searched && Pathfinder::ra3Ring1On())
+		{
+			m_ra3ExtendNow = TRUE;
+			m_ra3PathFromSearch = TRUE;
+			m_ra3ExtendGoal = originalDestination;
+			TheAI->pathfinder()->ra3PushRing1(getObject()->getID());
+		}
 		if (ra3Partial)
 		{
 			m_ra3ExtendGoal = originalDestination;

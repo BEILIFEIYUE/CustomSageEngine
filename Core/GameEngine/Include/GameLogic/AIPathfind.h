@@ -293,6 +293,17 @@ public:
 	/// not; TRUE when it turns the net on. Not saved. GGC_RA3_G20_FALLBACK_OLD=1: never
 	struct RA3G20Fallback { Real gx, gy; Bool on; };
 	Bool ra3G20FallbackOn( const Object *obj, const Coord3D *goal ) const;
+	/// OpenCNC (e5_r29; r29 A 29.1.1) a cut 20-unit route search's extend goes to ring 1 (ra3PushRing1) and runs in the same
+	/// frame: with GGC_RA3_ROUTE_RESUME_OLD=0 only (off by default: E4's, no ring 1, asked for at once through the queue)
+	static Bool ra3Ring1On();
+	void ra3PushRing1( ObjectID id );
+	Bool ra3InRing1( ObjectID id ) const;
+	/// OpenCNC (e5_r29; r29 A 29.1.3, 6B26E0 / 6988B0) GGC_RA3_G20_COMPLETE_OLD (OFF BY DEFAULT: unset or anything but 0 the way
+	/// before, a 20-unit partial path complete when it ends within 40 of the unit, P0-5's rule, with E4's safety net; =0
+	/// 6B26E0 / 6988B0's rule: see AIPathfind.cpp, ra3DefaultOldEnv)
+	static Bool ra3G20CompleteOld();
+	/// (e5_r29, STAND-IN: the net) the last 20-unit search's partial path was made complete by 6B26E0 (no way on); read once
+	Bool ra3TakeG20NoProgress() { const Bool b = m_ra3G20NoProgress; m_ra3G20NoProgress = FALSE; return b; }
 	Bool ra3G20NoteStuck( const Object *obj, const Coord3D *goal, Bool stuck );
 	static Bool ra3G20FallbackOld();
 	/// OpenCNC (e4_bridge, STAND-IN) the running request of unit id needs a bridge's layer (the 20-unit cells have none): it takes
@@ -307,7 +318,11 @@ public:
 	/// search's node, its heap entry, and a cut search kept for the unit that asked (its goal cell, start, best node); not saved
 	struct RA3RouteNode { Int g, f, parent; UnsignedByte state; };
 	struct RA3RouteHeap { Int f, idx; };
-	struct RA3RouteSave { Int gX, gY, sX, sY, bestIdx, bestH; Bool done; std::vector<RA3RoutePt> route; std::map<Int, RA3RouteNode> nodes; std::vector<RA3RouteHeap> heap; std::set<Int> closed; };
+	struct RA3RouteSave { Int gX, gY, sX, sY, bestIdx, bestH; Bool done; std::vector<RA3RoutePt> route; std::map<Int, RA3RouteNode> nodes; std::vector<RA3RouteHeap> heap; std::set<Int> closed;
+		Bool r169, r181, hasRecord; Real bestD2; };	///< (e5_r29: ra3G20RouteR29) the request's +169 / +181, its record +196 (the lists, best, bestD2)
+	/// OpenCNC (e5_r29) what ra3G20RouteR29 tells the NORMAL search: cut (6ABD90's ring 1 push), ranV8 (an extend that ran the
+	/// hierarchical search: 6AB630's 69DB00 cuts the old path after the cursor's next node), r181 (the request's +181)
+	struct RA3RouteOut { Bool cut, ranV8, r181; };
 	/// OpenCNC (IDA round 28 A 6.4, e4_r28) 69D240: obj may stand at p (the N x N box of Red Alert 3's cells round p's cell;
 	/// ignoreAvoid: the units of its avoid records left out). RA3PushGame.cpp: 76F200's point and the pause's early end
 	Bool ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid );
@@ -610,6 +625,13 @@ private:
 	Path *ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surfaces, const Coord3D *from, const Coord3D *to, Bool &partial );
 	void ra3G20Route( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
 		ObjectID ignore, std::vector<RA3RoutePt> &route, Bool &cut );
+	void ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int gX, Int gY, LocomotorSurfaceTypeMask surfaces,
+		ObjectID ignore, std::vector<RA3RoutePt> &route, RA3RouteOut &out );
+	// (e5_r29; r29 A 29.1.1 (2), 6D9200 -> 692830 -> 6B45F0) ring 1: the units whose cut route search is extended at once,
+	// after the frame's requests, while the frame's count is under its budget (ra3Ring1Run); not saved
+	std::vector<ObjectID> m_ra3Ring1;
+	void ra3Ring1Run();
+	Bool m_ra3G20NoProgress;	///< (e5_r29) ra3TakeG20NoProgress
 	Int ra3G20Window( const Object *obj, const std::vector<PathNode *> &v, Int anchor, Int W, Bool anySuccess, Path *path,
 		LocomotorSurfaceTypeMask surfaces, std::vector<Int> &opt );
 	// (A 4.2) ring 2: the units whose 20-unit path it straightens on (path, where it goes on from, done, last position)
@@ -649,6 +671,8 @@ private:
 	std::map<ObjectID, RA3HierResume> m_ra3HierResume;
 	ObjectID m_ra3HierObj;					///< the unit the running hierarchical search is for (findPath / findClosestPath)
 	ObjectID m_ra3HierCutFor;				///< ra3TakeHierCut
+	Int m_ra3DiagHier;						///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's route search count
+	Int m_ra3DiagExtends;					///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's extends run (put aside, ring 1)
 	Bool m_ra3HierCount24;					///< (aiwalls step 3) the running hierarchical search counts as 6A6770 (see the .cpp)
 	Path *m_ra3HierPath;					///< findPath's hierarchical route, kept for internalFindPath's best cell
 	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
