@@ -319,6 +319,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_ra3PathPartial = FALSE;	// OpenCNC (P0-5 path cap)
 	m_ra3ExtendNow = FALSE;	// (round 25 C b4)
 	m_ra3Extending = FALSE;
+	m_ra3ExtendCount = 0;	// (e10_perf)
 	m_ra3PathFromSearch = FALSE;
 	m_ra3ExtendGoal.set(0.0f, 0.0f, 0.0f);
 	m_isInUpdate = FALSE;
@@ -452,6 +453,9 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	// OpenCNC (P0-5 path cap): an extend (ra3MaybeExtendPath) is for computePath below only
 	const Bool ra3Extend = m_ra3Extending;
 	m_ra3Extending = FALSE;
+	// (e10_perf; r29 A 29.1.1 (4), E1: 6B4830 ++req+152) the request's extend count for 6B1820 (Pathfinder::ra3SetExtendCount)
+	m_ra3ExtendCount = ra3Extend ? m_ra3ExtendCount + 1 : 0;
+	TheAI->pathfinder()->ra3SetExtendCount( m_ra3ExtendCount );
 	UnitTrace::PathScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, the path it got
 	if (m_isSafePath) {
 		destroyPath();

@@ -240,6 +240,9 @@ void Pathfinder::reset()
 	m_ra3LineMovingId = INVALID_ID;	// (e4_r28, r28 B 8.8)
 	m_ra3RouteSaved.clear();	// (e4_r28: the cut route searches)
 	m_ra3Ring1.clear();	// (e5_r29: ring 1)
+	m_ra3ExtendCount = 0;	// (e10_perf)
+	m_ra3RouteFrom.zero();
+	m_ra3RouteTo.zero();
 	m_ra3DiagHier = 0;
 	m_ra3DiagExtends = 0;
 	m_ra3G20NoProgress = FALSE;
@@ -12412,6 +12415,11 @@ static Bool ra3G20BestRouteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_R
 static Bool ra3G20SeedOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
 Bool Pathfinder::ra3G20CompleteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_COMPLETE_OLD") ); }
 Bool Pathfinder::ra3Ring1On() { return !ra3RouteResumeOld(); }
+// (e10_perf) the four route switches all new (GGC_RA3_ROUTE_RESUME_OLD, _G20_BEST_ROUTE_OLD, _G20_SEED_OLD, _G20_COMPLETE_OLD =0):
+// where 6AB380's type 4 goal and 6B1820's goal back-off hold (each with its own switch, =1: as before)
+static Bool ra3FourRouteNew() { return !ra3RouteResumeOld() && !ra3G20BestRouteOld() && !ra3G20SeedOld() && !Pathfinder::ra3G20CompleteOld(); }
+static Bool ra3RouteGoal4Old() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_GOAL4_OLD") ); }
+static Bool ra3G20GoalBackOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_GOALBACK_OLD") ); }
 void Pathfinder::ra3PushRing1( ObjectID id )
 {
 	// (692830: not twice; 512 entries at most)
@@ -13467,6 +13475,91 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	}
 	R.r181 = TRUE;
 	out.ranV8 = v8;	// (6AB630 runs: an extend's old path cut after its cursor's next node, 69DB00)
+	// (e10_perf; IDA r28 ar28.c 3127-3170, r29 hp29.c 692C40 / 68DAF0, r25 C; E1) 6AB380: the goal's cell (its layer's) of type 4:
+	// from the goal point toward the start point (this+20; both to cells truncated, CB11F4 0.05) along 68DAF0's Bresenham the
+	// first cell not of type 4 (none off the cells; one of type 2 ends it with none); none: the same toward the goal +160 in x,
+	// -160 in x, +160 in y, -160 in y; found: the goal to that cell (Point_times20), else as it was. Only with the four route
+	// switches new (ra3FourRouteNew); GGC_RA3_ROUTE_GOAL4_OLD=1: never, as before. (The ai6v6 game: units with a building as
+	// their goal object (a house to garrison, an ore node, a refinery) asked for its centre cell and searched the map out)
+	if (ra3FourRouteNew() && !ra3RouteGoal4Old())
+	{
+		auto cellT = [&]( Int X, Int Y ) -> Int
+		{
+			const RA3Cell *q = layersOn ? ra3CellL( gL, X, Y ) : ra3Cell( X, Y );
+			return q != nullptr ? (Int)q->type : -1;
+		};
+		if (cellT( gX, gY ) == 4)
+		{
+			Bool got = FALSE;
+			Int nX = gX, nY = gY;
+			auto walk = [&]( Real ax0, Real ay0, Real bx0, Real by0 )
+			{
+				const Int ax = (Int)(ax0 * 0.05f), ay = (Int)(ay0 * 0.05f), bx = (Int)(bx0 * 0.05f), by = (Int)(by0 * 0.05f);
+				const Int dx = abs( bx - ax ), dy = abs( by - ay );
+				Int n, e, d1, d2, sx1, sy1, sx2 = 1, sy2 = 1;
+				if (dx < dy)
+				{
+					n = dy + 1; d1 = 2 * dx; e = 2 * dx - dy; d2 = 2 * (dx - dy); sx1 = 0; sy1 = 1;
+				}
+				else
+				{
+					n = dx + 1; d1 = 2 * dy; e = 2 * dy - dx; d2 = 2 * (dy - dx); sx1 = 1; sy1 = 0;
+				}
+				if (ax > bx)
+				{
+					sx1 = -sx1;
+					sx2 = -1;
+				}
+				if (ay > by)
+				{
+					sy1 = -sy1;
+					sy2 = -1;
+				}
+				Int x = ax, y = ay;
+				for (Int i = 0; i < n; ++i)
+				{
+					const Int ty = cellT( x, y );
+					if (ty < 0)
+						return;
+					if (ty != 4)
+					{
+						if (ty != 2)
+						{
+							got = TRUE;
+							nX = x;
+							nY = y;
+						}
+						return;
+					}
+					if (e >= 0)
+					{
+						e += d2;
+						x += sx2;
+						y += sy2;
+					}
+					else
+					{
+						e += d1;
+						x += sx1;
+						y += sy1;
+					}
+				}
+			};
+			const Coord3D &gp = m_ra3RouteTo, &sp = m_ra3RouteFrom;
+			walk( gp.x, gp.y, sp.x, sp.y );
+			for (Int k = 0; k < 4 && !got; ++k)
+				walk( gp.x, gp.y, gp.x + (k < 2 ? ((k & 1) ? -160.0f : 160.0f) : 0.0f), gp.y + (k >= 2 ? ((k & 1) ? -160.0f : 160.0f) : 0.0f) );
+			if (got)
+			{
+				const Object *lo = TheGameLogic->findObjectByID( who );
+				if (lo != nullptr && RA3Push::logs( lo ))
+					fprintf( stderr, "[g20] f%u %u: route search: the goal %d %d of type 4 moved to %d %d (6AB380)\n", TheGameLogic->getFrame(),
+						(unsigned)who, gX, gY, nX, nY );
+				gX = nX;
+				gY = nY;
+			}
+		}
+	}
 	auto open = [&]( Int X, Int Y ) -> Bool { return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces, rsurf ) == 0; };
 	std::map<Int, std::vector<UnsignedShort> > labels;
 	auto regionAt = [&]( Int X, Int Y ) -> Int
@@ -13933,10 +14026,11 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	if (W <= 0 || H <= 0)
 		return nullptr;
 	const Int sX = ra3G20CellOf( from->x, odd ), sY = ra3G20CellOf( from->y, odd );
-	const Int gX = odd ? (Int)(to->x * 0.05f) : (Int)((to->x + 10.0f) * 0.05f);
-	const Int gY = odd ? (Int)(to->y * 0.05f) : (Int)((to->y + 10.0f) * 0.05f);
+	Int gX = odd ? (Int)(to->x * 0.05f) : (Int)((to->x + 10.0f) * 0.05f);
+	Int gY = odd ? (Int)(to->y * 0.05f) : (Int)((to->y + 10.0f) * 0.05f);
 	if (!ra3In( sX, sY ) || !ra3In( gX, gY ))
 		return nullptr;
+	Coord3D toG = *to;	// (e10_perf: 6B1820 may back it off, below)
 	// OpenCNC (e6_r30; IDA round 30 A B6 1-2, _p1 30.1.3 (4)-(5)) the bridges' layers (ra3LayersActive; GGC_RA3_G20_LAYERS_OLD=1:
 	// none): a node of layer L at (X, Y) is key (L - 1) x W x H + the ground's index, only where 544720 + 693DE0's cell is of
 	// layer L (the layer's sub-grid cell, not 5); every neighbour on the node's own layer. The start's and the goal's layers by
@@ -14025,12 +14119,74 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 			ra3G20Route( obj->getID(), m_ra3SeedPath != nullptr, sX, sY, gX, gY, surfaces, ignore, route, routeCut, sL, gL );	// (an extend: seeded)
 		else
 		{
+			m_ra3RouteFrom = *from;	// (e10_perf: 6AB380's this+20 / +32)
+			m_ra3RouteTo = *to;
 			ra3G20RouteR29( obj->getID(), m_ra3SeedPath != nullptr, sX, sY, gX, gY, surfaces, ignore, route, routeOut, sL, gL );
 			routeCut = routeOut.cut;
 		}
 	}
 	if (routeCut)
 		m_ra3HierCutFor = obj->getID();	// (e4_r28) the route search cut and kept: the extend at once (6D9200, ra3TakeHierCut)
+	// (e10_perf; IDA r27 gp27.c 16649-16752, r29 A 29.1.1 (4); E1) 6B1820, the NORMAL search's preparation: the goal point it may
+	// get to from the start (Point_findChain's codes 0 / 3 / 8 / 9; STAND-IN: "in reach" does not ask the zones, only the point's
+	// cell on the cells and through the ground gate: Point_findChain's body (6AF3A0) is not exported (a round 31 question), and
+	// our level-1 zones took the cell (121,114) and the start for unconnected at a diagonal cliff band (powers4 line 56, unit
+	// 985; DEFERRED), so no zones) stays; else back toward the start 20 a step, at most
+	// min(-1 - (int)(d x -0.05), 5 x (req+152 + 1)) steps (d the 2-D distance), the first such point the goal (its height kept);
+	// none: the search runs only when 20 x req+152 <= d, else the preparation fails (no path). Only with the four route
+	// switches new (ra3FourRouteNew); GGC_RA3_G20_GOALBACK_OLD=1: never, as before
+	if (ra3FourRouteNew() && !ra3G20GoalBackOld())
+	{
+		auto reach = [&]( Real px, Real py ) -> Bool
+		{
+			const Int X = odd ? (Int)(px * 0.05f) : (Int)((px + 10.0f) * 0.05f);
+			const Int Y = odd ? (Int)(py * 0.05f) : (Int)((py + 10.0f) * 0.05f);
+			return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces, rsurf ) == 0;
+		};
+		if (!reach( toG.x, toG.y ))
+		{
+			const Real ddx = toG.x - from->x, ddy = toG.y - from->y;
+			const Real d = (Real)sqrt( (double)(ddy * ddy + ddx * ddx) );
+			Int steps = -1 - (Int)(d * -0.050000001f);
+			const Int maxSteps = 5 * (m_ra3ExtendCount + 1);
+			if (steps > maxSteps)
+				steps = maxSteps;
+			Bool moved = FALSE;
+			if (steps > 0)
+			{
+				const Real k = 20.0f / d;
+				const Real stx = ddx * k, sty = ddy * k;
+				Real px = toG.x, py = toG.y;
+				for (Int i = 0; i < steps; ++i)
+				{
+					px -= stx;
+					py -= sty;
+					if (reach( px, py ))
+					{
+						toG.x = px;
+						toG.y = py;
+						moved = TRUE;
+						break;
+					}
+				}
+			}
+			if (moved)
+			{
+				gX = odd ? (Int)(toG.x * 0.05f) : (Int)((toG.x + 10.0f) * 0.05f);
+				gY = odd ? (Int)(toG.y * 0.05f) : (Int)((toG.y + 10.0f) * 0.05f);
+			}
+			else if (!((Real)(UnsignedInt)(20 * m_ra3ExtendCount) <= d))
+			{
+				if (RA3Push::logs( obj ))
+					fprintf( stderr, "[g20] f%u %u: 6B1820: the goal %.1f %.1f out of reach, extend %d: no search\n", TheGameLogic->getFrame(),
+						(unsigned)obj->getID(), to->x, to->y, m_ra3ExtendCount );
+				return nullptr;
+			}
+			if (moved && RA3Push::logs( obj ))
+				fprintf( stderr, "[g20] f%u %u: 6B1820: the goal %.1f %.1f backed off to %.1f %.1f (extend %d)\n", TheGameLogic->getFrame(),
+					(unsigned)obj->getID(), to->x, to->y, toG.x, toG.y, m_ra3ExtendCount );
+		}
+	}
 	auto hCor = [&]( Int X, Int Y, Bool hasParent, UnsignedShort parentProg, UnsignedShort &prog ) -> Int
 	{
 		prog = parentProg;
@@ -14580,7 +14736,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		const Int X = kX( k ), Y = kY( k );
 		Coord3D p;
 		if (k == found)
-			p = *to;
+			p = toG;
 		else
 		{
 			p.x = ra3G20PointOf( X, odd );

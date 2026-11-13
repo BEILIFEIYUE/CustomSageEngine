@@ -229,6 +229,8 @@ public:
 	static Bool ra3ExtendSeedOld();
 	/// (round 25 A 25.1.5 (2), 6A61A0) the next search in the cost mode is seeded with path, from node on (one search)
 	void ra3SetSeed( Path *path, PathNode *node ) { m_ra3SeedPath = path; m_ra3SeedNode = node; }
+	/// (e10_perf; r29 A 29.1.1 (4), 6B1820) the request's extend count (req+152: 6B4830 adds 1 an extend; a new request 0)
+	void ra3SetExtendCount( Int n ) { m_ra3ExtendCount = n; }
 	/// (diagnosis) the last search's count (our units: Red Alert 3's cells x 4 in the cost mode)
 	Int ra3SearchCount() const { return m_ra3FrameCount - m_ra3SearchStart; }
 	static Int ra3FootprintN( const Object *obj );
@@ -736,6 +738,8 @@ private:
 	std::map<ObjectID, RA3HierResume> m_ra3HierResume;
 	ObjectID m_ra3HierObj;					///< the unit the running hierarchical search is for (findPath / findClosestPath)
 	ObjectID m_ra3HierCutFor;				///< ra3TakeHierCut
+	Int m_ra3ExtendCount;					///< (e10_perf) the running request's req+152 (ra3SetExtendCount)
+	Coord3D m_ra3RouteFrom, m_ra3RouteTo;	///< (e10_perf) the request's start and goal points (6AB380's this+20 / +32) for the route search
 	Int m_ra3DiagHier;						///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's route search count
 	Int m_ra3DiagExtends;					///< (e5_r29, GGC_RA3_PFFRAME_LOG only) this frame's extends run (put aside, ring 1)
 	Bool m_ra3HierCount24;					///< (aiwalls step 3) the running hierarchical search counts as 6A6770 (see the .cpp)

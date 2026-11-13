@@ -938,6 +938,7 @@ private:
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
 	Bool				m_ra3PathPartial;				///< OpenCNC (P0-5 path cap): ra3PathPartial
 	Bool				m_ra3Extending;					///< (P0-5 path cap) this request is an extend (doPathfind -> computePath)
+	Int					m_ra3ExtendCount;				///< (e10_perf) req+152: the extends of this request so far (6B4830 adds 1; a new request 0; not saved)
 	Bool				m_ra3PathFromSearch;			///< (push E change 1) the partial path is Red Alert 3's NORMAL search's (its extend is seeded)
 	Bool				m_ra3ExtendNow;					///< (round 25 C b4) a cut hierarchical search: extend at once (not saved)
 	Coord3D				m_ra3ExtendGoal;				///< (P0-5 path cap) the goal the partial path was asked for
