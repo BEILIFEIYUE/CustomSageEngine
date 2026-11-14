@@ -392,6 +392,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					if (logAbility())
 						fprintf(stderr, "[ra3ability] frame %u %s: gets no nearer (%.1f): gives up\n", now,
 							obj->getTemplate()->getName().str(), dist);
+					m_failFrame = now;	// (e19_exp) lastFailedAt
+					m_failPos = m_targetPos;
+					m_failWhy = 1;
 					if (obj->getAI())
 						RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 					finish();
@@ -515,6 +518,12 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			if (logAbility())
 				fprintf(stderr, "[ra3ability] frame %u %s: no room for %s here\n", now, obj->getTemplate()->getName().str(),
 					d->m_replaceWith.front().str());
+			if (m_atPos)
+			{
+				m_failFrame = now;	// (e19_exp) lastFailedAt
+				m_failPos = m_targetPos;
+				m_failWhy = 0;
+			}
 			// (R6.10 (3)) the announcer: not here (its EvaEventArray: the nanocores, the MCVs)
 			if (TheEva)
 				TheEva->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
@@ -840,6 +849,44 @@ void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (e19_exp) canReplaceHere's options (no object in the way but itself; the terrain's restrictions unless the data says not)
+Int RA3SpecialAbilityUpdate::replaceCode(const ThingTemplate *tt, Coord3D &at, Real standAngle) const
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const Object *obj = getObject();
+	UnsignedInt options = BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER;
+	if (!(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_IGNORE_TERRAIN_RESTRICTIONS))
+		options |= BuildAssistant::TERRAIN_RESTRICTIONS;
+	return (Int)TheBuildAssistant->isLocationLegalToBuild(&at, tt, standAngle, options, obj, obj->getControllingPlayer());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::canReplaceAt(const Coord3D &where, Real angle) const
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
+	if (!tt)
+		return FALSE;
+	Coord3D at = where;
+	return replaceCode(tt, at, replaceAngleFor(angle)) == LBC_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+const RA3SpecialAbilityUpdate *RA3SpecialAbilityUpdate::replacingInto(const Object *obj, const ThingTemplate *building)
+{
+	if (!obj || !building)
+		return nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m))
+		{
+			const RA3SpecialAbilityUpdateModuleData *d = a->getRA3SpecialAbilityUpdateModuleData();
+			if (!d->m_replaceWith.empty() && TheThingFactory->findTemplate(d->m_replaceWith.front()) == building)
+				return a;
+		}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -847,9 +894,6 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 	const Object *obj = getObject();
 	if (!tt)
 		return FALSE;
-	UnsignedInt options = BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER;
-	if (!(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_IGNORE_TERRAIN_RESTRICTIONS))
-		options |= BuildAssistant::TERRAIN_RESTRICTIONS;
 	// (itself out of the way: it becomes the building; turned as it will stand, where it will stand). (2026-11-02) Turned
 	// as replaceSelf turns it (replaceAngle: without an angle asked for, a building at its PlacementViewAngle), not as the
 	// unit happens to face: the computer's Sputnik, told where without an angle, was checked turned the way it drove up
@@ -858,7 +902,7 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 	const Real standAngle = facingOld && m_angle == INVALID_ANGLE ? obj->getOrientation() : replaceAngle();
 	Coord3D at = *obj->getPosition();
 	replacePlace(at);
-	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&at, tt, standAngle, options, obj, obj->getControllingPlayer());
+	const LegalBuildCode code = (LegalBuildCode)replaceCode(tt, at, standAngle);
 	if (logAbility() && code != LBC_OK)
 	{
 		fprintf(stderr, "[ra3ability] %s: %s may not stand here (legal build code %d)\n", obj->getTemplate()->getName().str(),
@@ -955,8 +999,13 @@ void RA3SpecialAbilityUpdate::replacePlace(Coord3D &pos) const
 
 Real RA3SpecialAbilityUpdate::replaceAngle() const
 {
-	if (m_angle != INVALID_ANGLE)
-		return m_angle;
+	return replaceAngleFor(m_angle);
+}
+
+Real RA3SpecialAbilityUpdate::replaceAngleFor(Real asked) const
+{
+	if (asked != INVALID_ANGLE)
+		return asked;
 	// (R10.10) a building stands at its PlacementViewAngle (the MCV's construction yard: 315 degrees), whichever way
 	// what it was faced; else as that
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();

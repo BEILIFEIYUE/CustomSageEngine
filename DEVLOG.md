@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 规则 4 · AI 展开单位不再反复去同一个展不开的点：能力自己报失败、AI 封点 60 秒（新开关 GGC_RA3_AI_EXPAND_PLACE_OLD，默认新，STAND-IN）；部分路到达（GGC_RA3_PARTIAL_ARRIVE_OLD，默认旧）
+- **起因**（e18 / e19 诊断，协调方 11-14）：ai6v6 里一辆 Sputnik 被 AI 每个周期派去同一个点（3480 3504）展开，能力每次报"no room for SovietOutpost here"（合法建造码 1），一局 248 次，最后被打掉。
+- **根子**：AI 下令不带角度时，能力是在单位停下的位置检查建筑能不能放（replacePlace 只有给了角度才用下令点）；单位停在离 AI 选的点几格的地方，碰到悬崖。AI 选点时在候选点上检查是过的，所以一直派回同一个点。
+- **修法**（真正修掉循环的是这一条）：能力自己报失败（RA3SpecialAbilityUpdate::lastFailedAt，只记定点展开的"no room … here"和"gets no nearer: gives up"，不存盘）；RA3AIStrategy::updateExpansion 看到新的失败（按帧号去重）就把那个点封 60 秒，RA3AIPlayer::findExpansionPlace 不选封点 40 以内的候选。
+- **保险**：findExpansionPlace 的候选在旧的 placeAllowed 之外还要过能力在候选点上的检查 canReplaceAt（和 canReplaceHere 同一角度 replaceAngleFor、同一取位和选项；选项抽成 replaceCode）。e19d 诊断（诊断开关 GGC_DIAG_EXPAND_PLACE，没有提交）：ai2 / aiemergency / ai6v6 共 19 次选点，canReplaceAt 一次也没有额外挡掉旧检查放行的点（"只过旧检查"的候选全是刚封的点），所以选点和旧代码一样，它只起保险作用。旧检查留着的原因（e19c）：只用 canReplaceAt 时 AI 选到旧检查跳过的更近一格，局面从那里分叉，ai2 / aiemergency 的期望失败。
+- **部分路到达**（第三十一轮 B 31.1.9：7F8FF0 判到达不看路是否完整）：AIStates 和 RA3FsmTable 86 的到达判定在 GGC_RA3_PARTIAL_ARRIVE_OLD=0 时把部分路的路尾也算到达（到达前 ra3DropExtend）；默认旧（不设或 =1），等四个寻路开关转默认时一起转新。
+- **STAND-IN**：AI 的检查是我们自己写的；原版 AI 怎么选点、有没有失败黑名单、不带角度的展开是在下令点还是单位位置检查，都不知道（第三十二轮"原版 AI 排班与重发"一起问）。
+- **验证**（c47，前缀 lr48，对 lr46）：
+  - 期望一条没变。CRC 只在规则 4 的 AI 局变：xr4g2 的 aiwalls、k 的 ai_island_d、桥集 4d / 4f 的 pf_stewart1、pf 的 ai6v6 d / n0；g4、xr4 和其余各集 0 差（c46 只用能力检查时 g4 / xr4 各 9 个，ai2 / aiemergency 期望失败）。规则 3 / 将军 0 差，将军录像和 b7 录像 0 差。
+  - 强检 64 个开关 =1 = lr46h；旧选点同一性：EXPAND_PLACE_OLD=1 下 g4 / xr4 逐帧 = lr46g4 / lr46xr4（各 128 局）；部分路到达新（PARTIAL_ARRIVE_OLD=0）只有 battle5k 的 CRC 变，期望不变。
+  - 同一局计数（ai6v6，旧 366f288c → 新 e02c010e）：no room 254 → 10（Sputnik 248 → 0），gives up 39 → 33，展开下令 370 → 118，封点 6 个（都是 gives up）；延伸 90285 → 89563，path_queued 107810 → 108436，每帧格数最坏 10004 不变。展开成功 9 → 7 是第 4091 帧封点以后局面分叉，选点没有一次落空。
+  - perf 默认档 ×4：22.61 / 24.54 / 21.84 / 19.37 ms，都过（这一轮机器整体慢：规则 3 各局平均 3.35–3.50 ms，c46 是 2.48–2.68）。br_r3（规则 3，只供参考）最坏 41.47 ms。
+
 ### 规则 4 · 我们 RA3 AI 不再给成员白白重下命令（新开关 GGC_RA3_AI_REISSUE_OLD，默认新，STAND-IN）
 - **起因**（e14 / e16 诊断，协调方 11-14）：RA3AIPlayer::orderMember 每个周期（15 帧）给所有"闲着"的成员重下战术命令，而守卫（AI_GUARD）也算闲。ai6v6 一局 27425 条 AI 命令里 19398 条和该单位上一条相同：给守在原地的船每秒重下同一个守卫点（守卫状态每秒被重置），给钻地坦克杀手（红警 3 状态 IMMOBILE_ALLOW_ROTATE）每 15 帧重下攻击移动（每次一个寻路请求，一步不动），Micro 的"卡住再走"和主循环同一帧各下一次。原版 AI 怎么防重发没有依据（第三十二轮题，和 AI 排班一起）。
 - **改法**：RA3AIPlayer::mayOrder 卡在 orderMember 的每个下令点（集结、守卫 / 攻击移动、攻击物体、进入、反应防守、HUNT）。不下的情况：同一帧已给过完全相同的命令（类型、目标物体、点误差 ≤ 1）；守卫中的单位同一个守卫点；上一次同样命令之后位移 < 20 → 退避 4 个周期（60 帧）再下；不能动（IMMOBILE、红警 3 的 IMMOBILE / IMMOBILE_ALLOW_ROTATE）不给移动类命令（移动、攻击移动、守卫某点、进入、HUNT），攻击物体照给。-perfReport 加 `summary aiorders`（各类拦下条数）。只在规则 4 生效。

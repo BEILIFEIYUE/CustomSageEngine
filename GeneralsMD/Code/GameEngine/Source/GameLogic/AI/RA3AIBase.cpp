@@ -58,6 +58,8 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "Common/LogicSwitch.h"	// (e19_exp) GGC_LOGIC_ENV
+#include "Common/OpenCNCRules.h"	// (e19_exp) rules 4
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -964,6 +966,38 @@ Bool RA3AIPlayer::nodeTaken( const Object *node, const Object *exceptEgg ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, e19_exp; the coordinator 11-14) the AI sent an unpacking unit (a Sputnik's outpost, an MCV's yard) to the
+	* same place again every period although its unpack failed there each time (a Sputnik 248 times in an ai6v6 game: "no
+	* room for SovietOutpost here", legal build code 1). The cause: ordered without an angle, the ability checks the building
+	* where the unit stopped (replacePlace takes the ordered place only when an angle was given), and a unit stopping a few
+	* cells off the AI's place met a cliff. What fixes the loop: the ability reports its own failure (lastFailedAt: no room
+	* there, or it got no nearer) and the AI keeps that place off for 60 s. A place must also pass the ability's check at the
+	* place (RA3SpecialAbilityUpdate::canReplaceAt: the same angle, place and options as canReplaceHere) besides the AI's own
+	* test: a safeguard only; in ai2 / aiemergency / ai6v6 (e19d) it never kept off a place the AI's test passed. The AI's
+	* test stays (the coordinator 11-14, e19c): with the ability's check alone the AI took a place the old test passed over (a
+	* step nearer the mine), the game forked and ai2 / aiemergency lost their expansions (bombers, a long way round).
+	* STAND-IN: the AI's test is our own; how the original's AI picks the place, whether it keeps failed places off and where
+	* it checks an unpack ordered without an angle (the ordered place or where the unit stands) are not known (round 32, with
+	* its scheduling and orders again). GGC_RA3_AI_EXPAND_PLACE_OLD=1, or not rules 4: as before */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::expandPlaceNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_EXPAND_PLACE_OLD");
+	const Bool old = v != nullptr && v[0] == '1';
+	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	return !old && rules4;
+}
+
+Bool RA3AIPlayer::expandFailedNear( const Coord3D &c ) const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (const ExpandFailed &f : m_expandFailed)
+		if (now < f.until && distance2(f.pos, c) <= 40.0f * 40.0f)
+			return TRUE;
+	return FALSE;
+}
+
 Bool RA3AIPlayer::findExpansionPlace( const ThingTemplate *building, const Object *egg, const Object *node, Real reach,
                                       Coord3D &pos )
 {
@@ -975,6 +1009,9 @@ Bool RA3AIPlayer::findExpansionPlace( const ThingTemplate *building, const Objec
 	const Real toBase = DETMATH_atan2f(center.y - np.y, center.x - np.x);
 	const Real first = radiusOf(node) + radiusOf(building) + 10.0f;
 	const Real last = radiusOf(node) + radiusOf(building) + std::max(reach, 10.0f);
+	// (rules 4, e19_exp) the unit's ability (its check at the place, its failures); a unit without that ability: as before
+	const RA3SpecialAbilityUpdate *ability = expandPlaceNew() ? RA3SpecialAbilityUpdate::replacingInto(egg, building) : nullptr;
+	const Bool expandNew = ability != nullptr;
 	for (Real d = first; d <= last + 0.5f; d += 30.0f)
 		for (Int i = 0; i < 16; ++i)
 		{
@@ -984,7 +1021,9 @@ Bool RA3AIPlayer::findExpansionPlace( const ThingTemplate *building, const Objec
 			c.x += d * DETMATH_cosf(a);
 			c.y += d * DETMATH_sinf(a);
 			c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
-			if (placeAllowed(building, egg, FALSE, c, 0.0f))
+			// (rules 4: the AI's test, the ability's check at the place (a safeguard) and not a place kept off; see above)
+			if (expandNew ? (placeAllowed(building, egg, FALSE, c, 0.0f) && !expandFailedNear(c) && ability->canReplaceAt(c, INVALID_ANGLE))
+			              : placeAllowed(building, egg, FALSE, c, 0.0f))
 			{
 				pos = c;
 				return TRUE;

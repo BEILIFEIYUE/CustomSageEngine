@@ -805,6 +805,9 @@ public:
 	void ra3MaybeExtendPath();
 	/// (push E change 1, round 25 A 25.1.5 (4)) an extend is queued (the pathfind queue runs it after the frame's others)
 	Bool ra3ExtendQueued() const { return m_ra3Extending && m_waitingForPath; }
+	/// (rules 4, e19_exp) arrived at a partial path's end (7F8FF0 / 7F6940 look not at completeness): its extend asked for
+	/// or due goes (stand-in: what the original's ring 1 does for a unit that has arrived is not known)
+	void ra3DropExtend() { if (m_ra3Extending) { m_ra3Extending = FALSE; m_waitingForPath = FALSE; } m_ra3ExtendNow = FALSE; m_ra3PathPartial = FALSE; }
 	/// OpenCNC (e5_r29; r29 A 29.1.1 (2), ring 1 -> 70D950 -> 6B4830) the extend of a cut route search, run by the pathfinder's
 	/// ring 1 in the frame of the cut: ready while the partial path it was asked for stays (no other request since)
 	Bool ra3RingExtendReady() const;

@@ -83,6 +83,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (e19_exp) lastFailedAt
 
 #include <algorithm>
 #include <cmath>
@@ -1482,6 +1483,27 @@ void RA3AIPlayer::updateExpansion( size_t i )
 			SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(un.power);
 			if (!spm || !spm->isReady())
 				continue;
+			// (rules 4, e19_exp) its ability's last failure at a place (no room there, or it got no nearer: lastFailedAt), not
+			// seen yet: that place is not chosen for 60 s (STAND-IN, see findExpansionPlace)
+			if (expandPlaceNew())
+				if (const RA3SpecialAbilityUpdate *ab = RA3SpecialAbilityUpdate::replacingInto(u, un.building))
+				{
+					Coord3D failedAt;
+					UnsignedInt failedFrame = 0;
+					Int why = 0;
+					UnsignedInt &seen = m_expandFailSeen[u->getID()];
+					if (ab->lastFailedAt(failedAt, failedFrame, &why) && failedFrame > seen)
+					{
+						seen = failedFrame;
+						if (reportFrames())
+							say("%s: %s: an unpack failed at %.0f %.0f (%s): that place kept off 60 s",
+							    TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), u->getTemplate()->getName().str(),
+							    failedAt.x, failedAt.y, why ? "it got no nearer" : "no room");
+						m_expandFailed.erase(std::remove_if(m_expandFailed.begin(), m_expandFailed.end(),
+							[now](const ExpandFailed &f) { return now >= f.until; }), m_expandFailed.end());
+						m_expandFailed.push_back({ failedAt, now + 60 * LOGICFRAMES_PER_SECOND });
+					}
+				}
 			// by the mine (told from where it is: its ability takes it there; a miner off work meanwhile): an outpost within Distance of it (the mine in its build radius); a refinery (ExactExpansion,
 			// a nanocore) as one is put by a mine
 			const Real reach = tac.kind == RA3AI::TK_EXACT_EXPANSION || un.building->isKindOf(KINDOF_CASH_GENERATOR)

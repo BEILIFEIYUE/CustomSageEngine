@@ -2113,9 +2113,16 @@ StateReturnType AIInternalMoveToState::update()
 		else
 			ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;
 	}
-	// OpenCNC (P0-5 path cap, rules 4): not there on a partial path (its extend is asked for)
+	// OpenCNC (P0-5 path cap, rules 4): not there on a partial path (its extend is asked for). (e19_exp; IDA round 31 B 31.1.9,
+	// E1: 8084B0 ends each frame with 7F8FF0, which looks not at completeness: a unit on a partial path stops at its end, and
+	// asks no more extends; the coordinator 11-14) there on a partial path too, its extend dropped (ra3DropExtend); an odd
+	// unit's partial path never turns complete (6B26E0's exact match), so it extended at a standstill every frame (a
+	// nanocore 8447 times). It goes with the four route switches (round 31 B 31.1.9: one package with G20_COMPLETE; under them
+	// 41% of the extends came from units standing at their partial path's end): old by default until they turn (the
+	// coordinator 11-14); GGC_RA3_PARTIAL_ARRIVE_OLD=0: there
+	const Bool partialArriveOld = !(GGC_LOGIC_ENV("GGC_RA3_PARTIAL_ARRIVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_PARTIAL_ARRIVE_OLD")[0] == '0');
 	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist() || ra3There)
-		&& !ai->ra3PathPartial())
+		&& (!ai->ra3PathPartial() || !partialArriveOld))
 	{
 		if (ai->isDoingGroundMovement()) {
 			// sanity check
@@ -2134,6 +2141,8 @@ StateReturnType AIInternalMoveToState::update()
 			}
 		}
 		// we have reached the end of the path
+		if (ai->ra3PathPartial())
+			ai->ra3DropExtend();	// (e19_exp) a partial path's end
 		if (getAdjustsDestination())
 		{
 			ai->setLocomotorGoalNone();

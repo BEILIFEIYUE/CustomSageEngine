@@ -178,6 +178,16 @@ public:
 	/// as 96 is left (7EEA40 -> 773E10(0, 1): callOff's rules; isSpecialAbility && isActive, 23.4.6)
 	static Bool activeFor(Object *obj, UnsignedInt powerID);
 	static void callOffFor(Object *obj, UnsignedInt powerID);
+	/// (rules 4, e19_exp) canReplaceHere's check at a place: what it becomes turned by replaceAngle's rule for the angle asked
+	/// (INVALID_ANGLE: the building's PlacementViewAngle, else its own facing), with canReplaceHere's options; asked by the AI's
+	/// choice of where a unit unpacks, as a safeguard (RA3AIPlayer::findExpansionPlace; canReplaceHere checks where it stops)
+	Bool canReplaceAt( const Coord3D &where, Real angle ) const;
+	/// (rules 4, e19_exp) obj's ability that makes it into building (its first ReplaceWith), or null
+	static const RA3SpecialAbilityUpdate *replacingInto( const Object *obj, const ThingTemplate *building );
+	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
+	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
+	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const
+	{ pos = m_failPos; frame = m_failFrame; if (why) *why = m_failWhy; return m_failFrame != 0; }
 	/// (R5.13) on while held in place (the Sickle in its leap packs up meanwhile)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
@@ -198,6 +208,10 @@ private:
 	void replaceSelf();
 	/// (2026-10-30) the way what it becomes faces (the order's angle; else the building's PlacementViewAngle, or its own)
 	Real replaceAngle() const;
+	/// (e19_exp) replaceAngle's rule for an angle asked (INVALID_ANGLE: none)
+	Real replaceAngleFor( Real asked ) const;
+	/// (e19_exp) the build assistant's code for what it becomes at `at`, turned so (canReplaceHere's options)
+	Int replaceCode( const ThingTemplate *tt, Coord3D &at, Real standAngle ) const;
 	/// (2026-10-30) where a building it becomes stands: the order's place when it came with an angle (a placement), else
 	/// `pos` as it is
 	void replacePlace( Coord3D &pos ) const;
@@ -221,6 +235,9 @@ private:
 	Real m_bestDistance;        ///< (R8.7) at a place: the nearest it has got to it ...
 	UnsignedInt m_bestFrame;    ///< ... when
 	Real m_angle;               ///< (2026-10-30) the order's angle at the place (INVALID_ANGLE: none)
+	UnsignedInt m_failFrame = 0;	///< (e19_exp) lastFailedAt (not saved; STAND-IN with the AI's use of it)
+	Int m_failWhy = 0;				///< 0 no room there, 1 it got no nearer
+	Coord3D m_failPos = { 0.0f, 0.0f, 0.0f };
 	Bool m_madeBusy = FALSE;    ///< (S3-3) it made the unit's AI busy for its stages (not saved: Red Alert 3 has no saves yet)
 	/// (S3-3) the unit waits for it (the original's state 96): its AI busy, not looking for targets (the old way: idle)
 	void waitForIt();

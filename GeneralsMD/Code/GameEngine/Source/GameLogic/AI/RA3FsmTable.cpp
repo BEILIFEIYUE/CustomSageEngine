@@ -1453,8 +1453,11 @@ private:
 		if ( loco == nullptr )
 			return STATE_CONTINUE;
 		// OpenCNC (P0-5 path cap, rules 4): not there on a partial path (its extend is asked for: AIUpdateInterface::
-		// ra3MaybeExtendPath)
-		if ( ai->ra3PathPartial() )
+		// ra3MaybeExtendPath). (e19_exp; IDA round 31 B 31.1.9: the original's arrivals look not at completeness, 7F8FF0 as
+		// 7F6940; the coordinator 11-14) there too, its extend dropped below: with GGC_RA3_PARTIAL_ARRIVE_OLD=0 (old by default
+		// until the four route switches turn, AIInternalMoveToState::update)
+		const Bool partialArriveOld = !( GGC_LOGIC_ENV( "GGC_RA3_PARTIAL_ARRIVE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARTIAL_ARRIVE_OLD" )[0] == '0' );
+		if ( ai->ra3PathPartial() && partialArriveOld )
 			return STATE_CONTINUE;
 		const Real left = leftToGo( ai );
 		// (diagnosis, reads only) GGC_RA3_MOVE86_LOG=<object ID>: 7F6940's numbers each frame
@@ -1482,6 +1485,9 @@ private:
 			if ( dy * dy + dx * dx > 6400.0f )
 				return STATE_CONTINUE;
 		}
+		// (e19_exp) there on a partial path: its extend goes
+		if ( ai->ra3PathPartial() )
+			ai->ra3DropExtend();
 		// (F10 third, r25 B D-4, E1: 6FBFD0) on the native aircraft path: not PARACHUTING, not 93 IS_LEAVING_FACTORY (AI
 		// vt+508 = 7A8B70, always true, overridden by none of the ten AI vtables: round 26 D 26.4.2; the child's +124: not
 		// known, taken as yes) -> the locomotor's goal goes, whatever the way on (AI392)

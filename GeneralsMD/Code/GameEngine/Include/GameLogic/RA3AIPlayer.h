@@ -423,6 +423,15 @@ private:
 	/// (rules 4, e16_ai) the last order orderMember gave a unit (not saved)
 	struct LastOrder { Int cmd; ObjectID obj; Coord3D pos; UnsignedInt frame; Coord3D unitPos; UnsignedInt quietUntil; };
 	std::map<ObjectID, LastOrder> m_lastOrder;
+	/// (rules 4, e19_exp) each unpacking unit's last failure seen (RA3SpecialAbilityUpdate::lastFailedAt), and the places an
+	/// unpack failed at, kept off until when (not saved)
+	std::map<ObjectID, UnsignedInt> m_expandFailSeen;
+	struct ExpandFailed { Coord3D pos; UnsignedInt until; };
+	std::vector<ExpandFailed> m_expandFailed;
+	/// (rules 4, e19_exp) GGC_RA3_AI_EXPAND_PLACE_OLD unset and rules 4
+	static Bool expandPlaceNew();
+	/// (e19_exp) a place an unpack failed at in the last 60 s is that near
+	Bool expandFailedNear( const Coord3D &c ) const;
 	UnsignedInt m_nextDodge;					///< (R8.6) (not saved)
 	// (R8.8) the powers, the emergencies (saved)
 	UnsignedInt m_nextPowers;			///< when the player's powers are looked at next
