@@ -156,46 +156,53 @@ Bool objectsTouch( const Object *a, const Object *b )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (e13_dmgc; IDA round 31 C p2 3, E2: 987FE0 / 987E80 / 987B70) the geometry's bounding sphere as 987FE0 makes it: +20 the
+	largest of the shapes' 987E80, measured from the object's origin (a sphere: |offset| + radius; a box: sqrt((|ox| + major)^2
+	+ (|oy| + minor)^2 + (|oz| + height / 2)^2); a cylinder: |offset| + sqrt((|oxy| + radius)^2 + (|oz| + height / 2)^2), its
+	offset counted twice, as the original), at least 0; +32 the z of the middle of their local box (987B70; a sphere from
+	its centre less to plus its radius, a box or a cylinder from its offset's z up its height), which starts as the
+	origin's (so it holds it). The engine's one shape (no Red Alert 3 shapes) the same way (a cylinder's radius then
+	sqrt(r^2 + (h / 2)^2), not Generals' max(h / 2, r)). The shapes' scale (+36) is not read (a stand-in, as everywhere) */
 void boundingSphere( const Object *obj, Coord3D &centre, Real &radius )
 {
 	const GeometryInfo &g = obj->getGeometryInfo();
-	const Coord3D &at = *obj->getPosition();
 	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
-	centre = at;
-	if ( shapes == nullptr || shapes->empty() )
-	{
-		centre.z += g.getZDeltaToCenterPosition();
-		radius = g.getBoundingSphereRadius();
-		return;
-	}
-	// about the position's upright line, from the lowest of the shapes to the highest
 	Real lo = 0.0f, hi = 0.0f;
-	for ( size_t i = 0; i < shapes->size(); ++i )
-	{
-		const GeometryInfo::RA3Shape &r = (*shapes)[i];
-		const Real zLo = r.type == GEOMETRY_SPHERE ? r.z - r.majorRadius : r.z;
-		const Real zHi = r.type == GEOMETRY_SPHERE ? r.z + r.majorRadius : r.z + r.height;
-		if ( i == 0 || zLo < lo )
-			lo = zLo;
-		if ( i == 0 || zHi > hi )
-			hi = zHi;
-	}
-	const Real mid = 0.5f * ( lo + hi );
-	centre.z = at.z + mid;
 	radius = 0.0f;
-	for ( size_t i = 0; i < shapes->size(); ++i )
+	auto one = [&]( Int type, Real h, Real r, Real m, Real ox, Real oy, Real oz )
 	{
-		const GeometryInfo::RA3Shape &r = (*shapes)[i];
-		const Real across = r.type == GEOMETRY_BOX
-			? (Real)sqrt( ( fabs( r.x ) + r.majorRadius ) * ( fabs( r.x ) + r.majorRadius ) + ( fabs( r.y ) + r.minorRadius ) * ( fabs( r.y ) + r.minorRadius ) )
-			: (Real)sqrt( r.x * r.x + r.y * r.y ) + r.majorRadius;
-		const Real zLo = r.type == GEOMETRY_SPHERE ? r.z - r.majorRadius : r.z;
-		const Real zHi = r.type == GEOMETRY_SPHERE ? r.z + r.majorRadius : r.z + r.height;
-		const Real up = fabs( zHi - mid ) > fabs( zLo - mid ) ? fabs( zHi - mid ) : fabs( zLo - mid );
-		const Real one = (Real)sqrt( across * across + up * up );
-		if ( one > radius )
-			radius = one;
-	}
+		Real rr;
+		if ( type == GEOMETRY_BOX )
+		{
+			const Real a = (Real)fabs( ox ) + r, b = (Real)fabs( oy ) + m, z = (Real)fabs( oz ) + 0.5f * h;
+			rr = (Real)sqrt( a * a + b * b + z * z );
+		}
+		else if ( type == GEOMETRY_SPHERE )
+			rr = (Real)sqrt( ox * ox + oy * oy + oz * oz ) + r;
+		else
+		{
+			const Real a = (Real)sqrt( ox * ox + oy * oy ) + r, z = (Real)fabs( oz ) + 0.5f * h;
+			rr = (Real)sqrt( ox * ox + oy * oy + oz * oz ) + (Real)sqrt( a * a + z * z );
+		}
+		if ( rr > radius )
+			radius = rr;
+		const Real zLo = type == GEOMETRY_SPHERE ? oz - r : oz;
+		const Real zHi = type == GEOMETRY_SPHERE ? oz + r : oz + h;
+		if ( zLo < lo )
+			lo = zLo;
+		if ( zHi > hi )
+			hi = zHi;
+	};
+	if ( shapes == nullptr || shapes->empty() )
+		one( g.getGeomType(), g.getMaxHeightAbovePosition(), g.getMajorRadius(), g.getMinorRadius(), 0.0f, 0.0f, 0.0f );
+	else
+		for ( size_t i = 0; i < shapes->size(); ++i )
+		{
+			const GeometryInfo::RA3Shape &s = (*shapes)[i];
+			one( s.type, s.height, s.majorRadius, s.minorRadius, s.x, s.y, s.z );
+		}
+	centre = *obj->getPosition();
+	centre.z += 0.5f * ( lo + hi );
 }
 
 //-------------------------------------------------------------------------------------------------

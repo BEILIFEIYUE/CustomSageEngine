@@ -27,9 +27,8 @@
 // sphere is so an upright cylinder of its radius and twice its radius high, not a ball. E1 (r27 cp27.c 2852-3065, nu30
 // 1327-1519) and E2 (986790's machine code). Not in PartitionManager.cpp (the coordinator's rule).
 //
-// Stand-ins: the shapes' scale (the record's +36) is not read (as everywhere: our shapes have none); the bounding sphere
-// that 994770 measures (the geometry's +20, its centre at +32 over the position) is not exported: the engine's (Generals'
-// formula) for an object of one shape at its position, else a sphere about all of its shapes.
+// Stand-in: the shapes' scale (the record's +36) is not read (as everywhere: our shapes have none). The bounding sphere
+// that 994770 measures (the geometry's +20, its centre at +32 over the position) is 987FE0's (IDA round 31 C p2 3, E2).
 
 #pragma once
 
@@ -60,7 +59,7 @@ namespace RA3ShapeTest
 	Bool touch( const Placed &a, const Placed &b );
 	/// whether any shape of the one object touches any of the other (9881D0)
 	Bool objectsTouch( const Object *a, const Object *b );
-	/// the object's bounding sphere (stand-in, above)
+	/// the object's bounding sphere (987FE0: +20, its centre +32 over the position)
 	void boundingSphere( const Object *obj, Coord3D &centre, Real &radius );
 	/// 994770 (SPHERE): the bounding sphere within r of p (its centre at most r plus its radius away)
 	Bool sphereTest( const Object *obj, const Coord3D &p, Real r );

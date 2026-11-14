@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 规则 4 · 伤害新档清理：第三十一轮结果 C 的替身去掉、SecondaryDamage 照 7DADD0 / 7DACC0、LineDamage 照 726090（新开关 GGC_RA3_LINEDMG_OLD）
+- **依据**：第三十一轮结果 C（r31_results_C / _p1 31.3.5 SecondaryDamage、LineDamage，_p2 伤害包六条替身；E1 + E2：7DADD0 / 7DACC0 / 742CE0 / 726090 / 994920 / 996D30 / 987FE0 / 987E80 / 987B70 / 743400 / 6F9260）。协调方 11-14 的决定（协调状态.md）。
+- **都只在伤害新档生效**（规则 4，TAPER_OLD / RADIUS_TEST_OLD / LINEDMG_OLD =0）；默认档逐帧不变。
+- **替身去掉**：
+  1. R 的 AREA_OF_EFFECT 取发这一下的物体本身（Weapon+12：弹头 = 弹体，没有属性池 → 裸 Radius；直射 = 开火单位），不再取发射者。
+  2. 包围球照 987FE0：+20 = 各形状 987E80 的最大值（从物体原点量：球 |偏移| + 半径；盒 sqrt((|ox|+长)² + (|oy|+宽)² + (|oz|+高/2)²)；圆柱 |偏移| + sqrt((|oxy|+半径)² + (|oz|+高/2)²)，偏移算两次照原版），+32 = 局部盒（含原点）中心 z；单形状也走（圆柱和将军不同）。`RA3ShapeTest::boundingSphere`。
+  4. RANGE 的全局系数 = UnitAISettings 的 GarrisonedRangeMultiplier（驻军时），红警 3 数据 1.0，不起作用（注释）。
+  5. 导入 DamageMaxHeight / DamageMaxHeightAboveTerrain（缺省 −1）：直接命中、范围、LineDamage 都要求受害者比来源（直射 = 开火单位，弹头 = 弹体）高出不超过它 / 离地不超过它（数据只有 Stingray 的 TeslaNovaImpact 50）。
+  6. 没有目标的点命中（弹头）照 7BE8D0：半径 max(R, 1) 按 TestType 全部挨打，不再"碰到 5 以内最近一个"；直接命中后只有 Radius > 0 才再打一圈（7BE800）。
+  - 保留：3 弧在来源和爆点重合时的 req[11]（= &Weapon+0x6C，写者未知，第三十二轮）；形状缩放 +36 不读。
+- **SecondaryDamage**（冷冻卫星、冷冻直升机）：TAPER_OLD=0 → R' = max(Radius × 来源的 AREA_OF_EFFECT, 1)、6F9FC0 衰减 MinRadius 0、加量向零截断成整数；RADIUS_TEST_OLD=0 → 有目标只打目标、满量（7DACC0，不管 Radius）；无目标以点、R' 按 TestType 选人，排除 KindOf UNATTACKABLE / INERT、固定三项状态 INSIDE_GARRISON / UNATTACKABLE / IN_SHIELD_SPHERE、开火者（无 SELF）；不查弧 / 内圈 / 高度、不放过桥件。导入加 TestType 和这三项状态。替身（DEFERRED）：直接命中 IN_SHIELD_SPHERE 的 7245A0 表例外、778D00 给受害者的 0 伤害通知。
+- **LineDamage**（娜塔莎狙击枪、波能炮、波能塔，红警 3 全是动态长度；新开关 `GGC_RA3_LINEDMG_OLD=0`，不设 / 1 照旧）：三维线段从开火者位置到目标点（有目标 = 它的位置），OverShoot > 0 且两点相距 > 1 时沿线再延长；每个物体取它在线段上的投影点（夹在两端），按 TestType 量 ≤ LineWidth / 2；排除开火者（不看 SELF）、KindOf UNATTACKABLE / INERT；再 79C150（RadiusDamageAffects、过滤器、武器能打什么）、高度两项、MinRadius（对原始目标点）；伤害走 75B330（点 = 原始目标点；数据没 TaperOff → 满量）。不用 OffsetAngle / LeadIn / LeadOut / DamageArc / InvalidTargetStatus；不放过桥件；没有"目标必中"、没有"空中只在被瞄时才算"。固定长度（7262D0）数据不用，照旧。
+- **验证**（c41，前缀 lr42，对 lr41）：
+  - 默认档：全周期、强检 58 个开关 =1（加 GGC_RA3_LINEDMG_OLD）、补查 k / pf / t30br、四开关记录、早结束全 0（CRC 也同）。perf 默认档同一局 53f9f75e：一局最坏 21.01 ms；另一局有一帧 72.60 ms，是录像写盘卡顿（other / commands / recorder 65.3 ms；线程周期 logic_max 78 百万 ≈ 20 ms，那一帧大半在等 I/O）。按协调方决定同一局再量 2 次（e13d，干净重编）：29.00 ms（f12155 也是录像写盘：commands / recorder 22.7 ms）/ 21.15 ms（f9043 寻路 12.4），都过 33，CRC 都是 53f9f75e，计数两局相同（ai_commands 12896、path_queued 110807）。
+  - 伤害新记录（四开关 =0）：g4 / xr4 对清理前各 13 个 CRC 变、判定不变；归因：替身 6（点命中按 TestType 打半径 1 内全部）是主因（11 个单退它就回到清理前），battle5k / pf_survey2 另有包围球（替身 2）。冷冻卫星（powers）新旧冷量 126 / 127，旧的还冻到一个点防无人机，CRC 不变；冷冻直升机直接命中相同；娜塔莎 / 波能新线段打到的人和伤害与旧的相同。sg test16_8 仍 62/0。perf 新的一局 0dfd216c ×4：23.37 / 33.69（f16958 寻路 23.9）/ 24.34 / 22.64 ms，去 AI 最坏 28.36。这 1/4 超线不挡这次清理（协调方 11-14）；"伤害四开关转默认"仍要等 0dfd216c 量 4 次都过 33。
+
 ### 规则 4 · AI 玩家错开节拍（新开关 GGC_RA3_AI_STAGGER_OLD）；-perfReport 加线程周期和计数
 - **现象**（e12_ai 诊断：诊断构建，ai6v6 伤害新 / 旧交替各 3 局，计数逐帧确定）：AI 玩家段的最坏帧来自 12 个 AI 在同一帧做同样的周期性工作：
   - updateStrategy 每 15 帧（1 秒）一起做（帧 ≡ 1 mod 15），7–11 ms，随发出的命令数涨（50 条以上 7–9 ms）；

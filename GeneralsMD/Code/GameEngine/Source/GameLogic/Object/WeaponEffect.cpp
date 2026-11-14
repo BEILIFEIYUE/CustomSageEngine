@@ -588,6 +588,12 @@ static Bool ra3DamageArcNew()
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DAMAGEARC_OLD");
 	return v != nullptr && v[0] == '0';
 }
+/// (e13_dmgc) LineDamage as the original's (726090): GGC_RA3_LINEDMG_OLD=0; unset / 1 as before (the default, with the three)
+static Bool ra3LineDamageNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LINEDMG_OLD");
+	return v != nullptr && v[0] == '0';
+}
 
 /// what the Damage effect hands forEachVictim of the original's ways (rules 4)
 struct RA3DamageWays
@@ -598,16 +604,31 @@ struct RA3DamageWays
 	Real minRadius = 0.0f;
 	Int testType = 4;         ///< PartitionFilterTestType (4: EXTENTS_3D)
 	const WeaponObjectFilter *invalidStatus = nullptr;	///< InvalidTargetStatus ("ALL -STATUS:...")
+	Real maxHeight = -1.0f;              ///< (e13_dmgc) DamageMaxHeight (-1: none)
+	Real maxHeightAboveTerrain = -1.0f;  ///< (e13_dmgc) DamageMaxHeightAboveTerrain (-1: none)
 };
 
+/// (e13_dmgc; IDA round 29 C 29.3.1 7146E0, round 30 C 7BE800, round 31 C 726090, E1) DamageMaxHeight / AboveTerrain: when
+/// not -1, the victim at most that far above the request's source (req[1]: the shooter firing straight, the projectile
+/// for a warhead) / at most that high above the ground
+static Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source, const Object *victim)
+{
+	if (maxHeight != -1.0f && source != nullptr && victim->getPosition()->z - source->getPosition()->z > maxHeight)
+		return FALSE;
+	if (maxAboveTerrain != -1.0f && victim->getHeightAboveTerrain() > maxAboveTerrain)
+		return FALSE;
+	return TRUE;
+}
+
 /// (IDA round 30 C 30.4.1, E1 nu30 1253-1326) 743400: the blast's radius, Radius times the AREA_OF_EFFECT (32) of the
-/// object whose ID the request carries (req[6] +12; STAND-IN: our credit, a projectile's launcher; none found: the bare
-/// Radius, as the original); a weapon with DamageDealtAtSelfPosition (+300) times that object's RANGE (7) as well (6F9260;
-/// its global factor when the object's +132 has 0x20000000 is not mapped)
+/// object whose ID the request carries (req[6] +12 = the Weapon's +12: the source of the shot, IDA round 31 C p2 1, E1 +
+/// E2: a warhead's projectile itself, which has no attribute pool, so the bare Radius; the shooter firing straight; none
+/// found: the bare Radius); a weapon with DamageDealtAtSelfPosition (+300) times that object's RANGE (7) as well (6F9260;
+/// its global factor is UnitAISettings' GarrisonedRangeMultiplier for an object INSIDE_GARRISON, 1.0 in Red Alert 3's
+/// data: no effect, round 31 C p2 2)
 static Real ra3BlastRadius(const WeaponHit &hit, Real radius)
 {
-	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
-	const Object *owner = TheGameLogic->findObjectByID(creditOf(source, hit.sourceID));
+	const Object *owner = TheGameLogic->findObjectByID(hit.sourceID);
 	const RA3AttributeModifierPool *pool = owner ? RA3AttributeModifierPool::of(owner) : nullptr;
 	if (pool == nullptr)
 		return radius;
@@ -701,9 +722,12 @@ static Bool ra3BlastReaches(Int testType, const Object *victim, const Coord3D &a
 	* those with an InvalidTargetStatus, those whose centre is within MinRadius of the point in XY (7146E0); then, as
 	* before, RadiusDamageAffects (weaponAffects: the shooter only with SELF), the filter and the arc. The bridge parts
 	* without RadiusAffectsBridges: in deal (RA3BridgeBuilderBehavior::splashSpares, the same four kinds). Not mapped:
-	* DamageMaxHeight / DamageMaxHeightAboveTerrain (not imported), DamageRadiusMinimumForSplash (Red Alert 3's
-	* UnitAISettings leave it 0: always all). Unsorted, as 9970F0. The distance handed on is forEachVictim's (the taper
-	* of before, GGC_RA3_TAPER_OLD unset / 1); the new taper measures from the point itself (ra3TaperedDamage) */
+	* DamageRadiusMinimumForSplash (Red Alert 3's UnitAISettings leave it 0: always all). Unsorted, as 9970F0. The distance
+	* handed on is forEachVictim's (the taper of before, GGC_RA3_TAPER_OLD unset / 1); the new taper measures from the point
+	* itself (ra3TaperedDamage). (e13_dmgc, IDA round 31 C p2 6 / 7) DamageMaxHeight / AboveTerrain for the target and the
+	* blast (ra3HeightsAllow); after a direct hit the blast only with a Radius (7BE800: data +16 > 0); without a target
+	* (a warhead: its request has no req[7]) a blast however small its Radius, at least 1 (7BE8D0), not the nearest object
+	* touched within 5 */
 template <class F>
 void ra3BlastVictims(const WeaponHit &hit, const WeaponObjectFilter &filter, Real arc, Bool arcInverted, const RA3DamageWays &ways, F f)
 {
@@ -735,13 +759,17 @@ void ra3BlastVictims(const WeaponHit &hit, const WeaponObjectFilter &filter, Rea
 	if (primaryVictim)
 	{
 		const Bool matches = filter.matches(primaryVictim, source);
-		const Bool ok = matches && inTheArc(primaryVictim);
+		const Bool heights = ra3HeightsAllow(ways.maxHeight, ways.maxHeightAboveTerrain, source, primaryVictim);
+		const Bool ok = matches && heights && inTheArc(primaryVictim);
 		if (logVictims)
 			fprintf(stderr, "[ra3effects]   %s %u, the target: %s\n", primaryVictim->getTemplate()->getName().str(),
-			        (unsigned)primaryVictim->getID(), !matches ? "filtered out" : !ok ? "outside the arc" : "reached");
+			        (unsigned)primaryVictim->getID(), !matches ? "filtered out" : !heights ? "too high" : !ok ? "outside the arc" : "reached");
 		if (ok)
 			f(primaryVictim, oldDist(primaryVictim), source, creditID, pos);
 	}
+	// 7BE800: after a direct hit (or a target gone) the blast only with a Radius
+	if (hit.victimID != INVALID_ID && ways.radius <= 0.0f)
+		return;
 	const Real r = ways.radius < 1.0f ? 1.0f : ways.radius;
 	const Real SEARCH_MARGIN = 100.0f;
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(pos, r + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
@@ -763,6 +791,8 @@ void ra3BlastVictims(const WeaponHit &hit, const WeaponObjectFilter &filter, Rea
 			if (dx * dx + dy * dy < ways.minRadius * ways.minRadius)
 				why = "within MinRadius";
 		}
+		if (why == nullptr && !ra3HeightsAllow(ways.maxHeight, ways.maxHeightAboveTerrain, source, victim))
+			why = "too high";
 		if (why == nullptr)
 		{
 			if (!weaponAffects(hit, source, victim, intended))
@@ -784,13 +814,13 @@ void ra3BlastVictims(const WeaponHit &hit, const WeaponObjectFilter &filter, Rea
 	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
 	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
 	* targeted object always), the filter and the arc about the shooter's facing. (rules 4, e11_dmg) `ways`: the Damage
-	* effect's; with GGC_RA3_RADIUS_TEST_OLD=0 and a radius ra3BlastVictims instead, with GGC_RA3_DAMAGEARC_OLD=0 the arc
-	* ra3DamageInArc */
+	* effect's; with GGC_RA3_RADIUS_TEST_OLD=0 ra3BlastVictims instead (e13_dmgc: also without a radius, the direct hit and
+	* the point hit of 7BE800 / 7BE8D0), with GGC_RA3_DAMAGEARC_OLD=0 the arc ra3DamageInArc */
 template <class F>
 void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &filter, Real arc, Bool arcInverted, F f,
 	const RA3DamageWays *ways = nullptr)
 {
-	if (ways != nullptr && ways->radiusNew && radius > 0.0f)
+	if (ways != nullptr && ways->radiusNew)
 	{
 		ra3BlastVictims(hit, filter, arc, arcInverted, *ways, f);
 		return;
@@ -926,6 +956,8 @@ public:
 	Bool m_killShooter = FALSE;     ///< (R5.13, OnlyKillOwnerWhenTriggered) it kills the shooter instead (the Burst drone's bomb)
 	Bool m_radiusAffectsBridges = FALSE;	///< (rules 4, r26 D S-8, RadiusAffectsBridges) its blast hurts a bridge's parts too
 	Int m_testType = 4;                   ///< (rules 4, r29 C 29.3.1) PartitionFilterTestType: how its blast measures whom it reaches (4: EXTENTS_3D)
+	Real m_maxHeight = -1;                ///< (rules 4, e13_dmgc) DamageMaxHeight: not above its source by more (-1: none)
+	Real m_maxHeightAboveTerrain = -1;    ///< (rules 4, e13_dmgc) DamageMaxHeightAboveTerrain (-1: none)
 	WeaponObjectFilter m_invalidStatus;   ///< (rules 4, r29 C 29.3.1) InvalidTargetStatus: whom its blast never reaches ("ALL -STATUS:...")
 	// LineDamage
 	Bool m_line = FALSE;
@@ -975,6 +1007,8 @@ public:
 			{ "KillShooter", INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_killShooter ) },
 			{ "RadiusAffectsBridges", INI::parseBool,                 nullptr,       offsetof( DamageEffect, m_radiusAffectsBridges ) },
 			{ "TestType",    INI::parseInt,                           nullptr,       offsetof( DamageEffect, m_testType ) },
+			{ "MaxHeight",   INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_maxHeight ) },
+			{ "MaxHeightAboveTerrain", INI::parseReal,                nullptr,       offsetof( DamageEffect, m_maxHeightAboveTerrain ) },
 			{ "InvalidStatus", parseFilter,                           nullptr,       offsetof( DamageEffect, m_invalidStatus ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
@@ -984,11 +1018,12 @@ public:
 	virtual const char *getTypeName() const override { return m_line ? "LineDamage" : "Damage"; }
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
-	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID) const
+	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const
 	{
 		// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2, E3): a Red Alert 3 bridge's part is hurt only as the shot's
-		// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; GGC_RA3_BRIDGE_SPLASH_ON=1: as before)
-		if (RA3BridgeBuilderBehavior::splashSpares(victim, hit.victimID, hit.intendedID, m_damageType == DAMAGE_HEALING))
+		// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; GGC_RA3_BRIDGE_SPLASH_ON=1: as before).
+		// (e13_dmgc) not for the original's LineDamage (726090 spares none of them: spareBridges FALSE)
+		if (spareBridges && RA3BridgeBuilderBehavior::splashSpares(victim, hit.victimID, hit.intendedID, m_damageType == DAMAGE_HEALING))
 		{
 			// OpenCNC (rules 4, round 26 D S-8, E1: 483DC0 10264 / 10294-10300; test16-8 A-C, E3; user 11-10: rules 4 only)
 			// a blast whose nugget has RadiusAffectsBridges (+151) hurts a bridge's part too (the four bridge kinds, 75A5D0's
@@ -1058,7 +1093,12 @@ public:
 		}
 		if (m_line)
 		{
-			applyLine(hit);
+			// (e13_dmgc) the original's LineDamage, its dynamic length (all three of Red Alert 3's): GGC_RA3_LINEDMG_OLD=0,
+			// rules 4; the fixed length (7262D0) no data uses: as before
+			if (m_dynamic && ra3DamageRules4() && ra3LineDamageNew())
+				applyLineRA3(hit);
+			else
+				applyLine(hit);
 			return;
 		}
 		// (R11.2 (6)) Red Alert 3: only what the weapon can target (its RequiredAntiMask and ForbiddenAntiMask; the
@@ -1081,6 +1121,8 @@ public:
 			ways.minRadius = m_minRadius;
 			ways.testType = m_testType;
 			ways.invalidStatus = &m_invalidStatus;
+			ways.maxHeight = m_maxHeight;
+			ways.maxHeightAboveTerrain = m_maxHeightAboveTerrain;
 		}
 		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *at)
@@ -1107,6 +1149,102 @@ public:
 			}
 			deal(hit, victim, amount, dist, source, creditID);
 		}, rules4 ? &ways : nullptr);
+	}
+
+	/** (rules 4, e13_dmgc; IDA round 31 C p1 4 / 4.1, E2: 742CE0 / 726090 / 9974A0 / 994920 / 996D30; GGC_RA3_LINEDMG_OLD=0)
+		* the original's LineDamage of a dynamic length: a segment in 3-D from the shooter's position (no shooter: nothing) to
+		* the target point (a target: its position, 6F9EB0), OverShoot further along it when OverShoot > 0 and the two are
+		* more than 1 apart; each object about it measured at its projection on the segment (clamped to its ends; a segment
+		* shorter than 1: its start) by the nugget's PartitionFilterTestType within Width / 2 (ra3BlastReaches); left out:
+		* the shooter (whatever SELF), KindOf UNATTACKABLE and INERT; then 79C150 (RadiusDamageAffects with no target let
+		* through, the filter, what the weapon can target), the heights (ra3HeightsAllow), MinRadius from the original target
+		* point (XY); each one's damage 75B330's, its point the original target point (ra3TaperedDamage: no TaperOff in the
+		* data, so in full). Not used: OffsetAngle, LeadIn / LeadOut, DamageArc, InvalidTargetStatus; bridge parts not spared;
+		* no "the target always", no "what flies only when targeted". Unsorted, as the partition gives them */
+	void applyLineRA3(const WeaponHit &hit) const
+	{
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		if (source == nullptr)
+			return;
+		Object *primaryVictim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		if (primaryVictim == nullptr && (hit.victimID != INVALID_ID || hit.pos == nullptr))
+			return;
+		const Coord3D target = primaryVictim ? *primaryVictim->getPosition() : *hit.pos;
+		const Coord3D start = *source->getPosition();
+		Coord3D end = target;
+		{
+			const Real dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
+			const Real len2 = dx * dx + dy * dy + dz * dz;
+			if (m_overShoot > 0.0f && len2 > 1.0f)
+			{
+				const Real k = m_overShoot / (Real)sqrt(len2);
+				end.x += dx * k;
+				end.y += dy * k;
+				end.z += dz * k;
+			}
+		}
+		const Real dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
+		const Real len2 = dx * dx + dy * dy + dz * dz;
+		const Real w2 = m_width * 0.5f;
+		const ObjectID creditID = creditOf(source, hit.sourceID);
+		const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
+		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
+		const Real blastRadius = ra3BlastRadius(hit, m_radius);
+		static const bool logVictims = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
+		Coord3D mid;
+		mid.x = (start.x + end.x) * 0.5f;
+		mid.y = (start.y + end.y) * 0.5f;
+		mid.z = (start.z + end.z) * 0.5f;
+		const Real SEARCH_MARGIN = 100.0f;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&mid, (Real)sqrt(len2) * 0.5f + w2 + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
+		MemoryPoolObjectHolder hold(iter);
+		if (logVictims)
+			fprintf(stderr, "[ra3effects] %s: line from %.1f %.1f %.1f to %.1f %.1f %.1f, width %.1f (test %d)\n", hit.weapon ? hit.weapon->getName().str() : "?",
+			        start.x, start.y, start.z, end.x, end.y, end.z, m_width, m_testType);
+		for (Object *victim = iter->first(); victim; victim = iter->next())
+		{
+			if (victim == source)
+				continue;
+			const char *why = nullptr;
+			if (victim->isKindOf(KINDOF_UNATTACKABLE) || victim->isKindOf(KINDOF_INERT))
+				why = "UNATTACKABLE / INERT";
+			else
+			{
+				// 994920: its position's projection on the segment
+				const Coord3D *v = victim->getPosition();
+				Coord3D at = start;
+				if (len2 >= 1.0f)
+				{
+					Real u = ((v->x - start.x) * dx + (v->y - start.y) * dy + (v->z - start.z) * dz) / len2;
+					u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+					at.x = start.x + dx * u;
+					at.y = start.y + dy * u;
+					at.z = start.z + dz * u;
+				}
+				if (!ra3BlastReaches(m_testType, victim, at, w2))
+					why = "out of reach";
+				else if (!weaponAffects(hit, source, victim, nullptr))
+					why = "not affected (RadiusDamageAffects)";
+				else if (!m_filter.matches(victim, source))
+					why = "filtered out";
+				else if (byAnti && !WeaponSet::antiMaskTakes(hit.weapon->getAntiMask(), victim, hit.weapon->getForbiddenAntiMask()))
+					why = "not what it can target";
+				else if (!ra3HeightsAllow(m_maxHeight, m_maxHeightAboveTerrain, source, victim))
+					why = "too high";
+				else if (m_minRadius > 0.0f)
+				{
+					const Real mx = v->x - target.x, my = v->y - target.y;
+					if (mx * mx + my * my < m_minRadius * m_minRadius)
+						why = "within MinRadius";
+				}
+			}
+			if (logVictims)
+				fprintf(stderr, "[ra3effects]   %s %u: %s\n", victim->getTemplate()->getName().str(), (unsigned)victim->getID(), why ? why : "reached");
+			if (why != nullptr)
+				continue;
+			const Real amount = ra3TaperedDamage(m_amount, m_taperOff, m_minRadius, blastRadius, victim, &target, FALSE);
+			deal(hit, victim, amount, 0.0f, source, creditID, FALSE);
+		}
 	}
 
 	/// LineDamage: everything within Width / 2 of a line from the shooter towards the target (by its bounding circle,
@@ -2284,6 +2422,8 @@ public:
 	Real m_radius = 0;
 	Real m_taperOff = -1;     ///< at the edge of the radius; < 0 = none
 	WeaponObjectFilter m_filter;
+	Int m_testType = 4;                   ///< (rules 4, e13_dmgc) PartitionFilterTestType (4: EXTENTS_3D)
+	WeaponObjectFilter m_invalidStatus;   ///< (rules 4, e13_dmgc) 7DADD0's fixed statuses ("ALL -STATUS:...")
 
 	static void parseFilter(INI *ini, void *, void *store, const void *)
 	{
@@ -2297,6 +2437,8 @@ public:
 			{ "Radius", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_radius ) },
 			{ "TaperOff", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_taperOff ) },
 			{ "Filter", parseFilter, nullptr, offsetof( SecondaryDamageEffect, m_filter ) },
+			{ "TestType", INI::parseInt, nullptr, offsetof( SecondaryDamageEffect, m_testType ) },
+			{ "InvalidStatus", parseFilter, nullptr, offsetof( SecondaryDamageEffect, m_invalidStatus ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2305,15 +2447,29 @@ public:
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
-		// (rules 4, e11_dmg) the taper as the DamageNugget's (6F9FC0: its other caller 7DADD0 is most likely this nugget's,
-		// E0, IDA round 30 C 30.4.1); R its bare Radius (7DADD0's not read), no MinRadius. GGC_RA3_TAPER_OLD=0 (unset / 1:
-		// as before)
-		const Bool taperNew = ra3DamageRules4() && ra3TaperNew();
+		// (rules 4, e11_dmg / e13_dmgc; IDA round 31 C p1 1-3, E2: 7DADD0 / 7DACC0, SecondaryDamageNugget) GGC_RA3_TAPER_OLD=0:
+		// the taper of 7DADD0: 6F9FC0 with MinRadius 0 and R' = max(Radius x the source's AREA_OF_EFFECT (743400), 1), the
+		// amount added as an integer (toward 0); the target of a direct hit in full (7DACC0). GGC_RA3_RADIUS_TEST_OLD=0: whom
+		// it reaches (ra3SecondaryVictims). STAND-INs: the direct hit's exception for an IN_SHIELD_SPHERE target (7245A0's
+		// table) and the 0-damage DamageInfo 778D00 gives each victim with a source are not mapped (DEFERRED)
+		const Bool rules4 = ra3DamageRules4();
+		const Bool taperNew = rules4 && ra3TaperNew();
+		Real rr = m_radius;
+		if (rules4)
+		{
+			rr = ra3BlastRadius(hit, m_radius);
+			rr = rr > 1.0f ? rr : 1.0f;
+		}
+		if (rules4 && ra3RadiusTestNew())
+		{
+			ra3SecondaryVictims(hit, rr, taperNew);
+			return;
+		}
 		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real dist, Object *, ObjectID, const Coord3D *at)
 		{
 			Real amount = m_amount;
 			if (taperNew)
-				amount = ra3TaperedDamage(m_amount, m_taperOff, 0.0f, m_radius, victim, at, victim->getID() == hit.victimID);
+				amount = (Real)(Int)ra3TaperedDamage(m_amount, m_taperOff, 0.0f, rr, victim, at, victim->getID() == hit.victimID);
 			else if (m_radius > 0.0f && m_taperOff >= 0.0f)
 			{
 				const Real f = dist <= 0.0f ? 0.0f : dist >= m_radius ? 1.0f : dist / m_radius;
@@ -2321,6 +2477,60 @@ public:
 			}
 			RA3SecondaryDamageTracker::add(victim, amount);
 		});
+	}
+
+	/** (rules 4, e13_dmgc; IDA round 31 C p1 2 / 3, E2; GGC_RA3_RADIUS_TEST_OLD=0) whom SecondaryDamageNugget reaches. A target
+		* (7DACC0, the request's req[7]): the target alone, Amount in full whatever the Radius (by 78CDE0: the filter). No
+		* target (7DADD0: a warhead's request has none): a blast at the point, R' (ra3BlastRadius, at least 1), the objects
+		* the nugget's PartitionFilterTestType takes (9970F0), less KindOf UNATTACKABLE and INERT and the statuses
+		* INSIDE_GARRISON, UNATTACKABLE, IN_SHIELD_SPHERE (a fixed mask, not data: the importer writes it); then 78CDE0
+		* (RadiusDamageAffects: the shooter only with SELF; the filter). No arc, MinRadius, heights; bridge parts not left
+		* out (they have no tracker). Each: Amount, tapered by 6F9FC0 (taperNew: R', MinRadius 0, to an integer) or as before
+		* (the old distance), none when Amount is 0. Unsorted */
+	void ra3SecondaryVictims(const WeaponHit &hit, Real rr, Bool taperNew) const
+	{
+		if (m_amount == 0.0f)
+			return;
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		if (hit.victimID != INVALID_ID)
+		{
+			Object *target = TheGameLogic->findObjectByID(hit.victimID);
+			if (target && m_filter.matches(target, source))
+				RA3SecondaryDamageTracker::add(target, m_amount);
+			return;
+		}
+		const Coord3D *pos = hit.pos;
+		if (pos == nullptr)
+			return;
+		const Object *intended = hit.intendedID ? TheGameLogic->findObjectByID(hit.intendedID) : nullptr;
+		const Real SEARCH_MARGIN = 100.0f;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(pos, rr + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *victim = iter->first(); victim; victim = iter->next())
+		{
+			if (victim->isKindOf(KINDOF_UNATTACKABLE) || victim->isKindOf(KINDOF_INERT))
+				continue;
+			if (m_invalidStatus.isSet() && !m_invalidStatus.matches(victim, source))
+				continue;
+			if (!ra3BlastReaches(m_testType, victim, *pos, rr))
+				continue;
+			if (!weaponAffects(hit, source, victim, intended) || !m_filter.matches(victim, source))
+				continue;
+			Real amount = m_amount;
+			if (taperNew)
+				amount = (Real)(Int)ra3TaperedDamage(m_amount, m_taperOff, 0.0f, rr, victim, pos, FALSE);
+			else if (m_radius > 0.0f && m_taperOff >= 0.0f)
+			{
+				// the distance of before (forEachVictim's)
+				Real d2 = ThePartitionManager->getDistanceSquared(victim, pos, FROM_BOUNDINGSPHERE_3D);
+				if (ra3V4AimOn())
+					d2 = ra3ShapeDistSqr(victim, pos, d2);
+				const Real dist = (Real)sqrt(d2);
+				const Real f = dist <= 0.0f ? 0.0f : dist >= m_radius ? 1.0f : dist / m_radius;
+				amount += (m_taperOff - m_amount) * f;
+			}
+			RA3SecondaryDamageTracker::add(victim, amount);
+		}
 	}
 };
 

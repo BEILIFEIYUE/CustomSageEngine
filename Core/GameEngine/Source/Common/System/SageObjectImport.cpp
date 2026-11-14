@@ -1141,6 +1141,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 					e += "    LeadIn = " + num(n.getFloat("LineLengthLeadIn")) + "\n";
 				if (n.getFloat("LineLengthLeadOut") != 0)
 					e += "    LeadOut = " + num(n.getFloat("LineLengthLeadOut")) + "\n";
+				// (rules 4, e13_dmgc; IDA round 31 C p1 4.1) its PartitionFilterTestType (the base nugget's; default 4)
+				if (n.has("PartitionFilterTestType"))
+					e += "    TestType = " + std::to_string(n.getInt("PartitionFilterTestType", 4)) + "\n";
 			}
 			else
 			{
@@ -1170,6 +1173,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 					invalid += " -STATUS:INSIDE_GARRISON -STATUS:UNATTACKABLE -STATUS:UNDER_IRON_CURTAIN";
 				e += "    InvalidStatus = " + invalid + "\n";
 			}
+			// (rules 4, e13_dmgc; IDA round 31 C p2 6, E1: 483DC0 +56 / +60) DamageMaxHeight / DamageMaxHeightAboveTerrain (-1: none)
+			if (n.has("DamageMaxHeight") && n.getFloat("DamageMaxHeight", -1) != -1)
+				e += "    MaxHeight = " + num(n.getFloat("DamageMaxHeight", -1)) + "\n";
+			if (n.has("DamageMaxHeightAboveTerrain") && n.getFloat("DamageMaxHeightAboveTerrain", -1) != -1)
+				e += "    MaxHeightAboveTerrain = " + num(n.getFloat("DamageMaxHeightAboveTerrain", -1)) + "\n";
 			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
 			// (R10.16) the effects the victim's DamageFX has for it (ActiveBody::doDamageFX); Red Alert 3's enumeration's value
@@ -1308,6 +1316,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
 				effects += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
 			}
+			// (rules 4, e13_dmgc; IDA round 31 C p1 1-2, E2) its PartitionFilterTestType (the base nugget's +4; default 4) and
+			// the statuses 7DADD0 leaves out, a fixed mask in its code (not data)
+			if (n.has("PartitionFilterTestType"))
+				effects += "    TestType = " + std::to_string(n.getInt("PartitionFilterTestType", 4)) + "\n";
+			effects += "    InvalidStatus = ALL -STATUS:INSIDE_GARRISON -STATUS:UNATTACKABLE -STATUS:IN_SHIELD_SPHERE\n";
 			effects += filterLine + "  End\n";
 		}
 		else if (n.isType("AttachNugget"))
