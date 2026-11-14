@@ -2936,7 +2936,27 @@ Bool Pathfinder::queueForPath(ObjectID id)
 	Int slot = m_queuePRHead;
 	while (slot != m_queuePRTail) {
 		if (m_queuedPathfindRequests[slot] == id) {
-			return true;
+			PerfStats::count(PerfStats::CNT_QUEUE_DUP);	// (e14_s56) -perfReport (reads only)
+			// OpenCNC (rules 4, e14_s56: S6; IDA round 27 6B0B10, gp27.c E1) an object already queued: its old entry goes and
+			// the new one is queued at the tail (the original's type 5 PATCH request keeps the old one instead: ours has no
+			// PATCH request); GGC_RA3_REPATH_OLD=1: the old place kept, as before
+			if (!ra3RepathNew())
+				return true;
+			Int to = slot;
+			Int from = slot + 1;
+			if (from >= PATHFIND_QUEUE_LEN) {
+				from = 0;
+			}
+			while (from != m_queuePRTail) {
+				m_queuedPathfindRequests[to] = m_queuedPathfindRequests[from];
+				to = from;
+				from++;
+				if (from >= PATHFIND_QUEUE_LEN) {
+					from = 0;
+				}
+			}
+			m_queuePRTail = to;
+			break;
 		}
 		slot++;
 		if (slot >= PATHFIND_QUEUE_LEN) {
@@ -4723,6 +4743,14 @@ PathfindCell *Pathfinder::ra3SeedSearch( PathfindCell *unitCell, PathfindCell *g
 	if (unitCell != goalCell && !(unitCell->hasInfo() && (unitCell->getOpen() || unitCell->getClosed())))
 		unitCell->releaseInfo();
 	return seeds.back();
+}
+
+Bool Pathfinder::ra3RepathNew()
+{
+	if (!OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::ruleSetOf(nullptr) != OpenCNCRules::RULESET_RA3)
+		return false;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REPATH_OLD");
+	return !(old != nullptr && old[0] == '1');
 }
 
 Bool Pathfinder::ra3PathCapOn()

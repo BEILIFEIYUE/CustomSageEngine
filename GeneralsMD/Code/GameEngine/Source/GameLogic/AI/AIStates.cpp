@@ -78,6 +78,7 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, P0-4: test9, the arrival with the new mover)
+#include "Common/PerfStats.h"	// OpenCNC (e14_s56) -perfReport's counts (reads only)
 
 
 static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
@@ -1946,13 +1947,21 @@ StateReturnType AIInternalMoveToState::update()
 	if (ai->ra3TakePathRebuild()) {
 		forceRecompute = true;
 	}
+	// OpenCNC (rules 4, e14_s56: S6; IDA round 28 8084B0, ar28.c 185-355, E1; the coordinator 11-14) Red Alert 3's
+	// AIInternalMoveToState asks again only for its t12 (no path; Path33's once; 6D92F0 with PROJECTILE) or when the goal
+	// moved after its wait (below): no repath when blocked (a blocked unit is the push's: 76F200's detour, our
+	// ra3TakePathRebuild above). GGC_RA3_REPATH_OLD=1: Generals' repath when blocked and stuck or blocked 2 s, as before
+	const Bool ra3Repath = Pathfinder::ra3RepathNew();
 	Bool blocked=false;
 	if (ai->isBlockedAndStuck() || ai->getNumFramesBlocked()>2*LOGICFRAMES_PER_SECOND) {
-		forceRecompute = true;
-		blocked = true;
-		m_blockedRepathTimestamp = TheGameLogic->getFrame();
-		// Intense debug logging jba.
-		//DEBUG_LOG(("Info - Blocked - recomputing."));
+		PerfStats::count(PerfStats::CNT_REQ_BLOCKED);	// (e14_s56) -perfReport (reads only)
+		if (!ra3Repath) {
+			forceRecompute = true;
+			blocked = true;
+			m_blockedRepathTimestamp = TheGameLogic->getFrame();
+			// Intense debug logging jba.
+			//DEBUG_LOG(("Info - Blocked - recomputing."));
+		}
 	}
 
 	//Determine if we are on a cliff cell... if so, use the climbing model condition
@@ -1995,6 +2004,26 @@ StateReturnType AIInternalMoveToState::update()
 
 	}
 
+	// OpenCNC (rules 4, e14_s56: S6; 8084B0, E1) Path33's once: a path with +33 (6A56E0 with a4 1: 7866A0's straight line
+	// with the failed curve) and not yet +34, its locomotor braking within a step (777B80, Locomotor::ra3BrakePerStep, at
+	// least the speed, Locomotor+56) and its cursor off the head node: the path asked again once (+34 on), a speed above 0
+	// set to 0. Nothing of ours sets +33 yet (RA3MoverPath::m_specialEnd; who should: round 32): no effect now
+	if (ra3Repath && thePath != nullptr && ai->getRA3Mover() != nullptr && ai->getCurLocomotor() != nullptr)
+	{
+		RA3Mover *mover = ai->getRA3Mover();
+		RA3MoverPath &moverPath = mover->getPath();
+		if (moverPath.specialEnd() && !moverPath.specialEndRepathed() && moverPath.cursor() >= 0
+			&& moverPath.cursor() != moverPath.head() && ai->getCurLocomotor()->ra3BrakePerStep(obj) >= mover->getLoco().speed)
+		{
+			forceRecompute = true;
+			if (mover->getLoco().speed > 0.0f)
+				mover->getLoco().speed = 0.0f;
+			moverPath.setSpecialEndRepathed(true);
+		}
+	}
+
+	// (e14_s56: S6) 8084B0 has this too: 6D92F0 (AI+528 & 8, AI vt+628 0: the air alone) with KindOf 26 PROJECTILE: the
+	// timer 0 and t12. STAND-IN (round 32): canComputeQuickPath for 6D92F0
 	if (ai->canComputeQuickPath()) {
 		if (obj->isKindOf(KINDOF_PROJECTILE)) {
 			m_pathTimestamp = 0; // We can compute paths cheap, so don't delay to recompute.  jba.
@@ -2005,11 +2034,33 @@ StateReturnType AIInternalMoveToState::update()
 	if (thePath != nullptr)
 		ai->setLocomotorGoalPositionOnPath();
 
+	// OpenCNC (rules 4, e14_s56: S6; 8084B0 ar28.c 306-321, E1) Red Alert 3's wait before the goal's move is looked at: 15
+	// frames x the time scale (CDBC58 15.0 x GameLogic+0x1BC; ours has no time scale: LOGICFRAMES_PER_SECOND), not Generals'
+	// 10 (both "more than"); while the root machine is in 69 AIMoveForBoarding (6D9AE0) ten times that (CB1B08), and then
+	// nothing is asked, t12 neither, unless the unit is further than 200 (CB1B04) from the goal in 3-D. (Our machine does
+	// not build 69 yet: its number as a Generals AIStateType, RA3_ONLY_BASE + 69.) The goal moved: 7F8960, |G - O|^2 <=
+	// |G - P|^2 / 100 in XY with the goal at the path's delivery (this+52), as isSamePosition. GGC_RA3_REPATH_OLD=1:
+	// Generals' 10 frames, as before
+	UnsignedInt repathWait = MIN_REPATH_TIME;
+	Bool repathFar = TRUE;
+	if (ra3Repath)
+	{
+		repathWait = (UnsignedInt)LOGICFRAMES_PER_SECOND;
+		if (RA3StateMachine::usedFor(obj) && ai->getCurrentStateID() == (StateID)(RA3States::RA3_ONLY_BASE + 69))
+		{
+			repathWait *= 10;
+			const Real dx = obj->getPosition()->x - m_goalPosition.x;
+			const Real dy = obj->getPosition()->y - m_goalPosition.y;
+			const Real dz = obj->getPosition()->z - m_goalPosition.z;
+			repathFar = sqrtf(dz * dz + dy * dy + dx * dx) > 200.0f;
+		}
+	}
 	// if our goal has moved, recompute our path
-	if (forceRecompute || TheGameLogic->getFrame() - m_pathTimestamp > MIN_REPATH_TIME)
+	if ((forceRecompute || TheGameLogic->getFrame() - m_pathTimestamp > repathWait) && repathFar)
 	{
 		if (forceRecompute || !isSamePosition(obj->getPosition(), &m_pathGoalPosition, &m_goalPosition ))
 		{
+			PerfStats::count(PerfStats::CNT_REQ_REPATH);	// (e14_s56) -perfReport (reads only)
 			// goal moved - repath
 			if (!computePath())
 			{

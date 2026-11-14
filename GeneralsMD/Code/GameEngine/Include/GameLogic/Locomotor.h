@@ -513,6 +513,10 @@ public:
 
 	void startMove(); ///< Indicates that a move is starting, primarily to reset the donut timer. jba.
 
+	/// OpenCNC (rules 4, e14_s56: S6; IDA round 27 777B80, w27.c 4506-4535, E1) Red Alert 3's braking in a step for obj:
+	/// as the new mover's step takes it (RA3MoverStep::brakePerStep with locoUpdate_ra3Mover's values)
+	Real ra3BrakePerStep(const Object *obj) const;
+
 protected:
 	Real getMaxSpeedOverride() const;
 

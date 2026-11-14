@@ -706,6 +706,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 	if (m_locomotorSet.getValidSurfaces() == 0) {
 		DEBUG_CRASH(("Attempting to path immobile unit."));
 	}
+	PerfStats::count(PerfStats::CNT_REQ_MOVE);	// (e14_s56) -perfReport (reads only)
 
 	//DEBUG_LOG(("Request Frame %d, obj %s %x", TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), getObject()));
 	m_requestedDestination = *destination;
@@ -746,6 +747,27 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 			fprintf(stderr, "[claim] f%u %u %s: goal %.1f %.1f -> %.1f %.1f (as asked for%s)\n", TheGameLogic->getFrame(),
 				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), asked.x, asked.y,
 				m_requestedDestination.x, m_requestedDestination.y, mayMove ? "" : "; a goal object or leaving its factory: not moved");
+	}
+	// OpenCNC (rules 4, e14_s56: S6; IDA round 23 786940's head, pq23.c, E1; the node's +32 as rounds 18 / 19 / 27 read it,
+	// the coordinator 11-14) a unit with a path whose node after the cursor (the cursor's own at the end) is a special one
+	// (+32 not 0x7FFFFFFF, RA3_NODE_NORMAL: bridges, layers, waypoint links) asks for no path: AI+380 (m_pathTimestamp) the
+	// frame, AI+400 (m_blockedFrames) 0, done; an ordinary path goes on to the request. After the claim (7A9580 / 6DD230
+	// come first), before the quick path. Our mover makes no special node yet (the stored command's test, ra3StoredWaits,
+	// is the same): no effect now. GGC_RA3_REPATH_OLD=1: as before
+	if (Pathfinder::ra3RepathNew() && m_path != nullptr && m_ra3Mover != nullptr)
+	{
+		const RA3MoverPath &mp = m_ra3Mover->getPath();
+		if (mp.head() >= 0 && mp.cursor() >= 0)
+		{
+			const Int next = mp.node(mp.cursor()).next;
+			if (mp.node(next >= 0 ? next : mp.cursor()).special != RA3_NODE_NORMAL)
+			{
+				PerfStats::count(PerfStats::CNT_REQ_GATE);	// (e14_s56) -perfReport (reads only)
+				m_pathTimestamp = TheGameLogic->getFrame();
+				m_blockedFrames = 0;
+				return;
+			}
+		}
 	}
 	if (canComputeQuickPath()) {
 		computeQuickPath(ra3Claimed ? &m_requestedDestination : destination);

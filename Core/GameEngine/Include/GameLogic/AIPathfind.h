@@ -157,6 +157,11 @@ public:
 	/// OpenCNC (P0-5 path cap, rules 4; IDA round 23 23.1): Red Alert 3's per-search cap, partial path and frame budget
 	/// (AIPathfind.cpp, before processPathfindQueue). True under rules 4 unless GGC_RA3_PATHCAP_OLD=1
 	static Bool ra3PathCapOn();
+	/// OpenCNC (rules 4, e14_s56: S6; IDA round 31 A 31.1.4 as the coordinator read it 11-14, E1: 8084B0 ar28.c 185-355,
+	/// 786940 pq23.c, 6B0B10 gp27.c) Red Alert 3's rules for asking a path again: AIInternalMoveToState::update's
+	/// re-request, requestPath's gate on a special path node, the queue's dedupe. Red Alert 3's ruleset with the new
+	/// physics, unless GGC_RA3_REPATH_OLD=1 (Generals', as before)
+	static Bool ra3RepathNew();
 	/// (path cap) AIUpdateInterface::computePath's main grid search (findPath) may give a partial path (6B26E0)
 	void ra3SetWantPartial( Bool want ) { m_ra3WantPartial = want; }
 	/// (path cap) the last capped search's path is partial (cut by the cap, or to its best cell); reading clears it

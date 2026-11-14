@@ -129,6 +129,27 @@
 
 ## 2026-11-06
 
+### 规则 4 · S6 重发判据照 8084B0 / 786940 / 6B0B10（新开关 GGC_RA3_REPATH_OLD）、S5 码头 / 矿车的忽略照 7F3F00 / 8214C0（新开关 GGC_RA3_DOCK_IGNORE_OLD）
+- **依据**：第三十一轮结果 A 续三 31.1.3 (2)(5)、31.1.4，按原版代码 ar28.c 8084B0（185–355 行）核过；协调方 11-14 定的读法（结果 A 摘要有四处偏差，以代码为准）。两个开关默认新档、=1 照旧；都只在规则 4（红警 3 规则集 + 新物理 / 状态机）生效，规则 3 / 将军不变。
+- **S6**（GGC_RA3_REPATH_OLD）：
+  - AIInternalMoveToState::update：等待窗 15 帧（CDBC58 15.0 × 时间倍率；我们没有倍率），判据 `>`，不再是将军的 10；根状态 69 AIMoveForBoarding 时 ×10，而且只有离目标三维距离 > 200 才发（连 t12 一起门住；我们还没建 69）；目标挪动 10% 判据 7F8960 和 isSamePosition 相同。
+  - 原版重发条件里没有将军的"堵住就重算"（isBlockedAndStuck / 堵 2 秒），新档去掉；堵住交给推挤的 76F200 绕行。
+  - PROJECTILE 那条原版也有（6D92F0 + KindOf 26：计时清 0、t12），保留；6D92F0 先用 canComputeQuickPath 替身（STAND-IN，第三十二轮）。
+  - Path33 一次性重算照原版写：路径 +33、未置 +34、777B80（Locomotor::ra3BrakePerStep）≥ 速度、游标离开头节点 → 重发一次、速度置 0、置 +34（RA3MoverPath 新加 +34 位）。m_specialEnd 现在没人置，暂不起作用。
+  - requestPath 加 786940 开头的闸：游标下一节点（无则当前）是特殊节点（+32 ≠ 0x7FFFFFFF）就不发请求，只刷新 m_pathTimestamp（AI+380）、m_blockedFrames（AI+400）；位置在认领之后、quick path 之前。我们的移动器还不造特殊节点，暂不起作用。
+  - queueForPath 照 6B0B10：同一物体已在队列 → 删旧的、新的排队尾（原版类型 5 PATCH 例外，我们没有）。
+- **S5**（GGC_RA3_DOCK_IGNORE_OLD）：
+  - 矿车 UnitAISetDestinationBoneState（7F3F00）：骨号 0 清掉路径忽略物体，骨号 ≥ 1 忽略目标（矿点 / 矿场）；骨号 1 等码头时先返回、不设。RA3DockMoveToGoalState 不再自己设（旧：passthrough 码头的骨点都忽略）。终点本来就是码头骨点（DockStart / DockAction / DockEnd），补注释。
+  - 将军码头机（AIDock）的内部三态 MoveToEntry / MoveToDock / MoveToExit（8214C0 / 821570 / 821700）规则 4 新档不看 passthrough 都忽略码头；靠近 / 前进态照将军清（替身：原版靠近态不设）。
+  - 没带：+124（骨号 0 可挪终点、其余不挪）、814D80 / 814E90 两个清理（DEFERRED）。
+- **只读计数**：-perfReport 加一行 `summary requests`：move（requestPath）、repath8084、blocked、create85（85 进入）、enter_loop（802190 的 2000 失败回 1）、gate786940、queue_dup。
+- **验证**（c42，前缀 lr43，对 lr42）：
+  - 全周期期望全部不变（没有一条判定变化）。CRC 变的只有多单位 / AI 局：g4 与 xr4 各 4 个（battle5k、pf_survey2/3/5）、r4g2 9 个（另加 ai2、aiwalls、steer_choke/column/open）、k 2 个（ai_island_d、orig_test2_d）、pf 的 ai6v6 d/n0、n 5 个、ai 集规则 4 全部 12 局、桥集 4d/4f 3 个（pf_feasel2/3、ssmith2）；规则 3 / 将军各集 0。g2/g3/pl/a/b/p/t11/o/old*/e*/d/sg 全 0。
+  - 强检 60 个开关 =1 = lr42h 逐帧相同；两个新开关 =1 时 g4 / xr4 = lr42 逐帧相同、ai6v6 = 53f9f75e 且计数全同。
+  - 归因：只开 S5 时 g4 / xr4 / r4g2 都只变 pf_survey2；只开 S6 时 g4 / xr4 的 4 个和 r4g2 的 9 个都变（去重改队列顺序、新档不再堵住重算）。只开 S5 时 ai6v6 的第一处差别（≤ 3300 帧）是 AlliedMiner 去矿点入口（骨号 0）不再忽略矿点，晚 13 帧到、停点差 45。
+  - 同一局能比的计数（诊断构建，只读）：ai6v6 里 W 15 对 10 的反事实计数是 0（8084B0 的重发每局只有个位到几十次），"堵住就重算"的反事实计数也是 0——这两条在 ai6v6 里一条请求也没省；786940 闸、Path33 都 0 次（没有特殊节点 / 没人置 +33）；去重 397 次，只改了顺序（被挪的请求平均往后排 5.1 个位置，最多 28），不减条数；矿车请求在两局分叉前（≤ 3200 帧）条数、格数完全相同（870 条、66636 格），S5 只改了 24 条请求的忽略物体、不改搜索。全局计数（path_queued 110807 → 119801、格数 1.88 → 2.01 亿）是分叉后的局面差，不是系统性变化。
+  - perf 默认档 ×4：24.12 / 23.01 / 16.22 / 18.64 ms，PASS（CRC 2e7f242e）。伤害新档 ×4（777f4b7b）：34.70 / 21.83 / 21.62 / 23.01 ms；34.70 那帧（11647）是录像写盘（commands / recorder 28.3 ms），线程周期 logic_max 78 百万，低于另三局。
+
 ### 规则 4 · 伤害新档清理：第三十一轮结果 C 的替身去掉、SecondaryDamage 照 7DADD0 / 7DACC0、LineDamage 照 726090（新开关 GGC_RA3_LINEDMG_OLD）
 - **依据**：第三十一轮结果 C（r31_results_C / _p1 31.3.5 SecondaryDamage、LineDamage，_p2 伤害包六条替身；E1 + E2：7DADD0 / 7DACC0 / 742CE0 / 726090 / 994920 / 996D30 / 987FE0 / 987E80 / 987B70 / 743400 / 6F9260）。协调方 11-14 的决定（协调状态.md）。
 - **都只在伤害新档生效**（规则 4，TAPER_OLD / RADIUS_TEST_OLD / LINEDMG_OLD =0）；默认档逐帧不变。

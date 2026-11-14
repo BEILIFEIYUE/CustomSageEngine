@@ -1612,6 +1612,27 @@ static Real ra3MatchTargetsSpeed(const Object *obj, Real top)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, e14_s56: S6; IDA round 27 777B80, w27.c 4506-4535, E1) the braking in a step: the top speed (75C8C0:
+/// getMaxSpeedForCondition with Loc36, the reverse order's share, status 115's cap) over BrakingSeconds' steps
+/// (ceil(15 x the time scale x the seconds); ours has no time scale), at most Loc44 (m_maxBraking): locoUpdate_ra3Mover's
+/// values, RA3MoverStep::brakePerStep. Read by AIInternalMoveToState::update's Path33 once (8084B0)
+Real Locomotor::ra3BrakePerStep(const Object *obj) const
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const BodyDamageType bdt = body ? body->getDamageState() : BODY_PRISTINE;
+	const AIUpdateInterface *ai = obj->getAI();
+	RA3StepParams p;
+	p.maxSpeed = getMaxSpeedForCondition(bdt);
+	if (m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove())
+		p.maxSpeed *= m_template->m_ra3ReverseMoveSpeed;
+	p.maxSpeed = ra3MatchTargetsSpeed(obj, p.maxSpeed);
+	p.brakeSeconds = m_template->m_ra3BrakingSeconds;
+	p.brakeCap = m_maxBraking;
+	p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
+	return RA3MoverStep::brakePerStep(p);
+}
+
+//-------------------------------------------------------------------------------------------------
 void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSpeed, Real extraDistance, Bool blocked)
 {
 	setFlag(MAINTAIN_POS_IS_VALID, false);

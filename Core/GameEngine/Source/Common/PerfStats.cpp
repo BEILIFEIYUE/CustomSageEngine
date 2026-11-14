@@ -569,6 +569,11 @@ void reportSummary()
 		(long long)s_counts[CNT_AI_COMMANDS], (long long)s_counts[CNT_PATH_QUEUED], (long long)s_counts[CNT_RA3_CELLS],
 		(long long)s_counts[CNT_AI_VALUES], (long long)s_counts[CNT_AI_LOOK], (long long)s_counts[CNT_AI_STATES],
 		(long long)s_counts[CNT_AI_STRATEGY]);
+	// (e14_s56) the path requests by where they come from
+	say("summary requests move=%lld repath8084=%lld blocked=%lld create85=%lld enter_loop=%lld gate786940=%lld queue_dup=%lld",
+		(long long)s_counts[CNT_REQ_MOVE], (long long)s_counts[CNT_REQ_REPATH], (long long)s_counts[CNT_REQ_BLOCKED],
+		(long long)s_counts[CNT_REQ_CREATE85], (long long)s_counts[CNT_ENTER_LOOP], (long long)s_counts[CNT_REQ_GATE],
+		(long long)s_counts[CNT_QUEUE_DUP]);
 	if (s_game.zones > 0)
 	{
 		const double z = s_game.zones;

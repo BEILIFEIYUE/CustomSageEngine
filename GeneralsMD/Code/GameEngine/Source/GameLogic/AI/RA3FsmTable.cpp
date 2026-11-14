@@ -190,6 +190,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
+#include "Common/PerfStats.h"	// (e14_s56) -perfReport's counts (reads only)
 
 #include <float.h>
 #include <stdio.h>
@@ -1228,6 +1229,7 @@ public:
 				TheAI->pathfinder()->snapClosestGoalPosition( obj, &goal );
 			TheAI->pathfinder()->updateGoal( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
 		}
+		PerfStats::count( PerfStats::CNT_REQ_CREATE85 );	// (e14_s56) -perfReport (reads only)
 		ai->requestPath( &goal, adjust );
 		ai->friend_startingMove();
 		m_adjust = adjust;
@@ -4742,6 +4744,14 @@ Bool minerBlocked( State *state, Int arg )
 	return truck != nullptr && !truck->isAvailableForSupplying();
 }
 
+/// (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2) / (5)) GGC_RA3_DOCK_IGNORE_OLD=1: the docks' ignored object as before
+/// (the miner's moves to a passthrough dock's bones ignore it; Generals' dock moves only a passthrough dock)
+Bool dockIgnoreOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
+	return old;
+}
+
 /// (F11) 7FDF80 (fminer.c 1281-1304, E1): the goal is there and the miner cannot reach it (6AFFC0 false) or the goal's
 /// +620 has bit 4: true (105: -> 2002; the dock machines' moves: -> 9999). Stand-in: the goal's dock is closed
 /// (isDockOpen false: AIDockMachine's failure); the reach test and the +620 bit not made (no goal, no dock: false)
@@ -4953,7 +4963,8 @@ RA3GetBestBoneState::~RA3GetBestBoneState() { }
 /// machine's point unless the goal object is the AI's own goal, E0); to a bone (not the line) of a dock that lets
 /// dockers through (isAllowPassthroughType), the dock is no obstacle to the path (ignoreObstacle, as AIDockMachine's
 /// moves; the pathfinder's checkDestination honours it); to a turntable's dock bone the path at once (as
-/// AIDockMoveToDockState, R6.1: friend_ra3ForgetPathTime)
+/// AIDockMoveToDockState, R6.1: friend_ra3ForgetPathTime). (e14_s56: S5) The ignore is SetDestinationBone's (7F3F00):
+/// this move sets none (with GGC_RA3_DOCK_IGNORE_OLD=1 it does as before: a bone, not the line, of a passthrough dock)
 class RA3DockMoveToGoalState : public RA3UnitMoveToGoalState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockMoveToGoalState, "RA3DockMoveToGoalState" )
@@ -4965,7 +4976,7 @@ public:
 		DockUpdateInterface *dock = goal ? goal->getDockUpdateInterface() : nullptr;
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		const Int bone = childOf( this )->getCursor();
-		if ( ai && dock && bone < BONE_LINE && dock->isAllowPassthroughType() )
+		if ( dockIgnoreOld() && ai && dock && bone < BONE_LINE && dock->isAllowPassthroughType() )
 			ai->ignoreObstacle( goal );
 		AsciiString table;
 		Real angle = 0.0f;
@@ -5020,7 +5031,12 @@ RA3UpdateNodeState::~RA3UpdateNodeState() { }
 /// miner's +884 link cleared, else +124 0 and the link the goal; bone 1 while the goal's +148 has bit 2: go on (it
 /// waits, asked again each frame); else success. Ours (stand-in): the dock's enter / dock / exit position
 /// (getEnterPosition / getDockPosition / getExitPosition); bone 1 waits while the dock does not let the miner in
-/// (isClearToEnter false; what the +148 bit is is not known); +124 and the +884 link not carried
+/// (isClearToEnter false; what the +148 bit is is not known); +124 not carried. The point: the dock's bones DockStart /
+/// DockAction / DockEnd (QueueDock's, as 6D4D40's table: the bone's place turned with the building), not the building's
+/// centre. (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2 7F3F00-7F3FD4 as fminer.c 7F3F00 reads it) the +884 link
+/// as the original's: the path's ignored object (AI+0x180, ignoreObstacle): bone 0 none, another bone the goal (the ore
+/// node or the refinery), set after the wait of bone 1 (while it waits the link stays as it was).
+/// GGC_RA3_DOCK_IGNORE_OLD=1: not carried, as before (RA3DockMoveToGoalState's own)
 class RA3SetDestinationBoneState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SetDestinationBoneState, "RA3SetDestinationBoneState" )
@@ -5048,6 +5064,9 @@ private:
 		getMachine()->setGoalPosition( &pos );
 		if ( bone == BONE_DOCK && !dock->isClearToEnter( obj ) )
 			return STATE_CONTINUE;
+		if ( !dockIgnoreOld() )
+			if ( AIUpdateInterface *ai = obj->getAI() )
+				ai->ignoreObstacle( bone == BONE_ENTER ? nullptr : getMachineGoalObject() );
 		return STATE_SUCCESS;
 	}
 };
@@ -5395,6 +5414,7 @@ public:
 				if ( obj->getContainedBy() == goal )
 					return STATE_SUCCESS;
 			}
+		PerfStats::count( PerfStats::CNT_ENTER_LOOP );	// (e14_s56) -perfReport (reads only): -> 1, a new 85
 		return STATE_FAILURE;
 	}
 	virtual void onExit( StateExitType status ) override { }

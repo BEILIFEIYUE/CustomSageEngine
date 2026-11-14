@@ -272,6 +272,9 @@ public:
 	void setReorientPending(bool on) { m_reorient = on; }
 	bool specialEnd() const { return m_specialEnd; }	///< Path33 (who sets it: not known yet)
 	void setSpecialEnd(bool on) { m_specialEnd = on; }
+	/// (e14_s56: S6; 8084B0, E1) +34: the path was asked again once for its Path33 (AIInternalMoveToState::update)
+	bool specialEndRepathed() const { return m_specialEndRepathed; }
+	void setSpecialEndRepathed(bool on) { m_specialEndRepathed = on; }
 	int useCount() const { return m_useCount; }	///< +12
 	const std::vector<RA3MoverNode> &originalNodes() const { return m_original; }	///< +64 / +68, in path order
 
@@ -314,6 +317,7 @@ private:
 	bool m_flag31 = false;		///< +31
 	bool m_reorient = false;	///< +32 Path32
 	bool m_specialEnd = false;	///< +33 Path33
+	bool m_specialEndRepathed = false;	///< +34 (8084B0: Path33's one more path asked)
 	int m_cursor = -1;			///< +36
 	float m_fraction = 0.0f;	///< +40
 	RA3MoverVec m_cache = { 0, 0, 0 };	///< +44..52

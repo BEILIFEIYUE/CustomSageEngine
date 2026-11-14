@@ -122,6 +122,14 @@ namespace PerfStats
 		CNT_AI_LOOK,		///< objects the AI's look went through (RA3AIPlayer::look)
 		CNT_AI_STATES,		///< the AI's states scored (RA3AIPlayer::updateStates)
 		CNT_AI_STRATEGY,	///< the AI's strategy looks (RA3AIPlayer::updateStrategy)
+		// (e14_s56) the path requests by where they come from ("summary requests")
+		CNT_REQ_MOVE,		///< AIUpdateInterface::requestPath calls (786940's callers)
+		CNT_REQ_REPATH,		///< AIInternalMoveToState::update's re-requests (8084B0's vt+80)
+		CNT_REQ_BLOCKED,	///< AIInternalMoveToState::update found the unit blocked (Generals' forced repath; not with the new tier)
+		CNT_REQ_CREATE85,	///< 85 UnitAICreatePathState's enter (RA3CreatePathState)
+		CNT_ENTER_LOOP,		///< 802190's 2000 UnitAICanEnterState failed (-> 1 MoveToGoal again: a new 85)
+		CNT_REQ_GATE,		///< requestPath not asked: on a special path node (786940's gate)
+		CNT_QUEUE_DUP,		///< queueForPath: the object already queued (6B0B10)
 		COUNTER_COUNT
 	};
 	void count(Counter counter, Int n = 1);
