@@ -129,6 +129,41 @@
 
 ## 2026-11-06
 
+### 规则 4 · 伤害照原版 DamageNugget：扣血衰减 6F9FC0、范围选人 7BE800 / 7BE8D0 / 9970F0（EXTENTS_3D 按 9881D0）、DamageArc（新开关 GGC_RA3_TAPER_OLD、GGC_RA3_RADIUS_TEST_OLD、GGC_RA3_DAMAGEARC_OLD）
+- **依据**：第二十九轮 C 29.3.1（dm29.c 551–792 / 297–550 / 176–210，E1；nugget 字段 483DC0 / 468AA0，E2）；第三十轮 C 30.4.1（nu30 96–183 / 1253–1326，E1；6F9FC0、75B4F4 机器码，E2）、30.4.2（9881D0，E1 + E2）。
+- **开关读法**（协调方 11-14，同第二十九轮四个寻路开关）：三个开关不设 / =1 是原来的写法（**默认**），=0 才是原版的。原因见下面 perf 诊断：两条都新时那一局打得更久，最坏帧过 33；等 AI 玩家尖峰修好、那一局量 4 次都过线再转默认（DEFERRED）。
+- **修改**（`WeaponEffect.cpp`；几何相交放新文件 `RA3ShapeTest.cpp/.h`，不进 PartitionManager.cpp；只在规则 4：红警 3 数据 + 新物理或状态机）：
+  - (TAPER) 扣血 = 75B330 / 6F9FC0：DamageTaperOff 只认 −1.0 不衰减（原来是 < 0）；直接命中（7BE800 的目标）满伤；其余 d = 受害者中心到爆点的二维距离 − 外接圆半径（getBoundingCircleRadius，同 987FE0），≥ 0，夹到 [MinRadius, R]，Damage − (Damage − TaperOff)·(d − Min)/(R − Min)，R − Min < 1e−4 满伤。R = Radius × 来源的 AREA_OF_EFFECT（32），DamageDealtAtSelfPosition 的武器再 × RANGE（743400 / 6F9260）。SecondaryDamage 同一公式（7DADD0 属推算，R 用裸 Radius）。开关 `GGC_RA3_TAPER_OLD=0` 才用；不设 / 1：原来的距离和公式。
+  - (RADIUS_TEST) 选人：有目标先直接命中目标（过滤器照旧），再以目标位置（或爆点）打范围，目标不再挨第二次；查询半径 max(R, 1)；按 nugget 的 PartitionFilterTestType 五种量法（CENTER_2D / CIRCLE / CENTER_3D / SPHERE / EXTENTS_3D，缺省 EXTENTS_3D）；EXTENTS_3D = 包围球预筛 + 9881D0（XY 精确：圆–圆、圆–有向矩形、矩形–矩形分离轴；z 只比区间；球当竖圆柱）；排除 KindOf UNATTACKABLE / INERT、InvalidTargetStatus（导入，缺省 INSIDE_GARRISON UNATTACKABLE UNDER_IRON_CURTAIN）、MinRadius 内圈（XY 中心距）；开火者只在 RadiusDamageAffects SELF 时、桥件（RadiusAffectsBridges）照旧。导入加 TestType / InvalidStatus 两行。开关 `GGC_RA3_RADIUS_TEST_OLD=0` 才用；不设 / 1：原来的选人（形状中段包围球 / 精确取近）。
+  - (DAMAGEARC) 顶点 = 爆点、方向 = 来源→爆点、|夹角| ≤ DamageArc（不减半）、≥ 0.99 × 360° 不查、受害者在爆点上总算、DamageArcInverted 取反。开关 `GGC_RA3_DAMAGEARC_OLD=0` 才用；不设 / 1：原来的（顶点在来源、按朝向、半角减半）。
+  - 注释：RadiusAffectsBridges 的读者升为 E1（7BE8D0 / 75B0F0 +151）；没有 Geometry 的模板运行时 = 1 个半径 1 的缺省球（更正 r29，导入处注明）；`RA3AttributeModifierPool` 加 AREA_OF_EFFECT = 32。
+- **替身**（6 条；第三十二轮题 / 数据导入，DEFERRED）：
+  1. R 的 AREA_OF_EFFECT 取我们的"记功者"（弹取发射者）；原版是 req[6] +12 的物体。
+  2. 多形状物体的包围球（994770 的几何 +20 / +32 没导出）：单形状用引擎的，多形状用包住所有形状的球。
+  3. 弧：来源与爆点重合时原版下一步用 req[11]，没映射，取来源机头。
+  4. RANGE 的全局系数（6F9260：物体 +132 位 0x20000000 时 × [CE9808+64]）没映射。
+  5. DamageMaxHeight / DamageMaxHeightAboveTerrain 没导入（7146E0 读 +56 / +60）。
+  6. Radius = 0 的点命中仍走"碰到的最近一个"（TOUCH 5），max(R, 1) 只用在有 Radius 的爆炸上；SecondaryDamage 的 R 用裸 Radius（7DADD0 属推算）。形状缩放不读（同别处）。
+- **场景**：`mirv.txt` 第 41 行（"bk dead"）只留给规则 3；规则 4 默认档照旧（dead）；伤害新档（RADIUS_TEST_OLD=0、TAPER_OLD=0）是精确的新值：兵营活着、health 42.8（挨 8 发，7 × 125 + 82.2 = 957.2）。依据：9881D0 的 EXTENTS_3D XY 精确，十发小火箭里两发落在兵营 90 × 90 垫子边外 27.2 / 31.8，R = 25，够不着；旧替身用形状中段包围球算出 8.7（偏宽，r29 C 已指出）。手写场景，无原版录像。（协调方 11-13 / 11-14 的决定，照用户对 br_crossold 的做法）
+- **perf 诊断**（c38 / e11d：三开关都新时 perf 那局 ai6v6 规则 4 最坏 42.49 ms，过 33；分开关各跑一局）：
+
+  | 跑法 | 局（CRC md5） | 均值 ms | 最坏 ms | 超 16 帧 | 去 AI 最坏 |
+  |---|---|---|---|---|---|
+  | 三条都新 | 7965ae50 | 5.93 | 30.48 | 634 | 22.80 |
+  | DAMAGEARC_OLD | 7965ae50（同局） | 6.26 | 38.05（3 帧过 33） | 753 | 28.62 |
+  | TAPER_OLD | d6ac8871 | 4.80 | 22.93 | 79 | 15.86 |
+  | RADIUS_TEST_OLD | df1d4ccf | 4.45 | 22.96 | 72 | 18.55 |
+  | 全旧（= lr38） | 31795d2a | 4.59 | 25.77 | 107 | 20.81 |
+
+  - 同一局 7965ae50 量 4 次最坏 42.49 / 30.53 / 30.48 / 38.05；过 30 的帧都是 AI 玩家段 17–23 ms + 寻路 7–13 ms。
+  - 负载（每 1000 帧，f15000–27000 平均）：活单位 187 对 169（最后 217 对 172），寻路请求 5286 对 2530，格数 739 万对 369 万；旧局 f15000 后物体 2140 → 1914、请求降到 900–3000，新局一直打。
+  - 伤害代码自身（选人 + 形状相交 + 衰减，不含扣血）：0.011 ms/帧（全旧 0.007），每次调用 2.3 µs 对 0.7 µs，最坏单帧 0.23–0.75 ms（全旧 0.14）。
+  - 结论：不是伤害代码变重，是衰减和选人都换新后那一局打得更久、活单位多、寻路请求翻倍；超 33 的帧落在 AI 玩家加寻路。所以三开关先默认旧。
+- **验证**（c39，前缀 lr40，对 lr38）：
+  - 默认档（三开关不设）：全周期 1134 趟 0 处不同（CRC 也相同）；强检 56 个开关 =1（含三个新开关）0 处不同；补查 k 74 趟、pf（含 t30br 上桥那趟的 m / mo 逐行对照）、四开关全新记录、6.4 早结束组都 0 处不同。
+  - perf 默认档：同一局 31795d2a；规则 4 最坏 25.39 ms、去 AI 最坏 20.84 ms，PASS；r4 − r3 均值 +1.29 ms。
+  - 伤害新记录（三开关 =0，不作门槛）：g4 / xr4 各 23 个 CRC 变，判定只 mirv（新档三条精确期望 8/0）；sg 的 test16_8_r4d / r4f 62/0（默认 60/2；E 案第 134 / 136 行：直接命中满伤 37.50%）；pf 的 ai6v6_d / n0 变；perf 7965ae50 这次两局最坏 26.05 / 23.45 ms、去 AI 最坏 17.20 ms，PASS（连同 c38 / e11d 的四次 42.49 / 30.53 / 30.48 / 38.05，同一局计时差别很大，"量 4 次都过 33"还没满足）。
+
 ### 规则 4 · 四个寻路开关全新那一档：6AB380 的类型 4 终点回退、6B1820 的终点回退和延伸次数门（新开关 GGC_RA3_ROUTE_GOAL4_OLD、GGC_RA3_G20_GOALBACK_OLD）
 - **现象**：四开关全新时 ai6v6 每帧格数最坏约 7.9 万（我们的计数），p99 5.4 万。诊断（e10_perf，只打印）：
   - 最坏帧都是一个请求里的 R29 分层搜索把整片连通区搜完（1.3–1.8 万个红警3格）。

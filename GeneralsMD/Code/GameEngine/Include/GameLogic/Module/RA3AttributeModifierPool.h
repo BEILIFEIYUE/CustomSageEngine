@@ -88,6 +88,7 @@ public:
 		ARMOR = 1, DAMAGE_MULT = 3, EXPERIENCE = 6, RANGE = 7, SPEED = 8, RECHARGE_TIME = 12, PRODUCTION_COST = 14,
 		HEALTH_MULT = 16, VISION = 17, SHROUD_CLEARING = 21, RATE_OF_FIRE = 22, INVULNERABLE = 28,
 		SUPPRESSABILITY = 29,	///< (1.3.14) Command & Conquer 3's suppression: how much more it takes (CC3SuppressionUpdate)
+		AREA_OF_EFFECT = 32,	///< (rules 4, IDA round 30 C 30.4.1: 6F9F60's Float_foldMods(32); the number by the schema's order, E0) a blast's radius
 		COLLISION_GEOMETRY_SIZE_MULT = 33	///< (R10.18) the Shrink ray's 50%: drawn that size (RA3ModelDraw)
 	};
 

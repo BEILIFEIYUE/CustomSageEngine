@@ -1153,6 +1153,22 @@ std::string Importer::weapon(const Asset &w, int depth)
 					if (n.getBool("DamageArcInverted"))
 						e += "    ArcInverted = Yes\n";
 				}
+				// (rules 4, IDA round 29 C 29.3.1, E1 + E2: 468AA0 +4, 483DC0 +108) how its blast measures whom it reaches
+				// (PartitionFilterTestType, the base nugget's; the schema's default EXTENTS_3D, 4) and the statuses it never
+				// reaches (InvalidTargetStatus, 7 words; the schema's default INSIDE_GARRISON UNATTACKABLE UNDER_IRON_CURTAIN)
+				if (n.has("PartitionFilterTestType"))
+					e += "    TestType = " + std::to_string(n.getInt("PartitionFilterTestType", 4)) + "\n";
+				std::string invalid = "ALL";
+				if (n.has("InvalidTargetStatus"))
+				{
+					const std::vector<uint32_t> st = n.getFlags("InvalidTargetStatus", ObjectStatusWords);
+					for (const EnumName *en = ObjectStatusNames; en->name; ++en)
+						if (flagSet(st, en->value))
+							invalid += std::string(" -STATUS:") + en->name;
+				}
+				else
+					invalid += " -STATUS:INSIDE_GARRISON -STATUS:UNATTACKABLE -STATUS:UNDER_IRON_CURTAIN";
+				e += "    InvalidStatus = " + invalid + "\n";
 			}
 			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
@@ -7647,6 +7663,9 @@ std::string Importer::object(const Asset &go)
 				s += "  RA3HealthBoxHeight = " + num(top) + "\n";
 		}
 	}
+	// (rules 4, IDA round 30 C 30.4.2, E1 + E2, correcting round 29 C's "no shapes") a template without a Geometry: none
+	// written, so the engine's default, a sphere of radius 1 (ThingTemplate); the original's at run time is the same, one
+	// SPHERE of height 1 and radius 1, active (7EC920 / 98C240), with no contact points (a bridge's shell, BaseBridge)
 	// (R5.12) their sounds
 	s += soundClientBehaviors(t);
 	// (R6.8 (2)) what the announcer says about it
