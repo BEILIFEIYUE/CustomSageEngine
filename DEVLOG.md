@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 规则 4 · 伤害四开关转默认新（GGC_RA3_TAPER_OLD / RADIUS_TEST_OLD / DAMAGEARC_OLD / LINEDMG_OLD：不设 = 原版做法，=1 回到旧）
+- **依据**：协调方 11-14 定的条件——伤害新档那一局（777f4b7b）量 4 次都过 33：c43 里 17.79 / 22.12 / 18.41 / 23.72 ms（录像写盘改好以后）。e11_dmg / e13_dmgc 的伤害包（DamageNugget 7BE800 / 7BE8D0 / 9881D0、6F9FC0 衰减、DamageArc、SecondaryDamage、LineDamage 726090）从此是规则 4 默认。只在规则 4 生效，规则 3 / 将军不变。
+- **场景**：mirv 规则 4 默认改用精确三条（兵营活着，42.7 < 血 < 42.9）；"bk dead"挂到 GGC_RA3_RADIUS_TEST_OLD=1 下；规则 3 那一行不动。test16_8 规则 4 默认从 60/2（134、136）变成 62/0（场景文件不改）。
+- **验证**（c44，前缀 lr45，对 lr44）：
+  - 判定变化只有预期的两处：mirv 规则 4（g4 / xr4 / xr4g2：6/0 → 8/0，精确三条）和 test16_8_r4d / r4f（60/2 [134 136] → 62/0）；记录集 n（四个寻路开关 =0）里 ai2 2/1 [11] → 3/0、mirv 6/0 → 8/0。其余所有集期望不变。
+  - CRC 变化都在规则 4：g4 25 个、xr4 25 个、xr4g2 24 个、a / b / p / o / old* 的 bombers、e3 的 force_attack_*（10 个）、e9 的 combat_*（4 个）、d 的 air_*（28 个）、k 的 6 个 _d 档、pf 的 ai6v6 d/n0、n 25 个、ai 集规则 4 全部 14 局、桥集 4d/4f 各 7 个。规则 3 / 将军各集（g2、g3、pl、t11、3br、sg 的 r3、ai 的 r3、e3 的 _r3 等）0 差。
+  - 同一性：默认 = 伤害新记录逐帧相同（lr45g4 = lr45dg4、lr45xr4 = lr45dxr4，也 = c43 的 lr44dxr4，期望也相同）；强检 61 个开关 =1 = lr44h。
+  - perf 默认档（现在就是伤害新）×4：22.31 / 20.28 / 22.36 / 20.87 ms，都过（CRC 777f4b7b = c43 伤害新那一局）。
+
 ### 录像写盘改成批量落盘（新开关 GGC_RECORDER_FLUSH_OLD，不分规则集）
 - **起因**：perf 里 72.6 / 29.0 / 34.7 ms 三帧都是 commands / recorder 在等 I/O。RecorderClass::updateRecord 每帧只要写了网络消息就 `m_file->flush()`；录像文件是 stdio 缓冲（BUFSIZ 512 字节），每次 flush 就是一次 fflush → WriteFile，逻辑线程在这里等盘。真玩时玩家同样会卡，将军也一样。
 - **改法**（默认新；`GGC_RECORDER_FLUSH_OLD=1` 照旧；只管 I/O、不进逻辑和 CRC，用 getenv）：录像文件 64 KiB 缓冲；有待写数据时每 150 帧（10 秒）flush 一次；停录 / 重置 / 析构照旧 close（fclose 写全）；存盘前（GameState::saveGame）先 flush；崩溃时 ReleaseCrash / ReleaseCrashLocalized（它们以 _exit 结束，会跳过 stdio 的冲刷）和 WinMain 的未处理异常过滤器（minidump 之后，用 __try 包住）经钩子 `g_ggcReleaseCrashFlush` 先 flush。写进文件的字节和顺序不变，只改落盘时机。

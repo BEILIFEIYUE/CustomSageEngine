@@ -561,12 +561,11 @@ static Real ra3ShapeExactDist( GeometryType type, Real height, Real major, Real 
 }
 
 // --- OpenCNC (rules 4, e11_dmg): the Damage effect as the original's DamageNugget (IDA round 29 C 29.3.1, round 30 C
-// 30.4.1 - 30.4.2). Red Alert 3's data with the physics or the state machine of rules 4; each way has its switch, read as
-// round 29's four route switches: unset / 1 the way before (the default), =0 the original's: GGC_RA3_TAPER_OLD (6F9FC0's
-// damage over the distance), GGC_RA3_RADIUS_TEST_OLD (7BE800 / 7BE8D0 / 9970F0: whom a blast reaches),
-// GGC_RA3_DAMAGEARC_OLD (7BE8D0's arc). The old by default (the coordinator 11-14): with the taper and the reach both
-// new the ai6v6 perf game goes otherwise and fights on longer, its worst frames (the AI players and the pathfinding)
-// over 33 ms; they turn default when the AI players' spike is fixed and that game passes (DEFERRED)
+// 30.4.1 - 30.4.2). Red Alert 3's data with the physics or the state machine of rules 4; each way has its switch:
+// GGC_RA3_TAPER_OLD (6F9FC0's damage over the distance), GGC_RA3_RADIUS_TEST_OLD (7BE800 / 7BE8D0 / 9970F0: whom a blast
+// reaches), GGC_RA3_DAMAGEARC_OLD (7BE8D0's arc), GGC_RA3_LINEDMG_OLD (726090's LineDamage). (e17_dmgdef, the
+// coordinator 11-14) The original's by default now (the ai6v6 perf game with them passed 4 times out of 4: 17.79 / 22.12 /
+// 18.41 / 23.72 ms, game 777f4b7b); =1 the way before (until e17 the default, and =0 the original's)
 static Bool ra3DamageRules4()
 {
 	if (!TheGlobalData->m_ra3Only || Sage::prefixedObjects())
@@ -576,23 +575,23 @@ static Bool ra3DamageRules4()
 static Bool ra3TaperNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_TAPER_OLD");
-	return v != nullptr && v[0] == '0';
+	return !(v != nullptr && v[0] == '1');
 }
 static Bool ra3RadiusTestNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_RADIUS_TEST_OLD");
-	return v != nullptr && v[0] == '0';
+	return !(v != nullptr && v[0] == '1');
 }
 static Bool ra3DamageArcNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DAMAGEARC_OLD");
-	return v != nullptr && v[0] == '0';
+	return !(v != nullptr && v[0] == '1');
 }
-/// (e13_dmgc) LineDamage as the original's (726090): GGC_RA3_LINEDMG_OLD=0; unset / 1 as before (the default, with the three)
+/// (e13_dmgc) LineDamage as the original's (726090); (e17_dmgdef) by default, GGC_RA3_LINEDMG_OLD=1 as before
 static Bool ra3LineDamageNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LINEDMG_OLD");
-	return v != nullptr && v[0] == '0';
+	return !(v != nullptr && v[0] == '1');
 }
 
 /// what the Damage effect hands forEachVictim of the original's ways (rules 4)

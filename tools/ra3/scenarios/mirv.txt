@@ -40,14 +40,14 @@ every 60: report v4 bk h1 h2 h3
 # too, destroyed, as R11.2 (6) has the original's)
 280: ifenv GGC_RULES_ON!=physics,fsm expect bk dead
 # (e11_dmg, the coordinator's decisions of 11-13 / 11-14, as the user's for br_crossold) rules 4 (the line above is now
-# rules 3's alone). By default (the damage switches old) as before: destroyed. With the damage as the original's
-# DamageNugget (GGC_RA3_RADIUS_TEST_OLD=0, GGC_RA3_TAPER_OLD=0) a blast reaches whom 9881D0 has it reach (EXTENTS_3D: XY
+# rules 3's alone). (e17_dmgdef, 11-14) By default the damage is the original's DamageNugget (the damage switches new;
+# with GGC_RA3_RADIUS_TEST_OLD=1 as before: destroyed): a blast reaches whom 9881D0 has it reach (EXTENTS_3D: XY
 # exact against each shape, IDA round 29 C 29.3.1, round 30 C 30.4.2). The barracks' pad is a box 90 x 90, 5 high; two of
 # the ten small rockets come down 27.2 and 31.8 off its edge, the warhead's Radius 25: out of reach (the old stand-in, the
 # spheres about the shapes' middles, had the nearer 8.7: too wide, as round 29 C says). So 8 hits on it (7 x 125 and
 # 82.2: 957.2) and it lives on 42.8 of 1000. A scenario of our own, no recording of the original
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=0 expect bk dead
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD=0 expect bk alive
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD=0 ifenv GGC_RA3_TAPER_OLD=0 expect bk health > 42.7
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD=0 ifenv GGC_RA3_TAPER_OLD=0 expect bk health < 42.9
+280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD=1 expect bk dead
+280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 expect bk alive
+280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 expect bk health > 42.7
+280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 expect bk health < 42.9
 290: quit
