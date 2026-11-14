@@ -50,6 +50,10 @@
 //    "contacts" (the cells of the objects that moved, the possible collisions found) and "collide" (those pairs tested
 //    and handled: onCollide, the physics' pushes and crushes). The physics itself (PhysicsBehavior) is an update
 //    module: GGC_PERF_MODULES=1 gives its time.
+//  - (e12_ai, the coordinator 11-14) beside the wall times, in the summary: the sections' CPU cycles of the thread
+//    (QueryThreadCycleTime, millions: "summary cycles"; not the time the thread waited for the processor), and counts that
+//    do not depend on the machine's load ("summary counts": the AI's commands, path requests queued, the 20-unit
+//    search's cells, the AI's heuristic values, objects its look went through, states scored, strategy looks)
 //  - (R11 perf) GGC_PERF_SHELL=1: outside a game too (the front end), every n drawn frames a "[perf] shell"
 //    line with the same keys as the "draw" line of a game; it stops while a game is played.
 //
@@ -105,6 +109,23 @@ namespace PerfStats
 	};
 	void addSub(SubSection sub, Int64 ticks);
 
+	/// (e12_ai) the thread's CPU cycles so far (QueryThreadCycleTime); a section's cycles of the current frame
+	Int64 cycles();
+	void addCycles(Section section, Int64 cycles);
+	/// (e12_ai) the counts beside the times (the game's totals in the summary)
+	enum Counter
+	{
+		CNT_AI_COMMANDS,	///< commands from the AI (aiDoCommand, CMD_FROM_AI)
+		CNT_PATH_QUEUED,	///< path requests queued (Pathfinder::queueForPath)
+		CNT_RA3_CELLS,		///< the 20-unit search's cells (our count, Pathfinder m_ra3FrameCount)
+		CNT_AI_VALUES,		///< the AI's heuristic values (RA3AIPlayer::value)
+		CNT_AI_LOOK,		///< objects the AI's look went through (RA3AIPlayer::look)
+		CNT_AI_STATES,		///< the AI's states scored (RA3AIPlayer::updateStates)
+		CNT_AI_STRATEGY,	///< the AI's strategy looks (RA3AIPlayer::updateStrategy)
+		COUNTER_COUNT
+	};
+	void count(Counter counter, Int n = 1);
+
 	/// measures the time of a block as a subsection (when enabled)
 	class SubScope
 	{
@@ -122,13 +143,14 @@ namespace PerfStats
 	class Scope
 	{
 	public:
-		explicit Scope(Section section) : m_section(section), m_start(g_enabled ? now() : 0) {}
-		~Scope() { if (m_start != 0) add(m_section, now() - m_start); }
+		explicit Scope(Section section) : m_section(section), m_start(g_enabled ? now() : 0), m_cycles(g_enabled ? cycles() : 0) {}
+		~Scope() { if (m_start != 0) { add(m_section, now() - m_start); addCycles(m_section, cycles() - m_cycles); } }
 	private:
 		Scope(const Scope &);
 		Scope &operator=(const Scope &);
 		Section m_section;
 		Int64 m_start;
+		Int64 m_cycles;	///< (e12_ai) the thread's cycles at the start
 	};
 
 	/// (R7.8 (4)) the parts of drawing a frame (W3DDisplay::draw); some are in others (DRAW holds the rest;

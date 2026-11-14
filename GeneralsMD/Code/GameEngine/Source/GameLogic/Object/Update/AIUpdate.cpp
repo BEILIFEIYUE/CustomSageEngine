@@ -28,6 +28,7 @@
 // Subsequently : John Ahlquist 2002 and a cast of thousands.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/PerfStats.h"
 #include "Common/LogicSwitch.h"
 
 #define DEFINE_LOCOMOTORSET_NAMES					// for TheLocomotorSetNames[]
@@ -3928,6 +3929,8 @@ void AIUpdateInterface::ra3RestoreStoredCommand()
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
+	if (parms->m_cmdSource == CMD_FROM_AI)
+		PerfStats::count(PerfStats::CNT_AI_COMMANDS);	// (e12_ai) -perfReport (reads only)
 	// TheSuperHackers @info The AiCommandParms for m_obj, m_otherObj and m_team should be null tested before use.
 	// These variables could relate to a deleted object when a pending command is reconstituted.
 

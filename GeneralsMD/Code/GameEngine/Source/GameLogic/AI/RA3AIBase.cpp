@@ -705,7 +705,7 @@ void RA3AIPlayer::updateBuilding()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_nextBuild)
 		return;
-	m_nextBuild = now + BUILD_FRAMES;
+	m_nextBuild = nextTick(now, BUILD_FRAMES);	// (rules 4, e12_ai) staggered by the player: nextTick
 	look();
 	if (!m_openingDone)
 	{

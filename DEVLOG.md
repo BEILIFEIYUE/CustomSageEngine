@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 规则 4 · AI 玩家错开节拍（新开关 GGC_RA3_AI_STAGGER_OLD）；-perfReport 加线程周期和计数
+- **现象**（e12_ai 诊断：诊断构建，ai6v6 伤害新 / 旧交替各 3 局，计数逐帧确定）：AI 玩家段的最坏帧来自 12 个 AI 在同一帧做同样的周期性工作：
+  - updateStrategy 每 15 帧（1 秒）一起做（帧 ≡ 1 mod 15），7–11 ms，随发出的命令数涨（50 条以上 7–9 ms）；
+  - updateStates 每 7 帧一起打分（12 × ~100 个 heuristic，3.3 ms）；
+  - 两者每 105 帧重合 → 15–19 ms（加 units 约 2、building 0.8、look 0.5）；战略那一批命令排出的寻路请求几帧后集中到寻路段（预算满的 10–16 ms 帧）。
+  - 寻路段 0 请求的 5 ms 以上帧几乎全是将军那套区的全量计算（calculateZones，每次 6–8 ms；另记 DEFERRED，寻路 S3 之后换掉使用者）。
+- **修改**（`RA3AIPlayer.cpp/.h`、`RA3AIStrategy.cpp`、`RA3AIUnits.cpp`、`RA3AIBase.cpp`；只在规则 4：红警 3 数据 + 新物理或状态机）：`RA3AIPlayer::nextTick`——states、strategy、unit builder、build manager 第一次照旧，之后在 (frame + 玩家编号) % 周期 == 0 的帧做（照 updatePlacement 的写法）。开关 `GGC_RA3_AI_STAGGER_OLD=1`：now + 周期，全在同一帧，同以前。规则 3 不变。
+- **替身**：这些节拍是我们 R8 自己定的；原版 AI 怎么排班（错开 / 每帧一个玩家 / 各子系统计时器）未知（第三十二轮题）。
+- **量法**（协调方 11-14，只输出、不碰逻辑）：`-perfReport` 的 summary 多两行：`summary cycles`（每段线程周期总数，QueryThreadCycleTime，百万；`logic_max` 最重一帧）、`summary counts`（ai_commands / path_queued / ra3_cells / ai_values / ai_look / ai_states / ai_strategy，跟机器忙不忙无关）。门槛照旧用墙钟。
+- **验证**（c40，前缀 lr41，对 lr40）：
+  - 规则 3 和非 AI 场景 0 处不同：g2 / g3 / pl / oldpl / a / b / p / t11 / o / olda / oldp / oldt11 / oldo / ee / e3 / e9 / d / 3br / sg / e 全 0。
+  - 变的全是 AI 局：g4 / xr4 / xr4g2 各 11（ai2、aiemergency、aipowers、aitransport、aiwalls、pf_survey2 / 3 / 4 / 5 / 6 / 12），4fbr / 4dbr 各 5（pf_feasel2 / 3 / 5、pf_ssmith2、pf_stewart1：pf_survey 的 AI 局），ai 集 10（ai12、ai1v1 ×3、ai3v3，r4d / r4f），k 1（ai_island_d），pf 2（ai6v6_d / n0）。判定只 ai2：1/2 → 3/0（f6000 苏联前哨、苏联精炼厂 ≥ 3：错开后各 AI 的建造 / 出兵 / 战略在不同帧做，扩张时间不同）。
+  - 强检 57 个开关 =1：0 处不同。t30br（含上桥那趟）逐帧相同。四开关全新记录：11 个 AI 局 CRC 变，ai2 3/0 → 2/1（第 11 行，同上原因）。
+  - perf 默认档：新的一局（53f9f75e）两局 CRC 同，规则 4 最坏 16.87 ms、去 AI 最坏 14.95 ms，均值 3.00，PASS；r4 − r3 +0.57。
+  - 伤害新 + 错开（三开关 =0）：新的一局 11b63923，量 4 次最坏 25.16 / 26.32 / 27.90 / 19.70 ms，去 AI 最坏 23.53 / 19.97 / 22.32 / 16.56 ms，全过 33；各局计数逐项相同（ai_commands 38766、path_queued 127561、ra3_cells 2.07 亿、ai_values 407.7 万…）。
+
 ### 规则 4 · 伤害照原版 DamageNugget：扣血衰减 6F9FC0、范围选人 7BE800 / 7BE8D0 / 9970F0（EXTENTS_3D 按 9881D0）、DamageArc（新开关 GGC_RA3_TAPER_OLD、GGC_RA3_RADIUS_TEST_OLD、GGC_RA3_DAMAGEARC_OLD）
 - **依据**：第二十九轮 C 29.3.1（dm29.c 551–792 / 297–550 / 176–210，E1；nugget 字段 483DC0 / 468AA0，E2）；第三十轮 C 30.4.1（nu30 96–183 / 1253–1326，E1；6F9FC0、75B4F4 机器码，E2）、30.4.2（9881D0，E1 + E2）。
 - **开关读法**（协调方 11-14，同第二十九轮四个寻路开关）：三个开关不设 / =1 是原来的写法（**默认**），=0 才是原版的。原因见下面 perf 诊断：两条都新时那一局打得更久，最坏帧过 33；等 AI 玩家尖峰修好、那一局量 4 次都过线再转默认（DEFERRED）。

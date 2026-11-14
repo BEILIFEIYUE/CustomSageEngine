@@ -2918,6 +2918,7 @@ Bool Pathfinder::adjustToPossibleDestination(Object *obj, const LocomotorSet& lo
  */
 Bool Pathfinder::queueForPath(ObjectID id)
 {
+	PerfStats::count(PerfStats::CNT_PATH_QUEUED);	// (e12_ai) -perfReport (reads only)
 #ifdef DEBUG_LOGGING
 	{
 		Object *tmpObj = TheGameLogic->findObjectByID(id);
@@ -5195,7 +5196,8 @@ void Pathfinder::processPathfindQueue()
 	if (s_pfFrameLog && (m_ra3FrameCount > 0 || m_ra3DiagExtends > 0 || !m_ra3Ring1.empty()))
 		fprintf(stderr, "[pfframe] f%u count %d hier %d requests %d extends %d ring1 %d\n", TheGameLogic->getFrame(), m_ra3FrameCount,
 			m_ra3DiagHier, pathsFound, m_ra3DiagExtends, (int)m_ra3Ring1.size());
-	// -perfReport: what the queue did this frame (reads only)
+	// -perfReport: what the queue did this frame (reads only); (e12_ai) the 20-unit search's cells
+	PerfStats::count(PerfStats::CNT_RA3_CELLS, m_ra3FrameCount);
 	PerfStats::pathfindQueue(pathsFound, m_cumulativeCellsAllocated,
 		(m_queuePRTail - m_queuePRHead + PATHFIND_QUEUE_LEN) % PATHFIND_QUEUE_LEN);
 #ifdef DEBUG_QPF

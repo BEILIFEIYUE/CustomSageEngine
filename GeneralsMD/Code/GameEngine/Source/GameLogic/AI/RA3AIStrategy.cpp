@@ -62,6 +62,7 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/PerfStats.h"
 
 
 #include "GameLogic/RA3AIPlayer.h"
@@ -675,7 +676,8 @@ void RA3AIPlayer::updateStrategy()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_nextStrategy)
 		return;
-	m_nextStrategy = now + STRATEGY_FRAMES;
+	m_nextStrategy = nextTick(now, STRATEGY_FRAMES);	// (rules 4, e12_ai) staggered by the player: nextTick
+	PerfStats::count(PerfStats::CNT_AI_STRATEGY);	// (e12_ai) -perfReport (reads only)
 	look();
 	const RA3AI::Personality &p = *m_personality;
 	if (now >= m_nextEnemySort)

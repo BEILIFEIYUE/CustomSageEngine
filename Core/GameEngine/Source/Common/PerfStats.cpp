@@ -129,6 +129,10 @@ const char *const s_partNames[PART_COUNT] =
 
 /// the current logic frame
 Int64 s_frame[SECTION_COUNT];
+Int64 s_frameCycles[SECTION_COUNT];		///< (e12_ai) the thread's cycles by section in the frame
+Int64 s_gameCycles[SECTION_COUNT];		///< (e12_ai) ... in the game
+Int64 s_gameCyclesLogicMax = 0;			///< (e12_ai) the frame with the most logic cycles
+Int64 s_counts[COUNTER_COUNT];			///< (e12_ai) the game's counts
 Int64 s_frameSub[SUB_COUNT];
 Int s_framePaths = 0;
 Int s_frameCells = 0;
@@ -195,6 +199,7 @@ void say(const char *fmt, ...)
 void clearFrame()
 {
 	memset(s_frame, 0, sizeof(s_frame));
+	memset(s_frameCycles, 0, sizeof(s_frameCycles));
 	memset(s_frameSub, 0, sizeof(s_frameSub));
 	s_framePaths = 0;
 	s_frameCells = 0;
@@ -352,6 +357,9 @@ void start(UnsignedInt frame)
 	s_peakObjects = 0;
 	s_modules.clear();
 	memset(s_zonePhases, 0, sizeof(s_zonePhases));
+	memset(s_gameCycles, 0, sizeof(s_gameCycles));
+	s_gameCyclesLogicMax = 0;
+	memset(s_counts, 0, sizeof(s_counts));
 	say("start map=%s players=%d frame=%u every=%d", TheGlobalData->m_mapName.str(),
 		ThePlayerList ? ThePlayerList->getPlayerCount() : 0, frame, s_every);
 }
@@ -553,6 +561,14 @@ void reportSummary()
 			histPercentile(0.999, s_histNoPl), s_noPlMaxMs, noPlOver16, noPlOver33, s_noPlMaxFrame);
 	}
 	reportWorst("summary worst", s_game);
+	// (e12_ai) the sections' thread cycles (millions) and the counts, beside the times
+	say("summary cycles logic=%.0f scripts=%.0f objects=%.0f pathfind=%.0f players=%.0f partition=%.0f crc=%.0f logic_max=%.2f",
+		s_gameCycles[LOGIC] / 1.0e6, s_gameCycles[SCRIPTS] / 1.0e6, s_gameCycles[OBJECTS] / 1.0e6, s_gameCycles[PATHFIND] / 1.0e6,
+		s_gameCycles[PLAYERS] / 1.0e6, s_gameCycles[PARTITION] / 1.0e6, s_gameCycles[CRC] / 1.0e6, s_gameCyclesLogicMax / 1.0e6);
+	say("summary counts ai_commands=%lld path_queued=%lld ra3_cells=%lld ai_values=%lld ai_look=%lld ai_states=%lld ai_strategy=%lld",
+		(long long)s_counts[CNT_AI_COMMANDS], (long long)s_counts[CNT_PATH_QUEUED], (long long)s_counts[CNT_RA3_CELLS],
+		(long long)s_counts[CNT_AI_VALUES], (long long)s_counts[CNT_AI_LOOK], (long long)s_counts[CNT_AI_STATES],
+		(long long)s_counts[CNT_AI_STRATEGY]);
 	if (s_game.zones > 0)
 	{
 		const double z = s_game.zones;
@@ -658,6 +674,27 @@ void PerfStats::add(Section section, Int64 ticks)
 		return;
 	}
 	s_frame[section] += ticks;
+}
+
+Int64 PerfStats::cycles()
+{
+	ULONG64 c = 0;
+	QueryThreadCycleTime(GetCurrentThread(), &c);
+	return (Int64)c;
+}
+
+void PerfStats::addCycles(Section section, Int64 c)
+{
+	if (section == CLIENT)
+		return;
+	s_frameCycles[section] += c;
+}
+
+void PerfStats::count(Counter counter, Int n)
+{
+	if (!g_enabled || !s_measuring)
+		return;
+	s_counts[counter] += n;
 }
 
 void PerfStats::addSub(SubSection sub, Int64 ticks)
@@ -830,6 +867,11 @@ void PerfStats::logicFrameDone()
 		return;
 	}
 	s_lastFrame = frame;
+	// (e12_ai) the sections' cycles
+	for (Int s = 0; s < SECTION_COUNT; ++s)
+		s_gameCycles[s] += s_frameCycles[s];
+	if (s_frameCycles[LOGIC] > s_gameCyclesLogicMax)
+		s_gameCyclesLogicMax = s_frameCycles[LOGIC];
 
 	const Int64 logic = s_frame[LOGIC];
 	addFrame(s_window, logic);

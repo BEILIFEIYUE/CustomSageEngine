@@ -21,6 +21,9 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/RA3AIPlayer.h"
+#include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
+#include "Common/PerfStats.h"
 
 #include "Common/Energy.h"
 #include "Common/GameState.h"
@@ -389,7 +392,7 @@ void RA3AIPlayer::update()
 	{
 		ProfilePart pp(Profile::STATES);
 		updateStates();
-		m_nextStates = TheGameLogic->getFrame() + STATE_FRAMES;
+		m_nextStates = nextTick(TheGameLogic->getFrame(), STATE_FRAMES);
 	}
 	// (R8.3) the base: what to build, where it goes; (R8.4) the units
 	{
@@ -584,6 +587,7 @@ void RA3AIPlayer::updateBank()
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::updateStates()
 {
+	PerfStats::count(PerfStats::CNT_AI_STATES);	// (e12_ai) -perfReport (reads only)
 	look();
 	const RA3AI::Personality &p = *m_personality;
 	// the budget: the best scoring one
@@ -644,6 +648,7 @@ void RA3AIPlayer::look()
 		else if (o->isKindOf(KINDOF_CASH_GENERATOR) && o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_TECH_BUILDING))
 			m_refineries.push_back(o);
 	}
+	PerfStats::count(PerfStats::CNT_AI_LOOK, static_cast<Int>(m_seen.size()));	// (e12_ai) -perfReport (reads only)
 	for (const Seen &s : m_seen)
 	{
 		const Object *o = s.obj;
@@ -742,6 +747,28 @@ Real RA3AIPlayer::power( Bool own, const RA3AI::Heuristic &h ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, e12_ai; the coordinator 11-14) STAND-IN: the AIs' periodic parts staggered by their player's index, as
+	updatePlacement's (frame + index) % PLACE_FRAMES: the states (every STATE_FRAMES), the strategy, the unit builder and
+	the build manager (each every second). The AIs all start in one frame, so each of them did each of those in the same
+	frame as the others, and where they met (every 105 frames) the players' update of the 12-player game took 15-19 ms
+	(e12_ai: the strategy 7-11 ms, the states 3.3 ms; the path requests the strategy's orders make came to the pathfinding
+	in one batch too). These cadences are our own (R8); how the original schedules its AI players is not known (a round
+	32 question). The first look as before; then the first frame after now with (frame + index) % every == 0. Rules 4
+	only (Red Alert 3's data, with the physics or the state machine; rules 3 as before); GGC_RA3_AI_STAGGER_OLD=1: now +
+	every, all in the same frame, as before */
+UnsignedInt RA3AIPlayer::nextTick( UnsignedInt now, UnsignedInt every ) const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STAGGER_OLD");
+	const Bool old = v != nullptr && v[0] == '1';
+	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	if (old || !rules4 || every <= 1)
+		return now + every;
+	const UnsignedInt f = now + 1;
+	const UnsignedInt r = (f + static_cast<UnsignedInt>(m_player->getPlayerIndex())) % every;
+	return r == 0 ? f : f + (every - r);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::pathExists( const ThingTemplate *tester, Bool water )
 {
 	// from near its base to near an enemy's (any of them); the pathfinder's zones (as for a unit of that kind: its
@@ -802,6 +829,7 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 //-------------------------------------------------------------------------------------------------
 Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 {
+	PerfStats::count(PerfStats::CNT_AI_VALUES);	// (e12_ai) -perfReport (reads only)
 	const Sage::XmlView &d = h.data;
 	switch (h.kind)
 	{

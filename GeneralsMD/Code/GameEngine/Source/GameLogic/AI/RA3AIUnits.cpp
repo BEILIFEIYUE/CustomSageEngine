@@ -591,7 +591,7 @@ void RA3AIPlayer::updateUnits()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (!m_openingDone || now < m_nextUnits)
 		return;
-	m_nextUnits = now + UNIT_FRAMES;
+	m_nextUnits = nextTick(now, UNIT_FRAMES);	// (rules 4, e12_ai) staggered by the player: nextTick
 	// (R8.8) no income, or saving for an MCV (no construction yard): no units, no defenses (RA3AIEmergency.cpp)
 	if (m_emergency & (EM_NO_INCOME | EM_NO_YARD))
 		return;
