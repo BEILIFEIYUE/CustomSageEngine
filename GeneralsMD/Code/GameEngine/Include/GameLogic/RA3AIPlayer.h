@@ -273,6 +273,8 @@ private:
 	void endOperation( size_t i, Bool home );
 	/// the tactic's orders to a member
 	void orderMember( Object *unit, size_t op, Bool started );
+	/// (rules 4, e16_ai) may this order go to the unit now (and recorded when it may): orderMember's gate
+	Bool mayOrder( const Object *unit, Int cmd, const Object *obj, const Coord3D *pos );
 	/// (R8.6) a team's CreateUnits entry the unit is one of (-1: none)
 	static Int createdAs( const RA3AI::TeamDef &team, const Object *unit );
 	/// (R8.6) an attack by transport: the passengers get in, the transports take them there and let them out
@@ -418,6 +420,9 @@ private:
 	};
 	std::map<ObjectID, Shot> m_shotSeen;		///< (R8.6) the enemies' shots it has seen (not saved)
 	std::map<ObjectID, UnsignedInt> m_dodging;	///< (R8.6) its units getting out of the way, until when (not saved)
+	/// (rules 4, e16_ai) the last order orderMember gave a unit (not saved)
+	struct LastOrder { Int cmd; ObjectID obj; Coord3D pos; UnsignedInt frame; Coord3D unitPos; UnsignedInt quietUntil; };
+	std::map<ObjectID, LastOrder> m_lastOrder;
 	UnsignedInt m_nextDodge;					///< (R8.6) (not saved)
 	// (R8.8) the powers, the emergencies (saved)
 	UnsignedInt m_nextPowers;			///< when the player's powers are looked at next

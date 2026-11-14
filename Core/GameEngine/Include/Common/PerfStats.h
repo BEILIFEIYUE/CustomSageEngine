@@ -130,6 +130,11 @@ namespace PerfStats
 		CNT_ENTER_LOOP,		///< 802190's 2000 UnitAICanEnterState failed (-> 1 MoveToGoal again: a new 85)
 		CNT_REQ_GATE,		///< requestPath not asked: on a special path node (786940's gate)
 		CNT_QUEUE_DUP,		///< queueForPath: the object already queued (6B0B10)
+		// (e16_ai) the RA3 AI's orders kept back (RA3AIPlayer::mayOrder; "summary aiorders")
+		CNT_AI_SKIP_SAME_FRAME,	///< the same order to the unit this frame already
+		CNT_AI_SKIP_GUARD,		///< the same guard to a unit guarding
+		CNT_AI_SKIP_BACKOFF,	///< the same order after one the unit did not move for (4 periods)
+		CNT_AI_SKIP_IMMOBILE,	///< a move to a unit that cannot move
 		COUNTER_COUNT
 	};
 	void count(Counter counter, Int n = 1);

@@ -574,6 +574,10 @@ void reportSummary()
 		(long long)s_counts[CNT_REQ_MOVE], (long long)s_counts[CNT_REQ_REPATH], (long long)s_counts[CNT_REQ_BLOCKED],
 		(long long)s_counts[CNT_REQ_CREATE85], (long long)s_counts[CNT_ENTER_LOOP], (long long)s_counts[CNT_REQ_GATE],
 		(long long)s_counts[CNT_QUEUE_DUP]);
+	// (e16_ai) the RA3 AI's orders kept back
+	say("summary aiorders skip_same_frame=%lld skip_guard=%lld skip_backoff=%lld skip_immobile=%lld",
+		(long long)s_counts[CNT_AI_SKIP_SAME_FRAME], (long long)s_counts[CNT_AI_SKIP_GUARD], (long long)s_counts[CNT_AI_SKIP_BACKOFF],
+		(long long)s_counts[CNT_AI_SKIP_IMMOBILE]);
 	if (s_game.zones > 0)
 	{
 		const double z = s_game.zones;

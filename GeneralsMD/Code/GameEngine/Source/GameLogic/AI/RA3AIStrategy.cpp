@@ -88,6 +88,9 @@
 #include <cmath>
 #include <map>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/OpenCNCRules.h"	// (e16_ai) rules 4
+#include "Common/LogicSwitch.h"	// (e16_ai) GGC_LOGIC_ENV
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (e16_ai) IMMOBILE / IMMOBILE_ALLOW_ROTATE
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -551,6 +554,83 @@ void RA3AIPlayer::endOperation( size_t i, Bool home )
 }
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, e16_ai; the coordinator 11-14) STAND-IN: how the original's AI keeps from ordering a unit again is not known
+	* (round 32, with the AI players' scheduling). Ours ordered each idle member every period (15 frames) whatever it was
+	* doing (a unit on GUARD is idle): the same guard to a ship guarding its place every second, the same attack move to a
+	* Tank Bounty Hunter that could not move (a path asked for each time), Micro's stuck units ordered again in the frame
+	* the strategy did. Now an order does not go when: the same order (type, object, point within 1) went to the unit this
+	* frame already; it is the same guard to a unit guarding (AI_GUARD); the same order went within 4 periods of one after
+	* which the unit did not move (20) (it waits 4 periods, then is ordered again); it is a move of any kind (move, attack
+	* move, guard a place, enter, hunt) to a unit that cannot move (IMMOBILE; Red Alert 3's IMMOBILE /
+	* IMMOBILE_ALLOW_ROTATE: a Tank Bounty Hunter in its hole). GGC_RA3_AI_REISSUE_OLD=1, or not rules 4: as before */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::mayOrder( const Object *unit, Int cmd, const Object *obj, const Coord3D *pos )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REISSUE_OLD");
+	const Bool old = v != nullptr && v[0] == '1';
+	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	if (old || !rules4 || unit == nullptr)
+		return TRUE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool moves = cmd == AICMD_MOVE_TO_POSITION || cmd == AICMD_ATTACKMOVE_TO_POSITION || cmd == AICMD_GUARD_POSITION ||
+	                   cmd == AICMD_ENTER || cmd == AICMD_HUNT || cmd == AICMD_MOVE_TO_POSITION_AND_EVACUATE;
+	if (moves)
+	{
+		static const Int immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
+		static const Int allowRotate = RA3WeaponStatuses::statusIndex("IMMOBILE_ALLOW_ROTATE");
+		if (unit->testStatus(OBJECT_STATUS_IMMOBILE) || (immobile >= 0 && RA3WeaponStatuses::isOn(unit, immobile)) ||
+		    (allowRotate >= 0 && RA3WeaponStatuses::isOn(unit, allowRotate)))
+		{
+			PerfStats::count(PerfStats::CNT_AI_SKIP_IMMOBILE);
+			return FALSE;
+		}
+	}
+	const Coord3D at = pos ? *pos : (obj ? *obj->getPosition() : *unit->getPosition());
+	const ObjectID objID = obj ? obj->getID() : INVALID_ID;
+	auto it = m_lastOrder.find(unit->getID());
+	if (it != m_lastOrder.end())
+	{
+		LastOrder &l = it->second;
+		const Real dx = l.pos.x - at.x, dy = l.pos.y - at.y;
+		if (l.cmd == cmd && l.obj == objID && dx * dx + dy * dy <= 1.0f)
+		{
+			if (l.frame == now)
+			{
+				PerfStats::count(PerfStats::CNT_AI_SKIP_SAME_FRAME);
+				return FALSE;
+			}
+			const AIUpdateInterface *ai = unit->getAI();
+			if (cmd == AICMD_GUARD_POSITION && ai && ai->getCurrentStateID() == AI_GUARD)
+			{
+				PerfStats::count(PerfStats::CNT_AI_SKIP_GUARD);
+				return FALSE;
+			}
+			if (now < l.quietUntil)
+			{
+				PerfStats::count(PerfStats::CNT_AI_SKIP_BACKOFF);
+				return FALSE;
+			}
+			const Real ux = unit->getPosition()->x - l.unitPos.x, uy = unit->getPosition()->y - l.unitPos.y;
+			if (l.quietUntil <= l.frame && ux * ux + uy * uy < 20.0f * 20.0f)
+			{
+				l.quietUntil = now + 4 * LOGICFRAMES_PER_SECOND;
+				PerfStats::count(PerfStats::CNT_AI_SKIP_BACKOFF);
+				return FALSE;
+			}
+		}
+	}
+	LastOrder n;
+	n.cmd = cmd;
+	n.obj = objID;
+	n.pos = at;
+	n.frame = now;
+	n.unitPos = *unit->getPosition();
+	n.quietUntil = 0;
+	m_lastOrder[unit->getID()] = n;
+	return TRUE;
+}
+
 void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 {
 	const Operation &op = m_ops[i];
@@ -580,7 +660,7 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 			place.y += dy / d * GATHER_DISTANCE;
 		}
 		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
-		if (distance2(*unit->getPosition(), place) > 150.0f * 150.0f)
+		if (distance2(*unit->getPosition(), place) > 150.0f * 150.0f && mayOrder(unit, AICMD_MOVE_TO_POSITION, nullptr, &place))
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &place, CMD_FROM_AI);
 	};
 	// (near the target, fighting what comes: within Distance of it)
@@ -589,8 +669,11 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		Coord3D place = at;
 		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 		if (distance2(*unit->getPosition(), place) > tac.distance * tac.distance)
-			RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &place, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
-		else
+		{
+			if (mayOrder(unit, AICMD_ATTACKMOVE_TO_POSITION, nullptr, &place))
+				RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &place, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		}
+		else if (mayOrder(unit, AICMD_GUARD_POSITION, nullptr, &place))
 			RA3Orders::aiGuardPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &place, GUARDMODE_NORMAL, CMD_FROM_AI);
 	};
 	// (R8.7) an engineer's team, an expansion's, a garrison's: together first, then the engineers capture the target, the
@@ -600,10 +683,16 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		if (!started)
 			gather();
 		else if (tac.kind == RA3AI::TK_ENGINEER && capturesIt(unit, target))
-			RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, target, CMD_FROM_AI);
+		{
+			if (mayOrder(unit, AICMD_ENTER, target, nullptr))
+				RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, target, CMD_FROM_AI);
+		}
 		else if (tac.kind == RA3AI::TK_GARRISON_BUILDING && target && target->getContain() &&
 		         target->getContain()->isValidContainerFor(unit, TRUE))
-			RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, target, CMD_FROM_AI);
+		{
+			if (mayOrder(unit, AICMD_ENTER, target, nullptr))
+				RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, target, CMD_FROM_AI);
+		}
 		else if (isExpansion(tac.kind) && RA3AI::unpacksOf(unit->getTemplate()).building)
 			;	// (updateExpansion's: its ability takes it there)
 		else
@@ -621,12 +710,16 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		const Real reach = ARRIVED + (target ? radiusOf(target) : 0.0f);
 		if (target && distance2(*unit->getPosition(), at) <= reach * reach &&
 		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
-			RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_AI_PLAYER, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		{
+			if (mayOrder(unit, AICMD_ATTACK_OBJECT, target, nullptr))
+				RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_AI_PLAYER, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		}
 		else
 		{
 			Coord3D go = at;
 			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
-			RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			if (mayOrder(unit, AICMD_ATTACKMOVE_TO_POSITION, nullptr, &go))
+				RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		}
 		return;
 	}
@@ -659,11 +752,13 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 			}
 			Coord3D go = best ? *best->getPosition() : home;
 			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
-			RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			if (mayOrder(unit, AICMD_ATTACKMOVE_TO_POSITION, nullptr, &go))
+				RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 			break;
 		}
 		case RA3AI::TK_HUNT:
-			RA3Orders::aiHunt(ai, RA3Orders::ORIGIN_AI_PLAYER, CMD_FROM_AI);
+			if (mayOrder(unit, AICMD_HUNT, nullptr, unit->getPosition()))
+				RA3Orders::aiHunt(ai, RA3Orders::ORIGIN_AI_PLAYER, CMD_FROM_AI);
 			break;
 		default:
 			break;
