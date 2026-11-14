@@ -897,6 +897,22 @@ static LONG WINAPI crashTraceHandler(EXCEPTION_POINTERS *e)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// OpenCNC (the recorder's writes, the coordinator 11-14): the replay's buffered rest on a crash (Recorder.cpp sets it while
+// it records); guarded, as the heap may be broken by then
+extern void (*g_ggcReleaseCrashFlush)();
+static void crashFlushReplay()
+{
+	if (g_ggcReleaseCrashFlush == nullptr)
+		return;
+	__try
+	{
+		g_ggcReleaseCrashFlush();
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+	}
+}
+
 // UnHandledExceptionFilter ===================================================
 /** Handler for unhandled win32 exceptions. */
 //=============================================================================
@@ -913,6 +929,7 @@ static LONG WINAPI UnHandledExceptionFilter( struct _EXCEPTION_POINTERS* e_info 
 
 	MiniDumper::shutdownMiniDumper();
 #endif
+	crashFlushReplay();
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 

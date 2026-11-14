@@ -53,6 +53,7 @@
 #include "GameClient/ParticleSys.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/GameLogic.h"
+#include "Common/Recorder.h"	// OpenCNC (the recorder's writes): the replay flushed before a save
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptEngine.h"
@@ -556,6 +557,10 @@ SaveResult GameState::saveGame( AsciiString filename, UnicodeString desc,
 		return SaveResult( SC_NO_FILE_AVAILABLE );
 
 	}
+
+	// OpenCNC (the recorder's writes, the coordinator 11-14): what is waiting of the replay goes to its file first
+	if( TheRecorder )
+		TheRecorder->flushReplay();
 
 	// make absolutely sure the save directory exists
 	CreateDirectory( getSaveDirectory().str(), nullptr );

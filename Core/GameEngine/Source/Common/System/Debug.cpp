@@ -206,8 +206,14 @@ static void TriggerMiniDump()
 }
 
 
+// OpenCNC (the recorder's writes, the coordinator 11-14): set by the recorder while it records (Recorder.cpp): the replay's
+// buffered rest written before the process ends (_exit skips stdio's own flush)
+void (*g_ggcReleaseCrashFlush)() = nullptr;
+
 void ReleaseCrash(const char *reason)
 {
+	if (g_ggcReleaseCrashFlush != nullptr)
+		g_ggcReleaseCrashFlush();
 	const DebugCrashHandler crashHandler = DebugGetCrashHandler();
 	if (crashHandler != nullptr)
 	{
@@ -306,6 +312,8 @@ void ReleaseCrashLocalized(const AsciiString& p, const AsciiString& m)
 		return;
 	}
 
+	if (g_ggcReleaseCrashFlush != nullptr)
+		g_ggcReleaseCrashFlush();
 	const DebugCrashHandler crashHandler = DebugGetCrashHandler();
 	if (crashHandler != nullptr)
 	{

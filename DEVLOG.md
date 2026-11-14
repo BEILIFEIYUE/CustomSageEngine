@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 录像写盘改成批量落盘（新开关 GGC_RECORDER_FLUSH_OLD，不分规则集）
+- **起因**：perf 里 72.6 / 29.0 / 34.7 ms 三帧都是 commands / recorder 在等 I/O。RecorderClass::updateRecord 每帧只要写了网络消息就 `m_file->flush()`；录像文件是 stdio 缓冲（BUFSIZ 512 字节），每次 flush 就是一次 fflush → WriteFile，逻辑线程在这里等盘。真玩时玩家同样会卡，将军也一样。
+- **改法**（默认新；`GGC_RECORDER_FLUSH_OLD=1` 照旧；只管 I/O、不进逻辑和 CRC，用 getenv）：录像文件 64 KiB 缓冲；有待写数据时每 150 帧（10 秒）flush 一次；停录 / 重置 / 析构照旧 close（fclose 写全）；存盘前（GameState::saveGame）先 flush；崩溃时 ReleaseCrash / ReleaseCrashLocalized（它们以 _exit 结束，会跳过 stdio 的冲刷）和 WinMain 的未处理异常过滤器（minidump 之后，用 __try 包住）经钩子 `g_ggcReleaseCrashFlush` 先 flush。写进文件的字节和顺序不变，只改落盘时机。
+- **验证**：
+  - e15a：同一 exe 新旧各录一局——RA3 ai6v6 规则 4（CRC 2e7f242e ×2，录像 2247720 字节）、将军 -skirmish 2（第 600 帧存盘、3000 帧退出，CRC c7f2cca0 ×2，录像 250084 字节）；逐字节比只差头里的墙钟时间（偏移 14–15 开始时间；RA3 78–83、将军 66–71 日期时间），其余全同。
+  - c43（前缀 lr44，对 lr43）：全部集 CRC 和期望都不变（fullpar 各集、xr4 / xr4g2、sg、ai、桥集、k、pf、n、e、伤害新记录 dg4 / dxr4 / dsg / dpf）；强检 61 个开关 =1 = lr43h。
+  - perf：默认档 ×4 = 22.38 / 23.71 / 19.97 / 25.99 ms（recorder 最大 0.04 / 0.05 / 0.02 / 0.06 ms）；伤害新档 ×4 = 17.79 / 22.12 / 18.41 / 23.72 ms（recorder 最大 0.01 / 0.03 / 0.11 / 0.01 ms），两档都过。
+  - 另记：r3 有一局 80.93 ms（第 10501 帧：other 70.3、crc 6.8，recorder 只有 0.16），不是录像。那一局每帧最多逻辑周期 95.97 百万（按该局 3.76 百万周期 / 毫秒约 25.5 ms），所以这一帧至少 55 ms 不在逻辑线程的 CPU 上（等待或被系统挤掉）。other 再细分、记最坏帧自己的周期列进 DEFERRED。
+
 ### 规则 4 · S6 重发判据照 8084B0 / 786940 / 6B0B10（新开关 GGC_RA3_REPATH_OLD）、S5 码头 / 矿车的忽略照 7F3F00 / 8214C0（新开关 GGC_RA3_DOCK_IGNORE_OLD）
 - **依据**：第三十一轮结果 A 续三 31.1.3 (2)(5)、31.1.4，按原版代码 ar28.c 8084B0（185–355 行）核过；协调方 11-14 定的读法（结果 A 摘要有四处偏差，以代码为准）。两个开关默认新档、=1 照旧；都只在规则 4（红警 3 规则集 + 新物理 / 状态机）生效，规则 3 / 将军不变。
 - **S6**（GGC_RA3_REPATH_OLD）：

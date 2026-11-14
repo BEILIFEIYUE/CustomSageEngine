@@ -70,6 +70,30 @@ const char *lastReplayFileName = "00000000";	// a name the user is unlikely to e
 typedef int32_t replay_time_t;
 
 static time_t startTime;
+
+// OpenCNC (the recorder's writes, the coordinator 11-14): the replay file was flushed (fflush -> WriteFile) every frame
+// that wrote a network message, with stdio's 512-byte buffer: the game waited on the disk then (logic frames of 29-73 ms,
+// "commands" / "recorder" in -perfReport, by every rule set). Now the file has a 64 KiB buffer and what is waiting is
+// flushed every 150 frames (10 s), and at once before a save (GameState::saveGame) and on a crash (ReleaseCrash /
+// ReleaseCrashLocalized and the unhandled exception filter, through g_ggcReleaseCrashFlush); stopping, resetting and
+// closing the recorder close the file as before (fclose writes the rest). The bytes written are the same, in the same
+// order: only when they reach the disk changes (no logic, no CRC). GGC_RECORDER_FLUSH_OLD=1: as before (getenv: I/O only)
+static Bool recorderFlushOld()
+{
+	static const Bool old = getenv("GGC_RECORDER_FLUSH_OLD") && getenv("GGC_RECORDER_FLUSH_OLD")[0] == '1';
+	return old;
+}
+static const UnsignedInt RECORDER_FLUSH_FRAMES = 150;
+static const size_t RECORDER_BUFFER_BYTES = 64 * 1024;
+static Bool s_recorderPending = FALSE;		///< written since the last flush
+static UnsignedInt s_recorderFlushFrame = 0;	///< the frame of the last flush
+/// the crash path's flush (Debug.cpp's ReleaseCrash / ReleaseCrashLocalized, WinMain's exception filter)
+extern void (*g_ggcReleaseCrashFlush)();
+static void recorderCrashFlush()
+{
+	if (TheRecorder != nullptr)
+		TheRecorder->flushReplay();
+}
 // Offsets of the header fields patched while recording, in the format being written (OCNREP:
 // magic, format version, slot count, then the fields of the retail layout).
 static const UnsignedInt startTimeOffset = 6 + sizeof(UnsignedInt) + sizeof(UnsignedInt);
@@ -520,7 +544,23 @@ void RecorderClass::updateRecord()
 
 	if (needFlush) {
 		DEBUG_ASSERTCRASH(m_file != nullptr, ("RecorderClass::updateRecord() - unexpected call to fflush(m_file)"));
+		s_recorderPending = TRUE;
+	}
+	// (OpenCNC, the recorder's writes) each frame as before (GGC_RECORDER_FLUSH_OLD=1), else every RECORDER_FLUSH_FRAMES
+	if (s_recorderPending && m_file != nullptr &&
+		(recorderFlushOld() || TheGameLogic->getFrame() - s_recorderFlushFrame >= RECORDER_FLUSH_FRAMES)) {
 		m_file->flush();
+		s_recorderPending = FALSE;
+		s_recorderFlushFrame = TheGameLogic->getFrame();
+	}
+}
+
+/** OpenCNC (the recorder's writes): what is waiting of the replay goes to the file now (a save, a crash) */
+void RecorderClass::flushReplay()
+{
+	if (m_mode == RECORDERMODETYPE_RECORD && m_file != nullptr) {
+		m_file->flush();
+		s_recorderPending = FALSE;
 	}
 }
 
@@ -543,7 +583,12 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	m_fileName = getLastReplayFileName();
 	m_fileName.concat(getReplayExtention());
 	filepath.concat(m_fileName);
-	m_file = TheFileSystem->openFile(filepath.str(), File::WRITE | File::BINARY);
+	// (OpenCNC, the recorder's writes) a buffer for 10 s of messages (GGC_RECORDER_FLUSH_OLD=1: stdio's, as before)
+	m_file = TheFileSystem->openFile(filepath.str(), File::WRITE | File::BINARY,
+		recorderFlushOld() ? (size_t)File::BUFFERSIZE : RECORDER_BUFFER_BYTES);
+	s_recorderPending = FALSE;
+	s_recorderFlushFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	g_ggcReleaseCrashFlush = &recorderCrashFlush;
 	if (m_file == nullptr) {
 		DEBUG_ASSERTCRASH(m_file != nullptr, ("Failed to create replay file"));
 		return;
