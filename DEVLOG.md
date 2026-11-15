@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 规则 4 · 能力的靠近移动可以当命令（新开关 GGC_RA3_ABILITY_MOVE_OLD，先默认旧，=0 新，STAND-IN）；micro 不再给正在进房的单位重下进房（新开关 GGC_RA3_AI_REENTER_OLD，默认新，STAND-IN）
+- **起因**（e20a 诊断，协调方 11-14）：刚出厂的单位还在状态 7（出厂路径）时，能力发的靠近移动（ORIGIN_ABILITY，CMD_FROM_AI）在 AIUpdateInterface::privateMoveToPosition 里走将军的"临时移动 20 秒"；到期后状态 7 恢复，单位又开回出厂路径终点，能力因为单位"在动"不再重发。ai6v6 里蛋 8784 从 f15827 起一直朝海崖上的出口 3301 5841 延伸到局终、展开点 512 外没展开（电厂没建成）；aiemergency 里新 MCV 开到离点 90 以后被拉回战车厂出口，直到 gives up。不是部分路或分区问题（一路上将军区判定可达）。
+- **改法一**（GGC_RA3_ABILITY_MOVE_OLD=0 时，只在规则 4）：RA3SpecialAbilityUpdate 的"先走进范围"改由 RA3Orders::aiAbilityApproach 发（标记 givingAbilityApproach），privateMoveToPosition 把它当命令：清状态机、进 AI_MOVE_TO，不设 20 秒计时（同 2026-11-04 AI 玩家移动 GGC_RA3_AI_MOVE_TEMP_OLD 的做法）。**先默认旧**：新做法下 ai2 的局面分叉，第一辆 Sputnik 及时展开后，盟军电脑的 Vindicator 先后炸掉施工中的 Outpost 和施工中的第三个精炼厂（2000 白花，AI 存钱到 f6030 左右才够），第 13 行"SovietRefinery ≥ 3"失败；要不要转默认新由用户定，定了单独一步转。原版 73F6E0 靠近时用什么命令不知道（第三十二轮）。
+- **改法二**（T4 W3 (a)，默认新）：RA3AIPlayer::alreadyEntering——micro 的 aiEnter 不再发给已经在 15 AI_ENTER、目标相同的单位（照 mayOrder 的守卫规则；将来的 54 同理）。e20a：ai6v6 N0 里工程师 2069、动员兵 6587 各被每 15 帧重下三次进房，每次一条新的 85 请求。计数 PerfStats CNT_AI_SKIP_REENTER（summary aiorders skip_reenter）。W3 (b)（工程师停在油井半径外的 1↔2000 环）随码头包做。
+- **验证**（c48，前缀 lr49，对 lr48）：
+  - 默认档期望一条没变；CRC 只在规则 4 的 AI 局变（改法二）：xr4g2 的 pf_survey3 / pf_survey5，桥集 4d / 4f 的 pf_feasel2 / pf_feasel5 / pf_ssmith2，ai 集 ai3v3_r4d / r4f（skip_reenter 各 8），pf 的 ai6v6 d / n0，n 的 pf_survey3 / 5；g4、xr4 和其余各集 0 差；规则 3 / 将军 0 差，将军录像和 b7 录像 0 差。
+  - 同一性：REENTER_OLD=1 时 g4 / xr4 逐帧 = lr48g4 / lr48xr4（各 128 局）；强检 66 个开关 =1 = lr48h。
+  - ABILITY_MOVE_OLD=0 的记录（g4 / xr4）：判定变化只有 ai2 第 13 行（3/0 → 2/1）；CRC 变化 ai2、aiemergency、aiwalls、pf_survey2 / 3 / 5。冒烟（e20b）：蛋不再卡出口（ai6v6 电厂 17 → 28，gives up 33 → 15），aiemergency 的 MCV 早 1026 帧展开，玩家的展开（game_japan / soviet / allies）CRC 不变。
+  - perf 默认档 ×4：20.35 / 18.67 / 23.65 / 21.50 ms，都过（br_r4 26.56）。
+
 ### 规则 4 · AI 展开单位不再反复去同一个展不开的点：能力自己报失败、AI 封点 60 秒（新开关 GGC_RA3_AI_EXPAND_PLACE_OLD，默认新，STAND-IN）；部分路到达（GGC_RA3_PARTIAL_ARRIVE_OLD，默认旧）
 - **起因**（e18 / e19 诊断，协调方 11-14）：ai6v6 里一辆 Sputnik 被 AI 每个周期派去同一个点（3480 3504）展开，能力每次报"no room for SovietOutpost here"（合法建造码 1），一局 248 次，最后被打掉。
 - **根子**：AI 下令不带角度时，能力是在单位停下的位置检查建筑能不能放（replacePlace 只有给了角度才用下令点）；单位停在离 AI 选的点几格的地方，碰到悬崖。AI 选点时在候选点上检查是过的，所以一直派回同一个点。

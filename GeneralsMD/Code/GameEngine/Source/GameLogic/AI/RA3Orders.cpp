@@ -88,6 +88,7 @@ namespace
 {
 Int s_moduleOrders = 0;
 Int s_aiPlayerOrders = 0;	// (2026-11-04) RA3Orders::givingAIPlayerOrder
+Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
 
 /// while a module's own order is given (RA3Orders::givingModuleOrder); and the AI player's (givingAIPlayerOrder)
 struct ModuleOrder
@@ -124,6 +125,11 @@ Bool givingModuleOrder()
 Bool givingAIPlayerOrder()
 {
 	return s_aiPlayerOrders > 0;
+}
+
+Bool givingAbilityApproach()
+{
+	return s_abilityApproach > 0;
 }
 
 const char *originName(Origin origin)
@@ -169,6 +175,15 @@ void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, 
 	logOrder(ai, origin, "move", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiMoveToPosition(pos, cmdSource);
+}
+
+void aiAbilityApproach(AIUpdateInterface *ai, const Coord3D *pos, CommandSourceType cmdSource)
+{
+	logOrder(ai, ORIGIN_ABILITY, "move", cmdSource);
+	const ModuleOrder moduleOrder(ORIGIN_ABILITY);
+	++s_abilityApproach;
+	ai->aiMoveToPosition(pos, cmdSource);
+	--s_abilityApproach;
 }
 
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)

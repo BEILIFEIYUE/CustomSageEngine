@@ -430,7 +430,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				// move while it is busy) and the dock would take it back
 				if (m_offWork && !ai->isIdle())
 					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
-				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &aim, CMD_FROM_AI);
+				// (rules 4, e21_amove) an order, not a state's own move (AIUpdateInterface::privateMoveToPosition)
+				RA3Orders::aiAbilityApproach(ai, &aim, CMD_FROM_AI);
 				m_moving = TRUE;
 				m_stateEnd = now + LOGICFRAMES_PER_SECOND;
 			}

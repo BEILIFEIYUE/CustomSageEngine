@@ -632,6 +632,28 @@ Bool RA3AIPlayer::mayOrder( const Object *unit, Int cmd, const Object *obj, cons
 	return TRUE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, e21_amove; the coordinator 11-14, round 31 T4 W3 (a)) the micro sends infantry in a fight into a building
+	* near every 15 frames (aiEnter) until it is in, also to a unit already entering that building (15 AI_ENTER, the same
+	* goal): a new path request each time (e20a, ai6v6 N0: an engineer and a conscript three times each); mayOrder's
+	* criterion (the same order to a unit already doing it: as its guard rule) now keeps that enter back (MoveToGoalAndEnter,
+	* 54, once built: the same). STAND-IN as mayOrder: how the original's AI keeps from ordering a unit again is not known
+	* (round 32). GGC_RA3_AI_REENTER_OLD=1, or not rules 4: as before */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::alreadyEntering( const Object *unit, const Object *target ) const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REENTER_OLD");
+	const Bool old = v != nullptr && v[0] == '1';
+	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	if (old || !rules4 || unit == nullptr || target == nullptr)
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>(unit)->getAI();
+	if (ai == nullptr || ai->getCurrentStateID() != AI_ENTER || ai->getGoalObject() != target)
+		return FALSE;
+	PerfStats::count(PerfStats::CNT_AI_SKIP_REENTER);
+	return TRUE;
+}
+
 void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 {
 	const Operation &op = m_ops[i];

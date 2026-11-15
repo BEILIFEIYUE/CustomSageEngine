@@ -67,6 +67,9 @@ Bool givingModuleOrder();
 /// OpenCNC (Red Alert 3, 2026-11-04): TRUE while the skirmish AI player (RA3AIPlayer / RA3AIStrategy) gives an order here
 /// (ORIGIN_AI_PLAYER): AIUpdateInterface::privateMoveToPosition takes its move as an order, not as a state's own move
 Bool givingAIPlayerOrder();
+/// (rules 4, e21_amove) TRUE while a unit's ability sends it into its range (aiAbilityApproach):
+/// AIUpdateInterface::privateMoveToPosition takes that move as an order too with GGC_RA3_ABILITY_MOVE_OLD=0 (old by default)
+Bool givingAbilityApproach();
 
 // the AICommandInterface calls the modules make, one each
 void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
@@ -77,6 +80,8 @@ void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
 /// command's source (AI+0x50), setState(96). FALSE: not there (no SageMachine, no native 96): nothing done
 Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID, Object *goal, CommandSourceType cmdSource);
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
+/// (rules 4, e21_amove) a unit's ability (ORIGIN_ABILITY) sending it into its range: aiMoveToPosition with givingAbilityApproach
+void aiAbilityApproach(AIUpdateInterface *ai, const Coord3D *pos, CommandSourceType cmdSource);
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource);
 void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Int maxShotsToFire,

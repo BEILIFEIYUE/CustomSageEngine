@@ -711,7 +711,8 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 						bestD = d;
 					}
 				}
-				if (best)
+				// (rules 4, e21_amove) not again to a unit already entering it (alreadyEntering)
+				if (best && !alreadyEntering(u, best))
 				{
 					RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, best, CMD_FROM_AI);
 					if (tell && reportFrames())

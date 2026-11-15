@@ -275,6 +275,8 @@ private:
 	void orderMember( Object *unit, size_t op, Bool started );
 	/// (rules 4, e16_ai) may this order go to the unit now (and recorded when it may): orderMember's gate
 	Bool mayOrder( const Object *unit, Int cmd, const Object *obj, const Coord3D *pos );
+	/// (rules 4, e21_amove) the unit already enters target (AI_ENTER, that goal): the micro's enter does not go again
+	Bool alreadyEntering( const Object *unit, const Object *target ) const;
 	/// (R8.6) a team's CreateUnits entry the unit is one of (-1: none)
 	static Int createdAs( const RA3AI::TeamDef &team, const Object *unit );
 	/// (R8.6) an attack by transport: the passengers get in, the transports take them there and let them out

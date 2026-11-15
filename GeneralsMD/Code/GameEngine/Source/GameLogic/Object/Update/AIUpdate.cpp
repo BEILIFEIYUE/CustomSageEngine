@@ -4330,7 +4330,18 @@ void AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSource
 	const Bool s_aiMoveTempOld = GGC_LOGIC_ENV("GGC_RA3_AI_MOVE_TEMP_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_MOVE_TEMP_OLD")[0] == '1';
 	const Bool aiPlayerOrder = !s_aiMoveTempOld && RA3Orders::givingAIPlayerOrder()
 		&& OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3;
-	if (!isIdle() && cmdSource == CMD_FROM_AI && !aiPlayerOrder) {
+	// (rules 4, e21_amove; the coordinator 11-14) a unit's ability sending it into its range (RA3SpecialAbilityUpdate's
+	// "into range first": RA3Orders::aiAbilityApproach) is an order too, not a state's own move. A unit just out of its
+	// factory (7 AIFollowExitProductionPathState) went on the 20 s temporary move, then 7 took it back to the exit path's
+	// end, and the ability, which sends its move again only to a unit not moving, never did: a nanocore 512 from its place
+	// to the game's end, the AI's new MCV driving back to the war factory's exit until it gave up (e20a). STAND-IN: what
+	// command the original's ability (73F6E0) moves the unit with is not known (round 32). Old by default for now (the
+	// coordinator 11-14: with it new ai2 forks and its third refinery is bombed: the user decides; GGC_RA3_ABILITY_MOVE_OLD=0:
+	// new, rules 4 only; unset or =1: as before)
+	const char *abilityMoveOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_MOVE_OLD");
+	const Bool abilityOrder = abilityMoveOld != nullptr && abilityMoveOld[0] == '0' && RA3Orders::givingAbilityApproach()
+		&& (OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE));
+	if (!isIdle() && cmdSource == CMD_FROM_AI && !aiPlayerOrder && !abilityOrder) {
 		// This is an internally generated move to, and we are in a non-idle state. [8/19/2003]
 		// Our state could be the source of this command, so
 		// Move for 20 seconds [8/19/2003]

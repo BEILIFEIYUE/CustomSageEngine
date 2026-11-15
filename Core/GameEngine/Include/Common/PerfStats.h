@@ -135,6 +135,7 @@ namespace PerfStats
 		CNT_AI_SKIP_GUARD,		///< the same guard to a unit guarding
 		CNT_AI_SKIP_BACKOFF,	///< the same order after one the unit did not move for (4 periods)
 		CNT_AI_SKIP_IMMOBILE,	///< a move to a unit that cannot move
+		CNT_AI_SKIP_REENTER,	///< (e21_amove) the micro's enter to a unit already entering that building
 		COUNTER_COUNT
 	};
 	void count(Counter counter, Int n = 1);
