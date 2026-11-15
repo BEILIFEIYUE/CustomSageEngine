@@ -3219,7 +3219,7 @@ Bool AIUpdateInterface::isPathAvailable( const Coord3D *destination ) const
 
 	const Coord3D *myPos = getObject()->getPosition();
 
-	return TheAI->pathfinder()->clientSafeQuickDoesPathExist( m_locomotorSet, myPos, destination );
+	return TheAI->pathfinder()->gzNotedQuick( "AIUpdateInterface::isPathAvailable", m_locomotorSet, myPos, destination );	// (GZ2)
 
 }
 
@@ -3239,6 +3239,7 @@ Bool AIUpdateInterface::isQuickPathAvailable( const Coord3D *destination ) const
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 	return TheAI->pathfinder()->clientSafeQuickDoesPathExist(m_locomotorSet, myPos, destination);
 #else
+	TheAI->pathfinder()->gzNoted( "AIUpdateInterface::isQuickPathAvailable" );	// (GZ2)
 	return TheAI->pathfinder()->clientSafeQuickDoesPathExistForUI(m_locomotorSet, myPos, destination);
 #endif
 

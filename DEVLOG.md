@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 规则 4 · 三处快速可达判定照 6AF940（新开关 GGC_RA3_GZ_QUICK_OLD，默认新；"规则 4 跳过将军区"第二步 GZ2）；规则 4 下从没调到的将军区使用者调到时打印一次；perf 加 "summary reach"
+- **换成 6AF940**（6AF3A0 + 68B050，ignore 0，与原版 6AF940 的各调用者一致；r31 fc31.c、callers.tsv）：
+  - checkForAdjust：adjustDestination 的兜底吸附，对应原版 6B0180 / 6B0420；
+  - checkForPossible：adjustToPossibleDestination，攻击时在目标附近找点。规则 4 下改为"从物体到该格的点走 6AF940"，物体经新参数传入。原版攻击靠近怎么找点不知道，标 STAND-IN，第三十二轮；
+  - 碾压判定 75CE20（RA3PushGame::crushes）：r24 已标明是 6AF940。
+- **ra3PointFindChain 拆成两段**：物体相关的检查留在原函数，其余移到 ra3PointFindChainCore，代码不变。
+- **留在将军区**（GZ4 时改成用到才算），各有原因：
+  - RA3AIPlayer::findPath：我们 AI 自己的 STAND-IN 问题，原版没有对应调用。它的取点在 10 格上，船在岸边、船厂时，点下的 20 格是陆地 / 悬崖 / 建筑，RA3 区会判"没路"，ai2 第 11、13 行因此失败。
+  - PartitionManager 的"能走到的位置"：DockUpdate 的码头靠近点，是我们对码头骨骼的替身，随码头包一起去掉。
+  - 将军寻路本身（findClosestPath / 层级寻路等）：随四开关预算包和 N0 转默认一起去掉。
+  - 以上各条都记进了 DEFERRED。
+- **调到就打印一次**："[gz] rules 4: … reached"。对象是 GZ0 统计里 140 局规则 4 一次都没调到的使用者：clientSafeQuickDoesPathExistForUI、findGroundPath、findSafePath、patchPath、findBrokenBridge、isPathAvailable / isQuickPathAvailable、NavMeshSystem 的桥判定 4 处、GameLogicDispatch 的集结点判定。只作证，不断言。
+- **参数核对的结论**：原版 6AF940 的调用者几乎都传 ignore 0。"走到某个物体"在原版用的是 6AFAE0 那一套（码 3：起点在建筑脚印里），不是 6AF940 加 ignore。
+- **perf**："summary reach"并列给出 6AF3A0 和将军 quick 的总耗时和次数。
+- **验证**（c53，前缀 lr54，对 lr53）：35 组期望全部不变。CRC 不同的都是规则 4 的局（GZ_QUICK_OLD=1 时全部回到 lr53）：g4 / xr4 各 6 局（enginestatus、pf_survey3/4/5/6/12），4dbr / 4fbr 各 2 局（pf_feasel2、pf_ssmith2），ai 4 局（ai1v1_allies_soviet、ai1v1_soviet_japan 的 r4d / r4f），k 1 局（orig_test4_d），pf 的 ai6v6；n 组（四开关 =0 的记录，不是门槛）5 局。其余各组 CRC 全同：规则 3、回放、强通过都不变。GZ_QUICK_OLD=1 = lr53（g4 / xr4 全同，ai6v6 19c3dc11）；强通过 73 个 =1 = lr53h。perf r4 ×4 最坏 18.83 / 28.03 / 17.25 / 26.15 ms，平均 4.88（lr53 是 4.20）。r3 同一轮也从 2.41 涨到 2.63，所以是机器变慢；28.03 和 26.15 那两帧是 players + objects，不是寻路。复测（c53p，同一个 exe）：最坏 24.26 / 22.80 / 21.51 / 26.32 ms，全部 PASS，平均 5.18；这一轮 r3 平均 2.97（lr53 是 2.41），机器更慢。r4_1 的最坏帧里寻路占 13.42，就是一次将军区重算（GZ4 的对象）。summary reach：6AF3A0 约 700 ms / 135730 次，将军 quick 约 20 ms / 86009 次；将军区 81 次，521–577 ms。
+
 ### 规则 4 · 寻路区的层级 1 只建被问到的那一类（新开关 GGC_RA3_ZL1_LAZY_OLD，默认新，纯优化；"规则 4 跳过将军区"第一步 GZ1）
 - **做法**：层级 1 拆成三部分：各类的表、人类档（先扫一遍有没有 0x40000 的区，再按类建表）、两张附加表（+85140 / +85160）。每部分各有一个"脏"标记，在 ra3ZoneRebuild 结束时全部置脏；哪一部分第一次被逻辑路径问到，就只建那一部分。三部分用的是原 ra3ZoneLevel1 的同一份代码，ra3ZoneLevel1 本身改成依次调用这三部分。
 - **等价与确定性**（协调方 11-15 的硬要求）：

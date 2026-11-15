@@ -902,7 +902,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	const Bool s_bridgeRouteOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
 	if ((unreachable || farGoal) && !layered && !s_bridgePartialOff && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge()
 		&& obj != nullptr && obj->getAI() != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr
-		&& TheAI->pathfinder()->clientSafeQuickDoesPathExist(obj->getAI()->getLocomotorSet(), from, to))
+		&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getLocomotorSet(), from, to))
 	{
 		Path *route = nullptr;
 		if (s_bridgeRouteOff)
@@ -1150,7 +1150,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		}
 		// (a bridge the grid's zones do not join end to end, for this unit: not one to go over)
 		if (ok && s.e[0].area != s.e[1].area
-			&& TheAI->pathfinder()->clientSafeQuickDoesPathExist(obj->getAI()->getLocomotorSet(), &s.e[0].at, &s.e[1].at))
+			&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getLocomotorSet(), &s.e[0].at, &s.e[1].at))
 			spans[spanCount++] = s;
 	}
 	// (the shortest way: Dijkstra over the start (node 0), the goal (1) and the bridges' ends (2 + 2 i + k); within an area
@@ -1326,7 +1326,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 			TheAI->pathfinder()->nearestStandableRA3(obj, &farAt);
 		// (only a leg the grid's zones join: a search that finds nothing searches its whole area)
 		Path *over = nullptr;
-		if (TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &farAt))
+		if (TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", locos, &at, &farAt))
 		{
 			++s_legs;
 			over = TheAI->pathfinder()->findGridPathRA3(const_cast<Object *>(obj), locos, &at, &farAt);
@@ -1334,7 +1334,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		if (over == nullptr || over->getFirstNode() == nullptr)
 		{
 			// (left out for 10 s)
-			if (over != nullptr || TheAI->pathfinder()->clientSafeQuickDoesPathExist(locos, &at, &farAt))
+			if (over != nullptr || TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", locos, &at, &farAt))
 				if (ordinals[i] >= 0 && ordinals[i] < RA3_ROUTE_MAX_BRIDGES)
 					m_ra3LegBlockedUntil[ordinals[i]] = frameNow + 10 * LOGICFRAMES_PER_SECOND;
 			if (s_routeLog)

@@ -182,7 +182,7 @@ const char *const s_sectionNames[SECTION_COUNT] =
 };
 
 const char *const s_subNames[SUB_COUNT] = { "contacts", "collide", "terrain", "commands", "destroy", "stores", "ra3game",
-	"steering", "navmesh", "recorder", "goalsnap" };
+	"steering", "navmesh", "recorder", "goalsnap", "reachchain", "quickpath" };
 
 double ms(Int64 ticks)
 {
@@ -589,6 +589,9 @@ void reportSummary()
 	// (c51) the goal snap: its whole time, its calls, the spirals walked to their end
 	say("summary goalsnap ms=%.1f calls=%lld exhausted=%lld worst_frame_ms=%.2f", ms(s_game.sub[SUB_GOALSNAP]),
 		(long long)s_counts[CNT_SNAP_CALLS], (long long)s_counts[CNT_SNAP_EXHAUSTED], ms(s_game.worstSub[SUB_GOALSNAP]));
+	// (GZ2) the reach tests: 6AF3A0's and Generals' zones' quick path's whole time and calls
+	say("summary reach chain_ms=%.1f chain_calls=%lld quick_ms=%.1f quick_calls=%lld", ms(s_game.sub[SUB_REACHCHAIN]),
+		(long long)s_counts[CNT_CHAIN_CALLS], ms(s_game.sub[SUB_QUICKPATH]), (long long)s_counts[CNT_QUICK_CALLS]);
 	// (c51) the zone builds, each kind: how many, the whole time, the longest (its frame)
 	say("summary zonebuilds generals n=%d ms=%.1f max=%.2f@%u ra3rebuild n=%d ms=%.1f max=%.2f@%u ra3level1 n=%d ms=%.1f max=%.2f@%u "
 		"ra3aux n=%d ms=%.1f max=%.2f@%u nonlogic=%lld",

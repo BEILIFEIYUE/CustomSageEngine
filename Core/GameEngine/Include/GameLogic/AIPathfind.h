@@ -304,6 +304,14 @@ public:
 	Bool ra3G20AdjustGoal( Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick = FALSE );
 	/// rules 4 only (decision 5, 11-09): physics on (ra3PathCapOn) and the rules version 3 or later; the E4 defaults' gate
 	static Bool ra3Rules4Game();
+	/// (GZ2) rules 4 (GGC_RA3_GZ_QUICK_OLD unset): a quick path from a to b is 6AF940 (6AF3A0 + 68B050) for obj; else Generals'
+	/// zones' (clientSafeQuickDoesPathExist). site: who asks (the diagnosis's)
+	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,
+		ObjectID ignore = INVALID_ID );
+	static Bool ra3GZQuickNew();
+	/// (GZ2) a user of Generals' zones no rules-4 game reached (GZ0, 140 games): printed once if one does
+	void gzNoted( const char *what ) const;
+	Bool gzNotedQuick( const char *what, const LocomotorSet &set, const Coord3D *a, const Coord3D *b );
 	/// OpenCNC (e4_r28; IDA round 28 B 8.8) the running request's req+56 (its line tests look at moving friends too: 69BBF0's
 	/// ctx+17) for the unit id (INVALID_ID: none); AIUpdateInterface::computePath. GGC_RA3_LINE_MOVING_OLD=1: never
 	void ra3SetLineMoving( ObjectID id ) { m_ra3LineMovingId = id; }
@@ -501,7 +509,7 @@ protected:
 	Bool checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
 																const Object *victim, const Coord3D *victimPos,
 																Int iRadius, Bool center,Coord3D *dest) ;
-	Bool checkForPossible(Bool isCrusher, Int fromZone,  Bool center, const LocomotorSet& locomotorSet,
+	Bool checkForPossible(const Object *obj, Bool isCrusher, Int fromZone,  Bool center, const LocomotorSet& locomotorSet,
 		Int cellX, Int cellY, PathfindLayerEnum layer, Coord3D *dest, Bool startingInObstacle) ;
 	void getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center);
 	void adjustCoordToCell(Int cellX, Int cellY, Bool centerInCell, Coord3D &pos, PathfindLayerEnum layer);
@@ -715,6 +723,10 @@ private:
 	Int ra3PointFindChain( const Object *obj, const Coord3D &from, const Coord3D &to, const LocomotorSet *locoSet, ObjectID ignore,
 		Int *detail = nullptr ) const;
 	static Bool ra3FindChainReached( Int code, const Object *obj );
+	/// (GZ2) 6AF3A0's part after the object's tests (the same code; ra3PointFindChain's rest)
+	Int ra3PointFindChainCore( const Coord3D &from, const Coord3D &to, ObjectID ignore, Int *detail, LocomotorSurfaceTypeMask surfaces,
+		UnsignedInt mask, Int cls, Bool human ) const;
+
 	static Bool ra3ReachZonesOld();
 	/// (c50) GGC_RA3_ADJUST_REACH_OLD=1: the goal snap's reach tests (690F20 / 693A00) on our zones' quick path, as before
 	static Bool ra3AdjustReachOld();

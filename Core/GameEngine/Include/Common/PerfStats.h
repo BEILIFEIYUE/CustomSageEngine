@@ -106,6 +106,8 @@ namespace PerfStats
 		SUB_NAVMESH,	///< the navmesh built
 		SUB_RECORDER,	///< (2026-11-02) the recorder alone (in "commands": the replay written, flushed)
 		SUB_GOALSNAP,	///< (c51) the goal snap (Pathfinder::adjustGoalNearestRA3: 690F20 / Goal_pickPoint's)
+		SUB_REACHCHAIN,	///< (GZ2) 6AF3A0 (Pathfinder::ra3PointFindChainCore)
+		SUB_QUICKPATH,	///< (GZ2) Generals' zones' quick path (Pathfinder::clientSafeQuickDoesPathExist)
 		SUB_COUNT
 	};
 	void addSub(SubSection sub, Int64 ticks);
@@ -139,6 +141,8 @@ namespace PerfStats
 		CNT_AI_SKIP_REENTER,	///< (e21_amove) the micro's enter to a unit already entering that building
 		CNT_SNAP_CALLS,			///< (c51) the goal snaps (adjustGoalNearestRA3)
 		CNT_SNAP_EXHAUSTED,		///< (c51) those whose spiral found no cell (its whole budget walked)
+		CNT_CHAIN_CALLS,		///< (GZ2) 6AF3A0's calls
+		CNT_QUICK_CALLS,		///< (GZ2) clientSafeQuickDoesPathExist's calls
 		CNT_ZONE_NONLOGIC,		///< (GZ1) a level-1 table asked for outside the logic's update (not made; must be 0)
 		COUNTER_COUNT
 	};

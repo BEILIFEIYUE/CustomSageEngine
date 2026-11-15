@@ -40,6 +40,7 @@
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 
 #include "Common/PerfStats.h"
+#include <string>	// (GZ2)
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/CRCDebug.h"
@@ -1860,11 +1861,12 @@ Bool Pathfinder::checkForAdjust(Object *obj, const LocomotorSet& locomotorSet, B
 		if (obj->isKindOf(KINDOF_AIRCRAFT)) {
 			adjustedPathExists = true;
 		}	else {
-			Bool pathExists = clientSafeQuickDoesPathExist( locomotorSet, obj->getPosition(), dest);
-			if (!pathExists && clientSafeQuickDoesPathExist( locomotorSet, dest, &adjustDest)) {
+			// (GZ2) rules 4: 6AF940 (ra3QuickReach)
+			Bool pathExists = ra3QuickReach( "checkForAdjust", obj, locomotorSet, obj->getPosition(), dest);
+			if (!pathExists && ra3QuickReach( "checkForAdjust", obj, locomotorSet, dest, &adjustDest)) {
 				adjustedPathExists = true;
 			} else {
-				adjustedPathExists = clientSafeQuickDoesPathExist( locomotorSet, obj->getPosition(), &adjustDest);
+				adjustedPathExists = ra3QuickReach( "checkForAdjust", obj, locomotorSet, obj->getPosition(), &adjustDest);
 			}
 		}
 		if ( adjustedPathExists	) {
@@ -2829,11 +2831,22 @@ Bool Pathfinder::adjustTargetDestination(const Object *obj, const Object *target
 	return false;
 }
 
-Bool Pathfinder::checkForPossible(Bool isCrusher, Int fromZone,  Bool center, const LocomotorSet& locomotorSet,
+Bool Pathfinder::checkForPossible(const Object *obj, Bool isCrusher, Int fromZone,  Bool center, const LocomotorSet& locomotorSet,
 																	Int cellX, Int cellY, PathfindLayerEnum layer, Coord3D *dest, Bool startingInObstacle)
 {
 	PathfindCell *goalCell = getCell(layer, cellX, cellY);
 	if (!goalCell) return false;
+	// (GZ2) rules 4: the cell's point reached from the object by 6AF940 (ra3QuickReach), not Generals' zones
+	if (obj != nullptr && ra3GZQuickNew())
+	{
+		if (IS_IMPASSABLE(goalCell->getType())) return false;
+		Coord3D at;
+		adjustCoordToCell(cellX, cellY, center, at, layer);
+		if (!ra3QuickReach("checkForPossible", obj, locomotorSet, obj->getPosition(), &at))
+			return false;
+		*dest = at;
+		return true;
+	}
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 	if (goalCell->getType() == PathfindCell::CELL_OBSTACLE) return false;
 #else
@@ -2922,7 +2935,7 @@ Bool Pathfinder::adjustToPossibleDestination(Object *obj, const LocomotorSet& lo
 		for (count = delta; count>0; count--) {
 			i++;
 			limit--;
-			if (checkForPossible(isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
+			if (checkForPossible(obj, isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
 				if (checkDestination(obj, i, j, destinationLayer, radius, center)) {
 					return true;
 				}
@@ -2931,7 +2944,7 @@ Bool Pathfinder::adjustToPossibleDestination(Object *obj, const LocomotorSet& lo
 		for (count = delta; count>0; count--) {
 			j++;
 			limit--;
-			if (checkForPossible(isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
+			if (checkForPossible(obj, isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
 				if (checkDestination(obj, i, j, destinationLayer, radius, center)) {
 					return true;
 				}
@@ -2941,7 +2954,7 @@ Bool Pathfinder::adjustToPossibleDestination(Object *obj, const LocomotorSet& lo
 		for (count = delta; count>0; count--) {
 			i--;
 			limit--;
-			if (checkForPossible(isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
+			if (checkForPossible(obj, isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
 				if (checkDestination(obj, i, j, destinationLayer, radius, center)) {
 					return true;
 				}
@@ -2950,7 +2963,7 @@ Bool Pathfinder::adjustToPossibleDestination(Object *obj, const LocomotorSet& lo
 		for (count = delta; count>0; count--) {
 			j--;
 			limit--;
-			if (checkForPossible(isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
+			if (checkForPossible(obj, isCrusher, zone1, center, locomotorSet, i,j, destinationLayer, dest, isObstacle)) {
 				if (checkDestination(obj, i, j, destinationLayer, radius, center)) {
 					return true;
 				}
@@ -4520,6 +4533,48 @@ Int Pathfinder::ra3ZoneTZ( Int zone, UnsignedInt mask ) const
 //  the controlling player a human; ra3ZoneRootH). Code 3 comes only from 6AFAE0 (to an object): not here
 //-------------------------------------------------------------------------------------------------
 Bool Pathfinder::ra3ReachZonesOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_REACH_ZONES_OLD") ); }
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (GZ2, rules 4 without Generals' zones, step 2; the coordinator 11-15) the quick reach tests the original makes with
+// 6AF940 (6AF3A0 + 68B050): ra3QuickReach for an object (adjustDestination's checkForAdjust, adjustToPossibleDestination's
+// checkForPossible, the crush test 75CE20), each with the ignore the original's 6AF940 callers pass, 0 (6B0180, 6B0420, 75CD30,
+// the scripts' 57EDC0 ...: r31 fc31.c). Kept on Generals' zones (GZ4: computed only when one of them asks), with no original
+// 6AF940 call to follow: our AI's own question (RA3AIPlayer::findPath, a way for a kind of unit from its base to an enemy's
+// buildings: its points are valid on our 10-unit cells, and for a ship by a shore or a yard the 20-unit cell under it is land, a
+// cliff or a structure's, so Red Alert 3's zones said "no way" for ships: ai2 failed, e26e) and the partition's "a place it can
+// get to" (DockUpdate's approach positions, our stand-in for the dock's bones: the dock package).
+// GGC_RA3_GZ_QUICK_OLD=1, or not rules 4: Generals' zones' quick path, as before
+//-------------------------------------------------------------------------------------------------
+Bool Pathfinder::ra3GZQuickNew() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_GZ_QUICK_OLD") ); }
+
+Bool Pathfinder::ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,
+	ObjectID ignore )
+{
+	(void)site;
+	if (obj != nullptr && a != nullptr && b != nullptr && ra3GZQuickNew())
+		return ra3FindChainReached( ra3PointFindChain( obj, *a, *b, &set, ignore ), obj );
+	return clientSafeQuickDoesPathExist( set, a, b );
+}
+
+// (GZ2) the users of Generals' zones no rules-4 game reached in GZ0 (140 games: the xr4 set, the ai set's, four bridge maps,
+// ai6v6): each printed once when a rules-4 game does reach it (the evidence; no assertion)
+void Pathfinder::gzNoted( const char *what ) const
+{
+	if (!ra3Rules4Game() || what == nullptr)
+		return;
+	static std::vector<std::string> s_seen;
+	for (size_t i = 0; i < s_seen.size(); ++i)
+		if (s_seen[i] == what)
+			return;
+	s_seen.push_back( what );
+	fprintf( stderr, "[gz] rules 4: %s reached (a user of Generals' zones no rules-4 game had reached)\n", what );
+}
+
+Bool Pathfinder::gzNotedQuick( const char *what, const LocomotorSet &set, const Coord3D *a, const Coord3D *b )
+{
+	gzNoted( what );
+	return clientSafeQuickDoesPathExist( set, a, b );
+}
 Bool Pathfinder::ra3AdjustReachOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ADJUST_REACH_OLD") ); }
 Bool Pathfinder::ra3PickPointOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PICK_POINT_OLD") ); }
 
@@ -4596,6 +4651,15 @@ Int Pathfinder::ra3PointFindChain( const Object *obj, const Coord3D &from, const
 	if (obj == nullptr)
 		return 4;
 	const Bool human = obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN;
+	return ra3PointFindChainCore( from, to, ignore, detail, surfaces, mask, cls, human );
+}
+
+// (GZ2) 6AF3A0 after the object's tests: ra3PointFindChain's rest, unchanged (no object in it)
+Int Pathfinder::ra3PointFindChainCore( const Coord3D &from, const Coord3D &to, ObjectID ignore, Int *detail,
+	LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, Int cls, Bool human ) const
+{
+	PerfStats::SubScope chainScope( PerfStats::SUB_REACHCHAIN );	// (GZ2, reads only)
+	PerfStats::count( PerfStats::CNT_CHAIN_CALLS );
 	const Int zs = ra3LayersActive() ? ra3PointLayer( from ) : 1, zg = ra3LayersActive() ? ra3PointLayer( to ) : 1;
 	auto stand = [&]( const Coord3D &p, Int L ) -> Bool	// 69BAB0
 	{
@@ -6993,6 +7057,7 @@ struct GroundCellsStruct
 Path *Pathfinder::findGroundPath( const Coord3D *from,
 													 const Coord3D *rawTo, Int pathDiameter, Bool crusher)
 {
+	gzNoted( "findGroundPath" );	// (GZ2)
 	PerfStats::PathScope perfScope(PerfStats::PP_GROUND);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findGroundPath()"));
 #ifdef DEBUG_LOGGING
@@ -8263,6 +8328,7 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
 Bool Pathfinder::findBrokenBridge(const LocomotorSet& locoSet,
 																	const Coord3D *from, const Coord3D *to, ObjectID *bridgeID)
 {
+	gzNoted( "findBrokenBridge" );	// (GZ2)
 	// See if terrain or building is blocking the destination.
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(to);
 	PathfindLayerEnum fromLayer = TheTerrainLogic->getLayerForDestination(from);
@@ -8309,6 +8375,8 @@ Bool Pathfinder::clientSafeQuickDoesPathExist( const LocomotorSet& locomotorSet,
 																const Coord3D *from,
 																const Coord3D *to )
 {
+	PerfStats::SubScope quickScope( PerfStats::SUB_QUICKPATH );	// (GZ2, reads only)
+	PerfStats::count( PerfStats::CNT_QUICK_CALLS );
 	// See if terrain or building is blocking the destination.
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(to);
 	if (!validMovementPosition(false, destinationLayer, locomotorSet, to)) {
@@ -8369,6 +8437,7 @@ Bool Pathfinder::clientSafeQuickDoesPathExistForUI( const LocomotorSet& locomoto
 																const Coord3D *from,
 																const Coord3D *to )
 {
+	gzNoted( "clientSafeQuickDoesPathExistForUI" );	// (GZ2)
 	// See if terrain or building is blocking the destination.
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(to);
 	PathfindLayerEnum fromLayer = TheTerrainLogic->getLayerForDestination(from);
@@ -11903,6 +11972,7 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet,
 		Path *originalPath, Bool blocked )
 {
+	gzNoted( "patchPath" );	// (GZ2)
 	PerfStats::PathScope perfScope(PerfStats::PP_PATCH);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::patchPath()"));
 #ifdef DEBUG_LOGGING
@@ -12605,6 +12675,7 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 Path *Pathfinder::findSafePath( const Object *obj, const LocomotorSet& locomotorSet,
 		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius)
 {
+	gzNoted( "findSafePath" );	// (GZ2)
 	PerfStats::PathScope perfScope(PerfStats::PP_SAFE);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findSafePath()"));
 	if (m_isMapReady == false) return nullptr; // Should always be ok.

@@ -241,7 +241,7 @@ static void doSetRallyPoint( Object *obj, const Coord3D& pos )
 	const LocomotorTemplate *human = TheLocomotorStore->findLocomotorTemplate( key );
 	if( human )
 		locomotorSet.addLocomotor( human );
-	if( human && TheAI->pathfinder()->clientSafeQuickDoesPathExist( locomotorSet, obj->getPosition(), &pos ) == FALSE )
+	if( human && TheAI->pathfinder()->gzNotedQuick( "GameLogicDispatch rally point", locomotorSet, obj->getPosition(), &pos ) == FALSE )
 	{
 
 		// user feedback
