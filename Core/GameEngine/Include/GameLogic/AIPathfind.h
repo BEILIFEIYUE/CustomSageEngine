@@ -681,6 +681,18 @@ private:
 	std::vector<Int> m_ra3ZPar[2][7];	///< (e7_surf: the classes 0..6)
 	Bool m_ra3ZLevel1Dirty;	///< (e7_surf) level 1 made again when first asked (ra3ZoneLevel1)
 	void ra3ZoneLevel1();
+	// (GZ1, a pure optimization) level 1 by part, each made when a logic path first asks for it: a class's table, the human
+	// tier's scan and a class's table of it, the two extra tables (the same code as ra3ZoneLevel1, which makes all of them)
+	Bool m_ra3ZL1Dirty[7], m_ra3ZL1HDirty[7], m_ra3ZHumanDirty, m_ra3ZAuxDirty;
+	void ra3ZoneLevel1Class( Int k );
+	void ra3ZoneHumanScan();
+	void ra3ZoneLevel1Human( Int k );
+	void ra3ZoneAux();
+	void ra3ZoneEnsureClass( Int k );
+	void ra3ZoneEnsureHuman( Int k );
+	void ra3ZoneEnsureAux();
+	Bool ra3ZoneMayBuild() const;	///< in the logic's update (else counted, not made)
+	static Bool ra3ZL1Lazy();		///< GGC_RA3_ZL1_LAZY_OLD unset
 	static Int ra3ZoneClassMask( UnsignedInt ra3Surfaces );	///< 688C70 on Red Alert 3's surface bits (e7_surf)
 	Bool m_ra3ZoneBuilt, m_ra3ZoneFull, m_ra3ZoneSome;
 	void ra3ZoneMarkCell( Int X, Int Y );

@@ -139,6 +139,7 @@ namespace PerfStats
 		CNT_AI_SKIP_REENTER,	///< (e21_amove) the micro's enter to a unit already entering that building
 		CNT_SNAP_CALLS,			///< (c51) the goal snaps (adjustGoalNearestRA3)
 		CNT_SNAP_EXHAUSTED,		///< (c51) those whose spiral found no cell (its whole budget walked)
+		CNT_ZONE_NONLOGIC,		///< (GZ1) a level-1 table asked for outside the logic's update (not made; must be 0)
 		COUNTER_COUNT
 	};
 	void count(Counter counter, Int n = 1);

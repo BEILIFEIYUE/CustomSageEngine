@@ -229,6 +229,9 @@ void Pathfinder::reset()
 	m_ra3ZT140.clear();
 	m_ra3ZT160.clear();
 	m_ra3ZLevel1Dirty = FALSE;
+	for (Int k = 0; k < 7; ++k)
+		m_ra3ZL1Dirty[k] = m_ra3ZL1HDirty[k] = FALSE;	// (GZ1)
+	m_ra3ZHumanDirty = m_ra3ZAuxDirty = FALSE;
 	m_ra3ZoneBuilt = m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
 
 	// pathfind grid cells have not been classified yet
@@ -3976,8 +3979,22 @@ Int Pathfinder::ra3ZoneRoot( Int level, Int cls, Int zone ) const
 		return 1;
 	if (cls < 0 || !m_ra3ZoneBuilt)
 		return 0;
-	if ((level & 1) != 0 && m_ra3ZLevel1Dirty)
-		const_cast<Pathfinder *>( this )->ra3ZoneLevel1();	// (e7_surf: made when first asked; the zones change only before the frame's searches)
+	if ((level & 1) != 0)
+	{
+		if (ra3ZL1Lazy())
+		{
+			// (GZ1) the class's table when first asked (from outside the logic's update: not made, the zone itself)
+			const Int k = cls > 6 ? 0 : cls;
+			if (m_ra3ZL1Dirty[k])
+			{
+				if (!ra3ZoneMayBuild())
+					return zone;
+				const_cast<Pathfinder *>( this )->ra3ZoneEnsureClass( k );
+			}
+		}
+		else if (m_ra3ZLevel1Dirty)
+			const_cast<Pathfinder *>( this )->ra3ZoneLevel1();	// (e7_surf: made when first asked; the zones change only before the frame's searches)
+	}
 	const std::vector<Int> &par = m_ra3ZPar[level & 1][cls > 6 ? 0 : cls];
 	if (zone < 0 || zone >= (Int)par.size())
 		return zone;
@@ -4238,6 +4255,9 @@ void Pathfinder::ra3ZoneRebuild()
 		if (edgeAgain[(size_t)b])
 			ra3ZoneEdges( b );
 	m_ra3ZLevel1Dirty = TRUE;	// (e7_surf: level 1 made when first asked, ra3ZoneLevel1)
+	for (Int k = 0; k < 7; ++k)
+		m_ra3ZL1Dirty[k] = m_ra3ZL1HDirty[k] = TRUE;	// (GZ1: each part when first asked)
+	m_ra3ZHumanDirty = m_ra3ZAuxDirty = TRUE;
 	for (size_t q = 0; q < dirty.size(); ++q)
 		m_ra3ZBlocks[(size_t)dirty[q]].dirty = FALSE;
 	m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
@@ -4258,8 +4278,25 @@ void Pathfinder::ra3ZoneLevel1()
 {
 	RA3ZoneBuildTime buildTime(PerfStats::ZB_RA3_LEVEL1);	// (c51, reads only)
 	m_ra3ZLevel1Dirty = FALSE;
-	const Int nb = (Int)m_ra3ZBlocks.size(), nz = (Int)m_ra3ZKey.size();
+	// (GZ1) its three parts in their order, as before
 	for (Int k = 0; k < 7; ++k)
+		ra3ZoneLevel1Class( k );
+	ra3ZoneHumanScan();
+	for (Int k = 0; k < 7; ++k)
+		ra3ZoneLevel1Human( k );
+	{
+		RA3ZoneBuildTime auxTime(PerfStats::ZB_RA3_AUX);	// (c51, reads only)
+		ra3ZoneAux();
+	}
+	for (Int k = 0; k < 7; ++k)
+		m_ra3ZL1Dirty[k] = m_ra3ZL1HDirty[k] = FALSE;
+	m_ra3ZHumanDirty = m_ra3ZAuxDirty = FALSE;
+}
+
+// (GZ1) a class's level-1 table: ra3ZoneLevel1's first part, unchanged
+void Pathfinder::ra3ZoneLevel1Class( Int k )
+{
+	const Int nb = (Int)m_ra3ZBlocks.size(), nz = (Int)m_ra3ZKey.size();
 	{
 		std::vector<Int> &par = m_ra3ZPar[1][k];
 		if ((Int)par.size() != nz)
@@ -4281,6 +4318,12 @@ void Pathfinder::ra3ZoneLevel1()
 		for (Int z = 0; z < nz; ++z)
 			par[(size_t)z] = ra3ZFind( par, z );
 	}
+}
+
+// (GZ1) whether some zone has 0x40000: ra3ZoneLevel1's second part's scan, unchanged
+void Pathfinder::ra3ZoneHumanScan()
+{
+	const Int nz = (Int)m_ra3ZKey.size();
 	// (S2, e22_reach; r31 A _p1 A / E, 695C10 at level 1, E1) the human tier (tiers 2 / 3: a zone of 0x40000, key bit 16, joins
 	// nothing): made only when some zone has it; while none does (0x40000 is never set on our cells, R31-1) it is the
 	// non-human's table, the same answers (m_ra3ZHumanSame). Later: HUMAN_ONLY into +0x98 (the B list) makes it differ
@@ -4288,13 +4331,19 @@ void Pathfinder::ra3ZoneLevel1()
 	for (Int z = 0; z < nz && !anyHuman; ++z)
 		anyHuman = m_ra3ZKey[(size_t)z] != 0xFFFFFFFFu && (m_ra3ZKey[(size_t)z] & 0x10000u) != 0;
 	m_ra3ZHumanSame = !anyHuman;
-	for (Int k = 0; k < 7; ++k)
+}
+
+// (GZ1) a class's human-tier table: ra3ZoneLevel1's second part, unchanged (none while no zone has 0x40000)
+void Pathfinder::ra3ZoneLevel1Human( Int k )
+{
+	const Int nb = (Int)m_ra3ZBlocks.size(), nz = (Int)m_ra3ZKey.size();
+	const Bool anyHuman = !m_ra3ZHumanSame;
 	{
 		std::vector<Int> &par = m_ra3ZParH[k];
 		if (!anyHuman)
 		{
 			par.clear();
-			continue;
+			return;
 		}
 		par.resize( (size_t)nz );
 		for (Int z = 0; z < nz; ++z)
@@ -4317,9 +4366,14 @@ void Pathfinder::ra3ZoneLevel1()
 		for (Int z = 0; z < nz; ++z)
 			par[(size_t)z] = ra3ZFind( par, z );
 	}
+}
+
+// (GZ1) the two extra tables: ra3ZoneLevel1's third part, unchanged
+void Pathfinder::ra3ZoneAux()
+{
+	const Int nb = (Int)m_ra3ZBlocks.size(), nz = (Int)m_ra3ZKey.size();
 	// the two extra tables (695C10's level-1 branch, its end: one layer and both types in {0, 4} -> +85140, in {0, 1, 4, 7} ->
 	// +85160): the terrain's zones taking a structure's cells for open (Generals' terrain equivalents)
-	RA3ZoneBuildTime auxTime(PerfStats::ZB_RA3_AUX);	// (c51, reads only)
 	m_ra3ZT140.resize( (size_t)nz );
 	m_ra3ZT160.resize( (size_t)nz );
 	for (Int z = 0; z < nz; ++z)
@@ -4352,11 +4406,73 @@ void Pathfinder::ra3ZoneLevel1()
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+// (GZ1, the coordinator 11-15: a pure optimization; GGC_RA3_ZL1_LAZY_OLD=1: level 1 all at once when first asked, as before)
+// Level 1 by part, each when a logic path first asks for it. The same tables as before: a part's only inputs are the blocks'
+// adjacency, edges and doors and the zones' keys (m_ra3ZBlocks' adj / edge / portals, m_ra3ZKey), which only ra3ZoneRebuild
+// writes (ra3ZoneLabelBlock, ra3ZoneEdges), at the head of the pathfind queue's processing; it marks every part dirty as it
+// ends. So a part made at any moment before the next rebuild is the one made right after the rebuild: the moment does not
+// matter, nor which machine asks first. A cell's change (a structure placed or gone: ra3ClassifyObject; a bridge broken or
+// mended; the cells made: ra3BuildCells) only marks its block (ra3ZoneMarkCell: m_ra3ZoneSome / Full) and changes no input
+// until that rebuild. Determinism: a part is made only inside the logic's update (GameLogic::isInGameLogicUpdate); asked from
+// anywhere else (a client's own query) it is not made and the answer is the zone itself (no joining: "not reached"), counted
+// ("summary zonebuilds ... nonlogic", must be 0)
+Bool Pathfinder::ra3ZL1Lazy() { return !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZL1_LAZY_OLD") ); }
+
+Bool Pathfinder::ra3ZoneMayBuild() const
+{
+	if (TheGameLogic != nullptr && TheGameLogic->isInGameLogicUpdate())
+		return TRUE;
+	PerfStats::count( PerfStats::CNT_ZONE_NONLOGIC );
+	static Int s_told = 0;
+	if (s_told++ < 3)
+		fprintf( stderr, "[ra3zone] a level-1 table asked for outside the logic's update: not made\n" );
+	return FALSE;
+}
+
+void Pathfinder::ra3ZoneEnsureClass( Int k )
+{
+	RA3ZoneBuildTime buildTime(PerfStats::ZB_RA3_LEVEL1);	// (c51, reads only: one class)
+	ra3ZoneLevel1Class( k );
+	m_ra3ZL1Dirty[k] = FALSE;
+}
+
+void Pathfinder::ra3ZoneEnsureHuman( Int k )
+{
+	if (m_ra3ZHumanDirty)
+	{
+		ra3ZoneHumanScan();
+		m_ra3ZHumanDirty = FALSE;
+	}
+	if (m_ra3ZL1HDirty[k])
+	{
+		ra3ZoneLevel1Human( k );
+		m_ra3ZL1HDirty[k] = FALSE;
+	}
+}
+
+void Pathfinder::ra3ZoneEnsureAux()
+{
+	RA3ZoneBuildTime auxTime(PerfStats::ZB_RA3_AUX);	// (c51, reads only)
+	ra3ZoneAux();
+	m_ra3ZAuxDirty = FALSE;
+}
+
 Int Pathfinder::ra3ZoneRootH( Int level, Int cls, Int zone, Bool human ) const
 {
 	if (!human || (level & 1) == 0 || cls < 0 || cls > 6)
 		return ra3ZoneRoot( level, cls, zone );
-	if (m_ra3ZLevel1Dirty)
+	if (ra3ZL1Lazy())
+	{
+		// (GZ1) the scan, then the class's human table, when first asked (outside the logic's update: the zone itself)
+		if (m_ra3ZHumanDirty || m_ra3ZL1HDirty[cls])
+		{
+			if (!ra3ZoneMayBuild())
+				return zone;
+			const_cast<Pathfinder *>( this )->ra3ZoneEnsureHuman( cls );
+		}
+	}
+	else if (m_ra3ZLevel1Dirty)
 		const_cast<Pathfinder *>( this )->ra3ZoneLevel1();
 	if (m_ra3ZHumanSame || !m_ra3ZoneBuilt)
 		return ra3ZoneRoot( level, cls, zone );
@@ -4372,7 +4488,17 @@ Int Pathfinder::ra3ZoneTZ( Int zone, UnsignedInt mask ) const
 {
 	if (zone < 0)
 		return 0;
-	if (m_ra3ZLevel1Dirty)
+	if (ra3ZL1Lazy())
+	{
+		// (GZ1) the two extra tables when first asked (outside the logic's update: the zone itself)
+		if (m_ra3ZAuxDirty)
+		{
+			if (!ra3ZoneMayBuild())
+				return zone;
+			const_cast<Pathfinder *>( this )->ra3ZoneEnsureAux();
+		}
+	}
+	else if (m_ra3ZLevel1Dirty)
 		const_cast<Pathfinder *>( this )->ra3ZoneLevel1();
 	const std::vector<Int> &tab = ((mask & 1) != 0 && (mask & 2) != 0) ? m_ra3ZT160 : m_ra3ZT140;
 	if (zone >= (Int)tab.size())

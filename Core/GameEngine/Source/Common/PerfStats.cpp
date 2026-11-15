@@ -591,11 +591,12 @@ void reportSummary()
 		(long long)s_counts[CNT_SNAP_CALLS], (long long)s_counts[CNT_SNAP_EXHAUSTED], ms(s_game.worstSub[SUB_GOALSNAP]));
 	// (c51) the zone builds, each kind: how many, the whole time, the longest (its frame)
 	say("summary zonebuilds generals n=%d ms=%.1f max=%.2f@%u ra3rebuild n=%d ms=%.1f max=%.2f@%u ra3level1 n=%d ms=%.1f max=%.2f@%u "
-		"ra3aux n=%d ms=%.1f max=%.2f@%u",
+		"ra3aux n=%d ms=%.1f max=%.2f@%u nonlogic=%lld",
 		s_zbCount[ZB_GENERALS], ms(s_zbTicks[ZB_GENERALS]), ms(s_zbMax[ZB_GENERALS]), s_zbMaxFrame[ZB_GENERALS],
 		s_zbCount[ZB_RA3_REBUILD], ms(s_zbTicks[ZB_RA3_REBUILD]), ms(s_zbMax[ZB_RA3_REBUILD]), s_zbMaxFrame[ZB_RA3_REBUILD],
 		s_zbCount[ZB_RA3_LEVEL1], ms(s_zbTicks[ZB_RA3_LEVEL1]), ms(s_zbMax[ZB_RA3_LEVEL1]), s_zbMaxFrame[ZB_RA3_LEVEL1],
-		s_zbCount[ZB_RA3_AUX], ms(s_zbTicks[ZB_RA3_AUX]), ms(s_zbMax[ZB_RA3_AUX]), s_zbMaxFrame[ZB_RA3_AUX]);
+		s_zbCount[ZB_RA3_AUX], ms(s_zbTicks[ZB_RA3_AUX]), ms(s_zbMax[ZB_RA3_AUX]), s_zbMaxFrame[ZB_RA3_AUX],
+		(long long)s_counts[CNT_ZONE_NONLOGIC]);
 	if (s_game.zones > 0)
 	{
 		const double z = s_game.zones;

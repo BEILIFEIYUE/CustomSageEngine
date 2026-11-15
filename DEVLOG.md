@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路区的层级 1 只建被问到的那一类（新开关 GGC_RA3_ZL1_LAZY_OLD，默认新，纯优化；"规则 4 跳过将军区"第一步 GZ1）
+- **做法**：层级 1 拆成三部分：各类的表、人类档（先扫一遍有没有 0x40000 的区，再按类建表）、两张附加表（+85140 / +85160）。每部分各有一个"脏"标记，在 ra3ZoneRebuild 结束时全部置脏；哪一部分第一次被逻辑路径问到，就只建那一部分。三部分用的是原 ra3ZoneLevel1 的同一份代码，ra3ZoneLevel1 本身改成依次调用这三部分。
+- **等价与确定性**（协调方 11-15 的硬要求）：
+  - 层级 1 的输入只有块的邻接 / 边 / 门（m_ra3ZBlocks 的 adj / edge / portals）和区键（m_ra3ZKey）。写它们的只有 reset、ra3ZoneLabelBlock、ra3ZoneEdges、ra3ZoneRebuild，而 ra3ZoneRebuild 只在寻路队列处理的开头被调用一处。
+  - 格变化（放 / 拆建筑 ra3ClassifyObject、桥断 / 修、ra3BuildCells）只标记块（ra3ZoneMarkCell），在下一次重建之前不改任何输入。所以两次重建之间任何时刻建出来的表，都和重建后立即建的一样，与哪台机器先问无关。
+  - 只在逻辑更新里建（GameLogic::isInGameLogicUpdate）。别处来问就不建，返回区本身（即"到不了"），并计数，打印在"summary zonebuilds ... nonlogic"；全周期这个计数为 0。
+- **验证**（c52，前缀 lr53，对 lr52）：
+  - 35 个集每一局 CRC 都与 lr52 相同，期望不变，录像段一字不差；
+  - GGC_RA3_ZL1_LAZY_OLD=1 时 g4 / xr4 逐局 = lr52，ai6v6 = 19c3dc11；强检 72 个开关 =1 = lr52h。
+  - perf 默认档 ×4：17.61 / 16.00 / 21.74 / 16.92 ms，都过（br_r4 10.55）。
+  - 层级 1：一局 699 次整建约 1100 ms → 1649 次单类建 380–399 ms（单次最坏约 1 ms，平均每次重建问到约 2.4 个类）；附加表约 190 ms → 589 次 174–180 ms；nonlogic 0。
+
 ### 规则 4 · 终点吸附的可达测试照 6AF940（新开关 GGC_RA3_ADJUST_REACH_OLD，默认新）；Goal_pickPoint 的格测试照 6B1580（新开关 GGC_RA3_PICK_POINT_OLD，默认新，部分 STAND-IN）；perf 加吸附和区重建的计时（只读）
 - **ADJUST_REACH**（第三十一轮 A 更正；r27 gs27.c 3817 6B0180，协调方 11-15）：690F20 的格测试 6B1A30 → 6B0180 里三次可达判定（物体→格、物体→原终点、原终点→格；原终点在格通过后改成该格）都是 6AF940，即 6AF3A0 + 68B050。现在用 ra3PointFindChain + ra3FindChainReached，物体自己的移动器（a4 = 0），不做 68CC50 夹格。之前用的是我们区的 quick 路径（桥层用层级 1 区的格）。ra3G20AdjustGoal 和 adjustGoalNearestRA3 的 10 格替身（规则 4 下是船）都换了。
 - **PICK_POINT**（r27 gs27.c 5353–5660：6114D0 → 6D9BC0 → 693A00 → 68A690 / 68DC60；w27.c 19707 6B1580）：
