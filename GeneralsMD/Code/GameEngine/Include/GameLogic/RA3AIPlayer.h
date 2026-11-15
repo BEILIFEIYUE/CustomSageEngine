@@ -306,6 +306,10 @@ private:
 	                  const std::vector<const Seen *> &foes );
 	/// out of where the enemies' shots come down (DodgeThreats); (R8.8) and their powers
 	void updateDodge();
+	/// (rules 4, c50) the harvester manager (IsHarvesterManager): its idle miners back to work
+	void updateHarvesters();
+	/// (c50) GGC_RA3_AI_HARVESTER_OLD unset and rules 4
+	static Bool harvesterNew();
 
 	// the protocols, the player's powers, the red alert (RA3AIPowers.cpp, R8.8)
 	void updatePowers();
@@ -422,6 +426,10 @@ private:
 	};
 	std::map<ObjectID, Shot> m_shotSeen;		///< (R8.6) the enemies' shots it has seen (not saved)
 	std::map<ObjectID, UnsignedInt> m_dodging;	///< (R8.6) its units getting out of the way, until when (not saved)
+	/// (rules 4, c50) the harvester manager's miners: since when each is idle; those it saw getting out of the way (not saved)
+	std::map<ObjectID, UnsignedInt> m_minerIdleSince;
+	std::map<ObjectID, UnsignedInt> m_minerDodged;
+	UnsignedInt m_nextHarvest = 0;				///< (c50) when it looks at them next (not saved)
 	/// (rules 4, e16_ai) the last order orderMember gave a unit (not saved)
 	struct LastOrder { Int cmd; ObjectID obj; Coord3D pos; UnsignedInt frame; Coord3D unitPos; UnsignedInt quietUntil; };
 	std::map<ObjectID, LastOrder> m_lastOrder;

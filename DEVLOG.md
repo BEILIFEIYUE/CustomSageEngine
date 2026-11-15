@@ -129,6 +129,26 @@
 
 ## 2026-11-06
 
+### 规则 4 · AI 矿车管理：AI 自己的矿车闲着就派回去采矿（新开关 GGC_RA3_AI_HARVESTER_OLD，默认新，STAND-IN）；能力的靠近移动转默认新（GGC_RA3_ABILITY_MOVE_OLD=1 为旧）
+- **矿车管理**（e22e / e23，协调方 11-15）：
+  - 原因：AI 的躲闪（敌方能力落下、炮弹）把矿车挪开；原版矿车状态机里"移动"结束后回到 0 空闲，之后没有人再派活。ai2 跑到第 12000 帧：苏军矿车 988 从 f5534、987 和 988 从 f7952 起一直闲到局终，两个矿点还剩 22500 / 18750，收入归零。
+  - 原版数据里 IsHarvesterManager 只有 HarvesterMicroManager 一个，它是 HarvesterController 那支队的微操（这支队收所有 HARVESTER）。我们以前读进来了但没用。
+  - 做法：新函数 RA3AIPlayer::updateHarvesters。管理对象是那支队的队员，加上（STAND-IN）不在任何队里的本方矿车。矿车处在 0 状态满 30 帧、又不在躲闪中，就 setForceWantingState（矿车循环进 2000 LocateNode）；躲闪结束时正闲着的，立刻派。不管这几种：被状态挡着不能干活的、正在用能力的、在别的东西里面的。每 DODGE_FRAMES 跑一次，并且只在本帧已经看过局面（updateDodge 的 look）时跑。玩家的矿车不变，躲闪本身不变。
+  - "不在任何队里"那条的来由：AlliedMiner 能展开成前哨（UnpackReplaceSelf），而 teamTakes 只把会展开的单位给点名要它的队，所以 HarvesterController 从来收不到它，盟军矿车原来没人管（ai6v6 里剩下的闲置全是它们）。没改 teamTakes。
+  - 待第三十二轮：原版这支队怎么对待 AlliedMiner；原版管理器做什么；原版躲闪会不会躲矿车。30 帧是我们定的。
+- **能力的靠近移动转默认新**（c48 时默认旧，=0 为新）：
+  - 用户 11-15 定：建筑蛋卡出口修复默认打开。
+  - 来龙去脉：能力移动单独转新时，ai2 第 13 行（第 12000 帧 SovietRefinery ≥ 3）失败。矿车管理补上的正是那次失败的另一半原因（988 躲闪后闲置，收入少了一半）。两个都新，ai2 3/0 通过，测试没改。
+  - 记录档：只 HARVESTER_OLD=1 时 ai2 第 13 行 = 2/1（失败）；只 ABILITY_MOVE_OLD=1 时 = 3/0（通过）。
+  - aiemergency 的 MCV 不再开回工厂出口，基地在 7940 帧展开（之前 8966，检查在 9000）。
+- **没落地**：690F20 / 6B0180 的可达测试换成 6AF940、Goal_pickPoint 的 6B1580 两处差别，代码已写好（GGC_RA3_ADJUST_REACH_OLD / GGC_RA3_PICK_POINT_OLD）。冒烟里 aiemergency 第 23 行失败，查明原因是导航网格"远处找起点"的毛病（MCV 从身后 117 处起步、转了一圈），不是判定本身的问题。下一步 c51 和 FARSTART 修法一起跑（见 DEFERRED）。
+- **验证**（c50，前缀 lr51，对 lr50）：
+  - 期望：35 个集与 lr50 逐局对比，没有一条期望变化。
+  - CRC 只在规则 4 的 AI 局变：g4 / n / xr4 / xr4g2 各 6 局（ai2、aiemergency、aiwalls、pf_survey2 / 3 / 5），ai 集 10 局（r4d / r4f），桥集 4d / 4f 各 5 局，k 集 2 局（ai_island_d、orig_test4_d），pf 集的 ai6v6 d / n0。规则 3 和将军 0 差；将军录像、b7 录像 0 差；m4 照旧只作参考（用户选"乙"）。
+  - 同一性：两个开关都 =1 时，g4 / xr4 逐局 = lr50，ai6v6 = 69b36a8e（lr50pf d）；强检 69 个开关 =1 = lr50h。
+  - 记录档（不作关卡）：只 HARVESTER_OLD=1 时 ai2 第 13 行 2/1；只 ABILITY_MOVE_OLD=1 时 g4 通过 / 失败与 lr50 相同。
+  - perf 默认档 ×4：16.84 / 21.66 / 29.57 / 32.45 ms，都过（br_r4 14.73）。最坏一帧 32.45 ms 在第 26341 帧，其中寻路 20.8 ms：那一帧在重算寻路区（这一帧 paths 0、cells 0），不是搜索。离 33 的关卡很近，记进 DEFERRED 的 perf 观察。
+
 ### 规则 4 · S1 + S2：寻路可达判定照 6AF3A0（新开关 GGC_RA3_REACH_ZONES_OLD，默认新），区表分档和两张附加表（GGC_RA3_ZONE_OLD 一包）；建造厂打包退队列的钱（新开关 GGC_RA3_PACK_REFUND_OLD，默认新，STAND-IN）
 - **S2（区表）**（第三十一轮 A 续一 A / E，协调方 11-15）：
   - 层级 1 按档建表：原版 68C950 的四档里，档 0 / 1 并法相同（非人类，就是 m_ra3ZPar），档 2 / 3（人类）并区时任一区带 0x40000 就不并（m_ra3ZParH）。两套和原版四档等价（E1）。

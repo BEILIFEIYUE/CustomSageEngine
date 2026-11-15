@@ -87,6 +87,9 @@
 #include <cstdlib>
 #include <cstring>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/LogicSwitch.h"	// (c50) GGC_LOGIC_ENV
+#include "Common/OpenCNCRules.h"	// (c50) rules 4
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (c50) the miners' forced wanting
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -472,6 +475,7 @@ void RA3AIPlayer::updateMicro()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	updateDodge();
+	updateHarvesters();	// (c50)
 	if (now < m_nextMicro)
 		return;
 	m_nextMicro = now + MICRO_FRAMES;
@@ -774,6 +778,138 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 		else
 			orderMember(u, i, TRUE);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// (rules 4, c50 AI_HARVESTER; the coordinator 11-15) the harvester manager (AIMicroManagerData IsHarvesterManager: in the data
+// only HarvesterMicroManager, the micromanager of HarvesterController's one team, which takes every HARVESTER): a miner of such
+// a team idle (its state 0) for HARVEST_IDLE frames and not getting out of the way (m_dodging) is sent back to work, the forced
+// wanting (setForceWantingState: SupplyTruckAIUpdate::update puts its loop in 2000 LocateNode); one that is idle as its dodge
+// ends goes at once. Before, an AI miner moved off by its dodge (a power coming down, a shot) stood idle for good (ai2 to
+// 12000: both Soviet miners from ~5550 / ~7950, ore left, income 0). Its own miners only; the dodge as before; the player's
+// miners as before (the original's move 1 -> 0, idle). Not one a status keeps from work (isAvailableForSupplying), nor one
+// using an ability, nor one inside something. STAND-IN: what the original's harvester manager does is not known (round 32),
+// nor whether its dodge takes miners; the 30 frames are ours. Every DODGE_FRAMES (in a frame with the lists made). GGC_RA3_AI_HARVESTER_OLD=1, or not rules 4:
+// none of it. GGC_DIAG_HARVEST (prints only): each order, and each of its miners' idle spells of HARVEST_LONG frames or more
+#define HARVEST_IDLE ((UnsignedInt)30)
+#define HARVEST_LONG ((UnsignedInt)300)
+
+Bool RA3AIPlayer::harvesterNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_HARVESTER_OLD");
+	const Bool old = v != nullptr && v[0] == '1';
+	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	return !old && rules4;
+}
+
+void RA3AIPlayer::updateHarvesters()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// (in a frame whose lists are made, m_seenFrame: updateDodge's look; no look of its own, so as not to make them at other
+	// times than before)
+	if (now < m_nextHarvest || m_seenFrame != now)
+		return;
+	m_nextHarvest = now + DODGE_FRAMES;
+	static const Bool diag = getenv("GGC_DIAG_HARVEST") != nullptr;	// (prints only)
+	auto idleMiner = [](Object *u) -> SupplyTruckAIInterface *
+	{
+		AIUpdateInterface *ai = u != nullptr ? u->getAI() : nullptr;
+		SupplyTruckAIInterface *st = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
+		if (st == nullptr || u->isEffectivelyDead() || u->getContainedBy() != nullptr || !st->isAvailableForSupplying() ||
+		    RA3AI::usingPower(u) || ai->getCurrentStateID() != AI_IDLE)
+			return nullptr;
+		return st;
+	};
+	if (diag)
+	{
+		// (prints only) its miners' idle spells of HARVEST_LONG frames or more, whoever manages them (the old way too); on the
+		// lists updateDodge made this frame (no look of its own)
+		static std::map<ObjectID, UnsignedInt> s_idle;
+		for (Object *u : m_mine)
+		{
+			if (u->getAI() == nullptr || u->getAI()->getSupplyTruckAIInterface() == nullptr)
+				continue;
+			const ObjectID id = u->getID();
+			if (idleMiner(u) == nullptr)
+			{
+				s_idle.erase(id);
+				continue;
+			}
+			auto it = s_idle.find(id);
+			if (it == s_idle.end())
+				s_idle[id] = now;
+			else if (it->second != 0 && now - it->second >= HARVEST_LONG)
+			{
+				// (which operation's team has it, its micromanager a harvester manager or not, getting out of the way or not)
+				const char *opName = "-";
+				Int managed = -1;
+				for (const Operation &op : m_ops)
+					for (const Team &t : op.teams)
+						if (std::find(t.members.begin(), t.members.end(), id) != t.members.end())
+						{
+							opName = m_personality->strategicStates[op.state]->name;
+							const RA3AI::MicroDef *mi = m_personality->strategicStates[op.state]->tactics[op.tactic].teams[t.def].micro;
+							managed = mi != nullptr && mi->harvesterManager ? 1 : 0;
+						}
+				fprintf(stderr, "[harvest] f%u %u %s: idle %u frames (since f%u) op %s managed %d dodging %d\n", now, (unsigned)id,
+					u->getTemplate()->getName().str(), now - it->second, it->second, opName, managed, (int)m_dodging.count(id));
+				it->second = 0;	// (once a spell)
+			}
+		}
+	}
+	if (!harvesterNew())
+		return;
+	// the miners it manages: a harvester manager's team's, and (STAND-IN) its miners in no operation's team at all: HarvesterController's
+	// team takes no AlliedMiner, which unpacks into an outpost (teamTakes leaves an unpacker to a team that names it), so the Allies'
+	// miners were never managed (ai6v6: all 7 idle spells of 300 frames left were theirs); what the original's team does with it:
+	// round 32
+	std::vector<ObjectID> managed, inTeams;
+	for (const Operation &op : m_ops)
+	{
+		const RA3AI::TacticDef &tac = m_personality->strategicStates[op.state]->tactics[op.tactic];
+		for (const Team &t : op.teams)
+		{
+			const RA3AI::MicroDef *micro = tac.teams[t.def].micro;
+			inTeams.insert(inTeams.end(), t.members.begin(), t.members.end());
+			if (micro != nullptr && micro->harvesterManager)
+				managed.insert(managed.end(), t.members.begin(), t.members.end());
+		}
+	}
+	std::sort(inTeams.begin(), inTeams.end());
+	for (Object *u : m_mine)
+		if (u->isKindOf(KINDOF_HARVESTER) && u->getAI() != nullptr && u->getAI()->getSupplyTruckAIInterface() != nullptr &&
+		    !std::binary_search(inTeams.begin(), inTeams.end(), u->getID()))
+			managed.push_back(u->getID());
+	std::map<ObjectID, UnsignedInt> idleSince, dodged;
+	for (ObjectID id : managed)
+	{
+		Object *u = TheGameLogic->findObjectByID(id);
+		if (u == nullptr)
+			continue;
+		if (m_dodging.count(id))
+		{
+			dodged[id] = now;
+			continue;
+		}
+		SupplyTruckAIInterface *st = idleMiner(u);
+		if (st == nullptr)
+			continue;
+		const Bool dodgeEnded = m_minerDodged.count(id) != 0;
+		auto was = m_minerIdleSince.find(id);
+		const UnsignedInt since = was != m_minerIdleSince.end() ? was->second : now;
+		if (!dodgeEnded && now - since < HARVEST_IDLE)
+		{
+			idleSince[id] = since;
+			continue;
+		}
+		st->setForceWantingState(TRUE);
+		if (diag)
+			fprintf(stderr, "[harvest] f%u %u %s: back to work (%s)\n", now, (unsigned)id, u->getTemplate()->getName().str(),
+				dodgeEnded ? "its dodge over" : "idle");
+	}
+	// (the miners no longer idle, gone, or out of such a team: forgotten)
+	m_minerIdleSince.swap(idleSince);
+	m_minerDodged.swap(dodged);
 }
 
 //-------------------------------------------------------------------------------------------------

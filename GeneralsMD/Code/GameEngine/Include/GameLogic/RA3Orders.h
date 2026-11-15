@@ -68,7 +68,7 @@ Bool givingModuleOrder();
 /// (ORIGIN_AI_PLAYER): AIUpdateInterface::privateMoveToPosition takes its move as an order, not as a state's own move
 Bool givingAIPlayerOrder();
 /// (rules 4, e21_amove) TRUE while a unit's ability sends it into its range (aiAbilityApproach):
-/// AIUpdateInterface::privateMoveToPosition takes that move as an order too with GGC_RA3_ABILITY_MOVE_OLD=0 (old by default)
+/// AIUpdateInterface::privateMoveToPosition takes that move as an order too (c50: new by default; GGC_RA3_ABILITY_MOVE_OLD=1: not)
 Bool givingAbilityApproach();
 
 // the AICommandInterface calls the modules make, one each
