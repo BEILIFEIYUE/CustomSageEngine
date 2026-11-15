@@ -300,7 +300,8 @@ public:
 	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
 	static Bool ra3Classify20On();
 	/// (B 8.1) the move goal's snap on Red Alert 3's 20-unit cells (adjustGoalNearestRA3 for a unit ra3Grid20On serves)
-	Bool ra3G20AdjustGoal( Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest );
+	/// (c50) pick: Goal_pickPoint's test (6B1580; 83's goal: requestPath, 85's enter), else 690F20's (6B0180)
+	Bool ra3G20AdjustGoal( Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick = FALSE );
 	/// rules 4 only (decision 5, 11-09): physics on (ra3PathCapOn) and the rules version 3 or later; the E4 defaults' gate
 	static Bool ra3Rules4Game();
 	/// OpenCNC (e4_r28; IDA round 28 B 8.8) the running request's req+56 (its line tests look at moving friends too: 69BBF0's
@@ -443,7 +444,8 @@ public:
 	void adjustGoalRA3v23(Object *obj, Coord3D *dest);
 	/// OpenCNC (rules 4; round 23 23.2.4) 690F20: the nearest cell where the goal may be (68A130's lap spiral, 400 cells,
 	/// 6B1A30 -> 6B0180's checks); FALSE, dest unchanged, when none (then adjustGoalRA3v23)
-	Bool adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest);
+	/// (c50) pick: as Goal_pickPoint (6114D0 -> 6D9BC0 -> 693A00, its test 6B1580) does it for 83's goal
+	Bool adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick = FALSE);
 
 	// Adjusts the destination to a spot near dest for landing that is not occupied by other units.
 	Bool adjustToLandingDestination(Object *obj, Coord3D *dest);
@@ -702,6 +704,10 @@ private:
 		Int *detail = nullptr ) const;
 	static Bool ra3FindChainReached( Int code, const Object *obj );
 	static Bool ra3ReachZonesOld();
+	/// (c50) GGC_RA3_ADJUST_REACH_OLD=1: the goal snap's reach tests (690F20 / 693A00) on our zones' quick path, as before
+	static Bool ra3AdjustReachOld();
+	/// (c50) GGC_RA3_PICK_POINT_OLD=1: Goal_pickPoint's snap with 690F20's test (6B0180), as before
+	static Bool ra3PickPointOld();
 	void ra3Clip68CC50( Coord3D &from, Coord3D &to ) const;
 	Int ra3Zone0( Int cls, Int X, Int Y ) const;	///< 68CD90
 	Bool ra3ZoneBlockPortal( Int bx, Int by ) const;	///< 68CA00

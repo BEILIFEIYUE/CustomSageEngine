@@ -2408,7 +2408,7 @@ static Int ra3UnitsInCell( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum lay
 // (the first on a tie); the point (20 X + 10 odd, 20 X + 1 even). FALSE: adjustGoalRA3v23 (6ACF10).
 // STAND-INs: the goal claims are our cells' goal units in the box's cells of ours (2 x 2 each); the 0x400 exception not
 // mapped; "another's structure" = a type 4 cell not owned by the object the unit ignores; the logical edge on our cells
-Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest)
+Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick)
 {
 	const Int n = ra3FootprintN(obj);
 	const Bool odd = (n & 1) != 0;
@@ -2446,7 +2446,7 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 	const Bool zone1 = gL >= 2 && m_ra3ZoneBuilt && ra3Rules4Game() && !ra3ZoneOld();
 	const UnsignedInt zsurf = ra3SurfMask(obj);	// (e7_surf)
 	const Int zcls = zsurf != 0 ? ra3ZoneClassMask(zsurf) : ra3ZoneClass(locomotorSet.getValidSurfaces());
-	auto quick = [&](const Coord3D &a, const Coord3D &b) -> Bool
+	auto quickOld = [&](const Coord3D &a, const Coord3D &b) -> Bool
 	{
 		if (zone1)
 		{
@@ -2462,6 +2462,29 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 		}
 		return clientSafeQuickDoesPathExist(locomotorSet, &a, &b);
 	};
+	// (c50, ADJUST_REACH; IDA round 31 A fix: 690F20's cell test 6B1A30 -> 6B0180, r27 gs27.c 3817-3936; the coordinator 11-15)
+	// the reach tests are 6AF940 (6AF3A0 + 68B050: ra3PointFindChain, ra3FindChainReached; a4 0: the object's own locomotors; no
+	// 68CC50 clip), on Red Alert 3's level-1 zones, a bridge's layer by 85F8C0 in them. GGC_RA3_ADJUST_REACH_OLD=1, or not
+	// rules 4: as before (our zones' quick path; a point on a bridge's layer by the level-1 zones of its cell)
+	const Bool reachNew = !ra3AdjustReachOld() && ra3Rules4Game();
+	auto quick = [&](const Coord3D &a, const Coord3D &b, ObjectID ign) -> Bool
+	{
+		if (reachNew)
+			return ra3FindChainReached(ra3PointFindChain(obj, a, b, nullptr, ign), obj);
+		return quickOld(a, b);
+	};
+	// (c50, PICK_POINT; IDA round 31 A fix: Goal_pickPoint 6114D0 -> 6D9BC0 (AI+0x508's predicate C1ED94) -> 693A00 -> 68A690 /
+	// 68DC60 -> C1ED94[1] 6B1580, r27 gs27.c 5353-5660, w27.c 19707-19860) pick (83's goal: requestPath and 85's enter, ours)
+	// takes 6B1580, which differs from 6B0180 (690F20, AIInternalMoveToState's enter) in two things: the height window 60 (6B0180:
+	// 100), and 6F0360(AI) (AI+384, else +388: ours the ignored obstacle, as the gate's and the box's here; STAND-IN) as the
+	// ignore of the object->cell and goal->cell tests (object->goal: 0). The rest is the same: 68DC60 walks 68D810's laps (budget
+	// [CE3E2C]+0x10, MaxCellsAdjustDestination: 400, as +0x28's), 693A00's start cell is ours, 6A6E40 takes a8 0 (ours always).
+	// Not mapped (round 32): 693A00's height (Sample_below15 for a unit on the water, else the asked point's z; ours the layer's,
+	// as 690F20's), 68A690's fewest-units cell (6A6E40's count: the record's +28 / +32 / +36; ours counts none).
+	// GGC_RA3_PICK_POINT_OLD=1, or not rules 4: 6B0180's test, as before
+	const Bool pickNew = pick && !ra3PickPointOld() && ra3Rules4Game();
+	const Real heightWindow = pickNew ? 60.0f : 100.0f;
+	const ObjectID pickIgnore = pickNew ? ignore : INVALID_ID;
 	const Bool glog = RA3Push::logs(obj);
 	Int gtests = 0;
 	if (glog)
@@ -2536,11 +2559,11 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 			}
 		pointOf(X, Y, p);
 		const Real dz = p.z - goalZ;
-		if (goalZ > 0.0f && (dz > 100.0f || dz < -100.0f))
+		if (goalZ > 0.0f && (dz > heightWindow || dz < -heightWindow))
 			return why(X, Y, "the height");
-		const Bool C = quick(*obj->getPosition(), p);
-		const Bool A = quick(*obj->getPosition(), crit);
-		const Bool B = quick(crit, p);
+		const Bool C = quick(*obj->getPosition(), p, pickIgnore);
+		const Bool A = quick(*obj->getPosition(), crit, INVALID_ID);
+		const Bool B = quick(crit, p, pickIgnore);
 		if ((A || !B) && !C)
 			return why(X, Y, A ? "no quick path (A)" : "no quick path (B)");
 		crit = p;
@@ -2582,14 +2605,19 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 		}
 		a3 += 2;
 		if (budget <= 0)
+		{
+			PerfStats::count(PerfStats::CNT_SNAP_EXHAUSTED);	// (c51, reads only)
 			return FALSE;
+		}
 	}
 }
 
-Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest)
+Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick)
 {
 	if (obj == nullptr || dest == nullptr)
 		return FALSE;
+	PerfStats::SubScope snapScope(PerfStats::SUB_GOALSNAP);	// (c51, reads only)
+	PerfStats::count(PerfStats::CNT_SNAP_CALLS);
 	// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.1): a unit the 20-unit search serves snaps on Red Alert 3's cells
 	// (GGC_RA3_GOAL_GRID20_OLD=1: on our cells below, as before)
 	// (e6_r30) with the bridges' layers (r30 A B6 9: the requests on and over the bridges take the 20-unit search) its goal snap
@@ -2597,7 +2625,7 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 	if (ra3Grid20On(obj, locomotorSet.getValidSurfaces(), m_ra3LayersBuilt)
 		&& (TheTerrainLogic->getLayerForDestination(dest) == LAYER_GROUND || m_ra3LayersBuilt)
 		&& !(GGC_LOGIC_ENV("GGC_RA3_GOAL_GRID20_OLD") && GGC_LOGIC_ENV("GGC_RA3_GOAL_GRID20_OLD")[0] == '1'))
-		return ra3G20AdjustGoal(obj, locomotorSet, dest);
+		return ra3G20AdjustGoal(obj, locomotorSet, dest, pick);
 	Int iRadius;
 	Bool center;
 	getRadiusAndCenter(obj, iRadius, center);
@@ -2612,7 +2640,20 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 		isHuman = false;
 	const Coord3D goal = *dest;
 	const Real goalZ = TheTerrainLogic->getLayerHeight(goal.x, goal.y, layer);
-	const Bool pathToGoal = isAircraft || clientSafeQuickDoesPathExist(locomotorSet, obj->getPosition(), &goal);
+	// (c50, ADJUST_REACH / PICK_POINT: see ra3G20AdjustGoal) the stand-in on our cells (in a rules-4 game: the units without
+	// the ground, ships) with the same tests: 6AF940 for the reach (GGC_RA3_ADJUST_REACH_OLD=1: our quick path), and for pick
+	// 6B1580's window 60 and ignore (GGC_RA3_PICK_POINT_OLD=1: 6B0180's)
+	const Bool reachNew = !ra3AdjustReachOld() && ra3Rules4Game();
+	const Bool pickNew = pick && !ra3PickPointOld() && ra3Rules4Game();
+	const Real heightWindow = pickNew ? 60.0f : 100.0f;
+	const ObjectID pickIgnore = pickNew && obj->getAI() != nullptr ? obj->getAI()->getIgnoredObstacleID() : INVALID_ID;
+	auto reach10 = [&](const Coord3D &a, const Coord3D &b, ObjectID ign) -> Bool
+	{
+		if (reachNew)
+			return ra3FindChainReached(ra3PointFindChain(obj, a, b, nullptr, ign), obj);
+		return clientSafeQuickDoesPathExist(locomotorSet, &a, &b);
+	};
+	const Bool pathToGoal = isAircraft || reach10(*obj->getPosition(), goal, INVALID_ID);
 	auto passes = [&](Int x, Int y, Coord3D &out) -> Bool {
 		PathfindCell *c = getCell(layer, x, y);
 		if (c == nullptr)
@@ -2627,11 +2668,11 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 		if (isAircraft)
 			return TRUE;
 		const Real dz = out.z - goalZ;
-		if (goalZ > 0.0f && (dz > 100.0f || dz < -100.0f))
+		if (goalZ > 0.0f && (dz > heightWindow || dz < -heightWindow))
 			return FALSE;
-		if (clientSafeQuickDoesPathExist(locomotorSet, obj->getPosition(), &out))
+		if (reach10(*obj->getPosition(), out, pickIgnore))
 			return TRUE;
-		return !pathToGoal && clientSafeQuickDoesPathExist(locomotorSet, &goal, &out);
+		return !pathToGoal && reach10(goal, out, pickIgnore);
 	};
 	Coord3D p;
 	// (the user's option (a), 2026-11-07) only an occupied goal is adjusted: when the asked point's own cell (ours, the
@@ -2701,6 +2742,7 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 			return TRUE;
 		}
 	}
+	PerfStats::count(PerfStats::CNT_SNAP_EXHAUSTED);	// (c51, reads only)
 	return FALSE;
 }
 
@@ -4133,6 +4175,12 @@ void Pathfinder::ra3ZoneEdges( Int b )
 		}
 }
 
+namespace { struct RA3ZoneBuildTime	// (c51, reads only) a zone build's time for -perfReport
+{
+	Int which; Int64 t0;
+	explicit RA3ZoneBuildTime(Int w) : which(w), t0(PerfStats::g_enabled ? PerfStats::now() : 0) {}
+	~RA3ZoneBuildTime() { if (t0 != 0) PerfStats::zoneBuild(which, PerfStats::now() - t0); }
+}; }
 void Pathfinder::ra3ZoneRebuild()
 {
 	const Bool on = ra3Rules4Game() && !ra3ZoneOld() && !m_ra3Cells.empty() && m_ra3X0 >= 0 && m_ra3Y0 >= 0;
@@ -4145,6 +4193,7 @@ void Pathfinder::ra3ZoneRebuild()
 	const Bool full = m_ra3ZoneFull || !m_ra3ZoneBuilt || zbx != m_ra3ZBX || zby != m_ra3ZBY;
 	if (!full && !m_ra3ZoneSome)
 		return;
+	RA3ZoneBuildTime buildTime(PerfStats::ZB_RA3_REBUILD);	// (c51, reads only)
 	const Int nb = zbx * zby, nz = 14 + nb * 256;
 	if (full)
 	{
@@ -4207,6 +4256,7 @@ void Pathfinder::ra3ZoneRebuild()
 // made again: the same tables as making it with them (nothing else changes the zones between)
 void Pathfinder::ra3ZoneLevel1()
 {
+	RA3ZoneBuildTime buildTime(PerfStats::ZB_RA3_LEVEL1);	// (c51, reads only)
 	m_ra3ZLevel1Dirty = FALSE;
 	const Int nb = (Int)m_ra3ZBlocks.size(), nz = (Int)m_ra3ZKey.size();
 	for (Int k = 0; k < 7; ++k)
@@ -4269,6 +4319,7 @@ void Pathfinder::ra3ZoneLevel1()
 	}
 	// the two extra tables (695C10's level-1 branch, its end: one layer and both types in {0, 4} -> +85140, in {0, 1, 4, 7} ->
 	// +85160): the terrain's zones taking a structure's cells for open (Generals' terrain equivalents)
+	RA3ZoneBuildTime auxTime(PerfStats::ZB_RA3_AUX);	// (c51, reads only)
 	m_ra3ZT140.resize( (size_t)nz );
 	m_ra3ZT160.resize( (size_t)nz );
 	for (Int z = 0; z < nz; ++z)
@@ -4343,6 +4394,8 @@ Int Pathfinder::ra3ZoneTZ( Int zone, UnsignedInt mask ) const
 //  the controlling player a human; ra3ZoneRootH). Code 3 comes only from 6AFAE0 (to an object): not here
 //-------------------------------------------------------------------------------------------------
 Bool Pathfinder::ra3ReachZonesOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_REACH_ZONES_OLD") ); }
+Bool Pathfinder::ra3AdjustReachOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ADJUST_REACH_OLD") ); }
+Bool Pathfinder::ra3PickPointOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PICK_POINT_OLD") ); }
 
 Bool Pathfinder::ra3FindChainReached( Int code, const Object *obj )
 {
@@ -5376,7 +5429,10 @@ void Pathfinder::processPathfindQueue()
 #endif
 
 	if (m_zoneManager.needToCalculateZones()) {
+		const Int64 zb0 = PerfStats::g_enabled ? PerfStats::now() : 0;	// (c51, reads only)
 		m_zoneManager.calculateZones(m_map, m_layers, m_extent);
+		if (zb0 != 0)
+			PerfStats::zoneBuild(PerfStats::ZB_GENERALS, PerfStats::now() - zb0);
 		PerfStats::pathfindZones();	// -perfReport: count it (reads only)
 		return;
 	}

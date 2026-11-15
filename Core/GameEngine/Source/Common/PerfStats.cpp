@@ -167,6 +167,10 @@ std::map<Int, ModuleTime> s_modules;
 
 /// the parts of the pathfind zone computation (whole game)
 Int64 s_zonePhases[ZONE_PHASES];
+Int s_zbCount[ZB_COUNT];					///< (c51) the zone builds: how many, their time, the longest and its frame
+Int64 s_zbTicks[ZB_COUNT];
+Int64 s_zbMax[ZB_COUNT];
+UnsignedInt s_zbMaxFrame[ZB_COUNT];
 
 Real s_peakPrivateMB = 0;
 Real s_peakPoolUsedMB = 0;
@@ -178,7 +182,7 @@ const char *const s_sectionNames[SECTION_COUNT] =
 };
 
 const char *const s_subNames[SUB_COUNT] = { "contacts", "collide", "terrain", "commands", "destroy", "stores", "ra3game",
-	"steering", "navmesh", "recorder" };
+	"steering", "navmesh", "recorder", "goalsnap" };
 
 double ms(Int64 ticks)
 {
@@ -357,6 +361,10 @@ void start(UnsignedInt frame)
 	s_peakObjects = 0;
 	s_modules.clear();
 	memset(s_zonePhases, 0, sizeof(s_zonePhases));
+	memset(s_zbCount, 0, sizeof(s_zbCount));
+	memset(s_zbTicks, 0, sizeof(s_zbTicks));
+	memset(s_zbMax, 0, sizeof(s_zbMax));
+	memset(s_zbMaxFrame, 0, sizeof(s_zbMaxFrame));
 	memset(s_gameCycles, 0, sizeof(s_gameCycles));
 	s_gameCyclesLogicMax = 0;
 	memset(s_counts, 0, sizeof(s_counts));
@@ -578,6 +586,16 @@ void reportSummary()
 	say("summary aiorders skip_same_frame=%lld skip_guard=%lld skip_backoff=%lld skip_immobile=%lld skip_reenter=%lld",
 		(long long)s_counts[CNT_AI_SKIP_SAME_FRAME], (long long)s_counts[CNT_AI_SKIP_GUARD], (long long)s_counts[CNT_AI_SKIP_BACKOFF],
 		(long long)s_counts[CNT_AI_SKIP_IMMOBILE], (long long)s_counts[CNT_AI_SKIP_REENTER]);
+	// (c51) the goal snap: its whole time, its calls, the spirals walked to their end
+	say("summary goalsnap ms=%.1f calls=%lld exhausted=%lld worst_frame_ms=%.2f", ms(s_game.sub[SUB_GOALSNAP]),
+		(long long)s_counts[CNT_SNAP_CALLS], (long long)s_counts[CNT_SNAP_EXHAUSTED], ms(s_game.worstSub[SUB_GOALSNAP]));
+	// (c51) the zone builds, each kind: how many, the whole time, the longest (its frame)
+	say("summary zonebuilds generals n=%d ms=%.1f max=%.2f@%u ra3rebuild n=%d ms=%.1f max=%.2f@%u ra3level1 n=%d ms=%.1f max=%.2f@%u "
+		"ra3aux n=%d ms=%.1f max=%.2f@%u",
+		s_zbCount[ZB_GENERALS], ms(s_zbTicks[ZB_GENERALS]), ms(s_zbMax[ZB_GENERALS]), s_zbMaxFrame[ZB_GENERALS],
+		s_zbCount[ZB_RA3_REBUILD], ms(s_zbTicks[ZB_RA3_REBUILD]), ms(s_zbMax[ZB_RA3_REBUILD]), s_zbMaxFrame[ZB_RA3_REBUILD],
+		s_zbCount[ZB_RA3_LEVEL1], ms(s_zbTicks[ZB_RA3_LEVEL1]), ms(s_zbMax[ZB_RA3_LEVEL1]), s_zbMaxFrame[ZB_RA3_LEVEL1],
+		s_zbCount[ZB_RA3_AUX], ms(s_zbTicks[ZB_RA3_AUX]), ms(s_zbMax[ZB_RA3_AUX]), s_zbMaxFrame[ZB_RA3_AUX]);
 	if (s_game.zones > 0)
 	{
 		const double z = s_game.zones;
@@ -833,6 +851,19 @@ void PerfStats::pathfindZones()
 	++s_window.zones;
 	++s_game.zones;
 	++s_frameZones;
+}
+
+void PerfStats::zoneBuild(Int which, Int64 ticks)
+{
+	if (!g_enabled || !s_measuring || which < 0 || which >= ZB_COUNT)
+		return;
+	++s_zbCount[which];
+	s_zbTicks[which] += ticks;
+	if (ticks > s_zbMax[which])
+	{
+		s_zbMax[which] = ticks;
+		s_zbMaxFrame[which] = s_lastFrame + 1;	// (the frame being run)
+	}
 }
 
 void PerfStats::zonePhase(Int phase, Int64 ticks)

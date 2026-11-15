@@ -105,6 +105,7 @@ namespace PerfStats
 		SUB_STEERING,	///< the new pathfinding's steering pass
 		SUB_NAVMESH,	///< the navmesh built
 		SUB_RECORDER,	///< (2026-11-02) the recorder alone (in "commands": the replay written, flushed)
+		SUB_GOALSNAP,	///< (c51) the goal snap (Pathfinder::adjustGoalNearestRA3: 690F20 / Goal_pickPoint's)
 		SUB_COUNT
 	};
 	void addSub(SubSection sub, Int64 ticks);
@@ -136,6 +137,8 @@ namespace PerfStats
 		CNT_AI_SKIP_BACKOFF,	///< the same order after one the unit did not move for (4 periods)
 		CNT_AI_SKIP_IMMOBILE,	///< a move to a unit that cannot move
 		CNT_AI_SKIP_REENTER,	///< (e21_amove) the micro's enter to a unit already entering that building
+		CNT_SNAP_CALLS,			///< (c51) the goal snaps (adjustGoalNearestRA3)
+		CNT_SNAP_EXHAUSTED,		///< (c51) those whose spiral found no cell (its whole budget walked)
 		COUNTER_COUNT
 	};
 	void count(Counter counter, Int n = 1);
@@ -271,6 +274,10 @@ namespace PerfStats
 	/// PathfindZoneManager::calculateZones: the time of one of its parts (ZONE_PHASES)
 	enum { ZONE_PHASES = 5 };
 	void zonePhase(Int phase, Int64 ticks);
+	/// (c51) the zone builds: Generals' calculateZones (the pathfind queue's), our Red Alert 3 zones again (ra3ZoneRebuild),
+	/// their level 1 (ra3ZoneLevel1, the extra tables in it) and its two extra tables; each one's time ("summary zonebuilds")
+	enum ZoneBuild { ZB_GENERALS, ZB_RA3_REBUILD, ZB_RA3_LEVEL1, ZB_RA3_AUX, ZB_COUNT };
+	void zoneBuild(Int which, Int64 ticks);
 
 	/// GameEngine::update, after a logic frame
 	void logicFrameDone();

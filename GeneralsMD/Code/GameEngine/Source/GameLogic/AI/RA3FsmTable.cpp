@@ -1218,7 +1218,7 @@ public:
 			// before (below)
 			if ( RA3Push::goalAdjust23( obj ) )
 			{
-				if ( !RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getLocomotorSet(), &goal ) )
+				if ( !RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getLocomotorSet(), &goal, TRUE ) )	// (c50: 6114D0's, pick)
 					TheAI->pathfinder()->adjustGoalRA3v23( obj, &goal );
 			}
 			// (rules 4, M3 commit D2; IDA round 21 B D-4, E1) with the push: the original's goal adjust 6ACF10 (3 x 3 cells,

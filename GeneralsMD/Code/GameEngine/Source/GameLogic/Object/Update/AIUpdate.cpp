@@ -541,7 +541,7 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		const Coord3D asked = m_requestedDestination;
 		if (RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, Pathfinder::adjustGoalRA3v23)
 		{
-			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination))
+			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
 				TheAI->pathfinder()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
 		}
 		else if (RA3Push::goalAdjust3x3(getObject()))	// (M3 commit D2, round 21 B D-4: 6ACF10's 3 x 3)
@@ -734,7 +734,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		const Coord3D asked = m_requestedDestination;
 		if (mayMove && RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, Pathfinder::adjustGoalRA3v23)
 		{
-			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination))
+			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
 				TheAI->pathfinder()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
 		}
 		else if (mayMove && RA3Push::goalAdjust3x3(getObject()))	// (round 21 B D-4: 6ACF10's 3 x 3)
