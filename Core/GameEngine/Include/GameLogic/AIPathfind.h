@@ -686,6 +686,23 @@ private:
 	void ra3ZoneLabelBlock( Int b );
 	void ra3ZoneEdges( Int b );
 	Int ra3ZoneRoot( Int level, Int cls, Int zone ) const;	///< 68C950
+	// OpenCNC (S2, e22_reach; IDA round 31 A _p1 A / B / E, the coordinator 11-15) level 1 by tier: 68C950's tiers 0..3 come down
+	// to two (0 / 1 join alike: non-human, ra3ZoneRoot; 2 / 3 (human) also keep a zone of 0x40000 out of every join: m_ra3ZParH,
+	// the same as the non-human's while no zone has 0x40000: m_ra3ZHumanSame); 695C10's two extra tables at level 1 (+85140:
+	// one layer, both types in {0, 4}; +85160: one layer, both in {0, 1, 4, 7}) and 68C8E0 over them (TZ)
+	Int ra3ZoneRootH( Int level, Int cls, Int zone, Bool human ) const;
+	Int ra3ZoneTZ( Int zone, UnsignedInt mask ) const;	///< 68C8E0
+	std::vector<Int> m_ra3ZParH[7];
+	Bool m_ra3ZHumanSame;
+	std::vector<Int> m_ra3ZT140, m_ra3ZT160;
+	// OpenCNC (S1, e22_reach; IDA round 31 A _p1 B / C, _p3 (4)) 6AF3A0 Point_findChain (codes 0..9; detail 13: 6AC480's
+	// stand-in said no), 68B050 (reached: 0 / 3 / 8 / 9, or 7 without ATTACHED), 68CC50 (the start and goal cells clipped to
+	// the grid); GGC_RA3_REACH_ZONES_OLD=1: 6B1820 as before (s_gx2)
+	Int ra3PointFindChain( const Object *obj, const Coord3D &from, const Coord3D &to, const LocomotorSet *locoSet, ObjectID ignore,
+		Int *detail = nullptr ) const;
+	static Bool ra3FindChainReached( Int code, const Object *obj );
+	static Bool ra3ReachZonesOld();
+	void ra3Clip68CC50( Coord3D &from, Coord3D &to ) const;
 	Int ra3Zone0( Int cls, Int X, Int Y ) const;	///< 68CD90
 	Bool ra3ZoneBlockPortal( Int bx, Int by ) const;	///< 68CA00
 	static Int ra3ZoneClass( LocomotorSurfaceTypeMask surfaces );	///< 688C70 (STAND-IN: our surfaces)

@@ -129,6 +129,25 @@
 
 ## 2026-11-06
 
+### 规则 4 · S1 + S2：寻路可达判定照 6AF3A0（新开关 GGC_RA3_REACH_ZONES_OLD，默认新），区表分档和两张附加表（GGC_RA3_ZONE_OLD 一包）；建造厂打包退队列的钱（新开关 GGC_RA3_PACK_REFUND_OLD，默认新，STAND-IN）
+- **S2（区表）**（第三十一轮 A 续一 A / E，协调方 11-15）：
+  - 层级 1 按档建表：原版 68C950 的四档里，档 0 / 1 并法相同（非人类，就是 m_ra3ZPar），档 2 / 3（人类）并区时任一区带 0x40000 就不并（m_ra3ZParH）。两套和原版四档等价（E1）。
+  - 0x40000 在我们的格上从不置（R31-1），所以现在档 1 等于档 0（m_ra3ZHumanSame，不另建表）。让档 1 真正生效的后续项是 B 清单里"HUMAN_ONLY 接 +0x98"那条。
+  - 695C10 层级 1 分支末尾的两张附加并查集：+85140（同层、两区类型都在 {0,4}）、+85160（同层、都在 {0,1,4,7}）。68C8E0 TZ：有 GROUND 又有 WATER 用 +85160，只有 GROUND 用 +85140，没有 GROUND 沿 +85140 走到根。
+- **S1（可达）**（续一 B / C / D、续三 (4)、A 更正）：
+  - 新 Pathfinder::ra3PointFindChain，照 6AF3A0 的 14 行给码 0–9（码 3 只出自 6AFAE0，不在这里）。区查询一律层级 1、按档；起点或终点格是类型 4 时两端改用 TZ(L1(TZ(z)))。
+  - 码 8 / 9 用我们桥的断段（Bridge::ra3Gaps 非空 = 85B5C0）和桥四角取两头中点（85E240 取四边形含该点的第一座桥，不比高度）。N0 下桥集（pf_stewart1 / pf_feasel2 / pf_ssmith2 / bridge7_cross）没出现码 8 / 9。
+  - 6AC480（区不同但经连接体另有通路）是 STAND-IN：我们没有那类连接体，恒不通 → 码 1（detail 13）。N0 ai6v6 里：6B1820 探终点时码 1 共 2557 次，其中 1243 次是它造成的；回退探测时码 1 共 6380 次，其中 2648 次。
+  - 68B050：码 {0,3,8,9}，或码 7 且没有 ATTACHED，算到得了。
+  - 6B1820：先 68CC50（起终点格 Cohen–Sutherland 夹到网格，被夹的点改成 20X+0.05），探终点用请求的忽略 ID，回退探测忽略 0。这段只在四个寻路开关 =0（N0）时生效，所以默认局不变。
+  - 690F20 / 6B0180 的 quick()（6AF940 替身）这次没换，另给开关 GGC_RA3_ADJUST_REACH_OLD，单独一步做（同时核 6B1580）。
+- **打包退钱**（e21p）：RA3SpecialAbilityUpdate::replaceSelf 里建造厂销毁前先 RA3ConstructionQueue::cancelAll()（按全价退钱，和卖的时候一样）。ai2 里 AI 在炮击下打包建造厂时，队列里一个已付清的 2000 精炼厂之前跟着没了。原版打包时队列怎么处理不知道（第三十二轮）。
+- **验证**（c49，前缀 lr50，对 lr49）：
+  - 默认档期望一条没变。CRC 变化都来自打包退钱：桥集 4d / 4f 的 pf_stewart1、ai 集 ai1v1_allies_soviet_r4d / r4f、k 的 ai_island_d、pf 的 ai6v6；规则 3 / 将军 0 差，将军录像和 b7 录像 0 差。
+  - 同一性：PACK_REFUND_OLD=1 时 g4 / xr4 逐帧 = lr49（所以 S1 / S2 对默认局 0 影响）；N0 + REACH_ZONES_OLD=1 + PACK_REFUND_OLD=1 = lr49n（所以 S2 的表对 N0 也 0 影响）；强检 68 个开关 =1 = lr49h。
+  - N0 记录：powers4 第 56 行 24/0 → 23/1（DEFERRED 115 的斜悬崖带：6B1820 现在查层级 1 区，那片区本来就判错），四开关转默认前要修。
+  - perf 默认档 ×4：20.64 / 31.08 / 22.39 / 23.00 ms，都过（br_r4 12.56）。
+
 ### 规则 4 · 能力的靠近移动可以当命令（新开关 GGC_RA3_ABILITY_MOVE_OLD，先默认旧，=0 新，STAND-IN）；micro 不再给正在进房的单位重下进房（新开关 GGC_RA3_AI_REENTER_OLD，默认新，STAND-IN）
 - **起因**（e20a 诊断，协调方 11-14）：刚出厂的单位还在状态 7（出厂路径）时，能力发的靠近移动（ORIGIN_ABILITY，CMD_FROM_AI）在 AIUpdateInterface::privateMoveToPosition 里走将军的"临时移动 20 秒"；到期后状态 7 恢复，单位又开回出厂路径终点，能力因为单位"在动"不再重发。ai6v6 里蛋 8784 从 f15827 起一直朝海崖上的出口 3301 5841 延伸到局终、展开点 512 外没展开（电厂没建成）；aiemergency 里新 MCV 开到离点 90 以后被拉回战车厂出口，直到 gives up。不是部分路或分区问题（一路上将军区判定可达）。
 - **改法一**（GGC_RA3_ABILITY_MOVE_OLD=0 时，只在规则 4）：RA3SpecialAbilityUpdate 的"先走进范围"改由 RA3Orders::aiAbilityApproach 发（标记 givingAbilityApproach），privateMoveToPosition 把它当命令：清状态机、进 AI_MOVE_TO，不设 20 秒计时（同 2026-11-04 AI 玩家移动 GGC_RA3_AI_MOVE_TEMP_OLD 的做法）。**先默认旧**：新做法下 ai2 的局面分叉，第一辆 Sputnik 及时展开后，盟军电脑的 Vindicator 先后炸掉施工中的 Outpost 和施工中的第三个精炼厂（2000 白花，AI 存钱到 f6030 左右才够），第 13 行"SovietRefinery ≥ 3"失败；要不要转默认新由用户定，定了单独一步转。原版 73F6E0 靠近时用什么命令不知道（第三十二轮）。

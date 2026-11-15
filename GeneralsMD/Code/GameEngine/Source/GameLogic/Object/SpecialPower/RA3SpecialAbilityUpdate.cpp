@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"	// (e22_reach) rules 4
 
 
 #include "Common/AudioEventRTS.h"
@@ -1054,6 +1055,17 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	if (logAbility())
 		fprintf(stderr, "[ra3ability] frame %u %s: becomes %s (id %u)\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 			tt->getName().str(), (unsigned)n->getID());
+	// (rules 4, e22_reach; the coordinator 11-15) a yard packing up: what its queue holds (in the making, or ready to be put down)
+	// given back first, as when it is sold (RA3StructureSellUpdate: cancelAll); before, it went with the yard (ai2: a ready,
+	// paid refinery, 2000, when the AI packed its yard under fire: e21p). STAND-IN: what the original does with the queue then
+	// is not known (round 32). GGC_RA3_PACK_REFUND_OLD=1, or not rules 4: as before
+	{
+		const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
+		const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+		if (!(packOld != nullptr && packOld[0] == '1') && rules4)
+			if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
+				cq->cancelAll();
+	}
 	TheGameLogic->destroyObject(obj);
 	if (structure)
 	{

@@ -223,6 +223,11 @@ void Pathfinder::reset()
 	for (Int l = 0; l < 2; ++l)
 		for (Int k = 0; k < 7; ++k)
 			m_ra3ZPar[l][k].clear();
+	for (Int k = 0; k < 7; ++k)
+		m_ra3ZParH[k].clear();	// (S2, e22_reach)
+	m_ra3ZHumanSame = TRUE;
+	m_ra3ZT140.clear();
+	m_ra3ZT160.clear();
 	m_ra3ZLevel1Dirty = FALSE;
 	m_ra3ZoneBuilt = m_ra3ZoneFull = m_ra3ZoneSome = FALSE;
 
@@ -4226,6 +4231,274 @@ void Pathfinder::ra3ZoneLevel1()
 		for (Int z = 0; z < nz; ++z)
 			par[(size_t)z] = ra3ZFind( par, z );
 	}
+	// (S2, e22_reach; r31 A _p1 A / E, 695C10 at level 1, E1) the human tier (tiers 2 / 3: a zone of 0x40000, key bit 16, joins
+	// nothing): made only when some zone has it; while none does (0x40000 is never set on our cells, R31-1) it is the
+	// non-human's table, the same answers (m_ra3ZHumanSame). Later: HUMAN_ONLY into +0x98 (the B list) makes it differ
+	Bool anyHuman = FALSE;
+	for (Int z = 0; z < nz && !anyHuman; ++z)
+		anyHuman = m_ra3ZKey[(size_t)z] != 0xFFFFFFFFu && (m_ra3ZKey[(size_t)z] & 0x10000u) != 0;
+	m_ra3ZHumanSame = !anyHuman;
+	for (Int k = 0; k < 7; ++k)
+	{
+		std::vector<Int> &par = m_ra3ZParH[k];
+		if (!anyHuman)
+		{
+			par.clear();
+			continue;
+		}
+		par.resize( (size_t)nz );
+		for (Int z = 0; z < nz; ++z)
+			par[(size_t)z] = z;
+		for (Int b = 0; b < nb; ++b)
+		{
+			const RA3ZBlock &blk = m_ra3ZBlocks[(size_t)b];
+			const std::vector<Int> *lists[3] = { &blk.adj, &blk.edge, &blk.portals };
+			for (Int l = 0; l < 3; ++l)
+				for (size_t q = 0; q + 1 < lists[l]->size(); q += 2)
+				{
+					const Int a = (*lists[l])[q], c = (*lists[l])[q + 1];
+					if (a < 0 || c < 0)
+						continue;
+					const UnsignedInt ka = m_ra3ZKey[(size_t)a], kc = m_ra3ZKey[(size_t)c];
+					if (((ka | kc) & 0x10000u) == 0 && ra3ZoneJoin( k, ka, kc ))
+						ra3ZUnion( par, a, c );
+				}
+		}
+		for (Int z = 0; z < nz; ++z)
+			par[(size_t)z] = ra3ZFind( par, z );
+	}
+	// the two extra tables (695C10's level-1 branch, its end: one layer and both types in {0, 4} -> +85140, in {0, 1, 4, 7} ->
+	// +85160): the terrain's zones taking a structure's cells for open (Generals' terrain equivalents)
+	m_ra3ZT140.resize( (size_t)nz );
+	m_ra3ZT160.resize( (size_t)nz );
+	for (Int z = 0; z < nz; ++z)
+		m_ra3ZT140[(size_t)z] = m_ra3ZT160[(size_t)z] = z;
+	for (Int b = 0; b < nb; ++b)
+	{
+		const RA3ZBlock &blk = m_ra3ZBlocks[(size_t)b];
+		const std::vector<Int> *lists[3] = { &blk.adj, &blk.edge, &blk.portals };
+		for (Int l = 0; l < 3; ++l)
+			for (size_t q = 0; q + 1 < lists[l]->size(); q += 2)
+			{
+				const Int a = (*lists[l])[q], c = (*lists[l])[q + 1];
+				if (a < 0 || c < 0 || m_ra3ZKey[(size_t)a] == 0xFFFFFFFFu || m_ra3ZKey[(size_t)c] == 0xFFFFFFFFu)
+					continue;
+				const UnsignedInt ka = m_ra3ZKey[(size_t)a], kc = m_ra3ZKey[(size_t)c];
+				const UnsignedInt ta = ka & 15, tc = kc & 15, la = (ka >> 4) & 63, lc = (kc >> 4) & 63;
+				if (la != lc)
+					continue;
+				if ((ta == 0 || ta == 4) && (tc == 0 || tc == 4))
+					ra3ZUnion( m_ra3ZT140, a, c );
+				const UnsignedInt set = 0x93u;	// {0, 1, 4, 7}
+				if (ta < 16 && tc < 16 && ((set >> ta) & 1) != 0 && ((set >> tc) & 1) != 0)
+					ra3ZUnion( m_ra3ZT160, a, c );
+			}
+	}
+	for (Int z = 0; z < nz; ++z)
+	{
+		m_ra3ZT140[(size_t)z] = ra3ZFind( m_ra3ZT140, z );
+		m_ra3ZT160[(size_t)z] = ra3ZFind( m_ra3ZT160, z );
+	}
+}
+
+Int Pathfinder::ra3ZoneRootH( Int level, Int cls, Int zone, Bool human ) const
+{
+	if (!human || (level & 1) == 0 || cls < 0 || cls > 6)
+		return ra3ZoneRoot( level, cls, zone );
+	if (m_ra3ZLevel1Dirty)
+		const_cast<Pathfinder *>( this )->ra3ZoneLevel1();
+	if (m_ra3ZHumanSame || !m_ra3ZoneBuilt)
+		return ra3ZoneRoot( level, cls, zone );
+	const std::vector<Int> &par = m_ra3ZParH[cls];
+	if (zone < 0 || zone >= (Int)par.size())
+		return zone;
+	return par[(size_t)zone];
+}
+
+// 68C8E0 (E2): no zone -> 0; GROUND: with WATER the +85160 table's root, else the +85140 table's; no GROUND: up the +85140 table's
+// parents to its root (the same root: ours are flattened)
+Int Pathfinder::ra3ZoneTZ( Int zone, UnsignedInt mask ) const
+{
+	if (zone < 0)
+		return 0;
+	if (m_ra3ZLevel1Dirty)
+		const_cast<Pathfinder *>( this )->ra3ZoneLevel1();
+	const std::vector<Int> &tab = ((mask & 1) != 0 && (mask & 2) != 0) ? m_ra3ZT160 : m_ra3ZT140;
+	if (zone >= (Int)tab.size())
+		return zone;
+	return tab[(size_t)zone];
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (S1, e22_reach; IDA round 31 A _p1 B (6AF3A0, r29 hp29.c 1458-1683) / C (6AC480) / D (68B050), the coordinator 11-15)
+// Point_findChain: can obj get from `from` to `to`; the codes in 6AF3A0's order:
+//  6 no grid; 2 immobile (IMMOBILE / IMMOBILE_ALLOW_ROTATE) or no surface in the low byte's 0x8F; 4 no locomotor set (nor an AI) or
+//  no object to ask whether its player is human; 5 a surface mask 688C70 knows no class for (AIR passes); 7 the start's cell one it
+//  may not stand on (69BAB0: the cell by truncation, no clamp; 696FC0 = ra3G20GateC with the surface mask); 1 the goal's cell a
+//  cliff (not for the air) or one it may not stand on; 0 the two cells' level-1 zones the same (68F0B0: the cells clamped to the
+//  grid; when either cell is a structure's (type 4) both are TZ(L1(TZ(zone)))); 8 / 9 the goal / the start on a bridge (2..15)
+//  with a broken stretch (85E240: the first bridge whose quad holds the point; 85B5C0: ra3Gaps not empty) one of whose ends'
+//  ground cells is in the other end's zone; else 6AC480 (another way between the zones through the connectors of CE8F64:
+//  STAND-IN, we have none of them: never) -> 1 (detail 13); no object -> 1. Every zone query at level 1, by the tier (human:
+//  the controlling player a human; ra3ZoneRootH). Code 3 comes only from 6AFAE0 (to an object): not here
+//-------------------------------------------------------------------------------------------------
+Bool Pathfinder::ra3ReachZonesOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_REACH_ZONES_OLD") ); }
+
+Bool Pathfinder::ra3FindChainReached( Int code, const Object *obj )
+{
+	if (code == 0 || code == 3 || code == 8 || code == 9)
+		return TRUE;
+	// (68B050) 7 (the start's cell not one to stand on) counts unless it is ATTACHED (ObjectStatus 102)
+	static const Int attached = RA3WeaponStatuses::statusIndex( "ATTACHED" );
+	return code == 7 && !(obj != nullptr && attached >= 0 && RA3WeaponStatuses::isOn( obj, attached ));
+}
+
+// 68CC50 (r29 hp29.c 1366-1410): the start's and the goal's cells ((int)(x * 0.05)) clipped to the grid's rectangle
+// (Cohen-Sutherland, 51C160); a point moved is (20 X + 0.05, 20 Y + 0.05)
+void Pathfinder::ra3Clip68CC50( Coord3D &from, Coord3D &to ) const
+{
+	if (m_ra3Cells.empty())
+		return;
+	Int x0 = (Int)(from.x * 0.05f), y0 = (Int)(from.y * 0.05f), x1 = (Int)(to.x * 0.05f), y1 = (Int)(to.y * 0.05f);
+	const Int xl = m_ra3X0, xh = m_ra3X1, yl = m_ra3Y0, yh = m_ra3Y1;
+	auto code = [&]( Int x, Int y ) -> Int { return (x < xl ? 1 : 0) | (x > xh ? 2 : 0) | (y < yl ? 4 : 0) | (y > yh ? 8 : 0); };
+	Int c0 = code( x0, y0 ), c1 = code( x1, y1 );
+	const Int ox0 = x0, oy0 = y0, ox1 = x1, oy1 = y1;
+	for (Int guard = 0; guard < 8 && (c0 | c1) != 0 && (c0 & c1) == 0; ++guard)
+	{
+		const Int co = c0 != 0 ? c0 : c1;
+		Int x = 0, y = 0;
+		if (co & 8) { x = x0 + (Int)((Real)(x1 - x0) * (Real)(yh - y0) / (Real)(y1 - y0)); y = yh; }
+		else if (co & 4) { x = x0 + (Int)((Real)(x1 - x0) * (Real)(yl - y0) / (Real)(y1 - y0)); y = yl; }
+		else if (co & 2) { y = y0 + (Int)((Real)(y1 - y0) * (Real)(xh - x0) / (Real)(x1 - x0)); x = xh; }
+		else { y = y0 + (Int)((Real)(y1 - y0) * (Real)(xl - x0) / (Real)(x1 - x0)); x = xl; }
+		if (co == c0) { x0 = x; y0 = y; c0 = code( x0, y0 ); }
+		else { x1 = x; y1 = y; c1 = code( x1, y1 ); }
+	}
+	if (x0 != ox0 || y0 != oy0)
+	{
+		from.x = 20.0f * x0 + 0.05f;
+		from.y = 20.0f * y0 + 0.05f;
+	}
+	if (x1 != ox1 || y1 != oy1)
+	{
+		to.x = 20.0f * x1 + 0.05f;
+		to.y = 20.0f * y1 + 0.05f;
+	}
+}
+
+Int Pathfinder::ra3PointFindChain( const Object *obj, const Coord3D &from, const Coord3D &to, const LocomotorSet *locoSet,
+	ObjectID ignore, Int *detail ) const
+{
+	if (detail != nullptr)
+		*detail = 0;
+	if (m_ra3Cells.empty() || !m_ra3ZoneBuilt)
+		return 6;
+	if (obj != nullptr)
+	{
+		static const Int immobile = RA3WeaponStatuses::statusIndex( "IMMOBILE" );
+		static const Int allowRotate = RA3WeaponStatuses::statusIndex( "IMMOBILE_ALLOW_ROTATE" );
+		if ((immobile >= 0 && RA3WeaponStatuses::isOn( obj, immobile )) || (allowRotate >= 0 && RA3WeaponStatuses::isOn( obj, allowRotate )))
+			return 2;
+	}
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (locoSet == nullptr && ai == nullptr)
+		return 4;
+	const LocomotorSurfaceTypeMask surfaces = locoSet != nullptr ? locoSet->getValidSurfaces() : ai->getLocomotorSet().getValidSurfaces();
+	UnsignedInt mask = obj != nullptr ? ra3SurfMask( obj ) : 0;
+	if (mask == 0)
+		mask = ((surfaces & LOCOMOTORSURFACE_GROUND) ? 1u : 0u) | ((surfaces & LOCOMOTORSURFACE_WATER) ? 0x82u : 0u) |
+			((surfaces & LOCOMOTORSURFACE_CLIFF) ? 4u : 0u) | ((surfaces & LOCOMOTORSURFACE_AIR) ? 8u : 0u);
+	if ((mask & 0x8Fu) == 0)
+		return 2;
+	const Int cls = ra3ZoneClassMask( mask );
+	if (cls == -1)
+		return 5;
+	if (obj == nullptr)
+		return 4;
+	const Bool human = obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN;
+	const Int zs = ra3LayersActive() ? ra3PointLayer( from ) : 1, zg = ra3LayersActive() ? ra3PointLayer( to ) : 1;
+	auto stand = [&]( const Coord3D &p, Int L ) -> Bool	// 69BAB0
+	{
+		const Int X = (Int)(p.x * 0.05f), Y = (Int)(p.y * 0.05f);
+		if (!ra3In( X, Y ))
+			return FALSE;
+		return ra3G20GateC( ra3CellL( L, X, Y ), ignore, surfaces, mask ) == 0;
+	};
+	auto cellAt = [&]( const Coord3D &p, Int L ) -> const RA3Cell *	// 68F0B0
+	{
+		Int X = (Int)(p.x * 0.05f), Y = (Int)(p.y * 0.05f);
+		X = std::max( m_ra3X0, std::min( m_ra3X1, X ) );
+		Y = std::max( m_ra3Y0, std::min( m_ra3Y1, Y ) );
+		return ra3CellL( L, X, Y );
+	};
+	if (!stand( from, zs ))
+		return 7;
+	const RA3Cell *cs = cellAt( from, zs ), *cg = cellAt( to, zg );
+	if (cg != nullptr && (cg->type & 15) == 2 && (mask & 8) == 0)
+		return 1;
+	if (!stand( to, zg ))
+		return 1;
+	if (cls == -2)
+		return 0;	// (the air: 68C950 says 1 for every zone)
+	auto L1 = [&]( Int z ) -> Int { return ra3ZoneRootH( 1, cls, z, human ); };
+	const Int rs = cs != nullptr ? cs->zone : -1, rg = cg != nullptr ? cg->zone : -1;
+	Int Z1 = L1( rs ), Z2 = L1( rg );
+	if ((cs != nullptr && cs->type == 4) || (cg != nullptr && cg->type == 4))
+	{
+		Z1 = ra3ZoneTZ( L1( ra3ZoneTZ( rs, mask ) ), mask );
+		Z2 = ra3ZoneTZ( L1( ra3ZoneTZ( rg, mask ) ), mask );
+	}
+	if (Z1 == Z2)
+		return 0;
+	// (8 / 9) a broken bridge: the first Red Alert 3 bridge whose quad holds the point (85E240, no height test), a broken stretch
+	// on it (85B5C0), and one of its ends' ground cells ((c0 + c1) / 2, (c2 + c3) / 2) in the other end's level-1 zone
+	auto brokenBridgeTo = [&]( const Coord3D &p, Int other ) -> Bool
+	{
+		if (TheTerrainLogic == nullptr)
+			return FALSE;
+		for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
+		{
+			if (!b->isRA3())
+				continue;
+			const BridgeInfo *bi = b->peekBridgeInfo();
+			const Coord3D q[4] = { bi->fromLeft, bi->fromRight, bi->toRight, bi->toLeft };
+			Int pos = 0, neg = 0;
+			for (Int k = 0; k < 4; ++k)
+			{
+				const Coord3D &a = q[k], &e = q[(k + 1) & 3];
+				const Real cr = (e.x - a.x) * (p.y - a.y) - (e.y - a.y) * (p.x - a.x);
+				pos += cr > 0.0f;
+				neg += cr < 0.0f;
+			}
+			if (pos != 0 && neg != 0)
+				continue;
+			if (b->ra3Gaps().empty())
+				return FALSE;
+			Coord3D m[2];
+			m[0].x = (bi->fromLeft.x + bi->fromRight.x) * 0.5f;
+			m[0].y = (bi->fromLeft.y + bi->fromRight.y) * 0.5f;
+			m[1].x = (bi->toLeft.x + bi->toRight.x) * 0.5f;
+			m[1].y = (bi->toLeft.y + bi->toRight.y) * 0.5f;
+			m[0].z = m[1].z = 0.0f;
+			for (Int k = 0; k < 2; ++k)
+			{
+				const RA3Cell *e = cellAt( m[k], 1 );
+				if (e != nullptr && L1( e->zone ) == other)
+					return TRUE;
+			}
+			return FALSE;
+		}
+		return FALSE;
+	};
+	if (zg >= 2 && zg <= 15 && brokenBridgeTo( to, Z1 ))
+		return 8;
+	if (zs >= 2 && zs <= 15 && brokenBridgeTo( from, Z2 ))
+		return 9;
+	// (6AC480: STAND-IN, none of its connectors with us) another way between the zones: never
+	if (detail != nullptr)
+		*detail = 13;
+	return 1;
 }
 
 /// (6A8EB0's stamp, a cell) types 0 / 1 / 5 / 7 / 9 / 10 are taken (1 with CAN_BUILD_ON_WATER, 7 with
@@ -14167,13 +14440,41 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	// switches new (ra3FourRouteNew); GGC_RA3_G20_GOALBACK_OLD=1: never, as before
 	if (ra3FourRouteNew() && !ra3G20GoalBackOld())
 	{
-		auto reach = [&]( Real px, Real py ) -> Bool
+		// (S1, e22_reach; IDA round 31 A _p3 (4), r27 gp27.c 16678-16752, the coordinator 11-15) "in reach" is Point_findChain +
+		// 68B050 (ra3PointFindChain), after 68CC50; the probes backing off with no ignore (0), the goal's with the request's.
+		// GGC_RA3_REACH_ZONES_OLD=1: as before (the cell on the grid and through the gate, s_gx2)
+		const Bool reachZones = !ra3ReachZonesOld() && ra3Rules4Game();
+		Coord3D fromC = *from;
+		if (reachZones)
 		{
+			const Real cx = toG.x, cy = toG.y;
+			ra3Clip68CC50( fromC, toG );
+			if (toG.x != cx || toG.y != cy)
+			{
+				gX = odd ? (Int)(toG.x * 0.05f) : (Int)((toG.x + 10.0f) * 0.05f);
+				gY = odd ? (Int)(toG.y * 0.05f) : (Int)((toG.y + 10.0f) * 0.05f);
+			}
+		}
+		static const Bool s_diagReach = getenv( "GGC_DIAG_REACH" ) != nullptr;	// (diagnosis only: prints)
+		auto reach = [&]( Real px, Real py, Bool backing ) -> Bool
+		{
+			if (reachZones)
+			{
+				Coord3D p = toG;
+				p.x = px;
+				p.y = py;
+				Int det = 0;
+				const Int code = ra3PointFindChain( obj, fromC, p, nullptr, backing ? INVALID_ID : ignore, &det );
+				if (s_diagReach)
+					fprintf( stderr, "[reach] f%u %u site %d code %d detail %d\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+						backing ? 2 : 1, code, det );
+				return ra3FindChainReached( code, obj );
+			}
 			const Int X = odd ? (Int)(px * 0.05f) : (Int)((px + 10.0f) * 0.05f);
 			const Int Y = odd ? (Int)(py * 0.05f) : (Int)((py + 10.0f) * 0.05f);
 			return ra3In( X, Y ) && ra3G20Gate( X, Y, ignore, surfaces, rsurf ) == 0;
 		};
-		if (!reach( toG.x, toG.y ))
+		if (!reach( toG.x, toG.y, FALSE ))
 		{
 			const Real ddx = toG.x - from->x, ddy = toG.y - from->y;
 			const Real d = (Real)sqrt( (double)(ddy * ddy + ddx * ddx) );
@@ -14191,7 +14492,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				{
 					px -= stx;
 					py -= sty;
-					if (reach( px, py ))
+					if (reach( px, py, TRUE ))
 					{
 						toG.x = px;
 						toG.y = py;
