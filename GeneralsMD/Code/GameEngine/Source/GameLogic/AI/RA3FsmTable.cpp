@@ -580,6 +580,34 @@ RA3GetMoveAwayFromPathState::~RA3GetMoveAwayFromPathState() { }
 /// the child machine a state is in (its own fields: SageChildMachine::getCursor ...)
 SageChildMachine *childOf( State *state ) { return static_cast<SageChildMachine *>( state->getMachine() ); }
 
+/// (rules 4, the dock package W2) GGC_RA3_DOCK_SNAP_OLD=1: the dock's moves without the +124 (every bone adjusted), as before
+/// (rules 4, the dock package) GGC_RA3_SKIPMOVE_SNAP_OLD=1: 104 tests the machine's point, as before
+Bool skipMoveSnapOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SKIPMOVE_SNAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_SKIPMOVE_SNAP_OLD")[0] == '1';
+	return old;
+}
+
+Bool dockSnapOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_SNAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_SNAP_OLD")[0] == '1';
+	return old;
+}
+
+/// (the dock package W2) the machine's +124 (6FBFD0's): set (adjust) or cleared (CHILD_NO_ADJUST)
+static void setAdjust( SageChildMachine *machine, Bool adjust )
+{
+	const UnsignedInt flags = machine->getFlags() & ~(UnsignedInt)SageChildMachine::CHILD_NO_ADJUST;
+	machine->setFlags( adjust ? flags : flags | SageChildMachine::CHILD_NO_ADJUST );
+}
+
+/// (the dock package W2) a state's machine has the +124 cleared (only a dock move's child, or the dock machine itself)
+static Bool noAdjust( State *state )
+{
+	const SageChildMachine *machine = dynamic_cast<const SageChildMachine *>( state->getMachine() );
+	return machine && ( machine->getFlags() & SageChildMachine::CHILD_NO_ADJUST ) != 0;
+}
+
 /// Red Alert 3's object status, by its name (-1: not known)
 Int ra3Status( const char *name ) { return RA3WeaponStatuses::statusIndex( name ); }
 
@@ -1141,7 +1169,10 @@ RA3UnitMoveToGoalState::~RA3UnitMoveToGoalState() { }
 /// 17.1.3.9): the goal (6114D0: the goal object's position, else the machine's point) nearer in XY than the AI settings'
 /// SkipMoveMinDistance (CE9808 +128: UnitAISettings, SDK default 10; strictly nearer) clears the object's status 50
 /// (NEXT_MOVE_IS_REVERSE) and succeeds (to 87: no move), else fails (to 83). Gaps: 6114D0's other cases (the goal
-/// object's point only when its +220 matches the AI's, a flag of 71B740 may move the point)
+/// object's point only when its +220 matches the AI's, a flag of 71B740 may move the point). (rules 4, the dock package) 6114D0
+/// adjusts the machine's point (6ACF10) when the +124 is set (6FBFD0) and 6D9BC0 does not take it (r20 f2rest.c 3385-3445): the
+/// test reads the adjusted point. Ours: no goal object and the +124 set, the point 85 last adjusted this one to (the root
+/// machine's, setRA3LastAdjust; STAND-IN: 6114D0 adjusts afresh each time); GGC_RA3_SKIPMOVE_SNAP_OLD=1: the machine's point
 class RA3AttemptSkipMoveState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AttemptSkipMoveState, "RA3AttemptSkipMoveState" )
@@ -1152,11 +1183,25 @@ public:
 		const Object *obj = getMachineOwner();
 		const Object *goalObj = getMachineGoalObject();
 		const Coord3D *goal = goalObj ? goalObj->getPosition() : getMachineGoalPosition();
+		const Real skip = RA3Game::skipMoveMinDistance();
+		Coord3D adjusted;
+		if ( goalObj == nullptr && !noAdjust( this ) && !skipMoveSnapOld() && getMachineOwner()->getAI() )
+		{
+			const SageMachine *root = dynamic_cast<const SageMachine *>( getMachineOwner()->getAI()->ra3RootMachine() );
+			if ( root && root->getRA3LastAdjust( *goal, adjusted ) )
+				goal = &adjusted;
+		}
 		const Real dy = goal->y - obj->getPosition()->y;
 		const Real dx = goal->x - obj->getPosition()->x;
-		const Real skip = RA3Game::skipMoveMinDistance();
 		if ( skip * skip <= dy * dy + dx * dx )
 			return STATE_FAILURE;
+		if ( goal == &adjusted )
+		{
+			const Real ry = getMachineGoalPosition()->y - obj->getPosition()->y;
+			const Real rx = getMachineGoalPosition()->x - obj->getPosition()->x;
+			if ( skip * skip <= ry * ry + rx * rx )
+				PerfStats::count( PerfStats::CNT_SKIP_ADJUSTED );	// -perfReport (reads only)
+		}
 		static const Int nextReverse = ra3Status( "NEXT_MOVE_IS_REVERSE" );
 		if ( nextReverse >= 0 && RA3WeaponStatuses::isOn( obj, nextReverse ) )
 			RA3WeaponStatuses::set( const_cast<Object *>( obj ), "NEXT_MOVE_IS_REVERSE", FALSE );
@@ -1206,6 +1251,10 @@ public:
 			adjust = FALSE;
 		if ( ai->getCurLocomotor() && ai->getCurLocomotor()->isUltraAccurate() )
 			adjust = FALSE;
+		// (rules 4, the dock package W2) the dock's move to bone 1 / 2: the +124 cleared (6FBFD0 false, so 6114D0 keeps the
+		// point): the bone's own point (T4, E3: DockAction / DockEnd as they are, DockStart and the line snapped)
+		if ( noAdjust( this ) )
+			adjust = FALSE;
 		// (F2 part 2) 8026D0's and 802830's 85 (param 1): only at the path's last point (no way on past it, AI392 0) and
 		// on the ground, as Generals' AIFollowPathState / AIFollowWaypointPathState (6DD230's own rule not known)
 		if ( getDef().param == 1 && ( ai->getPathExtraDistance() != 0.0f || !ai->isDoingGroundMovement() ) )
@@ -1228,6 +1277,10 @@ public:
 			else if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getLocomotorSet(), &goal ) )
 				TheAI->pathfinder()->snapClosestGoalPosition( obj, &goal );
 			TheAI->pathfinder()->updateGoal( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
+			// (rules 4, the dock package) remembered for 104's skip test (6114D0's pick): this point went there
+			if ( !skipMoveSnapOld() )
+				if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->ra3RootMachine() ) )
+					root->setRA3LastAdjust( *getMachineGoalPosition(), goal );
 		}
 		PerfStats::count( PerfStats::CNT_REQ_CREATE85 );	// (e14_s56) -perfReport (reads only)
 		ai->requestPath( &goal, adjust );
@@ -1491,14 +1544,17 @@ private:
 		// (F10 third, r25 B D-4, E1: 6FBFD0) on the native aircraft path: not PARACHUTING, not 93 IS_LEAVING_FACTORY (AI
 		// vt+508 = 7A8B70, always true, overridden by none of the ten AI vtables: round 26 D 26.4.2; the child's +124: not
 		// known, taken as yes) -> the locomotor's goal goes, whatever the way on (AI392)
+		// (rules 4, the dock package W2) the +124 cleared (a dock move to bone 1 / 2): 6FBFD0 false, no vt+624: the locomotor
+		// keeps its goal, the bone's point (7F6940, r20 f2rest.c; 6FBFD0 r24 pe24.c, E1)
+		const Bool keepGoal = noAdjust( this );
 		if ( nativeAircraftMove( obj ) )
 		{
 			static const Int leaving = ra3Status( "IS_LEAVING_FACTORY" );
-			if ( !obj->testStatus( OBJECT_STATUS_PARACHUTING ) && !( leaving >= 0 && RA3WeaponStatuses::isOn( obj, leaving ) ) )
+			if ( !keepGoal && !obj->testStatus( OBJECT_STATUS_PARACHUTING ) && !( leaving >= 0 && RA3WeaponStatuses::isOn( obj, leaving ) ) )
 				ai->setLocomotorGoalNone();
 			return STATE_SUCCESS;
 		}
-		if ( ai->getPathExtraDistance() == 0.0f )
+		if ( !keepGoal && ai->getPathExtraDistance() == 0.0f )
 			ai->setLocomotorGoalNone();
 		return STATE_SUCCESS;
 	}
@@ -4729,6 +4785,61 @@ Bool minerDirectOld()
 	return old;
 }
 
+/// (rules 4, the dock package W1) GGC_RA3_DOCK_PLACEMENT_OLD=1: DockCanGoDirect without 81F0F0's assisted-placement
+/// branches, as before
+Bool dockPlacementOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_PLACEMENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_PLACEMENT_OLD")[0] == '1';
+	return old;
+}
+
+/// (the dock package W1) an object's assisted-placement spot: its transform applied to the offset times scale (81F0F0)
+static Coord3D placementSpot( const Object *obj, const Coord3D &offset, Real scale )
+{
+	const Matrix3D *m = obj->getTransformMatrix();
+	const Vector3 in( offset.x * scale, offset.y * scale, offset.z * scale );
+	Vector3 out;
+	Matrix3D::Transform_Vector( *m, in, &out );
+	Coord3D r;
+	r.set( out.X, out.Y, out.Z );
+	return r;
+}
+
+/// (the dock package W1) 81F0F0's two assisted-placement branches (r20 fminer.c 1108-1258, E1; T4 section 4 (4): 7 of 7
+/// as the original went, E3): the goal with AssistedPlacementInfoBehavior (an ore node): P its transform times 0.66 x
+/// SuggestedOffset; fails when |P - miner|^2 (3D) > 1600 and ((P - miner).(goal - miner) >= 0 or |P - miner|^2 > 4000);
+/// else the goal with AssistedPlacementBehavior (a refinery): the node the miner remembers (its SageMachine's, 7EDEC0's)
+/// still there with AssistedPlacementInfoBehavior: fails when |its transform times SuggestedOffset - the goal|^2 > 1600;
+/// no node remembered, gone or without the module: no failure
+static Bool dockPlacementFails( Object *miner, const Object *goal, DockUpdateInterface *dock )
+{
+	Coord3D offset;
+	const Coord3D *m = miner->getPosition();
+	const Coord3D *g = goal->getPosition();
+	if ( dock->getRA3PlacementOffset( offset ) )
+	{
+		const Coord3D p = placementSpot( goal, offset, 0.66f );
+		const Real dx = p.x - m->x, dy = p.y - m->y, dz = p.z - m->z;
+		const Real d2 = dx * dx + dy * dy + dz * dz;
+		const Real dot = dx * ( g->x - m->x ) + dy * ( g->y - m->y ) + dz * ( g->z - m->z );
+		return d2 > 1600.0f && ( dot >= 0.0f || d2 > 4000.0f );
+	}
+	if ( dock->hasRA3AssistedPlacement() )
+	{
+		AIUpdateInterface *ai = miner->getAI();
+		const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+		Object *node = root && root->getRA3OreNode() != INVALID_ID ? TheGameLogic->findObjectByID( root->getRA3OreNode() ) : nullptr;
+		DockUpdateInterface *nodeDock = node ? node->getDockUpdateInterface() : nullptr;
+		if ( nodeDock && nodeDock->getRA3PlacementOffset( offset ) )
+		{
+			const Coord3D s = placementSpot( node, offset, 1.0f );
+			const Real dx = s.x - g->x, dy = s.y - g->y, dz = s.z - g->z;
+			return dx * dx + dy * dy + dz * dz > 1600.0f;
+		}
+	}
+	return FALSE;
+}
+
 /// the miner's bones on a dock (the original's numbers; ours the dock's positions, see above)
 enum { BONE_ENTER = 0, BONE_DOCK = 1, BONE_EXIT = 2, BONE_LINE = 1000 };
 
@@ -4889,10 +5000,14 @@ RA3OreDockState::~RA3OreDockState() { }
 /// when the node the miner remembers (miner+924+52) has its placement spot more than 40 from the goal; else success
 /// (-> the dock bone at once: 801070's 2004, 800A80's 2009). No goal: success (the next state fails). IDA round 22 C item
 /// 4 (E1): with Red Alert 3's data (no AssistedPlacement / AssistedPlacementInfo module in any SDK XML) that is: success
-/// unless another unit holds one of the dock's 3 slots (6D50A0), or 7FDF80 holds. Ours (stand-in): the engine's dock's
-/// active docker stands for the 3 slots: another's -> failure; none -> the miner takes it (ra3ClaimDock), success; the
-/// placement branches (dead code for the data) not made. GGC_RA3_MINER_DIRECT_OLD=1: success only when the miner is the
-/// active docker already (isClearToEnter: the engine's line made it so), F11's
+/// unless another unit holds one of the dock's 3 slots (6D50A0), or 7FDF80 holds. That reading was wrong (T4, IDA round
+/// 31 trace: OreNode.xml has AssistedPlacementInfoBehavior, SuggestedOffset 180; three templates of the game's data have
+/// AssistedPlacementBehavior; the original's 7 choices of T4 as the branches say). Ours (stand-in): the engine's dock's
+/// active docker stands for the 3 slots: another's -> failure; the placement branches (dockPlacementFails; the dock
+/// package W1, GGC_RA3_DOCK_PLACEMENT_OLD=1: not made, as before); then none -> the miner takes it (ra3ClaimDock), success
+/// (the branches come before the claim, so a failure claims nothing; either failure is the state's failure).
+/// GGC_RA3_MINER_DIRECT_OLD=1: success only when the miner is the active docker already (isClearToEnter: the engine's
+/// line made it so), F11's
 class RA3DockCanGoDirectState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockCanGoDirectState, "RA3DockCanGoDirectState" )
@@ -4905,6 +5020,11 @@ public:
 			return STATE_SUCCESS;
 		if ( goalBlocked( this, 0 ) )
 			return STATE_FAILURE;
+		if ( !dockPlacementOld() && dockPlacementFails( getMachineOwner(), getMachineGoalObject(), dock ) )
+		{
+			PerfStats::count( PerfStats::CNT_DOCK_PLACE_FAIL );	// -perfReport (reads only)
+			return STATE_FAILURE;
+		}
 		if ( minerDirectOld() ? !dock->isClearToEnter( getMachineOwner() ) : !dock->ra3ClaimDock( getMachineOwner() ) )
 			return STATE_FAILURE;
 		return STATE_SUCCESS;
@@ -4923,7 +5043,8 @@ RA3DockCanGoDirectState::~RA3DockCanGoDirectState() { }
 /// (isClearToEnter): bone 0, success; else its place in the line (the one ahead when that is free and it reached its
 /// own, advanceApproachPosition; else the one it has or the first free, reserveApproachPosition): bone 1000 + its
 /// index, the goal point that place, failure; the line full: go on (it waits where it is; the original's line always
-/// has a place). The +124 flag (6FBFD0's) not carried
+/// has a place). (the dock package W2) The line's place sets the +124 (6FBFD0's: the move snaps it), GGC_RA3_DOCK_SNAP_OLD=1:
+/// not carried, as before
 class RA3GetBestBoneState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3GetBestBoneState, "RA3GetBestBoneState" )
@@ -4953,6 +5074,8 @@ public:
 			return STATE_CONTINUE;
 		machine->setCursor( BONE_LINE + index );
 		machine->setGoalPosition( &pos );
+		if ( !dockSnapOld() )
+			setAdjust( machine, TRUE );	// (the dock package W2) 7F3E40: the line's place, +124 1
 		return STATE_FAILURE;
 	}
 	virtual void onExit( StateExitType status ) override
@@ -4996,6 +5119,9 @@ protected:
 		RA3UnitMoveToGoalState::prepareChild( child );
 		child->setGoalObject( nullptr );
 		child->setGoalPosition( getMachineGoalPosition() );
+		// (the dock package W2) the dock machine's +124 for the move (6114D0 / 7F6940 read the move's)
+		if ( !dockSnapOld() )
+			setAdjust( child, !noAdjust( this ) );
 	}
 };
 RA3DockMoveToGoalState::~RA3DockMoveToGoalState() { }
@@ -5037,7 +5163,10 @@ RA3UpdateNodeState::~RA3UpdateNodeState() { }
 /// miner's +884 link cleared, else +124 0 and the link the goal; bone 1 while the goal's +148 has bit 2: go on (it
 /// waits, asked again each frame); else success. Ours (stand-in): the dock's enter / dock / exit position
 /// (getEnterPosition / getDockPosition / getExitPosition); bone 1 waits while the dock does not let the miner in
-/// (isClearToEnter false; what the +148 bit is is not known); +124 not carried. The point: the dock's bones DockStart /
+/// (isClearToEnter false; what the +148 bit is is not known); (the dock package W2) the +124 as the original's: bone 0
+/// set (the move snaps DockStart: e28a, OreNode's DockStart 92 out snapped to the even grid is T4's bone-0 end), bones 1 /
+/// 2 cleared (DockAction 31.1, DockEnd 77.1 as they are, T4 E3); GGC_RA3_DOCK_SNAP_OLD=1: not carried, as before. The
+/// point: the dock's bones DockStart /
 /// DockAction / DockEnd (QueueDock's, as 6D4D40's table: the bone's place turned with the building), not the building's
 /// centre. (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2 7F3F00-7F3FD4 as fminer.c 7F3F00 reads it) the +884 link
 /// as the original's: the path's ignored object (AI+0x180, ignoreObstacle): bone 0 none, another bone the goal (the ore
@@ -5060,6 +5189,8 @@ private:
 		Object *obj = getMachineOwner();
 		const Int bone = getDef().param;
 		childOf( this )->setCursor( bone );
+		if ( !dockSnapOld() )
+			setAdjust( childOf( this ), bone == BONE_ENTER );	// (the dock package W2) 7F3F00: bone 0 +124 1, else 0
 		Coord3D pos;
 		if ( bone == BONE_ENTER )
 			dock->getEnterPosition( obj, &pos );
@@ -5089,7 +5220,8 @@ RA3SetDestinationBoneState::~RA3SetDestinationBoneState() { }
 /// getActionDelayForDock: the crane asked each frame, the refinery's SupplyCenterActionDelay = DeliveryTime), success
 /// once it says it is done or the dock closed; the load, the money, the crane and the turntable are the docks'
 /// (SupplyWarehouseDockUpdate / SupplyCenterDockUpdate); at the refinery (param 1) status 52 IMMOBILE_ALLOW_ROTATE on
-/// meanwhile, as 800EC0 / 800FD0; the remembered node not carried
+/// meanwhile, as 800EC0 / 800FD0; (the dock package W1) at the node (param 0) the miner remembers it (7EDEC0: its
+/// SageMachine's, for 81F0F0's refinery branch; 2000 LocateNode's use of it is not made: ours the preferred dock)
 class RA3DockActionState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockActionState, "RA3DockActionState" )
@@ -5101,6 +5233,9 @@ public:
 			return STATE_FAILURE;
 		if ( getDef().param == 1 )
 			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", TRUE );
+		else if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+			if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->ra3RootMachine() ) )
+				root->setRA3OreNode( getMachineGoalObject()->getID() );
 		m_next = TheGameLogic->getFrame() + delay();
 		return STATE_CONTINUE;
 	}

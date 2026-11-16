@@ -308,6 +308,24 @@ public:
 	/// none of that number
 	StateReturnType enterGameState( StateID machineState );
 
+	/// (rules 4, the dock package W1) the ore node the miner was last loaded at (7EDEC0: miner+924+52; read by 81F0F0's
+	/// refinery branch); INVALID_ID: none. Saved with the machine (version 2), not in the CRC; only Red Alert 3's machines
+	/// have it (rules 2 / 3 and Generals have no SageMachine)
+	ObjectID getRA3OreNode() const { return m_ra3OreNode; }
+	void setRA3OreNode( ObjectID id ) { m_ra3OreNode = id; }
+	/// (rules 4, the dock package: 104's skip test) 85's last adjust of a point (the machine's point and where it went; 6114D0's
+	/// pick, which 7F4C20 tests); saved with the machine (version 2), not in the CRC
+	void setRA3LastAdjust( const Coord3D &from, const Coord3D &to ) { m_ra3AdjustFrom = from; m_ra3AdjustTo = to; m_ra3HasAdjust = TRUE; }
+	Bool getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const
+	{
+		const Real dx = from.x - m_ra3AdjustFrom.x;
+		const Real dy = from.y - m_ra3AdjustFrom.y;
+		if ( !m_ra3HasAdjust || dx > 0.01f || dx < -0.01f || dy > 0.01f || dy < -0.01f )
+			return FALSE;
+		to = m_ra3AdjustTo;
+		return TRUE;
+	}
+
 protected:
 	// snapshot interface (crc: AIStateMachine's, nothing)
 	virtual void xfer( Xfer *xfer ) override;
@@ -321,6 +339,10 @@ private:
 	std::vector<State *> m_states;	///< the state of each row of m_root (nullptr: its factory made none)
 	Bool m_halted;
 	char m_logged[64];							///< (GGC_FSM_LOG) the path last written
+	ObjectID m_ra3OreNode;					///< (the dock package W1, see getRA3OreNode)
+	Bool m_ra3HasAdjust;						///< (the dock package: 104, see setRA3LastAdjust)
+	Coord3D m_ra3AdjustFrom;
+	Coord3D m_ra3AdjustTo;
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -339,7 +361,10 @@ public:
 	/// (F2 part 2) the original's own fields of its path machines (8026D0 FollowPathStateMachine, 802830
 	/// FollowWaypointPathStateMachine): +128 the point's index or the waypoint (here its ID, -1: none), +136 / +140 the
 	/// offset from it (a team member's), and what the machine is (its virtual +80: as a team, leaving the factory; Exact)
-	enum { CHILD_AS_TEAM = 1, CHILD_EXIT_PRODUCTION = 2, CHILD_EXACT = 4 };
+	/// (rules 4, the dock package W2) CHILD_NO_ADJUST: the original's +124 cleared (6FBFD0 false, r24 pe24.c, E1): the move
+	/// keeps its point (85 adjusts and claims nothing: 6114D0's pick not made) and 86's arrival leaves the locomotor its goal
+	/// (7F6940: no vt+624); set by SetDestinationBone for bones 1 / 2 (7F3F00), copied into the dock move's child
+	enum { CHILD_AS_TEAM = 1, CHILD_EXIT_PRODUCTION = 2, CHILD_EXACT = 4, CHILD_NO_ADJUST = 8 };
 	Int getCursor() const { return m_cursor; }
 	void setCursor( Int cursor ) { m_cursor = cursor; }
 	const Coord2D &getOffset() const { return m_offset; }

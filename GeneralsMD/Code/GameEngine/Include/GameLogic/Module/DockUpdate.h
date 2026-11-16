@@ -56,6 +56,12 @@ public:
 	/// facing in, the turntable (this bone of the dock's model, turned by the code) turns it about to face out while it is
 	/// served, and it drives out forward to DockEnd. Empty: none (the engine's docks)
 	AsciiString m_ra3TurnTableBone;
+	/// OpenCNC (rules 4, the dock package W1) the object's assisted placement (Red Alert 3's AssistedPlacementInfoBehavior:
+	/// RA3PlacementInfo, its SuggestedOffset RA3PlacementOffset; AssistedPlacementBehavior: RA3AssistedPlacement), for
+	/// DockCanGoDirect (81F0F0)
+	Bool m_ra3PlacementInfo;
+	Coord3D m_ra3PlacementOffset;
+	Bool m_ra3AssistedPlacement;
 
 	DockUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -136,6 +142,8 @@ public:
 	virtual UpdateSleepTime update() override;	///< In charge of lifting dock restriction for one registered as Approached if all is ready
 
 	virtual Bool getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const override;
+	virtual Bool getRA3PlacementOffset( Coord3D &offset ) const override;
+	virtual Bool hasRA3AssistedPlacement() const override { return getDockUpdateModuleData()->m_ra3AssistedPlacement; }
 
 protected:
 

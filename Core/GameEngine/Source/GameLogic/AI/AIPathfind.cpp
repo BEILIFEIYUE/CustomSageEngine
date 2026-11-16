@@ -5624,7 +5624,15 @@ void Pathfinder::processPathfindQueue()
 		if (zb0 != 0)
 			PerfStats::zoneBuild(PerfStats::ZB_GENERALS, PerfStats::now() - zb0);
 		PerfStats::pathfindZones();	// -perfReport: count it (reads only)
-		return;
+		// OpenCNC (rules 4, the dock package, the coordinator 11-15) the original makes its zones and serves the requests
+		// in one frame: 6B4C00 (GameLogic_update's) calls 6A8AB0 (6A54A0 when +86264 / +86265, then 6A4430 each frame) and
+		// then 6B45F0; 6B3C90 (a request's dispatch) has only the budget gate (r27 gs27.c, r19 goal.c, E1). So under rules
+		// 4 the frame Generals' zones are made goes on to the requests (perf: "summary zoneframes", those frames'
+		// pathfinding). Default OFF (GGC_RA3_ZONE_SAMEFRAME_ON=1 turns it on; rules 2 / 3: never): none that frame, as Generals',
+		// until the budget package brings 6B3C90's budget gate with it: without it c54p's r4_2 frame 14162 (a zones frame: the
+		// zones 18.04 ms, the requests about 5.4) took 34.69 ms, about 29.3 without the requests (the coordinator 11-15)
+		if (!ra3Rules4Game() || !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_SAMEFRAME_ON") ))
+			return;
 	}
 
 	// Get the current logical extent.

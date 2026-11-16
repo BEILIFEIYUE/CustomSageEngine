@@ -37,6 +37,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/DockUpdate.h"
+#include "GameLogic/AIPathfind.h"	// (the dock package: Pathfinder::ra3Rules4Game)
+#include "Common/PerfStats.h"	// (the dock package) -perfReport's counts (reads only)
 
 // OpenCNC (Red Alert 3, the miner module) GGC_RA3_DOCK_LOG=1: a dock's steps (a docker reaching its places), for docks
 // with a turntable
@@ -58,6 +60,9 @@ DockUpdateModuleData::DockUpdateModuleData()
 	m_numberApproachPositionsData = 0;
 	m_isAllowPassthrough = TRUE;
 	m_approachBonePrefix = "DockWaiting";
+	m_ra3PlacementInfo = FALSE;
+	m_ra3PlacementOffset.zero();
+	m_ra3AssistedPlacement = FALSE;
 }
 
 /*static*/ void DockUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
@@ -71,6 +76,9 @@ DockUpdateModuleData::DockUpdateModuleData()
 		{ "AllowsPassthrough"				,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_isAllowPassthrough ) },
 		{ "ApproachBonePrefix"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_approachBonePrefix ) },
 		{ "RA3TurnTableBone"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_ra3TurnTableBone ) },
+		{ "RA3PlacementInfo"			,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementInfo ) },
+		{ "RA3PlacementOffset"			,INI::parseCoord3D,	nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementOffset ) },
+		{ "RA3AssistedPlacement"		,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_ra3AssistedPlacement ) },
 		{ nullptr, nullptr, nullptr, 0 }
 
 	};
@@ -613,6 +621,15 @@ Bool DockUpdate::getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angl
 	return TRUE;
 }
 
+// ------------------------------------------------------------------------------------------------
+Bool DockUpdate::getRA3PlacementOffset( Coord3D &offset ) const
+{
+	if( !getDockUpdateModuleData()->m_ra3PlacementInfo )
+		return FALSE;
+	offset = getDockUpdateModuleData()->m_ra3PlacementOffset;
+	return TRUE;
+}
+
 Coord3D DockUpdate::computeApproachPosition( Int positionIndex, Object *forWhom )
 {
 	// load dock positions if not loaded yet
@@ -641,6 +658,17 @@ Coord3D DockUpdate::computeApproachPosition( Int positionIndex, Object *forWhom 
 		workingPosition.y += offset.Y;
 		workingPosition.z += offset.Z;
 	}
+
+	// OpenCNC (rules 4, the dock package; T4: 6D4EF0's line places are the dock's bones 1000+, moved to with the +124 1,
+	// 7F3E40, E1; e28a: findPositionAround moved 12.6 % of them, by up to 55, differently each frame) the bone's own point:
+	// the move there snaps it (85's pick, 6114D0's stand-in; W2). No findPositionAround, so no quick path on Generals'
+	// zones. STAND-IN: what the original does with a line bone that is blocked is not known (the pick's spiral takes it).
+	// GGC_RA3_DOCK_LINE_BONES_OLD=1 (and rules 2 / 3): findPositionAround round it, as before
+	PerfStats::count( PerfStats::CNT_DOCK_LINE );
+	const char *lineBonesOld = GGC_LOGIC_ENV("GGC_RA3_DOCK_LINE_BONES_OLD");
+	if( Pathfinder::ra3Rules4Game() && !( lineBonesOld && lineBonesOld[0] == '1' ) )
+		return workingPosition;
+	PerfStats::count( PerfStats::CNT_DOCK_LINE_FIND );
 
 	fpOptions.minRadius = 0.0f;
 	fpOptions.maxRadius = 100.0f;

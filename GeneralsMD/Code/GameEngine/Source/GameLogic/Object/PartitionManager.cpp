@@ -4001,6 +4001,10 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 	{
 		const AIUpdateInterface *ai = options->sourceToPathToDest->getAIUpdateInterface();
 
+		// OpenCNC (rules 4, the dock package) its last rules-4 user, the dock's line, takes its bones now: noted once if a
+		// rules-4 game still gets here (a contact weapon's spot, after isPathAvailable; Generals' dozers)
+		if( ai )
+			TheAI->pathfinder()->gzNoted( "PartitionManager::findPositionAround's quick path" );
 		// check for path existence
 		if( ai && TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getLocomotorSet(),
 																									options->sourceToPathToDest->getPosition(),

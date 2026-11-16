@@ -348,6 +348,11 @@ public:
 	/// and how far it is turned (radians about the up axis) at a logic frame (fractional: the drawn time, between the last
 	/// two logic frames); FALSE: none
 	virtual Bool getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const { return FALSE; }
+	/// OpenCNC (rules 4, the dock package W1; 81F0F0, E1): the dock's object's assisted placement: its
+	/// AssistedPlacementInfoBehavior's SuggestedOffset (an ore node's: where a refinery is suggested, in the object's own
+	/// frame; FALSE: no such module) and whether it has an AssistedPlacementBehavior (the refineries)
+	virtual Bool getRA3PlacementOffset( Coord3D &offset ) const { return FALSE; }
+	virtual Bool hasRA3AssistedPlacement() const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------

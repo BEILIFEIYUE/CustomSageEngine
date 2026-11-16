@@ -171,6 +171,12 @@ Int s_zbCount[ZB_COUNT];					///< (c51) the zone builds: how many, their time, t
 Int64 s_zbTicks[ZB_COUNT];
 Int64 s_zbMax[ZB_COUNT];
 UnsignedInt s_zbMaxFrame[ZB_COUNT];
+Int s_zfCount = 0;							///< (dock package) the frames Generals' zones were made in: how many, their pathfinding,
+Int64 s_zfPath = 0;							///< its longest (and frame), their longest logic (and frame)
+Int64 s_zfPathMax = 0;
+UnsignedInt s_zfPathMaxFrame = 0;
+Int64 s_zfLogicMax = 0;
+UnsignedInt s_zfLogicMaxFrame = 0;
 
 Real s_peakPrivateMB = 0;
 Real s_peakPoolUsedMB = 0;
@@ -365,6 +371,7 @@ void start(UnsignedInt frame)
 	memset(s_zbTicks, 0, sizeof(s_zbTicks));
 	memset(s_zbMax, 0, sizeof(s_zbMax));
 	memset(s_zbMaxFrame, 0, sizeof(s_zbMaxFrame));
+	s_zfCount = 0; s_zfPath = 0; s_zfPathMax = 0; s_zfPathMaxFrame = 0; s_zfLogicMax = 0; s_zfLogicMaxFrame = 0;
 	memset(s_gameCycles, 0, sizeof(s_gameCycles));
 	s_gameCyclesLogicMax = 0;
 	memset(s_counts, 0, sizeof(s_counts));
@@ -600,6 +607,12 @@ void reportSummary()
 		s_zbCount[ZB_RA3_LEVEL1], ms(s_zbTicks[ZB_RA3_LEVEL1]), ms(s_zbMax[ZB_RA3_LEVEL1]), s_zbMaxFrame[ZB_RA3_LEVEL1],
 		s_zbCount[ZB_RA3_AUX], ms(s_zbTicks[ZB_RA3_AUX]), ms(s_zbMax[ZB_RA3_AUX]), s_zbMaxFrame[ZB_RA3_AUX],
 		(long long)s_counts[CNT_ZONE_NONLOGIC]);
+	// (dock package) the frames Generals' zones were made in (with GGC_RA3_ZONE_SAMEFRAME_ON=1 rules 4 serves the
+	// requests in them too); the dock's counts
+	say("summary zoneframes n=%d pathfind_ms=%.1f pathfind_avg=%.2f pathfind_max=%.2f@%u logic_max=%.2f@%u", s_zfCount, ms(s_zfPath),
+		s_zfCount > 0 ? ms(s_zfPath) / s_zfCount : 0.0, ms(s_zfPathMax), s_zfPathMaxFrame, ms(s_zfLogicMax), s_zfLogicMaxFrame);
+	say("summary dock place_fail=%lld line=%lld line_find=%lld skip_adjusted=%lld", (long long)s_counts[CNT_DOCK_PLACE_FAIL],
+		(long long)s_counts[CNT_DOCK_LINE], (long long)s_counts[CNT_DOCK_LINE_FIND], (long long)s_counts[CNT_SKIP_ADJUSTED]);
 	if (s_game.zones > 0)
 	{
 		const double z = s_game.zones;
@@ -920,6 +933,22 @@ void PerfStats::logicFrameDone()
 	const Int64 logic = s_frame[LOGIC];
 	addFrame(s_window, logic);
 	addFrame(s_game, logic);
+	if (s_frameZones > 0)
+	{
+		// (dock package) a frame Generals' zones were made in
+		++s_zfCount;
+		s_zfPath += s_frame[PATHFIND];
+		if (s_frame[PATHFIND] > s_zfPathMax)
+		{
+			s_zfPathMax = s_frame[PATHFIND];
+			s_zfPathMaxFrame = frame;
+		}
+		if (logic > s_zfLogicMax)
+		{
+			s_zfLogicMax = logic;
+			s_zfLogicMaxFrame = frame;
+		}
+	}
 	const double logicMs = ms(logic);
 	s_windowLogicMs.push_back((float)logicMs);
 	s_hist[min(HIST_BUCKETS, (Int)(logicMs * 10.0))]++;

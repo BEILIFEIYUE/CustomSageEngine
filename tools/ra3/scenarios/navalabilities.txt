@@ -2,27 +2,26 @@
 # AttributeModifier_RapidLaunch; it loses 50 health a second meanwhile: LoseHealthUpdate), the Tsunami tank's nano armor
 # on the water (its naval form), the Dolphin's jump (ProjectileSelf: it leaps to the place), the Yari mini-sub's last
 # dive (ProjectileSelf at a ship: it rams it, both take the blow), the Aircraft carrier's EMP missile (the ship it lands
-# by is disabled), the Akula's ultra torpedoes (two at once, straight ahead); the ore collectors' toggles on the water
-# (their naval forms).
+# by is disabled), the Akula's ultra torpedoes (two at once, straight ahead).
+# (2026-11-15, the user's decision) the two ore collectors on the water (jm JapanMiner_Naval, sm SovietMiner_Naval), with
+# their toggles and the expectations on them, taken out: left alone they went to queue at the map's ore nodes by themselves
+# (the dock package's line places, rules 4), and that moved the Akula at the EMP missile's landing (ac disabled / enabled
+# at 300), which is not what this scenario tests.
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position: x 270..420, y 1830..2580); without
 #   graphics: -headless -noFPSLimit.
-
+# (the user: 2026-11-15 choice A -> 2026-11-16 the Akula spawned nearer, at (294, 2545); the EMP's target unchanged: see the end)
 0: spawn dn me SovietAntiStructureShip at 340 1880 facing 90
 0: spawn tn me JapanAntiVehicleVehicleTech1_Naval at 290 2010 facing 90
 0: spawn dp me AlliedAntiNavalScout at 390 2010 facing 90
 0: spawn yr me JapanNavyScoutShip at 330 2150 facing 90
 0: spawn et enemy JapanAntiVehicleShip at 330 2330 facing 270
-0: spawn ac me SovietAntiNavyShipTech2 at 290 2570 facing 270
+0: spawn ac me SovietAntiNavyShipTech2 at 294 2545 facing 270
 0: spawn cv me AlliedAntiStructureShip at 380 2560 facing 270
-0: spawn jm me JapanMiner_Naval at 400 1900 facing 90
-0: spawn sm me SovietMiner_Naval at 290 1900 facing 90
 0: everyone stance HOLD_FIRE
 5: all stop
 5: tn health 50
-every 30: report dn tn dp yr et ac cv jm sm
+every 30: report dn tn dp yr et ac cv
 10: dn ability RA3_SpecialPower_ToggleRapidLaunch
-10: jm ability RA3_SpecialPower_ToggleDeployWeapon
-10: sm ability RA3_SpecialPower_ToggleArmorUp
 10: tn ability RA3_SpecialPower_ToggleEnergizedArmor
 10: measure dp
 10: dp ability RA3_SpecialPower_TriggerJump near dp 0 150
@@ -31,9 +30,6 @@ every 30: report dn tn dp yr et ac cv jm sm
 12: expect dn condition USER_6
 12: expect dn modified AttributeModifier_RapidLaunch
 12: expect tn status GENERIC_TOGGLE_STATE
-12: expect jm weapon RA3_JapanMinerGun
-12: expect sm status SPECIAL_ARMOR_ACTIVE
-12: expect sm modified AttributeModifier_ArmorUp
 # 1500 less 50 a second
 72: expect dn health < 1420
 72: expect dn health > 1380
@@ -68,3 +64,8 @@ every 30: report dn tn dp yr et ac cv jm sm
 # not reach it; GGC_RA3_BEZIER_OLD=1 passes. The Akula's torpedoes' acceleration is an open item)
 360: expect et health < 700
 365: quit
+# (2026-11-16) the Akula's spawn 25 nearer et (it was at 290 2570, on the edge of the EMP's blast by rules 4: 147.9 to 158.4
+# from the landing points the contact points can give, so whether it was disabled hung on the random number): by rules 4
+# the missile ends on et's stern and the Akula is well within the 150 (about 123 to 134 from every such point); by rules
+# 2 / 3 it ends at et's centre and the Akula is well outside (about 168 by its bounding sphere). So lines 57-62 see the
+# contact points and nothing else (E6's probe e6p: the Akula 10 to 60 nearer, the margins measured on both sides)

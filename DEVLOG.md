@@ -129,6 +129,47 @@
 
 ## 2026-11-06
 
+### 规则 4 · 码头包：W1 辅助摆放、W2 码头移动吸附、排队位用骨点、104 跳过检查比吸附后的点（四个新开关，默认新）；区重建帧内服务请求（GGC_RA3_ZONE_SAMEFRAME_ON，默认关）；perf 加 "summary zoneframes" / "summary dock"；navalabilities 场景两次修改（用户 11-15 / 11-16 批准）
+- **W1 辅助摆放**（GGC_RA3_DOCK_PLACEMENT_OLD）：照原版 81F0F0，在 DockCanGoDirect 里加上两个辅助摆放分支（r20 fminer.c 1108–1258，E1；T4 第 4 节 (4)，7 次选择都与原版一致，E3）。
+  - 矿点（AssistedPlacementInfoBehavior，SuggestedOffset 180）：P = 矿点变换 × 0.66 × 偏移；当 |P − 矿车|² > 1600 且（点积 ≥ 0 或 |P − 矿车|² > 4000）时失败。
+  - 精炼厂（AssistedPlacementBehavior）：取矿车记住的那个矿点，若"矿点变换 × 偏移"离目标的平方距离 > 1600 则失败。
+  - 数据导入到码头模块：RA3PlacementInfo / RA3PlacementOffset、RA3AssistedPlacement。
+  - 矿车在矿点装矿时记住这个矿点（7EDEC0：miner+924+52），存在 SageMachine 里：只在规则 4 下记，进存档，不进 CRC。
+  - 这两个分支在占位（ra3ClaimDock）之前判断，所以失败时什么也不占。
+- **W2 码头移动吸附**（GGC_RA3_DOCK_SNAP_OLD）：码头移动带上机器的 +124（6FBFD0）。骨 0 和排队位按 6114D0 取点吸附；骨 1 / 2（DockAction、DockEnd）直接用骨点本身；86 保留 locomotor 的终点。
+- **排队位用骨点**（GGC_RA3_DOCK_LINE_BONES_OLD）：规则 4 下排队位 = 骨点的世界坐标（没有骨的码头用偏置点），不再调 findPositionAround（将军区的 quick path）。原版矿车就是走到码头骨点（6F0360 = 码头）。移过去时由 W2 吸附（+124 = 1）。规则 4 的局如果还调到 PartitionManager 的 quick path，打印一次。
+- **104 跳过检查比吸附后的点**（GGC_RA3_SKIPMOVE_SNAP_OLD）：原版 7F4C20（r20 goal20.c 1833–1858）向 6114D0 Goal_pickPoint（r20 f2rest.c 3385–3445）要点；+124 已设、6D9BC0 不接时走 6ACF10 的 adjust，再拿调整后的点和 SkipMoveMinDistance 比。我们：单位的根机器记住 85 最近一次 adjust（机器的点 → 调整后的点；存档版本 2，不进 CRC，只在规则 4 下），104 在"机器的点就是那个点且 +124 已设"时比调整后的点。STAND-IN：6114D0 每次都会重新调整，我们复用 85 最近一次的结果（不再取一次点，也不占位）。改之前（e29c）：矿车站在吸附点上，104 却拿吸附前的原始点比（阈值 10，吸附最多挪约 14），于是每一圈 2010→2011→85 都重发寻路；ai6v6 create85 43699 → 24145（e29f）。
+- **区重建帧内服务请求**（GGC_RA3_ZONE_SAMEFRAME_ON，默认关 = 旧做法）：原版是 6B4C00 → 6A8AB0 → 6B45F0 在同一帧做完（6B3C90 只有预算闸）。c54 先按原版默认开，c54p 干净的 perf 里 r4_2 f14162 达到 34.69 ms（将军区重建 18.04 + 同帧请求约 5.4），超了门 → 协调方 11-15 定：代码保留，默认关，等预算包带上 6B3C90 的预算闸时一起开（DEFERRED）。
+- **perf（只读）**："summary zoneframes"（将军区重建那些帧的寻路和逻辑耗时）、"summary dock"（W1 失败次数、排队位个数、仍走 findPositionAround 的次数、104 用了调整后的点的次数）。
+- **navalabilities 场景**（期望的修改都经用户批准）：
+  - 第一次（用户 11-15）：删掉两辆海上矿车 jm / sm 和只与它们有关的 7 行。原因：它们自己跑去地图上的矿点排队（规则 4 的排队位），把 Akula 挤动了，EMP 落地时 Akula 的位置因此改变（c54 里原第 64 / 66 行在 p / oldp / o / oldo 新失败，e29g 钉到 LINE_BONES）。
+  - 删完以后，新第 62 行在 o / oldo 用新旧两个 exe 都失败：Akula 正好卡在 EMP 炸圈的边上——离接触点所有可能落点 147.9..158.4，炸圈半径 150。
+  - 第二次（用户 11-15 选 A → 11-16 定）：EMP 的目标不动，只把 Akula 的出生点朝 et 挪 25，到 (294, 2545)。
+    - 探测 e6p：Akula 朝 et 挪 10–60，带只读诊断 d_cpdiag 量两边距离。
+    - 核对 e6n 实测：g2 / g3 炸点在 et 中心，Akula 的包围球距离 168.1（圈外，余量 +18.1）；规则 4 炸点落在 et 船尾的接触点上，所有可能落点到 Akula 123.1..133.6（圈内，余量 ≥ +16.4）。
+    - 这样第 57–62 行只测接触点的效果，和别的因素无关。
+    - 文件头的说明放在原来的空行上，原因写在 "365: quit" 之后，所有行号不变（53 / 58 / 60 / 62 / 65）。
+    - A2 方案（EMP 打地面点）不可用：航母这个技能必须指定物体作目标，不会发射。
+- **验证**：
+  - **c55**（前缀 lr56，对 lr54；当时场景是第一次修改后的版本）：
+    - 期望：只有 navalabilities 变了（场景本身改了；o / oldo 13 过 2 败（62、65），其余各组 14 过 1 败（65））；xr4g2（参考组）ai2 3/0→1/2、aiwalls 2/2→3/1，与 lr55 相同。
+    - CRC：变化只出现在规则 4 的局——g4 / xr4 / n 各 27 个，xr4g2 26，4dbr / 4fbr 各 5，ai 14，e9 8（mining / miner_loop），k 8，pf 2；a / b / o / olda / oldo / oldp / p 各 2 个（navalabilities、push_follow）。g2 / g3 / hr4 / hr4g2 只有 navalabilities 不同，其余各组全同。
+    - 回放：将军 6v6m2 / test1 / 6v6 / test1x / 6v6x 都是 0 差；RA3 m2 / m3 271/0。
+    - 强检 77 个开关 =1 = lr54h（只有 navalabilities 不同）。
+    - 四个 _OLD=1 = lr54（g4 / xr4 除 navalabilities 外 0 差，ai6v6 3cb7305e）；SAMEFRAME_ON=1 = lr55（ai6v6 b7827014）。
+  - **e6f**：提交证据，用最终场景，不测 perf。用提交树编出的 exe（N）、同一 exe 加四个 _OLD=1（N4）、HEAD 源码现编的 exe（O），在 15 个用到 navalabilities 的组各跑一遍：42 局都是 14 过 1 败，只有第 65 行（原第 69 行）照旧失败；第 53 行全过，第 58 行（g2 / g3）、第 60 行（p / oldp）、第 62 行（其余 11 组）全过；N = N4 = O 逐局 CRC 相同（场景里已经没有矿车，码头包不影响它）；换回后重编，R_g4 = N_g4；git status 只剩 12 个提交文件和 StateMachine.cpp。
+  - **perf**（规则 4 最坏帧墙钟门 < 33 ms）：
+    - c55：50.66 / 22.21 / 22.22 / 30.25 ms，不过门。r4_1 f19833 当帧几乎没活（paths 8、cells 0），用周期数推算线程一直在 CPU 上，只是整体变慢；当时有两个分析同事在 VM 里用 python 处理 85 MB 的 trace。
+    - c55p（加了只读的 d_offcpu）：40.14 / 24.27 / 27.15 / 24.77 ms，不过门。r4_1 f20042 墙钟 40.14、线程 CPU 39.47；两次超线都在作业开头编译结束后约 4.8 分钟。
+    - c55q（不编译，离上次编译 ≥ 10 分钟，tasklist 加上 ida / ida64，每局前后记进程 CPU 增量）：23.60 / 22.14 / 27.04 / 21.80 ms，**过门**；平均 6.76 ms，br_r4 16.91 ms；不在 CPU 上的时间每帧最多 2.90 ms，CPU 占比 0.995–0.997；四局 CRC 都是 3a21b6ab（= c55）。
+    - 桌面 App 的两个 claude 进程在 perf 期间大约占一个核的 30%，是常驻背景（协调方 11-16：以后都在同样条件下测）。
+  - **A/B**（zab2，同一个 exe，ai6v6 规则 4，n = 默认、o = 四个 _OLD=1 = HEAD 逻辑，首尾成对夹住）：
+    - 整局平均 n1 6.05 / o1 5.51 ms、n2 6.82 / o2 6.04 ms → 码头包多约 10–13%（pathfind +0.25–0.29、partition +0.15–0.17、players +0.11–0.15 ms/帧）。
+    - 区帧没有变重：区帧平均 12.73 / 12.91、14.38 / 14.11 ms，区帧 other 0.42–0.44；每帧 other 的 p50 约 0.06。区帧里偶尔多出的约 3 ms 是 navmesh 重建碰巧落在同一帧。
+    - 确定性计数：寻路请求少了 20%（create85 24941 / 31393），ai_commands 多了 17%（18773 / 16032），峰值物体数 +2%。
+    - 单开 SNAP_OLD=1 时最省（4.85 ms，ai_commands 12423）。推断：开销是行为性的——吸附之后 AI 多下命令、单位多走动；不是哪里每帧空算（W1 只在 onEnter 判断；SKIPMOVE_SNAP 复用 85 的结果；LINE_BONES 比 findPositionAround 更省）。去查 AI 多下的是哪类命令已记进 DEFERRED。
+  - 诊断只读代码 d_offcpu / d_other / d_cpdiag 不在提交里（~/p2tools/land/diag/e6_c55p/scripts）。
+
 ### 规则 4 · 三处快速可达判定照 6AF940（新开关 GGC_RA3_GZ_QUICK_OLD，默认新；"规则 4 跳过将军区"第二步 GZ2）；规则 4 下从没调到的将军区使用者调到时打印一次；perf 加 "summary reach"
 - **换成 6AF940**（6AF3A0 + 68B050，ignore 0，与原版 6AF940 的各调用者一致；r31 fc31.c、callers.tsv）：
   - checkForAdjust：adjustDestination 的兜底吸附，对应原版 6B0180 / 6B0420；

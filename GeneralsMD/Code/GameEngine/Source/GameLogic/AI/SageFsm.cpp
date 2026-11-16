@@ -572,6 +572,10 @@ SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mo
 	m_mode = mode;
 	m_halted = false;
 	m_logged[0] = 0;
+	m_ra3OreNode = INVALID_ID;
+	m_ra3HasAdjust = FALSE;
+	m_ra3AdjustFrom.zero();
+	m_ra3AdjustTo.zero();
 
 	// in the table's order: the first is the default state
 	m_states.reserve( root->count );
@@ -809,9 +813,14 @@ void SageMachine::halt()
 	* Version Info
 	* 1: Initial version: the rule set and mode (checked on loading), then AIStateMachine's
 	*/
+/** Xfer Method
+	* Version Info
+	* 1: Initial version
+	* 2: (the dock package W1) the remembered ore node (an old save: none); 85's last adjust (104's skip test)
+	*/
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -824,6 +833,22 @@ void SageMachine::xfer( Xfer *xfer )
 		DEBUG_CRASH( ( "SageMachine::xfer: saved for rule set %d mode %d, built for rule set %d mode %d", ruleSet, mode,
 			(Int)m_table->ruleSet, m_mode ) );
 		throw SC_INVALID_DATA;
+	}
+	if ( version >= 2 )
+	{
+		xfer->xferObjectID( &m_ra3OreNode );
+		xfer->xferBool( &m_ra3HasAdjust );
+		xfer->xferReal( &m_ra3AdjustFrom.x );
+		xfer->xferReal( &m_ra3AdjustFrom.y );
+		xfer->xferReal( &m_ra3AdjustFrom.z );
+		xfer->xferReal( &m_ra3AdjustTo.x );
+		xfer->xferReal( &m_ra3AdjustTo.y );
+		xfer->xferReal( &m_ra3AdjustTo.z );
+	}
+	else
+	{
+		m_ra3OreNode = INVALID_ID;
+		m_ra3HasAdjust = FALSE;
 	}
 
 	AIStateMachine::xfer( xfer );

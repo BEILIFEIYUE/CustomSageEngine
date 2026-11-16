@@ -5226,16 +5226,30 @@ std::string Importer::object(const Asset &go)
 			// turntable that turns the miner about (RA3TurnTableBone), the ore mine's crane (OreNodeBehavior's times and
 			// animations: RA3DeliveryTime...)
 			TokenObject node;
+			// (the dock package W1) the object's assisted placement, for DockCanGoDirect (81F0F0): an ore node's
+			// AssistedPlacementInfoBehavior (its SuggestedOffset, a Vector3), a refinery's AssistedPlacementBehavior
+			std::string placement;
 			for (const TokenObject &n : t.list("Behaviors"))
+			{
 				if (n.isType("OreNode"))
 					node = n;
+				else if (n.isType("AssistedPlacementInfoBehavior"))
+				{
+					const uint32_t off = n.offset("SuggestedOffset");
+					if (off)
+						placement += "    RA3PlacementInfo = Yes\n    RA3PlacementOffset = X:" + num(n.floatAt(off)) + " Y:" + num(n.floatAt(off + 4)) +
+						             " Z:" + num(n.floatAt(off + 8)) + "\n";
+				}
+				else if (n.isType("AssistedPlacementBehavior"))
+					placement += "    RA3AssistedPlacement = Yes\n";
+			}
 			const std::string queue = m.getString("QueueBonePrefix");
 			const std::string table = m.getString("TurnTableBoneName");
 			// (the miner module: onto the turntable, inside the dock's shape: an ore mine's platform)
 			const std::string dockBones = std::string("    NumberApproachPositions = 5\n    AllowsPassthrough = ") +
 				(table.empty() ? "No" : "Yes") + "\n" +
 				(queue.empty() ? std::string() : "    ApproachBonePrefix = " + queue + "\n") +
-				(table.empty() ? std::string() : "    RA3TurnTableBone = " + table + "\n");
+				(table.empty() ? std::string() : "    RA3TurnTableBone = " + table + "\n") + placement;
 			if (node.valid())
 			{
 				const float amount = std::max(1.0f, (float)node.getInt("DeliveryAmount", 1000));
