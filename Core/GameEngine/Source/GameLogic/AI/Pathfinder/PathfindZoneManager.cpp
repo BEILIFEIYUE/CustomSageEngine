@@ -26,6 +26,8 @@
 
 #include <vector>
 
+void ggcGZRead();	// (GZ5 gzreads, AIPathfind.cpp: a read of Generals' zones, counted for its user)
+
 namespace
 {
 
@@ -814,6 +816,7 @@ void PathfindZoneManager::setPassable(Int cellX, Int cellY, Bool passable)
 //
 Bool PathfindZoneManager::isPassable(Int cellX, Int cellY) const
 {
+	ggcGZRead();	// (GZ5 gzreads)
 	Int blockX = cellX/ZONE_BLOCK_SIZE;
 	Int blockY = cellY/ZONE_BLOCK_SIZE;
 
@@ -833,6 +836,7 @@ Bool PathfindZoneManager::isPassable(Int cellX, Int cellY) const
 //
 Bool PathfindZoneManager::clipIsPassable(Int cellX, Int cellY) const
 {
+	ggcGZRead();	// (GZ5 gzreads)
 	Int blockX = cellX/ZONE_BLOCK_SIZE;
 	Int blockY = cellY/ZONE_BLOCK_SIZE;
 
@@ -890,6 +894,7 @@ Bool PathfindZoneManager::interactsWithBridge(Int cellX, Int cellY) const
 //
 zoneStorageType PathfindZoneManager::getBlockZone(LocomotorSurfaceTypeMask acceptableSurfaces, Bool crusher,Int cellX, Int cellY, PathfindCell **map) const
 {
+	ggcGZRead();	// (GZ5 gzreads)
 	PathfindCell *cell = &(map[cellX][cellY]);
 	Int blockX = cellX/ZONE_BLOCK_SIZE;
 	Int blockY = cellY/ZONE_BLOCK_SIZE;
@@ -919,6 +924,7 @@ zoneStorageType PathfindZoneManager::getBlockZone(LocomotorSurfaceTypeMask accep
 //
 zoneStorageType PathfindZoneManager::getEffectiveTerrainZone(zoneStorageType zone) const
 {
+	ggcGZRead();	// (GZ5 gzreads)
 	return m_hierarchicalZones[m_terrainZones[zone]];
 }
 
@@ -928,6 +934,7 @@ zoneStorageType PathfindZoneManager::getEffectiveTerrainZone(zoneStorageType zon
 zoneStorageType PathfindZoneManager::getEffectiveZone( LocomotorSurfaceTypeMask acceptableSurfaces,
 																										Bool crusher, zoneStorageType zone) const
 {
+	ggcGZRead();	// (GZ5 gzreads)
 	//DEBUG_ASSERTCRASH(zone, ("Zone not set"));
 	if (zone>m_maxZone) {
 		DEBUG_CRASH(("Invalid zone"));

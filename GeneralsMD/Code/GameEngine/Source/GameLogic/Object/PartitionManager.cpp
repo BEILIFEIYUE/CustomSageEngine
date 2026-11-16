@@ -4003,6 +4003,17 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 
 		// OpenCNC (rules 4, the dock package) its last rules-4 user, the dock's line, takes its bones now: noted once if a
 		// rules-4 game still gets here (a contact weapon's spot, after isPathAvailable; Generals' dozers)
+		// (GZ5 B, rules 4) by 6AF940 (STAND-IN: how the original's contact weapon finds its spot is not known, a round 32
+		// question); GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path, noted once
+		if( ai && Pathfinder::ra3GZQuick2New() )
+		{
+			if( !TheAI->pathfinder()->ra3QuickReach( "findPositionAround", options->sourceToPathToDest, ai->getLocomotorSet(),
+				options->sourceToPathToDest->getPosition(), &pos ) )
+				return FALSE;
+		}
+		else
+		{
+		Pathfinder::GZTag gzTag( Pathfinder::GZT_PARTITION );	// (GZ5 gzreads)
 		if( ai )
 			TheAI->pathfinder()->gzNoted( "PartitionManager::findPositionAround's quick path" );
 		// check for path existence
@@ -4010,6 +4021,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 																									options->sourceToPathToDest->getPosition(),
 																									&pos ) == FALSE )
 				return FALSE;
+		}
 
 	}
 

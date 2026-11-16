@@ -309,6 +309,55 @@ public:
 	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,
 		ObjectID ignore = INVALID_ID );
 	static Bool ra3GZQuickNew();
+	/// (GZ5 B) the contact weapon's spot (isPathAvailable, PartitionManager::findPositionAround's quick path) by 6AF940
+	/// (ra3QuickReach) under rules 4; GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path
+	static Bool ra3GZQuick2New();
+	/// (GZ5 A) RA3AIPlayer::findPath on Red Alert 3's zones (rules 4; GGC_RA3_AI_REACH_OLD=1: Generals' zones' quick path)
+	static Bool ra3AIReachNew();
+	/// (GZ5 A) a way for a kind of unit (its locomotor set, no object) from one point to the other: each moved to the nearest
+	/// 20-unit cell it may stand on (ra3NearestStand20), then 6AF3A0 + 68B050 (ra3PointFindChainCore, ignore 0, not human)
+	Bool ra3AIReach( const LocomotorSet &set, const Coord3D &from, const Coord3D &to ) const;
+	/// (GZ5 A) the nearest 20-unit cell around p (within radius) whose cell 69BAB0 lets these surfaces stand on (ignore 0): its
+	/// centre; FALSE when none. STAND-IN (ours: rings out from p's cell, the nearest centre wins, the first found on a tie)
+	Bool ra3NearestStand20( LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, const Coord3D &p, Real radius, Coord3D &out ) const;
+	/// (GZ5 gzreads, reads only) who reads Generals' zones: the users (each read in PathfindZoneManager counted for the
+	/// outermost tag); a rules-4 game prints them at its end (gzReadsPrint, from reset) when any is not 0
+	enum GZReadTag
+	{
+		GZT_UNTAGGED = 0,
+		GZT_FINDPATH,
+		GZT_FINDCLOSEST,
+		GZT_FINDATTACK,
+		GZT_FINDSAFE,
+		GZT_PATCH,
+		GZT_MOVEAWAY,
+		GZT_FINDGROUND,
+		GZT_ADJUSTPOSSIBLE,
+		GZT_ADJUSTDEST,
+		GZT_CHECKADJUST,
+		GZT_CHECKPOSSIBLE,
+		GZT_QUICK,
+		GZT_QUICKUI,
+		GZT_BROKENBRIDGE,
+		GZT_RA3AIPLAYER,
+		GZT_ISPATH,
+		GZT_ISQUICKPATH,
+		GZT_PARTITION,
+		GZT_NAVMESH,
+		GZT_RALLY,
+		GZT_QUICKREACH_OLD,
+		GZT_NOTED_OTHER,
+		GZT_INTERNALFIND,
+		GZT_HIER,
+		GZT_COUNT
+	};
+	struct GZTag
+	{
+		Int m_prev;
+		explicit GZTag( Int tag );
+		~GZTag();
+	};
+	static void gzReadsPrint();
 	/// (GZ2) a user of Generals' zones no rules-4 game reached (GZ0, 140 games): printed once if one does
 	void gzNoted( const char *what ) const;
 	Bool gzNotedQuick( const char *what, const LocomotorSet &set, const Coord3D *a, const Coord3D *b );

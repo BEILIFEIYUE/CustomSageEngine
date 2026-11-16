@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 规则 4 · 去将军区第一步：AI 的"能不能走到"判断改走 RA3 区（新开关 GGC_RA3_AI_REACH_OLD，默认新，STAND-IN），接触武器找站位和 adjustToPossibleDestination 的首判改走 6AF940（新开关 GGC_RA3_GZ_QUICK2_OLD，默认新，STAND-IN）；常驻只读计数 gzreads；finishattack 第 35 行按原版抽签窗口判定（F-1 步 2a，用户 11-11 批）
+- **背景**：规则 4 要停掉将军区（calculateZones）。第 0 步重新数了一遍（d_gzcount 只读，HEAD aafff86f5 上 140 局规则 4）：除了将军寻路本身（findClosestPath 和分层搜索、findPath 走将军那条路、findAttackPath、getMoveAwayFromPath，随四开关包去掉），还在读将军区的只有 RA3AIPlayer:822（3969 次 / 17 局）、接触武器找站位（isPathAvailable，k 组 orig_test4 会调到；PartitionManager:4009）和 adjustToPossibleDestination 开头那处 zone1 == zone2（485 次 / 21 局）。这一步把后面这三类换掉，calculateZones 照跑；停 calculateZones 是第二步（GGC_RA3_GENERALS_ZONES_OLD），排在四开关包之后。
+- **A：RA3AIPlayer::findPath**（GGC_RA3_AI_REACH_OLD）：我们 AI 自己的问题——"这个兵种从我方第一座建筑能不能走到敌方建筑"。两头的点仍先用 10 格的 nearestValid 取；然后各自挪到"该类在 20 格上能站的格"（69BAB0 的判定，ignore 0；从该点所在格按圈往外找，取中心最近的一格，半径同 nearestValid 的 1500），再走 6AF3A0 + 68B050（ra3PointFindChainCore：没有物体，按移动方式的 surfaces 取 mask 和类别，非人类）。GZ2 时直接换 RA3 区失败的原因：船在岸边 / 船厂时，10 格的点落在 20 格的陆地 / 悬崖 / 建筑格上，6AF3A0 判"目标格不能站"（ai2 第 11、13 行失败，e26e）；先取能站的格就是为了解决它。**STAND-IN**：RA3AIPlayer 是我们自己的 AI，原版 AI 的这个判断不知道；按圈找格也是我们定的。
+- **B：接触武器找站位**（GGC_RA3_GZ_QUICK2_OLD）：AIUpdateInterface::isPathAvailable（接触武器攻击时调）和 PartitionManager::findPositionAround 的 quick path（码头包之后它在规则 4 下只剩接触武器找站位、将军的推土机）改用 ra3QuickReach（6AF940，带物体，ignore 0，同 GZ2）；adjustToPossibleDestination 开头"目标格从物体能不能到"的判断也换成 ra3QuickReach（同 GZ2 的 checkForPossible；GZ_QUICK_OLD=1 时仍走区）。**STAND-IN**：原版接触武器怎么找站位未知（第三十二轮题）；adjustToPossibleDestination 的原版对应不明。
+- **gzreads（只读，不进 CRC）**：PathfindZoneManager 的 5 个读区函数（isPassable、clipIsPassable、getBlockZone、getEffectiveTerrainZone、getEffectiveZone）每读一次，记到最外层的使用者标签上（将军寻路各函数、quick path 的各调用点、gzNotedQuick 按名字）；规则 4 的局结束时（Pathfinder::reset）只要有非 0 就打一行 "[gzreads] rules 4 f… 使用者=次数…"。第二步的前提：规则 4 局里全部为 0。
+- **F-1 步 2a**（r27 D 27.4.6，E1；用户 11-11 批）：临时诊断 d_prefirelog（不进提交）实测 finishattack 规则 4：请求在逻辑 4、5，PreFire 从逻辑 5 开始、抽到 N = 9，第一发在逻辑 14 = 起点 + N → 属于 2a（我们的 PreFire 长度和原版规则一致，**2b 不需要**）。原版 N = Rand_rangeInt(8, 11)，第一发落在逻辑 13–16，录像计划模式 2 的 N = 11 只是其中一签。finishattack.txt：第 35 行（30: = 550）改成只给规则 2 / 3；新加第 36 / 37 行（24: = 550、32: < 550）只给规则 4；文件头说明放在原第 8 行的空行上，原第 28–30 行注释换成新说明（N = 9、原版窗口）。**行号变化**：原第 38–46 行顺延 2 行，规则 2 / 3 的已知失败行从 38 / 44 改为 **40 / 46**。
+- **验证**（c56，前缀 lr57，对 lr56 / HEAD aafff86f5）：
+  - **期望**：只有 finishattack 变了（场景本身改了）：规则 4 各组（g4、xr4、xr4g2、hr4、hr4g2、n）从 7 过 1 败变成 9 过 0 败；g2 / g3 仍是 6 过 2 败，失败行号从 38 / 44 变成 40 / 46。另有 o / oldo 的 navalabilities 从 13/2 变 14/1，那是上一次提交（aafff86f5）的场景改动，lr56 时还是旧场景。ai2 在 g4 / xr4 / g3 都是 3/0（第 11、13 行都过；g4 的 CRC e33bf7b8 与 HEAD 相同）；aiwalls 4/0 不变（CRC 变了）。规则 4 各组的已知失败现在是 4 个：aitransport 29、guardian 17 / 25、navalabilities 65（原第 69 行）、slaves 96。
+  - **CRC**：变化只出现在规则 4 的 AI 局——g4 / xr4 的 aiwalls、pf_survey2，ai 组的 ai3v3_r4d / r4f，4dbr / 4fbr 的 pf_ssmith2，pf 组的 ai6v6_d / n0（ai6v6 da49a6d2，HEAD 是 3a21b6ab）；k 组 74 局全同（isPathAvailable 换了，orig_test4_d 的 CRC 没变）。其余各组除 navalabilities（上次提交改的场景）外全同。
+  - **回放**：将军 6v6m2 / test1 / 6v6 / test1x / 6v6x 都是 0 差；RA3 m2 / m3 271/0；其余回放行与 lr56 相同。
+  - **强检**：79 个开关 =1 = lr56h（只有 navalabilities 不同；finishattack 的期望照新场景变成 9/0）。
+  - **两个新开关 =1 = HEAD**：o2 的 g4 / xr4 除 navalabilities（= HEAD 的 f7bcd0e5）外 CRC 差 0 个，ai6v6 3a21b6ab = lr56。
+  - **perf**（编完等满 10 分钟再测；tasklist 开头结尾都空）：22.44 / 24.73 / 26.66 / 26.67 ms 全过，平均 6.50 ms；br_r4 15.19 ms。最坏帧：区帧 f15347（22.44）、开局帧 3（24.73）、其他帧 f16964（players 7.38）、其他帧 f9019（navmesh 10.2）。
+  - **gzreads**（全周期 2064 局里规则 4 的那些）：开关全新的组里，读将军区的只剩 C 类——findClosestPath（167 局，约 11.3 亿次）、findPath 走将军那条路（55 局，约 5436 万次）、findAttackPath（38 局，约 621 万次）。A / B 类（RA3AIPlayer、isPathAvailable、PartitionManager、adjustToPossibleDestination）、其他 quick path 调用者和"无标签"都是 0。开关为 =1 的组（强检、o2、k 的 o 版）里 A / B 照旧会出现，说明计数有效。第二步只等四开关包把 C 类拿掉。
+- 诊断只读代码 d_gzcount / d_prefirelog 不在提交里（~/p2tools/land/diag/e6_gz5/scripts）。
+
 ### 规则 4 · 码头包：W1 辅助摆放、W2 码头移动吸附、排队位用骨点、104 跳过检查比吸附后的点（四个新开关，默认新）；区重建帧内服务请求（GGC_RA3_ZONE_SAMEFRAME_ON，默认关）；perf 加 "summary zoneframes" / "summary dock"；navalabilities 场景两次修改（用户 11-15 / 11-16 批准）
 - **W1 辅助摆放**（GGC_RA3_DOCK_PLACEMENT_OLD）：照原版 81F0F0，在 DockCanGoDirect 里加上两个辅助摆放分支（r20 fminer.c 1108–1258，E1；T4 第 4 节 (4)，7 次选择都与原版一致，E3）。
   - 矿点（AssistedPlacementInfoBehavior，SuggestedOffset 180）：P = 矿点变换 × 0.66 × 偏移；当 |P − 矿车|² > 1600 且（点积 ≥ 0 或 |P − 矿车|² > 4000）时失败。

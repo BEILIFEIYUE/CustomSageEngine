@@ -3219,6 +3219,10 @@ Bool AIUpdateInterface::isPathAvailable( const Coord3D *destination ) const
 
 	const Coord3D *myPos = getObject()->getPosition();
 
+	// (GZ5 B, rules 4) the contact weapon's spot by 6AF940 (STAND-IN: how the original's contact weapon finds its spot is not
+	// known, a round 32 question); GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path
+	if( Pathfinder::ra3GZQuick2New() )
+		return TheAI->pathfinder()->ra3QuickReach( "isPathAvailable", getObject(), m_locomotorSet, myPos, destination );
 	return TheAI->pathfinder()->gzNotedQuick( "AIUpdateInterface::isPathAvailable", m_locomotorSet, myPos, destination );	// (GZ2)
 
 }
@@ -3239,6 +3243,7 @@ Bool AIUpdateInterface::isQuickPathAvailable( const Coord3D *destination ) const
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 	return TheAI->pathfinder()->clientSafeQuickDoesPathExist(m_locomotorSet, myPos, destination);
 #else
+	Pathfinder::GZTag gzTag( Pathfinder::GZT_ISQUICKPATH );	// (GZ5 gzreads)
 	TheAI->pathfinder()->gzNoted( "AIUpdateInterface::isQuickPathAvailable" );	// (GZ2)
 	return TheAI->pathfinder()->clientSafeQuickDoesPathExistForUI(m_locomotorSet, myPos, destination);
 #endif

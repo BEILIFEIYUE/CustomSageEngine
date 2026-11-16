@@ -818,8 +818,17 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 					continue;
 				tried.push_back(p);
 				Coord3D to;
+				// (GZ5 A, rules 4) on Red Alert 3's zones: Pathfinder::ra3AIReach (GGC_RA3_AI_REACH_OLD=1: Generals' zones)
 				if (nearestValid(set, *s.obj->getPosition(), 1500.0f, to))
-					exists = pf->clientSafeQuickDoesPathExist(set, &from, &to);
+				{
+					if (Pathfinder::ra3AIReachNew())
+						exists = pf->ra3AIReach(set, from, to);
+					else
+					{
+						Pathfinder::GZTag gzTag(Pathfinder::GZT_RA3AIPLAYER);	// (GZ5 gzreads)
+						exists = pf->clientSafeQuickDoesPathExist(set, &from, &to);
+					}
+				}
 			}
 		}
 	}
