@@ -4340,6 +4340,14 @@ void GameLogic::update()
 	}
 	}
 
+	// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 static) the pathfinding queue's first batch: after
+	// the commands, before the objects' updates (the second in AI::update, after them). GGC_RA3_PF_TWICE_OLD=1: none here
+	if (TheAI != nullptr && TheAI->pathfinder() != nullptr && Pathfinder::ra3PfTwiceOn())
+	{
+		PerfStats::Scope perf(PerfStats::PATHFIND);
+		TheAI->pathfinder()->ra3PathfindFirstBatch();
+	}
+
 	// the update modules of the objects (-perfReport: their time)
 	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
 

@@ -154,6 +154,11 @@ public:
 
 	Bool queueForPath(ObjectID id);	 ///< The object wants to request a pathfind, so put it on the list to process.
 	void processPathfindQueue(); ///< Process some or all of the queued pathfinds.
+	/// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 / 6B4F90 static): Red Alert 3 serves the queue
+	/// twice a frame, after the commands and after the objects' updates; GameLogic::update calls this first batch before the
+	/// objects (processPathfindQueue, from AI::update, is then the second). ra3PfTwiceOn: rules 4 and not GGC_RA3_PF_TWICE_OLD=1
+	void ra3PathfindFirstBatch();
+	static Bool ra3PfTwiceOn();
 	/// OpenCNC (P0-5 path cap, rules 4; IDA round 23 23.1): Red Alert 3's per-search cap, partial path and frame budget
 	/// (AIPathfind.cpp, before processPathfindQueue). True under rules 4 unless GGC_RA3_PATHCAP_OLD=1
 	static Bool ra3PathCapOn();
@@ -817,6 +822,8 @@ private:
 	// OpenCNC (P0-5 path cap, rules 4): AIPathfind.cpp, before processPathfindQueue. Not saved, not in the CRC
 	Int m_ra3FrameCount;					///< this frame's counted cells, every search's (RA3's pathfinder +24)
 	Int m_ra3ExtraMoveAway;					///< move-away searches let through over the frame's budget (+32)
+	Int m_ra3Batch;							///< (four-switch package A) 1 while ra3PathfindFirstBatch runs, else 0
+	UnsignedInt m_ra3ZonesSkipFrame;		///< (A) the frame Generals' zones were made in and its requests skipped (+1)
 	Bool m_ra3CapOn;						///< the running search is capped
 	Int m_ra3SearchStart;					///< m_ra3FrameCount when it began
 	Int m_ra3Cap;							///< its cap

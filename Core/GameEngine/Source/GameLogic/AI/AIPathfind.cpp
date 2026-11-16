@@ -243,6 +243,8 @@ void Pathfinder::reset()
 	// OpenCNC (P0-5 path cap): nothing counted, no search running
 	m_ra3FrameCount = 0;
 	m_ra3ExtraMoveAway = 0;
+	m_ra3Batch = 0;
+	m_ra3ZonesSkipFrame = 0;
 	m_ra3CapOn = false;
 	m_ra3SearchStart = 0;
 	m_ra3Cap = 0;
@@ -5746,17 +5748,46 @@ Bool Pathfinder::ra3MoveAwayAllowed()
  * Process some path requests in the pathfind queue.
  */
 //DECLARE_PERF_TIMER(processPathfindQueue)
+// OpenCNC (rules 4, the four-switch package A, the coordinator 11-16; r31 trace T6 (E3): 6B45F0 runs twice a frame, 6B4160
+// 3732 = 2 x 1866, the first from 6B4C00 before the AI's updates (the new requests), the second after them (all 200
+// extends); static: 6B45F0's second caller 6B4F90, a slot of the table C18E34, as 6B4C00 6A8AB0 then 6B45F0, and 6B45F0
+// clears its counts (+24 / +28 / +32) first, so each batch has its own 2000 (6B3C90's gate, between requests: r29 A p1
+// 61, p2 97, E1). Ours: the first batch after the commands, before the objects' updates (GameLogic::update), the second
+// processPathfindQueue from AI::update as before; each the whole routine (the queue, the extends put aside, ring 1, ring 2),
+// its counts cleared, its budget RA3_PATH_CELLS_PER_FRAME (2000 of Red Alert 3's cells). STAND-IN: where the second
+// batch runs exactly (6B4F90's slot in the logic's order: round 32 question 4); ours after all the objects' updates.
+// Generals' zones made in a batch with GGC_RA3_ZONE_SAMEFRAME_ON unset: no requests in the rest of that frame (both
+// batches), as before. GGC_RA3_PF_TWICE_OLD=1: once a frame (after the objects), as before. GGC_RA3_PF_BUDGET_OLD=1: the
+// second batch goes on with the first's count (one budget a frame)
+Bool Pathfinder::ra3PfTwiceOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PF_TWICE_OLD") ); }
+static Bool ra3PfBudgetOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PF_BUDGET_OLD") ); }
+
+void Pathfinder::ra3PathfindFirstBatch()
+{
+	m_ra3Batch = 1;
+	processPathfindQueue();
+	m_ra3Batch = 0;
+}
+
 void Pathfinder::processPathfindQueue()
 {
 	//USE_PERF_TIMER(processPathfindQueue)
-	// OpenCNC (P0-5 path cap): a new frame's count (6B45F0: +24 / +28 / +32 = 0)
-	m_ra3FrameCount = 0;
-	m_ra3ExtraMoveAway = 0;
-	m_ra3DiagHier = 0;
-	m_ra3DiagExtends = 0;
+	// (four-switch package A) the second batch of a frame whose first ran (ra3PathfindFirstBatch)
+	const Bool ra3Second = m_ra3Batch == 0 && ra3PfTwiceOn();
+	// OpenCNC (P0-5 path cap): a new frame's count (6B45F0: +24 / +28 / +32 = 0); (A) each batch's
+	if (!ra3Second || !ra3PfBudgetOld())
+	{
+		m_ra3FrameCount = 0;
+		m_ra3ExtraMoveAway = 0;
+		m_ra3DiagHier = 0;
+		m_ra3DiagExtends = 0;
+	}
 	if (!m_isMapReady) {
 		return;
 	}
+	// (A) Generals' zones made in this frame's first batch, its requests skipped: none in the second either (as before)
+	if (ra3Second && m_ra3ZonesSkipFrame == TheGameLogic->getFrame() + 1)
+		return;
 	// OpenCNC (e6_r30; r30 A B5, B 30.2.4: 6B4C00 -> 6A8AB0 before 6B45F0) a bridge built: all the layers paved again; then the
 	// zones made again when dirty: before this frame's searches
 	if (m_ra3LayersBuilt && m_ra3Repave)
@@ -5792,7 +5823,10 @@ void Pathfinder::processPathfindQueue()
 		// until the budget package brings 6B3C90's budget gate with it: without it c54p's r4_2 frame 14162 (a zones frame: the
 		// zones 18.04 ms, the requests about 5.4) took 34.69 ms, about 29.3 without the requests (the coordinator 11-15)
 		if (!ra3Rules4Game() || !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_SAMEFRAME_ON") ))
+		{
+			m_ra3ZonesSkipFrame = TheGameLogic->getFrame() + 1;	// (A: the frame's other batch skips too)
 			return;
+		}
 	}
 
 	// Get the current logical extent.
@@ -5909,8 +5943,8 @@ void Pathfinder::processPathfindQueue()
 	// (e5_r29, diagnosis: prints only) GGC_RA3_PFFRAME_LOG=1: this frame's count, route count, extends, ring 1 left
 	static const Bool s_pfFrameLog = getenv("GGC_RA3_PFFRAME_LOG") != nullptr && getenv("GGC_RA3_PFFRAME_LOG")[0] == '1';
 	if (s_pfFrameLog && (m_ra3FrameCount > 0 || m_ra3DiagExtends > 0 || !m_ra3Ring1.empty()))
-		fprintf(stderr, "[pfframe] f%u count %d hier %d requests %d extends %d ring1 %d\n", TheGameLogic->getFrame(), m_ra3FrameCount,
-			m_ra3DiagHier, pathsFound, m_ra3DiagExtends, (int)m_ra3Ring1.size());
+		fprintf(stderr, "[pfframe] f%u count %d hier %d requests %d extends %d ring1 %d%s\n", TheGameLogic->getFrame(), m_ra3FrameCount,
+			m_ra3DiagHier, pathsFound, m_ra3DiagExtends, (int)m_ra3Ring1.size(), m_ra3Batch == 1 ? " (batch 1)" : ra3Second ? " (batch 2)" : "");
 	// -perfReport: what the queue did this frame (reads only); (e12_ai) the 20-unit search's cells
 	PerfStats::count(PerfStats::CNT_RA3_CELLS, m_ra3FrameCount);
 	PerfStats::pathfindQueue(pathsFound, m_cumulativeCellsAllocated,
