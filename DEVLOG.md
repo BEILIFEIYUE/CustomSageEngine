@@ -129,6 +129,53 @@
 
 ## 2026-11-06
 
+### 规则 4 · 已批战斗小件包：盟友墙段被碾（GGC_RA3_CRUSH_ALLYWALL_OLD）、基洛夫 BlindFire 的门和当帧投弹（GGC_RA3_BLINDFIRE_GATE_OLD / GGC_RA3_BLINDFIRE_FIRE_OLD）、守卫 / 原地站姿的受害者判定和视野扫法（GGC_RA3_GUARDVICTIM_RANGE_OLD / GGC_RA3_HOLD_LOOK_VISION_OLD）、规则 4 更新顺序里的禁用子集判定（GGC_RA3_DISABLED_MASK_OLD）
+- **范围**：用户 11-11 批的几项（crushally 照原版、S-5b、D4-1 的 (b) 扩到全体 HOLD_POSITION），加 r30 B 第 11 条；协调方 11-16 批方案。六个新开关都只在规则 4 读，默认走新；=1 回到 HEAD 2b0dca695 的行为。
+- **crushally（r28 B 8.10，E1 + E2）**：713950 第 4 条——武器 Flags 带 IGNORE_WALL_RELATIONSHIP（+172 位 10），受害者是 WALL_PIECE / WALL_HUB 时，不看关系直接放行。SovietCrushWeapon 带这一位，原版里天启、锤子开过盟友墙段，墙段就被碾掉（999999 CRUSH）。
+  - 导入：武器的 RA3IgnoreWallRelationship；KindOf 补 WALL_HUB（RA3KindOfExtra，红警 3 没有物体带它）。
+  - 判定写在 LogicPhysics.cpp 的 ra3WeaponAffectsVictim 里，排在"不碰空中"那一条之后。
+  - 注意：红警 3 的 WeaponTemplate 不是 XmlView，flagNamed 在它上面恒为假，所以按 Flags 那个字的第 10 位来读（AssetTypeWeaponTemplate.xsd 的顺序，NONE 是 0）。e6c1 冒烟第一次就是因为这个没生效，墙段全被 filtered out。
+  - 同样的原因，F3-3 的 RA3AttackNeedsLineOfSight 从来没导入过（INI dump 0 块）。这一包不动，已记进 DEFERRED。
+  - crushally.txt：
+    - 第 24 / 25 行（墙段还在、满血）改成只在 _OLD=1 时判。
+    - 新加第 27 行：规则 4、两个开关都不是 1 时，墙段 = 0。
+    - 原第 27 / 28 行顺延为 28 / 29。
+    - 文件头 10 行就地改写（行数不变），写明以上改动。
+- **S-5b（r27 D 27.4.1，E1 + E2）**：
+  - (a) 833900 的门 Bits_or128 就是 746380，等同将军的 Object::isAbleToAttack，我们直接用它。原来的替身是"恒真"。物体目标在 AIM 更新里已经过了 isAbleToAttack，所以这个门只对打点有作用。
+    - STAND-IN：746380 的乘客支按将军的 isPassengerAllowedToFire；AIRCRAFT + SELECTABLE 读 GameLogic +164 那一条我们没有；将军多出来的几条检查（SUBDUED 等）保留。
+  - (b) 炮塔更新置的请求，原版在同一次槽更新里就被武器机看到：READY → PreFire（炸弹 N = 0）→ 当帧向槽目标开火，不测射程、不测对准，+36 = 0x7FFFFFFF。
+    - 我们：BlindFireDistance 内，setMaxShotCount(NO_MAX_SHOTS_LIMIT)；READY_TO_FIRE 时走攻击状态同一个开火入口（setFiringConditionForCurrentWeapon、fireCurrentWeapon），并通知炮塔；该 PreFire 的武器当帧开始 PreFire。
+    - GATE_OLD=1：门恒真。FIRE_OLD=1：只记请求（c27dfb194 的样子）。
+- **D4-1（r27 D 27.4.3，E1；用户 11-11：(b) 扩到全体 HOLD_POSITION）**：
+  - (a) guardVictim（7FDBF0）对站姿 ≥ HOLD_POSITION 的 3 是 7C30D0 的"!= NOT_POSSIBLE"，不测射程，和 attackMoveVictim 一样。RANGE_OLD=1：只认 ATTACKRESULT_POSSIBLE。
+  - (b) HOLD_POSITION 单位的受害者走记录的第 2 种扫法（836A80）：半径 = 视野（6FCA80，我们用 getVisionRange，即替身 2），边到边，不按射程裁。我们的做法：getNextMoodTarget 新加参数 ra3ScanRadius，时机、各道门、过滤器照旧，只换半径、去掉 WITHIN_ATTACK_RANGE。找到的照样成为 AI 的受害者，射程外的也算；普通 HoldGround 的 0（820700）仍要"忙或够得着"才离开，幻影的 DisguiseHoldGround 的 0 不要。
+    - STAND-IN：第 2 种扫法多出的过滤 BEF670 / C50428 没导出（十-2），记录自己的扫描计时（8264F0）用 look round 的。VISION_OLD=1：照 lookRound。
+  - disguise.txt 末尾加 d4 一段（只在规则 4 跑，用 dghold_probe 的布置，放在离原有单位远的地方）：
+    - 幻影 HOLD_POSITION，锤子在 190（视野内、射程外）：第 82 行，不伪装。
+    - 锤子在 300（视野外）：第 83 行，伪装。
+    - 守护者 HOLD_POSITION，锤子在 220：第 84 行，锤子满血，守护者留在 0。原设计是 190，但 190 按边到边算在守护者 150 的射程内，HEAD 下它也开火，所以挪到 220。
+    - 第 82 行在任一 D4-1 开关 =1 时不过（设计如此）。
+- **DISABLED_MASK（r30 B 第 11 条，p2 30.3.7）**：规则 4 的 ra3UpdatePhases 里，禁用的物体只有"全部禁用类型都在模块的掩码里"（子集判定）时才更新。RETAIL_COMPATIBLE_CRC 的"没有，或者有交集"仍是将军的路径。=1 时回到原来的判法。
+- **验证**（c57，前缀 lr58，对 lr57 / HEAD 2b0dca695）：
+  - **期望**：只变了两处，都是本包改过的场景。
+    - disguise：规则 4 各组（g4、xr4、xr4g2、n）从 20/0 变成 23/0（d4 三行）；强检 hr4 / hr4g2 是 22/1（第 82 行，开关 =1 时按设计不过）。
+    - f10d 的 crushally_n：6/0 变成 5/0（墙段被碾，第 27 行）。
+    - g2 / g3 全同（规则 2 / 3 下 d4 行不跑）。
+    - 规则 4 的已知失败不变：aitransport 29、guardian 17 / 25、navalabilities 65、slaves 96。
+  - **CRC**：只在规则 4 变。
+    - aitransport、bombers、disguise、stancechange（g4、xr4、n；xr4g2 是 bombers、disguise、stancechange）。
+    - a / b / o / p / olda / oldo / oldp 组的 bombers。
+    - e9 的 stancechange_*，4fbr / 4dbr 的 pf_ssmith2、pf_stewart1，ai 组的 ai1v1_allies_japan_r4d / r4f、ai3v3_r4d / r4f，k 组的 orig_test4_d，pf 组的 ai6v6_d，f10d 的 crushally_n。
+    - 基洛夫场景里 CRC 变的只有 bombers；air、airfield、losehealth、spy、toggles 不变。
+  - **回放**：将军 6v6m2 / test1 / 6v6 / test1x / 6v6x 都是 0 差；RA3 m2 / m3 271/0；其余回放行与 lr57 相同。
+  - **强检**（85 个开关 =1）：除 disguise 外全等于 lr57h。disguise 等于 HEAD exe 跑新场景的结果（e6c2：hr4 2ea5373a、hr4g2 540782a7）。
+  - **六个新开关 =1 = HEAD**：o6 的 g4 / xr4 除 disguise 外 CRC 差 0 个，disguise 等于 HEAD 自己跑新文件的 c1b70379；ai6v6 da49a6d2 = lr57；crushally_n 977e9cf5 = lr57d。
+  - **perf**（编完 39 分钟后测；tasklist 开头结尾都空；测的时候 VM 挂了 perf_busy.flag）：
+    - 最坏帧 22.77 / 20.47 / 22.91 / 24.40 ms，平均 6.61 ms（lr57 是 6.50）；br_r4 15.56 ms。
+    - players 段平均 +0.01 到 +0.20 ms，objects 段平均 −0.19 到 +0.11 ms。
+    - 最坏帧那一帧：两局是开局帧 3，一局是区帧，一局是其他帧（players 9.07 / objects 5.80，合计 22.91）。
+
 ### 规则 4 · 去将军区第一步：AI 的"能不能走到"判断改走 RA3 区（新开关 GGC_RA3_AI_REACH_OLD，默认新，STAND-IN），接触武器找站位和 adjustToPossibleDestination 的首判改走 6AF940（新开关 GGC_RA3_GZ_QUICK2_OLD，默认新，STAND-IN）；常驻只读计数 gzreads；finishattack 第 35 行按原版抽签窗口判定（F-1 步 2a，用户 11-11 批）
 - **背景**：规则 4 要停掉将军区（calculateZones）。第 0 步重新数了一遍（d_gzcount 只读，HEAD aafff86f5 上 140 局规则 4）：除了将军寻路本身（findClosestPath 和分层搜索、findPath 走将军那条路、findAttackPath、getMoveAwayFromPath，随四开关包去掉），还在读将军区的只有 RA3AIPlayer:822（3969 次 / 17 局）、接触武器找站位（isPathAvailable，k 组 orig_test4 会调到；PartitionManager:4009）和 adjustToPossibleDestination 开头那处 zone1 == zone2（485 次 / 21 局）。这一步把后面这三类换掉，calculateZones 照跑；停 calculateZones 是第二步（GGC_RA3_GENERALS_ZONES_OLD），排在四开关包之后。
 - **A：RA3AIPlayer::findPath**（GGC_RA3_AI_REACH_OLD）：我们 AI 自己的问题——"这个兵种从我方第一座建筑能不能走到敌方建筑"。两头的点仍先用 10 格的 nearestValid 取；然后各自挪到"该类在 20 格上能站的格"（69BAB0 的判定，ignore 0；从该点所在格按圈往外找，取中心最近的一格，半径同 nearestValid 的 1500），再走 6AF3A0 + 68B050（ra3PointFindChainCore：没有物体，按移动方式的 surfaces 取 mask 和类别，非人类）。GZ2 时直接换 RA3 区失败的原因：船在岸边 / 船厂时，10 格的点落在 20 格的陆地 / 悬崖 / 建筑格上，6AF3A0 判"目标格不能站"（ai2 第 11、13 行失败，e26e）；先取能站的格就是为了解决它。**STAND-IN**：RA3AIPlayer 是我们自己的 AI，原版 AI 的这个判断不知道；按圈找格也是我们定的。

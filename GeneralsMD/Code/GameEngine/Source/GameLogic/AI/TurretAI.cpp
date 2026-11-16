@@ -817,14 +817,58 @@ static Bool ra3AimLatencyOn( Object *owner )
 // OpenCNC (rules 4, IDA round 26 D 26.6.1 (4), S-5: 833900 1333-1350, E1; BlindFireDistance = TurretAIData +80, 4AB6C0
 // 17480-17485, E1): AIM's update, before it turns: with BlindFireDistance set (only the Kirov's, 100: E2) and the aim point
 // within it of the owner (XY), the weapon's request (+96) is there this update, aimed or not (so its PreFire need not
-// wait the frame for a request new at alignment: Weapon::ra3PreFireRequestMatured). Not mapped: +36 = 0x7FFFFFFF.
-// STAND-IN: 833900's gate Bits_or128(owner) is not exported, taken as true (r27 ask). GGC_RA3_BLINDFIRE_OLD=1: not
+// wait the frame for a request new at alignment: Weapon::ra3PreFireRequestMatured). GGC_RA3_BLINDFIRE_OLD=1: not.
+// (r27 D 27.4.1 / S-5b (a), E1 + E2) 833900's gate Bits_or128(owner) is 746380, Generals' Object::isAbleToAttack's twin
+// (NO_ATTACK; a passenger its container does not let fire; UNDER_CONSTRUCTION, SOLD; then CAN_ATTACK or a weapon): ours
+// isAbleToAttack. STAND-INS: 746380's passenger branch is Generals' (isPassengerAllowedToFire: the container's vt+172 & 2
+// and vt+184(owner, target) not mapped further); its AIRCRAFT + SELECTABLE test of GameLogic +164 not ours; Generals'
+// extra tests kept (SUBDUED, a portable structure's HACKED / EMP, all turreted weapons disabled). An object target has
+// passed isAbleToAttack already in AIM's update; the gate tells only for a point. GGC_RA3_BLINDFIRE_GATE_OLD=1: true (the
+// r26 stand-in)
 static Bool ra3BlindFireOn( Object *owner )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_OLD")[0] == '1';
 	if ( old || !TheGlobalData->m_ra3Only || !ra3WeaponPermit( owner ) )
 		return FALSE;
-	return OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE );
+	if ( !OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) && !OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) )
+		return FALSE;
+	const Bool gateOld = GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_GATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_GATE_OLD")[0] == '1';
+	return gateOld || owner->isAbleToAttack();
+}
+
+//----------------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, r27 D 27.4.1 / S-5b (b), E1: 833900 49-66, 7AD200 12586-12627, 7AD3C0 (r25), 75A4C0 8681) the request
+// BlindFire sets in the turret's update (+96) meets the weapon's own machine in the same slot update (7AD3C0 runs 7AD200
+// right after): READY sees it -> PreFire (the Kirov's bombs: no PreAttackDelay, N = 0, 7AD3E0 goes on at once) -> FIRE this
+// frame at the slot's target (an object or a point), with no range or aim test (759DF0 is not asked); +36 (the shots left,
+// Generals' m_maxShotCount) = 0x7FFFFFFF. Ours: setMaxShotCount(NO_MAX_SHOTS_LIMIT); READY_TO_FIRE -> the attack states'
+// shot (setFiringConditionForCurrentWeapon, fireCurrentWeapon: the clip, the reload and the sounds as ever; the turret
+// told as its FIRE tells it); a weapon with a PreFire due (ra3WantsPreFire) begins it this frame instead (no wait for a
+// matured request: the request is there) and fires when it ends (READY again, the request still there).
+// GGC_RA3_BLINDFIRE_FIRE_OLD=1: the request only, as before (c27dfb194)
+static Bool ra3BlindFireFireOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_FIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_FIRE_OLD")[0] == '1';
+	return old;
+}
+
+static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Object *victim, const Coord3D *pos )
+{
+	weapon->setMaxShotCount( NO_MAX_SHOTS_LIMIT );
+	if ( weapon->getStatus() != READY_TO_FIRE )
+		return;
+	if ( weapon->ra3WantsPreFire( victim ) )
+	{
+		weapon->preFireWeapon( obj, victim );
+		if ( weapon->getStatus() == PRE_ATTACK )
+			return;
+	}
+	obj->setFiringConditionForCurrentWeapon();
+	if ( victim != nullptr )
+		obj->fireCurrentWeapon( victim );
+	else
+		obj->fireCurrentWeapon( pos );
+	turret->notifyFired();
 }
 
 void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
@@ -1389,13 +1433,18 @@ StateReturnType TurretAIAimTurretState::update()
 		return STATE_FAILURE;
 	}
 
-	// OpenCNC (rules 4, r26 D S-5) BlindFireDistance: the request within it, before turning (ra3BlindFireOn)
+	// OpenCNC (rules 4, r26 D S-5) BlindFireDistance: the request within it, before turning (ra3BlindFireOn); (r27 D S-5b
+	// (b)) and the shot this frame at the turret's target (ra3BlindFireShot)
 	if (turret->getRA3BlindFireDistance() > 0.0f && ra3BlindFireOn(obj))
 	{
 		const Coord3D *own = obj->getPosition();
 		const Real bdx = enemyPosition.x - own->x, bdy = enemyPosition.y - own->y, bd = turret->getRA3BlindFireDistance();
 		if (bdx * bdx + bdy * bdy <= bd * bd)
+		{
 			curWeapon->ra3NoteRequest();
+			if (!ra3BlindFireFireOld())
+				ra3BlindFireShot(turret, obj, curWeapon, targetType == TARGET_OBJECT ? getMachineGoalObject() : nullptr, &enemyPosition);
+		}
 	}
 
 	Real turnSpeedModifier = 1.0f;// Just like how recentering turns you half speed, sweeping can change your turn speed

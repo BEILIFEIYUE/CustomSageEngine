@@ -510,6 +510,9 @@ public:
 	/// OpenCNC (F3-3, IDA round 22 A 22.1.5): Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4): the attack
 	/// view test of Red Alert 3's attack states (RA3FsmTable.cpp, 69FED0)
 	Bool isRA3AttackNeedsLineOfSight() const { return m_ra3NeedsLineOfSight; }
+	/// OpenCNC (rules 4, r28 B 8.10): Flags IGNORE_WALL_RELATIONSHIP (the template's +172 bit 10): 713950 item 4 lets a wall
+	/// victim through whatever the relationship (LogicPhysics.cpp, ra3WeaponAffectsVictim)
+	Bool isRA3IgnoreWallRelationship() const { return m_ra3IgnoreWallRelationship; }
 	/// OpenCNC (round 24 B 24.3.1): 836700's weapon test reads the template's byte +304 (its name not pinned: a STAND-IN,
 	/// CapableOfFollowingWaypoints, the XSD's neighbour; default false): only such a weapon's chase is leashed by its path
 	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
@@ -724,6 +727,7 @@ private:
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
+	Bool m_ra3IgnoreWallRelationship = FALSE;	///< (r28 B 8.10) isRA3IgnoreWallRelationship
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight

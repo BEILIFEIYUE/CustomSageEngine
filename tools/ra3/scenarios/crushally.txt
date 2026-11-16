@@ -1,13 +1,13 @@
-# crushally (land 11-10, r26 C (c) c1'): an Apocalypse drives over one of its own wall pieces. Expectation from IDA
-# r26 C 26.5.7 (713950), no recording; user decision 11-09 23:08 (allies are not crushed to death, as the original).
-# The wall piece's SquishCollide AllowAllyCrush lets an ally crush it (round 24 C 24.6.2), so the crush happens; the
-# kill is then the crusher's CrushWeapon (RA3_SovietCrushWeapon), fired only if its direct victim filter (713950: the
-# relationship bits, ENEMIES + NEUTRALS) lets the victim through: an allied wall is filtered out, takes no damage and
-# stays. With GGC_RA3_CRUSH_WEAPON_OLD=1 GGC_RA3_CRUSH_MAXHEALTH_OLD=1 (f10d's crushally_o) the old way: crushed to death
-# (HUGE damage) and gone. GGC_RA3_CRUSH_LOG=1 prints each crush ("[crushkill] ... (filtered out)").
-# Route: our pathfinder plans round a wall piece (a structure, not a fence), so the piece is put down in front of the
-# Apocalypse after its path is made; it drives straight over it (no detour). Rules 4 only (the crush rules are the
-# physics part): f10d runs it; no other set. (Rules 3, Generals' rule: an ally is never crushed; it passes there too.)
+# crushally (land 11-10, r26 C (c) c1'; 11-16 r28 B 8.10): an Apocalypse drives over one of its own wall pieces. The
+# piece's SquishCollide AllowAllyCrush lets an ally crush it (round 24 C 24.6.2), so the crush happens; the kill is the
+# crusher's CrushWeapon (RA3_SovietCrushWeapon), fired only if its direct victim filter (713950) lets the victim through.
+# No recording. User 11-11 (r28 B 8.10, E1 + E2): its Flags IGNORE_WALL_RELATIONSHIP lets a WALL_PIECE / WALL_HUB victim
+# through whatever the relationship (713950 item 4): the allied piece is crushed (999999 CRUSH) and gone (line 27).
+# GGC_RA3_CRUSH_ALLYWALL_OLD=1, as before (r26 C 26.5.7; user 11-09 23:08): the relationship bits (ENEMIES + NEUTRALS)
+# filter the ally out, it takes no damage and stays (24 / 25). GGC_RA3_CRUSH_WEAPON_OLD=1 GGC_RA3_CRUSH_MAXHEALTH_OLD=1
+# (f10d's crushally_o): crushed to death (HUGE damage) and gone (26). GGC_RA3_CRUSH_LOG=1 prints each crush. 11-16: line 27
+# new, the old 27 / 28 now 28 / 29. Route: the piece is put down in front of the Apocalypse after its path is made (our
+# pathfinder plans round a wall piece); it drives straight over it. Rules 4 only: f10d runs it. (Rules 3: never crushed.)
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start position's bay); without graphics.
 timebase: 15
 messages: on
@@ -21,8 +21,9 @@ messages: on
 # it drives over the piece's spot (the crush from frame 67 while they overlap)
 69: expect ap distance near start -200 0 < 25
 100: expect ap distance near start -200 0 > 60
-100: ifenv GGC_RA3_CRUSH_WEAPON_OLD!=1 expect objects SovietWallPiece = 1
-100: ifenv GGC_RA3_CRUSH_WEAPON_OLD!=1 expect w3 healthpct > 99.99
+100: ifenv GGC_RA3_CRUSH_WEAPON_OLD!=1 ifenv GGC_RA3_CRUSH_ALLYWALL_OLD=1 expect objects SovietWallPiece = 1
+100: ifenv GGC_RA3_CRUSH_WEAPON_OLD!=1 ifenv GGC_RA3_CRUSH_ALLYWALL_OLD=1 expect w3 healthpct > 99.99
 100: ifenv GGC_RA3_CRUSH_WEAPON_OLD=1 expect objects SovietWallPiece = 0
+100: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_CRUSH_WEAPON_OLD!=1 ifenv GGC_RA3_CRUSH_ALLYWALL_OLD!=1 expect objects SovietWallPiece = 0
 240: expect ap distance near start 300 0 < 40
 250: quit

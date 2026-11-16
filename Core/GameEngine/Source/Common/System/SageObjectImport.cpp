@@ -1824,6 +1824,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// order): 69FED0's attack view test (RA3FsmTable.cpp, attackViewBlocker)
 	if (ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT"))
 		s += "  RA3AttackNeedsLineOfSight = Yes\n";
+	// (r28 B 8.10, E1 + E2: the template's +172 bit 10, 713950 item 4) Flags IGNORE_WALL_RELATIONSHIP: a wall victim
+	// (WALL_PIECE / WALL_HUB) passes the direct victim filter whatever the relationship (SovietCrushWeapon,
+	// JapanEmperorMechaRushAttackWeapon): LogicPhysics.cpp ra3WeaponAffectsVictim. The weapon is no XmlView (flagNamed: never),
+	// so its Flags word by the bit: WeaponFlagsType's 10 (AssetTypeWeaponTemplate.xsd's order, NONE 0)
+	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 10))
+		s += "  RA3IgnoreWallRelationship = Yes\n";
 	// (round 24 B 24.3.1) 836700's weapon test: the template's byte +304 (stand-in: CapableOfFollowingWaypoints)
 	if (ra3Rules && t.getBool("CapableOfFollowingWaypoints"))
 		s += "  RA3CapableOfFollowingWaypoints = Yes\n";
@@ -3713,7 +3719,9 @@ std::string Importer::object(const Asset &go)
 			                       "SIMPLE_OBJECT_PROP",
 			                       // (push E, round 26 A 26.1.1 / 26.1.2) the six 6A8EB0 reads (a structure's cells)
 			                       "WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER",
-			                       "CAN_BUILD_ON_DEEP_WATER", "DO_NOT_CLASSIFY" })
+			                       "CAN_BUILD_ON_DEEP_WATER", "DO_NOT_CLASSIFY",
+			                       // (r28 B 8.10) 713950 item 4: WALL_PIECE's fellow wall kind (no Red Alert 3 object has it)
+			                       "WALL_HUB" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())

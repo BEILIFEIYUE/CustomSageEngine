@@ -3490,6 +3490,10 @@ void GameLogic::ra3ClearUpdateArrays()
 
 void GameLogic::ra3UpdatePhases(UnsignedInt now)
 {
+	// (rules 4, r30 B item 11 / p2 30.3.7, E1) the original's test: the update runs when every disabled type of the
+	// object is in the module's mask (DisabledTypesToProcess), the subset test (the Generals code's non-retail one);
+	// RETAIL_COMPATIBLE_CRC's "none, or any in common" is Generals'. GGC_RA3_DISABLED_MASK_OLD=1: that, as before
+	const Bool maskOld = GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD")[0] == '1';
 	for (Int p = 0; p < 4; ++p)
 	{
 		std::vector<UpdateModulePtr> &arr = m_ra3Phase[p];
@@ -3502,8 +3506,10 @@ void GameLogic::ra3UpdatePhases(UnsignedInt now)
 			Object *obj = const_cast<Object *>(u->friend_getObject());
 			DisabledMaskType dis = obj->getDisabledFlags();
 #if RETAIL_COMPATIBLE_CRC
-			if (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
+			if (maskOld ? (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
+				: u->getDisabledTypesToProcess().testForAll(dis))
 #else
+			(void)maskOld;
 			if (u->getDisabledTypesToProcess().testForAll(dis))
 #endif
 			{

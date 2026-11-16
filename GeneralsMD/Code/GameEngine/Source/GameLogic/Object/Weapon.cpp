@@ -237,6 +237,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3PreAttackPer",					INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackPer) },
 	{ "RA3FinishAttackOnceStarted",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FinishAttack) },
 	{ "RA3AttackNeedsLineOfSight",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NeedsLineOfSight) },
+	{ "RA3IgnoreWallRelationship",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreWallRelationship) },	// OpenCNC (r28 B 8.10)
 	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3ChaseWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },	// OpenCNC (round 25 B: +304)
 	{ "RA3RangeBonusMinHeight",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusMinHeight) },

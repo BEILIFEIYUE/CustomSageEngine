@@ -176,7 +176,17 @@ static Bool ra3AllyRuleOn(const Object *crusher)
 
 //-------------------------------------------------------------------------------------------------
 // (round 26 C 8 (c) c1', E1: 713950, gl26.c 12205-12235) a weapon's direct victim filter. Not mapped (stand-ins: never):
-// PROJECTILES, SAME_HEIGHT_ONLY (not in our mask), IGNORE_WALL_RELATIONSHIP, the three victim kindof exceptions
+// PROJECTILES, SAME_HEIGHT_ONLY (not in our mask), the three victim kindof exceptions. (r28 B 8.10, E1 + E2; the user
+// 11-11) item 4's IGNORE_WALL_RELATIONSHIP (the weapon's Flags, +172 & 0x400) with a wall victim (template +208 0x1000000 /
+// 0x2000000: WALL_PIECE / WALL_HUB): through whatever the relationship (SovietCrushWeapon: an allied wall piece crushed,
+// 999999 CRUSH). Its callers are rules 4's (ra3CrushKill's gate). GGC_RA3_CRUSH_ALLYWALL_OLD=1: not, as before (the
+// ally's wall filtered out by the relationship bits: it stays)
+static Bool ra3AllyWallOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLYWALL_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLYWALL_OLD")[0] == '1';
+	return old;
+}
+
 static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crusher, const Object *victim)
 {
 	const Int m = w->getAffectsMask();
@@ -187,6 +197,10 @@ static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crushe
 		return FALSE;
 	if ((m & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isSignificantlyAboveTerrain())
 		return FALSE;
+	if (w->isRA3IgnoreWallRelationship() && !ra3AllyWallOld()
+			&& (victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_WALL_PIECE)
+				|| victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_WALL_HUB)))
+		return TRUE;
 	return (m & (rel == ALLIES ? WEAPON_AFFECTS_ALLIES : rel == NEUTRAL ? WEAPON_AFFECTS_NEUTRALS : WEAPON_AFFECTS_ENEMIES)) != 0;
 }
 

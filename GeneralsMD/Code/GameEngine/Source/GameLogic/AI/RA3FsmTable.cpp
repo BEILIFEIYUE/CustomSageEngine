@@ -3891,8 +3891,9 @@ void setStatusAt( Object *obj, Int index, const char *name, Bool on )
 /// (F4 stand-in 1; F5) the original's targeting module (AI+1156, what Alt_or892 reads first) finds the owner's victim
 /// outside the machines (not exported). Ours: a live victim is kept; with none, Generals' look round (getNextMoodTarget
 /// with its own timing, the mood and the stance; idle: also AutoAcquireEnemiesWhenIdle), and what it finds becomes the
-/// AI's current victim (the machines' goal type 0 reads it: SageChildMachine::goalObject)
-Object *lookRound( Object *obj, Bool idle )
+/// AI's current victim (the machines' goal type 0 reads it: SageChildMachine::goalObject). (D4-1 (b)) scanRadius > 0: the
+/// look round's radius that and no weapon range cut (guardVictim's second scan)
+Object *lookRound( Object *obj, Bool idle, Real scanRadius = 0.0f )
 {
 	AIUpdateInterface *ai = obj->getAI();
 	if ( ai == nullptr )
@@ -3900,7 +3901,7 @@ Object *lookRound( Object *obj, Bool idle )
 	Object *victim = ai->getCurrentVictim();
 	if ( victim != nullptr && !victim->isEffectivelyDead() )
 		return victim;
-	if ( Object *found = ai->getNextMoodTarget( true, idle ) )
+	if ( Object *found = ai->getNextMoodTarget( true, idle, scanRadius ) )
 	{
 		ai->setCurrentVictim( found );
 		return found;
@@ -4138,24 +4139,55 @@ Bool guardNotLeashed( const Object *obj )
 	return RA3WeaponStatuses::isOn( obj, "ATTACHED" );
 }
 
+/// (r27 D D4-1 (a)) GGC_RA3_GUARDVICTIM_RANGE_OLD=1: 7FDBF0's 3 only ATTACKRESULT_POSSIBLE (in range), as before
+Bool guardVictimRangeOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GUARDVICTIM_RANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARDVICTIM_RANGE_OLD")[0] == '1';
+	return old;
+}
+
+/// (r27 D D4-1 (b)) GGC_RA3_HOLD_LOOK_VISION_OLD=1: a HOLD_POSITION unit's victim by Generals' look round within its
+/// weapons' range (lookRound, F4 stand-in 1), as before
+Bool holdLookVisionOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLD_LOOK_VISION_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLD_LOOK_VISION_OLD")[0] == '1';
+	return old;
+}
+
 /// 7FDBF0 (fsurvey.c, E1; 8370C0's / 802BC0's 1 and 0 -> 10): the owner's victim (Alt_or892: ours lookRound, idle) and
 /// a weapon (Any_or892); then true with no stance (6DE200 none) or a stance below 2 (GUARD, AGGRESSIVE: A81360 its index,
-/// in RA3Stance's order), else Gate_or3 (through 6E6AA0) == 3 (ours ATTACKRESULT_POSSIBLE). Ours also not a dead victim
-/// (our victim's pointer stays until 10's cleanup)
+/// in RA3Stance's order), else Gate_or3 (through 6E6AA0) == 3. Ours also not a dead victim (our victim's pointer stays
+/// until 10's cleanup). (r27 D 27.4.3 / D4-1, E1; the user 11-11: every HOLD_POSITION unit) (a) Gate_or3's 3 is 7C30D0's
+/// "7AE610 != 0" (r23 B 23.4.4): any result but ATTACKRESULT_NOT_POSSIBLE, no range test (as attackMoveVictim);
+/// GGC_RA3_GUARDVICTIM_RANGE_OLD=1: ATTACKRESULT_POSSIBLE only. (b) the victim of a unit on HOLD_POSITION: the target
+/// record's second scan (8378F0 3625 for the stance ZId 2, 836A80 24051-24114, 80E700 20011-20017): a partition query
+/// round the owner, its radius 6FCA80 (the vision; ours Object::getVisionRange, guardRange: stand-in 2) x the record's
+/// +32 (1.0 unless a selector says more: ours 1.0), each candidate within it (Point_or360) and no weapon range: ours the
+/// look round's (the timing, the gates, the nearest live attackable enemy edge to edge) with that radius and without
+/// WITHIN_ATTACK_RANGE (AIUpdateInterface::getNextMoodTarget's ra3ScanRadius). What it finds becomes the AI's victim (as
+/// lookRound's), out of range too: HoldGround's 0 (820700, holdGroundVictim) still wants busy or in reach to leave, the
+/// Mirage's DisguiseHoldGround 0 (GUARD_WAIT_CONDS) does not. STAND-IN: the second scan's extra filter (836A80: 745450(owner)
+/// <= the radius -> BEF670 with the radius, else C50428 with the record's +28) is not exported (r27 D 10-2): not ours;
+/// the record's own scan timer (8264F0, the data's +0 / +4 seconds) is the look round's. Not here: the other look rounds
+/// (attackMoveVictim, garrisonVictim). GGC_RA3_HOLD_LOOK_VISION_OLD=1: lookRound as for the other stances
 Bool guardVictim( State *state, Int arg )
 {
 	Object *obj = state->getMachineOwner();
 	const AIUpdateInterface *ai = obj->getAI();
+	const Bool hold = ai != nullptr && ai->ra3StancesApply() && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_HOLD_POSITION;
 	// (round 24 B 24.3.2 / spec 4, E1: 7FDBF0 reads the target record, it does not look round itself) in 1, on the way
 	// back to the guard point, only a victim already stored (no new look round: no turning back at the range's edge for
 	// what is still in view); GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: a look round in 1 too, as before
 	const Object *victim = ( !guardLeashOld() && state->getID() == 1 ) ? ( ai != nullptr ? ai->getCurrentVictim() : nullptr )
-		: lookRound( obj, TRUE );
+		: lookRound( obj, TRUE, hold && !holdLookVisionOld() ? guardRange( obj ) : 0.0f );
 	if ( ai == nullptr || victim == nullptr || victim->isEffectivelyDead() || !obj->hasAnyWeapon() )
 		return false;
 	if ( !ai->ra3StancesApply() || ai->getRA3Stance() < AIUpdateInterface::RA3_STANCE_HOLD_POSITION )
 		return true;
-	return obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, victim, ai->getLastCommandSource() ) == ATTACKRESULT_POSSIBLE;
+	const CanAttackResult can = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, victim, ai->getLastCommandSource() );
+	if ( guardVictimRangeOld() )
+		return can == ATTACKRESULT_POSSIBLE;
+	return can != ATTACKRESULT_NOT_POSSIBLE;
 }
 
 /// the square of the 2D distance from a point to the machine's point (+44, the guard point)

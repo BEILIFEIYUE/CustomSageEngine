@@ -6424,7 +6424,7 @@ Bool AIUpdateInterface::canAutoAcquireWhileStealthed() const
 /**
  * Return the next object that our mood suggests we should attack.
  */
-Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle )
+Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius )
 {
 	Object *obj = getObject();
 
@@ -6514,7 +6514,9 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	}
 
 	// Use Guard Outer, which typically corresponds to the total range
-	Real rangeToFindWithin = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	// (OpenCNC, rules 4, r27 D D4-1 (b): the caller's radius for Red Alert 3's second scan, RA3FsmTable.cpp guardVictim)
+	Real rangeToFindWithin = ra3ScanRadius > 0.0f ? ra3ScanRadius
+		: TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
 
 	if (rangeToFindWithin <= 0.0f)
 		return nullptr;
@@ -6566,7 +6568,8 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	// look for targets that are already within attack range (as opposed to vision range).
 	// (OpenCNC, Red Alert 3: by the stance, for every player's units: only HOLD_POSITION stays within its range;
 	// GUARD and AGGRESSIVE go after what they see: setRA3Stance)
-	if (TheGlobalData->m_ra3Only ? (calledByAI && m_ra3Stance == RA3_STANCE_HOLD_POSITION)
+	// (OpenCNC, rules 4, r27 D D4-1 (b): not with the second scan's radius: 80E700 tests no weapon range)
+	if (TheGlobalData->m_ra3Only ? (calledByAI && m_ra3Stance == RA3_STANCE_HOLD_POSITION && ra3ScanRadius <= 0.0f)
 			: (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN))
 	{
 		flags |= AI::WITHIN_ATTACK_RANGE;

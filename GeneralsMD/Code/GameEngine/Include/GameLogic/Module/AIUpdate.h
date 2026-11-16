@@ -567,7 +567,9 @@ public:
 	///< States should call this with calledByAI set true to prevent them from checking every frame
 	///< States that are doing idle checks should call with calledDuringIdle set true so that they check their
 
-	Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle );
+	///< OpenCNC (rules 4, r27 D D4-1 (b)): ra3ScanRadius > 0: Red Alert 3's second scan (HOLD_GROUND, 836A80): that radius
+	///< (the vision, edge to edge) and no WITHIN_ATTACK_RANGE; the rest (the timing, the gates, the filters) as ever
+	Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius = 0.0f );
 	UnsignedInt getNextMoodCheckTime() const { return m_nextMoodCheckTime; }
 
 	// This function will return a combination of MoodMatrixParameter flags.

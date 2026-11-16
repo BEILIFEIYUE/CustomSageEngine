@@ -702,6 +702,7 @@ public:
 		RA3_KIND_CAN_BUILD_ON_WATER,		///< it takes shallow water (type 1)
 		RA3_KIND_CAN_BUILD_ON_DEEP_WATER,	///< it takes deep water (type 7)
 		RA3_KIND_DO_NOT_CLASSIFY,			///< no cells at all
+		RA3_KIND_WALL_HUB,					///< (r28 B 8.10) 713950 item 4: with WALL_PIECE the wall kinds (template +208 0x2000000)
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
