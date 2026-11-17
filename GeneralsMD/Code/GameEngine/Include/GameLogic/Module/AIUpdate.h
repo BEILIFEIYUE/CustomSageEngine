@@ -804,7 +804,14 @@ public:
 	/// OpenCNC (P0-5 path cap, rules 4): the path is partial (Red Alert 3's search cap cut it): asked for again near its
 	/// end (ra3MaybeExtendPath); a move does not end on it
 	Bool ra3PathPartial() const { return m_ra3PathPartial; }
-	void ra3MaybeExtendPath();
+	/// fromCursor: (the four-switch package B) the move step's 600 rule asked for it (ra3PathStepped)
+	void ra3MaybeExtendPath( Bool fromCursor = FALSE );
+	/// OpenCNC (the four-switch package B; r32 B R32-06 2, E1 + E2: 777DC0) a move step of the new mover on the path: P the
+	/// point a step's speed on from the path's cursor (691A70), the cursor to P's segment (69D770), then with a speed the
+	/// 600 rule (698960: not complete and 600 or less from P: the extend) or else ring 2 (695BE0)
+	void ra3PathStepped( Real speed );
+	/// (B) the move step's 600 rule is the one for this unit (the new mover moves it; T6-2 on)
+	Bool ra3Cursor600On() const;
 	/// (push E change 1, round 25 A 25.1.5 (4)) an extend is queued (the pathfind queue runs it after the frame's others)
 	Bool ra3ExtendQueued() const { return m_ra3Extending && m_waitingForPath; }
 	/// (rules 4, e19_exp) arrived at a partial path's end (7F8FF0 / 7F6940 look not at completeness): its extend asked for

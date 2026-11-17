@@ -65,6 +65,31 @@ public:
 	/// Given a location, return closest location on path, and along-path dist to end as function result
 	void markOptimized() {m_isOptimized = true;}
 
+	/// OpenCNC (rules 4, the four-switch package B; r32 B R32-06, E1 + E2) Red Alert 3's cursor on the path (+0x24 the node,
+	/// +0x28 its t), moved on by 69D770 only (each move step: AIUpdateInterface::ra3PathStepped); a new path: none (the head),
+	/// t 0. Not saved (as the path's other rules-4 state: a loaded game's cursor is the head)
+	PathNode *ra3CursorNode() { return m_ra3Cursor != nullptr ? m_ra3Cursor : m_path; }
+	Real ra3CursorT() const { return m_ra3CursorT; }
+	void ra3ResetCursor() { m_ra3Cursor = m_path; m_ra3CursorT = 0.0f; }
+	/// 691A70: the point R on along the optimized chain from the cursor (no special nodes here: STAND-IN, as the mover's)
+	void ra3Lookahead( Real R, Coord3D &out );
+	/// 69D770 without its tail (the 600 rule / ring 2: the caller's): the cursor to P's segment, from the cursor on only
+	/// (a tie: the later segment); opt: along the optimized chain (else the nodes)
+	Bool ra3UpdateCursor( const Coord3D &P, Bool opt );
+	/// 698960's 68C720: from P to the cursor's next optimized node, then along the optimized chain, each piece max + min / 4
+	Real ra3LenFromCursor( const Coord3D &P );
+	/// (B; r32 B section 6, E1 + E3) the seed cursor: the original's path +0x44 (6AD3A0's copy of the raw chain, made before
+	/// the curve; its next and nextOpt linear) and its cursor. Ours: this path's raw chain (getNext: the curve is the mover's
+	/// own), a new path's from its head. 6B4830 before an extend: 69D770 with the unit's position, speed 0, on that chain
+	/// from the seed cursor (ra3UpdateSeedCursor); the seeds from the node it gives (an extend that finds none keeps it)
+	PathNode *ra3SeedCursorNode() { return m_ra3SeedCursor != nullptr ? m_ra3SeedCursor : m_path; }
+	Bool ra3UpdateSeedCursor( const Coord3D &P );
+	/// (B, 6B1F50 / 695BE0) path +0x1E: ring 2 found no more to do (no more pushes); where its last window ended
+	Bool ra3Ring2Done() const { return m_ra3Ring2Done; }
+	void ra3SetRing2Done() { m_ra3Ring2Done = TRUE; }
+	PathNode *ra3Ring2From() const { return m_ra3Ring2From; }
+	void ra3SetRing2From( PathNode *n ) { m_ra3Ring2From = n; }
+
 protected:
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
@@ -85,4 +110,10 @@ protected:
 	Coord3D									m_cpopIn;
 	ClosestPointOnPathInfo	m_cpopOut;
 	const PathNode*					m_cpopRecentStart;
+	PathNode*								m_ra3Cursor;					///< OpenCNC (B) +0x24 (nullptr: the head)
+	Real										m_ra3CursorT;					///< +0x28
+	Bool										m_ra3Ring2Done;				///< +0x1E
+	PathNode*								m_ra3Ring2From;
+	PathNode*								m_ra3SeedCursor;			///< (B) the raw chain's cursor (nullptr: the head)
+	Real										m_ra3SeedT;
 };

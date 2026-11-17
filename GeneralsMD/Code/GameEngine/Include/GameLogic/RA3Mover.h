@@ -53,6 +53,9 @@ class RA3MoverGameEnv : public RA3MoverEnv
 {
 public:
 	virtual double randomTurnRadiusScale(float lo, float hi) override;
+	/// (the four-switch package B) the step's object's AI: its path's cursor (AIUpdateInterface::ra3PathStepped)
+	virtual void pathStepped(float speed) override;
+	Object *m_obj = nullptr;
 };
 
 class RA3Mover : public MemoryPoolObject

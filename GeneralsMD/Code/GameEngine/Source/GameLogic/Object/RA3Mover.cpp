@@ -80,6 +80,14 @@ double RA3MoverGameEnv::randomTurnRadiusScale(float lo, float hi)
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3MoverGameEnv::pathStepped(float speed)
+{
+	AIUpdateInterface *ai = m_obj != nullptr ? m_obj->getAI() : nullptr;
+	if (ai != nullptr)
+		ai->ra3PathStepped( (Real)speed );
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3Mover::RA3Mover() :
 	m_source(nullptr),
 	m_sourceNodes(0),
@@ -303,6 +311,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	const size_t queued = queue != nullptr ? queue->count() : 0;
 	m_loco.disturbance.x = m_loco.disturbance.y = m_loco.disturbance.z = 0.0f;
 	const Bool wasAccelerating = m_loco.accelerate, wasDecelerating = m_loco.decelerate;
+	env.m_obj = obj;	// (the four-switch package B: the path's cursor in the step)
 	RA3MoverStep::run( m_path, m_loco, p, o, goal.pos, remaining, desiredSpeed, env );
 	if (queued > 0 && RA3Push::logs( obj ))
 		RA3Push::logConsume( obj, queued, queue->count(), m_loco.disturbance );

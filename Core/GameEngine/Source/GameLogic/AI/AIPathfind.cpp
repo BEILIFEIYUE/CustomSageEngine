@@ -243,6 +243,7 @@ void Pathfinder::reset()
 	// OpenCNC (P0-5 path cap): nothing counted, no search running
 	m_ra3FrameCount = 0;
 	m_ra3ExtraMoveAway = 0;
+	m_ra3ExtraCollision = 0;
 	m_ra3Batch = 0;
 	m_ra3ZonesSkipFrame = 0;
 	m_ra3CapOn = false;
@@ -5733,9 +5734,15 @@ Int Pathfinder::ra3RouteIndex( const Coord3D &pos, Real &nodeZ )
 	return found;
 }
 
-/// (path cap) 6B3C90's gate for a move-away search: under the frame's budget always, over it RA3_EXTRA_MOVE_AWAY a frame
+static Bool ra3PfGateOld();
+static const Int RA3_EXTRA_COLLISION = 5;			///< MaxExtraCollisionResponsePathsPerFrame
+/// (path cap) 6B3C90's gate for a move-away search: under the frame's budget always, over it RA3_EXTRA_MOVE_AWAY a frame.
+/// (the four-switch package B; r32 B R32-09, E1: 6B3C90 gp27.c 5862) "count > 2000" is over it, then "++(+0x20) <= 1"
+/// searches (the count goes on up when refused); GGC_RA3_PF_GATE_OLD=1 (or not rules 4): ">= 8000" over, as before
 Bool Pathfinder::ra3MoveAwayAllowed()
 {
+	if (ra3PathCapOn() && ra3Rules4Game() && !ra3PfGateOld())
+		return m_ra3FrameCount <= RA3_PATH_CELLS_PER_FRAME || ++m_ra3ExtraMoveAway <= RA3_EXTRA_MOVE_AWAY;
 	if (!ra3PathCapOn() || m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME)
 		return true;
 	if (m_ra3ExtraMoveAway >= RA3_EXTRA_MOVE_AWAY)
@@ -5761,6 +5768,9 @@ Bool Pathfinder::ra3MoveAwayAllowed()
 // second batch goes on with the first's count (one budget a frame)
 Bool Pathfinder::ra3PfTwiceOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PF_TWICE_OLD") ); }
 static Bool ra3PfBudgetOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PF_BUDGET_OLD") ); }
+// (the four-switch package B; r32 B R32-09) the gate's comparators: 6B4160 "> 2000" between requests, ring 2 under ">= 2000";
+// GGC_RA3_PF_GATE_OLD=1 (or GGC_RA3_PF_BUDGET_OLD=1): A's (the queue while under the budget, ring 2 not under it)
+static Bool ra3PfGateOld() { return ra3PfBudgetOld() || ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PF_GATE_OLD") ); }
 
 void Pathfinder::ra3PathfindFirstBatch()
 {
@@ -5779,6 +5789,7 @@ void Pathfinder::processPathfindQueue()
 	{
 		m_ra3FrameCount = 0;
 		m_ra3ExtraMoveAway = 0;
+		m_ra3ExtraCollision = 0;
 		m_ra3DiagHier = 0;
 		m_ra3DiagExtends = 0;
 	}
@@ -5851,8 +5862,12 @@ void Pathfinder::processPathfindQueue()
 	// so r4g2, rules 2 with the physics forced, keeps its order)
 	const Bool ra3ExtendsLast = ra3Budget && !ra3ExtendSeedOld() && !ra3PushE1Old() && ra3Rules4Game();
 	std::vector<ObjectID> ra3Extends;
-	while ((ra3Budget ? m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME : m_cumulativeCellsAllocated < PATHFIND_CELLS_PER_FRAME) &&
-		m_queuePRTail!=m_queuePRHead) {
+	// (the four-switch package B; r32 B R32-09, E1: 6B4160 gp27.c 6535) each request run, its cells added, then "> 2000" stops:
+	// the next runs while the count is not over the budget (ring 1 / ring 2 stop at ">= 2000"); GGC_RA3_PF_GATE_OLD=1 (or
+	// GGC_RA3_PF_BUDGET_OLD=1, or not rules 4): while under it, as before
+	const Bool ra3OverStops = ra3Budget && ra3Rules4Game() && !ra3PfGateOld();
+	while ((ra3Budget ? (ra3OverStops ? m_ra3FrameCount <= RA3_PATH_CELLS_PER_FRAME : m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME)
+		: m_cumulativeCellsAllocated < PATHFIND_CELLS_PER_FRAME) && m_queuePRTail!=m_queuePRHead) {
 		Object *obj = TheGameLogic->findObjectByID(m_queuedPathfindRequests[m_queuePRHead]);
 		m_queuedPathfindRequests[m_queuePRHead] = INVALID_ID;
 		if (ra3ExtendsLast && obj != nullptr && obj->getAIUpdateInterface() != nullptr && obj->getAIUpdateInterface()->ra3ExtendQueued()) {
@@ -6560,7 +6575,8 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 {
 	// OpenCNC (push E rewrite 3, e4_grid20; rules 4: ra3Grid20On): the cost mode's search (computePath's NORMAL search) on
 	// Red Alert 3's 20-unit cells (ra3Grid20Search), ground to ground; an extend's seed (ra3SetSeed) is the old path it
-	// searches on from there with GGC_RA3_G20_SEED_OLD=0 (e5_r29, 6A61A0; off by default: a fresh search from the unit).
+	// searches on from there unless GGC_RA3_G20_SEED_OLD=1 (e5_r29, 6A61A0; =1: a fresh search from the unit; the four-switch
+	// package B: on by default in a rules-4 game, ra3FourDefaultOld).
 	// GGC_RA3_GRID20_OLD=1: as before
 	// (e6_r30; r30 A B6 9) with the bridges' layers a goal on a bridge too (its layer 85F8C0's)
 	if (m_ra3AllyCostMode && obj != nullptr && ra3Grid20On( obj, locomotorSet.getValidSurfaces(), TRUE )
@@ -13179,7 +13195,14 @@ static Bool ra3LineWalkOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_LINEWA
 // 29.1.4, E1: 6A61A0): unset / 1 an extend's 20-unit NORMAL search from the unit; =0 seeded with its old path.
 // GGC_RA3_G20_COMPLETE_OLD (r29 A 29.1.3, E1: 6B26E0 / 6988B0): see the .h; =0 6B26E0's own rule (its reading of an odd
 // footprint, 68D0F0 with 0 against the path's 0.5, to be checked: DEFERRED, round 31)
-static Bool ra3DefaultOldEnv( const char *v ) { return v == nullptr || v[0] != '0'; }
+// (the four-switch package B, the coordinator 11-16: "四开关转默认新") the four are ON BY DEFAULT in a rules-4 game: unset the
+// E1 way there (and the way before outside rules 4: r4g2, rules 2 with the physics forced); =1 (anything but "0") the way
+// before; =0 the E1 way anywhere, as before. GGC_RA3_PARTIAL_ARRIVE_OLD turns with them (r31 T6-4: AIStates.cpp,
+// RA3FsmTable.cpp)
+Bool Pathfinder::ra3FourDefaultOld( const char *v ) { return v != nullptr ? v[0] != '0' : !ra3Rules4Game(); }
+static Bool ra3DefaultOldEnv( const char *v ) { return Pathfinder::ra3FourDefaultOld( v ); }
+Bool Pathfinder::ra3SeedCursorOn() { return ra3Rules4Game() && !ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
+Bool Pathfinder::ra3Ring2CursorOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_RING2_CURSOR_OLD") ); }
 static Bool ra3RouteResumeOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_RESUME_OLD") ); }
 static Bool ra3G20BestRouteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_ROUTE_OLD") ); }
 static Bool ra3G20SeedOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
@@ -13190,6 +13213,20 @@ Bool Pathfinder::ra3Ring1On() { return !ra3RouteResumeOld(); }
 static Bool ra3FourRouteNew() { return !ra3RouteResumeOld() && !ra3G20BestRouteOld() && !ra3G20SeedOld() && !Pathfinder::ra3G20CompleteOld(); }
 static Bool ra3RouteGoal4Old() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_GOAL4_OLD") ); }
 static Bool ra3G20GoalBackOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_GOALBACK_OLD") ); }
+// (B; r32 B R32-08 3, E1: 6928A0 / 68D340) ring 2's push: not twice (already in it: not pushed)
+void Pathfinder::ra3PushRing2Cursor( ObjectID id )
+{
+	for (size_t q = 0; q < m_ra3Ring2.size(); ++q)
+		if (m_ra3Ring2[q].id == id)
+			return;
+	RA3Ring2 r2;
+	r2.id = id;
+	r2.path = nullptr;
+	r2.from = nullptr;
+	r2.done = FALSE;
+	r2.lastPos.zero();
+	m_ra3Ring2.push_back( r2 );
+}
 void Pathfinder::ra3PushRing1( ObjectID id )
 {
 	// (692830: not twice; 512 entries at most)
@@ -13588,8 +13625,76 @@ void Pathfinder::ra3Ring2Run()
 		return;
 	}
 	Int ran = 0;
+	// (the four-switch package B; r32 B R32-09, E1: 6B45F0 gp27.c 11890) ring 2 under the batch's budget: ">= 2000" stops it
+	// (as ring 1); GGC_RA3_PF_GATE_OLD=1 (or GGC_RA3_PF_BUDGET_OLD=1): not shared, as before
+	const Bool gate = ra3PathCapOn() && ra3Rules4Game() && !ra3PfGateOld();
+	if (ra3Ring2CursorOn())
+	{
+		// (B; r32 B R32-08 5, E1: 6B45F0 / 6B1F50) popped in order, at most 2 run a batch; an entry whose object, AI or path
+		// is gone popped and not counted
+		while (!m_ra3Ring2.empty())
+		{
+			if ((gate && m_ra3FrameCount >= RA3_PATH_CELLS_PER_FRAME) || ran >= 2)
+				break;
+			const ObjectID id = m_ra3Ring2.front().id;
+			m_ra3Ring2.erase( m_ra3Ring2.begin() );
+			Object *obj = TheGameLogic->findObjectByID( id );
+			AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+			Path *path = ai != nullptr && !obj->isEffectivelyDead() ? ai->getPath() : nullptr;
+			if (path == nullptr || path->getFirstNode() == nullptr)
+				continue;
+			++ran;
+			// 6B1F50: the cursor's node and its next keep their link (+0x1C cleared), then the window walk (6ADDD0, 12, mode 1:
+			// ours from the node after them, or where the last window ended if later: A 4.2's stand-in for its mode 1)
+			std::vector<PathNode *> v;
+			for (PathNode *p = path->getFirstNode(); p != nullptr; p = p->getNextOptimized())
+				v.push_back( p );
+			const Int N = (Int)v.size();
+			Bool changed = FALSE;
+			Int a = -1;
+			if (N >= 3)
+			{
+				Int s = 0;
+				for (Int i = 0; i < N; ++i)
+					if (v[i] == path->ra3CursorNode())
+						s = i;
+				if (s + 1 < N)
+				{
+					v[s]->setCanOptimize( FALSE );
+					v[s + 1]->setCanOptimize( FALSE );
+					a = s + 1;
+					for (Int i = s + 2; i < N && path->ra3Ring2From() != nullptr; ++i)
+						if (v[i] == path->ra3Ring2From())
+							a = i;
+					std::vector<Int> opt( N, -1 );
+					const Int last = ra3G20Window( obj, v, a, 12, FALSE, path, ai->getLocomotorSet().getValidSurfaces(), opt );
+					for (Int i = 0; i < N; ++i)
+						if (opt[i] > i + 1)
+						{
+							v[i]->setNextOptimized( v[opt[i]] );
+							changed = TRUE;
+						}
+					path->ra3SetRing2From( v[last]->getNextOptimized() );
+				}
+			}
+			if (!changed)
+				path->ra3SetRing2Done();	// (path +0x1E: no more pushes)
+			path->ra3ResetCursor();	// (6B1F50: the head, t 0, then 69D770 with the unit's position)
+			path->ra3UpdateCursor( *obj->getPosition(), TRUE );
+			if (RA3Push::logs( obj ))
+			{
+				fprintf( stderr, "[g20] f%u %u: ring2 from %d (%s):", TheGameLogic->getFrame(), (unsigned)obj->getID(), a, changed ? "changed" : "done" );
+				for (PathNode *p = path->getFirstNode(); p != nullptr; p = p->getNextOptimized())
+					fprintf( stderr, " (%.1f %.1f)", p->getPosition()->x, p->getPosition()->y );
+				fprintf( stderr, "\n" );
+			}
+		}
+		return;
+	}
 	for (size_t q = 0; q < m_ra3Ring2.size() && ran < 2; )
 	{
+		if (gate && m_ra3FrameCount >= RA3_PATH_CELLS_PER_FRAME)
+			break;
 		RA3Ring2 &r = m_ra3Ring2[q];
 		Object *obj = TheGameLogic->findObjectByID( r.id );
 		AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
@@ -15187,7 +15292,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	// 691730 (the first 68C0C0 at the cursor's cell); the best cell looked at (6AEA20). An extend that ran the route search
 	// (ranV8: 6AB630's 69DB00 cut the old path after the cursor's next node) seeds the cursor and its next node only.
 	// STAND-INs: a node's g before (6969D0 not exported: 0); 68C0C0's height test (as E4's: none); no cursor: no search.
-	// Off by default (from the unit, as before); GGC_RA3_G20_SEED_OLD=0: seeded
+	// On by default in a rules-4 game (the four-switch package B); GGC_RA3_G20_SEED_OLD=1: from the unit, as before
 	const Bool seeded = m_ra3SeedPath != nullptr && !ra3G20SeedOld();
 	Int nSeeds = 0;
 	if (seeded)
@@ -15527,9 +15632,17 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	Path *path = newInstance(Path);
 	Bool marked = FALSE;
 	// (e5_r29) a seeded path goes back to its first seed (the cursor's: 69A070 from the root; nothing put before it); the
-	// start the best cell (6AEA20): its cell's point after the unit's
+	// start the best cell (6AEA20): its cell's point after the unit's. (the four-switch package B, T6-1; r32 B R32-07, E1:
+	// 69A070 gp27.c 4993, T6 E3 185 / 185) GGC_RA3_G20_SEED_OLD unset in a rules-4 game: the root (the node with no parent:
+	// the start, or the first seed) is not built unless it is the end; from goes before the head when its x or y is not the
+	// head's (below), seeded or not: the path [from, the root's next cell, ...]
+	const Bool t61 = Pathfinder::ra3SeedCursorOn();
 	const Bool startBest = !e4Best && found < 0 && end == sIdx;
-	for (Int k = end; k >= 0 && (seeded || k != sIdx || startBest); k = m_ra3G20Nodes[(size_t)k].parent)
+	Int rootK = end;
+	while (rootK >= 0 && m_ra3G20Nodes[(size_t)rootK].parent >= 0)
+		rootK = m_ra3G20Nodes[(size_t)rootK].parent;
+	for (Int k = end; k >= 0 && (t61 ? (m_ra3G20Nodes[(size_t)k].parent >= 0 || k == end) : (seeded || k != sIdx || startBest));
+		k = m_ra3G20Nodes[(size_t)k].parent)
 	{
 		const Int X = kX( k ), Y = kY( k );
 		Coord3D p;
@@ -15556,18 +15669,20 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		path->prependNode( &p, pl );
 	}
 	PathNode *firstNode = path->getFirstNode();
-	if (!seeded && (firstNode == nullptr || firstNode->getPosition()->x != from->x || firstNode->getPosition()->y != from->y))
+	if ((t61 || !seeded) && (firstNode == nullptr || firstNode->getPosition()->x != from->x || firstNode->getPosition()->y != from->y))
 	{
 		Coord3D head = *from;
-		path->prependNode( &head, sL >= 2 ? (PathfindLayerEnum)sL : LAYER_GROUND );
+		// (T6-1) its layer the root cell's (69A070: (*root + 12) >> 4 & 0x3F); unseeded the start's
+		const Int hl = t61 && rootK >= 0 && layersOn ? (Int)kL( rootK ) : sL;
+		path->prependNode( &head, hl >= 2 ? (PathfindLayerEnum)hl : LAYER_GROUND );
 	}
 	for (PathNode *p = path->getFirstNode(); p != nullptr; p = p->getNext())
 		p->setCanOptimize( TRUE );	// (node +28: all but a cliff's junction and ring 2's two: none here)
 	if (marked)
 		path->setBlockedByAlly( TRUE );
 	ra3G20Optimize( obj, path, surfaces );
-	// (A 4.2) a whole path goes to ring 2 (replacing the unit's last)
-	if (!partial)
+	// (A 4.2) a whole path goes to ring 2 (replacing the unit's last); (B) with ring 2 from the move steps none here
+	if (!partial && !ra3Ring2CursorOn())
 	{
 		RA3Ring2 r2;
 		r2.id = obj->getID();
@@ -15984,6 +16099,12 @@ Bool Pathfinder::ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid 
 // new path goes back to ring 2 in the old one's place (STAND-IN: done when the optimizer changed nothing, path+30)
 Path *Pathfinder::ra3Detour76F( Object *obj, const Coord3D &tgt )
 {
+	// (the four-switch package B; r32 B R32-09, E1: 6B3C90 gp27.c 5862) over the budget ("count > 2000") a type 10 search
+	// (COLLISION FREE QUICK, 6B4E90) only while "++(+0x1C) <= 5" (MaxExtraCollisionResponsePathsPerFrame); refused: none
+	// (76F200's 2); GGC_RA3_PF_GATE_OLD=1 (or not rules 4): never refused, as before
+	if (ra3PathCapOn() && ra3Rules4Game() && !ra3PfGateOld() && m_ra3FrameCount > RA3_PATH_CELLS_PER_FRAME
+		&& ++m_ra3ExtraCollision > RA3_EXTRA_COLLISION)
+		return nullptr;
 	AIUpdateInterface *ai = obj->getAI();
 	Path *old = ai != nullptr ? ai->getPath() : nullptr;
 	if (old == nullptr || old->getFirstNode() == nullptr)
@@ -16287,6 +16408,12 @@ Path *Pathfinder::ra3Detour76F( Object *obj, const Coord3D &tgt )
 		v[i]->setNextOptimized( opt[i] >= 0 ? v[opt[i]] : v[i + 1] );
 	}
 	way->markOptimized();
+	if (ra3Ring2CursorOn())
+	{
+		if (!changed)
+			way->ra3SetRing2Done();	// (B) the move steps push it while not done
+	}
+	else
 	{
 		RA3Ring2 r2;
 		r2.id = obj->getID();

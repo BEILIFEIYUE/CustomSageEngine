@@ -1,0 +1,34 @@
+# r31 T7 (claude_docs/r31_trace_T7.md, sections 1-3; E3 = the live game's trace t31l + t30 + t29 + t17 and its video):
+# Snow Plow's bridge 1 (the high one, its south end at (952.3, 3263.0)) broken, a Hammer on the south bank at (941, 3121)
+# (it came down off the bridge before: its layer the ground's) ordered to the north bank (1063.96, 4024.29). The original:
+# the line test fails (layer 1); the route search takes no door of the broken bridge (6AB7B0 never called) and goes over
+# bridge 2 (layer 3), count 2134 (its best cell within 17 cells of the start: not cut); the NORMAL search hits 500: a
+# partial path SOUTH (away from bridge 1: (941,3121) -> (1055.8,2968.0) -> ... -> (1061,2901)), then ring 1 extends every
+# frame (T+3..T+9, seeded, the route not searched again, each again 500); the user stopped it at T+10 at (962.2, 3093.2).
+# It turns away south-east, never goes near the broken bridge nor onto its end. Its acceptance with the four route
+# switches new (the coordinator 11-16, item d); the break as bridge_break.txt's (a centre piece killed: all five go).
+# Scenario frame 56 = the original's f5798 (the break about f5772-5774, 26 frames before). Map: -ra3skirmish map_mp_2_feasel5
+timebase: 15
+faction: Soviet
+players: 1
+0: report bridges
+0: name b1p6 bridge 1 part 6
+0: name b1p4 bridge 1 part 4
+0: name b1p8 bridge 1 part 8
+0: spawn h me SovietAntiVehicleVehicleTech1 at 941 3121 facing -99
+0: everyone stance HOLD_FIRE
+1: expect h layer ground
+30: b1p6 kill
+31: expect b1p6 dead
+31: expect b1p4 dead
+31: expect b1p8 dead
+55: expect h still
+56: h move at 1063.96 4024.29
+every 1: report h
+# (original: T+10 = f5808, at (962.2, 3093.2), still moving when the user stopped it)
+65: expect h moving
+66: expect h distance at 962.2 3093.2 < 15
+66: expect h distance at 952.3 3263.0 > 145
+66: expect h layer ground
+66: h stop
+70: quit

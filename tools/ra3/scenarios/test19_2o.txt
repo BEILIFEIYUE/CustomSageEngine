@@ -1,0 +1,135 @@
+# test19-2 (H2) as the original ran it (claude_docs/test19_2_decode.md; E3 = the replay's commands + the object watch read
+# frame by frame from the video). Burnt-Out Paradise; plateau A (z 280, x 1300-2900, y 1150-2500) has one ramp, in its
+# north-east notch at (2100-2250, 1900-2050). Scenario frame = original frame - 3009.
+#  b1  g1 at (2461, 961) facing 183 -> A's top (2038.77, 1542.71): the original drives north along A's east side
+#      (vertices ~(2421,1121) (2481,1501)), STOPS at (2741, 1701) at +170 and stays (no request, no turn) until the next
+#      order. The point is reachable (b2, b3, d all get up). Do not pass this by "arrived".
+#  b2  g1 from there -> (1809.48, 1724.6): round A's north-east arm, up the ramp, arrives +456 at (1801, 1721).
+#  L1  g1 -> the east plateau's edge (5289.89, 3177.78): starts +8, arrives +761 at (5281, 3181).
+#  L2  g1 -> the west plateau's edge (1249.66, 3193.4): starts +8, arrives +954 at (1261, 3201).
+#  b3  g2 at (2221, 761) facing 96 -> A's top (1842.66, 1591.95): west round A, up the ramp, arrives +648 at (1841, 1601).
+#  d   p (Peacekeeper) at (2270, 770) -> A's top (1776.3, 1459.3): the same route as g2 (within 27), passes the standing
+#      g2 at 31 without slowing, arrives +1084 at (1770, 1450) (cell centre: odd footprint).
+#  b4  g2 from A's top -> below A's south-west cliff (1577.55, 1076.54): heads for the ramp (north-east) at once; the
+#      original was re-ordered at +43 back to (1906.09, 1675.77): arrives +21 at (1901, 1681).
+# Map: -ra3skirmish map_mp_6_feasel1 (or map_mp_12_feasel1: the same ground); headless: -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 at 2461 961 facing 183
+0: everyone stance HOLD_FIRE
+5: g1 stop
+10: measure g1
+# --- b1 (original f3019)
+10: g1 move at 2038.77 1542.71
+11: expect g1 still
+13: expect g1 moving
+40: expect g1 distance at 2433 1108 < 15
+70: expect g1 distance at 2439 1252 < 15
+100: expect g1 distance at 2463 1410 < 15
+130: expect g1 distance at 2527 1545 < 15
+160: expect g1 distance at 2656 1639 < 15
+160: expect g1 speed > 76
+# (original: stops at +170 = 180 on cell (137,85)'s 20X+1 point; nothing more until the next order at 340)
+177: expect g1 moving
+183: expect g1 still
+183: expect g1 distance at 2741 1701 < 5
+183: expect g1 moved > 860
+183: expect g1 moved < 920
+250: expect g1 still
+339: expect g1 still
+339: expect g1 distance at 2741 1701 < 5
+339: measure g1 report
+# --- b2 (original f3349)
+340: g1 move at 1809.48 1724.6
+415: expect g1 distance at 2939 1944 < 15
+490: expect g1 distance at 2941 2268 < 15
+565: expect g1 distance at 2718 2513 < 15
+640: expect g1 distance at 2422 2272 < 15
+715: expect g1 distance at 2140 1989 < 15
+760: expect g1 distance at 1952 1840 < 15
+760: expect g1 height > 270
+# (original: arrives +456 = 796; started only at +17: 9 frames TURN_RIGHT in place, 8 creeping ~1 a frame)
+793: expect g1 moving
+800: expect g1 still
+800: expect g1 distance at 1801 1721 < 5
+939: measure g1 report
+# --- L1 (original f3949)
+940: g1 move at 5289.89 3177.78
+946: expect g1 still
+950: expect g1 moving
+1090: expect g1 distance at 2358 2210 < 15
+1240: expect g1 distance at 3029 2574 < 15
+1390: expect g1 distance at 3818 2657 < 15
+1540: expect g1 distance at 4607 2649 < 15
+1640: expect g1 distance at 5026 2980 < 15
+1640: expect g1 speed > 76
+1698: expect g1 moving
+1705: expect g1 still
+1705: expect g1 distance at 5281 3181 < 5
+1894: measure g1 report
+# --- L2 (original f4904)
+1895: g1 move at 1249.66 3193.4
+1901: expect g1 still
+1905: expect g1 moving
+2045: expect g1 distance at 4651 2750 < 15
+2195: expect g1 distance at 4046 2998 < 15
+2345: expect g1 distance at 3539 3606 < 15
+2495: expect g1 distance at 2871 3884 < 15
+2645: expect g1 distance at 2086 3905 < 15
+2795: expect g1 distance at 1477 3386 < 15
+2795: expect g1 speed > 76
+2846: expect g1 moving
+2853: expect g1 still
+2853: expect g1 distance at 1261 3201 < 5
+# --- b3 (original f6510; g2's move-facing to 96 degrees at f6458 only turned it)
+3400: spawn g2 me AlliedAntiVehicleVehicleTech1 at 2221 761 facing 96
+3405: g2 stop
+3450: measure g2
+3501: g2 move at 1842.66 1591.95
+3503: expect g2 moving
+3601: expect g2 distance at 1780 1041 < 15
+3701: expect g2 distance at 1357 1351 < 15
+3801: expect g2 distance at 1408 1853 < 15
+3901: expect g2 distance at 1700 2299 < 15
+4001: expect g2 distance at 2167 2234 < 15
+4101: expect g2 distance at 2010 1790 < 15
+4101: expect g2 height > 270
+4146: expect g2 moving
+4152: expect g2 still
+4152: expect g2 distance at 1841 1601 < 5
+4152: expect g2 moved > 3380
+4152: expect g2 moved < 3520
+# --- d (original f7654; p had come to (2270, 770) driving west)
+4500: spawn p me AlliedAntiInfantryInfantry at 2270 770 facing 180
+4505: p stop
+4600: measure p
+4645: p move at 1776.3 1459.3
+4647: expect p moving
+4795: expect p distance at 1835 1023 < 15
+4945: expect p distance at 1410 1280 < 15
+5095: expect p distance at 1366 1752 < 15
+5245: expect p distance at 1625 2176 < 15
+5395: expect p distance at 2027 2328 < 15
+5545: expect p distance at 2129 1946 < 15
+5645: expect p distance at 1933 1670 < 15
+5645: expect p speed > 47
+5645: expect g2 still
+5645: expect g2 distance at 1841 1601 < 5
+5726: expect p moving
+5733: expect p still
+5733: expect p distance at 1770 1450 < 5
+5733: expect g2 distance at 1841 1601 < 5
+# --- b4 (original f9190, re-ordered at f9233)
+6181: g2 move at 1577.55 1076.54
+6201: expect g2 distance at 1874 1643 < 15
+6211: expect g2 distance at 1907 1684 < 15
+6223: expect g2 distance at 1946 1735 < 15
+6224: g2 move at 1906.09 1675.77
+6230: expect g2 still
+6234: expect g2 moving
+6242: expect g2 moving
+6249: expect g2 still
+6249: expect g2 distance at 1901 1681 < 5
+6255: quit

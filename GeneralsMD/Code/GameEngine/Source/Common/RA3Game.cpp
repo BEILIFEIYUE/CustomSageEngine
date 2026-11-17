@@ -627,11 +627,14 @@ UnsignedInt logicToScenario(UnsignedInt t)
 /// before it decides whether it is heard (TheAudioRequestObserver). A sound asked for again on the next frame is the
 /// same one (the engine asks for looping ambient sounds every frame until they play: Drawable::updateDrawable).
 /// GGC_RA3_SOUNDS=1: each in the log.
+/// (E6, the coordinator 11-16) the name a std::string of its own: as AsciiString copies (up to 100000 here) one sound's
+/// shared buffer passed AsciiString's 16-bit count (65535) in a long game (ai6v6, "JAP_JetTengu_WeaponFire"), wrapped to 0
+/// and was freed while still in use (c60's ai6v6_b1 crash). Compared as before (_stricmp: AsciiString::compareNoCase)
 struct SoundHeard
 {
 	UnsignedInt t;
 	ObjectID unit;
-	AsciiString name;
+	std::string name;
 };
 std::vector<SoundHeard> g_heard;
 /// (R5.13) an object that jumps far in a frame: where from and to, and the code that moved it (return addresses:
@@ -674,7 +677,7 @@ void soundRequested(const AudioEventRTS *e)
 		again = last != 0 && last + 1 >= frame;
 		last = frame;
 		if (!again && g_heard.size() < 100000)
-			g_heard.push_back({frame - g_scn.start, unit, e->getEventName()});
+			g_heard.push_back({frame - g_scn.start, unit, std::string(e->getEventName().str())});
 	}
 	if (again)
 		return;
@@ -691,7 +694,7 @@ void soundRequested(const AudioEventRTS *e)
 struct EvaHeard
 {
 	UnsignedInt t;
-	AsciiString name;
+	std::string name;	///< (E6, 11-16) a std::string of its own, as SoundHeard's
 	Bool played;
 };
 std::vector<EvaHeard> g_eva;
@@ -701,7 +704,7 @@ void evaHeard(const AsciiString &name, Bool played)
 	static const bool log = getenv("GGC_RA3_EVA") && getenv("GGC_RA3_EVA")[0] == '1';
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	if (g_scn.started && !g_scn.finished && g_eva.size() < 100000)
-		g_eva.push_back({frame - g_scn.start, name, played});
+		g_eva.push_back({frame - g_scn.start, std::string(name.str()), played});
 	if (log)
 		fprintf(stderr, "[ra3eva] frame %u %s %s%s\n", frame, played ? "plays" : "asked", name.str(),
 		        !played && TheEva && !TheEva->hasRA3Event(name) ? " (no such announcement)" : "");
@@ -2757,7 +2760,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	{
 		Int n = 0;
 		for (const SoundHeard &h : g_heard)
-			if (h.name.compareNoCase(w[2].c_str()) == 0)
+			if (_stricmp(h.name.c_str(), w[2].c_str()) == 0)
 				++n;
 		char text[256];
 		snprintf(text, sizeof(text), "sounds %s %d %s %s", w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str());
@@ -2830,7 +2833,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const bool played = w[1] == "eva";
 		Int n = 0;
 		for (const EvaHeard &h : g_eva)
-			if (h.played == (played ? TRUE : FALSE) && h.name.compareNoCase(w[2].c_str()) == 0)
+			if (h.played == (played ? TRUE : FALSE) && _stricmp(h.name.c_str(), w[2].c_str()) == 0)
 				++n;
 		char text[256];
 		snprintf(text, sizeof(text), "%s %s %d %s %s%s", w[1].c_str(), w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str(),
@@ -3036,7 +3039,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const AsciiString event = unitSound(kind != g_scn.kinds.end() ? kind->second : nullptr, w[3]);
 			bool heard = false;
 			for (const SoundHeard &h : g_heard)
-				if (id != g_scn.units.end() && h.unit == id->second && !event.isEmpty() && h.name.compareNoCase(event) == 0)
+				if (id != g_scn.units.end() && h.unit == id->second && !event.isEmpty() && _stricmp(h.name.c_str(), event.str()) == 0)
 					heard = true;
 			snprintf(text, sizeof(text), "%s %s %s (%s)", w[1].c_str(), what.c_str(), w[3].c_str(),
 			         event.isEmpty() ? "the unit has no such sound" : event.str());
@@ -4148,7 +4151,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				pickAndPlayUnitVoiceResponse(&list, *type, &info);
 				std::string said;
 				for (size_t k = before; k < g_heard.size(); ++k)
-					said += std::string(said.empty() ? "" : ", ") + g_heard[k].name.str();
+					said += std::string(said.empty() ? "" : ", ") + g_heard[k].name;
 				scn("t=%u %s voice %s: %s", t, w[0].c_str(), w[2].c_str(), said.empty() ? "none" : said.c_str());
 				continue;
 			}

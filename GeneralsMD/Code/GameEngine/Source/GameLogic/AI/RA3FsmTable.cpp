@@ -1507,9 +1507,10 @@ private:
 			return STATE_CONTINUE;
 		// OpenCNC (P0-5 path cap, rules 4): not there on a partial path (its extend is asked for: AIUpdateInterface::
 		// ra3MaybeExtendPath). (e19_exp; IDA round 31 B 31.1.9: the original's arrivals look not at completeness, 7F8FF0 as
-		// 7F6940; the coordinator 11-14) there too, its extend dropped below: with GGC_RA3_PARTIAL_ARRIVE_OLD=0 (old by default
-		// until the four route switches turn, AIInternalMoveToState::update)
-		const Bool partialArriveOld = !( GGC_LOGIC_ENV( "GGC_RA3_PARTIAL_ARRIVE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARTIAL_ARRIVE_OLD" )[0] == '0' );
+		// 7F6940; the coordinator 11-14) there too, its extend dropped below: by default in a rules-4 game since the four
+		// route switches turned (the four-switch package B; Pathfinder::ra3FourDefaultOld); GGC_RA3_PARTIAL_ARRIVE_OLD=1: not
+		// there, as before (AIInternalMoveToState::update)
+		const Bool partialArriveOld = Pathfinder::ra3FourDefaultOld( GGC_LOGIC_ENV( "GGC_RA3_PARTIAL_ARRIVE_OLD" ) );
 		if ( ai->ra3PathPartial() && partialArriveOld )
 			return STATE_CONTINUE;
 		const Real left = leftToGo( ai );

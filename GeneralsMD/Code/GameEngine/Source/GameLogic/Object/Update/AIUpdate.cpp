@@ -649,7 +649,57 @@ void AIUpdateInterface::ra3RunRingExtend( PathfindServicesInterface *pathfinder 
 	doPathfind(pathfinder);
 }
 
-void AIUpdateInterface::ra3MaybeExtendPath()
+Bool AIUpdateInterface::ra3Cursor600On() const
+{
+	const Bool extendOld = (GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXTEND600_OLD")[0] == '1')
+		|| (GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIER24_OLD")[0] == '1');
+	return Pathfinder::ra3SeedCursorOn() && !extendOld && !Pathfinder::ra3ExtendSeedOld() && Pathfinder::ra3E1R4(getObject())
+		&& m_ra3Mover != nullptr && m_curLocomotor != nullptr && RA3Mover::handles(getObject(), m_curLocomotor);
+}
+
+void AIUpdateInterface::ra3PathStepped( Real speed )
+{
+	Path *path = m_path;
+	if (path == nullptr || path->getFirstNode() == nullptr || !Pathfinder::ra3Rules4Game())
+		return;
+	const Bool seedOn = ra3Cursor600On();
+	const Bool ring2On = Pathfinder::ra3Ring2CursorOn();
+	if (!seedOn && !ring2On)
+		return;	// (no reader of the cursor)
+	Coord3D P;
+	path->ra3Lookahead( speed, P );
+	path->ra3UpdateCursor( P, TRUE );
+	Real left = -1.0f;
+	Bool r600 = FALSE;
+	if (speed > 0.0f)
+	{
+		// 698960: not complete (6988B0 false: ours the partial path) and 600 or less from P on
+		if (m_ra3PathPartial)
+		{
+			left = path->ra3LenFromCursor( P );
+			r600 = left <= RA3_PATH_EXTEND_DIST24;
+		}
+		if (r600)
+		{
+			if (seedOn)
+				ra3MaybeExtendPath( TRUE );
+		}
+		else if (ring2On && !path->ra3Ring2Done())
+			TheAI->pathfinder()->ra3PushRing2Cursor( getObject()->getID() );
+	}
+	if (RA3Push::logs(getObject()))
+	{
+		// (diagnosis: prints only) P2, the point a step on from the new cursor (777DC0's step goal: not used, DEFERRED)
+		Coord3D P2;
+		path->ra3Lookahead( speed, P2 );
+		const PathNode *c = path->ra3CursorNode();
+		fprintf(stderr, "[cursor] f%u %u: speed %.2f P %.1f %.1f cursor %.1f %.1f t %.3f left %.1f%s P2 %.1f %.1f\n",
+			TheGameLogic->getFrame(), (unsigned)getObject()->getID(), speed, P.x, P.y, c->getPosition()->x, c->getPosition()->y,
+			path->ra3CursorT(), left, r600 ? " (600: extend)" : "", P2.x, P2.y);
+	}
+}
+
+void AIUpdateInterface::ra3MaybeExtendPath( Bool fromCursor )
 {
 	if (m_path == nullptr || !m_isMoving || m_waitingForPath || m_locomotorGoalType != POSITION_ON_PATH
 		|| !Pathfinder::ra3PathCapOn())
@@ -663,12 +713,19 @@ void AIUpdateInterface::ra3MaybeExtendPath()
 	// partial path's end (its search resumes: Pathfinder::m_ra3HierResume). (push E change 1, round 25 A 25.1.5 (1)) else
 	// 600 left along the optimized chain as Red Alert 3 measures it (ra3PathLeft); GGC_RA3_EXTEND_SEED_OLD=1: the
 	// locomotor's distance to the goal, as before
-	if (!m_ra3ExtendNow && !extendOld && !Pathfinder::ra3ExtendSeedOld() && Pathfinder::ra3E1R4(getObject()))
+	// (the four-switch package B, T6-2; r32 B R32-06 2 / 5) a unit the new mover moves: its 600 rule is the move step's
+	// (ra3PathStepped: from the lookahead point along the path from its cursor), not here; here then only the cut's at once
+	if (fromCursor || m_ra3ExtendNow)
+	{
+	}
+	else if (ra3Cursor600On())
+		return;
+	else if (!extendOld && !Pathfinder::ra3ExtendSeedOld() && Pathfinder::ra3E1R4(getObject()))
 	{
 		if (ra3PathLeft(m_path, *getObject()->getPosition(), nullptr) > RA3_PATH_EXTEND_DIST24)
 			return;
 	}
-	else if (!m_ra3ExtendNow && getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
+	else if (getLocomotorDistanceToGoal() > (extendOld ? RA3_PATH_EXTEND_DIST : RA3_PATH_EXTEND_DIST24))
 		return;
 	m_ra3ExtendNow = FALSE;
 	m_requestedDestination = m_ra3ExtendGoal;
@@ -2478,7 +2535,16 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		&& !Pathfinder::ra3ExtendSeedOld())
 	{
 		PathNode *segStart = nullptr;
-		ra3PathLeft(m_path, *getObject()->getPosition(), &segStart);
+		// (the four-switch package B, T6-2; r32 B section 6, E1 + E3: 6B4830 -> 69D770 on the raw chain's copy, then 6A61A0 from
+		// its cursor) the seeds from the path's seed cursor, moved now to the unit's position on the raw chain (speed 0);
+		// GGC_RA3_G20_SEED_OLD=1: the node of the piece nearest the unit (ra3PathLeft), as before
+		if (Pathfinder::ra3SeedCursorOn())
+		{
+			m_path->ra3UpdateSeedCursor( *getObject()->getPosition() );
+			segStart = m_path->ra3SeedCursorNode();
+		}
+		else
+			ra3PathLeft(m_path, *getObject()->getPosition(), &segStart);
 		ra3SeedTried = TRUE;
 		TheAI->pathfinder()->ra3SetAllyCostMode(TRUE);
 		TheAI->pathfinder()->ra3SetWantPartial(TRUE);
@@ -2770,6 +2836,13 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// destroy previous path
 		destroyPath();
 		m_path = theNewPath;
+		// (the four-switch package B; r32 B R32-08 4: 6B4830) an extend's path: its cursor the head, t 0, then 69D770 with the
+		// unit's position (no speed: no 600 rule)
+		if (m_ra3Extending && Pathfinder::ra3SeedCursorOn() && ra3E1)
+		{
+			m_path->ra3ResetCursor();
+			m_path->ra3UpdateCursor( *getObject()->getPosition(), TRUE );
+		}
 		// OpenCNC (P0-5 path cap, rules 4): a partial path is asked for again near its end (ra3MaybeExtendPath), for the
 		// goal asked now; one ending where the unit is (no way on) is taken as complete
 		// (e4_r28, the coordinator's (c); STAND-IN: Pathfinder::ra3G20NoteStuck) a 20-unit search's path: one such turns the
@@ -2813,7 +2886,8 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		m_ra3ExtendNow = ra3Partial && ra3HierCut;	// (round 25 C b4)
 		// (e5_r29; r29 A 29.1.1 (1), E1: 6ABD90 -> 6D9200) the 20-unit route search cut: its extend in ring 1, this frame while
 		// the frame's count is under its budget, the path partial or not (6D9200 is the cut's; 6B4830 extends any path: seeded,
-		// toward this goal). With GGC_RA3_ROUTE_RESUME_OLD=0 only (off by default: a partial path's, through the queue, as before)
+		// toward this goal). Unless GGC_RA3_ROUTE_RESUME_OLD=1 (on by default in a rules-4 game since the four-switch package B;
+		// =1: a partial path's, through the queue, as before)
 		if (ra3HierCut && ra3FromSearch && ra3G20Searched && Pathfinder::ra3Ring1On())
 		{
 			m_ra3ExtendNow = TRUE;
@@ -3357,8 +3431,21 @@ void AIUpdateInterface::ra3SetDetourPath(Path *path)
 	// it) the path's blocked-by-a-friend flag carried to the detour; GGC_RA3_PUSH_E1_OLD=1: dropped, as before
 	// (round 25 A section 8.0: rules 4 only, Pathfinder::ra3E1R4; rules 3 has the scan and its candidate test alone)
 	const Bool keepFlag = Pathfinder::ra3E1R4(getObject()) && m_path != nullptr && m_path->getBlockedByAlly();
+	// (the four-switch package B, the coordinator 11-16; E1: 76F200 splices into the same path object, its record kept) a
+	// partial path stays partial (and its extend's goal and kind): destroyPath cleared it, and the unit stopped at the old
+	// partial end for good (game_soviet's Conscript 991, e6b4). Rules 4; GGC_RA3_DETOUR_KEEP_PARTIAL_OLD=1: cleared, as before
+	const Bool keepPartial = Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_DETOUR_KEEP_PARTIAL_OLD")
+		&& GGC_LOGIC_ENV("GGC_RA3_DETOUR_KEEP_PARTIAL_OLD")[0] == '1');
+	const Bool wasPartial = m_ra3PathPartial, wasFromSearch = m_ra3PathFromSearch;
+	const Coord3D extendGoal = m_ra3ExtendGoal;
 	destroyPath();
 	m_path = path;
+	if (keepPartial)
+	{
+		m_ra3PathPartial = wasPartial;
+		m_ra3PathFromSearch = wasFromSearch;
+		m_ra3ExtendGoal = extendGoal;
+	}
 	if (keepFlag)
 		m_path->setBlockedByAlly(TRUE);
 	if (getCurLocomotor())

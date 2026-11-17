@@ -1,0 +1,72 @@
+# r31 T6 (claude_docs/r31_trace_T6.md; E3 = the live game's trace t31o + t29 + t17). 38 Soviet power plants at 315
+# degrees: a double row (x 1503.23 / 1545.66, south part 1524.44 / 1566.87) and 4 off its south end; a Hammer at
+# (1221, 2021) to (1920.79, 2093.1), then a Conscript at (1230, 2010) to (1975.66, 2071.18). Original: both take the same
+# hierarchical route north round the wall (2580 / 2519 > 500, never cut). The Hammer: 15 extends, complete at T+44
+# (best cell = old tail), stops at (1161, 2801) at T+163 and never asks again. The Conscript: an extend every frame
+# while <= 600 is left (184, none complete; stalls of 41 / 14 / 22 / 50 / 7, three step-backs), success at T+919,
+# arrives (1970, 2070) at T+1374, never stops on the way. Draft: claude_docs/r31_trace_T6_p2.md section 7 (E3); the
+# four-switch package B's hard acceptance (the coordinator 11-16; [g20] / [yield] / [cursor] against r31_T6_tools/data/
+# ext1035.txt / seedheads1035.txt). Until package C the net (ra3G20NoteStuck) still drives the Hammer to its goal: its
+# lines at 207 / 260 / 1700 fail by default till then. Map: -ra3skirmish map_mp_2_feasel1
+timebase: 15
+players: 1
+faction: Soviet
+0: spawn w01 me SovietPowerPlant at 1503.23 1678.75 facing 315 solid
+0: spawn w02 me SovietPowerPlant at 1503.23 1763.60 facing 315 solid
+0: spawn w03 me SovietPowerPlant at 1503.23 1848.46 facing 315 solid
+0: spawn w04 me SovietPowerPlant at 1503.23 1933.31 facing 315 solid
+0: spawn w05 me SovietPowerPlant at 1503.23 2018.16 facing 315 solid
+0: spawn w06 me SovietPowerPlant at 1503.23 2103.01 facing 315 solid
+0: spawn w07 me SovietPowerPlant at 1503.23 2187.87 facing 315 solid
+0: spawn w08 me SovietPowerPlant at 1503.23 2272.72 facing 315 solid
+0: spawn w09 me SovietPowerPlant at 1503.23 2357.57 facing 315 solid
+0: spawn w10 me SovietPowerPlant at 1503.23 2442.43 facing 315 solid
+0: spawn w11 me SovietPowerPlant at 1503.23 2527.28 facing 315 solid
+0: spawn w12 me SovietPowerPlant at 1503.23 2612.13 facing 315 solid
+0: spawn w13 me SovietPowerPlant at 1503.23 2696.98 facing 315 solid
+0: spawn w14 me SovietPowerPlant at 1503.23 2781.84 facing 315 solid
+0: spawn w15 me SovietPowerPlant at 1524.44 1445.41 facing 315 solid
+0: spawn w16 me SovietPowerPlant at 1524.44 1530.26 facing 315 solid
+0: spawn w17 me SovietPowerPlant at 1524.44 1615.11 facing 315 solid
+0: spawn w18 me SovietPowerPlant at 1545.66 1721.18 facing 315 solid
+0: spawn w19 me SovietPowerPlant at 1545.66 1806.03 facing 315 solid
+0: spawn w20 me SovietPowerPlant at 1545.66 1890.88 facing 315 solid
+0: spawn w21 me SovietPowerPlant at 1545.66 1975.73 facing 315 solid
+0: spawn w22 me SovietPowerPlant at 1545.66 2060.59 facing 315 solid
+0: spawn w23 me SovietPowerPlant at 1545.66 2145.44 facing 315 solid
+0: spawn w24 me SovietPowerPlant at 1545.66 2230.29 facing 315 solid
+0: spawn w25 me SovietPowerPlant at 1545.66 2315.14 facing 315 solid
+0: spawn w26 me SovietPowerPlant at 1545.66 2400.00 facing 315 solid
+0: spawn w27 me SovietPowerPlant at 1545.66 2484.85 facing 315 solid
+0: spawn w28 me SovietPowerPlant at 1545.66 2569.71 facing 315 solid
+0: spawn w29 me SovietPowerPlant at 1545.66 2654.56 facing 315 solid
+0: spawn w30 me SovietPowerPlant at 1545.66 2739.41 facing 315 solid
+0: spawn w31 me SovietPowerPlant at 1545.66 2824.26 facing 315 solid
+0: spawn w32 me SovietPowerPlant at 1566.87 1487.83 facing 315 solid
+0: spawn w33 me SovietPowerPlant at 1566.87 1572.69 facing 315 solid
+0: spawn w34 me SovietPowerPlant at 1566.87 1657.54 facing 315 solid
+0: spawn w35 me SovietPowerPlant at 1588.08 1424.19 facing 315 solid
+0: spawn w36 me SovietPowerPlant at 1609.30 1615.11 facing 315 solid
+0: spawn w37 me SovietPowerPlant at 1672.93 1593.90 facing 315 solid
+0: spawn w38 me SovietPowerPlant at 1715.36 1551.47 facing 315 solid
+0: spawn cy me SovietConstructionYard at 1428.98 2240.90 facing 315 solid
+0: spawn h me SovietAntiVehicleVehicleTech1 at 1221 2021 facing 0
+0: everyone stance HOLD_FIRE
+15: h move at 1920.79 2093.1
+22: expect h moving
+207: expect h distance at 1161 2801 < 20
+260: expect h still
+260: expect h distance at 1161 2801 < 20
+# (the Conscript comes after the Hammer has stopped, as in the original: it was not there while the Hammer searched)
+270: spawn c me SovietAntiInfantryInfantry at 1230 2010 facing 0
+271: everyone stance HOLD_FIRE
+300: c move at 1975.66 2071.18
+# (original T = 300: the first extend the same frame; stalls at T+36..T+81, T+92..T+105, T+114..T+135, T+178..T+227;
+#  it passes 25 west of the stopped Hammer at T+235)
+301: expect c moving
+528: expect c distance at 1141.3 2762.8 < 20
+1680: expect c distance at 1970 2070 < 10
+1700: expect c still
+1700: expect h distance at 1161 2801 < 20
+every 15: report h c
+1710: quit

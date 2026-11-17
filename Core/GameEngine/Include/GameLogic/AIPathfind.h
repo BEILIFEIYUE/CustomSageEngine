@@ -378,14 +378,27 @@ public:
 	struct RA3G20Fallback { Real gx, gy; Bool on; };
 	Bool ra3G20FallbackOn( const Object *obj, const Coord3D *goal ) const;
 	/// OpenCNC (e5_r29; r29 A 29.1.1) a cut 20-unit route search's extend goes to ring 1 (ra3PushRing1) and runs in the same
-	/// frame: with GGC_RA3_ROUTE_RESUME_OLD=0 only (off by default: E4's, no ring 1, asked for at once through the queue)
+	/// frame: unless GGC_RA3_ROUTE_RESUME_OLD=1 (E4's, no ring 1, asked for at once through the queue; on by default in a
+	/// rules-4 game since the four-switch package B: ra3FourDefaultOld)
 	static Bool ra3Ring1On();
 	void ra3PushRing1( ObjectID id );
 	Bool ra3InRing1( ObjectID id ) const;
-	/// OpenCNC (e5_r29; r29 A 29.1.3, 6B26E0 / 6988B0) GGC_RA3_G20_COMPLETE_OLD (OFF BY DEFAULT: unset or anything but 0 the way
-	/// before, a 20-unit partial path complete when it ends within 40 of the unit, P0-5's rule, with E4's safety net; =0
-	/// 6B26E0 / 6988B0's rule: see AIPathfind.cpp, ra3DefaultOldEnv)
+	/// OpenCNC (e5_r29; r29 A 29.1.3, 6B26E0 / 6988B0) GGC_RA3_G20_COMPLETE_OLD (=1 / anything but 0 the way before, a 20-unit
+	/// partial path complete when it ends within 40 of the unit, P0-5's rule, with E4's safety net; =0 6B26E0 / 6988B0's
+	/// rule; unset: 6B26E0's in a rules-4 game since the four-switch package B, the way before elsewhere: ra3FourDefaultOld)
 	static Bool ra3G20CompleteOld();
+	/// OpenCNC (the four-switch package B, the coordinator 11-16) the four route switches' (and GGC_RA3_PARTIAL_ARRIVE_OLD's)
+	/// reading of their value v: set, anything but "0" the way before and "0" the E1 way; unset, the E1 way in a rules-4
+	/// game (ra3Rules4Game) and the way before elsewhere (r4g2: rules 2 with the physics forced)
+	static Bool ra3FourDefaultOld( const char *v );
+	/// OpenCNC (the four-switch package B; r32 B R32-06 / 07) T6-1 (the root point) and T6-2 (the seeds from the path's cursor,
+	/// the 600 rule from it in the move step): a rules-4 game and GGC_RA3_G20_SEED_OLD not =1
+	static Bool ra3SeedCursorOn();
+	/// (B; r32 B R32-06 4 / R32-08 5: 69D770 -> 695BE0, 6B1F50) ring 2 as the original's: pushed by the move steps (the 600 rule
+	/// not met, the path not done), popped when run, its window from the path's cursor, the cursor then back to the head and
+	/// projected; a rules-4 game and GGC_RA3_RING2_CURSOR_OLD not =1 (=1: A 4.2's stand-in)
+	static Bool ra3Ring2CursorOn();
+	void ra3PushRing2Cursor( ObjectID id );
 	/// (e5_r29, STAND-IN: the net) the last 20-unit search's partial path was made complete by 6B26E0 (no way on); read once
 	Bool ra3TakeG20NoProgress() { const Bool b = m_ra3G20NoProgress; m_ra3G20NoProgress = FALSE; return b; }
 	Bool ra3G20NoteStuck( const Object *obj, const Coord3D *goal, Bool stuck );
@@ -822,6 +835,7 @@ private:
 	// OpenCNC (P0-5 path cap, rules 4): AIPathfind.cpp, before processPathfindQueue. Not saved, not in the CRC
 	Int m_ra3FrameCount;					///< this frame's counted cells, every search's (RA3's pathfinder +24)
 	Int m_ra3ExtraMoveAway;					///< move-away searches let through over the frame's budget (+32)
+	Int m_ra3ExtraCollision;				///< (four-switch package B) detours (type 10) let through over the budget (+28)
 	Int m_ra3Batch;							///< (four-switch package A) 1 while ra3PathfindFirstBatch runs, else 0
 	UnsignedInt m_ra3ZonesSkipFrame;		///< (A) the frame Generals' zones were made in and its requests skipped (+1)
 	Bool m_ra3CapOn;						///< the running search is capped

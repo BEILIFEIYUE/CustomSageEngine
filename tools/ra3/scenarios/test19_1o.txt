@@ -1,0 +1,51 @@
+# test19-1 H1 as the original ran it (claude_docs/test19_1_decode.md; E3 = the live game's trace t29 + t17).
+# 17 Soviet power plants at 315 degrees, tip to tip (x 1524.44, y 1445.41 + 84.85 k), the Construction Yard 999,
+# a Hammer at (1241, 1981) facing -5.8, ordered to (1766.17, 1972.61). The original: hierarchical search succeeds
+# (557 > 500, not cut: its closest 9.8 cells from the start), NORMAL partial to (71,83); 4 extends at +3..+6, tails
+# (73,76) (73,73) (73,72) (73,72) -> complete; drives straight at 5.00 a frame, arrives at (1461, 1441) at +120 and
+# stays there, no request, to +318. It never gets round the wall.
+# Map: -ra3skirmish map_mp_2_feasel1 (the map's ore mines 972 (1662, 1456) and 974 (984, 1477) are part of it).
+timebase: 15
+players: 1
+faction: Soviet
+messages: on
+0: spawn p01 me SovietPowerPlant at 1524.44 1445.41 facing 315 solid
+0: spawn p02 me SovietPowerPlant at 1524.44 1530.26 facing 315 solid
+0: spawn p03 me SovietPowerPlant at 1524.44 1615.11 facing 315 solid
+0: spawn p04 me SovietPowerPlant at 1524.44 1699.96 facing 315 solid
+0: spawn p05 me SovietPowerPlant at 1524.44 1784.82 facing 315 solid
+0: spawn p06 me SovietPowerPlant at 1524.44 1869.67 facing 315 solid
+0: spawn p07 me SovietPowerPlant at 1524.44 1954.52 facing 315 solid
+0: spawn p08 me SovietPowerPlant at 1524.44 2039.38 facing 315 solid
+0: spawn p09 me SovietPowerPlant at 1524.44 2124.23 facing 315 solid
+0: spawn p10 me SovietPowerPlant at 1524.44 2209.08 facing 315 solid
+0: spawn p11 me SovietPowerPlant at 1524.44 2293.93 facing 315 solid
+0: spawn p12 me SovietPowerPlant at 1524.44 2378.79 facing 315 solid
+0: spawn p13 me SovietPowerPlant at 1524.44 2463.64 facing 315 solid
+0: spawn p14 me SovietPowerPlant at 1524.44 2548.49 facing 315 solid
+0: spawn p15 me SovietPowerPlant at 1524.44 2633.35 facing 315 solid
+0: spawn p16 me SovietPowerPlant at 1524.44 2718.20 facing 315 solid
+0: spawn p17 me SovietPowerPlant at 1524.44 2803.05 facing 315 solid
+0: spawn cy me SovietConstructionYard at 1428.98 2071.20 facing 315 solid
+0: spawn h me SovietAntiVehicleVehicleTech1 at 1241 1981 facing -5.8
+0: everyone stance HOLD_FIRE
+5: h stop
+10: measure h
+15: h move at 1766.17 1972.61
+every 15: report h
+# (original, T = 15 = f13835: still T+1..T+2 (turning), first step T+3)
+16: expect h still
+19: expect h moving
+45: expect h distance at 1294.2 1857.0 < 15
+75: expect h distance at 1352.4 1718.7 < 15
+105: expect h distance at 1410.7 1580.5 < 15
+105: expect h speed > 72
+130: expect h distance at 1459.1 1465.3 < 15
+# (original: arrives T+120 = 135 at (1461.0, 1441.0) = cell (73,72)'s 20X+1 point; then still to the end)
+140: expect h still
+140: expect h distance at 1461 1441 < 5
+333: expect h still
+333: expect h distance at 1461 1441 < 5
+333: expect h moved > 560
+333: expect h moved < 620
+334: quit

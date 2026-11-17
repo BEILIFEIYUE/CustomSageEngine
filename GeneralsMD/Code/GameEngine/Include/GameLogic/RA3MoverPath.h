@@ -104,6 +104,10 @@ public:
 	/// 69D770's tail after a projection with a speed above 0: 698960 (the owner's path request when the path's request
 	/// record is unfinished and its rest is within 600) or else 695BE0 (queue the path worker)
 	virtual void requestPathWork(RA3MoverPath &path, const RA3MoverVec &p, float speed) {}
+	/// OpenCNC (the four-switch package B; r32 B R32-06 2) 777DC0's step on the path this frame, after its projection (69D770):
+	/// speed the step's (after this frame's acceleration, 0 when the turn gate held it): the pathfinder's path's cursor moved as
+	/// the original's (AIUpdateInterface::ra3PathStepped)
+	virtual void pathStepped(float speed) {}
 	/// map_Process (690470) as 715630 asks it of a point (true: the point is on the far side of the boundary)
 	virtual bool boundaryHit(const RA3MoverVec &p) { return false; }
 };
@@ -582,6 +586,7 @@ inline RA3MoverPath::Step RA3MoverPath::step(float *speed, const RA3MoverVec &ob
 	++m_useCount;
 	out.pose = sampleLookahead(speed, env);
 	projectAndCommit(out.pose.pos, *speed, true, env);
+	env.pathStepped(*speed);
 	out.candidate = sampleLookahead(speed, env);
 	if (m_useCount)
 		--m_useCount;
