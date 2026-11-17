@@ -5,11 +5,24 @@
 # (73,76) (73,73) (73,72) (73,72) -> complete; drives straight at 5.00 a frame, arrives at (1461, 1441) at +120 and
 # stays there, no request, to +318. It never gets round the wall.
 # Map: -ra3skirmish map_mp_2_feasel1 (the map's ore mines 972 (1662, 1456) and 974 (984, 1477) are part of it).
+# (package C, the coordinator 11-17; test19_1_tools/data/cmds.txt) the original's buildings at the command (f13835): the east
+# base (power plant f44, refinery f281, barracks f590, war factory f1213), the power plants f5085 / f5273 and the refinery 992
+# (f6288), in their order; its start yard 976 (the east start) was packed at f1633 and the MCV unpacked at last (f7552) as 999
+# (cy here), so the skirmish's start yard (the west start) is removed. The command at 15 = 13835 - 13819 - 1 (the expectations
+# are the trace's positions before the update of s + 13820, after s + 13819: tools/ra3/README.md). Expectations unchanged.
 timebase: 15
 players: 1
 faction: Soviet
 messages: on
+0: remove SovietConstructionYard   # (C) the skirmish's start yard (the original's 976: packed at f1633)
+0: spawn ep me SovietPowerPlant at 5554.95 1233.27 facing 315 solid   # (C) f44
+0: spawn erf me SovietRefinery at 5629.20 1604.51 facing 315 solid   # (C) f281
+0: spawn ebr me SovietBarracks at 5618.59 1127.21 facing 315 solid   # (C) f590
+0: spawn ewf me SovietWarFactory at 5521.70 1530.07 facing 135 solid   # (C) f1213 (981, the Hammer's)
+0: spawn wp1 me SovietPowerPlant at 1375.95 830.22 facing 315 solid   # (C) f5085
+0: spawn wp2 me SovietPowerPlant at 1418.38 872.65 facing 315 solid   # (C) f5273
 0: spawn p01 me SovietPowerPlant at 1524.44 1445.41 facing 315 solid
+0: spawn rf me SovietRefinery at 1110.79 1604.50 facing 225 solid   # (C) 992, f6288
 0: spawn p02 me SovietPowerPlant at 1524.44 1530.26 facing 315 solid
 0: spawn p03 me SovietPowerPlant at 1524.44 1615.11 facing 315 solid
 0: spawn p04 me SovietPowerPlant at 1524.44 1699.96 facing 315 solid

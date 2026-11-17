@@ -13377,10 +13377,20 @@ Bool Pathfinder::ra3G20FallbackOn( const Object *obj, const Coord3D *goal ) cons
 	const Real dx = goal->x - it->second.gx, dy = goal->y - it->second.gy;
 	return dx * dx + dy * dy < 40.0f * 40.0f;
 }
+// (package C, the coordinator 11-17; r31_trace_T6_p2.md T6-3, E3: test19-1 and T6, the original's even unit takes 6B26E0's
+// "complete" as complete, drives to its path's end and stops before the dead wall; t20_f2 / t20_f2a's failing lines) the net
+// is ours only (no original counterpart): in a rules-4 game it is off, the unit stops where its path ends. GGC_RA3_G20_NET_OLD=1:
+// the net, as before (GGC_RA3_G20_FALLBACK_OLD=1 still turns it off in every game)
+static Bool ra3G20NetOn() { return !Pathfinder::ra3Rules4Game() || ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_NET_OLD") ); }
 Bool Pathfinder::ra3G20NoteStuck( const Object *obj, const Coord3D *goal, Bool stuck )
 {
 	if (obj == nullptr || goal == nullptr || ra3G20FallbackOld())
 		return FALSE;
+	if (!ra3G20NetOn())
+	{
+		m_ra3G20Fallback.erase( obj->getID() );	// (package C: no net)
+		return FALSE;
+	}
 	if (!stuck)
 	{
 		m_ra3G20Fallback.erase( obj->getID() );
