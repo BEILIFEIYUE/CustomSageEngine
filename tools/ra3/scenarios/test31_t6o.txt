@@ -8,9 +8,19 @@
 # four-switch package B's hard acceptance (the coordinator 11-16; [g20] / [yield] / [cursor] against r31_T6_tools/data/
 # ext1035.txt / seedheads1035.txt). Until package C the net (ra3G20NoteStuck) still drives the Hammer to its goal: its
 # lines at 207 / 260 / 1700 fail by default till then. Map: -ra3skirmish map_mp_2_feasel1
+# (B4, the coordinator 11-17; r33_static_zone_p2.md 6-13 / 11-4, r31_T6_tools/data/t6_cmds.txt) the original's base: its
+# start yard 976 was packed at f4252 and the yard cy (1010) unpacked at f5086, so the skirmish's start yard is removed; the
+# two cranes (f62 / f387), the refinery (f742), the barracks (f1085) and the war factory (f1134) added, all placed before
+# the Hammer's order (f8869; the plant placed at f9069 was cancelled at f9089). Expectations unchanged.
 timebase: 15
 players: 1
 faction: Soviet
+0: remove SovietConstructionYard   # (B4) the skirmish's start yard (the original's 976, packed at f4252)
+0: spawn cr1 me SovietCrane at 1418.38 1169.63 facing 45 solid   # (B4) f62
+0: spawn cr2 me SovietCrane at 1460.80 1127.21 facing 45 solid   # (B4) f387
+0: spawn rf me SovietRefinery at 1110.79 1604.50 facing 225 solid   # (B4) f742
+0: spawn br me SovietBarracks at 1545.66 1212.06 facing 315 solid   # (B4) f1085
+0: spawn wf me SovietWarFactory at 1057.56 1733.21 facing 45 solid   # (B4) f1134
 0: spawn w01 me SovietPowerPlant at 1503.23 1678.75 facing 315 solid
 0: spawn w02 me SovietPowerPlant at 1503.23 1763.60 facing 315 solid
 0: spawn w03 me SovietPowerPlant at 1503.23 1848.46 facing 315 solid

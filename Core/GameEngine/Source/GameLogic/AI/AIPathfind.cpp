@@ -4082,6 +4082,34 @@ static Bool ra3ZoneJoin( Int k, UnsignedInt ka, UnsignedInt kc )
 	return FALSE;
 }
 
+// (B4 item 2, the coordinator 11-17; IDA round 33 R33-04, r33_static_zone_p2.md 1.1, E2 689130-6891D5) 689130(class record,
+// the edge cell, the neighbour cell): AIR (+0 & 8) -> 1; k = 688C70(+0) < 0 -> 0; the cells' raw zones ze / za (cell +8);
+// v5 = (+8 >= 0 ? +8 + 1 : 0) + (+4 ? 1 : 0) + (+5 ? 2 : 0), and for v5 2 / 3 a zone with bit 16 (cell bit 18, 0x40000) -> 0
+// (the edge's first, then the neighbour's); then 688F30(k, ze) && 688F30(k, za) && 688FE0(k, ze, za): 688F30 the zone's type
+// in k's set (1 {0, 1, 7}, 2 {1, 7}, 3 {0, 9}, 4 {0, 1, 7, 9}, 5 {0, 9, 10}, 6 {0, 1, 7, 9, 10}; k 0 or others: any);
+// 688FE0 the same type with the layers agreeing -> 1, else k 0 -> 0, k >= 1: the same layer and the neighbour's (b's) type in
+// k's set. A zone's dword is its cells' (ra3ZoneKeyOf). STAND-IN: v5 taken as 0 (ours have no unit size class: the class
+// record's +4 / +5 / +8 not kept; the bit 0x40000 is never set in our cells, R31-1, so the test would not fire either)
+static Bool ra3Link689130( Int k, const Pathfinder::RA3Cell *e, const Pathfinder::RA3Cell *a )
+{
+	if (k == -2)
+		return TRUE;	// (AIR)
+	if (k < 0 || e == nullptr || a == nullptr)
+		return FALSE;
+	static const UnsignedInt SETS[7] = { 0xFFFFu, 0x83, 0x82, 0x201, 0x283, 0x601, 0x683 };
+	const UnsignedInt set = SETS[k > 6 ? 0 : k];
+	const UnsignedInt ke = ra3ZoneKeyOf( *e ), ka = ra3ZoneKeyOf( *a );
+	const UnsignedInt te = ke & 15, ta = ka & 15;
+	if (k >= 1 && k <= 6 && (((set >> te) & 1) == 0 || ((set >> ta) & 1) == 0))
+		return FALSE;	// (688F30 on each)
+	const UnsignedInt le = (ke >> 4) & 63, la = (ka >> 4) & 63, ce = (ke >> 10) & 63, ca = (ka >> 10) & 63;
+	if (te == ta && (le == la || ce == la || ca == le || (ce == 17 && ca == 17)))
+		return TRUE;	// (688FE0: one type, the layers agreeing)
+	if (k < 1 || k > 6)
+		return FALSE;
+	return le == la && ((set >> ta) & 1) != 0;
+}
+
 static Int ra3ZFind( std::vector<Int> &par, Int a )
 {
 	while (par[(size_t)a] != a)
@@ -13216,6 +13244,34 @@ Bool Pathfinder::ra3Ring2CursorOn() { return ra3Rules4Game() && !ra3PinchEnv( GG
 static Bool ra3EdgeOpenOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_OPEN_OLD") ); }
 static Bool ra3EdgeStopOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_STOP_OLD") ); }
 static Bool ra3EdgeStartListOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_STARTLIST_OLD") ); }
+// (B4 item 1, the coordinator 11-17; IDA round 33 R33-07, r33_static_zone_p2.md 3.4 / 4 / 10-1, E2: 68A370 / 68DE70 compare
+// the node's f (+0xA) as it is now; 6AA8E0 pushes a start not in a list with the f it has (0: 6969D0 cleared it) and writes
+// f = h after it, on a node in a list too, the heap not fixed; E3 (section 11): the F2 start pushed with f 0 and popped with
+// 438; T6 f9306's root (60,114) pushed by 6A61A0 with f 534, made 424 in place, (60,105) f 498 popped first) the 20-unit
+// searches' heaps (ra3Grid20Search's, the route search R29's) compare the node's f as it is now; a start in a list gets f = h
+// in place, not pushed again; a new start is pushed with f 0, then f = h. Rules 4 only; GGC_RA3_HEAP_LIVE_F_OLD=1: the entries
+// keep the f they were pushed with, a start in a list pushed again with its f, a new one with f = h, as before. The NORMAL
+// expansion (6AA960) never changes an f in a list (a node in a list is passed over), so only the start's can change. Types 6
+// (6A64E0: no +21 test, the start pushed again) and 7 (6A6CC0) do not take 6AA8E0: ours of type 7 (ra3MoveAwaySearch) has
+// its own heap, not touched; none of ours is known as type 6 (DEFERRED). ra3Detour76F (type 10, 6AA8E0 too) pushes its start
+// alone and changes no f in the heap: as before
+static Bool ra3HeapLiveFOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_HEAP_LIVE_F_OLD") ); }
+// (B4 item 3, the coordinator 11-17; IDA round 33 R33-06, r33_static_zone_p2.md 3.1, E2 693C51-693CB9: 691730's d is the x87
+// result (sqrt not rounded to float), tmp = float(d) or float(d - 10) when d > 10.0f, t4 = trunc((d - 10) * 100.0) in x87,
+// the -5 when tmp <= 3.0f) 693C20's corridor term from d unrounded: ra3RouteDist's double, tmp a float against 3.0f. Rules 4
+// only; GGC_RA3_CORRIDOR_PREC_OLD=1: d rounded to float first, the test in double, as before
+static Bool ra3CorridorPrecOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_CORRIDOR_PREC_OLD") ); }
+// (B4 item 4, the coordinator 11-17; IDA round 33, r33_static_zone.md 1.1 / _p2.md 6-11, E2 6ABC89-6ABCDA, 6DD470) 6AB980's edge
+// loop: when Slot_code0 (S+0x10's object: its player +0x2C == 0) and the edge cell is outside the map's playable rectangle
+// (map +0x1C..+0x28), the edge cell is closed (when +21 == 0 and +0x1C == 0), not counted, and the next cell taken. Rules 4
+// only; GGC_RA3_EDGE_PLAYABLE_OLD=1: none, as before. STAND-INs: Slot_code0 taken as the unit's player being human
+// (PLAYER_HUMAN, r33_static_zone.md: "人类玩家的单位"); the rectangle as TerrainLogic::getExtent (the active boundary, from 0), a
+// cell outside when it does not overlap it
+static Bool ra3EdgePlayableOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_PLAYABLE_OLD") ); }
+// (B4 item 2) the route search's neighbour test by 689130 (ra3Link689130) in place of our gate (ra3G20Gate on the neighbour,
+// which also passed the cells of the object ignored: 689130 does not know it). Rules 4 only; GGC_RA3_ZONE_LINK_OLD=1: the
+// gate, as before
+static Bool ra3ZoneLinkOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_LINK_OLD") ); }
 static Bool ra3RouteResumeOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_RESUME_OLD") ); }
 static Bool ra3G20BestRouteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_ROUTE_OLD") ); }
 static Bool ra3G20SeedOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
@@ -13804,6 +13860,7 @@ struct Pathfinder::RA3RouteBridgeCtx
 	Bool zoneOn, layersOn, log;
 	std::function<Int( Int, Int )> region;
 	ObjectID who;
+	Bool liveF = FALSE;	// (B4 item 1: ra3HeapLiveFOn, the route search R29's)
 };
 
 Bool Pathfinder::ra3RouteSuccess( RA3RouteBridgeCtx &b, Int key, Int &count )
@@ -13882,7 +13939,12 @@ void Pathfinder::ra3RoutePlace( RA3RouteBridgeCtx &b, Int fx, Int fy, Int nx, In
 		const Int dx = abs( ax - bx ), dy = abs( ay - by );
 		return 10 * (dx > dy ? dx : dy) + 4 * (dx > dy ? dy : dx);
 	};
-	auto heapLess = []( const RA3RouteHeap &p, const RA3RouteHeap &q ) { return p.f > q.f; };
+	auto heapLess = [&b]( const RA3RouteHeap &p, const RA3RouteHeap &q )
+	{
+		if (b.liveF)	// (B4 item 1) the node's f as it is now
+			return b.nodes->find( p.idx )->second.f > b.nodes->find( q.idx )->second.f;
+		return p.f > q.f;
+	};
 	const Int D = abs( fx - nx ) + abs( fy - ny ), n = D / 16 + 1;
 	Int par = parent;
 	for (Int i = 0; i <= n; ++i)
@@ -14493,7 +14555,13 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	std::map<Int, HNode> nodes;
 	std::vector<HHeap> heap;
 	std::set<Int> closed;
-	auto heapLess = []( const HHeap &p, const HHeap &q ) { return p.f > q.f; };
+	const Bool liveF = ra3HeapLiveFOn();	// (B4 item 1)
+	auto heapLess = [&nodes, liveF]( const HHeap &p, const HHeap &q )
+	{
+		if (liveF)	// (B4 item 1) the node's f as it is now
+			return nodes.find( p.idx )->second.f > nodes.find( q.idx )->second.f;
+		return p.f > q.f;
+	};
 	Int bestIdx = -1;
 	Real bestD2 = 1.0e6f;	// (S+216: 0x49742400)
 	if (v8 && R.hasRecord)
@@ -14518,16 +14586,37 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	const Bool edgeOpen = ra3EdgeOpenOn();	// (the edge-loop package: see the edge loop)
 	const Bool edgeStop = ra3EdgeStopOn();
 	const Bool edgeStartList = ra3EdgeStartListOn();
+	const Bool zoneLink = ra3ZoneLinkOn();	// (B4 item 2)
+	// (B4 item 4) a human player's unit: the playable rectangle in cells (a cell outside: no overlap)
+	Bool edgePlayable = FALSE;
+	Int pX0 = 0, pY0 = 0, pX1 = -1, pY1 = -1;
+	if (ra3EdgePlayableOn() && TheTerrainLogic != nullptr)
+	{
+		const Object *po = TheGameLogic->findObjectByID( who );
+		const Player *pp = po != nullptr ? po->getControllingPlayer() : nullptr;
+		if (pp != nullptr && pp->getPlayerType() == PLAYER_HUMAN)
+		{
+			Region3D ext;
+			TheTerrainLogic->getExtent( &ext );
+			edgePlayable = TRUE;
+			pX0 = (Int)floorf( ext.lo.x * 0.05f );
+			pY0 = (Int)floorf( ext.lo.y * 0.05f );
+			pX1 = (Int)ceilf( ext.hi.x * 0.05f ) - 1;
+			pY1 = (Int)ceilf( ext.hi.y * 0.05f ) - 1;
+		}
+	}
 	const Int sIdx = (sL - 1) * WH + idxOf( sX, sY );
 	const Int gbx = gX / 16, gby = gY / 16;
 	if (!inList( sIdx ))
 	{
-		// 6AA8E0: the start pushed (g 0, no parent), f = h
-		HNode s = { 0, dist( sX, sY, gX, gY ), -1, 2 };
+		// 6AA8E0: the start pushed (g 0, no parent), f = h ((B4 item 1) pushed with f 0, f = h after)
+		HNode s = { 0, liveF ? 0 : dist( sX, sY, gX, gY ), -1, 2 };
 		nodes[sIdx] = s;
 		HHeap e = { s.f, sIdx };
 		heap.push_back( e );
 		std::push_heap( heap.begin(), heap.end(), heapLess );
+		if (liveF)
+			nodes[sIdx].f = dist( sX, sY, gX, gY );
 	}
 	else if (nodes.count( sIdx ) != 0)
 		nodes[sIdx].f = dist( sX, sY, gX, gY );	// (6AA8E0's f = h on a node in a list; its heap place not changed)
@@ -14549,6 +14638,7 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	bctx.layersOn = layersOn;
 	bctx.region = regionAt;
 	bctx.who = who;
+	bctx.liveF = liveF;
 	bctx.s200 = gL >= 2 ? (zoneOn ? gL - 2 : -gL) : (zoneOn ? ra3Zone0( cls, gX, gY ) : regionAt( gX, gY ));
 	{
 		const char *hl = getenv( "GGC_RA3_G20_HPOPLOG" );	// (diagnosis only: prints)
@@ -14632,6 +14722,14 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 				// cell: skipped, not closed, not counted. =1: only a closed one skipped, as before
 				if ((closed.count( eIdx ) != 0 || (edgeOpen && nodes.count( eIdx ) != 0)) && !isStart)
 					continue;
+				// (B4 item 4, GGC_RA3_EDGE_PLAYABLE_OLD; E2 6ABC89-6ABCDA) a human player's unit: an edge cell outside the playable
+				// rectangle is closed (not in a list), not counted, the next cell (STAND-INs: see ra3EdgePlayableOn)
+				if (edgePlayable && (x < pX0 || x > pX1 || y < pY0 || y > pY1))
+				{
+					if (!inList( eIdx ))
+						closed.insert( eIdx );
+					continue;
+				}
 				Int r;
 				const Int ax = x + ddx, ay = y + ddy;
 				const Int aIdx = ra3In( ax, ay ) ? idxOf( ax, ay ) : -1;
@@ -14656,7 +14754,8 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 						closed.insert( aIdx );	// (68AA70)
 						r = 6;
 					}
-					else if (zoneOn ? !open( ax, ay ) : region == 0)
+					else if (zoneOn ? (zoneLink ? !ra3Link689130( cls, ra3Cell( x, y ), ra3Cell( ax, ay ) ) : !open( ax, ay ))
+						: region == 0)	// ((B4 item 2) 689130, GGC_RA3_ZONE_LINK_OLD)
 					{
 						closed.insert( aIdx );	// (689130 no: 68AA70)
 						r = 1;
@@ -14853,8 +14952,8 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 
 // 691730: the distance (in cells) from (X, Y) to the route near the progress prog (the segments from (n - (prog >> 6) - 2)
 // to (n - (prog >> 6) + 1), within [0, n - 2]), and prog the nearest one's: (n - k) x 64 + its fraction x 64; n < 2: 0, prog kept
-static Real ra3RouteDist( const std::vector<Pathfinder::RA3RoutePt> &r, Int X, Int Y, UnsignedShort &prog,
-	Int *nearX = nullptr, Int *nearY = nullptr )
+static double ra3RouteDist( const std::vector<Pathfinder::RA3RoutePt> &r, Int X, Int Y, UnsignedShort &prog,
+	Int *nearX = nullptr, Int *nearY = nullptr )	// ((B4 item 3) double: 691730's x87 sqrt; callers that kept a Real round it)
 {
 	const Int n = (Int)r.size();
 	if (n < 2)
@@ -14894,7 +14993,7 @@ static Real ra3RouteDist( const std::vector<Pathfinder::RA3RoutePt> &r, Int X, I
 			}
 		}
 	}
-	return (Real)sqrt( (double)best );
+	return sqrt( (double)best );
 }
 
 // 68C0C0: the start's progress: (n - the index of the route point nearest it) x 64 (n < 2: 0)
@@ -15121,20 +15220,24 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 					(unsigned)obj->getID(), to->x, to->y, toG.x, toG.y, m_ra3ExtendCount );
 		}
 	}
+	const Bool corPrec = ra3CorridorPrecOn();	// (B4 item 3)
 	auto hCor = [&]( Int X, Int Y, Bool hasParent, UnsignedShort parentProg, UnsignedShort &prog ) -> Int
 	{
 		prog = parentProg;
 		Int add = 0;
 		if (route.size() >= 2)
 		{
-			const double d = (double)ra3RouteDist( route, X, Y, prog );
+			// ((B4 item 3) corPrec: d unrounded, tmp a float against 3.0f; else d rounded to float, the test in double, as before)
+			const double d = corPrec ? ra3RouteDist( route, X, Y, prog ) : (double)(Real)ra3RouteDist( route, X, Y, prog );
 			double t = d;
+			Real tmp = (Real)d;
 			if (d > 10.0)
 			{
 				t = d - 10.0;
+				tmp = (Real)(d - 10.0);
 				add = (Int)(long long)((d - 10.0) * 100.0);
 			}
-			if (t <= 3.0 && hasParent && parentProg < prog)
+			if ((corPrec ? tmp <= 3.0f : t <= 3.0) && hasParent && parentProg < prog)
 				add -= 5;
 		}
 		return add + hOf( X, Y );
@@ -15153,7 +15256,13 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				fprintf( stderr, " (%d %d)", route[q].x, route[q].y );
 		fprintf( stderr, "\n" );
 	}
-	auto heapLess = []( const RA3G20Heap &p, const RA3G20Heap &q ) { return p.f > q.f; };	// only f (A 2.2)
+	const Bool liveF = ra3HeapLiveFOn();	// (B4 item 1)
+	auto heapLess = [this, liveF]( const RA3G20Heap &p, const RA3G20Heap &q )	// only f (A 2.2)
+	{
+		if (liveF)	// (B4 item 1) the node's f as it is now
+			return m_ra3G20Nodes[(size_t)p.idx].f > m_ra3G20Nodes[(size_t)q.idx].f;
+		return p.f > q.f;
+	};
 	const Int gIdx = keyOf( gX, gY, gL );
 	Int sIdx = keyOf( sX, sY, sL );
 	const Int cap = (Int)(500 * 1.0f);	// AI+396 = 1.0 (r27 A 1 (6), E1: 7B71A0 writes 1.0 as the AI is made, its only writer)
@@ -15271,7 +15380,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 			return TRUE;
 		}
 		Int nX = 0, nY = 0;
-		dd = ra3RouteDist( route, X, Y, p, &nX, &nY );
+		dd = (Real)ra3RouteDist( route, X, Y, p, &nX, &nY );
 		if (dd > 3.0f)
 		{
 			why = 3;
@@ -15405,15 +15514,18 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		sIdx = start;
 		if (m_ra3G20Nodes[(size_t)sIdx].state != 0)
 		{
-			// (6AA8E0 on a node in a list: f = h; the heap's entry again with it)
+			// (6AA8E0 on a node in a list: f = h; the heap's entry again with it; (B4 item 1) only f = h, in place)
 			RA3G20Node &s = m_ra3G20Nodes[(size_t)sIdx];
 			const Int sx = kX( sIdx ), sy = kY( sIdx );
 			const Int pp = s.parent;
 			const Int h = hCor( sx, sy, pp >= 0, pp >= 0 ? m_ra3G20Nodes[(size_t)pp].prog : s.prog, s.prog );
 			s.f = (UnsignedShort)h;
-			RA3G20Heap e = { s.f, sIdx };
-			m_ra3G20Heap.push_back( e );
-			std::push_heap( m_ra3G20Heap.begin(), m_ra3G20Heap.end(), heapLess );
+			if (!liveF)
+			{
+				RA3G20Heap e = { s.f, sIdx };
+				m_ra3G20Heap.push_back( e );
+				std::push_heap( m_ra3G20Heap.begin(), m_ra3G20Heap.end(), heapLess );
+			}
 		}
 	}
 	if (!seeded || m_ra3G20Nodes[(size_t)sIdx].state == 0)
@@ -15429,9 +15541,13 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		s.state = 2;
 		s.mark = 0;
 		m_ra3G20Touched.push_back( sIdx );
+		if (liveF)
+			s.f = 0;	// (B4 item 1: pushed with f 0, f = h after)
 		RA3G20Heap e = { s.f, sIdx };
 		m_ra3G20Heap.push_back( e );
 		std::push_heap( m_ra3G20Heap.begin(), m_ra3G20Heap.end(), heapLess );
+		if (liveF)
+			s.f = (UnsignedShort)(h > 0xFFFF ? 0xFFFF : h);
 	}
 	if (!e4Best)
 		standOf[sIdx] = standTest( sIdx );

@@ -1,0 +1,67 @@
+# t20_f2a (A-F2 DRAFT, 2026-11-16; claude_docs/r32_trace_F2.md section 2, _p2.md section 3): run 1 of T20-2b, BEFORE the
+# trace: the same wall and yard as t20_f2, the Hammer 983 at (1061, 2021) (f11104 move-facing (1051.46, 2027.85) 0.0412 rad;
+# the point by the snap rule, not read) ordered at f11133 to (1699.16, 2000.42) (the replay's click; 235 from run 2's).
+# Original: stops at (1181, 2701) (cell (59,135); the user's reading, the same in a replay without IDA); no trace, so its
+# frame and its searches are not known (to fill from the replay re-trace, _p2.md section 4). Only the end is expected.
+# Map: -ra3skirmish map_mp_2_feasel1
+# (B4, the coordinator 11-17; r33_static_zone_p2.md 6-13 / 11-4, r32_F2_tools/data/f2_cmds.txt) the original's base at the
+# command: the plant 977, the refinery 978, the war factory 980 and the barracks 981 added; the start yard 976 was packed at
+# f2017 into the MCV 982, which unpacked at f2915 as 984 (the yard here), so the skirmish's start yard is removed; the
+# command at original frame - offset - 1 = 14 (tools/ra3/README.md). Expectations as the draft's.
+timebase: 15
+messages: on
+players: 1
+faction: Soviet
+0: remove SovietConstructionYard   # (B4) the skirmish's start yard (the original's 976: packed at f2017 into the MCV 982)
+0: spawn pp me SovietPowerPlant at 1566.87 1233.27 facing 315   # (B4) 977, f66
+0: spawn rf me SovietRefinery at 1110.79 1604.50 facing 225   # (B4) 978, f282
+0: spawn wf me SovietWarFactory at 1333.71 1560.65 facing 225   # (B4) 980, f725
+0: spawn br me SovietBarracks at 1333.52 1127.21 facing 315   # (B4) 981, f1329
+0: spawn yard me SovietConstructionYard at 1301.70 2071.20 facing 315   # T20-2b: 984
+0: spawn w1 me SovietPowerPlant at 1503.23 1678.75 facing 315   # grid (109, 75)
+0: spawn w2 me SovietPowerPlant at 1503.23 1763.60 facing 315   # grid (107, 77)
+0: spawn w3 me SovietPowerPlant at 1503.23 1848.46 facing 315   # grid (105, 79)
+0: spawn w4 me SovietPowerPlant at 1503.23 1933.31 facing 315   # grid (103, 81)
+0: spawn w5 me SovietPowerPlant at 1503.23 2018.16 facing 315   # grid (101, 83)
+0: spawn w6 me SovietPowerPlant at 1503.23 2103.02 facing 315   # grid (99, 85)
+0: spawn w7 me SovietPowerPlant at 1503.23 2187.87 facing 315   # grid (97, 87)
+0: spawn w8 me SovietPowerPlant at 1503.23 2272.72 facing 315   # grid (95, 89)
+0: spawn w9 me SovietPowerPlant at 1503.23 2357.57 facing 315   # grid (93, 91)
+0: spawn w10 me SovietPowerPlant at 1503.23 2442.43 facing 315   # grid (91, 93)
+0: spawn w11 me SovietPowerPlant at 1503.23 2527.28 facing 315   # grid (89, 95)
+0: spawn w12 me SovietPowerPlant at 1503.23 2612.13 facing 315   # grid (87, 97)
+0: spawn w13 me SovietPowerPlant at 1503.23 2696.98 facing 315   # grid (85, 99)
+0: spawn w14 me SovietPowerPlant at 1503.23 2781.84 facing 315   # grid (83, 101)
+0: spawn w15 me SovietPowerPlant at 1524.44 1445.41 facing 315   # grid (115, 70)
+0: spawn w16 me SovietPowerPlant at 1524.44 1530.26 facing 315   # grid (113, 72)
+0: spawn w17 me SovietPowerPlant at 1524.44 1615.11 facing 315   # grid (111, 74)
+0: spawn w18 me SovietPowerPlant at 1545.66 1721.18 facing 315   # grid (109, 77)
+0: spawn w19 me SovietPowerPlant at 1545.66 1806.03 facing 315   # grid (107, 79)
+0: spawn w20 me SovietPowerPlant at 1545.66 1890.88 facing 315   # grid (105, 81)
+0: spawn w21 me SovietPowerPlant at 1545.66 1975.74 facing 315   # grid (103, 83)
+0: spawn w22 me SovietPowerPlant at 1545.66 2060.59 facing 315   # grid (101, 85)
+0: spawn w23 me SovietPowerPlant at 1545.66 2145.44 facing 315   # grid (99, 87)
+0: spawn w24 me SovietPowerPlant at 1545.66 2230.29 facing 315   # grid (97, 89)
+0: spawn w25 me SovietPowerPlant at 1545.66 2315.15 facing 315   # grid (95, 91)
+0: spawn w26 me SovietPowerPlant at 1545.66 2400.00 facing 315   # grid (93, 93)
+0: spawn w27 me SovietPowerPlant at 1545.66 2484.85 facing 315   # grid (91, 95)
+0: spawn w28 me SovietPowerPlant at 1545.66 2569.71 facing 315   # grid (89, 97)
+0: spawn w29 me SovietPowerPlant at 1545.66 2654.56 facing 315   # grid (87, 99)
+0: spawn w30 me SovietPowerPlant at 1545.66 2739.41 facing 315   # grid (85, 101)
+0: spawn w31 me SovietPowerPlant at 1545.66 2824.26 facing 315   # grid (83, 103)
+0: spawn w32 me SovietPowerPlant at 1566.87 1487.83 facing 315   # grid (115, 72)
+0: spawn w33 me SovietPowerPlant at 1566.87 1572.69 facing 315   # grid (113, 74)
+0: spawn w34 me SovietPowerPlant at 1566.87 1657.54 facing 315   # grid (111, 76)
+0: spawn w35 me SovietPowerPlant at 1588.08 1424.19 facing 315   # grid (117, 71)
+0: spawn w36 me SovietPowerPlant at 1609.30 1615.11 facing 315   # grid (113, 76)
+0: spawn w37 me SovietPowerPlant at 1672.94 1593.90 facing 315   # grid (115, 77)
+0: spawn w38 me SovietPowerPlant at 1715.36 1551.47 facing 315   # grid (117, 77)
+0: spawn H me SovietAntiVehicleVehicleTech1 at 1061 2021 facing 2   # 983; f11104 move-facing 0.0412 rad
+0: everyone stance HOLD_FIRE
+14: H move at 1699.16 2000.42            # f11133 (the replay; run 1): at s = 14 as t20_f2 (B4; the draft had 15)
+every 1: report H
+250: expect H still
+250: expect H distance at 1181 2701 < 10
+400: expect H still
+400: expect H distance at 1181 2701 < 10
+420: quit

@@ -13,16 +13,24 @@
 #  b4  g2 from A's top -> below A's south-west cliff (1577.55, 1076.54): heads for the ramp (north-east) at once; the
 #      original was re-ordered at +43 back to (1906.09, 1675.77): arrives +21 at (1901, 1681).
 # Map: -ra3skirmish map_mp_6_feasel1 (or map_mp_12_feasel1: the same ground); headless: -headless -noFPSLimit.
+# (B4, the coordinator 11-17) the original's base added (test19_2_tools/data/cmds.txt: the power plant f364, the refinery
+# f718, the war factory f1070, the barracks f1661; its start yard 1919 never packed, the skirmish's start yard here); the
+# original's moves at original frame - 3009 - 1 (tools/ra3/README.md: a scenario's frame s = the original's s + 1), the
+# setup lines (stop, measure) and the expectations as they were.
 timebase: 15
 players: 1
 faction: Allies
 messages: on
+0: spawn pp me AlliedPowerPlant at 3357.91 608.96 facing 315   # (B4) f364
+0: spawn rf me AlliedRefinery at 3676.11 757.45 facing 315   # (B4) f718
+0: spawn wf me AlliedWarFactory at 3453.37 874.12 facing 135   # (B4) f1070
+0: spawn br me AlliedBarracks at 3050.32 746.84 facing 45   # (B4) f1661
 0: spawn g1 me AlliedAntiVehicleVehicleTech1 at 2461 961 facing 183
 0: everyone stance HOLD_FIRE
 5: g1 stop
 10: measure g1
 # --- b1 (original f3019)
-10: g1 move at 2038.77 1542.71
+9: g1 move at 2038.77 1542.71   # (B4) f3019 - 3009 - 1 (was 10)
 11: expect g1 still
 13: expect g1 moving
 40: expect g1 distance at 2433 1108 < 15
@@ -42,7 +50,7 @@ messages: on
 339: expect g1 distance at 2741 1701 < 5
 339: measure g1 report
 # --- b2 (original f3349)
-340: g1 move at 1809.48 1724.6
+339: g1 move at 1809.48 1724.6   # (B4) f3349 - 3009 - 1 (was 340)
 415: expect g1 distance at 2939 1944 < 15
 490: expect g1 distance at 2941 2268 < 15
 565: expect g1 distance at 2718 2513 < 15
@@ -56,7 +64,7 @@ messages: on
 800: expect g1 distance at 1801 1721 < 5
 939: measure g1 report
 # --- L1 (original f3949)
-940: g1 move at 5289.89 3177.78
+939: g1 move at 5289.89 3177.78   # (B4) f3949 - 3009 - 1 (was 940)
 946: expect g1 still
 950: expect g1 moving
 1090: expect g1 distance at 2358 2210 < 15
@@ -70,7 +78,7 @@ messages: on
 1705: expect g1 distance at 5281 3181 < 5
 1894: measure g1 report
 # --- L2 (original f4904)
-1895: g1 move at 1249.66 3193.4
+1894: g1 move at 1249.66 3193.4   # (B4) f4904 - 3009 - 1 (was 1895)
 1901: expect g1 still
 1905: expect g1 moving
 2045: expect g1 distance at 4651 2750 < 15
@@ -87,7 +95,7 @@ messages: on
 3400: spawn g2 me AlliedAntiVehicleVehicleTech1 at 2221 761 facing 96
 3405: g2 stop
 3450: measure g2
-3501: g2 move at 1842.66 1591.95
+3500: g2 move at 1842.66 1591.95   # (B4) f6510 - 3009 - 1 (was 3501)
 3503: expect g2 moving
 3601: expect g2 distance at 1780 1041 < 15
 3701: expect g2 distance at 1357 1351 < 15
@@ -105,7 +113,7 @@ messages: on
 4500: spawn p me AlliedAntiInfantryInfantry at 2270 770 facing 180
 4505: p stop
 4600: measure p
-4645: p move at 1776.3 1459.3
+4644: p move at 1776.3 1459.3   # (B4) f7654 - 3009 - 1 (was 4645)
 4647: expect p moving
 4795: expect p distance at 1835 1023 < 15
 4945: expect p distance at 1410 1280 < 15
@@ -122,11 +130,11 @@ messages: on
 5733: expect p distance at 1770 1450 < 5
 5733: expect g2 distance at 1841 1601 < 5
 # --- b4 (original f9190, re-ordered at f9233)
-6181: g2 move at 1577.55 1076.54
+6180: g2 move at 1577.55 1076.54   # (B4) f9190 - 3009 - 1 (was 6181)
 6201: expect g2 distance at 1874 1643 < 15
 6211: expect g2 distance at 1907 1684 < 15
 6223: expect g2 distance at 1946 1735 < 15
-6224: g2 move at 1906.09 1675.77
+6223: g2 move at 1906.09 1675.77   # (B4) f9233 - 3009 - 1 (was 6224)
 6230: expect g2 still
 6234: expect g2 moving
 6242: expect g2 moving
