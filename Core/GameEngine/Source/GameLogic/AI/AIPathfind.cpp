@@ -5763,6 +5763,12 @@ Bool Pathfinder::ra3MoveAwayAllowed()
 // processPathfindQueue from AI::update as before; each the whole routine (the queue, the extends put aside, ring 1, ring 2),
 // its counts cleared, its budget RA3_PATH_CELLS_PER_FRAME (2000 of Red Alert 3's cells). STAND-IN: where the second
 // batch runs exactly (6B4F90's slot in the logic's order: round 32 question 4); ours after all the objects' updates.
+// Where ours are queued (the B3 package, E6's prints e6q1, 11-16; this corrects A's note that ours were queued in the
+// objects' updates, the first batch serving only the frame before's leftovers): a player's command (the interface's message,
+// or a scenario's with "messages: on") in the commands (processCommandList), so served by that frame's first batch, as the
+// original's (787500 -> 786940 -> 6B3150, in the frame it runs); the move states' extends and re-requests in the objects'
+// updates, served by that frame's second batch, as the original's; a scenario's direct command at the frame's end
+// (RA3Game::update), so by the next frame's first batch (tools/ra3/README.md: a scenario's frame s = the original's s + 1).
 // Generals' zones made in a batch with GGC_RA3_ZONE_SAMEFRAME_ON unset: no requests in the rest of that frame (both
 // batches), as before. GGC_RA3_PF_TWICE_OLD=1: once a frame (after the objects), as before. GGC_RA3_PF_BUDGET_OLD=1: the
 // second batch goes on with the first's count (one budget a frame)
@@ -13203,6 +13209,13 @@ Bool Pathfinder::ra3FourDefaultOld( const char *v ) { return v != nullptr ? v[0]
 static Bool ra3DefaultOldEnv( const char *v ) { return Pathfinder::ra3FourDefaultOld( v ); }
 Bool Pathfinder::ra3SeedCursorOn() { return ra3Rules4Game() && !ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
 Bool Pathfinder::ra3Ring2CursorOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_RING2_CURSOR_OLD") ); }
+// (the edge-loop package, B3 widened, the coordinator 11-16; IDA round 33 R33-01 / R33-05, E2) 6AB980's edge loop, three rules
+// each with its own switch (below, in ra3G20RouteR29), rules 4 only, =1: as before: a node in a list is no edge cell
+// (GGC_RA3_EDGE_OPEN_OLD); the expanded node's own cell ends that whole edge (GGC_RA3_EDGE_STOP_OLD); the start's expansion
+// leaves an edge cell in a list open (GGC_RA3_EDGE_STARTLIST_OLD)
+static Bool ra3EdgeOpenOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_OPEN_OLD") ); }
+static Bool ra3EdgeStopOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_STOP_OLD") ); }
+static Bool ra3EdgeStartListOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EDGE_STARTLIST_OLD") ); }
 static Bool ra3RouteResumeOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_RESUME_OLD") ); }
 static Bool ra3G20BestRouteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_ROUTE_OLD") ); }
 static Bool ra3G20SeedOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
@@ -14502,6 +14515,9 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	R.heap.clear();
 	R.closed.clear();
 	auto inList = [&]( Int k ) -> Bool { return nodes.count( k ) != 0 || closed.count( k ) != 0; };	// (+21 != 0)
+	const Bool edgeOpen = ra3EdgeOpenOn();	// (the edge-loop package: see the edge loop)
+	const Bool edgeStop = ra3EdgeStopOn();
+	const Bool edgeStartList = ra3EdgeStartListOn();
 	const Int sIdx = (sL - 1) * WH + idxOf( sX, sY );
 	const Int gbx = gX / 16, gby = gY / 16;
 	if (!inList( sIdx ))
@@ -14600,10 +14616,22 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 				if (!ra3In( x, y ))
 					continue;
 				const Int eIdx = idxOf( x, y );
+				// (the edge-loop package, GGC_RA3_EDGE_STOP_OLD; R33-01, E2: 6ABC53 / 6ABC59 the edge cell is the node's own, 6ABC69
+				// not the start -> 6ABD5B / 6ABD65, the side + 1; E3: r33sim's F2 4th pop counts 155 with it, the original's 155, ours 161
+				// without) the expanded node's own cell ends this whole edge (the start's goes on). =1: only that cell skipped, as before
 				if (eIdx == cur && !isStart)
+				{
+					if (edgeStop)
+						break;
 					continue;
-				if (closed.count( eIdx ) != 0 && !isStart)
-					continue;	// (STAND-IN, E4's: only a closed one; see above)
+				}
+				// (the edge-loop package, GGC_RA3_EDGE_OPEN_OLD; R33-05, E2: 6A6180 sets +21 = 2 on the node it pushes (6A618F; the
+				// start 6AA919, the seeds 6A61A0, the resume 6A6C30 too), 6ABC6F-6ABC83 skip an edge cell whose +21 != 0, the start's
+				// expansion excepted; E3: the original's route searches of F2 983, T6 998 / 1035 and test19-1 983 all pop (63,87) at
+				// their 7th-9th pop, a node pushed earlier and an edge cell of a later expansion) a node in a list (open too) is no edge
+				// cell: skipped, not closed, not counted. =1: only a closed one skipped, as before
+				if ((closed.count( eIdx ) != 0 || (edgeOpen && nodes.count( eIdx ) != 0)) && !isStart)
+					continue;
 				Int r;
 				const Int ax = x + ddx, ay = y + ddy;
 				const Int aIdx = ra3In( ax, ay ) ? idxOf( ax, ay ) : -1;
@@ -14646,8 +14674,11 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 						r = (ax / 16 == gbx && ay / 16 == gby) ? 8 : 0;
 					}
 				}
-				if (r != 7 && r != 8)
-					closed.insert( eIdx );	// (the edge cell's +21; STAND-IN, E4's: an open one too)
+				// (the edge-loop package, GGC_RA3_EDGE_STARTLIST_OLD; R33-05, E2 6ABD13-6ABD1D: the edge cell is closed only when its
+				// +21 == 0 and +0x1C == 0) only the start's expansion gets here with an edge cell in a list (the others skipped it above,
+				// with GGC_RA3_EDGE_OPEN_OLD unset): it stays as it is. =1: closed, as before
+				if (r != 7 && r != 8 && !(edgeStartList && inList( eIdx )))
+					closed.insert( eIdx );	// (the edge cell's +21 = 1)
 			}
 		}
 	}
