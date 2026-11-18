@@ -3405,7 +3405,36 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 	// Path::computePointOnPath, then Pathfinder::updateLayer, which this case does not reach): the bridge layer of the
 	// mover's node, of the one before it or of the next one (its nodes keep the pathfinder's layers: RA3Mover::setPath);
 	// updateLayer keeps the ground until the unit is on that bridge at its deck's height. With Red Alert 3's bridges
-	if (RA3BridgeBuilderBehavior::buildsBridges())
+	// (P-D PF-07 (1); r31_trace_T2RR.md section 4, E3: the 16 crossings of T2 / T2R / T2RR) under rules 4 7DCFD0's path case
+	// for a unit able to go on the ground (6EFC10): the point this frame's speed (0.1 at least) ahead on its path (691A70: the
+	// mover's own sample of this frame, the same call RA3Mover's step makes) classified (85F8C0) inside a segment, else the
+	// node's layer (6D3A60), then 69F000 / 6DD870 / 695E80 (Pathfinder::ra3UnitLayerStep). GGC_RA3_UNIT_LAYER_OLD=1: below
+	if (RA3BridgeBuilderBehavior::buildsBridges() && Pathfinder::ra3Rules4Game() && !Pathfinder::ra3UnitLayerOld())
+	{
+		if (RA3Push::canMoveOnGround(obj))
+		{
+			RA3MoverPath &mp = m_ra3Mover->getPath();
+			Int nodeLayer = 1;
+			Coord3D at;
+			Bool inSegment = FALSE;
+			if (mp.head() >= 0)
+			{
+				RA3MoverGameEnv env;
+				const RA3PathSample s = mp.sampleAhead(speed, env);
+				if (s.node >= 0 && mp.node(s.node).next >= 0)
+				{
+					inSegment = TRUE;
+					at.x = s.pos.x;
+					at.y = s.pos.y;
+					at.z = s.pos.z;
+				}
+				else if (s.node >= 0)
+					nodeLayer = mp.node(s.node).layer;
+			}
+			TheAI->pathfinder()->ra3UnitLayerStep(obj, inSegment ? &at : nullptr, nodeLayer);
+		}
+	}
+	else if (RA3BridgeBuilderBehavior::buildsBridges())
 	{
 		const RA3MoverPath &mp = m_ra3Mover->getPath();
 		const int at = mp.cursor() >= 0 ? mp.cursor() : mp.head();
@@ -3544,6 +3573,11 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 			{
 				case POSITION_EXPLICIT:
 					{
+						// (P-D PF-07 (1); 7DD2B0, E1: STAND-IN, no case seen) under rules 4 the direct move takes 85F8C0's layer of
+						// its own place each frame, no gate; GGC_RA3_UNIT_LAYER_OLD=1: not (as before)
+						if (RA3BridgeBuilderBehavior::buildsBridges() && Pathfinder::ra3Rules4Game() && !Pathfinder::ra3UnitLayerOld() &&
+							m_curLocomotor != nullptr && RA3Mover::handles(getObject(), m_curLocomotor))
+							TheAI->pathfinder()->ra3DirectLayer(getObject());
 						Real speed = m_desiredSpeed;
 						Real myMaxSpeed = m_curLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
 						if( speed == FAST_AS_POSSIBLE || speed > myMaxSpeed )

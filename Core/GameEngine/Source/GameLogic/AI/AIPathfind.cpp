@@ -3616,9 +3616,13 @@ void Pathfinder::ra3BuildCells()
 //   never paved (its cells the ground's: none on it). As the original;
 // - when: with the cells (after 6895E0, before 689A00); a bridge built: all the layers before the next frame's searches
 //   (6A8AB0); a stretch broken / the bridge repaired: its layer at once (695E40). The zones made again after each;
-// - a structure's stamp on a layer cell (6A8EB0 on layer cells; R31-4): none (STAND-IN: ours stamps the ground's cells only).
+// - a structure's stamp on a layer cell: none, as the original's (P-D PF-07 (3); r31_results_B_p2 31.1.8 (1), E1 + E2: 6A8EB0
+//   reaches the ground's cells only, those whose layer field is 1; ours has no layer 17 / >= 18, so every ground cell). Its
+//   other gates are ra3ClassifyObject's (no PROJECTILE / DO_NOT_CLASSIFY, STRUCTURE only, at most 20 up, a bridge piece 30);
+//   not done: its v6 (WALK_ON_TOP_OF_WALL, not WALL_UPGRADE: stamped at any height; DEFERRED, walls have no sample).
 //-------------------------------------------------------------------------------------------------
 Bool Pathfinder::ra3G20LayersOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_LAYERS_OLD") ); }
+Bool Pathfinder::ra3G20NodeLayerOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_NODE_LAYER_OLD") ); }	// (P-D PF-07 (2))
 
 Bridge *Pathfinder::ra3BridgeOfLayer( Int L ) const
 {
@@ -13495,6 +13499,107 @@ Bool Pathfinder::ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfac
 static inline Int ra3G20CellOf( Real v, Bool odd ) { return odd ? (Int)(v * 0.05f) : (Int)(v * 0.05f + 0.5f); }
 static inline Real ra3G20PointOf( Int c, Bool odd ) { return ((Real)c + (odd ? 0.5f : 0.05f)) * 20.0f; }
 
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (P-D PF-07 (1); r31_results_B_p1.md 31.1.6 (3)-(5), E1 + E2; r31_trace_T2RR.md, E3) a unit's layer under rules 4
+// (GGC_RA3_UNIT_LAYER_OLD unset): AIUpdateInterface::doRA3MoverStep (7DCFD0's path case) and the direct move
+Bool Pathfinder::ra3UnitLayerOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_UNIT_LAYER_OLD") ); }
+
+// 85FC20 (gs27.c 44641-44690): may obj take bridge layer L: the bridge of L; obj's box (its place +- its bounding circle's
+// radius + 10) touches one of the two end sides less 20 at each end (85D6E0: c0 + 20u -> c1 - 20u, c2 + 20u' -> c3 - 20u'),
+// or it is on the deck not over a gap (85F060: isPointOnBridge); and |z - the deck there| <= 10 (LayerZCloseEnough, r20).
+// Not Generals' objectInteractsWithBridgeLayer (its minor radius, half a cell out, the ends whole, the bridge's health)
+Bool Pathfinder::ra3BridgeGate( const Object *obj, Int L ) const
+{
+	if (L < 2 || L > 15 || obj == nullptr)
+		return FALSE;
+	Bridge *B = ra3BridgeOfLayer( L );
+	if (B == nullptr)
+		return FALSE;
+	const Coord3D *p = obj->getPosition();
+	Coord3D q = *p;
+	const Bool onDeck = B->isPointOnBridge( &q ) != FALSE;
+	const BridgeInfo *bi = B->peekBridgeInfo();
+	auto unit3 = []( const Coord3D &a, const Coord3D &b, float &ux, float &uy )
+	{
+		const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+		const float l = sqrtf( dx * dx + dy * dy + dz * dz );
+		ux = l > 0.0f ? dx / l : 0.0f;
+		uy = l > 0.0f ? dy / l : 0.0f;
+	};
+	float ux, uy, vx, vy;
+	unit3( bi->fromLeft, bi->fromRight, ux, uy );
+	unit3( bi->toLeft, bi->toRight, vx, vy );
+	const float r = obj->getGeometryInfo().getBoundingCircleRadius() + 10.0f;
+	const float x0 = p->x - r, y0 = p->y - r, x1 = p->x + r, y1 = p->y + r;
+	const Bool nearEnd =
+		ra3SegRect( bi->fromLeft.x + 20.0f * ux, bi->fromLeft.y + 20.0f * uy, bi->fromRight.x - 20.0f * ux, bi->fromRight.y - 20.0f * uy,
+			x0, y0, x1, y1 ) ||
+		ra3SegRect( bi->toLeft.x + 20.0f * vx, bi->toLeft.y + 20.0f * vy, bi->toRight.x - 20.0f * vx, bi->toRight.y - 20.0f * vy,
+			x0, y0, x1, y1 );
+	if (!nearEnd && !onDeck)
+		return FALSE;
+	return fabs( p->z - B->getBridgeHeight( &q, nullptr ) ) <= 10.0f;
+}
+
+// 6D3A60 / 85F8C0 -> 69F000 -> 6DD870 -> 695E80 (7DCFD0's path case, each frame before the move step, a unit able to go on
+// the ground): a = the sample's 85F8C0 inside a segment, else its node's layer (past the path's end: the last node's; no
+// path: 1); a == 1: 690BB0's ground cell layer (ours 1: no layer 17 / >= 18, STAND-IN). 69F000: a in 2..15 -> a when 85FC20
+// lets obj on, else its layer kept (no polygon layers: rec(a)+52 none); else 1 (the walls' branches: none). 6DD870: a change
+// only (Object::setLayer: written, the pathfinder's position re-hung as 6B1C90 does the position claim)
+void Pathfinder::ra3UnitLayerStep( Object *obj, const Coord3D *sample, Int nodeLayer )
+{
+	if (obj == nullptr)
+		return;
+	Int a = sample != nullptr ? ra3PointLayer( *sample ) : nodeLayer;
+	if (a < 1)
+		a = 1;
+	const Int cur = (Int)obj->getLayer() >= 2 ? (Int)obj->getLayer() : 1;
+	Int nw = 1;
+	if (a >= 2 && a <= 15)
+		nw = ra3BridgeGate( obj, a ) ? a : cur;
+	if (getenv( "GGC_RA3_UNIT_LAYER_LOG" ) != nullptr && nw != cur)	// (a log, not a logic switch)
+		fprintf( stderr, "[unitlayer] f%u %u %s a %d new %d old %d (%.2f %.2f %.2f)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), (int)a, (int)nw, (int)cur, obj->getPosition()->x,
+			obj->getPosition()->y, obj->getPosition()->z );
+	obj->setLayer( (PathfindLayerEnum)nw );
+	// 695E80 (gs27.c 4786-4810, E1; no case in T2RR: STAND-IN): obj on a layer whose sub-grid has no cell at its cell (68EFE0;
+	// 544720 there: the ground's, STAND-IN): the ground's surface more than 20 above its z -> the ground; else the first
+	// layer 2..15 with a cell (not 5) at (x * 0.05, y * 0.05) truncated whose surface is within 20 of its z
+	const Int L = (Int)obj->getLayer();
+	if (!ra3LayersActive() || L < 2 || L > 15)
+		return;
+	const Bool odd = (ra3FootprintN( obj ) & 1) != 0;
+	const Coord3D *p = obj->getPosition();
+	const Int X = ra3G20CellOf( p->x, odd ), Y = ra3G20CellOf( p->y, odd );
+	if (ra3LayerCellW( L, X, Y ) != nullptr || ra3Cell( X, Y ) == nullptr)
+		return;
+	Int fix = 0;
+	if (TheTerrainLogic->getLayerHeight( p->x, p->y, LAYER_GROUND ) > p->z + 20.0f)
+		fix = 1;
+	else
+		for (Int k = 2; k <= 15 && fix == 0; ++k)
+		{
+			const RA3Cell *c = ra3LayerCellW( k, (Int)(p->x * 0.05f), (Int)(p->y * 0.05f) );
+			if (c != nullptr && c->type != 5 && fabs( TheTerrainLogic->getLayerHeight( p->x, p->y, (PathfindLayerEnum)k ) - p->z ) < 20.0f)
+				fix = k;
+		}
+	if (fix != 0)
+	{
+		if (getenv( "GGC_RA3_UNIT_LAYER_LOG" ) != nullptr)
+			fprintf( stderr, "[unitlayer] f%u %u 695E80 %d -> %d\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)obj->getID(),
+				(int)L, (int)fix );
+		obj->setLayer( (PathfindLayerEnum)fix );
+	}
+}
+
+// 7DD2B0 (7DCFD0's modes 2 / 4, E1; no case in T2 / T2R / T2RR: STAND-IN): each frame 85F8C0 of its own place, no gate (the
+// original writes the field, no 6DD870: ours re-hangs the pathfinder's position on a change)
+void Pathfinder::ra3DirectLayer( Object *obj )
+{
+	if (obj != nullptr)
+		obj->setLayer( (PathfindLayerEnum)ra3PointLayer( *obj->getPosition() ) );
+}
+
 // (696FC0, the ground case) 0: a unit on the ground may stand on the cell: clear, or a structure's / a crushable's / a wall
 // piece's (4 / 9 / 10) whose owner is the one it ignores (AI+384 / +388)
 Int Pathfinder::ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces ) const
@@ -13719,13 +13824,23 @@ Int Pathfinder::ra3G20Window( const Object *obj, const std::vector<PathNode *> &
 	std::map<std::pair<Int, Int>, Int> memo;	// 0 no, 1 yes, 2 yes and a friend let through
 	const Bool lineOld = ra3LineWalkOld();
 	Int tests = 0;
+	// (P-D PF-07 (2); 6A9DE0, r31_results_B_p1.md 31.1.7 (2), E1 + E2) the layers on and GGC_RA3_G20_NODE_LAYER_OLD unset:
+	// per anchor run = qL = its layer, win its window's number (from 1); a test (not a memo's): not optimizable -> no; a
+	// bridge layer (2..15) on one side of cand / run only -> no (run kept); else the line on qL; run a bridge's: past window 3
+	// cand's node before it (+4) must be on run; run the ground's (or >= 17) and cand's layer not run: qL = run = it, past
+	// window 3 no; then run = cand's layer. (Its "r > 5 at the path's end: |dir . direction| >= 0.9" is not ours, as before)
+	const Bool nodeRules = ra3LayersActive() && !ra3G20NodeLayerOld();
+	auto nodeL = []( const PathNode *n ) -> Int { return n != nullptr && n->getLayer() >= 2 ? (Int)n->getLayer() : 1; };
+	auto isBridgeL = []( Int L ) -> Bool { return L >= 2 && L <= 15; };
 	while (anchor + 1 < N && tests < 100)
 	{
 		Int reach = anchor + 1;
 		Bool done = FALSE;
+		Int run = nodeL( v[anchor] ), qL = run, win = 0;
 		while (tests < 100)
 		{
 			Int hit = -1;
+			++win;
 			for (Int k = W - 1; k >= 0; --k)
 			{
 				const Int cand = reach + k;
@@ -13737,11 +13852,33 @@ Int Pathfinder::ra3G20Window( const Object *obj, const std::vector<PathNode *> &
 				else
 				{
 					Bool ap = FALSE, ok = FALSE;
-					// (e6_r30; r30 A B6 8, STAND-IN R31-3: 6A33E0's layer argument not read) two nodes on one layer: the line on
-					// it; on two layers: not straightened
+					// (e6_r30; r30 A B6 8; GGC_RA3_G20_NODE_LAYER_OLD=1: STAND-IN R31-3, 6A33E0's layer argument not read) two
+					// nodes on one layer: the line on it; on two layers: not straightened
 					const Int la = v[anchor]->getLayer() >= 2 ? (Int)v[anchor]->getLayer() : 1;
 					const Int lc = cand < N && v[cand]->getLayer() >= 2 ? (Int)v[cand]->getLayer() : 1;
-					if (cand < N && v[cand]->getCanOptimize() && ra3LayersActive() && la != lc)
+					if (nodeRules)
+					{
+						if (cand < N && v[cand]->getCanOptimize() && isBridgeL( lc ) == isBridgeL( run ))
+						{
+							if (lineOld)
+								ok = ra3LineQuery( obj, *v[anchor]->getPosition(), *v[cand]->getPosition(), RA3Q_TERRAIN | RA3Q_LAYER | RA3Q_ENEMY | RA3Q_FRIEND_PRIO, TRUE, &ap );
+							else
+								ok = ra3G20Line( obj, *v[anchor]->getPosition(), *v[cand]->getPosition(), anySuccess, TRUE, surfaces, &ap, qL );
+							if (run != 1 && run < 17)
+							{
+								if (win > 3 && v[cand]->getPrevious() != nullptr && nodeL( v[cand]->getPrevious() ) != run)
+									ok = FALSE;
+							}
+							else if (lc != run)
+							{
+								qL = run = lc;
+								if (win > 3)
+									ok = FALSE;
+							}
+							run = lc;
+						}
+					}
+					else if (cand < N && v[cand]->getCanOptimize() && ra3LayersActive() && la != lc)
 						ok = FALSE;
 					else if (cand < N && v[cand]->getCanOptimize())
 					{
@@ -15969,10 +16106,24 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	Int rootK = end;
 	while (rootK >= 0 && m_ra3G20Nodes[(size_t)rootK].parent >= 0)
 		rootK = m_ra3G20Nodes[(size_t)rootK].parent;
+	// (P-D PF-07 (2); 69A070, gp27.c 5068-5074 / 5181, E1; T2R 3634 / 3907, T2RR 3927 / 4241, E3) the layers on and
+	// GGC_RA3_G20_NODE_LAYER_OLD unset: a node's layer 85F8C0's at its point (its z its cell's layer's: the deck; the ground's
+	// nodes the ground's height, not 68D0F0's water surface on types 1 / 7: STAND-IN, as before); a search node of the same
+	// (X, Y) as the one built just before it (a door cell's two layers) is no node: that node takes its cell's layer, the
+	// ground's -> the one built before it (the bridge's); nor its mark
+	const Bool nodeRules = layersOn && !ra3G20NodeLayerOld();
+	Int prevK = -1;
 	for (Int k = end; k >= 0 && (t61 ? (m_ra3G20Nodes[(size_t)k].parent >= 0 || k == end) : (seeded || k != sIdx || startBest));
 		k = m_ra3G20Nodes[(size_t)k].parent)
 	{
 		const Int X = kX( k ), Y = kY( k );
+		if (nodeRules && prevK >= 0 && X == kX( prevK ) && Y == kY( prevK ))
+		{
+			PathNode *h = path->getFirstNode();
+			if (h != nullptr)
+				h->setLayer( (PathfindLayerEnum)(kL( k ) >= 2 ? (Int)kL( k ) : (kL( prevK ) >= 2 ? (Int)kL( prevK ) : 1)) );
+			continue;
+		}
 		Coord3D p;
 		if (k == found)
 			p = toG;
@@ -15983,7 +16134,8 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		}
 		p.z = TheTerrainLogic->getGroundHeight( p.x, p.y );
 		// (e6_r30; r30 A B8) a node on a bridge's layer: on its deck, of that layer (our layer: the bridge's PathfindLayerEnum).
-		// STAND-IN (R31-2): the unit's layer changes as ours do along the path's layers (Pathfinder::updateLayer)
+		// (P-D PF-07 (1)) the unit's layer: AIUpdateInterface::doRA3MoverStep as 7DCFD0 / 69F000 (Pathfinder::ra3UnitLayerStep);
+		// GGC_RA3_UNIT_LAYER_OLD=1: STAND-IN R31-2, as before (along these nodes' layers, Pathfinder::updateLayer)
 		PathfindLayerEnum pl = LAYER_GROUND;
 		if (layersOn && kL( k ) >= 2)
 		{
@@ -15992,9 +16144,12 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				p.z = br->getBridgeHeight( &p, nullptr );
 			pl = (PathfindLayerEnum)kL( k );
 		}
+		if (nodeRules)
+			pl = (PathfindLayerEnum)ra3PointLayer( p );	// (P-D PF-07 (2)) 69A070 5181
 		if (m_ra3G20Nodes[(size_t)k].mark)
 			marked = TRUE;
 		path->prependNode( &p, pl );
+		prevK = k;
 	}
 	PathNode *firstNode = path->getFirstNode();
 	if ((t61 || !seeded) && (firstNode == nullptr || firstNode->getPosition()->x != from->x || firstNode->getPosition()->y != from->y))
@@ -16705,24 +16860,31 @@ Path *Pathfinder::ra3Detour76F( Object *obj, const Coord3D &tgt )
 	Path *way = newInstance(Path);
 	Coord3D lastPt = from;
 	Bool any = FALSE;
-	auto add = [&]( const Coord3D &q, PathfindLayerEnum layer )
+	// (P-D PF-07 (2b); 69E810, gp27.c 12789-12850, E1: the old path's nodes after the new tail are relinked as they are, none
+	// rebuilt) rules 4 with the bridges' layers and GGC_RA3_G20_NODE_LAYER_OLD unset: the old path's kept nodes keep their z
+	// (a deck's; e9d628: bridge_break's dog 628, its goal node on bridge 2 was rebuilt at the ground's 130 under it, the
+	// samples toward it went below the deck and 85F8C0 took the ground). The new points as before: the ground's height (our
+	// type-10 search is on the ground's cells, STAND-IN). GGC_RA3_G20_NODE_LAYER_OLD=1: every node the ground's height
+	const Bool keepOldZ = ra3Rules4Game() && ra3LayersActive() && !ra3G20NodeLayerOld();
+	auto add = [&]( const Coord3D &q, PathfindLayerEnum layer, Bool keepZ )
 	{
 		if (any && fabs( q.x - lastPt.x ) < 0.01f && fabs( q.y - lastPt.y ) < 0.01f)
 			return;
 		Coord3D z = q;
-		z.z = TheTerrainLogic->getGroundHeight( z.x, z.y );
+		if (!keepZ)
+			z.z = TheTerrainLogic->getGroundHeight( z.x, z.y );
 		way->appendNode( &z, layer );
 		lastPt = q;
 		any = TRUE;
 	};
 	for (size_t i = 0; i < pts.size(); ++i)
-		add( pts[i], LAYER_GROUND );
+		add( pts[i], LAYER_GROUND, FALSE );
 	for (Int i = sT + 1; i < (Int)oc.size(); ++i)
 	{
 		const Coord3D *q = oc[i]->getPosition();
 		if (i == sT + 1 && (q->x - tail.x) * (q->x - tail.x) + (q->y - tail.y) * (q->y - tail.y) < 1.0f)
 			continue;
-		add( *q, oc[i]->getLayer() );
+		add( *q, oc[i]->getLayer(), keepOldZ );
 	}
 	// 6B0AE0: 6ADDD0 mode 1, window 12, from the node after the head
 	std::vector<PathNode *> v;

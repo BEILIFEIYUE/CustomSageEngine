@@ -303,6 +303,16 @@ public:
 	/// OpenCNC (e6_r30; IDA round 30 A section 2, B1-B9) the bridges' layers on the 20-unit cells (rules 4): GGC_RA3_G20_LAYERS_OLD=1
 	/// none (the bridge's STAND-IN, as before); (B7.1) the zones: GGC_RA3_ZONE_OLD=1 E4's regions (as before)
 	static Bool ra3G20LayersOld();
+	/// OpenCNC (P-D PF-07 (2)) the 20-unit path's node layers as 69A070 (85F8C0 at each node's point; a door cell's two
+	/// nodes one) and the optimizer's layer rules as 6A9DE0 (rules 4, the layers on); GGC_RA3_G20_NODE_LAYER_OLD=1: as before
+	static Bool ra3G20NodeLayerOld();
+	/// OpenCNC (P-D PF-07 (1); r31_trace_T2RR section 4, E3) a unit's layer as the original's under rules 4: 7DCFD0's path
+	/// case (AIUpdateInterface::doRA3MoverStep: 6D3A60 / 85F8C0 -> 69F000 -> 6DD870 -> 695E80) and its direct move (7DD2B0);
+	/// GGC_RA3_UNIT_LAYER_OLD=1: as before (the path nodes' layers, Pathfinder::updateLayer)
+	static Bool ra3UnitLayerOld();
+	void ra3UnitLayerStep( Object *obj, const Coord3D *sample, Int nodeLayer );
+	void ra3DirectLayer( Object *obj );
+	Bool ra3BridgeGate( const Object *obj, Int L ) const;	///< 85FC20
 	static Bool ra3ZoneOld();
 	/// OpenCNC (e7_surf) obj's Red Alert 3 surface bits (its locomotor set's RA3Surfaces) for 696FC0 / 688C70: rules 4 and
 	/// GGC_RA3_SURFACES_OLD unset; else (or none given) 0: the stand-ins on our surfaces, as before
