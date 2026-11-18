@@ -49,6 +49,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CrushDie.h"		// for CrushEnum
 #include "Common/UnitTrace.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, PF-05: the stop drift)
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
@@ -77,6 +78,14 @@ const Real MIN_NON_AERO_FRICTION = 0.01f;
 const Real MAX_FRICTION = 0.99f;
 
 const Real STUN_RELIEF_EPSILON = 0.5f;
+
+// OpenCNC (rules 4, PF-05: the stop drift): GGC_RA3_STOP_DRIFT_OLD=1: the frame after the RA3 mover's last step integrates that
+// step's move once more (ra3MoverPose clears it only after the integration), as before
+static Bool ra3StopDriftOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_DRIFT_OLD");
+	return v != nullptr && v[0] == '1';
+}
 
 #include "Common/CRCDebug.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
@@ -1350,6 +1359,23 @@ UpdateSleepTime PhysicsBehavior::update()
 	if (!obj->isDisabledByType(DISABLED_HELD))
 	{
 		Matrix3D mtx = *obj->getTransformMatrix();
+
+		// OpenCNC (rules 4, PF-05: the stop drift): the frame after the RA3 mover's last step (a pause, a stop, its path made
+		// again) its XY velocity is that step's move (ra3MoverPose), no motion of its own: cleared before the integration
+		// (this frame's forces still integrate). The original's unit stands where 777DC0's last step put it (T20 P2 D: a at
+		// (1545.48, 1952.83); T20 P1: h1 at (1433.24, 1856.91)); ours went one step further (e6g1x). GGC_RA3_STOP_DRIFT_OLD=1:
+		// as before
+		if (!ra3StopDriftOld())
+		{
+			const AIUpdateInterface *ai = obj->getAI();
+			const RA3Mover *mover = ai != nullptr ? ai->getRA3Mover() : nullptr;
+			if (mover != nullptr && mover->steppedBefore(TheGameLogic->getFrame()))
+			{
+				m_vel.x = 0.0f;
+				m_vel.y = 0.0f;
+				m_velMag = INVALID_VEL_MAG;
+			}
+		}
 
 		const Real oldPosZ = integrateMotion(mtx);
 
