@@ -417,7 +417,8 @@ PathfindLayerEnum Pathfinder::addRA3Bridge(Bridge *theBridge)
 		return layer;
 	m_layers[layer].allocateCells(&m_extent);
 	m_layers[layer].classifyCells();
-	m_zoneManager.calculateZones(m_map, m_layers, m_extent);
+	if (!ra3NoGeneralsZones())	// (P-B PF-09: none under rules 4)
+		m_zoneManager.calculateZones(m_map, m_layers, m_extent);
 	if (TheNavMesh)
 		TheNavMesh->markAllDirty();
 	if (TheFlowField)
@@ -576,7 +577,8 @@ void Pathfinder::classifyFence( Object *obj, Bool insert )
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING)
 	if (didAnything) {
 		m_zoneManager.markZonesDirty();
-		m_zoneManager.updateZonesForModify(m_map, m_layers, cellBounds, m_extent);
+		if (!ra3NoGeneralsZones())	// (P-B PF-09: none under rules 4)
+			m_zoneManager.updateZonesForModify(m_map, m_layers, cellBounds, m_extent);
 	}
 #endif
 }
@@ -1002,7 +1004,8 @@ void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert, Boo
 	cellBounds.hi.x = REAL_TO_INT_CEIL(bounds.hi.x/PATHFIND_CELL_SIZE_F)+1;
 	cellBounds.hi.y = REAL_TO_INT_CEIL(bounds.hi.y/PATHFIND_CELL_SIZE_F)+1;
 #else
-	m_zoneManager.updateZonesForModify(m_map, m_layers, cellBounds, m_extent);
+	if (!ra3NoGeneralsZones())	// (P-B PF-09: none under rules 4)
+		m_zoneManager.updateZonesForModify(m_map, m_layers, cellBounds, m_extent);
 	// OpenCNC (Red Alert 3, bridges, 23.7.1): a bridge piece took water cells alone (ra3StampCell): no land cell round it
 	// changed, so the passes below (pinched clear cells closed, the clear cells next to a building marked) are not run for it
 	if (ra3WaterOnly)
@@ -4719,7 +4722,8 @@ static const char *const s_gzTagNames[Pathfinder::GZT_COUNT] =
 	"ra3QuickReach (GGC_RA3_GZ_QUICK_OLD=1)",
 	"gzNotedQuick (other)",
 	"internalFindPath",
-	"findHierarchicalPath"
+	"findHierarchicalPath",
+	"zone-free (P-B PF-09: the blocks' passable flags only)"
 };
 void ggcGZRead() { ++s_gzReads[s_gzTag]; }
 Pathfinder::GZTag::GZTag( Int tag ) : m_prev( s_gzTag ) { if (s_gzTag == 0) s_gzTag = tag; }
@@ -5801,6 +5805,16 @@ Bool Pathfinder::ra3MoveAwayAllowed()
 // batches), as before. GGC_RA3_PF_TWICE_OLD=1: once a frame (after the objects), as before. GGC_RA3_PF_BUDGET_OLD=1: the
 // second batch goes on with the first's count (one budget a frame)
 Bool Pathfinder::ra3PfTwiceOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PF_TWICE_OLD") ); }
+// OpenCNC (P-B PF-09; the coordinator 11-16 06:0x, step 2 of "rules 4 without Generals' zones"; DEFERRED 142-144 / 146;
+// the pathfinding closing list (p2) PF-09) the original has no Generals' zones (its zones are its own, ra3ZoneRebuild): in a rules-4 game
+// findClosestPath's users take the 20-unit search's back-off (6B1820) and partial path (AIUpdate.cpp), findPath's Generals way
+// the 20-unit search for every unit it serves (any request, a bridge's too with the layers built), findAttackPath's the move
+// to the goal (85 without a spot: 82B930 -> AIInternal_moveShared; RA3FsmTable.cpp, AIUpdate.cpp computeAttackPath); then no
+// calculateZones / updateZonesForModify after the map's (the zones the map was loaded with stay, read by nobody: gzreads);
+// the units the 20-unit search does not serve (water only, air: ra3Grid20On) search our cells without the zones (no quick
+// test, no hierarchical search, no zone screen: STAND-IN, the original's 20-unit search serves them too). GGC_RA3_GENERALS_ZONES_OLD=1:
+// Generals' zones as before
+Bool Pathfinder::ra3NoGeneralsZones() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_GENERALS_ZONES_OLD") ); }
 static Bool ra3PfBudgetOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PF_BUDGET_OLD") ); }
 // (the four-switch package B; r32 B R32-09) the gate's comparators: 6B4160 "> 2000" between requests, ring 2 under ">= 2000";
 // GGC_RA3_PF_GATE_OLD=1 (or GGC_RA3_PF_BUDGET_OLD=1): A's (the queue while under the budget, ring 2 not under it)
@@ -5854,7 +5868,7 @@ void Pathfinder::processPathfindQueue()
 #endif
 #endif
 
-	if (m_zoneManager.needToCalculateZones()) {
+	if (m_zoneManager.needToCalculateZones() && !ra3NoGeneralsZones()) {	// (P-B PF-09: none under rules 4)
 		const Int64 zb0 = PerfStats::g_enabled ? PerfStats::now() : 0;	// (c51, reads only)
 		m_zoneManager.calculateZones(m_map, m_layers, m_extent);
 		if (zb0 != 0)
@@ -5867,7 +5881,10 @@ void Pathfinder::processPathfindQueue()
 		// pathfinding). Default OFF (GGC_RA3_ZONE_SAMEFRAME_ON=1 turns it on; rules 2 / 3: never): none that frame, as Generals',
 		// until the budget package brings 6B3C90's budget gate with it: without it c54p's r4_2 frame 14162 (a zones frame: the
 		// zones 18.04 ms, the requests about 5.4) took 34.69 ms, about 29.3 without the requests (the coordinator 11-15)
-		if (!ra3Rules4Game() || !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_SAMEFRAME_ON") ))
+		// (P-B PF-09) the four-switch package A has the budget gate (6B4160): served in that frame by default under rules 4;
+		// GGC_RA3_ZONE_SAMEFRAME_OLD=1: none that frame, as before (GGC_RA3_ZONE_SAMEFRAME_ON=1 still serves them; with
+		// GGC_RA3_GENERALS_ZONES_OLD unset no rules-4 frame makes Generals' zones, so this holds for that switch =1)
+		if (!ra3Rules4Game() || (ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_SAMEFRAME_OLD") ) && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_SAMEFRAME_ON") )))
 		{
 			m_ra3ZonesSkipFrame = TheGameLogic->getFrame() + 1;	// (A: the frame's other batch skips too)
 			return;
@@ -6613,16 +6630,22 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 	// package B: on by default in a rules-4 game, ra3FourDefaultOld).
 	// GGC_RA3_GRID20_OLD=1: as before
 	// (e6_r30; r30 A B6 9) with the bridges' layers a goal on a bridge too (its layer 85F8C0's)
-	if (m_ra3AllyCostMode && obj != nullptr && ra3Grid20On( obj, locomotorSet.getValidSurfaces(), TRUE )
-		&& (TheTerrainLogic->getLayerForDestination( rawTo ) == LAYER_GROUND || m_ra3LayersBuilt) && !ra3G20FallbackOn( obj, rawTo ))
+	// (P-B PF-09) without Generals' zones (ra3NoGeneralsZones): any request of a unit the 20-unit search serves (not only
+	// computePath's cost mode), a bridge's too with the layers built
+	const Bool ra3NoGZ = ra3NoGeneralsZones();
+	if ((m_ra3AllyCostMode || ra3NoGZ) && obj != nullptr && ra3Grid20On( obj, locomotorSet.getValidSurfaces(), TRUE )
+		&& (TheTerrainLogic->getLayerForDestination( rawTo ) == LAYER_GROUND || m_ra3LayersBuilt)
+		&& (!ra3G20FallbackOn( obj, rawTo ) || (ra3NoGZ && m_ra3LayersBuilt)))
 	{
 		Bool partial = FALSE;
 		Path *g20 = ra3Grid20Search( obj, locomotorSet.getValidSurfaces(), from, rawTo, partial );
 		m_ra3LastPartial = m_ra3WantPartial && ra3PathCapOn() && partial && g20 != nullptr;
 		return g20;
 	}
-	GZTag gzTag( GZT_FINDPATH );	// (GZ5 gzreads)
-	if (!clientSafeQuickDoesPathExist(locomotorSet, from, rawTo)) {
+	// (P-B PF-09) without Generals' zones the others search our cells without them: no quick test, no hierarchical search
+	// (all blocks passable), no zone screen (internalFindPath)
+	GZTag gzTag( ra3NoGZ ? GZT_ZONEFREE : GZT_FINDPATH );	// (GZ5 gzreads)
+	if (!ra3NoGZ && !clientSafeQuickDoesPathExist(locomotorSet, from, rawTo)) {
 		return nullptr;
 	}
 	Bool isHuman = true;
@@ -6632,7 +6655,7 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 
 	m_zoneManager.clearPassableFlags();
 	m_ra3HierObj = obj != nullptr ? obj->getID() : INVALID_ID;	// (round 25 C b4: whose search may resume)
-	Path *hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
+	Path *hPat = ra3NoGZ ? nullptr : findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);	// (P-B PF-09)
 	m_ra3HierObj = INVALID_ID;
 	if (hPat) {
 		// OpenCNC (P0-5 path cap, rules 4): computePath's search keeps the route for its best cell (6AEA20)
@@ -6753,12 +6776,16 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 	//
 	m_isTunneling = parentCell->getType() == PathfindCell::CELL_OBSTACLE;
 
-	Int zone1, zone2;
+	Int zone1 = 0, zone2 = 0;
 	Bool isCrusher = obj ? obj->getCrusherLevel() > 0 : false;
-	zone1 = m_zoneManager.getEffectiveZone(locomotorSet.getValidSurfaces(), isCrusher, parentCell->getZone());
-	zone2 =  m_zoneManager.getEffectiveZone(locomotorSet.getValidSurfaces(), isCrusher, goalCell->getZone());
+	// (P-B PF-09) without Generals' zones (ra3NoGeneralsZones): no zone screen (the zones are the map's, not kept)
+	const Bool ra3NoGZScreen = ra3NoGeneralsZones();
+	if (!ra3NoGZScreen) {
+		zone1 = m_zoneManager.getEffectiveZone(locomotorSet.getValidSurfaces(), isCrusher, parentCell->getZone());
+		zone2 =  m_zoneManager.getEffectiveZone(locomotorSet.getValidSurfaces(), isCrusher, goalCell->getZone());
+	}
 
-	if ( (layer==LAYER_WALL && zone1 == 0) || (destinationLayer==LAYER_WALL && zone2 == 0) ) {
+	if ( !ra3NoGZScreen && ((layer==LAYER_WALL && zone1 == 0) || (destinationLayer==LAYER_WALL && zone2 == 0)) ) {
 #if RETAIL_COMPATIBLE_PATHFINDING
 		if (s_useFixedPathfinding)
 #endif
@@ -6769,7 +6796,7 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 		return nullptr;
 	}
 
-	if (goalCell->isObstaclePresent(m_ignoreObstacleID) || m_isTunneling) {
+	if (!ra3NoGZScreen && (goalCell->isObstaclePresent(m_ignoreObstacleID) || m_isTunneling)) {
 		// Use terrain zones instead of building zones, since we are moving into or out of a building.
 		zone2 = m_zoneManager.getEffectiveTerrainZone(zone2);
 		zone2 =  m_zoneManager.getEffectiveZone(locomotorSet.getValidSurfaces(), isCrusher, zone2);
@@ -9117,7 +9144,10 @@ Int Pathfinder::checkPathCost(Object *obj, const LocomotorSet& locomotorSet, con
 Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 																	Coord3D *rawTo, Bool blocked, Real pathCostMultiplier, Bool moveAllies)
 {
-	GZTag gzTag( GZT_FINDCLOSEST );	// (GZ5 gzreads)
+	// (P-B PF-09) without Generals' zones (ra3NoGeneralsZones): only the units the 20-unit search does not serve come here
+	// (AIUpdate.cpp); no hierarchical search (all blocks passable)
+	const Bool ra3NoGZ = ra3NoGeneralsZones();
+	GZTag gzTag( ra3NoGZ ? GZT_ZONEFREE : GZT_FINDCLOSEST );	// (GZ5 gzreads)
 	PerfStats::PathScope perfScope(PerfStats::PP_CLOSEST);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findClosestPath()"));
 #ifdef DEBUG_LOGGING
@@ -9220,7 +9250,7 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 	}
 
 	Bool gotHierarchicalPath = false;
-	if (m_isTunneling) {
+	if (m_isTunneling || ra3NoGZ) {	// (P-B PF-09: no hierarchical search without Generals' zones)
 		m_zoneManager.setAllPassable(); // can't optimize.
 	}	else {
 		m_zoneManager.clearPassableFlags();
@@ -12558,7 +12588,9 @@ Path *Pathfinder::findNavMeshAttackPath(const Object *obj, const Coord3D *from, 
 Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 		const Object *victim, const Coord3D* victimPos, const Weapon *weapon )
 {
-	GZTag gzTag( GZT_FINDATTACK );	// (GZ5 gzreads)
+	// (P-B PF-09) without Generals' zones (ra3NoGeneralsZones): no hierarchical search (all blocks passable). Under rules 4
+	// only Generals' attack machine asks it (85 moves to the goal, RA3FsmTable.cpp): GGC_RA3_ATTACK_OLD, the forced subsets
+	GZTag gzTag( ra3NoGeneralsZones() ? GZT_ZONEFREE : GZT_FINDATTACK );	// (GZ5 gzreads)
 	PerfStats::PathScope perfScope(PerfStats::PP_ATTACK);	// -perfReport (R9.5): reads only
 	if (!m_isMapReady)
 		return nullptr; // Should always be ok.
@@ -12628,7 +12660,7 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 		isHuman = false; // computer gets to cheat.
 	}
 	m_zoneManager.clearPassableFlags();
-	Path *hPat = findClosestHierarchicalPath(isHuman, locomotorSet, from, victimPos, isCrusher);
+	Path *hPat = ra3NoGeneralsZones() ? nullptr : findClosestHierarchicalPath(isHuman, locomotorSet, from, victimPos, isCrusher);	// (P-B PF-09)
 	if (hPat) {
 		deleteInstance(hPat);
 	}	else {

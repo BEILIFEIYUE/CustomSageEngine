@@ -316,6 +316,11 @@ public:
 	Bool ra3G20AdjustGoal( Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick = FALSE );
 	/// rules 4 only (decision 5, 11-09): physics on (ra3PathCapOn) and the rules version 3 or later; the E4 defaults' gate
 	static Bool ra3Rules4Game();
+	/// OpenCNC (P-B PF-09, the coordinator 11-16 06:0x step 2; DEFERRED 142-144 / 146) a rules-4 game without Generals' zones:
+	/// its findClosestPath, findPath's Generals way and findAttackPath gone (the 20-unit search; the move to the goal), no
+	/// calculateZones / updateZonesForModify after the map's, the units the 20-unit search does not serve search our cells
+	/// without the zones; GGC_RA3_GENERALS_ZONES_OLD=1: Generals' zones as before
+	static Bool ra3NoGeneralsZones();
 	/// (GZ2) rules 4 (GGC_RA3_GZ_QUICK_OLD unset): a quick path from a to b is 6AF940 (6AF3A0 + 68B050) for obj; else Generals'
 	/// zones' (clientSafeQuickDoesPathExist). site: who asks (the diagnosis's)
 	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,
@@ -361,6 +366,7 @@ public:
 		GZT_NOTED_OTHER,
 		GZT_INTERNALFIND,
 		GZT_HIER,
+		GZT_ZONEFREE,		///< (P-B PF-09) the zone-free searches (ra3NoGeneralsZones): the blocks' passable flags only
 		GZT_COUNT
 	};
 	struct GZTag

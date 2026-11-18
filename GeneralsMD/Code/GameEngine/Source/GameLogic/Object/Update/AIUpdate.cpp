@@ -495,6 +495,18 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 			if (m_path != nullptr)
 				m_path->markOptimized();
 		}
+		// OpenCNC (P-B PF-09; GGC_RA3_GENERALS_ZONES_OLD) without Generals' zones a unit the 20-unit search serves takes it first
+		// (its goal backed off by 6B1820, its partial path: as near as it gets); none: the closest path, which then searches
+		// our cells without the zones (STAND-IN: the original's 20-unit search gives none there; pbs2: a miner's dock goal
+		// the 20-unit search cannot reach, powers6 line 88)
+		if (m_path == nullptr && Pathfinder::ra3NoGeneralsZones()
+			&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces(), TRUE))
+		{
+			TheAI->pathfinder()->ra3SetWantPartial( TRUE );
+			m_path = pathfinder->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), &m_requestedDestination);
+			TheAI->pathfinder()->ra3SetWantPartial( FALSE );
+			(void)TheAI->pathfinder()->ra3TakePartial();
+		}
 		if (m_path == nullptr)
 			m_path = pathfinder->findClosestPath(getObject(), m_locomotorSet, getObject()->getPosition(),
 				&m_requestedDestination, m_isBlockedAndStuck, 0.2f, FALSE );
@@ -2800,6 +2812,10 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	// the partial path stays meanwhile. Before, the extend found none and the unit stopped at the first partial path's
 	// end (naval: the Naginata 415 from mk). GGC_RA3_PATHCAP_EXTEND_OLD=1: as before
 	const Bool ra3ExtendOld = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_EXTEND_OLD") && GGC_LOGIC_ENV("GGC_RA3_PATHCAP_EXTEND_OLD")[0] == '1';
+	// OpenCNC (P-B PF-09; GGC_RA3_GENERALS_ZONES_OLD) without Generals' zones the closest path searches our cells without them
+	// (Pathfinder::findClosestPath: no hierarchical search). A unit the 20-unit search serves comes here only when that search
+	// gave nothing (6B1820's back-off and the partial path came first); STAND-IN: the original gives no path then (pbs2: a
+	// miner's dock goal the 20-unit search cannot reach, powers6 line 88, needed it)
 	if (theNewPath==nullptr && (m_path==nullptr || (m_ra3Extending && !ra3ExtendOld))) {
 		Real pathCostFactor = 0.0f;
 		theNewPath = pathServices->findClosestPath( getObject(), m_locomotorSet, getObject()->getPosition(),

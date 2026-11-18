@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-B 第二次提交（PF-09）：规则 4 不再用将军的区（GGC_RA3_GENERALS_ZONES_OLD），区重建那帧同帧服务改默认开（GGC_RA3_ZONE_SAMEFRAME_OLD），默认新
+- **范围**：寻路状态机收尾清单 PF-09（_p2），协调方 11-16 06:0x 批的"去将军区"第二步（DEFERRED 142–144、146）。前提：gzreads 默认档只剩 C 类（findClosestPath / findPath 将军路 / findAttackPath，c56）。两个开关只在规则 4 局生效；都 =1 时和第一次提交后的 HEAD 相同。
+- **原版依据**：原版只有自己的区（ra3ZoneRebuild），寻路是 20 格的 NORMAL 搜索（6B3150 → 6AA960），走不到时 6B1820 把终点往起点退、给部分路，6B4160 不给路就不给；攻击接近 85 → 82B930 找不到站位时 AIInternal_moveShared 走向目标（没有"攻击路径"）；区重建那帧照样服务请求（6B4C00 → 6A8AB0 → 6B45F0，6B3C90 只有预算门）。
+- **改法**（`Pathfinder::ra3NoGeneralsZones()` = 规则 4 + 开关未设）：
+  - findClosestPath → 20 格：20 格服务的单位先走 20 格搜索（6B1820 退后终点 / 部分路）；接近路径（m_isApproachPath）先导航网格，没有就 20 格搜索（要部分路）。**STAND-IN**：20 格搜索给不出路时仍走最近路（findClosestPath，规则 4 下不读区、不做分层搜索）——原版这时不给路；pbs2 第一次冒烟去掉它后 powers6 第 88 行变红（矿车第一次请求 (1750, 1640) → 矿 (1601, 1521) 20 格给不出路，HEAD 靠最近路走到），DEFERRED 记一条（下一轮 IDA 候选：矿车 dock 接近的请求类型、6B3250、无路时的退路）。
+  - findPath 的将军支 → 20 格：20 格服务的单位不论是不是 computePath 的代价模式都走 ra3Grid20Search；层建好时连桥的请求也走。
+  - findAttackPath → 走向目标：RA3FsmTable 85 没找到站位时 requestPath 到目标物体的位置 / 点（原版 82B930 → AIInternal_moveShared）。computeAttackPath 不改（规则 4 下只有将军的攻击状态机还问它：GGC_RA3_ATTACK_OLD、强制子集），findAttackPath 本身规则 4 下不读区、不做分层搜索（第二版改成"走到武器接近点"时 attack_ground 的旧档 4 条变红，第三版回到 HEAD 的走法）。
+  - 不跑 calculateZones（每帧的 needToCalculateZones、addBridge）和 updateZonesForModify（两处）；地图载入时的那一次保留（表在，没人读）。
+  - **STAND-IN**：20 格不服务的单位（只能走水 / 空中）：findPath、findClosestPath（和 findAttackPath）不用区（不做快速检查、不做分层搜索、internalFindPath 不做区筛），在我们的格子上直接搜；原版这些单位也走 20 格（以后另一包让 20 格服务它们）。gzreads 新标签"zone-free"单独计（只读块的可通过标志），验收时它不算；冒烟的 [pbdiag] 按模板列出是哪些单位（见验证）。
+  - 区重建那帧：规则 4 默认同帧服务；`GGC_RA3_ZONE_SAMEFRAME_OLD=1` 回到"那帧不服务"；原来的 `GGC_RA3_ZONE_SAMEFRAME_ON=1` 仍然打开同帧服务（两者同设时以 ON 为准）。GENERALS_ZONES 默认新时规则 4 根本不造将军的区，所以这一条只在 `GGC_RA3_GENERALS_ZONES_OLD=1` 时有作用。
+- **为什么不影响将军和规则 3**：每一处都先过 `ra3NoGeneralsZones()`（其中 `ra3Rules4Game()`），SAMEFRAME 的条件 `!ra3Rules4Game()` 支照旧跳过；=1 时每处回原代码（findPath 的条件、标签、快速检查、分层、internalFindPath 的区筛、findClosestPath、AIUpdate 三处、85 都逐字回到原式）。
+- **诊断（DIAGNOSIS ONLY，提交前撤：提交用 e7_pb/files，冒烟用 files_diag）**：规则 4 局结束时（和 gzreads 一起）打印"the way before E4"的次数（ra3G20FallbackOn 为真）和不用区搜索的单位（按模板）。验收：规则 4 局 gzreads（除 zone-free）= 0、the way before E4 = 0。
+- **验证**：冒烟 pb_smoke.sh 2（P-B1 HEAD 9ec933b2c + 本段 + DIAGNOSIS ONLY，第三版 exe e57d707a；参考 pbh2 = P-B1 冒烟的 d 档，同一份代码只差注释，提交时抽查 42 / 0）：编译 496 个文件；将军回放 5 个、规则 3 回放 8 个 0 差，加载日志无新报错；o 档（两个开关 =1）sg 18、g3 / g4 各 10、e3 48、x 13 与 HEAD 0 差；d 档规则 2 / 3 全同，sg、M7、geomscale、t30_bridge 不变，CRC 变的只有规则 4 的 pf_survey2..6 / 12 和 e3 的 7 个 attack_ground（默认档），新红行 0（期望没改）。计数（d 档全部规则 4 局 + 一局 ai6v6）：gzreads 读区数据 0（9 局只有 zone-free 标签：块的可通过标志）、the way before E4 0；不用区的搜索按模板：findClosestPath 以 SovietAntiAirShip_Ground 2824、SovietMiner 2211、AlliedMiner 1164 居多，findPath 以船（JapanAntiVehicleShip 652）为主，findAttackPath 共 57（SovietAntiVehicleVehicleTech1 28、AlliedAntiInfantryInfantry 17、JapanAntiInfantryInfantry 8、SovietAntiInfantryInfantry 4：旧攻击机 / 强制子集）。过程：第一版去掉最近路后 powers6 第 88 行红（矿车，见上 STAND-IN），第二版 computeAttackPath 改走武器接近点时 attack_ground 的旧档 4 条红，第三版两处都回到 HEAD 的走法、只是不读区。
+- **改动文件**：AIPathfind.h（+6）、AIPathfind.cpp（+52 −20）、RA3FsmTable.cpp（+7）、AIUpdate.cpp（+16）。
+
 ### 规则 4 · 寻路收尾 P-B 第一次提交（PF-08）：攻击站位走 20 格（GGC_RA3_SPOT20_OLD）、属性修正缩放乘进形状（GGC_RA3_GEOM_SCALE_OLD）、包围球按原版（GGC_RA3_GEOM_SPHERE_OLD），默认新
 - **范围**：寻路状态机收尾清单 PF-08（_p2；包序 _p4 第五节 P-B），依据 IDA 第三十三轮 R33-11（r33_results_C.md 二-1..二-5、r33_results_C_p3.md 第四节开关定名，E1 + E2 + E3）。三个开关只在规则 4 的红警局生效，=1 回旧；三个都 =1 时和 HEAD 相同。
 - **原版依据**：

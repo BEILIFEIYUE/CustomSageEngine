@@ -2602,6 +2602,13 @@ public:
 			ai->requestPath( &pos, FALSE );
 		else if ( attackSpot( obj, goalObj, pos, &spot ) )
 			ai->requestPath( &spot, FALSE );
+		else if ( Pathfinder::ra3NoGeneralsZones() )
+		{
+			// (P-B PF-09; GGC_RA3_GENERALS_ZONES_OLD) without Generals' zones no attack path: the original's (82B930 without a
+			// spot: AIInternal_moveShared) the move to the goal, the object's place or the point
+			Coord3D to = goalObj ? *goalObj->getPosition() : pos;
+			ai->requestPath( &to, FALSE );
+		}
 		else if ( goalObj )
 		{
 			goalObj->getGeometryInfo().getCenterPosition( *goalObj->getPosition(), pos );
