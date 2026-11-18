@@ -1,0 +1,111 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md) for test9.2 (2026-11-01; the bridge of the
+# recording list in claude/单位底层四线施工计划.md): player 111 alone on Snow Plow (map_mp_2_feasel5), Soviet. Five
+# Conscripts, three Hammers and a Bullfrog walked onto the bridge between (1711, 3131) and (1981, 3660) one by one
+# (f1692-2613); an Apocalypse force-fires at the bridge (f2891) and it falls with them on it. His commands from the
+# replay (tools/ra3/ra3orig.py: tools/ra3/ref/test9_2_orders.txt) at their original frames; the ids:
+# tools/ra3/ref/test9_2_ids.txt, the map's: tools/ra3/ref/feasel5_mapids_1p.txt. Start money 40000. The video (261.2 s,
+# live) starts at about f0 (+0.3 s).
+# Map: -ra3skirmish map_mp_2_feasel5. Red Alert 3's bridges are not in our engine yet: this shows what we do instead.
+timebase: 15
+messages: on
+faction: Soviet
+players: 1
+colors: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test9_2_orders.txt
+0: money 40000
+0: name b2s bridge 2 part shell
+0: name b2g0 bridge 2 part 0
+0: name b2g1 bridge 2 part 1
+0: name b2e2 bridge 2 part 2
+0: name b2e3 bridge 2 part 3
+0: name b2p4 bridge 2 part 4
+0: name b2p5 bridge 2 part 5
+0: name b2p6 bridge 2 part 6
+0: name b2p7 bridge 2 part 7
+0: name b2p8 bridge 2 part 8
+2880: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2885: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2890: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2895: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2900: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2905: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2910: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2915: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2920: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2925: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2930: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2935: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2940: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2945: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2950: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2955: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2960: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2965: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2970: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2975: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2980: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2985: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2990: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+2995: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3000: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3005: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3010: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3015: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3020: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3025: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3030: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3035: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3040: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3045: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3050: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3055: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3060: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3065: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3070: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3075: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3080: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3085: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3090: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3095: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3100: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3105: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3110: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3115: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3120: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3125: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3130: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3135: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3140: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3145: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3150: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3155: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3160: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3165: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3170: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3175: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3180: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3185: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3190: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3195: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3200: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3205: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3210: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3215: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3220: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3225: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3230: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3235: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3240: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3245: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3250: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3255: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3260: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3265: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3270: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3275: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3280: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3285: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3290: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3295: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3300: report b2s b2g0 b2g1 b2e2 b2e3 b2p4 b2p5 b2p6 b2p7 b2p8
+3400: quit

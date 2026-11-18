@@ -1,0 +1,26 @@
+# test11 V1: S1' in a real one-tank gap. Power plants (box 60x60) every 60 along the wall (touching), one gap 50 clear
+# at the anchor (push_s1's plants every 100 leave 40-wide gaps everywhere and a 90 one in the middle: not one-tank).
+# a (1021) 166 before the wall and 165 along it, b (1020) 190 before and 78 the other way, one goal 222 beyond.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn w1 neutral SovietPowerPlant near start 0 55 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -55 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 115 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -115 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 175 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -175 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 235 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -235 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 295 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -295 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 355 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -355 solid
+0: spawn a me SovietAntiVehicleVehicleTech1 near start -166 165 facing -45
+0: spawn b me SovietAntiVehicleVehicleTech1 near start -190 -78 facing 22
+0: everyone stance HOLD_FIRE
+15: a move near start 222 11
+15: b move near start 222 11
+every 3: report a b
+450: report a b
+451: quit

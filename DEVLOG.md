@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-D 第一次提交（PF-16）：十个验收场景从 build/ 入库，无代码改动
+- **范围**：寻路状态机收尾清单 PF-16（_p2；包序 _p4 第五节 P-D 第一步）。build/ 不在仓库（.gitignore /build*），阶段全套和桥包用的场景要能复现。
+- **改动**：tools/ra3/scenarios/ 新增十个场景，逐字节等于 build/ 下的原件（build/ 的旧副本不删，旧作业照跑）：t11_gs2、t11_crowd、t11_s3b2、t11_ghead、t11_gmerge、t11_gmerge_g60（build/t11s，fullpar 的 t11 组）、t30_bridge（build/t30）、bridge_cross_old、bridge_cross_new（build/t45）、orig_test9_2_q3400（build/t4b）；tools/ra3/README.md 一条，顺带补记桥第 0 次提交起就有、README 没写过的 `expect <物体> z | id | layer`。
+- **场景核对**（PF-16 第二点）：test19_2o 第 60 / 106 行 `expect g1 / g2 height > 270` 在 d / o 两档恒红，原因是 `height` 量的是 getHeightAboveTerrain（离地 / 离水面），单位在桥面上读出来约 0；量世界 z 用已有的 `expect <物体> z`（E7 的离树稿另加了一个 z 分支，放在已有分支之后、永远走不到，撤掉）。这两行用户 11-18 定先不改。
+- **验证**：冒烟 pd1_smoke（HEAD 5387f6765 + 本提交，exe 7f6c9cc4；74 条，402 s）：编译只重编 gitinfo.cpp（它内嵌提交号，每次提交后 exe 的 md5 都会因此变，和逻辑无关）；将军回放 5 个对 crc_base 0 差、与 e6pc1 相同；规则 3 回放 m2n / m3n / m3b 0 差，m3f* 和 m4n 与 e6pc1 相同；十个场景从 tools/ 和 build/ 各跑一遍（t11 组 16 条；t30_bridge、bridge_cross_old / _new 各 g3 / g4 / xr4 / lo；orig_test9_2_q3400 g3 / g4），CRC 和失败行全同（16 + 14 条），exit 全 0；t11 组与 e6pc1 d 档 16 条全同；加载日志无新报错。已有的红行照旧（不是本提交的）：bridge_cross_old g3 第 32 / 36 / 50 / 51 / 52 / 56 行、g4 / xr4 第 50 / 56 / 63 行、lo 第 50 / 56 行；t12_merge 第 32 / 33 / 35 行（用户 11-18 定的例外）、t12_park 第 45 行。
+- **作业脚本**（不在仓库）：共享作业脚本 build/claude-jobs 里 148 处 build/ 路径改指 tools/ra3/scenarios（e8_pd/scripts/pf16_jobs.py --write，每个文件先存 .pre_pf16），提交后、协调方点头、没有作业在跑时做。
+- **改动文件**：tools/ra3/README.md（+1）、新场景 10 个。
+
 ### 规则 4 · 场景 t20_p2：原版 T20 P2 D 段（两车合流过一车宽缺口，计划模式同帧下令），无代码改动
 - **范围**：用户 11-18 定 t12_merge 摆法不动，另建一个新场景按原版重放 D 段（claude_docs/t20p2_decode.md 2 / 3、_p3 8；tp2_tools/data/tab_D.txt、cmds.txt）。墙用 P2 那局 12 座电厂的实际坐标（和 t20_p1 相同）；B4：开局建造场去掉，在 (1238.06, 1625.72) 315° 放一个（MCV 987 展开处）。两车按 D 段的起点和朝向，两条移动命令同帧（第 15 帧 = T − 13153 − 1）。
 - **期望（照原版 D）**：

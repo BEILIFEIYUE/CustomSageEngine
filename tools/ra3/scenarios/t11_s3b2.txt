@@ -1,0 +1,30 @@
+# test11 V1: t11_s3b moved 250 north (t11_s3b's and push_s3 (b)'s goals look blocked: ours stop ~150 short); the original's S3b (f5019-f5320) -- ten Hammers sent one at a time, each to its own
+# click (the original's clicks, within 80 of each other), at the original's spacing (0, 24, 51, 79, 142, 171, 206, 234,
+# 267, 301 frames). Original: each stops on arrival at the edge of the heap, the stopped ones are not moved, the heap is
+# still from ~2 s after the last arrival (watched 70 s). Original frames.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn b1 me SovietAntiVehicleVehicleTech1 near start -400 -60 facing 0
+0: spawn b2 me SovietAntiVehicleVehicleTech1 near start -400 0 facing 0
+0: spawn b3 me SovietAntiVehicleVehicleTech1 near start -400 60 facing 0
+0: spawn b4 me SovietAntiVehicleVehicleTech1 near start -340 -60 facing 0
+0: spawn b5 me SovietAntiVehicleVehicleTech1 near start -340 0 facing 0
+0: spawn b6 me SovietAntiVehicleVehicleTech1 near start -340 60 facing 0
+0: spawn b7 me SovietAntiVehicleVehicleTech1 near start -280 -60 facing 0
+0: spawn b8 me SovietAntiVehicleVehicleTech1 near start -280 0 facing 0
+0: spawn b9 me SovietAntiVehicleVehicleTech1 near start -280 60 facing 0
+0: spawn b10 me SovietAntiVehicleVehicleTech1 near start -460 0 facing 0
+0: everyone stance HOLD_FIRE
+15: b7 move near start 264 -35
+39: b8 move near start 259 -22
+66: b9 move near start 252 -15
+94: b4 move near start 280 -19
+157: b5 move near start 293 -15
+186: b6 move near start 288 -7
+221: b1 move near start 282 13
+249: b2 move near start 292 7
+282: b3 move near start 299 25
+316: b10 move near start 300 47
+every 15: report b1 b2 b3 b4 b5 b6 b7 b8 b9 b10
+1200: quit

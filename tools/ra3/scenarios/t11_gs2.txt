@@ -1,0 +1,32 @@
+# test11 V1: S2 as the original had it (f3459-f3612): five standing Conscripts in and before a one-tank gap, the
+# Hammer sent through from 258 before the wall (facing it). Positions relative to the gap (x across the wall, y along):
+# c5 (-91,-12) and c4 (-50,0) on the way in, c3 (-33,20), c2 (8,15) in the gap mouth, c1 (38,60) behind the wall.
+# Original: c5 walks off ~42 within 3 frames of the order; c2 steps ~42 aside when the tank is ~35 from it; c3, c4, c1
+# (29-40 from its path) stay; the tank keeps 75 throughout; nobody comes back.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn w1 neutral SovietPowerPlant near start 0 55 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -55 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 115 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -115 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 175 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -175 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 235 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -235 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 295 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -295 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 355 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -355 solid
+0: spawn h me SovietAntiVehicleVehicleTech1 near start -258 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start 38 60 facing 180
+0: spawn c2 me SovietAntiInfantryInfantry near start 8 15 facing 180
+0: spawn c3 me SovietAntiInfantryInfantry near start -33 20 facing 180
+0: spawn c4 me SovietAntiInfantryInfantry near start -50 0 facing 180
+0: spawn c5 me SovietAntiInfantryInfantry near start -91 -12 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+15: h move near start 197 17
+every 3: report h c1 c2 c3 c4 c5
+300: report h c1 c2 c3 c4 c5
+301: quit

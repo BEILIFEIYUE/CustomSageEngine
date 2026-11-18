@@ -1,0 +1,30 @@
+# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). (e6_r30, diagnosis) round 30's trace runs on bridge 1 (layer 2 in the
+# original, its ends (50, 196) / (47, 162)): a Hammer onto the bridge to (1001, 3641) (the trace's "up", f2585), along it to
+# (981, 3601), off it to (961, 3061) ("down", f2213, from (981, 3601)), back to (1041, 4181), then the whole crossing to
+# (941, 2921) (f2871). Times (frames, 15 a second) ours, generous
+timebase: 15
+faction: Soviet
+players: 1
+0: report bridges
+0: spawn h me SovietAntiVehicleVehicleTech1 at 1081.8 4200.9 facing -95
+1: expect h layer ground
+60: h move at 1001 3641
+300: report h
+300: expect h layer bridge
+300: expect h distance at 1001 3641 < 30
+301: h move at 981 3601
+450: report h
+450: expect h layer bridge
+450: expect h distance at 981 3601 < 30
+451: h move at 961 3061
+750: report h
+750: expect h layer ground
+750: expect h distance at 961 3061 < 30
+751: h move at 1041 4181
+1150: report h
+1150: expect h distance at 1041 4181 < 30
+1151: h move at 941 2921
+1650: report h
+1650: expect h layer ground
+1650: expect h distance at 941 2921 < 30
+1651: quit

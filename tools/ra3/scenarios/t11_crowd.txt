@@ -1,0 +1,16 @@
+# test11 V1 (not in the repository): the original's I segment (f7290-f7547) -- fifteen Conscripts in a block walk east
+# past a standing Hammer of their own side that faces them (148 ahead of the block's centre), then back west. Original:
+# the Hammer never moves (no make-way, no push); the Conscripts split round it. Original frames.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h me SovietAntiVehicleVehicleTech1 near start 0 0 facing 180
+0: squad c me SovietAntiInfantryInfantry 15 near start -148 0 facing 0 spacing 22
+0: everyone stance HOLD_FIRE
+3: all stop
+15: c move near start 65 -10
+137: c move near start -388 52
+every 3: report h
+every 15: report c#1 c#2 c#3 c#4 c#5 c#6 c#7 c#8 c#9 c#10 c#11 c#12 c#13 c#14 c#15
+400: report h
+401: quit

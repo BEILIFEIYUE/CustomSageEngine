@@ -1,0 +1,64 @@
+# Map: -ra3skirmish map_mp_2_feasel5. Run it with GGC_RULES_ON=bridge (rules 4); without it there is no bridge to cross.
+# (bridges, commit 3; claude_docs/bridge_design_draft.md, four 2) Red Alert 3's bridges in the old (grid) pathfinder:
+# Snow Plow (map_mp_2_feasel5), one Soviet player. Bridge 2 (the test9 bridge) runs from its gatehouse 0 at
+# (1711.7, 3131.2) to its far gatehouse at (1961.5, 3621.2) (63 degrees, 550 long, 180 wide, deck z 210). Along its axis
+# the ground is the near bank (210) to about 97, the river (130, under the sea's 200) to 550, the far bank (210) from
+# about 552 (the SDK map's heightmap: ~/p2tools/bridge3/tools/water_pts.py).
+#   A Conscript (50 a second) and a Hammer (75) on the axis before the near end cross to the far bank: on the bridge
+#   (layer bridge, z over 205) at mid-bridge, then on the ground at their goals (about 90 and 130 beyond the far end).
+#   A Bullfrog (100, in the water) and a Dreadnought (50) cross under it on the river, 350 to each side of the axis
+#   (200 and 400 along it, ground 123-145): always layer ground, in the water, then at their goals.
+# "report bridges" gives each bridge's layer (no longer 0). Switches: GGC_RA3_BRIDGE_FOOTPRINT_OLD=1 (the deck's parts
+# take ground cells again: the ships may be stopped), GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1 (the navmesh's path: no bridge,
+# the land units go round or stop at the bank), GGC_RA3_BRIDGE_AFTER=1 (the layers registered after newMap).
+timebase: 15
+faction: Soviet
+players: 1
+0: report bridges
+0: spawn c me SovietAntiInfantryInfantry at 1690 3090 facing 63
+0: spawn h me SovietAntiVehicleVehicleTech1 at 1671 3051 facing 63
+0: spawn f me SovietAntiAirShip at 2114.4 3150.4 facing 153
+0: spawn d me SovietAntiStructureShip at 1581.6 3646.5 facing -27
+1: expect c layer ground
+1: expect h layer ground
+1: expect f water
+1: expect d water
+10: c move at 2000 3700
+10: h move at 2020.6 3737
+10: f move at 1490.7 3468.3
+10: d move at 2205.2 3328.6
+40: report c h f d
+40: expect f layer ground
+40: expect f water
+60: expect f layer ground
+70: expect h layer bridge
+70: expect h z > 205
+80: expect f layer ground
+80: report c h f d
+95: expect h layer bridge
+95: expect h z > 205
+100: expect c layer bridge
+100: expect c z > 205
+115: expect d layer ground
+115: expect d water
+120: report c h f d
+140: expect c layer bridge
+140: expect c z > 205
+140: expect d layer ground
+160: report c h f d
+200: report c h f d
+300: expect f distance at 1490.7 3468.3 < 60
+300: expect f layer ground
+450: expect c distance at 2000 3700 < 30
+450: ifenv GGC_RULES_ON!=physics,fsm expect c layer ground
+450: expect h distance at 2020.6 3737 < 30
+450: expect h layer ground
+450: expect d distance at 2205.2 3328.6 < 80
+450: expect d layer ground
+450: report c h f d
+460: quit
+# (e6_r30, the user's decision of 11-13) rules 4 (line 53 above is now rules 3's alone): c's goal (2000, 3700) lies in
+# bridge 2's quadrangle's end band; 85F8C0 (E1) gives layer 3, so it stops on the deck (the 20-unit cells' bridge
+# layers); the old expectation was the navmesh's, which put it on the ground. GGC_RA3_G20_LAYERS_OLD=1: as before
+450: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_G20_LAYERS_OLD!=1 expect c layer bridge
+450: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_G20_LAYERS_OLD=1 expect c layer ground

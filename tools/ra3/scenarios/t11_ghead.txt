@@ -1,0 +1,24 @@
+# test11 V1: S1 head-on in a real one-tank gap (the plants of t11_gmerge): push_s1's set-up with a closed wall.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn w1 neutral SovietPowerPlant near start 0 55 solid
+0: spawn w2 neutral SovietPowerPlant near start 0 -55 solid
+0: spawn w3 neutral SovietPowerPlant near start 0 115 solid
+0: spawn w4 neutral SovietPowerPlant near start 0 -115 solid
+0: spawn w5 neutral SovietPowerPlant near start 0 175 solid
+0: spawn w6 neutral SovietPowerPlant near start 0 -175 solid
+0: spawn w7 neutral SovietPowerPlant near start 0 235 solid
+0: spawn w8 neutral SovietPowerPlant near start 0 -235 solid
+0: spawn w9 neutral SovietPowerPlant near start 0 295 solid
+0: spawn w10 neutral SovietPowerPlant near start 0 -295 solid
+0: spawn w11 neutral SovietPowerPlant near start 0 355 solid
+0: spawn w12 neutral SovietPowerPlant near start 0 -355 solid
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -250 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start 250 0 facing 180
+0: everyone stance HOLD_FIRE
+15: h1 move near start 250 0
+15: h2 move near start -250 0
+every 3: report h1 h2
+600: report h1 h2
+601: quit
