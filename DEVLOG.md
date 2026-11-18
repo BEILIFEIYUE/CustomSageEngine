@@ -129,6 +129,54 @@
 
 ## 2026-11-06
 
+### 规则 4 · AI 时机续包：运输装载也走命令表（GGC_RA3_AI_BOARDNOW_OLD）、表内命令用玩家的 source（GGC_RA3_AI_SOURCE_OLD）、电脑的技能命令进表（GGC_RA3_AI_POWERLIST_OLD）、展开中的单位不再接表内命令（GGC_RA3_AI_DEPLOYBUSY_OLD），默认新
+- **范围**：协调方 11-18 批的 AI 时机续包。四个开关只在规则 4 局、电脑命令表开着时生效，=1 回旧；四个都 =1 时和 3515d0a7c 相同。
+  - 原计划的第 3 项（进入改走 528 → 61 → 54，GGC_RA3_AI_ENTER_OLD / r33 文档里的 GGC_RA3_AI_ENTER54_OLD）**没有做**：协调方 11-18 撤掉了，54 MoveToGoalAndEnter（803EC0）单列一包，排在 W-3a 之后（DEFERRED）。r33 文档里写的 GGC_RA3_AI_ENTER54_OLD 从来没有落地，代码里没有这个开关。
+  - 第 4 项（arrival() 的 close / AI+0x188）只做了诊断：close 全是 1.000，和原版一致；AI+0x188 偶尔不为 0，单列 DEFERRED。
+- **原版依据**：
+  - t33c-new（r33_E3_t33c_new.md 1-5 / 1-6，E3）：段 5 直接下的例外 0 次，电脑装运输工具走 501 + 528 → 下一帧段 1 → cmd 61；source 跟命令种类走、不分人和电脑：532 / 556 移动、525 攻击、528 进入、524 撤出一律 0，510 / 512 技能、521 放建筑一律 2；技能和移动一样是 [CE2FC0] 上的消息，下一帧段 1 按造的先后执行。
+  - t33c-new 追加题（r33_E3_t33c_new_p3.md，E3）：盟军电脑 134 条技能；展开类 2 段，展开中和展开后电脑一条别的命令都没下，只每 3 帧重下同一个展开；开关类 7 段，技能后 150 帧内 0 次移动 / 攻击，技能当帧段 3 由 7DA0D9 把技能前的命令补执行回来；回停机坪（普通 cmd 61）会被移动直接顶掉，和我们 S3-3 叫停的结果一样。神风、Bonzai、Roar 等没有样本（要帝国 / 苏联电脑局）。
+- **改法**：
+  - 第 1 项 BOARDNOW：去掉 RA3AIStrategy `boardLifted` 里的 AIOrderNow，运输装载和别的电脑命令一样进表。AIOrderNow 留着，只在 =1 时用。
+  - 第 2 项 SOURCE：`runAIPlayerOrders` 执行表内单位命令时传 CMD_FROM_PLAYER（表里的技能命令不改，仍是技能自己的 CMD_FROM_AI）。各检查点一处没动。STAND-IN：攻击移动、守卫、猎杀、闲置、忙、朝向、撤出、移动并撤出在 trace 里没见过对应消息，照移动用 0。
+  - 第 2b 项 POWERLIST：RA3AI* 里 16 处 `spm->doSpecialPower` / `AtObject` / `AtLocation`（useAbilities 9、eggs 展开 1、扩张展开 1、应急 MCV 展开 1、基地车收起 1、RA3AIPowers 支援技能 3）改调 `RA3Orders::aiPlayerPower*`：表开着时进表（物体 ID、技能、目标 ID、点、角度、选项），下一帧段 1 和单位命令一起按先后执行，执行时还是原来那个模块调用；物体或目标没了、技能模块找不到就丢掉。表里有技能命令时，CRC 多写角度和选项（技能 ID 放在 arg）。STAND-IN：放建筑、生产、升级、选择仍立即执行（"其他命令进表"包）。
+  - 第 5 项 DEPLOYBUSY（协调方 11-18 在 E3 p3 之后加的）：`keepAIOrder` 里，单位是会展开成建筑的那类（`RA3AI::unpacksOf`：MCV、扩张车、日本的蛋），展开技能正在进行、或者它的展开命令还在表里，给它的表内单位命令一律丢掉（GGC_RA3_ORDERS_LOG=1 时打印）。STAND-IN（依据 E3 p3 3-2）：原版自己的规则不知道，只知道那一局它一条都没下；别的技能（开关、神风、Bonzai……）不限制。
+  - **SOURCE 的新档要和 POWERLIST 的新档一起才对**：表内命令用玩家的 source 以后，会像玩家命令一样按 AIUpdate 的 S3-3（RA3SpecialAbilityUpdate::onCommand）叫停单位正在进行的技能；技能不进表时，同一段 5 里先定的移动下一帧才执行、后定的技能当帧就开始，移动就把技能叫停了（e6v2c：ai2 的 Sputnik 展开因此被打断，第 11 / 13 行变红）。
+- **诊断**（e6v1 / e6v2 / e6v2b / e6v2c / e6w1 / e6k1，DIAGNOSIS ONLY，都已撤）：
+  - **只改 source（e6v1，第 2 项单开）**：ai2 第 11 / 13 行变红（苏联前哨 0、矿场 2）。按原因计数（ai6v6 d）：表内命令改了 source 7540 条；WeaponSet 980（中立不可打 / 盟友）拒绝 5 次；setGoalPositionClipped 的玩家分支、守卫点裁剪走到 6664 / 477 次，但坐标真被改动的次数是 0（e6v2）；WeaponSet 897 / 1006、ForbidPlayerCommands、4871 / 5902 的闲置、ActionManager"没有能用的武器"都是 0。
+  - **叫停**（e6v2c，只数 callOff 真叫停的；调用点用 std::source_location 记下令处）：ai6v6 110 次。74 次是"做决定时技能已在进行"（MCV 展开中被 RA3AIMicro 693 碾压移动 / 1035 躲炮弹叫停 66 次，神风等 8 次）；36 次是"下命令后技能才开始"（同一段 5 里先定移动、后直接下技能，下一帧移动执行把技能叫停：躲技能落点 972 叫停 Bonzai 13 次，gather 687 叫停各种展开 13 次等）。ai2 的两次（f3338 Sputnik、f3472 Prospector）都是后一类，CRC 第一个分叉在 f3301–f3400，正好在这里。
+  - **技能进表 + DEPLOYBUSY 以后**（e6w1，d 对 y1 = DEPLOYBUSY_OLD=1）：ai2 两档都 3 / 0；"下命令后才开始"一类全部场景 0 次；展开类叫停 d 档 0 次（y1 档 ai6v6 MCV 61 次、pf_survey2 日本蛋 4 次）；DEPLOYBUSY 丢掉的表内命令 ai6v6 85 条、pf_survey2 3 条。d 档剩下的叫停全是"做决定时已在进行"：ai6v6 133 次（神风 129、Roar 2、TriggerLeap 1、Bark 1），ai_island 30 次（神风），pf_survey2 / 3 / 5 各 2 次。技能命令进表 ai6v6 3438 条、执行 3436 条（2 条物体没了）。
+  - **神风按单位**（e6k1）：ai6v6 只有 3 艘 Yari（JapanNavyScoutShip，KamikazeAttack，我们的 ModuleTag_RA3SpecialAbility1）：开始 266、触发 266、叫停 129 次，叫停全在状态 3（PACK，触发后 BusyForDuration 的 3 秒），叫停后中位 9 帧再开始；3 艘最后都在某次触发后死掉（f10452 / f10797 / f10805），不是"永远撞不上"。原因是我们只把 BusyForDuration 当收尾时长、忙期里可以被叫停（原版那 3 秒就是冲撞），下一包 BUSY 小包（GGC_RA3_ABILITY_BUSY_OLD）处理；另外推测我们触发后潜艇本身不消失（原版的 BezierProjectile 冲撞没实现），记入 DEFERRED。
+  - **只读核查**（写进 DEFERRED，本包不改）：① 重下同一个展开：我们在技能进行中直接忽略（`initiateIntentToDoSpecialPower` 在 m_state != IDLE 时返回 FALSE），不重启、不取消，但也不采用新目标点；原版每 3 帧重下、每次重算到展开点的路，展开点小幅变化。② 开关技能（RECONSTITUTE_STORED_COMMAND，25 个里 22 个）切换时存下单位的命令、切完还回来；没有展开时间的当帧还（进表后在段 1 切换、同帧 AI 更新还回来，接近原版的 7DA0D9），有 UnpackTime 的要切完才还，原版技能当帧就补执行；另外 3 个不带 RECONSTITUTE 的开关原版没有样本。
+- **验证**：冒烟 e6w2（exe 272b05fc）+ c67（前缀 lr67，同一个 exe，不重新编译）；对 e6t2d / lr66（= 3515d0a7c）。
+  - **exe**：e6k1（神风诊断）重新编译过，诊断撤掉后把 e6w2 的 exe / pdb 原样拷回（md5 272b05fc 核过），c67 / c67o1 用的就是它。提交前把注释里 DEPLOYBUSY 的项号从 item 4 改成 item 5（只改注释）。
+  - **分工**：
+    - e6w2 跑六档 d / o / b1 / p1 / s1 / y1：d / o 跑 g2 g3 g4 a b p o xr4 xr4g2 k oldo oldp d e9 3br 4fbr 4dbr sg ai，b1 / p1 / s1 / y1 跑 g4 xr4 ai；六档都跑 ai6v6。
+    - c67 补其余部分：fullpar（回放和它的各组）、ee / e3、强检 104 个、pf 组、early end、o1（四个都 =1）的剩余组、交叉组 x1 / x2。o1 的 t11 / pl / oldpl / oldt11 第一次又漏了 fullpar 的 $B（和 c66 同一个作业错误，exit 139），补跑 c67o1。
+  - **o 档**（四个都 =1）在 e6w2 跑过的所有组和 ai6v6（3f333167）都等于 3515d0a7c；c67 的 o1 剩余组 t11 pl olda oldpl oldt11 ee e3 等于 lr66。
+  - **d 档期望**在所有组都不变（每个场景的失败行都和 e6t2d / lr66 一样）。电脑局：ai2 3 / 0、aiwalls 4 / 0、aitransport 4 / 1（第 29 行，老问题）、aiemergency 5 / 0、aipowers 11 / 0、ai_island 不变。
+  - **d 档 CRC** 只在有电脑玩家的规则 4 场景变：
+    - g4 / xr4 各 7 个：ai2、aiemergency、aipowers、aiwalls、pf_survey2 / 3 / 5（pf_survey12 / 4 / 6、aitransport 不变）；
+    - k 2 个：ai_island_d / ai_island_o；
+    - 4fbr / 4dbr 各 5 个：跑 pf 地图的大局；
+    - ai 组 10 个 r4 局；ai6v6。
+  - 没有电脑玩家的规则 4 场景全同；规则 2 / 3（g2 g3 xr4g2）、oldo / oldp、d / e9 / 3br / sg 全同。
+  - **单开档**（只作记录）：b1、s1、y1 期望都不变；p1（POWERLIST_OLD=1、SOURCE 新）ai2 第 11 / 13 行红，就是"SOURCE 新档要配 POWERLIST 新档"那种情况。CRC 变的个数（g4）：b1 7、p1 9（多 pf_survey12 / 4 / 6）、s1 5（ai2、aipowers、pf_survey2 / 3 / 5）、y1 7。
+  - **c67 结果**：
+    - fullpar：将军回放和 RA3 回放的 14 行和 lr66 逐字相同（将军 0 差）；g2 g3 a b p o t11 pl olda oldp oldt11 oldo oldpl 等于 lr66；g4 等于 e6w2 的 d 档；
+    - ee / e3 等于 lr66；
+    - 强检 104 个（加四个新开关）：hr4 / hr4g2 / hee / he3 / he9 / hd 的 CRC 和期望全部等于 lr66h；
+    - pf 组：只有 ai6v6 的四档变了，验收场景的 d / o 档都不变；
+    - early end 等于 lr66；
+    - o1（四个都 =1）：t11 / pl / olda / oldpl / oldt11 / ee / e3 全部等于 lr66（t11 / pl / oldpl / oldt11 是 c67o1 补跑的结果）；
+    - 交叉组 x1 / x2：g4 / xr4 的失败场景（aitransport、guardian、navalabilities、slaves）和默认档、lr66 的交叉组相同；ai6v6 正常跑完。
+  - **perf**（只作记录，不挡提交；UTC 07:08–07:29，exe 272b05fc，开跑前通知协调方，3 分钟后放标志文件；两端 tasklist 都为空）：
+    - r4 最坏 30.48 / 31.17 / 30.21 / 32.77 ms，平均 5.62 / 6.47 / 5.69 / 5.57（均 5.84；c66p 6.09）；超过 16 ms 的帧 153–201（c66p 313–369）；去掉 AI 玩家最坏 28.89（c66p 29.53）。
+    - 规则 3：去掉 AI 玩家最坏 20.62；br_r4 15.91；br_r3 38.37（不是门）。
+    - 最重的帧都是前一帧有一批 8 万格级的路线搜索：f21665（前一帧 83259 格，pathfind 21–23）、f24497（前一帧 82148 格，pathfind 20.2）、f14436（前一帧 82584 格）。四局 CRC 相同（= e6w2 d 档的 ai6v6），不是机器卡顿。Claude 桌面进程这 21 分钟 CPU：28692 1569 → 1611 秒、23668 605 → 620 秒，其余不动。
+    - **照抄原版**：技能和单位命令一起延后一帧、按先后执行，本身不加单项开销。**对局走向变化**：d 档 ai6v6 和 3515d0a7c 的分叉，> 16 ms 的帧数比 c66p 少。**我们实现的开销**：表里多了技能命令（ai6v6 每局 3438 条）的记录和执行、DEPLOYBUSY 在 keepAIOrder 里查一次 unpacksOf / activeFor 并扫一遍表（表很短），都在 commands / players 段里，没有单独计时（推测量级很小）。
+- **DEFERRED**：神风按单位的数据和"潜艇触发后不消失、AI 不带目标下神风"（推测）；重下同一个展开不采用新目标点；有 UnpackTime 的开关切完才还命令；BusyForDuration / FreezeAfterTriggerDuration（下一包 BUSY 小包，GGC_RA3_ABILITY_BUSY_OLD，先写计划）和第三十四轮 IDA 要问的几处（785870 和 +248 的读者、WeaponFire +148 何时清、命令 45 进行中 787500 怎么处理新命令、+128 的读者、773E10 的 +52 / +56）；6D9920 / 7562A0 不做；54 MoveToGoalAndEnter 单列一包排在 W-3a 之后。
+
 ### 规则 4 · AI 时机包：电脑玩家在第二批之前做决定（GGC_RA3_AI_PHASE_OLD），单位命令挂到下一帧命令段、玩家命令之后执行（GGC_RA3_AI_ORDERLIST_OLD），默认新
 - **范围**：协调方 11-17 批的 AI 时机包（R33-12 (1)(2)，r33_results_B_p2.md 3-1 到 3-4 和第五节）。两个开关只在规则 4 局（`Pathfinder::ra3Rules4Game`）生效，=1 回旧；两个都 =1 时和 953153e3a 相同。AI_SOURCE_OLD（source 0）和 R33-16 (a) 这次不做。
 - **原版**（E2 4F81F0 + E3 t19m3）：

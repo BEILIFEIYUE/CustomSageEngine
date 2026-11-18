@@ -1304,9 +1304,10 @@ Bool RA3AIPlayer::boardLifted( Operation &op )
 		++outside;
 		if (now == op.liftSince || p->getAI()->isIdle())
 		{
-			// (rules 4, the AI timing package) STAND-IN: the boarding goes at once, for R33-12 3-2-4's exception (AIHuntTactic
-			// 8C8E60 -> 571F60, cmd 69 into a transport, given in segment 5 itself); the correspondence not checked
-			const RA3Orders::AIOrderNow boardNow;
+			// (rules 4, the AI timing package) the boarding through the list as every AI order (the AI timing continuation,
+			// t33c-new: the original's loading is 501 + 528 -> cmd 61 in the next frame); GGC_RA3_AI_BOARDNOW_OLD=1: at once,
+			// as 3515d0a7c (for R33-12 3-2-4's exception, AIHuntTactic 8C8E60 -> 571F60 cmd 69, which the trace never shows)
+			const RA3Orders::AIOrderNow boardNow(RA3Orders::aiBoardNowOld());
 			RA3Orders::aiEnter(p->getAI(), RA3Orders::ORIGIN_AI_PLAYER, room, CMD_FROM_AI);
 		}
 	}
@@ -1547,7 +1548,7 @@ void RA3AIPlayer::updateExpansion( size_t i )
 					    un.building->getName().str(), node->getPosition()->x, node->getPosition()->y);
 				continue;
 			}
-			spm->doSpecialPowerAtLocation(&pos, INVALID_ANGLE, 0);
+			RA3Orders::aiPlayerPowerAtLocation(u, spm, &pos, INVALID_ANGLE, 0);
 			if (reportFrames())
 				say("%s: %s: %s to unpack at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
 				    p.strategicStates[op.state]->name, u->getTemplate()->getName().str(), pos.x, pos.y);

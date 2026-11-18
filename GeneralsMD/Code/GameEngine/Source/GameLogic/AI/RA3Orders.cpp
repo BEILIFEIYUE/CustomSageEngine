@@ -24,11 +24,15 @@
 
 #include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
 #include "Common/Player.h"
+#include "Common/SpecialPower.h"	// (item 2b) the AI player's powers
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AIPathfind.h"	// (AI timing package) Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/SpecialPowerModule.h"	// (item 2b)
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (item 5) RA3SpecialAbilityUpdate::activeFor
+#include "GameLogic/RA3AIPlayer.h"	// (item 5) RA3AI::unpacksOf
 #include "GameLogic/Object.h"
 #include "GameLogic/SageFsm.h"	// (F7: order96)
 
@@ -98,7 +102,8 @@ Int s_aiPlayerOrders = 0;	// (2026-11-04) RA3Orders::givingAIPlayerOrder
 enum AIOrderKind
 {
 	AIO_IDLE, AIO_BUSY, AIO_MOVE, AIO_MOVE_EVACUATE, AIO_ATTACK, AIO_ATTACK_MOVE, AIO_HUNT, AIO_ENTER, AIO_EXIT,
-	AIO_EXIT_INSTANTLY, AIO_EVACUATE, AIO_GUARD, AIO_FACE
+	AIO_EXIT_INSTANTLY, AIO_EVACUATE, AIO_GUARD, AIO_FACE,
+	AIO_POWER, AIO_POWER_AT_OBJECT, AIO_POWER_AT_LOCATION	// (item 2b) the AI player's special powers
 };
 struct AIOrder
 {
@@ -109,12 +114,30 @@ struct AIOrder
 	Int arg;			///< maxShotsToFire / the guard mode / exposeStealthUnits
 	CommandSourceType source;
 	Int player;			///< the unit's controlling player's index when given (its CRC)
+	const SpecialPowerTemplate *power;	///< (item 2b) a power order's power (its ID in arg)
+	Real angle;			///< (item 2b) AIO_POWER_AT_LOCATION's angle
+	UnsignedInt options;	///< (item 2b) a power order's command options
 };
 std::vector<AIOrder> s_aiOrders;
 Int s_aiOrderNow = 0;	///< RA3Orders::AIOrderNow
 Bool s_aiOrdersRunning = FALSE;
 
-/// TRUE: kept for runAIPlayerOrders (an AI player's order, the list on, not one of its own run, not AIOrderNow)
+/// (item 5) obj unpacks into a building (RA3AI::unpacksOf) and that ability goes on, or its unpack waits in the list
+Bool deployBusy(const Object *obj)
+{
+	const RA3AI::Unpacks &u = RA3AI::unpacksOf(obj->getTemplate());
+	if (u.building == nullptr || u.power == nullptr)
+		return FALSE;
+	if (RA3SpecialAbilityUpdate::activeFor(const_cast<Object *>(obj), u.power->getID()))
+		return TRUE;
+	for (const AIOrder &o : s_aiOrders)
+		if (o.unit == obj->getID() && o.kind >= AIO_POWER && o.power == u.power)
+			return TRUE;
+	return FALSE;
+}
+
+/// TRUE: kept for runAIPlayerOrders (an AI player's order, the list on, not one of its own run, not AIOrderNow); (item 5)
+/// TRUE too, not kept, for a unit unpacking (aiDeployBusyOn)
 Bool keepAIOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, Int kind, const Object *target, const Coord3D *pos,
 	Int arg, CommandSourceType cmdSource)
 {
@@ -124,6 +147,13 @@ Bool keepAIOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, Int kind, cons
 	const Object *obj = ObjectOfModule::get(ai);
 	if (obj == nullptr)
 		return FALSE;
+	if (RA3Orders::aiDeployBusyOn() && deployBusy(obj))
+	{
+		if (s_log)
+			fprintf(stderr, "[orders] f%u %u %s ai_player order %d dropped: unpacking\n", TheGameLogic->getFrame(),
+				(UnsignedInt)obj->getID(), obj->getTemplate()->getName().str(), kind);
+		return TRUE;
+	}
 	AIOrder o;
 	o.kind = kind;
 	o.unit = obj->getID();
@@ -135,8 +165,63 @@ Bool keepAIOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, Int kind, cons
 	o.source = cmdSource;
 	const Player *pl = obj->getControllingPlayer();
 	o.player = pl != nullptr ? pl->getPlayerIndex() : -1;
+	o.power = nullptr;
+	o.angle = 0.0f;
+	o.options = 0;
 	s_aiOrders.push_back(o);
 	return TRUE;
+}
+
+/// (item 2b) TRUE: an AI player's power order kept for runAIPlayerOrders (the list and the power list on, not one of the
+/// list's own run, not AIOrderNow)
+Bool keepAIPower(Object *obj, SpecialPowerModuleInterface *spm, Int kind, const Object *target, const Coord3D *pos,
+	Real angle, UnsignedInt commandOptions)
+{
+	if (s_aiOrdersRunning || s_aiOrderNow > 0 || obj == nullptr || spm == nullptr || !RA3Orders::aiPowerListOn())
+		return FALSE;
+	const SpecialPowerTemplate *power = spm->getSpecialPowerTemplate();
+	if (power == nullptr)
+		return FALSE;
+	AIOrder o;
+	o.kind = kind;
+	o.unit = obj->getID();
+	o.target = target != nullptr ? target->getID() : INVALID_ID;
+	o.pos.zero();
+	if (pos != nullptr)
+		o.pos = *pos;
+	o.arg = (Int)power->getID();
+	o.source = CMD_FROM_AI;	// (the ability's own commands: CMD_FROM_AI, ORIGIN_ABILITY; the original's 510 / 512: 2)
+	const Player *pl = obj->getControllingPlayer();
+	o.player = pl != nullptr ? pl->getPlayerIndex() : -1;
+	o.power = power;
+	o.angle = angle;
+	o.options = commandOptions;
+	s_aiOrders.push_back(o);
+	return TRUE;
+}
+
+/// (item 2b) a kept power order, as the AI player gave it: its object or target gone, or the power not there: dropped
+void runAIPower(const AIOrder &o)
+{
+	Object *obj = TheGameLogic->findObjectByID(o.unit);
+	SpecialPowerModuleInterface *spm = obj != nullptr && o.power != nullptr ? obj->getSpecialPowerModule(o.power) : nullptr;
+	if (spm == nullptr)
+		return;
+	switch (o.kind)
+	{
+	case AIO_POWER:
+		spm->doSpecialPower(o.options);
+		break;
+	case AIO_POWER_AT_OBJECT:
+		if (Object *target = o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr)
+			spm->doSpecialPowerAtObject(target, o.options);
+		break;
+	case AIO_POWER_AT_LOCATION:
+		spm->doSpecialPowerAtLocation(&o.pos, o.angle, o.options);
+		break;
+	default:
+		break;
+	}
 }
 Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
 
@@ -193,14 +278,62 @@ Bool aiOrderListOn()
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-AIOrderNow::AIOrderNow()
+AIOrderNow::AIOrderNow(Bool on) : m_on(on)
 {
-	++s_aiOrderNow;
+	if (m_on)
+		++s_aiOrderNow;
 }
 
 AIOrderNow::~AIOrderNow()
 {
-	--s_aiOrderNow;
+	if (m_on)
+		--s_aiOrderNow;
+}
+
+Bool aiBoardNowOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_BOARDNOW_OLD");
+	return !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
+}
+
+Bool aiSourceOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_SOURCE_OLD");
+	return !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
+}
+
+Bool aiDeployBusyOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_DEPLOYBUSY_OLD");
+	return aiOrderListOn() && !(v != nullptr && v[0] == '1');
+}
+
+Bool aiPowerListOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_POWERLIST_OLD");
+	return aiOrderListOn() && !(v != nullptr && v[0] == '1');
+}
+
+void aiPlayerPower(Object *obj, SpecialPowerModuleInterface *spm, UnsignedInt commandOptions)
+{
+	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER, nullptr, nullptr, 0.0f, commandOptions))
+		return;
+	spm->doSpecialPower(commandOptions);
+}
+
+void aiPlayerPowerAtObject(Object *obj, SpecialPowerModuleInterface *spm, Object *target, UnsignedInt commandOptions)
+{
+	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_OBJECT, target, nullptr, 0.0f, commandOptions))
+		return;
+	spm->doSpecialPowerAtObject(target, commandOptions);
+}
+
+void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, Real angle,
+	UnsignedInt commandOptions)
+{
+	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_LOCATION, nullptr, pos, angle, commandOptions))
+		return;
+	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
 }
 
 void clearAIPlayerOrders()
@@ -215,9 +348,17 @@ void runAIPlayerOrders()
 	std::vector<AIOrder> list;
 	list.swap(s_aiOrders);
 	s_aiOrdersRunning = TRUE;
+	const Bool sourceOld = aiSourceOld();
 	for (size_t i = 0; i < list.size(); ++i)
 	{
-		const AIOrder &o = list[i];
+		AIOrder o = list[i];
+		if (o.kind >= AIO_POWER)
+		{
+			runAIPower(o);	// (item 2b) the module's call (the source: the ability's own)
+			continue;
+		}
+		if (!sourceOld)
+			o.source = CMD_FROM_PLAYER;	// (item 2) the player's source for every kind the list holds (STAND-IN for the kinds not seen)
 		Object *unit = TheGameLogic->findObjectByID(o.unit);
 		AIUpdateInterface *ai = unit != nullptr ? unit->getAI() : nullptr;
 		if (ai == nullptr)
@@ -268,6 +409,11 @@ void crcAIPlayerOrders(Xfer *xfer, Int playerIndex)
 		xfer->xferInt(&o.arg);
 		Int src = (Int)o.source;
 		xfer->xferInt(&src);
+		if (o.kind >= AIO_POWER)	// (item 2b) a power order's angle and options too (its power's ID: arg)
+		{
+			xfer->xferReal(&o.angle);
+			xfer->xferUnsignedInt(&o.options);
+		}
 	}
 }
 

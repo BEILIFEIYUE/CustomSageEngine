@@ -357,7 +357,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				want = 0;
 			if (want != state)
 			{
-				spm->doSpecialPower(0);
+				RA3Orders::aiPlayerPower(unit, spm, 0);
 				m_powerUsed[unit->getID()] = now;
 				if (reportFrames() && getenv("RA3_AI_POWERS"))
 					say("%s: %s %s: %s (%s)", me, unit->getTemplate()->getName().str(), a.command, want ? "on" : "off",
@@ -385,7 +385,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 					const Real worth = worthAround(*unit->getPosition(), radius);
 					if (worth > 0.0f && worth > a.totalValue)
 					{
-						spm->doSpecialPower(0);
+						RA3Orders::aiPlayerPower(unit, spm, 0);
 						used = TRUE;
 					}
 					break;
@@ -417,11 +417,11 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				if (best && bestValue > a.totalValue)
 				{
 					if (a.atObject)
-						spm->doSpecialPowerAtObject(best, 0);
+						RA3Orders::aiPlayerPowerAtObject(unit, spm, best, 0);
 					else
 					{
 						Coord3D at = *best->getPosition();
-						spm->doSpecialPowerAtLocation(&at, INVALID_ANGLE, 0);
+						RA3Orders::aiPlayerPowerAtLocation(unit, spm, &at, INVALID_ANGLE, 0);
 					}
 					used = TRUE;
 				}
@@ -431,14 +431,14 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				if (!enemies.empty() && enemies.front().d2 <= 350.0f * 350.0f)
 				{
 					if (a.atObject)
-						spm->doSpecialPowerAtObject(enemies.front().obj, 0);
+						RA3Orders::aiPlayerPowerAtObject(unit, spm, enemies.front().obj, 0);
 					else if (a.atPosition)
 					{
 						Coord3D at = *enemies.front().obj->getPosition();
-						spm->doSpecialPowerAtLocation(&at, INVALID_ANGLE, 0);
+						RA3Orders::aiPlayerPowerAtLocation(unit, spm, &at, INVALID_ANGLE, 0);
 					}
 					else
-						spm->doSpecialPower(0);
+						RA3Orders::aiPlayerPower(unit, spm, 0);
 					used = TRUE;
 				}
 				break;
@@ -447,14 +447,14 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				if (!a.atObject && !a.atPosition && !strstr(a.command, "ReturnToAirfield") && ai->isMoving() &&
 				    distance2(*unit->getPosition(), o.at) > 600.0f * 600.0f && enemies.empty())
 				{
-					spm->doSpecialPower(0);
+					RA3Orders::aiPlayerPower(unit, spm, 0);
 					used = TRUE;
 				}
 				break;
 			case RA3AI::PU_INVULNERABILITY:
 				if (!a.atObject && !a.atPosition && hitLately(unit, LOGICFRAMES_PER_SECOND) && healthOf(unit) < 0.7f)
 				{
-					spm->doSpecialPower(0);
+					RA3Orders::aiPlayerPower(unit, spm, 0);
 					used = TRUE;
 				}
 				break;

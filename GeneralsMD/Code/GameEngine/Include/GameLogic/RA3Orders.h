@@ -37,6 +37,7 @@
 
 class AIUpdateInterface;
 class Object;
+class SpecialPowerModuleInterface;
 class Xfer;
 
 namespace RA3Orders
@@ -103,8 +104,8 @@ void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Co
 /// Ours: each such order kept, in the order given, and carried out by runAIPlayerOrders (GameLogic::update, after
 /// processCommandList, before the first batch); a unit or a target gone by then: dropped. Rules 4 only (a rules-4 game,
 /// Pathfinder::ra3Rules4Game); GGC_RA3_AI_ORDERLIST_OLD=1: at once, as before. STAND-IN: only the unit orders given here
-/// wait (the AI player's production, building and powers go at once; the original's message types 516 / 518 / 522 / 556 ...
-/// not known); no AIGroup (the original's 501 select + 532 move, its group helpers 82AD10 / 82B180): unit by unit
+/// wait (the AI player's production and building go at once: the original's message types 516 / 518 / 522 / 556 ... not
+/// known; its powers wait too: aiPowerListOn); no AIGroup (the original's 501 select + 532 move, its group helpers 82AD10 / 82B180): unit by unit
 Bool aiOrderListOn();
 /// carries out the AI players' waiting orders in the order given, then empties the list
 void runAIPlayerOrders();
@@ -112,13 +113,51 @@ void runAIPlayerOrders();
 void clearAIPlayerOrders();
 /// a player's waiting orders into its CRC (RA3AIPlayer::crc): nothing at all when it has none or the list is off
 void crcAIPlayerOrders(Xfer *xfer, Int playerIndex);
-/// STAND-IN (R33-12 3-2-4, E2: AIHuntTactic 8C8E60 -> 571F60, cmd 69 into a transport, given in segment 5 itself, not
-/// through [CE2FC0]; our transport lift's boarding (RA3AIPlayer::boardLifted) taken for it, the correspondence not
-/// checked): while one lives, the AI player's orders go at once
+/// (the AI timing continuation, item 1; the user's t33c-new, r33_E3_t33c_new.md 1-5, E3: cmd 69 in segment 5 0 times, the
+/// AI's transport loading 501 + 528 -> the next frame's segment 1 -> cmd 61) the transport boarding goes through the list as
+/// every other AI order. GGC_RA3_AI_BOARDNOW_OLD=1: at once, as 3515d0a7c (R33-12 3-2-4's exception, shown wrong); rules 4
+/// only (a rules-4 game)
+Bool aiBoardNowOld();
+/// while one made with TRUE lives, the AI player's orders go at once (only for GGC_RA3_AI_BOARDNOW_OLD=1 now)
 struct AIOrderNow
 {
-	AIOrderNow();
+	explicit AIOrderNow(Bool on = TRUE);
 	~AIOrderNow();
+	Bool m_on;
 };
+/// (the AI timing continuation, item 2; t33c-new 1-6, E3: the source goes by the command's kind, not by human or computer:
+/// 532 / 556 move, 525 attack, 528 enter, 524 exit all 0; 510 / 512 abilities, 521 placing a building 2) the list's
+/// orders run with the player's source (CMD_FROM_PLAYER) instead of CMD_FROM_AI. STAND-IN: attack move, guard, hunt, idle,
+/// busy, face, evacuate, move and evacuate have no message seen in the trace: 0 as the moves; what the source changes in
+/// our checks is Generals' (setGoalPositionClipped, ForbidPlayerCommands, surrendered units, WeaponSet's AI / player rules,
+/// ActionManager's enter checks): the AI's orders get the player's result there; and they call off an ability going on as a
+/// player's command does (AIUpdate's S3-3, RA3SpecialAbilityUpdate::onCommand; e6v2c: 110 times in an ai6v6 game, ai2's
+/// Sputnik unpacking), right only with aiPowerListOn (the abilities in the list in the order given, not before the moves
+/// decided ahead of them). GGC_RA3_AI_SOURCE_OLD=1: CMD_FROM_AI, as 3515d0a7c; rules 4 only (a rules-4 game)
+Bool aiSourceOld();
+/// (the AI timing continuation, item 2b; the coordinator 11-18 after e6v2c; t33c-new 1-6, E3: the original's abilities
+/// 510 / 512 are GameMessages as the moves are, run in the next frame's segment 1 in the order made, source 2) the AI
+/// player's special power orders (a unit's ability, a nanocore's / an MCV's / an expander's unpacking, packing up a yard,
+/// its own powers: what RA3AI* gave by doSpecialPower / AtObject / AtLocation) wait in the list too, in the order given
+/// among its unit orders: a move decided before an ability no longer calls the ability off a frame later (e6v2c: 36 of 110
+/// in an ai6v6 game, both in ai2). Carried out as before (the module's call; the ability's own commands CMD_FROM_AI,
+/// ORIGIN_ABILITY); its object or target gone by then: dropped. STAND-IN: placing a building, production, upgrades,
+/// selection still go at once (the original's 521 / 517 / 519 / 501 ...: a later package). Rules 4 with the list on;
+/// GGC_RA3_AI_POWERLIST_OLD=1: at once, as 3515d0a7c
+Bool aiPowerListOn();
+/// the AI player's power orders (aiPowerListOn: kept; otherwise the module's call at once)
+void aiPlayerPower(Object *obj, SpecialPowerModuleInterface *spm, UnsignedInt commandOptions);
+void aiPlayerPowerAtObject(Object *obj, SpecialPowerModuleInterface *spm, Object *target, UnsignedInt commandOptions);
+void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, Real angle,
+	UnsignedInt commandOptions);
+/// (the AI timing continuation, item 5; the coordinator 11-18; E3 r33_E3_t33c_new_p3.md 3-2: the original's computer gave
+/// its two unpacking vehicles no other command at all while and after they unpacked, only the same unpack again every 3
+/// frames, till cmd 50) the AI player gives no unit order (move, attack, enter, crushing, dodging: none of the list's
+/// kinds) to a unit that unpacks into a building (RA3AI::unpacksOf: an MCV, an expander, a nanocore) while that ability
+/// goes on, or while its unpack waits in the list: dropped, not kept (e6v2c: 74 of 110 ability call-offs in an ai6v6 game
+/// were such orders to MCVs unpacking: crushing, dodging). STAND-IN: the original's own rule for it is not known (only that
+/// it gave none in that game); the other abilities (toggles, Kamikaze, Bonzai...) are not held (no sample). Rules 4 with
+/// the list on; GGC_RA3_AI_DEPLOYBUSY_OLD=1: given, as 3515d0a7c
+Bool aiDeployBusyOn();
 
 }

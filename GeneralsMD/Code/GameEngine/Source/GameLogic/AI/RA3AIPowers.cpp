@@ -524,14 +524,14 @@ void RA3AIPlayer::usePlayerPowers()
 		if (!aimPower(*h.a, h.source, taken, at, target, value))
 			continue;
 		if (target)
-			spm->doSpecialPowerAtObject(target, 0);
+			RA3Orders::aiPlayerPowerAtObject(h.source, spm, target, 0);
 		else if (h.a->atPosition)
 		{
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
-			spm->doSpecialPowerAtLocation(&at, INVALID_ANGLE, 0);
+			RA3Orders::aiPlayerPowerAtLocation(h.source, spm, &at, INVALID_ANGLE, 0);
 		}
 		else
-			spm->doSpecialPower(0);
+			RA3Orders::aiPlayerPower(h.source, spm, 0);
 		taken.push_back(at);
 		if (reportFrames())
 			say("%s: uses %s (%s) at %.0f %.0f%s%s, worth %.0f", nameOf(m_player), h.a->power->getName().str(),

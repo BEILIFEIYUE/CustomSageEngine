@@ -249,7 +249,7 @@ void RA3AIPlayer::deployMCV( Object *mcv )
 			say("%s: no place for %s near %.0f %.0f", nameOf(m_player), u.building->getName().str(), center.x, center.y);
 		return;
 	}
-	spm->doSpecialPowerAtLocation(&pos, INVALID_ANGLE, 0);
+	RA3Orders::aiPlayerPowerAtLocation(mcv, spm, &pos, INVALID_ANGLE, 0);
 	if (order)
 	{
 		order->at = pos;
@@ -404,7 +404,7 @@ void RA3AIPlayer::updateEmergencies()
 				}
 			if (!hurt && !engineer)
 				continue;
-			spm->doSpecialPower(0);
+			RA3Orders::aiPlayerPower(yard, spm, 0);
 			m_packedFrame = now;
 			m_emergency |= EM_YARD_IN_DANGER;
 			if (reportFrames())

@@ -58,6 +58,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/RA3Orders.h"	// (the AI timing continuation, item 2b) its powers through the list
 #include "Common/LogicSwitch.h"	// (e19_exp) GGC_LOGIC_ENV
 #include "Common/OpenCNCRules.h"	// (e19_exp) rules 4
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -1192,7 +1193,7 @@ void RA3AIPlayer::updatePlacement()
 				    m_placeCodes[LBC_NO_CLEAR_PATH] + m_placeCodes[LBC_GENERIC_FAILURE]);
 			continue;
 		}
-		spm->doSpecialPowerAtLocation(&pos, INVALID_ANGLE, 0);
+		RA3Orders::aiPlayerPowerAtLocation(egg, spm, &pos, INVALID_ANGLE, 0);
 		if (order)
 		{
 			order->at = pos;
