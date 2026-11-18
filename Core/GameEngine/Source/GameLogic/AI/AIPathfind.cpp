@@ -13274,6 +13274,13 @@ static Bool ra3EdgePlayableOn() { return Pathfinder::ra3Rules4Game() && !ra3Pinc
 static Bool ra3ZoneLinkOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_LINK_OLD") ); }
 static Bool ra3RouteResumeOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_ROUTE_RESUME_OLD") ); }
 static Bool ra3G20BestRouteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_ROUTE_OLD") ); }
+// (the G20_BEST_STAND package, the coordinator 11-18; claude_docs r32_T19_b2.md / _p2.md) 6AEA20's stand step on Red Alert
+// 3's cells for every node that comes to it (ra3Grid20Search: standFits), in a rules-4 game; GGC_RA3_G20_BEST_STAND_OLD=1: a
+// node an expansion pushed stands (standAt), as before
+static Bool ra3G20BestStandOn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_STAND_OLD") ); }
+// (the same, the coordinator 11-18) the no-route best cell's "and the cell stood on" (the same 6AC440 in 6AEA20; R32-T19 saw a
+// route only: its own switch) with standFits too; GGC_RA3_G20_BEST_STAND_NR_OLD=1: standAt, as before
+static Bool ra3G20BestStandNROn() { return Pathfinder::ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_G20_BEST_STAND_NR_OLD") ); }
 static Bool ra3G20SeedOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
 Bool Pathfinder::ra3G20CompleteOld() { return ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_COMPLETE_OLD") ); }
 Bool Pathfinder::ra3Ring1On() { return !ra3RouteResumeOld(); }
@@ -15316,6 +15323,71 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 		ra3G20Box( obj, n, X, Y, FALSE, X, Y, RA3Q_TERRAIN | RA3Q_LAYER, TRUE, TRUE, !boxOld, ignore, surfaces, ctx, L );
 		return !ctx.reject;
 	};
+	// (the G20_BEST_STAND package, the coordinator 11-18; claude_docs r32_T19_b2.md / _p2.md, R32-T19 (E-trace): the original's
+	// 6AEA20 -> 6AC440 -> 6A6E40 (its caller 0x6AC46B) -> 69FCF0; the rule as IDA round 23 23.2.1-23.2.3 reads 6A6E40 / 69FCF0,
+	// as ra3GoalFits has it) 6AEA20's stand step for every node that comes to it: one an expansion pushed, a seed, the start.
+	// The footprint [X - n / 2, X - n / 2 + n)^2 of Red Alert 3's cells (the node's layer's; the ground's where it has none):
+	// a cell off the cells (1), a cliff (2: type 2), impassable (3: 5 / 6), a structure's not of the ignored obstacle (4: 4)
+	// -> no; then 69FCF0's goal claims on our 2 x 2 cells under it (5; ra3GoalFits' rule: obj's own, the ignored obstacle's
+	// and a squad mate's left out; an ally's no; an enemy's or a neutral's no when it stands at its goal (UNIT_PRESENT_FIXED),
+	// obj cannot crush it and obj is not PATH_THROUGH_INFANTRY over infantry). 0: it stands. A node refused is still
+	// expanded (6AEA20 gives 1: the trace's pops and counts the same either side). test19_2o b2 (original f3330-3830): 488
+	// stand steps, the 45 refusals in our cell dump and the 374 accepts all told apart by a cliff in (X-1..X) x (Y-1..Y).
+	// STAND-IN: the types 1 / 7 (water), 3, 9 / 10 (a crushable's, a wall piece's) not refused (69FCF0 as round 23 reads it:
+	// 2, 5, 6, 4); 69FCF0's gate (+0x14), the bit 0x40000 with 6DD470 and 6A6E40's units left out (a8) not mapped (as
+	// ra3GoalFits). Rules 4: a route's why = 4 (ra3G20BestStandOn; GGC_RA3_G20_BEST_STAND_OLD=1: standAt, as before), no route's
+	// "and the cell stood on" (ra3G20BestStandNROn; GGC_RA3_G20_BEST_STAND_NR_OLD=1: standAt, as before)
+	const Bool standNew = ra3G20BestStandOn();
+	const Bool standNewNR = ra3G20BestStandNROn();
+	const Bool standPTI = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
+	auto standClaim = [&]( Int stCi, Int stCj, PathfindLayerEnum stLayer ) -> Bool
+	{
+		for (Int stB = 2 * stCj; stB <= 2 * stCj + 1; ++stB)
+			for (Int stA = 2 * stCi; stA <= 2 * stCi + 1; ++stA)
+			{
+				PathfindCell *stPc = getCell( stLayer, stA, stB );
+				if (stPc == nullptr)
+					return FALSE;
+				if (stPc->getFlags() == PathfindCell::NO_UNITS)
+					continue;
+				const ObjectID stGu = stPc->getGoalUnit();
+				if (stGu == obj->getID() || stGu == ignore || stGu == INVALID_ID)
+					continue;
+				Object *stUnit = TheGameLogic->findObjectByID( stGu );
+				if (stUnit == nullptr || sameSquad( obj, stUnit ))
+					continue;
+				if (obj->getRelationship( stUnit ) == ALLIES)
+					return FALSE;	// (an ally's goal claim)
+				if (stPc->getFlags() != PathfindCell::UNIT_PRESENT_FIXED)
+					continue;	// (6DD350: it does not stand at its goal)
+				if (RA3Push::crushes( obj, stUnit, TRUE ))
+					continue;	// (75CE20 with 2)
+				if (standPTI && stUnit->isKindOf( KINDOF_INFANTRY ))
+					continue;
+				return FALSE;
+			}
+		return TRUE;
+	};
+	auto standFits = [&]( Int k ) -> Int
+	{
+		const Int stX = kX( k ), stY = kY( k ), stL = kL( k );
+		for (Int stJ = stY - n / 2; stJ < stY - n / 2 + n; ++stJ)
+			for (Int stI = stX - n / 2; stI < stX - n / 2 + n; ++stI)
+			{
+				const RA3Cell *stC = stL >= 2 ? ra3CellL( stL, stI, stJ ) : ra3Cell( stI, stJ );
+				if (stC == nullptr)
+					return 1;
+				if (stC->type == 2)
+					return 2;
+				if (stC->type == 5 || stC->type == 6)
+					return 3;
+				if (stC->type == 4 && !(stC->owner != INVALID_ID && stC->owner == ignore))
+					return 4;
+				if (!standClaim( stI, stJ, stC->layer >= 2 ? (PathfindLayerEnum)stC->layer : LAYER_GROUND ))
+					return 5;
+			}
+		return 0;
+	};
 	auto routeZAt = [&]( Int k ) -> Real
 	{
 		if (layersOn)
@@ -15361,7 +15433,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				return TRUE;	// (e6_r30: a bridge's node, the goal off the bridges)
 			const Int dx = abs( gX - X ), dy = abs( gY - Y );
 			const Int score = (Int)(float)((float)((float)((float)nd.g * 0.01f) * (float)nd.g) * RA3_BEST_COST_FACTOR + (float)(dx * dx + dy * dy));
-			if (score < bestScore && standAt( k ))
+			if (score < bestScore && (standNewNR ? standFits( k ) == 0 : standAt( k )))
 			{
 				bestScore = score;
 				best = k;
@@ -15396,7 +15468,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 			why = 3;
 			return TRUE;
 		}
-		if (!standAt( k ))
+		if (standNew ? standFits( k ) != 0 : !standAt( k ))
 		{
 			why = 4;
 			return TRUE;
