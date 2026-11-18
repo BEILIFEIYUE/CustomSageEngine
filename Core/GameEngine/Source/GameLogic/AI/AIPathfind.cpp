@@ -4070,12 +4070,18 @@ static UnsignedInt ra3ZoneKeyOf( const Pathfinder::RA3Cell &c )
 }
 
 // 695C10 / 688FE0's join of two zones for the surface class k
+// (P-E PF-14, the coordinator 11-18; DEFERRED 161, r33_static_zone_p2.md 6-12 / r33_static_zone.md 3.2, E2 695CAF-695D9A)
+// 695C10 joins two zones of the same type with the layers agreeing for k = 0 only; for k >= 1 by "(the same layer, or the
+// same type with the layers agreeing) and both types in k's set". Ours joined the same type for every k. Rules 4 (the
+// zones are); GGC_RA3_ZONE_JOIN_OLD=1: as before
+static Bool ra3ZoneJoinOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZONE_JOIN_OLD") ); }
 static Bool ra3ZoneJoin( Int k, UnsignedInt ka, UnsignedInt kc )
 {
 	const UnsignedInt ta = ka & 15, tc = kc & 15, la = (ka >> 4) & 63, lc = (kc >> 4) & 63, ca = (ka >> 10) & 63, cc = (kc >> 10) & 63;
-	if (ta == tc && (la == lc || ca == lc || cc == la || (ca == 17 && cc == 17)))
+	const Bool sameType = ta == tc && (la == lc || ca == lc || cc == la || (ca == 17 && cc == 17));
+	if (sameType && (k < 1 || ra3ZoneJoinOld()))
 		return TRUE;
-	if (k >= 1 && la == lc)
+	if (k >= 1 && (la == lc || sameType))
 	{
 		// the class's types (688F30): 1 {0, 1, 7}, 2 {1, 7}, 3 {0, 9}, 4 {0, 1, 7, 9}, 5 {0, 9, 10}, 6 {0, 1, 7, 9, 10}
 		static const UnsignedInt SETS[7] = { 0, 0x83, 0x82, 0x201, 0x283, 0x601, 0x683 };

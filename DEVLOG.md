@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-E 第一次提交（PF-14 ZONE_JOIN）：区合并在 k ≥ 1 时照原版 695C10
+- **范围**：寻路状态机收尾清单 PF-14（_p2；包序 _p4 第五行 P-E）；DEFERRED 161。P-E 拆成两次提交（协调方 11-18）：这是第一次；PF-11 HEIGHT_FINE 影响面大，单独提交。
+- **改动**（`GGC_RA3_ZONE_JOIN_OLD`；r33_static_zone_p2.md 6-12 / r33_static_zone.md 3.2，E2 695CAF–695D9A）：原版 695C10 只在 k = 0 时按“同类型、层兼容”合并两个区；k ≥ 1 时要求“同层，或同类型且层兼容”，并且两个区的类型都在 k 的集合里。我们原来对所有 k 都按同类型合并。只改了 AIPathfind.cpp 的 ra3ZoneJoin；k = 0 不变；规则 4 才走到（区只在规则 4 下建）。
+- **验证**（e6pe1，HEAD d12506367，轻量标准，hf 档即只开 ZONE_JOIN）：
+  - 将军回放 5 个对 crc_base 0 差；规则 3 的 m2n / m3n / m3b 0 差，m3f* 与 HEAD 相同。
+  - 只开 ZONE_JOIN 时，验收 a 28、t11 16、z 12 的 CRC 和失败行与旧行为全部相同（0 差）。原版本来就不让这类区相通，所以可站格之间的连通不变，和 DEFERRED 161 的判断一致。
+  - powers4 的 R33-10 三格岸边（规则 4 下 d = 1、o = 0，和原版一致）以及 t20_f2 / test19_2o 的失败行变化，都来自 HEIGHT_FINE，不在这次提交里。
+- **同包已查、不做，已记 DEFERRED**：
+  - HUMAN_ONLY：官方图 224 张的 +0x98 位面全是 0；它的另一个来源是脚本动作 0x17F，我们没有实现。
+  - ATTACK_PREP：我们没有 ATTACK 类请求的替身；req+81 / a9 的取值要问 IDA。
+  - 地形法线 UnsignedByte 截断：移植时引入，在 RA3 的数据里只影响画面，留给表现层。
+- **改动文件**：Core/GameEngine/Source/GameLogic/AI/AIPathfind.cpp。
+
 ### 规则 4 · 寻路收尾 P-D 第二次提交（R32-30）：断桥时桥上的坍塌残骸也被查询带走（GGC_RA3_BRIDGE_DEBRIS_OLD），默认新
 - **范围**：DEFERRED 11-18 17:45 的 R32-30（claude_docs/m5b_decode_p2.md 第六节 1）。只在规则 4 的红警局生效，=1 回旧。
 - **原版依据**：M2 断桥那一帧桥上的铁锤残骸（SovietAntiVehicleVehicleTech1_Collapse）就 DYING，+15 SINKING，+120 消失（M2 + M5b，时间 E3）；我们原来 dropUnits 跳过 NO_COLLIDE / UNATTACKABLE，残骸活 60–75 帧再慢死，消失晚 60–75 帧。
