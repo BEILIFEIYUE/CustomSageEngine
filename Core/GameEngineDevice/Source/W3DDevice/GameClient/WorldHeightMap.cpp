@@ -386,6 +386,8 @@ WorldHeightMap::~WorldHeightMap()
 {
 	delete[](m_data);
 	m_data = nullptr;
+	delete[](m_fineData);	// OpenCNC (rules 4, P-E PF-11)
+	m_fineData = nullptr;
 
 	delete[](m_tileNdxes);
 	m_tileNdxes = nullptr;
@@ -441,7 +443,7 @@ void WorldHeightMap::freeListOfMapObjects()
  transparent tile for non-blended tiles.
 */
 WorldHeightMap::WorldHeightMap():
-	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_maxHeightValue(K_MAX_HEIGHT), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
+	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_fineData(nullptr), m_maxHeightValue(K_MAX_HEIGHT), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
 	m_drawOriginX(0), m_drawOriginY(0),
 	m_numTextureClasses(0),
 	m_drawWidthX(NORMAL_DRAW_WIDTH), m_drawHeightY(NORMAL_DRAW_HEIGHT),
@@ -480,7 +482,7 @@ static Bool ParseFunkyTilingDataChunk(DataChunkInput &file, DataChunkInfo *info,
 *
 */
 WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
-	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_maxHeightValue(K_MAX_HEIGHT), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
+	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_fineData(nullptr), m_maxHeightValue(K_MAX_HEIGHT), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
 	m_drawOriginX(0),	m_cellCliffState(nullptr), m_drawOriginY(0),
 	m_numTextureClasses(0),
 	m_drawWidthX(NORMAL_DRAW_WIDTH), m_drawHeightY(NORMAL_DRAW_HEIGHT),
@@ -1032,12 +1034,14 @@ static void readBoundaries(DataChunkInput &file, Int version, std::vector<ICoord
 	units before, the land stood 1.6 times too high: Cabana Republic's beaches and grass, 210 high just
 	above the sea at 200, were at 336, and its starting positions in the bay on dry land.) Returns the
 	highest value a sample of this map can have. */
-static Int readHeightSamples(DataChunkInput &file, Int version, HeightSampleType *data, Int count)
+static Int readHeightSamples(DataChunkInput &file, Int version, HeightSampleType *data, Int count, HeightSampleType *fine = nullptr)
 {
 	if (version >= K_HEIGHT_MAP_VERSION_5) {
 		file.readArrayOfBytes((char *)data, count * (Int)sizeof(HeightSampleType));
 		for (Int i = 0; i < count; ++i)
 		{
+			if (fine != nullptr)
+				fine[i] = data[i];	// OpenCNC (rules 4, P-E PF-11): as read
 			const Int h = ((Int)data[i] + 8) >> 4;
 			data[i] = (HeightSampleType)(h > K_MAX_HEIGHT_WIDE ? K_MAX_HEIGHT_WIDE : h);
 		}
@@ -1108,7 +1112,13 @@ Bool WorldHeightMap::ParseHeightMapData(DataChunkInput &file, DataChunkInfo *inf
   fillSeismicZVelocities( 0 );
 
 
-	m_maxHeightValue = readHeightSamples(file, info->version, m_data, m_dataSize);
+	// OpenCNC (rules 4, P-E PF-11): a 16-bit map keeps its samples as read too (the logic's heights: BaseHeightMap's
+	// ra3FineHeights)
+	delete[](m_fineData);
+	m_fineData = nullptr;
+	if (info->version >= K_HEIGHT_MAP_VERSION_5)
+		m_fineData = MSGNEW("WorldHeightMap_ParseHeightMapData _ fine samples") HeightSampleType[m_dataSize];
+	m_maxHeightValue = readHeightSamples(file, info->version, m_data, m_dataSize, m_fineData);
 	// Resize me.
 	if (info->version == K_HEIGHT_MAP_VERSION_1) {
 		Int newWidth = (m_width+1)/2;

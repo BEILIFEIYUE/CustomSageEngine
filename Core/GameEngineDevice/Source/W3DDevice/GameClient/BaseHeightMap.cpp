@@ -65,6 +65,7 @@
 #include "GameClient/Water.h"
 
 #include "GameLogic/AIPathfind.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, P-E PF-11)
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
@@ -860,6 +861,39 @@ bool BaseHeightMapRenderObjClass::Cast_Ray(RayCollisionTestClass & raytest)
 	return hit;
 }
 
+//-----------------------------------------------------------------------------
+// OpenCNC (rules 4, P-E PF-11; IDA round 33 R33-10 (4), r33_results_C.md 1-4 / 6, E2 8ED070 8ED111-8ED199 + E3): the original's
+// logic heights are the map's 16-bit samples x 0.0390625 (= MAP_HEIGHT_SCALE / 16) on the cell's triangle; ours were rounded
+// to MAP_HEIGHT_SCALE (0.625) when the map was read (WorldHeightMap readHeightSamples): a vertex at 199.73-199.88 was 200.0,
+// and three shore cells of powers4's map dry (R33-10 (4)). Rules 4 (Pathfinder::ra3Rules4Game), a map with 16-bit samples:
+// (the coordinator 11-18, (c)) only the original's 85A780 / 85A7E0 (TerrainLogic::isUnderwater's ground height, the water
+// depth of 6891F0's cells: R33-10's E3) take the samples as read: getHeightMapHeight (with its off-map clip) while
+// g_ra3FineHeightScope > 0; every other reader rounded, as before (STAND-IN: e6pe1, full precision everywhere took
+// t20_f2's extends off the original's at the 8th; which of the route step's readers the original reads otherwise --
+// 6A5550, 68D0F0 -- is round 35's question); the samples as read: WorldHeightMap::getFineDataPtr. The normal and the
+// drawing as before. STAND-IN: the interpolation's order of operations is Generals' (8ED111-8ED199 not compared term
+// by term). GGC_RA3_HEIGHT_FINE_OLD=1: as before
+extern Int g_ra3FineHeightScope;	// (TerrainLogic.cpp: > 0 while isUnderwater reads the ground)
+static const HeightSampleType *ra3FineHeights( WorldHeightMap *map )
+{
+	if (map == nullptr || map->getFineDataPtr() == nullptr || !Pathfinder::ra3Rules4Game())
+		return nullptr;
+	// (c) only inside TerrainLogic::isUnderwater's ground height (g_ra3FineHeightScope: 85A780 / 85A7E0)
+	if (g_ra3FineHeightScope <= 0)
+		return nullptr;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_FINE_OLD");
+	return (old != nullptr && old[0] == '1') ? nullptr : map->getFineDataPtr();
+}
+static const Real RA3_FINE_HEIGHT_SCALE = MAP_HEIGHT_SCALE / 16.0f;
+/// (P-E PF-11) getClipHeight's clamp on the samples as read
+static Int ra3FineClip( const WorldHeightMap *map, const HeightSampleType *fine, Int x, Int y )
+{
+	const Int xextent = map->getXExtent() - 1, yextent = map->getYExtent() - 1;
+	x = x < 0 ? 0 : (x > xextent ? xextent : x);
+	y = y < 0 ? 0 : (y > yextent ? yextent : y);
+	return fine[x + y * map->getXExtent()];
+}
+
 //=============================================================================
 // BaseHeightMapRenderObjClass::getHeightMapHeight
 //=============================================================================
@@ -930,23 +964,31 @@ Real BaseHeightMapRenderObjClass::getHeightMapHeight(Real x, Real y, Coord3D* no
 			normal->y = 0.0f;
 			normal->z = 1.0f;
 		}
+		// OpenCNC (rules 4, P-E PF-11): the samples as read
+		const HeightSampleType *fineClip = ra3FineHeights( logicHeightMap );
+		if (fineClip != nullptr)
+			return ra3FineClip( logicHeightMap, fineClip, ix, iy ) * RA3_FINE_HEIGHT_SCALE;
 		return getClipHeight(ix, iy) * MAP_HEIGHT_SCALE;
 	}
 
 	const HeightSampleType* data = logicHeightMap->getDataPtr();
+	// OpenCNC (rules 4, P-E PF-11): the height from the samples as read (ra3FineHeights); the normal below from data as before
+	const HeightSampleType* fine = ra3FineHeights( logicHeightMap );
+	const HeightSampleType* hdata = fine != nullptr ? fine : data;
+	const Real hscale = fine != nullptr ? RA3_FINE_HEIGHT_SCALE : MAP_HEIGHT_SCALE;
 	int idx = ix + iy*xExtent;
-	float p0 = data[idx];
-	float p2 = data[idx + xExtent + 1];
+	float p0 = hdata[idx];
+	float p2 = hdata[idx + xExtent + 1];
 	if (fy > fx) // test if we are in the upper triangle
 	{
-		float p3 = data[idx + xExtent];
-		height = (p3 + (1.0f-fy)*(p0-p3) + fx*(p2-p3)) * MAP_HEIGHT_SCALE;
+		float p3 = hdata[idx + xExtent];
+		height = (p3 + (1.0f-fy)*(p0-p3) + fx*(p2-p3)) * hscale;
 	}
 	else
 	{
 		// we are in the lower triangle
-		float p1 = data[idx + 1];
-		height = (p1 + fy*(p2-p1) + (1.0f-fx)*(p0-p1)) * MAP_HEIGHT_SCALE;
+		float p1 = hdata[idx + 1];
+		height = (p1 + fy*(p2-p1) + (1.0f-fx)*(p0-p1)) * hscale;
 	}
 
 //  DEBUG_ASSERTCRASH( height < 30, ("SOMEBODY THINKS THE CLIENT HEIGHTMAP IS GOOD ENOUGH FOR LOGIC SAMPLING."));

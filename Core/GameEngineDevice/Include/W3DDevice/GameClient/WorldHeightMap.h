@@ -138,6 +138,7 @@ protected:
 	VecICoord2D m_boundaries;	///< the in-game boundaries
 	Int m_dataSize;			///< size of m_data.
 	HeightSampleType *m_data;	///< array of z(height) values in the height map.
+	HeightSampleType *m_fineData;	///< OpenCNC (rules 4, P-E PF-11): a 16-bit map's samples as read (1/16 of MAP_HEIGHT_SCALE), else null
 	Int m_maxHeightValue;	///< K_MAX_HEIGHT for a Generals map, K_MAX_HEIGHT_WIDE for a map with 16-bit samples
 
   UnsignedByte *m_seismicUpdateFlag;  ///< array of bits to prevent ovelapping physics-update regions from doubling effects on shared cells
@@ -246,6 +247,7 @@ public:  // height map info.
 	static Bool isValidMapSize(Int width, Int height, Int borderSize); ///< Within MAX_MAP_DIMENSION and MAX_MAP_AREA, width and height include the border
 
 	HeightSampleType *getDataPtr() {return m_data;}
+	HeightSampleType *getFineDataPtr() {return m_fineData;}	///< OpenCNC (rules 4, P-E PF-11): null but for a 16-bit map
 
 
 	Int getXExtent() const {return m_width;}	///<number of vertices in x
@@ -366,6 +368,8 @@ public:  // modify height value
 	void setRawHeight(Int xIndex, Int yIndex, Int height) {
 		Int ndx = (yIndex*m_width)+xIndex;
 		if ((ndx>=0) && (ndx<m_dataSize) && m_data) m_data[ndx]=(HeightSampleType)(height & m_maxHeightValue);
+		// OpenCNC (rules 4, P-E PF-11): the sample as read follows (a flattened vertex is at the rounded height)
+		if ((ndx>=0) && (ndx<m_dataSize) && m_fineData) m_fineData[ndx]=(HeightSampleType)((height & m_maxHeightValue) << 4);
 	};
 public: // Read tile utilities. jba [7/9/2003]
 	static Bool readTiles(InputStream *pStrm, TileData **tiles, Int numRows);

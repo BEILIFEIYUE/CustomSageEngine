@@ -2278,6 +2278,10 @@ Coord3D TerrainLogic::findFarthestEdgePoint( const Coord3D *farthestFrom ) const
 //-------------------------------------------------------------------------------------------------
 /** See if a location is underwater, and what the water height is. */
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, P-E PF-11 (c)): > 0 while isUnderwater reads the ground: BaseHeightMap's ra3FineHeights gives the
+// map's samples as read then (R33-10, the original's 85A780 / 85A7E0), the rounded ones otherwise
+Int g_ra3FineHeightScope = 0;
+
 Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
 {
 
@@ -2289,7 +2293,11 @@ Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
   {
     // but we have to return the terrain Z if requested!
     if (terrainZ)
+    {
+      ++g_ra3FineHeightScope;	// OpenCNC (rules 4, P-E PF-11 (c))
       *terrainZ=getGroundHeight(x,y);
+      --g_ra3FineHeightScope;
+    }
 		return FALSE;
   }
 
@@ -2308,7 +2316,11 @@ Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
 		*waterZ = wZ;
 
 	// see if the terrain height here is below the water
+	// OpenCNC (rules 4, P-E PF-11 (c)): the ground here as the original's 85A780 / 85A7E0 read it, 8ED070 at full precision
+	// (BaseHeightMap's ra3FineHeights while g_ra3FineHeightScope > 0; rules 4 and GGC_RA3_HEIGHT_FINE_OLD decided there)
+	++g_ra3FineHeightScope;
 	Real terrainHeight = getGroundHeight( x, y );
+	--g_ra3FineHeightScope;
 	if (terrainZ)
 		*terrainZ = terrainHeight;
 

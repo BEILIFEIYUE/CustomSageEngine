@@ -129,6 +129,27 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-E 第二次提交（PF-11 HEIGHT_FINE，收窄版）：水下 / 水深判定用地图 16 位原值
+- **范围**：寻路状态机收尾清单 PF-11（_p2；包序 _p4 第五行 P-E）；IDA 第三十三轮 R33-10 (4)。P-E 拆成两次提交（协调方 11-18），第一次是 ZONE_JOIN（699bd7387）。
+- **原版**（E2 + E3）：85A780（isUnderwater）和 85A7E0（水深）读的地面高度来自 8ED070，用的是地图 u16 原值 × 0.0390625，不取整。
+- **我们原来**：读图时把高度四舍五入到 0.625。powers4 那张图上有 3 格岸边 (53,112) (54,116) (55,122) 的一个角高 199.73–199.88，被取成 200.0，所以不算在水下，成了干地（原版是浅水 1）。
+- **改动**（`GGC_RA3_HEIGHT_FINE_OLD`）：
+  - WorldHeightMap 另存一份读入的原值（m_fineData）。被压平的顶点跟着改（setRawHeight），读档时对齐（W3DTerrainVisual::xfer）。
+  - 规则 4 下，只有 TerrainLogic::isUnderwater 读地面高度时（g_ra3FineHeightScope > 0）由 BaseHeightMap::getHeightMapHeight（含离图钳位）用原值。
+  - 其余读点保持取整。**STAND-IN**：原版在 85A780 以外哪些地方读全精度，目前不知道。
+- **为什么收窄**（e6pe1 / e6pe1y，对原版 T20 F2 的 ext983、hier983_pops 逐次比对）：
+  - 全精度用到所有读点时，各处 CRC 全变。在 t20_f2 里，分层出堆和原版 73 次全同，但延伸序列从第 8 次开始分岔。
+  - 按读点逐个排查：分岔只来自格子分类（R33-10 那三格变成 1，这和原版一致）。路线步骤里的读点（扩展代价、best 格的 z / rz、节点高 68D0F0、分层搜索）都和分岔无关。
+  - 全精度在其余读点带来的变化（比如 test19_2o 第 74 行转绿）没有原版依据，所以不做。
+- **已知红**：t20_f2 第 76 / 78 行（H 停在 (1161, 2821)，原版停在 (1161, 2841)），记 DEFERRED。格子对了以后，第 8 次延伸在同进度 1728 的两格里，我们选 (59,139)，原版选 (58,138)。原因要查我们对类型 1 格的代价 / 水边带 / 出堆次序（第三十五轮候选）。
+- **验证**（e6pe2，干净的 HEAD 699bd7387，轻量标准）：
+  - 将军回放 5 个对 crc_base 0 差；规则 3 的 m2n / m3n / m3b 0 差，m3f* 与 HEAD 相同；载入日志没有新增错误行。
+  - `=1`（旧行为）对 HEAD：验收 a 28、t11 16、z 12，加 sg 18、g3 3，CRC 和失败行全部相同。
+  - **CRC 影响面**：a 有 7 个变（air、bombers、carrier、naval、steer_choke / column / open），t11 有 3 个变（steer_*_gco），z 有 2 个变（t20_f2、t6o）；其余 44 个不变。对比全精度版是 56 个全变。
+  - powers4 那三格岸边：新行为 1，旧行为 0（和原版一致）；powers4 本身的结果不变。
+  - t20_f2：72 / 74 转绿（11.4 / 3.0，原 21.5 / 25.3）；76 / 78 新红（离原版终点 20.0），见下面“已知红”。test19_2o 不变。
+- **改动文件**：Core/GameEngineDevice：WorldHeightMap.h / .cpp、BaseHeightMap.cpp、W3DTerrainVisual.cpp；Core/GameEngine：TerrainLogic.cpp。
+
 ### 规则 4 · 寻路收尾 P-E 第一次提交（PF-14 ZONE_JOIN）：区合并在 k ≥ 1 时照原版 695C10
 - **范围**：寻路状态机收尾清单 PF-14（_p2；包序 _p4 第五行 P-E）；DEFERRED 161。P-E 拆成两次提交（协调方 11-18）：这是第一次；PF-11 HEIGHT_FINE 影响面大，单独提交。
 - **改动**（`GGC_RA3_ZONE_JOIN_OLD`；r33_static_zone_p2.md 6-12 / r33_static_zone.md 3.2，E2 695CAF–695D9A）：原版 695C10 只在 k = 0 时按“同类型、层兼容”合并两个区；k ≥ 1 时要求“同层，或同类型且层兼容”，并且两个区的类型都在 k 的集合里。我们原来对所有 k 都按同类型合并。只改了 AIPathfind.cpp 的 ra3ZoneJoin；k = 0 不变；规则 4 才走到（区只在规则 4 下建）。
