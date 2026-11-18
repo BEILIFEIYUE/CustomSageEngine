@@ -3819,7 +3819,9 @@ std::string Importer::object(const Asset &go)
 			                       "WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER",
 			                       "CAN_BUILD_ON_DEEP_WATER", "DO_NOT_CLASSIFY",
 			                       // (r28 B 8.10) 713950 item 4: WALL_PIECE's fellow wall kind (no Red Alert 3 object has it)
-			                       "WALL_HUB" })
+			                       "WALL_HUB",
+			                       // (P-D R32-30) the bridge's query (7D1030) takes a collapse debris (BaseCollapsingObject)
+			                       "DEBRIS" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())

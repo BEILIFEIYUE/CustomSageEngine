@@ -1162,6 +1162,12 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	const Bool queryCentre = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_QUERY_CENTRE"));
 	const Bool commandoOld = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_COMMANDO_OLD"));	// refuted by test15-2 (Tanya 646 fell)
 	const Bool delayOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_FALLDELAY_OFF"));
+	// (P-D R32-30; claude_docs/m5b_decode_p2.md 6.1, M2 + M5b E3: the debris born in the break's frame is DYING in it, +15
+	// SINKING, +120 gone) under rules 4 the query takes a collapse debris (Red Alert 3's KindOf DEBRIS) too: it is not passed
+	// over for NO_COLLIDE / UNATTACKABLE / INERT and is killed (KNOCKBACK) as the rest; one born in this segment's kills is
+	// not in this segment's list: a later segment's query takes it, as M2's IDs order them. STAND-IN: the mechanism (E1:
+	// the original's filter not read). GGC_RA3_BRIDGE_DEBRIS_OLD=1: passed over, as before
+	const Bool debrisOn = Pathfinder::ra3Rules4Game() && !bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_DEBRIS_OLD"));
 	if (ThePartitionManager == nullptr)
 		return;
 	std::vector<ObjectID> found;
@@ -1172,6 +1178,27 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 		for (Object *o = iter->first(); o; o = iter->next())
 			found.push_back(o->getID());
 	}
+	// (P-D R32-30 (b)) a debris born in this frame (an earlier part's kills) is in no partition cell yet (made again in
+	// PartitionManager::update, once a frame), so the query above cannot find it; the original's (7D1030) takes it in the
+	// break's frame (M2: DYING then). Under rules 4 (the switch unset) each DEBRIS object whose partition data is still
+	// dirty, within r of the centre (2-d; its bounding sphere's radius added, as FROM_BOUNDINGSPHERE_2D, unless
+	// GGC_RA3_BRIDGE_QUERY_CENTRE), not found already, after the query's in the object list's order. STAND-IN: the timing
+	if (debrisOn)
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (!o->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_DEBRIS) || o->friend_getPartitionData() == nullptr ||
+				!ThePartitionManager->isInListDirtyModules(o->friend_getPartitionData()))
+				continue;
+			const Real dx = o->getPosition()->x - centre.x, dy = o->getPosition()->y - centre.y;
+			const Real rr = r + (queryCentre ? 0.0f : o->getGeometryInfo().getBoundingSphereRadius());
+			if (dx * dx + dy * dy > rr * rr)
+				continue;
+			Bool have = FALSE;
+			for (size_t k = 0; k < found.size() && !have; ++k)
+				have = found[k] == o->getID();
+			if (!have)
+				found.push_back(o->getID());
+		}
 	const PathfindLayerEnum layer = m_layer > 0 ? (PathfindLayerEnum)m_layer : LAYER_INVALID;
 	Int ordered = 0, spared = 0, fell = 0, killed = 0;
 	for (size_t k = 0; k < found.size(); ++k)
@@ -1179,8 +1206,9 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 		Object *o = TheGameLogic->findObjectByID(found[k]);
 		if (o == nullptr || o->isEffectivelyDead() || o->isAirborneTarget() || o->getContainedBy() != nullptr)
 			continue;
-		if (o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_NO_COLLIDE) ||
-			o->isKindOf(KINDOF_PROJECTILE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))
+		const Bool debris = debrisOn && o->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_DEBRIS);	// (P-D R32-30)
+		if (o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_PROJECTILE) ||
+			(!debris && (o->isKindOf(KINDOF_NO_COLLIDE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))))
 			continue;
 		if (!(layer != LAYER_INVALID && o->getLayer() == layer) && !onQuad(o->getPosition()))
 			continue;

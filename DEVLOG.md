@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-D 第二次提交（R32-30）：断桥时桥上的坍塌残骸也被查询带走（GGC_RA3_BRIDGE_DEBRIS_OLD），默认新
+- **范围**：DEFERRED 11-18 17:45 的 R32-30（claude_docs/m5b_decode_p2.md 第六节 1）。只在规则 4 的红警局生效，=1 回旧。
+- **原版依据**：M2 断桥那一帧桥上的铁锤残骸（SovietAntiVehicleVehicleTech1_Collapse）就 DYING，+15 SINKING，+120 消失（M2 + M5b，时间 E3）；我们原来 dropUnits 跳过 NO_COLLIDE / UNATTACKABLE，残骸活 60–75 帧再慢死，消失晚 60–75 帧。
+- **改法**：导入时 RA3KindOfExtra 名单加 `DEBRIS`（ThingTemplate.h RA3_KIND_DEBRIS 第 20 位、名字表、SageObjectImport.cpp）；RA3BridgeBuilderBehavior::dropUnits 在规则 4 且开关未设时：① DEBRIS 物体不因 NO_COLLIDE / UNATTACKABLE / INERT 跳过，照常 killWith(KNOCKBACK)，其余过滤（死的、空中、被装、层 / 四边形）照旧；② 分区查询之后，再把半径内（2D，加包围球半径，同 FROM_BOUNDINGSPHERE_2D）分区数据还是脏的（本帧刚生、还没进格子）DEBRIS 物体按物体链表次序补进来（去重；只限 DEBRIS，别的本帧新生物体不受影响）。原因（第一次冒烟 pd2_smoke 查明）：桥的各段在同一帧断，铁锤在第 4 段的查询里死、残骸当帧生出，但我们的新物体要等每帧一次的 PartitionManager::update 才进格子，后几段的查询找不到它（d = o，CRC 逐条相同）。残骸只会被生它那一段之后的查询带走（和 M2 的 ID 次序一致）；最后一段的残骸活下来（原版没有样本）。**STAND-IN**：机制——原版断桥当帧 DYING 是 M2 实测（E3），过滤条件和"当帧找得到新物体"是推断（E1 没读到 7D1030 的过滤；我们靠补扫脏分区物体做到同样的结果）。
+- **为什么不影响将军和规则 3**：判定先过 `Pathfinder::ra3Rules4Game()`；导入文本多的 " DEBRIS" 只设一位，只有 dropUnits 在规则 4 下读；INI CRC（GameEngine.cpp 的 xferCRC）不读导入文本（E7 查过），回放头的 iniCRC 不进 CRC 判定。
+- **新场景** tools/ra3/scenarios/bridge_debris.txt（Snow Plow 桥 1）：铁锤开上桥面，杀桥壳断桥；实测（pd2b_smoke 的探测运行，301–304 / 418–426 逐帧计数）：桥在杀桥壳的同一帧（场景第 301 帧；桥日志记 303）断，规则 4 默认（g4 / xr4 / lo）残骸当帧 DYING，第 420 帧还在、第 421 帧没了（+120，同原版）；=1 和规则 3：第 480 帧还在、第 500 帧没了（活 60–75 帧再慢死）。
+- **验证**：冒烟两次（HEAD 21ee07a63）。pd2_smoke（第一版，exe 0cece38b，编译 259 个文件）回归全过但新行为没生效（见上）；pd2b_smoke（第二版，只重编 RA3BridgeBuilderBehavior.cpp，exe f100c473，HEAD 参考 h 用第一次的 pds2h，exe df21289e）：将军回放 5 个对 crc_base 0 差、与 h 相同；规则 3 回放 m2n / m3n / m3b 0 差，m3f* 与 h 相同；o 档（=1）在 sg 18、g3 4、g4 4、桥组 24 条上与 h 全同；d 档规则 3 全同，CRC 变的只有 bridge_break 的规则 4 三档（g4 / xr4 / lo；第 452、502 帧各多带走一个残骸，失败行不变）；bridge_debris 各档 0 failed；加载日志无新报错。
+- **改动文件**：ThingTemplate.h（+1）、ThingTemplate.cpp（+2 −1）、SageObjectImport.cpp（+3 −1）、RA3BridgeBuilderBehavior.cpp（+30 −2）、新场景 bridge_debris.txt。
+
 ### 规则 4 · 暂停首帧不再多走一步（STOP_DRIFT，PF-05 后续）：RA3 mover 停步后的第一帧不再积分上一步的位移
 - **范围**：PF-05 小包诊断（e6g1x）查出的通用问题。用 RA3 mover 的单位，如果还在移动状态、但这一帧没有走步（暂停、同帧重建路径等），会在第一帧按上一步的位移再前进一步。到达终点时不漂。
 - **原因**（读代码）：PhysicsBehavior::update 先 integrateMotion，把 m_vel 积分进位置；这时的 m_vel 是 ra3MoverPose 上一帧设下的“上一步位移”。ra3MoverPose 的 steppedBefore 分支要到积分之后才把它清零。
