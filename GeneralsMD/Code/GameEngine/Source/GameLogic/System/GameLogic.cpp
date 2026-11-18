@@ -58,6 +58,7 @@
 #include "Common/OpenCNCRules.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
+#include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
 #include "Common/Recorder.h"
 #include "Common/StatsCollector.h"
 #include "Common/ThingFactory.h"
@@ -4338,6 +4339,11 @@ void GameLogic::update()
 	{
 		processCommandList( TheCommandList );
 	}
+
+	// OpenCNC (rules 4, the AI timing package; R33-12 (2), r33_results_B_p2.md 3-2: [CE2FC0] after [CE2FBC] in segment 1) the
+	// orders the AI players gave in the last frame's AI update, after the players' commands and before the first batch
+	// (empty unless the list is on: RA3Orders::aiOrderListOn)
+	RA3Orders::runAIPlayerOrders();
 	}
 
 	// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 static) the pathfinding queue's first batch: after

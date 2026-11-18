@@ -37,6 +37,7 @@
 
 class AIUpdateInterface;
 class Object;
+class Xfer;
 
 namespace RA3Orders
 {
@@ -94,5 +95,30 @@ void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, C
 void aiGuardPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, GuardMode guardMode,
 	CommandSourceType cmdSource);
 void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
+
+/// OpenCNC (rules 4, the AI timing package; IDA round 33 R33-12 (2), r33_results_B_p2.md 3-2 / 3-4, E2 + E3 t19m3) the
+/// skirmish AI player's unit orders (ORIGIN_AI_PLAYER) are not carried out when given: the original's SkirmishAI puts a
+/// GameMessage on [CE2FC0] (880E90 -> 600150 / 600320) and the next frame's command segment runs it after the players'
+/// commands ([CE2FBC]; 4F23E0 from 4F862C), so its path request goes into that frame's first batch after the players'.
+/// Ours: each such order kept, in the order given, and carried out by runAIPlayerOrders (GameLogic::update, after
+/// processCommandList, before the first batch); a unit or a target gone by then: dropped. Rules 4 only (a rules-4 game,
+/// Pathfinder::ra3Rules4Game); GGC_RA3_AI_ORDERLIST_OLD=1: at once, as before. STAND-IN: only the unit orders given here
+/// wait (the AI player's production, building and powers go at once; the original's message types 516 / 518 / 522 / 556 ...
+/// not known); no AIGroup (the original's 501 select + 532 move, its group helpers 82AD10 / 82B180): unit by unit
+Bool aiOrderListOn();
+/// carries out the AI players' waiting orders in the order given, then empties the list
+void runAIPlayerOrders();
+/// empties the list (a game's reset)
+void clearAIPlayerOrders();
+/// a player's waiting orders into its CRC (RA3AIPlayer::crc): nothing at all when it has none or the list is off
+void crcAIPlayerOrders(Xfer *xfer, Int playerIndex);
+/// STAND-IN (R33-12 3-2-4, E2: AIHuntTactic 8C8E60 -> 571F60, cmd 69 into a transport, given in segment 5 itself, not
+/// through [CE2FC0]; our transport lift's boarding (RA3AIPlayer::boardLifted) taken for it, the correspondence not
+/// checked): while one lives, the AI player's orders go at once
+struct AIOrderNow
+{
+	AIOrderNow();
+	~AIOrderNow();
+};
 
 }

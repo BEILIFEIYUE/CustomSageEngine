@@ -1303,7 +1303,12 @@ Bool RA3AIPlayer::boardLifted( Operation &op )
 		spot.y += p->getPosition()->y;
 		++outside;
 		if (now == op.liftSince || p->getAI()->isIdle())
+		{
+			// (rules 4, the AI timing package) STAND-IN: the boarding goes at once, for R33-12 3-2-4's exception (AIHuntTactic
+			// 8C8E60 -> 571F60, cmd 69 into a transport, given in segment 5 itself); the correspondence not checked
+			const RA3Orders::AIOrderNow boardNow;
 			RA3Orders::aiEnter(p->getAI(), RA3Orders::ORIGIN_AI_PLAYER, room, CMD_FROM_AI);
+		}
 	}
 	if (outside == 0)
 		return FALSE;

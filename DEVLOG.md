@@ -129,6 +129,87 @@
 
 ## 2026-11-06
 
+### 规则 4 · AI 时机包：电脑玩家在第二批之前做决定（GGC_RA3_AI_PHASE_OLD），单位命令挂到下一帧命令段、玩家命令之后执行（GGC_RA3_AI_ORDERLIST_OLD），默认新
+- **范围**：协调方 11-17 批的 AI 时机包（R33-12 (1)(2)，r33_results_B_p2.md 3-1 到 3-4 和第五节）。两个开关只在规则 4 局（`Pathfinder::ra3Rules4Game`）生效，=1 回旧；两个都 =1 时和 953153e3a 相同。AI_SOURCE_OLD（source 0）和 R33-16 (a) 这次不做。
+- **原版**（E2 4F81F0 + E3 t19m3）：
+  - 段 5 里 TheAI → ThePlayerList::update，在第二批（6B4F90）之前。
+  - SkirmishAI 的单位命令造一条 GameMessage 挂进 [CE2FC0]，下一帧段 1 在玩家命令 [CE2FBC] 之后由 4F23E0 执行；请求进那一帧的第一批，排在玩家请求之后。
+  - 服务帧和我们以前一样（决定后下一帧的第一批），不同的是三处：决定点、执行点、同一批里的先后。
+- **原版 trace t33c-new 实证时机**（r33_E3_t33c_new.md，用户新录的 1v1 凶残局）：
+  - 880E90 2763 / 2763 在段 5、本段第二批之前；
+  - 有 880E90 的 1201 / 1201 个帧，都在 F+1 段 1 由电脑表（4F23E0 来自 4F862C）按原顺序执行，0 例外；
+  - 两张表同帧都有消息的 119 / 119 帧，玩家表在前；
+  - 请求只有一个 FIFO 队列，每批有预算（506 / 506）。
+  - **段 5 直接下的例外 0 次**：电脑把步兵装进运输工具走的是 501 + 528 → 下一帧段 1 → cmd 61。所以下面"运输装载立即执行（AIOrderNow）"这个替身，原版证实不对，下一包去掉。
+- **改法**：
+  - AI.cpp `AI::update`：PHASE 新时，`ThePlayerList->UPDATE()` 放到 `processPathfindQueue`（第二批）之前。`AI::reset` 清空电脑命令表。
+  - RA3Orders：
+    - `aiOrderListOn()` 为真时，ORIGIN_AI_PLAYER 的 13 种单位命令记进表里（单位 ID、目标 ID、点、参数、source、玩家号），不去重；
+    - `runAIPlayerOrders()` 在 `GameLogic::update` 的 `processCommandList` 之后、第一批之前按先后执行；单位或目标已经没了就丢掉；
+    - 挂起的命令进该玩家的 CRC（`RA3AIPlayer::crc` 末尾）；表关着、或者该玩家没有挂起命令时，一个字节也不写。
+  - **两个开关要一起转**：只开 PHASE（ORDERLIST_OLD=1）时，电脑在第二批之前立即下命令，请求当帧第二批就被服务，比原版早一帧（q1 档，只作记录）。
+  - **STAND-IN**：
+    - 只延后经 RA3Orders 的单位命令；技能（SpecialPowerModule）、矿车唤醒、放建筑、生产、超武照旧立即执行（原版另有 1442 条内联消息也走 [CE2FC0]，类型 516 / 518 / 522 / 556 等的含义没全解出来）；
+    - 没有 AIGroup（原版 501 选择 + 532 移动），逐个单位下；
+    - 运输装载（RA3AIStrategy `boardLifted` 里的 aiEnter）用 `RA3Orders::AIOrderNow` 立即执行，作为原版 571F60（AIHuntTactic，cmd 69，段 5 直接下）的替身——t33c-new 证实原版没有这条例外，下一包去掉；
+    - RA3 局没有完整的存档 xfer，挂起的命令不进存档。
+  - ORIGIN_AI_PLAYER 的 34 处调用全在 RA3AIPlayer 的成员函数里（Strategy 22、Micro 10、Emergency 1、Powers 1），都只从 `RA3AIPlayer::update` 调到。脚本和别的模块不用这个 origin（C&C 3 小队用的是 ORIGIN_SQUAD）。
+- **诊断**（e6t1 / e6t3，DIAGNOSIS ONLY，已撤）：
+  - ai6v6 d 档：
+    - 电脑命令记下 10043 条，执行 10038 条，丢掉 5 条（都是单位没了，没有因为目标没了丢的），全部隔 1 帧执行；
+    - 带出请求 8705 个：执行帧第一批 7360 个（85%）；第一批超了预算、当帧第二批 604 个；其余晚 1–3 帧；
+    - 没有"在第二批之前当帧排、当帧第二批服务"的电脑请求，即不会早一帧。
+  - o 档（两个都 =1）等于 lr65（d083462a）：电脑请求 3441 个，其中 3054 个在下一帧第一批服务。
+  - q1 档：5472 个里 4982 个当帧第二批服务（早一帧，只作记录）。
+  - 玩家更新期间、不经 RA3Orders 排的请求：d / o 各 9 个。
+    - 全是电脑玩家的单位，发生在 RA3AIPlayer::update 的 PLACEMENT 段；
+    - 路径是 RA3AIBase.cpp 1108 `updatePlacement` → `RA3ConstructionQueue::place` → RA3Construction.cpp 1004 `TheBuildAssistant->clearForConstruction`：放下建筑时，脚下的自家单位被叫去让路；
+    - PHASE 新时它们在当帧第二批服务，对应原版"段 5 直接做"的那类事；
+    - 人类玩家和其他每帧更新都没有排请求。
+  - **ai6v6 d 档比 o 档活跃约 40%**（电脑命令 9541 对 4345），原因是对局走向不同：
+    - 第一个 CRC 分叉在 f901–f1000；
+    - f8000 以前，两档每 1000 帧的命令量相当；之后 o 局的电脑基本停了（f18000 以后每 1000 帧 0–16 条），d 局一直打到 f22000；
+    - 30 帧内的重复命令：d 5.2%（500 / 9541），o 9.0%（389 / 4345）。所以不是"看不到挂起的命令、重复下令"，不加"挂起当已下"的替身。
+    - 重复最集中的是 Micro 559（撤退中、闲着的成员再被叫回家，d 158 / 166），这是旧行为，已记入 DEFERRED。
+  - 运输装载例外在 ai6v6 / aitransport / ai2 / aiwalls / aiemergency / aipowers 里一次都没触发。
+- **验证**：冒烟 e6t2（exe ecc735fd）+ c66（前缀 lr66）；对 lr65。
+  - **exe 重新链接**：c66b 撤掉诊断后重新链接，exe 变成 830beb30，md5 变了（链接时间戳）。c66c 抽查 CRC 全同：ai6v6 d / o、g4 14 个、g3 3 个、将军回放 3 个（= lr65）。
+  - **分工**：
+    - 冒烟 e6t2 跑过 d / o：g2 g3 g4 xr4 xr4g2 a b p o oldo oldp k d e9 3br 4fbr 4dbr sg ai，加上 ai6v6；
+    - c66（exe 830beb30，不重新编译、不跑 perf）补其余部分。
+  - **c66 结果**：
+    - fullpar：将军回放和 RA3 回放的各行和 lr65 逐字相同；t11 pl olda oldpl oldt11 等于 lr65；g2 g3 g4 a b p o oldo oldp 等于 e6t2 的 d 档；
+    - ee / e3 等于 lr65；
+    - 强检 100 个（加 GGC_RA3_AI_PHASE_OLD、GGC_RA3_AI_ORDERLIST_OLD）：hr4 / hr4g2 / hee / hd / he3 / he9 的 CRC 和期望全部等于 lr65h；
+    - pf 组：只有 ai6v6 的四档变了，验收场景的 d / o 档都不变；
+    - early end 等于 lr65；
+    - o1（两个都 =1）的剩余组：t11 pl olda oldpl oldt11 ee e3 等于 lr65。t11 / pl / oldpl / oldt11 第一次跑时作业漏了 fullpar 的 $B，补跑 c66o1；
+    - 交叉组 x1 / x2：期望和默认档相同。
+  - **o 档**全部等于 lr65：g2 g3 g4 xr4 xr4g2 a b p o oldo oldp k d e9 3br 4fbr 4dbr sg ai，加上 ai6v6。
+  - **d 档期望**在所有组都不变。电脑局：ai2 3/0、aiwalls 4/0、aitransport 4/1（第 29 行，老问题）、aiemergency 5/0、aipowers 11/0、ai_island 不变。
+  - **d 档 CRC** 只在有电脑玩家的规则 4 场景变：
+    - g4 / xr4 各 9 个：ai2、aitransport、aiwalls、pf_survey2–6 / 12；
+    - k 2 个：ai_island；
+    - 4fbr / 4dbr 各 5 个：跑 pf_survey 的大局；
+    - ai 组 10 个 r4 局。
+  - 没有电脑玩家的规则 4 场景全同；规则 2 / 3、将军回放全同。
+  - p1 档和 d 档变的是同样 9 个；q1 档多 aiemergency、aipowers，共 11 个。期望都不变。
+  - **perf**（只作记录，不挡提交）：
+    - **用户 11-18 对性能门的定义**："33 ms 是针对优化后的寻路和其他性能"；"我们现在只完成了原版的寻路（包括 bug），不应该把一个缺陷系统的表现纳入最终评判标准"。所以现阶段 perf 只记录，33 ms 门留给后面单列的性能优化阶段（联机测试之前）验收。
+    - **c66p 数据**（UTC 00:28–00:51，exe 830beb30；开跑前通知协调方，等协调方回"放旗"再等 3 分钟放标志文件；两端 tasklist 为空）：
+      - r4 最坏 30.08 / 28.02 / 30.24 / 33.12 ms，平均 5.87 / 5.93 / 6.21 / 6.35（均 6.09；c65p2 是 3.77）；
+      - 超过 16 ms 的帧 313–369（c65p2 是 15–45）；去掉 AI 玩家最坏 29.53。
+      - 规则 3：去掉 AI 玩家最坏 20.26；br_r4 18.10；br_r3 38.50（不是门）。
+    - **变化原因：对局走向变化**。新档电脑一直打到 f22000，旧档 f8000 以后逐渐停下、f18000 以后基本不动（e6t3）。整局各分项的均值都约翻倍：objects 1.7–1.9（约 1.0）、partition 1.15–1.2（0.57）、contacts 0.8（0.41）、pathfind 0.9（0.48）、players 1.9–2.0（1.5）；每局用时 189–205 秒（120–134 秒）。
+    - **最重的帧**：
+      - f19834 四局都重，29.42 / 28.02 / 30.18 / 33.12，四局 CRC 相同，不是机器卡顿；
+      - 构成：pathfind 18.5–20.7（前一帧有一批 79540 格的路线搜索）、commands 3.0–4.0、objects 2.2–3.6、players 2.7–3.6、other 3.3–4.2；
+      - f19834、f21104、f22988 这几帧，在旧档里是电脑已经停下的时段。
+    - **单项没有变慢（对照）**：8 万格级路线搜索批所在帧的 pathfind 仍是 18–20 ms，和 c64p2 / c65p2 同类帧一样。
+    - **我们实现的开销**：commands 段里的 3–4 ms 是电脑命令表在这一帧的执行开销，以前算在 players 里，属于挪位置。8 万格批和命令执行赶在相邻帧，留到性能阶段再看（错开 / 单格开销），记入性能阶段待办。
+    - **照抄原版带来的**：决定点挪到第二批之前、命令延后一帧，本身不增加单项开销；负载的变化来自对局走向。
+- **DEFERRED**：补录核对项（决定帧、执行帧、批次和批内先后、source 第二个样本、cmd 69 例外）已由 t33c-new 回答：时机实证如上；source 跟命令种类走；cmd 69 例外 0 次。AIOrderNow、AI_SOURCE、aiEnter（22 → 15 改成 528 → 61 → 54）进下一包。Micro 559 一条低优先观察。
+
 ### 规则 4 · C 包：规则 4 局去掉"网"（GGC_RA3_G20_NET_OLD，默认新）；hiercap 换期望；powers4 第 56 行在规则 4 作废；test19_1o 补上原版那一局的建筑
 - **范围**：协调方 11-17 批的 C 包。去网是 T6-3（r31_trace_T6_p2.md，用户 11-15 批），powers4 第 56 行作废是用户 11-17 定的。一个新开关，只在规则 4 局生效，=1 回旧；=1 时除改过的三个场景外和 0ecdbb57b 相同。
 - **去网**（T6-3，E3：test19-1 和 T6 里，原版的偶数单位在 6B26E0 判部分路完整后开到路尾停下，之后不再请求）：

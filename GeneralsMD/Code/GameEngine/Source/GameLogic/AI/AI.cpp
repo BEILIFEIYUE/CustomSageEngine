@@ -28,6 +28,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/CRCDebug.h"
+#include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
 #include "Common/GameState.h"
 #include "Common/PerfStats.h"
 #include "Common/PerfTimer.h"
@@ -44,6 +45,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
 #include "GameLogic/Weapon.h"
 
 extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
@@ -321,6 +323,7 @@ void AI::init()
 void AI::reset()
 {
 	m_pathfinder->reset();
+	RA3Orders::clearAIPlayerOrders();	// (AI timing package)
 	while (m_aiData && m_aiData->m_next) {
 		TAiData *cur = m_aiData;
 		m_aiData = m_aiData->m_next;
@@ -354,8 +357,26 @@ void AI::reset()
 /**
  * Update the AI system
  */
+// OpenCNC (rules 4, the AI timing package; IDA round 33 R33-12 (1), r33_results_B_p2.md 3-1, E2 4F81F0 + E3 t19m3: segment 5
+// runs TheAI's update (7EF530 -> ThePlayerList::update 859E10, return 4F8914) before the second batch (6B4F90, return
+// 4F8921), every frame of the game) the players' updates before the pathfinding queue's second batch, so that an AI player
+// decides without the paths that batch hands out. With RA3Orders' list (GGC_RA3_AI_ORDERLIST_OLD unset) its orders still
+// wait for the next frame's command segment. Rules 4 only (a rules-4 game); GGC_RA3_AI_PHASE_OLD=1: after it, as before
+static Bool ra3AIPhaseOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_PHASE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 void AI::update()
 {
+	const Bool playersFirst = ra3AIPhaseOn();
+	if (playersFirst)
+	{
+		PerfStats::Scope perf(PerfStats::PLAYERS);
+		ThePlayerList->UPDATE();
+	}
+
 	// Do pathfinding.
 	{
 		PerfStats::Scope perf(PerfStats::PATHFIND);
@@ -363,6 +384,7 @@ void AI::update()
 	}
 
 	// run player updates
+	if (!playersFirst)
 	{
 		PerfStats::Scope perf(PerfStats::PLAYERS);
 		ThePlayerList->UPDATE();

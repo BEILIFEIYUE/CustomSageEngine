@@ -38,6 +38,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/RA3Orders.h"	// (AI timing package) its waiting orders in its CRC
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -1334,6 +1335,8 @@ void RA3AIPlayer::crc( Xfer *xfer )
 		Bool b = m_strategicOn[i];
 		xfer->xferBool(&b);
 	}
+	// (rules 4, the AI timing package) its orders waiting for the next frame's command segment (nothing when none)
+	RA3Orders::crcAIPlayerOrders(xfer, m_player->getPlayerIndex());
 }
 
 //-------------------------------------------------------------------------------------------------

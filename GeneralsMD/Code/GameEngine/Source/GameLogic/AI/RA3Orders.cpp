@@ -22,7 +22,11 @@
 
 #include "GameLogic/RA3Orders.h"
 
+#include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
+#include "Common/Player.h"
 #include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameLogic/AIPathfind.h"	// (AI timing package) Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
@@ -30,6 +34,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <vector>
 
 namespace
 {
@@ -88,6 +93,51 @@ namespace
 {
 Int s_moduleOrders = 0;
 Int s_aiPlayerOrders = 0;	// (2026-11-04) RA3Orders::givingAIPlayerOrder
+
+// (rules 4, the AI timing package, R33-12 (2)) the AI players' waiting orders, in the order given
+enum AIOrderKind
+{
+	AIO_IDLE, AIO_BUSY, AIO_MOVE, AIO_MOVE_EVACUATE, AIO_ATTACK, AIO_ATTACK_MOVE, AIO_HUNT, AIO_ENTER, AIO_EXIT,
+	AIO_EXIT_INSTANTLY, AIO_EVACUATE, AIO_GUARD, AIO_FACE
+};
+struct AIOrder
+{
+	Int kind;
+	ObjectID unit;
+	ObjectID target;	///< INVALID_ID: none
+	Coord3D pos;
+	Int arg;			///< maxShotsToFire / the guard mode / exposeStealthUnits
+	CommandSourceType source;
+	Int player;			///< the unit's controlling player's index when given (its CRC)
+};
+std::vector<AIOrder> s_aiOrders;
+Int s_aiOrderNow = 0;	///< RA3Orders::AIOrderNow
+Bool s_aiOrdersRunning = FALSE;
+
+/// TRUE: kept for runAIPlayerOrders (an AI player's order, the list on, not one of its own run, not AIOrderNow)
+Bool keepAIOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, Int kind, const Object *target, const Coord3D *pos,
+	Int arg, CommandSourceType cmdSource)
+{
+	if (origin != RA3Orders::ORIGIN_AI_PLAYER || s_aiOrdersRunning || s_aiOrderNow > 0 || ai == nullptr ||
+	    !RA3Orders::aiOrderListOn())
+		return FALSE;
+	const Object *obj = ObjectOfModule::get(ai);
+	if (obj == nullptr)
+		return FALSE;
+	AIOrder o;
+	o.kind = kind;
+	o.unit = obj->getID();
+	o.target = target != nullptr ? target->getID() : INVALID_ID;
+	o.pos.zero();
+	if (pos != nullptr)
+		o.pos = *pos;
+	o.arg = arg;
+	o.source = cmdSource;
+	const Player *pl = obj->getControllingPlayer();
+	o.player = pl != nullptr ? pl->getPlayerIndex() : -1;
+	s_aiOrders.push_back(o);
+	return TRUE;
+}
 Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
 
 /// while a module's own order is given (RA3Orders::givingModuleOrder); and the AI player's (givingAIPlayerOrder)
@@ -137,8 +187,94 @@ const char *originName(Origin origin)
 	return origin >= 0 && origin < ORIGIN_COUNT ? s_originNames[origin] : "?";
 }
 
+Bool aiOrderListOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_ORDERLIST_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+AIOrderNow::AIOrderNow()
+{
+	++s_aiOrderNow;
+}
+
+AIOrderNow::~AIOrderNow()
+{
+	--s_aiOrderNow;
+}
+
+void clearAIPlayerOrders()
+{
+	s_aiOrders.clear();
+}
+
+void runAIPlayerOrders()
+{
+	if (s_aiOrders.empty())
+		return;
+	std::vector<AIOrder> list;
+	list.swap(s_aiOrders);
+	s_aiOrdersRunning = TRUE;
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		const AIOrder &o = list[i];
+		Object *unit = TheGameLogic->findObjectByID(o.unit);
+		AIUpdateInterface *ai = unit != nullptr ? unit->getAI() : nullptr;
+		if (ai == nullptr)
+			continue;
+		Object *target = nullptr;
+		if (o.target != INVALID_ID)
+		{
+			target = TheGameLogic->findObjectByID(o.target);
+			if (target == nullptr)
+				continue;
+		}
+		switch (o.kind)
+		{
+		case AIO_IDLE: aiIdle(ai, ORIGIN_AI_PLAYER, o.source); break;
+		case AIO_BUSY: aiBusy(ai, ORIGIN_AI_PLAYER, o.source); break;
+		case AIO_MOVE: aiMoveToPosition(ai, ORIGIN_AI_PLAYER, &o.pos, o.source); break;
+		case AIO_MOVE_EVACUATE: aiMoveToAndEvacuate(ai, ORIGIN_AI_PLAYER, &o.pos, o.source); break;
+		case AIO_ATTACK: if (target != nullptr) aiAttackObject(ai, ORIGIN_AI_PLAYER, target, o.arg, o.source); break;
+		case AIO_ATTACK_MOVE: aiAttackMoveToPosition(ai, ORIGIN_AI_PLAYER, &o.pos, o.arg, o.source); break;
+		case AIO_HUNT: aiHunt(ai, ORIGIN_AI_PLAYER, o.source); break;
+		case AIO_ENTER: if (target != nullptr) aiEnter(ai, ORIGIN_AI_PLAYER, target, o.source); break;
+		case AIO_EXIT: aiExit(ai, ORIGIN_AI_PLAYER, target, o.source); break;
+		case AIO_EXIT_INSTANTLY: aiExitInstantly(ai, ORIGIN_AI_PLAYER, target, o.source); break;
+		case AIO_EVACUATE: aiEvacuate(ai, ORIGIN_AI_PLAYER, o.arg != 0, o.source); break;
+		case AIO_GUARD: aiGuardPosition(ai, ORIGIN_AI_PLAYER, &o.pos, (GuardMode)o.arg, o.source); break;
+		case AIO_FACE: aiFacePosition(ai, ORIGIN_AI_PLAYER, &o.pos, o.source); break;
+		default: break;
+		}
+	}
+	s_aiOrdersRunning = FALSE;
+}
+
+void crcAIPlayerOrders(Xfer *xfer, Int playerIndex)
+{
+	if (s_aiOrders.empty() || !aiOrderListOn())
+		return;
+	for (size_t i = 0; i < s_aiOrders.size(); ++i)
+	{
+		AIOrder o = s_aiOrders[i];
+		if (o.player != playerIndex)
+			continue;
+		xfer->xferInt(&o.kind);
+		xfer->xferObjectID(&o.unit);
+		xfer->xferObjectID(&o.target);
+		xfer->xferReal(&o.pos.x);
+		xfer->xferReal(&o.pos.y);
+		xfer->xferReal(&o.pos.z);
+		xfer->xferInt(&o.arg);
+		Int src = (Int)o.source;
+		xfer->xferInt(&src);
+	}
+}
+
 void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_IDLE, nullptr, nullptr, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "idle", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiIdle(cmdSource);
@@ -146,6 +282,8 @@ void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 
 void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_BUSY, nullptr, nullptr, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "busy", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiBusy(cmdSource);
@@ -172,6 +310,8 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_MOVE, nullptr, pos, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "move", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiMoveToPosition(pos, cmdSource);
@@ -188,6 +328,8 @@ void aiAbilityApproach(AIUpdateInterface *ai, const Coord3D *pos, CommandSourceT
 
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_MOVE_EVACUATE, nullptr, pos, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "move_evacuate", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiMoveToAndEvacuate(pos, cmdSource);
@@ -195,6 +337,8 @@ void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *po
 
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource)
 {
+	if (victim != nullptr && keepAIOrder(ai, origin, AIO_ATTACK, victim, nullptr, maxShotsToFire, cmdSource))
+		return;
 	logOrder(ai, origin, "attack", cmdSource, victim);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiAttackObject(victim, maxShotsToFire, cmdSource);
@@ -203,6 +347,8 @@ void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int ma
 void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Int maxShotsToFire,
 	CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_ATTACK_MOVE, nullptr, pos, maxShotsToFire, cmdSource))
+		return;
 	logOrder(ai, origin, "attack_move", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiAttackMoveToPosition(pos, maxShotsToFire, cmdSource);
@@ -210,6 +356,8 @@ void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D 
 
 void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_HUNT, nullptr, nullptr, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "hunt", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiHunt(cmdSource);
@@ -217,6 +365,8 @@ void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 
 void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource)
 {
+	if (obj != nullptr && keepAIOrder(ai, origin, AIO_ENTER, obj, nullptr, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "enter", cmdSource, obj);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiEnter(obj, cmdSource);
@@ -224,6 +374,8 @@ void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceTyp
 
 void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource)
 {
+	if (objectToExit != nullptr && keepAIOrder(ai, origin, AIO_EXIT, objectToExit, nullptr, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "exit", cmdSource, objectToExit);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiExit(objectToExit, cmdSource);
@@ -231,6 +383,8 @@ void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandS
 
 void aiExitInstantly(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource)
 {
+	if (objectToExit != nullptr && keepAIOrder(ai, origin, AIO_EXIT_INSTANTLY, objectToExit, nullptr, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "exit_instantly", cmdSource, objectToExit);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiExitInstantly(objectToExit, cmdSource);
@@ -238,6 +392,8 @@ void aiExitInstantly(AIUpdateInterface *ai, Origin origin, Object *objectToExit,
 
 void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_EVACUATE, nullptr, nullptr, exposeStealthUnits ? 1 : 0, cmdSource))
+		return;
 	logOrder(ai, origin, "evacuate", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiEvacuate(exposeStealthUnits, cmdSource);
@@ -246,6 +402,8 @@ void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, C
 void aiGuardPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, GuardMode guardMode,
 	CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_GUARD, nullptr, pos, (Int)guardMode, cmdSource))
+		return;
 	logOrder(ai, origin, "guard", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiGuardPosition(pos, guardMode, cmdSource);
@@ -253,6 +411,8 @@ void aiGuardPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, G
 
 void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
 {
+	if (keepAIOrder(ai, origin, AIO_FACE, nullptr, pos, 0, cmdSource))
+		return;
 	logOrder(ai, origin, "face", cmdSource);
 	const ModuleOrder moduleOrder(origin);
 	ai->aiFacePosition(pos, cmdSource);
