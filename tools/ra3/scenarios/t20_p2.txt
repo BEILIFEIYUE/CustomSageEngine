@@ -1,0 +1,58 @@
+# t20_p2 (the PF-05 small package, E6 2026-11-18; the user's call 11-18: t12_merge stays, a new scenario replays the original's
+# T20 P2 segment D: claude_docs/t20p2_decode.md 2 / 3, _p3 8; tp2_tools/data/tab_D.txt, cmds.txt): two Hammers merge through the
+# one-tank gap, ordered in one frame (plan mode: a f13133, b f13144, executed together at f13169 = T). The wall: the replay's
+# 12 Soviet power plants (as t20_p1). a = 1001 (the smaller ID) from (1641, 2041), b = 1002 from (1661, 1981).
+# Original (E3): a aligned (1.2 degrees) moves on T, b (17.5 degrees) on T+1; they meet at T+26 (35.6 apart): a classes 6 x3,
+# 3 x2, then 4 (the cap 0.9 x b = 4.5, kept by chain 2's +4); a stands T+26-T+30 at (1545.48, 1952.83), starts at T+31 with b
+# 49.4 away, then 44-49 behind b; b never stops, arrives at T+87 at (1381.0, 1701.1); a at T+100 at (1341.4, 1701.9).
+# Frames: the commands at 15 = T - 13153 - 1; a position at frame s is the original's after its frame s + 13153.
+# The base (B4): the skirmish's start yard removed; the yard (the MCV 987, unpacked at f3005 / f3098) at (1238.06, 1625.72)
+# 315 degrees; the other buildings (south of y 1600, off the way: their templates by hash only) not placed.
+# Map: -ra3skirmish map_mp_2_feasel1
+timebase: 15
+messages: on
+players: 1
+faction: Soviet
+0: remove SovietConstructionYard   # (B4) the skirmish's start yard
+0: spawn yard me SovietConstructionYard at 1238.06 1625.72 facing 315   # (B4) 987 unpacked at f3005
+0: spawn w1 me SovietPowerPlant at 1163.82 2103.02 facing 315   # grid (91, 77)
+0: spawn w2 me SovietPowerPlant at 1206.24 2060.59 facing 315   # grid (93, 77)
+0: spawn w3 me SovietPowerPlant at 1248.67 2018.16 facing 315   # grid (95, 77)
+0: spawn w4 me SovietPowerPlant at 1291.10 1975.74 facing 315   # grid (97, 77)
+0: spawn w5 me SovietPowerPlant at 1333.52 1933.31 facing 315   # grid (99, 77)
+0: spawn w6 me SovietPowerPlant at 1375.95 1890.88 facing 315   # grid (101, 77)
+0: spawn w7 me SovietPowerPlant at 1460.80 1806.03 facing 315   # grid (105, 77)
+0: spawn w8 me SovietPowerPlant at 1503.23 1763.60 facing 315   # grid (107, 77)
+0: spawn w9 me SovietPowerPlant at 1545.66 1721.18 facing 315   # grid (109, 77)
+0: spawn w10 me SovietPowerPlant at 1588.08 1678.75 facing 315   # grid (111, 77)
+0: spawn w11 me SovietPowerPlant at 1630.51 1636.32 facing 315   # grid (113, 77)
+0: spawn w12 me SovietPowerPlant at 1672.93 1593.90 facing 315   # grid (115, 77)
+0: spawn a me SovietAntiVehicleVehicleTech1 at 1641 2041 facing 221.5   # 1001; its last 2C f13099 -2.4177 rad
+0: spawn b me SovietAntiVehicleVehicleTech1 at 1661 1981 facing 227.8   # 1002; its last 2C f13048 -2.3075 rad
+0: everyone stance HOLD_FIRE
+15: a move at 1336.36 1696.17            # 1001: f13133 (plan mode), executed at f13169 -> (1341.4, 1701.9)
+15: b move at 1336.45 1695.0             # 1002: f13144 (plan mode), executed at f13169 -> (1381.0, 1701.1); the same frame
+every 1: report a b
+# --- the start (PF-05; t20p2_decode_p2 6): a on T, 5.0 at once; b on T+1
+16: expect a distance at 1641 2041 > 4.5
+16: expect a distance at 1641 2041 < 5.5
+16: expect b distance at 1661 1981 < 0.5
+17: expect b distance at 1661 1981 > 4.5
+# --- the merge (P-C; decode 3 / _p3 8): a stands 5 frames, b never (frames 33-53: the original's 73.5 / 100; the measure takes 19 steps)
+33: measure a
+33: measure b
+53: expect a moved < 80
+53: expect a moved > 60
+53: expect b moved > 90
+# the original's frames: a at (1545.48, 1952.83) after f13194-13199, moves at f13200 with b 49.4 away; T+42 a-b 45.2
+41: expect a distance at 1545.48 1952.83 < 3
+46: expect a distance at 1545.48 1952.83 < 3
+46: expect a distance b > 44
+46: expect a distance b < 54
+47: expect a distance at 1545.48 1952.83 > 3
+58: expect a distance b > 40
+58: expect a distance b < 52
+# arrivals: b T+87 (f13256), a T+100 (f13269)
+105: expect b distance at 1381.0 1701.1 < 3
+118: expect a distance at 1341.4 1701.9 < 3
+130: quit
