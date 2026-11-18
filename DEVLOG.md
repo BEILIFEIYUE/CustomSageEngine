@@ -129,6 +129,64 @@
 
 ## 2026-11-06
 
+### 规则 4 · XSD 修复第 1 包（规则直读）：MaxSimultaneousOfType（GGC_RA3_MAXSIMUL_OLD）、缺电不关雷达（GGC_RA3_OUTAGE_RADAR_OLD）、RefundValue（GGC_RA3_REFUND_OLD）、nugget 的 ForbiddenUpgrade（GGC_RA3_FORBIDDEN_UPG_OLD），默认新；M-15 不做（审计前提不成立）
+
+- **范围**：合并修复清单（`claude_docs/xsd_audit/合并修复清单*.md`）的 M-01、M-02、M-08、M-14。四个开关只在规则 4 局（`Pathfinder::ra3Rules4Game`，并且红警模式 `TheGlobalData->m_ra3Only`）生效：不设 = 原版做法，=1 回到现状。导入只另写红警自己的新键，已有键一个字也不改：将军（没有红警数据，`m_ra3Only` 假）、规则 2/3 的红警局（`ra3Rules4Game` 假）走的代码和以前完全一样；四个开关全 =1 时规则 4 也和以前一样（o 档）。
+
+- **核实结论（按审计条目，SDK 的 Red Alert 3 Xml + 源码）**：
+  - M-01：确认。`MaxSimultaneousOfType="1"` 共 11 处：三个突击队（AlliedCommandoTech1.xml:98、SovietCommandoTech1.xml:232、JapanCommandoTech1.xml:67）、六个超武（AlliedSuperWeapon.xml:38、AlliedSuperWeaponAdvanced.xml:42、SovietSuperWeapon.xml:71、SovietSuperWeaponAdvanced.xml:48、JapanSuperWeapon.xml:37、JapanSuperWeaponAdvanced.xml:59）、日本超武两个核心（JapanSuperWeaponEgg.xml:30、JapanSuperWeaponAdvancedEgg.xml:31）。`SageObjectImport.cpp` 不读，`Player::canBuildMoreOfType`（Player.cpp:3133-3158）只看引擎键（RA3 模板为 0 = 不限）。行号对。
+  - M-02：确认。PlayerTemplates.xml:102/161/220 三家 `PowerOutageTurnsOffRadar="false"`（XSD 缺省 true）；SageGameData.cpp PlayerTemplate 段不读；`Player::onPowerBrownOutChange`（Player.cpp:3516-3523）缺电即 `disableRadar()`，`disableRadar/enableRadar` 只有这一处调用。
+  - M-08：确认。RefundValue 4 处：AlliedRefinery.xml:38 = 500（造价 2000）、SovietRefinery.xml:73 = 300（2000）、JapanRefinery.xml:71 = 550（2500）、SovietBunker.xml:29 = 250（500）。`RA3StructureSellUpdate::update`（RA3Construction.cpp:1431-1436）用引擎 RefundValue（导入不写 = 0）否则 `SellPercentage`（GameData.ini 0.5）× 造价：矿场退 1000 / 1000 / 1250，碉堡 250。注意：碉堡的 RefundValue 正好是造价一半，**数据上新旧一样**（只有将来乘生产优惠等比例时才会不同，见 R34-12）。
+  - M-14：确认 11 处（GlobalData/Weapon.xml 634、1580、1623、1899、2443、2449、3774、4619、5391、5420、6267），全是 `<ForbiddenUpgrade>` 子元素，导入只认 RequiredUpgrade（SageObjectImport.cpp:1049 / 1091）。**但有 2 处不能直接禁**：苏联 `SovietCrushWeapon`、`SovietHarpoonCrushWeapon` 的 999999 碾压伤害被碾压协议（Upgrade_SovietCrushPuppiesPower）禁掉后，原版由 `LeechPercentMaxHealthDamageNugget` 接手，而我们这个 nugget 只进合法性检查、没有效果（审计 A2 也写了）——直接禁会让"有碾压协议时碾不死东西"。这两处本包保留旧做法（导入写注记，STAND-IN，随 M-47 一起做）。其余 9 处中目标指示器的 `SpecialPowerNugget` 我们本来就没有效果，实际被标记的是 8 个 nugget（8 把武器）。
+  - **M-15：审计结论不对，本包不做。** 12 处 `FIRE_SPECIAL_POWER` + `FireSpecialPowerTemplate="SpecialPower_EjectPassengers"` 全在**战役数据**里：Allied/Units_Campaign/CAMP_AlliedBomberAircraft_Infantry_1.xml 的 OCL_CAMPAlliedBomberDrop1（4 个）/ Drop2（2 个），Includes/CampaignOverrides/CampaignOverrides.xml 的 OCL_ParaDropLvl1 / 2 / 3（1 + 2 + 3 个）。它们是战役法术书的"空降"技能（SpecialPowerParadropLvl1-3、CAMP_PowerStore_AlliedBomberDrop）：造一架装着步兵的轰炸机（CAMP_AlliedBomberAircraft_Infantry_1/2），命令它飞到目标，到了以后放 EjectPassengers = 伞降。和"载具被毁时乘员逃出"无关；遭遇战里没有物体用这些 OCL。原版多功能车 / 运输艇被毁时乘员跟着死是数据本身的规定（例如 AlliedAntiInfantryVehicle.xml:311 `KillPassengersOnDeath="true"`），我们现在就是这样（transport.txt）。建议：M-15 撤销，"FIRE_SPECIAL_POWER 跳过"并入 M-49（伞降，战役），不在规则直读包里做。开关名 `GGC_RA3_OCL_FIREPOWER_OLD` 没有代码（作业里 o 档仍按协调方的五个名字设，无影响）。
+
+- **原版数据 → 我们**：
+  - M-01：导入（`Importer::object`，BuildTime 之后）对红警 3 / 起义时刻写 `RA3MaxSimultaneousOfType = <n>`（SageUnsignedShort，取低 16 位），ThingTemplate 加 `getRA3MaxSimultaneousOfType()`。`Player::canBuildMoreOfType` 在 `ra3MaxSimultaneousNew()`（红警模式 + 规则 4 + 开关未设）且模板有值时用它作上限；数的范围：场上（同模板或等价模板，原有）+ 工厂队列（非建筑，原有）+ **建造场两条队列里的这个建筑**（新的 `checkRA3Construction`：`RA3ConstructionQueue::queueWhat`，在造或造好待放都算）。建造场开造（`RA3ConstructionQueue::whyNot` → `isPossibleToMakeUnit` → `canBuild`）、工厂排队（`canMakeUnit`）、电脑 AI 都走这里；`place()`（放下造好的）不再查，不会把自己那格算进去挡住自己。
+  - M-02：SageGameData PlayerTemplate 段对 `PowerOutageTurnsOffRadar` 为 false 的写 `RA3PowerOutageKeepsRadar = Yes`（CC4 不写；CC3 / 凯恩之怒不走这段）；PlayerTemplate 加 `getRA3PowerOutageKeepsRadar()`。`onPowerBrownOutChange` 在 `ra3OutageKeepsRadar()`（模板为 Yes + 红警模式 + 规则 4 + 开关未设）时跳过 `disableRadar()`；恢复供电时的 `enableRadar()` 照旧（本来就是去掉限制，不会多出声音）。
+  - M-08：导入写 `RA3RefundValue = <n>`；`RA3StructureSellUpdate::update` 在 `ra3RefundValueNew()` 时用它代替 `SellPercentage × 造价`。首版按数据直退。
+  - M-14：导入在 `weapon()` 读每个 nugget 之后，给它写出的每个 `Effect = ...` 块加一行 `RA3ForbiddenUpgrade = <升级名>`（包括进了 Delayed / Upgraded 子武器的块）；升级名只取名字、不在这里定义升级（升级的定义顺序、也就是位号不变）。WeaponEffect 的所有效果解析多接受这一个字段（`parseInto` 用 MultiIniFieldParse，旧字段表在前，行为不变）；`WeaponTemplate::applyEffects` 在 `ra3ForbiddenUpgradesOn()`（红警模式 + 规则 4 + 开关未设）且射手或其玩家有其中任一升级时跳过这个效果（判法和 UpgradedEffect 判 RequiredUpgrade 完全对称；找不到射手：照跑）。`GGC_RA3_EFFECTS=1` 时日志写被禁的效果。
+  - 场景工具：`RA3Game.cpp` 加场景命令 `ifr4new <开关> <命令>` / `ifr4old <开关> <命令>`（按 `ra3Rules4Game()` 和开关判断，比 `ifenv GGC_RULES_ON=...` 准：xr4g2（规则 2 + 物理）、p（规则 3 + 只开物理）也判对）。
+
+- **STAND-IN / 待 IDA**：
+  - M-01（R34-11）：首版每个模板各数各的——日本"核心 + 它展开的建筑"不合并（场上有 JapanSuperWeapon 时还能再造 JapanSuperWeaponEgg，展开后就有两座同名超武）；排队中、建好待放都算。蛋和建筑合不合并（引擎有 MaxSimultaneousLinkKey 可用）、排队中 / 待放算不算、上限满时界面怎么显示，等 R34-11 和原版录像。
+  - M-08（R34-12）：RefundValue 是否还乘 SellPercentage / 生产协议的优惠 / 血量比例；首版直退。碉堡在数据上新旧相同，只有乘比例时才看得出差别。
+  - M-14：碾压协议的两把武器暂不禁（M-47 做出 LeechPercentMaxHealthDamageNugget 的效果后，把导入里的 `forbidHeld` 去掉即可）。选目标时的 nugget 合法性检查（WeaponNuggetCheck，0x78CDE0）没有加 ForbiddenUpgrade（原版是否在那里也看 Forbidden 待 IDA；成对的两个 nugget 过滤器相同，目前看不出差别）。
+  - M-15：不做（见上）。
+
+- **为什么不影响将军和规则 3**：
+  - 运行时的四处判断都先过 `TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game()`（后者 = 规则集 RA3 + 物理开 + 版本 ≥ 3）。将军局 `m_ra3Only` 假；规则 2 / 3 的红警局物理关（规则 3 局 `s_physSince` = 4）或版本 2，判断为假，走原代码。
+  - 导入：只多写四种新键（对象 2 个、PlayerTemplate 1 个、效果块 1 行），已有键的值、顺序、升级 / 武器 / OCL 的定义顺序都不变（RA3ForbiddenUpgrade 只写升级名，不调用 `upgrade()`）；CC3 / 凯恩之怒 / CC4 的导入结果一字不变（新键只对红警 3 / 起义时刻写）。
+  - 新增的引擎成员（ThingTemplate 两个、PlayerTemplate 一个、WeaponEffect 三个）不进 CRC、不进存档。
+
+- **改动文件**（`allfiles_x1.txt`；打补丁：`python3 -B scripts/x1_patch.py <树>`，按锚点、可重复运行）：
+  ThingTemplate.h / .cpp、PlayerTemplate.h / .cpp、SageGameData.cpp、SageObjectImport.cpp、WeaponEffect.h / .cpp、Weapon.cpp、Player.cpp、RA3Construction.cpp、RA3Game.cpp（代码 12 个文件 +298 −5）；tools/ra3/README.md（+5）、tools/ra3/scenarios/powers6.txt（第 48 行改 `ifr4old`，末尾加规则 4 一行：+4 −1；用户 11-18 批准）；新场景 maxsimul.txt、outage_radar.txt、sellrefund.txt、forbidupg.txt（tools/ra3/scenarios/）。
+
+- **验证**（HEAD 9ec1d805e + 本包，exe md5 44f330e2，冒烟以后不再编译；冒烟 x1_smoke.sh 11-18 10:11–11:46 UTC，日志 x1s_log.txt；场景修正后 x1_scn.sh 11:47–11:53，x1t_log.txt；全周期 x1_cycle.sh 12:06–13:13，x1c_log.txt；perf x1_perf.sh 13:16–13:35，x1p_log.txt）：
+  - 编译：xmake 181 s，0 错，本包文件没有新警告（RA3Game.cpp 的 C5055 是原有那行）。
+  - 导入（RA3_IMPORT_ALL + RA3_DUMP_INI）：`RA3MaxSimultaneousOfType` 11 个对象（= 数据）、`RA3RefundValue` 4 个（500 / 250 / 300 / 550）、`RA3PowerOutageKeepsRadar` 3 个阵营、`RA3ForbiddenUpgrade` 9 把武器（Weapon.xml 的 8 把 + Leech_Athena_Cannon：锤子吸来的雅典娜炮，同一对 nugget）；注记：碾压 2 处 not kept、目标指示器的技能 nugget no effect to mark。import all 的 12 个 not accepted 全是箱子（BuildCost 行，与本包无关）。
+  - 将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x：0 差，与 lr67 相同；加载日志无新增报错行。红警 m2 / m3（及 m3b / m3f 系列）与 lr67 相同；m4（规则 4 录像）从第 14701 帧起与 lr67 不同（本包改了规则 4 的电脑局，见下）。
+  - g2 / g3（d、o）、sg 的 r3：与 e6w2d 逐场景 CRC、失败行 0 差；g2 / g3 加载日志无新增报错行。
+  - o 档（四个 =1）：g2 g3 g4 xr4 xr4g2 sg ai、ai6v6 与 e6w2d / e6w2z 0 差（CRC 和失败行）。
+  - d 档规则 4：128 个的 g4 / xr4 / xr4g2 与 e6w2d 0 差（powers6 26 / 26，规则 4 跑的是新的末行）；sg 0 差；AI 局 ai1v1 ×3、ai3v3 的 r4d / r4f 和 ai6v6 CRC 变化（r3 不变）。ai6v6 单开关：MAXSIMUL_OLD=1 时分叉推迟到 20500 帧（14700 帧起的变化来自 M-01：电脑开造第二个同名东西被拒），REFUND_OLD=1 时末尾 CRC 又不同（20500 帧附近起的变化来自 M-08：电脑卖了有 RefundValue 的建筑），OUTAGE_RADAR_OLD=1、FORBIDDEN_UPG_OLD=1 与 d 相同（ai6v6 里不起作用）。四个单开关的 g4 与 d、与 e6w2d 都 0 差。
+  - 新场景（修正后，x1_scn.sh）：d / o × g2 g3 g4 xr4 xr4g2 p、四个单开关 × g3 g4，84 个运行全部 exit 0、0 failed。冒烟第一轮的失败是场景写法：谭雅还要兵营的 Upgrade_AlliedTech3（AlliedCommandoTech1.xml 的 NeededUpgrade，已补）；帝国建造场一次只排一个核心（旧做法也是 queue full，已改成不区分的检查）；爆裂无人机的自毁武器用 `fire` 打不出伤害（它的爆炸在无人机死的地方），换成夜叉自爆（navalabilities 的位置：规则 4 剩 550、旧 50）。
+  - **全周期**（前缀 x1c，对 lr67 = 9ec1d805e 的全周期）：
+    - fullpar（1245 s）：将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x 与 lr67 相同（0 差）；红警 m2n、m3n / m3b / m3f / m3fo / m3fn / m3fno / m3fx3 与 lr67 相同，m4n（规则 4 录像）不同（同冒烟）；g2 / g3 / g4（各 128）、a / b / p / o（各 28）、pl（3）、t11（16）、olda / oldo / oldp（28）、oldpl（3）、oldt11（16）、ee（11）、e3（48）与 lr67 逐场景 CRC 和失败行 0 差（g4 也 0 差：128 个验收场景里的电脑局不受影响）。
+    - 强检（E 的 104 个 + 本包 4 个，共 108 个开关全 =1）：hr4 / hr4g2（各 128）、hee（11）、he3（48）、he9（63）、hd（58）与 lr67h 逐场景 CRC、失败行 0 差（hr4g2 是作业后在 VM 里补比的：作业的比较循环漏了它）。
+    - o1（本包四个 + 第五个名字 =1）：t11 / pl / olda / oldpl / oldt11 / ee / e3 与 lr67 0 差。
+    - 新场景：d / o 各 24 个（四个场景 × g2 g3 g4 xr4 xr4g2 p）全部 exit 0、0 failed（forbidupg 18、maxsimul 23、outage_radar 11、sellrefund 9 条期望）。
+  - **电脑撞上限**（协调方 11-18 追加，只记录、不挡）：ai6v6 的 d / o 两档加只读报告重跑（RA3_AI_REPORT=60 RA3_AI_SCORES=1；CRC 仍是冒烟的 303cfe78 / 3753c46b）；统计脚本 `e7_x1/scripts/ai_refusals.py`，结果 `ai_refusals.txt`。
+    - d 档"上限已满"（`as many as allowed`）共 2216 行，全是日本电脑（玩家 3 / 6 / 9 / 12），只有两种：由美（JapanCommandoTech1）2162 行（玩家 6 1110、9 650、12 320、3 82）；超武高级核心（JapanSuperWeaponAdvancedEgg）54 行，只出现在核心展开的那 2–6 秒里（核心还在场上，JapanNeededUnits 的需要单位条目看见它）。盟军 / 苏联电脑这局两档都没有突击队的前置（"no command or prerequisite"），六座超武建筑一次也没撞上限。o 档 0 行。
+    - 这些行是出兵每 15 帧挑候选（`whyNotAt`）时把它剔掉，**电脑没有去排第二个**：没有排进队列再被拒、没有取消、没有为它存钱（`m_reserve` 只在"钱不够"时设，出兵计划在它不再是候选时就丢掉）。工厂忙时不评估，所以行数 = 工厂空闲的评估次数 × 状态数。d 档每个玩家同时最多一个由美；玩家 6、9 的第二个由美（21043、25930 帧）是第一个死后才造的（那段时间报告里没有由美，拒绝行也断开）。
+    - 被拒以后照常出兵、建造：第一次被拒到结束，d 档各玩家出兵 9–18 次、建造 6–13 次（o 档 5–24 / 9–21）；钱 d 档平均 877–1735，o 档 942–1507。玩家 3 的 d 档钱多、12976–25366 帧没有建造，是因为它这局在 16201 帧前丢了建造场和兵营（对局走向变化），不是卡住。
+    - 建筑那条路（`startBuild` → 建造场 `whyNot`）被拒不写日志，但电脑选建筑时要求"已有 = 0"（`countHave` 把核心和它展开的建筑合在一起数，队列里的也算），不会去要第二座超武；两档超武 / 核心的建造事件在分叉前完全相同。
+    - o 档（不限）电脑会造第二、第三个由美（玩家 3 同时 3 个、玩家 6 同时 2 个）。14700 帧起的分叉就是候选里少了由美、随机选择跟着变。
+    - 结论：替身不会反复去排、不卡生产队列、不攒钱不花，**不列 AI 小修**。可选的小清理（不改行为）：挑候选前先跳过已满上限的条目，省掉 RA3_AI_SCORES 的这些日志行。
+  - **perf**（只作记录，不挡提交；x1_perf.sh，exe 44f330e2，r4perf.sh x1cperf 4 + 桥图；UTC 约 13:13 通知协调方，13:14:57 放标志文件（离通知不到 3 分钟；作业先等 60 秒，第一局 13:16:09 开跑，离通知约 3 分钟），13:34:57 跑完，13:40 撤标志；两端 tasklist 里都没有 ra3_1.12 / obs64 / ida，5 秒 CPU 采样前 15 最高是 Taskmgr 0.53 / 0.42 s，其余 ≤ 0.36 s；Claude 桌面进程 28692 这 19 分钟 CPU 2194.6 → 2219.2 s）：
+    - r4（d 档 ai6v6，四局 CRC 都是 303cfe78）：最坏 34.07 / 32.54 / 32.12 / 30.44 ms，平均 5.33 / 4.95 / 4.89 / 4.87（均 5.01；e6w2p 5.84）；超过 16 ms 的帧 127–169（e6w2p 153–201）；超过 33 ms 的 1 帧（r4_1 的 16774，判定 FAIL；另外三局同一帧 30.4–32.5）。去掉 AI 玩家最坏 31.12（e6w2p 28.89），PASS。
+    - 规则 3：四局 CRC 都等于 e6w2p 的（规则 3 冻结）；平均 2.88–2.99（e6w2p 3.10–3.67），去掉 AI 玩家最坏 23.68。br_r4 15.59（e6w2p 15.91）PASS；br_r3 37.58（不是门；e6w2p 38.37）。
+    - 最重的帧 16774：前一帧（16773）两批各一次 8.1 万格级的路线搜索（81100 / 81651 格，pathfind 24.8–28.2 ms），只在 d 档这局有（o 档同一帧 8472 格）；和 e6w2p 的最重帧（21665 / 24497，前一帧 8 万格级）是同一类。
+    - **照抄原版**：上限、缺电留雷达、按 RefundValue 退钱、ForbiddenUpgrade 跳过效果，都是在生产 / 卖 / 开火那一刻多一两个判断，没有每帧开销。**对局走向变化**：d 档 ai6v6 从 14700 帧起是另一局（M-01 不造第二个由美，M-08 退钱不同），最重帧 16774 的两次 8 万格搜索就是这局的；平均和 > 16 ms 的帧数比 e6w2p 少。**我们实现的开销**：canBuildMoreOfType 对 11 个有上限的模板多数建造场两条队列、出兵挑候选多一次上限判断、applyEffects 每个效果多一个布尔判断；players 段 1.72–1.87 ms（e6w2p 2.07–2.76），看不出增加。
+
 ### 规则 4 · AI 时机续包：运输装载也走命令表（GGC_RA3_AI_BOARDNOW_OLD）、表内命令用玩家的 source（GGC_RA3_AI_SOURCE_OLD）、电脑的技能命令进表（GGC_RA3_AI_POWERLIST_OLD）、展开中的单位不再接表内命令（GGC_RA3_AI_DEPLOYBUSY_OLD），默认新
 - **范围**：协调方 11-18 批的 AI 时机续包。四个开关只在规则 4 局、电脑命令表开着时生效，=1 回旧；四个都 =1 时和 3515d0a7c 相同。
   - 原计划的第 3 项（进入改走 528 → 61 → 54，GGC_RA3_AI_ENTER_OLD / r33 文档里的 GGC_RA3_AI_ENTER54_OLD）**没有做**：协调方 11-18 撤掉了，54 MoveToGoalAndEnter（803EC0）单列一包，排在 W-3a 之后（DEFERRED）。r33 文档里写的 GGC_RA3_AI_ENTER54_OLD 从来没有落地，代码里没有这个开关。

@@ -140,6 +140,10 @@ public:
 	Int getRA3TechPointsPerSecond() const { return m_ra3TechPointsPerSecond; }
 	/// the object that holds the player's powers (SpellBookMP), made at the start
 	AsciiString getRA3SpellBook() const { return m_ra3SpellBook; }
+	/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-02): its PowerOutageTurnsOffRadar is false
+	/// ("RA3PowerOutageKeepsRadar = Yes", from its PlayerTemplate: the three factions'); under rules 4 a power outage leaves
+	/// the radar on (Player::onPowerBrownOutChange)
+	Bool getRA3PowerOutageKeepsRadar() const { return m_ra3PowerOutageKeepsRadar; }
 	/// a protocol and the upgrade the player gets with it (PlayerTechUpgradeBinding)
 	struct RA3TechUpgrade
 	{
@@ -247,6 +251,7 @@ private:
 
 	Int									m_ra3TechPointsPerSecond;		///< OpenCNC (Red Alert 3): getRA3TechPointsPerSecond
 	AsciiString					m_ra3SpellBook;							///< OpenCNC (Red Alert 3): getRA3SpellBook
+	Bool								m_ra3PowerOutageKeepsRadar = FALSE;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3PowerOutageKeepsRadar
 	std::vector<RA3TechUpgrade> m_ra3TechUpgrades;			///< OpenCNC (Red Alert 3): getRA3TechUpgrades
 	RA3Threat						m_ra3Threat;								///< OpenCNC (Red Alert 3): getRA3Threat
 	AsciiString					m_ra3ThreatEffects[3];			///< OpenCNC (Red Alert 3, R6.9 (4)): getRA3ThreatEffects

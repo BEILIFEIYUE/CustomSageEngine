@@ -269,6 +269,11 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		if (!name.empty() && !(cc4 && type == PT_NONPLAYABLE))
 			s += "  DisplayName = " + name + "\n";
 		s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
+		// (rules 4, XSD fixes package 1, M-02) PowerOutageTurnsOffRadar false (the XSD's default true; Red Alert 3's three
+		// factions: false, PlayerTemplates.xml 102 / 161 / 220): "RA3PowerOutageKeepsRadar = Yes", read under rules 4 only
+		// (Player::onPowerBrownOutChange); a key of its own, nothing else written changes
+		if (!cc4 && !pt.getBool("PowerOutageTurnsOffRadar", true))
+			s += "  RA3PowerOutageKeepsRadar = Yes\n";
 		// (its StartingMoney: the multiplayer default below; R7.7: not the faction's own, so that a skirmish's starting
 		// money, the game's, is what the players get, as in Red Alert 3)
 		const std::vector<TokenObject> money = pt.list("StartingMoney");

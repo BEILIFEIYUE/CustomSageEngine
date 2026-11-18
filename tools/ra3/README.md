@@ -402,6 +402,11 @@
     - `expect money [enemy] <比较> <值>`：我方（或敌方）的钱。
 - 场景 `toggles.txt`（R5.9）：切换类技能。维和步兵举盾、守护者开目标指示（冷却 2 秒）、锤子坦克换吸取光束、基洛夫开加速（换移动方式），再切回来。场景命令 `<单位> ability <RA3_技能> [<单位2> | at x y]`，`expect <单位> ready|notready <RA3_技能>`、`expect <单位> status|nostatus <状态>`。
 - 场景 `spconditions.txt`（R11.2（七））：技能的状态条件。海蝎的特斯拉新星只能在海上放（`RequiredConditions=OVER_WATER`），工程师在水上不能开医疗帐篷（`PreventConditions`）。`GGC_RA3_SPCOND_OLD=1` 不看这些条件（对照用）。
+- XSD 修复第 1 包（规则直读，规则 4；合并修复清单 M-01、M-02、M-08、M-14）：场景命令 `ifr4new <开关> <命令>`：只在规则 4 的局（`Pathfinder::ra3Rules4Game`）且 `<开关>` 不是 1 时执行（新做法）；`ifr4old <开关> <命令>`：其余的局（规则 2 / 3，或 `<开关>=1`）。同一个场景写两种做法的预期，哪种都应全部通过。
+  - 场景 `maxsimul.txt`（M-01，`GGC_RA3_MAXSIMUL_OLD`）：数据的 `MaxSimultaneousOfType`（三个突击队、六个超级武器、帝国超级武器的两个核心，各 1）：场上、工厂队列里、建造场队列里（在造或造好待放）有一个时不能再开造。首版每个模板各数各的（核心和它的建筑不合在一起数），待 IDA R34-11 核。
+  - 场景 `outage_radar.txt`（M-02，`GGC_RA3_OUTAGE_RADAR_OLD`）：三个阵营 `PowerOutageTurnsOffRadar=false`：缺电时雷达照常。
+  - 场景 `sellrefund.txt`（M-08，`GGC_RA3_REFUND_OLD`）：卖盟军、苏联、帝国精炼厂和苏联碉堡退 `RefundValue`（500 / 300 / 550 / 250），以前退造价的 50 %（1000 / 1000 / 1250 / 250）。是否还乘比例待 IDA R34-12。
+  - 场景 `forbidupg.txt`（M-14，`GGC_RA3_FORBIDDEN_UPG_OLD`）：武器 nugget 的 `ForbiddenUpgrade`：有神风强化、高科技协议时旧的那份不再生效（夜叉自爆伤害 650 而不是 500 + 650，目标指示器和缩小射线只加高科技的属性修改，冷冻量 100 而不是 175）。碾压协议的两把碾压武器暂不禁（它们升级后的 nugget 还没有效果，M-47）。`powers6.txt` 第 48 行改为 `ifr4old`，文件末尾加规则 4 的一行。
 - （R11.5（一））红警 3 的射程按原版：`AttackRange − 5`（不小于 0）乘修正，最小射程 `MinimumAttackRange − 5`，`ScaleAttackRangeByAmmoRemaining` 的乘剩余弹药的比例；`GGC_RA3_RANGE_OLD=1` 照引擎的（× 修正 − 2.5）。场景里写射程的预期（`expect ... range`）按这个算。
 - （R11.5（二））红警 3 武器的瞄准、开火、冷却、换弹时间各自按原版的每秒 15 帧向上取整（一帧是引擎的两帧）；`GGC_RA3_TIME_OLD=1` 照旧按毫秒。
 - 场景 `shapes.txt`（R11.5（五））：碰撞体的全部形状。前哨的外接圆按五个盒子算（30.22），站在它的翼上的动员兵碰到它，转过来以后跟着转。场景命令 `expect <单位> radius <比较> <值>`、`expect <单位> touches | nottouches <单位2>`。`GGC_RA3_SHAPES_OLD=1` 只用第一个形状。

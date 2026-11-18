@@ -1028,6 +1028,84 @@ std::string Importer::weapon(const Asset &w, int depth)
 	const bool hintedPower = ra3Rules && !powerNuggetsOld &&
 	                         ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
 	auto powerOfHint = [&](const TokenObject &) { return hintedPower; };
+	// (rules 4, XSD fixes package 1, M-14) a nugget an upgrade forbids (its ForbiddenUpgrade: 11 in Red Alert 3's data, High
+	// Technology, Enhanced Kamikaze, the heroic Athena's beam, Crush Puppies): each of its effects gets "RA3ForbiddenUpgrade =
+	// <upgrades>" (WeaponEffect.h), and WeaponTemplate::applyEffects skips it under rules 4 when the shooter or its player has one
+	// (the nugget that needs the upgrade, an Upgraded effect, runs instead). A key of its own in the effect's block: nothing
+	// else written changes (the upgrades are named, not defined here: their order, so their bits, stay). The effects are marked
+	// once the nugget is read (what it added to effects / delayed); Red Alert 3 and Uprising only.
+	// STAND-IN (until M-47): not when the upgrade's own nugget has no effect yet (LeechPercentMaxHealthDamageNugget: Crush
+	// Puppies' SovietCrushWeapon, SovietHarpoonCrushWeapon), else a crush would kill nothing
+	std::set<uint32_t> forbidHeld;
+	for (const TokenObject &n : t.list("Nuggets"))
+		if (n.isType("LeechPercentMaxHealthDamageNugget"))
+			for (uint32_t off : n.valueList("RequiredUpgrade"))
+				if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+					forbidHeld.insert(u);
+	std::string forbidNames;
+	size_t forbidFrom = 0;
+	std::map<int, size_t> forbidDelayedFrom;
+	auto startForbidden = [&](const TokenObject &n)
+	{
+		forbidNames.clear();
+		forbidDelayedFrom.clear();
+		if (!ra3Rules)
+			return;
+		bool held = false;
+		for (uint32_t off : n.valueList("ForbiddenUpgrade"))
+			if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+			{
+				held |= forbidHeld.count(u) != 0;
+				const Asset *ua = opt.find ? opt.find("UpgradeTemplate", u) : nullptr;
+				forbidNames += " " + opt.prefix + (ua ? std::string(ua->instanceName()) : "Upgrade_" + hex(u).substr(1));
+			}
+		if (held && !forbidNames.empty())
+		{
+			res.notes.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " ForbiddenUpgrade" + forbidNames +
+			                    " not kept (STAND-IN: that upgrade's LeechPercentMaxHealthDamageNugget has no effect yet, M-47)");
+			forbidNames.clear();
+			return;
+		}
+		forbidFrom = effects.size();
+		for (const auto &d : delayed)
+			forbidDelayedFrom[d.first] = d.second.size();
+	};
+	auto markForbidden = [&]()
+	{
+		if (forbidNames.empty())
+			return;
+		const std::string line = "    RA3ForbiddenUpgrade =" + forbidNames + "\n";
+		int marked = 0;
+		auto mark = [&](std::string &text, size_t from)
+		{
+			static const std::string head = "  Effect = ";
+			size_t at = text.find(head, std::min(from, text.size()));
+			while (at != std::string::npos)
+			{
+				const size_t eol = text.find('\n', at);
+				if (eol == std::string::npos)
+					break;
+				if (at == 0 || text[at - 1] == '\n')
+				{
+					text.insert(eol + 1, line);
+					++marked;
+					at = text.find(head, eol + 1 + line.size());
+				}
+				else
+					at = text.find(head, eol + 1);
+			}
+		};
+		mark(effects, forbidFrom);
+		for (auto &d : delayed)
+		{
+			const auto f = forbidDelayedFrom.find(d.first);
+			mark(d.second, f == forbidDelayedFrom.end() ? 0 : f->second);
+		}
+		if (marked == 0)
+			res.notes.push_back(std::string(w.name) + ": a nugget's ForbiddenUpgrade" + forbidNames + ": no effect to mark");
+		forbidNames.clear();
+		forbidDelayedFrom.clear();
+	};
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
 		if (ra3Rules)
@@ -1087,6 +1165,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			}
 			nuggetChecks += c + "  End\n";
 		}
+		markForbidden();	// (XSD fixes package 1, M-14) the nugget before's effects
 		flushUpgraded();
 		if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
 		{
@@ -1103,6 +1182,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			savedEffects.swap(effects);
 			savedDelayed.swap(delayed);
 		}
+		startForbidden(n);	// (XSD fixes package 1, M-14) its effects from here on
 		// the nugget's SpecialObjectFilter, with its ForbiddenTargetObjectStatus
 		const std::string filter = nuggetFilter(n);
 		const std::string filterLine = filter.empty() ? std::string() : "    Filter = " + filter + "\n";
@@ -1548,6 +1628,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		else
 			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
 	}
+	markForbidden();	// (XSD fixes package 1, M-14) the last nugget's effects
 	flushUpgraded();
 	// (R6.7 (6)) the nuggets that need an upgrade: a weapon of their own, run by the Upgraded effect
 	{
@@ -3679,6 +3760,23 @@ std::string Importer::object(const Asset &go)
 		}
 	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
+	// (rules 4, XSD fixes package 1, M-01 / M-08) MaxSimultaneousOfType (the commandos, the six superweapons, the Japanese
+	// superweapons' two cores: 1) and RefundValue (the refineries 500 / 300 / 550, the Soviet bunker 250) as keys of Red Alert
+	// 3's own: the engine's MaxSimultaneousOfType / RefundValue stay unwritten, so rules 3 is as before; Player::canBuildMoreOfType
+	// and RA3StructureSellUpdate read them under rules 4. Both SageUnsignedShort: the value's low 16 bits
+	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	{
+		auto u16 = [&](const char *field) -> uint32_t
+		{
+			const uint32_t off = t.offset(field);
+			const Asset *a = t.asset();
+			return off && a && a->data && off + 2 <= a->size ? (uint32_t)a->data[off] | ((uint32_t)a->data[off + 1] << 8) : 0;
+		};
+		if (const uint32_t most = u16("MaxSimultaneousOfType"))
+			s += "  RA3MaxSimultaneousOfType = " + std::to_string(most) + "\n";
+		if (const uint32_t refund = u16("RefundValue"))
+			s += "  RA3RefundValue = " + std::to_string(refund) + "\n";
+	}
 	// (R10.10) the angle it is placed at (the construction yard 315 degrees, the barracks and the airfield 225: the
 	// buildings stand at 45 degrees to the view); the field is in radians, the engine's INI in degrees
 	if (t.has("PlacementViewAngle"))

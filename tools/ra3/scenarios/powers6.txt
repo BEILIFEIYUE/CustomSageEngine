@@ -45,7 +45,7 @@ faction: Allies Soviet
 12: expect protocol PlayerTech_ProductionBonus_Soviet enemy
 # with it
 12: gt fire RA3_AlliedAntiVehicleVehicleTech1TargetPainter e2
-13: expect e2 modified AttributeMod_TargetPainted
+13: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect e2 modified AttributeMod_TargetPainted
 13: expect e2 modified AttributeMod_TargetPainted_HighTechnology
 15: expect spellbook canuse RA3_SpecialPowerChronoSwapSelect
 15: expect spellbook canuse RA3_SpecialPowerChronoSwapTeleport
@@ -87,3 +87,6 @@ faction: Allies Soviet
 360: expect money = 0   # (11-07, c611: miners go to the dock directly (81F0F0) and wait 15: rules 4's first unload is at 190-195, rules 3's 285: 400 -> 360)
 700: expect money = 312
 1110: quit
+# (XSD fixes package 1, M-14) under rules 4 High Technology forbids the plain painter's modifier (Weapon.xml
+# AlliedAntiVehicleVehicleTech1TargetPainter: its AttributeModifierNugget's ForbiddenUpgrade Upgrade_AlliedHighTechnology)
+13: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect e2 unmodified AttributeMod_TargetPainted

@@ -232,6 +232,20 @@ public:
 	static const WeaponObjectFilter *parseFilter(INI *ini);
 	/// frees every parsed effect and filter (WeaponStore teardown)
 	static void deleteAll();
+
+	/// (OpenCNC, Red Alert 3, rules 4; XSD fixes package 1, M-14) the upgrades its nugget's ForbiddenUpgrade names
+	/// ("RA3ForbiddenUpgrade = <upgrade> ..." in its block, from the importer): WeaponTemplate::applyEffects does not run it
+	/// under rules 4 when the shooter or its player has one of them (GGC_RA3_FORBIDDEN_UPG_OLD=1: it always runs, as before)
+	void ra3AddForbidden(const AsciiString &name) { m_ra3ForbiddenNames.push_back(name); }
+	Bool hasRA3Forbidden() const { return !m_ra3ForbiddenNames.empty(); }
+	/// whether the shooter (hit.sourceID) or its player has one of them, as UpgradedEffect asks for a RequiredUpgrade; no
+	/// shooter: no
+	Bool ra3ForbiddenFor(const WeaponHit &hit) const;
+
+private:
+	std::vector<AsciiString> m_ra3ForbiddenNames;
+	mutable std::vector<const class UpgradeTemplate *> m_ra3Forbidden;
+	mutable Bool m_ra3ForbiddenResolved = FALSE;
 };
 
 /** (R11.2 (4)) Red Alert 3 (and Uprising): one of a weapon's nuggets, as the original checks them to choose targets (IDA

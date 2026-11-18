@@ -80,6 +80,8 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Module/RA3Construction.h"	// (XSD fixes package 1, M-01)
+#include "Common/LogicSwitch.h"	// (XSD fixes package 1)
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Damage.h"
@@ -3096,7 +3098,22 @@ namespace
     const ThingTemplate *type;
     NameKeyType linkKey;
     Bool        checkProductionInterface;
+    Bool        checkRA3Construction;	// (XSD fixes package 1, M-01) the construction yards' queues too
   };
+}
+
+// ------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's MaxSimultaneousOfType (ThingTemplate::
+/// getRA3MaxSimultaneousOfType: the commandos, the superweapons, the Japanese superweapons' cores, 1 each) limits what a
+/// player starts, under rules 4 only (Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_MAXSIMUL_OLD=1: no limit, as
+/// before. STAND-IN until IDA R34-11: each template counts by itself (a core and its building not together); what is in a
+/// factory's queue and in a construction yard's (being built, or built and not yet put down) counts
+static Bool ra3MaxSimultaneousNew()
+{
+	if ( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAXSIMUL_OLD");
+	return !( old != nullptr && old[0] == '1' );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -3127,6 +3144,19 @@ static void countExisting( Object *obj, void *userData )
       typeCountData->count += pui->countUnitTypeInQueue( typeCountData->type );
     }
   }
+
+  // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01) a structure in a construction yard's queue, being built or
+  // built and waiting to be put down, counts as one (RA3ConstructionQueue; STAND-IN until IDA R34-11)
+  if ( typeCountData->checkRA3Construction )
+  {
+    const RA3ConstructionQueue *cq = RA3ConstructionQueue::of( obj );
+    for ( Int i = 0; cq != nullptr && i < cq->queueCount(); ++i )
+    {
+      const ThingTemplate *what = cq->queueWhat( i );
+      if ( what != nullptr && typeCountData->type->isEquivalentTo( what ) )
+        typeCountData->count++;
+    }
+  }
 }
 
 //=============================================================================
@@ -3135,6 +3165,10 @@ Bool Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
 {
   // make sure we're not maxed out for this type of unit.
   UnsignedInt maxSimultaneousOfType = whatToBuild->getMaxSimultaneousOfType();
+  // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's own limit (ra3MaxSimultaneousNew)
+  const Bool ra3Max = whatToBuild->getRA3MaxSimultaneousOfType() != 0 && ra3MaxSimultaneousNew();
+  if ( ra3Max )
+    maxSimultaneousOfType = whatToBuild->getRA3MaxSimultaneousOfType();
   if (maxSimultaneousOfType != 0)
   {
 
@@ -3148,6 +3182,7 @@ Bool Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
     // buildings, we'll have to change this ;-)
     // Remember: To ASSUME makes an ASS out of U and ME.
     typeCountData.checkProductionInterface = !whatToBuild->isKindOf( KINDOF_STRUCTURE );
+    typeCountData.checkRA3Construction = ra3Max && whatToBuild->isKindOf( KINDOF_STRUCTURE );	// (XSD fixes package 1, M-01)
 
     iterateObjects( countExisting, &typeCountData );
     if( typeCountData.count >= maxSimultaneousOfType )
@@ -3513,11 +3548,27 @@ static void doPowerDisable( Object *obj, void *userData )
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-02): the player's template says a power outage leaves the radar on
+/// (PowerOutageTurnsOffRadar false: RA3PowerOutageKeepsRadar, the three factions'), under rules 4 only
+/// (Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_OUTAGE_RADAR_OLD=1: the outage turns it off, as before
+static Bool ra3OutageKeepsRadar( const PlayerTemplate *pt )
+{
+	if ( pt == nullptr || !pt->getRA3PowerOutageKeepsRadar() || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_OUTAGE_RADAR_OLD");
+	return !( old != nullptr && old[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
 void Player::onPowerBrownOutChange( Bool brownOut )
 {
 	// Everything that changes due to Player's power supply goes in here.
 	if( brownOut )
-		disableRadar();
+	{
+		// OpenCNC (XSD fixes package 1, M-02) not when the faction's outage keeps the radar (rules 4)
+		if( !ra3OutageKeepsRadar( m_playerTemplate ) )
+			disableRadar();
+	}
 	else
 		enableRadar(); //This doesn't give radar necessarily, it just removes the restriction
 

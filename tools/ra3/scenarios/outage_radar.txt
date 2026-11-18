@@ -1,0 +1,35 @@
+# The radar through a power outage (XSD fixes package 1, M-02; rules 4). Red Alert 3's three factions' PlayerTemplate has
+# PowerOutageTurnsOffRadar="false" (the SDK's System/PlayerTemplates.xml 102 / 161 / 220; the XSD's default is true): a
+# player who uses more power than he makes keeps his radar. Under rules 4 (the importer's RA3PowerOutageKeepsRadar,
+# Player::onPowerBrownOutChange) so; before (rules 2 / 3, and GGC_RA3_OUTAGE_RADAR_OLD=1) the outage turned it off until
+# there was enough again. The power as power.txt: a sentry gun (25) and two Tesla coils (75 each) take more than the start
+# makes; a power plant (100) gives enough; the plant destroyed: too little again.
+# "ifr4new <switch> <command>": only under rules 4 with the switch not 1; "ifr4old <switch> <command>": the other runs
+# (RA3Game.cpp). Every run should pass all of its expectations.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn sg me SovietBaseDefenseGround near start 0 200 facing 0
+5: expect power enough
+5: expect radar
+5: expect radar enemy
+# too little: the coils
+100: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+100: spawn c2 me SovietBaseDefenseAdvanced near start -500 750 facing 0
+101: expect power low
+101: expect sg disabled UNDERPOWERED
+101: ifr4new GGC_RA3_OUTAGE_RADAR_OLD expect radar
+101: ifr4old GGC_RA3_OUTAGE_RADAR_OLD expect noradar
+# a power plant: enough, the radar on either way
+200: spawn pp me SovietPowerPlant near start -250 600 facing 270
+201: expect power enough
+201: expect radar
+# the plant destroyed: too little again
+300: pp kill
+330: expect power low
+330: ifr4new GGC_RA3_OUTAGE_RADAR_OLD expect radar
+330: ifr4old GGC_RA3_OUTAGE_RADAR_OLD expect noradar
+# (the enemy's power was never touched: his radar on)
+330: expect radar enemy
+340: quit

@@ -1,0 +1,115 @@
+# MaxSimultaneousOfType (XSD fixes package 1, M-01; rules 4). Red Alert 3's data lets a player have one of 11 objects at a
+# time (MaxSimultaneousOfType="1", the SDK's Xml): the three commandos (Allied/Units/AlliedCommandoTech1.xml 98,
+# Soviet/Units/SovietCommandoTech1.xml 232, Japan/Units/JapanCommandoTech1.xml 67), the six superweapons
+# (Allied/Structures/AlliedSuperWeapon.xml 38, AlliedSuperWeaponAdvanced.xml 42, Soviet/Structures/SovietSuperWeapon.xml 71,
+# SovietSuperWeaponAdvanced.xml 48, Japan/Structures/JapanSuperWeapon.xml 37, JapanSuperWeaponAdvanced.xml 59) and the Japanese
+# superweapons' two cores (Japan/Eggs/JapanSuperWeaponEgg.xml 30, JapanSuperWeaponAdvancedEgg.xml 31).
+# Under rules 4 (the importer's RA3MaxSimultaneousOfType, Player::canBuildMoreOfType) a player with one on the field, in a
+# factory's queue, or in a construction yard's queue (being built, or built and not yet put down) cannot start another;
+# before (rules 2 / 3, and GGC_RA3_MAXSIMUL_OLD=1) he can. First version (STAND-IN until IDA R34-11): each template counts by
+# itself (a core and its building not together), what is queued and what waits to be put down count; R34-11 and an
+# original's recording decide those (the lines marked "R34-11").
+# "ifr4new <switch> <command>": only under rules 4 with the switch not 1; "ifr4old <switch> <command>": the other runs
+# (RA3Game.cpp). Every run should pass all of its expectations.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: spawn p1 me SovietPowerPlant near start 350 450 facing 270
+0: spawn p2 me SovietPowerPlant near start 350 250 facing 270
+0: spawn at me AlliedTechStructure near start -150 450 facing 270
+0: spawn st me SovietTechStructure near start -400 450 facing 270
+0: spawn jt me JapanTechStructure near start 100 450 facing 270
+0: spawn ab me AlliedBarracks near start -150 -300 facing 270
+0: spawn sb me SovietBarracks near start -400 -300 facing 270
+0: spawn sy me SovietConstructionYard near start -300 150 facing 270
+0: spawn sy2 me SovietConstructionYard near start 0 150 facing 270
+0: spawn ay me AlliedConstructionYard near start -300 -50 facing 270
+0: spawn ay2 me AlliedConstructionYard near start 0 -50 facing 270
+0: spawn jy me JapanConstructionYard near start 300 -50 facing 270
+# (Tanya also needs her barracks' Upgrade_AlliedTech3: AlliedCommandoTech1.xml's NeededUpgrade; the tech the yard gives)
+1: ab upgrade RA3_Upgrade_AlliedTech2
+1: ab upgrade RA3_Upgrade_AlliedTech3
+# --- the commandos (a barracks' queue; Tanya needs AlliedTechStructure, Natasha SovietTechStructure: GameDependency)
+# one on the field: the barracks takes none (before: it does)
+5: spawn ta me AlliedCommandoTech1 near start -150 -480 facing 0
+5: spawn na me SovietCommandoTech1 near start -400 -480 facing 0
+5: everyone stance HOLD_FIRE
+10: ab produce AlliedCommandoTech1
+10: sb produce SovietCommandoTech1
+12: ifr4new GGC_RA3_MAXSIMUL_OLD expect ab queue = 0
+12: ifr4new GGC_RA3_MAXSIMUL_OLD expect sb queue = 0
+12: ifr4old GGC_RA3_MAXSIMUL_OLD expect ab queue = 1
+12: ifr4old GGC_RA3_MAXSIMUL_OLD expect sb queue = 1
+14: ifr4old GGC_RA3_MAXSIMUL_OLD ab cancelproduce AlliedCommandoTech1
+14: ifr4old GGC_RA3_MAXSIMUL_OLD sb cancelproduce SovietCommandoTech1
+16: expect ab queue = 0
+16: expect sb queue = 0
+# none on the field: one goes into the queue, a second not (the queued one counts; R34-11)
+20: ta kill
+20: na kill
+30: ab produce AlliedCommandoTech1 2
+32: ifr4new GGC_RA3_MAXSIMUL_OLD expect ab queue = 1
+32: ifr4old GGC_RA3_MAXSIMUL_OLD expect ab queue = 2
+34: ab cancelproduce AlliedCommandoTech1
+35: ifr4old GGC_RA3_MAXSIMUL_OLD ab cancelproduce AlliedCommandoTech1
+37: expect ab queue = 0
+# --- the superweapons (a construction yard's queue). The Soviet one (BuildTime 0: ready at once): built and not yet put
+# down in one yard, the other yard cannot start one (R34-11)
+100: sy build SovietSuperWeapon
+102: expect sy construct SovietSuperWeapon ready
+104: sy2 build SovietSuperWeapon
+106: ifr4new GGC_RA3_MAXSIMUL_OLD expect sy2 construct SovietSuperWeapon none
+106: ifr4old GGC_RA3_MAXSIMUL_OLD expect sy2 construct SovietSuperWeapon ready
+108: ifr4old GGC_RA3_MAXSIMUL_OLD sy2 cancel SovietSuperWeapon
+# the other superweapon is another type: the second yard builds it meanwhile
+110: sy2 build SovietSuperWeaponAdvanced
+112: expect sy2 construct SovietSuperWeaponAdvanced ready
+114: sy cancel SovietSuperWeapon
+114: sy2 cancel SovietSuperWeaponAdvanced
+116: expect sy construct SovietSuperWeapon none
+116: expect sy2 construct SovietSuperWeaponAdvanced none
+# one on the field: none
+120: spawn sw me SovietSuperWeapon near start 200 300 facing 270
+124: sy build SovietSuperWeapon
+126: ifr4new GGC_RA3_MAXSIMUL_OLD expect sy construct SovietSuperWeapon none
+126: ifr4old GGC_RA3_MAXSIMUL_OLD expect sy construct SovietSuperWeapon ready
+128: ifr4old GGC_RA3_MAXSIMUL_OLD sy cancel SovietSuperWeapon
+# destroyed: one again
+130: sw kill
+136: sy build SovietSuperWeapon
+138: expect sy construct SovietSuperWeapon ready
+140: sy cancel SovietSuperWeapon
+# The Allied one (BuildTime 30 s): being built in one yard, the other yard cannot start one (R34-11)
+150: ay build AlliedSuperWeapon
+152: expect ay construct AlliedSuperWeapon building
+154: ay2 build AlliedSuperWeapon
+156: ifr4new GGC_RA3_MAXSIMUL_OLD expect ay2 construct AlliedSuperWeapon none
+156: ifr4old GGC_RA3_MAXSIMUL_OLD expect ay2 construct AlliedSuperWeapon building
+158: ifr4old GGC_RA3_MAXSIMUL_OLD ay2 cancel AlliedSuperWeapon
+160: ay cancel AlliedSuperWeapon
+162: expect ay construct AlliedSuperWeapon none
+162: expect ay2 construct AlliedSuperWeapon none
+# --- the Japanese superweapon's core (the yard makes cores as a factory): one on the field, none made
+200: spawn eg me JapanSuperWeaponEgg near start 300 -350 facing 0
+205: jy produce JapanSuperWeaponEgg
+207: ifr4new GGC_RA3_MAXSIMUL_OLD expect jy queue = 0
+207: ifr4old GGC_RA3_MAXSIMUL_OLD expect jy queue = 1
+209: ifr4old GGC_RA3_MAXSIMUL_OLD jy cancelproduce JapanSuperWeaponEgg
+211: expect jy queue = 0
+# the core destroyed: one goes into the queue again (the yard takes one core at a time anyway: "queue full" both ways)
+215: eg kill
+220: jy produce JapanSuperWeaponEgg
+222: expect jy queue = 1
+224: jy cancelproduce JapanSuperWeaponEgg
+227: expect jy queue = 0
+# its building on the field (JapanSuperWeapon): the first version counts each template by itself, so a core is made
+# (R34-11: whether the original counts the core and the building together; to be checked against a recording)
+230: spawn js me JapanSuperWeapon near start 450 -250 facing 270
+235: jy produce JapanSuperWeaponEgg
+237: expect jy queue = 1
+239: jy cancelproduce JapanSuperWeaponEgg
+241: expect jy queue = 0
+300: quit

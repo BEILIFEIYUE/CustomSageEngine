@@ -2533,12 +2533,36 @@ public:
 	}
 };
 
+/// (XSD fixes package 1, M-14) "RA3ForbiddenUpgrade = <upgrade> ..." in any effect's block: WeaponEffect::ra3AddForbidden
+template <class T>
+void parseRA3Forbidden(INI *ini, void *instance, void *, const void *)
+{
+	WeaponEffect *self = static_cast<T *>(instance);
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+		self->ra3AddForbidden(AsciiString(token));
+}
+
+template <class T>
+const FieldParse *ra3ForbiddenFieldParse()
+{
+	static const FieldParse table[] =
+	{
+		{ "RA3ForbiddenUpgrade", parseRA3Forbidden<T>, nullptr, 0 },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	return table;
+}
+
 template <class T>
 WeaponEffect *parseInto(INI *ini)
 {
 	T *e = new T;
 	allEffects().push_back(e);
-	ini->initFromINI(e, T::fieldParse());
+	// (XSD fixes package 1, M-14) its own fields, then RA3ForbiddenUpgrade
+	MultiIniFieldParse p;
+	p.add(T::fieldParse());
+	p.add(ra3ForbiddenFieldParse<T>());
+	ini->initFromINIMulti(e, p);
 	return e;
 }
 
@@ -2594,7 +2618,10 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		DamageEffect *e = new DamageEffect;
 		e->m_line = TRUE;
 		allEffects().push_back(e);
-		ini->initFromINI(e, DamageEffect::fieldParse());
+		MultiIniFieldParse p;	// (XSD fixes package 1, M-14) and RA3ForbiddenUpgrade
+		p.add(DamageEffect::fieldParse());
+		p.add(ra3ForbiddenFieldParse<DamageEffect>());
+		ini->initFromINIMulti(e, p);
 		return e;
 	}
 	if (stricmp(type, "Standard") == 0)
@@ -2605,6 +2632,32 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 	}
 	DEBUG_CRASH(("unknown weapon effect type '%s'", type));
 	throw INI_INVALID_DATA;
+}
+
+// (XSD fixes package 1, M-14) whether the shooter or its player has one of the upgrades that forbid this effect (as
+// UpgradedEffect asks for its RequiredUpgrade); no shooter: no. An upgrade the game has not got never forbids
+Bool WeaponEffect::ra3ForbiddenFor(const WeaponHit &hit) const
+{
+	if (!m_ra3ForbiddenResolved)
+	{
+		m_ra3ForbiddenResolved = TRUE;
+		for (const AsciiString &n : m_ra3ForbiddenNames)
+		{
+			const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(n) : nullptr;
+			if (u)
+				m_ra3Forbidden.push_back(u);
+			else if (getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1')
+				fprintf(stderr, "[ra3effects] RA3ForbiddenUpgrade %s: no such upgrade (it forbids nothing)\n", n.str());
+		}
+	}
+	const Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	if (!source)
+		return FALSE;
+	const Player *player = source->getControllingPlayer();
+	for (const UpgradeTemplate *u : m_ra3Forbidden)
+		if (source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u)))
+			return TRUE;
+	return FALSE;
 }
 
 const WeaponEffect *WeaponEffect::standard()

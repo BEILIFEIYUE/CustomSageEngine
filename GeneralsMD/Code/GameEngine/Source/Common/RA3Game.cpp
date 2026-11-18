@@ -2056,6 +2056,21 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// (XSD fixes package 1) "ifr4new SWITCH <command>": the command only when the game is under rules 4
+	// (Pathfinder::ra3Rules4Game) and the _OLD switch SWITCH is not 1 (the new way on); "ifr4old SWITCH <command>": in the other
+	// runs (rules 2 / 3, or SWITCH=1). A scenario's expectations of both ways, each where it holds (maxsimul.txt ...)
+	if ((w[0] == "ifr4new" || w[0] == "ifr4old") && w.size() >= 3)
+	{
+		const char *v = getenv(w[1].c_str());
+		const Bool on = Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+		if (on == (w[0] == "ifr4new"))
+		{
+			ScnCommand rest = c;
+			rest.words.erase(rest.words.begin(), rest.words.begin() + 2);
+			runCommand(rest, t);
+		}
+		return;
+	}
 	if (w[0] == "spawn" && w.size() >= 5)
 	{
 		// (R5.8) neutral: the map's neutral player (a civilian building); (R7.8 (4)) p<k>: the k-th slot's

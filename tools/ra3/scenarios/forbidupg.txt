@@ -1,0 +1,94 @@
+# A nugget's ForbiddenUpgrade (XSD fixes package 1, M-14; rules 4). Red Alert 3's weapons pair a nugget an upgrade forbids
+# with one that needs it (the SDK's GlobalData/Weapon.xml: 11 ForbiddenUpgrade): with the upgrade only the second runs.
+# Under rules 4 (the importer's RA3ForbiddenUpgrade on the effects, WeaponTemplate::applyEffects) so; before (rules 2 / 3,
+# and GGC_RA3_FORBIDDEN_UPG_OLD=1) the first was never forbidden: both ran. Here:
+# - the Yari's kamikaze (JapanNavalScoutShipKamikazeAttackWarhead, Weapon.xml 3752-3800): 500 within 25, with Enhanced
+#   Kamikaze (Upgrade_JapanEnhancedKamikaze) 650 within 50 instead; before: 500 + 650. At a Naginata (JapanAntiVehicleShip,
+#   1200; navalabilities.txt's places and its 500): 700 left, then with the upgrade 550 (before: 50). (The Burst Drone's
+#   JapanScoutInfantryBombDieWeapon is the same pair, 200 / 250; not here: fired by "fire" it hurt nothing, its blast is
+#   where the drone dies);
+# - the Guardian tank's target painter (AlliedAntiVehicleVehicleTech1TargetPainter, Weapon.xml 2418-2468):
+#   AttributeMod_TargetPainted, with High Technology (Upgrade_AlliedHighTechnology) AttributeMod_TargetPainted_HighTechnology
+#   instead; before: both (powers6.txt);
+# - the Cryocopter's shrink ray (AlliedSupportAircraftShrinkRay, Weapon.xml 1596-1640):
+#   AttributeMod_AlliedSupportAircraftShrinkRay, with High Technology ..._HighTechnology instead; before: both;
+# - the Cryocopter's beam (AlliedSupportAircraftCryobeam, Weapon.xml 1548-1594): 75 of cold, with High Technology 100
+#   instead; before: 75 + 100. A Hammer (550) freezes with its full health's worth and loses 25 of it a second (freeze.txt):
+#   about 11 s without High Technology, about 7.3 s with it, about 3.7 s with both. The times are ours, from freeze.txt's
+#   rates, with a margin of about 1 s: to be checked against an original's recording.
+# Not here (STAND-IN until M-47): Crush Puppies' two crush weapons (SovietCrushWeapon, SovietHarpoonCrushWeapon): their
+# upgrade's nugget (LeechPercentMaxHealthDamageNugget) has no effect yet, so their ForbiddenUpgrade is not kept (the
+# importer's note). The other three (the carrier's EMP missile, the dog's bark, the Athena's heroic beam) as these.
+# "ifr4new <switch> <command>": only under rules 4 with the switch not 1; "ifr4old <switch> <command>": the other runs
+# (RA3Game.cpp). Every run should pass all of its expectations.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+# the beam (freeze.txt's places)
+0: spawn c1 me AlliedSupportAircraft near start -420 0 facing 0
+0: spawn f1 enemy SovietAntiVehicleVehicleTech1 near c1 120 0 facing 180
+0: spawn c2 me AlliedSupportAircraft near start -420 -300 facing 0
+0: spawn f2 enemy SovietAntiVehicleVehicleTech1 near c2 120 0 facing 180
+# the kamikaze (navalabilities.txt's places, on the sea)
+0: spawn y1 me JapanNavyScoutShip at 330 2150 facing 90
+0: spawn k1 enemy JapanAntiVehicleShip at 330 2330 facing 270
+# the target painter (powers6.txt's places)
+0: spawn gt me AlliedAntiVehicleVehicleTech1 near start 300 300 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near start 450 300 facing 180
+0: spawn e2 enemy SovietAntiVehicleVehicleTech1 near start 450 400 facing 180
+# the shrink ray
+0: spawn c3 me AlliedSupportAircraft near start 100 -150 facing 0
+0: spawn s1 enemy SovietAntiVehicleVehicleTech1 near start 250 -150 facing 180
+0: spawn s2 enemy SovietAntiVehicleVehicleTech1 near start 250 -30 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: f1 stop
+6: f2 stop
+every 30: report c1 f1 c2 f2 y1 k1
+# --- without the upgrades
+10: c1 attack f1
+10: y1 ability RA3_SpecialPower_KamikazeAttack k1
+100: expect y1 dead
+100: expect k1 health >= 695
+100: expect k1 health <= 705
+20: gt fire RA3_AlliedAntiVehicleVehicleTech1TargetPainter e1
+20: c3 fire RA3_AlliedSupportAircraftShrinkRay s1
+21: expect e1 modified AttributeMod_TargetPainted
+21: expect e1 unmodified AttributeMod_TargetPainted_HighTechnology
+21: expect s1 modified AttributeMod_AlliedSupportAircraftShrinkRay
+21: expect s1 unmodified AttributeMod_AlliedSupportAircraftShrinkRay_HighTechnology
+# --- Enhanced Kamikaze (the player's): 650, not 500 + 650; a second pair on the same water
+110: remove k1
+112: gt upgrade RA3_Upgrade_JapanEnhancedKamikaze
+115: spawn y2 me JapanNavyScoutShip at 330 2150 facing 90
+115: spawn k2 enemy JapanAntiVehicleShip at 330 2330 facing 270
+116: y2 stance HOLD_FIRE
+116: k2 stance HOLD_FIRE
+120: y2 ability RA3_SpecialPower_KamikazeAttack k2
+210: expect y2 dead
+210: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health >= 545
+210: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health <= 555
+210: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health >= 45
+210: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health <= 55
+# the beam without High Technology (freeze.txt): not frozen after 8 s, frozen after 13.7 s
+250: expect f1 nostatus UNDER_FROZEN
+420: expect f1 status UNDER_FROZEN
+430: c1 stop
+# --- High Technology (the player's)
+450: gt upgrade RA3_Upgrade_AlliedHighTechnology
+460: gt fire RA3_AlliedAntiVehicleVehicleTech1TargetPainter e2
+460: c3 fire RA3_AlliedSupportAircraftShrinkRay s2
+461: expect e2 modified AttributeMod_TargetPainted_HighTechnology
+461: expect s2 modified AttributeMod_AlliedSupportAircraftShrinkRay_HighTechnology
+461: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect e2 unmodified AttributeMod_TargetPainted
+461: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect s2 unmodified AttributeMod_AlliedSupportAircraftShrinkRay
+461: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect e2 modified AttributeMod_TargetPainted
+461: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect s2 modified AttributeMod_AlliedSupportAircraftShrinkRay
+# the beam with High Technology: 100 a shot (before 175): not frozen after 6 s (before: frozen), frozen after 11 s
+470: c2 attack f2
+650: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
+650: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect f2 status UNDER_FROZEN
+800: expect f2 status UNDER_FROZEN
+810: quit

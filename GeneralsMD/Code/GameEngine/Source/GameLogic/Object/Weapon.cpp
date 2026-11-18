@@ -691,6 +691,18 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-14): an effect whose nugget an upgrade forbids (ForbiddenUpgrade:
+/// WeaponEffect::ra3ForbiddenFor) does not run when the shooter or its player has that upgrade, under rules 4 only
+/// (Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_FORBIDDEN_UPG_OLD=1: it runs, as before (both nuggets of a pair)
+static Bool ra3ForbiddenUpgradesOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FORBIDDEN_UPG_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 {
 	if (getProjectileTemplate() != nullptr && !hit.isProjectileDetonation)
@@ -709,7 +721,17 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 		fprintf(stderr, "[ra3effects] frame %u %s: source %u victim %u depth %d, %d effects\n", TheGameLogic->getFrame(),
 			m_name.str(), (unsigned)hit.sourceID, (unsigned)hit.victimID, hit.depth, (int)m_effects.size());
 	for (size_t i = 0; i < m_effects.size(); ++i)
+	{
+		// OpenCNC (XSD fixes package 1, M-14) forbidden by an upgrade the shooter (or its player) has: not run
+		if (m_effects[i]->hasRA3Forbidden() && ra3ForbiddenUpgradesOn() && m_effects[i]->ra3ForbiddenFor(hit))
+		{
+			if (logEffects)
+				fprintf(stderr, "[ra3effects] frame %u %s: its %s effect is forbidden by an upgrade\n", TheGameLogic->getFrame(),
+					m_name.str(), m_effects[i]->getTypeName());
+			continue;
+		}
 		m_effects[i]->apply(hit);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

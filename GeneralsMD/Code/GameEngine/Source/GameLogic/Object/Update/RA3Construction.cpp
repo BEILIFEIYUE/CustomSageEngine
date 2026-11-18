@@ -1418,6 +1418,18 @@ Bool RA3StructureSellUpdate::begin()
 	return TRUE;
 }
 
+/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-08): a sale gives back the data's RefundValue when it has one
+/// (ThingTemplate::getRA3RefundValue: the refineries 500 / 300 / 550, the Soviet bunker 250), under rules 4 only
+/// (Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_REFUND_OLD=1: the SellPercentage of its cost, as before. First
+/// version: the value as it is (IDA R34-12: whether the original scales it)
+static Bool ra3RefundValueNew()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REFUND_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 UpdateSleepTime RA3StructureSellUpdate::update()
 {
 	if (m_doneFrame == 0)
@@ -1431,8 +1443,11 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	// (as BuildAssistant gives back a sold building's money: its refund value, else the SellPercentage of its cost)
 	if (Player *player = obj->getControllingPlayer())
 	{
-		const UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-		                           REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+		UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
+		                     REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+		// (XSD fixes package 1, M-08) the data's RefundValue, under rules 4
+		if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
+			refund = obj->getTemplate()->getRA3RefundValue();
 		player->getMoney()->deposit(refund, TRUE, FALSE);
 	}
 	if (ProductionUpdateInterface *pui = obj->getProductionUpdateInterface())

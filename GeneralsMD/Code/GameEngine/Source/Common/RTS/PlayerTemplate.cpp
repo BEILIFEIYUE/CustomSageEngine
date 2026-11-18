@@ -120,6 +120,7 @@
 		// OpenCNC (Red Alert 3, R6.7): the secret protocols (made from its PlayerTemplate, Common/SageGameData.h)
 		{ "RA3TechPointsPerSecond",			INI::parseInt,									nullptr, offsetof( PlayerTemplate, m_ra3TechPointsPerSecond ) },
 		{ "RA3SpellBook",								INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_ra3SpellBook ) },
+		{ "RA3PowerOutageKeepsRadar",		INI::parseBool,									nullptr, offsetof( PlayerTemplate, m_ra3PowerOutageKeepsRadar ) },	// (XSD fixes package 1, M-02)
 		{ "RA3TechUpgrade",							PlayerTemplate::parseRA3TechUpgrade,	nullptr, 0 },
 		{ "RA3Threat",									PlayerTemplate::parseRA3Threat,				nullptr, 0 },
 		{ "RA3ThreatEffects",						PlayerTemplate::parseRA3ThreatEffects,	nullptr, 0 },

@@ -1,0 +1,51 @@
+# Selling with the data's RefundValue (XSD fixes package 1, M-08; rules 4). Red Alert 3's data gives four structures a
+# RefundValue (the SDK's Xml): the Allied refinery 500 (Allied/Structures/AlliedRefinery.xml 38; BuildCost 2000), the Soviet
+# refinery 300 (Soviet/Structures/SovietRefinery.xml 73; 2000), the Japanese refinery 550 (Japan/Structures/JapanRefinery.xml
+# 71; 2500), the Soviet bunker 250 (Soviet/Structures/SovietBunker.xml 29; 500). Under rules 4 (the importer's
+# RA3RefundValue, RA3StructureSellUpdate) a sale gives that back; before (rules 2 / 3, and GGC_RA3_REFUND_OLD=1) the game
+# data's SellPercentage (50 %) of the cost: 1000 / 1000 / 1250 / 250 (the bunker the same both ways). The first version
+# gives the value as it is: whether the original scales it too (a percentage, the production bonuses) is IDA R34-12.
+# Sold: SOLD for SellTime (2 s), then the money (sellrepair.txt). The refineries' ore collectors are taken away first.
+# "ifr4new <switch> <command>": only under rules 4 with the switch not 1; "ifr4old <switch> <command>": the other runs
+# (RA3Game.cpp). Every run should pass all of its expectations.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn ar me AlliedRefinery near start -150 450 facing 270
+0: spawn sr me SovietRefinery near start 150 300 facing 270
+0: spawn jr me JapanRefinery near start -350 150 facing 270
+0: spawn bu me SovietBunker near start -150 -300 facing 270
+# (no ore money: their ore collectors away)
+20: remove AlliedMiner
+20: remove SovietMiner
+20: remove JapanMiner
+60: remove AlliedMiner
+60: remove SovietMiner
+60: remove JapanMiner
+# the Allied refinery: 500 (before 1000)
+100: money 0
+101: ar sell
+102: expect ar status SOLD
+170: expect ar dead
+170: ifr4new GGC_RA3_REFUND_OLD expect money = 500
+170: ifr4old GGC_RA3_REFUND_OLD expect money = 1000
+# the Soviet refinery: 300 (before 1000)
+200: money 0
+201: sr sell
+270: expect sr dead
+270: ifr4new GGC_RA3_REFUND_OLD expect money = 300
+270: ifr4old GGC_RA3_REFUND_OLD expect money = 1000
+# the Japanese refinery: 550 (before 1250)
+300: money 0
+301: jr sell
+370: expect jr dead
+370: ifr4new GGC_RA3_REFUND_OLD expect money = 550
+370: ifr4old GGC_RA3_REFUND_OLD expect money = 1250
+# the Soviet bunker: 250 both ways (its RefundValue is half its cost)
+400: money 0
+401: bu sell
+470: expect bu dead
+470: expect money = 250
+480: quit

@@ -675,6 +675,14 @@ public:
 	/// OpenCNC (Red Alert 3, rules 4 M3 commit D; IDA round 20 A 20.2.3): its PathPriority (template +0x12C: the larger goes
 	/// on in 786210; the XSD's default 25, BaseVehicle 30), RA3PushGame.cpp priorityOrder. "RA3PathPriority = <n>"
 	Int getRA3PathPriority() const { return m_ra3PathPriority; }
+	/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): its MaxSimultaneousOfType ("RA3MaxSimultaneousOfType = <n>",
+	/// the importer: the commandos, the superweapons, the Japanese superweapons' cores, 1 each); 0: none given. The engine's
+	/// MaxSimultaneousOfType stays unwritten (rules 3 as before); Player::canBuildMoreOfType takes this one under rules 4
+	UnsignedInt getRA3MaxSimultaneousOfType() const { return m_ra3MaxSimultaneousOfType; }
+	/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-08): its RefundValue ("RA3RefundValue = <n>": the refineries,
+	/// the Soviet bunker); 0: none given. The engine's RefundValue stays unwritten; RA3StructureSellUpdate gives this back
+	/// for a sale under rules 4
+	UnsignedInt getRA3RefundValue() const { return m_ra3RefundValue; }
 	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
@@ -891,6 +899,8 @@ private:
 	Real m_ra3HealthBoxHeight;		///< OpenCNC (Red Alert 3, R10.2): getRA3HealthBoxHeight
 	Int m_ra3SubGroupPriority;		///< OpenCNC (Red Alert 3, R11.3): getRA3SubGroupPriority
 	Int m_ra3PathPriority;			///< OpenCNC (Red Alert 3, rules 4 M3 commit D): getRA3PathPriority
+	UnsignedInt m_ra3MaxSimultaneousOfType;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3MaxSimultaneousOfType
+	UnsignedInt m_ra3RefundValue;			///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3RefundValue
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra
