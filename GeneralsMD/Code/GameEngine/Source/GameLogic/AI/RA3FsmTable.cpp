@@ -749,6 +749,17 @@ Bool attackSpotOld()
 	return old;
 }
 
+/// (P-B PF-08, SPOT20; IDA round 33 R33-11, r33_results_C.md section 2.5, E3: M7 t33r, the three back-offs 637 / 635 / 633 recomputed
+/// cell by cell) 82B560 and 82B7D0 walk the original's cells of 20 (Red Alert 3's 20-unit cells, m_ra3Cells: their gate and
+/// the footprint's types, Pathfinder::ra3Spot20Fits), a cell's place 20X + 1 for an even footprint, the centre for an odd one
+/// (68D0F0: ra3Spot20Point), in a rules-4 game with the cells; GGC_RA3_SPOT20_OLD=1: our cells of 10 (F3-3b's), as before
+Bool spot20On()
+{
+	if ( !Pathfinder::ra3Rules4Game() || TheAI == nullptr || TheAI->pathfinder() == nullptr || !TheAI->pathfinder()->ra3Spot20Cells() )
+		return false;
+	return !( GGC_LOGIC_ENV("GGC_RA3_SPOT20_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPOT20_OLD")[0] == '1' );
+}
+
 /// (rules 4, f3d; IDA round 23 B 23.3.4, E1) GGC_RA3_ATTACK_ANTIMASK_OLD=1: 81C350 (attackInRange) and 85's attack spot
 /// (spotInReach) ask only the current weapon's range (F3-3 / F3-3b), not 7421B0's anti-mask test first
 Bool attackAntiMaskOld()
@@ -2254,6 +2265,8 @@ struct AttackSpotSearch
 	Bool center;
 	Bool stopped;
 	Coord3D found;
+	Bool g20;			///< (P-B PF-08, SPOT20) on the 20-unit cells (spot20On)
+	Int L;				///< (the same) the owner's layer of the 20-unit cells: 1 the ground, a bridge's 2..15 (the layers built)
 };
 Bool initAttackSpot( AttackSpotSearch &s, Object *obj, const Object *target, const Coord3D &point )
 {
@@ -2268,6 +2281,8 @@ Bool initAttackSpot( AttackSpotSearch &s, Object *obj, const Object *target, con
 	TheAI->pathfinder()->radiusAndCenterOf( obj, s.radius, s.center );
 	s.stopped = FALSE;
 	s.found.zero();
+	s.g20 = spot20On();
+	s.L = s.g20 && obj->getLayer() != LAYER_GROUND && TheAI->pathfinder()->ra3G20LayersBuilt() ? (Int)obj->getLayer() : 1;
 	return s.weapon != nullptr && ai != nullptr;
 }
 
@@ -2306,6 +2321,27 @@ Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 	return pointInRange( s.weapon, s.obj, &from, &s.at );
 }
 
+/// (P-B PF-08, SPOT20) 813540 on the 20-unit cells: none there (off the map) -> no; not passable or the footprint not fitting
+/// (Pathfinder::ra3Spot20Fits) or the owner more than 10 above the cell's place -> no, and the walk stops (+49); else yes when
+/// the weapon reaches T from the place (spotInReach) and the view is clear (attackViewBlocker), the place kept
+Bool spotCell20( AttackSpotSearch &s, Int X, Int Y )
+{
+	Pathfinder *pathfinder = TheAI->pathfinder();
+	if ( pathfinder->ra3Cell( X, Y ) == nullptr )
+		return false;
+	const Coord3D at = pathfinder->ra3Spot20Point( s.obj, X, Y, s.L );
+	if ( !pathfinder->ra3Spot20Fits( s.obj, X, Y, s.L ) || s.obj->getPosition()->z - at.z > 10.0f )
+	{
+		s.stopped = TRUE;
+		return false;
+	}
+	ObjectID blocker = INVALID_ID;
+	if ( !spotInReach( s, at ) || attackViewBlocker( s.obj, at, s.target, s.at, &blocker ) )
+		return false;
+	s.found = at;
+	return true;
+}
+
 /// 813540 (IDA round 22 A 22.1.6, f3e22.c E1): one cell, on the owner's layer (Cell_atOrAlt: a bridge's cell, else the
 /// ground's). None there: no. Not passable for the AI's surfaces (Cell_gateIsZero: ours validMovementPosition, not a
 /// crusher), the owner not fitting (SpatialQuery_Process: ours Pathfinder::checkDestination, ra3CellFits), or the
@@ -2314,6 +2350,8 @@ Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 /// (7F78D0, 69FED0: attackViewBlocker from there), the place kept
 Bool spotCell( AttackSpotSearch &s, Int x, Int y )
 {
+	if ( s.g20 )
+		return spotCell20( s, x, y );	// (P-B PF-08, SPOT20)
 	Pathfinder *pathfinder = TheAI->pathfinder();
 	const PathfindLayerEnum layer = s.obj->getLayer();
 	PathfindCell *cell = pathfinder->getCell( layer, x, y );
@@ -2340,7 +2378,8 @@ Bool spotCell( AttackSpotSearch &s, Int x, Int y )
 /// original's 0.05 is its cells of 20), as cellSpot, the grid and the footprint test read them
 Bool spotOnLine( AttackSpotSearch &s, const Coord3D &from, const Coord3D &to )
 {
-	const Real k = 1.0f / PATHFIND_CELL_SIZE_F;
+	// (P-B PF-08, SPOT20) the original's cells of 20 (0.05, CB11F4's truncation)
+	const Real k = s.g20 ? 0.05f : 1.0f / PATHFIND_CELL_SIZE_F;
 	Int x = (Int)( from.x * k ), y = (Int)( from.y * k );
 	const Int x1 = (Int)( to.x * k ), y1 = (Int)( to.y * k );
 	const Int dx = abs( x1 - x ), dy = abs( y1 - y );
@@ -2375,7 +2414,7 @@ Bool spotOnLine( AttackSpotSearch &s, const Coord3D &from, const Coord3D &to )
 		dys = -1;
 	}
 	Pathfinder *pathfinder = TheAI->pathfinder();
-	for ( Int i = 0; i < n && pathfinder->getCell( LAYER_GROUND, x, y ) != nullptr; ++i )
+	for ( Int i = 0; i < n && ( s.g20 ? pathfinder->ra3Cell( x, y ) != nullptr : pathfinder->getCell( LAYER_GROUND, x, y ) != nullptr ); ++i )
 	{
 		if ( !s.stopped && spotCell( s, x, y ) )
 			return true;
@@ -2497,20 +2536,21 @@ Bool spotRoundOwner( Object *obj, const Object *target, const Coord3D &point, Co
 	const Coord3D *o = obj->getPosition();
 	// (F3-3b fix) our cells: the owner's cell 1 / PATHFIND_CELL_SIZE_F of its place; r and the budget's extra counted
 	// in the original's cells of 20 (0.05), then doubled (r) / four times (the area)
-	const Real k = 1.0f / PATHFIND_CELL_SIZE_F;
+	// (P-B PF-08, SPOT20) on the 20-unit cells: the original's own numbers (0.05, r = r20, [CE3E2C+24] taken as 900 + (r - 1)^2)
+	const Real k = s.g20 ? 0.05f : 1.0f / PATHFIND_CELL_SIZE_F;
 	const Int cx = (Int)( o->x * k + 0.5f ), cy = (Int)( o->y * k + 0.5f );
 	const Int r20 = (Int)( 0.05f * s.weapon->getTemplate()->getRA3MinimumAttackRange() );
-	const Int r = 2 * r20;
-	Int budget = ATTACK_SPOT_RING_CELLS, side = 1;
+	const Int r = s.g20 ? r20 : 2 * r20;
+	Int budget = s.g20 ? ATTACK_SPOT_RING_CELLS / 4 : ATTACK_SPOT_RING_CELLS, side = 1;
 	if ( r != 0 )
 	{
 		side = 2 * r + 1;
-		budget += 4 * ( r20 - 1 ) * ( r20 - 1 );
+		budget += ( s.g20 ? 1 : 4 ) * ( r20 - 1 ) * ( r20 - 1 );
 	}
 	Int x = 0, y = 0;
 	if ( !spotRings( s, cx, cy, budget, side, -r, -r, &x, &y ) )
 		return false;
-	*spot = cellSpot( x, y, s.center, LAYER_GROUND );
+	*spot = s.g20 ? TheAI->pathfinder()->ra3Spot20Point( obj, x, y, 1 ) : cellSpot( x, y, s.center, LAYER_GROUND );	// (SPOT20: Point_times20, layer 1)
 	return true;
 }
 

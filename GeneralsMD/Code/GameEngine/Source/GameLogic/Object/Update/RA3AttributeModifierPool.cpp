@@ -38,6 +38,9 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "Common/GlobalData.h"	// (P-B PF-08, GEOM_SCALE)
+#include "Common/LogicSwitch.h"
+#include "GameLogic/AIPathfind.h"
 
 #include <cmath>
 #include <cstdio>
@@ -504,6 +507,25 @@ void RA3AttributeModifierPool::apply()
 		if (Locomotor *loco = ai->getCurLocomotor())
 			loco->setSpeedMultiplier(speed);
 	m_speedMult = speed;
+
+	// OpenCNC (P-B PF-08, GEOM_SCALE; IDA round 33 R33-11 3 (3) / R33-15 (4), r33_results_C.md section 2.3, E1 + E2: 4E5C10 / 4ECC60 ->
+	// 6DE100(obj, 0x21) -> 6FCD60 -> 989690: each shape's +36 = the product of its COLLISION_GEOMETRY_SIZE_MULT modifiers, then
+	// 987FE0) the object's geometry is its template's with every shape's offset, radii and height times that (the bounding
+	// circle and sphere made again: the Cryocopter's shrink ray halves them), in a Red Alert 3 game of rules 4;
+	// GGC_RA3_GEOM_SCALE_OLD=1: the geometry stays (drawn that size only, RA3ModelDraw), as before. STAND-IN: the scale's
+	// other writers and what the geometry's height changes (989760) are not mapped (the template's geometry is taken)
+	const Bool geomScaleOld = GGC_LOGIC_ENV("GGC_RA3_GEOM_SCALE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GEOM_SCALE_OLD")[0] == '1';
+	if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !geomScaleOld)
+	{
+		Real g = multiplier(COLLISION_GEOMETRY_SIZE_MULT);
+		if (g <= 0.0f)
+			g = 1.0f;
+		if (g != m_geomMult)
+		{
+			obj->setGeometryInfo(obj->getTemplate()->getTemplateGeometryInfo().scaledRA3(g));
+			m_geomMult = g;
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -520,7 +542,7 @@ void RA3AttributeModifierPool::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierPool::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;	// (P-B PF-08: 4, the geometry's scale)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -570,6 +592,9 @@ void RA3AttributeModifierPool::xfer( Xfer *xfer )
 			xfer->xferReal( &d.health );
 		}
 	}
+	// (P-B PF-08, GEOM_SCALE) the geometry's scale (the geometry itself is the object's, saved with it)
+	if (version >= 4)
+		xfer->xferReal( &m_geomMult );
 }
 
 //-------------------------------------------------------------------------------------------------

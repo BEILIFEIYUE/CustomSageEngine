@@ -148,6 +148,7 @@ private:
 	Real m_visionMult;
 	Real m_shroudMult;
 	Real m_speedMult;
+	Real m_geomMult = 1.0f;             ///< (P-B PF-08, GEOM_SCALE) the COLLISION_GEOMETRY_SIZE_MULT its geometry has (xfer 4)
 	Real m_damageScale = 1.0f;          ///< (R5.10) scaleDamageFor
 	UnsignedInt m_damageScaleUntil = 0;
 	/// (R6.7) addDamageOverTime

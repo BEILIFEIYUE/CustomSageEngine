@@ -197,6 +197,13 @@ public:
 	/// fits")
 	Bool ra3CellFits( const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool center )
 		{ return checkDestination( obj, cellX, cellY, layer, iRadius, center ); }
+	/// OpenCNC (P-B PF-08, SPOT20; IDA round 33 R33-11, r33_results_C.md section 2.5, E3) 813540's cell test on Red Alert 3's
+	/// 20-unit cells for the attack spot (RA3FsmTable.cpp: 82B560 / 82B7D0): the cell through 696FC0's gate, obj's footprint
+	/// there (6AC440 -> 6A6E40 -> 69FCF0's cell types); L: 1 the ground, 2..15 a bridge's layer
+	Bool ra3Spot20Fits( const Object *obj, Int X, Int Y, Int L ) const;
+	/// (the same) the cell's place (Point_times20 / 68D0F0: an odd footprint the centre, an even 20X + 1) at the layer's height
+	Coord3D ra3Spot20Point( const Object *obj, Int X, Int Y, Int L ) const;
+	Bool ra3Spot20Cells() const { return !m_ra3Cells.empty(); }
 	void removeObjectFromPathfindMap( class Object *obj );	///< De-classify the given object's cells in the map
 
 	void removeUnitFromPathfindMap( Object *obj );	///< De-classify the given mobile unit's cells in the map

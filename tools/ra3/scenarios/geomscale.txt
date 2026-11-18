@@ -1,0 +1,33 @@
+# The geometry's scale and the original's bounding sphere (P-B PF-08; rules 4; IDA round 33 R33-11 / R33-15 (4), E1 + E2:
+# 989690 / 987E80). A Cryocopter's shrink ray at an enemy IFV (AlliedAntiAirVehicleTech1: one cylinder, radius 14, height
+# 16) next to another one (lookshrink.txt's set-up, no pictures). Shrunk (AttributeMod_AlliedSupportAircraftShrinkRay:
+# COLLISION_GEOMETRY_SIZE_MULT 50 %):
+# - GGC_RA3_GEOM_SCALE_OLD unset (rules 4): its geometry halves, the bounding circle 14 -> 7; =1, and rules 2 / 3: 14 stays
+#   (drawn half its size only, as before);
+# - the bounding sphere, GGC_RA3_GEOM_SPHERE_OLD unset (rules 4): 987E80's cylinder sqrt(R^2 + (h / 2)^2) = 16.12 (shrunk
+#   8.06); =1, and rules 2 / 3: the engine's max(R, h / 2) = 14 (shrunk with the scale 7).
+# The other IFV stays 14 / 16.12.
+
+0: anchor at 1520 1980
+0: spawn cc me AlliedSupportAircraft near start -560 -30 facing 0
+0: spawn v1 enemy AlliedAntiAirVehicleTech1 near cc 140 0 facing 180
+0: spawn v2 enemy AlliedAntiAirVehicleTech1 near v1 0 60 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: v1 stop
+6: v2 stop
+20: expect v1 radius = 14
+20: ifr4new GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere > 16.11
+20: ifr4new GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere < 16.13
+20: ifr4old GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere = 14
+40: cc ability RA3_SpecialPower_ShrinkRay v1
+100: expect v1 modified AttributeMod_AlliedSupportAircraftShrinkRay
+100: ifr4new GGC_RA3_GEOM_SCALE_OLD expect v1 radius = 7
+100: ifr4old GGC_RA3_GEOM_SCALE_OLD expect v1 radius = 14
+100: ifr4new GGC_RA3_GEOM_SCALE_OLD ifr4new GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere > 8.05
+100: ifr4new GGC_RA3_GEOM_SCALE_OLD ifr4new GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere < 8.07
+100: ifr4new GGC_RA3_GEOM_SCALE_OLD ifr4old GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere = 7
+100: ifr4old GGC_RA3_GEOM_SCALE_OLD ifr4new GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere > 16.11
+100: ifr4old GGC_RA3_GEOM_SCALE_OLD ifr4old GGC_RA3_GEOM_SPHERE_OLD expect v1 sphere = 14
+100: expect v2 radius = 14
+130: quit

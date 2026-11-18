@@ -109,6 +109,11 @@ private:
 	/// (the engine's fields are the first one); not owned, kept for the session (parseRA3Shape); nullptr: just the one.
 	/// Whatever changes the geometry afterwards (set, setMajorRadius...) leaves the one of the engine's fields
 	const std::vector<RA3Shape> *m_ra3Shapes = nullptr;
+	/// OpenCNC (P-B PF-08, GEOM_SPHERE; IDA round 33 R33-11, r33_results_C.md section 2.2, E1 + E2: 987E80 / 987B70) the original's
+	/// bounding sphere (+0x14) and its centre's height (+0x20) over the shapes (calcRA3Sphere); read under rules 4 (ra3SphereOn)
+	Real m_ra3SphereRadius = 0.0f;
+	Real m_ra3CenterZ = 0.0f;
+	void calcRA3Sphere();
 
 	void calcBoundingStuff();
 
@@ -133,6 +138,12 @@ public:
 	const std::vector<RA3Shape> *getRA3Shapes() const { return m_ra3Shapes; }
 	/// (R11.5 (5)) each of its shapes as a geometry of its own and where it is, for an object at pos facing angle
 	void getRA3Shape(size_t i, const Coord3D& pos, Real angle, GeometryInfo& geom, Coord3D& at) const;
+	/// OpenCNC (P-B PF-08, GEOM_SPHERE) a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game) and GGC_RA3_GEOM_SPHERE_OLD
+	/// unset: the bounding sphere and the centre's height are the original's (987E80 / 987B70); else the engine's, as before
+	static Bool ra3SphereOn();
+	/// OpenCNC (P-B PF-08, GEOM_SCALE; R33-11 / R33-15 (4), E1 + E2: 989690) a copy with every shape's offset, radii and
+	/// height (and the engine's fields) times scale, its bounding circle and sphere made again (the shapes kept for the session)
+	GeometryInfo scaledRA3(Real scale) const;
 
 	GeometryInfo(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius)
 	{
@@ -169,7 +180,7 @@ public:
 	//inline Real getGeomHeight() const { return m_height; }				// z-axis
 
 	Real getBoundingCircleRadius() const { return m_boundingCircleRadius; }
-	Real getBoundingSphereRadius() const { return m_boundingSphereRadius; }
+	Real getBoundingSphereRadius() const { return ra3SphereOn() ? m_ra3SphereRadius : m_boundingSphereRadius; }	// (P-B PF-08, GEOM_SPHERE)
 
 	Bool isIntersectedByLineSegment(const Coord3D& loc, const Coord3D& from, const Coord3D& to) const;
 

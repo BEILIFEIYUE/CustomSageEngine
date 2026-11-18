@@ -13451,6 +13451,55 @@ Int Pathfinder::ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeM
 {
 	return ra3G20GateC( ra3Cell( X, Y ), ignore, surfaces, ra3Surfaces );
 }
+
+// OpenCNC (P-B PF-08, SPOT20; IDA round 33 R33-11 / r33_results_C.md section 2.5, E3 (M7 t33r); round 22 A 22.1.6, f3e22.c E1) 813540's
+// cell test on Red Alert 3's 20-unit cells, layer L (1 the ground; a bridge's layer 2..15 where it has a cell, else the
+// ground's): the cell itself through 696FC0's gate for obj's surfaces (ra3G20GateC, the ignored obstacle let through), then
+// obj's footprint (the n x n box [X - n / 2, X - n / 2 + n)^2, n = ra3FootprintN) as 6AC440 -> 6A6E40 -> 69FCF0 reads it in
+// round 23: a cell off the cells, a cliff (2), impassable (5 / 6) or a structure's (4) not of the ignored obstacle refuses.
+// STAND-IN: 69FCF0's goal claims and units (ra3GoalFits' rule on our cells) not looked at; the box does not refuse the water
+// types (1 / 7), 3, 9 / 10 (the gate looks at the cell itself)
+Bool Pathfinder::ra3Spot20Fits( const Object *obj, Int X, Int Y, Int L ) const
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai == nullptr || m_ra3Cells.empty())
+		return FALSE;
+	const ObjectID ignore = ai->getIgnoredObstacleID();
+	const LocomotorSurfaceTypeMask surfaces = ai->getLocomotorSet().getValidSurfaces();
+	if (ra3G20GateC( L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y ), ignore, surfaces, ra3SurfMask( obj ) ) != 0)
+		return FALSE;
+	const Int n = ra3FootprintN( obj );
+	for (Int j = Y - n / 2; j < Y - n / 2 + n; ++j)
+		for (Int i = X - n / 2; i < X - n / 2 + n; ++i)
+		{
+			const RA3Cell *b = L >= 2 ? ra3CellL( L, i, j ) : ra3Cell( i, j );
+			if (b == nullptr || b->type == 2 || b->type == 5 || b->type == 6
+				|| (b->type == 4 && !(b->owner != INVALID_ID && b->owner == ignore)))
+				return FALSE;
+		}
+	return TRUE;
+}
+
+// (P-B PF-08, SPOT20) Point_times20 / 68D0F0 on the 20-unit cells (R33-11, E3: 20X + 1 for an even footprint, the centre for an
+// odd one) at the layer's height; on the ground a water cell (type 1 / 7) at the water's surface when that is above
+// (Sample_below15: TerrainLogic::isUnderwater)
+Coord3D Pathfinder::ra3Spot20Point( const Object *obj, Int X, Int Y, Int L ) const
+{
+	const Bool odd = (ra3FootprintN( obj ) & 1) != 0;
+	Coord3D p;
+	p.x = ra3G20PointOf( X, odd );
+	p.y = ra3G20PointOf( Y, odd );
+	const PathfindLayerEnum layer = L >= 2 ? (PathfindLayerEnum)L : LAYER_GROUND;
+	p.z = TheTerrainLogic->getLayerHeight( p.x, p.y, layer );
+	if (layer == LAYER_GROUND)
+	{
+		const RA3Cell *c = ra3Cell( X, Y );
+		Real water = 0.0f;
+		if (c != nullptr && (c->type == 1 || c->type == 7) && TheTerrainLogic->isUnderwater( p.x, p.y, &water ) && water > p.z)
+			p.z = water;
+	}
+	return p;
+}
 // (e6_r30) on a cell (a layer's too: its 5 / 6 refused, CB122C's 0x48)
 // (e7_surf; r26 A 696FC0, E1 + E2: no cell 1; 0x40000 for a human 2 (never set: R31-1); type 3 off the ground's layer 3; a
 // structure's (4) of the ignored object 0 (the gate's own owner and 6D5820's leave: not mapped); CB122C[type] & the bits == 0:

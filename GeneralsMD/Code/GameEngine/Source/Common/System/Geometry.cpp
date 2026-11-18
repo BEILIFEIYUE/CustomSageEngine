@@ -35,8 +35,12 @@
 #include "Common/INI.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
+#include "Common/GlobalData.h"	// (P-B PF-08: ra3SphereOn)
+#include "Common/LogicSwitch.h"
+#include "GameLogic/AIPathfind.h"
 
 #include <deque>
+#include <map>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
@@ -287,6 +291,8 @@ Real GeometryInfo::getMaxHeightBelowPosition() const
 // given an object with this geom, located at 'pos', where is the "center" of the geometry?
 Real GeometryInfo::getZDeltaToCenterPosition() const
 {
+	if (ra3SphereOn())
+		return m_ra3CenterZ;	// (P-B PF-08, GEOM_SPHERE: 987B70's +0x20)
 	return (m_type == GEOMETRY_SPHERE) ? 0.0f : (m_height * 0.5f);
 }
 
@@ -571,6 +577,109 @@ void GeometryInfo::calcBoundingStuff()
 		}
 		m_boundingCircleRadius = r;
 	}
+	calcRA3Sphere();	// (P-B PF-08, GEOM_SPHERE)
+}
+
+// OpenCNC (P-B PF-08, GEOM_SPHERE; IDA round 33 R33-11, r33_results_C.md section 2.2, E1 + E2: 987FE0 -> 987E80 / 987B70) over the
+// shapes (m_ra3Shapes; else the one of the engine's fields at the position), each with its offset o:
+//   the sphere (+0x14, from 0, the largest): a sphere |o| + R; a box sqrt((|ox| + R)^2 + (|oy| + r)^2 + (|oz| + h / 2)^2); a
+//   cylinder |o| + sqrt((|oxy| + R)^2 + (|oz| + h / 2)^2) (the offset counted twice: the original's way, copied);
+//   the box's heights (987B70, from 0: the origin always in): a sphere [oz - R, oz + R], the others [oz, oz + h]; the centre's
+//   height (+0x20) their middle.
+// A single shape at the position: the centre's height as the engine's (0 / h / 2); the sphere as the engine's but for a
+// cylinder (sqrt(R^2 + (h / 2)^2), the engine's max(R, h / 2)). STAND-IN: +0x18 / +0x1C (the centre's x / y) not kept (only
+// +0x14 and +0x20 are read, 994770)
+void GeometryInfo::calcRA3Sphere()
+{
+	RA3Shape one;
+	one.type = m_type;
+	one.height = m_height;
+	one.majorRadius = m_majorRadius;
+	one.minorRadius = m_minorRadius;
+	one.x = one.y = one.z = 0.0f;
+	const Bool many = m_ra3Shapes != nullptr && !m_ra3Shapes->empty();
+	const size_t count = many ? m_ra3Shapes->size() : 1;
+	Real sphere = 0.0f, lo = 0.0f, hi = 0.0f;
+	for (size_t i = 0; i < count; ++i)
+	{
+		const RA3Shape &s = many ? (*m_ra3Shapes)[i] : one;
+		const Real oxy = (Real)sqrt(sqr(s.x) + sqr(s.y));
+		const Real o = (Real)sqrt(sqr(s.x) + sqr(s.y) + sqr(s.z));
+		Real one3d, zlo, zhi;
+		if (s.type == GEOMETRY_SPHERE)
+		{
+			one3d = o + s.majorRadius;
+			zlo = s.z - s.majorRadius;
+			zhi = s.z + s.majorRadius;
+		}
+		else if (s.type == GEOMETRY_BOX)
+		{
+			one3d = (Real)sqrt(sqr(fabs(s.x) + s.majorRadius) + sqr(fabs(s.y) + s.minorRadius) + sqr(fabs(s.z) + s.height * 0.5f));
+			zlo = s.z;
+			zhi = s.z + s.height;
+		}
+		else
+		{
+			one3d = o + (Real)sqrt(sqr(oxy + s.majorRadius) + sqr(fabs(s.z) + s.height * 0.5f));
+			zlo = s.z;
+			zhi = s.z + s.height;
+		}
+		if (one3d > sphere)
+			sphere = one3d;
+		if (zlo < lo)
+			lo = zlo;
+		if (zhi > hi)
+			hi = zhi;
+	}
+	m_ra3SphereRadius = sphere;
+	m_ra3CenterZ = (lo + hi) * 0.5f;
+}
+
+/*static*/ Bool GeometryInfo::ra3SphereOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	// (GGC_LOGIC_ENV keeps each site's answer for the game: as cheap as a const)
+	return !(GGC_LOGIC_ENV("GGC_RA3_GEOM_SPHERE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GEOM_SPHERE_OLD")[0] == '1');
+}
+
+// OpenCNC (P-B PF-08, GEOM_SCALE; IDA round 33 R33-11 3 (3) / R33-15 (4), E1 + E2: 989690 sets each shape's +36, then 987FE0)
+// this geometry with every shape's offset, radii and height times scale; its shapes made once for each (shapes, scale) and
+// kept for the session (as parseRA3Shape's)
+GeometryInfo GeometryInfo::scaledRA3(Real scale) const
+{
+	GeometryInfo out = *this;
+	if (scale == 1.0f)
+		return out;
+	out.m_height *= scale;
+	out.m_majorRadius *= scale;
+	out.m_minorRadius *= scale;
+	if (m_ra3Shapes != nullptr && !m_ra3Shapes->empty())
+	{
+		static std::map<std::pair<const void *, Real>, const std::vector<RA3Shape> *> s_scaled;
+		const std::pair<const void *, Real> key((const void *)m_ra3Shapes, scale);
+		std::map<std::pair<const void *, Real>, const std::vector<RA3Shape> *>::const_iterator it = s_scaled.find(key);
+		if (it != s_scaled.end())
+			out.m_ra3Shapes = it->second;
+		else
+		{
+			std::vector<RA3Shape> shapes = *m_ra3Shapes;
+			for (RA3Shape &s : shapes)
+			{
+				s.height *= scale;
+				s.majorRadius *= scale;
+				s.minorRadius *= scale;
+				s.x *= scale;
+				s.y *= scale;
+				s.z *= scale;
+			}
+			ra3ShapeLists().push_back(shapes);
+			out.m_ra3Shapes = &ra3ShapeLists().back();
+			s_scaled[key] = out.m_ra3Shapes;
+		}
+	}
+	out.calcBoundingStuff();
+	return out;
 }
 
 #if defined(RTS_DEBUG)
@@ -684,6 +793,8 @@ void GeometryInfo::xfer( Xfer *xfer )
 			}
 		}
 	}
+	if( xfer->getXferMode() == XFER_LOAD )
+		calcRA3Sphere();	// (P-B PF-08, GEOM_SPHERE: not saved, made from what was loaded)
 
 }
 

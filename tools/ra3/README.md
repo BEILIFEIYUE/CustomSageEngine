@@ -407,6 +407,9 @@
   - 场景 `outage_radar.txt`（M-02，`GGC_RA3_OUTAGE_RADAR_OLD`）：三个阵营 `PowerOutageTurnsOffRadar=false`：缺电时雷达照常。
   - 场景 `sellrefund.txt`（M-08，`GGC_RA3_REFUND_OLD`）：卖盟军、苏联、帝国精炼厂和苏联碉堡退 `RefundValue`（500 / 300 / 550 / 250），以前退造价的 50 %（1000 / 1000 / 1250 / 250）。是否还乘比例待 IDA R34-12。
   - 场景 `forbidupg.txt`（M-14，`GGC_RA3_FORBIDDEN_UPG_OLD`）：武器 nugget 的 `ForbiddenUpgrade`：有神风强化、高科技协议时旧的那份不再生效（夜叉自爆伤害 650 而不是 500 + 650，目标指示器和缩小射线只加高科技的属性修改，冷冻量 100 而不是 175）。碾压协议的两把碾压武器暂不禁（它们升级后的 nugget 还没有效果，M-47）。`powers6.txt` 第 48 行改为 `ifr4old`，文件末尾加规则 4 的一行。
+- 寻路收尾 P-B 第一次提交（PF-08，规则 4；IDA 第三十三轮 R33-11，E3）：攻击接近（85，82B930）找站位的 82B560 / 82B7D0 走原版的 20 格（`GGC_RA3_SPOT20_OLD=1` 照旧走我们的 10 格），点取 20X + 1（偶数脚印）或格心（奇数）；属性修正 COLLISION_GEOMETRY_SIZE_MULT 乘进形状（`GGC_RA3_GEOM_SCALE_OLD`）；包围球和中心高度按 987E80 / 987B70（`GGC_RA3_GEOM_SPHERE_OLD`）。场景命令 `expect <物体> sphere <比较> <值>`：包围球半径。
+  - 场景 `geomscale.txt`（P-B PF-08）：冷冻直升机的缩小射线打中多功能车：规则 4 外接圆 14 → 7、包围球 16.12 → 8.06（原版圆柱的公式）；开关 =1 或规则 2 / 3 外接圆不变、包围球按引擎的 max(R, h / 2)。
+  - 场景 `m7spot_gate.txt`、`m7spot_end.txt`（P-B PF-08，SPOT20，Snow Plow）：原版 M7 回放（R33-11 E3，逐格复算）的三次后退：两辆 V4 打门楼 1 → (1001, 2921) / (941, 2921)，637 打端头 2 → (1081, 4201)，规则 4 各在 15 以内；640 那次原版 82B560 第 2 格整线作废、走 82B7D0，只记录（待冒烟确认）。
 - （R11.5（一））红警 3 的射程按原版：`AttackRange − 5`（不小于 0）乘修正，最小射程 `MinimumAttackRange − 5`，`ScaleAttackRangeByAmmoRemaining` 的乘剩余弹药的比例；`GGC_RA3_RANGE_OLD=1` 照引擎的（× 修正 − 2.5）。场景里写射程的预期（`expect ... range`）按这个算。
 - （R11.5（二））红警 3 武器的瞄准、开火、冷却、换弹时间各自按原版的每秒 15 帧向上取整（一帧是引擎的两帧）；`GGC_RA3_TIME_OLD=1` 照旧按毫秒。
 - 场景 `shapes.txt`（R11.5（五））：碰撞体的全部形状。前哨的外接圆按五个盒子算（30.22），站在它的翼上的动员兵碰到它，转过来以后跟着转。场景命令 `expect <单位> radius <比较> <值>`、`expect <单位> touches | nottouches <单位2>`。`GGC_RA3_SHAPES_OLD=1` 只用第一个形状。

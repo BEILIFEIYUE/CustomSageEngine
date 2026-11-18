@@ -1,0 +1,30 @@
+# The attack spot on the 20-unit cells, M7's gatehouse case (P-B PF-08, SPOT20; IDA round 33 R33-11, r33_results_C.md 二-4,
+# E3: the original's test19_M7 replay, trace t33r). Snow Plow (-ra3skirmish map_mp_2_feasel5), bridge 1: gatehouse 1 (the
+# original's object 5, GateHouse, one box 13.33 x 13.74 off its point (0.34, -105.39): its bounding circle 119.90) at
+# (952.3, 3263.0). Two V4s (radius 24.41, MinimumAttackRange 200) placed where the original's 635 / 633 were at f5123 are
+# sent at it (force attack): both too near, 82B560 backs each off along the line from it to the gatehouse, on Red Alert 3's
+# cells of 20 (points 20X + 1): the original's spots (E3, recomputed cell by cell) 635 -> (1001, 2921), 633 -> (941, 2921);
+# they stopped 3.8 / 0.7 from them (1002.1, 2924.7) / (941.1, 2921.7). Rules 4 with GGC_RA3_SPOT20_OLD unset: each within
+# 15 of its spot before the first shot lands (the original's shots f5144 / f5152, 21 / 29 frames after the command).
+# GGC_RA3_SPOT20_OLD=1 (our cells of 10) and rules 2 / 3: reported only. "messages: on": the orders go as the player's
+# (the original's 0E force attack obj), forceattack is one of those.
+# The spot is 85's (the state machine): run it by rules 4 (g4) or xr4, not p (rules 3 with the physics alone).
+timebase: 15
+faction: Soviet
+players: 1
+messages: on
+0: report bridges
+0: name b1g1 bridge 1 part 1
+1: spawn v635 me SovietAntiStructureVehicle at 1007.8307 2943.8425 facing 90
+1: spawn v633 me SovietAntiStructureVehicle at 947.9837 2964.5359 facing 90
+5: report v635
+5: report v633
+6: v635 forceattack b1g1
+6: v633 forceattack b1g1
+40: report v635
+40: report v633
+40: ifr4new GGC_RA3_SPOT20_OLD expect v635 distance at 1001 2921 < 15
+40: ifr4new GGC_RA3_SPOT20_OLD expect v633 distance at 941 2921 < 15
+120: report v635
+120: report v633
+121: quit

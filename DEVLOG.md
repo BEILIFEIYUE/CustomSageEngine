@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-B 第一次提交（PF-08）：攻击站位走 20 格（GGC_RA3_SPOT20_OLD）、属性修正缩放乘进形状（GGC_RA3_GEOM_SCALE_OLD）、包围球按原版（GGC_RA3_GEOM_SPHERE_OLD），默认新
+- **范围**：寻路状态机收尾清单 PF-08（_p2；包序 _p4 第五节 P-B），依据 IDA 第三十三轮 R33-11（r33_results_C.md 二-1..二-5、r33_results_C_p3.md 第四节开关定名，E1 + E2 + E3）。三个开关只在规则 4 的红警局生效，=1 回旧；三个都 =1 时和 HEAD 相同。
+- **原版依据**：
+  - 82B560 / 82B7D0（攻击接近 85 → 82B930 的找站位）走原版自己的 20 格：Bresenham 按 (int)(x × 0.05)，格点 68D0F0 = 20X + 1（偶数脚印）/ 格心（奇数）；E3（M7 t33r）三次后退 637 → (1081, 4201)、635 → (1001, 2921)、633 → (941, 2921) 逐格复算全对；640 那次 82B560 第 2 格整线作废、走 82B7D0（E3）。
+  - 属性修正 0x21 = COLLISION_GEOMETRY_SIZE_MULT（4E5C10 / 4ECC60 → 6DE100 → 6FCD60 → 989690：每个形状 +36 = 修正连乘，再 987FE0），冷冻直升机缩小射线 50 %，被缩小的单位外接圆减半（R33-15 (4) 同答）。
+  - 包围球 +0x14 / 中心 +0x18..+0x20 由 987E80 / 987B70 算（公式见 r33_results_C.md 二-2；994770 读 +0x14 和 +0x20）。
+- **改法**：
+  - SPOT20（RA3FsmTable.cpp）：`spot20On()`（规则 4 + 有 20 格 + 开关未设）时 spotOnLine 用 0.05 的格、走到格出图为止，spotCell 改走 `spotCell20`：`Pathfinder::ra3Spot20Fits`（格本身过 696FC0 的门 ra3G20GateC；脚印 n × n 内出图 / 悬崖 2 / 不可走 5、6 / 非忽略物体的建筑 4 拒）+ 高差 > 10 作废整线 + 原有的射程（spotInReach）和视线（attackViewBlocker）；点 `ra3Spot20Point`（20X + 1 / 格心，层高；地面水格取水面）。82B7D0（spotRoundOwner）同样换 20 格：r = r20、预算 900 + (r − 1)²、点在地面层。STAND-IN：69FCF0 的终点认领和单位没看（ra3GoalFits 规则）；脚印不拒水格类型 1 / 7、3、9 / 10。
+  - GEOM_SCALE（RA3AttributeModifierPool::apply）：COLLISION_GEOMETRY_SIZE_MULT 的连乘变化时，物体几何 = 模板几何 × 它（`GeometryInfo::scaledRA3`：每个形状的偏移、半轴、高 × s，再算外接圆和球；同一组形状同一个 s 只造一份）；池子 xfer 版本 4 存 s。STAND-IN：989760（改高度）等其他写者没对上，取模板几何。
+  - GEOM_SPHERE（Geometry.cpp / .h）：`calcRA3Sphere` 按 987E80 / 987B70 算球半径和中心高度（单个形状在原点时只有圆柱的球不同：√(R² + (h/2)²)，引擎是 max(R, h/2)）；`getBoundingSphereRadius` / `getZDeltaToCenterPosition` 在 `ra3SphereOn()`（红警模式 + 规则 4 + 开关未设）时用它；读档后重算（不存档）。STAND-IN：中心的 x / y 不存（只有 +0x14 / +0x20 被读）。
+  - 场景工具：`expect <物体> sphere <比较> <值>`（包围球半径）；新场景 `geomscale.txt`，以及 M7 三例（期望取原版 E3 / R33-11 逐格复算，新场景不改已有期望）：`m7spot_gate.txt`（V4 635 / 633 打门楼 1 → (1001, 2921) / (941, 2921)）、`m7spot_end.txt`（637 打端头 2 → (1081, 4201)；640 原版 82B560 第 2 格整线作废、走 82B7D0，只记录，待冒烟确认），规则 4 各在 15 以内（原版停在离点 3.8 / 0.7 / 11.7 处）。
+- **为什么不影响将军和规则 3**：三处都先过 `Pathfinder::ra3Rules4Game()`（将军局没有红警规则集；规则 2 / 3 物理关或版本 < 3），GEOM 两处另加 `TheGlobalData->m_ra3Only`；不满足时走原代码（球和中心高度的新字段算了但不读；spotOnLine / spotRoundOwner 的 k、r、预算、点都回原式）。池子 xfer 只有红警物体有。
+- **验证**（离树）：两个补丁脚本在 0d05b04fc 的原文件和"E6 的 G20_BEST_STAND 补丁打过之后"的 AIPathfind.cpp 上都能打、可重复运行（锚点都不在 ra3Grid20Search 里）。82B560 的三次后退离线复算（scripts/spot20_offline.py：我们的 20 格走法、点、射程判断）= E3（spot20_offline.txt；地形、视线不建模，640 的整线作废不建模）。球的公式小测（work/gtest）：多功能车圆柱 R 14 h 16 球 16.1245、缩小后 8.0623（geomscale.txt 的期望）。冒烟 pb_smoke.sh 1（HEAD 11f27e4cd + 本段，exe 5f401035；参考 pbh：同一 HEAD 的 exe 0b434a5a 不编译跑的同一批）：编译 95 s、497 个文件，游戏、WorldBuilder、W3DView、wdump、guiedit、imagepacker、mapcachebuilder 和两个 dll 都重链（不带引擎的 7 个测试程序没重链）；将军回放 5 个、规则 3 回放 8 个 0 差，加载日志无新报错；o 档（三个 =1）sg 18、g3 / g4 各 10、e3 48 与 HEAD 0 差；d 档规则 2 / 3 全同，CRC 变的只有规则 4 的 pf_survey2 / 3 / 5 和 e3 的 19 个攻击场景，新红行 0（期望没改）；geomscale 各档 0 failed；M7（g4 / xr4）三例停点 = 原版逐位（635 (1002.1, 2924.7)、633 (941.1, 2921.7)、637 (1079.1, 4189.5)；HEAD 是 (1001.8, 2924.8)、(940.7, 2921.8)、(1088.7, 4184.0)），640 停 (1096.1, 4163.4)（原版 (1055.4, 4213.1)，它的 82B560 第 2 格整线作废、改走 82B7D0 螺旋：我们没作废，待查，DEFERRED 记一行；场景里只记录、不写期望）；p 档（规则 3 只开物理，没有状态机）到不了 85，M7 只跑 g3 / g4 / xr4。
+- **冒烟列的**：包围球对所有红警物体都变（单个圆柱也变），规则 4 的 CRC 面大：d 档新红行逐条列——第一段 0 条（期望一律不改）。Geometry.h 的内联 getBoundingSphereRadius 依赖 Geometry.cpp 的 ra3SphereOn：全量默认目标都编过、链过（见上）。
+- **改动文件**：AIPathfind.h（+7）、AIPathfind.cpp（+49）、RA3FsmTable.cpp（+47 −7）、Geometry.h（+12 −1）、Geometry.cpp（+111）、RA3AttributeModifierPool.h（+1）/ .cpp（+26 −1）、RA3Game.cpp（+3 −1）、tools/ra3/README.md（+3）、新场景 tools/ra3/scenarios/geomscale.txt、m7spot_gate.txt、m7spot_end.txt。
+
 ### 规则 4 · 最好格的站立检查照原版 6AEA20 → 6AC440 → 6A6E40：每个走到这一步的节点都在 RA3 格上查脚印和目标占位（新开关 GGC_RA3_G20_BEST_STAND_OLD 管有路线、GGC_RA3_G20_BEST_STAND_NR_OLD 管无路线，默认新）
 - **范围**：协调方 11-18 批的 G20_BEST_STAND 包，依据 claude_docs `r32_T19_b2.md` / `r32_T19_b2_p2.md`（R32-T19，test19_2o b2 的原版 trace 对比）。只改 `Core/GameEngine/Source/GameLogic/AI/AIPathfind.cpp`。两个新开关，都只在规则 4 局生效（`ra3G20BestStandOn` / `ra3G20BestStandNROn`：`ra3Rules4Game()` 且没设 =1），各自 =1 回旧；两个都 =1 时和 0d05b04fc 相同。无路线分支单独一个开关是协调方 11-18 定的：trace 只直接证明了有路线的情况；默认新的依据是下面的静态证据。规则 2 / 3 局不受影响（规则 3 冻结）。
 - **现象**：test19_2o b2（g1 绕 A 东北角上坡去 (1809.48, 1724.6)）我们的 g1 停在死角 (144,117) 一带，b2 第 56–64 行红，L1 跟着红。

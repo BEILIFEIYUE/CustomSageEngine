@@ -3553,7 +3553,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		if ((what == "maxhealth" || what == "vision" || what == "shroud" || what == "range" || what == "radius") && w.size() >= 5)
+		if ((what == "maxhealth" || what == "vision" || what == "shroud" || what == "range" || what == "radius" || what == "sphere") && w.size() >= 5)
 		{
 			// (R6.10 (4)) its full health, vision range, shroud clearing range, a weapon's range (range [<weapon>]: that
 			// one of its weapon set, else its current one; with what its attribute modifiers bring, less the engine's
@@ -3568,6 +3568,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				v = o->getShroudClearingRange();
 			else if (what == "radius")
 				v = o->getGeometryInfo().getBoundingCircleRadius();	// (R11.5 (5)) its bounding circle
+			else if (what == "sphere")
+				v = o->getGeometryInfo().getBoundingSphereRadius();	// (P-B PF-08, GEOM_SPHERE) its bounding sphere
 			else
 			{
 				const Weapon *weapon = o->getCurrentWeapon();
