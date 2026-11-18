@@ -441,9 +441,13 @@ void addAvoid( Object *obj, RA3PushState &st, const Object *other, UnsignedInt n
 /// (its arrival time: not exported, asked in round 29) and so ends a pause where the original's goes on (t12_merge 34 in
 /// the p / o sets: A crawls on where test12's A stops ~14 frames; the user's decision of 11-12). OFF until 690680 is read:
 /// GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch, PENDING 690680'S EXPORT) takes ra3CanStandAt under onGrid20R4
+/// (the push package P-C, 6.4; the coordinator 11-18; t20p1_decode_p2 5, E3: P1's 8 pauses end 7 times early, once run out,
+/// each by whether the point 20 ahead's 2 x 2 box meets the other's claim, 110 / 110; a frame entered pausing does not move
+/// even when it ends early: ours counts down after the move, aiUpdateAfter) ON by default under onGrid20R4, in one commit with
+/// POSCLAIM / CLAIM_OBST; GGC_RA3_PAUSE_EARLYEND_OLD=1: pointFree, as before (GGC_RA3_PAUSE_EARLYEND=1 still turns it on)
 Bool aheadFree( Object *obj )
 {
-	const Bool on = envOn( GGC_LOGIC_ENV("GGC_RA3_PAUSE_EARLYEND") );
+	const Bool on = !envOn( GGC_LOGIC_ENV("GGC_RA3_PAUSE_EARLYEND_OLD") ) || envOn( GGC_LOGIC_ENV("GGC_RA3_PAUSE_EARLYEND") );
 	if (on && onGrid20R4( obj ))
 		return TheAI->pathfinder()->ra3CanStandAt( obj, aheadPoint( obj ), TRUE );
 	return pointFree( obj, aheadPoint( obj ), TRUE );
@@ -587,7 +591,10 @@ Int repath( Object *obj, Object *other )
 		// decides; if it passes, this stand-in goes in a later commit)
 		if (RA3Push::logs( obj ))
 			say( obj, other, -1, "no way round: status 201, its path made again" );
-		const Bool stallOff = GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF") && GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF")[0] == '1';
+		// (the push package P-C; t20p1_decode_p3 6-4, E3: after a pause the contacts go on as before, no ignore) rules 4: off
+		// unless GGC_RA3_STALL_IGNORE_OLD=1; GGC_RA3_STALL_IGNORE_OFF=1 still turns it off (rules 3: as before)
+		const Bool stallOff = (GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF") && GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OFF")[0] == '1')
+			|| (Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_STALL_IGNORE_OLD") ));
 		if (!stallOff)
 			st.stalledOn = (unsigned int)other->getID();
 		return 2;
@@ -799,8 +806,76 @@ Real arrivalSpeed( const Object *obj )
 {
 	return effectiveTopSpeed( obj );
 }
+/// (the push package P-C, POSCLAIM; the coordinator 11-18) rules 4 unless GGC_RA3_POSCLAIM_OLD=1
+Bool posClaimOn()
+{
+	return Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_POSCLAIM_OLD") );
+}
+/// (the push package P-C, CLAIM_OBST; R34-42) rules 4 unless GGC_RA3_CLAIM_OBST_OLD=1
+Bool claimObstOn()
+{
+	return Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_CLAIM_OBST_OLD") );
+}
+/// (the push package P-C, POSCLAIM; r32 B R32-12 1, E1 w27.c + E2; t20p1_decode 2-2: 732 / 732 steps false, E3) 6EFAC0: a
+/// locomotor (AI+0x21C), AI+0x224 1 or 4 (ours: the path's goal, not while a path is asked for), a path with nodes, a cursor
+/// (none: a new path not stepped on: false), and its node or the next (optimized) one special (+0x20 != 0x7FFFFFFF). Ours:
+/// the mover's path, its cursor and the node after it (the cursor's own at the end), as ra3StoredWaits; no mover: false
+Bool onSpecialNode( const Object *obj )
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai == nullptr || ai->getCurLocomotor() == nullptr || !ai->isLocomotorGoalOnPath() || ai->isWaitingForPath())
+		return FALSE;
+	Path *path = const_cast<AIUpdateInterface *>( ai )->getPath();
+	if (path == nullptr || path->getFirstNode() == nullptr)
+		return FALSE;
+	const RA3Mover *m = ai->getRA3Mover();
+	if (m == nullptr)
+		return FALSE;
+	const RA3MoverPath &p = m->getPath();
+	if (p.head() < 0 || p.cursor() < 0)
+		return FALSE;
+	const Int c = p.cursor();
+	const Int nx = p.node( c ).next;
+	if (p.node( nx >= 0 ? nx : c ).special != RA3_NODE_NORMAL)
+		return TRUE;
+	return p.node( c ).special != RA3_NODE_NORMAL;
+}
+/// (the push package P-C, POSCLAIM; t20p1_decode 2-2, E3 + E2: 78E670 -> 6B1C90 right after each 777DC0, when (int) x / y
+/// changed; its cell 68EFE0's, moved when the cell, the 12-step facing or the layer changed) where obj's position claim is:
+/// after its move step this frame the mover's pose (the physics puts it on the object later in the frame), else where it is.
+/// The square N x N box makes the facing and the int test change nothing here; the layer: the object's
+void claimPos( const Object *obj, Coord3D &out )
+{
+	out = *obj->getPosition();
+	const AIUpdateInterface *ai = obj->getAI();
+	const RA3Mover *m = ai != nullptr ? ai->getRA3Mover() : nullptr;
+	Coord3D p;
+	Real ax, ay;
+	if (m != nullptr && m->takePose( TheGameLogic->getFrame(), &p, &ax, &ay ))
+	{
+		out.x = p.x;
+		out.y = p.y;
+	}
+}
+/// (the push package P-C, CLAIM_OBST; R34-42, t20p1_decode 2-5 114 / 114, E3; CB11C0 = 1 by r29 B E2) 6883B0 for me: U still
+/// moving (755BD0) and not the unit I am getting round (AI+1136: RA3PushState::obstacle) unless it is my ignored obstacle.
+/// GGC_RA3_CLAIM_OBST_OLD=1: stillMoving(U), as before
+Bool stillMoving6883( const Object *me, const Object *u )
+{
+	if (!stillMoving( u ))
+		return FALSE;
+	const AIUpdateInterface *ai = me != nullptr ? me->getAI() : nullptr;
+	if (ai == nullptr || !claimObstOn())
+		return TRUE;
+	const unsigned int ob = ai->getRA3PushState().obstacle;
+	return !(ob != 0 && ob == (unsigned int)u->getID() && u->getID() != ai->getIgnoredObstacleID());
+}
 Bool movingOnPath( const Object *obj )
 {
+	// (the push package P-C, POSCLAIM) 6EFAC0 as read again (onSpecialNode): a ground unit driving on its path holds its
+	// position claim unless at a special node; GGC_RA3_POSCLAIM_OLD=1: r30's reading below, as before
+	if (posClaimOn())
+		return onSpecialNode( obj );
 	// (round 30 A / B 30.3.2, w27.c 23834-23856, E1) 6EFAC0: a locomotor (AI+540), AI+548 1 or 4 (ours: the path's goal,
 	// not while a path is asked for: the original drops AI+548 then, round 21 B D-1), a path (AI+336) with nodes, its node
 	// not the last (+32 != 0x7FFFFFFF; ours: the mover's path not run out, head >= 0)

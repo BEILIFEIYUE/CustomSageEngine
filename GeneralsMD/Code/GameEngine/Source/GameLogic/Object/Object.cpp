@@ -63,6 +63,7 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (the push package P-C, Q5): GGC_LOGIC_ENV
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -2286,6 +2287,19 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		DEBUG_CRASH( ("Invalid disabled type value %d specified -- doesn't not exist!", type ) );
 		return;
 	}
+
+	// OpenCNC (rules 4, the push package P-C, Q5; the coordinator 11-18; IDA round 34 A_p2 Q5: E2 7AE860 7AE890-7AE8C4, E1
+	// 6B1B40 / 688470) a disable till a later frame, on every call (before the edge test, whatever the type): the goal claim
+	// moves to where the unit stands (6B1B40 with its position and layer: our Pathfinder::updateGoal), not for one dead or a
+	// HORDE (6B1B40 only records the cell then). Not mapped: 688470's backup of the old goal, 6B1B40's AI vt+628 /
+	// Slot_code234 gate, the LARGE_RECTANGLE facing. STAND-IN: which objects hold the claim record (+0x10C, not known): one
+	// with an AI, not an aircraft, not contained. GGC_RA3_DISABLED_GOAL_OLD=1: as before
+	if( frame > TheGameLogic->getFrame() && getAI() != nullptr && !isKindOf( KINDOF_AIRCRAFT ) && getContainedBy() == nullptr &&
+		!isEffectivelyDead() && !getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE ) &&
+		Pathfinder::ra3Rules4Game() &&
+		!( GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD")[0] == '1' ) &&
+		TheAI != nullptr && TheAI->pathfinder() != nullptr )
+		TheAI->pathfinder()->updateGoal( this, getPosition(), getLayer() );
 
 	//Handle audio events!
  	AudioEventRTS sound;

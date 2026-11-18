@@ -40,7 +40,8 @@
 // Test switches (single player; read once): GGC_RA3_PUSH_OFF=1: the push part off (physics on: the M2 movement alone);
 // GGC_RA3_PUSH_LOG=1 (or an ObjectID): every write, consume and response ("[push] ..."); GGC_RA3_PUSH_CAP_OLD=1: a unit
 // following another is held down as Generals' (calculateMaxBlockedSpeed, the bump limit) instead of the speed cap;
-// GGC_RA3_STALL_IGNORE_OFF=1: no stand-in pass-through after a pause with no way round (RA3PushGame.cpp repath).
+// GGC_RA3_STALL_IGNORE_OFF=1: no stand-in pass-through after a pause with no way round (RA3PushGame.cpp repath; the push
+// package P-C: none by default in rules 4, GGC_RA3_STALL_IGNORE_OLD=1 back).
 // M3 commit C (IDA round 19 A's corrections; each =1: as before): GGC_RA3_AHEAD_EXCEPT_OLD (classes 5 / 6 count the other
 // in the ahead check and 76F200), GGC_RA3_TIEBREAK_OLD (Generals' hasHigherPathPriority for 6EF7A0),
 // GGC_RA3_IGNORE_CULL_OLD (the ignore entries end by time alone), GGC_RA3_BLOCKMARK_OLD (73B040 leaves AI+0x190, giving
@@ -61,7 +62,8 @@
 // ra3Grid20On; each =1: as before): GGC_RA3_DETOUR76F_OLD (76F200 as round 28 reads it: the point along the path or its end,
 // the type-10 way round (a STAND-IN search), the splice, 6B0AE0's optimizer, the scan), GGC_RA3_AVOIDREC_OLD (76F100's
 // record: 30 AI updates, no older one of the ID taken out); GGC_RA3_PAUSE_EARLYEND=1 (a diagnosis switch, off by default
-// until 690680 is exported: 7D9F10's early end by our 69D240 stand-in); GGC_RA3_CONTACT_BOUND_OLD (the contact manager's
+// until 690680 is exported: 7D9F10's early end by our 69D240 stand-in; the push package P-C: on by default, =1 still on,
+// GGC_RA3_PAUSE_EARLYEND_OLD=1 off); GGC_RA3_CONTACT_BOUND_OLD (the contact manager's
 // reach, as the trace's model has it: PartitionManager.cpp, contactBound).
 // AI+0x1A9 (round 28 A 6.3) is RA3PushState::gaveUp as before (M3 commit C): no change.
 // Also (e4_r28; each =1: as before): GGC_RA3_CONTACT_BOUND_OLD (6.6: the contact bound, RA3Push::contactBound, called by
@@ -171,6 +173,19 @@ Real arrivalSpeed( const Object *obj );
 /// (e9_stand; round 30 A / B 30.3.2) 6EFAC0 (AI vt+632, "moving"): a locomotor, its goal the path's (AI+548 1 / 4), a path
 /// not run out. A unit not moving (and able to go on the ground: canMoveOnGround) holds a position claim (6B1C90)
 Bool movingOnPath( const Object *obj );
+/// (the push package P-C, POSCLAIM; the coordinator 11-18) rules 4 unless GGC_RA3_POSCLAIM_OLD=1: movingOnPath is onSpecialNode,
+/// a unit's position claim where its move step left it (claimPos), none at a special node (the pathfinder's ra3UnitsInCell)
+Bool posClaimOn();
+/// (the push package P-C, CLAIM_OBST) rules 4 unless GGC_RA3_CLAIM_OBST_OLD=1: stillMoving6883's AI+1136 exception
+Bool claimObstOn();
+/// (the push package P-C; r32 B R32-12 1) 6EFAC0 as read again: a special node at or after its path's cursor
+Bool onSpecialNode( const Object *obj );
+/// (the push package P-C, POSCLAIM; 6B1C90 after 777DC0) where obj's position claim is: the mover's pose of this frame's
+/// step, else its position
+void claimPos( const Object *obj, Coord3D &out );
+/// (the push package P-C, CLAIM_OBST; r31 M1_p2 7-b, R34-42) 6883B0 for me: stillMoving(u) and u not the unit I am getting
+/// round (AI+1136) unless it is my ignored obstacle (GGC_RA3_CLAIM_OBST_OLD=1: stillMoving(u))
+Bool stillMoving6883( const Object *me, const Object *u );
 /// (e9_stand; round 29 B 29.2.2 (4), 30.3.4) 6EFC10 (AI vt+628): not only the air's surfaces (AI+528 != 8), a locomotor,
 /// not HELD (the locomotor template's +8 bit 3: not mapped)
 Bool canMoveOnGround( const Object *obj );

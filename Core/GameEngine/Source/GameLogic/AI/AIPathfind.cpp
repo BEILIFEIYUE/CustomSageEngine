@@ -11124,7 +11124,17 @@ static Int ra3UnitsInCell( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum lay
 				continue;
 			const Int un = Pathfinder::ra3FootprintN( u );
 			Int ux0, uy0;
-			Pathfinder::ra3Box( un, *u->getPosition(), ux0, uy0 );
+			// (the push package P-C, POSCLAIM; t20p1_decode 2-2 / _p3 6-1, E3 + E2: 78E670 -> 6B1C90 after each ground move step,
+			// its cell 68EFE0's, N x N) the claim where its move step left it this frame (RA3Push::claimPos), none at a special
+			// node (6EFAC0: RA3Push::onSpecialNode); GGC_RA3_POSCLAIM_OLD=1: where it is, as before
+			Coord3D up = *u->getPosition();
+			if (RA3Push::posClaimOn())
+			{
+				if (RA3Push::onSpecialNode( u ))
+					continue;
+				RA3Push::claimPos( u, up );
+			}
+			Pathfinder::ra3Box( un, up, ux0, uy0 );
 			if (rx < ux0 || rx >= ux0 + un || ry < uy0 || ry >= uy0 + un)
 				continue;
 			if (count < maxOut)
@@ -11275,8 +11285,10 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 		// (LARGE_RECTANGLE_PATHFIND and SUBMARINE: not kinds of ours; not mapped)
 		if (u->getAI() == nullptr)
 			return FALSE;
-		// 6883B0: one still moving (755BD0) is let through, not noted (AI+1136's exception: not mapped)
-		if (RA3Push::stillMoving( u ))
+		// 6883B0: one still moving (755BD0) is let through, not noted; (the push package P-C, CLAIM_OBST; R34-42, t20p1_decode
+		// 2-5: 114 / 114 E3) but not the unit I am getting round (AI+1136: RA3PushState::obstacle) unless it is my ignored
+		// obstacle (RA3Push::stillMoving6883; GGC_RA3_CLAIM_OBST_OLD=1: let through, as before)
+		if (RA3Push::stillMoving6883( obj, u ))
 			continue;
 		// 716850: I am in 205 UNDER_RUSH_ATTACK and it may give way
 		const Bool rushPass = rushing && !(s_immobile >= 0 && RA3WeaponStatuses::isOn( u, s_immobile )) && !u->isDisabled()
@@ -16174,6 +16186,8 @@ Int Pathfinder::ra3Units690680( Object *obj, const ICoord2D *skip, Int cX, Int c
 					count += 4;
 			}
 			// (2) / (3) the position claims of the units not moving
+			// (the push package P-C, POSCLAIM: RA3Push::movingOnPath is 6EFAC0, a special node at or after its cursor, so a unit
+			// driving on its path keeps its claim, refreshed each step: ra3UnitsInCell; t20p1_decode 2-2, E3)
 			c = ra3UnitsInCell( this, i, j, layer, ids, 16 );
 			for (Int k = 0; k < c; ++k)
 			{
@@ -16193,7 +16207,8 @@ Int Pathfinder::ra3Units690680( Object *obj, const ICoord2D *skip, Int cX, Int c
 				last2 = ids[k];
 				if (!gate( u ))
 					continue;
-				if (!RA3Push::stillMoving( u ))
+				// (the push package P-C, CLAIM_OBST) 6883B0 with AI+1136's exception: the unit I am getting round -> -1
+				if (!RA3Push::stillMoving6883( obj, u ))
 					return -1;
 				count += 4;
 			}
@@ -16221,7 +16236,11 @@ Bool Pathfinder::ra3OnGoalOf( const Object *x, const Object *y )
 	const PathfindLayerEnum yl = y->getDestinationLayer();
 	const Real gpx = ra3G20PointOf( gX, oddY ), gpy = ra3G20PointOf( gY, oddY );
 	const Real gpz = TheTerrainLogic->getLayerHeight( gpx, gpy, yl );
-	const Coord3D *xp = x->getPosition();
+	// (the push package P-C, POSCLAIM) x's position claim (RA3Push::claimPos); GGC_RA3_POSCLAIM_OLD=1: where it is
+	Coord3D xclaim = *x->getPosition();
+	if (RA3Push::posClaimOn())
+		RA3Push::claimPos( x, xclaim );
+	const Coord3D *xp = &xclaim;
 	const Real dx = xp->x - gpx, dy = xp->y - gpy, dz = xp->z - gpz;
 	const Real lim = (Real)((nx + 2) * 20);
 	if (lim * lim < dx * dx + dy * dy + dz * dz)

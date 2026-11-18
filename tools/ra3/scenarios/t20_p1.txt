@@ -1,0 +1,57 @@
+# t20_p1 (the push package P-C, 2026-11-18; claude_docs/t20p1_decode.md / _p2 / _p3 = T20 P1, its trace 20261118T164637Z,
+# segment 1 (plan mode, f10778); test20_record_suggestions_p3.md 1; draft p2tools/land/diag/t20_scen/t20_p1.txt): two Hammers
+# head-on through a one-tank gap, the same frame. The wall: 12 Soviet power plants at 315 degrees along grid J = 77 (the replay's
+# placements), the gap = grid (103, 77), centre (1418.38, 1848.46), 60 clear. h1 = 988 (the smaller ID), h2 = 989.
+# Original (E3, 5 / 5 segments): h1 gives way (segment 1: stands f10791 and f10796-10799, 5 frames), h2 never stops; both
+# aligned (3.4 / 2.9 degrees off their straight paths) move on the command frame, 5.0 at once (no crawl: PF-05).
+# Frames: the commands (the replay's plan-mode moves, f10762 / f10750, executed together at f10778 = T) at 15 = T - 10762 - 1;
+# a position expected at frame s is the original's after its frame s + 10762 (its 7D9F10 at s + 10763).
+# The base (B4): the yard 984 packed at f4736 into the MCV 1002, unpacked at f4888 at (2022.95, 2113.62) 315 degrees; the
+# skirmish's start yard removed (the original's 976 was packed at f755); the other base buildings (south of y 1600, off the
+# way) not placed (their templates by hash only: TODO when the names are read).
+# Map: -ra3skirmish map_mp_2_feasel1
+timebase: 15
+messages: on
+players: 1
+faction: Soviet
+0: remove SovietConstructionYard   # (B4) the skirmish's start yard
+0: spawn yard me SovietConstructionYard at 2022.95 2113.62 facing 315   # (B4) 1002 unpacked at f4888
+0: spawn w1 me SovietPowerPlant at 1163.82 2103.02 facing 315   # grid (91, 77), f3660
+0: spawn w2 me SovietPowerPlant at 1206.24 2060.59 facing 315   # grid (93, 77), f3798
+0: spawn w3 me SovietPowerPlant at 1248.67 2018.16 facing 315   # grid (95, 77), f3831
+0: spawn w4 me SovietPowerPlant at 1291.10 1975.74 facing 315   # grid (97, 77), f3994
+0: spawn w5 me SovietPowerPlant at 1333.52 1933.31 facing 315   # grid (99, 77), f4026
+0: spawn w6 me SovietPowerPlant at 1375.95 1890.88 facing 315   # grid (101, 77), f4203
+0: spawn w7 me SovietPowerPlant at 1460.80 1806.03 facing 315   # grid (105, 77), f4237
+0: spawn w8 me SovietPowerPlant at 1503.23 1763.60 facing 315   # grid (107, 77), f4373
+0: spawn w9 me SovietPowerPlant at 1545.66 1721.18 facing 315   # grid (109, 77), f4406
+0: spawn w10 me SovietPowerPlant at 1588.08 1678.75 facing 315   # grid (111, 77), f4540
+0: spawn w11 me SovietPowerPlant at 1630.51 1636.32 facing 315   # grid (113, 77), f4581
+0: spawn w12 me SovietPowerPlant at 1672.93 1593.90 facing 315   # grid (115, 77), f4706
+0: spawn h1 me SovietAntiVehicleVehicleTech1 at 1481 1901 facing 226.1   # 988; facing -133.9 degrees (decode 2-3)
+0: spawn h2 me SovietAntiVehicleVehicleTech1 at 1341 1781 facing 42.1    # 989; 42.1 degrees
+0: everyone stance HOLD_FIRE
+15: h1 move at 1210.11 1653.06            # 988: f10762 (plan mode), executed at f10778 -> (1221, 1661)
+15: h2 move at 1616.55 2068.39            # 989: f10750 (plan mode), executed at f10778 -> (1621, 2061); the same frame
+every 1: report h1 h2
+# --- PF-05 (the start; decode 2-3 / _p3 6-7, E3): aligned, both move on the command frame, 5.0 at once
+16: expect h1 distance at 1481 1901 > 4.5
+16: expect h1 distance at 1481 1901 < 5.5
+16: expect h2 distance at 1341 1781 > 4.5
+16: expect h2 distance at 1341 1781 < 5.5
+# --- P-C (decode 2-1 / 2-2, _p2 3 segment 1, E3): h1 gives way 5 frames, h2 never stops (frames 25-45: the original's 75 / 100)
+25: measure h1
+25: measure h2
+45: expect h1 moved < 80
+45: expect h1 moved > 60
+45: expect h2 moved > 90
+# the original's frames (with PF-05's start): h1 stands at (1433.24, 1856.91) after f10790 / 10791 and at (1418.54, 1843.35)
+# after f10795-10799
+28: expect h1 distance at 1433.24 1856.91 < 3
+29: expect h1 distance at 1433.24 1856.91 < 3
+33: expect h1 distance at 1418.54 1843.35 < 3
+37: expect h1 distance at 1418.54 1843.35 < 3
+# arrivals: h1 T+76 (f10854), h2 about T+79
+95: expect h1 distance at 1221 1661 < 3
+100: expect h2 distance at 1621 2061 < 3
+120: quit
