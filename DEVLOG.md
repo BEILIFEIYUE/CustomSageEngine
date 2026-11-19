@@ -129,6 +129,29 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-B 第 1 步（SM-04 W-3a）：重复命令过滤 6EFC50，先只丢无人机命令（GGC_RA3_DUPCMD_OLD），默认新
+- **范围**：寻路状态机收尾清单 SM-04 第 1 步（用户 11-12：先模块命令、再全部；协调 11-19 定第 1 步只管 ORIGIN_SLAVE）。只在规则 4 的红警局、红警 3 状态机的单位上生效，开关设 1 时等于 HEAD。
+- **原版**（E1）：
+  - 787500 的次序：先把忙 / 出厂时的命令存进槽里不执行，再调 6EFC50，最后执行（r34 A (c)）。
+  - 6EFC50（r28 C 28.3、r29 C 29.4.2）：新命令和上一条放行的命令同类型，且同目标物体、或新点离上一条的点三维距离不超过阈值并且角度差小于 10°，并且距上一条放行不到 75 帧（6D8E40 × 5 = 15 × 5），就丢弃，放行帧不更新。否则：不重复时记下这条命令，放行帧设为当前帧。
+  - 阈值：AIIgnoreDuplicateMoveCommandDistance（20）。人类玩家的单位、上一条已执行命令来自玩家、新点离自己 XY 不到 ConsiderHumanDuplicateMoveCommandDistance（100）时，改用 HumanIgnoreDuplicateMoveCommandDistance（红警 3 数据 2.0，XSD 缺省 5）。AI+80 是上一条已执行命令的来源（r30 C，E1 + E2）。
+  - 交还存着的命令前，7D9F10 先清掉记忆（AI+1188 = −1、AI+1284 = 0）。
+- **改动**：
+  - AIUpdate：aiDoCommand 在存命令槽和 isAllowedToRespondToAiCommands 之后、执行之前调 ra3DupDrops，被丢的命令不执行、不改任何状态。每个 AI 记上一条放行命令的类型、点、目标物体和放行帧。第 1 步只丢无人机的命令（RA3Orders::givingSlaveOrder），但所有放行的命令都记进记忆。还原存的命令（挂起分支、ra3GiveStoredNow）、忙完交还的技能命令、海翼交接之前都清记忆（ra3DupForget）。记忆存档：AIUpdate 存档版本 11，只在规则 4 且开关没设时写，其他照旧写 10（同 PF-04 的 Path 版本 2），不进 CRC。
+  - RA3Orders：新增 givingSlaveOrder（ORIGIN_SLAVE 计数）；aiDoSpecialPower 进状态 96 后把它当作一条放行的命令记进记忆（ra3DupNote85）。
+  - SageGameData / RA3Game：导入 UnitAISettings 的三个 Duplicate 距离（RA3Game::dupIgnoreAIDistance 等）。
+  - GGC_RA3_DUPCMD_LOG=1 打印每条被丢的命令（`[dupcmd]`，只打印）。
+- **结果**（sb1_smoke，HEAD fb8276a59，d 档）：丢的全是无人机的移动命令（AICMD_MOVE_TO_POSITION），距上一条 18–40 帧：slaves 1 条、aitransport 3、game_japan 2、orig_test9_1 1、pf_survey2 4、pf_survey3 1、test19_2o（z 组 t192 / t192r）各 2；这些局 CRC 变、判定不变（没有新红行、没有消失的红行）。carrier 0 条，CRC 不变。其余场景 d = h。
+- **STAND-IN / DEFERRED**（已记 DEFERRED）：
+  - "同类型"用将军的 AICMD 类型，原版用自己的命令号；角度一律当作相同（我们的命令不带角度，MSG_RA3_MOVE_FACING 的朝向在命令之后才设）。可见后果（第 2 步全过滤后）：75 帧内对同一点只改朝向、或把普通移动改成编队移动（原版 0 和 74，我们都是 AICMD_MOVE_TO_POSITION）的玩家命令会被我们丢掉，原版会执行。
+  - 命令 +88 位（名字不明）决定记不记，我们一律记；丢弃时原版调 6EFE60（名字不明），我们什么都不做。
+  - 海翼交接：原版是新 AI 模块、记忆另起，我们只有一个模块，交接时清记忆。状态 96：原版的 cmd 85 也过 6EFC50，我们直接切状态，记进记忆、从不丢。
+  - 第 1 步只丢无人机命令（第 2 步放开到全部命令）；我们 AI 的节拍是 15 帧、原版 3 帧（DEFERRED 171）。
+  - 记忆的存档没有存读档场景。
+- **顺带更正**（只改文字，不改期望）：S-A4 条目里"武士 Bonzai、海啸护盾在下令后一帧才结束"的说法，以及 togglegive.txt 第 16–17 行注释：场景的直接命令在帧末执行，相当于原版下一帧段 1，所以 43 帧就是原版的下令帧，只差帧内次序（bz1_log 11-19；DEFERRED 236 已改）。
+- **验证**（sb1_smoke，HEAD fb8276a59，轻量标准，0 bad）：编译通过（197 个文件），加载日志无新报错；将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x 对 crc_base 0 差且 = h；规则 3 回放 m2n / m3n / m3b 0 差，m3f 一组 = h；m4n（规则 4 回放，只记录）与 h 不同；o（GGC_RA3_DUPCMD_OLD=1）= h 全组（a 28、t11 16、z 12、g3 5、g4 27、sg 18），o 里 0 条丢弃；d 的 g3 和 sg 的规则 3 局 = h；d 里 CRC 变的局都有丢弃，没有"没丢却变了"的局。
+- **改动文件**：SageGameData.h（+4）、SageGameData.cpp（+4）、RA3Game.h（+6）、RA3Game.cpp（+20）、RA3Orders.h（+3）、RA3Orders.cpp（+15）、AIUpdate.h（+22）、AIUpdate.cpp（+111）；togglegive.txt（注释 2 行）、DEVLOG.md。
+
 ### 规则 4 · 时间截断 S-A3b：建筑展开按帧计数（GGC_RA3_UNPACK_FRAMES_OLD），默认新
 - **范围**：DEFERRED 238；协调 11-19 批准的 S-A3b。只在规则 4 的红警局生效，只改 RA3Construction.h / .cpp。
 - **原版**（round 34 time34 的 758F70；按 xfer 6F7370 的字段布局认定是 StructureUnpackUpdate 的开始；E2）：
@@ -214,7 +237,7 @@
   - 开关的当场还原在段 1（消息处理）做，原版在同帧段 3 / 4；技能结束时的还原在技能自己的更新里，和原版一样是段 3。
   - 海翼交接的是"最后一次下的命令"，不是旧模块当时正在执行的命令（单位已经做完时两者不同）。
   - 带展开 / 收起时间的 RECONSTITUTE 开关保持切完才还（原版没有数据）；海翼交接也只在没有时间的切换上做。
-  - 武士 Bonzai、海啸护盾这类瞬时技能，我们在下令后一帧（43）才结束，原版在下令当帧；多出的这一帧在 RA3SpecialAbilityUpdate 的流程里，另查。
+  - 武士 Bonzai、海啸护盾这类瞬时技能在 43 帧结束，和原版同帧：场景的直接命令在 42 帧末执行，相当于原版 43 帧段 1（tools/ra3/README.md 57–58）。只差帧内次序：原版在命令处理（段 1）跑完技能、段 3 还原，我们在 phase 2 跑完并当场还原，还原后的寻路请求晚一批（STAND-IN）。11-19 bz1_log 查清，更正本条原先"多一帧"的说法。
 - **新场景** tools/ra3/scenarios/togglegive.txt：坦克杀手（走路中 / 去攻击途中钻洞再出洞）、天狗（走路中 / 去攻击途中变形）、海翼（航行中起飞，空中去攻击途中降回水面，等过 15 秒冷却）、武士（走路中 Bonzai）、海啸（去攻击途中开护盾）。按 sa4_smoke 定标：武士 / 海啸新行为第 43 帧、旧行为（=1 和规则 3）第 45 帧在移动；坦克杀手出洞后第 70 到 75 帧走了新行为 > 12（实测 13.3）、旧行为 > 6（=1 实测 10.0，规则 3 实测 6.7）；海翼起飞约 15 帧，第 50 帧在空中、第 65 帧在移动。
 - **验证**（sa4_smoke v2，HEAD 0a52db066，轻量标准，0 bad）：编译通过，加载日志无新报错；将军回放 test1/6v6/6v6m2/test1x/6v6x 对 crc_base 0 差且 = h；规则 3 回放 m2n/m3n/m3b 0 差，m3f* = h，g3 和 sg 的 r3 局 d = h；o（=1）= h 全组（a 28、t11 16、z 12、g3 5、g4 25、sg 18，含新场景）；d 对 h：规则 4 下 tbmove（a 和 g4）、aiwalls、pf_survey2、pf_survey3 的 CRC 变了，新红 0。第一次冒烟（v1）因导入判断错（用了字段是否存在，所有开关都被当成换 AI 模块）作废；v2 第一次运行因补丁里的日志字符串断行编译失败，修好后重跑。
 - **改动文件**：SageObjectImport.cpp（+11）、RA3ToggleAbilityUpdate.h（+1）、RA3ToggleAbilityUpdate.cpp（+29 −3）、RA3SpecialAbilityUpdate.cpp（+6）、AIUpdate.h（+9）、AIUpdate.cpp（+68）、新场景 togglegive.txt。

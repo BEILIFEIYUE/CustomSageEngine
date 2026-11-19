@@ -710,6 +710,24 @@ public:
 	Bool ra3KeepPowerOrder( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
 	static Bool ra3StoredCommandsOn();	///< GGC_RA3_STORED_OLD=1: none
 	static Bool ra3StoredLog();
+	/// OpenCNC (rules 4, S-B = SM-04 W-3a; r28 C 28.3, r29 C 29.4.2, r30 C 30.4.4, r34 A (c), E1: 787500 -> 6EFC50) the
+	/// repeated-command filter, after the store slot and before the command runs: a command of the same type as the last one
+	/// passed, at the same object or at a point within AIIgnoreDuplicateMoveCommandDistance of that one's (3D; within
+	/// HumanIgnoreDuplicateMoveCommandDistance for a human player's unit whose last command run was its player's, the point
+	/// within ConsiderHumanDuplicateMoveCommandDistance of it in XY), within 5 seconds of the last one passed, is dropped: not
+	/// run, nothing changed (TRUE). STAND-IN: the angle (the original's within 10 degrees) taken as the same, our command
+	/// types (Generals' AICMD) for the original's numbers; step 1: only the drones' orders (RA3Orders::givingSlaveOrder) are
+	/// dropped, every command passed is remembered. Rules 4, Red Alert 3's units; GGC_RA3_DUPCMD_OLD=1: none
+	Bool ra3DupDrops( const AICommandParms *parms );
+	/// (S-B) a command passed: remembered unless the same as the last one (the original's +88 bit, unnamed, taken as set:
+	/// STAND-IN); the frame now in any case
+	void ra3DupPassed( Int type, const Coord3D *pos, ObjectID target, Bool same );
+	/// (S-B; r34 A (c), E1: 7D9F10 before a kept command is given back: AI+1188 = -1, AI+1284 = 0) the memory forgotten
+	void ra3DupForget();
+	/// (S-B, STAND-IN) our state 96 entry (RA3Orders::aiDoSpecialPower), the original's command 85: remembered as passed
+	void ra3DupNote85();
+	/// (S-B) rules 4 and GGC_RA3_DUPCMD_OLD not =1
+	static Bool ra3DupOn();
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;
@@ -1015,6 +1033,10 @@ private:
 	Coord3D				m_ra3KeptPowerPos;
 	Real				m_ra3KeptPowerAngle = 0.0f;
 	UnsignedInt			m_ra3KeptPowerOptions = 0;
+	Int					m_ra3DupType = -1;			///< (S-B) see ra3DupDrops: the last command passed (AI+1188; -1 none), its point
+	Coord3D				m_ra3DupPos;				///< (AI+1196), object (AI+1208) and the frame it passed (AI+1284); saved (version 11)
+	ObjectID			m_ra3DupTarget = INVALID_ID;
+	UnsignedInt			m_ra3DupFrame = 0;
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

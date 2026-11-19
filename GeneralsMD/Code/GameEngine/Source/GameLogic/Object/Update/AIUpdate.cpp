@@ -59,6 +59,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Orders.h"
+#include "Common/RA3Game.h"	// (S-B) the Duplicate distances
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"	// (S-A2) ra3GiveKeptCommand
 #include "Common/SpecialPower.h"	// (S-A2)
@@ -292,6 +293,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_ra3HasFinalFacing = FALSE;
 	m_ra3FinalFacing = 0;
 	m_ra3GuardPoint.zero();
+	m_ra3DupPos.zero();	// (S-B)
 	m_nextMoodCheckTime = 0;
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
@@ -1714,6 +1716,7 @@ UpdateSleepTime AIUpdateInterface::update()
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back\n", TheGameLogic->getFrame(),
 					(unsigned)getObject()->getID(), (int)parms.m_cmd);
+			ra3DupForget();	// (S-B; r34 A (c), E1: 7D9F10)
 			aiDoCommand(&parms);
 			if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
 				m_ra3ReverseMove = TRUE;
@@ -4236,6 +4239,7 @@ void AIUpdateInterface::ra3HandOverCommand()
 	if (ra3StoredLog())
 		fprintf(stderr, "[ra3stored] frame %u object %u: command %d handed over (the switch's new AI module)\n", TheGameLogic->getFrame(),
 			(unsigned)getObject()->getID(), (int)parms.m_cmd);
+	ra3DupForget();	// (S-B, STAND-IN: the original's new AI module has nothing remembered)
 	aiDoCommand(&parms);
 	if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
 		m_ra3ReverseMove = TRUE;
@@ -4283,10 +4287,100 @@ Bool AIUpdateInterface::ra3GiveStoredNow()
 	if (ra3StoredLog())
 		fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back at once (the switch's or the ability's frame)\n",
 			TheGameLogic->getFrame(), (unsigned)me->getID(), (int)parms.m_cmd);
+	ra3DupForget();	// (S-B; r34 A (c), E1: 7D9F10)
 	aiDoCommand(&parms);
 	if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
 		m_ra3ReverseMove = TRUE;
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S-B = SM-04 W-3a) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3DupOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (S-B) GGC_RA3_DUPCMD_LOG=1: each command dropped ("[dupcmd]"; prints only)
+static Bool ra3DupLog()
+{
+	static const Bool on = getenv("GGC_RA3_DUPCMD_LOG") != nullptr && getenv("GGC_RA3_DUPCMD_LOG")[0] == '1';
+	return on;
+}
+
+/// (S-B, STAND-IN) the original's command 85 (state 96) as a type of ours: none of Generals' AICMD
+static const Int RA3_DUP_CMD85 = 0x10000 + 85;
+
+Bool AIUpdateInterface::ra3DupDrops( const AICommandParms *parms )
+{
+	Object *me = getObject();
+	if (!ra3DupOn() || !RA3StateMachine::usedFor(me))
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Int type = (Int)parms->m_cmd;
+	const Coord3D &p = parms->m_pos;
+	const Object *target = parms->m_obj;
+	// 6EFC50 (r29 C 29.4.2, E1): the same type (a2+0 == AI+1188); the same object (one given, its id AI+1208's)
+	const Bool sameType = type == m_ra3DupType;
+	const Bool sameTarget = sameType && target != nullptr && target->getID() == m_ra3DupTarget;
+	// the distance: AIIgnore..., or HumanIgnore... for a human player's unit (player +144 == 0) whose last command run was its
+	// player's (AI+80 == FROM_PLAYER: r30 C 30.4.4, E1 + E2), the point not zero and within ConsiderHuman... of it in XY
+	Real limit = RA3Game::dupIgnoreAIDistance();
+	if (sameType && !sameTarget && p.x * p.x + p.y * p.y + p.z * p.z > 1.0e-4f)
+	{
+		const Player *owner = me->getControllingPlayer();
+		const Real dx = p.x - me->getPosition()->x, dy = p.y - me->getPosition()->y;
+		const Real consider = RA3Game::dupConsiderHumanDistance();
+		if (owner != nullptr && owner->getPlayerType() == PLAYER_HUMAN && getLastCommandSource() == CMD_FROM_PLAYER &&
+			dx * dx + dy * dy < consider * consider)
+			limit = RA3Game::dupIgnoreHumanDistance();
+	}
+	// near the remembered point in 3D (AI+1196); the angle (a2+72 against AI+1264, within 10 degrees) taken as the same:
+	// ours carries none, its facing is set after the command (STAND-IN)
+	const Real ex = p.x - m_ra3DupPos.x, ey = p.y - m_ra3DupPos.y, ez = p.z - m_ra3DupPos.z;
+	const Bool same = sameType && (sameTarget || ex * ex + ey * ey + ez * ez <= limit * limit);
+	// within 6D8E40() x 5 = 75 frames of the last one passed (AI+1284): dropped, the frame not changed. Step 1 (STAND-IN
+	// scope, the user 11-12: the modules' orders first): only the drones' (ORIGIN_SLAVE)
+	if (same && now - m_ra3DupFrame < (UnsignedInt)(5 * LOGICFRAMES_PER_SECOND) && RA3Orders::givingSlaveOrder())
+	{
+		if (ra3DupLog())
+			fprintf(stderr, "[dupcmd] frame %u object %u: command %d dropped (the same as the last one passed, %u frames before)\n",
+				now, (unsigned)me->getID(), type, now - m_ra3DupFrame);
+		return TRUE;
+	}
+	ra3DupPassed(type, &p, target != nullptr ? target->getID() : INVALID_ID, same);
+	return FALSE;
+}
+
+void AIUpdateInterface::ra3DupPassed( Int type, const Coord3D *pos, ObjectID target, Bool same )
+{
+	// (6EFC50 step 5: one not the same is remembered, 830220; the frame in any case, the same one past 75 frames too)
+	if (!same)
+	{
+		m_ra3DupType = type;
+		if (pos != nullptr)
+			m_ra3DupPos = *pos;
+		else
+			m_ra3DupPos.zero();
+		m_ra3DupTarget = target;
+	}
+	m_ra3DupFrame = TheGameLogic->getFrame();
+}
+
+void AIUpdateInterface::ra3DupForget()
+{
+	m_ra3DupType = -1;
+	m_ra3DupFrame = 0;
+}
+
+void AIUpdateInterface::ra3DupNote85()
+{
+	if (!ra3DupOn() || !RA3StateMachine::usedFor(getObject()))
+		return;
+	// (its point zero, no object: the same as the last one when that was one too)
+	ra3DupPassed(RA3_DUP_CMD85, nullptr, INVALID_ID, m_ra3DupType == RA3_DUP_CMD85);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4355,6 +4449,7 @@ void AIUpdateInterface::ra3GiveKeptCommand()
 				(unsigned)me->getID(), power->getName().str(), gone ? "dropped (its module or target gone)" : "given");
 		if (gone)
 			return;
+		ra3DupForget();	// (S-B; r34 A (c), E1: 7D9F10)
 		if (target != nullptr)
 			spm->doSpecialPowerAtObject(target, m_ra3KeptPowerOptions);
 		else if (m_ra3KeptPowerAtPos)
@@ -4457,6 +4552,10 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		}
 	}
 	if (!isAllowedToRespondToAiCommands(parms))
+		return;
+	// OpenCNC (rules 4, S-B = SM-04 W-3a; r34 A (c), E1: 787500 keeps a command in its slot first, then 6EFC50, then runs it)
+	// a repeated command dropped: not run, nothing changed (ra3DupDrops)
+	if (ra3DupDrops(parms))
 		return;
 	// OpenCNC (Red Alert 3, R11.3): a new command ends a reverse move (its order sets it again after the move), and
 	// (S3) the turn to a facing once there
@@ -7486,6 +7585,10 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// 10 = 9 and AI+1081 (RA3PushState::onPathFlag) and AI+324 (formationPrio) (M3 commit D), the same way
 	if (xfer->getXferMode() != XFER_CRC)
 		currentVersion = 10;
+	// 11 = 10 and the repeated-command filter's memory (S-B = SM-04 W-3a: AI+1188 / +1196 / +1208 / +1284), written only in a
+	// rules-4 game with the filter on (GGC_RA3_DUPCMD_OLD unset; as Path's version 2, PF-04): the others write 10
+	if (xfer->getXferMode() != XFER_CRC && ra3DupOn())
+		currentVersion = 11;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -7831,6 +7934,14 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 			st.onPathFlag = onPath;
 			st.formationPrio = formationPrio;
 		}
+	}
+	if (version >= 11)
+	{
+		// (S-B) the repeated-command filter's memory
+		xfer->xferInt(&m_ra3DupType);
+		xfer->xferCoord3D(&m_ra3DupPos);
+		xfer->xferObjectID(&m_ra3DupTarget);
+		xfer->xferUnsignedInt(&m_ra3DupFrame);
 	}
 
 

@@ -80,6 +80,10 @@ struct GameDataIni
 		float sellPercentage = 0;           ///< a fraction (0.5: 50%)
 		float skipMoveMinDistance = 10;     ///< (rules 4, F2) a move to a nearer goal is skipped (SDK default 10)
 		float formationMoveClusterRange = 200;  ///< (rules 4, M3 commit D) a group move's clustering distance (SDK default 200)
+		// (S-B = SM-04 W-3a; r29 C 29.4.2, E1: the parser 45C8B0, +140 / +144 / +148) the repeated-command filter's distances
+		float aiIgnoreDuplicateMoveCommandDistance = 20;      ///< (SDK default 20)
+		float humanIgnoreDuplicateMoveCommandDistance = 5;    ///< (SDK default 5; Red Alert 3's data 2.0)
+		float considerHumanDuplicateMoveCommandDistance = 100; ///< (SDK default 100)
 	} unitAI;
 	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
 	/// (R6.7) the secret protocols: every PlayerTech as a "Science" block (named RA3_<PlayerTech>, the ones it needs first),

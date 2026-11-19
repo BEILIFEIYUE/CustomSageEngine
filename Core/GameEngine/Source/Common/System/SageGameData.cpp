@@ -588,6 +588,10 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		ai.sellPercentage = ua.getFloat("SellPercentage");
 		ai.skipMoveMinDistance = ua.getFloat("SkipMoveMinDistance", 10.0f);
 		ai.formationMoveClusterRange = ua.getFloat("FormationMoveClusterRange", 200.0f);	// (rules 4, M3 commit D)
+		// (S-B = SM-04 W-3a) the repeated-command filter's distances (AIUpdateInterface::ra3DupDrops)
+		ai.aiIgnoreDuplicateMoveCommandDistance = ua.getFloat("AIIgnoreDuplicateMoveCommandDistance", 20.0f);
+		ai.humanIgnoreDuplicateMoveCommandDistance = ua.getFloat("HumanIgnoreDuplicateMoveCommandDistance", 5.0f);
+		ai.considerHumanDuplicateMoveCommandDistance = ua.getFloat("ConsiderHumanDuplicateMoveCommandDistance", 100.0f);
 	}
 
 	// --- AIData: the fields the engine's AIData has too. Times are milliseconds (the engine's durations),

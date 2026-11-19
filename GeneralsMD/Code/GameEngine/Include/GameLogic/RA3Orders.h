@@ -66,6 +66,9 @@ const char *originName(Origin origin);
 /// a C&C 3 transport power): not one of the unit's commands, so AIUpdateInterface does not take it as its current
 /// command (the AI player's and a squad's orders are)
 Bool givingModuleOrder();
+/// (S-B = SM-04 W-3a step 1) TRUE while the drones give their own order here (ORIGIN_SLAVE: RA3Drones): the orders the
+/// repeated-command filter drops in its first step (AIUpdateInterface::ra3DupDrops)
+Bool givingSlaveOrder();
 /// OpenCNC (Red Alert 3, 2026-11-04): TRUE while the skirmish AI player (RA3AIPlayer / RA3AIStrategy) gives an order here
 /// (ORIGIN_AI_PLAYER): AIUpdateInterface::privateMoveToPosition takes its move as an order, not as a state's own move
 Bool givingAIPlayerOrder();

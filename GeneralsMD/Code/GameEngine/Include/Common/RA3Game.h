@@ -68,6 +68,12 @@ float skipMoveMinDistance();
 /// (SDK default 200): round 18's single-link clustering distance of a group move. Not used yet: our auto formation
 /// (GameLogicDispatch.cpp ra3AutoFormationMove) lays the whole group out as one; the clustering reads it when it is built
 float formationMoveClusterRange();
+/// (S-B = SM-04 W-3a; r29 C 29.4.2, E1) UnitAISettings' AIIgnoreDuplicateMoveCommandDistance (SDK default 20),
+/// HumanIgnoreDuplicateMoveCommandDistance (SDK 5, Red Alert 3's data 2.0), ConsiderHumanDuplicateMoveCommandDistance (SDK
+/// 100): the repeated-command filter's (AIUpdateInterface::ra3DupDrops, 6EFC50)
+float dupIgnoreAIDistance();
+float dupIgnoreHumanDistance();
+float dupConsiderHumanDistance();
 /// the importer left these out of the definition of this engine template (and its own objects', "<name>: ..." items)
 void gapTemplate(const std::string &templateName, const std::vector<std::string> &items);
 /// an object of an imported template was made (RA3WeaponStatuses::onObjectCreated)

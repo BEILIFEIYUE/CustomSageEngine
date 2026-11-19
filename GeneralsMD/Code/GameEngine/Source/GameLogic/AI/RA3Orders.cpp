@@ -97,6 +97,7 @@ namespace
 {
 Int s_moduleOrders = 0;
 Int s_aiPlayerOrders = 0;	// (2026-11-04) RA3Orders::givingAIPlayerOrder
+Int s_slaveOrders = 0;	// (S-B = SM-04 W-3a step 1) RA3Orders::givingSlaveOrder
 
 // (rules 4, the AI timing package, R33-12 (2)) the AI players' waiting orders, in the order given
 enum AIOrderKind
@@ -230,6 +231,7 @@ struct ModuleOrder
 {
 	Bool on;
 	Bool aiPlayer;
+	Bool slave;	///< (S-B) ORIGIN_SLAVE
 	explicit ModuleOrder(RA3Orders::Origin origin)
 		: on(origin != RA3Orders::ORIGIN_AI_PLAYER && origin != RA3Orders::ORIGIN_SQUAD),
 		  aiPlayer(origin == RA3Orders::ORIGIN_AI_PLAYER)
@@ -238,6 +240,9 @@ struct ModuleOrder
 			++s_moduleOrders;
 		if (aiPlayer)
 			++s_aiPlayerOrders;
+		slave = origin == RA3Orders::ORIGIN_SLAVE;	// (S-B)
+		if (slave)
+			++s_slaveOrders;
 	}
 	~ModuleOrder()
 	{
@@ -245,6 +250,8 @@ struct ModuleOrder
 			--s_moduleOrders;
 		if (aiPlayer)
 			--s_aiPlayerOrders;
+		if (slave)
+			--s_slaveOrders;
 	}
 };
 }
@@ -255,6 +262,11 @@ namespace RA3Orders
 Bool givingModuleOrder()
 {
 	return s_moduleOrders > 0;
+}
+
+Bool givingSlaveOrder()
+{
+	return s_slaveOrders > 0;
 }
 
 Bool givingAIPlayerOrder()
@@ -451,6 +463,9 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	ai->friend_setLastCommandSource(cmdSource);
 	machine->enterGameState(root);
 	SageFsm::takeCommandArg();	// (none left if the state was not entered)
+	// (S-B = SM-04 W-3a, STAND-IN) the original's command 85 goes through 787500, 6EFC50 too; ours sets the state straight:
+	// remembered as a command passed (never dropped)
+	ai->ra3DupNote85();
 	return TRUE;
 }
 
