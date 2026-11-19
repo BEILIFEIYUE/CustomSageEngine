@@ -690,8 +690,16 @@ void AIUpdateInterface::ra3PathStepped( Real speed )
 	if (!seedOn && !ring2On)
 		return;	// (no reader of the cursor)
 	Coord3D P;
-	path->ra3Lookahead( speed, P );
-	path->ra3UpdateCursor( P, TRUE );
+	// (P-D PF-04) the curve in the path: one cursor, the mover's (its 691D70 point, then 69D770's node), not worked out again
+	PathNode *moverNode = nullptr;
+	Real moverT = 0.0f;
+	if (m_ra3Mover != nullptr && m_ra3Mover->ra3CursorOnSource( path, moverNode, moverT, P ))
+		path->ra3SetCursor( moverNode, moverT );
+	else
+	{
+		path->ra3Lookahead( speed, P );
+		path->ra3UpdateCursor( P, TRUE );
+	}
 	Real left = -1.0f;
 	Bool r600 = FALSE;
 	if (speed > 0.0f)
@@ -3030,6 +3038,15 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// OpenCNC (IDA round 14, 14.4.1) Red Alert 3: a path with straight lines stops it if too sharp a step ahead
 		if (getCurLocomotor())
 			getCurLocomotor()->ra3NewPath(getObject(), m_path);
+		// (P-D PF-04) the curve written into the path there (the original's 6AD3A0 comes before 6B4830): an extend's cursor put
+		// on it again as 6B4830 puts it (the head, t 0, then 69D770 with the unit's position, no speed), the mover's with it
+		if (m_ra3Extending && Pathfinder::ra3SeedCursorOn() && ra3E1 && m_path->ra3Curved())
+		{
+			m_path->ra3ResetCursor();
+			m_path->ra3UpdateCursor( *getObject()->getPosition(), TRUE );
+			if (m_ra3Mover != nullptr)
+				m_ra3Mover->ra3TakeCursor( m_path );
+		}
 		setLocomotorGoalPositionOnPath();
  		if( !getObject()->isKindOf(KINDOF_NO_COLLIDE))// If I don't collide with things, I don't need to tell them to get out of the way
 			TheAI->pathfinder()->moveAllies(getObject(), theNewPath);
@@ -3466,6 +3483,10 @@ void AIUpdateInterface::doRA3MoverStep(Bool &blocked)
 	Object *obj = getObject();
 	if (m_ra3Mover == nullptr)
 		m_ra3Mover = newInstance(RA3Mover);
+	// (P-D PF-04) the curved path changed in place (ring 2, 6B1F50): taken again as it is, the following goes on (no 76D470)
+	if (getPath() != nullptr && getPath() == m_ra3Mover->ra3Source() && m_ra3Mover->ra3TakesAsIs(getPath())
+		&& !m_ra3Mover->madeFrom(getPath()))
+		m_ra3Mover->ra3Resync(getPath());
 	if (!m_ra3Mover->madeFrom(getPath()))
 	{
 		m_ra3Mover->newPath(obj, m_curLocomotor, getPath());

@@ -82,13 +82,26 @@ public:
 	/// the curve; its next and nextOpt linear) and its cursor. Ours: this path's raw chain (getNext: the curve is the mover's
 	/// own), a new path's from its head. 6B4830 before an extend: 69D770 with the unit's position, speed 0, on that chain
 	/// from the seed cursor (ra3UpdateSeedCursor); the seeds from the node it gives (an extend that finds none keeps it)
-	PathNode *ra3SeedCursorNode() { return m_ra3SeedCursor != nullptr ? m_ra3SeedCursor : m_path; }
+	/// (P-D PF-04) the raw chain: the +0x44 copy once the curve went into the path (ra3TakeCurve), else the path's own
+	PathNode *ra3SeedCursorNode() { return m_ra3SeedCursor != nullptr ? m_ra3SeedCursor : ( m_ra3Raw != nullptr && m_ra3Raw->m_path != nullptr ? m_ra3Raw->m_path : m_path ); }
 	Bool ra3UpdateSeedCursor( const Coord3D &P );
 	/// (B, 6B1F50 / 695BE0) path +0x1E: ring 2 found no more to do (no more pushes); where its last window ended
 	Bool ra3Ring2Done() const { return m_ra3Ring2Done; }
 	void ra3SetRing2Done() { m_ra3Ring2Done = TRUE; }
 	PathNode *ra3Ring2From() const { return m_ra3Ring2From; }
 	void ra3SetRing2From( PathNode *n ) { m_ra3Ring2From = n; }
+	/// OpenCNC (rules 4, P-D PF-04; Pathfinder::ra3Ring2CurveOn, GGC_RA3_RING2_CURVE_OLD) 6AD3A0 (goal20.c) builds the curve in
+	/// the path itself: the nodes before it become the +0x40 / +0x44 copy (698B70 along +0; here the nodes themselves, their
+	/// links kept: the seed cursor's and the seeds' raw chain), the path's chain the curve's points (698A40 / 6967B0: +0 and
+	/// +8 linear, +28 = canOpt), the cursor the head, ring 2's state anew. out: the nodes made, in order. Again on a curved
+	/// path: its curve replaced, the copy kept
+	void ra3TakeCurve( const Coord3D *pos, const Int *layer, const unsigned char *canOpt, Int count, PathNode **out );
+	Bool ra3Curved() const { return m_ra3Curved; }
+	/// (P-D PF-04) bumped when the chain or its cursor changes in place (ring 2, 6B1F50): the mover takes them again
+	UnsignedInt ra3Serial() const { return m_ra3Serial; }
+	void ra3NoteChanged() { ++m_ra3Serial; }
+	/// (P-D PF-04) the cursor put on a node of the path (the mover's: one cursor, AIUpdateInterface::ra3PathStepped)
+	void ra3SetCursor( PathNode *n, Real t ) { m_ra3Cursor = n; m_ra3CursorT = t; }
 
 protected:
 	// snapshot interface
@@ -116,4 +129,7 @@ protected:
 	PathNode*								m_ra3Ring2From;
 	PathNode*								m_ra3SeedCursor;			///< (B) the raw chain's cursor (nullptr: the head)
 	Real										m_ra3SeedT;
+	Path*										m_ra3Raw;					///< (P-D PF-04) the +0x40 / +0x44 copy, owned (nullptr: none: the path is its own)
+	Bool										m_ra3Curved;				///< (P-D PF-04) its chain is the curve (saved: version 2)
+	UnsignedInt							m_ra3Serial;				///< (P-D PF-04) ra3NoteChanged
 };

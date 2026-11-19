@@ -39,7 +39,10 @@ m_ra3CursorT(0.0f),
 m_ra3Ring2Done(FALSE),
 m_ra3Ring2From(nullptr),
 m_ra3SeedCursor(nullptr),
-m_ra3SeedT(0.0f)
+m_ra3SeedT(0.0f),
+m_ra3Raw(nullptr),
+m_ra3Curved(FALSE),
+m_ra3Serial(0)
 {
 	m_cpopIn.zero();
 	m_cpopOut.distAlongPath=0;
@@ -140,6 +143,9 @@ Bool Path::ra3UpdateCursor( const Coord3D &P, Bool opt )
 // seed cursor to P's piece of the raw chain, from the seed cursor on (a tie: the later piece); speed 0 (no ring)
 Bool Path::ra3UpdateSeedCursor( const Coord3D &P )
 {
+	// (P-D PF-04) the curve in the path: the seed cursor on the +0x44 copy (6B4830's 69D770 on it), from its head
+	if (m_ra3SeedCursor == nullptr && m_ra3Raw != nullptr && m_ra3Raw->m_path != nullptr)
+		m_ra3SeedCursor = m_ra3Raw->m_path;
 	if (m_path == nullptr)
 		return FALSE;
 	if (m_ra3SeedCursor == nullptr)
@@ -202,9 +208,65 @@ Real Path::ra3LenFromCursor( const Coord3D &P )
 	return L;
 }
 
+// OpenCNC (rules 4, P-D PF-04; goal20.c 6AD3A0, ns25.c 698B70 / 698A40) the curve into the path: the nodes before it become
+// the +0x40 / +0x44 copy (moved, not copied: their links and any seed pointer stay good), the chain the curve's points, +0
+// and +8 linear (698A40 with the path's +28 set), each its +28 (canOptimize); the cursor the head, t 0; ring 2 anew
+void Path::ra3TakeCurve( const Coord3D *pos, const Int *layer, const unsigned char *canOpt, Int count, PathNode **out )
+{
+	if (count <= 0)
+		return;
+	if (!m_ra3Curved)
+	{
+		if (m_ra3Raw != nullptr)
+			deleteInstance( m_ra3Raw );
+		m_ra3Raw = newInstance(Path);
+		m_ra3Raw->m_path = m_path;
+		m_ra3Raw->m_pathTail = m_pathTail;
+		m_ra3Raw->m_isOptimized = m_isOptimized;
+	}
+	else
+	{
+		PathNode *next = nullptr;
+		for (PathNode *n = m_path; n != nullptr; n = next)
+		{
+			next = n->getNext();
+			deleteInstance( n );
+		}
+	}
+	m_path = nullptr;
+	m_pathTail = nullptr;
+	for (Int i = 0; i < count; ++i)
+	{
+		PathNode *n = newInstance(PathNode);
+		n->setPosition( &pos[i] );
+		n->setLayer( (PathfindLayerEnum)layer[i] );
+		n->setCanOptimize( canOpt[i] != 0 );
+		if (m_pathTail == nullptr)
+			m_path = n;
+		else
+			m_pathTail->append( n );
+		m_pathTail = n;
+		out[i] = n;
+	}
+	for (PathNode *n = m_path; n != nullptr; n = n->getNext())
+		n->setNextOptimized( n->getNext() );
+	m_isOptimized = TRUE;
+	m_ra3Curved = TRUE;
+	++m_ra3Serial;
+	m_ra3Cursor = nullptr;
+	m_ra3CursorT = 0.0f;
+	m_ra3Ring2Done = FALSE;
+	m_ra3Ring2From = nullptr;
+	m_cpopValid = FALSE;
+	m_cpopRecentStart = nullptr;
+}
+
 Path::~Path()
 {
 	PathNode *node, *nextNode;
+
+	if (m_ra3Raw != nullptr)	// (P-D PF-04) the +0x44 copy, its nodes with it
+		deleteInstance( m_ra3Raw );
 
 	// delete all of the path nodes
 	for( node = m_path; node; node = nextNode )
@@ -227,8 +289,12 @@ void Path::crc( Xfer *xfer )
 void Path::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  // (P-D PF-04) 2: the curved flag after the rest; written only with the curve in the path on (rules 4,
+  // GGC_RA3_RING2_CURVE_OLD unset: Pathfinder::ra3Ring2CurveOn), else 1 as before; a version-1 save: not curved
+  XferVersion currentVersion = 2;
   XferVersion version = currentVersion;
+  if (xfer->getXferMode() != XFER_LOAD && !Pathfinder::ra3Ring2CurveOn())
+    version = 1;
   xfer->xferVersion( &version, currentVersion );
 
 	PathNode *node = m_path;
@@ -303,6 +369,8 @@ void Path::xfer( Xfer *xfer )
 	UnsignedInt obsolete2 = 0;
 	xfer->xferUnsignedInt(&obsolete2);
 	xfer->xferBool(&m_blockedByAlly);
+	if (version >= 2)
+		xfer->xferBool(&m_ra3Curved);	// (P-D PF-04)
 
 
 #if defined(RTS_DEBUG)

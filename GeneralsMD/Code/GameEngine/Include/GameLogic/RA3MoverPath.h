@@ -164,6 +164,21 @@ public:
 		for (int i = 0; i < count; ++i)
 			appendPoint(pts[i], layers ? layers[i] : 1);
 	}
+	/// OpenCNC (P-D PF-04) setPolyline, each point with its +28 (the pathfinder's canOptimize; the curve's copies keep it,
+	/// 698A40; only the curve written back into the path reads it)
+	void setPolylineFlags(const RA3MoverVec *pts, const int *layers, const unsigned char *flags, int count)
+	{
+		clear();
+		m_linked = true;
+		m_fraction = 0.0f;
+		for (int i = 0; i < count; ++i)
+		{
+			const size_t before = m_nodes.size();
+			appendPoint(pts[i], layers ? layers[i] : 1);
+			if (flags && m_nodes.size() > before)
+				m_nodes[m_tail].flag = flags[i] != 0;
+		}
+	}
 	void appendPoint(const RA3MoverVec &p, int layer, int special = RA3_NODE_NORMAL)	///< 6967B0
 	{
 		if (m_linked && m_tail >= 0 && p.x == m_nodes[m_tail].pos.x && p.y == m_nodes[m_tail].pos.y)

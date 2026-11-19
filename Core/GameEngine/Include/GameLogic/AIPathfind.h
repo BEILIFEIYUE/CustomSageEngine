@@ -421,6 +421,9 @@ public:
 	/// not met, the path not done), popped when run, its window from the path's cursor, the cursor then back to the head and
 	/// projected; a rules-4 game and GGC_RA3_RING2_CURSOR_OLD not =1 (=1: A 4.2's stand-in)
 	static Bool ra3Ring2CursorOn();
+	/// OpenCNC (P-D PF-04) the curve in the path (6AD3A0: one chain, one cursor for 69D770 / 691A70 / 68C720 / 6B1F50 / 777DC0;
+	/// Path::ra3TakeCurve, RA3Mover): a rules-4 game and GGC_RA3_RING2_CURVE_OLD not =1 (=1: the curve the mover's own)
+	static Bool ra3Ring2CurveOn();
 	void ra3PushRing2Cursor( ObjectID id );
 	/// (e5_r29, STAND-IN: the net) the last 20-unit search's partial path was made complete by 6B26E0 (no way on); read once
 	Bool ra3TakeG20NoProgress() { const Bool b = m_ra3G20NoProgress; m_ra3G20NoProgress = FALSE; return b; }

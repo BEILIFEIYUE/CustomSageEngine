@@ -46,6 +46,7 @@
 class Locomotor;
 class Object;
 class Path;
+class PathNode;
 
 /// the world as the game answers a mover's path. M2: the random turning radius scale from the logic stream (its draw
 /// is the original's: one when hi > lo, else hi); open ground otherwise (the pathfinder's answers come later)
@@ -86,6 +87,17 @@ public:
 	/// curve (6AD3A0, as 6B20A0 and its kin after a path result)
 	void newPath( Object *obj, const Locomotor *loco, Path *path );
 	Bool madeFrom( const Path *path ) const;
+	/// OpenCNC (rules 4, P-D PF-04; Pathfinder::ra3Ring2CurveOn) one chain: the curve written into the pathfinder's path
+	/// (Path::ra3TakeCurve). A curved path changed in place (ring 2, 6B1F50) or not seen yet (a loaded game): taken as it
+	/// is (no curve again: the original makes one only at a delivery), its cursor the path's
+	Bool ra3TakesAsIs( const Path *path ) const;
+	void ra3Resync( Path *path );
+	/// (P-D PF-04) the path's cursor given to the mover (6B4830's 69D770 after an extend's curve)
+	void ra3TakeCursor( Path *path );
+	/// (P-D PF-04) its cursor as a node of the path it wrote and the point its step projected (691D70 then 69D770's P);
+	/// FALSE: not that path, or changed since
+	Bool ra3CursorOnSource( const Path *path, PathNode *&node, Real &t, Coord3D &P ) const;
+	const Path *ra3Source() const { return m_source; }
 
 	/// the step on the path this frame (7DCFD0's goal and rest of the way, then 7D7BA0): Locomotor::locoUpdate_ra3Mover.
 	/// desiredSpeed: 7DCFD0's (the AI's, held down when blocked); blocked: 7DCFD0's (+400 > 0); turning: the object's
@@ -116,4 +128,9 @@ private:
 	Coord3D					m_goal;				///< this step's goal (7DCFD0: the point desired ahead)
 	UnsignedInt			m_stepFrame;	///< the frame of its last step (0: none)
 	Bool						m_testPath;		///< GGC_RA3_MOVER_TESTPATH's polyline, kept
+	void writeCurve( Path *path );			///< (P-D PF-04) m_path's curve into path
+	Int indexOf( const PathNode *node ) const;	///< (P-D PF-04) m_path's node made from it (-1: none)
+	std::vector<PathNode *>	m_srcNodes;	///< (P-D PF-04) the path's node of each of m_path's (by its index)
+	UnsignedInt			m_srcSerial = 0;	///< (P-D PF-04) Path::ra3Serial as it was taken
+	Bool						m_curved = FALSE;	///< (P-D PF-04) m_path is the chain of m_source (the curve written into it)
 };

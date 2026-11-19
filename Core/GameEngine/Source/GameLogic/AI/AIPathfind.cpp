@@ -13291,6 +13291,8 @@ Bool Pathfinder::ra3FourDefaultOld( const char *v ) { return v != nullptr ? v[0]
 static Bool ra3DefaultOldEnv( const char *v ) { return Pathfinder::ra3FourDefaultOld( v ); }
 Bool Pathfinder::ra3SeedCursorOn() { return ra3Rules4Game() && !ra3DefaultOldEnv( GGC_LOGIC_ENV("GGC_RA3_G20_SEED_OLD") ); }
 Bool Pathfinder::ra3Ring2CursorOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_RING2_CURSOR_OLD") ); }
+// (P-D PF-04; goal20.c 6AD3A0) the curve in the path: GGC_RA3_RING2_CURVE_OLD=1, the curve the mover's own, as before
+Bool Pathfinder::ra3Ring2CurveOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_RING2_CURVE_OLD") ); }
 // (the edge-loop package, B3 widened, the coordinator 11-16; IDA round 33 R33-01 / R33-05, E2) 6AB980's edge loop, three rules
 // each with its own switch (below, in ra3G20RouteR29), rules 4 only, =1: as before: a node in a list is no edge cell
 // (GGC_RA3_EDGE_OPEN_OLD); the expanded node's own cell ends that whole edge (GGC_RA3_EDGE_STOP_OLD); the start's expansion
@@ -14003,6 +14005,7 @@ void Pathfinder::ra3Ring2Run()
 				path->ra3SetRing2Done();	// (path +0x1E: no more pushes)
 			path->ra3ResetCursor();	// (6B1F50: the head, t 0, then 69D770 with the unit's position)
 			path->ra3UpdateCursor( *obj->getPosition(), TRUE );
+			path->ra3NoteChanged();	// (P-D PF-04) its chain and cursor: the mover takes them again (RA3Mover::ra3Resync)
 			if (RA3Push::logs( obj ))
 			{
 				fprintf( stderr, "[g20] f%u %u: ring2 from %d (%s):", TheGameLogic->getFrame(), (unsigned)obj->getID(), a, changed ? "changed" : "done" );
@@ -14075,6 +14078,8 @@ void Pathfinder::ra3Ring2Run()
 				changed = TRUE;
 			}
 		r.from = v[last]->getNextOptimized();
+		if (changed)
+			r.path->ra3NoteChanged();	// (P-D PF-04)
 		if (!changed)
 			r.done = TRUE;
 		if (RA3Push::logs( obj ))

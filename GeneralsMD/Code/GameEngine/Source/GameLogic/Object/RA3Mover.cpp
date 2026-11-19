@@ -123,7 +123,16 @@ void RA3Mover::setPath( Path *path, const Object *obj )
 		points[0].y = at->y;
 		points[0].z = at->z;
 	}
-	m_path.setPolyline( points.empty() ? nullptr : &points[0], layers.empty() ? nullptr : &layers[0], (int)points.size() );
+	// (P-D PF-04) the curve going into the path: each node with its canOptimize (+28; the curve's copies keep it)
+	if (Pathfinder::ra3Ring2CurveOn() && path != nullptr && !points.empty())
+	{
+		std::vector<unsigned char> flags;
+		for (PathNode *node = path->getFirstNode(); node; node = node->getNextOptimized())
+			flags.push_back( node->getCanOptimize() ? 1 : 0 );
+		m_path.setPolylineFlags( &points[0], layers.empty() ? nullptr : &layers[0], &flags[0], (int)points.size() );
+	}
+	else
+		m_path.setPolyline( points.empty() ? nullptr : &points[0], layers.empty() ? nullptr : &layers[0], (int)points.size() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -206,6 +215,8 @@ Bool RA3Mover::madeFrom( const Path *path ) const
 {
 	if (path != m_source || path == nullptr)
 		return FALSE;
+	if (m_curved && path->ra3Serial() != m_srcSerial)
+		return FALSE;	// (P-D PF-04) the chain it wrote (or took) changed in place since (ring 2, 6B1F50)
 	if (m_testPath)
 		return TRUE;
 	// (the same object may hold another path later, or this one changed in place)
@@ -220,10 +231,143 @@ Bool RA3Mover::madeFrom( const Path *path ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, P-D PF-04) one chain, one cursor: the curve in the pathfinder's path (Path::ra3TakeCurve)
+Bool RA3Mover::ra3TakesAsIs( const Path *path ) const
+{
+	return path != nullptr && path->ra3Curved() && Pathfinder::ra3Ring2CurveOn();
+}
+
+Int RA3Mover::indexOf( const PathNode *node ) const
+{
+	if (node == nullptr)
+		return -1;
+	for (Int i = 0; i < (Int)m_srcNodes.size(); ++i)
+		if (m_srcNodes[i] == node)
+			return i;
+	return -1;
+}
+
+void RA3Mover::writeCurve( Path *path )
+{
+	std::vector<Coord3D> pos;
+	std::vector<Int> layer;
+	std::vector<unsigned char> canOpt;
+	std::vector<Int> index;
+	for (Int i = m_path.head(); i >= 0; i = m_path.node(i).next)
+	{
+		const RA3MoverNode &n = m_path.node(i);
+		Coord3D c;
+		c.x = n.pos.x;
+		c.y = n.pos.y;
+		c.z = n.pos.z;
+		pos.push_back( c );
+		layer.push_back( n.layer );
+		canOpt.push_back( n.flag ? 1 : 0 );
+		index.push_back( i );
+	}
+	if (pos.empty())
+		return;
+	std::vector<PathNode *> made( pos.size(), nullptr );
+	path->ra3TakeCurve( &pos[0], &layer[0], &canOpt[0], (Int)pos.size(), &made[0] );
+	Int top = 0;
+	for (size_t k = 0; k < index.size(); ++k)
+		top = index[k] > top ? index[k] : top;
+	m_srcNodes.assign( (size_t)top + 1, nullptr );
+	for (size_t k = 0; k < index.size(); ++k)
+		m_srcNodes[index[k]] = made[k];
+	m_curved = TRUE;
+	m_srcSerial = path->ra3Serial();
+	m_sourceNodes = (Int)made.size();
+	m_sourceLast = pos.back();
+}
+
+// the path's chain along +8 as it is (a ring-2 cut, 6B1F50: no curve made again, no random draw), the cursor the path's; the
+// mover's +0x20 (Path32) kept (6B1F50 does not touch it)
+void RA3Mover::ra3Resync( Path *path )
+{
+	if (path == nullptr)
+		return;
+	m_source = path;
+	std::vector<RA3MoverVec> pts;
+	std::vector<int> layers;
+	std::vector<unsigned char> flags;
+	std::vector<PathNode *> nodes;
+	for (PathNode *n = path->getFirstNode(); n != nullptr; n = n->getNextOptimized())
+	{
+		const RA3MoverVec v = { n->getPosition()->x, n->getPosition()->y, n->getPosition()->z };
+		pts.push_back( v );
+		layers.push_back( (int)n->getLayer() );
+		flags.push_back( n->getCanOptimize() ? 1 : 0 );
+		nodes.push_back( n );
+	}
+	m_path.setPolylineFlags( pts.empty() ? nullptr : &pts[0], layers.empty() ? nullptr : &layers[0], flags.empty() ? nullptr : &flags[0], (int)pts.size() );
+	// each node's index: the polyline drops a point on its predecessor's place (6967B0), the run's first kept
+	m_srcNodes.clear();
+	std::vector<Int> runOf( nodes.size(), -1 );
+	Int cur = m_path.head();
+	for (size_t k = 0; k < nodes.size() && cur >= 0; ++k)
+	{
+		if (k > 0 && !(pts[k].x == pts[k - 1].x && pts[k].y == pts[k - 1].y))
+		{
+			cur = m_path.node(cur).next;
+			if (cur < 0)
+				break;
+		}
+		runOf[k] = cur;
+		if ((Int)m_srcNodes.size() <= cur)
+			m_srcNodes.resize( (size_t)cur + 1, nullptr );
+		if (m_srcNodes[cur] == nullptr)
+			m_srcNodes[cur] = nodes[k];
+	}
+	Int at = -1;
+	for (size_t k = 0; k < nodes.size(); ++k)
+		if (nodes[k] == path->ra3CursorNode())
+			at = runOf[k];
+	m_path.setCursor( at, at >= 0 ? path->ra3CursorT() : 0.0f );
+	m_curved = TRUE;
+	m_srcSerial = path->ra3Serial();
+	m_sourceNodes = (Int)nodes.size();
+	if (!nodes.empty())
+		m_sourceLast = *nodes.back()->getPosition();
+}
+
+void RA3Mover::ra3TakeCursor( Path *path )
+{
+	if (!m_curved || path != m_source)
+		return;
+	const Int at = indexOf( path->ra3CursorNode() );
+	m_path.setCursor( at, at >= 0 ? path->ra3CursorT() : 0.0f );
+}
+
+Bool RA3Mover::ra3CursorOnSource( const Path *path, PathNode *&node, Real &t, Coord3D &P ) const
+{
+	if (!m_curved || path == nullptr || path != m_source || path->ra3Serial() != m_srcSerial)
+		return FALSE;
+	const Int c = m_path.cursor() >= 0 ? m_path.cursor() : m_path.head();
+	if (c < 0 || c >= (Int)m_srcNodes.size() || m_srcNodes[c] == nullptr)
+		return FALSE;
+	node = m_srcNodes[c];
+	t = m_path.cursor() >= 0 ? m_path.fraction() : 0.0f;
+	const RA3MoverVec &s = m_path.sampleCache();
+	P.x = s.x;
+	P.y = s.y;
+	P.z = s.z;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
 {
 	if (!obj || !path)
 		return;
+	// (P-D PF-04) a path whose chain is the curve already: taken as it is (the original makes a curve only at a delivery)
+	if (ra3TakesAsIs( path ))
+	{
+		ra3Resync( path );
+		return;
+	}
+	m_curved = FALSE;
+	m_srcNodes.clear();
 	m_source = path;
 	m_sourceNodes = 0;
 	m_sourceLast.zero();
@@ -271,6 +415,9 @@ void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
 	fillCurveParams( obj, loco, m_loco.speed, m_loco.reverse, prm );
 	RA3MoverGameEnv env;
 	m_path.buildCurve( prm, env );
+	// (P-D PF-04; goal20.c 6AD3A0) the curve built in the path itself: written back, the nodes before it to the +0x44 copy
+	if (Pathfinder::ra3Ring2CurveOn())
+		writeCurve( path );
 	if (logs(obj))
 		fprintf(stderr, "[mover] f%u %u %s: new path, %d nodes, %d with its curve (%s, Path32 %d)\n", TheGameLogic->getFrame(),
 			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), before, m_path.countNodes(), prm.fast ? "fast" : "slow",

@@ -2,13 +2,13 @@
 # game's data), the local player watching. Each takes an oil derrick with an engineer (AlliedCapturePriorityTech,
 # SovietCapturePriorityTech: ClosestMoneyTechHeuristic) and, its ore mines near home all taken, expands: its expander
 # (the Sputnik, the Prospector: CreateUnits) unpacks into an outpost by a free ore mine (SimpleExpansion), where a
-# refinery is built. Without graphics: -headless -noFPSLimit; RA3_AI_REPORT=<seconds>: what each is doing.
+# refinery is built. Without graphics: -headless -noFPSLimit; RA3_AI_REPORT=<seconds>: what each is doing. Line 11 (the user 11-19, P-D PF-04): the Soviet outpost at s4200 (8400 here), that the computer expands; at s6000, as before, it hung on the fighting after it (lost by then in some runs)
 
 players: 2
 observe: on
 ai: hard
 faction: Soviet Allies
-12000: expect objects SovietOutpost >= 1
+8400: expect objects SovietOutpost >= 1
 12000: expect objects AlliedOutpost >= 1
 12000: expect objects SovietRefinery >= 3
 12010: quit
