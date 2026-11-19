@@ -679,6 +679,17 @@ public:
 	/// its own meanwhile drops it. Not saved (as the reverse move)
 	void ra3StoreCommand();
 	void ra3RestoreStoredCommand();
+	/// (the BUSY package, B1; the coordinator 11-18; I34's reading of 727930, STAND-IN till IDA R34-01) an ability's busy
+	/// time from its trigger: IGNORE_AI_COMMAND on (status 77) till the frame until (the later one kept: Object+0x468);
+	/// a command meanwhile is kept, not run (aiDoCommand), and runs at the end (update)
+	void ra3StartBusy( UnsignedInt until );
+	/// (the BUSY package, B2; I34's reading of 7BBFD0 / 7AE860 with 8, STAND-IN till IDA R34-04) frozen after its trigger
+	/// (the original: DISABLED TEMPORARILY_BUSY till the frame until; ours: no disabled bit, a deadline that keeps commands
+	/// as the original keeps a disabled unit's, 787500 / 6EFEA0, and runs the kept one at the end)
+	void ra3StartFreeze( UnsignedInt until );
+	Bool ra3FrozenNow() const;
+	/// (the BUSY package, B3) a command kept, not run, while it ignored its commands (IGNORE_AI_COMMAND) runs now
+	void ra3GiveKeptCommand();
 	static Bool ra3StoredCommandsOn();	///< GGC_RA3_STORED_OLD=1: none
 	static Bool ra3StoredLog();
 
@@ -976,6 +987,10 @@ private:
 	Bool				m_ra3HasCurrent = FALSE;
 	Bool				m_ra3HasStored = FALSE;
 	Bool				m_ra3RestorePending = FALSE;
+	Bool				m_ra3KeptWhileIgnoring = FALSE;	///< (the BUSY package, B3) see ra3GiveKeptCommand (not saved)
+	UnsignedInt			m_ra3BusyUntil = 0;			///< (the BUSY package, B1) see ra3StartBusy (not saved, not in the CRC)
+	Bool				m_ra3BusyOwnsIgnore = FALSE;	///< (B1) IGNORE_AI_COMMAND was put on by the busy time (cleared at its end)
+	UnsignedInt			m_ra3FreezeUntil = 0;		///< (the BUSY package, B2) see ra3StartFreeze (not saved, not in the CRC)
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

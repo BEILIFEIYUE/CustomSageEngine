@@ -125,6 +125,15 @@ public:
 	Bool m_mustFinish = FALSE;		///< (S3-3) Options MUST_FINISH_ABILITY: a command does not call it off
 	Bool m_busyDuringUnpack = FALSE;	///< (S3-3) Options BUSY_DURING_UNPACK: not called off while it unpacks
 	Bool m_busyDuringPack = FALSE;	///< (S3-3) Options BUSY_DURING_PACK: not called off while it packs
+	/// (the BUSY package, B1; the coordinator 11-18) BusyForDuration as the original's 15 a second, truncated (frames; 7CBA60:
+	/// trunc(Busy x 15) from the trigger): rules 4 unless GGC_RA3_ABILITY_BUSY_OLD=1 (m_busyTime: the old way's, rounded up)
+	UnsignedInt m_busyTimeR4 = 0;
+	/// (B2) FreezeAfterTriggerDuration (frames: 7BBFD0 truncates the seconds to whole ones first, then x 15): rules 4 unless
+	/// GGC_RA3_ABILITY_FREEZE_OLD=1
+	UnsignedInt m_freezeTime = 0;
+	std::vector<AsciiString> m_triggerStatusR4;	///< (B3) WeaponFire's SetObjectStatusOnTrigger: rules 4 unless GGC_RA3_ABILITY_TRIGSTATUS_OLD=1
+	std::vector<AsciiString> m_exitClearStatusR4;	///< (B3) its ClearObjectStatusOnExit
+	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (B4) Options' bits (AbilityOptions): rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -142,6 +151,8 @@ public:
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseReplaceOptions(INI *ini, void *instance, void *store, const void *userData);
+	/// (the BUSY package, B4) "AbilityOptions = 12 26 28": the bits into UnsignedInt[2] (the other ability modules too)
+	static void parseAbilityOptions(INI *ini, void *instance, void *store, const void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -184,6 +195,11 @@ public:
 	Bool canReplaceAt( const Coord3D &where, Real angle ) const;
 	/// (rules 4, e19_exp) obj's ability that makes it into building (its first ReplaceWith), or null
 	static const RA3SpecialAbilityUpdate *replacingInto( const Object *obj, const ThingTemplate *building );
+	/// (the BUSY package, B1) a status on or off by Red Alert 3's name (RA3WeaponStatuses, and the engine's of that name where
+	/// it mirrors): AIUpdateInterface's busy time (IGNORE_AI_COMMAND)
+	static void setNamedStatus(Object *obj, const char *status, Bool on);
+	/// (the BUSY package, B4) rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1: its Options from AbilityOptions
+	static Bool optParseOn();
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const
@@ -243,4 +259,13 @@ private:
 	void waitForIt();
 	/// (S3-3) called off by a command (not packing first); FALSE: it may not be now
 	Bool callOff();
+	/// (the BUSY package) into STATE_PACK: its length
+	void startPack( UnsignedInt now );
+	void startUnpackBusy( UnsignedInt now );	///< (S-A1 v3, B4) BUSY_DURING_UNPACK as the unpack starts
+	/// (the BUSY package, B4) the Options: AbilityOptions' (optParseOn), else the old keys'
+	Bool optBit( Int bit ) const;
+	Bool mustFinish() const;
+	Bool busyDuringUnpack() const;
+	Bool busyDuringPack() const;
+	Bool reconstitute() const;
 };

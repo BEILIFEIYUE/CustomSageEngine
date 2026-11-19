@@ -129,6 +129,37 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-A1 BUSY v3：技能的忙碌 / 冻结 / 触发状态 / 选项照原版，忙碌期间的命令存一格、到期交还（含技能命令）
+- **范围**：寻路状态机收尾清单 SM-02（_p3）；IDA 第三十四轮 R34-01 / 02 / 03 / 04（r34_results_A 及 _p3 改法汇总，E1+E2）；原版录像 t33cE（帝国电脑局，神风逐帧，E3）。在 busy_off v2 的基础上改成 v3。
+- **原版**：
+  - Busy 从**触发**算起，until = 当前帧 + trunc(Busy×15)；727930 置 77（IGNORE_AI_COMMAND），截止帧取较晚者；78E560 在段 1 末尾、**当前帧 > until** 时清 77，不论 77 是谁置的。
+  - 忙碌期间到达的命令（任何来源）存进 AI+784，**只有一格、后写覆盖**，到期那帧交还；cmd 45 帧数 > 0 例外。
+  - 收起长度只按 PackTime，Busy 不推迟清除（R34-02）。
+  - 冻结（DISABLED 8 TEMPORARILY_BUSY）：秒数先截成整秒；截止帧**覆盖、不取大**，当前帧 ≥ until 清；冻结期间 AI 更新不跑；每次进冻结把终点认领挪到脚下（R34-04 / Q5）。
+  - BUSY_DURING_UNPACK / PACK：在展开 / 收起开始时调 727930（R34-03）。
+  - t33cE（E3）：亚利 1021 在 cf2207 收到神风命令，展开 7 帧、触发起忙 45 帧；期间 5 条移动和第二次神风都没执行；cf2260（2207 + 7 + 45 + 1）重发的是最后写入的那条，即神风。
+- **改动**（规则 4；每个开关 `=1` 回到旧行为）：
+  - `GGC_RA3_ABILITY_BUSY_OLD`：从触发起计时，到期按严格的 >，到期不论 77 是谁置的都清；有 B1 时收起只按 PackTime。
+  - `GGC_RA3_ABILITY_FREEZE_OLD`：冻结时长先截整秒；截止帧覆盖，不在当前帧之后就不设；进冻结把终点认领挪到脚下；冻结期间 AI 更新返回。
+  - `GGC_RA3_ABILITY_TRIGSTATUS_OLD`：触发时置 SetObjectStatusOnTrigger；ClearObjectStatusOnExit 在技能任何一种结束时都清。
+  - `GGC_RA3_ABILITY_OPTPARSE_OLD`：选项从 AbilityOptions 读；BUSY_DURING_UNPACK / PACK 在展开 / 收起开始时开忙碌时间；有这两项时 callOff 不再拒绝。
+  - `GGC_RA3_ABILITY_STORESLOT_OLD`（新）：忙碌 / 冻结 / 出厂中，技能命令也存进同一格（后写覆盖），到期交还，交还时经技能模块重新发起。
+  - 导入：WeaponFire 的 BusyTimeR4（截断）、FreezeTime（整秒）、TriggerStatusR4 / ExitClearStatusR4，以及每个技能块的 AbilityOptions。
+  - STAND-IN（已记 DEFERRED）：触发次序没调（开火仍在置状态 / 忙碌之后，同一帧）；冻结期间物理和武器组照跑；AttributeModifierDuration 没导入；W-3a 去重记忆还没有（SM-04）。
+- **新场景 abilitybusy**（定标后写期望；场景帧 = 逻辑帧 − 2）：
+  - 狗吠 / 熊吼：冻结 13–43，期间的移动存下，43 交还。
+  - 阿库拉鱼雷：忙 13–28，29 交还。
+  - 间谍收买：忙 13–67，68 交还。
+  - 旧行为（开关 =1）下都是立即走。
+  - A1：亚利撞上纳吉纳塔后消失。
+  - A2：**t33cE 1021 的时序（忙到 72、73 交还第二次神风、5 条移动全丢）暂时不能写成期望**。原因是我们的武器干扰器挡不住神风：亚利被置 SCRAMBLED 后照样触发、自飞、撞上（已记 DEFERRED，列入第三十五轮候选）。A2 段只作定标。
+- **验证**（e6sa1 / e6sa1b，HEAD 361248c55，轻量标准）：
+  - 编译 193 个文件。将军回放 5 个对 crc_base 0 差；规则 3 的 m2n / m3n / m3b 0 差，m3f* 与 HEAD 相同。
+  - `=1`（旧行为）对 HEAD：a 28、t11 16、z 12、技能 9 个、sg 18、g3 3，CRC 和失败行全部相同。新行为下规则 2 / 3 的技能 9 个与 HEAD 相同。
+  - **新行为对旧行为：已有场景 0 差**。变化只在 abilitybusy 和电脑局（ai6v6 的 544 次神风仍是 at none，属 S-A2）。
+  - abilitybusy：新行为 11 过 0 失败，旧行为 7 过 0 失败。
+- **改动文件**：Core：Common/System/SageObjectImport.cpp；GeneralsMD：Include/GameLogic/Module/AIUpdate.h、RA3SpecialAbilityUpdate.h、RA3ToggleAbilityUpdate.h、RA3EjectPassengersUpdate.h、RA3TimeBeltUpdate.h，Object/Update/AIUpdate.cpp，Object/SpecialPower/RA3SpecialAbilityUpdate.cpp、RA3ToggleAbilityUpdate.cpp、RA3EjectPassengersUpdate.cpp、RA3TimeBeltUpdate.cpp；tools/ra3/scenarios/abilitybusy.txt（新）。
+
 ### 规则 4 · 寻路收尾 PF-15 M-21：出厂时换到移动器组 17（EXITING_PRODUCTION_STRUCTURE），出厂后换回原来的组（GGC_RA3_EXITLOCO_OLD），默认新
 - **范围**：寻路状态机收尾清单 _p2 的 PF-15（XSD 归寻路的 3 条之一）；IDA 第三十四轮 R34-19（r34_results_B.md，E1 loco34.c）。只在规则 4 的红警局里生效，开关设 1 时等于 HEAD。
 - **原版**：

@@ -1640,7 +1640,8 @@ UpdateSleepTime AIUpdateInterface::update()
 			return FALSE;
 		static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
 		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
-		if ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(me, ignoreAI)) || (leaving >= 0 && RA3WeaponStatuses::isOn(me, leaving)))
+		if ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(me, ignoreAI)) || (leaving >= 0 && RA3WeaponStatuses::isOn(me, leaving)) ||
+		    ra3FrozenNow())	// (the BUSY package, B2)
 			return TRUE;
 		if (m_ra3Mover == nullptr || m_locomotorGoalType == NONE)
 			return FALSE;
@@ -1650,6 +1651,39 @@ UpdateSleepTime AIUpdateInterface::update()
 		const Int next = p.node(p.cursor()).next;
 		return p.node(next >= 0 ? next : p.cursor()).special != RA3_NODE_NORMAL;
 	};
+	// OpenCNC (rules 4, the BUSY package B1 / B2; STAND-IN till IDA R34-01 (b): who clears status 77 at Object+0x468, 78E560?,
+	// and with ">=" or ">") the busy time's end: IGNORE_AI_COMMAND off when the busy time put it on; the frozen time's end;
+	// both over: the command kept meanwhile runs (ra3GiveKeptCommand: given back below, or later while 77 / 93 is on)
+	if (m_ra3BusyUntil != 0 || m_ra3FreezeUntil != 0)
+	{
+		const UnsignedInt ra3Now = TheGameLogic->getFrame();
+		Bool ra3Ended = FALSE;
+		// (S-A1 v3, B1; R34-01 (b), E1+E2: 78E560 at segment 1's end clears 77 once the frame is past the deadline, strictly,
+		// whoever put 77 on; t33cE (E3): the Yari 1021 told at cf2207, unpacked 7, busy 45 from the trigger, the command kept
+		// meanwhile run at 2207 + 7 + 45 + 1 = 2260)
+		if (m_ra3BusyUntil != 0 && ra3Now > m_ra3BusyUntil)
+		{
+			m_ra3BusyUntil = 0;
+			m_ra3BusyOwnsIgnore = FALSE;
+			RA3SpecialAbilityUpdate::setNamedStatus(getObject(), "IGNORE_AI_COMMAND", FALSE);
+			ra3Ended = TRUE;
+		}
+		if (m_ra3FreezeUntil != 0 && ra3Now >= m_ra3FreezeUntil)
+		{
+			m_ra3FreezeUntil = 0;
+			ra3Ended = TRUE;
+		}
+		if (ra3Ended && ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: busy / frozen time over (busy %u, frozen %u left)\n", ra3Now,
+				(unsigned)getObject()->getID(), m_ra3BusyUntil, m_ra3FreezeUntil);
+		if (ra3Ended && m_ra3BusyUntil == 0 && m_ra3FreezeUntil == 0)
+			ra3GiveKeptCommand();
+		subMachineSleep = UPDATE_SLEEP_NONE;
+		// (S-A1 v3, B2; R34-04, E1+E2: a TEMPORARILY_BUSY unit's AI update, moving, firing and the stored command, does not
+		// run; STAND-IN: its physics and weapon set run on, the mover not stepped, STOP_DRIFT clears its velocity)
+		if (ra3FrozenNow())
+			return UPDATE_SLEEP_NONE;
+	}
 	if (m_ra3RestorePending && m_ra3HasStored && !getObject()->isEffectivelyDead() && ra3StoredWaits())
 	{
 		subMachineSleep = UPDATE_SLEEP_NONE;
@@ -4165,6 +4199,68 @@ void AIUpdateInterface::ra3RestoreStoredCommand()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (the BUSY package, B1) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3StartBusy( UnsignedInt until )
+{
+	static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+	Object *me = getObject();
+	if (ignoreAI >= 0 && !RA3WeaponStatuses::isOn(me, ignoreAI))
+	{
+		RA3SpecialAbilityUpdate::setNamedStatus(me, "IGNORE_AI_COMMAND", TRUE);
+		m_ra3BusyOwnsIgnore = TRUE;
+	}
+	if (until > m_ra3BusyUntil)
+		m_ra3BusyUntil = until;
+	setWakeFrame(me, UPDATE_SLEEP_NONE);
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: busy till %u (IGNORE_AI_COMMAND %s)\n", TheGameLogic->getFrame(),
+			(unsigned)me->getID(), m_ra3BusyUntil, m_ra3BusyOwnsIgnore ? "put on" : "on already");
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (the BUSY package, B2) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3StartFreeze( UnsignedInt until )
+{
+	// (S-A1 v3, B2; R34-04, E1+E2: 7AE860 writes the deadline over, not the later one, and does nothing when it is not ahead;
+	// Q5: each call moves the unit's goal claim to where it stands)
+	if (until <= TheGameLogic->getFrame())
+		return;
+	m_ra3FreezeUntil = until;
+	if (TheAI != nullptr && TheAI->pathfinder() != nullptr)
+		TheAI->pathfinder()->updateGoal(getObject(), getObject()->getPosition(), getObject()->getLayer());
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: frozen till %u\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+			m_ra3FreezeUntil);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3FrozenNow() const
+{
+	return m_ra3FreezeUntil != 0 && TheGameLogic->getFrame() < m_ra3FreezeUntil;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (the BUSY package, B3) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3GiveKeptCommand()
+{
+	if (!m_ra3KeptWhileIgnoring)
+		return;
+	m_ra3KeptWhileIgnoring = FALSE;
+	if (!m_ra3HasCurrent || m_ra3Current.getCommandType() == AICMD_NO_COMMAND)
+		return;
+	m_ra3Stored = m_ra3Current;
+	m_ra3HasStored = TRUE;
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: the command kept while ignoring given\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID());
+	ra3RestoreStoredCommand();
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
 	if (parms->m_cmdSource == CMD_FROM_AI)
@@ -4179,14 +4275,24 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// with RECONSTITUTE_STORED_COMMAND (RA3ToggleAbilityUpdate: out of the hole). Not here: the original's exception
 	// (its command 45 with +68 above 0: which of ours is not known; our abilities' buttons are let through), nor its
 	// disabled bits (ours refuse a command, isAllowedToRespondToAiCommands). GGC_RA3_DIG_KEEP_ORDER_OLD=1: run, as before
-	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && parms->m_cmd != AICMD_COMMANDBUTTON &&
-	    parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
+	// OpenCNC (rules 4, the BUSY package B1 / B2; the coordinator 11-18; I34's capstone reading, E2: STAND-IN till IDA R34-01
+	// (c) / R34-03 / R34-04) the same for an ability's busy time (its IGNORE_AI_COMMAND: ra3StartBusy) and frozen time (the
+	// original's DISABLED TEMPORARILY_BUSY, a disabled unit's command kept too: ra3StartFreeze, ra3FrozenNow); the kept one
+	// runs at the end (update: ra3GiveKeptCommand). GGC_RA3_ABILITY_BUSY_OLD=1 / GGC_RA3_ABILITY_FREEZE_OLD=1: neither starts
+	// (S-A1 v3, the store slot; R34-01 (c), E1+E2: 787500 keeps every command, any source, in one slot (AI+784, the last one
+	// wins), but command 45 with frames; t33cE (E3): the Yari's second kamikaze kept over five moves, the ability started
+	// again at the end) an ability's command too, given back at the end (ra3GiveKeptCommand: through the ability's module).
+	// Rules 4; GGC_RA3_ABILITY_STORESLOT_OLD=1: an ability's command passes, as before
+	const Bool ra3StoreSlotOn = Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_ABILITY_STORESLOT_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_STORESLOT_OLD")[0] == '1');
+	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && (ra3StoreSlotOn || (parms->m_cmd != AICMD_COMMANDBUTTON &&
+	    parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)))
 	{
 		const Bool keepOld = GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
 		static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
 		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
 		if (!keepOld && ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(getObject(), ignoreAI)) ||
-		                 (leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving))))
+		                 (leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving)) || ra3FrozenNow()))
 		{
 			if (!RA3Orders::givingModuleOrder())
 			{
@@ -4195,6 +4301,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 					m_ra3Current.store(*parms);
 				m_ra3HasStored = FALSE;
 				m_ra3RestorePending = FALSE;
+				m_ra3KeptWhileIgnoring = TRUE;	// (the BUSY package, B3: ra3GiveKeptCommand)
 			}
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d kept, not run (IGNORE_AI_COMMAND / IS_LEAVING_FACTORY)\n",
@@ -4235,6 +4342,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			m_ra3Current.store(*parms);
 		m_ra3HasStored = FALSE;
 		m_ra3RestorePending = FALSE;
+		m_ra3KeptWhileIgnoring = FALSE;	// (the BUSY package, B3: it runs)
 	}
 	// (S3-3, IDA round 11 11.6) a command of the player's or a script's (not its own modules', not an ability's button) while
 	// an ability goes on: the original's main machine leaves state 96 and calls the ability off when it may be, without

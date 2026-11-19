@@ -29,6 +29,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3TimeBeltUpdate.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
@@ -45,6 +46,7 @@ void RA3TimeBeltUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "LeaveFX", INI::parseFXList, nullptr, offsetof(RA3TimeBeltUpdateModuleData, m_leaveFX) },
 		{ "ReturnFX", INI::parseFXList, nullptr, offsetof(RA3TimeBeltUpdateModuleData, m_returnFX) },
 		{ "Modifier", INI::parseAsciiString, nullptr, offsetof(RA3TimeBeltUpdateModuleData, m_modifier) },
+		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3TimeBeltUpdateModuleData, m_abilityOptions) },	// (the BUSY package, B4)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);

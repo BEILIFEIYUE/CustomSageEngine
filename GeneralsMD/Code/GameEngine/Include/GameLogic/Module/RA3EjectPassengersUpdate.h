@@ -55,6 +55,7 @@ public:
 	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
 	const FXList *m_ejectionFX = nullptr;
 
+	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (the BUSY package, B4) Options' bits (AbilityOptions; for M-13)
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 

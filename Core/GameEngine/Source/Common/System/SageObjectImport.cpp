@@ -2423,6 +2423,29 @@ static std::string ra3TruncatedMs(float seconds, int minFrames = 0)
 	// (R11.5 (6)) as many engine frames (Red Alert 3's 15 a second: the same; 30: twice as many) in milliseconds
 	return std::to_string((frames * (LOGICFRAMES_PER_SECOND / 15) * 1000) / LOGICFRAMES_PER_SECOND);
 }
+/// (the BUSY package, B4; the coordinator 11-18: one parse of an ability's Options for every ability block) Red Alert 3's
+/// and Uprising's Options bits as they are, by number ("AbilityOptions = 12 26 28": MUST_FINISH_ABILITY 12,
+/// RECONSTITUTE_STORED_COMMAND 26, BUSY_DURING_UNPACK 28, BUSY_DURING_PACK 29 ...): RA3SpecialAbilityUpdate,
+/// RA3ToggleAbilityUpdate, RA3EjectPassengersUpdate, RA3TimeBeltUpdate keep them; rules 4 reads them unless
+/// GGC_RA3_ABILITY_OPTPARSE_OLD=1. The old keys of each option stay as they were (where they were)
+static std::string abilityOptionsLine(const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return std::string();
+	const std::vector<uint32_t> words = m.getFlags("Options", 2);
+	std::string bits;
+	for (int b = 0; b < 64; ++b)
+		if (flagSet(words, b))
+			bits += " " + std::to_string(b);
+	return bits.empty() ? std::string() : "    AbilityOptions =" + bits + "\n";
+}
+/// (the BUSY package, B2 / B5; I34's capstone reading of 7BBFD0, E2, STAND-IN till IDA R34-04) FreezeAfterTriggerDuration
+/// as the original takes it: its seconds truncated to whole ones first (7BC126-7BC155), then x 15
+/// (ra3TruncatedMs' way: 0.5 s -> 0; the data's 1 s / 2 s as they are)
+static std::string ra3WholeSecondsMs(float seconds)
+{
+	return ra3TruncatedMs((float)(int)seconds);
+}
 // values of the type Velocity are stored per 1/5 s (tools/sage/decode.py, checked against source XML)
 const float RA3_VELOCITY_SCALE = 5.0f;
 
@@ -6285,6 +6308,7 @@ std::string Importer::object(const Asset &go)
 			{
 				behaviors += "  Behavior = RA3EjectPassengersUpdate ModuleTag_RA3Eject\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				const float range = m.getFloat("StartAbilityRange", 10000000.0f);
 				behaviors += "    StartAbilityRange = " + num(range >= 1000000.0f ? 0.0f : range) + "\n";
 				behaviors += "    TimePerPassenger = " + ra3TruncatedMs(m.getFloat("TimePerPassenger", 1)) + "\n";
@@ -6313,6 +6337,7 @@ std::string Importer::object(const Asset &go)
 			{
 				behaviors += "  Behavior = RA3TimeBeltUpdate ModuleTag_RA3TimeBelt\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    SnapshotInterval = " + num(roundf(std::max(interval, 0.034f) * 1000)) + "\n";
 				behaviors += "    MaxTime = " + num(roundf(maxTime * 1000)) + "\n";
 				behaviors += "    TimeStepsBack = " + num(roundf(m.getFloat("TimeStepsBack") * 1000)) + "\n";
@@ -6341,6 +6366,7 @@ std::string Importer::object(const Asset &go)
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				const float range = m.getFloat("StartAbilityRange", 10000000.0f);
 				behaviors += "    StartAbilityRange = " + num(range > 0.0f ? range : 10000000.0f) + "\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
@@ -6373,6 +6399,7 @@ std::string Importer::object(const Asset &go)
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
 				behaviors += "    FaceTarget = No\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
@@ -6445,6 +6472,11 @@ std::string Importer::object(const Asset &go)
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
+				// (the BUSY package, B2 / B5) FreezeAfterTriggerDuration: its whole seconds x 15 (7BBFD0; rules 4 unless
+				// GGC_RA3_ABILITY_FREEZE_OLD=1)
+				if (m.getFloat("FreezeAfterTriggerDuration") > 0.0f)
+					behaviors += "    FreezeTime = " + ra3WholeSecondsMs(m.getFloat("FreezeAfterTriggerDuration")) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
 				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile); (R6.7) a
 				// spell book cannot turn
@@ -6502,6 +6534,7 @@ std::string Importer::object(const Asset &go)
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
 				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
 					behaviors += "    FaceTarget = No\n";
@@ -6533,6 +6566,7 @@ std::string Importer::object(const Asset &go)
 			{
 				behaviors += "  Behavior = RA3ToggleAbilityUpdate ModuleTag_RA3Toggle" + std::to_string(++toggles) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				for (const TokenObject &ts : states)
 				{
 					std::string state;
@@ -6621,6 +6655,7 @@ std::string Importer::object(const Asset &go)
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    Weapon = " + weapon(*wt) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
 				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile); (R6.7) a
@@ -6639,6 +6674,22 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";
+				// (the BUSY package, B1 / B2 / B3 / B5; the coordinator 11-18) BusyForDuration as trunc(Busy x 15) (7CBA60) and
+				// FreezeAfterTriggerDuration as its whole seconds x 15 (7BBFD0) (rules 4 unless GGC_RA3_ABILITY_BUSY_OLD=1 /
+				// _FREEZE_OLD=1: BusyTime above is the old way's, rounded up); SetObjectStatusOnTrigger / ClearObjectStatusOnExit (the Sickle's leap:
+				// IGNORE_AI_COMMAND; rules 4 unless GGC_RA3_ABILITY_TRIGSTATUS_OLD=1)
+				if (m.getFloat("BusyForDuration") > 0.0f)
+					behaviors += "    BusyTimeR4 = " + ra3TruncatedMs(m.getFloat("BusyForDuration")) + "\n";
+				if (m.getFloat("FreezeAfterTriggerDuration") > 0.0f)
+					behaviors += "    FreezeTime = " + ra3WholeSecondsMs(m.getFloat("FreezeAfterTriggerDuration")) + "\n";
+				{
+					const std::string on = flagNames(m.getFlags("SetObjectStatusOnTrigger", ObjectStatusWords), ObjectStatusNames);
+					const std::string off = flagNames(m.getFlags("ClearObjectStatusOnExit", ObjectStatusWords), ObjectStatusNames);
+					if (!on.empty())
+						behaviors += "    TriggerStatusR4 = " + on + "\n";
+					if (!off.empty())
+						behaviors += "    ExitClearStatusR4 = " + off + "\n";
+				}
 				// (IDA round 13, 13.5) Options RECONSTITUTE_STORED_COMMAND (bit 26, 0x04000000): done normally, it gives the
 				// unit's command from before it back (Red Alert 3, Uprising; the other games' option lists not checked)
 				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))

@@ -54,6 +54,7 @@ public:
 	const FXList *m_returnFX = nullptr;
 	AsciiString m_modifier;
 
+	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (the BUSY package, B4) Options' bits (AbilityOptions; for M-13)
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 

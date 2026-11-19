@@ -127,6 +127,11 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MustFinish", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_mustFinish) },
 		{ "BusyDuringUnpack", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringUnpack) },
 		{ "BusyDuringPack", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringPack) },
+		{ "BusyTimeR4", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyTimeR4) },	// (the BUSY package)
+		{ "FreezeTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_freezeTime) },
+		{ "TriggerStatusR4", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerStatusR4) },
+		{ "ExitClearStatusR4", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatusR4) },
+		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_abilityOptions) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -147,6 +152,34 @@ void RA3SpecialAbilityUpdateModuleData::parseReplaceOptions(INI *ini, void *, vo
 			if (stricmp(token, o.name) == 0)
 				*bits |= o.bit;
 }
+
+//-------------------------------------------------------------------------------------------------
+/** (the BUSY package, B4; the coordinator 11-18) "AbilityOptions = 12 26 28" (SageObjectImport's abilityOptionsLine) */
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdateModuleData::parseAbilityOptions(INI *ini, void *, void *store, const void *)
+{
+	UnsignedInt *words = static_cast<UnsignedInt *>(store);
+	words[0] = words[1] = 0;
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		const UnsignedInt bit = INI::scanUnsignedInt(token);
+		if (bit < 64)
+			words[bit / 32] |= 1u << (bit % 32);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (the BUSY package; the coordinator 11-18) its four switches, each rules 4 unless its _OLD=1: B1 GGC_RA3_ABILITY_BUSY_OLD,
+	B2 GGC_RA3_ABILITY_FREEZE_OLD, B3 GGC_RA3_ABILITY_TRIGSTATUS_OLD, B4 GGC_RA3_ABILITY_OPTPARSE_OLD */
+//-------------------------------------------------------------------------------------------------
+static Bool abilitySwitchOn(const char *value)	// (GGC_LOGIC_ENV reads a literal name at each site)
+{
+	return Pathfinder::ra3Rules4Game() && !(value != nullptr && value[0] == '1');
+}
+static Bool busyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_BUSY_OLD")); }
+static Bool freezeOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_FREEZE_OLD")); }
+static Bool trigStatusOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_TRIGSTATUS_OLD")); }
+Bool RA3SpecialAbilityUpdate::optParseOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_OPTPARSE_OLD")); }
 
 //-------------------------------------------------------------------------------------------------
 /** GGC_RA3_ABILITY=1: the abilities' steps in the log */
@@ -239,7 +272,7 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	m_state = STATE_APPROACH;
 	m_bestDistance = 1.0e9f;
 	// (IDA round 13, 13.5: 0x55) the unit's command is kept, to be given back when this is done
-	if (d->m_reconstitute)
+	if (reconstitute())
 		if (AIUpdateInterface *ai = getObject()->getAI())
 			ai->ra3StoreCommand();
 	m_bestFrame = TheGameLogic->getFrame();
@@ -310,6 +343,16 @@ void RA3SpecialAbilityUpdate::finish()
 	if (m_state == STATE_PACK)
 		for (const AsciiString &st : d->m_exitClearStatus)
 			setStatus(getObject(), st, FALSE);
+	// (the BUSY package, B3) WeaponFire's ClearObjectStatusOnExit; then a command kept meanwhile (IGNORE_AI_COMMAND,
+	// AIUpdateInterface::aiDoCommand) runs (the original's pending command, AI+784: STAND-IN)
+	// (S-A1 v3, B3; r34_results_A_p3: ClearObjectStatusOnExit at any end of the ability, not only out of its pack)
+	if (!d->m_exitClearStatusR4.empty() && trigStatusOn())
+	{
+		for (const AsciiString &st : d->m_exitClearStatusR4)
+			setStatus(getObject(), st, FALSE);
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			ai->ra3GiveKeptCommand();
+	}
 	// (S3-3) the unit it made wait: idle again (unless something else has it now; (F7) in 96 its update ends it, 7EEA00:
 	// -2 -> 0)
 	if (m_madeBusy)
@@ -463,6 +506,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			obj->setModelConditionFlags(d->m_unpackingConditions);
 			m_state = STATE_UNPACK;
 			m_stateEnd = now + d->m_unpackTime;
+			startUnpackBusy(now);	// (S-A1 v3, B4)
 		}
 	}
 	if (m_state == STATE_FACE)
@@ -500,6 +544,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		obj->setModelConditionFlags(d->m_unpackingConditions);
 		m_state = STATE_UNPACK;
 		m_stateEnd = now + d->m_unpackTime;
+		startUnpackBusy(now);	// (S-A1 v3, B4)
 	}
 	if (m_state == STATE_UNPACK)
 	{
@@ -547,6 +592,20 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		for (const AsciiString &st : d->m_triggerStatus)
 			setStatus(obj, st, TRUE);
+		if (!d->m_triggerStatusR4.empty() && trigStatusOn())	// (the BUSY package, B3)
+			for (const AsciiString &st : d->m_triggerStatusR4)
+				setStatus(obj, st, TRUE);
+		// (the BUSY package, B1 / B2; the coordinator 11-18; I34's capstone reading, E2, STAND-IN till IDA R34-01 / R34-04)
+		// from the trigger: BusyForDuration (WeaponFire's 7CBA60 -> 727930(obj, now + trunc(Busy x 15))): IGNORE_AI_COMMAND
+		// on and the deadline on its AI (+0x468 kept the later); FreezeAfterTriggerDuration (7BBFD0 -> 7AE860(obj, 8,
+		// now + whole seconds x 15): TEMPORARILY_BUSY, ours a deadline on its AI that keeps commands the same way)
+		if (AIUpdateInterface *ai = obj->getAI())
+		{
+			if (busyOn() && d->m_busyTimeR4 > 0)
+				ai->ra3StartBusy(now + d->m_busyTimeR4);
+			if (freezeOn() && d->m_freezeTime > 0)
+				ai->ra3StartFreeze(now + d->m_freezeTime);
+		}
 		// (the spy's bribe: those around it become its owner's)
 		if (d->m_dominateRadius > 0.0f && obj->getControllingPlayer())
 		{
@@ -673,7 +732,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_FOREVER;
 		}
 		m_state = STATE_PACK;
-		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
+		startPack(now);	// (the BUSY package: its length)
 		obj->setModelConditionFlags(d->m_packingConditions);
 		// (IDA round 9, 9.3.5: 0x785840) ModelConditionsOnUnpack off as it starts packing up (the Proton Collider's USER_6)
 		if (!abilityTimingOld())
@@ -699,7 +758,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			fprintf(stderr, "[ra3ability] frame %u %s: landed at %.1f %.1f (%.1f above the ground)\n", now, obj->getTemplate()->getName().str(),
 				obj->getPosition()->x, obj->getPosition()->y, obj->getHeightAboveTerrain());
 		m_state = STATE_PACK;
-		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
+		startPack(now);	// (the BUSY package: its length)
 		obj->setModelConditionFlags(d->m_packingConditions);
 	}
 	if (m_state == STATE_ASSEMBLE)
@@ -747,9 +806,10 @@ void RA3SpecialAbilityUpdate::waitForIt()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::callOff()
 {
-	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
-	if (m_state == STATE_IDLE || d->m_mustFinish || (m_state == STATE_UNPACK && d->m_busyDuringUnpack) ||
-	    (m_state == STATE_PACK && d->m_busyDuringPack))
+	// (S-A1 v3, B4; R34-03, E1+E2: BUSY_DURING_UNPACK / PACK are the busy time (727930) as the unpack / pack starts, its
+	// commands kept, not a refusal here) with OPTPARSE the two no longer refuse
+	if (m_state == STATE_IDLE || mustFinish() || (!optParseOn() && ((m_state == STATE_UNPACK && busyDuringUnpack()) ||
+	    (m_state == STATE_PACK && busyDuringPack()))))
 		return FALSE;
 	// (it would become something, or puts something up, or is coming down: those go on)
 	if (m_heldForReplace || m_state == STATE_ASSEMBLE || m_state == STATE_LAND)
@@ -807,7 +867,7 @@ void RA3SpecialAbilityUpdate::onCommand(Object *obj)
 	given up, a new command) it is not */
 void RA3SpecialAbilityUpdate::giveCommandBack()
 {
-	if (getRA3SpecialAbilityUpdateModuleData()->m_reconstitute)
+	if (reconstitute())
 		if (AIUpdateInterface *ai = getObject()->getAI())
 			ai->ra3RestoreStoredCommand();
 }
@@ -1083,6 +1143,71 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && d->m_replaceUnpackTime > 0)
 			n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (the BUSY package) into STATE_PACK: as long as PackTime and the busy time, as before (BusyForDuration: truncated with B1,
+	rounded up without; STAND-IN till IDA R34-02: whether the busy time keeps the ability on); the busy and frozen times
+	themselves are its AI's (AIUpdateInterface::ra3StartBusy / ra3StartFreeze, from the trigger) */
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::startPack( UnsignedInt now )
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	// (S-A1 v3, B1; R34-02, E1+E2: 773E10 clears +0x94 at the end of PackTime alone, the busy time does not keep the ability
+	// on) with B1 PackTime only; (B4) BUSY_DURING_PACK: the busy time for it as the pack starts
+	if (busyOn())
+	{
+		m_stateEnd = now + d->m_packTime;
+		if (optParseOn() && busyDuringPack() && d->m_packTime > 0)
+			if (AIUpdateInterface *ai = getObject()->getAI())
+				ai->ra3StartBusy(now + d->m_packTime);
+		return;
+	}
+	const UnsignedInt busyTime = d->m_busyTime;
+	m_stateEnd = now + (d->m_packTime > busyTime ? d->m_packTime : busyTime);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S-A1 v3, B4; R34-03, E1+E2) BUSY_DURING_UNPACK: the busy time (727930: IGNORE_AI_COMMAND, its commands kept) for the
+	unpack as it starts; with B1 on (the busy time's machinery) and OPTPARSE */
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::startUnpackBusy( UnsignedInt now )
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (busyOn() && optParseOn() && busyDuringUnpack() && d->m_unpackTime > 0)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			ai->ra3StartBusy(now + d->m_unpackTime);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::setNamedStatus( Object *obj, const char *status, Bool on )
+{
+	setStatus(obj, AsciiString(status), on);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (the BUSY package, B4) MUST_FINISH_ABILITY 12, RECONSTITUTE_STORED_COMMAND 26, BUSY_DURING_UNPACK 28, BUSY_DURING_PACK 29 */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::optBit( Int bit ) const
+{
+	const UnsignedInt *w = getRA3SpecialAbilityUpdateModuleData()->m_abilityOptions;
+	return bit >= 0 && bit < 64 && ((w[bit / 32] >> (bit % 32)) & 1) != 0;
+}
+Bool RA3SpecialAbilityUpdate::mustFinish() const
+{
+	return optParseOn() ? optBit(12) : getRA3SpecialAbilityUpdateModuleData()->m_mustFinish;
+}
+Bool RA3SpecialAbilityUpdate::busyDuringUnpack() const
+{
+	return optParseOn() ? optBit(28) : getRA3SpecialAbilityUpdateModuleData()->m_busyDuringUnpack;
+}
+Bool RA3SpecialAbilityUpdate::busyDuringPack() const
+{
+	return optParseOn() ? optBit(29) : getRA3SpecialAbilityUpdateModuleData()->m_busyDuringPack;
+}
+Bool RA3SpecialAbilityUpdate::reconstitute() const
+{
+	return optParseOn() ? optBit(26) : getRA3SpecialAbilityUpdateModuleData()->m_reconstitute;
 }
 
 //-------------------------------------------------------------------------------------------------

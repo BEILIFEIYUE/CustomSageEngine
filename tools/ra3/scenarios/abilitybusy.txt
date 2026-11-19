@@ -1,0 +1,114 @@
+# The BUSY package S-A1 (v3; the coordinator 11-19; rules 4: GGC_RA3_ABILITY_BUSY_OLD, _FREEZE_OLD, _TRIGSTATUS_OLD,
+# _OPTPARSE_OLD, _STORESLOT_OLD). Logic frames (timebase 15). (CALIBRATION: reports only; the expectations come from the
+# first runs and the [ra3stored] log, GGC_RA3_STORED_LOG=1.)
+# A. The Yari 1021 of t33cE (the original, E3; claude_docs t33cE_decode_p2 3-2): told to kamikaze at an object 180 away
+#    (within StartAbilityRange 300: no approach), UnpackTime 0.5 s -> trigger at +7, BusyForDuration 3.0 s -> busy to +52
+#    (BUSY_DURING_UNPACK before it); five moves at +35 ... +47 (every 3 frames) and the kamikaze again at +48: the original
+#    runs none of the moves and starts the kamikaze again at +53 (the one slot, the last one wins; 78E560: now > until).
+#    Here: told at 20 -> trigger 27, busy till 72, the kept kamikaze given at 73 (the [ra3stored] lines).
+# B. busy_off v2's other abilities (busy, frozen, trigger statuses, BUSY_DURING_PACK), each told to move right after it fired.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn dg me AlliedScoutInfantry near start -500 -100 facing 0
+0: spawn p1 enemy AlliedAntiInfantryInfantry near dg 60 0 facing 180
+0: spawn wb me SovietScoutInfantry near start -500 -500 facing 0
+0: spawn q1 enemy AlliedAntiInfantryInfantry near wb 60 0 facing 180
+0: spawn na me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near na 400 0 facing 180
+0: spawn bd me JapanScoutInfantry near start -900 -300 facing 0
+0: spawn g3 enemy AlliedAntiVehicleVehicleTech1 near bd 60 0 facing 180
+0: spawn sk me SovietAntiInfantryVehicle near start -1100 -600 facing 0
+0: spawn sp me AlliedInfiltrationInfantry near start -300 -900 facing 0
+0: spawn q2 enemy SovietAntiInfantryInfantry near sp 50 0 facing 180
+0: spawn yr me JapanNavyScoutShip at 330 2150 facing 90
+0: spawn et enemy JapanAntiVehicleShip at 330 2330 facing 270
+0: spawn ac me SovietAntiNavyShipTech2 at 294 2545 facing 270
+0: spawn e2 enemy JapanAntiVehicleShip at 294 2380 facing 90
+0: spawn dp me AlliedAntiNavalScout at 390 2010 facing 90
+0: spawn cv me AlliedAntiStructureShip at 380 1880 facing 90
+0: spawn e3 enemy JapanAntiVehicleShip at 380 2100 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+6: p1 stop
+6: q1 stop
+6: q2 stop
+6: gt stop
+6: g3 stop
+6: et stop
+6: e2 stop
+6: e3 stop
+10: measure dg
+10: measure wb
+10: measure na
+10: measure bd
+10: measure sk
+10: measure sp
+10: measure yr
+10: measure ac
+10: measure dp
+10: measure cv
+10: dg ability RA3_SpecialPower_Bark
+10: wb ability RA3_SpecialPower_Roar
+10: na ability RA3_SpecialPower_PilotSnipe gt
+10: bd ability RA3_SpecialPower_JapanScoutInfantryAttachWeapon g3
+10: sk ability RA3_SpecialPower_TriggerLeap near sk 0 250
+10: sp ability RA3_SpecialPower_Bribe
+10: ac ability RA3_SpecialPower_SuperTorpedos e2
+10: dp ability RA3_SpecialPower_TriggerJump near dp 0 150
+10: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle e3
+14: dg move near dg 300 0
+14: wb move near wb 300 0
+14: ac move near ac 0 -300
+20: sp move near sp 300 0
+every 2: report dg wb na bd sk sp yr ac dp cv
+# B, expectations from e6sa1's calibration (11-19, HEAD 361248c55; the scenario's t = the logic frame - 2; [ra3stored]):
+# the dog's bark and the bear's roar frozen at logic 13 till 43 (2 s whole), their moves (t=14) kept, given back at 43
+# (now >= until); the Akula's torpedoes busy 13 till 28 (1.0 s), its move kept, given back at 29 (now > until, R34-01);
+# the spy's bribe busy 13 till 67, its move (t=20) kept, given back at 68. With the switches =1: they move at once
+38: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect dg distance at 1020 1880 < 1
+38: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect wb distance at 1020 1480 < 1
+50: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect dg moving
+50: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect wb moving
+20: ifr4old GGC_RA3_ABILITY_FREEZE_OLD expect dg moving
+20: ifr4old GGC_RA3_ABILITY_FREEZE_OLD expect wb moving
+25: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect ac distance at 294 2545 < 1
+34: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect ac moving
+20: ifr4old GGC_RA3_ABILITY_BUSY_OLD expect ac moving
+62: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect sp distance at 1220 1080 < 1
+74: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect sp moving
+28: ifr4old GGC_RA3_ABILITY_BUSY_OLD expect sp moving
+# A1: the Yari 990 rams the Naginata 180 away: told at logic 22, faces it at 23 (ours: a face step even 0 degrees off; the
+# original's trigger is +7 from the order: ours +8), unpack busy (BUSY_DURING_UNPACK) 23 till 30, trigger at 30 -> busy till
+# 75, flies itself 30-39 and is gone by t=39 (the Naginata 1200 -> 700): its later orders find nothing, as in both ways
+45: expect yr gone
+45: expect et health < 1200
+# A1's orders (kept from the calibration run; they reach no one)
+20: measure yr
+20: yr ability RA3_SpecialPower_KamikazeAttack et
+55: yr move near yr 0 -200
+58: yr move near yr 0 -210
+61: yr move near yr 0 -220
+64: yr move near yr 0 -230
+67: yr move near yr 0 -240
+68: yr ability RA3_SpecialPower_KamikazeAttack et
+every 1: report yr et
+# A2 (CALIBRATION): t33cE 1021 itself: the original's Yari was scrambled (the user's hydrofoil, ToggleWeaponScrambler) and
+# its kamikaze did not hit; busy from the trigger all the same, five moves at +35 ... +47 and the kamikaze again at +48 kept,
+# the last one (the kamikaze) started again at +53, the moves dropped. Here an enemy hydrofoil scrambles yr2 first
+0: spawn yr2 me JapanNavyScoutShip at 600 2150 facing 90
+0: spawn et2 enemy JapanAntiVehicleShip at 600 2330 facing 270
+0: spawn hf2 enemy AlliedAntiAirShip at 720 2150 facing 180
+6: hf2 stop
+6: et2 stop
+8: hf2 ability RA3_SpecialPower_ToggleWeaponScrambler
+12: hf2 attack yr2
+20: expect yr2 status SCRAMBLED
+20: yr2 ability RA3_SpecialPower_KamikazeAttack et2
+55: yr2 move near yr2 0 -200
+58: yr2 move near yr2 0 -210
+61: yr2 move near yr2 0 -220
+64: yr2 move near yr2 0 -230
+67: yr2 move near yr2 0 -240
+68: yr2 ability RA3_SpecialPower_KamikazeAttack et2
+every 1: report yr2 et2
+300: quit

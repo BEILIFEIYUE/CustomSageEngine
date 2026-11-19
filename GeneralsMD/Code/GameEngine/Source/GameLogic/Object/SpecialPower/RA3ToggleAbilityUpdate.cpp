@@ -32,6 +32,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
@@ -103,6 +104,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_unpackFrames) },
 		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_packFrames) },
 		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_reconstitute) },
+		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_abilityOptions) },	// (the BUSY package, B4)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -243,7 +245,9 @@ void RA3ToggleAbilityUpdate::switchTo( Int next )
 static Bool ra3KeepsOrder( const RA3ToggleAbilityUpdateModuleData *d )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1';
-	return d->m_reconstitute && !old;
+	// (the BUSY package, B4) RECONSTITUTE_STORED_COMMAND from AbilityOptions (bit 26) unless GGC_RA3_ABILITY_OPTPARSE_OLD=1
+	const Bool reconstitute = RA3SpecialAbilityUpdate::optParseOn() ? ((d->m_abilityOptions[0] >> 26) & 1) != 0 : d->m_reconstitute;
+	return reconstitute && !old;
 }
 
 //-------------------------------------------------------------------------------------------------
