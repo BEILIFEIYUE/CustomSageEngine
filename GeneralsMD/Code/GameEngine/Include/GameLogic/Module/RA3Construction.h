@@ -287,6 +287,7 @@ private:
 	Bool m_active;
 	ObjectID m_builder;
 	UnsignedInt m_frames;	///< how long it unpacks this time (0: its UnpackTime)
+	UnsignedInt m_startFrame;	///< (S-A3b) the frame begin() ran (rules 4: finished at it + the time; ~0u: not known, a version 1 save)
 };
 
 //-------------------------------------------------------------------------------------------------

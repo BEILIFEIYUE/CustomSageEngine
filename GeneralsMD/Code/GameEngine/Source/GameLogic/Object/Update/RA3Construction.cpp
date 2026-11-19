@@ -1253,6 +1253,17 @@ void RA3ConstructionQueue::loadPostProcess()
 
 // --- RA3StructureUnpackUpdate --------------------------------------------------------------------
 
+/// (S-A3b; Red Alert 3, rules 4; DEFERRED 238) the unpack counts frames from its begin, as the original's 758F70 (E2: N
+/// truncated at +0x38, the begin's frame at +0x3C, woken at the begin + N), unless GGC_RA3_UNPACK_FRAMES_OLD=1: the float
+/// sum of 100 / N a frame, as before (a frame more where it falls short of 100: 23, 38, 45, 60, 150, 450)
+static Bool ra3UnpackFramesOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FRAMES_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// (S-A3; Red Alert 3, rules 4) a building's unpack and sale times as the original's frames, truncated (UnpackTimeR4 /
 /// SellTimeR4, the import's; IDA R34-06, E2: 1.5 s 22 frames, before 23; G, the game speed factor, STAND-IN 1), unless
 /// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): as before
@@ -1281,6 +1292,7 @@ RA3StructureUnpackUpdate::RA3StructureUnpackUpdate( Thing *thing, const ModuleDa
 	m_active = FALSE;
 	m_builder = INVALID_ID;
 	m_frames = 0;
+	m_startFrame = ~0u;	// (S-A3b)
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -1297,6 +1309,7 @@ RA3StructureUnpackUpdate *RA3StructureUnpackUpdate::of(const Object *obj)
 void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames)
 {
 	m_frames = frames;
+	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
 	if (BodyModuleInterface *body = obj->getBodyModule())
@@ -1327,10 +1340,18 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
 	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);	// (S-A3)
 	const Int frames = time > 0 ? (Int)time : 1;
-	obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
+	// (S-A3b; 758F70, E2) rules 4: the frames since begin() against the time, the percentage from them; finished in
+	// the update at the begin + the time (STAND-IN: that the original finishes in the frame it wakes, r35 candidate 24)
+	const Bool byFrames = m_startFrame != ~0u && ra3UnpackFramesOn();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt elapsed = now > m_startFrame ? now - m_startFrame : 0;
+	if (byFrames)
+		obj->setConstructionPercent(elapsed >= (UnsignedInt)frames ? 100.0f : (Real)elapsed * 100.0f / frames);
+	else
+		obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->internalChangeHealth(body->getMaxHealth() / frames);
-	if (obj->getConstructionPercent() < 100.0f)
+	if (byFrames ? elapsed < (UnsignedInt)frames : obj->getConstructionPercent() < 100.0f)
 		return UPDATE_SLEEP_NONE;
 	m_active = FALSE;
 	complete(obj, TheGameLogic->findObjectByID(m_builder));
@@ -1364,16 +1385,21 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: unpacking, who put it down, how long this time */
+	* 1: Initial version: unpacking, who put it down, how long this time
+	* 2: (S-A3b) the frame it began */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferBool( &m_active );
 	xfer->xferObjectID( &m_builder );
 	xfer->xferUnsignedInt( &m_frames );
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_startFrame );	// (S-A3b)
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_startFrame = ~0u;	// (S-A3b) not known: this unpack the old way
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()

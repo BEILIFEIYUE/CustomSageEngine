@@ -129,6 +129,32 @@
 
 ## 2026-11-06
 
+### 规则 4 · 时间截断 S-A3b：建筑展开按帧计数（GGC_RA3_UNPACK_FRAMES_OLD），默认新
+- **范围**：DEFERRED 238；协调 11-19 批准的 S-A3b。只在规则 4 的红警局生效，只改 RA3Construction.h / .cpp。
+- **原版**（round 34 time34 的 758F70；按 xfer 6F7370 的字段布局认定是 StructureUnpackUpdate 的开始；E2）：
+  - N = (int)(G × 15 × UnpackTime)，截断，存在 +0x38；开始帧存在 +0x3C。
+  - 模块唤醒设在开始帧 + N，不做 float 累加。
+- **我们原来**：每帧往建造百分比（float）上加 100 / N，加到 100 才完成。float 凑不满 100 时会多 1 帧：23→24、38→39、45→46（3 s）、60→61（4 s）、150→151（10 s）、450→451（30 s）。
+- **改动**（规则 4；`GGC_RA3_UNPACK_FRAMES_OLD=1` 回到旧行为）：
+  - begin() 记下开始帧（m_startFrame）。
+  - update() 里，已过帧数 ≥ N 就完成；百分比 = 已过帧数 × 100 / N；血量仍然每帧加 max / N。
+  - m_frames > 0（指定帧数的展开）也按同样方式计数。
+  - xfer 升到版本 2：新存档写开始帧。读版本 1 的旧存档时开始帧记为 ~0u，这次展开仍按旧方式走完。
+- **STAND-IN**：原版在醒来那帧完成。这一点是推断：它的 update 不在导出里，现有 trace 和录像也读不出来，已列为 r35 候选 24。
+- **场景** timetrunc.txt：
+  - 新增盟军电厂 3 s（N = 45），放在防御局原来的位置：新方式 P+45 完成，旧方式 P+46。
+  - S-A3 里旧截断方式的第二个区分帧（机场 P+38、防御局 P+23）的结果取决于两个开关，拆成嵌套的 ifr4old / ifr4new 两条。
+- **验证**（e6sa3b，HEAD b5b0f63a9，轻量标准，0 bad）：
+  - 编译 16 个文件，没有 C4 警告；加载日志没有新的报错。
+  - 将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x：对 crc_base 0 差，且和 h 一样。
+  - 规则 3 回放 m2n / m3n / m3b：0 差。
+  - o（开关 =1）和 h 一样：a 28、t11 16、z 12、cg4 22、sg 18、g3 三个。
+  - d 的 cg 按规则 2 / 3 跑也和 h 一样（各 22 个）。
+  - d 对 o 的 CRC 变化只有 cg4/game_soviet 一个，从第 1400 帧起（苏联 10 s 展开 150 帧，以前要 151 帧）；失败行没有变化。
+  - timetrunc：d / o / t（只开 TIME_TRUNC_OLD=1）/ b（两个开关都 =1）各 26/26 通过；h 只在那条 ifr4new 帧计数检查上失败，属预期。
+  - 提交作业 commit_sa3b 又抽查了一遍：将军回放 test1 / 6v6 / 6v6m2、game_soviet 的 d / o、timetrunc 的 d / o，都和 e6sa3b 一样。
+- **改动文件**：RA3Construction.h（+1）、RA3Construction.cpp（+30 −4）、timetrunc.txt（+21 −4）。
+
 ### 规则 4 · 时间截断 S-A3：出厂延迟、建筑展开、出售、FireWeapon 的 FireDelay 按原版截断成帧（GGC_RA3_TIME_TRUNC_OLD），默认新
 - **范围**：IDA 第三十四轮 R34-06（claude_docs/r34_results_A_p3，E2）；协调 11-19 批准的 S-A3。只在规则 4 的红警局生效（Pathfinder::ra3Rules4Game）；规则 2 / 3 和将军不变。
 - **原版**：
