@@ -129,6 +129,31 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 PF-15 M-21：出厂时换到移动器组 17（EXITING_PRODUCTION_STRUCTURE），出厂后换回原来的组（GGC_RA3_EXITLOCO_OLD），默认新
+- **范围**：寻路状态机收尾清单 _p2 的 PF-15（XSD 归寻路的 3 条之一）；IDA 第三十四轮 R34-19（r34_results_B.md，E1 loco34.c）。只在规则 4 的红警局里生效，开关设 1 时等于 HEAD。
+- **原版**：
+  - 802610（AIFollowExitProductionPathState 进入）：置状态 93 和 AI+1084，存下当前组号（state+36 = AI+544），再调 7A9750 换到组 17。物体没有组 17 就记 −1，组不变。
+  - 802690（离开）：组号不是 −1 就换回存下的那个组——回到进入前的组，不是固定回组 0。
+  - 红警 3 有 9 艘船带组 17，例如 AlliedAntiStructureShip：平时的移动器只有 DEEP_WATER，_LeavingFactory 版本加上 WATER。
+- **我们原来**：导入时写着组 17 "not yet"；RA3UnitFollowPathState（7）不换组。
+- **改动**：
+  - AIUpdate.h：新增 LOCOMOTORSET_EXITING_PRODUCTION（排在 ATTACKING 之后），名字 SET_EXITING_PRODUCTION。各组的移动器存在 std::map 里，没有按 COUNT 定长的数组；当前组号按名字存档。
+  - SageObjectImport.cpp：导入时把条件 17 的组写成 SET_EXITING_PRODUCTION。导入不分规则，规则 3 的局里也有这个组，但只有规则 4 下的状态 7 会切过去。
+  - RA3FsmTable.cpp：状态 7 的 onEnter 存组号、换组，onExit 换回去。换组前先看 ra3LocomotorSetWorksHere(组 17)，当前位置走不了就不换（见 STAND-IN）。存下的组号进 xfer：开关为新时写版本 2；=1 或不是规则 4 时照旧只写 SageState 的内容，这样 AIUpdateInterface::crc（就是调它的 xfer）在旧行为下不变。读档按首字节区分，旧存档能读。
+  - RA3Game.cpp：场景工具的 `expect <单位> locomotorset` 认得新名字。
+- **STAND-IN（已记 DEFERRED）**：
+  - 我们的 chooseLocomotorSet 每次都新建移动器对象，原版 7A9750 看起来是换槽。
+  - AI+1096（锁住时换组失败）没有对应。
+  - PANIC 组由谁选没有读出来。
+  - 进入时加了保护：组 17 在当前位置走不了就不换（ra3LocomotorSetWorksHere，RA3ToggleAbilityUpdate 已用同一个判断）。原版 802610 没有这道判断。第一次冒烟时场景把日本船厂放在岸上（1550 1350，地面 203.8），将军号换组后没有移动器、一直不动：我们换组会新建移动器并清空当前的，陆地格找不到水上移动器，也没有旧的可沿用。原版船厂只能建在水上，原版遇到这种情况怎么处理不明。
+  - 离开时换回同理没有判断；如果船停在原来那组走不了的格子上，也会没有移动器。出厂终点都在水里，没有遇到。
+- **新场景** tools/ra3/scenarios/exitloco.txt（A1 R6）：
+  - feasel1 起始点 1 深水湾以北的浅水里放三方船厂，都在水上（原版船厂只能建在水上）：Allied、Soviet 在 y 1350（水深 10 / 11），Japan 在 1550 1300（水深 21）。三座都朝南，各造一艘深水主力舰，船出厂后开往前方 90 处的集结点，那里是深水。
+  - 期望：出厂途中组是 SET_EXITING_PRODUCTION（`ifr4new`；=1 和规则 3 是 SET_NORMAL）；出厂后三艘都回到 SET_NORMAL，停在集结点 30 以内。
+  - 按我们自己的运行定标（pf15_probe），没有原版录像。旧行为下船同样开得出来：我们出厂时沿船厂的路径走，不看组。所以这个场景验证的是换组再换回的机制，不是“原来会卡在浅水里”。
+- **验证**（pf15_smoke，HEAD eb8840b1d，轻量标准）：第一次冒烟 exitloco d 4 败（日本船厂在岸上，见 STAND-IN），加保护、把船厂挪进水里后重跑，0 bad：编译通过，加载日志无新报错；将军回放 test1/6v6/6v6m2/test1x/6v6x 对 crc_base 0 差且 = h；规则 3 回放 m2n/m3n/m3b 0 差，m3f* = h；o（=1）= h 全组（a 28、t11 16、z 12、g3 5、g4 25、sg 18，CRC 和失败行都 0 差）；d 对 h 也是全组 0 差（已有场景和 AI 局里没有出厂换组造成的变化），新红行 0；m4n（规则 4，只记录）从第 1801 帧起与 h 不同。exitloco d / o / r3 都是 21 过 0 败：d 下三艘出厂途中用 _LeavingFactory 移动器，t=550 回到 SET_NORMAL；o 和 r3 全程 SET_NORMAL，航迹与 d 相同。
+- **改动文件**：AIUpdate.h（+2）、SageObjectImport.cpp（+8 −4）、RA3FsmTable.cpp（+72 −1）、RA3Game.cpp（+2 −1）、新场景 exitloco.txt。
+
 ### 规则 4 · 寻路收尾 PF-15 M-26：新移动器不再接管会飞的移动器；aiwalls 144 / 145 在测试覆盖组合下作废（用户批 11-19）
 - **范围**：寻路状态机收尾清单 PF-15（_p2）；xsd_audit 合并修复清单_p3 M-26、A1_移动AI 第 12 条与验证 R9。不需要 IDA。
 - **问题**：RA3Mover::handles 只看外观。A1 统计 18 个 HOVER 外观的空中移动器（Apollo、MiG、Kirov、双刃、火箭天使、自爆无人机等）都被当成新移动器管。

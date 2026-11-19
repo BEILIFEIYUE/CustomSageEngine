@@ -3232,7 +3232,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const AIUpdateInterface *ai = o->getAI();
 			const Int set = ai ? (Int)ai->getCurLocomotorSetType() : -1;
 			static const char *const NAMES[] = {"SET_NORMAL", "SET_NORMAL_UPGRADED", "SET_FREEFALL", "SET_WANDER", "SET_PANIC",
-			                                    "SET_TAXIING", "SET_SUPERSONIC", "SET_SLUGGISH", "SET_ATTACKING"};
+			                                    "SET_TAXIING", "SET_SUPERSONIC", "SET_SLUGGISH", "SET_ATTACKING",
+			                                    "SET_EXITING_PRODUCTION"};	// (P-D PF-15)
 			const char *now = set >= 0 && set < (Int)(sizeof(NAMES) / sizeof(NAMES[0])) ? NAMES[set] : "none";
 			snprintf(text, sizeof(text), "%s locomotorset %s (%s)", w[1].c_str(), w[3].c_str(), now);
 			expectResult(c, w[3] == now, text);

@@ -3697,6 +3697,13 @@ void leavePath( Object *obj )
 		ai->getCurLocomotor()->setUsePreciseZPos( false );
 }
 
+/// (P-D PF-15 M-21; r34_results_B.md R34-19, E1 loco34.c) GGC_RA3_EXITLOCO_OLD=1: 7's locomotor sets as before (none taken)
+static Bool exitLocoNew()
+{
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_EXITLOCO_OLD" );
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
 /// 6 UnitAIFollowPathState (mode 7; enter 7F5BF0, fsm_child.c 1232-1245, update 7F49B0, cleanup 7F5C30, 1394-1417, E1;
 /// success and failure 0) and 7 AIFollowExitProductionPathState (enter 802610, 1454-1478, cleanup 802690, 1830-1839,
 /// E1). 6 builds 8026D0 (the factory 802800), gives it the root's path (614BA0) and starts it, its point the first;
@@ -3709,12 +3716,24 @@ class RA3UnitFollowPathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitFollowPathState, "RA3UnitFollowPathState" )
 public:
-	RA3UnitFollowPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	RA3UnitFollowPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ),
+		m_keptSet( (Int)LOCOMOTORSET_INVALID ) { }
 	virtual StateReturnType onEnter() override
 	{
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai && exitProduction() )
 			ai->setCanPathThroughUnits( TRUE );
+		// (P-D PF-15 M-21; R34-19, E1: 802610) rules 4, GGC_RA3_EXITLOCO_OLD unset: the set it has kept (state +36 = AI+544)
+		// and set 17 EXITING_PRODUCTION_STRUCTURE taken (7A9750: the same one, yes; the object has none, no and -1)
+		// STAND-IN: taken only where set 17 can move (ra3LocomotorSetWorksHere): ours makes the set's locomotors anew
+		// (7A9750 swaps slots), and with none of them fit for the cell the unit would be left with no locomotor at all
+		m_keptSet = (Int)LOCOMOTORSET_INVALID;
+		if ( ai && exitProduction() && exitLocoNew() && ai->ra3LocomotorSetWorksHere( LOCOMOTORSET_EXITING_PRODUCTION ) )
+		{
+			m_keptSet = (Int)ai->getCurLocomotorSetType();
+			if ( !ai->chooseLocomotorSet( LOCOMOTORSET_EXITING_PRODUCTION ) )
+				m_keptSet = (Int)LOCOMOTORSET_INVALID;
+		}
 		return enterChild();
 	}
 	virtual StateReturnType update() override { return updateChild(); }
@@ -3727,6 +3746,14 @@ public:
 			ai->ignoreObstacleID( INVALID_ID );
 			ai->setCanPathThroughUnits( FALSE );
 		}
+		// (P-D PF-15 M-21; R34-19, E1: 802690) the kept set back (the one it had, not set 0); -1: none
+		// STAND-IN: given back wherever the unit is; on a cell the kept set cannot move on it would get no locomotor
+		if ( ai && m_keptSet != (Int)LOCOMOTORSET_INVALID )
+		{
+			const LocomotorSetType back = (LocomotorSetType)m_keptSet;
+			ai->chooseLocomotorSet( back == LOCOMOTORSET_NORMAL_UPGRADED ? LOCOMOTORSET_NORMAL : back );
+		}
+		m_keptSet = (Int)LOCOMOTORSET_INVALID;
 		leavePath( getMachineOwner() );
 	}
 protected:
@@ -3736,8 +3763,52 @@ protected:
 		child->setCursor( 0 );
 		child->setFlags( exitProduction() ? SageChildMachine::CHILD_EXIT_PRODUCTION : 0 );
 	}
+	/** Xfer Method
+		* Version Info
+		* 1: SageState's alone (its version 1, the child), as written before P-D PF-15; still written (and so in the CRC,
+		*    AIUpdateInterface::crc being its xfer) while GGC_RA3_EXITLOCO_OLD=1 or not rules 4, as before
+		* 2: (P-D PF-15 M-21) this version, SageState's, then the locomotor set kept (802610's state +36)
+		*/
+	virtual void xfer( Xfer *xfer ) override
+	{
+		if ( xfer->getXferMode() != XFER_LOAD && !exitLocoNew() )
+		{
+			SageState::xfer( xfer );
+			return;
+		}
+		XferVersion currentVersion = 2;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		if ( version >= 2 )
+		{
+			SageState::xfer( xfer );
+			xfer->xferInt( &m_keptSet );
+			return;
+		}
+		// a version-1 save: the byte read was SageState's own version (1); the rest of its xfer (whether there is a
+		// child, then the child) as SageState::xfer reads it, and no set kept
+		Bool hasChild = m_child != nullptr;
+		xfer->xferBool( &hasChild );
+		if ( xfer->getXferMode() == XFER_LOAD )
+		{
+			if ( hasChild && childDef() == nullptr )
+				throw XFER_INVALID_PARAMETERS;	// (a child its row has not: as SageState::xfer's SC_INVALID_DATA)
+			if ( hasChild && m_child == nullptr )
+				m_child = newInstance(SageChildMachine)( getMachineOwner(), childDef() );
+			else if ( !hasChild && m_child != nullptr )
+			{
+				m_child->halt();
+				deleteInstance( m_child );
+				m_child = nullptr;
+			}
+		}
+		if ( hasChild )
+			xfer->xferSnapshot( m_child );
+		m_keptSet = (Int)LOCOMOTORSET_INVALID;
+	}
 private:
 	Bool exitProduction() const { return getDef().id == ra3Of( AI_FOLLOW_EXITPRODUCTION_PATH ); }
+	Int m_keptSet;		///< (P-D PF-15) 802610's state +36: the locomotor set it had (-1: none kept)
 };
 RA3UnitFollowPathState::~RA3UnitFollowPathState() { }
 

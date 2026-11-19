@@ -84,6 +84,7 @@ enum LocomotorSetType CPP_11(: Int)
 	LOCOMOTORSET_SUPERSONIC,	// set used for high-speed attacks
 	LOCOMOTORSET_SLUGGISH,		// set used for abnormally slow (but not damaged) speeds
 	LOCOMOTORSET_ATTACKING,		// OpenCNC (Red Alert 3): set used while attacking (the submarines come up to fire)
+	LOCOMOTORSET_EXITING_PRODUCTION,	// OpenCNC (Red Alert 3, P-D PF-15): set used while leaving its factory (17 EXITING_PRODUCTION_STRUCTURE)
 
 	LOCOMOTORSET_COUNT
 };
@@ -109,6 +110,7 @@ static const char *const TheLocomotorSetNames[] =
 	"SET_SUPERSONIC",
 	"SET_SLUGGISH",
 	"SET_ATTACKING",
+	"SET_EXITING_PRODUCTION",	// (P-D PF-15)
 
 	nullptr
 };

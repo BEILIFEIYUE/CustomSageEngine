@@ -4076,12 +4076,13 @@ std::string Importer::object(const Asset &go)
 
 	// --- locomotor: the NORMAL sets (written after the AI module, which owns the locomotor sets); more than one: an
 	// amphibious unit's, one for the water and one for the land (the engine takes the one for the surface, R5.6) ---
-	std::string locoLine, attackLocoLine, upgradedLocoLine, supersonicLocoLine, taxiLocoLine;
+	std::string locoLine, attackLocoLine, upgradedLocoLine, supersonicLocoLine, taxiLocoLine, exitLocoLine;
 	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
 	const int ATTACKING = enumValue(LocomotorSetTypeNames, "ATTACKING");
 	const int NORMAL_UPGRADED = enumValue(LocomotorSetTypeNames, "NORMAL_UPGRADED");
 	const int SUPERSONIC = enumValue(LocomotorSetTypeNames, "SUPERSONIC");
 	const int TAXIING = enumValue(LocomotorSetTypeNames, "TAXIING");
+	const int EXITING = enumValue(LocomotorSetTypeNames, "EXITING_PRODUCTION_STRUCTURE");	// (P-D PF-15; -1: the game has none)
 	// the object's gravity (Physics: the aircraft's is 30 times the world's), for its lift
 	float gravityMult = 1;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -4091,12 +4092,13 @@ std::string Importer::object(const Asset &go)
 	{
 		// (R5.6) also the ATTACKING set: what it moves with while it attacks (the submarines come up to fire). (R5.9)
 		// NORMAL_UPGRADED and SUPERSONIC: the abilities choose them (the Kirov's afterburners, the King Oni's charge,
-		// the Japanese transformations). (R6.6) TAXIING: an aircraft's on its pad (JetAIUpdate, not flying). The others
-		// (EXITING_PRODUCTION_STRUCTURE...): not yet
+		// the Japanese transformations). (R6.6) TAXIING: an aircraft's on its pad (JetAIUpdate, not flying). (P-D PF-15)
+		// EXITING_PRODUCTION_STRUCTURE (17): a ship's as it leaves its naval yard (the deep-water ships' shallow water too;
+		// SET_EXITING_PRODUCTION, taken under rules 4 by AIFollowExitProductionPathState). The others: not yet
 		const int condition = ls.getInt("Condition", NORMAL);
 		std::string *line = condition == NORMAL ? &locoLine : condition == ATTACKING ? &attackLocoLine :
 		                    condition == NORMAL_UPGRADED ? &upgradedLocoLine : condition == SUPERSONIC ? &supersonicLocoLine :
-		                    condition == TAXIING ? &taxiLocoLine : nullptr;
+		                    condition == TAXIING ? &taxiLocoLine : (EXITING >= 0 && condition == EXITING) ? &exitLocoLine : nullptr;
 		if (!line)
 			continue;
 		// (0.4) Command & Conquer 3 and Kane's Wrath have no amphibious sets: a second one of a condition is an object's
@@ -4117,6 +4119,8 @@ std::string Importer::object(const Asset &go)
 		locoLine += "  Locomotor = SET_SUPERSONIC" + supersonicLocoLine + "\n";
 	if (!locoLine.empty() && !taxiLocoLine.empty())
 		locoLine += "  Locomotor = SET_TAXIING" + taxiLocoLine + "\n";
+	if (!locoLine.empty() && !exitLocoLine.empty())
+		locoLine += "  Locomotor = SET_EXITING_PRODUCTION" + exitLocoLine + "\n";	// (P-D PF-15)
 
 	// --- weapons and turret (WeaponSetUpdate) ---
 	// Red Alert 3's weapon slots (hardpoints and turrets, by ID) each hold weapons in order (Ordering) and fire

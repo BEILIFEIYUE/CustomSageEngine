@@ -1,0 +1,75 @@
+# Leaving the naval yard (P-D PF-15 M-21; r34_results_B.md R34-19, E1 loco34.c): as AIFollowExitProductionPathState (7)
+# begins (802610) a unit keeps the locomotor set it has and takes set 17 EXITING_PRODUCTION_STRUCTURE (7A9750; none: it
+# keeps its own); as it ends (802690) it takes the kept one back (not set 0). The deep-water ships' set 17 adds WATER to
+# their DEEP_WATER (AlliedAntiStructureShipWaterLocomotor_LeavingFactory ...): they may cross shallow water while leaving.
+# Ours: the import's SET_EXITING_PRODUCTION; under rules 4 RA3UnitFollowPathState takes it (GGC_RA3_EXITLOCO_OLD=1, or
+# rules 3: SET_NORMAL throughout, as before).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit. The shallow water north of the first start
+# position's deep bay (the map's heights, the sea at 200; DeepWaterDepth 35): the three naval yards facing south (270), all
+# in the shallow water, as a naval yard is only ever built on water: the Allied and the Soviet at y 1350 (ground 190.0 /
+# 188.8; our 20-unit cells (57, 67) / (67, 67) shallow), the Japanese at 1550 1300 (ground 179.4; at 1550 1350 it would
+# stand on the shore, 203.8); each makes its deep-water capital ship, which leaves for its NaturalRallyPoint 90 ahead, in
+# the deep water (ground 140.0 / 140.6 at y 1260; 136.9 at 1550 1230).
+# Calibrated by our own runs (pf15_probe on eb8840b1d, rules 4 and 3, no recording of the original's; its Japanese yard
+# still at 1550 1350): the Shogun made at t=345 (logic frames; this file's frames are twice that), on its rally point at
+# 383; the Carrier and the Dreadnought
+# made by t=465, there by 503 / 510 (the Carrier from 25 behind its yard's centre: its UnitCreatePoint).
+# Before (=1, rules 3, the probe's runs) they leave all the same, with SET_NORMAL (our exit follows the factory's path
+# whatever the set): what these lines check is the set taken and given back, not a ship held in the shallow water.
+faction: Allies
+players: 1
+0: money 60000
+0: spawn ay me AlliedNavalYard at 1150 1350 facing 270
+0: spawn sy me SovietNavalYard at 1350 1350 facing 270
+0: spawn jy me JapanNavalYard at 1550 1300 facing 270
+0: spawn p1 me AlliedPowerPlant at 1250 1560 facing 270
+0: spawn p2 me AlliedPowerPlant at 1350 1560 facing 270
+0: spawn p3 me AlliedPowerPlant at 1450 1560 facing 270
+0: spawn bl me SovietTechStructure at 1600 1600 facing 270
+0: probe at 1150 1350
+0: probe at 1350 1350
+0: probe at 1550 1300
+0: probe at 1150 1260
+0: probe at 1350 1260
+0: probe at 1550 1210
+1: ay upgrade RA3_Upgrade_AlliedTech3
+1: jy upgrade RA3_Upgrade_JapanNavalYardTech3
+2: ay produce AlliedAntiStructureShip
+2: sy produce SovietAntiStructureShip
+2: jy produce JapanAntiStructureShip
+30: expect ay queue = 1
+30: expect sy queue = 1
+30: expect jy queue = 1
+# the Shogun: leaving (t=350-360), then on its rally point with its own set again
+700: find sh JapanAntiStructureShip near jy 0 0
+700: report sh
+720: report sh
+720: ifr4new GGC_RA3_EXITLOCO_OLD expect sh locomotorset SET_EXITING_PRODUCTION
+720: ifr4old GGC_RA3_EXITLOCO_OLD expect sh locomotorset SET_NORMAL
+720: expect sh moving
+# the Carrier and the Dreadnought: leaving (t=470-475)
+940: find cv AlliedAntiStructureShip near ay 0 0
+940: find dr SovietAntiStructureShip near sy 0 0
+940: report cv dr
+950: report cv dr
+950: ifr4new GGC_RA3_EXITLOCO_OLD expect cv locomotorset SET_EXITING_PRODUCTION
+950: ifr4new GGC_RA3_EXITLOCO_OLD expect dr locomotorset SET_EXITING_PRODUCTION
+950: ifr4old GGC_RA3_EXITLOCO_OLD expect cv locomotorset SET_NORMAL
+950: ifr4old GGC_RA3_EXITLOCO_OLD expect dr locomotorset SET_NORMAL
+950: expect cv moving
+950: expect dr moving
+# out (802690): the set it had before, every way; each on its rally point in the deep water
+1100: report cv dr sh
+1100: expect cv locomotorset SET_NORMAL
+1100: expect dr locomotorset SET_NORMAL
+1100: expect sh locomotorset SET_NORMAL
+1100: expect cv still
+1100: expect dr still
+1100: expect sh still
+1100: expect cv distance at 1150 1260 < 30
+1100: expect dr distance at 1350 1260 < 30
+1100: expect sh distance at 1550 1210 < 30
+1100: expect cv water
+1100: expect dr water
+1100: expect sh water
+1110: quit
