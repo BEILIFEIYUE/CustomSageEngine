@@ -680,6 +680,15 @@ public:
 	/// its own meanwhile drops it. Not saved (as the reverse move)
 	void ra3StoreCommand();
 	void ra3RestoreStoredCommand();
+	/// OpenCNC (rules 4, S-A4 = SM-08 (2); t33cE, E3: 7AF220) a switch to another AI module (the Sea-wing's) hands its command
+	/// over there and then: the current command given again now, its source kept; nothing kept to give back
+	void ra3HandOverCommand();
+	/// (S-A4 = SM-08 (2); t33cE, E3: 7DA0D9 in the frame of the switch or of the ability's end, 31 times) the stored command
+	/// given back now unless 7DA0D9's gate holds it (status 77 / 93, frozen, the node after its path's cursor a special one:
+	/// update()'s test); FALSE: left for the next AI update, as before
+	Bool ra3GiveStoredNow();
+	/// (S-A4) rules 4 and GGC_RA3_TOGGLE_GIVEBACK_OLD not =1
+	static Bool ra3GiveBackNowOn();
 	/// (the BUSY package, B1; the coordinator 11-18; I34's reading of 727930, STAND-IN till IDA R34-01) an ability's busy
 	/// time from its trigger: IGNORE_AI_COMMAND on (status 77) till the frame until (the later one kept: Object+0x468);
 	/// a command meanwhile is kept, not run (aiDoCommand), and runs at the end (update)

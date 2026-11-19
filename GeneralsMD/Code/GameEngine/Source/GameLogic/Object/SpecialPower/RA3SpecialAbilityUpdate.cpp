@@ -903,7 +903,13 @@ void RA3SpecialAbilityUpdate::giveCommandBack()
 {
 	if (reconstitute())
 		if (AIUpdateInterface *ai = getObject()->getAI())
+		{
 			ai->ra3RestoreStoredCommand();
+			// (S-A4 = SM-08 (2); t33cE, E3: the Imperial Warrior's Bonzai, the Tsunami's armour: 7DA0D9 in the frame it is
+			// done, segment 3) given back now when the gate lets it (before: at the next AI update, a frame later)
+			if (AIUpdateInterface::ra3GiveBackNowOn())
+				ai->ra3GiveStoredNow();
+		}
 }
 
 //-------------------------------------------------------------------------------------------------

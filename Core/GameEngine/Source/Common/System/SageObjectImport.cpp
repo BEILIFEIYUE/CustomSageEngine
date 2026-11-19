@@ -6636,6 +6636,17 @@ std::string Importer::object(const Asset &go)
 				// given back after each switch (the Tank Bounty Hunter's dig in and out)
 				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && flagSet(m.getFlags("Options", 1), 26))
 					behaviors += "    ReconstituteStoredCommand = Yes\n";
+				// (S-A4 = SM-08 (2); t33cE, E3) a state with its own AI module (AIUpdateModuleId: the Sea-wing's ModuleTag_AI /
+				// ModuleTag_JetAI): the switch hands the unit's command to the new module there and then (7AF220)
+				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				{
+					bool aiModule = false;
+					for (const TokenObject &ts : states)
+						if (ts.getU32("AIUpdateModuleId") != 0)	// (a module id: every state has the field, 0 when unset)
+							aiModule = true;
+					if (aiModule)
+						behaviors += "    HandOverCommand = Yes\n";
+				}
 				// an attribute modifier on each switch (the transformers': the transformation's animation)
 				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
 					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";

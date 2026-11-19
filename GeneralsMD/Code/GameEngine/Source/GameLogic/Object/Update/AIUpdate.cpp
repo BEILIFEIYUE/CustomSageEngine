@@ -4222,6 +4222,74 @@ void AIUpdateInterface::ra3RestoreStoredCommand()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (S-A4 = SM-08 (2)) see AIUpdate.h. 7AF220 -> 7CB909 -> 7AF308 in the message's segment: the old module's command run by the
+	new one; ours gives the current command (the last one it was given, ra3StoreCommand's) again as it was, its source too */
+void AIUpdateInterface::ra3HandOverCommand()
+{
+	m_ra3HasStored = FALSE;
+	m_ra3RestorePending = FALSE;
+	if (!m_ra3HasCurrent || m_ra3Current.getCommandType() == AICMD_NO_COMMAND || getObject()->isEffectivelyDead())
+		return;
+	AICommandParms parms(AICMD_NO_COMMAND, CMD_FROM_AI);
+	m_ra3Current.reconstitute(parms);
+	const Bool reversing = m_ra3ReverseMove;
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: command %d handed over (the switch's new AI module)\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), (int)parms.m_cmd);
+	aiDoCommand(&parms);
+	if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
+		m_ra3ReverseMove = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S-A4) see AIUpdate.h */
+Bool AIUpdateInterface::ra3GiveBackNowOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_GIVEBACK_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S-A4) see AIUpdate.h. The gate is update()'s ra3StoredWaits (7DA0D9's), the give-back its pending branch's */
+Bool AIUpdateInterface::ra3GiveStoredNow()
+{
+	Object *me = getObject();
+	if (!m_ra3RestorePending || !m_ra3HasStored || me->isEffectivelyDead())
+		return FALSE;
+	const Bool gateOld = GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD")[0] == '1';
+	if (!gateOld && RA3Push::active(me))
+	{
+		static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+		if ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(me, ignoreAI)) || (leaving >= 0 && RA3WeaponStatuses::isOn(me, leaving)) ||
+			ra3FrozenNow())
+			return FALSE;
+		if (m_ra3Mover != nullptr && m_locomotorGoalType != NONE)
+		{
+			const RA3MoverPath &p = m_ra3Mover->getPath();
+			if (p.head() >= 0 && p.cursor() >= 0)
+			{
+				const Int next = p.node(p.cursor()).next;
+				if (p.node(next >= 0 ? next : p.cursor()).special != RA3_NODE_NORMAL)
+					return FALSE;
+			}
+		}
+	}
+	m_ra3RestorePending = FALSE;
+	m_ra3HasStored = FALSE;
+	AICommandParms parms(AICMD_NO_COMMAND, CMD_FROM_AI);
+	m_ra3Stored.reconstitute(parms);
+	const Bool reversing = m_ra3ReverseMove;
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back at once (the switch's or the ability's frame)\n",
+			TheGameLogic->getFrame(), (unsigned)me->getID(), (int)parms.m_cmd);
+	aiDoCommand(&parms);
+	if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
+		m_ra3ReverseMove = TRUE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (the BUSY package, B1) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::ra3StartBusy( UnsignedInt until )

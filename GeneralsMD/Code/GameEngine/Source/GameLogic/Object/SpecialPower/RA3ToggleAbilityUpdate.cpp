@@ -104,6 +104,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_unpackFrames) },
 		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_packFrames) },
 		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_reconstitute) },
+		{ "HandOverCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_handOver) },	// (S-A4)
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_abilityOptions) },	// (the BUSY package, B4)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -251,6 +252,20 @@ static Bool ra3KeepsOrder( const RA3ToggleAbilityUpdateModuleData *d )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, S-A4 = SM-08 (2); t33cE_decode_p2 2-1 / 3-1, E3: the Sea-wing's 13 switches) a toggle whose states have
+	their own AI modules (the data's AIUpdateModuleId: HandOverCommand) hands the unit's command to the new module at the
+	switch, in the message's segment (7AF220 -> 7CB909 -> 7AF308), its source kept; the RECONSTITUTE toggles' give-back
+	(7DA0D9, segments 3 / 4: ra3StoreCommand / giveCommandBack) is not done for it. Ours has one AI module: the current
+	command given again at once (AIUpdateInterface::ra3HandOverCommand). Only at a switch with no unpacking or packing
+	time (the Sea-wing's 0; STAND-IN for one with a time). GGC_RA3_TOGGLE_GIVEBACK_OLD=1: as before */
+static Bool ra3HandsOver( const RA3ToggleAbilityUpdateModuleData *d, Int next )
+{
+	if (!d->m_handOver || !AIUpdateInterface::ra3GiveBackNowOn())
+		return FALSE;
+	return (next == 0 ? d->m_packFrames : d->m_unpackFrames) == 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::giveCommandBack()
 {
 	if (ra3KeepsOrder(getRA3ToggleAbilityUpdateModuleData()))
@@ -318,8 +333,9 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 		if (const AIUpdateInterface *ai = getObject()->getAI())
 			if (!ai->ra3LocomotorSetWorksHere((LocomotorSetType)nextSet))
 				return FALSE;
-	// (test11b T3 / T4) its command kept, given back once switched (giveCommandBack)
-	if (ra3KeepsOrder(d))
+	// (test11b T3 / T4) its command kept, given back once switched (giveCommandBack); (S-A4) handed over at once instead
+	const Bool handOver = ra3HandsOver( d, next );
+	if (ra3KeepsOrder(d) && !handOver)
 		if (AIUpdateInterface *ai = getObject()->getAI())
 			ai->ra3StoreCommand();
 	// (R5.13) unpacking to a state but the first, packing up back to it: the state when that is done (update)
@@ -334,7 +350,17 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	else
 	{
 		switchTo(next);
-		giveCommandBack();
+		AIUpdateInterface *ai = getObject()->getAI();
+		if (handOver && ai != nullptr)
+			ai->ra3HandOverCommand();	// (S-A4: 7AF220)
+		else
+		{
+			giveCommandBack();
+			// (S-A4; t33cE, E3: 7DA0D9 in the switch's frame) given back now when the gate lets it (STAND-IN: ours in the
+			// message's segment, the original's in segments 3 / 4 of the same frame)
+			if (ai != nullptr && ra3KeepsOrder(d) && AIUpdateInterface::ra3GiveBackNowOn())
+				ai->ra3GiveStoredNow();
+		}
 	}
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))

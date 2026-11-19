@@ -129,6 +129,27 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-A4（SM-08 ②）：RECONSTITUTE 当帧还原、海翼变形当场交接（GGC_RA3_TOGGLE_GIVEBACK_OLD），默认新
+- **范围**：寻路状态机收尾清单 SM-08 ②；依据 claude_docs/t33cE_decode_p2.md 2-1 / 3-1 表、_p3 六"SM-08 ② 开关还原"、九（用户按单位 ID 核对）。第一次冒烟后协调扩大了范围。只在规则 4 的红警局里生效，开关设 1 时等于 HEAD。
+- **原版**（t33cE，E3）：
+  - 带 RECONSTITUTE 的瞬时技能（坦克杀手钻洞、天狗 / VX 变形、武士 Bonzai、海啸护盾）在下令那一帧的段 3 / 4 由 7DA0D9 补执行技能前的命令，共 31 次；例如武士 989、海啸 1317 / 1304 都是同帧段 3 补执行攻击。
+  - 海翼的两个状态各带 AIUpdateModuleId（ModuleTag_AI / ModuleTag_JetAI）。变形时在消息处理当场（段 1）由 7AF220 → 7CB909 → 7AF308 把旧命令交给新 AI 模块接着执行，source 不变，13 次；没有段 3 / 4 的补执行。
+- **我们原来**（sa4_smoke 的 `[ra3stored]` 日志，HEAD 0a52db066）：开关切换或技能结束时存的命令要等下一次 AI 更新才还回去，而被唤醒的 AI 更新下一帧才跑，所以晚一帧：坦克杀手、天狗、海翼都是 42 存、43 还，出洞 72 存、73 还；武士和海啸 42 存、44 还。海翼导入时丢了 AIUpdateModuleId，和其他开关一样走存命令再还原。
+- **改动**：
+  - SageObjectImport.cpp：红警 3 / 起义时刻的 ToggleStatusSAU，只要有一个状态的 AIUpdateModuleId 非 0（数据里每个状态都有这个字段，没设时为 0），就写 `HandOverCommand = Yes`；实际只有海翼。
+  - AIUpdate：新增 ra3GiveBackNowOn（规则 4 且开关没设）；新增 ra3GiveStoredNow，在 7DA0D9 的门放行时（判断和 update 里的 ra3StoredWaits 相同：77 / 93 状态、冻结、路径游标后一节点是特殊节点）把存的命令当场还回去，否则照旧留到下次 AI 更新；新增 ra3HandOverCommand，把当前命令（最后一次下的）原样再下一次，source 不变，不留待还原的命令。都在 GGC_RA3_STORED_LOG 下记一行。
+  - RA3ToggleAbilityUpdate：m_handOver 字段（HandOverCommand）。没有展开 / 收起时间的切换：海翼当场交接、不存命令；其他 RECONSTITUTE 开关在 giveCommandBack 后调 ra3GiveStoredNow。
+  - RA3SpecialAbilityUpdate：技能正常结束、giveCommandBack 后调 ra3GiveStoredNow。
+- **结果**（sa4_smoke v2 的 d 档）：坦克杀手、天狗 42 存、42 当场还原（出洞 72 当场还原）；海翼 985 / 986 当场交接（12、42、262）；武士、海啸 42 存、43 当场还原（技能在 43 结束）。
+- **STAND-IN / DEFERRED**（已记 DEFERRED）：
+  - 开关的当场还原在段 1（消息处理）做，原版在同帧段 3 / 4；技能结束时的还原在技能自己的更新里，和原版一样是段 3。
+  - 海翼交接的是"最后一次下的命令"，不是旧模块当时正在执行的命令（单位已经做完时两者不同）。
+  - 带展开 / 收起时间的 RECONSTITUTE 开关保持切完才还（原版没有数据）；海翼交接也只在没有时间的切换上做。
+  - 武士 Bonzai、海啸护盾这类瞬时技能，我们在下令后一帧（43）才结束，原版在下令当帧；多出的这一帧在 RA3SpecialAbilityUpdate 的流程里，另查。
+- **新场景** tools/ra3/scenarios/togglegive.txt：坦克杀手（走路中 / 去攻击途中钻洞再出洞）、天狗（走路中 / 去攻击途中变形）、海翼（航行中起飞，空中去攻击途中降回水面，等过 15 秒冷却）、武士（走路中 Bonzai）、海啸（去攻击途中开护盾）。按 sa4_smoke 定标：武士 / 海啸新行为第 43 帧、旧行为（=1 和规则 3）第 45 帧在移动；坦克杀手出洞后第 70 到 75 帧走了新行为 > 12（实测 13.3）、旧行为 > 6（=1 实测 10.0，规则 3 实测 6.7）；海翼起飞约 15 帧，第 50 帧在空中、第 65 帧在移动。
+- **验证**（sa4_smoke v2，HEAD 0a52db066，轻量标准，0 bad）：编译通过，加载日志无新报错；将军回放 test1/6v6/6v6m2/test1x/6v6x 对 crc_base 0 差且 = h；规则 3 回放 m2n/m3n/m3b 0 差，m3f* = h，g3 和 sg 的 r3 局 d = h；o（=1）= h 全组（a 28、t11 16、z 12、g3 5、g4 25、sg 18，含新场景）；d 对 h：规则 4 下 tbmove（a 和 g4）、aiwalls、pf_survey2、pf_survey3 的 CRC 变了，新红 0。第一次冒烟（v1）因导入判断错（用了字段是否存在，所有开关都被当成换 AI 模块）作废；v2 第一次运行因补丁里的日志字符串断行编译失败，修好后重跑。
+- **改动文件**：SageObjectImport.cpp（+11）、RA3ToggleAbilityUpdate.h（+1）、RA3ToggleAbilityUpdate.cpp（+29 −3）、RA3SpecialAbilityUpdate.cpp（+6）、AIUpdate.h（+9）、AIUpdate.cpp（+68）、新场景 togglegive.txt。
+
 ### 规则 4 · 状态机 S-A2：电脑技能按 TargetType 对物体放，无目标时打脚下加散布，直达模块的技能命令也进存命令槽
 - **范围**：寻路状态机收尾清单 SM-03（_p3）；IDA 第三十四轮 R34-05b（r34_results_A_p3，E1）、R34-01 (c)（787500 存任何命令，E1+E2）；原版录像 t33cE（_p3 第六节，E3）。
 - **原版**：
