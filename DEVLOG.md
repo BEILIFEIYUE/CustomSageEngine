@@ -129,6 +129,49 @@
 
 ## 2026-11-06
 
+### 规则 4 · 时间截断 S-A3：出厂延迟、建筑展开、出售、FireWeapon 的 FireDelay 按原版截断成帧（GGC_RA3_TIME_TRUNC_OLD），默认新
+- **范围**：IDA 第三十四轮 R34-06（claude_docs/r34_results_A_p3，E2）；协调 11-19 批准的 S-A3。只在规则 4 的红警局生效（Pathfinder::ra3Rules4Game）；规则 2 / 3 和将军不变。
+- **原版**：
+  - 数据里的秒数换成逻辑帧时一律截断：帧 = (int)(G × 15 × 秒)。G 是 GameLogic+0x1BC 的游戏速度系数。
+  - 7AA700（FireWeaponUpdate）在"当前帧 − 开始帧 ≥ trunc(G × 15 × FireDelay)"时开火；FireDelay 是列表元素的 +4（11-19 核实，E2）。
+  - 建筑展开 758F70：N 截断后存 +0x38，唤醒设在开始帧 + N（E2，DEFERRED 238）。
+- **我们原来**：导入把秒数四舍五入成毫秒，引擎再向上取整成帧，所以零头一律多算一帧：
+  - 出厂延迟 0.07 s：2 帧；
+  - 展开 1.5 s：23 帧，2.5 s：38 帧；
+  - FireDelay 0.1 s：2 帧。
+- **改动**（规则 4；`GGC_RA3_TIME_TRUNC_OLD=1` 回到旧行为）：
+  - SageObjectImport.cpp：另写四个 *R4 键，都用 ra3TruncatedMs 截断；旧键照旧写。
+    - QueueProductionExitUpdate 的 `ExitDelayR4`（ExitDelaySeconds）；
+    - RA3StructureUnpackUpdate 的 `UnpackTimeR4`；
+    - RA3StructureSellUpdate 的 `SellTimeR4`；
+    - RA3FireWeaponUpdate 的 `InitialDelayR4`（FireDelay）。
+  - QueueProductionExitUpdate、RA3Construction（展开 / 出售）、RA3FireWeaponUpdate：各加一个读 R4 键的函数（exitDelayOf / ra3TruncTime）。没写 R4 键时字段是 ~0u，读旧值，所以将军数据不受影响。
+  - 新开关 `GGC_RA3_TIME_TRUNC_OLD`。
+- **数据影响**：
+  - 出厂延迟 0.07 s（15 个工厂 / 基地车）：1 帧，原来 2 帧。
+  - 展开 1.5 s（11 种建筑）：22 帧，原来 23 帧；2.5 s（盟军机场）：37 帧，原来 38 帧。
+  - $..._LOCAL_UNPACK_TIME 的常量都是整秒，不变。
+  - 出售 2 s：两种方式都是 30 帧。
+  - FireDelay 0.1 s（铁幕效果、Athena 炮击效果）：1 帧，原来 2 帧。
+- **STAND-IN**：G 因子取 1（原版乘 GameLogic+0x1BC，游戏速度系数）。
+- **DEFERRED**：
+  - 237：三个日本变形单位的 AttributeModifierDuration 行为缺口，另起一题。
+  - 238：展开百分比是 float 累加 100 / N，凑不满 100 时多 1 帧；原版按帧计数（758F70，E2）。由 S-A3b 修，"醒来那帧就完成"标 STAND-IN，见 r35 候选 24。
+- **新场景** tools/ra3/scenarios/timetrunc.txt（timebase 15）：盟军基地车建机场（2.5 s）和防御局（1.5 s），放下、检查，最后卖掉防御局。
+  - 完成帧：机场新 P+37、旧 P+39；防御局新 P+22、旧 P+24。这里的旧值已含 238 的 float 多算的一帧。
+  - 中途百分比：机场 P+18 新 48.6、旧 47.4；防御局 P+11 新 50.0、旧 47.8。实测与推算一致。
+  - 新旧两种方式用 ifr4new / ifr4old 分开写。
+- **验证**（e6sa3，HEAD 99a3870dd，轻量标准，0 bad）：
+  - 编译 19 个文件，4 个 .cpp 都编到，无 C4 警告；加载日志无新报错。
+  - 将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x 对 crc_base 0 差，且与 h 相同。
+  - 规则 3 回放 m2n / m3n / m3b 0 差；m3f 一组与 h 相同。
+  - o（开关 =1）与 h 相同：a 28、t11 16、z 12、cg4 22（规则 4 的建造 / 生产 / 出售 / FireWeapon 场景）、sg 18、g3 三个。
+  - d 的 cg 按规则 2 / 3 跑也与 h 相同（各 22）。
+  - d 对 o 的 CRC 变化只有 1 个：cg4/game_allies，从 f2300 起。原因是机场在 f2283 放下，展开 37 帧对 38 帧，中途的建造百分比计入 CRC。失败行没有变化。
+  - timetrunc：d 19/19，o 19/19；h 只在 4 条 ifr4new 上失败，符合预期。
+  - 提交作业（commit_sa3）又抽查了一遍：将军回放 test1 / 6v6 / 6v6m2、game_allies d / o、timetrunc d / o，都与 e6sa3 相同。
+- **改动文件**：SageObjectImport.cpp（+23 −2）、QueueProductionExitUpdate.h（+2）、QueueProductionExitUpdate.cpp（+14 −2）、RA3Construction.h（+2）、RA3Construction.cpp（+17 −2）、RA3FireWeaponUpdate.h（+1）、RA3FireWeaponUpdate.cpp（+17 −1），新场景 timetrunc.txt。
+
 ### 规则 4 · 状态机 S-A4（SM-08 ②）：RECONSTITUTE 当帧还原、海翼变形当场交接（GGC_RA3_TOGGLE_GIVEBACK_OLD），默认新
 - **范围**：寻路状态机收尾清单 SM-08 ②；依据 claude_docs/t33cE_decode_p2.md 2-1 / 3-1 表、_p3 六"SM-08 ② 开关还原"、九（用户按单位 ID 核对）。第一次冒烟后协调扩大了范围。只在规则 4 的红警局里生效，开关设 1 时等于 HEAD。
 - **原版**（t33cE，E3）：

@@ -1253,12 +1253,24 @@ void RA3ConstructionQueue::loadPostProcess()
 
 // --- RA3StructureUnpackUpdate --------------------------------------------------------------------
 
+/// (S-A3; Red Alert 3, rules 4) a building's unpack and sale times as the original's frames, truncated (UnpackTimeR4 /
+/// SellTimeR4, the import's; IDA R34-06, E2: 1.5 s 22 frames, before 23; G, the game speed factor, STAND-IN 1), unless
+/// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): as before
+static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
+{
+	if (r4 == ~0u || !Pathfinder::ra3Rules4Game())
+		return before;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
+	return (old != nullptr && old[0] == '1') ? before : r4;
+}
+
 void RA3StructureUnpackUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackTime) },
+		{ "UnpackTimeR4", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackTimeR4) },	// (S-A3)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1312,7 +1324,8 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 		m_active = FALSE;
 		return UPDATE_SLEEP_FOREVER;
 	}
-	const UnsignedInt time = m_frames > 0 ? m_frames : getRA3StructureUnpackUpdateModuleData()->m_unpackTime;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);	// (S-A3)
 	const Int frames = time > 0 ? (Int)time : 1;
 	obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
 	if (BodyModuleInterface *body = obj->getBodyModule())
@@ -1376,6 +1389,7 @@ void RA3StructureSellUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "SellTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureSellUpdateModuleData, m_sellTime) },
+		{ "SellTimeR4", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureSellUpdateModuleData, m_sellTimeR4) },	// (S-A3)
 		{ "ActiveCondition", INI::parseAsciiString, nullptr, offsetof(RA3StructureSellUpdateModuleData, m_activeCondition) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -1404,7 +1418,8 @@ Bool RA3StructureSellUpdate::begin()
 		return FALSE;
 	const RA3StructureSellUpdateModuleData *d = getRA3StructureSellUpdateModuleData();
 	Object *obj = getObject();
-	m_doneFrame = TheGameLogic->getFrame() + (d->m_sellTime > 0 ? d->m_sellTime : 1);
+	const UnsignedInt sellTime = ra3TruncTime(d->m_sellTime, d->m_sellTimeR4);	// (S-A3)
+	m_doneFrame = TheGameLogic->getFrame() + (sellTime > 0 ? sellTime : 1);
 	// (R6.9 (3)) the announcer: sold (its EvaEventArray)
 	if (TheEva)
 		TheEva->playRA3Of(getObject()->getTemplate(), "soldOwner", getObject()->getControllingPlayer());

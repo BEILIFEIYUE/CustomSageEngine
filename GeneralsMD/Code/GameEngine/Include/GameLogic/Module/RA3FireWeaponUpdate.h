@@ -46,6 +46,7 @@ class RA3FireWeaponUpdateModuleData : public UpdateModuleData
 public:
 	AsciiString m_weaponName;
 	UnsignedInt m_initialDelay;   ///< logic frames
+	UnsignedInt m_initialDelayR4 = ~0u;   ///< (S-A3) rules 4: FireDelay as the original's truncated frames (~0u: not given)
 	UnsignedInt m_interval;       ///< logic frames
 	Bool m_oneShot;
 	std::vector<AsciiString> m_requiredStatus;     ///< (R5.13)

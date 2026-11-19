@@ -258,6 +258,7 @@ class RA3StructureUnpackUpdateModuleData : public UpdateModuleData
 {
 public:
 	UnsignedInt m_unpackTime;   ///< frames
+	UnsignedInt m_unpackTimeR4 = ~0u;   ///< (S-A3) rules 4: the original's truncated frames (~0u: not given)
 
 	RA3StructureUnpackUpdateModuleData() : m_unpackTime(0) {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -293,6 +294,7 @@ class RA3StructureSellUpdateModuleData : public UpdateModuleData
 {
 public:
 	UnsignedInt m_sellTime;        ///< frames
+	UnsignedInt m_sellTimeR4 = ~0u;      ///< (S-A3) rules 4: the original's truncated frames (~0u: not given)
 	AsciiString m_activeCondition; ///< the model condition while it is being sold
 
 	RA3StructureSellUpdateModuleData() : m_sellTime(0) {}

@@ -22,7 +22,9 @@
 
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
 
+#include "Common/LogicSwitch.h"	// (S-A3) GGC_RA3_TIME_TRUNC_OLD
 #include "Common/Xfer.h"
+#include "GameLogic/AIPathfind.h"	// (S-A3) Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -59,6 +61,7 @@ void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "Weapon",       INI::parseAsciiString,         nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_weaponName ) },
 		{ "InitialDelay", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_initialDelay ) },
+		{ "InitialDelayR4", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_initialDelayR4 ) },	// (S-A3)
 		{ "Interval",     INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_interval ) },
 		{ "OneShot",      INI::parseBool,                nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_oneShot ) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_requiredStatus ) },
@@ -70,9 +73,22 @@ void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (S-A3; Red Alert 3, rules 4) FireDelay as the original's frames, truncated (InitialDelayR4, the import's; IDA R34-06,
+/// E2: 7AA700 fires when now - its start >= trunc(G x 15 x FireDelay); G, the game speed factor, STAND-IN 1), unless
+/// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): InitialDelay as before
+static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
+{
+	if (r4 == ~0u || !Pathfinder::ra3Rules4Game())
+		return before;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
+	return (old != nullptr && old[0] == '1') ? before : r4;
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3FireWeaponUpdate::RA3FireWeaponUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	const UnsignedInt delay = getRA3FireWeaponUpdateModuleData()->m_initialDelay;
+	const RA3FireWeaponUpdateModuleData *d = getRA3FireWeaponUpdateModuleData();
+	const UnsignedInt delay = ra3TruncTime(d->m_initialDelay, d->m_initialDelayR4);	// (S-A3)
 	setWakeFrame(getObject(), delay > 0 ? UPDATE_SLEEP(delay) : UPDATE_SLEEP_NONE);
 }
 

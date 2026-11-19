@@ -4614,6 +4614,12 @@ std::string Importer::object(const Asset &go)
 					behaviors += "  Behavior = RA3FireWeaponUpdate ModuleTag_RA3FireWeapon" + std::to_string(++fireWeapons) + "\n";
 					behaviors += "    Weapon = " + weapon(*wt) + "\n";
 					behaviors += "    InitialDelay = " + num(roundf(fw.getFloat("FireDelay") * 1000)) + "\n";
+					// (S-A3; IDA R34-06, E2: 7AA700 fires a nugget when now - its start >= trunc(G x 15 x FireDelay), FireDelay the
+					// list element's +4) rules 4: FireDelay as the original's frames, truncated (0.1 s: 1 frame, before 2); G
+					// (GameLogic+0x1BC, the game speed factor) is STAND-IN 1. RA3FireWeaponUpdate reads it unless
+					// GGC_RA3_TIME_TRUNC_OLD=1
+					if (fw.getFloat("FireDelay") > 0)
+						behaviors += "    InitialDelayR4 = " + ra3TruncatedMs(fw.getFloat("FireDelay")) + "\n";
 					// (in ms that come back as that many 1/30 s frames: the engine rounds ms up to frames). (R11.5 (4)) Its
 					// FireInterval as the original takes it: in its frames, truncated, at least one (0x73C780)
 					const int frames = std::max(1, (int)roundf(interval * LOGICFRAMES_PER_SECOND));
@@ -5425,7 +5431,13 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R6.4) once put down by a construction yard: under construction for UnpackTime (RA3StructureUnpackUpdate)
 			behaviors += "  Behavior = RA3StructureUnpackUpdate ModuleTag_RA3Unpack\n    UnpackTime = " +
-			             num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n  End\n";
+			             num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n";
+			// (S-A3; IDA R34-06, E2: seconds as the original's frames, truncated; G STAND-IN 1) rules 4: UnpackTimeR4 (1.5 s:
+			// 22 frames, before 23; 2.5 s: 37, before 38; the whole seconds of the $..._LOCAL_UNPACK_TIME defines as they
+			// were). RA3StructureUnpackUpdate reads it unless GGC_RA3_TIME_TRUNC_OLD=1
+			if (m.getFloat("UnpackTime") > 0)
+				behaviors += "    UnpackTimeR4 = " + ra3TruncatedMs(m.getFloat("UnpackTime")) + "\n";
+			behaviors += "  End\n";
 		}
 		else if (m.isType("BuildingDestruction"))
 		{
@@ -5476,7 +5488,12 @@ std::string Importer::object(const Asset &go)
 			const char *cond = activeCond > 0 ? enumName(ModelConditionNames, activeCond) : nullptr;
 			behaviors += "  Behavior = RA3StructureSellUpdate ModuleTag_RA3Sell\n    SellTime = " +
 			             num(roundf(m.getFloat("SellTime") * 1000)) + "\n" +
-			             (cond ? std::string("    ActiveCondition = ") + cond + "\n" : std::string()) + "  End\n";
+			             (cond ? std::string("    ActiveCondition = ") + cond + "\n" : std::string());
+			// (S-A3; R34-06, E2; G STAND-IN 1) rules 4: SellTimeR4, its frames truncated (the data's 2 s: 30 either way).
+			// RA3StructureSellUpdate reads it unless GGC_RA3_TIME_TRUNC_OLD=1
+			if (m.getFloat("SellTime") > 0)
+				behaviors += "    SellTimeR4 = " + ra3TruncatedMs(m.getFloat("SellTime")) + "\n";
+			behaviors += "  End\n";
 		}
 		else if (m.isType("RepairUpdate"))
 		{
@@ -5536,6 +5553,10 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    NaturalRallyPoint = " + point("NaturalRallyPoint") + "\n";
 			if (m.getFloat("ExitDelaySeconds") > 0)
 				behaviors += "    ExitDelay = " + num(roundf(m.getFloat("ExitDelaySeconds") * 1000)) + "\n";
+			// (S-A3; R34-06, E2; G STAND-IN 1) rules 4: ExitDelayR4, its frames truncated (the factories' 0.07 s: 1 frame,
+			// before 2). QueueProductionExitUpdate reads it unless GGC_RA3_TIME_TRUNC_OLD=1
+			if (m.getFloat("ExitDelaySeconds") > 0)
+				behaviors += "    ExitDelayR4 = " + ra3TruncatedMs(m.getFloat("ExitDelaySeconds")) + "\n";
 			if (m.getBool("AllowAirborneCreation"))
 				behaviors += "    AllowAirborneCreation = Yes\n";
 			if (m.getInt("InitialBurst") > 0)

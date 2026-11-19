@@ -30,6 +30,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/LogicSwitch.h"	// (S-A3) GGC_RA3_TIME_TRUNC_OLD
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -39,6 +40,17 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
+
+//-------------------------------------------------------------------------------------------------
+/// (S-A3; Red Alert 3, rules 4) the delay before the next one comes out: the original's frames, truncated (ExitDelayR4,
+/// the import's; IDA R34-06, E2), unless GGC_RA3_TIME_TRUNC_OLD=1; not given (every other game): ExitDelay as before
+static UnsignedInt exitDelayOf(const QueueProductionExitUpdateModuleData *d)
+{
+	if (d->m_exitDelayR4 == ~0u || !Pathfinder::ra3Rules4Game())
+		return d->m_exitDelayData;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
+	return (old != nullptr && old[0] == '1') ? d->m_exitDelayData : d->m_exitDelayR4;
+}
 
 //-------------------------------------------------------------------------------------------------
 QueueProductionExitUpdate::QueueProductionExitUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateModule( thing, moduleData )
@@ -152,7 +164,7 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 		if (ai) {
 			ai->aiFollowExitProductionPath( &exitPath, creationObject, CMD_FROM_AI );
 		}
-		m_currentDelay = md->m_exitDelayData;
+		m_currentDelay = exitDelayOf(md);	// (S-A3)
 
 		if (m_currentBurstCount)
 			m_currentBurstCount--; // fewer and fewer units to burst
@@ -253,7 +265,7 @@ void QueueProductionExitUpdate::exitObjectByBudding( Object *newObj, Object *bud
 	}
 
 	const QueueProductionExitUpdateModuleData* data = getQueueProductionExitUpdateModuleData();
-	m_currentDelay = data->m_exitDelayData;
+	m_currentDelay = exitDelayOf(data);	// (S-A3)
 
 	if (m_currentBurstCount)
 		m_currentBurstCount--; // fewer and fewer units to burst
