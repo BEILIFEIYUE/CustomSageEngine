@@ -439,6 +439,17 @@ static Bool ra3GoalClaimEarlyOld()
 	return old;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (P-D (4) EMPTYPATH; r31_results_B_p3.md 31.1.12, E1 + E2: 70D310 gp27.c 7113-7180) GGC_RA3_EMPTYPATH_OLD=1: an
+/// empty delivery drops the path in hand, as before (computePath)
+static Bool ra3EmptyPathOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_EMPTYPATH_OLD");
+	return v != nullptr && v[0] == '1';
+}
+/// (P-D (4) EMPTYPATH) set by computePath: this request found none and the path in hand was kept (doPathfind reads it)
+static Bool s_ra3EmptyKept = FALSE;
+
 /* Called by the pathfinder when it processes the pathfind queue.  Basically, it's our turn
 to call use the PathfindServicesInterface to do a pathfind operation.  This shouldn't be called
 (and in fact is very hard to do because PathfindServicesInterace is private to the pathfinder)
@@ -569,8 +580,8 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	computePath(pathfinder, &m_requestedDestination);
 	m_ra3Extending = FALSE;
 	// (P0-5 path cap, rules 4) a partial path places no goal claim (70D310: 6988B0 false); the claim made as it was asked
-	// for stays
-	if (m_isFinalGoal && isDoingGroundMovement() && getPath() && !m_ra3PathPartial) {
+	// for stays. (P-D (4) EMPTYPATH) nor an empty delivery that kept the path in hand (70D310 claims with a path only)
+	if (m_isFinalGoal && isDoingGroundMovement() && getPath() && !m_ra3PathPartial && !s_ra3EmptyKept) {
 		TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
 			getPath()->getLastNode()->getLayer());
 	}
@@ -2423,12 +2434,48 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	TheAI->pathfinder()->ra3TakeG20NoProgress();	// (e5_r29: this request's own, below)
 
 	// OpenCNC (P0-5 path cap): an extend keeps the partial path until the new one is there (6B4830 swaps it in)
+	// (P-D (4) EMPTYPATH; r31_results_B_p3.md 31.1.12 (1), E1 + E2: 70D310 gp27.c 7113-7180; 7A9580 -> 7A9510 -> 786940 ->
+	// 6B3150 / 6B3360 / 6B3250 drop no path) rules 4 (ra3E1R4) and GGC_RA3_EMPTYPATH_OLD unset: the path in hand is held
+	// aside, not dropped, while the request searches (m_path none, its partial flag and the locomotor's goal as
+	// destroyPath leaves them, so the search is as before); a new path replaces it as before; none found: it is put back
+	// (AI+336 untouched) and AI+400 / AI+1082 (the push's blockCount and blocked mark) go to 0. The move states then go on
+	// along it (AIInternalMoveToState after its wait, 8084B0; 85's answer, 7F51E0) or, with none, fail at once (as before).
+	// The quick paths drop it first, as before. GGC_RA3_EMPTYPATH_OLD=1: dropped first, as before
+	s_ra3EmptyKept = FALSE;
+	Path *ra3Held = nullptr;
+	Bool ra3HeldPartial = FALSE;
+	LocoGoalType ra3HeldGoalType = NONE;
+	Coord3D ra3HeldGoalData;
+	ra3HeldGoalData.zero();
+	auto ra3DropHeld = [&]()
+	{
+		if (ra3Held != nullptr)
+		{
+			m_path = ra3Held;
+			ra3Held = nullptr;
+			destroyPath();
+		}
+	};
 	if (!m_isBlockedAndStuck && !m_ra3Extending)	{
-		destroyPath();
+		if (m_path != nullptr && Pathfinder::ra3Rules4Game() && Pathfinder::ra3E1R4(getObject()) && !ra3EmptyPathOld())
+		{
+			ra3Held = m_path;
+			ra3HeldPartial = m_ra3PathPartial;
+			ra3HeldGoalType = m_locomotorGoalType;
+			ra3HeldGoalData = m_locomotorGoalData;
+			m_path = nullptr;
+			m_ra3PathPartial = FALSE;
+			m_waitingForPath = FALSE;
+			m_isAttackPath = FALSE;
+			setLocomotorGoalNone();
+		}
+		else
+			destroyPath();
 	}
 
 	if (canComputeQuickPath())
 	{
+		ra3DropHeld();
 		return computeQuickPath(destination);
 	}
 	m_retryPath = false;
@@ -2439,12 +2486,14 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		Coord3D pos = *getObject()->getPosition();
 		if (!extent.containsWithin(pos.asCoord2D()))	{
 			// We're starting off the map.  Since we're off the map, we can't pathfind so just build a path.
+			ra3DropHeld();	// (P-D (4) EMPTYPATH)
 			return computeQuickPath(destination);
 		}
 	}
 
 	// Special case of exit factory. jba.
 	if ((getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH) && canPathThroughUnits()) {	// (S3-0) in Generals' numbers
+		ra3DropHeld();	// (P-D (4) EMPTYPATH)
 		Bool ok = computeQuickPath(destination);
 		if (ok) {
 			// OpenCNC (push E change 1, round 24 A 24.1.1.4: AI+1084 is set while leaving the factory, and 7866A0 flags the
@@ -2606,6 +2655,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	}
 	else if (!m_isFinalGoal && TheAI->pathfinder()->isLinePassable( getObject(), surfaces,
 			getObject()->getLayer(), *getObject()->getPosition(), originalDestination, false, true)) {
+		ra3DropHeld();	// (P-D (4) EMPTYPATH)
 		return computeQuickPath(destination);
 	}
 
@@ -2816,13 +2866,36 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	// (Pathfinder::findClosestPath: no hierarchical search). A unit the 20-unit search serves comes here only when that search
 	// gave nothing (6B1820's back-off and the partial path came first); STAND-IN: the original gives no path then (pbs2: a
 	// miner's dock goal the 20-unit search cannot reach, powers6 line 88, needed it)
-	if (theNewPath==nullptr && (m_path==nullptr || (m_ra3Extending && !ra3ExtendOld))) {
+	// (P-D (4) EMPTYPATH) a unit with its path held aside has one in hand: no closest path for it (the original delivers none)
+	if (theNewPath==nullptr && ((m_path==nullptr && ra3Held==nullptr) || (m_ra3Extending && !ra3ExtendOld))) {
 		Real pathCostFactor = 0.0f;
 		theNewPath = pathServices->findClosestPath( getObject(), m_locomotorSet, getObject()->getPosition(),
 			destination, m_isBlockedAndStuck, pathCostFactor, FALSE );
 		m_retryPath = true;
 		const Bool ra3ClosestCut = TheAI->pathfinder()->ra3TakePartial();	// (OpenCNC P0-5 path cap) cut by the cap
 		ra3Partial = theNewPath != nullptr && ra3ClosestCut;
+	}
+	// (P-D (4) EMPTYPATH) the path held aside: dropped for a new one (below, as before), else put back (70D310)
+	if (ra3Held != nullptr)
+	{
+		m_path = ra3Held;
+		ra3Held = nullptr;
+		if (theNewPath == nullptr)
+		{
+			m_ra3PathPartial = ra3HeldPartial;
+			m_locomotorGoalType = ra3HeldGoalType;
+			m_locomotorGoalData = ra3HeldGoalData;
+			m_ra3Push.blockCount = 0;
+			m_ra3Push.blockedMark = FALSE;
+			s_ra3EmptyKept = TRUE;
+			static const Bool s_emptyLog = getenv("GGC_RA3_EMPTYPATH_LOG") != nullptr;	// (a log, not a logic switch)
+			if (s_emptyLog || RA3Push::logs(getObject()))
+				fprintf(stderr, "[emptypath] f%u %u %s at %.1f %.1f: none to %.1f %.1f, the path in hand to %.1f %.1f kept (70D310)\n",
+					TheGameLogic->getFrame(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+					getObject()->getPosition()->x, getObject()->getPosition()->y, destination->x, destination->y,
+					m_path->getLastNode() != nullptr ? m_path->getLastNode()->getPosition()->x : 0.0f,
+					m_path->getLastNode() != nullptr ? m_path->getLastNode()->getPosition()->y : 0.0f);
+		}
 	}
 	TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
 	// OpenCNC (diagnosis, 2026-11-04): GGC_PATH_LOG=<object ID>: each path computePath gives that unit, with the layer of

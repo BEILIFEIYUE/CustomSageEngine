@@ -129,6 +129,40 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-D 第四次提交（EMPTYPATH）：请求没找到路时保留手上的旧路径，照原版 70D310（GGC_RA3_EMPTYPATH_OLD），默认新
+- **范围**：寻路状态机收尾清单 _p2 的 PF-07 一行列的三个开关之一；r31_results_B_p3.md 31.1.12（R31-6，E1 + E2）。PF-07 ①②③ 已在 44600d535 提交；这一条按协调方 11-18 的决定单独提交。只在规则 4 的红警局里生效（ra3Rules4Game && ra3E1R4），开关设 1 时等于 HEAD。
+- **原版**：
+  - 70D310（交付路径，gp27.c 7113–7180）：交付的是空路时，AI+336（手上的路径）不动，只清“等路”标志和被挡计数（AI+400 / AI+1082）。
+  - 请求链 7A9580 → 7A9510 → 786940 → 6B3150 / 6B3360 / 6B3250 都不丢旧路径（E2 逐条看过机器码）。
+  - 移动状态 8084B0：没在等路、手上也没路径 → 当帧失败（−2）；有旧路径 → 沿旧路径继续走，按“15 帧 + 终点移动超过 10%”的规则再发请求。
+- **我们原来**：computePath 一开头就 destroyPath。所以移动中的重发请求一旦没找到路（20 格搜索失败、closest path 也没有），单位就丢了路径：AIInternalMoveToState 等完路发现没路径 → 失败；FSM 85 CreatePath → 失败。
+- **改动**（AIUpdate.cpp）：
+  - computePath 先把手上的路径放到一边。放的同时照 destroyPath 的样子处理：m_path 置空、partial 置 FALSE、移动器目标置 NONE，所以搜索过程和原来一样。
+  - 找到新路径：照旧丢掉旧的、换上新的。
+  - 没找到：把旧路径放回，连同它原来的 partial 标记和移动器目标；推挤的 blockCount / blockedMark 清零。
+  - 手上有旧路径时不走 closest path（那是给手上没路径的单位用的 STAND-IN；原版这时交付空路）。
+  - 空交付时 doPathfind 不做终点认领（70D310 只在有路径时认领）。状态里按尾节点的认领照旧做（8084B0 的 6DD250、85 的 7F51E0）。
+  - 以下照旧：几条 quick path 分支先丢旧路径；延伸（extend）本来就保留旧路径；“被挡且卡住”时将军原有的那一支不动。
+  - 日志开关 `GGC_RA3_EMPTYPATH_LOG=1`，只打印：每次空交付打一行 [emptypath]。
+- **STAND-IN / 没做**：
+  - 攻击 / 接近 / 安全路径的交付仍然先 destroyPath（原版 70D310 是所有请求共用的交付口）。
+  - 等路期间沿车头前探、能走就往前挪（7DCFD0 模式 1）没有做。
+  - 70D310 开头的 AI+388 = 0 我们没有对应字段。
+  - 以上几条已记 DEFERRED。
+- **第一次冒烟作废**：补丁脚本插“放回”那段时误用了替换，把 computePath 里的 `TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );`（连同一行注释）删掉了。寻路器的忽略障碍 ID 不再复位，开关 =1 也不等于 HEAD，将军回放也变了。二分（pd4_xdiag / pd4_bisect）查到原因后，脚本改成在前面插入，并加了一道检查（scripts/removed_check.py）：相对 HEAD 删掉的每一行都要在“有意替换”清单上，否则不暂存。
+- **验证**（pd4_smoke 重跑，HEAD 159f0a1e0，轻量标准；h 在同一个 HEAD 上重做）：
+  - 编译只重编 AIUpdate.cpp。
+  - 将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x：对 crc_base 0 差，与 h 相同。规则 3 回放 m2n / m3n / m3b 0 差，m3f* 与 h 相同；m4n（规则 4 录像，只记录）变了。载入日志没有新增错误行。
+  - o 档（=1）对 h：a 28、t11 16、z 12、g3 5、g4 28（含 AI 局）、桥组 28、sg 18，CRC 和失败行全部相同。
+  - 日志开关只打印：t30_bridge / aiwalls / t20_f2 不开日志重跑，CRC 与开日志的相同。
+  - d 档对 h：
+    - 规则 3 全部相同；失败行没有任何变化（新红 0、转绿 0）。
+    - CRC 变了的 16 条，都是 [emptypath] 触发过的运行（括号内为次数）：a / t11 的 steer_choke（6）、steer_column（21）、steer_open（3）；g4 的 steer_open（3）、pf_survey2（2）、pf_survey3 / 5（各 35）、pf_survey4 / 6 / 12（各 1）。
+    - 电脑局 aiemergency（2）、aiwalls（1）、battle5k（4）的 CRC 变了，其余 AI 局不变。
+    - 抽查的 6 条（steer_* 三条、battle5k、aiwalls、pf_survey2），expect 的值与 h 逐行相同。
+    - 触发的都是“移动中重发请求、返回空路、手上有旧路就继续走”，和 31.1.12 一致。例：steer_column 第 36 帧，977 号单位去 (2621, 1181) 的请求没找到路，保留了终点在 (1870.5, 1360.5) 的部分路径；以前是丢掉旧路径，再用 closest path 补。
+- **改动文件**：GeneralsMD：AIUpdate.cpp（+77 −4）。
+
 ### 规则 4 · 寻路收尾 P-F（PF-10 UI-1）：界面拒绝走不到的移动
 - **范围**：寻路状态机收尾清单 PF-10（_p2；包序 _p4 P-F）；IDA 第三十三轮 R33-09（r33_results_B 2-1 .. 2-5，E1 + E2 + E3），第三十四轮 D_p3 第 4 节（雾中忽略属主的口径）。
 - **原版**：
