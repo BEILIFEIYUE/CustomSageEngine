@@ -60,6 +60,8 @@
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/SpecialPowerModule.h"	// (S-A2) ra3GiveKeptCommand
+#include "Common/SpecialPower.h"	// (S-A2)
 #include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/SageFsm.h"
 #include <typeinfo>
@@ -4271,6 +4273,28 @@ void AIUpdateInterface::ra3GiveKeptCommand()
 	if (!m_ra3KeptWhileIgnoring)
 		return;
 	m_ra3KeptWhileIgnoring = FALSE;
+	// (S-A2, K) a power's order kept (ra3KeepPowerOrder): through its module (gone with its module or its target)
+	if (m_ra3KeptPower != nullptr)
+	{
+		const SpecialPowerTemplate *power = m_ra3KeptPower;
+		m_ra3KeptPower = nullptr;
+		Object *me = getObject();
+		SpecialPowerModuleInterface *spm = me->getSpecialPowerModule(power);
+		Object *target = m_ra3KeptPowerTarget != INVALID_ID ? TheGameLogic->findObjectByID(m_ra3KeptPowerTarget) : nullptr;
+		const Bool gone = spm == nullptr || (m_ra3KeptPowerTarget != INVALID_ID && (target == nullptr || target->isEffectivelyDead()));
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: the power %s kept meanwhile %s\n", TheGameLogic->getFrame(),
+				(unsigned)me->getID(), power->getName().str(), gone ? "dropped (its module or target gone)" : "given");
+		if (gone)
+			return;
+		if (target != nullptr)
+			spm->doSpecialPowerAtObject(target, m_ra3KeptPowerOptions);
+		else if (m_ra3KeptPowerAtPos)
+			spm->doSpecialPowerAtLocation(&m_ra3KeptPowerPos, m_ra3KeptPowerAngle, m_ra3KeptPowerOptions);
+		else
+			spm->doSpecialPower(m_ra3KeptPowerOptions);
+		return;
+	}
 	if (!m_ra3HasCurrent || m_ra3Current.getCommandType() == AICMD_NO_COMMAND)
 		return;
 	m_ra3Stored = m_ra3Current;
@@ -4279,6 +4303,39 @@ void AIUpdateInterface::ra3GiveKeptCommand()
 		fprintf(stderr, "[ra3stored] frame %u object %u: the command kept while ignoring given\n", TheGameLogic->getFrame(),
 			(unsigned)getObject()->getID());
 	ra3RestoreStoredCommand();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S-A2, K) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3KeepPowerOrder( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle,
+	UnsignedInt options )
+{
+	if (power == nullptr || !ra3StoredCommandsOn() || !RA3StateMachine::usedFor(getObject()) || RA3Orders::givingModuleOrder())
+		return FALSE;
+	if (GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1')
+		return FALSE;
+	static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+	static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+	const Bool ignoring = (ignoreAI >= 0 && RA3WeaponStatuses::isOn(getObject(), ignoreAI)) ||
+		(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving));
+	if (!((ignoring && m_ra3BusyUntil != 0) || ra3FrozenNow()))
+		return FALSE;
+	m_ra3KeptPower = power;
+	m_ra3KeptPowerTarget = target != nullptr ? target->getID() : INVALID_ID;
+	m_ra3KeptPowerAtPos = target == nullptr && pos != nullptr;
+	if (m_ra3KeptPowerAtPos)
+		m_ra3KeptPowerPos = *pos;
+	m_ra3KeptPowerAngle = angle;
+	m_ra3KeptPowerOptions = options;
+	m_ra3HasCurrent = FALSE;	// (the one slot: over the command kept before)
+	m_ra3HasStored = FALSE;
+	m_ra3RestorePending = FALSE;
+	m_ra3KeptWhileIgnoring = TRUE;
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: power %s at %s kept, not run (busy / frozen)\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), power->getName().str(), target != nullptr ? "an object" : pos != nullptr ? "a place" : "none");
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4323,6 +4380,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 				m_ra3HasStored = FALSE;
 				m_ra3RestorePending = FALSE;
 				m_ra3KeptWhileIgnoring = TRUE;	// (the BUSY package, B3: ra3GiveKeptCommand)
+				m_ra3KeptPower = nullptr;	// (S-A2, K: the last one wins)
 			}
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d kept, not run (IGNORE_AI_COMMAND / IS_LEAVING_FACTORY)\n",
@@ -4364,6 +4422,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		m_ra3HasStored = FALSE;
 		m_ra3RestorePending = FALSE;
 		m_ra3KeptWhileIgnoring = FALSE;	// (the BUSY package, B3: it runs)
+		m_ra3KeptPower = nullptr;	// (S-A2, K)
 	}
 	// (S3-3, IDA round 11 11.6) a command of the player's or a script's (not its own modules', not an ability's button) while
 	// an ability goes on: the original's main machine leaves state 96 and calls the ability off when it may be, without

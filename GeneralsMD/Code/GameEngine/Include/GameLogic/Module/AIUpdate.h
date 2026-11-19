@@ -37,6 +37,7 @@
 
 class AIGroup;
 class AIStateMachine;
+class SpecialPowerTemplate;	// (S-A2) ra3KeepPowerOrder
 class AttackPriorityInfo;
 class DamageInfo;
 class DozerAIInterface;
@@ -690,6 +691,14 @@ public:
 	Bool ra3FrozenNow() const;
 	/// (the BUSY package, B3) a command kept, not run, while it ignored its commands (IGNORE_AI_COMMAND) runs now
 	void ra3GiveKeptCommand();
+	/// (S-A2, K; R34-01 (c), E1+E2: 787500 keeps every command, an ability's order 85 too; t33cE (E3): the Yari 1021's
+	/// second kamikaze kept over five moves, started again as its busy time ended) a power's order straight to its module
+	/// (the player's MSG_RA3_POWER, the AI player's, a scenario's: ours go round the AI's commands) while an ability's busy
+	/// time (IGNORE_AI_COMMAND / IS_LEAVING_FACTORY on) or frozen time runs: kept in the one slot instead (the last one wins:
+	/// over the command kept before, and a command after it drops it), given back through its module at the end
+	/// (ra3GiveKeptCommand). TRUE: kept. STAND-IN: only while our busy / frozen deadline runs (it gives back), only
+	/// RA3SpecialAbilityUpdate's powers. Rules 4; GGC_RA3_ABILITY_KEEPPOWER_OLD=1: none (RA3SpecialAbilityUpdate)
+	Bool ra3KeepPowerOrder( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
 	static Bool ra3StoredCommandsOn();	///< GGC_RA3_STORED_OLD=1: none
 	static Bool ra3StoredLog();
 
@@ -991,6 +1000,12 @@ private:
 	UnsignedInt			m_ra3BusyUntil = 0;			///< (the BUSY package, B1) see ra3StartBusy (not saved, not in the CRC)
 	Bool				m_ra3BusyOwnsIgnore = FALSE;	///< (B1) IGNORE_AI_COMMAND was put on by the busy time (cleared at its end)
 	UnsignedInt			m_ra3FreezeUntil = 0;		///< (the BUSY package, B2) see ra3StartFreeze (not saved, not in the CRC)
+	const SpecialPowerTemplate *m_ra3KeptPower = nullptr;	///< (S-A2, K) see ra3KeepPowerOrder (not saved, not in the CRC)
+	ObjectID			m_ra3KeptPowerTarget = INVALID_ID;
+	Bool				m_ra3KeptPowerAtPos = FALSE;
+	Coord3D				m_ra3KeptPowerPos;
+	Real				m_ra3KeptPowerAngle = 0.0f;
+	UnsignedInt			m_ra3KeptPowerOptions = 0;
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

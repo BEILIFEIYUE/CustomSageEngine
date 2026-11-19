@@ -180,6 +180,30 @@ static Bool busyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_BUS
 static Bool freezeOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_FREEZE_OLD")); }
 static Bool trigStatusOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_TRIGSTATUS_OLD")); }
 Bool RA3SpecialAbilityUpdate::optParseOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_OPTPARSE_OLD")); }
+// (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
+static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
+static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
+static Int s_ownCalls = 0;	///< (S-A2, K) inside its own trigger (the chained power, a weapon's power): not kept
+
+//-------------------------------------------------------------------------------------------------
+/** (S-A2, B6; R34-05b, E1: 7CBA60 with no target object and no place fires where it stands; 70B2A0 then moves that point by
+	the weapon's scatter: a radius above 0.001 -> angle = rand(0, 2 pi), then radius = rand(0, it), two logic draws, point
+	+= (cos, sin) x radius) the radius: the original's [[[module+0xBC]+4]+4]+0x24, its name to be checked; ours the weapon's
+	ScatterRadius (STAND-IN). No stock WeaponFire ability's weapon has one (24 of them, E6 11-19): for mods. Whether the
+	original's fire (790FB0) at that point scatters again is not known; ours does (Weapon.cpp, ScatterRadius at a place) */
+//-------------------------------------------------------------------------------------------------
+static void noTargetScatter( Coord3D &at, const Object *target, Bool atPos, const WeaponTemplate *weapon )
+{
+	if (target != nullptr || atPos || weapon == nullptr || !noTargetOn())
+		return;
+	const Real radius = weapon->getScatterRadius();
+	if (radius <= 0.001f)
+		return;
+	const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+	const Real r = GameLogicRandomValueReal(0.0f, radius);
+	at.x += r * DETMATH_cosf(angle);
+	at.y += r * DETMATH_sinf(angle);
+}
 
 //-------------------------------------------------------------------------------------------------
 /** GGC_RA3_ABILITY=1: the abilities' steps in the log */
@@ -254,9 +278,15 @@ RA3SpecialAbilityUpdate::~RA3SpecialAbilityUpdate()
 /** Its special power: at a unit, a place, or none (around itself). Not while it is still at the last one. */
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
-	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
+	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt commandOptions )
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	// (S-A2, K: AIUpdateInterface::ra3KeepPowerOrder) its order while its unit is busy or frozen from an ability: kept in
+	// the one slot, not started (not an order from its own trigger: the chained power, a weapon's power)
+	if (specialPowerTemplate != nullptr && specialPowerTemplate == d->m_specialPowerTemplate && s_ownCalls == 0 && keepPowerOn())
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			if (ai->ra3KeepPowerOrder(specialPowerTemplate, targetObj, targetPos, s_orderAngle, commandOptions))
+				return TRUE;
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
 		return FALSE;
 	m_target = targetObj ? targetObj->getID() : INVALID_ID;
@@ -624,11 +654,13 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					FXList::doFXObj(d->m_dominatedFX, o);
 			}
 		}
+		++s_ownCalls;	// (S-A2, K) to the chained power's end
 		// (R5.13) a weapon whose projectile is the object itself (ProjectileSelf: the Sickle's leap): it flies there
 		RA3SelfProjectileUpdate *self = d->m_weapon && d->m_weapon->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
 		if (self)
 		{
 			aimPoint(aim);
+			noTargetScatter(aim, target, m_atPos, d->m_weapon);	// (S-A2, B6)
 			self->launch(d->m_weapon, target, aim);
 		}
 		else if (d->m_weapon)
@@ -651,6 +683,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			else
 			{
 				aimPoint(aim);
+				noTargetScatter(aim, target, m_atPos, d->m_weapon);	// (S-A2, B6)
 				TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, &aim);
 			}
 			firing[0] = -1;
@@ -677,6 +710,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				else
 					next->doSpecialPower(0);
 			}
+		--s_ownCalls;	// (S-A2, K)
 		// (multi-game 1.3.17a) a teleport: there now
 		if (d->m_teleport)
 			teleportTo(aim);

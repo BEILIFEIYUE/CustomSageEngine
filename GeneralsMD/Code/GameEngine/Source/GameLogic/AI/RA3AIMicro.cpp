@@ -89,6 +89,7 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/LogicSwitch.h"	// (c50) GGC_LOGIC_ENV
 #include "Common/OpenCNCRules.h"	// (c50) rules 4
+#include "GameLogic/AIPathfind.h"	// (S-A2) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (c50) the miners' forced wanting
 
 using RA3AI::reportFrames;
@@ -126,6 +127,23 @@ Real healthOf(const Object *o)
 {
 	const BodyModuleInterface *body = o->getBodyModule();
 	return body && body->getMaxHealth() > 0.0f ? body->getHealth() / body->getMaxHealth() : 1.0f;
+}
+
+/// (S-A2, SM-03; t33cE, E3: the Imperial computer's three kamikazes were all message 513, a power at an object; that the
+/// original goes by the power's TargetType is inferred) an ability is used at an object when its command's Options say so,
+/// or (rules 4) when its power's TargetType is OBJECT or OBJECT_OR_LOCATION: the stock commands with empty Options
+/// Command_ToggleKamikazeAttackSpecialPower, _ActivatePilotSnipeSpecialPower, _ActivateEMPCruiseMissleSpecialPower,
+/// _TriggerRushAttackSpecialPower, _RammingSpeed, _TriggerEmperorRushAttackSpecialPower (before: at none; the Yari flew to
+/// its own feet, 266 times in ai6v6, e6y0). Only the micromanager's (the player's powers, RA3AIPowers: as they were).
+/// GGC_RA3_AI_POWER_TARGETTYPE_OLD=1: the Options only, as before
+Bool atObjectOf(const RA3AI::AbilityDef &a)
+{
+	if (a.atObject)
+		return TRUE;
+	if (a.targetType != 2 && a.targetType != 3)
+		return FALSE;
+	return Pathfinder::ra3Rules4Game() &&
+	       !(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD")[0] == '1');
 }
 
 /// hit within that many frames
@@ -379,7 +397,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 			case RA3AI::PU_DISCHARGE:
 			{
 				const Real radius = a.weapon ? std::max(a.weapon->getPrimaryDamageRadius(WeaponBonus()), 25.0f) : a.distance;
-				if (!a.atObject && !a.atPosition)
+				if (!atObjectOf(a) && !a.atPosition)	// (S-A2, SM-03)
 				{
 					// round itself
 					const Real worth = worthAround(*unit->getPosition(), radius);
@@ -416,7 +434,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				}
 				if (best && bestValue > a.totalValue)
 				{
-					if (a.atObject)
+					if (atObjectOf(a))	// (S-A2, SM-03)
 						RA3Orders::aiPlayerPowerAtObject(unit, spm, best, 0);
 					else
 					{
@@ -430,7 +448,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 			case RA3AI::PU_RUSH_ATTACK:
 				if (!enemies.empty() && enemies.front().d2 <= 350.0f * 350.0f)
 				{
-					if (a.atObject)
+					if (atObjectOf(a))	// (S-A2, SM-03)
 						RA3Orders::aiPlayerPowerAtObject(unit, spm, enemies.front().obj, 0);
 					else if (a.atPosition)
 					{
@@ -444,7 +462,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				break;
 			case RA3AI::PU_SPEED_BOOST:
 				// (on its way to a target far off; not the aircraft's way back to their airfield)
-				if (!a.atObject && !a.atPosition && !strstr(a.command, "ReturnToAirfield") && ai->isMoving() &&
+				if (!atObjectOf(a) && !a.atPosition && !strstr(a.command, "ReturnToAirfield") && ai->isMoving() &&
 				    distance2(*unit->getPosition(), o.at) > 600.0f * 600.0f && enemies.empty())
 				{
 					RA3Orders::aiPlayerPower(unit, spm, 0);
@@ -452,7 +470,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				}
 				break;
 			case RA3AI::PU_INVULNERABILITY:
-				if (!a.atObject && !a.atPosition && hitLately(unit, LOGICFRAMES_PER_SECOND) && healthOf(unit) < 0.7f)
+				if (!atObjectOf(a) && !a.atPosition && hitLately(unit, LOGICFRAMES_PER_SECOND) && healthOf(unit) < 0.7f)
 				{
 					RA3Orders::aiPlayerPower(unit, spm, 0);
 					used = TRUE;

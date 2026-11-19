@@ -129,6 +129,37 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-A2：电脑技能按 TargetType 对物体放，无目标时打脚下加散布，直达模块的技能命令也进存命令槽
+- **范围**：寻路状态机收尾清单 SM-03（_p3）；IDA 第三十四轮 R34-05b（r34_results_A_p3，E1）、R34-01 (c)（787500 存任何命令，E1+E2）；原版录像 t33cE（_p3 第六节，E3）。
+- **原版**：
+  - 帝国电脑局的 3 次神风都是消息 513，即对物体放（E3）。"电脑按技能的 TargetType 决定对物体放"是推测。
+  - 7CBA60：没有目标物体、也没有点时，开火点取自身位置；随后 70B2A0 按武器的散布半径（> 0.001）偏移，先抽角度 rand(0, 2π)，再抽半径 rand(0, r)，共两次逻辑随机（E1）。
+  - 787500：忙碌期间任何来源的命令都存进同一格，技能命令 85 也在内（E1+E2）。
+- **改动**（规则 4；每个开关 `=1` 回到旧行为）：
+  - `GGC_RA3_AI_POWER_TARGETTYPE_OLD`（新）：电脑微操发技能时，命令的 Options 没写目标，就看技能的 TargetType，OBJECT / OBJECT_OR_LOCATION 按对物体放。
+    - 原版数据里受影响的是 6 条命令：亚利神风、娜塔莎狙击驾驶员、航母 EMP 导弹、三种冲撞（TriggerRushAttack、RammingSpeed、TriggerEmperorRushAttack）。
+    - 只改微操。玩家级技能（RA3AIPowers）不动。
+  - `GGC_RA3_ABILITY_NOTARGET_OLD`（新）：没有目标、没有点时，开火点（自身位置）按武器的 ScatterRadius 散布，两次逻辑随机，先角度后半径。
+    - 原版数据里 24 个 WeaponFire 技能的武器都没有散布，这一项只对 mod 起作用。
+    - STAND-IN：原版半径字段的名字待核。
+  - `GGC_RA3_ABILITY_KEEPPOWER_OLD`（新）：补 S-A1 的缺口。
+    - **S-A1（bffb5c6ab）提交说明里的"abilities too"（技能命令也存一格）当时并未覆盖我们实际发技能的路径**：它只管按钮命令（AICMD_COMMANDBUTTON*），而我们的玩家（MSG_RA3_POWER）、电脑和场景发技能都直接调技能模块，没经过这一格，忙碌期间照样立即开始。由 K 补上。
+    - 现在这类命令在技能的忙碌 / 冻结期间也存进同一格：后写覆盖，和普通命令互相覆盖。到期时经技能模块交还。
+    - STAND-IN（已记 DEFERRED）：只管 RA3SpecialAbilityUpdate 的技能；只在我们的忙碌 / 冻结截止帧期间存；交还时不再查是否就绪；技能自己触发时发出的命令（连锁技能、武器的技能效果）不存。
+- **abilitybusy 新增 C 段**：存命令槽的机制测试，不套 t33cE 的数字（那段时序要等干扰器问题解决）。按 e6sa2 定标写期望，场景帧 = 逻辑帧 − 2。
+  - 第二艘阿库拉：鱼雷在 108 触发，忙到 123。
+  - 期间 3 条移动存下；充能后第二次鱼雷在 118 存下，盖掉移动。
+  - 124 交还鱼雷并触发，忙到 139；140 没有可交还的命令，阿库拉原地不动。
+  - 旧行为（`=1`）：第二次鱼雷在 119 立即触发，135 交还最后一条移动，阿库拉开走。
+- **验证**（e6sa2，HEAD bffb5c6ab，轻量标准；提交作业在 PF-04 之后的 HEAD 上复核，见末项）：
+  - 编译 195 个文件。将军回放 5 个对 crc_base 0 差；规则 3 的 m2n / m3n / m3b 0 差，m3f* 与 HEAD 相同。
+  - `=1` 对 HEAD：a 28、t11 16、z 12、技能 9 个、sg 18、g3 3，CRC 和失败行全部相同。新行为下规则 2 / 3 的技能 9 个与 HEAD 相同。
+  - **新行为对旧行为：已有场景 0 差。**
+  - abilitybusy：新行为 14 过 0 失败，旧行为 13 过 0 失败。
+  - ai6v6（只记，bffb5c6ab 上）：HEAD 的 544 次神风全是 at none；新行为只有 4 次，全部对船（3 次纳吉纳塔，1 次纳吉纳塔沉没时的 _Collapse 残骸），3 艘亚利都撞上即死。
+  - 提交前复核（commit_sa2，PF-04 之后的 HEAD）：删行防呆重核；抽查 steer_open、garrison、abilities、toggles、navalabilities 旧行为 = HEAD、新行为 = 旧行为；abilitybusy 新行为 14 过 0 失败、旧行为 13 过 0 失败；将军回放 test1 / 6v6 / 6v6m2 对 crc_base 0 差。
+- **改动文件**：GeneralsMD：Include/GameLogic/RA3AIData.h、Include/GameLogic/Module/AIUpdate.h，AI/RA3AIData.cpp、AI/RA3AIMicro.cpp，Object/Update/AIUpdate.cpp，Object/SpecialPower/RA3SpecialAbilityUpdate.cpp；tools/ra3/scenarios/abilitybusy.txt。
+
 ### 规则 4 · 寻路收尾 PF-04（含 PF-03）：圆角写进路径，一条链、一个游标（GGC_RA3_RING2_CURVE_OLD），默认新
 - **范围**：寻路状态机收尾清单的 PF-04（t20_f2 第 73 行）和同根的 PF-03（test31_t6o 第 67 / 69 / 80 行）。E6 的诊断交接在 e6_fs/pf04/README.md；做法 (a) 由协调定。只在规则 4 的红警局里生效，开关设 1 时等于 HEAD。
 - **原版**（goal20.c 6AD3A0、ns25.c 698B70 / 698A40、pq23.c 68D860 / 6B1F50）：

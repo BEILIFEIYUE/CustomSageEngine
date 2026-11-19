@@ -291,6 +291,7 @@ struct AbilityDef
 	Int manager = PM_MICRO_MANAGER;
 	Bool atObject = FALSE;					///< (the command's Options) at an object ...
 	Bool atPosition = FALSE;				///< ... at a place; neither: none
+	Int targetType = 4;						///< (S-A2, SM-03) its power's TargetType (2 OBJECT, 3 OBJECT_OR_LOCATION, 4 NONE): RA3AIMicro
 	Real distance = 100.0f;
 	Real healthFraction = 0.0f;
 	KindOfMaskType include, exclude;		///< TargetObjectInclude, TargetObjectExclude

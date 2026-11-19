@@ -973,6 +973,9 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		// (LogicCommandOptions: NEED_TARGET_ENEMY_OBJECT, _NEUTRAL_, _ALLY_ 0..2; NEED_TARGET_POS 8)
 		a.atObject = cv.flag("Options", 0) || cv.flag("Options", 1) || cv.flag("Options", 2);
 		a.atPosition = cv.flag("Options", 8);
+		// (S-A2, SM-03) its power's TargetType (SpecialPowerTemplateTargetType, as RA3UIData reads it: LOCATION 0,
+		// LOCATION_AND_ANGLE 1, OBJECT 2, OBJECT_OR_LOCATION 3, NONE 4; RA3AIMicro's atObjectOf)
+		a.targetType = sp->data ? Sage::TokenObject::root(*sp).getInt("TargetType", 4) : 4;
 		a.distance = info.real("Distance", 100.0f);
 		a.healthFraction = info.real("HealthFraction");
 		namedBits(info, "TargetObjectInclude", a.include);

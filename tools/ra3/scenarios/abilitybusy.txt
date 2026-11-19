@@ -111,4 +111,30 @@ every 1: report yr et
 67: yr2 move near yr2 0 -240
 68: yr2 ability RA3_SpecialPower_KamikazeAttack et2
 every 1: report yr2 et2
+# C (S-A2, the coordinator 11-19): the store slot itself, a mechanism test, NOT t33cE's numbers (that timing waits on the
+# scrambler, DEFERRED). A second Akula, its torpedoes (no target: straight ahead, west, at nothing; busy
+# 1.0 s from the trigger, as ac in B), three moves while busy, its power made ready again (charge) and the torpedoes again,
+# a power's order straight to its module as the player's (MSG_RA3_POWER) and the AI player's go: the slot keeps only the
+# last one, the torpedoes, given back as the busy time ends; the moves dropped (GGC_RA3_ABILITY_KEEPPOWER_OLD; =1: the
+# second torpedoes at once, the last move kept and run after). [ra3stored] lines
+100: spawn a2 me SovietAntiNavyShipTech2 at 330 2150 facing 180
+101: a2 stance HOLD_FIRE
+101: a2 stop
+104: measure a2
+105: a2 ability RA3_SpecialPower_SuperTorpedos
+109: a2 move near a2 0 -120
+111: a2 move near a2 30 -120
+113: a2 move near a2 -20 -120
+115: a2 charge RA3_SpecialPower_SuperTorpedos
+116: a2 ability RA3_SpecialPower_SuperTorpedos
+every 1: report a2
+# C, expectations from e6sa2's calibration (11-19, HEAD bffb5c6ab + S-A2; t = the logic frame - 2; [ra3stored]): the first
+# torpedoes triggered at logic 108, busy till 123; the moves (logic 111 / 113 / 115) kept, the torpedoes (118) kept over
+# them; at 124 the busy time over, the torpedoes given and triggered (busy till 139), nothing given at 140: a2 stays.
+# With KEEPPOWER_OLD=1: the second torpedoes at once (119, busy till 134), the last move given at 135, a2 off at t=141
+120: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 ready RA3_SpecialPower_SuperTorpedos
+126: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
+170: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 distance at 330 2150 < 1
+120: ifr4old GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
+150: ifr4old GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 moving
 300: quit
