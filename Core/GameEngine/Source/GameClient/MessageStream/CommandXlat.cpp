@@ -78,6 +78,8 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/AI.h"			// OpenCNC (P-F PF-10)
+#include "GameLogic/AIPathfind.h"	// OpenCNC (P-F PF-10)
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/GhostObject.h"
@@ -1147,6 +1149,55 @@ static Object *iNeedAHero()
 }
 
 //------------------------------------------------------------------------------------
+//------------------------------------------------------------------------------------
+// OpenCNC (rules 4, P-F PF-10 UI-1; IDA round 33 R33-09, r33_results_B.md 2-1 .. 2-5, E1 + E2 + E3; round 34 D_p3 4): Red
+// Alert 3's move, attack move and force move on the ground go only if a selected unit can reach the point. A87170 asks the
+// selected drawables in turn (A9A710) and stops at the first that can; none can: no order at all -- the forbidden cursor,
+// no message, no voice (r31 T1: 6670 times, E3; the user's test19-2: the room closed by 22 power plants, F1). A9A710:
+// no object, a STRUCTURE, not mobile (717410) or no AI: skipped; the point not seen by the local player (our shroud not
+// CLEAR, off the map too): the owner of the point's cell of type 4 (690B30) is ignored, its +0xF8 taken as set (E2: 7C1D99
+// clears it, 735C90 sets it, not exported: STAND-IN); 7D1670's enclose veto: none (no EncloseBehavior of ours: STAND-IN);
+// 796D50 -> 6AF940 = Pathfinder::ra3QuickReach (6AF3A0 on the level-1 zones, which keep the structures: what the
+// hierarchical search asks too), with the unit's own locomotor set (a loaded transport ship's
+// TransportShipLocomotorForUnitInteraction: not ours, STAND-IN). Rules 4 (Pathfinder::ra3Rules4Game); GGC_RA3_UI_REACH_OLD=1:
+// Generals' test (the shroud passes; isQuickPathAvailable without the structures) for the cursor only and the order always
+// given, as before. Client only (no CRC); but an order refused is not in the replay
+static Bool ra3UiReachOn()
+{
+	static const Bool old = getenv("GGC_RA3_UI_REACH_OLD") && getenv("GGC_RA3_UI_REACH_OLD")[0] == '1';
+	return !old && TheGlobalData->m_ra3Only && TheAI != nullptr && TheAI->pathfinder() != nullptr && Pathfinder::ra3Rules4Game();
+}
+
+/// (P-F PF-10) A87170 / A9A710: some selected unit reaches pos
+static Bool ra3SelectionCanReach( const Coord3D *pos )
+{
+	Pathfinder *pf = TheAI->pathfinder();
+	ObjectID ignore = INVALID_ID;
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if( me == nullptr || ThePartitionManager->getShroudStatusForPlayer( me->getPlayerIndex(), pos ) != CELLSHROUD_CLEAR )
+	{
+		const Pathfinder::RA3Cell *c = pf->ra3Cell( (Int)( pos->x * 0.05f ), (Int)( pos->y * 0.05f ) );
+		if( c != nullptr && c->type == 4 && c->owner != INVALID_ID )
+			ignore = c->owner;
+	}
+	const DrawableList *all = TheInGameUI->getAllSelectedDrawables();
+	for( DrawableList::const_iterator it = all->begin(); it != all->end(); ++it )
+	{
+		const Object *obj = (*it) ? (*it)->getObject() : nullptr;
+		if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) || !obj->isMobile() )
+			continue;
+		const AIUpdateInterface *ai = obj->getAI();
+		if( ai == nullptr )
+			continue;
+		if( pf->ra3QuickReach( "ui", obj, ai->getLocomotorSet(), obj->getPosition(), pos, ignore ) )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// (P-F PF-10) the point a move's reach is asked at, when not the click's (A8CF20: the object's position)
+static const Coord3D *s_ra3UiReachAt = nullptr;
+
 /**
  * Create DO_MOVE_TO messages for each selected object, instructing it to move to the given location.
  */
@@ -1182,6 +1233,14 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 		else
 		{
 			msgType = GameMessage::MSG_DO_MOVETO;
+		}
+		// OpenCNC (rules 4, P-F PF-10 UI-1): a move, attack move or force move nobody selected can reach: no order, no voice
+		// (A81EA0 not called: the click handler returns 1). The waypoint mode as before (the original's not read)
+		if( commandType == DO_COMMAND && ra3UiReachOn()
+			&& ( msgType == GameMessage::MSG_DO_MOVETO || msgType == GameMessage::MSG_DO_ATTACKMOVETO || msgType == GameMessage::MSG_DO_FORCEMOVETO )
+			&& !ra3SelectionCanReach( s_ra3UiReachAt != nullptr ? s_ra3UiReachAt : pos ) )
+		{
+			return GameMessage::MSG_INVALID;
 		}
 		if( commandType == DO_COMMAND )
 		{
@@ -2480,6 +2539,16 @@ GameMessage::Type CommandTranslator::handleInvalidShotCommand( const Coord3D *po
 	return msgType;
 }
 
+// OpenCNC (P-F PF-10, the scenario tool): the default move on the ground for the current selection, the team taken as there
+GameMessage::Type CommandTranslator::ra3ScenarioMoveOrder( const Coord3D *pos, CommandEvaluateType type )
+{
+	const Bool had = m_teamExists;
+	m_teamExists = true;
+	const GameMessage::Type t = handleDefaultMoveCommand( nullptr, nullptr, pos, type );
+	m_teamExists = had;
+	return t;
+}
+
 GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, Drawable *drawableInWay, const Coord3D *pos, CommandEvaluateType type )
 {
 	GameMessage::Type msgType = GameMessage::MSG_INVALID;
@@ -2494,6 +2563,15 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 
 	//Before we issue a move order or hint, check to see if we can even move there!
 	Bool validQuickPath = FALSE;
+	// OpenCNC (rules 4, P-F PF-10 UI-1): Red Alert 3's test (ra3SelectionCanReach): no pass for the shroud, the structures
+	// in, no CLIFF locomotor case (6AF3A0 asks the surfaces); on an object taken as a move (R10.1 below) at its position
+	const Object *ra3Other = draw ? draw->getObject() : nullptr;
+	const Bool ra3OnObject = ra3Other && TheGlobalData->m_ra3Only && !ra3Other->isLocallyControlled();
+	if( ra3UiReachOn() )
+	{
+		validQuickPath = ra3SelectionCanReach( ra3OnObject ? ra3Other->getPosition() : pos );
+	}
+	else
 	// Make sure to only to the check if the shroud is CLEARED.  If it is fogged or shrouded, SKIP THE CHECK.  jba [3/11/2003]
 	if( ThePartitionManager->getShroudStatusForPlayer( ThePlayerList->getLocalPlayer()->getPlayerIndex(), pos ) != CELLSHROUD_CLEAR )
 	{
@@ -2545,7 +2623,13 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		const Object *other = draw ? draw->getObject() : nullptr;
 		const Bool ra3Place = other && TheGlobalData->m_ra3Only && !other->isLocallyControlled();
 		if ( draw == nullptr || ra3Place )
+		{
+			// OpenCNC (rules 4, P-F PF-10): on such an object the reach is to its position (A8CF20; its test of the selection --
+			// 6FBA30 / 6DDA90 / +0x88 bit 12 -- not read: STAND-IN)
+			s_ra3UiReachAt = ra3Place ? other->getPosition() : nullptr;
 			msgType = issueMoveToLocationCommand( pos, drawableInWay, type );
+			s_ra3UiReachAt = nullptr;
+		}
 	}
 	else
 	{

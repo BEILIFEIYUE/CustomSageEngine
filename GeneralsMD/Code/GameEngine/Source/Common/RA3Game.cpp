@@ -487,6 +487,9 @@ void report(UnsignedInt frame)
 //                              above the ground there: the nuggets that UseTarget, the Tesla bolts)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit> | <where>     report <unit> [<unit> ...]
+//   uimove <unit> <where>              (P-F PF-10: the unit selected, the local player's click on the ground there as the
+//                                       interface takes it (CommandTranslator: a move; under rules 4 refused when nobody
+//                                       selected reaches it); "[ra3scenario] uimove ...: issued <message> | refused")
 //   reveal                              (R7.8 (4): the local player sees the whole map from now on)
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> healthpct <|<=|=|>=|> <percent>   (bridges, commit 4: of its full health; B8's 66.67)
@@ -508,6 +511,8 @@ void report(UnsignedInt frame)
 //   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
 //   expect <unit> locomotorset <SET_NORMAL | SET_NORMAL_UPGRADED | ...>   (the set it moves with now)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
+//   expect <unit> uimove <where> issued | refused      (P-F PF-10: the unit selected, the interface's cursor for a move there:
+//                                                        a move's, or the forbidden one)
 //   expect <unit> touches | nottouches <unit2>           (R11.5 (5): whether their geometries meet now, all their shapes)
 //   expect <unit> radius <|<=|=|>=|> <value>             (R11.5 (5): its bounding circle)
 //   expect <squad> members <|<=|=|>=|> <n>               (1.3.2: how many members of an infantry squad are alive)
@@ -2635,6 +2640,27 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u shot %s", t, w[1].c_str());
 		return;
 	}
+	// (P-F PF-10) uimove <unit> <where>: the unit selected, a click on the ground there through the interface (a move)
+	if (w[0] == "uimove" && w.size() >= 4)
+	{
+		Object *o = unitByName(w[1]);
+		size_t k = 2;
+		Coord3D at;
+		if (!o || !o->getDrawable() || !TheInGameUI || !parseWhere(w, k, at))
+		{
+			scn("t=%u uimove %s: no such unit or place", t, w[1].c_str());
+			return;
+		}
+		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+		TheInGameUI->deselectAllDrawables();
+		TheInGameUI->selectDrawable(o->getDrawable());
+		// (the logic's selection too, as the interface sends it on selecting: the order is for what the logic has selected)
+		RA3Commands::postSelect(std::vector<const Object *>{o});
+		static CommandTranslator s_ui;
+		const GameMessage::Type m = s_ui.ra3ScenarioMoveOrder(&at, CommandTranslator::DO_COMMAND);
+		scn("t=%u uimove %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
+		return;
+	}
 	if ((w[0] == "select" || w[0] == "camera") && w.size() >= 2)
 	{
 		// (R7.8 (4)) camera <where>: a place
@@ -3240,6 +3266,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
 			expectResult(c, other && (what == "touches" ? touches : !touches), text);
 			return;
+		}
+		if (what == "uimove" && w.size() >= 5)
+		{
+			// (P-F PF-10) the unit selected: the interface's cursor for a move on the ground there (DO_HINT)
+			size_t k = 3;
+			Coord3D at;
+			if (o && o->getDrawable() && TheInGameUI && parseWhere(w, k, at) && k < w.size() && (w[k] == "issued" || w[k] == "refused"))
+			{
+				at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+				TheInGameUI->deselectAllDrawables();
+				TheInGameUI->selectDrawable(o->getDrawable());
+				static CommandTranslator s_uiHint;
+				const GameMessage::Type m = s_uiHint.ra3ScenarioMoveOrder(&at, CommandTranslator::DO_HINT);
+				const bool issued = m != GameMessage::MSG_DO_INVALID_HINT && m != GameMessage::MSG_INVALID;
+				snprintf(text, sizeof(text), "%s uimove at %.1f %.1f %s (cursor %d)", w[1].c_str(), at.x, at.y, w[k].c_str(), (int)m);
+				expectResult(c, w[k] == "issued" ? issued : !issued, text);
+				return;
+			}
 		}
 		if ((what == "canenter" || what == "cannotenter") && w.size() >= 4)
 		{

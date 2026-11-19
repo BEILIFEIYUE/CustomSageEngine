@@ -1,0 +1,52 @@
+# ui_reach (P-F PF-10 UI-1, E6 2026-11-18; claude_docs 寻路状态机收尾清单_p2 PF-10, r33_results_B 2-1 .. 2-5, r34_results_D_p3 4;
+# the layout: T20-2a / F1, r32_trace_F1.md 2 and r32_F1_tools/data/plants.txt, E3): the interface refuses a move on the ground
+# nobody selected can reach (rules 4; GGC_RA3_UI_REACH_OLD=1: as before, the order always given). The original (E3, F1): with
+# the Conscript C selected the cursor over the room the 22 power plants close was the red forbidden one for ~530 frames and
+# no move was sent. The sea and the cliff: 6AF940 by the same test (E2); the original's cursor there not recorded (E0).
+# "expect <unit> uimove <where> issued | refused": the cursor (DO_HINT); "uimove <unit> <where>": the click (DO_COMMAND), the
+# order (if any) carried out a frame later (messages: on).
+# Map: -ra3skirmish map_mp_2_feasel1
+timebase: 15
+messages: on
+players: 1
+faction: Soviet
+0: spawn yard me SovietConstructionYard at 1513.84 2283.33 facing 315   # T20-2a: 987, unpacked f2444
+0: spawn w1 me SovietPowerPlant at 1482.02 2166.65 facing 315   # grid (97, 86), 988
+0: spawn w2 me SovietPowerPlant at 1524.44 2124.23 facing 315   # grid (99, 86), 989
+0: spawn w3 me SovietPowerPlant at 1566.87 2081.80 facing 315   # grid (101, 86), 990
+0: spawn w4 me SovietPowerPlant at 1609.30 2039.38 facing 315   # grid (103, 86), 991
+0: spawn w5 me SovietPowerPlant at 1651.72 1996.95 facing 315   # grid (105, 86), 992
+0: spawn w6 me SovietPowerPlant at 1439.59 2124.23 facing 315   # grid (97, 84), 993
+0: spawn w7 me SovietPowerPlant at 1609.30 1954.52 facing 315   # grid (105, 84), 994
+0: spawn w8 me SovietPowerPlant at 1397.16 2081.80 facing 315   # grid (97, 82), 995
+0: spawn w9 me SovietPowerPlant at 1439.59 2039.38 facing 315   # grid (99, 82), 999
+0: spawn w10 me SovietPowerPlant at 1482.02 1996.95 facing 315   # grid (101, 82), 1000
+0: spawn w11 me SovietPowerPlant at 1524.44 1954.52 facing 315   # grid (103, 82), 1007
+0: spawn w12 me SovietPowerPlant at 1566.87 1912.10 facing 315   # grid (105, 82), 1008
+0: spawn w13 me SovietPowerPlant at 1354.74 2039.38 facing 315   # grid (97, 80), 1009
+0: spawn w14 me SovietPowerPlant at 1524.44 1869.67 facing 315   # grid (105, 80), 1010
+0: spawn w15 me SovietPowerPlant at 1312.31 1996.95 facing 315   # grid (97, 78), 1011
+0: spawn w16 me SovietPowerPlant at 1482.02 1827.24 facing 315   # grid (105, 78), 1012
+0: spawn w17 me SovietPowerPlant at 1269.88 1954.52 facing 315   # grid (97, 76), 1013
+0: spawn w18 me SovietPowerPlant at 1439.59 1784.82 facing 315   # grid (105, 76), 1014
+0: spawn w19 me SovietPowerPlant at 1227.46 1912.10 facing 315   # grid (97, 74), 1015
+0: spawn w20 me SovietPowerPlant at 1397.16 1742.39 facing 315   # grid (105, 74), 1016
+0: spawn w21 me SovietPowerPlant at 1185.03 1869.67 facing 315   # grid (97, 72), 1017
+0: spawn w22 me SovietPowerPlant at 1354.74 1699.96 facing 315   # grid (105, 72), 1018
+0: spawn C me SovietAntiInfantryInfantry at 1110 1630 facing 45   # T20-2a: 979 at (1110, 1630)
+0: everyone stance HOLD_FIRE
+every 10: report C
+# the cursor
+10: expect C uimove at 1514 2029 refused   # the room's middle (the original: refused, E3 T20-2a / F1)
+10: expect C uimove at 1200 1600 issued    # open ground by C
+10: expect C uimove at 970 2530 refused    # the sea: a 20-unit cell of deep water (7) (E0: the original's cursor not recorded)
+10: expect C uimove at 1050 2730 refused   # a cliff: the 20-unit cell (52, 136) of type 2 (E0: the original's cursor not recorded)
+# the click: refused -> no order, C stays
+12: uimove C at 1514 2029
+20: expect C still
+20: expect C distance at 1110 1630 < 1
+# the click: issued -> C goes
+22: uimove C at 1200 1600
+40: expect C distance at 1110 1630 > 10
+100: expect C distance at 1200 1600 < 20   # (the goal on its 20-unit cell's point: e6pf1q, C stops at (1210, 1610))
+120: quit

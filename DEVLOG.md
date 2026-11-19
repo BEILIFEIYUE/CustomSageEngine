@@ -129,6 +129,35 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 P-F（PF-10 UI-1）：界面拒绝走不到的移动
+- **范围**：寻路状态机收尾清单 PF-10（_p2；包序 _p4 P-F）；IDA 第三十三轮 R33-09（r33_results_B 2-1 .. 2-5，E1 + E2 + E3），第三十四轮 D_p3 第 4 节（雾中忽略属主的口径）。
+- **原版**：
+  - 右键移动、攻击移动、强制移动，先经 A87170：逐个问选中单位（A9A710 → 796D50 → 6AF940 = 6AF3A0 + 68B050，用层级 1 区，带建筑），有一个能到就发；都到不了就显示禁止光标，不发消息、不放语音，回放里也没有这条命令。
+  - E3：T20-2a / F1 里 22 座电厂围死的房间，红色禁止光标持续约 530 帧，没有发出命令。
+- **我们原来**：只在点位可见（CLEAR）时用将军不算建筑的 quick path 判光标，命令照发。
+- **改动**（`GGC_RA3_UI_REACH_OLD`；只在客户端，不进 CRC，但被拒的命令不进回放）：
+  - CommandXlat.cpp 新增 ra3SelectionCanReach：逐个看选中单位；没有物体、是建筑、不能动、没有 AI 的跳过。点对本地玩家不可见时，忽略点上类型 4 格的属主。判定用 Pathfinder::ra3QuickReach。
+  - 光标（handleDefaultMoveCommand）：规则 4 下改用它判断。
+  - 命令（issueMoveToLocationCommand）：MOVETO / ATTACKMOVETO / FORCEMOVETO 都到不了时，返回 MSG_INVALID，不发消息、不放语音。
+  - 点到不能交互的物体当移动（R10.1）时，用物体的位置判断（A8CF20）。
+  - STAND-IN：属主的 +0xF8 当成已置；EVALUATE_ONLY 不拒；围场否决（7D1670）没做；载人运输船用的 TransportShipLocomotorForUnitInteraction 没做；A8CF20 对选中单位的测试没做；路点模式不动。
+- **场景工具**：
+  - 新动词 `uimove <单位> <地点>`：选中该单位（同时把选择发给逻辑），经 CommandTranslator 模拟一次点击。
+  - 新期望 `expect <单位> uimove <地点> issued|refused`：看光标。
+  - CommandXlat.h 为此加了一个 ra3ScenarioMoveOrder。
+- **新场景 ui_reach**：摆法照 T20-2a / F1（E3）。
+  - 房间：refused（E3）。
+  - 空地：issued，且 C 会走到。
+  - 海、崖：refused（原版光标没录到，E0）。
+  - 点房间之后 C 不动。
+- **验证**（e6pf1，HEAD 44600d535，轻量标准）：
+  - 将军回放 5 个对 crc_base 0 差；规则 3 的 m2n / m3n / m3b 0 差，m3f* 与 HEAD 相同。
+  - `=1`（旧行为）对 HEAD：验收 a 28、t11 16、z 12，加 sg 18、g3 3，CRC 和失败行全部相同。
+  - **新行为对旧行为：所有已有场景 CRC 0 差**（只动了客户端）。
+  - **ui_reach**（e6pf1q）：新行为下全过。房间、海、崖的光标都是 refused，空地是 issued；点房间以后 C 不动；点空地以后 C 走到 (1210, 1610)，即目标所在 20 格的格点。旧行为下房间那条光标和“C 不动”两条红（命令照发，C 往房间走），符合旧行为。
+  - 抽查（场景工具的改动不影响别的）：将军回放 test1 / 6v6，以及 steer_open / garrison / t12_head 的 CRC，都和 e6pf1 新行为下的结果相同。
+- **改动文件**：Core/GameEngine：GameClient/MessageStream/CommandXlat.cpp、Include/GameClient/CommandXlat.h；GeneralsMD：Common/RA3Game.cpp；tools/ra3/scenarios/ui_reach.txt（新）。
+
 ### 规则 4 · 寻路收尾 P-D 第三次提交（PF-07 桥上换层）：单位层照原版 7DCFD0 / 69F000（GGC_RA3_UNIT_LAYER_OLD）；20 格路径节点照 69A070 / 6A9DE0、推挤绕行拼接照 69E810（GGC_RA3_G20_NODE_LAYER_OLD），默认新
 - **范围**：寻路状态机收尾清单 PF-07（_p2；包序 _p4 P-D）。依据：r31_results_B_p1.md 31.1.6 / 31.1.7（E1 + E2），r31_trace_T2RR.md（T2 / T2R / T2RR 的 16 次跨端，E3）。①②③ 是 E8 写的；第 209 行的诊断和 (2b) 是 E9 做的。只在规则 4 的红警局里生效；两个开关都设成 1 时等于 HEAD。
 - **① 单位层**（`GGC_RA3_UNIT_LAYER_OLD`；Pathfinder::ra3UnitLayerStep / ra3BridgeGate / ra3DirectLayer，在 AIUpdateInterface::doRA3MoverStep 里调用）：
