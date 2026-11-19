@@ -165,11 +165,28 @@ void RA3Mover::fillCurveParams( const Object *obj, const Locomotor *loco, Real s
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, PF-15 M-26) GGC_RA3_HOVERAIR_OLD=1: the new mover takes a locomotor that flies too (by its appearance
+// only), as before
+static Bool ra3HoverAirOld()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_HOVERAIR_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOVERAIR_OLD")[0] == '1';
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 {
 	// (GGC_RA3_MOVER_OFF=1, a test aid: physics on without this mover, to tell its changes from the rest of physics')
 	const Bool off = GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF") && GGC_LOGIC_ENV("GGC_RA3_MOVER_OFF")[0] == '1';
 	if (off || !obj || !loco || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
+		return FALSE;
+	// OpenCNC (rules 4, PF-15 M-26; xsd_audit A1 #12) not a locomotor that flies: this mover is the ground's (M2's first
+	// batch). By the appearance alone the HOVER air locomotors (A1: 18, the Apollo's, the MiG's, the Kirov's, the
+	// Twinblade's, the Rocket Angel's, the Burst Drone's ...) were its: their move step was kept out (doLocomotor's
+	// isDoingGroundMovement), but each new path (Locomotor::ra3NewPath) made them a curve (with one logic random draw for
+	// its turning radius scale), entered RA3Push's path, and took this mover's side of the cursor's 600 rule (none then: the
+	// move step never ran), of the arrival (ARRIVE18), the final facing, the old mover's start turn and brakes, and of 37's
+	// turn stop (stopForTurn). The test is isDoingGroundMovement's: the locomotor's legal surfaces with AIR
+	if ((loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 && !ra3HoverAirOld())
 		return FALSE;
 	switch (loco->getLocomotorTemplate()->getRA3Appearance())
 	{

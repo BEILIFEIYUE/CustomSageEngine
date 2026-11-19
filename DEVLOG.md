@@ -129,6 +129,28 @@
 
 ## 2026-11-06
 
+### 规则 4 · 寻路收尾 PF-15 M-26：新移动器不再接管会飞的移动器；aiwalls 144 / 145 在测试覆盖组合下作废（用户批 11-19）
+- **范围**：寻路状态机收尾清单 PF-15（_p2）；xsd_audit 合并修复清单_p3 M-26、A1_移动AI 第 12 条与验证 R9。不需要 IDA。
+- **问题**：RA3Mover::handles 只看外观。A1 统计 18 个 HOVER 外观的空中移动器（Apollo、MiG、Kirov、双刃、火箭天使、自爆无人机等）都被当成新移动器管。
+  - 移动步本身被 doLocomotor 的 isDoingGroundMovement 挡住了。
+  - 但每条新路（Locomotor::ra3NewPath，AIUpdate.cpp 三处，都没有门）都会：建 RA3Mover 并画曲线，画曲线时为转弯半径倍数抽一次逻辑随机数；进 RA3Push 的路径。
+  - 它还走了新移动器那一支：游标 600 规则（移动步从不跑，所以飞机的部分路不会延伸）、到达（ARRIVE18）、终点朝向吸附、旧移动器的起步转向和刹车、37 的转向停车（stopForTurn）。
+- **改动**（`GGC_RA3_HOVERAIR_OLD`；只在规则 4，PHYS_MOVER）：RA3Mover.cpp 的 handles 遇到合法表面含 AIR 的移动器时返回假，判法和 isDoingGroundMovement 相同。只改 RA3Mover.cpp。
+- **aiwalls 144 / 145（PF-13，用户批 11-19）**：
+  - 作废范围：只在测试覆盖组合 GGC_NEW_GAME_RULES=2 加 GGC_RULES_ON=physics,fsm 下作废，即 hr4g2 / xr4g2 两套。
+  - 理由：这个组合是规则 2 底子，path=off，按 Pathfinder::ra3Rules4Game 不算规则 4 局。所有路都是将军网格搜索加规则 4 的路径上限，锤子不会被判卡住，电脑不拆墙。原版没有这种模式，无从取期望。
+  - 规则 2 / 3 / 4 都保留这两行；规则 4 下本来就过（lr67hr4 / lr67g4）。
+  - 写法按 powers4 第 56 行的先例，用 ifenv。DEFERRED 14 / 31 关闭。
+- **验证**（e6m26，HEAD bd235e06e，轻量标准）：
+  - 编译只编了 RA3Mover.cpp。将军回放 5 个对 crc_base 0 差；规则 3 的 m2n / m3n / m3b 0 差，m3f* 与 HEAD 相同；加载日志没有新的错误行。
+  - `=1`（旧行为）对 HEAD：验收 a 28、t11 16、z 13，HOVER 组 26 局，sg 18，g3 3，CRC 和失败行全部相同。
+  - 新行为对旧行为：a / t11 / z 0 差。HOVER 组 26 局中 24 局 CRC 相同，变的 2 局是 air_down2（从逻辑帧 900 起）和 ai12（从 1700 起），期望判定和报告行都没变，没有新红行。
+  - m4n（规则 4 录像，只作参考）从 1701 帧起和 HEAD 不同，HEAD 本身就有 270/271 处游戏与回放不一致。
+  - A1 R9（GGC_RA3_MOVER_LOG=-1，air / air_attack / airtransport / bombers / air_divebomb 五局）：HEAD 下建新移动器路径的模板只有锤子（17 条）和步兵（7 条），一架飞机都没有，新行为下相同。也就是说，在这五局里 A1 说的"ra3NewPath 对飞机起作用"实测没有出现。
+  - air_down2 / ai12 的 CRC 变了，但期望判定没变；来源没有钉（协调方 11-19 定不做归因），可能是到达规则（ARRIVE18）或终点朝向吸附作用在 HOVER 外观的飞行器上。
+  - aiwalls：g2 / g3 / g4 / r4 都是 4 passed；r4g2 是 2 passed、0 failed，那两行不判。
+- **改动文件**：GeneralsMD：GameLogic/Object/RA3Mover.cpp；tools/ra3/scenarios/aiwalls.txt。
+
 ### 规则 4 · 寻路收尾 P-D 第四次提交（EMPTYPATH）：请求没找到路时保留手上的旧路径，照原版 70D310（GGC_RA3_EMPTYPATH_OLD），默认新
 - **范围**：寻路状态机收尾清单 _p2 的 PF-07 一行列的三个开关之一；r31_results_B_p3.md 31.1.12（R31-6，E1 + E2）。PF-07 ①②③ 已在 44600d535 提交；这一条按协调方 11-18 的决定单独提交。只在规则 4 的红警局里生效（ra3Rules4Game && ra3E1R4），开关设 1 时等于 HEAD。
 - **原版**：
