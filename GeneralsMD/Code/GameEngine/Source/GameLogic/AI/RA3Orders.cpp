@@ -26,10 +26,14 @@
 #include "Common/Player.h"
 #include "Common/SpecialPower.h"	// (item 2b) the AI player's powers
 #include "Common/ThingTemplate.h"
+#include "Common/BuildAssistant.h"	// (S-C2) canMakeUnit
+#include "Common/Upgrade.h"	// (S-C2) TheUpgradeCenter
 #include "Common/Xfer.h"
 #include "GameLogic/AIPathfind.h"	// (AI timing package) Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ProductionUpdate.h"	// (S-C2)
+#include "GameLogic/Module/RA3Construction.h"	// (S-C2)
 #include "GameLogic/Module/SpecialPowerModule.h"	// (item 2b)
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (item 5) RA3SpecialAbilityUpdate::activeFor
 #include "GameLogic/RA3AIPlayer.h"	// (item 5) RA3AI::unpacksOf
@@ -106,6 +110,11 @@ enum AIOrderKind
 	AIO_EXIT_INSTANTLY, AIO_EVACUATE, AIO_GUARD, AIO_FACE,
 	AIO_POWER, AIO_POWER_AT_OBJECT, AIO_POWER_AT_LOCATION	// (item 2b) the AI player's special powers
 };
+// (S-C2) the AI player's production orders, after the powers (kinds from AIO_PRODUCE: runAIProduction)
+enum AIProductionKind
+{
+	AIO_PRODUCE = AIO_POWER_AT_LOCATION + 1, AIO_RESEARCH, AIO_YARD_START, AIO_YARD_PLACE, AIO_YARD_CANCEL
+};
 struct AIOrder
 {
 	Int kind;
@@ -118,6 +127,8 @@ struct AIOrder
 	const SpecialPowerTemplate *power;	///< (item 2b) a power order's power (its ID in arg)
 	Real angle;			///< (item 2b) AIO_POWER_AT_LOCATION's angle
 	UnsignedInt options;	///< (item 2b) a power order's command options
+	const ThingTemplate *thing = nullptr;	///< (S-C2) a production order's unit or building (its template id in arg)
+	const UpgradeTemplate *upgrade = nullptr;	///< (S-C2) a research order's upgrade (its name key in arg)
 };
 std::vector<AIOrder> s_aiOrders;
 Int s_aiOrderNow = 0;	///< RA3Orders::AIOrderNow
@@ -223,6 +234,64 @@ void runAIPower(const AIOrder &o)
 	default:
 		break;
 	}
+}
+/// (S-C2) TRUE: an AI player's production order kept for runAIPlayerOrders (the list and its production part on, not
+/// one of the list's own run, not AIOrderNow)
+Bool keepAIProduction(Object *producer, Int kind, const ThingTemplate *thing, const UpgradeTemplate *upgrade,
+	const Coord3D *pos, Real angle)
+{
+	if (s_aiOrdersRunning || s_aiOrderNow > 0 || producer == nullptr || !RA3Orders::aiOtherListOn())
+		return FALSE;
+	AIOrder o;
+	o.kind = kind;
+	o.unit = producer->getID();
+	o.target = INVALID_ID;
+	o.pos.zero();
+	if (pos != nullptr)
+		o.pos = *pos;
+	o.arg = thing != nullptr ? (Int)thing->getTemplateID() : upgrade != nullptr ? (Int)upgrade->getUpgradeNameKey() : 0;
+	o.source = CMD_FROM_PLAYER;	// (the original's 521: source 2; our calls take none: only its CRC)
+	const Player *pl = producer->getControllingPlayer();
+	o.player = pl != nullptr ? pl->getPlayerIndex() : -1;
+	o.power = nullptr;
+	o.angle = angle;
+	o.options = 0;
+	o.thing = thing;
+	o.upgrade = upgrade;
+	s_aiOrders.push_back(o);
+	if (s_log)
+		fprintf(stderr, "[orders] f%u %u %s ai_player production %d %s kept\n", TheGameLogic->getFrame(),
+			(UnsignedInt)producer->getID(), producer->getTemplate()->getName().str(), kind,
+			thing != nullptr ? thing->getName().str() : upgrade != nullptr ? upgrade->getUpgradeName().str() : "?");
+	return TRUE;
+}
+
+/// (S-C2) a kept production order, as the AI player gave it (the call itself): its producer gone or dead, or the call
+/// failing: dropped
+void runAIProduction(const AIOrder &o)
+{
+	Object *producer = TheGameLogic->findObjectByID(o.unit);
+	if (producer == nullptr || producer->isEffectivelyDead())
+		return;
+	ProductionUpdateInterface *pu = producer->getProductionUpdateInterface();
+	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(producer);
+	const char *why = nullptr;
+	switch (o.kind)
+	{
+	case AIO_PRODUCE:
+		why = pu != nullptr && o.thing != nullptr && pu->queueCreateUnit(o.thing, pu->requestUniqueUnitID()) ? nullptr : "not queued";
+		break;
+	case AIO_RESEARCH:
+		why = pu != nullptr && o.upgrade != nullptr && pu->queueUpgrade(o.upgrade) ? nullptr : "not queued";
+		break;
+	case AIO_YARD_START: why = cq != nullptr ? cq->start(o.thing) : "no yard"; break;
+	case AIO_YARD_PLACE: why = cq != nullptr ? cq->place(o.thing, o.pos, o.angle, nullptr) : "no yard"; break;
+	case AIO_YARD_CANCEL: why = cq != nullptr ? cq->cancel(o.thing) : "no yard"; break;
+	default: break;
+	}
+	if (s_log && why != nullptr)
+		fprintf(stderr, "[orders] f%u %u %s ai_player production %d dropped: %s\n", TheGameLogic->getFrame(),
+			(UnsignedInt)producer->getID(), producer->getTemplate()->getName().str(), o.kind, why);
 }
 Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
 
@@ -348,6 +417,164 @@ void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, cons
 	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
 }
 
+Bool aiOtherListOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_OTHERLIST_OLD");
+	return aiOrderListOn() && !(v != nullptr && v[0] == '1');
+}
+
+/// (S-C2) TRUE: an order of the AI player's that may wait (not one of the list's own run, not AIOrderNow)
+static Bool mayWait()
+{
+	return !s_aiOrdersRunning && s_aiOrderNow == 0 && aiOtherListOn();
+}
+
+Bool aiQueueUnit(Object *factory, const ThingTemplate *t)
+{
+	ProductionUpdateInterface *pu = factory != nullptr ? factory->getProductionUpdateInterface() : nullptr;
+	if (pu == nullptr || t == nullptr)
+		return FALSE;
+	if (mayWait())
+	{
+		// (queueCreateUnit asks TheBuildAssistant first)
+		if (TheBuildAssistant->canMakeUnit(factory, t) != CANMAKE_OK)
+			return FALSE;
+		return keepAIProduction(factory, AIO_PRODUCE, t, nullptr, nullptr, 0.0f);
+	}
+	return pu->queueCreateUnit(t, pu->requestUniqueUnitID());
+}
+
+Bool aiQueueUpgrade(Object *building, const UpgradeTemplate *u)
+{
+	ProductionUpdateInterface *pu = building != nullptr ? building->getProductionUpdateInterface() : nullptr;
+	if (pu == nullptr || u == nullptr)
+		return FALSE;
+	if (mayWait())
+	{
+		// (queueUpgrade's own checks, none of which changes anything)
+		Player *player = building->getControllingPlayer();
+		if (player == nullptr || pu->canQueueUpgrade(u) != CANMAKE_OK || pu->isUpgradeInQueue(u) ||
+		    !building->canProduceUpgrade(u) || !u->ra3Allows(building))
+			return FALSE;
+		if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && (!TheUpgradeCenter->canAffordUpgrade(player, u) ||
+		    player->hasUpgradeComplete(u) || player->hasUpgradeInProduction(u)))
+			return FALSE;
+		if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && (building->hasUpgrade(u) || !building->affectedByUpgrade(u)))
+			return FALSE;
+		// (the same upgrade waiting already, here or, the player's, anywhere: as one in its queue; a building waiting to
+		// be started in the yard's first queue: the yard's research waits for it, RA3ConstructionQueue::mainBusy)
+		const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(building);
+		for (const AIOrder &o : s_aiOrders)
+		{
+			if (o.kind == AIO_RESEARCH && o.upgrade == u && (o.unit == building->getID() ||
+			    (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && o.player == player->getPlayerIndex())))
+				return FALSE;
+			Int slot = -1;
+			if (cq != nullptr && o.kind == AIO_YARD_START && o.unit == building->getID() && o.thing != nullptr)
+			{
+				cq->whyNot(o.thing, &slot);
+				if (slot == 0)
+					return FALSE;
+			}
+		}
+		return keepAIProduction(building, AIO_RESEARCH, nullptr, u, nullptr, 0.0f);
+	}
+	return pu->queueUpgrade(u);
+}
+
+const char *aiYardStart(Object *yard, const ThingTemplate *t)
+{
+	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(yard);
+	if (cq == nullptr)
+		return "no yard";
+	if (mayWait())
+	{
+		Int slot = -1;
+		if (const char *why = cq->whyNot(t, &slot))
+			return why;
+		// (a start waiting for the same queue, research waiting at the yard for its first queue: busy, as start would
+		// find it then; the money of the player's starts waiting counted, as start takes it then)
+		Player *player = yard->getControllingPlayer();
+		UnsignedInt cost = player != nullptr ? (UnsignedInt)t->calcCostToBuild(player) : 0;
+		for (const AIOrder &o : s_aiOrders)
+		{
+			if (o.kind == AIO_YARD_START && o.thing != nullptr && player != nullptr && o.player == player->getPlayerIndex())
+				cost += (UnsignedInt)o.thing->calcCostToBuild(player);
+			if (o.unit != yard->getID())
+				continue;
+			Int other = -1;
+			if (o.kind == AIO_YARD_START && o.thing != nullptr)
+				cq->whyNot(o.thing, &other);
+			if ((o.kind == AIO_YARD_START && other == slot) || (o.kind == AIO_RESEARCH && slot == 0))
+				return "busy: an order waits";
+		}
+		if (player != nullptr && cost > player->getMoney()->countMoney())
+			return "not enough money";
+		return keepAIProduction(yard, AIO_YARD_START, t, nullptr, nullptr, 0.0f) ? nullptr : "not kept";
+	}
+	return cq->start(t);
+}
+
+const char *aiYardPlace(Object *yard, const ThingTemplate *t, const Coord3D &pos, Real angle)
+{
+	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(yard);
+	if (cq == nullptr)
+		return "no yard";
+	if (mayWait())
+	{
+		// (place's own checks: built, the place free)
+		if (cq->stateOf(t) != RA3ConstructionQueue::READY)
+			return "not built yet";
+		if (const char *why = cq->whyNotHere(t, pos, angle))
+			return why;
+		if (aiPendingAt(yard, t) > 0)
+			return "an order waits";
+		return keepAIProduction(yard, AIO_YARD_PLACE, t, nullptr, &pos, angle) ? nullptr : "not kept";
+	}
+	return cq->place(t, pos, angle, nullptr);
+}
+
+void aiYardCancel(Object *yard, const ThingTemplate *t)
+{
+	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(yard);
+	if (cq == nullptr)
+		return;
+	if (mayWait() && keepAIProduction(yard, AIO_YARD_CANCEL, t, nullptr, nullptr, 0.0f))
+		return;
+	cq->cancel(t);
+}
+
+Int aiPendingAt(const Object *producer, const ThingTemplate *t)
+{
+	Int n = 0;
+	if (producer != nullptr)
+		for (const AIOrder &o : s_aiOrders)
+			if (o.kind >= AIO_PRODUCE && o.unit == producer->getID() &&
+			    (t == nullptr || (o.thing != nullptr && o.thing->isEquivalentTo(t))))
+				++n;
+	return n;
+}
+
+Int aiPendingQueued(const Object *producer)
+{
+	Int n = 0;
+	if (producer != nullptr)
+		for (const AIOrder &o : s_aiOrders)
+			if ((o.kind == AIO_PRODUCE || o.kind == AIO_RESEARCH) && o.unit == producer->getID())
+				++n;
+	return n;
+}
+
+const ThingTemplate *aiPendingThingAt(const Object *producer, Int n, Bool yardOnly)
+{
+	if (producer != nullptr)
+		for (const AIOrder &o : s_aiOrders)
+			if ((o.kind == AIO_YARD_START || (o.kind == AIO_PRODUCE && !yardOnly)) && o.unit == producer->getID() &&
+			    o.thing != nullptr && n-- == 0)
+				return o.thing;
+	return nullptr;
+}
+
 void clearAIPlayerOrders()
 {
 	s_aiOrders.clear();
@@ -364,6 +591,11 @@ void runAIPlayerOrders()
 	for (size_t i = 0; i < list.size(); ++i)
 	{
 		AIOrder o = list[i];
+		if (o.kind >= AIO_PRODUCE)
+		{
+			runAIProduction(o);	// (S-C2) the call itself
+			continue;
+		}
 		if (o.kind >= AIO_POWER)
 		{
 			runAIPower(o);	// (item 2b) the module's call (the source: the ability's own)

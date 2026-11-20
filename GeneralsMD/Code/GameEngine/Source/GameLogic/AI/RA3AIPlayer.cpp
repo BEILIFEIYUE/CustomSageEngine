@@ -1041,6 +1041,13 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 					const ThingTemplate *t = cq->queueWhat(q);
 					building = t && (!kinds.any() || t->isAnyKindOf(kinds));
 				}
+				for (Int k = 0; cq && !building; ++k)	// (S-C2) waiting in the list
+				{
+					const ThingTemplate *t = RA3Orders::aiPendingThingAt(s.obj, k, TRUE);
+					if (t == nullptr)
+						break;
+					building = !kinds.any() || t->isAnyKindOf(kinds);
+				}
 				if (building)
 					break;
 			}

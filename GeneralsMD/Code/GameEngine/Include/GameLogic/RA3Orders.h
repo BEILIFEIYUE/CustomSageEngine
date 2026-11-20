@@ -38,6 +38,8 @@
 class AIUpdateInterface;
 class Object;
 class SpecialPowerModuleInterface;
+class ThingTemplate;	// (S-C2)
+class UpgradeTemplate;	// (S-C2)
 class Xfer;
 
 namespace RA3Orders
@@ -162,5 +164,35 @@ void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, cons
 /// it gave none in that game); the other abilities (toggles, Kamikaze, Bonzai...) are not held (no sample). Rules 4 with
 /// the list on; GGC_RA3_AI_DEPLOYBUSY_OLD=1: given, as 3515d0a7c
 Bool aiDeployBusyOn();
+/// (S-C2 = SM-06; the user's t33c-new and t33cE, E3: the original's computer's production, upgrades, building and
+/// placing a building (its messages 515 / 517 / 519 / 552 / 590, and 521 -> cmd 5 with source 2) are GameMessages on
+/// [CE2FC0] as its unit orders, run in the next frame's segment 1 in the order made) the AI player's production orders
+/// wait in the list too, in the order given among its unit orders: a unit or an upgrade at a factory, a building
+/// started at a construction yard, a built one put down or cancelled. Kept only when the call's own checks pass now
+/// (TheBuildAssistant's canMakeUnit; the upgrade's; the yard's whyNot / whyNotHere, with what already waits): the AI
+/// takes it as done then (its spending, its notes); the call itself runs from the list; its producer gone or dead, or
+/// the call failing by then: dropped. While one waits, the AI's own checks count its producer busy and its thing on
+/// the way (aiPendingAt / aiPendingQueued / aiPendingThingAt). STAND-IN: the check now for the call's result (the
+/// original computer's own bookkeeping between giving and running is not known); which message is which is not known;
+/// selling, the repair switch, rally points and the sciences still go at once (no message seen for them); the miner's
+/// wake too. Rules 4 with the list on (aiOrderListOn); GGC_RA3_AI_OTHERLIST_OLD=1: at once, as before
+Bool aiOtherListOn();
+/// (S-C2) ProductionUpdateInterface::queueCreateUnit at the factory with a new production id, or kept: TRUE for either
+Bool aiQueueUnit(Object *factory, const ThingTemplate *t);
+/// (S-C2) ProductionUpdateInterface::queueUpgrade at the building, or kept: TRUE for either
+Bool aiQueueUpgrade(Object *building, const UpgradeTemplate *u);
+/// (S-C2) RA3ConstructionQueue::start at the yard, or kept: nullptr for either, else why not
+const char *aiYardStart(Object *yard, const ThingTemplate *t);
+/// (S-C2) RA3ConstructionQueue::place of the built one at the yard, or kept: nullptr for either, else why not
+const char *aiYardPlace(Object *yard, const ThingTemplate *t, const Coord3D &pos, Real angle);
+/// (S-C2) RA3ConstructionQueue::cancel at the yard, or kept
+void aiYardCancel(Object *yard, const ThingTemplate *t);
+/// (S-C2) how many of the list's production orders wait for this producer (t: only those of that thing)
+Int aiPendingAt(const Object *producer, const ThingTemplate *t = nullptr);
+/// (S-C2) how many units and upgrades wait in the list for this producer's ProductionUpdate queue
+Int aiPendingQueued(const Object *producer);
+/// (S-C2) the n-th thing (from 0) a unit or a start order waiting for this producer makes (yardOnly: buildings started
+/// only); nullptr past the last
+const ThingTemplate *aiPendingThingAt(const Object *producer, Int n, Bool yardOnly = FALSE);
 
 }

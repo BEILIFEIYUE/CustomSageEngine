@@ -72,6 +72,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/RA3Orders.h"	// (S-C2) its production through the list
 
 #include <algorithm>
 #include <climits>
@@ -467,13 +468,13 @@ Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int accoun
 	if (RA3Buildability::dataOf(t))
 	{
 		RA3ConstructionQueue *cq = RA3ConstructionQueue::of(factory);
-		if (!cq || cq->start(t))
+		if (!cq || RA3Orders::aiYardStart(factory, t))	// (S-C2) or kept in the list
 			return FALSE;
 	}
 	else
 	{
 		ProductionUpdateInterface *pu = factory->getProductionUpdateInterface();
-		if (!pu || !pu->queueCreateUnit(t, pu->requestUniqueUnitID()))
+		if (!pu || !RA3Orders::aiQueueUnit(factory, t))	// (S-C2) or kept in the list
 			return FALSE;
 	}
 	spend(cost, account, FALSE);
@@ -636,6 +637,9 @@ void RA3AIPlayer::updateUnits()
 				for (Int q = 0; q < cq->queueCount(); ++q)
 					if (sameKind(cq->queueWhat(q), t))
 						++n;
+			for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(s.obj, k); ++k)	// (S-C2) waiting in the list
+				if (sameKind(w, t))
+					++n;
 		}
 		return n;
 	};
@@ -674,7 +678,7 @@ void RA3AIPlayer::updateUnits()
 			return "no button";
 		ProductionUpdateInterface *pu = factory->getProductionUpdateInterface();
 		RA3ConstructionQueue *cq = RA3ConstructionQueue::of(factory);
-		if (pu && pu->getProductionCount() > 0)
+		if ((pu && pu->getProductionCount() > 0) || RA3Orders::aiPendingQueued(factory) > 0)	// (S-C2) and waiting
 			return "busy";
 		// (a building at a yard; a unit, a nanocore at a factory; short of money now: it is saved for)
 		if (RA3Buildability::dataOf(t))

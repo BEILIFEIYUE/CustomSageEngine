@@ -375,6 +375,9 @@ Int RA3AIPlayer::countHave( const ThingTemplate *t ) const
 			for (Int q = 0; q < cq->queueCount(); ++q)
 				if (same(cq->queueWhat(q), t) || same(cq->queueWhat(q), building))
 					++n;
+		for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(s.obj, k); ++k)	// (S-C2) waiting in the list: on the way
+			if (same(w, t) || same(w, building))
+				++n;
 		if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
 			if (!RA3ConstructionQueue::of(s.obj) || unpacksOf(t).building || !t->isKindOf(KINDOF_STRUCTURE))
 				n += static_cast<Int>(pu->countUnitTypeInQueue(t));
@@ -431,7 +434,7 @@ Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
 				note(s.obj, why);
 				continue;
 			}
-			if (const char *why = cq->start(t))
+			if (const char *why = RA3Orders::aiYardStart(s.obj, t))	// (S-C2) or kept in the list
 			{
 				note(s.obj, why);
 				continue;
@@ -461,7 +464,7 @@ Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
 			note(s.obj, static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot");
 			continue;
 		}
-		const UnsignedInt queued = pu->getProductionCount();
+		const UnsignedInt queued = pu->getProductionCount() + (UnsignedInt)RA3Orders::aiPendingQueued(s.obj);	// (S-C2) and waiting
 		if (!best || queued < bestQueue)
 		{
 			best = s.obj;
@@ -479,8 +482,7 @@ Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
 		note(best, "busy");
 		return FALSE;
 	}
-	ProductionUpdateInterface *pu = best->getProductionUpdateInterface();
-	if (!pu->queueCreateUnit(t, pu->requestUniqueUnitID()))
+	if (!RA3Orders::aiQueueUnit(best, t))	// (S-C2) or kept in the list
 	{
 		note(best, "would not queue it");
 		return FALSE;
@@ -513,9 +515,9 @@ Bool RA3AIPlayer::startResearch( const UpgradeTemplate *u, Int account, Bool any
 		if (u->getUpgradeType() != UPGRADE_TYPE_PLAYER && o->hasUpgrade(u))
 			continue;
 		const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
-		if ((cq && cq->mainBusy()) || pu->getProductionCount() > 0)
+		if ((cq && cq->mainBusy()) || pu->getProductionCount() > 0 || RA3Orders::aiPendingQueued(o) > 0)	// (S-C2) and waiting
 			continue;
-		if (!pu->queueUpgrade(u))
+		if (!RA3Orders::aiQueueUpgrade(o, u))	// (S-C2) or kept in the list
 			continue;
 		spend(cost, account, any);
 		return TRUE;
@@ -616,6 +618,8 @@ Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 					for (Int q = 0; q < cq->queueCount(); ++q)
 						if (cq->queueWhat(q) && cq->queueWhat(q)->getEnergyProduction() > 0)
 							coming += cq->queueWhat(q)->getEnergyProduction();
+				for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(s.obj, k); ++k)	// (S-C2) waiting in the list
+					coming += w->getEnergyProduction() > 0 ? w->getEnergyProduction() : same(w, t) ? plant->getEnergyProduction() : 0;
 				if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
 					coming += static_cast<Int>(pu->countUnitTypeInQueue(t)) * plant->getEnergyProduction();
 			}
@@ -643,6 +647,8 @@ Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 				if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj))
 					for (Int q = 0; q < cq->queueCount(); ++q)
 						pending += cq->queueWhat(q) && cq->queueWhat(q)->isKindOf(KINDOF_CASH_GENERATOR) ? 1 : 0;
+				for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(s.obj, k); ++k)	// (S-C2) waiting in the list
+					pending += w->isKindOf(KINDOF_CASH_GENERATOR) || same(w, t) ? 1 : 0;
 				if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
 					pending += static_cast<Int>(pu->countUnitTypeInQueue(t));
 			}
@@ -1103,10 +1109,12 @@ void RA3AIPlayer::updatePlacement()
 			const ThingTemplate *what = cq->queueWhat(q);
 			if (!what || cq->stateOf(what) != RA3ConstructionQueue::READY)
 				continue;
+			if (RA3Orders::aiPendingAt(s.obj, what) > 0)
+				continue;	// (S-C2) put down or cancelled in the list already
 			Coord3D pos;
 			Real angle = 0.0f;
-			Object *placed = nullptr;
-			if (findPlace(what, s.obj, TRUE, pos, angle) && cq->place(what, pos, angle, &placed) == nullptr)
+			// (S-C2) put down, or kept in the list
+			if (findPlace(what, s.obj, TRUE, pos, angle) && RA3Orders::aiYardPlace(s.obj, what, pos, angle) == nullptr)
 			{
 				for (size_t w = 0; w < m_waiting.size(); ++w)
 					if (m_waiting[w].what == what)
@@ -1128,7 +1136,7 @@ void RA3AIPlayer::updatePlacement()
 				known = TRUE;
 				if (now > m_waiting[w].since + PLACE_PATIENCE)
 				{
-					cq->cancel(what);
+					RA3Orders::aiYardCancel(s.obj, what);	// (S-C2) or kept in the list
 					m_waiting.erase(m_waiting.begin() + w);
 					say("%s: no place for %s: cancelled", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
 					    what->getName().str());

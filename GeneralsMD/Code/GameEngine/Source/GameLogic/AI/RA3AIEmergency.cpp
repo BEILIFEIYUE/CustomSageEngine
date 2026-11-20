@@ -318,9 +318,14 @@ void RA3AIPlayer::updateEmergencies()
 				if (const ThingTemplate *w = cq->queueWhat(q))
 					if (w->isKindOf(KINDOF_CASH_GENERATOR) || (unpacksOf(w).building && unpacksOf(w).building->isKindOf(KINDOF_CASH_GENERATOR)))
 						++pendingRefineries;
+		for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(o, k, TRUE); ++k)	// (S-C2) waiting in the list
+			if (w->isKindOf(KINDOF_CASH_GENERATOR) || (unpacksOf(w).building && unpacksOf(w).building->isKindOf(KINDOF_CASH_GENERATOR)))
+				++pendingRefineries;
 		if (ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
 			for (const ThingTemplate *k : mcvKinds)
 				makingMCV = makingMCV || pu->countUnitTypeInQueue(k) > 0;
+		for (const ThingTemplate *k : mcvKinds)	// (S-C2) waiting in the list
+			makingMCV = makingMCV || RA3Orders::aiPendingAt(o, k) > 0;
 	}
 	for (auto it = m_mcvSeen.begin(); it != m_mcvSeen.end();)
 	{
@@ -366,7 +371,7 @@ void RA3AIPlayer::updateEmergencies()
 				could = TRUE;
 				const Real cost = static_cast<Real>(k->calcCostToBuild(m_player));
 				if (can == CANMAKE_OK && cost <= cash() &&
-				    pu->queueCreateUnit(k, pu->requestUniqueUnitID()))
+				    RA3Orders::aiQueueUnit(f, k))	// (S-C2) or kept in the list
 				{
 					spend(cost, RA3AI::ACCOUNT_SLUSH_FUND, TRUE);
 					makingMCV = TRUE;
@@ -434,6 +439,8 @@ void RA3AIPlayer::updateEmergencies()
 					if (s.relation == 8)
 						if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
 							making = making || pu->countUnitTypeInQueue(m_army->gatherer) > 0;
+				for (const Seen &s : m_seen)	// (S-C2) waiting in the list
+					making = making || (s.relation == 8 && RA3Orders::aiPendingAt(s.obj, m_army->gatherer) > 0);
 				for (const Seen &s : m_seen)
 				{
 					Object *f = s.obj;
@@ -443,7 +450,7 @@ void RA3AIPlayer::updateEmergencies()
 						continue;
 					ProductionUpdateInterface *pu = f->getProductionUpdateInterface();
 					const Real cost = static_cast<Real>(m_army->gatherer->calcCostToBuild(m_player));
-					if (pu && pu->queueCreateUnit(m_army->gatherer, pu->requestUniqueUnitID()))
+					if (pu && RA3Orders::aiQueueUnit(f, m_army->gatherer))	// (S-C2) or kept in the list
 					{
 						spend(cost, RA3AI::ACCOUNT_INVESTMENT, TRUE);
 						making = TRUE;
