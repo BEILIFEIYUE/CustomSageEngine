@@ -30,6 +30,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AIPathfind.h"	// (S-E2a: Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Mover.h"	// (S-E1: RA3Mover::wingsOn)
 #include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
 #include "GameLogic/Module/BodyModule.h"
@@ -286,6 +287,20 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		return UPDATE_SLEEP(period);
 	}
 	const Coord3D *mp = master->getPosition(), *sp = me->getPosition();
+	// OpenCNC (rules 4, S-E2a = SM-13 S-1 (a); r26 D S-1, r27 C 27.2.6, E1: 787500 case 0xF / 76EDD0; 73F160: a weapon in
+	// its weapon set (6F7C10: any slot's first weapon, reloading or not, r34 E R34-46 (4), E1) -> command 15, none -> 0) a
+	// native drone goes back to its master by an attack-move when it has any weapon (on the way it fights what it meets:
+	// the jets' 33, S-1 (b)), else by a move. STAND-IN: 73F160's AI+384 = its master (with command 0) not written (no
+	// reader of ours). GGC_RA3_SLAVE_CMD15_OLD=1: a move always
+	const Bool cmd15Old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD")[0] == '1';
+	const Bool attackBack = native && Pathfinder::ra3Rules4Game() && !cmd15Old && me->hasAnyWeapon();
+	auto backTo = [&](const Coord3D *to)
+	{
+		if (attackBack)
+			RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, to, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		else
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, to, CMD_FROM_AI);
+	};
 	const Real dx = sp->x - mp->x, dy = sp->y - mp->y, dz = sp->z - mp->z;
 	const Real d3 = dx * dx + dy * dy + dz * dz, d2 = dx * dx + dy * dy;
 	const Bool returning = RA3WeaponStatuses::isOn(me, "LEASHED_RETURNING");
@@ -297,7 +312,12 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		{
 			if (beyondLeash)
 				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", TRUE);
-			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, mp, CMD_FROM_AI);
+			// (S-E2a S-1 (a)) the leash's way back: 15 with a weapon; GuardMaxRange's (7D6C00 15947-15957: a stop, then a plain
+			// move) unchanged
+			if (beyondLeash)
+				backTo(mp);
+			else
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, mp, CMD_FROM_AI);
 		}
 		return UPDATE_SLEEP(period);
 	}
@@ -361,7 +381,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 			to.y += d->m_guardWanderRange * Sin(a);
 			to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 		}
-		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, &to, CMD_FROM_AI);
+		backTo(&to);	// (S-E2a S-1 (a)) the idle way back
 	}
 	else if (returning)
 		RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);

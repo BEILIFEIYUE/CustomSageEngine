@@ -7922,6 +7922,45 @@ SageFsm::MachineDef s_airRoot[AIR_VARIANTS] =
 };
 
 /// (F10) a row over the one of its number in rows[0..n), or appended
+/// (rules 4, S-E2a = SM-13 S-1 (b); r28 C 28.3.4, E1: C540E8's vt+80 811F90 -> 811E40) the jets' 33 (80F710's
+/// UnitAIAttackMoveToGoalState, C540E8) and its child: 1002 take off (-> 1 / 9999), 1 JetAIMoveToGoal (812610; -> 9998 /
+/// 9999; C597B8 = 80DCB0 -> 10, r34 E R34-46 (8), E1: our attackMoveVictim, F4's), 10 the attack (C548C0; -> 1 / 1, no
+/// condition) on the owner's victim (goal type 0, as F4's nested 10). STAND-INs: 33's own enter / cleanup (C540E8's, not
+/// exported) as mode 7's (RA3UnitAttackMoveToGoalState: status 153); the 10's child the static-target attack (811FC0)
+/// whatever the victim (the original's factory picks by the victim: not exported); 33's success / failure 0 / 0 (as
+/// mode 7's). GGC_RA3_JET33_OLD=1: 33 neutral (Generals' AIAttackMoveToState), as before; GGC_RA3_JET33_COND_OLD=1: its
+/// 1 without the condition (r28 C's stand-in: never to 10)
+Bool jet33Old()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_JET33_OLD") && GGC_LOGIC_ENV("GGC_RA3_JET33_OLD")[0] == '1';
+}
+Bool jet33CondOld()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_JET33_COND_OLD") && GGC_LOGIC_ENV("GGC_RA3_JET33_COND_OLD")[0] == '1';
+}
+const SageFsm::CondDef JET_ATTACK_MOVE_GOAL_CONDS[] = { { &attackMoveVictim, 10, 0, "victim to attack (C597B8 = 80DCB0)" } };
+#define JET33_ROWS( conds, n ) \
+	{ 1002, "UnitAITakeOffState",      &makeHostedJet,    TAKE_OFF, 1, AIR_FAILURE, nullptr, 0, nullptr, 0 }, \
+	{ 1,    "JetAIMoveToGoalState",    &makeMoveToGoal,   0, AIR_SUCCESS, AIR_FAILURE, conds, n, &JET_MOVE_TO_GOAL_MACHINE, 0 }, \
+	{ 10,   "UnitAIAttackObjectState", &makeAttackVictim, (Int)AI_ATTACK_OBJECT, 1, 1, nullptr, 0, &JET_ATTACK_STATIC_MACHINE, \
+		SageFsm::SF_ATTACK }
+const SageFsm::StateDef JET_ATTACK_MOVE_TO_GOAL_ROWS[] = { JET33_ROWS( JET_ATTACK_MOVE_GOAL_CONDS, 1 ) };
+const SageFsm::StateDef JET_ATTACK_MOVE_TO_GOAL_NOCOND_ROWS[] = { JET33_ROWS( nullptr, 0 ) };
+#undef JET33_ROWS
+const SageFsm::MachineDef JET_ATTACK_MOVE_TO_GOAL_MACHINE =
+{
+	"JetAttackMoveToGoalStateMachine", 0x811E40, JET_ATTACK_MOVE_TO_GOAL_ROWS,
+	(UnsignedShort)( sizeof(JET_ATTACK_MOVE_TO_GOAL_ROWS) / sizeof(JET_ATTACK_MOVE_TO_GOAL_ROWS[0]) )
+};
+const SageFsm::MachineDef JET_ATTACK_MOVE_TO_GOAL_NOCOND_MACHINE =
+{
+	"JetAttackMoveToGoalStateMachine", 0x811E40, JET_ATTACK_MOVE_TO_GOAL_NOCOND_ROWS,
+	(UnsignedShort)( sizeof(JET_ATTACK_MOVE_TO_GOAL_NOCOND_ROWS) / sizeof(JET_ATTACK_MOVE_TO_GOAL_NOCOND_ROWS[0]) )
+};
+const SageFsm::StateDef JET_ATTACK_MOVE_ROW =
+	{ ra3Of( AI_ATTACK_MOVE_TO ), "UnitAIAttackMoveToGoalState", &makeAttackMoveToGoal, (Int)AI_ATTACK_MOVE_TO,
+		ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, &JET_ATTACK_MOVE_TO_GOAL_MACHINE, 0 };
+
 void airRow( SageFsm::StateDef *rows, UnsignedShort &n, const SageFsm::StateDef &row )
 {
 	for ( UnsignedShort i = 0; i < n; ++i )
@@ -7957,6 +7996,13 @@ void buildAircraftRoots()
 			const SageFsm::StateDef &row = native[v][i];
 			if ( attackOld() && ( row.make == &makeAttackObject || row.make == &makeAttackPosition ) )
 				continue;	// (F3: GGC_RA3_ATTACK_OLD=1, the attacks neutral)
+			airRow( s_airRows[v], n, row );
+		}
+		// (S-E2a S-1 (b)) the jets' 33 (80F710: modes 4 / 15), unless GGC_RA3_JET33_OLD=1
+		if ( v == AIR_JET && !jet33Old() )
+		{
+			SageFsm::StateDef row = JET_ATTACK_MOVE_ROW;
+			row.child = jet33CondOld() ? &JET_ATTACK_MOVE_TO_GOAL_NOCOND_MACHINE : &JET_ATTACK_MOVE_TO_GOAL_MACHINE;
 			airRow( s_airRows[v], n, row );
 		}
 		if ( !specialPower96Old() )

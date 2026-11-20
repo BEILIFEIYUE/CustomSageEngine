@@ -129,6 +129,33 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-E2a 飞机 W 包第 2 步（SM-13）：喷气机的 33 走原生 811E40，无人机带武器时用 cmd 15 回主人（GGC_RA3_JET33_OLD / GGC_RA3_JET33_COND_OLD / GGC_RA3_SLAVE_CMD15_OLD），默认新
+- **范围**：寻路状态机收尾清单 SM-13 的 W 包第 2 步。原来的 S-E2 拆成两半，这是 S-1 (a) / (b) 这一半。另一半 S-E2b（W-3d：起飞后在顶点悬停、主人造出的无人机原地上升再悬停，以及新场景 slaves_hover）拆出去，和 S-E3（W 路径部分、W-7 攻击路线）一起冒烟（协调方 11-20）。依据：IDA 第二十八轮 C 28.3.4（C540E8 的 vt+80 811F90 → 811E40，E1）、第三十四轮 E R34-46 (4) / (8)（6F7C10 看武器、C597B8 = 80DCB0，E1）、第二十六轮 D S-1、第二十七轮 C 27.2.6（787500 case 0xF / 76EDD0，E1）。E9 写，E10 拆分并冒烟。
+- **原版**：
+  - 喷气机（模式 4 / 15）的 33 是 UnitAIAttackMoveToGoalState（C540E8），子机 811E40：1002 起飞 → 1 / 9999；1 JetAIMoveToGoal（812610）→ 9998 / 9999，带条件 C597B8 = 80DCB0 → 10；10 攻击（C548C0）打物主的当前目标（goal type 0）→ 1 / 1，没有条件。
+  - 无人机回主人（73F160）：武器组里有任何武器（6F7C10：任一槽的第一件武器，装填中也算）就发 cmd 15（攻击移动），否则发 cmd 0（移动）。
+- **我们原来**：喷气机的 33 是中性行（将军的 AIAttackMoveToState）；无人机回主人一律是移动。
+- **改动**（规则 4；开关 =1 回到旧行为）：
+  - RA3FsmTable.cpp：JET_ATTACK_MOVE_TO_GOAL_MACHINE（811E40 的三行，条件 attackMoveVictim）、不带条件的一份（JET33_COND_OLD 用）、JET_ATTACK_MOVE_ROW；buildAircraftRoots 在 AIR_JET 上放这一行。
+  - RA3Drones.cpp：RA3SlavedUpdate 回主人用 backTo：原生无人机、规则 4、有武器时 RA3Orders::aiAttackMoveToPosition，否则照旧移动；拴绳那条路和空闲回去那条路都用它，GuardMaxRange 那条路（7D6C00 15947–15957：先停再普通移动）不变。
+- **开关**：GGC_RA3_JET33_OLD=1：33 回到中性行；GGC_RA3_JET33_COND_OLD=1：1 不带条件（第二十八轮 C 的替身：永远不进 10）；GGC_RA3_SLAVE_CMD15_OLD=1：一律移动。JET33_OLD 和 SLAVE_CMD15_OLD 两个全设 1 = HEAD（冒烟的 o 档逐个 = h）。
+- **S-1 (a) 和 33 必须一起开或一起关**：只单独设 JET33_OLD（变体 vJ：cmd 15 照新做法、33 却是中性行）时，slaves 的第 53–55、87、96 行变红；d（两者都开）和 o（两者都关）全过。
+- **STAND-IN**：
+  - 33 自己的 enter / cleanup（C540E8 的，没导出）用模式 7 的（RA3UnitAttackMoveToGoalState：状态 153）；
+  - 10 的子机不管目标是什么都用静态目标攻击（811FC0；原版按目标挑工厂，没导出）；
+  - 33 的成功 / 失败按模式 7 的 0 / 0；
+  - 73F160 写的 AI+384（主人，配 cmd 0）没写（我们没有读它的地方）。
+- **验证**（轻量标准，HEAD 57e141bb0，se2a_smoke）：
+  - 只编了 RA3FsmTable / RA3Drones，新警告 0；
+  - 将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差，6v6m2 0 差，都 = h；m2n / m3n / m3b 0 差；
+  - m3f / m3fo / m3fx3 的 d 与 h 不同（单列，用户定），m3fn / m3fno 相同；
+  - g3 d = h；o = h：a 28、t11 16、z 12、g3 5、飞机组 17、sg 18；
+  - g4 有 11 个 CRC 变化（ai2、air、airfield、bombers、enginestatus、game_allies、lua_allies、pf_survey3、pf_survey5、slaves、transform），飞机组有 9 个，都没有新红、没有转绿；
+  - h 里原有的红不变：carrier 21 / 24、air_rearm 51 / 52、air_rally 25–28；
+  - 树放回 HEAD 并重建。
+  - 之前全包 S-E2（se2b，HEAD 098f35941）里，slaves 的 87 / 96 在出生悬停和新 33 同开时变红；这次不带悬停，d 里 87 / 96 都过。
+- **改动文件**：RA3FsmTable.cpp、RA3Drones.cpp。
+
 ### 规则 4 · 状态机 S-C1（SM-07）：进入命令走原版的 54 MoveToGoalAndEnter 和子机 803EC0，工程师占楼前等 3000（GGC_RA3_ENTER54_OLD / GGC_RA3_CAPTURE_WAIT_OFF），默认新
 - **范围**：寻路状态机收尾清单 SM-07。依据：IDA 第三十四轮 R34-41（r34_results_E，E1 + E2：796E70、7F6E70 / 7F6F90、803EC0 各行、条件表 C581E8 / C581B4 / C58184、7FDDF0 / 7FDC60 / 7F6DB0 / 7F2430、7EF210、7EF010、3000 的帧数）、R34-36（r34_results_B_p4：3000 的类）；第三十五轮结果 B（r35_result_B.md）R35-27 / R35-33。E6 写、E11 接手调整并冒烟。
 - **原版**：玩家和电脑的进入命令是 cmd 61 → 796E70 → setState(54)，不是 15。54 带子机 803EC0：1 MoveToGoal → 15，条件 {7FDDF0 → 103，7FDC60(157) → 83，7F6DB0 → 3000}；15 EnterGoal → 9998；83 → 1；103 → 84；84 → 9999；3000 CaptureOverTime → 3001；3001 MoveToGoal → 15。7F6DB0：不是战役（GameLogic+0x148 不在 5..8，R35-27：战役 CMPN），物主有 KindOf 70 CAN_CAPTURE，UnitAISettings 的 CaptureWaitTime ≠ 0，目标是敌方建筑，且在 CaptureWaitDistance 内。
