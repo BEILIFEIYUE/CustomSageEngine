@@ -129,6 +129,56 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-D：建筑根机（模式 5 / 6）照原版，HOLD 二次扫描半径乘目标选择器倍数（GGC_RA3_STRUCT_ROOT_OLD / GGC_RA3_VISION_MULT_OLD），默认新
+- **范围**：寻路状态机收尾清单 SM-11（模式 5 / 6；模式 8 矿点另起一包，已记 DEFERRED）和 SM-10(a)。依据：IDA 第三十四轮 R34-34（r34_results_B_p2，E1 + E2）、R34-07（r34_results_B_p3，E1）、r33_results_C_p3 第二节。SM-10 的计时（8264F0）、SympathyRange、CanPickDynamicTargetType 并入 S-C（要改 AIUpdate.cpp，排在 S-B 之后）。746380 的容器分支对数据没有影响，DEFERRED 150 记为"分析结案"。
+- **原版**：
+  - 模式 6 StructureAIStateMachine（7FF1D0）只有 0 / 42 / 96 / 13 四个状态。42 用的是 UnitAIIdleState 类。
+  - 模式 5 OffensiveStructureAIStateMachine（81E1A0）在这四个之上：0 换成带四条站姿条件的版本（C4FA30：7F23C0 要求有姿态模块，再判姿态号），再加 10 AimFireAtObject（条件表 C5A3B0）、11 AimForceFireAtObject（C5A370）、9 AimFireAtPosition、94 HoldGround（子机 820760）、95 HoldFire。所有成功 / 失败的去向都是 0（13 的是 13）。
+  - 二次扫描半径 = 视野 × 记录 +32，其中 +32 = max(1, 各项 ObjectVisionRange 的 Range)（80E310）。
+- **我们原来**：模式 5 / 6 都用通用 ROOT（将军的中性行，加上 0 / 13 / 42 原生）。所以模式 6 多出了移动、攻击等行；模式 5 的攻击用的是带子机、会走动的攻击态。另外，ROOT 的 0 带站姿条件，而建筑的站姿成立、94 又没有定义，于是建筑每帧都退回 0、重进一次 idle，每次都抽一次 m_initialSleepOffset 随机数。二次扫描倍数固定是 1.0。
+- **改动**（规则 4；每个开关 `=1` 回到旧行为）：
+  - RA3FsmTable.cpp：
+    - 新增 STRUCTURE_ROOT / OFFENSIVE_STRUCTURE_ROOT 两个根机，在登记表时由 buildStructureRoots 填行。
+    - 新增 STRUCT_FORCE_AIM_CONDS（80DB20 / 7F2320 / 81C520，去向都是 0）。
+    - 新增 STRUCT_IDLE_CONDS：用 structStanceIs，恒为假。
+    - goalOf：状态在根机上时，读根机的目标（原来固定把所在的机强转成子机）。
+    - RA3AimFireState::aim()：根上 10 / 11 / 9 的 param 是对应的 AIStateType，用 aim() 映射回瞄准种类，这样开 GGC_FSM_ONLY 时会退回正确的中性类。
+    - 根上的 AimFire 在 update 末尾调 weaponSetFire。
+    - secondScanMultiple：guardVictim 的 HOLD 二次扫描半径乘上这个倍数。
+  - ThingTemplate.h / .cpp（Core）：新字段 RA3VisionScanMultiplier，缺省 1.0；只有红警 3 导入会写它，将军 INI 不会有；不进 xfer，也不进 CRC。
+  - SageObjectImport.cpp：红警 3 / 起义时刻物体的 AI 模块里，取 ObjectVisionRange 各项 Range 的最大值，大于 1 时写这个键。数据里只有 6 个：AlliedAntiAirVehicleTech1 1.5、AlliedAntiVehicleInfantry 1.7、SovietAntiVehicleInfantry 1.7、JapanAntiAirShip 1.45、JapanAntiAirVehicleTech1 1.5；JapanBaseDefense 是 1.0，不写。
+- **STAND-IN**：
+  - 跳到根机没有的状态号时，落回缺省 0（原版行为待核，R34-34 待核第 3 条）。
+  - 状态 +0x20（−1 / 0）的含义不明，不处理。
+  - 模式 5 / 6 的物体都当作没有姿态模块（我们给每个红警物体都配了站姿，建筑默认是 HOLD_POSITION）。
+  - 根上的 10 / 11 / 9 由 weaponSetFire 开火；原版是武器组自己每帧对 AI 目标开火（r21 A 21.1，E1）。不加的话（e6sd3），防御塔只在炮塔每次空闲找目标时打一发，间隔 0.8 s；攻击地面完全不开火。
+  - 二次扫描的中心点（原版守卫态用守卫点）和附加过滤（视野扇形；851C20）仍和以前一样。
+- **新场景** tools/ra3/scenarios/structfsm.txt（messages: on）：
+  - 苏联哨戒炮、盟军多功能炮塔、帝国防御塔，各对一辆距离 150、不还手的守护者坦克：都开火，目标掉血。
+  - 一座哨戒炮强攻自家坦克（11），另一座攻击地面（9），都开火。
+  - 兵营下移动命令后不动，状态机停在 6:0。
+  - 首发帧只作记录（没有原版数据，r35 候选 14）。
+- **验证**（e6sd5，HEAD 0538f4558 = S-C2 + S-E1 之后，轻量标准；e6sd4 在 569d8b7e7 上的结果一致）：
+  - 编译 260 个文件（ThingTemplate.h 改动带出），3 个 .cpp 都编到，没有 C4 警告；加载日志无新报错（新键 RA3VisionScanMultiplier 未知 0 次）。
+  - 将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x：对 crc_base 0 差，且与 h 相同。规则 3 回放 m2n / m3n / m3b：0 差。
+  - 规则 3 的 g3 全套 128：d 与 h 相同（CRC、失败行都 0 差）。
+  - o（两个开关都 =1）与 h 相同：g3 128、sg 18、structfsm、g4 的 power / ifv。
+  - structfsm d / o 都 11/11 通过，到第 100 帧的射击数和首发帧（括号里是 h）：
+    - 哨戒炮 15 发、首发第 26 帧（15 发、第 31 帧）
+    - 多功能炮塔 10 发、第 26 帧（8 发、第 33 帧）
+    - 帝国防御塔 30 发、第 32 帧（30 发、第 30 帧）
+    - 攻击地面（9）18 发、第 116 帧（18 发、第 115 帧）；强攻（11）17 发（17 发）
+    - 兵营停在 6:0
+  - g4 d 对 h：128 局 CRC 都从第 0 帧检查点起变；新红只有 mirv 50 / 51 / 52、powers5 54，没有转绿。
+  - 提交前 HEAD = 0fc56ab97（S-B2 之后）。S-B2 改的 5 个文件（AIUpdate.h / .cpp、GameLogicDispatch.cpp、ScriptActions.cpp、RA3Game.cpp）与 S-D 的 4 个不重叠；在 0fc56ab97 上重新 prep，暂存件和 HEAD 版本逐字节与 e6sd5 时相同（E11）。
+  - 提交作业（commit_sd）在提交前的 HEAD 上又抽查：将军回放 test1 / 6v6 / 6v6m2、power 和 ifv 的 d / o、structfsm 的 d / o，都与 e6sd5 相同。
+- **说明**：
+  - **放行**：用户 2026-11-20（多伦多 08:5x）放行 S-D，协调方同日说"可以提交"（排在 S-B2 之后）。
+  - **已知红（用户 2026-11-20 放行，期望不改，只记录）**：mirv 50 / 51 / 52、powers5 54。原因：ROOT 的站姿条件让建筑每帧退回 0、重进 idle，每次 onEnter 都抽一次 m_initialSleepOffset；新根不再这样，少了这些抽取，逻辑随机数顺序从第 0 帧起整体挪了一位，这 4 行只是跟着随机序列变。
+  - e6sd4（569d8b7e7）里的另两条（ai2 11 由过变失败、aitransport 29 由失败变过），在 0538f4558 上已与 S-D 无关：两边 h 和 d 都是 ai2 11 过、aitransport 29 失败，变化来自 S-C2 / S-E1。
+  - m3f* 五条（m3f / m3fo / m3fn / m3fno / m3fx3：规则 3 回放加 GGC_RULES_ON=fsm 强开状态机）因为走到了新根而变化，**经用户 2026-11-20 认可，属预期**；普通规则 3 回放 m2n / m3n / m3b 0 差。
+- **改动文件**：RA3FsmTable.cpp（+142 −5）、ThingTemplate.h（+4）、ThingTemplate.cpp（+2）、SageObjectImport.cpp（+14），新场景 structfsm.txt。
+
 ### 规则 4 · 状态机 S-B 第 2 步（SM-04 W-3a）：重复命令过滤改为原版 787500 入口白名单，加 6EFC50 的点规则和 cmd 48 不记（GGC_RA3_DUPCMD_ALL_OLD / NOPOINT_OLD / 48_OLD），默认新
 - **范围**：寻路状态机收尾清单 SM-04 第 2 步。协调 11-20 选方案 (2) 白名单：只让原版经过 787500 的入口进 6EFC50 去重。只在规则 4 的红警局、红警 3 状态机的单位上生效。三个开关都设 1 等于第 1 步（HEAD 569d8b7e7）；GGC_RA3_DUPCMD_OLD=1 整个过滤都关掉。GGC_RA3_DUPCMD_NOPOINT_OLD=1 回到“点为零也比距离”，GGC_RA3_DUPCMD_48_OLD=1 回到“cmd 48 也记、也会丢”。
 - **原版**（E1）：6EFC50 只由 787500 调用，所以不经过 787500 的内部调用既不会被丢，也不会写去重记忆。sb2diag2（11-20）把我们每处 AI 来源的下令点逐一符号化，对照原版判断哪些入口经过 787500。

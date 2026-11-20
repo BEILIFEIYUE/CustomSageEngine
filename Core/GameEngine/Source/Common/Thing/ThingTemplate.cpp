@@ -302,6 +302,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3PathPriority",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3PathPriority ) },	// (M3 commit D)
 	{ "RA3MaxSimultaneousOfType",	INI::parseUnsignedInt,				nullptr, offsetof( ThingTemplate, m_ra3MaxSimultaneousOfType ) },	// (XSD fixes package 1, M-01)
 	{ "RA3RefundValue",			INI::parseUnsignedInt,					nullptr, offsetof( ThingTemplate, m_ra3RefundValue ) },	// (XSD fixes package 1, M-08)
+	{ "RA3VisionScanMultiplier",	INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3VisionScanMultiplier ) },	// (S-D, SM-10 (a))
 	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
 	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
 	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
@@ -1123,6 +1124,7 @@ ThingTemplate::ThingTemplate() :
 	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
 	m_ra3MaxSimultaneousOfType = 0;	// (XSD fixes package 1, M-01) none given
 	m_ra3RefundValue = 0;	// (XSD fixes package 1, M-08) none given
+	m_ra3VisionScanMultiplier = 1.0f;	// (S-D, SM-10 (a)) none given
 	m_ra3CrushKillDelayMs = -1;	// (no SquishCollide)
 	m_ra3CrushDirectionCheck = TRUE;
 	m_ra3VehicleStyleCrush = FALSE;

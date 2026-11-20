@@ -187,6 +187,7 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (F11: SupplyTruckAIInterface)
 #include "GameLogic/Module/JetAIUpdate.h"	// (F10: its own states, the pads)
 #include "Common/SpecialPower.h"	// (F7: 96's power)
+#include "Common/ThingTemplate.h"	// (S-D: getRA3VisionScanMultiplier)
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
@@ -1673,7 +1674,13 @@ const SageFsm::MachineDef MOVE_TO_GOAL_MACHINE =
 //-------------------------------------------------------------------------------------------------
 
 /// 6112F0 on the machine a state is in: its goal object (goal type 1: the object; 0: the owner's current target)
-Object *goalOf( State *state ) { return childOf( state )->goalObject(); }
+/// (S-D) a root's own state (mode 5's 10 / 11 / 9 since S-D: its machine the SageMachine, not a child): the root
+/// machine's goal object (the original's states read their machine's, 6112F0, the root's too)
+Object *goalOf( State *state )
+{
+	SageChildMachine *child = dynamic_cast<SageChildMachine *>( state->getMachine() );
+	return child != nullptr ? child->goalObject() : state->getMachineGoalObject();
+}
 
 /// the weapon template's +314 byte (IDA round 21 A items 4 / 10, E1: 6FED50's "busy" needs it set, 81C350's firing on
 /// the move needs it clear). F3-2: +314 is FinishAttackOnceStarted (IDA round 22 A 22.1.8, E1: 496930 stores that bool
@@ -2984,7 +2991,7 @@ public:
 	RA3AimFireState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		if ( getDef().param == AIM_FORCE_OBJECT )
+		if ( aim() == AIM_FORCE_OBJECT )	// (S-D)
 		{
 			Object *obj = getMachineOwner();
 			RA3WeaponStatuses::set( obj, "FORCE_ATTACKING", TRUE );
@@ -2997,7 +3004,7 @@ public:
 	}
 	virtual StateReturnType update() override
 	{
-		const Bool position = getDef().param == AIM_POSITION;
+		const Bool position = aim() == AIM_POSITION;	// (S-D)
 		if ( position && attackAimPositionOff() )
 			return STATE_CONTINUE;
 		Object *obj = getMachineOwner();
@@ -3012,6 +3019,12 @@ public:
 			aimStep( obj, tolerance, turnBy );
 		else if ( AIUpdateInterface *ai = obj->getAI() )
 			ai->setLocomotorGoalNone();
+		// (S-D) a root's own aim (mode 5's 10 / 11 / 9): the weapon set's shot here, as UNIT_ROOT's 10 / 11 / 9 take it
+		// after their child's 91 / 92 (F3's weaponSetFire: the original's weapon set fires by itself each frame at the AI's
+		// target when it is in reach and aimed, IDA round 21 A 21.1, E1). STAND-IN (e6sd3: without it a defence fired only
+		// at its turret's idle looks, 0.8 s apart, and at the ground not at all)
+		if ( dynamic_cast<SageChildMachine *>( getMachine() ) == nullptr )
+			weaponSetFire( obj, target, position ? at : nullptr, aim() == AIM_FORCE_OBJECT );
 		return STATE_CONTINUE;
 	}
 	virtual void onExit( StateExitType status ) override
@@ -3030,6 +3043,15 @@ protected:
 		xfer->xferVersion( &version, currentVersion );
 	}
 	virtual void loadPostProcess() override { }
+private:
+	/// (S-D) the aim kind: the row's param (AIM_*), or a root row's AIStateType (mode 5's 10 / 11 / 9, whose param is
+	/// GGC_FSM_ONLY's neutral class)
+	Int aim() const
+	{
+		const Int p = getDef().param;
+		return p == AI_ATTACK_OBJECT ? AIM_OBJECT : p == AI_FORCE_ATTACK_OBJECT ? AIM_FORCE_OBJECT
+			: p == AI_ATTACK_POSITION ? AIM_POSITION : p;
+	}
 };
 RA3AimFireState::~RA3AimFireState() { }
 
@@ -4273,6 +4295,22 @@ Bool holdLookVisionOld()
 	return old;
 }
 
+/// (S-D, SM-10 (a); IDA round 34 R34-07, E1: 80E310 keeps the target record's +32 = max(1.0, each ObjectVisionRange's
+/// Range; r33 C: 836A80's second scan reaches 6FCA80, the vision, times it) the second scan's multiple: the template's
+/// (ThingTemplate::getRA3VisionScanMultiplier, the importer's; 1.0 unless written). STAND-INS as before: the scan's centre
+/// (the guard point in the original's guard state 16, 7FE810: ours the owner's place) and its extra filter (836A80's
+/// 745450 against the radius: BEF670's view sector, its template +288 not mapped: a full circle; C50428 / 851C20 not
+/// known: true). Rules 4; GGC_RA3_VISION_MULT_OLD=1: 1.0 (r33's STAND-IN), as before
+Real secondScanMultiple( const Object *obj )
+{
+	if ( !Pathfinder::ra3Rules4Game() )
+		return 1.0f;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VISION_MULT_OLD");
+	if ( old != nullptr && old[0] == '1' )
+		return 1.0f;
+	return obj->getTemplate()->getRA3VisionScanMultiplier();
+}
+
 /// 7FDBF0 (fsurvey.c, E1; 8370C0's / 802BC0's 1 and 0 -> 10): the owner's victim (Alt_or892: ours lookRound, idle) and
 /// a weapon (Any_or892); then true with no stance (6DE200 none) or a stance below 2 (GUARD, AGGRESSIVE: A81360 its index,
 /// in RA3Stance's order), else Gate_or3 (through 6E6AA0) == 3. Ours also not a dead victim (our victim's pointer stays
@@ -4298,7 +4336,7 @@ Bool guardVictim( State *state, Int arg )
 	// back to the guard point, only a victim already stored (no new look round: no turning back at the range's edge for
 	// what is still in view); GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: a look round in 1 too, as before
 	const Object *victim = ( !guardLeashOld() && state->getID() == 1 ) ? ( ai != nullptr ? ai->getCurrentVictim() : nullptr )
-		: lookRound( obj, TRUE, hold && !holdLookVisionOld() ? guardRange( obj ) : 0.0f );
+		: lookRound( obj, TRUE, hold && !holdLookVisionOld() ? guardRange( obj ) * secondScanMultiple( obj ) : 0.0f );	// (S-D)
 	if ( ai == nullptr || victim == nullptr || victim->isEffectivelyDead() || !obj->hasAnyWeapon() )
 		return false;
 	if ( !ai->ra3StancesApply() || ai->getRA3Stance() < AIUpdateInterface::RA3_STANCE_HOLD_POSITION )
@@ -6759,6 +6797,103 @@ const UnsignedShort RA3_ONLY_ROOTS = 7;	// 59 (F4), 79 (F5), 77 (F9), 93 / 94 / 
 SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
 SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
 
+//-------------------------------------------------------------------------------------------------
+// (S-D, SM-11; IDA round 34 R34-34, smroot34.c E1 + the condition tables E2; RA3FsmTable.inl 380-384 / 754-763 the same)
+// the structures' roots in place of ROOT (Generals' neutral rows with 0 / 13 / 42 native, which gave mode 6 the moves and
+// attacks, and mode 5 attacks with a child that moves): mode 6 StructureAIStateMachine (7FF1D0) 0, 42, 96, 13 only; mode
+// 5 OffensiveStructureAIStateMachine (81E1A0): 7FF1D0's four, its 0 replaced (with C4FA30, the stance conditions:
+// STRUCT_IDLE_CONDS), then 10 UnitAIAimFireAtObjectState (C5A3B0: GARRISON_AIM_CONDS), 11 UnitAIAimForceFireAtObjectState
+// (C5A370: STRUCT_FORCE_AIM_CONDS), 9 UnitAIAimFireAtPositionState, 94 UnitAIHoldGroundState (820760), 95
+// UnitAIHoldFireState; every success and failure 0 (13's 13). 42 is the original's UnitAIIdleState class here (mode 7's
+// is UnitAIBusyState). STAND-INS: a number a root has not got (a move, an enter; 93 / 16 from 0's conditions) goes to the
+// default 0 (StateMachine::internalGetState; the original's: R34-34 open 3); the states' +0x20 (-1 / 0) not known, left
+// out; 10 / 11 / 9 read the root machine's goal (goalOf); 0's stance conditions never hold (structStanceIs: the
+// original's 7F23C0 asks for the object's stance module first, which its structures have not; ours gives every Red Alert
+// 3 object a stance, a structure's HOLD_POSITION, so mode 5's 0 would go to 94 at once: e6sd2); 10 / 11 / 9's param is
+// their AIStateType (GGC_FSM_ONLY's neutral class), RA3AimFireState::aim maps it. GGC_RA3_STRUCT_ROOT_OLD=1: ROOT's rows,
+// as before
+//-------------------------------------------------------------------------------------------------
+/// (S-D) 7F23C0 in the structures' root (R34-34, E1: the object's stance module at +0x380, and its stance the argument):
+/// Red Alert 3's structures have none: never. STAND-IN: no object on modes 5 / 6 counts as having one (our stances are
+/// every Red Alert 3 object's)
+Bool structStanceIs( State *state, Int stance ) { return false; }
+/// 81E1A0's 0 (C4FA30, E2): 7F23C0 with 1 -> 93, 0 -> 16, 2 -> 94, 3 -> 95
+const SageFsm::CondDef STRUCT_IDLE_CONDS[] =
+{
+	{ &structStanceIs, RA3States::AGGRESSIVE,  AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance module, AGGRESSIVE (7F23C0)" },
+	{ &structStanceIs, RA3States::GUARD,       AIUpdateInterface::RA3_STANCE_GUARD,         "stance module, GUARD (7F23C0)" },
+	{ &structStanceIs, RA3States::HOLD_GROUND, AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance module, HOLD_POSITION (7F23C0)" },
+	{ &structStanceIs, RA3States::HOLD_FIRE,   AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance module, HOLD_FIRE (7F23C0)" },
+};
+/// 81E1A0's 11 (C5A370, E2): 80DB20, 7F2320, 81C520, all -> 0
+const SageFsm::CondDef STRUCT_FORCE_AIM_CONDS[] =
+{
+	{ &attackTargetGone,      0, 0, "target gone (80DB20)" },
+	{ &forceAttackNotAllowed, 0, 0, "may not attack (7F2320)" },
+	{ &garrisonOutOfRange,    0, 0, "out of range, weapon idle (81C520)" },
+};
+/// 7FF1D0 StructureAIStateMachine (mode 6)
+const SageFsm::StateDef STRUCTURE_ROOT_ROWS[] =
+{
+	{ ra3Of( AI_IDLE ), "UnitAIIdleState", &makeIdle, (Int)( AI_IDLE ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr,
+		SageFsm::SF_IDLE },
+	{ ra3Of( AI_BUSY ), "UnitAIIdleState", &makeIdle, (Int)( AI_BUSY ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr,
+		SageFsm::SF_IDLE },
+	{ RA3States::DO_SPECIAL_POWER, "UnitAIDoSpecialPowerState", &makeDoSpecialPower, (Int)AI_BUSY, 0, 0, nullptr, 0, nullptr, 0 },
+	{ ra3Of( AI_DEAD ), "UnitAIDeadState", &makeDead, (Int)( AI_DEAD ), ra3Of( AI_DEAD ), ra3Of( AI_DEAD ), nullptr, 0, nullptr, 0 },
+};
+/// 81E1A0 OffensiveStructureAIStateMachine (mode 5)
+const SageFsm::StateDef OFFENSIVE_STRUCTURE_ROOT_ROWS[] =
+{
+	{ ra3Of( AI_IDLE ), "UnitAIIdleState", &makeIdle, (Int)( AI_IDLE ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), STRUCT_IDLE_CONDS, 4,
+		nullptr, SageFsm::SF_IDLE },
+	{ ra3Of( AI_BUSY ), "UnitAIIdleState", &makeIdle, (Int)( AI_BUSY ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr,
+		SageFsm::SF_IDLE },
+	{ RA3States::DO_SPECIAL_POWER, "UnitAIDoSpecialPowerState", &makeDoSpecialPower, (Int)AI_BUSY, 0, 0, nullptr, 0, nullptr, 0 },
+	{ ra3Of( AI_DEAD ), "UnitAIDeadState", &makeDead, (Int)( AI_DEAD ), ra3Of( AI_DEAD ), ra3Of( AI_DEAD ), nullptr, 0, nullptr, 0 },
+	{ ra3Of( AI_ATTACK_OBJECT ), "UnitAIAimFireAtObjectState", &makeAimFire, (Int)AI_ATTACK_OBJECT, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ),
+		GARRISON_AIM_CONDS, 3, nullptr, SageFsm::SF_ATTACK },
+	{ ra3Of( AI_FORCE_ATTACK_OBJECT ), "UnitAIAimForceFireAtObjectState", &makeAimFire, (Int)AI_FORCE_ATTACK_OBJECT, ra3Of( AI_IDLE ),
+		ra3Of( AI_IDLE ), STRUCT_FORCE_AIM_CONDS, 3, nullptr, SageFsm::SF_ATTACK },
+	{ ra3Of( AI_ATTACK_POSITION ), "UnitAIAimFireAtPositionState", &makeAimFire, (Int)AI_ATTACK_POSITION, ra3Of( AI_IDLE ),
+		ra3Of( AI_IDLE ), nullptr, 0, nullptr, SageFsm::SF_ATTACK },
+	{ RA3States::HOLD_GROUND, "UnitAIHoldGroundState", &makeHoldGround, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0,
+		&HOLD_GROUND_MACHINE, 0 },
+	{ RA3States::HOLD_FIRE, "UnitAIHoldFireState", &makeStanceIdle, -1, ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr,
+		SageFsm::SF_IDLE },
+};
+SageFsm::StateDef s_structureRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
+SageFsm::MachineDef STRUCTURE_ROOT = { "RA3StructureRoot", 0, s_structureRootRows, ROOT_COUNT };
+SageFsm::StateDef s_offensiveStructureRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
+SageFsm::MachineDef OFFENSIVE_STRUCTURE_ROOT = { "RA3OffensiveStructureRoot", 0, s_offensiveStructureRootRows, ROOT_COUNT };
+
+/// (S-D) GGC_RA3_STRUCT_ROOT_OLD=1: modes 5 / 6 on ROOT's rows (and its name), as before
+Bool structRootOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_ROOT_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRUCT_ROOT_OLD")[0] == '1';
+	return old;
+}
+
+/// (S-D) the two roots' rows, when the table is registered (as buildUnitRoot)
+void buildStructureRoots()
+{
+	const Bool old = structRootOld();
+	const SageFsm::StateDef *six = old ? ROOT_ROWS : STRUCTURE_ROOT_ROWS;
+	const SageFsm::StateDef *five = old ? ROOT_ROWS : OFFENSIVE_STRUCTURE_ROOT_ROWS;
+	STRUCTURE_ROOT.count = old ? ROOT_COUNT : (UnsignedShort)( sizeof(STRUCTURE_ROOT_ROWS) / sizeof(STRUCTURE_ROOT_ROWS[0]) );
+	OFFENSIVE_STRUCTURE_ROOT.count = old ? ROOT_COUNT
+		: (UnsignedShort)( sizeof(OFFENSIVE_STRUCTURE_ROOT_ROWS) / sizeof(OFFENSIVE_STRUCTURE_ROOT_ROWS[0]) );
+	for ( UnsignedShort i = 0; i < STRUCTURE_ROOT.count; ++i )
+		s_structureRootRows[i] = six[i];
+	for ( UnsignedShort i = 0; i < OFFENSIVE_STRUCTURE_ROOT.count; ++i )
+		s_offensiveStructureRootRows[i] = five[i];
+	if ( old )
+	{
+		STRUCTURE_ROOT.name = ROOT.name;
+		OFFENSIVE_STRUCTURE_ROOT.name = ROOT.name;
+	}
+}
+
 /// (F2 part 2) the miners' modes 9 / 10 (OreMinerStateMachine 80FD40, OreMinerOffensiveStateMachine 810170): their 1 is
 /// UnitAIMoveToGoalState with 803CB0 too (their 7 goes to 999997, 9's 33 is a MoveToGoal: not the same rows, neutral).
 /// (F11) the miners' modes take these rows with the loop's (s_oreMinerRoot, buildOreMinerRoot)
@@ -7507,7 +7642,8 @@ const SageFsm::GameTable s_ra3Table =
 	{
 		// (F2 part 2) 3 HordeAIStateMachine is built over 7's 810BD0 (80F5F0): the same move rows
 		// (F10) the aircraft's: aircraftRoot (1 / 2 / 13 helicopters, 4 / 15 jets, 14 strafing runs)
-		&ROOT, aircraftRoot( 1 ), aircraftRoot( 2 ), &UNIT_ROOT, aircraftRoot( 4 ), &ROOT, &ROOT, &UNIT_ROOT,
+		// (S-D) 5 / 6: the structures' own roots (buildStructureRoots; GGC_RA3_STRUCT_ROOT_OLD=1: ROOT's rows)
+		&ROOT, aircraftRoot( 1 ), aircraftRoot( 2 ), &UNIT_ROOT, aircraftRoot( 4 ), &OFFENSIVE_STRUCTURE_ROOT, &STRUCTURE_ROOT, &UNIT_ROOT,
 		&ROOT, &s_oreMinerRoot, &s_oreMinerRoot, &ROOT, &s_disguiseRoot, aircraftRoot( 13 ), aircraftRoot( 14 ), aircraftRoot( 15 ),	// (12: round 24 D (c))
 	},
 	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
@@ -7595,6 +7731,7 @@ void SageFsm::registerRA3Tables()
 	if ( !specialPower96Old() )
 		addUnitRootRow( DO_SPECIAL_POWER_ROW );	// (F7; F4's room in UNIT_ROOT)
 	buildOreMinerRoot();	// (F11)
+	buildStructureRoots();	// (S-D)
 	buildAircraftRoots();	// (F10)
 	registerGame( &s_ra3Table );
 }

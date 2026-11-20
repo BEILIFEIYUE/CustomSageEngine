@@ -1,0 +1,58 @@
+# S-D (the coordinator 11-19): Red Alert 3's structure roots (SM-11; IDA round 34 R34-34, E1 + E2): mode 5
+# OffensiveStructureAIStateMachine (the base defences: 0 / 42 / 96 / 13, 10 AimFireAtObject, 11 AimForceFireAtObject,
+# 9 AimFireAtPosition, 94, 95) and mode 6 StructureAIStateMachine (the other buildings: 0 / 42 / 96 / 13 only), rules 4
+# unless GGC_RA3_STRUCT_ROOT_OLD=1. No data of the original (r35 candidate 14): the first shots are recorded (measure
+# ... report), the expectations qualitative and the same both ways: each defence (a Soviet sentry gun, an Allied
+# multigunner turret, an Imperial defence) fires at an enemy Guardian tank put 150 from it (holding its fire); a sentry
+# gun told to force-attack one of ours (11) and one told to attack the ground (9) fire; a barracks told to move stays
+# (its machine stays in 0: the smoke's [fsm] log, GGC_FSM_LOG=1). (messages: on: forceattack / attackground are the
+# player's commands, GameMessages to what is selected)
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn pp1 me SovietPowerPlant near start -500 600 facing 270
+0: spawn pp2 me SovietPowerPlant near start -250 600 facing 270
+0: spawn sg me SovietBaseDefenseGround near start 0 200 facing 0
+0: spawn ag me AlliedBaseDefense near start -400 -480 facing 0
+0: spawn jg me JapanBaseDefense near start 300 650 facing 0
+0: spawn s2 me SovietBaseDefenseGround near start -900 -300 facing 0
+0: spawn s3 me SovietBaseDefenseGround near start -1100 -600 facing 0
+0: spawn bk me SovietBarracks near start -250 300 facing 270
+2: expect power enough
+2: measure sg
+2: measure ag
+2: measure jg
+2: measure s2
+2: measure s3
+# the enemies walk into nothing: put 150 from each defence, holding their fire
+20: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near sg 150 0 facing 180
+20: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near ag 150 0 facing 180
+20: spawn e3 enemy AlliedAntiVehicleVehicleTech1 near jg 150 0 facing 180
+20: e1 stance HOLD_FIRE
+20: e2 stance HOLD_FIRE
+20: e3 stance HOLD_FIRE
+# a production building told to move (mode 6: no such row, it stays in 0)
+30: bk move near bk 300 0
+90: expect sg shots > 0
+90: expect ag shots > 0
+90: expect jg shots > 0
+90: expect e1 healthpct < 100
+90: expect e2 healthpct < 100
+90: expect e3 healthpct < 100
+90: expect bk still
+100: measure sg report
+100: measure ag report
+100: measure jg report
+# (11) one of ours force-attacked by s3; (9) s2 attacks the ground
+110: spawn o1 me AlliedAntiVehicleVehicleTech1 near s3 150 0 facing 180
+110: o1 stance HOLD_FIRE
+112: s3 forceattack o1
+112: s2 attackground near s2 150 0
+190: expect s3 shots > 0
+190: expect o1 healthpct < 100
+190: expect s2 shots > 0
+200: measure s3 report
+200: measure s2 report
+210: quit

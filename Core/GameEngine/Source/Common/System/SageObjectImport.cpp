@@ -7769,6 +7769,20 @@ std::string Importer::object(const Asset &go)
 		s += curved(t) ? "    AutoAcquireEnemiesWhenIdle = No\n" : "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
 		s += "  End\n";
 	}
+	// (S-D, SM-10 (a); IDA round 34 R34-07, E1: 80E310 keeps the target record's +32 = max(1.0, each ObjectVisionRange's
+	// Range); 836A80's second scan reaches the vision times it) its own target chooser's, as an object key of Red Alert
+	// 3's (1.0 when not written: Generals' INI never has it). guardVictim reads it under rules 4 unless
+	// GGC_RA3_VISION_MULT_OLD=1
+	if (aiModule.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		const TokenObject chooser = aiModule.object("UnitAITargetChooserData");
+		float multiple = 1.0f;
+		if (chooser.valid())
+			for (const TokenObject &r : chooser.list("ObjectVisionRange"))
+				multiple = std::max(multiple, r.getFloat("Range", 1.0f));
+		if (multiple > 1.0f)
+			s += "  RA3VisionScanMultiplier = " + num(multiple) + "\n";
+	}
 	if (!locoLine.empty())
 	{
 		if (ai || !weaponSet.empty())

@@ -683,6 +683,9 @@ public:
 	/// the Soviet bunker); 0: none given. The engine's RefundValue stays unwritten; RA3StructureSellUpdate gives this back
 	/// for a sale under rules 4
 	UnsignedInt getRA3RefundValue() const { return m_ra3RefundValue; }
+	/// OpenCNC (Red Alert 3, rules 4; S-D, SM-10 (a)): its target chooser's multiple of the vision for the second scan
+	/// ("RA3VisionScanMultiplier = <x>": max(1, its ObjectVisionRange Ranges), the importer); 1.0: none given
+	Real getRA3VisionScanMultiplier() const { return m_ra3VisionScanMultiplier; }
 	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
@@ -902,6 +905,7 @@ private:
 	Int m_ra3PathPriority;			///< OpenCNC (Red Alert 3, rules 4 M3 commit D): getRA3PathPriority
 	UnsignedInt m_ra3MaxSimultaneousOfType;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3MaxSimultaneousOfType
 	UnsignedInt m_ra3RefundValue;			///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3RefundValue
+	Real m_ra3VisionScanMultiplier;		///< OpenCNC (Red Alert 3, S-D): getRA3VisionScanMultiplier
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra
