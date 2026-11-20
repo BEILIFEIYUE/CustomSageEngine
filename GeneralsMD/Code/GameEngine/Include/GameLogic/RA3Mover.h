@@ -82,6 +82,15 @@ public:
 
 	/// does the new mover move this object (physics' mover part on for it, its locomotor of the first batch)
 	static Bool handles( const Object *obj, const Locomotor *loco );
+	/// (rules 4, S-E1 = r26 D W-1) a winged one on the new mover: a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game),
+	/// the native aircraft path (a SageMachine of an aircraft mode, F10), in the air; GGC_RA3_WINGS_MOVER_OLD=1: never
+	/// (Zero Hour's physics, as before)
+	static Bool wingsOn( const Object *obj );
+	/// (rules 4, S-E1 = r26 D W-5, E1: 7D02D0 + 777DC0 without a path) the hold circle's step: the facing straight at the
+	/// target (no turn rate), a straight step at the hold's speed held to [20 a second's frame, the XY distance]; Z as it is.
+	/// The speed (r27 C W-2, E1: 743CB0 / 777DC0 / 777A80 / 777B80): the mover's own goes toward want by up (faster) or
+	/// down (slower) a step and stops there; up and down both 0: want at once (GGC_RA3_W_HOLDSPEED_OLD=1)
+	void holdStep( Object *obj, const Coord3D &target, Real want, Real up, Real down );
 
 	/// a new path (Locomotor::ra3NewPath, or one the mover was not made from): the polyline from where it is, then the
 	/// curve (6AD3A0, as 6B20A0 and its kin after a path result)

@@ -3479,6 +3479,15 @@ Bool AIUpdateInterface::isValidLocomotorPosition(const Coord3D* pos) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (S-E1) the winged hold's mover (RA3Mover::holdStep): the one the path moves use, made here if there is none yet */
+RA3Mover *AIUpdateInterface::ra3MoverForHold()
+{
+	if (m_ra3Mover == nullptr)
+		m_ra3Mover = newInstance(RA3Mover);
+	return m_ra3Mover;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, M2): doLocomotor's path move with Red Alert 3's mover. 7DCFD0's path case: the speed it wants (its
 	top speed at most), held down while blocked (x 0.95 a frame from the blocked speed) and let up after (from 0.3 of it,
 	x 1.4 a frame) -- Zero Hour's bump limit with the original's numbers; then Locomotor::locoUpdate_ra3Mover (7D7BA0).

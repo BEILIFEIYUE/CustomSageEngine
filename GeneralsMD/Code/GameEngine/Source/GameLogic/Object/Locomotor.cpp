@@ -3349,6 +3349,73 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 {
 	DEBUG_ASSERTCRASH(getFlag(MAINTAIN_POS_IS_VALID), ("invalid maintain pos"));
 	physics->setTurning(TURN_NONE);
+	// OpenCNC (rules 4, S-E1 = SM-13 W step 1; IDA round 26 D 26.4.6 (4) / section 8 W-5, E1: 7D8120 -> 7D02D0; 777DC0 without
+	// a path) on the winged mover (RA3Mover::wingsOn: rules 4, the native aircraft path): the spot pi - pi/16 round from the
+	// centre, 0.75 of its distance plus 0.25 of CirclingRadius (a positive radius clockwise: the sign is the radius's, 7D02D0
+	// 2307-2316, r27 C W-4), the facing straight at it (no turn rate: D-3's cap not used) and a straight step to it
+	// (RA3Mover::holdStep), Z by the lift as before. The centre is the maintain point: where it began to hold (778800's
+	// single rule, r27 C 27.2.2 / r28 C 28.3.2, E1; STAND-IN: 714AB0's joining of another holder's circle (7149A0: 100 /
+	// 200, fewer than 4) is not done: only for several holders with a CirclingRadius of one player).
+	// W-1 (r27 C, E1: 7D02D0 2185-2194 + 6DCFC0; r34 E R34-46 (7)): at the centre (each axis within 0.001) the direction is
+	// the heading plus pi (so the first spot is 0.25 R ahead, 11.25 degrees off the heading); GGC_RA3_W_HOLDFACING_OLD=1:
+	// the heading (isNearlyZero), as 11-10's W.
+	// W-2 (r27 C, E1: 743CB0, 777DC0 4022-4125 / 4181-4206, 777A80, 777B80): the speed wanted is the undamaged top speed x
+	// CirclingSpeed (none: the least speed), capped by the damaged top speed; the mover's speed goes toward it by its
+	// acceleration / braking steps (ceil(15 x the seconds)), no braking for the distance left; GGC_RA3_W_HOLDSPEED_OLD=1: the
+	// damaged top speed x CirclingSpeed at once, as 11-10's W
+	if (RA3Mover::wingsOn(obj))
+	{
+		AIUpdateInterface *wai = obj->getAI();
+		RA3Mover *mover = wai != nullptr ? wai->ra3MoverForHold() : nullptr;
+		if (mover != nullptr)
+		{
+			Coord3D nullAccel;
+			nullAccel.zero();
+			physics->applyMotiveForce(&nullAccel);
+			const BodyDamageType wbdt = obj->getBodyModule()->getDamageState();
+			Real radius = m_template->m_circlingRadius;
+			if (radius == 0.0f)
+				radius = calcMinTurnRadius(wbdt, nullptr);
+			Real aim = PI - PI/16;
+			if (radius < 0)
+			{
+				radius = -radius;
+				aim = -aim;
+			}
+			const Coord3D *wpos = obj->getPosition();
+			const Real wdx = m_maintainPos.x - wpos->x, wdy = m_maintainPos.y - wpos->y;
+			const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_W_HOLDFACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_HOLDFACING_OLD")[0] == '1';
+			const Bool atCentre = facingOld ? (isNearlyZero(wdx) && isNearlyZero(wdy)) : (fabs(wdx) < 0.001f && fabs(wdy) < 0.001f);
+			Real a = atCentre ? (facingOld ? obj->getOrientation() : obj->getOrientation() + PI) : DETMATH_atan2(wdy, wdx);
+			a += aim;
+			const Real k = 0.75f * sqrtf(wdx * wdx + wdy * wdy) + 0.25f * radius;
+			Coord3D spot = m_maintainPos;
+			spot.x += Cos(a) * k;
+			spot.y += Sin(a) * k;
+			const Bool speedOld = GGC_LOGIC_ENV("GGC_RA3_W_HOLDSPEED_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_HOLDSPEED_OLD")[0] == '1';
+			const Real topNow = getMaxSpeedForCondition(wbdt);
+			Real want = m_template->m_ra3CirclingSpeed > 0 ? (speedOld ? topNow : getMaxSpeedForCondition(BODY_PRISTINE)) *
+				m_template->m_ra3CirclingSpeed : getMinSpeed();
+			Real up = 0.0f, down = 0.0f;
+			if (!speedOld)
+			{
+				if (want > topNow)
+					want = topNow;
+				RA3StepParams sp;
+				sp.maxSpeed = topNow;
+				sp.accelSeconds = m_template->m_ra3AccelerationSeconds;
+				sp.brakeSeconds = m_template->m_ra3BrakingSeconds;
+				sp.accelCap = m_maxAccel;
+				sp.brakeCap = m_maxBraking;
+				sp.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
+				up = RA3MoverStep::accelPerStep(sp);
+				down = RA3MoverStep::brakePerStep(sp);
+			}
+			mover->holdStep(obj, spot, want, up, down);
+			physics->ra3WakeForMoverPose();
+			return;
+		}
+	}
 	if (physics->isMotive() && obj->isAboveTerrain())	// no need to stop something that isn't moving (or is just sitting on the ground)
 	{
 

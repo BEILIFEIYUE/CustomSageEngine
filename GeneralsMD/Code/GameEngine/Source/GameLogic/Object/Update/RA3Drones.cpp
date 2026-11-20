@@ -30,6 +30,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/RA3Mover.h"	// (S-E1: RA3Mover::wingsOn)
 #include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
@@ -310,7 +311,28 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// GGC_RA3_SLAVE_JETORBIT_OLD=1: sent back each time, as before
 	const Bool jetOrbitOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD")[0] == '1';
 	Locomotor *loco = ai->getCurLocomotor();
-	if (!jetOrbitOld && loco && loco->getAppearance() == LOCO_WINGS && loco->getMinSpeed() > 0 && me->isAboveTerrain())
+	// OpenCNC (rules 4, S-E1 = SM-13 W step 1; r28 C W-3b / W-3c, E1 + E2) on the winged mover (RA3Mover::wingsOn): no jet
+	// orbit (the hold circles: Locomotor::maintainCurrentPositionWings). W-3b: the look is the original's (7D6C00 / 73F160:
+	// idle, every 3 frames, more than 20 from its master (XY): sent back, below), the 75 frames between its runs coming from
+	// the repeated-command filter (6EFC50, S-B). GGC_RA3_W_HOLDLOOK_STANDIN=1: the 11-10 stand-in, the look does not cut the
+	// hold (AI vt+520 taken as false while 7D8120 holds). W-3c: the hold's centre is where it began to hold (778800, E1);
+	// GGC_RA3_W_HOLDCENTRE_STANDIN=1: the 11-10 stand-in, its master's position at each look
+	const Bool wings = RA3Mover::wingsOn(me);
+	const Bool holdLookStandin = GGC_LOGIC_ENV("GGC_RA3_W_HOLDLOOK_STANDIN") && GGC_LOGIC_ENV("GGC_RA3_W_HOLDLOOK_STANDIN")[0] == '1';
+	const Bool holdCentreStandin = GGC_LOGIC_ENV("GGC_RA3_W_HOLDCENTRE_STANDIN") && GGC_LOGIC_ENV("GGC_RA3_W_HOLDCENTRE_STANDIN")[0] == '1';
+	if (wings && holdCentreStandin && loco != nullptr)
+	{
+		Coord3D at = *mp;
+		at.z = sp->z;
+		loco->ra3SetMaintainPos(at);
+	}
+	if (wings && holdLookStandin)
+	{
+		if (returning)
+			RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
+		return UPDATE_SLEEP(period);
+	}
+	if (!wings && !jetOrbitOld && loco && loco->getAppearance() == LOCO_WINGS && loco->getMinSpeed() > 0 && me->isAboveTerrain())
 	{
 		const Real circle = fabs(loco->getCirclingRadius()) + 20.0f;
 		if (d2 <= circle * circle && !(masterAI && masterAI->isMoving()))

@@ -129,6 +129,33 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-E1 飞机 W 包第 1 步（SM-13）：原生飞机的保持圈走运动学移动器，看主人 / 圆心 / 圆心朝向 / 保持速度按原版（GGC_RA3_WINGS_MOVER_OLD / W_HOLDLOOK_STANDIN / W_HOLDCENTRE_STANDIN / W_HOLDFACING_OLD / W_HOLDSPEED_OLD），默认新
+- **范围**：寻路状态机收尾清单 SM-13 的第 1 步（S-E1）。只在规则 4 的红警局、原生飞机状态机、在空中的单位上生效（RA3Mover::wingsOn 里显式判 Pathfinder::ra3Rules4Game）。GGC_RA3_WINGS_MOVER_OLD=1 整包关掉（回到将军物理飞行，= HEAD）。
+- **原版**（E1）：
+  - r26 D 第八节 W-5：没事做时 7D8120 → 7D02D0，保持点在离圆心 π − π/16 处，距离 = 0.75 × 当前距离 + 0.25 × CirclingRadius；机头直接对着它，按 777DC0 无路径分支直线走一步。
+  - W-3b（r28 C，E1 + E2）：从属单位每 3 帧看一次主人，闲着且 XY 距离 > 20 就发命令回去；两次冲刺之间的 75 帧来自 S-B 的 6EFC50。
+  - W-3c（778800）：圆心 = 开始保持那一刻自己的位置。
+  - W-1（7D02D0 / 6DCFC0，r34 E R34-46 (7)）：正好在圆心上时取机头 + π。
+  - W-2（743CB0、777DC0、777A80、777B80）：期望速度 = 未受损最高速 × CirclingSpeed，按移动器的加 / 减速步逼近，再被受损后的最高速封顶。
+- **改动**：
+  - RA3Mover：新增 wingsOn（规则 4 + 原生飞机状态机 + 离地）和 holdStep（保持一步）。
+  - AIUpdate：新增 ra3MoverForHold（没有移动器就建一个）。
+  - Locomotor::maintainCurrentPositionWings：wingsOn 时走上面的保持规则，不再用物理飞行和 D-3 的转速上限。
+  - RA3Drones：移动器上的从属飞机不用 jetOrbit；看主人按原版。
+  - 四个 W_ 开关设 1 分别回到 11-10 的替身：看不打断保持、圆心每次取主人、圆心上取机头、保持速度当场取值。
+  - 路径部分（RA3Mover::handles 绕过 PF-15 M-26、doLocomotor 的路径步、7C1C30）挪到 S-E3 和 W-7 一起做：早期冒烟 se1b 里它带来了新红（slaves 87、air_divebomb 28、ai2 11 / 13）。
+- **STAND-IN**：714AB0 并入别的保持者的圈没做（只影响同一玩家多架带 CirclingRadius 的保持中飞机）；起飞和降落仍归 JetAIUpdate（SM-14）。
+- **结果**（se1d_smoke，HEAD 45b0e30d1，d 对 h）：
+  - air 16 局、g4 128 局都没有新红。
+  - slaves 96（e2 第二发）和 air_divebomb 29 转绿；slaves 53–55 绕圈距离 60.9 / 62.1 / 59.6（HEAD 70–84，原版 57）。
+  - g4 里 CRC 变的 10 局：ai2、air、airfield、bombers、game_allies、lua_allies、pf_survey3 / 5、slaves、transform。
+  - 早期冒烟 se1（同一 HEAD）里各开关单设的结果：只设 L 时 53 / 54 / 55 / 87 / 96 红；C、S、LC 时 87 / 96 红；F 时 86 / 96 红；四个全设（11-10 的 W）时 86 / 96 红。原版规则全开才全过。
+- **验证**（se1d_smoke，HEAD 45b0e30d1，轻量标准）：
+  - 编译通过，六个文件没有警告（SupplyTruckAIUpdate.cpp 的 C5055 是原有的）。
+  - 将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x 对 crc_base 0 差，且 = h；规则 3 回放 m2n / m3n / m3b 0 差，m3f 一组 = h。
+  - g3 的 d = h。GGC_RA3_WINGS_MOVER_OLD=1 在 sg 18 和 g3 上 = h。五个开关全设 1 在 air 16、g3 5、g4 128 上 = h。
+  - 加载日志没有新的报错行。
+
 ### 规则 4 · 状态机 S-C2：电脑的生产、升级、建造、放建筑也进电脑命令表，下一帧段 1 执行（GGC_RA3_AI_OTHERLIST_OLD），默认新
 - **范围**：寻路状态机收尾清单 SM-06（DEFERRED 172）。依据是用户录的 t33c-new 和 t33cE（E3）：原版电脑的 515 / 517 / 519 / 552 / 590（生产、升级、建造），以及 521 放建筑（→ cmd 5，来源 2），都和单位命令一样挂在 [CE2FC0] 上，下一帧段 1 按下达次序执行。
 - **我们原来**：单位命令和技能已经在表里（AI 时机包），放建筑、生产、升级、建造仍当场执行。

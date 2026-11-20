@@ -33,6 +33,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/SageFsm.h"	// (S-E1: the native aircraft's machine)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,6 +209,71 @@ Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 	default:	// WINGS, HOVER_TANK, HORDE, HUGE_TWO_LEGS, OTHER: not in M2's first batch
 		return FALSE;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, S-E1 = SM-13 W step 1; IDA round 26 D 26.4.6 / section 8 W-1): the original's winged ones move by
+	7C1C30, a kinematic step on the path (its curve from 6AD3A0), not by physics. Ours: a Red Alert 3 game of rules 4
+	(Pathfinder::ra3Rules4Game: rules 2 / 3 and Generals as before), on the native aircraft path (a SageMachine of an aircraft
+	mode, F10) and significantly above the ground (STAND-IN: taking off and landing stay JetAIUpdate's, SM-14). With the mover
+	part of physics on (handles). GGC_RA3_WINGS_MOVER_OLD=1: never */
+Bool RA3Mover::wingsOn( const Object *obj )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_MOVER_OLD")[0] == '1';
+	if (old || obj == nullptr || !Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ) ||
+	    !obj->isSignificantlyAboveTerrain())
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const Int mode = m != nullptr ? m->getMode() : -1;
+	return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (S-E1) the hold circle's step (7D02D0's point, 777DC0 without a path); the speed: see RA3Mover.h */
+void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up, Real down )
+{
+	const Coord3D *pos = obj->getPosition();
+	m_loco.pos.x = pos->x;
+	m_loco.pos.y = pos->y;
+	m_loco.pos.z = pos->z;
+	Real speed = m_loco.speed;
+	if (up <= 0.0f && down <= 0.0f)
+		speed = want;
+	else if (speed < want)
+	{
+		speed += up;
+		if (speed > want)
+			speed = want;
+	}
+	else if (speed > want)
+	{
+		speed -= down;
+		if (speed < want)
+			speed = want;
+	}
+	const Real dx = target.x - pos->x, dy = target.y - pos->y;
+	const Real dist = sqrtf( dx * dx + dy * dy );
+	if (dist > 0.0001f)
+	{
+		Real step = speed;
+		const Real least = 20.0f / (Real)LOGICFRAMES_PER_SECOND;	// (777DC0 4444-4447: 20 / the frames a second)
+		if (step < least)
+			step = least;
+		if (step > dist)
+			step = dist;
+		m_loco.m00 = dx / dist;
+		m_loco.m10 = dy / dist;
+		m_loco.pos.x += m_loco.m00 * step;
+		m_loco.pos.y += m_loco.m10 * step;
+	}
+	m_loco.speed = speed;
+	m_loco.moved = true;
+	m_loco.hasCandidate = false;
+	m_loco.turnDir = 0;
+	m_stepFrame = TheGameLogic->getFrame();
+	if (logs(obj))
+		log( obj, "hold", 0.0f, FALSE );
 }
 
 //-------------------------------------------------------------------------------------------------

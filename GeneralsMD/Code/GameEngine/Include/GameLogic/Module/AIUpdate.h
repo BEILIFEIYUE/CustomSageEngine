@@ -619,6 +619,8 @@ public:
 	/// OpenCNC (rules 4, M2): Red Alert 3's mover of this unit (RA3Mover; made on its first move with physics' mover part
 	/// on and a first-batch locomotor; not saved), and a new path for it (Locomotor::ra3NewPath)
 	RA3Mover *getRA3Mover() const { return m_ra3Mover; }
+	/// (rules 4, S-E1 = r26 D W-5) its mover, made if it has none yet (the winged hold's step)
+	RA3Mover *ra3MoverForHold();
 	/// OpenCNC (rules 4, M3): Red Alert 3's disturbance queue (AI+340: GameLogic/RA3Push.h; written by RA3Push::onCollide,
 	/// read by the mover's step)
 	RA3DisturbanceQueue &getRA3Disturbances() { return m_ra3Disturbances; }
