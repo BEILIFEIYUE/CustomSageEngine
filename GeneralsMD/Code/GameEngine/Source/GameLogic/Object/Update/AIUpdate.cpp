@@ -4319,6 +4319,33 @@ static Bool ra3DupLog()
 	return on;
 }
 
+/// (S-B step 2) the original's 787500 entries only (AIUpdate.h ra3DupDrops); GGC_RA3_DUPCMD_ALL_OLD=1: step 1's scope
+static Bool ra3DupAllOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_ALL_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+Int AIUpdateInterface::s_ra3DupOrders = 0;	// (S-B step 2) Ra3DupOrderScope
+
+/// (S-B step 2) GGC_RA3_DUPCMD_NOPOINT_OLD=1: the remembered point compared for a command without a point too (as before
+/// 6EFC50's point rule, E2)
+static Bool ra3DupNoPointOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_NOPOINT_OLD");
+	return v != nullptr && v[0] == '1';
+}
+
+/// (S-B step 2, CMD48) whether 6EFC50 remembers this type: the original's command record +88 byte, 828ED0's third argument
+/// (the author's E2 reading, r35_tools/builders_out.tsv; to be checked by IDA r35). 1 but in 71B6C0 (command 85: its
+/// argument) and ten builders that clear it after the constructor; of those only command 48 (693960, 6939A3) is ours yet
+/// (AICMD_MOVE_AWAY_FROM_UNIT): the other nine wait for S-B3. GGC_RA3_DUPCMD_48_OLD=1: every type remembered (sb2c)
+static Bool ra3DupRemembers( Int type )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_48_OLD");
+	return (v != nullptr && v[0] == '1') || type != (Int)AICMD_MOVE_AWAY_FROM_UNIT;
+}
+
 /// (S-B, STAND-IN) the original's command 85 (state 96) as a type of ours: none of Generals' AICMD
 static const Int RA3_DUP_CMD85 = 0x10000 + 85;
 
@@ -4326,6 +4353,14 @@ Bool AIUpdateInterface::ra3DupDrops( const AICommandParms *parms )
 {
 	Object *me = getObject();
 	if (!ra3DupOn() || !RA3StateMachine::usedFor(me))
+		return FALSE;
+	// (S-B step 2) only the original's 787500 commands reach 6EFC50: those given in a Ra3DupOrderScope (a player's unit
+	// order message, a script action, a scenario's order), the AI player's and the drones' (RA3Orders' origin), command 48
+	// from anyone. Any other (a module's or a state's own call: sb2diag2 11-20; STAND-IN, the original's own calls without
+	// 787500) neither dropped nor remembered. GGC_RA3_DUPCMD_ALL_OLD=1: step 1's (every command passed remembered)
+	const Bool all = ra3DupAllOn();
+	if (all && s_ra3DupOrders <= 0 && parms->m_cmd != AICMD_MOVE_AWAY_FROM_UNIT && !RA3Orders::givingAIPlayerOrder() &&
+		!RA3Orders::givingSlaveOrder())
 		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Int type = (Int)parms->m_cmd;
@@ -4346,20 +4381,30 @@ Bool AIUpdateInterface::ra3DupDrops( const AICommandParms *parms )
 			dx * dx + dy * dy < consider * consider)
 			limit = RA3Game::dupIgnoreHumanDistance();
 	}
-	// near the remembered point in 3D (AI+1196); the angle (a2+72 against AI+1264, within 10 degrees) taken as the same:
-	// ours carries none, its facing is set after the command (STAND-IN)
+	// near the remembered point in 3D (AI+1196), compared only when the new point is not zero: |p|^2 > [C1C6F8] = 1e-4 (6EFC8E-
+	// 6EFCCD), else not near (6EFCD5 -> 6EFD9B), so a command without a point is the same only by the same object (S-B step 2,
+	// NOPOINT: the author's E2 reading, to be checked by IDA r35 #27 (b); GGC_RA3_DUPCMD_NOPOINT_OLD=1: any point). The
+	// angle (a2+72 against AI+1264, within 10 degrees: [CB1658] x [BE66D4]) taken as the same: ours carries none, its facing
+	// is set after the command (STAND-IN)
+	const Bool pointGiven = p.x * p.x + p.y * p.y + p.z * p.z > 1.0e-4f;
 	const Real ex = p.x - m_ra3DupPos.x, ey = p.y - m_ra3DupPos.y, ez = p.z - m_ra3DupPos.z;
-	const Bool same = sameType && (sameTarget || ex * ex + ey * ey + ez * ez <= limit * limit);
-	// within 6D8E40() x 5 = 75 frames of the last one passed (AI+1284): dropped, the frame not changed. Step 1 (STAND-IN
-	// scope, the user 11-12: the modules' orders first): only the drones' (ORIGIN_SLAVE)
-	if (same && now - m_ra3DupFrame < (UnsignedInt)(5 * LOGICFRAMES_PER_SECOND) && RA3Orders::givingSlaveOrder())
+	const Bool nearPoint = (pointGiven || ra3DupNoPointOld()) && ex * ex + ey * ey + ez * ez <= limit * limit;
+	const Bool same = sameType && (sameTarget || nearPoint);
+	// within 6D8E40() x 5 = 75 frames of the last one passed (AI+1284): dropped, the frame not changed. Step 2: any command
+	// that reaches here; GGC_RA3_DUPCMD_ALL_OLD=1: only the drones' (ORIGIN_SLAVE: step 1)
+	if (same && now - m_ra3DupFrame < (UnsignedInt)(5 * LOGICFRAMES_PER_SECOND) && (all || RA3Orders::givingSlaveOrder()))
 	{
 		if (ra3DupLog())
-			fprintf(stderr, "[dupcmd] frame %u object %u: command %d dropped (the same as the last one passed, %u frames before)\n",
-				now, (unsigned)me->getID(), type, now - m_ra3DupFrame);
+			fprintf(stderr, "[dupcmd] frame %u object %u %s: command %d from %d%s dropped (the same as the last one passed, %u frames before; target %u, point %.1f %.1f %.1f)\n",
+				now, (unsigned)me->getID(), me->getTemplate()->getName().str(), type, (int)parms->m_cmdSource,
+				RA3Orders::givingSlaveOrder() ? " (a drone's order)" : RA3Orders::givingAIPlayerOrder() ? " (the AI player's order)" :
+				s_ra3DupOrders > 0 ? " (an entry's order)" : " (command 48)", now - m_ra3DupFrame,
+				target != nullptr ? (unsigned)target->getID() : 0u, p.x, p.y, p.z);
 		return TRUE;
 	}
-	ra3DupPassed(type, &p, target != nullptr ? target->getID() : INVALID_ID, same);
+	// (CMD48) a type not remembered (+88 byte 0): passed as "the same", so only the frame is stamped (6EFE35 skips 830220,
+	// 6EFE43 writes AI+1284)
+	ra3DupPassed(type, &p, target != nullptr ? target->getID() : INVALID_ID, same || !ra3DupRemembers(type));
 	return FALSE;
 }
 

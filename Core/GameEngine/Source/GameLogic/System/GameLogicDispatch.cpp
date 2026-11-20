@@ -443,6 +443,39 @@ void GameLogic::prepareNewGame( GameMode gameMode, GameDifficulty diff, Int rank
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (S-B step 2 = SM-04 W-3a): a player's unit order, one of the original's 787500 commands (filtered by
+  * AIUpdateInterface::ra3DupDrops): the order chain's kinds but an ability (RA3OrderChain; MSG_RA3_POWER not), and
+  * waypoints, guard, stop, evacuate, repair / heal (GameClient/RA3Plan's list). STAND-IN: the others (a stance, an
+  * ability, exit, scatter, Generals' own) not filtered, their way in the original not read */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3DupOrderMessage( GameMessage::Type t )
+{
+	switch (t)
+	{
+		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_RA3_MOVE_FACING:
+		case GameMessage::MSG_DO_ATTACKMOVETO:
+		case GameMessage::MSG_DO_FORCEMOVETO:
+		case GameMessage::MSG_ADD_WAYPOINT:
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
+		case GameMessage::MSG_DO_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND:
+		case GameMessage::MSG_ENTER:
+		case GameMessage::MSG_DOCK:
+		case GameMessage::MSG_GET_REPAIRED:
+		case GameMessage::MSG_GET_HEALED:
+		case GameMessage::MSG_DO_GUARD_POSITION:
+		case GameMessage::MSG_DO_GUARD_OBJECT:
+		case GameMessage::MSG_EVACUATE:
+		case GameMessage::MSG_DO_STOP:
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** This message handles dispatches object command messages to the
   * appropriate objects.
 	* @todo Rename this to "CommandProcessor", or similar. */
@@ -557,6 +590,8 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		if (RA3OrderChain::takeMessage(msg, msgPlayer, groupForChain))
 			msgType = GameMessage::MSG_INVALID;	// (no case below: nothing carried out now)
 	}
+	// OpenCNC (S-B step 2): a player's unit order goes through the repeated-command filter (the original's 787500 -> 6EFC50)
+	AIUpdateInterface::Ra3DupOrderScope ra3DupScope( ra3DupOrderMessage( msgType ) );
 	switch( msgType )
 	{
 		case GameMessage::MSG_NEW_GAME:

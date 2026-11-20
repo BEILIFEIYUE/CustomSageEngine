@@ -4219,6 +4219,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (!ai)
 				continue;
+			// (S-B step 2) a scenario's order goes through the repeated-command filter (the original's 787500); its spawn idle not
+			AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
 			if (w[1] == "stop")
 				ai->aiIdle(CMD_FROM_SCRIPT);
 			else if (w[1] == "enter" && w.size() >= 3)

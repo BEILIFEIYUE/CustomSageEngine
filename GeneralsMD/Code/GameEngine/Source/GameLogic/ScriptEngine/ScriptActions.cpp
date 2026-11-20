@@ -6611,6 +6611,8 @@ void ScriptActions::doNamedSetTrainHeld( const AsciiString &locoName, const Bool
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::executeAction( ScriptAction *pAction )
 {
+	// OpenCNC (S-B step 2): a script action's unit orders go through the repeated-command filter (the original's 787500)
+	AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
 	switch (pAction->getActionType()) {
 		default:
 			DEBUG_CRASH(("Unknown ScriptAction type %d", pAction->getActionType())); return;

@@ -718,8 +718,15 @@ public:
 	/// HumanIgnoreDuplicateMoveCommandDistance for a human player's unit whose last command run was its player's, the point
 	/// within ConsiderHumanDuplicateMoveCommandDistance of it in XY), within 5 seconds of the last one passed, is dropped: not
 	/// run, nothing changed (TRUE). STAND-IN: the angle (the original's within 10 degrees) taken as the same, our command
-	/// types (Generals' AICMD) for the original's numbers; step 1: only the drones' orders (RA3Orders::givingSlaveOrder) are
-	/// dropped, every command passed is remembered. Rules 4, Red Alert 3's units; GGC_RA3_DUPCMD_OLD=1: none
+	/// types (Generals' AICMD) for the original's numbers. Filtered (S-B step 2: the original's 787500 entries only): the
+	/// orders given in a Ra3DupOrderScope (a player's unit order message, a script action, a scenario's order), the AI
+	/// player's and the drones' (RA3Orders::givingAIPlayerOrder / givingSlaveOrder) and command 48 from anyone; any other
+	/// call neither dropped nor remembered (6EFC50 not reached; STAND-IN: the original's own calls without 787500).
+	/// The point is compared only when the new one is not zero (6EFC8E-6EFCD5, E2; GGC_RA3_DUPCMD_NOPOINT_OLD=1: any point).
+	/// Command 48 is never remembered (the original's +88 byte 0, CMD48: 6939A3, E2), only its frame stamped; so never dropped
+	/// (GGC_RA3_DUPCMD_48_OLD=1: as any other).
+	/// GGC_RA3_DUPCMD_ALL_OLD=1: step 1's (only the drones' orders dropped, every command passed remembered). Rules 4, Red
+	/// Alert 3's units; GGC_RA3_DUPCMD_OLD=1: none
 	Bool ra3DupDrops( const AICommandParms *parms );
 	/// (S-B) a command passed: remembered unless the same as the last one (the original's +88 bit, unnamed, taken as set:
 	/// STAND-IN); the frame now in any case
@@ -730,6 +737,16 @@ public:
 	void ra3DupNote85();
 	/// (S-B) rules 4 and GGC_RA3_DUPCMD_OLD not =1
 	static Bool ra3DupOn();
+	/// (S-B step 2) while one of the original's 787500 entries gives its unit orders (nestable): a player's unit order
+	/// message (GameLogic::logicMessageDispatcher), a script action (ScriptActions::executeAction), a scenario's order
+	/// (RA3Game); those orders, and the calls made inside them, go through ra3DupDrops' filter
+	static Int s_ra3DupOrders;	///< (S-B step 2) how many Ra3DupOrderScope are open now
+	struct Ra3DupOrderScope
+	{
+		explicit Ra3DupOrderScope( Bool on = TRUE ) : m_on( on ) { if (m_on) ++s_ra3DupOrders; }
+		~Ra3DupOrderScope() { if (m_on) --s_ra3DupOrders; }
+		Bool m_on;
+	};
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;

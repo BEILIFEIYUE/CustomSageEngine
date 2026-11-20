@@ -129,6 +129,48 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-B 第 2 步（SM-04 W-3a）：重复命令过滤改为原版 787500 入口白名单，加 6EFC50 的点规则和 cmd 48 不记（GGC_RA3_DUPCMD_ALL_OLD / NOPOINT_OLD / 48_OLD），默认新
+- **范围**：寻路状态机收尾清单 SM-04 第 2 步。协调 11-20 选方案 (2) 白名单：只让原版经过 787500 的入口进 6EFC50 去重。只在规则 4 的红警局、红警 3 状态机的单位上生效。三个开关都设 1 等于第 1 步（HEAD 569d8b7e7）；GGC_RA3_DUPCMD_OLD=1 整个过滤都关掉。GGC_RA3_DUPCMD_NOPOINT_OLD=1 回到“点为零也比距离”，GGC_RA3_DUPCMD_48_OLD=1 回到“cmd 48 也记、也会丢”。
+- **原版**（E1）：6EFC50 只由 787500 调用，所以不经过 787500 的内部调用既不会被丢，也不会写去重记忆。sb2diag2（11-20）把我们每处 AI 来源的下令点逐一符号化，对照原版判断哪些入口经过 787500。
+  - **出题人 E2**（capstone，11-20）；**IDA 第 35 轮 E1 已确认**（R35-01 / 06：cmdb35.c 555–631 的 6EFC50，arg_calls.tsv 和 r35_tools/a_cmdb_out.tsv 的十个 +88 = 0 下令函数）：
+    - 6EFC50 只在新命令带点（|p|² > 1e-4，6EFC8E–6EFCCD）时才比距离；点为零的命令，只有目标物体相同才算同一条。
+    - 命令结构 +0x58（+88 字节）是构造器 828ED0 的第 3 参数。cmd 48 的下令函数 693960 在 6939A3 把它清成 0，所以 6EFC50 从不记 cmd 48（830220 跳过），只把放行帧 AI+0x504 写成当前帧（6EFE43）；记忆里永远没有 48，所以也从不丢它。
+- **改动**：
+  - AIUpdate：新增 Ra3DupOrderScope（RAII 计数，可嵌套）和 s_ra3DupOrders。比距离前先判“点非零”（NOPOINT）。新增 ra3DupRemembers(type)：对应原版的“记不记”字节，现在只有 cmd 48 不记（CMD48），不记的命令按“同一条”放行，只写放行帧。另外 9 个 +88 = 0 的原版命令号要先对应到我们的 AICMD，放到 S-B3。ra3DupDrops 先判断命令来源，只有下面几种才进 6EFC50：作用域内的命令、电脑玩家命令（RA3Orders::givingAIPlayerOrder）、无人机命令（givingSlaveOrder）、cmd 48（AICMD_MOVE_AWAY_FROM_UNIT，不论谁发）。其余既不丢也不记。进了 6EFC50 的命令全部按原版规则丢弃。`[dupcmd]` 日志加上模板名、来源，以及是谁的命令（无人机 / 电脑玩家 / 入口 / cmd 48）。
+  - GameLogicDispatch：玩家的单位命令消息在 switch 前开作用域。消息种类由 ra3DupOrderMessage 决定：命令链收的种类去掉技能（MSG_RA3_POWER），再加路点、守卫、停止、撤出、修理 / 治疗。命令链之后交还的命令也从这里过，同样覆盖。
+  - ScriptActions::executeAction：整个脚本动作开作用域。
+  - RA3Game：场景的直接下令（stop / enter / exit / evacuate / attack / move / attackmove / path / waypath）开作用域；出生时的 idle 和别的场景动作不开。
+  - 新场景 tools/ra3/scenarios/dupcmd.txt（messages: on，四个单位，点距 19.5，按 sb2diag 校准）：A 75 帧内同点重复被丢；B 超过 20 照常执行；C 超过 75 帧照常执行；D 人类单位离点不到 100 时阈值用 2.0，照常执行。位置检查只在规则 4 新模式下做。
+- **结果**（sb2d_smoke，HEAD 569d8b7e7，d 档对 h = 第 1 步）：
+  - g4 128 局里 CRC 变 10 局（ai2、aiwalls、orig_test8、orig_test9_1、pf_survey2 / 3 / 4 / 5 / 6 / 12），丢的是电脑玩家命令、玩家消息和无人机命令。
+  - 判定变的只有 modifiers 第 45 行：场景那条直接移动带点、在同一点，被当作重复丢掉。r35 R35-04 的 E2 认为原版也会丢，等 IDA，期望不动。
+  - a / t11 / z / g3 / sg 没有变化。
+  - 第 2 步旧版（全部过滤）里新红的 ifv 32、stancechange 52、powers3 55 / 62、disguise 82 全部转回，mirv 51 回到原值。
+  - cmd 48 再也不丢：battle5k 504 → 0（CRC 回到 h），m4n 63549（sb2b）→ 6088（sb2c）→ 394（sb2d），orig_test8 95 → 40 → 18。
+  - 点为零、按同目标丢的只剩攻击类命令（cmd 11 / 12 / 23）。
+  - dupcmd 新档 11 / 11 过，只丢 d1 的第 2 次移动；三个开关都设 1 时和规则 3 也都过。
+- **STAND-IN / DEFERRED**（已记 DEFERRED）：
+  - 白名单本身：其余内部调用按原版不经过 787500 处理（逐模块 E0）。入口内部顺带的调用（比如撤出时乘员的离开）跟着入口一起过滤。stance、技能消息、exit、scatter 和将军原有的消息不过滤。
+  - 修理无人机 RA3AttachUpdate 的 scan 移动和 detach 时的 idle 不过滤（DEFERRED，IDA r35 候选 26：原版是否走 73F160 → 787500）。
+  - aiAbilityApproach（技能把单位送进射程）不过滤；原版发的是 cmd 85，会过 787500 和 6EFC50。
+  - 修理无人机这一条，r35 R35-05 已有 E1：73B7F0 在落点离自己 20 以上或角度差超过 1 时先发 cmd 5、再发 cmd 0（来源 2）；7A9BE0（脱离）只在 +78 置位且模板有 0x80000 标志时发 cmd 0x59（+88 = 0）。留给 S-B3。
+  - 原版丢弃命令时还会调 6EFE60：单位的格记录没有终点格、却有挂起的终点时，把挂起的终点落成终点格（6B1E60 → Cell_keep8，目的格占用的记账）。我们丢弃时什么都不做，记作 S-B3 候选。
+- **按新 HEAD 的短确认**（sb2e_smoke，HEAD 0538f4558 = S-C2 + S-E1 之后）：
+  - 编译通过（191 个文件），加载日志没有新报错。作业报的“1 bad”是 RA3Game.cpp 第 3409 行原有的 C5055，不在 S-B2 改的行上。
+  - 将军回放 5 个 0 差且 = h；规则 3 回放 0 差；g3 的 d = h；三个开关都设 1 时 g3 5 局、sg 18 局 = h。
+  - dupcmd 在 d 和 o 下都是 11 / 11，o 的 CRC = h。
+  - g4 的 d 对 h：CRC 变 10 局（ai2、aiwalls、orig_test8、orig_test9_1、pf_survey12 / 2 / 3 / 4 / 5 / 6）；m4n 的丢弃 h 14 → d 598。
+  - 新红两项，**用户 2026-11-20 放行，作为已知红记录，期望不改**：
+    - modifiers 第 45 行：原版也会丢。r35 R35-04：放弃移动不碰去重记忆，全库写 AI+0x4A4 / +0x504 的函数都不在移动子机的状态里（E1 + E2）。
+    - ai2 第 11 / 13 行：过滤本身是忠实的（cmd 0 的下令函数 571D90 的 b = 1，R35-01 E1），被丢的是替身电脑每 15 帧重发的集结移动（RA3AIStrategy orderMember 的 gather，集结点随目标抖 1–4，超过 mayOrder 的 1 单位容差）。前哨站晚到第 4200 帧以后。原版电脑重发队伍移动的节奏待 r36（候选 7）。
+- **验证**（sb2d_smoke，HEAD 569d8b7e7，轻量标准，0 bad）：
+  - 编译通过（191 个文件），加载日志没有新报错。
+  - 将军回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x 对 crc_base 0 差，且 = h；规则 3 回放 m2n / m3n / m3b 0 差，m3f 一组 = h。
+  - 三个开关都设 1 时，a 28、t11 16、z 12、g3 5、sg 18 和 dupcmd 的 CRC 都 = h（HEAD）。
+  - 只设 GGC_RA3_DUPCMD_48_OLD=1 时，结果和 sb2c 的 d 逐局相同（含 g4 128 局和 m4n 的丢弃数）。sb2c 里也核过：只设 NOPOINT_OLD=1 时和 sb2b 的 d 逐局相同。
+  - d 的规则 3 局 = h；d 里 CRC 变了的局都有丢弃。
+- **改动文件**：AIUpdate.h（+19 −2）、AIUpdate.cpp（+54 −9）、GameLogicDispatch.cpp（+35）、ScriptActions.cpp（+2）、RA3Game.cpp（+2）；新场景 dupcmd.txt；DEVLOG.md。
+
 ### 规则 4 · 状态机 S-E1 飞机 W 包第 1 步（SM-13）：原生飞机的保持圈走运动学移动器，看主人 / 圆心 / 圆心朝向 / 保持速度按原版（GGC_RA3_WINGS_MOVER_OLD / W_HOLDLOOK_STANDIN / W_HOLDCENTRE_STANDIN / W_HOLDFACING_OLD / W_HOLDSPEED_OLD），默认新
 - **范围**：寻路状态机收尾清单 SM-13 的第 1 步（S-E1）。只在规则 4 的红警局、原生飞机状态机、在空中的单位上生效（RA3Mover::wingsOn 里显式判 Pathfinder::ra3Rules4Game）。GGC_RA3_WINGS_MOVER_OLD=1 整包关掉（回到将军物理飞行，= HEAD）。
 - **原版**（E1）：
