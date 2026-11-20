@@ -1,0 +1,64 @@
+# S-C1 (SM-07; IDA round 34 R34-41 / R34-36, E1 + E2): an enter order goes to 54 MoveToGoalAndEnter and its child
+# 803EC0 (rules 4 unless GGC_RA3_ENTER54_OLD=1). An engineer (CAN_CAPTURE) told to enter an enemy building waits once,
+# trunc(15 x CaptureWaitTime) frames (Red Alert 3's data 3 s: 45), when it is within CaptureWaitDistance (20) of it,
+# status DELAYED_ENTER_STRUCTURE on meanwhile (3000 UnitAICaptureOverTimeState), then goes in (3001 -> 15). e4 starts 6
+# from an enemy barracks (its box 45, the engineer's cylinder 7): its child starts at 3000 (6017E0) as the order comes;
+# e2 walks in from 170 and waits on the way (its frames recorded only: the report lines, the smoke's [fsm] log). One
+# told to enter a neutral oil derrick (e1) and one its own damaged barracks (e3) do not wait. A soldier told to enter a
+# Riptide that drives away (q1) follows it (7FDC60 -> 83 sets the point again; 15's 802190 had no such way).
+# GGC_RA3_CAPTURE_WAIT_OFF=1 or GGC_RA3_ENTER54_OLD=1: no wait (ifr4new / ifr4old).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as engineers.txt);
+# without graphics: -headless -noFPSLimit. q1 starts 200 south of the Riptide on its 210 ground (at rt -200 0 it stood on a 280 rise it could not come down from, e11sc1c).
+timebase: 15
+0: anchor at 1520 1980
+0: spawn od neutral OilDerrick near start -400 -100 facing 0
+0: spawn e1 me AlliedEngineer near od -150 0 facing 0
+0: spawn eb enemy SovietBarracks near start -400 -380 facing 0
+0: spawn e2 me AlliedEngineer near eb -170 0 facing 0
+0: spawn eb2 enemy SovietBarracks near start 250 -380 facing 0
+0: spawn e4 me AlliedEngineer near eb2 -58 0 facing 0
+0: spawn mb me AlliedBarracks near start -100 150 facing 0
+0: spawn e3 me AlliedEngineer near mb 0 -170 facing 0
+0: spawn rt me AlliedAntiInfantryVehicle near start 400 300 facing 0
+0: spawn q1 me AlliedAntiInfantryInfantry near rt 0 -200 facing 0
+0: everyone stance HOLD_FIRE
+0: money 0
+5: all stop
+5: mb health 50
+6: expect e4 nottouches eb2
+6: expect e2 canenter eb
+6: expect e4 canenter eb2
+6: expect q1 canenter rt
+10: e1 enter od
+10: e2 enter eb
+10: e3 enter mb
+10: e4 enter eb2
+10: q1 enter rt
+14: rt move near rt 0 300
+every 15: report e2 e4 q1 rt
+# e4: the wait from the order on (45 frames: its status on, it stands, the barracks still the enemy's)
+14: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 status DELAYED_ENTER_STRUCTURE
+50: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 status DELAYED_ENTER_STRUCTURE
+50: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 still
+50: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect eb2 owner enemy
+# without the wait it is in long before
+50: ifr4old GGC_RA3_ENTER54_OLD expect eb2 owner me
+50: ifr4new GGC_RA3_ENTER54_OLD ifr4old GGC_RA3_CAPTURE_WAIT_OFF expect eb2 owner me
+14: expect e4 alive
+# the neutral derrick and its own barracks: no wait
+14: expect e1 nostatus DELAYED_ENTER_STRUCTURE
+14: expect e3 nostatus DELAYED_ENTER_STRUCTURE
+# in by 70 without a wait (e1 at 50, e3 at 59 in the HEAD's run; a 45-frame wait would keep them out past 95)
+70: expect e1 dead
+70: expect e3 dead
+# e4 in after its wait (3001 walks the last 6, 15 enters)
+120: expect eb2 owner me
+120: expect e4 dead
+# all in by 300: the barracks taken, the derrick taken, its own barracks repaired; q1 in the Riptide where it stopped (450)
+300: expect eb owner me
+300: expect e2 dead
+300: expect od owner me
+300: expect e1 dead
+300: expect mb health = 1000
+450: ifr4new GGC_RA3_ENTER54_OLD expect q1 inside rt
+460: quit

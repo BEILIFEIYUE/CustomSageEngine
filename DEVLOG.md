@@ -129,6 +129,25 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-C1（SM-07）：进入命令走原版的 54 MoveToGoalAndEnter 和子机 803EC0，工程师占楼前等 3000（GGC_RA3_ENTER54_OLD / GGC_RA3_CAPTURE_WAIT_OFF），默认新
+- **范围**：寻路状态机收尾清单 SM-07。依据：IDA 第三十四轮 R34-41（r34_results_E，E1 + E2：796E70、7F6E70 / 7F6F90、803EC0 各行、条件表 C581E8 / C581B4 / C58184、7FDDF0 / 7FDC60 / 7F6DB0 / 7F2430、7EF210、7EF010、3000 的帧数）、R34-36（r34_results_B_p4：3000 的类）；第三十五轮结果 B（r35_result_B.md）R35-27 / R35-33。E6 写、E11 接手调整并冒烟。
+- **原版**：玩家和电脑的进入命令是 cmd 61 → 796E70 → setState(54)，不是 15。54 带子机 803EC0：1 MoveToGoal → 15，条件 {7FDDF0 → 103，7FDC60(157) → 83，7F6DB0 → 3000}；15 EnterGoal → 9998；83 → 1；103 → 84；84 → 9999；3000 CaptureOverTime → 3001；3001 MoveToGoal → 15。7F6DB0：不是战役（GameLogic+0x148 不在 5..8，R35-27：战役 CMPN），物主有 KindOf 70 CAN_CAPTURE，UnitAISettings 的 CaptureWaitTime ≠ 0，目标是敌方建筑，且在 CaptureWaitDistance 内。
+- **我们原来**：进入命令直接进 15（AI_ENTER），没有 54、没有等。
+- **改动**（规则 4；开关 =1 回到旧行为）：
+  - RA3FsmTable.cpp：54 和子机 803EC0 的行（ENTER54_MACHINE / ENTER54_WAIT_MACHINE），条件函数，captureWaitNear（7F6DB0）。
+  - AIUpdate.cpp：privateEnter 在机器有原生 54 时进 54，否则照旧进 15。
+  - AI.h / AI.cpp、SageGameData.cpp：UnitAISettings 的 CaptureWaitTime / CaptureWaitDistance 进 AIData（RA3CaptureWaitTime / RA3CaptureWaitDistance）。
+  - ThingTemplate.h / .cpp、SageObjectImport.cpp：KindOf 70 CAN_CAPTURE 作为额外种类导入。
+  - GgcPoolTable.inl / GgcMemory.cpp：四个新状态类（RA3MoveToGoalAndEnterState、RA3SetGoalPosNowState、RA3ResetEnterState、RA3CaptureOverTimeState）的命名内存池行，static_assert 783 → 787（没登记的池名拿不到池，第一次冒烟 e11sc1 的 d 因此一进 54 就崩）。
+- **STAND-IN**：
+  - 718CB0 的形状距离用"目标形状碰到以物主为心、半径 = 外接圆半径 + CaptureWaitDistance 的竖直圆柱"代替；
+  - privateEnter 在进 54 前照将军查 canEnterObject（原版基类 796E70 不查；协调方 11-20 定：保留，DEFERRED 已记，以后另开开关）；
+  - 796E70 的运输分支、喷气机分支、模式 3 的 54 不在本包。
+  - 不再是 STAND-IN：717410 = 我们的 isMobile（R35-33，E1）；事件 27 是语音（纯表现，不搬）；GameLogic+0x148（R35-27）。
+- **新场景** tools/ra3/scenarios/capture54.txt：工程师进敌方兵营前等 45 帧（3 s），状态 DELAYED_ENTER_STRUCTURE；进中立油井、自家受伤兵营不等（第 70 帧两人都已进去；错等 45 帧的话要到 95 帧以后）；士兵进开走的激流艇会跟上（7FDC60 → 83）；q1 出生在激流艇南边 200 的 210 地面上（原来 rt -200 0 在 280 的高台上，下不来）。
+- **验证**（轻量标准，HEAD 098f35941）：e11sc1c：将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差、6v6m2 0 差，m2n / m3n / m3b 0 差，都和 HEAD 一样；干净的 HEAD exe（AsciiString.cpp 重编）和 e11sc1 的 h（带 11-16 的诊断目标文件）8 个回放逐个相等；g3（128）d = h；o（两个开关 =1）= h：g3、sg 18、g4、capture54；g4 有 15 个 CRC 变化（ai2、aiemergency、aipowers、aitransport、aiwalls、pf_survey2–6 / 12 从 1200–1300 帧起，engineers、spy、techbuildings、transport），没有新红、没有转绿；m3f / m3fo / m3fx3 / m4n 的 d 与 h 不同（单列，用户定），m3fn / m3fno 相同。e11sc1v（q1 出生点挪到 210 地面后只跑 capture54）：d 21 / 21，o 17 / 17 且 crc = h，h 只有 ifr4new 的 40–43 红。e11sc1 缺池行、d 崩，作废；e11sc1b 链接失败（E6 11-16 诊断构建留下的旧 AsciiString.cpp.obj），e11sc1c 先 touch 它重编。
+- **改动文件**：RA3FsmTable.cpp、AIUpdate.cpp、AI.h、AI.cpp、SageGameData.cpp、ThingTemplate.h、ThingTemplate.cpp、SageObjectImport.cpp、GgcPoolTable.inl、GgcMemory.cpp，新场景 capture54.txt。
+
 ### 规则 4 · 状态机 S-D：建筑根机（模式 5 / 6）照原版，HOLD 二次扫描半径乘目标选择器倍数（GGC_RA3_STRUCT_ROOT_OLD / GGC_RA3_VISION_MULT_OLD），默认新
 - **范围**：寻路状态机收尾清单 SM-11（模式 5 / 6；模式 8 矿点另起一包，已记 DEFERRED）和 SM-10(a)。依据：IDA 第三十四轮 R34-34（r34_results_B_p2，E1 + E2）、R34-07（r34_results_B_p3，E1）、r33_results_C_p3 第二节。SM-10 的计时（8264F0）、SympathyRange、CanPickDynamicTargetType 并入 S-C（要改 AIUpdate.cpp，排在 S-B 之后）。746380 的容器分支对数据没有影响，DEFERRED 150 记为"分析结案"。
 - **原版**：

@@ -103,6 +103,10 @@
 { "RA3ExitGoalState", 64, 32 },
 { "RA3MoveToAndEvacuateState", 64, 32 },
 { "RA3EvacuateState", 64, 32 },
+{ "RA3MoveToGoalAndEnterState", 64, 32 },	// OpenCNC (rules 4, S-C1): 54 MoveToGoalAndEnter and its child 803EC0 (RA3FsmTable.cpp)
+{ "RA3SetGoalPosNowState", 64, 32 },
+{ "RA3ResetEnterState", 64, 32 },
+{ "RA3CaptureOverTimeState", 64, 32 },
 { "RA3UnitAttackMoveToGoalState", 600, 32 },	// OpenCNC (rules 4, F4): root 33 (RA3FsmTable.cpp)
 { "RA3UnitGuardState", 600, 32 },	// OpenCNC (rules 4, F5): roots 16 / 79 (RA3FsmTable.cpp)
 { "RA3UnitGarrisonedState", 256, 32 },	// OpenCNC (rules 4, F9): root 77 and its child 8205F0's 0 (RA3FsmTable.cpp)

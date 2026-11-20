@@ -198,6 +198,8 @@ static const FieldParse TheAIFieldParseTable[] =
 
  	{ "MaxRetaliationDistance",	INI::parseReal,nullptr,			offsetof( TAiData, m_maxRetaliateDistance ) },
  	{ "RetaliationFriendsRadius",	INI::parseReal,nullptr,			offsetof( TAiData, m_retaliateFriendsRadius ) },
+	{ "RA3CaptureWaitTime",	INI::parseReal,nullptr,			offsetof( TAiData, m_ra3CaptureWaitTime ) },	// (S-C1) seconds
+	{ "RA3CaptureWaitDistance",	INI::parseReal,nullptr,			offsetof( TAiData, m_ra3CaptureWaitDistance ) },	// (S-C1)
 
 
 	{ nullptr,					nullptr,						nullptr,						0 }
@@ -998,6 +1000,8 @@ m_aiCrushesInfantry(true),
 m_maxRetaliateDistance(210.0f),
 m_retaliateFriendsRadius(120.0f)
 {
+	m_ra3CaptureWaitTime = 2.0f;	// (S-C1) the XSD's defaults
+	m_ra3CaptureWaitDistance = 20.0f;
 }
 
 //-------------------------------------------------------------------------------------------------

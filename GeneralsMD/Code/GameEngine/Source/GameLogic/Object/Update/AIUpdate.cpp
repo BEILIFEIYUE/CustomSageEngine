@@ -92,6 +92,7 @@
 #include "GameLogic/Weapon.h"
 #include "Common/Radar.h"									// For TheRadar
 #include <map>
+#include <cstring>	// (S-C1) strcmp
 
 #define SLEEPY_AI
 
@@ -6292,6 +6293,19 @@ void AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSource )
 		getStateMachine()->clear();
 		getStateMachine()->setGoalObject( obj );
 		setLastCommandSource( cmdSource );
+		// OpenCNC (rules 4, S-C1 = SM-07; IDA round 34 R34-41 sec. 1, E1: command 61 -> 796E70 -> setState(54)) the root's 54
+		// MoveToGoalAndEnter where the machine has it native (RA3FsmTable: modes 7 / 3 / 12, unless GGC_RA3_ENTER54_OLD=1),
+		// else 15 (AI_ENTER) as before
+		if ( SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() ) )
+		{
+			const SageFsm::StateDef *row = sage->rowFor( RA3States::MOVE_TO_GOAL_AND_ENTER );
+			if ( row != nullptr && row->origClass != nullptr && strcmp( row->origClass, "UnitAIMoveToGoalAndEnterState" ) == 0 &&
+			     sage->isNative( RA3States::MOVE_TO_GOAL_AND_ENTER ) )
+			{
+				sage->enterGameState( RA3States::MOVE_TO_GOAL_AND_ENTER );
+				return;
+			}
+		}
 		getStateMachine()->setState( AI_ENTER );
 	}
 }

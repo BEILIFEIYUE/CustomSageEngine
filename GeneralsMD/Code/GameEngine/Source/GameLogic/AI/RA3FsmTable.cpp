@@ -192,6 +192,8 @@
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
 #include "Common/PerfStats.h"	// (e14_s56) -perfReport's counts (reads only)
+#include "Common/ThingTemplate.h"	// (S-C1) RA3_KIND_CAN_CAPTURE
+#include "GameLogic/RA3ShapeTest.h"	// (S-C1) 7F6DB0's distance
 
 #include <float.h>
 #include <stdio.h>
@@ -369,6 +371,10 @@ StateID toGenerals( Int mode, StateID ra3State )
 			default: break;
 		}
 	}
+	// (S-C1) 54 MoveToGoalAndEnter answers as Generals' AI_ENTER (OpenContain::onCollide's getEnterTarget, the "already
+	// entering" checks) in the modes whose 54 it is (the aircraft's 54 is their landing, above)
+	if ( ra3State == RA3States::MOVE_TO_GOAL_AND_ENTER && !aircraftMode( mode ) )
+		return AI_ENTER;
 	if ( ra3State >= GENERALS_ONLY_BASE && ra3State < GENERALS_ONLY_BASE + GENERALS_STATES )
 		return ra3State - GENERALS_ONLY_BASE;
 	if ( ra3State >= (StateID)EXIT_MACHINE_WITH_SUCCESS )
@@ -5591,9 +5597,10 @@ const SageFsm::StateDef DELIVER_ORE_ROW =
 // ida_exports_round20/.../20261105T041536Z_b1234/fsurvey.c, the rows state_defs_r20.tsv and root_callbacks.tsv, E1).
 // Who is let in on touching, the doors and the letting out stay our contain modules' (Generals' OpenContain family and
 // the R-steps'); the states drive them as Generals' AIEnterState / AIExitState / AIMoveAndEvacuateState did (stand-ins
-// at each class). Not here, as nothing in our engine reaches them: 54 MoveToGoalAndEnter (803EC0: no AIStateType; IDA
-// round 22 C item 2, E1: the player's enter order is AI command 61 (from the group move 833E80, and five script
-// actions) -> AI vt+0x84 (796E70) setState(54), not 15: ours goes to 15 until 803EC0 is built, F10), 107 ParachuteToGround (7EEE80: CMD_PARACHUTE has no caller), mode 0's 32
+// at each class). 54 MoveToGoalAndEnter (803EC0; IDA round 22 C item 2, E1: the player's enter order is AI command 61
+// (from the group move 833E80, and five script actions) -> AI vt+0x84 (796E70) setState(54), not 15) is S-C1's (below
+// ENTER_EXIT_ROWS; GGC_RA3_ENTER54_OLD=1: the enter to 15, as before). Not here, as nothing in our engine reaches them:
+// 107 ParachuteToGround (7EEE80: CMD_PARACHUTE has no caller), mode 0's 32
 // BackAwayAndCower (809090, its enter 818270: mode 0's rows have no 32 and nothing starts it), mode 3's own 54 / 38
 // (802D90 / 7F6550: mode 3 takes mode 7's rows). GGC_RA3_ENTER_OLD=1, GGC_RA3_EXIT_OLD=1, GGC_RA3_MOVE_EVACUATE_OLD=1:
 // that root neutral (Generals' state), as before
@@ -5644,6 +5651,10 @@ Bool cannotEnter( State *state, Int arg )
 	return ai == nullptr || !TheActionManager->canEnterObject( obj, goal, ai->getLastCommandSource(), CHECK_CAPACITY );
 }
 
+/// (S-C1) 803EC0, below (54's child; 15 inside it leaves 54's link to 54)
+extern const SageFsm::MachineDef ENTER54_MACHINE;
+extern const SageFsm::MachineDef ENTER54_WAIT_MACHINE;
+
 /// (F6) 15 UnitAIEnterGoalState (enter 8022B0, update 7F49B0, cleanup 7F5910, fsurvey.c, E1): no goal: failure; the
 /// goal's entry point (6FDB80); the AI's link to the goal (its +884's +96 = the goal's id, 73B320) and the goal's flag
 /// (its +540's +64 bit 2); the child 802190 with the goal and that point (the angle FLT_MAX); status 97 ENTERING_GOAL on;
@@ -5691,11 +5702,12 @@ public:
 		RA3WeaponStatuses::set( obj, "ENTERING_GOAL", FALSE );
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
-			ai->ignoreObstacle( nullptr );
+			if ( !in54() )	// (S-C1) inside 54 it is 54's (its cleanup)
+				ai->ignoreObstacle( nullptr );
 			if ( ai->getCurLocomotor() )
 				ai->getCurLocomotor()->setAllowInvalidPosition( false );
 		}
-		if ( m_entryToClear != INVALID_ID )
+		if ( m_entryToClear != INVALID_ID && !in54() )	// (S-C1) as the ignored object
 			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
 				if ( ContainModuleInterface *contain = goal->getContain() )
 					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
@@ -5712,6 +5724,13 @@ protected:
 	}
 private:
 	ObjectID m_entryToClear;	///< (Generals' AIEnterState's) the goal told the unit wants in
+	/// (S-C1) inside 54's child (803EC0's 15): the ignored object and the goal's "wants to enter" are 54's, its cleanup
+	/// takes them off (the original's 15 takes off its own link only, 7F5910)
+	Bool in54()
+	{
+		const SageChildMachine *m = dynamic_cast<const SageChildMachine *>( getMachine() );
+		return m != nullptr && ( m->getDef() == &ENTER54_MACHINE || m->getDef() == &ENTER54_WAIT_MACHINE );
+	}
 };
 RA3EnterGoalState::~RA3EnterGoalState() { }
 
@@ -5953,6 +5972,319 @@ const SageFsm::StateDef ENTER_EXIT_ROWS[] =
 		nullptr, 0, &EXIT_GOAL_MACHINE, 0 },
 	{ ra3Of( AI_MOVE_AND_EVACUATE ), "UnitAIAIMoveToAndEvacuateState", &makeMoveToAndEvacuate, (Int)AI_MOVE_AND_EVACUATE,
 		ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, &MOVE_TO_AND_EVACUATE_MACHINE, 0 },
+};
+
+//-------------------------------------------------------------------------------------------------
+// (rules 4, S-C1 = SM-07; IDA round 34 R34-41, claude_docs/r34_results_E.md: the rows E1 ms32, the condition tables
+// C581E8 / C581B4 / C58184 dword by dword E2, the condition functions E2, 3000's frames E2; R34-36,
+// r34_results_B_p4.md: 3000's class E1) 54 UnitAIMoveToGoalAndEnterState (810BD0's root row: success 77, failure 0, no
+// conditions; enter 7F6E70, cleanup 7F6F90) and its child 803EC0 MoveToGoalAndEnterStateMachine (built by 804170):
+// 1 MoveToGoal (803CB0) -> 15, C581E8 {7FDDF0 -> 103, 7FDC60(157) -> 83, 7F6DB0 -> 3000}; 15 EnterGoal (802190) ->
+// 9998, C581B4 {7F2430 -> 9998, 7FDC60(157) -> 83}; 83 SetGoalPositionToTarget (7EF210) -> 1; 103 ResetEnter (7EF010)
+// -> 84; 84 MoveToGoal -> 9999 both ways; 3000 CaptureOverTime -> 3001 both ways; 3001 MoveToGoal -> 15, C58184
+// {7FDDF0 -> 103, 7FDC60(157) -> 83}. The player's enter (MSG_ENTER) and the AI's (RA3Orders::aiEnter) go to it
+// (command 61 -> 796E70 -> setState(54), E1; the user's t33c-new and T4, E3): AIUpdateInterface::privateEnter in a
+// machine with this row. No counter: an IMMOBILE goal is waited for once at most (3001 has no 7F6DB0, 7FDC60 is false
+// for it); 802190's 1 <-> 2000 has no bound. 796E70's gate 717410 (IDA round 35 R35-33, msg35 717410, E1: not
+// IMMOBILE, not disabled unless by TEMPORARILY_BUSY alone, not a DEPLOYED SIEGE_TOWER) is our privateEnter's isMobile()
+// (IMMOBILE or any disabled bit; ours has no TEMPORARILY_BUSY bit, a deadline on the AI: the same; no siege tower in
+// the data). Not here: 796E70's call for the transport (75 -> 68: 68 is not built), its event 27 (76D930: a voice
+// event through 87C1D0, presentation only, R35-33, E1), the jets' branch (vt+0x1CC: JetAIUpdate::privateEnter as
+// before), mode 3's own 54 (802D90: mode 3 takes mode 7's rows, as for 38). STAND-IN: privateEnter's canEnterObject
+// kept before 54 (the original's 796E70 checks none for the base AI class, vt+0x1CC 8805C0 returns 0: the child's 15
+// fails it later; the coordinator to decide).
+// GGC_RA3_ENTER54_OLD=1: no 54, the enter goes to 15 as before; GGC_RA3_CAPTURE_WAIT_OFF=1: 7F6DB0 never true
+//-------------------------------------------------------------------------------------------------
+
+/// (S-C1) GGC_RA3_ENTER54_OLD=1: no 54 in UNIT_ROOT (the enter goes to 15, as before)
+Bool enter54Old()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ENTER54_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER54_OLD")[0] == '1';
+	return old;
+}
+
+/// (S-C1) GGC_RA3_CAPTURE_WAIT_OFF=1: 7F6DB0 never true (an engineer does not wait)
+Bool captureWaitOff()
+{
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_CAPTURE_WAIT_OFF") && GGC_LOGIC_ENV("GGC_RA3_CAPTURE_WAIT_OFF")[0] == '1';
+	return off;
+}
+
+/// (S-C1) 7FDC60 alone (E2 7FDC60-7FDD08; the tables' argument 157): no goal object, or an IMMOBILE one: false; the
+/// goal's XY distance from the machine's point squared above 0.16 times its XY distance from the owner squared
+/// (strictly): status 157 RESET_GOAL_POSITION on when the argument is not 0 (1's cleanup takes it off), true.
+/// (resetGoalTaken is 7FDD10: the minimum range first)
+Bool goalMovedAway( State *state, Int arg )
+{
+	Object *obj = state->getMachineOwner();
+	const Object *target = goalOf( state );
+	if ( target == nullptr || target->isKindOf( KINDOF_IMMOBILE ) )
+		return false;
+	const Coord3D *t = target->getPosition();
+	const Coord3D *at = state->getMachineGoalPosition();
+	const Coord3D *o = obj->getPosition();
+	const Real mx = t->x - at->x, my = t->y - at->y, ox = t->x - o->x, oy = t->y - o->y;
+	if ( !( mx * mx + my * my > 0.16f * ( ox * ox + oy * oy ) ) )
+		return false;
+	if ( arg != 0 )
+		RA3WeaponStatuses::set( obj, "RESET_GOAL_POSITION", TRUE );
+	return true;
+}
+
+/// (S-C1) 7F6DB0 (E2 7F6DB0-7F6E5A) for an owner and its goal: not a campaign game (4D5400: GameLogic+0x148, the game's
+/// mode, not 5..8; IDA round 35 R35-27, glmode35 4DBCF0, E1: the mode's statistic GMMD is MLAN for 1, SKRM for 2, MONL
+/// for 4 and CMPN, the campaign, for 5..8; ours: not GAME_SINGLE_PLAYER, our campaign mode); the owner CAN_CAPTURE
+/// (KindOf 70: our RA3_KIND_CAN_CAPTURE); the AI settings' CaptureWaitTime not 0; the goal a STRUCTURE and an enemy
+/// (6FB8D0 == 0); CaptureWaitDistance squared above their geometries' nearest distance squared (718CB0).
+/// STAND-IN for 718CB0: the goal's shapes touch a sphere at the owner of its bounding circle's radius plus CaptureWaitDistance
+/// (RA3ShapeTest::extentsTest, 9969C0's test: an upright cylinder of that radius)
+Bool captureWaitNearFor( const Object *obj, const Object *goal )
+{
+	if ( captureWaitOff() || obj == nullptr || goal == nullptr || TheAI == nullptr )
+		return false;
+	if ( TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER )	// (R35-27: no wait in a campaign)
+		return false;
+	const TAiData *d = TheAI->getAiData();
+	if ( !obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_CAN_CAPTURE ) || d->m_ra3CaptureWaitTime == 0.0f )
+		return false;
+	if ( !goal->isKindOf( KINDOF_STRUCTURE ) || obj->getRelationship( goal ) != ENEMIES )
+		return false;
+	return RA3ShapeTest::extentsTest( goal, *obj->getPosition(),
+		obj->getGeometryInfo().getBoundingCircleRadius() + d->m_ra3CaptureWaitDistance );
+}
+
+/// (S-C1) 7F6DB0 as the condition of 803EC0's 1 (-> 3000)
+Bool captureWaitNear( State *state, Int arg )
+{
+	return captureWaitNearFor( state->getMachineOwner(), goalOf( state ) );
+}
+
+/// (S-C1) 54 UnitAIMoveToGoalAndEnterState (enter 7F6E70, cleanup 7F6F90: R34-41 sec. 2, E1 + E2 6017E0): no goal:
+/// failure; the child 803EC0 with the goal and its point (6FDB80, the goal's entry point: ours its position, as our
+/// 15's; the angle FLT_MAX); 7F6DB0 true then: the child starts at 3000 (6017E0 writes its +0x68, the default state;
+/// ours the same rows with 3000 first, ENTER54_WAIT_MACHINE); the AI's ignored object the goal (6D96F0); the goal told
+/// the owner wants in (6FDB00(goal, owner, 1) -> vt+64(owner, 0): ours the contain's "wants to enter", as our 15's).
+/// Its update: the child's. Its cleanup: the goal told no more (vt+64(owner, 2)), the child gone, the ignored object
+/// none. 15 inside it leaves those two to it (RA3EnterGoalState::onExit)
+class RA3MoveToGoalAndEnterState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToGoalAndEnterState, "RA3MoveToGoalAndEnterState" )
+public:
+	RA3MoveToGoalAndEnterState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ),
+		m_entryToClear( INVALID_ID ), m_waitFirst( FALSE ) { }
+	virtual const SageFsm::MachineDef *childDef() override { return m_waitFirst ? &ENTER54_WAIT_MACHINE : &ENTER54_MACHINE; }
+	virtual StateReturnType onEnter() override
+	{
+		m_entryToClear = INVALID_ID;
+		m_waitFirst = FALSE;
+		Object *obj = getMachineOwner();
+		Object *goal = getMachineGoalObject();
+		if ( goal == nullptr )
+			return STATE_FAILURE;
+		m_waitFirst = captureWaitNearFor( obj, goal );
+		if ( AIUpdateInterface *ai = obj->getAI() )
+			ai->ignoreObstacle( goal );
+		if ( ContainModuleInterface *contain = goal->getContain() )
+		{
+			contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
+			m_entryToClear = goal->getID();
+		}
+		return enterChild();
+	}
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		Object *obj = getMachineOwner();
+		if ( m_entryToClear != INVALID_ID )
+			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
+				if ( ContainModuleInterface *contain = goal->getContain() )
+					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
+		m_entryToClear = INVALID_ID;
+		releaseChild();
+		if ( AIUpdateInterface *ai = obj->getAI() )
+			ai->ignoreObstacle( nullptr );
+	}
+protected:
+	virtual void prepareChild( SageChildMachine *child ) override
+	{
+		Object *goal = getMachineGoalObject();
+		child->setGoalObject( goal );
+		if ( goal != nullptr )
+			child->setGoalPoint( goal->getPosition(), FLT_MAX );
+	}
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferObjectID( &m_entryToClear );
+		xfer->xferBool( &m_waitFirst );	// (before the child: which rows it is made of when loaded)
+		SageState::xfer( xfer );
+	}
+private:
+	ObjectID m_entryToClear;	///< the goal told the owner wants in
+	Bool m_waitFirst;			///< 7F6DB0 was true as it entered: the child starts at 3000
+};
+RA3MoveToGoalAndEnterState::~RA3MoveToGoalAndEnterState() { }
+
+/// (S-C1) 803EC0's 83 UnitAISetGoalPositionToTargetState (C51B68; enter 7EF210, R34-41 sec. 4, E1): no goal: failure;
+/// the machine's point the goal's position, its angle kept (Goal_setPoint with +84); success at once (its enter returns
+/// -1). (8036B0's 84 has the same enter, but RA3SetGoalToTargetState succeeds in its update a frame later: left as it is)
+class RA3SetGoalPosNowState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SetGoalPosNowState, "RA3SetGoalPosNowState" )
+public:
+	RA3SetGoalPosNowState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		const Object *goal = getMachineGoalObject();
+		if ( goal == nullptr )
+			return STATE_FAILURE;
+		if ( SageChildMachine *child = dynamic_cast<SageChildMachine *>( getMachine() ) )
+			child->setGoalPoint( goal->getPosition(), child->getAngle() );
+		else
+			getMachine()->setGoalPosition( goal->getPosition() );
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3SetGoalPosNowState::~RA3SetGoalPosNowState() { }
+
+/// (S-C1) 103 UnitAIResetEnterState (C51A28; enter 7EF010, R34-41 sec. 4, E1): no goal: success; else the goal told the
+/// owner no longer comes (6FDB00(goal, owner, 1) -> vt+64(owner, 2): ours the contain's "wants neither"), the AI's
+/// ignored object none (6D96F0(AI, 0)), the machine's +124 1 (its point adjusted again: ours the default); success
+/// (-> 84: it walks to the point, then 9999)
+class RA3ResetEnterState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ResetEnterState, "RA3ResetEnterState" )
+public:
+	RA3ResetEnterState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		Object *obj = getMachineOwner();
+		if ( Object *goal = getMachineGoalObject() )
+		{
+			if ( ContainModuleInterface *contain = goal->getContain() )
+				contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
+			if ( AIUpdateInterface *ai = obj->getAI() )
+				ai->ignoreObstacle( nullptr );
+		}
+		return STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override { return STATE_SUCCESS; }
+	virtual void onExit( StateExitType status ) override { }
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+};
+RA3ResetEnterState::~RA3ResetEnterState() { }
+
+/// (S-C1) 3000 UnitAICaptureOverTimeState (C54A78; enter 801BB0, update 7F4CF0, cleanup 801C30: R34-36, E1): its frames
+/// trunc(G x 15 x CaptureWaitTime) (803EC0's builder takes them as 54 enters, E2 804017-804094: truncated; ours as it
+/// enters: the data the same; G, the game's speed, 1). Enter: status 137 DELAYED_ENTER_STRUCTURE on, the frames left
+/// the frames. Each update one fewer, success with none left (the N-th update). Cleanup: 137 off and, when it leaves
+/// normally, the AI's ignored object the goal (801C30). Not here: model condition 218 CAPTURING (no name of ours: the
+/// model's look), the goal's flash and the sound (SelectionFlashSaturationFactor), the progress AI+504 (no reader of ours)
+class RA3CaptureOverTimeState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CaptureOverTimeState, "RA3CaptureOverTimeState" )
+public:
+	RA3CaptureOverTimeState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_left( 0 ) { }
+	virtual StateReturnType onEnter() override
+	{
+		const Real seconds = TheAI ? TheAI->getAiData()->m_ra3CaptureWaitTime : 0.0f;
+		const Int frames = (Int)( 15.0 * (double)seconds );
+		m_left = frames * LOGICFRAMES_PER_SECOND / 15;
+		RA3WeaponStatuses::set( getMachineOwner(), "DELAYED_ENTER_STRUCTURE", TRUE );
+		return m_left > 0 ? STATE_CONTINUE : STATE_SUCCESS;
+	}
+	virtual StateReturnType update() override
+	{
+		return --m_left > 0 ? STATE_CONTINUE : STATE_SUCCESS;
+	}
+	virtual void onExit( StateExitType status ) override
+	{
+		Object *obj = getMachineOwner();
+		RA3WeaponStatuses::set( obj, "DELAYED_ENTER_STRUCTURE", FALSE );
+		if ( status == EXIT_NORMAL )
+			if ( AIUpdateInterface *ai = obj->getAI() )
+				ai->ignoreObstacle( getMachineGoalObject() );
+	}
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferInt( &m_left );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	Int m_left;	///< (its +0x24) the frames left
+};
+RA3CaptureOverTimeState::~RA3CaptureOverTimeState() { }
+
+State *makeMoveToGoalAndEnter( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveToGoalAndEnterState)( machine, def ); }
+State *makeSetGoalPosNow( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3SetGoalPosNowState)( machine, def ); }
+State *makeResetEnter( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3ResetEnterState)( machine, def ); }
+State *makeCaptureOverTime( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3CaptureOverTimeState)( machine, def ); }
+
+/// (S-C1) 803EC0's conditions (C581E8 for 1, C581B4 for 15, C58184 for 3001: E2 dword by dword, in their order)
+const SageFsm::CondDef ENTER54_1_CONDS[] = { { &cannotEnter, 103, 0, "cannot enter (7FDDF0)" },
+	{ &goalMovedAway, 83, 157, "goal moved away (7FDC60, 157)" }, { &captureWaitNear, 3000, 0, "capture wait near (7F6DB0)" } };
+const SageFsm::CondDef ENTER54_15_CONDS[] = { { &insideGoal, (StateID)EXIT_MACHINE_WITH_SUCCESS, 0, "inside goal (7F2430)" },
+	{ &goalMovedAway, 83, 157, "goal moved away (7FDC60, 157)" } };
+const SageFsm::CondDef ENTER54_3001_CONDS[] = { { &cannotEnter, 103, 0, "cannot enter (7FDDF0)" },
+	{ &goalMovedAway, 83, 157, "goal moved away (7FDC60, 157)" } };
+
+/// (S-C1) 803EC0 MoveToGoalAndEnterStateMachine (R34-41 sec. 3: the rows E1 ms32; 1 the default)
+const SageFsm::StateDef ENTER54_ROWS[] =
+{
+	{ 1,    "UnitAIMoveToGoalState",              &makeMoveToGoal,      0, 15, EXIT_MACHINE_WITH_FAILURE, ENTER54_1_CONDS, 3, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 15,   "UnitAIEnterGoalState",               &makeEnterGoal,       0, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE, ENTER54_15_CONDS, 2, &ENTER_GOAL_MACHINE, 0 },
+	{ 83,   "UnitAISetGoalPositionToTargetState", &makeSetGoalPosNow,   0, 1, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 103,  "UnitAIResetEnterState",              &makeResetEnter,      0, 84, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 84,   "UnitAIMoveToGoalState",              &makeMoveToGoal,      0, EXIT_MACHINE_WITH_FAILURE, EXIT_MACHINE_WITH_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+	{ 3000, "UnitAICaptureOverTimeState",         &makeCaptureOverTime, 0, 3001, 3001, nullptr, 0, nullptr, 0 },
+	{ 3001, "UnitAIMoveToGoalState",              &makeMoveToGoal,      0, 15, EXIT_MACHINE_WITH_FAILURE, ENTER54_3001_CONDS, 2, &MOVE_TO_GOAL_MACHINE, 0 },
+};
+/// (S-C1) the same rows with 3000 first: the child as 54 starts it when 7F6DB0 is true (6017E0: the default state 3000)
+const SageFsm::StateDef ENTER54_WAIT_ROWS[] =
+{
+	ENTER54_ROWS[5], ENTER54_ROWS[0], ENTER54_ROWS[1], ENTER54_ROWS[2], ENTER54_ROWS[3], ENTER54_ROWS[4], ENTER54_ROWS[6],
+};
+const SageFsm::MachineDef ENTER54_MACHINE =
+{
+	"MoveToGoalAndEnterStateMachine", 0x803EC0, ENTER54_ROWS, (UnsignedShort)( sizeof(ENTER54_ROWS) / sizeof(ENTER54_ROWS[0]) )
+};
+const SageFsm::MachineDef ENTER54_WAIT_MACHINE =
+{
+	"MoveToGoalAndEnterStateMachine", 0x803EC0, ENTER54_WAIT_ROWS, (UnsignedShort)( sizeof(ENTER54_WAIT_ROWS) / sizeof(ENTER54_WAIT_ROWS[0]) )
+};
+
+/// (S-C1) 810BD0's 54 (root_callbacks.tsv: success 77, failure 0, no conditions; no AIStateType: param -1). Put into
+/// UNIT_ROOT by buildEnter54Rows (its success 0 with GGC_RA3_GARRISON_OLD=1, as 15's)
+const SageFsm::StateDef ENTER54_ROW =
+{
+	RA3States::MOVE_TO_GOAL_AND_ENTER, "UnitAIMoveToGoalAndEnterState", &makeMoveToGoalAndEnter, -1, RA3States::GARRISONED,
+	ra3Of( AI_IDLE ), nullptr, 0, &ENTER54_MACHINE, 0
 };
 
 /// (7F23C0) the object's stance is this one (AIUpdateInterface::RA3Stance: the argument). (F1) Only once that stance's
@@ -6793,7 +7125,7 @@ const UnsignedShort ROOT_COUNT = (UnsignedShort)( sizeof(ROOT_ROWS) / sizeof(ROO
 /// AIStateMachine: AIMoveToState, success and failure 76; the helicopters' and jets' modes: JetAIMoveToGoalState with
 /// 812610). (F2 part 2) Mode 3 (Horde) has these rows too; the miners' 9 / 10 only 1 (MINER_ROOT)
 /// (F4) and after them, mode 7's roots Generals has no AIStateType for (addUnitRootRow)
-const UnsignedShort RA3_ONLY_ROOTS = 7;	// 59 (F4), 79 (F5), 77 (F9), 93 / 94 / 95 (F8), one spare
+const UnsignedShort RA3_ONLY_ROOTS = 8;	// 59 (F4), 79 (F5), 77 (F9), 93 / 94 / 95 (F8), 96 (F7), 54 (S-C1)
 SageFsm::StateDef s_unitRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) + RA3_ONLY_ROOTS ];
 SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT };
 
@@ -7194,6 +7526,18 @@ void buildGarrisonRows()
 			s_unitRootRows[i].onSuccess = RA3States::GARRISONED;
 			s_unitRootRows[i].conds = ENTER_ROOT_CONDS_77;
 		}
+}
+
+/// (S-C1) 54 added in UNIT_ROOT (modes 7 and 3; 12 through buildDisguiseRoot), unless GGC_RA3_ENTER54_OLD=1; its success
+/// 77 (0 with GGC_RA3_GARRISON_OLD=1, as 15's)
+void buildEnter54Rows()
+{
+	if ( enter54Old() )
+		return;
+	SageFsm::StateDef row = ENTER54_ROW;
+	if ( garrisonOld() )
+		row.onSuccess = ra3Of( AI_IDLE );
+	addUnitRootRow( row );
 }
 
 /// (F10) 54 UnitAIReturnForLandingState (the aircraft roots: 0 / 8, 7F2570 -> 1; enter 81EE40, update 7F49B0 (the
@@ -7726,6 +8070,7 @@ void SageFsm::registerRA3Tables()
 	buildAttackMoveRows();	// (F4)
 	buildGuardRows();	// (F5)
 	buildGarrisonRows();	// (F9: after F6's 15)
+	buildEnter54Rows();	// (S-C1: after F9's 77; before mode 12 copies UNIT_ROOT)
 	buildStanceRows();	// (F8)
 	buildDisguiseRoot();	// (round 24 D (c): after UNIT_ROOT is complete)
 	if ( !specialPower96Old() )

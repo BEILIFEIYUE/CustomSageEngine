@@ -614,6 +614,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		         "  AIDozerBoredRadiusModifier = %g\n  MaxRetaliationDistance = %g\n  RetaliationFriendsRadius = %g\n"
 		         "  EnableRepulsors = %s\n  ForceSkirmishAI = %s\n  RotateSkirmishBases = %s\n  AttackUsesLineOfSight = %s\n"
 		         "  AICrushesInfantry = %s\n"
+		         "  RA3CaptureWaitTime = %g\n  RA3CaptureWaitDistance = %g\n"
 		         "End\n\n",
 		         f("StructureSeconds"), f("TeamSeconds"), u("ResourcesWealthy"), u("ResourcesPoor"), f("StructuresWealthyMod"),
 		         f("TeamWealthyMod"), f("StructuresPoorMod"), f("TeamPoorMod"), f("TeamResourcesToBuild"),
@@ -622,7 +623,10 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		         ad.getInt("RebuildDelaySeconds"), f("SupplyCenterSafeRadius"), f("AIDozerBoredRadiusModifier"),
 		         f("MaxRetaliateDistance"), f("RetaliateFriendsRadius"),
 		         yes("EnableRepulsors"), yes("ForceSkirmishAI"), yes("RotateSkirmishBases"), yes("AttackUsesLineOfSight"),
-		         yes("AICrushesInfantry"));
+		         yes("AICrushesInfantry"),
+		         // (rules 4, S-C1) UnitAISettings' CaptureWaitTime (seconds) and CaptureWaitDistance (7F6DB0, 803EC0's 3000)
+		         ua.isStructure() ? ua.getFloat("CaptureWaitTime", 2.0f) : 2.0f,
+		         ua.isStructure() ? ua.getFloat("CaptureWaitDistance", 20.0f) : 20.0f);
 		out.aiData = buf;
 	}
 

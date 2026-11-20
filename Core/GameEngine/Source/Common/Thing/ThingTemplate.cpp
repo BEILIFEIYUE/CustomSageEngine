@@ -135,7 +135,8 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER", "CAN_BUILD_ON_DEEP_WATER",
 	"DO_NOT_CLASSIFY",	// (push E, round 26 A 26.1.1 / 26.1.2) 6A8EB0's six
 	"WALL_HUB",	// (r28 B 8.10) 713950 item 4's other wall kind
-	"DEBRIS", nullptr };	// (P-D R32-30) 7D1030's: a bridge breaking under a debris kills it
+	"DEBRIS",	// (P-D R32-30) 7D1030's: a bridge breaking under a debris kills it
+	"CAN_CAPTURE", nullptr };	// (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =

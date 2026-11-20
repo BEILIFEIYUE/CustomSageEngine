@@ -3844,7 +3844,9 @@ std::string Importer::object(const Asset &go)
 			                       // (r28 B 8.10) 713950 item 4: WALL_PIECE's fellow wall kind (no Red Alert 3 object has it)
 			                       "WALL_HUB",
 			                       // (P-D R32-30) the bridge's query (7D1030) takes a collapse debris (BaseCollapsingObject)
-			                       "DEBRIS" })
+			                       "DEBRIS",
+			                       // (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
+			                       "CAN_CAPTURE" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())

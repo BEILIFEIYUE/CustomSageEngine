@@ -227,6 +227,9 @@ public:
 	// Retaliate params. [8/25/2003]
 	Real	m_maxRetaliateDistance; // If attacker is > this distance, don't retaliate. [8/25/2003]
 	Real	m_retaliateFriendsRadius; // If we have friends within this radius, get them to help retaliate. [8/25/2003]
+	// OpenCNC (rules 4, S-C1; IDA round 34 R34-36 / R34-41, E1: the AI settings' +0x9C / +0x98, 7F6DB0 and 803EC0's 3000)
+	Real	m_ra3CaptureWaitTime;		///< UnitAISettings' CaptureWaitTime, seconds (the XSD's default 2, Red Alert 3's data 3)
+	Real	m_ra3CaptureWaitDistance;	///< UnitAISettings' CaptureWaitDistance (the XSD's default 20)
 
 
 	AISideInfo *m_sideInfo;
