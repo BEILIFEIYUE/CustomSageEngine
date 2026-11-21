@@ -4841,6 +4841,17 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// a repeated command dropped: not run, nothing changed (ra3DupDrops)
 	if (ra3DupDrops(parms))
 		return;
+	// OpenCNC (rules 4, SM-18; r34 R34-45, E1: cmdsrc34.c + gs27 787500) the original's 787500 has two branches by the
+	// command's source here, after 6EFC50 and before its switch: (1) AI+0x40 set and the source not 2 (the computer):
+	// 6D9920 puts the pending root machine AI+0x40 in AI+0x3C (the old one deleted unless AI+0x50C) and calls vt+0x1AC
+	// (its other callers: 7C2C60, a team change / defect; 7D0A00, TEMPORARILY_DEFECTED cleared); (2) the source 0 (a
+	// player) and AI+0x510 set: 7562A0 first detaches a combined child from its parent (the parent's id table +0x514,
+	// statuses 131 / 132 COMBINED_PARENT / COMBINED_CHILD cleared with their messages). Neither is here: our root machine
+	// is built once from AIUpdateModuleData::m_ra3MachineMode and never swapped, and 81 UnitAICombinedUnitState is not
+	// built (SM-01: missing), so both would do nothing for us: no code. Not known: who writes AI+0x40 (a scan found only
+	// the constructor 7B71A0 and 6D9920 itself, both 0). When 81 is built: a player's command to a combined child detaches
+	// it first (7562A0's four steps); if a root machine swap is ever made: at the next command not from the computer, or
+	// at the team change (6D9920)
 	// OpenCNC (Red Alert 3, R11.3): a new command ends a reverse move (its order sets it again after the move), and
 	// (S3) the turn to a facing once there
 	m_ra3ReverseMove = FALSE;

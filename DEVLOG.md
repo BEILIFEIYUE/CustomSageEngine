@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 SM-18（只改注释）：787500 按命令来源的两支 6D9920 / 7562A0，我们都没有
+- **依据**：r34 R34-45（E1：cmdsrc34.c + gs27 787500）。787500 在 6EFC50 过滤之后、switch 之前，按命令来源有两支：
+  - ① AI+0x40 非 0 且来源 ≠ 2（电脑）：6D9920 把"待换的根机" AI+0x40 换进 AI+0x3C（旧机删掉，除非 AI+0x50C），再调 vt+0x1AC。它另外两个调用者是 7C2C60（换队 / 叛变）和 7D0A00（解除 TEMPORARILY_DEFECTED）。
+  - ② 来源 0（玩家）且 AI+0x510 非 0：7562A0 先让合体子单位脱离父物体（从父的 ID 表 +0x514 删掉自己，状态 131 / 132 COMBINED_PARENT / COMBINED_CHILD 清掉并发消息）。
+- **我们两样都没有**：根机按 AIUpdateModuleData::m_ra3MachineMode 建一次、不换；81 UnitAICombinedUnitState 没建（SM-01 列"缺"）。两支在我们都是空操作，**不写代码**。AI+0x40 的写者仍待核：全库线扫只找到构造 7B71A0 和 6D9920 自己，都写 0。
+- **改动**（只加注释，没有删行，ASCII）：
+  - AIUpdate.cpp 的 aiDoCommand，在重复命令过滤之后加 11 行注释，写明上面两支，以及以后建 81 / 做换根机时怎么接；
+  - RA3Orders.h 的 aiSourceOld 前加 3 行：这两支不改变 AI_SOURCE 那条 STAND-IN 的结果（6D9920 对来源 0 / 1 / 3 都跑，7562A0 只对 0 跑，而我们两样都没有）。
+- **DEFERRED**（由协调方追加）：两条草稿见 `~/p2tools/land/diag/e10b/sm18/deferred_sm18_draft.txt`。
+- **验证**：冒烟和提交在同一个作业里（sm18c，照 S-F 第 2 部分 e13sf2c 的做法）：h / d 各编一次；d 里 AIUpdate.cpp 和 RA3Orders.cpp 都重新编了，新警告 0；14 个回放（将军 5 个对 crc_base、6v6m2 / m2n / m3n / m3b 0 差）全部与 h 相同。
+- **改动文件**：AIUpdate.cpp、RA3Orders.h。
+
 ### 规则 4 · 状态机 M4（SM-11 模式 8）：矿点自己的状态机 810440 驱动矿爪（开关 GGC_RA3_ORENODE_OLD），默认新
 - **起因**：模式 8（矿点）原来用通用根 ROOT 的行，矿爪按码头里的时间线走（R6.1）。原版的矿点有自己的状态机 810440 OreNodeStateMachine，矿爪由它驱动，给矿也是它给，矿车的 801070 2009 只等着。
 - **依据**：

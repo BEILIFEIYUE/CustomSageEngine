@@ -139,6 +139,9 @@ struct AIOrderNow
 /// player's command does (AIUpdate's S3-3, RA3SpecialAbilityUpdate::onCommand; e6v2c: 110 times in an ai6v6 game, ai2's
 /// Sputnik unpacking), right only with aiPowerListOn (the abilities in the list in the order given, not before the moves
 /// decided ahead of them). GGC_RA3_AI_SOURCE_OLD=1: CMD_FROM_AI, as 3515d0a7c; rules 4 only (a rules-4 game)
+/// (SM-18; r34 R34-45, E1) 787500's two branches by source (6D9920 for the sources 0 / 1 / 3, 7562A0 for 0 only; see the
+/// note in AIUpdateInterface::aiDoCommand) do not change this STAND-IN's result: we have neither the pending root machine
+/// nor combined units
 Bool aiSourceOld();
 /// (the AI timing continuation, item 2b; the coordinator 11-18 after e6v2c; t33c-new 1-6, E3: the original's abilities
 /// 510 / 512 are GameMessages as the moves are, run in the next frame's segment 1 in the order made, source 2) the AI
