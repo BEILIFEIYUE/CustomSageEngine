@@ -42,6 +42,7 @@
 #include "Common/GlobalData.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/SageGame.h"
+#include "GameLogic/AIPathfind.h"	// (S-A5: Pathfinder::ra3Rules4Game)
 
 
 // GLOBAL /////////////////////////////////////////////////////////////////////////////////////////
@@ -225,6 +226,7 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3RequiredTargetStatus",	INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3RequiredTargetStatus ) },
 	{ "RA3DisallowedTargetStatus",	INI::parseAsciiStringVector,		nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisallowedTargetStatus ) },
 	{ "RA3ObjectFilter",					SpecialPowerTemplate::parseRA3ObjectFilter,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ObjectFilter ) },
+	{ "RA3CannotBeScrambled",		INI::parseBool,										nullptr,	offsetof( SpecialPowerTemplate, m_ra3CannotBeScrambled ) },	// (S-A5)
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -247,6 +249,7 @@ SpecialPowerTemplate::SpecialPowerTemplate()
 	m_ra3Money = 0;
 	m_ra3PublicTimer = FALSE;
 	m_ra3ObjectFilter = nullptr;
+	m_ra3CannotBeScrambled = FALSE;	// (S-A5)
 
 }
 
@@ -429,6 +432,8 @@ static Bool ra3ConditionsOld()
 
 Bool SpecialPowerTemplate::ra3UserAllows( const Object *user ) const
 {
+	if( ra3ScrambleBlocks( user ) )	// (S-A5) 6FB480, before the conditions (its own switch)
+		return FALSE;
 	if( user == nullptr || !TheGlobalData->m_ra3Only || Sage::prefixedObjects() || ra3ConditionsOld() )
 		return TRUE;
 	const SpecialPowerTemplate *t = getFO();
@@ -441,6 +446,31 @@ Bool SpecialPowerTemplate::ra3UserAllows( const Object *user ) const
 		if( RA3WeaponStatuses::isOn( user, st.str() ) )
 			return TRUE;
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, S-A5 SCRAMBLE_ABILITY; r35 B R35-08 / r22 B 22.4.1, E1 + E2) the original's 6FB480(object, power):
+	status 6 NO_SPECIAL_ABILITY (+0x80 bit 6) -> not usable; status 215 SCRAMBLED (+0x98 bit 23) and the template's
+	Flags (+8 -> +0x1C) without bit 28 CAN_NOT_BE_SCRAMBLED -> not usable. Its readers: the power modules' own checks
+	(7204C0 / 7D9910 / 7D9C50 / 7D9DB0 on four module vtables) and 7EDA50 (state 96 -> 0). Not usable: not started at
+	all (no recharge, no busy time), the player's and the AI player's alike. Ours: where the user's conditions are
+	asked (ra3UserAllows). STAND-IN: which module classes the four vtables are is not named (r36 10 (b)): every power
+	of ours asks. GGC_RA3_SCRAMBLE_ABILITY_OLD=1: never */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerTemplate::ra3ScrambleAbilityOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SCRAMBLE_ABILITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_SCRAMBLE_ABILITY_OLD")[0] == '1';
+	return old;
+}
+
+Bool SpecialPowerTemplate::ra3ScrambleBlocks( const Object *user ) const
+{
+	if( user == nullptr || !TheGlobalData->m_ra3Only || Sage::prefixedObjects() || !Pathfinder::ra3Rules4Game() ||
+	    ra3ScrambleAbilityOld() )
+		return FALSE;
+	if( RA3WeaponStatuses::isOn( user, "NO_SPECIAL_ABILITY" ) )
+		return TRUE;
+	return RA3WeaponStatuses::isOn( user, "SCRAMBLED" ) && !ra3CannotBeScrambled();
 }
 
 Bool SpecialPowerTemplate::ra3TargetAllows( const Object *target ) const

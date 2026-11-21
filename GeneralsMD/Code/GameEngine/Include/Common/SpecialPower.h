@@ -143,6 +143,14 @@ public:
 	/// not while one of PreventConditions is on; only while one of RequiredConditions is (when it has any). The original's
 	/// check (0x83FA00), where the power is used, its button, the target picked. GGC_RA3_SPCOND_OLD=1: none of these
 	Bool ra3UserAllows( const Object *user ) const;
+	/// OpenCNC (rules 4, S-A5 SCRAMBLE_ABILITY; r35 B R35-08, E2: 6FB480, read by the power modules' checks 7204C0 /
+	/// 7D9910 / 7D9C50 / 7D9DB0 and state 96's 7EDA50) its user may not use it: NO_SPECIAL_ABILITY on, or SCRAMBLED on and
+	/// its Flags without CAN_NOT_BE_SCRAMBLED. FALSE outside rules 4 and with GGC_RA3_SCRAMBLE_ABILITY_OLD=1
+	Bool ra3ScrambleBlocks( const Object *user ) const;
+	/// (S-A5) its Flags have CAN_NOT_BE_SCRAMBLED (0x10000000: the toggles, the disguises, the jumps, the transforms ...)
+	Bool ra3CannotBeScrambled() const { return getFO()->m_ra3CannotBeScrambled; }
+	/// (S-A5) GGC_RA3_SCRAMBLE_ABILITY_OLD=1: as before (the scrambled one blocked in state 96 only, every power)
+	static Bool ra3ScrambleAbilityOld();
 	/// OpenCNC (Red Alert 3, R11.2 (7)): the conditions on its target (only with Flags TARGET_NEEDS_OBJECT_STATUS, as the
 	/// original's 0x6EC6D0: the importer writes them then): every one of RequiredTargetObjectStatus on, none of
 	/// DisallowedTargetObjectStatus
@@ -186,6 +194,7 @@ private:
 	std::vector<AsciiString> m_ra3RequiredTargetStatus;	///< OpenCNC (Red Alert 3, R11.2 (7)): ra3TargetAllows
 	std::vector<AsciiString> m_ra3DisallowedTargetStatus;
 	const WeaponObjectFilter *m_ra3ObjectFilter;	///< OpenCNC (Red Alert 3): getRA3ObjectFilter (never freed: one per power)
+	Bool							m_ra3CannotBeScrambled;	///< OpenCNC (Red Alert 3, S-A5): ra3CannotBeScrambled
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 	static void parseRA3ObjectFilter( INI *ini, void *instance, void *store, const void *userData );

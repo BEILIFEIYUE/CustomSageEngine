@@ -787,6 +787,9 @@ std::string Importer::specialPower(uint32_t id)
 	// PackedTextureImage)
 	if (t.flagNamed("Flags", "HAS_PUBLIC_TIMER"))
 		res.specialPowerIni += "  RA3PublicTimer = Yes\n";
+	// (S-A5, r35 B R35-08) usable while scrambled (Flags CAN_NOT_BE_SCRAMBLED, bit 28: SpecialPowerTemplate::ra3ScrambleBlocks)
+	if (t.flagNamed("Flags", "CAN_NOT_BE_SCRAMBLED"))
+		res.specialPowerIni += "  RA3CannotBeScrambled = Yes\n";
 	if (const Asset *a = t.getRef("TimerImage"))
 		res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
 	// (R11.2 (7)) its conditions (IDA round 5, 4.11; round 6, 6.18): its user's, not while one of PreventConditions is on,

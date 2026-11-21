@@ -7083,6 +7083,13 @@ Bool specialPowerDropped( State *state, Int arg )
 	static const Int noAbility = ra3Status( "NO_SPECIAL_ABILITY" );
 	static const Int scrambled = ra3Status( "SCRAMBLED" );
 	const Object *obj = state->getMachineOwner();
+	// (rules 4, S-A5 SCRAMBLE_ABILITY; r35 B R35-08, E2: 6FB480) scrambled, a power with CAN_NOT_BE_SCRAMBLED (0x10000000,
+	// P5) goes on; GGC_RA3_SCRAMBLE_ABILITY_OLD=1: dropped as any (as before)
+	if ( !( noAbility >= 0 && RA3WeaponStatuses::isOn( obj, noAbility ) ) && Pathfinder::ra3Rules4Game() &&
+	     !SpecialPowerTemplate::ra3ScrambleAbilityOld() )
+		if ( const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplateByID( s->getPower() ) )
+			if ( sp->ra3CannotBeScrambled() )
+				return false;
 	return ( noAbility >= 0 && RA3WeaponStatuses::isOn( obj, noAbility ) ) || ( scrambled >= 0 && RA3WeaponStatuses::isOn( obj, scrambled ) );
 }
 

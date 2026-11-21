@@ -1,0 +1,85 @@
+# scramble_ability (E10 11-20, S-A5 SCRAMBLE_ABILITY, the coordinator; r35 B R35-08, E2: 6FB480). Under rules 4 an object
+# that is SCRAMBLED (the Hydrofoil's beam: AttributeMod_WeaponScrambler, NO_ATTACK SCRAMBLED for a second after each
+# beam, scrambler.txt) or has NO_SPECIAL_ABILITY cannot use a power, unless the power's Flags have CAN_NOT_BE_SCRAMBLED
+# (bit 28, 0x10000000). Not usable: not started at all (no ram, no recharge). The player's and the AI player's alike (the
+# AI player's powers go RA3Orders::aiPlayerPower -> the module's doSpecialPower*, the same check as the direct use here).
+# GGC_RA3_SCRAMBLE_ABILITY_OLD=1: as before (ifr4old lines). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the
+# first start position, abilitybusy's places). The first run is the calibration of the new lines (a new scenario).
+#
+# The powers with CAN_NOT_BE_SCRAMBLED in the original's data (E2, 11-20: the game's own streams decoded with
+# tools/sage, static.9 (Core9.big: all 141 SpecialPowerTemplates; static.11 replaces 8, none with the flag, none had it;
+# static.12 none), the same 28 as the SDK's Xml/GlobalData/SpecialPowerTemplates.xml): SpecialPower_UnpackReplaceSelf,
+# SpecialPower_PackReplaceSelf, SpecialPowerReturnToProducer, SpecialPower_ToggleAlliedEngineerHeal,
+# SpecialPower_ToggleMirageField, SpecialPower_ToggleTargetPainter, SpecialPower_ToggleMagneticArmor,
+# SpecialPower_ToggleRiotShield, SpecialPower_ToggleLeechBeam, SpecialPower_ToggleShortCircuit,
+# SpecialPower_ToggleWeaponScrambler, SpecialPower_ToggleArmorUp, SpecialPower_ToggleAfterburners,
+# SpecialPower_ToggleShieldSphere, SpecialPower_InfantryDisguise, SpecialPower_JapanLightTransportVehicleDisguise,
+# SpecialPower_PrimageDisguise, SpecialPower_EjectPassengers, SpecialPower_EjectPassengersUntargeted,
+# SpecialPower_TriggerLeap, SpecialPower_TriggerJump, SpecialPower_JapanBaseDefenseTransform,
+# SpecialPowerMoveToPositionAndEvacuate, SpecialPower_JAAVT1_Transform, SpecialPower_JAIV_Transform,
+# SpecialPower_ToggleEnergizedArmor, SpecialPower_JAAS_Transform, SpecialPower_ToggleSpiderHole. Not: the Yari's
+# SpecialPower_KamikazeAttack (NEEDS_OBJECT_FILTER WATER_OK), the Akula's torpedoes, the weapons' powers, the player
+# powers.
+#
+# A: my Yari scrambled by an enemy Hydrofoil: it cannot ram (cannotuse; told to, its power stays ready: not started; it
+#    goes on with its attack, then is stopped); the beam off, a second later it can, and rams (gone by 110).
+# B: my Hydrofoil scrambled by another: its own toggle (CAN_NOT_BE_SCRAMBLED) still usable, and it toggles.
+# C: the enemy's Yari scrambled by my Hydrofoil: told to ram (the module's own use, the AI player's path), it cannot.
+# (11-21, sa5_smoke: a submerged Yari (z 175) is not a target for the Hydrofoil's beam: never SCRAMBLED. As in
+# abilitybusy A2, each Yari is first told to attack its enemy, so it comes up to fire (z 175 -> 195 in about 13 frames)
+# and is scrambled there; the kamikaze order replaces the attack. 11-21, sa5s: the Yaris are up (z 195) at 20 and
+# scrambled from 21 (the beam's modifier +14 at 22): the checks at 24, the orders at 25. A ram is DISABLED_HELD
+# physics (not "moving") and the Yari's kamikaze has no recharge ("ready" all along): the ram is looked at as the
+# Yari gone (it rammed et at about 100 in sa5s d), at 110.)
+timebase: 15
+0: anchor at 1520 1980
+0: spawn yr me JapanNavyScoutShip at 600 2150 facing 90
+0: spawn et enemy JapanAntiVehicleShip at 600 2330 facing 270
+0: spawn hfe enemy AlliedAntiAirShip at 720 2150 facing 180
+0: spawn hfm me AlliedAntiAirShip at 380 1880 facing 0
+0: spawn hfe2 enemy AlliedAntiAirShip at 420 2060 facing 180
+0: spawn yre enemy JapanNavyScoutShip at 330 2330 facing 90
+0: spawn tm me AlliedAntiStructureShip at 294 2545 facing 270
+0: spawn hfc me AlliedAntiAirShip at 330 2150 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+6: et stop
+6: hfe stop
+6: hfe2 stop
+6: yre stop
+6: yr attack et
+6: yre attack tm
+every 2: report yr hfm yre
+8: hfe ability RA3_SpecialPower_ToggleWeaponScrambler
+8: hfe2 ability RA3_SpecialPower_ToggleWeaponScrambler
+8: hfc ability RA3_SpecialPower_ToggleWeaponScrambler
+12: hfe attack yr
+12: hfe2 attack hfm
+12: hfc attack yre
+24: expect yr status SCRAMBLED
+24: expect hfm status SCRAMBLED
+24: expect yre status SCRAMBLED
+# A, B, C: what the store's check (canUseSpecialPower -> ra3UserAllows) says while scrambled
+24: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr cannotuse RA3_SpecialPower_KamikazeAttack
+24: ifr4old GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr canuse RA3_SpecialPower_KamikazeAttack
+24: expect hfm canuse RA3_SpecialPower_ToggleWeaponScrambler
+24: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre cannotuse RA3_SpecialPower_KamikazeAttack
+24: ifr4old GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre canuse RA3_SpecialPower_KamikazeAttack
+# told to use them while scrambled
+25: yr ability RA3_SpecialPower_KamikazeAttack et
+25: hfm ability RA3_SpecialPower_ToggleWeaponScrambler
+25: yre ability RA3_SpecialPower_KamikazeAttack tm
+26: yr stop
+40: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr ready RA3_SpecialPower_KamikazeAttack
+40: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect hfm status GENERIC_TOGGLE_STATE
+40: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre ready RA3_SpecialPower_KamikazeAttack
+# A: the beam off (the toggle again); SCRAMBLED lasts a second after the last beam; then the Yari can, and rams
+50: hfe ability RA3_SpecialPower_ToggleWeaponScrambler
+51: hfe stop
+80: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr nostatus SCRAMBLED
+80: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr canuse RA3_SpecialPower_KamikazeAttack
+82: yr ability RA3_SpecialPower_KamikazeAttack et
+110: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr dead
+# C still scrambled (my beam stays on): still cannot
+95: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre cannotuse RA3_SpecialPower_KamikazeAttack
+150: quit

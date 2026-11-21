@@ -129,6 +129,47 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-A5：被干扰（SCRAMBLED）或带 NO_SPECIAL_ABILITY 的单位不能用技能，带 CAN_NOT_BE_SCRAMBLED 的技能除外（GGC_RA3_SCRAMBLE_ABILITY_OLD），默认新
+- **范围**：协调方 11-20 的 SCRAMBLE_ABILITY（IDA 第三十五轮结果 B R35-08）。依据：E2 的 6FB480，读它的技能模块检查 7204C0 / 7D9910 / 7D9C50 / 7D9DB0 和 96 状态的 7EDA50；第二十二轮 B 22.4.1（E1）。
+- **原版**：6FB480（对象，技能）：
+  - 状态 6 NO_SPECIAL_ABILITY 置位，不能用；
+  - 状态 215 SCRAMBLED 置位，并且技能模板的 Flags（+0x1C）没有第 28 位 CAN_NOT_BE_SCRAMBLED（0x10000000），也不能用。
+  - 不能用的意思是根本不开始：不撞、不进冷却、不进忙碌；玩家和电脑一样。
+- **我们原来**：没有这个检查，被干扰的单位照样用技能。
+- **改动**（规则 4；开关 =1 回到旧行为）：
+  - SpecialPower.h / SpecialPower.cpp：加 SpecialPowerTemplate::ra3ScrambleBlocks，放在 ra3UserAllows 的最前面。用到 ra3UserAllows 的地方都受影响：库存的 canUseSpecialPower（按钮、电脑的玩家技能）、模块的 doSpecialPower*（玩家消息、电脑的单位技能、场景）、RA3Commands 给的原因。新字段 RA3CannotBeScrambled。
+  - SageObjectImport.cpp：导入时 Flags 有 CAN_NOT_BE_SCRAMBLED 的，写 RA3CannotBeScrambled = Yes（只是数据）。
+  - RA3FsmTable.cpp：96 状态的 7EDA50（specialPowerDropped）加上 CAN_NOT_BE_SCRAMBLED 的例外。
+- **开关**：GGC_RA3_SCRAMBLE_ABILITY_OLD=1 = HEAD（字段照读，不用）。
+- **STAND-IN**：原版只在四个技能模块的 vtable 上检查，这四个对应哪些模块类还没查明（r36 第 10 条 (b)）。我们是所有技能都检查。
+- **原版数据核实**：带 CAN_NOT_BE_SCRAMBLED 的 28 个技能是从原版数据核实的。E2 在 11-20 用 tools/sage 解了游戏自己的流：static.9（Core9.big）里全部 141 个 SpecialPowerTemplate；static.11 替换其中 8 个，都没有这一位，原来也没有；static.12 里没有。结果和 SDK 的 Xml/GlobalData/SpecialPowerTemplates.xml 一致。这 28 个是：
+  - SpecialPower_UnpackReplaceSelf、SpecialPower_PackReplaceSelf、SpecialPowerReturnToProducer；
+  - SpecialPower_ToggleAlliedEngineerHeal、SpecialPower_ToggleMirageField、SpecialPower_ToggleTargetPainter、SpecialPower_ToggleMagneticArmor、SpecialPower_ToggleRiotShield、SpecialPower_ToggleLeechBeam、SpecialPower_ToggleShortCircuit、SpecialPower_ToggleWeaponScrambler、SpecialPower_ToggleArmorUp、SpecialPower_ToggleAfterburners、SpecialPower_ToggleShieldSphere、SpecialPower_ToggleEnergizedArmor、SpecialPower_ToggleSpiderHole；
+  - SpecialPower_InfantryDisguise、SpecialPower_JapanLightTransportVehicleDisguise、SpecialPower_PrimageDisguise；
+  - SpecialPower_EjectPassengers、SpecialPower_EjectPassengersUntargeted、SpecialPowerMoveToPositionAndEvacuate；
+  - SpecialPower_TriggerLeap、SpecialPower_TriggerJump；
+  - SpecialPower_JapanBaseDefenseTransform、SpecialPower_JAAVT1_Transform、SpecialPower_JAIV_Transform、SpecialPower_JAAS_Transform。
+  - 不在其中的：Yari 的 SpecialPower_KamikazeAttack、Akula 的鱼雷、武器的技能、玩家技能。
+- **新场景** tools/ra3/scenarios/scramble_ability.txt（地图 map_mp_2_feasel1，第一出生点西边的海，abilitybusy 用的地方）：
+  - A：我的 Yari 被敌方水翼船干扰：不能撞（cannotuse；下了命令也不开始，技能一直是 ready）；光束关掉、干扰过了一秒以后能撞，撞了（110 帧时已经没了）。
+  - B：我的水翼船被另一艘干扰：它自己的开关技能（CAN_NOT_BE_SCRAMBLED）照样能用，也切换了。
+  - C：敌方 Yari 被我的水翼船干扰：模块自己用技能（电脑走的路径）也不能撞。
+  - 潜着的 Yari（z 175）不能被光束瞄准，所以先让两艘 Yari 去攻击，它们会浮上来：第 20 帧 z 195，第 21 帧起被干扰。所以检查放在第 24 帧，下令在第 25 帧。
+- **abilitybusy 的 CRC 变化**：A2 的 CRC 变了，这是预期的新行为：yr2 被干扰以后撞不了。d 里第 300 帧它还活着（血 40 / 400），h 里它已经撞掉了。A2 本来就没有期望，t33cE 1021 的期望没动。
+- **验证**：
+  - 冒烟 sa5（轻量标准，HEAD 722a73759，42 分钟）：
+    - 编译 58 个文件，和 h 做差新警告 0；
+    - 将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差，6v6m2 0 差，都 = h；m2n / m3n / m3b 0 差；m3f 组和 m4n = h；
+    - g3 d = h；g4 的 128 个 CRC 0 差；a / t11 / z / sg 的 d = h；
+    - 技能组（18 个）只有 abilitybusy 的 CRC 变（见上），没有新红；技能的读入日志 0 差；
+    - o（开关设 1）在 a / t11 / z / g3 / 技能组 / sg 上 CRC 全 = h。
+  - 场景短核 sa5s2（场景 v3，同一个 HEAD）：
+    - scramble_ability：d 13 条全过；o 的 CRC = h，失败行只在 ifr4new / ifr4old 那几行上不同；h 只红 ifr4new 那几行（63 66 79 80 84）；
+    - abilitybusy：h = o；d 的 CRC 和 sa5 的 d 一样，失败行不变。
+  - 第一版场景（sa5 冒烟）里 Yari 潜着，没被干扰；第二版（短核 sa5s）检查早了两帧。两次都只改了新场景本身。
+  - 树放回 HEAD 并重建，场景已挪出。
+- **改动文件**：SpecialPower.h、SpecialPower.cpp、SageObjectImport.cpp、RA3FsmTable.cpp，新场景 scramble_ability.txt。
+
 ### 规则 4 · 状态机 S-B3（SM-04 W-3a 第 3 步）：命令记忆补全——模块下令也经过滤、两处清记忆、退出类和 0x59 不记、不记的命令不写槽（GGC_RA3_DUPCMD_MODULES_OLD / FORGET_OLD / NOREMEMBER_OLD / LASTSLOT_OLD），默认新
 - **范围**：寻路状态机收尾清单 SM-04 W-3a 第 3 步（E9 的 SB3_design.md，E10 写、E11 只读审查后修改）。依据：IDA 第三十五轮结果 A（R35-01 (a)(c)、R35-02、R35-03、R35-05，E1 + E2）、结果 B 更正 3 / R35-26（还击的 cmd 11 也经 787500）、第二十轮 A 20.1.4（退出的执行函数清三个槽，E1）。
 - **原版**：787500 → 6EFC50 的重复命令过滤不只管玩家 / 电脑 / 无人机的命令，模块自己调下令函数时也经过它：站姿的 idle（7640F0 → cmd 5）、附着的扫描移动（73B7F0：先 cmd 5 再 cmd 0）和脱离（7A9BE0 → 71BB40 cmd 0x59）、技能收尾（773E10）、投诚 / 被占领（7AEDB0 → cmd 5）、还击（7D2310 → 572280 cmd 11）。另外：
