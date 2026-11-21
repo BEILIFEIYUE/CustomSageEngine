@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-F 第 2 部分（SM-12）：只写注释——模式 7 的 68 / 22 / 30 / 52 / 55 在多人数据里不可达，阶段点交用户定
+- **依据**：R34-44（模式 7 余行）、R34-41 第 1 节第 6 步（乘客的 61 在什么情况下给运输发 75），再加上红警 3 和起义时刻 SDK 全部单位 XML 的普查（E13 11-21）。
+- **68 UnitAIPrepareForBoardingState**（运输去接乘客、在岸边等、离岸）：只有命令 75 能送进去，而 75 只在一种情况下由乘客的 61 发出：目标有容器，并且是 KindOf 181 SHIP（在水格上，或者乘客走不到它），或者是没有 251 的 AIRCRAFT。
+  - SDK 数据里有容器的 SHIP 只有盟军航母（SlaughterHordeContain，只放 AlliedAttackDrone 进去）；
+  - 两栖运输 Riptide / Bullfrog 及其 _Ground 版本都是 AMPHIBIOUS（211），不是 SHIP；
+  - 没有 251 的 AIRCRAFT 运输只有 Twinblade，它在模式 13，走自己的 HeliPrepareForBoarding。
+  - 所以原版只可能在“航母无人机经 61 回航母”时走到 68；我们的无人机走模式 14 的 54 回航母，不经过 privateEnter 的 54，永远走不到。
+- **22 / 30 / 52 / 55**：我们的红警 3 电脑 AI 不发 13/90、52、35、62 这几个命令。22 只有地图脚本的 attack-team 会发（将军的 AI_ATTACK_SQUAD，中性行）；30 只会接在将军自己的 29 后面；我们给的路径走 6（同一个类、同一个子机），没有人发 35；55 没有发令方，也没有对应的 AIStateType。另外，RA3States 里把 52 叫 FOLLOW_PATH_AS_TEAM，这个名字不对，原版叫 UnitAIFollowPathState。
+- **改动**：只在 RA3FsmTable.cpp 的 ROOT_ROWS 前加一段注释（每行一小段），22、30 两条中性行前各加一行指向注释（+31，只有注释）。不建行，不开开关（GGC_RA3_BOARDING68_OLD 仍只登记、没有使用）。
+- **待办**：r36 候选第 23 条：(a) 原版电脑 AI 发不发 13/90、35、52、62；(b) 无人机回航母走不走 61 / 796E70，第 6 步测的确实是 181 SHIP 吗，Riptide 在水里会不会靠岸来接。这会影响完成标准二-B-1“含 54、68 等可达行”的写法，在阶段点报告里交用户确认。收尾清单 _p3 的 SM-12 和盘点草稿 M3 已同步改。
+- **冒烟**：冒烟和提交在同一个作业里（e13sf2c，协调方预批）。HEAD 和 d 都编一遍，RA3FsmTable.cpp 必须重编、没有新警告；14 个回放和 crc_base、HEAD 自己的 exe 比都要 0 差（m3f* / m4n 单列）。全部通过才提交，否则放回、不提交。数字见作业日志 e13/e13sf2c_log.txt。
+
 ### 规则 4 · 状态机 S-C3（SM-10 余项）：目标挑选器的扫描计时、帮友军、闲置时不自动挑目标、两种暂停扫描、ReacquireDelay（开关 GGC_RA3_TURRET_TIMER_OLD / GGC_RA3_SYMPATHY_OLD / GGC_RA3_DYNPICK_OLD / GGC_RA3_SCAN_FREEZE_OLD）
 - **依据**：IDA 第 34 轮结果 B R34-07（80E310、8264F0、7FE4C0、SympathyRange、CanPickDynamicTargetType，E1）、第 33 轮结果 C、第 25 轮结果 D、第 35 轮结果 B 第 4 节（NO_AUTO_ACQUIRE、FREEFALL）。
 - **作者**：E6 写，E11 暂存，E10 重新 prep 并跑冒烟。

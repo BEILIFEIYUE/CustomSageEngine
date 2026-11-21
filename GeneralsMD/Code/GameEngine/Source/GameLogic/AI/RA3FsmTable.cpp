@@ -7100,6 +7100,35 @@ const SageFsm::MachineDef *aircraftAttackChild( Int mode, Int slot, const Object
 #define NEUTRAL( state, success, failure ) \
 	{ ra3Of( state ), nullptr, &SageFsm::makeGenerals, (Int)( state ), ra3Of( success ), ra3Of( failure ), nullptr, 0, nullptr, 0 }
 
+//-------------------------------------------------------------------------------------------------
+// (rules 4, S-F part 2 = SM-12; IDA round 34 R34-44, R34-41 sec. 1 step 6; E13 11-21, the coordinator's choice) mode 7's
+// rows 68 / 22 / 30 / 52 / 55: the original's rows are there (810BD0, RA3FsmTable.inl 558-598: success 0, failure 0, no
+// condition) but nothing of ours reaches them in multiplayer data, and by the data the original reaches 68 at most in one
+// case; so they are not built (68, 52, 55: no row; 22, 30: Generals' neutral rows below, as before). To be looked at again
+// with the answers to r36 23 (claude_docs/r36_candidates.md).
+//  68 UnitAIPrepareForBoardingState (7F7090: the transport goes to the passenger, waits at the beach, leaves; its child
+//   2000 / 2002 / 2005 MoveToGoal, 2001 SetLocomotor, 2003 WaitForOccupants, 2004 DepartBeach): only command 75 starts it
+//   (6D9780), and only a passenger's 61 makes 75 (796E70 step 6), for a target with a contain that is KindOf 181 SHIP (on a
+//   water cell, or out of the passenger's reach) or an AIRCRAFT without 251. In the Red Alert 3 and Uprising SDK unit data
+//   the one SHIP with a contain is the Allied carrier (AlliedAntiStructureShip: a SlaughterHordeContain for its
+//   AlliedAttackDrone only); the amphibious transports (Riptide, Bullfrog, and their _Ground copies) are AMPHIBIOUS (211),
+//   not SHIP; the AIRCRAFT transport without 251 is the Twinblade (mode 13: its own 68, HeliPrepareForBoarding, another
+//   class). So the original reaches it only if a drone goes back into its carrier through 61 (E0, r36 23 (b)); ours never:
+//   our drones go back by JetAIUpdate's return to their source (mode 14's 54), not through AIUpdateInterface::
+//   privateEnter's 54, where 75 would be made
+//  22 UnitAIAttackSquadState (7F4AA0; commands 13 / 90): our Red Alert 3 skirmish AI (RA3AI*.cpp) gives neither; only a
+//   map script's attack-team action does (ScriptActions.cpp, AIGroup::groupAttackTeam: Generals' AI_ATTACK_SQUAD, neutral).
+//   Whether the original's skirmish AI sends 13 / 90: r36 23 (a)
+//  30 UnitAIMoveToAndDeleteState (803470; command 52): nothing of ours gives it; Generals' AI_MOVE_AND_DELETE (neutral) is
+//   reached only after Generals' own 29 AI_MOVE_AND_EVACUATE_AND_EXIT (a script's evacuate-and-exit; 810BD0 has no 29).
+//   Whether the original sends 52: r36 23 (a)
+//  52 UnitAIFollowPathState (8026D0 as 6 and 7; command 35, 76E4B0): ours gives a path as AI_FOLLOW_PATH, the original's 6
+//   (same class and child: F2 part 2); nothing of ours makes 35. RA3States calls 52 FOLLOW_PATH_AS_TEAM: not the
+//   original's name (it is UnitAIFollowPathState). Whether and where the original sends 35: r36 23 (a)
+//  55 AIMoveToAndCollectState (C57CF0, AIInternalMoveTo's kind, no child; command 62, 76DF00): nothing of ours gives it,
+//   and we have no AIStateType for it. Whether the original sends 62: r36 23 (a)
+//-------------------------------------------------------------------------------------------------
+
 /// AIStateMachine's constructor (AIStates.cpp), row for row (the first is the default state); F1: 0, 13, 42 native
 /// (their success and failure the original's, mode 7: 0 and 0, as Generals')
 const SageFsm::StateDef ROOT_ROWS[] =
@@ -7123,6 +7152,7 @@ const SageFsm::StateDef ROOT_ROWS[] =
 	NEUTRAL( AI_FOLLOW_EXITPRODUCTION_PATH,                AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_MOVE_AND_EVACUATE,                         AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_MOVE_AND_EVACUATE_AND_EXIT,                AI_MOVE_AND_DELETE,          AI_MOVE_AND_DELETE ),
+	// (S-F part 2) the original's 30 UnitAIMoveToAndDeleteState: not reached in multiplayer data (above): neutral as before
 	NEUTRAL( AI_MOVE_AND_DELETE,                           AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_WAIT,                                      AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_ATTACK_POSITION,                           AI_IDLE,                     AI_IDLE ),
@@ -7130,6 +7160,7 @@ const SageFsm::StateDef ROOT_ROWS[] =
 	NEUTRAL( AI_FORCE_ATTACK_OBJECT,                       AI_IDLE,                     AI_IDLE ),
 
 	NEUTRAL( AI_ATTACK_AND_FOLLOW_OBJECT,                  AI_IDLE,                     AI_IDLE ),
+	// (S-F part 2) the original's 22 UnitAIAttackSquadState: only map scripts give it (above): neutral as before
 	NEUTRAL( AI_ATTACK_SQUAD,                              AI_IDLE,                     AI_IDLE ),
 	NEUTRAL( AI_WANDER,                                    AI_IDLE,                     AI_MOVE_AWAY_FROM_REPULSORS ),
 	NEUTRAL( AI_PANIC,                                     AI_IDLE,                     AI_MOVE_AWAY_FROM_REPULSORS ),
