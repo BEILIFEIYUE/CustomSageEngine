@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-C4：受击还击照原版——被打的单位自己还手，不叫友军（GGC_RA3_RETALIATE_OLD），默认新
+- **范围**：IDA 第三十五轮 R35-26（r35_result_B.md；r30 pa30.c 7D2310 末尾 3238–3266，E1；7D30C0–7D3103、572280，E2）。只动 ActiveBody.cpp，只在 `Pathfinder::ra3Rules4Game()` 下生效；将军的路径一行不变。
+- **原版**：受伤处理 7D2310 的末尾，被打的单位有 AI、AI 闲（76C560）、姿态 AGGRESSIVE（姿态模块 +0x38 == 1）、找得到伤害来源、能打它（83AEE0 返回 3 / 2）时，自己下 cmd 11 攻击来源（572280：射击数不限，来源 0，经 787500 / 6EFC50）。没有"叫附近友军"，不限人类玩家，没有距离上限；AIData 的 MaxRetaliateDistance / RetaliateFriendsRadius 全库没有读者（E2）。
+- **我们原来**：将军的做法——只限人类玩家，伤害来源在 MaxRetaliateDistance 内、不是飞机；RetaliateFriendsRadius 内的友军（含自己）闲着、不是 HOLD_FIRE / HOLD_POSITION 就去打（AGGRESSIVE 直接攻击，其余 guardRetaliate）。
+- **改动**：ActiveBody.cpp 新增 ra3RetaliateOn / ra3Retaliate；规则 4 新做法时不跑将军那段（将军那一行原样不动，外面新加一层 `if( !ra3Retaliation )`，删行 0），改由 ra3Retaliate 让被打的单位自己 aiAttackObject（NO_MAX_SHOTS_LIMIT，CMD_FROM_PLAYER = 原版来源 0），包在 Ra3DupOrderScope 里（原版这一处经 787500 / 6EFC50，结果 A R35-02 第 7 条已更正）。`GGC_RA3_RETALIATE_OLD=1`：将军的做法。
+- **STAND-IN**：被这一下打死的单位不下令（原版 76C560 把死了的物主也当"闲"，它的命令在这里不会执行）。83AEE0 的两个 0 按"ATTACK_NEW_TARGET、CMD_FROM_PLAYER"对应（编号相同，E0）。
+- **新场景** tools/ra3/scenarios/retaliate.txt：攻击者站在受害者东边 380（站姿自己的扫描够不着，在将军的 MaxRetaliateDistance 410 之内），举火。**测试手段**：每个攻击者开火那一帧先瞬移到受害者 150 处，开一炮，再当帧瞬移回 380，这样在 380 之外造成一次伤害（场景的 fire 从 380 打不到）。这不是原版录像里的情形。结果：AGGRESSIVE 且闲的 a1 还手（两种做法都还手，对照组）；走着的维和兵 a2 不还手（两种都不，对照组）；GUARD 的 a3 不还手（将军的会 guard-retaliate）；举火的 v4 挨打，西边 100 的 f4（AGGRESSIVE、闲）不被叫（将军的会叫）；电脑的 AGGRESSIVE e5 还手（将军的只限人类）。前几版的问题（没写 timebase、站姿自己就扫得到 240、伤害按 60 算、从 380 开火打不到）在 e11sc4 / e11sc4v 里看出来后改了。
+- **验证**（轻量标准，HEAD 8312d1e38）：e11sc4：将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差、6v6m2 0 差，m2n / m3n / m3b 0 差，都和 HEAD 一样；g3（128）d = h；o（GGC_RA3_RETALIATE_OLD=1）= h：g3、sg 18、g4；g4 有 2 个 CRC 变化（battle5k 从第 100 帧起，beams 从第 200 帧起），没有新红、没有转绿；m3f* 和 h 一样，m4n 不同（单列）。e11sc4v3（只跑场景）：d 14 / 14，o 8 / 8 且 crc = h，h 只在 e5 / a3 / f4 那 6 行红。d 的 [fsm] 日志里，a3（原生 GUARD 16）挨打以后一直在 16>0，自己没有反应；电脑没给 e5 下别的命令，只有它自己还击那一条。
+
 ### 规则 4 · 状态机 S-E2a 飞机 W 包第 2 步（SM-13）：喷气机的 33 走原生 811E40，无人机带武器时用 cmd 15 回主人（GGC_RA3_JET33_OLD / GGC_RA3_JET33_COND_OLD / GGC_RA3_SLAVE_CMD15_OLD），默认新
 - **范围**：寻路状态机收尾清单 SM-13 的 W 包第 2 步。原来的 S-E2 拆成两半，这是 S-1 (a) / (b) 这一半。另一半 S-E2b（W-3d：起飞后在顶点悬停、主人造出的无人机原地上升再悬停，以及新场景 slaves_hover）拆出去，和 S-E3（W 路径部分、W-7 攻击路线）一起冒烟（协调方 11-20）。依据：IDA 第二十八轮 C 28.3.4（C540E8 的 vt+80 811F90 → 811E40，E1）、第三十四轮 E R34-46 (4) / (8)（6F7C10 看武器、C597B8 = 80DCB0，E1）、第二十六轮 D S-1、第二十七轮 C 27.2.6（787500 case 0xF / 76EDD0，E1）。E9 写，E10 拆分并冒烟。
 - **原版**：

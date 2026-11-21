@@ -1,0 +1,80 @@
+# S-C4 (IDA round 35 R35-26, claude_docs/r35_result_B.md: r30 pa30.c 7D2310's end, E1 + E2): the original's retaliation
+# under rules 4 (unless GGC_RA3_RETALIATE_OLD=1): the unit hit fights back itself when its AI is idle, its stance
+# AGGRESSIVE and it can attack its attacker (command 11, through the repeated-command filter); no friends called; a
+# computer's unit too. Generals' (the friends within RetaliateFriendsRadius, the human player's only) otherwise.
+# v3 (after e11sc4's h run and e11sc4v): the stances' own looks took enemies 240 away (frame 4) but not 340 (f4 / t4);
+# Generals' MaxRetaliateDistance is 410 (Red Alert 3's AIData, between the bounding spheres); a scenario "fire" of the
+# Guardian cannon from 380 never landed (v2), from 240 it did. So each attacker stands 380 east of its victim (unseen;
+# within Generals' reach), on HOLD_FIRE, and for its one shot is warped 150 from the victim, fires and is warped back in
+# the same frame (no command; no look runs between the scenario's lines): the shell lands while the attacker is 380
+# away again. A shot does 36.8 to a Guardian. Lanes 180 / 240 apart: no unit of mine within 340 of an enemy but its own
+# attacker.
+#   a1 AGGRESSIVE, idle                          -> attacks t1 (both ways: Generals' reaches a1 itself; a control)
+#   a2 a Peacekeeper, AGGRESSIVE, walking 100 west (not idle) when hit -> does not fight back (both ways; a control)
+#   a3 GUARD, idle                               -> does not fight back (new); Generals' guard-retaliates (old)
+#   v4 HOLD_FIRE hit, f4 AGGRESSIVE idle 100 west of it: f4 not called (new); Generals' calls it (old)
+#   e5 the computer's (enemy) Hammer, AGGRESSIVE, idle, 380 east of m5 (mine), hit by m5 -> attacks m5 (new; old: human only)
+# The o run (=1) = the HEAD's CRC.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; lane 1 at -540 off
+#   the bay's shore); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn a1 me AlliedAntiVehicleVehicleTech1 near start -420 -540 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near a1 380 0 facing 180
+0: spawn a2 me AlliedAntiInfantryInfantry near start -420 -360 facing 0
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near a2 380 0 facing 180
+0: spawn a3 me AlliedAntiVehicleVehicleTech1 near start -420 -120 facing 0
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 near a3 380 0 facing 180
+0: spawn v4 me AlliedAntiVehicleVehicleTech1 near start -420 120 facing 0
+0: spawn f4 me AlliedAntiVehicleVehicleTech1 near v4 -100 0 facing 0
+0: spawn t4 enemy SovietAntiVehicleVehicleTech1 near v4 380 0 facing 180
+0: spawn m5 me AlliedAntiVehicleVehicleTech1 near start -420 360 facing 0
+0: spawn e5 enemy SovietAntiVehicleVehicleTech1 near m5 380 0 facing 180
+0: everyone stance HOLD_FIRE
+0: a1 stance AGGRESSIVE
+0: a2 stance AGGRESSIVE
+0: a3 stance GUARD
+0: f4 stance AGGRESSIVE
+0: e5 stance AGGRESSIVE
+5: all stop
+5: measure a2 vs t2
+6: a2 move near a2 -100 0
+6: t2 warp near a2 150 0
+6: t2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon a2
+6: t2 warp near a2 380 0
+12: measure a1 vs t1
+12: measure a3 vs t3
+12: measure v4 vs t4
+12: measure f4 vs t4
+12: measure e5 vs m5
+20: t1 warp near a1 150 0
+20: t1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon a1
+20: t1 warp near a1 380 0
+20: t3 warp near a3 150 0
+20: t3 fire RA3_AlliedAntiVehicleVehicleTech1Cannon a3
+20: t3 warp near a3 380 0
+20: t4 warp near v4 150 0
+20: t4 fire RA3_AlliedAntiVehicleVehicleTech1Cannon v4
+20: t4 warp near v4 380 0
+20: m5 warp near e5 -150 0
+20: m5 fire RA3_AlliedAntiVehicleVehicleTech1Cannon e5
+20: m5 warp near e5 -380 0
+40: report a1 a2 a3 v4 f4 e5
+80: report a1 a2 a3 v4 f4 e5
+80: ifr4new GGC_RA3_RETALIATE_OLD expect e5 attacking m5
+80: expect a1 attacking t1
+# (each hit landed)
+80: expect a3 healthpct < 100
+80: expect v4 healthpct < 100
+80: expect e5 healthpct < 100
+200: report a1 a2 a3 v4 f4 e5 t1 m5
+200: expect a1 shots > 0
+200: ifr4new GGC_RA3_RETALIATE_OLD expect e5 shots > 0
+200: expect a2 shots = 0
+200: expect a2 displacement > 80
+200: ifr4new GGC_RA3_RETALIATE_OLD expect a3 shots = 0
+200: ifr4new GGC_RA3_RETALIATE_OLD expect a3 moved < 5
+200: ifr4new GGC_RA3_RETALIATE_OLD expect f4 shots = 0
+200: ifr4new GGC_RA3_RETALIATE_OLD expect f4 moved < 5
+200: expect v4 shots = 0
+201: quit

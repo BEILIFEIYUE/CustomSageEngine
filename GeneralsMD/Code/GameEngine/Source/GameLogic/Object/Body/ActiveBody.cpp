@@ -64,6 +64,7 @@
 #include "Common/SageXmlView.h"
 #include "GameClient/FXList.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, S-C4) GGC_RA3_RETALIATE_OLD
 
 
 
@@ -463,6 +464,41 @@ void ActiveBody::doDamageFX( const DamageInfo *damageInfo )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, S-C4; IDA round 35 R35-26, claude_docs/r35_result_B.md: r30 pa30.c 7D2310 3238-3266, E1; asm
+	7D30C0-7D3103 and 572280, E2) the original's retaliation instead of Generals' (the friends within
+	RetaliateFriendsRadius, the human player only): under Pathfinder::ra3Rules4Game, unless GGC_RA3_RETALIATE_OLD=1 */
+static Bool ra3RetaliateOn()
+{
+	if ( !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_RETALIATE_OLD" );
+	return !( v != nullptr && v[0] == '1' );
+}
+
+/** (S-C4) the end of the original's damage path: the unit hit fights back itself when its AI is idle (76C560: no state,
+	or its state idle), its stance AGGRESSIVE (the stance module's +0x38 == 1), its attacker found (the damage's source)
+	and attackable (83AEE0 with 0, 0: as getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, it, CMD_FROM_PLAYER ), 3 or 2:
+	POSSIBLE or POSSIBLE_AFTER_MOVING): command 11 (572280), its shots not bounded (0x7FFFFFFF), source 0 (ours
+	CMD_FROM_PLAYER, the same number), through 787500 and 6EFC50 (our Ra3DupOrderScope). Any player's unit (not the
+	human's only); no friends called (the target chooser's SympathyRange is the original's help, S-C3); no distance bound.
+	STAND-IN: a unit dead by this hit does not order (76C560 calls a dead owner idle; its order is not run here) */
+static void ra3Retaliate( Object *obj, Object *damager )
+{
+	if ( damager == nullptr || obj->isEffectivelyDead() )
+		return;
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr || !ai->isIdle() )
+		return;
+	if ( !ai->ra3StancesApply() || ai->getRA3Stance() != AIUpdateInterface::RA3_STANCE_AGGRESSIVE )
+		return;
+	const CanAttackResult r = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, damager, CMD_FROM_PLAYER );
+	if ( r != ATTACKRESULT_POSSIBLE && r != ATTACKRESULT_POSSIBLE_AFTER_MOVING )
+		return;
+	AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
+	ai->aiAttackObject( damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 {
@@ -824,10 +860,16 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		}
 	}
 
+	// OpenCNC (rules 4, S-C4) the original's retaliation instead (ra3Retaliate), Generals' below not run then
+	const Bool ra3Retaliation = ra3RetaliateOn();
+	if ( ra3Retaliation )
+		ra3Retaliate( obj, damager );
+
 	//Retaliate, even if I'm dead -- we'll still get my nearby friends to get revenge!!!
 	//Also only retaliate if we're controlled by a human player and the thing that attacked me
 	//is an enemy.
 	Player *controllingPlayer = obj->getControllingPlayer();
+	if( !ra3Retaliation )	// OpenCNC (rules 4, S-C4): Generals' retaliation (its line below unchanged) only without the original's
 	if( controllingPlayer && controllingPlayer->isLogicalRetaliationModeEnabled() && controllingPlayer->getPlayerType() == PLAYER_HUMAN )
 	{
 		if( shouldRetaliateAgainstAggressor(obj, damager))
