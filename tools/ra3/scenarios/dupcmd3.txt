@@ -1,0 +1,66 @@
+# S-B3 = SM-04 W-3a step 3 (E10 from E9's SB3_design.md, the coordinator 11-20): the original's repeated-command memory
+# (787500 -> 6EFC50, r28 C 28.3 / r29 C 29.4.2 / r35 R35-01, E1) with the module calls and the forgetting of r35 result A.
+# Scenario orders are a script's (the 20 limit; no "messages: on"). Logic frames (timebase 15). Rules 4 only.
+# S. B3-1, the stance (r35 R35-02 (1), E1: 7640F0 -> 54B0A0 cmd 5 -> 787500, remembered: 6EFC50 keeps the last command
+#    passed): two Hammer tanks move 60 east; s1 then takes a new stance (its idle goes through 787500 and is remembered:
+#    the move is forgotten), s2 not; both are then told to move 19.5 beyond the first point within 75 frames of it.
+#    s2's is the same as its last one (same type, within 20): dropped, it stays. s1's last one is the stance's idle
+#    now: taken, it moves. GGC_RA3_DUPCMD_MODULES_OLD=1 (or the DEBUG GGC_RA3_DUPCMD_MOD_STANCE_OLD=1): s1's dropped too.
+# X. B3-2 / B3-3, the exit (r35 R35-03 (1), E1: 802450 forgets at once as the exit begins; R35-01 (a), E1: 4DDBD0's
+#    command 0x19 is never remembered): a peacekeeper enters a Riptide, gets out, and is told to enter it again 35
+#    frames after the exit. Its memory was forgotten as it got out: taken, it is inside again. Without the forgetting
+#    (GGC_RA3_DUPCMD_FORGET_OLD=1) but with the exit not remembered, the memory is still the first enter (same type, same
+#    object, the exit's frame stamped 35 frames before): dropped, it stays out. With both old (as before): the exit is
+#    remembered, the enter is another type: taken.
+# R. B3-1 (E11's review B; r35 R35-05 / drone35.c 147-160, E1: 73B7F0 sends cmd 5, then cmd 0): a war factory's repair
+#    drone after a damaged tank that drives off slowly in short legs. Its moves after the tank go through 787500 each
+#    with a cmd 5 noted first (ra3DupNote5), so none is the same as the last one: none dropped ("[dupcmd] ...
+#    AlliedWarFactoryRepairDrone ... dropped": none in the smoke's log), and it reaches the tank and repairs it. The
+#    tank's own legs are 42 apart (more than 20: not dropped either). First run: the calibration of R's frames.
+# The Hammer tank s1 at 62: idle (on GUARD, its native 16's 0) and HOLD_POSITION's root 94 native (the reports at 61 / 63
+# with RA3_REPORT_AI=1 in the smoke show the AI's state); rt / p1 and the factory on the 210 grass (the reports' z).
+# Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start position's bay, as dupcmd.txt).
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s1 me SovietAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn s2 me SovietAntiVehicleVehicleTech1 near start -420 -150 facing 0
+0: spawn rt me AlliedAntiInfantryVehicle near start -400 -330 facing 90
+0: spawn p1 me AlliedAntiInfantryInfantry near rt -70 0 facing 0
+0: spawn wf me AlliedWarFactory near start 0 300 facing 270
+0: spawn tk me AlliedAntiVehicleVehicleTech1 near start 150 150 facing 270
+1: tk health 30
+5: all stop
+every 15: report s1 s2 rt p1 wf tk
+61: report s1
+63: report s1
+# S
+20: s1 move near start -360 0
+20: s2 move near start -360 -150
+60: expect s1 still
+60: expect s2 still
+62: s1 stance HOLD_POSITION
+64: measure s1
+64: measure s2
+65: s1 move near start -340.5 0
+65: s2 move near start -340.5 -150
+150: ifr4new GGC_RA3_DUPCMD_OLD ifr4new GGC_RA3_DUPCMD_MODULES_OLD ifr4new GGC_RA3_DUPCMD_MOD_STANCE_OLD expect s1 moved > 5
+150: ifr4new GGC_RA3_DUPCMD_OLD ifr4old GGC_RA3_DUPCMD_MODULES_OLD expect s1 moved < 2
+150: ifr4new GGC_RA3_DUPCMD_OLD expect s2 moved < 2
+# X
+10: p1 enter rt
+110: expect p1 inside rt
+115: p1 exit
+150: expect p1 outside
+150: p1 enter rt
+280: ifr4new GGC_RA3_DUPCMD_OLD ifr4new GGC_RA3_DUPCMD_FORGET_OLD expect p1 inside rt
+280: ifr4new GGC_RA3_DUPCMD_OLD ifr4old GGC_RA3_DUPCMD_FORGET_OLD ifr4old GGC_RA3_DUPCMD_NOREMEMBER_OLD expect p1 inside rt
+280: ifr4new GGC_RA3_DUPCMD_OLD ifr4old GGC_RA3_DUPCMD_FORGET_OLD ifr4new GGC_RA3_DUPCMD_NOREMEMBER_OLD expect p1 outside
+# R
+40: expect objects AlliedWarFactoryRepairDrone = 3
+60: tk move near start 120 180
+75: tk move near start 90 210
+90: tk move near start 60 240
+105: tk move near start 30 270
+200: expect tk health > 30
+280: expect tk health > 100
+290: quit

@@ -4954,6 +4954,9 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
 	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )
 	{
+		// (rules 4, S-B3 B3-1; r35 R35-02 (6), E1: 7AEDB0 -> 54B0A0 cmd 5, 7AEF92: CaptureBehavior, Capture ability...) through
+		// 787500 (ra3DupDrops: Red Alert 3's units under rules 4 only)
+		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
 #if RETAIL_COMPATIBLE_CRC
 		getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
 #else
@@ -6694,6 +6697,8 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 
 	if ( ai )
 	{
+		// (rules 4, S-B3 B3-1; r35 R35-02 (6), E1: 7AEDB0 -> 54B0A0 cmd 5, 7AEF92) through 787500
+		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
 		ai->aiIdle( CMD_FROM_AI );
 	}
 

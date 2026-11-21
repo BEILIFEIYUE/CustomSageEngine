@@ -129,6 +129,62 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-B3（SM-04 W-3a 第 3 步）：命令记忆补全——模块下令也经过滤、两处清记忆、退出类和 0x59 不记、不记的命令不写槽（GGC_RA3_DUPCMD_MODULES_OLD / FORGET_OLD / NOREMEMBER_OLD / LASTSLOT_OLD），默认新
+- **范围**：寻路状态机收尾清单 SM-04 W-3a 第 3 步（E9 的 SB3_design.md，E10 写、E11 只读审查后修改）。依据：IDA 第三十五轮结果 A（R35-01 (a)(c)、R35-02、R35-03、R35-05，E1 + E2）、结果 B 更正 3 / R35-26（还击的 cmd 11 也经 787500）、第二十轮 A 20.1.4（退出的执行函数清三个槽，E1）。
+- **原版**：787500 → 6EFC50 的重复命令过滤不只管玩家 / 电脑 / 无人机的命令，模块自己调下令函数时也经过它：站姿的 idle（7640F0 → cmd 5）、附着的扫描移动（73B7F0：先 cmd 5 再 cmd 0）和脱离（7A9BE0 → 71BB40 cmd 0x59）、技能收尾（773E10）、投诚 / 被占领（7AEDB0 → cmd 5）、还击（7D2310 → 572280 cmd 11）。另外：
+  - 802450（38 退出态的 enter）和 773E10 → 76D5D0 会清掉记忆；
+  - 退出类（0x19 / 0x39 / 0x46–0x50）和 0x59 的记住字节 +88 = 0，不被记住；
+  - +88 = 0 的命令在 787500 末尾不写存命令槽和上一条命令槽，但退出的执行函数自己会把三个槽都清成 −1。
+- **我们原来**（S-B 第 2 步）：只有 787500 的入口（玩家消息、脚本、场景、电脑、无人机）经过滤；模块下令不经过；没有这两处清空；只有 48 不记；所有命令都写槽。
+- **改动**（规则 4；开关 =1 回到旧行为）：
+  - AIUpdate.h / AIUpdate.cpp：
+    - ra3DupModuleOn（MODULES_OLD 和各模块的 DEBUG 开关 GGC_RA3_DUPCMD_MOD_STANCE / ATTACH / ABILITY / DEFECT / RETAL_OLD）；
+    - ra3DupForgetOn / ra3DupForgetB3（规则 4、红警 3 单位才清）；
+    - ra3DupNote5（附着移动前在记忆里记一条 cmd 5）；
+    - Ra3DupDetachScope（脱离的 idle 当作 0x59）；
+    - ra3DupRemembers 加上退出类和 0x59；
+    - aiDoCommand 的槽：不记的命令不写；退出类清掉存的和留的命令，并且不留上一条命令；
+    - 站姿的 idle 进作用域。
+  - RA3AttachUpdate.cpp：脱离当作 0x59；跟随和换目标的移动进作用域，并且先记 cmd 5。
+  - RA3SpecialAbilityUpdate.cpp：收尾的 idle 进作用域，最后清记忆。
+  - Object.cpp：被占领 / 投诚的 idle 进作用域。
+  - ActiveBody.cpp：将军式还击（AGGRESSIVE 那一支，只在 GGC_RA3_RETALIATE_OLD=1 时还跑）进作用域。S-C4（c5aad5ffe）的还击作用域在 HEAD 里本来就常开，属于 S-C4 的行为，不在 S-B3 正式开关的范围内：MODULES_OLD=1 不关它（否则开关全设 1 ≠ HEAD），只有 DEBUG 开关 GGC_RA3_DUPCMD_MOD_RETAL_OLD=1 能关它（冒烟分解用）。
+  - RA3FsmTable.cpp：38 退出态的 enter 清记忆（802450）。
+- **开关**：MODULES_OLD（模块不经过滤）、FORGET_OLD（不清）、NOREMEMBER_OLD（只有 48 不记）、LASTSLOT_OLD（都写槽，退出也存成当前命令）。四个全设 1 = HEAD。
+- **STAND-IN**：
+  - 站姿 idle 的发送条件（我们：闲置 / 守卫 / 站姿根行，原版：新站姿 3 等条件）；
+  - 附着只记 cmd 5，不真发 idle；附着的移动门（落点 ≥ 20 或角度差 > 1 才发）没做；
+  - 脱离总是发 idle（原版要 +78 置位和模板的 0x80000）；
+  - 技能收尾：我们的 finish 当作 773E10，它的 cmd 45 / 0 没发；
+  - AICMD_EXIT_INSTANTLY 不是原版的 0x39（没有对应，只是一样不记）；
+  - 撤离时每个乘客都经 38 清一次（原版撤离走 0x46–0x50）；
+  - 登机条件的清空要等原生 68；
+  - 0x370 的"10 当作 9 存"没做；
+  - 模块下令不写槽（第 13 轮 13.5 的规矩，原版 b = 1 时会写）；
+  - 还击的来源：原版是 0（玩家），我们是 CMD_FROM_AI。
+- **不在本包**：
+  - 吊起（原版在放下时发 cmd 5，我们在吊起时发）——DEFERRED；
+  - 6EFE60（丢掉命令时调）——DEFERRED（B3-5）；
+  - 闲置状态自己发的攻击（830470 / 76EA80）——见 S-B4（E11）。
+  - r36 第 13 条：755CD0 调的 vt+0x3E0、6F0050 写不写槽；撤离乘客走不走 802450；830470 用在哪些机器。
+- **新场景** tools/ra3/scenarios/dupcmd3.txt：
+  - S：换站姿的 idle 被记住，于是随后的移动不被丢；
+  - X：下车时清记忆，再进车不被丢；
+  - R：修理无人机跟一辆分段开走的受伤坦克，移动一条都不被丢，最后修上。
+- **验证**：（轻量标准，HEAD c5aad5ffe，sb3_smoke 暂存件 sb3b，43 分钟）：
+  - AIUpdate.h 改动导致重编 191 个文件，和 h 做差新警告 0；
+  - 将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差，6v6m2 0 差，都 = h；m2n / m3n / m3b 0 差；
+  - m3f 组（m3f / m3fo / m3fn / m3fno / m3fx3）这次都 = h；m4n 记录：丢的命令 h 1148 → d 478；
+  - g3 d = h；o（四个开关全设 1）= h：a 28、t11 16、z 12、g3 5、sg 18，dupcmd3 / dupcmd 的 CRC 也 = h；
+  - g4 只有 3 个 CRC 变化（pf_survey2 / 3 / 5），没有新红、没有转绿；a / t11 / z / sg 的 d 都 = h；
+  - dupcmd3：d 10 / 10 全过；h 只红第 46 行（s1 的移动被丢，HEAD 没有 S-B3，正是本包要改的）；
+  - R 段 d 里修理无人机被丢的移动 0 条（d 里唯一一条被丢的是 S 段按设计要丢的 s2 移动）；
+  - 第 61 帧 s1 在 16（GUARD 根，闲着），第 63 帧在原生 94（10094，HOLD_POSITION）；
+  - rt / p1 / wf / tk / s1 都在 z 210 的地面上；
+  - dupcmd 各档 11 / 11；
+  - 树放回 HEAD 并重建，场景已挪出。
+- **改动文件**：AIUpdate.h、AIUpdate.cpp、RA3AttachUpdate.cpp、RA3SpecialAbilityUpdate.cpp、Object.cpp、ActiveBody.cpp、RA3FsmTable.cpp，新场景 dupcmd3.txt。
+
 ### 规则 4 · 状态机 S-C4：受击还击照原版——被打的单位自己还手，不叫友军（GGC_RA3_RETALIATE_OLD），默认新
 - **范围**：IDA 第三十五轮 R35-26（r35_result_B.md；r30 pa30.c 7D2310 末尾 3238–3266，E1；7D30C0–7D3103、572280，E2）。只动 ActiveBody.cpp，只在 `Pathfinder::ra3Rules4Game()` 下生效；将军的路径一行不变。
 - **原版**：受伤处理 7D2310 的末尾，被打的单位有 AI、AI 闲（76C560）、姿态 AGGRESSIVE（姿态模块 +0x38 == 1）、找得到伤害来源、能打它（83AEE0 返回 3 / 2）时，自己下 cmd 11 攻击来源（572280：射击数不限，来源 0，经 787500 / 6EFC50）。没有"叫附近友军"，不限人类玩家，没有距离上限；AIData 的 MaxRetaliateDistance / RetaliateFriendsRadius 全库没有读者（E2）。

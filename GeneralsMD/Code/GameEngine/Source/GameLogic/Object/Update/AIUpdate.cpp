@@ -4328,6 +4328,59 @@ static Bool ra3DupAllOn()
 }
 
 Int AIUpdateInterface::s_ra3DupOrders = 0;	// (S-B step 2) Ra3DupOrderScope
+Int AIUpdateInterface::s_ra3DupAs = 0;	// (S-B3 B3-3) Ra3DupDetachScope
+
+/// (S-B3 B3-3) the original's 0x59 (the detach, 6F0050) as a type of ours: none of Generals' AICMD
+static const Int RA3_DUP_CMD89 = 0x10000 + 0x59;
+
+Bool AIUpdateInterface::ra3DupModuleOn( const char *modOld )
+{
+	const char *all = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MODULES_OLD");
+	if ( all != nullptr && all[0] == '1' )
+		return FALSE;
+	const char *one = modOld != nullptr ? ggcLogicEnv( modOld ) : nullptr;
+	return !( one != nullptr && one[0] == '1' );
+}
+
+Bool AIUpdateInterface::ra3DupForgetOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_FORGET_OLD");
+	return ra3DupOn() && !( v != nullptr && v[0] == '1' );
+}
+
+void AIUpdateInterface::ra3DupForgetB3()
+{
+	if ( ra3DupForgetOn() && RA3StateMachine::usedFor( getObject() ) )
+		ra3DupForget();
+}
+
+void AIUpdateInterface::ra3DupNote5()
+{
+	if ( !ra3DupOn() || !RA3StateMachine::usedFor( getObject() ) )
+		return;
+	ra3DupPassed( (Int)AICMD_IDLE, nullptr, INVALID_ID, FALSE );
+}
+
+/// (S-B3 B3-4; E11's review A; r20 A 20.1.4, E1: 755E20 (0x19, order38), 755F10 (0x39, order51) write -1 to 784 / 880 /
+/// 976 themselves, +88 or not) ours AICMD_EXIT / AICMD_EXIT_INSTANTLY
+static Bool ra3DupExitType( Int type )
+{
+	return type == (Int)AICMD_EXIT || type == (Int)AICMD_EXIT_INSTANTLY;
+}
+
+/// (S-B3 B3-3) GGC_RA3_DUPCMD_NOREMEMBER_OLD=1: only command 48 not remembered (S-B step 2)
+static Bool ra3DupNoRememberOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_NOREMEMBER_OLD");
+	return v != nullptr && v[0] == '1';
+}
+
+/// (S-B3 B3-4) GGC_RA3_DUPCMD_LASTSLOT_OLD=1: every command run writes the stored and last-command slots, as before
+static Bool ra3DupLastSlotOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_LASTSLOT_OLD");
+	return v != nullptr && v[0] == '1';
+}
 
 /// (S-B step 2) GGC_RA3_DUPCMD_NOPOINT_OLD=1: the remembered point compared for a command without a point too (as before
 /// 6EFC50's point rule, E2)
@@ -4343,6 +4396,15 @@ static Bool ra3DupNoPointOld()
 /// (AICMD_MOVE_AWAY_FROM_UNIT): the other nine wait for S-B3. GGC_RA3_DUPCMD_48_OLD=1: every type remembered (sb2c)
 static Bool ra3DupRemembers( Int type )
 {
+	// (S-B3 B3-3; r35 R35-01 (a), E1 + E2: the builders that clear +88) the exits: 4DDBD0 0x19 (order38, 38
+	// UnitAIExitGoalState) = ours AICMD_EXIT (the same number, the same state); the detach 71BB40 0x59: RA3_DUP_CMD89
+	// (RA3AttachUpdate::detach). STAND-IN (E11's review C): AICMD_EXIT_INSTANTLY (53) is not the original's 0x39 (57, order51
+	// UnitAIHordeExitGoalState, a horde's exit; our 53 is the original's 0x35, which has no order function of its own,
+	// a_cmdb_out.tsv): not remembered all the same, as every exit of the original clears +88 (0x19 / 0x39 / 0x46-0x50); 0x52
+	// (572D80, 6D97D0) and the evacuation's five (0x46-0x50, 82A3A0 / 82A440 / 82A570: the evacuate states' own calls) not
+	// matched to ours (our evacuation has its passengers exit by AICMD_EXIT: not remembered as well)
+	if ( !ra3DupNoRememberOld() && ( type == (Int)AICMD_EXIT || type == (Int)AICMD_EXIT_INSTANTLY || type == RA3_DUP_CMD89 ) )
+		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_48_OLD");
 	return (v != nullptr && v[0] == '1') || type != (Int)AICMD_MOVE_AWAY_FROM_UNIT;
 }
@@ -4364,7 +4426,7 @@ Bool AIUpdateInterface::ra3DupDrops( const AICommandParms *parms )
 		!RA3Orders::givingSlaveOrder())
 		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	const Int type = (Int)parms->m_cmd;
+	const Int type = s_ra3DupAs != 0 ? s_ra3DupAs : (Int)parms->m_cmd;	// (S-B3 B3-3: the detach as 0x59)
 	const Coord3D &p = parms->m_pos;
 	const Object *target = parms->m_obj;
 	// 6EFC50 (r29 C 29.4.2, E1): the same type (a2+0 == AI+1188); the same object (one given, its id AI+1208's)
@@ -4635,8 +4697,19 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	}
 	// (IDA round 13, 13.5) its current command (see ra3StoreCommand); one of its own drops a stored one (the ability it
 	// was for is called off: the original's abort, which does not give it back)
+	// (rules 4, S-B3 B3-4 = SM-04 W-3a step 3; r35 R35-01 (c), E1: cmdb35.c 525-539) only a command whose +88 byte is set
+	// writes 787500's two slots as it runs (the stored one AI+0x310 = -1, the last command AI+0x370 = this one): one not
+	// remembered (ra3DupRemembers: 48, the detach) leaves ours (m_ra3Current, m_ra3HasStored and the fields kept with them)
+	// as they were. The exits (ra3DupExitType; E11's review A) are not left alone: their run functions (755E20 / 755F10,
+	// r20 A 20.1.4, E1) write -1 to all three slots themselves: the stored one dropped as before, and no last command (after
+	// it, below). 48's run function 755CD0 (gs27.c 29444, E1) writes none of the three in its own body (its vt+0x3E0 callee
+	// not read); 0x59's 6F0050 not exported: r36 13. STAND-INs: 0x370's "10 copied as 9" not done; a module's order (ours:
+	// RA3Orders::givingModuleOrder) writes no slot (round 13 13.5), the original's through 787500 with b = 1 does (E11's
+	// review L). GGC_RA3_DUPCMD_LASTSLOT_OLD=1: as before
+	const Int ra3SlotType = s_ra3DupAs != 0 ? s_ra3DupAs : (Int)parms->m_cmd;
+	const Bool ra3SlotKept = ra3DupOn() && !ra3DupLastSlotOld() && !ra3DupRemembers( ra3SlotType ) && !ra3DupExitType( ra3SlotType );
 	if (ra3StoredCommandsOn() && RA3StateMachine::usedFor(getObject()) && !RA3Orders::givingModuleOrder() &&
-	    parms->m_cmd != AICMD_COMMANDBUTTON && parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
+	    parms->m_cmd != AICMD_COMMANDBUTTON && parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ && !ra3SlotKept)
 	{
 		m_ra3HasCurrent = parms->m_path == nullptr;	// (a path object is not kept: it may be gone by then)
 		if (m_ra3HasCurrent)
@@ -4645,6 +4718,9 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		m_ra3RestorePending = FALSE;
 		m_ra3KeptWhileIgnoring = FALSE;	// (the BUSY package, B3: it runs)
 		m_ra3KeptPower = nullptr;	// (S-A2, K)
+		// (S-B3 B3-4; E11's review A) an exit: no last command (its run function's 880 = -1)
+		if (ra3DupOn() && !ra3DupLastSlotOld() && ra3DupExitType( ra3SlotType ))
+			m_ra3HasCurrent = FALSE;
 	}
 	// (S3-3, IDA round 11 11.6) a command of the player's or a script's (not its own modules', not an ability's button) while
 	// an ability goes on: the original's main machine leaves state 96 and calls the ability off when it may be, without
@@ -5382,6 +5458,10 @@ void AIUpdateInterface::ra3OrderStance(Int stance)
 	m_ra3HasGuardPoint = FALSE;
 	if (getObject()->isEffectivelyDead())
 		return;
+	// (rules 4, S-B3 B3-1; r35 R35-02 (1), E1: 7640F0 -> 54B0A0 cmd 5, source 2) the stance's idle goes through 787500.
+	// STAND-IN: when ours sends it (idle, guard, a target of its own, a stance root) for the original's (the new stance 3
+	// with vt[131], AI+0x40 = 0 and !Owner_gate620; the state 0 / 16 / 93 / 94 / 95)
+	Ra3DupOrderScope ra3Entry( ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_STANCE_OLD" ) );
 	const StateID now = getCurrentStateID();
 	// OpenCNC (rules 4, F5 seam, 2026-11-07): an idle unit given the GUARD stance leaves its idle for 16 at once in the
 	// original (0's 7F23C0 asked every frame); ours sleeps in Generals' idle until its next look round: reset it too

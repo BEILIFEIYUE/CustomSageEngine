@@ -494,7 +494,11 @@ static void ra3Retaliate( Object *obj, Object *damager )
 	const CanAttackResult r = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, damager, CMD_FROM_PLAYER );
 	if ( r != ATTACKRESULT_POSSIBLE && r != ATTACKRESULT_POSSIBLE_AFTER_MOVING )
 		return;
-	AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
+	// (S-B3 B3-1) S-C4's retaliation through 787500 under S-B3's module switches: S-C4 went in first with its scope on,
+	// so GGC_RA3_DUPCMD_MODULES_OLD=1 leaves it on (every S-B3 switch 1 = HEAD); only the DEBUG GGC_RA3_DUPCMD_MOD_RETAL_OLD=1
+	// (the smoke's breakdown, not a switch of record) turns it off
+	AIUpdateInterface::Ra3DupOrderScope ra3DupScope( !( GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD") &&
+		GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD")[0] == '1' ) );
 	ai->aiAttackObject( damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
 }
 
@@ -902,7 +906,15 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 						// not come back (the original's Aggressive machine has no way back); on GUARD it comes back to its
 						// guard point (AIUpdateInterface::aiDoCommand)
 						if (ai->ra3StancesApply() && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
+						{
+							// (rules 4, S-B3 B3-1; r35 B correction 3, R35-26, E1: 7D2310 -> 572280 cmd 11, b = 1, source 0) the
+							// retaliation's attack goes through 787500. STAND-INs: who retaliates is Generals' (its friends, human
+							// players only) till S-C4 makes it the unit's own; the scope stays on that call; (E11's review I) its
+							// source: the original's 0 (the player's), ours Generals' CMD_FROM_AI (its last source: 20 or 5 for its
+							// next move's limit)
+							AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_RETAL_OLD" ) );
 							ai->aiAttackObject( damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+						}
 						else
 						ai->aiGuardRetaliate( damager, them->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 					}

@@ -388,10 +388,18 @@ void RA3SpecialAbilityUpdate::finish()
 	if (m_madeBusy)
 	{
 		m_madeBusy = FALSE;
+		// (rules 4, S-B3 B3-1; r35 R35-02 (4), E1: 773E10 -> cmd 45 / 5 / 0, 774000-7740A4) through 787500. STAND-IN: our
+		// finish taken as 773E10, its idle as its cmd 5 (its 45 and 0 not sent by ours)
+		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ABILITY_OLD" ) );
 		if (AIUpdateInterface *ai = getObject()->getAI())
 			if (ai->getAIStateType() == AI_BUSY && !getObject()->isEffectivelyDead())
 				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	}
+	// (rules 4, S-B3 B3-2; r35 R35-03 (2), E1: 773E10 calls 76D5D0 at 7740CF, after its commands: AI+0x4A4 = -1, the
+	// frame 0) the memory forgotten as the ability ends. STAND-IN: 76D5D0's 76D500 (the stored slot) is S-A's; our finish as
+	// 773E10. GGC_RA3_DUPCMD_FORGET_OLD=1: not
+	if (AIUpdateInterface *ai = getObject()->getAI())
+		ai->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
 	m_moving = FALSE;

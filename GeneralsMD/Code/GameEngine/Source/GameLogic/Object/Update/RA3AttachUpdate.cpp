@@ -306,6 +306,12 @@ void RA3AttachUpdate::detach( Object *parent )
 	}
 	if (d->m_detachFX)
 		FXList::doFXObj(d->m_detachFX, obj);
+	// (rules 4, S-B3 B3-1 / B3-3; r35 R35-05, E1: 7A9BE0 -> 71BB40 cmd 0x59, +88 = 0, source 2) through 787500 as the
+	// original's 0x59: never remembered, never dropped, its frame stamped. STAND-IN: the original sends it only with +78
+	// set and the template's 0x80000 (else the physics only); ours always idles
+	const Bool ra3Entry = AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" );
+	AIUpdateInterface::Ra3DupOrderScope ra3Scope( ra3Entry );
+	AIUpdateInterface::Ra3DupDetachScope ra3As( ra3Entry );
 	if (AIUpdateInterface *ai = obj->getAI())
 		if (!obj->isEffectivelyDead())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
@@ -511,6 +517,13 @@ UpdateSleepTime RA3AttachUpdate::scan()
 			else
 			{
 				// (after it as it moves)
+				// (rules 4, S-B3 B3-1; r35 R35-05 / drone35.c 147-160, E1: 73B7F0 -> 54B0A0 cmd 5, then 571D90 cmd 0, source 2)
+				// through 787500: its cmd 5 first (ra3DupNote5; E11's review B), so the move is never the same as the last one.
+				// STAND-INs: the idle itself not sent; when ours sends it (idle, every half second) for the original's (its
+				// landing point 20 or more away or the angle off by more than 1: DEFERRED, GGC_RA3_ATTACH_MOVEGATE_OLD not made)
+				AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+				if (ra3Entry.m_on && ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
+					ai->ra3DupNote5();
 				if (ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
 					RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, target->getPosition(), CMD_FROM_AI);
 				return UPDATE_SLEEP(STEP);
@@ -551,6 +564,10 @@ UpdateSleepTime RA3AttachUpdate::scan()
 		return UPDATE_SLEEP(m_nextScan - now);
 	m_goingTo = best->getID();
 	claim(best, TRUE);
+	// (rules 4, S-B3 B3-1; r35 R35-05, E1: 73B7F0 -> cmd 5, then cmd 0) through 787500, its cmd 5 first (STAND-INs as above)
+	AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+	if (ra3Entry.m_on && ai)
+		ai->ra3DupNote5();
 	if (ai)
 		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, best->getPosition(), CMD_FROM_AI);
 	return UPDATE_SLEEP(STEP);

@@ -5794,6 +5794,14 @@ public:
 		ContainModuleInterface *contain = goal ? goal->getContain() : nullptr;
 		if ( contain == nullptr )
 			return STATE_FAILURE;
+		// (rules 4, S-B3 B3-2 = SM-04 W-3a step 3; r35 R35-03 (1), E1: forget35.c 54-134, 802450 calls 6D94B0 at once with a
+		// goal and its contain) the repeated-command memory forgotten as the exit begins. STAND-INs: the boarding conditions'
+		// forgetting (7F24B0 / 7F24F0: PrepareForBoarding, 68) waits for a native 68; (E11's review D) our evacuation has each
+		// passenger exit through 38 (OpenContain::orderAllPassengersToExit -> aiExit), so each forgets here; the original's
+		// evacuation runs 0x46-0x50 (order63 / 64 / 66 / 67, 6F0290), not 38, and whether its passengers reach 802450 is not
+		// known (E0, r36 13 (b)). GGC_RA3_DUPCMD_FORGET_OLD=1: not
+		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+			ai->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 		contain->onObjectWantsToEnterOrExit( getMachineOwner(), WANTS_TO_EXIT );
 		m_entryToClear = goal->getID();
 		return STATE_CONTINUE;

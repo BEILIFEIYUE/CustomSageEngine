@@ -747,6 +747,30 @@ public:
 		~Ra3DupOrderScope() { if (m_on) --s_ra3DupOrders; }
 		Bool m_on;
 	};
+	/// (rules 4, S-B3 B3-1 = SM-04 W-3a step 3; r35 R35-02, E1 / E2) a module's call that goes through the original's order
+	/// functions (787500 -> 6EFC50: the stance's idle, the attach's scan and detach, the ability's end,
+	/// defect / capture, the retaliation's cmd 11 (r35 B correction 3)): its Ra3DupOrderScope is on unless
+	/// GGC_RA3_DUPCMD_MODULES_OLD=1 (none: as S-B step 2) or the module's own DEBUG switch <modOld> =1 (the smoke's
+	/// breakdown; not a switch of record)
+	static Bool ra3DupModuleOn( const char *modOld );
+	/// (S-B3 B3-2; r35 R35-03, E1) the memory forgotten where the original forgets it (802450, 773E10 -> 76D5D0): rules 4
+	/// (ra3DupOn), unless GGC_RA3_DUPCMD_FORGET_OLD=1
+	static Bool ra3DupForgetOn();
+	/// (S-B3 B3-2; E11's review F) ra3DupForget there: rules 4 and a Red Alert 3 unit only (as ra3DupNote85)
+	void ra3DupForgetB3();
+	/// (S-B3 B3-1; E11's review B; r35 R35-05 / drone35.c 147-160, E1: 73B7F0 sends 54B0A0 cmd 5, then 571D90 cmd 0, both
+	/// through 787500) the attach's cmd 5 before its move, remembered only: no point, no object, so never the same (6EFC50's
+	/// point rule), passed and remembered, the frame now. STAND-IN: the idle itself not sent (ours moves on at once)
+	void ra3DupNote5();
+	/// (S-B3 B3-3) while a Ra3DupDetachScope is open the command given is taken by ra3DupDrops as the original's 0x59 (7A9BE0,
+	/// 71BB40, +88 = 0: never remembered, so never dropped, its frame stamped); 0 none
+	static Int s_ra3DupAs;
+	struct Ra3DupDetachScope
+	{
+		explicit Ra3DupDetachScope( Bool on = TRUE ) : m_was( s_ra3DupAs ) { if (on) s_ra3DupAs = 0x10000 + 0x59; }
+		~Ra3DupDetachScope() { s_ra3DupAs = m_was; }
+		Int m_was;
+	};
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;
