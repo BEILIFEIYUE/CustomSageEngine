@@ -93,6 +93,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3Superweapons.h"
+#include "GameLogic/Module/RA3Construction.h"	// (S-A3c: RA3StructureUnpackUpdate::ra3NoteDisabled)
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -2342,8 +2343,12 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 			pauseAllSpecialPowers( TRUE );
 
 		const Bool wasUnderpowered = type == DISABLED_UNDERPOWERED && isDisabledByType( type );
+		const Bool wasType = isDisabledByType( type );	// (S-A3c)
 		m_disabledTillFrame[ type ] = frame;
 		m_disabledMask.set( type, frame > TheGameLogic->getFrame() );
+		// OpenCNC (rules 4, S-A3c; 741020 / 7410F0, E1) a building's unpack paused / resumed as the type comes on / goes off
+		if( wasType != isDisabledByType( type ) && TheGlobalData->m_ra3Only )
+			RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, isDisabledByType( type ) );
 		// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerOutage (drawn only: the lights off)
 		if( type == DISABLED_UNDERPOWERED && !wasUnderpowered && isDisabledByType( type ) && TheGlobalData->m_ra3Only )
 			RA3ObjectScripts::powerChanged( this, FALSE );
@@ -2544,6 +2549,9 @@ Bool Object::clearDisabled( DisabledType type )
 
 	m_disabledTillFrame[ type ] = NEVER;
 	m_disabledMask.set( type, 0 );
+	// OpenCNC (rules 4, S-A3c; 7410F0, E1) the type gone: a building's unpack resumed
+	if( TheGlobalData->m_ra3Only )
+		RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, FALSE );
 	// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
 	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only )
 		RA3ObjectScripts::powerChanged( this, TRUE );

@@ -3782,6 +3782,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				o->kill();
 				continue;
 			}
+			if (w[1] == "disable" && w.size() >= 4)
+			{
+				// (S-A3c) a test's cheat: <unit> disable <TYPE> <frames>: disabled by that type (the engine's names, as
+				// "expect <unit> disabled") for that many logic frames from now
+				Int type = DisabledMaskType::getSingleBitFromName(w[2].c_str());
+				if (type < 0)
+					type = DisabledMaskType::getSingleBitFromName(("DISABLED_" + w[2]).c_str());
+				if (type < 0)
+					scn("t=%u line %d: %s: no disabled type %s", t, c.line, w[0].c_str(), w[2].c_str());
+				else
+					o->setDisabledUntil((DisabledType)type, TheGameLogic->getFrame() + (UnsignedInt)atoi(w[3].c_str()));
+				continue;
+			}
 			if (w[1] == "charge" && w.size() >= 3)
 			{
 				// (R6.8) its power ready now (a superweapon's long charge skipped)

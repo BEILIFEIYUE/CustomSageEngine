@@ -280,14 +280,18 @@ public:
 	static void complete(Object *obj, Object *builder);
 
 	virtual UpdateSleepTime update() override;
-	/// (it goes on unpacking at low power, as a dozer goes on building)
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	/// (it goes on unpacking at low power, as a dozer goes on building; S-A3c: rules 4, the original's types only)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
+	/// (S-A3c; 741020 / 7410F0) a disable of that type has begun (on) / ended on obj (Object::setDisabledUntil, clearDisabled)
+	static void ra3NoteDisabled( Object *obj, DisabledType type, Bool on );
 
 private:
 	Bool m_active;
 	ObjectID m_builder;
 	UnsignedInt m_frames;	///< how long it unpacks this time (0: its UnpackTime)
 	UnsignedInt m_startFrame;	///< (S-A3b) the frame begin() ran (rules 4: finished at it + the time; ~0u: not known, a version 1 save)
+	Bool m_paused;	///< (S-A3c) paused by a disable (the original's +0x45)
+	UnsignedInt m_pauseFrame;	///< (S-A3c) the frame the pause began (+0x40; 0: none)
 };
 
 //-------------------------------------------------------------------------------------------------

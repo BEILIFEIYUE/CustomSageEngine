@@ -1,0 +1,69 @@
+# unpackpause (E10 11-20, S-A3c, the coordinator; r35 B R35-07: 705F00 / 741020 / 7410F0 / 6F70A0 / 6F7160, E1 + E2). Rules 4:
+# a building's unpack pauses while it is disabled by any type but UNDERPOWERED (TEMPORARILY_BUSY: no bit of ours) and,
+# resumed, finishes the frames it was paused later; its model conditions: STRUCTURE_UNPACKING only (not PARTIALLY_ /
+# ACTIVELY_BEING_CONSTRUCTED). GGC_RA3_UNPACK_PAUSE_OLD=1: as before (ifr4old lines). The disables come from the test
+# cheat "<unit> disable <TYPE> <frames>" (S-A3c, RA3Game.cpp). Logic frames (timebase 15). An Allied yard (timetrunc's
+# places) builds four power plants one after the other (UnpackTime 3 s: 45 frames; finished at P + 45 counting frames,
+# S-A3b), P the frame it is put down. The first run is the calibration of the new lines (a new scenario): the frames of
+# the put-downs and of the cheat's end are read from it.
+# A ap1: EMP 20 frames from P + 10: paused 20 frames, finished at P + 65 (the old way P + 45); its percentage frozen.
+# B ap2: UNDERPOWERED 20 frames from P + 10: not paused, finished at P + 45 both ways.
+# C ap3: HELD 20 frames from P + 10 (not a type it is updated under): paused as A, finished at P + 65.
+# D ap4: EMP 30 from P + 5, PARALYZED 10 from P + 15: as the original, the second start moves the pause's frame on, the
+#    first end (PARALYZED, P + 25) resumes it: 10 frames later, P + 55, though EMP lasts till P + 35 (EMP is a type it is
+#    updated under; calibration only).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: spawn ay me AlliedConstructionYard at 1521 2080 facing 90
+0: spawn pp1 me AlliedPowerPlant at 1215 1934 facing 90
+0: spawn pp2 me AlliedPowerPlant at 1215 2234 facing 90
+0: spawn pp3 me AlliedPowerPlant at 1065 1784 facing 90
+0: money 20000
+every 5: report ap1 ap2 ap3 ap4
+# A
+1: ay build AlliedPowerPlant
+200: ay place ap1 AlliedPowerPlant at 1665 1934 facing 0
+200: ay place ap1 AlliedPowerPlant at 1965 2084 facing 0
+201: expect ap1 status UNDER_CONSTRUCTION
+201: expect ap1 condition STRUCTURE_UNPACKING
+201: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 nocondition PARTIALLY_CONSTRUCTED
+201: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 nocondition ACTIVELY_BEING_CONSTRUCTED
+201: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap1 condition PARTIALLY_CONSTRUCTED
+210: ap1 disable EMP 20
+211: expect ap1 disabled EMP
+225: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 constructed < 25
+225: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap1 constructed > 30
+250: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 status UNDER_CONSTRUCTION
+250: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap1 nostatus UNDER_CONSTRUCTION
+262: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 status UNDER_CONSTRUCTION
+268: expect ap1 nostatus UNDER_CONSTRUCTION
+268: expect ap1 nocondition STRUCTURE_UNPACKING
+# B
+270: ay build AlliedPowerPlant
+470: ay place ap2 AlliedPowerPlant at 1515 2384 facing 0
+470: ay place ap2 AlliedPowerPlant at 1245 2534 facing 0
+471: expect ap2 status UNDER_CONSTRUCTION
+480: ap2 disable UNDERPOWERED 20
+481: expect ap2 disabled UNDERPOWERED
+512: expect ap2 status UNDER_CONSTRUCTION
+518: expect ap2 nostatus UNDER_CONSTRUCTION
+# C
+520: ay build AlliedPowerPlant
+720: ay place ap3 AlliedPowerPlant at 1965 2084 facing 0
+720: ay place ap3 AlliedPowerPlant at 1665 1934 facing 0
+720: ay place ap3 AlliedPowerPlant at 1815 2384 facing 0
+721: expect ap3 status UNDER_CONSTRUCTION
+730: ap3 disable HELD 20
+731: expect ap3 disabled HELD
+770: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap3 status UNDER_CONSTRUCTION
+770: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap3 nostatus UNDER_CONSTRUCTION
+788: expect ap3 nostatus UNDER_CONSTRUCTION
+# D (calibration: no expectation on its end yet)
+790: ay build AlliedPowerPlant
+990: ay place ap4 AlliedPowerPlant at 1815 1784 facing 0
+990: ay place ap4 AlliedPowerPlant at 1365 1634 facing 0
+990: ay place ap4 AlliedPowerPlant at 1765 1634 facing 0
+995: ap4 disable EMP 30
+1005: ap4 disable PARALYZED 10
+1060: expect ap4 nostatus UNDER_CONSTRUCTION
+1070: quit

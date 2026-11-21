@@ -129,6 +129,53 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-A3c：建筑展开照原版暂停 / 顺延，只认 PARALYZED / EMP / UNDERPOWERED，展开期间只有 STRUCTURE_UNPACKING（GGC_RA3_UNPACK_PAUSE_OLD），默认新
+- **范围**：协调方 11-20 的 S-A3c（E10 的 SA3c_design.md）。依据：IDA 第三十五轮结果 B R35-07（unpack35.c 4–85 / 133–201 / 342 / 433–515，E1；6F70A0 / 6F7160 / 4DABC0，E2）。
+- **原版**：
+  - 处理掩码 705F00 = {USER_PARALYZED, EMP, UNDERPOWERED, TEMPORARILY_BUSY}；
+  - 禁用开始 / 结束时，741020 / 7410F0 按类型回调。正在展开、类型不是 UNDERPOWERED / TEMPORARILY_BUSY 时，6F70A0 暂停（+0x45 = 1，+0x40 = 当前帧，永睡）；任何一种禁用结束时，6F7160 恢复，开始帧往后顺延暂停的帧数；
+  - 758F70 开始时只置 MC STRUCTURE_UNPACKING，775270 完成时只清它；
+  - 状态 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT 置位时不开始、不完成。
+- **我们原来**（S-A3b）：任何禁用下都照常展开；开始时置、完成时清 AWAITING / PARTIALLY / ACTIVELY_BEING / STRUCTURE_UNPACKING 四个 MC。
+- **改动**（规则 4；开关 =1 回到旧行为）：
+  - RA3Construction.h / RA3Construction.cpp：
+    - getDisabledTypesToProcess 改成只有 PARALYZED（原版的 USER_PARALYZED）、EMP、UNDERPOWERED（我们没有 TEMPORARILY_BUSY 这一位）；
+    - 新加 RA3StructureUnpackUpdate::ra3NoteDisabled（暂停 / 恢复，开始帧顺延）；
+    - 加 m_paused / m_pauseFrame，xfer 版本 2 → 3；
+    - begin / update 在暂停中、或 134 / 149 置位时什么都不做；
+    - 开始 / 完成只置 / 清 STRUCTURE_UNPACKING；
+    - S-A3b 那条"醒来那帧做完"的 STAND-IN 注释改成 E1 的依据（行为不变）。
+  - Object.cpp：setDisabledUntil（类型新置上时）和 clearDisabled 各加一处，调 ra3NoteDisabled。
+  - RA3Game.cpp：场景测试命令 `<unit> disable <TYPE> <frames>`，只给场景用。
+- **开关**：GGC_RA3_UNPACK_PAUSE_OLD=1 = HEAD（场景测试命令照样可用）。
+- **STAND-IN**：
+  - 741020 / 7410F0 里的"生产者例外"（717A60 的 vt+152 / vt+144）没查清，我们按"总是暂停"做；
+  - 6F6F20 没读；
+  - 只在类型新置上 / 清掉时回调（r36 第 12 条 (a)）。
+  - 血量规则不变：暂停中不推进，所以也不加血，完成时仍然正好满血（r36 10 (c)）。
+- **新场景** tools/ra3/scenarios/unpackpause.txt：
+  - A：EMP 打断，暂停 20 帧，完成帧顺延，百分比冻结（d 225 帧 22.2%，h 55.6%）；
+  - B：UNDERPOWERED 不暂停，照常完成；
+  - C：HELD（掩码外的类型）同样暂停；
+  - D：两种禁用叠加，照搬原版"任何一种结束就恢复"（第一次跑当标定）；
+  - 各段的 MC 用 condition / nocondition 检查。
+  - h（HEAD）里第 33 / 47 / 57 行（disabled EMP / UNDERPOWERED / HELD）也红，因为 HEAD 没有这个场景命令；这是设计如此，和 scramble_ability 的 o / h 失败行不同属于同一类。
+- **验证**：
+  - 冒烟 sa3c（轻量标准，HEAD 722a73759，43 分钟）：
+    - 编译 18 个文件，和 h 做差新警告 0；加载日志 0 新；
+    - 将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差，6v6m2 0 差，都 = h；m2n / m3n / m3b 0 差；m3f 组和 m4n = h；
+    - g3 d = h；g4 的 128 个 CRC 0 差；a / z / sg 的 d = h；
+    - 建造组（construction、power、modelstates、techbuildings、deploy、production、sellrepair、walls、effects、enginestatus、game_allies / japan / soviet）里，只有 unpackpause 的 CRC 变；电脑局的 CRC 没变；timetrunc h = d = o；
+    - o 在 a / z / g3 / 建造组 / sg 上 CRC 全 = h；unpackpause 在 d / o 都全过。
+    - t11 那一项作废：x1_common.sh 当时没 export B，t11 全部启动就崩，不计。
+  - 在 S-A5（f38eb0f87）之后重新暂存，跑短核 sa3cv（19 分钟）：
+    - 将军 5 局和 m2n / m3n / m3b 0 差，m3f 组 = h；
+    - t11 16 局在 h / d / o 里都正常跑完（exit 0；x1_common.sh 补了 export B 以后的第一次），o = h，d = h；
+    - g3 / sg 的 o = h、d = h；
+    - unpackpause d 全过；timetrunc 不变；新警告 0。
+  - 树放回 HEAD 并重建，场景已挪出。
+- **改动文件**：RA3Construction.h、RA3Construction.cpp、Object.cpp、RA3Game.cpp，新场景 unpackpause.txt。
+
 ### 规则 4 · 状态机 S-A5：被干扰（SCRAMBLED）或带 NO_SPECIAL_ABILITY 的单位不能用技能，带 CAN_NOT_BE_SCRAMBLED 的技能除外（GGC_RA3_SCRAMBLE_ABILITY_OLD），默认新
 - **范围**：协调方 11-20 的 SCRAMBLE_ABILITY（IDA 第三十五轮结果 B R35-08）。依据：E2 的 6FB480，读它的技能模块检查 7204C0 / 7D9910 / 7D9C50 / 7D9DB0 和 96 状态的 7EDA50；第二十二轮 B 22.4.1（E1）。
 - **原版**：6FB480（对象，技能）：

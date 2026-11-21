@@ -1275,6 +1275,24 @@ static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 	return (old != nullptr && old[0] == '1') ? before : r4;
 }
 
+/// (rules 4, S-A3c; r35 B R35-07, E1 + E2: 705F00, 741020 / 7410F0, 6F70A0 / 6F7160, 758F70 / 775270) the unpack's pause,
+/// its types and its model conditions as the original's, unless GGC_RA3_UNPACK_PAUSE_OLD=1 (as S-A3b left it: every
+/// disabled type processed, no pause, the four construction model conditions)
+static Bool ra3UnpackPauseOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_PAUSE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (S-A3c; 758F70 / 775270, E1: Object+0x90 bits 6 / 21) statuses 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT: the
+/// unpack neither begins nor finishes (nothing of ours sets either yet)
+static Bool ra3UnpackHeld(const Object *obj)
+{
+	return RA3WeaponStatuses::isOn(obj, "LOADED_FROM_MAP") || RA3WeaponStatuses::isOn(obj, "IS_MOVING_TO_RALLY_POINT");
+}
+
 void RA3StructureUnpackUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -1293,7 +1311,48 @@ RA3StructureUnpackUpdate::RA3StructureUnpackUpdate( Thing *thing, const ModuleDa
 	m_builder = INVALID_ID;
 	m_frames = 0;
 	m_startFrame = ~0u;	// (S-A3b)
+	m_paused = FALSE;	// (S-A3c)
+	m_pauseFrame = 0;
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+/// (rules 4, S-A3c; 705F00 -> 4DABC0(6, 8, 1, 2), E2) the types it is updated under: UNDERPOWERED, TEMPORARILY_BUSY (no
+/// bit of ours: a deadline on the AI), USER_PARALYZED (ours PARALYZED), EMP; GGC_RA3_UNPACK_PAUSE_OLD=1: all, as before
+DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
+{
+	if (!ra3UnpackPauseOn())
+		return DISABLEDMASK_ALL;
+	return MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED);
+}
+
+/// (rules 4, S-A3c; 741020 / 7410F0, E1; 6F70A0 / 6F7160, E2) a disable's start / end, by type: while it unpacks, any
+/// type but UNDERPOWERED (TEMPORARILY_BUSY: no bit of ours) pauses it (paused, the frame; asleep) or resumes it (not
+/// paused; if 0 < the pause's frame < now, the begin moves on by the frames between, the frame 0; woken: finished at the
+/// begin + the time). As the original: a second start moves the pause's frame on, any end resumes it. STAND-IN: the
+/// producer's exception (717A60, its vt+152 / vt+144: not known, r36 10 (c)) not mapped (always); 6F6F20 not read;
+/// told only as the type comes on / goes off (r36 12 (a))
+void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
+{
+	if (obj == nullptr || type == DISABLED_UNDERPOWERED || !ra3UnpackPauseOn())
+		return;
+	RA3StructureUnpackUpdate *u = of(obj);
+	if (u == nullptr || !u->m_active)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (on)
+	{
+		u->m_paused = TRUE;
+		u->m_pauseFrame = now;
+		return;
+	}
+	u->m_paused = FALSE;
+	if (u->m_pauseFrame > 0 && u->m_pauseFrame < now)
+	{
+		if (u->m_startFrame != ~0u)
+			u->m_startFrame += now - u->m_pauseFrame;
+		u->m_pauseFrame = 0;
+	}
+	u->setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
 RA3StructureUnpackUpdate::~RA3StructureUnpackUpdate()
@@ -1308,15 +1367,23 @@ RA3StructureUnpackUpdate *RA3StructureUnpackUpdate::of(const Object *obj)
 
 void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames)
 {
+	// (S-A3c; 758F70, E1) not with 134 / 149 on, not while paused
+	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(getObject())))
+		return;
 	m_frames = frames;
 	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->internalChangeHealth(-body->getHealth() + 1.0f);
-	obj->clearAndSetModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_AWAITING_CONSTRUCTION),
-	                                    MAKE_MODELCONDITION_MASK3(MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED,
-	                                                              MODELCONDITION_STRUCTURE_UNPACKING));
+	// (S-A3c; 758F70, E1) STRUCTURE_UNPACKING only (OVER_WATER: RA3Buildability::settleOnWater); the old way the four
+	if (ra3UnpackPauseOn())
+		obj->setModelConditionState(MODELCONDITION_STRUCTURE_UNPACKING);
+	else
+		obj->clearAndSetModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_AWAITING_CONSTRUCTION),
+		                                    MAKE_MODELCONDITION_MASK3(MODELCONDITION_PARTIALLY_CONSTRUCTED,
+		                                                              MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED,
+		                                                              MODELCONDITION_STRUCTURE_UNPACKING));
 	m_active = TRUE;
 	m_builder = builder ? builder->getID() : INVALID_ID;
 	// (Red Alert 3's UNPACKING status: destroyed meanwhile, no one comes out)
@@ -1337,11 +1404,14 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 		m_active = FALSE;
 		return UPDATE_SLEEP_FOREVER;
 	}
+	// (S-A3c; 775270, E1) paused (ra3NoteDisabled) or 134 / 149 on: nothing, asleep (a disable's end wakes it)
+	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(obj)))
+		return UPDATE_SLEEP_FOREVER;
 	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
 	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);	// (S-A3)
 	const Int frames = time > 0 ? (Int)time : 1;
 	// (S-A3b; 758F70, E2) rules 4: the frames since begin() against the time, the percentage from them; finished in
-	// the update at the begin + the time (STAND-IN: that the original finishes in the frame it wakes, r35 candidate 24)
+	// the update at the begin + the time (E1, r35 B R35-07: 775270 finishes in the one call it is woken for; S-A3c)
 	const Bool byFrames = m_startFrame != ~0u && ra3UnpackFramesOn();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt elapsed = now > m_startFrame ? now - m_startFrame : 0;
@@ -1362,8 +1432,12 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 {
 	RA3WeaponStatuses::set(obj, "UNPACKING", FALSE);
 	obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
-	obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK4(MODELCONDITION_AWAITING_CONSTRUCTION, MODELCONDITION_PARTIALLY_CONSTRUCTED,
-	                                                        MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED, MODELCONDITION_STRUCTURE_UNPACKING));
+	// (S-A3c; 775270, E1) STRUCTURE_UNPACKING only; the old way the four
+	if (ra3UnpackPauseOn())
+		obj->clearModelConditionState(MODELCONDITION_STRUCTURE_UNPACKING);
+	else
+		obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK4(MODELCONDITION_AWAITING_CONSTRUCTION, MODELCONDITION_PARTIALLY_CONSTRUCTED,
+		                                                        MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED, MODELCONDITION_STRUCTURE_UNPACKING));
 	obj->setConstructionPercent(CONSTRUCTION_COMPLETE);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->evaluateVisualCondition();
@@ -1386,10 +1460,11 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: unpacking, who put it down, how long this time
-	* 2: (S-A3b) the frame it began */
+	* 2: (S-A3b) the frame it began
+	* 3: (S-A3c) paused, the pause's frame */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1400,6 +1475,16 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_startFrame );	// (S-A3b)
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_startFrame = ~0u;	// (S-A3b) not known: this unpack the old way
+	if (version >= 3)
+	{
+		xfer->xferBool( &m_paused );	// (S-A3c)
+		xfer->xferUnsignedInt( &m_pauseFrame );
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_paused = FALSE;
+		m_pauseFrame = 0;
+	}
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()
