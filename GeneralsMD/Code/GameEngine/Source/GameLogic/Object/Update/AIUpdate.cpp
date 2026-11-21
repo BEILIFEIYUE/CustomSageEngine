@@ -3093,6 +3093,18 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 /**
  * Invoke the pathfinder to compute a path to attack the current victim.
  */
+Bool AIUpdateInterface::ra3CirclePathOn( const Object *obj )
+{
+	if (GGC_LOGIC_ENV("GGC_RA3_W_ATTACKPATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_ATTACKPATH_OLD")[0] == '1')
+		return FALSE;
+	if (obj == nullptr || !RA3Mover::wingsOn(obj))
+		return FALSE;
+	const AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	const JetAIUpdate *jet = ai != nullptr ? ai->getJetAIUpdate() : nullptr;
+	return jet != nullptr && jet->friend_ra3CirclesForAttack();
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServices, const Object *victim, const Coord3D* victimPos )
 {
 	//CRCDEBUG_LOG(("AIUpdateInterface::computeAttackPath() for object %d", getObject()->getID()));
@@ -3239,6 +3251,86 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 	{
 		// for now, airborne objects don't pathfind
 		// build a trivial one-node path containing destination
+
+		// OpenCNC (rules 4, S-E3 = SM-13 W-7; r27 C section 8, E1: 786C80 12464-12476 / 12494-12516 / 12568-12684 /
+		// 12698-12722; r34 B R34-18, E1 + E2: 7870FB-787186, 600B10) a circling jet on the winged mover (ra3CirclePathOn):
+		// 1. its path not done yet (the mover's cursor short of the last segment): kept;
+		// 2. no "in range: no move" (vt+592 skips it), no approach point;
+		// 3. T = the target's place (localVictimPos: a bridge's attack point, z the layer's height there), S = its XY at T.z;
+		// 4. trail = max(1, AttackPathTrailDistance); XY |T - S| <= 50: E = T + (cos, sin of its heading) x trail (off the
+		//    map: T minus that), the path [S, E]; else E = T + unit(T - S) x k x trail, k = a logic random value in
+		//    MinScale .. MaxScale (none drawn when MaxScale - MinScale <= 0: MaxScale, 600B10), the path [S, T, E] (E off the
+		//    map: [S, T]). STAND-IN: the spread (object +144 bit 8, the members at AI+1300) not done;
+		// 5. the curve the locomotor's (ra3NewPath, 6AD3A0 for WINGS), as every path here;
+		// 6. done, 811FC0's 1 -> 1 asks again (the next run). The firing is the weapon set's (F3 stand-in 3).
+		// GGC_RA3_W_ATTACKPATH_OLD=1: as below ([itself, target])
+		if (ra3CirclePathOn(source))
+		{
+			if (m_path != nullptr && m_ra3Mover != nullptr && m_ra3Mover->madeFrom(m_path))
+			{
+				const RA3MoverPath &mp = m_ra3Mover->getPath();
+				const Int at = mp.cursor() >= 0 ? mp.cursor() : mp.head();
+				if (at >= 0 && mp.node(at).next >= 0 && mp.node(at).next != mp.tail())
+					return TRUE;
+			}
+			const Coord3D T = localVictimPos;
+			Coord3D S = *source->getPosition();
+			S.z = T.z;
+			Real trail = m_curLocomotor != nullptr ? m_curLocomotor->getRA3AttackPathTrailDistance() : 0.0f;
+			if (trail < 1.0f)
+				trail = 1.0f;
+			Region3D extent;
+			TheTerrainLogic->getExtent(&extent);
+			auto onMap = [&extent](const Coord3D &c) { return c.x >= extent.lo.x && c.x <= extent.hi.x && c.y >= extent.lo.y && c.y <= extent.hi.y; };
+			const Real tx = T.x - S.x, ty = T.y - S.y;
+			const Real d2 = tx * tx + ty * ty;
+			Coord3D E = T;
+			Bool viaT = TRUE;
+			if (d2 <= 50.0f * 50.0f)
+			{
+				const Real h = source->getOrientation();
+				E.x = T.x + Cos(h) * trail;
+				E.y = T.y + Sin(h) * trail;
+				if (!onMap(E))
+				{
+					E.x = T.x - Cos(h) * trail;
+					E.y = T.y - Sin(h) * trail;
+				}
+				viaT = FALSE;
+			}
+			else
+			{
+				const Real lo = m_curLocomotor != nullptr ? m_curLocomotor->getRA3AttackPathTrailMinScale() : 1.0f;
+				const Real hi = m_curLocomotor != nullptr ? m_curLocomotor->getRA3AttackPathTrailMaxScale() : 1.0f;
+				const Real k = hi - lo > 0.0f ? GameLogicRandomValueReal(lo, hi) : hi;
+				const Real d = sqrtf(d2);
+				E.x = T.x + tx / d * k * trail;
+				E.y = T.y + ty / d * k * trail;
+				if (!onMap(E))
+					E = T;
+			}
+			destroyPath();
+			m_path = newInstance(Path);
+			if (!viaT || E.x != T.x || E.y != T.y)
+				m_path->prependNode( &E, LAYER_GROUND );
+			if (viaT)
+				m_path->prependNode( &T, LAYER_GROUND );
+			m_path->prependNode( &S, LAYER_GROUND );
+			for (PathNode *node = m_path->getFirstNode(); node != nullptr && node->getNext() != nullptr; node = node->getNext())
+				node->setNextOptimized(node->getNext());
+			if (TheGlobalData->m_debugAI==AI_DEBUG_PATHS)
+				TheAI->pathfinder()->setDebugPath(m_path);
+			static const Bool w7Log = getenv("GGC_RA3_W_ATTACKPATH_LOG") && getenv("GGC_RA3_W_ATTACKPATH_LOG")[0] == '1';
+			if (w7Log)
+				fprintf(stderr, "[w7] f%u %u %s: from %.1f %.1f via %s %.1f %.1f to %.1f %.1f (trail %.1f)\n", TheGameLogic->getFrame(),
+					(unsigned)source->getID(), source->getTemplate()->getName().str(), S.x, S.y, viaT ? "T" : "-", T.x, T.y, E.x, E.y, trail);
+			m_pathTimestamp = TheGameLogic->getFrame();
+			m_blockedFrames = 0;
+			m_isBlockedAndStuck = FALSE;
+			if (getCurLocomotor())
+				getCurLocomotor()->ra3NewPath(getObject(), m_path);
+			return TRUE;
+		}
 
 		// OpenCNC (Red Alert 3, test10 D2; IDA round 16, 16.2.2: 82B930): an aircraft that circles for its attack (JetAIUpdate
 		// CirclesForAttack: the Hammer tank's leeched drone) flies at its target itself, not at a point its weapon's range
@@ -3735,7 +3827,13 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 					{
 						// OpenCNC (rules 4, M2): Red Alert 3's mover (physics' mover part on, a first-batch locomotor:
 						// RA3Mover::handles) moves it on its path: 7DCFD0's path case, then 7D7BA0 (doRA3MoverStep)
-						if (getPath() && isDoingGroundMovement() && RA3Mover::handles(getObject(), m_curLocomotor))
+						// (S-E3 = r26 D W-2 / W-3, E1: 7DCFD0's path case -> 7D7BA0 -> 7C1C30 for Appearance WINGS too) a winged one on
+						// the mover (RA3Mover::wingsOn) follows its path by the mover as well (ours counts no aircraft as "ground
+						// movement", 6EFC10's question for other parts); GGC_RA3_W_PATH_OLD=1: its path by Zero Hour's flight, as
+						// 11-10's W (only the hold on the mover)
+						const Bool ra3WingsPath = !isDoingGroundMovement() && RA3Mover::wingsOn(getObject()) &&
+							!(GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1');
+						if (getPath() && (isDoingGroundMovement() || ra3WingsPath) && RA3Mover::handles(getObject(), m_curLocomotor))
 						{
 							doRA3MoverStep(blocked);
 							m_doFinalPosition = FALSE;
@@ -3893,8 +3991,18 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (rules 4, S-E2b W-3d) a jet's hover after its take-off ends as its locomotor gets another goal (the original's AI+548
+/// overwritten by vt+604 / +608 / +616); "none" (vt+624) does not end it (the take-off's own move ends that way)
+static void ra3HoverEnds( AIUpdateInterface *ai )
+{
+	if ( JetAIUpdate *jet = ai->getJetAIUpdate() )
+		jet->ra3SetHover( FALSE, nullptr );
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::setLocomotorGoalPositionOnPath()
 {
+	ra3HoverEnds( this );	// (S-E2b W-3d)
 	m_locomotorGoalType = POSITION_ON_PATH;
 	m_locomotorGoalData.zero();
 }
@@ -3902,6 +4010,7 @@ void AIUpdateInterface::setLocomotorGoalPositionOnPath()
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::setLocomotorGoalPositionExplicit(const Coord3D& newPos)
 {
+	ra3HoverEnds( this );	// (S-E2b W-3d)
 	m_locomotorGoalType = POSITION_EXPLICIT;
 	m_locomotorGoalData = newPos;
 #ifdef RTS_DEBUG
@@ -3915,6 +4024,7 @@ if (_isnan(m_locomotorGoalData.x) || _isnan(m_locomotorGoalData.y) || _isnan(m_l
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::setLocomotorGoalOrientation(Real angle)
 {
+	ra3HoverEnds( this );	// (S-E2b W-3d)
 	m_locomotorGoalType = ANGLE;
 	m_locomotorGoalData.x = angle;
 #ifdef RTS_DEBUG

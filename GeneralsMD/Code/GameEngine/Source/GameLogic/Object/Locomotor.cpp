@@ -41,6 +41,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
+#include "GameLogic/Module/JetAIUpdate.h"	// (S-E2b W-3d: the hover)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "Common/ThingTemplate.h"	// (OpenCNC, round 17: the WINGS log's names)
@@ -577,6 +578,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "CirclingRadius", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_circlingRadius) },
 		{ "RA3CirclingSpeed", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3CirclingSpeed) },	// OpenCNC (Red Alert 3, test10)
 		{ "RA3AttackPathTrailDistance", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathTrailDistance) },	// OpenCNC (rules 4, F10 S5)
+		{ "RA3AttackPathTrailDistanceMinScale", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathTrailMinScale) },	// OpenCNC (S-E3 W-7)
+		{ "RA3AttackPathTrailDistanceMaxScale", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathTrailMaxScale) },	// OpenCNC (S-E3 W-7)
 		{ "RA3TakeOffAndLandingSpeed", INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSpeed) },	// OpenCNC (rules 4, F10, test16)
 		{ "RA3TakeOffAndLandingSlowDownDelta", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSlowDownDelta) },	// OpenCNC (rules 4, F10, test16)
 		{ "Extra2DFriction", parseFrictionPerSec, nullptr, offsetof(LocomotorTemplate, m_extra2DFriction) },
@@ -3411,6 +3414,14 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 				up = RA3MoverStep::accelPerStep(sp);
 				down = RA3MoverStep::brakePerStep(sp);
 			}
+			// (S-E2b = SM-13 W-3d; r28 C, E1 + E3: 7DCFD0 case 2 toward the explicit point, never the hold circle; test18-1
+			// f7172-f9301: over its master, still) after its take-off it hovers: the step goes to the take-off's top
+			// (JetAIUpdate::ra3Hover) and stops there (holdStep holds the step to the distance left). STAND-IN: 7DCFD0 case 2's
+			// own step for WINGS on its point (r28 C 8-6) as holdStep's
+			Coord3D hoverAt;
+			const JetAIUpdate *wjet = wai->getJetAIUpdate();
+			if (wjet != nullptr && wjet->ra3Hover(&hoverAt))
+				spot = hoverAt;
 			mover->holdStep(obj, spot, want, up, down);
 			physics->ra3WakeForMoverPose();
 			return;

@@ -32,6 +32,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"	// (S-E2c: PhysicsBehavior::getForwardSpeed2D)
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/SageFsm.h"	// (S-E1: the native aircraft's machine)
 
@@ -196,6 +197,13 @@ Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 	// its turning radius scale), entered RA3Push's path, and took this mover's side of the cursor's 600 rule (none then: the
 	// move step never ran), of the arrival (ARRIVE18), the final facing, the old mover's start turn and brakes, and of 37's
 	// turn stop (stopForTurn). The test is isDoingGroundMovement's: the locomotor's legal surfaces with AIR
+	// OpenCNC (rules 4, S-E3 = SM-13 W path part, r26 D W-1; E1: 7D7BA0 -> 7D02A0 -> 7C1C30 for Appearance WINGS) the native winged aircraft
+	// on this mover (only in a rules-4 game, Pathfinder::ra3Rules4Game, as wingsOn also asks; the native aircraft path, in
+	// the air), before M-26's "not a flier" test below (it
+	// keeps the HOVER fliers out): their path steps, arrival and curve are this mover's. GGC_RA3_W_PATH_OLD=1: not (their
+	// paths by Zero Hour's flight, only the hold on the mover: Locomotor::maintainCurrentPositionWings), as 11-10's W
+	if (Pathfinder::ra3Rules4Game() && loco->getLocomotorTemplate()->getRA3Appearance() == RA3_APP_WINGS && wingsOn( obj ))
+		return !( GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1' );
 	if ((loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 && !ra3HoverAirOld())
 		return FALSE;
 	switch (loco->getLocomotorTemplate()->getRA3Appearance())
@@ -230,6 +238,27 @@ Bool RA3Mover::wingsOn( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, S-E2c; se2s_summary 11-21 add 6, r36 15): a winged one in the air keeps its speed where it goes from
+	Zero Hour's physics to this mover or back: the hold's first step (holdStep), a new move's first step (step), the frame
+	after this mover's last step (PF-05 in PhysicsBehavior::update / ra3MoverPose leaves its velocity). The original has
+	one speed (Locomotor+56) for 7C1C30's path step and 777DC0's hold; its drone never slows at its shots or turns (test10,
+	test11b: straight 148, its attack turns 139-182), ours fell from 150 to 0 at each hand-over (spdx / spdxd 11-21). Only
+	wingsOn's (a rules-4 game, the native aircraft path, in the air) with a WINGS locomotor: PF-05 of every other unit
+	as before. GGC_RA3_WING_SPEEDCARRY_OLD=1: never */
+Bool RA3Mover::wingSpeedCarry( const Object *obj )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WING_SPEEDCARRY_OLD") && GGC_LOGIC_ENV("GGC_RA3_WING_SPEEDCARRY_OLD")[0] == '1';
+	if (old || obj == nullptr || !wingsOn( obj ))
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	const Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+	if (loco == nullptr)
+		return FALSE;
+	const LocomotorTemplate *t = loco->getLocomotorTemplate();
+	return t->getRA3Appearance() >= 0 ? t->getRA3Appearance() == RA3_APP_WINGS : loco->getAppearance() == LOCO_WINGS;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (S-E1) the hold circle's step (7D02D0's point, 777DC0 without a path); the speed: see RA3Mover.h */
 void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up, Real down )
 {
@@ -238,6 +267,13 @@ void RA3Mover::holdStep( Object *obj, const Coord3D &target, Real want, Real up,
 	m_loco.pos.y = pos->y;
 	m_loco.pos.z = pos->z;
 	Real speed = m_loco.speed;
+	// OpenCNC (rules 4, S-E2c) not on this mover the frame before (Zero Hour's physics moved it): the hold goes on from
+	// the speed it has (the original's one Locomotor+56), not from the speed this mover kept from its last hold
+	if (!steppedBefore( TheGameLogic->getFrame() ) && wingSpeedCarry( obj ) && obj->getPhysics() != nullptr)
+	{
+		const Real now = obj->getPhysics()->getForwardSpeed2D();
+		speed = now > 0.0f ? now : 0.0f;
+	}
 	if (up <= 0.0f && down <= 0.0f)
 		speed = want;
 	else if (speed < want)
@@ -508,6 +544,10 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	{
 		m_loco.speed = 0.0f;
 		m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+		// OpenCNC (rules 4, S-E2c) a winged one in the air comes from Zero Hour's physics at the speed it has (the
+		// original's one Locomotor+56): that speed, not standing
+		if (wingSpeedCarry( obj ) && obj->getPhysics() != nullptr && obj->getPhysics()->getForwardSpeed2D() > 0.0f)
+			m_loco.speed = obj->getPhysics()->getForwardSpeed2D();
 		m_loco.hasCandidate = false;
 	}
 	RA3MoverGameEnv env;

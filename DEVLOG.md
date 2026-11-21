@@ -129,6 +129,46 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-E2b + S-E3 + S-E2c 飞机 W 包第 2b / 3 步和交接带速度（SM-13）：起飞后悬停和无人机出生上升、有翼单位的路径和盘旋攻击路线走运动学移动器、空中有翼单位交接时带上速度（GGC_RA3_W_HOVER_OLD / W_RISE_ACQUIRE_OFF / W_PATH_OLD / W_ATTACKPATH_OLD / WING_SPEEDCARRY_OLD），默认新
+- **范围**：飞机 W 包剩下的三块，一起提交（单独开哪一块都会有红，见下）。S-E2b 和 S-E2c 是 E10 写的，S-E3 是 E9 写的。
+- **S-E2b（W-3d，第 28 轮 C、第 34 轮 E R34-46 (6)，E1；test18-1，E2）**：
+  - 有翼单位在移动器上起飞到顶以后悬停在起飞点上方（原版 AI+548 = 2），直到下一条路径、显式点或角度；
+  - 主人造出来的无人机从出生点竖直上升：test18-1 是 19 帧从 210 升到 290，每帧升剩余高度的 EasingPercentage，不超过 TakeOffAndLandingSpeed；升到顶以后是 FLYING、悬停。新场景 slaves_hover。
+  - STAND-IN（r36 第 11 条）：上升途中能不能接令 / 索敌，原版怎么做不知道。默认是来了命令或目标就结束上升；GGC_RA3_W_RISE_ACQUIRE_OFF=1 是另一种读法（等到顶）。
+- **S-E3（W 路线部分 + W-7，第 26 轮 D、第 27 轮 C 第 8 节、第 34 轮 B R34-18，E1）**：
+  - RA3Mover::handles 接管原生有翼单位（Appearance WINGS，wingsOn）的路径移动：doLocomotor 的路径步，RA3MoverPath 的 7C1C30 一步；
+  - W-7：盘旋攻击的喷气机走攻击路线（786C80）：不在最后一段就保留路线；没有攻击点，"在射程内就不动"；路线是 [S, T, T + 单位向量 × k × trail]，离得近时是 [S, T + 朝向 × trail]；trail 的随机比例按 600B10 抽；状态 115 对它们从不置（820980）；
+  - 导入 AttackPathTrailDistanceMinScale / MaxScale（默认 1.0，两者相等时不抽）。
+- **S-E2c（交接带速度；se2s_summary 追加 6 补 / 补 2，r36 第 15 条）**：
+  - 诊断（spdx / spdxd）找到了 slaves 87 / air_divebomb 25 红的原因：空中的有翼单位在物理移动器和 RA3Mover 之间切换时，速度没有带过去。每次开火、每次过顶后都从约 150 一帧掉到 0–15，然后每帧加 10。断在三处：
+    - (a) holdStep 用的是移动器自己存的旧速度；
+    - (b) step 在前一帧没走过移动器时把速度清成 0；
+    - (c) PF-05 的停止漂移，在移动器最后一步之后那一帧清掉 XY 速度。
+  - 原版的路径一步（7C1C30 / 777DC0）和保持一步（777DC0 不带路径）共用一个 Locomotor+56；test10 / test11b 里无人机的速度从来不断（直飞中位 148，攻击转弯 139–182）。
+  - 改动：只对 wingsOn（规则 4、原生飞机路径、在空中）并且移动方式是 WINGS 的单位，三处都带上当前速度。PF-05 对其他单位一点不动。
+- **改动文件**：
+  - JetAIUpdate.h / .cpp、AIUpdate.h / .cpp、Locomotor.h / .cpp、RA3FsmTable.cpp、SageObjectImport.cpp、RA3MoverPath.h、RA3Mover.h / .cpp、PhysicsUpdate.cpp；
+  - 新场景 tools/ra3/scenarios/slaves_hover.txt。
+  - 没有新的内存池类。删掉的行只有 S-E3 登记过的那一行。
+- **开关**：W_HOVER_OLD、W_PATH_OLD、W_ATTACKPATH_OLD、WING_SPEEDCARRY_OLD 四个全设 1 = HEAD。W_RISE_ACQUIRE_OFF 是 r36 的另一种读法。
+  - 这一包只有全开和全关是干净的：在 se2cb 的变体里，单关 W_PATH_OLD 时 slaves 53–55、air_divebomb 25 红；单关 W_ATTACKPATH_OLD 时 slaves 87 / 96、air_divebomb 28 / 29 红；单关 WING_SPEEDCARRY_OLD 就回到 se2b3 的 d（slaves 87、air_divebomb 25 红）。
+- **经过**：
+  - se2b3 冒烟（S-E2b + S-E3，722a73759）里 slaves 87、air_divebomb 25 新红，用户 11-21 定"先不提交"；
+  - 选项 3 的逐圈对照 + spdx / spdxd 诊断钉住了上面三处；
+  - 加上 S-E2c 以后，se2cb 全绿。
+- **还剩的两处差异**（和原版 test10 / test11b 逐圈对照，se2s_summary 追加 7）：
+  - 过顶前 1 秒机头误差 57–61°。原版 test11b E1 是 1–40°，多数 ≤ 11°。我们的圈小（离目标最远 151–163），过顶前 1 秒还在转弯里。
+  - 飞回主人时的到达刹车：路径终点前每帧一步刹车，从 150 降到 19，在终点以 19 再走 7 帧才转成绕圈。原版 test10 是从主人头上飞过、直接进 75 左右的绕圈。这一条对应 DEFERRED 里 F10 的"有翼移动到不了站"（86 / 7F6940）。
+  - 其余相符：过顶速度 150–151（原版 148）；攻击转弯 R 75，146–148 时 110–116°/s，顺时针；过顶离目标 2–7（原版 3–11）；绕出去离目标 151–163（test10 100–160）；两发间隔 9.0 s（test10 7.5–13.5 s）。
+- **验证**：冒烟 se2cb（轻量标准，HEAD 96f1fe3c1，46 分钟）：
+  - 编译 196 个文件，新警告 0；加载日志 0 新；
+  - 将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差，6v6m2 0 差，都 = h；m2n / m3n / m3b 0 差；m3f 组 = h；m4n 只记录；
+  - o（四个开关全设 1）在 a / t11 / z / g3 / 飞机组 / sg 上 CRC 和失败行全 = h；
+  - d：g3 / t11 / z / sg = h；a 有 3 个 CRC 变；g4 有 10 个 CRC 变、新红 0 条；转绿的有 carrier 24 和 slaves_hover 28 / 30 / 31 / 32；
+  - slaves 87 / 96、air_divebomb 25 / 28 / 29 在 d 里全过；
+  - 诊断 vdl（d 带日志）= d，交接时的掉速全没了；vhs（h + STOP_DRIFT_OLD=1）掉速还在，说明光开那个开关不够；
+  - 树放回 HEAD、touch、重建，场景已挪出。
+
 ### 规则 4 · 状态机 S-A3c：建筑展开照原版暂停 / 顺延，只认 PARALYZED / EMP / UNDERPOWERED，展开期间只有 STRUCTURE_UNPACKING（GGC_RA3_UNPACK_PAUSE_OLD），默认新
 - **范围**：协调方 11-20 的 S-A3c（E10 的 SA3c_design.md）。依据：IDA 第三十五轮结果 B R35-07（unpack35.c 4–85 / 133–201 / 342 / 433–515，E1；6F70A0 / 6F7160 / 4DABC0，E2）。
 - **原版**：

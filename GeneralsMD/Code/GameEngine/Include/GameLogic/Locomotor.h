@@ -275,6 +275,8 @@ private:
 	Bool											m_ra3ClampToPathTangent;	///< OpenCNC (Red Alert 3's ClampOrientationToPathTangent): then at 15 degrees already, at least 1 a Red Alert 3 frame
 	Bool											m_ra3ReorientAtStart;		///< OpenCNC (S3-3, Red Alert 3's ReorientIfTurnTooSharp with SlowTurnRadius 0, not flying): a move first turns on the spot to its path (Locomotor::ra3StartTurn)
 	Real											m_ra3AttackPathTrailDistance = 0;	///< OpenCNC (F10 S5): Red Alert 3's AttackPathTrailDistance (Locomotor::getRA3AttackPathTrailDistance)
+	Real											m_ra3AttackPathTrailMinScale = 1;	///< OpenCNC (S-E3 W-7): Red Alert 3's AttackPathTrailDistanceMinScale (1.0: XSD's default)
+	Real											m_ra3AttackPathTrailMaxScale = 1;	///< OpenCNC (S-E3 W-7): Red Alert 3's AttackPathTrailDistanceMaxScale (1.0: XSD's default)
 	Real											m_ra3TakeOffAndLandingSpeed = 0;	///< OpenCNC (F10, test16): Red Alert 3's TakeOffAndLandingSpeed, a frame's (Locomotor::getRA3TakeOffAndLandingSpeed; 0: not given)
 	Real											m_ra3TakeOffAndLandingSlowDownDelta = 0;	///< OpenCNC (F10, test16): Red Alert 3's TakeOffAndLandingSlowDownDelta
 	Real											m_ra3CirclingSpeed = 0;	///< OpenCNC (Red Alert 3's CirclingSpeed, test10): the speed it circles at with nothing to do (maintainCurrentPositionWings), a part of its top speed (the leeched drone's 50%: 75 of 150, below its least speed); 0: its least speed, as Zero Hour's
@@ -375,10 +377,15 @@ public:
 	/// OpenCNC (rules 4, F10 S5; IDA round 23 B 23.4.5.2): Red Alert 3's AttackPathTrailDistance (the locomotor
 	/// template's +324): 80DD30's "too close to strafe" (0.75 of it)
 	Real getRA3AttackPathTrailDistance() const { return m_template->m_ra3AttackPathTrailDistance; }
+	/// OpenCNC (rules 4, S-E3 W-7; r34 B R34-18, E1 + E2: template +0x148 / +0x14C, 600B10's range) AttackPathTrailDistance's
+	/// random scale, MinScale .. MaxScale (both 1.0 when not given)
+	Real getRA3AttackPathTrailMinScale() const { return m_template->m_ra3AttackPathTrailMinScale; }
+	Real getRA3AttackPathTrailMaxScale() const { return m_template->m_ra3AttackPathTrailMaxScale; }
 	/// OpenCNC (rules 4, F10; the original's test16-5,6): Red Alert 3's TakeOffAndLandingSpeed (a logic frame's) and
 	/// TakeOffAndLandingSlowDownDelta: its aircraft go straight up and down at that speed, slower near the end
 	Real getRA3TakeOffAndLandingSpeed() const { return m_template->m_ra3TakeOffAndLandingSpeed; }
 	Real getRA3TakeOffAndLandingSlowDownDelta() const { return m_template->m_ra3TakeOffAndLandingSlowDownDelta; }
+	Real getRA3TakeOffEasing() const { return m_template->m_takeOffAndLandingEasing; }	///< (S-E2b W-3d) EasingPercentage: JetAIUpdate::ra3BornRiseStep
 	Real getMinSpeed() const;
 	Real getMinTurnSpeed() const;
 	Real getAccelPitchLimit() const { return m_template->m_accelPitchLimit;}	///< Maximum amount we will pitch up or down under acceleration (including recoil.)

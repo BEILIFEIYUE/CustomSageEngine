@@ -1132,6 +1132,9 @@ public:
 		case RA3_APP_HOVER:
 			hover(path, loco, p, obj, goal, remaining, a5, env);
 			break;
+		case RA3_APP_WINGS:	// (rules 4, S-E3 = r26 D W-2: the native aircraft on the mover, RA3Mover::wingsOn)
+			wings(path, loco, p, obj, goal, remaining, a5, env);
+			break;
 		default:	// FOUR_WHEELS, SHIP; TREADS (7ADEF0)
 			wheels(path, loco, p, obj, goal, remaining, a5, env);
 			break;
@@ -1209,6 +1212,20 @@ public:
 			move(path, loco, p, obj, goal, a4, a5, env);
 			faceTangent(path, loco, p, obj, env);
 		}
+	}
+
+	/// (S-E3) 7C1C30 (r26 D 26.4.6 (3), E1; 7D7BA0 -> 7D02A0 for Appearance WINGS): 79C870 (the matrix turned toward the
+	/// goal, unless it moves clamped to its path's tangent), 777DC0 (placed on its path, the speed's step further), 78D6C0
+	/// (the facing along the path); no 6FAD50 (no slowing for a turn) and no going backwards
+	static void wings(RA3MoverPath &path, RA3MoverLoco &loco, const RA3StepParams &p, const RA3StepObject &obj,
+		const RA3MoverVec &goal, float a4, float a5, RA3MoverEnv &env)
+	{
+		loco.flags &= ~(unsigned)RA3_LOCO_BACKWARDS;
+		if (a5 > p.maxSpeed)
+			a5 = p.maxSpeed;
+		preTurn(loco, p, obj, goal);
+		move(path, loco, p, obj, goal, a4, a5, env);
+		faceTangent(path, loco, p, obj, env);
 	}
 
 	/// 79CFA0 (its 744000 at the end not here)

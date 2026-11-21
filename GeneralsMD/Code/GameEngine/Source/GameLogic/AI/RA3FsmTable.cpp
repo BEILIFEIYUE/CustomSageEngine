@@ -2610,6 +2610,15 @@ public:
 		const Weapon *weapon = obj->getCurrentWeapon();
 		const Bool runsAway = goalObj != nullptr && !insideMinimumRange( weapon, obj, goalObj )
 			&& targetRunsAway( obj, goalObj );
+		// (rules 4, S-E3 = SM-13 W-7; 82B930, r22 A 22.1.6 / r27 C W-7, E1) a circling AI (vt+592: JetAI CirclesForAttack on the
+		// winged mover, AIUpdateInterface::ra3CirclePathOn) takes no attack spot and no "runs away" plain path: its path is
+		// 786C80's (computeAttackPath's air branch). GGC_RA3_W_ATTACKPATH_OLD=1: as below
+		if ( weapon != nullptr && AIUpdateInterface::ra3CirclePathOn( obj ) )
+		{
+			ai->requestAttackPath( goalObj != nullptr ? goalObj->getID() : INVALID_ID, &pos );
+			ai->friend_startingMove();
+			return answer();
+		}
 		Coord3D spot;
 		if ( weapon == nullptr || runsAway )
 			ai->requestPath( &pos, FALSE );
@@ -3130,6 +3139,9 @@ public:
 		const Weapon *weapon = obj->getCurrentWeapon();
 		if ( weapon != nullptr && weapon->isWithinAttackRange( obj, target ) && targetRunsAway( obj, target ) )
 			RA3WeaponStatuses::set( obj, "MATCH_TARGETS_SPEED", TRUE );
+		// (S-E3 W-7; r28 C 28.3.4, E1: 820980 sets status 115 only when !AI vt+592) never for a circling one
+		if ( AIUpdateInterface::ra3CirclePathOn( obj ) )
+			RA3WeaponStatuses::set( obj, "MATCH_TARGETS_SPEED", FALSE );
 		return result;
 	}
 	virtual void onExit( StateExitType status ) override
@@ -6517,6 +6529,14 @@ public:
 		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_TAKING_OFF )
 			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
 				jet->ra3SetFlying( TRUE );
+		// (rules 4, S-E2b = SM-13 W-3d; r28 C, E1: 8007F0 -> 7F3980 -> AI vt+608: the explicit point at the take-off's top,
+		// kept by 812C80 / 8009F0, r34 E R34-46 (6)) on the winged mover (RA3Mover::wingsOn: rules 4) it hovers there after
+		// the take-off until its next path (JetAIUpdate::ra3Hover). GGC_RA3_W_HOVER_OLD=1: not (the hold circle at once)
+		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_TAKING_OFF &&
+		     !( GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD")[0] == '1' ) )
+			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
+				if ( RA3Mover::wingsOn( getMachineOwner() ) )
+					jet->ra3SetHover( TRUE, getMachineOwner()->getPosition() );
 		return result;
 	}
 	virtual void onExit( StateExitType status ) override

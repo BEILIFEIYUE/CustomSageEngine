@@ -1369,6 +1369,10 @@ UpdateSleepTime PhysicsBehavior::update()
 		{
 			const AIUpdateInterface *ai = obj->getAI();
 			const RA3Mover *mover = ai != nullptr ? ai->getRA3Mover() : nullptr;
+			// OpenCNC (rules 4, S-E2c) a winged one in the air goes on at its last step's move (the original's one speed,
+			// Locomotor+56): not cleared (RA3Mover::wingSpeedCarry)
+			if (mover != nullptr && RA3Mover::wingSpeedCarry( obj ))
+				mover = nullptr;
 			if (mover != nullptr && mover->steppedBefore(TheGameLogic->getFrame()))
 			{
 				m_vel.x = 0.0f;
@@ -1653,9 +1657,13 @@ void PhysicsBehavior::ra3MoverPose(Matrix3D &mtx, const Coord3D &prevPos)
 	}
 	else if (mover->steppedBefore(frame))
 	{
+		const Coord3D ra3Kept = m_vel;	// (S-E2c) a winged one in the air keeps it (below)
 		m_vel.x = 0.0f;
 		m_vel.y = 0.0f;
 		m_velMag = INVALID_VEL_MAG;
+		// OpenCNC (rules 4, S-E2c) a winged one in the air goes on at its last step's move (RA3Mover::wingSpeedCarry)
+		if (RA3Mover::wingSpeedCarry( getObject() ))
+			m_vel = ra3Kept;
 	}
 }
 

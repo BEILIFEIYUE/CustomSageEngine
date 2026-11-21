@@ -621,6 +621,10 @@ public:
 	RA3Mover *getRA3Mover() const { return m_ra3Mover; }
 	/// (rules 4, S-E1 = r26 D W-5) its mover, made if it has none yet (the winged hold's step)
 	RA3Mover *ra3MoverForHold();
+	/// (rules 4, S-E3 = SM-13 W-7) a circling jet (JetAI CirclesForAttack, the original's AI vt+592) on the winged mover
+	/// (RA3Mover::wingsOn: rules 4): its attack path is 786C80's (computeAttackPath), it takes no attack spot (82B930) and
+	/// no status 115 (820980); GGC_RA3_W_ATTACKPATH_OLD=1: never
+	static Bool ra3CirclePathOn( const Object *obj );
 	/// OpenCNC (rules 4, M3): Red Alert 3's disturbance queue (AI+340: GameLogic/RA3Push.h; written by RA3Push::onCollide,
 	/// read by the mover's step)
 	RA3DisturbanceQueue &getRA3Disturbances() { return m_ra3Disturbances; }

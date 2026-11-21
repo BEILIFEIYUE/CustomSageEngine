@@ -1,0 +1,34 @@
+# Slaves: the hover (S-E2 = SM-13 W-3d; r28 C sections 5 / 7, test18-1 section 9). A Hammer tank that leeched an Aircraft
+# carrier gets a drone; its master standing still, the drone hovers over it: it does not circle.
+# The original (test18-1, E2 / E3: the drone's label and model): it is born on the tank (f7153), rises straight up (z
+# about 210 -> 290 by f7172) and stays right over it (the label within 1 pixel: XY about 0, z 290) from f7172 to f9301,
+# 2 minutes 10 s, till the tank moves. r28 C (E1): the take-off leaves the explicit point at its top (8007F0 -> 7F3980 ->
+# AI vt+608, AI+548 = 2; 812C80 / 8009F0 keep it) and 73F160 sends nothing within 20 (XY) of the master.
+# Ours (S-E2): the tank's ObjectCreationUpgrade makes the drone with no take-off of its own (flight on at once), so it is
+# made at its take-off's top and hovers there (JetAIUpdate ra3BornHover; STAND-IN: the climb is not played).
+# GGC_RA3_W_HOVER_OLD=1: it circles at once (the distance and height lines fail; the circle is about 57 from the tank).
+# Rules 4 only (the native aircraft on the winged mover, S-E1).
+# Times are the scenario's half frames (30 a second: a line at t runs in frame t / 2): 155 is frame 78, 5 s after the
+# drone is made, well inside the original's 2 minutes of hover.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as slaves.txt);
+# without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -400 0 facing 0
+0: everyone stance HOLD_FIRE
+5: hm upgrade RA3_Leech_AircraftCarrier_Upgrade
+# (no check) its first frames into the log: where and how high it is made
+6: find ld AlliedAttackDrone_Leeched near hm 0 0
+10: find ld AlliedAttackDrone_Leeched near hm 0 0
+every 2: report ld hm
+40: expect objects AlliedAttackDrone_Leeched = 1
+40: find ld AlliedAttackDrone_Leeched near hm 0 0
+# over the tank (XY within 20: test18-1 about 0, 73F160's 20) and at its height (test18-1 z 290 over the ground's 210:
+# its PreferredHeight 80), not on the circle (57 from the tank: test10 / test18-1)
+155: expect ld distance near hm 0 0 < 20
+155: expect ld height > 60
+200: expect ld distance near hm 0 0 < 20
+250: expect ld distance near hm 0 0 < 20
+300: expect ld distance near hm 0 0 < 20
+300: expect ld height > 60
+330: quit

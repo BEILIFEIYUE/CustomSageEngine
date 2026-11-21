@@ -86,6 +86,9 @@ public:
 	/// the native aircraft path (a SageMachine of an aircraft mode, F10), in the air; GGC_RA3_WINGS_MOVER_OLD=1: never
 	/// (Zero Hour's physics, as before)
 	static Bool wingsOn( const Object *obj );
+	/// (rules 4, S-E2c) a winged one in the air (wingsOn, a WINGS locomotor) keeps its speed where Zero Hour's physics and
+	/// this mover hand it over (holdStep, step, PF-05 in PhysicsBehavior); GGC_RA3_WING_SPEEDCARRY_OLD=1: never
+	static Bool wingSpeedCarry( const Object *obj );
 	/// (rules 4, S-E1 = r26 D W-5, E1: 7D02D0 + 777DC0 without a path) the hold circle's step: the facing straight at the
 	/// target (no turn rate), a straight step at the hold's speed held to [20 a second's frame, the XY distance]; Z as it is.
 	/// The speed (r27 C W-2, E1: 743CB0 / 777DC0 / 777A80 / 777B80): the mover's own goes toward want by up (faster) or

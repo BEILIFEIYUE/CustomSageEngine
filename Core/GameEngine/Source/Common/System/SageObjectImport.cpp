@@ -2914,6 +2914,13 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		// close to strafe" is 0.75 of it (RA3FsmTable.cpp tooCloseToStrafe)
 		if (f("AttackPathTrailDistance") > 0)
 			s += "  RA3AttackPathTrailDistance = " + num(f("AttackPathTrailDistance")) + "\n";
+		// (rules 4, S-E3 = SM-13 W-7; r34 B R34-18, E1 + E2: +0x148 / +0x14C, read by 786C80 and 7FFE20 through 600B10)
+		// AttackPathTrailDistanceMinScale / MaxScale: the random scale of the trail (XSD's default 1.0 each when not given;
+		// the data: the Vindicator's 0.8 / 1.2, the leeched drone's none)
+		if (t.has("AttackPathTrailDistanceMinScale"))
+			s += "  RA3AttackPathTrailDistanceMinScale = " + num(f("AttackPathTrailDistanceMinScale")) + "\n";
+		if (t.has("AttackPathTrailDistanceMaxScale"))
+			s += "  RA3AttackPathTrailDistanceMaxScale = " + num(f("AttackPathTrailDistanceMaxScale")) + "\n";
 		// (rules 4, F10; the original's test16-5,6, E3) its aircraft go straight up out of their pad and down into it at
 		// TakeOffAndLandingSpeed a logic frame (the Vindicator 20, the Apollo 10: times 15 a second, as the Japanese
 		// transformers' TakeOffAndLandingSpeed below), slower within TakeOffAndLandingSlowDownDelta (25) of the end: read

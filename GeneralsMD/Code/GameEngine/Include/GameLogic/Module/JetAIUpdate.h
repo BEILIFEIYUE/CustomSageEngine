@@ -155,6 +155,19 @@ public:
 	/// FLYING, the spawner does not, determined). Its model condition FLYING with it
 	Bool ra3Flying() const { return m_ra3Flying; }
 	void ra3SetFlying( Bool flying );
+	/// (rules 4, S-E2b = SM-13 W-3d; r28 C, E1: 8007F0 -> 7F3980 -> AI vt+608, AI+548 = 2 at the take-off's top; 812C80 /
+	/// 8009F0 do not clear it, r34 E R34-46 (6)) the hover after a take-off on the winged mover: set as the take-off is done
+	/// (RA3FsmTable's 1002), ended by the AI's next path, explicit point or angle (vt+604 / +608 / +616); while on, the
+	/// hold (Locomotor::maintainCurrentPositionWings) keeps it at the point instead of circling
+	Bool ra3Hover( Coord3D *at ) const { if ( m_ra3Hover && at ) *at = m_ra3HoverPos; return m_ra3Hover; }
+	void ra3SetHover( Bool on, const Coord3D *at ) { m_ra3Hover = on; if ( on && at ) m_ra3HoverPos = *at; }
+	/// (S-E2b W-3d; test18-1 f7153-f7172, E2) a drone its master made rises straight up from where it is made to its top
+	/// (ra3BornRiseStep, each frame), then is FLYING and hovers there
+	void ra3BeginBornRise( const Coord3D &at, Real top ) { m_ra3BornRise = TRUE; m_ra3BornRisePos = at; m_ra3BornRiseTop = top; }
+	void ra3BornRiseStep();
+	/// (S-E2b W-3d; r36 candidate 11, STAND-IN) GGC_RA3_W_RISE_ACQUIRE_OFF=1 and the birth rise on: orders wait till its top
+	/// (aiDoCommand) and it looks round for nothing (ra3NoAutoAcquireFor); unset: false (an order ends the rise)
+	Bool ra3BornRiseHolds() const;
 	/// (F10, round 24 B A2) the locomotor set its take-off and landing take (8006A0 / 800350: the AI's DefaultLocomotorSet)
 	LocomotorSetType friend_ra3DefaultLocomotorSet() const { return (LocomotorSetType)getJetAIUpdateModuleData()->m_ra3DefaultLocomotorSet; }
 	Real friend_getTakeoffDistForMaxLift() const { return getJetAIUpdateModuleData()->m_takeoffDistForMaxLift; }
@@ -231,6 +244,11 @@ private:
 	CommandSourceType				m_ra3AttackSource;
 	Bool										m_ra3LandedHere;			///< OpenCNC (Red Alert 3, R6.6): a transport helicopter landed where it was (for its passengers)
 	Bool										m_ra3Flying;					///< OpenCNC (rules 4, F10; round 24 B A1): see ra3Flying
+	Bool										m_ra3Hover;					///< OpenCNC (rules 4, S-E2b W-3d): see ra3Hover
+	Coord3D									m_ra3HoverPos;
+	Bool										m_ra3BornRise;				///< OpenCNC (rules 4, S-E2b W-3d): see ra3BeginBornRise
+	Coord3D									m_ra3BornRisePos;
+	Real										m_ra3BornRiseTop;
 
 	void getProducerLocation();
 	void buildLockonDrawableIfNecessary();

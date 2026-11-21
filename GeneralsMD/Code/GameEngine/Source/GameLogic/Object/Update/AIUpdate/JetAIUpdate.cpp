@@ -43,6 +43,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
 #include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/Module/RA3Drones.h"	// (S-E2b W-3d: RA3SlavedUpdate, the drone born hovering)
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
@@ -2614,6 +2615,11 @@ JetAIUpdate::JetAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdat
 	m_ra3AttackSource = CMD_FROM_AI;
 	m_ra3LandedHere = FALSE;
 	m_ra3Flying = FALSE;
+	m_ra3Hover = FALSE;	// (S-E2b W-3d) none when made
+	m_ra3HoverPos.zero();
+	m_ra3BornRise = FALSE;
+	m_ra3BornRisePos.zero();
+	m_ra3BornRiseTop = 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2697,6 +2703,97 @@ void JetAIUpdate::onDelete()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (rules 4, S-E2b = SM-13 W-3d; test18-1 f7153-f9301, E2 + E3; r28 C, E1: 8007F0 -> 7F3980 -> AI vt+608, AI+548 = 2) a
+/// drone its master makes (RA3SlavedUpdate; an ObjectCreationUpgrade: the Hammer tank's leeched drone, no parking place)
+/// is born on its master in the original, rises straight up (z 210 -> 290 in 19 frames) and hovers at that top, the
+/// explicit point its take-off left, while the master stands (73F160 sends nothing within 20). Ours has no take-off here
+/// (Generals' rule below: flight on at once), so the hover of 1002 (RA3HostedJetState::noteFlying) never began: the rise
+/// is played by JetAIUpdate::ra3BornRiseStep, then FLYING (a later 1002 passes at once, as the original's) and the
+/// hover at the top, its PreferredHeight over the ground. STAND-IN: the rise is ours, not 8007F0's state (its curve read
+/// from test18-1). GGC_RA3_W_HOVER_OLD=1: not
+static void ra3BornHover( JetAIUpdate *self, Object *jet, const Object *producer )
+{
+	if ( producer == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || RA3SlavedUpdate::of( jet ) == nullptr )
+		return;
+	if ( GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD")[0] == '1' )
+		return;
+	const Coord3D at = *jet->getPosition();
+	Real top = at.z;
+	if ( const Locomotor *loco = self->getCurLocomotor() )
+		top = TheTerrainLogic->getGroundHeight( at.x, at.y ) + loco->getPreferredHeight();
+	Coord3D over = at;
+	over.z = top;
+	self->ra3SetHover( TRUE, &over );
+	self->ra3BeginBornRise( at, top );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (rules 4, S-E2b W-3d; test18-1 f7153-f7172, E2: the label read frame by frame, z 210 -> 222 -> 234 -> 244 -> 254 ->
+/// 262 -> 266 -> 272 -> 274 -> 278 -> 280 ... 288, 290 by f7172: "fast first, slower each frame", about 12 frames to 95%
+/// and 19 to the top; EasingTakeOffAndLanding, EasingPercentage 20%, TakeOffAndLandingSpeed 15) the rise at birth: each
+/// frame EasingPercentage of what is left (none: TakeOffAndLandingSpeed), at most TakeOffAndLandingSpeed, at least half
+/// a unit, straight up over where it was made (held there: what its locomotor and physics add within the frame is put
+/// right the next one, as RA3AirVerticalState), TAKING_OFF while it goes; at the top FLYING. An order meanwhile (not
+/// idle): the rise is let go, the AI's own 1002 takes it up (FLYING not set yet). STAND-IN: the step's rule is our
+/// reading of the record (20% of 80 = 16, then 12.8, 10.2, 8.2 ...: the record's 16, 12, 10, 10, 8, 4.5 ...)
+void JetAIUpdate::ra3BornRiseStep()
+{
+	if ( !m_ra3BornRise )
+		return;
+	Object *jet = getObject();
+	// (r36 candidate 11) held (GGC_RA3_W_RISE_ACQUIRE_OFF=1): an order waits as pending (JetAIUpdate::isIdle false), so
+	// only the machine's own idle counts
+	const Bool holds = ra3BornRiseHolds();
+	if ( jet->isEffectivelyDead() || !( holds ? AIUpdateInterface::isIdle() : isIdle() ) )
+	{
+		m_ra3BornRise = FALSE;
+		jet->clearModelConditionState( MODELCONDITION_TAKING_OFF );
+		return;
+	}
+	const Real left = m_ra3BornRiseTop - m_ra3BornRisePos.z;
+	Real step = left;
+	const Locomotor *loco = getCurLocomotor();
+	if ( loco != nullptr && loco->getRA3TakeOffAndLandingSpeed() > 0.0f )
+	{
+		const Real cap = loco->getRA3TakeOffAndLandingSpeed();
+		Real s = loco->getRA3TakeOffEasing() > 0.0f ? left * loco->getRA3TakeOffEasing() : cap;
+		if ( s < 0.5f )
+			s = 0.5f;
+		if ( s > cap )
+			s = cap;
+		if ( s < step )
+			step = s;
+	}
+	m_ra3BornRisePos.z += step;
+	jet->setModelConditionState( MODELCONDITION_TAKING_OFF );
+	jet->setPosition( &m_ra3BornRisePos );
+	if ( PhysicsBehavior *physics = jet->getPhysics() )
+	{
+		physics->scrubVelocity2D( 0.0f );
+		physics->scrubVelocityZ( 0.0f );
+	}
+	if ( m_ra3BornRisePos.z >= m_ra3BornRiseTop )
+	{
+		m_ra3BornRise = FALSE;
+		jet->clearModelConditionState( MODELCONDITION_TAKING_OFF );
+		ra3SetFlying( TRUE );
+	}
+	else if ( holds )
+		ra3NoAutoAcquireFor( 1 );	// (r36 candidate 11) held: no look round this frame (its machine runs after this)
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (rules 4, S-E2b W-3d; r36 candidate 11: whether the original's drone takes an order or a target while it rises at
+/// birth is not known: STAND-IN either way) GGC_RA3_W_RISE_ACQUIRE_OFF=1: "up first, then out": while it rises an order
+/// is kept as pending (as under Generals' take-off, aiDoCommand) and its look round finds nothing; at the top the
+/// pending order is given (update's idle). Unset: "it may look while it rises": an order or what its look round finds
+/// ends the rise where it is (ra3BornRiseStep), FLYING not set (a later 1002 takes it up)
+Bool JetAIUpdate::ra3BornRiseHolds() const
+{
+	return m_ra3BornRise && GGC_LOGIC_ENV("GGC_RA3_W_RISE_ACQUIRE_OFF") && GGC_LOGIC_ENV("GGC_RA3_W_RISE_ACQUIRE_OFF")[0] == '1';
+}
+
+//-------------------------------------------------------------------------------------------------
 void JetAIUpdate::getProducerLocation()
 {
 	if (getFlag(HAS_PRODUCER_LOCATION))
@@ -2720,6 +2817,7 @@ void JetAIUpdate::getProducerLocation()
 	{
 		friend_setAllowAirLoco(true);
 		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+		ra3BornHover(this, jet, airfield);	// (S-E2b W-3d) a drone its master made: it rises from where it is made, then hovers
 	}
 	else
 	{
@@ -2737,6 +2835,7 @@ UpdateSleepTime JetAIUpdate::update()
 	const JetAIUpdateModuleData* d = getJetAIUpdateModuleData();
 
 	getProducerLocation();
+	ra3BornRiseStep();	// (S-E2b W-3d) a drone its master made: its rise at birth, a frame of it
 
 	Object* jet = getObject();
 
@@ -3419,6 +3518,14 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 	// note that we always store this, even if nothing will be "pending".
 	m_mostRecentCommand.store(*parms);
 
+	// (rules 4, S-E2b W-3d; r36 candidate 11, STAND-IN) GGC_RA3_W_RISE_ACQUIRE_OFF=1: a drone its master made, rising at
+	// birth, keeps the order till its top (ra3BornRiseHolds), as under a take-off just below
+	if (ra3BornRiseHolds())
+	{
+		setFlag(HAS_PENDING_COMMAND, true);
+		return;
+	}
+
 	if (getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS))
 	{
 		// have to wait for takeoff or landing to complete, just store the sucker
@@ -3661,6 +3768,10 @@ void JetAIUpdate::xfer( Xfer *xfer )
 	// as they were)
 	if (TheGlobalData->m_ra3Only)
 		currentVersion = 6;
+	// (rules 4, S-E2b W-3d) 7 = 6 and the hover after the take-off (on, the point), the birth rise; not in the CRC (JetAIUpdate::crc is the
+	// AI's)
+	if (TheGlobalData->m_ra3Only)
+		currentVersion = 7;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -3737,6 +3848,14 @@ void JetAIUpdate::xfer( Xfer *xfer )
 	if (version >= 6)
 	{
 		xfer->xferBool(&m_ra3Flying);
+	}
+	if (version >= 7)
+	{
+		xfer->xferBool(&m_ra3Hover);
+		xfer->xferCoord3D(&m_ra3HoverPos);
+		xfer->xferBool(&m_ra3BornRise);
+		xfer->xferCoord3D(&m_ra3BornRisePos);
+		xfer->xferReal(&m_ra3BornRiseTop);
 	}
 }
 
