@@ -41,6 +41,7 @@
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/SageFsm.h"	// OpenCNC (rules 4, SM-14 1007: SageMachine)
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/Team.h"
@@ -912,6 +913,35 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 			if( rallyPoint )
 			{
 				ai->aiMoveToPosition( rallyPoint, CMD_FROM_AI );
+				movedToRallyPoint = TRUE;
+			}
+		}
+		// OpenCNC (rules 4, SM-14 E3 / air_rally; the original's test16-5,6, E3: an airfield's Vindicator with a rally point
+		// goes up from its pad and circles the point) an aircraft made at a Red Alert 3 airfield (RA3Bones: its pads only) is
+		// sent to the rally point too. (rules 4, SM-14 1007) through its machine's native 1007 UnitAIMoveToRallyPointState
+		// (812850: take off, then the move; RA3FsmTable) with the machine's goal at the rally point (STAND-IN: who enters 1007
+		// and when is not in the exports, E0); GGC_RA3_RALLY1007_OLD=1 or no such row: the move at once, CMD_FROM_AI as a
+		// helipad's (STAND-IN: the original's chain, 93 IS_LEAVING_FACTORY and 1020's condition 93 -> 1011, not built).
+		// GGC_RA3_AIRFIELD_RALLY_OLD=1: to its space, as before
+		if( !movedToRallyPoint && ju != nullptr && getParkingPlaceBehaviorModuleData()->m_ra3Bones && Pathfinder::ra3Rules4Game() &&
+			!( GGC_LOGIC_ENV("GGC_RA3_AIRFIELD_RALLY_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRFIELD_RALLY_OLD")[0] == '1' ) )
+		{
+			const Coord3D *rallyPoint = getRallyPoint();
+			if( rallyPoint )
+			{
+				SageMachine *sage = dynamic_cast<SageMachine *>( ai->ra3RootMachine() );
+				if( sage != nullptr && sage->isNative( 1007 ) && !( GGC_LOGIC_ENV("GGC_RA3_RALLY1007_OLD") && GGC_LOGIC_ENV("GGC_RA3_RALLY1007_OLD")[0] == '1' ) )
+				{
+					// (E13 11-21, e13sm14diag) its parked start first (JetAIUpdate::getProducerLocation: ALLOW_AIR_LOCO off,
+					// TAXIING), as its first update would do it after 1002 chose the air set (the take-off then never ends:
+					// the taxi locomotor has no RA3TakeOffAndLandingSpeed)
+					ju->ra3TakeProducerLocation();
+					sage->setGoalObject( nullptr );
+					sage->setGoalPosition( rallyPoint );
+					sage->enterGameState( 1007 );
+				}
+				else
+					ai->aiMoveToPosition( rallyPoint, CMD_FROM_AI );
 				movedToRallyPoint = TRUE;
 			}
 		}

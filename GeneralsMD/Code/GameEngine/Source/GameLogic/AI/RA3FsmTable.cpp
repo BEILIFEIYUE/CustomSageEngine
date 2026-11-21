@@ -8015,6 +8015,42 @@ const SageFsm::StateDef JET_ATTACK_MOVE_ROW =
 	{ ra3Of( AI_ATTACK_MOVE_TO ), "UnitAIAttackMoveToGoalState", &makeAttackMoveToGoal, (Int)AI_ATTACK_MOVE_TO,
 		ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, &JET_ATTACK_MOVE_TO_GOAL_MACHINE, 0 };
 
+/// OpenCNC (rules 4, SM-14 1007; r20 C 162, r22 B 92 / 127, E1: RA3FsmTable.inl 413 / 441 / 520 / 550 / 706, modes 1 / 2 /
+/// 4 / 13 / 14 (15 as 4)) 1007 UnitAIMoveToRallyPointState (enter 81EC90, update 7F49B0, cleanup 7F73C0; success and
+/// failure 0, no condition) and its child 812850 MoveToRallyPointStateMachine (916-918, E1): 1002 take off (-> 1 / 9999),
+/// 1 UnitAIMoveToGoalState (803CB0; -> 9998 / 9999). Entered by a Red Alert 3 airfield's exit with a rally point
+/// (ParkingPlaceBehavior: the machine's goal there). STAND-INs: the enter (81EC90, not read) takes the goal the exit set;
+/// the update and cleanup as 16's (the child run, then gone); who enters 1007 and when is E0; 1001 (out of a hangar) not
+/// done. GGC_RA3_RALLY1007_OLD=1: no 1007 row (the exit's move at once, as SM-14 E3's stand-in)
+Bool rally1007Old()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_RALLY1007_OLD") && GGC_LOGIC_ENV("GGC_RA3_RALLY1007_OLD")[0] == '1';
+}
+class RA3MoveToRallyPointState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MoveToRallyPointState, "RA3MoveToRallyPointState" )
+public:
+	RA3MoveToRallyPointState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override { return enterChild(); }
+	virtual StateReturnType update() override { return updateChild(); }
+	virtual void onExit( StateExitType status ) override { releaseChild(); }
+};
+RA3MoveToRallyPointState::~RA3MoveToRallyPointState() { }
+
+State *makeMoveToRallyPoint( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3MoveToRallyPointState)( machine, def ); }
+const SageFsm::StateDef MOVE_TO_RALLY_POINT_ROWS[] =
+{
+	{ 1002, "UnitAITakeOffState",    &makeHostedJet,  TAKE_OFF, 1, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 1,    "UnitAIMoveToGoalState", &makeMoveToGoal, 0, AIR_SUCCESS, AIR_FAILURE, nullptr, 0, &MOVE_TO_GOAL_MACHINE, 0 },
+};
+const SageFsm::MachineDef MOVE_TO_RALLY_POINT_MACHINE =
+{
+	"MoveToRallyPointStateMachine", 0x812850, MOVE_TO_RALLY_POINT_ROWS,
+	(UnsignedShort)( sizeof(MOVE_TO_RALLY_POINT_ROWS) / sizeof(MOVE_TO_RALLY_POINT_ROWS[0]) )
+};
+const SageFsm::StateDef RALLY_POINT_ROW =
+	{ 1007, "UnitAIMoveToRallyPointState", &makeMoveToRallyPoint, -1, 0, 0, nullptr, 0, &MOVE_TO_RALLY_POINT_MACHINE, 0 };
+
 void airRow( SageFsm::StateDef *rows, UnsignedShort &n, const SageFsm::StateDef &row )
 {
 	for ( UnsignedShort i = 0; i < n; ++i )
@@ -8061,6 +8097,9 @@ void buildAircraftRoots()
 		}
 		if ( !specialPower96Old() )
 			airRow( s_airRows[v], n, DO_SPECIAL_POWER_AIR_ROW );	// (F7)
+		// (rules 4, SM-14 1007) 1007 (80EE50 / 80F710 / 810A10), unless GGC_RA3_RALLY1007_OLD=1
+		if ( !rally1007Old() )
+			airRow( s_airRows[v], n, RALLY_POINT_ROW );
 		for ( const SageFsm::StateDef &row : JET_ROWS )
 			airRow( s_airRows[v], n, row );
 		s_airRoot[v].count = n;

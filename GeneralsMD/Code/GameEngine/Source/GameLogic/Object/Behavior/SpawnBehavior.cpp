@@ -38,6 +38,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, SM-14 E3)
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, SM-14 E3: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameClient/Drawable.h" //selection logic
@@ -726,6 +728,14 @@ Bool SpawnBehavior::createSpawn()
 		else
 		{
 			exitInterface->exitObjectViaDoor( newSpawn, exitDoor );
+			// OpenCNC (rules 4, SM-14 E3; r31_rec_M3.md 0 item 1 / 2, E3: the airfields' repair drones are born at the building's
+			// origin, at its z, not at the pad bone) SpawnInsideBuilding: there, after the exit's own placement (STAND-IN: the
+			// facing as the exit gave it). GGC_RA3_SPAWN_INSIDE_OLD=1: the exit's point, as before
+			if ( md->m_ra3SpawnInsideBuilding && Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_SPAWN_INSIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_INSIDE_OLD")[0] == '1' ) )
+			{
+				Coord3D at = *parent->getPosition();
+				newSpawn->setPosition( &at );
+			}
 		}
 
 	}

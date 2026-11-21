@@ -56,6 +56,7 @@ public:
 	Bool m_aggregateHealth;								///< should I calc an offset for the healthbox, averaging all my spawn
 	Bool m_exitByBudding;									///< do I create each new spawn atop an existing one?
 	Bool m_spawnedRequireSpawner;					///< Spawned objects can only exist while the spawner (us) is alive and present
+	Bool m_ra3SpawnInsideBuilding;				///< OpenCNC (rules 4, SM-14 E3): Red Alert 3's SpawnInsideBuilding: made at the building's origin
 	Bool m_slavesHaveFreeWill;						///< Slaves with free will don't attack when parent attacks.
 	DamageTypeFlags m_damageTypesToPropagateToSlaves;
 	std::vector<AsciiString> m_spawnTemplateNameData;
@@ -73,6 +74,7 @@ public:
 		m_exitByBudding = FALSE;
 		m_spawnTemplateNameData.clear();
 		m_spawnedRequireSpawner = FALSE;
+		m_ra3SpawnInsideBuilding = FALSE;
 		m_slavesHaveFreeWill = FALSE;
 	}
 
@@ -91,6 +93,7 @@ public:
 			{ "SpawnedRequireSpawner",		INI::parseBool,										nullptr,	offsetof( SpawnBehaviorModuleData, m_spawnedRequireSpawner ) },
 			{ "PropagateDamageTypesToSlavesWhenExisting",   INI::parseDamageTypeFlags, nullptr, offsetof( SpawnBehaviorModuleData, m_damageTypesToPropagateToSlaves ) },
 			{ "InitialBurst",				      INI::parseInt,						        nullptr, offsetof( SpawnBehaviorModuleData, m_initialBurst ) },
+			{ "RA3SpawnInsideBuilding",		INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3SpawnInsideBuilding ) },
 			{ "SlavesHaveFreeWill",				INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_slavesHaveFreeWill ) },
 			{ nullptr, nullptr, nullptr, 0 }
 

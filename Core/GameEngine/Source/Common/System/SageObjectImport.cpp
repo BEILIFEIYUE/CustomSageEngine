@@ -5627,6 +5627,9 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    InitialBurst = " + std::to_string(m.getInt("InitialBurst")) + "\n";
 				if (m.getBool("SpawnedRequireSpawner"))
 					behaviors += "    SpawnedRequireSpawner = Yes\n";
+				// OpenCNC (rules 4, SM-14 E3; r31_rec_M3.md, E3) SpawnInsideBuilding: made at the building's origin
+				if (m.getBool("SpawnInsideBuilding"))
+					behaviors += "    RA3SpawnInsideBuilding = Yes\n";
 				behaviors += "    SpawnTemplateName =" + names + "\n";
 				behaviors += "  End\n";
 			}

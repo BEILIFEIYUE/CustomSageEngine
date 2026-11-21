@@ -129,6 +129,28 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 SM-14 E3 + air_rally + 1007：维修无人机生在建筑原点（GGC_RA3_SPAWN_INSIDE_OLD）、机场造的飞机去集结点（GGC_RA3_AIRFIELD_RALLY_OLD），经原生 1007 UnitAIMoveToRallyPointState（GGC_RA3_RALLY1007_OLD），默认新
+- **依据**：r31_rec_M3.md（原版 test19 M3，E3）第〇 / 四 / 五节；air_rally.txt 文件头（原版 test16-5,6，E3）；1007：r20_results_C 162、r22_results_B 92 / 127（E1），RA3FsmTable.inl 413 / 441 / 520 / 550 / 706 / 916–918；设计 claude_docs/sm14_1007_design.md。
+- **出生点**（E11）：SpawnBehavior 带 SpawnInsideBuilding 的（机场、战车工厂的维修无人机；导入新键 RA3SpawnInsideBuilding），生出来的东西放到建筑原点、建筑的 z（E3）。在出口自己摆完之后再挪（STAND-IN：朝向用出口给的）。没做：出生间隔（原版 +7 / +21）、维修无人机的爬升（+3 / 帧，再 1/15）。
+- **集结点 + 1007**（E11 / E12 / E13）：
+  - 红警 3 机场（RA3Bones，只有机位）造出的飞机，有集结点就去集结点。原来只有 PRODUCED_AT_HELIPAD 的才去，机场的飞机都回机位。
+  - 怎么去：飞机根（模式 1 / 2 / 13 直升机、4 / 15 喷气机、14 扫射）加原生 1007 UnitAIMoveToRallyPointState（成功 / 失败都 → 0，没有条件）。子机 812850 MoveToRallyPointStateMachine：1002 起飞（→ 1 / 9999），1 UnitAIMoveToGoalState（子机 803CB0，→ 9998 / 9999）。机场出口把机器目标点设成集结点，再进 1007。新状态类 RA3MoveToRallyPointState（GgcPoolTable.inl 加一行，static_assert 787 → 788）。
+  - （E13，e13sm14diag）出口在进 1007 之前，先替飞机取出厂位置和停机起点（JetAIUpdate::ra3TakeProducerLocation，是 getProducerLocation 的公开包装：关 ALLOW_AIR_LOCO、换 TAXIING）。不这样做的话，飞机第一次 update 才去取，会在 1002 已经换成空中移动器组之后再换回滑行移动器。滑行移动器没有 RA3TakeOffAndLandingSpeed，起飞步长为 0，1002 永远走不完（e12sm14 里 air_rally 25–28 一直红就是这个原因）。
+  - GGC_RA3_RALLY1007_OLD=1：不加 1007 行，出口当场下移动命令（CMD_FROM_AI，和直升机坪的一样，E11 的替身）。
+  - **STAND-IN**：1007 的进入函数 81EC90 没读，我们用出口设的目标点；更新 / 清理照 16 的写法（跑子机、子机走）；谁在什么条件下进 1007 是 E0（我们只在“红警 3 机场 + 有集结点”时进）；1001（从机库滑出）不做；原版那条链（93 IS_LEAVING_FACTORY、1020 的条件 93 → 1011）没建；出厂位置提前取是我们的次序。
+- **不在本包**：E11 的缓动新读法（EasingPercentage 当每帧剩余量的比例）。100% 时（Striker-VX）会一路满速落地、撞地掉血（transform 54：138.5 / 400），所以照旧保留原读法。开关 GGC_RA3_TAKEOFF_EASING_OLD 只登记、不使用，场景 takeoff_easing 也不放进树。见 DEFERRED「SM-14b easing」。第 36 轮 R36-09 已答：原版起降（6FAF10）直接改位置 z（744BA0 / 6FB020 / 744630 里 z += 返回值，下限夹 AbsoluteMinHeightWorldSpace），不经过速度，没有 vz 积累。EasingPercentage=100% 就是每帧走 min(TOLS, |dz|)；离目标 SlowDownDelta 以内，改为每帧走剩余的 1/ceil(SlowDownTime×15)。我们的 handleRA3TakeOffAndLanding 用推力推出 vz，这才是 transform 54 撞地的根。这一项阶段点之后再做，不在本包。
+- **冒烟 e13sm14（8ddd64fb1）**：
+  - 编译通过，没有新警告；回放 test1 / 6v6 / 6v6m2 / test1x / 6v6x / m2n / m3n / m3b 都是 0 差（m4n 照旧单列）。
+  - air_rally 25–28：d 档 4 行全过（h、o 档照旧 4 红）。1007>1002 第 229 帧开始，第 239 帧起飞完成转 1，第 292 帧到点回 0，之后以 90/秒绕点盘旋，离点 64–65。
+  - transform 25 行，h / d / o 三档全过。
+  - o = h：g3 128、sg 18、sf 12、g4 128，全 0 差。
+  - g4 d 对 h：CRC 变了 14 局（ai2、aitransport、game_allies、game_japan、lua_allies、orig_test9_1、pf_survey2–6 / 12、slaves、tech），失败行一条没变，g4 新红 0。aitransport 29 照旧红。
+  - 退出码都是 0，加载日志没有新错误。
+  - spawninside 的 h、d CRC 相同，这个场景分不出新旧（HEAD 的出口点本来就在原点）；出生点改动只体现在 slaves 的 CRC 变化上。
+  - 诊断 e13sm14diag 查明了 1002 卡住的原因（[park] 230：在 1007 里却处于“地面”状态，滑行移动器速度 0.667，z 一直钉住）。
+- **场景**：air_rally（第 25–28 行，期望不变）；airfield、carrier、air_rearm、air_attack、air_divebomb、air_down2、air_full、slaves、slaves_hover、transform（不退步）；新场景 spawninside（维修无人机出生在机场原点：新做法下断言，旧做法只报告。h = d，分不出新旧，只守行为，留作出生点的回归守护）。
+- **改动文件**：SpawnBehavior.h（+3）、SpawnBehavior.cpp（+10）、ParkingPlaceBehavior.cpp（+30）、JetAIUpdate.h（+3）、SageObjectImport.cpp（+3）、RA3FsmTable.cpp（+39）、GgcPoolTable.inl（+1）、GgcMemory.cpp（+1 −1，只是计数那一行）；场景 tools/ra3/scenarios/spawninside.txt（新）。
+
 ### 规则 4 · 状态机 S-F 第 1 部分（SM-16 / SM-09）：幻影坦克的 79 守卫原地（GGC_RA3_DISGUISE_COND_OLD）；将军式移动状态结束时清 AI392（GGC_RA3_ARRIVE_EXTRA_OLD），默认新
 - **范围**：收尾清单 SM-16、SM-09。模式 7 的 68 等可达行等 SM-01 普查后再加（S-F 第 2 部分）。
 - **SM-16**（IDA 第三十四轮 R34-48，E1）：81DEE0 先建 810BD0 的全部行，再把 93 / 16 / 79 / 94 / 95 换成伪装版；79 换成 C57900 UnitAIDisguiseGuardPositionState（和 16 同类），进入 7F62C0：守卫点 = 自己的位置。我们的 buildDisguiseRoot 给 79 换了子机和类名，但 RA3UnitGuardState::prepareChild 对 79 一律取根目标点。改：规则 4、类名是 UnitAIDisguiseGuardPositionState 的 79 取自己的位置。根 0 的四个条件和 88 / 78 / 90 与模式 7 一字不差，不用单做。

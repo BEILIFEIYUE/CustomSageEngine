@@ -122,6 +122,9 @@ public:
 	}
 
 	const Coord3D* friend_getProducerLocation() const { return &m_producerLocation; }
+	/// OpenCNC (rules 4, SM-14 1007) its producer location and parked start (getProducerLocation) now, not at its first update:
+	/// a Red Alert 3 airfield enters its 1007 as it is made (ParkingPlaceBehavior::exitObjectViaDoor)
+	void ra3TakeProducerLocation() { getProducerLocation(); }
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getJetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
 	Bool friend_keepsParkingSpaceWhenAirborne() const { return getJetAIUpdateModuleData()->m_keepsParkingSpaceWhenAirborne; }
 	Bool friend_needsRunway() const { return getJetAIUpdateModuleData()->m_needsRunway; }
