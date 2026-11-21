@@ -1,0 +1,63 @@
+# plus8 (E10 11-21; the user via the coordinator: the "+8 after the re-send" check; t35a 3: the original's kept ability,
+# re-sent when its busy time is over, unpacks from the frame after: 1021's kamikaze re-sent 2260 -> unpack from 2261 ->
+# trigger 2268, re-send + 8 = 1 + UnpackTime 0.5 s (7 frames)). Ours: does a given-back ability start its unpack in the
+# give-back's frame (G + U) or the next (G + 1 + U)?
+# Natasha's PilotSnipe (SovietCommandoTech1.xml: UnpackTime 2 s = 30 frames, BusyForDuration 0.2 s = 3 frames,
+# StartAbilityRange 500; she lives on); no scrambler near (S-A5 not in play). Four Natashas n1..n4, each told at 10 to
+# snipe a Guardian t 400 east (as abilitybusy's na: order at logic 12, faces 13, trigger 43, busy till 46; logic = the
+# scenario's frame + 2), then once to snipe a second Guardian u 470 east (the same line: no turn): n1 at 41, n2 at 42, n3
+# at 43, n4 at 44 (logic 43 ... 46, the busy frames), so it is kept and given back once the busy time is over (47).
+# Test means: the snipe's recharge would refuse the second order ("is not ready", the first run): "charge" makes the
+# power ready just before it (R6.8's, the recharge only; the busy time and the kept order are untouched).
+# Read from [ra3stored] (GGC_RA3_STORED_LOG=1): G (the give-back) and the second trigger ("busy till f + 3" put on at f).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn n1 me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn t1 enemy AlliedAntiVehicleVehicleTech1 near n1 400 0 facing 180
+0: spawn u1 enemy AlliedAntiVehicleVehicleTech1 near n1 470 0 facing 180
+0: spawn n2 me SovietCommandoTech1 near start -900 -760 facing 0
+0: spawn t2 enemy AlliedAntiVehicleVehicleTech1 near n2 400 0 facing 180
+0: spawn u2 enemy AlliedAntiVehicleVehicleTech1 near n2 470 0 facing 180
+0: spawn n3 me SovietCommandoTech1 near start -900 -620 facing 0
+0: spawn t3 enemy AlliedAntiVehicleVehicleTech1 near n3 400 0 facing 180
+0: spawn u3 enemy AlliedAntiVehicleVehicleTech1 near n3 470 0 facing 180
+0: spawn n4 me SovietCommandoTech1 near start -900 -480 facing 0
+0: spawn t4 enemy AlliedAntiVehicleVehicleTech1 near n4 400 0 facing 180
+0: spawn u4 enemy AlliedAntiVehicleVehicleTech1 near n4 470 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: t1 stop
+6: u1 stop
+6: t2 stop
+6: u2 stop
+6: t3 stop
+6: u3 stop
+6: t4 stop
+6: u4 stop
+10: measure n1
+10: n1 ability RA3_SpecialPower_PilotSnipe t1
+10: measure n2
+10: n2 ability RA3_SpecialPower_PilotSnipe t2
+10: measure n3
+10: n3 ability RA3_SpecialPower_PilotSnipe t3
+10: measure n4
+10: n4 ability RA3_SpecialPower_PilotSnipe t4
+41: n1 charge RA3_SpecialPower_PilotSnipe
+41: n1 ability RA3_SpecialPower_PilotSnipe u1
+42: n2 charge RA3_SpecialPower_PilotSnipe
+42: n2 ability RA3_SpecialPower_PilotSnipe u2
+43: n3 charge RA3_SpecialPower_PilotSnipe
+43: n3 ability RA3_SpecialPower_PilotSnipe u3
+44: n4 charge RA3_SpecialPower_PilotSnipe
+44: n4 ability RA3_SpecialPower_PilotSnipe u4
+every 10: report n1 n2 n3 n4 t1 u1
+# The expectation (S-A1b; basis t35a 1021: re-sent 2260 -> unpack from 2261 -> trigger 2268, the original's only sample;
+# STAND-IN scope: the kept power's give-back only, not a first order): n1's kept snipe is given back at logic 47 (G) and
+# unpacks from 48, so it triggers at 78 = G + 1 + UnpackTime (30), busy (IGNORE_AI_COMMAND) from then. The scenario's
+# frame s is logic s + 2, its expectations after that frame's update (p8b 11-21: busy at s 75-78 with the trigger at 77,
+# 76-79 with it at 78): not busy at 75 (logic 77), busy at 76 (logic 78). Before S-A1b (GGC_RA3_REEXEC_DELAY_OLD=1) the
+# trigger is at 77: line 75 red.
+75: expect n1 nostatus IGNORE_AI_COMMAND
+76: expect n1 status IGNORE_AI_COMMAND
+120: quit

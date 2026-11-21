@@ -4726,12 +4726,19 @@ void AIUpdateInterface::ra3GiveKeptCommand()
 		if (gone)
 			return;
 		ra3DupForget();	// (S-B; r34 A (c), E1: 7D9F10)
+		// OpenCNC (rules 4, S-A1b; t35a, E3: 1021's kamikaze re-sent at 2260 unpacks from 2261, triggers 2268 = the re-send
+		// + 1 + its UnpackTime) the power given back starts its steps the next frame. GGC_RA3_REEXEC_DELAY_OLD=1: this frame,
+		// as before. STAND-IN scope: one sample of the original (1021); only this path (a kept power), not a first order
+		const Bool ra3Delay = Pathfinder::ra3Rules4Game() &&
+			!( GGC_LOGIC_ENV("GGC_RA3_REEXEC_DELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_REEXEC_DELAY_OLD")[0] == '1' );
+		RA3SpecialAbilityUpdate::setReexecDelay(ra3Delay);
 		if (target != nullptr)
 			spm->doSpecialPowerAtObject(target, m_ra3KeptPowerOptions);
 		else if (m_ra3KeptPowerAtPos)
 			spm->doSpecialPowerAtLocation(&m_ra3KeptPowerPos, m_ra3KeptPowerAngle, m_ra3KeptPowerOptions);
 		else
 			spm->doSpecialPower(m_ra3KeptPowerOptions);
+		RA3SpecialAbilityUpdate::setReexecDelay(FALSE);
 		return;
 	}
 	if (!m_ra3HasCurrent || m_ra3Current.getCommandType() == AICMD_NO_COMMAND)

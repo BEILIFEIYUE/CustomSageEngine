@@ -198,6 +198,11 @@ public:
 	/// (the BUSY package, B1) a status on or off by Red Alert 3's name (RA3WeaponStatuses, and the engine's of that name where
 	/// it mirrors): AIUpdateInterface's busy time (IGNORE_AI_COMMAND)
 	static void setNamedStatus(Object *obj, const char *status, Bool on);
+	/// OpenCNC (rules 4, S-A1b) set by AIUpdateInterface::ra3GiveKeptCommand around a kept power's order given back when the
+	/// busy time is over: its first steps (the unpack's start) the next frame, not this one (t35a, E3: 1021's kamikaze re-sent
+	/// at 2260 unpacks from 2261, triggers 2268); off again after the order
+	static void setReexecDelay(Bool on) { s_reexecDelay = on; }
+	static Bool s_reexecDelay;	///< (S-A1b) see setReexecDelay (within one call: not saved)
 	/// (the BUSY package, B4) rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1: its Options from AbilityOptions
 	static Bool optParseOn();
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it

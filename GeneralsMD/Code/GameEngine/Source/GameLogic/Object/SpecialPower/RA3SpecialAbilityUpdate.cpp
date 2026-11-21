@@ -214,6 +214,9 @@ static bool logAbility()
 	return on;
 }
 
+/// OpenCNC (rules 4, S-A1b) see setReexecDelay
+Bool RA3SpecialAbilityUpdate::s_reexecDelay = FALSE;
+
 //-------------------------------------------------------------------------------------------------
 /** (S3-3, IDA round 11 11.6) GGC_RA3_ABILITY_FSM_OLD=1: a command does not call an ability off, its unit idle (not busy)
 	* during its stages, as before */
@@ -323,7 +326,9 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	if (!abilityTimingOld())
 	{
 		getObject()->setModelConditionFlags(d->m_activeConditions);
-		TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame());
+		// OpenCNC (rules 4, S-A1b) a kept power's order given back when the busy time is over (setReexecDelay): from the next
+		// frame (t35a, E3: 1021 re-sent 2260, unpack from 2261, trigger 2268); a first order as before
+		TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame() + (s_reexecDelay ? 1 : 0));
 	}
 	else
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
