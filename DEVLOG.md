@@ -129,6 +129,36 @@
 
 ## 2026-11-06
 
+### 规则 4 · 命令记忆 S-B4：闲置状态的攻击（830470）和攻击地面里的就近攻击（76EA80）进重复命令过滤（调试开关 GGC_RA3_DUPCMD_MOD_IDLE_OLD / GGC_RA3_DUPCMD_MOD_ATKPOS_OLD；总开关 S-B3 的 GGC_RA3_DUPCMD_MODULES_OLD）
+- **范围**：
+  - 依据：IDA 第三十五轮结果 A R35-02 第 8 条；pf28.c 830470 AI_idleStep 的伪代码（E1）；ai26.c 76EA80 AIUpdateInterface_order9（E1；787500 case 14 → vt+208）；r35_tools/a_cmdb_out.tsv（E2：71B320 cmd 1、572280 cmd 11、572310 cmd 12，b 都是 1）。
+  - 叠在 S-B3 上（用它的 ra3DupModuleOn）。
+  - 调查见 ~/p2tools/land/diag/e11/idle_gap.md。
+- **原版**：
+  - 830470 是 AIIdleState 的 update，顺序是：驱散者 → 箱子（71B320 cmd 1，来源 2）→ 禁用检查 → 心情目标（cmd 11，Flag_bitOrSlot 时 cmd 12；射击数 0x7FFFFFFF，来源 2）。三条都经 787500 / 6EFC50。
+  - 76EA80（攻击地面的执行）：武器模板 +144 为正时，在目标点那么大的范围内找能打的物体；找到就发 cmd 11（这条攻击的射击数和来源），也经 787500。
+- **我们原来**：AIIdleState::update 的 aiMoveToObject / aiAttackObject / aiGuardRetaliate，以及 privateAttackPosition 的 aiAttackObject，都不在 Ra3DupOrderScope 里，不进过滤。
+- **改动**（规则 4；调试开关 =1 或 MODULES_OLD=1 回到旧行为）：
+  - AIStates.cpp：在 AIIdleState::update 找箱子之前开一个作用域，把箱子、心情目标、GUARD 三处都包进去。
+  - AIUpdate.cpp：privateAttackPosition 的 aiAttackObject(victim) 包进作用域。
+  - 两处都要 Pathfinder::ra3Rules4Game()。
+- **STAND-IN**：
+  - 原版的 cmd 12 那一支（Flag_bitOrSlot，E0）我们没有，总是发 11；
+  - 我们的 GUARD 走 guard-retaliate（54，原版没有这个命令号），当作 11；
+  - 原版的上一条命令槽留下外层的 14，我们留下的是 11；
+  - 红警 3 的武器没有我们的 ContinueAttackRange，76EA80 那一支在红警 3 数据下不会跑；
+  - 三个问题记 r36 第 14 条。
+- **新场景** tools/ra3/scenarios/idlegap.txt：两门苏军哨戒炮各自打一辆举火的守护者；第 45 帧把两辆都瞬移到 600 外。
+  - sg 的目标第 65 帧回来，还在第一次攻击后的 75 帧内：新做法第 66–92 帧不开火，旧做法立刻再打。
+  - s2 的目标第 130 帧才回来，作对照：两种做法都再打。
+- **验证**：冒烟 sb4b（E10 按 b27e63cdf 重 prep，加的行与 E11 在 722a73759 上的一字不差；60 分钟）：
+  - 将军回放、m2n / m3n / m3b 0 差，m3f 组 = h；g3（规则 3，128 局）d = h；新警告 0；加载日志无新报错行。
+  - o（两个调试开关 =1）= h：g3 / sg / g4 的 CRC 和失败行、idlegap 的 CRC 都相同。
+  - g4 d 对 h：128 局 CRC 一局不变，新红 0。
+  - idlegap：h 第 31 行红（sg 在 66–92 帧又打了 4 发）；d 全过（66–92 帧 0 发，160 帧时 11 发，h 18 发；对照 s2 两档都再打）；o 全过（第 32 行 4 发 > 0）。
+  - E11 担心的“目标瞬移出视野后攻击不结束”没有发生：d 和 h 分得开。
+- **改动文件**：AIStates.cpp、AIUpdate.cpp，新场景 idlegap.txt。
+
 ### 规则 4 · 状态机 S-A4b（S-A4 的修补）：开关切换时，单位自己的状态机已经把它带进别的工作状态，就不交还旧命令（GGC_RA3_GIVEBACK_CURRENT_OLD），默认新
 - **起因**：mining 第 66 行（DEFERRED 281，E11 M6 + e11sm1 定位）。日本矿车掏枪（ToggleDeployWeapon，RECONSTITUTE）时，S-A4 在切换那一帧把"最后下过的命令"（m_ra3Current）交还了。矿车自己的采矿循环（模式 10 的 105 / 14 / 2000-2003）不经过命令，所以那条命令是出生时的出厂路径（命令 10 FOLLOW_EXITPRODUCTION_PATH，第 3 帧）。结果矿车往精炼厂开了约 45，收枪后 5 帧还没动。只设 GGC_RA3_TOGGLE_GIVEBACK_OLD=1 时这一行就过。
 - **原版**：

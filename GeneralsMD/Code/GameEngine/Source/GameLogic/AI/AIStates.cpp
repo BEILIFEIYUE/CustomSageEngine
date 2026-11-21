@@ -1490,6 +1490,14 @@ StateReturnType AIIdleState::update()
 			}
 		}
 
+		// OpenCNC (rules 4, S-B4; r35 R35-02 (8), pf28.c 830470 AI_idleStep, E1: 71B320 cmd 1 (the crate), 572280 cmd 11 /
+		// 572310 cmd 12 (the mood target), source 2, b = 1: all through 787500) this state's commands go through the
+		// repeated-command filter (AIUpdateInterface::ra3DupDrops). STAND-IN: 572310 (cmd 12 when Flag_bitOrSlot, E0) not
+		// ours: 11 always; our GUARD branch's guard-retaliate (54, R5.7: no such command in the original) taken as the 11.
+		// GGC_RA3_DUPCMD_MOD_IDLE_OLD=1 (DEBUG) or GGC_RA3_DUPCMD_MODULES_OLD=1: not
+		AIUpdateInterface::Ra3DupOrderScope ra3Entry( Pathfinder::ra3Rules4Game() &&
+			AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_IDLE_OLD" ) );
+
 		// Check to see if we have created a crate we need to pick up.
 		Object* crate = ai->checkForCrateToPickup();
 		if (crate)

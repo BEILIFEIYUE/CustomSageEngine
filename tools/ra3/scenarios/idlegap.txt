@@ -1,0 +1,38 @@
+# S-B4 (r35 R35-02 (8); pf28.c 830470 AI_idleStep, E1: the idle state's mood target is attacked by command 11 through 787500,
+# b = 1: remembered, so the same target taken again within 75 frames of the last command passed is dropped, 6EFC50): rules 4
+# unless GGC_RA3_DUPCMD_MOD_IDLE_OLD=1 / GGC_RA3_DUPCMD_MODULES_OLD=1. Two Soviet sentry guns (their root 0 runs the idle
+# state's mood targeting: no stance module on a structure, S-D) each take an enemy Guardian put 150 from it (holding its
+# fire). At 45 both Guardians are warped 600 away (out of sight, no command: the attack ends, the gun idles again).
+#   sg: e1 is warped back at 65, within 75 frames of sg's first attack (it took e1 at 20 or after): the new way drops the
+#       idle state's second attack on e1 till 75 frames after the first, so no shot from 66 to 92; the old way shoots again.
+#   s2 (control): e2 is warped back at 130, after the 75 frames: both ways shoot again.
+# Risk to look at in the smoke's [fsm] log: whether the gun's attack (S-D's 10 AimFireAtObject) ends when its target is
+# warped out of sight; if it does not, sg keeps its target and the lines below cannot tell the ways apart.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as structfsm.txt);
+#   without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp1 me SovietPowerPlant near start -500 600 facing 270
+0: spawn pp2 me SovietPowerPlant near start -250 600 facing 270
+0: spawn sg me SovietBaseDefenseGround near start 0 200 facing 0
+0: spawn s2 me SovietBaseDefenseGround near start -400 -480 facing 0
+2: expect power enough
+20: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near sg 150 0 facing 180
+20: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near s2 150 0 facing 180
+20: e1 stance HOLD_FIRE
+20: e2 stance HOLD_FIRE
+40: expect sg attacking e1
+40: expect s2 attacking e2
+45: e1 warp near sg 600 0
+45: e2 warp near s2 600 0
+60: report sg s2 e1 e2
+65: e1 warp near sg 150 0
+66: measure sg
+92: ifr4new GGC_RA3_DUPCMD_MODULES_OLD ifr4new GGC_RA3_DUPCMD_MOD_IDLE_OLD expect sg shots = 0
+92: ifr4old GGC_RA3_DUPCMD_MOD_IDLE_OLD expect sg shots > 0
+130: e2 warp near s2 150 0
+131: measure s2
+160: expect sg shots > 0
+160: expect s2 shots > 0
+170: report sg s2 e1 e2
+171: quit

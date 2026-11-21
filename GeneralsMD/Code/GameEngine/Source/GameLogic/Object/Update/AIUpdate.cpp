@@ -6271,6 +6271,12 @@ void AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxShotsT
 
 		if (victim)
 		{
+			// OpenCNC (rules 4, S-B4; r35 R35-02 (8), ai26.c 76EA80 order9 (787500 case 14 -> vt+208), E1: 572280 cmd 11 with
+			// the attack's shots and source, b = 1: through 787500) through the repeated-command filter. STAND-IN: the
+			// original's last-command slot keeps the outer 14 (its 787500 tail runs after this one's), ours the 11; Red Alert 3's
+			// weapons have no ContinueAttackRange of ours (0: this way not taken; the original's +144 field E0).
+			// GGC_RA3_DUPCMD_MOD_ATKPOS_OLD=1 (DEBUG) or GGC_RA3_DUPCMD_MODULES_OLD=1: not
+			Ra3DupOrderScope ra3Entry( Pathfinder::ra3Rules4Game() && ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATKPOS_OLD" ) );
  			aiAttackObject(victim, maxShotsToFire, cmdSource);
 			return;
 		}
