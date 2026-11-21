@@ -185,6 +185,7 @@
 #include "Common/ResourceGatheringManager.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (F11: SupplyTruckAIInterface)
+#include "GameLogic/Module/SupplyWarehouseDockUpdate.h"	// OpenCNC (rules 4, M4: the ore mine's crane)
 #include "GameLogic/Module/JetAIUpdate.h"	// (F10: its own states, the pads)
 #include "Common/SpecialPower.h"	// (F7: 96's power)
 #include "Common/ThingTemplate.h"	// (S-D: getRA3VisionScanMultiplier)
@@ -5547,6 +5548,22 @@ private:
 };
 RA3SetDestinationBoneState::~RA3SetDestinationBoneState() { }
 
+/// OpenCNC (rules 4, M4 / SM-11) the ore mine's dock when its own machine (810440, RA3OreNodeState) drives its crane and
+/// this is 801070's 2009 (param 0); nullptr: the dock's crane timeline as before (R6.1; GGC_RA3_ORENODE_OLD=1, or the
+/// mine's machine out of the crane's loop). craneDock: the mine's dock with a crane, whoever drives it
+SupplyWarehouseDockUpdate *craneDock( SageState *state )
+{
+	if ( state->getDef().param != 0 )
+		return nullptr;
+	SupplyWarehouseDockUpdate *dock = dynamic_cast<SupplyWarehouseDockUpdate *>( goalDock( state ) );
+	return dock && dock->hasRA3Crane() ? dock : nullptr;
+}
+SupplyWarehouseDockUpdate *nodeDrivenDock( SageState *state )
+{
+	SupplyWarehouseDockUpdate *dock = craneDock( state );
+	return dock && dock->ra3NodeDriven() ? dock : nullptr;
+}
+
 /// (F11) 801070's 2009 UnitAIWaitForDeliveryState (enter 7EDEC0, update 7EDF30, cleanup 7EDF60, fminer.c 2728-2872,
 /// E1: the node's dock must serve the miner (6E4590), else failure; the node's crane started (6D4940(.., 0, 1)); the
 /// miner remembers the node (miner+924+52) and starts its wait with the node's time (7622B0); success once the miner
@@ -5574,6 +5591,14 @@ public:
 		else if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
 			if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->ra3RootMachine() ) )
 				root->setRA3OreNode( getMachineGoalObject()->getID() );
+		// OpenCNC (rules 4, M4) the mine's own machine gives the load (7EDEC0, E1): its dock must serve the miner (6E4590),
+		// else failure; the crane told that a miner waits (6D4940(crane, 0, 1)); no action() then
+		if ( SupplyWarehouseDockUpdate *node = nodeDrivenDock( this ) )
+		{
+			if ( !node->hasSupplies() )
+				return STATE_FAILURE;
+			node->ra3MinerWaits( getMachineOwner()->getID() );
+		}
 		m_next = TheGameLogic->getFrame() + delay();
 		return STATE_CONTINUE;
 	}
@@ -5582,6 +5607,11 @@ public:
 		DockUpdateInterface *dock = goalDock( this );
 		if ( dock == nullptr )
 			return STATE_FAILURE;
+		// OpenCNC (rules 4, M4; 7EDF30, E1: success once the miner module's +56 says it is loaded) the load is the mine's
+		// machine's (its 2003); the dock closed or empty: success, as action() false before
+		if ( SupplyWarehouseDockUpdate *node = nodeDrivenDock( this ) )
+			return ( !dock->isDockOpen() || !node->hasSupplies() || node->ra3MinerLoaded( getMachineOwner()->getID() ) )
+				? STATE_SUCCESS : STATE_CONTINUE;
 		if ( TheGameLogic->getFrame() < m_next )
 			return STATE_CONTINUE;
 		m_next = TheGameLogic->getFrame() + delay();
@@ -5593,6 +5623,10 @@ public:
 	{
 		if ( getDef().param == 1 )
 			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", FALSE );
+		// OpenCNC (rules 4, M4; 7EDF60, E1: +56 cleared) the miner no longer waits (whoever drives the crane now: a wait set
+		// while the mine's machine drove it is not left behind; nothing to clear else)
+		if ( SupplyWarehouseDockUpdate *node = craneDock( this ) )
+			node->ra3MinerLeaves( getMachineOwner()->getID() );
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -5615,6 +5649,74 @@ private:
 	UnsignedInt m_next;
 };
 RA3DockActionState::~RA3DockActionState() { }
+
+/// OpenCNC (rules 4, M4 / SM-11) the ore mine's own machine, 810440 OreNodeStateMachine (mode 8; RA3FsmTable.inl's rows,
+/// E2; IDA round 20 fminer.c, E1): param 0 2002 UnitAIWaitForMinerState (7EDFC0: a miner on the table waits, its
+/// 7EDEC0 set the crane's flag), 1 2003 UnitAIDeliverState (81F620 AI_deliverStep: the load is the miner's, 6D48C0 sets
+/// its module's +56), 2 2004 UnitAIMoveToExtractState, 3 2000 UnitAIExtractState, 4 2001 UnitAIMoveToDeliverState (the
+/// three timed: 7EF3C0, one less each update, success at 0). The crane's animation per state as the dock's phases (0 / 1 /
+/// 2 / 3 / 4). Q36 R36-04 (E1 + asm): the times trunc(seconds) x 15 (2004 MoveToExtractTime, 2000 ExtractTime, 2001
+/// MoveToDeliverTime, 2003 DeliveryTime: the dock's, ra3WholeSecondsFrames); 2002 (7EDFC0) never fails; 2003 with no
+/// miner (it went) succeeds too; 2003 gives the worth / D each frame and the rest at its end (81F620 / 71C990); a state
+/// entered in the frame the last one ended, its first update the next (609B20). STAND-IN: a time under 1 s (0 frames)
+/// would stick the original (7EF3C0 wraps); none in the data; ours goes on. The times and the miner are the dock's
+class RA3OreNodeState : public SageState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3OreNodeState, "RA3OreNodeState" )
+public:
+	RA3OreNodeState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
+	virtual StateReturnType onEnter() override
+	{
+		SupplyWarehouseDockUpdate *dock = nodeDock();
+		if ( dock == nullptr )
+			return STATE_CONTINUE;
+		dock->ra3SetNodeDriven();
+		switch ( getDef().param )
+		{
+			case 0: dock->ra3NodePhase( 0, 0 ); break;
+			case 1: dock->ra3NodeStartDelivery(); break;
+			case 2: dock->ra3NodePhase( 2, SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( dock->ra3MoveToExtractTime() ) ); break;
+			case 3: dock->ra3NodePhase( 3, SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( dock->ra3ExtractTime() ) ); break;
+			default: dock->ra3NodePhase( 4, SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( dock->ra3MoveToDeliverTime() ) ); break;
+		}
+		return STATE_CONTINUE;
+	}
+	virtual StateReturnType update() override
+	{
+		SupplyWarehouseDockUpdate *dock = nodeDock();
+		if ( dock == nullptr )
+			return STATE_CONTINUE;
+		dock->ra3SetNodeDriven();	// (also here: the dock may come after the machine's first enter)
+		if ( getDef().param == 0 )
+			return dock->ra3NodeMinerWaiting() ? STATE_SUCCESS : STATE_CONTINUE;
+		if ( !dock->ra3NodePhaseDone() )
+		{
+			if ( getDef().param == 1 )
+				dock->ra3NodeDeliverStep();	// (81F620: the worth / D each frame)
+			return STATE_CONTINUE;
+		}
+		if ( getDef().param == 1 )
+			dock->ra3NodeDeliver();
+		return STATE_SUCCESS;
+	}
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+	}
+	virtual void loadPostProcess() override { }
+private:
+	SupplyWarehouseDockUpdate *nodeDock()
+	{
+		SupplyWarehouseDockUpdate *dock = dynamic_cast<SupplyWarehouseDockUpdate *>( getMachineOwner()->getDockUpdateInterface() );
+		return dock && dock->hasRA3Crane() ? dock : nullptr;
+	}
+};
+RA3OreNodeState::~RA3OreNodeState() { }
+State *makeOreNode( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3OreNodeState)( machine, def ); }
 
 /// (F11) 800A80's 2014 UnitAIKillMinerState (enter 7EDCF0, fminer.c 2632-2663, E1: the refinery's +828 module's virtual
 /// +100(0) and, with a result, an event for the miner, 79EA50; update 7EF2A0: success). Not reached here (7FDFD0 is
@@ -7423,6 +7525,45 @@ void buildStructureRoots()
 	}
 }
 
+/// OpenCNC (rules 4, M4 / SM-11) 810440 OreNodeStateMachine (mode 8; RA3FsmTable.inl: 2002 the default, its rows' order):
+/// the ore mine's crane (RA3OreNodeState); 0 / 42 / 13 as the structures'
+const SageFsm::StateDef ORE_NODE_ROOT_ROWS[] =
+{
+	{ 2002, "UnitAIWaitForMinerState", &makeOreNode, 0, 2003, 2004, nullptr, 0, nullptr, 0 },
+	{ 2003, "UnitAIDeliverState", &makeOreNode, 1, 2004, ra3Of( AI_IDLE ), nullptr, 0, nullptr, 0 },
+	{ 2004, "UnitAIMoveToExtractState", &makeOreNode, 2, 2000, ra3Of( AI_IDLE ), nullptr, 0, nullptr, 0 },
+	{ 2000, "UnitAIExtractState", &makeOreNode, 3, 2001, 2001, nullptr, 0, nullptr, 0 },
+	{ 2001, "UnitAIMoveToDeliverState", &makeOreNode, 4, 2002, 2002, nullptr, 0, nullptr, 0 },
+	{ ra3Of( AI_IDLE ), "UnitAIIdleState", &makeIdle, (Int)( AI_IDLE ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr,
+		SageFsm::SF_IDLE },
+	{ ra3Of( AI_BUSY ), "UnitAIIdleState", &makeIdle, (Int)( AI_BUSY ), ra3Of( AI_IDLE ), ra3Of( AI_IDLE ), nullptr, 0, nullptr,
+		SageFsm::SF_IDLE },
+	{ ra3Of( AI_DEAD ), "UnitAIDeadState", &makeDead, (Int)( AI_DEAD ), ra3Of( AI_DEAD ), ra3Of( AI_DEAD ), nullptr, 0, nullptr, 0 },
+};
+SageFsm::StateDef s_oreNodeRootRows[ sizeof(ROOT_ROWS) / sizeof(ROOT_ROWS[0]) ];
+SageFsm::MachineDef ORE_NODE_ROOT = { "RA3OreNodeRoot", 0, s_oreNodeRootRows, ROOT_COUNT };
+
+/// (rules 4, M4) GGC_RA3_ORENODE_OLD=1: mode 8 on ROOT's rows (and its name), the dock's crane timeline (R6.1), as before
+Bool oreNodeOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ORENODE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORENODE_OLD")[0] == '1';
+	return old;
+}
+
+/// (rules 4, M4) mode 8's rows, when the table is registered (as buildStructureRoots; at the game's start: the rules are
+/// set by then). Not a rules-4 game (Pathfinder::ra3Rules4Game: rules 3 with the state machines, m3f): ROOT's rows, as
+/// before (orenode_smoke 11-21: the m3f replays moved with the mine's machine on)
+void buildOreNodeRoot()
+{
+	const Bool old = oreNodeOld() || !Pathfinder::ra3Rules4Game();
+	const SageFsm::StateDef *rows = old ? ROOT_ROWS : ORE_NODE_ROOT_ROWS;
+	ORE_NODE_ROOT.count = old ? ROOT_COUNT : (UnsignedShort)( sizeof(ORE_NODE_ROOT_ROWS) / sizeof(ORE_NODE_ROOT_ROWS[0]) );
+	for ( UnsignedShort i = 0; i < ORE_NODE_ROOT.count; ++i )
+		s_oreNodeRootRows[i] = rows[i];
+	if ( old )
+		ORE_NODE_ROOT.name = ROOT.name;
+}
+
 /// (F2 part 2) the miners' modes 9 / 10 (OreMinerStateMachine 80FD40, OreMinerOffensiveStateMachine 810170): their 1 is
 /// UnitAIMoveToGoalState with 803CB0 too (their 7 goes to 999997, 9's 33 is a MoveToGoal: not the same rows, neutral).
 /// (F11) the miners' modes take these rows with the loop's (s_oreMinerRoot, buildOreMinerRoot)
@@ -8269,8 +8410,9 @@ const SageFsm::GameTable s_ra3Table =
 		// (F2 part 2) 3 HordeAIStateMachine is built over 7's 810BD0 (80F5F0): the same move rows
 		// (F10) the aircraft's: aircraftRoot (1 / 2 / 13 helicopters, 4 / 15 jets, 14 strafing runs)
 		// (S-D) 5 / 6: the structures' own roots (buildStructureRoots; GGC_RA3_STRUCT_ROOT_OLD=1: ROOT's rows)
+		// OpenCNC (rules 4, M4) 8: the ore mine's own root (buildOreNodeRoot; GGC_RA3_ORENODE_OLD=1: ROOT's rows)
 		&ROOT, aircraftRoot( 1 ), aircraftRoot( 2 ), &UNIT_ROOT, aircraftRoot( 4 ), &OFFENSIVE_STRUCTURE_ROOT, &STRUCTURE_ROOT, &UNIT_ROOT,
-		&ROOT, &s_oreMinerRoot, &s_oreMinerRoot, &ROOT, &s_disguiseRoot, aircraftRoot( 13 ), aircraftRoot( 14 ), aircraftRoot( 15 ),	// (12: round 24 D (c))
+		&ORE_NODE_ROOT, &s_oreMinerRoot, &s_oreMinerRoot, &ROOT, &s_disguiseRoot, aircraftRoot( 13 ), aircraftRoot( 14 ), aircraftRoot( 15 ),	// (12: round 24 D (c))
 	},
 	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
 	( 1u << SageFsm::SITE_UNIT ) | ( minerOld() ? 0u : 1u << SageFsm::SITE_SUPPLY_TRUCK )	// (F11: the miners)
@@ -8359,6 +8501,7 @@ void SageFsm::registerRA3Tables()
 		addUnitRootRow( DO_SPECIAL_POWER_ROW );	// (F7; F4's room in UNIT_ROOT)
 	buildOreMinerRoot();	// (F11)
 	buildStructureRoots();	// (S-D)
+	buildOreNodeRoot();	// (rules 4, M4)
 	buildAircraftRoots();	// (F10)
 	registerGame( &s_ra3Table );
 }

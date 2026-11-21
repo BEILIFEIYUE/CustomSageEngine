@@ -98,6 +98,31 @@ public:
 	UnsignedInt getRA3ActionTime() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3ActionTime; }
 	/// (Red Alert 3, the miner module) the crane serves the miner (action() is asked each frame till it is done)
 	Bool hasRA3Crane() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryTime > 0; }
+	/// OpenCNC (rules 4, M4 / SM-11) the mine's own machine (810440: RA3OreNodeState, RA3FsmTable.cpp) drives the crane: set by
+	/// its states (GGC_RA3_ORENODE_OLD=1: never; the crane's timeline here, R6.1). The miner's 801070 2009 (7EDEC0 / 7EDF30 /
+	/// 7EDF60, E1) sets the flag that it waits (the original's crane +24), waits for its load (its module's +56), clears them
+	void ra3SetNodeDriven() { m_ra3NodeDriven = TRUE; }
+	Bool ra3NodeDriven();							///< (M4) set, and the machine now in the crane's loop (2000-2004); else the timeline here
+	void ra3MinerWaits( ObjectID miner );
+	Bool ra3MinerLoaded( ObjectID miner ) const { return m_ra3WaitingMiner == miner && m_ra3Loaded; }
+	void ra3MinerLeaves( ObjectID miner );
+	void ra3NodePhase( Int phase, UnsignedInt frames );	///< (M4) a state of the mine's machine: its animation and its time
+	Bool ra3NodePhaseDone() const;
+	Bool ra3NodeMinerWaiting();						///< (M4) 2002: a miner waits on the table, not loaded yet
+	void ra3NodeStartDelivery();						///< (M4) 2003's enter: to the waiting miner over DeliveryTime
+	void ra3NodeDeliverStep();						///< (M4) 2003's update before its end: the worth / D this frame
+	void ra3NodeDeliver();							///< (M4) 2003's end: the load is the miner's (action()'s amounts)
+	/// (M4; Q36 R36-04, 810474: trunc(seconds) x 15, the seconds cut to whole ones first) a time of the mine's machine in
+	/// frames: our parsed frames (ceil of the seconds' frames) back to whole seconds. STAND-IN: exact for the data's
+	/// 3.5 / 2 / 3.5 / 2 s (45 / 30 / 45 / 30); a time just under a whole second would come out one second long
+	static UnsignedInt ra3WholeSecondsFrames( UnsignedInt frames )
+	{
+		const UnsignedInt f = (UnsignedInt)LOGICFRAMES_PER_SECOND;
+		return f > 0 ? frames / f * f : frames;
+	}
+	UnsignedInt ra3MoveToExtractTime() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3MoveToExtractTime; }
+	UnsignedInt ra3ExtractTime() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3ExtractTime; }
+	UnsignedInt ra3MoveToDeliverTime() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3MoveToDeliverTime; }
 
 	virtual void onDockReached( Object* docker ) override;
 	virtual void cancelDock( Object* docker ) override;
@@ -119,5 +144,13 @@ protected:
 	UnsignedInt m_ra3CraneTripStart;	///< when the crane went for the next load
 	UnsignedInt m_ra3CraneReady;		///< when it is back over the table with it
 	Int m_ra3CranePhase;				///< the animation shown
+	/// OpenCNC (rules 4, M4) the mine's machine's crane (saved, version 2, when it drives it)
+	Bool m_ra3NodeDriven;				///< set by the mine's machine's states (ra3NodeDriven: and it is in the crane's loop now)
+	ObjectID m_ra3WaitingMiner;			///< the miner whose 2009 waits on the table
+	Bool m_ra3Loaded;					///< it has its load (the original's miner module +56)
+	UnsignedInt m_ra3NodeEnd;			///< the frame the machine's timed state is done
+	Int m_ra3DeliverValue;				///< (M4) this delivery's worth (as action() reckons it)
+	Int m_ra3ValueGiven;				///< what 2003 has given of it frame by frame
+	Bool m_ra3Giving;					///< action() called by ra3NodeDeliver: the load only (not saved: within a call)
 
 };

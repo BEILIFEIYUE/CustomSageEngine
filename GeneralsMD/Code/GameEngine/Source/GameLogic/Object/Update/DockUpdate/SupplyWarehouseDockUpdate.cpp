@@ -100,6 +100,13 @@ SupplyWarehouseDockUpdate::SupplyWarehouseDockUpdate( Thing *thing, const Module
 	m_ra3CraneTripStart = 0;
 	m_ra3CraneReady = 0;
 	m_ra3CranePhase = 0;
+	m_ra3NodeDriven = FALSE;	// (rules 4, M4)
+	m_ra3WaitingMiner = INVALID_ID;
+	m_ra3Loaded = FALSE;
+	m_ra3NodeEnd = 0;
+	m_ra3DeliverValue = 0;
+	m_ra3ValueGiven = 0;
+	m_ra3Giving = FALSE;
 }
 
 SupplyWarehouseDockUpdate::~SupplyWarehouseDockUpdate()
@@ -130,6 +137,10 @@ void SupplyWarehouseDockUpdate::onDockReached( Object* docker )
 void SupplyWarehouseDockUpdate::cancelDock( Object* docker )
 {
 	// (the load dropped for a miner that went is lost; the crane goes for the next)
+	// OpenCNC (rules 4, M4) the mine's machine drives the crane: the miner no longer waits (its load, if on the way, lost)
+	if( hasRA3Crane() && docker && ra3NodeDriven() )
+		ra3MinerLeaves( docker->getID() );
+	else
 	if( hasRA3Crane() && docker && docker->getID() == m_ra3DeliveryDocker )
 		ra3CraneDelivered();
 	DockUpdate::cancelDock( docker );
@@ -172,10 +183,122 @@ void SupplyWarehouseDockUpdate::ra3SetCraneCondition( Int phase )
 }
 
 // ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, M4 / SM-11) the mine's own machine's crane (RA3OreNodeState, RA3FsmTable.cpp) */
+// ------------------------------------------------------------------------------------------------
+Bool SupplyWarehouseDockUpdate::ra3NodeDriven()
+{
+	// (the coordinator 11-21) only while the mine's machine is in the crane's loop (2000-2004): one taken out of it (an
+	// idle command) leaves the crane to the timeline here, as before (the worst case: the old way)
+	if( !m_ra3NodeDriven )
+		return FALSE;
+	AIUpdateInterface *ai = getObject()->getAI();
+	StateMachine *machine = ai ? ai->ra3RootMachine() : nullptr;
+	const StateID id = machine ? machine->getCurrentStateID() : INVALID_STATE_ID;
+	return id >= 2000 && id <= 2004;
+}
+
+void SupplyWarehouseDockUpdate::ra3MinerWaits( ObjectID miner )
+{
+	m_ra3WaitingMiner = miner;
+	m_ra3Loaded = FALSE;
+}
+
+void SupplyWarehouseDockUpdate::ra3MinerLeaves( ObjectID miner )
+{
+	if( m_ra3WaitingMiner == miner )
+	{
+		m_ra3WaitingMiner = INVALID_ID;
+		m_ra3Loaded = FALSE;
+	}
+	if( m_ra3DeliveryDocker == miner && ra3NodeDriven() )	// (the timeline's own delivery: cancelDock's, as before)
+	{
+		ra3FinishTurn();
+		m_ra3DeliveryDocker = INVALID_ID;	// (the load for a miner that went is lost)
+	}
+}
+
+void SupplyWarehouseDockUpdate::ra3NodePhase( Int phase, UnsignedInt frames )
+{
+	ra3SetCraneCondition( phase );
+	m_ra3NodeEnd = TheGameLogic->getFrame() + frames;
+}
+
+Bool SupplyWarehouseDockUpdate::ra3NodePhaseDone() const
+{
+	return TheGameLogic->getFrame() >= m_ra3NodeEnd;
+}
+
+Bool SupplyWarehouseDockUpdate::ra3NodeMinerWaiting()
+{
+	if( m_ra3WaitingMiner == INVALID_ID || m_ra3Loaded )
+		return FALSE;
+	if( TheGameLogic->findObjectByID( m_ra3WaitingMiner ) == nullptr )
+	{
+		m_ra3WaitingMiner = INVALID_ID;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void SupplyWarehouseDockUpdate::ra3NodeStartDelivery()
+{
+	const SupplyWarehouseDockUpdateModuleData *d = getSupplyWarehouseDockUpdateModuleData();
+	const UnsignedInt time = ra3WholeSecondsFrames( d->m_ra3DeliveryTime );	// (81F4C0: trunc(DeliveryTime) x 15)
+	ra3NodePhase( 1, time );
+	// (as action() reckons a trip's worth)
+	const Bool emptyTrip = d->m_ra3DeliveryAmount > 0 && m_boxesStored == 0;
+	m_ra3DeliverValue = d->m_ra3DeliveryAmount > 0 ? (Int)(( emptyTrip ? d->m_ra3DeliveryAmountWhenEmpty : d->m_ra3DeliveryAmount ) * d->m_ra3CashMultiplier + 0.5f) : 0;
+	m_ra3ValueGiven = 0;
+	Object *miner = m_ra3WaitingMiner != INVALID_ID && !m_ra3Loaded ? TheGameLogic->findObjectByID( m_ra3WaitingMiner ) : nullptr;
+	if( miner == nullptr )
+		return;
+	m_ra3DeliveryDocker = miner->getID();
+	m_ra3DeliveryEnd = m_ra3NodeEnd;
+	ra3StartTurn( miner, time );
+}
+
+void SupplyWarehouseDockUpdate::ra3NodeDeliverStep()
+{
+	const UnsignedInt time = ra3WholeSecondsFrames( getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryTime );
+	Object *miner = m_ra3DeliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3DeliveryDocker ) : nullptr;
+	AIUpdateInterface *ai = miner ? miner->getAIUpdateInterface() : nullptr;
+	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	if( truck == nullptr || time == 0 || m_ra3DeliverValue <= 0 )
+		return;
+	const Int step = m_ra3DeliverValue / (Int)time;
+	if( step > 0 )
+	{
+		truck->ra3AddCargo( step );
+		m_ra3ValueGiven += step;
+	}
+}
+
+void SupplyWarehouseDockUpdate::ra3NodeDeliver()
+{
+	Object *miner = m_ra3DeliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3DeliveryDocker ) : nullptr;
+	if( m_ra3DeliveryDocker != INVALID_ID )
+		ra3FinishTurn();
+	m_ra3DeliveryDocker = INVALID_ID;
+	if( miner == nullptr || miner->getID() != m_ra3WaitingMiner )
+		return;
+	// (the miner's ore shows: it is no longer docked)
+	miner->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+	// (81F620 -> 6D48C0(miner module, 0, 1), E1: loaded) the amounts as action() gives them; one that takes more (action()
+	// true) waits for the next delivery
+	m_ra3Giving = TRUE;
+	const Bool more = action( miner, nullptr );
+	m_ra3Giving = FALSE;
+	m_ra3ValueGiven = 0;
+	if( !more )
+		m_ra3Loaded = TRUE;
+}
+
+// ------------------------------------------------------------------------------------------------
 UpdateSleepTime SupplyWarehouseDockUpdate::update()
 {
 	UpdateSleepTime result = DockUpdate::update();
 	// OpenCNC (Red Alert 3, the miner module): the crane's trip for the next load, shown phase by phase
+	if( !ra3NodeDriven() )	// OpenCNC (rules 4, M4: the mine's machine drives the crane then)
 	if( hasRA3Crane() && m_ra3DeliveryDocker == INVALID_ID && m_ra3CranePhase >= 2 )
 	{
 		const SupplyWarehouseDockUpdateModuleData *d = getSupplyWarehouseDockUpdateModuleData();
@@ -200,7 +323,18 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 	// OpenCNC (Red Alert 3, the miner module): the crane gives the miner on the table its load over DeliveryTime (when
 	// it is back over the table with one), the table turning the miner about meanwhile; then the load is the miner's
 	// (below) and it drives out
-	if( hasRA3Crane() )
+	// OpenCNC (rules 4, M4) the mine's machine drives the crane: its 2003 gives the load (calling this: m_ra3Giving); a miner
+	// docked by Generals' machine (GGC_RA3_MINER_OLD=1) waits for it here as 801070's 2009 does
+	if( hasRA3Crane() && !m_ra3Giving && ra3NodeDriven() )
+	{
+		if( m_ra3WaitingMiner != docker->getID() )
+			ra3MinerWaits( docker->getID() );
+		if( !m_ra3Loaded )
+			return TRUE;
+		ra3MinerLeaves( docker->getID() );
+		return FALSE;
+	}
+	if( hasRA3Crane() && !m_ra3Giving )
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
 		if( m_ra3DeliveryDocker != docker->getID() )
@@ -254,7 +388,9 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 	if( ai && ai->gainOneBox( m_boxesStored ) )
 	{
 		if( ra3Value > 0 )
-			ai->ra3AddCargo( ra3Value );
+			// OpenCNC (rules 4, M4; Q36 R36-04, 81F620: the amount / D each frame, the rest at the end, 71C990) when the mine's
+			// machine gives it (m_ra3Giving), what its 2003 has given frame by frame is in already
+			ai->ra3AddCargo( ra3Value - ( m_ra3Giving ? m_ra3ValueGiven : 0 ) );
 		if( m_boxesStored == 0 && getSupplyWarehouseDockUpdateModuleData()->m_deleteWhenEmpty )
 		{
 			TheGameLogic->destroyObject( getObject() );
@@ -349,6 +485,9 @@ void SupplyWarehouseDockUpdate::xfer( Xfer *xfer )
 
 	// version
 	XferVersion currentVersion = 1;
+	// OpenCNC (rules 4, M4) 2: the mine's machine's crane (below), written only when the machine drives it
+	if( xfer->getXferMode() != XFER_CRC && m_ra3NodeDriven )
+		currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -357,6 +496,20 @@ void SupplyWarehouseDockUpdate::xfer( Xfer *xfer )
 
 	// boxes stored
 	xfer->xferInt( &m_boxesStored );
+
+	// OpenCNC (rules 4, M4) the mine's machine's crane
+	if( version >= 2 )
+	{
+		xfer->xferBool( &m_ra3NodeDriven );
+		xfer->xferObjectID( &m_ra3WaitingMiner );
+		xfer->xferBool( &m_ra3Loaded );
+		xfer->xferUnsignedInt( &m_ra3NodeEnd );
+		xfer->xferObjectID( &m_ra3DeliveryDocker );
+		xfer->xferUnsignedInt( &m_ra3DeliveryEnd );
+		xfer->xferInt( &m_ra3CranePhase );
+		xfer->xferInt( &m_ra3DeliverValue );
+		xfer->xferInt( &m_ra3ValueGiven );
+	}
 
 }
 

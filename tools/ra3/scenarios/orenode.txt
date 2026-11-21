@@ -1,0 +1,28 @@
+# orenode (rules 4, M4 / SM-11; E10 11-21): the ore mine's own machine (810440 OreNodeStateMachine: 2002 WaitForMiner ->
+# 2003 Deliver -> 2004 MoveToExtract -> 2000 Extract -> 2001 MoveToDeliver -> 2002; IDA round 20 fminer.c, E1: its 2003
+# gives the load, the miner's 801070 2009 only waits) drives the claw, not the dock's timeline (R6.1);
+# GGC_RA3_ORENODE_OLD=1: as before. The Soviet refinery by the north-west mine (as mining.txt) and its free miner m1; a
+# second miner m2 put by the refinery at 200, so that it comes to the mine while the claw is away for the next load and
+# waits for it. The claw's times (mining.txt): DeliveryTime 2 s, the trip 3.5 + 2 + 3.5 s.
+# CALIBRATION: the frames of the loads from the reports (the smoke adds GGC_RA3_DOCK_LOG=1: the claw's phases by frame,
+# and GGC_FSM_LOG=1: the mine's states); the expectations are amounts, both ways.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: money 0
+0: expect nw ore = 120
+30: find m1 SovietMiner near rf 0 0
+200: spawn m2 me SovietMiner near rf 150 0 facing 270
+every 4: report m1 m2
+# CALIBRATION (our scenario), set 11-21 from orenode_smoke run 2 (460fab3cd): the five lines pass in h, d and o. Their bases:
+#  300 m1 / nw: mining.txt's same lines (m1 from this refinery to this mine: loaded, one trip taken, by 300 at HEAD in rules
+#      4 and 3); the claw is over the table at the start (2002 the default; the timeline's first load at once) both ways.
+#  900 nw: m2's load too (it waits at most the claw's trip, 9 s, and its delivery, 2 s, after m1's), so two trips taken.
+#  900 money: two unloads at the refinery (mining.txt: m1 unloads by 460; m2 one trip behind: 250 + 250).
+300: expect m1 cargo = 250
+300: expect nw ore = 119
+900: expect nw ore <= 118
+900: expect money >= 500
+901: quit

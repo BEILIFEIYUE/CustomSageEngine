@@ -97,6 +97,7 @@
 { "RA3UpdateNodeState", 64, 32 },
 { "RA3SetDestinationBoneState", 64, 32 },
 { "RA3DockActionState", 64, 32 },
+{ "RA3OreNodeState", 64, 32 },	// OpenCNC (rules 4, M4): 810440's states (RA3FsmTable.cpp)
 { "RA3KillMinerState", 64, 32 },
 { "RA3EnterGoalState", 64, 32 },	// OpenCNC (rules 4, F6): 15 / 38 / 28 and their children 802190 / 802370 / 803590 (RA3FsmTable.cpp)
 { "RA3CanEnterState", 64, 32 },

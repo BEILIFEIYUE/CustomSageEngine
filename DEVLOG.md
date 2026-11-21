@@ -129,6 +129,49 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 M4（SM-11 模式 8）：矿点自己的状态机 810440 驱动矿爪（开关 GGC_RA3_ORENODE_OLD），默认新
+- **起因**：模式 8（矿点）原来用通用根 ROOT 的行，矿爪按码头里的时间线走（R6.1）。原版的矿点有自己的状态机 810440 OreNodeStateMachine，矿爪由它驱动，给矿也是它给，矿车的 801070 2009 只等着。
+- **依据**：
+  - IDA 第 20 轮 fminer.c（E1）、RA3FsmTable.inl 的行（E2）：2002 等矿车（默认状态）→ 2003 卸矿给矿车 → 2004 去取矿 → 2000 取矿 → 2001 回来 → 2002；
+  - Q36 R36-04（E1 + 汇编）：
+    - 时间 = 整秒截断后 × 15（trunc(秒) × 15）；
+    - 2003 每帧给 worth / D（整数除），剩下的在结束时一次给（81F620 / 71C990）；
+    - 2002 不会失败；2003 时矿车已走也算成功；
+    - 新状态在上一个结束的那一帧进入，下一帧才第一次更新（609B20）；
+    - 矿爪动画按状态切换；
+  - 数据：BaseOreNode 的 3.5 / 2 / 3.5 / 2 秒（去取矿 / 取矿 / 回来 / 卸矿）。
+- **改动**（只在规则 4 下生效；开关设 1 回到旧做法。不是规则 4 的局，即规则 3 带状态机的 m3f，登记表时照旧用 ROOT 的行）：
+  - RA3FsmTable.cpp：
+    - 新根 ORE_NODE_ROOT（上面五个状态加上闲置 / 忙碌 / 死亡），新状态类 RA3OreNodeState；
+    - 模式 8 的表项指向它，开局登记表时按规则和开关选行；
+    - 矿车的 2009（RA3DockActionState）：矿点的状态机驱动矿爪时，进入就挂上"矿车在等"的标记，等到装满为止，退出时清掉；它自己不再调 action()。
+  - SupplyWarehouseDockUpdate.h / .cpp：
+    - "矿点状态机驱动"只在状态机处于 2000–2004 这个循环里时成立；
+    - 记住在等的矿车；2003 每帧给一份、结束时补齐，已给的份数从 action() 的数目里扣掉；
+    - 状态机驱动时，码头自己的时间线 update() 不走；cancelDock 加了相应分支；
+    - 存档版本升到 2。
+  - GgcPoolTable.inl 加 RA3OreNodeState 一行；GgcMemory.cpp 的 static_assert 由 788 改为 789。
+- **STAND-IN**：
+  - 整秒截断：我们只有解析过的帧数（秒数换成帧时向上取整），先除 15 再乘 15 截回整秒。对数据里的 3.5 / 2 / 3.5 / 2 秒正好（45 / 30 / 45 / 30 帧）；但比整秒略少的时长（例如 2.99 秒）会多算一秒，原版是 2 秒、我们是 3 秒。
+  - 不到 1 秒的时间（0 帧）在原版会卡住（7EF3C0 减到负数后回绕），我们继续往下走；数据里没有这种时间。
+- **用户两行决定（11-21）**：
+  - mining.txt 第 41 行改为 `ifr4new GGC_RA3_ORENODE_OLD expect m1 cargo = 96`：依据 r36 R36-04 (3)，矿点每帧给 250 / 30 = 8，到第 85 帧是 96；原来期望 0，那是 R6.1 旧模型的结果。只在规则 4 且矿点状态机打开时检查；规则 2 / 3 本来不跑矿点状态机，ORENODE_OLD=1 时也不跑，都跳过这一行。
+  - aitransport.txt 第 29 行在规则 4 下作废，写成 `ifr4old GGC_RA3_AITRANSPORT29_CHECK expect …`：这是替身电脑 AI 的进攻时刻，没有原版数字，到电脑 AI 阶段再定；规则 2 / 3 照旧检查。AITRANSPORT29_CHECK 只是场景检查条件，不是代码开关，已 grep 确认没被用过，并登记进 proposed.txt。
+  - 两行都是原地修改，行数不变。
+- **新场景** tools/ra3/scenarios/orenode.txt：苏联矿厂放在西北矿点旁（同 mining.txt），送的矿车 m1，第 200 帧再放一辆 m2，让它在矿爪去取下一爪时赶到并等着。CALIBRATION 取自 orenode_smoke 第 2 次（460fab3cd），五行在 h、d、o 三档都过。依据：
+  - 300 帧的 m1 / 矿点两行：同 mining.txt 的相应行；
+  - 900 帧矿点：m2 也装了一次（最多等一趟 9 秒加卸矿 2 秒），共两趟；
+  - 900 帧钱：矿厂卸了两次，250 + 250。
+- **验证**：
+  - 冒烟 orenode_smoke 第 2 次与 v4 短核 orenode4_short（460fab3cd）：
+    - 将军回放与 crc_base 0 差且 = h；m2n / m3n / m3b 0 差；m3f 一组 = h（第 2 次时 M4 没限定规则 4，m3f 变了；v4 修好）；m4n 变了，只记录；
+    - g3 d = h；o = h（g3、sg、orenode、ra3_miner）；g4 d 128 局 CRC 与第 2 次的 d 相同；
+    - g4 d 失败行对 h：新红 mining 41、aitransport 29（由上面用户两行决定处理），新绿 aiemergency 23、mirv 50 51、powers3 55；
+    - 矿爪一趟：d 是 45 / 30 / 45 帧，h 是 53 / 30 / 53 帧；m1 的 cargo 每帧加 8（报告第 74 帧 8 …… 第 102 帧 232，第 104 帧 250），h 是一直 0、到第 104 帧一次 250；
+    - 新警告 0。
+  - ore4m（两行场景修改加进去）：四局 CRC 与短核的 d 相同；g4 mining 第 41 行 96 = 96 过，g4 aitransport 第 29 行不再查；g3 mining 第 41 行跳过，g3 aitransport 第 29 行 1472.8 < 2000 过。
+- **改动文件**：RA3FsmTable.cpp、SupplyWarehouseDockUpdate.h、SupplyWarehouseDockUpdate.cpp、GgcPoolTable.inl、GgcMemory.cpp；新场景 orenode.txt；mining.txt（第 41 行）、aitransport.txt（第 29 行）。
+
 ### 规则 4 · 状态机 S-A1b：忙碌结束时补执行的技能，推迟一帧再开始展开（开关 GGC_RA3_REEXEC_DELAY_OLD）
 - **起因**：t35a 的补核（用户 11-21 批准用小场景核）。原版 1021 的神风在忙碌结束时重发，2260 重发 → 下一帧 2261 才展开 → 2268 触发，等于重发后 + 1 + 展开时间。我们原来是补执行那一帧就开始展开，早一帧。
 - **依据**：t35a（E3）1021 的 2260 → 2261 → 2268，原版样本只有这一个。

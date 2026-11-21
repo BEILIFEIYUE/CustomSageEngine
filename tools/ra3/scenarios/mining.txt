@@ -38,7 +38,7 @@ every 60: report m1 m2 m3
 # (11-07, c611: miners go to the dock directly (81F0F0) and wait 15, rules 4 loads at 95, rules 3 at 110; at the mine and
 # still from 65-80 on by every version: 190 -> 170, logic 85; the windows below as well, old -> new in DEVLOG 11-06 c611)
 170: expect m1 still
-170: expect m1 cargo = 0
+170: ifr4new GGC_RA3_ORENODE_OLD expect m1 cargo = 96   # (11-21 user approved, per r36 R36-04 (3), 81F620, E1: the mine gives 250 / 30 = 8 a frame, the rest at the end; rules 4 with the mine's machine only: rules 2 / 3 and GGC_RA3_ORENODE_OLD=1 keep the timeline, 0 then)
 170: expect m1 distance nw < 80
 # loaded: 250 a trip, one trip less in the mine
 300: expect m1 cargo = 250
