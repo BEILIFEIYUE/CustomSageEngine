@@ -1068,6 +1068,8 @@ private:
 	AICommandParmsStorage m_ra3Current;			///< OpenCNC (IDA round 13): see ra3StoreCommand
 	AICommandParmsStorage m_ra3Stored;
 	Bool				m_ra3HasCurrent = FALSE;
+	Bool				m_ra3CurrentPending = FALSE;		///< OpenCNC (rules 4, S-A4b): m_ra3Current kept, its command not run yet
+	StateID			m_ra3CurrentState = INVALID_STATE_ID;	///< OpenCNC (rules 4, S-A4b): the root's state that command put the unit in
 	Bool				m_ra3HasStored = FALSE;
 	Bool				m_ra3RestorePending = FALSE;
 	Bool				m_ra3KeptWhileIgnoring = FALSE;	///< (the BUSY package, B3) see ra3GiveKeptCommand (not saved)

@@ -4324,9 +4324,36 @@ Bool AIUpdateInterface::ra3StoredLog()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, S-A4b) the root at rest, by its AIStateType: idle, guard or a stance's state (the original's 0 / 16 /
+	93 / 94 / 95, as ra3OrderStance's), where a command's end or failure leaves a unit, a stance's own fight in it included.
+	STAND-IN (e12sa4bdiag2, 11-21): the Tank Bounty Hunter's move or attack given back in its hole fails into 95 the frame
+	after and is given back again when it comes out (as before S-A4b, the original's: tbmove, togglegive); the miner's
+	loop (105 / 14 / 2000-2003) is not at rest: its exit path or an old order is not given back (mining 66) */
+static Bool ra3RootAtRest( StateID t )
+{
+	return t == (StateID)AI_IDLE || t == (StateID)AI_GUARD ||
+		t == (StateID)( RA3States::RA3_ONLY_BASE + RA3States::AGGRESSIVE ) ||
+		t == (StateID)( RA3States::RA3_ONLY_BASE + RA3States::HOLD_GROUND ) ||
+		t == (StateID)( RA3States::RA3_ONLY_BASE + RA3States::HOLD_FIRE );
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::ra3StoreCommand()
 {
 	m_ra3HasStored = m_ra3HasCurrent && m_ra3Current.getCommandType() != AICMD_NO_COMMAND;
+	// OpenCNC (rules 4, S-A4b) GGC_RA3_STORED_LOG: the state the switch sees and the one noted (reads only)
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: at the switch command %d, current state %d (AI type %d), noted %d, pending %d\n",
+			TheGameLogic->getFrame(), (unsigned)getObject()->getID(), m_ra3HasStored ? (int)m_ra3Current.getCommandType() : -1,
+			getStateMachine() != nullptr ? (int)getMachineStateID() : -1, getStateMachine() != nullptr ? (int)getAIStateType() : -1,
+			(int)m_ra3CurrentState, (int)m_ra3CurrentPending);
+	// OpenCNC (rules 4, S-A4b; 7DA0D9 gives back the command running before the switch, E3) none when the unit's own machine
+	// has put its root in a working state of its own since its last command (a miner's ore loop): neither the state that
+	// command put it in nor a rest state (ra3RootAtRest: a failed move in a hole leaves it there; e12sa4bdiag2).
+	// GGC_RA3_GIVEBACK_CURRENT_OLD=1: as before
+	if ( m_ra3HasStored && !m_ra3CurrentPending && getStateMachine() != nullptr && Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_GIVEBACK_CURRENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_GIVEBACK_CURRENT_OLD")[0] == '1' ) &&
+		getMachineStateID() != m_ra3CurrentState && !ra3RootAtRest( (StateID)getAIStateType() ) )
+		m_ra3HasStored = FALSE;
 	m_ra3RestorePending = FALSE;
 	if (m_ra3HasStored)
 		m_ra3Stored = m_ra3Current;
@@ -4767,6 +4794,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 				m_ra3HasCurrent = parms->m_path == nullptr;
 				if (m_ra3HasCurrent)
 					m_ra3Current.store(*parms);
+				m_ra3CurrentPending = m_ra3HasCurrent;	// (rules 4, S-A4b) not run yet
 				m_ra3HasStored = FALSE;
 				m_ra3RestorePending = FALSE;
 				m_ra3KeptWhileIgnoring = TRUE;	// (the BUSY package, B3: ra3GiveKeptCommand)
@@ -4824,6 +4852,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		m_ra3HasCurrent = parms->m_path == nullptr;	// (a path object is not kept: it may be gone by then)
 		if (m_ra3HasCurrent)
 			m_ra3Current.store(*parms);
+		m_ra3CurrentPending = m_ra3HasCurrent;	// (rules 4, S-A4b) its state noted once it has run (the end of this function)
 		m_ra3HasStored = FALSE;
 		m_ra3RestorePending = FALSE;
 		m_ra3KeptWhileIgnoring = FALSE;	// (the BUSY package, B3: it runs)
@@ -5108,6 +5137,15 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		default:
 			DEBUG_CRASH(("unhandled AI command!"));
 			break;
+	}
+	// OpenCNC (rules 4, S-A4b) the root's state the command kept in m_ra3Current put the unit in (ra3StoreCommand)
+	if ( m_ra3CurrentPending && getStateMachine() != nullptr )
+	{
+		m_ra3CurrentPending = FALSE;
+		m_ra3CurrentState = getMachineStateID();
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: command %d run, state %d (AI type %d) noted\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), (int)parms->m_cmd, (int)m_ra3CurrentState, (int)getAIStateType());
 	}
 }
 
