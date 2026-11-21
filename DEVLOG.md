@@ -129,6 +129,34 @@
 
 ## 2026-11-06
 
+### 规则 4 · PF-05b：停下时保住移动器最后一步的位置（sub 第 37 / 40 行的窄修，GGC_RA3_STOP_KEEP_OLD），默认新
+- **范围**：协调方 11-21 批准的窄修（E11 的 e11subdiag、claude_docs/sub_3740_basis.md；E10 写）。
+- **现象**：sub 里的阿库拉接到攻击命令后，每 3 帧来回一次：y 1431.7 → 1436.7 → 1431.7。
+  - 移动器走一步（+5）进了射程，路径丢掉（NO_PATH）的那一帧又退回 5，于是出了射程，又重新寻路，一直不开火；
+  - 第 37 / 40 行红。只设 GGC_RA3_STOP_DRIFT_OLD=1 就绿（DEFERRED 275）。
+- **原因**（读代码，冒烟证实）：
+  - PF-05（停止漂移）在 RA3Mover 最后一步之后那一帧、积分之前把 XY 速度清成 0；
+  - 同一帧，将军的旧移动器已经按原来的速度施加了刹车力，这个力照样积分（注释写的是"this frame's forces still integrate"）；
+  - 力加在 0 速度上，单位就被往回推了整整一步。
+- **原版依据**（E3，就是 PF-05 自己的依据）：原版单位停在 777DC0 最后一步放下的地方：T20 P2 D 段 a 在 (1545.48, 1952.83)，T20 P1 h1 在 (1433.24, 1856.91)。
+- **改动**（PhysicsUpdate.cpp，规则 4：Pathfinder::ra3Rules4Game()）：
+  - 移动器最后一步之后的那一帧，单位已经离开移动（没有路径），积分以后把 XY 放回那一步的位置，XY 速度为 0；Z 照常积分；
+  - 所有单位都这样，不只是水上的；
+  - 空中翼机照 S-E2c，PF-05 不清它的速度，也就走不到这里。
+  - 为什么是"丢掉积分出来的 XY"，而不是"清掉那一帧的 XY 力"：证据说的是位置就停在最后一步上，保住那一步的 XY 正好说的是这件事。只清力的话，那一帧别的东西积分进来的位移还会把单位挪走，这没有证据支持。
+- **开关**：GGC_RA3_STOP_KEEP_OLD=1 = HEAD（PF-05 单独起作用）。查过重，已登记。
+- **验证**：冒烟 stk（轻量标准，HEAD e13224143，40 分钟）：
+  - 编译 1 个文件，新警告 0；加载日志 0 新；
+  - 将军回放 test1 / 6v6 / test1x / 6v6x 与 crc_base 0 差，6v6m2 0 差，都 = h；m2n / m3n / m3b 0 差；m3f 组 = h；m4n 只记录；
+  - o（开关设 1）在 a / t11 / z / g3 / 船和飞机组 / sg 上 CRC 和失败行全 = h；
+  - d：g3 / t11 / z / sg = h；a 有 2 个 CRC 变（bombers、naval）；g4 有 19 个 CRC 变，新红 0 条，转绿的是 sub 37 / 40；
+  - 船和飞机组（sub、naval、navalabilities、torpedo、tenguwater、dogwater、transport、aitransport、combat、finishattack、air、aircrash、airfield、slaves、carrier、bombers）：除了 sub 转绿，失败行都和 h 一样（navalabilities 65、aitransport 29、carrier 21）；CRC 变的有 aitransport、bombers、naval、sub；
+  - sub 37 / 40：h 红红，**d 绿绿（开了 2 发）**，o 红红，vSD（STOP_DRIFT_OLD=1）绿绿（1 发）；
+  - PF-05 依据的 t20_p1 / t20_p2：h / d / o 的 CRC 和失败行都没变（6a8eebee / 643ee4f1，失败行是本来就有的）；
+  - 电脑局（只记录）：game_japan、ai2、aiemergency、aitransport、aiwalls 的 CRC 变了，game_allies / game_soviet 没变；
+  - 树放回 HEAD、touch、重建。
+- **改动文件**：PhysicsUpdate.cpp。
+
 ### 规则 4 · 状态机 S-E2b + S-E3 + S-E2c 飞机 W 包第 2b / 3 步和交接带速度（SM-13）：起飞后悬停和无人机出生上升、有翼单位的路径和盘旋攻击路线走运动学移动器、空中有翼单位交接时带上速度（GGC_RA3_W_HOVER_OLD / W_RISE_ACQUIRE_OFF / W_PATH_OLD / W_ATTACKPATH_OLD / WING_SPEEDCARRY_OLD），默认新
 - **范围**：飞机 W 包剩下的三块，一起提交（单独开哪一块都会有红，见下）。S-E2b 和 S-E2c 是 E10 写的，S-E3 是 E9 写的。
 - **S-E2b（W-3d，第 28 轮 C、第 34 轮 E R34-46 (6)，E1；test18-1，E2）**：

@@ -45,6 +45,7 @@
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AIPathfind.h"	// (PF-05b: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CrushDie.h"		// for CrushEnum
@@ -85,6 +86,21 @@ static Bool ra3StopDriftOld()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_DRIFT_OLD");
 	return v != nullptr && v[0] == '1';
+}
+
+// OpenCNC (rules 4, PF-05b: the stop keeps its step; the narrow fix of sub 37 / 40, e11subdiag 11-21): the frame after the
+// RA3 mover's last step, a unit that has left the move (no path) stays where that step put it (PF-05's evidence, E3: the
+// original's unit stands at 777DC0's last step), not moved back by the brake Zero Hour's locomotor applied against the
+// velocity PF-05 cleared. In a rules-4 game (Pathfinder::ra3Rules4Game). GGC_RA3_STOP_KEEP_OLD=1: as before (PF-05 alone)
+static Bool ra3StopKeepOn(Object *obj)
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_KEEP_OLD");
+	if (v != nullptr && v[0] == '1')
+		return FALSE;
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const AIUpdateInterface *ai = obj->getAI();
+	return ai != nullptr && ai->getPath() == nullptr;
 }
 
 #include "Common/CRCDebug.h"
@@ -1365,6 +1381,9 @@ UpdateSleepTime PhysicsBehavior::update()
 		// (this frame's forces still integrate). The original's unit stands where 777DC0's last step put it (T20 P2 D: a at
 		// (1545.48, 1952.83); T20 P1: h1 at (1433.24, 1856.91)); ours went one step further (e6g1x). GGC_RA3_STOP_DRIFT_OLD=1:
 		// as before
+		// (PF-05b) where the mover's last step put it: kept below when it has left the move
+		Bool ra3KeepXY = FALSE;
+		const Real ra3KeepX = mtx.Get_X_Translation(), ra3KeepY = mtx.Get_Y_Translation();
 		if (!ra3StopDriftOld())
 		{
 			const AIUpdateInterface *ai = obj->getAI();
@@ -1378,10 +1397,21 @@ UpdateSleepTime PhysicsBehavior::update()
 				m_vel.x = 0.0f;
 				m_vel.y = 0.0f;
 				m_velMag = INVALID_VEL_MAG;
+				ra3KeepXY = ra3StopKeepOn(obj);	// (PF-05b)
 			}
 		}
 
 		const Real oldPosZ = integrateMotion(mtx);
+		// OpenCNC (rules 4, PF-05b) left the move right after the mover's last step: its XY is that step's (this frame's
+		// forces, the old velocity's brake among them, move it no further); its Z as integrated
+		if (ra3KeepXY)
+		{
+			mtx.Set_X_Translation(ra3KeepX);
+			mtx.Set_Y_Translation(ra3KeepY);
+			m_vel.x = 0.0f;
+			m_vel.y = 0.0f;
+			m_velMag = INVALID_VEL_MAG;
+		}
 
 		if (_isnan(mtx.Get_X_Translation()) || _isnan(mtx.Get_Y_Translation()) ||
 			_isnan(mtx.Get_Z_Translation())) {
