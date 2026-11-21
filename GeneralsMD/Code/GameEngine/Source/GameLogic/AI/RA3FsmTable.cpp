@@ -198,6 +198,7 @@
 #include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>	// OpenCNC (rules 4, S-F SM-16): strcmp
 
 #include "RA3FsmTable.inl"
 
@@ -1541,6 +1542,17 @@ private:
 			fprintf( stderr, "[m86] f%u at %.0f %.0f left %.1f close %.1f speed %.1f extra %.1f goal %.0f %.0f end %.0f %.0f ground %d\n",
 				TheGameLogic->getFrame(), obj->getPosition()->x, obj->getPosition()->y, left, loco->getCloseEnoughDist(),
 				currentSpeed( obj ), ai->getPathExtraDistance(), g->x, g->y, e->x, e->y, (int)ai->isDoingGroundMovement() );
+		}
+		// OpenCNC (rules 4, S-F SM-09; diagnosis, reads only) GGC_RA3_ARRIVE_EXTRA_LOG=1: AI392 (AI+0x188) not 0 at this test
+		// (DEFERRED 173: the original's t33c-new, always 0, E3): the frame, the unit, the value and the root machine's path
+		static const Bool s_arrExtraLog = getenv( "GGC_RA3_ARRIVE_EXTRA_LOG" ) && getenv( "GGC_RA3_ARRIVE_EXTRA_LOG" )[0] == '1';
+		if ( s_arrExtraLog && ai->getPathExtraDistance() != 0.0f )
+		{
+			char path[96] = "?";
+			if ( const SageMachine *m = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) )
+				m->describePath( path, (Int)sizeof(path) );
+			fprintf( stderr, "[arrextra] f%u %u %s extra %.1f left %.1f path %s\n", TheGameLogic->getFrame(),
+				(unsigned)obj->getID(), obj->getTemplate()->getName().str(), ai->getPathExtraDistance(), left, path );
 		}
 		if ( loco->getCloseEnoughDist() <= left )
 		{
@@ -4463,6 +4475,13 @@ protected:
 		const Object *obj = getMachineOwner();
 		child->setGoalType( 0 );
 		child->setGoalPoint( getDef().id == RA3States::GUARD_AREA ? getMachineGoalPosition() : obj->getPosition(), FLT_MAX );
+		// OpenCNC (rules 4, S-F SM-16; IDA round 34 R34-48, E1: 81DEE0 replaces 79 by C57900 UnitAIDisguiseGuardPositionState,
+		// enter 7F62C0, as 16) mode 12's 79 guards where it stands, not the root's goal point.
+		// GGC_RA3_DISGUISE_COND_OLD=1: the root's goal point, as before
+		if ( getDef().id == RA3States::GUARD_AREA && getDef().origClass != nullptr &&
+			strcmp( getDef().origClass, "UnitAIDisguiseGuardPositionState" ) == 0 && Pathfinder::ra3Rules4Game() &&
+			!( GGC_LOGIC_ENV("GGC_RA3_DISGUISE_COND_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_COND_OLD")[0] == '1' ) )
+			child->setGoalPoint( obj->getPosition(), FLT_MAX );
 		if ( getDef().id != RA3States::AGGRESSIVE )
 			child->setAngle( obj->getOrientation() );
 	}

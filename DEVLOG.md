@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-F 第 1 部分（SM-16 / SM-09）：幻影坦克的 79 守卫原地（GGC_RA3_DISGUISE_COND_OLD）；将军式移动状态结束时清 AI392（GGC_RA3_ARRIVE_EXTRA_OLD），默认新
+- **范围**：收尾清单 SM-16、SM-09。模式 7 的 68 等可达行等 SM-01 普查后再加（S-F 第 2 部分）。
+- **SM-16**（IDA 第三十四轮 R34-48，E1）：81DEE0 先建 810BD0 的全部行，再把 93 / 16 / 79 / 94 / 95 换成伪装版；79 换成 C57900 UnitAIDisguiseGuardPositionState（和 16 同类），进入 7F62C0：守卫点 = 自己的位置。我们的 buildDisguiseRoot 给 79 换了子机和类名，但 RA3UnitGuardState::prepareChild 对 79 一律取根目标点。改：规则 4、类名是 UnitAIDisguiseGuardPositionState 的 79 取自己的位置。根 0 的四个条件和 88 / 78 / 90 与模式 7 一字不差，不用单做。
+  - 注意：79 没有对应的 AIStateType（param −1），我们的命令现在走不到它（守卫区域走 16），所以这一改现在没有可见效果；等 S-F 第 2 部分让 79 可达时再配场景。
+- **SM-09**（DEFERRED 173，e6u1）：到达判定（RA3MoveToGoalOnPathState，7F6940）读 AI392 时，约 0.16% 的调用不为 0（86–1753），原版 t33c-new 恒为 0。将军的写者（AIInternalMoveToState 的子类：AIFollowPathState、AIFollowWaypointPathState、AIWanderState、AIPanicState、接触武器的接近）进入时写、结束时不清；原版的写者在清理（7F5C30）里清。改：规则 4 局里 AIInternalMoveToState::onExit 清 0（子类的 onExit 都经过它）。
+  - 诊断日志 GGC_RA3_ARRIVE_EXTRA_LOG=1（只读）：到达判定时 AI392 不为 0 就打一行 [arrextra]（帧、单位、值、剩余距离、根机路径），用来区分原生跟路径（8026D0 / 802830：路过的点之后还要走，本来就不为 0）和遗留值。
+- **STAND-IN**：SM-09 的清零点。原版是每个写者在自己的清理（7F5C30）里清；我们统一在 AIInternalMoveToState::onExit 里清，对它的所有子类都生效。SM-16 照 R34-48 做，不是替身；只是 79 现在走不到，没有可见效果。
+- **重新 prep**：E12 在 b27e63cdf 上重新 prep（两遍逐字节相同，0 删行，poolguard 过）；比 E11 在 722a73759 上的版本只多了 SM-09 注释里的 STAND-IN 字样（行数不变）。
+- **验收**：没有能确定触发的新场景（79 走不到；遗留值出现在电脑局）。用 DEFERRED 173 列的 orig_test8、orig_test9_1、pf_survey3 / 5、aiemergency、production 和 ai6v6，开日志数 [arrextra]：d 档里路径不是原生跟路径的行应为 0，o 档（两开关 =1）= h；这些场景的期望不变。
+- **冒烟 e12sf（ad71149cb，11-21 11:30–12:40Z；第一次 d 编译失败：诊断日志调了受保护的 getStateMachine，改用 ra3RootMachine，并给 strcmp 补了 <string.h>；第二次沿用第一次同一 HEAD 的 h 结果）**：将军 5 个回放 0 差、m2n / m3n / m3b 0 差，m3f 组和 m4n d = h；g3 d = h；o = h（g3 / sg / sf / g4 全 0 差）；g4 d 对 h 0 个 CRC 变化，新红 0；退出码全 0；加载日志新行 0。本包场景集（orig_test8、orig_test9_1、pf_survey3 / 5、aiemergency、production、ai6v6）h / d / o 的 CRC 全相同。
+- **SM-09 没有解决**（协调方 11-21：照现在的样子提交，清零无害、标了 STAND-IN，诊断日志留着以后用）。
+- **[arrextra] 结果**：d 和 o 的行数完全一样（orig_test8 323、orig_test9_1 220、pf_survey3 / 5 各 299、aiemergency 42、production 15、ai6v6 1988），路径全是 7:7>86，也就是原生的出厂路径 7（AIFollowExitProductionPathState + 8026D0）里的 86：刚出厂的单位，AI392 是出厂路径过了当前点还要走的距离（170、527、184.4、200 ……）。将军式写者（AIInternalMoveToState 的子类）留下的值一次都没出现，所以 SM-09 的清零在这些局里没有作用。DEFERRED 173 里"原版恒为 0"的差别其实来自我们的原生 7 / 8026D0：原版到达判定时读到的为什么是 0（原版 7 写不写 AI392、7F6940 在出厂路径里读不读它），要 IDA 回答（写进 r36，DEFERRED 173 已更新）。
+- **改动文件**：RA3FsmTable.cpp（+19，含 #include <string.h>）、AIStates.cpp（+7），0 删行。
+
 ### 规则 4 · 命令记忆 S-B4：闲置状态的攻击（830470）和攻击地面里的就近攻击（76EA80）进重复命令过滤（调试开关 GGC_RA3_DUPCMD_MOD_IDLE_OLD / GGC_RA3_DUPCMD_MOD_ATKPOS_OLD；总开关 S-B3 的 GGC_RA3_DUPCMD_MODULES_OLD）
 - **范围**：
   - 依据：IDA 第三十五轮结果 A R35-02 第 8 条；pf28.c 830470 AI_idleStep 的伪代码（E1）；ai26.c 76EA80 AIUpdateInterface_order9（E1；787500 case 14 → vt+208）；r35_tools/a_cmdb_out.tsv（E2：71B320 cmd 1、572280 cmd 11、572310 cmd 12，b 都是 1）。

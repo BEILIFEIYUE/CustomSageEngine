@@ -1873,6 +1873,13 @@ void AIInternalMoveToState::onExit( StateExitType status )
  	// If this onExit is the result of the state machine being deleted, then there is no AI.
 	// (This is why destructors should not do game logic)
 	if (ai) {
+		// OpenCNC (rules 4, S-F SM-09; DEFERRED 173) AI392 cleared as this state (or a subclass: AIFollowPathState,
+		// AIFollowWaypointPathState, AIWanderState, AIPanicState, the contact approach) ends, so that the next Red Alert 3
+		// move's arrival test (7F6940) does not read it. STAND-IN: the original's writers clear it in their own cleanup
+		// (7F5C30), ours in this shared onExit for every subclass. GGC_RA3_ARRIVE_EXTRA_OLD=1: kept, as before
+		if ( Pathfinder::ra3Rules4Game() &&
+			!( GGC_LOGIC_ENV("GGC_RA3_ARRIVE_EXTRA_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE_EXTRA_OLD")[0] == '1' ) )
+			ai->setPathExtraDistance( 0 );
 		ai->friend_endingMove();
 		DEBUG_ASSERTLOG(obj->getTeam(), ("AIInternalMoveToState::onExit obj has null team."));
 		if (obj->getTeam() && ai->isDoingGroundMovement() && ai->getCurLocomotor() &&
