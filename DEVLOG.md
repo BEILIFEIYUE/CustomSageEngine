@@ -129,6 +129,25 @@
 
 ## 2026-11-06
 
+### 规则 4 · 状态机 S-C3（SM-10 余项）：目标挑选器的扫描计时、帮友军、闲置时不自动挑目标、两种暂停扫描、ReacquireDelay（开关 GGC_RA3_TURRET_TIMER_OLD / GGC_RA3_SYMPATHY_OLD / GGC_RA3_DYNPICK_OLD / GGC_RA3_SCAN_FREEZE_OLD）
+- **依据**：IDA 第 34 轮结果 B R34-07（80E310、8264F0、7FE4C0、SympathyRange、CanPickDynamicTargetType，E1）、第 33 轮结果 C、第 25 轮结果 D、第 35 轮结果 B 第 4 节（NO_AUTO_ACQUIRE、FREEFALL）。
+- **作者**：E6 写，E11 暂存，E10 重新 prep 并跑冒烟。
+- **改动**（只在规则 4 下生效；每个开关设 1 就回到旧做法，四个全设 1 与改之前完全相同）：
+  - 扫描计时 TURRET_TIMER：按原版的秒数累加计时，第一次看一圈的时刻按编号错开，不再抽随机数；回到闲置时不重新计时。
+  - 帮友军 SYMPATHY：激进姿态的单位自己看不到敌人时，接过 SympathyRange 内友军的目标。
+  - 闲置时不自动挑目标 DYNPICK：没有炮塔、数据写明不能自动挑目标的单位，闲着时不自己找。
+  - 暂停扫描 SCAN_FREEZE：带"不自动索敌"状态又没有目标时暂停，自由落体时也暂停。
+  - ReacquireDelay：丢了目标以后，隔多久重新找，按原版的值。
+  - AIUpdate 存档版本升到 12，只在规则 4、计时打开、有红警 3 挑选器数据时才写。
+- **改动文件**：RA3FsmTable.cpp、AIUpdate.cpp、AIUpdate.h、SageObjectImport.cpp；新场景 tools/ra3/scenarios/chooser.txt。
+- **编译修正**：E6 的原稿里 sympathyPick 用了不带类名的 ALLOW_ALLIES，编不过（sc3b 冒烟发现），改成 PartitionFilterRelationship::ALLOW_ALLIES。
+- **随机数移位**：原来闲置单位第一次看一圈之前要摸一张牌，原版不摸，S-C3 也不摸了，所以规则 4 的每一局录像指纹都会变。说明见 claude_docs/sc3_user_brief_draft.md（项目文档"S-C3随机数移位说明11-21"）。
+- **验证**：
+  - 冒烟 sc3c（8ddd64fb1）：将军回放、m2n / m3n / m3b 0 差；m3f 一组 = h；g3 d = h；o = h（g3、sg、g4、a 组、单跑、chooser 的 CRC）；新警告 0；g4 新红 2 行，转绿 5 行（详见说明稿）。
+  - pw3：用 GGC_RANDOM_LOG 逐次看随机抽取，确认 powers3 第 55 行是随机数移位：d 少了第 1 帧那 22 次"随机错开"的抽取；陨石生成器的 16 次抽取位置不变、序号前移 22；第一颗陨石从第 32 帧变成第 38 帧；vT 档与 h 完全相同。
+  - SM-14 提交后，在 fd4ac5534 上按后缀 d 重新 prep，跑短核 sc3d_short：编译、回放、g3 d = h、o = h（sg、g3、chooser）、g4 逐行对照 h。
+- **已知红**（用户 11-21 接受，记入 DEFERRED，原因都是随机数移位）：aiemergency 第 23 行、powers3 第 55 行。
+
 ### 规则 4 · 状态机 SM-14 E3 + air_rally + 1007：维修无人机生在建筑原点（GGC_RA3_SPAWN_INSIDE_OLD）、机场造的飞机去集结点（GGC_RA3_AIRFIELD_RALLY_OLD），经原生 1007 UnitAIMoveToRallyPointState（GGC_RA3_RALLY1007_OLD），默认新
 - **依据**：r31_rec_M3.md（原版 test19 M3，E3）第〇 / 四 / 五节；air_rally.txt 文件头（原版 test16-5,6，E3）；1007：r20_results_C 162、r22_results_B 92 / 127（E1），RA3FsmTable.inl 413 / 441 / 520 / 550 / 706 / 916–918；设计 claude_docs/sm14_1007_design.md。
 - **出生点**（E11）：SpawnBehavior 带 SpawnInsideBuilding 的（机场、战车工厂的维修无人机；导入新键 RA3SpawnInsideBuilding），生出来的东西放到建筑原点、建筑的 z（E3）。在出口自己摆完之后再挪（STAND-IN：朝向用出口给的）。没做：出生间隔（原版 +7 / +21）、维修无人机的爬升（+3 / 帧，再 1/15）。

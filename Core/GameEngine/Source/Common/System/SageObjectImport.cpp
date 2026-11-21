@@ -7425,6 +7425,7 @@ std::string Importer::object(const Asset &go)
 	std::string slotMap;        // for the draw modules: engine slot n is RA3 slot <ID> weapon <Ordering>
 	std::vector<RA3Slot> ra3Slots;  // the first combination with weapons: the slot map, the turret
 	float turretScan = -1;          // (IDA round 15, 15.6.1) its turrets' target choosers' IdleScanDelay, the shortest; -1: none
+	float turretReacquire = 60.0f, turretStartup = 0.0f;	// (S-C3) of the chooser the shortest comes from
 	const unsigned upgradeChoices = (unsigned)weaponUpgrades.size() + 1;
 	for (unsigned comboAll = 0; comboAll < (1u << dynamicStatuses.size()) * upgradeChoices; ++comboAll)
 	{
@@ -7496,6 +7497,11 @@ std::string Importer::object(const Asset &go)
 			{
 				const TokenObject chooser = ts.object("TurretAITargetChooserData");
 				const float delay = chooser.valid() ? chooser.getFloat("IdleScanDelay", 0.8f) : 0.8f;
+				if (turretScan < 0 || delay < turretScan)	// (S-C3) the chooser the shortest comes from: its other two
+				{
+					turretReacquire = chooser.valid() ? chooser.getFloat("ReacquireDelay", 60.0f) : 60.0f;
+					turretStartup = chooser.valid() ? chooser.getFloat("StartupDelay", 0.0f) : 0.0f;
+				}
 				turretScan = turretScan < 0 ? delay : std::min(turretScan, delay);
 			}
 			if (first && rs.turret && ts.valid() && turret.empty())
@@ -7778,6 +7784,33 @@ std::string Importer::object(const Asset &go)
 				scan = scan < 0 ? delay : std::min(scan, delay);
 			}
 			s += "    MoodAttackCheckRate = " + num(roundf(scan * 1000)) + "\n";
+			// (rules 4, S-C3; R34-07, E1) the chooser's seconds for the scan timer (AIUpdateInterface: 8264F0 / 80E310):
+			// IdleScanDelay as above (the shortest), ReacquireDelay and StartupDelay of the chooser it came from (its
+			// turrets' or its own); SympathyRange (835930), CanPickDynamicTargets and CanPickDynamicTargetType (7FE4C0) its
+			// own (the object's record). STAND-IN: a type of no flags written (the data's default) is left to the engine's
+			// ALWAYS
+			const float ownScan = own.valid() ? own.getFloat("IdleScanDelay", 0.8f) : 0.8f;
+			const bool fromOwn = turretScan < 0 || ((!own.valid() || own.getBool("CanPickDynamicTargets", true)) && ownScan < turretScan);
+			const float reacquire = fromOwn ? (own.valid() ? own.getFloat("ReacquireDelay", 60.0f) : 60.0f) : turretReacquire;
+			const float startup = fromOwn ? (own.valid() ? own.getFloat("StartupDelay", 0.0f) : 0.0f) : turretStartup;
+			s += "    RA3IdleScanDelay = " + num(scan) + "\n";
+			s += "    RA3ReacquireDelay = " + num(reacquire) + "\n";
+			s += "    RA3StartupDelay = " + num(startup) + "\n";
+			s += "    RA3SympathyRange = " + num(own.valid() ? own.getFloat("SympathyRange", 25.0f) : 25.0f) + "\n";
+			if (own.valid() && !own.getBool("CanPickDynamicTargets", true))
+				s += "    RA3CanPickDynamicTargets = No\n";
+			if (own.valid())
+			{
+				const std::vector<uint32_t> type = own.getFlags("CanPickDynamicTargetType", 1);
+				const uint32_t bits = type.empty() ? 0u : type[0];
+				static const char *const TYPE_NAMES[] = { "NEVER", "ATTACK_MOVE", "AGGRESSIVE_STANCE", "ALWAYS" };
+				std::string names;
+				for (int b = 0; b < 4; ++b)
+					if (bits & (1u << b))
+						names += std::string(" ") + TYPE_NAMES[b];
+				if (!names.empty())
+					s += "    RA3CanPickDynamicTargetType =" + names + "\n";
+			}
 		}
 		// (R5.10) also while stealthed or disguised (a Mirage tank firing from where it stood as a tree); (R6.7 (4)) an
 		// airstrike's bomber keeps its bombs for its target (RA3ParabolicCurveUpdate drops them)

@@ -112,6 +112,12 @@ AIUpdateModuleData::AIUpdateModuleData()
   m_forbidPlayerCommands = FALSE;
 	m_turretsLinked = FALSE;
 	m_ra3MachineMode = -1;
+	m_ra3IdleScanDelay = -1.0f;	// (S-C3) none given
+	m_ra3ReacquireDelay = 60.0f;	// (the XSD's defaults)
+	m_ra3StartupDelay = 0.0f;
+	m_ra3SympathyRange = 0.0f;
+	m_ra3CanPickDynamicTargets = TRUE;
+	m_ra3CanPickDynamicTargetType = 8;	// ALWAYS
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -145,6 +151,9 @@ const LocomotorTemplateVector* AIUpdateModuleData::findLocomotorTemplateVector(L
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (rules 4, S-C3) CanPickDynamicTargetType's flags (Red Alert 3's TargetChooserDynamicTargetFlag, in its order)
+static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOVE", "AGGRESSIVE_STANCE", "ALWAYS", nullptr };
+
 /*static*/ void AIUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
 {
   ModuleData::buildFieldParse(p);
@@ -161,6 +170,13 @@ const LocomotorTemplateVector* AIUpdateModuleData::findLocomotorTemplateVector(L
     { "ForbidPlayerCommands",				INI::parseBool,										nullptr, offsetof(AIUpdateModuleData, m_forbidPlayerCommands) },
     { "TurretsLinked",							INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_turretsLinked ) },
 		{ "RA3MachineMode",							INI::parseInt,										nullptr, offsetof( AIUpdateModuleData, m_ra3MachineMode ) },
+		// (rules 4, S-C3) the target chooser's (SageObjectImport; AIUpdateInterface::ra3ScanTimerOn / ra3MayPickDynamic)
+		{ "RA3IdleScanDelay",						INI::parseReal,										nullptr, offsetof( AIUpdateModuleData, m_ra3IdleScanDelay ) },
+		{ "RA3ReacquireDelay",					INI::parseReal,										nullptr, offsetof( AIUpdateModuleData, m_ra3ReacquireDelay ) },
+		{ "RA3StartupDelay",						INI::parseReal,										nullptr, offsetof( AIUpdateModuleData, m_ra3StartupDelay ) },
+		{ "RA3SympathyRange",						INI::parseReal,										nullptr, offsetof( AIUpdateModuleData, m_ra3SympathyRange ) },
+		{ "RA3CanPickDynamicTargets",		INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3CanPickDynamicTargets ) },
+		{ "RA3CanPickDynamicTargetType",	INI::parseBitString32,						TheRA3DynamicTargetTypeNames, offsetof( AIUpdateModuleData, m_ra3CanPickDynamicTargetType ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -296,6 +312,12 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_ra3GuardPoint.zero();
 	m_ra3DupPos.zero();	// (S-B)
 	m_nextMoodCheckTime = 0;
+	m_ra3ReacqDue = 0;	// (S-C3)
+	m_ra3IdleFrames = ~0u;
+	m_ra3ReacqFrames = 0;
+	m_ra3ScanBase = TheGameLogic ? TheGameLogic->getFrame() + 1 : 1;	// (R35-12 (c): 7B71A0 wakes the AI at now + 1)
+	m_ra3FrozenSince = ~0u;
+	m_ra3SympathyTarget = FALSE;
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
 #endif
@@ -7250,6 +7272,9 @@ UnsignedInt AIUpdateInterface::getMoodMatrixActionAdjustment( MoodMatrixAction a
 //----------------------------------------------------------------------------------------------
 void AIUpdateInterface::wakeUpAndAttemptToTarget()
 {
+	// OpenCNC (rules 4, S-C3) the target chooser's timer is 8264F0's alone (STAND-IN: no other writer of its +0x18 known, r36)
+	if (ra3ScanTimerOn())
+		return;
 	if (!isIdle()) {
 		return;
 	}
@@ -7265,6 +7290,9 @@ void AIUpdateInterface::wakeUpAndAttemptToTarget()
  */
 void AIUpdateInterface::resetNextMoodCheckTime()
 {
+	// OpenCNC (rules 4, S-C3) not when a state goes idle: the target chooser's timer runs on (8264F0)
+	if (ra3ScanTimerOn())
+		return;
 	UnsignedInt now = TheGameLogic->getFrame();
 	m_nextMoodCheckTime = now + TheAI->getAiData()->m_forceIdleFramesCount;
 	m_randomlyOffsetMoodCheck = TRUE;
@@ -7276,6 +7304,196 @@ void AIUpdateInterface::setNextMoodCheckTime( UnsignedInt frame )
 	m_nextMoodCheckTime = frame;
 	m_randomlyOffsetMoodCheck = false;
 }
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, S-C3; IDA round 34 R34-07 (80E310, 7FE4C0, E1), round 27 gs27 837E90 and tu27 8264F0 (E1), round 25
+// A (CDBC94 = 1/15 s, E1 + E2)) the target chooser's scan timer. The original's record (AI+1156) keeps +24 (0x18), the
+// time since its last scan: 837E90 runs each frame; while 7FE520 lets the owner pick targets itself, 8264F0 asks
+// whether to scan: with no target (or none it accepts) when +24 >= IdleScanDelay x G, with an accepted target when
+// +24 > ReacquireDelay x G; a scan (8378F0) sets +24 to 0, else +24 += 1/15 (float). 80E310 starts it at
+// -(G x StartupDelay) when that is above 0, else at (the object's ID mod P) x 1/15, P = trunc(G x 15 x IdleScanDelay)
+// (G, the game's speed: 1). Ours: the frames from a scan to the next found once by adding the float 1/15 as 837E90 does
+// (0.8 s: 13 frames, not Generals' 12; 0: every frame), the next scans as frames (m_nextMoodCheckTime: no scan, as
+// before; m_ra3ReacqDue: with a live target, RA3FsmTable's lookRound), no random offset and no reset when a state goes
+// idle (Generals' resetNextMoodCheckTime / wakeUpAndAttemptToTarget: nothing). IDA round 35 R35-12 (scan35, E1): the
+// AI's first update (837E90's first run) is the frame after it is made (7B71A0 wakes it at now + 1): the dues count from
+// that frame (m_ra3ScanBase); P = 0 (IdleScanDelay 0): the phase 0 (80E310: no modulo), every update a scan; 7FE520
+// false freezes +24 (837E90 neither adds nor scans, the record's own target +0x24 dropped): ra3ScanMayRun / ra3ScanFrozen
+// (GGC_RA3_SCAN_FREEZE_OLD=1: the timer runs on, as before). STAND-INS: the freeze seen at the looks, not each frame (our
+// AI update sleeps, SLEEPY_AI: no hook each frame; a look that finds it may run again moves the dues on by the frames it
+// stood still); of 7FE520's tests left out: the emotion (model condition 362), the repair-allies branch (7FE450, status
+// 196), an ordered victim (+0x28 / +0x70: ours is one victim for the order and the chooser), status 73's record test,
+// stealth (our object has no INVISIBLE_STEALTH / CAMOUFLAGE model condition) (r36); NO_AUTO_ACQUIRE and the FREEFALL
+// model condition taken (E11, r35_result_B.md sec. 4); 837E90 counts its calls (1/15 each), ours frames (the
+// original's AI update each
+// frame or not: r36); our object's ID for the original's; one timer for the object and its turrets (the original's
+// turret records have their own, 81C600 / 80E310 by the same rule, the importer gives the shortest chooser's)
+//-------------------------------------------------------------------------------------------------
+
+/// (S-C3) 8264F0's test from an accumulated time a, frame by frame as 837E90 adds the float 1/15 (CDBC94): how many
+/// frames' adds before it scans (idle: a >= limit; with a target, strict: a > limit)
+static UnsignedInt ra3ScanAdds( Real a, Real limit, Bool strict )
+{
+	const Real dt = 1.0f / 15.0f;
+	UnsignedInt k = 0;
+	while ( strict ? !( a > limit ) : ( limit > a ) )
+	{
+		a = a + dt;
+		if ( ++k >= 1000000u )
+			break;
+	}
+	return k;
+}
+
+/// (S-C3) the original's logic frames as ours (15 a second: the same)
+static UnsignedInt ra3ScanScale()
+{
+	return LOGICFRAMES_PER_SECOND > 15 ? (UnsignedInt)( LOGICFRAMES_PER_SECOND / 15 ) : 1u;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3ChooserData() const
+{
+	return getAIUpdateModuleData()->m_ra3IdleScanDelay >= 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3ScanTimerOn() const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TURRET_TIMER_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ) && ra3ChooserData();
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3SetUpScan()
+{
+	if ( m_ra3IdleFrames != ~0u )
+		return;
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	const UnsignedInt scale = ra3ScanScale();
+	m_ra3IdleFrames = ( ra3ScanAdds( 0.0f, d->m_ra3IdleScanDelay, FALSE ) + 1 ) * scale;
+	m_ra3ReacqFrames = ( ra3ScanAdds( 0.0f, d->m_ra3ReacquireDelay, TRUE ) + 1 ) * scale;
+	// (80E310) the first: -StartupDelay, else the ID's phase
+	Real first = 0.0f;
+	if ( d->m_ra3StartupDelay > 0.0f )
+		first = -d->m_ra3StartupDelay;
+	else
+	{
+		const Int p = (Int)( 15.0 * (double)d->m_ra3IdleScanDelay );
+		if ( p > 0 )
+			first = (Real)( (UnsignedInt)getObject()->getID() % (UnsignedInt)p ) * ( 1.0f / 15.0f );
+	}
+	m_nextMoodCheckTime = m_ra3ScanBase + ra3ScanAdds( first, d->m_ra3IdleScanDelay, FALSE ) * scale;
+	m_ra3ReacqDue = m_ra3ScanBase + ra3ScanAdds( first, d->m_ra3ReacquireDelay, TRUE ) * scale;
+	m_randomlyOffsetMoodCheck = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3ReacquireDue()
+{
+	ra3SetUpScan();
+	return TheGameLogic->getFrame() >= m_ra3ReacqDue;
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3NoteScan()
+{
+	ra3SetUpScan();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_nextMoodCheckTime = now + m_ra3IdleFrames;
+	m_ra3ReacqDue = now + m_ra3ReacqFrames;
+	m_ra3SympathyTarget = FALSE;	// (8378F0: +156 off at each scan)
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3ScanDueNow()
+{
+	ra3SetUpScan();
+	m_nextMoodCheckTime = TheGameLogic->getFrame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, S-C3; R35-12 (a), scan35 7FE520, E1) whether the target chooser's timer may run now: A = the record's +0x9E
+	(off on HOLD_FIRE: the stance module 7640F0 / the hold-fire states 7EED50 / 7FF3B0 through 836840) or +0x9F (on on
+	HOLD_FIRE) with the owner attack-moving (model condition 153 ATTACK_MOVING; ours AI_ATTACK_MOVE_TO); then 7FE4C0
+	(ra3MayPickDynamic), not dead, not status 5 NO_ATTACK, and (its record's target +0x24, ours the current victim, or
+	not status 25 NO_AUTO_ACQUIRE: RA3WeaponStatuses). Not 7FE520 but the same here: the owner's model condition 16
+	FREEFALL (7D9F10, forget35 481-485, E1: the AI update does not run 837E90 then: no add, no scan; ours the drawable's
+	flags, as DockUpdate reads them). The rest of 7FE520 left out (STAND-INS, see above) */
+Bool AIUpdateInterface::ra3ScanMayRun() const
+{
+	if ( ra3StancesApply() && m_ra3Stance == RA3_STANCE_HOLD_FIRE && getAIStateType() != AI_ATTACK_MOVE_TO )
+		return FALSE;
+	if ( !ra3MayPickDynamic() )
+		return FALSE;
+	const Object *obj = getObject();
+	if ( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_NO_ATTACK ) )
+		return FALSE;
+	if ( getCurrentVictim() == nullptr && RA3WeaponStatuses::isOn( obj, "NO_AUTO_ACQUIRE" ) )
+		return FALSE;
+	const Drawable *draw = obj->getDrawable();
+	if ( draw != nullptr && draw->getModelConditionFlags().test( MODELCONDITION_FREEFALL ) )
+		return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, S-C3; R35-12 (a), 837E90, E1) the timer stands still while ra3ScanMayRun is false: the first look that finds
+	it false notes the frame, the first that finds it true again moves both dues on by the frames between. TRUE: frozen
+	now (no scan). GGC_RA3_SCAN_FREEZE_OLD=1: never (the timer runs on, as before R35) */
+Bool AIUpdateInterface::ra3ScanFrozen()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCAN_FREEZE_OLD");
+	if ( v != nullptr && v[0] == '1' )
+		return FALSE;
+	ra3SetUpScan();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ( !ra3ScanMayRun() )
+	{
+		if ( m_ra3FrozenSince == ~0u )
+			m_ra3FrozenSince = now;
+		return TRUE;
+	}
+	if ( m_ra3FrozenSince != ~0u )
+	{
+		const UnsignedInt stood = now > m_ra3FrozenSince ? now - m_ra3FrozenSince : 0;
+		m_nextMoodCheckTime += stood;
+		m_ra3ReacqDue += stood;
+		m_ra3FrozenSince = ~0u;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, S-C3; R34-07, E1: 7FE4C0) whether the owner may pick targets itself: CanPickDynamicTargetType's bit 0x2
+	(ATTACK_MOVE) while it moves attacking (the owner's +0xB0 bit 25: STAND-IN, our attack move AI_ATTACK_MOVE_TO; r36),
+	its bit 0x4 (AGGRESSIVE_STANCE) on that stance, else CanPickDynamicTargets. Only for an object without a turret: one
+	with turrets lets them pick (the original's Alt_or892 takes the turret record's target; ours: one look for the object
+	and its turrets, STAND-IN). GGC_RA3_DYNPICK_OLD=1: always */
+Bool AIUpdateInterface::ra3MayPickDynamic() const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DYNPICK_OLD");
+	if ( !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) || !ra3ChooserData() )
+		return TRUE;
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	if ( d->m_ra3CanPickDynamicTargets )
+		return TRUE;
+	for ( Int i = 0; i < MAX_TURRETS; ++i )
+		if ( m_turretAI[i] != nullptr )
+			return TRUE;
+	if ( ( d->m_ra3CanPickDynamicTargetType & 0x2 ) != 0 && getAIStateType() == AI_ATTACK_MOVE_TO )
+		return TRUE;
+	if ( ( d->m_ra3CanPickDynamicTargetType & 0x4 ) != 0 && ra3StancesApply() && m_ra3Stance == RA3_STANCE_AGGRESSIVE )
+		return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AIUpdateInterface::getRA3SympathyRange() const
+{
+	return getAIUpdateModuleData()->m_ra3SympathyRange;
+}
+
 
 
 
@@ -7362,9 +7580,25 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 			return teamVictim;
 	}
 
-	DEBUG_ASSERTCRASH(m_nextMoodCheckTime != 0, ("m_nextMoodCheckTime should never be zero here."));
+	// OpenCNC (rules 4, S-C3) the target chooser's own look (calledByAI): with the timer on, 7FE520 first (ra3ScanFrozen:
+	// no look, the timer stands still, R35-12), 7FE4C0 (ra3MayPickDynamic: no look), then 8264F0's timer
+	// (ra3ScanTimerOn: its frames, no random offset); a look made notes the scan
+	const Bool ra3Timer = calledByAI && ra3ScanTimerOn();
+	if (ra3Timer && ra3ScanFrozen())
+		return nullptr;
+	if (calledByAI && !ra3MayPickDynamic())
+		return nullptr;
+	if (ra3Timer)
+	{
+		ra3SetUpScan();
+		if (now < m_nextMoodCheckTime)
+			return nullptr;
+		ra3NoteScan();
+	}
 
-	if (calledByAI)
+	DEBUG_ASSERTCRASH(m_nextMoodCheckTime != 0 || ra3Timer, ("m_nextMoodCheckTime should never be zero here."));
+
+	if (calledByAI && !ra3Timer)	// (S-C3: the timer above when on)
 	{
 		// make sure it's time to check again.
 		if (now < m_nextMoodCheckTime)
@@ -7891,6 +8125,11 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// rules-4 game with the filter on (GGC_RA3_DUPCMD_OLD unset; as Path's version 2, PF-04): the others write 10
 	if (xfer->getXferMode() != XFER_CRC && ra3DupOn())
 		currentVersion = 11;
+	// 12 = 11 and the target chooser's scan timer (S-C3: the dues, the frames, the base, +156, the freeze), written only in a
+	// rules-4 game with the timer on (GGC_RA3_TURRET_TIMER_OLD unset) and Red Alert 3's chooser data; the CRC's stream
+	// keeps its version (m_nextMoodCheckTime is in it already)
+	if (xfer->getXferMode() != XFER_CRC && ra3ScanTimerOn())
+		currentVersion = 12;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -8244,6 +8483,16 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferCoord3D(&m_ra3DupPos);
 		xfer->xferObjectID(&m_ra3DupTarget);
 		xfer->xferUnsignedInt(&m_ra3DupFrame);
+	}
+	if (version >= 12)
+	{
+		// (S-C3) the target chooser's scan timer
+		xfer->xferUnsignedInt(&m_ra3ReacqDue);
+		xfer->xferUnsignedInt(&m_ra3IdleFrames);
+		xfer->xferUnsignedInt(&m_ra3ReacqFrames);
+		xfer->xferUnsignedInt(&m_ra3ScanBase);
+		xfer->xferBool(&m_ra3SympathyTarget);
+		xfer->xferUnsignedInt(&m_ra3FrozenSince);
 	}
 
 

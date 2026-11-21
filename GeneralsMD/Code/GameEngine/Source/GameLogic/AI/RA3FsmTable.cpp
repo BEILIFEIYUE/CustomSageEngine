@@ -4059,6 +4059,108 @@ void setStatusAt( Object *obj, Int index, const char *name, Bool on )
 		RA3WeaponStatuses::set( obj, name, on );
 }
 
+/// (rules 4, S-C3) GGC_RA3_SYMPATHY_OLD=1: no Sympathy (835930) in the look
+Bool sympathyOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SYMPATHY_OLD") && GGC_LOGIC_ENV("GGC_RA3_SYMPATHY_OLD")[0] == '1';
+	return old;
+}
+
+/// (S-C3) can the owner attack it (Gate_accept132's and 826310's attack test's stand-in: POSSIBLE or POSSIBLE_AFTER_MOVING)
+Bool lookAccepts( Object *obj, Object *target )
+{
+	if ( target == nullptr || target->isEffectivelyDead() )
+		return false;
+	const CanAttackResult r = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, target, CMD_FROM_AI );
+	return r == ATTACKRESULT_POSSIBLE || r == ATTACKRESULT_POSSIBLE_AFTER_MOVING;
+}
+
+/// (S-C3) the look's radius (getNextMoodTarget's: the second scan's, else the vision as the mood adjusts it)
+Real lookRadius( Object *obj, Real scanRadius )
+{
+	return scanRadius > 0.0f ? scanRadius
+		: TheAI->getAdjustedVisionRangeForObject( obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD );
+}
+
+Real secondScanMultiple( const Object *obj );	// (S-D, below)
+
+/// (rules 4, S-C3; IDA round 35 R35-13, symp35 826310 (0,1,1,1) / 80E6A0 / 7F2B00, E1; r32 los32 719040 / 6FCA80, E1)
+/// 826310's range gate on a friend's target: with 7FE5D0 true (CheckVisionRange, or the stances 0 / 1) 80E6A0 asks
+/// 7F2B00: within the owner's vision (6FCA80) x the record's +32 (S-D's multiple) x 1 (x 2 with the owner's weapon's
+/// +304 flag) beyond both bounding circles (719040: the 2D centre distance, the view sector when the view angle is
+/// below 360); without 7FE5D0 the C50428 filter (851C20: not known, accepted). STAND-INS: x 1 always, the sector left
+/// out (Red Alert 3's units see all round), 7FE5D0 taken as true, 7F2B70's cache (the attack test kept 12 frames per
+/// target) left out
+Bool sympathyInVision( Object *obj, Object *t )
+{
+	const Real r = obj->getVisionRange() * secondScanMultiple( obj ) + obj->getGeometryInfo().getBoundingCircleRadius()
+		+ t->getGeometryInfo().getBoundingCircleRadius();
+	return ThePartitionManager->getDistanceSquared( obj, t, FROM_CENTER_2D ) <= r * r;
+}
+
+/// (rules 4, S-C3; IDA round 27 sm27 835930 / 8378F0, E1, read offline 11-20; R34-07: SympathyRange; round 35 R35-13,
+/// symp35, E1) a scan's friends: with SympathyRange (the record's data +12) above 0 and the stance AGGRESSIVE (the
+/// stance module's 1), the owner's friends within SympathyRange of it (835930: the partition query 9977E0 from its
+/// position (+0x38), its arguments 0 and 1: the 2D centre distance, nearest first as Generals' enums, E0). Its three
+/// filters (R35-13, E1): BEF5F0 (6DE990: the relationship of the owner's player to the other's team is 2, allies: the
+/// own player's too), BE8FEC (6DEB20: not the owner), BE8FCC (6DE800: not dead, +0x471 bit 0); no "has an AI" filter
+/// (8378F0 reads each friend's target through Alt_or892: none, nothing). The scan found nothing: the first friend's
+/// target that is alive, not one the friend took from a friend itself (its +156), and that 826310 (0,1,1,1) accepts
+/// (Gate_accept132, then the attack test (7AF7B0: POSSIBLE, or after moving when the owner can move) and the range gate
+/// sympathyInVision; lookAccepts + sympathyInVision) -> taken, the owner's +156 on. It found one: the first friend's
+/// target within the look's radius that it can attack (a candidate of its own, Gate_accept132's stand-in) first.
+/// GGC_RA3_SYMPATHY_OLD=1, not rules 4, no chooser data: as found
+Object *sympathyPick( Object *obj, AIUpdateInterface *ai, Object *found, Real scanRadius )
+{
+	if ( sympathyOld() || !Pathfinder::ra3Rules4Game() || !ai->ra3ChooserData() )
+		return found;
+	const Real range = ai->getRA3SympathyRange();
+	if ( range <= 0.0f || !ai->ra3StancesApply() || ai->getRA3Stance() != AIUpdateInterface::RA3_STANCE_AGGRESSIVE )
+		return found;
+	PartitionFilterPlayerAffiliation affiliation( obj->getControllingPlayer(), PartitionFilterRelationship::ALLOW_ALLIES, true );
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &affiliation, &alive, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( obj->getPosition(), range, FROM_CENTER_2D,
+		filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	const Real radius = lookRadius( obj, scanRadius );
+	for ( Object *friendObj = iter->first(); friendObj != nullptr; friendObj = iter->next() )
+	{
+		AIUpdateInterface *friendAI = friendObj != obj ? friendObj->getAI() : nullptr;
+		Object *t = friendAI != nullptr ? friendAI->getCurrentVictim() : nullptr;
+		if ( t == nullptr || t->isEffectivelyDead() )
+			continue;
+		if ( found == nullptr )
+		{
+			if ( friendAI->ra3SympathyTarget() || !lookAccepts( obj, t ) || !sympathyInVision( obj, t ) )
+				continue;
+			ai->setRA3SympathyTarget( TRUE );
+			return t;
+		}
+		if ( ThePartitionManager->getDistanceSquared( obj, t, FROM_CENTER_2D ) <= radius * radius && lookAccepts( obj, t ) )
+			return t;
+	}
+	return found;
+}
+
+/// (rules 4, S-C3; gs27 837E90 / tu27 8264F0, sm27 8378F0, E1) with a live target, ReacquireDelay since the last scan:
+/// the scan again (8378F0 clears +36 first): the target kept while it is still one of the scan's candidates (STAND-IN:
+/// within the look's radius and attackable), else what the scan finds (the friends' too: sympathyPick), else none (the
+/// AI's victim cleared)
+Object *rescanKept( Object *obj, AIUpdateInterface *ai, Object *victim, Bool idle, Real scanRadius )
+{
+	const Real radius = lookRadius( obj, scanRadius );
+	if ( ThePartitionManager->getDistanceSquared( obj, victim, FROM_CENTER_2D ) <= radius * radius && lookAccepts( obj, victim ) )
+	{
+		ai->ra3NoteScan();
+		return victim;
+	}
+	ai->ra3ScanDueNow();
+	Object *found = sympathyPick( obj, ai, ai->getNextMoodTarget( true, idle, scanRadius ), scanRadius );
+	ai->setCurrentVictim( found );
+	return found;
+}
+
 /// (F4 stand-in 1; F5) the original's targeting module (AI+1156, what Alt_or892 reads first) finds the owner's victim
 /// outside the machines (not exported). Ours: a live victim is kept; with none, Generals' look round (getNextMoodTarget
 /// with its own timing, the mood and the stance; idle: also AutoAcquireEnemiesWhenIdle), and what it finds becomes the
@@ -4071,8 +4173,18 @@ Object *lookRound( Object *obj, Bool idle, Real scanRadius = 0.0f )
 		return nullptr;
 	Object *victim = ai->getCurrentVictim();
 	if ( victim != nullptr && !victim->isEffectivelyDead() )
+	{
+		// (S-C3) with a live target the reacquire scan when it is due (8264F0's +4: rescanKept)
+		if ( ai->ra3ScanTimerOn() && ai->ra3ReacquireDue() )
+			return rescanKept( obj, ai, victim, idle, scanRadius );
 		return victim;
-	if ( Object *found = ai->getNextMoodTarget( true, idle, scanRadius ) )
+	}
+	// (S-C3) a look that scanned (its timer moved: 8378F0) takes the friends' targets into account (sympathyPick)
+	const UnsignedInt dueBefore = ai->getNextMoodCheckTime();
+	Object *found = ai->getNextMoodTarget( true, idle, scanRadius );
+	if ( ai->getNextMoodCheckTime() != dueBefore )
+		found = sympathyPick( obj, ai, found, scanRadius );
+	if ( found != nullptr )
 	{
 		ai->setCurrentVictim( found );
 		return found;

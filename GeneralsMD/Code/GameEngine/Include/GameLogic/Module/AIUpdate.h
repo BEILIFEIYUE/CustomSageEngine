@@ -204,6 +204,16 @@ public:
   Bool        m_forbidPlayerCommands;     ///< Should isAllowedToRespondToAiCommands() filter out commands from the player, thus making it ai-controllable only?
   Bool        m_turretsLinked;						///< Turrets are linked together and attack together.
 	Int							m_ra3MachineMode;				///< (S3-0) Red Alert 3: the AI module's StateMachine (the schema's StateMachineType); -1: not given
+	/// OpenCNC (rules 4, S-C3; IDA round 34 R34-07, E1) the object's target chooser (the one MoodAttackCheckRate comes
+	/// from: SageObjectImport): IdleScanDelay (seconds; below 0: none given, Generals' mood check), ReacquireDelay and
+	/// StartupDelay (seconds), SympathyRange, CanPickDynamicTargets, CanPickDynamicTargetType (NEVER 1, ATTACK_MOVE 2,
+	/// AGGRESSIVE_STANCE 4, ALWAYS 8)
+	Real							m_ra3IdleScanDelay;
+	Real							m_ra3ReacquireDelay;
+	Real							m_ra3StartupDelay;
+	Real							m_ra3SympathyRange;
+	Bool							m_ra3CanPickDynamicTargets;
+	UnsignedInt					m_ra3CanPickDynamicTargetType;
 	UnsignedInt						m_autoAcquireEnemiesWhenIdle;
 #ifdef ALLOW_SURRENDER
  	UnsignedInt						m_surrenderDuration;					///< when we surrender, how long we stay surrendered.
@@ -574,6 +584,25 @@ public:
 	///< (the vision, edge to edge) and no WITHIN_ATTACK_RANGE; the rest (the timing, the gates, the filters) as ever
 	Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius = 0.0f );
 	UnsignedInt getNextMoodCheckTime() const { return m_nextMoodCheckTime; }
+	/// OpenCNC (rules 4, S-C3; R34-07, gs27 837E90 / tu27 8264F0, E1) the target chooser's scan timer (AIUpdate.cpp): the
+	/// object has Red Alert 3's chooser data (its RA3IdleScanDelay); the timer is on (rules 4, unless
+	/// GGC_RA3_TURRET_TIMER_OLD=1); with a live target the reacquire scan is due (ReacquireDelay since the last scan); a
+	/// scan made now (both from now, +156 off); the next look a scan (a rescan); 7FE4C0 (GGC_RA3_DYNPICK_OLD=1: always);
+	/// its SympathyRange; whether its target came from a friend's (8378F0's +156)
+	Bool ra3ChooserData() const;
+	Bool ra3ScanTimerOn() const;
+	Bool ra3ReacquireDue();
+	void ra3NoteScan();
+	void ra3ScanDueNow();
+	Bool ra3MayPickDynamic() const;
+	Real getRA3SympathyRange() const;
+	Bool ra3SympathyTarget() const { return m_ra3SympathyTarget; }
+	void setRA3SympathyTarget( Bool on ) { m_ra3SympathyTarget = on; }
+	/// (S-C3) the frames from a scan to the next and the first scan (80E310), once
+	void ra3SetUpScan();
+	/// (S-C3; R35-12) 7FE520: the timer may run now; the timer stood still while it may not (GGC_RA3_SCAN_FREEZE_OLD=1: never)
+	Bool ra3ScanMayRun() const;
+	Bool ra3ScanFrozen();
 
 	// This function will return a combination of MoodMatrixParameter flags.
 	UnsignedInt getMoodMatrixValue() const;
@@ -1012,6 +1041,12 @@ private:
 	// AI -------------------------------------------------------------------------------------------
 	AttitudeType	m_attitude;
 	UnsignedInt		m_nextMoodCheckTime;
+	UnsignedInt		m_ra3ReacqDue;			///< (S-C3) the frame the reacquire scan is due (a live target)
+	UnsignedInt		m_ra3IdleFrames;		///< (S-C3) frames from a scan to the next with no target; ~0u: not set up yet
+	UnsignedInt		m_ra3ReacqFrames;		///< (S-C3) with a target
+	UnsignedInt		m_ra3ScanBase;			///< (S-C3) the AI's first update: the frame after it was made (80E310's first value counts from it)
+	UnsignedInt		m_ra3FrozenSince;		///< (S-C3; R35-12) the frame a look found the timer frozen (7FE520 false); ~0u: running
+	Bool			m_ra3SympathyTarget;	///< (S-C3) 8378F0's +156: its target came from a friend's
 
 	// Common AI "status" effects -------------------------------------------------------------------
 #ifdef ALLOW_DEMORALIZE

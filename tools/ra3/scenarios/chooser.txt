@@ -1,0 +1,50 @@
+# S-C3 (SM-12 / SM-13 target chooser; IDA round 34 R34-07 (80E310, 7FE4C0), round 27 gs27 837E90 / tu27 8264F0 / sm27
+# 835930 / 8378F0, E1): Red Alert 3's target chooser in rules 4 unless its switches are 1.
+# (1) StartupDelay (80E310; GGC_RA3_TURRET_TIMER_OLD=1: Generals' timing): a Soviet sentry gun (its turret chooser's
+#     StartupDelay 1 s) put down 150 from an enemy Guardian holding its fire looks first 28 frames on (its AI's first
+#     update the frame after it is made, R35-12; then -1 s up to IdleScanDelay 0.8 s by 1/15 s): no shot 20 frames on;
+#     it fires by 60 frames on (its first shot recorded: measure).
+# (2) CanPickDynamicTargets=false and no turret (7FE4C0; GGC_RA3_DYNPICK_OLD=1: Generals'): an idle burst drone
+#     (JapanScoutInfantry, CanPickDynamicTargetType none) 150 from an enemy Guardian holding its fire does not go for it;
+#     told to attack it, it attaches (both ways).
+# (3) Sympathy (835930 / 8378F0; GGC_RA3_SYMPATHY_OLD=1: none): a Hammer tank on AGGRESSIVE 22 behind a V4 (within
+#     SympathyRange 25) that attacks an enemy barracks 330 away (as mirv.txt: in its range, it does not move). Recorded
+#     only: 826310 takes a friend's target only within the owner's vision (R35-13), so whether the Hammer goes for the
+#     barracks hangs on its vision and on whether its own look takes buildings; the first run decides.
+# Expectations of the new way only where they hold (ifr4new); the old way's recorded (report / measure). FIRST RUN: the
+# expectations qualitative; frames from the smoke, not from the original (no record of its: r36 #2-#6).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as structfsm.txt);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp1 me SovietPowerPlant near start -500 600 facing 270
+0: spawn pp2 me SovietPowerPlant near start -250 600 facing 270
+0: spawn b1 me JapanScoutInfantry near start -420 -250 facing 0
+0: spawn t1 enemy AlliedAntiVehicleVehicleTech1 near b1 150 0 facing 180
+0: spawn v4 me SovietAntiStructureVehicle near start -900 -700 facing 90
+0: spawn bk enemy AlliedBarracks near v4 0 330 facing 270
+0: spawn a2 me SovietAntiVehicleVehicleTech1 near v4 0 -22 facing 90
+0: t1 stance HOLD_FIRE
+0: a2 stance AGGRESSIVE
+2: expect power enough
+5: measure a2
+10: v4 attack bk
+# (1) the enemy first, then the sentry gun beside it
+20: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near start 150 200 facing 180
+20: e1 stance HOLD_FIRE
+30: spawn sg me SovietBaseDefenseGround near start 0 200 facing 0
+30: measure sg
+50: ifr4new GGC_RA3_TURRET_TIMER_OLD expect sg shots = 0
+90: expect sg shots > 0
+90: expect e1 healthpct < 100
+100: measure sg report
+every 30: report b1 t1 a2 v4 bk
+# (2) the burst drone left idle, then told
+120: ifr4new GGC_RA3_DYNPICK_OLD expect b1 nostatus ATTACHED
+120: ifr4new GGC_RA3_DYNPICK_OLD expect t1 nostatus VEHICLE_ATTACHED
+130: b1 attack t1
+250: expect b1 status ATTACHED
+250: expect t1 status VEHICLE_ATTACHED
+# (3) the Hammer tank beside the V4
+300: measure a2 report
+310: quit
