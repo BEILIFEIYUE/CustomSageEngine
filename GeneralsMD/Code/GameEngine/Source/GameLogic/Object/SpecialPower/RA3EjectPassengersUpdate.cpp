@@ -281,6 +281,20 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 				Coord3D goal = m_targetPos;
 				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &goal, CMD_FROM_AI);
 				m_moving = TRUE;
+				m_walkFrom = now;	// (rules 4, SM-17) when its walk was given
+			}
+			// OpenCNC (rules 4, SM-17; IDA R34-14, E1 + E2: the ability machine 8107C0's 1 / 110, as RA3SpecialAbilityUpdate's)
+			// its walk over and still out of range: with Options bit 30 (FAIL_WITH_INVALID_APPROACH: the Bullfrog's) it fails, they
+			// stay in; without, it throws them from where it stands (from the next frame). STAND-IN: the walk is over when its AI
+			// no longer moves (nor waits for a path) a second at least after it was given. GGC_RA3_ABILITY_RANGEBITS_OLD=1: it
+			// waits there, as before
+			if (m_moving && RA3SpecialAbilityUpdate::rangeBitsOn() && now >= m_walkFrom + LOGICFRAMES_PER_SECOND &&
+			    !ai->isMoving() && !ai->isWaitingForPath())
+			{
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+				m_moving = FALSE;
+				m_state = ((d->m_abilityOptions[0] >> 30) & 1u) != 0 ? STATE_IDLE : STATE_EJECTING;
+				m_nextEject = now;
 			}
 			return UPDATE_SLEEP_NONE;
 		}

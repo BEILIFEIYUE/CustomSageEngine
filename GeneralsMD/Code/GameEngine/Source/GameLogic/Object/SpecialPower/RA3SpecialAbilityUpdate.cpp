@@ -43,6 +43,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3DisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -180,6 +181,9 @@ static Bool busyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_BUS
 static Bool freezeOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_FREEZE_OLD")); }
 static Bool trigStatusOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_TRIGSTATUS_OLD")); }
 Bool RA3SpecialAbilityUpdate::optParseOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_OPTPARSE_OLD")); }
+// (rules 4, SM-17; the coordinator 11-22) GGC_RA3_ABILITY_RANGEBITS_OLD: the Options' approach and range bits, AbilityOptions'
+// (so with OPTPARSE too)
+Bool RA3SpecialAbilityUpdate::rangeBitsOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_RANGEBITS_OLD")) && optParseOn(); }
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
@@ -453,9 +457,12 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (logAbility() && now % 15 == 0)
 			fprintf(stderr, "[ra3ability] frame %u %s: %.1f from it, range %.1f, moving %d\n", now, obj->getTemplate()->getName().str(),
 				sqrtf(dx * dx + dy * dy), range, (int)m_moving);
+		// (rules 4, SM-17) GGC_RA3_ABILITY_RANGEBITS_OLD unset: neither stand-in below (R6.10's, R8.7's) but the original's walk
+		// into range (8107C0's 1 / 110, further below)
+		const Bool rangeBits = rangeBitsOn();
 		// (R6.10) at a place: one that has gone as near as the pathfinder takes it (a cell from it) and stopped is there (a
 		// nanocore told to unpack 300 away stopped 6 short of its 2 for ever)
-		Bool stoppedNear = m_atPos && m_moving && obj->getAI() && !obj->getAI()->isMoving() &&
+		Bool stoppedNear = !rangeBits && m_atPos && m_moving && obj->getAI() && !obj->getAI()->isMoving() &&
 		                   dx * dx + dy * dy <= ARRIVED_NEAR * ARRIVED_NEAR;
 		// (R8.7) near a place (APPROACH_NEAR), getting no nearer for APPROACH_PATIENCE (a nanocore going round and round
 		// 40 short of it): there when that near (SETTLE_NEAR), else it gives up; farther off it goes on (a long way round)
@@ -463,7 +470,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// (the user's ability fix) the same for one that has stopped farther off (the place out of its reach: an MCV told
 		// to unpack by the rocks stopped 145 short for ever): it gives up after that long
 		const Bool stoppedFar = obj->getAI() && !obj->getAI()->isMoving();
-		if (m_atPos && m_moving && !stoppedNear && (dist <= APPROACH_NEAR || stoppedFar))
+		if (!rangeBits && m_atPos && m_moving && !stoppedNear && (dist <= APPROACH_NEAR || stoppedFar))
 		{
 			if (dist < m_bestDistance - 10.0f)
 			{
@@ -500,7 +507,51 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					const Real k = dist >= d->m_landingRange ? 1.0f : (dist <= range ? 0.0f : (dist - range) / (d->m_landingRange - range));
 					loco->setPreferredHeight(full * k);
 				}
-		if (dx * dx + dy * dy > range * range && !stoppedNear)
+		// OpenCNC (rules 4, SM-17; IDA R34-14, E1 opts34.c + E2 8107C0 / 73FB70 / 7F44D0) the original's ability machine 8107C0:
+		// its 1 (SA_AIApproachTargetState) succeeds as soon as it is in range (7F23F0 -> 73FB70: ra3InStartRange, Options bit 20 at
+		// a place less its own radius) or when its walk there is over; its conditions (C5932C) also send it to 83 (the goal set
+		// again, then 1 walks again) when its target object has moved off the walk's goal (7FDC60(157): ra3TargetMoved). Then 110
+		// (SA_AIValidateApproachTargetState, 7F44D0): with Options bit 30 (FAIL_WITH_INVALID_APPROACH: the Dolphin's jump, the
+		// Sickle's leap, the MCVs', ore collectors' and nanocores' unpacking) and still not in range the ability fails (9999);
+		// without it, it goes on where it stands (87: faces, unpacks, triggers). No 10 s give-up (R8.7's), no "stopped within 15
+		// is there" (R6.10's). STAND-IN: the walk is over when its AI no longer moves (nor waits for a path) a second at least
+		// after it was given, arrived or not (the original's walk failing goes to 9999 whatever bit 30); status 157
+		// (RESET_GOAL_POSITION) not set. GGC_RA3_ABILITY_RANGEBITS_OLD=1: as before
+		if (rangeBits && !ra3InStartRange(aim, range))
+		{
+			AIUpdateInterface *ai = obj->getAI();
+			if (!ai)
+			{
+				finish();
+				return UPDATE_SLEEP_FOREVER;
+			}
+			if (!m_moving || ra3TargetMoved(aim))
+			{
+				ra3Walk(ai, aim, now);
+				return UPDATE_SLEEP_NONE;
+			}
+			if (ai->isMoving() || ai->isWaitingForPath() || now < m_stateEnd)
+				return UPDATE_SLEEP_NONE;
+			if (optBit(30))
+			{
+				if (logAbility())
+					fprintf(stderr, "[ra3ability] frame %u %s: its walk over %.1f from it, not in range: fails (FAIL_WITH_INVALID_APPROACH)\n",
+						now, obj->getTemplate()->getName().str(), dist);
+				if (m_atPos)
+				{
+					m_failFrame = now;	// (e19_exp) lastFailedAt: it got no nearer
+					m_failPos = m_targetPos;
+					m_failWhy = 1;
+				}
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+				finish();
+				return UPDATE_SLEEP_FOREVER;
+			}
+			if (logAbility())
+				fprintf(stderr, "[ra3ability] frame %u %s: its walk over %.1f from it, not in range: on where it stands\n", now,
+					obj->getTemplate()->getName().str(), dist);
+		}
+		if (!rangeBits && dx * dx + dy * dy > range * range && !stoppedNear)
 		{
 			// into range first
 			AIUpdateInterface *ai = obj->getAI();
@@ -633,6 +684,18 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
+		// OpenCNC (rules 4, SM-17; IDA R34-14, E2: the trigger 7BBFD0 tests Options bit 9, LOSE_STEALTH_ON_TRIGGER: the spy's
+		// bribe) its disguise off as it triggers (its SpecialDisguiseUpdate's module, 753BB0(module, 0): RA3DisguiseUpdate::
+		// ra3Undisguise). Not ported: the call after it, 4F9A00(GameLogic+396, it, 0, 0, 1), not known.
+		// GGC_RA3_ABILITY_RANGEBITS_OLD=1: not
+		if (rangeBitsOn() && optBit(9))
+			if (RA3DisguiseUpdate *disguise = RA3DisguiseUpdate::of(obj))
+			{
+				if (logAbility())
+					fprintf(stderr, "[ra3ability] frame %u %s: its disguise off (LOSE_STEALTH_ON_TRIGGER)\n", now,
+						obj->getTemplate()->getName().str());
+				disguise->ra3Undisguise();
+			}
 		for (const AsciiString &st : d->m_triggerStatus)
 			setStatus(obj, st, TRUE);
 		if (!d->m_triggerStatusR4.empty() && trigStatusOn())	// (the BUSY package, B3)
@@ -1261,6 +1324,64 @@ Bool RA3SpecialAbilityUpdate::busyDuringPack() const
 Bool RA3SpecialAbilityUpdate::reconstitute() const
 {
 	return optParseOn() ? optBit(26) : getRA3SpecialAbilityUpdateModuleData()->m_reconstitute;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, SM-17; IDA R34-14, E2: 73FB70, its R = StartAbilityRange) in range of where it is aimed: a place, 2D, with
+	Options bit 20 (USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK: the MCVs', ore collectors' and nanocores' unpacking at
+	StartAbilityRange 2) less its own radius first (Object+288: our bounding circle; at least 0), squared, at most R squared
+	(an Allied MCV within its 43 + 2 of the place); an object (or none: its own place), the centres' 2D distance, as before.
+	Not ported (STAND-IN; the stock data's 16 with bit 20 are all at a place): its first test (Object+0xBC bit 8), a horde
+	with bit 18 (APPROACH_UNTIL_MEMBERS_IN_RANGE), an object's ways (the data's contact point 717190, KindOf 130's geometry
+	against geometry 7189B0, bit 16's footprints, bit 20's nearest point of the target's geometry 988D40 less 20, bit 10's
+	line of sight) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::ra3InStartRange( const Coord3D &aim, Real range ) const
+{
+	const Object *obj = getObject();
+	const Real dx = aim.x - obj->getPosition()->x, dy = aim.y - obj->getPosition()->y;
+	Real distSqr = dx * dx + dy * dy;
+	if (m_atPos && optBit(20))
+	{
+		const Real d = sqrtf(distSqr) - obj->getGeometryInfo().getBoundingCircleRadius();
+		distSqr = d > 0.0f ? d * d : 0.0f;
+	}
+	return distSqr <= range * range;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, SM-17; IDA R34-14, E1: 8107C0's 1 has C5932C {7FDC60 -> 83, 157}; r22 A item 7 and S-C1's goalMovedAway, E1 + E2)
+	its target object (not an IMMOBILE one) has moved off its walk's goal: their 2D distance squared above 0.16 times the
+	target's from it squared */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::ra3TargetMoved( const Coord3D &aim ) const
+{
+	if (m_atPos || m_target == INVALID_ID)
+		return FALSE;
+	const Object *t = TheGameLogic->findObjectByID(m_target);
+	if (t == nullptr || t->isKindOf(KINDOF_IMMOBILE))
+		return FALSE;
+	const Coord3D *at = getObject()->getPosition();
+	const Real mx = aim.x - m_walkGoal.x, my = aim.y - m_walkGoal.y, ox = aim.x - at->x, oy = aim.y - at->y;
+	return mx * mx + my * my > 0.16f * (ox * ox + oy * oy);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, SM-17) its walk into range, to aim on the ground (as the old way's: a miner at work stopped first; an order,
+	RA3Orders::aiAbilityApproach), its goal kept for ra3TargetMoved; not over for a second at least */
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::ra3Walk( AIUpdateInterface *ai, Coord3D aim, UnsignedInt now )
+{
+	if (logAbility() && m_moving)
+		fprintf(stderr, "[ra3ability] frame %u %s: its target moved off its walk's goal: walks again\n", now,
+			getObject()->getTemplate()->getName().str());
+	aim.z = TheTerrainLogic->getGroundHeight(aim.x, aim.y);
+	if (m_offWork && !ai->isIdle())
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	RA3Orders::aiAbilityApproach(ai, &aim, CMD_FROM_AI);
+	m_walkGoal = aim;
+	m_moving = TRUE;
+	m_stateEnd = now + LOGICFRAMES_PER_SECOND;
 }
 
 //-------------------------------------------------------------------------------------------------

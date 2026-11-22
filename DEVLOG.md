@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 技能 Options 的接近 / 范围位照原版技能子机 8107C0（SM-17 = XSD M-13；海豚跳、基地车 / 矿车 / 纳米核心展开、间谍收买；GGC_RA3_ABILITY_RANGEBITS_OLD），默认新
+- **依据**：IDA R34-14（r34_results_B_p3，E1 opts34.c + E2 8107C0 / 73FB70 / 7F44D0 / 7BBFD0）。技能子机 8107C0 的 1（接近）一进范围（73FB70）或走路走完就到 110；110：Options 位 30（FAIL_WITH_INVALID_APPROACH）且仍不在范围 → 整个技能失败，没有计时；没有位 30 就地转向、展开、触发。1 的条件表还有 7FDC60(157)：目标物体离开走路目标就重设目标再走（r22 A 第 7 条，E1）。位 20（USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK）：对点的距离先扣自身包围半径（Object+288）。位 9（LOSE_STEALTH_ON_TRIGGER）：触发时解除伪装。
+- **以前**：中心二维距离 ≤ StartAbilityRange 才算到；R6.10 替身（停在 15 内算到）、R8.7 替身（10 秒不前进就放弃，60 内算到）；三个位都不读；牛蛙人炮走完不在范围就一直等。
+- **修改**（只在规则 4，并且 OPTPARSE 开着：位来自 AbilityOptions，导入不用改）：
+  - `RA3SpecialAbilityUpdate`：rangeBits 时两个替身不跑；每帧 ra3InStartRange；不在范围：走一次（或目标离开走路目标时再走，ra3TargetMoved）；走完仍不在范围：有位 30 失败（lastFailedAt 记 why 1），没有就地往下；触发时有位 9 → RA3DisguiseUpdate::ra3Undisguise。
+  - `RA3EjectPassengersUpdate`（牛蛙人炮）：走完仍不在范围：有位 30 结束（人留在车里），没有下一帧原地开始扔。
+  - 涉及数据：位 30 共 18 处（海豚、镰刀、子弹蛙，三家基地车、两种矿车、10 个纳米核心），位 20 共 16 处（都是对点展开，StartAbilityRange 2），位 9 一处（间谍收买）。
+  - `GGC_RA3_ABILITY_RANGEBITS_OLD=1` 照旧。
+- **STAND-IN / 没移植**（claude_docs/sm17_rows.txt）：“走完”= AI 不动也不等路、且给出走路后至少 1 秒（分不出原版走路成功和失败 → 9999）；7FDC60 不置状态 157；73FB70 的 Object+0xBC 位 8、部落 + 位 18、对物体目标的几种算法（物体目标仍是中心距；现有数据里带位 20 的都是对点）；位 9 之后的 4F9A00。不带角度的展开（电脑的下法）建筑立在单位所在处，现在离点差约一个半径，原版立在哪里是 E0。
+- **场景**：新增 abilityrange.txt（海豚走不到 300 内 → 失败、随后的跳能用；盟军基地车不带角度展开 → 建造场离点 47.7（我们的包围半径 46.3 + 2；MCV 实测外接圆半径 46.29（XML BOX 给 43.0），场景注释的 43 是 XML 值）；间谍收买时解除伪装）。旧场景期望一条没改。
+- **冒烟** e17rb（HEAD 8c8a886af）：编译过、本包 .cpp 无警告、加载日志无新错误；将军 5 个回放、m2n / m3n / m3b 0 差；abilityrange d 12/0、o 10/0；o = h（g3 128、sg 18、g4 128、br 13、ax 13、nx 1，CRC 全同）；g3 d = h；g4 有 11 局 CRC 变（ai2、aiemergency、aiwalls、deploy、game_japan、pf_survey 六局），**新红 0**；ax（不在 g4 的 13 个技能场景）d = h；电脑局 21 局里 10 局 CRC 变、失败行不变（只记录）；br 13 局里 5 局 CRC 变、失败行不变。
+
 ### 红警 3 · 规则 4 导航网格给"站不了的终点"的路按单位的格子截断（用户录像 pt1：幻影坦克开进深水、水翼船上岸；STAND-IN，GGC_RA3_INVALIDGOAL_SURF_OLD）
 - **现象**：用户 11-22 录的 pt1（Cabana，规则 4）。
   - 5747 帧：幻影坦克（RA3Surfaces 0x201，只能走 0 类格）和激流 ACV 一起被点到岸外，幻影坦克沿直线开进深水格 (292, 119)，停在 z 134 的水底；

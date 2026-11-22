@@ -82,6 +82,7 @@
 
 #include <vector>
 
+class AIUpdateInterface;
 class FXList;
 class SpecialPowerTemplate;
 class WeaponTemplate;
@@ -205,6 +206,11 @@ public:
 	static Bool s_reexecDelay;	///< (S-A1b) see setReexecDelay (within one call: not saved)
 	/// (the BUSY package, B4) rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1: its Options from AbilityOptions
 	static Bool optParseOn();
+	/// OpenCNC (rules 4, SM-17; IDA R34-14, E1 + E2) the Options' approach and range bits (FAIL_WITH_INVALID_APPROACH 30,
+	/// USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK 20, LOSE_STEALTH_ON_TRIGGER 9) and the walk into range of the ability machine
+	/// 8107C0 (its 1 / 110: no 10 s give-up): rules 4 with OPTPARSE unless GGC_RA3_ABILITY_RANGEBITS_OLD=1 (RA3EjectPassengersUpdate
+	/// too)
+	static Bool rangeBitsOn();
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const
@@ -273,4 +279,11 @@ private:
 	Bool busyDuringUnpack() const;
 	Bool busyDuringPack() const;
 	Bool reconstitute() const;
+	/// (rules 4, SM-17) 73FB70: within range (StartAbilityRange, or its weapon's) of where it is aimed (Options bit 20 at a place)
+	Bool ra3InStartRange( const Coord3D &aim, Real range ) const;
+	/// (rules 4, SM-17) 7FDC60(157): its target object has moved off its walk's goal
+	Bool ra3TargetMoved( const Coord3D &aim ) const;
+	/// (rules 4, SM-17) its walk into range given (again), to aim
+	void ra3Walk( AIUpdateInterface *ai, Coord3D aim, UnsignedInt now );
+	Coord3D m_walkGoal = { 0.0f, 0.0f, 0.0f };	///< (rules 4, SM-17) where its walk goes (not saved: Red Alert 3 has no saves yet)
 };

@@ -112,5 +112,6 @@ private:
 	UnsignedInt m_nextEject;
 	UnsignedInt m_ejected;        ///< this time
 	Bool m_moving;
+	UnsignedInt m_walkFrom = 0;	///< (rules 4, SM-17) when its walk into range was given (not saved: Red Alert 3 has no saves yet)
 	std::vector<Flying> m_flying;
 };
