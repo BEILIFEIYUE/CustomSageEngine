@@ -473,6 +473,13 @@ public:
 private:
 	Bool computePath( PathfindServicesInterface *pathfinder, Coord3D *destination );	///< computes path to destination, returns false if no path
 	Bool computeAttackPath(PathfindServicesInterface *pathfinder,  const Object *victim, const Coord3D* victimPos );	///< computes path to attack the current target, returns false if no path
+	/// OpenCNC (rules 4, P2 LINE_NOW; IDA round 27 786940, E1; miner_issues_1122.md 8.1) the request as it stands goes
+	/// straight through: 786940's tests (ra3LineCase) and its line query as computePath's straight branch makes them (the
+	/// ignored obstacle, req+56), not blocked and stuck, no extend; requestPath then serves it at once
+	/// (Pathfinder::ra3ServeNow). The pathfinder's ignored obstacle and req+56 set for the query and put back
+	Bool ra3LineNow();
+	/// (P2 LINE_NOW) rules 4 (Pathfinder::ra3Rules4Game) unless GGC_RA3_LINE_NOW_OLD=1
+	static Bool ra3LineNowOn();
 #ifdef ALLOW_SURRENDER
 	void doSurrenderUpdateStuff();
 #endif

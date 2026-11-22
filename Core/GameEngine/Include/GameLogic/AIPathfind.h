@@ -153,6 +153,10 @@ public:
 		const Coord3D *to, ObjectID ignoreObject=INVALID_ID );  ///< Can we build any path at all between the locations	(terrain, buildings & units check - slower)
 
 	Bool queueForPath(ObjectID id);	 ///< The object wants to request a pathfind, so put it on the list to process.
+	/// OpenCNC (rules 4, P2 LINE_NOW; IDA round 27 786940 -> 7866A0 -> 70D310, E1) a request served at once, outside the
+	/// batches (AIUpdateInterface::requestPath, its line going through): its entry in the queue (one not yet served) goes,
+	/// then its doPathfind as the queue serves one. False: no AI (nothing done)
+	Bool ra3ServeNow(ObjectID id);
 	void processPathfindQueue(); ///< Process some or all of the queued pathfinds.
 	/// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 / 6B4F90 static): Red Alert 3 serves the queue
 	/// twice a frame, after the commands and after the objects' updates; GameLogic::update calls this first batch before the

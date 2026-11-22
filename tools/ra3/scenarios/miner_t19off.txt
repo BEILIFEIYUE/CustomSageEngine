@@ -1,0 +1,50 @@
+# miner_t19off (P2 LINE_NOW, E18 11-22; rules 4; claude_docs/p2line_1122.md; first drafted by E16 for its diagnosis): miner_t19
+# with the refinery 16.8 off the node's axis, to the side (as the user's pt1 refinery was: no snap), so each exit kinks. The
+# original turns on the spot a frame at a kink of pi/20 or more (37's enter 7F7530 -> 7EF080, E1; D23's 985 / 981, E3); that
+# frame is not P2's. Ours: at the node's exit (on the way to the refinery, a 12 deg kink) new: one frame (the turn) / before:
+# two (85 waiting, then the turn); at the refinery's exit the leg's line query is refused (the grid20 search's 3-point path,
+# queued, in both ways): two frames in both (85 waiting for the search, then the turn), checked as "no more than two".
+# The check as miner_t19's: the node's window new 45.9 / before 42.6; the refinery's 49.3 in both (more than 47.6).
+# Map: -ra3skirmish map_mp_6_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: spawn rf me AlliedRefinery at 3664.23 745.57 facing 315   # 16.8 off the node axis, to the side, as the user's pt1 refinery was (no snap)
+0: find nd OreNode at 3803 630
+0: report nd
+30: find m AlliedMiner near rf 0 0
+every 151: report m
+# the node's exit, on the way to the refinery (ours, new: the turn at logic 97 + 151 k)
+88: measure m
+104: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 44.2   # node exit, trip 1
+104: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 44.2
+239: measure m
+255: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 44.2   # node exit, trip 2
+255: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 44.2
+390: measure m
+406: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 44.2   # node exit, trip 3
+406: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 44.2
+541: measure m
+557: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 44.2   # node exit, trip 4
+557: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 44.2
+692: measure m
+708: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 44.2   # node exit, trip 5
+708: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 44.2
+843: measure m
+859: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 44.2   # node exit, trip 6
+859: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 44.2
+# the refinery's exit, on the way to the node (ours: 164-165 + 151 k new, 168-169 before)
+156: measure m
+174: expect m moved > 47.6   # refinery exit, trip 1: no more than two frames still
+307: measure m
+325: expect m moved > 47.6   # refinery exit, trip 2: no more than two frames still
+458: measure m
+476: expect m moved > 47.6   # refinery exit, trip 3: no more than two frames still
+609: measure m
+627: expect m moved > 47.6   # refinery exit, trip 4: no more than two frames still
+760: measure m
+778: expect m moved > 47.6   # refinery exit, trip 5: no more than two frames still
+911: measure m
+929: expect m moved > 47.6   # refinery exit, trip 6: no more than two frames still
+1100: quit

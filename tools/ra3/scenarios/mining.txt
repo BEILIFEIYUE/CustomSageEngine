@@ -38,7 +38,7 @@ every 60: report m1 m2 m3
 # (11-07, c611: miners go to the dock directly (81F0F0) and wait 15, rules 4 loads at 95, rules 3 at 110; at the mine and
 # still from 65-80 on by every version: 190 -> 170, logic 85; the windows below as well, old -> new in DEVLOG 11-06 c611)
 170: expect m1 still
-170: ifr4new GGC_RA3_ORENODE_OLD expect m1 cargo = 96   # (11-21 user approved, per r36 R36-04 (3), 81F620, E1: the mine gives 250 / 30 = 8 a frame, the rest at the end; rules 4 with the mine's machine only: rules 2 / 3 and GGC_RA3_ORENODE_OLD=1 keep the timeline, 0 then)
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m1 cargo = 96   # (11-21 user approved, per r36 R36-04 (3), 81F620, E1: the mine gives 250 / 30 = 8 a frame, the rest at the end; rules 4 with the mine's machine only: rules 2 / 3 and GGC_RA3_ORENODE_OLD=1 keep the timeline, 0 then)
 170: expect m1 distance nw < 80
 # loaded: 250 a trip, one trip less in the mine
 300: expect m1 cargo = 250
@@ -73,4 +73,8 @@ every 60: report m1 m2 m3
 1850: expect money >= 1370   # (11-07: rules 4 1810)
 1850: expect nw ore = 0
 1850: expect nj ore = 116
+# (P2 LINE_NOW, E18 11-22; the user 11-22: mining expectations toward the original) the miner's legs start in the frame they are
+# asked (the exit path's end and the node's entry, queue mode: one frame each instead of two; the original: one at the exit,
+# none at the entry, D23 miner_rec_1122.md 6.1, E3): on the turntable 2 frames earlier, 14 frames of 8 by logic 85 (line 41: =1)
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m1 cargo = 112
 2100: quit

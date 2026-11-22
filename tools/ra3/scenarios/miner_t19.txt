@@ -1,0 +1,60 @@
+# miner_t19 (P2 LINE_NOW, E18 11-22; rules 4; claude_docs/p2line_1122.md, miner_issues_1122.md 8.1; first drafted by E16 for its
+# diagnosis): the original's test19-2 refinery (Burnt-Out Paradise; the replay's order f718: AlliedRefinery at (3676.11, 757.45),
+# -0.7854 rad) alone, on the ore node's axis, its free miner's trips. The original (t35d 1922, E3; D23's Soviet 979, E3, 19 legs):
+# each way between the docks one 36-frame drive, through the exit bone with no stop (the last step cut short at the exit, the
+# next frame at full speed on the new leg); 151 frames a trip. The original asks the leg's path at the exit in 85's enter and
+# its line query delivers it at once (801F90 -> 7A9580 -> 7A9510 -> 786940 -> 7866A0 -> 70D310, E1), so 37 / 86 run in the same
+# update. Ours with GGC_RA3_LINE_NOW_OLD unset: the same (36-frame drives, 0 frames stopped; the e18lnd diagnosis); =1 (as
+# before): the request queued, 85 sees its path the frame after: one frame stopped at each exit.
+# The check: the distance driven in a window round each exit (measure at A, expect at B: the steps of the frames between; the
+# windows hold the exit whichever frame offset the scenario has to the logic, 1 to 3): new 10 x 3.33 + the cut step = 35.9,
+# before 32.6 (one frame still); 6 trips, the node's exit (on the way to the refinery) and the refinery's (on the way back).
+# Map: -ra3skirmish map_mp_6_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: spawn rf me AlliedRefinery at 3676.11 757.45 facing 315
+0: find nd OreNode at 3803 630
+0: report nd
+30: find m AlliedMiner near rf 0 0
+every 151: report m
+# the node's exit, on the way to the refinery (ours, new: the exit at logic 117 + 151 k)
+110: measure m
+122: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 1
+122: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+261: measure m
+273: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 2
+273: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+412: measure m
+424: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 3
+424: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+563: measure m
+575: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 4
+575: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+714: measure m
+726: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 5
+726: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+865: measure m
+877: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 6
+877: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+# the refinery's exit, on the way to the node (ours, new: 183 + 151 k)
+178: measure m
+190: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 1
+190: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+329: measure m
+341: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 2
+341: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+480: measure m
+492: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 3
+492: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+631: measure m
+643: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 4
+643: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+782: measure m
+794: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 5
+794: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+933: measure m
+945: ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 6
+945: ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+1100: quit

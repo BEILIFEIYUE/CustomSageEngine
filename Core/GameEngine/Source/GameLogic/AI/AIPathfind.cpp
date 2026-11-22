@@ -3067,6 +3067,45 @@ Bool Pathfinder::queueForPath(ObjectID id)
 	return true;
 }
 
+// OpenCNC (rules 4, P2 LINE_NOW; AIUpdate.cpp ra3LineCase's note) a request served at once: its old entry out of the queue (as
+// queueForPath's dedupe takes it out), then doPathfind with this request's own partial flag (as processPathfindQueue)
+Bool Pathfinder::ra3ServeNow(ObjectID id)
+{
+	Object *obj = TheGameLogic->findObjectByID(id);
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr)
+		return false;
+	Int slot = m_queuePRHead;
+	while (slot != m_queuePRTail) {
+		if (m_queuedPathfindRequests[slot] == id) {
+			Int to = slot;
+			Int from = slot + 1;
+			if (from >= PATHFIND_QUEUE_LEN) {
+				from = 0;
+			}
+			while (from != m_queuePRTail) {
+				m_queuedPathfindRequests[to] = m_queuedPathfindRequests[from];
+				to = from;
+				from++;
+				if (from >= PATHFIND_QUEUE_LEN) {
+					from = 0;
+				}
+			}
+			m_queuePRTail = to;
+			break;
+		}
+		slot++;
+		if (slot >= PATHFIND_QUEUE_LEN) {
+			slot = 0;
+		}
+	}
+	const Bool lastPartial = m_ra3LastPartial;
+	m_ra3LastPartial = false;
+	ai->doPathfind(this);
+	m_ra3LastPartial = lastPartial;
+	return true;
+}
+
 #if defined(RTS_DEBUG)
 void Pathfinder::doDebugIcons() {
 	const Int FRAMES_TO_SHOW_OBSTACLES = 100;

@@ -476,6 +476,41 @@ static Bool ra3EmptyPathOld()
 }
 /// (P-D (4) EMPTYPATH) set by computePath: this request found none and the path in hand was kept (doPathfind reads it)
 static Bool s_ra3EmptyKept = FALSE;
+/// OpenCNC (rules 4, P2 LINE_NOW; the coordinator 11-22, the user 11-22 "as the original, the whole range"; IDA round 27
+/// 786940 gp27.c 9890-10069, 7866A0, 70D310; round 18 801F90 / 7A9580, round 11 7A9510, E1; miner_issues_1122.md 8.1; t35d
+/// 1922, E3): a move request (7A9580 -> 7A9510 -> 786940, called at once, in the commands as in the updates) whose line
+/// goes through gets its straight path in the request (7866A0 -> 70D310), so 85's enter has its answer (7F51E0 -1) and
+/// 37 / 86 follow in the same call (609B20); ours queued every request, and one asked in an object's update waited for
+/// the frame's second batch, 85 seeing it the frame after (the miner's one-frame stop at each exit bone; DEFERRED 300).
+/// 786940's tests before its query (ra3LineCase): the goal or the unit off the map: the straight path at once (the
+/// pathfinder's extent: STAND-IN for 786940's map test; both off: Generals' quick path, as before); the unit's layer (the
+/// object's +1108) or the goal's (85F8C0, getLayerForDestination) 2-15: no line query, queued; else the line query
+/// (computePath's: 0x3E, 0x3C with AI+1084). computePath's straight branch takes the same tests, so what requestPath
+/// serves at once is served without a search. Not here: a unit blocked and stuck (Generals' patch; 85 clears it only
+/// after its request, friend_startingMove) and an extend (its seeded search) are queued as before, and requestPath's
+/// three-frame wait (ra3QuickRepathWait, not in 7A9510 / 786940) comes first, as before. GGC_RA3_LINE_NOW_OLD=1: as before
+enum { RA3_LINE_NONE = 0, RA3_LINE_QUERY = 1, RA3_LINE_OFFMAP = 2 };
+static Int ra3LineCase( const Object *obj, const Coord3D *destination )
+{
+	Region3D extent;
+	TheTerrainLogic->getMaximumPathfindExtent(&extent);
+	if (!extent.containsWithin(destination->asCoord2D()) || !extent.containsWithin(obj->getPosition()->asCoord2D()))
+		return RA3_LINE_OFFMAP;
+	const Int mine = (Int)obj->getLayer();
+	const Int goal = (Int)TheTerrainLogic->getLayerForDestination(destination);
+	if ((mine > LAYER_GROUND && mine <= LAYER_LAST) || (goal > LAYER_GROUND && goal <= LAYER_LAST))
+		return RA3_LINE_NONE;
+	return RA3_LINE_QUERY;
+}
+/// (P2 LINE_NOW) the doPathfind calls under way: a request asked for meanwhile is queued (as before)
+static Int s_ra3InDoPathfind = 0;
+/// (P2 LINE_NOW) the unit requestPath serves at once (computePath logs a mismatch: its line test refused)
+static ObjectID s_ra3LineNowFor = INVALID_ID;
+Bool AIUpdateInterface::ra3LineNowOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LINE_NOW_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
 
 /* Called by the pathfinder when it processes the pathfind queue.  Basically, it's our turn
 to call use the PathfindServicesInterface to do a pathfind operation.  This shouldn't be called
@@ -489,6 +524,8 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	//CRCDEBUG_LOG(("AIUpdateInterface::doPathfind() for object %d", getObject()->getID()));
 	m_waitingForPath = FALSE;
+	// (P2 LINE_NOW) a request asked for while this one is served is queued (requestPath serves at once only outside doPathfind)
+	struct RA3InDoPathfind { RA3InDoPathfind() { ++s_ra3InDoPathfind; } ~RA3InDoPathfind() { --s_ra3InDoPathfind; } } ra3InDoPathfind;
 	// OpenCNC (P0-5 path cap): an extend (ra3MaybeExtendPath) is for computePath below only
 	const Bool ra3Extend = m_ra3Extending;
 	m_ra3Extending = FALSE;
@@ -912,8 +949,52 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		return;
 	}
 	UnitTrace::pathRequest(getObject(), "move", destination);	// OpenCNC (T1)
+	// OpenCNC (rules 4, P2 LINE_NOW: ra3LineCase's note) its line goes through: its path now (doPathfind as the queue would
+	// serve it: computePath's straight path, its curve, the goal on it, the scan; 786940 -> 7866A0 -> 70D310), not queued
+	if (ra3LineNow())
+	{
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[linenow] f%u %u %s: to %.1f %.1f: its line goes through, served at once\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), m_requestedDestination.x, m_requestedDestination.y);
+		s_ra3LineNowFor = getObject()->getID();
+		const Bool served = TheAI->pathfinder()->ra3ServeNow(getObject()->getID());
+		s_ra3LineNowFor = INVALID_ID;
+		if (served)
+			return;
+	}
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, P2 LINE_NOW: ra3LineCase's note) the request (m_requestedDestination, asked for now) goes straight through
+/// as computePath would take it: its straight branch is ra3E1's (Pathfinder::ra3E1R4; the others search: navmesh, grid);
+/// not blocked and stuck (Generals' patch), no extend (the seeded search), no goal claim to be moved in doPathfind first
+/// (GGC_RA3_GOALCLAIM_EARLY_OLD=1); 786940's tests (ra3LineCase); the line query with computePath's ignored obstacle
+/// (setIgnoreObstacleID) and req+56 (its RA3LineMovingScope: blocked before, with a path in hand). Not inside a doPathfind
+Bool AIUpdateInterface::ra3LineNow()
+{
+	if (s_ra3InDoPathfind > 0 || !ra3LineNowOn() || !Pathfinder::ra3E1R4(getObject()))
+		return FALSE;
+	if (m_isBlockedAndStuck || m_ra3Extending)
+		return FALSE;
+	const Bool goalClaimOff = GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF") && GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
+	if (!goalClaimOff && ra3GoalClaimEarlyOld() && m_isFinalGoal && isDoingGroundMovement() && RA3Push::active(getObject()))
+		return FALSE;
+	const Int lineCase = ra3LineCase(getObject(), &m_requestedDestination);
+	if (lineCase != RA3_LINE_QUERY)
+		return lineCase == RA3_LINE_OFFMAP;
+	Pathfinder *pf = TheAI->pathfinder();
+	const ObjectID wasMoving = pf->ra3LineMovingId();
+	const Bool lineMoving = !Pathfinder::ra3LineMovingOld() && m_ra3Push.blockCount > 0 && m_path != nullptr;
+	pf->ra3SetLineMoving(lineMoving ? getObject()->getID() : INVALID_ID);
+	pf->setIgnoreObstacleID(getIgnoredObstacleID());
+	Bool passed = FALSE;
+	const Bool through = pf->ra3LineQuery(getObject(), *getObject()->getPosition(), m_requestedDestination,
+		m_ra3Push.yieldRefused ? 0x3C : 0x3E, FALSE, &passed);
+	pf->setIgnoreObstacleID(INVALID_ID);
+	pf->ra3SetLineMoving(wasMoving);
+	return through;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2700,14 +2781,19 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 				theNewPath != nullptr ? "a path" : "none", ra3Partial ? " (partial)" : "",
 				theNewPath != nullptr ? (theNewPath->getBlockedByAlly() ? ", flagged" : "") : "");
 	}
+	// OpenCNC (rules 4, P2 LINE_NOW) 786940's tests before its line query (ra3LineCase; requestPath's at once takes the same):
+	// the goal or the unit off the map: the straight path; a layer 2-15 (the unit's or the goal's): no line query (the search
+	// below); GGC_RA3_LINE_NOW_OLD=1: the line query when the goal's layer is the unit's, as before
+	const Bool ra3LineNew = ra3E1 && ra3LineNowOn();
+	const Int ra3Line = ra3LineNew ? ra3LineCase(getObject(), destination) : RA3_LINE_QUERY;
 	if (ra3SeedTried) {
 		// (above)
 	}
-	else if (ra3E1 && !m_isBlockedAndStuck && TheTerrainLogic->getLayerForDestination(destination) == getObject()->getLayer()) {
+	else if (ra3E1 && !m_isBlockedAndStuck && (TheTerrainLogic->getLayerForDestination(destination) == getObject()->getLayer() || (ra3LineNew && ra3Line != RA3_LINE_NONE))) {
 		const Bool ai1084 = m_ra3Push.yieldRefused;
 		Bool passed = FALSE;
 		const UnsignedInt flags = ai1084 ? 0x3C : 0x3E;
-		if (TheAI->pathfinder()->ra3LineQuery(getObject(), *getObject()->getPosition(), originalDestination, flags, FALSE, &passed)) {
+		if (ra3Line == RA3_LINE_OFFMAP || (ra3Line == RA3_LINE_QUERY && TheAI->pathfinder()->ra3LineQuery(getObject(), *getObject()->getPosition(), originalDestination, flags, FALSE, &passed))) {
 			// the straight path (computeQuickPath's two nodes), handed over below as the others are (the curve, the goal
 			// on the path, the scan: 70D310)
 			theNewPath = newInstance(Path);
@@ -2729,6 +2815,11 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		return computeQuickPath(destination);
 	}
 
+	// (P2 LINE_NOW) requestPath served this one at once for its line: computePath's line test must have said so too (else
+	// it searches in the request; a log, nothing else)
+	if (s_ra3LineNowFor == getObject()->getID() && theNewPath == nullptr)
+		fprintf(stderr, "[linenow] f%u %u %s: MISMATCH: served at once but computePath's line test refused\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str());
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(destination);
 	if (theNewPath != nullptr || ra3SeedTried)
 	{
