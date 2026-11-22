@@ -11188,6 +11188,103 @@ UnsignedInt Pathfinder::ra3SurfMask( const Object *obj ) const
 	return ai != nullptr ? ai->getLocomotorSet().getValidRA3Surfaces() : 0;
 }
 
+// OpenCNC (rules 4, pt1 11-22, E14) GGC_RA3_INVALIDGOAL_SURF_OLD=1: the navmesh path to a goal the unit cannot stand on as it
+// is (as before)
+Bool Pathfinder::ra3InvalidGoalSurfOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_INVALIDGOAL_SURF_OLD") ); }
+
+// OpenCNC (rules 4, pt1 11-22, E14; GGC_RA3_INVALIDGOAL_SURF_OLD) STAND-IN. computePath's (C3) branch (a goal where Generals'
+// validMovementPosition says no) takes the navmesh's path, which ends at the goal itself when the navmesh's near search
+// (NavMeshSystem::findPath, extents 5 cells, by the polygons' bounds) found an end polygon: pt1 5747 a Mirage drove the
+// straight line into the deep cell 292 119 (z 134, under the water), 3350 a hydrofoil onto the land (282, 70) (pt1diag3, E3:
+// GGC_NAVMESH_INVALIDGOAL_OLD=1 changes both). Such a path, its last point on a 20-unit cell whose terrain the unit's
+// surfaces cannot use (696FC0's CB122C, IDA r27 / r26, E1 + E2: types 0 / 1 / 2 / 3 / 5 / 6 / 7; a structure's or an
+// obstacle's 4 / 8 / 9 / 10 not tested, Q36: a miner by its dock), is walked in 5-unit steps and cut before the first such
+// cell past the ones its start is on (a unit already on such a cell may come off it); none left: no path. A path with a
+// node off the ground's layer is not tested. The original moves such a goal first (690F20 with 696FC0, r27 B 27.1.4 (4):
+// our port has no such gate yet, waiting for round 37); what it does with one it cannot move is E0 (r37). Rules 4 only
+Path *Pathfinder::ra3HoldPathToSurfaces( const Object *obj, Path *path )
+{
+	if ( path == nullptr || obj == nullptr || !ra3Rules4Game() || ra3InvalidGoalSurfOld() || m_ra3Cells.empty()
+		|| path->getFirstNode() == nullptr || path->getLastNode() == nullptr )
+		return path;
+	const UnsignedInt mask = ra3SurfMask( obj );
+	if ( mask == 0 )
+		return path;
+	for ( PathNode *n = path->getFirstNode(); n != nullptr; n = n->getNext() )
+		if ( n->getLayer() != LAYER_GROUND )
+			return path;
+	auto refused = [&]( Real x, Real y ) -> Bool
+	{
+		const RA3Cell *cell = ra3Cell( (Int)floorf( x * 0.05f ), (Int)floorf( y * 0.05f ) );
+		if ( cell == nullptr )
+			return TRUE;
+		const Int t = (Int)cell->type;
+		if ( t == 4 || t >= 8 )
+			return FALSE;
+		return ra3G20GateC( cell, INVALID_ID, 0, mask ) != 0;
+	};
+	const Coord3D *end = path->getLastNode()->getPosition();
+	if ( !refused( end->x, end->y ) )
+		return path;
+	PathNode *first = path->getFirstNode();
+	Path *held = newInstance(Path);
+	held->appendNode( first->getPosition(), first->getLayer() );
+	Bool lead = refused( first->getPosition()->x, first->getPosition()->y );
+	Bool cut = FALSE;
+	Int kept = 0;
+	Coord3D prev = *first->getPosition();
+	for ( PathNode *n = first->getNext(); n != nullptr && !cut; n = n->getNext() )
+	{
+		const Coord3D to = *n->getPosition();
+		const Real dx = to.x - prev.x, dy = to.y - prev.y, dz = to.z - prev.z;
+		const Int steps = (Int)( sqrtf( dx * dx + dy * dy ) / 5.0f ) + 1;
+		Coord3D good = prev;
+		for ( Int k = 1; k <= steps; ++k )
+		{
+			const Real s = (Real)k / (Real)steps;
+			Coord3D q;
+			q.x = prev.x + dx * s;
+			q.y = prev.y + dy * s;
+			q.z = prev.z + dz * s;
+			const Bool r = refused( q.x, q.y );
+			if ( lead )
+				lead = r;	// (still on the start's cells: not cut)
+			else if ( r )
+			{
+				cut = TRUE;
+				break;
+			}
+			good = q;
+		}
+		if ( !cut )
+		{
+			held->appendNode( &to, LAYER_GROUND );
+			++kept;
+			prev = to;
+		}
+		else if ( good.x != prev.x || good.y != prev.y )
+		{
+			held->appendNode( &good, LAYER_GROUND );
+			++kept;
+		}
+	}
+	if ( !cut )
+	{
+		deleteInstance( held );
+		return path;
+	}
+	deleteInstance( path );
+	if ( kept == 0 )
+	{
+		deleteInstance( held );
+		return nullptr;
+	}
+	for ( PathNode *m = held->getFirstNode(); m != nullptr && m->getNext() != nullptr; m = m->getNext() )
+		m->setNextOptimized( m->getNext() );	// (as NavMeshSystem::linkOptimized: the links the units follow)
+	held->markOptimized();
+	return held;
+}
+
 // (e7_surf) ra3Surfaces (Pathfinder::ra3SurfMask, not 0): the ground's cell by 696FC0: a structure's (4) of the ignored object
 // passes; else its type's CB122C against the bits (a crushable obstacle's 9 for a unit with CRUSHABLE_OBSTACLE, ...)
 static Bool ra3CellGroundBlocked( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum layer, Bool isCrusher,

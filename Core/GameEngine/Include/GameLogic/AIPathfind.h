@@ -323,6 +323,12 @@ public:
 	/// GGC_RA3_SURFACES_OLD unset; else (or none given) 0: the stand-ins on our surfaces, as before
 	static Bool ra3SurfacesOld();
 	UnsignedInt ra3SurfMask( const Object *obj ) const;
+	/// (pt1, E14; STAND-IN) GGC_RA3_INVALIDGOAL_SURF_OLD=1: computePath's navmesh path to a goal the unit cannot stand on is
+	/// not held to Red Alert 3's cells for its surfaces (ra3HoldPathToSurfaces), as before
+	static Bool ra3InvalidGoalSurfOld();
+	/// (pt1, E14; STAND-IN, rules 4) a path ending on a 20-unit cell whose terrain the unit's surfaces cannot use (696FC0;
+	/// types 0 / 1 / 2 / 3 / 5 / 6 / 7) cut before the first such cell past the start's own; none left: nullptr (deleted)
+	Path *ra3HoldPathToSurfaces( const Object *obj, Path *path );
 	Bool ra3G20LayersBuilt() const { return m_ra3LayersBuilt; }	///< (e6_r30) the layers made with the cells (rules 4, not old)
 	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
 	static Bool ra3Classify20On();

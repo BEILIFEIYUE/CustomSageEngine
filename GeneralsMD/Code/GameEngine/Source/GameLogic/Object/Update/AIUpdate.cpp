@@ -2746,6 +2746,9 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		{
 			Bool toNearest = FALSE;
 			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination, &toNearest);
+			// OpenCNC (rules 4, pt1 11-22, E14; STAND-IN, GGC_RA3_INVALIDGOAL_SURF_OLD) a path ending on a cell the unit's surfaces
+			// cannot use (the navmesh's near search: the goal itself) cut before it (Pathfinder::ra3HoldPathToSurfaces)
+			theNewPath = TheAI->pathfinder()->ra3HoldPathToSurfaces(getObject(), theNewPath);
 			if (theNewPath != nullptr)
 			{
 				theNewPath->markOptimized();

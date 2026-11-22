@@ -1,0 +1,22 @@
+# pt1ship (rules 4; E10 11-22, the expectations E14 11-22 for the package SURFGOAL; the user's pt1.rep frame 3350,
+# (E14 11-22, the coordinator 15:20Z) only (b) is in the package: (a) GGC_RA3_GOAL_SURFGATE_OLD is not implemented (waits for R37).
+# claude_docs/pt1_1122.md section 7, pt1diag3): a hydrofoil (AlliedAntiAirShip, RA3Surfaces 0x80: type 7, the deep water,
+# only) in the east sea sent to a point on the land (5635 1415, z 210). Before (HEAD, and both switches =1): the goal stays on
+# the land (the stand-in of our 690F20 port on our cells had no 696FC0 test) and computePath's (C3) navmesh branch gives the
+# straight line to it: the ship drives onto the ground cell (282, 70), z 209.7. (a) GGC_RA3_GOAL_SURFGATE_OLD unset (E1: 69FCF0
+# asks 696FC0 first, r27 B 27.1.4 (4); r26 A): its goal goes to the nearest place its footprint is on deep cells (on x 5640
+# they are deep up to row 65, y below 1320: pt1diag2's cell dump). (b) GGC_RA3_INVALIDGOAL_SURF_OLD unset (STAND-IN): the line
+# cut before the first cell that is not deep water. Either way it stays on the water, more than 80 from the land point.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+messages: on
+0: spawn hf me AlliedAntiAirShip at 5735 965 facing 0
+3: measure hf
+4: hf move at 5635 1415
+400: report hf
+# (b) (STAND-IN; the goal snap gate (a) waits for round 37)
+400: ifr4new GGC_RA3_INVALIDGOAL_SURF_OLD expect hf water
+400: ifr4new GGC_RA3_INVALIDGOAL_SURF_OLD expect hf distance at 5635 1415 > 80
+# it went (as before)
+400: expect hf moved > 50
+405: quit

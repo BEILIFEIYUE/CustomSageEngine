@@ -37,6 +37,7 @@
 690: expect st land
 690: expect na water
 690: expect na still
-690: expect na distance mk < 400
+690: ifr4new GGC_RA3_INVALIDGOAL_SURF_OLD expect na distance mk < 450   # (E14 11-22, the user approved 11-22: rules 4 with the pt1 package (b), STAND-IN: the Naginata stops before the shallow band (CB122C: a ship only on type 7), still on the water (line 38); 424 in e14dg. The old 400 was ours (d765f8fb4, R5.6 (1)), no original basis)
+690: ifr4old GGC_RA3_INVALIDGOAL_SURF_OLD expect na distance mk < 400   # (the old expectation: rules 2 / 3, or GGC_RA3_INVALIDGOAL_SURF_OLD=1)
 690: expect na height = 0
 695: quit
