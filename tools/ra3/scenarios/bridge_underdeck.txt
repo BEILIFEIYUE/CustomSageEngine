@@ -1,0 +1,74 @@
+# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). Rules 4 (GGC_RA3_BRIDGE_LAYERPICK_OLD; E13 11-22, claude_docs/bridge_fix1122.md).
+# Water units under Snow Plow's bridge 1, the high one (gatehouses 3 (1010.2, 3910.4) / 5 (952.3, 3263.0), 650 long, 180
+# wide, deck 280, the river's surface 200 under it: 80 clear), and an order onto the bridge's south end over the bank.
+#   The user's replay player1121 (b1121, E3 of ours, HEAD db8ecfa8a): the dog in the water right under the deck (970, 3490)
+#   ordered to the south end (965, 3317, the end cap over the bank, deck and bank both 280) got a ground-layer goal (Generals'
+#   getLayerForDestination keeps the ground on that tie), a cell it cannot stand on (694DE0's band under the deck), and a
+#   straight path to it: it swam along under the deck and came up the bank under the deck's end to z 280 (f4157-4158), to
+#   the eye through the deck; on the ground layer still at its goal.
+#   The original's layer pick (85F8C0, IDA round 22 reader C 22.7.1 / 22.7.2 item 6, E1): its ground is max(height map,
+#   water level) and a bridge wins a tie (|z - deck| - 1 < |z - ground|): the order goes onto the bridge, the swimmer starts
+#   on the ground: its way to the deck is through the end's door (the straight way under the deck is closed by 694DE0, E1).
+#   No recording of this case. The lines marked "ifr4new" (rules 4, the new way): no climb through the deck: under the deck
+#   the dog stays at the water's level or on the bank below the deck (694DE0 closes the ground within 10 of it, E1), never at
+#   the deck's height on the ground (ours before, z 280 under the end cap by t=40, its goal (970, 3310) there). Whether it
+#   then leaves the water and goes onto the bridge through the end's door is NOT verified (R37-06: ours stops in the water
+#   under the deck's end, about 42 short, after the 20-unit layered search's partial paths and the closest-path fallback;
+#   claude_docs/bridge_rows.txt). The times are ours.
+#   test13 L (E3): a unit in the water sent to a point on bridge 1's deck stops in the water right under it (the dog 630,
+#   (987, 3442, 280) -> (1004, 3445, 198)); units in the water pass under the high bridge (the hovercraft 644, four times).
+# dg: the replay's dog, under the deck, sent to the south end. pk: a Peacekeeper on the south bank sent to the same end
+# (the result the same both ways). d2: a dog in the water east of the bridge sent to the deck mid-span (test13 L).
+# d3: a dog crossing under the bridge from east to west in the water (bridge_cross's Dreadnought track the other way).
+timebase: 15
+faction: Allied
+players: 1
+0: report bridges
+0: spawn dg me AlliedScoutInfantry at 970 3490 facing -95
+0: spawn pk me AlliedAntiInfantryInfantry at 1000 3150 facing 95
+0: spawn d2 me AlliedScoutInfantry at 1139 3527 facing 180
+0: spawn d3 me AlliedScoutInfantry at 1152.4 3676.4 facing 190
+1: expect dg water
+1: expect dg layer ground
+1: expect pk land
+1: expect d2 water
+1: expect d3 water
+10: measure dg
+10: dg move at 965 3317
+10: pk move at 965 3317
+10: d2 move at 987 3442
+10: d3 move at 803.4 3614.4
+30: report dg pk d2 d3
+40: report dg
+40: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+40: expect d3 water
+40: expect d3 layer ground
+40: expect d3 z < 215
+50: report dg
+50: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+60: report dg pk d2 d3
+60: expect d3 water
+60: expect d3 layer ground
+60: expect d3 z < 215
+80: report dg
+80: expect d3 layer ground
+100: report dg pk d2 d3
+150: report dg pk
+200: report dg pk d2 d3
+200: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+200: expect d2 water
+200: expect d2 layer ground
+200: expect d2 z < 215
+200: expect d2 distance at 987 3442 < 40
+300: report dg pk d2 d3
+300: expect d3 distance at 803.4 3614.4 < 60
+300: expect d3 water
+300: expect d3 layer ground
+300: expect pk distance at 965 3317 < 30
+300: expect pk z > 275
+300: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect pk layer bridge
+400: report dg pk
+400: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+400: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg moved > 230
+400: measure dg report
+410: quit

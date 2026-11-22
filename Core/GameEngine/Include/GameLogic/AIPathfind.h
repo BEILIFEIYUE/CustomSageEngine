@@ -313,6 +313,11 @@ public:
 	void ra3UnitLayerStep( Object *obj, const Coord3D *sample, Int nodeLayer );
 	void ra3DirectLayer( Object *obj );
 	Bool ra3BridgeGate( const Object *obj, Int L ) const;	///< 85FC20
+	/// OpenCNC (rules 4; IDA round 22 reader C, 22.7.1 / 22.7.2 item 6, E1: 85F8C0, 85B9D0) the layer pick counts the water:
+	/// a point's ground is max(height map, water surface) (ra3PointLayer), and TerrainLogic::getLayerForDestination on a map
+	/// with Red Alert 3 bridges is 85F8C0 (ra3PointLayer, its -1 toward a bridge); GGC_RA3_BRIDGE_LAYERPICK_OLD=1: as before
+	static Bool ra3LayerPickOn();
+	Int ra3LayerOfPoint( const Coord3D &p ) const { return ra3PointLayer( p ); }	///< 85F8C0 (for TerrainLogic)
 	static Bool ra3ZoneOld();
 	/// OpenCNC (e7_surf) obj's Red Alert 3 surface bits (its locomotor set's RA3Surfaces) for 696FC0 / 688C70: rules 4 and
 	/// GGC_RA3_SURFACES_OLD unset; else (or none given) 0: the stand-ins on our surfaces, as before

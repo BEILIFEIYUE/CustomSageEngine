@@ -3900,6 +3900,11 @@ void Pathfinder::ra3PaveLayer( Int L )
 	}
 }
 
+// OpenCNC (rules 4; IDA round 22 reader C, 22.7.1 / 22.7.2 item 6, E1) the layer pick with the water (ra3PointLayer) and
+// TerrainLogic::getLayerForDestination as 85F8C0 on a map with Red Alert 3 bridges; GGC_RA3_BRIDGE_LAYERPICK_OLD=1: as before
+// (the user's replay player1121: a dog under bridge 1 sent to its end over the bank came up through the deck)
+Bool Pathfinder::ra3LayerPickOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_BRIDGE_LAYERPICK_OLD") ); }
+
 // 85F8C0 (cp27.c 1505-1579): a point's layer: at or under the ground (ground - 1 >= z) the ground's; else the bridge (its
 // quadrangle, not over a gap) whose deck is nearest z (|z - deck| - 1 below the best, the ground's |z - ground| first): its
 // layer (a bridge with none: the ground). Layer 17's objects: none
@@ -3907,7 +3912,14 @@ Int Pathfinder::ra3PointLayer( const Coord3D &p ) const
 {
 	if (TheTerrainLogic == nullptr)
 		return 1;
-	const Real g = TheTerrainLogic->getGroundHeight( p.x, p.y );
+	Real g = TheTerrainLogic->getGroundHeight( p.x, p.y );
+	// OpenCNC (rules 4; IDA round 22 reader C, 22.7.1, E1: 85F8C0's ground is 85B9D0 = max(height map, the map's water level))
+	// the water counts: a unit swimming under a bridge, or a point on the water, is on the ground. STAND-IN: the water's
+	// surface where the point is (isUnderwater), not the map's one level (+0x3C; E0 that it is Snow Plow's 200).
+	// GGC_RA3_BRIDGE_LAYERPICK_OLD=1: the height map alone, as before
+	Real waterZ = 0.0f;
+	if (ra3LayerPickOn() && TheTerrainLogic->isUnderwater( p.x, p.y, &waterZ ) && waterZ > g)
+		g = waterZ;
 	if (g - 1.0f >= p.z)
 		return 1;
 	Real best = fabs( p.z - g );

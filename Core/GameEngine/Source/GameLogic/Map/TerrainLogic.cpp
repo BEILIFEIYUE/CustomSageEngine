@@ -1819,6 +1819,15 @@ return LAYER_GROUND. */
 //-------------------------------------------------------------------------------------------------
 PathfindLayerEnum TerrainLogic::getLayerForDestination(const Coord3D *pos)
 {
+	// OpenCNC (rules 4, Red Alert 3's bridges; IDA round 22 reader C, 22.7.2 and its item 6, E1: the original's
+	// getLayerForDestination is 85F8C0) on a map with Red Alert 3 bridges the layer pick is 85F8C0's (Pathfinder::
+	// ra3PointLayer): the ground with the water (85B9D0), a bridge when |z - deck| - 1 is below |z - ground|, not over a gap.
+	// So an order on a bridge's end over the bank (the deck and the ground at one height) goes onto the bridge, as the
+	// original's; Generals' (below: the height map alone, the nearer strictly) keeps the ground on that tie. No wall layer on
+	// these maps. GGC_RA3_BRIDGE_LAYERPICK_OLD=1: Generals', as before
+	if (hasRA3Bridge() && TheAI != nullptr && TheAI->pathfinder() != nullptr && Pathfinder::ra3LayerPickOn())
+		return (PathfindLayerEnum)TheAI->pathfinder()->ra3LayerOfPoint(*pos);
+
 	Bridge *pBridge = getFirstBridge();
 	PathfindLayerEnum bestLayer = LAYER_GROUND;
 	Real bestDistance = fabs(pos->z - getGroundHeight(pos->x, pos->y));

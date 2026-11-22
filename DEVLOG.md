@@ -129,6 +129,39 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 选层照原版 85F8C0：算水、打平取桥（用户录像 player1121：桥下水里的狗被点到桥端头，从桥板底下爬上桥面；GGC_RA3_BRIDGE_LAYERPICK_OLD），默认新
+- **现象**：用户 11-21 录的 player1121（Snow Plow，规则 4）。末段，第 1 座桥（高桥，桥面 280）下面水里的军犬被点到桥南端头 (965, 3317)。它沿着桥轴在桥板底下游，到沿轴 550 处顺着岸坡爬到 z 280（f4157–4158），看起来就是从桥面底下钻了上来。回放诊断 b1121 复现了这一幕：CRC 和录像全同，有逐帧轨迹和路径日志。
+- **原因**：
+  - 端头那里桥面和岸都是 280。将军的 TerrainLogic::getLayerForDestination 遇到打平时取地面，所以目标落在桥板下岸上那一条站不了的地方（694DE0）。
+  - computePath 的后备给了一条两节点的直线（retry），狗就从桥下照直走了过去。
+  - 原版的选层是 85F8C0（第二十二轮 C 22.7.1 / 22.7.2 第 6 条，E1）：地面取 85B9D0 = max(高度图, 水位)；|z − 桥面| − 1 小于到地面的距离就取桥层，所以打平时取桥。
+  - 我们照 85F8C0 写的 Pathfinder::ra3PointLayer 有 −1，但地面没有算水。因此桥下水里的点，在河床够深时会被判到桥层上。
+- **修改**（只在规则 4，Pathfinder::ra3Rules4Game）：
+  - AIPathfind.cpp：ra3PointLayer 的地面加上水面（isUnderwater）；新增 Pathfinder::ra3LayerPickOn。
+  - AIPathfind.h：开关的声明，以及 ra3LayerOfPoint（给 TerrainLogic 用）。
+  - TerrainLogic.cpp：地图上有红警 3 的桥时，getLayerForDestination 改用 ra3PointLayer，也就是 85F8C0。
+  - 85FC20 的 ±10 门没有加到直线移动（7DD2B0）上：原版那里本来就没有门（E1，代码注释原有）。
+- **开关**：GGC_RA3_BRIDGE_LAYERPICK_OLD=1 回到旧做法（ra3PointLayer 只用高度图；getLayerForDestination 用将军的）。
+- **STAND-IN**：水位取这一点所在水面的高度（isUnderwater），不是原版整张图的那一个水位（+0x3C；它在 Snow Plow 上是 200，是 E0）。
+- **没做**：终点站不了时，后备路径直线通到离网目标。这是我们的替身，原版先用 690F20 就近找能站的格子（r23 A 23.2.4，E1）。另记 DEFERRED（claude_docs/bridge_rows.txt）；开关名 GGC_NAVMESH_OFFMESH_GOAL_OLD 已作废不用（E14 的 SURFGOAL 包另起名，未提交）。r37 的问题见 claude_docs/r37_rows_bridge.txt。
+- **场景**：新增 bridge_underdeck.txt（Snow Plow 的第 1 座桥），四个单位：
+  - dg：桥下的狗，被点到南端头。新做法只要求**不穿桥面**：t=40 / 50 / 200 / 400 时 z < 270。HEAD 上 t=40 它已经在桥板底下 z 280。
+    “从端头上桥”没有验证（R37-06）。我们的狗最后停在桥端底下的水里，离端头 42：20 格分层搜索的半截路和续路走不通，最后由 findClosestPath 后备送到那里。这一条另记 DEFERRED（claude_docs/bridge_rows.txt 第 2 行）。
+  - pk：岸上的维和兵，被点到同一个端头。新旧做法都停在端头 30 以内；新做法在桥层。
+  - d2：狗被点到桥面中段，留在桥正下方的水里（test13 L，E3）。
+  - d3：狗从桥下游过去。
+  - 新做法的期望用 ifr4new 包起来，旧期望一条没改。
+- **录像里那条两节点 retry 直线是哪来的**（E14 pt1diag3 更正 b1121c 的判断）：computePath 的 (C3) 导航网格支（终点将军格站不了 → TheNavMesh->findPath，终点放在目标本身），不是 findClosestPath 后备；证据：开 GGC_NAVMESH_INVALIDGOAL_OLD=1 后 4131 帧那条两节点直线变成 16 节点（claude_docs/pt1_1122.md 第八节）。修法在 E14 的 SURFGOAL 包（未提交）。
+- **验证**：
+  - 冒烟 e13lp（HEAD db8ecfa8a）：
+    - 编译通过，加载日志没有新错误；
+    - 将军 test1 / 6v6 / 6v6m2 / test1x / 6v6x 和红警 3 的 m3n / m3b 0 差，等于 HEAD；m2n 的 d 对录像 0 差（h 那次在载入时出了偶发失败，b1121c 在 HEAD 上补跑：271 个检查点 0 差，等于 d）；m3f* / m4n 的 d 等于 h；
+    - o（开关 = 1）对 h：g3 128、sg 18、g4 128、br 13、bx 3 局，CRC 全部相同；
+    - d 对 h：规则 3 的 g3 0 差；g4 只有 orig_test9_2 的 CRC 变了（有桥的地图），没有新红；
+    - 桥的场景（bridge_break / repair / build / cross / cross_new / 7_cross / t30_bridge / debris）结果和 CRC 都不变；bridge_cross_old 原来就红 50 / 56 / 63；
+    - 五张桥图的普查里有四张 CRC 变了（它们没有期望）；电脑局只有 ai3v3 r4d / r4f 两局 CRC 变了，失败行没变。
+  - bridge_underdeck：o 21 / 0；d 的 dg 新期望改成上面那样以后，由逐帧轨迹核对全部通过（提交作业里再跑一次 d / o 抽查）。
+
 ### 规则 4 · 状态机 SM-18（只改注释）：787500 按命令来源的两支 6D9920 / 7562A0，我们都没有
 - **依据**：r34 R34-45（E1：cmdsrc34.c + gs27 787500）。787500 在 6EFC50 过滤之后、switch 之前，按命令来源有两支：
   - ① AI+0x40 非 0 且来源 ≠ 2（电脑）：6D9920 把"待换的根机" AI+0x40 换进 AI+0x3C（旧机删掉，除非 AI+0x50C），再调 vt+0x1AC。它另外两个调用者是 7C2C60（换队 / 叛变）和 7D0A00（解除 TEMPORARILY_DEFECTED）。
