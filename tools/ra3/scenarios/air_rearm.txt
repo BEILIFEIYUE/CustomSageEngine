@@ -39,8 +39,8 @@ messages: on
 701: ap attack tw
 760: expect vi height > 100
 760: expect ap height > 100
-# (test16-5,6, E3: up 2 logic frames after the order, straight, at 20 / 10 a logic frame, at 175 in about 12 / 22: drafts
-# of ours, not with GGC_RA3_AIR_TAKEOFF16_OLD=1)
+# (orig test21 S3 / R2 / R4, E3: up the logic frame of the order (+0; test16-5,6 read +2), straight, at 20 / 10 a logic
+# frame, at 175 in about 12 / 22: drafts of ours, not with GGC_RA3_AIR_TAKEOFF16_OLD=1)
 721: ifenv GGC_RA3_AIR_TAKEOFF16_OLD!=1 ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi height > 150
 727: ifenv GGC_RA3_AIR_TAKEOFF16_OLD!=1 ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect ap height > 150
 1150: expect vi shots >= 2
@@ -56,4 +56,7 @@ messages: on
 1750: expect vi height < 8
 1750: expect vi distance near a2 0 0 < 80
 2000: expect vi shots >= 2
+# (orig test21 R2: 90 rounds in 268 logic frames, hovering at range (E3); from its pad they go at +32..+299 of the
+# order: for tw, 761.7 from af, about +59..+326, 760..1027 here (E2). Ours fires slower: red until that is fixed)
+1050: expect ap shots >= 90
 2001: quit

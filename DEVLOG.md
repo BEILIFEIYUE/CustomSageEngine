@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 红警 3 场景 · carrier 第 21 行挪到 350、air_rearm 加一条原版来的中间检查（只改场景；原版录像 test21 R1 / R2，用户 11-22 14:5x 批）
+- **依据**：`claude_docs/test21_decode.md` / `test21_decode_p2.md`（D21，原版 test21 局 S）。R1：航母离目标 725，无人机在下令后 +119 / 131 / 135 / 147 / 161 回舰（E3），按我们场景的 772 折算约 +167，即场景帧约 340（E2）。R2：Apollo 打空中目标时悬停在射程处开火，90 发打 268 个逻辑帧（E3）；从机位出发的一趟在下令后 +32…+299 开火，折到 air_rearm（tw 离 af 约 761.7）约 +59…+326，即 760…1027（E2）。S3 / R2 / R4：Apollo 三次、钢锥五次，都是下令当帧离地（+0，E3）。
+- **改动**（只改场景）：
+  - carrier.txt 第 20 / 21 行：`320:` 改成 `350: expect objects AlliedAttackDrone = 0`，注释写出处；期望内容不变，行号不变。
+  - air_rearm.txt 第 42 / 43 行注释：test16-5,6 的 "up 2 logic frames after the order" 改成原版的 +0；期望不动。文件末尾 quit 前新增第 59–61 行 `1050: expect ap shots >= 90`（注释 orig test21 R2）。第 51 / 52 行（1400）不动，第 1–58 行行号不变。
+- **实测**（e19sc，HEAD 6a66aa342 的 exe；场景行不碰游戏，d / o 的 CRC 和 h 全同；o = 带 HEAD 包的开关 GGC_RA3_ABILITY_RANGEBITS_OLD=1，和这两个场景无关）：
+  - carrier：最后一架无人机在逻辑帧 171（场景 342）回舰（原版折算约 340）。第 21 行 h（320）红（逻辑 160 时还剩 2 架）；350 在 d / o / 规则 3 都过（360 也过，取 350，余量 8 个场景帧）。
+  - air_rearm：tw（双刃）到 1400 一直活着（1050 时 100/500）；ap 到 850 打了 27 发，之后悬在 tw 正上方不再开火。新加的第 61 行 d / o 都**红**（27 < 90），是有意让它红：我们的 Apollo 开火慢、也不在射程处悬停（另一个包）。51 / 52 照旧红。
+- **没做**：无人机回舰的"到达刹车"（原版没有）不在本条；Apollo 的开火间隔和射程处悬停见 `claude_docs/e19_rows.txt`。机位（原版回场落在空着的机位，我们落回原位）只查了没改，见 `claude_docs/pad_1122.md`。
+- **改动文件**：tools/ra3/scenarios/carrier.txt、tools/ra3/scenarios/air_rearm.txt。
+
+另记（协调方，不涉及代码）：m4 基准在 6a66aa342 上重录（协调方 m4rec，11-22 19:36–19:52Z，acc2_record_m4.sh e14m4：271 个 CRC 两遍相同，3 次回放 0 差，ACCEPTED；旧的留作 ocn_ra3_ai12_m4_20261122-144248.rep）；以后的回放比对（m4n）对新基准。
+
 ### 红警 3 · 规则 4 技能 Options 的接近 / 范围位照原版技能子机 8107C0（SM-17 = XSD M-13；海豚跳、基地车 / 矿车 / 纳米核心展开、间谍收买；GGC_RA3_ABILITY_RANGEBITS_OLD），默认新
 - **依据**：IDA R34-14（r34_results_B_p3，E1 opts34.c + E2 8107C0 / 73FB70 / 7F44D0 / 7BBFD0）。技能子机 8107C0 的 1（接近）一进范围（73FB70）或走路走完就到 110；110：Options 位 30（FAIL_WITH_INVALID_APPROACH）且仍不在范围 → 整个技能失败，没有计时；没有位 30 就地转向、展开、触发。1 的条件表还有 7FDC60(157)：目标物体离开走路目标就重设目标再走（r22 A 第 7 条，E1）。位 20（USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK）：对点的距离先扣自身包围半径（Object+288）。位 9（LOSE_STEALTH_ON_TRIGGER）：触发时解除伪装。
 - **以前**：中心二维距离 ≤ StartAbilityRange 才算到；R6.10 替身（停在 15 内算到）、R8.7 替身（10 秒不前进就放弃，60 内算到）；三个位都不读；牛蛙人炮走完不在范围就一直等。
