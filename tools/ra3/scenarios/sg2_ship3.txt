@@ -1,0 +1,33 @@
+# sg2_ship3 (rules 4; E30 11-23, package SG2; claude_docs/r37_result_A.md 2.4 / 2.6 / 2.7, test21_r5_decode.md section 4.3
+# and 9): the original's t21r5 step 3 (vrv 11-22, Cabana Republic, the strait's north beach): a hydrofoil (AlliedAntiAirShip,
+# RA3Surfaces 0x80: the deep water, type 7, only) in the strait sent four times to points on the land (f5494, 5570, 5607,
+# 5637). The original (E3) stopped it each time in the deep water by the shallow band (y 1151-1181; about (3355, 1181),
+# (3474, 1151), (3519, 1173), (3466, 1180)): never into the shallow band, never on the land. Its pick (693A00, E1) takes no
+# height window for a unit on the water whose asked point is not under it (85A780: 0) and its box (6A6E40 -> 696FC0) must be
+# all deep cells. Before (HEAD; D22's replay): the goal stayed on the land ("as asked for": the height window 60 against the
+# land's z), and at f5637 the closest-path fallback took it into a type 1 cell (z 201.9). The checks with the package's
+# snap (GGC_RA3_GOAL_SURFGATE_OLD and GGC_RA3_PICK_ASKEDZ_OLD unset): on the water, at the water's surface (z below 200.5).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: spawn hf me AlliedAntiAirShip at 3404 1180 facing 0
+3: all stop
+5: measure hf
+10: hf move at 3414.8 1362.8
+80: report hf
+80: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf water
+80: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf z < 200.5
+85: hf move at 3598.6 1282.5
+155: report hf
+155: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf water
+155: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf z < 200.5
+160: hf move at 3707.5 1474.6
+230: report hf
+230: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf water
+230: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf z < 200.5
+235: hf move at 3606.8 1268.0
+320: report hf
+320: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf water
+320: ifr4new GGC_RA3_GOAL_SURFGATE_OLD ifr4new GGC_RA3_PICK_ASKEDZ_OLD expect hf z < 200.5
+322: measure hf report
+325: quit

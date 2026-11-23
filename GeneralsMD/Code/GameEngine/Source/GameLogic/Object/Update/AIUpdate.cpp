@@ -852,7 +852,7 @@ static Int ra3QuickRepathWait(const Object *obj, UnsignedInt pathTimestamp)
 	return wait > 0 ? wait : 1;
 }
 
-void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
+void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, Bool ra3MayAdjust )
 {
 
 	if (m_locomotorSet.getValidSurfaces() == 0) {
@@ -882,7 +882,11 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		&& RA3Push::active(getObject()))
 	{
 		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
-		const Bool mayMove = getStateMachine()->getGoalObject() == nullptr && !(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving));
+		// (SG2, MAYADJUST) the move machine's +124 0 (ra3MayAdjust FALSE: 85's): claimed, not moved (6FBFD0 false: 6114D0
+		// neither picks nor calls 6ACF10); nor with 6FBFD0's status 8 PARACHUTING (R38A R38-01, E1)
+		const Bool mayMove = ra3MayAdjust && getStateMachine()->getGoalObject() == nullptr
+			&& !(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving))
+			&& !(Pathfinder::ra3Rules4Game() && !Pathfinder::ra3MayAdjustOld() && getObject()->testStatus(OBJECT_STATUS_PARACHUTING));
 		const Coord3D asked = m_requestedDestination;
 		if (mayMove && RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, Pathfinder::adjustGoalRA3v23)
 		{
@@ -2821,11 +2825,26 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		fprintf(stderr, "[linenow] f%u %u %s: MISMATCH: served at once but computePath's line test refused\n", TheGameLogic->getFrame(),
 			(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str());
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(destination);
+	// OpenCNC (rules 4, SG2 11-22, E30; IDA r27 gp27.c 786940, w27.c 6B26E0, r18 fsm_child.c 801F90 / 7F51E0, E1;
+	// claude_docs/r37_result_A.md 2.7) the original has no navmesh: a goal Generals' cells refuse goes to the 20-unit search as
+	// any other for a unit it serves (the goal snapped first: 690F20 / pick with 696FC0), whose failure gives its best cell's
+	// partial path (6B26E0), not (C3)'s navmesh line (nor SURFGOAL (b)'s cut of it). A unit the 20-unit search does not serve
+	// (a ship) keeps (C3) and (b). STAND-IN: a goal on a bridge's layer, or under a bridge's deck, keeps (C3) too (the
+	// original's pick on the bridge's layer and its layered search are not ours yet; t30_bridge: the scenario's order on the
+	// deck (z 280) reaches 85 at z 80, layer 1, and our search's extend backs it off to the bridge's end; sg2_rows G-11 /
+	// G-16).
+	// GGC_RA3_NAVMESH_GOAL_OLD=1: (C3) for every unit, as before
+	const Bool ra3NoC3 = ra3E1 && Pathfinder::ra3Rules4Game() && !Pathfinder::ra3NavMeshGoalOld() && !m_isBlockedAndStuck
+		&& destinationLayer == LAYER_GROUND && TheTerrainLogic->findBridgeAt(destination) == nullptr
+		&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces(), TRUE)
+		&& !TheAI->pathfinder()->ra3G20FallbackOn(getObject(), destination);
 	if (theNewPath != nullptr || ra3SeedTried)
 	{
 		// (push E change 1) the line query's straight path, or the extend's seeded search (above)
 	}
-	else if (TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, destinationLayer, m_locomotorSet, destination ) == FALSE)
+	else if (!ra3NoC3	// (SG2, NAVMESH_GOAL: above)
+		&& TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, destinationLayer, m_locomotorSet,
+			destination ) == FALSE)
 	{
 		theNewPath = nullptr;
 		// (C3) a goal where the unit cannot stand (a ship's on the shore): the navmesh's nearest point, if it has one near;
@@ -3038,6 +3057,13 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		m_retryPath = true;
 		const Bool ra3ClosestCut = TheAI->pathfinder()->ra3TakePartial();	// (OpenCNC P0-5 path cap) cut by the cap
 		ra3Partial = theNewPath != nullptr && ra3ClosestCut;
+		// OpenCNC (rules 4, SG2 11-22, E30; STAND-IN, GGC_RA3_CLOSEST_SURF_OLD; IDA r27 w27.c 6B26E0, E1: the original's partial
+		// path holds only expanded cells, each through 696FC0) the closest path, ending on a 20-unit cell the unit's surfaces
+		// cannot use, cut before the first such cell (Pathfinder::ra3HoldPathToSurfaces; t21r5 step 3 f5637: our hydrofoil's
+		// into a type 1 cell, the original's stop at the deep water's edge, E3); none left: no path
+		theNewPath = TheAI->pathfinder()->ra3HoldPathToSurfaces(getObject(), theNewPath, TRUE);
+		if (theNewPath == nullptr)
+			ra3Partial = FALSE;
 	}
 	// (P-D (4) EMPTYPATH) the path held aside: dropped for a new one (below, as before), else put back (70D310)
 	if (ra3Held != nullptr)

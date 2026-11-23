@@ -486,7 +486,9 @@ private:
 
 public:
 	void doPathfind( PathfindServicesInterface *pathfinder );
-	void requestPath( Coord3D *destination, Bool isGoalDestination );	///< Queues a request to pathfind to destination.
+	/// OpenCNC (rules 4, SG2 11-22, E30; IDA r27 gs27.c 6114D0 / 6FBFD0, E1) ra3MayAdjust FALSE: the move machine's +124 "may
+	/// adjust" byte is 0 (RA3FsmTable.cpp's 85): the goal is claimed where it is asked for, not moved (no pick, no 6ACF10)
+	void requestPath( Coord3D *destination, Bool isGoalDestination, Bool ra3MayAdjust = TRUE );	///< Queues a request to pathfind to destination.
 	void requestAttackPath( ObjectID victimID, const Coord3D* victimPos );	///< computes path to attack the current target, returns false if no path
 	void requestApproachPath( Coord3D *destination );	///< computes path to attack the current target, returns false if no path
 	void requestSafePath( ObjectID repulsor1 );	///< computes path to attack the current target, returns false if no path

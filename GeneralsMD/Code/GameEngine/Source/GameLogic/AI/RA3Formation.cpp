@@ -32,6 +32,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3AIData.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/AIPathfind.h"	// (SG2: Pathfinder::ra3PickAskedZOld)
 
 #include <algorithm>
 #include <cmath>
@@ -349,6 +350,11 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 		Coord3D p = world[i];
 		if (TheTerrainLogic)
 			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+		// OpenCNC (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
+		// ground's: pick's height (693A00) is the asked point's own (the drag's layout taken alike, E0).
+		// GGC_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
+		if (Pathfinder::ra3Rules4Game() && !Pathfinder::ra3PickAskedZOld())
+			p.z = at.z;
 		out[slots[i].unit] = p;
 	}
 	if (logOn())
@@ -536,6 +542,11 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 		Coord3D p = world[i];
 		if (TheTerrainLogic)
 			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+		// OpenCNC (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
+		// ground's: pick's height (693A00) is the asked point's own (the drag's layout taken alike, E0).
+		// GGC_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
+		if (Pathfinder::ra3Rules4Game() && !Pathfinder::ra3PickAskedZOld())
+			p.z = at.z;
 		out[slots[i].unit] = p;
 	}
 	if (logOn())

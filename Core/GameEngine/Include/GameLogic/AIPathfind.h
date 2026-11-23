@@ -330,9 +330,21 @@ public:
 	/// (pt1, E14; STAND-IN) GGC_RA3_INVALIDGOAL_SURF_OLD=1: computePath's navmesh path to a goal the unit cannot stand on is
 	/// not held to Red Alert 3's cells for its surfaces (ra3HoldPathToSurfaces), as before
 	static Bool ra3InvalidGoalSurfOld();
+	/// OpenCNC (rules 4, SG2 11-22, E30; IDA round 37 batch 1, claude_docs/r37_result_A.md) the goal snap package's switches,
+	/// each =1 as before (all five =1: the HEAD's): GGC_RA3_GOAL_SURFGATE_OLD (the snap's box without 696FC0's surface gate),
+	/// GGC_RA3_PICK_ASKEDZ_OLD (pick's height the goal's layer's; the formation's slots at the ground's height),
+	/// GGC_RA3_MAYADJUST_OLD (no +124 "may adjust" byte on the move machines), GGC_RA3_NAVMESH_GOAL_OLD (computePath's (C3)
+	/// navmesh branch for every unit), GGC_RA3_CLOSEST_SURF_OLD (the closest-path fallback not held to the cells)
+	static Bool ra3GoalSurfGateOld();
+	static Bool ra3PickAskedZOld();
+	static Bool ra3MayAdjustOld();
+	static Bool ra3NavMeshGoalOld();
+	static Bool ra3ClosestSurfOld();
 	/// (pt1, E14; STAND-IN, rules 4) a path ending on a 20-unit cell whose terrain the unit's surfaces cannot use (696FC0;
 	/// types 0 / 1 / 2 / 3 / 5 / 6 / 7) cut before the first such cell past the start's own; none left: nullptr (deleted)
-	Path *ra3HoldPathToSurfaces( const Object *obj, Path *path );
+	/// (SG2, CLOSEST_SURF) closest: computePath's closest-path fallback (GGC_RA3_CLOSEST_SURF_OLD=1: not held), else the (C3)
+	/// navmesh path (GGC_RA3_INVALIDGOAL_SURF_OLD=1: not held)
+	Path *ra3HoldPathToSurfaces( const Object *obj, Path *path, Bool closest = FALSE );
 	Bool ra3G20LayersBuilt() const { return m_ra3LayersBuilt; }	///< (e6_r30) the layers made with the cells (rules 4, not old)
 	/// (B 8.2) our cells classified by Red Alert 3's 20-unit rule (no Generals cliff expansion); GGC_RA3_CLASSIFY20_OLD=1: not
 	static Bool ra3Classify20On();

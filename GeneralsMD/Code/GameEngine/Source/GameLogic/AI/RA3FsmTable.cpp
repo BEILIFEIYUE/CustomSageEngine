@@ -617,6 +617,40 @@ static Bool noAdjust( State *state )
 	return machine && ( machine->getFlags() & SageChildMachine::CHILD_NO_ADJUST ) != 0;
 }
 
+/// OpenCNC (rules 4, SG2 11-22, E30; IDA r27 w27.c 7F62C0, r37 guard37.c 622-735 (7FF410, 609A70), gs27.c 6114D0 / 6FBFD0,
+/// E1; E2 60D864 / 7F6311; claude_docs/r37_result_A.md 2.1) the move machines' +124 "may adjust" byte: 1 as a machine is
+/// made (60D7C0), 0 in the child of 16 UnitAIGuardPositionState (and of the classes with its enter 7F62C0: the Disguise one),
+/// copied into the move child by 1's enter (609A70, unconditionally). 6114D0 (104's and 83's enter: ours 104 and 85) neither
+/// picks nor calls 6ACF10 when it is 0: the goal is claimed where it is (the guard's way home is not snapped; test9 40).
+/// Beside SageChildMachine's flags (CHILD_NO_ADJUST is the dock package's +124, with its own rule: no claim, 86 keeps the
+/// locomotor's goal). Not mapped: 7F6B40's writer (the owner's KindOf 272 CRUSH_CRUSHABLE_BUILDINGS, r34 mtg34.c: not
+/// imported, no Red Alert 3 object has it in the SDK's XML), 7F6940's read (86's arrival keeps the locomotor's goal when 0).
+/// GGC_RA3_MAYADJUST_OLD=1: none of it, as before
+static const UnsignedInt CHILD_NO_PICK = 16;
+static Bool mayAdjustOn() { return Pathfinder::ra3Rules4Game() && !Pathfinder::ra3MayAdjustOld(); }
+/// (SG2) a state's machine has the +124 0 (the guard's)
+static Bool noPick( State *state )
+{
+	const SageChildMachine *machine = dynamic_cast<const SageChildMachine *>( state->getMachine() );
+	return mayAdjustOn() && machine && ( machine->getFlags() & CHILD_NO_PICK ) != 0;
+}
+/// (SG2, MAYADJUST; R38A R38-01, E1: 6FBFD0 = not PARACHUTING (status 8), not IS_LEAVING_FACTORY (status 93), then the
+/// +124) nor for a unit dropping or leaving its factory: the exit path's end (the rally point) as it is (exitloco 60 / 70).
+/// Ours never sets 93: STAND-IN, a machine of 7's exit (CHILD_EXIT_PRODUCTION; 7 sets 93 first, 802610)
+static Bool pickBarred( State *state )
+{
+	if ( noPick( state ) )
+		return TRUE;
+	if ( !mayAdjustOn() )
+		return FALSE;
+	const Object *obj = state->getMachineOwner();
+	static const Int leaving = RA3WeaponStatuses::statusIndex( "IS_LEAVING_FACTORY" );
+	if ( obj != nullptr && ( obj->testStatus( OBJECT_STATUS_PARACHUTING ) || ( leaving >= 0 && RA3WeaponStatuses::isOn( obj, leaving ) ) ) )
+		return TRUE;
+	const SageChildMachine *machine = dynamic_cast<const SageChildMachine *>( state->getMachine() );
+	return machine && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) != 0;
+}
+
 /// Red Alert 3's object status, by its name (-1: not known)
 Int ra3Status( const char *name ) { return RA3WeaponStatuses::statusIndex( name ); }
 
@@ -1175,6 +1209,9 @@ protected:
 		if ( const SageChildMachine *parent = dynamic_cast<const SageChildMachine *>( getMachine() ) )
 		{
 			child->setAngle( parent->getAngle() );
+			// (SG2, MAYADJUST) 609A70 copies the machine's +124 too (7FF410: the guard's 0 into its move)
+			if ( mayAdjustOn() && ( parent->getFlags() & CHILD_NO_PICK ) != 0 )
+				child->setFlags( child->getFlags() | CHILD_NO_PICK );
 			return;
 		}
 		Real facing;
@@ -1211,6 +1248,9 @@ public:
 			if ( root && root->getRA3LastAdjust( *goal, adjusted ) )
 				goal = &adjusted;
 		}
+		// (SG2, MAYADJUST) the machine's +124 0, PARACHUTING or leaving: 6114D0 picks nothing (6FBFD0 false), the point as it is
+		if ( goal == &adjusted && pickBarred( this ) )
+			goal = getMachineGoalPosition();
 		const Real dy = goal->y - obj->getPosition()->y;
 		const Real dx = goal->x - obj->getPosition()->x;
 		if ( skip * skip <= dy * dy + dx * dx )
@@ -1279,12 +1319,17 @@ public:
 		// on the ground, as Generals' AIFollowPathState / AIFollowWaypointPathState (6DD230's own rule not known)
 		if ( getDef().param == 1 && ( ai->getPathExtraDistance() != 0.0f || !ai->isDoingGroundMovement() ) )
 			adjust = FALSE;
+		const Bool pickOff = pickBarred( this );	// (SG2, MAYADJUST: the machine's +124 0, 8 / 93: 6FBFD0)
 		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 		{
 			// (rules 4, IDA round 23 23.2.4, E1: 83's enter 820DB0 -> 6114D0 -> 6ACF10 alone; 85's own enter only claims) the
 			// original's 6ACF10 as round 23 reads it (Pathfinder::adjustGoalRA3v23: 69FCF0's test, ExtraCrushLevels);
 			// 690F20 first (test16-1, E3; GGC_RA3_GOAL_ADJUST23_NEAREST_OLD=1: 6ACF10 alone); GGC_RA3_GOAL_ADJUST23_OLD=1: as
 			// before (below)
+			// (SG2, MAYADJUST) the machine's +124 0 (the guard's way home, 7F62C0): 6114D0 neither picks nor calls 6ACF10; claimed
+			// where it is (85's own claim, 801F90)
+			if ( !pickOff )
+			{
 			if ( RA3Push::goalAdjust23( obj ) )
 			{
 				if ( !RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getLocomotorSet(), &goal, TRUE ) )	// (c50: 6114D0's, pick)
@@ -1296,14 +1341,16 @@ public:
 				TheAI->pathfinder()->adjustGoalRA3( obj, &goal );
 			else if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getLocomotorSet(), &goal ) )
 				TheAI->pathfinder()->snapClosestGoalPosition( obj, &goal );
+			}	// (SG2: !pickOff)
 			TheAI->pathfinder()->updateGoal( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
 			// (rules 4, the dock package) remembered for 104's skip test (6114D0's pick): this point went there
+			if ( !pickOff )	// (SG2: nothing adjusted, nothing remembered)
 			if ( !skipMoveSnapOld() )
 				if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->ra3RootMachine() ) )
 					root->setRA3LastAdjust( *getMachineGoalPosition(), goal );
 		}
 		PerfStats::count( PerfStats::CNT_REQ_CREATE85 );	// (e14_s56) -perfReport (reads only)
-		ai->requestPath( &goal, adjust );
+		ai->requestPath( &goal, adjust, !pickOff );	// (SG2: the +124, MAYADJUST)
 		ai->friend_startingMove();
 		m_adjust = adjust;
 		return answer();
@@ -3182,6 +3229,11 @@ protected:
 		{
 			child->setGoalObject( nullptr );
 			child->setGoalPoint( getMachineGoalPosition(), FLT_MAX );
+			// (SG2, MAYADJUST; R38A R38-01, E1: 7F6CA0's 7F6CB3 writes the child 803970's +124 0) the attack on a point walks there
+			// unsnapped (ours has no pick in 803970: its 83 starts the move, its 85 is 82B930's attack path; kept for 6114D0's
+			// reads to come)
+			if ( mayAdjustOn() )
+				child->setFlags( child->getFlags() | CHILD_NO_PICK );
 			return;
 		}
 		Object *target = goalOf( this );
@@ -4597,6 +4649,12 @@ protected:
 			child->setGoalPoint( obj->getPosition(), FLT_MAX );
 		if ( getDef().id != RA3States::AGGRESSIVE )
 			child->setAngle( obj->getOrientation() );
+		// (SG2, MAYADJUST; 7F62C0 writes the child's +124 0, E1 + E2 7F6311) 16 UnitAIGuardPositionState and the classes with
+		// its enter (UnitAIDisguiseGuardPositionState: mode 12's 16 / 79; JetAIGuardPositionState too, R38A, none in our tables);
+		// not 79 UnitAIGuardAreaState (7F6200) nor 93 (7F4540)
+		if ( mayAdjustOn() && ( getDef().id == RA3States::GUARD || ( getDef().origClass != nullptr
+			&& strcmp( getDef().origClass, "UnitAIDisguiseGuardPositionState" ) == 0 ) ) )
+			child->setFlags( child->getFlags() | CHILD_NO_PICK );
 	}
 };
 RA3UnitGuardState::~RA3UnitGuardState() { }

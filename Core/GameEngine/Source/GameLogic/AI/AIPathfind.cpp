@@ -2422,6 +2422,27 @@ static Int ra3UnitsInCell( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum lay
 // (the first on a tie); the point (20 X + 10 odd, 20 X + 1 even). FALSE: adjustGoalRA3v23 (6ACF10).
 // STAND-INs: the goal claims are our cells' goal units in the box's cells of ours (2 x 2 each); the 0x400 exception not
 // mapped; "another's structure" = a type 4 cell not owned by the object the unit ignores; the logical edge on our cells
+// OpenCNC (rules 4, SG2 11-22, E30; IDA r35 goal35.c 693A00, r27 gs27.c 6DDAC0 / 6FC5D0, E1; claude_docs/r37_result_A.md 2.4)
+// 693A00's height for the pick (GGC_RA3_PICK_ASKEDZ_OLD): 6DDAC0 (the current locomotor goes on water: its Red Alert 3
+// surfaces & 0x82) or 6FC5D0 (SUBMERGED, status 192): 85A780 at the point, the water's level where the point is under water,
+// else 0 (no height window; STAND-IN: our water by its polygons, the original's one level, R37-10); else the asked point's
+// own z (the formation's slot: the click's, 832C20). 6DDAC0's second half (R38A R38-01, E1 + E2): the locomotor's
+// PreferredHeight (+0x44) + (+0x54, taken 0) > -19 (the Akula -40, the Yari -25, the Sea-wing -35 do not go "on" water)
+static Real ra3PickHeight( const Object *obj, const Coord3D &pt )
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	const Locomotor *cur = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+	Bool water = cur != nullptr && cur->getLocomotorTemplate() != nullptr && (cur->getLocomotorTemplate()->getRA3Surfaces() & 0x82u) != 0
+		&& cur->getPreferredHeight() > -19.0f;
+	static const Int submerged = RA3WeaponStatuses::statusIndex( "SUBMERGED" );
+	if (!water && obj != nullptr && submerged >= 0 && RA3WeaponStatuses::isOn( obj, submerged ))
+		water = TRUE;
+	if (!water)
+		return pt.z;
+	Real w = 0.0f;
+	return TheTerrainLogic->isUnderwater( pt.x, pt.y, &w ) ? w : 0.0f;
+}
+
 Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick)
 {
 	const Int n = ra3FootprintN(obj);
@@ -2448,7 +2469,10 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 		}
 		return TheTerrainLogic->getLayerHeight(x, y, LAYER_GROUND);
 	};
-	const Real goalZ = layerZ(goal.x, goal.y);
+	// (SG2, PICK_ASKEDZ) pick's height 693A00's (ra3PickHeight: the asked point's z, a unit on water the water's level or 0);
+	// GGC_RA3_PICK_ASKEDZ_OLD=1, not pick, not rules 4: the goal's layer's height, as before (690F20's)
+	const Bool askedZ = pick && !ra3PickPointOld() && ra3Rules4Game() && !ra3PickAskedZOld();
+	const Real goalZ = askedZ ? ra3PickHeight(obj, goal) : layerZ(goal.x, goal.y);
 	AIUpdateInterface *ai = obj->getAI();
 	const ObjectID ignore = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
 	const Bool ignoreUnits = ai != nullptr && ai->getRA3PushState().yieldRefused;
@@ -2459,6 +2483,7 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 	// failed, Snow Plow's bridge 1)
 	const Bool zone1 = gL >= 2 && m_ra3ZoneBuilt && ra3Rules4Game() && !ra3ZoneOld();
 	const UnsignedInt zsurf = ra3SurfMask(obj);	// (e7_surf)
+	const Bool surfGateOld = ra3GoalSurfGateOld();	// (SG2: 69FCF0's 696FC0 on the box, below)
 	const Int zcls = zsurf != 0 ? ra3ZoneClassMask(zsurf) : ra3ZoneClass(locomotorSet.getValidSurfaces());
 	auto quickOld = [&](const Coord3D &a, const Coord3D &b) -> Bool
 	{
@@ -2536,6 +2561,11 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 				}
 				if (b->type == 4 && (b->owner == INVALID_ID || b->owner != ignore))
 					return why(X, Y, "a box cell: another's structure");
+				// OpenCNC (rules 4, SG2 11-22, E30; IDA r27 gs27.c 6A6E40 / 69FCF0 / 696FC0, E1; r37_result_A.md 2.2) each box cell
+				// through 696FC0 first: CB122C[type] & the locomotor set's surfaces (AI+508 +20, their union: ra3SurfMask) == 0 -> 5,
+				// refused (t21r5 step 5: 8 / 8 clicks by the water moved a cell inland, E3). GGC_RA3_GOAL_SURFGATE_OLD=1: not
+				if (zsurf != 0 && !surfGateOld && ra3G20GateC(b, ignore, locomotorSet.getValidSurfaces(), zsurf) != 0)
+					return why(X, Y, "a box cell: not for its surfaces (696FC0)");
 				if (ignoreUnits)
 					continue;
 				for (Int l = 2 * j; l <= 2 * j + 1; ++l)
@@ -2572,6 +2602,15 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 				}
 			}
 		pointOf(X, Y, p);
+		// (SG2, PICK_ASKEDZ) the candidate's point as Point_times20: a ground cell of type 1 / 7 under water at the water's surface
+		// (6B1580 tests that z against 693A00's height; the goal takes it too)
+		if (askedZ && gBridge == nullptr)
+		{
+			const RA3Cell *wc = ra3Cell(X, Y);
+			Real wz = 0.0f;
+			if (wc != nullptr && (wc->type == 1 || wc->type == 7) && TheTerrainLogic->isUnderwater(p.x, p.y, &wz) && wz > p.z)
+				p.z = wz;
+		}
 		const Real dz = p.z - goalZ;
 		if (goalZ > 0.0f && (dz > heightWindow || dz < -heightWindow))
 			return why(X, Y, "the height");
@@ -2653,7 +2692,9 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getPlayerType() == PLAYER_COMPUTER)
 		isHuman = false;
 	const Coord3D goal = *dest;
-	const Real goalZ = TheTerrainLogic->getLayerHeight(goal.x, goal.y, layer);
+	// (SG2, PICK_ASKEDZ; see ra3G20AdjustGoal) pick's height 693A00's; GGC_RA3_PICK_ASKEDZ_OLD=1: the layer's height, as before
+	const Bool askedZ = pick && !ra3PickPointOld() && ra3Rules4Game() && !ra3PickAskedZOld();
+	const Real goalZ = askedZ ? ra3PickHeight(obj, goal) : TheTerrainLogic->getLayerHeight(goal.x, goal.y, layer);
 	// (c50, ADJUST_REACH / PICK_POINT: see ra3G20AdjustGoal) the stand-in on our cells (in a rules-4 game: the units without
 	// the ground, ships) with the same tests: 6AF940 for the reach (GGC_RA3_ADJUST_REACH_OLD=1: our quick path), and for pick
 	// 6B1580's window 60 and ignore (GGC_RA3_PICK_POINT_OLD=1: 6B0180's)
@@ -2668,6 +2709,11 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 		return clientSafeQuickDoesPathExist(locomotorSet, &a, &b);
 	};
 	const Bool pathToGoal = isAircraft || reach10(*obj->getPosition(), goal, INVALID_ID);
+	// OpenCNC (rules 4, SG2 11-22, E30; 69FCF0's 696FC0, E1: see ra3G20AdjustGoal) the stand-in's footprint on the 20-unit
+	// cells under it for the unit's surfaces (a ship's goal on the land: pt1 3350, t21r5 step 3); GGC_RA3_GOAL_SURFGATE_OLD=1: not
+	const UnsignedInt gateSurf = ra3SurfMask(obj);
+	const Bool gate10 = gateSurf != 0 && !ra3GoalSurfGateOld() && !m_ra3Cells.empty();
+	const ObjectID gateIgnore = obj->getAI() != nullptr ? obj->getAI()->getIgnoredObstacleID() : INVALID_ID;
 	auto passes = [&](Int x, Int y, Coord3D &out) -> Bool {
 		PathfindCell *c = getCell(layer, x, y);
 		if (c == nullptr)
@@ -2678,9 +2724,26 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotor
 			return FALSE;
 		if (!ra3GoalFits(obj, x, y, layer, iRadius, center))
 			return FALSE;
+		// (SG2) the 20-unit cell under each of the footprint's cells, for the unit's surfaces (not an aircraft's; the ground's
+		// layer only); GGC_RA3_GOAL_SURFGATE_OLD=1: not, as before
+		if (gate10 && !isAircraft && layer == LAYER_GROUND)
+			for (Int i = x - iRadius; i < x + iRadius + (center ? 1 : 0); ++i)
+				for (Int j = y - iRadius; j < y + iRadius + (center ? 1 : 0); ++j)
+					if (i < 0 || j < 0
+						|| ra3G20GateC(ra3Cell(i / 2, j / 2), gateIgnore, locomotorSet.getValidSurfaces(), gateSurf) != 0)
+						return FALSE;
 		adjustCoordToCell(x, y, center, out, c->getLayer());
 		if (isAircraft)
 			return TRUE;
+		// (SG2, PICK_ASKEDZ) the point at the water's surface where the 20-unit cell under it is of type 1 / 7 and under water
+		// (Point_times20's: 6B1580's candidate; the goal takes it too)
+		if (askedZ && layer == LAYER_GROUND && x >= 0 && y >= 0)
+		{
+			const RA3Cell *wc = ra3Cell(x / 2, y / 2);
+			Real wz = 0.0f;
+			if (wc != nullptr && (wc->type == 1 || wc->type == 7) && TheTerrainLogic->isUnderwater(out.x, out.y, &wz) && wz > out.z)
+				out.z = wz;
+		}
 		const Real dz = out.z - goalZ;
 		if (goalZ > 0.0f && (dz > heightWindow || dz < -heightWindow))
 			return FALSE;
@@ -11231,6 +11294,13 @@ UnsignedInt Pathfinder::ra3SurfMask( const Object *obj ) const
 // is (as before)
 Bool Pathfinder::ra3InvalidGoalSurfOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_INVALIDGOAL_SURF_OLD") ); }
 
+// OpenCNC (rules 4, SG2 11-22, E30) the goal snap package's switches (AIPathfind.h); each read under rules 4 only
+Bool Pathfinder::ra3GoalSurfGateOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_GOAL_SURFGATE_OLD") ); }
+Bool Pathfinder::ra3PickAskedZOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_PICK_ASKEDZ_OLD") ); }
+Bool Pathfinder::ra3MayAdjustOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_MAYADJUST_OLD") ); }
+Bool Pathfinder::ra3NavMeshGoalOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_NAVMESH_GOAL_OLD") ); }
+Bool Pathfinder::ra3ClosestSurfOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_CLOSEST_SURF_OLD") ); }
+
 // OpenCNC (rules 4, pt1 11-22, E14; GGC_RA3_INVALIDGOAL_SURF_OLD) STAND-IN. computePath's (C3) branch (a goal where Generals'
 // validMovementPosition says no) takes the navmesh's path, which ends at the goal itself when the navmesh's near search
 // (NavMeshSystem::findPath, extents 5 cells, by the polygons' bounds) found an end polygon: pt1 5747 a Mirage drove the
@@ -11241,9 +11311,14 @@ Bool Pathfinder::ra3InvalidGoalSurfOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GG
 // cell past the ones its start is on (a unit already on such a cell may come off it); none left: no path. A path with a
 // node off the ground's layer is not tested. The original moves such a goal first (690F20 with 696FC0, r27 B 27.1.4 (4):
 // our port has no such gate yet, waiting for round 37); what it does with one it cannot move is E0 (r37). Rules 4 only
-Path *Pathfinder::ra3HoldPathToSurfaces( const Object *obj, Path *path )
+// (SG2 11-22, E30; GGC_RA3_CLOSEST_SURF_OLD; STAND-IN) closest: computePath's closest-path fallback (Generals' findClosestPath
+// on our cells, for a unit whose search gave none) held the same way. IDA r27 w27.c 6B26E0, E1: the original's partial path
+// ends on its best expanded cell, each through 696FC0 (r37_result_A.md 2.7); t21r5 step 3 f5637: our hydrofoil's closest
+// path into a type 1 cell, the original's stop at the deep water's edge (E3). The cut is ours, not the original's search
+Path *Pathfinder::ra3HoldPathToSurfaces( const Object *obj, Path *path, Bool closest )
 {
-	if ( path == nullptr || obj == nullptr || !ra3Rules4Game() || ra3InvalidGoalSurfOld() || m_ra3Cells.empty()
+	if ( path == nullptr || obj == nullptr || !ra3Rules4Game() || ( closest ? ra3ClosestSurfOld() : ra3InvalidGoalSurfOld() )
+		|| m_ra3Cells.empty()
 		|| path->getFirstNode() == nullptr || path->getLastNode() == nullptr )
 		return path;
 	const UnsignedInt mask = ra3SurfMask( obj );

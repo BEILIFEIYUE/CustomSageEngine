@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 终点吸附照原版（SG2：守护回家不吸附、方框过表面门、pick 用请求点高度、站不了的终点不走导航网格、后备路守表面；五个开关），默认新
+- **依据**：IDA 第 37 轮批 1（claude_docs/r37_result_A.md 2.1 / 2.2 / 2.4 / 2.6 / 2.7、_p2 R37-04、_p3 修法清单 1–5，E1 为主）；原版录像 t21r5 ⑤（守护者近水 8 次点击全往内陆挪 1 格）、③（水翼船点陆地停深水边，E3）。施工记录 claude_docs/sg2_1122.md，候选行 claude_docs/sg2_rows.txt。
+- **修改**（只在规则 4，每条一个开关，=1 照旧，五个全 =1 = 之前的 HEAD）：
+  - `GGC_RA3_MAYADJUST_OLD`：移动机器的 +124“可以吸附”位（RA3FsmTable.cpp 的 CHILD_NO_PICK）：16 UnitAIGuardPositionState（及 UnitAIDisguiseGuardPositionState / JetAIGuardPositionState，同一个进入 7F62C0；后者我们没有行）给子机置 0，MOVE_TO_ATTACK_POSITION 机器的 83 子机置 0（7F6CA0，我们没有读者），1 的进入照 609A70 抄给移动子机；为 0 时 85 / requestPath（新参数 ra3MayAdjust）/ 104 都不 pick、不 6ACF10，认领照旧。6FBFD0 的前两道也照原版（R38A）：PARACHUTING（状态 8）或 IS_LEAVING_FACTORY（93）置着时同样不 pick（85 / 104 的 pickBarred，requestPath 加 PARACHUTING）；我们从不设 93，用 7 的出厂机器（CHILD_EXIT_PRODUCTION）代替（STAND-IN）：出厂路终点（集结点）原样不挪。守护回家回到原点（test9 第 40 行 displacement 0.0）。7F6B40 的写者（KindOf 272，没导入、红警 3 数据里没有）和 7F6940 的读没映射。
+  - `GGC_RA3_GOAL_SURFGATE_OLD`（R37 前保留的名字）：ra3G20AdjustGoal 方框每格、船替身脚印下每个 20 格先过 696FC0（CB122C[类型] & 移动器组表面并集 == 0 → 拒）。
+  - `GGC_RA3_PICK_ASKEDZ_OLD`：pick 的高度照 693A00（当前运动器表面含水且 PreferredHeight > -19（6DDAC0）/ SUBMERGED 的单位用请求点处水位，不在水下 0 = 不查窗；其余用请求点自己的 z），候选点 z 照 Point_times20（1 / 7 类水下格取水面）；RA3Formation 的格位 z 用点击 z（832C20）。
+  - `GGC_RA3_NAVMESH_GOAL_OLD`：将军格判站不了的地面层终点，20 格搜索服务的单位不再走 (C3) 导航网格，进 20 格搜索（失败给最好节点的部分路 = 6B26E0）；桥面层终点和上方有桥的终点仍走 (C3)（STAND-IN：我们的桥层 pick / 分层搜索还不是原版的；t30_bridge 的桥面命令到 85 时是 z 80、层 1）；船仍走 (C3) + SURFGOAL (b)。
+  - `GGC_RA3_CLOSEST_SURF_OLD`（E10 登记的名字）：computePath 的 findClosestPath 后备路终点落在单位不能用的 20 格上时，截在第一个不能用的格前（ra3HoldPathToSurfaces 的 closest 档，STAND-IN）。
+- **场景**：新增 sg2_snap5.txt（t21r5 ⑤ 验收：P0–P7 停格 = 原版）、sg2_ship3.txt（t21r5 ③：水翼船四次点陆地都停在水面上）。旧期望一行没改。
+- **冒烟** e30sge（HEAD 69d4f2cd9，h 复用 e19s5 d；之前两轮 e30sgc / e30sgd 返工）：编译过、加载日志无新错误；将军 5 个回放、m2n / m3n / m3b 0 差（m3f* d = h，m4n 只记录）；sg2_snap5 / sg2_ship3 d、o 都绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 36 / nx 2，CRC 0 差）；d = h（g3）；g4 新红 0（37 局 CRC 变，test9 40 绿，naval 40 停点 424 不变）；ax 新红 0（9 局 CRC 变；exitloco 三艘船停在离集结点 15.8 处，t30_bridge 上桥 0.4）；br_crossold 第 63 行转绿；电脑局 14 / 21 CRC 变（只记录）。单开关：MAYADJUST_OLD=1 时 exitloco 60 / 70 回红，NAVMESH_GOAL_OLD=1 t30_bridge 照样绿。t21r5 原版命令重放：⑤ 8 / 8 停格和停稳帧同原版，⑤ 预演 994 停点同原版 W，③ 水翼船不进浅水；o = h。R37-08 只读诊断（DIAGNOSIS ONLY，已还原）：pt1 f3350 / f3488 船的起点格过不了门 → 6AF3A0 码 7 → 算能到，界面规则照原版，不改。exitloco 的诊断（DIAGNOSIS ONLY，已还原）：原来被挪是因为集结点在开局建造场（出生点 1315,1278，海湾里）的占地里，不是掩码问题。
+
 ### 红警 3 · 规则 4 日本变形单位起降照原版 6FAF10：每帧 min(TakeOffAndLandingSpeed, p × 剩)、直接改 z，不走撞地伤害（S5 = SM-14b；GGC_RA3_TAKEOFF_EASING_OLD），默认新
 - **依据**：IDA R36-09（r36_result_B，E1）：6FAF10 = v = TakeOffAndLandingSpeed，有 EasingTakeOffAndLanding 时 v = min(v, clamp(p, 0, 1) × |dz|)，|dz| ≤ SlowDownDelta 或 v = 0 时走 dz / max(1, ceil(SlowDownTime × 15))；78D510 → 744BA0 / 6FB020 / 744630 都是 `z += 6FAF10(...)`，不经速度。原版录像 test21 S5（claude_docs/test21_s5_decode.md，E3，四次落地）：命令当帧开始降；天狗每帧 −30 砸到地上（4 帧）、Striker-VX 先 −30 再每帧 40%；起飞天狗 50%、Striker-VX 40%；一点血都不掉。
 - **以前**：p 也是取当时那套运动器的（变形后的），但读法是"100% 时每帧走剩下的十分之一"（50% 五分之一、40% 四分之一），而且是对着重力给推力、经 vz 走，起飞比命令晚 1 帧。E11 试过 min(速度, p × 剩) 但仍经 vz，天狗满速撞地掉血（400 → 138.5，DEFERRED 285 SM-14b），所以当时没进。
