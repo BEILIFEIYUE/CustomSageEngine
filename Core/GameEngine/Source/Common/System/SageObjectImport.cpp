@@ -2449,6 +2449,14 @@ static std::string ra3WholeSecondsMs(float seconds)
 {
 	return ra3TruncatedMs((float)(int)seconds);
 }
+/// (rules 4, F-13; R34-05, E1: SpecialAbilityUpdate md+0x38 ParalyzeDurationWhenAborted, 773E10: trunc(G x 15 x seconds))
+/// RA3SpecialAbilityUpdate's ParalyzeAbortTime, only when set (Red Alert 3, Uprising)
+static std::string ra3ParalyzeAbortLine(const TokenObject &m)
+{
+	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !(m.getFloat("ParalyzeDurationWhenAborted") > 0.0f))
+		return std::string();
+	return "    ParalyzeAbortTime = " + ra3TruncatedMs(m.getFloat("ParalyzeDurationWhenAborted")) + "\n";
+}
 // values of the type Velocity are stored per 1/5 s (tools/sage/decode.py, checked against source XML)
 const float RA3_VELOCITY_SCALE = 5.0f;
 
@@ -4893,6 +4901,7 @@ std::string Importer::object(const Asset &go)
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += ra3ParalyzeAbortLine(m);	// (rules 4, F-13)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
 				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
@@ -6401,6 +6410,7 @@ std::string Importer::object(const Asset &go)
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += ra3ParalyzeAbortLine(m);	// (rules 4, F-13)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				const float range = m.getFloat("StartAbilityRange", 10000000.0f);
@@ -6434,6 +6444,7 @@ std::string Importer::object(const Asset &go)
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += ra3ParalyzeAbortLine(m);	// (rules 4, F-13)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
@@ -6477,6 +6488,7 @@ std::string Importer::object(const Asset &go)
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				const char *cond = m.has("ModelConditionsOnAssembly") ? enumName(ModelConditionNames, m.getInt("ModelConditionsOnAssembly", -1)) : nullptr;
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += ra3ParalyzeAbortLine(m);	// (rules 4, F-13)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
@@ -6507,6 +6519,7 @@ std::string Importer::object(const Asset &go)
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += ra3ParalyzeAbortLine(m);	// (rules 4, F-13)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				// (the BUSY package, B2 / B5) FreezeAfterTriggerDuration: its whole seconds x 15 (7BBFD0; rules 4 unless
@@ -6569,6 +6582,7 @@ std::string Importer::object(const Asset &go)
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += ra3ParalyzeAbortLine(m);	// (rules 4, F-13)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
@@ -6701,6 +6715,7 @@ std::string Importer::object(const Asset &go)
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += ra3ParalyzeAbortLine(m);	// (rules 4, F-13)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    Weapon = " + weapon(*wt) + "\n";

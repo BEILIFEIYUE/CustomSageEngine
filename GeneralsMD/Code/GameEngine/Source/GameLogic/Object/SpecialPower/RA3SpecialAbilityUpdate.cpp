@@ -133,6 +133,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "TriggerStatusR4", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerStatusR4) },
 		{ "ExitClearStatusR4", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatusR4) },
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_abilityOptions) },
+		{ "ParalyzeAbortTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_paralyzeAbortTime) },	// (rules 4, F-13)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -184,6 +185,9 @@ Bool RA3SpecialAbilityUpdate::optParseOn() { return abilitySwitchOn(GGC_LOGIC_EN
 // (rules 4, SM-17; the coordinator 11-22) GGC_RA3_ABILITY_RANGEBITS_OLD: the Options' approach and range bits, AbilityOptions'
 // (so with OPTPARSE too)
 Bool RA3SpecialAbilityUpdate::rangeBitsOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_RANGEBITS_OLD")) && optParseOn(); }
+// (rules 4, F-13 = S-A5b; the coordinator 11-23) GGC_RA3_SCRAMBLE96_OLD: an ability aborted at any stage once its unit may not
+// use its power
+Bool RA3SpecialAbilityUpdate::scramble96On() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRAMBLE96_OLD")); }
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
@@ -430,6 +434,14 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
+	// (rules 4, F-13) the busy time of an abort made inside its unit's machine (96's exit): now, out of it
+	if (m_abortBusy > 0)
+	{
+		const UnsignedInt frames = m_abortBusy;
+		m_abortBusy = 0;
+		if (AIUpdateInterface *ai = obj->getAI())
+			ai->ra3BusyFor(frames);
+	}
 	if (m_state == STATE_IDLE)
 		return UPDATE_SLEEP_FOREVER;
 	if (obj->isEffectivelyDead())
@@ -437,6 +449,12 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		finish();
 		return UPDATE_SLEEP_FOREVER;
 	}
+	// OpenCNC (rules 4, F-13 = S-A5b; IDA R37-13, E1: 7EDA50 sends a unit whose power 6FB480 refuses from 96 to 0, and 96's
+	// exit 7EEA40 aborts the module, 773E10(0, 1)) ours is in 96 only from waitForIt on (its approach is a move, its stages in
+	// 96 aborted by the machine: callOff): aborted here whatever its stage, its walk stopped (the original's machine from 96
+	// to 0). STAND-IN: looked at in its own update (the original's in its unit's AI update). GGC_RA3_SCRAMBLE96_OLD=1: not
+	if (scramble96On() && ra3PowerRefused() && ra3Abort(FALSE))
+		return UPDATE_SLEEP_FOREVER;
 	Coord3D aim;
 	if (m_state == STATE_APPROACH)
 	{
@@ -916,6 +934,10 @@ void RA3SpecialAbilityUpdate::waitForIt()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::callOff()
 {
+	// OpenCNC (rules 4, F-13; R37-13, E1: 7EEA40 -> 773E10(0, 1) asks nothing but isActive) a power its unit may not use now:
+	// aborted whatever MUST_FINISH / BUSY_DURING_*. GGC_RA3_SCRAMBLE96_OLD=1: callOff's rules
+	if (m_state != STATE_IDLE && scramble96On() && ra3PowerRefused())
+		return ra3Abort(TRUE);
 	// (S-A1 v3, B4; R34-03, E1+E2: BUSY_DURING_UNPACK / PACK are the busy time (727930) as the unpack / pack starts, its
 	// commands kept, not a refusal here) with OPTPARSE the two no longer refuse
 	if (m_state == STATE_IDLE || mustFinish() || (!optParseOn() && ((m_state == STATE_UNPACK && busyDuringUnpack()) ||
@@ -929,6 +951,46 @@ Bool RA3SpecialAbilityUpdate::callOff()
 			getObject()->getTemplate()->getName().str(), (int)m_state);
 	m_madeBusy = FALSE;	// (the command has the AI now)
 	finish();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::ra3PowerRefused() const
+{
+	const SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+	return power != nullptr && power->ra3ScrambleBlocks(getObject()) && !getObject()->isKindOf(KINDOF_AIRCRAFT);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, F-13 = S-A5b; IDA R37-13, E1: 773E10(a = 0, b = 1), sb336.c 865-997) the abort: statuses 25 / 26 / 73 / 153 (ours
+	sets none of them), ClearObjectStatusOnExit (finish), only the abort's paralysis (909: cmd 45 for ParalyzeDurationWhen-
+	Aborted), no give-back (940's RECONSTITUTE is in the done branch), not back to idle (918's cmd 5 / 0 likewise), the kept
+	command AI+0x3D0 left. Ours: finish without its idle; its walk (the approach, not 96) stopped as the machine's 96 -> 0.
+	STAND-IN: becoming a building, putting one up and coming down go on (ours only); the paralysis through no command */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::ra3Abort( Bool inMachine )
+{
+	if (m_state == STATE_IDLE || m_heldForReplace || m_state == STATE_ASSEMBLE || m_state == STATE_LAND)
+		return FALSE;
+	Object *obj = getObject();
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: aborted, its power refused now (scrambled / NO_SPECIAL_ABILITY; state %d)\n",
+			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (int)m_state);
+	if (m_moving && !inMachine && obj->getAI() && !obj->isEffectivelyDead())
+		RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	m_madeBusy = FALSE;	// (in 96 its machine goes to 0 itself: 96's update finds it done)
+	finish();
+	const UnsignedInt busy = getRA3SpecialAbilityUpdateModuleData()->m_paralyzeAbortTime;
+	if (busy > 0 && obj->getAI() != nullptr)
+	{
+		if (!inMachine)
+			obj->getAI()->ra3BusyFor(busy);
+		else
+		{
+			m_abortBusy = busy;
+			TheGameLogic->friend_awakenUpdateModule(obj, this, TheGameLogic->getFrame());
+		}
+	}
 	return TRUE;
 }
 
@@ -983,6 +1045,9 @@ void RA3SpecialAbilityUpdate::giveCommandBack()
 			ai->ra3RestoreStoredCommand();
 			// (S-A4 = SM-08 (2); t33cE, E3: the Imperial Warrior's Bonzai, the Tsunami's armour: 7DA0D9 in the frame it is
 			// done, segment 3) given back now when the gate lets it (before: at the next AI update, a frame later)
+			// (rules 4, F-21b, the coordinator 11-23: STAND-IN, DEFERRED 234 / 236) not left to the AI update as a toggle's is:
+			// ours ends in phase 2, after the unit's AI update (phase 0), so that would be the next frame, a frame later than the
+			// original's (its instant abilities end in the order's segment 1 and give back in segment 3 of that frame, t33cE)
 			if (AIUpdateInterface::ra3GiveBackNowOn())
 				ai->ra3GiveStoredNow();
 		}

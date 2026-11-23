@@ -1,0 +1,56 @@
+# scramble96 (E33 11-23; the give-back package, rules 4: F-13 = S-A5b GGC_RA3_SCRAMBLE96_OLD; IDA round 37 B R37-13, E1:
+# 7EDA50 sends a unit whose power 6FB480 refuses (SCRAMBLED without CAN_NOT_BE_SCRAMBLED, or NO_SPECIAL_ABILITY) from 96 to
+# 0; 96's exit 7EEA40 aborts the module, 773E10(0, 1): only the abort's paralysis, no give-back, not back to idle).
+# The original's unit is in 96 from its order on; ours only from waitForIt on (its approach is a move): an ability scrambled
+# on its way into range is now aborted there (the unit stops, the power not used, still ready); before (=1) it went on and
+# used the power once in range and no longer scrambled. In 96 (unpacking) both ways abort it (F7's 7EDA50 row).
+# NOT from the original's recordings (the R37-13 recording, a hydrofoil's scrambler on a unit mid-unpack, is asked for:
+# r37_result_B_p2.md section 10); the expectations are the E1 reading's and ours (first run: calibration).
+# A. cv (an Aircraft carrier) told to fire its EMP missile at tk, a tank on the land some 1090 away (StartAbilityRange
+#    1000: it sails towards it first); an enemy hydrofoil, its scrambler on, beams it on its way (from about 31), then
+#    switches the scrambler off at 40 (SCRAMBLED lasts a second after the last beam).
+# B. cv2 told to fire it at et, 190 away (in range: 96 at once, unpacking 15 frames); an enemy hydrofoil beams it
+#    meanwhile (from about 105): aborted both ways, the missile not fired.
+# (v1, the smoke e33gb2: the carrier turns first (to 18 degrees by 30) and sails from about 35; scrambled from about 29 it
+#  was aborted still turning (new), or sailed to (403, 2540) by 65 and fired at logic 78 (=1); line 36 "30: moving" made
+#  "40: new still" / "55: =1 moving".)
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position; tk on the grass north of its bay).
+timebase: 15
+0: anchor at 1520 1980
+0: spawn cv me AlliedAntiStructureShip at 300 2570 facing 90
+0: spawn tk enemy AlliedAntiVehicleVehicleTech1 near start -420 -150 facing 180
+0: spawn hfe enemy AlliedAntiAirShip at 380 2470 facing 180
+0: spawn cv2 me AlliedAntiStructureShip at 400 2150 facing 90
+0: spawn et enemy JapanAntiVehicleShip at 330 2330 facing 270
+0: spawn hfe2 enemy AlliedAntiAirShip at 300 2050 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: tk stop
+6: et stop
+6: hfe stop
+6: hfe2 stop
+8: hfe ability RA3_SpecialPower_ToggleWeaponScrambler
+8: hfe2 ability RA3_SpecialPower_ToggleWeaponScrambler
+every 5: report cv cv2
+# A
+19: expect cv distance near start -420 -150 > 1000
+20: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle tk
+22: hfe attack cv
+40: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv still
+55: ifr4old GGC_RA3_SCRAMBLE96_OLD expect cv moving
+36: expect cv status SCRAMBLED
+40: hfe ability RA3_SpecialPower_ToggleWeaponScrambler
+41: hfe stop
+60: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv still
+300: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv ready RA3_SpecialPower_TriggerEMPCruiseMissle
+300: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv distance near start -420 -150 > 1000
+300: ifr4old GGC_RA3_SCRAMBLE96_OLD expect cv notready RA3_SpecialPower_TriggerEMPCruiseMissle
+# B
+96: hfe2 attack cv2
+100: cv2 ability RA3_SpecialPower_TriggerEMPCruiseMissle et
+110: expect cv2 status SCRAMBLED
+130: hfe2 ability RA3_SpecialPower_ToggleWeaponScrambler
+131: hfe2 stop
+300: expect cv2 ready RA3_SpecialPower_TriggerEMPCruiseMissle
+300: expect et enabled
+310: quit

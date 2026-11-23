@@ -1825,6 +1825,9 @@ UpdateSleepTime AIUpdateInterface::update()
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back\n", TheGameLogic->getFrame(),
 					(unsigned)getObject()->getID(), (int)parms.m_cmd);
 			ra3DupForget();	// (S-B; r34 A (c), E1: 7D9F10)
+			// OpenCNC (rules 4, F-21a; R37-21 (a), E1: 7DA0D9 gives it through 787500 -> 6EFC50) through the filter as an entry:
+			// never dropped (forgotten above), remembered as its type is, the frame stamped. GGC_RA3_GIVEBACK_REMEMBER_OLD=1: not
+			Ra3DupOrderScope ra3Entry( ra3GiveBackRememberOn() );
 			aiDoCommand(&parms);
 			if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
 				m_ra3ReverseMove = TRUE;
@@ -4543,6 +4546,44 @@ Bool AIUpdateInterface::ra3GiveBackNowOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (F-21a / F-21b / F-13) see AIUpdate.h */
+Bool AIUpdateInterface::ra3GiveBackRememberOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_GIVEBACK_REMEMBER_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool AIUpdateInterface::ra3GiveBackSegmentOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_GIVEBACK_SEGMENT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool AIUpdateInterface::ra3WakeForGiveBack()
+{
+	if (!m_ra3RestorePending || !m_ra3HasStored || getObject()->isEffectivelyDead())
+		return FALSE;
+	if (m_isInUpdate)
+		return ra3GiveStoredNow();
+	TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame());
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: its AI update woken for this frame (the give-back before its machine)\n",
+			TheGameLogic->getFrame(), (unsigned)getObject()->getID());
+	return TRUE;
+}
+
+void AIUpdateInterface::ra3BusyFor( UnsignedInt frames )
+{
+	if (frames == 0 || getObject()->isEffectivelyDead() || getStateMachine() == nullptr)
+		return;
+	setLastCommandSource( CMD_FROM_AI );
+	getStateMachine()->setTemporaryState( AI_BUSY, (Int)frames );
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: busy for %u frames (an ability's abort)\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), frames);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (S-A4) see AIUpdate.h. The gate is update()'s ra3StoredWaits (7DA0D9's), the give-back its pending branch's */
 Bool AIUpdateInterface::ra3GiveStoredNow()
 {
@@ -4577,6 +4618,8 @@ Bool AIUpdateInterface::ra3GiveStoredNow()
 		fprintf(stderr, "[ra3stored] frame %u object %u: command %d given back at once (the switch's or the ability's frame)\n",
 			TheGameLogic->getFrame(), (unsigned)me->getID(), (int)parms.m_cmd);
 	ra3DupForget();	// (S-B; r34 A (c), E1: 7D9F10)
+	// OpenCNC (rules 4, F-21a) through the filter as one of 787500's entries (update()'s pending branch). GGC_RA3_GIVEBACK_REMEMBER_OLD=1: not
+	Ra3DupOrderScope ra3Entry( ra3GiveBackRememberOn() );
 	aiDoCommand(&parms);
 	if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
 		m_ra3ReverseMove = TRUE;

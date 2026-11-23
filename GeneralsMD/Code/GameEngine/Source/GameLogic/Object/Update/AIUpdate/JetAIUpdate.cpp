@@ -2184,6 +2184,31 @@ static Bool ra3PadOf( Object *jet, JetAIUpdate *jetAI, Coord3D *pad, Real *facin
 	return TRUE;
 }
 
+/// OpenCNC (rules 4, F-18; IDA round 37 B R37-18 (b), E1) this landing is mode 14's 54 ReturnToSourceAndEnter's 1010
+/// (804220: the carrier's drone going in): the root machine is mode 14's (StrafingRunAIStateMachine) in its 54, in a
+/// rules-4 game (Pathfinder::ra3Rules4Game). GGC_RA3_RETURN_NOBRAKE_OLD=1: never
+static Bool ra3Return14( Object *jet )
+{
+	if ( !Pathfinder::ra3Rules4Game() ||
+	     ( GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD")[0] == '1' ) )
+		return FALSE;
+	AIUpdateInterface *ai = jet->getAI();
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	return m != nullptr && m->getMode() == 14 && m->getCurrentStateID() == 54;
+}
+
+/// (F-18) 7F3660 (r24 air24.c, E1), 1010's tolerance: with a parking place (+60) and its host there, not IMMOBILE
+/// (template +192 bit 4, read as 7FDEF0's) and moving (6DDA50: faster than 0.1) 10.0, else 1.0. The host: its producer
+/// (the machine's goal object in 804220)
+static Real ra3LandTolerance( const Object *jet )
+{
+	const Object *host = TheGameLogic->findObjectByID( jet->getProducerID() );
+	if ( host != nullptr && !host->isKindOf( KINDOF_IMMOBILE ) && host->getPhysics() != nullptr &&
+	     host->getPhysics()->getVelocityMagnitude() > 0.1f )
+		return 10.0f;
+	return 1.0f;
+}
+
 //-------------------------------------------------------------------------------------------------
 /*
 	OpenCNC (rules 4, F10 S9 and S2's 1010; test16-5,6, E3): 1002 UnitAITakeOffState and 1010 UnitAILandState, straight up
@@ -2210,10 +2235,11 @@ protected:
 	/** Xfer Method
 		* Version Info
 		* 1: Initial version: Generals' state on, where, the pad, its facing, the end's height, Generals' state
+		* 2: (rules 4, F-18) point 0, the point (7F3980's index), mode 14's 54 (81EB30)
 		*/
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		XferVersion currentVersion = 2;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
 		xfer->xferBool( &m_generalsOn );
@@ -2222,6 +2248,12 @@ protected:
 		xfer->xferReal( &m_facing );
 		xfer->xferReal( &m_endZ );
 		xfer->xferSnapshot( m_generals );
+		if (version >= 2)
+		{
+			xfer->xferCoord3D( &m_over );
+			xfer->xferInt( &m_point );
+			xfer->xferBool( &m_return14 );
+		}
 	}
 	virtual void loadPostProcess() override {}
 
@@ -2233,6 +2265,9 @@ private:
 	Coord3D m_pad;
 	Real m_facing;
 	Real m_endZ;
+	Coord3D m_over;		///< (rules 4, F-18) 81EB30's point 0: over the pad at the enter's height
+	Int m_point;			///< (F-18) 7F3980's index (+56): 0 over the pad, 1 the pad, 2 both reached
+	Bool m_return14;		///< (F-18) mode 14's 54 child's 1010, the new way (ra3Return14 at the enter)
 
 public:
 	RA3AirVerticalState( StateMachine *machine, Bool landing ) : State( machine, "RA3AirVerticalState" ), m_landing( landing ),
@@ -2241,11 +2276,16 @@ public:
 	{
 		m_at.zero();
 		m_pad.zero();
+		m_over.zero();
+		m_point = 0;
+		m_return14 = FALSE;
 	}
 
 	virtual StateReturnType onEnter() override
 	{
 		m_generalsOn = FALSE;
+		m_return14 = FALSE;
+		m_point = 0;
 		Object* jet = getMachineOwner();
 		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
 		if( !jetAI )
@@ -2276,6 +2316,15 @@ public:
 			if (!ra3PadOf(jet, jetAI, &m_pad, &m_facing))
 				return STATE_FAILURE;
 			m_endZ = m_pad.z;
+			// OpenCNC (rules 4, F-18) mode 14's 54 child's 1010 (the carrier's drone going in): 81EB30's two points (point 0
+			// over the pad at its height now, point 1 the pad: returnLandStep), and its update at once (81EB30 ends with 800410)
+			m_return14 = ra3Return14(jet);
+			m_over.x = m_pad.x;
+			m_over.y = m_pad.y;
+			m_over.z = m_at.z;
+			m_point = 0;
+			if (m_return14)
+				return update();
 			return STATE_CONTINUE;
 		}
 		m_pad = m_at;
@@ -2299,6 +2348,9 @@ public:
 		const Locomotor* loco = jetAI ? jetAI->getCurLocomotor() : nullptr;
 		if (loco == nullptr)
 			return STATE_FAILURE;
+		// OpenCNC (rules 4, F-18) mode 14's 54 child's 1010: 7F3980's points and tolerance (returnLandStep)
+		if (m_landing && m_return14)
+			return returnLandStep(jet, jetAI, loco);
 		Bool over = TRUE;
 		if (m_landing)
 		{
@@ -2334,6 +2386,47 @@ public:
 			m_at.z += m_endZ > m_at.z ? step : -step;
 		ra3HoldAt(jet, m_at);
 		return over && m_at.z == m_endZ ? STATE_SUCCESS : STATE_CONTINUE;
+	}
+
+	/** OpenCNC (rules 4, F-18; IDA round 37 B R37-18 (b), E1: 800410 / 7F3980 (r36 ease36.c 462-537), 7F3660 and 81EB30
+		(r24 air24.c); test21 R1, E3): mode 14's 54 child's 1010, the carrier's drone going in. Point 0 over the pad at the
+		enter's height (81EB30, kept), point 1 the pad, taken again each frame (800410: the carrier may move). Each frame
+		(7F3980) the point it goes to is the current one; then, its position (m_at: where this state put it) within the
+		tolerance (7F3660: ra3LandTolerance, 3D) of that point, the next one; both reached: success (15 next: it goes in).
+		So it waits a frame over the pad (the record's "a frame still") and goes in from within 1.0 of the pad, the frame
+		after. The step stays ours: the slide at its top speed in the plane and ra3VerticalStep down (STAND-IN for the
+		mover's explicit point, AI vt+608, and the locomotor's 6FAF10) */
+	StateReturnType returnLandStep(Object *jet, JetAIUpdate *jetAI, const Locomotor *loco)
+	{
+		Coord3D pad;
+		Real facing;
+		if (ra3PadOf(jet, jetAI, &pad, &facing))
+		{
+			m_pad = pad;
+			m_facing = facing;
+			m_endZ = pad.z;
+		}
+		const Coord3D aim = m_point == 0 ? m_over : m_pad;
+		const Real dx = m_at.x - aim.x, dy = m_at.y - aim.y, dz = m_at.z - aim.z;
+		const Real tolerance = ra3LandTolerance(jet);
+		if (tolerance * tolerance >= dx * dx + dy * dy + dz * dz)
+			++m_point;
+		if (m_point >= 2)
+			return STATE_SUCCESS;
+		// (7F3980: the explicit point was set before the test, so this frame's step is toward the point it had)
+		jetAI->setLocomotorGoalOrientation(m_facing);
+		ra3SlideToward(m_at, aim, loco);
+		const Real left = (Real)fabs(aim.z - m_at.z);
+		if (left > 0.0f)
+		{
+			const Real step = ra3VerticalStep(loco, left);
+			if (step >= left)
+				m_at.z = aim.z;
+			else
+				m_at.z += aim.z > m_at.z ? step : -step;
+		}
+		ra3HoldAt(jet, m_at);
+		return STATE_CONTINUE;
 	}
 
 	virtual void onExit( StateExitType status ) override

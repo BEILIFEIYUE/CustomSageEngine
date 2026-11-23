@@ -135,6 +135,9 @@ public:
 	std::vector<AsciiString> m_triggerStatusR4;	///< (B3) WeaponFire's SetObjectStatusOnTrigger: rules 4 unless GGC_RA3_ABILITY_TRIGSTATUS_OLD=1
 	std::vector<AsciiString> m_exitClearStatusR4;	///< (B3) its ClearObjectStatusOnExit
 	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (B4) Options' bits (AbilityOptions): rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1
+	/// (rules 4, F-13; R34-05, E1: md+0x38) ParalyzeDurationWhenAborted (frames: trunc(seconds x 15), 773E10): its unit busy
+	/// that long after an abort (AIUpdateInterface::ra3BusyFor); rules 4 unless GGC_RA3_SCRAMBLE96_OLD=1
+	UnsignedInt m_paralyzeAbortTime = 0;
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -211,6 +214,10 @@ public:
 	/// 8107C0 (its 1 / 110: no 10 s give-up): rules 4 with OPTPARSE unless GGC_RA3_ABILITY_RANGEBITS_OLD=1 (RA3EjectPassengersUpdate
 	/// too)
 	static Bool rangeBitsOn();
+	/// OpenCNC (rules 4, F-13 = S-A5b; IDA R37-13, E1: 7EDA50, 7EEA40, 773E10 909-943) an ability whose unit may not use its
+	/// power now (6FB480: SCRAMBLED without CAN_NOT_BE_SCRAMBLED, or NO_SPECIAL_ABILITY) is aborted at any stage: rules 4
+	/// unless GGC_RA3_SCRAMBLE96_OLD=1
+	static Bool scramble96On();
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const
@@ -270,6 +277,14 @@ private:
 	void waitForIt();
 	/// (S3-3) called off by a command (not packing first); FALSE: it may not be now
 	Bool callOff();
+	/// (rules 4, F-13) its unit may not use its power now (SpecialPowerTemplate::ra3ScrambleBlocks), not an aircraft (their 96
+	/// row has no 7EDA50)
+	Bool ra3PowerRefused() const;
+	/// (rules 4, F-13; 773E10(0, 1)) aborted: whatever MUST_FINISH / BUSY_DURING_*, no give-back, not back to idle, its walk
+	/// stopped; ParalyzeDurationWhenAborted's busy time now, or (inMachine: its unit's machine is leaving 96) later this frame
+	/// in its own update. FALSE: one of our stages that go on (becoming a building, putting one up, coming down)
+	Bool ra3Abort( Bool inMachine );
+	UnsignedInt m_abortBusy = 0;	///< (rules 4, F-13) the busy time left by an abort inside its unit's machine (not saved)
 	/// (the BUSY package) into STATE_PACK: its length
 	void startPack( UnsignedInt now );
 	void startUnpackBusy( UnsignedInt now );	///< (S-A1 v3, B4) BUSY_DURING_UNPACK as the unpack starts

@@ -8334,6 +8334,21 @@ Bool jet33CondOld()
 {
 	return GGC_LOGIC_ENV("GGC_RA3_JET33_COND_OLD") && GGC_LOGIC_ENV("GGC_RA3_JET33_COND_OLD")[0] == '1';
 }
+/// OpenCNC (rules 4, C37-3; IDA round 37 C R37-42 #49, E1 + E2: r27 state_defs_r27.tsv, 80F710's and 80EE50's 33
+/// JetAIAttackMoveToGoalState with success / failure 0 / 0 and the condition tables C591FC / C590BC, both
+/// { 7F2540 -> 54 UnitAIReturnForLandingState }): a jet attack-moving whose weapons need reloading (7F2540,
+/// weaponNeedsReload) goes back to land and reload at once, as on the other attack roots (AIR_RELOAD_CONDS); S-E2a's
+/// native 33 had no condition, so it went on to its point first (its idle's 7F2540 then). Only in a rules-4 game
+/// (Pathfinder::ra3Rules4Game): else, and with GGC_RA3_JET33_RELOAD_OLD=1, the condition is never true (as before)
+Bool jet33ReloadOld()
+{
+	return GGC_LOGIC_ENV("GGC_RA3_JET33_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_JET33_RELOAD_OLD")[0] == '1';
+}
+Bool jet33NeedsReload( State *state, Int arg )
+{
+	return Pathfinder::ra3Rules4Game() && !jet33ReloadOld() && weaponNeedsReload( state, arg );
+}
+const SageFsm::CondDef JET33_RELOAD_CONDS[] = { { &jet33NeedsReload, AIR_RETURN_FOR_LANDING, 0, "a weapon needs reloading (7F2540; C37-3)" } };
 const SageFsm::CondDef JET_ATTACK_MOVE_GOAL_CONDS[] = { { &attackMoveVictim, 10, 0, "victim to attack (C597B8 = 80DCB0)" } };
 #define JET33_ROWS( conds, n ) \
 	{ 1002, "UnitAITakeOffState",      &makeHostedJet,    TAKE_OFF, 1, AIR_FAILURE, nullptr, 0, nullptr, 0 }, \
@@ -8435,6 +8450,9 @@ void buildAircraftRoots()
 		{
 			SageFsm::StateDef row = JET_ATTACK_MOVE_ROW;
 			row.child = jet33CondOld() ? &JET_ATTACK_MOVE_TO_GOAL_NOCOND_MACHINE : &JET_ATTACK_MOVE_TO_GOAL_MACHINE;
+			// (rules 4, C37-3) 80F710's 33: { 7F2540 -> 54 } (never true outside rules 4 or with GGC_RA3_JET33_RELOAD_OLD=1)
+			row.conds = JET33_RELOAD_CONDS;
+			row.numConds = 1;
 			airRow( s_airRows[v], n, row );
 		}
 		if ( !specialPower96Old() )

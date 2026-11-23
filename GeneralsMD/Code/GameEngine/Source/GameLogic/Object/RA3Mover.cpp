@@ -527,6 +527,22 @@ void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, F-18; IDA round 37 B R37-18 (b), E1 + E3: 804220's 1 JetAIMoveToGoalState (812610) has no braking,
+	its arrival is 86's 7F6940; the original's test21 R1: the drones at 15 a frame through the carrier's centre, no
+	arrival braking): the object's root machine is mode 14's (StrafingRunAIStateMachine) in its 54
+	ReturnToSourceAndEnter (804220 running), in a rules-4 game (Pathfinder::ra3Rules4Game). GGC_RA3_RETURN_NOBRAKE_OLD=1:
+	never */
+static Bool returnNoBrake( const Object *obj )
+{
+	if (obj == nullptr || !Pathfinder::ra3Rules4Game() ||
+	    (GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD")[0] == '1'))
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	return m != nullptr && m->getMode() == 14 && m->getCurrentStateID() == 54;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning )
 {
 	const UnsignedInt frame = TheGameLogic->getFrame();
@@ -582,6 +598,13 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	m_loco.disturbance.x = m_loco.disturbance.y = m_loco.disturbance.z = 0.0f;
 	const Bool wasAccelerating = m_loco.accelerate, wasDecelerating = m_loco.decelerate;
 	env.m_obj = obj;	// (the four-switch package B: the path's cursor in the step)
+	// OpenCNC (rules 4, F-18) mode 14's 54 (returnNoBrake; its units are winged ones on this mover): no braking for the
+	// path's end (777DC0's Loc64 0x10, RA3_LOCO_NO_END_BRAKING; who sets it in the original is not known: STAND-IN for
+	// "804220's 1 does not brake")
+	if (p.appearance == RA3_APP_WINGS && returnNoBrake( obj ))
+		m_loco.flags |= (unsigned)RA3_LOCO_NO_END_BRAKING;
+	else
+		m_loco.flags &= ~(unsigned)RA3_LOCO_NO_END_BRAKING;
 	RA3MoverStep::run( m_path, m_loco, p, o, goal.pos, remaining, desiredSpeed, env );
 	if (queued > 0 && RA3Push::logs( obj ))
 		RA3Push::logConsume( obj, queued, queue->count(), m_loco.disturbance );

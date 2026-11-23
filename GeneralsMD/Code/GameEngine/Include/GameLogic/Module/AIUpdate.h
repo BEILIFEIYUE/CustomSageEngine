@@ -733,6 +733,25 @@ public:
 	Bool ra3GiveStoredNow();
 	/// (S-A4) rules 4 and GGC_RA3_TOGGLE_GIVEBACK_OLD not =1
 	static Bool ra3GiveBackNowOn();
+	/// OpenCNC (rules 4, F-21a; IDA R37-21 (a), E1: 7D9F10 489-509 -> 830320 -> 787500 -> 6EFC50 626-630) the give-back
+	/// (ra3GiveStoredNow, update()'s pending branch) goes through the repeated-command filter as one of 787500's entries: the
+	/// memory forgotten first (ra3DupForget: AI+0x4A4 = -1, +0x504 = 0), so it is never dropped; remembered when its type is
+	/// (ra3DupRemembers: the original's b byte, kept with the command, 830320's rec+88), the release frame now; its source its
+	/// own (830320's rec+4). Rules 4 unless GGC_RA3_GIVEBACK_REMEMBER_OLD=1 (neither dropped nor remembered, as before)
+	static Bool ra3GiveBackRememberOn();
+	/// OpenCNC (rules 4, F-21b; IDA R37-21 (b), E1: 7DA0D9 is in the unit's AI update 7D9F10 (489), before its machine 7A9870
+	/// (511); t33cE, E3) an instant toggle's give-back is left to the unit's AI update, woken for this frame (ra3WakeForGiveBack).
+	/// Rules 4 unless GGC_RA3_GIVEBACK_SEGMENT_OLD=1 (given back at once in the message's segment: S-A4)
+	static Bool ra3GiveBackSegmentOn();
+	/// (F-21b) the AI update woken for this frame, not the next (wakeUpNow's UPDATE_SLEEP_NONE is the next frame for one asleep),
+	/// to give the stored command back before its machine: after the commands' segment (players' messages, runAIPlayerOrders)
+	/// phase 0 runs it this frame; asked after phase 0 (a scenario's order at the frame's end: the original's next frame's
+	/// segment 1, DEFERRED 236) it runs the next. In its own AI update (m_isInUpdate) at once instead (ra3GiveStoredNow).
+	/// FALSE: nothing to give back
+	Bool ra3WakeForGiveBack();
+	/// (rules 4, F-13; R34-05 / R37-13, E1: 773E10's abort, cmd 45 (source 2) -> AIBusyState 42 as a temporary state) busy for
+	/// that many frames, its last command's source the AI's. STAND-IN: through no command (AI+0x310 / 0x370 not written)
+	void ra3BusyFor( UnsignedInt frames );
 	/// (the BUSY package, B1; the coordinator 11-18; I34's reading of 727930, STAND-IN till IDA R34-01) an ability's busy
 	/// time from its trigger: IGNORE_AI_COMMAND on (status 77) till the frame until (the later one kept: Object+0x468);
 	/// a command meanwhile is kept, not run (aiDoCommand), and runs at the end (update)

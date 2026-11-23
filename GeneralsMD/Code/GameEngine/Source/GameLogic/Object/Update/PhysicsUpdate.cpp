@@ -1602,7 +1602,15 @@ UpdateSleepTime PhysicsBehavior::update()
 		//
 		Real netSpeed = -activeVelZ - d->m_minFallSpeedForDamage;
 
-		if (netSpeed > 0.0f && m_pui == nullptr)
+		// OpenCNC (rules 4, F-17b; IDA round 37 B R37-17, E1 + E2 + E3: 744BA0 / 6FB020 / 744630 add 6FAF10's step to z
+		// with no velocity and call no damage, PhysicsBehavior's update 7D64E0 calls none, Red Alert 3's PhysicsBehavior.xsd
+		// has no MinFallHeightForDamage / FallHeightDamageFactor; test21 S5's four landings unhurt): the original has no
+		// falling damage at all, so in a rules-4 game (Pathfinder::ra3Rules4Game) a Red Alert 3 object (LogicPhysics::sage)
+		// takes no DAMAGE_FALLING, whatever it is (thrown, dropped, set down); the landing's sound and onCollide above stay.
+		// Generals objects as before. GGC_RA3_FALLDAMAGE_OLD=1: only what flies is spared (ra3Flyer, R11.5 (6)), as before
+		const Bool ra3NoFallDamage = Pathfinder::ra3Rules4Game() && LogicPhysics::sage(obj) &&
+			!( GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD")[0] == '1' );
+		if (netSpeed > 0.0f && m_pui == nullptr && !ra3NoFallDamage)
 		{
 			// only apply force if it's a pretty steep fall, so that things
 			// going down hills don't injure themselves (unless the hill is really steep)

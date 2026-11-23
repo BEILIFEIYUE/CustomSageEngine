@@ -359,7 +359,15 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 			// (S-A4; t33cE, E3: 7DA0D9 in the switch's frame) given back now when the gate lets it (STAND-IN: ours in the
 			// message's segment, the original's in segments 3 / 4 of the same frame)
 			if (ai != nullptr && ra3KeepsOrder(d) && AIUpdateInterface::ra3GiveBackNowOn())
-				ai->ra3GiveStoredNow();
+			{
+				// OpenCNC (rules 4, F-21b; R37-21 (b), E1: 7DA0D9 in the unit's AI update 7D9F10, 489, before its machine, 511;
+				// t33cE, E3) left to its AI update, woken for this frame: after the commands' segment it runs this frame and gives
+				// the command back before its machine (in its own AI update: at once). GGC_RA3_GIVEBACK_SEGMENT_OLD=1: at once here
+				if (AIUpdateInterface::ra3GiveBackSegmentOn())
+					ai->ra3WakeForGiveBack();
+				else
+					ai->ra3GiveStoredNow();
+			}
 		}
 	}
 	if (d->m_triggerModifier.isNotEmpty())

@@ -129,6 +129,34 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 交还命令照原版 7DA0D9：交还记住（去重）、开关的交还在本帧 AI 更新里、技能进行中被干扰中止（交还命令包 F-21a / F-21b / F-13；GGC_RA3_GIVEBACK_REMEMBER_OLD / GGC_RA3_GIVEBACK_SEGMENT_OLD / GGC_RA3_SCRAMBLE96_OLD），默认新；F-21c 不进本包
+- **依据**：IDA 第 37 轮结果 B R37-21 (a)(b)、R37-13（E1；claude_docs/r37_result_B.md、_p2.md 第九节）；施工记录 claude_docs/giveback_1123.md（E33 写，E35 去掉 F-21c 后重冒烟、提交）；候选 claude_docs/giveback_rows.txt GB-1 – GB-10。
+- **F-21a 交还记住**：7DA0D9 先清去重记忆（AI+0x4A4 = −1、+0x504 = 0）再经 787500 → 6EFC50：不会被丢、b = 1 就记住、放行帧 = 当帧、来源照原条。我们原来清了记忆但不经过滤（不记）。现在两处交还（update() 的 pending 支、ra3GiveStoredNow）在 aiDoCommand 外开 Ra3DupOrderScope，按入口过滤：交还后 75 帧内玩家重下同一条被丢（giveback_dup）。没做：830320"有目标 id 找不到就不交还"（GB-3）。
+- **F-21b 开关的交还在本帧 AI 更新里**：S-A4 的"42 → 43"真因是 wakeUpNow = setWakeFrame(UPDATE_SLEEP_NONE) = 下一帧（SLEEPY_AI）。瞬时开关（RA3ToggleAbilityUpdate）不再在消息段当场交还，改为 ra3WakeForGiveBack：把 AI 更新叫醒在本帧（friend_awakenUpdateModule(now)），段 1 之后 phase 0 的 AI 更新里、状态机之前交还（7D9F10 489 对 511）；场景命令在帧末 → 下一帧 phase 0 = 原版同帧段 3 / 4（DEFERRED 236 的对应）；开关在该单位自己的 AI 更新里 → 当场。技能结束（RA3SpecialAbilityUpdate，phase 2）照旧当场交还（STAND-IN：挪到 AI 更新会晚一帧；DEFERRED 234 / 236，GB-2）。
+- **F-21a / F-21b 不依赖 F-21c**：两者只用 HEAD 已有的存命令成员（m_ra3Stored / m_ra3HasStored / m_ra3RestorePending）、update() 的 pending 支和门（ra3StoredWaits）、ra3GiveStoredNow；Ra3DupOrderScope 只被 ra3DupDrops 读。
+- **F-13 技能进行中被干扰（= DEFERRED 286 S-A5b）**：主人用不了这个技能了（6FB480：SCRAMBLED 且无 CAN_NOT_BE_SCRAMBLED，或 NO_SPECIAL_ABILITY；飞机除外）→ 任何阶段中止：96 里由 7EDA50 行 → callOff 时不再看 MUST_FINISH / BUSY_DURING_*（7EEA40 只问 isActive）；接近段（我们还不在 96）由技能自己的 update 判（STAND-IN），走停下；不交还、不回空闲（773E10 中止只有 909 一支）；ParalyzeDurationWhenAborted 导入成 ParalyzeAbortTime（红警 3 数据 0 次），> 0 时 AI 忙 N 帧（setTemporaryState(AI_BUSY)，STAND-IN：不经命令）。R38-16（E1）另证中止后原版不重发。
+- **F-21c（存命令一个槽，GGC_RA3_STORED_ONESLOT_OLD）不进本包**：用户 11-23 07:43（多伦多）定 mining 第 66 行（日本矿车出厂途中掏枪、收枪后是否在走）先不改期望，等下一次原版录像；这一行的变红来自 F-21c（E33 冒烟 e33gb2：976 交还出厂路径 cmd 10，原版抄成 cmd 9）。开关名在 proposed.txt 标"保留、未实现"；补丁留在 ~/p2tools/land/diag/e33/gb/s_giveback.py。HEAD 的存命令照旧（两个槽 + S-A4b 判法）。
+- **场景**：新增 giveback_dup.txt（维和步兵举盾交还移动，5 帧后重下 19.5 外：新被丢停第一点 / =1 照收到第二点；85 帧后的对照两种都收）、scramble96.txt（航母接近中被水翼船干扰：新中止、导弹没放 / =1 照放；展开中被干扰两种都中止）。旧期望一律没改；mining 第 66 行照旧。
+- **开关全 =1 = HEAD**（冒烟 o 档证实）。
+- **改动文件**：AIUpdate.h、AIUpdate.cpp、RA3ToggleAbilityUpdate.cpp、RA3SpecialAbilityUpdate.h / .cpp、SageObjectImport.cpp。
+
+### 红警 3 · 规则 4 空军包：无人机回舰不刹车 / 1010 两点（F-18，尚未生效）、红警物体不吃落地伤害（F-17b）、喷气机攻击移动没弹就回去装（C37-3）（E32 写、E33 / E35 合并冒烟；GGC_RA3_RETURN_NOBRAKE_OLD / GGC_RA3_FALLDAMAGE_OLD / GGC_RA3_JET33_RELOAD_OLD），默认新
+- **依据**：IDA 第 37 轮结果 B R37-17 / R37-18、结果 C R37-42 #49；原版录像 test21 R1 / S5；施工记录 claude_docs/air_1123.md；候选 claude_docs/air_rows.txt。
+- **F-18**：RA3Mover::step 在模式 14 的 54 时置 RA3_LOCO_NO_END_BRAKING（STAND-IN）；JetAIUpdate 的 RA3AirVerticalState 在模式 14 的 54 子机 1010 里照 81EB30 / 7F3980 / 7F3660 两点、容差、每帧重取停机点（xfer 版本 2）。**无人机在 1002 被提前收走，尚未生效（AIR-6）**：回舰 0 → 54 > 1 > 86，1 成功后 1010 进入时"背后没有停机位的降落当场完成"（航母不是 FS_AIRFIELD），15 当帧在包围圆内删掉，日志只见 54 > 1 > 1002；E32 的两点 / 容差走不到，1 的不刹车走到了但无人机 BrakingSeconds 0.01 本来一步刹完，所以 h = d = o。协调方定照现状随包提交（无害），修法进空军包二。
+- **F-17b**：PhysicsUpdate 落地块：规则 4 的红警物体一律不吃 DAMAGE_FALLING（将军物体不变）。transform / takeoff_easing 两种变体血量都不变（S5 之后变形单位已不靠物理落地）。
+- **C37-3**：喷气机根机 33（JetAIAttackMoveToGoalState）加条件 {weaponNeedsReload → 54}。场景 air_jet33_reload（v3，E33 定标）：钢锥炸完战车工厂（860 帧弹药 0）回到机位（960），在机位上没装好弹时下攻击移动：新做法留下装弹（1060 一发、1140 两发，1150 仍在机位）；=1 空着弹飞向目标点（1150 离机场 1805）。E32 的 v1（攻击移动经过两辆守护者）h / d / o 都 0 发：我们的喷气机攻击移动不挑地面目标，旧毛病（air_rows AIR-7）。
+- **场景**：新增 air_drone_return.txt（航母离战车工厂 724，178 帧全部回舰）、air_jet33_reload.txt。
+- **开关全 =1 = HEAD**（冒烟 o 档证实）。
+- **改动文件**：RA3FsmTable.cpp、PhysicsUpdate.cpp、RA3Mover.cpp、JetAIUpdate.cpp。
+
+### 合并冒烟（e35gb，HEAD e8408c1d5，h 复用 e30sge 的 d；E33 的 e33gb2 / e33gb2f / e33gb2g 是带 F-21c 的前一版）
+- 编译过，10 个文件都重编（compiled 192），本包 .cpp 新警告 0；将军 5 回放加载日志 0 新错误。将军 test1 / 6v6 / 6v6m2 / test1x / 6v6x 对 crc_base 0 差且 = h；m2n / m3n / m3b 0 差，m3f 组 d = h。
+- 四个新场景 d、o 全绿（air_drone_return / air_jet33_reload / giveback_dup / scramble96）。
+- o（六个开关全 =1）= h：g3 128 / sg 18 / g4 128 / br 13 / ax 52 / nx 4 全部 CRC 0 差；d = h（g3 规则 3）。
+- g4 d 对 h：10 局 CRC 变（ai2 aircrash aitransport aiwalls battle5k pf_survey2 / 3 / 5 slaves tech），**新红 0**；**mining 第 66 行回绿**（h / d / o / 两档都 PASS，mining CRC 全 = h）；ax 52 局 0 局 CRC 变、0 新红；br 5 / 13、电脑局 14 / 21 CRC 变（只记录）；m4n h / d / o 都与录像差 270 / 271（o = h）。
+- 两档（只开空军 / 只开交还）：giveback_dup / scramble96 的变化跟交还包走，air_jet33_reload 跟空军包走；togglegive（S-A4 各行）/ specialpower96 / abilitybusy / plus8 / scramble_ability / spiderhole(_top) / tbmove / carrier / mining / air_rearm（61 行照旧红）h / d / o / 两档 CRC 全同。
+- 诊断：F-21b 场景开关在帧末"woken for this frame"，下一帧 phase 0 交还（togglegive 42 → 43，S-A4 各行照旧绿；mining 收枪 577 → 578 交还 idle，66 行在走）；F-21a giveback_dup d 第 49 帧 [dupcmd] 丢掉重下的命令，o 照收；F-13 scramble96 d 航母接近段（state 1）和展开中（state 2）中止；F-18 无人机回舰帧 h = d（134 / 142 / 147 / 157 / 164）。
+
 ### 红警 3 · 规则 4 终点吸附照原版（SG2：守护回家不吸附、方框过表面门、pick 用请求点高度、站不了的终点不走导航网格、后备路守表面；五个开关），默认新
 - **依据**：IDA 第 37 轮批 1（claude_docs/r37_result_A.md 2.1 / 2.2 / 2.4 / 2.6 / 2.7、_p2 R37-04、_p3 修法清单 1–5，E1 为主）；原版录像 t21r5 ⑤（守护者近水 8 次点击全往内陆挪 1 格）、③（水翼船点陆地停深水边，E3）。施工记录 claude_docs/sg2_1122.md，候选行 claude_docs/sg2_rows.txt。
 - **修改**（只在规则 4，每条一个开关，=1 照旧，五个全 =1 = 之前的 HEAD）：

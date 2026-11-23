@@ -1,0 +1,67 @@
+# Rules 4, C37-3 (GGC_RA3_JET33_RELOAD_OLD; IDA round 37 C R37-42 #49, E1 + E2): the jets' root 33
+# JetAIAttackMoveToGoalState (80F710 / 80EE50; success / failure 0 / 0) has the condition { 7F2540 -> 54 }: attack-moving,
+# once its weapons need reloading (every weapon's clip empty, none AUTO_RELOAD: 7F2540 / 7251E0) a jet goes back to land
+# and reload at once (54 UnitAIReturnForLandingState, 812990), as on the attack roots (air_rearm.txt).
+# v3 (E33 11-23, calibrated by the follow-ups e33gb2f / e33gb2g: v2's attack-move at 1181 came after vi was on its pad
+# with its bombs again, d = o): vi bombs wf by 860 (ammo 0), is back over a2 by 960 (62.7 off), its bombs come back one
+# by one on its pad (1 by 1060, 2 by 1140); told at 961 (the message at 962) to attack-move to a point about 1750 off a2,
+# empty: new: 33's condition sends it back to 54 at once, it stays on its pad and reloads (56.5 off a2, height 5.4 at
+# 1150); =1: it takes off empty to the point (1805 off at 1150, ammo 0 all along).
+# v1 (E32): an attack-move over two Guardians never fired, h / d / o alike (our jets pick no ground targets on an
+# attack-move: an old fault, recorded).
+# Expectations: ours (no original recording of this); the measured lines ("distance >= 0" / "height >= 0" / "ammo >= 0")
+# always pass, for the smoke's numbers.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as air_rearm.txt);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: money 20000
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn wf enemy SovietWarFactory near start 300 -700 facing 90
+0: everyone stance HOLD_FIRE
+2: a2 produce AlliedAntiGroundAircraft
+470: find vi AlliedAntiGroundAircraft near a2 0 0
+470: expect vi height < 8
+470: expect vi distance near a2 0 0 < 80
+700: measure vi
+701: vi attack wf
+760: expect vi height > 100
+860: expect vi distance near a2 0 0 >= 0
+860: expect vi ammo >= 0
+880: expect vi distance near a2 0 0 >= 0
+880: expect vi ammo >= 0
+900: expect vi distance near a2 0 0 >= 0
+900: expect vi ammo >= 0
+920: expect vi distance near a2 0 0 >= 0
+920: expect vi ammo >= 0
+940: expect vi distance near a2 0 0 >= 0
+940: expect vi ammo >= 0
+960: expect vi distance near a2 0 0 >= 0
+960: expect vi ammo >= 0
+980: expect vi distance near a2 0 0 >= 0
+980: expect vi ammo >= 0
+1000: expect vi distance near a2 0 0 >= 0
+1000: expect vi ammo >= 0
+1020: expect vi distance near a2 0 0 >= 0
+1020: expect vi ammo >= 0
+1040: expect vi distance near a2 0 0 >= 0
+1040: expect vi ammo >= 0
+1060: expect vi distance near a2 0 0 >= 0
+1060: expect vi ammo >= 0
+1080: expect vi distance near a2 0 0 >= 0
+1080: expect vi ammo >= 0
+1100: expect vi distance near a2 0 0 >= 0
+1100: expect vi ammo >= 0
+1120: expect vi distance near a2 0 0 >= 0
+1120: expect vi ammo >= 0
+1140: expect vi distance near a2 0 0 >= 0
+1140: expect vi ammo >= 0
+961: vi attackmove near start 300 -1000
+1150: expect vi shots >= 2
+1150: ifr4new GGC_RA3_JET33_RELOAD_OLD expect vi height < 8
+1150: ifr4new GGC_RA3_JET33_RELOAD_OLD expect vi distance near a2 0 0 < 80
+1150: ifr4old GGC_RA3_JET33_RELOAD_OLD expect vi distance near a2 0 0 > 600
+1151: quit

@@ -1,0 +1,44 @@
+# giveback_dup (E33 11-23; the give-back package, rules 4: F-21a GGC_RA3_GIVEBACK_REMEMBER_OLD, F-21b GGC_RA3_GIVEBACK_SEGMENT_OLD;
+# IDA round 37 B R37-21 (a) / (b), E1: the give-back 7DA0D9 in the unit's AI update 7D9F10 (489, before its machine at 511)
+# forgets the repeated-command memory (AI+0x4A4 = -1, +0x504 = 0) and gives the stored command through 787500, so 6EFC50
+# never drops it and remembers it (its b byte set), the frame stamped: a player's same command within 75 frames after the
+# give-back is dropped. Ours before (=1): the give-back neither dropped nor remembered, so the same command taken.
+# NOT from the original's recordings (the R37-21 recording, a hydrofoil's toggle and the same move again within 75 frames,
+# is asked for: r37_result_B_p2.md section 10); the expectations are the E1 reading's and ours.
+# "messages: on": the orders are the player's own messages (carried out a frame later, in the commands' segment): the
+# toggle's give-back in that frame's AI update (F-21b: woken for this frame; =1: at once in the message's segment).
+# p1 / p2, Peacekeepers (ToggleRiotShield: RECONSTITUTE_STORED_COMMAND, switching at once), told to move, raise their
+# shields on the way (the move given back), p1 told 5 frames later to move again 19.5 beyond the first point (within
+# AIIgnoreDuplicateMoveCommandDistance 20, more than 100 away: the AI limit, as dupcmd A): new: dropped, it stops at the
+# first point; =1: taken, at the second. p2 the same, its second order 85 frames after the give-back (over 75): taken
+# both ways. Places as dupcmd's (infantry stop within a few of a point: < 14 / > 16). (v1, the smoke e33gb2: a Hammer
+# tank and hydrofoils, whose stops are too far off a point to tell the two apart; the [dupcmd] log showed the drop.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start position's bay, as dupcmd's).
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn p1 me AlliedAntiInfantryInfantry near start -420 -300 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near start -420 -450 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+5: expect p1 nostatus GENERIC_TOGGLE_STATE
+every 10: report p1 p2
+20: p1 move near start 30 -300
+20: p2 move near start 30 -450
+40: p1 ability RA3_SpecialPower_ToggleRiotShield
+40: p2 ability RA3_SpecialPower_ToggleRiotShield
+# switched (the order carried out at 41) and going on (the move given back)
+44: expect p1 status GENERIC_TOGGLE_STATE
+44: expect p2 status GENERIC_TOGGLE_STATE
+44: expect p1 moving
+44: expect p2 moving
+45: expect p1 distance at 1569.5 1680 > 100
+46: p1 move near start 49.5 -300
+124: expect p2 distance at 1569.5 1530 > 100
+125: p2 move near start 49.5 -450
+450: ifr4new GGC_RA3_GIVEBACK_REMEMBER_OLD expect p1 distance at 1550 1680 < 14
+450: ifr4old GGC_RA3_GIVEBACK_REMEMBER_OLD expect p1 distance at 1550 1680 > 16
+450: expect p2 distance at 1550 1530 > 16
+450: expect p1 still
+450: expect p2 still
+460: quit
