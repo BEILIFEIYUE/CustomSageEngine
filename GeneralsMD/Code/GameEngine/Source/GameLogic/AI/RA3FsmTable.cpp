@@ -5190,6 +5190,20 @@ Bool dockPlacementOld()
 	return old;
 }
 
+/// (rules 4, M3 / MR-5; IDA round 38 R38-09, 6D4EF0 bone38.c 4-133, 7F3E40 r32 ms32.c 689-732, E1) GGC_RA3_DOCK_BESTBONE_OLD=1
+/// (and rules 2 / 3): GetBestBone gives the enter bone only to the dock's active docker, as before
+Bool dockBestBoneOld()
+{
+	return !Pathfinder::ra3Rules4Game() || ( GGC_LOGIC_ENV("GGC_RA3_DOCK_BESTBONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_BESTBONE_OLD")[0] == '1' );
+}
+
+/// (rules 4, M4 / MR-7; IDA round 38 R38-10, 812D10 / 72CE80 node38.c, E1 + E2) GGC_RA3_LOCATENODE_OLD=1 (and rules 2 / 3):
+/// 2000 LocateNode by ResourceGatheringManager::findBestSupplyWarehouse, as before
+Bool locateNodeOld()
+{
+	return !Pathfinder::ra3Rules4Game() || ( GGC_LOGIC_ENV("GGC_RA3_LOCATENODE_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCATENODE_OLD")[0] == '1' );
+}
+
 /// (the dock package W1) an object's assisted-placement spot: its transform applied to the offset times scale (81F0F0)
 static Coord3D placementSpot( const Object *obj, const Coord3D &offset, Real scale )
 {
@@ -5275,6 +5289,14 @@ Bool goalBlocked( State *state, Int arg )
 	return dock != nullptr && !dock->isDockOpen();
 }
 
+/// OpenCNC (rules 4, M3b; 6D4EF0 bone38.c 4-133, E1) the enter bone free for the miner: the line's head (ra3LineHeadFree)
+/// and the bones (STAND-IN: no other active docker, ra3DockFreeFor; read only, the dock claimed at the entry)
+static Bool ra3EnterBoneFree( DockUpdateInterface *dock, const Object *obj )
+{
+	const DockUpdate *du = dynamic_cast<const DockUpdate *>( dock );
+	return du != nullptr && du->ra3LineHeadFree( obj ) && du->ra3DockFreeFor( obj );
+}
+
 /// (F11) 7F2460 (fminer.c 1806-1836, E1): the goal's dock's best bone for the miner (6D4EF0) is not the one it goes to
 /// (miner+924+28): true (-> its GetBestBone again). Ours (stand-in): going to a place in the line, the dock lets it in
 /// (isClearToEnter: it is the active docker) or the place ahead is free for it (isClearToAdvance); going to the enter
@@ -5287,8 +5309,18 @@ Bool bestBoneChanged( State *state, Int arg )
 	const Object *obj = state->getMachineOwner();
 	const Int bone = childOf( state )->getCursor();
 	if ( bone >= BONE_LINE )
-		return dock->isClearToEnter( obj ) || ( bone > BONE_LINE && dock->isClearToAdvance( obj, bone - BONE_LINE ) );
-	return bone == BONE_ENTER && !dock->isClearToEnter( obj );
+	{
+		if ( dock->isClearToEnter( obj ) || ( bone > BONE_LINE && dock->isClearToAdvance( obj, bone - BONE_LINE ) ) )
+			return true;
+		// OpenCNC (rules 4, M3b; 7F2460 asks 6D4EF0 each frame, E1) the enter bone free for it now: its GetBestBone again
+		// (straight to the enter bone, as M3). GGC_RA3_DOCK_BESTBONE_OLD=1: as before
+		return !dockBestBoneOld() && ra3EnterBoneFree( dock, obj );
+	}
+	if ( bone != BONE_ENTER || dock->isClearToEnter( obj ) )
+		return false;
+	// OpenCNC (rules 4, M3b) on its way to the enter bone unclaimed (M3): changed when another took the dock or the line's
+	// head (its GetBestBone again: the line). GGC_RA3_DOCK_BESTBONE_OLD=1: the dock not its, as before
+	return dockBestBoneOld() || !ra3EnterBoneFree( dock, obj );
 }
 
 /// (F11) 7FDFD0 (fminer.c 2617-2631, E1): the refinery's template +208 has bit 8 and its +1137 bit 1: true (-> 2014,
@@ -5298,10 +5330,52 @@ Bool refineryTakesMiner( State *state, Int arg )
 	return false;
 }
 
+/// (rules 4, M4 / MR-7; IDA round 38 R38-10: 827680 / 81F430 / 812D10 / 72CE80 / 6FB8D0, node38.c, E1 + E2) 2000's choice as
+/// the original's: the player's preferred dock (STAND-IN, ours as before: the player's order; whether the original's harvest
+/// command writes the remembered node is E0) still there; else the node the miner was last loaded at (81F430:
+/// OreMinerBehavior +0x34; SageMachine::getRA3OreNode, 7EDEC0's) still there; else the objects within 10000 with an ore
+/// node's dock, nearest first (9977E0 with 1: sorted ascending; 2D: STAND-IN, E0): the first whose recent user (72CE80: the last
+/// miner loaded there within trunc(450 x G) frames, G 1) is none or not the miner's ally (6FB8D0 2: an ally, its own
+/// player too, the miner itself too), else the first of them; none: failure. STAND-IN: 6AFF90's reach test not made (as
+/// before: none), the filters BE8FCC / BE8FDC taken as alive, 7A8B70 (has ore) always true as there
+static Object *ra3LocateNode( Object *miner )
+{
+	AIUpdateInterface *ai = miner->getAI();
+	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	if ( truck != nullptr )
+		if ( Object *dock = TheGameLogic->findObjectByID( truck->getPreferredDockID() ) )
+			if ( !dock->isEffectivelyDead() && dynamic_cast<SupplyWarehouseDockUpdate *>( dock->getDockUpdateInterface() ) != nullptr )
+				return dock;
+	const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	if ( root != nullptr && root->getRA3OreNode() != INVALID_ID )
+		if ( Object *node = TheGameLogic->findObjectByID( root->getRA3OreNode() ) )
+			if ( !node->isEffectivelyDead() && dynamic_cast<SupplyWarehouseDockUpdate *>( node->getDockUpdateInterface() ) != nullptr )
+				return node;
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &alive, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( miner->getPosition(), 10000.0f, FROM_CENTER_2D,
+		filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	Object *fallback = nullptr;
+	for ( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		SupplyWarehouseDockUpdate *dock = dynamic_cast<SupplyWarehouseDockUpdate *>( o->getDockUpdateInterface() );
+		if ( dock == nullptr )
+			continue;
+		const Object *user = dock->ra3RecentUser();
+		if ( user == nullptr || miner->getRelationship( user ) != ALLIES )
+			return o;
+		if ( fallback == nullptr )
+			fallback = o;
+	}
+	return fallback;
+}
+
 /// (F11) 2000 UnitAILocateNodeState (enter and update 827680, fminer.c 4-34; 81F430 35-66, 812D10 67-173, E1): the
 /// object not placed yet (its x and z 0): go on (0); the node the miner remembers (miner+924+52: the last it was loaded
 /// at, 7EDEC0) still there: the goal, success; else the nearest object within 10000 (a partition query, closest first)
-/// with an ore node module (+920) that has ore (7A8B70) and that the miner can reach (6AFF90), one whose owner is not of
+/// with an ore node module (+920) that has ore (7A8B70) and that the miner can reach (6AFF90), one whose recent user (72CE80,
+/// M4: R38-10; not its owner) is not of
 /// relationship 2 to the miner first, else the first: the goal, success; none: failure (-> 2002). Ours (stand-in, R6.1):
 /// ResourceGatheringManager::findBestSupplyWarehouse (the engine's supply truck's choice: its preferred dock, the last
 /// dock the player sent it to, first, else the best mine with ore in SupplyWarehouseScanDistance); the remembered node
@@ -5320,6 +5394,15 @@ private:
 		Object *obj = getMachineOwner();
 		if ( obj->getPosition()->x == 0.0f && obj->getPosition()->z == 0.0f )
 			return STATE_CONTINUE;
+		// OpenCNC (rules 4, M4 / MR-7) as 812D10 (ra3LocateNode); GGC_RA3_LOCATENODE_OLD=1: findBestSupplyWarehouse, as before
+		if ( !locateNodeOld() )
+		{
+			Object *found = ra3LocateNode( obj );
+			if ( found == nullptr )
+				return STATE_FAILURE;
+			getMachine()->setGoalObject( found );
+			return STATE_SUCCESS;
+		}
 		Player *player = obj->getControllingPlayer();
 		ResourceGatheringManager *manager = player ? player->getResourceGatheringManager() : nullptr;
 		Object *node = manager ? manager->findBestSupplyWarehouse( obj ) : nullptr;
@@ -5360,7 +5443,8 @@ RA3LocateRefineryState::~RA3LocateRefineryState() { }
 /// (F11) 105 UnitAIDockWithNodeState / 14 UnitAIDeliverOreState (enter 7F3D80, fminer.c 244-269, E1: the child, from
 /// the factory 801430 / 800E90, gets the root's goal (6112F0) and starts at its default state; update 7F49B0: the
 /// child's result; cleanup 7F3DC0 / 7F3A70, 333-374 / 782-814, E1: the miner's +884 link cleared (73B320), the miner
-/// off all the goal's bones (6D4DE0 with 2000), 105 with exit type 1 also the node's crane (6D4980(.., 0)), the child
+/// off all the goal's bones (6D4DE0 with 2000), 105 with exit type 1 also the node's recent user cleared (6D4980(.., 0);
+/// M4: R38-10, not the crane), the child
 /// deleted). Ours: the child gets the goal object and position (SageState::prepareChild); the cleanup: through the exit
 /// bone with the dock still its, onExitReached (the dock lets the next in); then cancelDock (off the line and the dock,
 /// the turntable stopped: our crane); the dock no longer an obstacle the miner's path ignores
@@ -5382,6 +5466,11 @@ public:
 			if ( bone == BONE_EXIT && status == EXIT_NORMAL && dock->isClearToEnter( obj ) )
 				dock->onExitReached( obj );
 			dock->cancelDock( obj );
+		// OpenCNC (rules 4, M4 / MR-7; IDA round 38 R38-10 (b): 7F3DC0 with exit type 1 -> 6D4980(node, 0): the node's recent
+		// user cleared, E1 + E2; the 14's cleanup 7F3A70 does not) 105 reset: the node has no recent user from now
+		if ( getDef().id == 105 && status == EXIT_RESET && !locateNodeOld() )
+			if ( SupplyWarehouseDockUpdate *node = goal ? dynamic_cast<SupplyWarehouseDockUpdate *>( goal->getDockUpdateInterface() ) : nullptr )
+				node->ra3NoteRecentUser( INVALID_ID );
 		}
 		AIUpdateInterface *ai = obj->getAI();
 		if ( ai && goal && ai->getIgnoredObstacleID() == goal->getID() )
@@ -5455,6 +5544,21 @@ public:
 			return STATE_FAILURE;
 		Object *obj = getMachineOwner();
 		SageChildMachine *machine = childOf( this );
+		// OpenCNC (rules 4, M3 / MR-5; 6D4EF0, E1: with the line's first place free or its own, and the line one place long or
+		// the second place free or the miner in the first, and the enter and dock bones free or its own, the best bone is 0, the
+		// enter bone, wherever the miner is unless it waits further back in the line (one place up at a time); 7F3E40 then
+		// succeeds: SetDestinationBone 0 at once, no move to the line's first place and GetBestBone again, MR-5's extra frame
+		// at an entry). STAND-IN (M3b, the coordinator 11-23): the bones free as no other active docker (ra3EnterBoneFree, read
+		// only: the dock is claimed at the entry, UpdateNode; D23 miner_rec_1122.md 5.4 / 6.2, E3: while 981 drove to 978's
+		// bone 0 from 972, f1129-1350, 979 still docked there every 151 frames, so a miner on its way holds no bone; who
+		// writes 6D4EF0's bones and when: IDA round 39); the line as DockUpdate's approach places (6D4EF0's own line rule
+		// not made), a miner at a place >= 1 never straight to 0. GGC_RA3_DOCK_BESTBONE_OLD=1: only the active docker
+		// (below), as before
+		if ( !dockBestBoneOld() && ra3EnterBoneFree( dock, obj ) )
+		{
+			machine->setCursor( BONE_ENTER );
+			return STATE_SUCCESS;
+		}
 		if ( dock->isClearToEnter( obj ) )
 		{
 			machine->setCursor( BONE_ENTER );
@@ -5540,6 +5644,10 @@ public:
 			return STATE_FAILURE;
 		Object *obj = getMachineOwner();
 		const Int bone = childOf( this )->getCursor();
+		// OpenCNC (rules 4, M3b, the coordinator 11-23) at the enter bone unclaimed (M3's way): the dock claimed here
+		// (STAND-IN for 6D4EF0's bones; 7F2460 took it back to GetBestBone on the way had another taken it)
+		if ( bone == BONE_ENTER && !dockBestBoneOld() && !dock->isClearToEnter( obj ) )
+			dock->ra3ClaimDock( obj );
 		if ( bone >= BONE_LINE )
 			dock->onApproachReached( obj );
 		else if ( bone == BONE_ENTER )
@@ -5596,6 +5704,9 @@ private:
 		else
 			dock->getExitPosition( obj, &pos );
 		getMachine()->setGoalPosition( &pos );
+		// OpenCNC (rules 4, M3b) unclaimed at the entry (UpdateNode's claim missed; not expected): it claims the dock once free
+		if ( bone == BONE_DOCK && !dockBestBoneOld() && !dock->isClearToEnter( obj ) )
+			dock->ra3ClaimDock( obj );
 		if ( bone == BONE_DOCK && !dock->isClearToEnter( obj ) )
 			return STATE_CONTINUE;
 		if ( !dockIgnoreOld() )

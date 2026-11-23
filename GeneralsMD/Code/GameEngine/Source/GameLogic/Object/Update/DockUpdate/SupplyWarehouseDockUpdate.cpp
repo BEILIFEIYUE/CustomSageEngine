@@ -34,6 +34,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, M4: GGC_LOGIC_ENV)
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -107,6 +108,8 @@ SupplyWarehouseDockUpdate::SupplyWarehouseDockUpdate( Thing *thing, const Module
 	m_ra3DeliverValue = 0;
 	m_ra3ValueGiven = 0;
 	m_ra3Giving = FALSE;
+	m_ra3RecentUser = INVALID_ID;	// (rules 4, M4)
+	m_ra3RecentFrame = 0;
 }
 
 SupplyWarehouseDockUpdate::~SupplyWarehouseDockUpdate()
@@ -257,12 +260,38 @@ void SupplyWarehouseDockUpdate::ra3NodeStartDelivery()
 	ra3StartTurn( miner, time );
 }
 
+/// OpenCNC (rules 4, M4 / MR-7) the recent user and its frame (6D4980)
+void SupplyWarehouseDockUpdate::ra3NoteRecentUser( ObjectID miner )
+{
+	m_ra3RecentUser = miner;
+	m_ra3RecentFrame = TheGameLogic->getFrame();
+}
+
+/// OpenCNC (rules 4, M4 / MR-7; 72CE80, E1: trunc(30 x 15 x G) = 450 frames with G 1) the recent user while it is recent:
+/// the object of that id (gone: none), else none
+Object *SupplyWarehouseDockUpdate::ra3RecentUser() const
+{
+	if( m_ra3RecentUser == INVALID_ID || TheGameLogic->getFrame() - m_ra3RecentFrame >= 450 )
+		return nullptr;
+	return TheGameLogic->findObjectByID( m_ra3RecentUser );
+}
+
+/// OpenCNC (rules 4, M4) GGC_RA3_LOCATENODE_OLD=1 (and rules 2 / 3): no recent user written
+static Bool ra3RecentUserOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOCATENODE_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
 void SupplyWarehouseDockUpdate::ra3NodeDeliverStep()
 {
 	const UnsignedInt time = ra3WholeSecondsFrames( getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryTime );
 	Object *miner = m_ra3DeliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3DeliveryDocker ) : nullptr;
 	AIUpdateInterface *ai = miner ? miner->getAIUpdateInterface() : nullptr;
 	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	// OpenCNC (rules 4, M4 / MR-7; 81F620 -> 6D4980, E1 + E2: each loading frame of a miner on the table) the recent user
+	if( miner != nullptr && ra3RecentUserOn() )
+		ra3NoteRecentUser( miner->getID() );
 	if( truck == nullptr || time == 0 || m_ra3DeliverValue <= 0 )
 		return;
 	const Int step = m_ra3DeliverValue / (Int)time;
@@ -348,6 +377,9 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 			ra3StartTurn( docker, time );
 			return TRUE;
 		}
+		// OpenCNC (rules 4, M4 / MR-7) the crane's timeline here (GGC_RA3_ORENODE_OLD=1): each loading frame, the recent user
+		if( ra3RecentUserOn() )
+			ra3NoteRecentUser( docker->getID() );
 		if( now < m_ra3DeliveryEnd )
 			return TRUE;
 		ra3FinishTurn();
@@ -486,8 +518,11 @@ void SupplyWarehouseDockUpdate::xfer( Xfer *xfer )
 	// version
 	XferVersion currentVersion = 1;
 	// OpenCNC (rules 4, M4) 2: the mine's machine's crane (below), written only when the machine drives it
-	if( xfer->getXferMode() != XFER_CRC && m_ra3NodeDriven )
+	// OpenCNC (rules 4, M4 / MR-7) 3: the recent user too, written only when one was (GGC_RA3_LOCATENODE_OLD unset)
+	if( xfer->getXferMode() != XFER_CRC && ( m_ra3NodeDriven || m_ra3RecentFrame != 0 ) )
 		currentVersion = 2;
+	if( xfer->getXferMode() != XFER_CRC && m_ra3RecentFrame != 0 )
+		currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -509,6 +544,12 @@ void SupplyWarehouseDockUpdate::xfer( Xfer *xfer )
 		xfer->xferInt( &m_ra3CranePhase );
 		xfer->xferInt( &m_ra3DeliverValue );
 		xfer->xferInt( &m_ra3ValueGiven );
+	}
+	// OpenCNC (rules 4, M4 / MR-7) the recent user
+	if( version >= 3 )
+	{
+		xfer->xferObjectID( &m_ra3RecentUser );
+		xfer->xferUnsignedInt( &m_ra3RecentFrame );
 	}
 
 }

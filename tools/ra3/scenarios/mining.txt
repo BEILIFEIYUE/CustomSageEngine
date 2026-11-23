@@ -76,5 +76,10 @@ every 60: report m1 m2 m3
 # (P2 LINE_NOW, E18 11-22; the user 11-22: mining expectations toward the original) the miner's legs start in the frame they are
 # asked (the exit path's end and the node's entry, queue mode: one frame each instead of two; the original: one at the exit,
 # none at the entry, D23 miner_rec_1122.md 6.1, E3): on the turntable 2 frames earlier, 14 frames of 8 by logic 85 (line 41: =1)
-170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m1 cargo = 112
+# (the miner package 2 M3, E31 11-23; the user's 11-22 leave, the coordinator 11-23) GetBestBone gives the node's enter bone
+# at once when it is free (6D4EF0, MR-5: no move to the line's first place and GetBestBone again; D23's 985 211 -> 209 frames
+# a trip as the original's, E3): on the turntable 1 frame earlier, 15 frames of 8 by logic 85 (120). GGC_RA3_DOCK_BESTBONE_OLD=1:
+# 112 as before
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4old GGC_RA3_DOCK_BESTBONE_OLD expect m1 cargo = 112
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD expect m1 cargo = 120
 2100: quit

@@ -11399,16 +11399,47 @@ Path *Pathfinder::ra3HoldPathToSurfaces( const Object *obj, Path *path, Bool clo
 	return held;
 }
 
+// OpenCNC (rules 4, M1 / MR-11; IDA round 38 R38-08 (a), E1 + E2) GGC_RA3_LINE_HARVBOX_OLD=1 (and rules 2 / 3): a miner's line
+// query gates its first box as every unit's, as before
+static Bool ra3LineHarvBoxOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LINE_HARVBOX_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, M2; IDA round 38 R38-08 (b), 696E40 gp27.c 551-582, E1) a miner (KindOf 17 HARVESTER) leaving its factory
+// (status 93 IS_LEAVING_FACTORY: ours never sets it; STAND-IN, as SG2's pickBarred: its machine in 7,
+// AIFollowExitProductionPath, which sets 93 first in 802610) passes an ore node's (KindOf 159 ORE_NODE) structure cells.
+// 696FC0 has the object in 69BBF0's new cells, 6A01E0's own cell and 69FCF0's expansion (ours: ra3LineQuery's new cells,
+// the 20-unit search's expansion; E0 one to one), not under 69C2E0's parent box (0). GGC_RA3_ORENODE_LEAVING_OLD=1 (and
+// rules 2 / 3): as before
+static Bool ra3LeavingOreNodePass( const Object *obj, ObjectID owner )
+{
+	if (obj == nullptr || owner == INVALID_ID || !obj->isKindOf( KINDOF_HARVESTER ))
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ORENODE_LEAVING_OLD");
+	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
+		return FALSE;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr || ai->getCurrentStateID() != AI_FOLLOW_EXITPRODUCTION_PATH)
+		return FALSE;
+	const Object *node = TheGameLogic->findObjectByID( owner );
+	return node != nullptr && node->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_ORE_NODE );
+}
+
 // (e7_surf) ra3Surfaces (Pathfinder::ra3SurfMask, not 0): the ground's cell by 696FC0: a structure's (4) of the ignored object
 // passes; else its type's CB122C against the bits (a crushable obstacle's 9 for a unit with CRUSHABLE_OBSTACLE, ...)
 static Bool ra3CellGroundBlocked( Pathfinder *pf, Int rx, Int ry, PathfindLayerEnum layer, Bool isCrusher,
-	LocomotorSurfaceTypeMask surfaces, ObjectID ignoreId = INVALID_ID, UnsignedInt ra3Surfaces = 0 )
+	LocomotorSurfaceTypeMask surfaces, ObjectID ignoreId = INVALID_ID, UnsignedInt ra3Surfaces = 0, const Object *obj = nullptr )
 {
 	if (layer == LAYER_GROUND && pf->ra3PinchClassOn() && !ra3PinchStampOld())
 	{
 		const Pathfinder::RA3Cell *c = pf->ra3Cell( rx, ry );
 		if (c == nullptr)
 			return TRUE;
+		// OpenCNC (rules 4, M2) 696E40: an ore node's structure cell passes a miner leaving its factory
+		if (c->type == 4 && ra3LeavingOreNodePass( obj, c->owner ))
+			return FALSE;
 		if (ra3Surfaces != 0)
 		{
 			if (c->type == 4 && c->owner != INVALID_ID && c->owner == ignoreId)
@@ -11622,6 +11653,13 @@ Bool Pathfinder::ra3LineQuery( const Object *obj, const Coord3D &from, const Coo
 	// Red Alert 3's cells under the footprint along the line (6A33E0's walk, 6A01E0: the first box whole, then the cells
 	// newly under it): the ground (0x04) and the unit rule
 	const Int n = ra3FootprintN( obj );
+	// OpenCNC (rules 4, M1 / MR-11; IDA round 38 R38-08 (a): 786940 sets the query's +0x28 to !HARVESTER, 786B27-786B37, E2;
+	// 6A01E0 line38.c, E1: with it 0 the first box is tested with the flag 0x4 off, so 69BBF0 skips 696FC0 for the whole box,
+	// and the cell's own 696FC0 is skipped too; from the second box 69C2E0 tests the cells under the box before with 696FC0,
+	// no object, and counts them) a miner's line (786940's: not the optimizer's) tests no ground in its first box (its own
+	// refinery's cells under it pass), from the second box on the ground of the cells under the box before too, the unit
+	// rule on the new cells only. GGC_RA3_LINE_HARVBOX_OLD=1: as before
+	const Bool harvBox = !optimizer && obj->isKindOf( KINDOF_HARVESTER ) && ra3LineHarvBoxOn();
 	const Int steps = ra3CellSteps( from, to );
 	Int px0 = 0, py0 = 0;
 	Bool havePrev = FALSE;
@@ -11663,11 +11701,14 @@ Bool Pathfinder::ra3LineQuery( const Object *obj, const Coord3D &from, const Coo
 		for (Int j = y0; j < y0 + n; ++j)
 			for (Int i = x0; i < x0 + n; ++i)
 			{
-				if (havePrev && i >= px0 && i < px0 + n && j >= py0 && j < py0 + n)
+				const Bool underPrev = havePrev && i >= px0 && i < px0 + n && j >= py0 && j < py0 + n;
+				if (underPrev && !harvBox)
 					continue;
-				if ((flags & RA3Q_TERRAIN) && !(firstCellExempt && i == startRX && j == startRY)
-					&& ra3CellGroundBlocked( this, i, j, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ) ))
+				if ((flags & RA3Q_TERRAIN) && !(firstCellExempt && i == startRX && j == startRY) && !(harvBox && !havePrev)
+					&& ra3CellGroundBlocked( this, i, j, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ), underPrev ? nullptr : obj ))
 					return FALSE;
+				if (underPrev)
+					continue;	// (M1) the unit rule on the new cells only (69C2E0 runs no units under the parent box)
 				if (!ra3CellUnitRule( obj, i, j, layer, flags, lineMoving, ctx ))
 					return FALSE;
 			}
@@ -12235,7 +12276,7 @@ Path *Pathfinder::ra3MoveAwaySearch( Object *obj, Object *asker, Path *askerPath
 			const Int idx = (Int)nodes.size();
 			nodes.push_back( nn );
 			seen[key] = idx;
-			if (ra3CellGroundBlocked( this, nx, ny, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ) ))
+			if (ra3CellGroundBlocked( this, nx, ny, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ), obj ))	// (M2: 69FCF0's)
 				continue;
 			RA3CellCtx ctx;
 			ctx.clear();
@@ -12251,7 +12292,7 @@ Path *Pathfinder::ra3MoveAwaySearch( Object *obj, Object *asker, Path *askerPath
 						ok = FALSE;
 						break;
 					}
-					if (ra3CellGroundBlocked( this, k, j, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ) ))
+					if (ra3CellGroundBlocked( this, k, j, layer, isCrusher, surfaces, ignoreId, ra3SurfMask( obj ), obj ))	// (M2)
 						++ctx.blockedCells;
 				}
 			if (!ok)

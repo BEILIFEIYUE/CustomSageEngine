@@ -3866,7 +3866,9 @@ std::string Importer::object(const Asset &go)
 			                       // (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
 			                       "CAN_CAPTURE",
 			                       // (the exit package, R37-26') 7B6A00's gate (QueueProductionExitUpdate): no exit path while busy
-			                       "EXPANSION_UNIT" })
+			                       "EXPANSION_UNIT",
+			                       // (the miner package 2, M2) 696E40: a miner leaving its factory passes its structure cells
+			                       "ORE_NODE" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())
@@ -5641,6 +5643,9 @@ std::string Importer::object(const Asset &go)
 				// OpenCNC (rules 4, SM-14 E3; r31_rec_M3.md, E3) SpawnInsideBuilding: made at the building's origin
 				if (m.getBool("SpawnInsideBuilding"))
 					behaviors += "    RA3SpawnInsideBuilding = Yes\n";
+				// (the miner package 2, MR-12; IDA round 38 R38-03 (b): 6E5470 wakes a SpawnOnUnpack spawner when it is up, E1)
+				if (m.getBool("SpawnOnUnpack"))
+					behaviors += "    RA3SpawnOnUnpack = Yes\n";
 				behaviors += "    SpawnTemplateName =" + names + "\n";
 				behaviors += "  End\n";
 			}
@@ -5662,6 +5667,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SpawnNumber = " + std::to_string(std::max(1, (int)m.getInt("SpawnNumberData"))) + "\n";
 				behaviors += "    SpawnReplaceDelay = " + num(roundf(m.getFloat("SpawnReplaceDelayData") * 1000)) + "\n";
 				behaviors += "    OneShot = Yes\n";
+				// (the miner package 2, MR-12; R38-03 (b)) the free miner's spawner: woken when the refinery is up (6E5470)
+				if (m.getBool("SpawnOnUnpack"))
+					behaviors += "    RA3SpawnOnUnpack = Yes\n";
 				behaviors += "    SpawnTemplateName =" + names + "\n";
 				behaviors += "  End\n";
 			}

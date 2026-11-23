@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 矿车包二：直达骨 0（M3b）、矿车直线查询首框（M1）、选矿照 812D10（M4）、出厂矿车过矿点格（M2）、展开完成即出生（MR-12 / 12b）（GGC_RA3_DOCK_BESTBONE_OLD、GGC_RA3_LINE_HARVBOX_OLD、GGC_RA3_LOCATENODE_OLD、GGC_RA3_ORENODE_LEAVING_OLD、GGC_RA3_SPAWN_UNPACK_WAKE_OLD），默认新
+- **依据**：IDA 第 38 轮结果 B（r38_result_B.md / B_p2.md R38-08 / 09 / 10，E1 + E2）、结果 A（R38-03 (b)，MR-12）；D23 miner_rec_1122.md 的原版录像（E3：979 每趟 151 帧、厂→矿 36 帧直线；985 每趟 209 帧；981 去 972；免费矿车放下 +300）。
+- **修改**（只在规则 4：`Pathfinder::ra3Rules4Game()`；每条一个开关，设 1 照旧）：
+  - **M3 / M3b**（GGC_RA3_DOCK_BESTBONE_OLD，RA3FsmTable.cpp、DockUpdate）：GetBestBone 照 6D4EF0，排队头空、骨空时直接给骨 0（新 `DockUpdate::ra3LineHeadFree` / `ra3DockFreeFor`，只读，不占码头）。7F2460（bestBoneChanged）每帧重问：开往骨 0 的路上别人占了码头或排队头 → 回 GetBestBone 排队；排队中骨 0 空了 → 回 GetBestBone 直达。到进口 UpdateNode 时才 `ra3ClaimDock`。STAND-IN：骨用"没有别的活动停靠者"代替，排队用 DockUpdate 的接近位。依据 D23 E3：981 开往 978 骨 0 期间 979 照样 151 帧一趟。第 39 轮 IDA 要查 6D4EF0 骨占用的写者和写的时机、81F0F0 查不查骨。
+  - **M1**（GGC_RA3_LINE_HARVBOX_OLD，AIPathfind.cpp ra3LineQuery）：矿车（HARVESTER、非优化器）的直线查询第一框不测地面门，从第二框起连上一框下的格也测（786940 +0x28、69C2E0）。
+  - **M4**（GGC_RA3_LOCATENODE_OLD，RA3FsmTable.cpp `ra3LocateNode`、SupplyWarehouseDockUpdate）：2000 LocateNode 的选法依次是玩家指定的码头、最后装矿的矿点、10000 内按 2D 距离由近到远第一个"近期用户"不是盟友的矿点，都没有就取最近的。矿点近期用户：装矿每帧写，105 重置退出时清；存档版本 3、不进 CRC（照本模块和 AIUpdate 的 RA3 字段惯例）。STAND-IN：2D 距离、不做可达测试、玩家指定码头优先。
+  - **M2**（GGC_RA3_ORENODE_LEAVING_OLD，AIPathfind.cpp ra3CellGroundBlocked）：刚出厂的矿车（STAND-IN：机器在 7）不被矿点（新 RA3KindOfExtra ORE_NODE，导入写）的建筑格拦（696E40）。
+  - **MR-12 / 12b**（GGC_RA3_SPAWN_UNPACK_WAKE_OLD，RA3Construction.cpp complete、SpawnBehavior.h、SageObjectImport.cpp）：导入新键 `RA3SpawnOnUnpack`；展开完成时当场跑一次 SpawnOnUnpack 出生器的出生检查，不等 7 帧轮询，也不受本帧模块先后影响（775270 → 6FB280 → 6E5470 → 7B1AC0 同一帧）。
+- **场景**：
+  - 新 m2_locate：第二辆矿车不去盟友刚用过的矿点。
+  - 新 m2_unpack：免费矿车出生 +300，旧做法 +301。
+  - 按用户 11-22 准许改的采矿期望（往原版挪）：mining 79（m1 在 logic 85 的货 112 → 新 120：M3 让空码头进口少跑一次 GetBestBone，早 1 帧上转台；设 1 时仍是 112）。
+- **冒烟** e31m2s1（2e1ad030a，T1 快速模板，h 复用 e31ex6 的 d，skip 309）：构建过；本包 .cpp 的警告只有 AIPathfind.cpp 原有的 C4819 / C5055（行号挪了）；加载日志 0 新错误；将军 5 回放 + 规则 3 回放 0 差；o = h（g3 / sg / g4 / br / ax 36 / nx）CRC 0 差；d = h（g3）；g4 23 局 CRC 变、ax 5 局变（miner_loop、miner_t19off、orenode、ra3_miner、refinery）、br 5 局变、电脑局 21 里 10 局变，失败行都不变；mining 79 新做法 120、设 1 时 112 都过；m2_locate d / o 绿；m2_unpack 750 帧离 rf：d 166.4、o 163.2（门槛按只 P1 的基改成 165，原先按带 MR-1 a 的 m2d1 定的 175，提交时抽查 d / o 重跑核过）；m4n d ≠ h（记录）、o = h。d23mr（trace 979 / 981 / 985 / 984）：979 厂→矿那段全是 2 点直线、每趟 151 帧，只在 981 真停在码头时排队（f1346 / f1868，原版 f1345 / f1869）；981 去 972（f920 定）；985 每趟 209 帧；三车出生都是精炼厂 fsm init +300（510 / 901 / 1922）。
+- **没做 / 记录**（claude_docs/miner2_rows.txt）：6D4EF0 自己的排队规则（M2-2）、10 格那一遍地面测和优化器的首格（M2-4）、远处矿车先拿排队位 0（M2-11）、放下命令 → 建筑出现差 2 帧（M2-10）。
+
 ### 红警 3 · 规则 4 出厂包（只 P1）：出口门——盟军矿车不收出厂命令（照原版 7B6A00；GGC_RA3_EXIT_EXPANSION_GATE_OLD），默认新
 - **依据**：IDA 第 37 轮结果 C（r37_result_C.md R37-26'、修法清单第 1 条；C37-1，E1 + E2）：QueueProductionExitUpdate 的出口接口 C1EB3C 第 2 格 7B6A00 = exitObjectViaDoor；门 `!EXPANSION_UNIT(KindOf 244) || AI vt+0x208()`；76C560 的判法：死 → 空闲，根机没有当前状态 → 空闲，否则看当前状态的 vt+36。门不过时，cmd 10 / cmd 5 都不下。新物体构造时已经进了缺省状态（矿车在 2000，不空闲）。实测（E3）：t35d 盟军 1922 出生时没有命令，直奔骨 1。
 - **以前**：所有出口都给出厂路径，盟军矿车先开到精炼厂集结点再回头（用户 11-22 说的"出生后歪头"）。

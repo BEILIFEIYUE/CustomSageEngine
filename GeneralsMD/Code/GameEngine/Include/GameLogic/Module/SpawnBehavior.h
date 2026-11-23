@@ -57,6 +57,7 @@ public:
 	Bool m_exitByBudding;									///< do I create each new spawn atop an existing one?
 	Bool m_spawnedRequireSpawner;					///< Spawned objects can only exist while the spawner (us) is alive and present
 	Bool m_ra3SpawnInsideBuilding;				///< OpenCNC (rules 4, SM-14 E3): Red Alert 3's SpawnInsideBuilding: made at the building's origin
+	Bool m_ra3SpawnOnUnpack;					///< OpenCNC (rules 4, MR-12): Red Alert 3's SpawnOnUnpack: woken as its building is up (ra3WakeOnUnpack)
 	Bool m_slavesHaveFreeWill;						///< Slaves with free will don't attack when parent attacks.
 	DamageTypeFlags m_damageTypesToPropagateToSlaves;
 	std::vector<AsciiString> m_spawnTemplateNameData;
@@ -75,6 +76,7 @@ public:
 		m_spawnTemplateNameData.clear();
 		m_spawnedRequireSpawner = FALSE;
 		m_ra3SpawnInsideBuilding = FALSE;
+		m_ra3SpawnOnUnpack = FALSE;
 		m_slavesHaveFreeWill = FALSE;
 	}
 
@@ -94,6 +96,7 @@ public:
 			{ "PropagateDamageTypesToSlavesWhenExisting",   INI::parseDamageTypeFlags, nullptr, offsetof( SpawnBehaviorModuleData, m_damageTypesToPropagateToSlaves ) },
 			{ "InitialBurst",				      INI::parseInt,						        nullptr, offsetof( SpawnBehaviorModuleData, m_initialBurst ) },
 			{ "RA3SpawnInsideBuilding",		INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3SpawnInsideBuilding ) },
+			{ "RA3SpawnOnUnpack",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3SpawnOnUnpack ) },
 			{ "SlavesHaveFreeWill",				INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_slavesHaveFreeWill ) },
 			{ nullptr, nullptr, nullptr, 0 }
 
@@ -181,6 +184,32 @@ public:
 	virtual Bool areAllSlavesStealthed() const override;
 	virtual void revealSlaves() override;
 	virtual Bool doSlavesHaveFreedom() const override { return getSpawnBehaviorModuleData()->m_slavesHaveFreeWill; }
+	/// OpenCNC (rules 4, MR-12; IDA round 38 R38-03 (b): 6FB280 -> 6E5470, the build interface's third slot, sets a SpawnOnUnpack
+	/// spawner's wake to now + InitialDelay (0 for the refineries); 7B1AC0's first run checks at once, R37C (e), E1) a
+	/// SpawnOnUnpack spawner checks at once, not at the next of its 7-frame polls. MR-12b (the coordinator 11-23; R38A: 775270
+	/// -> 6FB280 -> 6E5470 -> 7B1AC0 in the same frame, E1 + E3): the check is run here, as update()'s poll (its next poll 7
+	/// frames on), not left to its next update (m2d1 / m2d2: 985 +301 / +300, as the modules' order in the frame fell); before
+	/// its first update (the times not set up): only woken
+	void ra3WakeOnUnpack( UnsignedInt now )
+	{
+		if ( !getSpawnBehaviorModuleData()->m_ra3SpawnOnUnpack )
+			return;
+		m_framesToWait = 0;
+		if ( !m_initialBurstTimesInited )
+			return;
+		m_framesToWait = SPAWN_UPDATE_RATE;
+		if ( !shouldTryToSpawn() )
+			return;
+		for ( intListIterator it = m_replacementTimes.begin(); it != m_replacementTimes.end(); )
+		{
+			if ( now > (UnsignedInt)*it && createSpawn() )
+				it = m_replacementTimes.erase( it );
+			else
+				++it;
+		}
+		if ( getSpawnBehaviorModuleData()->m_isOneShotData && m_oneShotCountdown <= 0 )
+			stopSpawning();
+	}
 	virtual Int getSlaveCount() const override { return m_spawnCount; }
 
 	// **********************************************************************************************

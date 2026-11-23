@@ -147,6 +147,31 @@ Bool DockUpdate::ra3ClaimDock( Object const* docker )
 	return m_activeDocker == docker->getID();
 }
 
+/// OpenCNC (rules 4, M3 / MR-5; 6D4EF0 bone38.c 4-133, E1: the first place k of the line free or its own and (the last, or
+/// its own, or k + 1 free or its own) is the best place; the first one and the bones free -> 0; a docker in place v > 0 only
+/// moves up one) the enter bone may be the docker's now: TRUE
+Bool DockUpdate::ra3LineHeadFree( const Object *docker ) const
+{
+	const ObjectID id = docker->getID();
+	const size_t n = m_approachPositionOwners.size();
+	if( n == 0 )
+		return FALSE;
+	for( size_t k = 1; k < n; ++k )
+		if( m_approachPositionOwners[k] == id )
+			return FALSE;
+	if( m_approachPositionOwners[0] == id )
+		return TRUE;
+	if( m_approachPositionOwners[0] != INVALID_ID )
+		return FALSE;
+	return n == 1 || m_approachPositionOwners[1] == INVALID_ID;
+}
+
+/// OpenCNC (rules 4, M3b) the bones free for the docker (STAND-IN for 6D4EF0's bones: no other active docker), read only
+Bool DockUpdate::ra3DockFreeFor( const Object *docker ) const
+{
+	return !m_dockCrippled && ( m_activeDocker == INVALID_ID || m_activeDocker == docker->getID() );
+}
+
 Bool DockUpdate::isClearToApproach( Object const* docker ) const
 {
 	// If we allow infinite approaches, we don't even need to look up.  Just say yes.

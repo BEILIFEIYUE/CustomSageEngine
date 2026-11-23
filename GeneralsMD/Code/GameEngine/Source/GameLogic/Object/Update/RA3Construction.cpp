@@ -43,6 +43,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -1450,6 +1451,15 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 	}
 	obj->handlePartitionCellMaintenance();
 	obj->updateUpgradeModules();
+	// OpenCNC (rules 4, MR-12; IDA round 38 R38-03 (b): 775270 -> 6FB280 -> each module's build interface vt+12, 6E5470:
+	// a SpawnOnUnpack spawner wakes at now + InitialDelay (0 for the refineries), its first run checks at once, E1; the
+	// free miners 3/3 at the placing + 300, E3) the spawners woken here, not at their next 7-frame poll (ours 3/3 at +304);
+	// MR-12b: their check run here at once (7B1AC0 in the same frame), not left to the modules' order in the frame.
+	// GGC_RA3_SPAWN_UNPACK_WAKE_OLD=1 (and rules 2 / 3): as before
+	if (Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD")[0] == '1'))
+		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+			if (SpawnBehavior *spawn = dynamic_cast<SpawnBehavior *>(*m))
+				spawn->ra3WakeOnUnpack(TheGameLogic->getFrame());
 }
 
 void RA3StructureUnpackUpdate::crc( Xfer *xfer )

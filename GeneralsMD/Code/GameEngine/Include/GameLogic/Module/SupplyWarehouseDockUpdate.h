@@ -112,6 +112,13 @@ public:
 	void ra3NodeStartDelivery();						///< (M4) 2003's enter: to the waiting miner over DeliveryTime
 	void ra3NodeDeliverStep();						///< (M4) 2003's update before its end: the worth / D this frame
 	void ra3NodeDeliver();							///< (M4) 2003's end: the load is the miner's (action()'s amounts)
+	/// OpenCNC (rules 4, M4 / MR-7; IDA round 38 R38-10 (b): OreNodeBehavior +0x1C / +0x20, written only by 6D4980, E1 + E2) the
+	/// node's recent user: the miner loaded here and the frame (81F620, each loading frame), INVALID_ID when a miner's 105 is
+	/// reset here (7F3DC0, exit type 1); 2000 LocateNode reads it (72CE80: the object, within trunc(450 x G) frames, else
+	/// none). Written only with GGC_RA3_LOCATENODE_OLD unset; saved (version 3), not in the CRC (as the module's other RA3
+	/// fields and AIUpdate's: xfer skips them in XFER_CRC, crc() is the base's only)
+	void ra3NoteRecentUser( ObjectID miner );
+	Object *ra3RecentUser() const;
 	/// (M4; Q36 R36-04, 810474: trunc(seconds) x 15, the seconds cut to whole ones first) a time of the mine's machine in
 	/// frames: our parsed frames (ceil of the seconds' frames) back to whole seconds. STAND-IN: exact for the data's
 	/// 3.5 / 2 / 3.5 / 2 s (45 / 30 / 45 / 30); a time just under a whole second would come out one second long
@@ -135,6 +142,8 @@ protected:
 
 
 	Int m_boxesStored;
+	ObjectID m_ra3RecentUser;		///< OpenCNC (rules 4, M4) the recent user (ra3NoteRecentUser)
+	UnsignedInt m_ra3RecentFrame;	///< OpenCNC (rules 4, M4) its frame (0: none written)
 
 	/// OpenCNC (Red Alert 3, the miner module): the crane (not saved)
 	void ra3CraneDelivered();			///< the load is in (or the miner went): off for the next

@@ -101,6 +101,12 @@ public:
 	virtual Bool isClearToEnter( Object const* docker ) const override;
 	/// OpenCNC (rules 4, F11 follow-up): with no active docker (and not crippled) this one becomes it; TRUE when it is it
 	virtual Bool ra3ClaimDock( Object const* docker ) override;
+	/// OpenCNC (rules 4, M3 / MR-5; IDA round 38 R38-09, 6D4EF0, E1) the line as 6D4EF0 reads it for the enter bone: the docker
+	/// holds no place but the first, the first is free or its, and (one place, or it holds the first, or) the second is free
+	Bool ra3LineHeadFree( const Object *docker ) const;
+	/// OpenCNC (rules 4, M3b) the dock's bones free for the docker, read only: no other active docker, not crippled (the
+	/// claim, ra3ClaimDock, at the entry)
+	Bool ra3DockFreeFor( const Object *docker ) const;
 
 	/** Return true when it is OK for docker to request a new Approach position.  The dock is in
 			charge of keeping track of holes in the line, but the docker will remind us of their spot.
