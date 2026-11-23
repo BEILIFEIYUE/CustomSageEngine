@@ -2926,6 +2926,35 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 	// on the ground, a walking one rests (and sleeps)
 	if (!flies && d > -0.5f && fabs(physics->getVelocity()->z) < 0.01f)
 		return FALSE;
+	// OpenCNC (rules 4, S5 = SM-14b; IDA round 36 R36-09, E1: 6FAF10, used by 78D510 -> 744BA0 / 6FB020 / 744630 as
+	// "z += 6FAF10(...)"): a step of min(TakeOffAndLandingSpeed, EasingPercentage x what is left) towards the height, the
+	// percentage of the locomotor it has now (after a transformation: the new one's), and the rest at once within
+	// TakeOffAndLandingSlowDownDelta; the original changes z directly, without a velocity, so it never falls onto the
+	// ground and takes no falling damage. The original's test21 S5 (claude_docs/test21_s5_decode.md, E3): the Mecha Tengu
+	// down -30 a frame to the ground (land 100%), the Striker-VX -30 then 40% of what is left (land 40%), up by the air
+	// ones (50%, 40%), health unchanged. Here: the position's z changed, its z velocity scrubbed and this frame's gravity
+	// cancelled. STAND-IN: SlowDownTime not imported (the rest within the delta in one step, the original's
+	// dz / ceil(SlowDownTime x 15)); a locomotor without EasingPercentage keeps the way below (the original: v 0, dz / N).
+	// GGC_RA3_TAKEOFF_EASING_OLD=1: as before
+	const Bool easingOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD")[0] == '1';
+	if (!easingOld && m_template->m_takeOffAndLandingEasing > 0.0f && Pathfinder::ra3Rules4Game())
+	{
+		const Real left = fabs(d);
+		const Real v = min(m_template->m_takeOffAndLandingSpeed, min(1.0f, m_template->m_takeOffAndLandingEasing) * left);
+		Real move = d;
+		if (v > 0.0f && left > m_template->m_ra3TakeOffAndLandingSlowDownDelta)
+			move = d < 0.0f ? -v : v;
+		Coord3D at = *pos;
+		at.z += move;
+		obj->setPosition(&at);
+		physics->scrubVelocityZ(0.0f);
+		Coord3D hold;
+		hold.x = 0.0f;
+		hold.y = 0.0f;
+		hold.z = -physics->getGravity() * physics->getMass();
+		physics->applyMotiveForce(&hold);
+		return TRUE;
+	}
 	Real step = fabs(d);
 	const Real easing = m_template->m_takeOffAndLandingEasing;
 	if (easing > 0.0f)

@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 日本变形单位起降照原版 6FAF10：每帧 min(TakeOffAndLandingSpeed, p × 剩)、直接改 z，不走撞地伤害（S5 = SM-14b；GGC_RA3_TAKEOFF_EASING_OLD），默认新
+- **依据**：IDA R36-09（r36_result_B，E1）：6FAF10 = v = TakeOffAndLandingSpeed，有 EasingTakeOffAndLanding 时 v = min(v, clamp(p, 0, 1) × |dz|)，|dz| ≤ SlowDownDelta 或 v = 0 时走 dz / max(1, ceil(SlowDownTime × 15))；78D510 → 744BA0 / 6FB020 / 744630 都是 `z += 6FAF10(...)`，不经速度。原版录像 test21 S5（claude_docs/test21_s5_decode.md，E3，四次落地）：命令当帧开始降；天狗每帧 −30 砸到地上（4 帧）、Striker-VX 先 −30 再每帧 40%；起飞天狗 50%、Striker-VX 40%；一点血都不掉。
+- **以前**：p 也是取当时那套运动器的（变形后的），但读法是"100% 时每帧走剩下的十分之一"（50% 五分之一、40% 四分之一），而且是对着重力给推力、经 vz 走，起飞比命令晚 1 帧。E11 试过 min(速度, p × 剩) 但仍经 vz，天狗满速撞地掉血（400 → 138.5，DEFERRED 285 SM-14b），所以当时没进。
+- **修改**（`Locomotor::handleRA3TakeOffAndLanding`，只在规则 4，运动器有 EasingPercentage 时）：每帧走 min(TakeOffAndLandingSpeed, min(p, 1) × 剩)，剩下不超过 SlowDownDelta 时一步走完；直接改位置的 z，清掉 z 速度，抵掉当帧的重力 → 落地时速度为 0，不算撞地伤害。走路的那套运动器离地 0.5 以内照旧交给物理（落下去）。`GGC_RA3_TAKEOFF_EASING_OLD=1` 照旧。
+- **和原版的出入**（对照 r37_result_B R37-17 的 744BA0 逐行）：① 原版 z 夹到模板 +336（AbsoluteMinHeightWorldSpace），我们没夹——这一步永远不会越过目标，所以没有差别；② "离地 0.5 以内交给物理落下"是我们原有的一步，原版没有：原版走路的运动器（SURFACE_RELATIVE_HEIGHT，PreferredHeight 0.1）按比例一直逼近 地面 + 0.1；③ 744BA0 置的模型状态位 158 / 159（名字待核）没做；④ 原版判 EasingTakeOffAndLanding 标志，我们按"有 EasingPercentage"判（现有数据里两者只差磁暴卫星效果那一个运动器）。
+- **STAND-IN**：SlowDownTime 没导入（SlowDownDelta 以内一步走完，原版是分 ceil(SlowDownTime × 15) 步；现有数据里有 EasingPercentage 的运动器 SlowDownDelta 都是 0）；没有 EasingPercentage 的（磁暴卫星效果那一个）走旧路（原版 v = 0 时 dz / N）。
+- **涉及数据**：天狗地面 100% / 空中 50%，Striker-VX 地面 40% / 空中 40%（JapanFighterAircraftLocomotor），海翼空中 20%（速度 15），最终中队 50% / 40%，Striker-VX 水上 40%。
+- **场景**：新增 takeoff_easing.txt（天狗、Striker-VX 起飞和落地逐帧高度照 S5：天狗第 +4 帧着地、Striker-VX 第 +11 帧离地不到 1；落地前后血量不变；逐帧行只在新做法下查，旧做法只查最终高度、着地和血量）。transform 51–57 期望不改。
+- **测量** e19s5m（HEAD bc0c821d7）：新做法四段起降和 S5 逐帧对上，场景命令后第一次更新就开始动（= 原版命令当帧）；旧做法起飞晚 1 帧。transform d 25 / 0，o = h。
+- **冒烟** e19s5（HEAD dc097c5d1；协调方审，E19 因服务器重启停了）：编译过、加载日志 0 新错误行；将军 5 个回放和规则 3 的 m2n / m3n / m3b 0 差；takeoff_easing d、o 都绿；o = h：g3 128、sg 18、g4 128、br 13、ax 2、nx 1 的 CRC 全 0 差；规则 3 的 g3 d = h。只记录：g4 d 对 h CRC 变 4 局（pf_survey2、slaves、tenguwater、transform），新红 0；电脑局 21 局变 6、br 13 局变 2；m4n d 与录像不同。
+- **改动文件**：GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Locomotor.cpp、tools/ra3/scenarios/takeoff_easing.txt（新）。
+
 ### 红警 3 · 规则 4 移动请求直线可走时当场交路（P2，矿车半路顿一下；照原版 786940，全范围；GGC_RA3_LINE_NOW_OLD），默认新
 - **依据**：miner_issues_1122.md 8.1（E16 证据审计，E1 全链）：85 的 enter 801F90 → 7A9580 → 7A9510 → **同步调** 786940：特殊节点门 → 终点或单位在地图外直接 7866A0 → 单位层（+1108）或终点层（85F8C0）2–15 不查直线、排队 → 否则 6A7380 直线查询（0x3E / AI+1084 时 0x3C），通 → 7866A0 → 70D310 当场交路，不通 → 排队；7F51E0 有路返回 −1，609B20 同一次调用接着转 37 → 86。范围是所有 7A9510 类请求，消息阶段和更新阶段一样。实测（E3）：t35d 盟军 1922、D23 的苏联 979，两码头之间每个方向一段连续 36 帧，经过出口 0 帧停。
 - **以前**：requestPath 一律排队；直线查询只在 computePath 里由批次做；矿车在自己更新里进 85，要等第二批（对象更新之后），85 下一帧才看到路 → 每个出口停 1 帧（拐角 ≥ 9° 时再加 37 那 1 帧 = 2 帧，用户 pt1 的"走到一半卡顿一下"）。DEFERRED 300。

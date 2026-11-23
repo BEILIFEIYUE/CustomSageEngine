@@ -1,0 +1,100 @@
+# Rules 4, S5 = SM-14b (GGC_RA3_TAKEOFF_EASING_OLD): the Japanese transformers' take-off and landing as the original's
+# 6FAF10 (IDA round 36 R36-09, E1): each logic frame z goes min(TakeOffAndLandingSpeed 30, EasingPercentage x what is
+# left) towards the height, the percentage of the locomotor it has after the transformation (the Mecha Tengu,
+# JapanAntiAirVehicleTech1: land 100%, air 50%, height 130; the Striker-VX, JapanAntiInfantryVehicle: land 40%, air 40%,
+# height 175), z changed directly (no velocity, so no falling damage). The original's test21 S5
+# (claude_docs/test21_s5_decode.md, E3, four landings): down the frame of the order; the Tengu -30 a frame to the
+# ground (4 frames), the Striker-VX -30 then 40% of what is left (on the ground's display at +11 / +12); up 240 270 300
+# 320 330 335 337 338 339 (Tengu) and 240 270 300 330 352 365 373 377 380 382 383 384 (Striker-VX); health unchanged.
+# The scenario's orders come after the frame's updates: frame t + 1 is the original's +0. The take-off's first frame is
+# the landing's by analogy (E2: S5 timed the landings). Within 0.5 of the ground a walking one is left to its physics.
+# The frame-by-frame lines are the new way's only (GGC_RA3_TAKEOFF_EASING_OLD=1: ours before, a tenth of what is left
+# at 100% through the velocity, up a frame later; there only the heights reached, down and unhurt by 300).
+# Map: -ra3skirmish map_mp_2_feasel1 (as transform.txt: the ground 210 here); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn tg me JapanAntiAirVehicleTech1 near start -420 -140 facing 0
+0: spawn sk me JapanAntiInfantryVehicle near start -420 -340 facing 0
+0: everyone stance HOLD_FIRE
+5: tg ability RA3_SpecialPower_JAAVT1_Transform
+5: sk ability RA3_SpecialPower_JAIV_Transform
+# up: the Tengu at 50% of what is left (130), at most 30
+6: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 29.5
+6: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 30.5
+7: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 59.5
+7: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 60.5
+8: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 89.5
+8: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 90.5
+9: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 109.5
+9: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 110.5
+10: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 119.5
+10: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 120.5
+11: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 124.5
+11: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 125.5
+12: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 127
+12: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 128
+# up: the Striker-VX at 40% of what is left (175), at most 30
+6: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 29.5
+6: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 30.5
+7: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 59.5
+7: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 60.5
+8: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 89.5
+8: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 90.5
+9: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 119.5
+9: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 120.5
+10: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 141.5
+10: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 142.5
+11: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 154.7
+11: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 155.7
+12: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 162.6
+12: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 163.6
+13: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 167.4
+13: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 168.4
+40: expect tg height > 129.5
+40: expect sk height > 174.5
+# (the transformation reloads for 15 s) down
+240: tg ability RA3_SpecialPower_JAAVT1_Transform
+240: sk ability RA3_SpecialPower_JAIV_Transform
+# the Tengu: -30 a frame, on the ground at +4 (the original's 4 frames)
+241: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 99.5
+241: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 100.5
+242: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 69.5
+242: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 70.5
+243: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 39.5
+243: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 40.5
+244: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height > 9.5
+244: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 10.5
+245: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg height < 0.5
+246: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect tg grounded
+246: expect tg health = 400
+# the Striker-VX: -30 while 40% of what is left is more, then 40% of it; under 1 at +11
+241: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 144.5
+241: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 145.5
+242: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 114.5
+242: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 115.5
+243: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 84.5
+243: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 85.5
+244: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 54.5
+244: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 55.5
+245: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 32.5
+245: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 33.5
+246: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 19.3
+246: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 20.3
+247: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 11.4
+247: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 12.4
+248: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 6.6
+248: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 7.6
+249: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 3.8
+249: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 4.8
+250: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 2.1
+250: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 3.1
+251: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 1
+251: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 2
+252: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 1
+256: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk grounded
+256: expect sk health = 350
+300: expect tg grounded
+300: expect sk grounded
+300: expect tg health = 400
+300: expect sk health = 350
+301: quit
