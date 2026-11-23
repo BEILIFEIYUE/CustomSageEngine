@@ -53,6 +53,48 @@ static UnsignedInt exitDelayOf(const QueueProductionExitUpdateModuleData *d)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, the exit package P1; IDA round 37 R37-26' / C37-1, claude_docs/r37_result_C.md, E1 + E2; t35d
+/// 1922, E3): the original's exit (7B6A00, QueueProductionExitUpdate's exit interface C1EB3C, built by 7E0BC0): its gate
+/// (=1: as before). Not here (the user 11-23: until an original recording of a naval yard's ship): the end of the path
+/// (70C690's 40 out, 691500's 20-unit snap; claude_docs/exit_rows.txt X-11) and 7B6A00's one point without a rally point
+/// (2813; X-10)
+static Bool ra3ExitOld( const char *v ) { return v != nullptr && v[0] == '1'; }
+/// (P1) the gate on the exit path's command, unless GGC_RA3_EXIT_EXPANSION_GATE_OLD=1
+static Bool ra3ExpansionGateOn()
+{
+	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV("GGC_RA3_EXIT_EXPANSION_GATE_OLD") );
+}
+
+/// (P1; 76C560, r27 w27.c 1486-1503, E1: the AI's vt+0x208) idle as the original's exit asks it: dead (the object's +1137
+/// bit 0, EFFECTIVELY_DEAD) -> idle; the root machine with no current state -> idle; else the current state's vt+36 (ours:
+/// State::isIdle; a SageState's is its row's SF_IDLE or its child's current state's, 7F10A0). Not
+/// AIUpdateInterface::isIdle: it reads neither the death nor the empty machine, and takes Generals' AI_IDLE number too.
+/// The root machine: ra3RootMachine (the AI module's machine; getStateMachine is protected)
+static Bool ra3IdleAsExitGate( const Object *obj, AIUpdateInterface *ai )
+{
+	if ( obj->isEffectivelyDead() )
+		return TRUE;
+	const StateMachine *machine = ai->ra3RootMachine();
+	return machine == nullptr || machine->isInIdleState();
+}
+
+/// (P1; 7B6A00 fc31.c 2838-2840, machine code 7B6F9D-7B6FBF: `!(template KindOf word 7 & 0x100000) || AI->vt+0x208()`, E1 +
+/// E2) the exit path's command (cmd 10; NoExitPath's cmd 5, which no Red Alert 3 structure sets) is given only to an object
+/// that is not an EXPANSION_UNIT (KindOf 244) or whose AI is idle; else none, the object left where the exit put it. A
+/// new object is in its machine's default state by then (Object 7C1C90 -> 6D9220, E1; ours: the AI module's
+/// initDefaultState at its creation): the Allied miner (EXPANSION_UNIT; the refinery's free one and the war factory's) in
+/// 2000 LocateNode, not idle: no command, 2000 finds its ore from where it stands (t35d 1922: no command, E3); the Soviet
+/// and Imperial miners (no EXPANSION_UNIT) as before (cmd 10; D23's 979 / 981 / 985, E3); the MCVs and the Surveyor
+/// (EXPANSION_UNIT, UnitAIStateMachine: mode 7, its default 0 Idle) as before. Only this exit's gate is known (the
+/// Default / SupplyCenter / SpawnPoint exits' vt+8 not exported)
+static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
+{
+	if ( !obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_EXPANSION_UNIT ) || !ra3ExpansionGateOn() )
+		return FALSE;
+	return !ra3IdleAsExitGate( obj, ai );
+}
+
+//-------------------------------------------------------------------------------------------------
 QueueProductionExitUpdate::QueueProductionExitUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateModule( thing, moduleData )
 {
 	m_currentDelay = 0;
@@ -161,7 +203,15 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 			// Double the destination to keep redguards from stacking.
 			exitPath.push_back(tmp);
 		}
-		if (ai) {
+		// OpenCNC (rules 4, P1): an EXPANSION_UNIT whose AI is not idle gets no exit path command (ra3ExitPathHeld); the
+		// place, the facing, the pathfind map, the delay and the burst as for every other
+		const Bool ra3Held = ai != nullptr && ra3ExitPathHeld(newObj, ai);
+		if (getenv("GGC_RA3_EXIT_LOG") != nullptr)	// (a log, not a logic switch)
+			fprintf(stderr, "[exit] f%u %u %s from %u %s: %d point(s) (%.2f %.2f)%s state %u%s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+				(unsigned)newObj->getID(), newObj->getTemplate()->getName().str(), (unsigned)creationObject->getID(),
+				creationObject->getTemplate()->getName().str(), (int)exitPath.size(), exitPath.front().x, exitPath.front().y,
+				m_rallyPointExists ? " rally" : "", ai ? (unsigned)ai->getMachineStateID() : 0u, ra3Held ? " held" : "");
+		if (ai && !ra3Held) {
 			ai->aiFollowExitProductionPath( &exitPath, creationObject, CMD_FROM_AI );
 		}
 		m_currentDelay = exitDelayOf(md);	// (S-A3)

@@ -129,6 +129,24 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 出厂包（只 P1）：出口门——盟军矿车不收出厂命令（照原版 7B6A00；GGC_RA3_EXIT_EXPANSION_GATE_OLD），默认新
+- **依据**：IDA 第 37 轮结果 C（r37_result_C.md R37-26'、修法清单第 1 条；C37-1，E1 + E2）：QueueProductionExitUpdate 的出口接口 C1EB3C 第 2 格 7B6A00 = exitObjectViaDoor；门 `!EXPANSION_UNIT(KindOf 244) || AI vt+0x208()`；76C560 的判法：死 → 空闲，根机没有当前状态 → 空闲，否则看当前状态的 vt+36。门不过时，cmd 10 / cmd 5 都不下。新物体构造时已经进了缺省状态（矿车在 2000，不空闲）。实测（E3）：t35d 盟军 1922 出生时没有命令，直奔骨 1。
+- **以前**：所有出口都给出厂路径，盟军矿车先开到精炼厂集结点再回头（用户 11-22 说的"出生后歪头"）。
+- **修改**（只在规则 4：`Pathfinder::ra3Rules4Game()`）：
+  - ThingTemplate.h / .cpp、SageObjectImport.cpp：RA3KindOfExtra 加 EXPANSION_UNIT，由导入写入。数据里只有 AlliedMCV、AlliedMiner、SovietMCV、SovietSurveyor、JapanMCV 有它。
+  - QueueProductionExitUpdate::exitObjectViaDoor：模板有 EXPANSION_UNIT、并且按 76C560 的意思不空闲时，位置、朝向、登记寻路图、延迟、burst 都照常，只是不下出厂路径命令。判空闲用 `ra3IdleAsExitGate`：死了、或根机没有当前状态 → 空闲，否则看当前状态的 isIdle；不用 AIUpdateInterface::isIdle。只改这一种出口，Default / SupplyCenter / SpawnPoint 三种出口的原版没导出。我们的矿车出生在 2000 → 被挡；基地车、侦测器是模式 7、缺省 0 Idle → 放行。
+  - 日志（不是逻辑开关）：GGC_RA3_EXIT_LOG=1 时每次出口写一行 `[exit] …`。
+  - **本包不做**（用户 11-23：exitloco 69–71 先不挪，等下一次原版录像，录船坞出船）：
+    - 出厂路径终点照原版外推 40、按 20 格贴（70C690 / 691500；GGC_RA3_RALLY_OFFSET40_OLD 只登记保留，exit_rows.txt X-11）；
+    - 没有集结点时只放 1 个点（MR-1 b；GGC_RA3_EXIT_PATH_SINGLE_OLD 只登记，X-10）。
+- **场景**：
+  - 新 exit_alref：盟军精炼厂送的矿车不收命令、不往集结点走，38 帧到骨 1（原版 36）。
+  - 新 exit_sovref：苏联精炼厂送的矿车照旧走 7，终点照旧 (1100.5, 1630.5)；原版的 (1101, 1601) 写在注释里。
+  - 新 exit_wf：战车工厂造的盟军矿车不收命令；苏联战车工厂造的侦测器门放行，终点照旧。
+  - 按用户 11-22 准许改的采矿期望（往原版挪）：miner_t19 / miner_t19off 的 P2 窗口，新做法整体提前 30 / 13 帧另写一组，设 1 时仍用原窗口。
+- **冒烟** e31ex6（4ade46616，T1 快速模板，h 复用 e35gb 的 d，skip 326）：构建过、本包 .cpp 无警告、加载日志 0 新错误；将军 5 回放 + 规则 3 回放 0 差；三个新场景 d / o 都过；o = h（g3 / sg / g4 / br / ax 36 / nx）CRC 0 差；d = h（g3）；g4 13 局 CRC 变、新红 0（mining 79 照旧 112）；ax 6 局变（miner_loop、miner_t19、miner_t19off、ra3_miner、refinery、test19_2o）、新红 0，exitloco 全绿；br 2 局变、电脑局 21 里 8 局变，失败行都不变；m4n d ≠ h（记录）、o = h。d23mr：979 / 981 / 985 照旧走 7，终点照旧在 (1040.5, 1540.5) / (1160.5, 1710.5) / (2590.5, 1080.5)（原版 (1021, 1521) / (1181, 1701) / (2581, 1101)，X-2 待录像）。（之前 e31ex4 在 e8408c1d5 上带 MR-1 a 跑过：d23mr 三车终点 = 原版，但 exitloco 69–71 三船停在新终点，用户定先不挪。）
+- **没做 / 记录**（claude_docs/exit_rows.txt）：终点外推 40 / 20 格贴（X-11，待录像：exitloco 69–71 三船停点）、单点（X-10）、出口朝向 + PlacementViewAngle（X-3）、非 HARVESTER 的末点 76C880（X-4）、有集结点时 6AF940 / HORDE 的条件（X-5）、其它三种出口的门（X-6）、691500 的细节（X-7）；战车工厂造的盟军矿车原地转 189° 后从厂房背面穿出（X-8，原版 E0，待录像）。
+
 ### 红警 3 · 规则 4 交还命令照原版 7DA0D9：交还记住（去重）、开关的交还在本帧 AI 更新里、技能进行中被干扰中止（交还命令包 F-21a / F-21b / F-13；GGC_RA3_GIVEBACK_REMEMBER_OLD / GGC_RA3_GIVEBACK_SEGMENT_OLD / GGC_RA3_SCRAMBLE96_OLD），默认新；F-21c 不进本包
 - **依据**：IDA 第 37 轮结果 B R37-21 (a)(b)、R37-13（E1；claude_docs/r37_result_B.md、_p2.md 第九节）；施工记录 claude_docs/giveback_1123.md（E33 写，E35 去掉 F-21c 后重冒烟、提交）；候选 claude_docs/giveback_rows.txt GB-1 – GB-10。
 - **F-21a 交还记住**：7DA0D9 先清去重记忆（AI+0x4A4 = −1、+0x504 = 0）再经 787500 → 6EFC50：不会被丢、b = 1 就记住、放行帧 = 当帧、来源照原条。我们原来清了记忆但不经过滤（不记）。现在两处交还（update() 的 pending 支、ra3GiveStoredNow）在 aiDoCommand 外开 Ra3DupOrderScope，按入口过滤：交还后 75 帧内玩家重下同一条被丢（giveback_dup）。没做：830320"有目标 id 找不到就不交还"（GB-3）。

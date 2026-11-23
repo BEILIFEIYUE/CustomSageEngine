@@ -3864,7 +3864,9 @@ std::string Importer::object(const Asset &go)
 			                       // (P-D R32-30) the bridge's query (7D1030) takes a collapse debris (BaseCollapsingObject)
 			                       "DEBRIS",
 			                       // (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
-			                       "CAN_CAPTURE" })
+			                       "CAN_CAPTURE",
+			                       // (the exit package, R37-26') 7B6A00's gate (QueueProductionExitUpdate): no exit path while busy
+			                       "EXPANSION_UNIT" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())

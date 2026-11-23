@@ -136,7 +136,8 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"DO_NOT_CLASSIFY",	// (push E, round 26 A 26.1.1 / 26.1.2) 6A8EB0's six
 	"WALL_HUB",	// (r28 B 8.10) 713950 item 4's other wall kind
 	"DEBRIS",	// (P-D R32-30) 7D1030's: a bridge breaking under a debris kills it
-	"CAN_CAPTURE", nullptr };	// (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
+	"CAN_CAPTURE",	// (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
+	"EXPANSION_UNIT", nullptr };	// (the exit package, R37-26') 7B6A00's gate: the exit path only while the AI is idle
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =
