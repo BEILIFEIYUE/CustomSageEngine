@@ -18,7 +18,9 @@
 250: expect wf health < 2400
 250: expect wf health > 2000
 # all back in the carrier (orig test21 R1: at 725 drones in at +119/131/135/147/161 (E3); scaled to 772 about +167 (E2))
-350: expect objects AlliedAttackDrone = 0
+# (air package 2, AIR-6) orig test21 R1: last in at +161 at 725; ours new way frame 179, old 171
+350: ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+360: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
 # the next clip
 470: expect objects AlliedAttackDrone >= 1
 520: expect objects AlliedAttackDrone = 5

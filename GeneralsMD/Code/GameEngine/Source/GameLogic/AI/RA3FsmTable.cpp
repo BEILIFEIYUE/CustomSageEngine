@@ -3387,6 +3387,20 @@ void endAttack( Object *obj )
 	RA3WeaponSounds::stop( obj );
 }
 
+/// OpenCNC (rules 4, A1; IDA round 38 B R38-07 #48, E1 + E2: 811E40's 10 is C548C0, whose vt+0x50 7EE700 asks 6D91D0, that
+/// is the root machine's (AI+0x3C) vt+0x50: for the jets 81E0B0 (.rdata C56B50 / C56CD0), by the target's +128 bit 7
+/// AIRBORNE_TARGET 812120, else 811FC0: r27 w27.c 10950-10977, E1) the jets' 33 child's 10 (its row's child 811FC0, F4's
+/// goal type 0) takes its child from the root's factory, as the roots' 10 do: aircraftAttackChild (the root's mode, the
+/// attack slot, the victim goalOf gives it; mode 15's root: 8118F0, as 6D91D0's chain gives). Chosen as the 10 is
+/// entered (7F4930: the victim going up or down later changes nothing). Only in a rules-4 game
+/// (Pathfinder::ra3Rules4Game); GGC_RA3_AIR_ATTACK_CHILD_OLD=1: the row's 811FC0 always, as before
+extern const SageFsm::MachineDef JET_ATTACK_STATIC_MACHINE;
+Bool airAttackChildOld()
+{
+	return !Pathfinder::ra3Rules4Game() ||
+		( GGC_LOGIC_ENV("GGC_RA3_AIR_ATTACK_CHILD_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_ATTACK_CHILD_OLD")[0] == '1' );
+}
+
 /// 10 UnitAIAttackObjectState (C548C0) / 11 UnitAIForceAttackObjectState (C54FD8) (mode 7, 810BD0: success and failure
 /// 0; atk20.c / fair.c E1, the factories E2). 11's enter 7F6040 first: status 142 (FORCE_ATTACKING) on and, when the
 /// AI's command is not its own (vt+648 != 2: ours getLastCommandSource, CMD_FROM_AI 2), the AI's target the goal
@@ -3459,6 +3473,14 @@ public:
 	}
 	virtual const SageFsm::MachineDef *childDef() override
 	{
+		// OpenCNC (rules 4, A1) the jets' 33 child's 10 (its row's 811FC0): the root's factory, by the victim (airAttackChildOld)
+		if ( m_goalType != 1 && SageState::childDef() == &JET_ATTACK_STATIC_MACHINE && !airAttackChildOld() )
+		{
+			AIUpdateInterface *ai = getMachineOwner()->getAI();
+			const SageMachine *root = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+			if ( root != nullptr )
+				return aircraftAttackChild( root->getMode(), ATTACK_OBJECT_SLOT, goalOf( this ) );
+		}
 		// (F4) a nested 10: its row's child (only in UNIT_ROOT's machines, modes 3 / 7: 81FCC0); its machine is not the root
 		if ( m_goalType != 1 )
 			return SageState::childDef();
@@ -7083,6 +7105,63 @@ private:
 };
 RA3ParkedState::~RA3ParkedState() { deleteInstance( m_idle ); }
 
+/// OpenCNC (rules 4, A2; IDA round 38 B R38-07 (b), E2: capstone 7FFE20-800088, the whole function, straight code; not an
+/// IDA function, so no pseudocode: E1 wants round 39's rescue; as r34 B R34-18) 812120 / 8124E0's 2000
+/// UnitAIGetStrafePositionState (C50100), its enter 7FFE20: s = 600B10(the current locomotor template's +0x148, +0x14C)
+/// (AttackPathTrailDistanceMinScale / MaxScale: a logic random value between them; none drawn when MaxScale - MinScale
+/// <= 0: MaxScale), dist = s x +0x144 (AttackPathTrailDistance); A = the owner's heading (7E2920: cos, sin, 0), B = the
+/// target's (the machine's goal object, 6112F0: goalOf), T = the target's position. A . B < -0.7 ([C5711C]; head on):
+/// P = T + dist x (B.y, -B.x, 0), on the target's right; else P = T + dist x the unit vector from the owner to T (3D;
+/// none when they are at one place): past the target. P's z as it comes (not on the ground). The machine's point P with
+/// no angle (Goal_setPoint(.., FLT_MAX)), the goal object kept; success (-> 2001, which flies there; then 1 again). The
+/// random value is drawn first, each time 2000 is entered: in the data only AlliedAntiGroundAircraft's and
+/// AlliedAttackDrone's locomotors have Min != Max (0.8 / 1.2), where the logic stream has one draw more, as the
+/// original's. Only in a rules-4 game (Pathfinder::ra3Rules4Game); GGC_RA3_STRAFE_POINT_OLD=1: as before
+/// (RA3AirRunPointState: 300 on along its heading, on the ground)
+Bool strafePointOld()
+{
+	return !Pathfinder::ra3Rules4Game() ||
+		( GGC_LOGIC_ENV("GGC_RA3_STRAFE_POINT_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAFE_POINT_OLD")[0] == '1' );
+}
+StateReturnType strafePointEnter( State *state )
+{
+	Object *obj = state->getMachineOwner();
+	const Object *goal = goalOf( state );
+	const AIUpdateInterface *ai = obj->getAI();
+	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	const Real lo = loco ? loco->getRA3AttackPathTrailMinScale() : 1.0f;
+	const Real hi = loco ? loco->getRA3AttackPathTrailMaxScale() : 1.0f;
+	const Real s = hi - lo > 0.0f ? GameLogicRandomValueReal( lo, hi ) : hi;
+	const Real dist = s * ( loco ? loco->getRA3AttackPathTrailDistance() : 0.0f );
+	const Real ax = DETMATH_cosf( obj->getOrientation() ), ay = DETMATH_sinf( obj->getOrientation() );
+	const Real bx = DETMATH_cosf( goal->getOrientation() ), by = DETMATH_sinf( goal->getOrientation() );
+	const Coord3D *t = goal->getPosition();
+	Coord3D at = *t;
+	if ( ax * bx + ay * by < -0.7f )
+	{
+		at.x += dist * by;
+		at.y -= dist * bx;
+	}
+	else
+	{
+		const Coord3D *p = obj->getPosition();
+		const Real dx = t->x - p->x, dy = t->y - p->y, dz = t->z - p->z;
+		const Real len2 = dx * dx + dy * dy + dz * dz;
+		if ( len2 > 0.0f )
+		{
+			const Real k = dist / sqrtf( len2 );
+			at.x += dx * k;
+			at.y += dy * k;
+			at.z += dz * k;
+		}
+	}
+	if ( SageChildMachine *child = dynamic_cast<SageChildMachine *>( state->getMachine() ) )
+		child->setGoalPoint( &at, FLT_MAX );
+	else
+		state->getMachine()->setGoalPosition( &at );
+	return STATE_SUCCESS;
+}
+
 /// (F10) the dive bomber's and the strafing run's places (E0, S5): 2000 UnitAICheckFarEnoughState (8118F0: -> 85 far
 /// enough, else -> 1 the initial run first), 85 UnitAIGetInitialRunPositionState (7FFC40), 85
 /// UnitAIGetFollowThroughPositionState (7FFA40), 2000 UnitAIGetStrafePositionState (812120 / 8124E0). Ours: 300 (four
@@ -7108,6 +7187,9 @@ public:
 		const Real d = sqrtf( dx * dx + dy * dy );
 		if ( getDef().param == RUN_FAR_ENOUGH )
 			return d >= AIR_RUN_DISTANCE ? STATE_SUCCESS : STATE_FAILURE;
+		// OpenCNC (rules 4, A2) 2000 UnitAIGetStrafePositionState: 7FFE20's point (strafePointEnter; its target: goalOf)
+		if ( getDef().param == RUN_STRAFE && !strafePointOld() && goalOf( this ) != nullptr )
+			return strafePointEnter( this );
 		if ( d > 0.01f )
 		{
 			dx /= d;

@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 空军包二：33 子机里的 10 按目标挑子机（照原版 81E0B0）、2000 扫射点照 7FFE20、航母无人机进 1010 拿航母的机位（F-18 生效）（GGC_RA3_AIR_ATTACK_CHILD_OLD、GGC_RA3_STRAFE_POINT_OLD；AIR-6 用已有的 GGC_RA3_RETURN_NOBRAKE_OLD），默认新
+- **现象**：F-18（4ade46616）提交后航母无人机回舰仍然一到航母中心就消失，原版 test21 R1 是"停机点上空立停、停 1 帧、下降、剩约 1 消失"；喷气机攻击移动时 33 里的 10 不管目标是不是在空中都建 811FC0；2000 的扫射点写死"沿航向 300、贴地"。
+- **依据**：IDA 第 38 轮结果 B R38-07（#48：C548C0 vt+0x50 → 7EE700 → 6D91D0 → 根机 vt+0x50 = 81E0B0，E1 + E2；7FFE20 capstone 全函数，E2）、结果 A R38-04、第 37 轮 B R37-18（81EB30 / 800410 / 7F3980 / 7F3660，E1）；原版录像 test21 R1（E3）。
+- **修改**（只在规则 4：`Pathfinder::ra3Rules4Game()`；设 1 照旧，三个全设 1 = 以前）：
+  - **A1**（GGC_RA3_AIR_ATTACK_CHILD_OLD，RA3FsmTable.cpp）：`RA3UnitAttackObjectState::childDef`：喷气机 33 的子机 811E40 里的 10（行里的子机 811FC0）改问根机的工厂 `aircraftAttackChild(根机模式, ATTACK_OBJECT_SLOT, goalOf)`：目标 AIRBORNE_TARGET → 812120，否则 811FC0（模式 15 → 8118F0）；10 进入时选。
+  - **A2**（GGC_RA3_STRAFE_POINT_OLD，RA3FsmTable.cpp）：812120 / 8124E0 的 2000 照 7FFE20：s = 随机(Min, Max)（Max − Min > 0 才取，逻辑随机流，先取）× AttackPathTrailDistance；两机朝向点积 < −0.7 → 目标 + s × (B.y, −B.x, 0)（目标右侧），否则 目标 + s × 单位(目标 − 自己)（3D）；z 不贴地；角 FLT_MAX；目标物体不清。E2 级（7FFE20 不是 IDA 函数，没有伪代码）。
+  - **AIR-6**（GGC_RA3_RETURN_NOBRAKE_OLD，JetAIUpdate.cpp、ParkingPlaceBehavior.h / .cpp）：模式 14 的 54 子机的 1010 取生产者的 ParkingPlaceBehavior，不看 KindOf（航母 KindOf 是 AIRFIELD 不是 FS_AIR_FIELD，getPP 给不出，所以以前"背后没机位、当场完成"）；机位用新 `ParkingPlaceBehavior::ra3PadNow` 按机位骨头（Runway<col>Park<row>Han）在本帧的航母上现算（buildInfo 缓存的是第一次更新时的位置，航母会动）。于是 F-18 的两点 / 容差走得到了。STAND-IN：原版 AI vt+460 对生产者问什么没读（E0）；下降的步子仍是我们的（AIR-2 (a)）；冲过中心掉头没做（AIR-2 (b)）；15 仍是 destroyObject。
+- **结果**：air2_drone_land（新）：第一架在航母中心（133）→ 停机点上空（135，航母前 28.7，= R1 的"船头前 28"）→ 停 1 帧（136）→ 下降 → 142 消失（以前 134 在中心消失）；五架 142 / 149 / 155 / 166 / 172（以前 134 / 142 / 147 / 157 / 164）。A1 由 GGC_DIAG_ATK 看到 33>10 的子机 = 812120；A2 在我们现有的多人单位里走不到 2000（天翼攻击时换成水面运动器，air2_rows AIR2-4），air2_strafe 只有测量行。
+- **旧期望**：carrier.txt 第 21 行（350 = 第 175 帧无人机 0）新做法下最后一架在第 179 帧（场景时间 357）才进舱，旧做法第 171 帧（341）。协调方 11-23 在用户 11-22 已批的"挪到 350–360"范围内，把它换成两行：`350: ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0`、`360: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0`（加一行注释，后面的行号往后挪 2）。其他旧期望没改。
+- **冒烟** e36a2s（HEAD 6b684d2da，T1 快速模板，h 复用 e34pd 的 d）：编译过、本包 .cpp 新警告 0、加载日志新错误 0；将军 5 回放 0 差、规则 3 回放 m2n / m3n / m3b 0 差、m3f 组 d = h、m4n h / d / o 0 差；新场景 d / o 全绿；o（三个 =1）= h（g3 / sg / g4 / br / ax / nx CRC 0 差）；g3 d = h；g4 只有 carrier CRC 变、新红只有 carrier 21；ax d 0 变。
+- **新场景**：air2_drone_land.txt、air2_strafe.txt；改动的旧场景：carrier.txt（第 21 行，见上）。DEFERRED 候选：`claude_docs/air2_rows.txt`。施工记录：`claude_docs/air2_1123.md`。
+
 ### 红警 3 · 规则 4 机位包：停着的飞机离开 54 就放机位（照原版 7F38B0）、每家飞机上限照 LimitedProductionAircraftSpots（GGC_RA3_PAD_KEPT_OLD、GGC_RA3_AIRCRAFT_SPOTS_OLD），默认新
 - **现象**：原版录像 test21 R4 里两架钢锥回场互换了机位（1398 / 1401，E3）；我们飞着也占着自己的机位，回来总落回原位。"一座机场不许造第 5 架"我们是靠飞着占机位做到的，原版靠每家上限。
 - **依据**：IDA 第 38 轮结果 B R38-11（r38_result_B.md / B_p2.md 第三节，E1 + E2）：7F38B0 = 54 UnitAIReturnForLandingState 的退出，不看退出类型，清 171、出降落队列（74C5F0）、releaseSpace（7632D0）；LimitedProductionAircraftSpots 是玩家 +0x1314（自家机场此值之和），KindOf 266 LIMITED_PRODUCTION_AIRCRAFT 的已有 + 在造（+0x1318）≥ 上限就不许造（6F48F0 / 723F50）。

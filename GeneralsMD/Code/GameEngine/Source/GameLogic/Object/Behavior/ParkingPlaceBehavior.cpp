@@ -413,6 +413,22 @@ Bool ParkingPlaceBehavior::ra3AircraftSpotsFull( const Player *player, const Thi
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, F-18 / AIR-6) the pad id holds where buildInfo would put it now (see the header)
+Bool ParkingPlaceBehavior::ra3PadNow( ObjectID id, Coord3D *pos, Real *orient ) const
+{
+	const ParkingPlaceBehaviorModuleData *d = getParkingPlaceBehaviorModuleData();
+	const Int index = getSpaceIndex( id );
+	if ( !d->m_ra3Bones || index < 0 || d->m_numCols <= 0 )
+		return FALSE;
+	AsciiString bone;
+	bone.format( "Runway%dPark%dHan", index % d->m_numCols, index / d->m_numCols );
+	Matrix3D mtx;
+	getObject()->getSingleLogicalBonePosition( bone.str(), pos, &mtx );
+	*orient = mtx.Get_Z_Rotation();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool ParkingPlaceBehavior::reserveSpace(ObjectID id, Real parkingOffset, ParkingPlaceBehaviorInterface::PPInfo* info)
 {
 	buildInfo();

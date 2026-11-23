@@ -176,6 +176,11 @@ public:
 	/// least its airfields' LimitedProductionAircraftSpots together. FALSE: another thing, not rules 4, or
 	/// GGC_RA3_AIRCRAFT_SPOTS_OLD=1. Reads only (the client asks it too)
 	static Bool ra3AircraftSpotsFull( const Player *player, const ThingTemplate *thing );
+	/// OpenCNC (rules 4, F-18 / AIR-6; JetAIUpdate's ra3HostPadOf) the pad id holds where buildInfo would put it now: with
+	/// RA3Bones its bone Runway<col>Park<row>Han on the object as it stands this frame (buildInfo keeps the places of the
+	/// object's first update: a carrier moves; without the bone, the object's place, as buildInfo). FALSE: not RA3Bones, or
+	/// id holds no pad. Reads only
+	Bool ra3PadNow( ObjectID id, Coord3D *pos, Real *orient ) const;
 
 private:
 

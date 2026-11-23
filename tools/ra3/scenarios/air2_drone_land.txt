@@ -1,0 +1,141 @@
+# Rules 4, AIR-6 (air package 2, under F-18's GGC_RA3_RETURN_NOBRAKE_OLD; IDA round 37 B R37-18, round 38 A R38-04, E1;
+# claude_docs/air2_1123.md): the carrier's drones going back take the carrier's parking place in 1010 (its
+# ParkingPlaceBehavior, 2 x 2; the carrier is KindOf AIRFIELD, not FS_AIR_FIELD, so before they had none and went in
+# where 1 ended, at its centre). Now as the original's test21 R1 (claude_docs/test21_decode.md, E3): over the pad (its
+# bone) at its height, a frame still, down, in from within 1.0 of the pad the frame after (+119 / 131 / 135 / 147 / 161
+# at 725 from the target there). The set-up as air_drone_return.txt (the carrier 724 from a war factory).
+# Our numbers (the first run e36a2c, 11-23): d1 at the carrier's centre at 133 (+130); the new way: over the pad (the bone
+# Runway0Park0Han: 28.7 ahead of the carrier, as R1's 28) at 135, still at 136, down 137-141 (280 -> 218.4: our step,
+# STAND-IN, AIR-2 (a)), gone at 142 (+139); the five gone at 142 / 149 / 155 / 166 / 172 (+139 / 146 / 152 / 163 / 169).
+# The old way (GGC_RA3_RETURN_NOBRAKE_OLD=1, the HEAD's): gone where 1 ends, 134 / 142 / 147 / 157 / 164. Our flight
+# out and back is about 20 frames slower than R1's (its first in at +119): not this package's.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
+0: spawn wf enemy SovietWarFactory at 1100 2280 facing 180
+3: cv attack wf
+24: find d1 AlliedAttackDrone near cv 0 0
+60: expect objects AlliedAttackDrone = 5
+126: expect objects AlliedAttackDrone >= 0
+127: expect objects AlliedAttackDrone >= 0
+128: expect objects AlliedAttackDrone >= 0
+129: expect objects AlliedAttackDrone >= 0
+130: expect objects AlliedAttackDrone >= 0
+131: expect objects AlliedAttackDrone >= 0
+132: expect objects AlliedAttackDrone >= 0
+133: expect objects AlliedAttackDrone >= 0
+134: expect objects AlliedAttackDrone >= 0
+135: expect objects AlliedAttackDrone >= 0
+136: expect objects AlliedAttackDrone >= 0
+137: expect objects AlliedAttackDrone >= 0
+138: expect objects AlliedAttackDrone >= 0
+139: expect objects AlliedAttackDrone >= 0
+140: expect objects AlliedAttackDrone >= 0
+141: expect objects AlliedAttackDrone >= 0
+142: expect objects AlliedAttackDrone >= 0
+143: expect objects AlliedAttackDrone >= 0
+144: expect objects AlliedAttackDrone >= 0
+145: expect objects AlliedAttackDrone >= 0
+146: expect objects AlliedAttackDrone >= 0
+147: expect objects AlliedAttackDrone >= 0
+148: expect objects AlliedAttackDrone >= 0
+149: expect objects AlliedAttackDrone >= 0
+150: expect objects AlliedAttackDrone >= 0
+151: expect objects AlliedAttackDrone >= 0
+152: expect objects AlliedAttackDrone >= 0
+153: expect objects AlliedAttackDrone >= 0
+154: expect objects AlliedAttackDrone >= 0
+155: expect objects AlliedAttackDrone >= 0
+156: expect objects AlliedAttackDrone >= 0
+157: expect objects AlliedAttackDrone >= 0
+158: expect objects AlliedAttackDrone >= 0
+159: expect objects AlliedAttackDrone >= 0
+160: expect objects AlliedAttackDrone >= 0
+161: expect objects AlliedAttackDrone >= 0
+162: expect objects AlliedAttackDrone >= 0
+163: expect objects AlliedAttackDrone >= 0
+164: expect objects AlliedAttackDrone >= 0
+165: expect objects AlliedAttackDrone >= 0
+166: expect objects AlliedAttackDrone >= 0
+167: expect objects AlliedAttackDrone >= 0
+168: expect objects AlliedAttackDrone >= 0
+169: expect objects AlliedAttackDrone >= 0
+170: expect objects AlliedAttackDrone >= 0
+171: expect objects AlliedAttackDrone >= 0
+172: expect objects AlliedAttackDrone >= 0
+173: expect objects AlliedAttackDrone >= 0
+174: expect objects AlliedAttackDrone >= 0
+175: expect objects AlliedAttackDrone >= 0
+176: expect objects AlliedAttackDrone >= 0
+177: expect objects AlliedAttackDrone >= 0
+178: expect objects AlliedAttackDrone >= 0
+179: expect objects AlliedAttackDrone >= 0
+180: expect objects AlliedAttackDrone >= 0
+181: expect objects AlliedAttackDrone >= 0
+182: expect objects AlliedAttackDrone >= 0
+183: expect objects AlliedAttackDrone >= 0
+184: expect objects AlliedAttackDrone >= 0
+185: expect objects AlliedAttackDrone >= 0
+186: expect objects AlliedAttackDrone >= 0
+187: expect objects AlliedAttackDrone >= 0
+188: expect objects AlliedAttackDrone >= 0
+189: expect objects AlliedAttackDrone >= 0
+190: expect objects AlliedAttackDrone >= 0
+191: expect objects AlliedAttackDrone >= 0
+192: expect objects AlliedAttackDrone >= 0
+193: expect objects AlliedAttackDrone >= 0
+194: expect objects AlliedAttackDrone >= 0
+195: expect objects AlliedAttackDrone >= 0
+196: expect objects AlliedAttackDrone >= 0
+126: report d1
+127: report d1
+128: report d1
+129: report d1
+130: report d1
+131: report d1
+132: report d1
+133: report d1
+134: report d1
+135: report d1
+136: report d1
+137: report d1
+138: report d1
+139: report d1
+140: report d1
+141: report d1
+142: report d1
+143: report d1
+144: report d1
+145: report d1
+146: report d1
+147: report d1
+148: report d1
+149: report d1
+150: report d1
+151: report d1
+152: report d1
+153: report d1
+154: report d1
+155: report d1
+156: report d1
+157: report d1
+158: report d1
+159: report d1
+160: report d1
+# the old way: gone at the centre, at once
+134: ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+134: ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 4
+164: ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+# the new way: over the pad, a frame still, down, in
+135: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+136: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+136: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z > 279
+138: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
+141: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 here
+141: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 5
+142: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+171: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
+172: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+178: expect objects AlliedAttackDrone = 0
+200: expect cv health = 1500
+201: quit

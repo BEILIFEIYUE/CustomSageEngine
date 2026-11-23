@@ -2239,6 +2239,51 @@ static Real ra3LandTolerance( const Object *jet )
 	return 1.0f;
 }
 
+/// OpenCNC (rules 4, F-18 / AIR-6; IDA round 37 B R37-18 (b) and round 38 A R38-04, E1: 81EB30 takes its pad interface
+/// by the AI's vt+460 and, with one (+60), its pad by the interface's vt+20; test21 R1, E3: the carrier's drones stop over
+/// the pad, wait a frame, go down and in) the parking place behind mode 14's 54 child's 1010 (ra3Return14): its
+/// producer's ParkingPlaceBehavior whatever its KindOf. The carrier (AlliedAntiStructureShip: KindOf AIRFIELD, not
+/// FS_AIR_FIELD) has one (2 x 2, its bones Runway<col>Park<row>Han), which getPP (KINDOF_FS_AIRFIELD) does not give: so
+/// far its drone's 1010 was "no parking place behind it: done at once" and it went in where 1 had ended, F-18's two
+/// points never reached (air_rows.txt AIR-6). STAND-IN: what the original's vt+460 asks of the producer (E0)
+static ParkingPlaceBehaviorInterface *ra3HostPP( Object *jet )
+{
+	Object *host = TheGameLogic->findObjectByID( jet->getProducerID() );
+	if ( host == nullptr || host->isEffectivelyDead() || host->testStatus( OBJECT_STATUS_SOLD ) )
+		return nullptr;
+	for ( BehaviorModule **i = host->getBehaviorModules(); *i; ++i )
+		if ( ParkingPlaceBehaviorInterface *pp = (*i)->getParkingPlaceBehaviorInterface() )
+			return pp;
+	return nullptr;
+}
+
+/// (F-18 / AIR-6) its pad there, reserved as ra3PadOf does (its own, else the first free one), where the pad's bone is
+/// this frame (ParkingPlaceBehavior::ra3PadNow: the carrier moves, and the pads' places are kept from the host's first
+/// update). False: no parking place, or none free (AIR-5)
+static Bool ra3HostPadOf( Object *jet, JetAIUpdate *jetAI, Coord3D *pad, Real *facing )
+{
+	ParkingPlaceBehaviorInterface *pp = ra3HostPP( jet );
+	if ( pp == nullptr )
+		return FALSE;
+	ParkingPlaceBehaviorInterface::PPInfo ppinfo;
+	if ( !pp->reserveSpace( jet->getID(), jetAI->friend_getParkingOffset(), &ppinfo ) )
+		return FALSE;
+	*pad = ppinfo.parkingSpace;
+	*facing = ppinfo.parkingOrientation;
+	Coord3D now;
+	Real orient = 0.0f;
+	const ParkingPlaceBehavior *ppb = dynamic_cast<const ParkingPlaceBehavior *>( pp );
+	if ( ppb != nullptr && ppb->ra3PadNow( jet->getID(), &now, &orient ) )
+	{
+		const Real offset = jetAI->friend_getParkingOffset();
+		now.x += offset * Cos( orient );
+		now.y += offset * Sin( orient );
+		*pad = now;
+		*facing = orient;
+	}
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 /*
 	OpenCNC (rules 4, F10 S9 and S2's 1010; test16-5,6, E3): 1002 UnitAITakeOffState and 1010 UnitAILandState, straight up
@@ -2321,7 +2366,11 @@ public:
 		if( !jetAI )
 			return STATE_FAILURE;
 		// (round 24 B B2, 81EB30) a landing with no parking place behind it is done at once (before anything else)
-		if (m_landing && getPP(jet->getProducerID()) == nullptr)
+		// OpenCNC (rules 4, F-18 / AIR-6) mode 14's 54 child's 1010: its producer's parking place whatever its KindOf
+		// (ra3HostPP: the carrier's), its pad where the bone is now (ra3HostPadOf); GGC_RA3_RETURN_NOBRAKE_OLD=1: getPP's
+		// (FS_AIRFIELD only), as before
+		const Bool hostPad = m_landing && ra3Return14(jet);
+		if (m_landing && (hostPad ? ra3HostPP(jet) : getPP(jet->getProducerID())) == nullptr)
 			return STATE_SUCCESS;
 		// (round 24 B A2 / B2, 8006A0 / 800350) the AI's DefaultLocomotorSet, not NORMAL
 		jetAI->friend_setAllowAirLoco(true);
@@ -2343,7 +2392,7 @@ public:
 		m_at = *jet->getPosition();
 		if (m_landing)
 		{
-			if (!ra3PadOf(jet, jetAI, &m_pad, &m_facing))
+			if (!(hostPad ? ra3HostPadOf(jet, jetAI, &m_pad, &m_facing) : ra3PadOf(jet, jetAI, &m_pad, &m_facing)))
 				return STATE_FAILURE;
 			m_endZ = m_pad.z;
 			// OpenCNC (rules 4, F-18) mode 14's 54 child's 1010 (the carrier's drone going in): 81EB30's two points (point 0
@@ -2430,7 +2479,8 @@ public:
 	{
 		Coord3D pad;
 		Real facing;
-		if (ra3PadOf(jet, jetAI, &pad, &facing))
+		// (AIR-6) the producer's parking place whatever its KindOf, the pad's bone where it is now (800410: the carrier moves)
+		if (ra3HostPadOf(jet, jetAI, &pad, &facing))
 		{
 			m_pad = pad;
 			m_facing = facing;

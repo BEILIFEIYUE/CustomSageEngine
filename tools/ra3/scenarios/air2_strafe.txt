@@ -1,0 +1,134 @@
+# Rules 4, air package 2 (IDA round 38 B R38-07; claude_docs/air2_1123.md): A1 (GGC_RA3_AIR_ATTACK_CHILD_OLD): a jet's
+# attack-move (33, 80F710's: child 811E40) meeting an enemy in the air: its 10 takes 812120 (JetAttackAircraft: 1 -> 2000
+# when within 0.75 x AttackPathTrailDistance (80DD30) -> 2001 -> 1) as the root's factory 81E0B0 gives for an
+# AIRBORNE_TARGET, not 811FC0 (JetAttackStaticObject, no 2000) always. A2 (GGC_RA3_STRAFE_POINT_OLD): 2000's point as
+# 7FFE20 (E2): AttackPathTrailDistance (here 100, JapanAntiAirShipAirLocomotor, scales 1: no random draw) past the target
+# from the jet (3D), or on its right when head on; before: 300 on along the jet's heading, on the ground.
+# sw, a Sea-Wing flown up as a Sky-Wing (mode 4, JetAIStateMachine), attack-moves past ea, an enemy Apollo hovering;
+# s2, another, attacks eb (the root's 10: 812120 already, so only A2 there). The enemies hold fire.
+# Our runs (E36 11-23, e36a2c / a2bc2 / a2bc3, GGC_FSM_LOG=1 GGC_DIAG_ATK=1): sw's 33>10 enters at 186 and 216 on ea;
+# its child is the root 10's 812120 in the new way, 811FC0 with GGC_RA3_AIR_ATTACK_CHILD_OLD=1 (A1 seen in [adiag]).
+# But no 2000 either way: in the attack our Sky-Wings take the water locomotor (RA3_JapanAntiAirShipWaterLocomotor_125:
+# AttackPathTrailDistance 0, so 80DD30's 0.75 x 0 is never reached), go down to 165 and wait for a path (their weapon
+# RA3_JapanAntiAirShipDummyWeapon: no shot), even with the Apollos flown over them at 250: an old fault of ours, not
+# this package's (air2_rows.txt). So d = o here (CRC); A2's point is not reached by any unit of the multiplayer data in
+# ours now (the units with AttackPathTrailDistance we know of, the drones and the Vindicator, never have an airborne target).
+# Measurement lines only (reports); kept to see the change when the Sky-Wing's attack is fixed.
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay west of the first start position, as transform.txt); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sw me JapanAntiAirShip near start -1100 300 facing 90
+0: spawn s2 me JapanAntiAirShip near start -1100 900 facing 90
+0: spawn ea enemy AlliedFighterAircraft near start -300 300 facing 180
+0: spawn eb enemy AlliedFighterAircraft near start -300 900 facing 180
+0: ea stance HOLD_FIRE
+0: eb stance HOLD_FIRE
+3: ea stop
+3: eb stop
+35: sw ability RA3_SpecialPower_JAAS_Transform
+35: s2 ability RA3_SpecialPower_JAAS_Transform
+100: report sw s2 ea eb
+100: expect sw airborne
+100: expect s2 airborne
+100: expect ea airborne
+100: expect eb airborne
+109: measure sw
+109: measure s2
+110: sw attackmove near ea 500 0
+110: s2 attack eb
+every 5: report sw s2 ea eb
+250: ea move near sw 0 0
+250: eb move near s2 0 0
+251: report sw s2
+252: report sw s2
+253: report sw s2
+254: report sw s2
+255: report sw s2
+256: report sw s2
+257: report sw s2
+258: report sw s2
+259: report sw s2
+260: report sw s2
+261: report sw s2
+262: report sw s2
+263: report sw s2
+264: report sw s2
+265: report sw s2
+266: report sw s2
+267: report sw s2
+268: report sw s2
+269: report sw s2
+270: report sw s2
+271: report sw s2
+272: report sw s2
+273: report sw s2
+274: report sw s2
+275: report sw s2
+276: report sw s2
+277: report sw s2
+278: report sw s2
+279: report sw s2
+280: report sw s2
+281: report sw s2
+282: report sw s2
+283: report sw s2
+284: report sw s2
+285: report sw s2
+286: report sw s2
+287: report sw s2
+288: report sw s2
+289: report sw s2
+290: report sw s2
+291: report sw s2
+292: report sw s2
+293: report sw s2
+294: report sw s2
+295: report sw s2
+296: report sw s2
+297: report sw s2
+298: report sw s2
+299: report sw s2
+300: report sw s2
+301: report sw s2
+302: report sw s2
+303: report sw s2
+304: report sw s2
+305: report sw s2
+306: report sw s2
+307: report sw s2
+308: report sw s2
+309: report sw s2
+310: report sw s2
+311: report sw s2
+312: report sw s2
+313: report sw s2
+314: report sw s2
+315: report sw s2
+316: report sw s2
+317: report sw s2
+318: report sw s2
+319: report sw s2
+320: report sw s2
+321: report sw s2
+322: report sw s2
+323: report sw s2
+324: report sw s2
+325: report sw s2
+326: report sw s2
+327: report sw s2
+328: report sw s2
+329: report sw s2
+330: report sw s2
+331: report sw s2
+332: report sw s2
+333: report sw s2
+334: report sw s2
+335: report sw s2
+336: report sw s2
+337: report sw s2
+338: report sw s2
+339: report sw s2
+340: report sw s2
+400: report sw s2 ea eb
+401: quit
