@@ -2114,6 +2114,36 @@ Bool JetAIUpdate::ra3PadPosition( Coord3D *pos )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, R38-11 (2); IDA round 38 B, E1 + E2: 7F38B0's 7F3904, the pad interface's vt+0x18 = 7632D0
+	releaseSpace) the pad it holds let go (54's exit, GGC_RA3_PAD_KEPT_OLD); its airfield its producer, where
+	ra3PadPosition reserved it */
+void JetAIUpdate::ra3ReleasePad()
+{
+	Object *jet = getObject();
+	ParkingPlaceBehaviorInterface *pp = getPP( jet->getProducerID() );
+	if ( pp != nullptr && pp->hasReservedSpace( jet->getID() ) )
+		pp->releaseSpace( jet->getID() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, R38-11 (2); STAND-IN, the coordinator 11-23) the original puts an aircraft that finds no free pad
+	(763790) in its airfield's landing queue and clears it for landing later (171; who and when: not exported, E0);
+	ours has no queue: its 1009 calls this each frame, the first free pad (findEmptyPPI's order) reserved for it at
+	once, the waiting aircraft served in the order of their updates */
+Bool JetAIUpdate::ra3TryPad()
+{
+	Object *jet = getObject();
+	ParkingPlaceBehaviorInterface *pp = getPP( jet->getProducerID() );
+	if ( pp == nullptr || jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+		return FALSE;
+	if ( pp->hasReservedSpace( jet->getID() ) )
+		return TRUE;
+	if ( !pp->hasAvailableSpaceFor( jet->getTemplate() ) )
+		return FALSE;
+	return pp->reserveSpace( jet->getID(), getJetAIUpdateModuleData()->m_parkingOffset, nullptr );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, F10; the original's test16-5,6: claude_docs/test16_5_6_decode.md sections 0 / 7, E3): Red Alert 3's
 	aircraft go straight up out of their pad and straight down into it at their locomotor's TakeOffAndLandingSpeed a
 	logic frame (the data's: the Vindicator 20, the Apollo 10; RA3TakeOffAndLandingSpeed), slower within

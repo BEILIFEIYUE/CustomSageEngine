@@ -45,6 +45,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/Team.h"
+#include "Common/Player.h"	// OpenCNC (rules 4, R38-11 (3)): ra3AircraftSpotsFull
 
 
 
@@ -347,6 +348,68 @@ Bool ParkingPlaceBehavior::hasAvailableSpaceFor(const ThingTemplate* thing) cons
 	}
 
 	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, R38-11 (3); IDA round 38 B, E2: 6F48F0 / 723F50 (6F493C / 7240E4), 72413B, 6E3AE0 / 6E3C00 /
+	6D4AB0, 789BF0 / 79DFD0) Red Alert 3's LimitedProductionAircraftSpots is a limit of the player's, not of the
+	airfield's pads: one more of KindOf LIMITED_PRODUCTION_AIRCRAFT (template +0xE0 bit 10, kindof 266) may not be made
+	or queued while the player's count of them (player +0x1318: those it has and those queued) is at least its spots
+	(player +0x1314: its airfields' LimitedProductionAircraftSpots together). STAND-IN: both counted here from the
+	player's objects, as the original's running sums stand if they are added and taken off as their names say (when:
+	E0): an airfield while alive, built (not UNDER_CONSTRUCTION) and not being sold; such an aircraft while alive; each
+	queue entry of one (any of the player's factories) as one. Ours still needs a free pad at that airfield to queue
+	(reserveDoorForExit; the original's: E0, the coordinator 11-23 Q2). Rules 4 (Pathfinder::ra3Rules4Game) unless
+	GGC_RA3_AIRCRAFT_SPOTS_OLD=1 (no limit but the pads: as before) */
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+	struct RA3AircraftSpotsCount
+	{
+		Int spots;
+		Int count;
+	};
+}
+static void ra3CountAircraftSpots( Object *obj, void *userData )
+{
+	RA3AircraftSpotsCount *n = static_cast<RA3AircraftSpotsCount *>( userData );
+	if ( obj == nullptr || obj->isEffectivelyDead() )
+		return;
+	if ( obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+		++n->count;
+	if ( const ProductionUpdateInterface *pu = obj->getProductionUpdateInterface() )
+	{
+		for ( const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ) )
+		{
+			const ThingTemplate *made = e->getProductionObject();
+			if ( e->getProductionType() == PRODUCTION_UNIT && made != nullptr &&
+			     made->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+				++n->count;
+		}
+	}
+	if ( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) )
+		return;
+	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+	{
+		if ( (*m)->getParkingPlaceBehaviorInterface() == nullptr )
+			continue;
+		if ( const ParkingPlaceBehavior *pp = dynamic_cast<const ParkingPlaceBehavior *>( *m ) )
+			n->spots += pp->ra3LimitedSpots();
+		break;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool ParkingPlaceBehavior::ra3AircraftSpotsFull( const Player *player, const ThingTemplate *thing )
+{
+	if ( player == nullptr || thing == nullptr || !thing->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+		return FALSE;
+	if ( !Pathfinder::ra3Rules4Game() ||
+	     ( GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_SPOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_SPOTS_OLD")[0] == '1' ) )
+		return FALSE;
+	RA3AircraftSpotsCount n = { 0, 0 };
+	player->iterateObjects( ra3CountAircraftSpots, &n );
+	return n.count >= n.spots;
 }
 
 //-------------------------------------------------------------------------------------------------

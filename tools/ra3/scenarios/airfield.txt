@@ -1,5 +1,5 @@
 # Airfields (R6.6): an airfield (ParkingPlaceBehavior: the engine's, without runways) has four pads; the aircraft it
-# makes come out on a free pad and keep it while they fly (KeepsParkingSpaceWhenAirborne); a fifth cannot be made.
+# makes come out on a free pad; a fifth cannot be made (rules 4, R38-11: how the pads and the limit go, see the end).
 # Those that keep none (the Twinblade, the Kirov, the Cryocopter) come out at its helipad and do not count. An aircraft
 # whose weapons reload at the airfield (AutoReloadsClip RETURN_TO_BASE) flies back to its pad once they are empty,
 # lands, reloads and is ready again (JetAIUpdate, its helicopter state machine: up and down on its pad; a winged one,
@@ -81,3 +81,12 @@
 2800: expect vi height < 8
 2800: expect vi distance near a3 0 0 < 80
 2801: quit
+# (rules 4, the pad package, IDA round 38 B R38-11, E1 + E2) a parked aircraft lets its pad go as it leaves 54
+# UnitAIReturnForLandingState for its next order (7F38B0, whatever the exit), and one coming back takes the first free
+# pad, its own or not (the original's test21 R4: 1398 / 1401 swapped pads); KeepsParkingSpaceWhenAirborne keeps the
+# pad only through a take-off from where it was made (812C80: ours, a new aircraft's first take-off is from 0, not 54).
+# A fifth is refused by the player's limit: its aircraft of KindOf LIMITED_PRODUCTION_AIRCRAFT, alive and queued,
+# against its airfields' LimitedProductionAircraftSpots together (4 each; 6F48F0 / 723F50); lines 20-23 stay as they
+# were (here all four pads are taken by the four queued, and the limit is af + a2 + sf = 12). GGC_RA3_PAD_KEPT_OLD=1 /
+# GGC_RA3_AIRCRAFT_SPOTS_OLD=1 (and rules 2 / 3): the pads kept while they fly and the only limit, as before. The new
+# scenarios padswap / padlimit / padwait have the rest.

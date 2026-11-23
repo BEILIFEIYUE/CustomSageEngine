@@ -270,6 +270,12 @@ CanMakeType ProductionUpdate::canQueueCreateUnit( const ThingTemplate *unitType 
 		}
 	}
 
+	// OpenCNC (rules 4, R38-11 (3); IDA round 38 B, E2: 6F48F0 / 723F50) Red Alert 3's limit of aircraft of KindOf
+	// LIMITED_PRODUCTION_AIRCRAFT is the player's: its airfields' LimitedProductionAircraftSpots together, against those
+	// it has and has queued (ParkingPlaceBehavior::ra3AircraftSpotsFull; GGC_RA3_AIRCRAFT_SPOTS_OLD=1: none, the pads alone)
+	if (ParkingPlaceBehavior::ra3AircraftSpotsFull(getObject()->getControllingPlayer(), unitType))
+		return CANMAKE_PARKING_PLACES_FULL;
+
 	if (m_productionCount >= getProductionUpdateModuleData()->m_maxQueueEntries)
 		return CANMAKE_QUEUE_FULL;
 

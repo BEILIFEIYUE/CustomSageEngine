@@ -149,6 +149,12 @@ public:
 	/// (F10) where it lands at its airfield (the pad kept, reserved again as JetOrHeliReturnForLandingState does; at a
 	/// helipad its landing place); false: none (pos as it was)
 	Bool ra3PadPosition( Coord3D *pos );
+	/// (rules 4, R38-11 (2): 7F38B0's 7F3904 -> 7632D0) the pad it holds at its airfield (its producer's) let go; none
+	/// held: nothing (GGC_RA3_PAD_KEPT_OLD, RA3FsmTable's 54)
+	void ra3ReleasePad();
+	/// (rules 4, R38-11 (2), STAND-IN for 763790's landing queue: the coordinator 11-23) its 1009 waiting for a pad: the
+	/// first free pad at its airfield reserved for it, if there is one; true: it has one (made at a helipad: false)
+	Bool ra3TryPad();
 	/// (F10) its airfield: its producer's, else (gone) a suitable one, then its producer, as JetOrHeliReturnForLandingState
 	/// finds one; nullptr: none
 	Object *ra3Airfield();

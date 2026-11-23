@@ -34,6 +34,8 @@
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
+class Player;	// OpenCNC (rules 4, R38-11 (3)): ra3AircraftSpotsFull
+
 //-------------------------------------------------------------------------------------------------
 class ParkingPlaceBehaviorModuleData : public UpdateModuleData
 {
@@ -49,6 +51,7 @@ public:
 	Bool					m_parkInHangars;	// if true, park at the hangar production spot, not the "real" parking place
 	Bool					m_ra3Bones;				// OpenCNC (Red Alert 3, R6.6): its bones are Runway<col>Park<row>Han from 0, those alone
 	AsciiString		m_ra3HelipadBone;	// OpenCNC (Red Alert 3, R6.6): where the helipad's aircraft come out (else HeliPark01)
+	Int						m_ra3LimitedSpots;	// OpenCNC (rules 4, R38-11 (3)): its LimitedProductionAircraftSpots, its share of its player's limit
 
 	ParkingPlaceBehaviorModuleData()
 	{
@@ -62,6 +65,7 @@ public:
 		m_hasRunways = false;
 		m_parkInHangars = false;
 		m_ra3Bones = false;
+		m_ra3LimitedSpots = 0;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -79,6 +83,7 @@ public:
 			{ "HealAmountPerSecond",     INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_healAmount ) },
 			{ "RA3Bones",					     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3Bones ) },
 			{ "RA3HelipadBone",			     INI::parseAsciiString, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3HelipadBone ) },
+			{ "RA3LimitedProductionAircraftSpots", INI::parseInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3LimitedSpots ) },
 //			{ "ExtraHealAmount4Helicopters",  INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_extraHealAmount4Helicopters ) },
 
 
@@ -164,6 +169,13 @@ public:
 	{
 		return index >= 0 && index < (Int)m_spaces.size() ? m_spaces[index].m_objectInSpace : INVALID_ID;
 	}
+	/// OpenCNC (rules 4, R38-11 (3)) its LimitedProductionAircraftSpots (the import's; 0: none)
+	Int ra3LimitedSpots() const { return getParkingPlaceBehaviorModuleData()->m_ra3LimitedSpots; }
+	/// OpenCNC (rules 4, R38-11 (3); IDA round 38 B, E2: 6F48F0 / 723F50) whether the player may not make or queue one
+	/// more of this thing: of KindOf LIMITED_PRODUCTION_AIRCRAFT, its count of them (those it has and those queued) at
+	/// least its airfields' LimitedProductionAircraftSpots together. FALSE: another thing, not rules 4, or
+	/// GGC_RA3_AIRCRAFT_SPOTS_OLD=1. Reads only (the client asks it too)
+	static Bool ra3AircraftSpotsFull( const Player *player, const ThingTemplate *thing );
 
 private:
 

@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 机位包：停着的飞机离开 54 就放机位（照原版 7F38B0）、每家飞机上限照 LimitedProductionAircraftSpots（GGC_RA3_PAD_KEPT_OLD、GGC_RA3_AIRCRAFT_SPOTS_OLD），默认新
+- **现象**：原版录像 test21 R4 里两架钢锥回场互换了机位（1398 / 1401，E3）；我们飞着也占着自己的机位，回来总落回原位。"一座机场不许造第 5 架"我们是靠飞着占机位做到的，原版靠每家上限。
+- **依据**：IDA 第 38 轮结果 B R38-11（r38_result_B.md / B_p2.md 第三节，E1 + E2）：7F38B0 = 54 UnitAIReturnForLandingState 的退出，不看退出类型，清 171、出降落队列（74C5F0）、releaseSpace（7632D0）；LimitedProductionAircraftSpots 是玩家 +0x1314（自家机场此值之和），KindOf 266 LIMITED_PRODUCTION_AIRCRAFT 的已有 + 在造（+0x1318）≥ 上限就不许造（6F48F0 / 723F50）。
+- **修改**（只在规则 4：`Pathfinder::ra3Rules4Game()`；两个开关必须一起上，设 1 照旧）：
+  - **P1**（GGC_RA3_PAD_KEPT_OLD，RA3FsmTable.cpp、JetAIUpdate.h / .cpp）：54 退出不管类型都清 171、放机位（`JetAIUpdate::ra3ReleasePad`，在生产者那座机场上）；交给根机自己的降落行（S7）时不放。起飞那一处放机位（1002，KeepsParkingSpaceWhenAirborne）不变。STAND-IN（协调方 11-23）：原版降落队列 763790 / 74C5F0 没导，1009 等许可时每帧自己拿第一个空机位（`JetAIUpdate::ra3TryPad`），按更新次序。
+  - **P2**（GGC_RA3_AIRCRAFT_SPOTS_OLD，ThingTemplate.h / .cpp、SageObjectImport.cpp、ParkingPlaceBehavior.h / .cpp、ProductionUpdate.cpp）：导入 KindOf LIMITED_PRODUCTION_AIRCRAFT（RA3KindOfExtra）和机场的 `RA3LimitedProductionAircraftSpots`（盟军 / 苏联机场都是 4）；`ProductionUpdate::canQueueCreateUnit` 在这家这类飞机（活着的 + 各工厂队列里的）≥ 自家机场（活着、建成、没在卖）此值之和时不许造（`ParkingPlaceBehavior::ra3AircraftSpotsFull`）。STAND-IN：现算代替原版的累计数（加减时机 E0）；排队仍要本机场有空机位（我们的门预订，原版 E0）。
+- **场景**：新 padswap（两架钢锥第二趟从 54 起飞，互换机位 = 原版 test21 R4）、padlimit（一座机场不许造第 5 架；只上 P1 会失守；两座机场时每家 8 架）、padwait（机场满时等着的飞机，机位一空出来就落下）。airfield.txt 只改文件头注释（第 2 行 + 文件末尾说明，行号不动；协调方 11-23 批），期望行不变。
+- **冒烟** e34pd（9f04ecadf，T1 快速模板，h 复用 e31m2s1 的 d；另加 t1 只上 P1 / t2 只上 P2 两档）：构建过，本包 .cpp 没有警告；加载日志 0 新错误；将军 5 回放 + 规则 3 回放 0 差，m3f 组 d = h；o = h（g3 / sg / g4 / br / ax / nx）CRC 0 差；d = h（g3）；g4 新红 0，CRC 变 pf_survey3 / pf_survey5，br 的 pf_stewart1 变，m4n d ≠ h（只记录）；三个新场景 d / o / t1 / t2 全绿（padswap d 互换、o 各回各位；padlimit t1 一座机场能造第 5 架 = 失守；padwait d 没机位的那架等着、机位空出来后落下）；airfield / air_rearm / air_full / parking 四档 CRC 都 = h。
+- **没做 / 记录**（claude_docs/pad_rows.txt PD-1 – PD-7）：降落队列本身（PD-2，第 39 轮题）、两个累计数的加减时机（PD-4）、排队要不要空机位（PD-5）、新造的飞机出厂不经 54（PD-6，R38-18）。
+
 ### 红警 3 · 规则 4 矿车包二：直达骨 0（M3b）、矿车直线查询首框（M1）、选矿照 812D10（M4）、出厂矿车过矿点格（M2）、展开完成即出生（MR-12 / 12b）（GGC_RA3_DOCK_BESTBONE_OLD、GGC_RA3_LINE_HARVBOX_OLD、GGC_RA3_LOCATENODE_OLD、GGC_RA3_ORENODE_LEAVING_OLD、GGC_RA3_SPAWN_UNPACK_WAKE_OLD），默认新
 - **依据**：IDA 第 38 轮结果 B（r38_result_B.md / B_p2.md R38-08 / 09 / 10，E1 + E2）、结果 A（R38-03 (b)，MR-12）；D23 miner_rec_1122.md 的原版录像（E3：979 每趟 151 帧、厂→矿 36 帧直线；985 每趟 209 帧；981 去 972；免费矿车放下 +300）。
 - **修改**（只在规则 4：`Pathfinder::ra3Rules4Game()`；每条一个开关，设 1 照旧）：

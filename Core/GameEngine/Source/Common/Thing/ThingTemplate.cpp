@@ -138,7 +138,8 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"DEBRIS",	// (P-D R32-30) 7D1030's: a bridge breaking under a debris kills it
 	"CAN_CAPTURE",	// (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
 	"EXPANSION_UNIT",	// (the exit package, R37-26') 7B6A00's gate: the exit path only while the AI is idle
-	"ORE_NODE", nullptr };	// (the miner package 2, M2) 696E40's: a miner leaving its factory passes its structure cells
+	"ORE_NODE",	// (the miner package 2, M2) 696E40's: a miner leaving its factory passes its structure cells
+	"LIMITED_PRODUCTION_AIRCRAFT", nullptr };	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =

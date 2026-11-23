@@ -3868,7 +3868,9 @@ std::string Importer::object(const Asset &go)
 			                       // (the exit package, R37-26') 7B6A00's gate (QueueProductionExitUpdate): no exit path while busy
 			                       "EXPANSION_UNIT",
 			                       // (the miner package 2, M2) 696E40: a miner leaving its factory passes its structure cells
-			                       "ORE_NODE" })
+			                       "ORE_NODE",
+			                       // (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
+			                       "LIMITED_PRODUCTION_AIRCRAFT" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())
@@ -5725,6 +5727,11 @@ std::string Importer::object(const Asset &go)
 			const std::string helipad = m.has("HelipadBoneName") ? m.getString("HelipadBoneName") : std::string("HeliPark01");
 			if (!helipad.empty())
 				behaviors += "    RA3HelipadBone = " + helipad + "\n";
+			// (the pad package, R38-11 (3); IDA round 38 B, E2: 474420 / 47447E, the module data's +0x20) its
+			// LimitedProductionAircraftSpots (the XSD's default 0): its share of its player's limit of aircraft of KindOf
+			// LIMITED_PRODUCTION_AIRCRAFT (ParkingPlaceBehavior::ra3AircraftSpotsFull)
+			if (m.has("LimitedProductionAircraftSpots") && m.getInt("LimitedProductionAircraftSpots") > 0)
+				behaviors += "    RA3LimitedProductionAircraftSpots = " + std::to_string(m.getInt("LimitedProductionAircraftSpots")) + "\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("CommandSetUpgrade"))

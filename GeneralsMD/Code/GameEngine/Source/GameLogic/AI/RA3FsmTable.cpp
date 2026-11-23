@@ -6979,6 +6979,21 @@ State *makeJetNeutral( StateMachine *machine, const SageFsm::StateDef &def )
 	return s ? s : SageFsm::makeGap( machine, def );
 }
 
+/// OpenCNC (rules 4, R38-11 (2); IDA round 38 B, E1 + E2: 7F38B0 = 54 UnitAIReturnForLandingState's cleanup (C54378's
+/// 7th slot; r27 w27.c 18411-18453), whose 7F3904 calls the pad interface's vt+0x18 7632D0 releaseSpace; 74C5F0 takes it
+/// out of the landing queue, rally36.c 1341-1372) 54's exit lets its pad go whatever the exit's type: status 171
+/// CLEARED_FOR_LANDING off, out of the airfield's landing queue, releaseSpace. A parked aircraft (812990's 1011 is 54's
+/// child) frees its pad with its next order, and one coming back takes the first free pad, its own or not (test21 R4,
+/// E3: 1398 / 1401 swapped pads). KeepsParkingSpaceWhenAirborne still rules the take-off's release (1002's 812C80:
+/// RA3AirVerticalState) as before. STAND-IN: ours has no landing queue (1020 grants on a pad kept: S2; 763790 / 74C5F0
+/// not ported), so a waiting 1009 takes the first free pad itself (in the order of their updates, not of a queue: the
+/// coordinator 11-23); 718300 (ReturnToProducerSpecialPower) left out (E0). Rules 4 (Pathfinder::ra3Rules4Game) unless
+/// GGC_RA3_PAD_KEPT_OLD=1 (the pad kept while it flies, none taken in 1009: as before)
+static Bool padKeptNew()
+{
+	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD")[0] == '1' );
+}
+
 /// (F10) 1020 UnitAIRequestClearanceState (812990's first, C501D8: enter 7F3830, update 6018F0, cleanup 5B8550; bodies
 /// E0). S2: granted (-> 1019) when the aircraft has a pad kept at its airfield, else not (-> 1: there first, then wait)
 class RA3RequestClearanceState : public SageState
@@ -7017,6 +7032,13 @@ public:
 	virtual StateReturnType onEnter() override { return update(); }
 	virtual StateReturnType update() override
 	{
+		// (rules 4, R38-11 (2), GGC_RA3_PAD_KEPT_OLD; STAND-IN for 763790's landing queue, the coordinator 11-23) no pad
+		// yet: the first free one now, if there is one (JetAIUpdate::ra3TryPad); granted then (S2: a pad kept is 171)
+		if ( padKeptNew() )
+		{
+			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
+				jet->ra3TryPad();
+		}
 		return ownerStatusBit( this, getDef().param ) ? STATE_SUCCESS : STATE_CONTINUE;
 	}
 	virtual void onExit( StateExitType status ) override { }
@@ -8098,7 +8120,19 @@ public:
 		}
 		return result;
 	}
-	virtual void onExit( StateExitType status ) override { releaseChild(); }
+	virtual void onExit( StateExitType status ) override
+	{
+		// (rules 4, R38-11 (2): 7F38B0, whatever the exit's type; GGC_RA3_PAD_KEPT_OLD=1: none of it) its pad let go as it
+		// leaves 54; not when it goes on to the root's own landing rows (S7: 1013 ..., that pad still its target)
+		if ( !m_landHere && padKeptNew() )
+		{
+			Object *obj = getMachineOwner();
+			RA3WeaponStatuses::set( obj, "CLEARED_FOR_LANDING", FALSE );
+			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( obj->getAI() ) )
+				jet->ra3ReleasePad();
+		}
+		releaseChild();
+	}
 	virtual const SageFsm::MachineDef *childDef() override
 	{
 		const JetAIUpdate *jet = dynamic_cast<const JetAIUpdate *>( getMachineOwner()->getAI() );

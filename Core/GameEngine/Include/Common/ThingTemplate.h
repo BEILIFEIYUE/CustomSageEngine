@@ -718,6 +718,7 @@ public:
 		RA3_KIND_CAN_CAPTURE,				///< (S-C1) 7F6DB0: an engineer waits before it takes an enemy building (kindof 70)
 		RA3_KIND_EXPANSION_UNIT,			///< (the exit package, R37-26') 7B6A00: a new one gets its exit path only while its AI is idle (kindof 244)
 		RA3_KIND_ORE_NODE,					///< (the miner package 2, M2) 696E40: a miner leaving its factory passes its structure cells (kindof 159)
+		RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT,	///< (the pad package, R38-11 (3)) 6F48F0 / 723F50: counted against its player's airfields' spots (kindof 266)
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }

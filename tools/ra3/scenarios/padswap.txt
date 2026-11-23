@@ -1,0 +1,51 @@
+# Pads (rules 4, R38-11 (2), GGC_RA3_PAD_KEPT_OLD; IDA round 38 B, E1 + E2: 7F38B0, 54 UnitAIReturnForLandingState's exit,
+# lets the pad go whatever the exit; the original's test21 R4, E3: 1398 / 1401 came back to each other's pads): two
+# Vindicators of one airfield, vA made first (the first pad in the airfield's order), vB second. A first sortie from where
+# they were made (not from 54: KeepsParkingSpaceWhenAirborne keeps the pad in flight, both ways) brings them back to their
+# own pads through 54 (812990, 1011 parked). Second sortie, from 54: vB is sent first, vA a second later; vB, back first
+# (its target nearer), takes the first free pad: vA's (new: the pads let go as they left 54), or its own (=1: kept while
+# they fly); vA the other. New: they swap (the original's), =1: each on its own. Draft (E34 11-23), not the original's
+# numbers: the first pad's place off af (51.3, -23.7 for this facing: airfield.txt's vi at a2 in e31ex4's run), the
+# timings airfield.txt's (an attack from the pad and back: about 700 here).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 20000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn wf enemy SovietWarFactory near start 300 -700 facing 90
+0: spawn wn enemy SovietWarFactory near start 300 -400 facing 90
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+2: af produce AlliedAntiGroundAircraft 2
+# vA alone yet (15 s each): on the first pad
+700: find vA AlliedAntiGroundAircraft near af 0 0
+700: expect vA height < 8
+700: expect vA distance near af 51 -24 < 20
+# vB: the other one (any other pad is nearer that point than the first)
+1100: find vB AlliedAntiGroundAircraft near af -500 500
+1100: expect vB height < 8
+1100: expect vB distance near af 51 -24 > 40
+1100: expect vB distance near af 0 0 < 80
+# first sortie (from where they were made: the pads kept in flight both ways), back through 54 to their own pads
+1150: vA attack wf
+1180: vB attack wn
+2150: expect vA height < 8
+2150: expect vB height < 8
+2150: expect vA distance near af 51 -24 < 20
+2150: expect vB distance near af 51 -24 > 40
+# second sortie (from 54, reloaded): vB first, then vA
+2400: vB attack wn
+2430: vA attack wf
+2450: expect vB height > 20
+2450: expect vA height > 20
+3400: expect vA height < 8
+3400: expect vB height < 8
+3400: expect vA distance near af 0 0 < 80
+3400: expect vB distance near af 0 0 < 80
+# new: swapped (vB on the first pad, vA not: the original's); =1: each on its own
+3400: ifr4new GGC_RA3_PAD_KEPT_OLD expect vB distance near af 51 -24 < 20
+3400: ifr4new GGC_RA3_PAD_KEPT_OLD expect vA distance near af 51 -24 > 40
+3400: ifr4old GGC_RA3_PAD_KEPT_OLD expect vA distance near af 51 -24 < 20
+3400: ifr4old GGC_RA3_PAD_KEPT_OLD expect vB distance near af 51 -24 > 40
+3401: quit

@@ -1,0 +1,58 @@
+# The limit of aircraft (rules 4, R38-11 (3), GGC_RA3_AIRCRAFT_SPOTS_OLD, with R38-11 (2), GGC_RA3_PAD_KEPT_OLD; IDA round 38
+# B, E2: 6F48F0 / 723F50 refuse one more of KindOf LIMITED_PRODUCTION_AIRCRAFT while the player's count of them, alive and
+# queued, is at least its airfields' LimitedProductionAircraftSpots together, 4 an Allied airfield): four Vindicators of
+# af go out from where they were made and come back to their pads through 54, then go out again from 54 (new: their pads
+# let go as they leave). With af alone: no fifth (new: the player's 4 of 4; =1: the pads held while they fly; the pads
+# alone new (GGC_RA3_AIRCRAFT_SPOTS_OLD=1): a fifth goes in, the reason the two go together). Then a second airfield, a2:
+# af makes a fifth (new: 4 of 8, its pads free; =1: held), a2 three more, not a fourth (new: 8 of 8; =1 or the limit
+# old: a2's own four pads, four). The queues are checked right after the orders (airfield.txt's way), while the four are
+# out. Draft (E34 11-23): the rule the original's (E2), no recording of it yet; the timings airfield.txt's.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 60000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn wf enemy SovietWarFactory near start 300 -700 facing 90
+0: spawn wn enemy SovietWarFactory near start 300 -400 facing 90
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+# four (15 s each), not a fifth (airfield.txt's, every way: all four pads taken for them)
+2: af produce AlliedAntiGroundAircraft 4
+3: af produce AlliedAntiGroundAircraft
+4: expect af queue = 4
+1900: group vv AlliedAntiGroundAircraft
+1900: expect objects AlliedAntiGroundAircraft = 4
+1900: expect af queue = 0
+# out from where they were made (the pads kept in flight both ways) and back through 54
+1901: vv#1 attack wf
+1901: vv#2 attack wf
+1901: vv#3 attack wn
+1901: vv#4 attack wn
+2950: expect vv#1 height < 8
+2950: expect vv#2 height < 8
+2950: expect vv#3 height < 8
+2950: expect vv#4 height < 8
+# out again, from 54
+3000: vv#1 attack wf
+3000: vv#2 attack wf
+3000: vv#3 attack wn
+3000: vv#4 attack wn
+3020: expect vv#1 height > 20
+3020: expect vv#4 height > 20
+# af alone: a fifth?
+3030: af produce AlliedAntiGroundAircraft
+3034: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 0
+3034: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 1
+3034: ifr4old GGC_RA3_PAD_KEPT_OLD expect af queue = 0
+# a second airfield: the player's limit 8
+3040: spawn a2 me AlliedAirfield near start -300 650 facing 270
+3050: af produce AlliedAntiGroundAircraft
+3054: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 1
+3054: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 2
+3054: ifr4old GGC_RA3_PAD_KEPT_OLD expect af queue = 0
+3060: a2 produce AlliedAntiGroundAircraft 4
+3064: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 3
+3064: ifr4old GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
+3064: ifr4old GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
+3065: quit
