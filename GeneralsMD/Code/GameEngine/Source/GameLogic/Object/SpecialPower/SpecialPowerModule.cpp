@@ -51,6 +51,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/DeletionUpdate.h"
+#include "GameLogic/Module/AIUpdate.h"	// (rules 4, G-17) ra3HoldWhileLeaving
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -914,8 +915,24 @@ Bool SpecialPowerModule::ra3ConditionsAllow( const Object *target ) const
 //then all we do is initiate the special power, and trust that the update module will
 //do the rest.
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, G-17; 787500 keeps an ability's order 85 while status 93 is on, E1; t22d 1027 / t22c 1021, E3) a unit's
+	power order while it leaves its factory: kept in its AI's one slot, nothing started here (no trigger, no reload), run
+	through here again at the AI update after its exit path ended (AIUpdateInterface::ra3HoldWhileLeaving).
+	GGC_RA3_LEAVING93_OLD=1: never */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3HeldWhileLeaving( Object *me, const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos,
+	Real angle, UnsignedInt options )
+{
+	AIUpdateInterface *ai = me != nullptr ? me->getAI() : nullptr;
+	return ai != nullptr && ai->ra3HoldWhileLeaving( power, target, pos, angle, options );
+}
+
+//-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 {
+	// OpenCNC (rules 4, G-17) kept while it leaves its factory (ra3HeldWhileLeaving)
+	if (ra3HeldWhileLeaving( getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, nullptr, nullptr, INVALID_ANGLE, commandOptions ))
+		return;
 	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}
@@ -938,6 +955,9 @@ void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
+	// OpenCNC (rules 4, G-17) kept while it leaves its factory (ra3HeldWhileLeaving)
+	if (ra3HeldWhileLeaving( getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, obj, nullptr, INVALID_ANGLE, commandOptions ))
+		return;
 	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( obj )) {
 		return;
 	}
@@ -964,6 +984,9 @@ void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt comman
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
+	// OpenCNC (rules 4, G-17) kept while it leaves its factory (ra3HeldWhileLeaving)
+	if (ra3HeldWhileLeaving( getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, nullptr, loc, angle, commandOptions ))
+		return;
 	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}

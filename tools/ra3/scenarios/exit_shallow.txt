@@ -1,0 +1,26 @@
+# exit_shallow (the exit package 2, T22D-3, E44 11-24; rules 4; claude_docs/exit2_1124.md): the Shogun from t22d's naval yard 993
+# (5321.61, 1190.85) facing 135, into the shallow water, no rally point. The ORIGINAL (t22d 1017, E3): out at f2712, straight
+# on for 31 frames (about 102, to (5253, 1266)) where IS_LEAVING_FACTORY goes (its end (5230, 1290) 33 further), one frame
+# still, a left turn, then a grid path south-west / south / south-east to (about 5210, 1150) in the deep water, there at f2790
+# (+78). OURS DIFFERS (a known difference, this package does not change it): 7 takes the Shogun straight to its end in the
+# shallow water (new (5230, 1290) at logic 386, 93 off at 389; =1 the old end (5245.3, 1264.7)) and it stays there. Why the
+# original's 7 ends early and where its new goal comes from is MR-1 b / 85's cut (claude_docs/exit_rows.txt X-10) and the
+# trace window t22d W5 (frames=2711-2792), not this package (claude_docs/exit2_rows.txt EX2-3). REPORT ONLY (the coordinator
+# 11-24: no expectations pinning our non-original behaviour): its reports every 10 frames and at the end; expectations come
+# with X-10 (the original's (about 5210, 1150) by f+78, in the deep water).
+# Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: money 100000
+0: spawn y3 me JapanNavalYard at 5321.61 1190.85 facing 135
+0: spawn p1 me AlliedPowerPlant at 1250 1560 facing 270
+0: spawn p2 me AlliedPowerPlant at 1350 1560 facing 270
+0: spawn p3 me AlliedPowerPlant at 1450 1560 facing 270
+1: y3 upgrade RA3_Upgrade_JapanNavalYardTech3
+2: y3 produce JapanAntiStructureShip
+350: find sh JapanAntiStructureShip near y3 0 0
+every 10: report sh
+500: report sh
+510: quit

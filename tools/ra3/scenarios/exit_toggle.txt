@@ -1,0 +1,62 @@
+# exit_toggle (the exit package 2, G-17 = T22D-2 / T22C-2, E44 11-24; rules 4; claude_docs/exit2_1124.md): a toggle given while
+# the unit is on its exit path (7) runs only after the path ends; of two given meanwhile one takes effect. The original (E1:
+# 802610 sets status 93 IS_LEAVING_FACTORY, 787500 keeps every command while it is on, an ability's order 85 too, the last one
+# wins, 802690 clears 93, 7D9F10 runs the kept one at the next AI update; E3: t22d 1027, the Japanese naval miner out of yard
+# 993 at f3536, ToggleDeployWeapon at f3537 and f3544, at its end f3577, the exit flags gone f3578 (+42), the gun out f3579 (+43),
+# then it stays there, not mining; t22c 1021, the Soviet naval miner out of yard 990 at f7481, ToggleArmorUp at f7482, at its
+# end f7520, the flags gone about f7522, the armour on f7523 (+42)). The same yards' places; the toggles 1 and 8 frames after
+# the miners' first frame (t=313: the calibration e44x2cc). Ours new (GGC_RA3_LEAVING93_OLD unset; e44x2c2c): 93 on from its
+# first frame, both toggles kept (the second over the first), 7 ends at logic 357 (+42), the kept toggle runs at 358 (+43;
+# the Soviet's one frame later than the original's +42, within t22c's 1-2 frames); the Japanese miner then moves one frame
+# (its loop's 105 runs that frame; the mining is called off the next: SupplyTruckAIUpdate's ForbiddenStatus, STAND-IN) and
+# stays 3.3 from its end. =1: each toggle at once, the second refused (its power reloading, 3 s): the gun / armour out from the
+# miner's second frame, on its way out.
+# Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: money 100000
+0: spawn y3 me JapanNavalYard at 5321.61 1190.85 facing 135
+0: spawn sy me SovietNavalYard at 5480.71 628.7 facing -135
+0: spawn r1 me SovietRefinery at 1110.7853 1604.5049 facing -135
+0: spawn jr me JapanRefinery at 5640 1720 facing 270
+0: spawn p1 me AlliedPowerPlant at 1250 1560 facing 270
+0: spawn p2 me AlliedPowerPlant at 1350 1560 facing 270
+0: spawn p3 me AlliedPowerPlant at 1450 1560 facing 270
+2: y3 produce JapanMiner_Naval
+2: sy produce SovietMiner_Naval
+313: find jm JapanMiner_Naval near y3 0 0
+313: find sm SovietMiner_Naval near sy 0 0
+314: jm ability RA3_SpecialPower_ToggleDeployWeapon
+314: sm ability RA3_SpecialPower_ToggleArmorUp
+321: jm ability RA3_SpecialPower_ToggleDeployWeapon
+every 10: report jm sm
+# on the way out: new: 93 on, nothing switched yet; =1: both switched at once
+330: ifr4new GGC_RA3_LEAVING93_OLD expect jm status IS_LEAVING_FACTORY
+330: ifr4new GGC_RA3_LEAVING93_OLD expect sm status IS_LEAVING_FACTORY
+330: ifr4new GGC_RA3_LEAVING93_OLD expect jm nostatus GENERIC_TOGGLE_STATE
+330: ifr4new GGC_RA3_LEAVING93_OLD expect sm nostatus SPECIAL_ARMOR_ACTIVE
+330: ifr4old GGC_RA3_LEAVING93_OLD expect jm nostatus IS_LEAVING_FACTORY
+330: ifr4old GGC_RA3_LEAVING93_OLD expect jm status GENERIC_TOGGLE_STATE
+330: ifr4old GGC_RA3_LEAVING93_OLD expect sm status SPECIAL_ARMOR_ACTIVE
+345: ifr4new GGC_RA3_LEAVING93_OLD expect jm nostatus GENERIC_TOGGLE_STATE
+345: ifr4new GGC_RA3_LEAVING93_OLD expect sm nostatus SPECIAL_ARMOR_ACTIVE
+# the end (new, the package's ends): 7 over at t=355 (93 off), the toggles the next frame
+355: ifr4new GGC_RA3_LEAVING93_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect jm nostatus IS_LEAVING_FACTORY
+355: ifr4new GGC_RA3_LEAVING93_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect jm nostatus GENERIC_TOGGLE_STATE
+355: ifr4new GGC_RA3_LEAVING93_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect sm nostatus SPECIAL_ARMOR_ACTIVE
+356: expect jm status GENERIC_TOGGLE_STATE
+356: expect sm status SPECIAL_ARMOR_ACTIVE
+# once only, and it stays at its end, not mining
+430: expect jm status GENERIC_TOGGLE_STATE
+430: expect sm status SPECIAL_ARMOR_ACTIVE
+430: expect jm notmining
+430: expect sm notmining
+430: expect jm still
+430: expect sm still
+430: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect jm distance at 5221 1281 < 5
+430: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect sm distance at 5381 541 < 2
+430: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect jm distance at 5240.5 1270.5 < 3
+430: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect sm distance at 5400.5 550.5 < 3
+440: quit

@@ -3598,6 +3598,10 @@ StateReturnType AIFollowPathState::onEnter()
 		setAdjustsDestination(false);
 		m_adjustFinal = true;
 	}
+	// OpenCNC (rules 4, G-17; 802610, E1) the exit path's 7 neutral (the miners' modes 9 / 10): status 93 IS_LEAVING_FACTORY on
+	// as RA3UnitFollowPathState sets it (RA3FsmTable.cpp). GGC_RA3_LEAVING93_OLD=1: not
+	if (static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH && AIUpdateInterface::ra3Leaving93On())
+		RA3WeaponStatuses::set(obj, "IS_LEAVING_FACTORY", TRUE);
 	StateReturnType ret = AIInternalMoveToState::onEnter();
 	if (obj->getFormationID() != NO_FORMATION_ID) {
 		AIGroup *group = ai->getGroup();
@@ -3639,6 +3643,14 @@ void AIFollowPathState::onExit( StateExitType status )
 	AIInternalMoveToState::onExit( status );
 	// OpenCNC (rules 4, M3 item 2): the speed cap goes (80BA70, the onExit of AIFollowPathState: state_defs.tsv, E2)
 	RA3Push::onMoveStateExit( getMachineOwner() );
+	// OpenCNC (rules 4, G-17; 802690 (746B00), E1) the neutral 7's end: status 93 off; what was kept meanwhile runs at the next
+	// AI update (ra3LeftFactory). GGC_RA3_LEAVING93_OLD=1: not
+	if (static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH && AIUpdateInterface::ra3Leaving93On())
+	{
+		RA3WeaponStatuses::set(getMachineOwner(), "IS_LEAVING_FACTORY", FALSE);
+		if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+			ra3Ai->ra3LeftFactory();
+	}
 
 	// turn off precision-z-pos when we exit, just in case.
 	AIUpdateInterface *ai = getMachineOwner()->getAI();

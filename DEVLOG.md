@@ -129,6 +129,30 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 出厂包二：出厂终点外推 40 并按 20 格贴（照原版 70C690 / 691500，放行 MR-1 a）、出厂途中的命令和开关等出厂完才执行（状态 93，照 802610 / 802690 / 787500 / 7D9F10）、出厂段直线查询带 AI+1084（0x3C）（GGC_RA3_RALLY_OFFSET40_OLD、GGC_RA3_LEAVING93_OLD、GGC_RA3_EXIT_1084_OLD），默认新
+- **现象**：
+  - 船坞 / 战车工厂 / 精炼厂出来的单位停的出厂终点比原版近 20、按我们的 10 格贴（帝国船坞将军号差 9.5、矿车差 23–28，苏联船坞差 22，盟军船坞差 22）。
+  - 出厂途中按开关（帝国矿车掏枪、苏联矿车开装甲）当场生效，原版要等出厂完下一帧才生效，按两下只算一次。
+  - 出厂段的直线查询把门口站着的友军当成挡路的（原版不挡）。
+- **原因**：
+  - getNaturalRallyPoint 的外推是 2 × 我们的格（20），贴格用 snapPosition（10 格）；原版外推常数 40.0（BE6C40），再用 691500 按脚印贴 20 格（奇 → 格心，偶 → 20k+1）。
+  - 我们从来不置状态 93 IS_LEAVING_FACTORY；开关走 SpecialPowerModule 直接切换，不经 AI 的存命令槽。
+  - 我们的 AI+1084（直线查询读的那一位）只认推挤的 yieldRefused。
+- **依据**：E1 r37 C37-2（70C690 / 691500）、r34 B R34-19（802610 置 93 与 AI+1084、802690 清）、r18 C / r34 A（787500 在 77 / 93 期间存命令、7D9F10 在 93 清后执行）、gp27（68B140 0x3C / 0x3E、7866A0 +31）；E3 原版 t22d（帝国船坞将军号 / 矿车、1027 出厂途中开关）、t22c（苏联船坞无畏舰 / 矿车、1021 开装甲）、t22b（盟军船坞航母、战车工厂矿车）、t38m（三座精炼厂出口点、出口直线查询 b26 = 1）。施工记录 claude_docs/exit2_1124.md，候选行 claude_docs/exit2_rows.txt。
+- **修改**（只在规则 4；每个开关设 1 照旧，三个全设 1 = 以前）：
+  - **RALLY_OFFSET40**（QueueProductionExitUpdate.cpp）：外推 40；出厂路径第一点 ra3SnapExitPoint（Pathfinder::ra3FootprintN 定奇偶）。11 个原版例子（三家船坞、盟军战车工厂、三座精炼厂）逐位相同。
+  - **LEAVING93**：
+    - 7 进入时置 93、离开时清：本地 7（RA3UnitFollowPathState，RA3FsmTable.cpp）和中性 7（Generals 的 AIFollowPathState，矿车模式 9 / 10 用，AIStates.cpp）。
+    - 93 期间普通命令照旧由 aiDoCommand 的 77 / 93 门存；技能 / 开关命令在 SpecialPowerModule 的 doSpecialPower / AtObject / AtLocation 入口存进同一个槽（AIUpdateInterface::ra3HoldWhileLeaving：不 initiate、不 trigger、不开始冷却），后来的盖前面的。
+    - 7 结束时 ra3LeftFactory 记下、叫醒，下一次 AI 更新在状态机之前执行（ra3GiveKeptCommand）。
+    - STAND-IN：矿车开关生效那一帧采矿循环还会跑一帧，下一帧 ForbiddenStatus 才叫停（帝国矿车停在离终点 3.3 处）。
+  - **EXIT_1084**（AIUpdate.h / .cpp）：ra3Ai1084() = yieldRefused 或根机在 7；computePath 的直线查询和 ra3LineNow 都用它。STAND-IN：7 里第一次请求仍走 Generals 的出厂快速路。
+  - 场景：exitloco 69–71 改法 B（用户 11-24 批）；exit_sovref 19–20、exit_wf 34 / 37–38、mining 84（协调方 11-24 批，依据用户 11-22 的常设准许"矿车 / 采矿期望往原版挪"：终点 (1101, 1601) / (1221, 1721)，m1 在逻辑 85 的货 120 → 96）。新场景 exit2_ends、exit_toggle、exit_shallow（只报告：T22D-3 我们和原版不同，等 X-10）、exit_1084。
+- **提交**：（本条）
+- **验证**：
+  - 定标 e44x2cc / x2c2c / x2c3c / x2c4c（HEAD 4e8cce81b）。
+  - 冒烟 e44x2s2（HEAD 4e8cce81b，h 复用 e37a3s 的 d）：构建过，包内 .cpp 没有新警告（AIStates.cpp 一条 C5055 是原有的第 4001 行），加载日志 0 新错误；将军 5 回放、规则 3 回放 0 差，m3f d = h；新场景 d、o 全绿；o = h（g3 / sg / g4 / br / ax / nx，CRC 和失败行）；g3 d = h；g4 / ax 新红 0；mining 66 照旧绿。只记录：g4 28 局、ax 11 局、br 5 局、电脑局 10 局 CRC 变；m4n d 270 / h 260（o = h），m4 没重录。MR-1 a 的 11 个原版例子 d 档全 SAME。
+
 ### 红警 3 · 规则 4 空军包三：新飞机出厂即进 54（照原版命令 61 → 796E70）、起降步子照 6FAF10 并导入 SlowDownTime、起降两点 + 容差、z 直接写不留升力漂移、"要装弹"条件照 7251E0（GGC_RA3_EXIT_CMD61_OLD、GGC_RA3_VSTEP_6FAF10_OLD、GGC_RA3_RELOAD_7251_OLD），默认新
 - **现象**：
   - 航母无人机打完一发不回头，一直飞到目标中心才掉头，每架多飞约 20 帧（原版开火下一帧就回，离目标 185–194）。

@@ -55,14 +55,20 @@ static UnsignedInt exitDelayOf(const QueueProductionExitUpdateModuleData *d)
 //-------------------------------------------------------------------------------------------------
 /// OpenCNC (rules 4, the exit package P1; IDA round 37 R37-26' / C37-1, claude_docs/r37_result_C.md, E1 + E2; t35d
 /// 1922, E3): the original's exit (7B6A00, QueueProductionExitUpdate's exit interface C1EB3C, built by 7E0BC0): its gate
-/// (=1: as before). Not here (the user 11-23: until an original recording of a naval yard's ship): the end of the path
-/// (70C690's 40 out, 691500's 20-unit snap; claude_docs/exit_rows.txt X-11) and 7B6A00's one point without a rally point
-/// (2813; X-10)
+/// (=1: as before); (the exit package 2, MR-1 a; the user 11-24 10:50 Toronto, after t22d / t22c / t22b, E3: the three
+/// factions' naval yards' and the war factory's ends, and t38m's three refineries) the end of its path: 70C690's 40 out and
+/// 691500's 20-unit snap (=1: as before). Not here: 7B6A00's one point without a rally point (2813; claude_docs/exit_rows.txt
+/// X-10)
 static Bool ra3ExitOld( const char *v ) { return v != nullptr && v[0] == '1'; }
 /// (P1) the gate on the exit path's command, unless GGC_RA3_EXIT_EXPANSION_GATE_OLD=1
 static Bool ra3ExpansionGateOn()
 {
 	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV("GGC_RA3_EXIT_EXPANSION_GATE_OLD") );
+}
+/// (MR-1 a) the natural rally point pushed out 40 (70C690) and the exit snapped as 691500, unless GGC_RA3_RALLY_OFFSET40_OLD=1
+static Bool ra3RallyOffset40On()
+{
+	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV("GGC_RA3_RALLY_OFFSET40_OLD") );
 }
 
 /// (P1; 76C560, r27 w27.c 1486-1503, E1: the AI's vt+0x208) idle as the original's exit asks it: dead (the object's +1137
@@ -92,6 +98,22 @@ static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
 	if ( !obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_EXPANSION_UNIT ) || !ra3ExpansionGateOn() )
 		return FALSE;
 	return !ra3IdleAsExitGate( obj, ai );
+}
+
+/// (MR-1 a; 691500 exit37.c 29-64, the footprint's count 688400 r27 gs27.c 3260-3282, E1; t38m 7B6EA4 (1021, 1521) / (1181,
+/// 1701) / (2581, 1101) and t22d / t22c / t22b's ten ends, E3) the exit path's first point on Red Alert 3's 20-unit cells by
+/// the object's footprint: n = Pathfinder::ra3FootprintN (D = 2 x the bounding radius, 20 < D < 40: 40; int(D x 0.05 + 0.3),
+/// at least 1; the template's PathfindDiameter (+272) not mapped, as there: no Red Alert 3 unit has one); odd n: the cell's
+/// centre ((trunc(x / 20) + 0.5) x 20; the Shogun's (5810, 1130)), even n: the corner rounded to, (round(x / 20) + 0.05) x 20
+/// = 20k + 1 (a miner, the Dreadnought, the Carrier). z: the ground's there, as snapPosition's
+static void ra3SnapExitPoint( const Object *obj, Coord3D *pos )
+{
+	const Bool odd = ( Pathfinder::ra3FootprintN( obj ) & 1 ) != 0;
+	const Int X = odd ? (Int)( pos->x * 0.05f ) : (Int)( pos->x * 0.05f + 0.5f );
+	const Int Y = odd ? (Int)( pos->y * 0.05f ) : (Int)( pos->y * 0.05f + 0.5f );
+	pos->x = ( (Real)X + ( odd ? 0.5f : 0.05f ) ) * 20.0f;
+	pos->y = ( (Real)Y + ( odd ? 0.5f : 0.05f ) ) * 20.0f;
+	pos->z = TheTerrainLogic->getLayerHeight( pos->x, pos->y, LAYER_GROUND );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -185,7 +207,12 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 		Coord3D tmp;
 		getNaturalRallyPoint(tmp);
 		// Grid it.
-		TheAI->pathfinder()->snapPosition(newObj, &tmp);
+		// OpenCNC (rules 4, MR-1 a): as 691500, on Red Alert 3's 20-unit cells (ra3SnapExitPoint); GGC_RA3_RALLY_OFFSET40_OLD=1:
+		// our 10-unit cells, as before
+		if (ra3RallyOffset40On())
+			ra3SnapExitPoint(newObj, &tmp);
+		else
+			TheAI->pathfinder()->snapPosition(newObj, &tmp);
 		std::vector<Coord3D> exitPath;
 		exitPath.push_back(tmp);
 
@@ -343,7 +370,10 @@ Bool QueueProductionExitUpdate::getNaturalRallyPoint( Coord3D& rallyPoint, Bool 
 	{
 		Vector3 offset = p;
 		offset.Normalize();
-		offset *= (2*PATHFIND_CELL_SIZE_F);
+		// OpenCNC (rules 4, MR-1 a; 70C690 exit37.c 446-519, 70C707 movss xmm6,[BE6C40] = 40.0, E1 + E2): pushed out 40, not
+		// two of our cells (20), unless GGC_RA3_RALLY_OFFSET40_OLD=1 (a refinery's (75, 0) -> (115, 0), a naval yard's (90, 0) ->
+		// (130, 0), a war factory's (80, 20) -> (118.8, 29.7))
+		offset *= ra3RallyOffset40On() ? 40.0f : (2*PATHFIND_CELL_SIZE_F);
 		p+=offset;
 	}
 

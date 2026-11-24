@@ -16,6 +16,11 @@ messages: on
 0: spawn rf me SovietRefinery at 1100 1720 facing 270
 8: find m SovietMiner near rf 0 0
 every 151: report m
-17: expect m distance at 1100.5 1630.5 < 4
-18: expect m distance at 1100.5 1630.5 < 4
+# (the exit package 2, MR-1 a, E44 11-24) the original's end now (115 ahead, 691500's snap: (1101, 1601), as t38m's 979 / 981 /
+# 985, E3), at it t=26-27 (e44x2c3c; the coordinator 11-24, the user's 11-22 leave for miner moves toward the original);
+# GGC_RA3_RALLY_OFFSET40_OLD=1: the old end
+17: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1100.5 1630.5 < 4
+18: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1100.5 1630.5 < 4
+26: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1101 1601 < 4
+27: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1101 1601 < 4
 200: quit

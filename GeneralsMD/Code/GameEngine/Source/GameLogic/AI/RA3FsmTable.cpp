@@ -637,6 +637,7 @@ static Bool noPick( State *state )
 /// (SG2, MAYADJUST; R38A R38-01, E1: 6FBFD0 = not PARACHUTING (status 8), not IS_LEAVING_FACTORY (status 93), then the
 /// +124) nor for a unit dropping or leaving its factory: the exit path's end (the rally point) as it is (exitloco 60 / 70).
 /// Ours never sets 93: STAND-IN, a machine of 7's exit (CHILD_EXIT_PRODUCTION; 7 sets 93 first, 802610)
+/// (G-17: 7 sets 93 now, as 802610, unless GGC_RA3_LEAVING93_OLD=1: the same window; the machine's flag kept)
 static Bool pickBarred( State *state )
 {
 	if ( noPick( state ) )
@@ -3866,6 +3867,13 @@ public:
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai && exitProduction() )
 			ai->setCanPathThroughUnits( TRUE );
+		// OpenCNC (rules 4, G-17 = T22D-2 / T22C-2; R34-19 / R38-01, E1: 802610 sets status 93 IS_LEAVING_FACTORY before it
+		// builds its child, 802690 (746B00) clears it; while it is on, 787500 keeps every command in its one slot and 7D9F10 runs
+		// it at the first AI update with 93 off; t22d 1027 / t22c 1021, E3) 93 on first; ours keeps a command meanwhile in
+		// aiDoCommand's 77 / 93 gate, a power's order in SpecialPowerModule (ra3HoldWhileLeaving). The neutral 7 (Generals'
+		// AIFollowPathState: the miners' modes 9 / 10) the same (AIStates.cpp). GGC_RA3_LEAVING93_OLD=1: not
+		if ( exitProduction() && AIUpdateInterface::ra3Leaving93On() )
+			RA3WeaponStatuses::set( getMachineOwner(), "IS_LEAVING_FACTORY", TRUE );
 		// (P-D PF-15 M-21; R34-19, E1: 802610) rules 4, GGC_RA3_EXITLOCO_OLD unset: the set it has kept (state +36 = AI+544)
 		// and set 17 EXITING_PRODUCTION_STRUCTURE taken (7A9750: the same one, yes; the object has none, no and -1)
 		// STAND-IN: taken only where set 17 can move (ra3LocomotorSetWorksHere): ours makes the set's locomotors anew
@@ -3898,6 +3906,14 @@ public:
 		}
 		m_keptSet = (Int)LOCOMOTORSET_INVALID;
 		leavePath( getMachineOwner() );
+		// OpenCNC (rules 4, G-17; 802690 (746B00), E1) status 93 off; what was kept meanwhile runs at the next AI update (7D9F10:
+		// t22d 1027's gun the frame after the exit flags went, t22c 1021's armour, E3). GGC_RA3_LEAVING93_OLD=1: not
+		if ( exitProduction() && AIUpdateInterface::ra3Leaving93On() )
+		{
+			RA3WeaponStatuses::set( getMachineOwner(), "IS_LEAVING_FACTORY", FALSE );
+			if ( ai )
+				ai->ra3LeftFactory();
+		}
 	}
 protected:
 	virtual void prepareChild( SageChildMachine *child ) override

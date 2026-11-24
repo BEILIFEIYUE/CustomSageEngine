@@ -81,5 +81,9 @@ every 60: report m1 m2 m3
 # a trip as the original's, E3): on the turntable 1 frame earlier, 15 frames of 8 by logic 85 (120). GGC_RA3_DOCK_BESTBONE_OLD=1:
 # 112 as before
 170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4old GGC_RA3_DOCK_BESTBONE_OLD expect m1 cargo = 112
-170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD expect m1 cargo = 120
+# (the exit package 2, MR-1 a, E44 11-24; the coordinator 11-24, the user's 11-22 leave for mining moves toward the original)
+# m1's exit end now the original's ((115, 0) snapped: (1101, 1601), as t38m's 979 / 981 / 985, E3), 29.5 farther: on the
+# turntable 3 frames later, 12 frames of 8 by logic 85 (96; M2-12's forecast). GGC_RA3_RALLY_OFFSET40_OLD=1: 120 as before
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect m1 cargo = 120
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect m1 cargo = 96
 2100: quit

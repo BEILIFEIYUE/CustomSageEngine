@@ -1,0 +1,32 @@
+# exit_1084 (the exit package 2, T38-1, E44 11-24; rules 4; claude_docs/exit2_1124.md): AI+1084 while leaving the factory. The
+# original (E1: 802610 sets AI+1084, 802690 clears it; 68B140's query flags 0x3C with it, 0x3E without: 0x02, a standing
+# friend, blocks the line only without it; 7866A0 flags the path +31 with it; E3: t38m's three exit line queries b26 = 1, the
+# other ten 0). A Hammer from a Soviet war factory (1100, 1720) facing 0 to its rally point (1600, 1721), a Conscript standing
+# on the line at (1400, 1721) (its path priority below the Hammer's: 0x20 does not stop it). Ours new (GGC_RA3_EXIT_1084_OLD
+# unset; e44x2c4c): the second leg's request (logic 191) is served at once, "line query 0x3C through, flagged" (requestPath's
+# ra3LineNow and computePath's query as one), the Conscript asked to give way (48); =1: the line refused (0x3E), the grid20
+# search's path (flagged: it passes a friend), the Conscript asked the same. Where the two drive is the same here (the
+# search's path is the straight one once the Conscript gives way): these lines hold what both do; which way the path came is
+# in the log (GGC_RA3_PUSH_LOG=<the Hammer's id>, 981): the smoke's extra (~/p2tools/land/diag/e44/ana/exit2_extra.py) reads it.
+# Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Soviet
+messages: on
+0: anchor at 1520 1980
+0: money 100000
+0: spawn sw me SovietWarFactory at 1100 1720 facing 0
+0: spawn p1 me SovietPowerPlantAdvanced at 1215 1934 facing 90
+0: spawn p2 me SovietPowerPlant at 1215 2234 facing 90
+0: spawn bk me SovietAntiInfantryInfantry at 1400 1721 facing 180
+1: sw rally at 1600 1721
+2: sw produce SovietAntiVehicleVehicleTech1
+163: find hm SovietAntiVehicleVehicleTech1 near sw 0 0
+every 16: report hm bk
+# on the line, not round it (both ways here: the Conscript gives way)
+230: expect hm distance at 1432 1721 < 8
+# at the rally point; the Conscript stepped aside
+300: expect hm distance at 1600 1720 < 3
+300: expect hm still
+300: expect bk distance at 1400 1721 > 20
+310: quit

@@ -771,6 +771,23 @@ public:
 	/// (ra3GiveKeptCommand). TRUE: kept. STAND-IN: only while our busy / frozen deadline runs (it gives back), only
 	/// RA3SpecialAbilityUpdate's powers. Rules 4; GGC_RA3_ABILITY_KEEPPOWER_OLD=1: none (RA3SpecialAbilityUpdate)
 	Bool ra3KeepPowerOrder( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
+	/// OpenCNC (rules 4, G-17; 787500 keeps every command while status 93 IS_LEAVING_FACTORY is on, an ability's order 85 too,
+	/// R18 C / R34 A, E1; t22d 1027 / t22c 1021, E3) a power's order (SpecialPowerModule: a toggle, an ability; the player's,
+	/// the AI player's, a scenario's) while 93 is on (RA3UnitFollowPathState: leaving its factory): kept in the one slot as
+	/// ra3KeepPowerOrder keeps one (the last one wins), nothing started (no trigger, no reload), run through its module at the AI
+	/// update after the exit path ended (ra3LeftFactory). TRUE: kept. GGC_RA3_LEAVING93_OLD=1 (93 never set) or
+	/// GGC_RA3_DIG_KEEP_ORDER_OLD=1 (aiDoCommand's gate off): never
+	Bool ra3HoldWhileLeaving( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
+	/// (G-17; 802690 clears 93, 7D9F10 runs the kept command at the next AI update, before the machine) the exit path (7) has
+	/// ended: a command or a power's order kept while 93 was on (aiDoCommand's gate, ra3HoldWhileLeaving) runs then
+	void ra3LeftFactory();
+	/// (G-17) rules 4 and GGC_RA3_LEAVING93_OLD unset: 7 (RA3UnitFollowPathState, the neutral AIFollowPathState) sets status 93
+	static Bool ra3Leaving93On();
+	/// OpenCNC (rules 4, T38-1; 68B140 arg7, 7866A0, E1; t38m's three exit queries b26 = 1, E3) AI+1084 as the line query reads
+	/// it: one asked refused (RA3PushState::yieldRefused), or leaving its factory (802610 sets it, 802690 clears it: the root in
+	/// 7). TRUE: the query's flags 0x3C (a standing friend does not block the line; else 0x3E) and the path flagged (+31).
+	/// GGC_RA3_EXIT_1084_OLD=1: the first only, as before
+	Bool ra3Ai1084() const;
 	static Bool ra3StoredCommandsOn();	///< GGC_RA3_STORED_OLD=1: none
 	static Bool ra3StoredLog();
 	/// OpenCNC (rules 4, S-B = SM-04 W-3a; r28 C 28.3, r29 C 29.4.2, r30 C 30.4.4, r34 A (c), E1: 787500 -> 6EFC50) the
@@ -1145,6 +1162,7 @@ private:
 	Coord3D				m_ra3KeptPowerPos;
 	Real				m_ra3KeptPowerAngle = 0.0f;
 	UnsignedInt			m_ra3KeptPowerOptions = 0;
+	Bool				m_ra3GiveKeptAfterExit = FALSE;	///< (G-17) see ra3LeftFactory (not saved, not in the CRC, as m_ra3KeptWhileIgnoring)
 	Int					m_ra3DupType = -1;			///< (S-B) see ra3DupDrops: the last command passed (AI+1188; -1 none), its point
 	Coord3D				m_ra3DupPos;				///< (AI+1196), object (AI+1208) and the frame it passed (AI+1284); saved (version 11)
 	ObjectID			m_ra3DupTarget = INVALID_ID;

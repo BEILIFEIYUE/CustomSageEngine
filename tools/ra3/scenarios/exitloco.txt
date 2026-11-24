@@ -66,9 +66,16 @@ players: 1
 1100: expect cv still
 1100: expect dr still
 1100: expect sh still
-1100: expect cv distance at 1150 1260 < 30
-1100: expect dr distance at 1350 1260 < 30
-1100: expect sh distance at 1550 1210 < 30
+# (the exit package 2, MR-1 a, E44 11-24; the user's ok 11-24 10:50 Toronto, change B of claude_docs/exit_1123.md section 9;
+# t22d / t22c / t22b, E3: the Imperial, Soviet and Allied yards' ends as 70C690 / 691500 give them) the natural rally point
+# pushed out 40 (130 ahead) and snapped as 691500 (the ships' footprints): the ends (1161, 1221) / (1361, 1221) / (1550, 1170);
+# GGC_RA3_RALLY_OFFSET40_OLD=1: the old points
+1100: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect cv distance at 1150 1260 < 30
+1100: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect cv distance at 1161 1221 < 30
+1100: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect dr distance at 1350 1260 < 30
+1100: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect dr distance at 1361 1221 < 30
+1100: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect sh distance at 1550 1210 < 30
+1100: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect sh distance at 1550 1170 < 30
 1100: expect cv water
 1100: expect dr water
 1100: expect sh water

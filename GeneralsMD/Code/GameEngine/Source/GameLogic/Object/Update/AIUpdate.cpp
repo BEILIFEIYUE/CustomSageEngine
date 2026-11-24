@@ -994,8 +994,9 @@ Bool AIUpdateInterface::ra3LineNow()
 	pf->ra3SetLineMoving(lineMoving ? getObject()->getID() : INVALID_ID);
 	pf->setIgnoreObstacleID(getIgnoredObstacleID());
 	Bool passed = FALSE;
+	// (rules 4, T38-1) AI+1084 as computePath's line query reads it (ra3Ai1084)
 	const Bool through = pf->ra3LineQuery(getObject(), *getObject()->getPosition(), m_requestedDestination,
-		m_ra3Push.yieldRefused ? 0x3C : 0x3E, FALSE, &passed);
+		ra3Ai1084() ? 0x3C : 0x3E, FALSE, &passed);
 	pf->setIgnoreObstacleID(INVALID_ID);
 	pf->ra3SetLineMoving(wasMoving);
 	return through;
@@ -1804,6 +1805,29 @@ UpdateSleepTime AIUpdateInterface::update()
 		if (ra3FrozenNow())
 			return UPDATE_SLEEP_NONE;
 	}
+	// OpenCNC (rules 4, G-17; 7D9F10 aiupd.c 421-440 with 802690, E1; t22d 1027 / t22c 1021, E3: the toggle the frame after
+	// the exit flags went) what was kept while it left its factory (status 93: aiDoCommand's gate, ra3HoldWhileLeaving) runs
+	// at the first AI update after 7 ended (ra3LeftFactory), before the machine: a power's order through its module, a command
+	// given back below (ra3GiveKeptCommand). While 93, 77 or the frozen time is on again it waits; a busy time's end gives it
+	// itself (above)
+	if (m_ra3GiveKeptAfterExit)
+	{
+		static const Int ra3Ignore77 = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+		static const Int ra3Leaving93 = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+		Object *ra3Me = getObject();
+		if (ra3Me->isEffectivelyDead() || !m_ra3KeptWhileIgnoring || m_ra3BusyUntil != 0)
+			m_ra3GiveKeptAfterExit = FALSE;
+		else if (!((ra3Ignore77 >= 0 && RA3WeaponStatuses::isOn(ra3Me, ra3Ignore77)) ||
+		           (ra3Leaving93 >= 0 && RA3WeaponStatuses::isOn(ra3Me, ra3Leaving93)) || ra3FrozenNow()))
+		{
+			m_ra3GiveKeptAfterExit = FALSE;
+			if (ra3StoredLog())
+				fprintf(stderr, "[ra3stored] frame %u object %u: out of its factory: the command kept meanwhile runs\n",
+					TheGameLogic->getFrame(), (unsigned)ra3Me->getID());
+			ra3GiveKeptCommand();
+		}
+		subMachineSleep = UPDATE_SLEEP_NONE;
+	}
 	if (m_ra3RestorePending && m_ra3HasStored && !getObject()->isEffectivelyDead() && ra3StoredWaits())
 	{
 		subMachineSleep = UPDATE_SLEEP_NONE;
@@ -2040,6 +2064,10 @@ UpdateSleepTime AIUpdateInterface::update()
 	RELEASE_CRASH(("If ALLOW_SURRENDER is ever defined, this code must be redone to do proper SLEEPY updates. (srj)"));
 	doSurrenderUpdateStuff();
 #endif
+
+	// (G-17) 7 ended in this update with a command kept: the next frame's update gives it (ra3LeftFactory)
+	if (m_ra3GiveKeptAfterExit)
+		subMachineSleep = UPDATE_SLEEP_NONE;
 
 	m_isInUpdate = FALSE;
 
@@ -2797,7 +2825,10 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// (above)
 	}
 	else if (ra3E1 && !m_isBlockedAndStuck && (TheTerrainLogic->getLayerForDestination(destination) == getObject()->getLayer() || (ra3LineNew && ra3Line != RA3_LINE_NONE))) {
-		const Bool ai1084 = m_ra3Push.yieldRefused;
+		// OpenCNC (rules 4, T38-1) AI+1084: one asked refused, or leaving its factory (the root in 7: 802610 / 802690; t38m's three
+		// exit queries b26 = 1, E3) unless GGC_RA3_EXIT_1084_OLD=1 (ra3Ai1084). STAND-IN: the first request in 7 still takes
+		// Generals' quick path above (canPathThroughUnits), flagged as this one would be
+		const Bool ai1084 = ra3Ai1084();
 		Bool passed = FALSE;
 		const UnsignedInt flags = ai1084 ? 0x3C : 0x3E;
 		if (ra3Line == RA3_LINE_OFFMAP || (ra3Line == RA3_LINE_QUERY && TheAI->pathfinder()->ra3LineQuery(getObject(), *getObject()->getPosition(), originalDestination, flags, FALSE, &passed))) {
@@ -4945,6 +4976,68 @@ Bool AIUpdateInterface::ra3KeepPowerOrder( const SpecialPowerTemplate *power, co
 		fprintf(stderr, "[ra3stored] frame %u object %u: power %s at %s kept, not run (busy / frozen)\n", TheGameLogic->getFrame(),
 			(unsigned)getObject()->getID(), power->getName().str(), target != nullptr ? "an object" : pos != nullptr ? "a place" : "none");
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, G-17) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3Leaving93On()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LEAVING93_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool AIUpdateInterface::ra3HoldWhileLeaving( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle,
+	UnsignedInt options )
+{
+	if (power == nullptr || !ra3Leaving93On() || !ra3StoredCommandsOn() || !RA3StateMachine::usedFor(getObject()) ||
+	    RA3Orders::givingModuleOrder() || getObject()->isEffectivelyDead())
+		return FALSE;
+	if (GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DIG_KEEP_ORDER_OLD")[0] == '1')
+		return FALSE;
+	static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+	if (!(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving)))
+		return FALSE;
+	// (as ra3KeepPowerOrder's slot: over the command kept before; a command after it drops it, aiDoCommand's gate)
+	m_ra3KeptPower = power;
+	m_ra3KeptPowerTarget = target != nullptr ? target->getID() : INVALID_ID;
+	m_ra3KeptPowerAtPos = target == nullptr && pos != nullptr;
+	if (m_ra3KeptPowerAtPos)
+		m_ra3KeptPowerPos = *pos;
+	m_ra3KeptPowerAngle = angle;
+	m_ra3KeptPowerOptions = options;
+	m_ra3HasCurrent = FALSE;
+	m_ra3HasStored = FALSE;
+	m_ra3RestorePending = FALSE;
+	m_ra3KeptWhileIgnoring = TRUE;
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: power %s at %s kept, not run (IS_LEAVING_FACTORY)\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), power->getName().str(), target != nullptr ? "an object" : pos != nullptr ? "a place" : "none");
+	return TRUE;
+}
+
+void AIUpdateInterface::ra3LeftFactory()
+{
+	if (!m_ra3KeptWhileIgnoring || getObject()->isEffectivelyDead())
+		return;
+	m_ra3GiveKeptAfterExit = TRUE;
+	wakeUpNow();
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: out of its factory (7 ended): the kept one at the next AI update\n",
+			TheGameLogic->getFrame(), (unsigned)getObject()->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, T38-1) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3Ai1084() const
+{
+	if (m_ra3Push.yieldRefused)
+		return TRUE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_EXIT_1084_OLD");
+	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || getStateMachine() == nullptr)
+		return FALSE;
+	return getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH;
 }
 
 //-------------------------------------------------------------------------------------------------
