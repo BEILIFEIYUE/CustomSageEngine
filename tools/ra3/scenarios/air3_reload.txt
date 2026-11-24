@@ -1,0 +1,92 @@
+# Rules 4, T38-12 / AIR3-12 (air package 3, GGC_RA3_RELOAD_7251_OLD; IDA round 23 B 23.4.5.2 and round 24 B C1, E1: the
+# aircraft roots' condition 7F2540 -> 54 is 7251E0 alone, every weapon's clip empty and its reload type not AUTO). The
+# carrier's drones as the original's test21 R1 / t38w (claude_docs/r38_trace_decode_t38wk.md section 3, E3): the carrier
+# 725 from an Allied airfield; each drone fires its one missile and goes from 10 to 54 through that condition the next
+# frame, 185-194 from the airfield's centre (straight at 15 a frame, then an arc of about 8 frames), and is back in at
+# +119 / 131 / 135 / 147 / 161 from the order. Here the carrier 724 from an enemy Allied airfield. New: the drone turns
+# back after its shot and never comes within 100 of the airfield's centre; =1 (Generals' gate first: the drone's missile
+# is not RETURN_TO_BASE, the condition never holds): its 10 flies on to the target's centre (ours, claude_docs/
+# air3_plan_1123.md 9.2: 14.9 from it as 10 ends, logic 78 against a war factory).
+# Ours (the calibration run e37a3dc, logic = t + 2; claude_docs/air3_1123.md): born 23 / 31 / 39 / 47 / 55, up in 9 (R1 9),
+# 10 -> 54 37 frames later (R1 37) the frame after the missile, 164-165 from the airfield's centre (R1 185-194: our first
+# shot is nearer), nearest 157 (t 68), 54 -> 1010 42-51 (R1 43-51), 1010 -> in 9-11 (R1 10-13), in at +116 / 132 / 132 /
+# 145 / 154 from the order (R1 +119 / 131 / 135 / 147 / 161); =1: on to the centre (0 at t 75), the last in at t 195.
+# Map: -ra3skirmish map_mp_2_feasel1 (as air_drone_return.txt: the sea west of the first start position, the shore east
+# of it); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
+0: spawn ef enemy AlliedAirfield at 1100 2280 facing 180
+3: cv attack ef
+24: find d1 AlliedAttackDrone near cv 0 0
+24: measure d1 vs ef
+60: expect objects AlliedAttackDrone = 5
+# new: back after the shot, never within 140 of the target's centre (orig: turns at 185-194, an arc of radius about 36)
+40: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+42: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+44: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+46: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+48: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+50: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+52: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+54: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+56: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+58: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+60: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+62: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+64: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+66: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+68: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+70: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+72: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+74: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+76: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+78: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+80: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+82: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+84: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+86: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+88: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+90: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+92: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+94: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+96: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+98: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+100: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+102: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+104: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+106: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+108: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+110: ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 140
+# =1: on to the target's centre (ours at a war factory: there at logic 77, 10 done at 78)
+73: ifr4old GGC_RA3_RELOAD_7251_OLD expect d1 distance ef < 40
+75: ifr4old GGC_RA3_RELOAD_7251_OLD expect d1 distance ef < 10
+110: expect d1 shots >= 1
+110: measure d1 report
+# all back in (orig +161 at 725, the order at logic 5; ours with the package +154: the last in at t 157)
+156: ifr4new GGC_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 1
+157: ifr4new GGC_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 0
+195: expect objects AlliedAttackDrone = 0
+195: expect cv health = 1500
+60: report d1
+61: report d1
+62: report d1
+63: report d1
+64: report d1
+65: report d1
+66: report d1
+67: report d1
+68: report d1
+69: report d1
+70: report d1
+71: report d1
+72: report d1
+73: report d1
+74: report d1
+75: report d1
+76: report d1
+77: report d1
+78: report d1
+79: report d1
+80: report d1
+81: report d1
+196: quit

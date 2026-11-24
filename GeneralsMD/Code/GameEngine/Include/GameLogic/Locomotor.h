@@ -279,6 +279,8 @@ private:
 	Real											m_ra3AttackPathTrailMaxScale = 1;	///< OpenCNC (S-E3 W-7): Red Alert 3's AttackPathTrailDistanceMaxScale (1.0: XSD's default)
 	Real											m_ra3TakeOffAndLandingSpeed = 0;	///< OpenCNC (F10, test16): Red Alert 3's TakeOffAndLandingSpeed, a frame's (Locomotor::getRA3TakeOffAndLandingSpeed; 0: not given)
 	Real											m_ra3TakeOffAndLandingSlowDownDelta = 0;	///< OpenCNC (F10, test16): Red Alert 3's TakeOffAndLandingSlowDownDelta
+	Real											m_ra3TakeOffAndLandingSlowDownTime = 2.0f;	///< OpenCNC (rules 4, T38-11 / W-05): Red Alert 3's TakeOffAndLandingSlowDownTime, seconds (the XSD's default 2 s; 6FAF10's what is left / ceil(15 x it))
+	Real											m_ra3TakeOffAndLandingEasing = -1.0f;	///< OpenCNC (rules 4, T38-11): with EasingTakeOffAndLanding its EasingPercentage (6FAF10); below 0: without
 	Real											m_ra3CirclingSpeed = 0;	///< OpenCNC (Red Alert 3's CirclingSpeed, test10): the speed it circles at with nothing to do (maintainCurrentPositionWings), a part of its top speed (the leeched drone's 50%: 75 of 150, below its least speed); 0: its least speed, as Zero Hour's
 	Real											m_ra3FastTurnRadius = 0;	///< OpenCNC (IDA round 14, 14.4.1): Red Alert 3's FastTurnRadius (with RA3ReorientAtStart; Locomotor::ra3NewPath)
 	UnsignedInt										m_ra3Surfaces = 0;	///< OpenCNC (e7_surf): Red Alert 3's Surfaces bits (RA3Surfaces; 0: not given, Zero Hour's data)
@@ -385,6 +387,8 @@ public:
 	/// TakeOffAndLandingSlowDownDelta: its aircraft go straight up and down at that speed, slower near the end
 	Real getRA3TakeOffAndLandingSpeed() const { return m_template->m_ra3TakeOffAndLandingSpeed; }
 	Real getRA3TakeOffAndLandingSlowDownDelta() const { return m_template->m_ra3TakeOffAndLandingSlowDownDelta; }
+	Real getRA3TakeOffAndLandingSlowDownTime() const { return m_template->m_ra3TakeOffAndLandingSlowDownTime; }	///< (rules 4, T38-11) seconds
+	Real getRA3TakeOffAndLandingEasing() const { return m_template->m_ra3TakeOffAndLandingEasing; }	///< (rules 4, T38-11) below 0: no EasingTakeOffAndLanding
 	Real getRA3TakeOffEasing() const { return m_template->m_takeOffAndLandingEasing; }	///< (S-E2b W-3d) EasingPercentage: JetAIUpdate::ra3BornRiseStep
 	Real getMinSpeed() const;
 	Real getMinTurnSpeed() const;

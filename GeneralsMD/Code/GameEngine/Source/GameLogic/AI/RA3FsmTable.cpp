@@ -6794,6 +6794,7 @@ const SageFsm::CommandDef COMMANDS[] =
 //   S3 7F2540's 7251E0 (IDA round 23 B 23.4.5.2, E1: every slot's every weapon with an empty clip and a reload type not
 //      AUTO): JetAIUpdate::isOutOfSpecialReloadAmmo and every weapon empty and not AUTO_RELOAD
 //      (GGC_RA3_AIRCRAFT_RELOAD_OLD=1: isOutOfSpecialReloadAmmo only)
+//      (rules 4, T38-12 / AIR3-12: 7251E0 alone, without that gate; GGC_RA3_RELOAD_7251_OLD=1: as before)
 //   S4 81C520 (the helicopters' 91 -> 1): resolved, IDA round 23 B 23.3.2 (rescue_81C520.c, E1): no weapon or one not
 //      busy, and not 81C350 (the object's): F3's attackOutOfRange, as used (no change)
 //   S5 80DD30 (IDA round 23 B 23.4.5.2, E1): the goal within 0.75 x the current locomotor template's +324 in 2D -> status
@@ -6856,11 +6857,26 @@ Bool aircraftReloadOld()
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_RELOAD_OLD")[0] == '1';
 	return old;
 }
+/// OpenCNC (rules 4, T38-12 / AIR3-12; IDA round 23 B 23.4.5.2 and round 24 B C1, E1: 7F2540 = the owner has a weapon set
+/// (owner+892) and 7251E0, every weapon in it with its clip empty and a reload type not AUTO, nothing more; the original's
+/// t38w, E3: the carrier's drones go from 10 to 54 through this condition the frame after their one missile, 185-194 from
+/// the target; ours, claude_docs/air3_plan_1123.md 9.3, E3: with Generals' gate first (isOutOfSpecialReloadAmmo counts
+/// only RETURN_TO_BASE weapons) the drone's missile (not RETURN_TO_BASE) never made it true, and its 10 flew on over the
+/// target) in a rules-4 game (Pathfinder::ra3Rules4Game) 7251E0 alone; the weapon set: an object with a weapon
+/// (STAND-IN: Object::hasAnyWeapon; ours has a weapon set always). GGC_RA3_RELOAD_7251_OLD=1: Generals' gate first, as
+/// before
+Bool reload7251Old()
+{
+	return !Pathfinder::ra3Rules4Game() ||
+		( GGC_LOGIC_ENV("GGC_RA3_RELOAD_7251_OLD") && GGC_LOGIC_ENV("GGC_RA3_RELOAD_7251_OLD")[0] == '1' );
+}
 Bool weaponNeedsReload( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const JetAIUpdate *jet = dynamic_cast<const JetAIUpdate *>( obj->getAI() );
-	if ( jet == nullptr || !jet->isOutOfSpecialReloadAmmo() )
+	// (rules 4, T38-12) 7251E0 alone (reload7251Old); GGC_RA3_AIRCRAFT_RELOAD_OLD=1: Generals' gate alone, as before
+	const Bool only7251 = !aircraftReloadOld() && !reload7251Old();
+	if ( jet == nullptr || ( only7251 ? !obj->hasAnyWeapon() : !jet->isOutOfSpecialReloadAmmo() ) )
 		return false;
 	if ( aircraftReloadOld() )
 		return true;

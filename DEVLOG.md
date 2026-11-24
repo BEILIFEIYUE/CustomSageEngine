@@ -129,6 +129,50 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 空军包三：新飞机出厂即进 54（照原版命令 61 → 796E70）、起降步子照 6FAF10 并导入 SlowDownTime、起降两点 + 容差、z 直接写不留升力漂移、"要装弹"条件照 7251E0（GGC_RA3_EXIT_CMD61_OLD、GGC_RA3_VSTEP_6FAF10_OLD、GGC_RA3_RELOAD_7251_OLD），默认新
+- **现象**：
+  - 航母无人机打完一发不回头，一直飞到目标中心才掉头，每架多飞约 20 帧（原版开火下一帧就回，离目标 185–194）。
+  - 起飞比原版快 3–4 帧、降落快 2–3 帧（我们剩 25 以内按比例减速，原版每帧走剩下的一半 / 三分之一）。
+  - 降落时看到的是每帧 18（原版 20）。
+  - 机场新造的飞机停在 0，第一次出击一直占着机位（原版出厂就在 54）。
+- **原因**：
+  - 我们的"要装弹"条件（RA3FsmTable weaponNeedsReload）在原版 7251E0 前面多了将军的 isOutOfSpecialReloadAmmo 门，它只数 RETURN_TO_BASE 的武器，无人机的导弹不是。
+  - 起降步子是我们读录像读出来的，TakeOffAndLandingSlowDownTime 没导入（W-05）；1002 / 1010 没有原版 7F3980 的两点和 1.0 容差。
+  - "18" 是同一帧里运动器保持 PreferredHeight 的升力把飞机推了回去。
+  - 出厂走的是将军的出口路径。
+- **依据**：E1 r23 B 23.4.5.2 / r24 B C1（7F2540 / 7251E0），r32 C p3 / r36 B R36-09（6FAF10、z 直接写回、不留 vz），R37-18 / R38-04（7F3980 / 7F3660 / 81EB30 / 800410），R38-18 / R35-33（命令 61 → 796E70 → 54）；E3 原版 t38w（无人机四段）、t38k（钢锥 1398 / 1401 升降、出厂即 54）、test21 R1 / R2 / R4。方案 claude_docs/air3_plan_1123.md，施工记录 claude_docs/air3_1123.md。
+- **修改**（只在规则 4；每个开关设 1 照旧，三个全设 1 = 以前）：
+  - **RELOAD_7251**（RA3FsmTable.cpp）：weaponNeedsReload 只按 7251E0（每个有武器的槽弹夹空、装弹方式不是 AUTO）；"有武器组"用 Object::hasAnyWeapon（STAND-IN）。
+  - **VSTEP_6FAF10**：
+    - 导入 RA3TakeOffAndLandingSlowDownTime（秒）、有 EasingTakeOffAndLanding 时导入 RA3TakeOffAndLandingEasing；Locomotor 加对应字段、INI 和 getter。
+    - ra3VerticalStep 照 6FAF10（剩 > Delta 走满速；否则剩 / ceil(15 × SlowDownTime)）。
+    - 所有 1010 走 returnLandStep（两点、容差、进入当帧 update）；1002 新 takeOffStep（两点、容差 1.0；STAND-IN：量过以后就走向点 1）。
+    - 1002 / 1010 期间运动器设 PRECISE_Z_POS（目标 = 这一帧的点），退出时关掉，z 不再漂（AIR3-14）。
+    - 1010 成功那帧也 ra3HoldAt（清速度），否则落地后被 MinSpeed 推力推出机位。
+  - **EXIT_CMD61**（ParkingPlaceBehavior.cpp、JetAIUpdate.h / .cpp）：RA3 机场（RA3Bones、FS_AIRFIELD）出的飞机、没有集结点时，出厂当场 JetAIUpdate::ra3EnterAtExit。
+    - 它就是 796E70 给喷气机的那一支：直接 doLandingCommand → 原生 54。不经 aiDoCommand，因为那里将军的规则会忽略"进已停的机场"。
+    - STAND-IN：命令 61 不写进 AI 的命令槽；我们 3 帧到 1011，原版 1 帧。
+- **提交**：（本条）
+- **验证**：
+  - 定标 a3c / a3d：导入 SlowDownTime 无人机 0.1、钢锥 0.1、阿波罗 0.2。
+  - 对机场的无人机：升 9、起飞完到 10→54 37、54→1010 42–51、1010→进舱 9–11（原版 9 / 37 / 43–51 / 10–13）。
+  - 钢锥升降逐帧同 t38k，阿波罗剩 25 以内每帧三分之一。
+  - 冰冻诊断 a3d_fpdiag，验证 a3e（24 局 d / o 全绿）。
+  - 冒烟 e37a3s（HEAD 7f9da9f80，h 复用 e42a4s 的 d）：
+    - 编译过、本包 .cpp 新警告 0、加载日志新错 0。
+    - 将军 5 回放、规则 3 回放 m2n / m3n / m3b 0 差，m3f 组 d = h。
+    - 新场景 d / o 全绿；o（三个 =1）= h（g3 / sg / g4 / br / ax / nx CRC，红行也不变）；g3 d = h。
+    - g4 / ax 无新红。
+    - 只记录的 CRC 变化：g4 17 局、ax 20 局、br 2 局、ai 4 局（都和飞机有关）；m4n d 和录像 260 / 271 处不同（h / o 245）。m4 现在不重录。
+  - air_rearm 的 3 个红 HEAD 上就有。
+- **旧期望**（用户批"完全照抄原版"，往原版挪，每行的证据在 air3_1123.md 第三节）：
+  - air2_drone_land 第 126–128、130–138 行加两个开关的 ifr4old 门（HEAD 的数），文件末尾加新做法的数。
+  - padswap 第 35–36 行加 EXIT_CMD61 的 ifr4old 门，末尾加"第一次出击就互换"。
+  - freeze_pad 第 40–42 行（冰冻直升机 516 下令）加 VSTEP 的 ifr4old 门，末尾加新做法 523 下令：新步子晚 7 帧落到机位，命令跟着挪，保住 test16-2 B1 "落地后 9–11 帧光束到"的关系。
+  - padlimit / padwait 只加注释。
+  - carrier.txt:23（360）不动、绿。
+- **新场景**：air3_exit54.txt、air3_vstep.txt、air3_reload.txt。DEFERRED 候选：claude_docs/air3_rows.txt（AIR3-13 掉头转速、AIR3-16 起飞开始帧晚 1 帧，第 39 轮题）。
+
 ### 红警 3 · 规则 4 地基包二甲：过滤器按物体的全部红警 KindOf 判（M-09）、EquivalentTo（M-45）、胜负过滤器（M-32）、KindOf 250 视线不挡（M-69）（GGC_RA3_KINDOF_OLD、GGC_RA3_EQUIV_OLD、GGC_RA3_VICTORY_FILTER_OLD、GGC_RA3_KINDOF_NAMED_OLD），默认新
 - **现象**：引擎不认识的 201 个红警 KindOf（T2_UNIT、ORE_NODE、DEBRIS、IGNORE_FOR_VICTORY…）在过滤器里被丢（一级磁暴卫星照样吸 T2 坦克）；EquivalentTo 没读（日本超武核心和超武各算各的、水上基地车不算基地车）；胜负只看 MP_COUNT_FOR_VICTORY（只剩防御塔 / 纳米核心的玩家不出局）；KindOf 250 没做。
 - **依据**：R11.2 (4) 过滤器 4E39C0（E2）、R34-11 7E43F0（E2）、R34-27 570FF0 模式 3（E2）、r32 F3-3 69FED0（E2）；E39 施工备料 claude_docs/base2_plan_1123.md；记录 claude_docs/base2a_1124.md。

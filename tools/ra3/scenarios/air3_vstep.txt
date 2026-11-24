@@ -1,0 +1,112 @@
+# Rules 4, T38-11 / AIR3-3 / AIR3-4 (air package 3, GGC_RA3_VSTEP_6FAF10_OLD; IDA round 32 C R32-22 and round 36 R36-09,
+# E1: 6FAF10, the locomotor's vertical step, and 7F3980's two points within 1.0; the original's t38k (the Vindicators
+# 1398 / 1401) and test21 R2 / S3 (the Apollo), E3). A Vindicator (TakeOffAndLandingSpeed 20, SlowDownDelta 25,
+# SlowDownTime 0.1 s) and an Apollo (10, 25, 0.2 s) go up from their pads and come back down. New: 20 (10) a frame
+# while more than 25 is left, then what is left over ceil(15 x SlowDownTime): halved each frame (the Apollo: a third),
+# done once within 1.0 of the end, tested at the start of the next frame (the Vindicator: up 285.35 -> 445.35 in 8, then
+# 450.18 452.59 453.79 454.40, done 12 frames after the order in t38k; down the same way, a frame still over the pad
+# first). =1: ours before (within 25 the speed x left / 25, at least a quarter of it; exactly to the end: done the frame
+# it gets there; down: the slide over the pad, then down). The pad: 5.4 over the ground (airfield.txt V3).
+# Ours (the calibration run e37a3dc, logic = t + 2; claude_docs/air3_1123.md), the ground 209.95 under the pads: vi's
+# order at logic 252, up from 215.35: 235.35 (253) ... 375.35 (260), 380.18 382.59 383.79 384.40, done at 265 (t38k:
+# done 12 frames after the order, ours 13: the climb starts the frame after, AIR3-10); down: 1010 at 496 (still), 364.99
+# (497) ... 224.99 (504), 220.17 217.76 216.56 215.95, done at 509 (=1: 505). ap (10 a frame, thirds within 25): up done
+# at 356 (=1: 352), down 1010 523 -> 547 (=1: 543). The heights each frame, no drift (AIR3-14).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+2: a2 produce AlliedAntiGroundAircraft
+2: af produce AlliedFighterAircraft
+# on their pads (15 s and 10 s)
+240: find vi AlliedAntiGroundAircraft near a2 0 0
+240: find ap AlliedFighterAircraft near af 0 0
+240: expect vi height < 8
+240: expect ap height < 8
+# up (the order at 250 / 330), away 400, back (enter: 54, 1019 over the pad, 1013, 1010)
+250: vi move near a2 0 -400
+330: ap move near af 0 -400
+290: expect vi height > 150
+# the Vindicator up: new 172.6 over the ground at t 260 (=1: up, 175.1), still over its pad at t 262 (0.6; =1: gone on, 4.5)
+260: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height < 174
+260: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 174.5
+262: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 174
+262: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi distance near a2 51 -24 < 2
+262: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi distance near a2 51 -24 > 3
+# the Apollo up: new 173.3 at t 350 (=1: 175.1), still over its pad at t 352 (1.4; =1: gone on, 4.7)
+350: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap height < 174
+350: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap height > 174.5
+352: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 < 2.5
+352: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 > 3.5
+# down: the Vindicator new 10.2 over the ground at t 503 (the halving; =1: down, 5.4), the Apollo new 6.6 at t 543 (=1: 5.4)
+503: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 8
+503: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi height < 8
+507: expect vi height < 8
+543: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap height > 6
+543: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap height < 5.6
+545: expect ap height < 8
+420: vi enter a2
+480: ap enter af
+# down on the pads (both ways)
+600: expect vi height < 8
+600: expect ap height < 8
+600: expect vi distance near a2 0 0 < 80
+600: expect ap distance near af 0 0 < 80
+248: report vi
+249: report vi
+250: report vi
+251: report vi
+252: report vi
+253: report vi
+254: report vi
+255: report vi
+256: report vi
+257: report vi
+258: report vi
+259: report vi
+260: report vi
+261: report vi
+262: report vi
+263: report vi
+264: report vi
+265: report vi
+266: report vi
+267: report vi
+328: report ap
+329: report ap
+330: report ap
+331: report ap
+332: report ap
+333: report ap
+334: report ap
+335: report ap
+336: report ap
+337: report ap
+338: report ap
+339: report ap
+340: report ap
+341: report ap
+342: report ap
+343: report ap
+344: report ap
+345: report ap
+346: report ap
+347: report ap
+348: report ap
+349: report ap
+350: report ap
+351: report ap
+352: report ap
+353: report ap
+354: report ap
+355: report ap
+356: report ap
+357: report ap
+358: report ap
+359: report ap
+601: quit

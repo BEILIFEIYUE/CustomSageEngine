@@ -582,6 +582,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3AttackPathTrailDistanceMaxScale", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathTrailMaxScale) },	// OpenCNC (S-E3 W-7)
 		{ "RA3TakeOffAndLandingSpeed", INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSpeed) },	// OpenCNC (rules 4, F10, test16)
 		{ "RA3TakeOffAndLandingSlowDownDelta", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSlowDownDelta) },	// OpenCNC (rules 4, F10, test16)
+		{ "RA3TakeOffAndLandingSlowDownTime", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSlowDownTime) },	// OpenCNC (rules 4, T38-11 / W-05): seconds
+		{ "RA3TakeOffAndLandingEasing", INI::parsePercentToReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingEasing) },	// OpenCNC (rules 4, T38-11)
 		{ "Extra2DFriction", parseFrictionPerSec, nullptr, offsetof(LocomotorTemplate, m_extra2DFriction) },
 		{ "SpeedLimitZ", INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_speedLimitZ) },
 		{ "MaxThrustAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_maxThrustAngle) },		// yes, angle, not angular-vel

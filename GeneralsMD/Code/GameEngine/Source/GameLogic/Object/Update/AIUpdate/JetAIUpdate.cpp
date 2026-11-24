@@ -2144,6 +2144,18 @@ Bool JetAIUpdate::ra3TryPad()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, T38-11 / AIR3-3 / AIR3-4; IDA round 32 C R32-22 and round 36 R36-09, E1: 6FAF10, the locomotor's
+/// vertical step; 8006A0 / 8007F0 / 7F3980, UnitAITakeOffState; 81EB30 / 800410 / 7F3980 / 7F3660, UnitAILandState; the
+/// original's t38w (the carrier's drones) and t38k (the Vindicators 1398 / 1401), E3) in a rules-4 game
+/// (Pathfinder::ra3Rules4Game) the step is 6FAF10's (ra3VerticalStep) and every 1002 / 1010 goes to 7F3980's two points,
+/// each reached within its tolerance (RA3AirVerticalState: takeOffStep / returnLandStep). GGC_RA3_VSTEP_6FAF10_OLD=1: as
+/// before (our slow-down; the slide over the pad, then exactly to the end)
+static Bool ra3Vstep6FAF10()
+{
+	return Pathfinder::ra3Rules4Game() &&
+		!( GGC_LOGIC_ENV("GGC_RA3_VSTEP_6FAF10_OLD") && GGC_LOGIC_ENV("GGC_RA3_VSTEP_6FAF10_OLD")[0] == '1' );
+}
+
 /** OpenCNC (rules 4, F10; the original's test16-5,6: claude_docs/test16_5_6_decode.md sections 0 / 7, E3): Red Alert 3's
 	aircraft go straight up out of their pad and straight down into it at their locomotor's TakeOffAndLandingSpeed a
 	logic frame (the data's: the Vindicator 20, the Apollo 10; RA3TakeOffAndLandingSpeed), slower within
@@ -2154,6 +2166,28 @@ static Real ra3VerticalStep( const Locomotor *loco, Real left )
 {
 	const Real speed = loco->getRA3TakeOffAndLandingSpeed();
 	const Real delta = loco->getRA3TakeOffAndLandingSlowDownDelta();
+	// OpenCNC (rules 4, T38-11 / W-05; 6FAF10, E1) TakeOffAndLandingSpeed (with EasingTakeOffAndLanding at most its
+	// EasingPercentage, kept within 0..1, of what is left) while more than TakeOffAndLandingSlowDownDelta is left; else what
+	// is left over ceil(TakeOffAndLandingSlowDownTime x 15), at least 1: the drone and the Vindicator halve it each frame
+	// (0.1 s), the Apollo takes a third (0.2 s) (t38w, t38k, test21 R2: E3). Never past the end (the callers; the original
+	// has no bound, but with a delta at least its speed, as the drone's, the Vindicator's and the Apollo's, none is needed)
+	if ( ra3Vstep6FAF10() )
+	{
+		Real v = speed;
+		const Real easing = loco->getRA3TakeOffAndLandingEasing();
+		if ( easing >= 0.0f )
+		{
+			const Real most = ( easing < 1.0f ? easing : 1.0f ) * left;
+			if ( most < v )
+				v = most;
+		}
+		if ( v != 0.0f && left > delta )
+			return v;
+		Real frames = ceilf( loco->getRA3TakeOffAndLandingSlowDownTime() * 15.0f );
+		if ( frames <= 0.0001f )
+			frames = 1.0f;
+		return left / frames;
+	}
 	Real step = speed;
 	if ( delta > 0.0f && left < delta )
 	{
@@ -2402,7 +2436,8 @@ public:
 			m_over.y = m_pad.y;
 			m_over.z = m_at.z;
 			m_point = 0;
-			if (m_return14)
+			// (rules 4, T38-11 / AIR3-4) every 1010 so (81EB30 is UnitAILandState's enter, whoever lands: E1)
+			if (m_return14 || ra3Vstep6FAF10())
 				return update();
 			return STATE_CONTINUE;
 		}
@@ -2430,6 +2465,9 @@ public:
 		// OpenCNC (rules 4, F-18) mode 14's 54 child's 1010: 7F3980's points and tolerance (returnLandStep)
 		if (m_landing && m_return14)
 			return returnLandStep(jet, jetAI, loco);
+		// OpenCNC (rules 4, T38-11 / AIR3-4) every 1002 / 1010: 7F3980's two points (takeOffStep / returnLandStep)
+		if (ra3Vstep6FAF10())
+			return m_landing ? returnLandStep(jet, jetAI, loco) : takeOffStep(jet, jetAI, loco);
 		Bool over = TRUE;
 		if (m_landing)
 		{
@@ -2480,7 +2518,8 @@ public:
 		Coord3D pad;
 		Real facing;
 		// (AIR-6) the producer's parking place whatever its KindOf, the pad's bone where it is now (800410: the carrier moves)
-		if (ra3HostPadOf(jet, jetAI, &pad, &facing))
+		// (rules 4, T38-11 / AIR3-4) any other 1010 (ra3Vstep6FAF10): its airfield's pad, taken again each frame (800410)
+		if (m_return14 ? ra3HostPadOf(jet, jetAI, &pad, &facing) : ra3PadOf(jet, jetAI, &pad, &facing))
 		{
 			m_pad = pad;
 			m_facing = facing;
@@ -2491,6 +2530,11 @@ public:
 		const Real tolerance = ra3LandTolerance(jet);
 		if (tolerance * tolerance >= dx * dx + dy * dy + dz * dz)
 			++m_point;
+		// (rules 4, AIR3-4 / AIR3-14) done: held where it was put (its velocity scrubbed), as the original's mover leaves it
+		// (R36-09 (b): no velocity); else what the locomotor gave it last frame (its MinSpeed's push ahead) slides it on, off
+		// its pad, after 1010 (the cal run e37a3cc: 6 to 35 ahead of the pad)
+		if (m_point >= 2 && ra3Vstep6FAF10())
+			ra3HoldAt(jet, m_at);
 		if (m_point >= 2)
 			return STATE_SUCCESS;
 		// (7F3980: the explicit point was set before the test, so this frame's step is toward the point it had)
@@ -2505,6 +2549,50 @@ public:
 			else
 				m_at.z += aim.z > m_at.z ? step : -step;
 		}
+		// (rules 4, AIR3-14) as takeOffStep's: the locomotor holds the point (here its goal is the facing, and the z it holds
+		// the position's)
+		if (ra3Vstep6FAF10())
+			if (Locomotor *cur = jetAI->getCurLocomotor())
+				cur->setUsePreciseZPos(TRUE);
+		ra3HoldAt(jet, m_at);
+		return STATE_CONTINUE;
+	}
+
+	/** OpenCNC (rules 4, T38-11 / AIR3-4; IDA round 32 C R32-22, E1: 8006A0 / 8007F0 / 7F3980, UnitAITakeOffState; the
+		original's t38w and t38k, E3) 1002 in a rules-4 game (ra3Vstep6FAF10). Point 0 where it was at the enter (m_pad),
+		point 1 straight over it at m_endZ (the surface, ground or water, + PreferredHeight: 6FAE90 + the locomotor's +0x54 /
+		+0x44); its position (m_at: where this state put it) within 1.0 (7ED9C0) of the point: the next one; both reached:
+		success. The step: ra3VerticalStep (6FAF10), toward the point it has after the test. STAND-IN: 7F3980 sets the point
+		before it tests, so the first step would wait a frame on point 0; the original's does not (the drone's 1002 done 9
+		frames after it is made, t38w, E3; ours enters 1002 as it is made and runs it first the frame after), so here the
+		step is toward point 1 at once (the frame the climb begins after an order: AIR3-10, measured at the smoke) */
+	StateReturnType takeOffStep(Object *jet, JetAIUpdate *jetAI, const Locomotor *loco)
+	{
+		Coord3D up = m_pad;
+		up.z = m_endZ;
+		const Coord3D point = m_point == 0 ? m_pad : up;
+		const Real dx = m_at.x - point.x, dy = m_at.y - point.y, dz = m_at.z - point.z;
+		if (1.0f >= dx * dx + dy * dy + dz * dz)
+			++m_point;
+		if (m_point >= 2)
+			return STATE_SUCCESS;
+		const Coord3D aim = m_point == 0 ? m_pad : up;
+		const Real left = (Real)fabs(aim.z - m_at.z);
+		if (left > 0.0f)
+		{
+			const Real step = ra3VerticalStep(loco, left);
+			if (step >= left)
+				m_at.z = aim.z;
+			else
+				m_at.z += aim.z > m_at.z ? step : -step;
+		}
+		// (rules 4, AIR3-14; IDA round 36 R36-09 (b), E1: 744BA0 / 6FB020 do "z += 6FAF10(...)" and write the position back,
+		// no velocity, no vz kept) its locomotor holds the point it is put at (PRECISE_Z_POS with its goal there, as
+		// HeliTakeoffOrLandingState holds its own), so that its lift no longer pushes it back toward PreferredHeight within
+		// the frame (ours before: a tenth of what was left, the drone's 20 a frame seen as 18: claude_docs/air3_1123.md 3)
+		if (Locomotor *cur = jetAI->getCurLocomotor())
+			cur->setUsePreciseZPos(TRUE);
+		jetAI->setLocomotorGoalPositionExplicit(m_at);
 		ra3HoldAt(jet, m_at);
 		return STATE_CONTINUE;
 	}
@@ -2529,6 +2617,9 @@ public:
 			// (as HeliTakeoffOrLandingState: not if dead, for JetSlowDeathBehavior)
 			if (!jet->isEffectivelyDead())
 				loco->setMaxLift(BIGNUM);
+			// (rules 4, AIR3-14) its lift as before (takeOffStep / returnLandStep held the point)
+			if (ra3Vstep6FAF10())
+				loco->setUsePreciseZPos(FALSE);
 		}
 		jetAI->ignoreObstacleID(INVALID_ID);
 		ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
@@ -3547,6 +3638,16 @@ void JetAIUpdate::privateFollowPathAppend( const Coord3D *pos, CommandSourceType
 {
 	// nothing yet... might need to override. not sure. (srj)
 	AIUpdateInterface::privateFollowPathAppend(pos, cmdSource);
+}
+
+//----------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, T38-14) see the header: 796E70's jets' branch as it is made
+Bool JetAIUpdate::ra3EnterAtExit( Object *airfield )
+{
+	getProducerLocation();
+	const StateID before = getStateMachine()->getCurrentStateID();
+	doLandingCommand( airfield, CMD_FROM_AI );
+	return getStateMachine()->getCurrentStateID() != before;
 }
 
 //----------------------------------------------------------------------------------------

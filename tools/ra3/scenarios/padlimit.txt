@@ -56,3 +56,7 @@
 3064: ifr4old GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
 3064: ifr4old GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
 3065: quit
+# (rules 4, air package 3, E37 11-24; GGC_RA3_EXIT_CMD61_OLD, T38-14: the original's t38k, E3) new: an aircraft made at
+# an airfield with no rally point is in 54 as it is made, so the first sortie is from 54 too and lets the pads go; back,
+# each takes the first free pad (lines 4 and 27: "the pads kept in flight both ways" hold with it =1). The checks are
+# unchanged: all four are back on pads before the second sortie, which these lines are about.

@@ -32,8 +32,8 @@
 1180: vB attack wn
 2150: expect vA height < 8
 2150: expect vB height < 8
-2150: expect vA distance near af 51 -24 < 20
-2150: expect vB distance near af 51 -24 > 40
+2150: ifr4old GGC_RA3_EXIT_CMD61_OLD expect vA distance near af 51 -24 < 20
+2150: ifr4old GGC_RA3_EXIT_CMD61_OLD expect vB distance near af 51 -24 > 40
 # second sortie (from 54, reloaded): vB first, then vA
 2400: vB attack wn
 2430: vA attack wf
@@ -49,3 +49,10 @@
 3400: ifr4old GGC_RA3_PAD_KEPT_OLD expect vA distance near af 51 -24 < 20
 3400: ifr4old GGC_RA3_PAD_KEPT_OLD expect vB distance near af 51 -24 > 40
 3401: quit
+# (rules 4, air package 3, E37 11-24; claude_docs/air3_1123.md) GGC_RA3_EXIT_CMD61_OLD (T38-14; IDA round 38 R38-18, E1:
+# the exit's command 61 -> 54; the original's t38k, E3: 1398 / 1401 in 54 as they are made): lines 3-5 and 30 hold with
+# it =1 (lines 35-36 are so gated). New: the first sortie is from 54 too, so the pads go as they leave (7F38B0) and vB,
+# back first (its target nearer), takes the first free pad, vA's: they swap already in the first sortie (the second
+# sortie's lines unchanged; the calibration run e37a3dc: vB 0.4 from the first pad, vA 60.2):
+2150: ifr4new GGC_RA3_EXIT_CMD61_OLD expect vB distance near af 51 -24 < 20
+2150: ifr4new GGC_RA3_EXIT_CMD61_OLD expect vA distance near af 51 -24 > 40

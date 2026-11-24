@@ -3002,6 +3002,12 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		{
 			s += "  RA3TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
 			s += "  RA3TakeOffAndLandingSlowDownDelta = " + num(f("TakeOffAndLandingSlowDownDelta")) + "\n";
+			// OpenCNC (rules 4, T38-11 / W-05; IDA round 32 C R32-22, E1: 6FAF10 reads the template's +0x13C SlowDownTime and,
+			// with EasingTakeOffAndLanding (+0x188), its EasingPercentage (+0x140)) both, for RA3AirVerticalState's step
+			// (JetAIUpdate.cpp ra3VerticalStep, GGC_RA3_VSTEP_6FAF10_OLD): the time in seconds, the percentage only with the flag
+			s += "  RA3TakeOffAndLandingSlowDownTime = " + num(f("TakeOffAndLandingSlowDownTime")) + "\n";
+			if (b("EasingTakeOffAndLanding"))
+				s += "  RA3TakeOffAndLandingEasing = " + num(f("EasingPercentage") * 100) + "%\n";
 		}
 	}
 	// (R5.9) EasingTakeOffAndLanding (the Japanese transformers, flying or walking): up to its height or down to the

@@ -37,9 +37,9 @@ faction: Allies Allies
 400: c1 move near af -90 -40
 400: c2 move near af -100 40
 400: c3 move near af -60 -90
-516: c1 attack vi
-516: c2 attack vi
-516: c3 attack vi
+516: ifr4old GGC_RA3_VSTEP_6FAF10_OLD c1 attack vi
+516: ifr4old GGC_RA3_VSTEP_6FAF10_OLD c2 attack vi
+516: ifr4old GGC_RA3_VSTEP_6FAF10_OLD c3 attack vi
 # frozen on the pad, nothing reloaded (E3: 0 / 2 at landing +1..+127 and +651..+737; normally 1 at +75)
 607: expect vi height < 8
 607: expect vi status UNDER_FROZEN
@@ -64,3 +64,11 @@ faction: Allies Allies
 820: expect h1 nostatus UNDER_FROZEN
 820: expect h1 unmodified AttributeModifer_CryoBeam_02
 1481: quit
+# (rules 4, air package 3, E37 11-24; claude_docs/air3_1123.md) GGC_RA3_VSTEP_6FAF10_OLD (T38-11: 6FAF10's step, 7F3980's
+# points within 1.0): up 3 frames longer and down 3 (the original's halving within 25), so vi is down on its pad 7 logic
+# frames later (logic 521, not 514: the run e37a3df). The Cryocopters' order follows it (lines 40-42 hold with it =1),
+# keeping the recording's relation (E3, test16-2 B1: the beams 9-11 frames after the landing); with the order at 516
+# the beams' cold is on it as 1014 begins and the reload time it takes then is the chilled one (full at 1541, line 58)
+523: ifr4new GGC_RA3_VSTEP_6FAF10_OLD c1 attack vi
+523: ifr4new GGC_RA3_VSTEP_6FAF10_OLD c2 attack vi
+523: ifr4new GGC_RA3_VSTEP_6FAF10_OLD c3 attack vi

@@ -1024,7 +1024,28 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 				movedToRallyPoint = TRUE;
 			}
 		}
-		if( !movedToRallyPoint )
+		// OpenCNC (rules 4, T38-14 / AIR3-1; IDA round 38 R38-18 and round 35 R35-33, E1: the exit 74C0A0 -> 762F20 -> command
+		// 61, source 2, the airfield -> 796E70 -> setState(54); the original's t38k, E3: 1398 / 1401, made with no rally point,
+		// go 0 -> 16 -> 54 as they are made, 1020 -> 1019 -> 1013 -> 1010 (both points on the pad) -> 1014, 1011 the next
+		// frame, and stay in 54 parked) an aircraft made at a Red Alert 3 airfield (RA3Bones, FS_AIRFIELD: not the carrier,
+		// whose drones go straight to their attack) with no rally point enters its airfield as it is made: 796E70's branch for
+		// the jets (vt+0x1CC: JetAIUpdate::ra3EnterAtExit, doLandingCommand -> RETURNING_FOR_LANDING, the native 54
+		// UnitAIReturnForLandingState; not through aiDoCommand, whose Generals rule ignores an enter of the airfield it is
+		// parked at), its parked start taken first (as SM-14's 1007 above), so that its first sortie leaves 54 and lets its
+		// pad go as the later ones do (7F38B0, GGC_RA3_PAD_KEPT_OLD). STAND-IN: the original's 0 -> 16 before 54 in that frame
+		// is not made (16's take-off is put off by 54 there: the same end), nor command 61 kept in the AI's command slots
+		// (787500); its machine not gone on (no pad of its own there): the exit path as before. GGC_RA3_EXIT_CMD61_OLD=1: the
+		// exit path to its pad (7, then 0), as before
+		Bool enteredAirfield = FALSE;
+		if( !movedToRallyPoint && ju != nullptr && !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) &&
+			getParkingPlaceBehaviorModuleData()->m_ra3Bones && getObject()->isKindOf( KINDOF_FS_AIRFIELD ) &&
+			Pathfinder::ra3Rules4Game() &&
+			!( GGC_LOGIC_ENV("GGC_RA3_EXIT_CMD61_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXIT_CMD61_OLD")[0] == '1' ) )
+		{
+			ju->ra3TakeProducerLocation();
+			enteredAirfield = ju->ra3EnterAtExit( getObject() );
+		}
+		if( !movedToRallyPoint && !enteredAirfield )
 		{
 			if( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 			{

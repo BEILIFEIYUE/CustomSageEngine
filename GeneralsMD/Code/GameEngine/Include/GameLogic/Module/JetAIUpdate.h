@@ -125,6 +125,11 @@ public:
 	/// OpenCNC (rules 4, SM-14 1007) its producer location and parked start (getProducerLocation) now, not at its first update:
 	/// a Red Alert 3 airfield enters its 1007 as it is made (ParkingPlaceBehavior::exitObjectViaDoor)
 	void ra3TakeProducerLocation() { getProducerLocation(); }
+	/// OpenCNC (rules 4, T38-14; IDA round 38 R38-18 / round 35 R35-33, E1: command 61 -> 796E70, whose jets' branch
+	/// (vt+0x1CC) goes to 54) entering its airfield as it is made (ParkingPlaceBehavior::exitObjectViaDoor): doLandingCommand
+	/// itself, not through aiDoCommand (Generals' rule there ignores an enter of the airfield it is parked at). TRUE: its
+	/// machine went on (its pad there reserved, RETURNING_FOR_LANDING = the native 54)
+	Bool ra3EnterAtExit( Object *airfield );
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getJetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
 	Bool friend_keepsParkingSpaceWhenAirborne() const { return getJetAIUpdateModuleData()->m_keepsParkingSpaceWhenAirborne; }
 	Bool friend_needsRunway() const { return getJetAIUpdateModuleData()->m_needsRunway; }
