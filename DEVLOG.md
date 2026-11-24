@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 地基包一（M-43）：精炼厂放置吸附到矿点提示位（照原版 AA31C0 / A867A0）、放置吸格照原版 544E40（足迹角吸格）、精炼厂门前禁建区（StructurePlacementBehavior）（GGC_RA3_ASSIST_PLACE_OLD、GGC_RA3_PLACE_CORNER_OLD、GGC_RA3_REFINERY_ZONE_OLD），默认新
+- **现象**：用户 11-23 看矿车和原版还是不一样，怀疑手放的精炼厂没对齐原版。查下来：原版玩家的精炼厂放置命令全部正好在矿点建议位上（974：1110.79 1604.50 −135°；972：1535.05 1583.29 −45°；对面起点：5629.20 1604.51 −45°；9 次放置 3 个位置）；我们没有吸附，网格吸附把中心吸到格点（原版吸足迹的角，精炼厂 90 那条边是 1.5 格，中心偏半格），朝向一直是 −45°（没有拖拽旋转），所以手放的精炼厂到不了原版的任何位置（最近差 15）、974 那里朝向差 90°。门前禁建区（数据：前 90、30 × 45 的盒子）也没读。
+- **依据**：IDA 第 37 轮 A R37-09（AA31C0 / 6E0740 / 71BC40，r27 sm27.c，E1）、第 38 轮 B R38-12（A867A0，E2）；本次 capstone（E2）：6E0740、544E30 → 4D6180、544E40 → 4E0720 → 4DC9E0、4F6490 的 4F6771 段（StructureUnpackUpdate 把 RestrictedAreaShape 交给 4EB070 / 4EFB80）、88BD30；原版回放的放置命令（E3）。
+- **修改**（只在规则 4：`Pathfinder::ra3Rules4Game()`；设 1 照旧，三个全设 1 = 以前）：
+  - **A**（GGC_RA3_ASSIST_PLACE_OLD，T1 登记的名字；只动客户端）：新 `RA3PlacementAssist`（RA3GameAPI.cpp / .h）：提示表照 AA31C0（矿点变换 × SuggestedOffset、朝向矿点、544E30 / 544E40；HintObject 照 6E0740 按序取第一个玩家和建筑都认的；PlacementRestriction 5 以内有盟友精炼厂就不提示）；game.snap 照 A867A0 吸到 SnappingDistance（50，3D）内表里第一个提示（位置、朝向）；新 `game.placementHints` 在放置模式里画出提示物体（commandbar.lua）；提示物体 NeutralRefineryPlacementHint 在 prepareMap 最后导入。STAND-IN：表的次序（按物体 id）、过滤器对模板的判断、shroud 门槛、HintUsesShaders 没用。
+  - **C**（GGC_RA3_PLACE_CORNER_OLD，新；只动客户端）：game.snap 的吸格照 544E40：足迹 (+长半轴, +短半轴) 的角吸到 30 格点（截断取整），角度照 4D6180；以前是中心吸格点（RA3Buildability::snapToGrid，电脑仍用它）。
+  - **B**（GGC_RA3_REFINERY_ZONE_OLD，新；逻辑侧）：`RA3Buildability::restrictedBy`：新建筑足迹的网格格子落在活着的物体的 StructurePlacementBehavior 区（精炼厂门前）的格子上就拒绝（RA3ConstructionQueue::whyNotHere，界面预览和电脑找位置一起生效；原版回放放行并记日志）。STAND-IN：挡谁、何时起算、新精炼厂自己的区、Height（4EB070 / 4EFB80 没导出，第 39 轮）。
+  - 导入（SageObjectImport.cpp）新 RA3 键：矿点 RA3PlacementRestriction / RA3PlacementHintObject（/ RA3PlacementAllowShrouded），精炼厂 RA3PlacementHint / RA3SnappingDistance / RA3PlacementRequirement（DockUpdate 模块），RA3RestrictedArea（RA3Buildability 模块）。
+  - 场景钩子 placehints / placesnap（RA3Game.cpp，只记日志和期望）。
+- **结果**：base1_snap：三处原版位置都是提示位（0.01 以内、0.05° 以内），光标 21 / 30 远时吸上；盟友精炼厂占了 (1535.05, 1583.29) 那个提示位后它就不再提示；50 以外照角吸格（中心偏半格，同原版）；旧做法（=1）中心吸格。base1_zone：苏联精炼厂门前 95 放哨塔被拒（"another building keeps it free"），放在旁边可以；旧做法放得下。
+- **旧期望**：没改。
+- **冒烟** e38b1s（HEAD d8476feb0，T1 快速模板，h 复用 e36a2s 的 d）：编译过、本包 .cpp 新警告 0、加载日志新错误 0；将军 5 回放 0 差、规则 3 回放 m2n / m3n / m3b 0 差、m3f 组 d = h；新场景 d / o 全绿；o（三个 =1）= h（g3 / sg / g4 / br / ax / nx CRC 0 差）；g3 d = h；g4 d 对 h CRC 0 变、新红 0；只记录：电脑局 ai3v3_r4d / ai3v3_r4f CRC 变，m4n d 180 / 271 检查点和录像不同（o = h），多半是 B 让电脑的其他建筑挪了位置；m4 以后在用户定的时候重录（协调方：最早在地基包 2b M-31 之后），这次不重录。
+- **新场景**：base1_snap.txt、base1_zone.txt。DEFERRED 候选：`claude_docs/base1_rows.txt`。施工记录：`claude_docs/base1_1123.md`。
+
 ### 红警 3 · 规则 4 空军包二：33 子机里的 10 按目标挑子机（照原版 81E0B0）、2000 扫射点照 7FFE20、航母无人机进 1010 拿航母的机位（F-18 生效）（GGC_RA3_AIR_ATTACK_CHILD_OLD、GGC_RA3_STRAFE_POINT_OLD；AIR-6 用已有的 GGC_RA3_RETURN_NOBRAKE_OLD），默认新
 - **现象**：F-18（4ade46616）提交后航母无人机回舰仍然一到航母中心就消失，原版 test21 R1 是"停机点上空立停、停 1 帧、下降、剩约 1 消失"；喷气机攻击移动时 33 里的 10 不管目标是不是在空中都建 811FC0；2000 的扫射点写死"沿航向 300、贴地"。
 - **依据**：IDA 第 38 轮结果 B R38-07（#48：C548C0 vt+0x50 → 7EE700 → 6D91D0 → 根机 vt+0x50 = 81E0B0，E1 + E2；7FFE20 capstone 全函数，E2）、结果 A R38-04、第 37 轮 B R37-18（81EB30 / 800410 / 7F3980 / 7F3660，E1）；原版录像 test21 R1（E3）。

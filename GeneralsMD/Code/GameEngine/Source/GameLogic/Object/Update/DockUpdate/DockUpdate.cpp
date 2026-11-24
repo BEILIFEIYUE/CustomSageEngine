@@ -63,6 +63,9 @@ DockUpdateModuleData::DockUpdateModuleData()
 	m_ra3PlacementInfo = FALSE;
 	m_ra3PlacementOffset.zero();
 	m_ra3AssistedPlacement = FALSE;
+	m_ra3PlacementAllowShrouded = TRUE;	// (base package 1: the XSD's default)
+	m_ra3PlacementHintFlags = 0;
+	m_ra3SnappingDistance = 0.0f;
 }
 
 /*static*/ void DockUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
@@ -79,12 +82,86 @@ DockUpdateModuleData::DockUpdateModuleData()
 		{ "RA3PlacementInfo"			,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementInfo ) },
 		{ "RA3PlacementOffset"			,INI::parseCoord3D,	nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementOffset ) },
 		{ "RA3AssistedPlacement"		,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_ra3AssistedPlacement ) },
+		{ "RA3PlacementAllowShrouded", INI::parseBool, nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementAllowShrouded ) },
+		{ "RA3PlacementRestriction", DockUpdateModuleData::parseRA3Restriction, nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementRestriction ) },
+		{ "RA3PlacementHintObject", DockUpdateModuleData::parseRA3HintObject, nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementHints ) },
+		{ "RA3PlacementHint", DockUpdateModuleData::parseRA3HintFlags, nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementHintFlags ) },
+		{ "RA3SnappingDistance", INI::parseReal, nullptr, offsetof( DockUpdateModuleData, m_ra3SnappingDistance ) },
+		{ "RA3PlacementRequirement", DockUpdateModuleData::parseRA3Rest, nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementRequirement ) },
 		{ nullptr, nullptr, nullptr, 0 }
 
 	};
 
   p.add(dataFieldParse);
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, base package 1 / M-43) the assisted placement's lines (DockUpdate.h)
+//-------------------------------------------------------------------------------------------------
+/// the rest of the line, its words joined by one space (a filter line); "-": none
+static AsciiString ra3RestOfLine( INI *ini )
+{
+	AsciiString s;
+	for ( const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull() )
+	{
+		if ( s.isNotEmpty() )
+			s.concat( ' ' );
+		s.concat( token );
+	}
+	return strcmp( s.str(), "-" ) == 0 ? AsciiString() : s;
+}
+
+/// RA3PlacementHintObject = <HintDisplayObject> <HintOpacity> <HintUsesShaders> <PlayerTemplate, "-" any> [<its ObjectFilter>]
+/*static*/ void DockUpdateModuleData::parseRA3HintObject( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
+{
+	RA3HintObject h;
+	h.displayObject = ini->getNextToken();
+	h.opacity = INI::scanReal( ini->getNextToken() );
+	h.shaders = INI::scanBool( ini->getNextToken() );
+	const char *player = ini->getNextToken();
+	if ( strcmp( player, "-" ) != 0 )
+		h.playerTemplate = player;
+	h.filter = ra3RestOfLine( ini );
+	static_cast<std::vector<RA3HintObject> *>( store )->push_back( h );
+}
+
+/// RA3PlacementRestriction = <FilterRadius> <its RestrictedObjectFilter, "-" none>
+/*static*/ void DockUpdateModuleData::parseRA3Restriction( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
+{
+	RA3Restriction *r = static_cast<RA3Restriction *>( store );
+	r->set = TRUE;
+	r->radius = INI::scanReal( ini->getNextToken() );
+	r->filter = ra3RestOfLine( ini );
+}
+
+/// RA3PlacementHint = <AssistanceHintType names>: bit i for the i-th of NONE FACING_TOWARDS FACING_AWAY ALLOW_SHROUDED
+/*static*/ void DockUpdateModuleData::parseRA3HintFlags( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
+{
+	static const char *const NAMES[] = { "NONE", "FACING_TOWARDS", "FACING_AWAY", "ALLOW_SHROUDED" };
+	UnsignedInt bits = 0;
+	for ( const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull() )
+		for ( Int i = 0; i < 4; ++i )
+			if ( stricmp( token, NAMES[i] ) == 0 )
+				bits |= 1u << i;
+	*static_cast<UnsignedInt *>( store ) = bits;
+}
+
+/// the rest of a line as one string (RA3PlacementRequirement: a filter line)
+/*static*/ void DockUpdateModuleData::parseRA3Rest( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
+{
+	*static_cast<AsciiString *>( store ) = ra3RestOfLine( ini );
+}
+
+/*static*/ const DockUpdateModuleData *DockUpdate::ra3PlacementDataOf( const ThingTemplate *t )
+{
+	if ( !t )
+		return nullptr;
+	const ModuleInfo &mi = t->getBehaviorModuleInfo();
+	for ( Int i = 0; i < mi.getCount(); ++i )
+		if ( const DockUpdateModuleData *d = dynamic_cast<const DockUpdateModuleData *>( mi.getNthData( i ) ) )
+			return d;
+	return nullptr;
 }
 
 DockUpdate::DockUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateModule( thing, moduleData )

@@ -68,6 +68,7 @@ void RA3BuildabilityModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "QueueType", INI::parseAsciiString, nullptr, offsetof(RA3BuildabilityModuleData, m_queueType) },
 		{ "Area", RA3BuildabilityModuleData::parseArea, nullptr, offsetof(RA3BuildabilityModuleData, m_areas) },
 		{ "BuildOn", RA3BuildabilityModuleData::parseBuildOn, nullptr, offsetof(RA3BuildabilityModuleData, m_buildOn) },
+		{ "RA3RestrictedArea", RA3BuildabilityModuleData::parseRestrictedArea, nullptr, offsetof(RA3BuildabilityModuleData, m_restrictedArea) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -115,6 +116,20 @@ void RA3BuildabilityModuleData::parseBuildOn(INI *ini, void * /*instance*/, void
 			throw INI_INVALID_DATA;
 	}
 	*static_cast<UnsignedInt *>(store) = on;
+}
+
+/// (rules 4, base package 1 / M-43) RA3RestrictedArea = <BOX | CYLINDER | SPHERE> <major> <minor> <height> <x> <y> <z>
+void RA3BuildabilityModuleData::parseRestrictedArea(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	RestrictedArea *a = static_cast<RestrictedArea *>(store);
+	const char *type = ini->getNextToken();
+	a->shape = stricmp(type, "BOX") == 0 ? 3 : stricmp(type, "CYLINDER") == 0 ? 2 : 1;
+	a->major = INI::scanReal(ini->getNextToken());
+	a->minor = INI::scanReal(ini->getNextToken());
+	a->height = INI::scanReal(ini->getNextToken());
+	a->x = INI::scanReal(ini->getNextToken());
+	a->y = INI::scanReal(ini->getNextToken());
+	a->z = INI::scanReal(ini->getNextToken());
 }
 
 RA3Buildability::RA3Buildability( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
@@ -697,6 +712,53 @@ void RA3Buildability::snapToGrid(Coord3D &pos, Real &angle)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) StructurePlacementBehavior: the original's
+	* StructureUnpackUpdate (4F6490, E2 capstone: at 4F6771 it calls 6E5950 Object_findStructurePlacementBehavior and hands the
+	* module's RestrictedAreaShape, its +0x10, 40 bytes, at the object's place and angle to 4EB070 / 4EFB80, the calls it makes
+	* just before for the object's own shapes) puts the area into the placement grid as it puts the building's footprint.
+	* Ours: a building is kept out where a cell of its footprint (RA3BuildGrid::footprint) is one of such an area's cells (its
+	* shape at the object's place and angle, rasterised as a footprint's shape: addShape) of a live object. STAND-IN
+	* (4EB070 / 4EFB80 not exported: round 39): that those cells keep any building out (every player's), that the area counts
+	* from the object's creation (not from a step of its unpacking), that the new building's own area is not looked at; the
+	* area's height not looked at; objects further than 400 from the place not looked at (the data's areas reach 144 from
+	* their object). GGC_RA3_REFINERY_ZONE_OLD=1: no area, as before */
+const Object *RA3Buildability::restrictedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
+{
+	const bool zoneOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD")[0] == '1';
+	if (zoneOld || !what || !Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
+		return nullptr;
+	const Real tx = RA3BuildGrid::translation();
+	RA3BuildGrid::Cells mine, theirs;
+	RA3BuildGrid::footprint(what, pos, angle, tx, mine);
+	if (mine.empty())
+		return nullptr;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, 400.0f, FROM_CENTER_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (o->isEffectivelyDead())
+			continue;
+		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
+		if (!d || d->m_restrictedArea.shape == 0)
+			continue;
+		const RA3BuildabilityModuleData::RestrictedArea &a = d->m_restrictedArea;
+		const Real oa = o->getOrientation();
+		const Real cs = DETMATH_cosf(oa), sn = DETMATH_sinf(oa);
+		Coord3D at = *o->getPosition();
+		at.x += a.x * cs - a.y * sn;
+		at.y += a.x * sn + a.y * cs;
+		theirs.clear();
+		RA3BuildGrid::addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, oa,
+		                       tx, theirs);
+		for (const std::pair<Int, Int> &cell : mine)
+			if (std::find(theirs.begin(), theirs.end(), cell) != theirs.end())
+				return o;
+	}
+	return nullptr;
+}
+
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Buildability::gridGroundRule()
 {
 	const bool groundOld = GGC_LOGIC_ENV("GGC_RA3_BUILDGROUND_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDGROUND_OLD")[0] == '1';
@@ -1097,6 +1159,17 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		return "no such object";
 	if (!RA3Buildability::canPlace(what, pos, player, angle))
 		return "not where the player may build";
+	// OpenCNC (rules 4, base package 1 / M-43) not on ground another building keeps free (its StructurePlacementBehavior area: the
+	// refineries' in front of their door; RA3Buildability::restrictedBy, GGC_RA3_REFINERY_ZONE_OLD=1: not looked at). As canPlace:
+	// where an original replay's player put it, it stands (the log says so)
+	if (const Object *keeper = RA3Buildability::restrictedBy(what, pos, angle))
+	{
+		if (!(RA3OriginalReplay::active() && ThePlayerList && player == ThePlayerList->getLocalPlayer()))
+			return "the ground is not free: another building keeps it free (its StructurePlacementBehavior area)";
+		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: in the restricted area of %s %u; the original put it there\n",
+		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, keeper->getTemplate()->getName().str(),
+		        (unsigned)keeper->getID());
+	}
 	switch (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
 	                                                  BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
 	                                                  yard, player))

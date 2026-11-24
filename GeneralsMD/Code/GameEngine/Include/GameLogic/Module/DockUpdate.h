@@ -34,6 +34,7 @@
 #include "Common/GameMemory.h"
 #include "Common/STLTypedefs.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include <vector>
 
 enum
 {
@@ -46,6 +47,8 @@ enum
 };
 
 //-------------------------------------------------------------------------------------------------
+class ThingTemplate;
+
 class DockUpdateModuleData : public UpdateModuleData
 {
 public:
@@ -62,9 +65,42 @@ public:
 	Bool m_ra3PlacementInfo;
 	Coord3D m_ra3PlacementOffset;
 	Bool m_ra3AssistedPlacement;
+	/// OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) the rest of Red Alert 3's assisted placement, read by
+	/// the interface only (RA3PlacementAssist, GameClient/RA3GameAPI.h; under rules 4). An AssistedPlacementInfoBehavior's (an
+	/// ore node's): AllowShrouded (RA3PlacementAllowShrouded; the XSD's default true), its PlacementRestriction
+	/// (RA3PlacementRestriction = <FilterRadius> <its RestrictedObjectFilter, "-" none>) and its HintObjects in order
+	/// (RA3PlacementHintObject = <HintDisplayObject> <HintOpacity> <HintUsesShaders> <PlayerTemplate, "-" any> [<its
+	/// ObjectFilter>]). An AssistedPlacementBehavior's (a refinery's): PlacementHint (RA3PlacementHint: the XSD's
+	/// AssistanceHintType names, bit i for the i-th of NONE FACING_TOWARDS FACING_AWAY ALLOW_SHROUDED), SnappingDistance
+	/// (RA3SnappingDistance), RequirementObjectFilter (RA3PlacementRequirement). The filters are the importer's filter lines
+	/// (Importer::objectFilter: Red Alert 3's KindOf names)
+	struct RA3HintObject
+	{
+		AsciiString displayObject;    ///< the template shown ("-": none found when imported)
+		Real opacity = 1.0f;
+		Bool shaders = FALSE;
+		AsciiString playerTemplate;   ///< empty: any player's
+		AsciiString filter;           ///< empty: any building
+	};
+	struct RA3Restriction
+	{
+		Bool set = FALSE;
+		Real radius = 0.0f;
+		AsciiString filter;           ///< empty: any object
+	};
+	Bool m_ra3PlacementAllowShrouded;
+	RA3Restriction m_ra3PlacementRestriction;
+	std::vector<RA3HintObject> m_ra3PlacementHints;
+	UnsignedInt m_ra3PlacementHintFlags;
+	Real m_ra3SnappingDistance;
+	AsciiString m_ra3PlacementRequirement;   ///< empty: none
 
 	DockUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
+	static void parseRA3HintObject( INI *ini, void *instance, void *store, const void *userData );
+	static void parseRA3Restriction( INI *ini, void *instance, void *store, const void *userData );
+	static void parseRA3HintFlags( INI *ini, void *instance, void *store, const void *userData );
+	static void parseRA3Rest( INI *ini, void *instance, void *store, const void *userData );
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -150,6 +186,9 @@ public:
 	virtual Bool getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const override;
 	virtual Bool getRA3PlacementOffset( Coord3D &offset ) const override;
 	virtual Bool hasRA3AssistedPlacement() const override { return getDockUpdateModuleData()->m_ra3AssistedPlacement; }
+	/// OpenCNC (rules 4, base package 1) a template's dock module data (its first DockUpdate's: the assisted placement in it);
+	/// nullptr: none
+	static const DockUpdateModuleData *ra3PlacementDataOf( const ThingTemplate *t );
 
 protected:
 

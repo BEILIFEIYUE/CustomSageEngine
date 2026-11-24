@@ -619,6 +619,7 @@ private:
 	std::set<uint32_t> flung;
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
+	std::string assistedPlacementKeys(const TokenObject &n);
 	std::string objectFilterAsset(const Asset &a);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string powerFilter(uint32_t spId);
@@ -2020,6 +2021,53 @@ std::string Importer::objectFilter(const TokenObject &f)
 	};
 	things("IncludeThing", "+");
 	things("ExcludeThing", "-");
+	return s;
+}
+
+/// (rules 4, base package 1 / M-43; IDA r27 sm27.c AA31C0 / 6E0740 / 71BC40 and 8B2330, r38 B R38-12 A867A0) the rest of Red Alert
+/// 3's assisted placement, read by the interface under rules 4 only (RA3PlacementAssist, GameClient/RA3GameAPI.h; the keys:
+/// GameLogic/Module/DockUpdate.h): an AssistedPlacementInfoBehavior's (an ore node's) AllowShrouded (written only when
+/// false: the XSD's default true), PlacementRestriction (FilterRadius, its RestrictedObjectFilter: "-" none) and each
+/// HintObject in order (HintDisplayObject: "-" not found, HintOpacity, HintUsesShaders, PlayerTemplate: "-" any, its
+/// ObjectFilter); an AssistedPlacementBehavior's (a refinery's) PlacementHint, SnappingDistance, RequirementObjectFilter.
+/// "" for other modules
+std::string Importer::assistedPlacementKeys(const TokenObject &n)
+{
+	std::string s;
+	if (n.isType("AssistedPlacementInfoBehavior"))
+	{
+		if (n.has("AllowShrouded") && !n.getBool("AllowShrouded", true))
+			s += "    RA3PlacementAllowShrouded = No\n";
+		const TokenObject r = n.object("PlacementRestriction");
+		if (r.valid())
+		{
+			const TokenObject f = r.object("RestrictedObjectFilter");
+			s += "    RA3PlacementRestriction = " + num(r.getFloat("FilterRadius", 0)) + " " + (f.valid() ? objectFilter(f) : std::string("-")) + "\n";
+		}
+		for (const TokenObject &h : n.list("HintObject"))
+		{
+			const Asset *shown = ref(h, "HintDisplayObject", "GameObject");
+			const Asset *pt = ref(h, "PlayerTemplate", "PlayerTemplate");
+			const TokenObject f = h.object("ObjectFilter");
+			s += "    RA3PlacementHintObject = " + (shown ? objectName(shown->instanceName()) : std::string("-")) + " " +
+			     num(h.getFloat("HintOpacity", 1)) + " " + (h.getBool("HintUsesShaders", false) ? "Yes" : "No") + " " +
+			     (pt ? std::string(pt->instanceName()) : std::string("-")) + (f.valid() ? " " + objectFilter(f) : std::string()) + "\n";
+		}
+	}
+	else if (n.isType("AssistedPlacementBehavior"))
+	{
+		static const char *const HINTS[] = {"NONE", "FACING_TOWARDS", "FACING_AWAY", "ALLOW_SHROUDED"};
+		const std::vector<uint32_t> flags = n.getFlags("PlacementHint", 1);
+		std::string hint;
+		for (int k = 0; k < 4; ++k)
+			if (flagSet(flags, k))
+				hint += std::string(" ") + HINTS[k];
+		s += "    RA3PlacementHint =" + (hint.empty() ? std::string(" NONE") : hint) + "\n";
+		s += "    RA3SnappingDistance = " + num(n.getFloat("SnappingDistance", 0)) + "\n";
+		const TokenObject f = n.object("RequirementObjectFilter");
+		if (f.valid())
+			s += "    RA3PlacementRequirement = " + objectFilter(f) + "\n";
+	}
 	return s;
 }
 
@@ -4042,6 +4090,23 @@ std::string Importer::object(const Asset &go)
 				if (on != " LAND")
 					s += "    BuildOn =" + (on.empty() ? std::string(" NOWHERE") : on) + "\n";
 			}
+			// (rules 4, base package 1 / M-43) StructurePlacementBehavior's RestrictedAreaShape (the refineries': a box 30 x 45, 5 high,
+			// Offset 90 0 0, the ground in front of the door): RA3RestrictedArea = <type> <major> <minor> <height> <x> <y> <z>, read
+			// under rules 4 only (RA3Buildability::restrictedBy)
+			for (const TokenObject &bm : t.list("Behaviors"))
+				if (bm.isType("StructurePlacementBehavior"))
+				{
+					const TokenObject sh = bm.object("RestrictedAreaShape");
+					if (!sh.valid())
+						continue;
+					const char *type = enumName(GeometryTypeNames, sh.getInt("Type"));
+					const uint32_t off = sh.offset("Offset");
+					s += std::string("    RA3RestrictedArea = ") +
+					     (type && !strcmp(type, "BOX") ? "BOX" : type && !strcmp(type, "CYLINDER") ? "CYLINDER" : "SPHERE") + " " +
+					     num(sh.getFloat("MajorRadius", 0)) + " " + num(sh.getFloat("MinorRadius", 0)) + " " + num(sh.getFloat("Height", 0)) +
+					     " " + num(off ? sh.floatAt(off) : 0.0f) + " " + num(off ? sh.floatAt(off + 4) : 0.0f) + " " +
+					     num(off ? sh.floatAt(off + 8) : 0.0f) + "\n";
+				}
 			s += areas + "  End\n";
 		}
 	}
@@ -5411,6 +5476,9 @@ std::string Importer::object(const Asset &go)
 				else if (n.isType("AssistedPlacementBehavior"))
 					placement += "    RA3AssistedPlacement = Yes\n";
 			}
+			// (rules 4, base package 1 / M-43) the rest of those two modules, for the interface (assistedPlacementKeys)
+			for (const TokenObject &n : t.list("Behaviors"))
+				placement += assistedPlacementKeys(n);
 			const std::string queue = m.getString("QueueBonePrefix");
 			const std::string table = m.getString("TurnTableBoneName");
 			// (the miner module: onto the turntable, inside the dock's shape: an ore mine's platform)

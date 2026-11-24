@@ -105,6 +105,7 @@
 #include "GameLogic/RA3AIData.h"
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
+#include "GameClient/RA3GameAPI.h"	// (base package 1: RA3PlacementAssist)
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Plan.h"
 #include "lua.h"
@@ -2473,6 +2474,107 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				row += cell ? TYPES[cell->getType() & 7] : ' ';
 			}
 			scn("t=%u cells %5d %s", t, (int)y, row.c_str());
+		}
+		return;
+	}
+	if ((w[0] == "placehints" || w[0] == "placesnap") && w.size() >= 2)
+	{
+		// (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) the interface's placement assistance without the interface
+		// (RA3PlacementAssist, GameClient/RA3GameAPI.h), for the scenario's player; logs and expectations only:
+		// placehints <GameObject> [count <op> <n>] [has <x> <y> <degrees>] [hasnot <x> <y>]: the hints placing it shows (AA31C0;
+		// none under GGC_RA3_ASSIST_PLACE_OLD=1 or not under rules 4), each "[ra3place] hint" in the log;
+		// placesnap <GameObject> <x> <y> [facing <degrees>] [expect <x> <y> <degrees>]: where game.snap puts a cursor's point
+		// there (544E40, then A867A0; facing: its PlacementViewAngle unless given), "[ra3place] snap"; within 0.02 and 0.05 degrees
+		const ThingTemplate *tt = findThing(w[1].c_str());
+		if (!tt || !me)
+		{
+			scn("t=%u line %d: %s %s: no such object or no player", t, c.line, w[0].c_str(), w[1].c_str());
+			return;
+		}
+		auto close2 = [](Real a, Real b) { return fabs(a - b) <= 0.02f; };
+		auto sameAngle = [](Real radians, Real degrees)
+		{
+			Real d = radians * 180.0f / PI - degrees;
+			while (d > 180.0f)
+				d -= 360.0f;
+			while (d <= -180.0f)
+				d += 360.0f;
+			return fabs(d) <= 0.05f;
+		};
+		if (w[0] == "placehints")
+		{
+			std::vector<RA3PlacementAssist::Hint> hints;
+			if (RA3PlacementAssist::on())
+				RA3PlacementAssist::build(tt, me, hints);
+			scn("t=%u placehints %s: %d", t, w[1].c_str(), (int)hints.size());
+			for (size_t h = 0; h < hints.size(); ++h)
+			{
+				const RA3PlacementAssist::Hint &x = hints[h];
+				const Object *node = TheGameLogic->findObjectByID((ObjectID)x.node);
+				fprintf(stderr, "[ra3place] hint %d: node %u %s at %.2f %.2f -> %s at %.2f %.2f %.2f facing %.2f opacity %.2f\n", (int)h,
+				        x.node, node ? node->getTemplate()->getName().str() : "?", node ? node->getPosition()->x : 0.0f,
+				        node ? node->getPosition()->y : 0.0f, x.hint ? x.hint->getName().str() : "?", x.pos.x, x.pos.y, x.pos.z,
+				        x.angle * 180.0f / PI, x.opacity);
+			}
+			for (size_t k = 2; k < w.size();)
+			{
+				char text[192];
+				if (w[k] == "count" && k + 2 < w.size())
+				{
+					snprintf(text, sizeof(text), "placehints %s count %s %s (%d)", w[1].c_str(), w[k + 1].c_str(), w[k + 2].c_str(),
+					         (int)hints.size());
+					expectResult(c, compare((Real)hints.size(), w[k + 1], (Real)atof(w[k + 2].c_str())), text);
+					k += 3;
+				}
+				else if ((w[k] == "has" && k + 3 < w.size()) || (w[k] == "hasnot" && k + 2 < w.size()))
+				{
+					const bool want = w[k] == "has";
+					const Real x = (Real)atof(w[k + 1].c_str()), y = (Real)atof(w[k + 2].c_str());
+					bool found = false;
+					for (const RA3PlacementAssist::Hint &h : hints)
+						found = found || (close2(h.pos.x, x) && close2(h.pos.y, y) && (!want || sameAngle(h.angle, (Real)atof(w[k + 3].c_str()))));
+					snprintf(text, sizeof(text), "placehints %s %s %s %s%s%s", w[1].c_str(), w[k].c_str(), w[k + 1].c_str(),
+					         w[k + 2].c_str(), want ? " " : "", want ? w[k + 3].c_str() : "");
+					expectResult(c, found == want, text);
+					k += want ? 4 : 3;
+				}
+				else
+				{
+					scn("t=%u line %d: placehints: what is %s?", t, c.line, w[k].c_str());
+					break;
+				}
+			}
+			return;
+		}
+		if (w.size() < 4)
+		{
+			scn("t=%u line %d: placesnap: no place", t, c.line);
+			return;
+		}
+		Coord3D at;
+		at.x = (Real)atof(w[2].c_str());
+		at.y = (Real)atof(w[3].c_str());
+		at.z = 0;
+		size_t k = 4;
+		Real angle = tt->getPlacementViewAngle();
+		if (k + 1 < w.size() && w[k] == "facing")
+		{
+			angle = (Real)atof(w[k + 1].c_str()) * PI / 180;
+			k += 2;
+		}
+		const Coord3D from = at;
+		const bool hinted = RA3PlacementAssist::cursor(tt, me, at, angle);
+		fprintf(stderr, "[ra3place] snap %s cursor %.2f %.2f -> %.2f %.2f %.2f facing %.2f%s\n", w[1].c_str(), from.x, from.y, at.x, at.y,
+		        at.z, angle * 180.0f / PI, hinted ? " (a hint)" : "");
+		scn("t=%u placesnap %s %.2f %.2f -> %.2f %.2f facing %.2f%s", t, w[1].c_str(), from.x, from.y, at.x, at.y, angle * 180.0f / PI,
+		    hinted ? " (a hint)" : "");
+		if (k + 3 < w.size() && w[k] == "expect")
+		{
+			char text[192];
+			snprintf(text, sizeof(text), "placesnap %s %s %s -> %s %s %s", w[1].c_str(), w[2].c_str(), w[3].c_str(), w[k + 1].c_str(),
+			         w[k + 2].c_str(), w[k + 3].c_str());
+			expectResult(c, close2(at.x, (Real)atof(w[k + 1].c_str())) && close2(at.y, (Real)atof(w[k + 2].c_str())) &&
+			                 sameAngle(angle, (Real)atof(w[k + 3].c_str())), text);
 		}
 		return;
 	}
@@ -4975,6 +5077,20 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	if (!TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE) &&
 	    TheSageAssetManager->find("GameObject", "RallyPointMarker"))
 		importOne("RallyPointMarker", opt, done, false);
+	// (rules 4, base package 1 / M-43) what the placement hints show (the AssistedPlacementInfoBehaviors' HintDisplayObjects not
+	// there yet: NeutralRefineryPlacementHint; drawn only, RA3PlacementAssist), last too; GGC_RA3_ASSIST_PLACE_OLD=1: not
+	if (!(GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD")[0] == '1'))
+	{
+		std::set<std::string> shown;
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			if (const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(tt))
+				for (const DockUpdateModuleData::RA3HintObject &h : d->m_ra3PlacementHints)
+					if (h.displayObject.isNotEmpty() && h.displayObject != "-" && !TheThingFactory->findTemplate(h.displayObject, FALSE))
+						shown.insert(Sage::dataObjectName(h.displayObject.str()));
+		for (const std::string &n : shown)
+			if (TheSageAssetManager->find("GameObject", n.c_str()))
+				importOne(n, opt, done, false);
+	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
 	g_mapPrepared = GetTickCount();

@@ -236,3 +236,45 @@ const std::vector<Cell> &cells();
 /// changes whenever the cells are set again
 unsigned version();
 }
+
+/// OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) Red Alert 3's placement assistance, the interface's only
+/// (nothing of the game's logic: the place and the angle go out in the player's command, as the original's player sends
+/// them). While a building is being placed (game.placementHints) each object with AssistedPlacementInfoBehavior (the ore
+/// nodes) shows a hint (AA31C0, IDA r27 sm27.c, E1: its transform x SuggestedOffset, facing the node, through 544E30 / 544E40;
+/// the first HintObject the player and the building take, 6E0740; none where an object PlacementRestriction takes is near,
+/// 71BC40), and game.snap takes a cursor's point as the original's B126E0: the footprint's corner on the logic's 30-unit grid
+/// (544E40 = 4E0720 / 4DC9E0, E2; GGC_RA3_PLACE_CORNER_OLD=1: its centre, RA3Buildability::snapToGrid, as before), then the
+/// first hint within the building's SnappingDistance (3D) gives the place and the angle (A867A0, IDA r38 B R38-12, E2; the
+/// building needs an AssistedPlacementBehavior: the refineries). GGC_RA3_ASSIST_PLACE_OLD=1: no hints, as before. Rules 4 only
+class Player;
+class ThingTemplate;
+namespace RA3PlacementAssist
+{
+struct Hint
+{
+	const ThingTemplate *hint = nullptr;   ///< what is shown there (the HintObject's HintDisplayObject)
+	unsigned node = 0;                     ///< the object whose AssistedPlacementInfoBehavior made it (its id)
+	Coord3D pos;                           ///< where (z: the node's transform's)
+	float angle = 0.0f;                    ///< facing the node, 45 + 90 k degrees
+	float opacity = 1.0f;                  ///< HintOpacity
+	bool shaders = false;                  ///< HintUsesShaders (not used: STAND-IN)
+};
+/// the hints are made (rules 4, GGC_RA3_ASSIST_PLACE_OLD not 1)
+bool on();
+/// the cursor's footprint corner goes on the grid (rules 4, the grid rule, GGC_RA3_PLACE_CORNER_OLD not 1)
+bool cornerOn();
+/// AA31C0: the hints for that player placing that building, in the original's table order (the nodes', each one at most)
+void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> &out);
+/// 544E30 (4D6180): the angle to the nearest of 45 + 90 k degrees, in (-pi, pi]
+float snapAngle(float a);
+/// 544E40 (4E0720): the place moved so that the footprint's (+major, +minor) corner, turned by angle, is on the grid
+void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle);
+/// A867A0: the first hint within the building's SnappingDistance (3D): its place and angle; false: none
+bool snapToHint(const ThingTemplate *placed, const std::vector<Hint> &hints, Coord3D &pos, float &angle);
+/// B126E0, what game.snap does with a cursor's point (x, y; z made here: the ground, or the sea over it): the grid, then the
+/// hints (the table game.placementHints made for that building, else one made now); true: on a hint
+bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, float &angle);
+/// game.placementHints: the local player's hints for placing that building shown (see-through drawables of no object);
+/// nullptr: none shown. How many
+int show(const ThingTemplate *placed);
+}

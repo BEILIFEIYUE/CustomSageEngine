@@ -111,10 +111,21 @@ public:
 	AsciiString m_queueType;
 	std::vector<Area> m_areas;
 	UnsignedInt m_buildOn = BUILD_ON_LAND;
+	/// OpenCNC (rules 4, base package 1 / M-43) StructurePlacementBehavior's RestrictedAreaShape (the refineries': a box 30 by
+	/// 45, 5 high, 90 ahead of the building, the ground in front of its door): RA3RestrictedArea = <BOX | CYLINDER | SPHERE>
+	/// <major> <minor> <height> <x> <y> <z> (its Offset in the building's frame); none: shape 0. RA3Buildability::restrictedBy
+	struct RestrictedArea
+	{
+		Int shape = 0;                         ///< 0 none, 1 sphere, 2 cylinder, 3 box
+		Real major = 0, minor = 0, height = 0;
+		Real x = 0, y = 0, z = 0;
+	};
+	RestrictedArea m_restrictedArea;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseArea(INI *ini, void *instance, void *store, const void *userData);
 	static void parseBuildOn(INI *ini, void *instance, void *store, const void *userData);
+	static void parseRestrictedArea(INI *ini, void *instance, void *store, const void *userData);
 };
 
 class RA3Buildability : public UpdateModule
@@ -160,6 +171,10 @@ public:
 	static Bool gridGroundRule();
 	/// whether the placement grid is the original's (Red Alert 3 mode; GGC_RA3_BUILDGRID_OLD=1: not)
 	static Bool gridRule();
+	/// OpenCNC (rules 4, base package 1 / M-43) the live object whose StructurePlacementBehavior area keeps that building out
+	/// there (a cell of its footprint among the area's cells on the placement grid), nullptr: none. Rules 4 only (else
+	/// nullptr); GGC_RA3_REFINERY_ZONE_OLD=1: none, as before
+	static const Object *restrictedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
 	/// whether an area takes that building (its placement type, the area's filter)
 	static Bool areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType);
 	/// whether this building's areas take that building there (its centre in one: the rule before IDA round 12)

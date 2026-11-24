@@ -29,6 +29,7 @@
 #include "GameClient/RA3Plan.h"
 
 #include "Common/ActionManager.h"
+#include "Common/LogicSwitch.h"
 #include "Common/BuildAssistant.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/RA3Game.h"
@@ -73,6 +74,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/DockUpdate.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "GameLogic/Module/BehaviorModule.h"
@@ -2507,6 +2509,17 @@ int gRallyMarkers(lua_State *L)
 	return 1;
 }
 
+/// (rules 4, base package 1 / M-43; the original's AA31C0) game.placementHints(name) -> how many: the hints for placing that
+/// building shown while it is placed (RA3PlacementAssist::show: each HintDisplayObject see-through at its place, facing its
+/// ore node; game.snap snaps to them); game.placementHints(): none shown (placing over). Nothing under GGC_RA3_ASSIST_PLACE_OLD=1
+/// or not under rules 4
+int gPlacementHints(lua_State *L)
+{
+	const ThingTemplate *t = lua_isnoneornil(L, 1) ? nullptr : templateArg(L, 1);
+	lua_pushinteger(L, static_cast<lua_Integer>(RA3PlacementAssist::show(t)));
+	return 1;
+}
+
 int gGhost(lua_State *L)
 {
 	if (lua_isnoneornil(L, 1))
@@ -2611,13 +2624,17 @@ int gSnap(lua_State *L)
 	Real x = static_cast<Real>(luaL_checknumber(L, 2)), y = static_cast<Real>(luaL_checknumber(L, 3));
 	Real angle = static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES);
 	static const bool snap = !getenv("GGC_RA3_GRIDSNAP") || getenv("GGC_RA3_GRIDSNAP")[0] != '0';
+	bool hinted = false;
 	if (snap && RA3Buildability::gridRule())
 	{
 		Coord3D at;
 		at.x = x;
 		at.y = y;
 		at.z = 0;
-		RA3Buildability::snapToGrid(at, angle);
+		// OpenCNC (rules 4, base package 1 / M-43) as the original's B126E0: the footprint's corner on the grid (544E40), then the
+		// placement hints (A867A0): RA3PlacementAssist::cursor (GGC_RA3_PLACE_CORNER_OLD=1 / GGC_RA3_ASSIST_PLACE_OLD=1: that part as
+		// before: RA3Buildability::snapToGrid(at, angle), no hints; not under rules 4: as before). A fourth answer: on a hint
+		hinted = RA3PlacementAssist::cursor(t, localPlayer(), at, angle);
 		x = at.x;
 		y = at.y;
 	}
@@ -2626,7 +2643,8 @@ int gSnap(lua_State *L)
 	lua_pushnumber(L, x);
 	lua_pushnumber(L, y);
 	lua_pushnumber(L, angle * DEGREES);
-	return 3;
+	lua_pushboolean(L, hinted ? 1 : 0);
+	return 4;
 }
 
 /// whether the ground at a point takes a building that may stand where BuildOn says, as BuildAssistant's samples of a
@@ -3638,6 +3656,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"ground", gGround},
 	{"ghost", gGhost},
 	{"snap", gSnap},
+	{"placementHints", gPlacementHints},
 	{"grid", gGrid},
 	{"aimCursor", gAimCursor},
 	{"lookAt", gLookAt},
@@ -3735,6 +3754,357 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 };
 
 } // namespace
+
+// --- (rules 4, base package 1 / M-43) the placement assistance (RA3GameAPI.h) ---------------------------------------------
+namespace RA3PlacementAssist
+{
+namespace
+{
+std::vector<Hint> s_hints;                  ///< the table game.placementHints made (while placing)
+const ThingTemplate *s_hintsOf = nullptr;   ///< for that building
+const Player *s_hintsFor = nullptr;         ///< and that player
+UnsignedInt s_hintsFrame = 0;               ///< made at that logic frame (a frame before it now: another game, made again)
+std::vector<DrawableID> s_shownIds;
+std::vector<Drawable *> s_shown;
+
+bool switchSet(const char *v)
+{
+	return v && v[0] == '1';
+}
+
+/// an importer's filter line (Importer::objectFilter: its rule, +KIND / -KIND by Red Alert 3's names, relationships,
+/// +THING: / -THING:, +STATUS: / -STATUS:)
+struct Filter
+{
+	bool set = false;
+	int rule = 3;                                  ///< 0 UNPARSED, 1 ALL, 2 ANY, 3 NONE (the default)
+	std::vector<std::string> include, exclude, things, notThings;
+	unsigned relations = 0;                        ///< 1 allies, 2 enemies, 4 neutral, 8 the same player
+};
+
+Filter parseFilter(const AsciiString &line)
+{
+	Filter f;
+	const std::string s = line.str();
+	size_t at = 0;
+	while (at < s.size())
+	{
+		const size_t end = s.find(' ', at);
+		const std::string w = s.substr(at, end == std::string::npos ? std::string::npos : end - at);
+		at = end == std::string::npos ? s.size() : end + 1;
+		if (w.empty())
+			continue;
+		f.set = true;
+		if (w == "UNPARSED")
+			f.rule = 0;
+		else if (w == "ALL")
+			f.rule = 1;
+		else if (w == "ANY")
+			f.rule = 2;
+		else if (w == "NONE")
+			f.rule = 3;
+		else if (w == "ALLIES")
+			f.relations |= 1;
+		else if (w == "ENEMIES")
+			f.relations |= 2;
+		else if (w == "NEUTRAL")
+			f.relations |= 4;
+		else if (w == "SAME_PLAYER")
+			f.relations |= 8;
+		else if (w.size() > 1 && (w[0] == '+' || w[0] == '-'))
+		{
+			const bool plus = w[0] == '+';
+			const std::string name = w.substr(1);
+			if (name.compare(0, 6, "THING:") == 0)
+				(plus ? f.things : f.notThings).push_back(name.substr(6));
+			else if (name.compare(0, 7, "STATUS:") != 0)
+				(plus ? f.include : f.exclude).push_back(name);
+		}
+	}
+	return f;
+}
+
+/// the steps WeaponObjectFilter::matchesRA3 takes, on a template (6E0740's ObjectFilter on the building placed, 4DFF50 not
+/// exported: STAND-IN): the named things take it, the excluded kinds refuse it, then the rule on the included kinds; the kinds
+/// by the game's names (gameKindOf: REFINERY is not the engine's); statuses not looked at
+bool templatePasses(const Filter &f, const ThingTemplate *t)
+{
+	if (!f.set)
+		return true;
+	if (!t)
+		return false;
+	const char *name = t->getName().str();
+	for (const std::string &n : f.things)
+		if (_stricmp(n.c_str(), name) == 0)
+			return true;
+	for (const std::string &n : f.notThings)
+		if (_stricmp(n.c_str(), name) == 0)
+			return false;
+	for (const std::string &k : f.exclude)
+		if (gameKindOf(t, k.c_str()))
+			return false;
+	switch (f.rule)
+	{
+		case 1:
+			return true;
+		case 0:
+			return false;
+		case 3:
+			for (const std::string &k : f.include)
+				if (!gameKindOf(t, k.c_str()))
+					return false;
+			return !f.include.empty();
+		default:
+			for (const std::string &k : f.include)
+				if (gameKindOf(t, k.c_str()))
+					return true;
+			return false;
+	}
+}
+
+/// an object: its relationship to the player (the player's own: allies and the same player), then as its template
+bool objectPasses(const Filter &f, const Object *o, const Player *player)
+{
+	if (!f.set)
+		return true;
+	if (f.relations && player)
+	{
+		const bool same = o->getControllingPlayer() == player;
+		const Relationship r = same ? ALLIES : player->getRelationship(o->getTeam());
+		const unsigned bits = (r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u) | (same ? 8u : 0u);
+		if (!(f.relations & bits))
+			return false;
+	}
+	return templatePasses(f, o->getTemplate());
+}
+
+/// 71BC40: an object its PlacementRestriction's filter takes near the place (STAND-IN, 9977E0 not exported: the objects whose
+/// centres are within FilterRadius, 2D; the dead left out)
+bool restricted(const DockUpdateModuleData::RA3Restriction &r, const Player *player, const Coord3D &pos)
+{
+	if (!r.set || !ThePartitionManager)
+		return false;
+	const Filter f = parseFilter(r.filter);
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, r.radius, FROM_CENTER_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+		if (!o->isEffectivelyDead() && objectPasses(f, o, player))
+			return true;
+	return false;
+}
+
+/// 6E0740 (E2 capstone): the first HintObject whose PlayerTemplate (none: any) is the player's (its side: "Allies") and whose
+/// ObjectFilter (none: any) takes the building; its HintDisplayObject (not there: no hint, the next ones not looked at), its
+/// opacity and shaders
+const ThingTemplate *hintFor(const DockUpdateModuleData *d, const Player *player, const ThingTemplate *placed, float &opacity,
+                             bool &shaders)
+{
+	for (const DockUpdateModuleData::RA3HintObject &h : d->m_ra3PlacementHints)
+	{
+		if (h.playerTemplate.isNotEmpty())
+		{
+			const PlayerTemplate *pt = player->getPlayerTemplate();
+			AsciiString faction;
+			faction.format("Faction%s", h.playerTemplate.str());
+			if (player->getSide().compareNoCase(h.playerTemplate) != 0 && !(pt && pt->getName().compareNoCase(faction) == 0))
+				continue;
+		}
+		if (h.filter.isNotEmpty() && !templatePasses(parseFilter(h.filter), placed))
+			continue;
+		opacity = h.opacity;
+		shaders = h.shaders != FALSE;
+		return TheThingFactory ? TheThingFactory->findTemplate(h.displayObject, FALSE) : nullptr;
+	}
+	return nullptr;
+}
+
+void dropShown()
+{
+	for (size_t i = 0; i < s_shownIds.size(); ++i)
+	{
+		Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(s_shownIds[i]) : nullptr;
+		if (d && d == s_shown[i] && !d->getObject())
+			TheGameClient->destroyDrawable(d);
+	}
+	s_shownIds.clear();
+	s_shown.clear();
+}
+} // namespace
+
+bool on()
+{
+	return Pathfinder::ra3Rules4Game() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD"));
+}
+
+bool cornerOn()
+{
+	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_CORNER_OLD"));
+}
+
+void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> &out)
+{
+	out.clear();
+	if (!placed || !player || !TheGameLogic)
+		return;
+	// (9970D0: the objects with AssistedPlacementInfoBehavior; STAND-IN: in the order of their ids, the query's own order not
+	// exported)
+	std::vector<Object *> nodes;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || !o->getDockUpdateInterface())
+			continue;
+		const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(o->getTemplate());
+		if (d && d->m_ra3PlacementInfo)
+			nodes.push_back(o);
+	}
+	std::sort(nodes.begin(), nodes.end(), [](const Object *x, const Object *y) { return x->getID() < y->getID(); });
+	for (const Object *node : nodes)
+	{
+		const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(node->getTemplate());
+		// its transform x SuggestedOffset
+		const Vector3 in(d->m_ra3PlacementOffset.x, d->m_ra3PlacementOffset.y, d->m_ra3PlacementOffset.z);
+		Vector3 v;
+		Matrix3D::Transform_Vector(*node->getTransformMatrix(), in, &v);
+		Coord3D pos;
+		pos.set(v.X, v.Y, v.Z);
+		// AllowShrouded or seen (6FBA90 = 1; STAND-IN: our shroud status CLEAR), and no object its PlacementRestriction takes
+		// near (71BC40)
+		if (!d->m_ra3PlacementAllowShrouded && node->getShroudedStatus(player->getPlayerIndex()) != OBJECTSHROUD_CLEAR)
+			continue;
+		if (restricted(d->m_ra3PlacementRestriction, player, pos))
+			continue;
+		Hint h;
+		h.hint = hintFor(d, player, placed, h.opacity, h.shaders);
+		if (!h.hint)
+			continue;
+		h.node = static_cast<unsigned>(node->getID());
+		// facing the node (|node - place|^2 <= 1e-4: the hint template's own angle, its +100: STAND-IN, its PlacementViewAngle)
+		const Coord3D *n = node->getPosition();
+		const float dx = n->x - pos.x, dy = n->y - pos.y, dz = n->z - pos.z;
+		h.angle = dx * dx + dy * dy + dz * dz > 0.0001f ? atan2f(dy, dx) : h.hint->getPlacementViewAngle();
+		h.angle = snapAngle(h.angle);
+		snapCorner(h.hint, pos, h.angle);
+		h.pos = pos;
+		out.push_back(h);
+	}
+}
+
+float snapAngle(float a)
+{
+	// 4D6180 (E2 capstone): less 45 degrees, into (-pi, pi], to 0 / 90 / -90 / 180 degrees by 45 / 135 / -45 / -135 (a value on
+	// a boundary goes away from 0), 45 degrees back, into (-pi, pi] again
+	const float q = PI / 4, half = PI / 2;
+	a -= q;
+	while (a > PI)
+		a -= 2 * PI;
+	while (a <= -PI)
+		a += 2 * PI;
+	if (a >= 0.0f)
+		a = a < q ? 0.0f : a < half + q ? half : PI;
+	else
+		a = a > -q ? 0.0f : a > -(half + q) ? -half : PI;
+	a += q;
+	while (a > PI)
+		a -= 2 * PI;
+	while (a <= -PI)
+		a += 2 * PI;
+	return a;
+}
+
+void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
+{
+	// 4E0720 (E2 capstone): A, B the template's major and minor radius (a box; else the major for both), scale 1 (its +0x90:
+	// STAND-IN); its corner at (A, B) turned by the angle; 4DC9E0: that corner on the grid, each axis to (int)(q / 30 + 0.5) x 30
+	// (truncated), back; the building moved as its corner was. The grid as RA3BuildGrid's (RA3Construction.cpp: turned 45
+	// degrees, the map's playable height times sin 45 along its x; IDA round 12)
+	if (!t)
+		return;
+	const GeometryInfo &g = t->getTemplateGeometryInfo();
+	const float a = g.getMajorRadius(), b = g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : a;
+	const float c = cosf(angle), s = sinf(angle);
+	const float ox = c * a - s * b, oy = s * a + c * b;
+	const float x = pos.x + ox, y = pos.y + oy;
+	const float h = 0.70710677f, tx = RA3Buildability::gridTranslation();
+	float qx = (-h * y + h * x) + tx, qy = h * x + h * y;
+	qx = static_cast<float>(static_cast<int>(qx * (1.0f / 30.0f) + 0.5f) * 30);
+	qy = static_cast<float>(static_cast<int>(qy * (1.0f / 30.0f) + 0.5f) * 30);
+	const float u = qx - tx;
+	pos.x = h * (u + qy) - ox;
+	pos.y = h * (qy - u) - oy;
+}
+
+bool snapToHint(const ThingTemplate *placed, const std::vector<Hint> &hints, Coord3D &pos, float &angle)
+{
+	// A867A0 (E2 capstone): no hints, or the building without AssistedPlacementBehavior: no; r^2 = SnappingDistance^2; the first
+	// hint in the table within it (3D, <=) gives the place and the angle (no grid after: the hint went through 544E40 already)
+	if (hints.empty())
+		return false;
+	const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(placed);
+	if (!d || !d->m_ra3AssistedPlacement)
+		return false;
+	const float r2 = d->m_ra3SnappingDistance * d->m_ra3SnappingDistance;
+	for (const Hint &h : hints)
+	{
+		const float dx = h.pos.x - pos.x, dy = h.pos.y - pos.y, dz = h.pos.z - pos.z;
+		if (r2 >= dx * dx + dy * dy + dz * dz)
+		{
+			pos = h.pos;
+			angle = h.angle;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, float &angle)
+{
+	pos.z = surface(pos.x, pos.y);
+	if (cornerOn())
+	{
+		// (B126E0 / B129E0: the angle through 544E30, the place through 544E40)
+		angle = snapAngle(angle);
+		snapCorner(placed, pos, angle);
+	}
+	else
+		RA3Buildability::snapToGrid(pos, angle);
+	if (!on() || !placed || !player)
+		return false;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	if (s_hintsOf == placed && s_hintsFor == player && now >= s_hintsFrame)
+		return snapToHint(placed, s_hints, pos, angle);
+	std::vector<Hint> hints;
+	build(placed, player, hints);
+	return snapToHint(placed, hints, pos, angle);
+}
+
+int show(const ThingTemplate *placed)
+{
+	dropShown();
+	s_hints.clear();
+	s_hintsOf = nullptr;
+	s_hintsFor = nullptr;
+	Player *player = localPlayer();
+	if (!placed || !player || !on() || !TheGameClient || !TheThingFactory || !TheGameLogic || !TheGameLogic->isInGame())
+		return 0;
+	build(placed, player, s_hints);
+	s_hintsOf = placed;
+	s_hintsFor = player;
+	s_hintsFrame = TheGameLogic->getFrame();
+	for (const Hint &h : s_hints)
+	{
+		Drawable *d = TheThingFactory->newDrawable(h.hint, DRAWABLE_STATUS_NO_STATE_PARTICLES);
+		if (!d)
+			continue;
+		d->setDrawableOpacity(h.opacity);
+		Coord3D at = h.pos;
+		d->setPosition(&at);
+		d->setOrientation(h.angle);
+		s_shownIds.push_back(d->getID());
+		s_shown.push_back(d);
+	}
+	return static_cast<int>(s_hints.size());
+}
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3GameAPI::open(lua_State *L)

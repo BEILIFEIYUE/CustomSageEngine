@@ -622,6 +622,10 @@ function bar.cancelPlacing()
     ui.capture(nil)
   end
   game.ghost()
+  -- (rules 4, base package 1) the placement hints go with it
+  if game.placementHints then
+    game.placementHints()
+  end
 end
 
 local function placingLost()
@@ -629,6 +633,9 @@ local function placingLost()
     s.placing = nil
   end
   game.ghost()
+  if game.placementHints then
+    game.placementHints()
+  end
 end
 
 -- (R7.8) what is being placed, under the mouse: see-through, red where it cannot be put down (p.ghost: where, and
@@ -686,6 +693,12 @@ function bar.place(yard, name)
   -- (R10.12) turned as it stands when it is put down (PlacementViewAngle: along the grid)
   local t = game.template(name)
   s.placing = { yard = yard, name = name, angle = t and t.placementAngle or 0 }
+  -- (rules 4, base package 1 / M-43; the original's AA31C0) while placing, the placement hints (the ore mines' refinery
+  -- spots, see-through, facing the mine); game.snap snaps a refinery to one within its SnappingDistance (none under
+  -- GGC_RA3_ASSIST_PLACE_OLD=1)
+  if game.placementHints then
+    game.placementHints(name)
+  end
   ui.capture(placingInput, placingLost)
   if ui.hover() == nil then
     showGhost(s.placing, ui.mouse())
