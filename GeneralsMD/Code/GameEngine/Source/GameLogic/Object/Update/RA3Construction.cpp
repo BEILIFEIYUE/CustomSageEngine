@@ -757,6 +757,43 @@ const Object *RA3Buildability::restrictedBy(const ThingTemplate *what, const Coo
 	return nullptr;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, base package 1, BASE1-5) restrictedBy's test for the one placement grid cell at pos (the interface's grid shows
+	* such a cell as one the player may not build on: what is shown is what whyNotHere refuses); reads only */
+const Object *RA3Buildability::restrictedCellAt(const Coord3D &pos)
+{
+	const bool zoneOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD")[0] == '1';
+	if (zoneOld || !Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
+		return nullptr;
+	const Real tx = RA3BuildGrid::translation();
+	Real qx, qy;
+	RA3BuildGrid::toGrid(pos.x, pos.y, tx, qx, qy);
+	const std::pair<Int, Int> cell((Int)floorf(qx / 30.0f), (Int)floorf(qy / 30.0f));
+	RA3BuildGrid::Cells theirs;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, 400.0f, FROM_CENTER_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (o->isEffectivelyDead())
+			continue;
+		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
+		if (!d || d->m_restrictedArea.shape == 0)
+			continue;
+		const RA3BuildabilityModuleData::RestrictedArea &a = d->m_restrictedArea;
+		const Real oa = o->getOrientation();
+		const Real cs = DETMATH_cosf(oa), sn = DETMATH_sinf(oa);
+		Coord3D at = *o->getPosition();
+		at.x += a.x * cs - a.y * sn;
+		at.y += a.x * sn + a.y * cs;
+		theirs.clear();
+		RA3BuildGrid::addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, oa,
+		                       tx, theirs);
+		if (std::find(theirs.begin(), theirs.end(), cell) != theirs.end())
+			return o;
+	}
+	return nullptr;
+}
+
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3Buildability::gridGroundRule()

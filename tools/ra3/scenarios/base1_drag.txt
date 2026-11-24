@@ -1,0 +1,13 @@
+# Rules 4, base package 1, BASE1-6 (GGC_RA3_PLACE_DRAGROT_OLD; claude_docs/base1_1123.md): the building being placed, held down
+# and dragged, turns toward the mouse's ground point as the original's B129E0 (E2): the angle (atan2) to the nearest 45 + 90 k
+# degrees (544E30), its place on the grid again for that angle (544E40: the footprint's corner on the lattice, so a refinery's
+# centre moves half a cell when it turns a quarter), then the hints (A867A0: one within 50 takes it, its place and angle). Seen
+# through the scenario's hook (placerotate, as game.snapRotate; client only). Before (=1): a drag does not turn it.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+1: placerotate AlliedRefinery 1301.70 1816.64 1400 1916
+1: ifr4new GGC_RA3_PLACE_DRAGROT_OLD ifr4new GGC_RA3_PLACE_CORNER_OLD placerotate AlliedRefinery 1301.70 1816.64 1400 1916 expect 1280.49 1816.64 45
+1: ifr4new GGC_RA3_PLACE_DRAGROT_OLD ifr4new GGC_RA3_PLACE_CORNER_OLD placerotate AlliedRefinery 1301.70 1816.64 1200 1900 expect 1301.70 1816.64 135
+1: ifr4new GGC_RA3_PLACE_DRAGROT_OLD ifr4new GGC_RA3_ASSIST_PLACE_OLD placerotate AlliedRefinery 1110.79 1625.72 1000 1500 expect 1110.79 1604.50 -135
+1: placerotate AlliedPowerPlant 1301.70 1816.64 1400 1916
+5: quit

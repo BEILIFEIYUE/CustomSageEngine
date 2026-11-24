@@ -175,6 +175,10 @@ public:
 	/// there (a cell of its footprint among the area's cells on the placement grid), nullptr: none. Rules 4 only (else
 	/// nullptr); GGC_RA3_REFINERY_ZONE_OLD=1: none, as before
 	static const Object *restrictedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
+	/// OpenCNC (rules 4, base package 1, BASE1-5; the interface's placement grid) the live object whose StructurePlacementBehavior
+	/// area takes the placement grid's cell at pos (restrictedBy's test, for that one cell), nullptr: none. As restrictedBy: rules 4
+	/// only, GGC_RA3_REFINERY_ZONE_OLD=1: none. Reads only
+	static const Object *restrictedCellAt(const Coord3D &pos);
 	/// whether an area takes that building (its placement type, the area's filter)
 	static Bool areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType);
 	/// whether this building's areas take that building there (its centre in one: the rule before IDA round 12)

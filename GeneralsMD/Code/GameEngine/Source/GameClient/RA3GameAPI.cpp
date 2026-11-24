@@ -2520,6 +2520,41 @@ int gPlacementHints(lua_State *L)
 	return 1;
 }
 
+/// (rules 4, base package 1, BASE1-6; the original's B129E0) game.dragRotate() -> whether a drag turns the building being placed
+/// (RA3PlacementAssist::dragOn); game.snapRotate(name, x, y, toX, toY) -> x, y, degrees, on a hint: the building at x, y turned
+/// toward the ground point toX, toY (RA3PlacementAssist::rotate: 544E30, 544E40 again, A867A0); nil when a drag does not turn it
+int gDragRotate(lua_State *L)
+{
+	lua_pushboolean(L, RA3PlacementAssist::dragOn() ? 1 : 0);
+	return 1;
+}
+
+int gSnapRotate(lua_State *L)
+{
+	const ThingTemplate *t = templateArg(L, 1);
+	if (!t)
+		return fail(L, "no such building");
+	if (!RA3PlacementAssist::dragOn())
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	Coord3D at, to;
+	at.x = static_cast<Real>(luaL_checknumber(L, 2));
+	at.y = static_cast<Real>(luaL_checknumber(L, 3));
+	at.z = 0;
+	to.x = static_cast<Real>(luaL_checknumber(L, 4));
+	to.y = static_cast<Real>(luaL_checknumber(L, 5));
+	to.z = 0;
+	float angle = 0;
+	const bool hinted = RA3PlacementAssist::rotate(t, localPlayer(), at, to, angle);
+	lua_pushnumber(L, at.x);
+	lua_pushnumber(L, at.y);
+	lua_pushnumber(L, angle * DEGREES);
+	lua_pushboolean(L, hinted ? 1 : 0);
+	return 4;
+}
+
 int gGhost(lua_State *L)
 {
 	if (lua_isnoneornil(L, 1))
@@ -2738,6 +2773,17 @@ void dropGrid()
 		n = 0;
 }
 
+/// (rules 4, base package 1, BASE1-5) the grid drawn where it is: a cell's v kept with the logic grid's translation added back
+/// (makeGrid works in the shifted grid, toGrid; RA3ModelDraw::renderPlacementGrid turns u, v by ANGLE alone, as the header says:
+/// since IDA round 12 the grid was drawn gridShift() away, about 3394 on map_mp_2_feasel1, and not seen), and a cell another
+/// building's StructurePlacementBehavior area takes shown as one the player may not build on (RA3Buildability::restrictedCellAt:
+/// whyNotHere's test). GGC_RA3_GRID_DRAW_OLD=1: as before
+bool gridDrawOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_GRID_DRAW_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
 /// the cells around a building there: those whose middles are under its footprint, or no further from it than
 /// GGC_RA3_GRID_MARGIN cells (5: as the original's, a power plant's grid twelve cells across)
 void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Player *player)
@@ -2789,9 +2835,12 @@ void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Pl
 			bool free = cellFree(u0, v0, buildOn, extent, blockers);
 			if (free && !under)
 				free = RA3Buildability::coversCell(t, ground(mx, my), player) == TRUE;	// (where the player may build)
+			// (BASE1-5) another building keeps it free (its StructurePlacementBehavior area: the refineries' door)
+			if (free && !under && gridDrawOn() && RA3Buildability::restrictedCellAt(ground(mx, my)))
+				free = false;
 			RA3PlacementGrid::Cell cell;
 			cell.u = u0;
-			cell.v = v0;
+			cell.v = gridDrawOn() ? v0 + gridShift() : v0;	// (BASE1-5: in the map turned by ANGLE, as the drawing takes it)
 			cell.kind = static_cast<unsigned char>(under ? (ok ? RA3PlacementGrid::FOOT_FREE : RA3PlacementGrid::FOOT_BLOCKED)
 			                                             : (free ? RA3PlacementGrid::NEAR_FREE : RA3PlacementGrid::NEAR_BLOCKED));
 			cells.push_back(cell);
@@ -3657,6 +3706,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"ghost", gGhost},
 	{"snap", gSnap},
 	{"placementHints", gPlacementHints},
+	{"dragRotate", gDragRotate},
+	{"snapRotate", gSnapRotate},
 	{"grid", gGrid},
 	{"aimCursor", gAimCursor},
 	{"lookAt", gLookAt},
@@ -4062,6 +4113,35 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 	if (cornerOn())
 	{
 		// (B126E0 / B129E0: the angle through 544E30, the place through 544E40)
+		angle = snapAngle(angle);
+		snapCorner(placed, pos, angle);
+	}
+	else
+		RA3Buildability::snapToGrid(pos, angle);
+	if (!on() || !placed || !player)
+		return false;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	if (s_hintsOf == placed && s_hintsFor == player && now >= s_hintsFrame)
+		return snapToHint(placed, s_hints, pos, angle);
+	std::vector<Hint> hints;
+	build(placed, player, hints);
+	return snapToHint(placed, hints, pos, angle);
+}
+
+bool dragOn()
+{
+	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_DRAGROT_OLD"));
+}
+
+bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, const Coord3D &to, float &angle)
+{
+	// B129E0 (E2 capstone): the angle from the building's place to the mouse's ground point (fpatan), through 544E30; the place
+	// through 544E40 again, with the new angle (GGC_RA3_PLACE_CORNER_OLD=1: RA3Buildability::snapToGrid); then A867A0 (on a hint:
+	// its place and angle, the preview's angle too). The original keeps the place it gets as the next drag's (its entry +0xC)
+	pos.z = surface(pos.x, pos.y);
+	angle = atan2f(to.y - pos.y, to.x - pos.x);
+	if (cornerOn())
+	{
 		angle = snapAngle(angle);
 		snapCorner(placed, pos, angle);
 	}

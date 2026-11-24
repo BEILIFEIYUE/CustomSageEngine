@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 地基包一（第二次提交）：放置网格画回建筑底下、禁建区格子显示为不能建；按住拖动转建筑（照原版 B129E0）（GGC_RA3_GRID_DRAW_OLD、GGC_RA3_PLACE_DRAGROT_OLD），默认新，只动客户端
+- **现象**：用户 11-23 说"我们没有显示建造格"，手放不准。查下来放置网格（R10.12）其实一直在算、在画，但 IDA 第 12 轮给网格加了平移以后，`makeGrid` 存的格子坐标是平移后的、画的时候没加回去，整片网格画在离建筑约 3394 远的地方。放置也没有拖拽旋转，手放的建筑永远朝 PlacementViewAngle。
+- **依据**：本次 capstone（E2）：B129E0（拖动：fpatan(拖动向量)、544E30、544E40、A867A0）；IDA 第 12 轮的网格平移；B 的禁建区判断（第一次提交 88c6f1e6c）。
+- **修改**（只在规则 4：`Pathfinder::ra3Rules4Game()`；设 1 照旧，两个全设 1 = 以前）：
+  - **BASE1-5**（GGC_RA3_GRID_DRAW_OLD，RA3GameAPI.cpp、RA3Construction.h / .cpp）：`makeGrid` 的格子 v 加回平移（画到建筑底下）；周围的格子落在别的建筑 StructurePlacementBehavior 区里的显示为不能建（新 `RA3Buildability::restrictedCellAt`，和 whyNotHere 的判断同一套，只读）。
+  - **BASE1-6**（GGC_RA3_PLACE_DRAGROT_OLD，RA3GameAPI.cpp / .h、commandbar.lua）：新 `RA3PlacementAssist::rotate`、`game.dragRotate` / `game.snapRotate`：按住后拖动超过 6 像素（STAND-IN）建筑转向光标的地面点（45° + 90°k，再角吸格，再吸提示位），松开时带这个角度下建造命令（逻辑原来就用命令里的角度）。
+  - 场景钩子 placerotate（RA3Game.cpp）。
+- **结果**：截图（`claude_docs/img/base1_b1_snap.jpg` 等四张）：网格在建筑底下、提示物体画在矿点建议位、精炼厂门前的格子暗红、拖动后建筑转了 90°；base1_drag 场景的三条期望全过。
+- **旧期望**：没改。
+- **冒烟** e38g1s（HEAD 88c6f1e6c，h 复用 e38b1s 的 d）：编译过、本包 .cpp 新警告 0、加载日志新错误 0；将军 5 回放 0 差、规则 3 回放 m2n / m3n / m3b 0 差、m3f 组 d = h；新场景 base1_drag d / o 全绿；o（两个 =1）= h（g3 / sg / g4 / br / ax / nx CRC 0 差）；d 对 h 在 g3 / g4 / ai / br / ax / nx / m4n 全部 CRC 0 变（只动客户端），g4 新红 0。
+- **新场景**：base1_drag.txt。施工记录：`claude_docs/base1_1123.md` 第八节。
+
 ### 红警 3 · 规则 4 地基包一（M-43）：精炼厂放置吸附到矿点提示位（照原版 AA31C0 / A867A0）、放置吸格照原版 544E40（足迹角吸格）、精炼厂门前禁建区（StructurePlacementBehavior）（GGC_RA3_ASSIST_PLACE_OLD、GGC_RA3_PLACE_CORNER_OLD、GGC_RA3_REFINERY_ZONE_OLD），默认新
 - **现象**：用户 11-23 看矿车和原版还是不一样，怀疑手放的精炼厂没对齐原版。查下来：原版玩家的精炼厂放置命令全部正好在矿点建议位上（974：1110.79 1604.50 −135°；972：1535.05 1583.29 −45°；对面起点：5629.20 1604.51 −45°；9 次放置 3 个位置）；我们没有吸附，网格吸附把中心吸到格点（原版吸足迹的角，精炼厂 90 那条边是 1.5 格，中心偏半格），朝向一直是 −45°（没有拖拽旋转），所以手放的精炼厂到不了原版的任何位置（最近差 15）、974 那里朝向差 90°。门前禁建区（数据：前 90、30 × 45 的盒子）也没读。
 - **依据**：IDA 第 37 轮 A R37-09（AA31C0 / 6E0740 / 71BC40，r27 sm27.c，E1）、第 38 轮 B R38-12（A867A0，E2）；本次 capstone（E2）：6E0740、544E30 → 4D6180、544E40 → 4E0720 → 4DC9E0、4F6490 的 4F6771 段（StructureUnpackUpdate 把 RestrictedAreaShape 交给 4EB070 / 4EFB80）、88BD30；原版回放的放置命令（E3）。

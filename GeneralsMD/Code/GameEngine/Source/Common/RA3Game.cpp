@@ -2477,6 +2477,51 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	if (w[0] == "placerotate" && w.size() >= 6)
+	{
+		// (rules 4, base package 1, BASE1-6) placerotate <GameObject> <x> <y> <toX> <toY> [expect <x> <y> <degrees>]: the building at
+		// x, y dragged toward the ground point toX, toY (RA3PlacementAssist::rotate, as game.snapRotate; "off" under
+		// GGC_RA3_PLACE_DRAGROT_OLD=1 or not under rules 4), "[ra3place] rotate" in the log; within 0.02 and 0.05 degrees
+		const ThingTemplate *tt = findThing(w[1].c_str());
+		if (!tt || !me)
+		{
+			scn("t=%u line %d: placerotate %s: no such object or no player", t, c.line, w[1].c_str());
+			return;
+		}
+		if (!RA3PlacementAssist::dragOn())
+		{
+			scn("t=%u placerotate %s: off", t, w[1].c_str());
+			return;
+		}
+		Coord3D at, to;
+		at.x = (Real)atof(w[2].c_str());
+		at.y = (Real)atof(w[3].c_str());
+		at.z = 0;
+		to.x = (Real)atof(w[4].c_str());
+		to.y = (Real)atof(w[5].c_str());
+		to.z = 0;
+		const Coord3D from = at;
+		float angle = 0;
+		const bool hinted = RA3PlacementAssist::rotate(tt, me, at, to, angle);
+		fprintf(stderr, "[ra3place] rotate %s at %.2f %.2f toward %.2f %.2f -> %.2f %.2f %.2f facing %.2f%s\n", w[1].c_str(), from.x,
+		        from.y, to.x, to.y, at.x, at.y, at.z, angle * 180.0f / PI, hinted ? " (a hint)" : "");
+		scn("t=%u placerotate %s %.2f %.2f toward %.2f %.2f -> %.2f %.2f facing %.2f%s", t, w[1].c_str(), from.x, from.y, to.x, to.y,
+		    at.x, at.y, angle * 180.0f / PI, hinted ? " (a hint)" : "");
+		if (w.size() >= 10 && w[6] == "expect")
+		{
+			Real d = angle * 180.0f / PI - (Real)atof(w[9].c_str());
+			while (d > 180.0f)
+				d -= 360.0f;
+			while (d <= -180.0f)
+				d += 360.0f;
+			char text[192];
+			snprintf(text, sizeof(text), "placerotate %s %s %s toward %s %s -> %s %s %s", w[1].c_str(), w[2].c_str(), w[3].c_str(),
+			         w[4].c_str(), w[5].c_str(), w[7].c_str(), w[8].c_str(), w[9].c_str());
+			expectResult(c, fabs(at.x - (Real)atof(w[7].c_str())) <= 0.02f && fabs(at.y - (Real)atof(w[8].c_str())) <= 0.02f &&
+			                 fabs(d) <= 0.05f, text);
+		}
+		return;
+	}
 	if ((w[0] == "placehints" || w[0] == "placesnap") && w.size() >= 2)
 	{
 		// (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) the interface's placement assistance without the interface

@@ -657,20 +657,65 @@ local function showGhost(p, x, y)
   p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard, p.name, gx, gy, ga, ok) }
 end
 
+-- (rules 4, base package 1, BASE1-6; the original's B129E0) the building held down and dragged turns toward the mouse's ground
+-- point (game.snapRotate: 45 + 90 n degrees, its place on the grid again, a hint within reach takes it), once the mouse has gone
+-- DRAG_PIXELS from where it was pressed (STAND-IN: the original's own start of a drag not read); none when game.dragRotate() is
+-- false (GGC_RA3_PLACE_DRAGROT_OLD=1)
+local DRAG_PIXELS = 6
+
+local function dragTurn(p, x, y)
+  local d = p.drag
+  if not d.turning and (x - d.mx) ^ 2 + (y - d.my) ^ 2 < DRAG_PIXELS ^ 2 then
+    return
+  end
+  local at = game.pick(x, y)
+  if not at.x then
+    return
+  end
+  local gx, gy, ga = game.snapRotate(p.name, d.x, d.y, at.x, at.y)
+  if not gx then
+    return
+  end
+  d.turning = true
+  d.x, d.y, p.angle = gx, gy, ga
+  local ok = game.canPlace(p.yard, p.name, gx, gy, ga) == true
+  game.ghost(p.name, gx, gy, ga, ok)
+  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard, p.name, gx, gy, ga, ok) }
+end
+
 local function placingInput(event, x, y)
   local p = s and s.placing
   if not p then
     return false
   end
   if event == "move" then
-    showGhost(p, x, y)
+    if p.drag then
+      dragTurn(p, x, y)
+    else
+      showGhost(p, x, y)
+    end
     return false
+  elseif event == "press" and game.dragRotate and game.dragRotate() and p.ghost then
+    p.drag = { x = p.ghost.x, y = p.ghost.y, mx = x, my = y }
+    return true
   elseif event == "press" or event == "rightPress" then
     return true
   elseif event == "rightRelease" then
     bar.cancelPlacing()
     return true
   elseif event == "release" then
+    local d = p.drag
+    p.drag = nil
+    if d and d.turning then
+      local ok, why = game.canPlace(p.yard, p.name, d.x, d.y, p.angle)
+      if ok then
+        game.place(p.yard, p.name, d.x, d.y, p.angle)
+        bar.cancelPlacing()
+      else
+        p.refused = why
+      end
+      return true
+    end
     local at = game.pick(x, y)
     if at.x then
       local gx, gy, ga = game.snap(p.name, at.x, at.y, p.angle)
@@ -831,7 +876,7 @@ function bar.update(ms)
     end
     if not ready then
       bar.cancelPlacing()
-    elseif p.mouse then
+    elseif p.mouse and not (p.drag and p.drag.turning) then	-- (BASE1-6: a turned one stays)
       showGhost(p, p.mouse.x, p.mouse.y)
     end
   end

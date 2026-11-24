@@ -277,4 +277,9 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 /// game.placementHints: the local player's hints for placing that building shown (see-through drawables of no object);
 /// nullptr: none shown. How many
 int show(const ThingTemplate *placed);
+/// (BASE1-6) a drag turns the building being placed (rules 4, the grid rule, GGC_RA3_PLACE_DRAGROT_OLD not 1)
+bool dragOn();
+/// B129E0 (E2): the building at pos turned toward the ground point to: the angle (fpatan) through 544E30, pos through 544E40
+/// again, then A867A0 (on a hint: its place and angle); true: on a hint. pos.z made here (the ground, or the sea over it)
+bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, const Coord3D &to, float &angle);
 }
