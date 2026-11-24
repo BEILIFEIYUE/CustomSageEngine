@@ -1,0 +1,28 @@
+# los_ignore (base package 2a M-69, KindOf 250 only; IDA r32 F3-3, E2: 69FED0, after the weapon's gates, returns "not blocked"
+# for an owner whose template has KindOf LINE_OF_SIGHT_IGNORES_BUILDINGS; claude_docs/base2_plan_1123.md section 5,
+# base2a_1124.md). A Twinblade (SovietAntiGroundAircraft: KindOf LINE_OF_SIGHT_IGNORES_BUILDINGS, its weapons
+# ATTACK_NEEDS_LINE_OF_SIGHT; AIData's AttackUsesLineOfSight true) told to attack a Guardian tank with an enemy power plant (down
+# to 2 % of its health: quicker to kill than to go round, 7F6760) between them. It goes for the tank, and the plant is untouched,
+# BOTH WAYS (GGC_RA3_KINDOF_NAMED_OLD=1 or not): the 250 rule sits in attackViewBlocker, which none of our attacks asks for such
+# an object now (the calibration's GGC_FSM_LOG, 11-24: the Twinblade's 8036B0 starts at 86, never at 83 -> 85 -> 2000; a Spectrum
+# Tower's attack, mode 5, is root 10 alone). This scenario keeps that; when an attack of theirs asks 2000 (or the spot search),
+# the two ways part here (old: the plant first). Which of 69FED0's callers the original's 250 objects reach: IDA round 39.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as air_attack.txt); without graphics.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn tb me SovietAntiGroundAircraft near start -420 -340 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 200 -340 facing 180
+0: spawn pp enemy AlliedPowerPlant near start 80 -340 facing 180
+0: everyone stance HOLD_FIRE
+1: pp health 2
+5: all stop
+every 15: report tb g1 pp
+10: tb attack g1
+150: expect g1 healthpct < 100
+150: expect pp healthpct > 1
+150: expect pp alive
+295: expect g1 gone
+295: expect pp alive
+300: quit

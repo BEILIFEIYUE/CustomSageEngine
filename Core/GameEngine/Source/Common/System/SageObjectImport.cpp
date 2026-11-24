@@ -1973,6 +1973,21 @@ static const char *filterKindName(const char *name)
 {
 	return structuredGame(currentGame()) && !strcmp(name, "NEUTRAL_TECH") ? "TECH_BUILDING" : name;
 }
+/// (rules 4, base package 2a M-09; R11.2 (4), E2: the filter 4E39C0 judges an object's every KindOf) every KindOf of the object
+/// by the data's own names, those the engine has not got too ("RA3KindOf = ...": ThingTemplate::hasRA3KindOfBit,
+/// WeaponObjectFilter); Red Alert 3 and Uprising only; "" when it has none
+static std::string ra3KindOfLine(const TokenObject &t)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return std::string();
+	const std::vector<uint32_t> kind = t.getFlags("KindOf", KindOfWords);
+	std::string s;
+	for (const EnumName *e = KindOfNames; e->name; ++e)
+		if (flagSet(kind, e->value))
+			s += std::string(" ") + e->name;
+	return s.empty() ? s : "  RA3KindOf =" + s + "\n";
+}
+
 
 /// a Red Alert 3 ObjectFilter as the engine's filter line (GameLogic/WeaponEffect.h WeaponObjectFilter): the rule,
 /// +KINDOF / -KINDOF, relationships, +STATUS: / -STATUS:, +THING: / -THING:; the engine leaves out names it does
@@ -2572,6 +2587,7 @@ std::string Importer::projectile(const Asset &go)
 	if (kinds.find("PROJECTILE") == std::string::npos)
 		kinds += std::string(kinds.empty() ? "" : " ") + "PROJECTILE";
 	s += "  KindOf = " + kinds + "\n";
+	s += ra3KindOfLine(t);	// (base package 2a M-09) every KindOf, the data's names
 	s += "  EditorSorting = SYSTEM\n";
 	s += "  VisionRange = 0\n";
 	for (const TokenObject &as : t.list("ArmorSet"))
@@ -3784,6 +3800,7 @@ std::string Importer::object(const Asset &go)
 		kinds += std::string(kinds.empty() ? "" : " ") + "IGNORED_IN_GUI";
 	if (!kinds.empty())
 		s += "  KindOf = " + kinds + "\n";
+	s += ra3KindOfLine(t);	// (base package 2a M-09) every KindOf, the data's names
 	// (the engine has no "UNIT" sorting: everything else is filed as man-made). (2026-10-28) A tree (Red Alert 3's
 	// KindOf CAN_TOPPLE, which the engine has not got) is filed as SHRUBBERY: what the Mirage tank looks for to look
 	// like (RA3DisguiseUpdate). The sorting is only the WorldBuilder's otherwise
@@ -3865,6 +3882,14 @@ std::string Importer::object(const Asset &go)
 			s += "  RA3MaxSimultaneousOfType = " + std::to_string(most) + "\n";
 		if (const uint32_t refund = u16("RefundValue"))
 			s += "  RA3RefundValue = " + std::to_string(refund) + "\n";
+		// (rules 4, base package 2a M-45; R34-11, E2: 7E43F0) EquivalentTo (GameObject weak references): what it counts as
+		// (ThingTemplate::isEquivalentTo under rules 4: the naval / ground variants, the Japanese superweapons' cores, the beacons)
+		std::string equivalent;
+		for (uint32_t id : t.ids("EquivalentTo"))
+			if (const Asset *g = opt.find ? opt.find("GameObject", id) : nullptr)
+				equivalent += " " + objectName(g->instanceName());
+		if (!equivalent.empty())
+			s += "  RA3EquivalentTo =" + equivalent + "\n";
 	}
 	// (R10.10) the angle it is placed at (the construction yard 315 degrees, the barracks and the airfield 225: the
 	// buildings stand at 45 degrees to the view); the field is in radians, the engine's INI in degrees

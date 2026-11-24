@@ -56,6 +56,8 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingSort.h"
 #include "Common/BitFlagsIO.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (base package 2a) GGC_LOGIC_ENV
+#include "Common/SageEnums.h"	// OpenCNC (base package 2a M-09) the current game's KindOf names
 
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
@@ -64,6 +66,7 @@
 #include "GameClient/Shadow.h"
 
 #include "GameLogic/Armor.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (base package 2a M-45) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
@@ -308,6 +311,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3RefundValue",			INI::parseUnsignedInt,					nullptr, offsetof( ThingTemplate, m_ra3RefundValue ) },	// (XSD fixes package 1, M-08)
 	{ "RA3VisionScanMultiplier",	INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3VisionScanMultiplier ) },	// (S-D, SM-10 (a))
 	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
+	{ "RA3KindOf",					ThingTemplate::parseRA3KindOf,		nullptr, 0 },	// (base package 2a M-09)
+	{ "RA3EquivalentTo",			ThingTemplate::parseRA3EquivalentTo,	nullptr, 0 },	// (base package 2a M-45)
 	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
 	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
 	{ "RA3Freefall",				ThingTemplate::parseRA3Freefall,	nullptr, 0 },
@@ -1138,6 +1143,9 @@ ThingTemplate::ThingTemplate() :
 	m_ra3CrushWhileStationary = FALSE;
 	m_ra3MinCrushVelocity = 0.01f;	// (the XSD's default, 1 %)
 	m_ra3KindOfExtra = 0;
+	m_hasRA3KindOf = FALSE;	// (base package 2a M-09) no RA3KindOf line (yet)
+	for (Int k = 0; k < RA3_KINDOF_WORDS; ++k)
+		m_ra3KindOf[k] = 0;
 	m_crusherLevel = 0;			//Unspecified, this object is unable to crush anything!
 	m_crushableLevel = 255; //Unspecified, this object is unable to be crushed by anything!
 
@@ -1376,6 +1384,49 @@ void ThingTemplate::parseRA3Freefall( INI* ini, void *instance, void * /*store*/
 			f.conditions.push_back(bit);
 	}
 	self->m_ra3Freefall = f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, rules 4, base package 2a M-09): "RA3KindOf = <names>": every KindOf of the object, by the current
+	* game's table (ra3KindOfBit; a name not in it is left out) */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3KindOf( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	self->m_hasRA3KindOf = TRUE;
+	for (Int k = 0; k < RA3_KINDOF_WORDS; ++k)
+		self->m_ra3KindOf[k] = 0;
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		const Int bit = ra3KindOfBit(token);
+		if (bit >= 0 && bit < RA3_KINDOF_WORDS * 32)
+			self->m_ra3KindOf[bit >> 5] |= 1u << (bit & 31);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (base package 2a M-09): the bit of a KindOf name in the current game's table (Sage::KindOfNames: Red Alert 3's
+	* until another game is chosen), -1: not there */
+//-------------------------------------------------------------------------------------------------
+Int ThingTemplate::ra3KindOfBit( const char *name )
+{
+	if (!name)
+		return -1;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
+		if (strcmp(e->name, name) == 0)
+			return e->value;
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, rules 4, base package 2a M-45): "RA3EquivalentTo = <names>": what its EquivalentTo names */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3EquivalentTo( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	self->m_ra3EquivalentTo.clear();
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+		self->m_ra3EquivalentTo.push_back(AsciiString(token));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1649,6 +1700,15 @@ UnsignedInt ThingTemplate::getMaxSimultaneousOfType() const
 
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, rules 4, base package 2a M-45) whether RA3EquivalentTo counts (GGC_RA3_EQUIV_OLD=1: not, as before) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3EquivNew()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD") && GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD")[0] == '1';
+	return !old && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool ThingTemplate::isEquivalentTo(const ThingTemplate* tt) const
 {
 	// sanity
@@ -1687,6 +1747,18 @@ Bool ThingTemplate::isEquivalentTo(const ThingTemplate* tt) const
 	for (i = 0; i < numVariations; ++i)
 		if (tt->m_buildVariations[i].compareNoCase(getName()) == 0)
 			return true;
+
+	// OpenCNC (Red Alert 3, rules 4, base package 2a M-45; R34-11, E2: 7E43F0) either one's EquivalentTo names the other (one
+	// level: RA3EquivalentTo); GGC_RA3_EQUIV_OLD=1: not (as before)
+	if ((!m_ra3EquivalentTo.empty() || !tt->m_ra3EquivalentTo.empty()) && ra3EquivNew())
+	{
+		for (size_t k = 0; k < m_ra3EquivalentTo.size(); ++k)
+			if (m_ra3EquivalentTo[k].compareNoCase(tt->getName()) == 0)
+				return true;
+		for (size_t k = 0; k < tt->m_ra3EquivalentTo.size(); ++k)
+			if (tt->m_ra3EquivalentTo[k].compareNoCase(getName()) == 0)
+				return true;
+	}
 
 	// Guess we're not equivalent.
 	return false;

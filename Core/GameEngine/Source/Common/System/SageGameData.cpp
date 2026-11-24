@@ -26,6 +26,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
+#include "Common/SageEnums.h"	// (base package 2a M-32) the KindOf / status names of the victory filters
 
 #include <algorithm>
 #include <cstdio>
@@ -83,6 +84,44 @@ uint32_t refId(const Asset &a, uint32_t slot, const char *type)
 uint32_t refId(const TokenObject &t, const char *field, const char *type)
 {
 	return t.asset() ? refId(*t.asset(), t.offset(field), type) : 0;
+}
+
+/// (rules 4, base package 2a M-32) an ObjectFilter (a structure in an asset) as the engine's filter line (GameLogic/WeaponEffect.h
+/// WeaponObjectFilter; as the object importer's Importer::objectFilter): the rule, +KINDOF / -KINDOF by the data's names, the
+/// relationships, +STATUS: / -STATUS:, +THING: / -THING:
+std::string victoryFilterLine(const AssetFinder &find, const TokenObject &f)
+{
+	static const char *const RULES[] = {"UNPARSED", "ALL", "ANY", "NONE"};
+	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
+	std::string s = RULES[rule >= 0 && rule < 4 ? rule : 3];
+	auto on = [](const std::vector<uint32_t> &words, int bit)
+	{
+		return bit >= 0 && (size_t)(bit / 32) < words.size() && (words[bit / 32] >> (bit % 32) & 1) != 0;
+	};
+	for (const char *sign : {"+", "-"})
+	{
+		const std::vector<uint32_t> kinds = f.getFlags(sign[0] == '+' ? "Include" : "Exclude", KindOfWords);
+		for (const EnumName *e = KindOfNames; e->name; ++e)
+			if (on(kinds, e->value))
+				s += std::string(" ") + sign + e->name;
+	}
+	static const char *const RELATIONS[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
+	const std::vector<uint32_t> rel = f.getFlags("Relationship", 1);
+	for (int k = 0; k < 4; ++k)
+		if (on(rel, k))
+			s += std::string(" ") + RELATIONS[k];
+	for (const char *sign : {"+", "-"})
+	{
+		const std::vector<uint32_t> st = f.getFlags(sign[0] == '+' ? "StatusBitFlags" : "StatusBitFlagsExclude", ObjectStatusWords);
+		for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+			if (on(st, e->value))
+				s += std::string(" ") + sign + "STATUS:" + e->name;
+	}
+	for (const char *sign : {"+", "-"})
+		for (uint32_t id : f.ids(sign[0] == '+' ? "IncludeThing" : "ExcludeThing"))
+			if (const Asset *go = find ? find("GameObject", id) : nullptr)
+				s += std::string(" ") + sign + "THING:" + objectName(go->instanceName());
+	return s;
 }
 
 /// the asset of a type the game has one of: by its usual name, else the first there is
@@ -628,6 +667,21 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		         ua.isStructure() ? ua.getFloat("CaptureWaitTime", 2.0f) : 2.0f,
 		         ua.isStructure() ? ua.getFloat("CaptureWaitDistance", 20.0f) : 20.0f);
 		out.aiData = buf;
+		// (rules 4, base package 2a M-32; R34-27, E2: 570FF0 mode 3) UnitAISettings' two victory filters (VictoryConditionUnitObjectFilter,
+		// VictoryConditionStructureObjectFilter; Red Alert 3 and Uprising): VictoryConditions reads them under rules 4 (TAiData)
+		if (ua.isStructure() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		{
+			std::string victory;
+			const TokenObject vu = ua.object("VictoryConditionUnitObjectFilter");
+			if (vu.valid())
+				victory += "  RA3VictoryUnitFilter = " + victoryFilterLine(find, vu) + "\n";
+			const TokenObject vs = ua.object("VictoryConditionStructureObjectFilter");
+			if (vs.valid())
+				victory += "  RA3VictoryStructureFilter = " + victoryFilterLine(find, vs) + "\n";
+			const size_t end = out.aiData.rfind("End\n");
+			if (!victory.empty() && end != std::string::npos)
+				out.aiData.insert(end, victory);
+		}
 	}
 
 	// --- (R10.1) the mouse (Mouse: DragTolerance): without a "Mouse" block the engine's drag tolerances are 0 and no real

@@ -1,0 +1,21 @@
+# victory_miner (base package 2a M-32; R34-27, E2; claude_docs/base2_plan_1123.md section 4): the enemy (the Allies) left with a
+# miner and an outpost only: out either way (rules 4: neither victory filter takes them, the outpost IGNORE_FOR_VICTORY; before:
+# neither is MP_COUNT_FOR_VICTORY), and they die with him (killPlayer). A check that the new rule keeps this.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn mcy me SovietConstructionYard near start -300 0 facing 0
+0: spawn emcv enemy AlliedMCV near start 900 -300 facing 180
+0: spawn em enemy AlliedMiner near start 900 0 facing 180
+0: spawn eo enemy AlliedOutPost near start 900 300 facing 180
+1: remove AlliedConstructionYard
+2: everyone stance HOLD_FIRE
+every 10: report emcv em eo
+10: expect notdefeated enemy
+10: expect em alive
+20: emcv kill
+30: expect defeated enemy
+30: expect em dead
+30: expect eo dead
+30: expect notdefeated
+40: quit

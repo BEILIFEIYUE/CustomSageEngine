@@ -67,11 +67,11 @@ faction: Soviet Allies
 # the Magnetic Satellite: held, lifted, dead at the top. (P2, the ballistic flight: along the original's curve to the
 # satellite, LiftVelocity 0.005 a sample: 128 samples, the apex the ground plus 1.25 DeathHeight; DeathHeight up about
 # 21 logic frames after it is taken, logic frame 55. Before: 8 s up at a steady pace, gone by 420)
-120: expect b1 disabled HELD
-120: expect b1 status LIFTED_INTO_AIR
-120: expect b1 height > 50
-140: expect b1 height > 300
-160: expect b1 gone
+120: ifr4old GGC_RA3_KINDOF_OLD expect b1 disabled HELD   # (base package 2a M-09: rules 4 below, at the end)
+120: ifr4old GGC_RA3_KINDOF_OLD expect b1 status LIFTED_INTO_AIR
+120: ifr4old GGC_RA3_KINDOF_OLD expect b1 height > 50
+140: ifr4old GGC_RA3_KINDOF_OLD expect b1 height > 300
+160: ifr4old GGC_RA3_KINDOF_OLD expect b1 gone
 # the Magnetic Singularity: drawn in and crushed; the infantryman's body on the ground
 # (R11.5 (6): pulled faster by GatherAcceleration each logic frame: at 15 a second the last one is in by 270, 240 at 30)
 240: expect c1 gone
@@ -91,3 +91,9 @@ faction: Soviet Allies
 335: expect d2 gone
 335: expect d3 health = 550
 430: quit
+# (base package 2a M-09, rules 4; GGC_RA3_KINDOF_OLD not 1) the rank 1 satellite takes what
+# SovietMagneticSatelliteSpecialPowerObjectFilter_LVL1 takes: Exclude T2_UNIT T3_UNIT (the original's filter 4E39C0 judges every
+# Red Alert 3 KindOf, R11.2 (4) E2; neither is the engine's): the Guardian b1 (T2_UNIT) is not lifted (lines 70-74: the way
+# before); kindof_filter.txt has a vehicle it does lift
+120: ifr4new GGC_RA3_KINDOF_OLD expect b1 nostatus LIFTED_INTO_AIR
+160: ifr4new GGC_RA3_KINDOF_OLD expect b1 alive

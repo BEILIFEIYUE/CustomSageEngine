@@ -722,6 +722,20 @@ public:
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
+	/// OpenCNC (Red Alert 3, rules 4, base package 2a M-09; R11.2 (4), E2: the filter 4E39C0 judges an object's every KindOf) all
+	/// of its Red Alert 3 KindOfs ("RA3KindOf = <names>": the importer writes the data's, those the engine has not got too; Red
+	/// Alert 3 and Uprising): WeaponObjectFilter judges by them under rules 4 (GGC_RA3_KINDOF_OLD=1: not; the victory filters:
+	/// always). The bits are the current game's table's (Common/SageEnums.h KindOfNames: Red Alert 3's 284 in 9 words, Uprising's 10)
+	enum { RA3_KINDOF_WORDS = 10 };
+	Bool hasRA3KindOf() const { return m_hasRA3KindOf; }
+	Bool hasRA3KindOfBit( Int bit ) const
+		{ return bit >= 0 && bit < RA3_KINDOF_WORDS * 32 && (m_ra3KindOf[bit >> 5] & (1u << (bit & 31))) != 0; }
+	/// the bit of a KindOf name in the current game's table, -1: not there
+	static Int ra3KindOfBit( const char *name );
+	static void parseRA3KindOf( INI* ini, void *instance, void *store, const void* userData );
+	/// OpenCNC (Red Alert 3, rules 4, base package 2a M-45; R34-11, E2: 7E43F0) the things its EquivalentTo names ("RA3EquivalentTo =
+	/// <names>", the importer): isEquivalentTo takes either one's list under rules 4 (GGC_RA3_EQUIV_OLD=1: not)
+	static void parseRA3EquivalentTo( INI* ini, void *instance, void *store, const void* userData );
 	/// OpenCNC (Red Alert 3, bridges, commit 1): its FreefallUpdate (BaseInfantry, the King Oni: the original's 7CCCB0
 	/// drops it when the bridge under it breaks). A field, not a module: a sleeping update module on every infantry would
 	/// change the update heap (the bridge design, commit 1). "RA3Freefall = <InitialVelocity> <Acceleration>
@@ -913,6 +927,9 @@ private:
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra
+	UnsignedInt m_ra3KindOf[RA3_KINDOF_WORDS];	///< OpenCNC (Red Alert 3, base package 2a M-09): hasRA3KindOfBit
+	Bool m_hasRA3KindOf;				///< OpenCNC (base package 2a M-09): an RA3KindOf line was read
+	std::vector<AsciiString> m_ra3EquivalentTo;	///< OpenCNC (Red Alert 3, base package 2a M-45): isEquivalentTo
 	RA3Freefall m_ra3Freefall;			///< OpenCNC (Red Alert 3, bridges): getRA3Freefall
 
 

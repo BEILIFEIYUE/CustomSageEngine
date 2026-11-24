@@ -61,6 +61,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/AIPathfind.h"	// (base package 2a M-09) Pathfinder::ra3Rules4Game
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3ShapeTest.h"
@@ -124,6 +125,12 @@ void WeaponObjectFilter::parse(INI *ini)
 				const Int bit = KindOfMaskType::getSingleBitFromName(name);
 				if (bit >= 0)
 					(minus ? m_exclude : m_include).set(bit);
+				// (base package 2a M-09) every KindOf by Red Alert 3's bit too, the ones the engine has not got as well
+				const Int ra3 = ThingTemplate::ra3KindOfBit(name);
+				if (ra3 >= 0)
+					(minus ? m_ra3Exclude : m_ra3Include).push_back(ra3);
+				else
+					m_ra3KindsKnown = FALSE;
 			}
 		}
 	}
@@ -186,6 +193,36 @@ Bool WeaponObjectFilter::includesThing(const Object *victim) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (rules 4, base package 2a M-09) steps 4 and 5 by Red Alert 3's KindOfs (GGC_RA3_KINDOF_OLD=1: not, as before) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3KindOfNew()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD") && GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD")[0] == '1';
+	return !old && Pathfinder::ra3Rules4Game();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0's steps 4 and 5) by the object's Red Alert 3 KindOfs: an excluded one
+	* rejects; ALL goes on, UNPARSED rejects, ANY needs one of the included ones, NONE all of them (GGC_RA3_FILTER2_OLD=1: one of
+	* them, as matchesRA3's); none included: rejects */
+//-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
+{
+	for (Int bit : m_ra3Exclude)
+		if (vt->hasRA3KindOfBit(bit))
+			return FALSE;
+	if (m_rule == RULE_ALL)
+		return TRUE;
+	if (m_rule == RULE_UNPARSED || m_ra3Include.empty())
+		return FALSE;
+	const Bool every = m_rule == RULE_NONE && !old2;
+	for (Int bit : m_ra3Include)
+		if (vt->hasRA3KindOfBit(bit) != every)
+			return !every;
+	return every;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (R11.2 (1)) The original's seven steps (WeaponEffect.h); (R11.2 (4)) as the original's code has them */
 //-------------------------------------------------------------------------------------------------
 Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) const
@@ -211,11 +248,18 @@ Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) 
 		for (const AsciiString &t : m_excludeThings)
 			if (t.compareNoCase(name) == 0)
 				return FALSE;
+		// (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0) steps 4 and 5 by the object's every Red Alert 3 KindOf (RA3KindOf)
+		// and every KindOf the filter names (ra3KindsPass); GGC_RA3_KINDOF_OLD=1 (the victory filters: always), an object without
+		// RA3KindOf, or a name the game's table has not got: by the engine's, below (as before)
+		const ThingTemplate *vt = victim->getTemplate();
+		const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
+		if (ra3Kinds && !ra3KindsPass(vt, old2))
+			return FALSE;
 		// 4 an excluded KindOf rejects
-		if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
+		if (!ra3Kinds && m_exclude.any() && victim->isAnyKindOf(m_exclude))
 			return FALSE;
 		// 5 the included KindOfs by the rule
-		switch (m_rule)
+		switch (ra3Kinds ? RULE_ALL : m_rule)	// (base package 2a M-09: by Red Alert 3's KindOfs above)
 		{
 			case RULE_ALL:
 				break;

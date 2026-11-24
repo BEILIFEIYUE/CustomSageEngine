@@ -153,6 +153,9 @@ public:
 	/// whether `victim` passes (relationships from `source`, which may be null)
 	Bool matches(const Object *victim, const Object *source) const;
 	Bool isSet() const { return m_set; }
+	/// (rules 4, base package 2a M-32) judged by the objects' Red Alert 3 KindOfs whatever GGC_RA3_KINDOF_OLD says (the victory
+	/// filters: IGNORE_FOR_VICTORY is not the engine's)
+	void setRA3KindsAlways() { m_ra3KindsAlways = TRUE; }
 
 private:
 	/// (R11.2 (1)) the original's seven steps (Red Alert 3, Uprising)
@@ -163,6 +166,8 @@ private:
 	Bool conditionsAllow(const Object *victim) const;
 	/// (R11.2 (4)) whether +THING names the victim's thing, or one it is equivalent to
 	Bool includesThing(const Object *victim) const;
+	/// (rules 4, base package 2a M-09) steps 4 and 5 by the object's Red Alert 3 KindOfs (ThingTemplate::hasRA3KindOfBit)
+	Bool ra3KindsPass(const class ThingTemplate *vt, Bool old2) const;
 
 	Bool m_set;
 	Rule m_rule;
@@ -179,6 +184,13 @@ private:
 	std::vector<Int> m_conditionsExclude;          ///< any rejects
 	mutable std::vector<const class ThingTemplate *> m_includeTemplates;   ///< (R11.2 (4)) m_includeThings', once looked up
 	mutable Bool m_includeTemplatesResolved = FALSE;
+	// (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0) every KindOf it names by Red Alert 3's bit (ThingTemplate::ra3KindOfBit:
+	// the current game's table, the ones the engine has not got too: T2_UNIT, ORE_NODE, SHIP ...): steps 4 and 5 by them and the
+	// object's RA3KindOf; a name not in the table (m_ra3KindsKnown false), or an object without RA3KindOf: the engine's, as before
+	std::vector<Int> m_ra3Include;
+	std::vector<Int> m_ra3Exclude;
+	Bool m_ra3KindsKnown = TRUE;
+	Bool m_ra3KindsAlways = FALSE;		///< (M-32) by Red Alert 3's KindOfs whatever GGC_RA3_KINDOF_OLD says
 };
 
 /** (OpenCNC, Red Alert 3, R11.2 (8); IDA round 6, 6.2: the original's 0x7B0420, 0x75A5D0) a projectile's end, while a

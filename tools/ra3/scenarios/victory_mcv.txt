@@ -1,0 +1,20 @@
+# victory_mcv (base package 2a M-32 with M-45; R34-27 / R34-11, E2; claude_docs/base2_plan_1123.md sections 3, 4): the enemy (the
+# Allies) left with a naval MCV only (AlliedMCV_Naval: EquivalentTo AlliedMCV, Allied/Units/AlliedMCV.xml 674-678). Rules 4: the
+# unit filter's +THING AlliedMCV takes it by EquivalentTo (ThingTemplate::isEquivalentTo, GGC_RA3_EQUIV_OLD not 1): he stays in;
+# before (GGC_RA3_VICTORY_FILTER_OLD=1, rules 3): its KindOf MCV (MP_COUNT_FOR_VICTORY) keeps him in too. Killed: out either way.
+# The two new ways go together (the new victory filters with GGC_RA3_EQUIV_OLD=1 would put him out at once: not a tested set).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn mcy me SovietConstructionYard near start -300 0 facing 0
+0: spawn nmcv enemy AlliedMCV_Naval near start 900 -300 facing 180
+1: remove AlliedConstructionYard
+2: everyone stance HOLD_FIRE
+every 10: report nmcv
+10: expect notdefeated enemy
+30: expect notdefeated enemy
+30: expect nmcv alive
+40: nmcv kill
+50: expect defeated enemy
+50: expect notdefeated
+60: quit

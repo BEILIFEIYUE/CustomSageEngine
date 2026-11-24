@@ -109,7 +109,12 @@ faction: Allies Soviet
 # (R34-11: whether the original counts the core and the building together; to be checked against a recording)
 230: spawn js me JapanSuperWeapon near start 450 -250 facing 270
 235: jy produce JapanSuperWeaponEgg
-237: expect jy queue = 1
+237: ifr4old GGC_RA3_EQUIV_OLD expect jy queue = 1   # (base package 2a M-45: rules 4 below, at the end)
 239: jy cancelproduce JapanSuperWeaponEgg
 241: expect jy queue = 0
 300: quit
+# (base package 2a M-45, rules 4; GGC_RA3_EQUIV_OLD not 1; R34-11, E2: 7E43F0) the core names its building in its EquivalentTo
+# (Japan/Eggs/JapanSuperWeaponEgg.xml): the Nanoswarm Hive on the field counts as one, no core made (line 112: the way before;
+# 239's cancel then finds none: "cannot cancel", harmless; equiv.txt the same in full)
+237: ifr4new GGC_RA3_EQUIV_OLD ifr4new GGC_RA3_MAXSIMUL_OLD expect jy queue = 0
+237: ifr4new GGC_RA3_EQUIV_OLD ifr4old GGC_RA3_MAXSIMUL_OLD expect jy queue = 1

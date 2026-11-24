@@ -41,6 +41,7 @@
 #include "Common/Recorder.h"
 
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (base package 2a M-32) GGC_LOGIC_ENV
 #include "GameClient/Eva.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Diplomacy.h"
@@ -49,6 +50,8 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AI.h"	// OpenCNC (base package 2a M-32) the victory filters (TAiData)
+#include "GameLogic/AIPathfind.h"	// OpenCNC (base package 2a M-32) Pathfinder::ra3Rules4Game
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/VictoryConditions.h"
@@ -380,6 +383,35 @@ static void ra3KeepsInGame( Object *obj, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, rules 4, base package 2a M-32; IDA round 34 R34-27, E2: 570FF0 mode 3) an object of the player's that
+	* keeps him in the game by UnitAISettings' victory filters: the structure filter's (his structures but the base defenses,
+	* IGNORE_FOR_VICTORY, UNATTACKABLE) or the unit filter's (his MCVs, and the things equivalent to them: the naval MCVs, M-45).
+	* STAND-IN (R39): every object of his not dead (the original: its building table +0x1260, and its objects by registry mask
+	* 0xD), every frame (as before) */
+//-------------------------------------------------------------------------------------------------
+static void ra3KeepsInGameByFilters( Object *obj, void *userData )
+{
+	const TAiData *ai = TheAI ? TheAI->getAiData() : nullptr;
+	if (obj && ai && !obj->isEffectivelyDead() && !obj->isDestroyed() &&
+	    (ai->m_ra3VictoryStructureFilter.matches(obj, nullptr) || ai->m_ra3VictoryUnitFilter.matches(obj, nullptr)))
+		*(Bool *)userData = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, base package 2a M-32) the victory filters decide (both read from the importer's AIData);
+	* GGC_RA3_VICTORY_FILTER_OLD=1: not (MP_COUNT_FOR_VICTORY, as before). To go with GGC_RA3_EQUIV_OLD's new way (a naval MCV
+	* is an MCV by EquivalentTo) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3VictoryFiltersOn()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_VICTORY_FILTER_OLD")[0] == '1';
+	if (old || !Pathfinder::ra3Rules4Game() || !TheAI || !TheAI->getAiData())
+		return FALSE;
+	const TAiData *ai = TheAI->getAiData();
+	return ai->m_ra3VictoryUnitFilter.isSet() && ai->m_ra3VictoryStructureFilter.isSet();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R6.9 (1)): what the announcer says to the local player when a player is out (his ally, an
 	* enemy, himself) or his side has won (MiscEvaEvents) */
 //-------------------------------------------------------------------------------------------------
@@ -416,7 +448,8 @@ Bool VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 	if (TheGlobalData->m_ra3Only)
 	{
 		Bool keeps = FALSE;
-		player->iterateObjects( ra3KeepsInGame, &keeps );
+		// (rules 4, base package 2a M-32) by UnitAISettings' victory filters (ra3KeepsInGameByFilters)
+		player->iterateObjects( ra3VictoryFiltersOn() ? ra3KeepsInGameByFilters : ra3KeepsInGame, &keeps );
 		return !keeps;
 	}
 

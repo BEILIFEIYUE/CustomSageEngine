@@ -1,0 +1,41 @@
+# kindof_filter (base package 2a M-09; R11.2 (4), E2: the filter 4E39C0 judges an object's every Red Alert 3 KindOf, those the
+# engine has not got too; claude_docs/base2_plan_1123.md section 2). The Magnetic Satellite at rank 1 (as powers3.txt) lifts
+# what SovietMagneticSatelliteSpecialPowerObjectFilter_LVL1 takes: ANY +VEHICLE ... with Exclude T2_UNIT T3_UNIT
+# (Includes/SpecialPowerObjectFilters.xml 123-129; neither is the engine's KindOf). Rules 4 (GGC_RA3_KINDOF_OLD not 1: the
+# importer's RA3KindOf, WeaponObjectFilter::ra3KindsPass): a Guardian tank (AlliedAntiVehicleVehicleTech1, T2_UNIT) is not
+# lifted; before (=1, rules 3: T2_UNIT left out of the filter) it is. A Multigunner IFV (AlliedAntiAirVehicleTech1, neither tier)
+# is lifted either way.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+0: anchor at 1520 1980
+1: rankpoints 3240
+2: protocol PlayerTech_Soviet_TerrorDroneEggs
+3: protocol PlayerTech_Soviet_OrbitalRefuse_Rank1
+4: protocol PlayerTech_Soviet_ProductionKickbacks
+5: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+6: protocol PlayerTech_Soviet_DesolatorBomb_Rank2
+7: protocol PlayerTech_Soviet_DesolatorBomb_Rank3
+8: protocol PlayerTech_Soviet_MagneticSingularity
+9: protocol PlayerTech_Soviet_CrushPuppies
+10: protocol PlayerTech_Soviet_IrradiateTarget
+11: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1
+12: expect spellbook canuse RA3_SpecialPowerMagneticSatelliteLvl1
+15: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 900 300 facing 180
+15: spawn v1 enemy AlliedAntiAirVehicleTech1 near start 900 900 facing 180
+15: everyone stance HOLD_FIRE
+every 20: report g1 v1
+# the Guardian (T2_UNIT)
+30: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 300
+120: ifr4new GGC_RA3_KINDOF_OLD expect g1 nostatus LIFTED_INTO_AIR
+120: ifr4new GGC_RA3_KINDOF_OLD expect g1 height < 5
+120: ifr4old GGC_RA3_KINDOF_OLD expect g1 status LIFTED_INTO_AIR
+120: ifr4old GGC_RA3_KINDOF_OLD expect g1 height > 50
+170: ifr4new GGC_RA3_KINDOF_OLD expect g1 alive
+170: ifr4old GGC_RA3_KINDOF_OLD expect g1 gone
+# the IFV (no tier): lifted either way
+200: spellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+205: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 900
+295: expect v1 status LIFTED_INTO_AIR
+295: expect v1 height > 50
+350: expect v1 gone
+360: quit

@@ -2760,6 +2760,13 @@ Int wallCellBlocks( Pathfinder *pathfinder, PathfindCell *from, PathfindCell *to
 	return 1;
 }
 
+/// OpenCNC (rules 4, base package 2a M-69) GGC_RA3_KINDOF_NAMED_OLD=1: the KindOfs 69FED0 reads by name left out (as before)
+Bool kindOfNamedOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_KINDOF_NAMED_OLD") && GGC_LOGIC_ENV("GGC_RA3_KINDOF_NAMED_OLD")[0] == '1';
+	return old;
+}
+
 /// 6A01A0 -> 69FED0 (IDA round 22 A 22.1.5 / change 11, f3e22.c E1): Generals'
 /// Pathfinder::isAttackViewBlockedByObstacle with the blocker's id (*blocker; none: the terrain, or nothing). No when
 /// the pathfinder's map is not ready (ours: no cells, nothing found) or the AI data's +207 (Generals'
@@ -2787,6 +2794,15 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 		if ( !clear )
 			return true;
 		if ( target && target->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) )
+			return false;
+	}
+	// OpenCNC (rules 4, base package 2a M-69; IDA r32 F3-3, E2: 69FED0) the owner's KindOf 250 LINE_OF_SIGHT_IGNORES_BUILDINGS (its
+	// template's Red Alert 3 KindOfs, RA3KindOf; the bit by the game's table): nothing blocks its view (the first of the two rules
+	// above that were neither ours; the bridge layers' is still not). GGC_RA3_KINDOF_NAMED_OLD=1: as before
+	if ( Pathfinder::ra3Rules4Game() && obj->getTemplate()->hasRA3KindOf() && !kindOfNamedOld() )
+	{
+		static const Int s_losIgnoresBuildings = ThingTemplate::ra3KindOfBit( "LINE_OF_SIGHT_IGNORES_BUILDINGS" );
+		if ( obj->getTemplate()->hasRA3KindOfBit( s_losIgnoresBuildings ) )
 			return false;
 	}
 	const Real dx = from.x - to.x, dy = from.y - to.y;

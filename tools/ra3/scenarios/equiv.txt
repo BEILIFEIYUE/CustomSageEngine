@@ -1,0 +1,52 @@
+# equiv (base package 2a M-45; IDA round 34 R34-11, E2: 7E43F0 isEquivalentTo = the same template, or either one's EquivalentTo
+# list names the other, one level; the limit 549740 -> 844DF0 counts with it; claude_docs/base2_plan_1123.md section 3). Red
+# Alert 3's data: the Japanese superweapons' cores name their buildings (Japan/Eggs/JapanSuperWeaponEgg.xml: EquivalentTo
+# JapanSuperWeapon; JapanSuperWeaponAdvancedEgg.xml: JapanSuperWeaponAdvanced), each MaxSimultaneousOfType 1 (maxsimul.txt).
+# Rules 4 (GGC_RA3_EQUIV_OLD not 1, the importer's RA3EquivalentTo): a player with a Nanoswarm Hive (JapanSuperWeapon) cannot have
+# its core made (Player::canBuildMoreOfType counts the building as one); the other superweapon's core is still made; with a
+# Psionic Decimator (JapanSuperWeaponAdvanced) its core neither. Before (=1, and rules 3): each template counts by itself, the
+# cores are made (maxsimul.txt 230-241 as it was). The limit itself is GGC_RA3_MAXSIMUL_OLD's (=1: no limit, every core made).
+# Map: -ra3skirmish map_mp_2_feasel1 (maxsimul.txt's place); without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: spawn p1 me SovietPowerPlant near start 350 450 facing 270
+0: spawn p2 me SovietPowerPlant near start 350 250 facing 270
+0: spawn jt me JapanTechStructure near start 100 450 facing 270
+0: spawn jy me JapanConstructionYard near start 300 -50 facing 270
+5: everyone stance HOLD_FIRE
+# none on the field: a core is made either way (the set-up works)
+10: jy produce JapanSuperWeaponEgg
+12: expect jy queue = 1
+14: jy cancelproduce JapanSuperWeaponEgg
+16: expect jy queue = 0
+# the Nanoswarm Hive on the field: its core counts as one of them (rules 4), none made
+20: spawn js me JapanSuperWeapon near start 450 -250 facing 270
+25: jy produce JapanSuperWeaponEgg
+27: ifr4new GGC_RA3_MAXSIMUL_OLD ifr4new GGC_RA3_EQUIV_OLD expect jy queue = 0
+27: ifr4new GGC_RA3_MAXSIMUL_OLD ifr4old GGC_RA3_EQUIV_OLD expect jy queue = 1
+27: ifr4old GGC_RA3_MAXSIMUL_OLD expect jy queue = 1
+29: ifr4new GGC_RA3_MAXSIMUL_OLD ifr4old GGC_RA3_EQUIV_OLD jy cancelproduce JapanSuperWeaponEgg
+29: ifr4old GGC_RA3_MAXSIMUL_OLD jy cancelproduce JapanSuperWeaponEgg
+31: expect jy queue = 0
+# the other superweapon's core is another kind: made either way
+35: jy produce JapanSuperWeaponAdvancedEgg
+37: expect jy queue = 1
+39: jy cancelproduce JapanSuperWeaponAdvancedEgg
+41: expect jy queue = 0
+# the Psionic Decimator on the field: its core none either (rules 4)
+45: spawn jd me JapanSuperWeaponAdvanced near start 450 -600 facing 270
+50: jy produce JapanSuperWeaponAdvancedEgg
+52: ifr4new GGC_RA3_MAXSIMUL_OLD ifr4new GGC_RA3_EQUIV_OLD expect jy queue = 0
+52: ifr4new GGC_RA3_MAXSIMUL_OLD ifr4old GGC_RA3_EQUIV_OLD expect jy queue = 1
+52: ifr4old GGC_RA3_MAXSIMUL_OLD expect jy queue = 1
+54: ifr4new GGC_RA3_MAXSIMUL_OLD ifr4old GGC_RA3_EQUIV_OLD jy cancelproduce JapanSuperWeaponAdvancedEgg
+54: ifr4old GGC_RA3_MAXSIMUL_OLD jy cancelproduce JapanSuperWeaponAdvancedEgg
+56: expect jy queue = 0
+# the Hive gone: its core is made again
+60: js kill
+66: jy produce JapanSuperWeaponEgg
+68: expect jy queue = 1
+70: jy cancelproduce JapanSuperWeaponEgg
+72: expect jy queue = 0
+80: quit

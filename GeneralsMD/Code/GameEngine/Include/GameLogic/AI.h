@@ -33,6 +33,7 @@
 #include "Common/GameMemory.h"
 #include "Common/GameType.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/WeaponEffect.h"	// OpenCNC (base package 2a M-32) WeaponObjectFilter
 #include "Common/STLTypedefs.h"
 
 class AIGroup;
@@ -230,6 +231,10 @@ public:
 	// OpenCNC (rules 4, S-C1; IDA round 34 R34-36 / R34-41, E1: the AI settings' +0x9C / +0x98, 7F6DB0 and 803EC0's 3000)
 	Real	m_ra3CaptureWaitTime;		///< UnitAISettings' CaptureWaitTime, seconds (the XSD's default 2, Red Alert 3's data 3)
 	Real	m_ra3CaptureWaitDistance;	///< UnitAISettings' CaptureWaitDistance (the XSD's default 20)
+	// OpenCNC (rules 4, base package 2a M-32; IDA round 34 R34-27, E2: 570FF0 mode 3) UnitAISettings' victory filters (the importer's
+	// RA3VictoryUnitFilter / RA3VictoryStructureFilter): VictoryConditions under rules 4; not set: none (as before)
+	WeaponObjectFilter	m_ra3VictoryUnitFilter;
+	WeaponObjectFilter	m_ra3VictoryStructureFilter;
 
 
 	AISideInfo *m_sideInfo;

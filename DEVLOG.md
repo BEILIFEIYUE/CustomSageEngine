@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 地基包二甲：过滤器按物体的全部红警 KindOf 判（M-09）、EquivalentTo（M-45）、胜负过滤器（M-32）、KindOf 250 视线不挡（M-69）（GGC_RA3_KINDOF_OLD、GGC_RA3_EQUIV_OLD、GGC_RA3_VICTORY_FILTER_OLD、GGC_RA3_KINDOF_NAMED_OLD），默认新
+- **现象**：引擎不认识的 201 个红警 KindOf（T2_UNIT、ORE_NODE、DEBRIS、IGNORE_FOR_VICTORY…）在过滤器里被丢（一级磁暴卫星照样吸 T2 坦克）；EquivalentTo 没读（日本超武核心和超武各算各的、水上基地车不算基地车）；胜负只看 MP_COUNT_FOR_VICTORY（只剩防御塔 / 纳米核心的玩家不出局）；KindOf 250 没做。
+- **依据**：R11.2 (4) 过滤器 4E39C0（E2）、R34-11 7E43F0（E2）、R34-27 570FF0 模式 3（E2）、r32 F3-3 69FED0（E2）；E39 施工备料 claude_docs/base2_plan_1123.md；记录 claude_docs/base2a_1124.md。
+- **修改**（只在规则 4；每个开关设 1 照旧，全设 1 = 以前）：
+  - **M-09**：导入新键 RA3KindOf（数据里的全部 KindOf，红警 / 起义时刻）；ThingTemplate 位集（hasRA3KindOfBit、ra3KindOfBit 按当前游戏的表）；WeaponObjectFilter 第 4 / 5 步按红警位判（ra3KindsPass）。物体没有 RA3KindOf、或过滤器里有表里没有的词：照旧。
+  - **M-45**：导入新键 RA3EquivalentTo；isEquivalentTo 任一方列表里有对方就算等价（一层）。
+  - **M-32**：UnitAISettings 的两个胜负过滤器写进 AIData（RA3VictoryUnitFilter / RA3VictoryStructureFilter，总按红警位判）；两个都一个不中才判负。STAND-IN：遍历玩家全部没死的物体、每帧查（R39）。必须和 M-45 新做法一起上。
+  - **M-69**：attackViewBlocker 里主人有 LINE_OF_SIGHT_IGNORES_BUILDINGS → 不挡。现在我们的攻击路径里这些物体（飞机、高级防御塔）都不问它，新旧没有差别（R39 查原版的调用点）。
+- **提交**：（本条）
+- **验证**：冒烟 e42a4s：编译过、加载日志无新错；将军 5 个回放、规则 3 红警回放 0 差；新场景 7 个 d / o 都过；o = h（g3 / sg / g4 / br / ax / nx）；g4 新红只有 powers3 第 70–74 行、ax 只有 maxsimul 第 112 行（照原版数据该变，用户批准后改成 ifr4old + 规则 4 新行）；电脑局 CRC 变只记录，m4n d 245 / 271（h / o 180），m4 等用户定的时候重录。
+
 ### 红警 3 · 规则 4 地基包一（第二次提交）：放置网格画回建筑底下、禁建区格子显示为不能建；按住拖动转建筑（照原版 B129E0）（GGC_RA3_GRID_DRAW_OLD、GGC_RA3_PLACE_DRAGROT_OLD），默认新，只动客户端
 - **现象**：用户 11-23 说"我们没有显示建造格"，手放不准。查下来放置网格（R10.12）其实一直在算、在画，但 IDA 第 12 轮给网格加了平移以后，`makeGrid` 存的格子坐标是平移后的、画的时候没加回去，整片网格画在离建筑约 3394 远的地方。放置也没有拖拽旋转，手放的建筑永远朝 PlacementViewAngle。
 - **依据**：本次 capstone（E2）：B129E0（拖动：fpatan(拖动向量)、544E30、544E40、A867A0）；IDA 第 12 轮的网格平移；B 的禁建区判断（第一次提交 88c6f1e6c）。
