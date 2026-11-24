@@ -1,0 +1,48 @@
+# toggle_samept (E47 11-24; the give-back / ability package: T22A-6, no code; rules 4: S-B's repeated-command filter, F-21a
+# GGC_RA3_GIVEBACK_REMEMBER_OLD, F-21b; claude_docs/gbab_1124.md, t22a_t38t_decode.md four). The original (t22a + t38t, E3):
+# hydrofoil 995 told to move to the same point again after switching its jammer (f3509 / 3521 after 3491; f3555 / 3568 /
+# 3581 after 3542, the jammer switched once or twice between): no setState for any repeat (dropped, 6EFC50); each switch
+# runs 96 -> 99 ... 103 and gives the move back in the same frame, the give-back not dropped (remembered as passed).
+# h1, a hydrofoil, told to move, switches its scrambler on the way (the move given back), told 6 frames later to move to the
+# same point (dropped), switches again, the same point again twice (dropped, dropped): 3 dropped, it goes on with its move
+# and stops at the point. h2 the same with its second order 40 from the first point (over 20: taken, it stops there; none
+# dropped). Read with "expect dropped" / "expect remembered" (the scenario tool's, reads only). Messages as the player's
+# (carried out a frame later). The same both ways of the package's switches (HEAD's behaviour: the scenario's calibration).
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as giveback_dup's v1).
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me AlliedAntiAirShip at 340 2560 facing 90
+0: spawn h2 me AlliedAntiAirShip at 440 2560 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+5: expect h1 nostatus GENERIC_TOGGLE_STATE
+every 10: report h1 h2
+20: h1 move at 340 1900
+20: h2 move at 440 1900
+24: expect h1 remembered move
+30: h1 ability RA3_SpecialPower_ToggleWeaponScrambler
+30: h2 ability RA3_SpecialPower_ToggleWeaponScrambler
+34: expect h1 status GENERIC_TOGGLE_STATE
+34: expect h1 moving
+34: expect h1 remembered move
+34: expect h1 dropped = 0
+36: h1 move at 340 1900
+36: h2 move at 440 1860
+40: expect h1 dropped = 1
+40: expect h2 dropped = 0
+40: expect h1 moving
+42: h1 ability RA3_SpecialPower_ToggleWeaponScrambler
+46: expect h1 nostatus GENERIC_TOGGLE_STATE
+46: expect h1 moving
+48: h1 move at 340 1900
+54: h1 move at 340 1900
+58: expect h1 dropped = 3
+58: expect h1 moving
+58: expect h2 dropped = 0
+330: expect h1 distance at 340 1900 < 30
+330: expect h2 distance at 440 1860 < 30
+330: expect h1 still
+330: expect h2 still
+330: expect h1 dropped = 3
+340: quit

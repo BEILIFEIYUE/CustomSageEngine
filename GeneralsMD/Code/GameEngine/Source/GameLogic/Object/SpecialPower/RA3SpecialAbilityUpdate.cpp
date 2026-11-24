@@ -191,6 +191,11 @@ Bool RA3SpecialAbilityUpdate::scramble96On() { return abilitySwitchOn(GGC_LOGIC_
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
+// OpenCNC (rules 4, E47 11-24, the give-back / ability package; claude_docs/gbab_1124.md) GGC_RA3_FORGET_GIVEBACK_OLD (GB-7: the
+// repeated-command memory forgotten only by the RECONSTITUTE give-back), GGC_RA3_ABILITY_FACE_SNAP_OLD (R38-17 F1: within 9
+// degrees the facing set to the aim)
+static Bool forgetGiveBackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_FORGET_GIVEBACK_OLD")); }
+static Bool faceSnapOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_FACE_SNAP_OLD")); }
 static Int s_ownCalls = 0;	///< (S-A2, K) inside its own trigger (the chained power, a weapon's power): not kept
 
 //-------------------------------------------------------------------------------------------------
@@ -411,7 +416,12 @@ void RA3SpecialAbilityUpdate::finish()
 	// (rules 4, S-B3 B3-2; r35 R35-03 (2), E1: 773E10 calls 76D5D0 at 7740CF, after its commands: AI+0x4A4 = -1, the
 	// frame 0) the memory forgotten as the ability ends. STAND-IN: 76D5D0's 76D500 (the stored slot) is S-A's; our finish as
 	// 773E10. GGC_RA3_DUPCMD_FORGET_OLD=1: not
-	if (AIUpdateInterface *ai = getObject()->getAI())
+	// OpenCNC (rules 4, E47 11-24, GB-7 = T38G-2; t38g, E3: 1041's bark (its end 785889), 1060's engineer heal and 1145's
+	// bribe (773DD3) end without 76D5D0: the next command finds the memory as their command 85 left it, its type and frame; it
+	// is forgotten only where 76D5D0 runs: 773E10's RECONSTITUTE done branch (7740D4) and the throw (7714E0)) not here but in
+	// giveCommandBack's RECONSTITUTE branch: an abort, a call-off, a target gone, a walk given up, an end without RECONSTITUTE
+	// keep it. GGC_RA3_FORGET_GIVEBACK_OLD=1: here at every end, as before
+	if (AIUpdateInterface *ai = forgetGiveBackOn() ? nullptr : getObject()->getAI())
 		ai->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
@@ -645,6 +655,13 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (logAbility())
 			fprintf(stderr, "[ra3ability] frame %u %s: faces it (%.1f degrees off)\n", now, obj->getTemplate()->getName().str(),
 				off * 180.0f / PI);
+		// OpenCNC (rules 4, E47 11-24, T38G-13 = R38-17 F1; IDA R38-17, E1: 87 SA_AIFaceTargetState's enter 8014D0 and update
+		// 7F4410 -> 7EF080 AI_rotateStep: within 0.15707964 of the aim 7E3170 sets the facing to it, then success; t38f, E3
+		// indirect: 1021's facing 2.0752 -> 1.9435 (7.55 degrees) in its order's frame, still the next) within the tolerance the
+		// facing set to the aim, at once or after turning; not when its time ran out (3 s). STAND-IN: in the module's own update
+		// (that frame's phase 2; the original's enter chain in segment 1). GGC_RA3_ABILITY_FACE_SNAP_OLD=1: not (the residual kept)
+		if (fabsf(off) < tolerance && faceSnapOn())
+			obj->setOrientation(DETMATH_atan2f(aim.y - obj->getPosition()->y, aim.x - obj->getPosition()->x));
 		if (fsmOld())
 		{
 			if (obj->getAI())
@@ -1042,6 +1059,11 @@ void RA3SpecialAbilityUpdate::giveCommandBack()
 	if (reconstitute())
 		if (AIUpdateInterface *ai = getObject()->getAI())
 		{
+			// OpenCNC (rules 4, E47 11-24, GB-7 = T38G-2) 76D5D0 forgets the repeated-command memory (AI+0x4A4 = -1, +0x504 = 0;
+			// R35-03 (2), E1) as it puts 976 back: here, no longer in finish. STAND-IN: 976 != -1 taken as always (773E10 tests
+			// it); the give-back itself forgets again before its command (F-21a). GGC_RA3_FORGET_GIVEBACK_OLD=1: in finish, as before
+			if (forgetGiveBackOn())
+				ai->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 			ai->ra3RestoreStoredCommand();
 			// (S-A4 = SM-08 (2); t33cE, E3: the Imperial Warrior's Bonzai, the Tsunami's armour: 7DA0D9 in the frame it is
 			// done, segment 3) given back now when the gate lets it (before: at the next AI update, a frame later)

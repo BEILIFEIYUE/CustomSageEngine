@@ -73,6 +73,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3BridgeView.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/SageFsm.h"	// (E47) expect <unit> fsm
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -533,6 +534,11 @@ void report(UnsignedInt frame)
 //   <factory> rally <where>             (R6.3: where what it makes goes)
 //   expect <factory> queue <|<=|=|>=|> <n>   (R6.3: what it has in its production queue)
 //   expect <unit> stance GUARD|AGGRESSIVE|HOLD_POSITION|HOLD_FIRE   (R6.3: a unit's, or a factory's stance now)
+//   expect <unit> fsm <path>            (E47 11-24: its machine's path, SageFsm::describeObject, is that one or begins with
+//                                       it and ">": "5:94", "7:1>86")
+//   expect <unit> dropped <|<=|=|>=|> <n>   (E47: how many of its commands the repeated-command filter dropped so far)
+//   expect <unit> remembered none|some|ability|idle|move|<n>   (E47: the repeated-command filter's memory now: none =
+//                                       forgotten; ability = our command 85; idle / move = AICMD_IDLE / _MOVE_TO_POSITION)
 //   <yard> build <building>             (R6.4: a construction yard builds it: queue, command, prerequisites, money)
 //   <yard> place <name> <building> <where> [facing <degrees>]   (R6.4: puts the built one down: it unpacks there)
 //   expect <yard> construct <building> none|building|held|ready     expect <unit> constructed <|<=|=|>=|> <percent>
@@ -3713,6 +3719,37 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const bool ok = w[3] == "ground" ? layer == LAYER_GROUND :
 							w[3] == "bridge" ? layer > LAYER_GROUND && layer < LAYER_WALL : layer == atoi(w[3].c_str());
 			snprintf(text, sizeof(text), "%s layer %d (%s)", w[1].c_str(), (int)layer, w[3].c_str());
+			expectResult(c, ok, text);
+			return;
+		}
+		// OpenCNC (E47 11-24, the give-back / ability package; reads only) fsm: its SageMachine's path; dropped: the commands
+		// AIUpdateInterface::ra3DupDrops dropped for it; remembered: the filter's memory (AIUpdateInterface::ra3DupRememberedType)
+		if (what == "fsm" && w.size() >= 4)
+		{
+			char path[128] = "";
+			const bool has = SageFsm::describeObject(o, path, sizeof(path)) != FALSE;
+			const size_t n = w[3].size();
+			const bool ok = has && strncmp(path, w[3].c_str(), n) == 0 && (path[n] == 0 || path[n] == '>');
+			snprintf(text, sizeof(text), "%s fsm %s (%s)", w[1].c_str(), has ? path : "none", w[3].c_str());
+			expectResult(c, ok, text);
+			return;
+		}
+		if (what == "dropped" && w.size() >= 5)
+		{
+			const AIUpdateInterface *ai = o->getAI();
+			const Real v = ai ? (Real)ai->ra3DupDroppedCount() : -1.0f;
+			snprintf(text, sizeof(text), "%s dropped %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, ai && compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "remembered" && w.size() >= 4)
+		{
+			const AIUpdateInterface *ai = o->getAI();
+			const Int t = ai ? ai->ra3DupRememberedType() : -1;
+			const std::string &k = w[3];
+			const bool ok = ai && (k == "none" ? t == -1 : k == "some" ? t != -1 : k == "ability" ? t == AIUpdateInterface::ra3DupAbilityType() :
+				k == "idle" ? t == (Int)AICMD_IDLE : k == "move" ? t == (Int)AICMD_MOVE_TO_POSITION : t == atoi(k.c_str()));
+			snprintf(text, sizeof(text), "%s remembered %d (%s)", w[1].c_str(), (int)t, k.c_str());
 			expectResult(c, ok, text);
 			return;
 		}

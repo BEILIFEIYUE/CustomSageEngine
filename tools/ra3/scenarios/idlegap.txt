@@ -28,7 +28,12 @@ timebase: 15
 60: report sg s2 e1 e2
 65: e1 warp near sg 150 0
 66: measure sg
-92: ifr4new GGC_RA3_DUPCMD_MODULES_OLD ifr4new GGC_RA3_DUPCMD_MOD_IDLE_OLD expect sg shots = 0
+# (E47 11-24, the user approved 11-24: STRUCT_STANCE, T22A-1; t38t, E3: a defence is in 94 from the frame it is put down,
+# all game: its targets come from 94's child (0 -> 10, 820700), not root 0's idle mood targeting (830470's cmd 11 through
+# 787500), so nothing of it is dropped: the new way (GGC_RA3_STRUCT_STANCE_OLD unset) sg shoots again (e47gb4 / e47gb5: 5
+# shots); the first line below holds only the old way. S-B4's drop is no longer seen with a sentry gun under the new way)
+92: ifr4old GGC_RA3_STRUCT_STANCE_OLD ifr4new GGC_RA3_DUPCMD_MODULES_OLD ifr4new GGC_RA3_DUPCMD_MOD_IDLE_OLD expect sg shots = 0
+92: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect sg shots > 0
 92: ifr4old GGC_RA3_DUPCMD_MOD_IDLE_OLD expect sg shots > 0
 130: e2 warp near s2 150 0
 131: measure s2

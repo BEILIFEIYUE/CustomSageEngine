@@ -1,0 +1,60 @@
+# struct_stance (E47 11-24; the give-back / ability package, rules 4: T22A-1 / T22A-2 + the user's data 11-24 14:30 = R37C #9,
+# GGC_RA3_STRUCT_STANCE_OLD; claude_docs/gbab_1124.md, t22a_t38t_decode.md two). The original (t38t, E3): a multigunner
+# turret (982, f751) and a spectrum tower (990, f2654) put down: in that frame (the place command's, not after unpacking)
+# StancesBehavior's first update 77D260 sets HOLD_POSITION (7640F0(2)) and the root goes 0 -> 94 by its stance condition
+# (60168A), there all game; the airfield (978) and the naval yard (991) get GUARD (7640F0(0)) and stay in 0 (mode 6 has no
+# such condition). The data (Stances.xml): the defences' StanceTemplate OffensiveStructures {HOLD_POSITION, HOLD_FIRE}, the
+# factories' Generic {AGGRESSIVE, GUARD, HOLD_POSITION, HOLD_FIRE}. Ours before (=1): mode 5's 0 never left (structStanceIs
+# never held: S-D's STAND-IN).
+# ad (a multigunner turret) and sg (a sentry gun) made at 0 (spawned, set-up: in 94 at their first AI update, 1); af (an
+# Allied airfield) and wf (a Soviet war factory), mode 6, stay in 0 both ways; pg, a sentry gun the Soviet yard builds and
+# the player puts down at 6 (a message, carried out at 7, as the original's place command in its frame's segment 1): the
+# original's root is 94 in that frame (7); ours too (new: its StancesBehavior's first update in that frame gives it the
+# stance's idle, as 77D260 -> 7640F0's cmd 5; before that change, e47gb3c, at its first AI update, a frame later: [fsm] init
+# logic 9, 94 logic 10). Read with "expect fsm" (the scenario tool's: the machine's path, mode:root). ad told
+# HOLD_FIRE at 20 (a message): 95 (new), 0 (=1). sg still fires at an enemy put 150 from it (as structfsm's). 94's child
+# stays 0 with no target (ours: 0 / 10 only; the original's multigunner cycles 0 -> 1 -> 5 -> 4 -> 0 every 75 frames:
+# T22A-3, recorded).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor).
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: spawn pp me SovietPowerPlant near start 300 650 facing 270
+0: spawn pp2 me SovietPowerPlant near start 600 650 facing 270
+0: spawn ad me AlliedBaseDefense near start -400 -480 facing 0
+0: spawn sg me SovietBaseDefenseGround near start -900 -300 facing 0
+0: spawn af me AlliedAirfield near start 400 -600 facing 0
+0: spawn wf me SovietWarFactory near start -700 400 facing 270
+0: money 10000
+1: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:94
+1: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect sg fsm 5:94
+1: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:0
+1: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect sg fsm 5:0
+1: expect af fsm 6:0
+1: expect wf fsm 6:0
+1: expect ad stance HOLD_POSITION
+1: expect sg stance HOLD_POSITION
+1: expect af stance GUARD
+1: expect wf stance GUARD
+2: cy build SovietBaseDefenseGround
+5: expect cy construct SovietBaseDefenseGround ready
+6: cy place pg SovietBaseDefenseGround near start 0 50 facing 270
+7: expect pg status UNDER_CONSTRUCTION
+7: expect pg stance HOLD_POSITION
+7: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:94
+7: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:0
+8: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:0
+20: ad stance HOLD_FIRE
+22: expect ad stance HOLD_FIRE
+22: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:95
+22: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:0
+2: measure sg
+20: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near sg 150 0 facing 180
+20: e1 stance HOLD_FIRE
+90: expect sg shots > 0
+90: expect e1 healthpct < 100
+90: expect af fsm 6:0
+90: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:94
+100: measure sg report
+101: quit

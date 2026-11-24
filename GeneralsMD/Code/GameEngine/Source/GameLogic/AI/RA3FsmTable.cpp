@@ -192,6 +192,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
+#include "GameLogic/Module/RA3StancesBehavior.h"	// (rules 4, E47: structStanceIs)
 #include "Common/PerfStats.h"	// (e14_s56) -perfReport's counts (reads only)
 #include "Common/ThingTemplate.h"	// (S-C1) RA3_KIND_CAN_CAPTURE
 #include "GameLogic/RA3ShapeTest.h"	// (S-C1) 7F6DB0's distance
@@ -7764,11 +7765,35 @@ SageFsm::MachineDef UNIT_ROOT = { "RA3UnitRoot", 0, s_unitRootRows, ROOT_COUNT }
 // 3 object a stance, a structure's HOLD_POSITION, so mode 5's 0 would go to 94 at once: e6sd2); 10 / 11 / 9's param is
 // their AIStateType (GGC_FSM_ONLY's neutral class), RA3AimFireState::aim maps it. GGC_RA3_STRUCT_ROOT_OLD=1: ROOT's rows,
 // as before
+// OpenCNC (rules 4, E47 11-24, T22A-1 / T22A-2; GGC_RA3_STRUCT_STANCE_OLD) 0's stance conditions hold for a structure with a
+// StancesBehavior (the defences: HOLD_POSITION -> 94 at its first AI update): see structStanceIs
 //-------------------------------------------------------------------------------------------------
-/// (S-D) 7F23C0 in the structures' root (R34-34, E1: the object's stance module at +0x380, and its stance the argument):
-/// Red Alert 3's structures have none: never. STAND-IN: no object on modes 5 / 6 counts as having one (our stances are
-/// every Red Alert 3 object's)
-Bool structStanceIs( State *state, Int stance ) { return false; }
+/// (S-D) 7F23C0 in the structures' root (R34-34, E1: the object's stance module at +0x380, and its stance the argument).
+/// OpenCNC (rules 4, E47 11-24, T22A-1 / T22A-2 = R37C #9; t38t, E3: the multigunner turret 982 and the spectrum tower 990
+/// put down: their StancesBehavior's first update 77D260 in that frame sets HOLD_POSITION (7640F0(2), 77D292) and the root
+/// goes 0 -> 94 by this condition (60168A) in the same frame, there all game; the airfield 978 and the naval yard 991 get
+/// GUARD (7640F0(0), 77D281) and stay in 0: mode 6 has no such condition; the user's data 11-24 14:30, E2: the defences'
+/// StanceTemplate OffensiveStructures {HOLD_POSITION, HOLD_FIRE}) a structure with a StancesBehavior (ours: RA3StancesBehavior,
+/// imported from its StanceTemplate) on this stance holds it, when this machine has the stance's root (mode 5: 94, 95; one
+/// it has not never holds: STAND-IN, R34-34 open 3); not while it is being made (as stanceIs: at its first AI update, under
+/// construction too). GGC_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never, as before (S-D's STAND-IN: R34-34 read that the
+/// structures have no stance module)
+static Bool structStanceOn()
+{
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_STRUCT_STANCE_OLD" );
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+Bool structStanceIs( State *state, Int stance )
+{
+	if ( !structStanceOn() || AIUpdateInterface::ra3MachineCreating() )
+		return false;
+	const SageMachine *machine = static_cast<const SageMachine *>( state->getMachine() );
+	if ( machine->rootForStance( stance ) == INVALID_STATE_ID )
+		return false;
+	const Object *obj = state->getMachineOwner();
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	return ai != nullptr && ai->ra3StancesApply() && RA3StancesBehavior::of( obj ) != nullptr && ai->getRA3Stance() == stance;
+}
 /// 81E1A0's 0 (C4FA30, E2): 7F23C0 with 1 -> 93, 0 -> 16, 2 -> 94, 3 -> 95
 const SageFsm::CondDef STRUCT_IDLE_CONDS[] =
 {

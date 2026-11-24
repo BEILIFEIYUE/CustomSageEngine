@@ -129,6 +129,26 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 交还 / 技能小包：只在 RECONSTITUTE 交还时忘重复命令记忆、技能朝向 9° 内扳正、防御建筑放下那帧进 94（GGC_RA3_FORGET_GIVEBACK_OLD、GGC_RA3_ABILITY_FACE_SNAP_OLD、GGC_RA3_STRUCT_STANCE_OLD），默认新
+- **现象**：
+  - 技能收尾（中止、被新命令叫停、非 RECONSTITUTE 的完成）我们都忘重复命令记忆；原版只有 76D5D0（RECONSTITUTE 完成支、被抛）才忘。
+  - 技能朝向 9° 以内我们不动朝向直接展开，残差留着；原版 7E3170 扳到正好对准。
+  - 防御建筑的根整局在 0（S-D 的 STAND-IN：structStanceIs 恒假）；原版放下那帧就进 94、整局在 94。
+- **原因**：RA3SpecialAbilityUpdate::finish 每次都 ra3DupForgetB3；STATE_FACE 没有扳正；R34-34 读成"建筑没有姿态模块"。
+- **依据**：E3 原版 trace t38g（1041 吠叫 / 1060 工程师治疗 / 1145 收买收尾没有 76D5D0，下一条 dupt 85 / dupf = 那条 85 的帧）；E1 IDA R38-17（87 Face → 7EF080 → 7E3170）+ E3 间接 t38f（1021 下令帧一步扳 7.55°）；E3 原版录像 t22a + trace t38t（982 / 990 放下那帧 77D260 → 7640F0(2) → 0 → 94；978 / 991 GUARD、根留 0）；E2 Stances.xml。施工记录 claude_docs/gbab_1124.md，候选行 claude_docs/gbab_rows.txt。
+- **修改**（只在规则 4；每个开关设 1 照旧，三个全设 1 = 以前）：
+  - **FORGET_GIVEBACK**（RA3SpecialAbilityUpdate.cpp）：finish 不再忘；giveCommandBack 的 RECONSTITUTE 支在交还前忘（STAND-IN：976 ≠ −1 当总成立）。
+  - **ABILITY_FACE_SNAP**（RA3SpecialAbilityUpdate.cpp STATE_FACE）：差 < 0.15707964 时 setOrientation(目标角)；3 s 超时出来的不扳（STAND-IN：扳在技能模块自己的 update）。
+  - **STRUCT_STANCE**（RA3FsmTable.cpp structStanceIs；RA3StancesBehavior.cpp / .h）：有 RA3StancesBehavior、姿态 == 参数、本机有该姿态的根（模式 5：94 / 95）就成立；建筑的 StancesBehavior 在造出那帧更新一次，根在 0 时给一个 idle（= 7640F0 的 cmd 5）→ 当帧 0 → 94（玩家放下和原版同帧；第一版只靠第一次 AI 更新时晚一帧）；initialStance 照 77D260（有 GUARD 就 GUARD，否则第一项；三个模板结果不变）。导入早已有 StanceTemplate，不加键。
+  - 场景工具（只读）：expect fsm / dropped / remembered；AIUpdateInterface 新计数 m_ra3DupDropped（不存档、不进 CRC）。
+  - 场景：idlegap 31 只在 STRUCT_STANCE 旧做法查，新做法另加一行 shots > 0（**用户 11-24 18:0x 多伦多批**，依据 t38t：哨戒炮整局在 94，目标来自 94 的子机，不经 787500，没有可丢的）。新场景 forget_giveback、face_snap、struct_stance（消息模式：放下那帧）、toggle_samept（T22A-6：开关干扰器后同点重下每次都被丢、交还不丢；HEAD 逻辑就过）。
+  - 只记录：T22A-3（我们 94 的子机只有 0 / 10；原版多功能炮塔每 75 帧 0 → 1 → 5 → 4 → 0）。
+- **提交**：（本条）
+- **验证**：
+  - 定标 e47gb2c / e47gb3c / e47gb5c（d / o / 单开关 w1–w3 / 日志）。
+  - 冒烟 e47gb5（HEAD 68843b514，h 复用 e45b2s 的 d）：构建过，没有新警告，加载日志 0 新错误；将军 5 回放、规则 3 回放 0 差，m3f d = h；o = h（g3 / sg / g4 / br / ax / nx）；g3 d = h；g4 新红 0（mining 66 不变）；本包场景 d / o 全绿；ax 新红只有 idlegap 31（本条改的那行）。CRC 变化只记录：g4 16 局、电脑局 8 / 21、br 5、m4n（d 270 / h 270，o = h），m4 不重录。
+  - 提交作业抽查：将军 3 个回放、4 个新场景与 idlegap 的 d / o = 冒烟（CRC 同，失败行无）。
+
 ### 红警 3 · 规则 4 桥包（桥修第二步）：场景工具直接模式的桥面命令带桥面 z（G-16），桥层终点不走 (C3) 导航网格（GGC_RA3_SCN_DECKZ_OLD、GGC_RA3_DECK_GOAL_OLD），默认新
 - **现象**：
   - 场景没写 `messages: on` 时，`<名> move at` 点在桥面上，命令的 z 是桥下河床（1 号桥 80），终点落到层 1（G-16：t30_bridge 的 `[g20goal] ... z 80.0, layer 1`）；消息模式、界面点击、原版回放都带桥面 z 280 / 层 2。

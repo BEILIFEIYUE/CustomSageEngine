@@ -811,6 +811,11 @@ public:
 	void ra3DupPassed( Int type, const Coord3D *pos, ObjectID target, Bool same );
 	/// (S-B; r34 A (c), E1: 7D9F10 before a kept command is given back: AI+1188 = -1, AI+1284 = 0) the memory forgotten
 	void ra3DupForget();
+	/// OpenCNC (E47 11-24, the scenario tool: reads only) how many commands ra3DupDrops dropped for this unit since it was made
+	/// (not saved, not in the CRC); the memory's type now (-1: none); our command 85's type in it (ra3DupNote85)
+	UnsignedInt ra3DupDroppedCount() const { return m_ra3DupDropped; }
+	Int ra3DupRememberedType() const { return m_ra3DupType; }
+	static Int ra3DupAbilityType();
 	/// (S-B, STAND-IN) our state 96 entry (RA3Orders::aiDoSpecialPower), the original's command 85: remembered as passed
 	void ra3DupNote85();
 	/// (S-B) rules 4 and GGC_RA3_DUPCMD_OLD not =1
@@ -1167,6 +1172,7 @@ private:
 	Coord3D				m_ra3DupPos;				///< (AI+1196), object (AI+1208) and the frame it passed (AI+1284); saved (version 11)
 	ObjectID			m_ra3DupTarget = INVALID_ID;
 	UnsignedInt			m_ra3DupFrame = 0;
+	UnsignedInt			m_ra3DupDropped = 0;		///< (E47) ra3DupDroppedCount (not saved, not in the CRC)
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

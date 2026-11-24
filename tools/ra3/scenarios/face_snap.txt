@@ -1,0 +1,31 @@
+# face_snap (E47 11-24; the give-back / ability package, rules 4: T38G-13 = R38-17 F1, GGC_RA3_ABILITY_FACE_SNAP_OLD;
+# claude_docs/gbab_1124.md). The original (IDA R38-17, E1: the ability machine 8107C0's 87 SA_AIFaceTargetState, enter
+# 8014D0 / update 7F4410 -> 7EF080 AI_rotateStep: within 0.15707964 (9 degrees) of the aim 7E3170 sets the facing to it and
+# succeeds; t38f, E3 indirect: 1021's facing 2.0752 -> 1.9435, 7.55 degrees, in its order's frame before its own AI update,
+# the same the next frame): within 9 degrees the facing is set to the aim. Ours before (=1): within 9 degrees on to the
+# unpacking, the residual kept.
+# n1, Natasha, told to snipe a Guardian 350 away about 5 degrees off her facing (in range: no walk): new, facing the aim
+# (5.1) at once; =1, still 0. n2 the same at a Guardian about 26.6 degrees off: she turns (her face state lands on the aim in
+# one frame: -26.6 both ways, calibration e47gb2c). Both snipes go off (the tanks unmanned).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn n1 me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn t1 enemy AlliedAntiVehicleVehicleTech1 near n1 349 31 facing 180
+0: spawn n2 me SovietCommandoTech1 near start -900 -600 facing 0
+0: spawn t2 enemy AlliedAntiVehicleVehicleTech1 near n2 300 -150 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+every 5: report n1 n2
+8: expect n1 facing = 0
+8: expect n2 facing = 0
+10: n1 ability RA3_SpecialPower_PilotSnipe t1
+10: n2 ability RA3_SpecialPower_PilotSnipe t2
+13: ifr4new GGC_RA3_ABILITY_FACE_SNAP_OLD expect n1 facing = 5.1
+13: ifr4old GGC_RA3_ABILITY_FACE_SNAP_OLD expect n1 facing = 0
+30: expect n2 facing = -26.6
+30: expect n1 still
+30: expect n2 still
+120: expect t1 owner neutral
+120: expect t2 owner neutral
+121: quit

@@ -25,6 +25,8 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Object.h"
+#include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
+#include "GameLogic/AIPathfind.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3StancesBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -41,7 +43,8 @@ void RA3StancesBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3StancesBehavior::RA3StancesBehavior( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	// OpenCNC (rules 4, E47 11-24, STRUCT_STANCE: ra3PlacedFrame) a structure's first update in the frame it is made (77D260)
+	setWakeFrame(getObject(), ra3PlacedFrame(getObject()) ? (UpdateSleepTime)0 : UPDATE_SLEEP_FOREVER);
 	m_stance = initialStance();
 }
 
@@ -71,6 +74,15 @@ Bool RA3StancesBehavior::allows(Int stance) const
 Int RA3StancesBehavior::initialStance() const
 {
 	const std::vector<AsciiString> &list = getRA3StancesBehaviorModuleData()->m_stances;
+	// OpenCNC (rules 4, E47 11-24; the user's data 11-24 14:30, E2, and t38t, E3: 77D260 puts the airfield and the naval yard
+	// (Generic) on GUARD, the defences (OffensiveStructures) on HOLD_POSITION) GUARD when its template allows it, else its
+	// first one (Red Alert 3's three templates: as below). GGC_RA3_STRUCT_STANCE_OLD=1: as below
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
+	if (Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && !list.empty())
+	{
+		const Int first = AIUpdateInterface::ra3StanceByName(list.front().str());
+		return allows(AIUpdateInterface::RA3_STANCE_GUARD) || first < 0 ? (Int)AIUpdateInterface::RA3_STANCE_GUARD : first;
+	}
 	if (list.empty() || list.size() >= AIUpdateInterface::RA3_STANCE_COUNT)
 		return AIUpdateInterface::RA3_STANCE_GUARD;
 	const Int s = AIUpdateInterface::ra3StanceByName(list.front().str());
@@ -95,6 +107,35 @@ Int RA3StancesBehavior::currentStance() const
 {
 	const AIUpdateInterface *ai = getObject()->getAI();
 	return ai ? ai->getRA3Stance() : m_stance;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E47 11-24, T22A-1; t38t, E3: the multigunner turret 982 and the spectrum tower 990 put down: in that
+	frame, the place command's, StancesBehavior's first update 77D260 (the module loop 4F87E4) sets HOLD_POSITION, 7640F0(2),
+	and the root goes 0 -> 94 (60168A) at once; ours took it at the AI's first update, a frame later (e47gb3c: a player's
+	placement, [fsm] init f9, 94 f10). 7640F0 sends cmd 5 through 787500 (R35-02 (1), E1; ra3OrderStance's idle): a
+	structure's StancesBehavior wakes in the frame it is made (ra3PlacedFrame) and there, its root idle (0) on a stance whose
+	root its machine has (ra3StanceRootNative: mode 5's 94 / 95; mode 6 none: the airfield, the naval yard stay in 0 as
+	978 / 991), gives it that idle through the filter: 0 entered again, its stance condition (structStanceIs) holds, 94.
+	Units: nothing (their 771F65 / the AI's first update, round 26). STAND-IN: the idle's root path (0 -> - -> 0 -> 94) for
+	the original's 0 -> 94. GGC_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never woken, as before */
+//-------------------------------------------------------------------------------------------------
+Bool RA3StancesBehavior::ra3PlacedFrame(const Object *obj)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
+	return obj != nullptr && obj->isKindOf(KINDOF_STRUCTURE) && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+UpdateSleepTime RA3StancesBehavior::update()
+{
+	Object *obj = getObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai != nullptr && ra3PlacedFrame(obj) && !obj->isEffectivelyDead() && ai->getAIStateType() == AI_IDLE && ai->ra3StanceRootNative())
+	{
+		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_STANCE_OLD" ) );
+		ai->aiIdle(CMD_FROM_AI);
+	}
+	return UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------

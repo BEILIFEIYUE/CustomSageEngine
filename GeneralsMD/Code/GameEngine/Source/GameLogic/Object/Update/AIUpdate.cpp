@@ -4778,6 +4778,7 @@ static Bool ra3DupRemembers( Int type )
 
 /// (S-B, STAND-IN) the original's command 85 (state 96) as a type of ours: none of Generals' AICMD
 static const Int RA3_DUP_CMD85 = 0x10000 + 85;
+Int AIUpdateInterface::ra3DupAbilityType() { return RA3_DUP_CMD85; }	// (E47) the scenario tool's
 
 Bool AIUpdateInterface::ra3DupDrops( const AICommandParms *parms )
 {
@@ -4830,6 +4831,7 @@ Bool AIUpdateInterface::ra3DupDrops( const AICommandParms *parms )
 				RA3Orders::givingSlaveOrder() ? " (a drone's order)" : RA3Orders::givingAIPlayerOrder() ? " (the AI player's order)" :
 				s_ra3DupOrders > 0 ? " (an entry's order)" : " (command 48)", now - m_ra3DupFrame,
 				target != nullptr ? (unsigned)target->getID() : 0u, p.x, p.y, p.z);
+		++m_ra3DupDropped;	// (E47) the scenario tool's count (reads only)
 		return TRUE;
 	}
 	// (CMD48) a type not remembered (+88 byte 0): passed as "the same", so only the frame is stamped (6EFE35 skips 830220,

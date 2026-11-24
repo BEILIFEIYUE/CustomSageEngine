@@ -67,7 +67,10 @@ public:
 	Int currentStance() const;
 
 	virtual void onObjectCreated() override;
-	virtual UpdateSleepTime update() override { return UPDATE_SLEEP_FOREVER; }
+	/// (rules 4, E47 11-24, STRUCT_STANCE) a structure's: once, in the frame it is made (77D260); else never called
+	virtual UpdateSleepTime update() override;
+	/// (rules 4, E47) a structure, rules 4, GGC_RA3_STRUCT_STANCE_OLD not 1: its first update in the frame it is made
+	static Bool ra3PlacedFrame(const Object *obj);
 
 private:
 	Int m_stance;	///< (R6.3) the stance of an object without an AI (a factory)
