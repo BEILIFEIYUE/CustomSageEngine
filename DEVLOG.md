@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 桥包（桥修第二步）：场景工具直接模式的桥面命令带桥面 z（G-16），桥层终点不走 (C3) 导航网格（GGC_RA3_SCN_DECKZ_OLD、GGC_RA3_DECK_GOAL_OLD），默认新
+- **现象**：
+  - 场景没写 `messages: on` 时，`<名> move at` 点在桥面上，命令的 z 是桥下河床（1 号桥 80），终点落到层 1（G-16：t30_bridge 的 `[g20goal] ... z 80.0, layer 1`）；消息模式、界面点击、原版回放都带桥面 z 280 / 层 2。
+  - 规则 4 下桥层终点若将军格判站不了，还走 (C3) 导航网格（SG2 NAVMESH_GOAL 的 STAND-IN）；原版没有导航网格。
+- **原因**：RA3Game.cpp 直接模式的 move / attackmove / path 只取 getGroundHeight，没像消息模式那样抬到桥面；AIUpdate.cpp computePath 的 ra3NoC3 只给"地面层、上方没桥"的终点。
+- **依据**：E3 原版 trace t38d（桥面命令 z 280 原样进 693A00、层 2，4 / 4；水里 → 桥面不查直线、NORMAL 搜索、失败给部分路 6B26E0）；E3 原版录像 t22e（桥下的狗点桥面：绕到南端引桥上桥、停在点击格格心 z 280；不停在点击正下方）；E2 代码。施工记录 claude_docs/bridge2_1124.md，方案 claude_docs/bridge2_plan_1123.md，候选行 claude_docs/bridge2b_rows.txt。
+- **修改**（只在规则 4；每个开关设 1 照旧，两个全设 1 = 以前）：
+  - **SCN_DECKZ**（RA3Game.cpp scnDeckZ）：直接模式的 move / attackmove / path 点在红警桥四边形上、桥面比地面高时取桥面高，和消息模式同一写法；只影响场景工具（回放、真实对局不走这段）。
+  - **DECK_GOAL**（AIUpdate.cpp computePath 的 ra3NoC3；AIPathfind.h / .cpp ra3DeckGoalOld）：桥层终点（层 2..14、分层已建）也不走 (C3)，交 20 格分层搜索；桥下的地面终点照旧走 (C3)（STAND-IN，没观察到）。现有场景里没有可见作用（单开关档 w2 处处 = d：这些桥面终点将军格本来就判站得了）。
+  - 场景：bridge_underdeck 59–62（d2 在逻辑 200 时在点击附近的水里）改成只在旧做法查（`ifr4old GGC_RA3_SCN_DECKZ_OLD`，用户 11-24 批，依据 t22e）；新加逻辑 30 的三行（两种做法都查）；新路终点 710 四行（桥层、z > 270、点击格格心 < 10、停住）；quit 410 → 711。新场景 bridge_deckswim（消息模式：t38d 的气垫船 / 狗三个时刻，和原版几乎逐位相同；t22e 的两只狗）。
+  - **已知红（用户 11-24 14:5x 多伦多定：保留、以后修）**：bridge_deckswim 72 / 73（a1 = t22e A，HEAD 也红）、bridge_underdeck 92 / 93（d2 新路终点）：我们续路的种子 20 格搜索在 f231 / f196 找不到最好格（6AEA20 的路线高差门，bestCell0 why 2，全部候选被拒）→ P0-5 的"续路找不到就走最近路" → 停在点击格正下方的水面（z 198、层 1）；原版上桥。修要 IDA（第 39 轮 trace t22e f1937–2057，bridge2b_rows BR2B-3 / BR2B-5）。
+- **提交**：（本条）
+- **验证**：
+  - 定标 e45b2cc（HEAD 6498d5559，d / o / w1 / w2）。
+  - 冒烟 e45b2s（HEAD 6498d5559，h 复用 e44x2s2 的 d）：构建过，包内 .cpp 没有新警告，加载日志 0 新错误；将军 5 回放、规则 3 回放 0 差，m3f d = h，m4n d = h（270，o = h）；o = h（g3 / sg / g4 / br / nx；ax 只有 bridge_underdeck 因场景变长多 3 个检查点，前 5 个逐行相同）；g3 d = h；g4 d = h（新红 0）；电脑局 21 局、br 13 局 d = h（没有 CRC 变化）；ax 只有 bridge_underdeck、t30_bridge 的 CRC 变（SCN_DECKZ），t30_bridge 全绿。单开关档：w1 = o（这两个场景）、w2 = d（全部 19 个场景）。
+  - 提交作业抽查（同一份代码、场景只多注释）：bridge_deckswim d / o、bridge_underdeck d / o、t30_bridge d 的 CRC = 冒烟，失败行只有上面的已知红；将军 3 个回放 = 冒烟。
+
 ### 红警 3 · 规则 4 出厂包二：出厂终点外推 40 并按 20 格贴（照原版 70C690 / 691500，放行 MR-1 a）、出厂途中的命令和开关等出厂完才执行（状态 93，照 802610 / 802690 / 787500 / 7D9F10）、出厂段直线查询带 AI+1084（0x3C）（GGC_RA3_RALLY_OFFSET40_OLD、GGC_RA3_LEAVING93_OLD、GGC_RA3_EXIT_1084_OLD），默认新
 - **现象**：
   - 船坞 / 战车工厂 / 精炼厂出来的单位停的出厂终点比原版近 20、按我们的 10 格贴（帝国船坞将军号差 9.5、矿车差 23–28，苏联船坞差 22，盟军船坞差 22）。

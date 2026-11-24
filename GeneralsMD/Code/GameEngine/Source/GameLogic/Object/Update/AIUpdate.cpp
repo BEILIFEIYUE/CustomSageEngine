@@ -2868,10 +2868,24 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	// deck (z 280) reaches 85 at z 80, layer 1, and our search's extend backs it off to the bridge's end; sg2_rows G-11 /
 	// G-16).
 	// GGC_RA3_NAVMESH_GOAL_OLD=1: (C3) for every unit, as before
+	// OpenCNC (rules 4, bridge package 2, E45 11-24; GGC_RA3_DECK_GOAL_OLD; claude_docs/bridge2_plan_1123.md, bridge2_1124.md)
+	// the STAND-IN above narrowed: a goal on a bridge's layer (2..14; the layers built) goes to the 20-unit layered search as
+	// any other, not (C3). The original has no navmesh: t38d (E3, 4 / 4: units in the water ordered onto bridge 1's deck: the
+	// goal kept on the bridge's layer at z 280, no line query, the NORMAL search, which failed, its partial path (6B26E0)) and
+	// t22e (E3: two dogs in the water under the deck ordered onto it went round to the south ramp and stopped on the deck at the
+	// clicked cell's centre, z 280; no stop under the click). A ground goal under a deck keeps (C3) (STAND-IN: not seen).
+	// GGC_RA3_DECK_GOAL_OLD=1 (or the layers not built, GGC_RA3_G20_LAYERS_OLD=1): a goal on a bridge's layer keeps (C3)
 	const Bool ra3NoC3 = ra3E1 && Pathfinder::ra3Rules4Game() && !Pathfinder::ra3NavMeshGoalOld() && !m_isBlockedAndStuck
-		&& destinationLayer == LAYER_GROUND && TheTerrainLogic->findBridgeAt(destination) == nullptr
+		&& (destinationLayer == LAYER_GROUND ? TheTerrainLogic->findBridgeAt(destination) == nullptr
+			: (destinationLayer > LAYER_GROUND && destinationLayer < LAYER_WALL && !Pathfinder::ra3DeckGoalOld()
+				&& TheAI->pathfinder()->ra3G20LayersBuilt()))	// (bridge package 2, DECK_GOAL: above)
 		&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces(), TRUE)
 		&& !TheAI->pathfinder()->ra3G20FallbackOn(getObject(), destination);
+	if (ra3NoC3 && destinationLayer != LAYER_GROUND && theNewPath == nullptr && !ra3SeedTried && RA3Push::logs(getObject()))
+		fprintf(stderr, "[deckgoal] f%u %u %s: goal %.2f %.2f %.1f on layer %d: the 20-unit search, not (C3)%s\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), destination->x, destination->y, destination->z,
+			(int)destinationLayer, TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, destinationLayer,
+			m_locomotorSet, destination ) == FALSE ? " (Generals' cells refuse it: (C3) before)" : "");
 	if (theNewPath != nullptr || ra3SeedTried)
 	{
 		// (push E change 1) the line query's straight path, or the extend's seeded search (above)

@@ -20,6 +20,15 @@
 # dg: the replay's dog, under the deck, sent to the south end. pk: a Peacekeeper on the south bank sent to the same end
 # (the result the same both ways). d2: a dog in the water east of the bridge sent to the deck mid-span (test13 L).
 # d3: a dog crossing under the bridge from east to west in the water (bridge_cross's Dreadnought track the other way).
+# (bridge package 2, E45 11-24; the user 11-24 13:5x Toronto; claude_docs/bridge2_1124.md) test13 L's "stops in the water
+#   right under it" (lines 18-19 above) was not the deck order's: the dog was ordered to the water and the player stopped it
+#   there (t38d, T38D-1 / T38D-6). The original's recording t22e (E3, T22E-1..3): a dog in the water under bridge 1 ordered
+#   onto the deck swims away, passes under the click without stopping, goes round to the south ramp and stops on the deck at
+#   the clicked cell's centre (the 20-unit cell: here 987 3442 -> 990 3450), z 280, 500-526 frames after the order. So d2's
+#   lines at 200 (in the water near the click) hold only the old way (the scenario's direct mode at the ground's height, the
+#   river bed: rules 2 / 3, or GGC_RA3_SCN_DECKZ_OLD=1); the new way (rules 4: the deck's height, as the client's pick and
+#   the message mode) checks t22e's end at 710 (d2 starts east of the bridge, t22e's dogs under it: the frame ours, late).
+#   d2 at 30 (20 frames after the order): in the water both ways (the original's dogs swim on 10-97 frames, t38d / t22e).
 timebase: 15
 faction: Allied
 players: 1
@@ -39,6 +48,9 @@ players: 1
 10: d2 move at 987 3442
 10: d3 move at 803.4 3614.4
 30: report dg pk d2 d3
+30: expect d2 water
+30: expect d2 layer ground
+30: expect d2 z < 215
 40: report dg
 40: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
 40: expect d3 water
@@ -56,10 +68,10 @@ players: 1
 150: report dg pk
 200: report dg pk d2 d3
 200: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
-200: expect d2 water
-200: expect d2 layer ground
-200: expect d2 z < 215
-200: expect d2 distance at 987 3442 < 40
+200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 water
+200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 layer ground
+200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 z < 215
+200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 distance at 987 3442 < 40
 300: report dg pk d2 d3
 300: expect d3 distance at 803.4 3614.4 < 60
 300: expect d3 water
@@ -71,4 +83,14 @@ players: 1
 400: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
 400: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg moved > 230
 400: measure dg report
-410: quit
+710: report d2
+# KNOWN RED in the new way (the user 11-24 14:5x Toronto: kept active as a known difference, to be fixed later;
+# claude_docs/bridge2_1124.md, bridge2b_rows.txt BR2B-3): ours stops d2 in the water right under the click (990.5 3450.5,
+# z 198, layer 1): at f196 its extend's seeded 20-unit search finds no best cell (6AEA20's height gate, Pathfinder's
+# bestCell0 why 2) and P0-5's closest-path fallback takes it under the click. So "layer bridge" and "z > 270" fail; the
+# original (t22e) stands on the deck at the clicked cell's centre. The fix needs IDA (BR2B-5).
+710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 layer bridge
+710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 z > 270
+710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 distance at 990 3450 < 10
+710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 still
+711: quit

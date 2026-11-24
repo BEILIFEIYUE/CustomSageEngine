@@ -11300,6 +11300,8 @@ Bool Pathfinder::ra3PickAskedZOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3
 Bool Pathfinder::ra3MayAdjustOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_MAYADJUST_OLD") ); }
 Bool Pathfinder::ra3NavMeshGoalOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_NAVMESH_GOAL_OLD") ); }
 Bool Pathfinder::ra3ClosestSurfOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_CLOSEST_SURF_OLD") ); }
+// OpenCNC (rules 4, bridge package 2, E45 11-24) a goal on a bridge's layer: the 20-unit search, not (C3) (AIUpdate.cpp)
+Bool Pathfinder::ra3DeckGoalOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_DECK_GOAL_OLD") ); }
 
 // OpenCNC (rules 4, pt1 11-22, E14; GGC_RA3_INVALIDGOAL_SURF_OLD) STAND-IN. computePath's (C3) branch (a goal where Generals'
 // validMovementPosition says no) takes the navmesh's path, which ends at the goal itself when the navmesh's near search

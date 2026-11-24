@@ -340,6 +340,9 @@ public:
 	static Bool ra3MayAdjustOld();
 	static Bool ra3NavMeshGoalOld();
 	static Bool ra3ClosestSurfOld();
+	/// (bridge package 2, E45 11-24) GGC_RA3_DECK_GOAL_OLD: computePath's (C3) navmesh branch kept for a goal on a bridge's
+	/// layer, as before (unset: rules 4 gives it the 20-unit layered search, AIUpdate.cpp's ra3NoC3)
+	static Bool ra3DeckGoalOld();
 	/// (pt1, E14; STAND-IN, rules 4) a path ending on a 20-unit cell whose terrain the unit's surfaces cannot use (696FC0;
 	/// types 0 / 1 / 2 / 3 / 5 / 6 / 7) cut before the first such cell past the start's own; none left: nullptr (deleted)
 	/// (SG2, CLOSEST_SURF) closest: computePath's closest-path fallback (GGC_RA3_CLOSEST_SURF_OLD=1: not held), else the (C3)

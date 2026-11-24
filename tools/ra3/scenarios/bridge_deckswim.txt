@@ -1,0 +1,89 @@
+# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). Rules 4, bridge package 2 (E45 11-24; GGC_RA3_SCN_DECKZ_OLD /
+# GGC_RA3_DECK_GOAL_OLD; claude_docs/bridge2_plan_1123.md, bridge2_1124.md). Units in the water ordered onto bridge 1's deck
+# (the high one: deck 280, the river's surface 200 under it), as the player orders (messages: on: the order's point at the
+# deck's height, z 280, as the client's pick gives it). What the original shows (E3); the times ours, the original's frames
+# counted from the order:
+# - t38d (test13; claude_docs/r38_trace_decode_t38d.md): the Riptide 644 (AlliedAntiInfantryVehicle_Ground) in the water east
+#   of the bridge, ordered at f4234 to (1020.02, 3469.76, 280): its pick takes no cell (its height the water's, 200; the
+#   deck's cells 80 above), the goal stays on the bridge's layer at (1010, 3450, 280), no line query, the search fails
+#   (6B26E0) and it goes west-south-west under the deck at full speed: +29 (1008.1, 3492.6), +43 (926.9, 3471.2), z 200,
+#   layer 1, moving; then other orders. The dog 630, ordered at f4577 to (987.24, 3441.53, 280): the same; +10 moving in the
+#   water, z 198, layer 1; then other orders. hv / dg here: lines at 20, 39, 53; then both taken out (remove), so that they
+#   do not meet the next two.
+# - t22e (claude_docs/t22e_decode.md, T22E-1 / T22E-2): the dog 627 in the water under the deck (1005, 3520, 198) ordered at
+#   f1784 to (975.15, 3532.15, 280): it swims away south-west, turns, passes under the click at +97 ((901, 3532), 74 from it)
+#   without stopping, leaves the water near (741, 2558) at +360, climbs the south ramp (z 280 by +398), walks north along the
+#   deck and stops at the clicked cell's centre (970, 3530, 280) at +526. The dog 628 at (1005, 3562, 198), ordered 776
+#   frames after it (f2560) to (1029.65, 3903.12, 280) near the north end: round to the same south ramp, along the whole deck
+#   (round 627 standing on it), stops at (1030, 3910, 280) at +501. a1 / a2 here, spawned after hv / dg are gone: moving in
+#   the water at +20 and +97 (no stop under the click); on the deck (layer bridge, z > 270) at the cell's centre (< 10) and
+#   still by the original's frame + 100 (+626 / +601).
+timebase: 15
+faction: Allied
+players: 1
+messages: on
+0: report bridges
+0: spawn hv me AlliedAntiInfantryVehicle_Ground at 1150.28 3529.97 facing 169.4 onwater
+0: spawn dg me AlliedScoutInfantry at 1150.98 3469.83 facing 169.4
+1: expect hv water
+1: expect dg water
+10: hv move at 1020.02 3469.76
+10: dg move at 987.24 3441.53
+20: report hv dg
+20: expect dg moving
+20: expect dg water
+20: expect dg layer ground
+20: expect dg z < 215
+39: report hv
+39: expect hv moving
+39: expect hv water
+39: expect hv layer ground
+39: expect hv z < 215
+53: report hv dg
+53: expect hv moving
+53: expect hv layer ground
+53: expect hv z < 215
+53: expect hv distance at 1020 3470 > 40
+54: remove hv
+54: remove dg
+60: spawn a1 me AlliedScoutInfantry at 1005 3520 facing 180
+60: spawn a2 me AlliedScoutInfantry at 1005 3562 facing 180
+61: expect a1 water
+61: expect a2 water
+70: a1 move at 975.15 3532.15
+90: report a1
+90: expect a1 moving
+90: expect a1 water
+90: expect a1 layer ground
+90: expect a1 z < 215
+167: report a1
+167: expect a1 moving
+167: expect a1 z < 215
+270: report a1
+430: report a1
+470: report a1
+596: report a1
+696: report a1 a2
+# KNOWN RED (the user 11-24 14:5x Toronto: kept active as a known difference, to be fixed later; claude_docs/bridge2_1124.md,
+# bridge2b_rows.txt BR2B-3): ours (the HEAD and the bridge package alike) stops a1 in the water right under the click
+# (970.5 3530.5, z 198, layer 1): at f231 its extend's seeded 20-unit search finds no best cell (6AEA20's height gate,
+# Pathfinder's bestCell0 why 2, refuses every candidate) and P0-5's closest-path fallback takes it under the click. So
+# "layer bridge" and "z > 270" fail; the original (t22e A) stands on the deck there. The fix needs IDA (BR2B-5).
+696: expect a1 layer bridge
+696: expect a1 z > 270
+696: expect a1 distance at 970 3530 < 10
+696: expect a1 still
+846: a2 move at 1029.65 3903.12
+866: report a2
+866: expect a2 moving
+866: expect a2 z < 215
+1000: report a2
+1156: report a2
+1347: report a1 a2
+1447: report a1 a2
+1447: expect a2 layer bridge
+1447: expect a2 z > 270
+1447: expect a2 distance at 1030 3910 < 10
+1447: expect a2 still
+1447: expect a1 distance at 970 3530 < 10
+1448: quit

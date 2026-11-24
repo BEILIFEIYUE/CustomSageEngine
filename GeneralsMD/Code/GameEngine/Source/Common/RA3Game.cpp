@@ -2029,6 +2029,25 @@ static void reportBridges(UnsignedInt t)
 	}
 }
 
+// OpenCNC (rules 4, bridge package 2, E45 11-24; GGC_RA3_SCN_DECKZ_OLD; claude_docs/bridge2_plan_1123.md, bridge2_1124.md)
+// the direct mode's point (no "messages: on": "<unit> move at", attackmove, path) on a Red Alert 3 bridge's quadrangle takes
+// its deck's height, as the message mode's (above), the client's pick (W3DView::screenToTerrain: TerrainLogic::pickBridge) and
+// the original's replays give (t38d, E3: the original's orders on bridge 1's deck carry z 280 into 693A00 and keep the
+// bridge's layer, 4 / 4); it took the ground's (G-16: t30_bridge's goal at z 80, layer 1, the river bed under the deck).
+// GGC_RA3_SCN_DECKZ_OLD=1, or not rules 4: the ground's, as before. The scenario tool only (no replay, no real game)
+static void scnDeckZ(Coord3D &pos, UnsignedInt t, const std::string &who, const char *verb)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCN_DECKZ_OLD");
+	if (!Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return;
+	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b; b = b->getNext())
+		if (b->isRA3() && b->isPointOnBridge(&pos) && b->getBridgeHeight(&pos, nullptr) > pos.z)
+		{
+			pos.z = b->getBridgeHeight(&pos, nullptr);
+			scn("t=%u %s %s %.1f %.1f: on a bridge's deck, z %.1f", t, who.c_str(), verb, pos.x, pos.y, pos.z);
+		}
+}
+
 void runCommand(const ScnCommand &c, UnsignedInt t)
 {
 	const std::vector<std::string> &w = c.words;
@@ -4405,6 +4424,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			else if ((w[1] == "move" || w[1] == "attackmove") && (i = 2, parseWhere(w, i, pos)))
 			{
 				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				scnDeckZ(pos, t, w[0], w[1].c_str());	// (bridge package 2, SCN_DECKZ) a deck's height, rules 4
 				if (w[1] == "move")
 					ai->aiMoveToPosition(&pos, CMD_FROM_SCRIPT);
 				else
@@ -4417,6 +4437,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				do
 				{
 					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+					scnDeckZ(pos, t, w[0], "path");	// (bridge package 2, SCN_DECKZ) a deck's height, rules 4
 					points.push_back(pos);
 				} while (i < w.size() && parseWhere(w, i, pos));
 				ai->aiFollowPath(&points, nullptr, CMD_FROM_SCRIPT);
