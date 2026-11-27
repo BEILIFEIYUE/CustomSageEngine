@@ -457,6 +457,10 @@ public:
 	void ra3PushRing2Cursor( ObjectID id );
 	/// (e5_r29, STAND-IN: the net) the last 20-unit search's partial path was made complete by 6B26E0 (no way on); read once
 	Bool ra3TakeG20NoProgress() { const Bool b = m_ra3G20NoProgress; m_ra3G20NoProgress = FALSE; return b; }
+	/// OpenCNC (rules 4, the pathfinding small package, E49 11-27; claude_docs/pf3_1127.md) the last 20-unit search gave no path
+	/// for want of a best cell (6B26E0: best 0, no path): 1; 2 when its count had reached the cap (69B68D: n 501 > 500); else
+	/// 0. Read once (AIUpdateInterface::computePath: GGC_RA3_EXTEND_NONE_KEEP_OLD / GGC_RA3_NEWREQ_FAIL_IDLE_OLD)
+	Int ra3TakeG20NoBest() { const Int b = m_ra3G20NoBest; m_ra3G20NoBest = 0; return b; }
 	Bool ra3G20NoteStuck( const Object *obj, const Coord3D *goal, Bool stuck );
 	static Bool ra3G20FallbackOld();
 	/// OpenCNC (e4_bridge, STAND-IN) the running request of unit id needs a bridge's layer (the 20-unit cells have none): it takes
@@ -874,6 +878,7 @@ private:
 	std::vector<ObjectID> m_ra3Ring1;
 	void ra3Ring1Run();
 	Bool m_ra3G20NoProgress;	///< (e5_r29) ra3TakeG20NoProgress
+	Int m_ra3G20NoBest;	///< (the pathfinding small package, E49 11-27) ra3TakeG20NoBest
 	Int ra3G20Window( const Object *obj, const std::vector<PathNode *> &v, Int anchor, Int W, Bool anySuccess, Path *path,
 		LocomotorSurfaceTypeMask surfaces, std::vector<Int> &opt );
 	// (A 4.2) ring 2: the units whose 20-unit path it straightens on (path, where it goes on from, done, last position)

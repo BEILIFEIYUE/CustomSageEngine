@@ -80,15 +80,22 @@ players: 1
 300: expect pk z > 275
 300: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect pk layer bridge
 400: report dg pk
-400: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+# (the pathfinding small package, E49 11-27; claude_docs/pf3_1127.md; the user 11-27) the new way (GGC_RA3_EXTEND_NONE_KEEP_OLD
+# unset): dg's extends with no best cell keep its path (t22e, E3), it leaves the water by the south ramp and stands on the
+# deck at the clicked end cell (970, 3310, 280, layer bridge) by 400 (ours, e49pf3bc pf3_udcal; pf3_keep): on the bridge's
+# layer, not through the deck on the ground (lines 40 / 50 / 200 still check that). The old way (=1: the closest path,
+# R37-06's stop in the water under the deck's end): below the deck's height
+400: ifr4new GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg layer bridge
+400: ifr4old GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg z < 270
 400: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg moved > 230
 400: measure dg report
 710: report d2
-# KNOWN RED in the new way (the user 11-24 14:5x Toronto: kept active as a known difference, to be fixed later;
-# claude_docs/bridge2_1124.md, bridge2b_rows.txt BR2B-3): ours stops d2 in the water right under the click (990.5 3450.5,
-# z 198, layer 1): at f196 its extend's seeded 20-unit search finds no best cell (6AEA20's height gate, Pathfinder's
-# bestCell0 why 2) and P0-5's closest-path fallback takes it under the click. So "layer bridge" and "z > 270" fail; the
-# original (t22e) stands on the deck at the clicked cell's centre. The fix needs IDA (BR2B-5).
+# KNOWN RED before the pathfinding small package (the user 11-24 14:5x Toronto; claude_docs/bridge2_1124.md, bridge2b_rows.txt
+# BR2B-3): ours stopped d2 in the water right under the click (990.5 3450.5, z 198, layer 1): at f196 its extend's seeded
+# 20-unit search found no best cell (6AEA20's height gate, Pathfinder's bestCell0 why 2) and P0-5's closest-path fallback
+# took it under the click. Green since that package (E49 11-27, claude_docs/pf3_1127.md: such an extend keeps its path, as
+# the original's, t22e E3); red still with GGC_RA3_EXTEND_NONE_KEEP_OLD=1. The original (t22e) stands on the deck at the
+# clicked cell's centre.
 710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 layer bridge
 710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 z > 270
 710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 distance at 990 3450 < 10

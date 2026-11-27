@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 寻路小包：续路没有最好格时保留手里的路（GGC_RA3_EXTEND_NONE_KEEP_OLD）、新请求撞上限没有最好格时移动失败（GGC_RA3_NEWREQ_FAIL_IDLE_OLD），默认新
+- **现象**：桥下水里的狗点桥面，我们续路的 20 格搜索在某几帧找不到最好格，就用将军的最近路换掉部分路，游回点击正下方的水面停住（bridge_deckswim 72 / 73、bridge_underdeck 92 / 93 四行已知红）；原版绕到南端引桥上桥、停在点击格格心。守护者从岸上点深水，我们挪一小段到 (1000.5, 1320.5)，原版原地不动。
+- **原因**：computePath 的最近路后备（P0-5 p05f gap ii，用户 11-07 定）也接续路；新请求的 20 格搜索撞上限没有最好格时也走最近路。
+- **依据**：E3 trace t22e run 4（狗 A f1937–1947 连续 11 帧续路没有最好格、路不动照游、f1948 又有、f2310 上桥面）、t21r5 f7102（守护者 NORMAL 搜索 n 501、best 0 → 无部分路、无续路、85 失败、原地）；E1 6B26E0（best 0 不出路）、6B4830（只在找到时换路）。用户 11-27 12:0x（多伦多）批，推翻 11-07 的 p05f gap ii。
+- **修改**（只在规则 4；开关设 1 照旧）：
+  - Pathfinder::ra3TakeG20NoBest（AIPathfind.h / .cpp）：20 格搜索没有最好格时记 1，撞上限（计数 ≥ 500）记 2。
+  - AIUpdate.cpp computePath：续路、20 格搜索没有最好格 → 不取最近路，手里的路照旧、m_ra3PathPartial 不清（下一次移动步再续）；新请求、手里没有路、撞上限没有最好格 → 不取最近路、不给路（移动失败、闲下）。没撞上限的照旧最近路（STAND-IN：矿车停靠那类，powers6 88）。GGC_RA3_PATHCAP_EXTEND_OLD=1 的更旧做法不动。日志 GGC_RA3_PF3_LOG=1（不是逻辑开关）。
+  - 新场景 pf3_t38_4（t21r5 f7102 复现）、pf3_keep（桥下的狗点南端：新做法上桥停点击格、=1 停水里）。bridge_underdeck 第 83 行改成按新开关分两种（user approved bridge_underdeck 83 on 11-27：用户 11-27 14:4x 多伦多批，新做法查 dg layer bridge、=1 照查 dg z < 270）；bridge_deckswim / bridge_underdeck 的 KNOWN RED 注释改写（期望行不动）。
+- **提交**：（本条）
+- **验证**：
+  - 标定 e49pf3ac / bc：bridge_deckswim a1 下令 +526 停在桥面格心（原版 +526），没有最好格的帧我们 f231–f250；pf3_t38_4 路线搜索 count 8007 / 20 格 none 501 → 原地（原版 8023 / 501）；t21r5 原版命令重放 W2 原地 = 原版，W4–W6 停点不变；naval（Naginata 停点）、powers6、mining、miner_loop、t30_bridge、sg2_snap5 / ship3 d = h。
+  - 冒烟 e49pf3c（HEAD 589cf321d，h 复用 e48b2b6 的 d）：构建过，没有新警告，加载日志 0 新错误；将军 5 回放、规则 3 回放 0 差，m3f d = h；o = h（g3 / sg / g4 / br / ax / nx，m4n）；g3 d = h；g4 新红 0；ax 转绿 4（上面四行）、新红 1（bridge_underdeck 83，见修改）；本包场景 d / o 全绿。电脑局 12 / 21、br 5、g4 9 局 CRC 变（fails 0），m4n d 257 / 271 和新录像不同（只记录）。m4 d（带日志，标定 e49pf3ac）新请求撞上限没有最好格 → 移动失败 328 次，集中在少数单位每 3 帧重请求同一终点；原版是否也这样重试没证据（E0，PF3-4，只记录）。
+  - 提交作业抽查：将军 3 个回放、两个新场景和两个改了的场景的 d / o = 冒烟 e49pf3c（CRC 同，失败行和预定的一样）。
+  - 记录 claude_docs/pf3_1127.md、pf3_rows.txt。
+
 ### 红警 3 · 规则 4 地基包二乙（M-31）：建筑按骨头分块扣血、块碎了造碎块物体（占编号）、补满杀碎块（GGC_RA3_BUILDING_DEBRIS_OLD），默认新
 - **现象**：我们的建筑只在死时在骨头上放特效，不造物体；原版建筑受伤时一块块碎、每碎一块（7 帧门内的除外）造一个碎块逻辑物体（AlliedBarracks_Debris 等，占编号），修满的块把碎块杀掉。t22g-2 第二轮 15 个编号全是碎块。
 - **原因**：RA3BuildingDestruction 只是 DieModule；导入只写 `Item = <前缀> <FX>`。

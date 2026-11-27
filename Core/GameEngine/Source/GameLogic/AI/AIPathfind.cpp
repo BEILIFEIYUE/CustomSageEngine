@@ -259,6 +259,7 @@ void Pathfinder::reset()
 	m_ra3DiagHier = 0;
 	m_ra3DiagExtends = 0;
 	m_ra3G20NoProgress = FALSE;
+	m_ra3G20NoBest = 0;	// (the pathfinding small package)
 	m_ra3G20Fallback.clear();	// (e4_r28: the 20-unit search's safety net)
 	m_ra3BridgeReqFor = INVALID_ID;	// (e4_bridge)
 	m_ra3TrackBest = false;
@@ -15549,6 +15550,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 {
 	partial = FALSE;
 	m_ra3G20NoProgress = FALSE;
+	m_ra3G20NoBest = 0;	// (the pathfinding small package: set below when no best cell)
 	const Int n = ra3FootprintN( obj );
 	const Bool odd = (n & 1) != 0;
 	const Int W = m_ra3X1 - m_ra3X0 + 1, H = m_ra3Y1 - m_ra3Y0 + 1;
@@ -16363,6 +16365,10 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				}
 		}
 	}
+	// OpenCNC (rules 4, the pathfinding small package, E49 11-27; claude_docs/pf3_1127.md) no best cell (6B26E0 gp27.c 4802-4913:
+	// this+204 0, no path): Pathfinder::ra3TakeG20NoBest, 2 at the cap (the loop's count >= cap: 69B68D n 501 > 500), else 1
+	if (end < 0)
+		m_ra3G20NoBest = count >= cap ? 2 : 1;
 	if (end < 0)
 		return nullptr;
 	Path *path = newInstance(Path);

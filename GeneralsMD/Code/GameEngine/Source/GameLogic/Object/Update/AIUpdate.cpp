@@ -2618,6 +2618,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	// OpenCNC (e4_r28, r28 B 8.8: 786940 reads AI+336) the path in hand as the request is made (ours drops it just below)
 	const Bool ra3HadPath = m_path != nullptr;
 	TheAI->pathfinder()->ra3TakeG20NoProgress();	// (e5_r29: this request's own, below)
+	TheAI->pathfinder()->ra3TakeG20NoBest();	// (the pathfinding small package: this request's own, below)
 
 	// OpenCNC (P0-5 path cap): an extend keeps the partial path until the new one is there (6B4830 swaps it in)
 	// (P-D (4) EMPTYPATH; r31_results_B_p3.md 31.1.12 (1), E1 + E2: 70D310 gp27.c 7113-7180; 7A9580 -> 7A9510 -> 786940 ->
@@ -3098,7 +3099,36 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	// gave nothing (6B1820's back-off and the partial path came first); STAND-IN: the original gives no path then (pbs2: a
 	// miner's dock goal the 20-unit search cannot reach, powers6 line 88, needed it)
 	// (P-D (4) EMPTYPATH) a unit with its path held aside has one in hand: no closest path for it (the original delivers none)
-	if (theNewPath==nullptr && ((m_path==nullptr && ra3Held==nullptr) || (m_ra3Extending && !ra3ExtendOld))) {
+	// OpenCNC (rules 4, the pathfinding small package, E49 11-27, the user's decision of 11-27; claude_docs/pf3_1127.md) the
+	// 20-unit search served this request and gave no path for want of a best cell (6B26E0 gp27.c 4802-4913: this+204 0 -> no
+	// path, E1; Pathfinder::ra3TakeG20NoBest: 1, 2 when its count had reached the cap):
+	// - an extend, GGC_RA3_EXTEND_NONE_KEEP_OLD unset: no closest path (p05f gap ii, above, undone for it); the path in hand
+	//   stays as it was, partial still (below), followed, and its extend asked for again by the move step's 600 rule
+	//   (ra3PathStepped). 6B4830 swaps in a path found only (E1). t22e (E3; claude_docs/r39_result_A_p2.md section 6): the dog
+	//   A's extends found no best cell in 11 frames running (f1937-1947, n 500-503), its path kept, the dog swimming on along
+	//   it; one again at f1948; up the south ramp, on the deck at f2310. =1: the closest path, as before
+	// - a new request with no path in hand (none held aside: EMPTYPATH's above), its search at the cap,
+	//   GGC_RA3_NEWREQ_FAIL_IDLE_OLD unset: no closest path, no path; the move fails, the unit idle. t21r5 f7102 (E3;
+	//   claude_docs/r39_result_B_p2.md section 7.1): the Guardian 1002 ordered into deep water: the NORMAL search n 501, best 0,
+	//   no partial path, no extend, 85 failed (999998 -> 0), it stayed at (1001, 1341). Below the cap (as the start's box
+	//   refused: pbs2, powers6 line 88): the closest path, as before (STAND-IN, above). =1: the closest path, as before
+	const Int ra3NoBest = TheAI->pathfinder()->ra3TakeG20NoBest();
+	const Bool ra3NoBestR4 = theNewPath == nullptr && ra3NoBest != 0 && Pathfinder::ra3Rules4Game();
+	const Bool ra3ExtendKeep = ra3NoBestR4 && m_ra3Extending && !ra3ExtendOld
+		&& !(GGC_LOGIC_ENV("GGC_RA3_EXTEND_NONE_KEEP_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXTEND_NONE_KEEP_OLD")[0] == '1');
+	const Bool ra3NewFailIdle = ra3NoBestR4 && ra3NoBest == 2 && !m_ra3Extending && m_path == nullptr && ra3Held == nullptr
+		&& !(GGC_LOGIC_ENV("GGC_RA3_NEWREQ_FAIL_IDLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_NEWREQ_FAIL_IDLE_OLD")[0] == '1');
+	{
+		static const Bool s_pf3Log = getenv("GGC_RA3_PF3_LOG") != nullptr;	// (a log, not a logic switch)
+		if (ra3NoBestR4 && (s_pf3Log || RA3Push::logs(getObject())))
+			fprintf(stderr, "[pf3] f%u %u %s at %.1f %.1f to %.1f %.1f: %s, no best cell (%s): %s\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), getObject()->getPosition()->x,
+				getObject()->getPosition()->y, destination->x, destination->y, m_ra3Extending ? "an extend"
+				: (m_path != nullptr || ra3Held != nullptr ? "a new request, a path in hand" : "a new request"),
+				ra3NoBest == 2 ? "at the cap" : "below the cap", ra3ExtendKeep ? "no closest path, the path in hand kept"
+				: (ra3NewFailIdle ? "no closest path, no path (the move fails)" : "as before"));
+	}
+	if (theNewPath==nullptr && !ra3ExtendKeep && !ra3NewFailIdle && ((m_path==nullptr && ra3Held==nullptr) || (m_ra3Extending && !ra3ExtendOld))) {
 		Real pathCostFactor = 0.0f;
 		theNewPath = pathServices->findClosestPath( getObject(), m_locomotorSet, getObject()->getPosition(),
 			destination, m_isBlockedAndStuck, pathCostFactor, FALSE );
@@ -3248,7 +3278,9 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			TheAI->pathfinder()->moveAllies(getObject(), theNewPath);
 	} else {
 		// OpenCNC (P0-5 path cap): an extend that found none: the partial path is all there is (no more extends)
-		if (m_ra3Extending)
+		// (the pathfinding small package, GGC_RA3_EXTEND_NONE_KEEP_OLD unset: above) one the 20-unit search found no best cell
+		// for: as it was (partial, extended again)
+		if (m_ra3Extending && !ra3ExtendKeep)
 			m_ra3PathPartial = FALSE;
 		// Keep using the old path.
  		if (m_path && m_isBlockedAndStuck) {

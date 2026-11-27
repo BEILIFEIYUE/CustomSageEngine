@@ -64,11 +64,12 @@ messages: on
 470: report a1
 596: report a1
 696: report a1 a2
-# KNOWN RED (the user 11-24 14:5x Toronto: kept active as a known difference, to be fixed later; claude_docs/bridge2_1124.md,
-# bridge2b_rows.txt BR2B-3): ours (the HEAD and the bridge package alike) stops a1 in the water right under the click
-# (970.5 3530.5, z 198, layer 1): at f231 its extend's seeded 20-unit search finds no best cell (6AEA20's height gate,
-# Pathfinder's bestCell0 why 2, refuses every candidate) and P0-5's closest-path fallback takes it under the click. So
-# "layer bridge" and "z > 270" fail; the original (t22e A) stands on the deck there. The fix needs IDA (BR2B-5).
+# KNOWN RED before the pathfinding small package (the user 11-24 14:5x Toronto; claude_docs/bridge2_1124.md, bridge2b_rows.txt
+# BR2B-3): ours stopped a1 in the water right under the click (970.5 3530.5, z 198, layer 1): at f231 its extend's seeded
+# 20-unit search found no best cell (6AEA20's height gate, Pathfinder's bestCell0 why 2, refuses every candidate) and P0-5's
+# closest-path fallback took it under the click. Green since that package (E49 11-27, claude_docs/pf3_1127.md: such an
+# extend keeps its path, as the original's, t22e E3: no best cell f231-f250, then on by the south ramp, on the deck at the
+# cell's centre at t=596 = the order + 526, the original's +526); red still with GGC_RA3_EXTEND_NONE_KEEP_OLD=1.
 696: expect a1 layer bridge
 696: expect a1 z > 270
 696: expect a1 distance at 970 3530 < 10
