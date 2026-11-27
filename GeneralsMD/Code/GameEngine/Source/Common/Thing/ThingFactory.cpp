@@ -43,6 +43,7 @@
 #include "Common/PlayerList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/RA3Construction.h"	// OpenCNC (rules 4, E48: RA3BuildingDestruction::setUpPieces)
 #include "Common/ProductionPrerequisite.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/Drawable.h"
@@ -339,6 +340,10 @@ Object *ThingFactory::newObject( const ThingTemplate *tmplate, Team *team, Objec
 
 		create->onCreate();
 	}
+
+	// OpenCNC (rules 4 data, E48 11-27, M-31; R39-02 (a), E1 + t39b E3: 703200 in Object_create 4D8420's second module loop,
+	// after the create modules, once for each object as it is made) a Red Alert 3 building's pieces (nothing for others)
+	RA3BuildingDestruction::setUpPieces( obj );
 
 	//
 	// all objects are part of the partition manager system, add it to that

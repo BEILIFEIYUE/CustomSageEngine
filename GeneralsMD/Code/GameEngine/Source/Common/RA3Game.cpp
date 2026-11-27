@@ -5194,6 +5194,21 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 			if (TheSageAssetManager->find("GameObject", n.c_str()))
 				importOne(n, opt, done, false);
 	}
+	// OpenCNC (rules 4 data, E48 11-27, M-31) the buildings' debris objects (RA3BuildingDestruction's RA3Debris: what a piece
+	// makes when it breaks) the engine has not got yet, last too: the others' template numbers stay as they were (the
+	// computers' save state, in the CRC, names templates by their numbers; e48b2b5: imported with their buildings they moved
+	// the later ones' and o differed from h). GGC_RA3_BUILDING_DEBRIS_OLD=1: not (no debris then)
+	if (!(GGC_LOGIC_ENV("GGC_RA3_BUILDING_DEBRIS_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDING_DEBRIS_OLD")[0] == '1'))
+	{
+		std::set<std::string> debris;
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			for (const AsciiString &n : RA3BuildingDestruction::debrisObjectsOf(tt))
+				if (!TheThingFactory->findTemplate(n, FALSE))
+					debris.insert(Sage::dataObjectName(n.str()));
+		for (const std::string &n : debris)
+			if (TheSageAssetManager->find("GameObject", n.c_str()))
+				importOne(n, opt, done, false);
+	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
 	g_mapPrepared = GetTickCount();

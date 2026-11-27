@@ -79,6 +79,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::AimScope)
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
@@ -1843,6 +1844,10 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 				const ObjectID intendedID = getDamageDealtAtSelfPosition() && ra3 && !selfPosOld && (forcedOld || selfPosOld) ? victimID : INVALID_ID;
 				const Bool forced = ra3 && !selfPosOld && !forcedOld && sourceObj && sourceObj->getAI() &&
 					sourceObj->getAI()->getAIStateType() == AI_FORCE_ATTACK_OBJECT;
+				// OpenCNC (rules 4, E48 11-27, M-31; R39-01 (a), E1 + t22g-2 E3: the Peacekeepers' shotgun hits on a building at
+				// the building's position, the weapon's target) centred on the shooter, its damage has no victim: the object it
+				// was fired at kept for where it lands on a building's pieces (RA3BuildingDestruction; data only)
+				RA3BuildingDestruction::AimScope aim(this, sourceID, getDamageDealtAtSelfPosition() ? victimID : INVALID_ID);
 				dealDamageInternal(sourceID, damageID, damagePos, bonus, isProjectileDetonation, intendedID, forced);
 			}
 

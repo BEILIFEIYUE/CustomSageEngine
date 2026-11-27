@@ -5567,20 +5567,38 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("BuildingDestruction"))
 		{
-			// (R6.4 (3)) destroyed (not sold): each Item's FX at the bones BonePrefix01, 02, ... (RA3BuildingDestruction; its
-			// debris objects: not yet)
+			// (R6.4 (3)) destroyed (not sold): each Item's FX at the bones BonePrefix01, 02, ... (RA3BuildingDestruction).
+			// OpenCNC (rules 4, E48 11-27, M-31 = base package 2b; R39-02, E1 + E3) and the debris objects: every Item again, in
+			// its order, as RA3Debris = <BonePrefix> <CreationObject (the logic object a piece makes when it breaks; the object
+			// itself imported last, by RA3Game's prepareMap, so that the others' template numbers stay), None without one>
+			// <FlingVelocity>, its pieces at the bones <BonePrefix>01, 02 ...; RA3DebrisPerSecond = the module's
+			// MaxDebrisCloudsPerSecond (2 unless the data says). The module as before: when an Item has an FX
 			const std::string mux = dieMux(m.object("DieMuxData"));
 			std::string items;
+			std::vector<std::pair<std::string, std::pair<const Asset *, float> > > debris;
 			for (const TokenObject &it : m.list("Item"))
 			{
 				const std::string prefix = it.getString("BonePrefix");
 				const Asset *fx = ref(it, "FX", "FXList");
 				if (!prefix.empty() && fx)
 					items += "    Item = " + prefix + " " + fxList(*fx) + "\n";
+				const Asset *co = ref(it, "CreationObject", "GameObject");
+				if (!co && opt.find && it.getId("CreationObject"))
+					co = opt.find("GameObject", it.getId("CreationObject"));
+				if (!prefix.empty())
+					debris.push_back(std::make_pair(prefix, std::make_pair(co, it.getFloat("FlingVelocity", 1.0f))));
 			}
 			if (!mux.empty() && !items.empty())
+			{
+				std::string pieces;
+				for (const auto &d : debris)
+					pieces += "    RA3Debris = " + d.first + " " + (d.second.first ? objectName(d.second.first->instanceName()) : std::string("None")) +
+					          " " + num(d.second.second) + "\n";
+				if (!pieces.empty())
+					pieces += "    RA3DebrisPerSecond = " + rawNum(m.getFloat("MaxDebrisCloudsPerSecond", 2.0f)) + "\n";
 				behaviors += "  Behavior = RA3BuildingDestruction ModuleTag_RA3Destruction" + std::to_string(++buildingDestructions) + "\n" +
-				             mux + items + "  End\n";
+				             mux + items + pieces + "  End\n";
+			}
 		}
 		else if (m.isType("WallBuilderBehavior"))
 		{

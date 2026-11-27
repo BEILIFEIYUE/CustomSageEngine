@@ -55,6 +55,7 @@
 #include "GameLogic/Module/RA3KillListener.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::HitScope)
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -1103,6 +1104,23 @@ public:
 		damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 		damageInfo.in.m_amount = amount;
 		const Bool wasAlive = !victim->isEffectivelyDead();
+		// OpenCNC (rules 4, E48 11-27, M-31; R39-01 (a), E1: 75B330, which fills every weapon damage nugget's DamageInfo, writes
+		// its hit point +0x24 from the weapon's target (6FEDD0): on the object fired at, its point on that object (t22g-2, E3:
+		// all 233 shotgun hits on a building at the building's position); a point fired at, that point; another object the
+		// blast hurts: its own position when the weapon template's +150 says so, else the caller's point) where the damage
+		// lands, for the building's pieces (RA3BuildingDestruction::onDamage): the object fired at (the target, or the intended
+		// one of a shot centred on the shooter) at its position; any other victim, and a shot at the ground, at the hit's point
+		// (STAND-IN: +150 not named; the hit's point for the point fired at). Read only by that module, under rules 4
+		Coord3D hitAt;
+		hitAt.zero();
+		ObjectID aimedID = hit.victimID != INVALID_ID ? hit.victimID : hit.intendedID;
+		if (aimedID == INVALID_ID)
+			aimedID = RA3BuildingDestruction::AimScope::aimedFor(hit.weapon, hit.sourceID);
+		if (aimedID != INVALID_ID && victim->getID() == aimedID)
+			hitAt = *victim->getPosition();
+		else if (hit.pos)
+			hitAt = *hit.pos;
+		RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
 		victim->attemptDamage(&damageInfo);
 		// (R5.10) the Hammer tank's leech beam: the shooter heals by what it took, and hears of what it killed
 		if ((m_healShooter > 0.0f || m_notifyOnKill) && creditID != INVALID_ID)

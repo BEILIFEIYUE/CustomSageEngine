@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 地基包二乙（M-31）：建筑按骨头分块扣血、块碎了造碎块物体（占编号）、补满杀碎块（GGC_RA3_BUILDING_DEBRIS_OLD），默认新
+- **现象**：我们的建筑只在死时在骨头上放特效，不造物体；原版建筑受伤时一块块碎、每碎一块（7 帧门内的除外）造一个碎块逻辑物体（AlliedBarracks_Debris 等，占编号），修满的块把碎块杀掉。t22g-2 第二轮 15 个编号全是碎块。
+- **原因**：RA3BuildingDestruction 只是 DieModule；导入只写 `Item = <前缀> <FX>`。
+- **依据**：E1 IDA R39-01 / R39-02（703200 创建时建块、每块血 = 初始血 / (块数 + 1)、74B900 / 72BAC0 / 6E1D00 最近活块、71BFD0 门 trunc(15 / MaxDebrisCloudsPerSecond)、702F90 造碎块、7C3860 / 7B10B0 / 7A0810 按块号补满杀碎块、75B330 受击点）；E3 trace t39b（t22g-2：五座楼块数 / 每块血、233 次受击点 = 楼位置、碎块世界坐标、门吞 13 块）；E3 原版 test6（出售不碎块）。施工记录 claude_docs/base2b_1127.md，候选行 claude_docs/base2b_rows.txt。
+- **修改**（只在规则 4；开关设 1 照旧）：
+  - 导入（SageObjectImport.cpp）：每个 Item 另出 `RA3Debris = <BonePrefix> <CreationObject | None> <FlingVelocity>`，模块出 `RA3DebrisPerSecond`；碎块物体在 RA3Game 的 prepareMap 最后导入（别的模板编号不变；开关设 1 不导）。
+  - RA3BuildingDestruction（RA3Construction.h / .cpp）也是伤害模块：物体造出时（ThingFactory::newObject，create 模块之后）按模型骨头建块；onDamage（护甲后的量、离受击点最近的活块、剩余接着扣、碎了过门就造碎块：中立、物体矩阵 × 骨头矩阵；出售中不处理，STAND-IN）；onHealing（输入量按块号补满、补满的块 kill 碎块）；xfer 版本 2。
+  - 受击点：WeaponEffect.cpp 的 DamageEffect::deal 开作用域：打的就是目标 → 目标位置，否则命中点（STAND-IN：原版 +150 没定），其余伤害 = 世界原点；以自身为中心的武器（维和兵霰弹）由 Weapon.cpp 记下开火的目标。
+  - 新场景 debris_gate（门、heal、秒杀、出售）、debris_t22g2（t22g-2 第二轮复现：每座楼第一块和碎块坐标 = 原版，我们 14 个 / 原版 15 个：差在每发伤害 / 站位）。现有场景期望没动。
+- **提交**：（本条）
+- **验证**：
+  - 标定 e48b2b2c / 3c / 4c（块数 / 每块血 / 骨头坐标对原版、有图 = 无头、受击点、出售、模板只读一次），诊断 e48b2b5x / e48b2b6x（第一版冒烟 e48b2b5 的 o ≠ h 来自碎块模板插在中间、后面模板编号挪动：改成最后导入后 o = h）。
+  - 冒烟 e48b2b6（HEAD 7a43decb5，h 复用 e47gb5 的 d）：构建过，没有新警告，加载日志 0 新错误；将军 5 回放、规则 3 回放 0 差，m3f d = h；o = h（g3 / sg / g4 / br / ax / nx，m4n）；g3 d = h；g4 新红 0、ax 新红 0（现有场景期望没动）；本包场景 d / o 全绿。orig_test2：not-found 只剩电脑 5 个、绑定不变、331 / 331、碎块挪动 0。CRC 变化只记录：g4 26 局、电脑局 14 / 21、br 5、ax 3、m4n（d 270 / h 270，o = h），m4 不重录。12 电脑局帧时没变差（ai12_r4d 3.08 / 19.64 ms，0 帧超 33）。
+  - 提交作业抽查：将军 3 个回放、两个新场景的 d / o = 冒烟（CRC 同，失败行无）。
+
 ### 红警 3 · 规则 4 交还 / 技能小包：只在 RECONSTITUTE 交还时忘重复命令记忆、技能朝向 9° 内扳正、防御建筑放下那帧进 94（GGC_RA3_FORGET_GIVEBACK_OLD、GGC_RA3_ABILITY_FACE_SNAP_OLD、GGC_RA3_STRUCT_STANCE_OLD），默认新
 - **现象**：
   - 技能收尾（中止、被新命令叫停、非 RECONSTITUTE 的完成）我们都忘重复命令记忆；原版只有 76D5D0（RECONSTITUTE 完成支、被抛）才忘。
