@@ -1,0 +1,32 @@
+# dock_register (rules 4, the miner toggle package, E51 11-27; GGC_RA3_DOCK_REGISTER_OLD; claude_docs/minetog_1127.md): T22C-5
+# (R39B-28, E1 + E3; the user 11-27 12:4x: the original's bug copied). The original's 81F0F0 (DockCanGoDirect) only looks at the
+# mine's three bones and registers nothing; a miner takes the dock bone as it reaches it (UpdateNode, 6D4DE0), over whoever
+# held it, and the mine gives each tick's load to the bone's miner (81F620). t22c node 971: 986 drove straight to bone 1,
+# loaded 3 ticks (24), then 1029 (from the entry) took bone 1 over it and got the rest; 986 sat at bone 1 with its 24 for good.
+# Here two Soviet miners for the north-west mine: b (put nearer, at 40) goes straight to the dock bone (2001 -> 2004), a (at 20)
+# through the line (2010 -> the entry); b is at the dock bone first (logic 59) and loads 5 ticks (40), a takes the bone over it
+# (logic 65) and gets the rest (210); b stays there with its 40 (105 / 2009) for good. GGC_RA3_DOCK_REGISTER_OLD=1: b claims the
+# dock as it chooses to go straight, a waits in the line; b loads 250, a after it.
+# The numbers: E51's calibration (cal_dockreg2, 11-27, h / d / o / w1 / w2 of 67079611c + the package).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: money 0
+20: spawn a me SovietMiner at 1000 1640 facing 270
+40: spawn b me SovietMiner at 1060 1600 facing 270
+every 60: report a b
+# both at the mine: b at the dock bone (31 from the mine) first
+120: expect b distance nw < 35
+180: ifr4new GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 40
+180: ifr4new GGC_RA3_DOCK_REGISTER_OLD expect a cargo = 210
+180: ifr4new GGC_RA3_DOCK_REGISTER_OLD expect a distance nw < 35
+180: ifr4old GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 250
+180: ifr4old GGC_RA3_DOCK_REGISTER_OLD expect a cargo = 0
+180: ifr4old GGC_RA3_DOCK_REGISTER_OLD expect a distance nw > 90
+# later: b still at the dock bone with its 40 (new); both have been to the refinery (=1)
+860: ifr4new GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 40
+860: ifr4new GGC_RA3_DOCK_REGISTER_OLD expect b distance nw < 35
+860: ifr4new GGC_RA3_DOCK_REGISTER_OLD expect a cargo = 250
+860: ifr4old GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 0
+861: quit

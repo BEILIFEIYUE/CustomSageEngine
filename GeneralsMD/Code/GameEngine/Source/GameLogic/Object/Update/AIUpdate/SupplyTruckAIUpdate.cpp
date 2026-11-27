@@ -168,18 +168,24 @@ UpdateSleepTime SupplyTruckAIUpdate::update()
 		for( std::vector<AsciiString>::const_iterator it = forbidden.begin(); it != forbidden.end(); ++it )
 			if( RA3WeaponStatuses::isOn( getObject(), it->str() ) )
 				blocked = TRUE;
+		// OpenCNC (rules 4, F-21c corrected; R39-03 (c) / (d), E3: t22d-2 992 / 995 / 996, t22c 1021 / 1024: the toggle's give-back
+		// (cmd 9, root 6) is what takes a working miner off its loop; the forbidding status only holds the loop's roots 2000 / 2001 /
+		// 105 / 14 (7ED9D0 -> 0, R39B-4, E1: minerBlocked); nothing brings it back to work once the status goes) with the native
+		// loop: not idled here, not sent back to work after. STAND-IN: one the status holds with nothing given back stays in 0
+		// too (E0). GGC_RA3_STORED_ONESLOT_OLD=1: idled and back to work, as before (R6.1)
+		const Bool ra3NoResume = AIUpdateInterface::ra3OneSlotOn() && ra3LoopNative( getStateMachine() );
 		if( blocked && !m_ra3Suspended )
 		{
 			const Bool working = isCurrentlyFerryingSupplies();
 			m_ra3ResumeAfter = working || m_forcePending;
 			m_ra3Suspended = TRUE;
-			if( working )
+			if( working && !ra3NoResume )
 				aiIdle( CMD_FROM_AI );
 		}
 		else if( !blocked && m_ra3Suspended )
 		{
 			m_ra3Suspended = FALSE;
-			if( m_ra3ResumeAfter )
+			if( m_ra3ResumeAfter && !ra3NoResume )
 				m_forcePending = TRUE;
 		}
 	}

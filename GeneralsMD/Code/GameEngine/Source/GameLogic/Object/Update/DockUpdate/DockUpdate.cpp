@@ -249,6 +249,13 @@ Bool DockUpdate::ra3DockFreeFor( const Object *docker ) const
 	return !m_dockCrippled && ( m_activeDocker == INVALID_ID || m_activeDocker == docker->getID() );
 }
 
+/// OpenCNC (rules 4, T22C-5) see DockUpdate.h
+void DockUpdate::ra3TakeDock( const Object *docker )
+{
+	if ( !m_dockCrippled )
+		m_activeDocker = docker->getID();
+}
+
 Bool DockUpdate::isClearToApproach( Object const* docker ) const
 {
 	// If we allow infinite approaches, we don't even need to look up.  Just say yes.

@@ -283,10 +283,21 @@ static Bool ra3RecentUserOn()
 	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
+/// OpenCNC (rules 4, T22C-5 = R39B-28, E3: t22c node 971 loaded 986 for 3 ticks, then 1029, which took the dock bone over it,
+/// for 27; 81F620 gives each tick to the bone's miner) GGC_RA3_DOCK_REGISTER_OLD=1 (and rules 2 / 3): the delivery's own miner
+static Bool ra3DockRegisterOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DOCK_REGISTER_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
 void SupplyWarehouseDockUpdate::ra3NodeDeliverStep()
 {
 	const UnsignedInt time = ra3WholeSecondsFrames( getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryTime );
 	Object *miner = m_ra3DeliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3DeliveryDocker ) : nullptr;
+	// (rules 4, T22C-5) the load to the miner waiting at the dock bone now (the last to take it), not the one it began with
+	if( ra3DockRegisterOn() && m_ra3WaitingMiner != INVALID_ID && !m_ra3Loaded && m_ra3WaitingMiner != m_ra3DeliveryDocker )
+		miner = TheGameLogic->findObjectByID( m_ra3WaitingMiner );
 	AIUpdateInterface *ai = miner ? miner->getAIUpdateInterface() : nullptr;
 	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
 	// OpenCNC (rules 4, M4 / MR-7; 81F620 -> 6D4980, E1 + E2: each loading frame of a miner on the table) the recent user
@@ -305,6 +316,9 @@ void SupplyWarehouseDockUpdate::ra3NodeDeliverStep()
 void SupplyWarehouseDockUpdate::ra3NodeDeliver()
 {
 	Object *miner = m_ra3DeliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3DeliveryDocker ) : nullptr;
+	// (rules 4, T22C-5) the load to the miner waiting at the dock bone now (the last to take it), not the one it began with
+	if( ra3DockRegisterOn() && m_ra3WaitingMiner != INVALID_ID && !m_ra3Loaded && m_ra3WaitingMiner != m_ra3DeliveryDocker )
+		miner = TheGameLogic->findObjectByID( m_ra3WaitingMiner );
 	if( m_ra3DeliveryDocker != INVALID_ID )
 		ra3FinishTurn();
 	m_ra3DeliveryDocker = INVALID_ID;

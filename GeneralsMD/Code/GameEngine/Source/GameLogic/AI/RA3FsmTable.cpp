@@ -3886,11 +3886,18 @@ public:
 			if ( !ai->chooseLocomotorSet( LOCOMOTORSET_EXITING_PRODUCTION ) )
 				m_keptSet = (Int)LOCOMOTORSET_INVALID;
 		}
+		// OpenCNC (rules 4, F-21c corrected; R39-03 (d) / R39A-21, E3: the give-back's cmd 9 with no point puts the root in 6 and
+		// it stays there till the next command, the path it had driven to its end) 6 with an empty path: no child, it stays, the
+		// AI's path and the locomotor's goal as they are (STAND-IN: 7F5BF0 not exported, E0). GGC_RA3_STORED_ONESLOT_OLD=1: the
+		// child's 83 finds no point (success, 0), as before
+		if ( ai && !exitProduction() && ai->friend_getGoalPathPosition( 0 ) == nullptr && AIUpdateInterface::ra3OneSlotOn() )
+			return STATE_CONTINUE;
 		return enterChild();
 	}
 	virtual StateReturnType update() override { return updateChild(); }
 	virtual void onExit( StateExitType status ) override
 	{
+		const Bool ra3Empty = getChild() == nullptr && !exitProduction() && AIUpdateInterface::ra3OneSlotOn();	// (F-21c corrected: below)
 		releaseChild();
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai && exitProduction() )
@@ -3906,7 +3913,17 @@ public:
 			ai->chooseLocomotorSet( back == LOCOMOTORSET_NORMAL_UPGRADED ? LOCOMOTORSET_NORMAL : back );
 		}
 		m_keptSet = (Int)LOCOMOTORSET_INVALID;
-		leavePath( getMachineOwner() );
+		// OpenCNC (rules 4, F-21c corrected; 7F5C30 drops no path) the empty 6 (onEnter: no child) leaves the path it had as it is
+		// (the next command's move takes over). GGC_RA3_STORED_ONESLOT_OLD=1: leavePath, as before
+		if ( ra3Empty && ai )
+		{
+			ai->friend_setCurrentGoalPathIndex( -1 );
+			ai->setPathExtraDistance( 0 );
+			if ( ai->getCurLocomotor() )
+				ai->getCurLocomotor()->setUsePreciseZPos( false );
+		}
+		else
+			leavePath( getMachineOwner() );
 		// OpenCNC (rules 4, G-17; 802690 (746B00), E1) status 93 off; what was kept meanwhile runs at the next AI update (7D9F10:
 		// t22d 1027's gun the frame after the exit flags went, t22c 1021's armour, E3). GGC_RA3_LEAVING93_OLD=1: not
 		if ( exitProduction() && AIUpdateInterface::ra3Leaving93On() )
@@ -5252,6 +5269,14 @@ Bool dockBestBoneOld()
 	return !Pathfinder::ra3Rules4Game() || ( GGC_LOGIC_ENV("GGC_RA3_DOCK_BESTBONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_BESTBONE_OLD")[0] == '1' );
 }
 
+/// (rules 4, T22C-5 = R39B-28, E1 + E3: t22c node 971, 986 / 1029; the user 11-27: the original's bug copied) 81F0F0 registers
+/// nothing, 6D4DE0 (UpdateNode) takes the bone whoever held it. GGC_RA3_DOCK_REGISTER_OLD=1 (and rules 2 / 3): the dock claimed
+/// as the direct move is chosen (and at the entry, M3b), as before
+static Bool dockRegisterOn()
+{
+	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_DOCK_REGISTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_REGISTER_OLD")[0] == '1' );
+}
+
 /// (rules 4, M4 / MR-7; IDA round 38 R38-10, 812D10 / 72CE80 node38.c, E1 + E2) GGC_RA3_LOCATENODE_OLD=1 (and rules 2 / 3):
 /// 2000 LocateNode by ResourceGatheringManager::findBestSupplyWarehouse, as before
 Bool locateNodeOld()
@@ -5566,6 +5591,12 @@ public:
 			PerfStats::count( PerfStats::CNT_DOCK_PLACE_FAIL );	// -perfReport (reads only)
 			return STATE_FAILURE;
 		}
+		// OpenCNC (rules 4, T22C-5 = R39B-28, E1 + E3: t22c 986 drove straight to node 971's bone 1 holding nothing, 1029 took the
+		// bone over it at f10599 and 986 sat there with its cargo) 81F0F0 only looks at the three bones (6D50A0: none another's;
+		// ours: no other active docker), it registers nothing: the dock is taken at the dock bone (UpdateNode). The user 11-27:
+		// the original's bug copied. GGC_RA3_DOCK_REGISTER_OLD=1: claimed here, as before
+		if ( const DockUpdate *ra3Du = !minerDirectOld() && dockRegisterOn() ? dynamic_cast<const DockUpdate *>( dock ) : nullptr )
+			return ra3Du->ra3DockFreeFor( getMachineOwner() ) ? STATE_SUCCESS : STATE_FAILURE;
 		if ( minerDirectOld() ? !dock->isClearToEnter( getMachineOwner() ) : !dock->ra3ClaimDock( getMachineOwner() ) )
 			return STATE_FAILURE;
 		return STATE_SUCCESS;
@@ -5703,6 +5734,11 @@ public:
 		// (STAND-IN for 6D4EF0's bones; 7F2460 took it back to GetBestBone on the way had another taken it)
 		if ( bone == BONE_ENTER && !dockBestBoneOld() && !dock->isClearToEnter( obj ) )
 			dock->ra3ClaimDock( obj );
+		// OpenCNC (rules 4, T22C-5 = R39B-28, E1 + E3: 6D4DE0 writes the bone whoever held it: t22c 1029 at bone 1 f10599 over 986)
+		// at the dock bone the dock is the miner's, taken from whoever had it. GGC_RA3_DOCK_REGISTER_OLD=1: as before
+		if ( bone == BONE_DOCK && dockRegisterOn() )
+			if ( DockUpdate *ra3Du = dynamic_cast<DockUpdate *>( dock ) )
+				ra3Du->ra3TakeDock( obj );
 		if ( bone >= BONE_LINE )
 			dock->onApproachReached( obj );
 		else if ( bone == BONE_ENTER )
@@ -5759,11 +5795,22 @@ private:
 		else
 			dock->getExitPosition( obj, &pos );
 		getMachine()->setGoalPosition( &pos );
+		// OpenCNC (rules 4, T22C-5) the dock bone is taken at UpdateNode only: here it waits while another holds the dock and
+		// claims nothing (a miner going straight there holds none on its way). GGC_RA3_DOCK_REGISTER_OLD=1: as before (else)
+		const DockUpdate *ra3Du = bone == BONE_DOCK && dockRegisterOn() ? dynamic_cast<const DockUpdate *>( dock ) : nullptr;
+		if ( ra3Du != nullptr )
+		{
+			if ( !ra3Du->ra3DockFreeFor( obj ) )
+				return STATE_CONTINUE;
+		}
+		else
+		{
 		// OpenCNC (rules 4, M3b) unclaimed at the entry (UpdateNode's claim missed; not expected): it claims the dock once free
 		if ( bone == BONE_DOCK && !dockBestBoneOld() && !dock->isClearToEnter( obj ) )
 			dock->ra3ClaimDock( obj );
 		if ( bone == BONE_DOCK && !dock->isClearToEnter( obj ) )
 			return STATE_CONTINUE;
+		}
 		if ( !dockIgnoreOld() )
 			if ( AIUpdateInterface *ai = obj->getAI() )
 				ai->ignoreObstacle( bone == BONE_ENTER ? nullptr : getMachineGoalObject() );

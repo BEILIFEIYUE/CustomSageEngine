@@ -143,6 +143,9 @@ public:
 	/// OpenCNC (rules 4, M3b) the dock's bones free for the docker, read only: no other active docker, not crippled (the
 	/// claim, ra3ClaimDock, at the entry)
 	Bool ra3DockFreeFor( const Object *docker ) const;
+	/// OpenCNC (rules 4, T22C-5 = R39B-28; 6D4DE0, E1 + E3) the docker takes the dock at its dock bone, from whoever had it (not
+	/// crippled): RA3FsmTable's UpdateNode with GGC_RA3_DOCK_REGISTER_OLD unset
+	void ra3TakeDock( const Object *docker );
 
 	/** Return true when it is OK for docker to request a new Approach position.  The dock is in
 			charge of keeping track of holes in the line, but the docker will remind us of their spot.

@@ -749,6 +749,18 @@ public:
 	/// segment 1, DEFERRED 236) it runs the next. In its own AI update (m_isInUpdate) at once instead (ra3GiveStoredNow).
 	/// FALSE: nothing to give back
 	Bool ra3WakeForGiveBack();
+	/// OpenCNC (rules 4, F-21c corrected; IDA R37-21 (c), E1: 787500's store 830220, 76D5D0 / 76D500, 787EC0, 787500's end;
+	/// R39-03 / R39A-8 / R39A-20 / R39A-21, E3: t22d-2 992 / 995 / 996, t22c 1021 / 1024) one stored slot (AI+0x310: m_ra3Stored,
+	/// pending), the last writer wins: a command kept while 77 / 93 / frozen goes into it (AI+0x370, ours m_ra3Current, not
+	/// touched); an ability's start copies the last command run (m_ra3Current: every command through 787500 whatever the unit
+	/// does; an exit path, cmd 10, kept as cmd 9 with no point, path or target: GB-5) to m_ra3Kept976 (AI+0x3D0) with no state
+	/// looked at (#79), and its RECONSTITUTE end (or a throw) copies that over the slot, whatever was kept there; the slot is
+	/// given back by update() once the gate lets it (7D9F10); an executed command clears it only through one of 787500's
+	/// entries or an exit. A working miner (its ore loop not through 787500) gets its birth's cmd 9 back: root 6 with no point,
+	/// the path it had driven to its end, no more mining (an empty 6 stays: AIFollowPathState / RA3UnitFollowPathState; its
+	/// forbidding status neither idles it nor sends it back to work: SupplyTruckAIUpdate). Rules 4 unless
+	/// GGC_RA3_STORED_ONESLOT_OLD=1 (as before: two slots, S-A4b's test by GGC_RA3_GIVEBACK_CURRENT_OLD)
+	static Bool ra3OneSlotOn();
 	/// (rules 4, F-13; R34-05 / R37-13, E1: 773E10's abort, cmd 45 (source 2) -> AIBusyState 42 as a temporary state) busy for
 	/// that many frames, its last command's source the AI's. STAND-IN: through no command (AI+0x310 / 0x370 not written)
 	void ra3BusyFor( UnsignedInt frames );
@@ -1167,6 +1179,8 @@ private:
 	Coord3D				m_ra3KeptPowerPos;
 	Real				m_ra3KeptPowerAngle = 0.0f;
 	UnsignedInt			m_ra3KeptPowerOptions = 0;
+	AICommandParmsStorage m_ra3Kept976;		///< (rules 4, F-21c) see ra3OneSlotOn: the command an ability gives back (AI+0x3D0; not saved,
+	Bool				m_ra3Has976 = FALSE;		///< not in the CRC, as the stored command)
 	Bool				m_ra3GiveKeptAfterExit = FALSE;	///< (G-17) see ra3LeftFactory (not saved, not in the CRC, as m_ra3KeptWhileIgnoring)
 	Int					m_ra3DupType = -1;			///< (S-B) see ra3DupDrops: the last command passed (AI+1188; -1 none), its point
 	Coord3D				m_ra3DupPos;				///< (AI+1196), object (AI+1208) and the frame it passed (AI+1284); saved (version 11)

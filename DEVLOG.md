@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 矿车开关包：开关交还出生时那条 cmd 9（出厂 cmd 10 记成 9）、根 6 空路径留着手里的路照走完、矿车不再自己回去采矿（GGC_RA3_STORED_ONESLOT_OLD，F-21c 修正版）；直达采矿位不登记、到骨才占、可被后到者抢（GGC_RA3_DOCK_REGISTER_OLD，T22C-5 原版 bug 照抄），默认新
+- **现象**：日本矿车回矿路上掏枪，我们当场停、收枪后接着采矿；原版照原路开到矿场入口停住，收枪也不动，不再采矿。苏联矿车运矿途中开装甲，原版照路慢速开到精炼厂门口停住、不停靠不卸货（挡别的矿车）；我们当场停、关掉后回去卸。两辆矿车抢同一采矿位，原版先直达的那辆被后走进口的抢掉登记、带着一点货永远停在采矿位；我们决定直达那帧就占码头，不出这个 bug。
+- **原因**：我们开关存的是"还在执行的那条"命令（S-A4b 判法），工作中的矿车存不到东西；禁止状态（枪 / 装甲）由 R6.1 的替身 aiIdle 停车、关掉后 m_forcePending 送回工作；根 6 空路径当场成功进 0、毁路停车。直达判定（81F0F0）我们顺手 ra3ClaimDock。
+- **依据**：IDA 第 39 轮 R39-03 / R39A-8 / R39A-20 / R39A-21（t22d-2 992 / 995 / 996、t22c 1021 / 1024：787500 cmd 85 last = 9 / dupt 10 → 787EC0 → 76D5D0 → 830320 → cmd 9 没点没目标 → 根 6；采矿循环不经 787500；t22d-2 995 交还后到下一条命令为止根没有再 setState，E3）、R37-21 (c)（一个槽、976，E1）、T38G-1（出厂单位 last = 9 / dupt = 10，E3）、R39B-4（7ED9D0，E1）；R39B-27 / 28（t22c W5 986 / 1029：81F0F0 只判不登记、6D4DE0 到骨覆盖、81F620 每 tick 给骨上的矿车，E1 + E3）。用户 11-27 11:2x / 12:4x（多伦多）批。
+- **修改**（只在规则 4；开关设 1 照旧）：
+  - GGC_RA3_STORED_ONESLOT_OLD（AIUpdate.h / .cpp、AIStates.cpp、RA3FsmTable.cpp、SupplyTruckAIUpdate.cpp）：E33 11-23 的一个槽设计（忙 / 冻结时来的命令进槽、不碰最后执行的命令 m_ra3Current；开关 / 技能开始把 m_ra3Current 抄进 m_ra3Kept976，不看状态；RECONSTITUTE 收尾 / 被抛把 976 盖到槽上；执行的命令只有经 787500 入口或退出才清槽，经入口的也清 976（STAND-IN：原版的命令会叫停技能）；G-17 存的技能命令也不清 m_ra3Current）+ 修正：出厂 cmd 10 记成 cmd 9（没点、没路、没目标）；根 6 空路径不出状态（中性 AIFollowPathState、RA3UnitFollowPathState），移动结束落进空 6 时不毁路、不清移动器目标（手里的路照走到底）；原生矿车循环的禁止状态不再 aiIdle、关掉后也不回去工作。
+  - GGC_RA3_DOCK_REGISTER_OLD（RA3FsmTable.cpp、DockUpdate.h / .cpp、SupplyWarehouseDockUpdate.cpp）：DockCanGoDirect 只判（ra3DockFreeFor）不占；去 dock 骨的 SetDestinationBone 只在别人占着时等、不占；UpdateNode 到 dock 骨时 DockUpdate::ra3TakeDock 抢过来；矿点自己的机器每 tick 的货给现在等着的矿车。
+  - 场景：mining 63 / 65 / 66（用户批）、75 和 miner_loop 58（用户 11-22 常设准许矿车期望往原版挪）按新开关分两种（旧值留在 ifr4old）；新场景 minetog（t22c 1024 / t22d-2 995 的情形）、dock_register（T22C-5）。
+- **提交**：（本条）
+- **验证**：
+  - 标定 e51mtbc / ck / dm：mining 的 m3 交还 cmd 9 → 根 6 → 照路开到矿场入口（离矿 84.5）停，收枪不动；minetog 的 m1 开装甲后 140.2 → 79.0（每帧 ≈1.6）停在精炼厂入口、货 250、钱 0；m3 177 → 84.5；dock_register 的 b 直达先到装 40、a 走进口抢走余下 210、b 带 40 停在采矿位到底（= t22c 986 / 1029）。
+  - 冒烟 e51mtf（HEAD 67079611c，h 复用 e49pf3c 的 d）：构建过，没有新警告，加载日志 0 新错误；将军 5 回放、规则 3 回放 0 差，m3f d = h；o = h（g3 / sg / g4 / br / ax / nx，m4n）；g3 d = h；g4 新红 0；ax 新红 0；本包场景 d / o 全绿。g4 4 局（mining、pf_survey2 / 3 / 5）、ax 3（exit2_ends、exit_toggle、miner_loop）、br 5、电脑局 6 / 21 的 CRC 变（fails 没变），m4n d ≠ h：只记录。
+  - 提交作业抽查：将军 3 个回放、两个新场景和 mining / miner_loop / exit_toggle 的 d / o = 冒烟 e51mtf（CRC 同，失败行和预定的一样）。
+  - 记录 claude_docs/minetog_1127.md、minetog_rows.txt。
+
 ### 红警 3 · 规则 4 寻路小包：续路没有最好格时保留手里的路（GGC_RA3_EXTEND_NONE_KEEP_OLD）、新请求撞上限没有最好格时移动失败（GGC_RA3_NEWREQ_FAIL_IDLE_OLD），默认新
 - **现象**：桥下水里的狗点桥面，我们续路的 20 格搜索在某几帧找不到最好格，就用将军的最近路换掉部分路，游回点击正下方的水面停住（bridge_deckswim 72 / 73、bridge_underdeck 92 / 93 四行已知红）；原版绕到南端引桥上桥、停在点击格格心。守护者从岸上点深水，我们挪一小段到 (1000.5, 1320.5)，原版原地不动。
 - **原因**：computePath 的最近路后备（P0-5 p05f gap ii，用户 11-07 定）也接续路；新请求的 20 格搜索撞上限没有最好格时也走最近路。

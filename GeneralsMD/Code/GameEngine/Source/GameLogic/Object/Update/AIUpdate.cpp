@@ -1757,6 +1757,15 @@ UpdateSleepTime AIUpdateInterface::update()
 	{
 		const Bool gateOld = GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD")[0] == '1';
 		Object *me = getObject();
+		// OpenCNC (rules 4, F-21c) the one slot may hold a command kept while 77 / 93 / frozen: it waits for them whatever the
+		// push part (given back at once it would only be kept again)
+		if (ra3OneSlotOn() && (gateOld || !RA3Push::active(me)))
+		{
+			static const Int ignoreAI1 = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+			static const Int leaving1 = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+			return (ignoreAI1 >= 0 && RA3WeaponStatuses::isOn(me, ignoreAI1)) || (leaving1 >= 0 && RA3WeaponStatuses::isOn(me, leaving1)) ||
+				ra3FrozenNow();
+		}
 		if (gateOld || !RA3Push::active(me))
 			return FALSE;
 		static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
@@ -1905,6 +1914,18 @@ UpdateSleepTime AIUpdateInterface::update()
 	// which we just called. thus we should
 	// never have worry about waking ourselves up when this changes, since
 	// if it changes the code will always flow thru here anyway. (srj)
+	// OpenCNC (rules 4, F-21c corrected; R39-03 (d) / R39A-21, E3: t22d-2 995 / 996, t22c 1024 drove the way they had to its end
+	// after the give-back's cmd 9) a move ended into the empty 6 (AIFollowPathState / RA3UnitFollowPathState with no point): its
+	// path and locomotor goal kept, the mover drives it to its end (STAND-IN: what the original does with AI+1080 after 6D9320
+	// not read, E0); with no path yet (one still asked for: t22d-2 992 stopped at once, E0) as before. GGC_RA3_STORED_ONESLOT_OLD=1:
+	// as before
+	if (m_movementComplete && getPath() != nullptr && ra3OneSlotOn() && getStateMachine() != nullptr &&
+	    getAIStateType() == AI_FOLLOW_PATH && getStateMachine()->getGoalPathPosition( 0 ) == nullptr)
+	{
+		m_ra3ReverseMove = FALSE;
+		setQueueForPathTime(0);
+		m_movementComplete = FALSE;
+	}
 	if (m_movementComplete)
 	{
 		m_ra3ReverseMove = FALSE;	// OpenCNC (R11.3): there
@@ -4562,6 +4583,24 @@ static Bool ra3RootAtRest( StateID t )
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::ra3StoreCommand()
 {
+	// OpenCNC (rules 4, F-21c; R37-21 (c), E1: 787EC0, case 85: 76D500(AI+0x3D0, AI+0x370), the last command run kept whatever
+	// the unit is doing now: no state looked at, #79; R39-03 (a) / (b), E3: a working miner's, its ore loop not through 787500,
+	// is its birth's cmd 9; the command 85 itself run with its b byte set clears the stored slot at 787500's end).
+	// GGC_RA3_STORED_ONESLOT_OLD=1: as before (below)
+	if (ra3OneSlotOn())
+	{
+		m_ra3Has976 = m_ra3HasCurrent && m_ra3Current.getCommandType() != AICMD_NO_COMMAND;
+		if (m_ra3Has976)
+			m_ra3Kept976 = m_ra3Current;
+		m_ra3HasStored = FALSE;
+		m_ra3RestorePending = FALSE;
+		m_ra3KeptWhileIgnoring = FALSE;
+		m_ra3KeptPower = nullptr;
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: command %d kept to give back (976; the one slot cleared)\n",
+				TheGameLogic->getFrame(), (unsigned)getObject()->getID(), m_ra3Has976 ? (int)m_ra3Current.getCommandType() : -1);
+		return;
+	}
 	m_ra3HasStored = m_ra3HasCurrent && m_ra3Current.getCommandType() != AICMD_NO_COMMAND;
 	// OpenCNC (rules 4, S-A4b) GGC_RA3_STORED_LOG: the state the switch sees and the one noted (reads only)
 	if (ra3StoredLog())
@@ -4587,6 +4626,21 @@ void AIUpdateInterface::ra3StoreCommand()
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::ra3RestoreStoredCommand()
 {
+	// OpenCNC (rules 4, F-21c; 773E10 -> 76D5D0 only with AI+0x3D0 set: 76D500 copies it over the stored slot, whatever was
+	// kept there, and 0x3D0 = -1) GGC_RA3_STORED_ONESLOT_OLD=1: as before (below)
+	if (ra3OneSlotOn())
+	{
+		if (!m_ra3Has976)
+			return;
+		m_ra3Stored = m_ra3Kept976;
+		m_ra3Has976 = FALSE;
+		m_ra3HasStored = TRUE;
+		m_ra3KeptWhileIgnoring = FALSE;
+		m_ra3KeptPower = nullptr;
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: 976 over the one slot (command %d)\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), (int)m_ra3Stored.getCommandType());
+	}
 	if (!m_ra3HasStored)
 		return;
 	m_ra3RestorePending = TRUE;
@@ -4599,6 +4653,7 @@ void AIUpdateInterface::ra3RestoreStoredCommand()
 void AIUpdateInterface::ra3HandOverCommand()
 {
 	m_ra3HasStored = FALSE;
+	m_ra3Has976 = FALSE;	// (rules 4, F-21c: 7AF220 clears AI+0x3D0)
 	m_ra3RestorePending = FALSE;
 	if (!m_ra3HasCurrent || m_ra3Current.getCommandType() == AICMD_NO_COMMAND || getObject()->isEffectivelyDead())
 		return;
@@ -4633,6 +4688,13 @@ Bool AIUpdateInterface::ra3GiveBackRememberOn()
 Bool AIUpdateInterface::ra3GiveBackSegmentOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_GIVEBACK_SEGMENT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/** (rules 4, F-21c corrected) see AIUpdate.h */
+Bool AIUpdateInterface::ra3OneSlotOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STORED_ONESLOT_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -4983,6 +5045,9 @@ void AIUpdateInterface::ra3GiveKeptCommand()
 		RA3SpecialAbilityUpdate::setReexecDelay(FALSE);
 		return;
 	}
+	// (rules 4, F-21c) with the one slot a kept command is there already, given back by update() once the gate lets it
+	if (ra3OneSlotOn())
+		return;
 	if (!m_ra3HasCurrent || m_ra3Current.getCommandType() == AICMD_NO_COMMAND)
 		return;
 	m_ra3Stored = m_ra3Current;
@@ -5016,7 +5081,10 @@ Bool AIUpdateInterface::ra3KeepPowerOrder( const SpecialPowerTemplate *power, co
 		m_ra3KeptPowerPos = *pos;
 	m_ra3KeptPowerAngle = angle;
 	m_ra3KeptPowerOptions = options;
-	m_ra3HasCurrent = FALSE;	// (the one slot: over the command kept before)
+	// (the one slot: over the command kept before; rules 4, F-21c: that is m_ra3Stored, m_ra3Current is the last command run,
+	// AI+0x370, which a kept order does not touch)
+	if (!ra3OneSlotOn())
+		m_ra3HasCurrent = FALSE;
 	m_ra3HasStored = FALSE;
 	m_ra3RestorePending = FALSE;
 	m_ra3KeptWhileIgnoring = TRUE;
@@ -5054,7 +5122,8 @@ Bool AIUpdateInterface::ra3HoldWhileLeaving( const SpecialPowerTemplate *power, 
 		m_ra3KeptPowerPos = *pos;
 	m_ra3KeptPowerAngle = angle;
 	m_ra3KeptPowerOptions = options;
-	m_ra3HasCurrent = FALSE;
+	if (!ra3OneSlotOn())	// (rules 4, F-21c: AI+0x370, the last command run, not touched by a kept order)
+		m_ra3HasCurrent = FALSE;
 	m_ra3HasStored = FALSE;
 	m_ra3RestorePending = FALSE;
 	m_ra3KeptWhileIgnoring = TRUE;
@@ -5122,7 +5191,19 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		if (!keepOld && ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(getObject(), ignoreAI)) ||
 		                 (leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving)) || ra3FrozenNow()))
 		{
-			if (!RA3Orders::givingModuleOrder())
+			// OpenCNC (rules 4, F-21c; 787500 cmdb35.c 84-86, E1: 830220 writes the command over AI+0x310, the last one wins;
+			// AI+0x370 / 0x3D0 not touched) into the one slot, given back by update() once the gate lets it (7D9F10 489-505)
+			if (!RA3Orders::givingModuleOrder() && ra3OneSlotOn())
+			{
+				m_ra3HasStored = parms->m_path == nullptr;	// (a path object is not kept: none then)
+				if (m_ra3HasStored)
+					m_ra3Stored.store(*parms);
+				m_ra3RestorePending = m_ra3HasStored;
+				m_ra3KeptWhileIgnoring = FALSE;
+				m_ra3KeptPower = nullptr;
+				wakeUpNow();
+			}
+			else if (!RA3Orders::givingModuleOrder())
 			{
 				m_ra3HasCurrent = parms->m_path == nullptr;
 				if (m_ra3HasCurrent)
@@ -5196,11 +5277,42 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		m_ra3HasCurrent = parms->m_path == nullptr;	// (a path object is not kept: it may be gone by then)
 		if (m_ra3HasCurrent)
 			m_ra3Current.store(*parms);
+		// OpenCNC (rules 4, F-21c corrected; GB-5; R39-03 (a), E3: t22d-2 / t22c, every working miner's last = 9, dupt 10, from its
+		// birth, given back with no point and no target) 787500 keeps an exit path (10) in AI+0x370 as a plain path (9), with no
+		// point, path or target. GGC_RA3_STORED_ONESLOT_OLD=1: as it came, as before
+		if (m_ra3HasCurrent && ra3OneSlotOn() && parms->m_cmd == AICMD_FOLLOW_EXITPRODUCTION_PATH)
+		{
+			AICommandParms ra3As9 = *parms;
+			ra3As9.m_cmd = AICMD_FOLLOW_PATH;
+			ra3As9.m_coords.clear();
+			ra3As9.m_pos.zero();
+			ra3As9.m_obj = nullptr;
+			ra3As9.m_otherObj = nullptr;
+			m_ra3Current.store(ra3As9);
+		}
 		m_ra3CurrentPending = m_ra3HasCurrent;	// (rules 4, S-A4b) its state noted once it has run (the end of this function)
-		m_ra3HasStored = FALSE;
-		m_ra3RestorePending = FALSE;
-		m_ra3KeptWhileIgnoring = FALSE;	// (the BUSY package, B3: it runs)
-		m_ra3KeptPower = nullptr;	// (S-A2, K)
+		// OpenCNC (rules 4, F-21c; 787500 cmdb35.c 525-539, E1) with the one slot only a command given through one of 787500's
+		// entries clears the stored slot as it runs: a Ra3DupOrderScope's (the give-back's too), the AI player's, the drones', and
+		// any the player's or a script's (their messages and actions are entries; the scope's allow-list is only the filter's,
+		// DEFERRED 250: stop, guard, waypoints are entries too); an exit's run function clears all three slots itself (755E20 /
+		// 755F10); a call of ours outside them (the original's own calls without 787500, DEFERRED 250) leaves it.
+		// GGC_RA3_STORED_ONESLOT_OLD=1: any command here clears it, as before
+		const Bool ra3SlotStays = ra3OneSlotOn() && !ra3DupExitType( ra3SlotType ) && s_ra3DupOrders <= 0 &&
+			!RA3Orders::givingAIPlayerOrder() && !RA3Orders::givingSlaveOrder() && parms->m_cmdSource != CMD_FROM_PLAYER &&
+			parms->m_cmdSource != CMD_FROM_SCRIPT;
+		if (ra3OneSlotOn() && ra3DupExitType( ra3SlotType ))
+			m_ra3Has976 = FALSE;
+		if (!ra3SlotStays)
+		{
+			// (STAND-IN, F-21c corrected: the original's command calls a running ability off, 773E10's abort, no 76D5D0; ours lets a
+			// toggle's pack / unpack time run on, so the command run meanwhile drops 976 too: it is not given back over it, as before)
+			if (ra3OneSlotOn())
+				m_ra3Has976 = FALSE;
+			m_ra3HasStored = FALSE;
+			m_ra3RestorePending = FALSE;
+			m_ra3KeptWhileIgnoring = FALSE;	// (the BUSY package, B3: it runs)
+			m_ra3KeptPower = nullptr;	// (S-A2, K)
+		}
 		// (S-B3 B3-4; E11's review A) an exit: no last command (its run function's 880 = -1)
 		if (ra3DupOn() && !ra3DupLastSlotOld() && ra3DupExitType( ra3SlotType ))
 			m_ra3HasCurrent = FALSE;
@@ -5885,6 +5997,15 @@ void AIUpdateInterface::ra3OnThrown()
 		return;
 	if (getCurrentStateID() == AI_PANIC)
 		return;
+	// (rules 4, F-21c; 76D5D0) the command kept to give back over the one slot (none kept: the slot as it is)
+	if (ra3OneSlotOn() && m_ra3Has976)
+	{
+		m_ra3Stored = m_ra3Kept976;
+		m_ra3Has976 = FALSE;
+		m_ra3HasStored = TRUE;
+		m_ra3KeptWhileIgnoring = FALSE;
+		m_ra3KeptPower = nullptr;
+	}
 	m_ra3RestorePending = m_ra3HasStored;
 	if (ra3StoredLog())
 		fprintf(stderr, "[ra3stored] frame %u object %u: thrown, stored -> pending (%s)\n", TheGameLogic->getFrame(),

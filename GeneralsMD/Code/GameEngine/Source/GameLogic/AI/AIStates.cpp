@@ -3579,6 +3579,13 @@ StateReturnType AIFollowPathState::onEnter()
 	m_index = 0;
 	const Coord3D *pos = ai->friend_getGoalPathPosition( m_index );
 
+	// OpenCNC (rules 4, F-21c corrected; R39-03 (d) / R39A-21, E3: t22d-2 995 / 996, t22c 1021 / 1024: the give-back's cmd 9 with
+	// no point puts the root in 6 and it stays there till the next command; the path the unit had is driven to its end, then it
+	// stands) 6 with an empty path: it goes on doing nothing, the AI's path and the locomotor's goal left as they are (STAND-IN:
+	// 7F5BF0 not exported, E0). GGC_RA3_STORED_ONESLOT_OLD=1: failure, as before
+	if (pos == nullptr && AIUpdateInterface::ra3OneSlotOn() &&
+	    static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_PATH)
+		return STATE_CONTINUE;
 	if (pos == nullptr)
 		return ra3AttackFail(getMachineOwner(), __LINE__);
 
@@ -3640,7 +3647,11 @@ StateReturnType AIFollowPathState::onEnter()
 //----------------------------------------------------------------------------------------------------------
 void AIFollowPathState::onExit( StateExitType status )
 {
-	AIInternalMoveToState::onExit( status );
+	// (rules 4, F-21c corrected) the empty 6 (onEnter) began no move: none ended here
+	const AIUpdateInterface *ra3Ai = getMachineOwner()->getAI();
+	if (!(m_index == 0 && ra3Ai && ra3Ai->friend_getGoalPathPosition( 0 ) == nullptr && AIUpdateInterface::ra3OneSlotOn() &&
+	      static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_PATH))
+		AIInternalMoveToState::onExit( status );
 	// OpenCNC (rules 4, M3 item 2): the speed cap goes (80BA70, the onExit of AIFollowPathState: state_defs.tsv, E2)
 	RA3Push::onMoveStateExit( getMachineOwner() );
 	// OpenCNC (rules 4, G-17; 802690 (746B00), E1) the neutral 7's end: status 93 off; what was kept meanwhile runs at the next
@@ -3667,6 +3678,11 @@ void AIFollowPathState::onExit( StateExitType status )
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIFollowPathState::update()
 {
+	// (rules 4, F-21c corrected) entered with an empty path (onEnter): nothing to do till the next command (its goal path is
+	// only changed by a new command, which leaves this state first)
+	if (m_index == 0 && getMachineOwner()->getAI() && getMachineOwner()->getAI()->friend_getGoalPathPosition( 0 ) == nullptr &&
+	    AIUpdateInterface::ra3OneSlotOn() && static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_PATH)
+		return STATE_CONTINUE;
 	getMachine()->setGoalPosition(&m_goalPosition);
 	// do movement
 	StateReturnType status = AIInternalMoveToState::update();

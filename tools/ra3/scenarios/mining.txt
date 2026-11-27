@@ -56,14 +56,22 @@ every 60: report m1 m2 m3
 # the west mine is empty: 60 a trip from now on, and it stays empty
 1000: nw ore 0
 # the Japanese miner gets its gun out on its way back to the mine: it stops; puts it away: goes on (11-06: rules 4's trips are a little quicker, so it stops further from its refinery, 125-159 against rules 3's 85: < 170; and it is at the mine by logic 630: moving checked at 1180, logic 590)
+# (the miner toggle package, E51 11-27; the user 11-27 11:2x; R39-03 / R39A-8 / R39A-21, E3: t22d-2 995 / 996, t22c 1021 / 1024) rules 4
+# with GGC_RA3_STORED_ONESLOT_OLD unset: the gun out gives back the command it was born with, the exit path kept as cmd 9 with
+# no point (787500, GB-5): root 6, the way it had driven to its end (here a few more frames: to 84.5 from the mine, its entrance,
+# logic 454 on), no more mining; putting the gun away gives back the same cmd 9: it stays there, not mining, and the mine keeps
+# its ore (lines 63 / 65 / 66 / 75 below, the old ones as =1)
 880: expect m3 mining
 900: m3 ability RA3_SpecialPower_ToggleDeployWeapon
 960: expect m3 notmining
 1100: expect m3 notmining
-1100: expect m3 distance jr < 250   # (11-07: rules 4's m3 is 207-213 out when the gun comes out, rules 3's 85)
+1100: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 distance jr < 250   # (11-07: rules 4's m3 is 207-213 out when the gun comes out, rules 3's 85)
+1100: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 110   # (E51 11-27: 84.5, at the mine's entrance from logic 454 on)
 1150: m3 ability RA3_SpecialPower_ToggleDeployWeapon
-1260: expect m3 mining
-1160: expect m3 moving   # (11-07: 1180 -> 1160: rules 4's m3 is at its mine by 1170)
+1260: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 mining
+1260: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 notmining
+1160: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 moving   # (11-07: 1180 -> 1160: rules 4's m3 is at its mine by 1170)
+1160: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 still
 # (a trip later than it would have been: the gun cost it 250 frames; without it its third load would be at logic 540,
 # with it 665)
 1200: expect nj ore = 118   # (11-07: 1240 -> 1200: rules 4's third load is at 615)
@@ -72,7 +80,8 @@ every 60: report m1 m2 m3
 1200: expect money >= 1000   # (11-07: rules 4 1250-1500 by then)
 1850: expect money >= 1370   # (11-07: rules 4 1810)
 1850: expect nw ore = 0
-1850: expect nj ore = 116
+1850: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect nj ore = 116
+1850: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect nj ore = 118   # (E51 11-27: no load after the gun: 118 from 300 on, line 69)
 # (P2 LINE_NOW, E18 11-22; the user 11-22: mining expectations toward the original) the miner's legs start in the frame they are
 # asked (the exit path's end and the node's entry, queue mode: one frame each instead of two; the original: one at the exit,
 # none at the entry, D23 miner_rec_1122.md 6.1, E3): on the turntable 2 frames earlier, 14 frames of 8 by logic 85 (line 41: =1)

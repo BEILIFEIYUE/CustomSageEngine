@@ -50,12 +50,15 @@ every 60: report m1 m2 m3 m4
 900: expect m1 mining
 900: expect m4 mining
 # the Japanese miner gets its gun out: it stops (0); puts it away: back to work (mining.txt's times)
+# (the miner toggle package, E51 11-27; mining.txt's) rules 4 with GGC_RA3_STORED_ONESLOT_OLD unset: the gun gives back its
+# birth's cmd 9 (root 6), no more mining, also after the gun is put away (line 58: the old one as =1)
 880: expect m3 mining
 900: m3 ability RA3_SpecialPower_ToggleDeployWeapon
 960: expect m3 notmining
 1100: expect m3 notmining
 1150: m3 ability RA3_SpecialPower_ToggleDeployWeapon
-1260: expect m3 mining
+1260: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 mining
+1260: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 notmining
 # the Allied miner stopped by the player: it stays idle
 1000: m2 stop
 1030: expect m2 notmining
