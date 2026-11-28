@@ -36,6 +36,10 @@
 #include "Common/ThingFactory.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/Object.h"
+#include "Common/LogicSwitch.h"
+#include "GameClient/Drawable.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Image.h"
@@ -128,6 +132,11 @@ const FieldParse UpgradeTemplate::m_upgradeFieldParseTable[] =
 	{ "AcademyClassify",		INI::parseIndexList,			TheAcademyClassificationTypeNames, offsetof( UpgradeTemplate, m_academyClassificationType ) },
 	{ "RA3RequiredObjects",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3RequiredObjects ) },
 	{ "RA3NeededUpgrades",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3NeededUpgrades ) },
+	{ "RA3DepForbiddenUpgrades",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepForbiddenUpgrades ) },	// (rules 4, MC-1 L1)
+	{ "RA3DepForbiddenConditions",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepForbiddenConditions ) },
+	{ "RA3DepRequiredConditionsAny",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepRequiredConditionsAny ) },
+	{ "RA3DepRequiredStatusAny",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepRequiredStatusAny ) },
+	{ "RA3DepNeedsItself",	INI::parseBool,	nullptr, offsetof( UpgradeTemplate, m_ra3DepNeedsItself ) },
 	{ nullptr,						nullptr,												 nullptr, 0 }
 
 };
@@ -144,6 +153,7 @@ UpgradeTemplate::UpgradeTemplate()
 	m_prev = nullptr;
 	m_buttonImage = nullptr;
 	m_academyClassificationType = ACT_NONE;
+	m_ra3DepNeedsItself = FALSE;
 
 }
 
@@ -164,6 +174,32 @@ Bool UpgradeTemplate::ra3Allows( const Object *producer ) const
 	const Player *player = producer ? producer->getControllingPlayer() : nullptr;
 	if( !player )
 		return FALSE;
+	// OpenCNC (rules 4, MC-1 L1: GD-3 / GD-7 / GD-8; 4E2C10's order, E2) ForbiddenUpgrade, NeededUpgrade (itself too), RequiredObject,
+	// then the model conditions and the statuses of `producer`, the one object researching it. GGC_RA3_DEP_FORBIDMC_OLD=1: as
+	// before (below)
+	if( ra3DepOn() )
+	{
+		if( !ra3DepNoneOf( producer, m_ra3DepForbiddenUpgrades ) )
+			return FALSE;
+		for( const AsciiString &name : m_ra3NeededUpgrades )
+		{
+			const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
+			if( !u || ( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( u ) : !producer->hasUpgrade( u ) ) )
+				return FALSE;
+		}
+		if( m_ra3DepNeedsItself && ( m_type == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( this ) : !producer->hasUpgrade( this ) ) )
+			return FALSE;
+		for( const AsciiString &name : m_ra3RequiredObjects )
+		{
+			const ThingTemplate *t = TheThingFactory ? TheThingFactory->findTemplate( name ) : nullptr;
+			Int count = 0;
+			if( t )
+				player->countObjectsByThingTemplate( 1, &t, false, &count, !TheGlobalData->m_ra3Only );
+			if( count == 0 )
+				return FALSE;
+		}
+		return ra3DepConditionsAllow( producer, m_ra3DepForbiddenConditions, m_ra3DepRequiredConditionsAny, m_ra3DepRequiredStatusAny );
+	}
 	for( const AsciiString &name : m_ra3RequiredObjects )
 	{
 		const ThingTemplate *t = TheThingFactory ? TheThingFactory->findTemplate( name ) : nullptr;
@@ -180,6 +216,70 @@ Bool UpgradeTemplate::ra3Allows( const Object *producer ) const
 		if( !u )
 			return FALSE;
 		if( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( u ) : !producer->hasUpgrade( u ) )
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1 L1): see Upgrade.h */
+//-------------------------------------------------------------------------------------------------
+Bool UpgradeTemplate::ra3DepOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_FORBIDMC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1 L1): see Upgrade.h */
+//-------------------------------------------------------------------------------------------------
+Bool UpgradeTemplate::ra3DepNoneOf( const Object *o, const std::vector<AsciiString> &forbidden )
+{
+	const Player *player = o ? o->getControllingPlayer() : nullptr;
+	for( const AsciiString &name : forbidden )
+	{
+		const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
+		if( u && ( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? player && player->hasUpgradeComplete( u ) : o && o->hasUpgrade( u ) ) )
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1 L1): see Upgrade.h */
+//-------------------------------------------------------------------------------------------------
+Bool UpgradeTemplate::ra3DepConditionsAllow( const Object *o, const std::vector<AsciiString> &forbiddenConditions,
+                                            const std::vector<AsciiString> &requiredConditionsAny,
+                                            const std::vector<AsciiString> &requiredStatusAny )
+{
+	if( forbiddenConditions.empty() && requiredConditionsAny.empty() && requiredStatusAny.empty() )
+		return TRUE;
+	const Drawable *d = o ? o->getDrawable() : nullptr;
+	for( const AsciiString &name : forbiddenConditions )
+	{
+		const Int bit = ModelConditionFlags::getSingleBitFromName( name.str() );
+		if( bit >= 0 && d && d->getModelConditionFlags().test( (ModelConditionFlagType)bit ) )
+			return FALSE;
+	}
+	if( !requiredConditionsAny.empty() )
+	{
+		Bool any = FALSE;
+		for( const AsciiString &name : requiredConditionsAny )
+		{
+			const Int bit = ModelConditionFlags::getSingleBitFromName( name.str() );
+			if( bit >= 0 && d && d->getModelConditionFlags().test( (ModelConditionFlagType)bit ) )
+				any = TRUE;
+		}
+		if( !any )
+			return FALSE;
+	}
+	if( !requiredStatusAny.empty() )
+	{
+		Bool any = FALSE;
+		for( const AsciiString &st : requiredStatusAny )
+			if( o && RA3WeaponStatuses::isOn( o, st.str() ) )
+				any = TRUE;
+		if( !any )
 			return FALSE;
 	}
 	return TRUE;

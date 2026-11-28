@@ -1,0 +1,41 @@
+# over_water (E70 11-28; MC-1 L3: claude_docs/mc1_1128.md; cell37.c 744000, E1; R41A-16 / R40A-12; R38-02, E1 + E2: 73AAE0).
+# Rules 4, as the original: OVER_WATER (the model condition and status 163) changes only as a locomotor's step goes into
+# or out of the water (each locomotor's own flag), and a locomotor's ActiveModelConditions OVER_WATER comes and goes with it
+# on the switch; an amphibious MCV (its water locomotor SHIP, on the new mover) so has OVER_WATER on the sea and its
+# ExtraCrushLevels' levels there (crusher 1, crushable 31; on land 30 / 31). Before (GGC_RA3_OVER_WATER_744_OLD=1, the
+# package's o run): the mover's ship locomotors set no OVER_WATER model condition (status OVER_WATER from the water
+# locomotor's ActiveObjectStatus only): crusher 30 on the sea too. Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start's bay, dogwater.txt's places); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Soviet Allies
+timebase: 15
+0: spawn mcv me SovietMCV at 1150 1880 facing 225
+0: spawn mn me SovietMiner at 1250 1800 facing 225
+0: everyone stance HOLD_FIRE
+3: all stop
+every 15: report mcv mn
+5: probe at 946 2064
+5: probe at 880 2120
+5: probe at 820 2180
+5: probe at 760 2240
+5: expect mcv land
+5: expect mcv nocondition OVER_WATER
+5: expect mcv nostatus OVER_WATER
+5: expect mcv crusher = 30
+10: mcv move at 820 2180
+10: mn move at 880 2120
+250: expect mcv water
+250: ifr4new GGC_RA3_OVER_WATER_744_OLD expect mcv condition OVER_WATER
+250: ifr4new GGC_RA3_OVER_WATER_744_OLD expect mcv crusher = 1
+250: ifr4old GGC_RA3_OVER_WATER_744_OLD expect mcv nocondition OVER_WATER
+250: ifr4old GGC_RA3_OVER_WATER_744_OLD expect mcv crusher = 30
+250: expect mcv status OVER_WATER
+250: expect mcv crushable = 31
+250: report mn
+255: mcv move at 1150 1880
+500: expect mcv land
+500: expect mcv nocondition OVER_WATER
+500: expect mcv nostatus OVER_WATER
+500: expect mcv crusher = 30
+505: quit

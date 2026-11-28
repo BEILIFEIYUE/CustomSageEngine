@@ -654,6 +654,7 @@ private:
 	std::string upgrade(uint32_t id);
 	std::string specialPower(uint32_t id);
 	std::string specialPowerPrevent(uint32_t id);
+	std::string dependencyKeys(const TokenObject &dep, const std::string &name, const char *tag);
 	std::string upgradeMux(const TokenObject &m);
 	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots,
 	                      const std::string &passengerUpgrades);
@@ -678,6 +679,7 @@ std::string Importer::upgrade(uint32_t id)
 	// (2026-10-30) Red Alert 3, Uprising: what the player must have to research it (GameDependency: every RequiredObject,
 	// every NeededUpgrade: Advanced Clearance needs a refinery, Top Secret the Advanced; UpgradeTemplate::ra3Allows)
 	std::string requiredObjects, needs;
+	std::string depKeys;	// (rules 4, MC-1 L1: dependencyKeys)
 	if (u && u->data)
 	{
 		const TokenObject t = TokenObject::root(*u);
@@ -695,6 +697,16 @@ std::string Importer::upgrade(uint32_t id)
 				if (dep.u32At(off) != id)
 					needs += " " + upgrade(dep.u32At(off));
 		}
+		// OpenCNC (rules 4, MC-1 L1: GD-3 / GD-8; R41A-8, E2: the compiled Upgrade_AlliedTech2 / 3 keep STRUCTURE_UNPACKING) its
+		// GameDependency's other fields (dependencyKeys), whatever GGC_RA3_UPGRADE_PREREQ_OLD; a NeededUpgrade naming itself (left
+		// out above; the original's 4D7C00 asks it as it is: never researched; the data has none): RA3DepNeedsItself
+		if (dep.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		{
+			depKeys = dependencyKeys(dep, name, "[ra3upgrade]");
+			for (const uint32_t off : dep.valueList("NeededUpgrade"))
+				if (dep.u32At(off) == id)
+					depKeys += "  RA3DepNeedsItself = Yes\n";
+		}
 	}
 	res.upgradeIni += "Upgrade " + name + "\n";
 	res.upgradeIni += std::string("  Type = ") + (type == 0 ? "PLAYER" : "OBJECT") + "\n";
@@ -704,6 +716,7 @@ std::string Importer::upgrade(uint32_t id)
 		res.upgradeIni += "  RA3RequiredObjects =" + requiredObjects + "\n";
 	if (!needs.empty())
 		res.upgradeIni += "  RA3NeededUpgrades =" + needs + "\n";
+	res.upgradeIni += depKeys;
 	res.upgradeIni += "End\n\n";
 	if (!requiredObjects.empty() || !needs.empty())
 		fprintf(stderr, "[ra3upgrade] %s: requires%s, needs%s\n", name.c_str(), requiredObjects.empty() ? " nothing" : requiredObjects.c_str(),
@@ -727,6 +740,7 @@ std::string Importer::specialPower(uint32_t id)
 	const float reload = t.getFloat("ReloadTime");
 	// (R5.9) Money: what using it gives, < 0 costs (the spy's bribe: -1000)
 	const int32_t money = t.getInt("Money");
+	const size_t powerFrom = res.specialPowerIni.size();	// (rules 4, MC-1 GD-9: below)
 	res.specialPowerIni += "SpecialPower " + name + "\n";
 	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
 	if (money != 0)
@@ -766,6 +780,29 @@ std::string Importer::specialPower(uint32_t id)
 					objects += std::string(" ") + objectName(go->instanceName());
 			if (!objects.empty())
 				res.specialPowerIni += "  RA3RequiredObjects =" + objects + "\n";
+		}
+	}
+	// OpenCNC (rules 4, MC-1 L1: GD-3 / GD-8 / GD-9; r41_result_A 2.2, E2: 70A610 -> 4E2C10) its GameDependency's other fields
+	// (dependencyKeys), its NeededUpgrade (RA3DepNeededUpgrades; the data has none) and its RequiredObject when it has no
+	// RequiredPlayerTech (RA3DepRequiredObjects: the original reads it either way; every one in the data has one: RA3RequiredObjects
+	// above), read only under rules 4 (SpecialPowerTemplate::ra3DepAllows)
+	if (t.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		const TokenObject dep = t.object("GameDependency");
+		if (dep.valid())
+		{
+			res.specialPowerIni += dependencyKeys(dep, name, "[ra3power]");
+			std::string needed, objects;
+			for (const uint32_t off : dep.valueList("NeededUpgrade"))
+				needed += " " + upgrade(dep.u32At(off));
+			if (!needed.empty())
+				res.specialPowerIni += "  RA3DepNeededUpgrades =" + needed + "\n";
+			if (res.specialPowerIni.find("  RA3RequiredObjects =", powerFrom) == std::string::npos)
+				for (uint32_t ro : dep.ids("RequiredObject"))
+					if (const Asset *go = opt.find ? opt.find("GameObject", ro) : nullptr)
+						objects += std::string(" ") + objectName(go->instanceName());
+			if (!objects.empty())
+				res.specialPowerIni += "  RA3DepRequiredObjects =" + objects + "\n";
 		}
 	}
 	// (R5.12) its sounds when it is used: InitiateSound, InitiateAtLocationSound (AudioEventInfoRefs)
@@ -837,6 +874,46 @@ std::string Importer::specialPowerPrevent(uint32_t id)
 	return flagNames(t.getFlags("PreventConditions", ObjectStatusWords), ObjectStatusNames);
 }
 
+// OpenCNC (rules 4, MC-1 L1: GD-3 / GD-8; r41_result_A 2.1 / 2.2, E2: 467F00's 40 bytes, 4E2C10's rules; gamedep_audit_1128) a
+// GameDependency's fields besides RequiredObject and an upgrade's NeededUpgrade, as keys read only under rules 4
+// (UpgradeTemplate::ra3DepOn; GGC_RA3_DEP_FORBIDMC_OLD=1: none read): ForbiddenUpgrade (RA3DepForbiddenUpgrades),
+// ForbiddenModelConditions (RA3DepForbiddenConditions), RequiredModelConditionsAny (RA3DepRequiredConditionsAny),
+// RequiredObjectStatusAny (RA3DepRequiredStatusAny, Red Alert 3's names); a model condition the engine has not got is left
+// out (skipped). In the log: "<tag> <name>: GameDependency ..." (R41A-8's step 0)
+std::string Importer::dependencyKeys(const TokenObject &dep, const std::string &name, const char *tag)
+{
+	std::string s, log, forbidden;
+	for (const uint32_t off : dep.valueList("ForbiddenUpgrade"))
+		forbidden += " " + upgrade(dep.u32At(off));
+	if (!forbidden.empty())
+	{
+		s += "  RA3DepForbiddenUpgrades =" + forbidden + "\n";
+		log += " ForbiddenUpgrade" + forbidden + ";";
+	}
+	static const struct { const char *field, *key; } MC[] = {
+		{"ForbiddenModelConditions", "RA3DepForbiddenConditions"}, {"RequiredModelConditionsAny", "RA3DepRequiredConditionsAny"}};
+	for (const auto &f : MC)
+	{
+		bool ok = true;
+		const std::string names = conditionNames(dep, f.field, &ok);
+		if (!ok)
+			res.skipped.push_back(std::string("GameDependency/") + f.field + " (a model condition the engine has not got)");
+		if (!names.empty())
+		{
+			s += std::string("  ") + f.key + " =" + names + "\n";
+			log += std::string(" ") + f.field + names + ";";
+		}
+	}
+	const std::string st = flagNames(dep.getFlags("RequiredObjectStatusAny", ObjectStatusWords), ObjectStatusNames);
+	if (!st.empty())
+	{
+		s += "  RA3DepRequiredStatusAny = " + st + "\n";
+		log += " RequiredObjectStatusAny " + st + ";";
+	}
+	if (!log.empty())
+		fprintf(stderr, "%s %s: GameDependency%s\n", tag, name.c_str(), log.c_str());
+	return s;
+}
 // (R5.7) the upgrade conditions of an upgrade module (Red Alert 3's and the engine's alike): the upgrades that start
 // it (TriggeredBy, any one unless RequiresAllTriggers) and those that keep it off (ConflictsWith)
 std::string Importer::upgradeMux(const TokenObject &m)
@@ -3145,6 +3222,10 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			mc.erase(ow, strlen(" OVER_WATER"));
 		if (!mc.empty())
 			s += "  RA3ActiveModelConditions =" + mc + "\n";
+		// OpenCNC (rules 4, MC-1 L3; R38-02, E1 + E2: 73AAE0 clears the old locomotor's ActiveModelConditions and sets the new
+		// one's) its OVER_WATER, left out above: RA3ActiveOverWater, read only under rules 4 (Locomotor::ra3OverWater744On)
+		if (ow != std::string::npos)
+			s += "  RA3ActiveOverWater = Yes\n";
 	}
 	s += "End\n\n";
 	res.locomotorIni += s;
@@ -4182,8 +4263,10 @@ std::string Importer::object(const Asset &go)
 			}
 			for (const uint32_t off : dep.valueList("NeededUpgrade"))
 				pre += "    Upgrade = " + upgrade(dep.u32At(off)) + "\n";
-			if (!dep.valueList("ForbiddenUpgrade").empty())
-				res.skipped.push_back("GameDependency/ForbiddenUpgrade");
+			// OpenCNC (rules 4, MC-1 GD-8; 4D7CC0, E2) every ForbiddenUpgrade (the data has none; before, only noted as skipped):
+			// RA3ForbiddenUpgrade, read only under rules 4 (ProductionPrerequisite; GGC_RA3_DEP_FORBIDMC_OLD=1: not)
+			for (const uint32_t off : dep.valueList("ForbiddenUpgrade"))
+				pre += "    RA3ForbiddenUpgrade = " + upgrade(dep.u32At(off)) + "\n";
 		}
 		if (!pre.empty())
 			s += "  Prerequisites\n" + pre + "  End\n";
@@ -6966,6 +7049,17 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    UnpackingConditions = UNPACKING\n";
 				if (!packingOld && m.getFloat("PackTime") > 0 && known("PACKING"))
 					behaviors += "    PackingConditions = PACKING\n";
+				// OpenCNC (rules 4, MC-1 L2; busy34.c 76C3E0 / 785870, E1: data +244) WhichSpecialWeapon 1..6: SPECIAL_WEAPON_ONE..SIX
+				// from its unpacking's start to its end (SpecialWeaponConditions; the Sickle's leap: its ExtraCrushLevels), read only
+				// under rules 4. STAND-IN: 76C3E0 leaves it off when SkipContinue and a field of the module (+0x2C, E0) are both set;
+				// ours sets it always (the two stock ones, the Sickle and the Yari, have no SkipContinue)
+				{
+					static const char *const SW[] = {"SPECIAL_WEAPON_ONE", "SPECIAL_WEAPON_TWO", "SPECIAL_WEAPON_THREE", "SPECIAL_WEAPON_FOUR",
+					                                  "SPECIAL_WEAPON_FIVE", "SPECIAL_WEAPON_SIX"};
+					const int which = m.getInt("WhichSpecialWeapon", 0);
+					if (which >= 1 && which <= 6 && known(SW[which - 1]))
+						behaviors += std::string("    SpecialWeaponConditions = ") + SW[which - 1] + "\n";
+				}
 				if (const Asset *snd = m.getRef("TriggerSound"))
 					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
 				behaviors += chainedPower(m);

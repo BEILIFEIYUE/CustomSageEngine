@@ -738,6 +738,19 @@ static void parsePrerequisiteUpgrade( INI* ini, void *instance, void * /*store*/
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, MC-1 GD-8): "RA3ForbiddenUpgrade = <upgrade>": it may not be made with it (GameDependency ForbiddenUpgrade;
+/// ProductionPrerequisite::addForbiddenUpgradePrereq)
+static void parsePrerequisiteForbiddenUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
+
+	ProductionPrerequisite prereq;
+	prereq.addForbiddenUpgradePrereq(AsciiString(ini->getNextToken()));
+
+	v->push_back(prereq);
+}
+
+//-------------------------------------------------------------------------------------------------
 void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, const void* userData )
 {
 	ThingTemplate* self = (ThingTemplate*)instance;
@@ -747,6 +760,7 @@ void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, c
 		{ "Object", parsePrerequisiteUnit, nullptr, 0 },
 		{ "Science", parsePrerequisiteScience,	nullptr, 0 },
 		{ "Upgrade", parsePrerequisiteUpgrade,	nullptr, 0 },
+		{ "RA3ForbiddenUpgrade", parsePrerequisiteForbiddenUpgrade,	nullptr, 0 },	// (rules 4, MC-1 GD-8)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

@@ -417,6 +417,7 @@ LocomotorTemplate::LocomotorTemplate()
 	m_ra3WaterSurfaceOffset = 0.0f;
 	m_ra3StandsOnWater = FALSE;
 	m_ra3SmoothZ = FALSE;
+	m_ra3ActiveOverWater = FALSE;
 	m_takeOffAndLandingSpeed = 0.0f;
 	m_takeOffAndLandingEasing = 0.0f;
 
@@ -671,6 +672,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "TakeOffAndLandingEasing",		INI::parsePercentToReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingEasing) },
 		{ "RA3ActiveStatus",		INI::parseAsciiStringVector, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveStatus) },
 		{ "RA3ActiveModelConditions",		ModelConditionFlags::parseFromINI, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveModelConditions) },
+		{ "RA3ActiveOverWater",		INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveOverWater) },	// (rules 4, MC-1 L3)
 
 		{ "WanderWidthFactor", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderWidthFactor) },
 		{ "WanderLengthFactor",				 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderLengthFactor) },
@@ -1519,6 +1521,11 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 		// it (OVER_WATER: its looks, sounds, crush levels), as the engine's hover locomotors do. (R10.14, the user's
 		// issue 17) One that has a locomotor of its own for the water (the attack dog: AlliedScoutInfantryLocomotorWater)
 		// goes on land with another that has none: on land, with that one, it is not over the water any more (it swam on)
+		// OpenCNC (rules 4, MC-1 L3) the original's 744000 (ra3OverWater744); the hover ones as before (moveTowardsPositionHover's
+		// flag). GGC_RA3_OVER_WATER_744_OLD=1: as before (below)
+		if (ra3OverWater744On() && LogicPhysics::showsOverWater(obj) && m_template->m_appearance != LOCO_HOVER)
+			ra3OverWater744(obj);
+		else
 		if (LogicPhysics::showsOverWater(obj) && m_template->m_appearance != LOCO_HOVER)
 		{
 			const Coord3D *at = obj->getPosition();
@@ -1720,6 +1727,14 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 		physics->setTurning(loco.turnDir > 0 ? TURN_POSITIVE : (loco.turnDir < 0 ? TURN_NEGATIVE : TURN_NONE));
 
 		// OVER_WATER, as locoUpdate_moveTowardsPosition (R5.12, R10.14)
+		// OpenCNC (rules 4, MC-1 L3) the original's 744000 (ra3OverWater744), the ship and hover locomotors too (on this mover
+		// their moveTowardsPositionHover does not run). GGC_RA3_OVER_WATER_744_OLD=1: as before (below)
+		if (ra3OverWater744On() && LogicPhysics::showsOverWater(obj))
+		{
+			RA3Mover::countShared(RA3Mover::SHARED_OVER_WATER);
+			ra3OverWater744(obj);
+		}
+		else
 		if (LogicPhysics::showsOverWater(obj) && m_template->m_appearance != LOCO_HOVER)
 		{
 			RA3Mover::countShared(RA3Mover::SHARED_OVER_WATER);
@@ -3917,6 +3932,33 @@ Locomotor* LocomotorSet::findLocomotor(LocomotorSurfaceTypeMask t)
 			return curLocomotor;
 	}
 	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1 L3): see Locomotor.h */
+//-------------------------------------------------------------------------------------------------
+Bool Locomotor::ra3OverWater744On()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_OVER_WATER_744_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1 L3; cell37.c 744000, E1): out of the water with the flag on: the flag, the model condition OVER_WATER
+    and status 163 off; in the water with the flag off: all three on; else nothing */
+//-------------------------------------------------------------------------------------------------
+void Locomotor::ra3OverWater744( Object *obj )
+{
+	const Coord3D *at = obj->getPosition();
+	const Bool underwater = TheTerrainLogic->isUnderwater( at->x, at->y );
+	if( underwater == getFlag( OVER_WATER ) )
+		return;
+	setFlag( OVER_WATER, underwater );
+	if( underwater )
+		obj->setModelConditionState( MODELCONDITION_OVER_WATER );
+	else
+		obj->clearModelConditionState( MODELCONDITION_OVER_WATER );
+	RA3WeaponStatuses::set( obj, "OVER_WATER", underwater );
 }
 
 

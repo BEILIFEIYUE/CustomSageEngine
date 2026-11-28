@@ -1,0 +1,42 @@
+# dep_queue_cancel (E70 11-28; MC-1, GD-2 / GD-4: claude_docs/mc1_1128.md, gamedep_audit_1128.md). Rules 4, as the original's
+# production update (7BA770, E1 + E2): the queue's head is asked again at every update; a unit whose prerequisites (its
+# GameDependency) are no longer met is cancelled, what was paid for it given back (STAND-IN: 7993D0's refund as ours), and an
+# object upgrade the building may no longer research likewise (799250: its money back). Here: an Apocalypse tank queued at
+# a war factory when the Battle Lab it needs is destroyed (A), Advanced Clearance queued at the Allied yard when its only
+# refinery is destroyed (B) (the money at least what it was: a miner may have brought some meanwhile). GGC_RA3_DEP_QUEUE_CANCEL_OLD=1 (the package's o run): as before, both made (ifr4old lines).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's
+# bay: anchor); without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn wf me SovietWarFactory near start 300 650 facing 270
+0: spawn bl me SovietTechStructure near start -400 -200 facing 270
+0: spawn pp1 me SovietPowerPlant near start 950 -450 facing 270
+0: spawn pp2 me SovietPowerPlant near start 1100 -450 facing 270
+0: spawn pp3 me SovietPowerPlant near start 1250 -450 facing 270
+0: spawn ay me AlliedConstructionYard near start -150 -700 facing 270
+0: spawn rf me AlliedRefinery near start 700 -100 facing 270
+0: spawn ap1 me AlliedPowerPlant near start 950 -650 facing 270
+every 30: report wf bl ay rf
+# A: the Apocalypse (2000, 20 s, paid as it is made) queued; its Battle Lab destroyed
+5: wf produce SovietAntiVehicleVehicleTech3
+7: expect wf queue = 1
+# B: Advanced Clearance (1500, 15 s) queued; the refinery destroyed
+5: ay research RA3_Upgrade_AlliedTech2
+7: expect ay queue = 1
+30: bl kill
+30: rf kill
+100: report bl rf
+200: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect wf queue = 0
+200: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay queue = 0
+200: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect money >= 20000
+200: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect wf queue = 1
+200: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay queue = 1
+200: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect money < 19000
+340: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect objects SovietAntiVehicleVehicleTech3 = 0
+340: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+340: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect objects SovietAntiVehicleVehicleTech3 = 1
+340: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
+345: quit

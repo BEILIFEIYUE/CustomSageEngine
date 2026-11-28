@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 模型状态逻辑包 MC-1：GameDependency 全读、生产队首重查、换身定时 UNPACKING、SPECIAL_WEAPON、OVER_WATER 照 744000
+- **现象**：日本兵营 / 船坞 / 战车工厂、盟军建造场展开中就能点科技；建造场刚展开就能收起、基地车刚收起就能展开；排着天启时作战实验室被毁、排着安全许可时精炼厂被毁，照造完；镰刀跳跃的碾压等级被导入丢掉；两栖基地车 / 矿车在规则 4 下水上没有 OVER_WATER 模型状态（水上碾压等级没生效）。
+- **原因**：导入只读了 GameDependency 的 RequiredObject / NeededUpgrade，ForbiddenModelConditions 等没读；生产更新不重查队首；换身新物体没有定时 UNPACKING；没有 SPECIAL_WEAPON_* 这些模型状态名；OVER_WATER 每步按位置重判、新移动器的船 / 气垫外观运动器被排除。
+- **依据**：claude_docs/r41_result_A.md 二、r41_result_A-续.md 五-1..3、r40_result_B-续.md 四、gamedep_audit_1128.md（GD-2 / 3 / 4 / 8 / 9）、r40 A 五-5 / R41A-17（pa30.c 7D8FA0）、busy34.c 76C3E0 / 785870、cell37.c 744000、R38-02（73AAE0）；用户定第 40 轮结果 B 照原版全改。
+- **改动**：规则 4 下五个开关（=1 照旧）：GGC_RA3_DEP_FORBIDMC_OLD（升级 / 技能 GameDependency 全读，按 4E2C10 次序看那一个物体；技能模块自己的判断也查；零数据字段一起补齐）、GGC_RA3_DEP_QUEUE_CANCEL_OLD（生产队首每次重查：物体升级取消退钱、第一个前提不过的单位取消）、GGC_RA3_REPLACE_UNPACK201_OLD（换身新物体 NewObjectUnpackTime 内定时 UNPACKING）、GGC_RA3_SPECIAL_WEAPON_MC_OLD（枚举末尾加 SPECIAL_WEAPON_ONE..SIX，展开开始置、结束清）、GGC_RA3_OVER_WATER_744_OLD（每个运动器自己的旗只在进 / 出水改模型状态和状态 163，含船 / 气垫；切换时 ActiveModelConditions 的 OVER_WATER 清旧置新）。新场景 dep_unpack / dep_queue_cancel / sickle_crush / over_water；现有场景期望没改。
+- **验证**：冒烟 e70mcs1：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志 0 新；新场景 d / o 全绿；o = h（g3 / sg / g4 / br / ax 179）；d = h（g3）；g4 / ax 新红 0（air3_reload 66 已知）；CRC 变化只记录：电脑局 8 / 21、br 5、g4 2、ax 0、m4n d ≠ h（各 269 和录像不同，o = h）。
+- **记录**：claude_docs/mc1_1128.md、mc1_rows.txt（MC1-1..14）。
+
 ### 红警 3 · 规则 4 移动结束保留路径（R40D-6）：移动完成不再丢路，照原版只在状态清理里丢（GGC_RA3_MOVEEND_KEEPPATH_OLD）
 - **现象**：追一个在跑的目标时（攻击、攻击移动、警戒、进攻姿态），每次重定目标（状态 157，86 退到 84）单位都当场停一帧再追；矿车去精炼厂 GetBestBone 之后那段移动同样停一帧。
 - **原因**：将军的 AIUpdateInterface::update() 在任何移动结束时（m_movementComplete）毁路、清移动器目标（只有 MT-2 的空 6 例外）；84 占一帧，85 还没开始，路在那一帧末尾被丢，我们的移动器没路就直接停。原版 6D9320 只置 AI+0x438，全库没有读者（E2）；路只在 7F6D30 / 802FD0 没有 157 时丢，808370 / 80BA70、根 6 / 105 / 14 不丢（E1）。

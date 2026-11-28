@@ -911,7 +911,10 @@ Bool SpecialPowerModule::isBlockedByDisabled() const
 Bool SpecialPowerModule::ra3ConditionsAllow( const Object *target ) const
 {
 	const SpecialPowerTemplate *sp = getSpecialPowerModuleData()->m_specialPowerTemplate;
-	return sp == nullptr || ( sp->ra3UserAllows( getObject() ) && sp->ra3TargetAllows( target ) );
+	// OpenCNC (rules 4, MC-1 L1; 70A610, E1: the power module's own "may it be used" (7204C0 / 70AA40 / 7D9C50) asks its
+	// GameDependency) its GameDependency's other fields too (SpecialPowerTemplate::ra3DepAllows: TRUE outside rules 4 and with
+	// GGC_RA3_DEP_FORBIDMC_OLD=1)
+	return sp == nullptr || ( sp->ra3UserAllows( getObject() ) && sp->ra3TargetAllows( target ) && sp->ra3DepAllows( getObject() ) );
 }
 
 //-------------------------------------------------------------------------------------------------

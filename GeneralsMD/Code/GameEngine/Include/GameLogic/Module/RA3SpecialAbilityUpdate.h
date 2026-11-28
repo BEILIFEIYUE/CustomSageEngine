@@ -101,6 +101,7 @@ public:
 	ModelConditionFlags m_activeConditions;      ///< (IDA round 9, 9.3.5) ActiveModelCondition: from the order to its end
 	ModelConditionFlags m_unpackingConditions;   ///< (2026-10-29) only while it unpacks (UNPACKING)
 	ModelConditionFlags m_packingConditions;     ///< (2026-10-29) while it packs up (PACKING: the bear's roar)
+	ModelConditionFlags m_specialWeaponConditions;	///< OpenCNC (rules 4, MC-1 L2) WhichSpecialWeapon's SPECIAL_WEAPON_n: from its unpacking's start to its end
 	Bool m_faceTarget = TRUE;           ///< (R5.13)
 	Int m_weaponSlotId = -1;            ///< (2026-10-29) its weapon fired from this game slot's bones (-1: the engine PRIMARY's)
 	Int m_weaponSlotOrdering = 0;       ///< (its WeaponSlotType: 0 PRIMARY ...)
@@ -218,6 +219,13 @@ public:
 	/// power now (6FB480: SCRAMBLED without CAN_NOT_BE_SCRAMBLED, or NO_SPECIAL_ABILITY) is aborted at any stage: rules 4
 	/// unless GGC_RA3_SCRAMBLE96_OLD=1
 	static Bool scramble96On();
+	/// OpenCNC (rules 4, MC-1 L2; busy34.c 76C3E0 / 785870, E1) SPECIAL_WEAPON_n (SpecialWeaponConditions) on as it starts
+	/// unpacking, off as it ends (finish; the Sickle's leap: its ExtraCrushLevels' crusher level 11): rules 4 unless
+	/// GGC_RA3_SPECIAL_WEAPON_MC_OLD=1
+	static Bool specialWeaponMcOn();
+	/// OpenCNC (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1) what it becomes has UNPACKING for NewObjectUnpackTime (the original's
+	/// timed model condition: RA3WeaponStatuses::setTimedCondition): rules 4 unless GGC_RA3_REPLACE_UNPACK201_OLD=1
+	static Bool replaceUnpack201On();
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const

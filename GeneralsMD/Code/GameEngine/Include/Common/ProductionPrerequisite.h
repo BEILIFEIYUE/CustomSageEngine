@@ -72,6 +72,10 @@ public:
 	void resetUnits() { m_prereqUnits.clear(); }
 	/// OpenCNC (Red Alert 3, R6.3): a player upgrade it needs (GameDependency NeededUpgrade), by name
 	void addUpgradePrereq( AsciiString upgrade ) { m_prereqUpgrades.push_back(upgrade); }
+	/// OpenCNC (rules 4, MC-1 GD-8; 4D7CC0, E2) an upgrade that keeps it from being made (GameDependency ForbiddenUpgrade; the
+	/// data has none): a player upgrade the player has (isSatisfied), an object upgrade the factory has (isSatisfiedByProducer);
+	/// only under UpgradeTemplate::ra3DepOn
+	void addForbiddenUpgradePrereq( AsciiString upgrade ) { m_ra3ForbiddenUpgrades.push_back(upgrade); }
 	void addUnitPrereq( AsciiString units, Bool orUnitWithPrevious );
 	void addUnitPrereq( const std::vector<AsciiString>& units );
 
@@ -125,6 +129,7 @@ private:
 	std::vector<PrereqUnitRec>	m_prereqUnits;
 	ScienceVec									m_prereqSciences;
 	std::vector<AsciiString>		m_prereqUpgrades;		///< (OpenCNC) player upgrades it needs
+	std::vector<AsciiString>		m_ra3ForbiddenUpgrades;	///< (OpenCNC, rules 4, MC-1 GD-8) addForbiddenUpgradePrereq
 };
 
 //-----------------------------------------------------------------------------

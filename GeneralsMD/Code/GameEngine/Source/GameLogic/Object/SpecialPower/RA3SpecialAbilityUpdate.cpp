@@ -100,6 +100,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ActiveConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_activeConditions) },
 		{ "UnpackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackingConditions) },
 		{ "PackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packingConditions) },
+		{ "SpecialWeaponConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_specialWeaponConditions) },	// (rules 4, MC-1 L2)
 		{ "FaceTarget", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_faceTarget) },
 		{ "WeaponSlotID", INI::parseInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_weaponSlotId) },
 		{ "WeaponSlotOrdering", INI::parseInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_weaponSlotOrdering) },
@@ -188,6 +189,10 @@ Bool RA3SpecialAbilityUpdate::rangeBitsOn() { return abilitySwitchOn(GGC_LOGIC_E
 // (rules 4, F-13 = S-A5b; the coordinator 11-23) GGC_RA3_SCRAMBLE96_OLD: an ability aborted at any stage once its unit may not
 // use its power
 Bool RA3SpecialAbilityUpdate::scramble96On() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRAMBLE96_OLD")); }
+// OpenCNC (rules 4, MC-1) GGC_RA3_SPECIAL_WEAPON_MC_OLD (L2: SPECIAL_WEAPON_n), GGC_RA3_REPLACE_UNPACK201_OLD (R41A-17: UNPACKING on
+// what it becomes)
+Bool RA3SpecialAbilityUpdate::specialWeaponMcOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_SPECIAL_WEAPON_MC_OLD")); }
+Bool RA3SpecialAbilityUpdate::replaceUnpack201On() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_UNPACK201_OLD")); }
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
@@ -436,6 +441,10 @@ void RA3SpecialAbilityUpdate::finish()
 				st->setForceWantingState(TRUE);
 			}
 	}
+	// OpenCNC (rules 4, MC-1 L2; busy34.c 785870, E1: WeaponFire's end, after 773E10) SPECIAL_WEAPON_n off (the WEAPONSLOTID_*
+	// 785870 clears too: no names of ours)
+	if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())
+		getObject()->clearModelConditionFlags(d->m_specialWeaponConditions);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -626,6 +635,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		{
 			obj->setModelConditionFlags(d->m_unpackConditions);
 			obj->setModelConditionFlags(d->m_unpackingConditions);
+			if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())	// (rules 4, MC-1 L2: 76C3E0)
+				obj->setModelConditionFlags(d->m_specialWeaponConditions);
 			m_state = STATE_UNPACK;
 			m_stateEnd = now + d->m_unpackTime;
 			startUnpackBusy(now);	// (S-A1 v3, B4)
@@ -671,6 +682,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			waitForIt();
 		obj->setModelConditionFlags(d->m_unpackConditions);
 		obj->setModelConditionFlags(d->m_unpackingConditions);
+		if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())	// (rules 4, MC-1 L2: 76C3E0)
+			obj->setModelConditionFlags(d->m_specialWeaponConditions);
 		m_state = STATE_UNPACK;
 		m_stateEnd = now + d->m_unpackTime;
 		startUnpackBusy(now);	// (S-A1 v3, B4)
@@ -1346,6 +1359,13 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && d->m_replaceUnpackTime > 0)
 			n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
 	}
+	// OpenCNC (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1: NewObjectUnpackTime > 0: the new object's timed model condition 201 for
+	// that long, 734FC0) what it became has UNPACKING till then: SpecialPower_UnpackReplaceSelf / PackReplaceSelf forbid it (their
+	// GameDependency's ForbiddenModelConditions: SpecialPowerTemplate::ra3DepAllows), so it is not used again meanwhile.
+	// STAND-IN: the time as our frames (ReplaceUnpackTime, rounded up; the original's truncated); 7D8FA0's clearing of the new
+	// object's status 2 not done. GGC_RA3_REPLACE_UNPACK201_OLD=1: none
+	if (replaceUnpack201On() && d->m_replaceUnpackTime > 0)
+		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
 }
 
 //-------------------------------------------------------------------------------------------------

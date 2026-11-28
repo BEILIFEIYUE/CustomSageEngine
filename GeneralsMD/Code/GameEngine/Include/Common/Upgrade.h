@@ -187,7 +187,24 @@ public:
 		complete (an object upgrade: on `producer`). Without them (every Generals upgrade): yes. GGC_RA3_UPGRADE_PREREQ_OLD=1
 		(at the import): none */
 	Bool ra3Allows( const Object *producer ) const;
-	Bool hasRA3Prerequisites() const { return !m_ra3RequiredObjects.empty() || !m_ra3NeededUpgrades.empty(); }
+	Bool hasRA3Prerequisites() const { return !m_ra3RequiredObjects.empty() || !m_ra3NeededUpgrades.empty() || !m_ra3DepForbiddenUpgrades.empty() ||
+	                                       !m_ra3DepForbiddenConditions.empty() || !m_ra3DepRequiredConditionsAny.empty() ||
+	                                       !m_ra3DepRequiredStatusAny.empty() || m_ra3DepNeedsItself; }
+
+	/** OpenCNC (rules 4, MC-1 L1: GD-3 / GD-7 / GD-8; r41_result_A 2.2, E2: 4E2C10 -> 4DEA60 / 4D7E00 / 4D7E80;
+	    claude_docs/gamedep_audit_1128.md) rules 4 and GGC_RA3_DEP_FORBIDMC_OLD not set: a GameDependency is read in full and
+	    in the original's order, on the one object doing the thing (the building researching the upgrade, the unit using the
+	    power, the factory making the unit): ForbiddenUpgrade, NeededUpgrade, RequiredObject, ForbiddenModelConditions /
+	    RequiredModelConditionsAny, RequiredObjectStatusAny */
+	static Bool ra3DepOn();
+	/// (rules 4, MC-1; 4D7CC0, E2) none of `forbidden` had: a player upgrade by o's player (complete), an object upgrade by o
+	static Bool ra3DepNoneOf( const Object *o, const std::vector<AsciiString> &forbidden );
+	/// (rules 4, MC-1; 4D7E00 / 4D7E80, E2) o's model conditions and Red Alert 3 statuses: none of `forbiddenConditions` on,
+	/// one of `requiredConditionsAny` on (when it names any), one of `requiredStatusAny` on (when it names any). Without a
+	/// drawable a forbidden one counts as off, a required one as not met (STAND-IN: the original's bits are the object's)
+	static Bool ra3DepConditionsAllow( const Object *o, const std::vector<AsciiString> &forbiddenConditions,
+	                                   const std::vector<AsciiString> &requiredConditionsAny,
+	                                   const std::vector<AsciiString> &requiredStatusAny );
 
 	/// inventory pictures
 	void cacheButtonImage();
@@ -227,6 +244,11 @@ protected:
 
 	std::vector<AsciiString> m_ra3RequiredObjects;	///< OpenCNC (Red Alert 3): ra3Allows
 	std::vector<AsciiString> m_ra3NeededUpgrades;
+	std::vector<AsciiString> m_ra3DepForbiddenUpgrades;	///< OpenCNC (rules 4, MC-1 L1): read by ra3Allows under ra3DepOn
+	std::vector<AsciiString> m_ra3DepForbiddenConditions;	///< (model conditions, the engine's names)
+	std::vector<AsciiString> m_ra3DepRequiredConditionsAny;
+	std::vector<AsciiString> m_ra3DepRequiredStatusAny;	///< (Red Alert 3's statuses)
+	Bool m_ra3DepNeedsItself;	///< (its NeededUpgrade names itself: never researched)
 
 	/// INI field table
 	static const FieldParse m_upgradeFieldParseTable[];		///< the parse table

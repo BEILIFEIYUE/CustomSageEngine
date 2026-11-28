@@ -334,6 +334,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			why = !sp ? "no such power" : !spm ? "it has not got it"
 			    : sp->getRequiredScience() != SCIENCE_INVALID && !player->hasScience(sp->getRequiredScience()) ? "its protocol not bought"
 			    : !spm->isReady() ? "not ready" : mode == 2 && (!target || target->isEffectivelyDead()) ? "no such target"
+			    // OpenCNC (rules 4, MC-1 L1) its GameDependency's other fields (SpecialPowerTemplate::ra3DepAllows)
+			    : !sp->ra3DepAllows(o) ? "its GameDependency's conditions"
 			    // (R11.2 (7)) its conditions: its own statuses (PreventConditions, RequiredConditions), its target's
 			    : !sp->ra3UserAllows(o) ? "not in its state" : !sp->ra3TargetAllows(target) ? "not on its target's state" : nullptr;
 			if (!why)

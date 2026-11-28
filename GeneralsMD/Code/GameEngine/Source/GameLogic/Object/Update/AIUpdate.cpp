@@ -1472,6 +1472,16 @@ void AIUpdateInterface::applyRA3LocomotorState()
 		RA3WeaponStatuses::set(obj, s.str(), TRUE);
 	if (now->getRA3ActiveModelConditions().any())
 		obj->setModelConditionFlags(now->getRA3ActiveModelConditions());
+	// OpenCNC (rules 4, MC-1 L3; R38-02, E1 + E2: 73AAE0 clears the old locomotor's ActiveModelConditions and sets the new one's)
+	// their OVER_WATER, kept apart by the importer (RA3ActiveOverWater): off with the last locomotor, on with this one (each
+	// locomotor's flag, Locomotor::ra3OverWater744, sees to its own steps). GGC_RA3_OVER_WATER_744_OLD=1: not
+	if (Locomotor::ra3OverWater744On())
+	{
+		if (was && was->getRA3ActiveOverWater() && !now->getRA3ActiveOverWater())
+			obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
+		if (now->getRA3ActiveOverWater())
+			obj->setModelConditionState(MODELCONDITION_OVER_WATER);
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------

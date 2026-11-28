@@ -43,6 +43,7 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/SageGame.h"
 #include "GameLogic/AIPathfind.h"	// (S-A5: Pathfinder::ra3Rules4Game)
+#include "Common/Upgrade.h"	// (rules 4, MC-1: UpgradeTemplate::ra3DepOn)
 
 
 // GLOBAL /////////////////////////////////////////////////////////////////////////////////////////
@@ -227,6 +228,12 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3DisallowedTargetStatus",	INI::parseAsciiStringVector,		nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisallowedTargetStatus ) },
 	{ "RA3ObjectFilter",					SpecialPowerTemplate::parseRA3ObjectFilter,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ObjectFilter ) },
 	{ "RA3CannotBeScrambled",		INI::parseBool,										nullptr,	offsetof( SpecialPowerTemplate, m_ra3CannotBeScrambled ) },	// (S-A5)
+	{ "RA3DepForbiddenUpgrades",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepForbiddenUpgrades ) },	// (rules 4, MC-1 L1)
+	{ "RA3DepNeededUpgrades",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepNeededUpgrades ) },
+	{ "RA3DepRequiredObjects",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredObjects ) },
+	{ "RA3DepForbiddenConditions",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepForbiddenConditions ) },
+	{ "RA3DepRequiredConditionsAny",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredConditionsAny ) },
+	{ "RA3DepRequiredStatusAny",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredStatusAny ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -409,6 +416,9 @@ Bool SpecialPowerStore::canUseSpecialPower( Object *obj, const SpecialPowerTempl
 	}
 
 
+	// OpenCNC (rules 4, MC-1 L1; 70A610, E1) its GameDependency's other fields, on this object (ra3DepAllows)
+	if( !specialPowerTemplate->ra3DepAllows( obj ) )
+		return FALSE;
 	// OpenCNC (Red Alert 3, R11.2 (7)): not while its PreventConditions are on, only while its RequiredConditions are
 	if( !specialPowerTemplate->ra3UserAllows( obj ) )
 		return FALSE;
@@ -430,6 +440,33 @@ static Bool ra3ConditionsOld()
 	return old;
 }
 
+/** OpenCNC (rules 4, MC-1 L1): see SpecialPower.h */
+Bool SpecialPowerTemplate::ra3DepAllows( const Object *user ) const
+{
+	if( user == nullptr || !UpgradeTemplate::ra3DepOn() )
+		return TRUE;
+	const SpecialPowerTemplate *t = getFO();
+	if( !UpgradeTemplate::ra3DepNoneOf( user, t->m_ra3DepForbiddenUpgrades ) )
+		return FALSE;
+	const Player *player = user->getControllingPlayer();
+	for( const AsciiString &name : t->m_ra3DepNeededUpgrades )
+	{
+		const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
+		if( !u || ( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? !( player && player->hasUpgradeComplete( u ) ) : !user->hasUpgrade( u ) ) )
+			return FALSE;
+	}
+	for( const AsciiString &name : t->m_ra3DepRequiredObjects )
+	{
+		const ThingTemplate *tt = TheThingFactory->findTemplate( name, FALSE );
+		Int count = 0;
+		if( tt && player )
+			player->countObjectsByThingTemplate( 1, &tt, TRUE, &count, TRUE );
+		if( count == 0 )
+			return FALSE;
+	}
+	return UpgradeTemplate::ra3DepConditionsAllow( user, t->m_ra3DepForbiddenConditions, t->m_ra3DepRequiredConditionsAny,
+	                                              t->m_ra3DepRequiredStatusAny );
+}
 Bool SpecialPowerTemplate::ra3UserAllows( const Object *user ) const
 {
 	if( ra3ScrambleBlocks( user ) )	// (S-A5) 6FB480, before the conditions (its own switch)

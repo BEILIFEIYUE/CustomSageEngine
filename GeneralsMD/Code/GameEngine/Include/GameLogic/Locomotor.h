@@ -145,6 +145,9 @@ public:
 	const std::vector<AsciiString>& getRA3ActiveStatus() const { return m_ra3ActiveStatus; }
 	const ModelConditionFlags& getRA3ActiveModelConditions() const { return m_ra3ActiveModelConditions; }
 	Bool hasRA3ActiveState() const { return !m_ra3ActiveStatus.empty() || m_ra3ActiveModelConditions.any(); }
+	/// OpenCNC (rules 4, MC-1 L3) its ActiveModelConditions has OVER_WATER (applied on the switch, 73AAE0, only under
+	/// Locomotor::ra3OverWater744On; the importer keeps it apart)
+	Bool getRA3ActiveOverWater() const { return m_ra3ActiveOverWater; }
 
 	void validate();
 
@@ -262,6 +265,7 @@ private:
 	Real											m_takeOffAndLandingEasing;	///< OpenCNC (Red Alert 3's EasingPercentage): slower near the end; the more, the slower (0: at full speed)
 	std::vector<AsciiString>	m_ra3ActiveStatus;				///< OpenCNC (Red Alert 3's ActiveObjectStatus, R11.1): Red Alert 3 statuses its object has while this is its locomotor (a water one's WATER_LOCOMOTOR_ACTIVE: the Riptide ACV's torpedoes need it)
 	ModelConditionFlags				m_ra3ActiveModelConditions;	///< OpenCNC (Red Alert 3's ActiveModelConditions, R11.1): model conditions it has while this is (the Century bomber's FLYING)
+	Bool											m_ra3ActiveOverWater;	///< OpenCNC (rules 4, MC-1 L3): getRA3ActiveOverWater
 
 	Bool											m_locomotorWorksWhenDead;	///< should locomotor continue working even when object is "dead"?
 	Bool											m_allowMotiveForceWhileAirborne;	///< can we apply motive when airborne?
@@ -431,6 +435,14 @@ public:
 	/// OpenCNC (Red Alert 3, R11.2 (6)): the submarines' SUBMERGED and SURFACED by their locomotor, not their height
 	/// (the original's 0x744630); GGC_RA3_SUBMERGE_OLD=1: by their height (AIUpdate), as before
 	static Bool ra3SubmergeOld();
+	/// OpenCNC (rules 4, MC-1 L3; cell37.c 744000, E1: the locomotor's own flag, +64 0x20) OVER_WATER changes only as this
+	/// locomotor's step goes into or out of the water (85A780; ours isUnderwater): the model condition and status 163 OVER_WATER
+	/// with it; a locomotor taken on later starts with its flag off (the water left with another does not clear it), its
+	/// ActiveModelConditions' OVER_WATER set and cleared on the switch (73AAE0: AIUpdateInterface::applyRA3LocomotorState). Rules 4
+	/// unless GGC_RA3_OVER_WATER_744_OLD=1 (each step by where it is, the model condition alone, not on the mover's ship and
+	/// hover locomotors)
+	static Bool ra3OverWater744On();
+	void ra3OverWater744( Object *obj );
 	/// OpenCNC (Red Alert 3): where a ship (SEA_LEVEL) keeps on the sea at (x, y): the water's surface and its preferred
 	/// height under or over it (the submarines go under). FALSE when it does not keep to the sea or there is no sea there.
 	Bool getSeaLevelZ(Real x, Real y, Real *z) const;

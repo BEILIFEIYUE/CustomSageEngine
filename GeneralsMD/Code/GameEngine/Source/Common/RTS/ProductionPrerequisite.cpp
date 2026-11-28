@@ -72,6 +72,7 @@ void ProductionPrerequisite::init()
 	m_prereqUnits.clear();
 	m_prereqSciences.clear();
 	m_prereqUpgrades.clear();
+	m_ra3ForbiddenUpgrades.clear();
 
 }
 
@@ -111,6 +112,12 @@ Bool ProductionPrerequisite::isSatisfiedByProducer(const Object *producer) const
 		if (upgrade && upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT && (!producer || !producer->hasUpgrade(upgrade)))
 			return false;
 	}
+	// OpenCNC (rules 4, MC-1 GD-8) a forbidden object upgrade the factory has
+	if (!m_ra3ForbiddenUpgrades.empty() && UpgradeTemplate::ra3DepOn())
+		for (const AsciiString &name : m_ra3ForbiddenUpgrades)
+			if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(name))
+				if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && producer && producer->hasUpgrade(u))
+					return false;
 	return true;
 }
 
@@ -194,6 +201,12 @@ Bool ProductionPrerequisite::isSatisfied(const Player *player) const
 		if (upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER && !player->hasUpgradeComplete(upgrade))
 			return false;
 	}
+	// OpenCNC (rules 4, MC-1 GD-8) a forbidden player upgrade the player has (an object upgrade: isSatisfiedByProducer)
+	if (!m_ra3ForbiddenUpgrades.empty() && UpgradeTemplate::ra3DepOn())
+		for (const AsciiString &name : m_ra3ForbiddenUpgrades)
+			if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(name))
+				if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && player->hasUpgradeComplete(u))
+					return false;
 
 	// the player must have at least one instance of each prereq unit.
 	Int ownCount[MAX_PREREQ];

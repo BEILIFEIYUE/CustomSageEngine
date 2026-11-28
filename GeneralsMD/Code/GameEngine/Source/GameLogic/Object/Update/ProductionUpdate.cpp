@@ -57,6 +57,8 @@
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
+#include "Common/ProductionPrerequisite.h"
 
 
 // PUBLIC /////////////////////////////////////////////////////////////////////////////////////////
@@ -616,6 +618,32 @@ void ProductionUpdate::updateDoors()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1: R41A-6 / GD-2 / GD-4; 7BA770, E1 + E2) rules 4 and GGC_RA3_DEP_QUEUE_CANCEL_OLD not set: the first
+    of the queue is asked again at every update (update) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3DepQueueCancelOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_QUEUE_CANCEL_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1 GD-2; 7BA770's unit branch, E2: the unit's template checker {player, factory, 0}, 4E2C10) what the
+    unit needs (its Prerequisites: its GameDependency, and the object upgrades on the factory) not met now */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3UnitDepFails( const Player *player, const Object *factory, const ThingTemplate *unit )
+{
+	if( unit == nullptr || unit->getBuildable() == BSTATUS_IGNORE_PREREQUISITES )
+		return FALSE;
+	for( Int p = 0; p < unit->getPrereqCount(); ++p )
+	{
+		const ProductionPrerequisite *pre = unit->getNthPrereq( p );
+		if( !pre->isSatisfied( player ) || !pre->isSatisfiedByProducer( factory ) )
+			return TRUE;
+	}
+	return FALSE;
+}
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime ProductionUpdate::update()
 {
@@ -714,6 +742,35 @@ UpdateSleepTime ProductionUpdate::update()
 
 	}
 
+	// OpenCNC (rules 4, MC-1: R41A-6 / GD-2 / GD-4; 7BA770, E1 + E2) the first of the queue asked again: an object upgrade the
+	// building may no longer research (779470: no module of it takes the upgrade, or its GameDependency fails now: a refinery
+	// gone, the building unpacking) is cancelled (799250: its money back) and nothing more this update; a unit whose
+	// prerequisites fail now (a tech building gone): the first unit of the queue whose prerequisites fail is cancelled (7993D0)
+	// and nothing more this update. STAND-IN: 7993D0's refund as ours (cancelUnitCreate: what was paid), the skip tests 7DF770
+	// and the entry's +0x4E / +0x65 (E0) not done, the code 6 that is not cancelled (GD-5) we have not got, the on-hold one asked
+	// too (where 7BA770 asks its hold is not read). GGC_RA3_DEP_QUEUE_CANCEL_OLD=1: none of it
+	if( ra3DepQueueCancelOn() )
+	{
+		const UpgradeTemplate *head = production->m_type == PRODUCTION_UPGRADE ? production->m_upgradeToResearch : nullptr;
+		if( head && head->getUpgradeType() == UPGRADE_TYPE_OBJECT && ( !us->affectedByUpgrade( head ) || !head->ra3Allows( us ) ) )
+		{
+			if( getenv( "GGC_RA3_DEP_LOG" ) )
+				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
+				          head->getUpgradeName().str() );
+			cancelUpgrade( production );
+			return UPDATE_SLEEP_NONE;
+		}
+		if( production->m_type == PRODUCTION_UNIT && ra3UnitDepFails( player, us, production->m_objectToProduce ) )
+			for( ProductionEntry *e = m_productionQueue; e; e = e->m_next )
+				if( e->m_type == PRODUCTION_UNIT && ra3UnitDepFails( player, us, e->m_objectToProduce ) )
+				{
+					if( getenv( "GGC_RA3_DEP_LOG" ) )
+						fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
+						          e->m_objectToProduce->getName().str() );
+					cancelUnitCreate( e );
+					return UPDATE_SLEEP_NONE;
+				}
+	}
 	// OpenCNC (Red Alert 3, R6.10 (3)): nothing made while the first of the queue is on hold
 	if( production->m_ra3OnHold )
 		return UPDATE_SLEEP_NONE;

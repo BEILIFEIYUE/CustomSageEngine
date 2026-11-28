@@ -33,6 +33,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/GameLogic.h"	// (rules 4, MC-1: the timed model conditions)
 
 namespace
 {
@@ -301,6 +302,63 @@ void RA3WeaponStatuses::onObjectCreated()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1): see the header */
+Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedInt until)
+{
+	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (!ws || condition < 0 || condition >= MODELCONDITION_COUNT)
+		return FALSE;
+	obj->setModelConditionState((ModelConditionFlagType)condition);
+	Bool found = FALSE;
+	UnsignedInt first = until;
+	for (std::pair<Int, UnsignedInt> &t : ws->m_timedConditions)
+	{
+		if (t.first == condition)
+		{
+			if (until > t.second)
+				t.second = until;
+			found = TRUE;
+		}
+		if (t.second < first)
+			first = t.second;
+	}
+	if (!found)
+		ws->m_timedConditions.push_back(std::make_pair(condition, until));
+	const UnsignedInt now = TheGameLogic->getFrame();
+	TheGameLogic->friend_awakenUpdateModule(obj, ws, first > now ? first : now + 1);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, MC-1) the timed model conditions whose end has come: off */
+UpdateSleepTime RA3WeaponStatuses::update()
+{
+	if (m_timedConditions.empty())
+		return UPDATE_SLEEP_FOREVER;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	UnsignedInt next = 0;
+	for (size_t i = 0; i < m_timedConditions.size();)
+	{
+		if (m_timedConditions[i].second <= now)
+		{
+			getObject()->clearModelConditionState((ModelConditionFlagType)m_timedConditions[i].first);
+			m_timedConditions.erase(m_timedConditions.begin() + i);
+			continue;
+		}
+		if (next == 0 || m_timedConditions[i].second < next)
+			next = m_timedConditions[i].second;
+		++i;
+	}
+	return next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+DisabledMaskType RA3WeaponStatuses::getDisabledTypesToProcess() const
+{
+	return m_timedConditions.empty() ? UpdateModule::getDisabledTypesToProcess() : DISABLEDMASK_ALL;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
@@ -310,17 +368,30 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version (the flags are saved with the object)
-	* 2: every status on (R5.9 (4)) */
+	* 2: every status on (R5.9 (4))
+	* 3: (rules 4, MC-1) its timed model conditions */
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	if (version >= 2)
 		for (Int i = 0; i < STATUS_WORDS; ++i)
 			xfer->xferUnsignedInt( &m_on[i] );
+	if (version >= 3)
+	{
+		UnsignedShort count = (UnsignedShort)m_timedConditions.size();
+		xfer->xferUnsignedShort( &count );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_timedConditions.assign(count, std::make_pair((Int)0, (UnsignedInt)0));
+		for (std::pair<Int, UnsignedInt> &t : m_timedConditions)
+		{
+			xfer->xferInt( &t.first );
+			xfer->xferUnsignedInt( &t.second );
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

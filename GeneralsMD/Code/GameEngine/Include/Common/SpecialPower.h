@@ -143,6 +143,12 @@ public:
 	/// not while one of PreventConditions is on; only while one of RequiredConditions is (when it has any). The original's
 	/// check (0x83FA00), where the power is used, its button, the target picked. GGC_RA3_SPCOND_OLD=1: none of these
 	Bool ra3UserAllows( const Object *user ) const;
+	/// OpenCNC (rules 4, MC-1 L1: GD-3 / GD-8 / GD-9; 70A610 -> 4E2C10, E1 + E2) its GameDependency's other fields on its user
+	/// (the one object using it) and its player, in the original's order: ForbiddenUpgrade, NeededUpgrade, RequiredObject (when it
+	/// has no RequiredPlayerTech: canUseSpecialPower asks those with one), ForbiddenModelConditions (SpecialPower_UnpackReplaceSelf
+	/// / PackReplaceSelf: UNPACKING), RequiredModelConditionsAny, RequiredObjectStatusAny. TRUE outside rules 4 and with
+	/// GGC_RA3_DEP_FORBIDMC_OLD=1 (UpgradeTemplate::ra3DepOn)
+	Bool ra3DepAllows( const Object *user ) const;
 	/// OpenCNC (rules 4, S-A5 SCRAMBLE_ABILITY; r35 B R35-08, E2: 6FB480, read by the power modules' checks 7204C0 /
 	/// 7D9910 / 7D9C50 / 7D9DB0 and state 96's 7EDA50) its user may not use it: NO_SPECIAL_ABILITY on, or SCRAMBLED on and
 	/// its Flags without CAN_NOT_BE_SCRAMBLED. FALSE outside rules 4 and with GGC_RA3_SCRAMBLE_ABILITY_OLD=1
@@ -195,6 +201,12 @@ private:
 	std::vector<AsciiString> m_ra3DisallowedTargetStatus;
 	const WeaponObjectFilter *m_ra3ObjectFilter;	///< OpenCNC (Red Alert 3): getRA3ObjectFilter (never freed: one per power)
 	Bool							m_ra3CannotBeScrambled;	///< OpenCNC (Red Alert 3, S-A5): ra3CannotBeScrambled
+	std::vector<AsciiString> m_ra3DepForbiddenUpgrades;	///< OpenCNC (rules 4, MC-1 L1): ra3DepAllows
+	std::vector<AsciiString> m_ra3DepNeededUpgrades;
+	std::vector<AsciiString> m_ra3DepRequiredObjects;
+	std::vector<AsciiString> m_ra3DepForbiddenConditions;	///< (model conditions, the engine's names)
+	std::vector<AsciiString> m_ra3DepRequiredConditionsAny;
+	std::vector<AsciiString> m_ra3DepRequiredStatusAny;	///< (Red Alert 3's statuses)
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 	static void parseRA3ObjectFilter( INI *ini, void *instance, void *store, const void *userData );

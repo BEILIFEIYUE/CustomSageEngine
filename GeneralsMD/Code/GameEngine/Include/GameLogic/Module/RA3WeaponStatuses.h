@@ -88,9 +88,18 @@ public:
 	Int slotOf(const char *status) const;
 
 	virtual void onObjectCreated() override;
-	virtual UpdateSleepTime update() override { return UPDATE_SLEEP_FOREVER; }
+	virtual UpdateSleepTime update() override;
+	/// (rules 4, MC-1) while a timed model condition runs, updated whatever disables the object (its end on time)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
+
+	/// OpenCNC (rules 4, MC-1, R41A-17; the original's timed model conditions, 734FC0: one per number, set again the later end
+	/// kept, cleared at its end by the timer, which wakes the object) a model condition on from now till the frame `until`
+	/// (RA3SpecialAbilityUpdate::replaceSelf: UNPACKING for NewObjectUnpackTime); FALSE when the object has none of these
+	/// modules (then nothing)
+	static Bool setTimedCondition(Object *obj, Int condition, UnsignedInt until);
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
 	UnsignedInt m_on[STATUS_WORDS];
+	std::vector<std::pair<Int, UnsignedInt> > m_timedConditions;	///< (rules 4, MC-1) setTimedCondition's: (model condition, its end)
 };
