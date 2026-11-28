@@ -40,7 +40,7 @@ faction: Soviet Allies
 1830: expect money >= 0
 1830: money 30000
 1830: cy build SovietPowerPlantAdvanced
-1832: cy place ppa SovietPowerPlantAdvanced at 1515 2384 facing 0
+1832: cy place ppa SovietPowerPlantAdvanced at 1505 2374 facing 0
 1840: cy build SovietWarFactory
 1842: cy place wf SovietWarFactory at 1965 2084 facing 0
 2000: list SovietMiner
@@ -53,7 +53,7 @@ faction: Soviet Allies
 # (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
 2742: cy place af SovietAirfield at 1235 2214 facing 0
 2750: cy build SovietTechStructure
-2752: cy place lab SovietTechStructure at 1665 1934 facing 0
+2752: cy place lab SovietTechStructure at 1655 1934 facing 0
 3650: af produce SovietAntiGroundAircraft 2
 4560: expect lab nostatus UNDER_CONSTRUCTION
 4560: cy build SovietSuperWeaponAdvanced

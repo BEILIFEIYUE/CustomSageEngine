@@ -1,0 +1,32 @@
+# Rules 4, terrain package R40C-6 (GGC_RA3_ORE_BLOCKED_OLD; claude_docs/terrain_1128.md; IDA round 40 4EFCC0 / 4F6490 /
+# 4E7480 / 4DFF50, E1 + E2): an ore node's ProjectedBuildabilityInfo (Radius 120, RadiusY 105, BLOCKED, AllowedObjectFilter ALL
+# but the three refineries) keeps the refineries (and their equivalents) out of its cells, nothing else (the original's 59
+# refineries never on those cells, 5 other buildings on them all put down: claude_docs/r40_C_tools/out/blockcheck.tsv, E3; the
+# user's original recording of 11-27 21:56, E3). Map map_mp_2_feasel1, the node (1662.33, 1456.01) facing 135:
+#   a Soviet refinery 30 nearer the node than its hint (1556.26, 1562.08 facing -45; 3 cells in the area): refused (=1: it
+#     may stand); an Allied one there too (the filter names it);
+#   the refinery on the hint (1535.05, 1583.29 facing -45: t20m5b f286, t21r5 f543, test18-1 f391): it may stand, and is put
+#     down there after the first was refused;
+#   other buildings with cells in an area: a power plant at (1524.44, 1445.41) facing 315 (test19-1a f5970, 2 cells), a war
+#     factory at (1078.78, 1584.72) facing 45 (test4 f1123, 4 cells in the area of the node at (983.51, 1477.23)): they may stand.
+# (The refinery needs a power plant: one is spawned out of the way.)
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+0: find cy SovietConstructionYard near start 0 0
+0: money 20000
+0: spawn pp me SovietPowerPlant at 1150 1150 facing 315
+0: reveal
+2: ifr4new GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 place no
+2: ifr4old GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 place yes
+2: ifr4new GGC_RA3_ORE_BLOCKED_OLD placegrid cy AlliedRefinery 1556.26 1562.08 -45 place no
+2: placegrid cy SovietRefinery 1535.05 1583.29 -45 place yes
+2: placegrid cy SovietPowerPlant 1524.44 1445.41 315 place yes
+2: placegrid cy SovietWarFactory 1078.78 1584.72 45 place yes
+3: cy build SovietRefinery
+5: expect cy construct SovietRefinery ready
+6: cy place rf2 SovietRefinery at 1556.26 1562.08 facing -45
+8: ifr4new GGC_RA3_ORE_BLOCKED_OLD expect cy construct SovietRefinery ready
+8: ifr4old GGC_RA3_ORE_BLOCKED_OLD expect rf2 status UNDER_CONSTRUCTION
+9: ifr4new GGC_RA3_ORE_BLOCKED_OLD cy place rf SovietRefinery at 1535.05 1583.29 facing -45
+11: ifr4new GGC_RA3_ORE_BLOCKED_OLD expect rf status UNDER_CONSTRUCTION
+12: quit

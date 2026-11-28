@@ -413,6 +413,9 @@ WorldHeightMap::~WorldHeightMap()
 	delete[](m_cellCliffState);
 	m_cellCliffState = nullptr;
 
+	delete[](m_cellNoBuildState);
+	m_cellNoBuildState = nullptr;
+
 	int i;
 	for (i=0; i<NUM_SOURCE_TILES; i++) {
 		REF_PTR_RELEASE(m_sourceTiles[i]);
@@ -743,6 +746,17 @@ Bool WorldHeightMap::getCliffState(Int xIndex, Int yIndex) const
 	if (xIndex>=m_width) return false;
 	if (!m_cellCliffState) return false;
 	return m_cellCliffState[yIndex*m_flipStateWidth + (xIndex >> 3)] & (1<<(xIndex&0x7));
+}
+
+/** OpenCNC (rules 4, terrain package R40C-3) whether the buildability plane forbids building at the vertex (false without the
+	* plane) */
+Bool WorldHeightMap::getNoBuildState(Int xIndex, Int yIndex) const
+{
+	if (xIndex<0 || yIndex<0) return false;
+	if (yIndex>=m_height) return false;
+	if (xIndex>=m_width) return false;
+	if (!m_cellNoBuildState) return false;
+	return (m_cellNoBuildState[yIndex*m_flipStateWidth + (xIndex >> 3)] & (1<<(xIndex&0x7))) != 0;
 }
 
 //=============================================================================
@@ -1347,7 +1361,17 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 		const Int moreBitPlanes = info->version == K_BLEND_TILE_VERSION_CNC3 ? 8 : 7;
 		std::vector<char> skipped(m_dataSize > planeSize ? m_dataSize : planeSize);
 		for (i = 0; i < moreBitPlanes; i++)
+		{
 			file.readArrayOfBytes(skipped.data(), planeSize);
+			// OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order, E2) versions 25 / 27: the
+			// 6th plane (the 5th of these) is the buildability plane: kept (TerrainLogic::isNoBuildCell)
+			if (i == 4 && info->version != K_BLEND_TILE_VERSION_CNC3)
+			{
+				delete[] m_cellNoBuildState;
+				m_cellNoBuildState = MSGNEW("WorldHeightMap_ParseBlendTileData") UnsignedByte[planeSize];
+				memcpy(m_cellNoBuildState, skipped.data(), planeSize);
+			}
+		}
 		file.readArrayOfBytes(skipped.data(), m_dataSize);
 	} else
 	if (info->version >= K_BLEND_TILE_VERSION_7) {

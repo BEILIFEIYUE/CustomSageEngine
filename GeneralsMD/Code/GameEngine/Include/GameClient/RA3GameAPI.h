@@ -279,7 +279,32 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 int show(const ThingTemplate *placed);
 /// (BASE1-6) a drag turns the building being placed (rules 4, the grid rule, GGC_RA3_PLACE_DRAGROT_OLD not 1)
 bool dragOn();
+/// (rules 4, terrain package, BASE1-6: the user's decision of 11-27 23:51; IDA round 40 R40D-14, E2: B129E0 has no distance gate)
+/// whether a move of dx, dy pixels from where the building being placed was pressed turns it: any move (atOnce: the release
+/// turns it once more, the original's B0F0B0); GGC_RA3_DRAG_START_OLD=1: 6 pixels or more, as before (STAND-IN); client only
+bool dragStarts(double dx, double dy, bool *atOnce = nullptr);
 /// B129E0 (E2): the building at pos turned toward the ground point to: the angle (fpatan) through 544E30, pos through 544E40
 /// again, then A867A0 (on a hint: its place and angle); true: on a hint. pos.z made here (the ground, or the sea over it)
 bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, const Coord3D &to, float &angle);
+}
+
+
+/// OpenCNC (rules 4, terrain package R40C-1; claude_docs/terrain_1128.md) the placement grid game.grid makes, its cells judged
+/// (the scenarios' placegrid)
+namespace RA3PlacementGrid
+{
+/// a cell: the logic's cell (i, j), its verdict (RA3Buildability::cellVerdicts, what stands in it added: 0 good, 1 refused,
+/// 2 the slope, 3 out of range; -1 not known: the old grid), how it is drawn (Kind; -1 not drawn: its centre off the map), a
+/// footprint cell or not
+struct Judged
+{
+	int i = 0, j = 0;
+	int code = -1;
+	int kind = -1;
+	bool foot = false;
+};
+/// the grid game.grid makes for that building there for that player (ok: whyNotHere's answer, the old grid's footprint
+/// colour), its cells in their order; false: the old grid (GGC_RA3_GRID_CELLCHECK_OLD=1, or not rules 4): its cells' (i, j)
+/// and kind only
+bool judge(const ThingTemplate *t, Player *player, const Coord3D &at, float angle, bool ok, std::vector<Judged> &out);
 }

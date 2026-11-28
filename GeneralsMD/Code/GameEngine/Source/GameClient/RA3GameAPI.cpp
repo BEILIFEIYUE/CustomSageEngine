@@ -2529,6 +2529,16 @@ int gDragRotate(lua_State *L)
 	return 1;
 }
 
+/// (rules 4, terrain package, BASE1-6) game.dragStarts(dx, dy) -> whether a move of dx, dy pixels from where the building being
+/// placed was pressed turns it, and whether the release turns it once more (RA3PlacementAssist::dragStarts)
+int gDragStarts(lua_State *L)
+{
+	bool atOnce = false;
+	const bool starts = RA3PlacementAssist::dragStarts(luaL_checknumber(L, 1), luaL_checknumber(L, 2), &atOnce);
+	lua_pushboolean(L, starts ? 1 : 0);
+	lua_pushboolean(L, atOnce ? 1 : 0);
+	return 2;
+}
 int gSnapRotate(lua_State *L)
 {
 	const ThingTemplate *t = templateArg(L, 1);
@@ -2784,10 +2794,120 @@ bool gridDrawOn()
 	return Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
+/// OpenCNC (rules 4, terrain package R40C-1; IDA round 40 AA8B40 / 4F6940 / 4EFEC0 / A90830, E1 + E2; the user's original
+/// recording of 11-27 21:56, E3) the original's grid: every cell judged on its own. The footprint's cells (the logic's, its
+/// PlacementShape under rules 4) and round them the display cells (the circle of the building's bounding radius + 90:
+/// RA3Buildability::displayCells), by j then i, each through RA3Buildability::cellVerdicts (4E7590: out of range 3, kept out 1,
+/// a corner off the map 1, the slope 2, the 30 -> 20 ground 1), then what stands in the cell (blockersNear: STAND-IN for
+/// 4D9550's objects; under GGC_RA3_BUILD_CELL20_OLD=1 the ground's 3 x 3 samples too, as cellFree). A cell is drawn bad when
+/// not 0 (the slope, out of range, refused: the same red), not drawn when its centre is off the map, drawn good when only
+/// refused (1) and the player does not see it now (its shroud not clear). GGC_RA3_GRID_CELLCHECK_OLD=1: makeGrid as before
+bool gridCellCheckOn()
+{
+	static const bool old = getenv("GGC_RA3_GRID_CELLCHECK_OLD") && getenv("GGC_RA3_GRID_CELLCHECK_OLD")[0] == '1';
+	return !old && gridDrawOn() && RA3Buildability::gridRule();
+}
+
+/// nothing in the way of building (blockersNear's) stands in a cell (its corner u0, v0 along the grid): cellFree's second half
+bool cellClearOf(Real u0, Real v0, const std::vector<const Object *> &blockers)
+{
+	static const GeometryInfo cellGeometry(GEOMETRY_BOX, FALSE, 1.0f, GRID / 2 - 1, GRID / 2 - 1);
+	Coord3D c;
+	fromGrid(u0 + GRID / 2, v0 + GRID / 2, c.x, c.y);
+	for (const Object *o : blockers)
+	{
+		c.z = o->getPosition()->z;
+		if (ThePartitionManager->geomCollidesWithGeom(&c, cellGeometry, RA3PlacementGrid::ANGLE, o->getPosition(),
+		                                              o->getGeometryInfo(), o->getOrientation()))
+			return false;
+	}
+	return true;
+}
+
+void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player *player, std::vector<RA3PlacementGrid::Judged> *judged)
+{
+	std::vector<std::pair<Int, Int> > foot, around, all;
+	RA3Buildability::footprintCells(t, at, angle, foot);
+	RA3Buildability::displayCells(t, at, angle, around);
+	all = foot;
+	all.insert(all.end(), around.begin(), around.end());
+	std::sort(all.begin(), all.end(), [](const std::pair<Int, Int> &a, const std::pair<Int, Int> &b)
+	          { return a.second != b.second ? a.second < b.second : a.first < b.first; });
+	std::sort(foot.begin(), foot.end());
+	std::vector<UnsignedByte> codes;
+	RA3Buildability::cellVerdicts(t, player, at, angle, all, codes);
+	const UnsignedInt buildOn = RA3Buildability::buildOnOf(t);
+	const bool cell20 = RA3Buildability::cell20On() != FALSE;
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	static std::vector<const Object *> blockers;
+	blockersNear(at, t->getTemplateGeometryInfo().getBoundingCircleRadius() + 90.0f + 3 * GRID, player, blockers);
+	const Real tx = RA3Buildability::gridTranslation(), S = 0.70710677f;
+	const Int me = player ? player->getPlayerIndex() : -1;
+	std::vector<RA3PlacementGrid::Cell> &cells = RA3PlacementGrid::s_cells;
+	cells.clear();
+	for (Int &n : gGridCounts)
+		n = 0;
+	if (judged)
+		judged->clear();
+	for (size_t k = 0; k < all.size(); ++k)
+	{
+		const Int i = all[k].first, j = all[k].second;
+		const bool under = std::binary_search(foot.begin(), foot.end(), all[k]);
+		// (its centre on the map: the logic's grid, qx = 30 i + 15, qy = 30 j + 15; this grid's u along qy, v against qx)
+		const Real du = 30.0f * i + 15.0f - tx, qy = 30.0f * j + 15.0f;
+		const Real x = S * (du + qy), y = S * (qy - du);
+		const Real u0 = GRID * j, v0 = -GRID * (i + 1);
+		int code = codes[k];
+		if (code == 0 && !(cell20 ? cellClearOf(u0, v0, blockers) : cellFree(u0, v0, buildOn, extent, blockers)))
+			code = 1;
+		int kind = -1;
+		if (!(x < extent.lo.x || x > extent.hi.x || y < extent.lo.y || y > extent.hi.y))
+		{
+			bool bad = code != 0;
+			if (code == 1 && me >= 0 && ThePartitionManager)
+			{
+				Int cx, cy;
+				ThePartitionManager->worldToCell(x, y, &cx, &cy);
+				if (ThePartitionManager->getShroudStatusForPlayer(me, cx, cy) != CELLSHROUD_CLEAR)
+					bad = false;
+			}
+			kind = under ? (bad ? RA3PlacementGrid::FOOT_BLOCKED : RA3PlacementGrid::FOOT_FREE)
+			             : (bad ? RA3PlacementGrid::NEAR_BLOCKED : RA3PlacementGrid::NEAR_FREE);
+			RA3PlacementGrid::Cell cell;
+			cell.u = u0;
+			cell.v = v0 + gridShift();
+			cell.kind = static_cast<unsigned char>(kind);
+			cells.push_back(cell);
+			++gGridCounts[0];
+			if (under)
+				++gGridCounts[1];
+			if (bad)
+				++gGridCounts[under ? 3 : 2];
+		}
+		if (judged)
+		{
+			RA3PlacementGrid::Judged one;
+			one.i = i;
+			one.j = j;
+			one.code = code;
+			one.kind = kind;
+			one.foot = under;
+			judged->push_back(one);
+		}
+	}
+	++RA3PlacementGrid::s_version;
+}
 /// the cells around a building there: those whose middles are under its footprint, or no further from it than
 /// GGC_RA3_GRID_MARGIN cells (5: as the original's, a power plant's grid twelve cells across)
 void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Player *player)
 {
+	// (rules 4, terrain package R40C-1) the original's grid, every cell judged (GGC_RA3_GRID_CELLCHECK_OLD=1: as below)
+	if (gridCellCheckOn())
+	{
+		makeGridCells(t, at, angle, player, nullptr);
+		return;
+	}
 	static const Real margin = (getenv("GGC_RA3_GRID_MARGIN") ? static_cast<Real>(atof(getenv("GGC_RA3_GRID_MARGIN"))) : 5.0f) * GRID;
 	const GeometryInfo &g = t->getTemplateGeometryInfo();
 	const bool box = g.getGeomType() == GEOMETRY_BOX;
@@ -3708,6 +3828,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"placementHints", gPlacementHints},
 	{"dragRotate", gDragRotate},
 	{"snapRotate", gSnapRotate},
+	{"dragStarts", gDragStarts},
 	{"grid", gGrid},
 	{"aimCursor", gAimCursor},
 	{"lookAt", gLookAt},
@@ -4133,6 +4254,15 @@ bool dragOn()
 	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_DRAGROT_OLD"));
 }
 
+bool dragStarts(double dx, double dy, bool *atOnce)
+{
+	static const bool old = getenv("GGC_RA3_DRAG_START_OLD") && getenv("GGC_RA3_DRAG_START_OLD")[0] == '1';
+	if (atOnce)
+		*atOnce = !old;
+	const double d2 = dx * dx + dy * dy;
+	return old ? d2 >= 36.0 : d2 > 0.0;
+}
+
 bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, const Coord3D &to, float &angle)
 {
 	// B129E0 (E2 capstone): the angle from the building's place to the mouse's ground point (fpatan), through 544E30; the place
@@ -4186,6 +4316,37 @@ int show(const ThingTemplate *placed)
 }
 }
 
+//-------------------------------------------------------------------------------------------------
+// (rules 4, terrain package R40C-1) the scenarios' placegrid (RA3GameAPI.h)
+namespace RA3PlacementGrid
+{
+bool judge(const ThingTemplate *t, Player *player, const Coord3D &at, float angle, bool ok, std::vector<Judged> &out)
+{
+	out.clear();
+	if (!t || !TheTerrainLogic || !ThePartitionManager || !TheAI || !TheAI->pathfinder())
+		return false;
+	const bool cellCheck = gridCellCheckOn();
+	if (cellCheck)
+		makeGridCells(t, at, angle, player, &out);
+	else
+	{
+		makeGrid(t, at, angle, ok, player);
+		// (the old grid's cells: its u = 30 j, its v (less the shift when drawn so) = -30 (i + 1))
+		const Real shift = gridDrawOn() ? gridShift() : 0.0f;
+		for (const Cell &c : s_cells)
+		{
+			Judged one;
+			one.j = static_cast<int>(floorf(c.u / GRID + 0.5f));
+			one.i = -static_cast<int>(floorf((c.v - shift) / GRID + 0.5f)) - 1;
+			one.kind = c.kind;
+			one.foot = c.kind == FOOT_FREE || c.kind == FOOT_BLOCKED;
+			out.push_back(one);
+		}
+	}
+	gGridKey = GridKey();	// (game.grid makes its own again)
+	return cellCheck;
+}
+}
 //-------------------------------------------------------------------------------------------------
 void RA3GameAPI::open(lua_State *L)
 {

@@ -1,0 +1,15 @@
+# Rules 4, terrain package, BASE1-6 (GGC_RA3_DRAG_START_OLD; the user's decision of 11-27 23:51: as the original, a press is a
+# drag at once, no 6-pixel threshold; IDA round 40 R40D-14, E2: B129E0 has no distance gate, the release turns it once more):
+# whether a move of dx, dy pixels from where the building being placed was pressed turns it (RA3PlacementAssist::dragStarts,
+# which commandbar.lua's drag asks). Any move (=1: 6 pixels or more, the STAND-IN before); no move: no turn (a click places it
+# unturned: STAND-IN, the original's click E0). Client only.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+1: placedrag 0 0 no
+1: placedrag 6 0 yes
+1: placedrag 0 -8 yes
+1: ifr4new GGC_RA3_DRAG_START_OLD placedrag 1 0 yes
+1: ifr4new GGC_RA3_DRAG_START_OLD placedrag 3 4 yes
+1: ifr4old GGC_RA3_DRAG_START_OLD placedrag 1 0 no
+1: ifr4old GGC_RA3_DRAG_START_OLD placedrag 3 4 no
+2: quit

@@ -1520,6 +1520,14 @@ Bool TerrainLogic::isCliffCell( Real x, Real y) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, terrain package R40C-3) default isNoBuildCell for terrain logic */
+//-------------------------------------------------------------------------------------------------
+Bool TerrainLogic::isNoBuildCell( Real x, Real y ) const
+{
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
 void makeAlignToNormalMatrix( Real angle, const Coord3D& pos, const Coord3D& normal, Matrix3D& mtx)
 {
 	Coord3D x, y, z;

@@ -4138,6 +4138,24 @@ std::string Importer::object(const Asset &go)
 					     " " + num(off ? sh.floatAt(off) : 0.0f) + " " + num(off ? sh.floatAt(off + 4) : 0.0f) + " " +
 					     num(off ? sh.floatAt(off + 8) : 0.0f) + "\n";
 				}
+			// (rules 4, terrain package R40C-5 / M-42; IDA round 40 4F6940 / 98C300, E1) Geometry's PlacementShape (12 of the
+			// factions' buildings, all BOX: AlliedBaseDefense 15 x 15, the superweapons 60 x 45, ...): RA3PlacementShape = <type>
+			// <major> <minor> <height> <x> <y> <z>, read under rules 4 only (RA3BuildGrid::footprint, GGC_RA3_PLACESHAPE_OLD)
+			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			{
+				const TokenObject geo = t.object("Geometry");
+				const TokenObject ps = geo.valid() ? geo.object("PlacementShape") : TokenObject();
+				if (ps.valid())
+				{
+					const char *type = enumName(GeometryTypeNames, ps.getInt("Type"));
+					const uint32_t off = ps.offset("Offset");
+					s += std::string("    RA3PlacementShape = ") +
+					     (type && !strcmp(type, "BOX") ? "BOX" : type && !strcmp(type, "CYLINDER") ? "CYLINDER" : "SPHERE") + " " +
+					     num(ps.getFloat("MajorRadius", 0)) + " " + num(ps.getFloat("MinorRadius", 0)) + " " + num(ps.getFloat("Height", 0)) +
+					     " " + num(off ? ps.floatAt(off) : 0.0f) + " " + num(off ? ps.floatAt(off + 4) : 0.0f) + " " +
+					     num(off ? ps.floatAt(off + 8) : 0.0f) + "\n";
+				}
+			}
 			s += areas + "  End\n";
 		}
 	}

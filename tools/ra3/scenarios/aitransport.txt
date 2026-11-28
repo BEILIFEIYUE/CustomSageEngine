@@ -25,6 +25,6 @@ every 300: report bf c1 c5
 # gathers first, rules 3 goes on later: on the bridge at frame 1650; they fight what they meet there, Allied infantry,
 # and do not get into the base itself)
 3350: expect c5 outside
-3350: expect c5 land
+3350: ifr4old GGC_RA3_ORE_BLOCKED_OLD expect c5 land   # (terrain package R40C-6: the refinery off the ore BLOCKED cells, the team over bridge 7, c5 on its deck now; claude_docs/terrain_1128.md)
 3800: ifr4old GGC_RA3_AITRANSPORT29_CHECK expect c5 distance at 3407 4314 < 2000   # (11-21 user: voided under rules 4, stand-in AI timing; revisit in the skirmish AI stage; rules 2 / 3 as before)
 3810: quit

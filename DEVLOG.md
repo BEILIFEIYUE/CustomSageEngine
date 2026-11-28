@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 地形 / 放置网格包（R40C-1 / 3 / 4 / 5 / 6 / 17、BASE1-6）：网格逐格（GGC_RA3_GRID_CELLCHECK_OLD）；buildability 位面（GGC_RA3_BUILD_PLANE_OLD）；30→20 地形（GGC_RA3_BUILD_CELL20_OLD）；PlacementShape（GGC_RA3_PLACESHAPE_OLD）；矿前 BLOCKED 区只挡精炼厂（GGC_RA3_ORE_BLOCKED_OLD）；楼按足迹格挡（GGC_RA3_FOOTPRINT_BLOCK_OLD）；按下即拖（GGC_RA3_DRAG_START_OLD），默认新
+- **现象**：放置网格的幽灵整片红、只有中间一条红、近处灰；海滩坡上周围格画成能建；矿点门前原版只拒精炼厂，我们什么都不拒；我们的地形检查是将军的 10 单位取样，和原版的 30 格 → 20 格不同（岸边能建 / 不能建的格各有几百个不一样）；基地防御 / 超武的摆放形状没读；楼和楼只按几何重叠挡；拖动 6 像素才转。
+- **原因**：makeGrid 足迹格整片按 whyNotHere、周围格 3 × 3 取样不看坡度；地形检查没照 4E7590 / 4E08F0 / 4DD250 / 4D9550；位面读进来就丢；PlacementShape 没导入；矿点的 BLOCKED 区只当许可用；楼不登记足迹格。
+- **依据**：IDA 第 40 轮 C（claude_docs/r40_result_C.md 及续，E1 + E2）；用户原版录屏 11-27 21:56（卡巴纳，E3）；用户 11-27 23:51 定 BASE1-6"按下即拖"；原版 392 次放置新规则 0 拒（E58 离线 + 本包离线），引擎里 orig_test2..9_3 的 59 次放置 0 拒。
+- **改动**：见提交说明；16 个源文件、6 个新场景（grid_beach / grid_ore / ore_blocked / build_cell20 / footprint_block / drag_start），场景工具新加 placegrid / placedrag（只读）；game_allies / game_soviet / timetrunc / tests/game/allies.lua 的 5 个放楼点挪到两种规则都收的最近点（期望没改）；ai2 第 11 行 8400 → 8600、aitransport 第 28 行只在 ifr4old GGC_RA3_ORE_BLOCKED_OLD 下查（电脑的精炼厂不再压矿前 BLOCKED 格，整局后移；校准 e63trc4）。这些往原版的挪动经协调方按用户 11-28 00:46 常设准许代批（claude_docs/代批期望清单.md）。
+- **验证**：冒烟 e63trs1：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志 0 新；新场景 d / o 全绿；o = h（g3 / sg / g4 / br / ax）；d = h（g3）；g4 / ax 新红：game_allies / game_soviet / lua_allies / timetrunc（同一个原版也放不下的点 (1515, 2384) 朝 0°，挪点后 h = d = o，校准 e63trc3）、ai2 第 11 行 / aitransport 第 28 行（电脑的精炼厂原先压矿前区，校准 e63trc4），挪动后全绿；CRC 变化只记录：电脑局 10 / 21、br 5、g4 14、ax 1、m4n d 269 / h 263（共 271）。
+- **记录**：claude_docs/terrain_1128.md、terrain_rows.txt（TER-1..12）。
+
 ### 红警 3 · 规则 4 维修无人机包（M-36 / V-03）：空闲游荡（GGC_RA3_DRONE_WANDER_OLD）；扫描 / 挂上 / 摘照原版（GGC_RA3_ATTACH_SCAN_OLD）；跟随不瞬移（GGC_RA3_ATTACH_MOVEGATE_OLD）；修理脉冲按 SurveyDelayFrames（GGC_RA3_PASSIVE_PULSE_OLD），默认新
 - **现象**：战车工厂的三架维修无人机叠在出厂处不动（M-36 / V-03）；坦克开到 212 外也被派去修；挂上就瞬移贴死在坦克上，摘了被挪到坦克边、之后一直往上爬；每 5 帧修 6.67；坦克开出 200 外也要等修满才摘。原版：厂边半径 50 的圆上游荡、离地 75；从厂中心平面 200 内才派（5 帧一扫）；飞过去、悬在坦克几何高 17 之上跟着走；每 20 帧 +26.67；满血当帧摘、出范围（三维 − 半径 > 200）不等满血就摘。
 - **原因**：我们的 SlavedUpdate 只在离主人 > 50 时才回去、有父目标时整个不看；AttachUpdate 的扫描 / 挂上 / 出范围是早期近似（加边、平面、等满血、STICK 一律 setPosition）；PassiveAreaEffect 固定 5 帧。

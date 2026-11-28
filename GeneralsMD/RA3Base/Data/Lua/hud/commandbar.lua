@@ -663,9 +663,18 @@ end
 -- false (GGC_RA3_PLACE_DRAGROT_OLD=1)
 local DRAG_PIXELS = 6
 
+-- (rules 4, terrain package, BASE1-6: the user's decision of 11-27 23:51; IDA round 40 R40D-14, E2: B129E0 has no distance
+-- gate) whether a move of dx, dy pixels from the press turns it (game.dragStarts: any move; GGC_RA3_DRAG_START_OLD=1:
+-- DRAG_PIXELS or more, as before), and whether the release turns it once more before the command (the original's B0F0B0)
+local function dragStarts(dx, dy)
+  if game.dragStarts then
+    return game.dragStarts(dx, dy)
+  end
+  return dx ^ 2 + dy ^ 2 >= DRAG_PIXELS ^ 2, false
+end
 local function dragTurn(p, x, y)
   local d = p.drag
-  if not d.turning and (x - d.mx) ^ 2 + (y - d.my) ^ 2 < DRAG_PIXELS ^ 2 then
+  if not d.turning and not dragStarts(x - d.mx, y - d.my) then
     return
   end
   local at = game.pick(x, y)
@@ -705,6 +714,11 @@ local function placingInput(event, x, y)
     return true
   elseif event == "release" then
     local d = p.drag
+    -- (BASE1-6, R40D-14) the original turns it once more at the release (B0F0B0), then gives the command
+    local _, again = dragStarts(0, 0)
+    if d and d.turning and again then
+      dragTurn(p, x, y)
+    end
     p.drag = nil
     if d and d.turning then
       local ok, why = game.canPlace(p.yard, p.name, d.x, d.y, p.angle)

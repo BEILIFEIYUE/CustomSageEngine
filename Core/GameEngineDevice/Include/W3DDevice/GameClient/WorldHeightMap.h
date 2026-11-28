@@ -148,6 +148,10 @@ protected:
   UnsignedByte *m_cellFlipState;	///< array of bits to indicate the flip state of each cell.
 	Int m_flipStateWidth;			///< with of the array holding cellFlipState
 	UnsignedByte *m_cellCliffState;	///< array of bits to indicate the cliff state of each cell.
+	/// OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order of the planes, E2) the buildability
+	/// plane of a map of Red Alert 3 or Uprising (BlendTileData versions 25 / 27: the 6th plane), bits as m_cellCliffState's;
+	/// null for the others
+	UnsignedByte *m_cellNoBuildState = nullptr;
 
 
 	/// Texture indices.
@@ -325,6 +329,7 @@ public:  // tile and texture info.
 	void setFlipState(Int xIndex, Int yIndex, Bool value);
 	void clearFlipStates();
 	Bool getCliffState(Int xIndex, Int yIndex) const;
+	Bool getNoBuildState(Int xIndex, Int yIndex) const;	///< OpenCNC (R40C-3) the buildability plane's bit (false without it)
 	Bool getExtraAlphaUVData(Int xIndex, Int yIndex, float U[4], float V[4], UnsignedByte alpha[4], Bool *flip, Bool *cliff);
 	/// UV mapping data for a cell to map into the alpha terrain texture.
 	void getAlphaUVData(Int xIndex, Int yIndex, float U[4], float V[4], UnsignedByte alpha[4], Bool *flip);

@@ -8,7 +8,8 @@ players: 2
 observe: on
 ai: hard
 faction: Soviet Allies
-8400: expect objects SovietOutpost >= 1
+8400: ifr4old GGC_RA3_ORE_BLOCKED_OLD expect objects SovietOutpost >= 1
+8600: ifr4new GGC_RA3_ORE_BLOCKED_OLD expect objects SovietOutpost >= 1   # (terrain package R40C-6: the refineries off the ore BLOCKED cells, the outpost at t 4252; claude_docs/terrain_1128.md)
 12000: expect objects AlliedOutpost >= 1
 12000: expect objects SovietRefinery >= 3
 12010: quit

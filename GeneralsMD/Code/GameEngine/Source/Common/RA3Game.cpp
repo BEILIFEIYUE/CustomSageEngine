@@ -2547,6 +2547,105 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	if (w[0] == "placegrid" && w.size() >= 6)
+	{
+		// (rules 4, terrain package R40C-1 / R40C-6 / R40C-17; claude_docs/terrain_1128.md) placegrid <yard> <GameObject> <x> <y>
+		// <degrees> [cell <i> <j> <FF | FB | NF | NB | none>]... [count <FF | FB | NF | NB> <n>]... [foot <n>] [place <yes | no>]: the
+		// placement grid the interface shows for that building there (RA3PlacementGrid::judge, as game.grid, for the yard's
+		// player), each cell "[ra3grid] cell" in the log (the logic's i, j, footprint or not, its verdict, how drawn); a cell's
+		// kind (none: not drawn, not in the grid), a kind's count, how many footprint cells; whether the yard may put it down there (whyNotHere, its
+		// answer in the log). Under GGC_RA3_GRID_CELLCHECK_OLD=1 (or not rules 4) the old grid: its cells' kinds, no verdicts
+		Object *yard = unitByName(w[1]);
+		const ThingTemplate *tt = findThing(w[2].c_str());
+		const RA3ConstructionQueue *cq = yard ? RA3ConstructionQueue::of(yard) : nullptr;
+		Player *owner = yard ? yard->getControllingPlayer() : nullptr;
+		if (!tt || !cq || !owner)
+		{
+			scn("t=%u line %d: placegrid %s %s: no such yard or object", t, c.line, w[1].c_str(), w[2].c_str());
+			return;
+		}
+		Coord3D at;
+		at.x = (Real)atof(w[3].c_str());
+		at.y = (Real)atof(w[4].c_str());
+		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+		const Real angle = (Real)atof(w[5].c_str()) * PI / 180;
+		const char *why = cq->whyNotHere(tt, at, angle);
+		std::vector<RA3PlacementGrid::Judged> cells;
+		const bool judged = RA3PlacementGrid::judge(tt, owner, at, angle, why == nullptr, cells);
+		static const char *const KINDS[] = {"NF", "NB", "FF", "FB"};
+		Int count[4] = {0, 0, 0, 0};
+		for (const RA3PlacementGrid::Judged &one : cells)
+		{
+			if (one.kind >= 0 && one.kind < 4)
+				++count[one.kind];
+			fprintf(stderr, "[ra3grid] cell %d %d %s code %d %s\n", one.i, one.j, one.foot ? "foot" : "near", one.code,
+			        one.kind >= 0 && one.kind < 4 ? KINDS[one.kind] : "none");
+		}
+		scn("t=%u placegrid %s at %.2f %.2f facing %.1f: %s grid, %d cells: FF %d FB %d NF %d NB %d; %s%s", t, w[2].c_str(), at.x, at.y,
+		    (Real)atof(w[5].c_str()), judged ? "the original's" : "the old", (int)cells.size(), count[2], count[3],
+		    count[0], count[1], why ? "refused: " : "may stand", why ? why : "");
+		for (size_t k = 6; k < w.size();)
+		{
+			char text[200];
+			if (w[k] == "cell" && k + 3 < w.size())
+			{
+				const int ci = atoi(w[k + 1].c_str()), cj = atoi(w[k + 2].c_str());
+				const char *got = "none";
+				for (const RA3PlacementGrid::Judged &one : cells)
+					if (one.i == ci && one.j == cj && one.kind >= 0 && one.kind < 4)
+						got = KINDS[one.kind];
+				snprintf(text, sizeof(text), "placegrid %s cell %d %d %s (it is %s)", w[2].c_str(), ci, cj, w[k + 3].c_str(), got);
+				expectResult(c, w[k + 3] == got, text);
+				k += 4;
+			}
+			else if (w[k] == "count" && k + 2 < w.size())
+			{
+				int n = -1;
+				for (int q = 0; q < 4; ++q)
+					if (w[k + 1] == KINDS[q])
+						n = count[q];
+				snprintf(text, sizeof(text), "placegrid %s count %s %s (it is %d)", w[2].c_str(), w[k + 1].c_str(), w[k + 2].c_str(), n);
+				expectResult(c, n == atoi(w[k + 2].c_str()), text);
+				k += 3;
+			}
+			else if (w[k] == "foot" && k + 1 < w.size())
+			{
+				int n = 0;
+				for (const RA3PlacementGrid::Judged &one : cells)
+					if (one.foot)
+						++n;
+				snprintf(text, sizeof(text), "placegrid %s foot %s (it has %d)", w[2].c_str(), w[k + 1].c_str(), n);
+				expectResult(c, n == atoi(w[k + 1].c_str()), text);
+				k += 2;
+			}
+			else if (w[k] == "place" && k + 1 < w.size())
+			{
+				snprintf(text, sizeof(text), "placegrid %s place %s (%s)", w[2].c_str(), w[k + 1].c_str(), why ? why : "it may stand");
+				expectResult(c, (why == nullptr) == (w[k + 1] == "yes"), text);
+				k += 2;
+			}
+			else
+			{
+				scn("t=%u line %d: placegrid: what is %s?", t, c.line, w[k].c_str());
+				break;
+			}
+		}
+		return;
+	}
+	if (w[0] == "placedrag" && w.size() >= 4)
+	{
+		// (rules 4, terrain package, BASE1-6: the user's decision of 11-27 23:51) placedrag <dx> <dy> <yes | no>: whether a move of
+		// dx, dy pixels from where the building being placed was pressed turns it (RA3PlacementAssist::dragStarts, which
+		// commandbar.lua's drag asks: any move; GGC_RA3_DRAG_START_OLD=1: 6 pixels); client only
+		bool atOnce = false;
+		const bool starts = RA3PlacementAssist::dragStarts(atof(w[1].c_str()), atof(w[2].c_str()), &atOnce);
+		scn("t=%u placedrag %s %s: %s (%s)", t, w[1].c_str(), w[2].c_str(), starts ? "it turns" : "it does not turn",
+		    atOnce ? "at once, again at the release" : "from 6 pixels");
+		char text[160];
+		snprintf(text, sizeof(text), "placedrag %s %s %s", w[1].c_str(), w[2].c_str(), w[3].c_str());
+		expectResult(c, starts == (w[3] == "yes"), text);
+		return;
+	}
 	if ((w[0] == "placehints" || w[0] == "placesnap") && w.size() >= 2)
 	{
 		// (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) the interface's placement assistance without the interface

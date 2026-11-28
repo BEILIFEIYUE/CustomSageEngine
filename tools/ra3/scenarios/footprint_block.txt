@@ -1,0 +1,24 @@
+# Rules 4, terrain package R40C-17 + R40C-5 (GGC_RA3_FOOTPRINT_BLOCK_OLD, GGC_RA3_PLACESHAPE_OLD; claude_docs/terrain_1128.md; IDA round 40 4F6490 / 4F6880 /
+# 4E7480, E1): a structure keeps its footprint's cells on the placement grid (its PlacementShape if any, else its Shapes; ours:
+# a footprint of no cell takes its centre's cell) from the next building, on top of the object overlap test. A Soviet wall
+# piece (a cylinder of 15, no cell's centre in it: its centre's cell (114, 69)) at (1483.43, 1445.41); a power plant facing 315
+# at (1542.83, 1445.41): its box 16.97 from the wall's centre (no overlap), its cells (114..115, 69..70) take the wall's:
+# refused (=1: it may stand); the grid shows that cell red for it. The original's 392 placements never put one on another
+# standing building's cell without their shapes overlapping too (diag/e63/tools/cellblock_all.py, E3 offline).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+0: find cy SovietConstructionYard near start 0 0
+0: reveal
+1: spawn w1 me SovietWallPiece at 1483.43 1445.41 facing 0
+3: report w1
+4: placegrid cy SovietPowerPlant 1542.83 1445.41 315
+4: ifr4new GGC_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place no
+4: ifr4old GGC_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place yes
+5: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 cell 114 69 FB
+# (R40C-5 / M-42, GGC_RA3_PLACESHAPE_OLD: the footprint is the PlacementShape when there is one, IDA round 40 4F6940 / 98C300,
+# E1): AlliedBaseDefense on a lattice point, 4 cells (its Shapes 1: the centre's); SovietSuperWeapon 12 (its Shapes 8)
+7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_PLACESHAPE_OLD placegrid cy AlliedBaseDefense 1524.44 1445.41 315 foot 4
+7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4old GGC_RA3_PLACESHAPE_OLD placegrid cy AlliedBaseDefense 1524.44 1445.41 315 foot 1
+7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_PLACESHAPE_OLD placegrid cy SovietSuperWeapon 3000 2000 315 foot 12
+7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4old GGC_RA3_PLACESHAPE_OLD placegrid cy SovietSuperWeapon 3000 2000 315 foot 8
+10: quit

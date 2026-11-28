@@ -1331,6 +1331,30 @@ Bool BaseHeightMapRenderObjClass::isCliffCell(Real x, Real y)
 }
 
 //=============================================================================
+// BaseHeightMapRenderObjClass::isNoBuildCell
+//=============================================================================
+/** OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 -> 8E5530, E1) the map's buildability plane at the vertex
+	* border + (int)(x * 0.1) (the original's border - (int)(x * -0.1)), y alike, held to [0, extent - 2] as isCliffCell's */
+//=============================================================================
+Bool BaseHeightMapRenderObjClass::isNoBuildCell(Real x, Real y)
+{
+	if (m_map == nullptr)
+		return false;
+	WorldHeightMap *logicHeightMap = TheTerrainVisual?TheTerrainVisual->getLogicHeightMap():m_map;
+	Int iX = (Int)(x * 0.1f) + logicHeightMap->getBorderSizeInline();
+	Int iY = (Int)(y * 0.1f) + logicHeightMap->getBorderSizeInline();
+	if (iX < 0)
+		iX = 0;
+	if (iY < 0)
+		iY = 0;
+	if (iX >= (logicHeightMap->getXExtent()-1))
+		iX = logicHeightMap->getXExtent()-2;
+	if (iY >= (logicHeightMap->getYExtent()-1))
+		iY = logicHeightMap->getYExtent()-2;
+	return logicHeightMap->getNoBuildState(iX, iY);
+}
+
+//=============================================================================
 //=============================================================================
 Bool BaseHeightMapRenderObjClass::showAsVisibleCliff(Int xIndex, Int yIndex) const
 {

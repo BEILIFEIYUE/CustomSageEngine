@@ -69,6 +69,7 @@ void RA3BuildabilityModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Area", RA3BuildabilityModuleData::parseArea, nullptr, offsetof(RA3BuildabilityModuleData, m_areas) },
 		{ "BuildOn", RA3BuildabilityModuleData::parseBuildOn, nullptr, offsetof(RA3BuildabilityModuleData, m_buildOn) },
 		{ "RA3RestrictedArea", RA3BuildabilityModuleData::parseRestrictedArea, nullptr, offsetof(RA3BuildabilityModuleData, m_restrictedArea) },
+		{ "RA3PlacementShape", RA3BuildabilityModuleData::parseRestrictedArea, nullptr, offsetof(RA3BuildabilityModuleData, m_placementShape) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -314,13 +315,35 @@ void addShape(GeometryType type, Real major, Real minor, const Coord3D &at, Real
 		}
 }
 
+/// OpenCNC (rules 4, terrain package R40C-5 / M-42; IDA round 40 4F6940 / 98C300 / 4F6490, E1) Geometry's PlacementShape is a
+/// building's footprint in place of all its Shapes (the placement's areas and ground, the StructurePlacementBehavior and BLOCKED
+/// areas, the cells a building put down keeps, the grid): rules 4, GGC_RA3_PLACESHAPE_OLD not 1. Collision, the pathfinder's
+/// classification and the object overlap test keep the Shapes
+Bool placeShapeOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PLACESHAPE_OLD");
+	return !(v && v[0] == '1');
+}
 /// the cells a building's footprint takes: each of its shapes
 void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real tx, Cells &out)
 {
 	out.clear();
 	const GeometryInfo &g = what->getTemplateGeometryInfo();
 	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
-	if (!shapes || shapes->empty())
+	// (rules 4, R40C-5) its PlacementShape, its Offset turned with it, alone
+	const RA3BuildabilityModuleData *pd = placeShapeOn() ? RA3Buildability::dataOf(what) : nullptr;
+	if (pd && pd->m_placementShape.shape != 0)
+	{
+		const RA3BuildabilityModuleData::RestrictedArea &a = pd->m_placementShape;
+		const Real cs = DETMATH_cosf(angle), sn = DETMATH_sinf(angle);
+		Coord3D at = pos;
+		at.x += a.x * cs - a.y * sn;
+		at.y += a.x * sn + a.y * cs;
+		addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, angle, tx, out);
+	}
+	else if (!shapes || shapes->empty())
 		addShape(g.getGeomType(), g.getMajorRadius(), g.getMinorRadius(), pos, angle, tx, out);
 	else
 		for (size_t i = 0; i < shapes->size(); ++i)
@@ -522,6 +545,306 @@ Bool oldRule()
 	const bool gridOld = GGC_LOGIC_ENV("GGC_RA3_BUILDGRID_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDGRID_OLD")[0] == '1';
 	const bool areaOld = GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD")[0] == '1';
 	return gridOld || areaOld;
+}
+// --- OpenCNC (rules 4, the terrain package; claude_docs/terrain_1128.md; IDA round 40 C: claude_docs/r40_result_C.md and its second part) ---
+
+/// the cells in the original's order (4EFEC0's list): by j, then by i, each once
+void sortJI(Cells &c)
+{
+	std::sort(c.begin(), c.end(), [](const std::pair<Int, Int> &a, const std::pair<Int, Int> &b)
+	          { return a.second != b.second ? a.second < b.second : a.first < b.first; });
+	c.erase(std::unique(c.begin(), c.end()), c.end());
+}
+
+/// (R40C-1 / R40C-4; 4E7590's second step, E1) the cell's four corners strictly inside the map (as groundFlatEnough's)
+Bool cornersInside(Int i, Int j, Real tx, const Region3D &extent)
+{
+	for (Int k = 0; k < 4; ++k)
+	{
+		Real x, y;
+		toWorld(30.0f * (i + (k & 1)), 30.0f * (j + (k >> 1)), tx, x, y);
+		if (x <= extent.lo.x || y <= extent.lo.y || x >= extent.hi.x || y >= extent.hi.y)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/// (4E7590's third step) the cell's centre within AllowedHeightVariationForBuildingPlacement (3.0; the data never sets it) of
+/// each of its 8 neighbours' (as groundFlatEnough's)
+Bool cellFlat(Int i, Int j, Real tx)
+{
+	const Real h = cellHeight(i, j, tx);
+	for (Int dj = -1; dj <= 1; ++dj)
+		for (Int di = -1; di <= 1; ++di)
+			if ((di != 0 || dj != 0) && fabsf(cellHeight(i + di, j + dj, tx) - h) > 3.0f)
+				return FALSE;
+	return TRUE;
+}
+
+/// (R40C-2; 4DD250, E1: gs27.c, replayed line by line in claude_docs/r40_C_tools/fill4dd250.py; this code gives the same as it
+/// for every cell 0..259 x 0..259 of map_mp_2_feasel1's grid: diag/e63/ut) the original's polygon fill on the 20-unit lattice:
+/// the repeated points dropped; from the highest point (y least, then x least) the left edge backwards and the right edge
+/// forwards, their x in 1/256 from half a row on; each row's X from the left edge rounded to the right edge rounded (both
+/// in); the last row as the edges go on (mostly empty). The guards (8) only stop what the points 4E08F0 hands it never make
+void fill4DD250(Int *a1, Int *a2, Int n, Cells &out)
+{
+	Int v7 = 1;
+	for (Int k = 1; k < n; ++k)
+		if (a1[k] != a1[v7 - 1] || a2[k] != a2[v7 - 1])
+		{
+			a1[v7] = a1[k];
+			a2[v7] = a2[k];
+			++v7;
+		}
+	Int v13 = v7;
+	while (v13 > 2 && a1[0] == a1[v13 - 1] && a2[0] == a2[v13 - 1])
+		--v13;
+	if (v13 < 3)
+		return;
+	Int v15 = 0, v49 = 0;
+	for (Int k = 1; k < v13; ++k)
+	{
+		if (a2[k] < a2[v15] || (a2[k] == a2[v15] && a1[k] < a1[v15]))
+			v15 = k;
+		if (a2[k] > v49)
+			v49 = a2[k];
+	}
+	Int v48 = a2[v15];
+	if (v48 == v49)
+		return;
+	auto prev = [v13](Int k) { return k != 0 ? k - 1 : v13 - 1; };
+	auto next = [v13](Int k) { return k + 1 != v13 ? k + 1 : 0; };
+	const Int v23 = prev(v15), v24 = a1[v15];
+	Int v54 = a2[v23] - v48, v53 = 0, v52 = 0;
+	Bool left = FALSE, right = FALSE;
+	if (v54 > 0)
+	{
+		v53 = ((a1[v23] - v24) * 256) / v54;
+		v52 = v53 / 2 + v24 * 256;
+		left = TRUE;
+	}
+	Int v55 = v23;
+	for (Int guard = 0; a2[v15] == a2[next(v15)] && guard < 8; ++guard)
+		v15 = next(v15);
+	const Int v27 = a2[next(v15)] - a2[v15], v28 = a1[v15];
+	Int v58 = v27, v57 = 0, v56 = 0;
+	if (v27 > 0)
+	{
+		v57 = ((a1[next(v15)] - v28) * 256) / v27;
+		v56 = v57 / 2 + v28 * 256;
+		right = TRUE;
+	}
+	Int v30 = next(v15);
+	if (!left || !right)
+		return;
+	while (v48 <= v49)
+	{
+		const Int lx = (v52 + 128) / 256, rx = (v56 + 128) / 256;
+		for (Int x = lx; x <= rx; ++x)
+			out.push_back(std::make_pair(x, v48));
+		v52 += v53;
+		++v48;
+		if (--v54 == 0)
+			for (Int guard = 0; guard < 8; ++guard)
+			{
+				const Int v40 = prev(v55), v42 = a2[v40] - a2[v55];
+				if (v42 < 0)
+					break;
+				const Int v44 = a1[v55];
+				v54 = v42;
+				if (v42 > 0)
+				{
+					v53 = ((a1[v40] - v44) * 256) / v42;
+					v52 = v53 / 2 + v44 * 256;
+				}
+				v55 = prev(v55);
+				if (v42 != 0)
+					break;
+			}
+		v56 += v57;
+		if (--v58 == 0)
+			for (Int guard = 0; guard < 8; ++guard)
+			{
+				const Int v46 = a2[next(v30)] - a2[v30];
+				if (v46 < 0)
+					break;
+				const Int v47 = a1[v30];
+				v58 = v46;
+				if (v46 > 0)
+				{
+					v57 = ((a1[next(v30)] - v47) * 256) / v46;
+					v56 = v57 / 2 + v47 * 256;
+				}
+				v30 = next(v30);
+				if (v46 != 0)
+					break;
+			}
+	}
+}
+
+/// (R40C-2; 4E08F0, E1: ter40.c) the 20-unit cells a cell (i, j) of 30 asks about: its corners P1, P2, P3, P0 on the map by
+/// the grid's matrix (x = S v + S u - S tx, y = S v - S u + S tx, the floats in that order: toWorld's matrix; STAND-IN, the
+/// original's this[46] / this[47] not read, R40C-20), each to the 20-unit lattice ((int)(c * 0.05 + 0.5)), filled by 4DD250
+void cells20(Int i, Int j, Real tx, Cells &out)
+{
+	out.clear();
+	const Real m46 = -(SQRT_HALF * tx), m47 = SQRT_HALF * tx;
+	const Real u = (Real)(30 * i), v = (Real)(30 * j), u1 = u + 30.0f, v1 = v + 30.0f;
+	const Real a[4] = {u1, u1, u, u}, b[4] = {v, v1, v1, v};
+	Int xs[4], ys[4];
+	for (Int k = 0; k < 4; ++k)
+	{
+		const Real sb = SQRT_HALF * b[k], sa = SQRT_HALF * a[k];
+		const Real x = (sb + sa) + m46, y = (sb + -sa) + m47;
+		xs[k] = (Int)(x * 0.05f + 0.5f);
+		ys[k] = (Int)(y * 0.05f + 0.5f);
+	}
+	fill4DD250(xs, ys, 4, out);
+}
+
+/// (R40C-3 / R40C-4; 4D9550's ground part, E1) whether a 20-unit cell (of the ground: 4E08F0 asks for layer 1) refuses a
+/// building that may stand where buildOn says: the map's buildability plane at (20X, 20Y) (plane: GGC_RA3_BUILD_PLANE_OLD not
+/// 1), the cell's bit 0x40000 (never set in our cells: R31-1), its type 0 / 3 / 9 without land, 1 without water, 7 without
+/// deep water, 2 always; the other types go on to the objects' part (ours: the object overlap test, STAND-IN). A cell off the
+/// pathfinder's cells: not looked at
+Bool cell20Refuses(const Pathfinder *pf, Int X, Int Y, UnsignedInt buildOn, Bool plane)
+{
+	const Pathfinder::RA3Cell *c = pf->ra3Cell(X, Y);
+	if (!c)
+		return FALSE;
+	if (plane && TheTerrainLogic->isNoBuildCell((Real)(20 * X), (Real)(20 * Y)))
+		return TRUE;
+	if ((c->flags & 0x40000) != 0)
+		return TRUE;
+	switch (c->type & 0xF)
+	{
+		case 0:
+		case 3:
+		case 9:
+			return (buildOn & RA3BuildabilityModuleData::BUILD_ON_LAND) == 0;
+		case 1:
+			return (buildOn & RA3BuildabilityModuleData::BUILD_ON_WATER) == 0;
+		case 7:
+			return (buildOn & RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER) == 0;
+		case 2:
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+/// (R40C-4) the 30 -> 20 ground step of a cell (i, j): whether one of its 20-unit cells refuses (the first: X, Y); none looked
+/// at without the pathfinder's cells (4DD250's gate: TheAI's pathfinder with its map made)
+Bool terrain30(Int i, Int j, Real tx, UnsignedInt buildOn, Bool plane, Int *X, Int *Y)
+{
+	const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	if (!pf || !pf->ra3Spot20Cells())
+		return FALSE;
+	Cells c20;
+	c20.reserve(8);
+	cells20(i, j, tx, c20);
+	for (const std::pair<Int, Int> &c : c20)
+		if (cell20Refuses(pf, c.first, c.second, buildOn, plane))
+		{
+			*X = c.first;
+			*Y = c.second;
+			return TRUE;
+		}
+	return FALSE;
+}
+
+/// (R40C-17; 4F6490 / 4F6880 / 7EF570, E1) an object that keeps its footprint's cells from the next building: a live structure
+/// (STRUCTURE, not CLEARED_BY_BUILD), from its creation (under construction too). STAND-IN: the original's water test not made;
+/// its cells worked out when asked (from its place, angle and template: those of its creation)
+Bool takesCells(const Object *o)
+{
+	return !o->isEffectivelyDead() && o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_CLEARED_BY_BUILD);
+}
+
+/// (R40C-6; 4DFF50 through 4E7480, E1 + E2) a BLOCKED area's filter refuses that building: those its EXCEPT list names (or
+/// their equivalents: 4DFF50's ExcludeThing), those its ONLY list does not; no list: none
+Bool areaRefuses(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what)
+{
+	Bool listed = FALSE;
+	for (const AsciiString &o : a.objects)
+	{
+		if (o.compareNoCase(what->getName()) == 0)
+			listed = TRUE;
+		else if (const ThingTemplate *t = TheThingFactory ? TheThingFactory->findTemplate(o, FALSE) : nullptr)
+			listed = what->isEquivalentTo(t);
+		if (listed)
+			break;
+	}
+	return a.only ? !listed : listed;
+}
+
+/// (R40C-6; 4EFCC0, E1) an area of the BLOCKED placement type (BuildPlacementTypes & 0x10: the ore nodes')
+Bool blockedArea(const RA3BuildabilityModuleData::Area &a)
+{
+	if (a.radiusX <= 0 || a.radiusY <= 0)
+		return FALSE;
+	for (const AsciiString &t : a.types)
+		if (t.compareNoCase("BLOCKED") == 0)
+			return TRUE;
+	return FALSE;
+}
+
+/// (R40C-6; 4F6490 / 7EF540, E1) an object whose BLOCKED areas are on the grid: a live structure, not CLEARED_BY_BUILD, not
+/// under construction (one with a StructureUnpackUpdate from its unpack's end, 4F6490: the ore nodes have one, UnpackTime 0;
+/// one loaded from the map without it at its creation, 7EF540). STAND-IN: LOADED_FROM_MAP not looked at (only the ore nodes
+/// have such an area); its cells worked out when asked (the original's at its registration: the same ground unless a
+/// building flattened it since)
+Bool blocksCells(const Object *o)
+{
+	return !o->isEffectivelyDead() && o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_CLEARED_BY_BUILD) &&
+	       !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
+}
+
+/// (R40C-6; 4EFCC0, E1) whether the cell (i, j) is one of that object's BLOCKED area's: the box along the object's axes
+/// (span: 4EB070's box), less the cells whose centre's height is further from the object's than the area's
+/// AllowedBuildabilityHeightVariation (50)
+Bool inBlocked(const Object *o, const RA3BuildabilityModuleData::Area &a, const Span &s, Int i, Int j, Real tx)
+{
+	return s.has(i, j) && !(a.heightVariation >= 0 && fabsf(cellHeight(i, j, tx) - o->getPosition()->z) > a.heightVariation);
+}
+
+/// (R40C-1) for the grid: the cells near pos that other structures' footprints take (taken, R40C-17) and those of the
+/// BLOCKED areas whose filters refuse that building (blocked, R40C-6), each sorted
+void gatherKept(const ThingTemplate *what, const Coord3D &pos, Real reach, Real tx, Bool footprints, Bool areas, Cells &taken,
+                Cells &blocked)
+{
+	taken.clear();
+	blocked.clear();
+	if (!ThePartitionManager || (!footprints && !areas))
+		return;
+	static const NameKeyType key = NAMEKEY("RA3Buildability");
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, reach, FROM_BOUNDINGSPHERE_2D);
+	MemoryPoolObjectHolder hold(iter);
+	Cells theirs;
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (footprints && takesCells(o))
+		{
+			footprint(o->getTemplate(), *o->getPosition(), o->getOrientation(), tx, theirs);
+			taken.insert(taken.end(), theirs.begin(), theirs.end());
+		}
+		const RA3BuildabilityModuleData *d =
+		    areas && blocksCells(o) && o->findUpdateModule(key) ? RA3Buildability::dataOf(o->getTemplate()) : nullptr;
+		if (!d)
+			continue;
+		for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+		{
+			if (!blockedArea(a) || !areaRefuses(a, what))
+				continue;
+			const Span s = span(o->getPosition()->x, o->getPosition()->y, o->getOrientation(), a.radiusX, a.radiusY, tx);
+			for (Int j = s.jlo; j < s.jhi; ++j)
+				for (Int i = s.ilo; i < s.ihi; ++i)
+					if (inBlocked(o, a, s, i, j, tx))
+						blocked.push_back(std::make_pair(i, j));
+		}
+	}
+	std::sort(taken.begin(), taken.end());
+	std::sort(blocked.begin(), blocked.end());
 }
 } // namespace RA3BuildGrid
 
@@ -795,6 +1118,208 @@ const Object *RA3Buildability::restrictedCellAt(const Coord3D &pos)
 }
 
 
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, the terrain package; claude_docs/terrain_1128.md; IDA round 40 C: claude_docs/r40_result_C.md and its second part)
+namespace
+{
+const Real DISPLAY_RADIUS = 90.0f;	// (BuildSystemSettings' BuildabilityDisplayRadius; its BuildabilityDisplayShape: CYLINDER)
+
+Bool switchOld(const char *v)
+{
+	return v && v[0] == '1';
+}
+
+/// (R40C-6) the ore nodes' BLOCKED areas keep out the buildings their filters refuse (rules 4, the grid rule;
+/// GGC_RA3_ORE_BLOCKED_OLD=1: not, as before)
+Bool oreBlockedOn()
+{
+	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_ORE_BLOCKED_OLD"));
+}
+
+/// (R40C-17) the structures' footprint cells keep the next building out (rules 4, the grid rule; GGC_RA3_FOOTPRINT_BLOCK_OLD=1:
+/// not, as before)
+Bool footprintBlockOn()
+{
+	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_BLOCK_OLD"));
+}
+
+/// (R40C-3) the 30 -> 20 step reads the map's buildability plane (GGC_RA3_BUILD_PLANE_OLD=1: not)
+Bool planeOn()
+{
+	return !switchOld(GGC_LOGIC_ENV("GGC_RA3_BUILD_PLANE_OLD"));
+}
+
+/// while whyNotHere judges an original replay's player's building (the original put it there): the 30 -> 20 ground rule's
+/// refusal goes to the log and it stands, as canPlace's
+Bool s_originalsPlace = FALSE;
+} // namespace
+
+Bool RA3Buildability::cell20On()
+{
+	return Pathfinder::ra3Rules4Game() && gridGroundRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_BUILD_CELL20_OLD"));
+}
+
+void RA3Buildability::footprintCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
+{
+	out.clear();
+	if (!what || !TheTerrainLogic)
+		return;
+	RA3BuildGrid::footprint(what, pos, angle, RA3BuildGrid::translation(), out);
+	RA3BuildGrid::sortJI(out);
+}
+
+void RA3Buildability::displayCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
+{
+	out.clear();
+	if (!what || !TheTerrainLogic)
+		return;
+	const Real tx = RA3BuildGrid::translation();
+	const Real r = what->getTemplateGeometryInfo().getBoundingCircleRadius() + DISPLAY_RADIUS;
+	RA3BuildGrid::Cells all, foot;
+	RA3BuildGrid::addShape(GEOMETRY_CYLINDER, r, r, pos, angle, tx, all);
+	RA3BuildGrid::footprint(what, pos, angle, tx, foot);
+	for (const std::pair<Int, Int> &c : all)
+		if (!std::binary_search(foot.begin(), foot.end(), c))
+			out.push_back(c);
+	RA3BuildGrid::sortJI(out);
+}
+
+void RA3Buildability::cellVerdicts(const ThingTemplate *what, const Player *player, const Coord3D &pos, Real /*angle*/,
+                                  const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out)
+{
+	out.assign(cells.size(), 3);
+	const RA3BuildabilityModuleData *d = dataOf(what);
+	if (!d || !player || !TheTerrainLogic)
+		return;
+	const Real tx = RA3BuildGrid::translation();
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	const Bool cell20 = cell20On(), plane = planeOn();
+	// (what keeps a cell out: other structures' footprints, the BLOCKED areas that refuse it; gathered once, as the areas)
+	const Real reach = what->getTemplateGeometryInfo().getBoundingCircleRadius() + DISPLAY_RADIUS + 300.0f;
+	RA3BuildGrid::Cells taken, blocked, one(1);
+	RA3BuildGrid::gatherKept(what, pos, reach, tx, footprintBlockOn(), oreBlockedOn(), taken, blocked);
+	Search search;
+	for (size_t k = 0; k < cells.size(); ++k)
+	{
+		const Int i = cells[k].first, j = cells[k].second;
+		one[0] = cells[k];
+		Coord3D centre;
+		RA3BuildGrid::toWorld(30.0f * i + 15.0f, 30.0f * j + 15.0f, tx, centre.x, centre.y);
+		centre.z = 0;
+		Int X = 0, Y = 0;
+		UnsignedByte code = 0;
+		// 4E7480: in an area of the player's that takes it, not kept out; then 4E7590's corners, slope, 30 -> 20
+		if (RA3BuildGrid::uncovered(what, d->m_placementType, one, player, tx) != 0)
+			code = 3;
+		else if (std::binary_search(taken.begin(), taken.end(), cells[k]) || std::binary_search(blocked.begin(), blocked.end(), cells[k]) ||
+		         restrictedCellAt(centre))
+			code = 1;
+		else if (!RA3BuildGrid::cornersInside(i, j, tx, extent))
+			code = 1;
+		else if (!RA3BuildGrid::cellFlat(i, j, tx))
+			code = 2;
+		else if (cell20 && RA3BuildGrid::terrain30(i, j, tx, d->m_buildOn, plane, &X, &Y))
+			code = 1;
+		out[k] = code;
+	}
+}
+
+Int RA3Buildability::terrainCells(const ThingTemplate *what, const Coord3D &pos, Real angle)
+{
+	if (!what || !TheTerrainLogic)
+		return 0;
+	const Real tx = RA3BuildGrid::translation();
+	RA3BuildGrid::Cells cells;
+	RA3BuildGrid::footprint(what, pos, angle, tx, cells);
+	RA3BuildGrid::sortJI(cells);
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	const UnsignedInt buildOn = buildOnOf(what);
+	const Bool plane = planeOn();
+	static const bool gridLog = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] != '0';
+	for (const std::pair<Int, Int> &c : cells)
+	{
+		Int code = 0, X = -1, Y = -1;
+		const char *why = "";
+		if (!RA3BuildGrid::cornersInside(c.first, c.second, tx, extent))
+			code = 1, why = "a corner off the map";
+		else if (!RA3BuildGrid::cellFlat(c.first, c.second, tx))
+			code = 2, why = "not flat enough";
+		else if (RA3BuildGrid::terrain30(c.first, c.second, tx, buildOn, plane, &X, &Y))
+			code = 1, why = "a 20-unit cell refuses it";
+		if (code == 0)
+			continue;
+		// (as canPlace: an original replay's player's building stands where the original put it, the log says so)
+		if (s_originalsPlace || gridLog)
+			fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f facing %.1f: %s (the ground, 30 -> 20: cell %d,%d %s, 20-unit cell %d,%d)%s\n",
+			        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, angle * 180.0f / PI,
+			        s_originalsPlace ? "our rule refuses" : "refused", c.first, c.second, why, X, Y,
+			        s_originalsPlace ? ", the original put it there" : "");
+		if (!s_originalsPlace)
+			return code;
+	}
+	return 0;
+}
+
+const Object *RA3Buildability::footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
+{
+	if (!what || !footprintBlockOn() || !ThePartitionManager || !TheTerrainLogic)
+		return nullptr;
+	const Real tx = RA3BuildGrid::translation();
+	RA3BuildGrid::Cells mine, theirs;
+	RA3BuildGrid::footprint(what, pos, angle, tx, mine);	// (by i, then j)
+	if (mine.empty())
+		return nullptr;
+	// (their cells lie within their bounding circles and a cell's corner: those near enough)
+	const Real reach = what->getTemplateGeometryInfo().getBoundingCircleRadius() + 150.0f;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, reach, FROM_BOUNDINGSPHERE_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (!RA3BuildGrid::takesCells(o))
+			continue;
+		RA3BuildGrid::footprint(o->getTemplate(), *o->getPosition(), o->getOrientation(), tx, theirs);
+		for (const std::pair<Int, Int> &cell : theirs)
+			if (std::binary_search(mine.begin(), mine.end(), cell))
+				return o;
+	}
+	return nullptr;
+}
+
+const Object *RA3Buildability::oreBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
+{
+	if (!what || !oreBlockedOn() || !ThePartitionManager || !TheTerrainLogic)
+		return nullptr;
+	const Real tx = RA3BuildGrid::translation();
+	RA3BuildGrid::Cells mine;
+	RA3BuildGrid::footprint(what, pos, angle, tx, mine);
+	if (mine.empty())
+		return nullptr;
+	// (the data's BLOCKED areas: the ore nodes' 120 x 105, within 170 of their objects)
+	static const NameKeyType key = NAMEKEY("RA3Buildability");
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, 400.0f, FROM_CENTER_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (!RA3BuildGrid::blocksCells(o) || !o->findUpdateModule(key))
+			continue;
+		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
+		if (!d)
+			continue;
+		for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+		{
+			if (!RA3BuildGrid::blockedArea(a) || !RA3BuildGrid::areaRefuses(a, what))
+				continue;
+			const RA3BuildGrid::Span s = RA3BuildGrid::span(o->getPosition()->x, o->getPosition()->y, o->getOrientation(), a.radiusX,
+			                                                a.radiusY, tx);
+			for (const std::pair<Int, Int> &cell : mine)
+				if (RA3BuildGrid::inBlocked(o, a, s, cell.first, cell.second, tx))
+					return o;
+		}
+	}
+	return nullptr;
+}
 //-------------------------------------------------------------------------------------------------
 Bool RA3Buildability::gridGroundRule()
 {
@@ -1207,6 +1732,34 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, keeper->getTemplate()->getName().str(),
 		        (unsigned)keeper->getID());
 	}
+	// OpenCNC (rules 4, terrain package R40C-6 / R40C-17; claude_docs/terrain_1128.md) not where an ore node's BLOCKED area keeps
+	// it out (its filter: the three refineries; RA3Buildability::oreBlockedBy, GGC_RA3_ORE_BLOCKED_OLD=1: not looked at), nor on
+	// a cell of another structure's footprint on the placement grid (RA3Buildability::footprintBlockedBy,
+	// GGC_RA3_FOOTPRINT_BLOCK_OLD=1: not looked at). As above: where an original replay's player put it, it stands (the log says
+	// so); and the 30 -> 20 ground rule's refusal too (RA3Buildability::terrainCells)
+	const Bool original = RA3OriginalReplay::active() && ThePlayerList && player == ThePlayerList->getLocalPlayer();
+	if (const Object *node = RA3Buildability::oreBlockedBy(what, pos, angle))
+	{
+		if (!original)
+			return "the ground is not free: an ore node keeps it free for its miners (BLOCKED area)";
+		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses (the BLOCKED area of %s %u), the original put it there\n",
+		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, node->getTemplate()->getName().str(),
+		        (unsigned)node->getID());
+	}
+	if (const Object *other = RA3Buildability::footprintBlockedBy(what, pos, angle))
+	{
+		if (!original)
+			return "the ground is not free: a cell of another building's footprint (the placement grid)";
+		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses (a footprint cell of %s %u), the original put it there\n",
+		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, other->getTemplate()->getName().str(),
+		        (unsigned)other->getID());
+	}
+	struct OriginalsPlace
+	{
+		Bool was;
+		explicit OriginalsPlace(Bool on) : was(s_originalsPlace) { s_originalsPlace = on; }
+		~OriginalsPlace() { s_originalsPlace = was; }
+	} originalsPlace(original);
 	switch (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
 	                                                  BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
 	                                                  yard, player))

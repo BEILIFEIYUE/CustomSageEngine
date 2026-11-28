@@ -130,6 +130,11 @@ public:
 		Real x = 0, y = 0, z = 0;
 	};
 	RestrictedArea m_restrictedArea;
+	/// OpenCNC (rules 4, terrain package R40C-5 / M-42; IDA round 40 4F6940 / 98C300 / 4F6490, E1) Geometry's PlacementShape:
+	/// RA3PlacementShape = <BOX | CYLINDER | SPHERE> <major> <minor> <height> <x> <y> <z> (its Offset in the building's frame);
+	/// none: shape 0. Under rules 4 the building's footprint on the placement grid in place of all its Shapes
+	/// (RA3BuildGrid::footprint; GGC_RA3_PLACESHAPE_OLD=1: the Shapes, as before)
+	RestrictedArea m_placementShape;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseArea(INI *ini, void *instance, void *store, const void *userData);
@@ -188,6 +193,32 @@ public:
 	/// area takes the placement grid's cell at pos (restrictedBy's test, for that one cell), nullptr: none. As restrictedBy: rules 4
 	/// only, GGC_RA3_REFINERY_ZONE_OLD=1: none. Reads only
 	static const Object *restrictedCellAt(const Coord3D &pos);
+	/// OpenCNC (rules 4, the terrain package; claude_docs/terrain_1128.md; IDA round 40 C, claude_docs/r40_result_C.md and its second part)
+	/// (R40C-1) the placement grid's cells of that building's footprint there (RA3BuildGrid::footprint: its PlacementShape
+	/// under rules 4, R40C-5), in the original's order (by j, then by i)
+	static void footprintCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out);
+	/// (R40C-1; 4F6940, E1) the display cells round it: the cells of the circle of its bounding radius (ours: its geometry's
+	/// bounding circle, STAND-IN, R40C-16) + BuildabilityDisplayRadius (90; BuildabilityDisplayShape CYLINDER) whose centres
+	/// are in it, less its footprint's, by j then i
+	static void displayCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out);
+	/// (R40C-1; 4E7590 / 4EFEC0, E1 + E2) each cell's verdict for that building as the original's: 3 not in an area of the
+	/// player's that takes it, 1 kept out (another building's footprint cell, a StructurePlacementBehavior area, an ore node's
+	/// BLOCKED area that refuses it), 1 a corner off the map, 2 the slope, 1 the 30 -> 20 ground (R40C-4; not looked at under
+	/// GGC_RA3_BUILD_CELL20_OLD=1: the caller's), else 0. What stands in the cell: not looked at (the caller's). Reads only
+	static void cellVerdicts(const ThingTemplate *what, const Player *player, const Coord3D &pos, Real angle,
+	                          const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out);
+	/// (R40C-4) the ground test is the original's 30 -> 20 one (rules 4, the ground rule, GGC_RA3_BUILD_CELL20_OLD not 1)
+	static Bool cell20On();
+	/// (R40C-4; 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1) the footprint's cells one by one, by j then i: the four corners inside
+	/// the map, the slope (3.0 against the 8 neighbours), the 20-unit cells the corners span (the map's buildability plane,
+	/// R40C-3; their type against where it may stand): 0 it may stand, 1 restricted terrain, 2 not flat enough
+	static Int terrainCells(const ThingTemplate *what, const Coord3D &pos, Real angle);
+	/// (R40C-17; 4F6490 / 4E7480, E1) the live structure one of whose footprint cells that building's footprint there takes,
+	/// nullptr: none. Rules 4 only; GGC_RA3_FOOTPRINT_BLOCK_OLD=1: none, as before
+	static const Object *footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
+	/// (R40C-6; 4EFCC0 / 4E7480 / 4DFF50, E1 + E2) the object (an ore node) whose BLOCKED area's cells that building's footprint
+	/// there takes, its filter refusing it (the three refineries), nullptr: none. Rules 4 only; GGC_RA3_ORE_BLOCKED_OLD=1: none
+	static const Object *oreBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
 	/// whether an area takes that building (its placement type, the area's filter)
 	static Bool areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType);
 	/// whether this building's areas take that building there (its centre in one: the rule before IDA round 12)

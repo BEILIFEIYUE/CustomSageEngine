@@ -23,7 +23,7 @@ timebase: 15
 2: expect ay construct AlliedAirfield building
 # (game_allies: built in 228 frames) put down at 241 (the second place only if the first could not)
 240: expect ay construct AlliedAirfield ready
-241: ay place af AlliedAirfield at 1515 2384 facing 0
+241: ay place af AlliedAirfield at 1475 2374 facing 0
 241: ay place af AlliedAirfield at 1245 2534 facing 0
 242: expect af status UNDER_CONSTRUCTION
 259: expect af constructed > 40

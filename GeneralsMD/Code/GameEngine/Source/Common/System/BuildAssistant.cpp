@@ -1097,6 +1097,21 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 			return LBC_RESTRICTED_TERRAIN;
 		}
 
+		// OpenCNC (rules 4, terrain package R40C-4; IDA round 40 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1; claude_docs/terrain_1128.md)
+		// Red Alert 3's ground test, cell by cell of the footprint on the placement grid (by j, then i): its corners inside the
+		// map, its slope, the 20-unit cells its corners span (the map's buildability plane, their type against where the building
+		// may stand: RA3Buildability::terrainCells); no samples every 10 (the original has none). GGC_RA3_BUILD_CELL20_OLD=1: the
+		// samples, as before
+		if( build && RA3Buildability::cell20On() )
+		{
+			const Int ground = RA3Buildability::terrainCells( build, *worldPos, angle );
+			if( ground == 1 )
+				return LBC_RESTRICTED_TERRAIN;
+			if( ground == 2 )
+				return LBC_NOT_FLAT_ENOUGH;
+			return LBC_OK;
+		}
+
 		//
 		// check the footprint of where the structure would go to be clear of any non-buildable
 		// tiles and to make sure there isn't a restricted tile and to make sure it's "flat" enough
