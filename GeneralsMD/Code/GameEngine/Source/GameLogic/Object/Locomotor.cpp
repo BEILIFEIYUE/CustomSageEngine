@@ -56,6 +56,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameClient/FXList.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include <algorithm>	// OpenCNC (rules 4, T22A-4): the hold tables
 
 
 static const Real DONUT_TIME_DELAY_SECONDS=2.5f;
@@ -906,6 +907,7 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 //-------------------------------------------------------------------------------------------------
 Locomotor::~Locomotor()
 {
+	ra3HoldLeave();	// OpenCNC (rules 4, T22A-4: 787F60 / 787FB0 -> 75BEF0) out of its hold table
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1312,6 +1314,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 																							 Real onPathDistToGoal, Real desiredSpeed, Bool *blocked)
 {
 	setFlag(MAINTAIN_POS_IS_VALID, false);
+	ra3HoldLeave();	// OpenCNC (rules 4, T22A-4: its next path, 7D7BA0 -> 75BEF0) out of its hold table
 	if (UnitTrace::g_enabled)
 		UnitTrace::locoMove(obj, goalPos, onPathDistToGoal, desiredSpeed);	// OpenCNC (T1)
 
@@ -1641,6 +1644,7 @@ Real Locomotor::ra3BrakePerStep(const Object *obj) const
 void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSpeed, Real extraDistance, Bool blocked)
 {
 	setFlag(MAINTAIN_POS_IS_VALID, false);
+	ra3HoldLeave();	// OpenCNC (rules 4, T22A-4: its next path, 7D7BA0 -> 75BEF0) out of its hold table
 	PhysicsBehavior *physics = obj->getPhysics();
 	if (physics == nullptr || mover == nullptr)
 		return;
@@ -3288,6 +3292,7 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 	{
 		m_maintainPos = *obj->getPosition();
 		setFlag(MAINTAIN_POS_IS_VALID, true);
+		ra3HoldJoin(obj);	// OpenCNC (rules 4, T22A-4: 7D8120 -> 778800) another's circle?
 	}
 
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
@@ -3379,6 +3384,125 @@ static void ra3FacingLog( const Object *obj, Real to, const char *who )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, T22A-4; IDA R37-45 (r27 sm27.c 26962-27021 778800, 26919-26959 714AB0; r28 w28.c 1219- 7149A0),
+	E1 + E2; the original's t22a t39j (R39B-29), E3: at f1499 983's 7149A0(986) = 0, 986 not holding yet; at f1505 986's
+	7149A0(983) = 1, then 7772C0 twice on one table, 983's entry first, then its own) the hold record (AI+428) as a winged
+	one begins to hold (7D8120 calls 778800 on its first frame): with a CirclingRadius (its locomotor template's +88 above
+	0) it looks for a holder to join (714AB0: none when it is in its own table already; else within 300 of it in the plane
+	(CB1644, E2), of its player, not itself, the first that 7149A0 takes: an AI and a current locomotor with a
+	CirclingRadius, no locomotor goal (AI+548 == 0), a centre (AI+444..452 not all 0), this one's plane distance to that
+	centre at most 100 (CB164C; 200, CB1648, when both have the same formation not 0, AI+468: E2), fewer than 4 in its
+	table (none counts)). Found: both into that one's table (made if it has none; 7772C0 twice, that one first), its centre
+	this one's, which it circles (its maintain point); else its centre is where it began. On the winged mover
+	(RA3Mover::wingsOn: rules 4), not over its pad (isRA3Vertical) nor hovering after its take-off (S-E2b: 7DCFD0's case
+	2, not 7D8120), unless GGC_RA3_CIRCLE_JOIN_OLD=1. STAND-IN: the query's order (the nearest first here; the
+	original's: E0), 714C50's slide from where it began to the table's centre (AI+460 / AI+464, whose writer is not
+	exported: none here), 744100's radius factor per member and 7D02D0's follower speed (+28; the tables CB1614 / CB15E4:
+	E0; 1 here), an entry added twice (7772C0: once here); the record is the current locomotor's, not saved */
+static Bool ra3CircleJoinOn(const Object* obj)
+{
+	return RA3Mover::wingsOn(obj) && !(GGC_LOGIC_ENV("GGC_RA3_CIRCLE_JOIN_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLE_JOIN_OLD")[0] == '1');
+}
+
+void Locomotor::ra3HoldJoin(Object* obj)
+{
+	if (obj == nullptr || m_template->m_appearance != LOCO_WINGS || isRA3Vertical() || !ra3CircleJoinOn(obj))
+		return;
+	AIUpdateInterface *ai = obj->getAI();
+	const JetAIUpdate *jet = ai != nullptr ? ai->getJetAIUpdate() : nullptr;
+	if ((jet != nullptr && jet->ra3Hover(nullptr)) || m_template->m_ra3CirclingRadius <= 0.0f)
+		return;
+	const ObjectID me = obj->getID();
+	Locomotor *found = nullptr;
+	Object *other = nullptr;
+	const Bool inOwn = m_ra3HoldTable != nullptr &&
+		std::find(m_ra3HoldTable->ids.begin(), m_ra3HoldTable->ids.end(), me) != m_ra3HoldTable->ids.end();
+	if (!inOwn)
+	{
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, 300.0f, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o != nullptr; o = iter->next())
+		{
+			if (o == obj || o->getControllingPlayer() != obj->getControllingPlayer())
+				continue;
+			AIUpdateInterface *oai = o->getAI();
+			Locomotor *ol = oai != nullptr ? oai->getCurLocomotor() : nullptr;
+			if (ol == nullptr || ol->m_template->m_ra3CirclingRadius <= 0.0f || oai->hasLocomotorGoal() || !ol->m_ra3HoldHasCentre)
+				continue;
+			const Coord3D &centre = ol->m_ra3HoldCentre;
+			if (centre.x == 0.0f && centre.y == 0.0f && centre.z == 0.0f)
+				continue;
+			const Real dx = obj->getPosition()->x - centre.x, dy = obj->getPosition()->y - centre.y;
+			const Real within = obj->getFormationID() != NO_FORMATION_ID && obj->getFormationID() == o->getFormationID() ? 200.0f : 100.0f;
+			if (dx * dx + dy * dy > within * within)
+				continue;
+			if (ol->m_ra3HoldTable != nullptr && ol->m_ra3HoldTable->ids.size() >= 4)
+				continue;
+			found = ol;
+			other = o;
+			break;
+		}
+	}
+	if (found != nullptr)
+	{
+		if (found->m_ra3HoldTable == nullptr)
+		{
+			found->m_ra3HoldTable = new RA3HoldTable;
+			found->m_ra3HoldTable->refs = 1;
+			found->m_ra3HoldOwner = other->getID();
+		}
+		RA3HoldTable *table = found->m_ra3HoldTable;
+		if (std::find(table->ids.begin(), table->ids.end(), other->getID()) == table->ids.end())
+			table->ids.push_back(other->getID());
+		if (std::find(table->ids.begin(), table->ids.end(), me) == table->ids.end())
+			table->ids.push_back(me);
+		if (m_ra3HoldTable != table)
+		{
+			ra3HoldLeave();
+			m_ra3HoldTable = table;
+			++table->refs;
+		}
+		m_ra3HoldOwner = me;
+		m_ra3HoldCentre = found->m_ra3HoldCentre;
+		m_maintainPos = m_ra3HoldCentre;
+	}
+	else
+		m_ra3HoldCentre = m_maintainPos;
+	m_ra3HoldHasCentre = TRUE;
+}
+
+/** OpenCNC (rules 4, T22A-4: 75BEF0, E1) out of its hold table (its entry taken off; the table freed by the last one) */
+void Locomotor::ra3HoldLeave()
+{
+	RA3HoldTable *table = m_ra3HoldTable;
+	if (table == nullptr)
+		return;
+	m_ra3HoldTable = nullptr;
+	std::vector<ObjectID>::iterator it = std::find(table->ids.begin(), table->ids.end(), m_ra3HoldOwner);
+	if (it != table->ids.end())
+		table->ids.erase(it);
+	if (--table->refs <= 0)
+		delete table;
+}
+
+Real Locomotor::ra3HoldRadius(Real own) const
+{
+	if (m_ra3HoldTable == nullptr || m_ra3HoldTable->ids.size() < 2)
+		return own;
+	Real sum = 0.0f;
+	for (std::vector<ObjectID>::const_iterator it = m_ra3HoldTable->ids.begin(); it != m_ra3HoldTable->ids.end(); ++it)
+	{
+		const Object *o = TheGameLogic->findObjectByID(*it);
+		const AIUpdateInterface *ai = o != nullptr ? o->getAI() : nullptr;
+		const Locomotor *l = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+		if (l != nullptr)
+			sum += l->m_template->m_ra3CirclingRadius;
+	}
+	const Real average = sum / (Real)m_ra3HoldTable->ids.size();
+	return average != 0.0f ? average : own;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physics)
 {
 	DEBUG_ASSERTCRASH(getFlag(MAINTAIN_POS_IS_VALID), ("invalid maintain pos"));
@@ -3388,8 +3512,10 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 	// centre, 0.75 of its distance plus 0.25 of CirclingRadius (a positive radius clockwise: the sign is the radius's, 7D02D0
 	// 2307-2316, r27 C W-4), the facing straight at it (no turn rate: D-3's cap not used) and a straight step to it
 	// (RA3Mover::holdStep), Z by the lift as before. The centre is the maintain point: where it began to hold (778800's
-	// single rule, r27 C 27.2.2 / r28 C 28.3.2, E1; STAND-IN: 714AB0's joining of another holder's circle (7149A0: 100 /
-	// 200, fewer than 4) is not done: only for several holders with a CirclingRadius of one player).
+	// single rule, r27 C 27.2.2 / r28 C 28.3.2, E1); rules 4 (T22A-4, the air package 4) unless GGC_RA3_CIRCLE_JOIN_OLD=1
+	// (as before: never joined), one with a CirclingRadius joins another holder's circle as it begins (ra3HoldJoin: 778800
+	// -> 714AB0 -> 7149A0: within 100 / 200 of its centre, fewer than 4) and circles that centre at its table's radius
+	// (ra3HoldRadius: 7440D0).
 	// W-1 (r27 C, E1: 7D02D0 2185-2194 + 6DCFC0; r34 E R34-46 (7)): at the centre (each axis within 0.001) the direction is
 	// the heading plus pi (so the first spot is 0.25 R ahead, 11.25 degrees off the heading); GGC_RA3_W_HOLDFACING_OLD=1:
 	// the heading (isNearlyZero), as 11-10's W.
@@ -3407,7 +3533,9 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 			nullAccel.zero();
 			physics->applyMotiveForce(&nullAccel);
 			const BodyDamageType wbdt = obj->getBodyModule()->getDamageState();
-			Real radius = m_template->m_circlingRadius;
+			// (rules 4, T22A-4: 7440D0, E1) in a table of two or more (ra3HoldJoin): its members' CirclingRadius on average;
+			// else as before. STAND-IN: 744100's factor per member (the table CB1614: E0) 1
+			Real radius = ra3HoldRadius(m_template->m_circlingRadius);
 			if (radius == 0.0f)
 				radius = calcMinTurnRadius(wbdt, nullptr);
 			Real aim = PI - PI/16;

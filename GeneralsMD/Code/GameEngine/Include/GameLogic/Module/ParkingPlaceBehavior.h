@@ -52,6 +52,7 @@ public:
 	Bool					m_ra3Bones;				// OpenCNC (Red Alert 3, R6.6): its bones are Runway<col>Park<row>Han from 0, those alone
 	AsciiString		m_ra3HelipadBone;	// OpenCNC (Red Alert 3, R6.6): where the helipad's aircraft come out (else HeliPark01)
 	Int						m_ra3LimitedSpots;	// OpenCNC (rules 4, R38-11 (3)): its LimitedProductionAircraftSpots, its share of its player's limit
+	Real					m_ra3QueueDistance;	// OpenCNC (rules 4, PD-2): its QueueDistance (the XSD's 100): the landing queue's points
 
 	ParkingPlaceBehaviorModuleData()
 	{
@@ -66,6 +67,7 @@ public:
 		m_parkInHangars = false;
 		m_ra3Bones = false;
 		m_ra3LimitedSpots = 0;
+		m_ra3QueueDistance = 100.0f;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -84,6 +86,7 @@ public:
 			{ "RA3Bones",					     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3Bones ) },
 			{ "RA3HelipadBone",			     INI::parseAsciiString, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3HelipadBone ) },
 			{ "RA3LimitedProductionAircraftSpots", INI::parseInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3LimitedSpots ) },
+			{ "RA3QueueDistance", INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3QueueDistance ) },
 //			{ "ExtraHealAmount4Helicopters",  INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_extraHealAmount4Helicopters ) },
 
 
@@ -181,6 +184,13 @@ public:
 	/// object's first update: a carrier moves; without the bone, the object's place, as buildInfo). FALSE: not RA3Bones, or
 	/// id holds no pad. Reads only
 	Bool ra3PadNow( ObjectID id, Coord3D *pos, Real *orient ) const;
+	/// OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1 + E2: 763790, park34.c) an aircraft's 1020 asks to land here: its
+	/// pad already, or (the queue empty and a pad free for it): a pad reserved (as reserveSpace), *point on it, its status
+	/// 171 CLEARED_FOR_LANDING on, TRUE; else it joins the queue (at its end, once) and *point is this airfield's place +-
+	/// QueueDistance in x, then in y (the logic's random integers, Rand_rangeInt(-Q, Q)), FALSE (JetAIUpdate::ra3RequestLanding)
+	Bool ra3RequestLanding( Object *jet, Real parkingOffset, Coord3D *point );
+	/// (PD-2: 74C5F0, rally36.c 1348-1371, E1) id out of the landing queue (54's exit)
+	void ra3LeaveLandingQueue( ObjectID id );
 
 private:
 
@@ -244,4 +254,9 @@ private:
 
 	Coord3D m_heliRallyPoint;
 	Bool m_heliRallyPointExists;				///< Only move to the rally point if this is true
+
+	void ra3ServeLandingQueue();				///< OpenCNC (rules 4, PD-2: 7DEE00) see the .cpp
+	void ra3MakeRoom();							///< OpenCNC (rules 4, PD-2: 7B1590) see the .cpp
+	Coord3D ra3QueuePoint() const;			///< OpenCNC (rules 4, PD-2) its place +- QueueDistance (two random integers)
+	std::vector<ObjectID> m_ra3LandingQueue;	///< OpenCNC (rules 4, PD-2: the module's +0x58) the aircraft waiting to land, in order
 };

@@ -40,7 +40,7 @@
 4000: ifr4new GGC_RA3_PAD_KEPT_OLD expect objects AlliedAntiGroundAircraft = 5
 4000: ifr4old GGC_RA3_PAD_KEPT_OLD expect objects AlliedAntiGroundAircraft = 4
 4000: expect vv#1 height < 8
-4000: ifr4new GGC_RA3_PAD_KEPT_OLD expect vv#4 height > 20
+4000: ifr4old GGC_RA3_LANDING_QUEUE_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_PAD_KEPT_OLD expect vv#4 height > 20
 4000: ifr4new GGC_RA3_PAD_KEPT_OLD expect vv#4 distance near af 0 0 < 120
 4000: ifr4old GGC_RA3_PAD_KEPT_OLD expect vv#4 height < 8
 # vv#1 out again: new, its pad freed and taken by vv#4
@@ -52,3 +52,8 @@
 # an airfield with no rally point is in 54 as it is made, so the first sortie is from 54 too and lets the pads go; back,
 # each takes the first free pad (line 22: "the pads kept in flight both ways" hold with it =1). The checks are
 # unchanged: all four are back on pads before the second sortie, which these lines are about.
+# (rules 4, air package 4, E55 11-28; GGC_RA3_LANDING_QUEUE_OLD, PD-2: the original's landing queue, IDA round 39 B
+# R39B-15, E1 + E2) new: vv#4 finds no pad, is queued (763790) and af makes room for it (7B1590: the fifth, on its pad,
+# whole and full, is sent off), so vv#4 is down on that pad by 4000 (line 43 with it =1: the STAND-IN, waiting over af).
+# The calibration run e55a4c2 (claude_docs/air4_1127.md).
+4000: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#4 height < 8

@@ -7107,6 +7107,9 @@ State *makeJetNeutral( StateMachine *machine, const SageFsm::StateDef &def )
 /// not ported), so a waiting 1009 takes the first free pad itself (in the order of their updates, not of a queue: the
 /// coordinator 11-23); 718300 (ReturnToProducerSpecialPower) left out (E0). Rules 4 (Pathfinder::ra3Rules4Game) unless
 /// GGC_RA3_PAD_KEPT_OLD=1 (the pad kept while it flies, none taken in 1009: as before)
+/// (rules 4, PD-2, air package 4; IDA round 39 B R39B-15, E1 + E2) that STAND-IN is replaced by the original's landing
+/// queue (JetAIUpdate::ra3LandingQueueOn: 1020 asks the airfield, 763790; 1009 only waits; the airfield clears the
+/// queue's head, 7DEE00, or makes room, 7B1590; 54's exit takes it out, 74C5F0) unless GGC_RA3_LANDING_QUEUE_OLD=1
 static Bool padKeptNew()
 {
 	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD")[0] == '1' );
@@ -7119,7 +7122,26 @@ class RA3RequestClearanceState : public SageState
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3RequestClearanceState, "RA3RequestClearanceState" )
 public:
 	RA3RequestClearanceState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
-	virtual StateReturnType onEnter() override { return answer(); }
+	/// (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7F3830 -> 739720 -> 763790) with the landing queue on
+	/// (JetAIUpdate::ra3LandingQueueOn): the airfield clears it at once ((its queue empty and a pad free) or a pad already
+	/// its: a pad reserved, status 171, the machine's point on the pad -> -1, 1019) or queues it (the machine's point the
+	/// airfield's place +- QueueDistance in x and y, the logic's random integers -> -2: 1 there, then 1009). Not mapped: the
+	/// machine's +124 (7F3830 writes 0; the jets' 6114D0 never picks: 6DD200). Else (or no airfield) as before (answer)
+	virtual StateReturnType onEnter() override
+	{
+		if ( JetAIUpdate::ra3LandingQueueOn() )
+			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
+			{
+				Coord3D point;
+				const Int cleared = jet->ra3RequestLanding( &point );
+				if ( cleared >= 0 )
+				{
+					getMachine()->setGoalPosition( &point );
+					return cleared ? STATE_SUCCESS : STATE_FAILURE;
+				}
+			}
+		return answer();
+	}
 	virtual StateReturnType update() override { return answer(); }
 	virtual void onExit( StateExitType status ) override { }
 protected:
@@ -7152,7 +7174,9 @@ public:
 	{
 		// (rules 4, R38-11 (2), GGC_RA3_PAD_KEPT_OLD; STAND-IN for 763790's landing queue, the coordinator 11-23) no pad
 		// yet: the first free one now, if there is one (JetAIUpdate::ra3TryPad); granted then (S2: a pad kept is 171)
-		if ( padKeptNew() )
+		// (rules 4, PD-2: 7F3A40 only waits for 171, E1) with the landing queue on (JetAIUpdate::ra3LandingQueueOn) the
+		// airfield clears it (ParkingPlaceBehavior's update), it takes no pad itself
+		if ( padKeptNew() && !JetAIUpdate::ra3LandingQueueOn() )
 		{
 			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
 				jet->ra3TryPad();
@@ -8305,7 +8329,11 @@ public:
 		if ( field == nullptr )
 			return STATE_FAILURE;
 		Coord3D at = *field->getPosition();
-		jet->ra3PadPosition( &at );
+		// (rules 4, PD-2; IDA round 38 B and round 26 D 26.4.5, E1: 81EE40 / 81ED60 reserve no pad, the goal the airfield's
+		// place; 1020's 763790 reserves) with the landing queue on (JetAIUpdate::ra3LandingQueueOn) none reserved here, but
+		// at a helipad (its landing place, as before)
+		if ( !JetAIUpdate::ra3LandingQueueOn() || obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+			jet->ra3PadPosition( &at );
 		getMachine()->setGoalObject( field );
 		getMachine()->setGoalPosition( &at );
 		return enterChild();
@@ -8330,6 +8358,10 @@ public:
 		{
 			Object *obj = getMachineOwner();
 			RA3WeaponStatuses::set( obj, "CLEARED_FOR_LANDING", FALSE );
+			// (rules 4, PD-2: 7F38B0 -> 74C5F0, E1) out of its airfield's landing queue (JetAIUpdate::ra3LandingQueueOn)
+			if ( JetAIUpdate::ra3LandingQueueOn() )
+				if ( JetAIUpdate *queued = dynamic_cast<JetAIUpdate *>( obj->getAI() ) )
+					queued->ra3LeaveLandingQueue();
 			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( obj->getAI() ) )
 				jet->ra3ReleasePad();
 		}

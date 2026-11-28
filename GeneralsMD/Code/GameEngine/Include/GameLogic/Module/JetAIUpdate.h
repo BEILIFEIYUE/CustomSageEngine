@@ -160,6 +160,15 @@ public:
 	/// (rules 4, R38-11 (2), STAND-IN for 763790's landing queue: the coordinator 11-23) its 1009 waiting for a pad: the
 	/// first free pad at its airfield reserved for it, if there is one; true: it has one (made at a helipad: false)
 	Bool ra3TryPad();
+	/// OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1 + E2: 763790, 7F3A40, 7DEE00, 7B1590, 74C5F0) the original's
+	/// landing queue at its airfield (ParkingPlaceBehavior::ra3RequestLanding / ra3LeaveLandingQueue and its update): on in
+	/// a rules-4 game unless GGC_RA3_PAD_KEPT_OLD=1 or GGC_RA3_LANDING_QUEUE_OLD=1 (then ra3TryPad's STAND-IN, as before)
+	static Bool ra3LandingQueueOn();
+	/// (PD-2: 1020's enter 7F3830 -> 763790) 1: cleared (a pad reserved, *point on it, status 171 on); 0: queued (*point
+	/// its airfield's place +- QueueDistance); -1: no airfield with a ParkingPlaceBehavior, or made at a helipad
+	Int ra3RequestLanding( Coord3D *point );
+	/// (PD-2: 54's exit 7F38B0 -> 74C5F0) out of its airfield's landing queue
+	void ra3LeaveLandingQueue();
 	/// (F10) its airfield: its producer's, else (gone) a suitable one, then its producer, as JetOrHeliReturnForLandingState
 	/// finds one; nullptr: none
 	Object *ra3Airfield();

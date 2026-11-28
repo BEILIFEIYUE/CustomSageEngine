@@ -1,0 +1,57 @@
+# Rules 4, T22A-4 (air package 4, GGC_RA3_CIRCLE_JOIN_OLD; IDA R37-45, E1 + E2: 778800 -> 714AB0 -> 7149A0, 7772C0,
+# 7440D0; the original's t22a t39j (R39B-29), E3: two Vindicators sent to one point, the second's 7149A0 of the first
+# true, 7772C0 twice, the two on one circle). Two Vindicators of af: vA to a point P, vB later to P + 80 (within 100 of
+# vA's centre, where vA began to hold). New: vB joins vA's table and circles vA's centre (radius their CirclingRadius on
+# average, 60); =1: vB circles where it began to hold, 80 off.
+# Ours (the calibration runs e55a4c2 / e55a4c3, claude_docs/air4_1127.md; the file's times twice the logic frames): vA
+# circles (1525, 1285), radius 58; new vB on that circle, 57.7-58.0 from it from logic 740 on; =1 vB round (1605, 1286),
+# 22-138 from vA's centre, the far side (about 137) every 60 logic frames from 760.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 60000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+2: af produce AlliedAntiGroundAircraft 2
+1000: find vA AlliedAntiGroundAircraft near af 51 -24
+1000: find vB AlliedAntiGroundAircraft near af 51 36
+1000: expect vA height < 8
+1000: expect vB height < 8
+1010: vA move near af 0 -1000
+1200: vB move near af 80 -1000
+# new: vB on vA's circle; =1: on its own, 80 off (the far side every 60 logic frames)
+1520: expect vA distance at 1525 1285 < 70
+1520: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1520: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1520: report vA vB
+1640: expect vA distance at 1525 1285 < 70
+1640: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1640: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1640: report vA vB
+1760: expect vA distance at 1525 1285 < 70
+1760: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1760: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1760: report vA vB
+1880: expect vA distance at 1525 1285 < 70
+1880: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1880: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1880: report vA vB
+2000: expect vA distance at 1525 1285 < 70
+2000: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2000: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2000: report vA vB
+2120: expect vA distance at 1525 1285 < 70
+2120: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2120: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2120: report vA vB
+2240: expect vA distance at 1525 1285 < 70
+2240: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2240: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2240: report vA vB
+2360: expect vA distance at 1525 1285 < 70
+2360: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2360: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2360: report vA vB
+2401: quit

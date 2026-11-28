@@ -1,0 +1,65 @@
+# Rules 4, AIR3-16 (air package 4, GGC_RA3_TAKEOFF_ENTER_STEP_OLD; IDA round 39 B R39B-11, E1: 8006A0, UnitAITakeOffState's
+# enter, ends with its own update; the original's t38k / t38w, E3: that update is 7F3980's call on point 0, which sets the
+# explicit point before its test, so it goes nowhere; the climb begins with the next call, the same frame's AI update when
+# the order came before it: t38k 1398, cmd 11 at f24517 (before its AI update), 1002 done at f24529, 12 frames; t38w drone
+# 1325, made at f13075 with its 1002 (no AI update that frame), done at f13084, 9 frames). New (the enter's update, then
+# toward the point it had before the test) and =1 (no update at the enter, toward point 1 at once: the STAND-IN) are frame
+# for frame the same here, so every line holds both ways. In messages mode the order is a GameMessage, carried out at the
+# start of the next frame (t 251), before the AI updates, as the original's 787500; in the direct mode (air3_vstep.txt) it
+# is given at the end of the frame (RA3Game::update, after the AI updates), so there 1002 is done 13 frames after the order
+# line (AIR3-10 was that). A carrier's drone: made at t 21, done at t 30 (9 frames, t38w); a Vindicator: 1002 entered and
+# the first climb step (20) at t 251, done at t 263 (12, t38k); the Apollo (10 a frame) done at t 354.
+# Ours (the calibration run e55a4c4, claude_docs/air4_1127.md; logic = t + 2).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the sea west of the
+#   start position for the carrier, as air3_reload.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: money 20000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
+0: spawn ef enemy AlliedAirfield at 1100 2280 facing 180
+2: a2 produce AlliedAntiGroundAircraft
+2: af produce AlliedFighterAircraft
+3: cv attack ef
+# the carrier's first drone: made at t 21 into its 1002, done at t 30 (9 frames, t38w 1325)
+20: expect objects AlliedAttackDrone = 0
+21: expect objects AlliedAttackDrone = 1
+22: find d1 AlliedAttackDrone near cv 0 0
+22: expect d1 fsm 14:10>1002
+29: expect d1 fsm 14:10>1002
+30: expect d1 fsm 14:10>1
+# on their pads
+240: find vi AlliedAntiGroundAircraft near a2 0 0
+240: find ap AlliedFighterAircraft near af 0 0
+240: expect vi height < 8
+240: expect ap height < 8
+# the Vindicator: the order carried out at t 251, 1002 entered and up 20 that frame; still in it at 262 (at the top); done
+# at 263 (12 frames, t38k 1398)
+250: vi move near a2 0 -400
+251: expect vi fsm 4:1>1002
+251: expect vi height > 20
+262: expect vi fsm 4:1>1002
+262: expect vi height > 174
+263: expect vi fsm 4:1>86
+# the Apollo: 10 a frame, thirds within 25; done at 354
+330: ap move near af 0 -400
+331: expect ap fsm 2:1>1002
+331: expect ap height > 12
+353: expect ap fsm 2:1>1002
+354: expect ap fsm 2:1>86
+22: report d1
+26: report d1
+30: report d1
+250: report vi
+251: report vi
+252: report vi
+262: report vi
+263: report vi
+331: report ap
+353: report ap
+354: report ap
+400: quit

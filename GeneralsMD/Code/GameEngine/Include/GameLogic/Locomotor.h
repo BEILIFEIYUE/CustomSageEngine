@@ -375,6 +375,13 @@ public:
 	/// centre follows its master: RA3SlavedUpdate)
 	const Coord3D* ra3MaintainPos() const { return getFlag(MAINTAIN_POS_IS_VALID) ? &m_maintainPos : nullptr; }
 	void ra3SetMaintainPos(const Coord3D& pos) { m_maintainPos = pos; setFlag(MAINTAIN_POS_IS_VALID, true); }
+	/// OpenCNC (rules 4, T22A-4; IDA R37-45, E1: 778800 / 714AB0 / 7149A0) a winged holder joins another's circle as it
+	/// begins to hold (see the .cpp; GGC_RA3_CIRCLE_JOIN_OLD); out of its table as it moves on (75BEF0) or goes
+	void ra3HoldJoin(Object* obj);
+	void ra3HoldLeave();
+	/// (T22A-4: 7440D0 = 7435B0(record, 1), E1) in a table of two or more: its members' CirclingRadius on average (one not
+	/// there: 0); else, or 0, own
+	Real ra3HoldRadius(Real own) const;
 	Real getCirclingRadius() const { return m_template->m_circlingRadius; }
 	/// OpenCNC (rules 4, F10 S5; IDA round 23 B 23.4.5.2): Red Alert 3's AttackPathTrailDistance (the locomotor
 	/// template's +324): 80DD30's "too close to strafe" (0.75 of it)
@@ -652,6 +659,14 @@ private:
 	Bool m_ra3StartTurn = FALSE;				///< OpenCNC (S3-3): a move has started: it turns to its path first (ra3StartTurn); not saved
 	Real m_ra3WingsRadius = -1.0f;			///< OpenCNC (round 17, E1: 6AD3A0): its turning radius times its scale, picked when its path was built (ra3NewPath); -1: none yet; not saved
 	Bool m_ra3WingsMove = FALSE;				///< OpenCNC (round 17): moving on wings now (locoUpdate_moveTowardsPosition): it turns by ra3WingsTurnRadius
+	/// OpenCNC (rules 4, T22A-4; IDA R37-45, E1: the hold record AI+428) the table of the holders that share its circle
+	/// (+0: their IDs; shared by its holders, freed by the last one out), whose it is (to leave it), its centre (+16..+24)
+	/// once set; not saved, not in the CRC
+	struct RA3HoldTable { std::vector<ObjectID> ids; Int refs; };
+	RA3HoldTable* m_ra3HoldTable = nullptr;
+	ObjectID m_ra3HoldOwner = INVALID_ID;
+	Bool m_ra3HoldHasCentre = FALSE;
+	Coord3D m_ra3HoldCentre;
 
 
 };

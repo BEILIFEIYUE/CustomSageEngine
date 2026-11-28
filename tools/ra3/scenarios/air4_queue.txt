@@ -1,0 +1,65 @@
+# Rules 4, PD-2 and PD-5 (air package 4, GGC_RA3_LANDING_QUEUE_OLD; IDA round 39 B R39B-15 / R39B-17 and its p2 5a, E1 +
+# E2): an aircraft whose 1020 finds no pad free joins its airfield's landing queue (763790) and waits round a point near
+# the field (its place +- QueueDistance 100, x then y); the airfield's update sorts the queue (7A1EF0: damaged +1, a clip
+# not full +1, its own +1, the larger first), clears its head for a pad free (7DEE00: a pad reserved, status 171; 1009
+# goes on) or, none free, sends the first aircraft on a pad that is PARKED_AT_AIRFIELD, at full health and full (7B1590 /
+# 7A1E10) to such a point (cmd 0), which lets its pad go. Here four Vindicators of af: vv#3 / vv#4 stay on their pads,
+# hurt (mended there, so they can be sent off only once whole); vv#1 / vv#2 go out to attack (their pads let go as they
+# leave 54) and af queues two more on those pads (PD-5: a pad free for each, reserved as queued, E1; a third is not
+# queued, no pad free though the player has 6 of its 8); vv#2 is hurt on its way. Empty, both come back and find no pad
+# (two taken, two reserved for the two being made). New: both queued (vv#1 first); once whole, vv#3 and then vv#4 are
+# sent off and vv#2 (damaged: the larger key) is cleared first, then vv#1; =1 (the STAND-IN, ra3TryPad: 1009 takes the
+# first pad free itself; none is ever free here) both wait over af, vv#3 / vv#4 stay.
+# No recording of a full airfield (E3: none); the rule the original's (E1), the timings ours.
+# Ours (the calibration run e55a4c3, claude_docs/air4_1127.md; the file's times twice the logic frames): new vv#1 queued
+# at logic 1026, vv#2 at 1045, vv#3 / vv#4 sent off at 1099 / 1104, vv#2 cleared at 1101, vv#1 at 1106, both down by
+# 1250; =1 both in 1009 over af to the end.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 60000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn wf enemy SovietWarFactory near start 300 -700 facing 90
+0: spawn wn enemy SovietWarFactory near start 300 -400 facing 90
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+2: af produce AlliedAntiGroundAircraft 4
+1900: group vv AlliedAntiGroundAircraft
+1900: expect objects AlliedAntiGroundAircraft = 4
+1900: vv#3 health 50
+1900: vv#4 health 50
+1901: vv#1 attack wn
+1901: vv#2 attack wf
+1905: af produce AlliedAntiGroundAircraft 2
+1907: expect af queue = 2
+1950: vv#2 health 50
+2010: af produce AlliedAntiGroundAircraft
+2012: expect af queue = 2
+# new: both queued (no pad free); vv#3 / vv#4 (healed at the airfield by now: full) sent off their pads, one by one; vv#2,
+# damaged, cleared first though it asked second (the key), then vv#1
+2204: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1019
+2204: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1
+2204: report vv
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 height < 8
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 height < 8
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#3 height > 20
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#4 height > 20
+# =1 (STAND-IN): both wait in 1009, vv#3 / vv#4 stay
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1009
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1009
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#3 height < 8
+2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#4 height < 8
+2500: report vv
+# later: new, those sent off hold round their points by af (its place +- 100); =1 the two still waiting over af
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 height < 8
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 height < 8
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#3 distance near af 0 0 < 220
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#4 distance near af 0 0 < 220
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1009
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1009
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#1 distance near af 0 0 < 130
+3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#2 distance near af 0 0 < 130
+3500: report vv
+3501: quit

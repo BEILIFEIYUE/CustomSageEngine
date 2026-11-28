@@ -46,6 +46,11 @@
 #include "GameLogic/TerrainLogic.h"
 #include "Common/Team.h"
 #include "Common/Player.h"	// OpenCNC (rules 4, R38-11 (3)): ra3AircraftSpotsFull
+#include "Common/RandomValue.h"	// OpenCNC (rules 4, PD-2): the landing queue's points
+#include "GameLogic/Weapon.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include <algorithm>
 
 
 
@@ -359,7 +364,8 @@ Bool ParkingPlaceBehavior::hasAvailableSpaceFor(const ThingTemplate* thing) cons
 	player's objects, as the original's running sums stand if they are added and taken off as their names say (when:
 	E0): an airfield while alive, built (not UNDER_CONSTRUCTION) and not being sold; such an aircraft while alive; each
 	queue entry of one (any of the player's factories) as one. Ours still needs a free pad at that airfield to queue
-	(reserveDoorForExit; the original's: E0, the coordinator 11-23 Q2). Rules 4 (Pathfinder::ra3Rules4Game) unless
+	(reserveDoorForExit), as the original does (IDA round 39 B R39B-17, E1: 723F50 -> the exit's vt+4 7636E0, 6E3B30's
+	first free pad; -1: that entry not made; PD-5). Rules 4 (Pathfinder::ra3Rules4Game) unless
 	GGC_RA3_AIRCRAFT_SPOTS_OLD=1 (no limit but the pads: as before) */
 //-------------------------------------------------------------------------------------------------
 namespace
@@ -848,6 +854,10 @@ UpdateSleepTime ParkingPlaceBehavior::update()
 	// there are generally at most only a few airfields at any given time.
 	buildInfo();
 	purgeDead();
+	// OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7DF190 -> 7DEE00) its landing queue served each update
+	// (JetAIUpdate::ra3LandingQueueOn). STAND-IN: where in 7DF190 (before or after the heal): E0, first here
+	if ( !m_ra3LandingQueue.empty() && JetAIUpdate::ra3LandingQueueOn() )
+		ra3ServeLandingQueue();
 
 	UnsignedInt now = TheGameLogic->getFrame();
 	if (now >= m_nextHealFrame)
@@ -883,6 +893,130 @@ UpdateSleepTime ParkingPlaceBehavior::update()
 	}
 
 	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, capstone 7A1EF0 / 7A1E10) a weapon with a clip (the template's +0x70)
+	not full: its ammo below its clip, or reloading it (as RA3FsmTable's 80DDD0 weaponNotFull) */
+static Bool ra3AmmoShort( const Object *obj )
+{
+	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		if ( w == nullptr || w->getClipSize() <= 0 )
+			continue;
+		if ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/** OpenCNC (rules 4, PD-2: 7A1EF0, capstone, E1) the landing queue's key: none (gone) 0; damaged (health below its
+	maximum) +1; a weapon with a clip not full +1; its owner the airfield's +1. The larger first */
+static Int ra3QueueKey( const Object *obj, const Player *owner )
+{
+	if ( obj == nullptr )
+		return 0;
+	Int key = 0;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	if ( body != nullptr && body->getHealth() < body->getMaxHealth() )
+		++key;
+	if ( ra3AmmoShort( obj ) )
+		++key;
+	if ( obj->getControllingPlayer() == owner )
+		++key;
+	return key;
+}
+
+//-------------------------------------------------------------------------------------------------
+Coord3D ParkingPlaceBehavior::ra3QueuePoint() const
+{
+	// (763790 / 7B1590, E1: Rand_rangeInt(-Q, Q) for x, then for y; Q the module data's +28, QueueDistance, E2) z its own
+	Coord3D at = *getObject()->getPosition();
+	const Int q = (Int)getParkingPlaceBehaviorModuleData()->m_ra3QueueDistance;
+	at.x += (Real)GameLogicRandomValue( -q, q );
+	at.y += (Real)GameLogicRandomValue( -q, q );
+	return at;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 763790) see the header. STAND-IN: an id already queued is not
+	added twice (the original appends; ours never asks twice in one 54) */
+Bool ParkingPlaceBehavior::ra3RequestLanding( Object *jet, Real parkingOffset, Coord3D *point )
+{
+	const ObjectID id = jet->getID();
+	if ( ( m_ra3LandingQueue.empty() && hasAvailableSpaceFor( jet->getTemplate() ) ) || hasReservedSpace( id ) )
+	{
+		PPInfo info;
+		*point = *getObject()->getPosition();
+		if ( reserveSpace( id, parkingOffset, &info ) )
+			*point = info.parkingSpace;
+		RA3WeaponStatuses::set( jet, "CLEARED_FOR_LANDING", TRUE );
+		return TRUE;
+	}
+	if ( std::find( m_ra3LandingQueue.begin(), m_ra3LandingQueue.end(), id ) == m_ra3LandingQueue.end() )
+		m_ra3LandingQueue.push_back( id );
+	*point = ra3QueuePoint();
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void ParkingPlaceBehavior::ra3LeaveLandingQueue( ObjectID id )
+{
+	m_ra3LandingQueue.erase( std::remove( m_ra3LandingQueue.begin(), m_ra3LandingQueue.end(), id ), m_ra3LandingQueue.end() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7DEE00, park34.c 113-145) the queue (not empty) sorted by its key
+	(7DE060 with 7A1EF0, the larger first; stable: 7AFCC0's insertion sort up to 28; STAND-IN past 28, the introsort's
+	order: E0); a pad free (6E3B30): the head out of the queue (74C560) and, there and alive, a pad reserved for it (vt+0x14
+	= reserveSpace, offset 0) and its status 171 on (1009 goes on); no pad free: room made (7B1590) */
+void ParkingPlaceBehavior::ra3ServeLandingQueue()
+{
+	const Player *owner = getObject()->getControllingPlayer();
+	std::vector< std::pair<Int, ObjectID> > keyed;
+	keyed.reserve( m_ra3LandingQueue.size() );
+	for ( std::vector<ObjectID>::const_iterator it = m_ra3LandingQueue.begin(); it != m_ra3LandingQueue.end(); ++it )
+		keyed.push_back( std::make_pair( ra3QueueKey( TheGameLogic->findObjectByID( *it ), owner ), *it ) );
+	std::stable_sort( keyed.begin(), keyed.end(),
+		[]( const std::pair<Int, ObjectID> &a, const std::pair<Int, ObjectID> &b ) { return a.first > b.first; } );
+	for ( size_t n = 0; n < keyed.size(); ++n )
+		m_ra3LandingQueue[n] = keyed[n].second;
+	if ( findEmptyPPI() == nullptr )
+	{
+		ra3MakeRoom();
+		return;
+	}
+	const ObjectID id = m_ra3LandingQueue.front();
+	m_ra3LandingQueue.erase( m_ra3LandingQueue.begin() );
+	Object *obj = TheGameLogic->findObjectByID( id );
+	if ( obj != nullptr && !obj->isEffectivelyDead() && reserveSpace( id, 0.0f, nullptr ) )
+		RA3WeaponStatuses::set( obj, "CLEARED_FOR_LANDING", TRUE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7B1590 with 7A1E10, capstone) no pad free for the queue: the
+	first aircraft on a pad (the pads' order) that is PARKED_AT_AIRFIELD (status 173: the object's +0x94 bit 13), at full
+	health and with every weapon with a clip full is sent (cmd 0, 571D90, source 2: CMD_FROM_AI) to this airfield's place
+	+- QueueDistance; its pad goes as it leaves 54 (7F38B0). Only it, this update */
+void ParkingPlaceBehavior::ra3MakeRoom()
+{
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+	for ( std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
+	{
+		Object *obj = it->m_objectInSpace != INVALID_ID ? TheGameLogic->findObjectByID( it->m_objectInSpace ) : nullptr;
+		if ( obj == nullptr || obj->isEffectivelyDead() || parked < 0 || !RA3WeaponStatuses::isOn( obj, parked ) )
+			continue;
+		const BodyModuleInterface *body = obj->getBodyModule();
+		if ( body == nullptr || body->getHealth() < body->getMaxHealth() || ra3AmmoShort( obj ) )
+			continue;
+		AIUpdateInterface *ai = obj->getAI();
+		if ( ai == nullptr )
+			continue;
+		const Coord3D at = ra3QueuePoint();
+		ai->aiMoveToPosition( &at, CMD_FROM_AI );
+		return;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1152,7 +1286,7 @@ void ParkingPlaceBehavior::xfer( Xfer *xfer )
 	Int i;
 
 	// version
-	const XferVersion currentVersion = 3;
+	const XferVersion currentVersion = 4;	// OpenCNC (rules 4, PD-2): 4, the landing queue
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1319,6 +1453,21 @@ void ParkingPlaceBehavior::xfer( Xfer *xfer )
 		{
 			m_nextHealFrame = 0;
 		}
+	}
+
+	// OpenCNC (rules 4, PD-2) the landing queue (empty in an older file)
+	if (version >= 4)
+	{
+		UnsignedShort queued = (UnsignedShort)m_ra3LandingQueue.size();
+		xfer->xferUnsignedShort( &queued );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_ra3LandingQueue.assign( queued, INVALID_ID );
+		for( UnsignedShort n = 0; n < queued; ++n )
+			xfer->xferObjectID( &m_ra3LandingQueue[n] );
+	}
+	else if( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_ra3LandingQueue.clear();
 	}
 
 }

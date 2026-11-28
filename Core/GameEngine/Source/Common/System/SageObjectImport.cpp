@@ -5849,6 +5849,11 @@ std::string Importer::object(const Asset &go)
 			// LIMITED_PRODUCTION_AIRCRAFT (ParkingPlaceBehavior::ra3AircraftSpotsFull)
 			if (m.has("LimitedProductionAircraftSpots") && m.getInt("LimitedProductionAircraftSpots") > 0)
 				behaviors += "    RA3LimitedProductionAircraftSpots = " + std::to_string(m.getInt("LimitedProductionAircraftSpots")) + "\n";
+			// (the air package 4, PD-2; IDA round 39 B R39B-15, E2: the module data's +28, read by 763790 / 7B1590) its
+			// QueueDistance when the data sets it (the XSD's default 100 is the module's own; the SDK's XML never sets it): the
+			// landing queue's points round the airfield (ParkingPlaceBehavior::ra3QueuePoint, GGC_RA3_LANDING_QUEUE_OLD)
+			if (m.has("QueueDistance"))
+				behaviors += "    RA3QueueDistance = " + num(m.getFloat("QueueDistance")) + "\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("CommandSetUpgrade"))

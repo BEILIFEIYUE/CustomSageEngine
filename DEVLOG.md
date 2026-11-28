@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 空军 / 机场包四：1002 进入时跑一次 update、照 7F3980 先设点再测（GGC_RA3_TAKEOFF_ENTER_STEP_OLD，AIR3-16）；机场的降落队列（GGC_RA3_LANDING_QUEUE_OLD，PD-2）；两架同去一处并成一个圈（GGC_RA3_CIRCLE_JOIN_OLD，T22A-4）；排队时要空机位 = 原版（PD-5，只改注释），默认新
+- **现象**：场景里钢锥下令后我们第 13 帧才起飞完，原版第 12 帧（AIR3-10）——查明是场景直接模式在 AI 更新之后下命令的假象，消息命令本来就是 12；但我们 1002 的结构（进入不跑 update、第一步直接走向点 1）和原版不同。机场机位全满时回来的飞机，原版进机场的降落队列、在机场附近等，机场按"受伤 / 弹药没满 / 自己人"先后放行，没空位时让停着的满血满弹飞机起飞腾位；我们（STAND-IN）每帧谁先更新谁拿空位、在机场正上方等，从不腾位。两架钢锥先后去同一处，原版后到的并进先到的圈；我们各绕各的。
+- **原因**：我们 1002 的进入只设点不走步（STAND-IN 用"第一次调用直接走向点 1"补）；降落队列（763790 / 7DEE00 / 7B1590 / 74C5F0）没移植；778800 的并组没做。
+- **依据**：（协调方 11-28 批"可以提交"）IDA 第 39 轮 R39B-11（8006A0 末尾调 update，E1）；t38k / t38w 原始 trace（7F3980 先设点再测，进入那次走向点 0 不动；1398 f24517 命令先于 AI 更新 → 12 帧；无人机 1325 出生当帧进 1002、当帧没有 AI 更新 → 9 帧，E3）、R39B-15 / p2 5a（降落队列整条，E1 + E2）、R39B-17（PD-5，E1）、R37-45 + R39B-29（778800 / 714AB0 / 7149A0 / 7772C0 / 7440D0，E1 + E2；t22a t39j f1505 986 的 7149A0(983) = 1，E3）。
+- **修改**（只在规则 4；开关设 1 照旧）：
+  - GGC_RA3_TAKEOFF_ENTER_STEP_OLD（JetAIUpdate.cpp）：ra3Vstep6FAF10 时 RA3AirVerticalState（1002）进入末尾 `return update();`，takeOffStep 走向测试之前的点（去掉 STAND-IN）。逐帧和 HEAD 一样，只有"已在顶上、没有 FLYING"进 1002 的早一帧完。
+  - GGC_RA3_LANDING_QUEUE_OLD（RA3FsmTable.cpp、JetAIUpdate.h / .cpp、ParkingPlaceBehavior.h / .cpp、SageObjectImport.cpp；要 GGC_RA3_PAD_KEPT_OLD 没设）：54 进入不预订（直升机照旧）；1020 进入问机场（ParkingPlaceBehavior::ra3RequestLanding）；1009 只等 171；机场 update 里排序、放行队首或腾位（ra3ServeLandingQueue / ra3MakeRoom）；54 退出出队；导入 RA3QueueDistance（数据写了才写，默认 100）；ParkingPlaceBehavior 存档版本 4。
+  - GGC_RA3_CIRCLE_JOIN_OLD（Locomotor.h / .cpp）：有翼移动器开始保持时 ra3HoldJoin（714AB0 / 7149A0 的条件），并进别人的表、圈心抄它的；保持半径取表里 CirclingRadius 平均；走路径 / 析构出表。
+  - PD-5：ParkingPlaceBehavior.cpp 注释（STAND-IN 字样去掉）。
+  - 场景：新 air4_takeoff（消息模式：钢锥 12 帧、无人机 9 帧，新旧都成立）/ air4_queue / air4_circle；padwait 43 按新开关分两种（老值留在 ifr4old；用户 11-27 22:45（多伦多）批："同意，和原版观察到的结果一致"）。
+- **提交**：（本条）
+- **验证**：
+  - 标定 e55a4c2 / c3 / c4：air4_takeoff 钢锥 t 251 执行命令进 1002 当帧爬 20、t 263 完（12 帧 = t38k），无人机 t 21 出生、t 30 完（9 帧 = t38w），新旧逐帧同；12 个空军场景 9 个 CRC = HEAD（air_attack / air2_strafe / freeze_pad 变，没红）；air4_queue 新做法 vv#2（受伤）先放行、两架都落，=1 两架永远等；air4_circle 新做法 vB 在 vA 的圈上（离圈心 58），=1 离 22–138。
+  - 冒烟 e55a4s3（HEAD 0ec705fc0，h 复用 e51mtf 的 d）：构建过，没有新警告，加载日志 0 新错误；将军 5 回放、规则 3 回放 0 差，m3f d = h；o = h（g3 / sg / g4 / br / ax / nx，m4n）；g3 d = h；g4 新红 0；ax 新红 0；本包场景 d / o 全绿。g4 4 局、ax 6 局、br 2 的 CRC 变（fails 没变），电脑局 0 / 21，m4n d = h：只记录。
+  - 提交作业抽查：将军 3 个回放、三个新场景和 padwait / air3_reload / air2_drone_land / air3_vstep 的 d / o = 冒烟 e55a4s3（CRC 同，失败行和预定的一样：air2_drone_land 158 是 HEAD 就有的红）。
+  - 记录 claude_docs/air4_1127.md、air4_rows.txt。
+
 ### 红警 3 · 规则 4 矿车开关包：开关交还出生时那条 cmd 9（出厂 cmd 10 记成 9）、根 6 空路径留着手里的路照走完、矿车不再自己回去采矿（GGC_RA3_STORED_ONESLOT_OLD，F-21c 修正版）；直达采矿位不登记、到骨才占、可被后到者抢（GGC_RA3_DOCK_REGISTER_OLD，T22C-5 原版 bug 照抄），默认新
 - **现象**：日本矿车回矿路上掏枪，我们当场停、收枪后接着采矿；原版照原路开到矿场入口停住，收枪也不动，不再采矿。苏联矿车运矿途中开装甲，原版照路慢速开到精炼厂门口停住、不停靠不卸货（挡别的矿车）；我们当场停、关掉后回去卸。两辆矿车抢同一采矿位，原版先直达的那辆被后走进口的抢掉登记、带着一点货永远停在采矿位；我们决定直达那帧就占码头，不出这个 bug。
 - **原因**：我们开关存的是"还在执行的那条"命令（S-A4b 判法），工作中的矿车存不到东西；禁止状态（枪 / 装甲）由 R6.1 的替身 aiIdle 停车、关掉后 m_forcePending 送回工作；根 6 空路径当场成功进 0、毁路停车。直达判定（81F0F0）我们顺手 ra3ClaimDock。

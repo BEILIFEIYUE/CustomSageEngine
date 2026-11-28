@@ -2144,6 +2144,41 @@ Bool JetAIUpdate::ra3TryPad()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15 and its p2 5a, E1 + E2) the original's landing queue replaces ra3TryPad's
+	STAND-IN: 1020's enter 7F3830 asks the airfield (763790: ra3RequestLanding), 1009 (7F3A40) only waits for status 171,
+	the airfield's update (7DEE00) clears the queue's head for a free pad or makes room (7B1590), 54's exit (7F38B0)
+	takes it out (74C5F0). In a rules-4 game unless GGC_RA3_PAD_KEPT_OLD=1 (the older way, pads kept in flight) or
+	GGC_RA3_LANDING_QUEUE_OLD=1 (ra3TryPad's STAND-IN) */
+Bool JetAIUpdate::ra3LandingQueueOn()
+{
+	return Pathfinder::ra3Rules4Game() &&
+		!( GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_KEPT_OLD")[0] == '1' ) &&
+		!( GGC_LOGIC_ENV("GGC_RA3_LANDING_QUEUE_OLD") && GGC_LOGIC_ENV("GGC_RA3_LANDING_QUEUE_OLD")[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, PD-2: 7F3830 -> 739720 -> the pad interface's vt+0x50 763790, E1) at its producer's airfield (54's
+	enter made it the airfield it goes to), with its ParkingOffset as ra3PadPosition reserves (the original's: the
+	locomotor template's +84) */
+Int JetAIUpdate::ra3RequestLanding( Coord3D *point )
+{
+	Object *jet = getObject();
+	ParkingPlaceBehavior *pp = dynamic_cast<ParkingPlaceBehavior *>( getPP( jet->getProducerID() ) );
+	if ( pp == nullptr || jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+		return -1;
+	return pp->ra3RequestLanding( jet, getJetAIUpdateModuleData()->m_parkingOffset, point ) ? 1 : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, PD-2: 7F38B0 -> 74C5F0, rally36.c 1348-1371, E1) out of its producer's airfield's landing queue */
+void JetAIUpdate::ra3LeaveLandingQueue()
+{
+	ParkingPlaceBehavior *pp = dynamic_cast<ParkingPlaceBehavior *>( getPP( getObject()->getProducerID() ) );
+	if ( pp != nullptr )
+		pp->ra3LeaveLandingQueue( getObject()->getID() );
+}
+
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (rules 4, T38-11 / AIR3-3 / AIR3-4; IDA round 32 C R32-22 and round 36 R36-09, E1: 6FAF10, the locomotor's
 /// vertical step; 8006A0 / 8007F0 / 7F3980, UnitAITakeOffState; 81EB30 / 800410 / 7F3980 / 7F3660, UnitAILandState; the
 /// original's t38w (the carrier's drones) and t38k (the Vindicators 1398 / 1401), E3) in a rules-4 game
@@ -2154,6 +2189,24 @@ static Bool ra3Vstep6FAF10()
 {
 	return Pathfinder::ra3Rules4Game() &&
 		!( GGC_LOGIC_ENV("GGC_RA3_VSTEP_6FAF10_OLD") && GGC_LOGIC_ENV("GGC_RA3_VSTEP_6FAF10_OLD")[0] == '1' );
+}
+
+/// OpenCNC (rules 4, AIR3-16; IDA round 39 B R39B-11, E1: 8006A0, UnitAITakeOffState's enter, ends with its own update
+/// (vt+0x14) and returns what that gives; the original's t38w / t38k, E3: that update is 7F3980's call on point 0, which
+/// sets the explicit point before its test, so its step goes nowhere, and the climb begins with the next call: the same
+/// frame's AI update when the order came before it (a player's order, t38k 1398 f24517: 1002 done 12 frames after it; a
+/// drone's birth command, t38w 1325 f13075: no AI update that frame, done 9 after its birth)) with ra3Vstep6FAF10, 1002's
+/// enter runs its update and takeOffStep goes toward the point it had before its test (this replaces the STAND-IN there,
+/// which went toward point 1 at once on its first call, after no update at the enter: frame for frame the same, but for
+/// a 1002 entered already within 1.0 of its top). AIR3-10's 13 frames after the order were the scenario tool's direct
+/// mode: RA3Game::update gives those orders at the end of GameLogic::update, after the AI updates (a GameMessage is
+/// carried out at the start of the next frame, before them, as the original's 787500). GGC_RA3_TAKEOFF_ENTER_STEP_OLD=1:
+/// as before. Not mapped: 8006A0 sets status 164 when that update gives -1 (the flag's meaning: E0); in the air 1002 is
+/// done at its enter, as 8006A0's first test (RA3FsmTable's HOST_UNLESS_AIRBORNE)
+static Bool ra3TakeoffEnterStep()
+{
+	return ra3Vstep6FAF10() &&
+		!( GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_ENTER_STEP_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_ENTER_STEP_OLD")[0] == '1' );
 }
 
 /** OpenCNC (rules 4, F10; the original's test16-5,6: claude_docs/test16_5_6_decode.md sections 0 / 7, E3): Red Alert 3's
@@ -2448,6 +2501,9 @@ public:
 		if (TheTerrainLogic->isUnderwater(m_at.x, m_at.y, &water) && water > surface)
 			surface = water;
 		m_endZ = surface + loco->getPreferredHeight();
+		// (rules 4, AIR3-16: 8006A0 ends with its update, E1) its call on point 0 now (ra3TakeoffEnterStep)
+		if (ra3TakeoffEnterStep())
+			return update();
 		return STATE_CONTINUE;
 	}
 
@@ -2576,7 +2632,10 @@ public:
 			++m_point;
 		if (m_point >= 2)
 			return STATE_SUCCESS;
-		const Coord3D aim = m_point == 0 ? m_pad : up;
+		// (rules 4, AIR3-16; R39B-11, E1, t38w / t38k, E3) with the enter's update (ra3TakeoffEnterStep): toward the point it
+		// had before the test (7F3980 sets it first), so the enter's call on point 0 goes nowhere and the climb begins with
+		// the next call; GGC_RA3_TAKEOFF_ENTER_STEP_OLD=1: toward the point after the test (the STAND-IN above)
+		const Coord3D aim = ra3TakeoffEnterStep() ? point : ( m_point == 0 ? m_pad : up );
 		const Real left = (Real)fabs(aim.z - m_at.z);
 		if (left > 0.0f)
 		{
