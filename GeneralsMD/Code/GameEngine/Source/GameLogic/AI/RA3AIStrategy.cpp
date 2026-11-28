@@ -257,7 +257,10 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 	const Int kind = def.kind == RA3AI::T_UNPACK_PLACEMENT && expansion ? static_cast<Int>(RA3AI::T_EXPANSION) : def.kind;
 	out.clear();
 	Coord3D home;
-	if (def.impossible || !baseCenter(home))
+	// (rules 4, KO-1) the kinds by Red Alert 3's bits: a vital kind the game's table has not got, nothing is one (a
+	// template without RA3KindOf: as before, each below)
+	const Bool ra3New = RA3AI::aiKindOfNew();
+	if ((ra3New ? def.vitalRA3.unknown : def.impossible) || !baseCenter(home))
 		return;
 	const Bool enemy = def.kind == RA3AI::T_ENEMY_STRUCTURE || def.kind == RA3AI::T_ENEMY_UNIT || def.kind == RA3AI::T_UNDER_ATTACK_BY ||
 	                   def.kind == RA3AI::T_ENEMY_UNIT_SHORE || def.kind == RA3AI::T_ENEMY_STRUCTURE_SHORE;
@@ -297,12 +300,16 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 			if ((structures && !o->isKindOf(KINDOF_STRUCTURE)) || (units && o->isKindOf(KINDOF_STRUCTURE)))
 				continue;
 			// all the vital kinds, none of the forbidden ones (likewise the statuses)
-			if (!o->getTemplate()->isKindOfMulti(def.vital, def.forbidden))
+			// (rules 4, KO-1) by Red Alert 3's bits (a template with RA3KindOf: MCV, EXPANSION_UNIT among them); else the
+			// engine's and the army's MCV / expander, as before
+			const Bool ra3Kinds = RA3AI::ra3KindsFor(o->getTemplate());
+			if (ra3Kinds ? !def.vitalRA3.allOf(o->getTemplate()) || def.forbiddenRA3.anyOf(o->getTemplate())
+			             : (ra3New && def.impossible) || !o->getTemplate()->isKindOfMulti(def.vital, def.forbidden))
 				continue;
 			if ((def.vitalStatus.any() && !o->getStatusBits().testForAll(def.vitalStatus)) ||
 			    (def.forbiddenStatus.any() && o->getStatusBits().testForAny(def.forbiddenStatus)))
 				continue;
-			if ((def.vitalMCV && !isArmyThing(o->getTemplate(), TRUE)) || (def.vitalExpander && !isArmyThing(o->getTemplate(), FALSE)))
+			if (!ra3Kinds && ((def.vitalMCV && !isArmyThing(o->getTemplate(), TRUE)) || (def.vitalExpander && !isArmyThing(o->getTemplate(), FALSE))))
 				continue;
 			if ((def.location & (onWater(*o->getPosition()) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)) == 0)
 				continue;
@@ -375,7 +382,9 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 				default:
 					continue;
 			}
-			if (!o->getTemplate()->isKindOfMulti(def.vital, def.forbidden))
+			// (rules 4, KO-1) by Red Alert 3's bits (a template with RA3KindOf); else the engine's, as before
+			if (RA3AI::ra3KindsFor(o->getTemplate()) ? !def.vitalRA3.allOf(o->getTemplate()) || def.forbiddenRA3.anyOf(o->getTemplate())
+			                                         : (ra3New && def.impossible) || !o->getTemplate()->isKindOfMulti(def.vital, def.forbidden))
 				continue;
 			if ((def.location & (onWater(*o->getPosition()) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)) == 0)
 				continue;
@@ -479,9 +488,14 @@ Bool RA3AIPlayer::teamTakes( const RA3AI::TeamDef &team, const Object *unit, con
 	if (unit->isEffectivelyDead() || unit->isKindOf(KINDOF_STRUCTURE) || unit->isKindOf(KINDOF_PROJECTILE) || !unit->getAI() ||
 	    unit->getControllingPlayer() != m_player || unit->isDisabled())
 		return FALSE;
-	if (team.include.any() && !unit->isAnyKindOf(team.include))
+	// (rules 4, KO-1) IncludeKindOf / ExcludeKindOf by Red Alert 3's bits (the names the engine has not got: FIGHTER_AIRCRAFT,
+	// SIEGE_WEAPON, MCV, ...); a unit without RA3KindOf: the engine's, as before
+	const Bool ra3Kinds = RA3AI::ra3KindsFor(unit->getTemplate());
+	if (ra3Kinds && ((team.includeRA3.any() && !team.includeRA3.anyOf(unit->getTemplate())) || team.excludeRA3.anyOf(unit->getTemplate())))
 		return FALSE;
-	if (team.exclude.any() && unit->isAnyKindOf(team.exclude))
+	if (!ra3Kinds && team.include.any() && !unit->isAnyKindOf(team.include))
+		return FALSE;
+	if (!ra3Kinds && team.exclude.any() && unit->isAnyKindOf(team.exclude))
 		return FALSE;
 	// (an MCV, a nanocore, a contained unit: not a team's; R8.8: but an MCV a team names, RetreatMCVToLand's ..., when it is
 	// not on its way to unpack)

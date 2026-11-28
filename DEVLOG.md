@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 电脑 AI KindOf 名字包（KO-1）：电脑 AI 自己的 KindOf 表按红警位号（GGC_RA3_AI_KINDOF_OLD）
+- **现象**：电脑把敌人占的科技建筑当成要打的建筑（数据里明明写了 ForbiddenKindOf NEUTRAL_TECH）；抓科技、扩张的护卫队把 V4 之类的攻城单位也带走（数据写了 ExcludeKindOf SIEGE_WEAPON）；VitalKindOf 写 SIEGE_WEAPON / CONSTRUCTION_YARD / BEACON 等的目标启发式从来不生效；只写红警名的 IncludeKindOf 变成"什么都收"。
+- **原因**：RA3AIData.cpp namedBits / RA3AIPlayer.cpp kindsOf 用 KindOfMaskType::getSingleBitFromName，只认引擎有的名字；红警专有名和 NEUTRAL_TECH（引擎叫 TECH_BUILDING）都被丢掉。
+- **依据**：SDK SkirmishAI 数据（AITargetHeuristicLibrary.xml、SovietBaseStates.xml 等，E2；计数 claude_docs/kindof_tools/xml_kindof_use.tsv）；我们的代码（E1）；claude_docs/kindof_map_1128.md 四-1、DEFERRED KO-1。
+- **改动**：规则 4 下每张表另存红警位号（RA3AI::RA3Kinds，名字经 ThingTemplate::ra3KindOfBit，和导入的 RA3KindOf 同一张表），模板有 RA3KindOf 时按它判：findTargets 两处、teamTakes、单位技能 / 玩家技能挑目标、power()、IsBuildingHeuristic、数据 ObjectFilter；impossible 只留给表里查不到的名字；各表任一 / 全部的读法照旧（原版读法等 KQ-3 (c)）。新场景 aikind_tech / aikind_siege；现有场景期望没改。
+- **验证**：冒烟 e64aks1：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志 0 新；新场景 d / o 全绿；o = h（g3 / sg / g4 / br / ax）；d = h（g3）；g4 新红 0；CRC 变化只记录：电脑局 10 / 21、br 5、g4 11、ax 1、m4n d ≠ h（各 269 / 271 和录像不同，o = h）。
+- **记录**：claude_docs/aikind_1128.md、aikind_rows.txt（AIK-1..6）。
+
 ### 红警 3 · 规则 4 地形 / 放置网格包（R40C-1 / 3 / 4 / 5 / 6 / 17、BASE1-6）：网格逐格（GGC_RA3_GRID_CELLCHECK_OLD）；buildability 位面（GGC_RA3_BUILD_PLANE_OLD）；30→20 地形（GGC_RA3_BUILD_CELL20_OLD）；PlacementShape（GGC_RA3_PLACESHAPE_OLD）；矿前 BLOCKED 区只挡精炼厂（GGC_RA3_ORE_BLOCKED_OLD）；楼按足迹格挡（GGC_RA3_FOOTPRINT_BLOCK_OLD）；按下即拖（GGC_RA3_DRAG_START_OLD），默认新
 - **现象**：放置网格的幽灵整片红、只有中间一条红、近处灰；海滩坡上周围格画成能建；矿点门前原版只拒精炼厂，我们什么都不拒；我们的地形检查是将军的 10 单位取样，和原版的 30 格 → 20 格不同（岸边能建 / 不能建的格各有几百个不一样）；基地防御 / 超武的摆放形状没读；楼和楼只按几何重叠挡；拖动 6 像素才转。
 - **原因**：makeGrid 足迹格整片按 whyNotHere、周围格 3 × 3 取样不看坡度；地形检查没照 4E7590 / 4E08F0 / 4DD250 / 4D9550；位面读进来就丢；PlacementShape 没导入；矿点的 BLOCKED 区只当许可用；楼不登记足迹格。

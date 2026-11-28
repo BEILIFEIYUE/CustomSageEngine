@@ -718,6 +718,8 @@ Real RA3AIPlayer::power( Bool own, const RA3AI::Heuristic &h ) const
 	// the worth of the units of the kinds it asks for (and of the defenses: structures that attack, when asked for);
 	// the enemies': on average, of those still in the game
 	const KindOfMaskType kinds = kindsOf(h.data, own ? "OwnKindOf" : "EnemyKindOf");
+	// (rules 4, KO-1) by Red Alert 3's bits too (a template with RA3KindOf)
+	const RA3AI::RA3Kinds kindsRA3 = RA3AI::aiKindOfNew() ? RA3AI::ra3KindsOf(h.data, own ? "OwnKindOf" : "EnemyKindOf") : RA3AI::RA3Kinds();
 	const Bool defenses = h.data.boolean(own ? "IncludeOwnDefenses" : "IncludeEnemyDefenses", TRUE);
 	Real total = 0.0f;
 	std::vector<const Player *> players;
@@ -731,7 +733,7 @@ Real RA3AIPlayer::power( Bool own, const RA3AI::Heuristic &h ) const
 			if (!defenses || !o->isKindOf(KINDOF_CAN_ATTACK))
 				continue;
 		}
-		else if (kinds.any() && !o->isAnyKindOf(kinds))
+		else if (RA3AI::ra3KindsFor(o->getTemplate()) ? kindsRA3.any() && !kindsRA3.anyOf(o->getTemplate()) : kinds.any() && !o->isAnyKindOf(kinds))
 			continue;
 		total += worth(o);
 		if (!own)
@@ -1030,6 +1032,8 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 		{
 			// one of its construction yards builds (or has built, to put down) something of those kinds (none given: anything)
 			const KindOfMaskType kinds = kindsOf(d, "KindOf");
+			// (rules 4, KO-1) by Red Alert 3's bits too (a template with RA3KindOf: SUPER_WEAPON among them)
+			const RA3AI::RA3Kinds kindsRA3 = RA3AI::aiKindOfNew() ? RA3AI::ra3KindsOf(d, "KindOf") : RA3AI::RA3Kinds();
 			Bool building = FALSE;
 			for (const Seen &s : m_seen)
 			{
@@ -1039,14 +1043,14 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 				for (Int q = 0; cq && q < cq->queueCount() && !building; ++q)
 				{
 					const ThingTemplate *t = cq->queueWhat(q);
-					building = t && (!kinds.any() || t->isAnyKindOf(kinds));
+					building = t && (RA3AI::ra3KindsFor(t) ? !kindsRA3.any() || kindsRA3.anyOf(t) : !kinds.any() || t->isAnyKindOf(kinds));
 				}
 				for (Int k = 0; cq && !building; ++k)	// (S-C2) waiting in the list
 				{
 					const ThingTemplate *t = RA3Orders::aiPendingThingAt(s.obj, k, TRUE);
 					if (t == nullptr)
 						break;
-					building = !kinds.any() || t->isAnyKindOf(kinds);
+					building = RA3AI::ra3KindsFor(t) ? !kindsRA3.any() || kindsRA3.anyOf(t) : !kinds.any() || t->isAnyKindOf(kinds);
 				}
 				if (building)
 					break;

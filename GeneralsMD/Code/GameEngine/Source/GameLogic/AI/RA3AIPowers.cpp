@@ -140,7 +140,13 @@ Bool aimable(const RA3AI::AbilityDef &a, const Object *o)
 {
 	if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE) || o->getContainedBy() || !o->isKindOf(KINDOF_SELECTABLE))
 		return FALSE;
-	if (!o->getTemplate()->isKindOfMulti(a.include, a.exclude))
+	// (rules 4, KO-1) by Red Alert 3's bits (a template with RA3KindOf); else the engine's, as before
+	if (RA3AI::ra3KindsFor(o->getTemplate()))
+	{
+		if (!a.includeRA3.allOf(o->getTemplate()) || a.excludeRA3.anyOf(o->getTemplate()))
+			return FALSE;
+	}
+	else if (!o->getTemplate()->isKindOfMulti(a.include, a.exclude))
 		return FALSE;
 	if (!(a.location & (onWater(*o->getPosition()) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)))
 		return FALSE;

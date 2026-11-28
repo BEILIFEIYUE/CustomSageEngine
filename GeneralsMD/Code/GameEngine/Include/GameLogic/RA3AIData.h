@@ -107,10 +107,33 @@ enum Account
 };
 const char *accountName(Int account);
 
+/// OpenCNC (rules 4, KO-1; E1 our code, E2 the SkirmishAI data, claude_docs/kindof_map_1128.md 4-1) a KindOf list of the
+/// data by Red Alert 3's bits (ThingTemplate::ra3KindOfBit: the table the import's RA3KindOf is in, base package 2a M-09),
+/// the names the engine has not got too (WALL_*, CIVILIAN_BUILDING, NEUTRAL_TECH, MCV, SIEGE_WEAPON, FIGHTER_AIRCRAFT, ...;
+/// the engine's masks beside it leave them out). Under rules 4 the AI's lists judge an object whose template has RA3KindOf
+/// by these (ra3KindsFor); GGC_RA3_AI_KINDOF_OLD=1, not rules 4, or a template without RA3KindOf: by the engine's masks,
+/// as before. Any / all as each list was read before (the original's reading: KQ-3 (c))
+struct RA3Kinds
+{
+	std::vector<Int> bits;            ///< the game's bits of the names
+	Bool unknown = FALSE;            ///< a name the game's table has not got
+	Bool any() const { return !bits.empty(); }
+	/// the template has one of them (none named: no)
+	Bool anyOf(const ThingTemplate *t) const;
+	/// the template has every one of them (none named: yes)
+	Bool allOf(const ThingTemplate *t) const;
+};
+/// (rules 4, KO-1) rules 4 and GGC_RA3_AI_KINDOF_OLD not set
+Bool aiKindOfNew();
+/// (rules 4, KO-1) whether the AI's KindOf lists judge this template by Red Alert 3's bits (aiKindOfNew, it has RA3KindOf)
+Bool ra3KindsFor(const ThingTemplate *t);
+/// (rules 4, KO-1) a flag set of the data (a KindOf list: its names) by Red Alert 3's bits
+RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field);
 /// an ObjectFilter of the data, against the game's objects: the things it names, the kinds of object it includes and
 /// excludes (the engine's KindOf, by name: Red Alert 3's kinds the engine has not got are left out, as by the import),
 /// the statuses, the relationships to the player it is for, and its rule (ALL: everything not excluded; ANY, NONE: the
 /// things it names and the kinds it includes, not excluded)
+/// (rules 4, KO-1: the kinds by Red Alert 3's bits for a template with RA3KindOf, RA3Kinds)
 class ObjectFilter
 {
 public:
@@ -134,6 +157,7 @@ private:
 	KindOfMaskType m_kindInclude, m_kindExclude;
 	ObjectStatusMaskType m_status, m_statusExclude;
 	std::vector<const ThingTemplate *> m_include, m_exclude;
+	RA3Kinds m_ra3Include, m_ra3Exclude;    ///< (rules 4, KO-1) Include, Exclude by Red Alert 3's bits
 };
 
 /// the engine's template of a GameObject the data names (a weak reference: its instance id); nullptr: not in the game
@@ -211,6 +235,7 @@ struct TargetDef
 	Int sort = SORT_DISTANCE;
 	KindOfMaskType vital, forbidden;		///< an object is one with all the vital kinds, none of the forbidden ones
 	ObjectStatusMaskType vitalStatus, forbiddenStatus;	///< (likewise)
+	RA3Kinds vitalRA3, forbiddenRA3;        ///< (rules 4, KO-1) by Red Alert 3's bits (vitalRA3.unknown: nothing is one)
 	Bool vitalMCV = FALSE;					///< (vital kinds the engine has not) an MCV (an ArmyDefinition's) ...
 	Bool vitalExpander = FALSE;				///< ... an expander (a Sputnik)
 	Bool impossible = FALSE;				///< a vital kind the engine has not: nothing is one
@@ -295,6 +320,7 @@ struct AbilityDef
 	Real distance = 100.0f;
 	Real healthFraction = 0.0f;
 	KindOfMaskType include, exclude;		///< TargetObjectInclude, TargetObjectExclude
+	RA3Kinds includeRA3, excludeRA3;        ///< (rules 4, KO-1) by Red Alert 3's bits
 	Real powerAdvantageAbove = -1.0f;		///< UseOnlyWhenPowerAdvantageIsAbove (-1: none)
 	Bool notWhileRetreating = FALSE;
 	const WeaponTemplate *weapon = nullptr;	///< SpecialPowerWeapon's
@@ -324,6 +350,7 @@ struct TeamDef
 	Real minPowerAdvantage = -1.0f;			///< (-1: none)
 	Int maxTypes = -1;
 	KindOfMaskType include, exclude;		///< IncludeKindOf (any of them), ExcludeKindOf
+	RA3Kinds includeRA3, excludeRA3;        ///< (rules 4, KO-1) by Red Alert 3's bits
 	Int priority = TP_STANDARD;
 	Int release = TR_TO_PRIORITY;
 	Bool alwaysRecruit = FALSE;

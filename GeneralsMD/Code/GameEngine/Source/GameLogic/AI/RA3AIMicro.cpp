@@ -417,7 +417,11 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 					if (n.d2 > reach * reach)
 						break;
 					Object *t = n.obj;
-					if ((a.include.any() && !t->isAnyKindOf(a.include)) || (a.exclude.any() && t->isAnyKindOf(a.exclude)))
+					// (rules 4, KO-1) by Red Alert 3's bits (a template with RA3KindOf); else the engine's, as before
+					const Bool ra3Kinds = RA3AI::ra3KindsFor(t->getTemplate());
+					if (ra3Kinds && ((a.includeRA3.any() && !a.includeRA3.anyOf(t->getTemplate())) || a.excludeRA3.anyOf(t->getTemplate())))
+						continue;
+					if (!ra3Kinds && ((a.include.any() && !t->isAnyKindOf(a.include)) || (a.exclude.any() && t->isAnyKindOf(a.exclude))))
 						continue;
 					if (!(a.location & (onWater(t) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)))
 						continue;

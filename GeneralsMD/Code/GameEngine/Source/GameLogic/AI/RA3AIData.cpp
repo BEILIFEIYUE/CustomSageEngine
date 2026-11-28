@@ -33,6 +33,8 @@
 #include "GameLogic/Weapon.h"
 #include "Common/SpecialPower.h"
 #include "GameLogic/Object.h"
+#include "Common/LogicSwitch.h"    // (KO-1) GGC_LOGIC_ENV
+#include "GameLogic/AIPathfind.h"    // (KO-1) Pathfinder::ra3Rules4Game
 
 #include <algorithm>
 #include <cstdio>
@@ -258,8 +260,66 @@ void namedBits(const Sage::XmlView &v, const char *field, Mask &out, std::vector
 				}
 }
 
+/// (rules 4, KO-1) a flag set's names by Red Alert 3's bits, as namedBits takes them (the field set)
+void ra3Bits(const Sage::XmlView &v, const char *field, RA3Kinds &out)
+{
+	out = RA3Kinds();
+	if (v.field(field) && v.has(field))
+		out = ra3KindsOf(v, field);
+}
+
 } // namespace
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, KO-1) the AI's KindOf lists by Red Alert 3's bits (GGC_RA3_AI_KINDOF_OLD=1: the engine's, as before) */
+//-------------------------------------------------------------------------------------------------
+Bool aiKindOfNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_KINDOF_OLD");
+	return !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
+}
+
+Bool ra3KindsFor(const ThingTemplate *t)
+{
+	return t != nullptr && t->hasRA3KindOf() && aiKindOfNew();
+}
+
+Bool RA3Kinds::anyOf(const ThingTemplate *t) const
+{
+	for (Int bit : bits)
+		if (t->hasRA3KindOfBit(bit))
+			return TRUE;
+	return FALSE;
+}
+
+Bool RA3Kinds::allOf(const ThingTemplate *t) const
+{
+	for (Int bit : bits)
+		if (!t->hasRA3KindOfBit(bit))
+			return FALSE;
+	return TRUE;
+}
+
+RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field)
+{
+	RA3Kinds out;
+	const Sage::XmlField *f = v.field(field);
+	if (!f)
+		return out;
+	const std::vector<uint32_t> words = v.flagWords(field);
+	for (size_t w = 0; w < words.size(); ++w)
+		for (Int b = 0; b < 32; ++b)
+			if ((words[w] >> b) & 1)
+				if (const char *name = layout().enumName(f->enumIndex, static_cast<Int>(w * 32 + b)))
+				{
+					const Int bit = ThingTemplate::ra3KindOfBit(name);
+					if (bit >= 0)
+						out.bits.push_back(bit);
+					else
+						out.unknown = TRUE;
+				}
+	return out;
+}
 const ThingTemplate *thingOf(UnsignedInt instanceId)
 {
 	if (!instanceId || !TheSageAssetManager || !TheThingFactory)
@@ -360,6 +420,8 @@ void ObjectFilter::compile(const Sage::XmlView &filter)
 	m_relationships = rel.empty() ? 0 : static_cast<Int>(rel[0] & 0xF);
 	namedBits(filter, "Include", m_kindInclude);
 	namedBits(filter, "Exclude", m_kindExclude);
+	ra3Bits(filter, "Include", m_ra3Include);    // (rules 4, KO-1)
+	ra3Bits(filter, "Exclude", m_ra3Exclude);
 	namedBits(filter, "StatusBitFlags", m_status);
 	namedBits(filter, "StatusBitFlagsExclude", m_statusExclude);
 	for (uint32_t id : filter.ids("IncludeThing"))
@@ -382,6 +444,13 @@ Bool ObjectFilter::matchesTemplate(const ThingTemplate *t) const
 	for (const ThingTemplate *x : m_include)
 		if (x->isEquivalentTo(t))
 			return TRUE;
+	// (rules 4, KO-1) the kinds by Red Alert 3's bits (a template with RA3KindOf); else the engine's, below (as before)
+	if (ra3KindsFor(t))
+	{
+		if (m_ra3Exclude.anyOf(t))
+			return FALSE;
+		return m_rule == 1 || m_ra3Include.anyOf(t);
+	}
 	if (m_kindExclude.any() && t->isAnyKindOf(m_kindExclude))
 		return FALSE;
 	// ALL: everything not excluded; ANY (and NONE): what it includes (the things it names, the kinds)
@@ -530,6 +599,8 @@ const TargetDef *targetOf(const Sage::Asset *asset)
 			t->impossible = TRUE;
 	}
 	namedBits(v, "ForbiddenKindOf", t->forbidden);
+	ra3Bits(v, "VitalKindOf", t->vitalRA3);    // (rules 4, KO-1)
+	ra3Bits(v, "ForbiddenKindOf", t->forbiddenRA3);
 	namedBits(v, "VitalObjectStatus", t->vitalStatus);
 	namedBits(v, "ForbiddenObjectStatus", t->forbiddenStatus);
 	t->primaryEnemiesOnly = v.boolean("HighestPriorityEnemyPlayersOnly", true);
@@ -645,6 +716,8 @@ const StateDef *stateOf(const Sage::Asset *asset)
 			team.maxTypes = tt.has("MaxTypesOfUnits") ? tt.integer("MaxTypesOfUnits") : -1;
 			namedBits(tt, "IncludeKindOf", team.include);
 			namedBits(tt, "ExcludeKindOf", team.exclude);
+			ra3Bits(tt, "IncludeKindOf", team.includeRA3);    // (rules 4, KO-1)
+			ra3Bits(tt, "ExcludeKindOf", team.excludeRA3);
 			static const char *const PRIORITIES[] = {"DEFAULT", "DEFENSE", "LOW", "STANDARD", "DEFENSE_HIGH", "HIGH", "COOP",
 			                                         "SCRIPTED", "HOTSPOT"};
 			for (Int k = 0; k < 9; ++k)
@@ -980,6 +1053,8 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		a.healthFraction = info.real("HealthFraction");
 		namedBits(info, "TargetObjectInclude", a.include);
 		namedBits(info, "TargetObjectExclude", a.exclude);
+		ra3Bits(info, "TargetObjectInclude", a.includeRA3);    // (rules 4, KO-1)
+		ra3Bits(info, "TargetObjectExclude", a.excludeRA3);
 		if (info.has("UseOnlyWhenPowerAdvantageIsAbove"))
 			a.powerAdvantageAbove = info.real("UseOnlyWhenPowerAdvantageIsAbove");
 		a.notWhileRetreating = info.boolean("NeverUseWhileRetreating");

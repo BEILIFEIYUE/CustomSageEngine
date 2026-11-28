@@ -1,0 +1,35 @@
+# The skirmish AI's KindOf names (KO-1, rules 4, GGC_RA3_AI_KINDOF_OLD; claude_docs/aikind_1128.md): its team templates'
+# IncludeKindOf / ExcludeKindOf name Red Alert 3's kinds; the Soviet capture-tech and expansion teams (SovietBaseStates.xml,
+# SovietCapturePriorityTech_HARD, SovietExpansion_HARD: IncludeKindOf CAN_ATTACK, ExcludeKindOf AIRCRAFT SIEGE_WEAPON
+# IGNORES_SELECT_ALL HARVESTER; E2) leave the siege weapons at home. The engine has no SIEGE_WEAPON, so the old lists
+# (by the engine's names) took the V4 rocket launchers too. Here a hard Soviet computer (p2) given three V4s
+# (SovietAntiStructureVehicle: SIEGE_WEAPON) and four Hammers; at t 1072 it sends an engineer with an escort to the map's
+# oil derrick (3005 2926). Now (by Red Alert 3's bits): the Hammers go with it, the V4s stay where they are till its first
+# attack (BalancedCleanup, t 1822, which takes them: CAN_ATTACK, no SIEGE_WEAPON excluded). GGC_RA3_AI_KINDOF_OLD=1 (as
+# before): v3 goes with the escort and is by the derrick at t 2100 (the E64 11-28 calibration, build/e64/akc1
+# aik_cal_siege_b, RA3_AI_REPORT=10: "SovietCapturePriorityTech_HARD goes (7 units ...)" now, "(8 units ...)" before).
+# (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# RA3_AI_REPORT=<seconds>: the computer's operations and how many units each takes.
+
+players: 2
+observe: on
+ai p2: hard
+faction: Soviet Allies
+0: spawn v1 p2 SovietAntiStructureVehicle at 1600 1200
+0: spawn v2 p2 SovietAntiStructureVehicle at 1660 1200
+0: spawn v3 p2 SovietAntiStructureVehicle at 1720 1200
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: find od OilDerrick at 3005 2926
+every 300: report v1 v2 v3 h1
+3300: expect h1 distance at 3005 2926 < 300
+3300: ifr4new GGC_RA3_AI_KINDOF_OLD expect v1 distance at 1600 1200 < 20
+3300: ifr4new GGC_RA3_AI_KINDOF_OLD expect v2 distance at 1660 1200 < 20
+3300: ifr4new GGC_RA3_AI_KINDOF_OLD expect v3 distance at 1720 1200 < 20
+3300: ifr4old GGC_RA3_AI_KINDOF_OLD expect v3 distance at 1720 1200 > 500
+4200: ifr4new GGC_RA3_AI_KINDOF_OLD expect v3 distance at 3005 2926 > 900
+4200: ifr4old GGC_RA3_AI_KINDOF_OLD expect v3 distance at 3005 2926 < 200
+4210: quit
