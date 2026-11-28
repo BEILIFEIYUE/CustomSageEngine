@@ -1,0 +1,56 @@
+# Rules 4, the repair drones package (M-36 / V-03, E60 11-28; claude_docs/drone_1128.md): the scan, the attach, the
+# pulses, the detach when healed and the hover: GGC_RA3_ATTACH_SCAN_OLD, GGC_RA3_ATTACH_MOVEGATE_OLD,
+# GGC_RA3_PASSIVE_PULSE_OLD (and GGC_RA3_DRONE_WANDER_OLD for the frames). A war factory's three repair drones (AttachUpdate
+# Range 200, CloseEnoughRange 20, IdleScanDelay 0.35 s, FIND_BEST_PARENT, STICK_TO_PARENT, USE_GEOMETRY,
+# DETACH_WHEN_PARENT_HEALED + PARENT_MUST_BE_FULL_HEALTH_TO_DETACH; PassiveAreaEffect 20 a second, AffectAttached); a
+# Guardian tank (30%: 144 / 480; BOX 20 / 12, 17 high) drives from 260 of the factory to 161 (4 a frame).
+# The original (IDA round 39 B R39B-19 .. R39B-21 / R39B-33 / R39B-35 / R39B-36, E1: 7A9D30 / 73B7F0 / 763BA0; E3: the
+# t22b-1 trace, 987): each drone looks every int(0.35 x 15) = 5 frames, from the factory's centre in XY within 200 (987
+# marked at 193.6, not by the looks at about 212.6 / 208.8 just before), marks it at once (TARGETED_FOR_REPAIR); it flies
+# down to it, attaches when their bounding spheres are within 20 in 3D (UNDERGOING_REPAIR; f3181 at 42.2 / 50.1 from it,
+# not at f3180's 52.6 / 59.8), hovers its geometry's 17 over it (z 227.0 over the 210 grass), heals 26.67 every 20 frames
+# on its own phase (the first one the next of its phase after the attach), lets go in the frame its last pulse makes it
+# whole (both statuses off), then climbs back and wanders. Ours before (=1): Range plus the tank's edge (marked sooner),
+# put on it at once (height 0), 6.67 every 5 frames.
+# Ours now (e60 cal 3): r 200 at 115 -> marked at 118 (<= 5); attached at 147 (dr#2), pulses at 153, 173 ... 373, whole
+# at 393; dr#2 17.0 over the ground from about 225 (it dips to the tank's height first: our locomotor's lift, DRN-7).
+# Map: -ra3skirmish map_mp_2_feasel1 (as slaves.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn wf me AlliedWarFactory near start 0 300 facing 270
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start 0 560 facing 270
+0: everyone stance HOLD_FIRE
+1: t1 health 30
+60: group dr AlliedWarFactoryRepairDrone
+every 20: report dr t1
+100: t1 move near start 0 450
+# the scan: within 200 (XY) of the factory's centre, within 5 frames (r 204 at 114, 200 at 115)
+114: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t1 nostatus TARGETED_FOR_REPAIR
+120: expect t1 status TARGETED_FOR_REPAIR
+160: expect t1 status UNDERGOING_REPAIR
+# the pulses: 26.67 every 20 frames (153, 173, 193 ...)
+172: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health > 170
+172: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health < 171
+173: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health > 197
+173: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health < 198
+192: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health < 198
+193: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health > 223.9
+193: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health < 224.1
+# the hover: the tank's z + its geometry's 17 (the old way: put on it, 0)
+300: ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#2 height > 16.5
+300: ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#2 height < 17.5
+300: ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#2 distance t1 < 20
+300: ifr4old GGC_RA3_ATTACH_SCAN_OLD ifr4old GGC_RA3_ATTACH_MOVEGATE_OLD ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#3 height < 1
+300: ifr4old GGC_RA3_ATTACH_SCAN_OLD ifr4old GGC_RA3_ATTACH_MOVEGATE_OLD ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#3 distance t1 < 1
+# whole: let go in the frame of its last pulse
+392: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 status UNDERGOING_REPAIR
+393: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 health = 480
+393: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 nostatus UNDERGOING_REPAIR
+393: ifr4new GGC_RA3_PASSIVE_PULSE_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect t1 nostatus TARGETED_FOR_REPAIR
+420: expect t1 health = 480
+420: expect t1 nostatus UNDERGOING_REPAIR
+420: expect t1 nostatus TARGETED_FOR_REPAIR
+# back up to its 75 (climbing from the next frame), then on its wander
+440: ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#2 height > 40
+440: ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#2 height < 85
+460: quit

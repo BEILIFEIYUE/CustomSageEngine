@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 维修无人机包（M-36 / V-03）：空闲游荡（GGC_RA3_DRONE_WANDER_OLD）；扫描 / 挂上 / 摘照原版（GGC_RA3_ATTACH_SCAN_OLD）；跟随不瞬移（GGC_RA3_ATTACH_MOVEGATE_OLD）；修理脉冲按 SurveyDelayFrames（GGC_RA3_PASSIVE_PULSE_OLD），默认新
+- **现象**：战车工厂的三架维修无人机叠在出厂处不动（M-36 / V-03）；坦克开到 212 外也被派去修；挂上就瞬移贴死在坦克上，摘了被挪到坦克边、之后一直往上爬；每 5 帧修 6.67；坦克开出 200 外也要等修满才摘。原版：厂边半径 50 的圆上游荡、离地 75；从厂中心平面 200 内才派（5 帧一扫）；飞过去、悬在坦克几何高 17 之上跟着走；每 20 帧 +26.67；满血当帧摘、出范围（三维 − 半径 > 200）不等满血就摘。
+- **原因**：我们的 SlavedUpdate 只在离主人 > 50 时才回去、有父目标时整个不看；AttachUpdate 的扫描 / 挂上 / 出范围是早期近似（加边、平面、等满血、STICK 一律 setPosition）；PassiveAreaEffect 固定 5 帧。
+- **依据**：（协调方 11-28 批"可以提交"；slaves.txt 期望挪动用户 11-28 00:46（多伦多）批"同意"；air3_reload.txt 第 66 行不改、留作已知红等用户定）IDA 第 39 轮 R39B-18..21（7D6C00 / 73F160、7A9D30 / 7980F0 / 797AF0 / 73B7F0 / 7A9BE0、763BA0 / 7A2080 / 74C640，E1）；R39B-33..36（t22b-1 / t22b-3 trace，E3；t22b-3 1017 f5555 的 62.07 证明第二次取点）。
+- **修法**：见 claude_docs/drone_1128.md 第一节；RA3AttachUpdate 存档版本 4；导入 SurveyDelayFrames（数据写了才写）；新识别 Flags 的 TELEPORT，导入也写它（以前被丢掉；数据没写 Flags 时默认 STICK_TO_PARENT TELEPORT）。
+- **验证**：冒烟 e60drs2：将军 5 个回放、m2n / m3n / m3b 0 差；o = h（g3 / sg / g4 / br / ax）；新场景 d / o 绿；g4 新红 0；电脑局 10 / 21、br 5、g4 18、ax 16 的 CRC 变化和 m4n（d 263 / h 257）只记录。新场景 drone_wander / drone_repair / drone_follow；slaves.txt 第 28–30、32、33 行改 ifr4old GGC_RA3_ATTACH_SCAN_OLD、末尾加 5 行 ifr4new；air3_reload.txt **不改**：第 66 行在新做法下红（已知红：游荡的随机取数让航母无人机最后一架 t 152 进，期望 157、原版 161；等用户定，DRN-14）。
+- **STAND-IN / 没做**：DRN-5（7ABF90、LEASHED_RETURNING、忙支、+0x430、7189B0 = 包围球三维、几个 Flags、GuardPosOffset、相位原点）；运动器的高度动态（DRN-7）另开。
+
 ### 红警 3 · 规则 4 空军 / 机场包四：1002 进入时跑一次 update、照 7F3980 先设点再测（GGC_RA3_TAKEOFF_ENTER_STEP_OLD，AIR3-16）；机场的降落队列（GGC_RA3_LANDING_QUEUE_OLD，PD-2）；两架同去一处并成一个圈（GGC_RA3_CIRCLE_JOIN_OLD，T22A-4）；排队时要空机位 = 原版（PD-5，只改注释），默认新
 - **现象**：场景里钢锥下令后我们第 13 帧才起飞完，原版第 12 帧（AIR3-10）——查明是场景直接模式在 AI 更新之后下命令的假象，消息命令本来就是 12；但我们 1002 的结构（进入不跑 update、第一步直接走向点 1）和原版不同。机场机位全满时回来的飞机，原版进机场的降落队列、在机场附近等，机场按"受伤 / 弹药没满 / 自己人"先后放行，没空位时让停着的满血满弹飞机起飞腾位；我们（STAND-IN）每帧谁先更新谁拿空位、在机场正上方等，从不腾位。两架钢锥先后去同一处，原版后到的并进先到的圈；我们各绕各的。
 - **原因**：我们 1002 的进入只设点不走步（STAND-IN 用"第一次调用直接走向点 1"补）；降落队列（763790 / 7DEE00 / 7B1590 / 74C5F0）没移植；778800 的并组没做。

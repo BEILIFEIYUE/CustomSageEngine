@@ -241,10 +241,18 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		if (RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(master))
 			watcher->addSlave(me->getID());
 	}
-	// (on a vehicle it repairs: its attach module leads it)
-	if (const RA3AttachUpdate *attach = RA3AttachUpdate::of(me))
-		if (attach->getParentID() != INVALID_ID || attach->isGoingTo())
-			return UPDATE_SLEEP(SLAVE_FRAMES);
+	// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-18 / R39B-33 / R39B-34, E1 + E3: 7D6C00 / 73F160) the original's
+	// look: every LOGICFRAMES_PER_SECOND >> 2 frames (3) for every slave, also while its attach module has a parent (the
+	// original's status 102: its wander points drawn all the same, no order given; t22b-1 983 f3194 / 3197 / 3200 / 3203).
+	// GGC_RA3_DRONE_WANDER_OLD=1 (or GGC_RA3_SLAVE_FOLLOW_OLD=1): on a vehicle it repairs, its attach module leads it (as
+	// before: no look for SLAVE_FRAMES)
+	const Bool followOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
+	const Bool wanderNew = Pathfinder::ra3Rules4Game() && !followOld &&
+		!(GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD")[0] == '1');
+	const RA3AttachUpdate *attach = RA3AttachUpdate::of(me);
+	const Bool busy102 = attach != nullptr && attach->ra3HasParent();
+	if (busy102 && !wanderNew)
+		return UPDATE_SLEEP(SLAVE_FRAMES);
 	AIUpdateInterface *ai = me->getAI();
 	if (ai == nullptr)
 		return UPDATE_SLEEP(SLAVE_FRAMES);
@@ -252,7 +260,8 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// (3); GGC_RA3_SLAVE_PERIOD_OLD=1: SLAVE_FRAMES (10), as before. (Repairing, our attach module leads: as before)
 	const Bool native = ra3NativeAircraft(me);
 	const Bool periodOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_PERIOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_PERIOD_OLD")[0] == '1';
-	const UnsignedInt period = (native && !periodOld) ? (UnsignedInt)(LOGICFRAMES_PER_SECOND >> 2) : SLAVE_FRAMES;
+	// (rules 4, M-36; R39B-33, E3) GGC_RA3_DRONE_WANDER_OLD's new way: 3 for every slave (6DB010)
+	const UnsignedInt period = ((native && !periodOld) || wanderNew) ? (UnsignedInt)(LOGICFRAMES_PER_SECOND >> 2) : SLAVE_FRAMES;
 	// what its master attacks. (IDA round 16, 16.3.1: 7D6C00) The original asks only that AttackRange is not 0: the
 	// master's target whatever its distance, before the leash (300 is no radius there). GGC_RA3_SLAVE_ATTACKRANGE_OLD=1:
 	// only a target within the master's AttackRange, as before
@@ -277,7 +286,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	//   LEASHED_RETURNING cleared once back.
 	// GGC_RA3_SLAVE_FOLLOW_OLD=1: the leash 2D (GuardMaxRange in its stead), idle back only beyond GuardWanderRange, as
 	// before
-	const Bool followOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
+	// (followOld: read above, M-36)
 	if (followOld)
 	{
 		const Real leash = d->m_leashRange > 0 ? d->m_leashRange : d->m_guardMaxRange;
@@ -306,6 +315,10 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	const Bool returning = RA3WeaponStatuses::isOn(me, "LEASHED_RETURNING");
 	if (!ai->isIdle())
 	{
+		// (rules 4, M-36; R39B-18, E1: 73F160) busy with its status 102 (going to its parent, on it): no order (STAND-IN: the
+		// original's state 32 beyond the leash not set then)
+		if (wanderNew && busy102)
+			return UPDATE_SLEEP(period);
 		const Bool beyondLeash = d->m_leashRange > 0 && d3 > d->m_leashRange * d->m_leashRange;
 		const Bool beyondMax = d->m_guardMaxRange > 0 && d3 > d->m_guardMaxRange * d->m_guardMaxRange;
 		if ((beyondLeash || beyondMax) && !returning)
@@ -369,6 +382,39 @@ UpdateSleepTime RA3SlavedUpdate::update()
 				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
 			return UPDATE_SLEEP(period);
 		}
+	}
+	// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-18 / R39B-34, E1 + E3: 7D6C00 / 73F160) idle, the original's way: its
+	// guard point G = its master's position (GuardPosOffset: no Red Alert 3 object has one, not imported). With a
+	// GuardMaxRange, more than 15 from G (3D, [CB16CC] = 225) or more than GuardMaxRange from its master (3D): 73F160; with
+	// a LeashRange, still idle after that: 73F160 again (on from the point the first drew). 73F160: GuardWanderRange not 0,
+	// the point moved by it at a random angle (on the circle: t22b's points all G + 50.00), its z G's; without status 102
+	// and more than 20 from it (XY): there (backTo: 15 with a weapon, else 0). A flying drone (75 over G) draws a point at
+	// each idle look: the wander round its factory; on its parent the angle is drawn all the same, no order. STAND-INs:
+	// 7ABF90 (its locomotor set back to 0) not done; LEASHED_RETURNING cleared as before (idle within its home of its
+	// master), not by 73F160's (+132 & 1) test. GGC_RA3_DRONE_WANDER_OLD=1: as before
+	if (wanderNew)
+	{
+		Coord3D at = *mp;
+		auto wander = [&]()
+		{
+			if (d->m_guardWanderRange != 0)
+			{
+				const Real a = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+				at.x += d->m_guardWanderRange * Cos(a);
+				at.y += d->m_guardWanderRange * Sin(a);
+			}
+			const Real ax = at.x - sp->x, ay = at.y - sp->y;
+			if (!busy102 && ax * ax + ay * ay > 400.0f)
+				backTo(&at);
+		};
+		if (d->m_guardMaxRange != 0 && (d3 > 225.0f || d3 > d->m_guardMaxRange * d->m_guardMaxRange))
+			wander();
+		if (d->m_leashRange != 0 && ai->isIdle())
+			wander();
+		const Real homeR = d->m_guardWanderRange > 20.0f ? d->m_guardWanderRange : 20.0f;
+		if (returning && ai->isIdle() && d2 <= homeR * homeR)
+			RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
+		return UPDATE_SLEEP(period);
 	}
 	const Real home = d->m_guardWanderRange > 20.0f ? d->m_guardWanderRange : 20.0f;
 	if (d2 > home * home)
@@ -540,6 +586,7 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_forbiddenStatus) },
 		{ "HealFX", INI::parseFXList, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_healFX) },
 		{ "DisabledTypesToProcess", DisabledMaskType::parseFromINI, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_disabledTypesToProcess) },
+		{ "SurveyDelayFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_surveyDelayFrames) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -566,8 +613,16 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 		return UPDATE_SLEEP_FOREVER;
 	// (R6.9 (4)) the whole map's and the non-stacking ones heal on the same frames, more rarely
 	const Bool aligned = d->m_radius < 0 || d->m_nonStackable;
-	const UnsignedInt frames = aligned ? MAP_HEAL_FRAMES : HEAL_FRAMES;
-	const UpdateSleepTime again = UPDATE_SLEEP(aligned ? toNextMapHeal() : HEAL_FRAMES);
+	// OpenCNC (rules 4, M-36; IDA round 39 B R39B-21 / R39B-33, E1 + E3: 763BA0 / 7A2080 / 74C640) a local one (not the whole
+	// map's, not a non-stacking one) looks every SurveyDelayFrames (20; its own phase, not set again when it attaches: t22b-1
+	// 983 0, 981 10, 982 5 (mod 20)), each time healing (HealingPercentPerSecond x the maximum + HealingPointsPerSecond) / 15
+	// x that (the repair drone's 26.67 a pulse); AffectAttached only a parent within CloseEnoughRange (73B730).
+	// GGC_RA3_PASSIVE_PULSE_OLD=1: every HEAL_FRAMES (5), as before
+	const Bool pulseNew = !aligned && Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_PASSIVE_PULSE_OLD") && GGC_LOGIC_ENV("GGC_RA3_PASSIVE_PULSE_OLD")[0] == '1');
+	const UnsignedInt local = pulseNew ? std::max<UnsignedInt>(d->m_surveyDelayFrames, 1) : HEAL_FRAMES;
+	const UnsignedInt frames = aligned ? MAP_HEAL_FRAMES : local;
+	const UpdateSleepTime again = UPDATE_SLEEP(aligned ? toNextMapHeal() : local);
 	if (aligned && TheGameLogic->getFrame() % MAP_HEAL_FRAMES != 0)
 		return again;
 	if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
@@ -631,7 +686,8 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 	if (d->m_affectAttached)
 		if (const RA3AttachUpdate *attach = RA3AttachUpdate::of(obj))
 			if (Object *parent = TheGameLogic->findObjectByID(attach->getParentID()))
-				heal(parent);
+				if (!pulseNew || attach->ra3CloseToParent())
+					heal(parent);
 	// the ones around it, the nearest first
 	if (d->m_radius > 0)
 	{

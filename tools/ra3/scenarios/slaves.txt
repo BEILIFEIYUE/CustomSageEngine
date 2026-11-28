@@ -25,12 +25,12 @@
 # the factory's three drones
 50: expect objects AlliedWarFactoryRepairDrone = 3
 # the two damaged tanks near it, one drone each, 20 a second; the one far from it not
-300: expect t1 health > 250
-300: expect t3 health > 340
-300: expect t1 status UNDERGOING_REPAIR
+300: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t1 health > 250
+300: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t3 health > 340
+300: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t1 status UNDERGOING_REPAIR
 300: expect t2 health = 144
-600: expect t1 health = 480
-600: expect t3 health = 480
+600: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t1 health = 480
+600: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t3 health = 480
 600: expect t1 nostatus UNDERGOING_REPAIR
 600: expect t2 health = 144
 # one shot down (it falls for 3 s): another 10 s later
@@ -111,3 +111,12 @@ every 5: report ld hm l2 h2
 310: gi health 50
 370: expect gi health > 95
 1101: quit
+# (rules 4, the repair drones package M-36, E60 11-28) t1 and t3 are 212 from the factory's centre: the original's scan
+# takes its Range (200) from the factory's centre in XY, no edge (IDA round 39 B R39B-19 (2), E3: t22b-1 987 marked at
+# 193.6, not by the looks at about 212.6 / 208.8 just before): no drone goes to them. The lines at 300 / 600 above (Range
+# plus the tank's edge, 223.3) hold for GGC_RA3_ATTACH_SCAN_OLD=1; drone_repair.txt has the repair the new way
+300: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t1 health = 144
+300: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t3 health = 240
+300: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t1 nostatus TARGETED_FOR_REPAIR
+600: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t1 health = 144
+600: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t3 health = 240

@@ -1,0 +1,46 @@
+# Rules 4, the repair drones package (M-36 / V-03, E60 11-28; claude_docs/drone_1128.md): the idle wander,
+# GGC_RA3_DRONE_WANDER_OLD. A war factory's three repair drones (SlavedUpdate LeashRange / GuardMaxRange 200,
+# GuardWanderRange 50; locomotor 75 over the ground) with nothing to do.
+# The original (IDA round 39 B R39B-18 / R39B-33 / R39B-34, E1: 7D6C00 / 73F160; E3: the t22b-1 / t22b-3 traces): its look
+# every 3 frames; idle and more than 15 from G (its factory's position, 3D: it flies 75 over it) a point on the circle of
+# 50 round G at a random angle, moved to when more than 20 from it (t22b-3 1017's moves all G + 50.00 but f5555's 62.07,
+# a second draw from the first point: still idle after the first look, LeashRange's look draws again); so the drones wander
+# round their factory, z ground + 75 (284.9998 over the 210 grass). Ours before (=1): within 50 of its factory a drone
+# stays where it came out (the three still: M-36 / V-03).
+# Ours now (e60 cal 3): moves of 5 or so a frame, its stops 41-53 from the factory (a few of the second draw's 83-101),
+# out to about 103 on its turns (TurnTimeSeconds 1 s, wider than the original's; DRN-6), 64-76 over the ground.
+# Map: -ra3skirmish map_mp_2_feasel1 (as slaves.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn wf me AlliedWarFactory near start 0 300 facing 270
+60: group dr AlliedWarFactoryRepairDrone
+60: expect objects AlliedWarFactoryRepairDrone = 3
+200: measure dr#1
+200: measure dr#2
+200: measure dr#3
+every 50: report dr
+# by their factory either way
+250: expect dr#1 distance near wf 0 0 < 120
+250: expect dr#2 distance near wf 0 0 < 120
+250: expect dr#3 distance near wf 0 0 < 120
+325: expect dr#1 distance near wf 0 0 < 120
+325: expect dr#2 distance near wf 0 0 < 120
+325: expect dr#3 distance near wf 0 0 < 120
+400: expect dr#1 distance near wf 0 0 < 120
+400: expect dr#2 distance near wf 0 0 < 120
+400: expect dr#3 distance near wf 0 0 < 120
+# the new way: they wander (some 1060-1090 in 200 frames); the old one: still
+400: ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#1 moved > 600
+400: ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#2 moved > 600
+400: ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#3 moved > 600
+400: ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#1 moved < 1
+400: ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#2 moved < 1
+400: ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#3 moved < 1
+# at their height (the original's 75)
+400: expect dr#1 height > 55
+400: expect dr#1 height < 85
+400: expect dr#2 height > 55
+400: expect dr#2 height < 85
+400: expect dr#3 height > 55
+400: expect dr#3 height < 85
+401: quit

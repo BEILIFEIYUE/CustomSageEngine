@@ -113,6 +113,9 @@ public:
 		SCAN_FOR_NEW_PARENT_WHEN_DETACHED = 1 << 11,
 		UNCONTAINED_ONLY = 1 << 12,
 		USE_GEOMETRY = 1 << 13,
+		// (rules 4, M-36) TELEPORT: put on its parent (all of Red Alert 3's but the repair drones); a STICK_TO_PARENT one
+		// without it flies after its parent (GGC_RA3_ATTACH_MOVEGATE_OLD)
+		TELEPORT = 1 << 14,
 	};
 
 	std::vector<AsciiString> m_parentStatus;
@@ -132,6 +135,7 @@ public:
 	Real m_closeEnoughRange = 1000.0f;
 	UnsignedInt m_initialAttachDelay = 0;   ///< frames
 	UnsignedInt m_idleScanDelay = 10;       ///< frames
+	UnsignedInt m_ra3IdleScanFrames = 10;   ///< (rules 4, M-36) IdleScanDelay's frames cut down (7A9D30), not rounded up
 	/// (R6.7) MoneyGainAttachUpdate (ON_DETACH_PARENT_DEAD: the Production Kickbacks): when the parent dies, its player gets
 	/// this part of what the parent cost (0: none)
 	Real m_moneyOnParentDeath = 0.0f;
@@ -169,6 +173,11 @@ public:
 	ObjectID getParentID() const { return m_parent; }
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }
+	/// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-34, E1 + E3) the original's status 102 (7980F0 / 7A9BE0):
+	/// a parent chosen (going to it) or attached
+	Bool ra3HasParent() const { return m_parent != INVALID_ID || m_goingTo != INVALID_ID; }
+	/// (rules 4, M-36; 73B730) attached, within CloseEnoughRange of its parent (their bounding spheres in 3D)
+	Bool ra3CloseToParent() const;
 	/// (multi-game 1.3.17c2) whether a booby trap on that container keeps the rider out (it goes off: the trap's status on
 	/// the container); FALSE at once for a container without BOOBY_TRAPPED
 	static Bool trapKeepsOut(Object *container, const Object *rider);
@@ -182,10 +191,19 @@ private:
 	Bool parentHasForbiddenStatus(const Object *parent) const;
 	// (R6.6 (3)) finding its parents itself
 	const Object *scanCenter() const;
-	Bool wanted(const Object *target, const Object *center, Bool mine) const;
+	Bool wanted(const Object *target, const Object *center, Bool mine, Bool ra3 = FALSE) const;
 	void claim(Object *target, Bool on);
 	UpdateSleepTime scan();
 	UpdateSleepTime afterDetach();
+	// (rules 4, M-36) the original's scan and approach (GGC_RA3_ATTACH_SCAN_OLD), its follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	Bool ra3ScanOn() const;
+	Bool ra3GateOn() const;
+	UpdateSleepTime ra3Scan();
+	UpdateSleepTime ra3LetGo(Object *target);
+	Bool ra3OutOfSlaveRange(const Object *target) const;
+	Bool ra3HealedDetach(const Object *target) const;
+	void ra3Follow(Object *target);
+	void ra3HeightBack();
 	// (multi-game 1.3.17c2) a booby trap
 	Bool allows(const Object *who) const;
 	Bool setOffBy(const Object *parent) const;
@@ -196,4 +214,7 @@ private:
 	ObjectID m_goingTo;         ///< (R6.6 (3)) the parent it chose and goes to
 	UnsignedInt m_nextScan;     ///< (R6.6 (3)) when it looks again
 	Bool m_triggered;           ///< (multi-game 1.3.17c2) a booby trap someone would get past: it goes off
+	Coord3D m_ra3LastOrder;     ///< (rules 4, M-36: 73B7F0's +0x38) where its last follow order sent it
+	Bool m_ra3HasOrder;         ///< (rules 4, M-36) m_ra3LastOrder holds one (else its AI's goal is taken)
+	UnsignedInt m_ra3ChoseFrame; ///< (rules 4, M-36: 7980F0's +0x48) the frame it chose its parent
 };

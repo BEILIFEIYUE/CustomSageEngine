@@ -43,6 +43,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/LogicSwitch.h"	// (M-36) the rules-4 switches
+#include "GameLogic/AIPathfind.h"	// (M-36: Pathfinder::ra3Rules4Game)
+#include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
+#include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
 
 namespace
 {
@@ -72,6 +76,7 @@ void parseFlags(INI *ini, void *, void *store, const void *)
 		{ "SCAN_FOR_NEW_PARENT_WHEN_DETACHED", RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED },
 		{ "UNCONTAINED_ONLY", RA3AttachUpdateModuleData::UNCONTAINED_ONLY },
 		{ "USE_GEOMETRY", RA3AttachUpdateModuleData::USE_GEOMETRY },
+		{ "TELEPORT", RA3AttachUpdateModuleData::TELEPORT },
 	};
 	UnsignedInt flags = 0;
 	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
@@ -117,6 +122,16 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
 
+// IdleScanDelay (msec): its frames rounded up, as INI::parseDurationUnsignedInt; (rules 4, M-36; R39B-19 / R39B-33, E1 + E3:
+// 7A9D30 sleeps int(seconds x 15), 0 -> 1: 0.35 s -> 5) also cut down, for GGC_RA3_ATTACH_SCAN_OLD's new way
+void parseIdleScanDelay(INI *ini, void *instance, void *store, const void *)
+{
+	const UnsignedInt msec = INI::scanUnsignedInt(ini->getNextToken());
+	*static_cast<UnsignedInt *>(store) = (UnsignedInt)ceilf(ConvertDurationFromMsecsToFrames((Real)msec));
+	const UnsignedInt cut = (UnsignedInt)ConvertDurationFromMsecsToFrames((Real)msec);
+	static_cast<RA3AttachUpdateModuleData *>(instance)->m_ra3IdleScanFrames = cut > 0 ? cut : 1;
+}
+
 Real distance2D(const Object *a, const Object *b)
 {
 	const Real dx = a->getPosition()->x - b->getPosition()->x, dy = a->getPosition()->y - b->getPosition()->y;
@@ -156,7 +171,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Range", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_range) },
 		{ "CloseEnoughRange", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_closeEnoughRange) },
 		{ "InitialAttachDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_initialAttachDelay) },
-		{ "IdleScanDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_idleScanDelay) },
+		{ "IdleScanDelay", parseIdleScanDelay, nullptr, offsetof(RA3AttachUpdateModuleData, m_idleScanDelay) },
 		{ "MoneyOnParentDeath", INI::parsePercentToReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyOnParentDeath) },
 		{ "MoneyRequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyRequiredStatus) },
 		{ "MoneyForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyForbiddenStatus) },
@@ -171,8 +186,10 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3AttachUpdate::RA3AttachUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
-	m_parent(INVALID_ID), m_lastHitMine(FALSE), m_goingTo(INVALID_ID), m_nextScan(0), m_triggered(FALSE)
+	m_parent(INVALID_ID), m_lastHitMine(FALSE), m_goingTo(INVALID_ID), m_nextScan(0), m_triggered(FALSE), m_ra3HasOrder(FALSE),
+	m_ra3ChoseFrame(0)
 {
+	m_ra3LastOrder.zero();
 	// (one that finds its parents: it looks first InitialAttachDelay after it is made)
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	if (d->scans())
@@ -270,12 +287,14 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	m_parent = parent->getID();
 	m_lastHitMine = FALSE;
 	setAttached(parent, TRUE);
-	if (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT)
+	// (rules 4, M-36; R39B-20, E1: 73B7F0) without TELEPORT it flies onto its parent (ra3Follow), it is not put there
+	if ((d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !ra3GateOn())
 		obj->setPosition(parent->getPosition());
 	if (d->m_attachFX)
 		FXList::doFXObj(d->m_attachFX, obj);
 	// one that fights its parent from inside (the terror drone: its weapon once ATTACHED)
-	if (AIUpdateInterface *ai = obj->getAI())
+	// (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one's attach gives no order (GGC_RA3_ATTACH_SCAN_OLD)
+	if (AIUpdateInterface *ai = ra3ScanOn() ? nullptr : obj->getAI())
 	{
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
 		if (obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) && !(d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH))
@@ -294,7 +313,12 @@ void RA3AttachUpdate::detach( Object *parent )
 	Object *obj = getObject();
 	setAttached(parent && !parent->isDestroyed() ? parent : nullptr, FALSE);
 	m_parent = INVALID_ID;
-	if (parent)
+	// (rules 4, M-36; R39B-19 (6), E1 + E3: 7A9BE0; t22b-1 983 climbs from the next frame) one that flew onto its parent
+	// stays where it is, its locomotor's height its template's again (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	m_ra3HasOrder = FALSE;
+	if (ra3GateOn())
+		ra3HeightBack();
+	if (parent && !ra3GateOn())
 	{
 		// (beside it, not inside)
 		Coord3D pos = *parent->getPosition();
@@ -323,7 +347,11 @@ UpdateSleepTime RA3AttachUpdate::update()
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
 	if (m_parent == INVALID_ID)
+	{
+		if (ra3ScanOn())	// (rules 4, M-36: the original's scan and approach; GGC_RA3_ATTACH_SCAN_OLD=1: as before)
+			return ra3Scan();
 		return d->scans() ? scan() : UPDATE_SLEEP_FOREVER;
+	}
 	Object *parent = TheGameLogic->findObjectByID(m_parent);
 	if (obj->isEffectivelyDead())
 	{
@@ -389,12 +417,22 @@ UpdateSleepTime RA3AttachUpdate::update()
 		return afterDetach();
 	}
 	// (R6.6 (3)) healed; out of its master's reach (but not before it is healed, with PARENT_MUST_BE_FULL_HEALTH_TO_DETACH)
-	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED) && healed(parent))
+	// OpenCNC (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one with its parent, the original's checks: out of its
+	// master's Range (3D, less the parent's radius; whatever its health: t22b-3 1010 off the Vindicator at 226.2), inside
+	// something (UNCONTAINED_ONLY), a ForbiddenParentStatus: let go; healed after its follow (below). GGC_RA3_ATTACH_SCAN_OLD=1:
+	// as before
+	if (ra3ScanOn() && (ra3OutOfSlaveRange(parent) || parentHasForbiddenStatus(parent) ||
+	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && parent->isContained())))
 	{
 		detach(parent);
 		return afterDetach();
 	}
-	if (d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE)
+	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED) && healed(parent) && !ra3ScanOn())
+	{
+		detach(parent);
+		return afterDetach();
+	}
+	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE) && !ra3ScanOn())
 	{
 		const Object *center = scanCenter();
 		if (center != obj && distance2D(parent, center) > d->m_range + parent->getGeometryInfo().getBoundingCircleRadius() &&
@@ -407,7 +445,11 @@ UpdateSleepTime RA3AttachUpdate::update()
 	if (parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
 			m_lastHitMine = di->in.m_sourceID == obj->getID();
-	if (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT)
+	// (rules 4, M-36; R39B-20 / R39B-36, E1 + E3: 73B7F0) without TELEPORT it keeps on its parent by its own flight
+	// (ra3Follow), it is not put there each frame (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	if (ra3GateOn())
+		ra3Follow(parent);
+	else if (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT)
 	{
 		obj->setPosition(parent->getPosition());
 		obj->setOrientation(parent->getOrientation());
@@ -416,6 +458,12 @@ UpdateSleepTime RA3AttachUpdate::update()
 	if (ai && ai->isIdle() && obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) &&
 	    !(d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH))
 		RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_ATTACH, parent, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	// (rules 4, M-36; R39B-35, E3: t22b-1 983 lets go of 987 in the frame its last pulse made it whole) healed
+	if (ra3ScanOn() && ra3HealedDetach(parent))
+	{
+		detach(parent);
+		return afterDetach();
+	}
 	return UPDATE_SLEEP_NONE;
 }
 
@@ -427,8 +475,10 @@ UpdateSleepTime RA3AttachUpdate::afterDetach()
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	if (!(d->m_flags & RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED))
 		return UPDATE_SLEEP_FOREVER;
-	m_nextScan = TheGameLogic->getFrame() + d->m_idleScanDelay;
-	return UPDATE_SLEEP(d->m_idleScanDelay);
+	// (rules 4, M-36; R39B-35, E3: t22b-1 983's next look 5 frames after) IdleScanDelay cut down (GGC_RA3_ATTACH_SCAN_OLD)
+	const UnsignedInt delay = ra3ScanOn() ? d->m_ra3IdleScanFrames : d->m_idleScanDelay;
+	m_nextScan = TheGameLogic->getFrame() + delay;
+	return UPDATE_SLEEP(delay);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -446,7 +496,7 @@ const Object *RA3AttachUpdate::scanCenter() const
 //-------------------------------------------------------------------------------------------------
 /** (R6.6 (3)) Whether it would attach to that object (mine: the one it chose, its own mark not counting) */
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttachUpdate::wanted( const Object *target, const Object *center, Bool mine ) const
+Bool RA3AttachUpdate::wanted( const Object *target, const Object *center, Bool mine, Bool ra3 ) const
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	const Object *obj = getObject();
@@ -465,7 +515,9 @@ Bool RA3AttachUpdate::wanted( const Object *target, const Object *center, Bool m
 		for (const AsciiString &st : d->m_parentStatus)
 			if (hasStatus(target, st))
 				return FALSE;
-	const Real edge = (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
+	// (rules 4, M-36; R39B-19 (2), E3: t22b-1 987 marked at 193.6 from the factory, not by the looks at about 212.6 / 208.8)
+	// the original's scan (ra3): Range from its master's centre in XY, no edge
+	const Real edge = (!ra3 && (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY)) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
 	return d->m_range <= 0 || distance2D(target, center) <= d->m_range + edge;
 }
 
@@ -520,7 +572,12 @@ UpdateSleepTime RA3AttachUpdate::scan()
 				// (rules 4, S-B3 B3-1; r35 R35-05 / drone35.c 147-160, E1: 73B7F0 -> 54B0A0 cmd 5, then 571D90 cmd 0, source 2)
 				// through 787500: its cmd 5 first (ra3DupNote5; E11's review B), so the move is never the same as the last one.
 				// STAND-INs: the idle itself not sent; when ours sends it (idle, every half second) for the original's (its
-				// landing point 20 or more away or the angle off by more than 1: DEFERRED, GGC_RA3_ATTACH_MOVEGATE_OLD not made)
+				// landing point 20 or more away or its height off by more than 1, R39B-20: rules 4's ra3Follow, GGC_RA3_ATTACH_MOVEGATE_OLD)
+				if (ra3GateOn())
+				{
+					ra3Follow(target);
+					return UPDATE_SLEEP(STEP);
+				}
 				AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 				if (ra3Entry.m_on && ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
 					ai->ra3DupNote5();
@@ -565,12 +622,274 @@ UpdateSleepTime RA3AttachUpdate::scan()
 	m_goingTo = best->getID();
 	claim(best, TRUE);
 	// (rules 4, S-B3 B3-1; r35 R35-05, E1: 73B7F0 -> cmd 5, then cmd 0) through 787500, its cmd 5 first (STAND-INs as above)
+	// (rules 4, M-36) the gate's follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	if (ra3GateOn())
+	{
+		m_ra3HasOrder = FALSE;
+		ra3Follow(best);
+		return UPDATE_SLEEP(STEP);
+	}
 	AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 	if (ra3Entry.m_on && ai)
 		ai->ra3DupNote5();
 	if (ai)
 		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, best->getPosition(), CMD_FROM_AI);
 	return UPDATE_SLEEP(STEP);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-33 / R39B-35, E1 + E3: 7A9D30 / 7980F0 / 797AF0 / 700610)
+	* the original's scan and approach: one that looks for new parents (SCAN_FOR_NEW_PARENT_WHEN_DETACHED) without TELEPORT
+	* (the repair drones), unless GGC_RA3_ATTACH_SCAN_OLD=1 */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3ScanOn() const
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	return (d->m_flags & RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED) && !(d->m_flags & RA3AttachUpdateModuleData::TELEPORT) &&
+	       Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD")[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36; R39B-20 / R39B-36, E1 + E3: 73B7F0 / 70D990) a STICK_TO_PARENT one without TELEPORT flies after its
+	* parent (ra3Follow) unless GGC_RA3_ATTACH_MOVEGATE_OLD=1 (put on it, as before; DEFERRED 264's name) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3GateOn() const
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	return (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !(d->m_flags & RA3AttachUpdateModuleData::TELEPORT) &&
+	       Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD")[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36; 73B730) attached and within CloseEnoughRange of its parent: their bounding spheres' distance in 3D, as
+	* the attach's (7189B0, not exported; E2: t22b-1 983 attached at f3181, 42.2 / 50.1 from 987's position, not at f3180's
+	* 52.6 / 59.8; STAND-IN) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3CloseToParent() const
+{
+	const Object *parent = m_parent != INVALID_ID ? TheGameLogic->findObjectByID(m_parent) : nullptr;
+	if (parent == nullptr)
+		return FALSE;
+	const Real close = getRA3AttachUpdateModuleData()->m_closeEnoughRange;
+	return ThePartitionManager->getDistanceSquared(getObject(), parent, FROM_BOUNDINGSPHERE_3D, nullptr) < close * close;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36; R39B-19 (5), E1 + E3: t22b-3's airfield drone off the Vindicator at z 375 at 226.2 / 226.2 / 227.4,
+	* not at 224.5) DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE: its master to the parent in 3D, less the parent's radius, more than
+	* Range, whatever the parent's health */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3OutOfSlaveRange( const Object *target ) const
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	if (!(d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE))
+		return FALSE;
+	const Object *center = scanCenter();
+	if (center == getObject())
+		return FALSE;
+	const Coord3D *a = center->getPosition(), *b = target->getPosition();
+	const Real dx = a->x - b->x, dy = a->y - b->y, dz = a->z - b->z;
+	return sqrtf(dx * dx + dy * dy + dz * dz) - target->getGeometryInfo().getBoundingCircleRadius() > d->m_range;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36; R39B-19 (5), E1: 6F0910) DETACH_WHEN_PARENT_HEALED: with PARENT_MUST_BE_FULL_HEALTH_TO_DETACH when the
+	* parent is whole, else when it was hurt after it was chosen */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3HealedDetach( const Object *target ) const
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	if (!(d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED))
+		return FALSE;
+	if (d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH)
+		return healed(target);
+	const BodyModuleInterface *body = target->getBodyModule();
+	const UnsignedInt *hurt = body ? body->getLastDamageTimestamp() : nullptr;
+	return hurt != nullptr && *hurt > m_ra3ChoseFrame;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36; R39B-19 (6), E1: 7A9BE0) its locomotor's height its template's again */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3HeightBack()
+{
+	if (AIUpdateInterface *ai = getObject()->getAI())
+		if (Locomotor *loco = ai->getCurLocomotor())
+			loco->restorePreferredHeightFromTemplate();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36; R39B-20 / R39B-36, E1 + E3: 73B7F0) after its parent: to its position (USE_GEOMETRY: over its geometry's
+	* top; t22b: z + 17 over the Guardian tank); unless it is there, when that is 20 or more (XY) from where its last follow
+	* order sent it (none: its AI's goal) or its own height more than 1 off, its locomotor's height over the surface set to it,
+	* then a cmd 5 and a cmd 0 (source 2) there (STAND-IN as before: the cmd 5 only noted, ra3DupNote5). t22b-1 983: each
+	* frame while it comes down (3 a frame); t22b-3 983: again each time 21.3 from the last as 988 drives on. Not parsed by
+	* ours: USE_PARENT_POSITION_ELEVATION, ParentStatusToCopy (none of Red Alert 3's repair drones has them) */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3Follow( Object *target )
+{
+	Object *obj = getObject();
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr || target == nullptr)
+		return;
+	Coord3D at = *target->getPosition();
+	if (getRA3AttachUpdateModuleData()->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY)
+		at.z += target->getGeometryInfo().getMaxHeightAbovePosition();
+	const Coord3D *me = obj->getPosition();
+	if (at.x == me->x && at.y == me->y && at.z == me->z)
+		return;
+	Coord3D last = *me;
+	if (m_ra3HasOrder)
+		last = m_ra3LastOrder;
+	else if (const Coord3D *goal = ai->getGoalPosition())
+		last = *goal;
+	const Real dx = last.x - at.x, dy = last.y - at.y;
+	if (dx * dx + dy * dy < 400.0f && fabs(me->z - at.z) <= 1.0f)
+		return;
+	if (Locomotor *loco = ai->getCurLocomotor())
+	{
+		Real ground = 0.0f, water = 0.0f;
+		const Real surface = TheTerrainLogic->isUnderwater(at.x, at.y, &water, &ground) ? water : ground;
+		loco->setPreferredHeight(at.z - surface);
+	}
+	AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+	if (ra3Entry.m_on)
+		ai->ra3DupNote5();
+	RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, &at, CMD_FROM_AI);
+	m_ra3LastOrder = at;
+	m_ra3HasOrder = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36) the approach given up (7A9BE0 as the detach's, no order: the original's 0x59 only with +0x4E and the
+	* template's 0x80000; its height back): the next look IdleScanDelay (cut down) after */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AttachUpdate::ra3LetGo( Object *target )
+{
+	claim(target, FALSE);
+	m_goingTo = INVALID_ID;
+	m_ra3HasOrder = FALSE;
+	if (ra3GateOn())
+		ra3HeightBack();
+	const UnsignedInt delay = getRA3AttachUpdateModuleData()->m_ra3IdleScanFrames;
+	m_nextScan = TheGameLogic->getFrame() + delay;
+	return UPDATE_SLEEP(delay);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-33 / R39B-35, E1 + E3) without a parent attached, the original's
+	* way. None chosen: it looks every IdleScanDelay cut down (5 frames; t22b-1 983 f3160 / 3165, 982 f3161 / 3166; the first
+	* InitialAttachDelay after it is made, as before), from its master's centre within Range in XY (wanted, ra3), for the best:
+	* its own player's first, then one with a ParentStatusToPrefer, then (PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) the most
+	* damaged, then one without a ParentStatus (STAND-IN after those: the nearest to it, the lowest id; the object's +0x430
+	* before the health not known, left out); the one found is marked at once (ParentStatus; t22b-1 987 f3165), its status
+	* 102 on (ra3HasParent), and the same update goes on. Chosen, each frame: gone, dead, out of its master's Range (3D, less
+	* its radius), inside something (UNCONTAINED_ONLY), a ForbiddenParentStatus, idle with DETACH_WHEN_IDLE: given up;
+	* within CloseEnoughRange (their bounding spheres in 3D, STAND-IN of 7189B0): attached (t22b-1 f3181); else after it
+	* (ra3Follow; GGC_RA3_ATTACH_MOVEGATE_OLD=1: when idle and every half second, as before); healed: given up */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AttachUpdate::ra3Scan()
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+	{
+		claim(TheGameLogic->findObjectByID(m_goingTo), FALSE);
+		m_goingTo = INVALID_ID;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Object *center = scanCenter();
+	if (m_goingTo == INVALID_ID)
+	{
+		if (now < m_nextScan)
+			return UPDATE_SLEEP(m_nextScan - now);
+		m_nextScan = now + d->m_ra3IdleScanFrames;
+		const Bool byHealth = (d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) != 0;
+		Object *best = nullptr;
+		Bool bestOwn = FALSE, bestPreferred = FALSE, bestMarked = FALSE;
+		Real bestRatio = 0, bestDist = 0;
+		const Real reach = d->m_range > 0 ? d->m_range + 100.0f : 1000.0f;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(center, reach, FROM_CENTER_2D, nullptr);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o; o = iter->next())
+		{
+			if (!wanted(o, center, FALSE, TRUE))
+				continue;
+			const Bool own = o->getControllingPlayer() == obj->getControllingPlayer();
+			Bool preferred = FALSE, marked = FALSE;
+			for (const AsciiString &st : d->m_parentStatusToPrefer)
+				if (hasStatus(o, st))
+					preferred = TRUE;
+			for (const AsciiString &st : d->m_parentStatus)
+				if (hasStatus(o, st))
+					marked = TRUE;
+			const Real ratio = byHealth ? healthRatio(o) : 0.0f;
+			const Real dist = distance2D(o, obj);
+			Bool better = TRUE;
+			if (best == nullptr)
+				better = TRUE;
+			else if (own != bestOwn)
+				better = own;
+			else if (preferred != bestPreferred)
+				better = preferred;
+			else if (ratio != bestRatio)
+				better = ratio < bestRatio;
+			else if (marked != bestMarked)
+				better = !marked;
+			else if (dist != bestDist)
+				better = dist < bestDist;
+			else
+				better = o->getID() < best->getID();
+			if (better)
+			{
+				best = o;
+				bestOwn = own;
+				bestPreferred = preferred;
+				bestMarked = marked;
+				bestRatio = ratio;
+				bestDist = dist;
+			}
+		}
+		if (best == nullptr)
+			return UPDATE_SLEEP(d->m_ra3IdleScanFrames);
+		m_goingTo = best->getID();
+		claim(best, TRUE);
+		m_ra3HasOrder = FALSE;
+		m_ra3ChoseFrame = now;
+	}
+	Object *target = TheGameLogic->findObjectByID(m_goingTo);
+	AIUpdateInterface *ai = obj->getAI();
+	if (target == nullptr || target->isEffectivelyDead() || ra3OutOfSlaveRange(target) || parentHasForbiddenStatus(target) ||
+	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && target->isContained()) ||
+	    ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle()))
+		return ra3LetGo(target);
+	// (GGC_RA3_ATTACH_MOVEGATE_OLD=1: it keeps its height on the way, so the attach as before: XY less the parent's edge)
+	const Real edge = (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
+	const Bool within = ra3GateOn() ?
+		ThePartitionManager->getDistanceSquared(obj, target, FROM_BOUNDINGSPHERE_3D, nullptr) < d->m_closeEnoughRange * d->m_closeEnoughRange :
+		distance2D(obj, target) - edge <= d->m_closeEnoughRange;
+	if (within)
+	{
+		if (attachTo(target))
+			return UPDATE_SLEEP_NONE;
+		return ra3LetGo(target);
+	}
+	if (ra3GateOn())
+		ra3Follow(target);
+	else if (ai)
+	{
+		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+		if (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0)
+		{
+			if (ra3Entry.m_on)
+				ai->ra3DupNote5();
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, target->getPosition(), CMD_FROM_AI);
+		}
+	}
+	if (ra3HealedDetach(target))
+		return ra3LetGo(target);
+	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -679,11 +998,12 @@ void RA3AttachUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: the parent, whether its last damage was ours
 	* 2: (R6.6 (3)) the parent it goes to, when it looks again
-	* 3: (multi-game 1.3.17c2) a booby trap someone would get past */
+	* 3: (multi-game 1.3.17c2) a booby trap someone would get past
+	* 4: (rules 4, M-36) its last follow order's point, the frame it chose its parent */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -696,6 +1016,12 @@ void RA3AttachUpdate::xfer( Xfer *xfer )
 	}
 	if (version >= 3)
 		xfer->xferBool( &m_triggered );
+	if (version >= 4)
+	{
+		xfer->xferCoord3D( &m_ra3LastOrder );
+		xfer->xferBool( &m_ra3HasOrder );
+		xfer->xferUnsignedInt( &m_ra3ChoseFrame );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

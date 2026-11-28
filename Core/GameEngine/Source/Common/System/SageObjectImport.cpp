@@ -6230,7 +6230,10 @@ std::string Importer::object(const Asset &go)
 				"DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS", "DIE_WHEN_PARENT_DIES_FROM_NOT_ME", "DETACH_WHEN_PARENT_UNMANNED",
 				"MOVE_ORDER_FORCES_DETACH", "DETACH_WHEN_IDLE", "DETACH_WHEN_PARENT_HEALED", "PARENT_MUST_BE_FULL_HEALTH_TO_DETACH",
 				"DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE", "FIND_BEST_PARENT", "SCAN_FOR_NEW_PARENT_WHEN_DETACHED", "UNCONTAINED_ONLY",
-				"USE_GEOMETRY"};
+				"USE_GEOMETRY",
+				// (rules 4, M-36) TELEPORT (put on its parent): read only by GGC_RA3_ATTACH_MOVEGATE_OLD's new way, where one
+				// without it flies after its parent (the repair drones; the burst drone, the terror drone have it)
+				"TELEPORT"};
 			behaviors += "  Behavior = RA3AttachUpdate ModuleTag_RA3Attach\n";
 			const std::string parentStatus = flagNames(m.getFlags("ParentStatus", ObjectStatusWords), ObjectStatusNames);
 			const std::string attachedStatus = flagNames(m.getFlags("AttachedObjectStatus", ObjectStatusWords), ObjectStatusNames);
@@ -6250,7 +6253,7 @@ std::string Importer::object(const Asset &go)
 			// Flags (default STICK_TO_PARENT TELEPORT USE_GEOMETRY): the ones it knows
 			std::string flags;
 			std::string all = m.has("Flags") ? flagNames(m.getFlags("Flags", AttachUpdateFlagsWords), AttachUpdateFlagsNames)
-			                                 : std::string("STICK_TO_PARENT");
+			                                 : std::string("STICK_TO_PARENT TELEPORT");	// (M-36: TELEPORT; USE_GEOMETRY still not, as before)
 			// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's have fields for what Red Alert 3's Flags say; and one
 			// looks for its parent itself (the sticky sensor pod, the booby traps: within Range of where it is made)
 			if (structuredGame(currentGame()))
@@ -6411,6 +6414,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    AffectAttached = Yes\n";
 			if (m.getBool("AffectWoundedOnly"))
 				behaviors += "    AffectWoundedOnly = Yes\n";
+			// (rules 4, M-36; R39B-21, E1: 763BA0) how often a local one heals (frames; the module's default 20), only when the
+			// data sets it
+			if (m.has("SurveyDelayFrames"))
+				behaviors += "    SurveyDelayFrames = " + std::to_string(m.getInt("SurveyDelayFrames", 20)) + "\n";
 			const TokenObject pf = m.object("AllowFilter");
 			if (pf.valid())
 				behaviors += "    Filter = " + objectFilter(pf) + "\n";
