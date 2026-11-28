@@ -334,6 +334,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_isApproachPath = FALSE;
 	m_isSafePath = FALSE;
 	m_movementComplete = FALSE;
+	m_ra3MoveEndKeep = FALSE;
 	m_isMoving = FALSE;
 	m_isBlocked = FALSE;
 	m_isBlockedAndStuck = FALSE;
@@ -1926,6 +1927,31 @@ UpdateSleepTime AIUpdateInterface::update()
 		setQueueForPathTime(0);
 		m_movementComplete = FALSE;
 	}
+	// OpenCNC (rules 4, R40D-6; the user 11-27 23:51: as the original) a move's end drops no path by itself: 6D9320
+	// (friend_endingMove) sets AI+0x438, which nothing in the original reads (E2: 6D9322 sets it, 76D473 clears it, 797449
+	// saves it); a path goes where a state's cleanup drops it (7F6D30 / 802FD0 without status 157 RESET_GOAL_POSITION, E1;
+	// ours: RA3UnitMoveToGoalState, RA3MoveToAttackState and the aircraft's 86 drop it themselves, a ground 86 leaves it to
+	// below: its path kept to brake on till this update's end, STAND-IN). A move whose cleanup keeps it (AIInternalMoveToState's,
+	// 808370 / 80BA70, E1; an 86 with status 157, 802FD0, E1: ra3SetMoveEndKeep) keeps its path and the locomotor's goal here:
+	// the mover drives it to its end, nothing else starts or stops it (MT-2's empty 6 above was one case). Its moving look goes
+	// (808370: model condition 143). Only while the locomotor's goal is still the path (POSITION_ON_PATH): a goal another
+	// state gave it since (an aircraft's park orient's angle after its landing approach, JetAIUpdate's hosted 1019 -> 1013)
+	// goes as before (STAND-IN: those classes' cleanups in the original E0; air3_vstep's t38k landing, E3, is the old way's).
+	// GGC_RA3_MOVEEND_KEEPPATH_OLD=1: dropped below, as before
+	if (m_movementComplete && m_ra3MoveEndKeep && getPath() != nullptr && m_locomotorGoalType == POSITION_ON_PATH &&
+		ra3MoveEndKeepPathOn())
+	{
+		static const Bool s_keepLog = getenv("GGC_RA3_KEEPPATH_LOG") != nullptr;
+		if (s_keepLog)
+			fprintf(stderr, "[keeppath] f%u %u %s: the move ended, its path kept (state %d, waiting %d, goal %d)\n",
+				TheGameLogic->getFrame(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+				(int)getAIStateType(), (int)m_waitingForPath, (int)m_locomotorGoalType);
+		m_ra3ReverseMove = FALSE;
+		setQueueForPathTime(0);
+		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
+		m_movementComplete = FALSE;
+	}
+	m_ra3MoveEndKeep = FALSE;
 	if (m_movementComplete)
 	{
 		m_ra3ReverseMove = FALSE;	// OpenCNC (R11.3): there
@@ -3721,6 +3747,7 @@ void AIUpdateInterface::destroyPath()
 void AIUpdateInterface::friend_startingMove()
 {
 	m_movementComplete = FALSE; // we aren't finished moving.
+	m_ra3MoveEndKeep = FALSE;	// OpenCNC (rules 4, R40D-6)
 	m_isMoving = TRUE;
 	m_blockedFrames = 0;
 	m_isBlockedAndStuck = FALSE;
@@ -3733,6 +3760,7 @@ void AIUpdateInterface::friend_startingMove()
 void AIUpdateInterface::friend_endingMove()
 {
 	m_movementComplete = TRUE;
+	m_ra3MoveEndKeep = FALSE;	// OpenCNC (rules 4, R40D-6): set again by a cleanup that keeps the path (ra3SetMoveEndKeep)
 	m_isMoving = FALSE;
 	// OpenCNC (rules 4, M3 commit D) 6D9320: AI+1081 and AI+324 cleared (RA3Push::onMoveEnd)
 	RA3Push::onMoveEnd(getObject());
@@ -4696,6 +4724,36 @@ Bool AIUpdateInterface::ra3OneSlotOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STORED_ONESLOT_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/** (rules 4, R40D-6) see AIUpdate.h */
+Bool AIUpdateInterface::ra3MoveEndKeepPathOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_MOVEEND_KEEPPATH_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/** (rules 4, R40D-6) see AIUpdate.h */
+void AIUpdateInterface::ra3MoveEndAs7F6D30()
+{
+	static const Int resetGoal = RA3WeaponStatuses::statusIndex("RESET_GOAL_POSITION");
+	m_ra3MoveEndKeep = resetGoal >= 0 && RA3WeaponStatuses::isOn(getObject(), resetGoal);
+}
+
+/** (rules 4, R40D-6) see AIUpdate.h */
+void AIUpdateInterface::ra3AbilityDropsKeptPath()
+{
+	if (m_path == nullptr || m_isMoving || !ra3MoveEndKeepPathOn())
+		return;
+	static const Int resetGoal = RA3WeaponStatuses::statusIndex("RESET_GOAL_POSITION");
+	if (resetGoal >= 0 && RA3WeaponStatuses::isOn(getObject(), resetGoal))
+		return;
+	static const Bool s_keepLog = getenv("GGC_RA3_KEEPPATH_LOG") != nullptr;
+	if (s_keepLog)
+		fprintf(stderr, "[keeppath] f%u %u %s: an ability starts, the path kept past its move dropped (state %d, goal %d)\n",
+			TheGameLogic->getFrame(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+			(int)getAIStateType(), (int)m_locomotorGoalType);
+	destroyPath();
 }
 
 Bool AIUpdateInterface::ra3WakeForGiveBack()

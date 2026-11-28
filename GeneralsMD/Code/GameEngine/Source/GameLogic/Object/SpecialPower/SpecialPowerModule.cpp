@@ -493,6 +493,11 @@ void SpecialPowerModule::startPowerRecharge()
 Bool SpecialPowerModule::initiateIntentToDoSpecialPower( const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions )
 {
 	Bool valid = false;
+	// OpenCNC (rules 4, R40D-6; r41 B sec 3 item 2, E2: the ability machine's state 1 SA_AIApproachTargetState cleans up by
+	// 7F6D30) the original's command 85 into 96: a path its unit kept past its move's end goes, unless status 157
+	// (AIUpdateInterface::ra3AbilityDropsKeptPath; GGC_RA3_MOVEEND_KEEPPATH_OLD=1: not)
+	if( AIUpdateInterface *ra3Ai = getObject()->getAI() )
+		ra3Ai->ra3AbilityDropsKeptPath();
 	// tell our update modules that we intend to do this special power.
 	for( BehaviorModule** u = getObject()->getBehaviorModules(); *u; ++u )
 	{

@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 移动结束保留路径（R40D-6）：移动完成不再丢路，照原版只在状态清理里丢（GGC_RA3_MOVEEND_KEEPPATH_OLD）
+- **现象**：追一个在跑的目标时（攻击、攻击移动、警戒、进攻姿态），每次重定目标（状态 157，86 退到 84）单位都当场停一帧再追；矿车去精炼厂 GetBestBone 之后那段移动同样停一帧。
+- **原因**：将军的 AIUpdateInterface::update() 在任何移动结束时（m_movementComplete）毁路、清移动器目标（只有 MT-2 的空 6 例外）；84 占一帧，85 还没开始，路在那一帧末尾被丢，我们的移动器没路就直接停。原版 6D9320 只置 AI+0x438，全库没有读者（E2）；路只在 7F6D30 / 802FD0 没有 157 时丢，808370 / 80BA70、根 6 / 105 / 14 不丢（E1）。
+- **依据**：claude_docs/r40_result_D.md 二（R40-21）、r40_result_D-续.md 九 庚、r25_results_B（802FD0）、r41_result_B-续.md 三-2（技能子机状态 1 = 7F6D30）；用户 11-27 23:51（多伦多）定照原版。
+- **改动**：规则 4 下，结束的那段移动在原版里清理不丢路的（AIInternalMoveToState 全家；带 157 的 86），而且移动器目标仍是路时，update() 留路和目标，只清倒车 / 排队时间 / 移动外观；没有 157 的地面 86（刹车替身）、自己丢路的、目标已被别的状态改掉的照旧。技能开始时（cmd 85 进 96 的替身入口 SpecialPowerModule）移动已结束留下的路没 157 就丢；代表原版状态 1（7F6D30）的中性类 AIMoveToState / AIAttackApproachTargetState / AIAttackPursueTargetState 只在有 157 时留。新场景 kp_chase / kp_miner；现有场景期望没改。
+- **验证**：冒烟 e68kps2：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志 0 新；新场景 d / o 全绿；o = h（g3 / sg / g4 / br / ax 165）；d = h（g3）；g4 / ax 新红 0（air3_reload 66 已知）；CRC 变化只记录：电脑局 12 / 21、br 5、g4 15、ax 14、m4n d ≠ h（各 269 和录像不同，o = h）。
+- **记录**：claude_docs/keeppath_1128.md、keeppath_rows.txt（KP-1..8）。
+
 ### 红警 3 · 规则 4 电脑 AI KindOf 名字包（KO-1）：电脑 AI 自己的 KindOf 表按红警位号（GGC_RA3_AI_KINDOF_OLD）
 - **现象**：电脑把敌人占的科技建筑当成要打的建筑（数据里明明写了 ForbiddenKindOf NEUTRAL_TECH）；抓科技、扩张的护卫队把 V4 之类的攻城单位也带走（数据写了 ExcludeKindOf SIEGE_WEAPON）；VitalKindOf 写 SIEGE_WEAPON / CONSTRUCTION_YARD / BEACON 等的目标启发式从来不生效；只写红警名的 IncludeKindOf 变成"什么都收"。
 - **原因**：RA3AIData.cpp namedBits / RA3AIPlayer.cpp kindsOf 用 KindOfMaskType::getSingleBitFromName，只认引擎有的名字；红警专有名和 NEUTRAL_TECH（引擎叫 TECH_BUILDING）都被丢掉。

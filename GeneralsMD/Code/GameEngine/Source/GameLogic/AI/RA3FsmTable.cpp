@@ -1100,7 +1100,15 @@ public:
 		return ret;
 	}
 	virtual StateReturnType update() override { return m_move->update(); }
-	virtual void onExit( StateExitType status ) override { m_move->onExit( status ); }
+	virtual void onExit( StateExitType status ) override
+	{
+		m_move->onExit( status );
+		// (rules 4, R40D-6) this 86 is the original's 802FD0 too (803120's row): its path goes at the move's end without
+		// status 157 RESET_GOAL_POSITION (AIUpdateInterface::update, as before), not kept as AIInternalMoveToState's
+		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
+		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+			ai->ra3SetMoveEndKeep( resetGoal >= 0 && RA3WeaponStatuses::isOn( getMachineOwner(), resetGoal ) );
+	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
@@ -1507,6 +1515,10 @@ public:
 			ai->setLocomotorGoalNone();
 			ai->destroyPath();
 		}
+		// (rules 4, R40D-6; r25 B, E1: 802FD0 drops the path only without status 157) with 157 the path stays past the move's
+		// end (AIUpdateInterface::update keeps it); without, as before (dropped there at the update's end)
+		if ( ai && resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) )
+			ai->ra3SetMoveEndKeep( TRUE );
 		RA3Push::onMoveStateExit( obj );
 	}
 protected:

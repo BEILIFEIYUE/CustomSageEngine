@@ -1,0 +1,22 @@
+# kp_miner (rules 4, R40D-6 keep the path when a move ends, E68 11-28; GGC_RA3_MOVEEND_KEEPPATH_OLD; claude_docs/keeppath_1128.md):
+# orenode's second miner on its way to the refinery (root 14). Its deliver-ore machine's 2003 GetBestBone sets status 157 for
+# the move after (2007); the move to the line point ends and the next one starts with 157 on: the original's 86 cleanup 802FD0
+# and 7F6D30 keep the path with 157 (E1), the miner drives on. New: the same (the path kept past the move's end); =1 (ours
+# before): update() dropped it at that frame's end and the miner stood a frame (t 362 not moving, 3.3 behind after; from 720
+# to 728: new 10.0 in 3 moving frames, =1 6.7 in 2). Also: the
+# exit path's end (cmd 10 -> neutral 7, AIInternalMoveToState's cleanup 808370 drops none, E1) keeps that path (no change seen).
+# The numbers: E68's calibration (kpc3 orenode d / o, kpc4). Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: money 0
+30: find m1 SovietMiner near rf 0 0
+200: spawn m2 me SovietMiner near rf 150 0 facing 270
+every 4: report m2
+720: measure m2
+728: measure m2 report
+728: ifr4new GGC_RA3_MOVEEND_KEEPPATH_OLD expect m2 moved > 9
+728: ifr4old GGC_RA3_MOVEEND_KEEPPATH_OLD expect m2 moved < 8
+900: expect nw ore <= 118
+900: expect money >= 500
+901: quit

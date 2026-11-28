@@ -516,6 +516,17 @@ public:
 	// jba.
 	void friend_startingMove();
 	void friend_endingMove();
+	/// OpenCNC (rules 4, R40D-6) the move that just ended keeps its path past its end: its cleanup, as the original's, drops
+	/// none (AIInternalMoveToState's, 808370; an 86 with status 157, 802FD0); friend_startingMove / friend_endingMove clear it
+	void ra3SetMoveEndKeep( Bool keep ) { m_ra3MoveEndKeep = keep; }
+	/// (rules 4, R40D-6) the move that just ended stands for one whose cleanup is 7F6D30 / 802FD0 (Generals' move to a point,
+	/// its attack approach and pursuit: the original's state 1 UnitAIMoveToGoalState): its path kept only with status 157
+	void ra3MoveEndAs7F6D30();
+	/// (rules 4, R40D-6; r41 B sec 3 item 2, E2: the ability machine's state 1 SA_AIApproachTargetState cleans up by 7F6D30)
+	/// an ability starts (the original's command 85 into 96): a path held with no move going (kept past its move's end) goes
+	/// unless status 157 RESET_GOAL_POSITION (70D440 with no path; 6D9320's AI+0x438 has no reader). A move going: as before
+	/// (STAND-IN: ours keeps the root for a toggle, the original leaves it for 96). GGC_RA3_MOVEEND_KEEPPATH_OLD=1: nothing
+	void ra3AbilityDropsKeptPath();
 	/// OpenCNC (Red Alert 3, the miner module): its last path as if made long ago (the next request is not held back a
 	/// second for coming so soon: a miner driving on from a dock's entry onto its turntable)
 	void friend_ra3ForgetPathTime() { m_pathTimestamp = 0; }
@@ -761,6 +772,11 @@ public:
 	/// forbidding status neither idles it nor sends it back to work: SupplyTruckAIUpdate). Rules 4 unless
 	/// GGC_RA3_STORED_ONESLOT_OLD=1 (as before: two slots, S-A4b's test by GGC_RA3_GIVEBACK_CURRENT_OLD)
 	static Bool ra3OneSlotOn();
+	/// (rules 4, R40D-6; the user 11-27 23:51) a move's end drops no path (6D9320's AI+0x438, our m_movementComplete, has no
+	/// reader in the original, E2): only a state's cleanup does (7F6D30 / 802FD0 without status 157, E1); update() keeps the
+	/// path and the locomotor's goal of a move whose cleanup keeps it (ra3SetMoveEndKeep). GGC_RA3_MOVEEND_KEEPPATH_OLD=1: as
+	/// before (update() drops it; MT-2's empty 6 aside)
+	static Bool ra3MoveEndKeepPathOn();
 	/// (rules 4, F-13; R34-05 / R37-13, E1: 773E10's abort, cmd 45 (source 2) -> AIBusyState 42 as a temporary state) busy for
 	/// that many frames, its last command's source the AI's. STAND-IN: through no command (AI+0x310 / 0x370 not written)
 	void ra3BusyFor( UnsignedInt frames );
@@ -1132,6 +1148,7 @@ private:
 	Bool				m_isApproachPath;						///< True if we are just approaching to tighten.
 	Bool				m_isSafePath;								///< True if we are just approaching to tighten.
 	Bool				m_movementComplete;					///< True if we finished an AIInternalMoveToState.
+	Bool				m_ra3MoveEndKeep;						///< (rules 4, R40D-6) the ended move's cleanup keeps its path (read in the same update: not saved)
 	Bool				m_isMoving;									///< True if we are in an AIInternalMoveToState.
 	Bool				m_isBlocked;
 	Bool				m_isBlockedAndStuck;				///< True if we are stuck & need to recompute path.

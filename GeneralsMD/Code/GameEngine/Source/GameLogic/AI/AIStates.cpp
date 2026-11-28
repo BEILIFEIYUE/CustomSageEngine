@@ -1881,6 +1881,9 @@ void AIInternalMoveToState::onExit( StateExitType status )
 			!( GGC_LOGIC_ENV("GGC_RA3_ARRIVE_EXTRA_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE_EXTRA_OLD")[0] == '1' ) )
 			ai->setPathExtraDistance( 0 );
 		ai->friend_endingMove();
+		// OpenCNC (rules 4, R40D-6; 808370 / 80BA70, E1: the original's cleanup drops no path) the path stays past the move's
+		// end (AIUpdateInterface::update keeps it; GGC_RA3_MOVEEND_KEEPPATH_OLD=1: dropped there, as before)
+		ai->ra3SetMoveEndKeep( TRUE );
 		DEBUG_ASSERTLOG(obj->getTeam(), ("AIInternalMoveToState::onExit obj has null team."));
 		if (obj->getTeam() && ai->isDoingGroundMovement() && ai->getCurLocomotor() &&
 								ai->getCurLocomotor()->isUltraAccurate()) {
@@ -2302,6 +2305,10 @@ StateReturnType AIMoveToState::onEnter()
 void AIMoveToState::onExit( StateExitType status )
 {
 	AIInternalMoveToState::onExit( status );
+	// OpenCNC (rules 4, R40D-6) Generals' move to a point stands for the original's state 1 UnitAIMoveToGoalState (cleanup
+	// 7F6D30, E1: no path kept without status 157), not for AIInternalMoveToState's 808370 (AIAttackMoveToState too)
+	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+		ra3Ai->ra3MoveEndAs7F6D30();
 	// OpenCNC (rules 4, M3 item 2): Red Alert 3's move on a path ends: its speed cap goes (802FD0, the onExit of
 	// UnitAIMoveOnPathState 86: round 17's state_defs.tsv, E2)
 	RA3Push::onMoveStateExit( getMachineOwner() );
@@ -3110,6 +3117,10 @@ void AIAttackApproachTargetState::onExit( StateExitType status )
 {
 	// contained by AIAttackState, so no separate timer
 	AIInternalMoveToState::onExit( status );
+	// OpenCNC (rules 4, R40D-6) the attack's approach stands for the original's state 1 (7F6D30, E1): no path kept without
+	// status 157 (AIUpdateInterface::ra3MoveEndAs7F6D30)
+	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+		ra3Ai->ra3MoveEndAs7F6D30();
 
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	Object *obj = getMachineOwner();
@@ -3444,6 +3455,10 @@ void AIAttackPursueTargetState::onExit( StateExitType status )
 	// contained by AIAttackState, so no separate timer
 	//CRCDEBUG_LOG(("AIAttackPursueTargetState::onExit() for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
 	AIInternalMoveToState::onExit( status );
+	// OpenCNC (rules 4, R40D-6) the attack's approach stands for the original's state 1 (7F6D30, E1): no path kept without
+	// status 157 (AIUpdateInterface::ra3MoveEndAs7F6D30)
+	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+		ra3Ai->ra3MoveEndAs7F6D30();
 
 	m_isInitialApproach = false;	// We only want to allow turreted things to fire at enemies during their
 																// first approach
