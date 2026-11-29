@@ -796,6 +796,10 @@ public:
 	/// as the original keeps a disabled unit's, 787500 / 6EFEA0, and runs the kept one at the end)
 	void ra3StartFreeze( UnsignedInt until );
 	Bool ra3FrozenNow() const;
+	/// (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2: 7BDF60) a HoldDuringReload weapon's reload: frozen from the
+	/// frame from (its shot's Fire over: update() begins it, as ra3StartFreeze(until) then; ra3FrozenNow counts it from
+	/// there) till until, status 15 IS_RELOADING_WEAPON on meanwhile; from not ahead: at once
+	void ra3StartFreezeFrom( UnsignedInt from, UnsignedInt until );
 	/// (the BUSY package, B3) a command kept, not run, while it ignored its commands (IGNORE_AI_COMMAND) runs now
 	void ra3GiveKeptCommand();
 	/// (S-A2, K; R34-01 (c), E1+E2: 787500 keeps every command, an ability's order 85 too; t33cE (E3): the Yari 1021's
@@ -1197,6 +1201,9 @@ private:
 	UnsignedInt			m_ra3BusyUntil = 0;			///< (the BUSY package, B1) see ra3StartBusy (not saved, not in the CRC)
 	Bool				m_ra3BusyOwnsIgnore = FALSE;	///< (B1) IGNORE_AI_COMMAND was put on by the busy time (cleared at its end)
 	UnsignedInt			m_ra3FreezeUntil = 0;		///< (the BUSY package, B2) see ra3StartFreeze (not saved, not in the CRC)
+	UnsignedInt			m_ra3FreezeAtFrom = 0;		///< (result-A package 2 A) see ra3StartFreezeFrom: its start ahead (0: none; not saved)
+	UnsignedInt			m_ra3FreezeAtUntil = 0;		///< (result-A package 2 A) its end (not saved, not in the CRC)
+	UnsignedInt			m_ra3Reloading15Until = 0;	///< (result-A package 2 A) status 15 put on by it, off then (0: not on)
 	const SpecialPowerTemplate *m_ra3KeptPower = nullptr;	///< (S-A2, K) see ra3KeepPowerOrder (not saved, not in the CRC)
 	ObjectID			m_ra3KeptPowerTarget = INVALID_ID;
 	Bool				m_ra3KeptPowerAtPos = FALSE;

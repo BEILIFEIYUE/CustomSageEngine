@@ -513,6 +513,12 @@ public:
 	/// OpenCNC (rules 4, r28 B 8.10): Flags IGNORE_WALL_RELATIONSHIP (the template's +172 bit 10): 713950 item 4 lets a wall
 	/// victim through whatever the relationship (LogicPhysics.cpp, ra3WeaponAffectsVictim)
 	Bool isRA3IgnoreWallRelationship() const { return m_ra3IgnoreWallRelationship; }
+	/// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2): HoldDuringReload (the template's +297): its unit
+	/// frozen while it reloads (7BDF60; Weapon::reloadWithBonus, AIUpdateInterface::ra3StartFreezeFrom)
+	Bool isRA3HoldDuringReload() const { return m_ra3HoldDuringReload; }
+	/// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2, E1 + E2): Flags FORCE_EMPTY_ENTIRE_CLIP (the template's +172
+	/// bit 9): its unit takes no command during each shot's Fire (7AD5F0 / 742510; Weapon::privateFireWeapon, ra3StartBusy)
+	Bool isRA3ForceEmptyEntireClip() const { return m_ra3ForceEmptyClip; }
 	/// OpenCNC (round 24 B 24.3.1): 836700's weapon test reads the template's byte +304 (its name not pinned: a STAND-IN,
 	/// CapableOfFollowingWaypoints, the XSD's neighbour; default false): only such a weapon's chase is leashed by its path
 	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
@@ -728,6 +734,8 @@ private:
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
 	Bool m_ra3IgnoreWallRelationship = FALSE;	///< (r28 B 8.10) isRA3IgnoreWallRelationship
+	Bool m_ra3HoldDuringReload = FALSE;	///< (result-A package 2 A) isRA3HoldDuringReload
+	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight

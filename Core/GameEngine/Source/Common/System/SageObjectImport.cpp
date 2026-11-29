@@ -1992,6 +1992,16 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// so its Flags word by the bit: WeaponFlagsType's 10 (AssetTypeWeaponTemplate.xsd's order, NONE 0)
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 10))
 		s += "  RA3IgnoreWallRelationship = Yes\n";
+	// (rules 4, result-A package 2 A; R40A-2 / R41B-1: the template's +297, the r25 parser, E2) HoldDuringReload: 7BDF60's
+	// Reload disables its unit TEMPORARILY_BUSY till the reload's end (Weapon::reloadWithBonus; the dog's maul, the terror
+	// drone's leap)
+	if (ra3Rules && t.getBool("HoldDuringReload"))
+		s += "  RA3HoldDuringReload = Yes\n";
+	// (rules 4, result-A package 2 B; R40A-4 / R41B-2: Flags bit 9 FORCE_EMPTY_ENTIRE_CLIP, the template's +172 & 0x200, E2 by
+	// the schema's order) 7AD5F0's Fire puts 77 IGNORE_AI_COMMAND on its unit till the FiringDuration is over (742510; the
+	// Century bomber's bombs, the Shogun's guns): Weapon::privateFireWeapon
+	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 9))
+		s += "  RA3ForceEmptyEntireClip = Yes\n";
 	// (round 24 B 24.3.1) 836700's weapon test: the template's byte +304 (stand-in: CapableOfFollowingWaypoints)
 	if (ra3Rules && t.getBool("CapableOfFollowingWaypoints"))
 		s += "  RA3CapableOfFollowingWaypoints = Yes\n";

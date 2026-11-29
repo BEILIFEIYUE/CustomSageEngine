@@ -1797,6 +1797,26 @@ UpdateSleepTime AIUpdateInterface::update()
 	// OpenCNC (rules 4, the BUSY package B1 / B2; STAND-IN till IDA R34-01 (b): who clears status 77 at Object+0x468, 78E560?,
 	// and with ">=" or ">") the busy time's end: IGNORE_AI_COMMAND off when the busy time put it on; the frozen time's end;
 	// both over: the command kept meanwhile runs (ra3GiveKeptCommand: given back below, or later while 77 / 93 is on)
+	// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2: 7BDF60 / 742590) a HoldDuringReload weapon's reload:
+	// its frozen time begins once its shot's Fire is over (ra3StartFreezeFrom), and status 15 IS_RELOADING_WEAPON goes off at
+	// the reload's end
+	if (m_ra3FreezeAtFrom != 0 || m_ra3Reloading15Until != 0)
+	{
+		const UnsignedInt ra3Now = TheGameLogic->getFrame();
+		if (m_ra3FreezeAtFrom != 0 && ra3Now >= m_ra3FreezeAtFrom)
+		{
+			const UnsignedInt ra3Until = m_ra3FreezeAtUntil;
+			m_ra3FreezeAtFrom = 0;
+			m_ra3FreezeAtUntil = 0;
+			ra3StartFreezeFrom(ra3Now, ra3Until);
+		}
+		if (m_ra3Reloading15Until != 0 && ra3Now >= m_ra3Reloading15Until)
+		{
+			m_ra3Reloading15Until = 0;
+			RA3WeaponStatuses::set(getObject(), "IS_RELOADING_WEAPON", FALSE);
+		}
+		subMachineSleep = UPDATE_SLEEP_NONE;
+	}
 	if (m_ra3BusyUntil != 0 || m_ra3FreezeUntil != 0)
 	{
 		const UnsignedInt ra3Now = TheGameLogic->getFrame();
@@ -5079,8 +5099,34 @@ void AIUpdateInterface::ra3StartFreeze( UnsignedInt until )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (rules 4, result-A package 2 A) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3StartFreezeFrom( UnsignedInt from, UnsignedInt until )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (until <= now || until <= from)
+		return;
+	if (from > now)
+	{
+		m_ra3FreezeAtFrom = from;
+		m_ra3FreezeAtUntil = until;
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: frozen from %u till %u (a HoldDuringReload weapon's reload)\n", now,
+				(unsigned)getObject()->getID(), from, until);
+		return;
+	}
+	ra3StartFreeze(until);
+	RA3WeaponStatuses::set(getObject(), "IS_RELOADING_WEAPON", TRUE);
+	m_ra3Reloading15Until = until;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool AIUpdateInterface::ra3FrozenNow() const
 {
+	// (rules 4, result-A package 2 A) a reload's frozen time from its start, before update() has begun it
+	if (m_ra3FreezeAtFrom != 0 && TheGameLogic->getFrame() >= m_ra3FreezeAtFrom && TheGameLogic->getFrame() < m_ra3FreezeAtUntil)
+		return TRUE;
 	return m_ra3FreezeUntil != 0 && TheGameLogic->getFrame() < m_ra3FreezeUntil;
 }
 

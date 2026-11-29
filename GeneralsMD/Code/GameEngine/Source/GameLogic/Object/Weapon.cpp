@@ -239,6 +239,8 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3FinishAttackOnceStarted",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FinishAttack) },
 	{ "RA3AttackNeedsLineOfSight",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NeedsLineOfSight) },
 	{ "RA3IgnoreWallRelationship",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreWallRelationship) },	// OpenCNC (r28 B 8.10)
+	{ "RA3HoldDuringReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HoldDuringReload) },	// OpenCNC (result-A package 2 A)
+	{ "RA3ForceEmptyEntireClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ForceEmptyClip) },	// OpenCNC (result-A package 2 B)
 	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3ChaseWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },	// OpenCNC (round 25 B: +304)
 	{ "RA3RangeBonusMinHeight",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusMinHeight) },
@@ -2854,6 +2856,21 @@ void Weapon::rebuildScatterTargets()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1) a HoldDuringReload weapon's reload freezes its unit.
+/// GGC_RA3_HOLD_RELOAD_OLD=1: not, as before
+static Bool ra3HoldReloadOn()
+{
+	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_HOLD_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLD_RELOAD_OLD")[0] == '1' );
+}
+
+/// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2) a FORCE_EMPTY_ENTIRE_CLIP weapon's shot makes its unit busy for
+/// its Fire. GGC_RA3_EMPTY_CLIP_HOLD_OLD=1: not, as before
+static Bool ra3EmptyClipHoldOn()
+{
+	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD") && GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD")[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
 void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, Bool loadInstantly)
 {
 	if (m_template->getClipSize() > 0 &&
@@ -2872,6 +2889,21 @@ void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, 
 	m_whenLastReloadStarted = TheGameLogic->getFrame();
 	m_whenWeCanFireAgain = m_whenLastReloadStarted + reloadTime;
 	//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 1", m_whenWeCanFireAgain));
+	// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1: 7BDF60 WeaponReloadState's entry, pg28.c, E1; masks41 7BE0BF /
+	// 7425BB, E2) the original's Reload begins when the shot's Fire (its FiringDuration) is over: with R > 0 reload frames a
+	// HoldDuringReload weapon (the template's +297: the dog's maul, the terror drone's leap) disables its unit TEMPORARILY_BUSY
+	// (8) till then + R, and status 15 IS_RELOADING_WEAPON is on till the Reload's exit (742590). Ours: its unit frozen
+	// (ra3StartFreezeFrom: no AI update, commands kept, the kept one run at the end) from the Fire's end to the reload's,
+	// status 15 meanwhile. STAND-IN: status 15 only for these weapons (the original's for every Reload with R > 0). Only
+	// its unit's own weapon (its slot's): not the temporary one of a projectile's detonation (WeaponStore::
+	// handleProjectileDetonation: the dog's landing fires its maul again)
+	if (!loadInstantly && m_template->isRA3HoldDuringReload() && ra3HoldReloadOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
+	{
+		const UnsignedInt ra3From = m_whenLastReloadStarted + (UnsignedInt)m_ra3FiringBeforeReload;
+		if (m_whenWeCanFireAgain > ra3From)
+			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+				ai->ra3StartFreezeFrom(ra3From, m_whenWeCanFireAgain);
+	}
 
 			// if we are sharing reload times
 			// go through other weapons in weapon set
@@ -3694,6 +3726,15 @@ Bool Weapon::privateFireWeapon(
 		if (m_template->isRA3FinishAttackOnceStarted() && WeaponTemplate::ra3Round14On() && ra3Firing > 0)
 			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
 				ai->ra3NoAutoAcquireFor((UnsignedInt)ra3Firing);
+		// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2: 7AD5F0 WeaponFireState's entry, busy34.c, and 742510 its
+		// update, reacq34.c, E1; masks41 7AD659 / 74257F, E2) a FORCE_EMPTY_ENTIRE_CLIP weapon's Fire (Flags bit 9: the Century
+		// bomber's bombs, the Shogun's guns) puts 77 IGNORE_AI_COMMAND on its unit, off once the FiringDuration is over: each
+		// shot's, not the clip's. Ours: its busy time (ra3StartBusy: commands kept meanwhile, the kept one run at its end).
+		// Only its unit's own weapon (not a projectile's detonation, a temporary weapon)
+		if (m_template->isRA3ForceEmptyEntireClip() && ra3Firing > 0 && ra3EmptyClipHoldOn() &&
+			sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
+			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+				ai->ra3StartBusy(now + (UnsignedInt)ra3Firing);
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
 		m_ra3FirstShotOfClip = m_template->getClipSize() <= 0 || (Int)m_ammoInClip >= m_template->getClipSize();
 		--m_ammoInClip;

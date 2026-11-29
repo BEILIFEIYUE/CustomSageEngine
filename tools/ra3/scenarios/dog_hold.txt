@@ -1,0 +1,51 @@
+# dog_hold (E74 11-29; result-A package 2 A: claude_docs/apk2_1129.md; R40A-2 / R41B-1: 7BDF60 WeaponReloadState's entry, E1;
+# masks41 7BE0BF / 7425BB, E2; the r25 parser's +297 HoldDuringReload, E2). Rules 4, as the original: a weapon with
+# HoldDuringReload disables its unit TEMPORARILY_BUSY (8) for its reload, which begins when the shot's Fire (FiringDuration)
+# is over: the attack dog's maul (AlliedScoutInfantryMaul: FiringDuration 0.5 s = 8 frames, the leap; ClipReloadTime 1.5 s =
+# 23 frames) and the terror drone's leap (SovietScoutVehicleAntiInfantryWeapon: 8 + 8). It stands meanwhile; a command given
+# then is kept and run at the end (787500 / 6EFEA0, 7D9F10). Status 15 IS_RELOADING_WEAPON is on for the reload (ours: only
+# for these weapons, STAND-IN). Before (GGC_RA3_HOLD_RELOAD_OLD=1, the HEAD): the dog's move is kept only by the 77 of its
+# AlliedScoutInfantryMaulOwnerAttributeModifier (0.5 s from the bite, t 34 .. 41) and runs at t 43; the drone's move, kept
+# by the 77 of its SovietScoutVehicleAntiInfantryOwnerAttributeModifier, comes back while it leaps again at t 42 and is lost.
+# Frames of the calibration (E74 cal 1 / 2, e74ap2c1 / c2; logic frames, timebase 15): the dog leaps at t 29, frozen
+# t 37 .. 59, the kept move runs at t 60 (the dog comes down from its victim t 60 .. 67, then runs); the drone leaps at
+# t 26, frozen t 34 .. 41, its kept move runs at t 43.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay, as hitstored); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn dg me AlliedScoutInfantry near start -420 -500 facing 0
+0: spawn v1 enemy SovietAntiInfantryInfantry near dg 120 0 facing 180
+0: spawn td enemy SovietScoutVehicle near start 200 -500 facing 0
+0: spawn w1 me AlliedAntiInfantryInfantry near td 120 0 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+3: v1 stop
+3: td stop
+3: w1 stop
+every 15: report dg v1 td w1
+10: dg attack v1
+10: td attack w1
+# the dog
+35: expect dg nostatus IS_RELOADING_WEAPON
+38: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect dg status IS_RELOADING_WEAPON
+38: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect dg nostatus IS_RELOADING_WEAPON
+40: measure dg
+40: dg move near dg -200 0
+57: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect dg moved < 1
+57: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect dg status IS_RELOADING_WEAPON
+57: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect dg moved > 20
+62: expect dg nostatus IS_RELOADING_WEAPON
+75: expect dg moved > 5
+150: expect dg displacement > 150
+# the terror drone
+32: expect td nostatus IS_RELOADING_WEAPON
+36: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td status IS_RELOADING_WEAPON
+36: measure td
+36: td move near td -200 0
+41: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td moved < 1
+44: expect td nostatus IS_RELOADING_WEAPON
+50: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td moved > 5
+150: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td displacement > 150
+150: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect td displacement < 20
+151: quit

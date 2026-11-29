@@ -1,0 +1,43 @@
+# empty_clip (E74 11-29; result-A package 2 B: claude_docs/apk2_1129.md; R40A-4 / R41B-2: 7AD5F0 WeaponFireState's entry and
+# 742510 its update, E1; masks41 7AD659 / 74257F, E2; Flags bit 9 FORCE_EMPTY_ENTIRE_CLIP by the schema's order, E2). Rules 4,
+# as the original: a FORCE_EMPTY_ENTIRE_CLIP weapon's Fire puts 77 IGNORE_AI_COMMAND on its unit, off once the shot's
+# FiringDuration is over (each shot's: the Century bomber's bombs AlliedBomberAircraftBombWeapon, the Shogun's guns
+# JapanAntiStructureShipWeapon, 0.25 s = 4 frames each); a command given meanwhile is kept and run once 77 is off (ours: the
+# busy time, ra3StartBusy). With no cool-down between their shots the next shot puts 77 on again before it is off, so they
+# keep firing till the clip (or the attack) ends. Before (GGC_RA3_EMPTY_CLIP_HOLD_OLD=1, the HEAD): the move runs at once.
+# Frames of the calibration (E74 cal 1 / 2; logic frames, timebase 15): the Shogun fires at t 16, 18, ... 26 (6 shots), busy
+# till t 30; the bomber's bombs from t 155, every 4 frames.
+# Map: -ra3skirmish map_mp_2_feasel1 (land and the sea west of the first start position, as bombers / am153); without
+# graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn cb me AlliedBomberAircraft near start -600 -400 facing 90
+0: spawn tg enemy SovietAntiVehicleVehicleTech1 near start -600 200 facing 0
+0: spawn sg me JapanAntiStructureShip at 345 1880 facing 90
+0: spawn e1 enemy JapanAntiVehicleShip at 345 2450 facing 270
+0: everyone stance HOLD_FIRE
+2: all stop
+3: tg stop
+3: e1 stop
+4: measure cb vs tg
+4: measure sg vs e1
+every 15: report cb tg sg e1
+# the Shogun
+15: sg attack e1
+19: sg move at 345 1700
+20: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg status IGNORE_AI_COMMAND
+20: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg nostatus IGNORE_AI_COMMAND
+40: expect sg nostatus IGNORE_AI_COMMAND
+40: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg shots >= 5
+40: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg shots <= 3
+300: expect sg distance at 345 1700 < 60
+# the Century bomber
+75: cb attack tg
+156: cb move near start -600 -700
+157: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb status IGNORE_AI_COMMAND
+157: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb nostatus IGNORE_AI_COMMAND
+200: expect cb nostatus IGNORE_AI_COMMAND
+200: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb shots >= 3
+200: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb shots <= 2
+420: expect cb distance near start -600 -700 < 250
+421: quit

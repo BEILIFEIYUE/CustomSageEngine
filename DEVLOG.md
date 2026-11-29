@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 结果 A 包二"武器忙"：HoldDuringReload、FORCE_EMPTY_ENTIRE_CLIP
+- **现象**：攻击犬扑倒一个步兵后马上能跑、能接新命令（原版站约 1.5 秒）；恐怖机器人扑完马上走；世纪轰炸机投弹中、将军号开炮中一点移动就停火转向（原版打完这一轮才动）。
+- **原因**：武器模板的 HoldDuringReload（+297）和 Flags 的 FORCE_EMPTY_ENTIRE_CLIP（位 9）都没导入，原版换弹状态的"暂时忙"（禁用 8）和开火状态的 77 IGNORE_AI_COMMAND 都没有。
+- **依据**：claude_docs/r41_result_B-续.md 二"包二"、r40_result_A-续.md 五-2 / 五-4（pg28.c 7BDF60、busy34.c 7AD5F0、reacq34.c 742510 E1；masks41 7BE0BF / 7425BB / 7AD659 / 74257F、r25 解析器 +297、XSD 次序 E2）；用户 11-27 23:46 定第 40 轮结果 A 照原版全改。
+- **改动**：规则 4 下两个开关（=1 照旧）：GGC_RA3_HOLD_RELOAD_OLD（导入 RA3HoldDuringReload；Weapon::reloadWithBonus 对物主自己槽里的这种武器 ra3StartFreezeFrom(开火时长结束, 换弹结束)：AI 不更新、命令存槽到期交还，状态 15 IS_RELOADING_WEAPON 同期开（STAND-IN：只给这种武器）；投射物落地的临时武器不算）、GGC_RA3_EMPTY_CLIP_HOLD_OLD（导入 RA3ForceEmptyEntireClip；privateFireWeapon 每一发 ra3StartBusy(现在 + 开火时长)，77 罩每一发的开火时长，没有冷却的连发等于打完这一轮）。新场景 dog_hold / empty_clip；现有场景期望没动。
+- **验证**：冒烟 e74ap2s2：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志新错误 0；新场景 d / o 绿；o = h（g3 / sg 18 / g4 / br 13 / ax 187）CRC 0 差；d = h（g3）；新红 g4 0、ax 0（aiwalls 149 / 150、aikind_tech 35 / 37 已知红照旧）；CRC 只记录：电脑局 6 / 21、br 2、g4 2（pf_survey3 / 5）、ax 0、m4n d ≠ 录像（各 269，o = h）。E74 做，协调方批
+- **记录**：claude_docs/apk2_1129.md、apk2_rows.txt（AP2-1..8）。
+
 ### 红警 3 · 规则 4 自动索敌按 KindOf（KQ-3）、"玩家有没有这个物体"的数法（GD-1）
 - **现象**：电脑的守卫姿态单位会自己去打敌方普通建筑和墙、进攻姿态的玩家单位反而不打；有兵的地堡、维修无人机也会被自动打；苏军 / 日本的楼刚放下（还在展开）就能排下一级，技能却把展开中的建造场一律不算。
 - **原因**：自动找目标用的是将军的 PartitionFilterRejectBuildings（按玩家类型 / 基地防御 / 有兵能打），没读红警的 128 NOT_AUTOACQUIRABLE / 230 AUTO_ACQUIRABLE_BY_AI；"有没有"三处各用一套将军的计数。
