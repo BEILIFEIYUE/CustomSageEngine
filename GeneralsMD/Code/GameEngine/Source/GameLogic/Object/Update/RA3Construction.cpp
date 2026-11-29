@@ -2196,6 +2196,7 @@ RA3StructureSellUpdate *RA3StructureSellUpdate::of(const Object *obj)
 	return obj ? static_cast<RA3StructureSellUpdate *>(obj->findUpdateModule(key)) : nullptr;
 }
 
+static Bool ra3RefundHealthPay( Object *obj );	// (rules 4, G2-6) below
 Bool RA3StructureSellUpdate::begin()
 {
 	if (m_doneFrame != 0)
@@ -2213,6 +2214,8 @@ Bool RA3StructureSellUpdate::begin()
 	// (what a yard was building: its money back now; a repair stops)
 	if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
 		cq->cancelAll();
+	// OpenCNC (rules 4, G2-6) the money now, by its health (ra3RefundHealthPay; GGC_RA3_REFUND_HEALTH_OLD=1: at the end, as before)
+	ra3RefundHealthPay(obj);
 	setWakeFrame(obj, UPDATE_SLEEP(m_doneFrame - TheGameLogic->getFrame()));
 	return TRUE;
 }
@@ -2229,6 +2232,40 @@ static Bool ra3RefundValueNew()
 	return !(old != nullptr && old[0] == '1');
 }
 
+/// OpenCNC (rules 4, G2-6 / R41B-19; IDA round 41 B 1.7, E2: 544D10's machine code: the base its RefundValue, else int(the cost
+/// kept at its making x SellPercentage), times the body's vt+0x40 (6D5BC0: health / max health; 1.0 with no body), truncated;
+/// 54E400 pays it as the order is carried out, 84CA30 -> 8493A0, E1; t23c, E3: a whole battle lab (3000) sold at f8001, +1500
+/// at f8003) the sale's money at the order, by its health, and none at its end (update). STAND-IN: the cost kept at its making
+/// is not kept: the template's cost for the player now (as update's). Red Alert 3 under rules 4 unless GGC_RA3_REFUND_HEALTH_OLD=1
+/// (the whole of it at the end, as before)
+static Bool ra3RefundHealthOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REFUND_HEALTH_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+static Bool ra3RefundHealthPay( Object *obj )
+{
+	if (!ra3RefundHealthOn())
+		return FALSE;
+	Player *player = obj->getControllingPlayer();
+	if (player == nullptr)
+		return TRUE;
+	// the base as update's: its refund value, else the SellPercentage of its cost; the data's RefundValue under rules 4 (M-08)
+	UnsignedInt base = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
+	                 REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+	if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
+		base = obj->getTemplate()->getRA3RefundValue();
+	Real share = 1.0f;
+	if (const BodyModuleInterface *body = obj->getBodyModule())
+		if (body->getMaxHealth() > 0.0f)
+			share = body->getHealth() / body->getMaxHealth();
+	player->getMoney()->deposit(REAL_TO_UNSIGNEDINT((Real)base * share), TRUE, FALSE);
+	return TRUE;
+}
+
 UpdateSleepTime RA3StructureSellUpdate::update()
 {
 	if (m_doneFrame == 0)
@@ -2240,7 +2277,8 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	// (as BuildAssistant gives back a sold building's money: its refund value, else the SellPercentage of its cost)
-	if (Player *player = obj->getControllingPlayer())
+	// (rules 4, G2-6) not when it was paid at the order (begin: ra3RefundHealthPay)
+	if (Player *player = ra3RefundHealthOn() ? nullptr : obj->getControllingPlayer())
 	{
 		UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
 		                     REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);

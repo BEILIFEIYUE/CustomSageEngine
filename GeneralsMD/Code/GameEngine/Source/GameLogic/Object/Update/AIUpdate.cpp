@@ -5328,7 +5328,15 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		{
 			// OpenCNC (rules 4, F-21c; 787500 cmdb35.c 84-86, E1: 830220 writes the command over AI+0x310, the last one wins;
 			// AI+0x370 / 0x3D0 not touched) into the one slot, given back by update() once the gate lets it (7D9F10 489-505)
-			if (!RA3Orders::givingModuleOrder() && ra3OneSlotOn())
+			// OpenCNC (rules 4, R40D-9 / EX2-4; r40 D-cont 7.1, E1: 54B0A0 (cmd 5), 71B640 (cmd 45), 73B320 build their record and
+			// call [AI+0x24]'s slot 0 = 787500) a module's command goes in through the same entry: kept in the one slot too (the last
+			// one wins), not dropped. Not an ability's approach (RA3Orders::givingAbilityApproach: the original's ability machine, no
+			// command). The original's exception, cmd 45 with frames (run all the same), has no command of ours (as before).
+			// GGC_RA3_MODULE_CMD_STORE_OLD=1: dropped, as before
+			const Bool ra3ModuleKept = RA3Orders::givingModuleOrder() && !RA3Orders::givingAbilityApproach() &&
+			  Pathfinder::ra3Rules4Game() &&
+			  !(GGC_LOGIC_ENV("GGC_RA3_MODULE_CMD_STORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_MODULE_CMD_STORE_OLD")[0] == '1');
+			if ((!RA3Orders::givingModuleOrder() || ra3ModuleKept) && ra3OneSlotOn())
 			{
 				m_ra3HasStored = parms->m_path == nullptr;	// (a path object is not kept: none then)
 				if (m_ra3HasStored)

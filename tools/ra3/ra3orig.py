@@ -33,6 +33,9 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
   <frame> evacuate <id>              <frame> stop
   <frame> rally <id> <x> <y> <z>
   <frame> produce|cancelproduce|construct|cancelconstruct|research|cancelresearch <id> <name> [<count>]
+  <frame> rightclick <id> <name>     (T23-14: a right click on the factory's button, command 06: the unit being made on hold;
+                                      one on hold taken off the queue; a "produce" of one on hold resumes it, none more queued.
+                                      --cancel-old: a cancelproduce, as before)
   <frame> place <id> <building> <x> <y> <z> <angle>
   <frame> power <id> <SpecialPower> [at <x> <y> <z>] [target <id>] [angle <radians>]
   <frame> end
@@ -72,6 +75,8 @@ def main():
     ap.add_argument('-o', '--out')
     ap.add_argument('--stand-in', action='store_true',
                     help='(before S3-1) queue and planning kept by the replay: waypoint / plan / release lines')
+    ap.add_argument('--cancel-old', action='store_true',
+                    help='(before T23-14) every 06 a cancelproduce (the original: on hold first, then off the queue)')
     a = ap.parse_args()
     names = ra3replay.load_names()
     h, cmds, cams, _ = ra3replay.read(a.replay, names)
@@ -201,7 +206,10 @@ def main():
             o = 'produce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0])) + (' 5' if batch and batch[0] else '')
         elif k == 0x06:
             # (2026-10-30, test5) a unit taken off a factory's queue: factory, unit, (False), (6)
-            o = 'cancelproduce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
+            # (T23-14; t23c f8180-8379, E3) the original's right click: on hold first (the money stops), a left click (05) then
+            # resumes it, a second right click takes it off the queue (all it was paid back). The engine decides by the queue it has
+            # (RA3OriginalReplay.cpp: rightclick)
+            o = '%s %d %s' % ('cancelproduce' if a.cancel_old else 'rightclick', arg(c, 0)[0], name(arg(c, 1)[0]))
         elif k == 0x07:
             o = 'construct %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
         elif k == 0x08:

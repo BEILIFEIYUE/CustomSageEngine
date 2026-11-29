@@ -191,6 +191,7 @@
 #include "Common/ThingTemplate.h"	// (S-D: getRA3VisionScanMultiplier)
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (rules 4, R40D-5) 96 holds a toggle's unit too
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
 #include "GameLogic/Module/RA3StancesBehavior.h"	// (rules 4, E47: structStanceIs)
 #include "Common/PerfStats.h"	// (e14_s56) -perfReport's counts (reads only)
@@ -5370,6 +5371,14 @@ Bool minerBlocked( State *state, Int arg )
 {
 	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
 	const SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	// OpenCNC (rules 4, R40D-10 / EX2-1; r40 D-cont 7.2, E1: 7ED9D0 -> 6EA2A0 reads the object's status words, +0x80, against the
+	// module data's +24 masks then and there) the forbidding statuses as they are now, not as SupplyTruckAIUpdate::update latched
+	// them at its last update (m_ra3Suspended). The data's ObjectStatusValidation has only ForbiddenStatus (the Soviet / Japanese
+	// miners' GENERIC_TOGGLE_STATE, E2). GGC_RA3_MINER_COND_NOW_OLD=1: the latch, as before
+	if ( truck != nullptr && Pathfinder::ra3Rules4Game() &&
+	     !( GGC_LOGIC_ENV("GGC_RA3_MINER_COND_NOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_COND_NOW_OLD")[0] == '1' ) )
+		if ( const SupplyTruckAIUpdate *st = dynamic_cast<const SupplyTruckAIUpdate *>( truck ) )
+			return st->ra3ForbiddenNow();
 	return truck != nullptr && !truck->isAvailableForSupplying();
 }
 
@@ -7772,12 +7781,19 @@ public:
 	}
 	virtual StateReturnType update() override
 	{
-		return RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) ? STATE_CONTINUE : STATE_FAILURE;
+		// (rules 4, R40D-5) or a toggle of the power unpacking or packing up (RA3ToggleAbilityUpdate::ra3FlowActiveFor: none with
+		// GGC_RA3_TOGGLE_FLOW_OLD=1)
+		return ( RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) ||
+		         RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) ) ? STATE_CONTINUE : STATE_FAILURE;
 	}
 	virtual void onExit( StateExitType status ) override
 	{
 		if ( !RA3Orders::givingModuleOrder() )
+		{
 			RA3SpecialAbilityUpdate::callOffFor( getMachineOwner(), m_power );
+			// (rules 4, R40D-5) a toggle's sequence too (773E10's abort: no switch not made yet, nothing given back)
+			RA3ToggleAbilityUpdate::ra3FlowCallOffFor( getMachineOwner(), m_power );
+		}
 	}
 	UnsignedInt getPower() const { return m_power; }
 protected:

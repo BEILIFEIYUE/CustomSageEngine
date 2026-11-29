@@ -1,0 +1,37 @@
+# sold_spots (E81 11-29; the toggle-flow and sale package: claude_docs/togsale_1129.md; R40D-12 / PD-4; r40_result_D-cont 4.3,
+# E2: the player's aircraft spots (+0x1314) are taken off in the airfield pad module's death interface 6E3C00; r41_result_B-cont
+# R40D item 5: the sale's own interface 6D4A60 only kills the parked aircraft). Rules 4, as the original: a sold airfield's
+# LimitedProductionAircraftSpots (4) count till it is gone. Three Allied airfields (12 spots) and eight Vindicators of the
+# player's (spawned off the pads): a3 sold, one more queued at a1 while a3 is being sold (8 of 12; =1, the HEAD: 8 of 8,
+# refused); a3 gone, no more (9 of 8 both ways). Frames of the calibration (E81 cal 2, e81tsc2): a3 SOLD from t 21, gone by
+# t 60.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay, as padlimit.txt); without graphics.
+timebase: 15
+0: anchor at 1520 1980
+0: money 60000
+0: spawn a1 me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn a3 me AlliedAirfield near start 400 -600 facing 0
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn v1 me AlliedAntiGroundAircraft near start -420 -100 facing 0
+0: spawn v2 me AlliedAntiGroundAircraft near start -420 -160 facing 0
+0: spawn v3 me AlliedAntiGroundAircraft near start -420 -220 facing 0
+0: spawn v4 me AlliedAntiGroundAircraft near start -420 -280 facing 0
+0: spawn v5 me AlliedAntiGroundAircraft near start -420 -340 facing 0
+0: spawn v6 me AlliedAntiGroundAircraft near start -420 -400 facing 0
+0: spawn v7 me AlliedAntiGroundAircraft near start -420 -460 facing 0
+0: spawn v8 me AlliedAntiGroundAircraft near start -420 -520 facing 0
+every 20: report a1 a3 v1 v8
+10: expect objects AlliedAntiGroundAircraft = 8
+20: a3 sell
+21: expect a3 status SOLD
+22: a1 produce AlliedAntiGroundAircraft
+24: ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+24: ifr4old GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+40: expect a3 status SOLD
+60: expect a3 gone
+62: a1 produce AlliedAntiGroundAircraft
+64: ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+64: ifr4old GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+65: quit

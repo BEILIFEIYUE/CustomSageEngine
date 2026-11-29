@@ -1,0 +1,29 @@
+# module_store (E81 11-29; the toggle-flow and sale package: claude_docs/togsale_1129.md; R40D-9 / EX2-4; r40_result_D-cont
+# 7.1, E1: the modules' commands (54B0A0 cmd 5, 71B640 cmd 45, 73B320 ...) go in through 787500 as any other, so while the
+# unit's commands are kept (77 / 93 / frozen) they are kept too, in the one slot (the last wins), and given back once the gate
+# lets them; ours dropped them). Rules 4, as the original: an enemy Stingray driving past an Assault destroyer with its black
+# hole armor on (RA3MagneticEffectUpdate orders it to attack the destroyer: a module's order, ORIGIN_EFFECT) while its
+# commands are kept (status 93 IS_LEAVING_FACTORY by the test verb setstatus: the exit's gate) keeps that order, drives on to
+# where it was told, and attacks the destroyer as soon as 93 is off. Before (GGC_RA3_MODULE_CMD_STORE_OLD=1, the HEAD): the
+# order dropped, it stays where it went. Frames of the calibration (E81 cal 2, e81tsc2): within 200 of ad about t 95-135 (the
+# order kept every 3 frames from t 97); at its goal from t 180; 93 off at 300: it turns back at once, at 199 of ad by t 350.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start, as magnet.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ad me AlliedAntiNavyShipTech1 at 420 1880 facing 90
+0: spawn e1 enemy SovietAntiNavyShipTech1 at 330 2545 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report ad e1
+10: ad ability RA3_SpecialPower_ToggleMagneticArmor
+12: expect ad status GENERIC_TOGGLE_STATE
+15: e1 move at 700 1550
+20: e1 setstatus IS_LEAVING_FACTORY
+110: expect e1 status MAGNETIZED
+290: expect e1 distance at 710 1550 < 20
+300: e1 setstatus IS_LEAVING_FACTORY off
+310: ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 attacking ad
+310: ifr4old GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
+360: ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance ad < 300
+360: ifr4old GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
+361: quit

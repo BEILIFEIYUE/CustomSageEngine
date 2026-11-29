@@ -1,0 +1,102 @@
+# toggle_flow (E81 11-29; the toggle-flow and sale package: claude_docs/togsale_1129.md; R40D-5 / R40D-17 / KP-5; IDA round 41
+# B 1.5, E1: the ability machine under 96, 8107C0: 99 Unpack -> 100 Prepare -> 101 Trigger (the switch, 7CB9A0) -> 102 Pack ->
+# 103 Finish, both ways the module's UnpackTime / PackTime; the original's t23b, E3: claude_docs/t23_decode.md II). Rules 4,
+# as the original: a Conscript walking east toggles its Molotovs (PackTime 1 s): the switch at once, then it stands in 96
+# while it packs up (15 frames), its path dropped, and walks on to the same goal (t23b f6730 / 6768 / 6807 / 6843: it stops
+# from the 2nd-3rd frame and moves from the 16th-18th); off the same way (before: the switch 15 frames later, the unit
+# walking on); on again and a move 5 frames later: it goes there at once, the old goal not given back, the state switched
+# (t23b f6883 + 6890 ...). A Flak trooper's magnetic mine (1 s) and a move 7 frames later (t23b f6494 + 6506). A Hammer's
+# leech beam (no PackTime: t23b f5893-5947) and a Tesla trooper's short circuit (HELD while on; t23b f6085 / 6108: moves on
+# 3-5 frames after it is off): as before. The Allied engineer's tent (UnpackTime and PackTime 1 s): unpack 15, the switch,
+# pack 15, both ways (by the code, no E3). Frames of the calibration (E81 cal 2, e81tsc2; the scenario's t, an order carried
+# out at its t): cs stands t31-45, walks t46; fl stands t31-37, walks to the new point t38; cs off at 80: stands t81-95; cs
+# on at 130 + move at 135: stands t131-135, goes t136; ae switched t45 / t115, packed up t60 / t130 (E81 cal 3: green d / o;
+# tt ends 42 off its point both ways, the old way 10.0 for fl by t36).
+# GGC_RA3_TOGGLE_FLOW_OLD=1 (the HEAD): no standing, the off switch 15 frames late, no packing after an unpack.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn cs me SovietAntiInfantryInfantry near start -400 -100 facing 0
+0: spawn fl me SovietAntiVehicleInfantry near start -400 -200 facing 0
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -400 -350 facing 0
+0: spawn tt me SovietHeavyAntiVehicleInfantry near start -400 -500 facing 0
+0: spawn ae me AlliedEngineer near start -150 150 facing 0
+0: everyone stance HOLD_FIRE
+every 15: report cs fl hm tt ae
+5: cs move near start 300 -100
+5: fl move near start 300 -200
+5: hm move near start 600 -350
+5: tt move near start 300 -500
+# the Conscript's Molotovs on: switched at once; standing in 96 while it packs up; then on to the same goal
+30: cs ability RA3_SpecialPower_MolotovCocktail
+31: expect cs status GENERIC_TOGGLE_STATE
+31: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect cs fsm 7:96
+31: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect cs condition PACKING
+33: measure cs
+45: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect cs moved < 1
+45: ifr4old GGC_RA3_TOGGLE_FLOW_OLD expect cs moved > 20
+48: expect cs moving
+48: expect cs nocondition PACKING
+# the Flak trooper's magnetic mine, then a move while it packs up: there at once
+30: fl ability RA3_SpecialPower_MagneticBomb
+32: measure fl
+36: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect fl moved < 1
+36: ifr4old GGC_RA3_TOGGLE_FLOW_OLD expect fl moved > 8
+37: fl move near start 300 0
+41: expect fl moving
+# the Hammer's leech beam (no PackTime): it does not stop, on or off
+30: hm ability RA3_SpecialPower_ToggleLeechBeam
+32: measure hm
+40: expect hm moved > 30
+40: expect hm moving
+50: hm ability RA3_SpecialPower_ToggleLeechBeam
+52: measure hm
+60: expect hm moved > 30
+# the Tesla trooper's short circuit: held while on, then on to its goal
+30: tt ability RA3_SpecialPower_ToggleShortCircuit
+33: measure tt
+45: expect tt disabled HELD
+59: expect tt moved < 1
+60: tt ability RA3_SpecialPower_ToggleShortCircuit
+65: expect tt moving
+# the Molotovs off: switched at once (=1: 15 frames later), standing while it packs up
+80: cs ability RA3_SpecialPower_MolotovCocktail
+81: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect cs nostatus GENERIC_TOGGLE_STATE
+81: ifr4old GGC_RA3_TOGGLE_FLOW_OLD expect cs status GENERIC_TOGGLE_STATE
+83: measure cs
+95: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect cs moved < 1
+95: ifr4old GGC_RA3_TOGGLE_FLOW_OLD expect cs moved > 20
+97: expect cs nostatus GENERIC_TOGGLE_STATE
+98: expect cs moving
+# on again, a move while it packs up: there at once, the old goal not given back, the state switched
+130: cs ability RA3_SpecialPower_MolotovCocktail
+131: expect cs status GENERIC_TOGGLE_STATE
+132: measure cs
+134: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect cs moved < 1
+135: cs move near start 300 100
+139: expect cs moving
+139: expect cs nocondition PACKING
+150: expect cs status GENERIC_TOGGLE_STATE
+# the engineer's tent: unpack, the switch, pack (=1: the switch after the unpack only); off: unpack, the switch, pack (=1: pack, the switch)
+30: ae ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+35: expect ae condition UNPACKING
+35: expect ae nostatus GENERIC_TOGGLE_STATE
+46: expect ae status GENERIC_TOGGLE_STATE
+46: expect ae condition DEPLOYED
+50: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect ae condition PACKING
+50: ifr4old GGC_RA3_TOGGLE_FLOW_OLD expect ae nocondition PACKING
+63: expect ae nocondition PACKING
+100: ae ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+105: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect ae condition UNPACKING
+105: ifr4old GGC_RA3_TOGGLE_FLOW_OLD expect ae condition PACKING
+105: expect ae status GENERIC_TOGGLE_STATE
+117: expect ae nostatus GENERIC_TOGGLE_STATE
+120: ifr4new GGC_RA3_TOGGLE_FLOW_OLD expect ae condition PACKING
+120: ifr4old GGC_RA3_TOGGLE_FLOW_OLD expect ae nocondition PACKING
+133: expect ae nocondition PACKING
+# where they end: the goals they were told
+300: expect cs distance near start 300 100 < 25
+300: expect fl distance near start 300 0 < 25
+300: expect hm distance near start 600 -350 < 25
+300: expect tt distance near start 300 -500 < 50
+301: quit

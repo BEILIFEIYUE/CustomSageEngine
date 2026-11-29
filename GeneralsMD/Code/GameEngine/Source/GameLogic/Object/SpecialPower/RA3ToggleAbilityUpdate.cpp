@@ -26,9 +26,11 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "Common/SpecialPower.h"
+#include "Common/ThingTemplate.h"	// (rules 4, R40D-5) GGC_RA3_TOGGLE_LOG's names
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, R40D-5) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
@@ -36,6 +38,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Orders.h"	// (rules 4, R40D-5) the unit into 96
 #include "GameClient/RA3ObjectScripts.h"
 
 #include <cstring>
@@ -113,7 +116,8 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3ToggleAbilityUpdate::RA3ToggleAbilityUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0)
+	: SpecialPowerUpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0), m_flowStage(0), m_flowNext(0),
+	  m_flowEnd(0)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -274,10 +278,233 @@ void RA3ToggleAbilityUpdate::giveCommandBack()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, R40D-5 / R40D-17 / KP-5; IDA round 41 B 1.5, E1: the ability machine under the root's 96, 8107C0: 99
+	SA_AIUnpackState (7EE300: 6F60F0, PACKED and UnpackTime != 0 -> 758730: UNPACKING, status 73), 100 Prepare, 101 Trigger
+	(7EE2A0 = the toggle's switch 7CB9A0: 7BBFD0's trigger, then the next state), 102 SA_AIPackState (7EE150: 6F60A0, UNPACKED
+	and PackTime != 0 -> 774230: PACKING, status 73; its update counts down, the unit stands), 103 Finish, then 96's end 773E10
+	(RECONSTITUTE: the kept command given back); its start 73F6E0 (command 85); both ways the module's UnpackTime / PackTime.
+	t23b, E3: with no PackTime (the Hammer's leech beam, the miner's armour) the unit does not stop; with 1 s (the Flak
+	trooper's magnetic mine, the Conscript's Molotovs) it stops from the 2nd-3rd frame and moves on to the same goal from the
+	16th-18th; a new move meanwhile goes at once) a press: the unit's command kept (RECONSTITUTE_STORED_COMMAND), the unit into
+	96 (RA3Orders::aiDoSpecialPower, our command 85: a move it was making ends there, its path dropped as that state's cleanup
+	drops it, the command given back paths again: KP-5); with an UnpackTime UNPACKING and status 73 that long, then the switch;
+	without, the switch at once. With a PackTime PACKING and status 73 that long, the unit standing in 96, then its command
+	given back (by its AI update next: 7D9F10); without, given back at once (as before). A command meanwhile takes the unit out
+	of 96 (7EEA40 -> 773E10's abort: ra3FlowCallOffFor): no switch not made yet, nothing given back; a press meanwhile calls it
+	off and starts again (test5 f5866). STAND-IN: statuses 25 / 153 (73F6E0) and 26 (740440) not set; a unit inside a
+	container, or whose commands are kept now (77 / 93 / frozen: the original keeps its command 85 then), not put in 96 (the
+	sequence runs, the unit not held, nothing calls it off). GGC_RA3_TOGGLE_FLOW_OLD=1: as before (the next state's time first,
+	then the switch; the unit not held) */
+//-------------------------------------------------------------------------------------------------
+static Bool toggleFlowOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_FLOW_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (rules 4, R40D-5) status 73 while it unpacks or packs up (758730 / 774230)
+static const char *const RA3_FLOW_STATUS = "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING";
+
+/// (rules 4, R40D-5) GGC_RA3_TOGGLE_LOG=1: each step (prints only)
+static Bool toggleLog()
+{
+	static const Bool on = getenv("GGC_RA3_TOGGLE_LOG") != nullptr && getenv("GGC_RA3_TOGGLE_LOG")[0] == '1';
+	return on;
+}
+
+/// (rules 4, R40D-5) its commands are kept now, not run (AIUpdateInterface::aiDoCommand's gate: 77 / 93 / frozen)
+static Bool ra3CommandsKeptNow( const Object *obj, const AIUpdateInterface *ai )
+{
+	static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+	static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+	return (ignoreAI >= 0 && RA3WeaponStatuses::isOn(obj, ignoreAI)) || (leaving >= 0 && RA3WeaponStatuses::isOn(obj, leaving)) ||
+	  ai->ra3FrozenNow();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ToggleAbilityUpdate::ra3Triggered()
+{
+	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
+	if (d->m_triggerModifier.isNotEmpty())
+		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+			pool->add(d->m_triggerModifier);
+	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(d->m_specialPowerTemplate))
+		spm->markSpecialPowerTriggered(nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ToggleAbilityUpdate::ra3FlowPress( const SpecialPowerTemplate *sp )
+{
+	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
+	Object *obj = getObject();
+	// (test5 f5866) pressed while unpacking or packing up: called off, then from the start. GGC_RA3_TOGGLE_PENDING_OLD=1: refused
+	if (m_flowStage != RA3_FLOW_NONE)
+	{
+		if (GGC_LOGIC_ENV("GGC_RA3_TOGGLE_PENDING_OLD") && GGC_LOGIC_ENV("GGC_RA3_TOGGLE_PENDING_OLD")[0] == '1')
+			return FALSE;
+		ra3FlowEnd();
+	}
+	// (a state whose locomotors cannot be where it is: a Sea-wing over land stays in the air, as before)
+	const Int next = (m_state + 1) % (Int)d->m_states.size();
+	const Int nextSet = d->m_states[next].locomotorSet >= 0 ? d->m_states[next].locomotorSet
+	  : d->m_states[m_state].locomotorSet >= 0 ? (Int)LOCOMOTORSET_NORMAL : -1;
+	if (nextSet >= 0)
+		if (const AIUpdateInterface *ai = obj->getAI())
+			if (!ai->ra3LocomotorSetWorksHere((LocomotorSetType)nextSet))
+				return FALSE;
+	// (S-A4) handed over at the switch: one with no unpacking or packing time (the Sea-wing's)
+	const Bool handOver = d->m_handOver && AIUpdateInterface::ra3GiveBackNowOn() && d->m_unpackFrames == 0 && d->m_packFrames == 0;
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai != nullptr && ra3KeepsOrder(d) && !handOver)
+		ai->ra3StoreCommand();
+	const Bool in96 = ai != nullptr && !obj->isEffectivelyDead() && obj->getContainedBy() == nullptr && !ra3CommandsKeptNow(obj, ai) &&
+	  RA3Orders::aiDoSpecialPower(ai, RA3Orders::ORIGIN_ABILITY, sp->getID(), nullptr, CMD_FROM_AI);
+	if (toggleLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: toggle pressed, %d to %d (unpack %u, pack %u, in 96 %d)\n", TheGameLogic->getFrame(),
+		  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)m_state, (int)next, d->m_unpackFrames, d->m_packFrames, (int)in96);
+	if (d->m_unpackFrames > 0)
+	{
+		m_flowStage = RA3_FLOW_UNPACK;
+		m_flowNext = next;
+		m_flowEnd = TheGameLogic->getFrame() + d->m_unpackFrames;
+		obj->setModelConditionState(MODELCONDITION_UNPACKING);
+		RA3WeaponStatuses::set(obj, RA3_FLOW_STATUS, TRUE);
+		setWakeFrame(obj, UPDATE_SLEEP(d->m_unpackFrames));
+		return TRUE;
+	}
+	ra3FlowSwitch(next, handOver, TRUE);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, R40D-5) 101 Trigger (7CB9A0: 7BBFD0's trigger, then the next state), then 102 Pack or the end */
+void RA3ToggleAbilityUpdate::ra3FlowSwitch( Int next, Bool handOver, Bool atPress )
+{
+	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
+	Object *obj = getObject();
+	if (m_flowStage == RA3_FLOW_UNPACK)
+		obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
+	ra3Triggered();
+	switchTo(next);
+	if (toggleLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: toggle switched to %d\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+		  (unsigned)obj->getID(), (int)m_state);
+	if (d->m_packFrames > 0)
+	{
+		m_flowStage = RA3_FLOW_PACK;
+		m_flowEnd = TheGameLogic->getFrame() + d->m_packFrames;
+		obj->setModelConditionState(MODELCONDITION_PACKING);
+		RA3WeaponStatuses::set(obj, RA3_FLOW_STATUS, TRUE);
+		if (atPress)
+			setWakeFrame(obj, UPDATE_SLEEP(d->m_packFrames));
+		return;
+	}
+	ra3FlowDone(handOver, atPress);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, R40D-5) 103 Finish and 96's end (773E10): the model's PACKING / UNPACKING and 73 off; RECONSTITUTE: the kept command
+	given back (at a press in this frame's AI update, before its machine, as before; after the packing up by the next one) */
+void RA3ToggleAbilityUpdate::ra3FlowDone( Bool handOver, Bool atPress )
+{
+	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
+	Object *obj = getObject();
+	if (m_flowStage != RA3_FLOW_NONE)
+	{
+		obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
+		RA3WeaponStatuses::set(obj, RA3_FLOW_STATUS, FALSE);
+		m_flowStage = RA3_FLOW_NONE;
+		if (toggleLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u: toggle packed up\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			  (unsigned)obj->getID());
+	}
+	AIUpdateInterface *ai = obj->getAI();
+	if (handOver && ai != nullptr)
+	{
+		ai->ra3HandOverCommand();	// (S-A4: 7AF220)
+		return;
+	}
+	giveCommandBack();
+	if (atPress && ai != nullptr && ra3KeepsOrder(d) && AIUpdateInterface::ra3GiveBackNowOn())
+	{
+		if (AIUpdateInterface::ra3GiveBackSegmentOn())
+			ai->ra3WakeForGiveBack();
+		else
+			ai->ra3GiveStoredNow();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, R40D-5) called off (773E10's abort): the model's PACKING / UNPACKING and 73 off, no switch, nothing given back */
+void RA3ToggleAbilityUpdate::ra3FlowEnd()
+{
+	if (m_flowStage == RA3_FLOW_NONE)
+		return;
+	Object *obj = getObject();
+	if (toggleLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: toggle called off (step %d)\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+		  (unsigned)obj->getID(), (int)m_flowStage);
+	obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
+	RA3WeaponStatuses::set(obj, RA3_FLOW_STATUS, FALSE);
+	m_flowStage = RA3_FLOW_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ToggleAbilityUpdate::ra3FlowActiveFor( const Object *obj, UnsignedInt powerID )
+{
+	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	if (!obj)
+		return FALSE;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		const RA3ToggleAbilityUpdate *t = static_cast<const RA3ToggleAbilityUpdate *>(*m);
+		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		if (t->m_flowStage != RA3_FLOW_NONE && sp != nullptr && sp->getID() == powerID)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ToggleAbilityUpdate::ra3FlowCallOffFor( Object *obj, UnsignedInt powerID )
+{
+	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	if (!obj)
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		RA3ToggleAbilityUpdate *t = static_cast<RA3ToggleAbilityUpdate *>(*m);
+		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		if (t->m_flowStage != RA3_FLOW_NONE && sp != nullptr && sp->getID() == powerID)
+			t->ra3FlowEnd();
+	}
+}
+//-------------------------------------------------------------------------------------------------
 /** (R5.13) unpacked or packed up: on to the state it was switching to */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3ToggleAbilityUpdate::update()
 {
+	// OpenCNC (rules 4, R40D-5) the sequence's unpacking (then the switch) or packing up (then its command back) over
+	if (m_flowStage != RA3_FLOW_NONE)
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if (getObject()->isEffectivelyDead())
+		{
+			ra3FlowEnd();
+			return UPDATE_SLEEP_FOREVER;
+		}
+		if (now < m_flowEnd)
+			return UPDATE_SLEEP(m_flowEnd - now);
+		if (m_flowStage == RA3_FLOW_UNPACK)
+			ra3FlowSwitch(m_flowNext, FALSE, FALSE);
+		else
+			ra3FlowDone(FALSE, FALSE);
+		return m_flowStage != RA3_FLOW_NONE && m_flowEnd > now ? UPDATE_SLEEP(m_flowEnd - now) : UPDATE_SLEEP_FOREVER;
+	}
 	if (m_pending < 0)
 		return UPDATE_SLEEP_FOREVER;
 	if (TheGameLogic->getFrame() < m_pendingFrame)
@@ -307,6 +534,9 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || d->m_states.empty())
 		return FALSE;
+	// OpenCNC (rules 4, R40D-5 / R40D-17 / KP-5) the ability machine's way (ra3FlowPress). GGC_RA3_TOGGLE_FLOW_OLD=1: below, as before
+	if (toggleFlowOn())
+		return ra3FlowPress(specialPowerTemplate);
 	// (R5.13) still unpacking or packing up. (2026-10-31, test5) the original takes the order: it calls the switch off and
 	// stays in its state (the Rocket Angel toggled at f5822, f5860 and f5866, 6 frames into its 1 s packing up, and shot
 	// the lockdown beam at f5898; ours refused the third, stayed with the missiles and fired them). Which of "calls it off"
@@ -385,17 +615,25 @@ void RA3ToggleAbilityUpdate::crc( Xfer *xfer )
 	xfer->xferInt( &m_state );
 	xfer->xferInt( &m_pending );
 	xfer->xferUnsignedInt( &m_pendingFrame );
+	// (rules 4, R40D-5) the sequence's step (none with GGC_RA3_TOGGLE_FLOW_OLD=1: as before)
+	if (toggleFlowOn())
+	{
+		xfer->xferInt( &m_flowStage );
+		xfer->xferInt( &m_flowNext );
+		xfer->xferUnsignedInt( &m_flowEnd );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: the state
-	* 2: (R5.13) the state it is unpacking / packing to, and when */
+	* 2: (R5.13) the state it is unpacking / packing to, and when
+	* 3: (rules 4, R40D-5) the sequence's step, the state it switches to once unpacked, when the step is over */
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -404,6 +642,12 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 	{
 		xfer->xferInt( &m_pending );
 		xfer->xferUnsignedInt( &m_pendingFrame );
+	}
+	if (version >= 3)
+	{
+		xfer->xferInt( &m_flowStage );
+		xfer->xferInt( &m_flowNext );
+		xfer->xferUnsignedInt( &m_flowEnd );
 	}
 }
 

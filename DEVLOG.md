@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 开关流程与卖楼包：开关的展开 / 切换 / 收起、模块命令也存、采矿条件当场读、真空弹受击点、卖机场的停机位、卖楼的钱、原版回放的右键
+- **现象**：动员兵 / 防空步兵走着按燃烧瓶 / 磁雷不停（原版站一秒再接着走原目标）；关的时候要等 1 秒才切换；工程师帐篷切换后不收起；单位命令被挡着时模块下的命令（黑洞装甲叫敌人来打它）直接丢了；卖机场一开始停机位就不算了；卖楼的钱卖完才给、不按血量；导入的原版回放把生产按钮的每个右键都当取消。
+- **原因**：开关没有原版技能子机（96 下面 99 展开 → 101 切换 → 102 收起 → 103 结束）那一套，延时后才切换、单位不进 96；aiDoCommand 的 77 / 93 / 冻结门把模块命令丢掉；minerBlocked 读锁存值；ForceFXPositionToVictim 没导入；ra3CountAircraftSpots 对 SOLD 不算；RA3StructureSellUpdate 在 update 里整额给；ra3orig.py 0x06 一律 cancelproduce。
+- **依据**：claude_docs/r41_result_B-续.md 二"R40D 小项"1–6、r41_result_B.md 1.5 / 1.7（8107C0 / 7EE300 / 7EE2A0 / 7EE150 / 773E10、54E400 E1；544D10 机器码 E2）、r40_result_D-续.md 4.3 / 5 / 7.1 / 7.2（6E3C00 E2；75B330、787500、7ED9D0 E1）、t23_decode.md 二 / 三（t23b、t23c E3）；用户定照原版全改。
+- **改动**：规则 4 下六个开关（=1 照旧）：GGC_RA3_TOGGLE_FLOW_OLD（按开关存命令、进 96；有展开时间先展开再切换，否则当场切换；有收起时间原地站着收起再交还，否则当场交还；开关两个方向一样；等待中来新命令掐掉、不交还；按钮计时 / TriggerModifier 在切换那一下；移动中的经 96 丢路、交还后重新寻路 = KP-5）、GGC_RA3_MODULE_CMD_STORE_OLD（模块命令在 77 / 93 / 冻结时也进那一个槽，技能的接近移动除外）、GGC_RA3_MINER_COND_NOW_OLD（minerBlocked 当场读禁止状态）、GGC_RA3_HIT_FORCEFX_OLD（导入 ForceFXPositionToVictim，真空弹的别的受害者用自己的位置）、GGC_RA3_SOLD_SPOTS_OLD（卖着的机场停机位算到它死）、GGC_RA3_REFUND_HEALTH_OLD（下令那一刻入账 trunc(基数 × 当前血 / 最大血)，卖完不再给）。T23-14（不带开关，工具修正）：ra3orig.py 把 0x06 写成 rightclick，RA3OriginalReplay.cpp 播成"暂停 / 取消"，暂停中的 produce = 恢复；有 0x06 的三份 orders（tools/ra3/ref/test5_orders.txt 4 行、test8_orders.txt 5 行、test9_1_orders_vrv.txt 5 行）用新工具重导（协调方 11-29 定），orig_test5 / orig_test8 的 CRC 变（没有期望行，只记录），orig_test9_1 不变。新场景 toggle_flow / module_store / sell_health / sold_spots；sellrepair.txt 57 行改 ifr4old 1000 + 新做法 3500（(a)，t23c f8001 → f8003 +1500 E3、544D10 E2；协调方 11-29 按用户 11-28 00:46 常设准许代批，记在 claude_docs/代批期望清单.md）。
+- **验证**：冒烟 e81tss1：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志新错误 0；新场景 d / o 绿；o = h（g3 / sg 18 / g4 / br 13 / ax 198）CRC 0 差；d = h（g3）；新红 g4 / ax 只有 sellrepair 57（本次改了）；已知红 aiwalls 149 / 150、aikind_tech 35 / 37 照旧；CRC 只记录：电脑局 10 / 21、br 4、g4 8、ax 6、m4n d ≠ 录像（269，= h，o = h）。E81 做，协调方批
+- **记录**：claude_docs/togsale_1129.md、togsale_rows.txt（TS-1..10）。
+
 ### 红警 3 · 规则 4 结果 A 包三"禁用的连带"：换身暂时忙、IGNORING_POWER_DOWN、禁用传乘客、低电回调、降落 / AIRBORNE / 145 / 141
 - **现象**：建造场收成基地车后马上点移动，基地车一直不走（HELD 期间命令丢了；原版 2 秒后开走）；碉堡被瘫痪 / 脚本禁用时里面的步兵照样开火（原版跟着停）；低电时被玩家关电的楼也被处理；降落的飞机没有 NO_AUTO_ACQUIRE；被举起的天狗 / 海翼 / VX 不按空中护甲挨打；瘫痪 / EMP 没有状态 145 / 141。
 - **原因**：换身新物体给的是 HELD 不是暂时忙；容器的 PassDisabilityToRiders / IgnoreDisabledBitsForRiders 没导入，红警的容器都没有 friend_getRider；低电回调没照 841E40；降落 / 起飞、AIRBORNE_TARGET、禁用 1 / 2 顺手的状态都没做。

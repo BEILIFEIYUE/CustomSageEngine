@@ -1356,6 +1356,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// a bridge's parts too
 			if (n.getBool("RadiusAffectsBridges"))
 				e += "    RadiusAffectsBridges = Yes\n";
+			// (rules 4, R40D-11; r40 D-cont 5, E1: 75B330 reads the nugget's +0x96, ForceFXPositionToVictim by the XSD's order, E0)
+			// another victim of its blast hit at its own position (WeaponEffect's DamageEffect)
+			if (n.getBool("ForceFXPositionToVictim"))
+				e += "    ForceFXPosition = Yes\n";
 			for (const TokenObject &sd : n.list("DamageScalarDetails"))
 			{
 				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())

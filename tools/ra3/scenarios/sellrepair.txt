@@ -54,7 +54,10 @@
 700: cy build SovietPowerPlant
 701: expect money = 200
 701: cy sell
-702: expect money = 1000
+# (rules 4, G2-6; 544D10 / 54E400, E2 + E1; t23c f8001 -> f8003, E3) the sale's money at the order, by its health (here
+# whole): 1000 + 2500 at once; GGC_RA3_REFUND_HEALTH_OLD=1: the 2500 when the sale is done, as before
+702: ifr4old GGC_RA3_REFUND_HEALTH_OLD expect money = 1000
+702: ifr4new GGC_RA3_REFUND_HEALTH_OLD expect money = 3500
 765: expect cy gone
 765: expect money = 3500
 # (the yard sold: an engineer)

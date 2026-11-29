@@ -229,6 +229,8 @@ public:
 	// this is present for subclasses (eg, Chinook) to override, to
 	// prevent supply-ferry behavior in some cases (eg, when toting passengers)
 	virtual Bool isAvailableForSupplying() const override;
+	/// OpenCNC (rules 4, R40D-10) one of its forbidding statuses (RA3ForbiddenStatus) on now (RA3FsmTable's minerBlocked: 7ED9D0)
+	Bool ra3ForbiddenNow() const;
 	virtual Bool isCurrentlyFerryingSupplies() const override;
 	virtual Real getWarehouseScanDistance() const override; ///< How far can I look for a warehouse?
 

@@ -114,13 +114,28 @@ public:
 	static Int stateOf( const Object *obj, const SpecialPowerTemplate *sp );
 	/// (R10.10) the scripts' events of the states an object's toggle abilities are in (LUA:)
 	static void luaEventsOf( const Object *obj, std::vector<AsciiString> &out );
+	/// OpenCNC (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) a toggle of that power unpacking or packing up: its unit stays
+	/// in 96 meanwhile (RA3FsmTable's 96 goes on, as 7EEA00 for a running ability)
+	static Bool ra3FlowActiveFor( const Object *obj, UnsignedInt powerID );
+	/// (rules 4, R40D-5) its unit taken out of 96 by a command: that toggle's sequence called off (7EEA40 -> 773E10's abort)
+	static void ra3FlowCallOffFor( Object *obj, UnsignedInt powerID );
 
 private:
 	void applyState( Int state, Bool on );
 	void switchTo( Int next );
 	void giveCommandBack();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
+	/// (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) the ability machine's steps: a press, the switch, the end, the call-off
+	Bool ra3FlowPress( const SpecialPowerTemplate *sp );
+	void ra3FlowSwitch( Int next, Bool handOver, Bool atPress );
+	void ra3FlowDone( Bool handOver, Bool atPress );
+	void ra3FlowEnd();
+	void ra3Triggered();	///< the button's time and the TriggerModifier (7BBFD0's trigger)
+	enum { RA3_FLOW_NONE = 0, RA3_FLOW_UNPACK = 1, RA3_FLOW_PACK = 2 };
 
 	Int m_state;
 	Int m_pending;                ///< (R5.13) the state it is unpacking / packing to, -1 none
 	UnsignedInt m_pendingFrame;   ///< when it gets there
+	Int m_flowStage;              ///< (rules 4, R40D-5) RA3_FLOW_NONE, _UNPACK (to switch to m_flowNext at m_flowEnd), _PACK
+	Int m_flowNext;               ///< (rules 4, R40D-5) the state it switches to once unpacked
+	UnsignedInt m_flowEnd;        ///< (rules 4, R40D-5) when its unpacking / packing up is over
 };

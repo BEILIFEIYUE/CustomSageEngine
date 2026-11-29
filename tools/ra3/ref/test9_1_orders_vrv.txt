@@ -21,11 +21,11 @@ id 1002 made AlliedAntiVehicleVehicleTech1 5
 1432 produce 989 AlliedMiner
 1438 produce 989 AlliedMiner
 1440 produce 989 AlliedMiner
-1445 cancelproduce 989 AlliedMiner
-1447 cancelproduce 989 AlliedMiner
-1451 cancelproduce 989 AlliedMiner
-1453 cancelproduce 989 AlliedMiner
-1455 cancelproduce 989 AlliedMiner
+1445 rightclick 989 AlliedMiner
+1447 rightclick 989 AlliedMiner
+1451 rightclick 989 AlliedMiner
+1453 rightclick 989 AlliedMiner
+1455 rightclick 989 AlliedMiner
 1461 produce 989 AlliedAntiVehicleVehicleTech1
 1464 produce 989 AlliedAntiVehicleVehicleTech1
 1466 produce 989 AlliedAntiVehicleVehicleTech1

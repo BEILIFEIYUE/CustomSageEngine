@@ -154,10 +154,10 @@ id 972 map OreNode 1662.33 1456.01
 2442 produce 1000 JapanAntiVehicleShip
 2447 produce 1000 JapanAntiAirShip
 2459 produce 1000 JapanMCV_Naval
-2466 cancelproduce 1000 JapanMiner_Naval
-2469 cancelproduce 1000 JapanMiner_Naval
-2483 cancelproduce 1000 JapanMCV_Naval
-2485 cancelproduce 1000 JapanMCV_Naval
+2466 rightclick 1000 JapanMiner_Naval
+2469 rightclick 1000 JapanMiner_Naval
+2483 rightclick 1000 JapanMCV_Naval
+2485 rightclick 1000 JapanMCV_Naval
 2544 rally 1000 1797.71 488.96 200.00
 2577 select 995
 2614 select 981

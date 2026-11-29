@@ -999,6 +999,7 @@ public:
 	Bool m_notifyOnKill = FALSE;    ///< (R5.10, NotifyOwnerOnVictimDeath) the shooter's RA3KillListener hears of what it kills
 	Bool m_killShooter = FALSE;     ///< (R5.13, OnlyKillOwnerWhenTriggered) it kills the shooter instead (the Burst drone's bomb)
 	Bool m_radiusAffectsBridges = FALSE;	///< (rules 4, r26 D S-8, RadiusAffectsBridges) its blast hurts a bridge's parts too
+	Bool m_forceFXToVictim = FALSE;	///< (rules 4, R40D-11, ForceFXPositionToVictim) another victim of its blast hit at its own position
 	Int m_testType = 4;                   ///< (rules 4, r29 C 29.3.1) PartitionFilterTestType: how its blast measures whom it reaches (4: EXTENTS_3D)
 	Real m_maxHeight = -1;                ///< (rules 4, e13_dmgc) DamageMaxHeight: not above its source by more (-1: none)
 	Real m_maxHeightAboveTerrain = -1;    ///< (rules 4, e13_dmgc) DamageMaxHeightAboveTerrain (-1: none)
@@ -1050,6 +1051,7 @@ public:
 			{ "NotifyOnKill", INI::parseBool,                         nullptr,       offsetof( DamageEffect, m_notifyOnKill ) },
 			{ "KillShooter", INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_killShooter ) },
 			{ "RadiusAffectsBridges", INI::parseBool,                 nullptr,       offsetof( DamageEffect, m_radiusAffectsBridges ) },
+			{ "ForceFXPosition", INI::parseBool,                      nullptr,       offsetof( DamageEffect, m_forceFXToVictim ) },
 			{ "TestType",    INI::parseInt,                           nullptr,       offsetof( DamageEffect, m_testType ) },
 			{ "MaxHeight",   INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_maxHeight ) },
 			{ "MaxHeightAboveTerrain", INI::parseReal,                nullptr,       offsetof( DamageEffect, m_maxHeightAboveTerrain ) },
@@ -1117,6 +1119,12 @@ public:
 		if (aimedID == INVALID_ID)
 			aimedID = RA3BuildingDestruction::AimScope::aimedFor(hit.weapon, hit.sourceID);
 		if (aimedID != INVALID_ID && victim->getID() == aimedID)
+			hitAt = *victim->getPosition();
+		// OpenCNC (rules 4, R40D-11; r40 D-cont 5, E1: 75B330's `victim && *(BYTE *)(nugget data + 0x96)`, by the XSD's order
+		// ForceFXPositionToVictim (the name E0; E2: only GlobalData/Weapon.xml's SovietVacuumBomb / VacuumBombIncrementalWeapon set
+		// it): another victim of its blast at its own position, not the hit's point. GGC_RA3_HIT_FORCEFX_OLD=1: as before
+		else if (m_forceFXToVictim && Pathfinder::ra3Rules4Game() &&
+		         !(GGC_LOGIC_ENV("GGC_RA3_HIT_FORCEFX_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIT_FORCEFX_OLD")[0] == '1'))
 			hitAt = *victim->getPosition();
 		else if (hit.pos)
 			hitAt = *hit.pos;

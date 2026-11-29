@@ -44,7 +44,20 @@
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ProductionUpdate.h"	// (T23-14) a factory's queue: on hold or not
 #include "GameLogic/Weapon.h"
+
+/// OpenCNC (T23-14) the factory's first entry making that unit: 1 on hold, 0 not, -1 none
+static Int ra3FirstHeld(const Object *factory, const ThingTemplate *tt)
+{
+	ProductionUpdateInterface *pu = factory != nullptr ? const_cast<Object *>(factory)->getProductionUpdateInterface() : nullptr;
+	if (pu == nullptr || tt == nullptr)
+		return -1;
+	for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
+		if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject() != nullptr && e->getProductionObject()->isEquivalentTo(tt))
+			return e->isRA3OnHold() ? 1 : 0;
+	return -1;
+}
 
 #include <cstring>
 #include <algorithm>
@@ -578,7 +591,7 @@ Bool carryOut(const Order &order, std::string &note)
 		RA3Commands::postRallyPoint(o, p);
 		return TRUE;
 	}
-	if (v == "produce" || v == "cancelproduce" || v == "construct" || v == "cancelconstruct" || v == "place")
+	if (v == "produce" || v == "cancelproduce" || v == "rightclick" || v == "construct" || v == "cancelconstruct" || v == "place")
 	{
 		const ThingTemplate *tt = w.size() >= 3 ? findThing(w[2]) : nullptr;
 		if (!tt)
@@ -586,10 +599,19 @@ Bool carryOut(const Order &order, std::string &note)
 			note = "no such object";
 			return FALSE;
 		}
-		if (v == "produce")
+		// (T23-14; t23c f8254 / f8274, E3) the original's left click on a unit on hold there: it goes on, none more queued
+		if (v == "produce" && ra3FirstHeld(o, tt) == 1)
+			RA3Commands::postHold(o, tt, nullptr, FALSE);
+		else if (v == "produce")
 			RA3Commands::postProduce(o, tt, w.size() >= 4 ? std::max(1, atoi(w[3].c_str())) : 1);	// (test8) a batch of five
 		// (2026-10-30, test5: the original's command 06) one of them taken off the queue
 		else if (v == "cancelproduce")
+			RA3Commands::postCancelProduce(o, tt);
+		// (T23-14; t23c f8180-8379, E3) the original's right click (06): a unit being made goes on hold (the money stops); one on
+		// hold is taken off the queue (what was paid back). Several of that unit queued: the first held, the last taken off (E0)
+		else if (v == "rightclick" && ra3FirstHeld(o, tt) == 0)
+			RA3Commands::postHold(o, tt, nullptr, TRUE);
+		else if (v == "rightclick")
 			RA3Commands::postCancelProduce(o, tt);
 		else if (v == "construct")
 			RA3Commands::postConstruct(o, tt);

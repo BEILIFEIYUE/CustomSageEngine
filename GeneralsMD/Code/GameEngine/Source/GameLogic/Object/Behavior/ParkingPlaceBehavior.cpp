@@ -393,7 +393,11 @@ static void ra3CountAircraftSpots( Object *obj, void *userData )
 				++n->count;
 		}
 	}
-	if ( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) )
+	// OpenCNC (rules 4, R40D-12 / PD-4; r40 D-cont 4.3, E2: +0x1314's -= 6E3C00 is the pad module's death interface; r41 B-cont
+	// R40D item 5: the sale's own interface 6D4A60 only kills the parked aircraft) a sold airfield's spots counted till it is gone
+	// (its death at the sale's end). GGC_RA3_SOLD_SPOTS_OLD=1: none from the sale's start, as before
+	const Bool ra3SoldCounts = !( GGC_LOGIC_ENV("GGC_RA3_SOLD_SPOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_SOLD_SPOTS_OLD")[0] == '1' );
+	if ( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || ( obj->testStatus( OBJECT_STATUS_SOLD ) && !ra3SoldCounts ) )
 		return;
 	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
 	{

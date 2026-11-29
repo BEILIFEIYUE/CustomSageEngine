@@ -251,6 +251,15 @@ Bool SupplyTruckAIUpdate::isAvailableForSupplying() const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool SupplyTruckAIUpdate::ra3ForbiddenNow() const
+{
+	for (const AsciiString &s : getSupplyTruckAIUpdateModuleData()->m_ra3ForbiddenStatus)
+		if (RA3WeaponStatuses::isOn(getObject(), s.str()))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool SupplyTruckAIUpdate::loseOneBox()
 {
 	if( m_numberBoxes == 0 )

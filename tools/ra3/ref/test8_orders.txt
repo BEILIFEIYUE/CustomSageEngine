@@ -143,8 +143,8 @@ id 972 map OreNode 1662.33 1456.01
 4298 produce 981 SovietAntiVehicleVehicleTech1
 4300 produce 981 SovietAntiVehicleVehicleTech1
 4303 produce 981 SovietAntiVehicleVehicleTech1
-4314 cancelproduce 981 SovietAntiVehicleVehicleTech1
-4317 cancelproduce 981 SovietAntiVehicleVehicleTech1
+4314 rightclick 981 SovietAntiVehicleVehicleTech1
+4317 rightclick 981 SovietAntiVehicleVehicleTech1
 4319 produce 981 SovietAntiVehicleVehicleTech1
 4345 select 1000
 4347 addselect 1007 1006 1005 1003 1002 999 996 995 994 992 991 990 989 988 987 986 984 983 982
@@ -424,9 +424,9 @@ id 972 map OreNode 1662.33 1456.01
 12933 power 1010 SpecialPower_Harpoon
 13060 select
 13074 select 981
-13116 cancelproduce 981 SovietAntiVehicleVehicleTech1
-13117 cancelproduce 981 SovietAntiVehicleVehicleTech1
-13134 cancelproduce 981 SovietAntiVehicleVehicleTech1
+13116 rightclick 981 SovietAntiVehicleVehicleTech1
+13117 rightclick 981 SovietAntiVehicleVehicleTech1
+13134 rightclick 981 SovietAntiVehicleVehicleTech1
 13150 select 1078 1077 1075 1073
 13154 move 1371.25 1943.37 210.00
 13176 move 2279.41 2955.08 210.00
