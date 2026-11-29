@@ -693,6 +693,9 @@ void ModuleFactory::init()
 	addModule( CC3UncombineSpecialPower );
 	addModule( CC3TiberiumField );
 	addModule( CC3DistributedMoney );
+	// OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
+	// SupplyTruckAIUpdate.h); last, so that the others' name keys stay
+	addModule( RA3MonitorConditionUpdate );
 
 }
 

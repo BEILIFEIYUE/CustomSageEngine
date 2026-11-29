@@ -609,6 +609,10 @@ private:
 	std::string weapon(const Asset &w, int depth = 0);
 	std::string object(const Asset &go);
 	std::string createdObject(const Asset &go);
+	/// OpenCNC (rules 4, E82 11-29, MT-9) while set: what an OCL makes is only named (its engine names added here), not defined
+	/// with it: RA3Game's prepareMap defines it last, so that the others' template numbers stay (the computers' save state, in
+	/// the CRC, names templates by their numbers: E48's debris)
+	std::vector<std::string> *laterObjects = nullptr;
 	// (R6.6) the orders a CreateObject gives what it makes (the carrier's drones): only where they can be given (a
 	// weapon's OCL: its victim)
 	// (R6.7) attach: what it makes attaches to the list's primary object (ATTACH_TO_SOURCE); ownedBySecondary: it is the
@@ -3730,6 +3734,12 @@ std::string Importer::createdObject(const Asset &go)
 	const std::string name = objectName(go.instanceName());
 	if (done.count(std::string("O:") + go.instanceName()))
 		return name;
+	// OpenCNC (rules 4, E82 11-29, MT-9) an ore dump's pile: named only (laterObjects)
+	if (laterObjects)
+	{
+		laterObjects->push_back(name);
+		return name;
+	}
 	res.createdIni += object(go);
 	return name;
 }
@@ -4479,6 +4489,7 @@ std::string Importer::object(const Asset &go)
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0, monitors = 0;
 	int dispatchPowers = 0, unpauseUpgrades = 0, temporaryOwners = 0;
+	int conditionMonitors = 0;	// (rules 4, E82 11-29, MT-9) RA3MonitorConditionUpdate
 	// (multi-game 1.3.12) Command & Conquer 3's stealth (InvisibilityUpdate): the engine's StealthUpdate, one an object (the
 	// one of its own, STARTS_ACTIVE, before one it is given)
 	bool stealthWritten = false, hasOwnStealth = false;
@@ -7571,6 +7582,44 @@ std::string Importer::object(const Asset &go)
 			// infantry would change the update heap: the bridge design); the numbers as the data has them (SageReal)
 			behaviors += "  RA3Freefall = " + num(m.getFloat("InitialVelocity", 0)) + " " + num(m.getFloat("Acceleration", 1)) +
 						 " " + num(m.getFloat("TerminalVelocity", 15)) + conditionNames(m, "ModelConditionsToSet", nullptr) + "\n";
+		}
+		else if (m.isType("MonitorConditionUpdate") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		{
+			// OpenCNC (rules 4, E82 11-29, MT-9 / R41B-16; 757220 / 723E30, E1) the Japanese miners' ore dump (JapanMiner.xml
+			// 835-841: CARRYING WEAPONSTATE_ONE, DUMP_ORE, OCL_DroppedOrePile, 0.5 s / 5 s): RA3MonitorConditionUpdate
+			// (SupplyTruckAIUpdate.h); its delays the original's frames (truncated: 7 / 75); ActionsOnTriggered bit 0 DUMP_ORE
+			// (the only action of the type: MonitorConditionUpdate.xsd); what its OCL makes only named (LaterObject: defined
+			// last, by RA3Game's prepareMap). GGC_RA3_DUMP_ORE_OLD=1: not imported (skipped, as before)
+			const bool dumpOreOld = GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD")[0] == '1';
+			bool known = true;
+			const std::string conds = dumpOreOld ? std::string() : conditionNames(m, "ModelConditionFlags", &known);
+			if (dumpOreOld)
+				res.skipped.push_back("Behaviors/" + moduleName(m.type()));
+			else if (!known)
+				res.skipped.push_back("Behaviors/MonitorConditionUpdate (a condition the engine does not have)");
+			else
+			{
+				std::vector<std::string> later;
+				std::string list;
+				if (const Asset *o = ref(m, "OCL", "ObjectCreationList"))
+				{
+					bool atTarget = false;
+					laterObjects = &later;
+					list = ocl(*o, atTarget);
+					laterObjects = nullptr;
+				}
+				std::string e = "  Behavior = RA3MonitorConditionUpdate ModuleTag_RA3MonitorCondition" + std::to_string(++conditionMonitors) + "\n";
+				e += "    ModelConditionFlags =" + conds + "\n";
+				e += "    PreDelay = " + ra3TruncatedMs(m.getFloat("PreDelay")) + "\n";
+				e += "    PostDelay = " + ra3TruncatedMs(m.getFloat("PostDelay")) + "\n";
+				if (flagSet(m.getFlags("ActionsOnTriggered", 1), 0))
+					e += "    DumpOre = Yes\n";
+				if (!list.empty())
+					e += "    OCL = " + list + "\n";
+				for (const std::string &n : later)
+					e += "    LaterObject = " + n + "\n";
+				behaviors += e + "  End\n";
+			}
 		}
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));

@@ -64,6 +64,8 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, BASE1-4) Pathfinder::ra3Rules4Game
+#include "GameLogic/PartitionManager.h"	// (rules 4, R41B-11) a refinery place's footprint
 
 #include <algorithm>
 #include <cmath>
@@ -804,6 +806,182 @@ Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, B
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10 / R41B-11; GGC_RA3_AI_REFINERY_SPOT_OLD; claude_docs/oredump_1129.md) the
+	* original's refinery place (8C2370, E1: place37.c; 8A95E0, E1: ref41.c), for the three refineries' SkirmishAIInformation
+	* (BaseBuildingLocation NEAR_RESOURCE_NODE, ORE). Over the ore mines (STAND-IN: openNodes' nearest five, in its order; the
+	* original's key 8A9780 not read) a first pass: each mine's suggested place (a refinery with AssistedPlacementBehavior: the
+	* mine's transform x its AssistedPlacementInfoBehavior's SuggestedOffset, 180 ahead of it), facing the mine (PlacementHint
+	* FACING_TOWARDS), snapped (544E30 / 544E40; STAND-IN our centre snap, as the rings) and legal without nudges (8C2290). Then
+	* the rings, k = 0 .. N - 1 (RefineryPlacementNumberOfIncreaseTicksBeforeGivingUp; the old way went to N), at the radius as
+	* before (the mine's radius + the refinery's + RefineryPlacementStartDistanceDelta + k x RefineryPlacementIncreaseTickAmount),
+	* at the mine's own facing -/+ i pi / 16 (i = 0 .. 3, each first -, then +: 7 angles, 0 tried twice), facing the nearest ore
+	* mine from there (8A95E0, NEAR_RESOURCE_NODE; pi without one; its AdditionalRotation not imported: none in the data),
+	* snapped as before. STAND-IN: every mine's first pass before any ring (the original puts a mine whose suggested place fails
+	* back into its sorted tree for its second pass; where it sorts, E0); no nudges (8C2140, BaseBuildingMaxNudges). Its other
+	* buildings (not refineries) keep off the refinery places (88BD30: ra3OnRefinerySpot). GGC_RA3_AI_REFINERY_SPOT_OLD=1, or not
+	* rules 4: as before (16 directions round from the base's way, facing it, one ring more; nothing kept off the places) */
+static Bool ra3RefinerySpotOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REFINERY_SPOT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, Coord3D &at, Real &angle ) const
+{
+	const DockUpdateModuleData *nd = DockUpdate::ra3PlacementDataOf(node->getTemplate());
+	const DockUpdateModuleData *rd = DockUpdate::ra3PlacementDataOf(t);
+	if (!nd || !nd->m_ra3PlacementInfo || !rd || !rd->m_ra3AssistedPlacement)
+		return FALSE;
+	// the mine's transform x its SuggestedOffset
+	const Vector3 in(nd->m_ra3PlacementOffset.x, nd->m_ra3PlacementOffset.y, nd->m_ra3PlacementOffset.z);
+	Vector3 v;
+	Matrix3D::Transform_Vector(*node->getTransformMatrix(), in, &v);
+	at.set(v.X, v.Y, v.Z);
+	// the template's angle (its PlacementViewAngle), facing the mine (FACING_TOWARDS, bit 1) or minus that (FACING_AWAY, bit 2: as
+	// the original) when the place is not the mine's own
+	angle = t->getPlacementViewAngle();
+	const Coord3D &np = *node->getPosition();
+	const Real dx = np.x - at.x, dy = np.y - at.y, dz = np.z - at.z;
+	if (dx * dx + dy * dy + dz * dz > 0.0001f)
+	{
+		if (rd->m_ra3PlacementHintFlags & 2)
+			angle = DETMATH_atan2f(dy, dx);
+		else if (rd->m_ra3PlacementHintFlags & 4)
+			angle = -DETMATH_atan2f(dy, dx);
+	}
+	return TRUE;
+}
+
+Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder, Bool atYard, const std::vector<const Object *> &nodes,
+                                  Coord3D &pos, Real &angle, const Coord3D *avoid )
+{
+	const RA3AI::Personality &p = *m_personality;
+	const Real startDelta = p.view.real("RefineryPlacementStartDistanceDelta");
+	const Real tick = p.view.real("RefineryPlacementIncreaseTickAmount", 60.0f);
+	const Int ticks = p.view.integer("RefineryPlacementNumberOfIncreaseTicksBeforeGivingUp", 3);
+	const Real mine = radiusOf(t);
+	// a place tried: snapped from a yard (IDA round 12: the original's grid, 45 + 90 n degrees), on the ground, not where a
+	// nanocore could not unpack, where it may stand
+	auto take = [&](Coord3D c, Real turned, const Object *node, const char *how) -> Bool
+	{
+		if (atYard)
+			RA3Buildability::snapToGrid(c, turned);
+		c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
+		if (avoid && distance2(c, *avoid) < mine * mine)
+			return FALSE;
+		if (!placeAllowed(t, builder, atYard, c, turned))
+			return FALSE;
+		pos = c;
+		angle = turned;
+		if (reportFrames())
+			say("%s: a refinery place by ore mine %u (%s) at %.0f %.0f facing %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+			    (unsigned)node->getID(), how, pos.x, pos.y, angle * 180.0f / PI);
+		return TRUE;
+	};
+	// the first pass: each mine's suggested place
+	for (const Object *node : nodes)
+	{
+		Coord3D c;
+		Real turned = 0.0f;
+		if (ra3SuggestedSpot(t, node, c, turned) && take(c, turned, node, "its suggested place"))
+			return TRUE;
+	}
+	// the second pass: the rings at each mine's facing
+	for (const Object *node : nodes)
+	{
+		const Coord3D &np = *node->getPosition();
+		const Real facing = node->getOrientation();
+		for (Int k = 0; k < ticks; ++k)
+		{
+			const Real d = radiusOf(node) + mine + startDelta + k * tick;
+			for (Int i = 0; i < 4; ++i)
+				for (Int s = -1; s <= 1; s += 2)
+				{
+					const Real a = (Real)s * (PI / 16) * (Real)i + facing;
+					Coord3D c = np;
+					c.x += d * DETMATH_cosf(a);
+					c.y += d * DETMATH_sinf(a);
+					c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
+					// facing the nearest ore mine from there (8A95E0; pi without one)
+					Real turned = PI;
+					const Object *best = nullptr;
+					Real bestD = 0.0f;
+					for (const Object *n : m_nodes)
+					{
+						const Real dn = distance2(*n->getPosition(), c);
+						if (!best || dn < bestD)
+						{
+							best = n;
+							bestD = dn;
+						}
+					}
+					if (best)
+					{
+						const Real dx = best->getPosition()->x - c.x, dy = best->getPosition()->y - c.y, dz = best->getPosition()->z - c.z;
+						if (dx * dx + dy * dy + dz * dz > 0.0001f)
+							turned = DETMATH_atan2f(dy, dx);
+					}
+					if (take(c, turned, node, "a ring"))
+						return TRUE;
+				}
+		}
+	}
+	return FALSE;
+}
+
+const ThingTemplate *RA3AIPlayer::ra3RefinerySpots( std::vector<RefinerySpot> &out ) const
+{
+	out.clear();
+	if (!ra3RefinerySpotOn())
+		return nullptr;
+	// a refinery of its own (STAND-IN for 8B71D0's table: filled with a refinery template when it is first used)
+	const ThingTemplate *refinery = nullptr;
+	for (const Object *r : m_refineries)
+		if (r->getControllingPlayer() == m_player)
+		{
+			refinery = r->getTemplate();
+			break;
+		}
+	if (!refinery)
+		return nullptr;
+	// (8B2330) every ore mine's suggested place for it, snapped (544E30 / 544E40: STAND-IN our centre snap), on the ground
+	for (const Object *node : m_nodes)
+	{
+		RefinerySpot s;
+		if (!ra3SuggestedSpot(refinery, node, s.at, s.angle))
+			continue;
+		RA3Buildability::snapToGrid(s.at, s.angle);
+		s.at.z = TheTerrainLogic->getGroundHeight(s.at.x, s.at.y);
+		out.push_back(s);
+	}
+	return out.empty() ? nullptr : refinery;
+}
+
+Bool RA3AIPlayer::ra3OnRefinerySpot( const ThingTemplate *refinery, const std::vector<RefinerySpot> &spots, const ThingTemplate *t,
+                                    const Coord3D &at, Real angle ) const
+{
+	// (88BD30, E1) for each place: nearer than the two radii (the templates' +60: their bounding circles) and the two
+	// footprints meet (9881D0; STAND-IN the partition manager's geometry test); or within R of the point (the refinery's radius
+	// + 20) ahead of the place, towards its mine. R: 150 (300 under a condition read from the player's AI, [[[this+48]+144]+1512],
+	// E0: STAND-IN always 150)
+	const GeometryInfo &rg = refinery->getTemplateGeometryInfo();
+	const GeometryInfo &tg = t->getTemplateGeometryInfo();
+	const Real rr = rg.getBoundingCircleRadius();
+	const Real touch = tg.getBoundingCircleRadius() + rr;
+	for (const RefinerySpot &s : spots)
+	{
+		if (distance2(at, s.at) < touch * touch && ThePartitionManager->geomCollidesWithGeom(&s.at, rg, s.angle, &at, tg, angle))
+			return TRUE;
+		Coord3D ahead = s.at;
+		ahead.x += DETMATH_cosf(s.angle) * (rr + 20.0f);
+		ahead.y += DETMATH_sinf(s.angle) * (rr + 20.0f);
+		if (distance2(at, ahead) < 150.0f * 150.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
                              const Coord3D *avoid, const Coord3D *around )
 {
@@ -872,6 +1050,10 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 		r0 += 120.0f;
 	}
 	const Real mine = radiusOf(t);
+	// OpenCNC (rules 4, E82 11-29, R41B-11: 88BD30) off the refinery places (ra3OnRefinerySpot); none under
+	// GGC_RA3_AI_REFINERY_SPOT_OLD=1 (or not rules 4)
+	std::vector<RefinerySpot> spots;
+	const ThingTemplate *spotRefinery = ra3RefinerySpots(spots);
 	for (Real r = r0; r <= r0 + 900.0f; r += 40.0f)
 	{
 		const Int steps = 24;
@@ -897,6 +1079,8 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 					clear = FALSE;
 					break;
 				}
+			if (clear && spotRefinery && ra3OnRefinerySpot(spotRefinery, spots, t, c, turned))
+				continue;
 			if (!clear || !placeAllowed(t, builder, atYard, c, turned))
 				continue;
 			pos = c;
@@ -1057,6 +1241,10 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 	if (nodes.size() > 5)
 		nodes.resize(5);
 	const Real mine = radiusOf(t);
+	// OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10) the original's way (ra3RefinerySpot); GGC_RA3_AI_REFINERY_SPOT_OLD=1 (or not
+	// rules 4): the rings below, as before
+	if (ra3RefinerySpotOn())
+		return ra3RefinerySpot(t, builder, atYard, nodes, pos, angle, avoid);
 	for (const Object *node : nodes)
 	{
 		const Coord3D &np = *node->getPosition();

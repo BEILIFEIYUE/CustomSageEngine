@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 帝国矿车倒矿与电脑精炼厂位置包：DUMP_ORE（MonitorConditionUpdate）、电脑精炼厂先试矿点建议位置、别的楼避开精炼厂位置
+- **现象**：帝国矿车装着货掏出机枪，原版 7 帧后把货倒在地上（一堆矿，1 秒后沉下去），我们货一直在车上；电脑的精炼厂 16 个方向全圆找位、门朝基地、多找一圈，原版先放在矿点正前方 180 的建议位置、门朝矿点；电脑别的楼会压精炼厂该放的位置。
+- **原因**：MonitorConditionUpdate 没导入（导入时跳过）；findRefineryPlace 不是原版 8C2370 的找法，也没有 88BD30 的避让。
+- **依据**：claude_docs/r41_result_B-续.md 二"MT-9"和"BASE1-4"、r41_result_B.md 1.4 / 1.6（mine39.c 757220 / 723E30 / 71C8D0 / 51CC70、place37.c 8C2370 / 88BD30、ref41.c 8A95E0 E1；JapanMiner.xml 835–841、OreNode.xml SuggestedOffset、MonitorConditionUpdate.xsd E2；t22d-2 992 f1783 / f1790 E3）。
+- **改动**：规则 4 下两个开关（=1 照旧）：GGC_RA3_DUMP_ORE_OLD（新模块 RA3MonitorConditionUpdate，SupplyTruckAIUpdate.h / .cpp：条件全有 → 睡 PreDelay 7 帧 → OCL（DroppedOrePile）放在车的位置、货清 0（STAND-IN 整车清；原版只清货箱表最后一条）→ 睡 PostDelay 75 帧，醒来不再看条件，不碰 AI；CARRYING 按货（箱数 > 0）判，别的条件读 Drawable；不是规则 4 时 getUpdate 在物体造好后返回 nullptr，不进更新堆 / 阶段数组；=1 不导入；DroppedOrePile 由 prepareMap 最后导入（Importer::laterObjects），别的模板编号不变；池子表一行、GgcMemory.cpp 789 → 790；模块工厂最后登记）、GGC_RA3_AI_REFINERY_SPOT_OLD（电脑精炼厂：第一遍各矿点建议位置（矿点矩阵 × SuggestedOffset，朝矿点），第二遍 k = 0..N−1 圈在矿点朝向 ± i·π/16（i = 0..3），朝最近矿点；别的楼避开精炼厂位置：脚印相交或离位置前方（精炼厂半径 + 20）150 内；STAND-IN：openNodes 次序、所有第一遍在第二遍前、不推挤、R 恒 150、中心吸附）。场景测试动词 `<矿车> cargo <值>`（RA3Game.cpp，不带开关）。新场景 dump_ore / ai_refinery_spot；ai2.txt 13 行（盟军电脑前哨在逻辑 6000 还在）改 ifr4old + 新做法在逻辑 5000 查（时间线从第一座精炼厂起挪：前哨 t 2475 建成（HEAD 2250），t 5950 左右在交战中被打掉；(a)，协调方 11-29 按用户 11-28 00:46 常设准许代批，记在 claude_docs/代批期望清单.md）。池子表 789 → 790（RA3MonitorConditionUpdate）。
+- **冒烟 e82ods1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组相同）；加载日志 0 新；新场景 d / o 都过；o = h（g3 / sg 18 / g4 / br 13 / ax 202）CRC 0 差；d = h（g3）；g4 新红只有 ai2 13（本包已改），ax 0；已知红 aiwalls 149 / 150、aikind_tech 35 / 37 照旧；电脑局 10 / 21、br 5、g4 11、ax 3（aikind_siege、aikind_tech、exit2_ends）、m4n（d ≠ 录像，269，= h；o = h）的 CRC 变化只记录。
+- **记录**：claude_docs/oredump_1129.md、oredump_rows.txt；E82 做，协调方批（11-29 可以提交）。
+- **改动文件**：SupplyTruckAIUpdate.h / .cpp、ModuleFactory.cpp、GgcPoolTable.inl、GgcMemory.cpp、SageObjectImport.cpp、RA3Game.cpp、RA3AIPlayer.h、RA3AIBase.cpp，新场景 dump_ore.txt / ai_refinery_spot.txt，ai2.txt，DEVLOG.md。
+
 ### 红警 3 · 规则 4 开关流程与卖楼包：开关的展开 / 切换 / 收起、模块命令也存、采矿条件当场读、真空弹受击点、卖机场的停机位、卖楼的钱、原版回放的右键
 - **现象**：动员兵 / 防空步兵走着按燃烧瓶 / 磁雷不停（原版站一秒再接着走原目标）；关的时候要等 1 秒才切换；工程师帐篷切换后不收起；单位命令被挡着时模块下的命令（黑洞装甲叫敌人来打它）直接丢了；卖机场一开始停机位就不算了；卖楼的钱卖完才给、不按血量；导入的原版回放把生产按钮的每个右键都当取消。
 - **原因**：开关没有原版技能子机（96 下面 99 展开 → 101 切换 → 102 收起 → 103 结束）那一套，延时后才切换、单位不进 96；aiDoCommand 的 77 / 93 / 冻结门把模块命令丢掉；minerBlocked 读锁存值；ForceFXPositionToVictim 没导入；ra3CountAircraftSpots 对 SOLD 不算；RA3StructureSellUpdate 在 update 里整额给；ra3orig.py 0x06 一律 cancelproduce。

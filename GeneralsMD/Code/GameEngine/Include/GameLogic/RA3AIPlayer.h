@@ -206,6 +206,26 @@ private:
 	                const Coord3D *avoid = nullptr, const Coord3D *around = nullptr );
 	Bool findRefineryPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
 	                        const Coord3D *avoid = nullptr );
+	/// OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10; GGC_RA3_AI_REFINERY_SPOT_OLD) the original's refinery place (8C2370): the
+	/// mines' suggested places first, then the rings at each mine's facing (RA3AIBase.cpp); FALSE: nowhere
+	Bool ra3RefinerySpot( const ThingTemplate *t, const Object *builder, Bool atYard, const std::vector<const Object *> &nodes,
+	                      Coord3D &pos, Real &angle, const Coord3D *avoid );
+	/// (the same) a mine's suggested place for that refinery (the mine's transform x its SuggestedOffset) and the angle its
+	/// PlacementHint gives; FALSE: none (the mine without AssistedPlacementInfoBehavior, the refinery without
+	/// AssistedPlacementBehavior)
+	Bool ra3SuggestedSpot( const ThingTemplate *t, const Object *node, Coord3D &at, Real &angle ) const;
+	/// (rules 4, R41B-11: 88BD30) the refinery places its other buildings keep off, at every ore mine, for a refinery of its own
+	/// (STAND-IN for the original's table, filled when a refinery template is first used); its template, nullptr: none (not
+	/// rules 4, GGC_RA3_AI_REFINERY_SPOT_OLD=1, no refinery of its yet)
+	struct RefinerySpot
+	{
+		Coord3D at;
+		Real angle;
+	};
+	const ThingTemplate *ra3RefinerySpots( std::vector<RefinerySpot> &out ) const;
+	/// whether t at that place and angle is on one of them (88BD30)
+	Bool ra3OnRefinerySpot( const ThingTemplate *refinery, const std::vector<RefinerySpot> &spots, const ThingTemplate *t,
+	                        const Coord3D &at, Real angle ) const;
 	/// an ore mine someone has a refinery at (or a nanocore of one is on its way to, but that one)
 	Bool nodeTaken( const Object *node, const Object *exceptEgg ) const;
 	/// (R8.7) where an expander unpacks by that ore mine: its building within 'reach' of the mine's edge (an outpost, the

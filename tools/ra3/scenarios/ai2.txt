@@ -10,6 +10,7 @@ ai: hard
 faction: Soviet Allies
 8400: ifr4old GGC_RA3_ORE_BLOCKED_OLD expect objects SovietOutpost >= 1
 8600: ifr4new GGC_RA3_ORE_BLOCKED_OLD expect objects SovietOutpost >= 1   # (terrain package R40C-6: the refineries off the ore BLOCKED cells, the outpost at t 4252; claude_docs/terrain_1128.md)
-12000: expect objects AlliedOutpost >= 1
+12000: ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect objects AlliedOutpost >= 1
+10000: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect objects AlliedOutpost >= 1   # (refinery-spot package BASE1-4, E82 11-29: the refineries at the mines' suggested places; the Allied outpost from t 2475, taken in the fighting at about t 5950; claude_docs/oredump_1129.md)
 12000: expect objects SovietRefinery >= 3
 12010: quit

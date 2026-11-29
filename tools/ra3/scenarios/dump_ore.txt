@@ -1,0 +1,42 @@
+# dump_ore (rules 4, the ore-dump package, E82 11-29; GGC_RA3_DUMP_ORE_OLD; claude_docs/oredump_1129.md): MT-9 / R41B-16. The
+# Japanese miner's MonitorConditionUpdate (JapanMiner.xml 835-841: ModelConditionFlags CARRYING WEAPONSTATE_ONE, ActionsOnTriggered
+# DUMP_ORE, OCL_DroppedOrePile, PreDelay 0.5 s, PostDelay 5 s; 757220 / 723E30 / 71C8D0, E1): all of the conditions on (a load
+# and the gun out) -> 7 frames later the pile (DroppedOrePile) at the miner and its load emptied (CARRYING off); then 75 frames
+# in which it does not look (t22d-2 992: the gun out loaded at f1783, 723E30 at f1790, E3). m: the refinery's free miner, loaded
+# (250) on its way back, its gun out at 128: emptied at 135. m2: a miner standing (its gun out at 10) given loads with the test
+# verb "cargo": at 30 (emptied at 37), at 60 (within the 75: kept until it looks again at 37 + 75 = 112, emptied at 119).
+# GGC_RA3_DUMP_ORE_OLD=1 (as before: no such module): the loads stay, no pile. (CARRYING is not looked at: the module reads the
+# load; the drawable's CARRYING is not set in these runs, E82 cal c2.)
+# The numbers: E82's calibration (cal_dump, 11-29: [ra3dump] the trigger at t 128 / 30 / 112, the dump at 135 / 37 / 119).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: find nj OreNode at 5756 1477
+0: spawn jr me JapanRefinery at 5640 1720 facing 270 nosolid
+0: spawn m2 me JapanMiner at 3000 1500 facing 0
+0: money 0
+15: find m JapanMiner near jr 0 0
+every 30: report m m2
+# m: loaded, its gun out
+128: expect m cargo = 250
+128: m ability RA3_SpecialPower_ToggleDeployWeapon
+130: expect m condition WEAPONSTATE_ONE
+134: expect m cargo = 250
+136: ifr4new GGC_RA3_DUMP_ORE_OLD expect m cargo = 0
+136: ifr4new GGC_RA3_DUMP_ORE_OLD expect objects DroppedOrePile >= 2
+136: ifr4old GGC_RA3_DUMP_ORE_OLD expect m cargo = 250
+136: ifr4old GGC_RA3_DUMP_ORE_OLD expect objects DroppedOrePile = 0
+# m2: standing, its gun out, loads given
+10: m2 ability RA3_SpecialPower_ToggleDeployWeapon
+20: expect m2 condition WEAPONSTATE_ONE
+30: m2 cargo 250
+36: expect m2 cargo = 250
+38: ifr4new GGC_RA3_DUMP_ORE_OLD expect m2 cargo = 0
+38: ifr4new GGC_RA3_DUMP_ORE_OLD expect objects DroppedOrePile = 1
+38: ifr4old GGC_RA3_DUMP_ORE_OLD expect m2 cargo = 250
+60: m2 cargo 250
+110: expect m2 cargo = 250
+118: expect m2 cargo = 250
+120: ifr4new GGC_RA3_DUMP_ORE_OLD expect m2 cargo = 0
+120: ifr4old GGC_RA3_DUMP_ORE_OLD expect m2 cargo = 250
+150: quit

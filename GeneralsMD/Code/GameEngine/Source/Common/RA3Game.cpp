@@ -528,6 +528,7 @@ void report(UnsignedInt frame)
 //   find <unit> <GameObject> <where>    (R6.1: names the one of them nearest that place: the map's, another's making)
 //   list <GameObject>                   (R6.1: where each of them is)
 //   <unit> ore <trips>                  (R6.1: an ore mine with that many trips left; 0: empty)
+//   <unit> cargo <value>                (E82 11-29, MT-9; a test's cheat: a miner's load set to one box worth that much; 0: none)
 //   expect <unit> ore <|<=|=|>=|> <trips>    expect <unit> cargo <|<=|=|>=|> <value>   (a miner's load now)
 //   expect <unit> mining | notmining    (R6.1: a miner at work: going to or at a mine or a refinery)
 //   <factory> produce <GameObject> [count]   (R6.3: queued as a player would: its command set, prerequisites, money)
@@ -4396,6 +4397,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s is not an ore mine", t, c.line, w[0].c_str());
 				continue;
 			}
+			if (w[1] == "cargo" && w.size() >= 3)
+			{
+				// OpenCNC (E82 11-29, MT-9; a test's cheat) a miner's load set: one box worth that much (0: none), its look with it
+				if (SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr)
+				{
+					truck->ra3TakeCargo();
+					while (truck->loseOneBox())
+						;
+					const Int v = atoi(w[2].c_str());
+					if (v > 0 && truck->gainOneBox(1))
+						truck->ra3AddCargo(v);
+				}
+				else
+					scn("t=%u line %d: %s is not a miner", t, c.line, w[0].c_str());
+				continue;
+			}
 			if (w[1] == "warp" && (i = 2, parseWhere(w, i, pos)))
 			{
 				// (S3-4) put there at once, on the ground, without a command (as being pushed or thrown would)
@@ -5313,6 +5330,20 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 				if (!TheThingFactory->findTemplate(n, FALSE))
 					debris.insert(Sage::dataObjectName(n.str()));
 		for (const std::string &n : debris)
+			if (TheSageAssetManager->find("GameObject", n.c_str()))
+				importOne(n, opt, done, false);
+	}
+	// OpenCNC (rules 4 data, E82 11-29, MT-9) what the ore dumps make (RA3MonitorConditionUpdate's LaterObject: the Japanese
+	// miners' DroppedOrePile) that the engine has not got yet, last too, as the debris above (the others' template numbers stay).
+	// GGC_RA3_DUMP_ORE_OLD=1: not (nor the module)
+	if (!(GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD")[0] == '1'))
+	{
+		std::set<std::string> later;
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			for (const AsciiString &n : RA3MonitorConditionUpdate::laterObjectsOf(tt))
+				if (!TheThingFactory->findTemplate(n, FALSE))
+					later.insert(Sage::dataObjectName(n.str()));
+		for (const std::string &n : later)
 			if (TheSageAssetManager->find("GameObject", n.c_str()))
 				importOne(n, opt, done, false);
 	}
