@@ -1,0 +1,70 @@
+# autoacq_kind (E72 11-29; the auto-acquire KindOf package, KQ-3 / R41C-1: claude_docs/autoacq_1129.md). Rules 4, as the
+# original (IDA round 41 C, r41_result_C 1: 836A80 / 717540, E1; 6FE340 / 6DE760, E2; the data's KindOfs, E2): what a unit
+# takes by itself never has KindOf 128 NOT_AUTOACQUIRABLE, unless it also has 230 AUTO_ACQUIRABLE_BY_AI and the unit is on
+# AGGRESSIVE (or force attack-moving, or allowed by a script); whoever's the unit is. The faction buildings have 128 + 230,
+# the base defences no 128, the tech buildings 128 alone, a bunker 128 + 230. Six pairs at once, 700 / 600 apart (a
+# Guardian sees 200), each target 180 east of its shooter, 10 s:
+# A a player's Guardian tank (GUARD) by an enemy power plant: not attacked (as before);
+# B an enemy (computer) Hammer (GUARD) by a power plant of the player's: not attacked (before: attacked, Generals' "the
+#   computer takes enemy buildings");
+# C a player's Guardian on AGGRESSIVE by an enemy power plant: attacked (before: not);
+# D a player's Guardian (GUARD) by an enemy sentry gun (on HOLD_FIRE: the tank's own look, no retaliation): attacked (as
+#   before: a base defence has no 128);
+# E a player's Guardian (GUARD) by an enemy bunker with a Conscript in it (HOLD_FIRE): not attacked (before: attacked,
+#   Generals' "a garrisoned building that can attack");
+# F a player's Guardian on AGGRESSIVE by an enemy oil derrick (a tech building: 128, no 230): not attacked (as before).
+# GGC_RA3_AUTOACQ_KIND_OLD=1 (the package's o run): as before (the ifr4old lines; B: the Hammer's 10 shells from 180 leave
+# the plant whole, HEAD's too, not this package's: its shots only). Logic frames (timebase 15).
+# (E72 cal 3, build/e72/aqc3.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+1: spawn ta me AlliedAntiVehicleVehicleTech1 near start -300 -600 facing 0
+1: spawn pa enemy SovietPowerPlant near start -120 -600 facing 180
+1: spawn tb enemy SovietAntiVehicleVehicleTech1 near start 400 -600 facing 0
+1: spawn pb me SovietPowerPlant near start 580 -600 facing 180
+1: spawn tc me AlliedAntiVehicleVehicleTech1 near start -300 0 facing 0
+1: tc stance AGGRESSIVE
+1: spawn pc enemy SovietPowerPlant near start -120 0 facing 180
+1: spawn td me AlliedAntiVehicleVehicleTech1 near start 400 0 facing 0
+1: spawn dd enemy SovietBaseDefenseGround near start 580 0 facing 180
+1: dd stance HOLD_FIRE
+1: spawn be enemy SovietBunker near start -120 600 facing 180
+1: spawn ce enemy SovietAntiInfantryInfantry near start -120 680 facing 180
+1: ce stance HOLD_FIRE
+1: spawn tf me AlliedAntiVehicleVehicleTech1 near start 400 600 facing 0
+1: tf stance AGGRESSIVE
+1: spawn of enemy OilDerrick near start 580 600 facing 180
+2: ce enter be
+2: measure ta vs pa
+2: measure tb vs pb
+2: measure tc vs pc
+2: measure td vs dd
+2: measure tf vs of
+70: expect ce inside be
+70: spawn te me AlliedAntiVehicleVehicleTech1 near start -300 600 facing 0
+71: measure te vs be
+150: expect ta shots = 0
+150: expect pa healthpct = 100
+150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect tb shots = 0
+150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect pb healthpct = 100
+150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect tb shots > 0
+150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect tc shots > 0
+150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect pc healthpct < 100
+150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect tc shots = 0
+150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect pc healthpct = 100
+150: expect tc stance AGGRESSIVE
+150: expect td shots > 0
+150: expect dd healthpct < 100
+150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect te shots = 0
+150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect be healthpct = 100
+150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect te shots > 0
+150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect be healthpct < 100
+150: expect tf shots = 0
+150: expect of healthpct = 100
+150: expect of owner enemy
+150: report ta pa tb pb tc pc td dd te be ce tf of
+155: quit

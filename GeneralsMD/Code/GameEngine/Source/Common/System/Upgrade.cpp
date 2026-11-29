@@ -194,7 +194,7 @@ Bool UpgradeTemplate::ra3Allows( const Object *producer ) const
 			const ThingTemplate *t = TheThingFactory ? TheThingFactory->findTemplate( name ) : nullptr;
 			Int count = 0;
 			if( t )
-				player->countObjectsByThingTemplate( 1, &t, false, &count, !TheGlobalData->m_ra3Only );
+				player->ra3DepCountObjects( 1, &t, &count, false, !TheGlobalData->m_ra3Only );	// (rules 4, GD-1: 83B740)
 			if( count == 0 )
 				return FALSE;
 		}
@@ -206,7 +206,7 @@ Bool UpgradeTemplate::ra3Allows( const Object *producer ) const
 		if( !t )
 			return FALSE;
 		Int count = 0;
-		player->countObjectsByThingTemplate( 1, &t, false, &count, !TheGlobalData->m_ra3Only );
+		player->ra3DepCountObjects( 1, &t, &count, false, !TheGlobalData->m_ra3Only );	// (rules 4, GD-1: 83B740)
 		if( count == 0 )
 			return FALSE;
 	}

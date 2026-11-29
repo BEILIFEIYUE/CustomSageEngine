@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 自动索敌按 KindOf（KQ-3）、"玩家有没有这个物体"的数法（GD-1）
+- **现象**：电脑的守卫姿态单位会自己去打敌方普通建筑和墙、进攻姿态的玩家单位反而不打；有兵的地堡、维修无人机也会被自动打；苏军 / 日本的楼刚放下（还在展开）就能排下一级，技能却把展开中的建造场一律不算。
+- **原因**：自动找目标用的是将军的 PartitionFilterRejectBuildings（按玩家类型 / 基地防御 / 有兵能打），没读红警的 128 NOT_AUTOACQUIRABLE / 230 AUTO_ACQUIRABLE_BY_AI；"有没有"三处各用一套将军的计数。
+- **依据**：claude_docs/r41_result_C.md 一、r41_result_C-续2.md 四包 A（836A80 / 717540 E1，6FE340 / 6DE760 E2）、t23_decode.md（E3）；gamedep_audit_1128.md 三-2（83B740 E2）、用户 11-28 20:23 对原版的确认；用户定照原版全改。
+- **改动**：规则 4 下两个开关（=1 照旧）：GGC_RA3_AUTOACQ_KIND_OLD（新过滤器 PartitionFilterRA3AutoAcquire 代替 RejectBuildings：findClosestEnemy、回守卫点扫描；进攻姿态 / 状态 143 放行 230；不分人机；导入 CanAutoAcquireNonAutoAcquirable）、GGC_RA3_DEP_HASOBJ_OLD（Player::ra3DepCountObjects 一个数法，用在物体前提、升级、技能；ObjectFilter 那行 RA3AnyObject 照旧数）。新场景 autoacq_kind / dep_count；air3_reload 66 new value accepted by the user 11-28 20:04 (random-stream shift from the drone wander; recorded, DRN-14)（老行 ifr4old GGC_RA3_DRONE_WANDER_OLD，新加 151 / 152；不是本包造成的）；现有场景期望：evaplayer 53 / 55 改成 ifr4old，新做法另加 400 = 0 / 440 = 1 / 612 = 1 / 640 = 2（(a)，E2 83B740 + 用户 11-28 20:23；协调方按用户 11-28 00:46 常设准许代批）；aiwalls 149 / 150、aikind_tech 35 / 37 按用户 11-28 决定留红（已知红：电脑 AI 替身靠将军的自动打建筑，另开 AI 包）。
+- **验证**：冒烟 e72aqs1：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志新错误 0；新场景 d / o 绿；o = h（g3 / sg 18 / g4 / br / ax 185）CRC 0 差（失败行只差带进来的 air3_reload 66）；d = h（g3）；新红 g4 aiwalls 149 / 150、ax aikind_tech 35 / 37（已知红：用户 11-28 定照提交，另开 AI 包）；evaplayer 53 / 55 已按批改成 ifr4old / ifr4new；air3_reload 66 转绿；CRC 只记录：电脑局 12 / 21、br 5、g4 15、ax 3、m4n d ≠ h（各 269，o = h）。E72 做，协调方批
+- **记录**：claude_docs/autoacq_1129.md、autoacq_rows.txt（AQ-1..13）。
+
 ### 红警 3 · 规则 4 结果 A 包 1：攻击移动的模型状态 153 ATTACK_MOVING、技能的状态 25 / 153
 - **现象**：攻击移动时我们打开的是物体状态 153 SPECIALABILITY_ACTIVE（数据里将军号 / 鬼王的武器按它分组），原版打开的是模型状态 153 ATTACK_MOVING；扫描门用"AI 状态是攻击移动"顶替；技能期间原版不自动索敌（状态 25 NO_AUTO_ACQUIRE）、状态 153 开着，我们两个都不置——有炮塔的单位（海蝎、镰刀）技能展开中就开火。
 - **原因**：当年把模型状态 153 当成了物体状态（F4 stand-in 2）；没有 ATTACK_MOVING 这个名字；技能开始 73F6E0 / 结束 773E10 的状态没移植。

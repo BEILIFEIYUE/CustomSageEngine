@@ -63,7 +63,7 @@ timebase: 15
 110: expect d1 shots >= 1
 110: measure d1 report
 # all back in (orig +161 at 725, the order at logic 5; ours with the package +154: the last in at t 157)
-156: ifr4new GGC_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 1
+156: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_DRONE_WANDER_OLD expect objects AlliedAttackDrone = 1
 157: ifr4new GGC_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 0
 195: expect objects AlliedAttackDrone = 0
 195: expect cv health = 1500
@@ -90,3 +90,10 @@ timebase: 15
 80: report d1
 81: report d1
 196: quit
+# (rules 4, the repair drones package M-36, E60 11-28) GGC_RA3_DRONE_WANDER_OLD's new way: the enemy airfield's three
+# repair drones wander round it (the original's 73F160, a logic random at each idle look), so the random stream differs
+# (d1's path from its shot at t 68 on, 150 and more from them): the last drone in at t 152 (+149 from the order; the
+# line at 156 above, +154, for GGC_RA3_DRONE_WANDER_OLD=1; the original's +161). The new value accepted by the user
+# 11-28 20:04 (Toronto; a random-stream shift from the drone wander, recorded: DRN-14), carried in E72's package
+151: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect objects AlliedAttackDrone = 1
+152: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect objects AlliedAttackDrone = 0

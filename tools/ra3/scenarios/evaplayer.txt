@@ -50,9 +50,9 @@ every 30: report c2 v1
 330: expect pp status UNDER_CONSTRUCTION
 # new construction options: the power plant's, from when it is put down (a building unpacking counts already: the
 # original's test2, a refinery ordered 1 s after its power plant was put down), then a barracks'
-400: expect evaasked NewConstructionOptions = 1
+400: ifr4old GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 1
 400: spawn bk me SovietBarracks at 1215 1634 facing 0
-440: expect evaasked NewConstructionOptions = 2
+440: ifr4old GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 2
 # the conscripts on hold, and going on
 450: money 5000
 450: bk produce SovietAntiInfantryInfantry 2
@@ -64,3 +64,12 @@ every 30: report c2 v1
 600: bk resume SovietAntiInfantryInfantry
 900: expect bk queue <= 1
 910: quit
+# (rules 4, GD-1, E72 11-29; IDA 83B740, E2; the user 11-28 20:23 from the original) GGC_RA3_DEP_HASOBJ_OLD's new way: a
+# building whose template has ACTIVATE_AFTER_UNPACK (the Soviet power plant: BaseSovietStructure) does not count while it
+# unpacks (put down at t 158, up at t 308), so its new construction options come once it is up (t 314, scenario frame
+# 628); the barracks' at once (as before). The lines at 400 / 440 above hold for GGC_RA3_DEP_HASOBJ_OLD=1; the original's
+# test2 (an Allied power plant: no ACTIVATE_AFTER_UNPACK, counted while it unpacks) holds either way (E72 cal 4, aqc4)
+400: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 0
+440: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 1
+612: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 1
+640: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 2

@@ -76,6 +76,9 @@ public:
 	/// data has none): a player upgrade the player has (isSatisfied), an object upgrade the factory has (isSatisfiedByProducer);
 	/// only under UpgradeTemplate::ra3DepOn
 	void addForbiddenUpgradePrereq( AsciiString upgrade ) { m_ra3ForbiddenUpgrades.push_back(upgrade); }
+	/// OpenCNC (rules 4, GD-1) its units are a GameDependency's ObjectFilter's things ("RA3AnyObject ="): counted as before (4DB800
+	/// -> 6FC510 counts its own way, GD-6), not with Player::ra3DepCountObjects (the RequiredObject's, 83B740)
+	void setRA3AnyOf( Bool on ) { m_ra3AnyOf = on; }
 	void addUnitPrereq( AsciiString units, Bool orUnitWithPrevious );
 	void addUnitPrereq( const std::vector<AsciiString>& units );
 
@@ -130,6 +133,7 @@ private:
 	ScienceVec									m_prereqSciences;
 	std::vector<AsciiString>		m_prereqUpgrades;		///< (OpenCNC) player upgrades it needs
 	std::vector<AsciiString>		m_ra3ForbiddenUpgrades;	///< (OpenCNC, rules 4, MC-1 GD-8) addForbiddenUpgradePrereq
+	Bool												m_ra3AnyOf;			///< (OpenCNC, rules 4, GD-1) setRA3AnyOf
 };
 
 //-----------------------------------------------------------------------------

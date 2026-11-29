@@ -73,6 +73,7 @@ void ProductionPrerequisite::init()
 	m_prereqSciences.clear();
 	m_prereqUpgrades.clear();
 	m_ra3ForbiddenUpgrades.clear();
+	m_ra3AnyOf = FALSE;
 
 }
 
@@ -139,7 +140,12 @@ Int ProductionPrerequisite::calcNumPrereqUnitsOwned(const Player *player, Int co
 		tmpls[i] = unitAt(i);
 	// OpenCNC (Red Alert 3, V1: the original's test2 replay, a refinery ordered 1 s after its power plant was put down):
 	// a building being put up (unpacking where it was put down) counts already
-	player->countObjectsByThingTemplate(cnt, tmpls, false, counts, !TheGlobalData->m_ra3Only);
+	// (rules 4, GD-1; 4D7D70 -> 83B740, E2) a RequiredObject's count: Player::ra3DepCountObjects (GGC_RA3_DEP_HASOBJ_OLD=1: as
+	// before); the ObjectFilter's line (RA3AnyObject) as before (GD-6)
+	if (m_ra3AnyOf)
+		player->countObjectsByThingTemplate(cnt, tmpls, false, counts, !TheGlobalData->m_ra3Only);
+	else
+		player->ra3DepCountObjects(cnt, tmpls, counts, false, !TheGlobalData->m_ra3Only);
 	return cnt;
 }
 

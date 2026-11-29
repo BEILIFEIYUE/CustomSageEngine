@@ -409,7 +409,7 @@ Bool SpecialPowerStore::canUseSpecialPower( Object *obj, const SpecialPowerTempl
 			const ThingTemplate *tt = TheThingFactory->findTemplate( *it, FALSE );
 			Int count = 0;
 			if( tt )
-				player->countObjectsByThingTemplate( 1, &tt, TRUE, &count, TRUE );
+				player->ra3DepCountObjects( 1, &tt, &count, TRUE, TRUE );	// (rules 4, GD-1: 83B740)
 			if( count == 0 )
 				return FALSE;
 		}
@@ -460,7 +460,7 @@ Bool SpecialPowerTemplate::ra3DepAllows( const Object *user ) const
 		const ThingTemplate *tt = TheThingFactory->findTemplate( name, FALSE );
 		Int count = 0;
 		if( tt && player )
-			player->countObjectsByThingTemplate( 1, &tt, TRUE, &count, TRUE );
+			player->ra3DepCountObjects( 1, &tt, &count, TRUE, TRUE );	// (rules 4, GD-1: 83B740)
 		if( count == 0 )
 			return FALSE;
 	}

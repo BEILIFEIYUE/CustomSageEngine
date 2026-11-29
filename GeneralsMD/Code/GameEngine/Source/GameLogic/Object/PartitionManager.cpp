@@ -73,6 +73,9 @@
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, the auto-acquire KindOf package)
+#include "Common/LogicSwitch.h"	// (rules 4, the auto-acquire KindOf package) GGC_LOGIC_ENV
+#include "Common/SageEnums.h"	// (rules 4, the auto-acquire KindOf package) the current game's tables
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3PushGame.h"	// (OpenCNC, IDA round 28 A 6.6: RA3Push::contactBound)
@@ -5135,6 +5138,60 @@ Bool PartitionFilterRejectBuildings::allow( Object *other )
   }
 
 	return false;
+}
+
+//-----------------------------------------------------------------------------
+/** OpenCNC (rules 4, the auto-acquire KindOf package): see the header */
+Bool PartitionFilterRA3AutoAcquire::appliesTo(const Object *shooter)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOACQ_KIND_OLD");
+	return shooter != nullptr && shooter->getTemplate()->hasRA3KindOf() && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-----------------------------------------------------------------------------
+PartitionFilterRA3AutoAcquire::PartitionFilterRA3AutoAcquire(const Object *shooter) :
+	m_on(appliesTo(shooter)),
+	m_shooterMay(false),
+	m_notAutoBit(-1),
+	m_byAIBit(-1)
+{
+	if (!m_on)
+		return;
+	// the bits and the status's index, once for each game's tables (Sage::KindOfNames / ObjectStatusNames are the current
+	// game's: Common/SageGame.h selectGame)
+	static const Sage::EnumName *s_kinds = nullptr;
+	static const Sage::EnumName *s_statuses = nullptr;
+	static Int s_notAuto = -1, s_byAI = -1, s_forceAttackMoving = -1;
+	if (s_kinds != Sage::KindOfNames)
+	{
+		s_kinds = Sage::KindOfNames;
+		s_notAuto = ThingTemplate::ra3KindOfBit("NOT_AUTOACQUIRABLE");
+		s_byAI = ThingTemplate::ra3KindOfBit("AUTO_ACQUIRABLE_BY_AI");
+	}
+	if (s_statuses != Sage::ObjectStatusNames)
+	{
+		s_statuses = Sage::ObjectStatusNames;
+		s_forceAttackMoving = RA3WeaponStatuses::statusIndex("FORCE_ATTACK_MOVING");
+	}
+	m_notAutoBit = s_notAuto;
+	m_byAIBit = s_byAI;
+	// 717540: AGGRESSIVE (the StancesBehavior's +0x38 == 1: our AI keeps the stance its StancesBehavior sets, GUARD without
+	// one) or status 143 (STAND-IN: nothing sets it yet, r41_result_C part 2, 5-1: the force attack-move); the scripts' allowance
+	// (Object +0x4DD, the player's +0x109) STAND-IN false
+	const AIUpdateInterface *ai = shooter->getAI();
+	m_shooterMay = (ai != nullptr && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
+		|| RA3WeaponStatuses::isOn(shooter, s_forceAttackMoving);
+}
+
+//-----------------------------------------------------------------------------
+Bool PartitionFilterRA3AutoAcquire::allow( Object *other )
+{
+	// C1CC34 (6FE340: KindOf 128 not set -> taken) or, with the allowance, BEF940 (6DE760: 230 set -> taken, else 128 set ->
+	// refused)
+	const ThingTemplate *t = other->getTemplate();
+	if (!t->hasRA3KindOfBit(m_notAutoBit))
+		return true;
+	return m_shooterMay && t->hasRA3KindOfBit(m_byAIBit);
 }
 
 //-----------------------------------------------------------------------------

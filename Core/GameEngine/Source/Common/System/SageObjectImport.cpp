@@ -4259,7 +4259,7 @@ std::string Importer::object(const Asset &go)
 					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
 						any += " " + objectName(o->instanceName());
 				if (!any.empty())
-					pre += "    Object =" + any + "\n";
+					pre += "    RA3AnyObject =" + any + "\n";	// (GD-1) as "Object =", counted its own way (ThingTemplate.cpp)
 			}
 			for (const uint32_t off : dep.valueList("NeededUpgrade"))
 				pre += "    Upgrade = " + upgrade(dep.u32At(off)) + "\n";
@@ -8084,6 +8084,10 @@ std::string Importer::object(const Asset &go)
 				if (!names.empty())
 					s += "    RA3CanPickDynamicTargetType =" + names + "\n";
 			}
+			// (rules 4, the auto-acquire KindOf package; 836A80 / 48B410, E2) CanAutoAcquireNonAutoAcquirable of its own chooser
+			// (the data has none; a turret's chooser's is not read: STAND-IN, one scan for the object)
+			if (own.valid() && own.getBool("CanAutoAcquireNonAutoAcquirable", false))
+				s += "    RA3CanAutoAcquireNonAutoAcquirable = Yes\n";
 		}
 		// (R5.10) also while stealthed or disguised (a Mirage tank firing from where it stood as a tree); (R6.7 (4)) an
 		// airstrike's bomber keeps its bombs for its target (RA3ParabolicCurveUpdate drops them)

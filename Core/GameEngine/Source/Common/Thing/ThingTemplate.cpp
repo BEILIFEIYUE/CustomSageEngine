@@ -751,6 +751,26 @@ static void parsePrerequisiteForbiddenUpgrade( INI* ini, void *instance, void * 
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, GD-1): "RA3AnyObject = <objects>": as "Object =" (any one of them), the GameDependency's ObjectFilter's
+/// things (the importer): counted as before, not as a RequiredObject (ProductionPrerequisite::setRA3AnyOf; 4DB800 -> 6FC510
+/// counts its own way, GD-6)
+static void parsePrerequisiteAnyObject( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
+
+	ProductionPrerequisite prereq;
+	Bool orUnitWithPrevious = FALSE;
+	for (const char *token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
+	{
+		prereq.addUnitPrereq( AsciiString( token ), orUnitWithPrevious );
+		orUnitWithPrevious = TRUE;
+	}
+	prereq.setRA3AnyOf( TRUE );
+
+	v->push_back(prereq);
+}
+
+//-------------------------------------------------------------------------------------------------
 void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, const void* userData )
 {
 	ThingTemplate* self = (ThingTemplate*)instance;
@@ -761,6 +781,7 @@ void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, c
 		{ "Science", parsePrerequisiteScience,	nullptr, 0 },
 		{ "Upgrade", parsePrerequisiteUpgrade,	nullptr, 0 },
 		{ "RA3ForbiddenUpgrade", parsePrerequisiteForbiddenUpgrade,	nullptr, 0 },	// (rules 4, MC-1 GD-8)
+		{ "RA3AnyObject", parsePrerequisiteAnyObject,	nullptr, 0 },	// (rules 4, GD-1)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

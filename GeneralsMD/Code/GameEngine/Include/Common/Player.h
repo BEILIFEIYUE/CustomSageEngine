@@ -475,6 +475,20 @@ public:
 		the player's list-of-objects only once.
 	*/
 	void countObjectsByThingTemplate(Int numTmplates, const ThingTemplate* const * things, Bool ignoreDead, Int *counts, Bool ignoreUnderConstruction = TRUE ) const;
+	/**
+	    OpenCNC (rules 4, GD-1; IDA 4D7D70 -> 83B740, E2; the user 11-28 20:23 from the original) GameDependency's "does the player
+	    have it" (RequiredObject: the objects' prerequisites, the upgrades' and the abilities' RA3RequiredObjects): each template's
+	    count on its own (83B740 is asked once for each), of the player's objects equivalent to it (7E43F0: isEquivalentTo) that
+	    count (ra3DepCounts). GGC_RA3_DEP_HASOBJ_OLD=1 (or not rules 4: ra3DepHasObjOn): countObjectsByThingTemplate with
+	    oldIgnoreDead / oldIgnoreUnderConstruction, as before
+	*/
+	void ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction ) const;
+	static Bool ra3DepHasObjOn();
+	/// (GD-1) 83B740's tests: not about to die (+0x471 bit 0), not under construction (UNDER_CONSTRUCTION 2: ours without Red
+	/// Alert 3's UNPACKING; ours marks a building unpacking where it was put down under construction too), not powered down by
+	/// its player (107, the context's byte 0: every caller's), not unpacking with KindOf ACTIVATE_AFTER_UNPACK (162 / 149), not
+	/// out of the world (55), not disabled by EMP (+0x26C bit 2, E0), not USER_PARALYZED (145; ours the PARALYZED disable too)
+	static Bool ra3DepCounts( const Object *obj );
 
 	/**
 		simply returns the number of buildings owned by this player

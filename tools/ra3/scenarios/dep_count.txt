@@ -1,0 +1,71 @@
+# dep_count (E72 11-29; GD-1, the GameDependency "has object" count: claude_docs/autoacq_1129.md). Rules 4, as the original
+# (gamedep_audit_1128 3-2: 4D7D70 -> 83B740, E2; the user 11-28 20:23 from the original: a building whose template has KindOf
+# ACTIVATE_AFTER_UNPACK does not count while it unpacks, one without it does): a RequiredObject counts the player's
+# equivalent objects that are not about to die, under construction, powered down, unpacking with ACTIVATE_AFTER_UNPACK, out
+# of the world, EMP'd or paralysed.
+# A Soviet: the refinery needs a power plant (SovietRefinery's RequiredObject SovietPowerPlant); the power plant put down
+#   unpacks 10 s (BaseSovietStructure: ACTIVATE_AFTER_UNPACK): the refinery refused meanwhile (before: taken at once), taken
+#   once it is up;
+# B Allied: the same with the Allied power plant (no ACTIVATE_AFTER_UNPACK; it unpacks 3 s): the refinery taken while it
+#   unpacks (as before).
+# GGC_RA3_DEP_HASOBJ_OLD=1 (the package's o run): as before (the ifr4old lines). Logic frames (timebase 15). E72 cal 1 / 3
+# (build/e72/aqc1, aqc3): put down at t 5, refused at 8 .. 154, taken at 155 (its unpacking's end, 150 frames); the old way
+# taken at 8.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: spawn ay me AlliedConstructionYard near start 700 300 facing 270
+0: money 20000
+# A: the Soviet power plant (ready at once: BuildTime 0) put down, unpacking; B: the Allied power plant (10 s to build)
+2: cy build SovietPowerPlant
+2: ay build AlliedPowerPlant
+4: expect cy construct SovietPowerPlant ready
+5: cy place sp SovietPowerPlant near start -250 300 facing 270
+7: expect sp status UNDER_CONSTRUCTION
+7: expect sp status UNPACKING
+8: cy build SovietRefinery
+10: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+10: ifr4old GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery ready
+30: report sp
+80: expect sp status UNPACKING
+80: cy build SovietRefinery
+82: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+140: cy build SovietRefinery
+142: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+150: cy build SovietRefinery
+151: cy build SovietRefinery
+152: cy build SovietRefinery
+153: cy build SovietRefinery
+154: cy build SovietRefinery
+154: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+154: expect sp status UNPACKING
+155: cy build SovietRefinery
+156: cy build SovietRefinery
+156: expect cy construct SovietRefinery ready
+156: expect sp nostatus UNPACKING
+157: cy build SovietRefinery
+158: cy build SovietRefinery
+159: cy build SovietRefinery
+160: cy build SovietRefinery
+# B: the Allied power plant put down, unpacking 3 s: the refinery taken meanwhile, either way
+160: expect ay construct AlliedPowerPlant ready
+161: cy build SovietRefinery
+161: ay place ap AlliedPowerPlant near start 700 50 facing 270
+162: cy build SovietRefinery
+163: cy build SovietRefinery
+163: expect ap status UNDER_CONSTRUCTION
+163: expect ap status UNPACKING
+164: cy build SovietRefinery
+164: ay build AlliedRefinery
+165: cy build SovietRefinery
+166: expect ay construct AlliedRefinery building
+166: expect ap status UNPACKING
+170: expect sp nostatus UNPACKING
+170: expect sp nostatus UNDER_CONSTRUCTION
+170: expect cy construct SovietRefinery ready
+170: report sp ap
+240: quit

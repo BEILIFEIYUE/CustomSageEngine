@@ -118,6 +118,7 @@ AIUpdateModuleData::AIUpdateModuleData()
 	m_ra3SympathyRange = 0.0f;
 	m_ra3CanPickDynamicTargets = TRUE;
 	m_ra3CanPickDynamicTargetType = 8;	// ALWAYS
+	m_ra3CanAutoAcquireNonAutoAcquirable = FALSE;	// (the auto-acquire KindOf package)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -177,6 +178,7 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "RA3SympathyRange",						INI::parseReal,										nullptr, offsetof( AIUpdateModuleData, m_ra3SympathyRange ) },
 		{ "RA3CanPickDynamicTargets",		INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3CanPickDynamicTargets ) },
 		{ "RA3CanPickDynamicTargetType",	INI::parseBitString32,						TheRA3DynamicTargetTypeNames, offsetof( AIUpdateModuleData, m_ra3CanPickDynamicTargetType ) },
+		{ "RA3CanAutoAcquireNonAutoAcquirable",	INI::parseBool,				nullptr, offsetof( AIUpdateModuleData, m_ra3CanAutoAcquireNonAutoAcquirable ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -8191,6 +8193,10 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	{
 		flags |= AI::ATTACK_BUILDINGS;
 	}
+	// OpenCNC (rules 4, the auto-acquire KindOf package; 836A80, E2) its chooser's CanAutoAcquireNonAutoAcquirable: the scan adds
+	// no NOT_AUTOACQUIRABLE filter at all (the hunts and the guard-retaliate's look do: 8361E0 / 8058D0 do not read it)
+	if( d->m_ra3CanAutoAcquireNonAutoAcquirable && PartitionFilterRA3AutoAcquire::appliesTo( obj ) )
+		flags |= AI::ATTACK_BUILDINGS;
 
 	// if we're called by AI, and are human controlled, then our AI will not
 	// allow us to pursue the target. therefore, we should ensure that we only

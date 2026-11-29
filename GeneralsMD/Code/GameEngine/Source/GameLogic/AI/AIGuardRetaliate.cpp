@@ -248,6 +248,9 @@ Bool AIGuardRetaliateMachine::lookForInnerTarget()
 	PartitionFilterPossibleToEnter			f6(owner, CMD_FROM_AI);
 	PartitionFilterPossibleToHijack			f7(owner, CMD_FROM_AI);
 	PartitionFilterRejectBuildings			f8( owner );
+	// OpenCNC (rules 4, the auto-acquire KindOf package, KQ-3; 8058D0, AIGuardRetaliateReturnState's look on the way back, E1:
+	// 717540's rule) Red Alert 3's rule for a shooter with Red Alert 3's KindOfs, for f8 (GGC_RA3_AUTOACQ_KIND_OLD=1: f8)
+	PartitionFilterRA3AutoAcquire		f8ra3( owner );
 
 	PartitionFilter *filters[16];
 	Int count = 0;
@@ -273,7 +276,7 @@ Bool AIGuardRetaliateMachine::lookForInnerTarget()
 	{
 		filters[count++] = &f1;
 		filters[count++] = &f2;
-		filters[count++] = &f8; //Different than guard... we won't allow acquiring of structures (unless base defenses)
+		filters[count++] = f8ra3.on() ? (PartitionFilter *)&f8ra3 : (PartitionFilter *)&f8; //Different than guard... we won't allow acquiring of structures (unless base defenses)
 	}
 
 	filters[count++] = &filterMapStatus;

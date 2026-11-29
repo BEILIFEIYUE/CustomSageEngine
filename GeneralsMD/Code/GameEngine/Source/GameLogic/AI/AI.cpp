@@ -677,6 +677,11 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	// never target buildings (unless they can attack)
 	PartitionFilterRejectBuildings filterBldgs(me);
+	// OpenCNC (rules 4, the auto-acquire KindOf package, KQ-3; 836A80 / 717540, E1) a shooter with Red Alert 3's KindOfs: Red
+	// Alert 3's rule (NOT_AUTOACQUIRABLE unless AUTO_ACQUIRABLE_BY_AI and AGGRESSIVE), whoever's it is, for filterBldgs. Here
+	// the scans of the targeting (getNextMoodTarget's) and the hunts (8361E0 / the scripts' find-enemy actions, the same
+	// rule). GGC_RA3_AUTOACQ_KIND_OLD=1: filterBldgs, as before
+	PartitionFilterRA3AutoAcquire filterRA3Acquire(me);
 
 	// and only stuff that isn't stealthed (and not detected)
 	// (note that stealthed allies aren't hidden from us, but we're only looking for enemies here)
@@ -717,7 +722,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 	filters[numFilters++] = &filterObvious;
 
 	if( !(qualifiers & ATTACK_BUILDINGS) )
-		filters[numFilters++] = &filterBldgs;
+		filters[numFilters++] = filterRA3Acquire.on() ? (PartitionFilter *)&filterRA3Acquire : (PartitionFilter *)&filterBldgs;
 
 	if (qualifiers & WITHIN_ATTACK_RANGE)
 		filters[numFilters++] = &filterWithinAttackRange;

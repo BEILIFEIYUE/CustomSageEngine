@@ -82,6 +82,8 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/RA3Construction.h"	// (XSD fixes package 1, M-01)
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
+#include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Damage.h"
@@ -1965,6 +1967,93 @@ void Player::countObjectsByThingTemplate(Int numTmplates, const ThingTemplate* c
 	{
 		(*it)->countObjectsByThingTemplate(numTmplates, things, ignoreDead, counts, ignoreUnderConstruction);
 	}
+}
+
+//=============================================================================
+/** OpenCNC (rules 4, GD-1): see the header */
+Bool Player::ra3DepHasObjOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEP_HASOBJ_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//=============================================================================
+/** OpenCNC (rules 4, GD-1): see the header */
+Bool Player::ra3DepCounts( const Object *obj )
+{
+	// the bit and the statuses' indices once for each game's tables (Sage::KindOfNames / ObjectStatusNames: the current game's)
+	static const Sage::EnumName *s_kinds = nullptr;
+	static const Sage::EnumName *s_statuses = nullptr;
+	static Int s_activateAfterUnpack = -1, s_unpacking = -1, s_userPoweredDown = -1, s_notInWorld = -1, s_userParalyzed = -1;
+	if (s_kinds != Sage::KindOfNames)
+	{
+		s_kinds = Sage::KindOfNames;
+		s_activateAfterUnpack = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+	}
+	if (s_statuses != Sage::ObjectStatusNames)
+	{
+		s_statuses = Sage::ObjectStatusNames;
+		s_unpacking = RA3WeaponStatuses::statusIndex("UNPACKING");
+		s_userPoweredDown = RA3WeaponStatuses::statusIndex("USER_POWERED_DOWN");
+		s_notInWorld = RA3WeaponStatuses::statusIndex("NOT_IN_WORLD");
+		s_userParalyzed = RA3WeaponStatuses::statusIndex("USER_PARALYZED");
+	}
+	if (obj->isEffectivelyDead())
+		return FALSE;
+	const Bool unpacking = RA3WeaponStatuses::isOn(obj, s_unpacking);
+	if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION) && !unpacking)
+		return FALSE;
+	if (RA3WeaponStatuses::isOn(obj, s_userPoweredDown))
+		return FALSE;
+	if (unpacking && obj->getTemplate()->hasRA3KindOfBit(s_activateAfterUnpack))
+		return FALSE;
+	if (RA3WeaponStatuses::isOn(obj, s_notInWorld))
+		return FALSE;
+	if (obj->isDisabledByType(DISABLED_EMP))
+		return FALSE;
+	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || obj->isDisabledByType(DISABLED_PARALYZED))
+		return FALSE;
+	return TRUE;
+}
+
+//=============================================================================
+struct Ra3DepCountArgs
+{
+	Int n;
+	const ThingTemplate* const *things;
+	Int *counts;
+};
+
+static void ra3DepCountOne( Object *obj, void *userData )
+{
+	Ra3DepCountArgs *a = (Ra3DepCountArgs *)userData;
+	Bool tested = FALSE, counts = FALSE;
+	for (Int i = 0; i < a->n; ++i)
+	{
+		if (!a->things[i] || !obj->getTemplate()->isEquivalentTo(a->things[i]))
+			continue;
+		if (!tested)
+		{
+			counts = Player::ra3DepCounts(obj);
+			tested = TRUE;
+		}
+		if (counts)
+			a->counts[i] += 1;
+	}
+}
+
+/** OpenCNC (rules 4, GD-1): see the header */
+void Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction ) const
+{
+	if (!ra3DepHasObjOn())
+	{
+		countObjectsByThingTemplate(numTmplates, things, oldIgnoreDead, counts, oldIgnoreUnderConstruction);
+		return;
+	}
+	for (Int i = 0; i < numTmplates; ++i)
+		counts[i] = 0;
+	Ra3DepCountArgs a = { numTmplates, things, counts };
+	iterateObjects(ra3DepCountOne, &a);
 }
 
 //=============================================================================

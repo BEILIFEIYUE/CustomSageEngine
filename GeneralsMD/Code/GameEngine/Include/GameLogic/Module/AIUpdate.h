@@ -214,6 +214,9 @@ public:
 	Real							m_ra3SympathyRange;
 	Bool							m_ra3CanPickDynamicTargets;
 	UnsignedInt					m_ra3CanPickDynamicTargetType;
+	/// OpenCNC (rules 4, the auto-acquire KindOf package; 836A80 / 48B410, E2: the chooser's +0x1F) CanAutoAcquireNonAutoAcquirable
+	/// of its own target chooser (Ion Storm's special case: the data has none): its scan takes no NOT_AUTOACQUIRABLE filter
+	Bool							m_ra3CanAutoAcquireNonAutoAcquirable;
 	UnsignedInt						m_autoAcquireEnemiesWhenIdle;
 #ifdef ALLOW_SURRENDER
  	UnsignedInt						m_surrenderDuration;					///< when we surrender, how long we stay surrendered.
