@@ -84,6 +84,7 @@
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
+#include "GameClient/RA3ObjectScripts.h"	// (rules 4, result-A package 3 D: OnPowerOutage / OnPowerRestore)
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Damage.h"
@@ -3623,9 +3624,59 @@ Bool Player::hasRadar() const
 
 //-------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, result-A package 3 D) GGC_RA3_POWERED_KIND_OLD=1: not (doPowerDisable as before)
+static Bool ra3PoweredKindOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD");
+	return Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+/// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1) the low-power callback for one object, its player
+/// low on power or not: (1) one its player switched off (Red Alert 3's status 107 USER_POWERED_DOWN; nothing of the data or the
+/// commands sets it) is left alone; (2) POWERED: disabled UNDERPOWERED (7C2E60 = 7AE860(6, FOREVER); Object::setDisabledUntil
+/// lifts it again for status 200) and the object scripts' OnPowerOutage (Lua event 19: the table at 558E00's order, E2), or
+/// enabled (745A50(6)) and OnPowerRestore (20) unless EMP'd; (3) else POWERED_POWERS_ONLY (166: the two airfields) keeps "low"
+/// (the original's object byte +0x300, its reader E0: RA3WeaponStatuses::setRA3PowersOnlyLow, kept only). STAND-IN: model
+/// condition 381 UNDERPOWERED (none of ours: the drawing's, MC-2); (4) ACTIVATE_AFTER_UNPACK (149) recomputing an unpack in
+/// progress by the player's power (6F6E80 / 6F6F20, 83B0C0 E0): not done (R41B-8)
+static void ra3PowerDisable( Object *obj, Bool low )
+{
+	static const Sage::EnumName *s_kinds = nullptr;
+	static Int s_powersOnly = -1;
+	if( s_kinds != Sage::KindOfNames )
+	{
+		s_kinds = Sage::KindOfNames;
+		s_powersOnly = ThingTemplate::ra3KindOfBit( "POWERED_POWERS_ONLY" );
+	}
+	if( RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" ) )
+		return;
+	if( obj->isKindOf( KINDOF_POWERED ) )
+	{
+		if( low )
+		{
+			obj->setDisabled( DISABLED_UNDERPOWERED );
+			if( TheGlobalData->m_ra3Only )
+				RA3ObjectScripts::powerChanged( obj, FALSE );
+		}
+		else
+		{
+			obj->clearDisabled( DISABLED_UNDERPOWERED );
+			if( TheGlobalData->m_ra3Only && !obj->isDisabledByType( DISABLED_EMP ) )
+				RA3ObjectScripts::powerChanged( obj, TRUE );
+		}
+	}
+	else if( obj->getTemplate()->hasRA3KindOfBit( s_powersOnly ) )
+		RA3WeaponStatuses::setRA3PowersOnlyLow( obj, low );
+}
 static void doPowerDisable( Object *obj, void *userData )
 {
 	Bool disabling = *((Bool*)userData);
+	// OpenCNC (rules 4, result-A package 3 D) as the original's callback (ra3PowerDisable); GGC_RA3_POWERED_KIND_OLD=1: as before
+	if( obj && ra3PoweredKindOn() )
+	{
+		ra3PowerDisable( obj, disabling );
+		return;
+	}
 	if( obj && obj->isKindOf(KINDOF_POWERED) )
 	{
 		if( disabling )

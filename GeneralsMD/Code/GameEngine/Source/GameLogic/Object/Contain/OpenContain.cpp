@@ -85,6 +85,8 @@ OpenContainModuleData::OpenContainModuleData()
  	m_allowEnemiesInside = TRUE;
  	m_allowNeutralInside = TRUE;
 	m_allowOwnPlayerInside = FALSE;
+	m_ra3PassDisabilityToRiders = FALSE;
+	m_ra3IgnoreDisabledForRiders = MAKE_DISABLED_MASK2( DISABLED_UNDERPOWERED, DISABLED_EMP );
 	m_firePointBone = "FIREPOINT";
 }
 
@@ -133,6 +135,8 @@ void parsePassengerUpgrade(INI *ini, void *, void *store, const void *)
 		{ "FirePointBone",						INI::parseAsciiString,	nullptr, offsetof( OpenContainModuleData, m_firePointBone ) },
 		{ "PassengerUpgrade",					parsePassengerUpgrade,	nullptr, offsetof( OpenContainModuleData, m_passengerUpgrades ) },
 		{ "RA3StatusWhileContaining",	INI::parseAsciiStringVector,	nullptr, offsetof( OpenContainModuleData, m_ra3StatusWhileContaining ) },
+		{ "RA3PassDisabilityToRiders",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_ra3PassDisabilityToRiders ) },
+		{ "RA3IgnoreDisabledBitsForRiders",	DisabledMaskType::parseFromINI,	nullptr, offsetof( OpenContainModuleData, m_ra3IgnoreDisabledForRiders ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -853,6 +857,14 @@ void OpenContain::onContaining( Object *rider, Bool wasSelected )
 	ra3PassengersChanged( rider, TRUE );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, result-A package 3 C) see the header */
+//-------------------------------------------------------------------------------------------------
+Bool OpenContain::ra3PassesDisabledToRiders( DisabledType type ) const
+{
+	const OpenContainModuleData *d = getOpenContainModuleData();
+	return d->m_ra3PassDisabilityToRiders && !d->m_ra3IgnoreDisabledForRiders.test( type );
+}
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R5.8): who is inside. The status CONTAINER_OCCUPIED for its weapons while anyone is
 	* (RA3WeaponStatuses: the IFV's own launchers stop), and the upgrades the PassengerUpgrades give while a

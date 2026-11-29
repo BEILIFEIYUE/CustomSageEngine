@@ -195,6 +195,8 @@ Bool RA3SpecialAbilityUpdate::specialWeaponMcOn() { return abilitySwitchOn(GGC_L
 Bool RA3SpecialAbilityUpdate::replaceUnpack201On() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_UNPACK201_OLD")); }
 // OpenCNC (rules 4, result-A package 1) GGC_RA3_ABILITY_ACTIVE_OLD (R40A-3 / R41A-3: statuses 25 / 153 from the order, off at the end)
 static Bool abilityActiveOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_ACTIVE_OLD")); }
+// OpenCNC (rules 4, result-A package 3 A) GGC_RA3_REPLACE_BUSY_OLD (R40A-5 / R41B-3: the new unit frozen while it unpacks, not HELD)
+static Bool replaceBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_BUSY_OLD")); }
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
@@ -1378,7 +1380,17 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 			if (CreateModuleInterface *create = (*m)->getCreate())
 				create->onBuildComplete();
 		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && d->m_replaceUnpackTime > 0)
-			n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+		{
+			// OpenCNC (rules 4, result-A package 3 A; R40A-5 / R41B-3: pa30.c 7D8FA0, E1; ReplaceOptions bit 5 0x20 by the game's
+			// name table BDEC84-BDECB4, E2) the original's new object is TEMPORARILY_BUSY (8) for the unpack time, not HELD:
+			// frozen here (ra3StartFreeze, the stand-in for 8: its AI not updated, a command given meanwhile kept and run at the
+			// end; the MCV out of its construction yard, 30 frames). STAND-IN: one without an AI held, as before.
+			// GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
+			if (replaceBusyOn() && n->getAI() != nullptr)
+				n->getAI()->ra3StartFreeze(TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+			else
+				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+		}
 	}
 	// OpenCNC (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1: NewObjectUnpackTime > 0: the new object's timed model condition 201 for
 	// that long, 734FC0) what it became has UNPACKING till then: SpecialPower_UnpackReplaceSelf / PackReplaceSelf forbid it (their

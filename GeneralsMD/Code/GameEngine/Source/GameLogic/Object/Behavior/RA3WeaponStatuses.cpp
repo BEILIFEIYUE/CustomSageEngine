@@ -205,6 +205,21 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, result-A package 3 D) see the header */
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponStatuses::setRA3PowersOnlyLow(Object *obj, Bool low)
+{
+	if (RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr)
+		ws->m_powersOnlyLow = low;
+}
+
+Bool RA3WeaponStatuses::isRA3PowersOnlyLow(const Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	return ws != nullptr && ws->m_powersOnlyLow;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3WeaponStatuses::engineStatuses()
 {
 	// GGC_RA3_ENGINESTATUS_OLD=1: not the statuses the original engine sets by itself (R11.1 (2)), as before

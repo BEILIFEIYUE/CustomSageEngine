@@ -4269,11 +4269,23 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 			m_blockedFrames = 1;
 		}
 
+		const Bool ra3WasAirborneTarget = getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET );	// (result-A package 3 E)
 		// After our movement for the frame, update our AirborneTarget flag.
 		if(getObject()->getHeightAboveTerrain() > m_curLocomotor->getAirborneTargetingHeight() )
 			getObject()->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
 		else
 			getObject()->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
+		// OpenCNC (rules 4, result-A package 3 E; R40A-11: clear21.c 73AEA0, E1) as the bit changes, the armor flag AIRBORNE with it
+		// (the body's vt+92 / +96): the AIRBORNE armor sets of the Jet Tengu, the Sea-Wing and the VX while they are lifted or
+		// between their states. GGC_RA3_AIRBORNE_ARMOR_OLD=1: not, as before
+		if ( ra3WasAirborneTarget != getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) && Pathfinder::ra3Rules4Game() &&
+		     !( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD")[0] == '1' ) )
+		{
+			if ( ra3WasAirborneTarget )
+				getObject()->clearArmorSetFlag( ARMORSET_AIRBORNE );
+			else
+				getObject()->setArmorSetFlag( ARMORSET_AIRBORNE );
+		}
 
 		m_curMaxBlockedSpeed = FAST_AS_POSSIBLE;
 	}

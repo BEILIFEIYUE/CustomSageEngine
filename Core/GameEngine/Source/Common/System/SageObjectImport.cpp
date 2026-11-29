@@ -3749,6 +3749,31 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	s += std::string("    AllowNeutralInside = ") + (m.getBool("AllowNeutralInside", true) ? "Yes" : "No") + "\n";
 	if (m.getBool("AllowOwnPlayerInsideOverride", false))
 		s += "    AllowOwnPlayerInsideOverride = Yes\n";
+	// OpenCNC (rules 4, result-A package 3 C; R41B-4: the parser 489950, +0x8D / +0x24, E1) a disable of the container passed on
+	// to each rider (PassDisabilityToRiders: the Soviet bunker, the Multigunner turret, the civilian garrisons), not of the types
+	// IgnoreDisabledBitsForRiders names (default UNDERPOWERED EMP), as the engine's: USER_PARALYZED as PARALYZED, INFILTRATED as
+	// HACKED, TEMPORARILY_BUSY none (not a type of ours: never passed, STAND-IN). EngineerContain / InfiltratorContain never
+	// (7A8B80): not made here
+	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && m.getBool("PassDisabilityToRiders", false))
+	{
+		std::string ignore;
+		if (m.has("IgnoreDisabledBitsForRiders"))
+		{
+			const std::vector<uint32_t> bits = m.getFlags("IgnoreDisabledBitsForRiders", DisabledTypeWords);
+			for (int b = 0; b < (int)DisabledTypeWords * 32; ++b)
+				if (flagSet(bits, b))
+					if (const char *dis = enumName(DisabledTypeNames, b))
+					{
+						const std::string e = strcmp(dis, "USER_PARALYZED") == 0 ? "PARALYZED" : strcmp(dis, "INFILTRATED") == 0 ? "HACKED" : dis;
+						if (e != "TEMPORARILY_BUSY")
+							ignore += e == "DEFAULT" ? std::string(" DEFAULT") : " DISABLED_" + e;
+					}
+		}
+		else
+			ignore = " DISABLED_UNDERPOWERED DISABLED_EMP";
+		s += "    RA3PassDisabilityToRiders = Yes\n";
+		s += "    RA3IgnoreDisabledBitsForRiders =" + (ignore.empty() ? std::string(" NONE") : ignore) + "\n";
+	}
 	// the passengers fire from inside when the status they get has CAN_ATTACK
 	const std::vector<uint32_t> st = m.getFlags("ObjectStatusOfContained", ObjectStatusWords);
 	const int canAttack = enumValue(ObjectStatusNames, "CAN_ATTACK");

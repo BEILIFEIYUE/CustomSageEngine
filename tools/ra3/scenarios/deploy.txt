@@ -28,7 +28,10 @@
 # the Allied yard is its MCV at once, held while it unpacks (2 s)
 10: expect ay gone
 10: find am AlliedMCV near start -150 450
-10: expect am disabled HELD
+# (rules 4, result-A package 3 A; 7D8FA0, E1) frozen while it unpacks (the original's TEMPORARILY_BUSY: not a disabled
+# type of ours), not HELD; GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
+10: ifr4old GGC_RA3_REPLACE_BUSY_OLD expect am disabled HELD
+10: ifr4new GGC_RA3_REPLACE_BUSY_OLD expect am enabled
 75: expect am enabled
 # (2026-10-30) at their places at once: the MCV is the yard (with the other player's: two), the nanocore the power
 # plant, no packing up first

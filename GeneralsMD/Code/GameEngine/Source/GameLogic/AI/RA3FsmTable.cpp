@@ -7035,6 +7035,11 @@ StateMachine *rootMachineOf( StateMachine *machine )
 /// when the owner is in the air (S9). Without a JetAIUpdate: done at once. The neutral jet rows: the same, at the root.
 /// | HOST_T16: Red Alert 3's own one if JetAIUpdate has it for that state (ra3MakeT16State: take-off, turn over the pad,
 /// landing, after the original's test16-5,6), unless its _OLD switch is on
+/// OpenCNC (rules 4, result-A package 3 E) GGC_RA3_LAND_NOACQ_OLD=1: not (RA3HostedJetState: no statuses 25 / 207)
+static Bool landNoAcqOn()
+{
+	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_LAND_NOACQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_LAND_NOACQ_OLD")[0] == '1' );
+}
 enum { HOST_UNLESS_AIRBORNE = 0x10000, HOST_T16 = 0x20000 };
 class RA3HostedJetState : public SageState
 {
@@ -7053,6 +7058,22 @@ public:
 	virtual StateReturnType onEnter() override
 	{
 		m_on = FALSE;
+		// OpenCNC (rules 4, result-A package 3 E; R40A-7 / R41B-9: masks41, E2) Red Alert 3's statuses by these states' callbacks:
+		// 1010 UnitAILandState's enter (800350 through 81EB30) puts 25 NO_AUTO_ACQUIRE and 207 LANDING_IN_PROGRESS on; 1002
+		// UnitAITakeOffState's enter (8006A0) clears 207 (and 149, which nothing of ours sets), its exit (812C80) 25; 1013's exit
+		// and 1014's enter and exit (800540 / 8005C0 / 800640) clear 207 too. 25 stops the target scan (ra3ScanMayRun); 207 has no
+		// reader. GGC_RA3_LAND_NOACQ_OLD=1: none, as before
+		if ( landNoAcqOn() )
+		{
+			const Int which = getDef().param & 0xFFFF;
+			if ( which == JetAIUpdate::RA3_JET_LANDING )
+			{
+				RA3WeaponStatuses::set( getMachineOwner(), "NO_AUTO_ACQUIRE", TRUE );
+				RA3WeaponStatuses::set( getMachineOwner(), "LANDING_IN_PROGRESS", TRUE );
+			}
+			else if ( which == JetAIUpdate::RA3_JET_TAKING_OFF || which == JetAIUpdate::RA3_JET_RELOAD_AMMO )
+				RA3WeaponStatuses::set( getMachineOwner(), "LANDING_IN_PROGRESS", FALSE );
+		}
 		// (S9; round 24 B A1, 8006A0) in the air: its FLYING (JetAIUpdate::ra3Flying: 1002 sets it when done, 1010 clears
 		// it as it begins), not its height
 		JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() );
@@ -7085,6 +7106,15 @@ public:
 		if ( m_on )
 			m_inner->onExit( status );
 		m_on = FALSE;
+		// (rules 4, result-A package 3 E) 1002's exit (812C80) clears 25; 1013's / 1014's (800540 / 800640) 207
+		if ( landNoAcqOn() )
+		{
+			const Int which = getDef().param & 0xFFFF;
+			if ( which == JetAIUpdate::RA3_JET_TAKING_OFF )
+				RA3WeaponStatuses::set( getMachineOwner(), "NO_AUTO_ACQUIRE", FALSE );
+			else if ( which == JetAIUpdate::RA3_JET_ORIENT_FOR_PARKING_PLACE || which == JetAIUpdate::RA3_JET_RELOAD_AMMO )
+				RA3WeaponStatuses::set( getMachineOwner(), "LANDING_IN_PROGRESS", FALSE );
+		}
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }

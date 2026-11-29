@@ -1,0 +1,52 @@
+# tesla_powerdown (E79 11-29; result-A package 3 B: claude_docs/apk3_1129.md; R40A-6 / R41B-6: atk20.c 7AE860's end, E1).
+# Rules 4, as the original: UNDERPOWERED on an object with Red Alert 3's status 200 IGNORING_POWER_DOWN is lifted at once
+# (745A50): a Tesla coil a Tesla trooper charges (AttributeMod_AlliedTeslaBoost: 200 for 0.75 s) keeps working through an
+# outage that begins meanwhile; 200 going off does not put the outage back (the next outage does). STAND-IN: 200 by the
+# test verb "setstatus" (the trooper's charging, AttackAssistResponseBehavior 7C34D0, is not ours: R41B-7; its link gun
+# fired by the scenario's "fire" did not put the modifier on a coil, E79 cal 2), and on a Soviet sentry gun c9 (POWERED,
+# uses 25; our Tesla coil did not fire at the tank even when told, E79 cal 3 / 4: another matter); the coil c1 is the
+# control. Before (GGC_RA3_IGNORE_POWERDOWN_OLD=1, the HEAD): c9 off with the others. Power (E79 cal 1): the start 100, a
+# Soviet power plant 100, a coil uses 75.
+# Map: -ra3skirmish map_mp_2_feasel1 (as power.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn c9 me SovietBaseDefenseGround near start -500 1000 facing 0
+every 15: report c1 c9
+5: expect power enough
+10: c9 setstatus IGNORING_POWER_DOWN
+11: expect c9 status IGNORING_POWER_DOWN
+11: expect c1 nostatus IGNORING_POWER_DOWN
+# an outage (two more coils): c1 and c2 off; c9 (200) on (=1: off)
+14: spawn c2 me SovietBaseDefenseAdvanced near start -900 600 facing 0
+14: spawn c3 me SovietBaseDefenseAdvanced near start -900 750 facing 0
+15: expect power low
+15: expect c1 disabled UNDERPOWERED
+15: expect c2 disabled UNDERPOWERED
+15: ifr4new GGC_RA3_IGNORE_POWERDOWN_OLD expect c9 enabled UNDERPOWERED
+15: ifr4old GGC_RA3_IGNORE_POWERDOWN_OLD expect c9 disabled UNDERPOWERED
+16: spawn ev enemy AlliedAntiVehicleVehicleTech1 near c9 150 0 facing 180
+16: ev stance HOLD_FIRE
+every 15: report ev
+# c9 fires (=1: not); its 200 off at t 30, it stays on through the same outage
+30: c9 setstatus IGNORING_POWER_DOWN off
+31: expect c9 nostatus IGNORING_POWER_DOWN
+45: expect power low
+45: ifr4new GGC_RA3_IGNORE_POWERDOWN_OLD expect ev health < 480
+45: ifr4old GGC_RA3_IGNORE_POWERDOWN_OLD expect ev health = 480
+45: ifr4new GGC_RA3_IGNORE_POWERDOWN_OLD expect c9 enabled UNDERPOWERED
+45: ifr4old GGC_RA3_IGNORE_POWERDOWN_OLD expect c9 disabled UNDERPOWERED
+# enough again, then another outage: c9 off now (no 200)
+50: spawn p2 me SovietPowerPlant near start -250 900 facing 270
+50: spawn p3 me SovietPowerPlant near start -250 1200 facing 270
+52: expect power enough
+52: expect c1 enabled UNDERPOWERED
+52: expect c9 enabled UNDERPOWERED
+60: spawn c4 me SovietBaseDefenseAdvanced near start -900 900 facing 0
+60: spawn c5 me SovietBaseDefenseAdvanced near start -900 1050 facing 0
+60: spawn c6 me SovietBaseDefenseAdvanced near start -900 1200 facing 0
+61: expect power low
+61: expect c1 disabled UNDERPOWERED
+61: expect c9 disabled UNDERPOWERED
+62: quit

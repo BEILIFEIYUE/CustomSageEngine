@@ -1,0 +1,40 @@
+# powered_kind (E79 11-29; result-A package 3 D: claude_docs/apk3_1129.md; KO-3 / R41B-8: mc40.c 841E40, E1). Rules 4, as
+# the original's low-power callback: an object with Red Alert 3's status 107 USER_POWERED_DOWN (switched off by its player;
+# nothing of the data or the commands sets it: the test verb "setstatus" here) is left alone, neither disabled by an
+# outage nor enabled after it; the other POWERED ones are disabled UNDERPOWERED and enabled again (the object scripts'
+# OnPowerOutage / OnPowerRestore are sent there now, not on the type's edges; not seen here). Before
+# (GGC_RA3_POWERED_KIND_OLD=1, the HEAD): every POWERED one. Power (E79 cal 1): the start 100, a Soviet power plant 100, a
+# coil uses 75.
+# Map: -ra3skirmish map_mp_2_feasel1 (as power.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn c2 me SovietBaseDefenseAdvanced near start -500 900 facing 0
+every 5: report c1 c2
+2: c2 setstatus USER_POWERED_DOWN
+3: expect c2 status USER_POWERED_DOWN
+3: expect power enough
+# an outage: c1 off; c2 (107) left alone (=1: off too)
+5: spawn c3 me SovietBaseDefenseAdvanced near start -900 600 facing 0
+5: spawn c4 me SovietBaseDefenseAdvanced near start -900 750 facing 0
+6: expect power low
+6: expect c1 disabled UNDERPOWERED
+6: expect c3 disabled UNDERPOWERED
+6: ifr4new GGC_RA3_POWERED_KIND_OLD expect c2 enabled UNDERPOWERED
+6: ifr4old GGC_RA3_POWERED_KIND_OLD expect c2 disabled UNDERPOWERED
+# enough again: all on
+10: c3 kill
+10: c4 kill
+11: expect power enough
+11: expect c1 enabled UNDERPOWERED
+11: expect c2 enabled UNDERPOWERED
+# 107 off: the next outage takes it too
+15: c2 setstatus USER_POWERED_DOWN off
+16: expect c2 nostatus USER_POWERED_DOWN
+20: spawn c5 me SovietBaseDefenseAdvanced near start -900 900 facing 0
+20: spawn c6 me SovietBaseDefenseAdvanced near start -900 1050 facing 0
+21: expect power low
+21: expect c1 disabled UNDERPOWERED
+21: expect c2 disabled UNDERPOWERED
+22: quit

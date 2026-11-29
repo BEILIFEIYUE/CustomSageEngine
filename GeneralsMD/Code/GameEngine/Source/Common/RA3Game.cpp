@@ -4097,6 +4097,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					o->setDisabledUntil((DisabledType)type, TheGameLogic->getFrame() + (UnsignedInt)atoi(w[3].c_str()));
 				continue;
 			}
+			if (w[1] == "setstatus" && w.size() >= 3)
+			{
+				// OpenCNC (E79 11-29, result-A package 3; a test's cheat) Red Alert 3's status of that name on (or off: setstatus
+				// NAME off) now, as a module would put it (RA3WeaponStatuses::set): USER_POWERED_DOWN, IGNORING_POWER_DOWN ...
+				if (!RA3WeaponStatuses::set(o, w[2].c_str(), !(w.size() >= 4 && w[3] == "off")))
+					scn("t=%u line %d: %s: no status %s", t, c.line, w[0].c_str(), w[2].c_str());
+				continue;
+			}
 			if (w[1] == "charge" && w.size() >= 3)
 			{
 				// (R6.8) its power ready now (a superweapon's long charge skipped)

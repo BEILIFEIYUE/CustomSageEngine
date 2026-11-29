@@ -97,9 +97,15 @@ public:
 	/// (RA3SpecialAbilityUpdate::replaceSelf: UNPACKING for NewObjectUnpackTime); FALSE when the object has none of these
 	/// modules (then nothing)
 	static Bool setTimedCondition(Object *obj, Int condition, UnsignedInt until);
+	/// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1) a POWERED_POWERS_ONLY object's (the airfields')
+	/// "its player low on power", as the low-power callback writes it (the original's object byte +0x300; its reader E0: kept
+	/// only, not saved, not in the CRC)
+	static void setRA3PowersOnlyLow(Object *obj, Bool low);
+	static Bool isRA3PowersOnlyLow(const Object *obj);
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
 	UnsignedInt m_on[STATUS_WORDS];
 	std::vector<std::pair<Int, UnsignedInt> > m_timedConditions;	///< (rules 4, MC-1) setTimedCondition's: (model condition, its end)
+	Bool m_powersOnlyLow = FALSE;	///< (rules 4, result-A package 3 D) setRA3PowersOnlyLow
 };

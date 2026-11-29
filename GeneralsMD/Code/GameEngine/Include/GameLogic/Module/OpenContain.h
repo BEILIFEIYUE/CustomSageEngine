@@ -89,6 +89,12 @@ public:
 	/// (R11.1 (2)) Red Alert 3's statuses it has while anyone is inside (ObjectStatusWhileContaining: the Twinblade's
 	/// CANNOT_LAND_AT_AIRFIELD); unset: CONTAINER_OCCUPIED
 	std::vector<AsciiString> m_ra3StatusWhileContaining;
+	/// OpenCNC (rules 4, result-A package 3 C; R41B-4: the parser 489950, +0x8D / +0x24, E1) Red Alert 3's PassDisabilityToRiders
+	/// (default no) and IgnoreDisabledBitsForRiders (default UNDERPOWERED EMP; the engine's types): a disable of the container
+	/// goes on to its riders (Object::setDisabledUntil / clearDisabled; the importer: RA3PassDisabilityToRiders,
+	/// RA3IgnoreDisabledBitsForRiders)
+	Bool m_ra3PassDisabilityToRiders;
+	DisabledMaskType m_ra3IgnoreDisabledForRiders;
 
 	OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -118,6 +124,11 @@ public:
 	virtual DieModuleInterface* getDie() override { return this; }
 	virtual DamageModuleInterface* getDamage() override { return this; }
 	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_CONTAIN) | (MODULEINTERFACE_COLLIDE) | (MODULEINTERFACE_DIE) | (MODULEINTERFACE_DAMAGE); }
+
+	/// OpenCNC (rules 4, result-A package 3 C; R41B-4: 6E8C60, the container interface's slot 4, E1) whether a disable of that
+	/// type goes on to the riders: RA3PassDisabilityToRiders and not one of RA3IgnoreDisabledBitsForRiders (the engineer's
+	/// container has neither: never, 7A8B80)
+	Bool ra3PassesDisabledToRiders( DisabledType type ) const;
 
 	virtual void onDie( const DamageInfo *damageInfo ) override;  ///< the die callback
 	virtual void onDelete() override;	///< Last possible moment cleanup

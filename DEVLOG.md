@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 结果 A 包三"禁用的连带"：换身暂时忙、IGNORING_POWER_DOWN、禁用传乘客、低电回调、降落 / AIRBORNE / 145 / 141
+- **现象**：建造场收成基地车后马上点移动，基地车一直不走（HELD 期间命令丢了；原版 2 秒后开走）；碉堡被瘫痪 / 脚本禁用时里面的步兵照样开火（原版跟着停）；低电时被玩家关电的楼也被处理；降落的飞机没有 NO_AUTO_ACQUIRE；被举起的天狗 / 海翼 / VX 不按空中护甲挨打；瘫痪 / EMP 没有状态 145 / 141。
+- **原因**：换身新物体给的是 HELD 不是暂时忙；容器的 PassDisabilityToRiders / IgnoreDisabledBitsForRiders 没导入，红警的容器都没有 friend_getRider；低电回调没照 841E40；降落 / 起飞、AIRBORNE_TARGET、禁用 1 / 2 顺手的状态都没做。
+- **依据**：claude_docs/r41_result_B-续.md 二"包三"、r41_result_B.md 1.1 / 1.2、r40_result_A-续.md 五-5..8 / 五-12、kindof_map_1128.md 四-3（pa30.c 7D8FA0、atk20.c 7AE860、mx27.c 745A50、dis41.c 6E8C60 / 489950、mc40.c 841E40、clear21.c 73AEA0 E1；名字表 BDEC84–BDECB4、masks41、iface41、558E00 事件名表次序 E2）；用户 11-27 23:46 定第 40 轮结果 A 照原版全改。
+- **改动**：规则 4 下七个开关（=1 照旧）：GGC_RA3_REPLACE_BUSY_OLD（换身新单位 ra3StartFreeze 展开时间，命令存着到期执行）、GGC_RA3_IGNORE_POWERDOWN_OLD（UNDERPOWERED 遇状态 200 当场解除）、GGC_RA3_RIDER_DISABLE_OLD（导入两个字段，容器禁用按数据传给每个乘客、清除也传；HELD 不传 STAND-IN）、GGC_RA3_POWERED_KIND_OLD（低电回调跳过 107、Lua 灭灯 / 亮灯在回调里发、机场记低电标志）、GGC_RA3_LAND_NOACQ_OLD（1010 置 25 + 207，1014 / 1013 / 1002 进入清 207，1002 退出清 25）、GGC_RA3_AIRBORNE_ARMOR_OLD（AIRBORNE 护甲跟着 AIRBORNE_TARGET 变）、GGC_RA3_DISABLED_STATUS_OLD（PARALYZED → 145、EMP → 141）。场景工具测试动词 setstatus。新场景 replace_busy / tesla_powerdown / rider_disable / powered_kind / land_noacq；deploy.txt 31 行改 ifr4old + 新做法 enabled（(a) 往原版挪，协调方按用户 11-28 00:46 常设准许代批）。
+- **验证**：冒烟 e79ap3s1：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志新错误 0；新场景 d / o 绿；o = h（g3 / sg 18 / g4 / br 13 / ax 189）CRC 0 差；d = h（g3）；新红 g4 / ax 只有 deploy 31（本次改了）；已知红 aiwalls 149 / 150、aikind_tech 35 / 37 照旧；CRC 只记录：电脑局 6 / 21、br 4、g4 3（pf_survey2 / 3 / 5）、ax 0、m4n d ≠ 录像（各 269，o = h）。E79 做，协调方批
+- **记录**：claude_docs/apk3_1129.md、apk3_rows.txt（AP3-1..13；AP3-12 我们的磁暴线圈下令也不打坦克，单独的 bug）。
+
 ### 红警 3 · 规则 4 结果 A 包二"武器忙"：HoldDuringReload、FORCE_EMPTY_ENTIRE_CLIP
 - **现象**：攻击犬扑倒一个步兵后马上能跑、能接新命令（原版站约 1.5 秒）；恐怖机器人扑完马上走；世纪轰炸机投弹中、将军号开炮中一点移动就停火转向（原版打完这一轮才动）。
 - **原因**：武器模板的 HoldDuringReload（+297）和 Flags 的 FORCE_EMPTY_ENTIRE_CLIP（位 9）都没导入，原版换弹状态的"暂时忙"（禁用 8）和开火状态的 77 IGNORE_AI_COMMAND 都没有。

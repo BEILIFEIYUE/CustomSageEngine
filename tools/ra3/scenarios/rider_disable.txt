@@ -1,0 +1,62 @@
+# rider_disable (E79 11-29; result-A package 3 C / E: claude_docs/apk3_1129.md; R41B-4: 7AE860 / 745A50 ask the container's
+# slot 4, 6E8C60, the parser 489950, E1; the data's PassDisabilityToRiders, E2; R40A-8 / R41B-9: 7AE860 / 745A50, masks41
+# E2). Rules 4, as the original: a disable of a container whose data has PassDisabilityToRiders (the Soviet bunker, the
+# Multigunner turret, the civilian garrisons) goes on to each rider till the same frame, unless its type is one of
+# IgnoreDisabledBitsForRiders (default UNDERPOWERED EMP); its clearing clears theirs too, whatever their own frame; a
+# transport (TransportContain, no PassDisabilityToRiders) passes nothing. STAND-IN: not HELD (our containers hold their
+# riders HELD themselves). Statuses 145 USER_PARALYZED / 141 POWERED_DOWN_EMP come and go with PARALYZED / EMP
+# (GGC_RA3_DISABLED_STATUS_OLD). Before (GGC_RA3_RIDER_DISABLE_OLD=1, the HEAD): nothing passed (friend_getRider: none of
+# Red Alert 3's containers), no 145 / 141. Frames (E79 cal 1, e79ap3c1): in by t 80; the bunker PARALYZED t 90 .. 119.
+# Map: -ra3skirmish map_mp_2_feasel1 (the bunker as garrison.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn bk me SovietBunker near start -400 -560 facing 0
+0: spawn b1 me SovietAntiInfantryInfantry near bk -140 -20 facing 0
+0: spawn b2 me SovietAntiInfantryInfantry near bk -140 20 facing 0
+0: spawn bf me SovietAntiAirShip near start 200 -560 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near bf -140 0 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+5: b1 enter bk
+5: b2 enter bk
+5: c1 enter bf
+every 30: report bk b1 b2 bf c1
+80: expect bk passengers = 2
+80: expect b1 inside bk
+80: expect c1 inside bf
+# the bunker paralysed 30 frames: its riders with it (=1: not); b1's own 100 frames from t 100 end with the bunker's
+90: bk disable PARALYZED 30
+100: b1 disable PARALYZED 100
+91: expect bk disabled PARALYZED
+91: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b1 disabled PARALYZED
+91: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b2 disabled PARALYZED
+91: ifr4old GGC_RA3_RIDER_DISABLE_OLD expect b2 enabled PARALYZED
+91: ifr4new GGC_RA3_DISABLED_STATUS_OLD expect bk status USER_PARALYZED
+91: ifr4old GGC_RA3_DISABLED_STATUS_OLD expect bk nostatus USER_PARALYZED
+119: expect bk disabled PARALYZED
+119: expect b1 disabled PARALYZED
+121: expect bk enabled PARALYZED
+121: expect bk nostatus USER_PARALYZED
+121: expect b2 nostatus USER_PARALYZED
+121: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b1 enabled PARALYZED
+121: ifr4old GGC_RA3_RIDER_DISABLE_OLD expect b1 disabled PARALYZED
+# EMP and UNDERPOWERED: not passed (the default IgnoreDisabledBitsForRiders); 141 with the EMP
+130: bk disable EMP 30
+131: expect bk disabled EMP
+131: expect b1 enabled EMP
+131: ifr4new GGC_RA3_DISABLED_STATUS_OLD expect bk status POWERED_DOWN_EMP
+131: ifr4old GGC_RA3_DISABLED_STATUS_OLD expect bk nostatus POWERED_DOWN_EMP
+140: bk disable UNDERPOWERED 10
+141: expect bk disabled UNDERPOWERED
+141: expect b2 enabled UNDERPOWERED
+161: expect bk nostatus POWERED_DOWN_EMP
+# the Bullfrog (a transport): not passed
+150: bf disable PARALYZED 30
+151: expect bf disabled PARALYZED
+151: expect c1 enabled PARALYZED
+# HELD (STAND-IN, not passed): the riders stay held inside after the bunker's ends
+170: bk disable HELD 20
+171: expect b2 disabled HELD
+195: expect b2 disabled HELD
+195: expect bk passengers = 2
+196: quit

@@ -94,6 +94,8 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3Construction.h"	// (S-A3c: RA3StructureUnpackUpdate::ra3NoteDisabled)
+#include "GameLogic/Module/OpenContain.h"	// (rules 4, result-A package 3 C: ra3PassesDisabledToRiders)
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, result-A package 3 B / E)
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -2273,6 +2275,45 @@ void Object::setReceivingDifficultyBonus(Bool receive)
 //-------------------------------------------------------------------------------------------------
 //- DISABLEDNESS STUFF ----------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, result-A package 3: the disabling's side effects; claude_docs/apk3_1129.md) each under rules 4 unless its
+// _OLD=1: GGC_RA3_IGNORE_POWERDOWN_OLD (B: status 200), GGC_RA3_RIDER_DISABLE_OLD (C: the riders), GGC_RA3_POWERED_KIND_OLD (D:
+// the power's Lua events sent by the low-power callback, Player.cpp ra3PowerDisable, not here), GGC_RA3_DISABLED_STATUS_OLD
+// (E: statuses 145 / 141)
+static Bool ra3DisableSwitchOn( const char *value ) { return Pathfinder::ra3Rules4Game() && !( value != nullptr && value[0] == '1' ); }
+static Bool ra3IgnorePowerDownOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_IGNORE_POWERDOWN_OLD") ); }
+static Bool ra3RiderDisableOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_RIDER_DISABLE_OLD") ); }
+static Bool ra3PoweredKindOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD") ); }
+static Bool ra3DisabledStatusOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_DISABLED_STATUS_OLD") ); }
+
+/// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 / 745A50 ask the container's slot 4, 6E8C60, E1) a disable passed on
+/// to each rider of a container whose data says so (OpenContain::ra3PassesDisabledToRiders: PassDisabilityToRiders, not one of
+/// IgnoreDisabledBitsForRiders), on till the same frame or off; a rider that is a container passes it on in turn
+static void ra3PassDisabledToRiders( ContainModuleInterface *contain, DisabledType type, UnsignedInt frame, Bool on )
+{
+	// STAND-IN: not HELD. The engine's containers hold their riders HELD themselves (GarrisonContain / TransportContain::
+	// onContaining, FOREVER): the container's timed HELD would write their deadline over and its end, or any clearing of the
+	// container's HELD, free them inside (the calibration e79ap3c1: a bunker's 20 frames of HELD). They are HELD meanwhile
+	// all the same, as the original's riders would be
+	if( type == DISABLED_HELD )
+		return;
+	const OpenContain *open = dynamic_cast<const OpenContain *>( contain );
+	if( open == nullptr || !open->ra3PassesDisabledToRiders( type ) )
+		return;
+	const ContainedItemsList *items = contain->getContainedItemsList();
+	if( items == nullptr )
+		return;
+	std::vector<Object *> riders( items->begin(), items->end() );
+	for( Object *rider : riders )
+		if( rider != nullptr )
+		{
+			if( on )
+				rider->setDisabledUntil( type, frame );
+			else
+				rider->clearDisabled( type );
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
 void Object::setDisabled( DisabledType type )
 {
 	setDisabledUntil(type, FOREVER);
@@ -2350,8 +2391,16 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		if( wasType != isDisabledByType( type ) && TheGlobalData->m_ra3Only )
 			RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, isDisabledByType( type ) );
 		// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerOutage (drawn only: the lights off)
-		if( type == DISABLED_UNDERPOWERED && !wasUnderpowered && isDisabledByType( type ) && TheGlobalData->m_ra3Only )
+		// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
+		if( type == DISABLED_UNDERPOWERED && !wasUnderpowered && isDisabledByType( type ) && TheGlobalData->m_ra3Only &&
+			!ra3PoweredKindOn() )
 			RA3ObjectScripts::powerChanged( this, FALSE );
+		// OpenCNC (rules 4, result-A package 3 E; R40A-8 / R41B-9: atk20.c 7AE860, E1; masks41 7AEB70 / 7AEBA4, E2) Red Alert 3's
+		// status 145 USER_PARALYZED with its type 1 USER_PARALYZED (ours PARALYZED: Red Alert 3's 1 and 4 in one, STAND-IN), 141
+		// POWERED_DOWN_EMP with 2 EMP; off in clearDisabled (745D27 / 745D59). No reader of either in the data. Not here: their
+		// model conditions 379 / 380 (the drawing's) and the EMP's Lua events. GGC_RA3_DISABLED_STATUS_OLD=1: none, as before
+		if( isDisabledByType( type ) && ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() )
+			RA3WeaponStatuses::set( this, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", TRUE );
 
 		if( m_drawable )
 		{
@@ -2380,7 +2429,12 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		ContainModuleInterface *contain = getContain();
 		if ( contain )
 		{
-			Object *rider = (Object*)contain->friend_getRider();
+			// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 in this branch, E1) not the engine's one rider but, as the
+			// container's data says, each (ra3PassDisabledToRiders). GGC_RA3_RIDER_DISABLE_OLD=1: friend_getRider, as before (none
+			// for Red Alert 3's containers)
+			if ( ra3RiderDisableOn() )
+				ra3PassDisabledToRiders( contain, type, frame, TRUE );
+			Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
 			if ( rider )
 			{
 				rider->setDisabledUntil(type, frame);
@@ -2446,6 +2500,14 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 	if (edgeCase) {
 		onDisabledEdge(true);
 	}
+
+	// OpenCNC (rules 4, result-A package 3 B; R40A-6 / R41B-6: atk20.c 7AE860's end, E1) UNDERPOWERED while Red Alert 3's status
+	// 200 IGNORING_POWER_DOWN is on (a Tesla coil a Tesla trooper charges: AttributeMod_AlliedTeslaBoost) goes off again at once
+	// (745A50(6)). 200 going off does not put it back (nor does the original's: the next low-power callback).
+	// GGC_RA3_IGNORE_POWERDOWN_OLD=1: as before
+	if( type == DISABLED_UNDERPOWERED && isDisabledByType( type ) && ra3IgnorePowerDownOn() &&
+		RA3WeaponStatuses::isOn( this, "IGNORING_POWER_DOWN" ) )
+		clearDisabled( DISABLED_UNDERPOWERED );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2528,7 +2590,10 @@ Bool Object::clearDisabled( DisabledType type )
 	if ( contain )
 	{
 		// We explicitly pass stuff in up in the set, so we need to turn it off if it is a forever type
-		Object *rider = (Object*)contain->friend_getRider();
+		// OpenCNC (rules 4, result-A package 3 C; 745A50, E1) as in the set, whatever the type's frame was (not FOREVER only)
+		if ( ra3RiderDisableOn() )
+			ra3PassDisabledToRiders( contain, type, 0, FALSE );
+		Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
 		if( rider  &&  (m_disabledTillFrame[ type ] == FOREVER) )
 		{
 			rider->clearDisabled(type);
@@ -2549,11 +2614,15 @@ Bool Object::clearDisabled( DisabledType type )
 
 	m_disabledTillFrame[ type ] = NEVER;
 	m_disabledMask.set( type, 0 );
+	// OpenCNC (rules 4, result-A package 3 E; 745A50 745D27 / 745D59, E2) statuses 145 / 141 off with the type (setDisabledUntil)
+	if( ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() )
+		RA3WeaponStatuses::set( this, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", FALSE );
 	// OpenCNC (rules 4, S-A3c; 7410F0, E1) the type gone: a building's unpack resumed
 	if( TheGlobalData->m_ra3Only )
 		RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, FALSE );
 	// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
-	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only )
+	// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
+	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only && !ra3PoweredKindOn() )
 		RA3ObjectScripts::powerChanged( this, TRUE );
 
 	DisabledMaskType exceptions;
