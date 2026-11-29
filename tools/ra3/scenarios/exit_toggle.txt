@@ -24,8 +24,13 @@ messages: on
 0: spawn p1 me AlliedPowerPlant at 1250 1560 facing 270
 0: spawn p2 me AlliedPowerPlant at 1350 1560 facing 270
 0: spawn p3 me AlliedPowerPlant at 1450 1560 facing 270
-2: y3 produce JapanMiner_Naval
-2: sy produce SovietMiner_Naval
+# (rules 4, E90 11-29, T42-3) the naval yards' door as the original's (0.66 s: 9 frames, the miner out 10 frames after it is
+# done, t42u E3): queued a frame later, the miners are out at t 313 as before and the toggles stay 1 and 8 frames after their
+# first frame (GGC_RA3_DOOR_TRUNC_OLD=1: out 11 frames after, queued at 2)
+3: ifr4new GGC_RA3_DOOR_TRUNC_OLD y3 produce JapanMiner_Naval
+2: ifr4old GGC_RA3_DOOR_TRUNC_OLD y3 produce JapanMiner_Naval
+3: ifr4new GGC_RA3_DOOR_TRUNC_OLD sy produce SovietMiner_Naval
+2: ifr4old GGC_RA3_DOOR_TRUNC_OLD sy produce SovietMiner_Naval
 313: find jm JapanMiner_Naval near y3 0 0
 313: find sm SovietMiner_Naval near sy 0 0
 314: jm ability RA3_SpecialPower_ToggleDeployWeapon

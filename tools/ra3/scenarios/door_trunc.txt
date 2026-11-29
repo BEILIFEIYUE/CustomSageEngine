@@ -1,0 +1,32 @@
+# door_trunc (rules 4, the production queue package 1, E90 11-29; GGC_RA3_DOOR_TRUNC_OLD; claude_docs/prodq1_1129.md): T42-3.
+# As the original (70F600, E2: fldcw 0xC00, trunc(G x 15 x seconds); t42u f1622 -> f1632, E3): the factory door's times in
+# frames truncated, 0.66 s -> 9 (opening and closing), 1 s -> 15 (waiting open): the unit comes out 10 frames after it is
+# done (before: 660 ms rounded up to 10, out 11 after). Three war bears (225, 2 s = 30 frames: 30 updates either way, the
+# float sum changes nothing) from a Soviet barracks: done at 40 / 80 / 120, out at 50 / 90 / 130 (the door shut again each
+# time: 1 s open, 0.66 s closing); before: done 40 / 81 / 122, out 51 / 92 / 133. GGC_RA3_DOOR_TRUNC_OLD=1 (as before): the
+# ifr4old lines. Queued at 10. The numbers: E90's calibration.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 10000
+0: spawn bk me SovietBarracks near start 0 300 facing 270
+0: spawn pp me SovietPowerPlantAdvanced near start -650 650 facing 270
+8: expect power enough
+10: bk produce SovietScoutInfantry 3
+11: expect bk queue = 3
+40: expect bk making SovietScoutInfantry >= 100
+49: expect objects SovietScoutInfantry = 0
+50: ifr4new GGC_RA3_DOOR_TRUNC_OLD expect objects SovietScoutInfantry = 1
+50: ifr4old GGC_RA3_DOOR_TRUNC_OLD expect objects SovietScoutInfantry = 0
+51: expect objects SovietScoutInfantry = 1
+89: expect objects SovietScoutInfantry = 1
+90: ifr4new GGC_RA3_DOOR_TRUNC_OLD expect objects SovietScoutInfantry = 2
+91: ifr4old GGC_RA3_DOOR_TRUNC_OLD expect objects SovietScoutInfantry = 1
+92: expect objects SovietScoutInfantry = 2
+129: expect objects SovietScoutInfantry = 2
+130: ifr4new GGC_RA3_DOOR_TRUNC_OLD expect objects SovietScoutInfantry = 3
+132: ifr4old GGC_RA3_DOOR_TRUNC_OLD expect objects SovietScoutInfantry = 2
+133: expect objects SovietScoutInfantry = 3
+133: expect bk queue = 0
+133: expect money = 9325
+140: quit

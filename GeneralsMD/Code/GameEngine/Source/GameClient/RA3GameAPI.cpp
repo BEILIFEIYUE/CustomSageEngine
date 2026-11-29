@@ -735,6 +735,14 @@ int gQueue(lua_State *L)
 	return 1;
 }
 
+/// (rules 4, E90 11-29, R42C-9b) game.holdByType() -> true when a unit's button holds and goes on by its type, the game deciding
+/// (the right click: every one of them not done on hold, or, none left to hold, the last taken off; the left click: those on
+/// hold go on first, none queued then: ProductionUpdate::ra3HoldByType); false under GGC_RA3_PROD_HOLD_SKIP_OLD=1
+int gHoldByType(lua_State *L)
+{
+	lua_pushboolean(L, ProductionUpdate::ra3HoldByType() ? 1 : 0);
+	return 1;
+}
 int gConstruction(lua_State *L)
 {
 	Object *o = objectArg(L, 1);
@@ -3816,6 +3824,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"cursor", gCursor},
 	{"commands", gCommands},
 	{"queue", gQueue},
+	{"holdByType", gHoldByType},
 	{"construction", gConstruction},
 	{"protocols", gProtocols},
 	{"hasUpgrade", gHasUpgrade},

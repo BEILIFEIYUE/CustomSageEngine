@@ -562,6 +562,10 @@ local function making(id)
       out[e.name] = m
     end
     m.count = m.count + 1
+    -- (rules 4, E90 11-29, R42C-9b) any of them on hold (game.holdByType: a button holds and goes on by its type)
+    if e.held then
+      m.anyHeld = true
+    end
     if i == 1 then
       m.progress, m.held, m.first = e.progress, e.held, true
     end
@@ -774,6 +778,22 @@ function bar.click(slot, right)
     return
   end
   if cmd.kind == "upgrade" then
+    -- (rules 4, E90 11-29, R42C-9b; 6F49F0 / 6F4A60) an upgrade held by its entry wherever it is in the queue, not only as
+    -- the first of the queue: right holds it, then cancels it; left goes on with it
+    if game.holdByType and game.holdByType() then
+      if right then
+        if m and not m.anyHeld then
+          game.hold(id, cmd.name, true)
+        elseif m then
+          game.cancelResearch(id, cmd.name)
+        end
+      elseif m and m.anyHeld then
+        game.hold(id, cmd.name, false)
+      elseif not m then
+        game.research(id, cmd.name)
+      end
+      return
+    end
     -- research: left starts it (or goes on with it), right holds it, then cancels it
     if right then
       if m and m.first and not m.held then
@@ -802,6 +822,17 @@ function bar.click(slot, right)
       game.build(id, cmd.name)
     end
   else
+    -- (rules 4, E90 11-29, R42C-9b; the original's 6DA800 / 6DA780 / 757C10) a unit by its type, the game deciding: right
+    -- holds every one of them not done or, none left to hold, takes the last off; left sets those on hold going first (none
+    -- queued then), else queues one
+    if game.holdByType and game.holdByType() then
+      if right and m then
+        game.hold(id, cmd.name, true)
+      elseif not right then
+        game.produce(id, cmd.name)
+      end
+      return
+    end
     if right then
       if m and m.first and not m.held then
         game.hold(id, cmd.name, true)

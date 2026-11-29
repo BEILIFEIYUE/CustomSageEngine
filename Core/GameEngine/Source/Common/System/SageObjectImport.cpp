@@ -5833,6 +5833,12 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    DoorOpeningTime = " + num(roundf(m.getFloat("DoorOpeningTime") * 1000)) + "\n";
 					behaviors += "    DoorWaitOpenTime = " + num(roundf(m.getFloat("DoorWaitOpenTime") * 1000)) + "\n";
 					behaviors += "    DoorCloseTime = " + num(roundf(m.getFloat("DoorCloseTime") * 1000)) + "\n";
+					// (rules 4, E90 11-29, T42-3; 70F600, E2: fldcw 0xC00, trunc(G x 15 x seconds); t42u E3) the door's times in
+					// frames as the original's, truncated (0.66 s: 9 frames, the unit out 10 after it is done; the keys above give
+					// 10 / 11); ProductionUpdate reads them unless GGC_RA3_DOOR_TRUNC_OLD=1 (G STAND-IN 1, as ExitDelayR4)
+					behaviors += "    DoorOpeningTimeR4 = " + ra3TruncatedMs(m.getFloat("DoorOpeningTime")) + "\n";
+					behaviors += "    DoorWaitOpenTimeR4 = " + ra3TruncatedMs(m.getFloat("DoorWaitOpenTime")) + "\n";
+					behaviors += "    DoorCloseTimeR4 = " + ra3TruncatedMs(m.getFloat("DoorCloseTime")) + "\n";
 				}
 				const TokenObject give = m.object("GiveUpgradeToProduced");
 				if (give.valid())

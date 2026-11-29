@@ -599,6 +599,18 @@ Bool carryOut(const Order &order, std::string &note)
 			note = "no such object";
 			return FALSE;
 		}
+		// (rules 4, E90 11-29, R42C-9b) the logic decides by the unit's type when the click is carried out (RA3Commands: a
+		// produce sets those on hold going first, none queued then; a right click (MSG_RA3_HOLD on) holds every one of them not
+		// done, or takes the last of them off): the clicks as they are. A right click on what the factory is not making as
+		// before. GGC_RA3_PROD_HOLD_SKIP_OLD=1: as below
+		if (ProductionUpdate::ra3HoldByType() && (v == "produce" || (v == "rightclick" && ra3FirstHeld(o, tt) >= 0)))
+		{
+			if (v == "produce")
+				RA3Commands::postProduce(o, tt, w.size() >= 4 ? std::max(1, atoi(w[3].c_str())) : 1);
+			else
+				RA3Commands::postHold(o, tt, nullptr, TRUE);
+			return TRUE;
+		}
 		// (T23-14; t23c f8254 / f8274, E3) the original's left click on a unit on hold there: it goes on, none more queued
 		if (v == "produce" && ra3FirstHeld(o, tt) == 1)
 			RA3Commands::postHold(o, tt, nullptr, FALSE);

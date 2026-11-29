@@ -1,0 +1,59 @@
+# hold_type (rules 4, the production queue package 1, E90 11-29; GGC_RA3_PROD_HOLD_SKIP_OLD (+ the float sum / door of
+# unit_floatsum); claude_docs/prodq1_1129.md): R42C-9b. As the original (E2: 6DA800 / 6F4B10 / 6DA780 / 757C10 / 757AD0 /
+# 6F4BA0; the user's original test, E3: Hammer, Hammer, miner, the Hammers held: both stop, the miner is made): a right
+# click holds every one of that unit not done; none left to hold, it takes the last of them off (what was paid back); a
+# click on its button sets those on hold going first and queues none then; the factory makes the first entry not on hold.
+# Queued at 10: Hammer A, Hammer B, a miner C. At 40 the Hammers held (A 30 updates in, 200 paid): new A and B on hold, C
+# made from 41; at 100 held again: B taken off (nothing paid for it); at 200 the Hammer's button: A goes on (none queued),
+# out at 331 (as before); C waits at its 160 updates and is out at 481 (new: 140 more after A). GGC_RA3_PROD_HOLD_SKIP_OLD=1
+# (as before, the ifr4old lines, with what the old button / replay did: the second right click a cancelproduce, the left
+# click a resume): only A on hold and the whole queue stops (C at 0), C out at 642. Full power, no income.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 10000
+0: spawn wf me SovietWarFactory near start -300 300 facing 270
+0: spawn sr me SovietPowerPlantAdvanced near start -650 650 facing 270
+8: expect power enough
+10: wf produce SovietAntiVehicleVehicleTech1 2
+10: wf produce SovietMiner
+11: expect wf queue = 3
+40: expect money = 9800
+40: wf hold SovietAntiVehicleVehicleTech1
+41: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect wf held SovietAntiVehicleVehicleTech1 = 2
+41: ifr4old GGC_RA3_PROD_HOLD_SKIP_OLD expect wf held SovietAntiVehicleVehicleTech1 = 1
+# new: C made from 41 (20 updates: 94 paid); before: nothing made
+60: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect money = 9706
+60: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect wf making SovietMiner > 6.6
+60: ifr4old GGC_RA3_PROD_HOLD_SKIP_OLD expect money = 9800
+60: ifr4old GGC_RA3_PROD_HOLD_SKIP_OLD expect wf making SovietMiner = 0
+60: expect wf making SovietAntiVehicleVehicleTech1 > 19.9
+60: expect wf making SovietAntiVehicleVehicleTech1 < 20.1
+# held again: B (the last Hammer) off the queue, nothing paid for it; A stays on hold
+100: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD wf hold SovietAntiVehicleVehicleTech1
+100: ifr4old GGC_RA3_PROD_HOLD_SKIP_OLD wf cancelproduce SovietAntiVehicleVehicleTech1
+101: expect wf queue = 2
+101: expect wf held SovietAntiVehicleVehicleTech1 = 1
+101: expect wf making SovietAntiVehicleVehicleTech1 < 20.1
+# the Hammer's button: A goes on, none more queued
+200: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect wf making SovietMiner > 53.3
+200: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect money = 9053
+200: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD wf produce SovietAntiVehicleVehicleTech1
+200: ifr4old GGC_RA3_PROD_HOLD_SKIP_OLD wf resume SovietAntiVehicleVehicleTech1
+201: expect wf queue = 2
+201: expect wf held SovietAntiVehicleVehicleTech1 = 0
+201: expect wf making SovietAntiVehicleVehicleTech1 > 20.5
+# C waits where it is (its money kept)
+300: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect wf making SovietMiner > 53.3
+300: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect wf making SovietMiner < 53.4
+300: ifr4old GGC_RA3_PROD_HOLD_SKIP_OLD expect wf making SovietMiner = 0
+330: expect objects SovietAntiVehicleVehicleTech1 = 0
+331: expect objects SovietAntiVehicleVehicleTech1 = 1
+480: expect objects SovietMiner = 0
+481: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect objects SovietMiner = 1
+481: ifr4new GGC_RA3_PROD_HOLD_SKIP_OLD expect wf queue = 0
+481: ifr4old GGC_RA3_PROD_HOLD_SKIP_OLD expect wf queue = 1
+641: expect money = 7600
+642: expect objects SovietMiner = 1
+642: expect wf queue = 0
+650: quit

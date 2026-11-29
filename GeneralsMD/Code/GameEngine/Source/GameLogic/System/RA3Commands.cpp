@@ -225,6 +225,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		}
 		case GameMessage::MSG_RA3_HOLD:
 		{
+			// (rules 4, E90 11-29, R42C-9b) a unit: the original's right click (ProductionUpdate::ra3Hold: every one of them not
+			// done on hold, or, none left to hold, the last of them taken off); going on: every one of them
 			const ThingTemplate *t = templateArg(msg, 1);
 			const UpgradeTemplate *u = upgradeArg(msg, 2);
 			const Bool onHold = msg->getArgument(3)->boolean;
@@ -249,6 +251,11 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 				why = !t ? "no such object" : "not a factory";
 				break;
 			}
+			// (rules 4, E90 11-29, R42C-9b; 757C10 -> 757AD0, E2) as the original's left click: every one of them on hold there
+			// goes on first; any did, none more queued (ProductionUpdate::ra3HoldByType; GGC_RA3_PROD_HOLD_SKIP_OLD=1: queued as
+			// before)
+			if (ProductionUpdate::ra3HoldByType() && pu->ra3Hold(t, nullptr, FALSE) == nullptr)
+				break;
 			for (Int k = 0; k < count && k < 99; ++k)
 			{
 				const CanMakeType can = TheBuildAssistant->canMakeUnit(o, t);

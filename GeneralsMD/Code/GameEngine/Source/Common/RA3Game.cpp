@@ -3701,6 +3701,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, pu && compare(v, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
+		if (what == "held" && w.size() >= 6)
+		{
+			// (rules 4, E90 11-29, R42C-9b) expect <factory> held <unit> <cmp> <n>: how many of them in its queue are on hold
+			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const ThingTemplate *tt = findThing(w[3].c_str());
+			Int n = 0;
+			Int all = 0;
+			for (const ProductionEntry *e = pu && tt ? pu->firstProduction() : nullptr; e; e = pu->nextProduction(e))
+				if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject()->isEquivalentTo(tt))
+				{
+					++all;
+					n += e->isRA3OnHold() ? 1 : 0;
+				}
+			snprintf(text, sizeof(text), "%s held %s %d %s %s (of %d)", w[1].c_str(), w[3].c_str(), (int)n, w[4].c_str(), w[5].c_str(),
+			         (int)all);
+			expectResult(c, pu && tt && compare((Real)n, w[4], (Real)atof(w[5].c_str())), text);
+			return;
+		}
 		if (what == "constructed" && w.size() >= 5)
 		{
 			// (R6.4) how far a building is (100: finished)
@@ -4198,6 +4216,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const ThingTemplate *what = findThing(w[2].c_str());
 				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 				const Int count = w.size() >= 4 ? atoi(w[3].c_str()) : 1;
+				// (rules 4, E90 11-29, R42C-9b; 757C10, E2) as the original's left click: those of them on hold there go on first;
+				// any did, none queued (ProductionUpdate::ra3HoldByType; GGC_RA3_PROD_HOLD_SKIP_OLD=1: as before). The direct
+				// hold / resume (ra3Hold) by the unit's type too, a hold with none left to hold taking the last of them off
+				if (what && pu && ProductionUpdate::ra3HoldByType() && pu->ra3Hold(what, nullptr, FALSE) == nullptr)
+				{
+					scn("t=%u %s produce %s: those on hold go on, none queued", t, w[0].c_str(), w[2].c_str());
+					continue;
+				}
 				for (Int k = 0; k < count; ++k)
 				{
 					const CanMakeType can = what && pu ? TheBuildAssistant->canMakeUnit(o, what) : CANMAKE_NO_PREREQ;

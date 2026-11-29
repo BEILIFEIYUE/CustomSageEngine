@@ -12,7 +12,10 @@ timebase: 15
 0: spawn a2 me AlliedAirfield near start -300 650 facing 270
 0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
 0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
-2: a2 produce AlliedAntiGroundAircraft
+# (rules 4, E90 11-29, T42-1) the Vindicator (225 frames) made in 226 updates (the original's float sum, t42u E3; the airfield
+# has no door): queued a frame earlier, it is out at t 227 as before (GGC_RA3_UNIT_FLOATSUM_OLD=1: 225 updates, queued at 2)
+1: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD a2 produce AlliedAntiGroundAircraft
+2: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD a2 produce AlliedAntiGroundAircraft
 226: expect objects AlliedAntiGroundAircraft = 0
 227: find vi AlliedAntiGroundAircraft near a2 0 0
 227: expect vi fsm 4:54>1019

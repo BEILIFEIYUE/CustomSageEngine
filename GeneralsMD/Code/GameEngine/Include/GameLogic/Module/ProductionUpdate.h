@@ -143,11 +143,18 @@ public:
   Int														m_maxQueueEntries;							///< max things that can be queued at once.
 	DisabledMaskType							m_disabledTypesToProcess;
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3GiveUpgrades;	///< OpenCNC (Red Alert 3, R6.5): GiveUpgradeToProduced: what it makes gets the second when it has the first (the veteran factory)
+	// OpenCNC (rules 4, E90 11-29, T42-3; 70F600, E2) the door's times as the original's, truncated to frames (the import's
+	// DoorOpeningTimeR4 / DoorWaitOpenTimeR4 / DoorCloseTimeR4); updateDoors reads them unless GGC_RA3_DOOR_TRUNC_OLD=1
+	UnsignedInt										m_ra3DoorOpeningTimeR4;
+	UnsignedInt										m_ra3DoorWaitOpenTimeR4;
+	UnsignedInt										m_ra3DoorClosingTimeR4;
+	Bool													m_ra3DoorTimesR4;							///< any of the three given
 
 	ProductionUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
 	static void parseAppendQuantityModifier( INI* ini, void *instance, void *store, const void *userData );
 	static void parseRA3GiveUpgrade( INI* ini, void *instance, void *store, const void *userData );
+	static void parseRA3DoorTimeR4( INI* ini, void *instance, void *store, const void *userData );
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -185,6 +192,7 @@ public:
 
 	/// OpenCNC (Red Alert 3, R6.10 (3)): puts the first of that unit (or upgrade) it makes on hold -- while the first of its
 	/// queue is on hold, nothing is made (the announcer: buildOnHold) -- or goes on with it; null when it does, else why not
+	/// (rules 4, ProductionUpdate::ra3HoldByType: a unit by its type, the right click's fall-back cancel; see there)
 	virtual const char *ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold ) { return "no hold here"; }
 
 	//These functions keep track of the special power construction of a new building via a special power instead of standard production interface.
@@ -253,6 +261,12 @@ public:
 	/// button and command (Q2 not answered: STAND-IN as the units', 723F50). GGC_RA3_UPGRADE_PAY_OLD=1: as before (all paid
 	/// when queued, all given back)
 	static Bool ra3UpgradePaysAsBuilt( const Object *factory );
+	/// OpenCNC (rules 4, E90 11-29, R42C-9b; 6DA800 / 6DA780 / 757C10 / 6F4BA0, E2; the user's original test, E3) a unit is
+	/// held and set going by its type (ra3Hold: every one of them; a right click with none left to hold takes the last of
+	/// them off), a click on its button first sets those on hold going (none queued then: RA3Commands, the scenario's
+	/// produce), and update makes the first entry not on hold. GGC_RA3_PROD_HOLD_SKIP_OLD=1: as before (the first of them;
+	/// the head on hold stops all)
+	static Bool ra3HoldByType();
 
 	virtual UpdateSleepTime update() override;					///< the update
 

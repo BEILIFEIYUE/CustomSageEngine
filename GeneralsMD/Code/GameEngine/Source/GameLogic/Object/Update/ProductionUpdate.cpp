@@ -109,6 +109,10 @@ ProductionUpdateModuleData::ProductionUpdateModuleData()
 	m_quantityModifiers.clear();
 	m_maxQueueEntries = 9;
 	m_disabledTypesToProcess = MAKE_DISABLED_MASK(DISABLED_HELD);
+	m_ra3DoorOpeningTimeR4 = 0;
+	m_ra3DoorWaitOpenTimeR4 = 0;
+	m_ra3DoorClosingTimeR4 = 0;
+	m_ra3DoorTimesR4 = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -121,6 +125,16 @@ void ProductionUpdateModuleData::parseRA3GiveUpgrade( INI* ini, void * /*instanc
 	const AsciiString required = ini->getNextToken();
 	const AsciiString provided = ini->getNextToken();
 	pairs->push_back(std::make_pair(required, provided));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E90 11-29, T42-3) DoorOpeningTimeR4 / DoorWaitOpenTimeR4 / DoorCloseTimeR4 = <milliseconds>: as the
+	Generals keys (rounded up to frames), noted as given (the import writes the original's truncated frames) */
+//-------------------------------------------------------------------------------------------------
+void ProductionUpdateModuleData::parseRA3DoorTimeR4( INI* ini, void *instance, void *store, const void *userData )
+{
+	INI::parseDurationUnsignedInt( ini, instance, store, userData );
+	((ProductionUpdateModuleData*)instance)->m_ra3DoorTimesR4 = TRUE;
 }
 
 void ProductionUpdateModuleData::parseAppendQuantityModifier( INI* ini, void *instance, void *store, const void* /*userData*/ )
@@ -153,6 +167,9 @@ void ProductionUpdateModuleData::parseAppendQuantityModifier( INI* ini, void *in
 		{ "QuantityModifier",	parseAppendQuantityModifier, nullptr, offsetof( ProductionUpdateModuleData, m_quantityModifiers ) },
 		{ "DisabledTypesToProcess",	DisabledMaskType::parseFromINI, nullptr, offsetof( ProductionUpdateModuleData, m_disabledTypesToProcess ) },
 		{ "RA3GiveUpgrade",	parseRA3GiveUpgrade, nullptr, offsetof( ProductionUpdateModuleData, m_ra3GiveUpgrades ) },
+		{ "DoorOpeningTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorOpeningTimeR4 ) },
+		{ "DoorWaitOpenTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorWaitOpenTimeR4 ) },
+		{ "DoorCloseTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorClosingTimeR4 ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -199,6 +216,15 @@ Bool ProductionUpdate::ra3UpgradePaysAsBuilt( const Object *factory )
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PAY_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && factory &&
 	       OpenCNCRules::ruleSetOf( factory ) == OpenCNCRules::RULESET_RA3;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E90 11-29, R42C-9b): see ProductionUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool ProductionUpdate::ra3HoldByType()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PROD_HOLD_SKIP_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -564,6 +590,16 @@ void ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E90 11-29, T42-3) rules 4 and GGC_RA3_DOOR_TRUNC_OLD not set: the door's times as the original's,
+	truncated (updateDoors) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3DoorTruncOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DOOR_TRUNC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Update the door behavior */
 //-------------------------------------------------------------------------------------------------
 void ProductionUpdate::updateDoors()
@@ -571,6 +607,14 @@ void ProductionUpdate::updateDoors()
 	const ProductionUpdateModuleData *d = getProductionUpdateModuleData();
 
 	UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (rules 4, E90 11-29, T42-3; 70F600, E2: fldcw 0xC00, trunc(G x 15 x seconds)) the door's three times truncated to
+	// frames as the original's (the import's ...R4 keys: 0.66 s -> 9, the unit out 10 frames after it is done; t42u f1622 ->
+	// f1632, E3; the waits 1 s / 3 s the same 15 / 45 either way); G STAND-IN 1 (as ExitDelayR4). GGC_RA3_DOOR_TRUNC_OLD=1 (or
+	// none imported): the milliseconds rounded up, as before (0.66 s -> 10: out 11 frames after)
+	const Bool doorR4 = d->m_ra3DoorTimesR4 && ra3DoorTruncOn();
+	const UnsignedInt openingTime = doorR4 ? d->m_ra3DoorOpeningTimeR4 : d->m_doorOpeningTime;
+	const UnsignedInt waitOpenTime = doorR4 ? d->m_ra3DoorWaitOpenTimeR4 : d->m_doorWaitOpenTime;
+	const UnsignedInt closingTime = doorR4 ? d->m_ra3DoorClosingTimeR4 : d->m_doorClosingTime;
 	for (Int i = 0; i < DOOR_COUNT_MAX; ++i)
 	{
 		//
@@ -581,7 +625,7 @@ void ProductionUpdate::updateDoors()
 		if( m_doors[i].m_doorOpenedFrame )
 		{
 
-			if( now - m_doors[i].m_doorOpenedFrame > d->m_doorOpeningTime )
+			if( now - m_doors[i].m_doorOpenedFrame > openingTime )
 			{
 
 				// set our frame markers for door states
@@ -601,7 +645,7 @@ void ProductionUpdate::updateDoors()
 		else if( m_doors[i].m_doorWaitOpenFrame )
 		{
 
-			if( now - m_doors[i].m_doorWaitOpenFrame > d->m_doorWaitOpenTime && !m_doors[i].m_holdOpen )
+			if( now - m_doors[i].m_doorWaitOpenFrame > waitOpenTime && !m_doors[i].m_holdOpen )
 			{
 
 				// set our frame marker for closing
@@ -621,7 +665,7 @@ void ProductionUpdate::updateDoors()
 		else if( m_doors[i].m_doorClosedFrame && !m_doors[i].m_holdOpen )
 		{
 
-			if( now - m_doors[i].m_doorClosedFrame > d->m_doorClosingTime )
+			if( now - m_doors[i].m_doorClosedFrame > closingTime )
 			{
 
 				// set our frame marker for the closed door frame
@@ -655,6 +699,16 @@ static Bool ra3DepQueueCancelOn()
 static Bool ra3UpgradeFloatSumOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PROD_FLOATSUM_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E90 11-29, T42-1 / UG-3b) rules 4 and GGC_RA3_UNIT_FLOATSUM_OLD not set: a unit's progress a float summed
+	and paid for as the upgrades' (update; units go through the same 7BA770 -> 6F4870 / 70F440 / 6F4D00, t42u E3) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3UnitFloatSumOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UNIT_FLOATSUM_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -812,6 +866,19 @@ UpdateSleepTime ProductionUpdate::update()
 					return UPDATE_SLEEP_NONE;
 				}
 	}
+	// OpenCNC (rules 4, E90 11-29, R42C-9b; 6F4BA0, E2: the first entry not on hold (+0x64) and not taken off (+0x65)) the
+	// entry made this update is the first of the queue not on hold, not only its head: a unit type on hold is passed over and
+	// what is behind it is made (the user's original test, E3: Hammer, Hammer, miner, the Hammers held: the miner made); set
+	// going again, the head is made again and the one behind waits where it is (its money kept). STAND-IN: the asking again
+	// above still asks the head (R42C-10 (1), part 2); the code 6 a unit's entry is passed over for (GD-5) we have not got.
+	// GGC_RA3_PROD_HOLD_SKIP_OLD=1: the head on hold stops all, as before (below)
+	if( ProductionUpdate::ra3HoldByType() )
+	{
+		while( production != nullptr && production->m_ra3OnHold )
+			production = production->m_next;
+		if( production == nullptr )
+			return UPDATE_SLEEP_NONE;
+	}
 	// OpenCNC (Red Alert 3, R6.10 (3)): nothing made while the first of the queue is on hold
 	if( production->m_ra3OnHold )
 		return UPDATE_SLEEP_NONE;
@@ -846,7 +913,14 @@ UpdateSleepTime ProductionUpdate::update()
 	// then progress = next, and (7BA770, E2: price 0 only) a second step for one with no price; done in the update its
 	// progress reaches 100 (6F4D00; 70F5E0 false for upgrades): 150 frames -> 151, 225 -> 226, 450 -> 451. Units as before
 	// (UG-3b). GGC_RA3_PROD_FLOATSUM_OLD=1: frames / total, as before
-	const Bool ra3FloatSum = production->m_type == PRODUCTION_UPGRADE && ra3UpgradeFloatSumOn();
+	// (rules 4, E90 11-29, T42-1 / T42-2 / UG-3b / UP-7; t42u, E3: two Soviet miners' 311 steps each f32(p + f32(100 / 300)), the
+	// money paid at each min(price, ceil(f32(f32(price x p) x 0.01f))) at single precision (three steps tell it from the x87's
+	// extended: 294 / 518 / 1092); the same 7BA770 -> 6F4870 -> 70F440 -> 6F4D00 as the upgrades', callers 7BAA99 / 7BAAFF /
+	// 7BABE7) a unit too, unless GGC_RA3_UNIT_FLOATSUM_OLD=1: 150 frames -> 151 updates, 300 -> 300, 75 -> 75, 60 -> 61; one
+	// paid for as it is made (ra3PaysAsBuilt) pays by the same formula, short of the money no step; with the door (T42-3) a 10 s
+	// unit's cycle stays 161 (151 + 10). GGC_RA3_UNIT_FLOATSUM_OLD=1: frames / total and the pay below, as before
+	const Bool ra3FloatSum = ( production->m_type == PRODUCTION_UPGRADE && ra3UpgradeFloatSumOn() ) ||
+	                         ( production->m_type == PRODUCTION_UNIT && ra3UnitFloatSumOn() );
 	if( ra3FloatSum )
 	{
 		const Real step = 100.0f / INT_TO_REAL( totalProductionFrames < 1 ? 1 : totalProductionFrames );
@@ -872,7 +946,11 @@ UpdateSleepTime ProductionUpdate::update()
 		}
 		production->m_percentComplete = next;
 		production->m_framesUnderConstruction++;
-		if( production->m_upgradeToResearch->calcCostToBuild( player ) == 0 )
+		// (rules 4, E90 11-29, T42-9 / R42C-12; 7BABB3, E2: cmp [entry+30h], 0) the price noted in the entry when it was queued
+		// (a unit: always, m_ra3Cost; an upgrade paid for as it is made, UG-1: its m_ra3Cost), not the price now. A unit never
+		// comes here under GGC_RA3_UNIT_FLOATSUM_OLD=1; an upgrade's then (or not paid as made) asked now, as before
+		const Bool notedPrice = production->m_type == PRODUCTION_UNIT || ( ra3UnitFloatSumOn() && production->m_ra3PaysAsBuilt );
+		if( ( notedPrice ? production->m_ra3Cost : production->m_upgradeToResearch->calcCostToBuild( player ) ) == 0 )
 			production->m_percentComplete += step;
 	}
 
@@ -1478,6 +1556,38 @@ void ProductionUpdate::cancelAndRefundAllProduction()
 // ------------------------------------------------------------------------------------------------
 const char *ProductionUpdate::ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold )
 {
+	// OpenCNC (rules 4, E90 11-29, R42C-9b, r42 C six-4b; E2: 6DA800 / 6F4B10 / 6DA780 / 757C10 / 757AD0; E3: the user's original
+	// test) a unit by its type: on hold, every entry of that unit (isEquivalentTo, as 7E43F0) not on hold and not done (under
+	// 100) goes on hold (6DA800 -> 6F4B10 each); none newly held (all of them on hold, or none queued): the right click takes
+	// the last of them off the queue, from the tail (6DA780 -> 7993D0: what was paid back; one on hold too). Going on: every
+	// entry of it on hold goes on (757AD0; a click on its button then queues none more: RA3Commands, the scenario's produce).
+	// The announcer once for the click (STAND-IN: 6F4B10 asks it for each entry; the original EVA's repeat rule E0). Upgrades
+	// by their entry, as before (6F49F0 / 6F4A60). GGC_RA3_PROD_HOLD_SKIP_OLD=1: the first of that unit only, as before
+	if( unitType && ra3HoldByType() )
+	{
+		Int changed = 0;
+		Int found = 0;
+		for( ProductionEntry *production = m_productionQueue; production; production = production->m_next )
+		{
+			if( production->m_type != PRODUCTION_UNIT || !production->m_objectToProduce->isEquivalentTo( unitType ) )
+				continue;
+			++found;
+			if( onHold ? ( production->m_ra3OnHold || production->m_percentComplete >= 100.0f ) : !production->m_ra3OnHold )
+				continue;
+			production->m_ra3OnHold = onHold;
+			if( onHold && changed == 0 && TheEva )
+				TheEva->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
+			++changed;
+		}
+		if( changed > 0 )
+			return nullptr;
+		if( !onHold )
+			return found > 0 ? "not on hold" : "not making it";
+		for( ProductionEntry *production = m_productionQueueTail; production; production = production->m_prev )
+			if( production->m_type == PRODUCTION_UNIT && production->m_objectToProduce->isEquivalentTo( unitType ) )
+				return cancelUnitCreate( production ) ? nullptr : "it cannot be taken off";
+		return "not making it";
+	}
 	for( ProductionEntry *production = m_productionQueue; production; production = production->m_next )
 	{
 		const Bool match = unitType ?
