@@ -3953,6 +3953,11 @@ StateReturnType AIAttackMoveToState::onEnter()
 	m_commandSrc = ai->getLastCommandSource();
 	m_retryCount = ATTACK_RETRY_COUNT;
 	m_frameToSleepUntil = 0;
+	// OpenCNC (rules 4, result-A package 1; R41A-4, E2: 81A990, the original's AIAttackMoveToState enter, sets the model
+	// condition 153 ATTACK_MOVING; 80C1E0, its exit, clears it) ATTACK_MOVING on (the miners' neutral attack-moves; all of them
+	// with GGC_RA3_ATTACKMOVE_OLD=1 / GGC_RA3_JET33_OLD=1). GGC_RA3_ATTACKMOVE_MC153_OLD=1: not
+	if ( AIUpdateInterface::ra3AttackMoveMc153On() )
+		owner->setModelConditionState( MODELCONDITION_ATTACK_MOVING );
 
 	return AIMoveToState::onEnter();
 }
@@ -3962,6 +3967,8 @@ void AIAttackMoveToState::onExit( StateExitType status )
 {
 	m_attackMoveMachine->setState(AI_IDLE);
 	AIMoveToState::onExit(status);
+	if ( AIUpdateInterface::ra3AttackMoveMc153On() )	// (rules 4, result-A package 1: 80C1E0)
+		getMachineOwner()->clearModelConditionState( MODELCONDITION_ATTACK_MOVING );
 }
 
 //----------------------------------------------------------------------------------------------------------

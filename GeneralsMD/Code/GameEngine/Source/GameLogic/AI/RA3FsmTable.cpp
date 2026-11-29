@@ -4388,6 +4388,11 @@ Bool attackMoveVictim( State *state, Int arg )
 /// its factory (813370 -> 813280, goal type 0), the root's point (+44) with the root's angle (+84: ours the AI's order
 /// facing, as root 1's 609A70), status 153 on (when it is off), the child's default state. Cleanup: 153 off, the child
 /// goes. Stand-in 2 for 153's name
+/// OpenCNC (rules 4, result-A package 1; R40A-1 / R41A-4, E2: 801A0B writes the object's model-condition word 4 (+0xB0) bit
+/// 25, the model condition 153 ATTACK_MOVING, then 6FB4E0(153, 1); 801A58 clears it; status 153 SPECIALABILITY_ACTIVE is the
+/// abilities' only: 73F6E0 / 773E10) the model condition ATTACK_MOVING, not status 153 (the Shogun battleship keeps its guns
+/// attack-moving: its ram weapons want status 153). STAND-IN: 6FB4E0's wake-up (L9) not ported. GGC_RA3_ATTACKMOVE_MC153_OLD=1:
+/// status 153, as before
 class RA3UnitAttackMoveToGoalState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3UnitAttackMoveToGoalState, "RA3UnitAttackMoveToGoalState" )
@@ -4395,14 +4400,18 @@ public:
 	RA3UnitAttackMoveToGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		if ( !attackMoveStatusOff() )
+		if ( AIUpdateInterface::ra3AttackMoveMc153On() )
+			getMachineOwner()->setModelConditionState( MODELCONDITION_ATTACK_MOVING );
+		else if ( !attackMoveStatusOff() )
 			setStatusAt( getMachineOwner(), 153, "SPECIALABILITY_ACTIVE", TRUE );
 		return enterChild();
 	}
 	virtual StateReturnType update() override { return updateChild(); }
 	virtual void onExit( StateExitType status ) override
 	{
-		if ( !attackMoveStatusOff() )
+		if ( AIUpdateInterface::ra3AttackMoveMc153On() )
+			getMachineOwner()->clearModelConditionState( MODELCONDITION_ATTACK_MOVING );
+		else if ( !attackMoveStatusOff() )
 			setStatusAt( getMachineOwner(), 153, "SPECIALABILITY_ACTIVE", FALSE );
 		releaseChild();
 	}

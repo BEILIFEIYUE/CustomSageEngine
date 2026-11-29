@@ -777,6 +777,10 @@ public:
 	/// path and the locomotor's goal of a move whose cleanup keeps it (ra3SetMoveEndKeep). GGC_RA3_MOVEEND_KEEPPATH_OLD=1: as
 	/// before (update() drops it; MT-2's empty 6 aside)
 	static Bool ra3MoveEndKeepPathOn();
+	/// (rules 4, result-A package 1; R40A-1 / R41A-4, E2) an attack-move sets the model condition ATTACK_MOVING (153: 8019C0 /
+	/// 8000E0 / 81A990 on, 801A40 / 80C1E0 off), not status 153 SPECIALABILITY_ACTIVE (the abilities' only: 73F6E0 / 773E10); the
+	/// scan's gate reads it (7FE520). GGC_RA3_ATTACKMOVE_MC153_OLD=1: status 153 and AI_ATTACK_MOVE_TO, as before
+	static Bool ra3AttackMoveMc153On();
 	/// (rules 4, F-13; R34-05 / R37-13, E1: 773E10's abort, cmd 45 (source 2) -> AIBusyState 42 as a temporary state) busy for
 	/// that many frames, its last command's source the AI's. STAND-IN: through no command (AI+0x310 / 0x370 not written)
 	void ra3BusyFor( UnsignedInt frames );

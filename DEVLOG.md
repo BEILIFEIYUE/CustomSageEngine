@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 结果 A 包 1：攻击移动的模型状态 153 ATTACK_MOVING、技能的状态 25 / 153
+- **现象**：攻击移动时我们打开的是物体状态 153 SPECIALABILITY_ACTIVE（数据里将军号 / 鬼王的武器按它分组），原版打开的是模型状态 153 ATTACK_MOVING；扫描门用"AI 状态是攻击移动"顶替；技能期间原版不自动索敌（状态 25 NO_AUTO_ACQUIRE）、状态 153 开着，我们两个都不置——有炮塔的单位（海蝎、镰刀）技能展开中就开火。
+- **原因**：当年把模型状态 153 当成了物体状态（F4 stand-in 2）；没有 ATTACK_MOVING 这个名字；技能开始 73F6E0 / 结束 773E10 的状态没移植。
+- **依据**：claude_docs/r41_result_A-续.md 五-5、r41_result_A.md 〇-3、r40_result_A-续.md 五-1 / 五-3（8019C0 / 801A40 / 8000E0 / 81A990 / 80C1E0 E2，7FE520 E1，busy34.c 73F6E0 E1，773E65 / 77414F E2）；用户定第 40 轮结果 A 照原版全改。
+- **改动**：规则 4 下两个开关（=1 照旧）：GGC_RA3_ATTACKMOVE_MC153_OLD（ModelState.h 末尾加 ATTACK_MOVING；33 与将军的 AIAttackMoveToState 进出置清它、不再置状态 153；扫描门 ra3ScanMayRun 和 ra3MayPickDynamic（7FE4C0）读它）、GGC_RA3_ABILITY_ACTIVE_OLD（RA3SpecialAbilityUpdate 命令开始有 AI、非"没目标 + INSTANT"时置红警状态 25 / 153，finish 开头清 25 / 26 / 73 / 153）。新场景 am153 / ability_noacq；现有场景期望：attackmove_fsm 28 / 29 改成 ifr4old，新做法另查 ATTACK_MOVING（(a)，E2 8019C0 / 801A40；协调方按用户 11-28 00:46 常设准许代批）。
+- **验证**：冒烟 e71aps2：将军 5 个回放、m2n / m3n / m3b 0 差；加载日志 0 新；新场景 d / o 全绿；o = h（g3 / sg 18 / g4 / br / ax 183）；d = h（g3）；新红：g4 0、ax 0（attackmove_fsm 按批改后全绿；air3_reload 66 已知）；CRC 变化只记录：电脑局 8 / 21、br 5、g4 4（ai2、pf_survey2 / 3 / 5）、ax 0、m4n d ≠ h（各 269 和录像不同，o = h）。
+- **记录**：claude_docs/apk1_1128.md、apk1_rows.txt（AP1-1..11）。
+
 ### 红警 3 · 规则 4 模型状态逻辑包 MC-1：GameDependency 全读、生产队首重查、换身定时 UNPACKING、SPECIAL_WEAPON、OVER_WATER 照 744000
 - **现象**：日本兵营 / 船坞 / 战车工厂、盟军建造场展开中就能点科技；建造场刚展开就能收起、基地车刚收起就能展开；排着天启时作战实验室被毁、排着安全许可时精炼厂被毁，照造完；镰刀跳跃的碾压等级被导入丢掉；两栖基地车 / 矿车在规则 4 下水上没有 OVER_WATER 模型状态（水上碾压等级没生效）。
 - **原因**：导入只读了 GameDependency 的 RequiredObject / NeededUpgrade，ForbiddenModelConditions 等没读；生产更新不重查队首；换身新物体没有定时 UNPACKING；没有 SPECIAL_WEAPON_* 这些模型状态名；OVER_WATER 每步按位置重判、新移动器的船 / 气垫外观运动器被排除。

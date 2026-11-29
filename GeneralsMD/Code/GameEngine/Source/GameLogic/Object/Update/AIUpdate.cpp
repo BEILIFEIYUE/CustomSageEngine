@@ -4743,6 +4743,13 @@ Bool AIUpdateInterface::ra3MoveEndKeepPathOn()
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+/** (rules 4, result-A package 1) see AIUpdate.h */
+Bool AIUpdateInterface::ra3AttackMoveMc153On()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTACKMOVE_MC153_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 /** (rules 4, R40D-6) see AIUpdate.h */
 void AIUpdateInterface::ra3MoveEndAs7F6D30()
 {
@@ -7933,7 +7940,12 @@ void AIUpdateInterface::ra3ScanDueNow()
 	flags, as DockUpdate reads them). The rest of 7FE520 left out (STAND-INS, see above) */
 Bool AIUpdateInterface::ra3ScanMayRun() const
 {
-	if ( ra3StancesApply() && m_ra3Stance == RA3_STANCE_HOLD_FIRE && getAIStateType() != AI_ATTACK_MOVE_TO )
+	// OpenCNC (rules 4, result-A package 1; R40B-18 / R41A-4: 7FE520 reads the owner's model condition 153, E1 + E2) attack-
+	// moving is the drawable's ATTACK_MOVING (the attack-moves' enter / exit: ra3AttackMoveMc153On), not the AI state type (the
+	// STAND-IN before). GGC_RA3_ATTACKMOVE_MC153_OLD=1: AI_ATTACK_MOVE_TO, as before
+	if ( ra3StancesApply() && m_ra3Stance == RA3_STANCE_HOLD_FIRE && !( ra3AttackMoveMc153On()
+	     ? ( getObject()->getDrawable() != nullptr && getObject()->getDrawable()->getModelConditionFlags().test( MODELCONDITION_ATTACK_MOVING ) )
+	     : getAIStateType() == AI_ATTACK_MOVE_TO ) )
 		return FALSE;
 	if ( !ra3MayPickDynamic() )
 		return FALSE;
@@ -7992,7 +8004,12 @@ Bool AIUpdateInterface::ra3MayPickDynamic() const
 	for ( Int i = 0; i < MAX_TURRETS; ++i )
 		if ( m_turretAI[i] != nullptr )
 			return TRUE;
-	if ( ( d->m_ra3CanPickDynamicTargetType & 0x2 ) != 0 && getAIStateType() == AI_ATTACK_MOVE_TO )
+	// OpenCNC (rules 4, result-A package 1, AP1-2b; R34-07 / r36: 7FE4C0 reads the owner's +0xB0 bit 25, the model condition 153,
+	// E1 + E2) attack-moving is the drawable's ATTACK_MOVING, not the AI state type (the STAND-IN before).
+	// GGC_RA3_ATTACKMOVE_MC153_OLD=1: AI_ATTACK_MOVE_TO, as before
+	if ( ( d->m_ra3CanPickDynamicTargetType & 0x2 ) != 0 && ( ra3AttackMoveMc153On()
+	     ? ( getObject()->getDrawable() != nullptr && getObject()->getDrawable()->getModelConditionFlags().test( MODELCONDITION_ATTACK_MOVING ) )
+	     : getAIStateType() == AI_ATTACK_MOVE_TO ) )
 		return TRUE;
 	if ( ( d->m_ra3CanPickDynamicTargetType & 0x4 ) != 0 && ra3StancesApply() && m_ra3Stance == RA3_STANCE_AGGRESSIVE )
 		return TRUE;

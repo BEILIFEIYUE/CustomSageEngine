@@ -193,6 +193,8 @@ Bool RA3SpecialAbilityUpdate::scramble96On() { return abilitySwitchOn(GGC_LOGIC_
 // what it becomes)
 Bool RA3SpecialAbilityUpdate::specialWeaponMcOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_SPECIAL_WEAPON_MC_OLD")); }
 Bool RA3SpecialAbilityUpdate::replaceUnpack201On() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_UNPACK201_OLD")); }
+// OpenCNC (rules 4, result-A package 1) GGC_RA3_ABILITY_ACTIVE_OLD (R40A-3 / R41A-3: statuses 25 / 153 from the order, off at the end)
+static Bool abilityActiveOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_ACTIVE_OLD")); }
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
@@ -321,6 +323,16 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	m_angle = m_atPos && !angleOld ? s_orderAngle : INVALID_ANGLE;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
+	// OpenCNC (rules 4, result-A package 1; R40A-3 / R41A-3; busy34.c 73F6E0, E1: with a target object, a place, or Options
+	// without INSTANT (+44 bit 15), on a unit with an AI) Red Alert 3's statuses 25 NO_AUTO_ACQUIRE and 153 SPECIALABILITY_ACTIVE
+	// on (inline, then 727370, whose hook does nothing for these two): the scan's gate reads 25 (ra3ScanMayRun: no scan without
+	// a victim), the data's weapon sets 153; finish clears them (773E10). STAND-IN: AI+0x449 = 1 not ported (its reader not
+	// known). GGC_RA3_ABILITY_ACTIVE_OLD=1: not
+	if (abilityActiveOn() && getObject()->getAI() != nullptr && (targetObj != nullptr || targetPos != nullptr || !optBit(15)))
+	{
+		RA3WeaponStatuses::set(getObject(), "NO_AUTO_ACQUIRE", TRUE);
+		RA3WeaponStatuses::set(getObject(), "SPECIALABILITY_ACTIVE", TRUE);
+	}
 	m_bestDistance = 1.0e9f;
 	// (IDA round 13, 13.5: 0x55) the unit's command is kept, to be given back when this is done
 	if (reconstitute())
@@ -377,6 +389,14 @@ Bool RA3SpecialAbilityUpdate::aimPoint( Coord3D &out ) const
 void RA3SpecialAbilityUpdate::finish()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	// OpenCNC (rules 4, result-A package 1; R41A-3; 773E10, E2: 773E65 clears the stack mask {25, 26, 73}, then 153 through its
+	// hook, then ClearObjectStatusOnExit, below) NO_AUTO_ACQUIRE, USING_ABILITY, SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING and
+	// SPECIALABILITY_ACTIVE off, whoever set them (Red Alert 3's statuses; USING_ABILITY's engine mirror is left: nothing sets it
+	// for Red Alert 3). GGC_RA3_ABILITY_ACTIVE_OLD=1: not
+	static const char *const ENDED[] = { "NO_AUTO_ACQUIRE", "USING_ABILITY", "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", "SPECIALABILITY_ACTIVE" };
+	if (abilityActiveOn())
+		for (const char *status : ENDED)
+			RA3WeaponStatuses::set(getObject(), status, FALSE);
 	if (m_heldForReplace)
 	{
 		getObject()->clearDisabled(DISABLED_HELD);
@@ -993,7 +1013,8 @@ Bool RA3SpecialAbilityUpdate::ra3PowerRefused() const
 
 //-------------------------------------------------------------------------------------------------
 /** (rules 4, F-13 = S-A5b; IDA R37-13, E1: 773E10(a = 0, b = 1), sb336.c 865-997) the abort: statuses 25 / 26 / 73 / 153 (ours
-	sets none of them), ClearObjectStatusOnExit (finish), only the abort's paralysis (909: cmd 45 for ParalyzeDurationWhen-
+	sets 25 / 153 from the order and finish clears the four: GGC_RA3_ABILITY_ACTIVE_OLD), ClearObjectStatusOnExit (finish), only
+	the abort's paralysis (909: cmd 45 for ParalyzeDurationWhen-
 	Aborted), no give-back (940's RECONSTITUTE is in the done branch), not back to idle (918's cmd 5 / 0 likewise), the kept
 	command AI+0x3D0 left. Ours: finish without its idle; its walk (the approach, not 96) stopped as the machine's 96 -> 0.
 	STAND-IN: becoming a building, putting one up and coming down go on (ours only); the paralysis through no command */

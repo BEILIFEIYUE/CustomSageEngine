@@ -266,6 +266,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"SPECIAL_WEAPON_FOUR",
 	"SPECIAL_WEAPON_FIVE",
 	"SPECIAL_WEAPON_SIX",
+	"ATTACK_MOVING",
 
 	nullptr
 };

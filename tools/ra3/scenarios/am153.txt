@@ -1,0 +1,40 @@
+# am153 (E71 11-28; result-A package 1: claude_docs/apk1_1128.md; R40A-1 / R41A-4, E2: the original's attack-move 33 enter
+# 8019C0 / exit 801A40 set and clear the model condition 153 ATTACK_MOVING; the object status 153 SPECIALABILITY_ACTIVE is set
+# by an ability's order only, 73F6E0 / 773E10). Rules 4, as the original: the Shogun battleship (JapanAntiStructureShip)
+# attack-moving towards an enemy ship has the model condition ATTACK_MOVING and not the status SPECIALABILITY_ACTIVE (the
+# status its ram weapons JapanAntiStructureShipWeaponRushAttackWeapon want, and its guns JapanAntiStructureShipWeapon
+# forbid); it keeps its guns (range 750, at least 200) and fires from where it stops. Before (GGC_RA3_ATTACKMOVE_MC153_OLD=1,
+# the package's o run; and the HEAD): status 153 on while it attack-moves, no ATTACK_MOVING. In both its slots hold the
+# guns only (calibration 11-28, e71apc1 / e71apc2): our import builds the weapon sets for the statuses it knows to change
+# (SageObjectImport's dynamic statuses: SUBMERGED, SURFACED, WEAPON_UPGRADED_*, ...), SPECIALABILITY_ACTIVE is not one of
+# them, so the ram weapons never come in (R40A-1's "it takes its ram weapons" did not happen in ours; AP1-3).
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position: x 270..420, y 1830..2580, as navalabilities);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+0: spawn sg me JapanAntiStructureShip at 345 1880 facing 90
+0: spawn e1 enemy JapanAntiVehicleShip at 345 2450 facing 270
+0: e1 stance HOLD_FIRE
+5: all stop
+every 15: report sg e1
+6: expect sg weapon RA3_JapanAntiStructureShipWeapon
+6: expect sg nocondition ATTACK_MOVING
+6: expect sg nostatus SPECIALABILITY_ACTIVE
+6: measure sg vs e1
+8: sg attackmove at 345 2150
+12: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect sg condition ATTACK_MOVING
+12: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect sg nostatus SPECIALABILITY_ACTIVE
+12: ifr4old GGC_RA3_ATTACKMOVE_MC153_OLD expect sg nocondition ATTACK_MOVING
+12: ifr4old GGC_RA3_ATTACKMOVE_MC153_OLD expect sg status SPECIALABILITY_ACTIVE
+12: expect sg weapon RA3_JapanAntiStructureShipWeapon
+12: expect sg noweapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+# (11-28 calibration: it stops 393 from e1 at 65 and fires from 50 on, both ways)
+60: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect sg condition ATTACK_MOVING
+60: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect sg nostatus SPECIALABILITY_ACTIVE
+60: expect sg noweapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+150: expect sg shots > 0
+150: expect sg distance e1 > 200
+300: report sg e1
+300: expect sg nocondition ATTACK_MOVING
+300: expect sg nostatus SPECIALABILITY_ACTIVE
+300: expect sg weapon RA3_JapanAntiStructureShipWeapon
+301: quit
