@@ -3379,6 +3379,32 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, false, text);
 			return;
 		}
+		if (what == "aifilter" && w.size() >= 6)
+		{
+			// OpenCNC (E88 11-29, the KindOf readers package B1; a test of the rule) the computer's ObjectFilter kinds' rule on its
+			// template by Red Alert 3's KindOfs (RA3AI::ObjectFilter::ra3KindsRule): aifilter ALL|ANY|NONE|UNPARSED yes|no <KIND> ...
+			// (-<KIND>: excluded)
+			static const char *const RULES[] = {"UNPARSED", "ALL", "ANY", "NONE"};
+			Int rule = -1;
+			for (Int k = 0; k < 4; ++k)
+				if (w[3] == RULES[k])
+					rule = k;
+			RA3AI::RA3Kinds inc, exc;
+			Bool known = rule >= 0 && (w[4] == "yes" || w[4] == "no");
+			for (size_t k = 5; k < w.size(); ++k)
+			{
+				const Bool minus = w[k][0] == '-';
+				const Int bit = ThingTemplate::ra3KindOfBit(w[k].c_str() + (minus ? 1 : 0));
+				if (bit < 0)
+					known = FALSE;
+				else
+					(minus ? exc : inc).bits.push_back(bit);
+			}
+			const Bool yes = known && RA3AI::ObjectFilter::ra3KindsRule(rule, inc, exc, o->getTemplate());
+			snprintf(text, sizeof(text), "%s aifilter %s %s%s", w[1].c_str(), w[3].c_str(), yes ? "yes" : "no", known ? "" : " (no such rule or kind)");
+			expectResult(c, known && yes == (w[4] == "yes"), text);
+			return;
+		}
 		if ((what == "canuse" || what == "cannotuse") && w.size() >= 4)
 		{
 			// (R6.7) it may use that power now (its player's protocols, the objects it needs: canUseSpecialPower)

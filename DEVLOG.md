@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 KindOf 读者包 B + 再隐身（B1 / B2 / B3 / C1、KO-5；R41C-4 / 5 / 6 / 7）
+- **现象**：电脑 AI 的 ObjectFilter 把 NONE、UNPARSED 当"任一"；带 129 的平民建筑死后按废墟重登记、放置格不再占（死墙上能放楼）；纳米蜂群罩挡住"找空位"（罩里的双刃直升机放兵要挪到罩外）；幻影力场里的单位停火下一帧就又隐身；侦测器不看 229。
+- **原因**：RA3AIData 的 matchesTemplate 只分 ALL / 其他；死亡走将军的废墟处理、放置格只算活的；tryPosition 不看 105；StealthUpdate 用 StealthDelay 0、不读 ReinvisibilityDelay；StealthDetectorUpdate 不看 229。
+- **依据**：defeat34.c 4DC740（E1，Rule 次序按 XSD）；death36.c 79ECB0、kq41e.c 7AE580（E1：没有 129 才调 7EF570 出寻路格 / 放置格）；kq41e.c 72E6C0（E1）+ kfilt 8642C0 拒 105（E2）；stl41.c 4E68F0、gp27 4E6AF0、toggle34 4DC260、gs27 4D8AF0、4F98B0（E1：变可见那帧 f 记 f + 7，99 / 100 在 f + 7 末尾才清 → 最早 f + 8，可见期间不推后；新理由当场判、已有只改截止）；sm27.c 774B20（E1：模板 +0xDC & 0x20）。
+- **改动**：规则 4 下五个开关（=1 照旧）：GGC_RA3_AI_FILTER_NONE_OLD（NONE = Include 非空且每位都有，UNPARSED 不收；ObjectFilter::ra3KindsRule；随包电脑数据 8 个 NONE 只写 IncludeThing，行为不变）、GGC_RA3_KEEP_CLASSIFIED_OLD（带 129 的死后不做废墟重登记、takesCells 照算，删除时照摘）、GGC_RA3_FINDPOS_IGNORE_OLD（tryPosition 跳过 105）、GGC_RA3_REINVIS_OLD（导入 ReinvisibilityDelay 0.5 s 成 RA3ReinvisibilityDelay；变可见那帧 f 记 f + 1 + (Int)(G × 15 × 延迟) = f + 8，G STAND-IN 1，此前不隐身、不推后；新授予当场判、已有只延长；StealthUpdate 存档版本 3）、GGC_RA3_CANNOT_DETECT_OLD（侦测器跳过 229；STAND-IN 无可见变化：20 个 229 物体都没有我们的隐身）；场景动词 "expect <单位> aifilter"；新场景 keep_classified / findpos_ignore / reinvis / cannot_detect / ai_filter_none（数字来自标定 e88kbc1）；现有场景期望没动。KO-6 CARPET_BOMBER 没做（规格没期望值、可见效果靠没读的接近状态；先录原版 trace，KB-10）。
+- **冒烟 e88kbs1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组相同）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 208）CRC 0 差；d = h（g3 规则 3）；d 对 h：电脑局 0 / 21、br 0、g4 0、ax 0、m4n（d 269 = h）CRC 都不变；g4 / ax 新红 0，已知红 aiwalls 149 / 150、aikind_tech 35 / 37 照旧。
+- **新发现（只记录）**：没有 129 的楼原版死时当场出格、我们等删除（KB-3）；力场单位开火后基本不现形（HEAD 就是，原版按模型状态 FIRING_*：KB-8）；纳米蜂群罩 RING 我们当实心球（KB-6）。
+- **记录**：claude_docs/kindofb_1129.md、kindofb_rows.txt；E88 做，协调方批。
+- **改动文件**：RA3AIData.cpp / .h、RA3Game.cpp、ActiveBody.cpp、RA3Construction.h / .cpp、PartitionManager.cpp、StealthUpdate.h / .cpp、StealthDetectorUpdate.cpp、SageObjectImport.cpp，新场景 5 个，DEVLOG.md。
+
 ### 红警 3 · 规则 4 升级包：研究边造边扣钱、低电变慢、进度浮点累加、冷冻射线拖慢生产（UG-1 / UG-2 / UG-3 / UG-6、AM-9）
 - **现象**：我们研究科技要先有全价、一次扣清、取消全退；低电不影响研究；15 s / 30 s 的科技正好 225 / 450 帧完成；冷冻射线照工厂不影响生产。原版：不要钱就能点、边造边扣、钱光了停住、取消退已付；低电只剩 30–50 % 速度；浮点累加，225 / 450 帧的要 226 / 451 次更新；冷冻工厂按折算拉长。
 - **原因**：升级走的是将军的一次扣钱；UpgradeTemplate::calcTimeToBuild 没看电（将军原码 @todo）；进度按帧数 / 总帧；ProductionUpdate 不读 PRODUCTION 属性修改。

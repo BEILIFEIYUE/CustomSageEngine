@@ -6137,6 +6137,8 @@ std::string Importer::object(const Asset &go)
 			{
 				behaviors += "  Behavior = StealthUpdate ModuleTag_RA3DisguiseStealth\n";
 				behaviors += "    StealthDelay = 0\n    InnateStealth = Yes\n    DisguisesAsTeam = Yes\n";
+				// (rules 4, E88 11-29, R41C-7) the GameObject's ReinvisibilityDelay (+0x16C, 0.5 s; read under rules 4 only)
+				behaviors += "    RA3ReinvisibilityDelay = " + num(t.getFloat("ReinvisibilityDelay", 0.5f)) + "\n";
 				behaviors += "    DisguiseTransitionTime = 500\n    DisguiseRevealTransitionTime = 500\n";
 				if (const Asset *fx = ref(m, "DisguiseFX", "FXList"))
 					behaviors += "    DisguiseFX = " + fxList(*fx) + "\n";
@@ -8223,6 +8225,8 @@ std::string Importer::object(const Asset &go)
 		{
 			behaviors += "  Behavior = StealthUpdate ModuleTag_RA3Invisibility\n";
 			behaviors += "    StealthDelay = 0\n    InnateStealth = No\n    GrantedBySpecialPower = Yes\n    GrantKeptOnCommands = Yes\n";
+			// (rules 4, E88 11-29, R41C-7) the GameObject's ReinvisibilityDelay (+0x16C, 0.5 s; read under rules 4 only)
+			behaviors += "    RA3ReinvisibilityDelay = " + num(t.getFloat("ReinvisibilityDelay", 0.5f)) + "\n";
 			// (2026-10-30, test7) its own player and his allies see it as it is: the original's units in the field are
 			// drawn whole (not the engine's see-through pulse, 50%..100%). GGC_RA3_FIELD_OPACITY_OLD=1: the pulse, as before
 			const bool fieldOpacityOld = GGC_LOGIC_ENV("GGC_RA3_FIELD_OPACITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FIELD_OPACITY_OLD")[0] == '1';

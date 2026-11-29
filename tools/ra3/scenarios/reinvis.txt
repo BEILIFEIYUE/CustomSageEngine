@@ -1,0 +1,32 @@
+# reinvis (rules 4, the KindOf readers package C1, E88 11-29; GGC_RA3_REINVIS_OLD; claude_docs/kindofb_1129.md): R41C-7 (R40C-11,
+# G2-8). As the original (stl41.c 4E68F0, gp27 4E6AF0, toggle34 4DC260, gs27 4D8AF0, E1): an object that turns visible at frame f
+# (4DC260 only on that turn) gets 99 / 100 and its record's +12 / +16 = f + (Int)(G x 15 x ReinvisibilityDelay) = f + 7 (the
+# GameObject's ReinvisibilityDelay, 0.5 s, data nowhere: imported as RA3ReinvisibilityDelay; G 1); 99 / 100 go only at the end of
+# f + 7's call: stealthed again at f + 8 at the earliest, not put back while it stays visible. The Mirage tank's field hides a
+# Guardian tank; at 40 it is told to attack an enemy Hammer tank (HOLD_FIRE) in its range: its first shot at f = 42 (E88's
+# calibration, e88kbc1) shows it (both ways); before (GGC_RA3_REINVIS_OLD=1: StealthDelay 0) it is stealthed again at 43, now
+# at 50 (f + 8), seen 42..49. (Its later shots keep it stealthed, both ways, as a Peacekeeper's: ours reads the field's
+# FIRING_* through the firing status; DEFERRED KB row.)
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn m2 me AlliedAntiVehicleVehicleTech3 near start -470 -400 facing 0
+0: spawn gt me AlliedAntiVehicleVehicleTech1 near m2 60 40 facing 0
+0: spawn tg enemy SovietAntiVehicleVehicleTech1 near gt 130 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+5: m2 ability RA3_SpecialPower_ToggleMirageField
+30: expect gt status STEALTHED
+40: gt attack tg
+41: expect gt status STEALTHED
+42: expect gt nostatus STEALTHED
+43: ifr4new GGC_RA3_REINVIS_OLD expect gt nostatus STEALTHED
+43: ifr4old GGC_RA3_REINVIS_OLD expect gt status STEALTHED
+46: ifr4new GGC_RA3_REINVIS_OLD expect gt nostatus STEALTHED
+49: ifr4new GGC_RA3_REINVIS_OLD expect gt nostatus STEALTHED
+49: ifr4old GGC_RA3_REINVIS_OLD expect gt status STEALTHED
+50: expect gt status STEALTHED
+60: expect gt status STEALTHED
+61: gt stop
+65: quit

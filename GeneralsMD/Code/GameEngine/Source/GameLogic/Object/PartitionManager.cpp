@@ -3853,6 +3853,17 @@ SimpleObjectIterator *PartitionManager::iterateAllObjects(PartitionFilter **filt
 }
 
 // ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E88 11-29, R41C-5; 8642C0's filter (refuses KindOf 105), E2; 72E6C0, E1) findPositionAround's object test does
+	* not see an object of IGNORED_IN_FINDPOSITIONAROUND (105: the Nanoswarm Hive's dome). GGC_RA3_FINDPOS_IGNORE_OLD=1: it does,
+	* as before */
+// ------------------------------------------------------------------------------------------------
+static Bool ra3FindPosIgnore105()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FINDPOS_IGNORE_OLD");
+	return !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
+}
+
+// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 Bool PartitionManager::tryPosition( const Coord3D *center,
 																		Real dist,
@@ -3936,6 +3947,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 		// iterate the potential collisions at this location using a
 		// very small sphere geometry around the point
 		//
+		const Bool ignore105 = ra3FindPosIgnore105();	// (rules 4, E88 11-29, R41C-5)
 		GeometryInfo geometry( GEOMETRY_SPHERE, TRUE, 5.0f, 5.0f, 5.0f );
 		ObjectIterator *iter = iteratePotentialCollisions( &pos, geometry, angle, true );
 		MemoryPoolObjectHolder hold( iter );
@@ -3947,6 +3959,10 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 			// if this is the ignore object, ignore it
 			if( them == options->ignoreObject )
 				continue;  // continue in the object iterator for loop
+
+			// OpenCNC (rules 4, E88 11-29, R41C-5) an object of KindOf 105 IGNORED_IN_FINDPOSITIONAROUND is no blocker
+			if( ignore105 && them->getTemplate()->hasRA3KindOfBit( 105 ) )
+				continue;
 
 			// relationship checks
 			if( options->relationshipObject )

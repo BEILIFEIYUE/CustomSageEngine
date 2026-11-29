@@ -1,0 +1,26 @@
+# ai_filter_none (rules 4, the KindOf readers package B1, E88 11-29; GGC_RA3_AI_FILTER_NONE_OLD; claude_docs/kindofb_1129.md):
+# R41C-6. The computer's ObjectFilter (RA3AIData.cpp ObjectFilter::matchesTemplate, by Red Alert 3's KindOfs) has the original's
+# rule (4DC740, E1; ObjectFilterRule by the schema: UNPARSED 0, ALL 1, ANY 2, NONE 3, NONE the default): an Exclude kind rejects;
+# ALL takes it, ANY one of the Include kinds, NONE something included and every one of it, UNPARSED none.
+# GGC_RA3_AI_FILTER_NONE_OLD=1 (as before): NONE and UNPARSED as ANY. Checked on a Guardian tank's template (its KindOf: SELECTABLE
+# CAN_ATTACK CAN_CAST_REFLECTIONS SCORE VEHICLE CAN_BE_FAVORITE_UNIT T2_UNIT) with the test "expect <unit> aifilter <rule> yes|no
+# <KIND> ... (-<KIND>: excluded)". The shipped SkirmishAI data writes Rule on every filter; its 8 NONE filters name things only
+# (IncludeThing, no Include kinds): the computer plays as before.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn gt me AlliedAntiVehicleVehicleTech1 near start -420 -30 facing 0
+2: expect gt aifilter ALL yes VEHICLE INFANTRY
+2: expect gt aifilter ALL no VEHICLE -T2_UNIT
+2: expect gt aifilter ANY yes VEHICLE INFANTRY
+2: expect gt aifilter ANY no INFANTRY STRUCTURE
+2: expect gt aifilter NONE yes VEHICLE CAN_ATTACK T2_UNIT
+2: expect gt aifilter NONE no INFANTRY STRUCTURE
+2: expect gt aifilter NONE no VEHICLE CAN_ATTACK -T2_UNIT
+# NONE: all of them (it is no INFANTRY); =1: one of them, as ANY
+2: ifr4new GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter NONE no VEHICLE INFANTRY
+2: ifr4old GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter NONE yes VEHICLE INFANTRY
+# UNPARSED: none; =1: as ANY
+2: ifr4new GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter UNPARSED no VEHICLE
+2: ifr4old GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter UNPARSED yes VEHICLE
+5: quit

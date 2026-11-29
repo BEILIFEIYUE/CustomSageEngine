@@ -1,0 +1,24 @@
+# keep_classified (rules 4, the KindOf readers package B2, E88 11-29; GGC_RA3_KEEP_CLASSIFIED_OLD; claude_docs/kindofb_1129.md):
+# R41C-4. As the original (death36.c 79ECB0 / kq41e.c 7AE580, E1: 7EF570, which takes an object off the pathfinding grid CE3E30 and
+# the placement grid CD8D0C, is called at its death only when its template has no KindOf 129 KEEP_CLASSIFIED_WHEN_DEAD): a
+# civilian building of 129 that dies keeps its cells on the placement grid (and its pathfinding cells: no rubble re-classification)
+# until it is deleted. The Kremlin wall KR_Wall01 (BaseCivilianStructureNoGarrison: 129, no die module: it stays there, dead), the
+# neutral player's, at footprint_block's place (1542.83, 1445.41); a Soviet power plant there facing 315 is refused while the wall
+# stands (both ways); killed at 10, still refused now (one footprint cell of the dead wall's: FB 1), before (GGC_RA3_KEEP_CLASSIFIED_OLD=1)
+# it may stand (the dead wall removable for construction, its cells off the grid). Walking across the dead wall: blocked both ways
+# (rubble cells: no Red Alert 3 locomotor has RUBBLE), not checked. The numbers: E88's calibration (e88kbc1, cal_keep).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: find cy SovietConstructionYard near start 0 0
+0: reveal
+1: spawn kw neutral KR_Wall01 at 1542.83 1445.41 facing 0
+4: placegrid cy SovietPowerPlant 1542.83 1445.41 315 place no
+10: kw kill
+12: expect kw dead
+14: ifr4new GGC_RA3_KEEP_CLASSIFIED_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 count FB 1 place no
+14: ifr4old GGC_RA3_KEEP_CLASSIFIED_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 count FB 0 place yes
+40: expect kw dead
+42: ifr4new GGC_RA3_KEEP_CLASSIFIED_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place no
+42: ifr4old GGC_RA3_KEEP_CLASSIFIED_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place yes
+45: quit

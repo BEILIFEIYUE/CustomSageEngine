@@ -145,6 +145,10 @@ public:
 	Bool matches(const Object *obj, const Player *forPlayer) const;
 	/// the kind of object passes (the things and kinds only)
 	Bool matchesTemplate(const ThingTemplate *t) const;
+	/// OpenCNC (rules 4, E88 11-29, R41C-6; 4DC740, E1) the kinds' rule on a template by Red Alert 3's bits: an excluded one
+	/// rejects; ALL takes it, ANY one included, NONE every one included (none included: no), UNPARSED none; GGC_RA3_AI_FILTER_NONE_OLD=1
+	/// (or not rules 4): NONE and UNPARSED as ANY, as before. Also the scenarios' "expect <unit> aifilter" (RA3Game.cpp)
+	static Bool ra3KindsRule(Int rule, const RA3Kinds &include, const RA3Kinds &exclude, const ThingTemplate *t);
 	/// the relationships it asks for: bits ALLIES 1, ENEMIES 2, NEUTRAL 4, SAME_PLAYER 8 (0: any)
 	Int relationships() const { return m_relationships; }
 	/// the things it names to include

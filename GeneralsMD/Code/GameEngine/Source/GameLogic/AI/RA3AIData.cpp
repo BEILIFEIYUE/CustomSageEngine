@@ -432,6 +432,27 @@ void ObjectFilter::compile(const Sage::XmlView &filter)
 			m_exclude.push_back(t);
 }
 
+/// OpenCNC (rules 4, E88 11-29, R41C-6) rules 4 and GGC_RA3_AI_FILTER_NONE_OLD not set: the original's NONE and UNPARSED (4DC740)
+static Bool aiFilterNoneNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_FILTER_NONE_OLD");
+	return !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
+}
+
+Bool ObjectFilter::ra3KindsRule(Int rule, const RA3Kinds &include, const RA3Kinds &exclude, const ThingTemplate *t)
+{
+	if (exclude.anyOf(t))
+		return FALSE;
+	// (4DC740, E1: the Exclude words first, then +4) ALL 1 takes it; ANY 2 one included (4D9B60); NONE 3 something included
+	// (4D62E0) and every one of it (4D6300 against nothing forbidden); UNPARSED 0 none. GGC_RA3_AI_FILTER_NONE_OLD=1: NONE and
+	// UNPARSED as ANY (as before)
+	if (rule == 1)
+		return TRUE;
+	if (rule != 2 && aiFilterNoneNew())
+		return rule == 3 && include.any() && include.allOf(t);
+	return include.anyOf(t);
+}
+
 Bool ObjectFilter::matchesTemplate(const ThingTemplate *t) const
 {
 	if (!m_set)
@@ -447,15 +468,17 @@ Bool ObjectFilter::matchesTemplate(const ThingTemplate *t) const
 	// (rules 4, KO-1) the kinds by Red Alert 3's bits (a template with RA3KindOf); else the engine's, below (as before)
 	if (ra3KindsFor(t))
 	{
-		if (m_ra3Exclude.anyOf(t))
-			return FALSE;
-		return m_rule == 1 || m_ra3Include.anyOf(t);
+		return ra3KindsRule(m_rule, m_ra3Include, m_ra3Exclude, t);	// (rules 4, E88 11-29, R41C-6: NONE / UNPARSED as 4DC740)
 	}
 	if (m_kindExclude.any() && t->isAnyKindOf(m_kindExclude))
 		return FALSE;
 	// ALL: everything not excluded; ANY (and NONE): what it includes (the things it names, the kinds)
 	if (m_rule == 1)
 		return TRUE;
+	// (rules 4, E88 11-29, R41C-6; 4DC740, E1) NONE: every kind it includes (none: no); UNPARSED: none (GGC_RA3_AI_FILTER_NONE_OLD=1:
+	// as ANY, as before)
+	if (m_rule != 2 && aiFilterNoneNew())
+		return m_rule == 3 && m_kindInclude.any() && t->isKindOfMulti(m_kindInclude, KINDOFMASK_NONE);
 	return m_kindInclude.any() && t->isAnyKindOf(m_kindInclude);
 }
 

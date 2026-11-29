@@ -60,6 +60,8 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/SpawnBehavior.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E88 11-29, R41C-7) GGC_LOGIC_ENV
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E88 11-29, R41C-7) Pathfinder::ra3Rules4Game
 
 
 
@@ -84,6 +86,7 @@ StealthUpdateModuleData::StealthUpdateModuleData()
     m_ownDetectionEvaEvent = EVA_Invalid;
     m_grantedBySpecialPower = FALSE;
     m_grantKeptOnCommands = FALSE;
+    m_ra3ReinvisibilityDelay = -1.0f;
 }
 
 
@@ -118,6 +121,8 @@ void StealthUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
     { "GrantedBySpecialPower",        INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantedBySpecialPower ) },
     // OpenCNC (Red Alert 3, R5.10): the Mirage tank's field hides its allies whatever they are told to do
     { "GrantKeptOnCommands",          INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantKeptOnCommands ) },
+    // OpenCNC (rules 4, E88 11-29, R41C-7) the GameObject's ReinvisibilityDelay in seconds (the Red Alert 3 import's; unset: none)
+    { "RA3ReinvisibilityDelay",       INI::parseReal,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3ReinvisibilityDelay ) },
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -146,6 +151,7 @@ StealthUpdate::StealthUpdate( Thing *thing, const ModuleData* moduleData ) : Upd
 	m_disguiseHalfpointReached  = false;
 	m_nextBlackMarketCheckFrame = 0;
 	m_framesGranted = 0;
+	m_ra3ReinvisFrame = 0;
 
 	if( data->m_innateStealth )
 	{
@@ -192,6 +198,37 @@ void isBlackMarket( Object *obj, void *userData )
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E88 11-29, R41C-7; stl41.c 4E68F0, gp27 4E6AF0, toggle34 4DC260, gs27 4D8AF0, E1) the original's reinvisibility
+	* delay: with an RA3ReinvisibilityDelay (the Red Alert 3 import's: the GameObject's ReinvisibilityDelay, 0.5 s), rules 4,
+	* GGC_RA3_REINVIS_OLD not 1 */
+//-------------------------------------------------------------------------------------------------
+Bool StealthUpdate::ra3ReinvisOn() const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_REINVIS_OLD");
+	return getStealthUpdateModuleData()->m_ra3ReinvisibilityDelay >= 0.0f && !(v != nullptr && v[0] == '1') &&
+	      Pathfinder::ra3Rules4Game();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R41C-7) seen at this frame f (4DC260: only when it turns visible): not stealthed again before f + 1 + (Int)(G x 15 x
+	* ReinvisibilityDelay) (0.5 s: f + 8; 4D8AF0 / 4E6AF0 put f + 7 and 4E33C0 still sees 99 / 100 then; G, the game's speed:
+	* STAND-IN 1; truncated as the original's, not a duration rounded up) */
+//-------------------------------------------------------------------------------------------------
+void StealthUpdate::ra3NoteSeen()
+{
+	if( ra3ReinvisOn() )
+		m_ra3ReinvisFrame = TheGameLogic->getFrame() + 1 + (UnsignedInt)(Int)( 1.0f * 15.0f * getStealthUpdateModuleData()->m_ra3ReinvisibilityDelay );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R41C-7) before its reinvisibility frame */
+//-------------------------------------------------------------------------------------------------
+Bool StealthUpdate::ra3ReinvisWaits() const
+{
+	return ra3ReinvisOn() && TheGameLogic->getFrame() < m_ra3ReinvisFrame;
+}
+
 //---------------------------------------------------------------------------------------~-_-~-_-~-
 void StealthUpdate::receiveGrant( Bool active, UnsignedInt frames )
 {
@@ -208,12 +245,23 @@ void StealthUpdate::receiveGrant( Bool active, UnsignedInt frames )
 		//markAsDetected();
 	}
 
+	const Bool ra3WasOn = m_enabled;	// (rules 4, E88 11-29, R41C-7: a grant it has already, 4F98B0's node there)
 	m_enabled = active;
 
 	if( m_enabled )
 	{
 		//On
-		obj->setStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_CAN_STEALTH, OBJECT_STATUS_STEALTHED ) );
+		// OpenCNC (rules 4, E88 11-29, R41C-7; 4F98B0, E1) a new grant is judged at once (4E6AF0: stealthed when nothing forbids it
+		// and its reinvisibility frame has come), one it has already only lasts longer (its update judges it). GGC_RA3_REINVIS_OLD=1:
+		// stealthed at once, as before
+		if( ra3ReinvisOn() )
+		{
+			obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_CAN_STEALTH ) );
+			if( !ra3WasOn && !ra3ReinvisWaits() && allowedToStealth( calcStealthOwner() ) )
+				obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ) );
+		}
+		else
+			obj->setStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_CAN_STEALTH, OBJECT_STATUS_STEALTHED ) );
 		m_stealthAllowedFrame = TheGameLogic->getFrame();
 	  setWakeFrame( obj, UPDATE_SLEEP_NONE );
 		m_framesGranted = frames;
@@ -221,6 +269,9 @@ void StealthUpdate::receiveGrant( Bool active, UnsignedInt frames )
 	else
 	{
 		//Off
+		// OpenCNC (rules 4, E88 11-29, R41C-7) seen from now on: its reinvisibility frame
+		if( obj->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
+			ra3NoteSeen();
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_CAN_STEALTH, OBJECT_STATUS_STEALTHED ) );
 		m_stealthAllowedFrame = FOREVER;
 		m_framesGranted = 0;
@@ -753,6 +804,12 @@ UpdateSleepTime StealthUpdate::update()
 			return calcSleepTime();
 		}
 
+		// OpenCNC (rules 4, E88 11-29, R41C-7; 4E33C0 / 4E6AF0, E1) nor before its reinvisibility frame (GGC_RA3_REINVIS_OLD=1: as before)
+		if( ra3ReinvisWaits() )
+		{
+			return calcSleepTime();
+		}
+
 		// If we haven't stealthed yet( still destealthed ), play stealthOn here
 		//if ( ( self->getStatusBits() && OBJECT_STATUS_STEALTHED ) == 0 )
 		if( !self->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
@@ -767,6 +824,10 @@ UpdateSleepTime StealthUpdate::update()
 	}
 	else
 	{
+		// OpenCNC (rules 4, E88 11-29, R41C-7; 4DC260 / 4D8AF0 / 4E6AF0, E1) the frame it turns visible: its reinvisibility frame
+		// (only then: not put back while it stays visible)
+		if( self->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
+			ra3NoteSeen();
 		m_stealthAllowedFrame = now + stealthDelay;
 
 		// if you are destealthing on your own free will, play sound for all to hear
@@ -1206,7 +1267,7 @@ void StealthUpdate::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;	// (rules 4, E88 11-29, R41C-7: 3, m_ra3ReinvisFrame)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1269,6 +1330,12 @@ void StealthUpdate::xfer( Xfer *xfer )
 	if( version >= 2 )
 	{
 		xfer->xferUnsignedInt( &m_framesGranted );
+	}
+
+	// OpenCNC (rules 4, E88 11-29, R41C-7) the reinvisibility frame
+	if( version >= 3 )
+	{
+		xfer->xferUnsignedInt( &m_ra3ReinvisFrame );
 	}
 
 }

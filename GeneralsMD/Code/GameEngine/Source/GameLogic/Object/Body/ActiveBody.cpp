@@ -60,6 +60,7 @@
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3Construction.h"	// OpenCNC (rules 4, E88 11-29, R41C-4) RA3Buildability::keepsClassifiedWhenDead
 #include "Common/SageAssetManager.h"
 #include "Common/SageXmlView.h"
 #include "GameClient/FXList.h"
@@ -228,8 +229,13 @@ void ActiveBody::setCorrectDamageState()
 		getObject()->setGeometryInfoZ(rubbleHeight);
 
 		// Have to tell pathfind as well, as rubble pathfinds differently.
-		TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
-		TheAI->pathfinder()->addObjectToPathfindMap(getObject());
+		// OpenCNC (rules 4, E88 11-29, R41C-4; 79ECB0, E1) one of KEEP_CLASSIFIED_WHEN_DEAD (129) keeps its cells as they are until
+		// it is deleted (GGC_RA3_KEEP_CLASSIFIED_OLD=1: re-classified as rubble, as before)
+		if (!RA3Buildability::keepsClassifiedWhenDead(getObject()))
+		{
+			TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
+			TheAI->pathfinder()->addObjectToPathfindMap(getObject());
+		}
 
 
 		// here we make sure nobody collides with us, ever again...			//Lorenzen

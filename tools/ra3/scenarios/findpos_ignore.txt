@@ -1,0 +1,29 @@
+# findpos_ignore (rules 4, the KindOf readers package B3, E88 11-29; GGC_RA3_FINDPOS_IGNORE_OLD; claude_docs/kindofb_1129.md):
+# R41C-5. As the original (8642C0's filter refuses KindOf 105, E2; 72E6C0: a structure without 105 keeps a cell, E1): looking for
+# a free place round a point (PartitionManager::findPositionAround), an object of KindOf 105 IGNORED_IN_FINDPOSITIONAROUND (the
+# Nanoswarm Hive's dome, NanoSwarmHiveEffect) is no blocker. A Twinblade with two conscripts flies to (1520, 1480); the dome is
+# put there at 180; told to let them out at 185 it lands on the nearest clear ground under it (RA3LandHereState: findPositionAround
+# round itself): now where it is (7.7 from the point), before (GGC_RA3_FINDPOS_IGNORE_OLD=1) away from the dome (128 from the
+# point). The numbers: E88's calibration (e88kbc1, cal_findpos).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn tb me SovietAntiGroundAircraft near start 0 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start 100 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near start 120 20 facing 0
+3: c1 enter tb
+3: c2 enter tb
+75: expect tb passengers = 2
+76: tb move near start 0 -500
+150: expect tb height > 100
+150: expect tb distance near start 0 -500 < 10
+180: spawn nh me NanoSwarmHiveEffect near start 0 -500 facing 0
+182: expect objects NanoSwarmHiveEffect = 1
+185: tb evacuate
+222: expect tb height < 10
+222: ifr4new GGC_RA3_FINDPOS_IGNORE_OLD expect tb distance near start 0 -500 < 20
+222: ifr4old GGC_RA3_FINDPOS_IGNORE_OLD expect tb distance near start 0 -500 > 100
+240: expect tb passengers = 0
+240: expect c1 outside
+242: quit

@@ -758,7 +758,9 @@ Bool terrain30(Int i, Int j, Real tx, UnsignedInt buildOn, Bool plane, Int *X, I
 /// its cells worked out when asked (from its place, angle and template: those of its creation)
 Bool takesCells(const Object *o)
 {
-	return !o->isEffectivelyDead() && o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_CLEARED_BY_BUILD);
+	// (rules 4, E88 11-29, R41C-4; 79ECB0, E1) a dead one of KEEP_CLASSIFIED_WHEN_DEAD (129) too, until it is deleted
+	return (!o->isEffectivelyDead() || RA3Buildability::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
+	       !o->isKindOf(KINDOF_CLEARED_BY_BUILD);
 }
 
 /// (R40C-6; 4DFF50 through 4E7480, E1 + E2) a BLOCKED area's filter refuses that building: those its EXCEPT list names (or
@@ -1260,6 +1262,12 @@ Int RA3Buildability::terrainCells(const ThingTemplate *what, const Coord3D &pos,
 			return code;
 	}
 	return 0;
+}
+
+Bool RA3Buildability::keepsClassifiedWhenDead(const Object *obj)
+{
+	return obj != nullptr && obj->getTemplate()->hasRA3KindOfBit(129) && Pathfinder::ra3Rules4Game() &&
+	       !switchOld(GGC_LOGIC_ENV("GGC_RA3_KEEP_CLASSIFIED_OLD"));
 }
 
 const Object *RA3Buildability::footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)

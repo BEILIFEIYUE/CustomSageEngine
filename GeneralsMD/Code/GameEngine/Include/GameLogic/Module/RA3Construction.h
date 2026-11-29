@@ -216,6 +216,10 @@ public:
 	/// (R40C-17; 4F6490 / 4E7480, E1) the live structure one of whose footprint cells that building's footprint there takes,
 	/// nullptr: none. Rules 4 only; GGC_RA3_FOOTPRINT_BLOCK_OLD=1: none, as before
 	static const Object *footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
+	/// OpenCNC (rules 4, E88 11-29, R41C-4; 79ECB0 / 7AE580, E1: 7EF570 only without KindOf 129) a dead object of KEEP_CLASSIFIED_WHEN_DEAD
+	/// (129: the civilian buildings) keeps its cells on the pathfinding grid (ActiveBody: no rubble re-classification) and the
+	/// placement grid (footprintBlockedBy) until it is deleted. Rules 4 only; GGC_RA3_KEEP_CLASSIFIED_OLD=1: no, as before
+	static Bool keepsClassifiedWhenDead(const Object *obj);
 	/// (R40C-6; 4EFCC0 / 4E7480 / 4DFF50, E1 + E2) the object (an ore node) whose BLOCKED area's cells that building's footprint
 	/// there takes, its filter refusing it (the three refineries), nullptr: none. Rules 4 only; GGC_RA3_ORE_BLOCKED_OLD=1: none
 	static const Object *oreBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
