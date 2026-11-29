@@ -238,6 +238,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3PreAttackPer",					INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackPer) },
 	{ "RA3FinishAttackOnceStarted",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FinishAttack) },
 	{ "RA3AttackNeedsLineOfSight",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NeedsLineOfSight) },
+	{ "RA3LineOfSightFlag",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3LineOfSightFlag) },	// OpenCNC (E89 11-29)
 	{ "RA3IgnoreWallRelationship",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreWallRelationship) },	// OpenCNC (r28 B 8.10)
 	{ "RA3HoldDuringReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HoldDuringReload) },	// OpenCNC (result-A package 2 A)
 	{ "RA3ForceEmptyEntireClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ForceEmptyClip) },	// OpenCNC (result-A package 2 B)

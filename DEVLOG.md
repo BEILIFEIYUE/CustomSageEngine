@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 电脑 AI 队伍微操状态机（打目标 / 破墙）+ 武器视线旗（R42A-1 / 2 / 6；第 42 轮结果 A 二-8）
+- **现象**：电脑的攻击队到了建造场边上也不打（守卫姿态的单位照原版不再自己打 128 建筑，我们的攻击战术只在 ARRIVED 以内才明确攻击，aikind_tech 35 / 37 红）；墙围起来的建造场电脑永远打不进去（"卡住就打墙"一次不触发，aiwalls 149 / 150 红）；路边的敌方矿车 / 工程师 / 普通建筑电脑不理。
+- **原因**：我们没有原版的"队伍微操"（每个队伍每 UpdateTime 想一次：分墙 / 被动 / 敌对目标、选状态、下攻击命令）；另外导入从没读到武器的 ATTACK_NEEDS_LINE_OF_SIGHT（武器是 Tokenized，flagNamed 永远假），我们的 6A01A0 对有武器的单位永远答"视线没挡"，原版的破墙判据（视线被敌墙挡）就永远不成立。
+- **依据**：r42_result_A.md 二（8D98D0 / 8C6780 / 8CDA90 / 8A4CB0 / 8963A0 / 8D33B0 / 8C5D20 / 8C5850 E1，8A4A20 asm E2）；69FED0 开头 Bit_at172(武器, 4)（los32.c，E1）；AssetTypeWeaponTemplate.xsd WeaponFlagsType 第 4 位 = ATTACK_NEEDS_LINE_OF_SIGHT、锤子炮 Flags 有它（E2）；标定 e89amc1..5。
+- **改动**：规则 4 下两个开关（=1 照旧）：GGC_RA3_AI_MICRO_STATE_OLD（RA3AIMicro.cpp updateTeamMicro：每帧 +1/15 s、到 UpdateTime 想；选目标 / 墙测试 / 选状态照原版；OPEN_TARGET 每个空闲队员攻击目标，DEMOLISH_WALL 全队打挡住第一个空闲队员视线的敌墙，CLEANUP 没在打的打目标，战斗状态不下令（STAND-IN）；orderMember 对 0 / 3 / 6 / 9 的队伍不下令、去掉 ARRIVED 攻击；"卡住打墙"不跑；RA3AIData 读 20 个微操字段）；GGC_RA3_WEAPON_LOS_FLAG_OLD（导入另按 Flags 第 4 位写新键 RA3LineOfSightFlag，只有微操的墙测试（attackViewBlocker 的新参数 aiMicro）在规则 4 下认它；单位自己的视线测试照旧：全开过一次（冒烟 e89ams1）debris_t22g2 9 行红、往原版 t22g-2 外挪，STAND-IN 等 688370）。SimpleSiege 开关没做（数据里没有这个战术）。新场景 ai_demolish_wall / ai_passive_target。
+- **冒烟 e89ams1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组相同）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 213）CRC 0 差；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 10 / 21、br 5、g4 10（都是有电脑的）、ax 2（aikind_siege、aikind_tech）、m4n（d 269 = h）；g4 / ax 新红 0；已知红 aiwalls 149 / 150、aikind_tech 35 / 37 转绿；现有期望一行没动。
+- **记录**：claude_docs/aimicro_1129.md、aimicro_rows.txt；E89 做，协调方批。
+- **改动文件**：RA3AIPlayer.h、RA3AIData.h / .cpp、RA3AIMicro.cpp、RA3AIStrategy.cpp、RA3FsmTable.cpp、Weapon.h / .cpp、AIPathfind.h、SageObjectImport.cpp，新场景 2 个，DEVLOG.md。
+
 ### 红警 3 · 规则 4 KindOf 读者包 B + 再隐身（B1 / B2 / B3 / C1、KO-5；R41C-4 / 5 / 6 / 7）
 - **现象**：电脑 AI 的 ObjectFilter 把 NONE、UNPARSED 当"任一"；带 129 的平民建筑死后按废墟重登记、放置格不再占（死墙上能放楼）；纳米蜂群罩挡住"找空位"（罩里的双刃直升机放兵要挪到罩外）；幻影力场里的单位停火下一帧就又隐身；侦测器不看 229。
 - **原因**：RA3AIData 的 matchesTemplate 只分 ALL / 其他；死亡走将军的废墟处理、放置格只算活的；tryPosition 不看 105；StealthUpdate 用 StealthDelay 0、不读 ReinvisibilityDelay；StealthDetectorUpdate 不看 229。

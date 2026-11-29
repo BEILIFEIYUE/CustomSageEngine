@@ -681,6 +681,15 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	// (R8.6) the transports and passengers on their way: updateLift's
 	if ((op.lift == 1 || op.lift == 2) && std::find(op.lifted.begin(), op.lifted.end(), unit->getID()) != op.lifted.end())
 		return;
+	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) its team's micromanager orders it in its states 0 / 3 / 6 / 9
+	// (ALPHA_STRIKE, CLEANUP, OPEN_TARGET, DEMOLISH_WALL: RA3AIMicro.cpp updateTeamMicro); the tactic leaves it alone then (the
+	// original's tactics move a team only when its micromanager is at the goal or idle: 8AE8F0, E1)
+	if (microStateNew())
+	{
+		const Int micro = teamMicroState(i, unit->getID());
+		if (micro == 0 || micro == 3 || micro == 6 || micro == 9)
+			return;
+	}
 	Coord3D home;
 	if (!baseCenter(home))
 		home = *unit->getPosition();
@@ -745,7 +754,9 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		}
 		// there: the target itself (the units do not go for a building that does not fight back by themselves)
 		const Real reach = ARRIVED + (target ? radiusOf(target) : 0.0f);
-		if (target && distance2(*unit->getPosition(), at) <= reach * reach &&
+		// (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset: not this; the team's micromanager's OPEN_TARGET attacks the
+		// target once it is in a member's circle (its vision times EnemySearchDistanceVisionMultiplier: updateTeamMicro)
+		if (!microStateNew() && target && distance2(*unit->getPosition(), at) <= reach * reach &&
 		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
 		{
 			if (mayOrder(unit, AICMD_ATTACK_OBJECT, target, nullptr))

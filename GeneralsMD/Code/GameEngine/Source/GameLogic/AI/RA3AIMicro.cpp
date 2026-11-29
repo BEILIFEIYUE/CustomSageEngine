@@ -57,6 +57,10 @@
 //   The units in a transport are left to it (no orders, no abilities). What is seen (the enemies, their units that can
 //   attack, its own units) is listed once a frame (RA3AIPlayer::look: m_foes, m_threats, m_friends, m_mine); a team's
 //   units look at the enemies near the team only.
+// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) And each team's micromanager as the original's (updateTeamMicro:
+// claude_docs/r42_result_A.md 2.8, aimicro_1129.md): every UpdateTime it sorts the enemies round its members into walls,
+// passive and hostile targets, picks its target and its state; OPEN_TARGET: its free members attack the target, DEMOLISH_WALL:
+// the wall that blocks their view of it. The stuck units' walls above are not looked at then (the state instead).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -91,6 +95,9 @@
 #include "Common/OpenCNCRules.h"	// (c50) rules 4
 #include "GameLogic/AIPathfind.h"	// (S-A2) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (c50) the miners' forced wanting
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (E89) the micromanager's statuses
+#include "GameLogic/LogicRandomValue.h"	// (E89) TimeToKeepTarget
+#include <cfloat>
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -212,6 +219,29 @@ Real rangeOf(const Object *o)
 			best = std::max(best, w->getAttackRange(o));
 	return best;
 }
+
+/// OpenCNC (rules 4, E89 11-29, R42A-2) the team micromanager's states (8A4A20's answers), by the original's names
+const char *microStateName(Int s)
+{
+	static const char *const names[] = {"ALPHA_STRIKE", "RETREAT", "COMBAT", "CLEANUP", "SIEGE", "GATHER", "OPEN_TARGET",
+	                                    "HARVEST", "IDLE", "DEMOLISH_WALL"};
+	return s >= 0 && s < 10 ? names[s] : "?";
+}
+
+/// (E89) a Red Alert 3 KindOf by its name: by the template's RA3KindOf (the game's bit) when it has them, else the engine's
+/// KindOf of that name (none of that name: not one)
+struct KindNamed
+{
+	Int ra3, engine;
+	explicit KindNamed(const char *name) : ra3(ThingTemplate::ra3KindOfBit(name)), engine(KindOfMaskType::getSingleBitFromName(name)) {}
+	Bool of(const Object *o) const
+	{
+		const ThingTemplate *t = o->getTemplate();
+		if (t->hasRA3KindOf())
+			return t->hasRA3KindOfBit(ra3);
+		return engine >= 0 && t->isKindOf(static_cast<KindOfType>(engine));
+	}
+};
 
 } // namespace
 
@@ -498,6 +528,12 @@ void RA3AIPlayer::updateMicro()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	updateDodge();
 	updateHarvesters();	// (c50)
+	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) each team's micromanager: its time every frame, it thinks
+	// every UpdateTime (updateTeamMicro)
+	if (microStateNew())
+		for (size_t i = 0; i < m_ops.size(); ++i)
+			for (Team &t : m_ops[i].teams)
+				updateTeamMicro(i, t);
 	if (now < m_nextMicro)
 		return;
 	m_nextMicro = now + MICRO_FRAMES;
@@ -748,6 +784,10 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 		}
 	}
 
+	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) not these: the team micromanager's DEMOLISH_WALL instead
+	// (updateTeamMicro; the original has no such stuck rule, r42_result_A.md 2.7)
+	if (microStateNew())
+		return;
 	// the stuck (an attack on its way): that many of them, the enemies' walls near them are broken; else they go again
 	if (!isAttackTactic(tac.kind) || !op.started || op.retreating || lifting)
 		return;
@@ -1062,4 +1102,533 @@ void RA3AIPlayer::updateDodge()
 		}
 	}
 	m_shotSeen.swap(seen);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E89 11-29, R42A-1 / R42A-2 / R42A-6; claude_docs/r42_result_A.md 2.2-2.5 and 2.8, aimicro_1129.md;
+	* GGC_RA3_AI_MICRO_STATE_OLD) each team's micromanager, as the original's AIMicroManager (8D98D0, E1): every frame it adds the
+	* frame's seconds (1 / 15: STAND-IN for 6D3D30, the game's speed 1) and thinks when they reach its UpdateTime (then 0: 0.5 s
+	* every 8 frames, 2 s every 30, 3 s every 46); not a team without members or micromanager, nor the harvester manager's (its
+	* state 7: updateHarvesters). When it thinks:
+	*   - its targets (8C6780, E1; the kinds 8C6B1E-8C6C5B, E2): round each of its members (alive, not inside something, in
+	*     t.members' order) within its vision x EnemySearchDistanceVisionMultiplier x the temporary bonus (RetreatTempVision-
+	*     RangeBonus after RETREAT, GatherTempVisionRangeBonus after GATHER, for MinTimeToKeepTempVisionRangeBonus), the enemies
+	*     (m_foes: STAND-IN for its query's filters; the flat distance: STAND-IN): a wall (WALL_PIECE, WALL_HUB, WALL_SEGMENT)
+	*     only marks the walls seen; one that 888930 and 8826E0 let through is a passive target (HARVESTER, ENGINEER, a
+	*     STRUCTURE that is not a GARRISON nor an FS_BASE_DEFENSE) or a hostile one; the enemy that hit the member in the last
+	*     5 s (its body's last damage: STAND-IN) is hostile wherever it is. The operation's target in a member's circle (flat;
+	*     a place: 3D) is the target when EngageTacticalTarget and a member can attack it, get in, or pick it up (8886D0);
+	*   - 8CDA90: no target yet and EngagePassiveTargets: the passive target nearest the team's middle (3D) that 8886D0 lets
+	*     through (IgnoreTargets: only within MinDistanceFromBaseToIgnoreTargets of its base; baseCenter, STAND-IN for its
+	*     RetreatBaseCriteria). Walls seen: the walls' test against the target (else the operation's target object): more than
+	*     FractionBlockedToDestroyWalls of its free members of the last time have no way to it (6AF910 = 1) and their view of it
+	*     blocked by an enemy's WALL_PIECE (8A4CB0, 8963A0); no walls seen: the last result kept (R42A-6, as the original);
+	*   - its free members (8D2E80, STAND-IN: not getting out of the way, not on their way by transport, not crushing);
+	*   - its state (8A4A20, E2): 0 ALPHA_STRIKE (the target an ENGINEER within AlphaStrikeEngineerDistanceFromStructure of a
+	*     structure of its or its allies' (E0) not FS_BASE_DEFENSE nor CIVILIAN_BUILDING; the health / time-to-kill rule:
+	*     STAND-IN, not made); 1 RETREAT (op.retreating: STAND-IN, ours); with no hostile attacking a member (its AI's victim
+	*     or goal: 88E9D0) 9 DEMOLISH_WALL by the walls' test, else 6 OPEN_TARGET with a target; hostiles that a member can
+	*     attack (EngageHostileTargets; 8965F0: getAbleToAttackSpecificObject, STAND-IN for its damage estimate): 4 SIEGE
+	*     (STAND-IN: never), 3 CLEANUP (a target, the worth round the middle (strengthAt, STAND-IN) above
+	*     CleanupPowerAdvantage), 5 GATHER (UseGatherState, none attacking), else 2 COMBAT; otherwise 6 with a target, 8 IDLE;
+	*   - its orders (microOrder = 8C5850): 0 / 6 every free member at the target (those that go to crush it are not free
+	*     then); 9 every free member at the wall that blocks the first free member's view (8D33B0; no such member: what
+	*     blocked the last one's, as the original's out-parameter); 3 the free members not attacking at the target (STAND-IN);
+	*     2 / 5 / 8 none (STAND-IN: the attack move and the units' own targets, as before).
+	* orderMember leaves a member of a team in 0 / 3 / 6 / 9 alone; the ARRIVED attack and handleUnits' stuck units are not
+	* (this instead). The commands go at once (the original's next frame). RA3_AI_REPORT: each change of state. GGC_DIAG_AIMICRO
+	* (prints only): each time it thinks. GGC_RA3_AI_MICRO_STATE_OLD=1, or not rules 4: none of it (not its time either) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::microStateNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_STATE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Int RA3AIPlayer::teamMicroState( size_t i, ObjectID id ) const
+{
+	if (i >= m_ops.size())
+		return -1;
+	for (const Team &t : m_ops[i].teams)
+		if (std::find(t.members.begin(), t.members.end(), id) != t.members.end())
+			return t.micro.state;
+	return -1;
+}
+
+Bool RA3AIPlayer::viewBlockedByWall( Object *m, Object *x, Object **blocker ) const
+{
+	static const KindNamed wallPiece("WALL_PIECE");
+	// 8963A0: 6A01A0 (from its position to x's); the blocker, whatever it is, written out; TRUE: an enemy's WALL_PIECE
+	ObjectID id = INVALID_ID;
+	if (!RA3AI::attackViewBlocked(m, *m->getPosition(), x, *x->getPosition(), &id) || id == INVALID_ID)
+		return FALSE;
+	Object *w = TheGameLogic->findObjectByID(id);
+	*blocker = w;
+	return w != nullptr && wallPiece.of(w) && w->getTeam() != nullptr && m_player->getRelationship(w->getTeam()) == ENEMIES;
+}
+
+Bool RA3AIPlayer::microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag )
+{
+	static const Int doNotAttack = RA3WeaponStatuses::statusIndex("SKIRMISH_AI_DO_NOT_ATTACK");
+	static const KindNamed dontMulti("SKIRMISH_AI_DONT_MULTI_TARGET"), crate("CRATE");
+	AIUpdateInterface *ai = m->getAI();
+	if (target == nullptr || ai == nullptr || RA3WeaponStatuses::isOn(target, doNotAttack))
+		return FALSE;
+	TeamMicro &ms = t.micro;
+	// (SKIRMISH_AI_DONT_MULTI_TARGET: not when another such member has it)
+	if (dontMulti.of(m))
+		for (const std::pair<const ObjectID, TeamMicro::Assigned> &a : ms.assigned)
+			if (a.first != m->getID() && a.second.target == target->getID())
+				if (const Object *o = TheGameLogic->findObjectByID(a.first))
+					if (dontMulti.of(o))
+						return FALSE;
+	// its target, until when (TimeToKeepTarget: no random number when the two are the same; STAND-IN: the logic's)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Real keep = micro.keepTargetMin == micro.keepTargetMax ? micro.keepTargetMax
+	                  : GameLogicRandomValueReal(micro.keepTargetMin, micro.keepTargetMax);
+	ms.assigned[m->getID()] = {target->getID(), now + static_cast<UnsignedInt>(static_cast<Int>(keep * 15.0f)), FALSE};
+	Object *cur = ai->getGoalObject();
+	if (cur == nullptr)
+		cur = ai->getCurrentVictim();
+	// (the same order this frame already: not again; recorded for mayOrder)
+	auto send = [&](Int cmd) -> Bool
+	{
+		auto it = m_lastOrder.find(m->getID());
+		if (it != m_lastOrder.end() && it->second.cmd == cmd && it->second.obj == target->getID() && it->second.frame == now)
+			return FALSE;
+		LastOrder n;
+		n.cmd = cmd;
+		n.obj = target->getID();
+		n.pos = *target->getPosition();
+		n.frame = now;
+		n.unitPos = *m->getPosition();
+		n.quietUntil = 0;
+		m_lastOrder[m->getID()] = n;
+		return TRUE;
+	};
+	// Crush, it can crush it (888560), not flag 1: there (532; TargetDuringCrush not imported: never the attack), crushing
+	if (micro.crush && flag != 1 && m->canCrushOrSquish(target, TEST_CRUSH_ONLY))
+	{
+		Coord3D go = *target->getPosition();
+		if (send(AICMD_MOVE_TO_POSITION))
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
+		ms.assigned[m->getID()] = {target->getID(), 0, TRUE};
+		return TRUE;
+	}
+	if (cur == target)
+		return FALSE;
+	ContainModuleInterface *c = target->getContain();
+	if (c != nullptr && c->isValidContainerFor(m, TRUE))
+	{
+		// 528: get in (an engineer's capture, a garrison)
+		if (send(AICMD_ENTER))
+			RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, target, CMD_FROM_AI);
+	}
+	else if (crate.of(target))
+	{
+		// 529: pick it up (STAND-IN: a move there)
+		Coord3D go = *target->getPosition();
+		if (send(AICMD_MOVE_TO_POSITION))
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
+	}
+	else if (m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
+	{
+		// 525: attack it (not forced; Gate_or3 2 / 3: STAND-IN getAbleToAttackSpecificObject)
+		if (send(AICMD_ATTACK_OBJECT))
+			RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_AI_PLAYER, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	}
+	return FALSE;
+}
+
+void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
+{
+	Operation &op = m_ops[i];
+	const RA3AI::StateDef &st = *m_personality->strategicStates[op.state];
+	const RA3AI::TacticDef &tac = st.tactics[op.tactic];
+	if (tac.kind == RA3AI::TK_NULL || t.def < 0 || t.def >= static_cast<Int>(tac.teams.size()))
+		return;
+	const RA3AI::MicroDef *micro = tac.teams[t.def].micro;
+	if (micro == nullptr || micro->harvesterManager || t.members.empty())
+		return;
+	TeamMicro &ms = t.micro;
+	// 8D98D0: the time (STAND-IN: 1 / 15 s a frame, the game's speed 1)
+	ms.acc += 1.0f / 15.0f;
+	if (!(micro->updateTime <= ms.acc))
+		return;
+	ms.acc = 0.0f;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	static const Bool diag = getenv("GGC_DIAG_AIMICRO") != nullptr;	// (prints only)
+	static const KindNamed wallPiece("WALL_PIECE"), wallHub("WALL_HUB"), wallSegment("WALL_SEGMENT"), harvester("HARVESTER"),
+	                       engineer("ENGINEER"), structure("STRUCTURE"), garrison("GARRISON"), baseDefense("FS_BASE_DEFENSE"),
+	                       crate("CRATE"), civilian("CIVILIAN_BUILDING");
+	// (888930's kinds: 8888D0's table)
+	static const KindNamed rejected[] = {KindNamed("UNATTACKABLE"), KindNamed("SKIRMISH_AI_DONT_CONSIDER_THREAT"),
+	                                     KindNamed("PROJECTILE"), KindNamed("INERT"), KindNamed("DEBRIS"),
+	                                     KindNamed("INERT_SHROUD_REVEALER"), KindNamed("HUSK"), KindNamed("WALL_HUB"),
+	                                     KindNamed("WALL_SEGMENT"), KindNamed("WALL_PIECE")};
+	static const Int unattackable = RA3WeaponStatuses::statusIndex("UNATTACKABLE");
+	static const Int enclosed = RA3WeaponStatuses::statusIndex("ENCLOSED");
+	static const Int doNotAttack = RA3WeaponStatuses::statusIndex("SKIRMISH_AI_DO_NOT_ATTACK");
+	const char *me = TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str();
+	// its members (alive, not inside something; t.members' order)
+	std::vector<Object *> members;
+	for (ObjectID id : t.members)
+		if (Object *o = TheGameLogic->findObjectByID(id))
+			if (!o->isEffectivelyDead() && o->getContainedBy() == nullptr && o->getAI() != nullptr)
+				members.push_back(o);
+	// the operation's target (+0x14): the object (what it is inside), else the place
+	Object *tacticalRaw = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
+	Object *tactical = tacticalRaw;
+	if (tactical != nullptr && tactical->getContainedBy() != nullptr)
+		tactical = tactical->getContainedBy();
+	// 888930: a target it may consider
+	auto considered = [&](Object *o) -> Bool
+	{
+		if (RA3WeaponStatuses::isOn(o, unattackable) || RA3WeaponStatuses::isOn(o, enclosed) || o->getContainedBy() != nullptr)
+			return FALSE;
+		for (const KindNamed &k : rejected)
+			if (k.of(o))
+				return FALSE;
+		// (a GARRISON without anyone in it: not; an FS_BASE_DEFENSE once there is a target and Sched_anyPending: STAND-IN, let
+		// through)
+		if (garrison.of(o))
+			return o->getContain() != nullptr && o->getContain()->getContainCount() > 0;
+		return TRUE;
+	};
+	// 8826E0: one more than 35 above it (neither in the air): a way there (6AF940)
+	auto reachable = [&](Object *m, Object *o) -> Bool
+	{
+		if (o->getPosition()->z - m->getPosition()->z <= 35.0f || m->isAirborneTarget() || o->isAirborneTarget())
+			return TRUE;
+		Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+		return pf == nullptr || pf->ra3QuickReach("aimicro", m, m->getAI()->getLocomotorSet(), m->getPosition(), o->getPosition());
+	};
+	// 8886D0: a member can attack it (STAND-IN for the damage estimate 86E880 > 0), get in, or pick it up
+	auto canEnter = [](Object *m, Object *o) -> Bool
+	{
+		ContainModuleInterface *c = o->getContain();
+		return c != nullptr && c->isValidContainerFor(m, TRUE);
+	};
+	auto attackable = [&](Object *o) -> Bool
+	{
+		if (RA3WeaponStatuses::isOn(o, doNotAttack))
+			return FALSE;
+		for (Object *m : members)
+			if ((crate.of(o) && !m->isAirborneTarget()) || canEnter(m, o) ||
+			    m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
+				return TRUE;
+		return FALSE;
+	};
+	auto addOnce = [](std::vector<Object *> &list, Object *o)
+	{
+		if (std::find(list.begin(), list.end(), o) == list.end())
+			list.push_back(o);
+	};
+	// 8C6780: round each member
+	std::vector<Object *> hostiles, passives;
+	ms.wallsSeen = FALSE;
+	ms.tacticalInRange = FALSE;
+	ms.target = INVALID_ID;
+	const UnsignedInt bonusFrames = static_cast<UnsignedInt>(static_cast<Int>(micro->tempBonusTime * 15.0f));
+	for (Object *m : members)
+	{
+		if (now > ms.bonusFrame + bonusFrames)
+			ms.bonus = 1.0f;
+		if (ms.state == 1 && micro->retreatBonus > ms.bonus)
+		{
+			ms.bonus = micro->retreatBonus;
+			ms.bonusFrame = now;
+		}
+		else if (ms.state == 5 && micro->gatherBonus > ms.bonus)
+		{
+			ms.bonus = micro->gatherBonus;
+			ms.bonusFrame = now;
+		}
+		const Real r = m->getVisionRange() * micro->searchMultiplier * ms.bonus;
+		const Coord3D &at = *m->getPosition();
+		// the enemy that hit it in the last 5 s, wherever it is (7188A0; STAND-IN: its body's last damage)
+		const BodyModuleInterface *body = m->getBodyModule();
+		const UnsignedInt *hitAt = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+		const DamageInfo *hit = body != nullptr ? body->getLastDamageInfo() : nullptr;
+		if (hitAt != nullptr && hit != nullptr && *hitAt > 0 && *hitAt + 75 >= now)
+			if (Object *by = TheGameLogic->findObjectByID(hit->in.m_sourceID))
+				if (!by->isEffectivelyDead() && by->getTeam() != nullptr && m_player->getRelationship(by->getTeam()) == ENEMIES &&
+				    considered(by) && reachable(m, by))
+					addOnce(hostiles, by);
+		for (const Seen *s : m_foes)
+		{
+			Object *o = s->obj;
+			if (o->isEffectivelyDead())
+				continue;
+			const Real dx = o->getPosition()->x - at.x, dy = o->getPosition()->y - at.y;
+			if (dx * dx + dy * dy > r * r)
+				continue;
+			if (wallPiece.of(o) || wallHub.of(o) || wallSegment.of(o))
+			{
+				ms.wallsSeen = TRUE;
+				continue;
+			}
+			if (!considered(o) || !reachable(m, o))
+				continue;
+			if (harvester.of(o) || engineer.of(o) || (structure.of(o) && !garrison.of(o) && !baseDefense.of(o)))
+				addOnce(passives, o);
+			else
+				addOnce(hostiles, o);
+		}
+		// the operation's target in its circle (only until one member has it)
+		if (!ms.tacticalInRange)
+		{
+			if (tactical != nullptr)
+			{
+				const Real dx = tactical->getPosition()->x - at.x, dy = tactical->getPosition()->y - at.y;
+				if (dx * dx + dy * dy < r * r)
+				{
+					if (micro->engageTactical && attackable(tactical))
+						ms.target = tactical->getID();
+					ms.tacticalInRange = TRUE;
+				}
+			}
+			else
+			{
+				const Real dx = op.at.x - at.x, dy = op.at.y - at.y, dz = op.at.z - at.z;
+				if (dx * dx + dy * dy + dz * dz < r * r)
+					ms.tacticalInRange = TRUE;
+			}
+		}
+	}
+	// 8CDA90: the team's middle; the passive target nearest it
+	Coord3D center = {0.0f, 0.0f, 0.0f};
+	for (Object *m : members)
+	{
+		center.x += m->getPosition()->x;
+		center.y += m->getPosition()->y;
+		center.z += m->getPosition()->z;
+	}
+	if (!members.empty())
+	{
+		center.x /= static_cast<Real>(members.size());
+		center.y /= static_cast<Real>(members.size());
+		center.z /= static_cast<Real>(members.size());
+	}
+	Coord3D home;
+	const Bool haveHome = baseCenter(home);
+	auto ignored = [&](const Object *o) -> Bool
+	{
+		if (!micro->ignoreTargets.isSet() || !micro->ignoreTargets.matches(o, m_player))
+			return FALSE;
+		return !(haveHome && distance2(home, *o->getPosition()) <= micro->ignoreBaseDistance * micro->ignoreBaseDistance);
+	};
+	if (ms.target == INVALID_ID && micro->engagePassive)
+	{
+		Object *best = nullptr;
+		Real bestD = 0.0f;
+		for (Object *o : passives)
+		{
+			const Real dx = o->getPosition()->x - center.x, dy = o->getPosition()->y - center.y, dz = o->getPosition()->z - center.z;
+			const Real d = dx * dx + dy * dy + dz * dz;
+			if ((best == nullptr || d < bestD) && attackable(o) && !ignored(o))
+			{
+				best = o;
+				bestD = d;
+			}
+		}
+		if (best != nullptr)
+			ms.target = best->getID();
+	}
+	ms.hostiles = !hostiles.empty();
+	// the walls' test (8A4CB0: the free members of the last time; only with walls seen, else the last result kept)
+	Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+	if (ms.wallsSeen)
+	{
+		Object *x = ms.target != INVALID_ID ? TheGameLogic->findObjectByID(ms.target) : tacticalRaw;
+		ms.wallTest = x != nullptr ? x->getID() : INVALID_ID;
+		ms.wallObstacle = FALSE;
+		if (x != nullptr)
+		{
+			std::vector<Object *> freeMembers;
+			for (ObjectID id : ms.idle)
+				if (Object *m = TheGameLogic->findObjectByID(id))
+					if (!m->isEffectivelyDead())
+						freeMembers.push_back(m);
+			if (freeMembers.empty())
+				ms.wallTest = INVALID_ID;
+			else
+			{
+				UnsignedInt blocked = 0;
+				for (Object *m : freeMembers)
+				{
+					Object *w = nullptr;
+					const Int code = pf != nullptr ? pf->ra3FindChainCode(m, *m->getPosition(), *x->getPosition()) : -1;
+					if (code == 1 && viewBlockedByWall(m, x, &w))
+						++blocked;
+					if (diag)
+					{
+						// (prints only) each free member's test: 6AF910's code, the view (6A01A0 again), its current weapon
+						ObjectID by = INVALID_ID;
+						const Bool view = RA3AI::attackViewBlocked(m, *m->getPosition(), x, *x->getPosition(), &by);
+						const Object *b = by != INVALID_ID ? TheGameLogic->findObjectByID(by) : nullptr;
+						const Weapon *wp = m->getCurrentWeapon();
+						fprintf(stderr, "[aimicro]   f%u %u at %.0f %.0f code %d view %d by %u %s weapon %s los %d\n", now, (unsigned)m->getID(),
+						    m->getPosition()->x, m->getPosition()->y, code, (int)view, (unsigned)by, b != nullptr ? b->getTemplate()->getName().str() : "-",
+						    wp != nullptr ? wp->getName().str() : "-", wp != nullptr ? (int)wp->getTemplate()->isRA3AttackNeedsLineOfSight() : -1);
+					}
+				}
+				ms.wallObstacle = static_cast<double>(blocked) > static_cast<double>(freeMembers.size()) * static_cast<double>(micro->blockedToDestroyWalls);
+			}
+		}
+	}
+	// 8D2E80: its free members (STAND-IN: not getting out of the way, not on their way by transport, not crushing: a crusher is
+	// done once it is idle or its target gone)
+	const Bool lifting = op.lift == 1 || op.lift == 2 || op.lift == 4 || op.lift == 5;
+	for (auto it = ms.assigned.begin(); it != ms.assigned.end();)
+	{
+		Object *m = TheGameLogic->findObjectByID(it->first);
+		if (m == nullptr || std::find(t.members.begin(), t.members.end(), it->first) == t.members.end())
+		{
+			it = ms.assigned.erase(it);
+			continue;
+		}
+		if (it->second.crushing)
+		{
+			const Object *v = TheGameLogic->findObjectByID(it->second.target);
+			if (v == nullptr || v->isEffectivelyDead() || m->getAI() == nullptr || m->getAI()->isIdle())
+				it->second.crushing = FALSE;
+		}
+		++it;
+	}
+	ms.idle.clear();
+	for (Object *m : members)
+	{
+		if (m_dodging.count(m->getID()) || (lifting && std::find(op.lifted.begin(), op.lifted.end(), m->getID()) != op.lifted.end()))
+			continue;
+		auto a = ms.assigned.find(m->getID());
+		if (a != ms.assigned.end() && a->second.crushing)
+			continue;
+		ms.idle.push_back(m->getID());
+	}
+	// 8A4A20: its state
+	Object *target = ms.target != INVALID_ID ? TheGameLogic->findObjectByID(ms.target) : nullptr;
+	Bool attacked = FALSE;	// (88E9D0: a hostile's AI has one of its members for its victim or goal)
+	for (size_t k = 0; k < hostiles.size() && !attacked; ++k)
+	{
+		AIUpdateInterface *hai = hostiles[k]->getAI();
+		if (hai == nullptr)
+			continue;
+		const Object *victim = hai->getCurrentVictim();
+		const Object *goal = hai->getGoalObject();
+		for (Object *m : members)
+			attacked = attacked || m == victim || m == goal;
+	}
+	Bool alpha = FALSE;
+	if (target != nullptr && engineer.of(target))
+		for (const Seen &s : m_seen)
+			if ((s.relation == 8 || s.relation == 1) && structure.of(s.obj) && !baseDefense.of(s.obj) && !civilian.of(s.obj) &&
+			    distance2(*s.obj->getPosition(), *target->getPosition()) <= micro->alphaEngineerDistance * micro->alphaEngineerDistance)
+			{
+				alpha = TRUE;
+				break;
+			}
+	Int state = 8;
+	if (alpha)
+		state = 0;
+	else if (op.retreating)
+		state = 1;
+	else if (!attacked && ms.wallObstacle)
+		state = 9;
+	else if (!attacked && target != nullptr)
+		state = 6;
+	else if (ms.hostiles)
+	{
+		Bool able = FALSE;	// (8965F0)
+		for (size_t k = 0; k < hostiles.size() && micro->engageHostile && !able; ++k)
+			if (!ignored(hostiles[k]))
+				for (Object *m : members)
+					if (m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, hostiles[k], CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
+					{
+						able = TRUE;
+						break;
+					}
+		if (able)
+		{
+			Real mine = 0.0f, theirs = 0.0f;
+			strengthAt(center, RETREAT_RADIUS, mine, theirs);
+			const Real advantage = theirs > 0.0f ? mine / theirs : FLT_MAX;
+			if (target != nullptr && advantage > micro->cleanupAdvantage)
+				state = 3;
+			else if (micro->useGather && !attacked)
+				state = 5;
+			else
+				state = 2;
+		}
+		else
+			state = target != nullptr ? 6 : 8;
+	}
+	ms.prevState = ms.state;
+	ms.state = state;
+	// its orders
+	Object *wall = nullptr;
+	switch (state)
+	{
+		case 0:
+		case 6:
+			// 8C5D20: every free member at the target (those that go to crush it: not free any more)
+			for (size_t k = 0; k < ms.idle.size();)
+			{
+				Object *m = TheGameLogic->findObjectByID(ms.idle[k]);
+				if (m != nullptr && microOrder(t, *micro, m, target, 0))
+					ms.idle.erase(ms.idle.begin() + k);
+				else
+					++k;
+			}
+			break;
+		case 9:
+		{
+			// 8D33B0: the first free member whose view of it an enemy's wall blocks: every free member at that wall
+			Object *x = ms.wallTest != INVALID_ID ? TheGameLogic->findObjectByID(ms.wallTest) : nullptr;
+			if (x == nullptr)
+				break;
+			for (ObjectID id : ms.idle)
+				if (Object *m = TheGameLogic->findObjectByID(id))
+					if (viewBlockedByWall(m, x, &wall))
+						break;
+			if (wall != nullptr)
+				for (ObjectID id : ms.idle)
+					if (Object *m = TheGameLogic->findObjectByID(id))
+						microOrder(t, *micro, m, wall, 1);
+			break;
+		}
+		case 3:
+			// (8CDF20, STAND-IN: the free members not attacking anything at the target)
+			for (ObjectID id : ms.idle)
+				if (Object *m = TheGameLogic->findObjectByID(id))
+					if (m->getAI()->getCurrentVictim() == nullptr)
+						microOrder(t, *micro, m, target, 0);
+			break;
+		default:
+			break;
+	}
+	const Int teamIndex = static_cast<Int>(&t - &op.teams[0]);
+	if (reportFrames() && state != ms.prevState)
+	{
+		if (state == 9 && wall != nullptr)
+			say("%s: %s team %d -> %s (%s %u)", me, st.name, teamIndex, microStateName(state), wall->getTemplate()->getName().str(),
+			    (unsigned)wall->getID());
+		else
+			say("%s: %s team %d -> %s (%s)", me, st.name, teamIndex, microStateName(state),
+			    target != nullptr ? target->getTemplate()->getName().str() : "-");
+	}
+	if (diag)
+	{
+		Real nearest = -1.0f;
+		if (tactical != nullptr)
+			for (Object *m : members)
+			{
+				const Real d = sqrtf(distance2(*m->getPosition(), *tactical->getPosition()));
+				nearest = nearest < 0.0f || d < nearest ? d : nearest;
+			}
+		fprintf(stderr, "[aimicro] f%u %s %s team %d %s target %s %u walls %d obstacle %d test %u wall %u idle %d hostiles %d passives %d attacked %d nearest %.0f\n",
+		    now, me, st.name, teamIndex, microStateName(state), target != nullptr ? target->getTemplate()->getName().str() : "-",
+		    (unsigned)ms.target, (int)ms.wallsSeen, (int)ms.wallObstacle, (unsigned)ms.wallTest, wall != nullptr ? (unsigned)wall->getID() : 0u,
+		    (int)ms.idle.size(), (int)hostiles.size(), (int)passives.size(), (int)attacked, nearest);
+	}
 }

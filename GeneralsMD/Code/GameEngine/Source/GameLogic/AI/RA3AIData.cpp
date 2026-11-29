@@ -1005,6 +1005,28 @@ const MicroDef *microOf(const Sage::Asset *asset)
 	m->unitIdleTime = v.real("MaxUnitIdleTime", 10.0f);
 	m->unitIdleDistance = v.real("MaxUnitIdleDistanceChange", 50.0f);
 	m->blockedToDestroyWalls = v.real("FractionBlockedToDestroyWalls", 0.5f);
+	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) the state machine's fields (read whatever the switch: only
+	// updateTeamMicro uses them)
+	m->updateTime = v.real("UpdateTime", 1.0f);
+	m->engageHostile = v.boolean("EngageHostileTargets", true);
+	m->engagePassive = v.boolean("EngagePassiveTargets", true);
+	m->engageTactical = v.boolean("EngageTacticalTarget", true);
+	m->searchMultiplier = v.real("EnemySearchDistanceVisionMultiplier", 1.25f);
+	m->tempBonusTime = v.real("MinTimeToKeepTempVisionRangeBonus", 10.0f);
+	m->gatherBonus = v.real("GatherTempVisionRangeBonus", 1.5f);
+	m->retreatBonus = v.real("RetreatTempVisionRangeBonus", 1.5f);
+	m->armyDistance = v.real("MaxDistanceFromTeamToIncludeInArmy", 600.0f);
+	m->keepTargetMin = v.real("TimeToKeepTargetMin");
+	m->keepTargetMax = v.real("TimeToKeepTargetMax");
+	m->cleanupAdvantage = v.real("CleanupPowerAdvantage", 4.0f);
+	m->useGather = v.boolean("UseGatherState", true);
+	m->canSiege = v.boolean("CanUseSiegeState", true);
+	m->siegeBuffer = v.real("SiegeWeaponBuffer", 1.15f);
+	m->alphaHealth = v.real("AlphaStrikeTargetHealthPct", 0.5f);
+	m->alphaTimeToKill = v.real("AlphaStrikeTargetTimeToKill", 4.0f);
+	m->alphaEngineerDistance = v.real("AlphaStrikeEngineerDistanceFromStructure", 200.0f);
+	m->ignoreBaseDistance = v.real("MinDistanceFromBaseToIgnoreTargets");
+	m->ignoreTargets.compile(v.child("IgnoreTargets"));
 	const MicroDef *out = m.get();
 	c.micros[asset] = std::move(m);
 	return out;

@@ -108,6 +108,10 @@ void noticePower(const Object *source, const SpecialPowerTemplate *power, const 
 const AbilityDef *playerPowerOf(const Object *source, const SpecialPowerTemplate *power);
 /// (R8.8) how far round where it goes a player's power reaches (its weapon's damage radius, SearchRadius)
 Real reachOf(const AbilityDef &a);
+/// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) 6A01A0 (RA3FsmTable.cpp's attackViewBlocker, 69FED0's line, its
+/// current weapon's ATTACK_NEEDS_LINE_OF_SIGHT): the view from 'from' to the target (or 'to') is blocked; *blocker: what blocks
+/// it (INVALID_ID: the terrain, or nothing). The micromanager's walls (8963A0)
+Bool attackViewBlocked(Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker);
 }
 
 class RA3AIPlayer : public AIPlayer
@@ -400,10 +404,36 @@ private:
 	Plan m_plans[2];
 
 	// the strategy (saved)
+	/// OpenCNC (rules 4, E89 11-29, R42A-2 / R42A-6; GGC_RA3_AI_MICRO_STATE_OLD) a team's micromanager, as the original's
+	/// AIMicroManager object (8D98D0 / 8C6780 / 8CDA90 / 8A4A20; claude_docs/r42_result_A.md 2.2-2.5): RA3AIMicro.cpp
+	/// updateTeamMicro. Not saved (STAND-IN: after a load it begins again), not in the CRC
+	struct TeamMicro
+	{
+		Real acc = 0.0f;					///< the seconds since it thought (it thinks at UpdateTime)
+		Int state = 8;						///< (+0x198) its state (8A4A20: 0 ALPHA_STRIKE ... 6 OPEN_TARGET, 8 IDLE, 9 DEMOLISH_WALL)
+		Int prevState = 8;					///< (+0x19C) the one before
+		ObjectID target = INVALID_ID;		///< (+0x238) what it attacks (the operation's target in a circle, else a passive one)
+		Bool wallsSeen = FALSE;				///< (+0x268) a wall in a member's circle (this time)
+		Bool wallObstacle = FALSE;			///< (+0x269) the walls block most of its free members (kept while no wall is seen)
+		ObjectID wallTest = INVALID_ID;		///< (+0x26C) what the walls were tested against (kept likewise)
+		Bool tacticalInRange = FALSE;		///< (+0x245) the operation's target in a member's circle
+		Bool hostiles = FALSE;				///< (+0x244) a hostile target in a member's circle (or one that hit a member lately)
+		Real bonus = 1.0f;					///< (+0x274) the vision's temporary bonus ...
+		UnsignedInt bonusFrame = 0;			///< (+0x278) ... set then
+		std::vector<ObjectID> idle;			///< (+0x1BC) its free members (made after the targets: the walls' test reads the last)
+		struct Assigned
+		{
+			ObjectID target;
+			UnsignedInt until;
+			Bool crushing;
+		};
+		std::map<ObjectID, Assigned> assigned;	///< (+0x98) each member's target, until when; crushing it
+	};
 	struct Team
 	{
 		Int def;							///< the tactic's team template
 		std::vector<ObjectID> members;
+		TeamMicro micro;					///< (rules 4, E89) its micromanager (not saved)
 	};
 	struct Operation
 	{
@@ -422,6 +452,17 @@ private:
 		std::vector<Team> teams;
 	};
 	std::vector<Operation> m_ops;
+	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (Pathfinder::ra3Rules4Game)
+	static Bool microStateNew();
+	/// (E89) a team's micromanager (8D98D0): every frame its time; every UpdateTime its targets, its state, its orders
+	void updateTeamMicro( size_t op, Team &t );
+	/// (E89) 8C5850: the micromanager's order to a member at that target (flag 1: not to crush it); TRUE: it goes to crush it
+	Bool microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag );
+	/// (E89) 8963A0: the member's view of x is blocked by an enemy's WALL_PIECE; *blocker: what blocks it, written whenever
+	/// something does (the original's out-parameter: the last blocker read when no wall blocks; nullptr when it is gone)
+	Bool viewBlockedByWall( Object *m, Object *x, Object **blocker ) const;
+	/// (E89) the micromanager's state of the unit's team in that operation (-1: in none of its teams)
+	Int teamMicroState( size_t op, ObjectID id ) const;
 	/// (R8.6) an operation's transports and passengers (by transport) still there
 	void liftedOf( const Operation &op, std::vector<Object *> &transports, std::vector<Object *> &passengers ) const;
 	/// (R8.6) the passengers get in: TRUE while some still are to (at most BOARD_FRAMES from liftSince)

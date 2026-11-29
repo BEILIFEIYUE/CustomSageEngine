@@ -2001,6 +2001,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// order): 69FED0's attack view test (RA3FsmTable.cpp, attackViewBlocker)
 	if (ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT"))
 		s += "  RA3AttackNeedsLineOfSight = Yes\n";
+	// OpenCNC (rules 4, E89 11-29; GGC_RA3_WEAPON_LOS_FLAG_OLD) flagNamed is never true for a weapon (no XmlView: see
+	// IGNORE_WALL_RELATIONSHIP below), so RA3AttackNeedsLineOfSight above is never set; the flag by its bit too, WeaponFlagsType's
+	// 4 (AssetTypeWeaponTemplate.xsd's order, NONE 0; 69FED0's Bit_at172(weapon, 4), E1), a key of its own: read only by the skirmish
+	// AI micromanager's view test (RA3FsmTable.cpp RA3AI::attackViewBlocked, under rules 4); the units' own view tests as before
+	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 4))
+		s += "  RA3LineOfSightFlag = Yes\n";
 	// (r28 B 8.10, E1 + E2: the template's +172 bit 10, 713950 item 4) Flags IGNORE_WALL_RELATIONSHIP: a wall victim
 	// (WALL_PIECE / WALL_HUB) passes the direct victim filter whatever the relationship (SovietCrushWeapon,
 	// JapanEmperorMechaRushAttackWeapon): LogicPhysics.cpp ra3WeaponAffectsVictim. The weapon is no XmlView (flagNamed: never),

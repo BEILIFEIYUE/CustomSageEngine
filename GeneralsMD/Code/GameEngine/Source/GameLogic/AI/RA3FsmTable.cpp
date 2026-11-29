@@ -2335,7 +2335,8 @@ Bool resetGoalTaken( State *state, Int arg )
 }
 
 /// 69FED0's walk (F3-3, the wall), for 813540's 7F78D0
-Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker );
+Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker,
+	 Bool aiMicro = false );	// (E89: aiMicro, the skirmish AI micromanager's test)
 
 /// 7F5090's context of 82B560 / 82B7D0 (IDA round 22 A 22.1.6, f3e22.c E1): the owner, the goal object and the point T
 /// (the goal object's place, else the machine's point), the current weapon (none: no spot), the AI's surfaces (AI+528:
@@ -2782,6 +2783,20 @@ Bool kindOfNamedOld()
 	return old;
 }
 
+/// OpenCNC (rules 4, E89 11-29; GGC_RA3_WEAPON_LOS_FLAG_OLD) the weapon's ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4) as
+/// the import reads it by its bit (RA3LineOfSightFlag), for the skirmish AI micromanager's view test (8963A0 -> 6A01A0: its
+/// DEMOLISH_WALL); =1, or not rules 4: as before (never: the import's flagNamed was never true for a weapon). The units' own
+/// view tests (6A01A0 from the attack states, 7F7990) keep RA3AttackNeedsLineOfSight (never set): STAND-IN; on, they moved the
+/// trace-calibrated debris_t22g2 away from the original (the smoke e89ams1, claude_docs/aimicro_1129.md): our cell test there
+/// is Generals' (688370's context not exported)
+Bool microLineOfSight( const WeaponTemplate *t )
+{
+	if ( !t->isRA3LineOfSightFlag() )
+		return false;
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_LOS_FLAG_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON_LOS_FLAG_OLD")[0] == '1';
+	return Pathfinder::ra3Rules4Game() && !old;
+}
+
 /// 6A01A0 -> 69FED0 (IDA round 22 A 22.1.5 / change 11, f3e22.c E1): Generals'
 /// Pathfinder::isAttackViewBlockedByObstacle with the blocker's id (*blocker; none: the terrain, or nothing). No when
 /// the pathfinder's map is not ready (ours: no cells, nothing found) or the AI data's +207 (Generals'
@@ -2794,7 +2809,7 @@ Bool kindOfNamedOld()
 /// line (ours Pathfinder::iterateCellsAlongLine) on the target's layer (the owner's when that is the ground and the
 /// owner is not), the two ends in order (5BA910, 820830 / 81FB00 pass 1: the lower x, then y, first), with
 /// wallCellBlocks
-Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker )
+Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker, Bool aiMicro )
 {
 	*blocker = INVALID_ID;
 	Pathfinder *pathfinder = TheAI ? TheAI->pathfinder() : nullptr;
@@ -2802,7 +2817,8 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 		return false;
 	if ( const Weapon *weapon = obj->getCurrentWeapon() )
 	{
-		if ( !weapon->getTemplate()->isRA3AttackNeedsLineOfSight() )
+		// (E89, GGC_RA3_WEAPON_LOS_FLAG_OLD: the micromanager's test by the flag's bit; the units' as before)
+		if ( !( aiMicro ? microLineOfSight( weapon->getTemplate() ) : weapon->getTemplate()->isRA3AttackNeedsLineOfSight() ) )
 			return false;
 		const Bool clear = target ? weapon->isClearGoalFiringLineOfSightTerrain( obj, from, target )
 			: weapon->isClearGoalFiringLineOfSightTerrain( obj, from, to );
@@ -8957,6 +8973,16 @@ Bool ra3DisguiseByMachine( const Object *obj )
 	AIUpdateInterface *ai = const_cast<Object *>( obj )->getAI();
 	const SageMachine *machine = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
 	return machine != nullptr && machine->getMode() == 12 && SageFsm::nativeRow( obj, RA3States::HOLD_FIRE );
+}
+
+namespace RA3AI
+{
+/// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) attackViewBlocker (6A01A0) for the skirmish AI's micromanager
+/// (8963A0: RA3AIPlayer.h, RA3AIMicro.cpp)
+Bool attackViewBlocked( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker )
+{
+	return attackViewBlocker( obj, from, target, to, blocker, true );
+}
 }
 
 namespace

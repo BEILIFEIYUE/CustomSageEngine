@@ -374,6 +374,11 @@ public:
 	/// (GZ5 A) a way for a kind of unit (its locomotor set, no object) from one point to the other: each moved to the nearest
 	/// 20-unit cell it may stand on (ra3NearestStand20), then 6AF3A0 + 68B050 (ra3PointFindChainCore, ignore 0, not human)
 	Bool ra3AIReach( const LocomotorSet &set, const Coord3D &from, const Coord3D &to ) const;
+	/// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) 6AF910 (fc31.c, E1: 6AF3A0 with the object's own locomotor
+	/// set, ignore 0): ra3PointFindChain's code for obj from one point to the other (1: no way there; a building's centre cell: 1).
+	/// The skirmish AI's micromanager's walls test (8A4CB0)
+	Int ra3FindChainCode( const Object *obj, const Coord3D &from, const Coord3D &to ) const
+	 { return ra3PointFindChain( obj, from, to, nullptr, INVALID_ID ); }
 	/// (GZ5 A) the nearest 20-unit cell around p (within radius) whose cell 69BAB0 lets these surfaces stand on (ignore 0): its
 	/// centre; FALSE when none. STAND-IN (ours: rings out from p's cell, the nearest centre wins, the first found on a tie)
 	Bool ra3NearestStand20( LocomotorSurfaceTypeMask surfaces, UnsignedInt mask, const Coord3D &p, Real radius, Coord3D &out ) const;

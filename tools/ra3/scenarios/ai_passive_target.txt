@@ -1,0 +1,47 @@
+# The skirmish AI's team micromanager, its passive targets (rules 4, GGC_RA3_AI_MICRO_STATE_OLD; claude_docs/aimicro_1129.md,
+# r42_result_A.md 2.2, R42A-1 / R42A-2): every UpdateTime (StandardMicroManager 0.5 s) each team sorts the enemies within its
+# members' vision x EnemySearchDistanceVisionMultiplier (a Hammer: 200 x 1.8 = 360) into walls, passive targets (HARVESTER,
+# ENGINEER, a STRUCTURE that is not a GARRISON nor an FS_BASE_DEFENSE) and hostile ones; with no tactical target in a member's
+# circle it takes the passive target nearest the team (8CDA90, E1) and its free members attack it (OPEN_TARGET, 8C5850: message
+# 525). Here a hard Soviet computer (p2, 12 Hammers given) against an Allied player (p3) who does nothing and has, besides its
+# construction yard, two oil derricks (OilDerrick: NEUTRAL_TECH, no target heuristic of BalancedCleanup takes them): tc at
+# 3800 1700 by the way its first attack (BalancedCleanup, t 1822) takes to the yard, tb at 2600 1000 off that way. Now: the team
+# attacks tc on its way (t 2253 "BalancedCleanup team 0 -> OPEN_TARGET (OilDerrick)": 995 of 1500 left at t 2400, 23 % at
+# t 2500, gone by t 2700), then the yard once it is in a member's circle (t 2869, the nearest Hammer 356 from it; 3510 of 4000
+# left at t 3000, gone by t 3300); tb is never seen.
+# GGC_RA3_AI_MICRO_STATE_OLD=1 (as before): no derrick is attacked (the computer's guarding units do not attack a building by
+# themselves since GGC_RA3_AUTOACQ_KIND_OLD, as in the original), nor the yard (its attack's ARRIVED order: AQ-5 / AQ-12).
+# (The E89 11-29 calibrations, build/e89/amc1 amc_passive, amc6 amc_pt2 d / o / w1 / w2, RA3_AI_REPORT=10 GGC_DIAG_AIMICRO=1;
+# GGC_RA3_WEAPON_LOS_FLAG_OLD does not change it: w2 = d.)
+# (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states.
+
+players: 2
+observe: on
+ai p2: hard
+faction: Soviet Allies
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
+0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn tb p3 OilDerrick at 2600 1000 facing 0
+0: spawn tc p3 OilDerrick at 3800 1700 facing 0
+0: find yd AlliedConstructionYard at 5484 1276
+every 600: report h12 tb tc yd
+4400: expect tc healthpct = 100
+5000: ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc healthpct < 100
+6000: ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect tc dead
+7600: ifr4new GGC_RA3_AI_MICRO_STATE_OLD expect yd dead
+7600: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect tc healthpct = 100
+7600: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect yd healthpct = 100
+7600: expect tb healthpct = 100
+7610: quit

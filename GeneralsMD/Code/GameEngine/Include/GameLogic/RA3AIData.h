@@ -276,6 +276,28 @@ struct MicroDef
 	Real unitIdleTime = 10.0f;				///< (seconds) MaxUnitIdleTime: a unit that moved less than ...
 	Real unitIdleDistance = 30.0f;			///< ... MaxUnitIdleDistanceChange in that time is stuck
 	Real blockedToDestroyWalls = 0.5f;		///< FractionBlockedToDestroyWalls: that much of a team stuck: it breaks the walls near
+	// OpenCNC (rules 4, E89 11-29, R42A-2 / R42A-18; GGC_RA3_AI_MICRO_STATE_OLD) the team micromanager's state machine
+	// (RA3AIMicro.cpp updateTeamMicro): the names and defaults as the XSD's (AssetTypeAIMicroManager.xsd), the offsets as our
+	// layout table (RA3AILayout.inl, E2)
+	Real updateTime = 1.0f;					///< (seconds) UpdateTime: it thinks this often
+	Bool engageHostile = TRUE;				///< EngageHostileTargets
+	Bool engagePassive = TRUE;				///< EngagePassiveTargets
+	Bool engageTactical = TRUE;				///< EngageTacticalTarget
+	Real searchMultiplier = 1.25f;			///< EnemySearchDistanceVisionMultiplier: its members look this far (times their vision)
+	Real tempBonusTime = 10.0f;				///< (seconds) MinTimeToKeepTempVisionRangeBonus
+	Real gatherBonus = 1.5f;				///< GatherTempVisionRangeBonus
+	Real retreatBonus = 1.5f;				///< RetreatTempVisionRangeBonus
+	Real armyDistance = 600.0f;				///< MaxDistanceFromTeamToIncludeInArmy
+	Real keepTargetMin = 0.0f, keepTargetMax = 0.0f;	///< (seconds) TimeToKeepTargetMin, ...Max
+	Real cleanupAdvantage = 4.0f;			///< CleanupPowerAdvantage
+	Bool useGather = TRUE;					///< UseGatherState
+	Bool canSiege = TRUE;					///< CanUseSiegeState
+	Real siegeBuffer = 1.15f;				///< SiegeWeaponBuffer
+	Real alphaHealth = 0.5f;				///< AlphaStrikeTargetHealthPct
+	Real alphaTimeToKill = 4.0f;			///< AlphaStrikeTargetTimeToKill
+	Real alphaEngineerDistance = 200.0f;	///< AlphaStrikeEngineerDistanceFromStructure
+	Real ignoreBaseDistance = 0.0f;			///< MinDistanceFromBaseToIgnoreTargets
+	ObjectFilter ignoreTargets;				///< IgnoreTargets
 };
 /// a micromanager, compiled once a game (nullptr: none)
 const MicroDef *microOf(const Sage::Asset *asset);
