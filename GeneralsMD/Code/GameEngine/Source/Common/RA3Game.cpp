@@ -4106,6 +4106,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s: no status %s", t, c.line, w[0].c_str(), w[2].c_str());
 				continue;
 			}
+			if (w[1] == "addmodifier" && w.size() >= 3)
+			{
+				// OpenCNC (E83 11-29, the upgrade package; a test's cheat) the AttributeModifier of that name added now, as a
+				// weapon's nugget adds it (RA3AttributeModifierPool::add): AttributeModifer_CryoBeam_02 (the Cryo beam's first level)
+				RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
+				if (!pool || !pool->add(AsciiString(w[2].c_str())))
+					scn("t=%u line %d: %s: no modifier %s%s", t, c.line, w[0].c_str(), w[2].c_str(), pool ? "" : " (no pool)");
+				continue;
+			}
 			if (w[1] == "charge" && w.size() >= 3)
 			{
 				// (R6.8) its power ready now (a superweapon's long charge skipped)
@@ -4262,6 +4271,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "research" && w.size() >= 3)
 			{
+				// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
+				// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
 				// (R6.5) <building> research <RA3_Upgrade>: as the player's upgrade button (in its command set, the money, not
 				// had yet; a construction yard: its main queue free), into its production queue
 				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
@@ -4269,7 +4280,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				Player *owner = o->getControllingPlayer();
 				const char *why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it" :
-				                  (owner && u->calcCostToBuild(owner) > owner->getMoney()->countMoney()) ? "not enough money" :
+				                  (owner && !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && u->calcCostToBuild(owner) > owner->getMoney()->countMoney()) ? "not enough money" :
 				                  (cq && cq->mainBusy()) ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
 				if (why)
 					scn("t=%u line %d: %s cannot research %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);

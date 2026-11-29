@@ -288,8 +288,10 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			what = u ? u->getUpgradeName().str() : "?";
+			// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
+			// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
 			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it"
-			    : u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
+			    : !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
 			    : cq && cq->mainBusy() ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
 			break;
 		}

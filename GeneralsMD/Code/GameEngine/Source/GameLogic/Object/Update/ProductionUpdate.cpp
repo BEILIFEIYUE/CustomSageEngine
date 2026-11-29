@@ -55,6 +55,7 @@
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E83 11-29, AM-9: the factory's PRODUCTION modifier)
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
@@ -191,6 +192,16 @@ Bool ProductionUpdate::ra3PaysAsBuilt( const Object *factory )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E83 11-29, UG-1): see ProductionUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool ProductionUpdate::ra3UpgradePaysAsBuilt( const Object *factory )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PAY_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && factory &&
+	       OpenCNCRules::ruleSetOf( factory ) == OpenCNCRules::RULESET_RA3;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 ProductionEntry::~ProductionEntry()
 {
@@ -300,7 +311,7 @@ Bool ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 
 	// sanity check to make sure we can build this upgrade
 	if( upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER &&
-			TheUpgradeCenter->canAffordUpgrade( player, upgrade ) == FALSE )
+			!ra3UpgradePaysAsBuilt( getObject() ) && TheUpgradeCenter->canAffordUpgrade( player, upgrade ) == FALSE )
 		return FALSE;
 	else if( upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT &&
 					 (getObject()->hasUpgrade( upgrade ) == TRUE ||
@@ -336,7 +347,11 @@ Bool ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 
 	// take the cost for the build away from the player
 	Money *money = player->getMoney();
-	money->withdraw( upgrade->calcCostToBuild( player ) );
+	// OpenCNC (rules 4, E83 11-29, UG-1; 7898A0, E1 + E2: the entry's +48 = 547140's price, nothing withdrawn) queued, its price
+	// is only noted; it is paid for step by step as it is made (update). GGC_RA3_UPGRADE_PAY_OLD=1: all now, as before
+	const Bool ra3Pays = ra3UpgradePaysAsBuilt( getObject() );
+	if( !ra3Pays )
+		money->withdraw( upgrade->calcCostToBuild( player ) );
 
 	// allocate a new production entry
 	ProductionEntry *production = newInstance(ProductionEntry);
@@ -346,6 +361,12 @@ Bool ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 	production->m_upgradeToResearch = upgrade;
 	production->m_productionID = PRODUCTIONID_INVALID;  // not needed for upgrades, you can only have one of
 																	 // this type in the queue
+	if( ra3Pays )
+	{
+		production->m_ra3PaysAsBuilt = TRUE;
+		production->m_ra3Cost = upgrade->calcCostToBuild( player );
+		production->m_ra3Paid = 0;
+	}
 
 	// tie to the end of the production queue
 	addToProductionQueue( production );
@@ -628,6 +649,26 @@ static Bool ra3DepQueueCancelOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E83 11-29, UG-3) rules 4 and GGC_RA3_PROD_FLOATSUM_OLD not set: an upgrade's progress a float summed as the
+	original's (update); units as before (UG-3b: an original replay to check first) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3UpgradeFloatSumOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PROD_FLOATSUM_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E83 11-29, AM-9) rules 4 and GGC_RA3_ATTRMOD_PRODUCTION_OLD not set: the factory's PRODUCTION attribute
+	modifier divides the total frames (update) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3AttrModProductionOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_PRODUCTION_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, MC-1 GD-2; 7BA770's unit branch, E2: the unit's template checker {player, factory, 0}, 4E2C10) what the
     unit needs (its Prerequisites: its GameDependency, and the object upgrades on the factory) not met now */
 //-------------------------------------------------------------------------------------------------
@@ -782,10 +823,65 @@ UpdateSleepTime ProductionUpdate::update()
 	else
 		totalProductionFrames = production->m_upgradeToResearch->calcTimeToBuild( player );
 
+	// OpenCNC (rules 4, E83 11-29, AM-9; 6F4C30, E1: 4DAA10(the pool, 13) found -> (int)(float)((float)frames / its value)) a
+	// factory with a PRODUCTION attribute modifier (the Cryo beam's AttributeModifer_CryoBeam_02 .. _10: 0.8 .. 0.0001) takes
+	// that much longer, a unit or an upgrade; STAND-IN: the value as our pool multiplies them (AM-1: 4DAA10's fold); never under
+	// one frame (6F4870). GGC_RA3_ATTRMOD_PRODUCTION_OLD=1: none, as before
+	if( ra3AttrModProductionOn() )
+	{
+		const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( us );
+		if( pool && pool->has( RA3AttributeModifierPool::PRODUCTION ) )
+		{
+			totalProductionFrames = (Int)( INT_TO_REAL( totalProductionFrames ) / pool->multiplier( RA3AttributeModifierPool::PRODUCTION ) );
+			if( totalProductionFrames < 1 )
+				totalProductionFrames = 1;
+		}
+	}
+
+	// OpenCNC (rules 4, E83 11-29, UG-3 / UG-1; 7BA770 LABEL_44 -> 6F4870 / 70F440 / 6F4D00, E1 + E2: bridge20.c / .asm,
+	// round 15's 70F440.asm) an upgrade as the original makes it: each update its step = 100 / the frames now (a float,
+	// the frames asked again every update: low power, the modifier), next = min(100, progress + step); one paid for as it
+	// is made (UG-1) first pays what next comes to: (int)(float)ceil((float)(price x next) x 0.01f) (the x87 at single
+	// precision, r32 C), never more than the price, less what is paid; short of the money nothing this update (no step);
+	// then progress = next, and (7BA770, E2: price 0 only) a second step for one with no price; done in the update its
+	// progress reaches 100 (6F4D00; 70F5E0 false for upgrades): 150 frames -> 151, 225 -> 226, 450 -> 451. Units as before
+	// (UG-3b). GGC_RA3_PROD_FLOATSUM_OLD=1: frames / total, as before
+	const Bool ra3FloatSum = production->m_type == PRODUCTION_UPGRADE && ra3UpgradeFloatSumOn();
+	if( ra3FloatSum )
+	{
+		const Real step = 100.0f / INT_TO_REAL( totalProductionFrames < 1 ? 1 : totalProductionFrames );
+		Real next = production->m_percentComplete + step;
+		if( next >= 100.0f )
+			next = 100.0f;
+		if( production->m_ra3PaysAsBuilt )
+		{
+			Real share = INT_TO_REAL( production->m_ra3Cost ) * next;
+			share = share * 0.01f;
+			Int due = (Int)(Real)ceil( (double)share );
+			if( due > production->m_ra3Cost )
+				due = production->m_ra3Cost;
+			if( production->m_ra3Paid < due )
+			{
+				const Int pay = due - production->m_ra3Paid;
+				Money *money = player->getMoney();
+				if( money->countMoney() < (UnsignedInt)pay )
+					return UPDATE_SLEEP_NONE;
+				money->withdraw( pay, FALSE );
+				production->m_ra3Paid += pay;
+			}
+		}
+		production->m_percentComplete = next;
+		production->m_framesUnderConstruction++;
+		if( production->m_upgradeToResearch->calcCostToBuild( player ) == 0 )
+			production->m_percentComplete += step;
+	}
+
 	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5: 70F440): a unit paid for as it is made pays, for each step, what its
 	// progress then comes to (the price times the progress, rounded up, never more than the price) less what is paid;
 	// short of that, the step is not made (nothing is paid in part: it waits)
-	if( production->m_type == PRODUCTION_UNIT && production->m_ra3PaysAsBuilt && production->m_ra3Paid < production->m_ra3Cost )
+	// (rules 4, E83 11-29, UG-1) an upgrade paid for as it is made (ra3UpgradePaysAsBuilt) without the float progress
+	// (GGC_RA3_PROD_FLOATSUM_OLD=1) pays here as the units do; m_ra3PaysAsBuilt is only set on an upgrade by UG-1 (=1: as before)
+	if( !ra3FloatSum && production->m_ra3PaysAsBuilt && production->m_ra3Paid < production->m_ra3Cost )
 	{
 		Real next = totalProductionFrames > 0
 			? INT_TO_REAL( production->m_framesUnderConstruction + 1 ) / INT_TO_REAL( totalProductionFrames ) * 100.0f : 100.0f;
@@ -806,12 +902,16 @@ UpdateSleepTime ProductionUpdate::update()
 	}
 
 	// increase the frames we've been under production for
-	production->m_framesUnderConstruction++;
+	// (rules 4, E83 11-29, UG-3: the float path above has done both)
+	if( !ra3FloatSum )
+	{
+		production->m_framesUnderConstruction++;
 
-	// figure out our percent complete
-	production->m_percentComplete = INT_TO_REAL( production->m_framesUnderConstruction ) /
-																	INT_TO_REAL( totalProductionFrames ) *
-																	100.0f;
+		// figure out our percent complete
+		production->m_percentComplete = INT_TO_REAL( production->m_framesUnderConstruction ) /
+		                                INT_TO_REAL( totalProductionFrames ) *
+		                                100.0f;
+	}
 
 	// if we've reached 100% or more we're done, tada!
 	if( production->m_percentComplete >= 100.0f )
@@ -1219,7 +1319,15 @@ Bool ProductionUpdate::cancelUpgrade( ProductionEntry *production )
 
 	// refund money back to the player
 	Money *money = player->getMoney();
-	money->deposit( production->m_upgradeToResearch->calcCostToBuild( player ), TRUE, FALSE );
+	// OpenCNC (rules 4, E83 11-29, UG-1; 799250, E1: the entry's +104) one paid for as it is made: what was paid; else (and
+	// GGC_RA3_UPGRADE_PAY_OLD=1) all of it, as before
+	if( production->m_ra3PaysAsBuilt )
+	{
+		if( production->m_ra3Paid > 0 )
+			money->deposit( production->m_ra3Paid, TRUE, FALSE );
+	}
+	else
+		money->deposit( production->m_upgradeToResearch->calcCostToBuild( player ), TRUE, FALSE );
 
 	// remove this production from the queue
 	removeFromProductionQueue( production );

@@ -682,7 +682,8 @@ int gCommands(lua_State *L)
 			why = had ? "already had" : !o->canProduceUpgrade(u) ? "no button for it"
 			    : researching ? "being researched"
 			    : !buttonOld && !u->ra3Allows(o) ? "no prerequisite"
-			    : owner && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
+			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (Q2: STAND-IN as the units')
+			    : owner && !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
 		}
 		if (!kind)
 			continue;

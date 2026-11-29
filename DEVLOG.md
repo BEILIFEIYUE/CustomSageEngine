@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 升级包：研究边造边扣钱、低电变慢、进度浮点累加、冷冻射线拖慢生产（UG-1 / UG-2 / UG-3 / UG-6、AM-9）
+- **现象**：我们研究科技要先有全价、一次扣清、取消全退；低电不影响研究；15 s / 30 s 的科技正好 225 / 450 帧完成；冷冻射线照工厂不影响生产。原版：不要钱就能点、边造边扣、钱光了停住、取消退已付；低电只剩 30–50 % 速度；浮点累加，225 / 450 帧的要 226 / 451 次更新；冷冻工厂按折算拉长。
+- **原因**：升级走的是将军的一次扣钱；UpgradeTemplate::calcTimeToBuild 没看电（将军原码 @todo）；进度按帧数 / 总帧；ProductionUpdate 不读 PRODUCTION 属性修改。
+- **依据**：claude_docs/upgrade_audit_1129.md 四（7898A0 / 70F440 / 799250 / 547090 / 547140 / 6F4C30 / 6F4870 / 6F4D00 r15、83B0C0 / 7DF870 r12、7BA770 bridge20.c / .asm r20，E1 + E2）、attrmod_audit_1129.md AM-9；t23c E3（单位退已付）；用户 trace t42u（第 42 轮 trace.tsv，E3）：300 帧单位的 248 个进度值和 float32 累加逐位相同（第 100 步 33.3334）、第 300 步完成，已付 = ceil(价 × p × 0.01)（1400 × 79.3334 % → 1111）。
+- **改动**：规则 4 下四个开关（=1 照旧）：GGC_RA3_UPGRADE_PAY_OLD（排队不查钱不扣钱、每步扣 (int)(float)ceil((float)(价 × next) × 0.01f) − 已付、钱不够不前进、取消 / 卖楼退已付；命令、场景直接模式、界面不再要全价，Q2 STAND-IN 照单位）、GGC_RA3_UPGRADE_POWER_OLD（总帧 = trunc((BuildTime ÷ 电力率) × 15)，率照 83B0C0，G STAND-IN 1）、GGC_RA3_PROD_FLOATSUM_OLD（只升级：步 = 100f / 总帧，p = min(100, p + 步)，价 0 再加一步（原版 bug 照抄，UP-5），p ≥ 100 当次完成）、GGC_RA3_ATTRMOD_PRODUCTION_OLD（工厂有 PRODUCTION 修改时总帧 = trunc(总帧 ÷ 折算)，单位和升级；折算 STAND-IN 连乘，AM-1）；UG-6 无开关：导入 Options（RA3UpgradeOptions），存 getRA3Options，没有读者（GD-5 用）；场景动词 addmodifier；新场景 upgrade_pay / upgrade_power / upgrade_frames / production_modifier；tech 34、commands 64、dep_unpack 40 / 50、game_japan 62 / 63 改 ifr4old 旧值 + ifr4new 新值（(a)，协调方按用户 11-28 00:46 常设准许代批）。
+- **冒烟 e83ugs1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组相同）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 204）CRC 0 差；d = h（g3 规则 3）；g4 / ax 新红只有上面 9 行（本包已改），已知红 aiwalls 149 / 150、aikind_tech 35 / 37 照旧；电脑局 6 / 21、br 4、g4 5（ai2、game_japan、pf_survey2 / 3 / 5）、ax 1（orig_test5）、m4n（d ≠ 录像，269，= h）的 CRC 变化只记录；改过的 4 个场景标定 e83ugc3 d / o 都过。
+- **记录**：claude_docs/upgpkg_1129.md、upgpkg_rows.txt；E83 做，协调方批。
+- **改动文件**：ProductionUpdate.cpp / .h、Upgrade.cpp / .h、SageObjectImport.cpp、RA3Commands.cpp、RA3Game.cpp、RA3GameAPI.cpp、RA3AttributeModifierPool.h，新场景 4 个，tech.txt、commands.txt、dep_unpack.txt、game_japan.txt，DEVLOG.md。
+
 ### 红警 3 · 规则 4 帝国矿车倒矿与电脑精炼厂位置包：DUMP_ORE（MonitorConditionUpdate）、电脑精炼厂先试矿点建议位置、别的楼避开精炼厂位置
 - **现象**：帝国矿车装着货掏出机枪，原版 7 帧后把货倒在地上（一堆矿，1 秒后沉下去），我们货一直在车上；电脑的精炼厂 16 个方向全圆找位、门朝基地、多找一圈，原版先放在矿点正前方 180 的建议位置、门朝矿点；电脑别的楼会压精炼厂该放的位置。
 - **原因**：MonitorConditionUpdate 没导入（导入时跳过）；findRefineryPlace 不是原版 8C2370 的找法，也没有 88BD30 的避让。

@@ -191,6 +191,11 @@ public:
 	                                       !m_ra3DepForbiddenConditions.empty() || !m_ra3DepRequiredConditionsAny.empty() ||
 	                                       !m_ra3DepRequiredStatusAny.empty() || m_ra3DepNeedsItself; }
 
+	/// OpenCNC (E83 11-29, UG-6; 547140 / 4D7C00, E1 / E2) Red Alert 3's Options of it, one value (DO_NOT_TRANSFER 0,
+	/// PERSISTS_IN_CAMPAIGN 1, NO_UPGRADE_DISCOUNT 2, OBJECT_UPGRADE_PROJECTED 3; not written: 0, as DO_NOT_TRANSFER); the
+	/// original's readers test its bits (547140: & 2, no discount; 4D7C00: & 3). No reader here yet (GD-5)
+	Int getRA3Options() const { return m_ra3Options; }
+
 	/** OpenCNC (rules 4, MC-1 L1: GD-3 / GD-7 / GD-8; r41_result_A 2.2, E2: 4E2C10 -> 4DEA60 / 4D7E00 / 4D7E80;
 	    claude_docs/gamedep_audit_1128.md) rules 4 and GGC_RA3_DEP_FORBIDMC_OLD not set: a GameDependency is read in full and
 	    in the original's order, on the one object doing the thing (the building researching the upgrade, the unit using the
@@ -249,6 +254,7 @@ protected:
 	std::vector<AsciiString> m_ra3DepRequiredConditionsAny;
 	std::vector<AsciiString> m_ra3DepRequiredStatusAny;	///< (Red Alert 3's statuses)
 	Bool m_ra3DepNeedsItself;	///< (its NeededUpgrade names itself: never researched)
+	Int m_ra3Options;	///< OpenCNC (E83 11-29, UG-6): RA3UpgradeOptions (getRA3Options)
 
 	/// INI field table
 	static const FieldParse m_upgradeFieldParseTable[];		///< the parse table

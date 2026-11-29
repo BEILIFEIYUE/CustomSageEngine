@@ -37,7 +37,9 @@ every 30: report jb mcv ay ay2 am
 22: expect jb nocondition STRUCTURE_UNPACKING
 23: jb research RA3_Upgrade_JapanBarracksTech2
 25: expect jb queue = 1
-25: expect money = 9500
+# (rules 4, E83 11-29, UG-1: an upgrade queued without the money, paid for step by step as it is made: 7898A0 / 70F440)
+25: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 9500
+25: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 9997
 # B: STRUCTURE_UNPACKING again with it queued: cancelled, its money back (old: it goes on)
 40: jb condition STRUCTURE_UNPACKING
 42: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect jb queue = 0
@@ -47,7 +49,8 @@ every 30: report jb mcv ay ay2 am
 50: jb condition STRUCTURE_UNPACKING off
 52: jb research RA3_Upgrade_JapanBarracksTech2
 54: expect jb queue = 1
-54: expect money = 9500
+54: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 9500
+54: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 9997
 # (30 s: queued at 7 the old way, at 52 the new)
 470: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
 470: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect jb upgraded RA3_Upgrade_JapanBarracksTech2

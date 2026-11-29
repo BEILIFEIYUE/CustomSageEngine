@@ -248,6 +248,11 @@ public:
 	/// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): units this factory makes are paid for as they are made, not when
 	/// queued (the Red Alert 3 rule set; GGC_RA3_PAY_OLD=1: when queued, as Generals)
 	static Bool ra3PaysAsBuilt( const Object *factory );
+	/// OpenCNC (rules 4, E83 11-29, UG-1; 7898A0 / 70F440 / 799250, E1 + E2) upgrades it researches are queued without the
+	/// money (only their price noted), paid for step by step as they are made and given back as paid; also the research
+	/// button and command (Q2 not answered: STAND-IN as the units', 723F50). GGC_RA3_UPGRADE_PAY_OLD=1: as before (all paid
+	/// when queued, all given back)
+	static Bool ra3UpgradePaysAsBuilt( const Object *factory );
 
 	virtual UpdateSleepTime update() override;					///< the update
 

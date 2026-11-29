@@ -680,6 +680,7 @@ std::string Importer::upgrade(uint32_t id)
 	uint32_t type = 1;
 	float buildTime = 0;
 	int32_t cost = 0;
+	uint32_t options = 0;	// (E83 11-29, UG-6) its Options (one value), Red Alert 3 / Uprising
 	// (2026-10-30) Red Alert 3, Uprising: what the player must have to research it (GameDependency: every RequiredObject,
 	// every NeededUpgrade: Advanced Clearance needs a refinery, Top Secret the Advanced; UpgradeTemplate::ra3Allows)
 	std::string requiredObjects, needs;
@@ -690,6 +691,8 @@ std::string Importer::upgrade(uint32_t id)
 		type = t.getU32("Type", 1);
 		buildTime = t.getFloat("BuildTime");
 		cost = t.getInt("BuildCost");
+		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			options = t.getU32("Options", 0);
 		const TokenObject dep = t.object("GameDependency");
 		const bool prereqOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
 		if (dep.valid() && !prereqOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
@@ -716,6 +719,10 @@ std::string Importer::upgrade(uint32_t id)
 	res.upgradeIni += std::string("  Type = ") + (type == 0 ? "PLAYER" : "OBJECT") + "\n";
 	res.upgradeIni += "  BuildTime = " + num(buildTime) + "\n";
 	res.upgradeIni += "  BuildCost = " + std::to_string(cost) + "\n";
+	// (E83 11-29, UG-6; 547140 / 4D7C00, E1 / E2: their readers test its bits) kept by the engine (UpgradeTemplate::getRA3Options;
+	// no reader yet: GD-5); 0 (DO_NOT_TRANSFER, or not written) not written
+	if (options != 0)
+		res.upgradeIni += "  RA3UpgradeOptions = " + std::to_string(options) + "\n";
 	if (!requiredObjects.empty())
 		res.upgradeIni += "  RA3RequiredObjects =" + requiredObjects + "\n";
 	if (!needs.empty())

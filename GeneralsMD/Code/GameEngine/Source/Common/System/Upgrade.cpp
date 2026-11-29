@@ -36,6 +36,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/GameLogic.h"	// (rules 4, E83 11-29, UG-2: ra3PowerRate)
 #include "Common/LogicSwitch.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
@@ -137,6 +138,7 @@ const FieldParse UpgradeTemplate::m_upgradeFieldParseTable[] =
 	{ "RA3DepRequiredConditionsAny",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepRequiredConditionsAny ) },
 	{ "RA3DepRequiredStatusAny",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepRequiredStatusAny ) },
 	{ "RA3DepNeedsItself",	INI::parseBool,	nullptr, offsetof( UpgradeTemplate, m_ra3DepNeedsItself ) },
+	{ "RA3UpgradeOptions",	INI::parseInt,	nullptr, offsetof( UpgradeTemplate, m_ra3Options ) },	// (E83 11-29, UG-6)
 	{ nullptr,						nullptr,												 nullptr, 0 }
 
 };
@@ -154,6 +156,7 @@ UpgradeTemplate::UpgradeTemplate()
 	m_buttonImage = nullptr;
 	m_academyClassificationType = ACT_NONE;
 	m_ra3DepNeedsItself = FALSE;
+	m_ra3Options = 0;
 
 }
 
@@ -288,6 +291,34 @@ Bool UpgradeTemplate::ra3DepConditionsAllow( const Object *o, const std::vector<
 //-------------------------------------------------------------------------------------------------
 /** Calculate the time it takes (in logic frames) for a player to build this UpgradeTemplate */
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E83 11-29, UG-2; 83B0C0, E1 + E2: SSE floats) the player's power rate as the original's: the ratio =
+	production / consumption, at most 1 (1 with no consumption; 0 while its power is sabotaged: STAND-IN for 83B0C0's list
+	at the power's +0x20 not empty); rate = 1 - (1 - ratio) x LowEnergyPenaltyModifier, at least MinLowEnergyProductionSpeed,
+	at most MaxLowEnergyProductionSpeed when the ratio is under 1; 0.01 when not over 0. The units' (ThingTemplate::
+	calcTimeToBuild) as before */
+static Real ra3PowerRate( const Player *player )
+{
+	const Energy *energy = player->getEnergy();
+	Real ratio = 1.0f;
+	if( TheGameLogic->getFrame() < energy->getPowerSabotagedTillFrame() )
+		ratio = 0.0f;
+	else if( energy->getConsumption() != 0 )
+	{
+		ratio = INT_TO_REAL( energy->getProduction() ) / INT_TO_REAL( energy->getConsumption() );
+		if( ratio > 1.0f )
+			ratio = 1.0f;
+	}
+	Real rate = 1.0f - ( 1.0f - ratio ) * TheGlobalData->m_LowEnergyPenaltyModifier;
+	if( rate <= TheGlobalData->m_MinLowEnergyProductionSpeed )
+		rate = TheGlobalData->m_MinLowEnergyProductionSpeed;
+	if( ratio < 1.0f && TheGlobalData->m_MaxLowEnergyProductionSpeed <= rate )
+		rate = TheGlobalData->m_MaxLowEnergyProductionSpeed;
+	if( rate <= 0.0f )
+		return 0.01f;
+	return rate;
+}
+
+//-------------------------------------------------------------------------------------------------
 Int UpgradeTemplate::calcTimeToBuild( Player *player ) const
 {
 #if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
@@ -297,6 +328,17 @@ Int UpgradeTemplate::calcTimeToBuild( Player *player ) const
 	}
 #endif
 
+	// OpenCNC (rules 4, E83 11-29, UG-2; 547090, E1 + E2: t = BuildTime / 83B0C0(the player's power), then x (GameLogic+0x1BC
+	// x 15), fistp truncating, the x87 at single precision: r32 C) low power slows research as it slows units (UnitAISettings:
+	// Min 0.3, Max 0.5); asked again every update (ProductionUpdate). STAND-IN: GameLogic+0x1BC = 1 (C37-14). At full power
+	// the same as below. GGC_RA3_UPGRADE_POWER_OLD=1: as before
+	const char *powerOld = GGC_LOGIC_ENV( "GGC_RA3_UPGRADE_POWER_OLD" );
+	if( player != nullptr && Pathfinder::ra3Rules4Game() && !( powerOld != nullptr && powerOld[0] == '1' ) )
+	{
+		const Real seconds = m_buildTime / ra3PowerRate( player );
+		const Real frames = seconds * ( 1.0f * LOGICFRAMES_PER_SECOND );
+		return (Int)frames;
+	}
 	///@todo modify this by power state of player
 	return m_buildTime * LOGICFRAMES_PER_SECOND;
 

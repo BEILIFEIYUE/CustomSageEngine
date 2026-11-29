@@ -1,0 +1,42 @@
+# production_modifier (rules 4, the upgrade package, E83 11-29; GGC_RA3_ATTRMOD_PRODUCTION_OLD; claude_docs/upgpkg_1129.md): AM-9.
+# As the original (6F4C30, E1: the factory's 4DAA10(13) found -> (int)(float)((float)frames / its value)): a factory with a
+# PRODUCTION attribute modifier (the Cryo beam's first level, AttributeModifer_CryoBeam_02: 0.8; put on with the test verb
+# "addmodifier") makes and researches that much slower. A frozen Allied barracks' peacekeeper (75 frames) takes 93 (1.08 % a
+# frame, 21.5 % at 30 against the other barracks' 26.7 %); the frozen Japanese dojo's tech level (450 frames) 562 (with the
+# float sum, UG-3: 563 updates: done at 573, not 460). GGC_RA3_ATTRMOD_PRODUCTION_OLD=1 (as before: not looked at): 75 and 450.
+# The numbers: E83's calibration (cal_prodmod, 11-29).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn jb me JapanBarracks near start -400 -200 facing 270
+0: spawn jr me JapanRefinery near start -700 -300 facing 270
+0: spawn ab1 me AlliedBarracks near start 300 -450 facing 270
+0: spawn ab2 me AlliedBarracks near start 300 650 facing 270
+0: spawn pp1 me AlliedPowerPlant near start 950 -450 facing 270
+0: spawn pp2 me AlliedPowerPlant near start 1100 -450 facing 270
+0: spawn pp3 me AlliedPowerPlant near start 1250 -450 facing 270
+0: spawn pp4 me AlliedPowerPlant near start 950 -650 facing 270
+5: find m2 JapanMiner near jr 0 0
+6: m2 kill
+8: expect power enough
+8: jb addmodifier AttributeModifer_CryoBeam_02
+8: ab1 addmodifier AttributeModifer_CryoBeam_02
+9: expect jb modifier PRODUCTION = 0.8
+9: expect ab1 modifier PRODUCTION = 0.8
+9: expect ab2 modifier PRODUCTION = 1
+10: jb research RA3_Upgrade_JapanBarracksTech2
+10: ab1 produce AlliedAntiInfantryInfantry
+10: ab2 produce AlliedAntiInfantryInfantry
+30: expect ab2 making AlliedAntiInfantryInfantry > 26.6
+30: ifr4new GGC_RA3_ATTRMOD_PRODUCTION_OLD expect ab1 making AlliedAntiInfantryInfantry < 21.6
+30: ifr4new GGC_RA3_ATTRMOD_PRODUCTION_OLD expect ab1 making AlliedAntiInfantryInfantry > 21.4
+30: ifr4old GGC_RA3_ATTRMOD_PRODUCTION_OLD expect ab1 making AlliedAntiInfantryInfantry > 26.6
+100: ifr4new GGC_RA3_ATTRMOD_PRODUCTION_OLD expect jb making RA3_Upgrade_JapanBarracksTech2 < 16.1
+100: ifr4old GGC_RA3_ATTRMOD_PRODUCTION_OLD expect jb making RA3_Upgrade_JapanBarracksTech2 > 19.9
+460: ifr4new GGC_RA3_ATTRMOD_PRODUCTION_OLD expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
+462: ifr4old GGC_RA3_ATTRMOD_PRODUCTION_OLD expect jb upgraded RA3_Upgrade_JapanBarracksTech2
+572: ifr4new GGC_RA3_ATTRMOD_PRODUCTION_OLD expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
+573: expect jb upgraded RA3_Upgrade_JapanBarracksTech2
+580: expect jb modifier PRODUCTION = 0.8
+581: quit

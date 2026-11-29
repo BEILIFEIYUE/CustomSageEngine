@@ -61,7 +61,9 @@ messages: on
 1052: spawn rf me AlliedRefinery near start 700 -300 facing 270
 1060: ay research RA3_Upgrade_AlliedTech2
 1062: expect ay queue = 1
-1062: expect money = 7420
+# (rules 4, E83 11-29, UG-1: an upgrade queued without the money, paid for step by step as it is made: 7898A0 / 70F440)
+1062: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 7420
+1062: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 8913
 1100: ay cancelresearch RA3_Upgrade_AlliedTech2
 1102: expect ay queue = 0
 1102: expect money = 8920
