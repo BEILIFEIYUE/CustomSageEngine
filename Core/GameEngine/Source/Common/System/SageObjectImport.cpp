@@ -1876,6 +1876,22 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (R5.11) each projectile of several its own scatter (the V4's MIRV rockets)
 	if (t.getBool("ScatterIndependently"))
 		s += "  RA3ScatterIndependently = Yes\n";
+	// OpenCNC (rules 4, E101 11-30, the garrison aura package: AM-3; 6F9260 / 4D7410, E1) IncompatibleAttributeModifier: the
+	// modifiers whose Category its range fold leaves out (Weapon::computeBonus), read only under rules 4
+	if (ra3Rules)
+	{
+		std::string incompatible;
+		for (uint32_t off : t.valueList("IncompatibleAttributeModifier"))
+		{
+			const Asset *a = t.asset() ? t.asset()->reference(off) : nullptr;
+			if (!a && opt.find)
+				a = opt.find("AttributeModifier", t.u32At(off));
+			if (a)
+				incompatible += std::string(" ") + a->instanceName();
+		}
+		if (!incompatible.empty())
+			s += "  RA3IncompatibleModifier =" + incompatible + "\n";
+	}
 	// (IDA round 15, 15.1.2-3) the chance to hit: below 100% a roll a shot (unless it scatters: then a miss anyway)
 	if (t.getFloat("HitPercentage", 1) < 1)
 		s += "  RA3HitPercentage = " + num(t.getFloat("HitPercentage", 1) * 100) + "%\n";
@@ -7457,6 +7473,30 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    Filter = " + objectFilter(f) + "\n";
 				if (m.getBool("AllowSelf"))
 					behaviors += "    AllowSelf = Yes\n";
+				// OpenCNC (rules 4, E101 11-30, the garrison aura package: r42 result B part 2 six-2 A; 756520 / 722860 / 6D9C10,
+				// E1 + E2) the rest of its fields, read only under rules 4 (RA3AttributeModifierAuraUpdate): AffectContainedOnly,
+				// AffectAttacheeOnly, AffectHordeMembersOnly, RequiredObjectStatusFlags (Red Alert 3's status names), RunWhileDead,
+				// MaxActiveRank, AntiCategory (its bits), RefreshDelay in seconds as the data holds it
+				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				{
+					if (m.getBool("AffectContainedOnly"))
+						behaviors += "    RA3ContainedOnly = Yes\n";
+					if (m.getBool("AffectAttacheeOnly"))
+						behaviors += "    RA3AttacheeOnly = Yes\n";
+					if (m.getBool("AffectHordeMembersOnly"))
+						behaviors += "    RA3HordeMembersOnly = Yes\n";
+					const std::string required = flagNames(m.getFlags("RequiredObjectStatusFlags", ObjectStatusWords), ObjectStatusNames);
+					if (!required.empty())
+						behaviors += "    RA3RequiredStatus = " + required + "\n";
+					if (m.getBool("RunWhileDead"))
+						behaviors += "    RA3RunWhileDead = Yes\n";
+					if (m.getInt("MaxActiveRank") > 0)
+						behaviors += "    RA3MaxActiveRank = " + std::to_string(m.getInt("MaxActiveRank")) + "\n";
+					const std::vector<uint32_t> anti = m.getFlags("AntiCategory", 1);
+					if (!anti.empty() && (anti[0] & 0x7FFFu) != 0)
+						behaviors += "    RA3AntiCategory = " + std::to_string(anti[0] & 0x7FFFu) + "\n";
+					behaviors += "    RA3RefreshSeconds = " + rawNum(m.getFloat("RefreshDelay", 2)) + "\n";
+				}
 				behaviors += "  End\n";
 			}
 		}

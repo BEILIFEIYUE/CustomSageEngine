@@ -239,6 +239,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3FinishAttackOnceStarted",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FinishAttack) },
 	{ "RA3AttackNeedsLineOfSight",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NeedsLineOfSight) },
 	{ "RA3LineOfSightFlag",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3LineOfSightFlag) },	// OpenCNC (E89 11-29)
+	{ "RA3IncompatibleModifier",	INI::parseAsciiStringVector,	nullptr,	offsetof(WeaponTemplate, m_ra3IncompatibleModifiers) },	// OpenCNC (E101 11-30)
 	{ "RA3IgnoreWallRelationship",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreWallRelationship) },	// OpenCNC (r28 B 8.10)
 	{ "RA3HoldDuringReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HoldDuringReload) },	// OpenCNC (result-A package 2 A)
 	{ "RA3ForceEmptyEntireClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ForceEmptyClip) },	// OpenCNC (result-A package 2 B)
@@ -2778,6 +2779,15 @@ Weapon::~Weapon()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E101 11-30, the garrison aura package: AM-3; claude_docs/aurapkg_1130.md) the new way in a Red Alert 3 game of
+	rules 4 unless GGC_RA3_WEAPON_INCOMPAT_MOD_OLD=1 */
+static Bool ra3IncompatModOn()
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	       !( GGC_LOGIC_ENV("GGC_RA3_WEAPON_INCOMPAT_MOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON_INCOMPAT_MOD_OLD")[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
 void Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags extraBonusFlags, WeaponBonus& bonus) const
 {
 	bonus.clear();
@@ -2809,7 +2819,25 @@ void Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags extraB
 		// GGC_RA3_ATTRMOD_ZERO_OLD=1: no less than 1 %, as before
 		const Bool ra3Zero = RA3AttributeModifierPool::zeroOn();
 		bonus.setField(WeaponBonus::RATE_OF_FIRE, bonus.getField(WeaponBonus::RATE_OF_FIRE) * (rof < 0.01f && !ra3Zero ? 0.01f : rof));
-		bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * pool->multiplier(RA3AttributeModifierPool::RANGE));
+		// OpenCNC (rules 4, E101 11-30, AM-3; 6F9260 -> 4D7410, E1) a weapon with IncompatibleAttributeModifier: its RANGE fold
+		// leaves out the records of those modifiers' Category (the two anti-air _Aircraft weapons: AttributeModifier_Garrisoned,
+		// NONE: the garrison's 1.75 not theirs). The original's other step, times [CE9808]+64 inside a garrison (INSIDE_GARRISON,
+		// its value E0): not done. GGC_RA3_WEAPON_INCOMPAT_MOD_OLD=1: every record, as before
+		const std::vector<AsciiString> &incompatible = m_template->getRA3IncompatibleModifiers();
+		if (!incompatible.empty() && ra3IncompatModOn())
+		{
+			std::vector<Int> categories;
+			for (const AsciiString &name : incompatible)
+			{
+				const Int category = RA3AttributeModifierPool::modifierCategory(name);
+				if (category >= 0)
+					categories.push_back(category);
+			}
+			bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) *
+			               pool->multiplier(RA3AttributeModifierPool::RANGE, categories));
+		}
+		else
+			bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * pool->multiplier(RA3AttributeModifierPool::RANGE));
 	}
 }
 

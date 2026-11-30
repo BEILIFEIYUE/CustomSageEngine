@@ -513,6 +513,10 @@ public:
 	/// OpenCNC (rules 4, E89 11-29; GGC_RA3_WEAPON_LOS_FLAG_OLD) the same flag read by its bit (the import: RA3LineOfSightFlag);
 	/// only the skirmish AI micromanager's view test reads it (RA3FsmTable.cpp)
 	Bool isRA3LineOfSightFlag() const { return m_ra3LineOfSightFlag; }
+	/// OpenCNC (rules 4, E101 11-30, the garrison aura package: AM-3; 6F9260 / 4D7410, E1) IncompatibleAttributeModifier (the
+	/// template's +0x11C): the AttributeModifiers whose Category its RANGE fold leaves out (Weapon::computeBonus; the importer's
+	/// RA3IncompatibleModifier; GGC_RA3_WEAPON_INCOMPAT_MOD_OLD)
+	const std::vector<AsciiString> &getRA3IncompatibleModifiers() const { return m_ra3IncompatibleModifiers; }
 	/// OpenCNC (rules 4, r28 B 8.10): Flags IGNORE_WALL_RELATIONSHIP (the template's +172 bit 10): 713950 item 4 lets a wall
 	/// victim through whatever the relationship (LogicPhysics.cpp, ra3WeaponAffectsVictim)
 	Bool isRA3IgnoreWallRelationship() const { return m_ra3IgnoreWallRelationship; }
@@ -737,6 +741,7 @@ private:
 	Bool m_ra3FinishAttack = FALSE;		///< (IDA round 14) isRA3FinishAttackOnceStarted
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
 	Bool m_ra3LineOfSightFlag = FALSE;	///< (E89) isRA3LineOfSightFlag
+	std::vector<AsciiString> m_ra3IncompatibleModifiers;	///< (E101) getRA3IncompatibleModifiers
 	Bool m_ra3IgnoreWallRelationship = FALSE;	///< (r28 B 8.10) isRA3IgnoreWallRelationship
 	Bool m_ra3HoldDuringReload = FALSE;	///< (result-A package 2 A) isRA3HoldDuringReload
 	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip

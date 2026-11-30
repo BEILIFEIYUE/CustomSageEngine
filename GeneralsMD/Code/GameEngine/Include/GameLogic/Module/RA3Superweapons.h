@@ -23,6 +23,21 @@
 // RefreshDelay, the AttributeModifier on what Filter takes within Range of it (not itself, but with AllowSelf), its
 // RA3AttributeModifierPool keeping it for the modifier's Duration from then.
 //
+// OpenCNC (rules 4, E101 11-30, the garrison aura package: r42 result B part 2 six-2; 756520 / 722860 / 6D9C10, E1 + E2;
+// claude_docs/aurapkg_1130.md) in a Red Alert 3 game of rules 4, as the original: with ContainedOnly (AffectContainedOnly)
+// the riders of its own container, whatever their distance (the garrisons: AttributeModifier_Garrisoned on the men inside);
+// with AttacheeOnly the parent it is attached to (RA3AttachUpdate: the burst drone's slowing); with HordeMembersOnly none
+// (STAND-IN: no skirmish data); with RequiredStatus (RequiredObjectStatusFlags) only while one of those Red Alert 3 statuses
+// is on (the Tesla trooper's short circuit); dying, on only with RunWhileDead; never on one whose Red Alert 3 KindOf has
+// IGNORED_IN_GUI, nor above MaxActiveRank; AntiCategory: the target pool's categories held till the modifier would end
+// (RA3AttributeModifierPool::holdCategories); again after trunc(15 x RefreshSeconds) + (its id mod 7) frames. Each part has its
+// _OLD switch (=1: as before): GGC_RA3_AURA_CONTAINED_OLD (the targets), GGC_RA3_AURA_COND_OLD (the conditions),
+// GGC_RA3_AURA_STAGGER_OLD (the refresh).
+//
+//     RA3ContainedOnly = Yes          RA3AttacheeOnly = Yes          RA3HordeMembersOnly = Yes
+//     RA3RequiredStatus = GENERIC_TOGGLE_STATE                        RA3RunWhileDead = Yes
+//     RA3MaxActiveRank = 0            RA3AntiCategory = 0            RA3RefreshSeconds = 0.5
+//
 //   Behavior = RA3AttributeModifierAuraUpdate ModuleTag_RA3Aura
 //     Modifier = AttributeModifier_IronCurtain
 //     RefreshDelay = 100
@@ -91,6 +106,15 @@ public:
 	Real m_range = 0.0f;
 	WeaponObjectFilter m_filter;
 	Bool m_allowSelf = FALSE;
+	// OpenCNC (rules 4, E101 11-30, the garrison aura package) the original's other fields (read only under rules 4)
+	Bool m_ra3ContainedOnly = FALSE;      ///< AffectContainedOnly (GGC_RA3_AURA_CONTAINED_OLD)
+	Bool m_ra3AttacheeOnly = FALSE;       ///< AffectAttacheeOnly (GGC_RA3_AURA_CONTAINED_OLD)
+	Bool m_ra3HordeMembersOnly = FALSE;   ///< AffectHordeMembersOnly (GGC_RA3_AURA_CONTAINED_OLD)
+	std::vector<AsciiString> m_ra3RequiredStatus;   ///< RequiredObjectStatusFlags, Red Alert 3's names (GGC_RA3_AURA_COND_OLD)
+	Bool m_ra3RunWhileDead = FALSE;       ///< RunWhileDead (GGC_RA3_AURA_COND_OLD)
+	Int m_ra3MaxActiveRank = 0;           ///< MaxActiveRank, 0: none (GGC_RA3_AURA_COND_OLD)
+	UnsignedInt m_ra3AntiCategory = 0;    ///< AntiCategory, bit c: category c (GGC_RA3_AURA_COND_OLD)
+	Real m_ra3RefreshSeconds = -1.0f;     ///< RefreshDelay in seconds as the data holds it, -1: not given (GGC_RA3_AURA_STAGGER_OLD)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -106,6 +130,19 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+
+	/// (rules 4, E101 11-30, the garrison aura package) its parts: the new way in a Red Alert 3 game of rules 4 unless their
+	/// _OLD switch is 1
+	static Bool containedOn();   ///< GGC_RA3_AURA_CONTAINED_OLD
+	static Bool condOn();        ///< GGC_RA3_AURA_COND_OLD
+	static Bool staggerOn();     ///< GGC_RA3_AURA_STAGGER_OLD
+
+private:
+	/// (rules 4, E101 11-30: 722860) its modifier on one target, when its filter takes it (and, the conditions on, 722860's)
+	void ra3Affect(Object *target);
+	static void ra3AffectRider(Object *rider, void *aura);   ///< (CONTAINED) ra3Affect for each rider
+	/// (rules 4, E101 11-30: 6D9C10) the sleep till the next refresh
+	UpdateSleepTime ra3AuraSleep() const;
 };
 
 //-------------------------------------------------------------------------------------------------

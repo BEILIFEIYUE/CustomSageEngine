@@ -122,6 +122,12 @@ public:
 	/// (R6.9 (4)) the product of that AttributeModifier's values for that attribute (1 when none or no such modifier):
 	/// for what a player has (the threat level's area effect, the red alert)
 	static Real modifierValue(const AsciiString &name, Int attribute);
+	/// (rules 4, E101 11-30, the garrison aura package) that AttributeModifier's Category (-1: no such modifier): a weapon's
+	/// IncompatibleAttributeModifier (Weapon::computeBonus; 6F9260 / 4D7410)
+	static Int modifierCategory(const AsciiString &name);
+	/// (rules 4, E101 11-30) its Duration's frames as add() takes them (0: for good; -1: no such modifier): the aura's
+	/// AntiCategory hold (RA3AttributeModifierAuraUpdate; 722860)
+	static Int modifierFrames(const AsciiString &name);
 	Bool has(Int attribute) const;
 	/// (rules 4, E92 11-30, AM-1 / six-2 B: 6F9260's 4D7410) multiplier() leaving out the records whose Category is listed
 	Real multiplier(Int attribute, const std::vector<Int> &excludedCategories) const;

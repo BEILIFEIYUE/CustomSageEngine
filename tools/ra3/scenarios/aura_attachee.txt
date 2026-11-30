@@ -1,0 +1,32 @@
+# aura_attachee (rules 4, the garrison aura package, E101 11-30; GGC_RA3_AURA_CONTAINED_OLD; claude_docs/aurapkg_1130.md): AM-8
+# (AffectAttacheeOnly). As the original (756520, E1): an aura with AffectAttacheeOnly puts its modifier on the object its emitter
+# is attached to, and nothing else (the Burst drone's AttributeMod_JapanScoutInfantrySlowAttached: SPEED 50%, 0.9 s, every
+# 0.25 s: trunc(3.75) + (979 mod 7) = 9 frames). STAND-IN: the parent is RA3AttachUpdate's (the original's first of its attach
+# list +44).
+#   b2 (Burst drone) told to attack tk (an enemy Allied anti-vehicle vehicle): attached by 40 (as burstdrone_attack.txt).
+#   new: tk modified, its SPEED fold 0.5; =1 (the scan within Range 0, as before): unmodified, 1. tk2 (beside, not attached):
+#   unmodified either way.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+messages: on
+timebase: 15
+0: anchor at 1520 1980
+0: spawn b2 me JapanScoutInfantry near start -420 -450 facing 0
+0: spawn tk enemy AlliedAntiVehicleVehicleTech1 near b2 200 0 facing 180
+0: spawn tk2 enemy AlliedAntiVehicleVehicleTech1 near b2 200 150 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+5: expect b2 id = 979
+10: b2 attack tk
+every 15: report b2 tk tk2
+40: expect b2 status ATTACHED
+50: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
+50: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modifier SPEED = 0.5
+50: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
+50: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk modifier SPEED = 1
+80: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
+80: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
+110: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
+110: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
+110: expect tk2 unmodified AttributeMod_JapanScoutInfantrySlowAttached
+110: expect b2 status ATTACHED
+111: quit

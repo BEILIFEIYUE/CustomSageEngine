@@ -458,6 +458,22 @@ void RA3AttributeModifierPool::holdCategories(UnsignedInt categoryMask, Unsigned
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E101 11-30, the garrison aura package: AM-3; 4D7410 compares the records' Category, E1) */
+Int RA3AttributeModifierPool::modifierCategory(const AsciiString &name)
+{
+	const Sage::AttributeModifierData *d = findModifier(name);
+	return d ? d->category : -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E101 11-30, the garrison aura package: 722860's end frame, now + 4D49D0(modifier)) durationFrames */
+Int RA3AttributeModifierPool::modifierFrames(const AsciiString &name)
+{
+	const Sage::AttributeModifierData *d = findModifier(name);
+	return d ? (Int)durationFrames(d->duration) : -1;
+}
+
+//-------------------------------------------------------------------------------------------------
 Real RA3AttributeModifierPool::modifierValue(const AsciiString &name, Int attribute)
 {
 	const Sage::AttributeModifierData *d = findModifier(name);

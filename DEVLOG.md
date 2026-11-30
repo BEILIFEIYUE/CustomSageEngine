@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 驻军光环包：驻军里的人吃光环、对空武器不吃驻军射程、光环条件、刷新错开（AM-2 / 3 / 8、R42B-15 / 16 / 17）
+- **现象**：进民房 / 苏军碉堡的步兵原版射程 × 1.75、视野 × 2.5（AttributeModifier_Garrisoned），我们没有；爆裂无人机附着的车原版减速 50 %，我们没有；磁暴步兵的短路加成光环原版要发出者在 GENERIC_TOGGLE_STATE，我们常开；光环刷新原版 trunc(15 × 秒) + 编号 mod 7（驻军 7..13 帧），我们 ceil（8 帧）。
+- **原因**：导入没读 AffectContainedOnly / AffectAttacheeOnly / RequiredObjectStatusFlags，驻军的 Range 0 扫不到人；武器的 IncompatibleAttributeModifier 没读（光环一上，标枪兵 / 防空步兵对空 300 会变 525）。
+- **依据**：attrmod_audit_1129.md（AM-2 / 3 / 8 / 17）；r42_result_B.md 一-7 / 10 / 11、四-(f)（756520 / 722860 E1，6D9C10 E2，6F9260 / 4D7410 E1）；r42_result_B-续 六-2；标定 e101auc1 / e101auc2。
+- **改动**：规则 4 下四个开关（=1 照旧）：GGC_RA3_AURA_CONTAINED_OLD（AffectContainedOnly → 容器里每个乘客，不看距离；AffectAttacheeOnly → 附着的父物体；HordeMembersOnly 不挂 = STAND-IN）；GGC_RA3_WEAPON_INCOMPAT_MOD_OLD（导入 RA3IncompatibleModifier，computeBonus 的 RANGE 跳过这些修改器的 Category）；GGC_RA3_AURA_COND_OLD（RequiredObjectStatusFlags 没交 → 不挂、睡刷新；RunWhileDead；IGNORED_IN_GUI；MaxActiveRank；AntiCategory → holdCategories，补上 E92 留的类别压制写者；后三个数据 0 处）；GGC_RA3_AURA_STAGGER_OLD（刷新 = trunc(15 × RefreshDelay) + 编号 mod 7，导入 RA3RefreshSeconds 原值）。新场景 aura_garrison / aura_cond / aura_attachee。现有期望没动。内存池 790 不变。
+- **只报告（类 (c)）**：短路时数据同时给 HELD，我们的光环模块不在禁用时更新（HEAD 的），所以新做法下短路加成永远不挂；原版 756520 在 HELD 时跑不跑 E0，建议进第 43 轮 IDA（AUP-12）。
+- **冒烟 e101aus1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 232）CRC 0 差，m4n o = h；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 8 / 21、br 5、g4 4（garrison、pf_survey2 / 3 / 5）、ax 4（abilitybusy、garrison_fsm、orig_test2、orig_test5）、m4n（d ≠ h，第一处 4201 帧，228 / 271）；g4 新红 0、ax 新红 0。
+- **记录**：claude_docs/aurapkg_1130.md、aurapkg_rows.txt；E101 做，协调方批。
+- **改动文件**：SageObjectImport.cpp（光环段、武器段）、RA3Superweapons.h / .cpp、RA3AttributeModifierPool.h / .cpp、Weapon.h / .cpp，新场景 3 个，DEVLOG.md。
+
 ### 红警 3 · 规则 4 护甲包：空中来源不算侧 / 后、治疗不过护甲、同类型取第一条、护甲百分数用原值（AR-1 / 2 / 3 / 4 / 6、R42B-3 / 24 / 25 / 26）
 - **现象**：飞机从侧面 / 背后打车辆我们多算 5 % / 10 %（防暴盾背后挨空袭 ×5），原版按正面；治疗我们乘护甲（冰冻的单位回血 ×900、被缩小的 ×2、ProjectileArmor / InvulnerableArmor 回不了血），原版不乘；帝国武士 Banzai 冲锋时挨近战我们按 50 %，原版按 100 %（护甲表里 MELEE 写了两次，原版取第一条）；护甲 20 % 我们算成最接近 0.2 的浮点，原版是 20 × 0.01f（小一格），"刚好打完"时原版留一丝血、我们打死。
 - **原因**：方向一步只看来源在不在；attemptHealing 调 adjustDamage；导入把护甲写成"Armor = 类型 x%"，INI 后写覆盖前写、x% 再 ÷ 100。
