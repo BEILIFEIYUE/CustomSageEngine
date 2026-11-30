@@ -30,10 +30,34 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/Xfer.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, XP-1: Pathfinder::ra3Rules4Game)
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, rules 4; E109 11-30, XP-1: claude_docs/exp_audit_1130 (continued) 4-1, vetpkg1_1130.md; IDA: 6DCD20,
+/// the level check: the next level by 4F18E0, none -> it stops; 7437E0: born at Rank 1; E1; the data, E2): the highest
+/// level the object may have: its ExperienceLevelTemplates from Rank 1 on, less one (ThingTemplate::getRA3ExperienceLevels,
+/// the importer's "RA3ExperienceLevels"). An object with Rank 1 alone (the base defences, superweapons, yards, ...) stays
+/// at Rank 1 for ever and is worth its Rank 1 ExperienceAward when killed; its experience still adds up. Before: its
+/// missing levels' ExperienceRequired 1 made it heroic at its first point, worth 0. -1 (no limit): no such line, a full
+/// table, not Red Alert 3 under rules 4, or GGC_RA3_VET_MISSING_RANK_OLD=1 (as before)
+static Int ra3VetLevelCap( const Object *parent )
+{
+	if( parent == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return -1;
+	const Int levels = parent->getTemplate()->getRA3ExperienceLevels();
+	if( levels <= 0 || levels - 1 >= (Int)LEVEL_LAST )
+		return -1;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_VET_MISSING_RANK_OLD" );
+	if( old != nullptr && old[0] == '1' )
+		return -1;
+	return levels - 1;
+}
 
 
 
@@ -106,6 +130,10 @@ void ExperienceTracker::setMinVeterancyLevel( VeterancyLevel newLevel, Bool prov
 	// This does not check for IsTrainable, because this function is for explicit setting,
 	// so the setter is assumed to know what they are doing.  The game function
 	// of addExperiencePoints cares about Trainability.
+	// (rules 4, XP-1) no level past its last Rank (ra3VetLevelCap; GGC_RA3_VET_MISSING_RANK_OLD)
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && (Int)newLevel > ra3Cap )
+		newLevel = (VeterancyLevel)ra3Cap;
 	if (m_currentLevel < newLevel)
 	{
 		VeterancyLevel oldLevel = m_currentLevel;
@@ -122,6 +150,10 @@ void ExperienceTracker::setVeterancyLevel( VeterancyLevel newLevel, Bool provide
 	// This does not check for IsTrainable, because this function is for explicit setting,
 	// so the setter is assumed to know what they are doing.  The game function
 	// of addExperiencePoints cares about Trainability, if flagged thus.
+	// (rules 4, XP-1) no level past its last Rank (ra3VetLevelCap; GGC_RA3_VET_MISSING_RANK_OLD)
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && (Int)newLevel > ra3Cap )
+		newLevel = (VeterancyLevel)ra3Cap;
 	if (m_currentLevel != newLevel)
 	{
 		VeterancyLevel oldLevel = m_currentLevel;
@@ -138,6 +170,10 @@ Bool ExperienceTracker::gainExpForLevel(Int levelsToGain, Bool canScaleForBonus)
 	Int newLevel = (Int)m_currentLevel + levelsToGain;
 	if (newLevel > LEVEL_LAST)
 		newLevel = LEVEL_LAST;
+	// (rules 4, XP-1) no level past its last Rank (ra3VetLevelCap; GGC_RA3_VET_MISSING_RANK_OLD)
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && newLevel > ra3Cap )
+		newLevel = ra3Cap;
 	// gain what levels we can, even if we can't use 'em all
 	if (newLevel > m_currentLevel)
 	{
@@ -155,6 +191,10 @@ Bool ExperienceTracker::canGainExpForLevel(Int levelsToGain) const
 	// return true if we can gain levels, even if we can't gain ALL the levels requested
 	if (newLevel > LEVEL_LAST)
 		newLevel = LEVEL_LAST;
+	// (rules 4, XP-1) no level past its last Rank (ra3VetLevelCap; GGC_RA3_VET_MISSING_RANK_OLD)
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && newLevel > ra3Cap )
+		newLevel = ra3Cap;
 	return (newLevel > m_currentLevel);
 }
 
@@ -194,6 +234,11 @@ void ExperienceTracker::addExperiencePoints( Int experienceGain, Bool canScaleFo
 		levelIndex++;
 	}
 
+	// (rules 4, XP-1) no level past its last Rank: an object with Rank 1 alone stays at Rank 1 (ra3VetLevelCap;
+	// GGC_RA3_VET_MISSING_RANK_OLD)
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && levelIndex > ra3Cap )
+		levelIndex = ra3Cap;
 	m_currentLevel = (VeterancyLevel)levelIndex;
 
 	if( oldLevel != m_currentLevel )
@@ -234,6 +279,11 @@ void ExperienceTracker::setExperienceAndLevel( Int experienceIn, Bool provideFee
 		levelIndex++;
 	}
 
+	// (rules 4, XP-1) no level past its last Rank: an object with Rank 1 alone stays at Rank 1 (ra3VetLevelCap;
+	// GGC_RA3_VET_MISSING_RANK_OLD)
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && levelIndex > ra3Cap )
+		levelIndex = ra3Cap;
 	m_currentLevel = (VeterancyLevel)levelIndex;
 
 	if( oldLevel != m_currentLevel )

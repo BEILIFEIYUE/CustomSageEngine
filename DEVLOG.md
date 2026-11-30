@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 老兵包一：只有 Rank 1 的物体永远 1 级（XP-1）
+- **现象**：基地防御、超级武器、建造场、工厂、电厂、基地车、爆裂无人机等 44 个只有 Rank 1 等级表、又能收经验的物体，拿到第 1 点经验就跳到英雄级；被打掉时按英雄级给经验 = 0（原版哨戒炮 500、光谱塔 / 磁暴线圈 1500、超级武器 10000）；在老兵兵营造的爆裂无人机直接英雄。
+- **原因**：导入把缺的等级填成 ExperienceLevelData 的缺省（门槛 1、奖励 0），写成 `ExperienceRequired = 0 1 1 1`；ExperienceTracker 从 0 级往上找门槛，经验 ≥ 1 就到 3。
+- **依据**：exp_audit_1130 / -续 四-1（XP-1）：原版升级检查 6DCD20 用 4F18E0 找下一级，没有就停（E1）；出生 7437E0 套 Rank 1（E1）；数据 ExperienceLevels.xml 62 个物体只有 Rank 1、44 个 IsTrainable（E2）；r43_result_B-续 二-1 确认规格不要 IDA。
+- **改动**：规则 4 下一个开关（=1 照旧）：GGC_RA3_VET_MISSING_RANK_OLD。导入有等级时写 `RA3ExperienceLevels = n`（从 Rank 1 起连续有几级，数据只有 1 或 4；ThingTemplate::getRA3ExperienceLevels，缺省 0 = 不限）；ExperienceTracker::ra3VetLevelCap = n − 1，addExperiencePoints / setExperienceAndLevel 算出的等级、gainExpForLevel / canGainExpForLevel / setVeterancyLevel / setMinVeterancyLevel 的目标等级都截到它；经验照常累加；ExperienceRequired / ExperienceValue 不改（规则 3 照旧）；将军数据路径不变。新场景 vet_missing_rank。内存池 790 不变。
+- **冒烟 e109vps1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 248）CRC 0 差，m4n o = h；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 8 / 21、br 4（pf_feasel2 / 5、pf_ssmith2、pf_stewart1）、g4 4（pf_survey2 / 3 / 5、powers7，红行不变）、ax 1（structfsm，红行不变）、m4n（3301 帧起不同，238 / 271）；g4 新红 0、ax 新红 0，现有场景期望没动。
+- **记录**：claude_docs/vetpkg1_1130.md、vetpkg1_rows.txt；E109 做，协调方批。
+- **改动文件**：ThingTemplate.h / .cpp、SageObjectImport.cpp、ExperienceTracker.cpp，新场景 vet_missing_rank，DEVLOG.md。
+
 ### 红警 3 · 规则 4 升级撤销 + 电脑精炼厂排序：拿掉升级时撤效果、电脑精炼厂候选矿点照原版四键排（UG-4 / R42A-13）
 - **现象**：原版物体失去升级时（IFV 乘客下车、锤子换吸来的武器……）非永久的升级模块会撤销效果，我们只把模块"已执行"清掉、效果留着（IFV 下车后还是 REPAIR_ALLIES_WHEN_IDLE，锤子换武器后旧武器的 WEAPON_UPGRADED_01 和 V4 的视野修改器都留着）；电脑放精炼厂时原版遍历全部矿点、按"在基地半径内 → 第一遍 → 200 内没有自己精炼厂 → 离基地近"排、跳过 SKIRMISH_AI_DO_NOT_TAKE，我们只取最近 5 个、所有第一遍在任何第二遍之前。
 - **原因**：Object::removeUpgrade 是 Generals 原样（注释写明不撤）；精炼厂位置包时 8A9780 的排序键还没读到（OD-6 STAND-IN）。

@@ -4208,6 +4208,15 @@ std::string Importer::object(const Asset &go)
 		s += "  ExperienceValue =" + value + "\n";
 		s += "  ExperienceRequired =" + required + "\n";
 		s += std::string("  IsTrainable = ") + (t.getBool("IsTrainable", true) ? "Yes" : "No") + "\n";
+		// (rules 4, E109 11-30, XP-1) how many levels it has from Rank 1 on (1 or 4 in the data): the original's level
+		// check (6DCD20) stops where there is no next level, so an object with Rank 1 alone stays at Rank 1; read under
+		// rules 4 only (ExperienceTracker, GGC_RA3_VET_MISSING_RANK_OLD). The missing levels' ExperienceRequired /
+		// ExperienceValue above stay as they were (rules 3)
+		int ranks = 0;
+		while (ranks < 4 && levels[ranks].rank == ranks + 1)
+			++ranks;
+		if (ranks > 0)
+			s += "  RA3ExperienceLevels = " + std::to_string(ranks) + "\n";
 	}
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	if (resInfo.valid())

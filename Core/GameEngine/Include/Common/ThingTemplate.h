@@ -686,6 +686,10 @@ public:
 	/// OpenCNC (Red Alert 3, rules 4; S-D, SM-10 (a)): its target chooser's multiple of the vision for the second scan
 	/// ("RA3VisionScanMultiplier = <x>": max(1, its ObjectVisionRange Ranges), the importer); 1.0: none given
 	Real getRA3VisionScanMultiplier() const { return m_ra3VisionScanMultiplier; }
+	/// OpenCNC (Red Alert 3, rules 4; E109 11-30, XP-1): how many ExperienceLevelTemplates it has from Rank 1 on
+	/// ("RA3ExperienceLevels = <n>", the importer: 1 or 4 in the data); 0: none given (no limit). ExperienceTracker keeps
+	/// its level below n under rules 4 (the original's 6DCD20 stops with no next level; GGC_RA3_VET_MISSING_RANK_OLD)
+	Int getRA3ExperienceLevels() const { return m_ra3ExperienceLevels; }
 	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
@@ -924,6 +928,7 @@ private:
 	UnsignedInt m_ra3MaxSimultaneousOfType;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3MaxSimultaneousOfType
 	UnsignedInt m_ra3RefundValue;			///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3RefundValue
 	Real m_ra3VisionScanMultiplier;		///< OpenCNC (Red Alert 3, S-D): getRA3VisionScanMultiplier
+	Int m_ra3ExperienceLevels;			///< OpenCNC (Red Alert 3, rules 4, XP-1): getRA3ExperienceLevels
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra

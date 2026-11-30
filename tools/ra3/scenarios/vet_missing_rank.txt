@@ -1,0 +1,70 @@
+# vet_missing_rank (rules 4, the veterancy package 1, E109 11-30; GGC_RA3_VET_MISSING_RANK_OLD; claude_docs/vetpkg1_1130.md,
+# claude_docs/exp_audit_1130.md and its continuation, XP-1): an object whose ExperienceLevelTemplates are Rank 1 alone (the base defences,
+# superweapons, yards, factories, power plants, MCVs, the burst drone...: 44 that take experience) stays at Rank 1 for
+# ever, as the original's level check (6DCD20: the next level by 4F18E0; none: it stops; E1) and is worth its Rank 1
+# ExperienceAward when killed (a sentry gun 500); its experience still adds up. The importer writes RA3ExperienceLevels
+# (1 or 4); ExperienceTracker keeps every level it works out or is given at or below n - 1.
+# A an Allied power plant (Rank 1 alone) given 5000 experience: level 0 (=1: heroic, 3); then set to level 2: stays 0
+#   (=1: 2, its experience the level's ExperienceRequired, 1).
+# B a burst drone (Rank 1 alone) given RA3_Upgrade_CreationVeterancy_VETERAN (RA3LevelUpUpgrade, one level): level 0,
+#   experience 0 (=1: the level's ExperienceRequired 1 is given, heroic, 3).
+# C a Guardian tank (Rank 1-4) given 2700: veteran (1) both ways.
+# D an enemy Soviet sentry gun kills an Allied dog (worth 200): it has 200 experience, level 0 (=1: 3); then a Guardian
+#   tank kills it: 500 experience (=1: 0, its heroic level's award), level 0.
+# GGC_RA3_VET_MISSING_RANK_OLD=1 (the package's o run): as before (the ifr4old lines). Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pe enemy SovietPowerPlant near start -900 -700 facing 180
+0: spawn sg enemy SovietBaseDefenseGround near start -420 -140 facing 180
+0: spawn d1 me AlliedScoutInfantry near sg 120 0 facing 180
+0: d1 stance HOLD_FIRE
+0: spawn ap me AlliedPowerPlant near start -420 500 facing 0
+0: spawn jd me JapanScoutInfantry near start -900 400 facing 0
+0: jd stance HOLD_FIRE
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -900 200 facing 0
+0: g2 stance HOLD_FIRE
+1: d1 health 2
+# A
+10: ap experience 5000
+11: report ap
+11: expect ap experience = 5000
+11: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 0
+11: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 3
+12: ap level 2
+13: report ap
+13: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 0
+13: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 5000
+13: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 2
+13: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 1
+# B
+20: jd upgrade RA3_Upgrade_CreationVeterancy_VETERAN
+21: report jd
+21: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd level = 0
+21: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 0
+21: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect jd level = 3
+21: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 1
+# C
+30: g2 experience 2700
+31: report g2
+31: expect g2 level = 1
+# D
+every 30: report sg d1
+150: expect d1 dead
+150: expect sg experience = 200
+150: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect sg level = 0
+150: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect sg level = 3
+151: sg stance HOLD_FIRE
+155: spawn g1 me AlliedAntiVehicleVehicleTech1 near sg -150 0 facing 0
+155: g1 stance HOLD_FIRE
+160: sg health 2
+161: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon sg
+200: report g1 sg
+200: expect sg dead
+200: expect g1 level = 0
+200: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 500
+200: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 0
+210: quit
