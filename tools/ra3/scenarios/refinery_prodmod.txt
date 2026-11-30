@@ -1,0 +1,22 @@
+# refinery_prodmod (rules 4, the production queue package 2, E91 11-29; GGC_RA3_ATTRMOD_INCOME_OLD; claude_docs/prodq2_1129.md):
+# R42B-14. As the original (755490 -> 6EE260, E1: the load's value v, (int)(float)(ValueMultiplier x (double)(v x the refinery's
+# PRODUCTION fold)); ValueMultiplier 1.0): a refinery with a PRODUCTION attribute modifier (the Cryo beam's first level,
+# AttributeModifer_CryoBeam_02: 0.8, the data's float 0.79999995; put on with the test verb "addmodifier") takes 0.8 of a
+# load: its free miner's loads (250 each, two by 470) bring 199 each ((int)(float)(250 x 0.79999995) = 199). (The calibration,
+# E91 11-29: the loads unloaded before 300 and before 470.) GGC_RA3_ATTRMOD_INCOME_OLD=1 (as before, the ifr4old lines): 250.
+# The Soviet refinery by the north-west mine as orenode.txt.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: money 0
+10: rf addmodifier AttributeModifer_CryoBeam_02
+11: expect rf modifier PRODUCTION = 0.8
+30: find m1 SovietMiner near rf 0 0
+300: ifr4new GGC_RA3_ATTRMOD_INCOME_OLD expect money = 199
+300: ifr4old GGC_RA3_ATTRMOD_INCOME_OLD expect money = 250
+470: ifr4new GGC_RA3_ATTRMOD_INCOME_OLD expect money = 398
+470: ifr4old GGC_RA3_ATTRMOD_INCOME_OLD expect money = 500
+470: expect rf modifier PRODUCTION = 0.8
+471: quit

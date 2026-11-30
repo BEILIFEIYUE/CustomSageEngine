@@ -30,8 +30,11 @@ faction: Allies Soviet
 0: spawn ay2 me AlliedConstructionYard near start 0 -50 facing 270
 0: spawn jy me JapanConstructionYard near start 300 -50 facing 270
 # (Tanya also needs her barracks' Upgrade_AlliedTech3: AlliedCommandoTech1.xml's NeededUpgrade; the tech the yard gives)
-1: ab upgrade RA3_Upgrade_AlliedTech2
-1: ab upgrade RA3_Upgrade_AlliedTech3
+# (rules 4, E91 11-29, GD-5: as the original's 741E70, a factory's clearance without a source is code 6 and what needs it is
+# not made; the cheat names the source it is noted as handed on from, the Allied yard ay; GGC_RA3_DEP_TECH_SOURCE_OLD=1 and
+# the HEAD: not read)
+1: ab upgrade RA3_Upgrade_AlliedTech2 from ay
+1: ab upgrade RA3_Upgrade_AlliedTech3 from ay
 # --- the commandos (a barracks' queue; Tanya needs AlliedTechStructure, Natasha SovietTechStructure: GameDependency)
 # one on the field: the barracks takes none (before: it does)
 5: spawn ta me AlliedCommandoTech1 near start -150 -480 facing 0

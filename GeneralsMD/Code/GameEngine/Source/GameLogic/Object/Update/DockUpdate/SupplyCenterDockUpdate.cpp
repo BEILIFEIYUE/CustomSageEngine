@@ -34,6 +34,9 @@
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "Common/LogicSwitch.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29: Pathfinder::ra3Rules4Game)
+#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E91 11-29, R42B-14: the refinery's PRODUCTION modifier)
 #include "GameClient/Color.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
@@ -112,6 +115,26 @@ void SupplyCenterDockUpdate::onDockReached( Object* docker )
 		ra3StartTurn( docker, docker->getAI()->getSupplyTruckAIInterface()->getActionDelayForDock( getObject() ) );
 }
 
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E91 11-29, R42B-14; 755490 -> 6EE260, E1: the boxes' value v taken, (int)(float)(ValueMultiplier x (double)(v
+	* x the refinery's 4DAA10(13) fold))) a refinery with a PRODUCTION attribute modifier (the Cryo beam's 0.8 .. 0.0001) takes that
+	* much less for a load. STAND-IN: ValueMultiplier (data +28: the XSD's default 1.0, no object writes it) 1.0; the fold as our
+	* pool multiplies them (AM-1); the load paid at once as before (755490 pays it out over the unload). TerrainResourceBehavior
+	* (74CF10: no Red Alert 3 object has one) and SlaughterHordeContain (7D37F0: we have not made it) have no reader here.
+	* GGC_RA3_ATTRMOD_INCOME_OLD=1: as before */
+// ------------------------------------------------------------------------------------------------
+static Int ra3IncomeScaled( const Object *refinery, Int load )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_INCOME_OLD");
+	if( load <= 0 || !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
+		return load;
+	const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( refinery );
+	if( pool == nullptr || !pool->has( RA3AttributeModifierPool::PRODUCTION ) )
+		return load;
+	const double scaled = (double)load * (double)pool->multiplier( RA3AttributeModifierPool::PRODUCTION );
+	const Real valueMultiplier = 1.0f;
+	return (Int)(Real)( (double)valueMultiplier * scaled );
+}
 Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 {
 	const SupplyCenterDockUpdateModuleData *data = getSupplyCenterDockUpdateModuleData();
@@ -149,7 +172,10 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 		const Real bonus = ownerPlayer->getRA3ProductionBonus( 2 );
 		// (R8.2) and a skirmish AI's resource cheat
 		const Real cheat = ownerPlayer->getRA3IncomeMultiplier();
-		value += bonus != 0.0f || cheat != 1.0f ? (UnsignedInt)floorf( ra3Cargo * (1.0f + bonus) * cheat ) : (UnsignedInt)ra3Cargo;
+		// (rules 4, E91 11-29, R42B-14) the load's value scaled by the refinery's PRODUCTION modifier first (ra3IncomeScaled;
+		// GGC_RA3_ATTRMOD_INCOME_OLD=1: as it is)
+		const Int ra3Load = ra3IncomeScaled( getObject(), ra3Cargo );
+		value += bonus != 0.0f || cheat != 1.0f ? (UnsignedInt)floorf( ra3Load * (1.0f + bonus) * cheat ) : (UnsignedInt)ra3Load;
 	}
 	while( supplyTruckAI->loseOneBox() )
 		value += ownerPlayer->getSupplyBoxValue();

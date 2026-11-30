@@ -33,7 +33,10 @@ messages: on
 0: spawn bl me SovietTechStructure at 1600 1600 facing 270
 0: spawn p4 me AlliedPowerPlant at 1215 1934 facing 90
 0: spawn p5 me AlliedPowerPlant at 1215 2234 facing 90
-1: ay upgrade RA3_Upgrade_AlliedTech3
+# (rules 4, E91 11-29, GD-5: as the original's 741E70, a factory's clearance without a source is code 6 and the carrier is not
+# made; the cheat names an object it is noted as handed on from (p1; a test's cheat: any of the player's not EMP'd or paralysed);
+# GGC_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)
+1: ay upgrade RA3_Upgrade_AlliedTech3 from p1
 1: y4 upgrade RA3_Upgrade_JapanNavalYardTech3
 2: y4 produce JapanMiner_Naval
 2: y3 produce JapanMiner_Naval

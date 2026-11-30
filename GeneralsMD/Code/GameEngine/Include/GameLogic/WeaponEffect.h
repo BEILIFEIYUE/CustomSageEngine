@@ -153,6 +153,8 @@ public:
 	/// whether `victim` passes (relationships from `source`, which may be null)
 	Bool matches(const Object *victim, const Object *source) const;
 	Bool isSet() const { return m_set; }
+	/// (rules 4, E91 11-29, GD-6) its relationships: 1 allies, 2 enemies, 4 neutral, 8 same player
+	UnsignedInt getRA3Relationships() const { return m_relationships; }
 	/// (rules 4, base package 2a M-32) judged by the objects' Red Alert 3 KindOfs whatever GGC_RA3_KINDOF_OLD says (the victory
 	/// filters: IGNORE_FOR_VICTORY is not the engine's)
 	void setRA3KindsAlways() { m_ra3KindsAlways = TRUE; }

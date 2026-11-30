@@ -771,6 +771,22 @@ static void parsePrerequisiteAnyObject( INI* ini, void *instance, void * /*store
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E91 11-29, GD-6 / R42C-13): "RA3DepObjectFilter = <the filter>": the GameDependency's ObjectFilter as a whole
+/// (the importer, after its RA3AnyObject line): on that line (none: a line of its own, as its), read under rules 4 instead of
+/// counting its things (ProductionPrerequisite::parseRA3DepFilter; GGC_RA3_DEP_OBJFILTER_OLD=1: not read)
+static void parsePrerequisiteDepFilter( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
+	if( v->empty() || !v->back().isRA3AnyOf() || v->back().hasRA3DepFilter() )
+	{
+		ProductionPrerequisite prereq;
+		prereq.setRA3AnyOf( TRUE );
+		v->push_back(prereq);
+	}
+	v->back().parseRA3DepFilter( ini );
+}
+
+//-------------------------------------------------------------------------------------------------
 void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, const void* userData )
 {
 	ThingTemplate* self = (ThingTemplate*)instance;
@@ -782,6 +798,7 @@ void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, c
 		{ "Upgrade", parsePrerequisiteUpgrade,	nullptr, 0 },
 		{ "RA3ForbiddenUpgrade", parsePrerequisiteForbiddenUpgrade,	nullptr, 0 },	// (rules 4, MC-1 GD-8)
 		{ "RA3AnyObject", parsePrerequisiteAnyObject,	nullptr, 0 },	// (rules 4, GD-1)
+		{ "RA3DepObjectFilter", parsePrerequisiteDepFilter,	nullptr, 0 },	// (rules 4, E91 11-29, GD-6)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

@@ -32,7 +32,10 @@ players: 1
 0: probe at 1150 1260
 0: probe at 1350 1260
 0: probe at 1550 1210
-1: ay upgrade RA3_Upgrade_AlliedTech3
+# (rules 4, E91 11-29, GD-5: as the original's 741E70, a factory's clearance without a source is code 6 and the carrier is not
+# made; the cheat names an object it is noted as handed on from (p1; a test's cheat: any of the player's not EMP'd or paralysed);
+# GGC_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)
+1: ay upgrade RA3_Upgrade_AlliedTech3 from p1
 1: jy upgrade RA3_Upgrade_JapanNavalYardTech3
 2: ay produce AlliedAntiStructureShip
 2: sy produce SovietAntiStructureShip

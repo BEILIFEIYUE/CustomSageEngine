@@ -60,6 +60,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
 #include "Common/ProductionPrerequisite.h"
+#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgradeReceiver::ra3TechSourceOn)
 
 
 // PUBLIC /////////////////////////////////////////////////////////////////////////////////////////
@@ -723,12 +724,69 @@ static Bool ra3AttrModProductionOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E91 11-29, R42C-10 / R42C-20 / GD-2 / MC1-4; 7BA770's unit branch 7BA8B7..7BA9A0, E2) rules 4,
+	GGC_RA3_DEP_QUEUE_CANCEL_OLD and GGC_RA3_DEP_QUEUE_TAIL_OLD not set: the queue asked again as the original's (update) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3DepQueueTailOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_QUEUE_TAIL_OLD");
+	return ra3DepQueueCancelOn() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E91 11-29, R42C-10 / GD-5; 4E2C10 -> 4DEA60, E1: 4D7CC0 RequiredObject 3, 4D7C00 NeededUpgrade 2 / 6, then
+	4DB800 / 4D7D70 / 4D7E00 / 4D7E80 1) the original's code for a unit's GameDependency asked with {player, factory, 0}: 0 met;
+	3 an object it needs missing ("Object =" lines); 2 an upgrade it needs missing, or 6 one there (an object upgrade on the
+	factory) whose tech source is broken (RA3TechUpgradeReceiver::ra3SourceBrokenFor; GGC_RA3_DEP_TECH_SOURCE_OLD=1: never),
+	whichever comes first in its NeededUpgrade order; 1 the rest. Its Buildable is not looked at (7BA770's loop asks each
+	entry's checker as it is) */
+//-------------------------------------------------------------------------------------------------
+static Int ra3UnitDepCode( const Player *player, const Object *factory, const ThingTemplate *unit )
+{
+	if( unit == nullptr )
+		return 0;
+	const Int n = unit->getPrereqCount();
+	for( Int p = 0; p < n; ++p )
+		if( unit->getNthPrereq( p )->ra3IsRequiredObject() && !unit->getNthPrereq( p )->isSatisfied( player ) )
+			return 3;
+	for( Int p = 0; p < n; ++p )
+	{
+		const Int code = unit->getNthPrereq( p )->ra3NeededUpgradeCode( player, factory );
+		if( code != 0 )
+			return code;
+	}
+	for( Int p = 0; p < n; ++p )
+		if( !unit->getNthPrereq( p )->isSatisfied( player ) || !unit->getNthPrereq( p )->isSatisfiedByProducer( factory ) )
+			return 1;
+	return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 6F4BA0, E1) a unit entry the one made this update passes over: its code 6 (an
+	object upgrade it needs there on the factory but its tech source broken: EMP'd or paralysed, none other near; the Allied
+	clearances). GGC_RA3_DEP_TECH_SOURCE_OLD=1: none */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3Code6( const Player *player, const Object *factory, const ProductionEntry *e )
+{
+	if( !RA3TechUpgradeReceiver::ra3TechSourceOn() || e->getProductionType() != PRODUCTION_UNIT || !e->getProductionObject() )
+		return FALSE;
+	const ThingTemplate *unit = e->getProductionObject();
+	Bool any6 = FALSE;
+	for( Int p = 0; p < unit->getPrereqCount() && !any6; ++p )
+		any6 = unit->getNthPrereq( p )->ra3NeededUpgradeCode( player, factory ) == 6;
+	return any6 && ra3UnitDepCode( player, factory, unit ) == 6;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, MC-1 GD-2; 7BA770's unit branch, E2: the unit's template checker {player, factory, 0}, 4E2C10) what the
     unit needs (its Prerequisites: its GameDependency, and the object upgrades on the factory) not met now */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3UnitDepFails( const Player *player, const Object *factory, const ThingTemplate *unit )
 {
 	if( unit == nullptr || unit->getBuildable() == BSTATUS_IGNORE_PREREQUISITES )
+		return FALSE;
+	// (rules 4, E91 11-29, GD-5) nor one of code 6 (its tech source broken: GGC_RA3_DEP_TECH_SOURCE_OLD=1, none is)
+	if( RA3TechUpgradeReceiver::ra3TechSourceOn() && ra3UnitDepCode( player, factory, unit ) == 6 )
 		return FALSE;
 	for( Int p = 0; p < unit->getPrereqCount(); ++p )
 	{
@@ -844,7 +902,54 @@ UpdateSleepTime ProductionUpdate::update()
 	// and nothing more this update. STAND-IN: 7993D0's refund as ours (cancelUnitCreate: what was paid), the skip tests 7DF770
 	// and the entry's +0x4E / +0x65 (E0) not done, the code 6 that is not cancelled (GD-5) we have not got, the on-hold one asked
 	// too (where 7BA770 asks its hold is not read). GGC_RA3_DEP_QUEUE_CANCEL_OLD=1: none of it
-	if( ra3DepQueueCancelOn() )
+	// OpenCNC (rules 4, E91 11-29, R42C-10 / R42C-20 / GD-2 / MC1-4; 7BA770's unit branch 7BA8B7..7BA9A0, E2; its current entry
+	// 6F4BA0, E1) asked again as the original's: only the entry made this update (the first not on hold, a unit not of code 6:
+	// GD-5), not the head; nothing made (all on hold): nothing asked. That entry an object upgrade the building may no longer
+	// research: cancelled (799250: its money back), nothing more this update (as before). That entry a unit whose Buildable
+	// is YES (7DF770 = getBuildable, the scripts' override too: IGNORE_PREREQUISITES, NO and ONLY_BY_AI not asked) with a
+	// GameDependency (its checker) not met: from the queue's tail back (+0x38, +0x58) the first unit whose code is neither 0
+	// nor 6 is cancelled (7993D0: what was paid given back), one on hold too, and nothing more this update; one an update.
+	// STAND-IN: the entry's +0x4E (IgnorePreReqs; the data has none) we have not got. GGC_RA3_DEP_QUEUE_TAIL_OLD=1: the head
+	// asked, from the head on (below, as before)
+	const Bool ra3Tail = ra3DepQueueTailOn();
+	auto ra3Current = [&]() -> ProductionEntry *
+	{
+		ProductionEntry *e = m_productionQueue;
+		const Bool byType = ProductionUpdate::ra3HoldByType();
+		while( e != nullptr && ( ( byType && e->m_ra3OnHold ) || ra3Code6( player, us, e ) ) )
+			e = e->m_next;
+		return e;
+	};
+	if( ra3Tail )
+	{
+		production = ra3Current();
+		if( production == nullptr || production->m_ra3OnHold )
+			return UPDATE_SLEEP_NONE;
+		const UpgradeTemplate *cur = production->m_type == PRODUCTION_UPGRADE ? production->m_upgradeToResearch : nullptr;
+		if( cur && cur->getUpgradeType() == UPGRADE_TYPE_OBJECT && ( !us->affectedByUpgrade( cur ) || !cur->ra3Allows( us ) ) )
+		{
+			if( getenv( "GGC_RA3_DEP_LOG" ) )
+				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
+				          cur->getUpgradeName().str() );
+			cancelUpgrade( production );
+			return UPDATE_SLEEP_NONE;
+		}
+		const ThingTemplate *unit = production->m_type == PRODUCTION_UNIT ? production->m_objectToProduce : nullptr;
+		if( unit && unit->getBuildable() == BSTATUS_YES && unit->getPrereqCount() > 0 && ra3UnitDepCode( player, us, unit ) != 0 )
+			for( ProductionEntry *e = m_productionQueueTail; e; e = e->m_prev )
+			{
+				const Int code = e->m_type == PRODUCTION_UNIT ? ra3UnitDepCode( player, us, e->m_objectToProduce ) : 0;
+				if( code != 0 && code != 6 )
+				{
+					if( getenv( "GGC_RA3_DEP_LOG" ) )
+						fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled (code %d, from the tail)\n", now, us->getTemplate()->getName().str(),
+						          (unsigned)us->getID(), e->m_objectToProduce->getName().str(), (int)code );
+					cancelUnitCreate( e );
+					return UPDATE_SLEEP_NONE;
+				}
+			}
+	}
+	if( !ra3Tail && ra3DepQueueCancelOn() )
 	{
 		const UpgradeTemplate *head = production->m_type == PRODUCTION_UPGRADE ? production->m_upgradeToResearch : nullptr;
 		if( head && head->getUpgradeType() == UPGRADE_TYPE_OBJECT && ( !us->affectedByUpgrade( head ) || !head->ra3Allows( us ) ) )
@@ -872,10 +977,11 @@ UpdateSleepTime ProductionUpdate::update()
 	// going again, the head is made again and the one behind waits where it is (its money kept). STAND-IN: the asking again
 	// above still asks the head (R42C-10 (1), part 2); the code 6 a unit's entry is passed over for (GD-5) we have not got.
 	// GGC_RA3_PROD_HOLD_SKIP_OLD=1: the head on hold stops all, as before (below)
-	if( ProductionUpdate::ra3HoldByType() )
+	// (rules 4, E91 11-29, GD-5; 6F4BA0, E1) a unit of code 6 passed over too (its tech source broken; GGC_RA3_DEP_TECH_SOURCE_OLD=1:
+	// none is); chosen above when asked again as the original's (GGC_RA3_DEP_QUEUE_TAIL_OLD not set)
+	if( !ra3Tail && ( ProductionUpdate::ra3HoldByType() || RA3TechUpgradeReceiver::ra3TechSourceOn() ) )
 	{
-		while( production != nullptr && production->m_ra3OnHold )
-			production = production->m_next;
+		production = ra3Current();
 		if( production == nullptr )
 			return UPDATE_SLEEP_NONE;
 	}

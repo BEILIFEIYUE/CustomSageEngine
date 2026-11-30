@@ -4322,6 +4322,18 @@ std::string Importer::object(const Asset &go)
 						any += " " + objectName(o->instanceName());
 				if (!any.empty())
 					pre += "    RA3AnyObject =" + any + "\n";	// (GD-1) as "Object =", counted its own way (ThingTemplate.cpp)
+				// OpenCNC (rules 4, E91 11-29, GD-6 / R42C-13; 4DB800, E1) and the filter as a whole when the original asks it (Rule ALL or
+				// ANY, or NONE with an Include or an IncludeThing; else it passes): RA3DepObjectFilter, read under rules 4 instead of
+				// counting the things (ProductionPrerequisite; GGC_RA3_DEP_OBJFILTER_OLD=1: not read). Red Alert 3 and Uprising
+				if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+				{
+					const int rule = filter.has("Rule") ? filter.getInt("Rule", 3) : 3;
+					bool included = !filter.valueList("IncludeThing").empty();
+					for (const uint32_t w : filter.getFlags("Include", KindOfWords))
+						included = included || w != 0;
+					if (rule == 1 || rule == 2 || (rule == 3 && included))
+						pre += "    RA3DepObjectFilter = " + objectFilter(filter) + "\n";
+				}
 			}
 			for (const uint32_t off : dep.valueList("NeededUpgrade"))
 				pre += "    Upgrade = " + upgrade(dep.u32At(off)) + "\n";

@@ -41,6 +41,7 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgradeReceiver::ra3SourceBrokenFor)
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Image.h"
@@ -188,6 +189,10 @@ Bool UpgradeTemplate::ra3Allows( const Object *producer ) const
 		{
 			const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
 			if( !u || ( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( u ) : !producer->hasUpgrade( u ) ) )
+				return FALSE;
+			// (rules 4, E91 11-29, GD-5; 4D7C00's 6, E1) an object one there whose tech source is broken: not met either (the
+			// asking again cancels an upgrade for it as for any other: 779470). GGC_RA3_DEP_TECH_SOURCE_OLD=1: met
+			if( u->getUpgradeType() == UPGRADE_TYPE_OBJECT && RA3TechUpgradeReceiver::ra3SourceBrokenFor( producer, u ) )
 				return FALSE;
 		}
 		if( m_ra3DepNeedsItself && ( m_type == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( this ) : !producer->hasUpgrade( this ) ) )

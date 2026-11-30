@@ -1,0 +1,41 @@
+# dep_objfilter (rules 4, the production queue package 2, E91 11-29; GGC_RA3_DEP_OBJFILTER_OLD; claude_docs/prodq2_1129.md):
+# GD-6 / R42C-13. As the original (4DB800 -> 83B890 -> 6FC510 {0, 1, 0}, E1): the GameDependency's ObjectFilter (the Allied power
+# plant: a construction yard; the Japanese power plant and refinery: a yard or a crane) passes on one of the player's objects
+# the filter takes that is not dying, DESTROYED, a MINE, nor UNDERPOWERED; one EMP'd counts. Asked with the test verb
+# "expect <object> canbuild <thing>". The Allied yard UNDERPOWERED at 10 for 60 frames: new the power plant may not be built
+# meanwhile; EMP'd at 100: it may (both ways); the Japanese yard UNDERPOWERED at 200: the Japanese power plant and refinery
+# may not; the Allied yard destroyed at 300: not (gone at once, both ways). The player's own yard: a Soviet one (faction:
+# Soviet). GGC_RA3_DEP_OBJFILTER_OLD=1 (as before, the ifr4old lines:
+# the things counted by template): all of them may.
+# The numbers: E91's calibrations e91pqc1 / e91pqc2 (11-29).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+0: spawn jy me JapanConstructionYard near start -400 -200 facing 270
+0: spawn pp me AlliedPowerPlant near start 950 -450 facing 270
+5: expect pp canbuild AlliedPowerPlant
+5: expect pp canbuild JapanPowerPlant
+5: expect pp canbuild JapanRefinery
+10: ay disable UNDERPOWERED 60
+12: expect ay disabled UNDERPOWERED
+12: ifr4new GGC_RA3_DEP_OBJFILTER_OLD expect pp cannotbuild AlliedPowerPlant
+12: ifr4old GGC_RA3_DEP_OBJFILTER_OLD expect pp canbuild AlliedPowerPlant
+12: expect pp canbuild JapanPowerPlant
+80: expect pp canbuild AlliedPowerPlant
+100: ay disable EMP 60
+102: expect ay disabled EMP
+102: expect pp canbuild AlliedPowerPlant
+200: jy disable UNDERPOWERED 60
+202: ifr4new GGC_RA3_DEP_OBJFILTER_OLD expect pp cannotbuild JapanPowerPlant
+202: ifr4new GGC_RA3_DEP_OBJFILTER_OLD expect pp cannotbuild JapanRefinery
+202: ifr4old GGC_RA3_DEP_OBJFILTER_OLD expect pp canbuild JapanPowerPlant
+202: ifr4old GGC_RA3_DEP_OBJFILTER_OLD expect pp canbuild JapanRefinery
+202: expect pp canbuild AlliedPowerPlant
+280: expect pp canbuild JapanPowerPlant
+300: ay kill
+305: expect ay gone
+305: expect pp cannotbuild AlliedPowerPlant
+306: quit

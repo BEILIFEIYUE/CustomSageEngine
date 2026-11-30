@@ -89,6 +89,7 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: "upgrade ... from", RA3TechUpgradeReceiver)
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -3414,6 +3415,21 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, sp && (what == "canuse" ? can : !can), text);
 			return;
 		}
+		if ((what == "canbuild" || what == "cannotbuild") && w.size() >= 4)
+		{
+			// (rules 4, E91 11-29, GD-6 / GD-5; a test's look) expect <object> canbuild <thing>: its player may build it as far as the
+			// thing's prerequisites go (Player::canBuild: its GameDependency, the scripts, Buildable) and the object upgrades it
+			// needs on this object (isSatisfiedByProducer)
+			const ThingTemplate *tt = findThing(w[3].c_str());
+			const Player *pl = o->getControllingPlayer();
+			Bool can = tt != nullptr && pl != nullptr && pl->canBuild(tt);
+			for (Int p = 0; can && p < tt->getPrereqCount(); ++p)
+				can = tt->getNthPrereq(p)->isSatisfiedByProducer(o);
+			snprintf(text, sizeof(text), "%s %s %s (%s)%s", w[1].c_str(), what.c_str(), w[3].c_str(), can ? "can" : "cannot",
+			         tt ? "" : " (no such object)");
+			expectResult(c, tt && (what == "canbuild" ? can : !can), text);
+			return;
+		}
 		if ((what == "upgraded" || what == "notupgraded") && w.size() >= 4)
 		{
 			// (R6.5) it has an upgrade (an object upgrade), or its player has (a player upgrade)
@@ -4539,6 +4555,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					o->getControllingPlayer()->addUpgrade(u, UPGRADE_STATUS_COMPLETE);
 				else
 					o->giveUpgrade(u);
+				// (rules 4, E91 11-29, GD-5; a test's cheat) "<object> upgrade <upgrade> from <source>": its receiver of it (an Allied
+				// factory's TechUpgradeReceiver) notes that one as its source, as if handed on from there (741E70: a clearance without
+				// a source is code 6, what needs it not made); none named: none noted (as before)
+				if (u && w.size() >= 5 && w[3] == "from" && u->getUpgradeType() == UPGRADE_TYPE_OBJECT)
+					if (RA3TechUpgradeReceiver *r = RA3TechUpgradeReceiver::ra3ReceiverFor(o, u))
+					{
+						const Object *src = unitByName(w[4]);
+						r->ra3SetSource(src ? src->getID() : INVALID_ID);
+						if (!src)
+							scn("t=%u line %d: upgrade from %s: no such unit", t, c.line, w[4].c_str());
+					}
 				continue;
 			}
 			if (w[1] == "construct" && w.size() >= 3)

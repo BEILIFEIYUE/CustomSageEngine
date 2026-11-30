@@ -59,8 +59,12 @@
 
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/UpgradeModule.h"
+#include "Common/DisabledTypes.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgrade::ra3NoteDisabled)
 
 #include <vector>
+
+class Player;
+class UpgradeTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3LevelUpUpgradeModuleData : public UpgradeModuleData
@@ -192,6 +196,31 @@ public:
 	/// whether a place is within its reach of that object (a circle, or a square)
 	static Bool within(const Object *from, const Coord3D &pos, Real radius, Bool rectangular);
 
+	/// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 7ACFD0 / 7AD0D0, E1) `obj`'s disable of that type came on or went off
+	/// (Object::setDisabledUntil / clearDisabled): a tech source (one with this module) EMP'd or paralysed: the receivers whose
+	/// source it is look again (none found: the upgrade kept, the source broken); well again: those within its reach without the
+	/// upgrade or with a broken source look again. Only under RA3TechUpgradeReceiver::ra3TechSourceOn
+	static void ra3NoteDisabled( Object *obj, DisabledType type, Bool on );
+	/// (GD-5; 79B360, its slot 9 = onDelete by Generals' order of the slots, E0) gone (destroyed, sold): every receiver of its
+	/// player within its reach loses what it hands on (UG-4's undoing not done: STAND-IN), those whose source it was none; none
+	/// looks again
+	virtual void onDelete() override;
+	/// (GD-5; its slot 10, E0) taken: as gone for the old player's receivers, as handed on (79B240) for the new player's
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
+
+private:
+	/// (GD-5) the objects of `player` within its reach that it hands on to (STAND-IN: its ObjectFilter as the import's Objects)
+	std::vector<Object *> ra3InReach( const Player *player ) const;
+	/// (GD-5) what it hands on that its object has (the object upgrades of its activation mask)
+	std::vector<const UpgradeTemplate *> ra3Gives() const;
+	/// (GD-5; 79B240, E1) to the receivers of `player` within its reach: one without it, or whose source is broken and not this,
+	/// takes it and this as its source
+	void ra3HandOn( const Player *player );
+	/// (GD-5; 79B360, E1) every receiver of `player` within its reach loses them; those whose source this was none
+	void ra3TakeBack( const Player *player );
+	/// (GD-5; 7AD0D0, E1) well again: the receivers within its reach without the upgrade or with a broken source look again
+	void ra3SourceWell();
+
 protected:
 	virtual void upgradeImplementation() override;
 	virtual Bool isSubObjectsUpgrade() override { return false; }
@@ -221,4 +250,30 @@ public:
 
 	virtual void onCreate() override {}
 	virtual void onBuildComplete() override;
+	/// OpenCNC (rules 4, E91 11-29, GD-5; 79B7D0, E1) taken: its source let go, the upgrade taken off, a source looked for again
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
+
+	/// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11) rules 4 and GGC_RA3_DEP_TECH_SOURCE_OLD not set: a receiver notes the source it
+	/// took its upgrade from (79B450 / 79B240), looks again when it is EMP'd or paralysed (7ACFD0) or well again (7AD0D0), loses it
+	/// when it is gone (79B360), and NeededUpgrade's code 6 (4D7C00) passes over what needs it while the source is broken
+	static Bool ra3TechSourceOn();
+	/// (GD-5; 6F8620) the receiver of `obj` that takes `u` (its Upgrade); none: null
+	static RA3TechUpgradeReceiver *ra3ReceiverFor( const Object *obj, const UpgradeTemplate *u );
+	/// (GD-5; 4D7C00's 6, E1) `obj` has `u`, u's Options & 3 (OBJECT_UPGRADE_PROJECTED: the Allied clearances), and its receiver of
+	/// `u` has a broken source (741E70); FALSE unless ra3TechSourceOn
+	static Bool ra3SourceBrokenFor( const Object *obj, const UpgradeTemplate *u );
+	/// (GD-5) its Upgrade (an object upgrade), none: null
+	const UpgradeTemplate *ra3Upgrade() const;
+	/// (GD-5; 741E70, E1) its source none (0), gone, or disabled USER_PARALYZED / EMP (+0x26C & 6; ours: PARALYZED, EMP)
+	Bool ra3SourceBroken() const;
+	/// (GD-5; 79B450, E1) a source looked for: its own player's object within its reach (Radius; Rectangular: a square, STAND-IN:
+	/// not turned with it), one of its Sources (STAND-IN: BE8FCC's filter as those names), not EMP'd (EMP, status 141
+	/// POWERED_DOWN_EMP) nor frozen (206 UNDER_FROZEN), that has the upgrade: the first (its player's objects' order: STAND-IN
+	/// for the area scan's) gives it the upgrade (if it has not got it) and is noted; none: as it was
+	Bool ra3FindSource();
+	ObjectID ra3SourceID() const { return m_ra3SourceID; }
+	void ra3SetSource( ObjectID id ) { m_ra3SourceID = id; }
+
+private:
+	ObjectID m_ra3SourceID;	///< (GD-5; the module's +0x34) where it took its upgrade from; INVALID_ID: none
 };

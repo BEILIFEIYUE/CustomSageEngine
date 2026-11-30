@@ -48,12 +48,16 @@
 #include "Common/GameMemory.h"
 #include "Common/GameCommon.h"
 #include "Common/Science.h"
+
+#include <memory>	// (rules 4, E91 11-29, GD-6: the ObjectFilter, shared by the copies)
 //#include "GameClient/ControlBar.h"
 
 //-----------------------------------------------------------------------------
 class ThingTemplate;
 class Player;
 class Object;
+class WeaponObjectFilter;
+class INI;
 
 //-----------------------------------------------------------------------------
 class ProductionPrerequisite
@@ -79,6 +83,20 @@ public:
 	/// OpenCNC (rules 4, GD-1) its units are a GameDependency's ObjectFilter's things ("RA3AnyObject ="): counted as before (4DB800
 	/// -> 6FC510 counts its own way, GD-6), not with Player::ra3DepCountObjects (the RequiredObject's, 83B740)
 	void setRA3AnyOf( Bool on ) { m_ra3AnyOf = on; }
+	Bool isRA3AnyOf() const { return m_ra3AnyOf; }
+	/// OpenCNC (rules 4, E91 11-29, GD-6 / R42C-13; 4DB800, E1) "RA3DepObjectFilter = <the filter>" (the importer: the GameDependency's
+	/// ObjectFilter as a whole, written when the original asks it), on the line of its things (RA3AnyObject): read instead of
+	/// counting them under ra3DepObjFilterOn (isSatisfied)
+	void parseRA3DepFilter( INI *ini );
+	Bool hasRA3DepFilter() const { return m_ra3DepFilter != nullptr; }
+	/// rules 4 and GGC_RA3_DEP_OBJFILTER_OLD not set
+	static Bool ra3DepObjFilterOn();
+	/// OpenCNC (rules 4, E91 11-29, R42C-10 / GD-5) an "Object =" line (a RequiredObject: 4D7CC0's code 3), not the ObjectFilter's
+	Bool ra3IsRequiredObject() const { return !m_prereqUnits.empty() && !m_ra3AnyOf; }
+	/// OpenCNC (rules 4, E91 11-29, GD-5; 4D7C00, E1) its NeededUpgrades in their order: 2 at the first one missing (a player upgrade
+	/// the player has not finished, an object upgrade `producer` has not got), 6 at the first one `producer` has whose tech source
+	/// is broken (RA3TechUpgradeReceiver::ra3SourceBrokenFor), whichever comes first; 0 neither
+	Int ra3NeededUpgradeCode( const Player *player, const Object *producer ) const;
 	void addUnitPrereq( AsciiString units, Bool orUnitWithPrevious );
 	void addUnitPrereq( const std::vector<AsciiString>& units );
 
@@ -134,6 +152,12 @@ private:
 	std::vector<AsciiString>		m_prereqUpgrades;		///< (OpenCNC) player upgrades it needs
 	std::vector<AsciiString>		m_ra3ForbiddenUpgrades;	///< (OpenCNC, rules 4, MC-1 GD-8) addForbiddenUpgradePrereq
 	Bool												m_ra3AnyOf;			///< (OpenCNC, rules 4, GD-1) setRA3AnyOf
+	/// (OpenCNC, rules 4, E91 11-29, GD-6) parseRA3DepFilter: the filter (none: it passes), whether it names ALLIES (its allies'
+	/// objects looked at too, when the player's own have none)
+	std::shared_ptr<const WeaponObjectFilter>	m_ra3DepFilter;
+	Bool												m_ra3DepFilterAllies = FALSE;
+	/// whether one of `player`'s objects (or its allies') passes the filter as the original counts them (isSatisfied)
+	Bool ra3DepFilterFinds( const Player *player ) const;
 };
 
 //-----------------------------------------------------------------------------

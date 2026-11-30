@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 生产队列包二：队列重查从队尾、科技来源（结果 6）、ObjectFilter 数法、精炼厂 PRODUCTION（R42C-10 / 11 / 13 / 20、GD-2 / 5 / 6、MC1-4、R42B-14）
+- **现象**：三辆天启造着时炸实验室，我们先取消第一辆（钱马上退），原版从队尾先取消第三辆；队首暂停时我们照样拿队首重查、当场取消，原版只看正在造的那一项；盟军建造场被 EMP，我们的工厂照造二级单位，原版不能排、排着的停住（不取消）、后面的别的单位照造；建造场被炸，我们的工厂留着安全许可照造，原版工厂失去许可、排着的二级单位被取消；建造场低电时我们照样能排电厂，原版不能；冷冻的精炼厂我们一车照拿 250，原版 × 折算。
+- **原因**：1c29dcf16 的重查是简化版（看队首、从头往后）；接收器不记来源、没有结果 6；ObjectFilter 那一行一直按模板数（死的、低电的也算）；E83 的 PRODUCTION 只接了工厂生产时间这一个读者。
+- **依据**：r42_result_C.md 三-(a)(b)(c)、-续 六-1..3（7BA770 单位支 7BA8B7..7BA9A0 E2；6F4BA0 / 4DEA60 / 4D7C00 / 741E70 / 6F8620 / 79B450 / 79B240 / 79B360 / 79B7D0 / 7ACFD0 / 7AD0D0 / 4DB800 / 83B890 / 6FC510 E1）；r42_result_B.md R42B-14（755490 / 6EE260 E1）；标定 e91pqc1 / e91pqc2。
+- **改动**：规则 4 下四个开关（=1 照旧）：GGC_RA3_DEP_QUEUE_TAIL_OLD（重查只看当前项（第一个没暂停、单位不是结果 6 的项）；单位、Buildable == YES、前提不过 → 从队尾往前取消第一个"单位、码 ∉ {0, 6}"的项、退已付，一次一项）；GGC_RA3_DEP_TECH_SOURCE_OLD（TechUpgradeReceiver 记来源、存档版本 2；来源 EMP / 瘫痪 → 它的接收器重找，恢复 → 范围内重找；来源被删 → 范围内同玩家接收器都去掉许可；结果 6 = 不能排、不取消、当前项跳过）；GGC_RA3_DEP_OBJFILTER_OLD（导入新键 RA3DepObjectFilter = 整个过滤器；玩家物体里找一个不是将死 / DESTROYED / MINE、不低电、过滤器接受的，在建 / 展开 / EMP 照算）；GGC_RA3_ATTRMOD_INCOME_OLD（精炼厂一车钱 × 精炼厂的 PRODUCTION 折算）。场景测试动词 expect <物体> canbuild / cannotbuild <模板>、<物体> upgrade <升级> from <来源>（测试作弊：记下来源）。新场景 dep_queue_tail / tech_source / dep_objfilter / refinery_prodmod。现有场景 3 个的输入挪了（(a)，协调方批）：maxsimul 33 / 34、exit2_ends 36、exitloco 35 的测试作弊改成 upgrade … from <来源>（原版 741E70：没有来源的许可 = 结果 6），后面的期望不动。T42-4 / T42-5（建造场边造边扣）规格不够，没做。
+- **冒烟 e91pqs1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组相同）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 218）CRC 0 差；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 2 / 21（ai1v1_allies_japan 的 r4d / r4f）、br 2、g4 2（pf_survey3 / 5）、ax 2、m4n d = h（270）；g4 新红 0，ax 新红 3 个场景（maxsimul、exit2_ends、exitloco：测试作弊直接给盟军工厂许可、没有来源 = 结果 6）。
+- **记录**：claude_docs/prodq2_1129.md、prodq2_rows.txt；E91 做，协调方批。
+- **改动文件**：ProductionUpdate.cpp、ProductionPrerequisite.h / .cpp、RA3Upgrades.h / .cpp、Object.cpp、Upgrade.cpp、ThingTemplate.cpp、SageObjectImport.cpp、WeaponEffect.h、SupplyCenterDockUpdate.cpp、RA3Game.cpp，新场景 4 个，改场景 3 个，DEVLOG.md。
+
 ### 红警 3 · 规则 4 生产队列包一：单位进度 float 累加 + 边造边扣、门计时截断、按单位类型暂停（T42-1..3 / T42-9、R42C-9b、UG-3b）
 - **现象**：10 s 的单位我们 150 次更新造好、门 11 帧后出厂，原版 151 次、10 帧（周期碰巧都是 161）；20 s 的苏联矿车我们第 18 步扣 84、原版 85，出厂我们 +11、原版 +10；暂停一辆锤子我们只停第一辆、而且整个队列都停，原版同类的全停、别的类照造。
 - **原因**：我们单位进度按"帧数 / 总帧"整数算、扣钱公式也不同（原版和升级同一段 float32 累加 + 单精度公式）；门时间导入成毫秒、引擎向上取整（0.66 s → 10 帧，原版截断成 9）；R6.10 (3) 的暂停是早期简化（只管第一项、队首暂停整队停）。

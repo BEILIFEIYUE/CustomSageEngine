@@ -94,6 +94,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3Construction.h"	// (S-A3c: RA3StructureUnpackUpdate::ra3NoteDisabled)
+#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgrade::ra3NoteDisabled)
 #include "GameLogic/Module/OpenContain.h"	// (rules 4, result-A package 3 C: ra3PassesDisabledToRiders)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, result-A package 3 B / E)
 #include "GameLogic/Module/PowerPlantUpgrade.h"
@@ -2390,6 +2391,10 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		// OpenCNC (rules 4, S-A3c; 741020 / 7410F0, E1) a building's unpack paused / resumed as the type comes on / goes off
 		if( wasType != isDisabledByType( type ) && TheGlobalData->m_ra3Only )
 			RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, isDisabledByType( type ) );
+		// OpenCNC (rules 4, E91 11-29, GD-5; 7ACFD0 / 7AD0D0, E1) a tech source EMP'd or paralysed, or well again: its receivers
+		// look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
+		if( wasType != isDisabledByType( type ) )
+			RA3TechUpgrade::ra3NoteDisabled( this, type, isDisabledByType( type ) );
 		// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerOutage (drawn only: the lights off)
 		// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
 		if( type == DISABLED_UNDERPOWERED && !wasUnderpowered && isDisabledByType( type ) && TheGlobalData->m_ra3Only &&
@@ -2620,6 +2625,9 @@ Bool Object::clearDisabled( DisabledType type )
 	// OpenCNC (rules 4, S-A3c; 7410F0, E1) the type gone: a building's unpack resumed
 	if( TheGlobalData->m_ra3Only )
 		RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, FALSE );
+	// OpenCNC (rules 4, E91 11-29, GD-5; 7AD0D0, E1) a tech source well again: the receivers within its reach without the upgrade
+	// or with a broken source look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
+	RA3TechUpgrade::ra3NoteDisabled( this, type, FALSE );
 	// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
 	// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
 	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only && !ra3PoweredKindOn() )
