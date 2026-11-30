@@ -1,0 +1,42 @@
+# armor_airsrc (rules 4, the armor package, E95 11-30; GGC_RA3_ARMOR_AIRSRC_OLD; claude_docs/armorpkg_1130.md): AR-1. As the
+# original (75BF70 / 6DCC10, E1 + E2): a hit whose source is in the air (its status AIRBORNE_TARGET) gets no side / rear
+# scalar, as from the front.
+#   t1..t4: enemy Hammers (550; their armor 110 % from behind, 105 % from a side) facing east; each takes a hit of 60 CANNON
+#   (the test verb "damage ... by <source>", through Object::attemptDamage as a weapon's damage comes) from a source at 150:
+#   t1 from g behind it (a Hammer on the ground): 66 off (484), both ways;
+#   t2 from a behind it (a Hammer with Red Alert 3's status AIRBORNE_TARGET set): 60 off (490); was 66 off (484);
+#   t3 from h behind it (a Twinblade in the air): 490; was 484;
+#   t4 from f in front of it (a Hammer on the ground): 490 both ways (the control).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near start -420 -300 facing 0
+0: spawn g me SovietAntiVehicleVehicleTech1 near t1 -150 0 facing 0
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near start -420 -100 facing 0
+0: spawn a me SovietAntiVehicleVehicleTech1 near t2 -150 0 facing 0
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 near start -420 100 facing 0
+0: spawn h me SovietAntiGroundAircraft near t3 -150 0 facing 0
+0: spawn t4 enemy SovietAntiVehicleVehicleTech1 near start -420 300 facing 0
+0: spawn f me SovietAntiVehicleVehicleTech1 near t4 150 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+5: t1 stop
+5: t2 stop
+5: t3 stop
+5: t4 stop
+10: a setstatus AIRBORNE_TARGET
+59: expect h airborne
+59: expect g grounded
+59: expect f grounded
+60: t1 damage 60 CANNON by g
+60: t2 damage 60 CANNON by a
+60: t3 damage 60 CANNON by h
+60: t4 damage 60 CANNON by f
+61: report t1 t2 t3 t4 g a h f
+61: expect t1 health = 484
+61: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect t2 health = 490
+61: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect t2 health = 484
+61: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect t3 health = 490
+61: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect t3 health = 484
+61: expect t4 health = 490
+62: quit

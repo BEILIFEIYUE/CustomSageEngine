@@ -1,0 +1,29 @@
+# armor_firstmatch (rules 4, the armor package, E95 11-30; GGC_RA3_ARMOR_FIRSTMATCH_OLD; claude_docs/armorpkg_1130.md): AR-4. As
+# the original (6FA100 reads the compiled entries from the first, E1 + E2; an original bug kept): an armor with a damage type
+# twice takes the first entry.
+#   w: an Imperial Warrior (160) on its Bonsai charge (AttributeModifier_JapanAntiInfantryInfantryBonzai: the PLAYER_UPGRADE
+#      armor set, JapanAntiInfantryInfantryArmorUpgraded: MELEE 100 % (its parent's entry) first, 50 % at its end) takes 40
+#      MELEE (the test verb "damage", from no source): 40 off (120); was 20 off (140: the later entry).
+#   w2: an Imperial Warrior without it (its armor has MELEE once, 100 %) takes 40 MELEE: 120 both ways (the control).
+#   w3: on the charge, takes 40 GUN (once in the armor, 100 %): 120 both ways.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn w me JapanAntiInfantryInfantry near start -420 -200 facing 0
+0: spawn w2 me JapanAntiInfantryInfantry near start -420 0 facing 0
+0: spawn w3 me JapanAntiInfantryInfantry near start -420 200 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+10: w addmodifier AttributeModifier_JapanAntiInfantryInfantryBonzai
+10: w3 addmodifier AttributeModifier_JapanAntiInfantryInfantryBonzai
+12: expect w modified AttributeModifier_JapanAntiInfantryInfantryBonzai
+12: expect w health = 160
+12: w damage 40 MELEE
+12: w2 damage 40 MELEE
+12: w3 damage 40 GUN
+13: report w w2 w3
+13: ifr4new GGC_RA3_ARMOR_FIRSTMATCH_OLD expect w health = 120
+13: ifr4old GGC_RA3_ARMOR_FIRSTMATCH_OLD expect w health = 140
+13: expect w2 health = 120
+13: expect w3 health = 120
+14: quit

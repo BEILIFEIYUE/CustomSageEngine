@@ -1,0 +1,35 @@
+# armor_rawpct (rules 4, the armor package, E95 11-30; GGC_RA3_ARMOR_RAWPCT_OLD; claude_docs/armorpkg_1130.md): AR-2. As the
+# original (its compiled percentages are the number times 0.01f: 20 % = 0.199999988, 10 % = 0.099999994; decarm / ulpscan,
+# E2): the armor's coefficient as the data holds it, one float below the nearest to 0.2 / 0.1.
+#   u: an Imperial Warrior (160; its armor's CANNON 20 %) brought to 50 (110 UNRESISTABLE) takes 250 CANNON (the test verb
+#      "damage", from no source): 49.9999962 off, alive with 0.0000038 left; was 50.0 off (0.2 as the nearest float): dead.
+#   u2: the same with FLAK 10 %, 500 FLAK: alive (0.0000038 left); was dead.
+#   u3: at 50, takes 245 CANNON: 49 off, alive (1 left) both ways (the control).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn u me JapanAntiInfantryInfantry near start -420 -200 facing 0
+0: spawn u2 me JapanAntiInfantryInfantry near start -420 0 facing 0
+0: spawn u3 me JapanAntiInfantryInfantry near start -420 200 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+10: u damage 110 UNRESISTABLE
+10: u2 damage 110 UNRESISTABLE
+10: u3 damage 110 UNRESISTABLE
+11: expect u health = 50
+11: expect u2 health = 50
+11: expect u3 health = 50
+12: u damage 250 CANNON
+12: u2 damage 500 FLAK
+12: u3 damage 245 CANNON
+13: report u u2 u3
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u alive
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u health > 0
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u health < 0.0001
+13: ifr4old GGC_RA3_ARMOR_RAWPCT_OLD expect u dead
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u2 alive
+13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u2 health < 0.0001
+13: ifr4old GGC_RA3_ARMOR_RAWPCT_OLD expect u2 dead
+13: expect u3 alive
+13: expect u3 health = 1
+14: quit

@@ -93,7 +93,10 @@ every 30: report e2
 every 5: report ld hm l2 h2
 # (test10: 7.5-13.5 s between its shots, 4 s at least: the clip of one missile, 2 s firing and 2 s reloading; test11b:
 # 8.3 s): the second within 13.5 s after
-1080: expect e2 health < 180
+# (rules 4, the armor package, E95 11-30: GGC_RA3_ARMOR_AIRSRC_OLD; 75BF70, E1 + E2) the drone is in the air: no side
+# scalar on its missiles (150 each, not 157.5), two leave 180 (one 330); =1: 165 as before
+1080: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health < 180
+1080: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health <= 180
 # the engineer's tent
 0: spawn ae me AlliedEngineer near start 400 -300 facing 0
 0: spawn gi me AlliedAntiInfantryInfantry near ae 50 0 facing 0

@@ -298,13 +298,38 @@ void ActiveBody::validateArmorAndDamageFX() const
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E95 11-30, the armor package: r42 result B part 2 six-3 A; claude_docs/armorpkg_1130.md) a part of it on: a
+	Red Alert 3 game under rules 4 and its _OLD switch not 1 */
+static Bool ra3ArmorPkgPart( const char *old )
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+/** (AR-1; R42B-24: 75BF70 / 6DCC10, E1 + E2) the source of a hit is in the air (the original's status 7 AIRBORNE_TARGET: the
+	engine's or Red Alert 3's of that name): no side / rear scalar from it, the hit taken as from the front.
+	GGC_RA3_ARMOR_AIRSRC_OLD=1: never, as before */
+static Bool ra3AirSource( const Object *source )
+{
+	static const Int s_airborne = RA3WeaponStatuses::statusIndex( "AIRBORNE_TARGET" );
+	return ra3ArmorPkgPart( GGC_LOGIC_ENV( "GGC_RA3_ARMOR_AIRSRC_OLD" ) ) &&
+	      ( source->isAirborneTarget() || RA3WeaponStatuses::isOn( source, s_airborne ) );
+}
+/** (AR-3 / AR-6; R42B-25: 7D2310 / 764E20 / 764DD0 / 75BF70, E1 + E2) a heal is not scaled by the armor (75BF70 gives HEALING
+	back as it is), and the guess is the original's (764DD0). GGC_RA3_HEAL_NOARMOR_OLD=1: as before */
+static Bool ra3HealNoArmorOn()
+{
+	return ra3ArmorPkgPart( GGC_LOGIC_ENV( "GGC_RA3_HEAL_NOARMOR_OLD" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E92 11-30, the attribute modifier package D: AM-19 / AR-7 (b); R42B-9: 75BF70, E1 + E2; shared with the armor
 	package, r42 result B part 2 six-3, which fills in its side scalar and its coefficients) the original's armor step, what a hit
 	of `in` does to this body (estimate: for a guess, no side scalar and no ARMOR):
 	  HEALING: the amount as it is (attemptHealing does its own)
-	  times the armor's side / rear scalar from where the source is (as before, before the coefficient: six-3 makes it 75BF70's)
+	  times the armor's side / rear scalar from where the source is, before the coefficient as 6DCC10 has it; none from a
+	  source in the air (the armor package, AR-1: ra3AirSource)
 	  not UNRESISTABLE: an INVULNERABLE modifier with Red Alert 3's status 208 UNDER_IRON_CURTAIN on makes the amount 0.0001
-	  (replaced); times the type's coefficient (adjustDamage, as before: six-3's first match / raw value); not for a guess and
+	  (replaced); times the type's coefficient (adjustDamage: under rules 4 an imported armor's first entry of the type, its
+	  value as the data holds it: the armor package, AR-4 / AR-2); not for a guess and
 	  not FORCE: times the ARMOR fold (0 taken as 0.0001)
 	So the Iron Curtain's target loses 0.0001 times its coefficient a hit, with all a hit brings (its attacker known, fought
 	back, the AI told), and healing is not scaled by ARMOR. attemptDamage's unless GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1 */
@@ -317,7 +342,10 @@ Real ActiveBody::ra3ArmorStep( const DamageInfoInput &in, Bool estimate ) const
 	Real x = in.m_amount;
 	if ( !estimate && x > 0.0f )
 		if ( const Object *source = TheGameLogic->findObjectByID( in.m_sourceID ) )
-			x *= m_curArmor.directionalScalar( *obj->getPosition(), obj->getOrientation(), *source->getPosition() );
+			// OpenCNC (rules 4, E95 11-30, the armor package: AR-1) none from a source in the air (GGC_RA3_ARMOR_AIRSRC_OLD=1: as
+			// before)
+			if ( !ra3AirSource( source ) )
+				x *= m_curArmor.directionalScalar( *obj->getPosition(), obj->getOrientation(), *source->getPosition() );
 	if ( in.m_damageType != DAMAGE_UNRESISTABLE )
 	{
 		const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( obj );
@@ -365,6 +393,15 @@ Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 		}
 	}
 
+	// OpenCNC (rules 4, E95 11-30, the armor package: AR-6; 764DD0, E1 + E2) the original's guess: a heal for one at full health
+	// none, else the armor step for a guess (ra3ArmorStep: no side scalar, no ARMOR; the Iron Curtain's 0.0001 and the
+	// coefficient as a hit's). GGC_RA3_HEAL_NOARMOR_OLD=1: the coefficient alone, as before
+	if ( ra3HealNoArmorOn() )
+	{
+		if ( damageInfo.m_damageType == DAMAGE_HEALING && m_currentHealth >= m_maxHealth )
+			return 0.0f;
+		return ra3ArmorStep( damageInfo, TRUE );
+	}
 	Real amount = m_curArmor.adjustDamage(damageInfo.m_damageType, damageInfo.m_amount);
 
 	return amount;
@@ -586,7 +623,9 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	Bool allowModifier = TRUE;
 	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
 	// Red Alert 3 armor: more damage from the side and from behind (engine armors have none)
-	if( damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING )
+	// OpenCNC (rules 4, E95 11-30, the armor package: AR-1; 75BF70) none from a source in the air (ra3AirSource;
+	// GGC_RA3_ARMOR_AIRSRC_OLD=1: from it too, as before)
+	if( damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING && !ra3AirSource( damager ) )
 		amount *= m_curArmor.directionalScalar( *getObject()->getPosition(), getObject()->getOrientation(), *damager->getPosition() );
 	// OpenCNC (rules 4, E92 11-30, AM-19 / AR-7 (b): 75BF70) the original's armor step instead (ra3ArmorStep: the side scalar, the
 	// Iron Curtain's 0.0001, the type's coefficient, ARMOR). GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1: the two above, as before
@@ -1079,7 +1118,11 @@ void ActiveBody::attemptHealing( DamageInfo *damageInfo )
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
 
-	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
+	// OpenCNC (rules 4, E95 11-30, the armor package: AR-3; 7D2310 / 764E20 / 75BF70, E1 + E2) the heal as it comes, not scaled
+	// by the armor (no default, no coefficient: a frozen unit's 90000% or a shrunk one's 200% are for damage only).
+	// GGC_RA3_HEAL_NOARMOR_OLD=1: times the armor, as before
+	Real amount = ra3HealNoArmorOn() ? damageInfo->in.m_amount :
+	              m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
 
 	// sanity check the damage value -- can't apply negative healing
 	if( amount > 0.0f )

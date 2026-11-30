@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 护甲包：空中来源不算侧 / 后、治疗不过护甲、同类型取第一条、护甲百分数用原值（AR-1 / 2 / 3 / 4 / 6、R42B-3 / 24 / 25 / 26）
+- **现象**：飞机从侧面 / 背后打车辆我们多算 5 % / 10 %（防暴盾背后挨空袭 ×5），原版按正面；治疗我们乘护甲（冰冻的单位回血 ×900、被缩小的 ×2、ProjectileArmor / InvulnerableArmor 回不了血），原版不乘；帝国武士 Banzai 冲锋时挨近战我们按 50 %，原版按 100 %（护甲表里 MELEE 写了两次，原版取第一条）；护甲 20 % 我们算成最接近 0.2 的浮点，原版是 20 × 0.01f（小一格），"刚好打完"时原版留一丝血、我们打死。
+- **原因**：方向一步只看来源在不在；attemptHealing 调 adjustDamage；导入把护甲写成"Armor = 类型 x%"，INI 后写覆盖前写、x% 再 ÷ 100。
+- **依据**：armor_audit_1129.md（AR-1..4、AR-6）；r42_result_B.md 二（6FA100 直接读编译资产，E1 + E2）、r42_result_B-续 六-3（75BF70 / 6DCC10 / 7D2310 / 764E20 / 764DD0，E1 + E2）；decarm.py / ulpscan.py（1.12 编译值 = 数 × 0.01f，E2）；标定 e95arc1（新做法 50 血挨 250 CANNON 剩 3.8e-6 = 导入读到的就是 0x3E4CCCCC）。
+- **改动**：规则 4 下四个开关（=1 照旧）：GGC_RA3_ARMOR_AIRSRC_OLD（来源有 AIRBORNE_TARGET（引擎位或红警状态）→ 不乘侧 / 后；ra3ArmorStep 和 ARMORSTEP=1 的旧一步都改）；GGC_RA3_HEAL_NOARMOR_OLD（attemptHealing 用原量；estimateDamage 照 764DD0：满血治疗 0，其余 ra3ArmorStep(估算)）；GGC_RA3_ARMOR_FIRSTMATCH_OLD（导入另写 RA3ArmorDefault / RA3Armor（编译顺序、重复照留、原值 + x%），adjustDamage 对红警护甲取第一条同类型）；GGC_RA3_ARMOR_RAWPCT_OLD（同一张表用原值）。新场景 armor_airsrc / armor_heal / armor_firstmatch / armor_rawpct。没做：六-3 C 其余 22 个百分数（GGC_RA3_RAWPCT_OLD，含 LC-11：INI 在引擎启动时读，规则版本开局才知道，一处改会连规则 3 一起改，要协调方定做法）、DamageScalar 挪位（数据全 1.0）、45° / 135° 边界。内存池 790 不变。
+- **冒烟 e95ars1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 228）CRC 0 差，m4n o = h；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 14 / 21、br 5、g4 7（battle5k、lua_allies、pf_survey2 / 3 / 5、powers5、slaves）、ax 2（air_divebomb、togglegive）、m4n（d ≠ h，第一处 1101 帧，260 / 271）；g4 新红 1：slaves 96（攻击无人机在空中，导弹不再 ×1.05：两发后 180、不是 165；(a) 朝原版），slaves.txt 96 改成 ifr4old 照旧 < 180 + 新做法 <= 180（协调方批）；ax 新红 0。
+- **记录**：claude_docs/armorpkg_1130.md、armorpkg_rows.txt；E95 做，协调方批。
+- **改动文件**：SageObjectImport.cpp（导入护甲表）、Armor.h / Armor.cpp、ActiveBody.cpp，新场景 4 个、slaves.txt（96 行分两种做法），DEVLOG.md。
+
 ### 红警 3 · 规则 4 属性修改器包：折算和叠层、秒→帧、0 值、铁幕 0.0001 / ARMOR 的位置、BROADCAST_RANGE、RESIST_EMP（AM-1 / 4 / 5 / 10 / 11 / 12 / 17 / 19、AR-7 (b)、R42B-4..9 / 21 / 22）
 - **现象**：老兵坦克吃磁暴加成我们按连乘 2.5，原版 2.25；棱镜加成叠两层我们 2.8125，原版 2.25；0.5 s 的修改器我们挂 8 帧，原版 7 帧；恐怖机器人瘫痪的坦克我们按 1 % 速度还在滚，原版当场停；冷冻十级（射速 0）我们延时 × 100，原版延时 0；铁幕下我们完全不受伤也不触发受击，原版每下掉 0.0001 × 系数、照常受击；被目标指示的车修理我们 × 1.5，原版不乘；缩小射线不缩幻影坦克的隐形场；纳米蜂巢里的车照样被 EMP。
 - **原因**：池一直是"同名每挂一条、全部连乘"的简化；秒→帧用 ceil；SPEED / ROF 夹 1 % 怕除零；INVULNERABLE / ARMOR 放在 Object::attemptDamage 开头；BROADCAST_RANGE、RESIST_EMP 没有读者。

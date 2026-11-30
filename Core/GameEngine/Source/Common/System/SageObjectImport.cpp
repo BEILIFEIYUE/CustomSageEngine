@@ -2917,6 +2917,18 @@ std::string Importer::armor(const Asset &a)
 		s += "  SideDamageScalar = " + num(t.getFloat("SideDamageScalar", 1) * 100) + "%\n";
 	if (t.getFloat("RearDamageScalar", 1) != 1)
 		s += "  RearDamageScalar = " + num(t.getFloat("RearDamageScalar", 1) * 100) + "%\n";
+	// OpenCNC (rules 4, E95 11-30, the armor package: AR-4 / AR-2; r42 result B part 2 six-3 B; 6FA100 reads the compiled
+	// entries, E1 + E2) the table as the compiled data holds it, read only under rules 4 (ArmorTemplate::ra3Coefficient): the
+	// default and each entry in the compiled order with its repeats, each its value as the data holds it (20% compiled as
+	// 20 x 0.01f: 0.199999988) and as the Armor lines above have it
+	s += "  RA3ArmorDefault = " + rawNum(t.getFloat("Default", 1)) + " " + num(t.getFloat("Default", 1) * 100) + "%\n";
+	for (const TokenObject &e : t.list("Armor"))
+	{
+		if (engineDamageStandIn(enumName(DamageTypeNames, e.getInt("Damage"))))
+			continue;
+		s += std::string("  RA3Armor = ") + damageType(e.getInt("Damage")) + " " + rawNum(e.getFloat("Percent", 1)) + " " +
+		     num(e.getFloat("Percent", 1) * 100) + "%\n";
+	}
 	s += "End\n\n";
 	res.armorIni += s;
 	return name;

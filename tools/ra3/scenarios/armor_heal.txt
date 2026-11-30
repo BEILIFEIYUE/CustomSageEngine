@@ -1,0 +1,41 @@
+# armor_heal (rules 4, the armor package, E95 11-30; GGC_RA3_HEAL_NOARMOR_OLD; claude_docs/armorpkg_1130.md): AR-3. As the
+# original (7D2310 / 764E20 / 75BF70, E1 + E2): a heal is not scaled by the armor (75BF70 gives HEALING back as it is).
+#   v: a Hammer at 300 (550 less 250 UNRESISTABLE), marked by the target painter (AttributeMod_TargetPainted: ARMOR 1.5),
+#      healed 100 (the test verb "damage 100 HEALING", through Object::attemptDamage as a weapon's comes): 400 (its armor's
+#      default is 100 % either way; ARMOR not on a heal is GGC_RA3_ATTRMOD_ARMORSTEP_OLD's: =1 450).
+#   s: a Hammer at 300, shrunk (AttributeMod_AlliedSupportAircraftShrinkRay: the SHRINK_EFFECT armor set, ShrinkRayEffectArmor,
+#      default 200 %), healed 100: 400; was 500 (the heal times the armor's 200 %).
+#   s2: a Hammer shrunk the same, takes 50 CANNON (from no source): 100 off (450) both ways: the armor still doubles a hit.
+#   s3: a Hammer at 300, healed 100 as the object's own heal (the test verb "heal": Object::attemptHealing, full): 550.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn v me SovietAntiVehicleVehicleTech1 near start -420 -300 facing 0
+0: spawn s me SovietAntiVehicleVehicleTech1 near start -420 -100 facing 0
+0: spawn s2 me SovietAntiVehicleVehicleTech1 near start -420 100 facing 0
+0: spawn s3 me SovietAntiVehicleVehicleTech1 near start -420 300 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+10: v damage 250 UNRESISTABLE
+10: s damage 250 UNRESISTABLE
+10: s3 damage 250 UNRESISTABLE
+11: expect v health = 300
+11: expect s health = 300
+11: expect s3 health = 300
+20: v addmodifier AttributeMod_TargetPainted
+20: s addmodifier AttributeMod_AlliedSupportAircraftShrinkRay
+20: s2 addmodifier AttributeMod_AlliedSupportAircraftShrinkRay
+22: expect v modified AttributeMod_TargetPainted
+22: expect s modified AttributeMod_AlliedSupportAircraftShrinkRay
+22: v damage 100 HEALING
+22: s damage 100 HEALING
+22: s2 damage 50 CANNON
+22: s3 heal
+23: report v s s2 s3
+23: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 400
+23: ifr4old GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 450
+23: ifr4new GGC_RA3_HEAL_NOARMOR_OLD expect s health = 400
+23: ifr4old GGC_RA3_HEAL_NOARMOR_OLD expect s health = 500
+23: expect s2 health = 450
+23: expect s3 health = 550
+24: quit
