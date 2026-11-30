@@ -32,6 +32,10 @@ extern void InitRandom();
 extern void InitRandom( UnsignedInt seed );
 extern UnsignedInt GetGameLogicRandomSeed();   ///< Get the seed (used for replays)
 extern UnsignedInt GetGameLogicRandomSeedCRC();///< Get the seed (used for CRCs)
+// OpenCNC (diagnosis, E113 2026-11-30, SD-8 / SD-1 of claude_docs/seed_1130.md): none of these is in the CRC or the save
+extern UnsignedInt GetGameLogicRandomDrawCount();	///< the logic stream's draws since the last seeding (InitRandom)
+extern Int GetGameLogicRandomStreamIndex( UnsignedInt seed, UnsignedInt most );	///< how many draws after a seeding with seed the logic stream is now (-1: not within most)
+extern void LogGameLogicRandomFrame( UnsignedInt frame );	///< GGC_RANDOM_LOG=<last frame> GGC_RANDOM_LOG_WORDS=1: "[rndf] f<frame> n=<draws> w=<the six words>", once a frame
 
 struct RandomValueClass
 {

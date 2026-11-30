@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 种子包：原版录像场景用录像头的种子（SD-1）+ 逐签日志（SD-8）
+- **现象**：原版录像场景（orig_*）一律用种子 1234，逻辑随机流从第一签起就和原版不同，逐签对照无从下手；我们的 `[rnd]` 日志只有调用点，看不出流走到哪一签。
+- **原因**：ra3orig.py 不传录像头里的 `SD=`，RA3Game::startSkirmish 写死 `setSeed(1234)`。
+- **依据**：seed_1130.md（E108）SD-0 / SD-1：原版放录像 61C4C0 用 atoi 读 `SD=`，MSG_NEW_GAME 之后紧接 InitRandom(SD)（61C8C8 → 600970，三个流），算法和我们的 seedRandom 一样（E2）。
+- **改动**：规则 4 下一个开关（=1 照旧）：GGC_RA3_ORIG_SEED_OLD。ra3orig.py 在 map 行后写 `seed <SD>`；RA3OriginalReplay 读本地玩家 orders 的 seed 行（originalSeed）；startSkirmish 在新局规则版本 4（红警规则集）时用它下种，否则 1234。现有 orders 都没有 seed 行，CRC 不变（重导以后和抽签对齐一起做）。诊断（不是规则开关，不进 CRC）：GGC_RANDOM_LOG=<帧> 上加 GGC_RANDOM_LOG_WORDS=1，每签打种类 / 范围 / 下种后第几签 / 抽之前的 6 个字，每次下种 `[rndseed]`，每帧 `[rndf]`；场景测试动词 expect randomseed / randomstream。新场景 orig_seed_t22d2（t22d-2 前 300 帧，新导的 tools/ra3/ref/t22d2_orders.txt、t22d2_ids.txt）。内存池 790 不变。
+- **冒烟 e113sds1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志 0 新；新场景 d / o 都过（d 用 −992193069 下种，o = h 用 1234）；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 249）CRC 0 差，m4n o = h；除新场景外 d = h 全部一样（g3、g4、ax（含 orig_test2..7、9_2_q3400、9_3）、br、电脑局 0 / 21、m4n）；g4 新红 0、ax 新红 0，现有场景期望没动。
+- **记录**：claude_docs/seedpkg_1130.md、seedpkg_rows.txt；seed_tools/rng.py 加了 checklog；E113 做，协调方批。
+- **改动文件**：RandomValue.h / .cpp、GameLogic.cpp、RA3OriginalReplay.h / .cpp、RA3Game.cpp、tools/ra3/ra3orig.py，新场景 orig_seed_t22d2，新 tools/ra3/ref/t22d2_ids.txt、t22d2_orders.txt，DEVLOG.md。
+
 ### 红警 3 · 规则 4 老兵包一：只有 Rank 1 的物体永远 1 级（XP-1）
 - **现象**：基地防御、超级武器、建造场、工厂、电厂、基地车、爆裂无人机等 44 个只有 Rank 1 等级表、又能收经验的物体，拿到第 1 点经验就跳到英雄级；被打掉时按英雄级给经验 = 0（原版哨戒炮 500、光谱塔 / 磁暴线圈 1500、超级武器 10000）；在老兵兵营造的爆裂无人机直接英雄。
 - **原因**：导入把缺的等级填成 ExperienceLevelData 的缺省（门槛 1、奖励 0），写成 `ExperienceRequired = 0 1 1 1`；ExperienceTracker 从 0 级往上找门槛，经验 ≥ 1 就到 3。

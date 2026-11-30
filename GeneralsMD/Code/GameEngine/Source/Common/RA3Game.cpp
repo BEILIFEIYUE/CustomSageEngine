@@ -2986,6 +2986,29 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// (E113 11-30, SD-1 / SD-8 of claude_docs/seed_1130.md) the logic stream's seed: "expect randomseed <n>": the last
+	// seeding's (GetGameLogicRandomSeed: what a replay records; n signed or unsigned); "expect randomstream <n>": the logic
+	// stream's six words now are k draws after a seeding with n (k up to 2000000), and k is the number of draws counted since
+	// the last seeding (GetGameLogicRandomDrawCount); the text has k, the draws so far
+	if (w[0] == "expect" && w.size() >= 3 && (w[1] == "randomseed" || w[1] == "randomstream"))
+	{
+		const UnsignedInt want = (UnsignedInt)strtoll(w[2].c_str(), nullptr, 10);
+		char text[192];
+		if (w[1] == "randomseed")
+		{
+			const UnsignedInt seed = GetGameLogicRandomSeed();
+			snprintf(text, sizeof(text), "randomseed %d (%u), wanted %d", (Int)seed, seed, (Int)want);
+			expectResult(c, seed == want, text);
+		}
+		else
+		{
+			const Int k = GetGameLogicRandomStreamIndex(want, 2000000u);
+			const UnsignedInt n = GetGameLogicRandomDrawCount();
+			snprintf(text, sizeof(text), "randomstream %d: %d draws after it (%u counted since the last seeding)", (Int)want, k, n);
+			expectResult(c, k >= 0 && (UnsignedInt)k == n, text);
+		}
+		return;
+	}
 	// (R5.12) expect sounds valid: every sound of every object the game has (its named sounds, with every voice and
 	// sound type; its RA3SoundSelectorClientUpdate overrides) is an audio event the engine has, with something to play
 	// (files, or parts that have); the missing ones in the log
@@ -5674,7 +5697,24 @@ void RA3Game::startSkirmish()
 	TheSkirmishGameInfo->setMap(map);
 	TheSkirmishGameInfo->setMapCRC(md->m_CRC);
 	TheSkirmishGameInfo->setMapSize(md->m_filesize);
-	TheSkirmishGameInfo->setSeed(1234);
+	// OpenCNC (rules 4, E113 11-30, SD-1 of claude_docs/seed_1130.md): an original replay's orders with the header's seed
+	// ("seed <SD>", tools/ra3/ra3orig.py; RA3OriginalReplay::originalSeed) seed the game with it, as the original plays its
+	// replays (61C4C0: SD= by atoi, InitRandom(SD) right after MSG_NEW_GAME, 61C8C8 -> 600970 = our InitRandom below, the
+	// three streams; E2). Rules 4 here: the new game's rules version is 4 in Red Alert 3's rule set (the logic's
+	// ra3Rules4Game is not known yet: OpenCNCRules::startGame comes with the game). Orders without the line (every orders
+	// file before it), GGC_RA3_ORIG_SEED_OLD=1, rules 3: 1234, as before
+	UnsignedInt ra3Seed = 1234;
+	{
+		UnsignedInt sd = 0;
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_ORIG_SEED_OLD");
+		if (RA3OriginalReplay::originalSeed(sd) && TheSkirmishGameInfo->getRulesVersion() >= RULES_OPENCNC_4 &&
+		    OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3 && !(old != nullptr && old[0] == '1'))
+		{
+			ra3Seed = sd;
+			say("seeded with the original replay's seed %d (its header's SD=; rules 4)", (Int)sd);
+		}
+	}
+	TheSkirmishGameInfo->setSeed((Int)ra3Seed);
 	TheSkirmishGameInfo->startGame(0);
 
 	TheWritableGlobalData->m_mapName = map;

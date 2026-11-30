@@ -41,6 +41,9 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
   <frame> end
   <frame> camera <x> <y> <z> <qx> <qy> <qz> <qw>   (the player's camera: where it is, its turn)
 The frames are the original's logic frames (15 a second) from the start of the game.
+(E113 11-30, SD-1 of claude_docs/seed_1130.md) "seed <SD>" after the "map" line: the header's seed (SD=, as it is); the
+original plays its replays seeded with it (61C4C0 -> InitRandom(SD)), our scenario's game too under rules 4
+(RA3Game::startSkirmish; GGC_RA3_ORIG_SEED_OLD=1: 1234 as before). No SD= in the header: no line.
 """
 import argparse
 import os
@@ -93,6 +96,11 @@ def main():
            (who, slot, os.path.basename(a.replay), h['map_name'], h['settings'].get('map', ''), h.get('last_frame') or 0),
            '# made by tools/ra3/ra3orig.py; the frames: the original\'s logic frames (15 a second)']
     out.append('map %s' % h['settings'].get('map', '').split('/')[-1])
+    # (E113 11-30, SD-1 of claude_docs/seed_1130.md) the header's seed (SD=: written by the original with "%d", read back
+    # with atoi): the original plays the replay seeded with it; the scenario under rules 4 too (RA3OriginalReplay.cpp)
+    sd = re.match(r'\s*([-+]?\d+)', h['settings'].get('SD', ''))
+    if sd:
+        out.append('seed %d' % int(sd.group(1)))
     # (2026-10-30, test5) "refused <frame> <why>": an order the original did not carry out (seen in its video), which
     # ours would: written as a comment, so that the run follows the original
     refused = {}

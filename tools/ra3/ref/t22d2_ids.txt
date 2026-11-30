@@ -1,0 +1,14 @@
+# t22d-2 (2026-11-24, the user's Japanese Ore Collector test on Cabana Republic, claude_docs/t22d2_decode.md): what the
+# original's object ids of player vrv are. Alone with a commentator (no computer), so the construction yard is 976 (as
+# test5). From the order things came to be and where each core unfolds (tools/ra3/ra3replay.py commands): 977 / 979 the
+# yard's first two power plant cores (unfold f130 / f273), 981 / 982 its two refinery cores (f452 / f516), 986 its war
+# factory core (f940); 988 the war factory (it makes the Ore Collectors; t22d2_decode.md).
+# (E113 11-30, the seed package, claude_docs/seedpkg_1130.md: tools/ra3/ref/t22d2_orders.txt; the scenario
+# orig_seed_t22d2 plays its first 300 frames)
+976 start JapanConstructionYard
+977 made JapanPowerPlantEgg 1
+979 made JapanPowerPlantEgg 2
+981 made JapanRefineryEgg 1
+982 made JapanRefineryEgg 2
+986 made JapanWarFactoryEgg 1
+988 made JapanWarFactory 1

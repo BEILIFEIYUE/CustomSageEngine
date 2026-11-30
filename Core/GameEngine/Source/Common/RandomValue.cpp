@@ -63,6 +63,52 @@ static UnsignedInt theGameLogicSeed[6] =
 
 static UnsignedInt theGameLogicBaseSeed = 0;
 
+// OpenCNC (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): GGC_RANDOM_LOG=<last frame> with
+// GGC_RANDOM_LOG_WORDS=1: each logic draw's "[rnd]" line (logRA3LogicRandom) also has its kind and range, its number since
+// the last seeding (n=, from 0) and the six words of the logic stream before it (w=, hex, comma-separated); each seeding
+// writes "[rndseed] <seed, unsigned> w=<the six words after it>" (whatever the frame), each logic frame up to the last one
+// "[rndf] f<frame> n=<draws so far> w=<the six words>" (GameLogic::update). For claude_docs/seed_tools/cmp_draws.py and
+// rng.py (the original's draws of a t44s trace against ours, draw by draw). Not in the CRC nor the save; changes nothing
+static UnsignedInt theGameLogicDrawCount = 0;		// the logic stream's draws since the last seeding
+static UnsignedInt theGameLogicFrameLogged = ~0u;	// the last frame "[rndf]" was written for
+
+struct RandomLogSwitches
+{
+	UnsignedInt last;	// GGC_RANDOM_LOG: the last frame logged (0: no log)
+	Bool words;			// GGC_RANDOM_LOG_WORDS=1 (with GGC_RANDOM_LOG)
+};
+
+static const RandomLogSwitches &randomLogSwitches()
+{
+	static const RandomLogSwitches s_switches = []()
+	{
+		RandomLogSwitches s;
+		const char *last = getenv("GGC_RANDOM_LOG");
+		const char *words = getenv("GGC_RANDOM_LOG_WORDS");
+		s.last = last ? (UnsignedInt)atoi(last) : 0u;
+		s.words = s.last != 0u && words != nullptr && words[0] == '1';
+		return s;
+	}();
+	return s_switches;
+}
+
+static void formatRandomWords(char *buf, size_t size, const UnsignedInt *w)
+{
+	snprintf(buf, size, "%08X,%08X,%08X,%08X,%08X,%08X", w[0], w[1], w[2], w[3], w[4], w[5]);
+}
+
+// a seeding of the logic stream (InitRandom): the draws are counted from it
+static void logRandomSeeding(UnsignedInt seed)
+{
+	theGameLogicDrawCount = 0;
+	theGameLogicFrameLogged = ~0u;
+	if (!randomLogSwitches().words)
+		return;
+	char w[80];
+	formatRandomWords(w, sizeof(w), theGameLogicSeed);
+	fprintf(stderr, "[rndseed] %u w=%s\n", seed, w);
+}
+
 UnsignedInt GetGameLogicRandomSeed()
 {
 	return theGameLogicBaseSeed;
@@ -110,6 +156,7 @@ void InitRandom()
 	seedRandom(seconds, theGameLogicSeed);
 	theGameLogicBaseSeed = seconds;
 #endif
+	logRandomSeeding(theGameLogicBaseSeed);	// (E113, SD-8) the draws are counted from here
 }
 
 void InitRandom( UnsignedInt seed )
@@ -122,6 +169,7 @@ void InitRandom( UnsignedInt seed )
 	seedRandom(seed, theGameClientSeed);
 	seedRandom(seed, theGameLogicSeed);
 	theGameLogicBaseSeed = seed;
+	logRandomSeeding(seed);	// (E113, SD-8) the draws are counted from here
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(("InitRandom %08lx", seed));
@@ -263,9 +311,11 @@ Real GetGameClientRandomValueReal( Real lo, Real hi, const char *file, int line 
 
 // OpenCNC (diagnosis, 2026-11-04): GGC_RANDOM_LOG=<last frame>: each logic random number to stderr up to that frame
 // ("[rnd] f<frame> <file>:<line>"), to see where two runs' sequences part. Changes nothing
-static void logRA3LogicRandom(const char *file, int line)
+// (E113, SD-8) with GGC_RANDOM_LOG_WORDS=1 (randomLogSwitches above): "[rnd] f<frame> <file>:<line> int|real <lo> <hi>
+// n=<the draw's number since the seeding> w=<the six words before it>"; before: those words (nullptr: the line as before)
+static void logRA3LogicRandom(const char *file, int line, const UnsignedInt *before, UnsignedInt n, const char *range)
 {
-	static const UnsignedInt s_last = getenv("GGC_RANDOM_LOG") ? (UnsignedInt)atoi(getenv("GGC_RANDOM_LOG")) : 0u;
+	const UnsignedInt s_last = randomLogSwitches().last;
 	if (s_last == 0u)
 		return;
 	const UnsignedInt frame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u;
@@ -275,7 +325,45 @@ static void logRA3LogicRandom(const char *file, int line)
 	for (const char *p = base; *p; ++p)
 		if (*p == '/' || *p == '\\')
 			base = p + 1;
+	if (before != nullptr)
+	{
+		char w[80];
+		formatRandomWords(w, sizeof(w), before);
+		fprintf(stderr, "[rnd] f%u %s:%d %s n=%u w=%s\n", frame, base, line, range, n, w);
+		return;
+	}
 	fprintf(stderr, "[rnd] f%u %s:%d\n", frame, base, line);
+}
+
+// OpenCNC (diagnosis, E113 2026-11-30, SD-8 / SD-1 of claude_docs/seed_1130.md: the scenario tool's "expect randomstream",
+// GameLogic::update's "[rndf]"): nothing of these is in the CRC or the save
+UnsignedInt GetGameLogicRandomDrawCount()
+{
+	return theGameLogicDrawCount;
+}
+
+Int GetGameLogicRandomStreamIndex( UnsignedInt seed, UnsignedInt most )
+{
+	UnsignedInt w[6];
+	seedRandom(seed, w);
+	for (UnsignedInt k = 0; k <= most; ++k)
+	{
+		if (memcmp(w, theGameLogicSeed, sizeof(w)) == 0)
+			return (Int)k;
+		randomValue(w);
+	}
+	return -1;
+}
+
+void LogGameLogicRandomFrame( UnsignedInt frame )
+{
+	const RandomLogSwitches &s = randomLogSwitches();
+	if (!s.words || frame > s.last || frame == theGameLogicFrameLogged)
+		return;
+	theGameLogicFrameLogged = frame;
+	char w[80];
+	formatRandomWords(w, sizeof(w), theGameLogicSeed);
+	fprintf(stderr, "[rndf] f%u n=%u w=%s\n", frame, theGameLogicDrawCount, w);
 }
 
 //
@@ -294,8 +382,18 @@ Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 	const UnsignedInt delta = hi - lo + 1;
 #endif
 
+	// (E113, SD-8) the draw's number since the seeding and the words before it, for the log
+	UnsignedInt ra3Before[6];
+	const Bool ra3Words = randomLogSwitches().words;
+	if (ra3Words)
+		memcpy(ra3Before, theGameLogicSeed, sizeof(ra3Before));
+	const UnsignedInt ra3Draw = theGameLogicDrawCount++;
 	const Int rval = ((Int)(randomValue(theGameLogicSeed) % delta)) + lo;
-	logRA3LogicRandom(file, line);
+	char ra3Range[64];
+	ra3Range[0] = 0;
+	if (ra3Words)
+		snprintf(ra3Range, sizeof(ra3Range), "int %d %d", lo, hi);
+	logRA3LogicRandom(file, line, ra3Words ? ra3Before : nullptr, ra3Draw, ra3Range);
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValue = %d (%d - %d), %s line %d",
@@ -322,8 +420,18 @@ Real GetGameLogicRandomValueReal( Real lo, Real hi, const char *file, int line )
 	const Real delta = hi - lo;
 #endif
 
+	// (E113, SD-8) the draw's number since the seeding and the words before it, for the log
+	UnsignedInt ra3Before[6];
+	const Bool ra3Words = randomLogSwitches().words;
+	if (ra3Words)
+		memcpy(ra3Before, theGameLogicSeed, sizeof(ra3Before));
+	const UnsignedInt ra3Draw = theGameLogicDrawCount++;
 	const Real rval = ((Real)(randomValue(theGameLogicSeed)) * theMultFactor) * delta + lo;
-	logRA3LogicRandom(file, line);
+	char ra3Range[64];
+	ra3Range[0] = 0;
+	if (ra3Words)
+		snprintf(ra3Range, sizeof(ra3Range), "real %.9g %.9g", (double)lo, (double)hi);
+	logRA3LogicRandom(file, line, ra3Words ? ra3Before : nullptr, ra3Draw, ra3Range);
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValueReal = %f, %s line %d",

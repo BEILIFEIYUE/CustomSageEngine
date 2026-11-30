@@ -45,5 +45,8 @@ Bool active();
 void step(UnsignedInt t);
 /// the summary: orders carried out, left out, the ids never found
 void report();
+/// (E113 11-30, SD-1 of claude_docs/seed_1130.md) the replay header's seed: "seed <SD>" in the local player's orders file
+/// (tools/ra3/ra3orig.py writes SD= as the header has it); FALSE when the file has none (every orders file before it)
+Bool originalSeed(UnsignedInt &seed);
 
 } // namespace RA3OriginalReplay

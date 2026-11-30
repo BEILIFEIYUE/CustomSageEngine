@@ -97,6 +97,8 @@ struct State
 {
 	Int slot = 0;                     // (test9) the scenario's slot of the player whose orders these are (0: the local one)
 	Bool loaded = FALSE;
+	Bool hasSeed = FALSE;             // (E113, SD-1) "seed <SD>": the replay header's seed (the local player's file)
+	UnsignedInt seed = 0;
 	void (*log)(const char *text) = nullptr;
 	std::map<UnsignedInt, IdDef> ids;
 	std::map<UnsignedInt, ObjectID> bound;         // an original id, once found: our object
@@ -835,6 +837,25 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 		const std::vector<std::string> w = splitWords(line);
 		if (w.empty())
 			continue;
+		// (E113 11-30, SD-1 of claude_docs/seed_1130.md) "seed <SD>": the replay header's SD= as it is (signed: the original
+		// writes it with "SD=%d", reads it with atoi and plays the replay seeded with it, 61C4C0 -> InitRandom, E2); kept for
+		// the scenario's start (RA3Game::startSkirmish, rules 4, GGC_RA3_ORIG_SEED_OLD); the local player's file only
+		if (w[0] == "seed")
+		{
+			char *end = nullptr;
+			const long long v = w.size() >= 2 ? strtoll(w[1].c_str(), &end, 10) : 0;
+			if (w.size() >= 2 && end != w[1].c_str() && *end == 0)
+			{
+				if (S().slot == 0)
+				{
+					S().hasSeed = TRUE;
+					S().seed = (UnsignedInt)v;
+				}
+			}
+			else
+				say("line %d: seed without a number", lineNo);
+			continue;
+		}
 		if (w[0] == "map")
 			continue;
 		if (w[0] == "id" && w.size() >= 4)
@@ -917,6 +938,8 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 	S().loaded = TRUE;
 	say("%s: %u ids, %u orders (to frame %u), %u camera places%s", path, (unsigned)S().ids.size(), (unsigned)S().orders.size(),
 	    S().orders.empty() ? 0u : S().orders.back().frame, (unsigned)S().cameras.size(), S().shotsEvery || !S().shotRanges.empty() ? ", pictures" : "");
+	if (S().hasSeed)
+		say("the original's seed %d (its header's SD=)", (Int)S().seed);
 	return TRUE;
 }
 
@@ -925,6 +948,17 @@ Bool active()
 	for (const State &st : g_states)
 		if (st.loaded)
 			return TRUE;
+	return FALSE;
+}
+
+Bool originalSeed(UnsignedInt &seed)
+{
+	for (const State &st : g_states)
+		if (st.loaded && st.slot == 0 && st.hasSeed)
+		{
+			seed = st.seed;
+			return TRUE;
+		}
 	return FALSE;
 }
 

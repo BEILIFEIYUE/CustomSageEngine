@@ -4255,6 +4255,10 @@ void GameLogic::update()
 	UnsignedInt now = getFrame();
 	TheGameClient->setFrame(now);
 
+	// OpenCNC (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): GGC_RANDOM_LOG_WORDS=1: the logic stream's draws
+	// and words at the start of this frame's work ("[rndf]", once a frame; RandomValue.cpp); changes nothing
+	LogGameLogicRandomFrame(now);
+
 	PROFILER_PLOT("LogicFrame", static_cast<int64_t>(now));
 
 	// update (execute) scripts
