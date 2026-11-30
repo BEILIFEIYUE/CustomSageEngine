@@ -1,0 +1,41 @@
+# scan_freeze_edge (E103 11-30; the ability leftovers package AP1-7: claude_docs/ablpkg_1130.md; R42A-9: 7D9F10 calls 837E90 at
+# each AI update that runs, whatever its machine's state (the ability's 96 too), FREEFALL off; 837E90 neither adds to nor scans
+# by its timer while 7FE520 is false: status 25 NO_AUTO_ACQUIRE with no target of its own, E1). Rules 4, as the original: an
+# ability's 25 (from its order to its end) stops the target chooser's timer whatever the unit does, so its next idle scan comes
+# the ability's frames later. Ours notes the freeze at each AI update that runs and at 25's two edges (the order, the end:
+# RA3SpecialAbilityUpdate), not only at the looks. Yuriko (no turret; IdleScanDelay 0.8 s: a scan every 13 frames while she
+# idles; no enemy near) blasts at 10 (25 on 10..40, the end at 41). ys stands: her idle look in the order's frame noted the
+# freeze before too (the old STAND-IN): her due moved by 31 both ways (t 16 -> 47), only the frame it moves differs (the end's
+# edge at 41; before: her first look at 42). ym was told to move at 9 (a moving unit does not look) and blasts at 10: before,
+# nothing noted the freeze, her due (t 18) overdue and she scans at her first look after (42: due 55); now it moved by 31 (49).
+# Before (GGC_RA3_SCAN_FREEZE_EDGE_OLD=1, the package's o run; and the HEAD): as said. "scandue": the frames from now to the
+# next idle scan (the scenario tool's test verb, this package). The frames: E103's calibrations (cal_scan4 / 5 / 6, ablc4..6).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ys me JapanCommandoTech1 near start -1300 -100 facing 0
+0: spawn ym me JapanCommandoTech1 near start -500 -100 facing 0
+9: ym move near ym 0 600
+10: ys ability RA3_SpecialPower_PsyonicBlast
+10: ym ability RA3_SpecialPower_PsyonicBlast
+every 15: report ys ym
+10: expect ys scandue = 9
+10: expect ym scandue = 8
+12: expect ys status NO_AUTO_ACQUIRE
+12: expect ym status NO_AUTO_ACQUIRE
+# the dues stand while 25 is on (ours: moved on at its end by the frames it stood)
+20: expect ys scandue = -1
+20: expect ym scandue = -2
+41: expect ym nostatus NO_AUTO_ACQUIRE
+41: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = 9
+41: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 8
+41: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = -22
+41: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = -23
+42: expect ys scandue = 8
+42: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 7
+42: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
+49: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
+49: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 6
+50: expect ys scandue = 13
+51: quit

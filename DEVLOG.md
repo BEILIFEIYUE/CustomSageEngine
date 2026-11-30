@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 技能余项包：冲撞武器、扫描冻结每次 AI 更新记、每次换弹开状态 15、77 在期限那帧清、镰刀落地才结束（AP1-3 / AP1-7 / AP2-3 / AP2-4 / MC1-8）
+- **现象**：将军号 / 鬼王冲撞期间原版换冲撞武器，我们一直是主炮；原版技能期间（状态 25）扫描计时器每次 AI 更新都停，我们只在 look 时记；原版每次有弹夹的换弹都开状态 15，我们只有 HoldDuringReload 的开；原版 FORCE_EMPTY_ENTIRE_CLIP 的 77 在期限那帧清，我们晚一帧；原版镰刀落地前技能不结束（SPECIAL_WEAPON_ONE 盖住飞行），我们起跳那帧就结束。
+- **原因**：导入的会变武器状态表里没有 MovementSpecialPower 的状态；ra3ScanFrozen 只在 look 里调；状态 15 只挂在 HoldDuringReload 的冻结上；忙期一律"过了期限才清"；技能的展开 / 收起步不看 THROWN_PROJECTILE。
+- **依据**：r42_result_A-续 三 3.1–3.4、四（727530 / 727370 / 7D9F10 / 837E90 / 7FE520 / 7BDF60 / 742590 / 742510 / 78E560 / 76C540 / 6ED4E0 / 758550 E1，两份 XML E2）；reacq34 6DC1F0 / 7136A0（开火 → 冷却 0 → 开火在武器状态机里接上，E1）；标定 e103abc1..c6。
+- **改动**：规则 4 下五个开关（=1 照旧）：GGC_RA3_ABILITY_WEAPONSET_OLD（导入把 MovementSpecialPower 的 ObjectStatus 里武器用到的状态算会变的武器状态，另写 Rules4Statuses：这些旗只在规则 4 下翻）；GGC_RA3_SCAN_FREEZE_EDGE_OLD（AI 每次真跑和 25 的两个边各记一次冻结）；GGC_RA3_RELOAD15_ALL_OLD（每次 ClipSize > 0、R > 0 的换弹从开火时长结束到换弹结束开 15，结束那帧无条件清：RA3WeaponStatuses 定时状态，存档版本 4）；GGC_RA3_CLIP77_END_OLD（这一发的忙期在 现在 ≥ 期限 那帧结束；武器这帧还要接着开时等状态机跑完、没开出来才结束——背靠背两发之间命令不会漏进来）；GGC_RA3_THROWN_HOLD_OLD（WeaponFire 技能在物体有 THROWN_PROJECTILE 时展开 / 收起不推进）。场景测试动词 scandue（到下一次空闲扫描的帧数）。新场景 ram_weapon / scan_freeze_edge / reload15 / clip77_end / thrown_hold / mt11_direct（T42-7 / 8：日本矿车直达码头时开枪当场停，和原版 t22d-2 992 一样，我们已经如此，无开关）。内存池 790 不变。
+- **和规格不同**：AP2-4 字面"> 换成 ≥"会让命令在背靠背两发之间漏进来，加了"这帧还要接着开就等状态机之后再看"；AP1-7 规格的娜塔莎场景在我们这里看不出（她技能期间有当前目标；站着下令那帧的 look 已记冻结），新场景用移动中下令的尤里子 + scandue。
+- **冒烟 e103abs1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志 0 新；新场景 6 个 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 239）CRC 0 差，m4n o = h；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 14 / 21、br 5、g4 19、ax 9（abilitybusy、ai_demolish_wall、ai_passive_target、aikind_tech、empty_clip、orig_test2 / 4 / 5、scramble_ability）、m4n（d ≠ h，第一处 901 帧，262 / 271）（g4 七局单开归因：SCAN_FREEZE_EDGE 管 disguise / evaplayer / garrison / techbuildings，RELOAD15_ALL 管 battle5k / enginestatus / slaves）；g4 新红 0；ax 新红 1：sickle_crush 27 / 28（类 (a)：镰刀飞行中仍是技能，SPECIAL_WEAPON_ONE / 碾压 11 开着），已随本包改成 ifr4old + 新做法两行（协调方批）。
+- **记录**：claude_docs/ablpkg_1130.md、ablpkg_rows.txt；E103 做，协调方批。
+- **改动文件**：SageObjectImport.cpp、RA3WeaponStatuses.h / .cpp、AIUpdate.h / .cpp、RA3SpecialAbilityUpdate.cpp、Weapon.cpp、RA3Game.cpp，新场景 6 个，tools/ra3/scenarios/sickle_crush.txt，DEVLOG.md。
+
 ### 红警 3 · 规则 4 运动器包：所有运动器的空中目标高度、禁止状态、ATTACKING 组只在瞄准时、再下潜锁（LC-1 / 2 / 3、R42C-1..4）
 - **现象**：被磁能卫星吸起的车、正落回海面的海翼，原版是空中目标（防空能打），我们不是（只有会飞的运动器写了 AirborneTargetingHeight，其余是将军的 INT_MAX）；阿库拉 / Yari 原版在水下接近、开始瞄准才上浮，目标一死就换回原组，往下要等最后在水面那帧 + 45 帧，我们一下令就上浮、最后一发 + 3 s 才换回、换回当场下潜。
 - **原因**：导入只给会飞的写空中目标高度，判定在移动之后；换组不看 ForbiddenObjectStatus；ATTACKING 组按"在攻击"换；ResubmergeDelay 被当成换组延时。

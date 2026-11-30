@@ -4051,6 +4051,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "scandue" && w.size() >= 5)
+		{
+			// OpenCNC (rules 4, E103 11-30, AP1-7; a test's look) the frames from now to its target chooser's next idle scan
+			// (AIUpdateInterface::getNextMoodCheckTime; below 0: overdue, its next look scans): expect <unit> scandue <cmp> <n>
+			const AIUpdateInterface *ai = o->getAI();
+			const Real v = ai ? (Real)((Int)ai->getNextMoodCheckTime() - (Int)TheGameLogic->getFrame()) : 0.0f;
+			snprintf(text, sizeof(text), "%s scandue %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, ai && compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "shots" && w.size() >= 5)
 		{
 			// the shots it fired, of its measurement so far (measure <unit>)

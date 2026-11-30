@@ -23,9 +23,13 @@ every 2: report sk
 12: ifr4new GGC_RA3_SPECIAL_WEAPON_MC_OLD expect sk crusher = 11
 12: ifr4old GGC_RA3_SPECIAL_WEAPON_MC_OLD expect sk nocondition SPECIAL_WEAPON_ONE
 12: ifr4old GGC_RA3_SPECIAL_WEAPON_MC_OLD expect sk crusher = 0
-# (the ability ends as it triggers, PackTime 0: off for the flight; whether the original's ends before its landing: E0)
-20: expect sk nocondition SPECIAL_WEAPON_ONE
-20: expect sk crusher = 0
+# (E103 11-30, MC1-8 / R42A-12: 76C540, E1: WeaponFire's unpack / pack step stands still while THROWN_PROJECTILE is on;
+# GGC_RA3_THROWN_HOLD_OLD) the leap's ability ends after the landing (t 33, E103 cal c1): on for the flight. =1 (before):
+# it ends as it triggers, PackTime 0: off for the flight
+20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nocondition SPECIAL_WEAPON_ONE
+20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 0
+20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk condition SPECIAL_WEAPON_ONE
+20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 11
 20: expect sk height > 20
 60: expect sk nocondition SPECIAL_WEAPON_ONE
 60: expect sk crusher = 0

@@ -631,6 +631,9 @@ public:
 	/// (S-C3; R35-12) 7FE520: the timer may run now; the timer stood still while it may not (GGC_RA3_SCAN_FREEZE_OLD=1: never)
 	Bool ra3ScanMayRun() const;
 	Bool ra3ScanFrozen();
+	/// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9: 7D9F10 / 837E90, E1) the freeze noted now (ra3ScanFrozen, no scan): at each
+	/// AI update that runs and at status 25's edges (an ability's order and end). GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: nothing
+	void ra3ScanFreezeEdge();
 
 	// This function will return a combination of MoodMatrixParameter flags.
 	UnsignedInt getMoodMatrixValue() const;
@@ -796,6 +799,13 @@ public:
 	/// time from its trigger: IGNORE_AI_COMMAND on (status 77) till the frame until (the later one kept: Object+0x468);
 	/// a command meanwhile is kept, not run (aiDoCommand), and runs at the end (update)
 	void ra3StartBusy( UnsignedInt until );
+	/// OpenCNC (rules 4, E103 11-30, AP2-4; R42A-11: 742510, E1) a FORCE_EMPTY_ENTIRE_CLIP shot's busy time (ra3StartBusy just
+	/// called with until, from the weapon in that slot): when no later deadline is on it ends on its deadline's frame (update),
+	/// unless ra3ClipFiresOn. GGC_RA3_CLIP77_END_OLD=1: nothing (after the deadline, as before)
+	void ra3NoteClipBusy( UnsignedInt until, Int slot );
+	/// (AP2-4; 742510 -> 3 -> the Fire again inside the weapon's machine, 6DC1F0 / 7136A0, E1) that weapon fires again this
+	/// frame: its next shot due now, a shot in its clip, its unit attacking (STAND-IN for the weapon's +96)
+	Bool ra3ClipFiresOn() const;
 	/// (the BUSY package, B2; I34's reading of 7BBFD0 / 7AE860 with 8, STAND-IN till IDA R34-04) frozen after its trigger
 	/// (the original: DISABLED TEMPORARILY_BUSY till the frame until; ours: no disabled bit, a deadline that keeps commands
 	/// as the original keeps a disabled unit's, 787500 / 6EFEA0, and runs the kept one at the end)
@@ -1209,6 +1219,8 @@ private:
 	UnsignedInt			m_ra3FreezeAtFrom = 0;		///< (result-A package 2 A) see ra3StartFreezeFrom: its start ahead (0: none; not saved)
 	UnsignedInt			m_ra3FreezeAtUntil = 0;		///< (result-A package 2 A) its end (not saved, not in the CRC)
 	UnsignedInt			m_ra3Reloading15Until = 0;	///< (result-A package 2 A) status 15 put on by it, off then (0: not on)
+	UnsignedInt			m_ra3BusyClipUntil = 0;	///< (rules 4, E103 AP2-4) see ra3NoteClipBusy (0: none; not saved, not in the CRC)
+	Int				m_ra3BusyClipSlot = -1;	///< (rules 4, E103 AP2-4) its weapon's slot
 	const SpecialPowerTemplate *m_ra3KeptPower = nullptr;	///< (S-A2, K) see ra3KeepPowerOrder (not saved, not in the CRC)
 	ObjectID			m_ra3KeptPowerTarget = INVALID_ID;
 	Bool				m_ra3KeptPowerAtPos = FALSE;

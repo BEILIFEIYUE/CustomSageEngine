@@ -7811,6 +7811,27 @@ std::string Importer::object(const Asset &go)
 					if (flagSet(f, e->value) && std::find(dynamicNames.begin(), dynamicNames.end(), e->name) == dynamicNames.end())
 						dynamicNames.push_back(e->name);
 			}
+	// OpenCNC (rules 4, E103 11-30, the ability leftovers package AP1-3; R42A-8: 727530 / 727370 tell nothing of a status
+	// changed but 2 / 90 / 122 / 190 (no "pick the weapons again" hook, E1); WeaponSetUpdate reads each weapon's ObjectStatus /
+	// ForbiddenObjectStatus mask as it picks (C45A18); the Shogun's and the King Oni's MovementSpecialPower ObjectStatus
+	// SPECIALABILITY_ACTIVE NO_SQUISHCOLLIDE_DELAY, their ram weapons' ObjectStatus SPECIALABILITY_ACTIVE, the only two in the
+	// data, E2) its MovementSpecialPower's statuses come and go too (approach 1: those its weapons name, below; after the
+	// others): Rules4Statuses, their weapon set flags turned only under rules 4 (RA3WeaponStatuses::slotOf).
+	// GGC_RA3_ABILITY_WEAPONSET_OLD=1: not (the import as before)
+	const bool abilityWeaponSetOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD")[0] == '1';
+	std::vector<std::string> rules4Names;
+	if (!abilityWeaponSetOld)
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("MovementSpecialPower"))
+			{
+				const std::vector<uint32_t> f = m.getFlags("ObjectStatus", ObjectStatusWords);
+				for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+					if (flagSet(f, e->value) && std::find(dynamicNames.begin(), dynamicNames.end(), e->name) == dynamicNames.end())
+					{
+						dynamicNames.push_back(e->name);
+						rules4Names.push_back(e->name);
+					}
+			}
 	std::vector<std::string> dynamicStatuses;  // those this object's weapons depend on, in their flags' order
 	for (const std::string &name : dynamicNames)
 	{
@@ -7841,6 +7862,15 @@ std::string Importer::object(const Asset &go)
 		behaviors += "  Behavior = RA3WeaponStatuses ModuleTag_RA3WeaponStatuses\n";
 		if (!list.empty())
 			behaviors += "    Statuses =" + list + "\n";
+		// (rules 4, AP1-3: above) those of them from its MovementSpecialPower
+		{
+			std::string rules4List;
+			for (const std::string &name : dynamicStatuses)
+				if (std::find(rules4Names.begin(), rules4Names.end(), name) != rules4Names.end())
+					rules4List += " " + name;
+			if (!rules4List.empty())
+				behaviors += "    Rules4Statuses =" + rules4List + "\n";
+		}
 		if (!initial.empty())
 			behaviors += "    Initial =" + initial + "\n";
 		behaviors += "  End\n";

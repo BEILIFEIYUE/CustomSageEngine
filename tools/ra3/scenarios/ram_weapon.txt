@@ -1,0 +1,49 @@
+# ram_weapon (E103 11-30; the ability leftovers package AP1-3: claude_docs/ablpkg_1130.md; R42A-8: 727530 / 727370 have no
+# "pick the weapons again" hook, the weapon set reads each weapon's ObjectStatus / ForbiddenObjectStatus mask as it picks, E1;
+# the Shogun's and the King Oni's MovementSpecialPower ObjectStatus SPECIALABILITY_ACTIVE, their ram weapons' ObjectStatus, the
+# only two in the data, E2). Rules 4, as the original: the Shogun battleship's ram (RA3_SpecialPower_RammingSpeed, 5 s) and the
+# King Oni's charge (RA3_SpecialPower_TriggerRushAttack, 4 s) put SPECIALABILITY_ACTIVE on (RA3MovementAbilityUpdate) and their
+# slots hold the ram weapons (...RushAttackWeapon) meanwhile (the importer counts the status a weapon status: Rules4Statuses);
+# after it the main guns again. Before (GGC_RA3_ABILITY_WEAPONSET_OLD=1, the package's o run; and the HEAD): the status the
+# same, the main guns throughout (the weapon sets were built without it).
+# The frames: E103's calibration (cal_ram, ablc1, d / o): the ram weapons t 10..84 (sg) / 10..68 (ko).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the sea west of it, as
+# selfabilities); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ko me JapanAntiVehicleVehicleTech3 near start -200 -100 facing 90
+0: spawn sg me JapanAntiStructureShip near start -1100 0 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report ko sg
+8: expect sg weapon RA3_JapanAntiStructureShipWeapon
+8: expect sg noweapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+8: expect ko weapon RA3_JapanAntiVehicleVehicleTech3BeamWeapon
+8: expect sg nostatus SPECIALABILITY_ACTIVE
+10: ko ability RA3_SpecialPower_TriggerRushAttack near ko 0 500
+10: sg ability RA3_SpecialPower_RammingSpeed near start -1100 700
+12: expect sg status SPECIALABILITY_ACTIVE
+12: expect ko status SPECIALABILITY_ACTIVE
+12: ifr4new GGC_RA3_ABILITY_WEAPONSET_OLD expect sg weapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+12: ifr4new GGC_RA3_ABILITY_WEAPONSET_OLD expect sg noweapon RA3_JapanAntiStructureShipWeapon
+12: ifr4new GGC_RA3_ABILITY_WEAPONSET_OLD expect ko weapon RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon
+12: ifr4new GGC_RA3_ABILITY_WEAPONSET_OLD expect ko noweapon RA3_JapanAntiVehicleVehicleTech3BeamWeapon
+12: ifr4old GGC_RA3_ABILITY_WEAPONSET_OLD expect sg weapon RA3_JapanAntiStructureShipWeapon
+12: ifr4old GGC_RA3_ABILITY_WEAPONSET_OLD expect sg noweapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+12: ifr4old GGC_RA3_ABILITY_WEAPONSET_OLD expect ko weapon RA3_JapanAntiVehicleVehicleTech3BeamWeapon
+60: expect ko status SPECIALABILITY_ACTIVE
+60: ifr4new GGC_RA3_ABILITY_WEAPONSET_OLD expect sg weapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+60: ifr4new GGC_RA3_ABILITY_WEAPONSET_OLD expect ko weapon RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon
+60: ifr4old GGC_RA3_ABILITY_WEAPONSET_OLD expect sg noweapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+60: ifr4old GGC_RA3_ABILITY_WEAPONSET_OLD expect ko noweapon RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon
+# the King Oni's 4 s over, the Shogun's 5 s not yet
+76: expect ko nostatus SPECIALABILITY_ACTIVE
+76: expect ko weapon RA3_JapanAntiVehicleVehicleTech3BeamWeapon
+76: expect ko noweapon RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon
+76: expect sg status SPECIALABILITY_ACTIVE
+76: ifr4new GGC_RA3_ABILITY_WEAPONSET_OLD expect sg weapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+76: ifr4old GGC_RA3_ABILITY_WEAPONSET_OLD expect sg weapon RA3_JapanAntiStructureShipWeapon
+100: expect sg nostatus SPECIALABILITY_ACTIVE
+100: expect sg weapon RA3_JapanAntiStructureShipWeapon
+100: expect sg noweapon RA3_JapanAntiStructureShipWeaponRushAttackWeapon
+101: quit

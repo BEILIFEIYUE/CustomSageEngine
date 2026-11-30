@@ -81,6 +81,7 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::AimScope)
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E103: a reload's status 15)
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/SageGame.h"
@@ -2913,6 +2914,13 @@ static Bool ra3EmptyClipHoldOn()
 	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD") && GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD")[0] == '1' );
 }
 
+/// OpenCNC (rules 4, E103 11-30, the ability leftovers package AP2-3; R42A-10) every clip's reload with R > 0 frames puts status
+/// 15 IS_RELOADING_WEAPON on its unit. GGC_RA3_RELOAD15_ALL_OLD=1: only a HoldDuringReload weapon's, as before
+static Bool ra3Reload15AllOn()
+{
+	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_RELOAD15_ALL_OLD") && GGC_LOGIC_ENV("GGC_RA3_RELOAD15_ALL_OLD")[0] == '1' );
+}
+
 //-------------------------------------------------------------------------------------------------
 void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, Bool loadInstantly)
 {
@@ -2946,6 +2954,22 @@ void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, 
 		if (m_whenWeCanFireAgain > ra3From)
 			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
 				ai->ra3StartFreezeFrom(ra3From, m_whenWeCanFireAgain);
+	}
+
+	// OpenCNC (rules 4, E103 11-30, the ability leftovers package AP2-3; R42A-10: 7BDF60, WeaponReloadState's entry, pg28.c, E1:
+	// ClipSize > 0, the clip not full, R = the reload's frames (the rate of fire in) not 0 -> the owner's status 15
+	// IS_RELOADING_WEAPON on; 742590, its exit, reacq34.c, E1: 15 off, whatever other weapon still reloads) each reload of a clip
+	// with R > 0 frames of its unit's own weapon (not a detonation's temporary one) puts 15 on from the shot's Fire's end (the
+	// Reload's start) till the reload's end, off then (RA3WeaponStatuses::setTimedStatus). A HoldDuringReload weapon's of a unit
+	// with an AI as before (above: its frozen time, 15 with it). STAND-IN: 742590's Lua event 18 not sent.
+	// GGC_RA3_RELOAD15_ALL_OLD=1: not
+	if (!loadInstantly && m_template->getClipSize() > 0 && ra3Reload15AllOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this &&
+	    !(m_template->isRA3HoldDuringReload() && ra3HoldReloadOn() && sourceObj->getAI() != nullptr))
+	{
+		static const Int ra3Reloading15 = RA3WeaponStatuses::statusIndex("IS_RELOADING_WEAPON");
+		const UnsignedInt ra3From = m_whenLastReloadStarted + (UnsignedInt)m_ra3FiringBeforeReload;
+		if (ra3Reloading15 >= 0 && m_whenWeCanFireAgain > ra3From)
+			RA3WeaponStatuses::setTimedStatus(const_cast<Object *>(sourceObj), ra3Reloading15, ra3From, m_whenWeCanFireAgain);
 	}
 
 			// if we are sharing reload times
@@ -3778,6 +3802,12 @@ Bool Weapon::privateFireWeapon(
 			sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
 			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
 				ai->ra3StartBusy(now + (UnsignedInt)ra3Firing);
+		// OpenCNC (rules 4, E103 11-30, AP2-4; R42A-11: 742510, E1) that busy time noted as this shot's: it ends on its deadline's
+		// frame (AIUpdateInterface::ra3NoteClipBusy). GGC_RA3_CLIP77_END_OLD=1: not noted
+		if (m_template->isRA3ForceEmptyEntireClip() && ra3Firing > 0 && ra3EmptyClipHoldOn() &&
+		    sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
+			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+				ai->ra3NoteClipBusy(now + (UnsignedInt)ra3Firing, (Int)m_wslot);
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
 		m_ra3FirstShotOfClip = m_template->getClipSize() <= 0 || (Int)m_ammoInClip >= m_template->getClipSize();
 		--m_ammoInClip;

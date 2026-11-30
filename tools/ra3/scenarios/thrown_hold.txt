@@ -1,0 +1,49 @@
+# thrown_hold (E103 11-30; the ability leftovers package MC1-8: claude_docs/ablpkg_1130.md; R42A-12: WeaponFireSpecialAbilityUpdate's
+# unpack / pack step 76C540 (vtable C45008 slot 23) returns "not done" while the model condition 232 THROWN_PROJECTILE is on,
+# before the base step 758550 counts, busy34.c / sm27.c, E1). Rules 4, as the original: the Sickle's leap (its ability's pack:
+# PackTime 0) ends after it has landed (RA3SelfProjectileUpdate::land clears THROWN_PROJECTILE): SPECIAL_WEAPON_ONE (its
+# ExtraCrushLevels: crusher 11) and SPECIALABILITY_ACTIVE on through the flight and the landing frame (t 33), off the frame
+# after; its trigger's IGNORE_AI_COMMAND (SetObjectStatusOnTrigger, off at the end: ClearObjectStatusOnExit) with it, the
+# command kept at the launch (its idle) given back after the landing. Before (GGC_RA3_THROWN_HOLD_OLD=1, the package's o run;
+# and the HEAD): the ability ends as it triggers (t 16): all of them off for the flight.
+# The frames: E103's calibration (cal_thrown, ablc1, d / o): the launch t 16, the flight t 17..32 (above 20), the landing t 33.
+# The landing's crush (BezierProjectile CRUSH_STYLE) is not ours (E0, as sickle_crush). Map: -ra3skirmish map_mp_2_feasel1 (the
+# flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sk me SovietAntiInfantryVehicle near start -150 -300 facing 90
+0: spawn i1 enemy AlliedAntiInfantryInfantry near sk 0 260 facing 270
+0: spawn i2 enemy AlliedAntiInfantryInfantry near sk 20 240 facing 270
+0: everyone stance HOLD_FIRE
+3: all stop
+every 5: report sk
+8: sk ability RA3_SpecialPower_TriggerLeap near sk 0 250
+12: expect sk condition SPECIAL_WEAPON_ONE
+12: expect sk crusher = 11
+12: expect sk status SPECIALABILITY_ACTIVE
+# the flight
+20: expect sk height > 20
+20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk condition SPECIAL_WEAPON_ONE
+20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 11
+20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk status SPECIALABILITY_ACTIVE
+20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk status IGNORE_AI_COMMAND
+20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nocondition SPECIAL_WEAPON_ONE
+20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 0
+20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nostatus SPECIALABILITY_ACTIVE
+20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nostatus IGNORE_AI_COMMAND
+30: expect sk height > 20
+30: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk condition SPECIAL_WEAPON_ONE
+30: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nocondition SPECIAL_WEAPON_ONE
+# the landing frame, and the one after
+33: expect sk height < 1
+33: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk condition SPECIAL_WEAPON_ONE
+33: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 11
+33: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nocondition SPECIAL_WEAPON_ONE
+34: expect sk nocondition SPECIAL_WEAPON_ONE
+34: expect sk crusher = 0
+34: expect sk nostatus SPECIALABILITY_ACTIVE
+40: expect sk nostatus IGNORE_AI_COMMAND
+40: expect sk nocondition SPECIAL_WEAPON_ONE
+41: quit

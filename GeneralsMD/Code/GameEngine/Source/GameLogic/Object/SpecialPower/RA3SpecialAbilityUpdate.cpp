@@ -205,6 +205,18 @@ static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILIT
 // degrees the facing set to the aim)
 static Bool forgetGiveBackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_FORGET_GIVEBACK_OLD")); }
 static Bool faceSnapOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_FACE_SNAP_OLD")); }
+// OpenCNC (rules 4, E103 11-30, the ability leftovers package MC1-8; R42A-12) GGC_RA3_THROWN_HOLD_OLD: a WeaponFire ability's
+// unpack / pack stand still while its unit flies itself (thrownHoldNow)
+static Bool thrownHoldOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_THROWN_HOLD_OLD")); }
+/// (MC1-8; WeaponFireSpecialAbilityUpdate's vtable C45008 slot 23, 76C540: "not done" while the model condition 232
+/// THROWN_PROJECTILE is on, before the base step 758550 counts; slot 42 6ED4E0 the same bit, busy34.c / sm27.c, E1) a WeaponFire
+/// ability (ours: the one with a Weapon, the importer's WeaponFireSpecialAbilityUpdate; DelayedWeaponFire is not imported) whose
+/// unit has THROWN_PROJECTILE now (RA3SelfProjectileUpdate: the Sickle's leap, from its launch to its landing)
+static Bool thrownHoldNow(const Object *obj, const RA3SpecialAbilityUpdateModuleData *d)
+{
+	return d->m_weapon != nullptr && thrownHoldOn() && obj->getDrawable() != nullptr &&
+	       obj->getDrawable()->getModelConditionFlags().test(MODELCONDITION_THROWN_PROJECTILE);
+}
 static Int s_ownCalls = 0;	///< (S-A2, K) inside its own trigger (the chained power, a weapon's power): not kept
 
 //-------------------------------------------------------------------------------------------------
@@ -335,6 +347,10 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 		RA3WeaponStatuses::set(getObject(), "NO_AUTO_ACQUIRE", TRUE);
 		RA3WeaponStatuses::set(getObject(), "SPECIALABILITY_ACTIVE", TRUE);
 	}
+	// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9) the target chooser's freeze noted as 25 goes on (its AI may sleep through
+	// the ability: AIUpdateInterface::ra3ScanFreezeEdge). GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: not
+	if (AIUpdateInterface *ai = getObject()->getAI())
+		ai->ra3ScanFreezeEdge();
 	m_bestDistance = 1.0e9f;
 	// (IDA round 13, 13.5: 0x55) the unit's command is kept, to be given back when this is done
 	if (reconstitute())
@@ -399,6 +415,10 @@ void RA3SpecialAbilityUpdate::finish()
 	if (abilityActiveOn())
 		for (const char *status : ENDED)
 			RA3WeaponStatuses::set(getObject(), status, FALSE);
+	// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9) and as 25 goes off: the timer runs again, its dues moved on by the frames it
+	// stood still. GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: not
+	if (AIUpdateInterface *ai = getObject()->getAI())
+		ai->ra3ScanFreezeEdge();
 	if (m_heldForReplace)
 	{
 		getObject()->clearDisabled(DISABLED_HELD);
@@ -712,6 +732,13 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 	}
 	if (m_state == STATE_UNPACK)
 	{
+		// OpenCNC (rules 4, E103 11-30, the ability leftovers package MC1-8; R42A-12: 76C540, E1) while its unit flies itself the
+		// step stands still: its end one frame on (the original's count not taken down). GGC_RA3_THROWN_HOLD_OLD=1: not
+		if (thrownHoldNow(obj, d))
+		{
+			m_stateEnd = (m_stateEnd > now ? m_stateEnd : now) + 1;
+			return UPDATE_SLEEP_NONE;
+		}
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
 		obj->clearModelConditionFlags(d->m_unpackingConditions);
@@ -956,6 +983,14 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 	}
 	if (m_state == STATE_PACK)
 	{
+		// OpenCNC (rules 4, E103 11-30, MC1-8; R42A-12: 76C540 / 758550, E1) the same for its pack: the Sickle's leap (PackTime 0)
+		// ends after it has landed (RA3SelfProjectileUpdate::land clears THROWN_PROJECTILE), SPECIAL_WEAPON_ONE on through the
+		// flight, the command given back then. GGC_RA3_THROWN_HOLD_OLD=1: at the trigger, as before
+		if (thrownHoldNow(obj, d))
+		{
+			m_stateEnd = (m_stateEnd > now ? m_stateEnd : now) + 1;
+			return UPDATE_SLEEP_NONE;
+		}
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
 		const Bool replace = !d->m_replaceWith.empty();

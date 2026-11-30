@@ -1,0 +1,42 @@
+# reload15 (E103 11-30; the ability leftovers package AP2-3: claude_docs/ablpkg_1130.md; R42A-10: 7BDF60, WeaponReloadState's
+# entry, pg28.c, E1: ClipSize > 0, not full, R = the reload's frames not 0 -> the owner's status 15 IS_RELOADING_WEAPON on;
+# 742590, its exit, reacq34.c, E1: 15 off whatever other weapon still reloads). Rules 4, as the original: each clip's reload
+# (from the shot's Fire's end to the reload's end) has 15 on, off at its end (RA3WeaponStatuses' timed statuses). A Guardian
+# tank at an Apocalypse tank (a 1-shot clip: 15 on t 30..56, off 57..59, on 60..86, ...) and the Shogun battleship at a ship
+# (its 6-shot clip's reload: on t 28..143). Before (GGC_RA3_RELOAD15_ALL_OLD=1, the package's o run; and the HEAD): only a
+# HoldDuringReload weapon's reload (dog_hold) has it: never here. The status has no reader in our engine (its one in the
+# data, JapanBaseDefenseAdvanced's ChargeWeaponUpdate, is not imported): no CRC change.
+# The frames: E103's calibration (cal_reload, ablc1, d / o); the Javelin and the tank buster as there (their reloads short).
+# Map: -ra3skirmish map_mp_2_feasel1 (land and the sea west of the first start position, as empty_clip); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sg me JapanAntiStructureShip at 345 1880 facing 90
+0: spawn e1 enemy JapanAntiVehicleShip at 345 2450 facing 270
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near start -600 -400 facing 90
+0: spawn jv me AlliedAntiVehicleInfantry near start -650 -400 facing 90
+0: spawn tb me JapanAntiVehicleInfantry near start -700 -400 facing 90
+0: spawn t1 enemy SovietAntiVehicleVehicleTech3 near start -600 -150 facing 270
+0: everyone stance HOLD_FIRE
+2: all stop
+3: e1 stop
+3: t1 stop
+3: t1 health 100000
+3: e1 health 100000
+15: sg attack e1
+15: gd attack t1
+15: jv attack t1
+15: tb attack t1
+every 30: report sg gd
+25: expect gd nostatus IS_RELOADING_WEAPON
+25: expect sg nostatus IS_RELOADING_WEAPON
+40: ifr4new GGC_RA3_RELOAD15_ALL_OLD expect gd status IS_RELOADING_WEAPON
+40: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect gd nostatus IS_RELOADING_WEAPON
+58: expect gd nostatus IS_RELOADING_WEAPON
+70: ifr4new GGC_RA3_RELOAD15_ALL_OLD expect gd status IS_RELOADING_WEAPON
+70: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect gd nostatus IS_RELOADING_WEAPON
+88: expect gd nostatus IS_RELOADING_WEAPON
+100: ifr4new GGC_RA3_RELOAD15_ALL_OLD expect sg status IS_RELOADING_WEAPON
+100: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect sg nostatus IS_RELOADING_WEAPON
+150: expect sg nostatus IS_RELOADING_WEAPON
+151: quit

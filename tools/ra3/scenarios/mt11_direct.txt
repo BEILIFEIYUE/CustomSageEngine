@@ -1,0 +1,35 @@
+# mt11_direct (E103 11-30; claude_docs/t42_decode.md T42-7 / T42-8; MT-11 / KP-6: the original t22d-2 992, t42m + t39g, E3:
+# into 14 at f1780 straight (2002 DockCanGoDirect -> 2009 -> 2010, no status 157), its gun out at f1783 (cmd 85 -> 96 ->
+# the give-back's cmd 9 -> root 6): no move that frame or after (its 14's move dropped its path: 7F6D30 without 157, R40D-6),
+# 723E30 (DUMP_ORE) at f1790: the pile at its feet, its load 0). Ours the same, no switch (this scenario locks it in): the
+# Japanese refinery at node nj's placement spot (its transform x SuggestedOffset 180: 5629 1604, facing it), its free miner
+# back loaded goes straight to the dock (into 14 at t 83: 14>2010), its gun out at 86 (3 frames after, as 992): from that
+# frame on it stands (5692.7 1541.3), root 6; at 93 (86 + 7) the pile, its load 0. The package's switches do not touch it
+# (d = o = w1..w5); with GGC_RA3_TOGGLE_FLOW_OLD=1 too it stands (E103 cal c3: the decode's "=1 drives on" is no longer so).
+# The frames: E103's calibrations (cal_mt11b / cal_mt11c, ablc2 / ablc3). Map: -ra3skirmish map_mp_2_feasel1; without
+# graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: find nj OreNode at 5756 1477
+0: spawn jr me JapanRefinery at 5629 1604 facing -45 nosolid
+0: money 0
+15: find m JapanMiner near jr 0 0
+every 30: report m
+80: expect m cargo = 250
+84: expect m fsm 10:14>2010
+85: expect m moving
+86: expect m fsm 10:14>2010
+86: m ability RA3_SpecialPower_ToggleDeployWeapon
+86: expect m distance at 5692.7 1541.3 < 0.5
+86: measure m
+87: expect m fsm 10:6
+93: expect m cargo = 250
+93: expect objects DroppedOrePile = 0
+94: expect m cargo = 0
+94: expect objects DroppedOrePile >= 1
+102: measure m report
+102: expect m moved < 0.1
+102: expect m still
+102: expect m distance at 5692.7 1541.3 < 0.5
+102: expect m fsm 10:6
+103: quit

@@ -52,6 +52,7 @@ class RA3WeaponStatusesModuleData : public UpdateModuleData
 public:
 	std::vector<AsciiString> m_statuses;
 	std::vector<AsciiString> m_initial;
+	std::vector<AsciiString> m_rules4Statuses;	///< (rules 4, E103 AP1-3) those of m_statuses whose flags turn only under rules 4
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -97,6 +98,11 @@ public:
 	/// (RA3SpecialAbilityUpdate::replaceSelf: UNPACKING for NewObjectUnpackTime); FALSE when the object has none of these
 	/// modules (then nothing)
 	static Bool setTimedCondition(Object *obj, Int condition, UnsignedInt until);
+	/// OpenCNC (rules 4, E103 11-30, AP2-3; R42A-10: 7BDF60 / 742590, E1) a status (Red Alert 3's index) on from the frame from
+	/// (at once when not ahead) till the frame until, then off whoever else has it on (the Reload's exit clears 15
+	/// IS_RELOADING_WEAPON whatever other weapon still reloads); FALSE when the object has none of these modules, the index is
+	/// not one of Red Alert 3's or until is not ahead (then nothing)
+	static Bool setTimedStatus(Object *obj, Int index, UnsignedInt from, UnsignedInt until);
 	/// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1) a POWERED_POWERS_ONLY object's (the airfields')
 	/// "its player low on power", as the low-power callback writes it (the original's object byte +0x300; its reader E0: kept
 	/// only, not saved, not in the CRC)
@@ -107,5 +113,9 @@ private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
 	UnsignedInt m_on[STATUS_WORDS];
 	std::vector<std::pair<Int, UnsignedInt> > m_timedConditions;	///< (rules 4, MC-1) setTimedCondition's: (model condition, its end)
+	struct TimedStatus { Int index; UnsignedInt from; UnsignedInt until; Bool started; };
+	std::vector<TimedStatus> m_timedStatuses;	///< (rules 4, E103 AP2-3) setTimedStatus's (saved, version 4; not in the CRC)
+	/// (rules 4, E103) the first frame the module must run for its timed items: first, or a timed status's start / end before it
+	UnsignedInt nextDue(UnsignedInt first) const;
 	Bool m_powersOnlyLow = FALSE;	///< (rules 4, result-A package 3 D) setRA3PowersOnlyLow
 };

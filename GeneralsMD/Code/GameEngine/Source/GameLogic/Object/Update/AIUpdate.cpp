@@ -1932,6 +1932,7 @@ UpdateSleepTime AIUpdateInterface::update()
 		}
 		subMachineSleep = UPDATE_SLEEP_NONE;
 	}
+	Bool ra3ClipCheckAfter = FALSE;	// (rules 4, E103 AP2-4: below, and after the machine)
 	if (m_ra3BusyUntil != 0 || m_ra3FreezeUntil != 0)
 	{
 		const UnsignedInt ra3Now = TheGameLogic->getFrame();
@@ -1939,10 +1940,20 @@ UpdateSleepTime AIUpdateInterface::update()
 		// (S-A1 v3, B1; R34-01 (b), E1+E2: 78E560 at segment 1's end clears 77 once the frame is past the deadline, strictly,
 		// whoever put 77 on; t33cE (E3): the Yari 1021 told at cf2207, unpacked 7, busy 45 from the trigger, the command kept
 		// meanwhile run at 2207 + 7 + 45 + 1 = 2260)
-		if (m_ra3BusyUntil != 0 && ra3Now > m_ra3BusyUntil)
+		// OpenCNC (rules 4, E103 11-30, the ability leftovers package AP2-4; R42A-11: 742510, WeaponFireState's update, reacq34.c,
+		// E1: once now >= its start + its FiringDuration the Fire is over and a FORCE_EMPTY_ENTIRE_CLIP weapon's 77 off, on the
+		// deadline's frame, not after it as 78E560's) a busy time that is such a shot's (ra3NoteClipBusy: no later deadline on)
+		// ends on its deadline's frame. Not here when the weapon may fire again on it (742510 -> 3 WeaponCoolDownState, 0 frames
+		// -> the Fire again inside the weapon's own machine while the weapon is asked to fire, +96, 6DC1F0 / 7136A0, E1: 77 off
+		// and on again before a command is looked at; ours: ra3ClipFiresOn): after the machine, if no shot came (below).
+		// GGC_RA3_CLIP77_END_OLD=1: after the deadline, as before
+		const Bool ra3ClipDue = m_ra3BusyClipUntil != 0 && m_ra3BusyClipUntil == m_ra3BusyUntil && ra3Now >= m_ra3BusyUntil;
+		ra3ClipCheckAfter = ra3ClipDue && ra3ClipFiresOn();
+		if (m_ra3BusyUntil != 0 && (ra3Now > m_ra3BusyUntil || (ra3ClipDue && !ra3ClipCheckAfter)))
 		{
 			m_ra3BusyUntil = 0;
 			m_ra3BusyOwnsIgnore = FALSE;
+			m_ra3BusyClipUntil = 0;	// (rules 4, E103 AP2-4)
 			RA3SpecialAbilityUpdate::setNamedStatus(getObject(), "IGNORE_AI_COMMAND", FALSE);
 			ra3Ended = TRUE;
 		}
@@ -1962,6 +1973,13 @@ UpdateSleepTime AIUpdateInterface::update()
 		if (ra3FrozenNow())
 			return UPDATE_SLEEP_NONE;
 	}
+	// OpenCNC (rules 4, E103 11-30, the ability leftovers package AP1-7; R42A-9: 7D9F10 calls 837E90 at each AI update that runs
+	// (forget35.c 413), whatever state its machine is in (the ability's 96 too), but not with the model condition 16 FREEFALL
+	// on; 837E90 neither adds nor scans while 7FE520 is false, E1) the target chooser's freeze noted at each AI update that runs
+	// (a frozen unit's does not, above), not only at the looks (FREEFALL is one of ra3ScanMayRun's gates: the timer stands
+	// still then, as with 837E90 not called); also at status 25's edges (RA3SpecialAbilityUpdate), our AI sleeping between.
+	// GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: at the looks only, as before
+	ra3ScanFreezeEdge();
 	// OpenCNC (rules 4, G-17; 7D9F10 aiupd.c 421-440 with 802690, E1; t22d 1027 / t22c 1021, E3: the toggle the frame after
 	// the exit flags went) what was kept while it left its factory (status 93: aiDoCommand's gate, ra3HoldWhileLeaving) runs
 	// at the first AI update after 7 ended (ra3LeftFactory), before the machine: a power's order through its module, a command
@@ -2038,6 +2056,23 @@ UpdateSleepTime AIUpdateInterface::update()
 	}
 	const Bool ra3Had201 = m_ra3Push.rebuildPath;
 	StateReturnType stRet = ra3Aloft ? STATE_CONTINUE : getStateMachine()->updateStateMachine();
+	// OpenCNC (rules 4, E103 11-30, AP2-4; R42A-11: 742510, E1) a shot's busy time on its deadline's frame with its weapon due
+	// to fire again (above): its machine has run; no shot came (the deadline not moved on: the bomber past its target) -> over
+	// now (742510's exit with no fire asked for: 77 off on the deadline's frame), the command kept meanwhile given back now.
+	// GGC_RA3_CLIP77_END_OLD=1: never set (ra3NoteClipBusy)
+	if (ra3ClipCheckAfter && m_ra3BusyClipUntil != 0 && m_ra3BusyClipUntil == m_ra3BusyUntil && TheGameLogic->getFrame() >= m_ra3BusyUntil)
+	{
+		m_ra3BusyUntil = 0;
+		m_ra3BusyClipUntil = 0;
+		m_ra3BusyOwnsIgnore = FALSE;
+		RA3SpecialAbilityUpdate::setNamedStatus(getObject(), "IGNORE_AI_COMMAND", FALSE);
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: busy time over after its machine (a shot's deadline, no shot)\n",
+			    TheGameLogic->getFrame(), (unsigned)getObject()->getID());
+		if (m_ra3FreezeUntil == 0)
+			ra3GiveKeptCommand();
+		subMachineSleep = UPDATE_SLEEP_NONE;
+	}
 	// (M3 commit D, round 20 A item 10: t12_merge) the status 201: taken by the move machine (803CB0's 37 / 86 -> 83) or not
 	if (ra3Had201 && RA3Push::logs(getObject()))
 		fprintf(stderr, "[push] f%u %u %s: status 201 %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
@@ -5201,6 +5236,26 @@ void AIUpdateInterface::ra3StartBusy( UnsignedInt until )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (rules 4, E103 11-30, AP2-4) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3NoteClipBusy( UnsignedInt until, Int slot )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_CLIP77_END_OLD");
+	if ( !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) || until < m_ra3BusyUntil )
+		return;
+	m_ra3BusyClipUntil = until;
+	m_ra3BusyClipSlot = slot;
+}
+
+Bool AIUpdateInterface::ra3ClipFiresOn() const
+{
+	if ( m_ra3BusyClipSlot < 0 || m_ra3BusyClipSlot >= WEAPONSLOT_COUNT )
+		return FALSE;
+	const Weapon *w = getObject()->getWeaponInWeaponSlot( (WeaponSlotType)m_ra3BusyClipSlot );
+	return w != nullptr && w->getPossibleNextShotFrame() <= TheGameLogic->getFrame() && w->getRemainingAmmo() > 0 && isAttacking();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (the BUSY package, B2) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::ra3StartFreeze( UnsignedInt until )
@@ -8166,6 +8221,15 @@ Bool AIUpdateInterface::ra3ScanFrozen()
 		m_ra3FrozenSince = ~0u;
 	}
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, E103 11-30, AP1-7) see AIUpdate.h */
+void AIUpdateInterface::ra3ScanFreezeEdge()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCAN_FREEZE_EDGE_OLD");
+	if ( ra3ScanTimerOn() && !( v != nullptr && v[0] == '1' ) )
+		ra3ScanFrozen();
 }
 
 //-------------------------------------------------------------------------------------------------

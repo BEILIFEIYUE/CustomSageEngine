@@ -34,6 +34,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/GameLogic.h"	// (rules 4, MC-1: the timed model conditions)
+#include "GameLogic/AIPathfind.h"	// (rules 4, E103: Pathfinder::ra3Rules4Game)
 
 namespace
 {
@@ -140,6 +141,7 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "Statuses", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_statuses) },
 		{ "Initial", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_initial) },
+		{ "Rules4Statuses", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_rules4Statuses) },	// (rules 4, E103 AP1-3)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -161,8 +163,30 @@ RA3WeaponStatuses::~RA3WeaponStatuses()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E103 11-30, the ability leftovers package AP1-3; R42A-8) the flags of Rules4Statuses (a MovementSpecialPower's:
+/// the Shogun's, the King Oni's SPECIALABILITY_ACTIVE, their ram weapons) turn only under rules 4. GGC_RA3_ABILITY_WEAPONSET_OLD=1:
+/// never (the importer lists none then either)
+static Bool abilityWeaponSetOn()
+{
+	return Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD")[0] == '1');
+}
+
+/// (rules 4, E103 AP2-3) Red Alert 3's name of a status by its index, nullptr when none
+static const char *statusNameOf(Int index)
+{
+	for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+		if (e->value == index)
+			return e->name;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Int RA3WeaponStatuses::slotOf(const char *status) const
 {
+	// OpenCNC (rules 4, E103 AP1-3) one of Rules4Statuses (listed in m_statuses too): its flag only under rules 4 (abilityWeaponSetOn)
+	for (const AsciiString &r4 : getRA3WeaponStatusesModuleData()->m_rules4Statuses)
+		if (r4.compareNoCase(status) == 0 && !abilityWeaponSetOn())
+			return -1;
 	const std::vector<AsciiString> &list = getRA3WeaponStatusesModuleData()->m_statuses;
 	const Int slots = WEAPONSET_RA3_STATUS_8 - WEAPONSET_RA3_STATUS_1 + 1;
 	for (Int i = 0; i < (Int)list.size() && i < slots; ++i)
@@ -340,15 +364,54 @@ Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedIn
 	if (!found)
 		ws->m_timedConditions.push_back(std::make_pair(condition, until));
 	const UnsignedInt now = TheGameLogic->getFrame();
+	first = ws->nextDue(first);	// (rules 4, E103: its timed statuses too; none: first)
 	TheGameLogic->friend_awakenUpdateModule(obj, ws, first > now ? first : now + 1);
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E103 11-30, AP2-3): see the header */
+Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from, UnsignedInt until)
+{
+	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const char *name = statusNameOf(index);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (!ws || index < 0 || index >= STATUS_WORDS * 32 || name == nullptr || until <= now || until <= from)
+		return FALSE;
+	TimedStatus t;
+	t.index = index;
+	t.from = from;
+	t.until = until;
+	t.started = from <= now;
+	if (t.started)
+		set(obj, name, TRUE);
+	ws->m_timedStatuses.push_back(t);
+	UnsignedInt first = t.started ? until : from;
+	for (const std::pair<Int, UnsignedInt> &c : ws->m_timedConditions)
+		if (c.second < first)
+			first = c.second;
+	first = ws->nextDue(first);
+	TheGameLogic->friend_awakenUpdateModule(obj, ws, first > now ? first : now + 1);
+	return TRUE;
+}
+
+/** (rules 4, E103) the first frame due of the timed statuses, first when earlier */
+UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
+{
+	for (const TimedStatus &t : m_timedStatuses)
+	{
+		const UnsignedInt due = t.started ? t.until : t.from;
+		if (due < first)
+			first = due;
+	}
+	return first;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, MC-1) the timed model conditions whose end has come: off */
 UpdateSleepTime RA3WeaponStatuses::update()
 {
-	if (m_timedConditions.empty())
+	if (m_timedConditions.empty() && m_timedStatuses.empty())	// (rules 4, E103: and no timed statuses)
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	UnsignedInt next = 0;
@@ -364,13 +427,38 @@ UpdateSleepTime RA3WeaponStatuses::update()
 			next = m_timedConditions[i].second;
 		++i;
 	}
+	// OpenCNC (rules 4, E103 11-30, AP2-3) the timed statuses: those at their end off first (742590: whoever else set it), then
+	// those at their start on
+	for (size_t i = 0; i < m_timedStatuses.size();)
+	{
+		if (m_timedStatuses[i].until <= now)
+		{
+			if (const char *name = statusNameOf(m_timedStatuses[i].index))
+				set(getObject(), name, FALSE);
+			m_timedStatuses.erase(m_timedStatuses.begin() + i);
+			continue;
+		}
+		++i;
+	}
+	for (TimedStatus &t : m_timedStatuses)
+	{
+		if (!t.started && t.from <= now)
+		{
+			t.started = TRUE;
+			if (const char *name = statusNameOf(t.index))
+				set(getObject(), name, TRUE);
+		}
+		const UnsignedInt due = t.started ? t.until : t.from;
+		if (next == 0 || due < next)
+			next = due;
+	}
 	return next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------
 DisabledMaskType RA3WeaponStatuses::getDisabledTypesToProcess() const
 {
-	return m_timedConditions.empty() ? UpdateModule::getDisabledTypesToProcess() : DISABLEDMASK_ALL;
+	return m_timedConditions.empty() && m_timedStatuses.empty() ? UpdateModule::getDisabledTypesToProcess() : DISABLEDMASK_ALL;	// (E103: or timed statuses)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -384,11 +472,12 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version (the flags are saved with the object)
 	* 2: every status on (R5.9 (4))
-	* 3: (rules 4, MC-1) its timed model conditions */
+	* 3: (rules 4, MC-1) its timed model conditions
+	* 4: (rules 4, E103 AP2-3) its timed statuses */
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -405,6 +494,20 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 		{
 			xfer->xferInt( &t.first );
 			xfer->xferUnsignedInt( &t.second );
+		}
+	}
+	if (version >= 4)
+	{
+		UnsignedShort count = (UnsignedShort)m_timedStatuses.size();
+		xfer->xferUnsignedShort( &count );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_timedStatuses.assign(count, TimedStatus());
+		for (TimedStatus &t : m_timedStatuses)
+		{
+			xfer->xferInt( &t.index );
+			xfer->xferUnsignedInt( &t.from );
+			xfer->xferUnsignedInt( &t.until );
+			xfer->xferBool( &t.started );
 		}
 	}
 }
