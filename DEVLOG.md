@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 运动器包：所有运动器的空中目标高度、禁止状态、ATTACKING 组只在瞄准时、再下潜锁（LC-1 / 2 / 3、R42C-1..4）
+- **现象**：被磁能卫星吸起的车、正落回海面的海翼，原版是空中目标（防空能打），我们不是（只有会飞的运动器写了 AirborneTargetingHeight，其余是将军的 INT_MAX）；阿库拉 / Yari 原版在水下接近、开始瞄准才上浮，目标一死就换回原组，往下要等最后在水面那帧 + 45 帧，我们一下令就上浮、最后一发 + 3 s 才换回、换回当场下潜。
+- **原因**：导入只给会飞的写空中目标高度，判定在移动之后；换组不看 ForbiddenObjectStatus；ATTACKING 组按"在攻击"换；ResubmergeDelay 被当成换组延时。
+- **依据**：loco_audit_1129.md（LC-1..3）；r42_result_C.md 一 / 二（7A9750 / 796890 / 7EE570 / 7EE650 / 7EE5B0 / 744630 / 73AEA0 E1，7A9750 调用点压栈 E2）、-续 五-1..4；7D9F10 反编译（73AEA0 在移动 7215B0 前）；标定 e102lcc1 / e102lcc2。
+- **改动**：规则 4 下四个开关（=1 照旧）：GGC_RA3_AIRBORNE_ATH_OLD（导入 RA3AirborneTargetingHeight 给每个红警运动器；AIRBORNE_TARGET 按它判，≥ 10000 从不；挪到 AI 更新里状态机之后、移动之前）；GGC_RA3_LOCO_FORBID_OLD（导入 RA3LocoForbiddenStatus；换组跳过被禁的运动器，一个不剩换组失败、什么都不动）；GGC_RA3_ATTACKSET_AIM_OLD（瞄准状态进入存组换 ATTACKING、退出换回；将军攻击机的瞄准同样 = STAND-IN；updateAttackingLocomotorSet 不做事）；GGC_RA3_RESUBMERGE_HOLD_OLD（导入 RA3ResubmergeDelaySeconds；SEA_LEVEL_SMOOTH_Z 往下一步要等最后在水面 + trunc(15 × 秒)，换组时锁跟着走；Locomotor 存档版本 3）。新场景 airborne_ath / attackset_aim / resubmerge / loco_forbid（只报告）。sub.txt 31–34 的检查时间 220 → 260（类 (a)，协调方按用户常设准许代批，记在代批期望清单）。内存池 790 不变。
+- **没做（类 (c)，要定）**：AIR2-4（飞着的天翼攻击时掉进水上运动器）在我们这里的原因是天翼唯一的 AI 模块 JetAIUpdate 的 Zero Hour 攻击运动器组（缺省 NORMAL），不是 LC-2 / LC-3；直接关掉会让水上的海翼一接攻击命令就起飞，另开一包（LCP-5）。
+- **冒烟 e102lcs1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 235）CRC 0 差，m4n o = h；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 8 / 21、br 5、g4 7（battle5k、grapple、pf_survey2 / 3 / 5、powers5、sub）、ax 5（abilitybusy、air2_strafe、orig_test4、orig_test5、scramble_ability）、m4n（d ≠ h，第一处 2801 帧，243 / 271）；g4 新红 1：sub 32 / 33 / 34（类 (a)：阿库拉开始瞄准才上浮），已随本包改成 260 检查（标定 e102lcc3 d / o 都绿）；ax 新红 0。
+- **记录**：claude_docs/locopkg_1130.md、locopkg_rows.txt；E102 做，协调方批。
+- **改动文件**：SageObjectImport.cpp（运动器段）、Locomotor.h / .cpp、AIUpdate.h / .cpp、RA3FsmTable.cpp、AIStateMachine.h、AIStates.cpp，新场景 4 个，tools/ra3/scenarios/sub.txt，DEVLOG.md。
+
 ### 红警 3 · 规则 4 驻军光环包：驻军里的人吃光环、对空武器不吃驻军射程、光环条件、刷新错开（AM-2 / 3 / 8、R42B-15 / 16 / 17）
 - **现象**：进民房 / 苏军碉堡的步兵原版射程 × 1.75、视野 × 2.5（AttributeModifier_Garrisoned），我们没有；爆裂无人机附着的车原版减速 50 %，我们没有；磁暴步兵的短路加成光环原版要发出者在 GENERIC_TOGGLE_STATE，我们常开；光环刷新原版 trunc(15 × 秒) + 编号 mod 7（驻军 7..13 帧），我们 ceil（8 帧）。
 - **原因**：导入没读 AffectContainedOnly / AffectAttacheeOnly / RequiredObjectStatusFlags，驻军的 Range 0 扫不到人；武器的 IncompatibleAttributeModifier 没读（光环一上，标枪兵 / 防空步兵对空 300 会变 525）。

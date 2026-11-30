@@ -1,0 +1,27 @@
+# Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-2, LC-2 / R42C-1):
+# GGC_RA3_LOCO_FORBID_OLD: a locomotor set's locomotors with a ForbiddenObjectStatus the object has are no candidates; none
+# left: the set is not taken, nothing changes (796890 / 7A9750, E1). The data's only ones: the Sea-Wing's water locomotors
+# (_Attacking, _LeavingFactory) forbid AIRBORNE_TARGET.
+# REPORT ONLY (lines of both ways, no package expectation): in ours nothing reaches it with the multiplayer data. s2, a
+# Sea-Wing flown up (air2_strafe.txt's s2), attacks an Apollo: on the attack its set goes to NORMAL (the water locomotor,
+# down to the sea, no shot: AIR2-4) both ways, because our Sea-Wing's one AI module is Zero Hour's JetAIUpdate, whose
+# attack locomotor (AttackLocomotorType, default NORMAL) is chosen every frame while it is attacking and every other set
+# asked for meanwhile is turned into it (JetAIUpdate.cpp update / chooseLocomotorSet): ATTACKING is never asked for there.
+# Kept to see the change once that is fixed (locopkg_1130.md LCP-5).
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay west of the first start position, as air2_strafe.txt); without graphics:
+#   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s2 me JapanAntiAirShip near start -1100 900 facing 90
+0: spawn eb enemy AlliedFighterAircraft near start -300 900 facing 180
+0: eb stance HOLD_FIRE
+3: eb stop
+35: s2 ability RA3_SpecialPower_JAAS_Transform
+100: expect s2 airborne
+100: expect s2 locomotorset SET_SUPERSONIC
+100: expect eb airborne
+109: measure s2
+110: s2 attack eb
+every 5: report s2 eb
+300: measure s2 report
+302: quit

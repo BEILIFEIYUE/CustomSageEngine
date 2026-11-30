@@ -1,0 +1,42 @@
+# Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-3, LC-3 / R42C-2):
+# GGC_RA3_ATTACKSET_AIM_OLD: the ATTACKING locomotor set only in the aim states (7EE570 / 7EE650 keep the set and take 12,
+# 7EE5B0 gives the kept one back; E2: no other caller of 7A9750 pushes 12), not "while it attacks, until ResubmergeDelay
+# after its last shot" (AIUpdateInterface::updateAttackingLocomotorSet).
+# ak, an Akula, goes after a weakened Naginata 400 away (65): the new way it closes in under the water on its NORMAL set,
+# takes ATTACKING as it starts to aim (97) and comes up (at -9 from 117), and is back on NORMAL the frame after its target
+# died (182 -> 183); =1 ATTACKING from the order (66), up from 86, the target dead at 161, NORMAL at 200 (its last shot +
+# 45). (Its height after that: resubmerge.txt.)
+# Calibrated on 25bc1c24c + the package (E102 lcpc2, lcc2_aim): d, o and each switch alone.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as sub.txt); without graphics:
+#   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
+timebase: 15
+0: spawn ak me SovietAntiNavyShipTech2 near start -1100 0 facing 90
+0: spawn tg enemy JapanAntiVehicleShip near ak 0 400 facing 270
+0: everyone stance HOLD_FIRE
+3: all stop
+3: tg stop
+6: tg health 15
+64: measure ak
+65: ak attack tg
+every 30: report ak tg
+60: expect ak locomotorset SET_NORMAL
+60: expect ak height = -40
+80: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+80: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak height = -40
+80: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+80: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak height > -20
+96: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+97: expect ak locomotorset SET_ATTACKING
+120: expect ak height = -9
+120: expect ak status SURFACED
+150: expect tg alive
+182: expect tg dead
+182: expect ak locomotorset SET_ATTACKING
+183: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+183: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+199: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+200: expect ak locomotorset SET_NORMAL
+260: expect ak height = -40
+260: measure ak report
+260: expect ak shots > 0
+262: quit

@@ -932,6 +932,7 @@ private:
 	Bool m_canTurnInPlace;
 	Bool m_setLocomotor;
 	Bool m_isForceAttacking;
+	Int m_ra3KeptSet = -1;	///< OpenCNC (rules 4, LC-3): the locomotor set kept at the enter (-1, LOCOMOTORSET_INVALID: none); not saved
 };
 EMPTY_DTOR(AIAttackAimAtTargetState)
 

@@ -1338,6 +1338,100 @@ void AIUpdateInterface::setLocomotorUpgrade(Bool set)
 		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, the locomotor package E102 11-30; claude_docs/locopkg_1130.md, r42_result_C-continued five) its
+	switches here: LC-1 GGC_RA3_AIRBORNE_ATH_OLD (73AEA0), LC-2 GGC_RA3_LOCO_FORBID_OLD (796890), LC-3
+	GGC_RA3_ATTACKSET_AIM_OLD (7EE570 / 7EE650 / 7EE5B0); each =1: as before (R42C-3: Locomotor::ra3ResubmergeHoldOn) */
+static Bool ra3AirborneAthOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ATH_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+static Bool ra3LocoForbidOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOCO_FORBID_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+static Bool ra3AttackSetAimOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTACKSET_AIM_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/** (rules 4, LC-2; r42_result_C one-Q1-1: 796890, E1) a locomotor its object may not take now: one of its
+	ForbiddenObjectStatus (RA3LocoForbiddenStatus) is on (the Sea-Wing's water locomotors while it is an AIRBORNE_TARGET) */
+static Bool ra3LocomotorForbidden(const Object *obj, const LocomotorTemplate *lt)
+{
+	for (const AsciiString &s : lt->getRA3LocoForbiddenStatus())
+		if (RA3WeaponStatuses::isOn(obj, s.str()))
+			return TRUE;
+	return FALSE;
+}
+
+/** (rules 4, LC-1; r42_result_C two-Q3, -continued five-1: 73AEA0, E1) the AirborneTarget flag by the current locomotor
+	(there is one) and the height the object has now, and with it the armor flag AIRBORNE (result-A package 3 E).
+	ra3AirborneAthOn: the limit is the template's RA3AirborneTargetingHeight, which the importer writes for every Red Alert
+	3 locomotor (the walkers' and the ships' 30, the Sea-Wing's water ones 2 and 5): 10000 or more never, else above it
+	(over the ground or the water's surface, over the bridge on a bridge layer: Object::calculateHeightAboveTerrain, as
+	73AEA0's 7E2A90 and its bridge branch); AIUpdateInterface::update runs it each AI update after the machine and before
+	the move (7D9F10: 73AEA0 before 7215B0), the move or not (waiting for a path, thrown or lifted). Else Zero Hour's limit
+	(INT_MAX where the importer wrote none: the ground and water locomotors), after the move in doLocomotor, as before.
+	Not done: the lift's own status 7 at once (7CDEB0, r42_result_C two-Q3) */
+static void ra3AirborneTargetStep(Object *obj, Locomotor *loco)
+{
+	const LocomotorTemplate *ra3Tmpl = loco->getLocomotorTemplate();
+	const Bool ra3Ath = ra3AirborneAthOn() && ra3Tmpl != nullptr && ra3Tmpl->hasRA3AirborneTargetingHeight();
+	const Bool ra3WasAirborneTarget = obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET );	// (result-A package 3 E)
+	Bool ra3Above;
+	if (ra3Ath)
+		ra3Above = ra3Tmpl->getRA3AirborneTargetingHeight() < 10000 &&
+		           obj->getHeightAboveTerrain() > (Real)ra3Tmpl->getRA3AirborneTargetingHeight();
+	else
+		ra3Above = obj->getHeightAboveTerrain() > loco->getAirborneTargetingHeight();
+	// After our movement for the frame, update our AirborneTarget flag.
+	if( ra3Above )
+		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
+	else
+		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
+	// OpenCNC (rules 4, result-A package 3 E; R40A-11: clear21.c 73AEA0, E1) as the bit changes, the armor flag AIRBORNE with it
+	// (the body's vt+92 / +96): the AIRBORNE armor sets of the Jet Tengu, the Sea-Wing and the VX while they are lifted or
+	// between their states. GGC_RA3_AIRBORNE_ARMOR_OLD=1: not, as before
+	if ( ra3WasAirborneTarget != obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) && Pathfinder::ra3Rules4Game() &&
+	     !( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD")[0] == '1' ) )
+	{
+		if ( ra3WasAirborneTarget )
+			obj->clearArmorSetFlag( ARMORSET_AIRBORNE );
+		else
+			obj->setArmorSetFlag( ARMORSET_AIRBORNE );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, LC-3; r42_result_C one-Q1-3, E2 + E1) the aim states' locomotor set: 7EE570 / 7EE650 (the enter of
+	91 / 92, the garrison's 10, the helicopters' 91: RA3AimFireState) keep the set the AI has (+0x20) and take 12 ATTACKING
+	(7A9750); it fails where the object has none or LC-2 forbids it (the flying Sky-Wing): none kept. 7EE5B0 (their exit)
+	gives the kept one back. Rules 4 and GGC_RA3_ATTACKSET_AIM_OLD unset; else none kept, and updateAttackingLocomotorSet
+	takes ATTACKING while it attacks, as before */
+Int AIUpdateInterface::ra3AimEnterSet()
+{
+	if (!ra3AttackSetAimOn() || !getAIUpdateModuleData()->findLocomotorTemplateVector(LOCOMOTORSET_ATTACKING))
+		return (Int)LOCOMOTORSET_INVALID;
+	Int kept = (Int)m_curLocomotorSet;
+	if (!chooseLocomotorSet(LOCOMOTORSET_ATTACKING))
+		kept = (Int)LOCOMOTORSET_INVALID;
+	return kept;
+}
+
+void AIUpdateInterface::ra3AimExitSet(Int kept)
+{
+	if (kept == (Int)LOCOMOTORSET_INVALID)
+		return;
+	// (STAND-IN: NORMAL_UPGRADED given as NORMAL, which chooseLocomotorSet turns into the upgraded one while it has the
+	// upgrade; 7A9750 takes the number as it is)
+	const LocomotorSetType back = (LocomotorSetType)kept;
+	chooseLocomotorSet(back == LOCOMOTORSET_NORMAL_UPGRADED ? LOCOMOTORSET_NORMAL : back);
+}
+
 //=============================================================================
 Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 {
@@ -1348,9 +1442,14 @@ Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 	if (wst == m_curLocomotorSet)
 		return TRUE;
 
+	// OpenCNC (rules 4, R42C-3; 7A9750 copies the locomotor's +0xA8, E1) the ResubmergeDelay lock goes on to the new set's
+	// locomotor (Locomotor::ra3ResubmergeHoldOn)
+	const UnsignedInt ra3ResubmergeUntil = m_curLocomotor != nullptr ? m_curLocomotor->ra3ResubmergeUntil() : 0;
 	if (chooseLocomotorSetExplicit(wst))
 	{
 		chooseGoodLocomotorFromCurrentSet();
+		if (m_curLocomotor != nullptr && Locomotor::ra3ResubmergeHoldOn())
+			m_curLocomotor->ra3SetResubmergeUntil(ra3ResubmergeUntil);
 		return TRUE;
 	}
 
@@ -1380,6 +1479,20 @@ Bool AIUpdateInterface::ra3LocomotorSetWorksHere(LocomotorSetType set) const
 Bool AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)
 {
 	const LocomotorTemplateVector* set = getAIUpdateModuleData()->findLocomotorTemplateVector(wst);
+	// OpenCNC (rules 4, LC-2; r42_result_C one-Q1-1: 796890, E1) GGC_RA3_LOCO_FORBID_OLD unset: the candidates are the set's
+	// locomotors whose ForbiddenObjectStatus the object has none of; none (the flying Sky-Wing's ATTACKING set: its one water
+	// locomotor forbids AIRBORNE_TARGET): the set is not taken and nothing changes (7A9750 returns 0 before it writes
+	// anything). The pick in the set each frame (chooseGoodLocomotorFromCurrentSet, 73ABC0) does not look again. =1: all
+	const Bool ra3Forbid = set != nullptr && ra3LocoForbidOn();
+	if (ra3Forbid)
+	{
+		Bool ra3Any = FALSE;
+		for (size_t i = 0; i < set->size(); ++i)
+			if (set->at(i) != nullptr && !ra3LocomotorForbidden(getObject(), set->at(i)))
+				ra3Any = TRUE;
+		if (!ra3Any)
+			return FALSE;
+	}
 	if (set)
 	{
 		m_locomotorSet.clear();
@@ -1387,6 +1500,8 @@ Bool AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)
 		for (size_t i = 0; i < set->size(); ++i)
 		{
 			const LocomotorTemplate* lt = set->at(i);
+			if (lt && ra3Forbid && ra3LocomotorForbidden(getObject(), lt))
+				continue;
 			if (lt)
 				m_locomotorSet.addLocomotor(lt);
 		}
@@ -2107,6 +2222,11 @@ UpdateSleepTime AIUpdateInterface::update()
 			subMachineSleep = attackSleep;
 	}
 
+	// OpenCNC (rules 4, LC-1; 7D9F10, E1: 73AEA0 after the machine, before 7215B0, the move) the AirborneTarget flag by the
+	// height it has now, each AI update with a locomotor, the move or not (ra3AirborneTargetStep). GGC_RA3_AIRBORNE_ATH_OLD=1:
+	// after the move, in doLocomotor, as before
+	if (ra3AirborneAthOn() && m_curLocomotor != nullptr)
+		ra3AirborneTargetStep(getObject(), m_curLocomotor);
 	// do this objects movement
 	UpdateSleepTime tmp = ra3Aloft ? UPDATE_SLEEP_NONE : doLocomotor();
 	if (tmp < subMachineSleep)
@@ -4269,23 +4389,11 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 			m_blockedFrames = 1;
 		}
 
-		const Bool ra3WasAirborneTarget = getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET );	// (result-A package 3 E)
-		// After our movement for the frame, update our AirborneTarget flag.
-		if(getObject()->getHeightAboveTerrain() > m_curLocomotor->getAirborneTargetingHeight() )
-			getObject()->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
-		else
-			getObject()->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
-		// OpenCNC (rules 4, result-A package 3 E; R40A-11: clear21.c 73AEA0, E1) as the bit changes, the armor flag AIRBORNE with it
-		// (the body's vt+92 / +96): the AIRBORNE armor sets of the Jet Tengu, the Sea-Wing and the VX while they are lifted or
-		// between their states. GGC_RA3_AIRBORNE_ARMOR_OLD=1: not, as before
-		if ( ra3WasAirborneTarget != getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) && Pathfinder::ra3Rules4Game() &&
-		     !( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD")[0] == '1' ) )
-		{
-			if ( ra3WasAirborneTarget )
-				getObject()->clearArmorSetFlag( ARMORSET_AIRBORNE );
-			else
-				getObject()->setArmorSetFlag( ARMORSET_AIRBORNE );
-		}
+		// OpenCNC (rules 4, LC-1) the AirborneTarget flag (and the armor flag AIRBORNE) after our movement for the frame
+		// (ra3AirborneTargetStep, the same as here before): here unless rules 4 sets it before the move (update(),
+		// GGC_RA3_AIRBORNE_ATH_OLD unset)
+		if (!ra3AirborneAthOn())
+			ra3AirborneTargetStep(getObject(), m_curLocomotor);
 
 		m_curMaxBlockedSpeed = FAST_AS_POSSIBLE;
 	}
@@ -6028,6 +6136,11 @@ Bool AIUpdateInterface::isIdle() const
 //----------------------------------------------------------------------------------------
 UpdateSleepTime AIUpdateInterface::updateAttackingLocomotorSet()
 {
+	// OpenCNC (rules 4, LC-3; r42_result_C one-Q1-3, E2) GGC_RA3_ATTACKSET_AIM_OLD unset: the aim states take ATTACKING and
+	// give the set back (ra3AimEnterSet / ra3AimExitSet); nothing here (ResubmergeDelay: the sea-level step's lock,
+	// Locomotor::ra3ResubmergeHoldOn)
+	if (ra3AttackSetAimOn())
+		return UPDATE_SLEEP_FOREVER;
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;

@@ -148,6 +148,14 @@ public:
 	/// OpenCNC (rules 4, MC-1 L3) its ActiveModelConditions has OVER_WATER (applied on the switch, 73AAE0, only under
 	/// Locomotor::ra3OverWater744On; the importer keeps it apart)
 	Bool getRA3ActiveOverWater() const { return m_ra3ActiveOverWater; }
+	/// OpenCNC (rules 4, the locomotor package: LC-1 / LC-2 / R42C-3; r42_result_C one / two, E1) Red Alert 3's
+	/// AirborneTargetingHeight for every locomotor (RA3AirborneTargetingHeight; INT_MIN: not given, as -10 is a value),
+	/// its ForbiddenObjectStatus (RA3LocoForbiddenStatus: names) and its ResubmergeDelay in seconds (RA3ResubmergeDelaySeconds;
+	/// below 0: not given); read only under rules 4
+	Bool hasRA3AirborneTargetingHeight() const { return m_ra3AirborneTargetingHeight != INT_MIN; }
+	Int getRA3AirborneTargetingHeight() const { return m_ra3AirborneTargetingHeight; }
+	const std::vector<AsciiString>& getRA3LocoForbiddenStatus() const { return m_ra3LocoForbiddenStatus; }
+	Real getRA3ResubmergeDelaySeconds() const { return m_ra3ResubmergeDelaySeconds; }
 
 	void validate();
 
@@ -266,6 +274,9 @@ private:
 	std::vector<AsciiString>	m_ra3ActiveStatus;				///< OpenCNC (Red Alert 3's ActiveObjectStatus, R11.1): Red Alert 3 statuses its object has while this is its locomotor (a water one's WATER_LOCOMOTOR_ACTIVE: the Riptide ACV's torpedoes need it)
 	ModelConditionFlags				m_ra3ActiveModelConditions;	///< OpenCNC (Red Alert 3's ActiveModelConditions, R11.1): model conditions it has while this is (the Century bomber's FLYING)
 	Bool											m_ra3ActiveOverWater;	///< OpenCNC (rules 4, MC-1 L3): getRA3ActiveOverWater
+	Int												m_ra3AirborneTargetingHeight;	///< OpenCNC (rules 4, LC-1): getRA3AirborneTargetingHeight (INT_MIN: not given)
+	std::vector<AsciiString>	m_ra3LocoForbiddenStatus;			///< OpenCNC (rules 4, LC-2): getRA3LocoForbiddenStatus
+	Real											m_ra3ResubmergeDelaySeconds;	///< OpenCNC (rules 4, R42C-3): getRA3ResubmergeDelaySeconds (below 0: not given)
 
 	Bool											m_locomotorWorksWhenDead;	///< should locomotor continue working even when object is "dead"?
 	Bool											m_allowMotiveForceWhileAirborne;	///< can we apply motive when airborne?
@@ -435,6 +446,12 @@ public:
 	/// OpenCNC (Red Alert 3, R11.2 (6)): the submarines' SUBMERGED and SURFACED by their locomotor, not their height
 	/// (the original's 0x744630); GGC_RA3_SUBMERGE_OLD=1: by their height (AIUpdate), as before
 	static Bool ra3SubmergeOld();
+	/// OpenCNC (rules 4, R42C-3; r42_result_C one-Q1-4: 744630, E1) GGC_RA3_RESUBMERGE_HOLD_OLD unset: a SEA_LEVEL_SMOOTH_Z
+	/// locomotor's step down waits for its ResubmergeDelay lock, the frame ra3ResubmergeUntil (set at the surface; the next
+	/// set's locomotor takes it on: AIUpdateInterface::chooseLocomotorSet, 7A9750)
+	static Bool ra3ResubmergeHoldOn();
+	UnsignedInt ra3ResubmergeUntil() const { return m_ra3ResubmergeUntil; }
+	void ra3SetResubmergeUntil( UnsignedInt frame ) { m_ra3ResubmergeUntil = frame; }
 	/// OpenCNC (rules 4, MC-1 L3; cell37.c 744000, E1: the locomotor's own flag, +64 0x20) OVER_WATER changes only as this
 	/// locomotor's step goes into or out of the water (85A780; ours isUnderwater): the model condition and status 163 OVER_WATER
 	/// with it; a locomotor taken on later starts with its flag off (the water left with another does not clear it), its
@@ -672,6 +689,7 @@ private:
 	Real				m_offsetIncrement;
 	UnsignedInt m_donutTimer;				///< Frame time to keep units from doing the donut. jba.
 	Int m_ra3WaterSide;							///< OpenCNC (2026-10-30): its object under the water's surface (0), over it (1), not known (-1); not saved
+	UnsignedInt m_ra3ResubmergeUntil = 0;	///< OpenCNC (rules 4, R42C-3): the frame its ResubmergeDelay lock holds till (744630's +0xA8); saved (version 3), not in the CRC
 	Bool m_ra3StartTurn = FALSE;				///< OpenCNC (S3-3): a move has started: it turns to its path first (ra3StartTurn); not saved
 	Real m_ra3WingsRadius = -1.0f;			///< OpenCNC (round 17, E1: 6AD3A0): its turning radius times its scale, picked when its path was built (ra3NewPath); -1: none yet; not saved
 	Bool m_ra3WingsMove = FALSE;				///< OpenCNC (round 17): moving on wings now (locoUpdate_moveTowardsPosition): it turns by ra3WingsTurnRadius

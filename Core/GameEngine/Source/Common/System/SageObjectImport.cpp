@@ -3075,6 +3075,10 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  SeaLevelZSpeed = " + num(takeOffAndLanding * 15) + "\n";
 		if (t.has("ResubmergeDelay"))
 			s += "  ResubmergeDelay = " + num(f("ResubmergeDelay") * 1000) + "\n";
+		// OpenCNC (rules 4, R42C-3; 744630, E1) and its seconds as they are, for the lock of the sea-level step against going
+		// down (Locomotor.cpp, read only under rules 4: trunc(15 x 3 s) = 45 frames)
+		if (t.has("ResubmergeDelay") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			s += "  RA3ResubmergeDelaySeconds = " + rawNum(f("ResubmergeDelay")) + "\n";
 		// (R11.2 (6)) where the surface counts as (WaterSurfaceHeightOffset: the Akula attacking, 9 under the water), and
 		// whether it sets its object's SUBMERGED / SURFACED by it (SEA_LEVEL_SMOOTH_Z: Locomotor::handleBehaviorZ)
 		if (f("WaterSurfaceHeightOffset") != 0)
@@ -3285,6 +3289,18 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		// one's) its OVER_WATER, left out above: RA3ActiveOverWater, read only under rules 4 (Locomotor::ra3OverWater744On)
 		if (ow != std::string::npos)
 			s += "  RA3ActiveOverWater = Yes\n";
+	}
+	// OpenCNC (rules 4, the locomotor package E102 11-30: LC-1 / LC-2; r42_result_C two-Q3 / one-Q1-1, E1) for every Red
+	// Alert 3 locomotor its AirborneTargetingHeight (73AEA0 reads it for every one: the compiled data's 30, 2, 5, -10; the
+	// engine's key above only for what flies) and its ForbiddenObjectStatus (796890: the Sea-Wing's water locomotors
+	// forbid AIRBORNE_TARGET), read only under rules 4 (AIUpdate.cpp ra3AirborneTargetStep, ra3LocomotorForbidden)
+	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	{
+		if (t.has("AirborneTargetingHeight"))
+			s += "  RA3AirborneTargetingHeight = " + std::to_string(t.getInt("AirborneTargetingHeight")) + "\n";
+		const std::string forbidden = flagNames(t.getFlags("ForbiddenObjectStatus", ObjectStatusWords), ObjectStatusNames);
+		if (!forbidden.empty())
+			s += "  RA3LocoForbiddenStatus = " + forbidden + "\n";
 	}
 	s += "End\n\n";
 	res.locomotorIni += s;

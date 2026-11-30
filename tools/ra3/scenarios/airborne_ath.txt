@@ -1,0 +1,63 @@
+# Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-1, LC-1 / R42C-4):
+# GGC_RA3_AIRBORNE_ATH_OLD: AIRBORNE_TARGET (an air target, for the anti-air weapons) by every locomotor's
+# AirborneTargetingHeight (73AEA0, E1: the compiled data gives each one: 30, the Sea-Wing's water ones 2 and 5; the importer
+# wrote it only for what flies, the rest kept Zero Hour's INT_MAX: never an air target), each AI update after the machine and
+# before the move (7D9F10: 73AEA0 before 7215B0), from the height the last frame's move left.
+# A. a1, a Sea-Wing, flies up at 35 (its air locomotor, 2: an air target either way from 44, 13 over the sea) and back down
+#    to the sea at 270 (its NORMAL set at once: JapanAntiAirShipWaterLocomotor, 2): the new way an air target while more than
+#    2 over the sea (to 283: 7.8 over it after 282's move), then not; =1 not from 271 (that locomotor's INT_MAX).
+# B. t1, a Hammer tank on flat ground: never (30).
+# C. v1, an IFV the Magnetic Satellite lifts (as kindof_filter.txt; taken at 53, 23.5 up, 46.7 after 54's move): the new way
+#    an air target from 55; =1 never. The lift's own status 7 at once (7CDEB0, r42_result_C two-Q3) is not this package's.
+# Calibrated on 25bc1c24c + the package (E102 lcpc2, lcc2_ath): d, o and each switch alone.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn a1 me JapanAntiAirShip near start -1100 300 facing 90
+0: spawn t1 me SovietAntiVehicleVehicleTech1 near start 400 400 facing 0
+1: rankpoints 3240
+2: protocol PlayerTech_Soviet_TerrorDroneEggs
+3: protocol PlayerTech_Soviet_OrbitalRefuse_Rank1
+4: protocol PlayerTech_Soviet_ProductionKickbacks
+5: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+6: protocol PlayerTech_Soviet_DesolatorBomb_Rank2
+7: protocol PlayerTech_Soviet_DesolatorBomb_Rank3
+8: protocol PlayerTech_Soviet_MagneticSingularity
+9: protocol PlayerTech_Soviet_CrushPuppies
+10: protocol PlayerTech_Soviet_IrradiateTarget
+11: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1
+12: expect spellbook canuse RA3_SpecialPowerMagneticSatelliteLvl1
+13: spawn v1 enemy AlliedAntiAirVehicleTech1 near start 900 900 facing 180
+13: everyone stance HOLD_FIRE
+15: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 900
+35: a1 ability RA3_SpecialPower_JAAS_Transform
+270: a1 ability RA3_SpecialPower_JAAS_Transform
+every 30: report a1 t1 v1
+# A. the Sea-Wing
+30: expect a1 grounded
+43: expect a1 grounded
+44: expect a1 airborne
+100: expect a1 locomotorset SET_SUPERSONIC
+100: expect a1 height > 149
+270: expect a1 locomotorset SET_NORMAL
+275: expect a1 height < 100
+275: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
+275: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
+283: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
+283: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
+284: expect a1 grounded
+290: expect a1 height < -34
+# B. the tank
+60: expect t1 grounded
+60: expect t1 height < 1
+290: expect t1 grounded
+# C. the lifted IFV
+53: expect v1 status LIFTED_INTO_AIR
+54: expect v1 grounded
+54: expect v1 height > 30
+55: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
+55: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect v1 grounded
+60: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
+60: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect v1 grounded
+295: quit

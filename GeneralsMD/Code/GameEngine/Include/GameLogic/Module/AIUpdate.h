@@ -591,6 +591,11 @@ public:
 	// OpenCNC (Red Alert 3, R5.9): whether that locomotor set has one for where it is (air, or the water or the ground
 	// under it): a Sea-wing lands on the sea only. A set it does not have: TRUE (nothing changes)
 	Bool ra3LocomotorSetWorksHere(LocomotorSetType set) const;
+	/// OpenCNC (rules 4, LC-3; r42_result_C one-Q1-3: 7EE570 / 7EE650 / 7EE5B0, E2 + E1) an aim state's enter: the set the
+	/// AI has kept and ATTACKING taken (none kept, LOCOMOTORSET_INVALID: it has none, it may not (LC-2), or not rules 4 /
+	/// GGC_RA3_ATTACKSET_AIM_OLD=1); its exit: the kept one back
+	Int ra3AimEnterSet();
+	void ra3AimExitSet( Int kept );
 
 	void resetNextMoodCheckTime();
 

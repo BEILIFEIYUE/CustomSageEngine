@@ -419,6 +419,8 @@ LocomotorTemplate::LocomotorTemplate()
 	m_ra3StandsOnWater = FALSE;
 	m_ra3SmoothZ = FALSE;
 	m_ra3ActiveOverWater = FALSE;
+	m_ra3AirborneTargetingHeight = INT_MIN;	// (rules 4, LC-1: not given)
+	m_ra3ResubmergeDelaySeconds = -1.0f;	// (rules 4, R42C-3: not given)
 	m_takeOffAndLandingSpeed = 0.0f;
 	m_takeOffAndLandingEasing = 0.0f;
 
@@ -674,6 +676,10 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3ActiveStatus",		INI::parseAsciiStringVector, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveStatus) },
 		{ "RA3ActiveModelConditions",		ModelConditionFlags::parseFromINI, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveModelConditions) },
 		{ "RA3ActiveOverWater",		INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveOverWater) },	// (rules 4, MC-1 L3)
+		// OpenCNC (rules 4, the locomotor package: LC-1 / LC-2 / R42C-3)
+		{ "RA3AirborneTargetingHeight",		INI::parseInt, nullptr, offsetof(LocomotorTemplate, m_ra3AirborneTargetingHeight) },
+		{ "RA3LocoForbiddenStatus",		INI::parseAsciiStringVector, nullptr, offsetof(LocomotorTemplate, m_ra3LocoForbiddenStatus) },
+		{ "RA3ResubmergeDelaySeconds",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3ResubmergeDelaySeconds) },
 
 		{ "WanderWidthFactor", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderWidthFactor) },
 		{ "WanderLengthFactor",				 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderLengthFactor) },
@@ -880,6 +886,7 @@ Locomotor::Locomotor(const Locomotor& that)
 	m_angleOffset = that.m_angleOffset;
 	m_offsetIncrement = that.m_offsetIncrement;
 	m_ra3WaterSide = that.m_ra3WaterSide;
+	m_ra3ResubmergeUntil = that.m_ra3ResubmergeUntil;	// (rules 4, R42C-3)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -905,6 +912,7 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 		m_preferredHeight = that.m_preferredHeight;
 		m_preferredHeightDamping = that.m_preferredHeightDamping;
 		m_ra3WaterSide = that.m_ra3WaterSide;
+		m_ra3ResubmergeUntil = that.m_ra3ResubmergeUntil;	// (rules 4, R42C-3)
 	}
 	return *this;
 }
@@ -931,7 +939,8 @@ void Locomotor::crc( Xfer *xfer )
 void Locomotor::xfer( Xfer *xfer )
 {
 	// version
-	const XferVersion currentVersion = 2;
+	// 3: (rules 4, R42C-3) the ResubmergeDelay lock (m_ra3ResubmergeUntil); the CRC has none of this (crc: nothing)
+	const XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -955,6 +964,8 @@ void Locomotor::xfer( Xfer *xfer )
 	xfer->xferReal(&m_preferredHeightDamping);
 	xfer->xferReal(&m_angleOffset);
 	xfer->xferReal(&m_offsetIncrement);
+	if (version >= 3)
+		xfer->xferUnsignedInt(&m_ra3ResubmergeUntil);
 
 }
 
@@ -2724,6 +2735,13 @@ Bool Locomotor::ra3SubmergeOld()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool Locomotor::ra3ResubmergeHoldOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_RESUBMERGE_HOLD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Locomotor::isRA3OnWater() const
 {
 	// (the original adds another of its numbers to the height, here none)
@@ -3082,6 +3100,21 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 						pos.z += (waterZ > pos.z) ? step : -step;
 					else
 						pos.z = waterZ;
+					// OpenCNC (rules 4, R42C-3; r42_result_C one-Q1-4: 744630, E1) GGC_RA3_RESUBMERGE_HOLD_OLD unset: a
+					// SEA_LEVEL_SMOOTH_Z locomotor's step down before the frame of its ResubmergeDelay lock is not taken, nor
+					// anything else of this step (its height, SUBMERGED / SURFACED: 744630 returns); at the surface (within 0.1
+					// of the water's height and its WaterSurfaceHeightOffset) each frame locks it for trunc(15 x ResubmergeDelay)
+					// frames on (G 1: STAND-IN; 3 s: 45). The next set's locomotor keeps the lock (AIUpdateInterface::
+					// chooseLocomotorSet, 7A9750): the Akula back on its NORMAL set stays up 45 frames after it was last at the
+					// surface. Its step itself (6FAF10's) is not the original's (R42C-6)
+					Real ra3SeaZ = 0.0f;
+					const Bool ra3Hold = m_template->m_ra3SmoothZ && ra3ResubmergeHoldOn() &&
+					                     TheTerrainLogic->isUnderwater(pos.x, pos.y, &ra3SeaZ);
+					if (ra3Hold && pos.z < obj->getPosition()->z && TheGameLogic->getFrame() < m_ra3ResubmergeUntil)
+						break;
+					if (ra3Hold && m_template->m_ra3ResubmergeDelaySeconds >= 0.0f &&
+					    fabs(pos.z - (ra3SeaZ + m_template->m_ra3WaterSurfaceOffset)) < 0.1f)
+						m_ra3ResubmergeUntil = TheGameLogic->getFrame() + (UnsignedInt)(Int)(m_template->m_ra3ResubmergeDelaySeconds * 15.0f);
 					// (R11.2 (6)) SEA_LEVEL_SMOOTH_Z: SUBMERGED 0.1 or more away from where the surface counts as, else
 					// SURFACED (the original's 0x744630)
 					Real seaZ;

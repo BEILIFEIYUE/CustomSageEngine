@@ -3113,6 +3113,11 @@ public:
 	RA3AimFireState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
+		// OpenCNC (rules 4, LC-3; r42_result_C one-Q1-3: 7EE570 / 7EE650, E2 + E1) the set the AI has kept, ATTACKING taken
+		// (none kept when that fails: the flying Sky-Wing's, LC-2); GGC_RA3_ATTACKSET_AIM_OLD=1: none
+		// (AIUpdateInterface::updateAttackingLocomotorSet, as before)
+		if ( AIUpdateInterface *ra3Ai = getMachineOwner()->getAI() )
+			m_ra3KeptSet = ra3Ai->ra3AimEnterSet();
 		if ( aim() == AIM_FORCE_OBJECT )	// (S-D)
 		{
 			Object *obj = getMachineOwner();
@@ -3152,6 +3157,10 @@ public:
 	virtual void onExit( StateExitType status ) override
 	{
 		Object *obj = getMachineOwner();
+		// OpenCNC (rules 4, LC-3; 7EE5B0, E1) the kept set back first
+		if ( AIUpdateInterface *ra3Ai = obj->getAI() )
+			ra3Ai->ra3AimExitSet( m_ra3KeptSet );
+		m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;
 		if ( Weapon *weapon = obj->getCurrentWeapon() )
 			weapon->ra3LeftAim();
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ) );
@@ -3160,12 +3169,15 @@ protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		XferVersion currentVersion = 2;	// 2: (rules 4, LC-3) the kept locomotor set
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
+		if ( version >= 2 )
+			xfer->xferInt( &m_ra3KeptSet );
 	}
 	virtual void loadPostProcess() override { }
 private:
+	Int m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;	///< (rules 4, LC-3) the locomotor set kept at the enter (7EE570's state +0x20; none: -1)
 	/// (S-D) the aim kind: the row's param (AIM_*), or a root row's AIStateType (mode 5's 10 / 11 / 9, whose param is
 	/// GGC_FSM_ONLY's neutral class)
 	Int aim() const

@@ -28,10 +28,10 @@
 130: st stop
 130: measure ak vs tg
 130: ak attack tg
-220: report ak tg
-220: expect ak height = -9
-220: expect ak status SURFACED
-220: expect ak nostatus SUBMERGED
+260: report ak tg
+260: expect ak height = -9
+260: expect ak status SURFACED
+260: expect ak nostatus SUBMERGED
 280: ak stop
 281: report ak
 281: expect ak height = -9

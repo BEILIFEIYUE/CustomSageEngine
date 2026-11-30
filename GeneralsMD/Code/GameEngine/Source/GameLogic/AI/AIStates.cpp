@@ -5292,6 +5292,12 @@ void AIAttackAimAtTargetState::loadPostProcess()
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackAimAtTargetState::onEnter()
 {
+	// OpenCNC (rules 4, LC-3; STAND-IN) Generals' aim, where rules 4 runs Generals' attack machine (in the stand-in states:
+	// AI_GUARD_RETALIATE, AI_GUARD, AI_HUNT ...), as the original's aim states (RA3AimFireState, 7EE570): the set kept,
+	// ATTACKING taken, given back at the exit. This machine leaves the aim at each shot (its FIRE_WEAPON), so the set goes
+	// back and is taken again each shot here; not saved. GGC_RA3_ATTACKSET_AIM_OLD=1: none
+	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+		m_ra3KeptSet = ra3Ai->ra3AimEnterSet();
 	// contained by AIAttackState, so no separate timer
 	Object* source = getMachineOwner();
 	Weapon* weapon = source->getCurrentWeapon();
@@ -5599,6 +5605,9 @@ StateReturnType AIAttackAimAtTargetState::update()
 //----------------------------------------------------------------------------------------------------------
 void AIAttackAimAtTargetState::onExit( StateExitType status )
 {
+	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())	// (rules 4, LC-3: the set kept at the enter back)
+		ra3Ai->ra3AimExitSet(m_ra3KeptSet);
+	m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;
 	// contained by AIAttackState, so no separate timer
 	if (m_canTurnInPlace)
 	{

@@ -1,0 +1,41 @@
+# Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-4, R42C-3):
+# GGC_RA3_RESUBMERGE_HOLD_OLD: ResubmergeDelay is a lock in the sea-level step against going down (744630, E1): each frame at
+# the surface (within 0.1 of the water and its WaterSurfaceHeightOffset) locks it for trunc(15 x 3 s) = 45 frames; a step down
+# before that is not taken (nor its SUBMERGED / SURFACED); a new set's locomotor keeps the lock (7A9750). Before: none (the
+# set's change after the last shot was the delay).
+# ak, an Akula, goes after a Naginata at full health (65), is up from 117 (86 with GGC_RA3_ATTACKSET_AIM_OLD=1) and is
+# stopped at 140. The new way: NORMAL at once (attackset_aim.txt), at -9 and SURFACED till 184 (at the surface last at
+# 140: 140 + 45 = 185), down to -40 at 185 (its NORMAL locomotor at once); =1: NORMAL at 147 (its last shot + 45) and down
+# at once. With the lock and GGC_RA3_ATTACKSET_AIM_OLD=1: NORMAL at 147, down at 191 (146 + 45).
+# Calibrated on 25bc1c24c + the package (E102 lcpc2, lcc2_res): d, o and each switch alone.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as sub.txt); without graphics:
+#   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
+timebase: 15
+0: spawn ak me SovietAntiNavyShipTech2 near start -1100 0 facing 90
+0: spawn tg enemy JapanAntiVehicleShip near ak 0 400 facing 270
+0: everyone stance HOLD_FIRE
+3: all stop
+3: tg stop
+64: measure ak
+65: ak attack tg
+140: ak stop
+every 30: report ak tg
+120: expect ak height = -9
+120: expect ak status SURFACED
+140: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+140: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+150: expect ak locomotorset SET_NORMAL
+150: ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+150: ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak status SURFACED
+150: ifr4old GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
+150: ifr4old GGC_RA3_RESUBMERGE_HOLD_OLD expect ak status SUBMERGED
+184: ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+185: ifr4new GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
+185: ifr4new GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak status SUBMERGED
+190: ifr4old GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+191: ifr4old GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
+200: expect ak height = -40
+200: expect ak status SUBMERGED
+260: measure ak report
+260: expect ak shots > 0
+262: quit
