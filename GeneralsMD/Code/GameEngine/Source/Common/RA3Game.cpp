@@ -481,6 +481,10 @@ void report(UnsignedInt frame)
 //   <unit> charge <RA3_SpecialPower>    (R6.8: its power ready now: a superweapon's charge skipped)
 //   <unit> ability <RA3_SpecialPower> [<unit2> | <where> [facing <degrees>]]   (uses its ability, if it is ready: a
 //                                       toggle, ...; facing: the way a power at a place goes, an airstrike's)
+//   <unit> uiability <RA3_SpecialPower> [<unit2> | <where> [facing <degrees>]]   (E114 11-30, messages: on only: as ability, but
+//                                       posted as the interface's (RA3Commands::postPower); ability's are the scenario tool's
+//                                       (postScenarioPower): under rules 4 a TargetType that does not fit the command is refused
+//                                       for these, only logged for the interface's, BTN-3 pending)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
 //   query <unit> <unit2> [<tag>]        (R11.2: a "[ra3matrix]" line: can it attack the other, by the player's order and
@@ -1711,7 +1715,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 	const std::string &verb = w[1];
 	std::vector<const Object *> objects(who.begin(), who.end());
 	const ThingTemplate *what = w.size() >= 3 ? findThing(w[2].c_str()) : nullptr;
-	if (verb == "ability" && w.size() >= 3)
+	if ((verb == "ability" || verb == "uiability") && w.size() >= 3)	// (E114 11-30: uiability, as the interface)
 	{
 		const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
 		if (!sp)
@@ -1733,7 +1737,10 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		else if (w.size() >= 4)
 			target = unitByName(w[3]);
 		for (Object *o : who)
-			RA3Commands::postPower(o, sp, place ? &at : nullptr, target, angle);
+			if (verb == "uiability")
+				RA3Commands::postPower(o, sp, place ? &at : nullptr, target, angle);
+			else
+				RA3Commands::postScenarioPower(o, sp, place ? &at : nullptr, target, angle);
 	}
 	else if (verb == "produce" && w.size() >= 3)
 	{

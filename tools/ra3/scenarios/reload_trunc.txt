@@ -1,0 +1,21 @@
+# Rules 4, the special-power target validity package (E114 11-30; claude_docs/sptpkg_1130.md; r43_result_A 4.2 (9), SPT-9 /
+# R43A-5; 839C50 -> 6EBBF0 -> 83BA20, E1 + E2): a power's recharge in frames as the original's: (Int)(ReloadTime seconds x
+# 15.0f), cut (ours before: the ceiling of its milliseconds x 0.015); with a modifier scale not 1, max(1, (Int)(scale x
+# frames)). The Tank Buster's spider hole (SpecialPower_ToggleSpiderHole, 0.5 s), told at frame 10 (direct: the module's own
+# recharge, every command path): its recharge starts that frame, ready again at 17 (7 frames; before: 18, 8 frames). (Its 1.12 data
+# has no other ReloadTime that is not a whole second; the 75 % / 25 % scales: not here.) GGC_RA3_SP_RELOAD_TRUNC_OLD=1: as
+# before. Expectations: ours, by the rule (cal c1 / c2, E114: notready 10..16 both ways).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Soviet
+0: anchor at 1520 1980
+0: spawn tb me JapanAntiVehicleInfantry_Ambush near start -420 -500 facing 0
+3: tb stop
+9: expect tb ready RA3_SpecialPower_ToggleSpiderHole
+10: tb ability RA3_SpecialPower_ToggleSpiderHole
+11: expect tb notready RA3_SpecialPower_ToggleSpiderHole
+16: expect tb notready RA3_SpecialPower_ToggleSpiderHole
+17: ifr4new GGC_RA3_SP_RELOAD_TRUNC_OLD expect tb ready RA3_SpecialPower_ToggleSpiderHole
+17: ifr4old GGC_RA3_SP_RELOAD_TRUNC_OLD expect tb notready RA3_SpecialPower_ToggleSpiderHole
+18: expect tb ready RA3_SpecialPower_ToggleSpiderHole
+30: quit

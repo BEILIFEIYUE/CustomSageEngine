@@ -218,6 +218,10 @@ public:
 	static Bool blocks(const Object *victim, const DamageInfo *damage);
 	/// (R11.1 (2)) whether the object is inside a dome that takes it (Red Alert 3's IN_NANOHIVE)
 	static Bool encloses(const Object *obj);
+	/// OpenCNC (rules 4, E114 11-30, SPT-2 / R43A-3) the dome a place is in: of the domes up, the nearest whose radius takes it in
+	/// in 2D (the radius blocks() uses); none: null. STAND-IN: the original's is its pathfinding cell's flag 0x20000 and its
+	/// registry 52's dome sorted by the point (690500 / 7C3880), their writers E0
+	static const Object *domeAt(const Coord3D &p);
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;

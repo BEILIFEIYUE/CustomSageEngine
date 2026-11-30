@@ -234,6 +234,25 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3DepForbiddenConditions",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepForbiddenConditions ) },
 	{ "RA3DepRequiredConditionsAny",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredConditionsAny ) },
 	{ "RA3DepRequiredStatusAny",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredStatusAny ) },
+	{ "RA3TargetType",	INI::parseInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3TargetType ) },	// (rules 4, E114 11-30: ra3TargetValid)
+	{ "RA3FoggedCellsOK",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3FoggedCellsOK ) },
+	{ "RA3NotInNanoswarm",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotInNanoswarm ) },
+	{ "RA3CannotLeaveEnclosure",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3CannotLeaveEnclosure ) },
+	{ "RA3NotWhileBeneathBridge",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotWhileBeneathBridge ) },
+	{ "RA3IgnoreMapExtents",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3IgnoreMapExtents ) },
+	{ "RA3WaterOK",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3WaterOK ) },
+	{ "RA3PathableOnly",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3PathableOnly ) },
+	{ "RA3NotCliffCell",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotCliffCell ) },
+	{ "RA3NotOnObstacles",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotOnObstacles ) },
+	{ "RA3NoForbiddenModelStates",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NoForbiddenModelStates ) },
+	{ "RA3CannotTargetSelf",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3CannotTargetSelf ) },
+	{ "RA3RadiusLogic",	INI::parseReal,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3RadiusLogic ) },
+	{ "RA3ForbiddenObjectFilter",	SpecialPowerTemplate::parseRA3ObjectFilter,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ForbiddenObjectFilter ) },
+	{ "RA3ForbiddenObjectRange",	INI::parseReal,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ForbiddenObjectRange ) },
+	{ "RA3DisallowedTargetModelStates",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisallowedTargetModelStates ) },
+	{ "RA3CastRange",	SpecialPowerTemplate::parseRA3CastRange,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3CastRange ) },
+	{ "RA3ReloadSeconds",	INI::parseReal,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ReloadSeconds ) },
+	{ "RA3SharedSync",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3SharedSync ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -257,6 +276,26 @@ SpecialPowerTemplate::SpecialPowerTemplate()
 	m_ra3PublicTimer = FALSE;
 	m_ra3ObjectFilter = nullptr;
 	m_ra3CannotBeScrambled = FALSE;	// (S-A5)
+	// (rules 4, E114 11-30) ra3TargetValid's fields and the recharge's: not given
+	m_ra3TargetType = -1;
+	m_ra3FoggedCellsOK = FALSE;
+	m_ra3NotInNanoswarm = FALSE;
+	m_ra3CannotLeaveEnclosure = FALSE;
+	m_ra3NotWhileBeneathBridge = FALSE;
+	m_ra3IgnoreMapExtents = FALSE;
+	m_ra3WaterOK = FALSE;
+	m_ra3PathableOnly = FALSE;
+	m_ra3NotCliffCell = FALSE;
+	m_ra3NotOnObstacles = FALSE;
+	m_ra3NoForbiddenModelStates = FALSE;
+	m_ra3CannotTargetSelf = FALSE;
+	m_ra3RadiusLogic = 0.0f;
+	m_ra3ForbiddenObjectFilter = nullptr;
+	m_ra3ForbiddenObjectRange = 0.0f;
+	m_ra3CastRange[0] = -1.0f;
+	m_ra3CastRange[1] = 0.0f;
+	m_ra3ReloadSeconds = -1.0f;
+	m_ra3SharedSync = FALSE;
 
 }
 
@@ -268,6 +307,27 @@ void SpecialPowerTemplate::parseRA3ObjectFilter( INI *ini, void *, void *store, 
 	WeaponObjectFilter *filter = new WeaponObjectFilter;
 	filter->parse( ini );
 	*static_cast<const WeaponObjectFilter **>( store ) = filter;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E114 11-30, SPT-7): RA3CastRange = <MaxCastRange> <MinCastRange> */
+//-------------------------------------------------------------------------------------------------
+void SpecialPowerTemplate::parseRA3CastRange( INI *ini, void *, void *store, const void * )
+{
+	Real *range = static_cast<Real *>( store );
+	range[0] = INI::scanReal( ini->getNextToken() );
+	range[1] = INI::scanReal( ini->getNextToken() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6): see SpecialPower.h */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerTemplate::ra3SharedSync() const
+{
+	if( !getFO()->m_ra3SharedSync || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_SP_SHAREDSYNC_OLD" );
+	return !( v != nullptr && v[0] == '1' );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -59,6 +59,13 @@
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "Common/Upgrade.h"	// (rules 4, E114 11-30: ra3TargetValid)
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/WeaponEffect.h"
+#include "GameLogic/Module/RA3Superweapons.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/ScriptEngine.h"
 
 #include "GameClient/Eva.h"
@@ -141,7 +148,9 @@ SpecialPowerModule::SpecialPowerModule( Thing *thing, const ModuleData *moduleDa
 	// we won't be able to use the power for X number of frames now
 
 	// if we're pre-built, start counting down
-	if( !getObject()->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+	// OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6; 720300, E1) a shared timer of Red Alert 3's: its player's entry made now,
+	// whatever its construction (ra3SharedSyncOnCreation); not one of them: as before
+	if( !ra3SharedSyncOnCreation() && !getObject()->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 	{
 		//A sharedNSync special only startPowerRecharges when first scienced or when executed,
 		//Since a new module with same SPTemplates may construct at any time.
@@ -206,6 +215,10 @@ SpecialPowerModule::~SpecialPowerModule()
 void SpecialPowerModule::setReadyFrame( UnsignedInt frame )
 {
 	m_availableOnFrame = frame;
+	// OpenCNC (rules 4, E114 11-30, SPT-10) a shared timer of Red Alert 3's (ra3SharedSync): its ready frame is its player's entry
+	// (the scenario tool's charge, the scripts)
+	if( getSpecialPowerTemplate()->ra3SharedSync() && getObject()->getControllingPlayer() )
+		getObject()->getControllingPlayer()->expressSpecialPowerReadyFrame( getSpecialPowerTemplate(), frame );
 
 	//If a script should change the ready frame, we need to update the paused frame. This value isn't
 	//used directly to determine if paused or not... it uses m_pausedCount.
@@ -242,7 +255,10 @@ void SpecialPowerModule::onSpecialPowerCreation()
 	// and this module is thus activated.
 
 	// start a power recharge going
-	startPowerRecharge();
+	// OpenCNC (rules 4, E114 11-30, SPT-10; 720300 again when it is finished: 845430 keep = 1) a shared timer of Red Alert 3's is
+	// not started again here: made when its player has none (ra3SharedSyncOnCreation)
+	if( !ra3SharedSyncOnCreation() )
+		startPowerRecharge();
 
 	// Dustin wants these special powers to start ready to fire,
 	// so here (and only here) we will expressly set them to ready-now.
@@ -339,6 +355,10 @@ Bool SpecialPowerModule::isReady() const
 		Player *player = getObject()->getControllingPlayer();
 		if ( player )
 		{
+			// (OpenCNC rules 4, E114 11-30, SPT-10) a shared timer of Red Alert 3's: its player's entry, not while paused (its pause
+			// is not carried to the entry: STAND-IN, the original's for a shared timer E0)
+			if ( modData->m_specialPowerTemplate->ra3SharedSync() )
+				return m_pausedCount == 0 && TheGameLogic->getFrame() >= player->getOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate );
 			if ( modData->m_specialPowerTemplate->isSharedNSync())
 				return (TheGameLogic->getFrame() >= player->getOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate ) );
 		}
@@ -393,6 +413,9 @@ Real SpecialPowerModule::getPercentReady() const
 		Player *player = getObject()->getControllingPlayer();
 		if ( player )
 		{
+			// (OpenCNC rules 4, E114 11-30, SPT-10) a shared timer of Red Alert 3's: its player's entry
+			if ( modData->m_specialPowerTemplate->ra3SharedSync() )
+				readyFrame = player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
 			if ( modData->m_specialPowerTemplate->isSharedNSync())
 			{
 				readyFrame = player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
@@ -464,6 +487,16 @@ void SpecialPowerModule::startPowerRecharge()
 	//Here, we make sure that general specials work as one between command centers
 	// only factory type faction buildings should do this, and only with generals powers (in general)
 	// but there are no restrictions on the use of SharedNSync on specialPowerTemplates at large
+	// OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6; 6EBBF0 / 6ECDE0 -> 845430 keep = 0, E1) a shared timer of Red Alert 3's
+	// (ra3SharedSync): its player's entry reset to now + max(1, its frames), its attribute modifiers not asked
+	if ( modData->m_specialPowerTemplate->ra3SharedSync() )
+	{
+		const Int frames = ra3ReloadFrames();
+		const UnsignedInt reload = (UnsignedInt)( frames > 1 ? frames : 1 );
+		player->expressSpecialPowerReadyFrame( modData->m_specialPowerTemplate, TheGameLogic->getFrame() + reload );
+		m_ra3ChargeFrames = reload != modData->m_specialPowerTemplate->getReloadTime() ? reload : 0;
+		return;
+	}
 	if ( modData->m_specialPowerTemplate->isSharedNSync() )
 	{
 		player->resetOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate );
@@ -481,8 +514,22 @@ void SpecialPowerModule::startPowerRecharge()
 				scale *= pool->multiplier(RA3AttributeModifierPool::RECHARGE_TIME);
 			if (scale != 1.0f)
 				reload = (UnsignedInt)REAL_TO_INT_CEIL(reload * scale);
+			// OpenCNC (rules 4, E114 11-30, SPT-9 / R43A-5; 839C50 -> 6EBBF0 -> 83BA20, E1 + E2: fistp under 0xC00) the original's
+			// frames: (Int)(its seconds x 15.0f), then, with a scale not 1, max(1, (Int)(scale x frames)), single precision, cut
+			// (0.5 s: 7, ours 8; 2 s x 0.75: 22, ours 23); SpecialPowerUpdateModule's family (6ECDE0: no "0 as 1") is not told
+			// apart (STAND-IN). GGC_RA3_SP_RELOAD_TRUNC_OLD=1: as before
+			if (ra3ReloadTruncOn(modData->m_specialPowerTemplate))
+			{
+				Int frames = (Int)(modData->m_specialPowerTemplate->getRA3ReloadSeconds() * 15.0f);
+				if (scale != 1.0f)
+				{
+					const Int scaled = (Int)(scale * (Real)frames);
+					frames = scaled > 1 ? scaled : 1;
+				}
+				reload = (UnsignedInt)frames;
+			}
 			// (how far it is charged: of this time)
-			m_ra3ChargeFrames = scale != 1.0f ? reload : 0;
+			m_ra3ChargeFrames = scale != 1.0f || reload != getSpecialPowerTemplate()->getReloadTime() ? reload : 0;	// (E114: or the original's frames)
 		}
 		m_availableOnFrame = TheGameLogic->getFrame() + reload;
 	}
@@ -917,6 +964,320 @@ Bool SpecialPowerModule::ra3ConditionsAllow( const Object *target ) const
 	return sp == nullptr || ( sp->ra3UserAllows( getObject() ) && sp->ra3TargetAllows( target ) && sp->ra3DepAllows( getObject() ) );
 }
 
+namespace
+{
+/// (E114 11-30) a switch set to 1
+Bool ra3SptOld( const char *v )
+{
+	return v != nullptr && v[0] == '1';
+}
+
+/// (SPT-3) a bridge's deck over the point
+Bool ra3OnBridge( const Coord3D &p )
+{
+	for( Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext() )
+		if( b->isPointOnBridge( &p ) )
+			return TRUE;
+	return FALSE;
+}
+
+/// (SPT-6, 70A610) the object on the ground layer with a bridge's deck over it, above it
+Bool ra3UnderBridge( const Object *o )
+{
+	if( o == nullptr || TheTerrainLogic == nullptr || o->getLayer() != LAYER_GROUND )
+		return FALSE;
+	const Coord3D p = *o->getPosition();
+	for( Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext() )
+		if( b->isPointOnBridge( &p ) && b->getBridgeHeight( &p, nullptr ) > p.z )
+			return TRUE;
+	return FALSE;
+}
+
+/// (SPT-3) the points of the circle of radius r round p the original's scans look at (6EBF70: step max(2, r / 5); 6EC330: max(1,
+/// r / 5); r <= 1: the centre alone): the centre, then a square grid of that step within r; TRUE when f says so at one of them.
+/// STAND-IN: the original's own points (its loops' start and order) are not read
+template <class F> Bool ra3AnyInCircle( const Coord3D &p, Real r, Real step, F f )
+{
+	if( f( p.x, p.y ) )
+		return TRUE;
+	if( r <= 1.0f )
+		return FALSE;
+	for( Real dy = -r; dy <= r; dy += step )
+		for( Real dx = -r; dx <= r; dx += step )
+			if( dx * dx + dy * dy <= r * r && f( p.x + dx, p.y + dy ) )
+				return TRUE;
+	return FALSE;
+}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E114 11-30, SPT-9 / R43A-5): see SpecialPowerModule.h; GGC_RA3_SP_RELOAD_TRUNC_OLD=1, outside rules 4 and
+	without RA3ReloadSeconds: the template's (the ceiling of its milliseconds x 0.015) */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3ReloadTruncOn( const SpecialPowerTemplate *sp )
+{
+	return sp != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && sp->getRA3ReloadSeconds() >= 0.0f &&
+		   !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_RELOAD_TRUNC_OLD" ) );
+}
+
+Int SpecialPowerModule::ra3ReloadFrames() const
+{
+	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	return ra3ReloadTruncOn( sp ) ? (Int)( sp->getRA3ReloadSeconds() * 15.0f ) : (Int)sp->getReloadTime();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6; 720300 -> 845430 keep = 1, 8455D0 with the data's byte +445, E1): see
+	SpecialPowerModule.h. The entry: ready now + max(1, its frames) (ra3ReloadFrames; RESPECT_RECHARGE_TIME_DISCOUNT, data 0: not
+	scaled), now when it StartsReady; left as it is when the player has one (never removed, E0). STAND-IN: an object taken over
+	(720300's other way) is not looked at */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3SharedSyncOnCreation()
+{
+	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	if( sp == nullptr || !sp->ra3SharedSync() )
+		return FALSE;
+	Player *player = getObject()->getControllingPlayer();
+	if( player != nullptr && !player->ra3HasSharedPowerTimer( sp ) )
+	{
+		const Int frames = ra3ReloadFrames();
+		player->expressSpecialPowerReadyFrame( sp, TheGameLogic->getFrame() + ( startsReady() ? 0u : (UnsignedInt)( frames > 1 ? frames : 1 ) ) );
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E114 11-30, the special-power target validity package; claude_docs/sptpkg_1130.md, r43_result_A 4.0-4.2,
+	sp_audit_1130 (cont.) 4-1..8 / 16): see SpecialPowerModule.h. The original's order (only the why depends on it):
+	- at a place (+0x6C 7DBD50 / +0x70 7DBCE0 -> 7D9910): L0 TargetType 0 / 1 / 3 (OBJFILTER) -> L3 7204C0 -> 70A610 (CMDCHECK:
+	  canUseSpecialPower; USERSTATE: CARRYING_FLAG, NOT_WHILE_BENEATH_BRIDGE), CLONED / OUT_OF_PHASE (USERSTATE) -> L4 6EBEE0 the
+	  map's edge (TERRAIN) -> L5 7205F0 something there its ObjectFilter takes (OBJFILTER) -> L6 6EBF70 water (TERRAIN) -> L7
+	  6EC190 the distance (CASTLIMIT) -> L8 6EC2A0 the forbidden objects (FORBIDDEN) -> L9 6EC330 pathable / cliff / obstacles
+	  (TERRAIN) -> L12 seen now (SHROUD) -> L14 7D46D0 the nanoswarm dome (NANOSWARM);
+	- at an object (+0x74 7D9C50): O0 TargetType 2 / 3 -> O2 CANNOT_TARGET_SELF (OBJFILTER) -> O3 6EC110 (CASTLIMIT) -> O4 6EC230
+	  its ObjectFilter (OBJFILTER), the forbidden filter (FORBIDDEN) -> O6 6EC750 its model states (OBJFILTER) -> O7 70A610 -> O9
+	  CLONED / OUT_OF_PHASE, the target OUT_OF_PHASE (USERSTATE) -> O11 7D46D0 at the target (NANOSWARM);
+	- none (+0x78 7D9DB0): N0 TargetType 4 -> N3 CLONED / OUT_OF_PHASE -> N5 7D46D0 at the user itself (the Japanese transforms do
+	  not transform in a dome) -> then 7176C0 -> 83FA00 -> 7204C0 -> 70A610.
+	The rest of the chain is asked as before by the callers (ready, Prevent / RequiredConditions, the target's statuses (O5
+	6EC6D0), scrambled, the money, disabled). STAND-IN: 70A9C0 (L2 / O8 / N2), 7204C0's +447 -> 70A8D0, 8479E0 and 6DDCA0; L1 /
+	L13 and IGNORE_SELF_IN_NEEDED_OBJECT_FILTER (data 0); the dome by its radius (RA3EncloseUpdate::domeAt); the scans' points and
+	distances (2D from the centres) as said at each */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
+										 Bool interfaceShape )
+{
+	static char s_why[192];
+	if( why != nullptr )
+		*why = nullptr;
+	if( user == nullptr || sp == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || sp->getRA3TargetType() < 0 )
+		return TRUE;
+	const Bool shroudOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_SHROUD_OLD" ) );
+	const Bool swarmOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_NANOSWARM_OLD" ) );
+	const Bool stateOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_USERSTATE_OLD" ) );
+	const Bool terrainOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_TERRAIN_OLD" ) );
+	const Bool forbiddenOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_FORBIDDEN_OLD" ) );
+	const Bool filterOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_OBJFILTER_OLD" ) );
+	const Bool castOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_CASTLIMIT_OLD" ) );
+	const Bool cmdOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_CMDCHECK_OLD" ) );
+	const Int tt = sp->getRA3TargetType();
+	const char *no = nullptr;
+	// 70A610's parts (L3 / O7 / after N5)
+	auto dependency = [&]() -> const char *
+	{
+		if( cmdOn && !TheSpecialPowerStore->canUseSpecialPower( const_cast<Object *>( user ), sp ) )
+			return "its player may not use it now (canUseSpecialPower: its protocol, ForbiddenPlayerTech, the objects it needs; SPT-8)";
+		if( stateOn && RA3WeaponStatuses::isOn( user, "CARRYING_FLAG" ) )
+			return "its user carries a flag (CARRYING_FLAG; SPT-6)";
+		if( stateOn && sp->ra3NotWhileBeneathBridge() && ra3UnderBridge( user ) )
+			return "its user is under a bridge (NOT_WHILE_BENEATH_BRIDGE; SPT-6)";
+		return nullptr;
+	};
+	// CLONED / OUT_OF_PHASE on its user (7204C0 / 7D9C50 / 7D9DB0)
+	auto phase = [&]() -> const char *
+	{
+		if( stateOn && RA3WeaponStatuses::isOn( user, "CLONED" ) )
+			return "its user is CLONED (SPT-6)";
+		if( stateOn && RA3WeaponStatuses::isOn( user, "OUT_OF_PHASE" ) )
+			return "its user is OUT_OF_PHASE (SPT-6)";
+		return nullptr;
+	};
+	// 7D46D0: the dome at the point; CANNOT_LEAVE_ENCLOSURE: its user's dome the same (7D1670)
+	auto dome = [&]( const Coord3D &p ) -> const char *
+	{
+		if( !swarmOn || !( sp->ra3NotInNanoswarm() || sp->ra3CannotLeaveEnclosure() ) )
+			return nullptr;
+		const Object *there = RA3EncloseUpdate::domeAt( p );
+		if( sp->ra3NotInNanoswarm() && there != nullptr )
+			return "in a nanoswarm dome (NOT_IN_NANOSWARM; SPT-2)";
+		if( sp->ra3CannotLeaveEnclosure() && RA3EncloseUpdate::domeAt( *user->getPosition() ) != there )
+			return "not in the dome its user is in (CANNOT_LEAVE_ENCLOSURE; SPT-2)";
+		return nullptr;
+	};
+	static const std::vector<AsciiString> s_none;
+	auto modelStatesAllow = [&]( const Object *o ) -> Bool
+	{
+		return !sp->ra3NoForbiddenModelStates() || UpgradeTemplate::ra3DepConditionsAllow( o, sp->getRA3DisallowedTargetModelStates(), s_none, s_none );
+	};
+	auto refuse = [&]( const char *text ) -> Bool
+	{
+		if( why != nullptr )
+			*why = text;
+		return FALSE;
+	};
+	// (E114 round 2, the coordinator's STP-12: our power bar sends every power at a place, BTN-3 pending) a TargetType that does
+	// not fit the command: the AI's and the scenario tool's refused; the human interface's only logged, the command taken as it
+	// is (its other checks are for the other shape: not asked). To be removed with BTN-3 (sptpkg_rows STP-20)
+	auto shape = [&]( const char *text ) -> Bool
+	{
+		if( !interfaceShape )
+			return refuse( text );
+		fprintf( stderr, "[ra3power] frame %u: %s would refuse (UI shape, BTN-3 pending): %s; carried out\n",
+				 TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, sp->getName().str(), text );
+		return TRUE;
+	};
+	if( loc != nullptr )
+	{
+		// L0 (SPT-16): 7DBD50 takes TargetType 0 / 3, 7DBCE0 1 with an angle, 0 / 3 without (ours: 0, 1, 3 whatever the angle)
+		if( filterOn && tt != 0 && tt != 1 && tt != 3 )
+			return shape( "its TargetType is not a place's (SPT-16)" );
+		if( ( no = dependency() ) != nullptr || ( no = phase() ) != nullptr )
+			return refuse( no );
+		const Real r = sp->getRA3RadiusLogic();
+		// L4 6EBEE0: within the playable area less the radius (IGNORE_MAP_EXTENTS: less 1), strictly
+		if( terrainOn && TheTerrainLogic != nullptr )
+		{
+			Region3D ext;
+			TheTerrainLogic->getExtent( &ext );
+			const Real m = sp->ra3IgnoreMapExtents() ? 1.0f : r;
+			if( !( loc->x > ext.lo.x + m && loc->x < ext.hi.x - m && loc->y > ext.lo.y + m && loc->y < ext.hi.y - m ) )
+			{
+				snprintf( s_why, sizeof( s_why ), "not within the playable area less %.0f (%.0f %.0f; the area %.0f %.0f .. %.0f %.0f; SPT-3)",
+						  m, loc->x, loc->y, ext.lo.x, ext.lo.y, ext.hi.x, ext.hi.y );
+				return refuse( s_why );
+			}
+		}
+		// L5 7205F0 (83C7B0's radius: RadiusCursorRadius): something within it its ObjectFilter takes, with the target's statuses
+		// and model states (as 6EC6D0 / 6EC750); 2D from the centres, the dead left out: STAND-IN
+		if( filterOn && sp->getRA3ObjectFilter() != nullptr && r != 0.0f && ThePartitionManager != nullptr )
+		{
+			Bool found = FALSE;
+			SimpleObjectIterator *it = ThePartitionManager->iterateObjectsInRange( loc, r, FROM_CENTER_2D );
+			MemoryPoolObjectHolder hold( it );
+			for( Object *o = it->first(); o != nullptr && !found; o = it->next() )
+				found = !o->isEffectivelyDead() && sp->getRA3ObjectFilter()->matches( o, user ) && sp->ra3TargetAllows( o ) && modelStatesAllow( o );
+			if( !found )
+				return refuse( "nothing there its ObjectFilter takes (NEEDS_OBJECT_FILTER; SPT-5)" );
+		}
+		// L6 6EBF70: no water (WATER_OK not set): the centre and the circle (step max(2, r / 5))
+		if( terrainOn && !sp->ra3WaterOK() && TheTerrainLogic != nullptr &&
+			ra3AnyInCircle( *loc, r, r / 5.0f > 2.0f ? r / 5.0f : 2.0f, []( Real x, Real y ) -> Bool { return TheTerrainLogic->isUnderwater( x, y ); } ) )
+			return refuse( "water there (WATER_OK not set; SPT-3)" );
+		// L7 6EC190: its user to the place, 3D squared: <= max^2 and > min^2
+		if( castOn && sp->ra3HasCastRange() )
+		{
+			const Coord3D *u = user->getPosition();
+			const Real dx = loc->x - u->x, dy = loc->y - u->y, dz = loc->z - u->z;
+			const Real d2 = dx * dx + dy * dy + dz * dz;
+			const Real mx = sp->getRA3MaxCastRange(), mn = sp->getRA3MinCastRange();
+			if( !( d2 <= mx * mx && d2 > mn * mn ) )
+				return refuse( "too near or too far (LIMIT_DISTANCE; SPT-7)" );
+		}
+		// L8 6EC2A0: nothing its ForbiddenObjectFilter takes within ForbiddenObjectRange (2D from the centres, its user and the dead
+		// left out: STAND-IN)
+		if( forbiddenOn && sp->getRA3ForbiddenObjectFilter() != nullptr && ThePartitionManager != nullptr )
+		{
+			SimpleObjectIterator *it = ThePartitionManager->iterateObjectsInRange( loc, sp->getRA3ForbiddenObjectRange(), FROM_CENTER_2D );
+			MemoryPoolObjectHolder hold( it );
+			for( Object *o = it->first(); o != nullptr; o = it->next() )
+				if( o != user && !o->isEffectivelyDead() && sp->getRA3ForbiddenObjectFilter()->matches( o, user ) )
+				{
+					snprintf( s_why, sizeof( s_why ), "a forbidden object there: %s %u (NO_FORBIDDEN_OBJECTS; SPT-4)", o->getTemplate()->getName().str(),
+							  (unsigned)o->getID() );
+					return refuse( s_why );
+				}
+		}
+		// L9 6EC330: PATHABLE_ONLY: where its user's locomotors go (with an AI and a locomotor; the ground layer: STAND-IN); then the
+		// circle (step max(1, r / 5); r <= 1 the centre): NOT_CLIFF_CELL no cliff off a bridge, PATHABLE_ONLY / NOT_ON_OBSTACLES no
+		// cell of type 4 / 5 / 6 (ours CELL_OBSTACLE / CELL_BRIDGE_IMPASSABLE / CELL_IMPASSABLE: STAND-IN)
+		if( terrainOn && ( sp->ra3PathableOnly() || sp->ra3NotCliffCell() || sp->ra3NotOnObstacles() ) && TheAI != nullptr && TheTerrainLogic != nullptr )
+		{
+			const AIUpdateInterface *ai = user->getAI();
+			if( sp->ra3PathableOnly() && ai != nullptr && ai->getCurLocomotor() != nullptr &&
+				!TheAI->pathfinder()->validMovementPosition( user->getCrusherLevel() > 0, LAYER_GROUND, ai->getLocomotorSet(), loc ) )
+				return refuse( "not where its user can go (PATHABLE_ONLY; SPT-3)" );
+			const Bool cliff = sp->ra3NotCliffCell(), blocked = sp->ra3PathableOnly() || sp->ra3NotOnObstacles();
+			const char *bad = nullptr;
+			ra3AnyInCircle( *loc, r, r / 5.0f > 1.0f ? r / 5.0f : 1.0f, [&]( Real x, Real y ) -> Bool
+			{
+				Coord3D c;
+				c.set( x, y, 0.0f );
+				if( cliff && TheTerrainLogic->isCliffCell( x, y ) && !ra3OnBridge( c ) )
+					bad = "a cliff there (NOT_CLIFF_CELL; SPT-3)";
+				else if( blocked )
+				{
+					const PathfindCell *cell = TheAI->pathfinder()->getCell( LAYER_GROUND, &c );
+					const Int type = cell != nullptr ? (Int)cell->getType() : 0;
+					if( type == PathfindCell::CELL_OBSTACLE || type == PathfindCell::CELL_BRIDGE_IMPASSABLE || type == PathfindCell::CELL_IMPASSABLE )
+						bad = "an obstacle or impassable cell there (PATHABLE_ONLY / NOT_ON_OBSTACLES; SPT-3)";
+				}
+				return bad != nullptr;
+			} );
+			if( bad != nullptr )
+				return refuse( bad );
+		}
+		// L12 (992130 -> 98FEF0 == 1, E1): somebody of its player's sees it now (FOGGED_SHROUDED_CELLS_OK not set)
+		if( shroudOn && !sp->ra3FoggedCellsOK() && ThePartitionManager != nullptr && user->getControllingPlayer() != nullptr &&
+			ThePartitionManager->getShroudStatusForPlayer( user->getControllingPlayer()->getPlayerIndex(), loc ) != CELLSHROUD_CLEAR )
+			return refuse( "its place not seen now (FOGGED_SHROUDED_CELLS_OK not set; SPT-1)" );
+		// L14
+		if( ( no = dome( *loc ) ) != nullptr )
+			return refuse( no );
+		return TRUE;
+	}
+	if( target != nullptr )
+	{
+		// O0 (SPT-16), O2
+		if( filterOn && tt != 2 && tt != 3 )
+			return shape( "its TargetType is not an object's (SPT-16)" );
+		if( filterOn && sp->ra3CannotTargetSelf() && target == user )
+			return refuse( "at itself (CANNOT_TARGET_SELF; SPT-5)" );
+		// O3 6EC110: (2D between the centres less both bounding radii, at least 0)^2 <= max^2 and (min 0 or > min^2)
+		if( castOn && sp->ra3HasCastRange() )
+		{
+			const Coord3D *u = user->getPosition(), *v = target->getPosition();
+			const Real dx = v->x - u->x, dy = v->y - u->y;
+			Real d = sqrtf( dx * dx + dy * dy ) - user->getGeometryInfo().getBoundingCircleRadius() - target->getGeometryInfo().getBoundingCircleRadius();
+			if( d < 0.0f )
+				d = 0.0f;
+			const Real d2 = d * d, mx = sp->getRA3MaxCastRange(), mn = sp->getRA3MinCastRange();
+			if( !( d2 <= mx * mx && ( mn == 0.0f || d2 > mn * mn ) ) )
+				return refuse( "too near or too far (LIMIT_DISTANCE; SPT-7)" );
+		}
+		// O4 6EC230: its ObjectFilter takes it; its ForbiddenObjectFilter does not; O6 6EC750
+		if( filterOn && sp->getRA3ObjectFilter() != nullptr && !sp->getRA3ObjectFilter()->matches( target, user ) )
+			return refuse( "not one its ObjectFilter takes (NEEDS_OBJECT_FILTER; SPT-5)" );
+		if( forbiddenOn && sp->getRA3ForbiddenObjectFilter() != nullptr && sp->getRA3ForbiddenObjectFilter()->matches( target, user ) )
+			return refuse( "a forbidden object (NO_FORBIDDEN_OBJECTS; SPT-4)" );
+		if( filterOn && !modelStatesAllow( target ) )
+			return refuse( "in a model state not allowed (NO_FORBIDDEN_MODEL_STATES; SPT-5)" );
+		// O7, O9, O11
+		if( ( no = dependency() ) != nullptr || ( no = phase() ) != nullptr )
+			return refuse( no );
+		if( stateOn && RA3WeaponStatuses::isOn( target, "OUT_OF_PHASE" ) )
+			return refuse( "its target is OUT_OF_PHASE (SPT-6)" );
+		if( ( no = dome( *target->getPosition() ) ) != nullptr )
+			return refuse( no );
+		return TRUE;
+	}
+	// N0, N3, N5 (at its user), then 70A610's parts (83FA00 -> 7204C0)
+	if( filterOn && tt != 4 )
+		return shape( "its TargetType is not none's (SPT-16)" );
+	if( ( no = phase() ) != nullptr || ( no = dome( *user->getPosition() ) ) != nullptr || ( no = dependency() ) != nullptr )
+		return refuse( no );
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 //By default, special powers are not triggered by it's update module -- in which case
 //it triggers it and resets its timer immediately. When the update module triggers it,
@@ -1080,7 +1441,7 @@ void SpecialPowerModule::pauseCountdown( Bool pause )
 //-------------------------------------------------------------------------------------------------
 UnsignedInt SpecialPowerModule::getReadyFrame() const
 {
-	if ( getSpecialPowerTemplate()->isSharedNSync() )
+	if ( getSpecialPowerTemplate()->isSharedNSync() || getSpecialPowerTemplate()->ra3SharedSync() )	// (E114 11-30, SPT-10: Red Alert 3's too)
 	{
 		const Object* obj = getObject();
 		if ( obj )

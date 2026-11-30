@@ -177,6 +177,16 @@ public:
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const override { return nullptr; }
 
+	/// OpenCNC (rules 4, E114 11-30, the special-power target validity package; claude_docs/sptpkg_1130.md, r43_result_A 4.0-4.2)
+	/// the original's per-unit check of a power command (7D9910 at a place, 7D9C50 at an object, 7D9DB0 none), the parts asked
+	/// nowhere else, in its order: FALSE (and why) when the command is to be dropped (no recharge, no cost). For the command paths
+	/// only (RA3Commands, RA3Orders), never the modules (the original's scripts do not go through it). loc: a place (its z the
+	/// ground's), else target: an object, else none. TRUE outside rules 4 and for a power without the importer's RA3TargetType.
+	/// interfaceShape (E114 round 2, STP-12: the human interface's command, BTN-3 pending): a TargetType that does not fit the
+	/// command's shape is only logged ("would refuse (UI shape, BTN-3 pending)") and the command taken (the rest not asked)
+	static Bool ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
+								Bool interfaceShape = FALSE );
+
 protected:
 
 	Bool initiateIntentToDoSpecialPower( const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions );
@@ -186,6 +196,13 @@ protected:
 	/// OpenCNC (Red Alert 3, R11.2 (7)): its power's conditions on its user and on the target (nullptr: none) allow it now
 	/// (SpecialPowerTemplate::ra3UserAllows, ra3TargetAllows)
 	Bool ra3ConditionsAllow( const Object *target ) const;
+	/// OpenCNC (rules 4, E114 11-30, SPT-10) a shared timer of Red Alert 3's (SpecialPowerTemplate::ra3SharedSync): its player's
+	/// entry made when the module is made or its object finished (720300), if the player has none; FALSE when it is not one
+	Bool ra3SharedSyncOnCreation();
+	/// OpenCNC (rules 4, E114 11-30, SPT-9) its ReloadTime in frames: (Int)(RA3ReloadSeconds x 15.0f) (ra3ReloadTruncOn), else the
+	/// template's
+	Int ra3ReloadFrames() const;
+	static Bool ra3ReloadTruncOn( const SpecialPowerTemplate *sp );
 	void createViewObject( const Coord3D *location );
 	void resolveSpecialPower();
 	void aboutToDoSpecialPower( const Coord3D *location );

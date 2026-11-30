@@ -1,0 +1,24 @@
+# Rules 4, the special-power target validity package (E114 11-30; claude_docs/sptpkg_1130.md; sp_audit_1130 (cont.) 4-8,
+# SPT-8; 70A610, E1): every power command is asked what canUseSpecialPower asks (the protocol, ForbiddenPlayerTech, the
+# objects it needs: a protocol power's construction yard), not only the interface's button. The Soviet Desolator airstrike
+# (the spell book) ordered at a place next to its own conscript in the frame its player's construction yards are all killed
+# (the command is carried out a frame later): refused, still ready. Commands as the player's (messages: RA3Commands).
+# GGC_RA3_SP_CMDCHECK_OLD=1: as before (carried out).
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn c1 me SovietAntiInfantryInfantry near start 300 300 facing 0
+1: rankpoints 1080
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+3: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+8: expect spellbook canuse RA3_SpecialPower_DesolatorBomb_Level1
+8: group ys SovietConstructionYard
+10: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 near c1 80 0
+10: ys kill
+12: expect spellbook cannotuse RA3_SpecialPower_DesolatorBomb_Level1
+15: ifr4new GGC_RA3_SP_CMDCHECK_OLD expect spellbook ready RA3_SpecialPower_DesolatorBomb_Level1
+15: ifr4old GGC_RA3_SP_CMDCHECK_OLD expect spellbook notready RA3_SpecialPower_DesolatorBomb_Level1
+30: quit

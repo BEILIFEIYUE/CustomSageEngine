@@ -867,6 +867,53 @@ std::string Importer::specialPower(uint32_t id)
 		const TokenObject filter = t.object("ObjectFilter");
 		if (t.flagNamed("Flags", "NEEDS_OBJECT_FILTER") && filter.valid())
 			res.specialPowerIni += "  RA3ObjectFilter = " + objectFilter(filter) + "\n";
+		// OpenCNC (rules 4, E114 11-30, the special-power target validity package; r43_result_A 4.0 / 4.2, SPT-1..10;
+		// claude_docs/sptpkg_1130.md) what the original's per-unit check of a power command reads (7D9910 / 7D9C50 / 7D9DB0,
+		// 70A610) and its recharge (839C50, 845430), as keys only rules 4 reads (SpecialPowerModule::ra3TargetValid, its recharge):
+		// TargetType; the Flags bits; RadiusCursorRadius as it is (RA3RadiusLogic, the logic's; RadiusCursorRadius above stays the
+		// interface's); ForbiddenObjectFilter / ForbiddenObjectRange (NO_FORBIDDEN_OBJECTS); DisallowedTargetModelStates
+		// (NO_FORBIDDEN_MODEL_STATES); Max / MinCastRange (LIMIT_DISTANCE); the ReloadTime's seconds as they are; SHARED_SYNC as
+		// RA3SharedSync (not Generals' SharedSyncedTimer: rules 3 reads the same import)
+		res.specialPowerIni += "  RA3TargetType = " + std::to_string(t.getInt("TargetType", 4)) + "\n";
+		static const struct { const char *flag, *key; } TARGET_FLAGS[] = {
+			{"FOGGED_SHROUDED_CELLS_OK", "RA3FoggedCellsOK"}, {"NOT_IN_NANOSWARM", "RA3NotInNanoswarm"},
+			{"CANNOT_LEAVE_ENCLOSURE", "RA3CannotLeaveEnclosure"}, {"NOT_WHILE_BENEATH_BRIDGE", "RA3NotWhileBeneathBridge"},
+			{"IGNORE_MAP_EXTENTS", "RA3IgnoreMapExtents"}, {"WATER_OK", "RA3WaterOK"}, {"PATHABLE_ONLY", "RA3PathableOnly"},
+			{"NOT_CLIFF_CELL", "RA3NotCliffCell"}, {"NOT_ON_OBSTACLES", "RA3NotOnObstacles"},
+			{"NO_FORBIDDEN_MODEL_STATES", "RA3NoForbiddenModelStates"}, {"CANNOT_TARGET_SELF", "RA3CannotTargetSelf"},
+			{"SHARED_SYNC", "RA3SharedSync"}};
+		for (const auto &f : TARGET_FLAGS)
+			if (t.flagNamed("Flags", f.flag))
+				res.specialPowerIni += std::string("  ") + f.key + " = Yes\n";
+		char value[96];
+		if (cursorRadius != 0)
+		{
+			snprintf(value, sizeof(value), "%.9g", (double)cursorRadius);
+			res.specialPowerIni += std::string("  RA3RadiusLogic = ") + value + "\n";
+		}
+		snprintf(value, sizeof(value), "%.9g", (double)reload);
+		res.specialPowerIni += std::string("  RA3ReloadSeconds = ") + value + "\n";
+		const TokenObject forbiddenFilter = t.object("ForbiddenObjectFilter");
+		if (t.flagNamed("Flags", "NO_FORBIDDEN_OBJECTS") && forbiddenFilter.valid())
+		{
+			snprintf(value, sizeof(value), "%.9g", (double)t.getFloat("ForbiddenObjectRange"));
+			res.specialPowerIni += "  RA3ForbiddenObjectFilter = " + objectFilter(forbiddenFilter) + "\n";
+			res.specialPowerIni += std::string("  RA3ForbiddenObjectRange = ") + value + "\n";
+		}
+		if (t.flagNamed("Flags", "NO_FORBIDDEN_MODEL_STATES"))
+		{
+			bool known = true;
+			const std::string states = conditionNames(t, "DisallowedTargetModelStates", &known);
+			if (!known)
+				res.skipped.push_back("SpecialPowerTemplate/DisallowedTargetModelStates (a model condition the engine has not got)");
+			if (!states.empty())
+				res.specialPowerIni += "  RA3DisallowedTargetModelStates =" + states + "\n";
+		}
+		if (t.flagNamed("Flags", "LIMIT_DISTANCE"))
+		{
+			snprintf(value, sizeof(value), "%.9g %.9g", (double)t.getFloat("MaxCastRange", 1000000.0f), (double)t.getFloat("MinCastRange"));
+			res.specialPowerIni += std::string("  RA3CastRange = ") + value + "\n";
+		}
 	}
 	res.specialPowerIni += "End\n\n";
 	return name;

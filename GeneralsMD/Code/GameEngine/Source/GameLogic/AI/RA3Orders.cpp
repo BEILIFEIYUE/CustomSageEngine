@@ -212,6 +212,22 @@ Bool keepAIPower(Object *obj, SpecialPowerModuleInterface *spm, Int kind, const 
 	return TRUE;
 }
 
+/// OpenCNC (rules 4, E114 11-30, the special-power target validity package; r43_result_A 4.0, R43A-11: the original's computer
+/// sends its powers as messages, 501 + 511 / 512 / 513 / 562 with options 0 (8A5670 / 8A57D0), and they are checked per unit when
+/// carried out (81D5E0)) an AI player's power command: refused (SpecialPowerModule::ra3TargetValid) -> nothing done (no recharge,
+/// no cost; the AI picks again when it next thinks of it). GGC_RA3_ORDERS_LOG: "[orders] ... refused: why"
+Bool aiPowerValid(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, const Object *target)
+{
+	const char *why = nullptr;
+	if (SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why))
+		return TRUE;
+	if (s_log)
+		fprintf(stderr, "[orders] f%u %u %s ai_player power %s refused: %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+			obj ? (UnsignedInt)obj->getID() : 0u, obj ? obj->getTemplate()->getName().str() : "?",
+			spm->getSpecialPowerTemplate() ? spm->getSpecialPowerTemplate()->getName().str() : "?", why ? why : "?");
+	return FALSE;
+}
+
 /// (item 2b) a kept power order, as the AI player gave it: its object or target gone, or the power not there: dropped
 void runAIPower(const AIOrder &o)
 {
@@ -219,6 +235,12 @@ void runAIPower(const AIOrder &o)
 	SpecialPowerModuleInterface *spm = obj != nullptr && o.power != nullptr ? obj->getSpecialPowerModule(o.power) : nullptr;
 	if (spm == nullptr)
 		return;
+	// OpenCNC (rules 4, E114 11-30) checked where it is carried out (aiPowerValid); its target gone: dropped as before
+	{
+		const Object *t = o.kind == AIO_POWER_AT_OBJECT && o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
+		if (!(o.kind == AIO_POWER_AT_OBJECT && t == nullptr) && !aiPowerValid(obj, spm, o.kind == AIO_POWER_AT_LOCATION ? &o.pos : nullptr, t))
+			return;
+	}
 	switch (o.kind)
 	{
 	case AIO_POWER:
@@ -399,12 +421,16 @@ void aiPlayerPower(Object *obj, SpecialPowerModuleInterface *spm, UnsignedInt co
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER, nullptr, nullptr, 0.0f, commandOptions))
 		return;
+	if (!aiPowerValid(obj, spm, nullptr, nullptr))	// (rules 4, E114 11-30: the per-unit check)
+		return;
 	spm->doSpecialPower(commandOptions);
 }
 
 void aiPlayerPowerAtObject(Object *obj, SpecialPowerModuleInterface *spm, Object *target, UnsignedInt commandOptions)
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_OBJECT, target, nullptr, 0.0f, commandOptions))
+		return;
+	if (target != nullptr && !aiPowerValid(obj, spm, nullptr, target))	// (rules 4, E114 11-30: the per-unit check)
 		return;
 	spm->doSpecialPowerAtObject(target, commandOptions);
 }
@@ -413,6 +439,8 @@ void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, cons
 	UnsignedInt commandOptions)
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_LOCATION, nullptr, pos, angle, commandOptions))
+		return;
+	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr))	// (rules 4, E114 11-30: the per-unit check)
 		return;
 	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
 }

@@ -1,0 +1,36 @@
+# Rules 4, the special-power target validity package (E114 11-30; claude_docs/sptpkg_1130.md; sp_audit_1130 (cont.) 4-3,
+# SPT-3; 6EBEE0 / 6EBF70 / 6EC330, E1): a power at a place is refused off the playable area less its RadiusCursorRadius (less 1
+# with IGNORE_MAP_EXTENTS), in water without WATER_OK (the centre and the circle), and, with PATHABLE_ONLY / NOT_CLIFF_CELL /
+# NOT_ON_OBSTACLES, on cells its user cannot go to, cliffs, obstacles. The whole map seen (reveal: the shroud rule out of the
+# way). The Iron Curtain (RadiusCursorRadius 100, no IGNORE_MAP_EXTENTS) 40 from the map's west edge: refused, still ready;
+# 300 in: carried out. Japan's Ambush (no WATER_OK, radius 50) on the sea west of the start: refused; on the flat grass at
+# the anchor: carried out (cal c2: 300 -300 off it has a cliff within 50, NOT_CLIFF_CELL). Commands as the player's
+# (messages: RA3Commands). GGC_RA3_SP_TERRAIN_OLD=1: as before (all carried out).
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Japan Soviet
+0: anchor at 1520 1980
+0: reveal
+0: spawn ic me SovietSuperWeapon near start -300 300 facing 0
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
+3: protocol PlayerTech_Japan_PointDefenseDrones
+8: expect spellbook canuse RA3_SpecialPowerJapanAmbush
+8: ic charge RA3_SpecialPowerIronCurtain
+10: ic ability RA3_SpecialPowerIronCurtain at 40 1980
+10: spellbook ability RA3_SpecialPowerJapanAmbush near start -1100 300
+20: ifr4new GGC_RA3_SP_TERRAIN_OLD expect ic ready RA3_SpecialPowerIronCurtain
+20: ifr4old GGC_RA3_SP_TERRAIN_OLD expect ic notready RA3_SpecialPowerIronCurtain
+20: ifr4new GGC_RA3_SP_TERRAIN_OLD expect spellbook ready RA3_SpecialPowerJapanAmbush
+20: ifr4old GGC_RA3_SP_TERRAIN_OLD expect spellbook notready RA3_SpecialPowerJapanAmbush
+25: ic charge RA3_SpecialPowerIronCurtain
+25: spellbook charge RA3_SpecialPowerJapanAmbush
+30: ic ability RA3_SpecialPowerIronCurtain near start 300 300
+30: spellbook ability RA3_SpecialPowerJapanAmbush near start 0 0
+40: expect ic notready RA3_SpecialPowerIronCurtain
+40: expect spellbook notready RA3_SpecialPowerJapanAmbush
+50: quit

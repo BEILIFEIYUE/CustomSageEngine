@@ -153,6 +153,25 @@ Bool atObjectOf(const RA3AI::AbilityDef &a)
 	       !(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD")[0] == '1');
 }
 
+/// OpenCNC (rules 4, E114 11-30, the special-power target validity package round 2; claude_docs/sptpkg_1130.md STP-18) an ability is
+/// used at a place when its command's Options say so (NEED_TARGET_POS), or when its power's TargetType is LOCATION or
+/// LOCATION_AND_ANGLE: the stock Command_ActivateLeapSpecialPower (the Sickle's leap: AOE_ATTACK with an
+/// AoeAttackPowerLocationPreference, empty Options). The original's computer sends a power at a place as 501 + 511 (8A5670: only
+/// with its point; 510 is 882BC0's), and its per-unit check refuses a 510 for a power whose TargetType is not NONE (7D9DB0), E1;
+/// the data's AOE_ATTACK commands with a place's power (the leap, the EMP missile) are the ones with
+/// AoeAttackPowerLocationPreference, E2; which record picks the point and how: E0 (LCM-Q7). STAND-IN: the AOE place is the best
+/// enemy's within reach, not the centre of the enemies. Before: at none (refused under rules 4 since the package's L0).
+/// GGC_RA3_SP_OBJFILTER_OLD=1: the Options only, as before
+Bool atPositionOf(const RA3AI::AbilityDef &a)
+{
+	if (a.atPosition)
+		return TRUE;
+	if (a.targetType != 0 && a.targetType != 1)
+		return FALSE;
+	return Pathfinder::ra3Rules4Game() &&
+		   !(GGC_LOGIC_ENV("GGC_RA3_SP_OBJFILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SP_OBJFILTER_OLD")[0] == '1');
+}
+
 /// hit within that many frames
 Bool hitLately(const Object *o, UnsignedInt frames)
 {
@@ -427,7 +446,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 			case RA3AI::PU_DISCHARGE:
 			{
 				const Real radius = a.weapon ? std::max(a.weapon->getPrimaryDamageRadius(WeaponBonus()), 25.0f) : a.distance;
-				if (!atObjectOf(a) && !a.atPosition)	// (S-A2, SM-03)
+				if (!atObjectOf(a) && !atPositionOf(a))	// (S-A2, SM-03; E114: atPositionOf)
 				{
 					// round itself
 					const Real worth = worthAround(*unit->getPosition(), radius);
@@ -484,7 +503,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				{
 					if (atObjectOf(a))	// (S-A2, SM-03)
 						RA3Orders::aiPlayerPowerAtObject(unit, spm, enemies.front().obj, 0);
-					else if (a.atPosition)
+					else if (atPositionOf(a))	// (E114)
 					{
 						Coord3D at = *enemies.front().obj->getPosition();
 						RA3Orders::aiPlayerPowerAtLocation(unit, spm, &at, INVALID_ANGLE, 0);
@@ -496,7 +515,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				break;
 			case RA3AI::PU_SPEED_BOOST:
 				// (on its way to a target far off; not the aircraft's way back to their airfield)
-				if (!atObjectOf(a) && !a.atPosition && !strstr(a.command, "ReturnToAirfield") && ai->isMoving() &&
+				if (!atObjectOf(a) && !atPositionOf(a) && !strstr(a.command, "ReturnToAirfield") && ai->isMoving() &&	// (E114: atPositionOf)
 				    distance2(*unit->getPosition(), o.at) > 600.0f * 600.0f && enemies.empty())
 				{
 					RA3Orders::aiPlayerPower(unit, spm, 0);
@@ -504,7 +523,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 				}
 				break;
 			case RA3AI::PU_INVULNERABILITY:
-				if (!atObjectOf(a) && !a.atPosition && hitLately(unit, LOGICFRAMES_PER_SECOND) && healthOf(unit) < 0.7f)
+				if (!atObjectOf(a) && !atPositionOf(a) && hitLately(unit, LOGICFRAMES_PER_SECOND) && healthOf(unit) < 0.7f)	// (E114)
 				{
 					RA3Orders::aiPlayerPower(unit, spm, 0);
 					used = TRUE;

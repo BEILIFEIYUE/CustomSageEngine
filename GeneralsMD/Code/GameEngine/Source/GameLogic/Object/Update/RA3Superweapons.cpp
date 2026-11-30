@@ -575,6 +575,30 @@ Bool RA3EncloseUpdate::encloses(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
+{
+	if (s_domes.empty())
+		return nullptr;
+	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
+	const Object *best = nullptr;
+	Real bestDistance = 0.0f;
+	for (ObjectID id : s_domes)
+	{
+		const Object *dome = TheGameLogic->findObjectByID(id);
+		const RA3EncloseUpdate *e = dome && !dome->isEffectivelyDead() ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
+		if (!e)
+			continue;
+		const Real d = distance2D(p, *dome->getPosition());
+		if (d <= e->getRA3EncloseUpdateModuleData()->m_radius && (!best || d < bestDistance))
+		{
+			best = dome;
+			bestDistance = d;
+		}
+	}
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 {
 	if (s_domes.empty() || !victim || !damage || damage->in.m_amount <= 0.0f)

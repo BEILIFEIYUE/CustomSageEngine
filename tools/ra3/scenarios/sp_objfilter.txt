@@ -1,0 +1,39 @@
+# Rules 4, the special-power target validity package (E114 11-30; claude_docs/sptpkg_1130.md; sp_audit_1130 (cont.) 4-5 / 16,
+# SPT-5 / SPT-16; 7205F0 / 6EC230 / 6EC750 / 7D9C50 / 7DBD50, E1): a power with NEEDS_OBJECT_FILTER at a place needs something
+# within its RadiusCursorRadius its ObjectFilter takes (Japan's point defense drones, 100: its own vehicles and ships); at an
+# object, the object one it takes; its TargetType fits the command (a place: LOCATION / LOCATION_AND_ANGLE /
+# OBJECT_OR_LOCATION; an object: OBJECT / OBJECT_OR_LOCATION; none: NONE). The drones at the infantry, no vehicle within 100:
+# refused, still ready; at the tank: carried out; at the tank as an object (a place's power): refused. Commands as the
+# scenario tool's (messages: RA3Commands::postScenarioPower). (E114 round 2, the coordinator's STP-12) The same object
+# command as the human interface's (uiability: RA3Commands::postPower, BTN-3 pending): only logged ("would refuse (UI shape,
+# BTN-3 pending)"), carried out. GGC_RA3_SP_OBJFILTER_OLD=1: as before (all carried out).
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Japan Soviet
+0: anchor at 1520 1980
+0: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
+0: spawn i1 me JapanAntiInfantryInfantry near start 300 -300 facing 0
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
+3: protocol PlayerTech_Japan_PointDefenseDrones
+3: t1 stop
+8: expect spellbook canuse RA3_SpecialPower_PointDefenseDrones
+10: spellbook ability RA3_SpecialPower_PointDefenseDrones near i1 0 0
+20: ifr4new GGC_RA3_SP_OBJFILTER_OLD expect spellbook ready RA3_SpecialPower_PointDefenseDrones
+20: ifr4old GGC_RA3_SP_OBJFILTER_OLD expect spellbook notready RA3_SpecialPower_PointDefenseDrones
+25: spellbook charge RA3_SpecialPower_PointDefenseDrones
+30: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+40: ifr4new GGC_RA3_SP_OBJFILTER_OLD expect spellbook ready RA3_SpecialPower_PointDefenseDrones
+40: ifr4old GGC_RA3_SP_OBJFILTER_OLD expect spellbook notready RA3_SpecialPower_PointDefenseDrones
+45: spellbook charge RA3_SpecialPower_PointDefenseDrones
+50: spellbook ability RA3_SpecialPower_PointDefenseDrones near t1 0 0
+60: expect spellbook notready RA3_SpecialPower_PointDefenseDrones
+70: spellbook charge RA3_SpecialPower_PointDefenseDrones
+75: spellbook uiability RA3_SpecialPower_PointDefenseDrones t1
+85: expect spellbook notready RA3_SpecialPower_PointDefenseDrones
+90: expect objects JapanPointDefenseDrone >= 1
+100: quit

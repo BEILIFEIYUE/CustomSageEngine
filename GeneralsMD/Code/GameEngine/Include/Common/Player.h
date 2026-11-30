@@ -356,6 +356,9 @@ public:
 	///< my new command center wants to init his timers to the status quo
 	UnsignedInt getOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate *temp);
 	void expressSpecialPowerReadyFrame( const SpecialPowerTemplate *temp, UnsignedInt frame );
+	/// OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6; 845430 / 8455D0: an entry made only when there is none) whether the player
+	/// has a shared timer entry for that power
+	Bool ra3HasSharedPowerTimer( const SpecialPowerTemplate *temp ) const;
 	void addNewSharedSpecialPowerTimer( const SpecialPowerTemplate *temp, UnsignedInt frame );
 
 

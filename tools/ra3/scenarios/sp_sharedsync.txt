@@ -1,0 +1,30 @@
+# Rules 4, the special-power target validity package (E114 11-30; claude_docs/sptpkg_1130.md; r43_result_A 4.2 (10), SPT-10 /
+# R43A-6; 720300 / 845430 / 8455D0, E1): a SHARED_SYNC power (the importer's RA3SharedSync: the Nanoswarm Hive's) keeps one
+# timer for its player: made when the first module of it is made (ready now + its frames), left alone by the next ones, set
+# again when any of them fires (now + max(1, frames), its attribute modifiers not asked); the scenario tool's charge sets it.
+# Two Nanoswarm Hives: nh1 put down, charged; nh2 put down later is ready at once (the shared timer), then charged too (no
+# change); nh1 fires: nh2 is not ready either. GGC_RA3_SP_SHAREDSYNC_OLD=1: as before (each its own timer: nh2 not ready when
+# put down, ready after its charge and after nh1 fires).
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn pp4 me AlliedPowerPlant near start -500 150 facing 0
+0: spawn nh1 me JapanSuperWeapon near start -300 900 facing 0
+10: expect nh1 notready RA3_SpecialPowerNanoSwarmHive
+20: nh1 charge RA3_SpecialPowerNanoSwarmHive
+21: expect nh1 ready RA3_SpecialPowerNanoSwarmHive
+30: spawn nh2 me JapanSuperWeapon near start -300 1300 facing 0
+31: ifr4new GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 ready RA3_SpecialPowerNanoSwarmHive
+31: ifr4old GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 notready RA3_SpecialPowerNanoSwarmHive
+35: nh2 charge RA3_SpecialPowerNanoSwarmHive
+36: expect nh2 ready RA3_SpecialPowerNanoSwarmHive
+40: nh1 ability RA3_SpecialPowerNanoSwarmHive near start 400 300
+50: expect nh1 notready RA3_SpecialPowerNanoSwarmHive
+50: ifr4new GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 notready RA3_SpecialPowerNanoSwarmHive
+50: ifr4old GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 ready RA3_SpecialPowerNanoSwarmHive
+60: quit

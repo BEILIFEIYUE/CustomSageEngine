@@ -39,6 +39,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "Common/RA3OriginalReplay.h"	// (rules 4, E114 11-30: an original replay plays)
 
 #include <cstdio>
 
@@ -347,6 +348,30 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			    : !sp->ra3DepAllows(o) ? "its GameDependency's conditions"
 			    // (R11.2 (7)) its conditions: its own statuses (PreventConditions, RequiredConditions), its target's
 			    : !sp->ra3UserAllows(o) ? "not in its state" : !sp->ra3TargetAllows(target) ? "not on its target's state" : nullptr;
+			// OpenCNC (rules 4, E114 11-30, the special-power target validity package; r43_result_A 4.0, SPT-1..8 / 16) the original's
+			// per-unit check of the command (81D5E0 -> 7D9910 / 7D9C50 / 7D9DB0): the parts asked nowhere else
+			// (SpecialPowerModule::ra3TargetValid); refused: dropped, no recharge, no cost. While an original replay plays, every
+			// player's command (the original's interface asked the same first): carried out, our refusal logged ("[ra3power] ...
+			// would refuse"; E114 round 2, STP-17). The human interface's command (no 7th argument: RA3Commands::postPower; the
+			// scenario tool's has 1, postScenarioPower): a TargetType that does not fit only logged (STP-12, BTN-3 pending)
+			if (!why)
+			{
+				Coord3D place = at;
+				if (mode == 1)
+					place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
+				const char *invalid = nullptr;
+				const Bool original = RA3OriginalReplay::active();
+				const Bool fromInterface = msg->getArgumentCount() < 7 || msg->getArgument(6)->integer == 0;
+				if (!SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid,
+														fromInterface && !original))
+				{
+					if (original)
+						fprintf(stderr, "[ra3power] frame %u: would refuse %s: %s (an original replay's command: carried out)\n",
+								TheGameLogic ? TheGameLogic->getFrame() : 0u, powerName.str(), invalid ? invalid : "?");
+					else
+						why = invalid ? invalid : "not a valid target";
+				}
+			}
 			if (!why)
 			{
 				if (mode == 1)
@@ -615,6 +640,24 @@ void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *po
 		m->appendLocationArgument(at ? *at : none);
 		m->appendObjectIDArgument(idOf(target));
 		m->appendRealArgument(angle);
+	}
+}
+
+void RA3Commands::postScenarioPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
+									Real angle)
+{
+	if (!power)
+		return;
+	if (GameMessage *m = post(GameMessage::MSG_RA3_POWER))
+	{
+		const Coord3D none = {0, 0, 0};
+		m->appendObjectIDArgument(idOf(source));
+		m->appendIntegerArgument(static_cast<Int>(power->getID()));
+		m->appendIntegerArgument(at ? 1 : target ? 2 : 0);
+		m->appendLocationArgument(at ? *at : none);
+		m->appendObjectIDArgument(idOf(target));
+		m->appendRealArgument(angle);
+		m->appendIntegerArgument(1);	// (E114 round 2: the scenario tool's, not the interface's)
 	}
 }
 

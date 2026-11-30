@@ -1,0 +1,36 @@
+# Rules 4, the special-power target validity package round 2 (E114 11-30; claude_docs/sptpkg_1130.md 9-2 (a), STP-18): the
+# skirmish AI's micromanager uses a power whose TargetType is LOCATION / LOCATION_AND_ANGLE at a place even when its command's
+# Options have no NEED_TARGET_POS (RA3AIMicro atPositionOf): the Sickle's leap (Command_ActivateLeapSpecialPower: AOE_ATTACK,
+# AoeAttackPowerLocationPreference PREFER_CENTER_OF_ENEMIES, empty Options) at the best enemy within reach. Before, it went
+# "round itself" with no target (a 510 for a LOCATION power: the original's 7D9DB0 refuses it, E1; the package's L0 refused it
+# too). A hard Soviet computer (p2; 6 Sickles and 6 Hammers given, as ai_passive_target) against an Allied player (p3) who does
+# nothing, with two blocks of 12 Peacekeepers on the way of its first attack; s4 is sent with it and leaps at them (told at
+# t 2521, its leap started by t 2550: not ready at t 2550 / 2570). GGC_RA3_SP_OBJFILTER_OLD=1: as before (no leap: ready).
+# Expectations: ours (the E114 11-30 calibrations spr2c1..c3, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); which
+# Sickle and when follows the computer's own choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard
+faction: Soviet Allies
+0: spawn s1 p2 SovietAntiInfantryVehicle at 1600 1200
+0: spawn s2 p2 SovietAntiInfantryVehicle at 1660 1200
+0: spawn s3 p2 SovietAntiInfantryVehicle at 1720 1200
+0: spawn s4 p2 SovietAntiInfantryVehicle at 1780 1200
+0: spawn s5 p2 SovietAntiInfantryVehicle at 1600 1260
+0: spawn s6 p2 SovietAntiInfantryVehicle at 1660 1260
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: squad ia p3 AlliedAntiInfantryInfantry 12 at 3800 1700 spacing 30
+0: squad ib p3 AlliedAntiInfantryInfantry 12 at 4300 1600 spacing 30
+4000: expect s4 ready RA3_SpecialPower_TriggerLeap
+5100: ifr4new GGC_RA3_SP_OBJFILTER_OLD expect s4 notready RA3_SpecialPower_TriggerLeap
+5100: ifr4old GGC_RA3_SP_OBJFILTER_OLD expect s4 ready RA3_SpecialPower_TriggerLeap
+5140: ifr4new GGC_RA3_SP_OBJFILTER_OLD expect s4 notready RA3_SpecialPower_TriggerLeap
+5140: ifr4old GGC_RA3_SP_OBJFILTER_OLD expect s4 ready RA3_SpecialPower_TriggerLeap
+5150: quit

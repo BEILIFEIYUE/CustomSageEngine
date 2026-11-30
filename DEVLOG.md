@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 技能目标合法性包：技能命令照原版逐单位检查（SPT-1..8 / 16）+ 充能截断（SPT-9）+ 共享计时（SPT-10）
+- **现象**：玩家和电脑能把技能放到原版会拒的地方（看不见的地方、纳米蜂巢罩里、地图边、水里、建筑上、自己身上……），而且照样充能；日本变形单位在罩里、桥下照样变形；0.5 s 的钻洞开关我们 8 帧原版 7 帧；两座纳米蜂巢各算各的冷却。
+- **原因**：原版每个单位收到技能命令（510..513 / 562）时跑一条检查链（81D5E0 → 7D9910 地点 / 7D9C50 物体 / 7D9DB0 无目标），不过就丢命令不充能，我们只做了其中几环；ReloadTime 换帧我们进一、原版截断；SHARED_SYNC 我们没导入。
+- **依据**：r43_result_A.md 四（E105，第 43 轮 IDA：7D9910 / 7D9C50 / 7D9DB0 / 7204C0 / 70A610 / 98FEF0 / 7D46D0 / 6EBEE0 / 6EBF70 / 6EC330 / 6EC2A0 / 7205F0 / 6EC190 / 839C50 / 83BA20 / 720300 / 845430，E1 + E2）、sp_audit_1130-续 四（E97）。
+- **改动**：规则 4 下十个开关（=1 照旧）：GGC_RA3_SP_SHROUD_OLD（SPT-1 看不见）、GGC_RA3_SP_NANOSWARM_OLD（SPT-2 罩，按罩半径 STAND-IN）、GGC_RA3_SP_USERSTATE_OLD（SPT-6 CLONED / OUT_OF_PHASE / 扛旗 / 桥下）、GGC_RA3_SP_TERRAIN_OLD（SPT-3 地图边 / 水 / 可走 / 悬崖 / 障碍）、GGC_RA3_SP_FORBIDDEN_OLD（SPT-4 禁区）、GGC_RA3_SP_OBJFILTER_OLD（SPT-5 / 16 TargetType、过滤器、模型状态、不打自己）、GGC_RA3_CASTLIMIT_OLD（SPT-7 距离）、GGC_RA3_SP_CMDCHECK_OLD（SPT-8 命令路径问 canUseSpecialPower）——这八个合成 SpecialPowerModule::ra3TargetValid，只在 RA3Commands（玩家；原版录像回放时所有玩家的命令只记日志照放；人类界面发的命令 TargetType 不符只记 "would refuse (UI shape, BTN-3 pending)" 照放，场景工具 postScenarioPower / uiability 和电脑照拒）和 RA3Orders（电脑）调，不进模块；GGC_RA3_SP_RELOAD_TRUNC_OLD（SPT-9 帧 = (Int)(秒 × 15)，有折算 max(1, 截断)）；GGC_RA3_SP_SHAREDSYNC_OLD（SPT-10 玩家共享计时，新键 RA3SharedSync，Player::ra3HasSharedPowerTimer）。导入只写新键（RA3TargetType、Flags 各位、RA3RadiusLogic、禁区、模型状态、RA3CastRange、RA3ReloadSeconds、RA3SharedSync），规则 3 不读。电脑微操（RA3AIMicro atPositionOf，同 GGC_RA3_SP_OBJFILTER_OLD）：TargetType 是地点的技能即使命令 Options 没有 NEED_TARGET_POS 也在地点放（镰刀跳：以前"围着自己"发无目标命令，原版 7D9DB0 会拒，E1；技能吃地点的 AOE 命令正好是写了 AoeAttackPowerLocationPreference 的那些，E2）；电脑往看不见的地方放生产回扣照拒（原版电脑选点看不看可见没有证据，交第 44 轮；d 下电脑几乎用不出回扣）。新场景 sp_shroud、sp_nanoswarm、sp_userstate、sp_terrain、sp_timebomb、sp_objfilter、sp_castlimit、sp_cmdcheck、reload_trunc、sp_sharedsync、sp_ai_leap。内存池 790 不变。
+- **冒烟 e114sps2**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志真新报错 0（一行粒子说明 "TerrorEnter" 被 "error" 配上，不是报错）；11 个新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 250 / nx 11）CRC 0 差，m4n o = h；d = h（g3）；原版回放 0 条"would refuse"、CRC = h；g4 新红 0、ax 新红 0，现有场景期望没动；只记录：电脑局 10 / 21、br 5、g4 5（ai2、aiwalls、pf_survey2 / 3 / 5）、ax 1（ai_demolish_wall）、m4n（1501 帧起）。
+- **没做 / 交协调方**：SPT-11（DO_NOT_REACQUIRE_TARGET）、70A9C0、罩的格子标志（按半径替身）；AOE 选点规则（替身：范围内最值钱的敌人）和电脑选点看不看可见（第 44 轮）；BTN-3 做完后界面包要拿掉人类路径的 TargetType 豁免（STP-20）。
+- **记录**：claude_docs/sptpkg_1130.md、sptpkg_rows.txt；E114 做，协调方批。
+- **改动文件**：SpecialPower.h / .cpp、SpecialPowerModule.h / .cpp、RA3Commands.h / .cpp、RA3Orders.cpp、RA3AIMicro.cpp、RA3Game.cpp、RA3Superweapons.h / .cpp、Player.h / .cpp、SageObjectImport.cpp，11 个新场景，DEVLOG.md。
+
 ### 红警 3 · 规则 4 种子包：原版录像场景用录像头的种子（SD-1）+ 逐签日志（SD-8）
 - **现象**：原版录像场景（orig_*）一律用种子 1234，逻辑随机流从第一签起就和原版不同，逐签对照无从下手；我们的 `[rnd]` 日志只有调用点，看不出流走到哪一签。
 - **原因**：ra3orig.py 不传录像头里的 `SD=`，RA3Game::startSkirmish 写死 `setSeed(1234)`。

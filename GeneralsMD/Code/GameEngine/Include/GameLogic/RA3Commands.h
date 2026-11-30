@@ -79,6 +79,9 @@ void postStance(const std::vector<const Object *> &objects, Int stance);
 /// a power (a unit's ability, a building's, the spell book's) from that object: at a place, at an object, or neither;
 /// angle: the way it goes (INVALID_ANGLE: none)
 void postPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle);
+/// (rules 4, E114 11-30, round 2) the same from the scenario tool: a 7th argument 1, so that a TargetType that does not fit is
+/// refused (SpecialPowerModule::ra3TargetValid); the interface's (postPower: none) is only logged, BTN-3 pending
+void postScenarioPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle);
 void postRallyPoint(const Object *building, const Coord3D &where);
 
 // --- Generals' messages, as the control bar sends them ---

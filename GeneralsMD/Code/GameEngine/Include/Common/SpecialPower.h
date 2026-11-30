@@ -164,6 +164,38 @@ public:
 	/// OpenCNC (Red Alert 3, 2026-10-30, test6): what it may be aimed at, when its Flags have NEEDS_OBJECT_FILTER (its
 	/// ObjectFilter: the Cryocopter's Shrink ray takes any vehicle, its own side's too); null: none
 	const WeaponObjectFilter *getRA3ObjectFilter() const { return getFO()->m_ra3ObjectFilter; }
+	/// OpenCNC (rules 4, E114 11-30, the special-power target validity package; claude_docs/sptpkg_1130.md, r43_result_A 4.x)
+	/// what the original's per-unit check of a power command reads (7D9910 / 7D9C50 / 7D9DB0, 70A610), as the importer writes
+	/// it; read only under rules 4 (SpecialPowerModule::ra3TargetValid, the recharge): its TargetType (0 LOCATION, 1
+	/// LOCATION_AND_ANGLE, 2 OBJECT, 3 OBJECT_OR_LOCATION, 4 NONE; -1: not given, then nothing is asked), its Flags'
+	/// FOGGED_SHROUDED_CELLS_OK, NOT_IN_NANOSWARM, CANNOT_LEAVE_ENCLOSURE, NOT_WHILE_BENEATH_BRIDGE, IGNORE_MAP_EXTENTS, WATER_OK,
+	/// PATHABLE_ONLY, NOT_CLIFF_CELL, NOT_ON_OBSTACLES, NO_FORBIDDEN_MODEL_STATES, CANNOT_TARGET_SELF, its RadiusCursorRadius as
+	/// it is (the logic's: 6EBEE0 / 6EBF70 / 6EC330 / 83C7B0), its ForbiddenObjectFilter and ForbiddenObjectRange (with
+	/// NO_FORBIDDEN_OBJECTS; null: none), its DisallowedTargetModelStates (with NO_FORBIDDEN_MODEL_STATES), its Max / MinCastRange
+	/// (with LIMIT_DISTANCE), its ReloadTime in seconds as it is (-1: not given)
+	Int getRA3TargetType() const { return getFO()->m_ra3TargetType; }
+	Bool ra3FoggedCellsOK() const { return getFO()->m_ra3FoggedCellsOK; }
+	Bool ra3NotInNanoswarm() const { return getFO()->m_ra3NotInNanoswarm; }
+	Bool ra3CannotLeaveEnclosure() const { return getFO()->m_ra3CannotLeaveEnclosure; }
+	Bool ra3NotWhileBeneathBridge() const { return getFO()->m_ra3NotWhileBeneathBridge; }
+	Bool ra3IgnoreMapExtents() const { return getFO()->m_ra3IgnoreMapExtents; }
+	Bool ra3WaterOK() const { return getFO()->m_ra3WaterOK; }
+	Bool ra3PathableOnly() const { return getFO()->m_ra3PathableOnly; }
+	Bool ra3NotCliffCell() const { return getFO()->m_ra3NotCliffCell; }
+	Bool ra3NotOnObstacles() const { return getFO()->m_ra3NotOnObstacles; }
+	Bool ra3NoForbiddenModelStates() const { return getFO()->m_ra3NoForbiddenModelStates; }
+	Bool ra3CannotTargetSelf() const { return getFO()->m_ra3CannotTargetSelf; }
+	Real getRA3RadiusLogic() const { return getFO()->m_ra3RadiusLogic; }
+	const WeaponObjectFilter *getRA3ForbiddenObjectFilter() const { return getFO()->m_ra3ForbiddenObjectFilter; }
+	Real getRA3ForbiddenObjectRange() const { return getFO()->m_ra3ForbiddenObjectRange; }
+	const std::vector<AsciiString> &getRA3DisallowedTargetModelStates() const { return getFO()->m_ra3DisallowedTargetModelStates; }
+	Bool ra3HasCastRange() const { return getFO()->m_ra3CastRange[0] >= 0.0f; }
+	Real getRA3MaxCastRange() const { return getFO()->m_ra3CastRange[0]; }
+	Real getRA3MinCastRange() const { return getFO()->m_ra3CastRange[1]; }
+	Real getRA3ReloadSeconds() const { return getFO()->m_ra3ReloadSeconds; }
+	/// (SPT-10 / R43A-6) its timer is its player's, one for all its objects with it (SHARED_SYNC: the importer's RA3SharedSync, not
+	/// Generals' SharedSyncedTimer, which rules 3 would read too): under rules 4, unless GGC_RA3_SP_SHAREDSYNC_OLD=1
+	Bool ra3SharedSync() const;
 
 private:
 
@@ -207,9 +239,29 @@ private:
 	std::vector<AsciiString> m_ra3DepForbiddenConditions;	///< (model conditions, the engine's names)
 	std::vector<AsciiString> m_ra3DepRequiredConditionsAny;
 	std::vector<AsciiString> m_ra3DepRequiredStatusAny;	///< (Red Alert 3's statuses)
+	Int	m_ra3TargetType;	///< OpenCNC (rules 4, E114 11-30): getRA3TargetType and the others after it
+	Bool	m_ra3FoggedCellsOK;
+	Bool	m_ra3NotInNanoswarm;
+	Bool	m_ra3CannotLeaveEnclosure;
+	Bool	m_ra3NotWhileBeneathBridge;
+	Bool	m_ra3IgnoreMapExtents;
+	Bool	m_ra3WaterOK;
+	Bool	m_ra3PathableOnly;
+	Bool	m_ra3NotCliffCell;
+	Bool	m_ra3NotOnObstacles;
+	Bool	m_ra3NoForbiddenModelStates;
+	Bool	m_ra3CannotTargetSelf;
+	Real	m_ra3RadiusLogic;
+	const WeaponObjectFilter *m_ra3ForbiddenObjectFilter;	///< (never freed: one per power)
+	Real	m_ra3ForbiddenObjectRange;
+	std::vector<AsciiString> m_ra3DisallowedTargetModelStates;	///< (model conditions, the engine's names)
+	Real	m_ra3CastRange[2];	///< MaxCastRange, MinCastRange (max < 0: not given)
+	Real	m_ra3ReloadSeconds;
+	Bool	m_ra3SharedSync;
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 	static void parseRA3ObjectFilter( INI *ini, void *instance, void *store, const void *userData );
+	static void parseRA3CastRange( INI *ini, void *instance, void *store, const void *userData );	///< (rules 4, E114) "<max> <min>"
 
 };
 

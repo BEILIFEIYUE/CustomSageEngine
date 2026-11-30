@@ -3772,6 +3772,17 @@ void Player::expressSpecialPowerReadyFrame( const SpecialPowerTemplate *temp, Un
 	addNewSharedSpecialPowerTimer( temp, frame );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E114 11-30, SPT-10): see Player.h */
+//-------------------------------------------------------------------------------------------------
+Bool Player::ra3HasSharedPowerTimer( const SpecialPowerTemplate *temp ) const
+{
+	for( SpecialPowerReadyTimerList::const_iterator it = m_specialPowerReadyTimerList.begin(); it != m_specialPowerReadyTimerList.end(); ++it )
+		if( it->m_templateID == temp->getID() )
+			return TRUE;
+	return FALSE;
+}
+
 
 
 

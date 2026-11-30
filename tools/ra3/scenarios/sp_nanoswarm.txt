@@ -1,0 +1,43 @@
+# Rules 4, the special-power target validity package (E114 11-30; claude_docs/sptpkg_1130.md; r43_result_A 4.2 (2), SPT-2 /
+# R43A-3; 7D46D0 / 7D9DB0, E1): NOT_IN_NANOSWARM refuses a command whose point is in a nanoswarm dome: a power at a place (its
+# place), at an object (the object's place), and one without a target (its user's own place: the Japanese transforms do not
+# transform in a dome). The dome: NanoSwarmHiveEffect (RA3EncloseUpdate, radius 300), put down by hand round the first
+# Striker-VX (tg); the second (t2) stands 600 off. STAND-IN: the dome by its radius (RA3EncloseUpdate::domeAt; the original's
+# pathfinding cell flag 0x20000, its writer E0). Commands as the player's (messages: RA3Commands): tg's transform refused
+# (still ready, not transformed), t2's carried out; the Emperor's Resolve (rank 1, the spell book) at a place in the dome
+# refused, next to the infantry outside carried out. GGC_RA3_SP_NANOSWARM_OLD=1: as before (all carried out).
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Japan Soviet
+0: anchor at 1520 1980
+0: spawn tg me JapanAntiAirVehicleTech1 near start -420 -140 facing 0
+0: spawn t2 me JapanAntiAirVehicleTech1 near start -420 460 facing 0
+0: spawn i1 me JapanAntiInfantryInfantry near start 300 600 facing 0
+0: spawn dm me NanoSwarmHiveEffect near tg 0 0 facing 0
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
+3: protocol PlayerTech_Japan_PointDefenseDrones
+4: protocol PlayerTech_Japan_EmperorsRage_Rank1
+3: tg stop
+3: t2 stop
+8: expect spellbook canuse RA3_SpecialPowerJapanEmperorsResolve_L1
+6: expect objects NanoSwarmHiveEffect = 1
+10: tg ability RA3_SpecialPower_JAAVT1_Transform
+10: t2 ability RA3_SpecialPower_JAAVT1_Transform
+20: ifr4new GGC_RA3_SP_NANOSWARM_OLD expect tg ready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4new GGC_RA3_SP_NANOSWARM_OLD expect tg nostatus TRANSFORMATION_TOGGLE_STATE
+20: ifr4old GGC_RA3_SP_NANOSWARM_OLD expect tg notready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4old GGC_RA3_SP_NANOSWARM_OLD expect tg status TRANSFORMATION_TOGGLE_STATE
+20: expect t2 notready RA3_SpecialPower_JAAVT1_Transform
+20: expect t2 status TRANSFORMATION_TOGGLE_STATE
+30: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 near tg 30 0
+35: ifr4new GGC_RA3_SP_NANOSWARM_OLD expect spellbook ready RA3_SpecialPowerJapanEmperorsResolve_L1
+35: ifr4old GGC_RA3_SP_NANOSWARM_OLD expect spellbook notready RA3_SpecialPowerJapanEmperorsResolve_L1
+40: spellbook charge RA3_SpecialPowerJapanEmperorsResolve_L1
+45: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 near i1 0 0
+50: expect spellbook notready RA3_SpecialPowerJapanEmperorsResolve_L1
+60: quit
