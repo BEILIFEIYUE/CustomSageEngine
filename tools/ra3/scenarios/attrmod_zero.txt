@@ -1,0 +1,41 @@
+# attrmod_zero (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_ZERO_OLD; claude_docs/attrmodpkg_1130.md): AM-5.
+# As the original: a SPEED fold of 0 makes the top speed 0 (75C8C0, E1: within the override first, then times the fold; no
+# least speed), a RATE_OF_FIRE fold of 0 makes the weapon's delays 0 frames (6F8FE0, E2: the x87 truncation of the draw over 0;
+# 7BDF60 / 7136A0: the reload or cool down over at once).
+#   m: a Hammer going east, the Terror Drone's hold (AttributeMod_SovietScoutParalyzeWeapon: SPEED 0, 1.2 s) at 10: it stands
+#      (moved < 0.05 from 11 to 26); was at least 1 % of its speed (it rolls on).
+#   g: a Hammer frozen at the Cryo beam's tenth level (AttributeModifer_CryoBeam_10: SPEED 0, RATE_OF_FIRE 0; the beam also
+#      disables it, the cheat here does not) shooting at an enemy Hammer: it fires on with no delay (more shots); was 1 % of its
+#      rate (none after the first). k: the same without it.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn m me SovietAntiVehicleVehicleTech1 near start -420 -400 facing 0
+0: spawn r me SovietAntiVehicleVehicleTech1 near start -420 -250 facing 0
+0: spawn g me SovietAntiVehicleVehicleTech1 near start -420 100 facing 0
+0: spawn k me SovietAntiVehicleVehicleTech1 near start -420 300 facing 0
+0: spawn gt enemy SovietAntiVehicleVehicleTech1 near g 160 0 facing 180
+0: spawn kt enemy SovietAntiVehicleVehicleTech1 near k 160 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+4: gt stop
+4: kt stop
+5: m move near m 600 0
+5: r move near r 600 0
+10: m addmodifier AttributeMod_SovietScoutParalyzeWeapon
+11: expect m modifier SPEED = 0
+11: measure m
+11: measure r
+26: ifr4new GGC_RA3_ATTRMOD_ZERO_OLD expect m moved < 0.05
+26: ifr4old GGC_RA3_ATTRMOD_ZERO_OLD expect m moved > 0.5
+26: expect r moved > 20
+40: g addmodifier AttributeModifer_CryoBeam_10
+41: expect g modifier RATE_OF_FIRE = 0
+41: measure g
+41: measure k
+42: g attack gt
+42: k attack kt
+100: ifr4new GGC_RA3_ATTRMOD_ZERO_OLD expect g shots > 10
+100: ifr4old GGC_RA3_ATTRMOD_ZERO_OLD expect g shots < 2
+100: expect k shots > 0
+101: quit

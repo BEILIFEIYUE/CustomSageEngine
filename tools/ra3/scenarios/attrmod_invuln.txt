@@ -1,0 +1,40 @@
+# attrmod_invuln (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_ARMORSTEP_OLD; claude_docs/attrmodpkg_1130.md):
+# AM-19 / AR-7 (b). As the original (75BF70, E1 + E2): under the Iron Curtain (AttributeModifier_IronCurtain: INVULNERABLE and
+# Red Alert 3's status UNDER_IRON_CURTAIN) a hit is not stopped but made 0.0001 before the type's coefficient, with all a hit
+# brings; ARMOR multiplies after the coefficient, and never a heal.
+#   t: an enemy Hammer (550) under the Iron Curtain takes a hit of 60 CANNON (the test verb "damage", through
+#      Object::attemptDamage as a weapon's damage comes): 0.0001 x the coefficient off (549.9999); was not touched (550). t2
+#      without it loses 60 x the coefficient either way. (A Hammer's shell fired at t does not reach it at all either way: the
+#      warhead's InvalidTargetStatus has UNDER_IRON_CURTAIN by the schema; reported only.)
+#   v: at half its health (275), marked by the target painter (AttributeMod_TargetPainted: ARMOR 1.5), healed 100 (HEALING):
+#      375; was 425 (the heal times ARMOR).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn x1 me SovietAntiVehicleVehicleTech1 near start -420 -140 facing 0
+0: spawn t enemy SovietAntiVehicleVehicleTech1 near x1 140 30 facing 180
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near x1 140 -60 facing 180
+0: spawn v me SovietAntiVehicleVehicleTech1 near start -420 200 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+5: t stop
+5: t2 stop
+10: t addmodifier AttributeModifier_IronCurtain
+11: expect t modified AttributeModifier_IronCurtain
+11: expect t status UNDER_IRON_CURTAIN
+12: t damage 60 CANNON by x1
+12: t2 damage 60 CANNON by x1
+13: report t t2
+13: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect t health < 550
+13: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect t health > 549.99
+13: ifr4old GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect t health >= 550
+13: expect t2 health = 490
+20: x1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon t
+40: report t
+20: v health 50
+21: v addmodifier AttributeMod_TargetPainted
+22: v damage 100 HEALING
+23: report v
+23: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 375
+23: ifr4old GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 425
+41: quit

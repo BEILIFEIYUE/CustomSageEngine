@@ -119,7 +119,8 @@ void SupplyCenterDockUpdate::onDockReached( Object* docker )
 /** OpenCNC (rules 4, E91 11-29, R42B-14; 755490 -> 6EE260, E1: the boxes' value v taken, (int)(float)(ValueMultiplier x (double)(v
 	* x the refinery's 4DAA10(13) fold))) a refinery with a PRODUCTION attribute modifier (the Cryo beam's 0.8 .. 0.0001) takes that
 	* much less for a load. STAND-IN: ValueMultiplier (data +28: the XSD's default 1.0, no object writes it) 1.0; the fold as our
-	* pool multiplies them (AM-1); the load paid at once as before (755490 pays it out over the unload). TerrainResourceBehavior
+	* pool folds them (4DAA10; E92 11-30, AM-1; GGC_RA3_ATTRMOD_FOLD_OLD=1: the product, the STAND-IN before); the load paid at
+	* once as before (755490 pays it out over the unload). TerrainResourceBehavior
 	* (74CF10: no Red Alert 3 object has one) and SlaughterHordeContain (7D37F0: we have not made it) have no reader here.
 	* GGC_RA3_ATTRMOD_INCOME_OLD=1: as before */
 // ------------------------------------------------------------------------------------------------

@@ -998,7 +998,8 @@ UpdateSleepTime ProductionUpdate::update()
 
 	// OpenCNC (rules 4, E83 11-29, AM-9; 6F4C30, E1: 4DAA10(the pool, 13) found -> (int)(float)((float)frames / its value)) a
 	// factory with a PRODUCTION attribute modifier (the Cryo beam's AttributeModifer_CryoBeam_02 .. _10: 0.8 .. 0.0001) takes
-	// that much longer, a unit or an upgrade; STAND-IN: the value as our pool multiplies them (AM-1: 4DAA10's fold); never under
+	// that much longer, a unit or an upgrade; the value: the pool's fold (4DAA10; E92 11-30, AM-1; GGC_RA3_ATTRMOD_FOLD_OLD=1: the
+	// product, the STAND-IN before); never under
 	// one frame (6F4870). GGC_RA3_ATTRMOD_PRODUCTION_OLD=1: none, as before
 	if( ra3AttrModProductionOn() )
 	{

@@ -1605,6 +1605,15 @@ public:
 			}
 			if (m_type < 0 || m_duration == 0)
 				return;
+			// OpenCNC (rules 4, E92 11-30, AM-12; R42B-22: 7CFA60, E1) an EMP does nothing (no disable, no FX) to one whose
+			// RESIST_EMP fold is over 0 (the Nanoswarm Hive's 100 %). GGC_RA3_ATTRMOD_RESIST_EMP_OLD=1: disabled, as before
+			if (m_type == DISABLED_EMP && RA3AttributeModifierPool::resistEmpOn())
+				if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
+				{
+					Real fold = 0.0f;
+					if (pool->fold(RA3AttributeModifierPool::RESIST_EMP, fold) && fold > 0.0f)
+						return;
+				}
 			const UnsignedInt until = TheGameLogic->getFrame() + m_duration;
 			if (victim->getDisabledUntil((DisabledType)m_type) < until)
 				victim->setDisabledUntil((DisabledType)m_type, until);

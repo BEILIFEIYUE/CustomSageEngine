@@ -63,6 +63,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: a top speed of 0)
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
@@ -2007,7 +2008,8 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 	Real curSpeed = physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
-	if (!airborne && curSpeed > maxSpeed/10)
+	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
+	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
@@ -2306,7 +2308,8 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 	Real curSpeed = physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
-	if (!airborne && curSpeed > maxSpeed/10)
+	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
+	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)

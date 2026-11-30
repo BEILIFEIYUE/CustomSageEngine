@@ -1,0 +1,20 @@
+# attrmod_broadcast (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_BROADCAST_OLD; claude_docs/attrmodpkg_1130.md):
+# AM-11. As the original (6F2800, E1): a Mirage tank's field (InvisibilityBroadcastUpdate, BroadcastRange 175) reaches its
+# BROADCAST_RANGE fold times as far: shrunk (AttributeMod_AlliedSupportAircraftShrinkRay: 0.5) 87.5. c1 80 from it is hidden
+# either way; c2 130 from it (0.74 of 175) is no longer (was hidden).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn m2 me AlliedAntiVehicleVehicleTech3 near start -470 -400 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near m2 80 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near m2 0 130 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+4: m2 addmodifier AttributeMod_AlliedSupportAircraftShrinkRay
+5: m2 ability RA3_SpecialPower_ToggleMirageField
+30: expect m2 modified AttributeMod_AlliedSupportAircraftShrinkRay
+30: expect c1 status STEALTHED
+30: ifr4new GGC_RA3_ATTRMOD_BROADCAST_OLD expect c2 nostatus STEALTHED
+30: ifr4old GGC_RA3_ATTRMOD_BROADCAST_OLD expect c2 status STEALTHED
+35: quit

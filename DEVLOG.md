@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 属性修改器包：折算和叠层、秒→帧、0 值、铁幕 0.0001 / ARMOR 的位置、BROADCAST_RANGE、RESIST_EMP（AM-1 / 4 / 5 / 10 / 11 / 12 / 17 / 19、AR-7 (b)、R42B-4..9 / 21 / 22）
+- **现象**：老兵坦克吃磁暴加成我们按连乘 2.5，原版 2.25；棱镜加成叠两层我们 2.8125，原版 2.25；0.5 s 的修改器我们挂 8 帧，原版 7 帧；恐怖机器人瘫痪的坦克我们按 1 % 速度还在滚，原版当场停；冷冻十级（射速 0）我们延时 × 100，原版延时 0；铁幕下我们完全不受伤也不触发受击，原版每下掉 0.0001 × 系数、照常受击；被目标指示的车修理我们 × 1.5，原版不乘；缩小射线不缩幻影坦克的隐形场；纳米蜂巢里的车照样被 EMP。
+- **原因**：池一直是"同名每挂一条、全部连乘"的简化；秒→帧用 ceil；SPEED / ROF 夹 1 % 怕除零；INVULNERABLE / ARMOR 放在 Object::attemptDamage 开头；BROADCAST_RANGE、RESIST_EMP 没有读者。
+- **依据**：r42_result_B.md 一 / 三（4ECC60 / 4DAA10 / 4DA950 / 4E5F30 / 4E5C10 / 4E8C40 / 4D49D0 / 75C8C0 / 6F8FE0 / 75BF70 / 6F2800 / 7CFA60，E1 + E2）、r42_result_B-续 六-1；x87 PC_24（985060，r32 C；t42 E3）；标定 e92amc1 / e92amc2。
+- **改动**：规则 4 下六个开关（=1 照旧）：GGC_RA3_ATTRMOD_FOLD_OLD（池一个修改器一条记录 + 层数，存档版本 5；再挂到期帧总是改新值、再放 StartFX，上限 > 1 层数 +1 不封顶；折算 (1 + Σ(v − 1)·n) × Π v^n，每条取第一条同类型，n = min(上限, 层数)，单精度；只算现在 < 到期且类别没被压的；HEALTH_MULT 每层 × v / ÷ v；按名去 = 去一层；describe 不列到期的；E83 PRODUCTION、E91 INCOME 经它读到新折算）；GGC_RA3_ATTRMOD_FRAMES_OLD（时长 trunc(15 × 秒)，≤ 0 永久）；GGC_RA3_ATTRMOD_ZERO_OLD（不夹 1 %：运动器顶速先夹 override 再乘池的 SPEED 折算（读时算）；射速 0 → 0 帧；客户端颠簸顶速 0 不除）；GGC_RA3_ATTRMOD_ARMORSTEP_OLD（ActiveBody::ra3ArmorStep（75BF70，护甲包接着用）：HEALING 原量；INVULNERABLE + 状态 UNDER_IRON_CURTAIN → 0.0001，再 × 类型系数，非估算非 FORCE × ARMOR 折算；Object::attemptDamage 不再返回 / 不乘）；GGC_RA3_ATTRMOD_BROADCAST_OLD（隐形场半径 × BROADCAST_RANGE 折算）；GGC_RA3_ATTRMOD_RESIST_EMP_OLD（RESIST_EMP 折算 > 0 不吃 EMP）。场景测试动词 `<物体> damage <量> <类型> [by <物体>]`。新场景 attrmod_fold / attrmod_frames / attrmod_zero / attrmod_invuln / attrmod_resistemp / attrmod_broadcast。现有场景期望没动。没做：让分（局里没有输入）、ReplaceInCategoryIfLongest（数据 0 处）。
+- **冒烟 e92ams1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组相同）；加载日志 0 新；新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 222）CRC 0 差，m4n o = h；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 10 / 21、br 5、g4 4（pf_survey2 / 3 / 5、selfabilities）、ax 2（dog_hold、orig_test5）、m4n（d ≠ h，各 270，第一处 1301 帧）；g4 / ax 新红 0。
+- **记录**：claude_docs/attrmodpkg_1130.md、attrmodpkg_rows.txt；E92 做，协调方批。
+- **改动文件**：RA3AttributeModifierPool.h / .cpp、Object.cpp、ActiveBody.h / .cpp、Weapon.cpp、Locomotor.h / .cpp、Drawable.cpp、RA3InvisibilityBroadcastUpdate.cpp、WeaponEffect.cpp、ProductionUpdate.cpp（注释）、SupplyCenterDockUpdate.cpp（注释）、RA3Game.cpp（测试动词），新场景 6 个，DEVLOG.md。
+
 ### 红警 3 · 规则 4 生产队列包二：队列重查从队尾、科技来源（结果 6）、ObjectFilter 数法、精炼厂 PRODUCTION（R42C-10 / 11 / 13 / 20、GD-2 / 5 / 6、MC1-4、R42B-14）
 - **现象**：三辆天启造着时炸实验室，我们先取消第一辆（钱马上退），原版从队尾先取消第三辆；队首暂停时我们照样拿队首重查、当场取消，原版只看正在造的那一项；盟军建造场被 EMP，我们的工厂照造二级单位，原版不能排、排着的停住（不取消）、后面的别的单位照造；建造场被炸，我们的工厂留着安全许可照造，原版工厂失去许可、排着的二级单位被取消；建造场低电时我们照样能排电厂，原版不能；冷冻的精炼厂我们一车照拿 250，原版 × 折算。
 - **原因**：1c29dcf16 的重查是简化版（看队首、从头往后）；接收器不记来源、没有结果 6；ObjectFilter 那一行一直按模板数（死的、低电的也算）；E83 的 PRODUCTION 只接了工厂生产时间这一个读者。

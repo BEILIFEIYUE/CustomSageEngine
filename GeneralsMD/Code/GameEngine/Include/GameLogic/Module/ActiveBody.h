@@ -76,6 +76,9 @@ public:
 
 	virtual void attemptDamage( DamageInfo *damageInfo ) override;		///< try to damage this object
 	virtual Real estimateDamage( DamageInfoInput& damageInfo ) const override;
+	/// OpenCNC (rules 4, E92 11-30, AM-19; 75BF70) the original's armor step: what a hit of `in` comes to (estimate: for a guess,
+	/// no side scalar, no ARMOR); attemptDamage's unless GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1. Shared with the armor package (six-3)
+	Real ra3ArmorStep( const DamageInfoInput &in, Bool estimate ) const;
 	virtual void attemptHealing( DamageInfo *damageInfo ) override;		///< try to heal this object
 	virtual Real getHealth() const override;													///< get current health
 	virtual BodyDamageType getDamageState() const override;

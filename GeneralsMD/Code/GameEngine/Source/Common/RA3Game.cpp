@@ -4140,6 +4140,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				TheWeaponStore->createAndFireTempWeapon(wt, o, target);
 				continue;
 			}
+			if (w[1] == "damage" && w.size() >= 4)
+			{
+				// OpenCNC (rules 4, E92 11-30, AM-19; a test's cheat) "<unit> damage <amount> <TYPE> [by <unit>]": a hit of that much
+				// of that damage type (the engine's names: CANNON, HEALING ...) through Object::attemptDamage, as a weapon's damage
+				// comes there (no weapon's filters: the Iron Curtain's target is reached)
+				const Int type = DamageTypeFlags::getSingleBitFromName(w[3].c_str());
+				const Object *by = w.size() >= 6 && w[4] == "by" ? unitByName(w[5]) : nullptr;
+				if (type < 0)
+				{
+					scn("t=%u line %d: %s: no damage type %s", t, c.line, w[0].c_str(), w[3].c_str());
+					continue;
+				}
+				DamageInfo damage;
+				damage.in.m_damageType = (DamageType)type;
+				damage.in.m_deathType = DEATH_NORMAL;
+				damage.in.m_sourceID = by ? by->getID() : INVALID_ID;
+				if (by && by->getControllingPlayer())
+					damage.in.m_sourcePlayerMask = by->getControllingPlayer()->getPlayerMask();
+				damage.in.m_amount = (Real)atof(w[2].c_str());
+				o->attemptDamage(&damage);
+				continue;
+			}
 			if (w[1] == "kill")
 			{
 				o->kill();

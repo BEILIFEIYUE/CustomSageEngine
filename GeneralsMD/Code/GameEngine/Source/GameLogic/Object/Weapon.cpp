@@ -532,6 +532,11 @@ Int WeaponTemplate::getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest) 
 	const UnsignedInt lo = m_ra3Times[which][0], hi = m_ra3Times[which][1];
 	const Int drawn = (shortest || lo == hi) ? (Int)lo : GameLogicRandomValue((Int)lo, (Int)hi);
 	const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
+	// OpenCNC (rules 4, E92 11-30, AM-5; R42B-4: 6F8FE0 / 7BDF60 / 7136A0, E2) a rate of fire of 0 (the attribute modifiers' fold,
+	// no least one now): 0 frames (the x87 truncation of the draw over 0; the cool down or reload over at once). The division as
+	// before: the original's x87 is PC_24 (985060, r32 C; t42 E3), its quotient a float as ours. GGC_RA3_ATTRMOD_ZERO_OLD=1: as before
+	if (rateOfFire == 0.0f && RA3AttributeModifierPool::zeroOn())
+		return 0;
 	return (rateOfFire > 0.0f ? REAL_TO_INT_FLOOR(drawn / rateOfFire) : drawn) * step;
 }
 
@@ -864,6 +869,8 @@ Int WeaponTemplate::getDelayBetweenShots(const WeaponBonus& bonus) const
 	//CRCDEBUG_LOG(("WeaponTemplate::getDelayBetweenShots() - min:%d max:%d val:%d, bonusROF=%g/%8.8X",
 		//m_minDelayBetweenShots, m_maxDelayBetweenShots, delayToUse, bonusROF, AS_INT(bonusROF)));
 
+	if (bonusROF == 0.0f && RA3AttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5: a rate of fire 0, 0 frames)
+		return 0;
 	return REAL_TO_INT_FLOOR(delayToUse / bonusROF);
 }
 
@@ -872,6 +879,8 @@ Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 {
 	// yes, divide, not multiply; the larger the rate-of-fire bonus, the shorter
 	// we want the reload time to be.
+	if (bonus.getField(WeaponBonus::RATE_OF_FIRE) == 0.0f && RA3AttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5)
+		return 0;
 	return REAL_TO_INT_FLOOR(m_clipReloadTime / bonus.getField(WeaponBonus::RATE_OF_FIRE));
 }
 
@@ -884,6 +893,8 @@ Int WeaponTemplate::getClipReloadTimeForReload(const WeaponBonus& bonus) const
 	if (m_clipReloadTimeMax <= m_clipReloadTime)
 		return getClipReloadTime(bonus);	// (no random number: Zero Hour's weapons)
 	const Int reload = GameLogicRandomValue(m_clipReloadTime, m_clipReloadTimeMax);
+	if (bonus.getField(WeaponBonus::RATE_OF_FIRE) == 0.0f && RA3AttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5)
+		return 0;
 	return REAL_TO_INT_FLOOR(reload / bonus.getField(WeaponBonus::RATE_OF_FIRE));
 }
 
@@ -2794,7 +2805,10 @@ void Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags extraB
 	{
 		const Real rof = pool->multiplier(RA3AttributeModifierPool::RATE_OF_FIRE);
 		bonus.setField(WeaponBonus::DAMAGE, bonus.getField(WeaponBonus::DAMAGE) * pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT));
-		bonus.setField(WeaponBonus::RATE_OF_FIRE, bonus.getField(WeaponBonus::RATE_OF_FIRE) * (rof < 0.01f ? 0.01f : rof));
+		// OpenCNC (rules 4, E92 11-30, AM-5: 6F8FE0, E2) no least rate of fire: 0 makes the delays 0 frames (getRA3Frames).
+		// GGC_RA3_ATTRMOD_ZERO_OLD=1: no less than 1 %, as before
+		const Bool ra3Zero = RA3AttributeModifierPool::zeroOn();
+		bonus.setField(WeaponBonus::RATE_OF_FIRE, bonus.getField(WeaponBonus::RATE_OF_FIRE) * (rof < 0.01f && !ra3Zero ? 0.01f : rof));
 		bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * pool->multiplier(RA3AttributeModifierPool::RANGE));
 	}
 }

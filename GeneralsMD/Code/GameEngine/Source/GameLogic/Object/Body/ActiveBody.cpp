@@ -55,6 +55,8 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-19: ra3ArmorStep)
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/BridgeBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DamageModule.h"
@@ -292,6 +294,42 @@ void ActiveBody::validateArmorAndDamageFX() const
 		m_curDamageFX = set->getDamageFX();
 		m_curArmorSet = set;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E92 11-30, the attribute modifier package D: AM-19 / AR-7 (b); R42B-9: 75BF70, E1 + E2; shared with the armor
+	package, r42 result B part 2 six-3, which fills in its side scalar and its coefficients) the original's armor step, what a hit
+	of `in` does to this body (estimate: for a guess, no side scalar and no ARMOR):
+	  HEALING: the amount as it is (attemptHealing does its own)
+	  times the armor's side / rear scalar from where the source is (as before, before the coefficient: six-3 makes it 75BF70's)
+	  not UNRESISTABLE: an INVULNERABLE modifier with Red Alert 3's status 208 UNDER_IRON_CURTAIN on makes the amount 0.0001
+	  (replaced); times the type's coefficient (adjustDamage, as before: six-3's first match / raw value); not for a guess and
+	  not FORCE: times the ARMOR fold (0 taken as 0.0001)
+	So the Iron Curtain's target loses 0.0001 times its coefficient a hit, with all a hit brings (its attacker known, fought
+	back, the AI told), and healing is not scaled by ARMOR. attemptDamage's unless GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1 */
+Real ActiveBody::ra3ArmorStep( const DamageInfoInput &in, Bool estimate ) const
+{
+	validateArmorAndDamageFX();
+	if ( in.m_damageType == DAMAGE_HEALING )
+		return in.m_amount;
+	const Object *obj = getObject();
+	Real x = in.m_amount;
+	if ( !estimate && x > 0.0f )
+		if ( const Object *source = TheGameLogic->findObjectByID( in.m_sourceID ) )
+			x *= m_curArmor.directionalScalar( *obj->getPosition(), obj->getOrientation(), *source->getPosition() );
+	if ( in.m_damageType != DAMAGE_UNRESISTABLE )
+	{
+		const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( obj );
+		static const Int s_ironCurtain = RA3WeaponStatuses::statusIndex( "UNDER_IRON_CURTAIN" );
+		if ( pool && pool->has( RA3AttributeModifierPool::INVULNERABLE ) && RA3WeaponStatuses::isOn( obj, s_ironCurtain ) )
+			x = 0.0001f;
+		x = m_curArmor.adjustDamage( in.m_damageType, x );
+		Real armor = 1.0f;
+		if ( !estimate && in.m_damageType != DAMAGE_RA3_FORCE && pool && pool->fold( RA3AttributeModifierPool::ARMOR, armor ) )
+			x = ( armor == 0.0f ? 0.0001f : armor ) * x;
+	}
+	return x;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -550,6 +588,10 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	// Red Alert 3 armor: more damage from the side and from behind (engine armors have none)
 	if( damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING )
 		amount *= m_curArmor.directionalScalar( *getObject()->getPosition(), getObject()->getOrientation(), *damager->getPosition() );
+	// OpenCNC (rules 4, E92 11-30, AM-19 / AR-7 (b): 75BF70) the original's armor step instead (ra3ArmorStep: the side scalar, the
+	// Iron Curtain's 0.0001, the type's coefficient, ARMOR). GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1: the two above, as before
+	if ( RA3AttributeModifierPool::armorStepOn() )
+		amount = ra3ArmorStep( damageInfo->in, FALSE );
 
 	switch( damageInfo->in.m_damageType )
 	{

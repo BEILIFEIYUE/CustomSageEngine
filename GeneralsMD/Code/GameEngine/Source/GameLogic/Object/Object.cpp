@@ -1991,7 +1991,11 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 	{
 		if (damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
 		{
-			if (pool->has(RA3AttributeModifierPool::INVULNERABLE))
+			// OpenCNC (rules 4, E92 11-30, AM-19: 75BF70, E1 + E2) INVULNERABLE and ARMOR are the body's armor step's
+			// (ActiveBody::ra3ArmorStep: the Iron Curtain's 0.0001 a hit, ARMOR after the type's coefficient, none on healing).
+			// GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1: here, nothing taken and times ARMOR first, as before
+			const Bool ra3ArmorStepOn = RA3AttributeModifierPool::armorStepOn();
+			if (!ra3ArmorStepOn && pool->has(RA3AttributeModifierPool::INVULNERABLE))
 				return;
 			// (R5.10) an Athena cannon's shield around it takes what comes from outside
 			if (RA3ShieldSphereUpdate::absorbs(this, damageInfo))
@@ -1999,7 +2003,8 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			// (R6.8) a Nanoswarm Hive's dome: nothing gets through it either way
 			if (RA3EncloseUpdate::blocks(this, damageInfo))
 				return;
-			damageInfo->in.m_amount *= pool->multiplier(RA3AttributeModifierPool::ARMOR);
+			if (!ra3ArmorStepOn)
+				damageInfo->in.m_amount *= pool->multiplier(RA3AttributeModifierPool::ARMOR);
 		}
 	}
 

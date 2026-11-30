@@ -51,6 +51,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: the SPEED fold read when asked)
 #include "GameLogic/SageFsm.h"	// (F10 third, D-3: the native aircraft path)
 #include "Common/UnitTrace.h"
 #include "GameLogic/TerrainLogic.h"
@@ -865,6 +866,7 @@ Locomotor::Locomotor(const Locomotor& that)
 	m_maxSpeed = that.m_maxSpeed;
 	m_speedMultiplier = that.m_speedMultiplier;
 	m_ra3SpeedCap = that.m_ra3SpeedCap;
+	m_ra3SpeedFrom = that.m_ra3SpeedFrom;
 	m_maxAccel = that.m_maxAccel;
 	m_maxBraking = that.m_maxBraking;
 	m_maxTurnRate = that.m_maxTurnRate;
@@ -891,6 +893,7 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 		m_maxSpeed = that.m_maxSpeed;
 		m_speedMultiplier = that.m_speedMultiplier;
 		m_ra3SpeedCap = that.m_ra3SpeedCap;
+		m_ra3SpeedFrom = that.m_ra3SpeedFrom;
 		m_maxAccel = that.m_maxAccel;
 		m_maxBraking = that.m_maxBraking;
 		m_maxTurnRate = that.m_maxTurnRate;
@@ -1109,6 +1112,25 @@ Real Locomotor::getRA3TopSpeed(BodyDamageType condition) const
 		speed = m_template->getActualMaxSpeed();
 	else
 		speed = m_template->getActualMaxSpeedDamaged();
+
+	// OpenCNC (rules 4, E92 11-30, AM-5; R42B-4: 75C8C0, E1) the original's order: within the override first, then times the
+	// object's SPEED fold read now (RA3AttributeModifierPool::fold; no least speed: 0 stands). STAND-IN: the old mover's steps
+	// divide by no top speed (the thrust's own 0.01 floor), the new mover's (RA3MoverPath) do as the original's.
+	// GGC_RA3_ATTRMOD_ZERO_OLD=1: the multiplier the pool pushed (no less than 1 %), then the override, as before
+	if (RA3AttributeModifierPool::zeroOn())
+	{
+		const Real cap = getMaxSpeedOverride();
+		if (speed > cap)
+			speed = cap;
+		if (m_ra3SpeedFrom != INVALID_ID)
+			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(m_ra3SpeedFrom)))
+			{
+				Real fold = 1.0f;
+				if (pool->fold(RA3AttributeModifierPool::SPEED, fold))
+					speed = fold * speed;
+			}
+		return speed;
+	}
 
 	// (OpenCNC) a Red Alert 3 object's SPEED attribute modifiers
 	if (m_speedMultiplier != 1.0f)

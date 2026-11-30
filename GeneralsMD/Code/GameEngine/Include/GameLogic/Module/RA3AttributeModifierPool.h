@@ -38,6 +38,16 @@
 // A modifier's values multiply (two at 1.5 make 2.25). Read but not acted on yet: the other attribute types,
 // Category rules (ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive), RemoveWhenDisabledByTypes.
 //
+// OpenCNC (rules 4, E92 11-30, the attribute modifier package: r42 result B, part 2, six-1; claude_docs/attrmodpkg_1130.md) in
+// a Red Alert 3 game of rules 4, as the original (4ECC60 / 4DAA10 / 4E5C10 / 4E8C40, E1 + E2): one record a modifier with
+// layers (StackingLimit over 1: a layer more each time, the fold counts up to the limit); the fold of an attribute is
+// (1 + the sum of (v - 1) n of those at 1 or more) times the product of v^n of those under 1, each record's first value of
+// that type, only the live ones (before their end, their category not held); HEALTH_MULT a layer at a time; taken away a
+// layer at a time. Each part has its _OLD switch (=1: as above, before): GGC_RA3_ATTRMOD_FOLD_OLD (the records and the fold),
+// GGC_RA3_ATTRMOD_FRAMES_OLD (the frames: trunc(15 x seconds)), GGC_RA3_ATTRMOD_ZERO_OLD (no least SPEED / RATE_OF_FIRE),
+// GGC_RA3_ATTRMOD_ARMORSTEP_OLD (INVULNERABLE / ARMOR in the body's armor step), GGC_RA3_ATTRMOD_BROADCAST_OLD
+// (BROADCAST_RANGE), GGC_RA3_ATTRMOD_RESIST_EMP_OLD (RESIST_EMP).
+//
 // (R5.7) The veterancy levels' (Red Alert 3's ExperienceLevelTemplates): at each level the object has the modifiers
 // of that level and those below (veteran damage, elite health, heroic range and rate of fire) and gets their
 // upgrades (Upgrade_Veterancy_HEROIC starts the heroic self-healing); Object::onVeterancyLevelChanged.
@@ -89,7 +99,9 @@ public:
 		PRODUCTION = 13,	///< (rules 4, E83 11-29, AM-9; 6F4C30's 4DAA10(13)) a factory's frames divided by it (ProductionUpdate)
 		HEALTH_MULT = 16, VISION = 17, SHROUD_CLEARING = 21, RATE_OF_FIRE = 22, INVULNERABLE = 28,
 		SUPPRESSABILITY = 29,	///< (1.3.14) Command & Conquer 3's suppression: how much more it takes (CC3SuppressionUpdate)
+		RESIST_EMP = 30,	///< (rules 4, E92 11-30, AM-12; 7CFA60) over 0: an EMP does not disable it (ParalyzeEffect)
 		AREA_OF_EFFECT = 32,	///< (rules 4, IDA round 30 C 30.4.1: 6F9F60's Float_foldMods(32); the number by the schema's order, E0) a blast's radius
+		BROADCAST_RANGE = 34,	///< (rules 4, E92 11-30, AM-11; 6F2800) times its invisibility field's radius (RA3InvisibilityBroadcastUpdate)
 		COLLISION_GEOMETRY_SIZE_MULT = 33	///< (R10.18) the Shrink ray's 50%: drawn that size (RA3ModelDraw)
 	};
 
@@ -101,7 +113,8 @@ public:
 
 	/// adds the AttributeModifier of that name (a Red Alert 3 asset), again up to its StackingLimit; FALSE when
 	/// there is no such modifier
-	Bool add(const AsciiString &name);
+	/// (rules 4, E92 11-30, FOLD) frames: its Duration (-1, 718160's) or that many frames (0: for good)
+	Bool add(const AsciiString &name, Int frames = -1);
 	/// takes every one of that name away
 	void remove(const AsciiString &name);
 	/// the product of the active modifiers' values for that attribute (1 when none)
@@ -110,6 +123,21 @@ public:
 	/// for what a player has (the threat level's area effect, the red alert)
 	static Real modifierValue(const AsciiString &name, Int attribute);
 	Bool has(Int attribute) const;
+	/// (rules 4, E92 11-30, AM-1 / six-2 B: 6F9260's 4D7410) multiplier() leaving out the records whose Category is listed
+	Real multiplier(Int attribute, const std::vector<Int> &excludedCategories) const;
+	/// (rules 4, E92 11-30: 4DAA10) value = multiplier(attribute); TRUE when a (live) record has that attribute (has())
+	Bool fold(Int attribute, Real &value) const;
+	/// (rules 4, E92 11-30, R42B-6: 4D73D0) the categories of the mask (bit c: category c, 0..14) held till that frame: their
+	/// records do not count while held, IgnoreIfAnticategoryActive ones are not added (the aura's AntiCategory, the nugget's
+	/// AntiCategories: none in the data)
+	void holdCategories(UnsignedInt categoryMask, UnsignedInt untilFrame);
+	/// (rules 4, E92 11-30) the package's parts: the new way in a Red Alert 3 game of rules 4 unless their _OLD switch is 1
+	static Bool foldOn();        ///< GGC_RA3_ATTRMOD_FOLD_OLD
+	static Bool framesOn();      ///< GGC_RA3_ATTRMOD_FRAMES_OLD
+	static Bool zeroOn();        ///< GGC_RA3_ATTRMOD_ZERO_OLD
+	static Bool armorStepOn();   ///< GGC_RA3_ATTRMOD_ARMORSTEP_OLD
+	static Bool broadcastOn();   ///< GGC_RA3_ATTRMOD_BROADCAST_OLD
+	static Bool resistEmpOn();   ///< GGC_RA3_ATTRMOD_RESIST_EMP_OLD
 	/// the names of the active ones, for reports
 	AsciiString describe() const;
 	/// (R10.15) the ShaderOverride asset of the active ones with the highest Priority (null: none); for the eye
@@ -135,10 +163,19 @@ private:
 		AsciiString name;
 		const Sage::AttributeModifierData *data = nullptr;
 		UnsignedInt until = 0;      ///< 0: until taken away
+		UnsignedInt layers = 1;     ///< (rules 4, E92 11-30, FOLD: 4ECC60 +0xC) how many times it was added (one record a modifier)
 	};
 	void apply();                   ///< brings statuses, health, vision, speed in line with the active ones
 	void playFX(const Sage::Asset *fx) const;   ///< (R10.15) an FXList at the object (for the eye)
 	UpdateSleepTime nextWake() const;
+	/// (rules 4, E92 11-30, FOLD) add() as the original: one record a modifier, with layers (4ECC60)
+	Bool addFold(const AsciiString &name, const Sage::AttributeModifierData *d, Int frames);
+	/// (rules 4, E92 11-30, FOLD) one layer's HEALTH_MULT on (times v) or off (divided by v)
+	void healthLayer(const Sage::AttributeModifierData *d, Bool on);
+	/// (rules 4, E92 11-30, FOLD) the fold over the live records (4DAA10); any: whether one counted
+	Real foldOf(Int attribute, const std::vector<Int> *excluded, Bool *any) const;
+	/// (rules 4, E92 11-30, FOLD) the record counts now: before its end, its category not held
+	Bool liveAt(const Active &a, UnsignedInt now) const;
 
 	std::vector<Active> m_active;
 	ObjectStatusMaskType m_statusSet;   ///< what this pool set (and so may clear)
@@ -152,6 +189,7 @@ private:
 	Real m_geomMult = 1.0f;             ///< (P-B PF-08, GEOM_SCALE) the COLLISION_GEOMETRY_SIZE_MULT its geometry has (xfer 4)
 	Real m_damageScale = 1.0f;          ///< (R5.10) scaleDamageFor
 	UnsignedInt m_damageScaleUntil = 0;
+	UnsignedInt m_heldUntil[15] = {};  ///< (rules 4, E92 11-30, FOLD: the pool's +0x3C, 15 words) holdCategories (xfer 5)
 	/// (R6.7) addDamageOverTime
 	struct Dot
 	{

@@ -43,6 +43,7 @@
 #include "GameLogic/AIPathfind.h"
 
 #include <cmath>
+#include <algorithm>	// (rules 4, E92 11-30: the fold's excluded categories)
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -80,6 +81,21 @@ UnsignedInt framesOf(Real seconds)
 {
 	const Int f = (Int)ceilf(seconds * LOGICFRAMES_PER_SECOND - 0.001f);
 	return f > 0 ? (UnsignedInt)f : 1u;
+}
+
+/** OpenCNC (rules 4, E92 11-30, AM-10; R42B-5: 4D49D0, E2) a Duration's frames, 0 for good: trunc(G x 15 x the seconds) (the x87's
+	PC_24: each product a float, truncated; G, GameLogic +0x1BC, 1 at the normal speed: STAND-IN 1), the seconds or the frames 0
+	or less for good (4ECC60: 0x3FFFFFFF). 0.5 s 7 frames (was 8), 0.75 s 11, 1.1 s 16, 1.5 s 22, 1.4 s 21.
+	GGC_RA3_ATTRMOD_FRAMES_OLD=1: framesOf (ceil(15 x s - 0.001), at least 1), as before */
+UnsignedInt durationFrames(Real seconds)
+{
+	if (!RA3AttributeModifierPool::framesOn())
+		return seconds > 0 ? framesOf(seconds) : 0u;
+	if (seconds <= 0.0f)
+		return 0u;
+	const Real scaled = (Real)LOGICFRAMES_PER_SECOND * seconds;
+	const Int f = (Int)scaled;
+	return f > 0 ? (UnsignedInt)f : 0u;
 }
 
 } // namespace
@@ -123,18 +139,37 @@ RA3AttributeModifierPool::~RA3AttributeModifierPool()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E92 11-30, the attribute modifier package: r42 result B part 2 six-1, claude_docs/attrmodpkg_1130.md) its
+	parts: the new way in a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game) unless the part's _OLD switch is 1 */
+static Bool ra3AttrModPart(const char *old)
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+Bool RA3AttributeModifierPool::foldOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FOLD_OLD")); }
+Bool RA3AttributeModifierPool::framesOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FRAMES_OLD")); }
+Bool RA3AttributeModifierPool::zeroOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ZERO_OLD")); }
+Bool RA3AttributeModifierPool::armorStepOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ARMORSTEP_OLD")); }
+Bool RA3AttributeModifierPool::broadcastOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_BROADCAST_OLD")); }
+Bool RA3AttributeModifierPool::resistEmpOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_RESIST_EMP_OLD")); }
+
+//-------------------------------------------------------------------------------------------------
 RA3AttributeModifierPool *RA3AttributeModifierPool::of(const Object *obj)
 {
 	return obj ? obj->getRA3AttributeModifierPool() : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AttributeModifierPool::add(const AsciiString &name)
+Bool RA3AttributeModifierPool::add(const AsciiString &name, Int frames)
 {
 	const Sage::AttributeModifierData *d = findModifier(name);
 	if (!d)
 		return FALSE;
-	const UnsignedInt until = d->duration > 0 ? TheGameLogic->getFrame() + framesOf(d->duration) : 0;
+	// OpenCNC (rules 4, E92 11-30, AM-1) one record a modifier, with layers: addFold. GGC_RA3_ATTRMOD_FOLD_OLD=1: below, as before
+	if (foldOn())
+		return addFold(name, d, frames);
+	// (rules 4, E92 11-30, AM-10) its frames: durationFrames (GGC_RA3_ATTRMOD_FRAMES_OLD=1: framesOf, as before)
+	const UnsignedInt length = frames >= 0 ? (UnsignedInt)frames : durationFrames(d->duration);
+	const UnsignedInt until = length > 0 ? TheGameLogic->getFrame() + length : 0;
 	UnsignedInt have = 0;
 	Active *soonest = nullptr;
 	for (Active &a : m_active)
@@ -166,8 +201,103 @@ Bool RA3AttributeModifierPool::add(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E92 11-30, AM-1 / AM-4 / AM-17; R42B-6 / R42B-8: 4ECC60, E1 + E2) one record a modifier: added again, its end
+	is the new one's (always, a sooner one too) and its StartFX plays again; one with a StackingLimit over 1 has a layer more (no
+	cap: the fold counts up to the limit) and each new layer its HEALTH_MULT once more. Not added while its category is held and
+	it is IgnoreIfAnticategoryActive. STAND-IN: ReplaceInCategoryIfLongest not done (no data has it); the instant HEALTH / ARMOR
+	of a layer (4ECC60's other two) not done. GGC_RA3_ATTRMOD_FOLD_OLD=1: add(), as before */
+Bool RA3AttributeModifierPool::addFold(const AsciiString &name, const Sage::AttributeModifierData *d, Int frames)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt category = (UnsignedInt)d->category;
+	if (d->ignoreIfAnticategoryActive && category <= 14u && now < m_heldUntil[category])
+		return FALSE;
+	const UnsignedInt length = frames >= 0 ? (UnsignedInt)frames : durationFrames(d->duration);
+	const UnsignedInt until = length > 0 ? now + length : 0;
+	Active *have = nullptr;
+	for (Active &a : m_active)
+		if (a.name == name)
+		{
+			have = &a;
+			break;
+		}
+	if (have)
+	{
+		have->until = until;
+		playFX(d->startFX);
+		if (d->stackingLimit > 1)
+		{
+			++have->layers;
+			healthLayer(d, TRUE);
+		}
+	}
+	else
+	{
+		Active a;
+		a.name = name;
+		a.data = d;
+		a.until = until;
+		a.layers = 1;
+		m_active.push_back(a);
+		playFX(d->startFX);
+		healthLayer(d, TRUE);
+	}
+	apply();
+	setWakeFrame(getObject(), nextWake());
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E92 11-30, AM-4; R42B-8: 4ECC60 / 4E5C10, E2) one layer's HEALTH_MULT (the modifier's first value of it, v):
+	on, the full health times v; off, divided by v while the object has health left; the health in proportion (mode 1:
+	PRESERVE_RATIO, current / old x new - current as the original's) */
+void RA3AttributeModifierPool::healthLayer(const Sage::AttributeModifierData *d, Bool on)
+{
+	if (!d)
+		return;
+	Real v = 0.0f;
+	for (const Sage::AttributeModifierData::Modifier &mod : d->modifiers)
+		if (mod.type == HEALTH_MULT)
+		{
+			v = mod.value;
+			break;
+		}
+	BodyModuleInterface *body = getObject()->getBodyModule();
+	if (v <= 0.0f || !body)
+		return;
+	if (on)
+		body->setMaxHealth(body->getMaxHealth() * v, PRESERVE_RATIO);
+	else if (body->getHealth() > 0.0f)
+		body->setMaxHealth(body->getMaxHealth() / v, PRESERVE_RATIO);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierPool::remove(const AsciiString &name)
 {
+	// OpenCNC (rules 4, E92 11-30, R42B-7: 4E5F30 -> 4E5C10, E1) one layer of it: its HEALTH_MULT undone once; the last layer
+	// takes the record away (its statuses, model conditions, armor set; its EndFX). GGC_RA3_ATTRMOD_FOLD_OLD=1: every one of
+	// that name, as before
+	if (foldOn())
+	{
+		for (size_t i = 0; i < m_active.size(); ++i)
+			if (m_active[i].name == name)
+			{
+				healthLayer(m_active[i].data, FALSE);
+				if (m_active[i].layers > 1)
+					--m_active[i].layers;
+				else
+				{
+					const Sage::AttributeModifierData *gone = m_active[i].data;
+					m_active.erase(m_active.begin() + i);
+					if (gone)
+						playFX(gone->endFX);
+				}
+				break;
+			}
+		apply();
+		setWakeFrame(getObject(), nextWake());
+		return;
+	}
 	const Sage::AttributeModifierData *ended = nullptr;
 	for (size_t i = 0; i < m_active.size();)
 		if (m_active[i].name == name)
@@ -215,6 +345,15 @@ const Sage::Asset *RA3AttributeModifierPool::shaderOverride() const
 //-------------------------------------------------------------------------------------------------
 Real RA3AttributeModifierPool::multiplier(Int attribute) const
 {
+	// OpenCNC (rules 4, E92 11-30, AM-1) the original's fold (foldOf), the damage scale (R5.10) times it as before.
+	// GGC_RA3_ATTRMOD_FOLD_OLD=1: the product of all, as before
+	if (foldOn())
+	{
+		Real m = foldOf(attribute, nullptr, nullptr);
+		if (attribute == DAMAGE_MULT && TheGameLogic->getFrame() < m_damageScaleUntil)
+			m *= m_damageScale;
+		return m;
+	}
 	Real m = 1.0f;
 	for (const Active &a : m_active)
 		for (const Sage::AttributeModifierData::Modifier &mod : a.data->modifiers)
@@ -223,6 +362,99 @@ Real RA3AttributeModifierPool::multiplier(Int attribute) const
 	if (attribute == DAMAGE_MULT && TheGameLogic->getFrame() < m_damageScaleUntil)
 		m *= m_damageScale;
 	return m;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, E92 11-30, six-2 B: 6F9260 -> 4D7410, E1) multiplier() without the records of those categories */
+Real RA3AttributeModifierPool::multiplier(Int attribute, const std::vector<Int> &excludedCategories) const
+{
+	Real m = 1.0f;
+	if (foldOn())
+		m = foldOf(attribute, &excludedCategories, nullptr);
+	else
+		for (const Active &a : m_active)
+			if (std::find(excludedCategories.begin(), excludedCategories.end(), a.data->category) == excludedCategories.end())
+				for (const Sage::AttributeModifierData::Modifier &mod : a.data->modifiers)
+					if (mod.type == attribute)
+						m *= mod.value;
+	if (attribute == DAMAGE_MULT && TheGameLogic->getFrame() < m_damageScaleUntil)
+		m *= m_damageScale;
+	return m;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttributeModifierPool::fold(Int attribute, Real &value) const
+{
+	if (!foldOn())
+	{
+		value = multiplier(attribute);
+		return has(attribute);
+	}
+	Bool any = FALSE;
+	value = foldOf(attribute, nullptr, &any);
+	if (attribute == DAMAGE_MULT && TheGameLogic->getFrame() < m_damageScaleUntil)
+		value *= m_damageScale;
+	return any;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E92 11-30, AM-1; R42B-6: 4DAA10 / 4DA950, E2) the original's fold of an attribute over the live records:
+	of each the first modifier of that type, v, and n its layers (no more than its StackingLimit when that is over 1, else 1);
+	v >= 1 adds (v - 1) x n to a sum, v < 1 multiplies a product by v^n (pow when n > 1); (1 + the sum) x the product, in single
+	precision as the original's mulss / addss; 1 when no record counted (any: whether one did). The records of the excluded
+	categories left out (4D7410) */
+Real RA3AttributeModifierPool::foldOf(Int attribute, const std::vector<Int> *excluded, Bool *any) const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Real sum = 0.0f, product = 1.0f;
+	Bool found = FALSE;
+	for (const Active &a : m_active)
+	{
+		if (!a.data || !liveAt(a, now))
+			continue;
+		if (excluded && std::find(excluded->begin(), excluded->end(), a.data->category) != excluded->end())
+			continue;
+		const Sage::AttributeModifierData::Modifier *first = nullptr;
+		for (const Sage::AttributeModifierData::Modifier &mod : a.data->modifiers)
+			if (mod.type == attribute)
+			{
+				first = &mod;
+				break;
+			}
+		if (!first)
+			continue;
+		const Int limit = (Int)a.data->stackingLimit;
+		const Int n = limit > 1 ? (limit < (Int)a.layers ? limit : (Int)a.layers) : 1;
+		const Real v = first->value;
+		if (v >= 1.0f)
+			sum = (v - 1.0f) * (Real)n + sum;
+		else
+			product = (n > 1 ? (Real)pow((double)v, (double)n) : v) * product;
+		found = TRUE;
+	}
+	if (any)
+		*any = found;
+	return found ? (sum + 1.0f) * product : 1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, E92 11-30, R42B-6: 4DAA10, E2) now before its end (unsigned; 0: for good), and its category over 14 or now past the
+	frame it is held till (the original's "cmp eax, 0xe; ja" / "cmp ebp, [edi+eax*4+0x3c]; jbe skip") */
+Bool RA3AttributeModifierPool::liveAt(const Active &a, UnsignedInt now) const
+{
+	if (a.until != 0 && now >= a.until)
+		return FALSE;
+	const UnsignedInt category = (UnsignedInt)a.data->category;
+	return category > 14u || now > m_heldUntil[category];
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, E92 11-30, R42B-6: 4D73D0, E1) for six-2 (the aura's AntiCategory) and the nugget's AntiCategories (no data) */
+void RA3AttributeModifierPool::holdCategories(UnsignedInt categoryMask, UnsignedInt untilFrame)
+{
+	for (UnsignedInt c = 0; c < 15u; ++c)
+		if (categoryMask >> c & 1u)
+			m_heldUntil[c] = untilFrame;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -247,6 +479,13 @@ void RA3AttributeModifierPool::scaleDamageFor(Real scale, UnsignedInt frames)
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttributeModifierPool::has(Int attribute) const
 {
+	// OpenCNC (rules 4, E92 11-30, AM-1: 4DAA10's answer) a live record has it. GGC_RA3_ATTRMOD_FOLD_OLD=1: any record, as before
+	if (foldOn())
+	{
+		Bool any = FALSE;
+		foldOf(attribute, nullptr, &any);
+		return any;
+	}
 	for (const Active &a : m_active)
 		for (const Sage::AttributeModifierData::Modifier &mod : a.data->modifiers)
 			if (mod.type == attribute)
@@ -258,8 +497,12 @@ Bool RA3AttributeModifierPool::has(Int attribute) const
 AsciiString RA3AttributeModifierPool::describe() const
 {
 	AsciiString s;
+	const Bool ra3Fold = foldOn();	// (rules 4, E92 11-30, FOLD)
 	for (const Active &a : m_active)
 	{
+		// (rules 4, E92 11-30, FOLD) not one that has ended (this frame or before: the readers no longer count it)
+		if (ra3Fold && a.until && a.until <= TheGameLogic->getFrame())
+			continue;
 		if (!s.isEmpty())
 			s.concat(", ");
 		s.concat(a.name);
@@ -326,6 +569,10 @@ UpdateSleepTime RA3AttributeModifierPool::update()
 		{
 			// (R10.15) the last of its name: its EndFX
 			const Active ended = m_active[i];
+			// (rules 4, E92 11-30, FOLD: 4E8C40, E1) at its end each of its layers' HEALTH_MULT undone
+			if (foldOn())
+				for (UnsignedInt k = 0; k < ended.layers; ++k)
+					healthLayer(ended.data, FALSE);
 			m_active.erase(m_active.begin() + i);
 			changed = TRUE;
 			Bool more = FALSE;
@@ -481,7 +728,8 @@ void RA3AttributeModifierPool::apply()
 
 	// full health, vision, shroud clearing: in proportion
 	const Real health = multiplier(HEALTH_MULT);
-	if (health != m_healthMult && health > 0.0f)
+	// (rules 4, E92 11-30, FOLD, AM-4) not here: a layer at a time (healthLayer)
+	if (health != m_healthMult && health > 0.0f && !foldOn())
 	{
 		if (BodyModuleInterface *body = obj->getBodyModule())
 			body->setMaxHealth(body->getMaxHealth() / m_healthMult * health, PRESERVE_RATIO);
@@ -500,6 +748,13 @@ void RA3AttributeModifierPool::apply()
 		m_shroudMult = shroud;
 	}
 
+	// OpenCNC (rules 4, E92 11-30, AM-5: 75C8C0, E1) the locomotor reads the SPEED fold itself when asked (Locomotor::getRA3TopSpeed:
+	// after the override's cap, no least speed); here which object's pool it reads. The multiplier below it then leaves alone.
+	// GGC_RA3_ATTRMOD_ZERO_OLD=1: the multiplier below (no less than 1 %), as before
+	if (zeroOn())
+		if (AIUpdateInterface *ai = obj->getAI())
+			if (Locomotor *loco = ai->getCurLocomotor())
+				loco->setRA3SpeedFrom(obj->getID());
 	// top speed (no less than 1%: speeds are divided by)
 	Real speed = multiplier(SPEED);
 	speed = speed < 0.01f ? 0.01f : speed;
@@ -542,7 +797,7 @@ void RA3AttributeModifierPool::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierPool::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;	// (P-B PF-08: 4, the geometry's scale)
+	XferVersion currentVersion = 5;	// (P-B PF-08: 4, the geometry's scale; rules 4, E92 11-30, FOLD: 5, the layers and the held categories)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -557,6 +812,8 @@ void RA3AttributeModifierPool::xfer( Xfer *xfer )
 			a = m_active[i];
 		xfer->xferAsciiString( &a.name );
 		xfer->xferUnsignedInt( &a.until );
+		if (version >= 5)
+			xfer->xferUnsignedInt( &a.layers );
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			a.data = findModifier(a.name);
@@ -595,6 +852,10 @@ void RA3AttributeModifierPool::xfer( Xfer *xfer )
 	// (P-B PF-08, GEOM_SCALE) the geometry's scale (the geometry itself is the object's, saved with it)
 	if (version >= 4)
 		xfer->xferReal( &m_geomMult );
+	// (rules 4, E92 11-30, FOLD) the held categories
+	if (version >= 5)
+		for (Int c = 0; c < 15; ++c)
+			xfer->xferUnsignedInt( &m_heldUntil[c] );
 }
 
 //-------------------------------------------------------------------------------------------------

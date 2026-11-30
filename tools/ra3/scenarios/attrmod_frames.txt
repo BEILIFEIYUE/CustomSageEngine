@@ -1,0 +1,25 @@
+# attrmod_frames (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_FRAMES_OLD; claude_docs/attrmodpkg_1130.md):
+# AM-10. As the original (4D49D0, E2: trunc(G x 15 x the seconds), the x87 in PC_24; G 1): a modifier lasts trunc(15 x its
+# Duration) frames: the dog's maul hold on its owner (AlliedScoutInfantryMaulOwnerAttributeModifier, 0.5 s) 7 frames (added at
+# 10, gone at 17; was ceil(7.5 - 0.001) = 8: gone at 18), the target painter's mark (AttributeMod_TargetPainted, 1.1 s) 16 (was
+# 17). Who reads it at its last frame no longer counts it (the readers check "now before its end"; GGC_RA3_ATTRMOD_FOLD_OLD=1:
+# the pool's update takes it away that frame).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn u me AlliedScoutInfantry near start -420 -300 facing 0
+0: spawn r me SovietAntiVehicleVehicleTech1 near start -420 -100 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+10: u addmodifier AlliedScoutInfantryMaulOwnerAttributeModifier
+10: r addmodifier AttributeMod_TargetPainted
+11: expect u modified AlliedScoutInfantryMaulOwnerAttributeModifier
+16: expect u modified AlliedScoutInfantryMaulOwnerAttributeModifier
+17: ifr4new GGC_RA3_ATTRMOD_FRAMES_OLD expect u unmodified AlliedScoutInfantryMaulOwnerAttributeModifier
+17: ifr4old GGC_RA3_ATTRMOD_FRAMES_OLD expect u modified AlliedScoutInfantryMaulOwnerAttributeModifier
+18: expect u unmodified AlliedScoutInfantryMaulOwnerAttributeModifier
+25: expect r modifier ARMOR = 1.5
+26: ifr4new GGC_RA3_ATTRMOD_FRAMES_OLD expect r modifier ARMOR = 1
+26: ifr4old GGC_RA3_ATTRMOD_FRAMES_OLD expect r modifier ARMOR = 1.5
+27: expect r modifier ARMOR = 1
+30: quit
