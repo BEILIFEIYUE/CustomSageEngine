@@ -109,6 +109,8 @@ class RA3AttributeModifierUpgrade : public UpgradeModule
 
 public:
 	RA3AttributeModifierUpgrade( Thing *thing, const ModuleData *moduleData );
+	/// (rules 4, E104 UG-4: 79AAF0, E1) its modifier taken off by name (STAND-IN: our pool's remove, one layer)
+	virtual void ra3UndoUpgrade() override;
 	// virtual destructor prototype defined by MemoryPoolObject
 
 protected:
@@ -138,6 +140,8 @@ public:
 
 	/// sets or clears a status by Red Alert 3's name (a weapon set flag RA3_<name>, else the engine's status)
 	static void setStatus(Object *obj, const AsciiString &name, Bool on);
+	/// (rules 4, E104 UG-4: 79B140, E1) StatusToSet cleared, then StatusToClear set
+	virtual void ra3UndoUpgrade() override;
 
 protected:
 	virtual void upgradeImplementation() override;

@@ -5018,6 +5018,16 @@ void Object::giveUpgrade( const UpgradeTemplate *upgradeT )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E104 11-30, UG-4; R42C-14 / R42C-19: 75D4B0, E1; claude_docs/undoref_1130.md) the original's
+	* removeUpgrade: the upgrade out of the object's set, then for each upgrade module: the interface's +0xC (reset: the upgrade
+	* one of its triggers and the module run) true and +0x1C (Permanent) false -> +0x24 (its undo), +0x28(0) (not run). Ours:
+	* resetUpgrade already clears "run" (the same order); the undo is UpgradeModuleInterface::ra3UndoUpgrade (StatusBits,
+	* AttributeModifier, CommandSet, ModelCondition; the weapon set's and the sub-objects' were in resetUpgrade already).
+	* GGC_RA3_UPGRADE_UNDO_OLD=1, or not rules 4: as before (only reset; the effects stay) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_UNDO_OLD"); return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ); }
+
+//-------------------------------------------------------------------------------------------------
 /** Remove this upgrade from this object */
 //-------------------------------------------------------------------------------------------------
 void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
@@ -5031,7 +5041,9 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 
 		// Whoa, please note that while the function is called Object::RemoveUpgrade, it is not removing anything
 		// in the sense of undoing the effects.  It is just resetting the upgrade so it may be run again.
-		upgrade->resetUpgrade( upgradeT->getUpgradeMask() );
+		// (rules 4, UG-4: above) and undone, unless Permanent
+		if( upgrade->resetUpgrade( upgradeT->getUpgradeMask() ) && ra3UpgradeUndoOn() && !upgrade->ra3Permanent() )
+			upgrade->ra3UndoUpgrade();
 	}
 }
 

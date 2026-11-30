@@ -213,7 +213,12 @@ private:
 	/// OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10; GGC_RA3_AI_REFINERY_SPOT_OLD) the original's refinery place (8C2370): the
 	/// mines' suggested places first, then the rings at each mine's facing (RA3AIBase.cpp); FALSE: nowhere
 	Bool ra3RefinerySpot( const ThingTemplate *t, const Object *builder, Bool atYard, const std::vector<const Object *> &nodes,
-	                      Coord3D &pos, Real &angle, const Coord3D *avoid );
+	                      Coord3D &pos, Real &angle, const Coord3D *avoid, Int pass = 0 );
+	/// OpenCNC (rules 4, E104 11-30, R42A-13; GGC_RA3_AI_REFINERY_ORDER_OLD) the original's candidates for it (8A9780 / 8915F0 /
+	/// 89FED0): every ore mine of its in the original's order, each mine's first pass, its second pass put back in
+	/// (ra3RefinerySpot with pass 1 / 2: only the suggested place / only the rings; 0: both, every mine's first pass first)
+	Bool ra3RefineryOrdered( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
+	                         const Coord3D *avoid );
 	/// (the same) a mine's suggested place for that refinery (the mine's transform x its SuggestedOffset) and the angle its
 	/// PlacementHint gives; FALSE: none (the mine without AssistedPlacementInfoBehavior, the refinery without
 	/// AssistedPlacementBehavior)

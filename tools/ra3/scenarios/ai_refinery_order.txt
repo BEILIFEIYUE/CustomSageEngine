@@ -1,0 +1,45 @@
+# ai_refinery_order (rules 4, the upgrade undo + computer refinery order package, E104 11-30; GGC_RA3_AI_REFINERY_ORDER_OLD;
+# claude_docs/undoref_1130.md): R42A-13, correcting OD-6 (1)(2) of the refinery-spot package. The computer's refinery
+# candidates as the original's (8A9780 / 8915F0 / 89FED0, E1): every ore mine of its but those with SKIRMISH_AI_DO_NOT_TAKE,
+# in base radius (the personality's ResourceNodeSearchRadius, 700) first, then a mine's first pass (its suggested place)
+# before its second (the rings; a mine whose suggested place fails goes back in for them), then no own refinery within
+# 200, then the nearer a base. A hard Soviet computer and a hard Japanese one on map_mp_2_feasel1; the west mine nw marked
+# SKIRMISH_AI_DO_NOT_TAKE (a test's cheat), the suggested place of the Japanese computer's second mine n972 (5205 1541)
+# blocked by a neutral power plant. The Soviet: its only refinery at ne's suggested place (1546 1594; nw never taken).
+# The Japanese (its nanocore's first refinery): nj's suggested place fails (OD-8), n972's is blocked, both mines within
+# 700 of its yard: nj's rings come before n510 (4335 1223, 1150 from the yard) is tried at all: the refinery by nj
+# (5655 1594); by frame 900 no refinery at n510. GGC_RA3_AI_REFINERY_ORDER_OLD=1 (as before, the ifr4old lines: the nearest
+# five, every first pass before any second, DO_NOT_TAKE not read): the Soviet's first at nw (1121 1594), its second at ne;
+# the Japanese's first at n510's suggested place (4230 1087), its second by nj (5655 1594).
+# The numbers: E104's calibrations e104urc2 / e104urc3 (11-30: RA3_AI_REPORT=10 "a refinery place by ore mine").
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai: hard
+faction: Soviet Japan
+timebase: 15
+0: find nw OreNode at 984 1477
+0: find ne OreNode at 1662 1456
+0: find nj OreNode at 5756 1477
+0: find n972 OreNode at 5078 1414
+0: find n510 OreNode at 4335 1223
+0: nw setstatus SKIRMISH_AI_DO_NOT_TAKE
+0: spawn blk neutral AlliedPowerPlant at 5205 1541 facing 0
+1: expect nw status SKIRMISH_AI_DO_NOT_TAKE
+900: list SovietRefinery
+900: list JapanRefinery
+900: find rs SovietRefinery near ne 0 0
+900: find rw SovietRefinery near nw 0 0
+900: find rj JapanRefinery near nj 0 0
+900: find r5 JapanRefinery near n510 0 0
+901: expect rs distance at 1546 1594 < 2
+901: expect rj distance at 5655 1594 < 2
+901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 1
+901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect rw distance nw > 500
+901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect objects JapanRefinery = 1
+901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect r5 distance n510 > 1000
+901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 2
+901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect rw distance at 1121 1594 < 2
+901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect objects JapanRefinery = 2
+901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect r5 distance at 4230 1087 < 2
+902: quit

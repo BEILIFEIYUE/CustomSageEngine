@@ -102,6 +102,23 @@ void CommandSetUpgrade::upgradeImplementation()
 	TheControlBar->markUIDirty();// Refresh the UI in case we are selected
 }
 
+//-------------------------------------------------------------------------------------------------
+void CommandSetUpgrade::ra3UndoUpgrade()
+{
+	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14 / LCM-9: 79AB80, E1: run -> its model condition cleared; the object's
+	// command set override (+0x464) this module's -> 6FD980 (back to the template's); not run). Ours: the override one of
+	// its two sets -> none. In the skirmish data its five (the Allied yard's / outpost's, the Japanese factories' Tech2) are
+	// the building's own research: never taken away (LCM-9); the scenario's test verb removeupgrade reaches it
+	Object *obj = getObject();
+	const CommandSetUpgradeModuleData *d = getCommandSetUpgradeModuleData();
+	const AsciiString &now = obj->getCommandSetString();
+	if( ( d->m_newCommandSet.isNotEmpty() && now == d->m_newCommandSet ) || ( d->m_newCommandSetAlt.isNotEmpty() && now == d->m_newCommandSetAlt ) )
+	{
+		obj->setCommandSetStringOverride( AsciiString::TheEmptyString );
+		TheControlBar->markUIDirty();// Refresh the UI in case we are selected
+	}
+}
+
 // ------------------------------------------------------------------------------------------------
 /** CRC */
 // ------------------------------------------------------------------------------------------------

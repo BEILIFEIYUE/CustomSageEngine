@@ -78,6 +78,17 @@ void ModelConditionUpgrade::upgradeImplementation()
 		me->setModelConditionState(data->m_conditionFlag);
 }
 
+//-------------------------------------------------------------------------------------------------
+void ModelConditionUpgrade::ra3UndoUpgrade()
+{
+	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: 712310, E1: RemoveConditionFlags (data +0x60) set back, ConditionFlags
+	// (+0x24) cleared). Ours: one module a flag of AddConditionFlags (the importer); RemoveConditionFlags not imported (0 in
+	// the data)
+	const ModelConditionUpgradeModuleData *data = getModelConditionUpgradeModuleData();
+	if( data->m_conditionFlag != MODELCONDITION_INVALID )
+		getObject()->clearModelConditionState(data->m_conditionFlag);
+}
+
 // ------------------------------------------------------------------------------------------------
 /** CRC */
 // ------------------------------------------------------------------------------------------------

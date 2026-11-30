@@ -1,0 +1,57 @@
+# upgrade_undo (rules 4, the upgrade undo + computer refinery order package, E104 11-30; GGC_RA3_UPGRADE_UNDO_OLD;
+# claude_docs/undoref_1130.md): UG-4 / R42C-14 / R42C-19. As the original (75D4B0, E1: an upgrade taken away from an object,
+# each upgrade module it had started and that is not Permanent is undone: StatusBitsUpgrade 79B140 clears its StatusToSet,
+# AttributeModifierUpgrade 79AAF0 takes its modifier off). A: an engineer in a Multigunner IFV (its passenger's upgrade
+# Uprade_IFV_Repair: REPAIR_ALLIES_WHEN_IDLE on), out at 150: the upgrade goes and the status with it. B: a Hammer given
+# Leech_AlliedAntiAir_Upgrade (a test's cheat: WEAPON_UPGRADED_01) leeches a V4 (Leech_V4RocketUpgrade:
+# AttributeModifier_AntiStructure_VisionIncrease, vision 330 -> 630; RA3KillListener takes the anti-air upgrade away:
+# WEAPON_UPGRADED_01 off), then a Guardian (Leech_AlliedTankCannonUpgrade; the V4's taken away: vision 330 again).
+# GGC_RA3_UPGRADE_UNDO_OLD=1 (as before, the ifr4old lines): the status, the WEAPON_UPGRADED_01 and the vision modifier stay.
+# The numbers: E104's calibrations e104urc1 / e104urc2 (11-30).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ifv me AlliedAntiAirVehicleTech1 near start -400 -450 facing 0
+0: spawn en me AlliedEngineer near ifv -80 -30 facing 0
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn v4 enemy SovietAntiStructureVehicle near hm 150 0 facing 180
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near hm 150 160 facing 180
+0: everyone stance HOLD_FIRE
+3: hm upgrade RA3_Leech_AlliedAntiAir_Upgrade
+5: all stop
+6: v4 health 10
+6: gt health 10
+every 50: report ifv en hm v4 gt
+# A: the engineer in; B: the Hammer on its beam kills the V4
+8: expect hm status WEAPON_UPGRADED_01
+10: en enter ifv
+10: hm ability RA3_SpecialPower_ToggleLeechBeam
+13: hm attack v4
+25: expect hm vision < 400
+25: expect hm unmodified AttributeModifier_AntiStructure_VisionIncrease
+100: expect v4 dead
+100: expect hm upgraded RA3_Leech_V4RocketUpgrade
+100: expect hm notupgraded RA3_Leech_AlliedAntiAir_Upgrade
+100: expect hm modified AttributeModifier_AntiStructure_VisionIncrease
+100: expect hm vision > 600
+100: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect hm nostatus WEAPON_UPGRADED_01
+100: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect hm status WEAPON_UPGRADED_01
+120: expect ifv passengers = 1
+120: expect ifv upgraded RA3_Uprade_IFV_Repair
+120: expect ifv status REPAIR_ALLIES_WHEN_IDLE
+# A: out: the upgrade goes, the status with it (=1: the status stays)
+150: en exit
+200: expect ifv passengers = 0
+200: expect ifv notupgraded RA3_Uprade_IFV_Repair
+200: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect ifv nostatus REPAIR_ALLIES_WHEN_IDLE
+200: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect ifv status REPAIR_ALLIES_WHEN_IDLE
+# B: then the Guardian: the V4's upgrade taken away (=1: its vision modifier stays)
+300: hm attack gt
+450: expect gt dead
+450: expect hm upgraded RA3_Leech_AlliedTankCannonUpgrade
+450: expect hm notupgraded RA3_Leech_V4RocketUpgrade
+450: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect hm unmodified AttributeModifier_AntiStructure_VisionIncrease
+450: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect hm vision < 400
+450: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect hm modified AttributeModifier_AntiStructure_VisionIncrease
+450: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect hm vision > 600
+451: quit

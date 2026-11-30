@@ -1,0 +1,45 @@
+# upgrade_undo_cheat (rules 4, the upgrade undo + computer refinery order package, E104 11-30; GGC_RA3_UPGRADE_UNDO_OLD;
+# claude_docs/undoref_1130.md): UG-4 / R42C-14 / LCM-9, the two undos the skirmish data never reaches, by the test's cheat
+# "<unit> removeupgrade <upgrade>" (Object::removeUpgrade on that object). C: the Allied yard given AlliedTech2 (its
+# CommandSetUpgrade: the level 2 command set), the upgrade taken away at 30: its command set back to its own (79AB80, E1),
+# given again at 70: level 2 again. D: an Apocalypse's ModelConditionUpgrade (Upgrade_AllFactionUpgrade, a player upgrade:
+# USER_5), taken away from the object at 30 (its player keeps it): USER_5 off (712310, E1). E: the yard destroyed at 100,
+# the factory loses AlliedTech2 (GD-5); its only modules that upgrade starts are its sub-objects (undone before this
+# package too) and its TechUpgradeReceiver: nothing more to undo, the same both ways. GGC_RA3_UPGRADE_UNDO_OLD=1 (as before,
+# the ifr4old lines): the level 2 command set and USER_5 stay. The numbers: E104's calibrations e104urc1 / e104urc2 (11-30).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+0: spawn wf me AlliedWarFactory near start 300 650 facing 270
+0: spawn pp1 me AlliedPowerPlant near start 950 -450 facing 270
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -400 -200 facing 0
+0: everyone stance HOLD_FIRE
+2: expect ay commandset default
+2: expect ap nocondition USER_5
+5: ay upgrade RA3_Upgrade_AlliedTech2
+5: ap upgrade RA3_Upgrade_AllFactionUpgrade
+10: expect ay commandset RA3CS_AlliedConstructionYardCommandSetLevel2
+10: expect wf upgraded RA3_Upgrade_AlliedTech2
+10: expect ap condition USER_5
+# C / D: taken away (the cheat)
+30: ay removeupgrade RA3_Upgrade_AlliedTech2
+30: ap removeupgrade RA3_Upgrade_AllFactionUpgrade
+35: expect ay notupgraded RA3_Upgrade_AlliedTech2
+35: expect wf upgraded RA3_Upgrade_AlliedTech2
+35: expect ap upgraded RA3_Upgrade_AllFactionUpgrade
+35: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect ay commandset default
+35: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect ap nocondition USER_5
+35: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect ay commandset RA3CS_AlliedConstructionYardCommandSetLevel2
+35: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect ap condition USER_5
+# C: given again
+70: ay upgrade RA3_Upgrade_AlliedTech2
+75: expect ay upgraded RA3_Upgrade_AlliedTech2
+75: expect ay commandset RA3CS_AlliedConstructionYardCommandSetLevel2
+# E: the source destroyed
+100: ay kill
+110: expect ay gone
+110: expect wf notupgraded RA3_Upgrade_AlliedTech2
+110: expect wf commandset default
+111: quit

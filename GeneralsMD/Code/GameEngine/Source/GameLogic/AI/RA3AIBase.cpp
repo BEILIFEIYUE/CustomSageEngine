@@ -66,6 +66,7 @@
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, BASE1-4) Pathfinder::ra3Rules4Game
 #include "GameLogic/PartitionManager.h"	// (rules 4, R41B-11) a refinery place's footprint
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E104 R42A-13) SKIRMISH_AI_DO_NOT_TAKE
 
 #include <algorithm>
 #include <cmath>
@@ -853,7 +854,7 @@ Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, 
 }
 
 Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder, Bool atYard, const std::vector<const Object *> &nodes,
-                                  Coord3D &pos, Real &angle, const Coord3D *avoid )
+                                  Coord3D &pos, Real &angle, const Coord3D *avoid, Int pass )
 {
 	const RA3AI::Personality &p = *m_personality;
 	const Real startDelta = p.view.real("RefineryPlacementStartDistanceDelta");
@@ -881,6 +882,9 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 	// the first pass: each mine's suggested place
 	for (const Object *node : nodes)
 	{
+		// (rules 4, E104 R42A-13: ra3RefineryOrdered) only the rings
+		if (pass == 2)
+			break;
 		Coord3D c;
 		Real turned = 0.0f;
 		if (ra3SuggestedSpot(t, node, c, turned) && take(c, turned, node, "its suggested place"))
@@ -889,6 +893,9 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 	// the second pass: the rings at each mine's facing
 	for (const Object *node : nodes)
 	{
+		// (rules 4, E104 R42A-13: ra3RefineryOrdered) only the suggested place
+		if (pass == 1)
+			break;
 		const Coord3D &np = *node->getPosition();
 		const Real facing = node->getOrientation();
 		for (Int k = 0; k < ticks; ++k)
@@ -924,6 +931,98 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 					if (take(c, turned, node, "a ring"))
 						return TRUE;
 				}
+		}
+	}
+	return FALSE;
+}
+
+/** OpenCNC (rules 4, E104 11-30, R42A-13; GGC_RA3_AI_REFINERY_ORDER_OLD; claude_docs/undoref_1130.md; corrects OD-6 (1)(2) of
+	* the refinery-spot package) the original's candidates (8C2370 -> 882550 over the AI's ore mines (+1796) with 8A9780, E1):
+	* every ore mine of its (m_nodes; not the nearest five), less those with SKIRMISH_AI_DO_NOT_TAKE (194) and those with
+	* anything within the request's +68 (R1, its name E0; STAND-IN: our nodeTaken (a refinery / a nanocore's place there) and
+	* not empty (R8.9), as before); sorted (8915F0's compare, 89FED0's head, E1): within the base radius first
+	* ([[player+0x8B0][0]+76]: the AI personality's +76 = ResourceNodeSearchRadius by the compiled layout, its +0xE4 =
+	* SkirmishTimeTillGreeting the period 8CC130 reads, E2; the base: 893320 with the refinery's
+	* ResourceNodeBaseClosenessTestSelectionCriteria (PREFER_CLOSEST, not CAPTURED): STAND-IN its nearest of bases()) ->
+	* the first pass before the second -> none of its own list-42 objects within 200 (CB26EC = 40000.0, E2; STAND-IN its own
+	* refineries) -> the nearer a base (distance squared; no base: last). Each time the head: its first pass (the suggested
+	* place); failing, it goes back in for its second pass (8A0F30: b13 = 1), so a mine in the base radius rings before a mine
+	* out of it is tried at all. Equal keys: the older mine first (E0). GGC_RA3_AI_REFINERY_ORDER_OLD=1: the refinery-spot
+	* package's way (openNodes' nearest five, every first pass before any second) */
+static Bool ra3RefineryOrderOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REFINERY_ORDER_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3AIPlayer::ra3RefineryOrdered( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
+                                     const Coord3D *avoid )
+{
+	const std::vector<Object *> &all = bases();
+	const Real baseRadius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f);
+	struct Candidate
+	{
+		const Object *node;
+		Bool inBase;    // b14
+		Bool second;    // b13
+		Bool nearOwn;   // b12
+		Real d;         // to its nearest base, squared
+	};
+	std::vector<Candidate> list;
+	for (const Object *n : m_nodes)
+	{
+		if (RA3WeaponStatuses::isOn(n, "SKIRMISH_AI_DO_NOT_TAKE"))
+			continue;
+		if (nodeTaken(n, atYard ? nullptr : builder) || RA3AI::oreLeft(n) <= 0)
+			continue;
+		Candidate c;
+		c.node = n;
+		c.second = FALSE;
+		Real best = -1.0f;
+		for (const Object *b : all)
+		{
+			const Real d = distance2(*b->getPosition(), *n->getPosition());
+			if (best < 0.0f || d < best)
+				best = d;
+		}
+		c.inBase = best >= 0.0f && best < baseRadius * baseRadius;
+		c.d = best >= 0.0f ? best : 1.0e30f;
+		c.nearOwn = FALSE;
+		for (const Object *r : m_refineries)
+			if (r->getControllingPlayer() == m_player && distance2(*r->getPosition(), *n->getPosition()) < 200.0f * 200.0f)
+			{
+				c.nearOwn = TRUE;
+				break;
+			}
+		list.push_back(c);
+	}
+	auto first = [](const Candidate &a, const Candidate &b) -> Bool
+	{
+		if (a.inBase != b.inBase)
+			return a.inBase;
+		if (a.second != b.second)
+			return !a.second;
+		if (a.nearOwn != b.nearOwn)
+			return !a.nearOwn;
+		if (a.d != b.d)
+			return a.d < b.d;
+		return a.node->getID() < b.node->getID();
+	};
+	while (!list.empty())
+	{
+		size_t head = 0;
+		for (size_t i = 1; i < list.size(); ++i)
+			if (first(list[i], list[head]))
+				head = i;
+		Candidate c = list[head];
+		list.erase(list.begin() + head);
+		const std::vector<const Object *> one(1, c.node);
+		if (ra3RefinerySpot(t, builder, atYard, one, pos, angle, avoid, c.second ? 2 : 1))
+			return TRUE;
+		if (!c.second)
+		{
+			c.second = TRUE;
+			list.push_back(c);
 		}
 	}
 	return FALSE;
@@ -1243,6 +1342,10 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 	const Real mine = radiusOf(t);
 	// OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10) the original's way (ra3RefinerySpot); GGC_RA3_AI_REFINERY_SPOT_OLD=1 (or not
 	// rules 4): the rings below, as before
+	// OpenCNC (rules 4, E104 11-30, R42A-13) the original's candidates and order (ra3RefineryOrdered); with the refinery-spot
+	// way only. GGC_RA3_AI_REFINERY_ORDER_OLD=1: the nearest five above, as the refinery-spot package
+	if (ra3RefinerySpotOn() && ra3RefineryOrderOn())
+		return ra3RefineryOrdered(t, builder, atYard, pos, angle, avoid);
 	if (ra3RefinerySpotOn())
 		return ra3RefinerySpot(t, builder, atYard, nodes, pos, angle, avoid);
 	for (const Object *node : nodes)

@@ -57,6 +57,12 @@ public:
 	virtual Bool isSubObjectsUpgrade() = 0;
 	virtual void forceRefreshUpgrade() = 0;
 	virtual Bool testUpgradeConditions( const UpgradeMaskType& keyMask ) const = 0;
+	/// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14 / R42C-19: 75D4B0 and the upgrade interface's +0x1C / +0x24, E1) the
+	/// module's Permanent (its data byte +0x1E: its effects stay when its upgrade is taken away), and its undo: what
+	/// Object::removeUpgrade calls when resetUpgrade was true and it is not Permanent (GGC_RA3_UPGRADE_UNDO_OLD). Neither by
+	/// default (not Permanent, nothing undone)
+	virtual Bool ra3Permanent() const { return FALSE; }
+	virtual void ra3UndoUpgrade() {}
 
 };
 
@@ -73,6 +79,7 @@ public:
 	mutable UpgradeMaskType						m_activationMask;				///< Activation only supports a single name currently
 	mutable UpgradeMaskType						m_conflictingMask;			///< Conflicts support multiple listings, and they are an OR
 	mutable Bool											m_requiresAllTriggers;
+	mutable Bool m_ra3Permanent;	///< (rules 4, E104 UG-4) RA3Permanent: Red Alert 3's Permanent (UpgradeModuleInterface::ra3Permanent)
 
 	UpgradeMuxData()
 	{
@@ -85,6 +92,7 @@ public:
 		m_activationMask.clear();
 		m_conflictingMask.clear();
 		m_requiresAllTriggers = false;
+		m_ra3Permanent = false;
 	}
 
 	static const FieldParse* getFieldParse()
@@ -96,6 +104,7 @@ public:
 			{ "RemovesUpgrades",INI::parseAsciiStringVector, nullptr, offsetof( UpgradeMuxData, m_removalUpgradeNames ) },
 			{ "FXListUpgrade",	INI::parseFXList, nullptr, offsetof( UpgradeMuxData, m_fxListUpgrade ) },
 			{ "RequiresAllTriggers", INI::parseBool, nullptr, offsetof( UpgradeMuxData, m_requiresAllTriggers ) },
+			{ "RA3Permanent", INI::parseBool, nullptr, offsetof( UpgradeMuxData, m_ra3Permanent ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return dataFieldParse;
@@ -182,6 +191,8 @@ public:
 	virtual UpgradeModuleInterface* getUpgrade() override { return this; }
 
 	bool isTriggeredBy(const std::string & upgrade) const { return getUpgradeModuleData()->m_upgradeMuxData.isTriggeredBy(upgrade); }
+	/// (rules 4, E104 UG-4) its data's RA3Permanent
+	virtual Bool ra3Permanent() const override { return getUpgradeModuleData()->m_upgradeMuxData.m_ra3Permanent; }
 
 protected:
 

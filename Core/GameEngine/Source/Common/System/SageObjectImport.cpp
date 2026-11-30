@@ -939,6 +939,11 @@ std::string Importer::upgradeMux(const TokenObject &m)
 		s += "    ConflictsWith =" + conflicts + "\n";
 	if (m.getBool("RequiresAllTriggers"))
 		s += "    RequiresAllTriggers = Yes\n";
+	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: the module data's byte +0x1E, E1) Permanent: its effects stay when the
+	// upgrade is taken away (UpgradeMuxData::m_ra3Permanent, read under rules 4 only; in the data only the two CC3 flags'
+	// SubObjectsUpgrade, below)
+	if (!s.empty() && m.getBool("Permanent"))
+		s += "    RA3Permanent = Yes\n";
 	return s;
 }
 
@@ -6052,6 +6057,9 @@ std::string Importer::object(const Asset &go)
 					e += "    RA3HideSubObjectsOnRemove = Yes\n";
 				if (!removeOld && n.getBool("UnHideSubObjectsOnRemove"))
 					e += "    RA3UnHideSubObjectsOnRemove = Yes\n";
+				// (rules 4, E104 UG-4: above) the module's Permanent
+				if (m.getBool("Permanent"))
+					e += "    RA3Permanent = Yes\n";
 				behaviors += e + "  End\n";
 			}
 		}

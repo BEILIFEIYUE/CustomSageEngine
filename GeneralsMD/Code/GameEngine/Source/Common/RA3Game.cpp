@@ -3430,6 +3430,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, tt && (what == "canbuild" ? can : !can), text);
 			return;
 		}
+		if (what == "commandset" && w.size() >= 4)
+		{
+			// (E104 11-30, UG-4) its command set now: expect <unit> commandset <name> | default (its template's: no upgrade's in
+			// place)
+			const AsciiString &now = o->getCommandSetString();
+			const bool ok = w[3] == "default" ? now == o->getTemplate()->friend_getCommandSetString() : now.compareNoCase(w[3].c_str()) == 0;
+			snprintf(text, sizeof(text), "%s commandset %s (now %s)", w[1].c_str(), w[3].c_str(), now.str());
+			expectResult(c, ok, text);
+			return;
+		}
 		if ((what == "upgraded" || what == "notupgraded") && w.size() >= 4)
 		{
 			// (R6.5) it has an upgrade (an object upgrade), or its player has (a player upgrade)
@@ -4598,6 +4608,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 						if (!src)
 							scn("t=%u line %d: upgrade from %s: no such unit", t, c.line, w[4].c_str());
 					}
+				continue;
+			}
+			if (w[1] == "removeupgrade" && w.size() >= 3)
+			{
+				// (rules 4, E104 11-30, UG-4; a test's cheat) Object::removeUpgrade on it, whatever the upgrade's type (a player
+				// upgrade stays with its player): its upgrade modules that upgrade started are reset, and under the new rules
+				// undone (GGC_RA3_UPGRADE_UNDO_OLD)
+				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(w[2].c_str()));
+				if (!u)
+					scn("t=%u line %d: no upgrade %s", t, c.line, w[2].c_str());
+				else
+					o->removeUpgrade(u);
 				continue;
 			}
 			if (w[1] == "construct" && w.size() >= 3)

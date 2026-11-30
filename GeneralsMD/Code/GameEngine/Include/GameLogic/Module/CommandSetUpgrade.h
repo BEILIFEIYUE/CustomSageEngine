@@ -59,6 +59,9 @@ class CommandSetUpgrade : public UpgradeModule
 public:
 
 	CommandSetUpgrade( Thing *thing, const ModuleData* moduleData );
+	/// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14 / LCM-9: 79AB80, E1) the object's command set back to its own when the
+	/// one in place is this module's
+	virtual void ra3UndoUpgrade() override;
 	// virtual destructor prototype defined by MemoryPoolObject
 
 protected:

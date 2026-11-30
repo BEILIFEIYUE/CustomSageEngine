@@ -133,6 +133,16 @@ void RA3AttributeModifierUpgrade::upgradeImplementation()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3AttributeModifierUpgrade::ra3UndoUpgrade()
+{
+	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: 79AAF0, E1: run -> its model condition cleared, the modifier (data +0x24)
+	// taken off by name (Obj_slot472OrFallback; STAND-IN our pool's remove: one layer under GGC_RA3_ATTRMOD_FOLD_OLD's new
+	// way), not run). Object::removeUpgrade calls it only after a true resetUpgrade (it was run)
+	if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+		pool->remove(getRA3AttributeModifierUpgradeModuleData()->m_attributeModifier);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierUpgrade::crc( Xfer *xfer )
 {
 	UpgradeModule::crc( xfer );
@@ -193,6 +203,20 @@ void RA3StatusBitsUpgrade::upgradeImplementation()
 	for (const AsciiString &n : d->m_statusToClear)
 		setStatus(getObject(), n, FALSE);
 	for (const AsciiString &n : d->m_statusToSet)
+		setStatus(getObject(), n, TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StatusBitsUpgrade::ra3UndoUpgrade()
+{
+	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: 79B140, E1: Mask_apply128 with 0 on StatusToSet (data +0x24), then with 1
+	// on StatusToClear (+0x40); then data +8's model condition, not imported (UG-11)): the IFV's REPAIR_ALLIES_WHEN_IDLE /
+	// WEAPON_UPGRADED_02 / ENABLE_TRACER_DRAW go with its passenger, the Hammer's WEAPON_UPGRADED_01 / _02 with the weapon it
+	// leeched. Whoever else set them (another module, the veterancy's): cleared too, as the original
+	const RA3StatusBitsUpgradeModuleData *d = getRA3StatusBitsUpgradeModuleData();
+	for (const AsciiString &n : d->m_statusToSet)
+		setStatus(getObject(), n, FALSE);
+	for (const AsciiString &n : d->m_statusToClear)
 		setStatus(getObject(), n, TRUE);
 }
 

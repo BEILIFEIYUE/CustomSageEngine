@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 规则 4 升级撤销 + 电脑精炼厂排序：拿掉升级时撤效果、电脑精炼厂候选矿点照原版四键排（UG-4 / R42A-13）
+- **现象**：原版物体失去升级时（IFV 乘客下车、锤子换吸来的武器……）非永久的升级模块会撤销效果，我们只把模块"已执行"清掉、效果留着（IFV 下车后还是 REPAIR_ALLIES_WHEN_IDLE，锤子换武器后旧武器的 WEAPON_UPGRADED_01 和 V4 的视野修改器都留着）；电脑放精炼厂时原版遍历全部矿点、按"在基地半径内 → 第一遍 → 200 内没有自己精炼厂 → 离基地近"排、跳过 SKIRMISH_AI_DO_NOT_TAKE，我们只取最近 5 个、所有第一遍在任何第二遍之前。
+- **原因**：Object::removeUpgrade 是 Generals 原样（注释写明不撤）；精炼厂位置包时 8A9780 的排序键还没读到（OD-6 STAND-IN）。
+- **依据**：r42_result_C 四-(a) / -续 七-1（75D4B0 / 79B140 / 79AAF0 / 79AB80 / 712310 E1，R42C-14 / R42C-19）、lcmd_audit LCM-9；r42_result_A-续 5.1（8A9780 / 8915F0 / 89FED0 E1，CB26EC E2）；[[玩家+0x8B0][0]] 的 +76 / +0xE4 按编译布局是 ResourceNodeSearchRadius / SkirmishTimeTillGreeting（E2）；标定 e104urc1..c3。
+- **改动**：规则 4 下两个开关（=1 照旧）：GGC_RA3_UPGRADE_UNDO_OLD（removeUpgrade：resetUpgrade 为真且模块不是 Permanent → 撤销：StatusBits 清 StatusToSet、置 StatusToClear；AttributeModifier 按名去修改器；CommandSet 当前命令集是它的 → 回模板的；ModelCondition 清它的旗；导入 Permanent → RA3Permanent）；GGC_RA3_AI_REFINERY_ORDER_OLD（ra3RefineryOrdered：全部矿点去掉 DO_NOT_TAKE / 已被占 / 矿空的，四键排序，第一遍不合法标第二遍放回；基地半径 = 人格 ResourceNodeSearchRadius 700）。场景测试动词 removeupgrade、expect commandset。新场景 upgrade_undo / upgrade_undo_cheat / ai_refinery_order。内存池 790 不变。
+- **和规格不同 / 更正**：盟军工厂失去许可（GD-5）时工厂身上只有 SubObjects（HEAD 已撤）和 TechUpgradeReceiver，没有命令集升级可撤（prodq2 那条 STAND-IN 的说法不对）；R42A-13 的 R1（请求 +68）名字没找到，照旧用"已被占 / 矿空"。
+- **冒烟 e104urs1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；加载日志 0 新；新场景 3 个 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 245）CRC 0 差，m4n o = h；d = h（g3 规则 3）；d 对 h 的 CRC 只记录：电脑局 4 / 21（ai12_r4d / r4f、ai3v3_r4d / r4f）、br 3（pf_feasel2 / 5、pf_ssmith2）、g4 0、ax 0、m4n（501 帧起不同，266 / 271），单开归因全是 GGC_RA3_AI_REFINERY_ORDER_OLD；g4 新红 0、ax 新红 0，现有场景期望没动。
+- **记录**：claude_docs/undoref_1130.md、undoref_rows.txt；E104 做，协调方批。
+- **改动文件**：UpgradeModule.h、Object.cpp、RA3Upgrades.h / .cpp、CommandSetUpgrade.h / .cpp、ModelConditionUpgrade.h / .cpp、SageObjectImport.cpp、RA3AIPlayer.h、RA3AIBase.cpp、RA3Game.cpp，新场景 3 个，DEVLOG.md。
+
 ### 红警 3 · 规则 4 技能余项包：冲撞武器、扫描冻结每次 AI 更新记、每次换弹开状态 15、77 在期限那帧清、镰刀落地才结束（AP1-3 / AP1-7 / AP2-3 / AP2-4 / MC1-8）
 - **现象**：将军号 / 鬼王冲撞期间原版换冲撞武器，我们一直是主炮；原版技能期间（状态 25）扫描计时器每次 AI 更新都停，我们只在 look 时记；原版每次有弹夹的换弹都开状态 15，我们只有 HoldDuringReload 的开；原版 FORCE_EMPTY_ENTIRE_CLIP 的 77 在期限那帧清，我们晚一帧；原版镰刀落地前技能不结束（SPECIAL_WEAPON_ONE 盖住飞行），我们起跳那帧就结束。
 - **原因**：导入的会变武器状态表里没有 MovementSpecialPower 的状态；ra3ScanFrozen 只在 look 里调；状态 15 只挂在 HoldDuringReload 的冻结上；忙期一律"过了期限才清"；技能的展开 / 收起步不看 THROWN_PROJECTILE。
