@@ -1,0 +1,31 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: R43A-15, the computer's half; r43_result_A
+# 9-3, 896BB0 E1): which of a hard Soviet computer's (2SovietShockSpecialist) objects a player's power (IS_PLAYER_POWER) goes
+# from: its spell book when that has the power's module, else its own object with the module and the lowest ID, ready or not
+# (whether it is ready is the per-unit check's). Two vacuum imploders: w1 (spawned first, not charged) and w2 (charged at once);
+# sixteen of the local player's Guardian tanks stand together (ten or more: Command_VacuumBomb's MinTargetsHit, as aipowers).
+# GGC_RA3_AI_POWER_SOURCE_OLD: the power is w1's, not ready: not used (w2 stays charged). =1: the first one found that is
+# ready: w2's, used at t 901.
+# Expectations: ours (the E132 12-01 calibration apwc7, RA3_AI_POWERS=1 RA3_AI_REPORT=10); when follows the computer's own
+# choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+ai p2: hard 2SovietShockSpecialist
+faction: Allies Soviet
+0: find cy SovietConstructionYard at 0 0
+0: rankpoints 3600 enemy
+0: money 30000 enemy
+0: spawn w1 p2 SovietSuperWeaponAdvanced near cy 0 -500
+0: spawn w2 p2 SovietSuperWeaponAdvanced near cy 0 500
+0: spawn pp1 p2 SovietPowerPlant near cy -350 -350
+0: spawn pp2 p2 SovietPowerPlant near cy 350 -350
+0: spawn pp3 p2 SovietPowerPlant near cy -350 350
+0: squad gt me AlliedAntiVehicleVehicleTech1 16 near start 600 0 spacing 30
+10: w2 charge RA3_SpecialPowerVacuumBomb
+1700: expect w2 charged RA3_SpecialPowerVacuumBomb > 90
+1700: expect objects AlliedAntiVehicleVehicleTech1 > 15
+2400: expect w1 charged RA3_SpecialPowerVacuumBomb < 50
+2400: ifr4new GGC_RA3_AI_POWER_SOURCE_OLD expect w2 charged RA3_SpecialPowerVacuumBomb > 90
+2400: ifr4new GGC_RA3_AI_POWER_SOURCE_OLD expect objects AlliedAntiVehicleVehicleTech1 > 15
+2400: ifr4old GGC_RA3_AI_POWER_SOURCE_OLD expect w2 charged RA3_SpecialPowerVacuumBomb < 50
+2410: quit

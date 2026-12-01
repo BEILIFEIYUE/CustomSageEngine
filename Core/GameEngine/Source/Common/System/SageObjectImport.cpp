@@ -1697,7 +1697,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 			effects += "  End\n";
 		}
 		else if (n.isType("InformTargetNugget"))
-			effects += "  Effect = InformTarget\n  End\n";
+		{
+			// (rules 4, E132 12-01, NBM-5 / NUG-7: 742B60, E1) its time-to-impact fudge factors (InformTargetEffect reads them only under
+			// rules 4, GGC_RA3_INFORM_TARGET_OLD unset)
+			effects += "  Effect = InformTarget\n";
+			effects += "    MinFudge = " + num(n.getFloat("MinTimeToImpactFudgeFactor", 0.85f)) + "\n";
+			effects += "    MaxFudge = " + num(n.getFloat("MaxTimeToImpactFudgeFactor", 1.15f)) + "\n";
+			effects += "  End\n";
+		}
 		else if (n.isType("FireOnObjectsNugget"))
 		{
 			// (R6.7) another weapon fired at each object around that the filter takes (the player powers on an area: Emperor's

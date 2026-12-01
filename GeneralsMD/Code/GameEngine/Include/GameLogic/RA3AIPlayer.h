@@ -348,6 +348,12 @@ private:
 	/// within 'reach' of the places in 'taken')
 	Bool aimPower( const RA3AI::AbilityDef &a, const Object *source, const std::vector<Coord3D> &taken, Coord3D &at,
 	               Object *&target, Real &value );
+	/// OpenCNC (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) the original's choice of
+	/// where a player's power goes (898930 / 898220 / 8986C0 / 8B9630, E1; RA3AIPowers.cpp); FALSE: nowhere
+	Bool aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value );
+	/// (E132, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) 8893F0: where (pos: our planner's place in) and turned how a unit unpacks into
+	/// the building (RA3AIBase.cpp); FALSE (nothing changed): the switch set or not rules 4
+	Bool unpackSpot( Object *user, const SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
 	void updateRedAlert();
 	/// an enemy's power comes down there (RA3AI::noticePower): its units get out of the way
 	void noticeStrike( const Coord3D &at, Real radius );
@@ -433,6 +439,24 @@ private:
 			Bool crushing;
 		};
 		std::map<ObjectID, Assigned> assigned;	///< (+0x98) each member's target, until when; crushing it
+		// OpenCNC (rules 4, E132 12-01, the computer's powers package; GGC_RA3_AI_POWER_DRAWS_OLD / _AI_AOE_SPOT_OLD) its powers
+		std::vector<ObjectID> hostileIds;   ///< (+0x1CC) its hostile targets of the last time (8C6780's order)
+		UnsignedInt powerNext = 0;          ///< (+0xF0) the frame its global delay is over
+		UnsignedInt useNext[RA3AI::PU_COUNT] = {};    ///< (+0xF4) each use's
+		UnsignedInt toggleNext[RA3AI::TH_COUNT] = {};    ///< a TOGGLE's, by its hint
+		struct Mark
+		{
+			ObjectID unit;
+			const SpecialPowerTemplate *power;
+		};
+		std::map<Int, Mark> used;           ///< (record +0x14) the uses marked used, by whom (STAND-IN: till its power is ready again)
+		struct Block
+		{
+			Coord3D at;
+			Real radius;
+			UnsignedInt until;
+		};
+		std::vector<Block> blocks;          ///< (+0xC8 / +0xDC) where its AOE powers went lately (8C6F50)
 	};
 	struct Team
 	{
@@ -468,6 +492,28 @@ private:
 	Bool viewBlockedByWall( Object *m, Object *x, Object **blocker ) const;
 	/// (E89) the micromanager's state of the unit's team in that operation (-1: in none of its teams)
 	Int teamMicroState( size_t op, ObjectID id ) const;
+	/// OpenCNC (rules 4, E132 12-01, the computer's powers package: r44_result_B 2-(b), R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the team
+	/// micromanager's powers (8CE590 / 8C6440: RA3AIMicro.cpp) each time it thinks, before its orders
+	void microPowers( size_t op, Team &t, const RA3AI::MicroDef &micro, const std::vector<Object *> &members,
+					  const std::vector<Object *> &hostiles, const Coord3D &center );
+	/// (E132) where and at what a power goes (the use object's vt+4 point, vt+8 angle, vt+0xC object, and the block 8C6F50 records)
+	struct PowerAim
+	{
+		Object *target = nullptr;
+		Coord3D at = {0.0f, 0.0f, 0.0f};
+		Bool hasAt = FALSE;
+		Real blockRadius = -1.0f;           ///< (>= 0: a block recorded there when it goes)
+		UnsignedInt blockFrames = 0;
+	};
+	/// (E132) a use object's say for the member (vt+0x40: 0 not, 1 it and its team's records of that use marked, 2 it, 3 every
+	/// member with that use), and its aim
+	Int powerSays( size_t op, Team &t, Object *u, const RA3AI::AbilityDef &a, const std::vector<Object *> &members,
+				   const std::vector<Object *> &hostiles, const Coord3D &center, Real advantage, PowerAim &aim );
+	/// (E132, 8970C0) sends the power as its TargetType says (GGC_RA3_AI_AOE_SPOT_OLD=1: as the Options say, atObjectOf /
+	/// atPositionOf, as before); FALSE: nothing sent
+	Bool sendPower( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim );
+	/// (E132) GGC_RA3_AI_POWER_DRAWS_OLD unset and the team micromanagers on (microStateNew)
+	static Bool powerDriverNew();
 	/// (R8.6) an operation's transports and passengers (by transport) still there
 	void liftedOf( const Operation &op, std::vector<Object *> &transports, std::vector<Object *> &passengers ) const;
 	/// (R8.6) the passengers get in: TRUE while some still are to (at most BOARD_FRAMES from liftSince)
@@ -526,6 +572,10 @@ private:
 		UnsignedInt until;
 	};
 	std::vector<Strike> m_strikes;		///< (R8.8) where the enemies' powers come down (not saved: begins again)
+	/// OpenCNC (rules 4, E132 12-01, R44B-8; GGC_RA3_AI_MAXUPDATABLES_OLD) its magnetic satellites' effects (the original's
+	/// AISpecialPowerUpdatableAttackObject list, AI player +2152): the power, its target (STAND-IN: one while its target lives; not
+	/// saved)
+	std::vector<std::pair<const SpecialPowerTemplate *, ObjectID>> m_updatables;
 	std::vector<std::pair<Int, Real>> m_protocols;	///< (R8.8) its PowerChoices: the sciences, their weights (found again)
 	Bool m_protocolsFound;
 	AsciiString m_why;					///< (the report) why startBuild could not

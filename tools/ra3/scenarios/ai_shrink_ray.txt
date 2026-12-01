@@ -1,0 +1,26 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-4, r44_result_B 2-(c) INSTAKILL): a
+# hard Allied computer (1AlliedBalanced) with Tanya and a Cryocopter, attacked at its yard by 8 Soviet conscripts and two
+# Hammers. GGC_RA3_AI_MICRO_POWERS_OLD: the six other uses as the original's (883770 INSTAKILL: its team's hostile targets its
+# ObjectFilter takes): the Cryocopter's shrink ray at a Hammer (t 1927; hm1 shrunk); =1: the old rule at the nearest enemy,
+# whatever its filter (conscripts: refused, NEEDS_OBJECT_FILTER, every 15 frames from t 1937), ready all along.
+# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); when
+# follows the computer's own choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard 1AlliedBalanced
+faction: Allies Soviet
+0: find cy AlliedConstructionYard at 1600 1200
+0: spawn tn p2 AlliedCommandoTech1 near cy 350 0
+0: spawn cc p2 AlliedSupportAircraft near cy 300 200
+0: squad ca p3 SovietAntiInfantryInfantry 8 near cy 1100 0 spacing 30
+0: spawn hm1 p3 SovietAntiVehicleVehicleTech1 near cy 1150 -150
+0: spawn hm2 p3 SovietAntiVehicleVehicleTech1 near cy 1150 150
+400: ca attack cy
+400: hm1 attackmove near cy 350 0
+400: hm2 attackmove near cy 350 0
+3800: expect cc ready RA3_SpecialPower_ShrinkRay
+3900: ifr4new GGC_RA3_AI_MICRO_POWERS_OLD expect cc notready RA3_SpecialPower_ShrinkRay
+3900: ifr4old GGC_RA3_AI_MICRO_POWERS_OLD expect cc ready RA3_SpecialPower_ShrinkRay
+4000: quit

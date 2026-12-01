@@ -1,0 +1,30 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-4 SPEED_BOOST, r44_result_B 8-1 6
+# ai_returnfield): a hard Allied computer (1AlliedBalanced) with an airfield and four Vindicators, against a Soviet player who
+# does nothing but stand. Its Vindicators' Command_AlliedAntiGroundAircraftReturnToAirfield (SPEED_BOOST, UseWhenOutOfAmmo):
+# GGC_RA3_AI_SPEEDBOOST_OLD as the original's (897C40 / R44B-5: UseInMicroManagerState holding its team's state -> 3,
+# UseNearTacticalTarget -> 3, UseWhenOutOfAmmo and its weapon one that goes home to reload with no ammo -> 2): v1 out of
+# ammo after its first run (t 1152) goes home with the power (its speed modifier): 246 from its pad at t 1300. =1: the
+# old rule (by name not a return; no ammo is not asked): home at its own speed, 691 from it at t 1300; both on it by t 1400.
+# The computer uses it each time its team thinks while v1 has no ammo (the power has no reload; no use delay in its table):
+# STAND-IN, whether the original sends it again E0 (4D8C80 "may be used").
+# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); when
+# follows the computer's own choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard 1AlliedBalanced
+faction: Allies Soviet
+0: find cy AlliedConstructionYard at 1600 1200
+0: spawn af p2 AlliedAirfield near cy 0 450
+0: spawn v1 p2 AlliedAntiGroundAircraft near cy -100 600
+0: spawn v2 p2 AlliedAntiGroundAircraft near cy 0 600
+0: spawn v3 p2 AlliedAntiGroundAircraft near cy 100 600
+0: spawn v4 p2 AlliedAntiGroundAircraft near cy 200 600
+0: squad ca p3 SovietAntiInfantryInfantry 12 at 3800 1700 spacing 30
+0: spawn bk p3 SovietBarracks at 4300 1600
+2200: expect v1 distance at 1339 1779 > 1000
+2600: ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 distance at 1339 1779 < 300
+2600: ifr4old GGC_RA3_AI_SPEEDBOOST_OLD expect v1 distance at 1339 1779 > 600
+2800: expect v1 distance at 1339 1779 < 5
+2810: quit

@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 电脑用技能包（E132 computer's powers package）：微操驱动与各用途判断照原版、玩家技能选点不看雾、展开选点、技能来源、状态名、开关禁用种类、InformTarget 跟踪
+- **现象**：电脑微操技能逐单位、每次能用就用（没有原版的全局 / 按用途冷却和两签），镰刀跳"最值钱的"、武士 350 内就冲、先锋回机场按名字排除、海啸护甲用"1 秒内挨过的伤害"、缩小射线对着它的过滤器不收的目标每 15 帧被拒；玩家技能 2 秒想一次、回扣落在没交战处、奇点每 30 帧对看不见处被拒；展开不给角；同种超武两座时用先遍历到的；启发式的状态名按将军的名（铁幕等丢了）；锤子打步兵也开吸血；InformTarget 是空效果。
+- **依据**：r44_result_B pwr44 + 续 八-1（8CE590 / 8C6440 / 8A5CF0 / 8A55C0、8970C0、8B8FC0 / 8C7240、8992C0、8839D0、897E90、二-(c) 表、8C34E0 / 898930 / 898220 / 8986C0 / 8B9630、8893D0，E1）；r43_result_A-续 九-1 / 九-3（8893F0、896BB0，E1）；KO-1（AIK-3）、SDK XSD（AIK-4，E2）；r44_result_C inf44（75BD90 / 74D8D0 / 752050，E1）。
+- **改动**：规则 4 下 13 个开关 GGC_RA3_AI_AOE_SPOT_OLD / _POWER_DRAWS_OLD / _RUSH_GATE_OLD / _SPEEDBOOST_OLD / _INVULN_OLD / _MICRO_POWERS_OLD / _PLAYERPOWER_SPOT_OLD / _MAXUPDATABLES_OLD / _UNPACK_SPOT_OLD / _POWER_SOURCE_OLD / _STATUSNAMES_OLD / _TOGGLE_NEVERKIND_OLD、GGC_RA3_INFORM_TARGET_OLD（全 = 1 同 HEAD）。帧数全按原版帧（我们红警逻辑本来 15 帧 / 秒，规格的"×2"不用）。13 个文件：RA3AIData.h / .cpp、RA3AIPlayer.h、RA3AIMicro.cpp、RA3AIPowers.cpp、RA3AIBase.cpp、RA3AIEmergency.cpp、RA3AIStrategy.cpp、WeaponEffect.h / .cpp、Weapon.cpp、SageObjectImport.cpp、RA3Game.cpp；没有新池类（790）。STAND-IN 见 claude_docs/aipwrpkg_rows.txt。
+- **场景**：新 ai_status_names、ai_inform_target、ai_leap_spot、ai_returnfield、ai_shrink_ray、ai_rush_gate、ai_kickbacks_seen、ai_unpack_spot、ai_invuln、ai_power_source（d、o 都过）；新动词 expect … aitargetstatus / incoming / tracked。
+- **冒烟 e132aps1**（h 用 e131rds1）：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h，g3 d = h）；10 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 274 / nx 10 CRC 0 差，m4n o = h）。只记录（电脑局）：g4 11（ai2、aiemergency、aipowers、aitransport、aiwalls、pf_survey2..6 / 12）、br 5、ai 10、ax 4（ai_demolish_wall、ai_passive_target、ai_refinery_order、ai_refinery_spot）、m4n。没有新红；ai2 14 变绿（t 5000 有盟军前哨）；aiwalls 149 / 150、aikind_tech 35 / 37 保持绿；sp_ai_leap 32 / 34 不变（RP21）。
+
 ### 红警 3 · 随机对齐包（E131 random alignment package）：开局抽签照原版（SD-2 / SD-3）、每物体一签（SD-4）、lo ≥ hi 不抽（RI-1）、运动器 / 空闲不抽（SP8 / RI-8）、核心展开清场（新）
 - **现象**：我们的逻辑随机流从第 0 签就和原版错开：开局先抽颜色后抽出生点、随机阵营前空抽"种子 % 7"签、原版录像场景没有解说位所以一签不抽；读图原版每造一个物体抽一签（t22d-2 976 签），我们 0 签；我们多抽：(n, n) 也抽、将军空闲 (0, 30) 三签、运动器构造每套三签；日本核心展开时原版先挪开核心自己两签，我们把它排除了。场景 `original p2:` 的槽阵营被 setState 清成随机（t23 的 111 抽成日本）。
 - **依据**：r44_result_A 二（sd44：t44s 两趟 E3，开局 9 / 4 签、读图 976 / 978 签、第 0 帧 0 签、前 1000 帧真抽的只有 5 种点），seed_1130 三 / 四（61BBB0 / 613160 / 61B770、4D8420 → 79DCC0 → 4DB930，E2），randint_audit 6.2（600A80，E2），7C0650 → 551B90(…, 0)（E1，伪代码）。用户 11-30 定随机数照原版走。

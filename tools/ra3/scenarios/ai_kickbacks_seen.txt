@@ -1,0 +1,53 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: STP-19 / STP-21, r44_result_B 8-1 6
+# ai_kickbacks_seen): a hard Soviet computer (1SovietBalanced; 6 Sickles and 6 Hammers given, as ai_leap_spot) with protocols
+# bought, against an Allied player who does nothing (two blocks of 12 Peacekeepers, four Guardian tanks standing).
+# GGC_RA3_AI_PLAYERPOWER_SPOT_OLD as the original's (8C34E0 every 15 frames; no fog looked at; 898930 PLAYER_AOE_DEBUFF: the
+# targets its units in a COMBAT team fight, the most enemies within R, at least MinTargetsHit): the production kickbacks and
+# the magnetic singularity only when its units fight (t 2611 / 2610, at the Peacekeeper one of them fights; none refused).
+# =1: the old rule (any enemy it has seen): the kickbacks at t 1711 where the Peacekeepers stand, the singularity tried every
+# 30 frames from t 901 and refused (not seen) till t 2550. Its PLAYER_AOE_ATTACK powers (orbital refuse, desolator) are tried
+# at places it does not see and refused, as the original's (L12; their first use t 2595 in both).
+# GGC_RA3_AI_MAXUPDATABLES_OLD: the magnetic satellite (MaxUpdatables 1) is not used in either (no Guardian its weapon kills).
+# Expectations: ours (the E132 12-01 calibration apwc6, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); when follows the
+# computer's own choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard 1SovietBalanced
+faction: Soviet Allies
+1: rankpoints 3240 enemy
+2: protocol PlayerTech_Soviet_TerrorDroneEggs enemy
+3: protocol PlayerTech_Soviet_OrbitalRefuse_Rank1 enemy
+4: protocol PlayerTech_Soviet_ProductionKickbacks enemy
+5: protocol PlayerTech_Soviet_DesolatorBomb_Rank1 enemy
+6: protocol PlayerTech_Soviet_DesolatorBomb_Rank2 enemy
+7: protocol PlayerTech_Soviet_DesolatorBomb_Rank3 enemy
+8: protocol PlayerTech_Soviet_MagneticSingularity enemy
+9: protocol PlayerTech_Soviet_CrushPuppies enemy
+10: protocol PlayerTech_Soviet_IrradiateTarget enemy
+11: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
+0: spawn s1 p2 SovietAntiInfantryVehicle at 1600 1200
+0: spawn s2 p2 SovietAntiInfantryVehicle at 1660 1200
+0: spawn s3 p2 SovietAntiInfantryVehicle at 1720 1200
+0: spawn s4 p2 SovietAntiInfantryVehicle at 1780 1200
+0: spawn s5 p2 SovietAntiInfantryVehicle at 1600 1260
+0: spawn s6 p2 SovietAntiInfantryVehicle at 1660 1260
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: squad ia p3 AlliedAntiInfantryInfantry 12 at 3800 1700 spacing 30
+0: squad ib p3 AlliedAntiInfantryInfantry 12 at 4300 1600 spacing 30
+0: squad ig p3 AlliedAntiVehicleVehicleTech1 4 at 4000 1400 spacing 40
+3300: expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
+3600: ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPower_ProductionKickbacks
+3600: ifr4old GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
+5160: ifr4new GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSingularity
+5160: ifr4old GGC_RA3_AI_PLAYERPOWER_SPOT_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
+5300: expect enemyspellbook notready RA3_SpecialPower_ProductionKickbacks
+5300: expect enemyspellbook notready RA3_SpecialPowerMagneticSingularity
+5300: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+5310: quit

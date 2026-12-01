@@ -97,6 +97,8 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (c50) the miners' forced wanting
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (E89) the micromanager's statuses
 #include "GameLogic/LogicRandomValue.h"	// (E89) TimeToKeepTarget
+#include "GameLogic/WeaponEffect.h"    // (E132 12-01) a power's ObjectFilter
+#include "WWMath/DetMath.h"    // (E132 12-01) the logic's cos, sin
 #include <cfloat>
 
 using RA3AI::reportFrames;
@@ -262,6 +264,168 @@ struct KindNamed
 	}
 };
 
+/// OpenCNC (rules 4, E132 12-01, the computer's powers package: claude_docs/aipwrpkg_1201.md) the package's switches (each unset =
+/// the original's way, under rules 4 only): the switch's value read
+Bool r4On(const char *v)
+{
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+/// (R44B-2 / R44B-10, STP-18: 8970C0 / 8B8FC0 / 8C7240) sent as the power's TargetType says; AOE_ATTACK as the original's
+Bool aoeSpotNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_AOE_SPOT_OLD")); }
+/// (R35-10 / R44B-9: 8992C0) RUSH_ATTACK's gate
+Bool rushGateNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_RUSH_GATE_OLD")); }
+/// (LCM-2 / R44B-6: 8839D0) SPEED_BOOST
+Bool speedBoostNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_SPEEDBOOST_OLD")); }
+/// (LCM-1 / R44B-5: 897E90) INVULNERABILITY
+Bool invulnNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_INVULN_OLD")); }
+/// (LCM-3, R44B-1's table) TIME_WARP, DOMINATE, DISCHARGE, INSTAKILL, ATTACHED_BOMB, DUMB_FIRE
+Bool microPowersNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_POWERS_OLD")); }
+/// (AIK-4) a toggle state's NeverUseWhenTargetIsAnyKindOf
+Bool neverKindNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_TOGGLE_NEVERKIND_OLD")); }
+
+/// (R8.6) an enemy round a unit, how far (squared)
+struct Near
+{
+	Object *obj;
+	Real d2;
+};
+
+/// (E132 12-01) a weapon's damage radius (STAND-IN for the original's largest of its nuggets' radii, 7141F0 / 78CCA0: its primary and
+/// secondary radii); none: 0
+Real weaponRadius(const WeaponTemplate *w)
+{
+	return w != nullptr ? std::max(w->getPrimaryDamageRadius(WeaponBonus()), w->getSecondaryDamageRadius(WeaponBonus())) : 0.0f;
+}
+
+/// (E132 12-01) 3D distance squared
+Real dist3(const Coord3D &a, const Coord3D &b)
+{
+	const Real dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+	return dx * dx + dy * dy + dz * dz;
+}
+
+/// (E132 12-01) the template's kinds pass the ability's TargetObjectInclude (one of them, none named: all) and TargetObjectExclude
+/// (none of them), as the micromanager's old rule reads them (KO-1: by Red Alert 3's bits for a template with RA3KindOf)
+Bool kindsPass(const RA3AI::AbilityDef &a, const Object *t)
+{
+	if (RA3AI::ra3KindsFor(t->getTemplate()))
+		return !((a.includeRA3.any() && !a.includeRA3.anyOf(t->getTemplate())) || a.excludeRA3.anyOf(t->getTemplate()));
+	return !((a.include.any() && !t->isAnyKindOf(a.include)) || (a.exclude.any() && t->isAnyKindOf(a.exclude)));
+}
+
+/// (rules 4, E132 12-01, AIK-4) the target is one of a toggle state's NeverUseWhenTargetIsAnyKindOf (by Red Alert 3's bits for a
+/// template with RA3KindOf, else the engine's)
+Bool neverKind(const RA3AI::ToggleStateDef &on, const Object *victim)
+{
+	const ThingTemplate *t = victim->getTemplate();
+	if (RA3AI::ra3KindsFor(t))
+		return on.neverRA3.anyOf(t);
+	return on.never.any() && t->isAnyKindOf(on.never);
+}
+
+/// (R8.6) the state a toggle is wanted in now, by its "on" state's hint (E132 12-01: moved out of useAbilities as it was, the new
+/// driver asks it too); (rules 4, AIK-4; GGC_RA3_AI_TOGGLE_NEVERKIND_OLD) not on while its target is one of the "on" state's
+/// NeverUseWhenTargetIsAnyKindOf (STAND-IN: the original's reading of it E0, the XSD's note)
+template <class Worth>
+Int toggleWant(Object *unit, const RA3AI::AbilityDef &a, Int state, Real advantage, const std::vector<Near> &enemies,
+			   const Worth &worthAround, const std::vector<Object *> &mine)
+{
+	AIUpdateInterface *ai = unit->getAI();
+	const RA3AI::ToggleStateDef &on = a.states[1];
+	Int want = state;
+	Object *victim = ai->getCurrentVictim();
+	switch (on.hint)
+	{
+		case RA3AI::TH_ALWAYS:
+			want = 1;
+			break;
+		case RA3AI::TH_ONE_PER_TARGET:
+		{
+			// (on while it attacks something not enough others mark)
+			Int others = 0;
+			if (victim)
+				for (Object *m : mine)
+					if (m != unit && m->getAI()->getCurrentVictim() == victim && RA3ToggleAbilityUpdate::stateOf(m, a.power) == 1)
+						++others;
+			want = victim && others < on.otherAttackers ? 1 : 0;
+			break;
+		}
+		case RA3AI::TH_WEAPON:
+		case RA3AI::TH_SHORT_RANGE_WEAPON:
+		case RA3AI::TH_AOE_ATTACK:
+		case RA3AI::TH_HARPOON:
+		{
+			// (on while an enemy that weapon can hit is in its range)
+			const WeaponTemplate *w = on.weapon;
+			if (!w)
+				break;
+			const Real range = w->getUnmodifiedAttackRange() + (state == 1 ? on.hysteresis : -on.hysteresis);
+			Bool any = FALSE;
+			for (const Near &n : enemies)
+				if (n.d2 <= range * range && WeaponSet::antiAllows(w->getAntiMask(), w->getForbiddenAntiMask(), victimMaskOf(n.obj)))
+				{
+					any = on.hint != RA3AI::TH_AOE_ATTACK || on.totalValue <= 0 ||
+					      worthAround(*n.obj->getPosition(), std::max(w->getPrimaryDamageRadius(WeaponBonus()), 50.0f)) > on.totalValue;
+					if (any)
+						break;
+				}
+			want = any ? 1 : 0;
+			break;
+		}
+		case RA3AI::TH_DEFENSE_SELF_ONLY:
+		case RA3AI::TH_DEFENSE_PROTECT_OTHERS:
+		case RA3AI::TH_SHIELD:
+		{
+			const Bool close = !enemies.empty() && enemies.front().d2 <= CLOSE * CLOSE;
+			want = hitLately(unit, 2 * LOGICFRAMES_PER_SECOND) || close ? 1 : 0;
+			if (want && on.dontUseIfInRange && victim &&
+			    distance2(*victim->getPosition(), *unit->getPosition()) <= rangeOf(unit) * rangeOf(unit))
+				want = 0;
+			break;
+		}
+		case RA3AI::TH_LEECH_HEALTH_AND_WEAPON:
+			want = state == 0 ? (advantage >= on.leechOn && victim ? 1 : 0) : (advantage < on.leechOff || !victim ? 0 : 1);
+			break;
+		case RA3AI::TH_TRANSFORM:
+		{
+			// (the other form when nothing near can be attacked as it is)
+			Bool enemy = FALSE, attackable = FALSE;
+			for (const Near &n : enemies)
+			{
+				if (n.d2 > 500.0f * 500.0f)
+					break;
+				enemy = TRUE;
+				if (unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, n.obj, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
+				{
+					attackable = TRUE;
+					break;
+				}
+			}
+			if (enemy && !attackable)
+				want = 1 - state;
+			break;
+		}
+		case RA3AI::TH_IMMOBILIZE:
+		case RA3AI::TH_LOCKDOWN:
+		{
+			const Bool close = !enemies.empty() && enemies.front().d2 <= CLOSE * CLOSE;
+			const Bool none = enemies.empty() || enemies.front().d2 > 500.0f * 500.0f;
+			want = close ? 1 : none ? 0 : state;
+			break;
+		}
+		case RA3AI::TH_STEALTH_OTHERS:
+			want = enemies.empty() || enemies.front().d2 > 400.0f * 400.0f ? 1 : 0;
+			break;
+		default:
+			break;
+	}
+	if (on.onlyWithTarget && !victim)
+		want = 0;
+	if (want == 1 && on.hasNever && neverKindNew() && victim != nullptr && neverKind(on, victim))
+		want = 0;
+	return want;
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -289,11 +453,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 	if (abilities.empty())
 		return;
 	// the enemies round it (the nearest first)
-	struct Near
-	{
-		Object *obj;
-		Real d2;
-	};
+	// (struct Near: the namespace's, E132 12-01)
 	std::vector<Near> enemies;
 	const Real look = std::max(rangeOf(unit), 300.0f) + 200.0f;
 	for (const Seen *s : foes)
@@ -333,95 +493,8 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 			if (on.location != (RA3AI::LOCATION_WATER | RA3AI::LOCATION_LAND) &&
 			    !(on.location & (onWater(unit) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)))
 				continue;
-			Int want = state;
-			Object *victim = ai->getCurrentVictim();
-			switch (on.hint)
-			{
-				case RA3AI::TH_ALWAYS:
-					want = 1;
-					break;
-				case RA3AI::TH_ONE_PER_TARGET:
-				{
-					// (on while it attacks something not enough others mark)
-					Int others = 0;
-					if (victim)
-						for (Object *m : m_mine)
-							if (m != unit && m->getAI()->getCurrentVictim() == victim && RA3ToggleAbilityUpdate::stateOf(m, a.power) == 1)
-								++others;
-					want = victim && others < on.otherAttackers ? 1 : 0;
-					break;
-				}
-				case RA3AI::TH_WEAPON:
-				case RA3AI::TH_SHORT_RANGE_WEAPON:
-				case RA3AI::TH_AOE_ATTACK:
-				case RA3AI::TH_HARPOON:
-				{
-					// (on while an enemy that weapon can hit is in its range)
-					const WeaponTemplate *w = on.weapon;
-					if (!w)
-						break;
-					const Real range = w->getUnmodifiedAttackRange() + (state == 1 ? on.hysteresis : -on.hysteresis);
-					Bool any = FALSE;
-					for (const Near &n : enemies)
-						if (n.d2 <= range * range && WeaponSet::antiAllows(w->getAntiMask(), w->getForbiddenAntiMask(), victimMaskOf(n.obj)))
-						{
-							any = on.hint != RA3AI::TH_AOE_ATTACK || on.totalValue <= 0 ||
-							      worthAround(*n.obj->getPosition(), std::max(w->getPrimaryDamageRadius(WeaponBonus()), 50.0f)) > on.totalValue;
-							if (any)
-								break;
-						}
-					want = any ? 1 : 0;
-					break;
-				}
-				case RA3AI::TH_DEFENSE_SELF_ONLY:
-				case RA3AI::TH_DEFENSE_PROTECT_OTHERS:
-				case RA3AI::TH_SHIELD:
-				{
-					const Bool close = !enemies.empty() && enemies.front().d2 <= CLOSE * CLOSE;
-					want = hitLately(unit, 2 * LOGICFRAMES_PER_SECOND) || close ? 1 : 0;
-					if (want && on.dontUseIfInRange && victim &&
-					    distance2(*victim->getPosition(), *unit->getPosition()) <= rangeOf(unit) * rangeOf(unit))
-						want = 0;
-					break;
-				}
-				case RA3AI::TH_LEECH_HEALTH_AND_WEAPON:
-					want = state == 0 ? (advantage >= on.leechOn && victim ? 1 : 0) : (advantage < on.leechOff || !victim ? 0 : 1);
-					break;
-				case RA3AI::TH_TRANSFORM:
-				{
-					// (the other form when nothing near can be attacked as it is)
-					Bool enemy = FALSE, attackable = FALSE;
-					for (const Near &n : enemies)
-					{
-						if (n.d2 > 500.0f * 500.0f)
-							break;
-						enemy = TRUE;
-						if (unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, n.obj, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
-						{
-							attackable = TRUE;
-							break;
-						}
-					}
-					if (enemy && !attackable)
-						want = 1 - state;
-					break;
-				}
-				case RA3AI::TH_IMMOBILIZE:
-				case RA3AI::TH_LOCKDOWN:
-				{
-					const Bool close = !enemies.empty() && enemies.front().d2 <= CLOSE * CLOSE;
-					const Bool none = enemies.empty() || enemies.front().d2 > 500.0f * 500.0f;
-					want = close ? 1 : none ? 0 : state;
-					break;
-				}
-				case RA3AI::TH_STEALTH_OTHERS:
-					want = enemies.empty() || enemies.front().d2 > 400.0f * 400.0f ? 1 : 0;
-					break;
-				default:
-					break;
-			}
-			if (on.onlyWithTarget && !victim)
-				want = 0;
+			// (E132 12-01: the rule moved out as it was, toggleWant, for the new driver too)
+			const Int want = toggleWant(unit, a, state, advantage, enemies, worthAround, m_mine);
 			if (want != state)
 			{
 				RA3Orders::aiPlayerPower(unit, spm, 0);
@@ -666,6 +739,9 @@ void RA3AIPlayer::updateMicro()
 		// crush, garrisons, the stuck
 		if (micro)
 			handleUnits(i, *micro, members, foes);
+		// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) the team micromanagers' powers instead (microPowers)
+		if (powerDriverNew())
+			continue;
 		// the abilities
 		if (micro && !micro->useSpecialPowers)
 			continue;
@@ -1523,6 +1599,10 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		auto a = ms.assigned.find(m->getID());
 		if (a != ms.assigned.end() && a->second.crushing)
 			continue;
+		// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) not while it carries out a power (STAND-IN for the task table's 6 / 7:
+		// when the original frees it E0)
+		if (powerDriverNew() && RA3AI::usingPower(m))
+			continue;
 		ms.idle.push_back(m->getID());
 	}
 	// 8A4A20: its state
@@ -1584,6 +1664,13 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	}
 	ms.prevState = ms.state;
 	ms.state = state;
+	// OpenCNC (rules 4, E132 12-01, the computer's powers package; GGC_RA3_AI_POWER_DRAWS_OLD) its hostile targets kept (the powers,
+	// the player's powers read them); its powers (8CE590: every state's handler runs it before its orders, r43_result_C (a))
+	ms.hostileIds.clear();
+	for (Object *h : hostiles)
+		ms.hostileIds.push_back(h->getID());
+	if (powerDriverNew() && micro->useSpecialPowers)
+		microPowers(i, t, *micro, members, hostiles, center);
 	// its orders
 	Object *wall = nullptr;
 	switch (state)
@@ -1649,5 +1736,653 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		    now, me, st.name, teamIndex, microStateName(state), target != nullptr ? target->getTemplate()->getName().str() : "-",
 		    (unsigned)ms.target, (int)ms.wallsSeen, (int)ms.wallObstacle, (unsigned)ms.wallTest, wall != nullptr ? (unsigned)wall->getID() : 0u,
 		    (int)ms.idle.size(), (int)hostiles.size(), (int)passives.size(), (int)attacked, nearest);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01, the computer's powers package: claude_docs/r44_result_B.md 2-(b)..(h), r44_result_B-cont 8-1,
+	* aipwrpkg_1201.md; GGC_RA3_AI_POWER_DRAWS_OLD) the team micromanager's powers, as the original's 8CE590 -> 8C6440 (E1), each
+	* time it thinks (every state, before its orders; RETREAT's handler was not read: STAND-IN) when its micromanager uses powers:
+	*   - its global delay (+0xF0) not over: nothing;
+	*   - each free member (+0x1BC order): its records in its command set's order (8A5CF0; the same key's order E0) not marked
+	*     used, ready, past the three gates (NeverUseWhileRetreating and the team in RETREAT; NeverUseWhilePullingBack and its task
+	*     REPAIRING: never ours, the injured leave the team; UseOnlyWhenPowerAdvantageIsAbove, it attacks and the threshold >= the
+	*     team's strength ratio, strengthAt round its middle: STAND-IN for +572): the first whose use object says so (vt+0x40,
+	*     powerSays);
+	*   - that use's delay (a TOGGLE's by its "on" state's hint, STAND-IN) not over: nothing;
+	*   - 1: it, and its team's records of that use marked used (STAND-IN: till the user's power is ready again; who clears the
+	*     original's +0x14 E0); 2: it; 3: every member of the team with that use (alive, its power ready: STAND-IN), each by its
+	*     power's TargetType (sendPower);
+	*   - then the global delay ceil(15 x Random(SpecialPowerDelayMinimum, Maximum)) original frames (ours the same: 15 a second) and that use's
+	*     ceil(15 x Random(min, max)) (SpecificSpecialPowerDelay; none: (0, 0), no draw): two draws of the logic's random numbers
+	*     (GameLogicRandomValueReal), whether anything was sent or not;
+	*   - a member that used one is not free this time (STAND-IN for the original's task 6 / 7, E0).
+	* RA3_AI_POWERS=1 (with RA3_AI_REPORT): each use. GGC_RA3_AI_POWER_DRAWS_OLD=1, or the team micromanagers off: useAbilities every
+	* MICRO_FRAMES, as before */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::powerDriverNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_POWER_DRAWS_OLD");
+	return microStateNew() && !(v != nullptr && v[0] == '1');
+}
+
+void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, const std::vector<Object *> &members,
+							   const std::vector<Object *> &hostiles, const Coord3D &center )
+{
+	TeamMicro &ms = t.micro;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	static const Bool tell = getenv("RA3_AI_POWERS") != nullptr;	// (prints only)
+	// (STAND-IN) a use's mark off once its user's power is ready again (or the user gone); the blocks past their time dropped
+	for (auto it = ms.used.begin(); it != ms.used.end();)
+	{
+		Object *by = TheGameLogic->findObjectByID(it->second.unit);
+		SpecialPowerModuleInterface *spm = by != nullptr ? by->getSpecialPowerModule(it->second.power) : nullptr;
+		if (spm == nullptr || spm->isReady())
+			it = ms.used.erase(it);
+		else
+			++it;
+	}
+	ms.blocks.erase(std::remove_if(ms.blocks.begin(), ms.blocks.end(), [now](const TeamMicro::Block &b) { return b.until <= now; }),
+					ms.blocks.end());
+	if (now < ms.powerNext)
+		return;
+	Real mine = 0.0f, theirs = 0.0f;
+	strengthAt(center, RETREAT_RADIUS, mine, theirs);
+	const Real advantage = theirs > 0.0f ? mine / theirs : FLT_MAX;
+	std::vector<ObjectID> busy;
+	for (ObjectID id : ms.idle)
+	{
+		if (now < ms.powerNext)
+			break;
+		Object *u = TheGameLogic->findObjectByID(id);
+		if (u == nullptr || u->isEffectivelyDead() || u->getContainedBy() != nullptr || u->getAI() == nullptr)
+			continue;
+		// (STAND-IN for 4D8C80 "may be used" and the task table: not while it carries out a power)
+		if (RA3AI::usingPower(u))
+			continue;
+		// 8A5CF0: its records in its command set's order, the first whose use object says so
+		const RA3AI::AbilityDef *chosen = nullptr;
+		Int says = 0;
+		PowerAim aim;
+		for (const RA3AI::AbilityDef &a : RA3AI::abilitiesOf(u->getTemplate()))
+		{
+			if (a.manager != RA3AI::PM_MICRO_MANAGER || a.use < 0 || a.use >= RA3AI::PU_COUNT || ms.used.count(a.use) != 0)
+				continue;
+			SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(a.power);
+			if (spm == nullptr || !spm->isReady())
+				continue;
+			if (a.notWhileRetreating && ms.state == 1)
+				continue;
+			if (a.powerAdvantageAbove >= 0.0f && u->getAI()->isAttacking() && a.powerAdvantageAbove >= advantage)
+				continue;
+			aim = PowerAim();
+			says = powerSays(i, t, u, a, members, hostiles, center, advantage, aim);
+			if (says != 0)
+			{
+				chosen = &a;
+				break;
+			}
+		}
+		if (chosen == nullptr)
+			continue;
+		// its use's delay (a TOGGLE's by its "on" state's hint)
+		const Int hint = chosen->use == RA3AI::PU_TOGGLE && chosen->states.size() >= 2 ? chosen->states[1].hint : -1;
+		if (hint >= RA3AI::TH_COUNT || now < (hint >= 0 ? ms.toggleNext[hint] : ms.useNext[chosen->use]))
+			continue;
+		// 8974F0 (1, 2) / 897420 (3)
+		Int sent = 0;
+		if (says == 3)
+		{
+			for (Object *m : members)
+				for (const RA3AI::AbilityDef &b : RA3AI::abilitiesOf(m->getTemplate()))
+					if (b.manager == RA3AI::PM_MICRO_MANAGER && b.use == chosen->use)
+					{
+						SpecialPowerModuleInterface *spm = m->getSpecialPowerModule(b.power);
+						if (spm != nullptr && spm->isReady() && !m->isEffectivelyDead())
+							sent += sendPower(m, b, m == u ? aim : PowerAim()) ? 1 : 0;
+						break;
+					}
+		}
+		else
+			sent = sendPower(u, *chosen, aim) ? 1 : 0;
+		// 8C6F50: where an AOE went is kept off for its BlockAreaTime
+		if (aim.blockRadius >= 0.0f && aim.hasAt)
+			ms.blocks.push_back({aim.at, aim.blockRadius, now + aim.blockFrames});
+		if (says == 1)
+			ms.used[chosen->use] = {u->getID(), chosen->power};
+		// the two draws
+		const Real g = GameLogicRandomValueReal(micro.powerDelayMin, micro.powerDelayMax);
+		ms.powerNext = now + static_cast<UnsignedInt>(static_cast<Int>(ceilf(g * 15.0f)));
+		Real lo = 0.0f, hi = 0.0f;
+		for (const RA3AI::MicroDef::PowerDelay &d : micro.powerDelays)
+			if (d.use == chosen->use && (hint < 0 || d.hint == hint))
+			{
+				lo = d.min;
+				hi = d.max;
+				break;
+			}
+		const Real w = GameLogicRandomValueReal(lo, hi);
+		const UnsignedInt next = now + static_cast<UnsignedInt>(static_cast<Int>(ceilf(w * 15.0f)));
+		if (hint >= 0)
+			ms.toggleNext[hint] = next;
+		else
+			ms.useNext[chosen->use] = next;
+		busy.push_back(id);
+		if (tell && reportFrames())
+			say("%s: %s team %d: %s %u uses %s (%s, %d)%s; next power %u, this use %u",
+				TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+				m_personality->strategicStates[m_ops[i].state]->name, static_cast<Int>(&t - &m_ops[i].teams[0]),
+				u->getTemplate()->getName().str(), (unsigned)u->getID(), chosen->command, RA3AI::powerUseName(chosen->use), says,
+				sent ? "" : " (nothing sent)", ms.powerNext, next);
+	}
+	for (ObjectID id : busy)
+		ms.idle.erase(std::remove(ms.idle.begin(), ms.idle.end(), id), ms.idle.end());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01) a use object's say for the member (vt+0x40) and its aim (vt+4 / vt+0xC; r44_result_B 2-(c), E1).
+	* A use's switch set (=1): the old rule here (useAbilities' own, the nearest enemies from all it knows). The others' vt+0x40
+	* (87FD80) say 0. STAND-INs are named where they stand */
+//-------------------------------------------------------------------------------------------------
+Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDef &a, const std::vector<Object *> &members,
+							const std::vector<Object *> &hostiles, const Coord3D &center, Real advantage, PowerAim &aim )
+{
+	TeamMicro &ms = t.micro;
+	AIUpdateInterface *ai = u->getAI();
+	const Coord3D up = *u->getPosition();
+	auto nearEnemies = [&]() -> std::vector<Near>
+	{
+		std::vector<Near> out;
+		const Real look = std::max(rangeOf(u), 300.0f) + 200.0f;
+		for (const Seen *s : m_foes)
+			if (!s->obj->isEffectivelyDead())
+			{
+				const Real d2 = distance2(*s->obj->getPosition(), up);
+				if (d2 <= look * look)
+					out.push_back({s->obj, d2});
+			}
+		std::stable_sort(out.begin(), out.end(), [](const Near &x, const Near &y) { return x.d2 < y.d2; });
+		return out;
+	};
+	auto worthAround = [&](const Coord3D &at, Real radius)
+	{
+		Real sum = 0.0f;
+		for (const Seen *s : m_foes)
+			if (distance2(*s->obj->getPosition(), at) <= radius * radius)
+				sum += worthOf(s->obj);
+		return sum;
+	};
+	auto cost = [](const Object *o) { return static_cast<Real>(o->getTemplate()->friend_getBuildCost()); };
+	// the old rules (as useAbilities judged them)
+	auto oldSays = [&]() -> Int
+	{
+		const std::vector<Near> enemies = nearEnemies();
+		if (a.use == RA3AI::PU_RUSH_ATTACK)
+		{
+			if (enemies.empty() || enemies.front().d2 > 350.0f * 350.0f)
+				return 0;
+			aim.target = enemies.front().obj;
+			aim.at = *aim.target->getPosition();
+			aim.hasAt = TRUE;
+			return 2;
+		}
+		if (a.use == RA3AI::PU_SPEED_BOOST)
+			return !atObjectOf(a) && !atPositionOf(a) && !strstr(a.command, "ReturnToAirfield") && ai->isMoving() &&
+				   distance2(up, m_ops[i].at) > 600.0f * 600.0f && enemies.empty() ? 2 : 0;
+		if (a.use == RA3AI::PU_INVULNERABILITY)
+			return !atObjectOf(a) && !atPositionOf(a) && hitLately(u, LOGICFRAMES_PER_SECOND) && healthOf(u) < 0.7f ? 2 : 0;
+		const Real radius = a.weapon ? std::max(a.weapon->getPrimaryDamageRadius(WeaponBonus()), 25.0f) : a.distance;
+		if (!atObjectOf(a) && !atPositionOf(a))
+		{
+			const Real worth = worthAround(up, radius);
+			return worth > 0.0f && worth > a.totalValue ? 2 : 0;
+		}
+		const Real reach = std::max(std::max(a.distance, rangeOf(u)), a.weapon ? a.weapon->getUnmodifiedAttackRange() : 0.0f);
+		Object *best = nullptr;
+		Real bestValue = 0.0f;
+		for (const Near &n : enemies)
+		{
+			if (n.d2 > reach * reach)
+				break;
+			Object *x = n.obj;
+			if (!kindsPass(a, x) || !(a.location & (onWater(x) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)))
+				continue;
+			if (a.healthFraction > 0.0f && healthOf(x) < a.healthFraction)
+				continue;
+			if (a.weapon && !WeaponSet::antiAllows(a.weapon->getAntiMask(), a.weapon->getForbiddenAntiMask(), victimMaskOf(x)))
+				continue;
+			const Real value = a.use == RA3AI::PU_AOE_ATTACK ? worthAround(*x->getPosition(), radius) : worthOf(x);
+			if (value > bestValue)
+			{
+				best = x;
+				bestValue = value;
+			}
+		}
+		if (best == nullptr || bestValue <= a.totalValue)
+			return 0;
+		aim.target = best;
+		aim.at = *best->getPosition();
+		aim.hasAt = TRUE;
+		return 2;
+	};
+	switch (a.use)
+	{
+		case RA3AI::PU_TOGGLE:
+		{
+			// (8CEB60's 15 branches not read: STAND-IN our hints' rule, toggleWant)
+			const Int state = RA3ToggleAbilityUpdate::stateOf(u, a.power);
+			if (state < 0 || a.states.size() < 2)
+				return 0;
+			const RA3AI::ToggleStateDef &on = a.states[1];
+			if (on.location != (RA3AI::LOCATION_WATER | RA3AI::LOCATION_LAND) &&
+				!(on.location & (onWater(u) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)))
+				return 0;
+			const std::vector<Near> enemies = nearEnemies();
+			return toggleWant(u, a, state, advantage, enemies, worthAround, m_mine) != state ? 2 : 0;
+		}
+		case RA3AI::PU_AOE_ATTACK:
+		{
+			if (!aoeSpotNew())
+				return oldSays();
+			// 8C7660 -> 8B8FC0. R: the update module's SpecialWeapon's and the SpecialPowerWeapon's radii, the larger; r: its
+			// StartAbilityRange (none for a power without a target: 0)
+			static const KindNamed wallSegment("WALL_SEGMENT");	// (KindOf 179, the original's word +212 bit 0x80000)
+			const Real R = std::max(weaponRadius(a.specialWeapon), weaponRadius(a.weapon));
+			const Real r = a.targetType == 4 ? 0.0f : a.startRange;
+			const WeaponTemplate *fw = a.weapon != nullptr ? a.weapon : a.specialWeapon;
+			auto worth = [&](const Object *o) { return a.disabling ? cost(o) : 1.0f; };
+			// 88EBD0: the team's hostile targets alive within R that its weapon may hit (STAND-IN: the weapon's anti mask for
+			// List_firstAllow), each 1 (IsDisablingAttack: its cost, not one disabled already nor a WALL_SEGMENT); less its own and
+			// its allies' (AffectsFriendlies), itself (AffectsSelf)
+			auto value = [&](const Coord3D &p) -> Real
+			{
+				Real v = 0.0f;
+				for (Object *h : hostiles)
+				{
+					if (h->isEffectivelyDead() || dist3(*h->getPosition(), p) > R * R)
+						continue;
+					if (a.disabling && (h->isDisabled() || wallSegment.of(h)))
+						continue;
+					if (fw != nullptr && !WeaponSet::antiAllows(fw->getAntiMask(), fw->getForbiddenAntiMask(), victimMaskOf(h)))
+						continue;
+					v += worth(h);
+				}
+				if (a.affectsFriendlies)
+					for (const Seen &s : m_seen)
+						if ((s.relation == 8 || s.relation == 1) && s.obj != u && !s.obj->isKindOf(KINDOF_PROJECTILE) &&
+							!s.obj->isEffectivelyDead() && dist3(*s.obj->getPosition(), p) <= R * R)
+							v -= worth(s.obj);
+				if (a.affectsSelf && dist3(up, p) <= R * R)
+					v -= worth(u);
+				return v;
+			};
+			if (a.targetType == 4)
+			{
+				// round itself (EMANATE_FROM_SELF) or its target (EMANATE_FROM_TARGET; none: not)
+				Coord3D c = up;
+				if (a.emanation == 1)
+				{
+					const Object *v = ai->getCurrentVictim();
+					if (v == nullptr)
+						return 0;
+					c = *v->getPosition();
+				}
+				if (value(c) > static_cast<Real>(a.totalValue))
+					return 1;
+			}
+			// 8ADB70: the candidates, the team's hostile targets' places not in its blocks, within r of it (3D), that the power's
+			// own check takes (STAND-IN: the per-unit check, SpecialPowerModule::ra3TargetValid, at the ground under it)
+			std::vector<Coord3D> cands;
+			for (Object *h : hostiles)
+			{
+				const Coord3D p = *h->getPosition();
+				Bool blocked = FALSE;
+				for (const TeamMicro::Block &b : ms.blocks)
+					blocked = blocked || dist3(p, b.at) < b.radius * b.radius;
+				if (blocked || dist3(up, p) > r * r)
+					continue;
+				if (a.targetType != 4)
+				{
+					Coord3D g = p;
+					g.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(g.x, g.y) : g.z;
+					const char *why = nullptr;
+					if (!SpecialPowerModule::ra3TargetValid(u, a.power, &g, nullptr, &why))
+						continue;
+				}
+				cands.push_back(p);
+			}
+			Bool any = FALSE;
+			for (size_t k = 0; k < cands.size() && !any; ++k)
+				any = value(cands[k]) > static_cast<Real>(a.totalValue);
+			if (!any)
+				return 0;
+			// 8C7240: CENTER_OF_ENEMIES: the one nearest the mean of all the team's hostile targets; NEAREST: nearest itself;
+			// MAXIMUM_DAMAGE: the most; the first on a tie. Its block {there, R, trunc(15 x BlockAreaTime) original frames}
+			Coord3D c = up;
+			if (a.locPref == 1 && !hostiles.empty())
+			{
+				c.x = c.y = c.z = 0.0f;
+				for (Object *h : hostiles)
+				{
+					c.x += h->getPosition()->x;
+					c.y += h->getPosition()->y;
+					c.z += h->getPosition()->z;
+				}
+				c.x /= static_cast<Real>(hostiles.size());
+				c.y /= static_cast<Real>(hostiles.size());
+				c.z /= static_cast<Real>(hostiles.size());
+			}
+			size_t best = 0;
+			Real bestScore = 0.0f;
+			for (size_t k = 0; k < cands.size(); ++k)
+			{
+				const Real score = a.locPref == 2 ? value(cands[k]) : -dist3(cands[k], c);
+				if (k == 0 || score > bestScore)
+				{
+					best = k;
+					bestScore = score;
+				}
+			}
+			aim.at = cands[best];
+			aim.hasAt = TRUE;
+			aim.blockRadius = R;
+			aim.blockFrames = static_cast<UnsignedInt>(static_cast<Int>(15.0f * a.blockTime));
+			return 2;
+		}
+		case RA3AI::PU_RUSH_ATTACK:
+		{
+			if (!rushGateNew())
+				return oldSays();
+			// 8992C0: its attack target, else the one the team gave it; (a GARRISON (KindOf 116) and UseToCounterGarrison) or
+			// (TargetObjectInclude / Exclude take it and ((hit in the last 75 original frames (STAND-IN: its body's last damage)
+			// and HealthFraction > its health) or (the target has a weapon, it within that weapon's range (flat) and nearer than
+			// Distance)))
+			static const KindNamed garrison("GARRISON");
+			Object *tgt = ai->getCurrentVictim();
+			if (tgt == nullptr)
+			{
+				auto as = ms.assigned.find(u->getID());
+				if (as != ms.assigned.end())
+					tgt = TheGameLogic->findObjectByID(as->second.target);
+			}
+			if (tgt == nullptr || tgt->isEffectivelyDead())
+				return 0;
+			Bool use = garrison.of(tgt) && a.counterGarrison;
+			if (!use && kindsPass(a, tgt))
+			{
+				if (hitLately(u, 75) && a.healthFraction > healthOf(u))
+					use = TRUE;
+				else if (const Weapon *w = tgt->getCurrentWeapon())
+				{
+					const Real dx = tgt->getPosition()->x - up.x, dy = tgt->getPosition()->y - up.y;
+					const Real d2 = dx * dx + dy * dy;
+					const Real range = w->getAttackRange(tgt);
+					use = d2 <= range * range && a.distance * a.distance > d2;
+				}
+			}
+			if (!use)
+				return 0;
+			// 8991F0: that target (the power's ObjectFilter, NEEDS_OBJECT_FILTER, takes it)
+			const WeaponObjectFilter *f = a.power->getRA3ObjectFilter();
+			if (f == nullptr || f->matches(tgt, u))
+				aim.target = tgt;
+			return 2;
+		}
+		case RA3AI::PU_SPEED_BOOST:
+		{
+			if (!speedBoostNew())
+				return oldSays();
+			// 8839D0: UseInMicroManagerState has the team's state: all (3); UseNearTacticalTarget and the team near its target
+			// (STAND-IN: its middle within our arrival radius of the operation's target): all; UseWhenOutOfAmmo and its weapon one
+			// that goes home to reload, empty: it (2)
+			if (ms.state >= 0 && ms.state < 32 && ((a.useInStates >> ms.state) & 1u) != 0)
+				return 3;
+			if (a.useNearTactical)
+			{
+				const Operation &op = m_ops[i];
+				const Object *goal = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
+				const Coord3D &g = goal != nullptr ? *goal->getPosition() : op.at;
+				const Real arrived = 300.0f + (goal != nullptr ? radiusOf(goal) : 0.0f);
+				if (distance2(center, g) <= arrived * arrived)
+					return 3;
+			}
+			if (a.useWhenOutOfAmmo)
+				if (const Weapon *w = u->getCurrentWeapon())
+					if (w->getReloadType() == RETURN_TO_BASE_TO_RELOAD && w->getStatus() == OUT_OF_AMMO)
+						return 2;
+			return 0;
+		}
+		case RA3AI::PU_INVULNERABILITY:
+		{
+			if (!invulnNew())
+				return oldSays();
+			// 897E90: the damage coming within ceil(15 x LookAhead) original frames and taken within ceil(15 x LookBehind)
+			// (RA3AI's tracking: GGC_RA3_INFORM_TARGET_OLD=1 keeps none), over its health now
+			const RA3AI::DamageTracking &tr = RA3AI::damageTrackingOf(u->getTemplate());
+			auto frames = [](Real s) { return s > 0.0f ? static_cast<UnsignedInt>(static_cast<Int>(ceilf(s * 15.0f))) : 0u; };
+			Real dmg = 0.0f;
+			if (tr.incoming)
+				dmg += RA3AI::incomingDamage(u, frames(a.invLookAhead));
+			if (tr.taken)
+				dmg += RA3AI::takenDamage(u, frames(a.invLookBehind));
+			const BodyModuleInterface *body = u->getBodyModule();
+			const Real health = body != nullptr ? body->getHealth() : 0.0f;
+			if (health <= 0.0f)
+				return 0;
+			const Real f = dmg / health;
+			const Real lo = std::min(a.invOut, a.invIn), hi = std::max(a.invOut, a.invIn);
+			if (f < lo)
+				return 0;
+			if (f >= hi)
+				return 2;
+			Object *v = ai->getCurrentVictim();
+			if (a.invAngle < 2.0f * PI - 1.0e-4f)
+			{
+				// (towards its next path node, else its target; STAND-IN: its goal for the node)
+				const Coord3D *to = ai->isMoving() ? ai->getGoalPosition() : nullptr;
+				if (to == nullptr && v != nullptr)
+					to = v->getPosition();
+				if (to == nullptr)
+					return 2;
+				const Real dx = to->x - up.x, dy = to->y - up.y;
+				const Real len = sqrtf(dx * dx + dy * dy);
+				const Real fa = u->getOrientation();
+				if (len > 0.0f && (dx * DETMATH_cosf(fa) + dy * DETMATH_sinf(fa)) / len < DETMATH_cosf(a.invAngle))
+					return 0;
+			}
+			if (v != nullptr && v->getTeam() != nullptr && m_player->getRelationship(v->getTeam()) != ALLIES)
+			{
+				const Weapon *w = u->getCurrentWeapon();
+				const Real coef = w != nullptr && w->isWithinAttackRange(u, v) ? a.invIn : a.invOut;
+				if (coef > f)
+					return 0;
+			}
+			return 2;
+		}
+		case RA3AI::PU_TIME_WARP:
+		case RA3AI::PU_DOMINATE:
+		case RA3AI::PU_DISCHARGE:
+		case RA3AI::PU_INSTAKILL:
+		case RA3AI::PU_ATTACHED_BOMB:
+		case RA3AI::PU_DUMB_FIRE:
+		{
+			if (!microPowersNew())
+				return oldSays();
+			if (a.use == RA3AI::PU_TIME_WARP)
+			{
+				// 8993D0: attacking with less than a tenth of its health; a hostile target's victim, nearer than 50 (flat); (its
+				// module's vt+128 > 0.33: E0, not made)
+				if (ai->isAttacking() && healthOf(u) < 0.1f)
+					return 2;
+				for (Object *h : hostiles)
+				{
+					AIUpdateInterface *hai = h->getAI();
+					if (hai != nullptr && hai->getCurrentVictim() == u && distance2(*h->getPosition(), up) < 50.0f * 50.0f)
+						return 2;
+				}
+				return 0;
+			}
+			if (a.use == RA3AI::PU_DOMINATE)
+			{
+				// 8892C0: the cost of the team's hostile targets nearer (flat) than its module's range (STAND-IN: StartAbilityRange)
+				// that the power's ObjectFilter takes, more than half what the power costs
+				const WeaponObjectFilter *f = a.power->getRA3ObjectFilter();
+				Real sum = 0.0f;
+				for (Object *h : hostiles)
+					if (!h->isEffectivelyDead() && distance2(*h->getPosition(), up) < a.startRange * a.startRange &&
+						(f == nullptr || f->matches(h, u)))
+						sum += cost(h);
+				return sum > -static_cast<Real>(a.power->getRA3Money()) * 0.5f ? 2 : 0;
+			}
+			if (a.use == RA3AI::PU_DISCHARGE)
+			{
+				// 897C70: its kind's members attacking its target would do more than that target's health (STAND-IN: each one's
+				// damage estimate for the rate); or hit within 2 original frames and HealthFraction above its health
+				if (Object *v = ai->getCurrentVictim())
+				{
+					Real rate = 0.0f;
+					for (Object *m : members)
+						if (m->getTemplate() == u->getTemplate() && m->getAI() != nullptr && m->getAI()->getCurrentVictim() == v)
+							if (Weapon *w = m->getCurrentWeapon())
+								rate += w->estimateWeaponDamage(m, v);
+					const BodyModuleInterface *vb = v->getBodyModule();
+					if (vb != nullptr && rate > vb->getHealth())
+						return 2;
+				}
+				return hitLately(u, 2) && a.healthFraction > healthOf(u) ? 2 : 0;
+			}
+			if (a.use == RA3AI::PU_INSTAKILL)
+			{
+				// 883860 / 883770: a team hostile target its power may be used at (STAND-IN for its module's vt+0x74: the per-unit
+				// check), the one whose cost x health is the most
+				Object *best = nullptr;
+				Real bestV = 0.0f;
+				for (Object *h : hostiles)
+				{
+					const char *why = nullptr;
+					if (h->isEffectivelyDead() || !SpecialPowerModule::ra3TargetValid(u, a.power, nullptr, h, &why))
+						continue;
+					const BodyModuleInterface *hb = h->getBodyModule();
+					const Real v = cost(h) * (hb != nullptr ? hb->getHealth() : 0.0f);
+					if (best == nullptr || v > bestV)
+					{
+						best = h;
+						bestV = v;
+					}
+				}
+				if (best == nullptr)
+					return 0;
+				aim.target = best;
+				return 2;
+			}
+			if (a.use == RA3AI::PU_ATTACHED_BOMB)
+			{
+				// 8976E0 (STAND-IN for "its host's list has it": its status ATTACHED): in a team of more than one; hurt below a
+				// half and hit within 5 original frames; (its module's vt+136 against the host's health: E0, not made)
+				static const Int attached = RA3WeaponStatuses::statusIndex("ATTACHED");
+				if (attached < 0 || !RA3WeaponStatuses::isOn(u, attached))
+					return 0;
+				if (members.size() > 1)
+					return 2;
+				return healthOf(u) < 0.5f && hitLately(u, 5) ? 2 : 0;
+			}
+			// DUMB_FIRE 88EE60: round the place Distance / 2 ahead of it, within Distance / 2, what TargetObjectInclude / Exclude
+			// take, in the cone of 0.8 rad ahead: the nearest one an enemy (882FA0: E0, not made)
+			const Real half = a.distance * 0.5f;
+			const Real fa = u->getOrientation();
+			const Real fx = DETMATH_cosf(fa), fy = DETMATH_sinf(fa);
+			Coord3D c = up;
+			c.x += fx * half;
+			c.y += fy * half;
+			const Real cone = DETMATH_cosf(0.8f);
+			const Seen *best = nullptr;
+			Real bestD = 0.0f;
+			for (const Seen &s : m_seen)
+			{
+				const Object *o = s.obj;
+				if (o == u || o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE) || dist3(*o->getPosition(), c) > half * half ||
+					!kindsPass(a, o))
+					continue;
+				const Real dx = o->getPosition()->x - up.x, dy = o->getPosition()->y - up.y;
+				const Real len = sqrtf(dx * dx + dy * dy);
+				if (len > 0.0f && (dx * fx + dy * fy) / len < cone)
+					continue;
+				const Real d = dx * dx + dy * dy;
+				if (best == nullptr || d < bestD)
+				{
+					best = &s;
+					bestD = d;
+				}
+			}
+			return best != nullptr && best->relation == 2 ? 2 : 0;
+		}
+		default:
+			return 0;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01, R44B-2: 8970C0, E1; GGC_RA3_AI_AOE_SPOT_OLD) a power sent as its TargetType says: LOCATION 501 +
+	* 511 with its point (8A5670: none without one); LOCATION_AND_ANGLE 512, the angle drawn (87FD20: GameLogicRandomValueReal(0,
+	* 2 pi)); OBJECT 513 with NumTargets 1 and its object; OBJECT_OR_LOCATION the point first, else the object; NONE 510. =1: as the
+	* Options say (atObjectOf / atPositionOf), as useAbilities sends them */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::sendPower( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim )
+{
+	SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(a.power);
+	if (spm == nullptr)
+		return FALSE;
+	Coord3D at = aim.at;
+	if (!aoeSpotNew())
+	{
+		if (atObjectOf(a))
+		{
+			if (aim.target == nullptr)
+				return FALSE;
+			RA3Orders::aiPlayerPowerAtObject(u, spm, aim.target, 0);
+		}
+		else if (atPositionOf(a))
+		{
+			if (!aim.hasAt)
+				return FALSE;
+			RA3Orders::aiPlayerPowerAtLocation(u, spm, &at, INVALID_ANGLE, 0);
+		}
+		else
+			RA3Orders::aiPlayerPower(u, spm, 0);
+		return TRUE;
+	}
+	switch (a.targetType)
+	{
+		case 0:
+			if (!aim.hasAt)
+				return FALSE;
+			RA3Orders::aiPlayerPowerAtLocation(u, spm, &at, INVALID_ANGLE, 0);
+			return TRUE;
+		case 1:
+		{
+			if (!aim.hasAt)
+				return FALSE;
+			const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+			RA3Orders::aiPlayerPowerAtLocation(u, spm, &at, angle, 0);
+			return TRUE;
+		}
+		case 2:
+			if (a.numTargets != 1 || aim.target == nullptr)
+				return FALSE;
+			RA3Orders::aiPlayerPowerAtObject(u, spm, aim.target, 0);
+			return TRUE;
+		case 3:
+			if (aim.hasAt)
+			{
+				RA3Orders::aiPlayerPowerAtLocation(u, spm, &at, INVALID_ANGLE, 0);
+				return TRUE;
+			}
+			if (a.numTargets != 1 || aim.target == nullptr)
+				return FALSE;
+			RA3Orders::aiPlayerPowerAtObject(u, spm, aim.target, 0);
+			return TRUE;
+		default:
+			RA3Orders::aiPlayerPower(u, spm, 0);
+			return TRUE;
 	}
 }

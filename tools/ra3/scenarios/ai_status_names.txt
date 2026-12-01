@@ -1,0 +1,25 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md, AIK-3): a target heuristic's
+# VitalObjectStatus / ForbiddenObjectStatus read as Red Alert 3's status names (RA3AI::targetStatusesTake; KO-1, E1: the
+# original's status bit table). ClosestGroundStructureHeuristic / ClosestLandSurfaceUnitHeuristic forbid UNDER_IRON_CURTAIN:
+# a barracks and a Hammer under it are not taken. GGC_RA3_AI_STATUSNAMES_OLD=1: the names as the engine's (Generals') status
+# names, UNDER_IRON_CURTAIN none of them: taken.
+# Expectations: ours (the E132 12-01 calibrations apwc2..c5); "aitargetstatus" asks the heuristic's status test only.
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+faction: Allies Soviet
+0: anchor at 2500 2000
+0: spawn b1 enemy SovietBarracks near start 0 0
+0: spawn b2 enemy SovietBarracks near start 400 0
+0: spawn u1 enemy SovietAntiVehicleVehicleTech1 near start 0 400
+4: expect b1 aitargetstatus ClosestGroundStructureHeuristic yes
+4: expect b2 aitargetstatus ClosestGroundStructureHeuristic yes
+4: expect u1 aitargetstatus ClosestLandSurfaceUnitHeuristic yes
+6: b2 setstatus UNDER_IRON_CURTAIN
+6: u1 setstatus UNDER_IRON_CURTAIN
+10: expect b1 aitargetstatus ClosestGroundStructureHeuristic yes
+10: ifr4new GGC_RA3_AI_STATUSNAMES_OLD expect b2 aitargetstatus ClosestGroundStructureHeuristic no
+10: ifr4new GGC_RA3_AI_STATUSNAMES_OLD expect u1 aitargetstatus ClosestLandSurfaceUnitHeuristic no
+10: ifr4old GGC_RA3_AI_STATUSNAMES_OLD expect b2 aitargetstatus ClosestGroundStructureHeuristic yes
+10: ifr4old GGC_RA3_AI_STATUSNAMES_OLD expect u1 aitargetstatus ClosestLandSurfaceUnitHeuristic yes
+20: quit

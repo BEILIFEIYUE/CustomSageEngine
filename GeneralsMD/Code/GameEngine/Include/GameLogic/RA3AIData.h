@@ -46,6 +46,7 @@
 #include "Common/KindOf.h"
 #include "Common/ObjectStatusTypes.h"
 #include "Common/SageXmlView.h"
+#include "Common/GameCommon.h"    // (E132 12-01) ObjectID
 
 #include <vector>
 
@@ -129,6 +130,24 @@ Bool aiKindOfNew();
 Bool ra3KindsFor(const ThingTemplate *t);
 /// (rules 4, KO-1) a flag set of the data (a KindOf list: its names) by Red Alert 3's bits
 RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field);
+/// OpenCNC (rules 4, E132 12-01, AIK-3; GGC_RA3_AI_STATUSNAMES_OLD) a status list of the data (ObjectStatusBitFlags: its names) by
+/// Red Alert 3's numbers (RA3WeaponStatuses::statusIndex: the game's ObjectStatus table, the names the engine has not got too:
+/// SUBMERGED, UNATTACKABLE, UNDER_IRON_CURTAIN, ATTACHED ...), as KO-1 keeps the KindOf lists. Under rules 4 the AI's lists judge
+/// an object with Red Alert 3's statuses (one with the RA3WeaponStatuses module) by these (RA3WeaponStatuses::isOn), all / any as
+/// each list was read before; GGC_RA3_AI_STATUSNAMES_OLD=1, not rules 4, or an object without the module: by the engine's mask
+struct RA3Statuses
+{
+	std::vector<Int> index;           ///< the game's numbers of the names
+	Bool unknown = FALSE;             ///< a name the game's table has not got
+	Bool any() const { return !index.empty() || unknown; }
+	/// one of them is on (none named: no)
+	Bool anyOn(const Object *o) const;
+	/// every one of them is on (none named: yes; an unknown name is never on)
+	Bool allOn(const Object *o) const;
+};
+/// (rules 4, AIK-3) the AI's status lists judge this object by Red Alert 3's numbers: rules 4, the switch not set, it has the
+/// RA3WeaponStatuses module
+Bool ra3StatusesFor(const Object *o);
 /// an ObjectFilter of the data, against the game's objects: the things it names, the kinds of object it includes and
 /// excludes (the engine's KindOf, by name: Red Alert 3's kinds the engine has not got are left out, as by the import),
 /// the statuses, the relationships to the player it is for, and its rule (ALL: everything not excluded; ANY, NONE: the
@@ -162,6 +181,7 @@ private:
 	ObjectStatusMaskType m_status, m_statusExclude;
 	std::vector<const ThingTemplate *> m_include, m_exclude;
 	RA3Kinds m_ra3Include, m_ra3Exclude;    ///< (rules 4, KO-1) Include, Exclude by Red Alert 3's bits
+	RA3Statuses m_ra3Status, m_ra3StatusExclude;    ///< (rules 4, E132 12-01, AIK-3) StatusBitFlags, ...Exclude by Red Alert 3's numbers
 };
 
 /// the engine's template of a GameObject the data names (a weak reference: its instance id); nullptr: not in the game
@@ -240,6 +260,7 @@ struct TargetDef
 	KindOfMaskType vital, forbidden;		///< an object is one with all the vital kinds, none of the forbidden ones
 	ObjectStatusMaskType vitalStatus, forbiddenStatus;	///< (likewise)
 	RA3Kinds vitalRA3, forbiddenRA3;        ///< (rules 4, KO-1) by Red Alert 3's bits (vitalRA3.unknown: nothing is one)
+	RA3Statuses vitalStatusRA3, forbiddenStatusRA3;    ///< (rules 4, E132 12-01, AIK-3) by Red Alert 3's numbers
 	Bool vitalMCV = FALSE;					///< (vital kinds the engine has not) an MCV (an ArmyDefinition's) ...
 	Bool vitalExpander = FALSE;				///< ... an expander (a Sputnik)
 	Bool impossible = FALSE;				///< a vital kind the engine has not: nothing is one
@@ -254,6 +275,10 @@ struct TargetDef
 	Real minDistanceFromEnemy = 0.0f;
 };
 const char *targetKindName(Int k);
+/// OpenCNC (rules 4, E132 12-01, AIK-3) a target heuristic's statuses on the object (all vital, no forbidden one: by Red Alert 3's
+/// numbers for an object with Red Alert 3's statuses; GGC_RA3_AI_STATUSNAMES_OLD=1: the engine's names); by name: known when there is one
+Bool targetStatusesTake(const TargetDef &def, const Object *o);
+Bool targetStatusesTake(const char *heuristic, const Object *o, Bool &known);
 
 /// (R8.6) how a team's units are handled while it fights (AIMicroManagerData)
 struct MicroDef
@@ -298,6 +323,16 @@ struct MicroDef
 	Real alphaEngineerDistance = 200.0f;	///< AlphaStrikeEngineerDistanceFromStructure
 	Real ignoreBaseDistance = 0.0f;			///< MinDistanceFromBaseToIgnoreTargets
 	ObjectFilter ignoreTargets;				///< IgnoreTargets
+	// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(b), R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the delay
+	// after a power of one use (SpecificSpecialPowerDelay, the micromanager's +144 list of 16-byte items {PowerType,
+	// TogglePowerSubType, MinimumDelay, MaximumDelay}); read whatever the switch (only the new driver reads it)
+	struct PowerDelay
+	{
+		Int use = 0;                    ///< PowerType (PowerUse)
+		Int hint = 0;                   ///< TogglePowerSubType (ToggleHint: a TOGGLE's)
+		Real min = 0.0f, max = 0.0f;    ///< (seconds) MinimumDelay, MaximumDelay
+	};
+	std::vector<PowerDelay> powerDelays;
 };
 /// a micromanager, compiled once a game (nullptr: none)
 const MicroDef *microOf(const Sage::Asset *asset);
@@ -333,6 +368,12 @@ struct ToggleStateDef
 	Bool dontUseIfInRange = FALSE;
 	Int location = LOCATION_WATER | LOCATION_LAND;
 	Bool onlyWithTarget = FALSE;			///< OnlyUseWhenHaveTarget
+	// (rules 4, E132 12-01, AIK-4; GGC_RA3_AI_TOGGLE_NEVERKIND_OLD) NeverUseWhenTargetIsAnyKindOf (the SDK's XSD,
+	// AIToggleSpecialPowerInfo, E2; the data: the Hammer's leech beam INFANTRY, the Apocalypse's harpoon INFANTRY AIRCRAFT
+	// FS_BASE_DEFENSE): its kinds by Red Alert 3's bits and the engine's
+	RA3Kinds neverRA3;
+	KindOfMaskType never;
+	Bool hasNever = FALSE;
 };
 struct AbilityDef
 {
@@ -361,9 +402,58 @@ struct AbilityDef
 	Int minTargetsHit = 1;					///< MinTargetsHit
 	Int minEnemiesNearby = 1;				///< MinEnemiesNearby (a buff: the enemies its units fight)
 	Real searchRadius = 150.0f;				///< SearchRadius (what it takes in round where it goes, at least)
+	// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(c)..(i), LCM-1..4, R35-10): what the original's
+	// use objects read (whatever the switches: their readers are under them)
+	Real invLookAhead = 1.0f, invLookBehind = 1.0f;    ///< (seconds) InvulnerabilityDamageLookAheadTime, ...LookBehindTime
+	Real invOut = 0.3f, invIn = 0.6f;          ///< InvulnerabilityDamageFractionWhenOutOfRangeOfTarget, ...WhenInRangeOfTarget
+	Real invAngle = 6.2831853f;                ///< (radians) InvulnerabilityAvoidUseIfAngleToNextPathNodeIsMoreThan
+	UnsignedInt useInStates = 0;               ///< UseInMicroManagerState (bits by the micromanager's states, 0 ALPHA_STRIKE ...)
+	Bool useNearTactical = FALSE;              ///< UseNearTacticalTarget
+	Bool useWhenOutOfAmmo = FALSE;             ///< UseWhenOutOfAmmo
+	Bool notWhilePullingBack = FALSE;          ///< NeverUseWhilePullingBack
+	Bool counterGarrison = FALSE;              ///< UseToCounterGarrison (written and true)
+	Bool hasMaxUpdatables = FALSE;             ///< MaxUpdatables written ...
+	Int maxUpdatables = 0;                     ///< ... its value
+	Bool disabling = FALSE;                    ///< SpecialPowerWeapon's IsDisablingAttack
+	Bool affectsSelf = FALSE;                  ///< ... AffectsSelf
+	Int locPref = 0;                           ///< ... AoeAttackPowerLocationPreference: 0 NEAREST, 1 CENTER_OF_ENEMIES, 2 MAXIMUM_DAMAGE
+	Real blockTime = 0.0f;                     ///< ... (seconds) AoeAttackPowerBlockAreaAfterActivationTime
+	Int emanation = 0;                         ///< ... AoeAttackEmanationLocation: 0 SELF, 1 TARGET
+	Int numTargets = 1;                        ///< its power's NumTargets
+	Bool playerPower = FALSE;                  ///< its power's Flags IS_PLAYER_POWER
+	Real powerRadius = 0.0f;                   ///< 83C7B0: FIND_REACHABLE_TARGETS ? ReachableTargetsCircleDisplayRadius : RadiusCursorRadius
+	Real startRange = 10000000.0f;             ///< the unit's ability module of the power: its StartAbilityRange (+12, E2; the XSD's default) ...
+	const WeaponTemplate *specialWeapon = nullptr;    ///< ... its SpecialWeapon
 };
 /// the abilities of a thing the AI knows how to use (its command set's), compiled once a game
 const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t);
+
+/// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44; GGC_RA3_INFORM_TARGET_OLD) the original's TrackIncomingWeaponFireBehavior and
+/// TrackDamage (r44_result_C 3-(a), E1: 7648F0 / 74D930 / 74D850 / 74D8D0, 768FF0 / 752050): what is coming at an object and the
+/// damage it took lately, for the computer's INVULNERABILITY (897E90). STAND-IN: not imported as modules (no new pooled class): a
+/// table here, kept for the templates whose Red Alert 3 GameObject has those modules (looked up in the asset once); not saved
+/// (begins again after a load), not in the CRC
+struct DamageTracking
+{
+	Bool incoming = FALSE;          ///< TrackIncomingWeaponFireBehavior
+	Bool taken = FALSE;             ///< TrackDamage ...
+	Real timeToTrack = 0.0f;        ///< ... (seconds) TimeToTrack
+	Bool instantOnly = FALSE;       ///< ... InstantWeaponsOnly
+};
+const DamageTracking &damageTrackingOf(const ThingTemplate *t);
+/// rules 4 and GGC_RA3_INFORM_TARGET_OLD not set
+Bool informTargetNew();
+/// (6DCA80 -> 7648F0) a shot informs the object: {its firer, its weapon, the damage it would do, from, until} (frames); only one
+/// with TrackIncomingWeaponFireBehavior keeps it
+void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *weapon, Real damage, UnsignedInt earliest,
+				  UnsignedInt latest);
+/// (74D930 / 768FF0) it took that damage from that source: its incoming record of the source dropped; with TrackDamage the damage
+/// kept (an instant weapon's only, with InstantWeaponsOnly)
+void noteDamage(const Object *victim, ObjectID source, Real amount, Bool instant);
+/// (74D8D0) the damage coming that arrives within that many frames
+Real incomingDamage(const Object *o, UnsignedInt frames);
+/// (752050) the damage it took in the last that many frames
+Real takenDamage(const Object *o, UnsignedInt frames);
 
 /// (R8.5) a team a tactic gets together (AITeamTemplate)
 enum TeamPriority { TP_DEFAULT, TP_DEFENSE, TP_LOW, TP_STANDARD, TP_DEFENSE_HIGH, TP_HIGH, TP_COOP, TP_SCRIPTED, TP_HOTSPOT };

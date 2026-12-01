@@ -1,0 +1,46 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-1 / LCM-2 / STP-18 / AIK-4): a hard
+# Soviet computer (1SovietBalanced; 6 Sickles and 6 Hammers given, as sp_ai_leap) against an Allied player who does nothing,
+# with two blocks of 12 Peacekeepers on the way of its first attack (GrowingAttacks_Land from t 2197).
+# - GGC_RA3_AI_POWER_DRAWS_OLD: its team's powers as the original's micromanager (8CE590 -> 8C6440: a global wait and one per
+#   use, each a logic random draw, after each use; the first record of each idle member that says so): s4 leaps at t 2484
+#   (not ready t 2500 .. 2640). =1: the old per-unit rule, s4 at t 2521 (not ready t 2550 .. 2690).
+# - GGC_RA3_AI_AOE_SPOT_OLD: where (8C7240: of its team's hostile targets within StartAbilityRange 300 and out of its blocked
+#   areas, the one nearest the hostile targets' average, PREFER_CENTER_OF_ENEMIES; that spot blocked 15 x BlockAreaTime frames):
+#   s4 lands at 3755 1715. =1: the best enemy within reach.
+# - GGC_RA3_AI_TOGGLE_NEVERKIND_OLD (AIK-4): a toggle's ToggleState NeverUseWhenTargetIsAnyKindOf (the Hammer's leech beam on
+#   INFANTRY, E2 field import): not switched to leech at the Peacekeepers (t 2600); =1 switched (t 2600 .. 2630); both switch
+#   at t 3060 (its cleanup, at a vehicle).
+# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); which unit
+# and when follows the computer's own choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard 1SovietBalanced
+faction: Soviet Allies
+0: spawn s1 p2 SovietAntiInfantryVehicle at 1600 1200
+0: spawn s2 p2 SovietAntiInfantryVehicle at 1660 1200
+0: spawn s3 p2 SovietAntiInfantryVehicle at 1720 1200
+0: spawn s4 p2 SovietAntiInfantryVehicle at 1780 1200
+0: spawn s5 p2 SovietAntiInfantryVehicle at 1600 1260
+0: spawn s6 p2 SovietAntiInfantryVehicle at 1660 1260
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: squad ia p3 AlliedAntiInfantryInfantry 12 at 3800 1700 spacing 30
+0: squad ib p3 AlliedAntiInfantryInfantry 12 at 4300 1600 spacing 30
+4000: expect s4 ready RA3_SpecialPower_TriggerLeap
+4000: expect h3 nostatus SWITCHED_WEAPONS
+5000: ifr4new GGC_RA3_AI_POWER_DRAWS_OLD expect s4 notready RA3_SpecialPower_TriggerLeap
+5000: ifr4old GGC_RA3_AI_POWER_DRAWS_OLD expect s4 ready RA3_SpecialPower_TriggerLeap
+5020: ifr4new GGC_RA3_AI_AOE_SPOT_OLD expect s4 distance at 3755 1715 < 10
+5020: ifr4old GGC_RA3_AI_AOE_SPOT_OLD expect s4 distance at 3755 1715 > 50
+5200: ifr4new GGC_RA3_AI_TOGGLE_NEVERKIND_OLD expect h3 nostatus SWITCHED_WEAPONS
+5200: ifr4old GGC_RA3_AI_TOGGLE_NEVERKIND_OLD expect h3 status SWITCHED_WEAPONS
+5300: ifr4new GGC_RA3_AI_POWER_DRAWS_OLD expect s4 ready RA3_SpecialPower_TriggerLeap
+5300: ifr4old GGC_RA3_AI_POWER_DRAWS_OLD expect s4 notready RA3_SpecialPower_TriggerLeap
+6120: expect h1 status SWITCHED_WEAPONS
+6130: quit

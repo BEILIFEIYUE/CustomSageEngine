@@ -58,6 +58,7 @@
 #include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::HitScope)
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3AIData.h"	// (E132 12-01, NBM-5 / NUG-7) the incoming and taken damage the computer's powers read
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponSet.h"
@@ -1130,6 +1131,11 @@ public:
 			hitAt = *hit.pos;
 		RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
 		victim->attemptDamage(&damageInfo);
+		// OpenCNC (rules 4, E132 12-01, NBM-5; GGC_RA3_INFORM_TARGET_OLD) TrackIncomingWeaponFireBehavior's hit (74D930: that shooter's
+		// incoming record off) and TrackDamage's (768FF0: the damage kept; STAND-IN: a damage nugget's only, "instant" = not a
+		// projectile's detonation)
+		if (RA3AI::informTargetNew())
+			RA3AI::noteDamage(victim, creditID, damageInfo.out.m_actualDamageDealt, !hit.isProjectileDetonation);
 		// (R5.10) the Hammer tank's leech beam: the shooter heals by what it took, and hears of what it killed
 		if ((m_healShooter > 0.0f || m_notifyOnKill) && creditID != INVALID_ID)
 		{
@@ -2249,18 +2255,66 @@ public:
 
 // --- read but not acted on yet --------------------------------------------------------------------
 
+// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7: r44_result_C 3-(a), E1: 75BD90 (its nugget's call as its weapon fires) -> 742B60,
+// 6DCA80, 75BC70; GGC_RA3_INFORM_TARGET_OLD) Red Alert 3's InformTargetNugget tells its target, and those round where it goes,
+// what is coming, as its weapon fires (WeaponTemplate::fireWeaponTemplate -> WeaponEffect::ra3InformAtFire; at its impact
+// nothing): the time to impact t = |shooter -> point| / WeaponSpeed (a frame's: our logic's frame is the original's; 0 for a
+// speed under 1e-4), arriving from now + (Int)(MinFudge x t) till now + (Int)(t x MaxFudge + 0.99), the damage its weapon would do
+// (an estimate for each); only those with TrackIncomingWeaponFireBehavior keep it (RA3AI::informTarget). STAND-IN: the point its
+// target's place, else the place fired at; those round it within the weapon's primary damage radius when its damage on the
+// target is above 1e-4 (75BC70's radius E0). =1 or not rules 4: nothing, as before (the importer writes MinFudge / MaxFudge
+// whatever the switch)
 class InformTargetEffect : public WeaponEffect
 {
 public:
+	Real m_minFudge = 0.85f;
+	Real m_maxFudge = 1.15f;
+
 	static const FieldParse *fieldParse()
 	{
-		static const FieldParse table[] = { { nullptr, nullptr, nullptr, 0 } };
+		static const FieldParse table[] =
+		{
+			{ "MinFudge", INI::parseReal, nullptr, offsetof( InformTargetEffect, m_minFudge ) },
+			{ "MaxFudge", INI::parseReal, nullptr, offsetof( InformTargetEffect, m_maxFudge ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "InformTarget"; }
 	// (for the eye, or a notice: no say in what it can target)
 	virtual Say sayAbout(const Object *, const Object *, Int) const override { return SAY_NEUTRAL; }
-	virtual void apply(const WeaponHit &) const override {}   // nothing reacts to incoming shots yet
+	virtual void apply(const WeaponHit &) const override {}   // (E132 12-01: told as it fires, informAtFire)
+	void informAtFire(const WeaponTemplate *w, const Object *source, Object *victim, const Coord3D *pos, const WeaponBonus &bonus) const
+	{
+		if (victim == nullptr && pos == nullptr)
+			return;
+		const Coord3D point = victim != nullptr ? *victim->getPosition() : *pos;
+		const Real speed = w->getWeaponSpeed();
+		Real t = 0.0f;
+		if (speed >= 1.0e-4f)
+		{
+			const Real dx = point.x - source->getPosition()->x, dy = point.y - source->getPosition()->y,
+					   dz = point.z - source->getPosition()->z;
+			t = sqrtf(dx * dx + dy * dy + dz * dz) / speed;
+		}
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const UnsignedInt earliest = now + static_cast<UnsignedInt>(static_cast<Int>(m_minFudge * t));
+		const UnsignedInt latest = now + static_cast<UnsignedInt>(static_cast<Int>(t * m_maxFudge + 0.99f));
+		Real damage = 0.0f;
+		if (victim != nullptr)
+		{
+			damage = w->estimateWeaponTemplateDamage(source, victim, nullptr, bonus);
+			RA3AI::informTarget(victim, source->getID(), w, damage, earliest, latest);
+		}
+		const Real radius = w->getPrimaryDamageRadius(bonus);
+		if ((victim != nullptr && damage <= 1.0e-4f) || radius <= 0.0f)
+			return;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&point, radius, FROM_BOUNDINGSPHERE_3D);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o != nullptr; o = iter->next())
+			if (o != victim && !o->isEffectivelyDead())
+				RA3AI::informTarget(o, source->getID(), w, w->estimateWeaponTemplateDamage(source, o, nullptr, bonus), earliest, latest);
+	}
 };
 
 // --- DamageContained: Red Alert 3's DamageContainedNugget: those inside what it hits (the molotov in a garrison) --
@@ -2646,6 +2700,16 @@ WeaponEffect *parseInto(INI *ini)
 }
 
 } // namespace
+
+void WeaponEffect::ra3InformAtFire(const WeaponTemplate *w, const std::vector<const WeaponEffect *> &effects, const Object *source,
+								   Object *victim, const Coord3D *pos, const WeaponBonus &bonus)
+{
+	if (w == nullptr || source == nullptr || !RA3AI::informTargetNew())
+		return;
+	for (const WeaponEffect *e : effects)
+		if (const InformTargetEffect *it = dynamic_cast<const InformTargetEffect *>(e))
+			it->informAtFire(w, source, victim, pos, bonus);
+}
 
 WeaponEffect *WeaponEffect::parse(INI *ini)
 {

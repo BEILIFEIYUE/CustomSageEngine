@@ -1,0 +1,29 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-1, r44_result_B 2-(d) INVULNERABILITY
+# 897E90, E1): a hard Japanese computer (1JapanBalanced) with three Tsunami tanks by its yard (at 30% health from t 850),
+# attacked by 10 Peacekeepers from t 900. Command_ToggleEnergizedArmorSpecialPower (INVULNERABILITY: LookAhead / LookBehind 1.25
+# s, OutOfRange 0.4, InRange 0.6): GGC_RA3_AI_INVULN_OLD as the original's: the damage coming within ceil(15 x 1.25) frames
+# (InformTarget, ai_inform_target) and taken within as many (TrackDamage: the Peacekeepers' shotguns, instant) over its health
+# now; at least 0.6: used; 0.4 .. 0.6: used unless its weapon reaches its target (then 0.6 wanted). t3, in its team
+# (LandEmergencyDefense), switches it on at t 1229. =1: the old rule, at t 1201 (and again at t 1261).
+# Expectations: ours (the E132 12-01 calibration apwc7, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1,
+# GGC_DIAG_AITRACK=1); which unit and when follows the computer's own choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard 1JapanBalanced
+faction: Japan Allies
+0: find cy JapanConstructionYard at 1600 1200
+0: spawn t1 p2 JapanAntiVehicleVehicleTech1 near cy 420 -80
+0: spawn t2 p2 JapanAntiVehicleVehicleTech1 near cy 420 0
+0: spawn t3 p2 JapanAntiVehicleVehicleTech1 near cy 420 80
+0: squad pa p3 AlliedAntiInfantryInfantry 10 near cy 1100 0 spacing 30
+1700: t1 health 30
+1700: t2 health 30
+1700: t3 health 30
+1800: pa attackmove near cy 420 0
+2380: expect t3 ready RA3_SpecialPower_ToggleEnergizedArmor
+2420: ifr4new GGC_RA3_AI_INVULN_OLD expect t3 ready RA3_SpecialPower_ToggleEnergizedArmor
+2420: ifr4old GGC_RA3_AI_INVULN_OLD expect t3 notready RA3_SpecialPower_ToggleEnergizedArmor
+2480: expect t3 notready RA3_SpecialPower_ToggleEnergizedArmor
+2490: quit

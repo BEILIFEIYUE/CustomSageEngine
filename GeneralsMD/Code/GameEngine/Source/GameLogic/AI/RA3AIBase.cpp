@@ -1081,6 +1081,110 @@ Bool RA3AIPlayer::ra3OnRefinerySpot( const ThingTemplate *refinery, const std::v
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01, R43A-18 / LCM-3a: r43_result_A-cont 7-(d), E1: 8893F0; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned
+	* how a unit unpacks into a building, as the original's computer chooses (its UNPACK record's vt+8):
+	*   1 the angle: the unit's facing; the building an FS_FACTORY: towards the nearest within 9999 that the filters take (BEC210 +
+	*     relationship mode 1; STAND-IN: its own structures, not walls nor under construction);
+	*   2 snapped to 45 + 90 k degrees (544E30);
+	*   3 the nearest within 400 (3D) that the filters take (BEE678 + BEC210 + mode 2; STAND-IN: likewise) P: the two places P + (P's
+	*     radius (+288; STAND-IN: its geometry's bounding circle) + 15) x (cos, sin)(P's facing -+ pi/2) ([CB2614]: STAND-IN pi/2),
+	*     each snapped to the grid (544E40: RA3Buildability::snapToGrid, its angle kept) and checked (83FA00; STAND-IN: the power
+	*     store's canUseSpecialPower and the ability's canReplaceAt there, turned so);
+	*   4 both pass: the nearer to the unit (3D; equal: the second); one: that; none, or no P: the unit's place;
+	*   5 sent with that angle (501 + 512).
+	* STAND-IN: the unit stands at the place our planner chose (pos in; the managers' half that brings it there: E0). FALSE, nothing
+	* changed: GGC_RA3_AI_UNPACK_SPOT_OLD=1 or not rules 4 */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::unpackSpot( Object *user, const SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos,
+							  Real &angle )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_UNPACK_SPOT_OLD");
+	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || user == nullptr || building == nullptr)
+		return FALSE;
+	look();
+	const Coord3D from = pos;
+	auto dist3 = [](const Coord3D &a, const Coord3D &b)
+	{
+		const Real dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+		return dx * dx + dy * dy + dz * dz;
+	};
+	// (the filters, STAND-IN) its own structures, not walls nor under construction
+	auto takes = [user](const Object *o)
+	{
+		return o != user && o->isKindOf(KINDOF_STRUCTURE) && !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+			   RA3WallPiece::of(o) == nullptr && !o->isEffectivelyDead();
+	};
+	// 1
+	Real a = user->getOrientation();
+	static const Int factoryBit = ThingTemplate::ra3KindOfBit("FS_FACTORY");
+	const Bool factory = building->hasRA3KindOf() ? building->hasRA3KindOfBit(factoryBit) : building->isKindOf(KINDOF_FS_FACTORY);
+	if (factory)
+	{
+		const Object *nearest = nullptr;
+		Real nd = 0.0f;
+		for (const Seen &s : m_seen)
+			if (s.relation == 8 && takes(s.obj))
+			{
+				const Real d = dist3(*s.obj->getPosition(), from);
+				if (d <= 9999.0f * 9999.0f && (nearest == nullptr || d < nd))
+				{
+					nearest = s.obj;
+					nd = d;
+				}
+			}
+		if (nearest != nullptr)
+			a = DETMATH_atan2f(nearest->getPosition()->y - from.y, nearest->getPosition()->x - from.x);
+	}
+	// 2
+	const Real quarter = PI / 2.0f;
+	a = PI / 4.0f + quarter * floorf((a - PI / 4.0f) / quarter + 0.5f);
+	// 3
+	const Object *p = nullptr;
+	Real pd = 0.0f;
+	for (const Seen &s : m_seen)
+		if (s.relation == 8 && takes(s.obj))
+		{
+			const Real d = dist3(*s.obj->getPosition(), from);
+			if (d <= 400.0f * 400.0f && (p == nullptr || d < pd))
+			{
+				p = s.obj;
+				pd = d;
+			}
+		}
+	Coord3D chosen = from;
+	if (p != nullptr)
+	{
+		const RA3SpecialAbilityUpdate *ability = RA3SpecialAbilityUpdate::replacingInto(user, building);
+		const Real reach = p->getGeometryInfo().getBoundingCircleRadius() + 15.0f;
+		Coord3D cand[2];
+		Bool ok[2];
+		for (Int k = 0; k < 2; ++k)
+		{
+			const Real side = p->getOrientation() + (k == 0 ? -quarter : quarter);
+			cand[k] = *p->getPosition();
+			cand[k].x += reach * DETMATH_cosf(side);
+			cand[k].y += reach * DETMATH_sinf(side);
+			Real snapped = a;
+			RA3Buildability::snapToGrid(cand[k], snapped);
+			cand[k].z = TheTerrainLogic->getGroundHeight(cand[k].x, cand[k].y);
+			ok[k] = TheSpecialPowerStore->canUseSpecialPower(user, power) && ability != nullptr && ability->canReplaceAt(cand[k], a);
+		}
+		// 4
+		if (ok[0] && ok[1])
+			chosen = dist3(cand[0], from) < dist3(cand[1], from) ? cand[0] : cand[1];
+		else if (ok[0] || ok[1])
+			chosen = ok[0] ? cand[0] : cand[1];
+	}
+	if (reportFrames() && getenv("RA3_AI_POWERS") != nullptr)
+		say("%s: %s unpacks at %.0f %.0f (planned %.0f %.0f; beside %s), turned %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+			user->getTemplate()->getName().str(), chosen.x, chosen.y, from.x, from.y,
+			p != nullptr ? p->getTemplate()->getName().str() : "nothing", a * 180.0f / PI);
+	pos = chosen;
+	angle = a;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
                              const Coord3D *avoid, const Coord3D *around )
 {
@@ -1492,7 +1596,10 @@ void RA3AIPlayer::updatePlacement()
 				    m_placeCodes[LBC_NO_CLEAR_PATH] + m_placeCodes[LBC_GENERIC_FAILURE]);
 			continue;
 		}
-		RA3Orders::aiPlayerPowerAtLocation(egg, spm, &pos, INVALID_ANGLE, 0);
+		// OpenCNC (rules 4, E132 12-01, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
+		Real unpackAngle = INVALID_ANGLE;
+		unpackSpot(egg, u.power, u.building, pos, unpackAngle);
+		RA3Orders::aiPlayerPowerAtLocation(egg, spm, &pos, unpackAngle, 0);
 		if (order)
 		{
 			order->at = pos;

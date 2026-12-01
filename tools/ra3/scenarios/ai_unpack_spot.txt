@@ -1,0 +1,26 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: R43A-18 / LCM-3a, r43_result_A 7-(d) 8893F0,
+# E1): where a hard Japanese computer (1JapanBalanced) unpacks its eggs (RA3AIBase / RA3AIEmergency / RA3AIStrategy ->
+# RA3AIPlayer::unpackSpot): the angle its facing (a factory: towards its nearest structure), snapped to 45 + 90k degrees; beside
+# its nearest structure within 400 (its bounding radius + 15 out, either side across that structure's facing) when one of the two
+# can take it (STAND-IN: our canUseSpecialPower and replacing check for 83FA00 and the two filters), else where it was to go.
+# Here both sides of the yard are refused: the power plant at its planned 1260 1092 turned -45, the barracks at 1438 1477 turned
+# -135. GGC_RA3_AI_UNPACK_SPOT_OLD=1: at the planned place with no angle (INVALID_ANGLE): the structures come out moved (1273
+# 1110, 1437 1455), the same facings.
+# Expectations: ours (the E132 12-01 calibrations apwc3..c6, RA3_AI_POWERS=1 RA3_AI_REPORT=10); where follows the computer's own
+# choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard 1JapanBalanced
+faction: Japan Allies
+0: find cy JapanConstructionYard at 1600 1200
+1000: find pp JapanPowerPlant at 1260 1092
+1000: find br JapanBarracks at 1438 1477
+1002: expect pp facing = -45
+1002: expect br facing = -135
+1002: ifr4new GGC_RA3_AI_UNPACK_SPOT_OLD expect pp distance at 1259.7 1092.3 < 2
+1002: ifr4new GGC_RA3_AI_UNPACK_SPOT_OLD expect br distance at 1438.4 1477.2 < 2
+1002: ifr4old GGC_RA3_AI_UNPACK_SPOT_OLD expect pp distance at 1273.2 1109.7 < 2
+1002: ifr4old GGC_RA3_AI_UNPACK_SPOT_OLD expect br distance at 1437.3 1455.1 < 2
+1010: quit

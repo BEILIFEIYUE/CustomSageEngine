@@ -35,6 +35,10 @@
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"    // (KO-1) GGC_LOGIC_ENV
 #include "GameLogic/AIPathfind.h"    // (KO-1) Pathfinder::ra3Rules4Game
+#include "Common/SageEnums.h"    // (E132 12-01, AIK-4) KindOfNames
+#include "GameLogic/GameLogic.h"    // (E132 12-01) the frame
+#include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01, AIK-3) Red Alert 3's statuses
+#include <cmath>    // (E132 12-01) ceilf
 
 #include <algorithm>
 #include <cstdio>
@@ -232,6 +236,7 @@ struct Compiled
 	std::map<const ThingTemplate *, std::vector<AbilityDef>> abilities;
 	std::map<std::pair<const Sage::Asset *, Int>, std::unique_ptr<Personality>> personalities;
 	std::map<std::string, std::unique_ptr<Army>> armies;
+	std::map<const ThingTemplate *, DamageTracking> tracking;    ///< (E132 12-01) damageTrackingOf
 };
 Compiled &compiled()
 {
@@ -268,6 +273,51 @@ void ra3Bits(const Sage::XmlView &v, const char *field, RA3Kinds &out)
 		out = ra3KindsOf(v, field);
 }
 
+/// OpenCNC (rules 4, E132 12-01, AIK-3) a status set's names by Red Alert 3's numbers (RA3WeaponStatuses::statusIndex), as namedBits
+/// takes them (the field set)
+void ra3StatusBits(const Sage::XmlView &v, const char *field, RA3Statuses &out)
+{
+	out = RA3Statuses();
+	const Sage::XmlField *f = v.field(field);
+	if (!f || !v.has(field))
+		return;
+	const std::vector<uint32_t> words = v.flagWords(field);
+	for (size_t w = 0; w < words.size(); ++w)
+		for (Int b = 0; b < 32; ++b)
+			if ((words[w] >> b) & 1)
+				if (const char *name = layout().enumName(f->enumIndex, static_cast<Int>(w * 32 + b)))
+				{
+					const Int index = RA3WeaponStatuses::statusIndex(name);
+					if (index >= 0)
+						out.index.push_back(index);
+					else
+						out.unknown = TRUE;
+				}
+}
+
+/// OpenCNC (rules 4, E132 12-01, AIK-4) a KindOf flag set of a tokenized object (a module's: its words by the game's KindOf table)
+/// by Red Alert 3's bits and the engine's names
+void tokenKinds(const Sage::TokenObject &o, const char *field, RA3Kinds &ra3, KindOfMaskType &engine)
+{
+	const std::vector<uint32_t> words = o.getFlags(field, Sage::KindOfWords);
+	for (size_t w = 0; w < words.size(); ++w)
+		for (Int b = 0; b < 32; ++b)
+			if ((words[w] >> b) & 1)
+				for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
+					if (e->value == static_cast<Int>(w * 32 + b))
+					{
+						const Int bit = ThingTemplate::ra3KindOfBit(e->name);
+						if (bit >= 0)
+							ra3.bits.push_back(bit);
+						else
+							ra3.unknown = TRUE;
+						const Int eb = KindOfMaskType::getSingleBitFromName(e->name);
+						if (eb >= 0)
+							engine.set(eb);
+						break;
+					}
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -296,6 +346,36 @@ Bool RA3Kinds::allOf(const ThingTemplate *t) const
 {
 	for (Int bit : bits)
 		if (!t->hasRA3KindOfBit(bit))
+			return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01, AIK-3) the AI's status lists by Red Alert 3's numbers (GGC_RA3_AI_STATUSNAMES_OLD=1: the engine's,
+	* as before) */
+//-------------------------------------------------------------------------------------------------
+Bool ra3StatusesFor(const Object *o)
+{
+	if (o == nullptr || o->getRA3WeaponStatuses() == nullptr || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STATUSNAMES_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3Statuses::anyOn(const Object *o) const
+{
+	for (Int i : index)
+		if (RA3WeaponStatuses::isOn(o, i))
+			return TRUE;
+	return FALSE;
+}
+
+Bool RA3Statuses::allOn(const Object *o) const
+{
+	if (unknown)
+		return FALSE;
+	for (Int i : index)
+		if (!RA3WeaponStatuses::isOn(o, i))
 			return FALSE;
 	return TRUE;
 }
@@ -424,6 +504,8 @@ void ObjectFilter::compile(const Sage::XmlView &filter)
 	ra3Bits(filter, "Exclude", m_ra3Exclude);
 	namedBits(filter, "StatusBitFlags", m_status);
 	namedBits(filter, "StatusBitFlagsExclude", m_statusExclude);
+	ra3StatusBits(filter, "StatusBitFlags", m_ra3Status);    // (rules 4, E132 12-01, AIK-3)
+	ra3StatusBits(filter, "StatusBitFlagsExclude", m_ra3StatusExclude);
 	for (uint32_t id : filter.ids("IncludeThing"))
 		if (const ThingTemplate *t = thingOf(id))
 			m_include.push_back(t);
@@ -501,6 +583,15 @@ Bool ObjectFilter::matches(const Object *obj, const Player *forPlayer) const
 		}
 		if ((m_relationships & bits) == 0)
 			return FALSE;
+	}
+	// (rules 4, E132 12-01, AIK-3) by Red Alert 3's numbers (an object with Red Alert 3's statuses); else the engine's, as before
+	if (ra3StatusesFor(obj))
+	{
+		if (m_ra3Status.any() && !m_ra3Status.allOn(obj))
+			return FALSE;
+		if (m_ra3StatusExclude.anyOn(obj))
+			return FALSE;
+		return matchesTemplate(obj->getTemplate());
 	}
 	if (m_status.any() && !obj->getStatusBits().testForAll(m_status))
 		return FALSE;
@@ -626,6 +717,8 @@ const TargetDef *targetOf(const Sage::Asset *asset)
 	ra3Bits(v, "ForbiddenKindOf", t->forbiddenRA3);
 	namedBits(v, "VitalObjectStatus", t->vitalStatus);
 	namedBits(v, "ForbiddenObjectStatus", t->forbiddenStatus);
+	ra3StatusBits(v, "VitalObjectStatus", t->vitalStatusRA3);    // (rules 4, E132 12-01, AIK-3)
+	ra3StatusBits(v, "ForbiddenObjectStatus", t->forbiddenStatusRA3);
 	t->primaryEnemiesOnly = v.boolean("HighestPriorityEnemyPlayersOnly", true);
 	if (v.has("ThreatFinderRange"))
 		t->threatRange = v.real("ThreatFinderRange");
@@ -971,6 +1064,31 @@ const Army *army(const char *side)
 	return out;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01, AIK-3; GGC_RA3_AI_STATUSNAMES_OLD) a target heuristic's statuses on an object: all the vital ones on,
+	* none of the forbidden ones (by Red Alert 3's numbers for an object with Red Alert 3's statuses, else the engine's names, as before);
+	* the findTargets test, and the scenarios' "expect <unit> aitargetstatus" (by the heuristic's name; known: it is one) */
+//-------------------------------------------------------------------------------------------------
+Bool targetStatusesTake(const TargetDef &def, const Object *o)
+{
+	if (ra3StatusesFor(o))
+		return !((def.vitalStatusRA3.any() && !def.vitalStatusRA3.allOn(o)) || def.forbiddenStatusRA3.anyOn(o));
+	return !((def.vitalStatus.any() && !o->getStatusBits().testForAll(def.vitalStatus)) ||
+			 (def.forbiddenStatus.any() && o->getStatusBits().testForAny(def.forbiddenStatus)));
+}
+
+Bool targetStatusesTake(const char *heuristic, const Object *o, Bool &known)
+{
+	known = FALSE;
+	if (heuristic == nullptr || o == nullptr || !TheSageAssetManager)
+		return FALSE;
+	const TargetDef *def = targetOf(newest(TheSageAssetManager->find("AITargetingHeuristic", heuristic)));
+	if (def == nullptr)
+		return FALSE;
+	known = TRUE;
+	return targetStatusesTake(*def, o);
+}
+
 const MicroDef *microOf(const Sage::Asset *asset)
 {
 	if (!asset)
@@ -1027,6 +1145,16 @@ const MicroDef *microOf(const Sage::Asset *asset)
 	m->alphaEngineerDistance = v.real("AlphaStrikeEngineerDistanceFromStructure", 200.0f);
 	m->ignoreBaseDistance = v.real("MinDistanceFromBaseToIgnoreTargets");
 	m->ignoreTargets.compile(v.child("IgnoreTargets"));
+	// OpenCNC (rules 4, E132 12-01, R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the delays after a power of one use (SpecificSpecialPowerDelay)
+	for (const Sage::XmlView &d : v.list("SpecificSpecialPowerDelay"))
+	{
+		MicroDef::PowerDelay p;
+		p.use = enumIndex(d.enumName("PowerType"), powerUseName, PU_COUNT, PU_COUNT);
+		p.hint = enumIndex(d.enumName("TogglePowerSubType"), toggleHintName, TH_COUNT, TH_DEFAULT);
+		p.min = d.real("MinimumDelay");
+		p.max = d.real("MaximumDelay");
+		m->powerDelays.push_back(p);
+	}
 	const MicroDef *out = m.get();
 	c.micros[asset] = std::move(m);
 	return out;
@@ -1094,6 +1222,16 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		// (S-A2, SM-03) its power's TargetType (SpecialPowerTemplateTargetType, as RA3UIData reads it: LOCATION 0,
 		// LOCATION_AND_ANGLE 1, OBJECT 2, OBJECT_OR_LOCATION 3, NONE 4; RA3AIMicro's atObjectOf)
 		a.targetType = sp->data ? Sage::TokenObject::root(*sp).getInt("TargetType", 4) : 4;
+		// OpenCNC (rules 4, E132 12-01, the computer's powers package) its power's NumTargets, IS_PLAYER_POWER, its radius (83C7B0:
+		// FIND_REACHABLE_TARGETS ? ReachableTargetsCircleDisplayRadius : RadiusCursorRadius, E2 layout)
+		if (sp->data)
+		{
+			const Sage::TokenObject spt = Sage::TokenObject::root(*sp);
+			a.numTargets = spt.getInt("NumTargets", 1);
+			a.playerPower = spt.flagNamed("Flags", "IS_PLAYER_POWER");
+			a.powerRadius = spt.flagNamed("Flags", "FIND_REACHABLE_TARGETS") ? spt.getFloat("ReachableTargetsCircleDisplayRadius")
+																			  : spt.getFloat("RadiusCursorRadius");
+		}
 		a.distance = info.real("Distance", 100.0f);
 		a.healthFraction = info.real("HealthFraction");
 		namedBits(info, "TargetObjectInclude", a.include);
@@ -1110,12 +1248,36 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		a.minTargetsHit = info.integer("MinTargetsHit", 1);
 		a.minEnemiesNearby = info.integer("MinEnemiesNearby", 1);
 		a.searchRadius = info.real("SearchRadius", 150.0f);
+		// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(c)..(g)) the use objects' fields
+		a.invLookAhead = info.real("InvulnerabilityDamageLookAheadTime", 1.0f);
+		a.invLookBehind = info.real("InvulnerabilityDamageLookBehindTime", 1.0f);
+		a.invOut = info.real("InvulnerabilityDamageFractionWhenOutOfRangeOfTarget", 0.3f);
+		a.invIn = info.real("InvulnerabilityDamageFractionWhenInRangeOfTarget", 0.6f);
+		a.invAngle = info.real("InvulnerabilityAvoidUseIfAngleToNextPathNodeIsMoreThan", 6.2831853f);
+		{
+			const std::vector<uint32_t> st = info.flagWords("UseInMicroManagerState");
+			a.useInStates = st.empty() ? 0u : static_cast<UnsignedInt>(st[0]);
+		}
+		a.useNearTactical = info.boolean("UseNearTacticalTarget");
+		a.useWhenOutOfAmmo = info.boolean("UseWhenOutOfAmmo");
+		a.notWhilePullingBack = info.boolean("NeverUseWhilePullingBack");
+		a.counterGarrison = info.has("UseToCounterGarrison") && info.boolean("UseToCounterGarrison");
+		a.hasMaxUpdatables = info.has("MaxUpdatables");
+		a.maxUpdatables = a.hasMaxUpdatables ? info.integer("MaxUpdatables") : 0;
 		const Sage::XmlView w = info.child("SpecialPowerWeapon");
 		if (w.valid())
 		{
 			a.weapon = weaponOf(w.ref("Weapon"));
 			a.totalValue = w.integer("TotalValueGreaterThan");
 			a.affectsFriendlies = w.boolean("AffectsFriendlies");
+			// (rules 4, E132 12-01) IsDisablingAttack, AffectsSelf, where an AOE goes, its block, where a targetless one is centred
+			a.disabling = w.boolean("IsDisablingAttack");
+			a.affectsSelf = w.boolean("AffectsSelf");
+			const char *pref = w.enumName("AoeAttackPowerLocationPreference");
+			a.locPref = pref && strcmp(pref, "PREFER_CENTER_OF_ENEMIES") == 0 ? 1 : pref && strcmp(pref, "PREFER_MAXIMUM_DAMAGE") == 0 ? 2 : 0;
+			a.blockTime = w.real("AoeAttackPowerBlockAreaAfterActivationTime");
+			const char *em = w.enumName("AoeAttackEmanationLocation");
+			a.emanation = em && strcmp(em, "EMANATE_FROM_TARGET") == 0 ? 1 : 0;
 		}
 		if (info.has("Location"))
 		{
@@ -1148,6 +1310,9 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 						state.leechOff = ai.getNumber("LeechHealthDeactivatePowerAdvantage", 1.2f);
 						state.dontUseIfInRange = ai.getBool("DontUseIfInRange");
 						state.onlyWithTarget = ai.getBool("OnlyUseWhenHaveTarget");
+						// (rules 4, E132 12-01, AIK-4) NeverUseWhenTargetIsAnyKindOf
+						tokenKinds(ai, "NeverUseWhenTargetIsAnyKindOf", state.neverRA3, state.never);
+						state.hasNever = state.never.any() || state.neverRA3.any() || state.neverRA3.unknown;
 						if (ai.has("Location"))
 						{
 							const std::vector<uint32_t> words = ai.getFlags("Location", 1);
@@ -1158,12 +1323,196 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 				}
 				break;
 			}
+		// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(h), E2: 48BA58) the unit's ability module of
+		// this power (the SpecialAbilityUpdate family: one with a StartAbilityRange): its StartAbilityRange and SpecialWeapon
+		// (not written: the XSD's default 10000000)
+		for (const Sage::TokenObject &m : behaviors)
+		{
+			if (tokenRefId(m, "SpecialPowerTemplate", "SpecialPowerTemplate") != sp->instanceId)
+				continue;
+			if (m.has("SpecialWeapon") && !a.specialWeapon)
+				a.specialWeapon = weaponOf(tokenRef(m, "SpecialWeapon", "WeaponTemplate"));
+			if (m.has("StartAbilityRange"))
+			{
+				a.startRange = m.getFloat("StartAbilityRange");
+				break;
+			}
+		}
 		if (tell)
 			fprintf(stderr, "[ra3abilities]   %s: %s %s, %d states\n", a.command, powerUseName(a.use), a.power->getName().str(),
 			        static_cast<int>(a.states.size()));
 		out.push_back(a);
 	}
 	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44: r44_result_C 3-(a), E1; GGC_RA3_INFORM_TARGET_OLD) see the header. The
+	* incoming records (7648F0: {firer, weapon, damage, now + earliest, now + latest}; 74D850 drops those whose latest is past;
+	* 74D930 drops the firer's when it hits, STAND-IN: the firer's first, its weapon's template not compared; 74D8D0 sums those
+	* that arrive within the window); the damage taken (768FF0: {amount, frame}, not an instant weapon's with InstantWeaponsOnly;
+	* 752050 sums those within the window; dropped past TimeToTrack, STAND-IN: the original's drop E0). Every 300 frames the
+	* objects gone or with nothing kept are forgotten. Cleared with resetData */
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+struct IncomingShot
+{
+	ObjectID firer;
+	const WeaponTemplate *weapon;
+	Real damage;
+	UnsignedInt earliest, latest;
+};
+struct TakenDamage
+{
+	Real amount;
+	UnsignedInt frame;
+};
+struct Tracked
+{
+	std::vector<IncomingShot> incoming;
+	std::vector<TakenDamage> taken;
+};
+std::map<ObjectID, Tracked> g_tracked;
+UnsignedInt g_trackedSweep = 0;
+/// GGC_DIAG_AITRACK=1 (prints only): each record
+Bool trackDiag()
+{
+	static const Bool on = getenv("GGC_DIAG_AITRACK") != nullptr;
+	return on;
+}
+
+/// TimeToTrack in frames (the original's ceil(15 x s); our logic runs at the original's 15 frames a second)
+UnsignedInt trackFrames(Real seconds)
+{
+	return seconds > 0.0f ? static_cast<UnsignedInt>(static_cast<Int>(ceilf(seconds * 15.0f))) : 0u;
+}
+
+void pruneTracked(Tracked &t, const DamageTracking &d, UnsignedInt now)
+{
+	t.incoming.erase(std::remove_if(t.incoming.begin(), t.incoming.end(), [now](const IncomingShot &s) { return s.latest < now; }),
+					 t.incoming.end());
+	const UnsignedInt keep = trackFrames(d.timeToTrack);
+	t.taken.erase(std::remove_if(t.taken.begin(), t.taken.end(), [now, keep](const TakenDamage &x) { return x.frame + keep < now; }),
+				  t.taken.end());
+}
+
+void sweepTracked(UnsignedInt now)
+{
+	if (now < g_trackedSweep)
+		return;
+	g_trackedSweep = now + 300;
+	for (auto it = g_tracked.begin(); it != g_tracked.end();)
+	{
+		const Object *o = TheGameLogic->findObjectByID(it->first);
+		if (o != nullptr)
+			pruneTracked(it->second, damageTrackingOf(o->getTemplate()), now);
+		it = o == nullptr || (it->second.incoming.empty() && it->second.taken.empty()) ? g_tracked.erase(it) : std::next(it);
+	}
+}
+} // namespace
+
+Bool informTargetNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+const DamageTracking &damageTrackingOf(const ThingTemplate *t)
+{
+	static const DamageTracking none;
+	if (!t || !TheSageAssetManager)
+		return none;
+	Compiled &c = compiled();
+	auto it = c.tracking.find(t);
+	if (it != c.tracking.end())
+		return it->second;
+	DamageTracking &d = c.tracking[t];
+	const Sage::Asset *go = newest(TheSageAssetManager->find("GameObject", t->getName().str()));
+	if (!go || !go->data)
+		return d;
+	for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+	{
+		if (m.isType("TrackIncomingWeaponFireBehavior"))
+			d.incoming = TRUE;
+		else if (m.isType("TrackDamage"))
+		{
+			d.taken = TRUE;
+			d.timeToTrack = m.getFloat("TimeToTrack");
+			d.instantOnly = m.getBool("InstantWeaponsOnly");
+		}
+	}
+	if (getenv("RA3_AI_ABILITIES") != nullptr && (d.incoming || d.taken))
+		fprintf(stderr, "[ra3abilities] %s: tracks incoming %d, damage %d (%.2f s, instant only %d)\n", t->getName().str(),
+				(int)d.incoming, (int)d.taken, d.timeToTrack, (int)d.instantOnly);
+	return d;
+}
+
+void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *weapon, Real damage, UnsignedInt earliest,
+				  UnsignedInt latest)
+{
+	if (target == nullptr || !damageTrackingOf(target->getTemplate()).incoming)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	sweepTracked(now);
+	Tracked &t = g_tracked[target->getID()];
+	pruneTracked(t, damageTrackingOf(target->getTemplate()), now);
+	t.incoming.push_back({firer, weapon, damage, earliest, latest});
+	if (trackDiag())
+		fprintf(stderr, "[aitrack] f%u %u %s: incoming from %u, %.1f, frames %u..%u\n", now, (unsigned)target->getID(),
+				target->getTemplate()->getName().str(), (unsigned)firer, damage, earliest, latest);
+}
+
+void noteDamage(const Object *victim, ObjectID source, Real amount, Bool instant)
+{
+	if (victim == nullptr)
+		return;
+	const DamageTracking &d = damageTrackingOf(victim->getTemplate());
+	if (!d.incoming && !d.taken)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (trackDiag())
+		fprintf(stderr, "[aitrack] f%u %u %s: took %.1f from %u (instant %d)\n", now, (unsigned)victim->getID(),
+				victim->getTemplate()->getName().str(), amount, (unsigned)source, (int)instant);
+	sweepTracked(now);
+	Tracked &t = g_tracked[victim->getID()];
+	pruneTracked(t, d, now);
+	for (size_t k = 0; k < t.incoming.size(); ++k)
+		if (t.incoming[k].firer == source)
+		{
+			t.incoming.erase(t.incoming.begin() + k);
+			break;
+		}
+	if (d.taken && amount > 0.0f && (instant || !d.instantOnly))
+		t.taken.push_back({amount, now});
+}
+
+Real incomingDamage(const Object *o, UnsignedInt frames)
+{
+	auto it = o != nullptr ? g_tracked.find(o->getID()) : g_tracked.end();
+	if (it == g_tracked.end())
+		return 0.0f;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	pruneTracked(it->second, damageTrackingOf(o->getTemplate()), now);
+	Real sum = 0.0f;
+	for (const IncomingShot &s : it->second.incoming)
+		if (s.earliest <= now + frames)
+			sum += s.damage;
+	return sum;
+}
+
+Real takenDamage(const Object *o, UnsignedInt frames)
+{
+	auto it = o != nullptr ? g_tracked.find(o->getID()) : g_tracked.end();
+	if (it == g_tracked.end())
+		return 0.0f;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	pruneTracked(it->second, damageTrackingOf(o->getTemplate()), now);
+	Real sum = 0.0f;
+	for (const TakenDamage &x : it->second.taken)
+		if (x.frame + frames >= now)
+			sum += x.amount;
+	return sum;
 }
 
 namespace
@@ -1187,6 +1536,9 @@ void resetData()
 	c.targets.clear();
 	c.micros.clear();
 	c.abilities.clear();
+	c.tracking.clear();    // (E132 12-01)
+	g_tracked.clear();
+	g_trackedSweep = 0;
 	c.personalities.clear();
 }
 

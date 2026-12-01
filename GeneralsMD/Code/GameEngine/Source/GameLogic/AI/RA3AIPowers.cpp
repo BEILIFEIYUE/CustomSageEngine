@@ -82,6 +82,9 @@
 #include <cstring>
 #include <string>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/LogicSwitch.h"    // (E132 12-01) GGC_LOGIC_ENV
+#include "GameLogic/AIPathfind.h"    // (E132 12-01) Pathfinder::ra3Rules4Game
+#include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01) the stealthed
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -156,6 +159,80 @@ Bool aimable(const RA3AI::AbilityDef &a, const Object *o)
 const char *nameOf(const Player *p)
 {
 	return TheNameKeyGenerator->keyToName(p->getPlayerNameKey()).str();
+}
+
+/// OpenCNC (rules 4, E132 12-01, the computer's powers package: claude_docs/aipwrpkg_1201.md) the package's switches here (unset: the
+/// original's way, under rules 4 only)
+Bool r4On(const char *v)
+{
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+/// (STP-19 / STP-21, R44B-4 / R44B-11) the player's powers every second, the original's choice of where
+Bool playerPowerSpotNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PLAYERPOWER_SPOT_OLD")); }
+/// (LCM-4 / R44B-8) MaxUpdatables
+Bool maxUpdatablesNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAXUPDATABLES_OLD")); }
+/// (R43A-15) a player power's source
+Bool powerSourceNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_SOURCE_OLD")); }
+#define PLAYER_POWER_FRAMES_R4 ((UnsignedInt)(LOGICFRAMES_PER_SECOND))	///< (8C34E0: 15 x G original frames, G = 1: STAND-IN) how often then
+
+/// (E132 12-01) 3D distance squared
+Real dist3(const Coord3D &a, const Coord3D &b)
+{
+	const Real dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+	return dx * dx + dy * dy + dz * dz;
+}
+
+/// (E132 12-01) the kinds a player's power takes (aimable's: all of TargetObjectInclude, none of TargetObjectExclude)
+Bool kindsAllow(const RA3AI::AbilityDef &a, const Object *o)
+{
+	if (RA3AI::ra3KindsFor(o->getTemplate()))
+		return a.includeRA3.allOf(o->getTemplate()) && !a.excludeRA3.anyOf(o->getTemplate());
+	return o->getTemplate()->isKindOfMulti(a.include, a.exclude);
+}
+
+/// (E132 12-01) 7185B0 as RA3FsmTable.cpp's hiddenFromUs (E1): stealthed (STEALTHED, CAN_STEALTH_FROM_PRODUCER) and not detected
+/// (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED). STAND-IN: the computer's "fired lately: seen" (7183F0) not made
+Bool hiddenFromUs(const Object *target)
+{
+	static const Int invisibleDetected = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED");
+	static const Int detectedByFriend = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED_BY_FRIEND");
+	static const Int detected = RA3WeaponStatuses::statusIndex("DETECTED");
+	static const Int stealthed = RA3WeaponStatuses::statusIndex("STEALTHED");
+	static const Int fromProducer = RA3WeaponStatuses::statusIndex("CAN_STEALTH_FROM_PRODUCER");
+	const Int seen[] = {invisibleDetected, detectedByFriend, detected};
+	for (Int k = 0; k < 3; ++k)
+		if (seen[k] >= 0 && RA3WeaponStatuses::isOn(target, seen[k]))
+			return FALSE;
+	return (stealthed >= 0 && RA3WeaponStatuses::isOn(target, stealthed)) ||
+		   (fromProducer >= 0 && RA3WeaponStatuses::isOn(target, fromProducer));
+}
+
+/// (rules 4, E132 12-01, 8970C0; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) a player's power sent as its TargetType says: LOCATION (and
+/// OBJECT_OR_LOCATION: its point first) at its point (STAND-IN: one point for NumTargets 2, the logic takes the first), LOCATION_AND_
+/// ANGLE there turned a drawn angle (87FD20), OBJECT (NumTargets 1) at the object, NONE none
+void sendPlayerPowerR4(Object *source, SpecialPowerModuleInterface *spm, const RA3AI::AbilityDef &a, Coord3D at, Object *target)
+{
+	at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+	switch (a.targetType)
+	{
+		case 0:
+		case 3:
+			RA3Orders::aiPlayerPowerAtLocation(source, spm, &at, INVALID_ANGLE, 0);
+			break;
+		case 1:
+		{
+			const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+			RA3Orders::aiPlayerPowerAtLocation(source, spm, &at, angle, 0);
+			break;
+		}
+		case 2:
+			if (a.numTargets == 1 && target != nullptr)
+				RA3Orders::aiPlayerPowerAtObject(source, spm, target, 0);
+			break;
+		default:
+			RA3Orders::aiPlayerPower(source, spm, 0);
+			break;
+	}
 }
 
 } // namespace
@@ -239,7 +316,7 @@ void RA3AIPlayer::updatePowers()
 	}
 	if (now >= m_nextPowers)
 	{
-		m_nextPowers = now + POWER_FRAMES;
+		m_nextPowers = now + (playerPowerSpotNew() ? PLAYER_POWER_FRAMES_R4 : POWER_FRAMES);    // (E132 12-01)
 		if (m_personality->usePlayerPowers)
 			usePlayerPowers();
 	}
@@ -464,6 +541,199 @@ Bool RA3AIPlayer::aimPower( const RA3AI::AbilityDef &a, const Object *source, co
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11: r44_result_B 2-(c) / (i), E1; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD)
+	* where a player's power goes, as the original's computer chooses (it looks at no fog: the targets its units fight, its own
+	* units, or every enemy not stealthed out of sight). R = the larger of its radius (83C7B0), its weapon's damage radius and
+	* SearchRadius. The registry's sets by the layout's RegisteredObjectSetId order (E2): 13 UNITS, 15 UNITS_AND_STRUCTURES, 10
+	* STRUCTURES, 4 ORE_MINES. A candidate is taken only when it passes the minimums, then the strictly largest (STAND-IN: the order of
+	* those tests E0); the first on a tie:
+	*   PLAYER_AOE_DEBUFF (898930): its units whose team's micromanager is in COMBAT and that attack something (their victim, else
+	*     the target their team gave them): that target's place, the most enemies within R (TargetObjectInclude / Exclude), at least
+	*     MinTargetsHit;
+	*   PLAYER_AOE_ATTACK (898220), the magnetic satellite (898BF0: STAND-IN the same): every enemy not stealthed out of sight (7185B0,
+	*     STAND-IN without "fired lately") nor faster than MaxTargetSpeed (one at an object: the per-unit check takes it, STAND-IN for
+	*     4D8D60): the cost of the enemies within R (RequireKillTargets: only those its weapon would kill, not faster), at least
+	*     MinKillValue and MinTargetsHit of them;
+	*   PLAYER_AOE_BUFF (8986C0): its units whose team is in COMBAT with MinEnemiesNearby hostile targets: the most of its units within
+	*     its radius, at least MinTargetsHit;
+	*   PLAYER_AOE_SHROUD_CLEAR (8B9630 / 8ADC90 / 899060): the enemy it goes for first's structures (none: the ore mines) it does not
+	*     see, not stealthed: at least two; three: Rand_rangeInt(1, 2) = k, the pair (k - 1, k); more: sorted (STAND-IN: by the distance
+	*     from its base, 891390 E0), Rand_rangeInt(0, n - 2) = k, the pair (k, k + 1) (logic random); the pair's first (STAND-IN: the
+	*     logic takes one point)
+	* Not PLAYER_POSITION_SWAP (as before). */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value )
+{
+	target = nullptr;
+	value = 0.0f;
+	const Real weaponR = a.weapon != nullptr ? std::max(a.weapon->getPrimaryDamageRadius(WeaponBonus()),
+														 a.weapon->getSecondaryDamageRadius(WeaponBonus())) : 0.0f;
+	const Real R = std::max(std::max(a.powerRadius, weaponR), a.searchRadius);
+	auto cost = [](const Object *o) { return static_cast<Real>(o->getTemplate()->friend_getBuildCost()); };
+	// its units' teams: the micromanager's state, the target it gave the unit, its hostile targets
+	struct UnitTeam
+	{
+		Int state;
+		ObjectID assigned;
+		Int hostiles;
+	};
+	std::map<ObjectID, UnitTeam> teams;
+	for (const Operation &op : m_ops)
+		for (const Team &t : op.teams)
+			for (ObjectID id : t.members)
+			{
+				auto as = t.micro.assigned.find(id);
+				teams[id] = {t.micro.state, as != t.micro.assigned.end() ? as->second.target : INVALID_ID,
+							 static_cast<Int>(t.micro.hostileIds.size())};
+			}
+	switch (a.use)
+	{
+		case RA3AI::PU_PLAYER_AOE_DEBUFF:
+		{
+			Object *best = nullptr;
+			Int bestN = 0;
+			for (Object *u : m_mine)
+			{
+				auto it = teams.find(u->getID());
+				if (it == teams.end() || it->second.state != 2)
+					continue;
+				Object *t = u->getAI() != nullptr ? u->getAI()->getCurrentVictim() : nullptr;
+				if (t == nullptr && it->second.assigned != INVALID_ID)
+					t = TheGameLogic->findObjectByID(it->second.assigned);
+				if (t == nullptr || t->isEffectivelyDead())
+					continue;
+				Int n = 0;
+				for (const Seen *s : m_foes)
+					if (!s->obj->isEffectivelyDead() && s->obj->getContainedBy() == nullptr && kindsAllow(a, s->obj) &&
+						dist3(*s->obj->getPosition(), *t->getPosition()) <= R * R)
+						++n;
+				if (n >= a.minTargetsHit && n > bestN)
+				{
+					best = t;
+					bestN = n;
+				}
+			}
+			if (best == nullptr)
+				return FALSE;
+			target = best;
+			at = *best->getPosition();
+			value = static_cast<Real>(bestN);
+			return TRUE;
+		}
+		case RA3AI::PU_PLAYER_AOE_ATTACK:
+		case RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE:
+		{
+			const Bool kill = a.requireKill && a.weapon != nullptr;
+			Object *best = nullptr;
+			Real bestV = 0.0f;
+			for (const Seen *s : m_foes)
+			{
+				Object *o = s->obj;
+				if (o->isEffectivelyDead() || o->getContainedBy() != nullptr || hiddenFromUs(o) || speedOf(o) > a.maxTargetSpeed + 0.01f)
+					continue;
+				if (a.targetType == 2)
+				{
+					const char *why = nullptr;
+					if (!SpecialPowerModule::ra3TargetValid(source, a.power, nullptr, o, &why))
+						continue;
+				}
+				Real v = 0.0f;
+				Int n = 0;
+				for (const Seen *s2 : m_foes)
+				{
+					const Object *o2 = s2->obj;
+					if (o2->isEffectivelyDead() || o2->getContainedBy() != nullptr || !kindsAllow(a, o2) ||
+						dist3(*o2->getPosition(), *o->getPosition()) > R * R)
+						continue;
+					if (kill)
+					{
+						if (speedOf(o2) > a.maxTargetSpeed + 0.01f)
+							continue;
+						const BodyModuleInterface *body = o2->getBodyModule();
+						if (body == nullptr || body->getHealth() > a.weapon->estimateWeaponTemplateDamage(source, o2, nullptr, WeaponBonus()))
+							continue;
+					}
+					v += cost(o2);
+					++n;
+				}
+				if (v > bestV && v >= a.minKillValue && n >= a.minTargetsHit)
+				{
+					best = o;
+					bestV = v;
+				}
+			}
+			if (best == nullptr)
+				return FALSE;
+			target = best;
+			at = *best->getPosition();
+			value = bestV;
+			return TRUE;
+		}
+		case RA3AI::PU_PLAYER_AOE_BUFF:
+		{
+			Object *best = nullptr;
+			Int bestN = 0;
+			for (Object *u : m_mine)
+			{
+				auto it = teams.find(u->getID());
+				if (it == teams.end() || it->second.state != 2 || it->second.hostiles < a.minEnemiesNearby || u->getContainedBy() != nullptr)
+					continue;
+				Int n = 0;
+				for (Object *m : m_mine)
+					if (!m->isEffectivelyDead() && m->getContainedBy() == nullptr && kindsAllow(a, m) &&
+						dist3(*m->getPosition(), *u->getPosition()) <= a.powerRadius * a.powerRadius)
+						++n;
+				if (n >= a.minTargetsHit && n > bestN)
+				{
+					best = u;
+					bestN = n;
+				}
+			}
+			if (best == nullptr)
+				return FALSE;
+			at = *best->getPosition();
+			value = static_cast<Real>(bestN);
+			return TRUE;
+		}
+		case RA3AI::PU_PLAYER_AOE_SHROUD_CLEAR:
+		{
+			const Player *enemy = !m_enemies.empty() ? ThePlayerList->getNthPlayer(m_enemies.front()) : nullptr;
+			if (enemy == nullptr)
+				return FALSE;
+			const Int me = m_player->getPlayerIndex();
+			std::vector<Object *> c;
+			for (const Seen &s : m_seen)
+				if (s.obj->getControllingPlayer() == enemy && s.obj->isKindOf(KINDOF_STRUCTURE) && !hiddenFromUs(s.obj) &&
+					s.obj->getShroudedStatus(me) != OBJECTSHROUD_CLEAR)
+					c.push_back(s.obj);
+			if (c.empty())
+				for (const Object *n : m_nodes)
+					if (!n->isEffectivelyDead() && n->getShroudedStatus(me) != OBJECTSHROUD_CLEAR)
+						c.push_back(const_cast<Object *>(n));
+			if (c.size() < 2)
+				return FALSE;
+			size_t k = 0;
+			if (c.size() == 3)
+				k = static_cast<size_t>(GameLogicRandomValue(1, 2) - 1);
+			else if (c.size() >= 4)
+			{
+				Coord3D home;
+				if (!baseCenter(home))
+					home = *c.front()->getPosition();
+				std::stable_sort(c.begin(), c.end(), [&home](const Object *x, const Object *y)
+								 { return distance2(*x->getPosition(), home) < distance2(*y->getPosition(), home); });
+				k = static_cast<size_t>(GameLogicRandomValue(0, static_cast<Int>(c.size()) - 2));
+			}
+			at = *c[k]->getPosition();
+			value = 1.0f;
+			return TRUE;
+		}
+		default:
+			return FALSE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::usePlayerPowers()
 {
 	look();
@@ -500,6 +770,18 @@ void RA3AIPlayer::usePlayerPowers()
 			for (size_t k = 0; !by && k < sources.size(); ++k)
 				if (sources[k]->getSpecialPowerModule(a.power))
 					by = sources[k];
+			// OpenCNC (rules 4, E132 12-01, R43A-15: 896BB0, E1; GGC_RA3_AI_POWER_SOURCE_OLD) a player's power (IS_PLAYER_POWER): its
+			// spell book when that has the module, else the lowest-numbered thing of its with the module (its UNITS_AND_STRUCTURES:
+			// STAND-IN everything of its), ready or not (the check is the per-unit one's)
+			if (a.playerPower && powerSourceNew())
+			{
+				const Bool inBook = book != nullptr && book->getSpecialPowerModule(a.power) != nullptr;
+				by = inBook ? book : nullptr;
+				for (size_t k = 0; !inBook && k < m_seen.size(); ++k)
+					if (m_seen[k].relation == 8 && m_seen[k].obj->getSpecialPowerModule(a.power) &&
+						(by == nullptr || m_seen[k].obj->getID() < by->getID()))
+						by = m_seen[k].obj;
+			}
 			if (!by || !TheSpecialPowerStore->canUseSpecialPower(by, a.power))
 				continue;
 			Have h{&a, by, std::string(), 0};
@@ -524,12 +806,33 @@ void RA3AIPlayer::usePlayerPowers()
 		// (a superweapon carrying out the last one: it is ready till it fires)
 		if (h.source != book && RA3AI::usingPower(h.source))
 			continue;
+		// OpenCNC (rules 4, E132 12-01, R44B-8: 8893D0 / 889230, E1; GGC_RA3_AI_MAXUPDATABLES_OLD) the magnetic satellite: never
+		// without MaxUpdatables; else fewer of its effects going than that (STAND-IN: one goes while its target lives)
+		if (h.a->use == RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE && maxUpdatablesNew())
+		{
+			if (!h.a->hasMaxUpdatables)
+				continue;
+			m_updatables.erase(std::remove_if(m_updatables.begin(), m_updatables.end(),
+				[](const std::pair<const SpecialPowerTemplate *, ObjectID> &e)
+				{
+					const Object *o = TheGameLogic->findObjectByID(e.second);
+					return o == nullptr || o->isEffectivelyDead();
+				}), m_updatables.end());
+			Int going = 0;
+			for (const std::pair<const SpecialPowerTemplate *, ObjectID> &e : m_updatables)
+				going += e.first == h.a->power ? 1 : 0;
+			if (going >= h.a->maxUpdatables)
+				continue;
+		}
+		const Bool r4 = playerPowerSpotNew();    // (E132 12-01)
 		Coord3D at;
 		Object *target = nullptr;
 		Real value = 0.0f;
-		if (!aimPower(*h.a, h.source, taken, at, target, value))
+		if (!(r4 ? aimPowerR4(*h.a, h.source, at, target, value) : aimPower(*h.a, h.source, taken, at, target, value)))
 			continue;
-		if (target)
+		if (r4)
+			sendPlayerPowerR4(h.source, spm, *h.a, at, target);
+		else if (target)
 			RA3Orders::aiPlayerPowerAtObject(h.source, spm, target, 0);
 		else if (h.a->atPosition)
 		{
@@ -539,6 +842,8 @@ void RA3AIPlayer::usePlayerPowers()
 		else
 			RA3Orders::aiPlayerPower(h.source, spm, 0);
 		taken.push_back(at);
+		if (h.a->use == RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE && maxUpdatablesNew() && target != nullptr)
+			m_updatables.push_back({h.a->power, target->getID()});
 		if (reportFrames())
 			say("%s: uses %s (%s) at %.0f %.0f%s%s, worth %.0f", nameOf(m_player), h.a->power->getName().str(),
 			    RA3AI::powerUseName(h.a->use), at.x, at.y, target ? " on " : "", target ? target->getTemplate()->getName().str() : "",

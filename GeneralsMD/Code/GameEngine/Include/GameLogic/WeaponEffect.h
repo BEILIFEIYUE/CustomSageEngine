@@ -246,6 +246,10 @@ public:
 	static const WeaponObjectFilter *parseFilter(INI *ini);
 	/// frees every parsed effect and filter (WeaponStore teardown)
 	static void deleteAll();
+	/// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7; GGC_RA3_INFORM_TARGET_OLD) a weapon fires (WeaponTemplate::fireWeaponTemplate, not a
+	/// projectile's detonation): its InformTarget effects tell the target what is coming (75BD90, its nugget's "fired" call)
+	static void ra3InformAtFire(const class WeaponTemplate *w, const std::vector<const WeaponEffect *> &effects, const Object *source,
+								Object *victim, const Coord3D *pos, const WeaponBonus &bonus);
 
 	/// (OpenCNC, Red Alert 3, rules 4; XSD fixes package 1, M-14) the upgrades its nugget's ForbiddenUpgrade names
 	/// ("RA3ForbiddenUpgrade = <upgrade> ..." in its block, from the importer): WeaponTemplate::applyEffects does not run it

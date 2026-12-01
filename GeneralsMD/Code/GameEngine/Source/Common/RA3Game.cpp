@@ -3457,6 +3457,29 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, known && yes == (w[4] == "yes"), text);
 			return;
 		}
+		if (what == "aitargetstatus" && w.size() >= 5)
+		{
+			// OpenCNC (E132 12-01, AIK-3; a test of the rule) the statuses' part of the computer's AITargetingHeuristic of that name on the
+			// unit as it is now (RA3AI::targetStatusesTake; GGC_RA3_AI_STATUSNAMES_OLD=1 or not rules 4: by the engine's names):
+			// expect <unit> aitargetstatus <AITargetingHeuristic> yes|no
+			Bool known = FALSE;
+			const Bool yes = RA3AI::targetStatusesTake(w[3].c_str(), o, known);
+			snprintf(text, sizeof(text), "%s aitargetstatus %s %s%s", w[1].c_str(), w[3].c_str(), yes ? "yes" : "no",
+					 known ? "" : " (no such heuristic)");
+			expectResult(c, known && yes == (w[4] == "yes"), text);
+			return;
+		}
+		if ((what == "incoming" || what == "tracked") && w.size() >= 6)
+		{
+			// OpenCNC (E132 12-01, NBM-5 / NUG-7; GGC_RA3_INFORM_TARGET_OLD) the damage coming at it within <frames> (its
+			// TrackIncomingWeaponFireBehavior's records: RA3AI::incomingDamage), taken in the last <frames> (TrackDamage's:
+			// RA3AI::takenDamage); none kept: 0. expect <unit> incoming|tracked <frames> <cmp> <value>
+			const UnsignedInt frames = static_cast<UnsignedInt>(atoi(w[3].c_str()));
+			const Real v = what == "incoming" ? RA3AI::incomingDamage(o, frames) : RA3AI::takenDamage(o, frames);
+			snprintf(text, sizeof(text), "%s %s %u: %.1f %s %s", w[1].c_str(), what.c_str(), frames, v, w[4].c_str(), w[5].c_str());
+			expectResult(c, compare(v, w[4], static_cast<Real>(atof(w[5].c_str()))), text);
+			return;
+		}
 		if ((what == "canuse" || what == "cannotuse") && w.size() >= 4)
 		{
 			// (R6.7) it may use that power now (its player's protocols, the objects it needs: canUseSpecialPower)

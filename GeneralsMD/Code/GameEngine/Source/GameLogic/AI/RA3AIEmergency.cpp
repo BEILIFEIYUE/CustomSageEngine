@@ -249,7 +249,10 @@ void RA3AIPlayer::deployMCV( Object *mcv )
 			say("%s: no place for %s near %.0f %.0f", nameOf(m_player), u.building->getName().str(), center.x, center.y);
 		return;
 	}
-	RA3Orders::aiPlayerPowerAtLocation(mcv, spm, &pos, INVALID_ANGLE, 0);
+	// OpenCNC (rules 4, E132 12-01, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
+	Real unpackAngle = INVALID_ANGLE;
+	unpackSpot(mcv, u.power, u.building, pos, unpackAngle);
+	RA3Orders::aiPlayerPowerAtLocation(mcv, spm, &pos, unpackAngle, 0);
 	if (order)
 	{
 		order->at = pos;

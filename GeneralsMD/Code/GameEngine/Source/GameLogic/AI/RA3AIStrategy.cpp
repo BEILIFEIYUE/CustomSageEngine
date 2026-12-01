@@ -306,8 +306,9 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 			if (ra3Kinds ? !def.vitalRA3.allOf(o->getTemplate()) || def.forbiddenRA3.anyOf(o->getTemplate())
 			             : (ra3New && def.impossible) || !o->getTemplate()->isKindOfMulti(def.vital, def.forbidden))
 				continue;
-			if ((def.vitalStatus.any() && !o->getStatusBits().testForAll(def.vitalStatus)) ||
-			    (def.forbiddenStatus.any() && o->getStatusBits().testForAny(def.forbiddenStatus)))
+			// (rules 4, E132 12-01, AIK-3; GGC_RA3_AI_STATUSNAMES_OLD) by Red Alert 3's numbers for an object with Red Alert 3's statuses
+			// (UNATTACKABLE, UNDER_IRON_CURTAIN, SUBMERGED, ATTACHED among the data's); else the engine's, as before (RA3AIData.cpp)
+			if (!RA3AI::targetStatusesTake(def, o))
 				continue;
 			if (!ra3Kinds && ((def.vitalMCV && !isArmyThing(o->getTemplate(), TRUE)) || (def.vitalExpander && !isArmyThing(o->getTemplate(), FALSE))))
 				continue;
@@ -690,6 +691,10 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		if (micro == 0 || micro == 3 || micro == 6 || micro == 9)
 			return;
 	}
+	// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) one carrying out a power its micromanager gave is left alone (STAND-IN for
+	// the task table's 6 / 7: the micromanager's, not the tactic's)
+	if (powerDriverNew() && RA3AI::usingPower(unit))
+		return;
 	Coord3D home;
 	if (!baseCenter(home))
 		home = *unit->getPosition();
@@ -1573,7 +1578,10 @@ void RA3AIPlayer::updateExpansion( size_t i )
 					    un.building->getName().str(), node->getPosition()->x, node->getPosition()->y);
 				continue;
 			}
-			RA3Orders::aiPlayerPowerAtLocation(u, spm, &pos, INVALID_ANGLE, 0);
+			// OpenCNC (rules 4, E132 12-01, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
+			Real unpackAngle = INVALID_ANGLE;
+			unpackSpot(u, un.power, un.building, pos, unpackAngle);
+			RA3Orders::aiPlayerPowerAtLocation(u, spm, &pos, unpackAngle, 0);
 			if (reportFrames())
 				say("%s: %s: %s to unpack at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
 				    p.strategicStates[op.state]->name, u->getTemplate()->getName().str(), pos.x, pos.y);

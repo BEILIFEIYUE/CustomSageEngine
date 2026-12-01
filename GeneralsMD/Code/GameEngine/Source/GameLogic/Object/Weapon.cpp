@@ -1625,6 +1625,10 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		}
 	}
 
+	// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7: 75BD90 is an InformTargetNugget's call as its weapon fires, E1;
+	// GGC_RA3_INFORM_TARGET_OLD) what it fires at hears of it now (WeaponEffect::ra3InformAtFire)
+	if (!isProjectileDetonation && !m_effects.empty())
+		WeaponEffect::ra3InformAtFire(this, m_effects, sourceObj, victimObj, victimPos, bonus);
 	// call this even if FXList is null, because this also handles stuff like Gun Barrel Recoil
 	if (sourceObj && sourceObj->getDrawable())
 	{

@@ -1,0 +1,32 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: R35-10 / LCM-4, r44_result_B 2-(c)
+# RUSH_ATTACK 8991F0 / 8992C0, E1): a hard Japanese computer (1JapanBalanced) with six Imperial Warriors by its yard, attacked
+# by 8 Peacekeepers. Command_JapanAntiInfantryInfantryBonzai (RUSH_ATTACK: INFANTRY, HealthFraction 0.8, Distance 100,
+# UseToCounterGarrison): GGC_RA3_AI_RUSH_GATE_OLD as the original's: at its target (its victim, else its team's), a garrison
+# with UseToCounterGarrison, or one its filter takes that (hit it within 75 frames and its HealthFraction is above its own
+# health's) or (has a weapon, within that weapon's range and nearer than Distance): one warrior at a time from t 964 (k4; k3 at
+# t 1099). =1: the old rule (an enemy within 350): three at once at t 916 (k3, k4, k6).
+# Expectations: ours (the E132 12-01 calibration apwc6, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); which unit and
+# when follows the computer's own choices (any change to them may move it).
+# (t: the logic frame; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard 1JapanBalanced
+faction: Japan Allies
+0: find cy JapanConstructionYard at 1600 1200
+0: spawn k1 p2 JapanAntiInfantryInfantry near cy 350 -60
+0: spawn k2 p2 JapanAntiInfantryInfantry near cy 350 -20
+0: spawn k3 p2 JapanAntiInfantryInfantry near cy 350 20
+0: spawn k4 p2 JapanAntiInfantryInfantry near cy 350 60
+0: spawn k5 p2 JapanAntiInfantryInfantry near cy 390 -40
+0: spawn k6 p2 JapanAntiInfantryInfantry near cy 390 40
+0: squad pa p3 AlliedAntiInfantryInfantry 8 near cy 1100 0 spacing 30
+1000: pa attackmove near cy 300 0
+1800: expect k3 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1800: expect k4 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1860: ifr4new GGC_RA3_AI_RUSH_GATE_OLD expect k3 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1860: ifr4new GGC_RA3_AI_RUSH_GATE_OLD expect k4 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1860: ifr4old GGC_RA3_AI_RUSH_GATE_OLD expect k3 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1860: ifr4old GGC_RA3_AI_RUSH_GATE_OLD expect k4 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1960: expect k4 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1970: quit

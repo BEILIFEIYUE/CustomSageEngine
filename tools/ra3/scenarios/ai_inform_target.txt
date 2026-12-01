@@ -1,0 +1,36 @@
+# Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md, NBM-5 / NUG-7): Red Alert 3's
+# InformTargetNugget tells its target what is coming as its weapon fires (75BD90, E1; t = distance / WeaponSpeed, from now +
+# MinFudge x t till now + MaxFudge x t), kept by those with TrackIncomingWeaponFireBehavior; TrackDamage keeps the damage taken
+# for TimeToTrack (InstantWeaponsOnly: instant weapons' only). STAND-IN: a table of RA3AI's for the two modules (no new pooled
+# class). The Tsunami tank has both (TimeToTrack 2 s, instant only): tt shot by a Guardian tank (its shell: incoming, not
+# tracked as taken), tm by three Peacekeepers (their shotguns: instant, taken). The computer's INVULNERABILITY reads them.
+# GGC_RA3_INFORM_TARGET_OLD=1: as before, nothing kept (0).
+# Expectations: ours (the E132 12-01 calibrations apwc4 / c5 with GGC_DIAG_AITRACK=1: tt told at t 19 of a shell landing t 23..25,
+# landed t 22; again every 30 frames). incoming / tracked <frames>: the sum of those within that many frames.
+# (t: the logic frame; a line's time below is twice that; the scenario's frame 18 is the logic's 20.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+players: 2
+faction: Japan Allies
+0: anchor at 2500 2000
+0: spawn tt me JapanAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn tm me JapanAntiVehicleVehicleTech1 near start 0 300 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near start 250 0 facing 180
+0: squad pk enemy AlliedAntiInfantryInfantry 3 near start 0 420 spacing 20
+10: g1 attack tt
+10: pk#1 attack tm
+10: pk#2 attack tm
+10: pk#3 attack tm
+32: expect tt incoming 60 < 1
+36: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+36: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
+40: expect tt incoming 60 < 1
+40: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
+40: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
+50: expect tt tracked 60 < 1
+50: expect tm incoming 60 < 1
+96: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+96: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
+100: expect tt tracked 60 < 1
+100: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
+100: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
+120: quit
