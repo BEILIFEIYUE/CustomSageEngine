@@ -519,6 +519,7 @@ void RA3EncloseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3EncloseUpdateModuleData, m_radius) },
 		{ "HitFX", INI::parseFXList, nullptr, offsetof(RA3EncloseUpdateModuleData, m_hitFX) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3EncloseUpdateModuleData, m_filter) },
+		{ "RA3RingInnerRadius", INI::parseReal, nullptr, offsetof(RA3EncloseUpdateModuleData, m_ra3RingInnerRadius) },	// (rules 4, E133 12-01)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -574,12 +575,50 @@ Bool RA3EncloseUpdate::encloses(const Object *obj)
 	return FALSE;
 }
 
+/// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20) domeAt by the RING's inner radius: a Red Alert 3 game of rules 4 and
+/// GGC_RA3_SP_DOME_RING_OLD not 1
+static Bool ra3DomeRingOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SP_DOME_RING_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
 const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 {
 	if (s_domes.empty())
 		return nullptr;
 	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
+	// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50, E1 + E2; GGC_RA3_SP_DOME_RING_OLD)
+	// the original's ground cells with 0x20000: set when a STRUCTURE with KindOf ENCLOSURE goes into the pathfinding map, those
+	// whose centre is within its RING shape's inner radius (MinorRadius x its scale); taken off when it goes. Ours: worked out
+	// now (a dome does not move): the place's 20-unit cell (trunc(x * 0.05f), as 6940E0), its centre half a cell in, within
+	// m_ra3RingInnerRadius of the dome (2D, <=); a dome without one none; of those that take it the nearest to the place
+	// (STAND-IN: 7C3880's comparer 7AFB60 and its registry 52 E0). STAND-IN: the scale 1, the shape at the dome's position, every
+	// place as on the ground layer
+	if (ra3DomeRingOn())
+	{
+		const Int cx = (Int)(p.x * 0.05f), cy = (Int)(p.y * 0.05f);
+		Coord3D centre;
+		centre.set((cx + 0.5f) * 20.0f, (cy + 0.5f) * 20.0f, 0.0f);
+		const Object *ring = nullptr;
+		Real ringDistance = 0.0f;
+		for (ObjectID id : s_domes)
+		{
+			const Object *dome = TheGameLogic->findObjectByID(id);
+			const RA3EncloseUpdate *e = dome && !dome->isEffectivelyDead() ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
+			const Real inner = e ? e->getRA3EncloseUpdateModuleData()->m_ra3RingInnerRadius : 0.0f;
+			if (inner <= 0.0f || distance2D(centre, *dome->getPosition()) > inner)
+				continue;
+			const Real d = distance2D(p, *dome->getPosition());
+			if (!ring || d < ringDistance)
+			{
+				ring = dome;
+				ringDistance = d;
+			}
+		}
+		return ring;
+	}
 	const Object *best = nullptr;
 	Real bestDistance = 0.0f;
 	for (ObjectID id : s_domes)

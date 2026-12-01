@@ -33,7 +33,7 @@ faction: Japan Allies
 10: everyone stance HOLD_FIRE
 20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
 20: spellbook ability RA3_SpecialPowerJapanBalloonAttack_L1 near start 310 900
-20: enemyspellbook ability RA3_SpecialPowerSatelliteSweep near start 0 0
+20: enemyspellbook ability RA3_SpecialPowerSatelliteSweep near start 0 0 then near start -600 0   # (E133 12-01, BTN-2: two places as the interface sends; one makes nothing under rules 4, 7C8BB0)
 # the Final Squadron: five planes far off, then the dive; the tanks hit, the infantryman not
 21: expect objects JapanFinalSquadronAircraft = 5
 21: find f1 JapanFinalSquadronAircraft near start 0 0

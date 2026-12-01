@@ -85,7 +85,9 @@ void postPower(const Object *source, const SpecialPowerTemplate *power, const Co
 			   const std::vector<Coord3D> *more = nullptr);
 /// (rules 4, E114 11-30, round 2) the same from the scenario tool: a 7th argument 1, so that a TargetType that does not fit is
 /// refused (SpecialPowerModule::ra3TargetValid); (E121 11-30, STP-20) the interface's too now (BTN-3): the 7th argument not read
-void postScenarioPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle);
+/// (E133 12-01) more: the places after the first (the scenario tool's "then"), after the 7th argument as postPower's
+void postScenarioPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
+					   const std::vector<Coord3D> *more = nullptr);
 /// OpenCNC (E121 11-30, BTN-2) a MSG_RA3_POWER's places after its first (postPower's `more`: after a 7th argument, their count, then
 /// the places); none for the messages before (6 or 7 arguments: the replays read as they were)
 void extraPoints(const GameMessage *msg, std::vector<Coord3D> &out);

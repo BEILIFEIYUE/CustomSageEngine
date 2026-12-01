@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 技能小修包（E133 powers' small fixes package）：侦察扫描两点航线照原版、多点命令不逐点查地点、纳米蜂巢罩按环形内圈
+- **现象**：侦察扫描两点命令逻辑只用第一点，从"施放者 → 目标"方向的地图边进来（t24 原版从 P1 背着 P2 的可玩区边进、P2 那侧边出）；单点也造扫描（原版只充能）；多点命令逐点跑地点检查（原版 562 不看）；罩按 EncloseBehavior 半径 300 算"罩里"（原版是 RING 内半径 180 里的格子）。
+- **依据**：r44_result_A-续 八（709EB0 / 85BC70 / 5C61A0 / 6940E0 / 7C8BB0 / 740DF0 / 6F69C0，E1 + E2；t24 段 S 复算 (2, 4462) / (4740.56, 0)，E3）；r44_result_A 五-(a)（8051A0 / 805230，E2）；r44_result_A-续 六-(a)（6A8EB0 → 687C50，E1 + E2）。
+- **改动**：规则 4 下 3 个开关 GGC_RA3_SWEEP_PATHLINE_OLD / GGC_RA3_SP_MULTIPOINT_OLD / GGC_RA3_SP_DOME_RING_OLD（全 = 1 同 HEAD）。14 个文件：SpecialPowerModule.h / .cpp（含 s_ra3FromAI）（新虚函数 ra3DoSpecialPowerAtPoints、ra3TargetValid 加 only83FA00）、OCLSpecialPower.h / .cpp（两点航线、对 20 格）、RA3PlayerPowers.h / .cpp（交点函数 ra3ClipRayToPlayable、逃离点只给两点航线的扫描物体，存档版本 2）、ObjectCreationList.cpp、RA3Commands.h / .cpp、RA3Superweapons.h / .cpp（domeAt）、SageObjectImport.cpp（新键 RA3FleeStraightAhead、RA3RingInnerRadius）、RA3Game.cpp（场景词 then）、RA3Orders.cpp（电脑技能执行时置 s_ra3FromAI）；没有新池类（790）。STAND-IN 见 claude_docs/swppkg_rows.txt。**临时例外（SWP12）**：电脑还只发一点，电脑单点的扫描照旧造（原版电脑发两点会造）；电脑发两点之后拿掉。
+- **场景**：新 sweep_pathline、sp_multipoint、sp_dome_ring（d、o 都过）；game_allies / powers5 的扫描改两点（第一点照旧；单点在规则 4 下不造扫描；协调方批）。
+- **冒烟 e133sws2**（h 用 e132aps1）：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组、m4n d = h，g3 d = h）；3 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 284 CRC 0 差，m4n o = h）；加载日志新错 0。只记录：g4 3（game_allies、powers5 扫描改两点；lua_allies 单点不造）、ax 1（ui_powers 界面两点）；电脑局（ai 21、br 13、pf_survey*、m4n）d = h，电脑的扫描照旧造。没有新红；aiwalls 149 / 150、aikind_tech 35 / 37 保持绿。
+
 ### 红警 3 · 电脑用技能包（E132 computer's powers package）：微操驱动与各用途判断照原版、玩家技能选点不看雾、展开选点、技能来源、状态名、开关禁用种类、InformTarget 跟踪
 - **现象**：电脑微操技能逐单位、每次能用就用（没有原版的全局 / 按用途冷却和两签），镰刀跳"最值钱的"、武士 350 内就冲、先锋回机场按名字排除、海啸护甲用"1 秒内挨过的伤害"、缩小射线对着它的过滤器不收的目标每 15 帧被拒；玩家技能 2 秒想一次、回扣落在没交战处、奇点每 30 帧对看不见处被拒；展开不给角；同种超武两座时用先遍历到的；启发式的状态名按将军的名（铁幕等丢了）；锤子打步兵也开吸血；InformTarget 是空效果。
 - **依据**：r44_result_B pwr44 + 续 八-1（8CE590 / 8C6440 / 8A5CF0 / 8A55C0、8970C0、8B8FC0 / 8C7240、8992C0、8839D0、897E90、二-(c) 表、8C34E0 / 898930 / 898220 / 8986C0 / 8B9630、8893D0，E1）；r43_result_A-续 九-1 / 九-3（8893F0、896BB0，E1）；KO-1（AIK-3）、SDK XSD（AIK-4，E2）；r44_result_C inf44（75BD90 / 74D8D0 / 752050，E1）。

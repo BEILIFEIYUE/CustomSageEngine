@@ -66,7 +66,7 @@ faction: Allies Soviet
 # its 5000; it is left at about half (2630 here), and the army finishes it.
 6710: expect ey unseen
 6710: expect ep unseen
-6710: spellbook ability RA3_SpecialPowerSatelliteSweep near ey 0 0
+6710: spellbook ability RA3_SpecialPowerSatelliteSweep near ey 0 0 then near ey 600 0   # (E133 12-01, BTN-2: two places as the interface sends; one makes nothing under rules 4, 7C8BB0)
 6710: pc charge RA3_SpecialPowerParticleCannon
 6710: group army AlliedAntiVehicleVehicleTech1+AlliedAntiInfantryInfantry
 6710: group air AlliedAntiGroundAircraft

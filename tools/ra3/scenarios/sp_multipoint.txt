@@ -1,0 +1,34 @@
+# Rules 4, the powers' small fixes package (E133 12-01; claude_docs/swppkg_1201.md; r44_result_A 5-(a), R44A-16; 8051A0 / 805230
+# E2, 7176C0 -> 83FA00 E1): a power command at more places than one (the original's 562) is not checked per place: 8051A0 calls
+# 838460 (7D9910's place checks) for each and drops the answer; only 83FA00 -> 7204C0 asks (70A610: canUseSpecialPower, ...).
+# The Surveillance Sweep (RadiusCursorRadius 150: 7D9910's L4 wants the place 150 within the playable area) at (100, 2400) then
+# (2000, 2400): carried out (the sweep made, charged); the same at one place (100, 2600) refused (a command at one place is
+# checked as before); the interface's form (uiability) at (100, 2800) then (2000, 2800) carried out; at two places well inside
+# in the frame the player's construction yards are all killed (the command is carried out a frame later: no construction yard,
+# the power's RequiredObject): refused (83FA00's part still asked). GGC_RA3_SP_MULTIPOINT_OLD=1: checked at the first place as
+# before (the edge's commands refused).
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+1: protocol PlayerTech_Allied_SatelliteSweep
+4: expect spellbook canuse RA3_SpecialPowerSatelliteSweep
+8: group ys AlliedConstructionYard
+10: spellbook ability RA3_SpecialPowerSatelliteSweep at 100 2400 then at 2000 2400
+14: ifr4new GGC_RA3_SP_MULTIPOINT_OLD expect spellbook notready RA3_SpecialPowerSatelliteSweep
+14: ifr4new GGC_RA3_SP_MULTIPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
+14: ifr4old GGC_RA3_SP_MULTIPOINT_OLD expect spellbook ready RA3_SpecialPowerSatelliteSweep
+14: ifr4old GGC_RA3_SP_MULTIPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+20: spellbook charge RA3_SpecialPowerSatelliteSweep
+22: spellbook ability RA3_SpecialPowerSatelliteSweep at 100 2600
+26: expect spellbook ready RA3_SpecialPowerSatelliteSweep
+30: spellbook uiability RA3_SpecialPowerSatelliteSweep at 100 2800 then at 2000 2800
+34: ifr4new GGC_RA3_SP_MULTIPOINT_OLD expect spellbook notready RA3_SpecialPowerSatelliteSweep
+34: ifr4old GGC_RA3_SP_MULTIPOINT_OLD expect spellbook ready RA3_SpecialPowerSatelliteSweep
+40: spellbook charge RA3_SpecialPowerSatelliteSweep
+42: spellbook ability RA3_SpecialPowerSatelliteSweep at 3000 2400 then at 4000 2400
+42: ys kill
+46: expect spellbook ready RA3_SpecialPowerSatelliteSweep
+46: expect spellbook cannotuse RA3_SpecialPowerSatelliteSweep
+60: quit

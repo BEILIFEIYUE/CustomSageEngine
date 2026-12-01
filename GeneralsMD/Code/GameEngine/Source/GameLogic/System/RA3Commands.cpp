@@ -337,15 +337,23 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			Coord3D at = msg->getArgument(3)->location;
 			Object *target = mode == 2 ? TheGameLogic->findObjectByID(msg->getArgument(4)->objectID) : nullptr;
 			const Real angle = msg->getArgument(5)->real;
-			// OpenCNC (E121 11-30, the interface package BTN-2) the places after the first (the sweep's second): carried, not used yet
-			// (the flight from them waits for round 44: T24-10's crossing function); GGC_RA3_CMD_LOG=1 tells them
+			// OpenCNC (E121 11-30, the interface package BTN-2) the places after the first (the sweep's second); GGC_RA3_CMD_LOG=1
+			// tells them. (rules 4, E133 12-01, BTN-2's logic half / R44A-15: r44_result_A-cont 8.1; GGC_RA3_SWEEP_PATHLINE_OLD) a
+			// command at a place with more (the original's 562): all of them to the power (SpecialPowerModuleInterface::
+			// ra3DoSpecialPowerAtPoints: the interface's +0x3C, 709EB0 / 7B6010); =1: the first only, as before
+			std::vector<Coord3D> more;
+			extraPoints(msg, more);
+			const Bool points = mode == 1 && !more.empty() && SpecialPowerModule::ra3PathLineOn();
+			// (rules 4, E133 12-01, R44A-16: r44_result_A 5-(a); GGC_RA3_SP_MULTIPOINT_OLD) not checked per place: 8051A0 calls 838460
+			// (7D9910's place checks) for each and drops the answer (805230, E2); only 7176C0 -> 83FA00 -> 7204C0 asks (the why chain
+			// below, ra3TargetValid's only83FA00); =1: checked at the first as a command at one place
+			const Bool unchecked = mode == 1 && !more.empty() && SpecialPowerModule::ra3PointsUncheckedOn();
 			{
-				std::vector<Coord3D> more;
-				extraPoints(msg, more);
 				static const bool tell = getenv("GGC_RA3_CMD_LOG") && getenv("GGC_RA3_CMD_LOG")[0] == '1';
 				if (tell && !more.empty())
-					fprintf(stderr, "[ra3cmd] frame %u: power %u: %u more places after %.0f %.0f (BTN-2: not used yet)\n",
-							TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)msg->getArgument(1)->integer, (unsigned)more.size(), at.x, at.y);
+					fprintf(stderr, "[ra3cmd] frame %u: power %u: %u more places after %.0f %.0f (BTN-2: %s)\n",
+							TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)msg->getArgument(1)->integer, (unsigned)more.size(), at.x, at.y,
+							points ? "all to the power" : "not used yet");
 			}
 			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
 			if (sp)
@@ -371,7 +379,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 				const char *invalid = nullptr;
 				const Bool original = RA3OriginalReplay::active();
-				if (!SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid))
+				if (!SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid, unchecked))
 				{
 					if (original)
 						fprintf(stderr, "[ra3power] frame %u: would refuse %s: %s (an original replay's command: carried out)\n",
@@ -382,7 +390,16 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			}
 			if (!why)
 			{
-				if (mode == 1)
+				// (rules 4, E133 12-01, BTN-2's logic half) more places than one: all of them, on the ground as a click gives them
+				if (points)
+				{
+					std::vector<Coord3D> all(1, at);
+					all.insert(all.end(), more.begin(), more.end());
+					for (Coord3D &c : all)
+						c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
+					spm->ra3DoSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), 0);
+				}
+				else if (mode == 1)
 				{
 					at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 					spm->doSpecialPowerAtLocation(&at, angle, 0);
@@ -660,7 +677,7 @@ void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *po
 }
 
 void RA3Commands::postScenarioPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
-									Real angle)
+									Real angle, const std::vector<Coord3D> *more)
 {
 	if (!power)
 		return;
@@ -674,6 +691,13 @@ void RA3Commands::postScenarioPower(const Object *source, const SpecialPowerTemp
 		m->appendObjectIDArgument(idOf(target));
 		m->appendRealArgument(angle);
 		m->appendIntegerArgument(1);	// (E114 round 2: the scenario tool's, not the interface's)
+		// (E133 12-01) the places after the first (the scenario's "then"): their count and themselves, as postPower's
+		if (more && !more->empty())
+		{
+			m->appendIntegerArgument(static_cast<Int>(more->size()));
+			for (const Coord3D &c : *more)
+				m->appendLocationArgument(c);
+		}
 	}
 }
 

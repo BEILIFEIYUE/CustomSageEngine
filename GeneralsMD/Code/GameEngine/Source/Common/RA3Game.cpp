@@ -486,6 +486,11 @@ void report(UnsignedInt frame)
 //                                       posted as the interface's (RA3Commands::postPower); ability's are the scenario tool's
 //                                       (postScenarioPower): under rules 4 a TargetType that does not fit the command is refused
 //                                       for these, and (E121 11-30, STP-20) for the interface's too)
+//                                       (E133 12-01) ability / uiability at a place: "then <where>" once or more after it (and
+//                                       after facing): the places after the first, in the same command (the Surveillance
+//                                       Sweep's two, as the interface's TargetCount 2 sends them: rules 4, the power at them
+//                                       all, SpecialPowerModuleInterface::ra3DoSpecialPowerAtPoints; GGC_RA3_SWEEP_PATHLINE_OLD=1:
+//                                       the first only)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
 //   query <unit> <unit2> [<tag>]        (R11.2: a "[ra3matrix]" line: can it attack the other, by the player's order and
@@ -1704,6 +1709,23 @@ void reportMeasure(const std::string &name, UnsignedInt t)
 	scn("t=%u measured %s", t, name.c_str());
 }
 
+/// (E133 12-01, BTN-2's logic half) an ability's places after its first: each "then <where>" after it, on the ground
+void thenPlaces(const std::vector<std::string> &w, std::vector<Coord3D> &out)
+{
+	out.clear();
+	for (size_t i = 4; i < w.size(); ++i)
+		if (w[i] == "then")
+		{
+			size_t k = i + 1;
+			Coord3D p;
+			if (!parseWhere(w, k, p))
+				break;
+			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+			out.push_back(p);
+			i = k - 1;
+		}
+}
+
 /// (R7.5) the scenario's message mode: an order to the local player's objects, as GameMessages (RA3Commands); false
 /// when it is not one of the player's commands (a test's cheat: done directly)
 bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> &who)
@@ -1737,11 +1759,16 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		}
 		else if (w.size() >= 4)
 			target = unitByName(w[3]);
+		// (E133 12-01) "then <where>": the places after the first, in the same command (a command at a place only)
+		std::vector<Coord3D> more;
+		if (place)
+			thenPlaces(w, more);
+		const std::vector<Coord3D> *also = more.empty() ? nullptr : &more;
 		for (Object *o : who)
 			if (verb == "uiability")
-				RA3Commands::postPower(o, sp, place ? &at : nullptr, target, angle);
+				RA3Commands::postPower(o, sp, place ? &at : nullptr, target, angle, also);
 			else
-				RA3Commands::postScenarioPower(o, sp, place ? &at : nullptr, target, angle);
+				RA3Commands::postScenarioPower(o, sp, place ? &at : nullptr, target, angle, also);
 	}
 	else if (verb == "produce" && w.size() >= 3)
 	{
@@ -4327,7 +4354,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					Real angle = INVALID_ANGLE;
 					if (k + 1 < w.size() && w[k] == "facing")
 						angle = (Real)atof(w[k + 1].c_str()) * PI / 180.0f;
-					spm->doSpecialPowerAtLocation(&at, angle, 0);
+					// (rules 4, E133 12-01, BTN-2's logic half; GGC_RA3_SWEEP_PATHLINE_OLD) "then <where>": the power at all of them
+					// (ra3DoSpecialPowerAtPoints); =1: the first only, as before
+					std::vector<Coord3D> more;
+					thenPlaces(w, more);
+					if (!more.empty() && SpecialPowerModule::ra3PathLineOn())
+					{
+						more.insert(more.begin(), at);
+						spm->ra3DoSpecialPowerAtPoints(more.data(), static_cast<Int>(more.size()), 0);
+					}
+					else
+						spm->doSpecialPowerAtLocation(&at, angle, 0);
 				}
 				else if (Object *target = w.size() >= 4 ? unitByName(w[3]) : nullptr)
 					spm->doSpecialPowerAtObject(target, 0);

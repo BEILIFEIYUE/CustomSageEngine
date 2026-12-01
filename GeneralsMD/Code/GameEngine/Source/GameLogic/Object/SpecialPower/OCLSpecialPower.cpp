@@ -40,6 +40,11 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/OCLSpecialPower.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
+#include "Common/GlobalData.h"	// (rules 4, E133 12-01: the path line)
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include <cstdio>
 
 #include <algorithm>
 #include <cmath>
@@ -54,6 +59,14 @@ enum
 {
 	CREATE_ABOVE_LOCATION_HEIGHT = 300,
 	MAX_ADJUST_RADIUS = 500
+};
+
+/// OpenCNC (rules 4, E133 12-01) the path line's power at P2 from ra3DoSpecialPowerAtPoints (not one place's: no line printed)
+static Bool s_ra3AtPoints = FALSE;
+
+enum
+{
+	RA3_PATH_CELL_SEARCH = 5    ///< (E133, STAND-IN for 68E310) how many rings of 20-unit cells ra3SnapToPathCell looks out
 };
 
 static const char* const TheOCLCreateLocTypeNames[] =
@@ -230,6 +243,21 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 			break;
 		case RA3_CREATE_AT_EDGE_ALONG_PATH_LINE:
 		{
+			// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.3; 7C8BB0's switch has no case 10, E1;
+			// GGC_RA3_SWEEP_PATHLINE_OLD) a place alone (a command at one place) makes nothing: the recharge and the DestinationOCL
+			// only, as the original's; the sweep is made from two places (ra3DoSpecialPowerAtPoints)
+			if( ra3PathLineOn() && !s_ra3FromAI )
+			{
+				if( !s_ra3AtPoints )
+					fprintf( stderr, "[ra3power] frame %u: %s: path-line power with one point: nothing made (the original's 7C8BB0 has no case 10)\n",
+							 TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, getPowerName().str() );
+				break;
+			}
+			// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places: then take this out) the AI player's at one place
+			// (RA3Orders, s_ra3FromAI): made as before (the original's AI sends two, 899060 / 8A5670 562, and the sweep is made)
+			if( ra3PathLineOn() )
+				fprintf( stderr, "[ra3power] frame %u: %s: path-line power with one point from the AI: made as before (STAND-IN till the AI sends two places, SWP12)\n",
+						 TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, getPowerName().str() );
 			// OpenCNC (Red Alert 3, R6.7 (5)): the Surveillance Sweep comes from the map's edge, along the line through the
 			// target the power goes (its angle; else from the user to the target)
 			Real dirX = 1, dirY = 0;
@@ -272,6 +300,105 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 }
 
 // ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E133 12-01, BTN-2's logic half / R44A-15: r44_result_A-cont 8.3, r44_result_A 5-(b); 709EB0 / 85BC70 /
+	5C61A0 / 6940E0 / 6FDF40 E1 + E2, t24 part S E3; GGC_RA3_SWEEP_PATHLINE_OLD) the power at more places than one (the original's
+	562 -> +0x3C). CreateLocation not RA3_CREATE_AT_EDGE_ALONG_PATH_LINE: each place in turn (709EB0's other branch: +0x34 at
+	each). The path line: its first two places P1, P2 (the count not looked at; fewer than two: nothing, STAND-IN: the original
+	reads on past the list): the start where the line from P1 away from P2 leaves the playable area (85BC70(a = P2, b = P1); P1
+	not strictly inside: nothing made, no recharge, the power still ready: 6D4B00 clears its "going" byte), put on the original's
+	20-unit cell (6940E0); the OCL made there to P2 first (6FDF40(owner, start, P2, 0): its objects' draws first), then the power
+	at P2 (+0x34 = 7C8BB0: the recharge, no case 10: nothing more made, the DestinationOCL at P2). The OCL is made before the
+	disabled / conditions checks doSpecialPowerAtLocation makes (as 709EB0, which asks neither) */
+// ------------------------------------------------------------------------------------------------
+void OCLSpecialPower::ra3DoSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions )
+{
+	const OCLSpecialPowerModuleData *modData = getOCLSpecialPowerModuleData();
+	if( modData->m_createLoc != RA3_CREATE_AT_EDGE_ALONG_PATH_LINE || !ra3PathLineOn() )
+	{
+		SpecialPowerModule::ra3DoSpecialPowerAtPoints( points, count, commandOptions );
+		return;
+	}
+	if( points == nullptr || count < 2 )
+		return;
+	const UnsignedInt frame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u;
+	Coord3D start;
+	if( !RA3StrafeAreaUpdate::ra3ClipRayToPlayable( &start, points[1], points[0] ) )
+	{
+		fprintf( stderr, "[ra3power] frame %u: %s: the path line's first point %.2f %.2f not strictly inside the playable area: nothing made, not charged (85BC70 / 6D4B00)\n",
+				 frame, getPowerName().str(), points[0].x, points[0].y );
+		return;
+	}
+	const Coord3D edge = start;
+	ra3SnapToPathCell( &start );
+	static const Bool tell = getenv( "GGC_RA3_CMD_LOG" ) != nullptr && getenv( "GGC_RA3_CMD_LOG" )[0] == '1';
+	if( tell )
+		fprintf( stderr, "[ra3power] frame %u: %s: path line %.2f %.2f -> %.2f %.2f: the edge %.2f %.2f, the start %.2f %.2f %.2f\n",
+				 frame, getPowerName().str(), points[0].x, points[0].y, points[1].x, points[1].y, edge.x, edge.y, start.x, start.y, start.z );
+	// (its objects sent with their RA3StrafeAreaUpdate get their way out's end: RA3StrafeAreaUpdate::s_ra3PathLineMade)
+	RA3StrafeAreaUpdate::s_ra3PathLineMade = TRUE;
+	if( const ObjectCreationList *ocl = findOCL() )
+		ObjectCreationList::create( ocl, getObject(), &start, &points[1], INVALID_ANGLE );
+	RA3StrafeAreaUpdate::s_ra3PathLineMade = FALSE;
+	s_ra3AtPoints = TRUE;
+	doSpecialPowerAtLocation( &points[1], INVALID_ANGLE, commandOptions );
+	s_ra3AtPoints = FALSE;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E133 12-01; 6940E0, E1 + E2: r44_result_A-cont 8.5) a place put on the original's pathfinding cell of 20:
+	the cell (trunc(x * 0.05f), trunc(y * 0.05f)); off the grid (a negative cell, or no ground cell of ours there): left as it
+	is; a cell not to be walked (the original: +0xC with 0x40000, or its low 4 bits 1 / 2 / 4 / 5; ours, STAND-IN: our ground
+	cell at the point water / cliff / obstacle / impassable bridge, as Generals' numbers) -> the nearest that is (68E310, E0;
+	ours, STAND-IN: rings of cells round it, RA3_PATH_CELL_SEARCH out, the first found in the ring's order; none: the cell
+	itself); then (cell x * 20 + 2, cell y * 20 + 2, the ground there) ([BE6630] 20.0, [BE6180] 2.0, E2). Our pathfinding
+	cells are 10: this point alone goes by 20 */
+// ------------------------------------------------------------------------------------------------
+void OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
+{
+	if( p == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr )
+		return;
+	Int cx = (Int)( p->x * 0.05f ), cy = (Int)( p->y * 0.05f );
+	auto cellOf = []( Int x, Int y ) -> PathfindCell *
+	{
+		if( x < 0 || y < 0 )
+			return nullptr;
+		Coord3D c;
+		c.set( x * 20.0f + 2.0f, y * 20.0f + 2.0f, 0.0f );
+		return TheAI->pathfinder()->getCell( LAYER_GROUND, &c );
+	};
+	auto blocked = []( const PathfindCell *c ) -> Bool
+	{
+		const Int t = (Int)c->getType();
+		return t == PathfindCell::CELL_WATER || t == PathfindCell::CELL_CLIFF || t == PathfindCell::CELL_OBSTACLE ||
+			   t == PathfindCell::CELL_BRIDGE_IMPASSABLE;
+	};
+	const PathfindCell *here = cellOf( cx, cy );
+	if( here == nullptr )
+		return;
+	if( blocked( here ) )
+	{
+		Bool found = FALSE;
+		for( Int r = 1; r <= RA3_PATH_CELL_SEARCH && !found; ++r )
+			for( Int dy = -r; dy <= r && !found; ++dy )
+				for( Int dx = -r; dx <= r && !found; ++dx )
+				{
+					if( dx != -r && dx != r && dy != -r && dy != r )
+						continue;
+					const PathfindCell *c = cellOf( cx + dx, cy + dy );
+					if( c != nullptr && !blocked( c ) )
+					{
+						cx += dx;
+						cy += dy;
+						found = TRUE;
+					}
+				}
+	}
+	p->x = cx * 20.0f + 2.0f;
+	p->y = cy * 20.0f + 2.0f;
+	p->z = TheTerrainLogic->getGroundHeight( p->x, p->y );
+}
+
 // ------------------------------------------------------------------------------------------------
 void OCLSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {

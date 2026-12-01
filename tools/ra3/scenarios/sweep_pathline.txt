@@ -1,0 +1,38 @@
+# Rules 4, the powers' small fixes package (E133 12-01; claude_docs/swppkg_1201.md; r44_result_A-cont 8, r44_result_A 5-(b),
+# BTN-2's logic half / R44A-15; 709EB0 / 85BC70 / 5C61A0 / 6940E0 / 7C8BB0 / 6F69C0 E1 + E2; t24 part S f6696, E3): the
+# Surveillance Sweep at two places in one command (as the interface's TargetCount 2 sends them; the scenario tool's "then"),
+# t24's: P1 (1153.76, 3377.1), P2 (3742.52, 939.79), on feasel1 (the playable area 0..6800 x 0..4800). Its start: from P1 away
+# from P2 to the area's edge, (0, 4463.36), put on the original's 20-unit cell + 2: (2, 4462) (t24 recomputed; the minimap's
+# (0, 4463)), facing P2 (-43.3 degrees); it flies over P2 (500 a second: about 154 frames, t24 f6696 -> f6850) and on to where
+# the line leaves the area, (4740.56, 0) (t24's (4741, 0)), and is taken away there (STAND-IN: the original's then, E0). Then
+# the power at one place alone: charged, nothing made (7C8BB0 has no case 10). Then P1 on the area's edge (x = 0): nothing made,
+# not charged (85BC70 fails). GGC_RA3_SWEEP_PATHLINE_OLD=1: from the user's way to the first place, as before (the spell book at
+# (1315, 1278): the start (1413.9, 0)).
+# Expectations: ours, by the rule (the start and the way out's end: t24, E3); the frames: our 15 a second = the original's.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+1: protocol PlayerTech_Allied_SatelliteSweep
+4: expect spellbook canuse RA3_SpecialPowerSatelliteSweep
+10: spellbook ability RA3_SpecialPowerSatelliteSweep at 1153.76 3377.1 then at 3742.52 939.79
+11: find sw AlliedSatelliteSweepShroudRevealer at 2 4462
+11: expect objects AlliedSatelliteSweepShroudRevealer = 1
+11: expect spellbook notready RA3_SpecialPowerSatelliteSweep
+11: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 2 4462 < 0.05
+11: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw facing = -43.3
+11: ifr4old GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 1413.9 0 < 1
+165: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 3742.52 939.79 < 34
+206: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw distance at 4740.56 0 < 34
+207: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect sw gone
+207: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+230: spellbook charge RA3_SpecialPowerSatelliteSweep
+232: spellbook ability RA3_SpecialPowerSatelliteSweep at 3742.52 939.79
+240: expect spellbook notready RA3_SpecialPowerSatelliteSweep
+240: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+240: ifr4old GGC_RA3_SWEEP_PATHLINE_OLD expect objects AlliedSatelliteSweepShroudRevealer >= 1
+400: spellbook charge RA3_SpecialPowerSatelliteSweep
+402: spellbook ability RA3_SpecialPowerSatelliteSweep at 0 2400 then at 2000 2400
+410: expect spellbook ready RA3_SpecialPowerSatelliteSweep
+410: ifr4new GGC_RA3_SWEEP_PATHLINE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+420: quit

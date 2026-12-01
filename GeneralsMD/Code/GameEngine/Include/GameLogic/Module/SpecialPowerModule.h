@@ -63,6 +63,10 @@ public:
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) = 0;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) = 0;
 	virtual void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions ) = 0;
+	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.2 / 8.3) the power at more places than one (the
+	/// original's 562 -> its interface's +0x3C: 709EB0, 7B6010), count of them (RA3Commands MSG_RA3_POWER with places after the
+	/// first, the scenario tool's "then"; only under rules 4, GGC_RA3_SWEEP_PATHLINE_OLD not 1: SpecialPowerModule::ra3PathLineOn)
+	virtual void ra3DoSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions ) = 0;
 	virtual void markSpecialPowerTriggered( const Coord3D *location ) = 0;
 	virtual void startPowerRecharge() = 0;
 	virtual const AudioEventRTS& getInitiateSound() const = 0;
@@ -152,6 +156,10 @@ public:
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions ) override;
+	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.2) at more places than one: the original's base
+	/// (7B6010) hands the list whole to its "use" (76B600); ours each place in turn, no angle (doSpecialPowerAtLocation; STAND-IN:
+	/// no class of ours takes a list). OCLSpecialPower: its path line (709EB0)
+	virtual void ra3DoSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions ) override;
 
 	/**
 	 Now, there are special powers that require some preliminary processing before the actual
@@ -184,7 +192,22 @@ public:
 	/// ground's), else target: an object, else none. TRUE outside rules 4 and for a power without the importer's RA3TargetType.
 	/// (E114 round 2, STP-12: the human interface's TargetType misfit only logged; E121 11-30, STP-20: removed with BTN-3, every
 	/// command's TargetType asked alike)
-	static Bool ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why );
+	/// (rules 4, E133 12-01, R44A-16; GGC_RA3_SP_MULTIPOINT_OLD) only83FA00: a command at more places than one (the original's
+	/// 562: 8051A0 drops the place checks' answer, 838460 / 805230 E2): only 7204C0's part (70A610's, CLONED / OUT_OF_PHASE), as
+	/// 7176C0 -> 83FA00 asks it at the first place; loc and target not looked at
+	static Bool ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
+								Bool only83FA00 = FALSE );
+	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half / R44A-15) a command's places after the first go to the power
+	/// (ra3DoSpecialPowerAtPoints), the path line from two, one place makes nothing: a Red Alert 3 game of rules 4 and
+	/// GGC_RA3_SWEEP_PATHLINE_OLD not 1
+	static Bool ra3PathLineOn();
+	/// (rules 4, E133 12-01, R44A-16) a command at more places than one is not checked per place (ra3TargetValid's only83FA00): a
+	/// Red Alert 3 game of rules 4 and GGC_RA3_SP_MULTIPOINT_OLD not 1
+	static Bool ra3PointsUncheckedOn();
+	/// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) TRUE while RA3Orders carries out an AI player's power
+	/// at a place: a path-line power at one place is made as before for it (our AI sends the sweep one place; the original's AI
+	/// two, 899060 / 8A5670 562, and it is made)
+	static Bool s_ra3FromAI;
 
 protected:
 

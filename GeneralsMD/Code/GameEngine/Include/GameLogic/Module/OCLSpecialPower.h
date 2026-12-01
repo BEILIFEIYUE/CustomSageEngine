@@ -98,6 +98,10 @@ public:
 	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
+	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half / R44A-15: r44_result_A-cont 8.3; 709EB0; GGC_RA3_SWEEP_PATHLINE_OLD) at more
+	/// places than one: RA3_CREATE_AT_EDGE_ALONG_PATH_LINE from its first two (the start at the playable area's edge behind the
+	/// first, the OCL there to the second, then the power at the second); else each in turn (the base's)
+	virtual void ra3DoSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions ) override;
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const override;
@@ -105,4 +109,6 @@ public:
 protected:
 
 	const ObjectCreationList* findOCL() const;
+	/// OpenCNC (rules 4, E133 12-01; 6940E0: r44_result_A-cont 8.5) a place put on the original's 20-unit pathfinding cell (+2)
+	static void ra3SnapToPathCell( Coord3D *p );
 };

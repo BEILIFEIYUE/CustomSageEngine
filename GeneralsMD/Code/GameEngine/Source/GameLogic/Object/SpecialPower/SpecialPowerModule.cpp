@@ -1064,7 +1064,8 @@ Bool SpecialPowerModule::ra3SharedSyncOnCreation()
 	L13 and IGNORE_SELF_IN_NEEDED_OBJECT_FILTER (data 0); the dome by its radius (RA3EncloseUpdate::domeAt); the scans' points and
 	distances (2D from the centres) as said at each */
 //-------------------------------------------------------------------------------------------------
-Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why )
+Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
+										 Bool only83FA00 )
 {
 	static char s_why[192];
 	if( why != nullptr )
@@ -1131,6 +1132,16 @@ Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerT
 	{
 		return refuse( text );
 	};
+	// OpenCNC (rules 4, E133 12-01, R44A-16: r44_result_A 5-(a); 8051A0 / 805230 E2, 7176C0 -> 83FA00 E1; GGC_RA3_SP_MULTIPOINT_OLD) a
+	// command at more places than one (the original's 562): the place checks (838460 -> 7D9910) are called per place but their
+	// answer dropped; only 83FA00 asks, at the first: its Prevent / Required are the callers' (ra3UserAllows), its 7204C0 70A610's
+	// parts and CLONED / OUT_OF_PHASE (as L3; STAND-IN as there: 7204C0's +447 -> 70A8D0, 8479E0, 6DDCA0 not done)
+	if( only83FA00 )
+	{
+		if( ( no = dependency() ) != nullptr || ( no = phase() ) != nullptr )
+			return refuse( no );
+		return TRUE;
+	}
 	if( loc != nullptr )
 	{
 		// L0 (SPT-16): 7DBD50 takes TargetType 0 / 3, 7DBCE0 1 with an angle, 0 / 3 without (ours: 0, 1, 3 whatever the angle)
@@ -1271,6 +1282,31 @@ Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerT
 	if( ( no = phase() ) != nullptr || ( no = dome( *user->getPosition() ) ) != nullptr || ( no = dependency() ) != nullptr )
 		return refuse( no );
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E133 12-01, BTN-2's logic half / R44A-15 / R44A-16: claude_docs/swppkg_1201.md) see SpecialPowerModule.h */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3PathLineOn()
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SWEEP_PATHLINE_OLD" ) );
+}
+
+Bool SpecialPowerModule::ra3PointsUncheckedOn()
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_MULTIPOINT_OLD" ) );
+}
+
+Bool SpecialPowerModule::s_ra3FromAI = FALSE;	// (rules 4, E133 12-01, SWP12)
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.2) at more places than one: each in turn, no angle
+	(the original's base 7B6010 hands the list whole to 76B600: STAND-IN, no class of ours takes a list) */
+//-------------------------------------------------------------------------------------------------
+void SpecialPowerModule::ra3DoSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions )
+{
+	for( Int i = 0; points != nullptr && i < count; ++i )
+		doSpecialPowerAtLocation( &points[i], INVALID_ANGLE, commandOptions );
 }
 
 //-------------------------------------------------------------------------------------------------

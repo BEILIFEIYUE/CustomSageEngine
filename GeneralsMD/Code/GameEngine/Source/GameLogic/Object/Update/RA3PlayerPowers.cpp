@@ -1018,6 +1018,7 @@ void RA3StrafeAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "UseTargetChooser", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_useTargetChooser) },
 		{ "ChooserFilter", parseFilter, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_chooserFilter) },
 		{ "RandomPositionOnOverflow", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_randomPositionOnOverflow) },
+		{ "RA3FleeStraightAhead", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3FleeStraightAhead) },	// (rules 4, E133 12-01)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1028,6 +1029,8 @@ RA3StrafeAreaUpdate::RA3StrafeAreaUpdate( Thing *thing, const ModuleData *module
 	m_phase(IDLE), m_dirX(1), m_dirY(0), m_height(0), m_speed(1), m_index(0), m_fleeFrames(0)
 {
 	m_center.zero();
+	m_ra3Flee = FALSE;	// (rules 4, E133 12-01)
+	m_ra3FleeAt.zero();
 	m_aim.zero();
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -1045,7 +1048,70 @@ RA3StrafeAreaUpdate *RA3StrafeAreaUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index)
+/** OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.4) see RA3PlayerPowers.h: 85BC70 as read (E2): b
+	strictly inside; d = b - a; |dx| >= 1e-4 and |dy| > 1e-4: r = dx / dy, q = dy / dx, dy > 0 the top (x = (hi.y - b.y) r + b.x
+	within [lo.x, hi.x]), dx > 0 the right, dy < 0 the bottom, dx < 0 the left, none: FALSE; |dy| <= 1e-4: |dx| > 1e-4 -> (dx <= 0 ?
+	lo.x : hi.x, a.y), else FALSE; |dx| < 1e-4: |dy| >= 1e-4 -> (a.x, dy <= 0 ? lo.y : hi.y), else FALSE */
+//-------------------------------------------------------------------------------------------------
+Bool RA3StrafeAreaUpdate::ra3ClipRayToPlayable(Coord3D *out, const Coord3D &a, const Coord3D &b)
+{
+	if (out == nullptr || TheTerrainLogic == nullptr)
+		return FALSE;
+	Region3D ext;
+	TheTerrainLogic->getExtent(&ext);
+	const Real lox = ext.lo.x, loy = ext.lo.y, hix = ext.hi.x, hiy = ext.hi.y;
+	auto hit = [out](Real x, Real y) -> Bool
+	{
+		out->set(x, y, TheTerrainLogic->getGroundHeight(x, y));
+		return TRUE;
+	};
+	if (!(b.x > lox && hix > b.x && b.y > loy && hiy > b.y))
+		return FALSE;
+	const Real dx = b.x - a.x, dy = b.y - a.y;
+	if (fabsf(dx) >= 1e-4f)
+	{
+		if (fabsf(dy) > 1e-4f)
+		{
+			const Real r = dx / dy, q = dy / dx;
+			if (dy > 0.0f)
+			{
+				const Real x = (hiy - b.y) * r + b.x;
+				if (x >= lox && hix >= x)
+					return hit(x, hiy);
+			}
+			if (dx > 0.0f)
+			{
+				const Real y = (hix - b.x) * q + b.y;
+				if (y >= loy && hiy >= y)
+					return hit(hix, y);
+			}
+			if (dy < 0.0f)
+			{
+				const Real x = (loy - b.y) * r + b.x;
+				if (x >= lox && hix >= x)
+					return hit(x, loy);
+			}
+			if (dx < 0.0f)
+			{
+				const Real y = (lox - b.x) * q + b.y;
+				if (y >= loy && hiy >= y)
+					return hit(lox, y);
+			}
+			return FALSE;
+		}
+		if (fabsf(dx) > 1e-4f)
+			return hit(dx <= 0.0f ? lox : hix, a.y);
+		return FALSE;
+	}
+	if (fabsf(dy) >= 1e-4f)
+		return hit(a.x, dy <= 0.0f ? loy : hiy);
+	return FALSE;
+}
+
+Bool RA3StrafeAreaUpdate::s_ra3PathLineMade = FALSE;	// (rules 4, E133 12-01)
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from)
 {
 	Object *obj = getObject();
 	m_center = center;
@@ -1066,6 +1132,15 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 	}
 	if (m_speed <= 0.01f)
 		m_speed = 5.0f;
+	// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.6; 740DF0 / 6F69C0, E1; GGC_RA3_SWEEP_PATHLINE_OLD) made
+	// at `from` and sent at its point with FLEE_STRAIGHT_AHEAD: its way out's end where the line from there through its point
+	// leaves the playable area (the original's 85BC70(+72, a = the start, b = P2)); without the bit the original's terrain +0x3C
+	// (E0): as before
+	// (E133 12-01, SWP12) only for the two-place path line's (s_ra3PathLineMade: rules 4, the switch not 1); the AI's one place
+	// made as before goes as before
+	m_ra3Flee = FALSE;
+	if (from != nullptr && s_ra3PathLineMade && getRA3StrafeAreaUpdateModuleData()->m_ra3FleeStraightAhead)
+		m_ra3Flee = ra3ClipRayToPlayable(&m_ra3FleeAt, *from, aim);
 	m_phase = APPROACHING;
 	obj->setOrientation(DETMATH_atan2f(m_dirY, m_dirX));
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
@@ -1145,6 +1220,22 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 				return UPDATE_SLEEP_FOREVER;
 		}
 	}
+	// OpenCNC (rules 4, E133 12-01, BTN-2's logic half) on its way out with its end (strafe's m_ra3Flee): there this frame (its
+	// step reaches it) -> put there and taken away (STAND-IN: the original's after it reaches its flee point E0)
+	if (m_phase == FLEEING && m_ra3Flee)
+	{
+		const Real ahead = (m_ra3FleeAt.x - pos.x) * m_dirX + (m_ra3FleeAt.y - pos.y) * m_dirY;
+		if (ahead <= m_speed)
+		{
+			pos.x = m_ra3FleeAt.x;
+			pos.y = m_ra3FleeAt.y;
+			pos.z = groundUnder(pos) + m_height;
+			obj->setPosition(&pos);
+			m_phase = DONE;
+			TheGameLogic->destroyObject(obj);
+			return UPDATE_SLEEP_FOREVER;
+		}
+	}
 	// straight on (at its point, then past it)
 	pos.x += m_dirX * m_speed;
 	pos.y += m_dirY * m_speed;
@@ -1175,11 +1266,12 @@ void RA3StrafeAreaUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (rules 4, E133 12-01) m_ra3Flee, m_ra3FleeAt */
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1192,6 +1284,11 @@ void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 	xfer->xferReal( &m_speed );
 	xfer->xferInt( &m_index );
 	xfer->xferUnsignedInt( &m_fleeFrames );
+	if( version >= 2 )
+	{
+		xfer->xferBool( &m_ra3Flee );
+		xfer->xferCoord3D( &m_ra3FleeAt );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

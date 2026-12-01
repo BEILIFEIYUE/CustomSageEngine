@@ -200,6 +200,9 @@ public:
 	Real m_radius = 0.0f;
 	const FXList *m_hitFX = nullptr;
 	WeaponObjectFilter m_filter;
+	/// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20: 6A8EB0, E1) a STRUCTURE with KindOf ENCLOSURE: its RING shape's inner radius
+	/// (MinorRadius; the importer's RA3RingInnerRadius); 0: none (domeAt, GGC_RA3_SP_DOME_RING_OLD)
+	Real m_ra3RingInnerRadius = 0.0f;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -221,6 +224,9 @@ public:
 	/// OpenCNC (rules 4, E114 11-30, SPT-2 / R43A-3) the dome a place is in: of the domes up, the nearest whose radius takes it in
 	/// in 2D (the radius blocks() uses); none: null. STAND-IN: the original's is its pathfinding cell's flag 0x20000 and its
 	/// registry 52's dome sorted by the point (690500 / 7C3880), their writers E0
+	/// (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50 E1 + E2; GGC_RA3_SP_DOME_RING_OLD) the
+	/// original's flag: the place's 20-unit cell's centre within a dome's RING inner radius (m_ra3RingInnerRadius); =1: by the
+	/// radius (E114's STAND-IN)
 	static const Object *domeAt(const Coord3D &p);
 
 	virtual UpdateSleepTime update() override;

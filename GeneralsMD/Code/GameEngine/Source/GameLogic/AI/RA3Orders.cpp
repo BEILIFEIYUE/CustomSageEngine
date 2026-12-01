@@ -251,7 +251,11 @@ void runAIPower(const AIOrder &o)
 			spm->doSpecialPowerAtObject(target, o.options);
 		break;
 	case AIO_POWER_AT_LOCATION:
+		// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) the AI player's: a path line at one place made as
+		// before (SpecialPowerModule::s_ra3FromAI)
+		SpecialPowerModule::s_ra3FromAI = TRUE;
 		spm->doSpecialPowerAtLocation(&o.pos, o.angle, o.options);
+		SpecialPowerModule::s_ra3FromAI = FALSE;
 		break;
 	default:
 		break;
@@ -442,7 +446,10 @@ void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, cons
 		return;
 	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr))	// (rules 4, E114 11-30: the per-unit check)
 		return;
+	// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) as runAIPower's
+	SpecialPowerModule::s_ra3FromAI = TRUE;
 	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
+	SpecialPowerModule::s_ra3FromAI = FALSE;
 }
 
 Bool aiOtherListOn()

@@ -4761,6 +4761,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    Weapon = " + weapon(*w) + "\n";
 			behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
 			behaviors += "    PreattackDistance = " + num(m.getFloat("PreattackDistance")) + "\n";
+			// (rules 4, E133 12-01, BTN-2's logic half: 6F69C0, E1) Options bit 0 FLEE_STRAIGHT_AHEAD: its way out ends where its line
+			// leaves the playable area (RA3StrafeAreaUpdate; read under rules 4, GGC_RA3_SWEEP_PATHLINE_OLD not 1)
+			if (m.getU32("Options") & 1u)
+				behaviors += "    RA3FleeStraightAhead = Yes\n";
 			if (m.getU32("Options") & 2u)
 			{
 				behaviors += "    UseTargetChooser = Yes\n";
@@ -7703,6 +7707,23 @@ std::string Importer::object(const Asset &go)
 			// (R6.8) the Nanoswarm Hive's dome: the engine's RA3EncloseUpdate (R6.8 (3): EnclosureHitFX where a shot stops)
 			behaviors += "  Behavior = RA3EncloseUpdate ModuleTag_RA3Enclose\n";
 			behaviors += "    Radius = " + num(m.getFloat("EnclosureRadius")) + "\n";
+			// (rules 4, E133 12-01, SPT-2 / R44A-20: 6A8EB0, E1) a STRUCTURE with KindOf ENCLOSURE: its first RING shape's inner radius
+			// (MinorRadius): the original's "in the dome" cells (RA3EncloseUpdate::domeAt; read under rules 4, GGC_RA3_SP_DOME_RING_OLD
+			// not 1)
+			if (hasKindOf(t, "STRUCTURE") && hasKindOf(t, "ENCLOSURE"))
+			{
+				const TokenObject g = t.object("Geometry");
+				if (g.valid())
+					for (const TokenObject &sh : g.list("Shape"))
+					{
+						const char *type = enumName(GeometryTypeNames, sh.getInt("Type"));
+						if (type && !strcmp(type, "RING") && !(sh.has("BActive") && !sh.getBool("BActive")))
+						{
+							behaviors += "    RA3RingInnerRadius = " + num(sh.getFloat("MinorRadius", 10)) + "\n";
+							break;
+						}
+					}
+			}
 			if (const Asset *fx = ref(m, "EnclosureHitFX", "FXList"))
 				behaviors += "    HitFX = " + fxList(*fx) + "\n";
 			const TokenObject f = m.object("Filter");

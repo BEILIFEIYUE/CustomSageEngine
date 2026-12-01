@@ -369,6 +369,9 @@ public:
 	Bool m_useTargetChooser = FALSE;
 	WeaponObjectFilter m_chooserFilter;
 	Bool m_randomPositionOnOverflow = FALSE;
+	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: 6F69C0, E1) Options' FLEE_STRAIGHT_AHEAD (bit 0; the importer's
+	/// RA3FleeStraightAhead): its way out ends where its line leaves the playable area (GGC_RA3_SWEEP_PATHLINE_OLD)
+	Bool m_ra3FleeStraightAhead = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -387,7 +390,21 @@ public:
 	static RA3StrafeAreaUpdate *of(const Object *obj);
 	/// it goes for `aim` (its point of the place `center`), the way dirX, dirY, `height` above the ground; `index`: its
 	/// place in its squad
-	void strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index);
+	/// (rules 4, E133 12-01, BTN-2's logic half: Rec_store48 740DF0 / 6F69C0, E1; GGC_RA3_SWEEP_PATHLINE_OLD) from: where an OCL's
+	/// object sent at its point was made (MOVE_USES_STRAFE_UPDATE: the Surveillance Sweep's start): made by the two-place path
+	/// line (s_ra3PathLineMade) with FLEE_STRAIGHT_AHEAD, its way out ends where the line from there through its point leaves
+	/// the playable area (ra3ClipRayToPlayable(a = from, b = aim)), and it is taken away there (STAND-IN: how the original's goes
+	/// then, E0); else (a squad's planes, one made as before) as before
+	void strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from = nullptr);
+	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.4; W3DTerrainLogic +0x44 85BC70, 5C61A0, E1 + E2) where
+	/// the ray from b away from a leaves the playable area (the union of the map's boundaries x 10; ours TerrainLogic::getExtent,
+	/// the boundary in use: the same for a map of one boundary, STAND-IN for more): b strictly inside it, else FALSE; single
+	/// precision in the original's order (the top, the right, the bottom, the left: the first that hits), on the edge (not
+	/// pushed out), z the ground there; FALSE: none
+	static Bool ra3ClipRayToPlayable(Coord3D *out, const Coord3D &a, const Coord3D &b);
+	/// (rules 4, E133 12-01) TRUE while OCLSpecialPower::ra3DoSpecialPowerAtPoints makes the path line's objects (only under rules
+	/// 4, GGC_RA3_SWEEP_PATHLINE_OLD not 1): strafe gives them their way out's end
+	static Bool s_ra3PathLineMade;
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -404,6 +421,8 @@ private:
 	Real m_speed;      ///< a frame
 	Int m_index;
 	UnsignedInt m_fleeFrames;
+	Bool m_ra3Flee;          ///< (rules 4, E133 12-01) its way out ends at m_ra3FleeAt (strafe's from, FLEE_STRAIGHT_AHEAD)
+	Coord3D m_ra3FleeAt;
 };
 
 //-------------------------------------------------------------------------------------------------

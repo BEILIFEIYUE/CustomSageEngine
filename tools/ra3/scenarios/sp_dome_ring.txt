@@ -1,0 +1,50 @@
+# Rules 4, the powers' small fixes package (E133 12-01; claude_docs/swppkg_1201.md; r44_result_A-cont 6-(a), SPT-2 / R44A-20;
+# 6A8EB0 -> 687C50, E1 + E2): the original's "in a nanoswarm dome" is the pathfinding cell flag 0x20000, set on the ground cells
+# of a STRUCTURE with KindOf ENCLOSURE whose centre is within its RING shape's inner radius (NanoSwarmHiveEffect: MinorRadius
+# 180; its EncloseBehavior's radius, which keeps shots off, is 300). A dome dm put down by hand at (1100, 1700); three
+# Striker-VX: t1 100 east of it (in the inner ring), t2 250 east (out of the inner ring, within 300), t3 450 east; all three
+# transform (TargetType NONE: NOT_IN_NANOSWARM at the user's place, 7D9DB0 N5): t1 refused, t2 and t3 carried out. The
+# Emperor's Resolve (rank 1, the spell book; NOT_IN_NANOSWARM) at 100 north of the dome refused, at 250 north carried out.
+# GGC_RA3_SP_DOME_RING_OLD=1: the dome by its radius 300 (E114's STAND-IN): t2's and the second Resolve refused too.
+# Expectations: ours, by the rule (the place's 20-unit cell's centre: (1210, 1710) 110.5 off, (1350, 1710) and (1110, 1950)
+# 250.2 off).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Japan Soviet
+0: anchor at 1520 1980
+0: spawn dm me NanoSwarmHiveEffect at 1100 1700 facing 0
+0: spawn t1 me JapanAntiAirVehicleTech1 at 1200 1700 facing 0
+0: spawn t2 me JapanAntiAirVehicleTech1 at 1350 1700 facing 0
+0: spawn t3 me JapanAntiAirVehicleTech1 at 1550 1700 facing 0
+1: reveal
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
+3: protocol PlayerTech_Japan_PointDefenseDrones
+4: protocol PlayerTech_Japan_EmperorsRage_Rank1
+3: t1 stop
+3: t2 stop
+3: t3 stop
+6: expect objects NanoSwarmHiveEffect = 1
+8: expect spellbook canuse RA3_SpecialPowerJapanEmperorsResolve_L1
+8: expect t1 distance at 1200 1700 < 5
+8: expect t2 distance at 1350 1700 < 5
+10: t1 ability RA3_SpecialPower_JAAVT1_Transform
+10: t2 ability RA3_SpecialPower_JAAVT1_Transform
+10: t3 ability RA3_SpecialPower_JAAVT1_Transform
+20: expect t1 ready RA3_SpecialPower_JAAVT1_Transform
+20: expect t1 nostatus TRANSFORMATION_TOGGLE_STATE
+20: ifr4new GGC_RA3_SP_DOME_RING_OLD expect t2 notready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4new GGC_RA3_SP_DOME_RING_OLD expect t2 status TRANSFORMATION_TOGGLE_STATE
+20: ifr4old GGC_RA3_SP_DOME_RING_OLD expect t2 ready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4old GGC_RA3_SP_DOME_RING_OLD expect t2 nostatus TRANSFORMATION_TOGGLE_STATE
+20: expect t3 notready RA3_SpecialPower_JAAVT1_Transform
+20: expect t3 status TRANSFORMATION_TOGGLE_STATE
+30: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 at 1100 1800
+35: expect spellbook ready RA3_SpecialPowerJapanEmperorsResolve_L1
+40: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 at 1100 1950
+45: ifr4new GGC_RA3_SP_DOME_RING_OLD expect spellbook notready RA3_SpecialPowerJapanEmperorsResolve_L1
+45: ifr4old GGC_RA3_SP_DOME_RING_OLD expect spellbook ready RA3_SpecialPowerJapanEmperorsResolve_L1
+60: quit

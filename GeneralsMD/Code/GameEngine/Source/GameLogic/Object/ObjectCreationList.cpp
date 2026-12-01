@@ -1181,7 +1181,9 @@ public:
 			{
 				const Coord3D &at = *obj->getPosition();
 				const Real height = at.z - TheTerrainLogic->getGroundHeight(at.x, at.y);
-				strafe->strafe(to, to, to.x - from.x, to.y - from.y, height > 0 ? height : 0, 0);
+				// (rules 4, E133 12-01, BTN-2's logic half: Rec_store48 740DF0 keeps the start, 6F69C0) where it was made too: its
+				// way out's end with FLEE_STRAIGHT_AHEAD (GGC_RA3_SWEEP_PATHLINE_OLD=1: not looked at)
+				strafe->strafe(to, to, to.x - from.x, to.y - from.y, height > 0 ? height : 0, 0, &from);
 			}
 		}
 		if (m_ra3FallSpeed > 0.0f)
