@@ -2193,6 +2193,14 @@ public:
 	// Amount for Duration to the CC3SuppressionUpdate of each one it reaches (those without one: nothing)
 	virtual void apply(const WeaponHit &hit) const override
 	{
+		// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1: 6F9D90, E2) Red Alert 3's: an entry for the firer's player where it hits
+		// (RA3Suppression), no one reached here. GGC_RA3_SUPPRESSION_OLD=1: as below, as before
+		if (RA3Suppression::on())
+		{
+			if (hit.pos != nullptr)
+				RA3Suppression::addEntry(TheGameLogic->findObjectByID(hit.sourceID), *hit.pos, m_radius, m_amount, m_duration);
+			return;
+		}
 		if (m_amount <= 0.0f || m_duration <= 0.0f)
 			return;
 		const Int f = (Int)ceilf(m_duration * LOGICFRAMES_PER_SECOND - 0.001f);

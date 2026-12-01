@@ -2850,7 +2850,25 @@ std::string Importer::projectile(const Asset &go)
 			s += "  ArmorSet\n    Conditions = None\n    Armor = " + armor(*a) + "\n  End\n";
 		break;
 	}
-	s += "  Body = ActiveBody ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
+	s += "  Body = ActiveBody ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n";
+	// OpenCNC (rules 4, E138 12-01, NBM-2 (b) / R34-20: 7A32D0 / ActiveBody_ctor 7934C0, E1 + E2; data E3) the projectile's own
+	// body: a PropBody (the shells, bombs, torpedoes: only a kill ends one) or an ActiveBody of its own MaxHealth / InitialHealth
+	// (the Bullfrog's flak 400); ActiveBody reads them under rules 4 (GGC_RA3_PROJ_BODY_OLD), 100 as before otherwise
+	for (const TokenObject &b : modules(t, "Body"))
+	{
+		if (b.isType("PropBody"))
+			s += "    RA3ProjectilePropBody = Yes\n";
+		else if (b.isType("ActiveBody"))
+		{
+			const float maxHealth = b.getFloat("MaxHealth", 100);
+			float initial = b.getFloat("InitialHealth", -1);
+			if (initial <= 0)
+				initial = maxHealth;
+			s += "    RA3ProjectileMaxHealth = " + num(maxHealth) + "\n    RA3ProjectileInitialHealth = " + num(initial) + "\n";
+		}
+		break;
+	}
+	s += "  End\n";
 	s += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
 	std::string flight, others;
 	int collides = 0, fxDies = 0, deathWeapons = 0;
@@ -8306,6 +8324,11 @@ std::string Importer::object(const Asset &go)
 			initial = maxHealth;
 		s += std::string("  Body = ") + engineBody + " ModuleTag_RA3Body\n";
 		s += "    MaxHealth = " + num(maxHealth) + "\n    InitialHealth = " + num(initial) + "\n";
+		// OpenCNC (rules 4, E138 12-01, NBM-2 (a) / GOC-1 / R44C-1: PropBody's body interface 7A32D0, E1 + E2) a PropBody (the
+		// props, the trees, the collapse and dying objects: no MaxHealth, 0 in the original) takes a hit only with its kill flag;
+		// ActiveBody reads RA3PropBody under rules 4 (GGC_RA3_PROPBODY_OLD), its 100 kept for the readers of the full health
+		if (b.isType("PropBody"))
+			s += "    RA3PropBody = Yes\n";
 		if (!strcmp(engineBody, "CC3ShieldBody"))
 		{
 			// (multi-game 1.3.15) the shield: its amount, armor, recharge, model condition and effects (CC3ShieldBody.h)

@@ -121,6 +121,7 @@
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RadarUpdate.h"
 #include "GameLogic/Module/PowerPlantUpdate.h"
+#include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
 
 #include "Common/CRCDebug.h"
 #include "Common/MiscAudio.h"
@@ -521,6 +522,11 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	// OpenCNC (Red Alert 3, R10.10): the game's object scripts' OnCreated (what they do is drawn only: the drawable is made)
 	if (TheGlobalData->m_ra3Only)
 		RA3ObjectScripts::created( this );
+
+	// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1) Red Alert 3's suppression looks at it when its GameObject has a SuppressionUpdate
+	// (RA3Suppression; GGC_RA3_SUPPRESSION_OLD=1: none)
+	if (TheGlobalData->m_ra3Only)
+		RA3Suppression::created( this );
 }
 
 //-------------------------------------------------------------------------------------------------

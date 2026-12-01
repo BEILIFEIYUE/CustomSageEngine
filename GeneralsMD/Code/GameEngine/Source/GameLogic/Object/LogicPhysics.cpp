@@ -36,6 +36,10 @@
 #include "GameLogic/Weapon.h"	// (round 26 C 8 (c): the crush weapon)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E138 12-01) Pathfinder::ra3Rules4Game
+#include "Common/SageAssetManager.h"	// OpenCNC (rules 4, E138 12-01) the victim's ToppleUpdate, from its GameObject
+#include "Common/SageTokenized.h"
+#include <map>
 
 namespace LogicPhysics
 {
@@ -116,13 +120,77 @@ static Bool squishDataOld()
 }
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 LABEL_67, 7A3AD0, 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) the crush's kill
+// as the original's two branches: the delayed (vehicle-style) one kills with the kill flag (79EA50: a PropBody dies too), the one at
+// once is 999999 CRUSH without it (a PropBody does not die), its CrushWeapon not held back from a SIMPLE_OBJECT_PROP (only 7A3AD0 tests
+// 180); a vehicle-style victim without physics crushed the delayed way (ra3StartPendingCrush). GGC_RA3_CRUSH_KILLFLAG_OLD=1: as before
+static Bool ra3CrushKillFlagOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_KILLFLAG_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+// (rules 4, E138 12-01, NBM-2 / R44C-4: ToppleUpdate, its collide 7BCC70 / update 7BC990 / 7AC690, E1 + E2) a crush at once of an
+// object whose Red Alert 3 GameObject has a ToppleUpdate (the trees, the street lights, the signs: all with KillWhenToppled, 86 with
+// KillWhenStartToppled too) kills it TOPPLED with the kill flag. STAND-IN: KillWhenToppled at once as well (the original's when it
+// has fallen: InitialVelocityPercent / InitialAccelPercent, E0), no fall drawn (NBM-17), MinimumToppleSpeed not read (its reader E0);
+// the collide's crusher test is the crush's (ra3MayCrush, the direction, MinCrushVelocityPercent). GGC_RA3_TOPPLE_OLD=1: none
+static Bool ra3ToppleOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+// the victim's ToppleUpdate, read from its GameObject once a template (as RA3AI's DamageTracking, E132: not imported, no module, no
+// pooled class): 2 KillWhenStartToppled, 1 KillWhenToppled, 0 neither or none; 0 when the topple is off
+static Int ra3ToppleKillOf(const Object *victim)
+{
+	if (victim == nullptr || TheSageAssetManager == nullptr || !ra3ToppleOn())
+		return 0;
+	struct Known
+	{
+		AsciiString name;
+		Int kill;
+	};
+	static std::map<const ThingTemplate *, Known> s_known;
+	const ThingTemplate *t = victim->getTemplate();
+	const std::map<const ThingTemplate *, Known>::const_iterator it = s_known.find(t);
+	if (it != s_known.end() && it->second.name == t->getName())
+		return it->second.kill;
+	Int kill = 0;
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	const Sage::Asset *listed = TheSageAssetManager->find("GameObject", t->getName().str());
+	const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
+	if (go != nullptr && db.ensureData(go))
+		for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+			if (m.isType("ToppleUpdate"))
+			{
+				kill = m.getBool("KillWhenStartToppled") ? 2 : m.getBool("KillWhenToppled") ? 1 : 0;
+				break;
+			}
+	Known &k = s_known[t];
+	k.name = t->getName();
+	k.kill = kill;
+	return kill;
+}
+
+// the topple's kill (7AC690 / 79EA50: UNRESISTABLE, TOPPLED, the kill flag: Object::kill)
+static void ra3Topple(Object *victim)
+{
+	if (victim != nullptr && !victim->isEffectivelyDead())
+		victim->kill(DAMAGE_UNRESISTABLE, DEATH_TOPPLED);
+}
+
 // (7A34E0's branch: the victim a VEHICLE or its SquishCollide's UseVehicleStyleCrush) a victim for the vehicle-style crush;
 // one by the flag only with physics (ours keeps the kill's timer there: PhysicsBehavior::ra3StartVehicleCrush)
 static Bool vehicleStyleVictim(const Object *victim)
 {
 	if (victim->isKindOf(KINDOF_VEHICLE))
 		return TRUE;
-	return !squishDataOld() && victim->getTemplate()->getRA3VehicleStyleCrush() && victim->getPhysics() != nullptr;
+	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3) one without physics too: its kill's timer kept by ra3StartPendingCrush
+	// (GGC_RA3_CRUSH_KILLFLAG_OLD=1: with physics only, as before)
+	return !squishDataOld() && victim->getTemplate()->getRA3VehicleStyleCrush() && (victim->getPhysics() != nullptr || ra3CrushKillFlagOn());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -214,6 +282,15 @@ Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOn
 		return FALSE;
 	const Bool weaponOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_WEAPON_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_WEAPON_OLD")[0] == '1';
 	const Bool maxOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD")[0] == '1';
+	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3 / R44C-4) the kill flag (GGC_RA3_CRUSH_KILLFLAG_OLD) and the topple
+	// (GGC_RA3_TOPPLE_OLD): a toppling victim without a SquishCollide has its ToppleUpdate's collide alone (7BCC70)
+	const Bool killFlag = ra3CrushKillFlagOn();
+	const Int topple = atOnce ? ra3ToppleKillOf(victim) : 0;
+	if (topple != 0 && victim->getTemplate()->getRA3CrushKillDelayMs() < 0)
+	{
+		ra3Topple(victim);
+		return TRUE;
+	}
 	const WeaponTemplate *w = crusher != nullptr ? crusher->getTemplate()->getRA3CrushWeapon() : nullptr;
 	const Bool prop = victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SIMPLE_OBJECT_PROP);
 	const Bool horde = crusher != nullptr && crusher->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_HORDE);
@@ -224,10 +301,13 @@ Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOn
 			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), atOnce ? "at once" : "delayed",
 			w != nullptr ? w->getName().str() : "none",
 			w != nullptr && crusher != nullptr && !prop ? (ra3WeaponAffectsVictim(w, crusher, victim) ? " (affects)" : " (filtered out)") : "");
-	if (!weaponOld && w != nullptr && crusher != nullptr && !crusher->isEffectivelyDead() && !prop && !(atOnce && horde))
+	// (E138 12-01) the prop test only for the delayed kill (7A3AD0), not at once (LABEL_67), with the kill flag's switch
+	if (!weaponOld && w != nullptr && crusher != nullptr && !crusher->isEffectivelyDead() && !(prop && !(killFlag && atOnce)) && !(atOnce && horde))
 	{
 		if (ra3WeaponAffectsVictim(w, crusher, victim))
 			TheWeaponStore->createAndFireTempWeapon(w, crusher, victim);
+		if (topple != 0)
+			ra3Topple(victim);
 		return TRUE;
 	}
 	BodyModuleInterface *body = victim->getBodyModule();
@@ -235,9 +315,66 @@ Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOn
 	damageInfo.in.m_damageType = DAMAGE_CRUSH;
 	damageInfo.in.m_deathType = DEATH_CRUSHED;
 	damageInfo.in.m_sourceID = crusherId;
-	damageInfo.in.m_amount = maxOld ? HUGE_DAMAGE_AMOUNT : (body != nullptr ? body->getMaxHealth() : 0.0f);
+	// (E138 12-01) at once 999999 without the kill flag (7A3A92 [C1C748]); the delayed kill 79EA50's: the max health with it
+	damageInfo.in.m_amount = maxOld || (killFlag && atOnce) ? HUGE_DAMAGE_AMOUNT : (body != nullptr ? body->getMaxHealth() : 0.0f);
+	if (killFlag && !atOnce)
+		damageInfo.in.m_kill = TRUE;
 	victim->attemptDamage(&damageInfo);
+	if (topple != 0)
+		ra3Topple(victim);
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3) the vehicle-style crushes of victims without physics, by the victim's ID
+namespace
+{
+struct RA3PendingCrush
+{
+	UnsignedInt frame;		///< the kill's frame
+	ObjectID crusher;
+};
+std::map<ObjectID, RA3PendingCrush> s_ra3PendingCrushes;
+}
+
+Bool ra3StartPendingCrush(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards)
+{
+	if (!ra3CrushKillFlagOn() || crusher == nullptr || victim == nullptr || victim->isEffectivelyDead()
+		|| s_ra3PendingCrushes.count(victim->getID()) != 0 || !crushDirectionPasses(crusher, victim, velocity, backwards))
+		return FALSE;
+	// (as ra3StartVehicleCrush) IMMOBILE (status 51: the engine's and Red Alert 3's)
+	victim->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IMMOBILE));
+	RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", TRUE);
+	RA3PendingCrush p;
+	p.frame = TheGameLogic->getFrame() + vehicleCrushKillDelay(crusher, victim);
+	p.crusher = crusher->getID();
+	s_ra3PendingCrushes[victim->getID()] = p;
+	return TRUE;
+}
+
+void ra3RunPendingCrushes()
+{
+	if (s_ra3PendingCrushes.empty())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (std::map<ObjectID, RA3PendingCrush>::iterator it = s_ra3PendingCrushes.begin(); it != s_ra3PendingCrushes.end();)
+	{
+		if (now < it->second.frame)
+		{
+			++it;
+			continue;
+		}
+		const ObjectID victimId = it->first, crusherId = it->second.crusher;
+		it = s_ra3PendingCrushes.erase(it);
+		Object *victim = TheGameLogic->findObjectByID(victimId);
+		if (victim != nullptr && !victim->isEffectivelyDead())
+			ra3CrushKill(TheGameLogic->findObjectByID(crusherId), crusherId, victim, FALSE);
+	}
+}
+
+void ra3ResetPendingCrushes()
+{
+	s_ra3PendingCrushes.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -250,6 +387,11 @@ Int ra3CrushRelation(const Object *crusher, const Object *victim)
 	if ((s_rampage >= 0 && RA3WeaponStatuses::isOn(crusher, s_rampage)) || (s_flee >= 0 && RA3WeaponStatuses::isOn(crusher, s_flee)))
 		return 1;
 	const ThingTemplate *ct = crusher->getTemplate(), *vt = victim->getTemplate();
+	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-4: ToppleUpdate's collide 7BCC70, E1) a victim with a ToppleUpdate (the trees, the
+	// signs, the oil drums: neutral, not CRUSHABLE_OBSTACLE) topples for any crusher of the level (no ally rule there).
+	// GGC_RA3_TOPPLE_OLD=1: by the rule below, as before (a neutral tree not crushed)
+	if (ra3ToppleKillOf(victim) != 0)
+		return 1;
 	if (vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CRUSHABLE_OBSTACLE) || ct->getRA3CrushAllies() || vt->getRA3AllowAllyCrush())
 		return 1;
 	if (crusher->getRelationship(victim) == ENEMIES)

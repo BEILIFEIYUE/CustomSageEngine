@@ -97,6 +97,7 @@
 #include "GameLogic/Module/SlowDeathBehavior.h"
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "Common/MapObject.h"
@@ -3577,6 +3578,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "modified" ? has : !has, text);
 			return;
 		}
+		if (what == "suppressed" || what == "notsuppressed")
+		{
+			// OpenCNC (rules 4, E138 12-01, NBM-3) Red Alert 3's suppression of the unit now (RA3Suppression: its SuppressionUpdate's
+			// +0x28; never without one or off)
+			const bool on = RA3Suppression::isSuppressed(o) != FALSE;
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "suppressed" ? on : !on, text);
+			return;
+		}
 		if ((what == "condition" || what == "nocondition") && w.size() >= 4)
 		{
 			// (R5.7) a model condition is set (or not) on it now. (Rules-4 triage, crushdeath (b), ours) "A|B": condition passes
@@ -4281,6 +4291,21 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					damage.in.m_sourcePlayerMask = by->getControllingPlayer()->getPlayerMask();
 				damage.in.m_amount = (Real)atof(w[2].c_str());
 				o->attemptDamage(&damage);
+				continue;
+			}
+			if (w[1] == "suppress" && w.size() >= 5)
+			{
+				// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1; a test's cheat) "<unit> suppress <amount> <seconds> <radius> [at|near
+				// <where>]": a SuppressionNugget's entry from the unit (its player, its AREA_OF_EFFECT) where it stands or at the place, as
+				// 6F9D90 adds one (RA3Suppression::addEntry: nothing unless rules 4 and GGC_RA3_SUPPRESSION_OLD not 1)
+				Coord3D where = *o->getPosition();
+				size_t k = 5;
+				if (w.size() > 5 && !parseWhere(w, k, where))
+				{
+					scn("t=%u line %d: %s: suppress: no position", t, c.line, w[0].c_str());
+					continue;
+				}
+				RA3Suppression::addEntry(o, where, (Real)atof(w[4].c_str()), (Real)atof(w[2].c_str()), (Real)atof(w[3].c_str()));
 				continue;
 			}
 			if (w[1] == "kill")

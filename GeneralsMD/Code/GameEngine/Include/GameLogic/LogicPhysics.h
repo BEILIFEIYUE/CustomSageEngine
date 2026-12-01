@@ -136,6 +136,17 @@ Bool ra3CrushFastEnough(const Object *crusher);
 /// FALSE: not under rules 4's push part (the caller does Generals' HUGE damage). GGC_RA3_CRUSH_WEAPON_OLD=1: no weapon;
 /// GGC_RA3_CRUSH_MAXHEALTH_OLD=1: HUGE damage
 Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce);
+/// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 / 7A3AD0 / 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) a vehicle-style crush
+/// of a victim without physics (the crushable obstacles' and the parked cars' SquishCollide has UseVehicleStyleCrush; the original
+/// keeps the timer in the SquishCollide, ours in the victim's physics: ra3StartVehicleCrush): IMMOBILE now, ra3CrushKill(.., FALSE)
+/// after vehicleCrushKillDelay (ra3RunPendingCrushes, each logic frame before the objects' updates: STAND-IN; not saved), when the
+/// direction check passes (crushDirectionPasses: velocity, backwards). FALSE: not started (not under rules 4,
+/// GGC_RA3_CRUSH_KILLFLAG_OLD=1 (nothing looked at then), the direction, started already, dead)
+Bool ra3StartPendingCrush(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards);
+/// (GameLogic::update, each logic frame) the kept crushes whose time has come
+void ra3RunPendingCrushes();
+/// (GameLogic::reset) none kept
+void ra3ResetPendingCrushes();
 
 /// whether a crusher has passed a crush point: it is past it (dot < 0) and not too far from it; with sweptCrushPoints
 /// also when its way this frame (velocity) went past the point that near it. dir: the crusher's facing; dot: the

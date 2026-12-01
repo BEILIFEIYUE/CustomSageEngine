@@ -135,6 +135,28 @@ static BodyDamageType calcDamageState(Real health, Real maxHealth)
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E138 12-01, NBM-2 / GOC-1: claude_docs/dmgpkg1_1201.md) the PropBody part on: a Red Alert 3 game under rules 4 and
+	GGC_RA3_PROPBODY_OLD not 1 (an object's) / GGC_RA3_PROJ_BODY_OLD not 1 (a projectile's body) */
+static Bool ra3PropBodyOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PROPBODY_OLD" );
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+static Bool ra3ProjBodyOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PROJ_BODY_OLD" );
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+/** (7A32D0, E1 + E2) a Red Alert 3 PropBody leaves a hit without its kill flag alone (the original's interface slot 4: "if (+0x81)
+	die; else nothing"): the data's RA3PropBody / RA3ProjectilePropBody, each with its switch */
+static Bool ra3PropBodyIgnores( const ActiveBodyModuleData *d, const DamageInfo *damageInfo )
+{
+	if( damageInfo->in.m_kill )
+		return FALSE;
+	return ( d->m_ra3PropBody && ra3PropBodyOn() ) || ( d->m_ra3ProjPropBody && ra3ProjBodyOn() );
+}
+
+//-------------------------------------------------------------------------------------------------
 ActiveBodyModuleData::ActiveBodyModuleData()
 {
 	m_maxHealth = 0;
@@ -158,6 +180,11 @@ void ActiveBodyModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "SubdualDamageCap",					INI::parseReal,									nullptr,		offsetof( ActiveBodyModuleData, m_subdualDamageCap ) },
 		{ "SubdualDamageHealRate",		INI::parseDurationUnsignedInt,	nullptr,		offsetof( ActiveBodyModuleData, m_subdualDamageHealRate ) },
 		{ "SubdualDamageHealAmount",	INI::parseReal,									nullptr,		offsetof( ActiveBodyModuleData, m_subdualDamageHealAmount ) },
+		// OpenCNC (rules 4, E138 12-01, NBM-2) the imported PropBody and a projectile's own health (read under rules 4 only)
+		{ "RA3PropBody",					INI::parseBool,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3PropBody ) },
+		{ "RA3ProjectilePropBody",			INI::parseBool,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3ProjPropBody ) },
+		{ "RA3ProjectileMaxHealth",		INI::parseReal,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3ProjMaxHealth ) },
+		{ "RA3ProjectileInitialHealth",	INI::parseReal,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3ProjInitialHealth ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -185,6 +212,16 @@ ActiveBody::ActiveBody( Thing *thing, const ModuleData* moduleData ) :
 	m_prevHealth = getActiveBodyModuleData()->m_initialHealth;
 	m_maxHealth = getActiveBodyModuleData()->m_maxHealth;
 	m_initialHealth = getActiveBodyModuleData()->m_initialHealth;
+	// OpenCNC (rules 4, E138 12-01, NBM-2 (b) / R34-20: ActiveBody_ctor 7934C0, E1; the data E3) a projectile's own health (its Red
+	// Alert 3 ActiveBody's MaxHealth / InitialHealth: the Bullfrog's flak 400, the falling balloon bomb 1000); GGC_RA3_PROJ_BODY_OLD=1:
+	// 100, as before
+	if( getActiveBodyModuleData()->m_ra3ProjMaxHealth > 0.0f && ra3ProjBodyOn() )
+	{
+		m_maxHealth = getActiveBodyModuleData()->m_ra3ProjMaxHealth;
+		m_initialHealth = getActiveBodyModuleData()->m_ra3ProjInitialHealth > 0.0f ? getActiveBodyModuleData()->m_ra3ProjInitialHealth : m_maxHealth;
+		m_currentHealth = m_initialHealth;
+		m_prevHealth = m_initialHealth;
+	}
 	m_ra3NextDamageFXFrame = 0;
 	m_ra3LastDamageFXType = -1;
 
@@ -610,6 +647,15 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	Object* obj = getObject();
 	if( obj->isEffectivelyDead() )
 		return;
+
+	// OpenCNC (rules 4, E138 12-01, NBM-2 / GOC-1 / R44C-1: PropBody's body interface 7A32D0, E1 + E2) a Red Alert 3 PropBody (an
+	// object's: GGC_RA3_PROPBODY_OLD; a projectile's: GGC_RA3_PROJ_BODY_OLD) takes nothing but a hit with its kill flag (Object::kill,
+	// the vehicle-style crush, the topple: then the current health, below): no damage, no healing, nothing else of the body
+	if( ra3PropBodyIgnores( getActiveBodyModuleData(), damageInfo ) )
+	{
+		damageInfo->out.m_noEffect = TRUE;
+		return;
+	}
 
 	Object *damager = TheGameLogic->findObjectByID( damageInfo->in.m_sourceID );
 	if( damager )
@@ -1096,6 +1142,14 @@ void ActiveBody::attemptHealing( DamageInfo *damageInfo )
 	{
 		// Healing and Damage are separate, so this shouldn't happen
 		attemptDamage( damageInfo );
+		return;
+	}
+
+	// OpenCNC (rules 4, E138 12-01, NBM-2: 7A32D0) a Red Alert 3 PropBody is not healed either (GGC_RA3_PROPBODY_OLD /
+	// GGC_RA3_PROJ_BODY_OLD)
+	if( ra3PropBodyIgnores( getActiveBodyModuleData(), damageInfo ) )
+	{
+		damageInfo->out.m_noEffect = TRUE;
 		return;
 	}
 

@@ -1,0 +1,25 @@
+# propbody_crush (rules 4, E138 12-01, the damage package one; GGC_RA3_TOPPLE_OLD / GGC_RA3_PROPBODY_OLD / GGC_RA3_CRUSH_KILLFLAG_OLD;
+# claude_docs/dmgpkg1_1201.md): NBM-2 / R44C-3 / R44C-4. A Hammer drives through a tree (CC_Tree03), a street light
+# (YU_StreetLight01) and an oil drum (MY_AllyOilDrum01), Cabana Republic's PropBody props with a ToppleUpdate (KillWhenToppled; the
+# light KillWhenStartToppled too) and no SquishCollide, put in its way (nosolid). The original's ToppleUpdate collide (7BCC70: the
+# crusher's level only) topples them and kills them toppled (7AC690, the kill flag): all dead (ours at the contact: STAND-IN, the
+# fall's time E0). =1: the light (CRUSHABLE_OBSTACLE) killed by the crush at once (max health, as before); the tree and the drum
+# (neutral, not CRUSHABLE_OBSTACLE) not crushed at all by the ally rule (24.6.2): alive. Ours: the tree dead at t 22, the light
+# at t 38 (=1 the same frame, crushed), the drum at t 54.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h me SovietAntiVehicleVehicleTech1 near start -560 -300 facing 0
+0: spawn tr neutral CC_Tree03 near start -460 -300 facing 0 nosolid
+0: spawn sl neutral YU_StreetLight01 near start -380 -300 facing 0 nosolid
+0: spawn od neutral MY_AllyOilDrum01 near start -300 -300 facing 0 nosolid
+0: everyone stance HOLD_FIRE
+2: all stop
+5: h move near start -100 -300
+every 2: report h tr sl od
+70: ifr4new GGC_RA3_TOPPLE_OLD expect tr dead
+70: ifr4old GGC_RA3_TOPPLE_OLD expect tr alive
+70: expect sl dead
+70: ifr4new GGC_RA3_TOPPLE_OLD expect od dead
+70: ifr4old GGC_RA3_TOPPLE_OLD expect od alive
+75: quit

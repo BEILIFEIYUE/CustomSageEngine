@@ -28,6 +28,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E138 12-01) Pathfinder::ra3Rules4Game
 
 #include "Common/BezierSegment.h"
 #include "Common/GameCommon.h"
@@ -715,6 +716,16 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E138 12-01, NBM-2 (b): BezierProjectile's DETONATE_CALLS_KILL = Object kill 79EA50, the kill flag +0x81, E1 + E2;
+	claude_docs/dmgpkg1_1201.md) a projectile's detonation that kills it carries the kill flag, so a PropBody projectile (the shells,
+	bombs, torpedoes: 7A32D0 takes only that) dies too. GGC_RA3_PROJ_BODY_OLD=1: without it, as before */
+static Bool ra3DetonateKillFlag()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 void DumbProjectileBehavior::detonate()
 {
   if ( m_hasDetonated )
@@ -735,6 +746,7 @@ void DumbProjectileBehavior::detonate()
 			damageInfo.in.m_deathType = DEATH_DETONATED;
 			damageInfo.in.m_sourceID = INVALID_ID;
 			damageInfo.in.m_amount = obj->getBodyModule()->getMaxHealth();
+			damageInfo.in.m_kill = ra3DetonateKillFlag();	// OpenCNC (rules 4, E138 12-01, NBM-2 (b))
 			obj->attemptDamage( &damageInfo );
 		}
 		else
@@ -751,6 +763,7 @@ void DumbProjectileBehavior::detonate()
 		damageInfo.in.m_deathType = DEATH_DETONATED;
 		damageInfo.in.m_sourceID = INVALID_ID;
 		damageInfo.in.m_amount = obj->getBodyModule()->getMaxHealth();
+		damageInfo.in.m_kill = ra3DetonateKillFlag();	// OpenCNC (rules 4, E138 12-01, NBM-2 (b))
 		obj->attemptDamage( &damageInfo );
 	}
 

@@ -92,3 +92,37 @@ private:
 	Bool ignores() const;
 	void setModifier(const AsciiString &name, Bool &on, Bool want);
 };
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1 / M-05: r34_results_C R34-10 (E2), r44_result_C-cont 8.2 (R44C-22: 839170's mask 4 the
+	* enemies, E1; R44C-6: not a damage module, E2; SUPPRESSABILITY the attribute 29, E2); claude_docs/dmgpkg1_1201.md) Red Alert 3's
+	* suppression, its own (not Command & Conquer 3's CC3SuppressionUpdate above): TheSuppressionManager ([CD8D10]) keeps the
+	* SuppressionNuggets' entries by the firer's player (6F9D90: where it hit, its Radius times the firer's AREA_OF_EFFECT, its
+	* Suppression, trunc(ceil(15 x DurationSeconds)) frames, the firer); each logic frame each entry a frame less, gone at 0 (4D99C0);
+	* an object with a SuppressionUpdate (7112B0), every trunc(15 x UpdateDelay) frames, adds up the entries of the players its own
+	* player has as enemies whose 2-D distance is under their radius (4E1110 / 4E0EC0: the data's TaperOff -1 and Arc 360, the whole
+	* Suppression) and is hit when that comes to Suppressability x its SUPPRESSABILITY fold (29) or more; suppressed while hit or
+	* before its end frame, the end frame SuppressionDuration from a hit only when it was in that state already (the original's: not
+	* set the first time); suppressed, its AttributeModifierSuppressed on, off when not (6F75C0 / 6F7530; the force move modifier
+	* never: dead in 1.12). No module (no new pooled class, the pool table stays 790): a table here of the objects whose Red Alert 3
+	* GameObject has a SuppressionUpdate (read from the asset once a template, as RA3AI's DamageTracking, E132). STAND-IN: the entries'
+	* frame and the looks due both before the objects' updates (the original's order: R44-01 (e), E0); the first look the frame after
+	* the object was made; a disabled one looked at the next frame (as a sleepy update module); IgnoreSuppressionObjectStatus not read
+	* (no data sets it); not saved (begins again after a load), not in the CRC (its modifier is). GGC_RA3_SUPPRESSION_OLD=1: none */
+class RA3Suppression
+{
+public:
+	/// rules 4 (Red Alert 3's) and GGC_RA3_SUPPRESSION_OLD not 1
+	static Bool on();
+	/// (6F9D90) a SuppressionNugget's entry for the firer's player: at that place, radius (times the firer's AREA_OF_EFFECT here),
+	/// amount, seconds; nothing when off or without a firer
+	static void addEntry(const Object *firer, const Coord3D &at, Real radius, Real amount, Real seconds);
+	/// an object made (Object's constructor): kept when its GameObject has a SuppressionUpdate, looked at from the next frame
+	static void created(const Object *obj);
+	/// each logic frame before the objects' updates: the entries' frames (4D99C0), then the looks due (7112B0)
+	static void update();
+	/// (GameLogic::reset) none
+	static void reset();
+	/// (scenarios) suppressed now (the module's +0x28)
+	static Bool isSuppressed(const Object *obj);
+};

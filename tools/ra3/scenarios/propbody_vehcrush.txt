@@ -1,0 +1,19 @@
+# propbody_vehcrush (rules 4, E138 12-01, the damage package one; GGC_RA3_CRUSH_KILLFLAG_OLD / GGC_RA3_PROPBODY_OLD;
+# claude_docs/dmgpkg1_1201.md): NBM-2 / R44C-3. A Hammer (VEHICLE) drives at a rock of Snow Plow's (SV_Rocks01: BaseCrushableObstacle,
+# PropBody, SquishCollide with UseVehicleStyleCrush, no physics) put in its way (nosolid). The original (7A34E0's branch, then 7A3AD0)
+# crushes it the vehicle way: IMMOBILE at the contact, then after its CrushKillDelay (0.5 s: 7 frames, truncated) 79EA50 with the kill
+# flag: the PropBody dies. Ours: the kill's timer kept by LogicPhysics (ra3StartPendingCrush: the rock has no physics), the kill with
+# the kill flag. =1: killed at the contact by the crush at once (as before; a PropBody of the new way would not die then). Ours:
+# the contact at f18 (t 16), the kill at f25 (t 23); =1 at f18.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: spawn h me SovietAntiVehicleVehicleTech1 at 1650 2700 facing 90
+0: spawn r neutral SV_Rocks01 at 1650 2830 facing 0 nosolid
+0: everyone stance HOLD_FIRE
+2: all stop
+5: h move at 1650 3000
+every 2: report h r
+20: ifr4new GGC_RA3_CRUSH_KILLFLAG_OLD expect r alive
+20: ifr4old GGC_RA3_CRUSH_KILLFLAG_OLD expect r dead
+24: expect r dead
+30: quit

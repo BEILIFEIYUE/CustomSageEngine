@@ -109,6 +109,8 @@
 #include "GameLogic/Module/DestroyModule.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/LogicPhysics.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptActions.h"
@@ -456,6 +458,8 @@ void GameLogic::reset()
 	RA3Game::reset();
 	RA3OrderChain::reset();	// OpenCNC (S3-1)
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
+	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
+	LogicPhysics::ra3ResetPendingCrushes();	// OpenCNC (rules 4, E138 12-01, NBM-2)
 	TestSkirmish::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
@@ -4398,6 +4402,12 @@ void GameLogic::update()
 		PerfStats::Scope perf(PerfStats::PATHFIND);
 		TheAI->pathfinder()->ra3PathfindFirstBatch();
 	}
+
+	// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1 / NBM-2; claude_docs/dmgpkg1_1201.md) Red Alert 3's suppression (the entries' frames:
+	// segment 1's 4D99C0; the SuppressionUpdates' looks due: STAND-IN here) and the vehicle-style crushes kept for victims without
+	// physics; nothing unless rules 4 (GGC_RA3_SUPPRESSION_OLD / GGC_RA3_CRUSH_KILLFLAG_OLD)
+	RA3Suppression::update();
+	LogicPhysics::ra3RunPendingCrushes();
 
 	// the update modules of the objects (-perfReport: their time)
 	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;

@@ -34,6 +34,20 @@
 #include "GameLogic/Object.h"
 
 #include <algorithm>
+#include <cmath>	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageTokenized.h"
+#include "Common/Team.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/AIPathfind.h"
 
 //-------------------------------------------------------------------------------------------------
 void CC3SuppressionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -207,4 +221,216 @@ void CC3SuppressionUpdate::xfer( Xfer *xfer )
 void CC3SuppressionUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1) Red Alert 3's suppression (RA3Suppression in the header)
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+struct RA3SuppressionEntry
+{
+	Coord3D at;
+	Real radius;
+	Real amount;
+	Int frames;					///< left (4D99C0: one less each frame, gone at 0)
+	ObjectID source;
+};
+struct RA3SuppressionData
+{
+	AsciiString name;			///< the template's (kept by its pointer)
+	Bool has = FALSE;			///< its GameObject has a SuppressionUpdate
+	UnsignedInt delay = 15;		///< trunc(15 x UpdateDelay)
+	Real suppressability = 0.0f;
+	UnsignedInt duration = 0;	///< trunc(15 x SuppressionDuration)
+	AsciiString modifier;		///< AttributeModifierSuppressed (an AttributeModifier asset)
+};
+struct RA3SuppressionState
+{
+	UnsignedInt next = 0;		///< the frame of its next look
+	UnsignedInt until = 0;		///< the module's +0x24
+	Bool on = FALSE;			///< +0x28
+	Bool modifierOn = FALSE;	///< +0x2A
+};
+std::map<Int, std::vector<RA3SuppressionEntry> > s_ra3Entries;		///< by the firer's player's index
+std::map<ObjectID, RA3SuppressionState> s_ra3Objects;
+std::map<const ThingTemplate *, RA3SuppressionData> s_ra3Data;
+
+/// GGC_RA3_SUPPRESSION_LOG=1 (diagnosis, prints only): the entries and the looks
+Bool ra3SuppressionLog()
+{
+	static const Bool on = getenv("GGC_RA3_SUPPRESSION_LOG") != nullptr;
+	return on;
+}
+
+/// the template's SuppressionUpdate, from its Red Alert 3 GameObject (once a template)
+const RA3SuppressionData &ra3SuppressionData(const ThingTemplate *t)
+{
+	std::map<const ThingTemplate *, RA3SuppressionData>::iterator it = s_ra3Data.find(t);
+	if (it != s_ra3Data.end() && it->second.name == t->getName())
+		return it->second;
+	RA3SuppressionData &d = s_ra3Data[t];
+	d = RA3SuppressionData();
+	d.name = t->getName();
+	if (TheSageAssetManager == nullptr)
+		return d;
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	const Sage::Asset *listed = TheSageAssetManager->find("GameObject", t->getName().str());
+	const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
+	if (go == nullptr || !db.ensureData(go))
+		return d;
+	for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+		if (m.isType("SuppressionUpdate"))
+		{
+			// (7112B0, E2: the data's +0x8 / +0xC / +0x10; the seconds x 15, truncated, G 1)
+			d.has = TRUE;
+			d.delay = (UnsignedInt)(Int)(m.getFloat("UpdateDelay", 1.0f) * 15.0f);
+			d.suppressability = m.getFloat("Suppressability", 0.0f);
+			d.duration = (UnsignedInt)(Int)(m.getFloat("SuppressionDuration", 3.0f) * 15.0f);
+			if (const Sage::Asset *am = m.getRef("AttributeModifierSuppressed"))
+				d.modifier = am->instanceName();
+			break;
+		}
+	return d;
+}
+
+/// (7112B0) one look
+void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3SuppressionData &d, UnsignedInt now)
+{
+	// (4E1270 -> 4E1110 with 839170(its player, 4): the entries of the players it has as enemies)
+	Real sum = 0.0f;
+	const Player *mine = obj->getControllingPlayer();
+	const Coord3D *pos = obj->getPosition();
+	if (mine != nullptr)
+		for (std::map<Int, std::vector<RA3SuppressionEntry> >::const_iterator pv = s_ra3Entries.begin(); pv != s_ra3Entries.end(); ++pv)
+		{
+			Player *theirs = ThePlayerList->getNthPlayer(pv->first);
+			const Team *team = theirs != nullptr ? theirs->getDefaultTeam() : nullptr;
+			if (team == nullptr || mine->getRelationship(team) != ENEMIES)
+				continue;
+			for (const RA3SuppressionEntry &e : pv->second)
+			{
+				// (4E0EC0) in its 2-D circle; the data's Arc 360: no direction test; TaperOff -1: the whole amount
+				const Real dx = pos->x - e.at.x, dy = pos->y - e.at.y;
+				if (dx * dx + dy * dy < e.radius * e.radius)
+					sum += e.amount;
+			}
+		}
+	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj);
+	const Real limit = d.suppressability * (pool != nullptr ? pool->multiplier(RA3AttributeModifierPool::SUPPRESSABILITY) : 1.0f);
+	const Bool hit = sum >= limit;
+	const Bool state = hit || s.until >= now;
+	if (state == s.on)
+	{
+		if (hit)
+			s.until = now + d.duration;
+	}
+	else
+		s.on = state;	// (the original's: no end frame the first time)
+	// (6F75C0 / 6F7530) its AttributeModifierSuppressed while suppressed
+	if (pool != nullptr && d.modifier.isNotEmpty())
+	{
+		if (s.on && !s.modifierOn)
+			s.modifierOn = pool->add(d.modifier);
+		else if (!s.on && s.modifierOn)
+		{
+			pool->remove(d.modifier);
+			s.modifierOn = FALSE;
+		}
+	}
+	s.next = now + (d.delay > 0 ? d.delay : 1);
+	if (ra3SuppressionLog())
+		fprintf(stderr, "[ra3suppress] f%u %u %s: %.1f of %.1f%s, %s, until %u, next %u\n", now, (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), sum, limit, hit ? " (hit)" : "", s.on ? "suppressed" : "not", s.until, s.next);
+}
+} // namespace
+
+Bool RA3Suppression::on()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESSION_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3Suppression::addEntry(const Object *firer, const Coord3D &at, Real radius, Real amount, Real seconds)
+{
+	if (firer == nullptr || firer->getControllingPlayer() == nullptr || !on())
+		return;
+	// (6F9D90, E2: 6F9E08-6F9E45 trunc(ceil(G x 15 x seconds)), G 1; the radius the nugget's vt+0x38: times AREA_OF_EFFECT)
+	RA3SuppressionEntry e;
+	e.at = at;
+	e.radius = radius;
+	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(firer))
+		e.radius *= pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
+	e.amount = amount;
+	e.frames = (Int)ceilf(15.0f * seconds);
+	e.source = firer->getID();
+	s_ra3Entries[(Int)firer->getControllingPlayer()->getPlayerIndex()].push_back(e);
+	if (ra3SuppressionLog())
+		fprintf(stderr, "[ra3suppress] f%u entry of player %d by %u at %.1f %.1f: %.1f within %.1f, %d frames\n", TheGameLogic->getFrame(),
+			(int)firer->getControllingPlayer()->getPlayerIndex(), (unsigned)e.source, at.x, at.y, amount, e.radius, (int)e.frames);
+}
+
+void RA3Suppression::created(const Object *obj)
+{
+	if (obj == nullptr || !on() || !ra3SuppressionData(obj->getTemplate()).has)
+		return;
+	RA3SuppressionState &s = s_ra3Objects[obj->getID()];
+	s = RA3SuppressionState();
+	s.next = TheGameLogic->getFrame() + 1;
+}
+
+void RA3Suppression::update()
+{
+	if (!on())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// (4D99C0) each entry a frame less, at 0 gone (the last one put in its place)
+	for (std::map<Int, std::vector<RA3SuppressionEntry> >::iterator pv = s_ra3Entries.begin(); pv != s_ra3Entries.end(); ++pv)
+	{
+		std::vector<RA3SuppressionEntry> &v = pv->second;
+		for (size_t i = 0; i < v.size();)
+		{
+			if (--v[i].frames == 0)
+			{
+				v[i] = v.back();
+				v.pop_back();
+			}
+			else
+				++i;
+		}
+	}
+	// (7112B0) the looks due
+	for (std::map<ObjectID, RA3SuppressionState>::iterator it = s_ra3Objects.begin(); it != s_ra3Objects.end();)
+	{
+		Object *obj = TheGameLogic->findObjectByID(it->first);
+		if (obj == nullptr)
+		{
+			it = s_ra3Objects.erase(it);
+			continue;
+		}
+		RA3SuppressionState &s = it->second;
+		++it;
+		if (now < s.next || obj->isEffectivelyDead())
+			continue;
+		if (obj->isDisabled())
+		{
+			s.next = now + 1;
+			continue;
+		}
+		ra3SuppressionLook(obj, s, ra3SuppressionData(obj->getTemplate()), now);
+	}
+}
+
+void RA3Suppression::reset()
+{
+	s_ra3Entries.clear();
+	s_ra3Objects.clear();
+}
+
+Bool RA3Suppression::isSuppressed(const Object *obj)
+{
+	if (obj == nullptr)
+		return FALSE;
+	std::map<ObjectID, RA3SuppressionState>::const_iterator it = s_ra3Objects.find(obj->getID());
+	return it != s_ra3Objects.end() && it->second.on;
 }

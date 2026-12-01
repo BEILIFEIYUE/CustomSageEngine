@@ -2681,6 +2681,17 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 				crushing.setObjectID( crusherMe->getID() );
 				TheAudio->addAudioEvent( &crushing );
 			}
+			// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 / 7A3AD0) a victim without physics (the crushable obstacles', the
+			// parked cars' UseVehicleStyleCrush) the same way, its kill kept by LogicPhysics::ra3StartPendingCrush
+			// (GGC_RA3_CRUSH_KILLFLAG_OLD=1: vehicleStyleCrush is not for one without physics, as before)
+			else if( victimPhysics == nullptr
+				&& LogicPhysics::ra3StartPendingCrush(crusherMe, crusheeOther, *getVelocity(), getForwardSpeed2D() < 0.0f)
+				&& LogicPhysics::crusherPlaysCrushingSound(crusherMe) )
+			{
+				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound( "SoundCrushing" );
+				crushing.setObjectID( crusherMe->getID() );
+				TheAudio->addAudioEvent( &crushing );
+			}
 			crushIt = FALSE;
 		}
 

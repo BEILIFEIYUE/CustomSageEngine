@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 伤害主路包一（E138 damage package one）：道具只认必杀、弹体用自己的身体、碾压两支 + 倒树，红警自己的机枪压制
+- **现象**：PropBody（树、路灯、围栏、岩石、倒塌物、42 种弹体…）导成 ActiveBody 100，被溅射打掉；弹体一律 100 血；车压车式碾压不带必杀、当场碾压量 = 最大血；中性的树、油桶坦克根本碾不动（同盟规则挡住）；红警 49 把武器的压制（SuppressionNugget）没有受体。原版：PropBody 只认必杀（直接杀、倒树、车压车延迟碾压），弹体用自己的身体；当场碾压 999999 不带必杀；有 ToppleUpdate 的被碰就倒、倒完自杀；压制是全局管理器 + 步兵的 SuppressionUpdate。
+- **依据**：r44_result_C-续 八.1（7A32D0 / 79EA50 / 7A34E0 / 7A3AD0 / 7BCC70 / 7AC690，E1 + E2）、八.2 + r34_results_C R34-10（6F9D90 / 4D99C0 / 4E1110 / 7112B0 / 6F75C0，E2；839170 掩码 4 = 敌方 E1、属性 29 E2）。
+- **改动**：规则 4 下 5 个开关 GGC_RA3_PROPBODY_OLD / GGC_RA3_PROJ_BODY_OLD / GGC_RA3_CRUSH_KILLFLAG_OLD / GGC_RA3_TOPPLE_OLD / GGC_RA3_SUPPRESSION_OLD（全 = 1 同 HEAD），13 个文件，没有新池类（790）。导入只多写 RA3PropBody / RA3ProjectilePropBody / RA3ProjectileMaxHealth / RA3ProjectileInitialHealth；ActiveBody 不带 m_kill 的伤害、治疗对 PropBody 无效；弹体起爆自杀带 m_kill（DETONATE_CALLS_KILL = 79EA50）；ra3CrushKill 延迟支带 m_kill、当场支 999999、CrushWeapon 当场不看 prop；没物理的车压车式受害者（岩石、停着的车）计时放 LogicPhysics 旁表；ToppleUpdate 从资产读，碰到就 kill(TOPPLED)、不看同盟规则；RA3Suppression（CC3SuppressionUpdate.h / .cpp 里的静态类，不是模块）：nugget 加条目、每帧减帧、Object 构造登记有 SuppressionUpdate 的物体每 15 帧看一次、挂 Modifier_Test_Suppression（首次不设截止，照原版）。STAND-IN：延迟碾压与压制都在物体更新前跑、KillWhenToppled 当场杀、第一次看在下一帧、不存档。场景动词 suppress、expect suppressed。
+- **场景**：新 propbody_splash、propbody_crush、propbody_vehcrush（Snow Plow）、proj_body、suppress、suppress_nugget（d、o 都过）；现有场景期望没动。
+- **冒烟 e138dms1**（h 用 e134yds1，第二轮定稿）：编译过、无新警告；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差；6 个新场景 d、o 都过；o = h（g3 / sg / g4 / br / ax，CRC 和失败行都 0 差）；d 的 CRC 变化只记录（g4 29、ax 26、br 6、ai 14、m4n）；无新红（g4 aitransport 27 是 RP21 列过的随机推移行）。第一轮查出 PropBody 弹体起爆不死、越积越多（battle5k 超时），第二轮加 detonate 必杀后恢复。
+
 ### 红警 3 · 建造场边造边扣包（E134 yard package）：盟军排楼不扣、逐步扣，苏联放下后按展开扣、没钱停楼、右键暂停 / 取消
 - **现象**：建造场排楼就扣全价、取消退全价；苏联楼放下即出队、按 HEAD 自己的展开走完；原版排楼不查钱，每步扣一点（钱不够那步不走），苏联楼放下前不扣、放下后边展开边扣、没钱展开也停，展开中右键先停后取消（楼炸掉、按血量退已付），展开完才出队。
 - **依据**：r43_result_C-续 九（723F50 / 70F440 / 7993D0，E1 + E2；t42u 盟军电厂 6 / 11 / … / 48、t43y 退 800，E3）；r44_result_A-续 九（7BA770 / 7CE3C0 / 7ABA60 / 757AD0 / 6F6E80，E1 + E2；t24-y 990 / 993 / 994 / 997 / 998、t44y，E3）。

@@ -1,0 +1,55 @@
+# suppress (rules 4, E138 12-01, the damage package one; GGC_RA3_SUPPRESSION_OLD; claude_docs/dmgpkg1_1201.md): NBM-3 / NUG-1 / M-05
+# (r34_results_C R34-10, E2; r44_result_C-cont 8.2). Red Alert 3's suppression (RA3Suppression): a SuppressionNugget's entry is kept
+# for the firer's player (6F9D90: trunc(ceil(15 x seconds)) frames, a frame less each logic frame); an infantryman's
+# SuppressionUpdate (BaseInfantry: UpdateDelay 1 s = 15 frames, Suppressability 50, SuppressionDuration 5 s = 75 frames) adds up
+# the entries of its enemies' players within their radius (2-D; the data's TaperOff -1, Arc 360) and is suppressed at
+# Suppressability x SUPPRESSABILITY (29) or more: Modifier_Test_Suppression on (ARMOR 0.75, SPEED 0.75); the first look that finds
+# it does not set the end frame (the original's), so one look's hit ends at the next look. Entries put by the test's cheat
+# "<unit> suppress <amount> <seconds> <radius> near <unit> 0 0" (the firer: my Hammer s):
+#   c1 (an enemy conscript) 50 for 5 s: suppressed, kept 75 frames from the last look that found it; m1 (mine, beside it): never
+#      (only the enemies' entries count: 839170(player, 4), R44C-22)
+#   c2 (an enemy conscript) 50 for 1 s (15 frames): one look finds it: suppressed till the next look (15 frames)
+#   c3 (an enemy conscript, Unit_Heroic: SUPPRESSABILITY 3, 150): 100: not; another 50 later: 150, suppressed
+# =1: none suppressed, never the modifier. The frames are ours: the scenario's t = the logic frame - 2; the looks at f3, 18, 33 ...
+# (every 15 from the frame after it was made); the entries put at f7 (75 frames: gone at f82; 15: gone at f22): c1 on at f18 (its
+# end frame set from f33 on: 108, 123, 138, 153), off at f168; c2 on at f18, off at f33; c3 on at f48 (the second entry at f42).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s me SovietAntiVehicleVehicleTech1 near start -420 -400 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry near start -200 -300 facing 180
+0: spawn m1 me SovietAntiInfantryInfantry near c1 0 8 facing 180
+0: spawn c2 enemy SovietAntiInfantryInfantry near start -200 -100 facing 180
+0: spawn c3 enemy SovietAntiInfantryInfantry near start -200 100 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+3: c3 addmodifier Unit_Heroic
+5: s suppress 50 5 20 near c1 0 0
+5: s suppress 50 1 20 near c2 0 0
+5: s suppress 100 5 20 near c3 0 0
+every 15: report c1 m1 c2 c3
+10: expect c1 notsuppressed
+10: expect c2 notsuppressed
+20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 suppressed
+20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 modified Modifier_Test_Suppression
+20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 modifier ARMOR = 0.75
+20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 modifier SPEED = 0.75
+20: ifr4old GGC_RA3_SUPPRESSION_OLD expect c1 notsuppressed
+20: ifr4old GGC_RA3_SUPPRESSION_OLD expect c1 unmodified Modifier_Test_Suppression
+20: expect m1 notsuppressed
+20: expect m1 unmodified Modifier_Test_Suppression
+20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c2 suppressed
+20: ifr4old GGC_RA3_SUPPRESSION_OLD expect c2 notsuppressed
+20: expect c3 notsuppressed
+35: expect c2 notsuppressed
+35: expect c2 unmodified Modifier_Test_Suppression
+40: s suppress 50 5 20 near c3 0 0
+50: ifr4new GGC_RA3_SUPPRESSION_OLD expect c3 suppressed
+50: ifr4old GGC_RA3_SUPPRESSION_OLD expect c3 notsuppressed
+100: expect m1 notsuppressed
+160: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 suppressed
+160: ifr4old GGC_RA3_SUPPRESSION_OLD expect c1 notsuppressed
+170: expect c1 notsuppressed
+170: expect c1 unmodified Modifier_Test_Suppression
+170: expect m1 notsuppressed
+175: quit

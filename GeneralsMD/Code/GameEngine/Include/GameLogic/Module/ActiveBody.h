@@ -55,6 +55,16 @@ public:
 	UnsignedInt m_subdualDamageHealRate;		///< Every this often, we drop subdual damage...
 	Real m_subdualDamageHealAmount;					///< by this much.
 
+	// OpenCNC (rules 4, E138 12-01, NBM-2 / GOC-1 / R44C-1: PropBody's body interface 7A32D0, E1 + E2) a Red Alert 3 PropBody: a hit
+	// counts only with its kill flag (DamageInfoInput::m_kill: Object::kill, the vehicle-style crush, the topple), nothing else
+	// (no damage, no healing): an object's RA3PropBody (GGC_RA3_PROPBODY_OLD), a projectile's RA3ProjectilePropBody
+	// (GGC_RA3_PROJ_BODY_OLD); (NBM-2 (b) / R34-20) a projectile's own health, RA3ProjectileMaxHealth / RA3ProjectileInitialHealth
+	// (0: none; GGC_RA3_PROJ_BODY_OLD). Read only under rules 4
+	Bool m_ra3PropBody = FALSE;
+	Bool m_ra3ProjPropBody = FALSE;
+	Real m_ra3ProjMaxHealth = 0.0f;
+	Real m_ra3ProjInitialHealth = 0.0f;
+
 	ActiveBodyModuleData();
 
 	static void buildFieldParse(MultiIniFieldParse& p);

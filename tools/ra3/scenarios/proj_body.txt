@@ -1,0 +1,35 @@
+# proj_body (rules 4, E138 12-01, the damage package one; GGC_RA3_PROJ_BODY_OLD; claude_docs/dmgpkg1_1201.md): NBM-2 (b) / R34-20.
+# A projectile has its own GameObject's body (7A32D0 / ActiveBody_ctor 7934C0, E1 + E2; data E3), not ActiveBody 100 for all:
+#   f: the balloon bomb's falling bomb (JapanFallingBalloonBomb, ActiveBody 1000; JapanBalloonFallingBombWeapon) found the frame it
+#      is fired: full health 1000, 150 UNRESISTABLE leaves 850 (=1: 100, dead)
+#   s: the Hammer's shell (SovietAntiVehicleVehicleTech1TankProjectile, PropBody) found the frame it is fired: 1000 UNRESISTABLE
+#      leaves it as it is (=1: dead); killed: dead (both)
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn b me SovietAntiVehicleVehicleTech1 near start -420 -300 facing 0
+0: spawn t enemy SovietAntiVehicleVehicleTech1 near b 140 0 facing 180
+0: spawn h me SovietAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near h 140 0 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+10: b fire RA3_JapanBalloonFallingBombWeapon t
+10: find f JapanFallingBalloonBomb near b 0 0
+10: report f
+10: ifr4new GGC_RA3_PROJ_BODY_OLD expect f maxhealth = 1000
+10: ifr4old GGC_RA3_PROJ_BODY_OLD expect f maxhealth = 100
+10: f damage 150 UNRESISTABLE by t
+10: ifr4new GGC_RA3_PROJ_BODY_OLD expect f health = 850
+10: ifr4old GGC_RA3_PROJ_BODY_OLD expect f dead
+11: report f
+12: report f
+20: h fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon t2
+20: find s SovietAntiVehicleVehicleTech1TankProjectile near h 0 0
+20: report s
+20: s damage 1000 UNRESISTABLE by t2
+20: ifr4new GGC_RA3_PROJ_BODY_OLD expect s alive
+20: ifr4new GGC_RA3_PROJ_BODY_OLD expect s health = 100
+20: ifr4old GGC_RA3_PROJ_BODY_OLD expect s dead
+20: s kill
+20: expect s dead
+40: quit
