@@ -246,7 +246,7 @@ public:
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
-class RA3ConstructionQueue : public UpdateModule
+class RA3ConstructionQueue : public UpdateModule, public DieModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ConstructionQueue, "RA3ConstructionQueue" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ConstructionQueue, RA3ConstructionQueueModuleData )
@@ -259,6 +259,15 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	static RA3ConstructionQueue *of(const Object *obj);
+	/// OpenCNC (rules 4, E134 12-01, the yard package; r43_result_C-cont 9 / r44_result_A-cont 9S; 723F50 / 70F440 / 7993D0 /
+	/// 7BA770 / 7CE3C0 / 7ABA60 / 757AD0 E1 + E2, t42u / t43y / t24-y / t44y E3) a building paid for as it is built, one step
+	/// a frame (GGC_RA3_YARD_PAY_OLD=1: all of it when it starts, as before); a BuildTime 0 one (the Soviets') paid as it unpacks
+	/// once put down, its entry kept till then (GGC_RA3_YARD_UNPACK_OLD=1, or YARD_PAY's: as before)
+	static Bool ra3YardPayOn();
+	static Bool ra3YardUnpackOn();
+	/// (E134; 757AD0, E2) the player's left click on the building's button (MSG_RA3_CONSTRUCT): under ra3YardPayOn one paused
+	/// (the yard's queue: its unpacking building; one on hold) goes on first, nothing queued then; else start
+	const char *ra3LeftClick(const ThingTemplate *what);
 
 	/// starts building it (its queue free, a command for it, the prerequisites, the money: taken now); null when it
 	/// does, else why not. (R6.10 (3)) The announcer: its queue busy (cannotBuildDueToFullBuildQueue)
@@ -293,16 +302,15 @@ public:
 	/// (R7.5) its queues (the interface): how many, and what each builds (nullptr: nothing), how far (0..1), on hold
 	Int queueCount() const { return m_slotCount; }
 	const AsciiString &queueName(Int i) const { return m_slots[i].queue; }
-	const ThingTemplate *queueWhat(Int i, Real *progress = nullptr, Bool *held = nullptr) const
-	{
-		if (progress)
-			*progress = m_slots[i].progress;
-		if (held)
-			*held = m_slots[i].held;
-		return m_slots[i].what;
-	}
+	/// (E134) withPlaced: also one put down and unpacking (its entry kept: ra3YardUnpackOn), as the interface shows it; else
+	/// none there (the building itself counts)
+	const ThingTemplate *queueWhat(Int i, Real *progress = nullptr, Bool *held = nullptr, Bool withPlaced = FALSE) const;
 
 	virtual UpdateSleepTime update() override;
+	/// (rules 4, E134; 6DA9A0 / 7993D0 with +0x113, E2) the yard destroyed: everything cancelled (a = 3; GGC_RA3_YARD_PAY_OLD=1:
+	/// nothing, as before)
+	virtual DieModuleInterface* getDie() override { return this; }
+	virtual void onDie( const DamageInfo *damageInfo ) override;
 
 private:
 	struct Slot
@@ -311,9 +319,31 @@ private:
 		const ThingTemplate *what;
 		Real progress;   ///< 0..1
 		Bool held;       ///< (R6.10 (3)) on hold
+		// (rules 4, E134) the original's entry: p 0..100 (+0x1C), the price when queued (+0x30), paid (+0x68), the building put
+		// down (+0xEC), the entry's number (+24) and the queue's next; the gate (the module's +0x130: 0 = paused for the money)
+		Real ra3P = 0.0f;
+		UnsignedInt ra3Cost = 0;
+		UnsignedInt ra3Paid = 0;
+		ObjectID ra3Placed = INVALID_ID;
+		UnsignedInt ra3Entry = 0;
+		UnsignedInt ra3Gate = 0;
+		UnsignedInt ra3NextEntry = 0;
 	};
 	Slot m_slots[MAX_QUEUES];
 	Int m_slotCount;
+	UnsignedInt m_ra3StepFrame = ~0u;	///< (E134) the frame its queues were last stepped
+
+	UpdateSleepTime ra3Update();
+	Bool ra3HasWork() const;
+	void ra3StepQueues();
+	void ra3StepPlaced(Slot &s, Player *player);
+	Bool ra3PlacedPaused(const Slot &s) const;
+	Slot *ra3SlotFor(const ThingTemplate *what);
+	const char *ra3RightClick(Slot &s);
+	Bool ra3Resume757(const ThingTemplate *what);
+	void ra3Cancel(Slot &s, Int a);
+	void ra3CancelOrPause(Slot &s, Int a);
+	static void ra3ClearSlot(Slot &s);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -347,6 +377,17 @@ public:
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	/// (S-A3c; 741020 / 7410F0) a disable of that type has begun (on) / ended on obj (Object::setDisabledUntil, clearDisabled)
 	static void ra3NoteDisabled( Object *obj, DisabledType type, Bool on );
+	/// (rules 4, E134; 6F6E80, E1 + E2) how far it has unpacked, 0..1: (now - its begin, or the pause's frame - its begin while
+	/// paused) / its frames; 0 not begun
+	Real ra3Fraction() const;
+	/// (E134; 746730 -> 6F70D0 / 7467A0 -> 6F7160, E1) the yard's pause (the money short, or the player's right click) and its
+	/// end: the same fields as a disable's (S-A3c)
+	void ra3YardPause();
+	void ra3YardResume();
+	Bool ra3YardPaused() const { return m_paused; }
+	/// (E134, STAND-IN) the health it would have now undamaged: ours grows from 1 as it unpacks (the original's 758F70 / 775270
+	/// do not touch it, r35 B R35-07); the cancel's health ratio against it (7ABA60's current / full)
+	Real ra3UndamagedHealth() const;
 
 private:
 	Bool m_active;
@@ -355,6 +396,7 @@ private:
 	UnsignedInt m_startFrame;	///< (S-A3b) the frame begin() ran (rules 4: finished at it + the time; ~0u: not known, a version 1 save)
 	Bool m_paused;	///< (S-A3c) paused by a disable (the original's +0x45)
 	UnsignedInt m_pauseFrame;	///< (S-A3c) the frame the pause began (+0x40; 0: none)
+	Real m_ra3RampHealth = 0.0f;	///< (E134) its health undamaged: 1 at the begin, the steps added
 };
 
 //-------------------------------------------------------------------------------------------------

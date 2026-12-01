@@ -30,6 +30,7 @@
 #include "Common/RA3OriginalReplay.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
+#include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
@@ -1414,6 +1415,64 @@ void RA3ConstructionQueueModuleData::buildFieldParse(MultiIniFieldParse &p)
 	p.add(dataFieldParse);
 }
 
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E134 12-01, the yard package: claude_docs/yardpkg_1201.md; r43_result_C-cont 9, r44_result_A-cont 9S,
+// t24y_decode 4). The original's queue entry (723F50 / 70F440 / 7993D0 / 7BA770, E1 + E2; t42u / t43y / t24-y / t44y, E3):
+// queued without the money and not paid then; each frame a step (7BA770 -> 70F440): p += 100 / frames (single precision),
+// paid what p comes to (min(price, ceil(f32(f32(price x p) x 0.01f))), as E90's units) less what is paid; short of that the
+// step is not made. A BuildTime 0 building (the Soviets') is ready at once and not paid; put down, its entry stays and is paid
+// by its unpack's fraction (6F6E80); short, its unpack is paused (the gate 0), paid again, resumed (the gate 0 only: a
+// player's pause sets none). GGC_RA3_YARD_PAY_OLD=1: as before (all paid when it starts, all back when cancelled);
+// GGC_RA3_YARD_UNPACK_OLD=1: a BuildTime 0 building paid in its one step, the entry gone when it is put down
+//-------------------------------------------------------------------------------------------------
+Bool RA3ConstructionQueue::ra3YardPayOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_PAY_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3ConstructionQueue::ra3YardUnpackOn()
+{
+	if (!ra3YardPayOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_UNPACK_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+namespace
+{
+/// (E134, STAND-IN: the original pays by its update arrays' order, t44y: 976 before 977) every queue, so that a player's
+/// queues step in their yards' IDs' order (RA3ConstructionQueue::ra3Update)
+std::vector<RA3ConstructionQueue *> s_ra3Queues;
+
+/// (E134; 7BA770 / 7993D0 test +0xD0 bit 21, E2) KindOf ACTIVATE_AFTER_UNPACK (149) in the current game's table
+Bool ra3ActivateAfterUnpack(const ThingTemplate *t)
+{
+	static const Sage::EnumName *s_kinds = nullptr;
+	static Int s_bit = -1;
+	if (s_kinds != Sage::KindOfNames)
+	{
+		s_kinds = Sage::KindOfNames;
+		s_bit = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+	}
+	return t != nullptr && t->hasRA3KindOfBit(s_bit);
+}
+
+/// (E134; 70F440, as E90's units in ProductionUpdate::update) what p (0..100) comes to of the price: the x87 at single
+/// precision, never more than the price
+Int ra3Due(UnsignedInt cost, Real p)
+{
+	Real share = INT_TO_REAL((Int)cost) * p;
+	share = share * 0.01f;
+	Int due = (Int)(Real)ceil((double)share);
+	if (due > (Int)cost)
+		due = (Int)cost;
+	return due;
+}
+}
+
 RA3ConstructionQueue::RA3ConstructionQueue( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
 	const std::vector<AsciiString> &queues = getRA3ConstructionQueueModuleData()->m_queues;
@@ -1426,11 +1485,13 @@ RA3ConstructionQueue::RA3ConstructionQueue( Thing *thing, const ModuleData *modu
 		m_slots[m_slotCount].held = FALSE;
 		++m_slotCount;
 	}
+	s_ra3Queues.push_back(this);	// (E134, the payment's order)
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
 RA3ConstructionQueue::~RA3ConstructionQueue()
 {
+	s_ra3Queues.erase(std::remove(s_ra3Queues.begin(), s_ra3Queues.end(), this), s_ra3Queues.end());	// (E134)
 }
 
 RA3ConstructionQueue *RA3ConstructionQueue::of(const Object *obj)
@@ -1471,7 +1532,8 @@ const char *RA3ConstructionQueue::whyNot(const ThingTemplate *what, Int *slotInd
 	if (!TheBuildAssistant->isPossibleToMakeUnit(yard, what))
 		return "no command for it or a prerequisite missing";
 	Player *player = yard->getControllingPlayer();
-	if ((UnsignedInt)what->calcCostToBuild(player) > player->getMoney()->countMoney())
+	// (rules 4, E134; 723F50, E1: no money read) under ra3YardPayOn queued without the money (paid step by step: update)
+	if (!ra3YardPayOn() && (UnsignedInt)what->calcCostToBuild(player) > player->getMoney()->countMoney())
 		return "not enough money";
 	return nullptr;
 }
@@ -1491,10 +1553,17 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
 	const UnsignedInt cost = what->calcCostToBuild(player);
-	player->getMoney()->withdraw(cost);
+	// (rules 4, E134; 723F50, E1) under ra3YardPayOn nothing paid now: the price noted (+0x30), paid step by step (update)
+	if (!ra3YardPayOn())
+		player->getMoney()->withdraw(cost);
 	slot->what = what;
 	slot->progress = 0;
 	slot->held = FALSE;
+	slot->ra3P = 0.0f;
+	slot->ra3Cost = cost;
+	slot->ra3Paid = 0;
+	slot->ra3Placed = INVALID_ID;
+	slot->ra3Entry = ++slot->ra3NextEntry;
 	setWakeFrame(yard, UPDATE_SLEEP_NONE);
 	refreshConstructing();
 	// (R6.9 (3)) the announcer: its construction started (its EvaEventArray)
@@ -1519,6 +1588,15 @@ RA3ConstructionQueue::State RA3ConstructionQueue::stateOf(const ThingTemplate *w
 
 const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
 {
+	// (rules 4, E134; 7993D0 with a = 1, E1 + E2) what is paid back (one put down: 7ABA60: paused, cancelled; else paused)
+	if (ra3YardPayOn())
+	{
+		Slot *s = ra3SlotFor(what);
+		if (!s)
+			return "not building it";
+		ra3Cancel(*s, 1);
+		return nullptr;
+	}
 	for (Int i = 0; i < m_slotCount; ++i)
 		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
 		{
@@ -1539,6 +1617,17 @@ const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
 
 const char *RA3ConstructionQueue::hold(const ThingTemplate *what, Bool onHold)
 {
+	// (rules 4, E134) on: the right click (4F23E0 case 520: one put down 7ABA60, else 6DA800: one going on hold, else cancelled);
+	// off: 757AD0 (the left click's first half: one paused goes on)
+	if (ra3YardPayOn())
+	{
+		Slot *s = ra3SlotFor(what);
+		if (!s)
+			return "not building it";
+		if (onHold)
+			return ra3RightClick(*s);
+		return ra3Resume757(what) ? nullptr : "not on hold";
+	}
 	for (Int i = 0; i < m_slotCount; ++i)
 		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
 		{
@@ -1559,6 +1648,10 @@ const char *RA3ConstructionQueue::hold(const ThingTemplate *what, Bool onHold)
 
 Bool RA3ConstructionQueue::isOnHold(const ThingTemplate *what) const
 {
+	// (rules 4, E134) one put down: its building's unpack paused (the yard's pause or a disable's)
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what) && m_slots[i].ra3Placed != INVALID_ID)
+			return ra3PlacedPaused(m_slots[i]);
 	for (Int i = 0; i < m_slotCount; ++i)
 		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
 			return m_slots[i].held;
@@ -1567,6 +1660,14 @@ Bool RA3ConstructionQueue::isOnHold(const ThingTemplate *what) const
 
 void RA3ConstructionQueue::cancelAll()
 {
+	// (rules 4, E134; 7993D0 with +0x113: a = 3, r44 9S.4, E2) all cancelled, one put down too (killed, its paid back by health)
+	if (ra3YardPayOn())
+	{
+		for (Int i = 0; i < m_slotCount; ++i)
+			if (m_slots[i].what)
+				ra3Cancel(m_slots[i], 3);
+		return;
+	}
 	for (Int i = 0; i < m_slotCount; ++i)
 		if (m_slots[i].what)
 			cancel(m_slots[i].what);
@@ -1576,7 +1677,7 @@ void RA3ConstructionQueue::refreshConstructing()
 {
 	Bool any = FALSE;
 	for (Int i = 0; i < m_slotCount; ++i)
-		any = any || m_slots[i].what != nullptr;
+		any = any || (m_slots[i].what != nullptr && m_slots[i].ra3Placed == INVALID_ID);	// (E134: until it is put down)
 	Object *yard = getObject();
 	const Drawable *draw = yard->getDrawable();
 	const Bool now = draw && draw->getModelConditionFlags().test(MODELCONDITION_ACTIVELY_CONSTRUCTING);
@@ -1588,6 +1689,9 @@ void RA3ConstructionQueue::refreshConstructing()
 
 UpdateSleepTime RA3ConstructionQueue::update()
 {
+	// (rules 4, E134) a step a frame as the original's (ra3Update); GGC_RA3_YARD_PAY_OLD=1: as before
+	if (ra3YardPayOn())
+		return ra3Update();
 	Bool building = FALSE;
 	Player *player = getObject()->getControllingPlayer();
 	for (Int i = 0; i < m_slotCount; ++i)
@@ -1646,8 +1750,21 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	obj->setPosition(&ground);
 	TheAI->pathfinder()->addObjectToPathfindMap(obj);
 	player->onStructureCreated(yard, obj);
-	slot->what = nullptr;
-	slot->progress = 0;
+	// (rules 4, E134; 7CE3C0, E2) a BuildTime 0 building under ra3YardUnpackOn: its entry stays, the building noted (+0xEC),
+	// the gate its number (7CE51E); paid as it unpacks (ra3StepPlaced). Else gone, as before
+	if (ra3YardUnpackOn() && what->calcTimeToBuild(player) <= 0)
+	{
+		slot->ra3Placed = obj->getID();
+		slot->ra3Gate = slot->ra3Entry;
+		slot->ra3P = 0.0f;
+		slot->progress = 0;
+		setWakeFrame(yard, UPDATE_SLEEP_NONE);
+	}
+	else
+	{
+		slot->what = nullptr;
+		slot->progress = 0;
+	}
 	refreshConstructing();
 	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
 		unpack->begin(yard);
@@ -1855,6 +1972,16 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 				break;
 			player->getMoney()->withdraw(cost);
 		}
+		// (rules 4, E134, STAND-IN: the original's wall builder and 7A3130 not mapped) the first piece: what is not paid yet
+		// (a BuildTime 0 piece under ra3YardUnpackOn), now; short of it, none put down
+		else if (ra3YardPayOn() && slot->ra3Paid < slot->ra3Cost)
+		{
+			const UnsignedInt rest = slot->ra3Cost - slot->ra3Paid;
+			if (rest > player->getMoney()->countMoney())
+				return "not enough money";
+			player->getMoney()->withdraw(rest, FALSE);
+			slot->ra3Paid += rest;
+		}
 		TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 		Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 		obj->setProducer(yard);
@@ -1886,6 +2013,319 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 	return nullptr;
 }
 
+const ThingTemplate *RA3ConstructionQueue::queueWhat(Int i, Real *progress, Bool *held, Bool withPlaced) const
+{
+	const Slot &s = m_slots[i];
+	// (rules 4, E134) one put down and unpacking: only when asked (the interface's button: how far, paused); the rest (the
+	// AI, the counts) see the building itself, as before
+	if (s.ra3Placed != INVALID_ID && !withPlaced)
+	{
+		if (progress)
+			*progress = 0;
+		if (held)
+			*held = FALSE;
+		return nullptr;
+	}
+	if (progress)
+		*progress = s.progress;
+	if (held)
+		*held = s.ra3Placed != INVALID_ID ? ra3PlacedPaused(s) : s.held;
+	return s.what;
+}
+
+void RA3ConstructionQueue::onDie( const DamageInfo * /*damageInfo*/ )
+{
+	// (rules 4, E134; 6DA9A0 -> 7993D0 with +0x113, r44 9S.4, E2) the yard destroyed: everything cancelled (a = 3). STAND-IN:
+	// when (our die modules' turn)
+	if (ra3YardPayOn())
+		cancelAll();
+}
+
+const char *RA3ConstructionQueue::ra3LeftClick(const ThingTemplate *what)
+{
+	// (rules 4, E134; 4F23E0 case 519 / 517 -> 757AD0 first, E1 + E2: changed, nothing queued)
+	if (ra3YardPayOn() && ra3Resume757(what))
+		return nullptr;
+	return start(what);
+}
+
+/// (rules 4, E134; 7BA770, E1 + E2) a step of each queue a frame; a player's queues in their yards' IDs' order (STAND-IN: those
+/// of smaller IDs not stepped this frame first; t44y E3: 976's before 977's)
+UpdateSleepTime RA3ConstructionQueue::ra3Update()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3StepFrame != now)
+	{
+		Object *me = getObject();
+		const Player *player = me->getControllingPlayer();
+		std::vector<RA3ConstructionQueue *> first;
+		for (RA3ConstructionQueue *q : s_ra3Queues)
+		{
+			const Object *o = q->getObject();
+			if (q != this && q->m_ra3StepFrame != now && o != nullptr && o->getControllingPlayer() == player &&
+				o->getID() < me->getID() && !o->isDestroyed() && !o->getDisabledFlags().any() && q->ra3HasWork())
+				first.push_back(q);
+		}
+		std::sort(first.begin(), first.end(), [](const RA3ConstructionQueue *a, const RA3ConstructionQueue *b)
+			{ return a->getObject()->getID() < b->getObject()->getID(); });
+		for (RA3ConstructionQueue *q : first)
+			q->ra3StepQueues();
+		ra3StepQueues();
+	}
+	return ra3HasWork() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
+}
+
+Bool RA3ConstructionQueue::ra3HasWork() const
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && (m_slots[i].ra3Placed != INVALID_ID || (!m_slots[i].held && m_slots[i].progress < 1.0f)))
+			return TRUE;
+	return FALSE;
+}
+
+/// (rules 4, E134; 70F440, E1 + E2: upg42 / bridge20; t42u E3: the Allied power plant's 6 / 11 / ... / 48) each queue's step
+void RA3ConstructionQueue::ra3StepQueues()
+{
+	m_ra3StepFrame = TheGameLogic->getFrame();
+	Player *player = getObject()->getControllingPlayer();
+	if (!player)
+		return;
+	Money *money = player->getMoney();
+	for (Int i = 0; i < m_slotCount; ++i)
+	{
+		Slot &s = m_slots[i];
+		if (!s.what)
+			continue;
+		if (s.ra3Placed != INVALID_ID)
+		{
+			ra3StepPlaced(s, player);
+			continue;
+		}
+		// (6F4B10 held; at 100 it waits to be put down, 70F440 still run: nothing more to pay)
+		if (s.held || s.progress >= 1.0f)
+			continue;
+		// (6F4870: 100 / the frames now, low power or not; BuildTime 0: 100 at once)
+		const Int frames = s.what->calcTimeToBuild(player);
+		Real next = s.ra3P + (frames <= 0 ? 100.0f : 100.0f / INT_TO_REAL(frames));
+		if (next >= 100.0f)
+			next = 100.0f;
+		// (70F440's first branch, T42-4 / t24-y E3: a BuildTime 0 building not put down is not paid for)
+		if (!(frames <= 0 && ra3YardUnpackOn()))
+		{
+			const Int due = ra3Due(s.ra3Cost, next);
+			if ((Int)s.ra3Paid < due)
+			{
+				const UnsignedInt need = (UnsignedInt)due - s.ra3Paid;
+				// (short of it: no step, nothing paid; the announcer's "not enough money" is the local player's: not here)
+				if (money->countMoney() < need)
+					continue;
+				money->withdraw(need, FALSE);
+				s.ra3Paid += need;
+			}
+		}
+		s.ra3P = next;
+		s.progress = next / 100.0f;
+		if (s.progress >= 1.0f)
+		{
+			s.progress = 1.0f;
+			// (R6.9 (3)) the announcer: construction complete
+			if (TheEva)
+				TheEva->playRA3Of(s.what, "productionComplete", player);
+		}
+	}
+}
+
+/// (rules 4, E134; 7BA770 / 70F440, r44 9S.2, E1 + E2; t24-y / t44y E3) one put down: p = its unpack's fraction x 100, paid by
+/// the same formula; short: the gate 0, its unpack paused (KindOf ACTIVATE_AFTER_UNPACK), p and paid as they were (the
+/// building a step ahead of what is paid); paid: a building paused with the gate 0 goes on, the gate its number (a player's
+/// pause keeps its gate: not resumed); at 100 the entry ends. The building gone, dead or sold (799390, E2): the entry ends,
+/// nothing back (STAND-IN: seen here)
+void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
+{
+	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
+	if (!b || b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_SOLD))
+	{
+		ra3ClearSlot(s);
+		refreshConstructing();
+		return;
+	}
+	RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
+	// (STAND-IN: one with no unpack, 1)
+	Real p = (u ? u->ra3Fraction() : 1.0f) * 100.0f;
+	if (p <= 0.0f)
+		p = 0.0f;
+	if (p >= 100.0f)
+		p = 100.0f;
+	const Bool aau = ra3ActivateAfterUnpack(b->getTemplate());
+	const Int due = ra3Due(s.ra3Cost, p);
+	if ((Int)s.ra3Paid < due)
+	{
+		const UnsignedInt need = (UnsignedInt)due - s.ra3Paid;
+		Money *money = player->getMoney();
+		if (money->countMoney() < need)
+		{
+			s.ra3Gate = 0;
+			if (aau && u && !u->ra3YardPaused())
+				u->ra3YardPause();
+			return;
+		}
+		money->withdraw(need, FALSE);
+		s.ra3Paid += need;
+	}
+	s.ra3P = p;
+	s.progress = p / 100.0f;
+	if (aau && u && u->ra3YardPaused() && s.ra3Gate == 0)
+	{
+		u->ra3YardResume();
+		s.ra3Gate = s.ra3Entry;
+	}
+	if (p >= 100.0f)
+	{
+		ra3ClearSlot(s);
+		refreshConstructing();
+	}
+}
+
+Bool RA3ConstructionQueue::ra3PlacedPaused(const Slot &s) const
+{
+	const Object *b = s.ra3Placed != INVALID_ID ? TheGameLogic->findObjectByID(s.ra3Placed) : nullptr;
+	const RA3StructureUnpackUpdate *u = b ? RA3StructureUnpackUpdate::of(b) : nullptr;
+	return u != nullptr && u->ra3YardPaused();
+}
+
+RA3ConstructionQueue::Slot *RA3ConstructionQueue::ra3SlotFor(const ThingTemplate *what)
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+			return &m_slots[i];
+	return nullptr;
+}
+
+/// (rules 4, E134; 4F23E0 case 520, E1: r44 9S.4) BuildTime 0 and put down: 7ABA60(a = 1); else 6DA800: one going (not held,
+/// not done) held; none: cancelled (7993D0)
+const char *RA3ConstructionQueue::ra3RightClick(Slot &s)
+{
+	Player *player = getObject()->getControllingPlayer();
+	if (s.ra3Placed != INVALID_ID && player && s.what->calcTimeToBuild(player) <= 0)
+	{
+		ra3CancelOrPause(s, 1);
+		return nullptr;
+	}
+	if (s.ra3Placed == INVALID_ID && !s.held && s.progress < 1.0f)
+	{
+		s.held = TRUE;
+		// (R6.10 (3)) the announcer: on hold
+		if (TheEva)
+			TheEva->playRA3Of(s.what, "buildOnHold", player);
+		return nullptr;
+	}
+	ra3Cancel(s, 1);
+	return nullptr;
+}
+
+/// (rules 4, E134; 757AD0(the building, 0), E2: r44 9S.5) its queue's gate = the entry going (not held), else 0; BuildTime 0
+/// and a building of the queue unpacking paused: it goes on (no money read, its kind not compared); the same building held:
+/// not held. Whether anything changed
+Bool RA3ConstructionQueue::ra3Resume757(const ThingTemplate *what)
+{
+	const RA3BuildabilityModuleData *d = what ? RA3Buildability::dataOf(what) : nullptr;
+	if (!d)
+		return FALSE;
+	Int found = -1;
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].queue.compareNoCase(d->m_queueType) == 0)
+			found = i;
+	if (found < 0)
+		return FALSE;
+	Slot &s = m_slots[found];
+	s.ra3Gate = s.what && !s.held ? s.ra3Entry : 0;
+	Bool changed = FALSE;
+	Player *player = getObject()->getControllingPlayer();
+	if (s.ra3Placed != INVALID_ID && player && what->calcTimeToBuild(player) <= 0)
+		if (Object *b = TheGameLogic->findObjectByID(s.ra3Placed))
+			if (RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b))
+				if (u->ra3YardPaused())
+				{
+					u->ra3YardResume();
+					changed = TRUE;
+				}
+	if (s.what && s.held && s.what->isEquivalentTo(what))
+	{
+		s.held = FALSE;
+		changed = TRUE;
+	}
+	if (changed)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	return changed;
+}
+
+/// (rules 4, E134; 7993D0, E1 + E2: r43 4-(b)) put down with KindOf ACTIVATE_AFTER_UNPACK: 7ABA60(a); else what is paid back
+/// (the reason 9; the human player's factor 1: 841250, the computers' STAND-IN 1 too) and the entry out
+void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a)
+{
+	if (s.ra3Placed != INVALID_ID && ra3ActivateAfterUnpack(s.what))
+	{
+		ra3CancelOrPause(s, a);
+		return;
+	}
+	Player *player = getObject()->getControllingPlayer();
+	if (player && s.ra3Paid > 0)
+		player->getMoney()->deposit(s.ra3Paid, FALSE, FALSE);
+	// (R6.9 (3)) the announcer: cancelled
+	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+		TheEva->playRA3Of(s.what, "buildCancelled", player);
+	ra3ClearSlot(s);
+	refreshConstructing();
+}
+
+/// (rules 4, E134; 7ABA60, E1: r44 9S.4 / R44A-10; t44y E3: 406 / 496 / 272 back) its building paused (any pause) or a = 3:
+/// back (Int)trunc(paid x min(1, health / full health)) (the reason 15), the entry out, the building killed (UNRESISTABLE,
+/// PRODUCTION_CANCELLED: its death modules run; UNPACKING spares the crew). Else paused (the player's: the gate kept).
+/// STAND-IN: the full health is ra3UndamagedHealth (ours grows as it unpacks); the wall builder's pieces (7A3130) not mapped
+void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
+{
+	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
+	if (!b || b->isEffectivelyDead())
+	{
+		ra3ClearSlot(s);
+		refreshConstructing();
+		return;
+	}
+	RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
+	if (a != 3 && !(u && u->ra3YardPaused()))
+	{
+		if (u)
+			u->ra3YardPause();
+		return;
+	}
+	Real ratio = 0.0f;
+	if (BodyModuleInterface *body = b->getBodyModule())
+	{
+		const Real full = u ? u->ra3UndamagedHealth() : body->getMaxHealth();
+		ratio = full > 0.0f ? std::min(1.0f, body->getHealth() / full) : 0.0f;
+	}
+	const UnsignedInt back = (UnsignedInt)(Int)((double)s.ra3Paid * (double)ratio);
+	Player *player = getObject()->getControllingPlayer();
+	if (player && back > 0)
+		player->getMoney()->deposit(back, FALSE, FALSE);
+	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+		TheEva->playRA3Of(s.what, "buildCancelled", player);
+	ra3ClearSlot(s);
+	refreshConstructing();
+	b->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
+}
+
+void RA3ConstructionQueue::ra3ClearSlot(Slot &s)
+{
+	s.what = nullptr;
+	s.progress = 0;
+	s.held = FALSE;
+	s.ra3P = 0.0f;
+	s.ra3Cost = 0;
+	s.ra3Paid = 0;
+	s.ra3Placed = INVALID_ID;
+}
+
 void RA3ConstructionQueue::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
@@ -1894,10 +2334,11 @@ void RA3ConstructionQueue::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: each queue's building (its name) and how far it is
-	* 2: (R6.10 (3)) whether it is on hold */
+	* 2: (R6.10 (3)) whether it is on hold
+	* 3: (rules 4, E134) the original's entry: p, the price, paid, the building put down, the numbers, the gate; the step's frame */
 void RA3ConstructionQueue::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1913,9 +2354,29 @@ void RA3ConstructionQueue::xfer( Xfer *xfer )
 			xfer->xferBool( &m_slots[i].held );
 		else
 			m_slots[i].held = FALSE;
+		// (3: rules 4, E134)
+		if (version >= 3)
+		{
+			xfer->xferReal( &m_slots[i].ra3P );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Cost );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Paid );
+			xfer->xferObjectID( &m_slots[i].ra3Placed );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Entry );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Gate );
+			xfer->xferUnsignedInt( &m_slots[i].ra3NextEntry );
+		}
+		else if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_slots[i].ra3P = m_slots[i].progress * 100.0f;
+			m_slots[i].ra3Cost = m_slots[i].ra3Paid = 0;
+			m_slots[i].ra3Placed = INVALID_ID;
+			m_slots[i].ra3Entry = m_slots[i].ra3Gate = m_slots[i].ra3NextEntry = 0;
+		}
 		if (xfer->getXferMode() == XFER_LOAD)
 			m_slots[i].what = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name);
 	}
+	if (version >= 3)
+		xfer->xferUnsignedInt( &m_ra3StepFrame );	// (E134)
 }
 
 void RA3ConstructionQueue::loadPostProcess()
@@ -2048,6 +2509,7 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames)
 	obj->setConstructionPercent(0.0f);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->internalChangeHealth(-body->getHealth() + 1.0f);
+	m_ra3RampHealth = 1.0f;	// (E134: ra3UndamagedHealth)
 	// (S-A3c; 758F70, E1) STRUCTURE_UNPACKING only (OVER_WATER: RA3Buildability::settleOnWater); the old way the four
 	if (ra3UnpackPauseOn())
 		obj->setModelConditionState(MODELCONDITION_STRUCTURE_UNPACKING);
@@ -2079,6 +2541,9 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 	// (S-A3c; 775270, E1) paused (ra3NoteDisabled) or 134 / 149 on: nothing, asleep (a disable's end wakes it)
 	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(obj)))
 		return UPDATE_SLEEP_FOREVER;
+	// (rules 4, E134) the yard's pause (ra3YardPause) under GGC_RA3_UNPACK_PAUSE_OLD=1 too
+	if (m_paused && RA3ConstructionQueue::ra3YardUnpackOn())
+		return UPDATE_SLEEP_FOREVER;
 	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
 	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);	// (S-A3)
 	const Int frames = time > 0 ? (Int)time : 1;
@@ -2093,11 +2558,61 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 		obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->internalChangeHealth(body->getMaxHealth() / frames);
+	if (BodyModuleInterface *body = obj->getBodyModule())
+		m_ra3RampHealth = std::min(body->getMaxHealth(), m_ra3RampHealth + body->getMaxHealth() / frames);	// (E134)
 	if (byFrames ? elapsed < (UnsignedInt)frames : obj->getConstructionPercent() < 100.0f)
 		return UPDATE_SLEEP_NONE;
 	m_active = FALSE;
 	complete(obj, TheGameLogic->findObjectByID(m_builder));
 	return UPDATE_SLEEP_FOREVER;
+}
+
+/// (rules 4, E134; 6F6E80, E1 + E2) 0 not begun; (now - begin, or the pause's frame - begin while paused) / its frames, the
+/// unsigned frames divided as doubles, stored as a float, within 0..1
+Real RA3StructureUnpackUpdate::ra3Fraction() const
+{
+	if (m_startFrame == ~0u)
+		return 0.0f;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	const UnsignedInt n = time > 0 ? time : 1;
+	const UnsignedInt e = m_paused ? m_pauseFrame - m_startFrame : TheGameLogic->getFrame() - m_startFrame;
+	Real f = (Real)((double)e / (double)n);
+	if (f < 0.0f)
+		f = 0.0f;
+	if (f > 1.0f)
+		f = 1.0f;
+	return f;
+}
+
+/// (rules 4, E134; 746730 -> 6F70D0, E1) paused, the frame noted; its update sleeps (as a disable's pause, S-A3c)
+void RA3StructureUnpackUpdate::ra3YardPause()
+{
+	m_paused = TRUE;
+	m_pauseFrame = TheGameLogic->getFrame();
+}
+
+/// (rules 4, E134; 7467A0 -> 6F7160, E1) as a disable's end (ra3NoteDisabled): not paused; the begin moved on by the pause's
+/// frames; woken (finished at the begin + its time)
+void RA3StructureUnpackUpdate::ra3YardResume()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_paused = FALSE;
+	if (m_pauseFrame > 0 && m_pauseFrame < now)
+	{
+		if (m_startFrame != ~0u)
+			m_startFrame += now - m_pauseFrame;
+		m_pauseFrame = 0;
+	}
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
+{
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	if (!body)
+		return 0.0f;
+	return m_active ? m_ra3RampHealth : body->getMaxHealth();
 }
 
 void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
@@ -2142,10 +2657,11 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: unpacking, who put it down, how long this time
 	* 2: (S-A3b) the frame it began
-	* 3: (S-A3c) paused, the pause's frame */
+	* 3: (S-A3c) paused, the pause's frame
+	* 4: (rules 4, E134) its health undamaged (ra3UndamagedHealth) */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2166,6 +2682,11 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		m_paused = FALSE;
 		m_pauseFrame = 0;
 	}
+	// (4: rules 4, E134)
+	if (version >= 4)
+		xfer->xferReal( &m_ra3RampHealth );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3RampHealth = getObject()->getBodyModule() ? getObject()->getBodyModule()->getHealth() : 0.0f;
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()

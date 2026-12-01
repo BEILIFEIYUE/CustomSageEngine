@@ -1,0 +1,59 @@
+# Rules 4, the yard package (E134 12-01; claude_docs/yardpkg_1201.md; r43_result_C-cont 9.3, T42-5 / R43C-14; 723F50 / 70F440 /
+# 7993D0 E1, t42u / t43y E3): an Allied construction yard's building is queued without the money (723F50 reads none) and paid
+# for step by step as it is built (70F440: p += 100 / 150 as a float, paid ceil(f32(f32(800 x p) x 0.01f)) each step); short of
+# a step it does not go on and nothing is taken (the money stays below the next step); built, it waits to be put down.
+# A: the Allied power plant (800, 10 s = 150 frames) with 5000: paid 6 / 11 / 16 / 22 / 27 / 32 / 38 / 43 / 48 after steps 1-9
+#    (t42u 0x47619C8, E3), 800 after 150 steps, ready after 151 (the float sum, as E90's units); 4200 left.
+# B: queued with 0 (refused the old way: the money); 400 given: it goes on till the next step is more than is left: 74 steps,
+#    395 paid, 5 left; then nothing more (5 < 6); the old way it was never queued.
+# GGC_RA3_YARD_PAY_OLD=1 (ifr4old): all 800 taken when it starts, as before.
+# Logic frames (timebase 15); "messages: on": a command is carried out the frame after its line. Map: -ra3skirmish
+# map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: spawn ay me AlliedConstructionYard at 1521 2080 facing 90
+0: spawn pp1 me AlliedPowerPlant at 1215 1934 facing 90
+0: spawn pp2 me AlliedPowerPlant at 1215 2234 facing 90
+0: money 5000
+# A
+2: ay build AlliedPowerPlant
+3: expect ay construct AlliedPowerPlant building
+3: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 5000
+3: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 4200
+4: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4994
+5: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4989
+6: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4984
+7: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4978
+8: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4973
+9: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4968
+10: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4962
+11: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4957
+12: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4952
+12: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 4200
+# (step 150 at 153: 800 paid; ready at 154, the 151st)
+153: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4200
+153: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant building
+154: expect ay construct AlliedPowerPlant ready
+154: expect money = 4200
+160: ay place ap AlliedPowerPlant at 1665 1934 facing 0
+160: ay place ap AlliedPowerPlant at 1965 2084 facing 0
+162: expect ap status UNDER_CONSTRUCTION
+162: expect ay construct AlliedPowerPlant none
+162: expect money = 4200
+# B
+170: money 0
+172: ay build AlliedPowerPlant
+174: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant building
+174: ifr4old GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant none
+200: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant building
+200: expect money = 0
+210: money 400
+# (74 steps from 211: 395 paid at 284)
+283: ifr4new GGC_RA3_YARD_PAY_OLD expect money > 5
+284: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 5
+300: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 5
+300: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant building
+400: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 5
+400: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 400
+420: quit

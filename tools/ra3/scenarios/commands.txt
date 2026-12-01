@@ -16,7 +16,8 @@ messages: on
 0: spawn bk me SovietBarracks near start -300 -150 facing 270
 # an Allied power plant (800; 10 s in the yard): held, going on again
 1: ay build AlliedPowerPlant
-3: expect money = 9200
+3: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 9200
+3: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 10000   # (E134 12-01, yard: queued unpaid, its steps later; T42-5 t42u E3)
 3: expect ay construct AlliedPowerPlant building
 60: ay hold AlliedPowerPlant
 62: expect ay construct AlliedPowerPlant held
@@ -32,7 +33,8 @@ messages: on
 # a wall piece (10; a Soviet yard's are ready at once) put down in a line of 8 (7 more paid)
 480: cy build SovietWallPiece
 483: expect cy construct SovietWallPiece ready
-483: expect money = 9190
+483: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 9190
+483: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 9200   # (E134 12-01, yard: a BuildTime 0 piece unpaid till put down; 70F440 E1, T24Y-1)
 484: cy wall w1 SovietWallPiece near start -100 0 to near start 110 0
 487: expect objects SovietWallPiece = 8
 487: expect money = 9120

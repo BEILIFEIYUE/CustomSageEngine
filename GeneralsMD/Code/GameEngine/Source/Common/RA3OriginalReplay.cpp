@@ -45,6 +45,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"	// (T23-14) a factory's queue: on hold or not
+#include "GameLogic/Module/RA3Construction.h"	// (rules 4, E134) the yard's right click
 #include "GameLogic/Weapon.h"
 
 /// OpenCNC (T23-14) the factory's first entry making that unit: 1 on hold, 0 not, -1 none
@@ -649,6 +650,10 @@ Bool carryOut(const Order &order, std::string &note)
 			RA3Commands::postCancelProduce(o, tt);
 		else if (v == "construct")
 			RA3Commands::postConstruct(o, tt);
+		// (rules 4, E134 12-01; r44 9S.4, t24-y E3: 0x08 is the right click, 4F23E0 case 520) the logic decides: one going on
+		// hold, one held or built cancelled (RA3ConstructionQueue::hold on); GGC_RA3_YARD_PAY_OLD=1: cancelled, as before
+		else if (v == "cancelconstruct" && RA3ConstructionQueue::ra3YardPayOn())
+			RA3Commands::postHold(o, tt, nullptr, TRUE);
 		else if (v == "cancelconstruct")
 			RA3Commands::postCancelConstruct(o, tt);
 		else if (readPos(w, 3, p) && w.size() >= 7)

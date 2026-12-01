@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 建造场边造边扣包（E134 yard package）：盟军排楼不扣、逐步扣，苏联放下后按展开扣、没钱停楼、右键暂停 / 取消
+- **现象**：建造场排楼就扣全价、取消退全价；苏联楼放下即出队、按 HEAD 自己的展开走完；原版排楼不查钱，每步扣一点（钱不够那步不走），苏联楼放下前不扣、放下后边展开边扣、没钱展开也停，展开中右键先停后取消（楼炸掉、按血量退已付），展开完才出队。
+- **依据**：r43_result_C-续 九（723F50 / 70F440 / 7993D0，E1 + E2；t42u 盟军电厂 6 / 11 / … / 48、t43y 退 800，E3）；r44_result_A-续 九（7BA770 / 7CE3C0 / 7ABA60 / 757AD0 / 6F6E80，E1 + E2；t24-y 990 / 993 / 994 / 997 / 998、t44y，E3）。
+- **改动**：规则 4 下 2 个开关 GGC_RA3_YARD_PAY_OLD / GGC_RA3_YARD_UNPACK_OLD（全 = 1 同 HEAD）。5 个文件：RA3Construction.h / .cpp（RA3ConstructionQueue 项的已付 / 价 / 放下的楼 / 项编号 / 闸，逐帧扣钱，右键 520 / 左键 757AD0，7ABA60 取消 / 暂停，两条队列按建造场编号，onDie 全取消；RA3StructureUnpackUpdate::ra3Fraction / ra3YardPause / ra3YardResume / ra3UndamagedHealth）、RA3Commands.cpp（左键）、RA3GameAPI.cpp（按钮看得见展开中的项）、RA3OriginalReplay.cpp（0x08 = 右键）。STAND-IN：两条队列次序、取消的满血（我们展开时血从 1 涨）、建造场死时取消的时刻、墙第一段放下时付。
+- **场景**：新 yard_pay_steps、yard_cancel、yard_soviet_pause_cancel、yard_soviet_nomoney、yard_soviet_resume、yard_two_queues（d、o 都过，钱数照 t24-y / t42u）；construction / commands / base1_zone / deploy / sellrepair / walls 的钱和"出队"改 ifr4old / ifr4new，game_soviet 主建筑一座展开完再排下一座、ai_refinery_spot 第二座精炼厂晚些找（地点照旧）（协调方批）。
+- **冒烟 e134yds1**（h 用 e133sws2）：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h，g3 d = h）；6 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 287 CRC 和失败行 0 差，m4n o = h）。只记录（电脑造楼节奏变）：g4 12、ax 12、br 5、ai 10 / 21、m4n。新红只在电脑局的时序行（电脑开局一座主建筑展开完才排下一座，战车工厂晚约 650 帧）：ai_demolish_wall 153、ai_kickbacks_seen 50 / 51、ai_leap_spot 39、ai_passive_target 42 / 43（留给用户）；aiwalls 149 / 150、aikind_tech 35 / 37 保持绿。
+
 ### 红警 3 · 技能小修包（E133 powers' small fixes package）：侦察扫描两点航线照原版、多点命令不逐点查地点、纳米蜂巢罩按环形内圈
 - **现象**：侦察扫描两点命令逻辑只用第一点，从"施放者 → 目标"方向的地图边进来（t24 原版从 P1 背着 P2 的可玩区边进、P2 那侧边出）；单点也造扫描（原版只充能）；多点命令逐点跑地点检查（原版 562 不看）；罩按 EncloseBehavior 半径 300 算"罩里"（原版是 RING 内半径 180 里的格子）。
 - **依据**：r44_result_A-续 八（709EB0 / 85BC70 / 5C61A0 / 6940E0 / 7C8BB0 / 740DF0 / 6F69C0，E1 + E2；t24 段 S 复算 (2, 4462) / (4740.56, 0)，E3）；r44_result_A 五-(a)（8051A0 / 805230，E2）；r44_result_A-续 六-(a)（6A8EB0 → 687C50，E1 + E2）。

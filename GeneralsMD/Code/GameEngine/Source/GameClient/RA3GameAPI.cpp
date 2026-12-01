@@ -762,7 +762,7 @@ int gConstruction(lua_State *L)
 	{
 		Real progress = 0;
 		Bool held = FALSE;
-		const ThingTemplate *what = cq->queueWhat(i, &progress, &held);
+		const ThingTemplate *what = cq->queueWhat(i, &progress, &held, TRUE);	// (rules 4, E134: one unpacking, its entry kept)
 		lua_createtable(L, 0, 5);
 		setString(L, "queue", cq->queueName(i).str());
 		if (what)

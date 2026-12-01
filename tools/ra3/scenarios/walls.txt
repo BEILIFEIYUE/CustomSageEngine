@@ -12,7 +12,8 @@
 0: spawn cy me SovietConstructionYard near start 0 300 facing 270
 1: cy build SovietWallPiece
 3: expect cy construct SovietWallPiece ready
-3: expect money = 990
+3: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 990
+3: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1000   # (E134 12-01, yard: a BuildTime 0 piece unpaid till put down; 70F440 E1)
 # a line of 8 pieces 30 apart (210 long): the first the yard's, 7 more paid now
 5: cy wall w1 SovietWallPiece near start -100 0 to near start 110 0
 7: expect cy construct SovietWallPiece none

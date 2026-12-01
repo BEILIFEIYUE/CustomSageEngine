@@ -75,14 +75,17 @@ faction: Allies Soviet
 155: expect op status UNDER_CONSTRUCTION
 175: expect op nostatus UNDER_CONSTRUCTION
 260: sc place p1 SovietPowerPlant near start 0 1400 facing 270
-261: expect sc construct SovietPowerPlant none
+261: ifr4old GGC_RA3_YARD_UNPACK_OLD expect sc construct SovietPowerPlant none
+261: ifr4new GGC_RA3_YARD_UNPACK_OLD expect sc construct SovietPowerPlant building   # (E134 12-01, yard: the entry kept while it unpacks; T42-4)
 261: expect p1 status UNDER_CONSTRUCTION
 # a crane: two more queues of its own, at the same time as the yard's
 160: cr build SovietPowerPlant
 161: expect cr construct SovietPowerPlant ready
 161: expect sc construct SovietPowerPlant ready
-161: expect money = 8400
+161: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 8400
+161: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 10000   # (E134 12-01, yard: Soviet plants unpaid till put down; T24Y-1 t24-y E3)
 165: cr place p2 SovietPowerPlant near start -450 -300 facing 270
-166: expect cr construct SovietPowerPlant none
+166: ifr4old GGC_RA3_YARD_UNPACK_OLD expect cr construct SovietPowerPlant none
+166: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cr construct SovietPowerPlant building   # (E134 12-01, yard: the entry kept while it unpacks; T42-4)
 166: expect p2 status UNDER_CONSTRUCTION
 420: quit

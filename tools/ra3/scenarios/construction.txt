@@ -19,19 +19,22 @@
 2: ay build AlliedPowerPlant
 3: expect cy construct SovietPowerPlant ready
 3: expect ay construct AlliedPowerPlant building
-3: expect money = 8400
+3: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 8400
+3: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 9994   # (E134 12-01, yard: queued unpaid, the Allied plant step 1 = 6 paid; T42-5 / T24Y-1)
 # one at a time in each queue: no barracks now; a defence in the other queue
 3: cy build SovietBarracks
 4: expect cy construct SovietBarracks none
 4: cy build SovietBaseDefenseGround
 5: expect cy construct SovietBaseDefenseGround ready
-5: expect money = 7600
+5: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 7600
+5: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 9989   # (E134 12-01, yard: the Allied plant step 2; the defence unpaid till put down; T24Y-1)
 # not far from the player's buildings, not on one
 6: cy place sp SovietPowerPlant near start 0 1600 facing 270
 6: cy place sp SovietPowerPlant near start 0 300 facing 270
 7: expect cy construct SovietPowerPlant ready
 8: cy place sp SovietPowerPlant near start -250 300 facing 270
-9: expect cy construct SovietPowerPlant none
+9: ifr4old GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant none
+9: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant building   # (E134 12-01, yard: the entry kept while it unpacks; T42-4 t42u E3)
 9: expect sp status UNDER_CONSTRUCTION
 9: expect power produced = 0
 9: cy place sg SovietBaseDefenseGround near start 0 50 facing 270

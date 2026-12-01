@@ -14,22 +14,35 @@ observe: on
 ai: hard
 faction: Soviet Japan
 timebase: 15
+# (E134 12-01, the yard package, to the coordinator: rules 4 keeps the first refinery's entry in the yard's queue till
+# it has unpacked (MaxQueueEntries 1, 723F50 E1; t42u E3): the second is put down later (ifr4new: looked for at 720; its
+# place and facing as before, cal ydc3 x_refspot); the old way (ifr4old) at 360)
 0: find nw OreNode at 984 1477
 0: find ne OreNode at 1662 1456
 360: find r1 SovietRefinery near nw 0 0
-360: find r2 SovietRefinery near ne 0 0
+360: ifr4old GGC_RA3_YARD_UNPACK_OLD find r2 SovietRefinery near ne 0 0
+720: ifr4new GGC_RA3_YARD_UNPACK_OLD find r2 SovietRefinery near ne 0 0
 360: list JapanRefinery
-361: report r1 r2
+361: ifr4old GGC_RA3_YARD_UNPACK_OLD report r1 r2
+361: ifr4new GGC_RA3_YARD_UNPACK_OLD report r1
+721: ifr4new GGC_RA3_YARD_UNPACK_OLD report r2
 361: expect r1 distance nw > 170
 361: expect r1 distance nw < 190
 361: expect r1 distance at 1121 1594 < 2
 361: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r1 facing = -135
 361: ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r1 facing = -45
-361: expect r2 distance ne > 170
-361: expect r2 distance ne < 190
-361: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1546 1594 < 2
-361: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -45
-361: ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1524 1573 < 2
-361: ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -135
+361: ifr4old GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne > 170
+721: ifr4new GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne > 170
+361: ifr4old GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne < 190
+721: ifr4new GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne < 190
+361: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1546 1594 < 2
+721: ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1546 1594 < 2
+361: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -45
+721: ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -45
+361: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1524 1573 < 2
+721: ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1524 1573 < 2
+361: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -135
+721: ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -135
 600: list JapanRefinery
-601: quit
+601: ifr4old GGC_RA3_YARD_UNPACK_OLD quit
+730: ifr4new GGC_RA3_YARD_UNPACK_OLD quit

@@ -1,0 +1,56 @@
+# Rules 4, the yard package (E134 12-01; claude_docs/yardpkg_1201.md; r44_result_A-cont 9S.2, t24y_decode 2-4, T24Y-7, R44A-11;
+# 7BA770 / 70F440 E1; t24-y 997 / 998 f2132-2499 and t44y E3): a player's two queues (the construction yard's, the crane's)
+# each pay a step a frame; when the money is enough for one step only, the one made first (the smaller ID: the yard, t44y
+# 976 before 977) pays it (STAND-IN: our queues stepped by their yards' IDs, RA3ConstructionQueue::ra3Update; the crane's
+# queue is woken first here). Both short: both stopped, the money stays (t24-y f2332: 4). The crane's cancelled (one right
+# click: it is paused): its paid back, and the yard's goes on in that frame with it (t24-y f2446-2447), till short again;
+# money given: it goes on and finishes.
+# Both put down in one frame with 115: 10 steps each (54 + 54), 7 left; step 11: the yard's (5), 2 left, the crane's short;
+# step 12 the yard's short too. The crane's right click: +54 (56), the yard's step 12 at once (51); 9 more steps (112 paid),
+# 3 left; 1000 given: 1000 - 688 = 312 at the end (paused 19 + 10 frames: finished at 10 + 150 + 29).
+# GGC_RA3_YARD_UNPACK_OLD=1 (ifr4old; with GGC_RA3_YARD_PAY_OLD=1: the HEAD): 800 each when they start; the money then stays.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: spawn cr me SovietCrane near start 700 300 facing 270
+0: money 2000
+2: cr build SovietPowerPlant
+3: cy build SovietPowerPlant
+6: expect cy construct SovietPowerPlant ready
+6: expect cr construct SovietPowerPlant ready
+8: money 115
+9: cr place pc SovietPowerPlant near start 250 300 facing 270
+9: cr place pc SovietPowerPlant near start 250 650 facing 270
+9: cr place pc SovietPowerPlant near start 0 -100 facing 270
+9: cy place py SovietPowerPlant near start -250 300 facing 270
+9: cy place py SovietPowerPlant near start -250 650 facing 270
+10: expect pc status UNDER_CONSTRUCTION
+10: expect py status UNDER_CONSTRUCTION
+20: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 7
+21: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 2
+23: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 2
+23: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant held
+23: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cr construct SovietPowerPlant held
+39: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 2
+39: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 115
+40: cr hold SovietPowerPlant
+41: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 51
+42: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pc dead
+42: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cr construct SovietPowerPlant none
+42: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant building
+42: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 45
+50: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 3
+52: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 3
+52: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant held
+60: money 1000
+61: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 994
+188: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money > 312
+189: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 312
+190: ifr4new GGC_RA3_YARD_UNPACK_OLD expect py nostatus UNDER_CONSTRUCTION
+190: expect cy construct SovietPowerPlant none
+171: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 1000
+171: ifr4old GGC_RA3_YARD_UNPACK_OLD expect pc nostatus UNDER_CONSTRUCTION
+200: quit

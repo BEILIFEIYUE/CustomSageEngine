@@ -19,6 +19,7 @@ faction: Soviet Allies
 61: ifr4old GGC_RA3_REFINERY_ZONE_OLD expect sg status UNDER_CONSTRUCTION
 62: cy place sg2 SovietBaseDefenseGround near start 300 800 facing 0
 63: ifr4new GGC_RA3_REFINERY_ZONE_OLD expect sg2 status UNDER_CONSTRUCTION
-63: expect cy construct SovietBaseDefenseGround none
+63: ifr4old GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietBaseDefenseGround none
+63: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietBaseDefenseGround building   # (E134 12-01, yard: the entry kept while it unpacks; T42-4 t42u E3)
 80: report rf
 80: quit

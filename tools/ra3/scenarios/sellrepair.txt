@@ -52,7 +52,8 @@
 # a yard sold: what it was building back whole, then half of the yard's cost
 690: money 1000
 700: cy build SovietPowerPlant
-701: expect money = 200
+701: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 200
+701: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1000   # (E134 12-01, yard: a Soviet plant unpaid till put down; T24Y-1 t24-y E3)
 701: cy sell
 # (rules 4, G2-6; 544D10 / 54E400, E2 + E1; t23c f8001 -> f8003, E3) the sale's money at the order, by its health (here
 # whole): 1000 + 2500 at once; GGC_RA3_REFUND_HEALTH_OLD=1: the 2500 when the sale is done, as before
@@ -80,7 +81,8 @@
 # the Allied yard: cancelling what it builds, the money back
 800: money 1000
 801: ay build AlliedPowerPlant
-802: expect money = 200
+802: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 200
+802: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 1000   # (E134 12-01, yard: queued unpaid, its steps later; T42-5 t42u E3)
 850: ay cancel AlliedPowerPlant
 851: expect ay construct AlliedPowerPlant none
 851: expect money = 1000

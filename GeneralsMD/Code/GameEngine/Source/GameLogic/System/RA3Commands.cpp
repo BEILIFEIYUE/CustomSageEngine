@@ -196,7 +196,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			what = nameOf(t);
 			why = !cq ? "not a construction yard" : !t ? "no such object"
-			    : msg->getType() == GameMessage::MSG_RA3_CONSTRUCT ? cq->start(t) : cq->cancel(t);
+			    : msg->getType() == GameMessage::MSG_RA3_CONSTRUCT ? cq->ra3LeftClick(t) : cq->cancel(t);	// (E134: the left click, 757AD0 first)
 			break;
 		}
 		case GameMessage::MSG_RA3_PLACE:

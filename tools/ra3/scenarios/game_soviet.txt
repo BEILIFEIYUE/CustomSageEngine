@@ -27,66 +27,120 @@ faction: Soviet Allies
 700: mcv ability RA3_SpecialPower_UnpackReplaceSelf near mcv 0 0
 800: find cy SovietConstructionYard at 1515 2080
 # the base: ready at once, unpacking where it is put
+# (E134 12-01, the yard package, to the coordinator: rules 4 keeps a Soviet building's entry in its queue till it has
+# unpacked (MaxQueueEntries 1, 723F50 E1; t42u E3): the next main building after it (ifr4new; the old times ifr4old;
+# the unpack times 10 / 10 / 20 / 30 / 20 / 30 / 60 / 30 s), the game after them +1810)
 900: cy build SovietPowerPlant
 902: cy place pp1 SovietPowerPlant at 1215 1934 facing 0
-905: cy build SovietBarracks
+905: ifr4old GGC_RA3_YARD_UNPACK_OLD cy build SovietBarracks
+1210: ifr4new GGC_RA3_YARD_UNPACK_OLD cy build SovietBarracks
 # (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
-907: cy place bk SovietBarracks at 1295 1704 facing 0
+907: ifr4old GGC_RA3_YARD_UNPACK_OLD cy place bk SovietBarracks at 1295 1704 facing 0
+1212: ifr4new GGC_RA3_YARD_UNPACK_OLD cy place bk SovietBarracks at 1295 1704 facing 0
 1000: expect pp1 status UNDER_CONSTRUCTION
 1220: expect pp1 nostatus UNDER_CONSTRUCTION
-1220: cy build SovietRefinery
-1222: cy place rf SovietRefinery at 1515 1634 facing 0
-1230: bk produce SovietAntiInfantryInfantry 4
+1220: ifr4old GGC_RA3_YARD_UNPACK_OLD cy build SovietRefinery
+1520: ifr4new GGC_RA3_YARD_UNPACK_OLD cy build SovietRefinery
+1222: ifr4old GGC_RA3_YARD_UNPACK_OLD cy place rf SovietRefinery at 1515 1634 facing 0
+1522: ifr4new GGC_RA3_YARD_UNPACK_OLD cy place rf SovietRefinery at 1515 1634 facing 0
+1230: ifr4old GGC_RA3_YARD_UNPACK_OLD bk produce SovietAntiInfantryInfantry 4
+1530: ifr4new GGC_RA3_YARD_UNPACK_OLD bk produce SovietAntiInfantryInfantry 4
 1830: expect money >= 0
 1830: money 30000
-1830: cy build SovietPowerPlantAdvanced
-1832: cy place ppa SovietPowerPlantAdvanced at 1505 2374 facing 0
-1840: cy build SovietWarFactory
-1842: cy place wf SovietWarFactory at 1965 2084 facing 0
-2000: list SovietMiner
-2000: expect objects SovietMiner = 1
-2000: find mn SovietMiner near rf 0 0
-2000: expect mn mining
-2740: expect ppa nostatus UNDER_CONSTRUCTION
-2740: wf produce SovietAntiVehicleVehicleTech1 6
-2740: cy build SovietAirfield
+1830: ifr4old GGC_RA3_YARD_UNPACK_OLD cy build SovietPowerPlantAdvanced
+2130: ifr4new GGC_RA3_YARD_UNPACK_OLD cy build SovietPowerPlantAdvanced
+1832: ifr4old GGC_RA3_YARD_UNPACK_OLD cy place ppa SovietPowerPlantAdvanced at 1505 2374 facing 0
+2132: ifr4new GGC_RA3_YARD_UNPACK_OLD cy place ppa SovietPowerPlantAdvanced at 1505 2374 facing 0
+1840: ifr4old GGC_RA3_YARD_UNPACK_OLD cy build SovietWarFactory
+3040: ifr4new GGC_RA3_YARD_UNPACK_OLD cy build SovietWarFactory
+1842: ifr4old GGC_RA3_YARD_UNPACK_OLD cy place wf SovietWarFactory at 1965 2084 facing 0
+3042: ifr4new GGC_RA3_YARD_UNPACK_OLD cy place wf SovietWarFactory at 1965 2084 facing 0
+2000: ifr4old GGC_RA3_YARD_UNPACK_OLD list SovietMiner
+2300: ifr4new GGC_RA3_YARD_UNPACK_OLD list SovietMiner
+2000: ifr4old GGC_RA3_YARD_UNPACK_OLD expect objects SovietMiner = 1
+2300: ifr4new GGC_RA3_YARD_UNPACK_OLD expect objects SovietMiner = 1
+2000: ifr4old GGC_RA3_YARD_UNPACK_OLD find mn SovietMiner near rf 0 0
+2300: ifr4new GGC_RA3_YARD_UNPACK_OLD find mn SovietMiner near rf 0 0
+2000: ifr4old GGC_RA3_YARD_UNPACK_OLD expect mn mining
+2300: ifr4new GGC_RA3_YARD_UNPACK_OLD expect mn mining
+2740: ifr4old GGC_RA3_YARD_UNPACK_OLD expect ppa nostatus UNDER_CONSTRUCTION
+3040: ifr4new GGC_RA3_YARD_UNPACK_OLD expect ppa nostatus UNDER_CONSTRUCTION
+2740: ifr4old GGC_RA3_YARD_UNPACK_OLD wf produce SovietAntiVehicleVehicleTech1 6
+3650: ifr4new GGC_RA3_YARD_UNPACK_OLD wf produce SovietAntiVehicleVehicleTech1 6
+2740: ifr4old GGC_RA3_YARD_UNPACK_OLD cy build SovietAirfield
+3650: ifr4new GGC_RA3_YARD_UNPACK_OLD cy build SovietAirfield
 # (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
-2742: cy place af SovietAirfield at 1235 2214 facing 0
-2750: cy build SovietTechStructure
-2752: cy place lab SovietTechStructure at 1655 1934 facing 0
-3650: af produce SovietAntiGroundAircraft 2
-4560: expect lab nostatus UNDER_CONSTRUCTION
-4560: cy build SovietSuperWeaponAdvanced
+2742: ifr4old GGC_RA3_YARD_UNPACK_OLD cy place af SovietAirfield at 1235 2214 facing 0
+3652: ifr4new GGC_RA3_YARD_UNPACK_OLD cy place af SovietAirfield at 1235 2214 facing 0
+2750: ifr4old GGC_RA3_YARD_UNPACK_OLD cy build SovietTechStructure
+4560: ifr4new GGC_RA3_YARD_UNPACK_OLD cy build SovietTechStructure
+2752: ifr4old GGC_RA3_YARD_UNPACK_OLD cy place lab SovietTechStructure at 1655 1934 facing 0
+4562: ifr4new GGC_RA3_YARD_UNPACK_OLD cy place lab SovietTechStructure at 1655 1934 facing 0
+3650: ifr4old GGC_RA3_YARD_UNPACK_OLD af produce SovietAntiGroundAircraft 2
+4560: ifr4new GGC_RA3_YARD_UNPACK_OLD af produce SovietAntiGroundAircraft 2
+4560: ifr4old GGC_RA3_YARD_UNPACK_OLD expect lab nostatus UNDER_CONSTRUCTION
+6370: ifr4new GGC_RA3_YARD_UNPACK_OLD expect lab nostatus UNDER_CONSTRUCTION
+4560: ifr4old GGC_RA3_YARD_UNPACK_OLD cy build SovietSuperWeaponAdvanced
+6370: ifr4new GGC_RA3_YARD_UNPACK_OLD cy build SovietSuperWeaponAdvanced
 # (2026-11-02: moved to where the original's rules (10-31: the grid, the ground flat to 3.0 cell by cell) let it stand)
-4562: cy place vb SovietSuperWeaponAdvanced at 1295 2454 facing 0
-5470: expect vb nostatus UNDER_CONSTRUCTION
-5470: expect power enough
-5470: expect objects SovietAntiVehicleVehicleTech1 = 6
-5470: expect objects SovietAntiInfantryInfantry = 4
-5470: expect objects SovietAntiGroundAircraft = 2
-5470: expect money >= 0
+4562: ifr4old GGC_RA3_YARD_UNPACK_OLD cy place vb SovietSuperWeaponAdvanced at 1295 2454 facing 0
+6372: ifr4new GGC_RA3_YARD_UNPACK_OLD cy place vb SovietSuperWeaponAdvanced at 1295 2454 facing 0
+5470: ifr4old GGC_RA3_YARD_UNPACK_OLD expect vb nostatus UNDER_CONSTRUCTION
+7280: ifr4new GGC_RA3_YARD_UNPACK_OLD expect vb nostatus UNDER_CONSTRUCTION
+5470: ifr4old GGC_RA3_YARD_UNPACK_OLD expect power enough
+7280: ifr4new GGC_RA3_YARD_UNPACK_OLD expect power enough
+5470: ifr4old GGC_RA3_YARD_UNPACK_OLD expect objects SovietAntiVehicleVehicleTech1 = 6
+7280: ifr4new GGC_RA3_YARD_UNPACK_OLD expect objects SovietAntiVehicleVehicleTech1 = 6
+5470: ifr4old GGC_RA3_YARD_UNPACK_OLD expect objects SovietAntiInfantryInfantry = 4
+7280: ifr4new GGC_RA3_YARD_UNPACK_OLD expect objects SovietAntiInfantryInfantry = 4
+5470: ifr4old GGC_RA3_YARD_UNPACK_OLD expect objects SovietAntiGroundAircraft = 2
+7280: ifr4new GGC_RA3_YARD_UNPACK_OLD expect objects SovietAntiGroundAircraft = 2
+5470: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money >= 0
+7280: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money >= 0
 # the attack: the vacuum imploder (its charge skipped) on their soldiers, the army goes in
-5480: vb charge RA3_SpecialPowerVacuumBomb
-5480: group army SovietAntiVehicleVehicleTech1+SovietAntiInfantryInfantry
-5480: group air SovietAntiGroundAircraft
-5481: vb ability RA3_SpecialPowerVacuumBomb near g2 0 0
-5481: army attackmove near ey -200 300
-5481: air attack es
+5480: ifr4old GGC_RA3_YARD_UNPACK_OLD vb charge RA3_SpecialPowerVacuumBomb
+7290: ifr4new GGC_RA3_YARD_UNPACK_OLD vb charge RA3_SpecialPowerVacuumBomb
+5480: ifr4old GGC_RA3_YARD_UNPACK_OLD group army SovietAntiVehicleVehicleTech1+SovietAntiInfantryInfantry
+7290: ifr4new GGC_RA3_YARD_UNPACK_OLD group army SovietAntiVehicleVehicleTech1+SovietAntiInfantryInfantry
+5480: ifr4old GGC_RA3_YARD_UNPACK_OLD group air SovietAntiGroundAircraft
+7290: ifr4new GGC_RA3_YARD_UNPACK_OLD group air SovietAntiGroundAircraft
+5481: ifr4old GGC_RA3_YARD_UNPACK_OLD vb ability RA3_SpecialPowerVacuumBomb near g2 0 0
+7291: ifr4new GGC_RA3_YARD_UNPACK_OLD vb ability RA3_SpecialPowerVacuumBomb near g2 0 0
+5481: ifr4old GGC_RA3_YARD_UNPACK_OLD army attackmove near ey -200 300
+7291: ifr4new GGC_RA3_YARD_UNPACK_OLD army attackmove near ey -200 300
+5481: ifr4old GGC_RA3_YARD_UNPACK_OLD air attack es
+7291: ifr4new GGC_RA3_YARD_UNPACK_OLD air attack es
 every 900: report army ey ep eb es g1
-6000: expect g1 dead
-6000: expect g2 dead
-6000: expect g3 dead
+6000: ifr4old GGC_RA3_YARD_UNPACK_OLD expect g1 dead
+7810: ifr4new GGC_RA3_YARD_UNPACK_OLD expect g1 dead
+6000: ifr4old GGC_RA3_YARD_UNPACK_OLD expect g2 dead
+7810: ifr4new GGC_RA3_YARD_UNPACK_OLD expect g2 dead
+6000: ifr4old GGC_RA3_YARD_UNPACK_OLD expect g3 dead
+7810: ifr4new GGC_RA3_YARD_UNPACK_OLD expect g3 dead
 # (units do not take buildings as targets by themselves)
-7500: army attack eb
-7500: air attack ep
-9000: army attack ep
-10500: army attack ey
-12700: expect eb dead
-12700: expect ep dead
-12700: expect ey dead
-12700: expect defeated enemy
-12700: expect victorious
-12700: expect notdefeated
-12700: expect evaasked LocalPlayerVictorious = 1
-12700: expect rank >= 2
-12710: quit
+7500: ifr4old GGC_RA3_YARD_UNPACK_OLD army attack eb
+9310: ifr4new GGC_RA3_YARD_UNPACK_OLD army attack eb
+7500: ifr4old GGC_RA3_YARD_UNPACK_OLD air attack ep
+9310: ifr4new GGC_RA3_YARD_UNPACK_OLD air attack ep
+9000: ifr4old GGC_RA3_YARD_UNPACK_OLD army attack ep
+10810: ifr4new GGC_RA3_YARD_UNPACK_OLD army attack ep
+10500: ifr4old GGC_RA3_YARD_UNPACK_OLD army attack ey
+12310: ifr4new GGC_RA3_YARD_UNPACK_OLD army attack ey
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect eb dead
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect eb dead
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect ep dead
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect ep dead
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect ey dead
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect ey dead
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect defeated enemy
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect defeated enemy
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect victorious
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect victorious
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect notdefeated
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect notdefeated
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect evaasked LocalPlayerVictorious = 1
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect evaasked LocalPlayerVictorious = 1
+12700: ifr4old GGC_RA3_YARD_UNPACK_OLD expect rank >= 2
+14510: ifr4new GGC_RA3_YARD_UNPACK_OLD expect rank >= 2
+12710: ifr4old GGC_RA3_YARD_UNPACK_OLD quit
+14520: ifr4new GGC_RA3_YARD_UNPACK_OLD quit

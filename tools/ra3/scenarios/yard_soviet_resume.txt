@@ -1,0 +1,69 @@
+# Rules 4, the yard package (E134 12-01; claude_docs/yardpkg_1201.md; r44_result_A-cont 9S.2 / 9S.5, t24y_decode 2-2 / 2-5,
+# T24Y-2 / T24Y-6 / T24Y-8, R44A-9 / R44A-11; 7BA770 / 757AD0 / 6F6E80 E1 + E2; t24-y 993 f1593-1878 and t44y E3): a Soviet
+# building's unpack goes on only as it is paid ("a frame paid, a frame on"), never a lump when it goes on.
+# A: the right click after 110 steps: paused, 587 paid (713 left of 1300: t24-y f1727); while it unpacks, its queue takes
+#    nothing else (MaxQueueEntries 1, 723F50 E1; t24-y E2: the buttons grey): a barracks refused; money given while paused by
+#    the player: not resumed (the gate is the entry's: only 7BA770's own pause, the gate 0, is undone); 110 frames later the
+#    left click (build: 757AD0, t24-y 0x07 f1837): it goes on, 40 more steps pay the 213 left (800: t24-y f1878), finished
+#    then (110 + 40 = 150), its queue free.
+# B: the money short (100: 18 steps, 96 paid, 4 left), its unpack paused by the queue (the gate 0); 1000 given: that frame the
+#    step it is ahead is paid first (6: 994), then it goes on by itself (t44y f2446: 0x757C02), finished 150 steps in all:
+#    1000 - 704 = 296.
+# GGC_RA3_YARD_UNPACK_OLD=1 (ifr4old; with GGC_RA3_YARD_PAY_OLD=1: the HEAD): 800 when it starts, gone from the queue when put
+# down, finished 150 frames after; the barracks taken (500); 100 is not the price: B not queued.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+# (the barracks' prerequisite)
+0: spawn pp0 me SovietPowerPlant near start 300 650 facing 270
+0: money 1300
+# A
+2: cy build SovietPowerPlant
+6: cy place pp SovietPowerPlant near start -250 300 facing 270
+6: cy place pp SovietPowerPlant near start -250 650 facing 270
+7: expect pp status UNDER_CONSTRUCTION
+60: cy build SovietBarracks
+62: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietBarracks none
+62: ifr4old GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietBarracks ready
+116: cy hold SovietPowerPlant
+117: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 713
+118: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant held
+150: money 2000
+200: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 2000
+200: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant held
+200: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp status UNDER_CONSTRUCTION
+200: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp constructed < 74
+226: cy build SovietPowerPlant
+227: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 2000
+228: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1995
+228: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant building
+266: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money > 1787
+266: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp status UNDER_CONSTRUCTION
+267: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1787
+268: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp nostatus UNDER_CONSTRUCTION
+268: expect cy construct SovietPowerPlant none
+# (the old way: finished at 7 + 150)
+158: ifr4old GGC_RA3_YARD_UNPACK_OLD expect pp nostatus UNDER_CONSTRUCTION
+# B
+270: money 100
+272: cy build SovietPowerPlant
+276: cy place pq SovietPowerPlant near start -250 650 facing 270
+276: cy place pq SovietPowerPlant near start 250 300 facing 270
+276: cy place pq SovietPowerPlant near start 0 -100 facing 270
+294: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 9
+295: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 4
+297: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant held
+319: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 4
+320: money 1000
+321: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 994
+322: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 989
+322: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant building
+451: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money > 296
+452: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 296
+453: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pq nostatus UNDER_CONSTRUCTION
+453: expect cy construct SovietPowerPlant none
+453: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 1000
+460: quit
