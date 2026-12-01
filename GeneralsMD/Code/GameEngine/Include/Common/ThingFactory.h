@@ -85,6 +85,16 @@ public:
 	*/
 	Object *newObject( const ThingTemplate *tmplate, Team *team, ObjectStatusMaskType statusMask = OBJECT_STATUS_MASK_NONE );
 
+	/** OpenCNC (rules 4, E131 2026-12-01, SD-4 / R44A-3 of claude_docs/r44_result_A.md 2 (b), seed_1130.md 4.3): the original's
+		draw for each object it makes (4DB930: Rand_rangeInt(1, 999) at the start of 79DCC0, in Object_create 4D8420 between the
+		create modules' loop and the second one; its value goes to the object's looks; E2, t44s E3: 976 / 978 while the map
+		loads, then one for each object made): newObject draws it after the onCreate loop. ra3RollKeptID: the draw of an
+		object the original makes where ours only keeps its ID (a spell book, made later; a bridge part's first copy);
+		ra3SetSkipNextRoll(TRUE): the next newObject draws none (its draw came with its kept ID). GGC_RA3_OBJ_ROLL_OLD=1: none */
+	static Bool ra3ObjectRollOn();
+	static void ra3RollKeptID();
+	static void ra3SetSkipNextRoll( Bool skip );
+
 	/** request a new drawable using the given template.
 		this will throw an exception on failure; it will never return null.
 	*/

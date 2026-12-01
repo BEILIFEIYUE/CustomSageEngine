@@ -197,6 +197,11 @@ Bool RA3SpecialAbilityUpdate::replaceUnpack201On() { return abilitySwitchOn(GGC_
 static Bool abilityActiveOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_ACTIVE_OLD")); }
 // OpenCNC (rules 4, result-A package 3 A) GGC_RA3_REPLACE_BUSY_OLD (R40A-5 / R41B-3: the new unit frozen while it unpacks, not HELD)
 static Bool replaceBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_BUSY_OLD")); }
+// OpenCNC (rules 4, E131 12-01, the random alignment package: claude_docs/rndpkg_1201.md) GGC_RA3_REPLACE_CLEAR_SELF_OLD: a
+// ReplaceSelf's CLEAR_LOCATION leaves out nobody (7C0650 -> 551B90(template, place, angle, player, 0), E1): the unit being
+// replaced is moved off too (Generals' moveObjectsForConstruction: two draws), then deleted (t44s E3: t22d-2's power plant
+// cores, f155 / f312, two draws before the building's own)
+static Bool replaceClearSelfOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_CLEAR_SELF_OLD")); }
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
@@ -1420,7 +1425,15 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	const Real angle = replaceAngle();
 	// (its place cleared: shrubs gone, units told to move off)
 	if (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CLEAR_LOCATION)
-		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
+	{
+		// (E131 12-01, GGC_RA3_REPLACE_CLEAR_SELF_OLD above) nobody left out; the clearing's box at the replaced unit's height
+		// (the place is on the ground, under the water for a core on the sea: the box missed it there; the original's query,
+		// 551B90's radius from the place in 3D, reaches it, t44s E3. STAND-IN: our box, not its query)
+		Coord3D clearPos = pos;
+		if (replaceClearSelfOn())
+			clearPos.z = obj->getPosition()->z;
+		TheBuildAssistant->clearForConstruction(tt, &clearPos, angle, player, replaceClearSelfOn() ? nullptr : obj);
+	}
 	Object *n = TheThingFactory->newObject(tt, obj->getTeam(),
 	                                       structure ? MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION) : ObjectStatusMaskType());
 	n->setProducer(obj);

@@ -1,0 +1,3 @@
+# t23, the other player "111" (slot 1, Allies, start position -1: the farthest from vrv's, 0, the west): his construction
+# yard 978 (his orders name it). (E131 12-01: tools/ra3/ref/t23_orders_111.txt, "original p2:" of orig_draws_t23)
+978 start AlliedConstructionYard

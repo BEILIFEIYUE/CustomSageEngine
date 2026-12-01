@@ -48,5 +48,18 @@ void report();
 /// (E113 11-30, SD-1 of claude_docs/seed_1130.md) the replay header's seed: "seed <SD>" in the local player's orders file
 /// (tools/ra3/ra3orig.py writes SD= as the header has it); FALSE when the file has none (every orders file before it)
 Bool originalSeed(UnsignedInt &seed);
+/// (E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2) one of the replay header's slots: "slot <i> human|computer|commentator
+/// color <c> template <t> start <s> team <k>" in the local player's orders file (tools/ra3/ra3orig.py writes S= as the header
+/// has it; -1: random / none; tmpl: the original's template number)
+struct OriginalSlot
+{
+	enum Kind { HUMAN, COMPUTER, COMMENTATOR };
+	Int index;
+	Int kind;
+	Int color, tmpl, start, team;
+};
+/// how many "slot" lines; the k-th of them (FALSE: none)
+Int originalSlotCount();
+Bool originalSlot(Int k, OriginalSlot &out);
 
 } // namespace RA3OriginalReplay

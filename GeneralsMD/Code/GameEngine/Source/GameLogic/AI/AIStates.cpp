@@ -1379,6 +1379,16 @@ void AIIdleState::loadPostProcess()
 /**
  * Stake out our space.
  */
+/// OpenCNC (rules 4, E131 2026-12-01, RI-8 / R44A-4 of claude_docs/r44_result_A.md 2 (b) / (d)): Red Alert 3's AIIdleState
+/// draws (0, trunc(IdleTargetTime x 15)) on enter (7F0400 / 7F042F, E1), 0 s in all of 1.12's data (GOC-5), so no draw: t44s
+/// E3, every one (0, 0). So Generals' idle draws none under rules 4 either (STAND-IN: the data not read, 0).
+/// GGC_RA3_IDLE_ENTER_DRAW_OLD=1: the draw (0, 30) as before
+static Bool ra3IdleEnterNoDraw()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_IDLE_ENTER_DRAW_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 DECLARE_PERF_TIMER(AIIdleState)
 StateReturnType AIIdleState::onEnter()
 {
@@ -1395,7 +1405,8 @@ StateReturnType AIIdleState::onEnter()
 	// reset the idle countdown so that we don't do expensive checks too often,
 	// randomized so we avoid spikes
 	// OpenCNC (rules 4): Red Alert 3's native idle (RA3UnitIdleState) draws nothing on enter (7EEE50): offset 0
-	m_initialSleepOffset = m_ra3NoEnterDraw ? 0 : (UnsignedShort)GameLogicRandomValue(0, IDLE_COUNTDOWN_DELAY);
+	// (E131 12-01, RI-8) nor Generals' under rules 4 (ra3IdleEnterNoDraw above)
+	m_initialSleepOffset = (m_ra3NoEnterDraw || ra3IdleEnterNoDraw()) ? 0 : (UnsignedShort)GameLogicRandomValue(0, IDLE_COUNTDOWN_DELAY);
 
 	// never sleep at the start, since we have to do checkGoalPos first time thru
 	return STATE_CONTINUE;

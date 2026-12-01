@@ -2,6 +2,8 @@
 # made by tools/ra3/ra3orig.py; the frames: the original's logic frames (15 a second)
 map map_mp_2_feasel1
 seed -992193069
+slot 0 human color -1 template 2 start -1 team -1
+slot 1 commentator color -1 template 3 start -1 team -1
 id 976 start JapanConstructionYard
 id 977 made JapanPowerPlantEgg 1
 id 979 made JapanPowerPlantEgg 2

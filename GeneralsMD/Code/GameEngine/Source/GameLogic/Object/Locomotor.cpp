@@ -834,6 +834,16 @@ LocomotorTemplate *LocomotorStore::newOverride( LocomotorTemplate *locoTemplate 
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E131 2026-12-01, SP8 / R44A-5 of claude_docs/r44_result_A.md 2 (d)): Red Alert 3's locomotors draw nothing
+/// when made (t44s E3: t22d-2's two power plant cores, made at f87 / f249, draw their objects' only till they unfold; ours
+/// drew three a locomotor, six a core). GGC_RA3_LOCO_DRAWS_OLD=1: the three draws as before
+static Bool ra3LocoNoDraws()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOCO_DRAWS_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 Locomotor::Locomotor(const LocomotorTemplate* tmpl)
 {
 	m_template = tmpl;
@@ -854,9 +864,19 @@ Locomotor::Locomotor(const LocomotorTemplate* tmpl)
 	m_preferredHeight = m_template->m_preferredHeight;
 	m_preferredHeightDamping = m_template->m_preferredHeightDamping;
 
-	m_angleOffset = GameLogicRandomValueReal(-PI/6, PI/6);
-	m_offsetIncrement = (PI/40) * (GameLogicRandomValueReal(0.8f, 1.2f)/m_template->m_wanderLengthFactor);
-	setFlag(OFFSET_INCREASING, GameLogicRandomValue(0,1));
+	// OpenCNC (rules 4, E131 12-01, SP8): no draws (ra3LocoNoDraws above): no wander offset, the step at its mean, not
+	// increasing (STAND-IN: the values only steer Generals' wander)
+	if (ra3LocoNoDraws())
+	{
+		m_angleOffset = 0.0f;
+		m_offsetIncrement = (PI/40) * (1.0f/m_template->m_wanderLengthFactor);
+	}
+	else
+	{
+		m_angleOffset = GameLogicRandomValueReal(-PI/6, PI/6);
+		m_offsetIncrement = (PI/40) * (GameLogicRandomValueReal(0.8f, 1.2f)/m_template->m_wanderLengthFactor);
+		setFlag(OFFSET_INCREASING, GameLogicRandomValue(0,1));
+	}
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
 	m_ra3WaterSide = -1;
 }

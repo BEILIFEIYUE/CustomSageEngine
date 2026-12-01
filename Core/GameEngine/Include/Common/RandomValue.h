@@ -36,6 +36,12 @@ extern UnsignedInt GetGameLogicRandomSeedCRC();///< Get the seed (used for CRCs)
 extern UnsignedInt GetGameLogicRandomDrawCount();	///< the logic stream's draws since the last seeding (InitRandom)
 extern Int GetGameLogicRandomStreamIndex( UnsignedInt seed, UnsignedInt most );	///< how many draws after a seeding with seed the logic stream is now (-1: not within most)
 extern void LogGameLogicRandomFrame( UnsignedInt frame );	///< GGC_RANDOM_LOG=<last frame> GGC_RANDOM_LOG_WORDS=1: "[rndf] f<frame> n=<draws> w=<the six words>", once a frame
+// OpenCNC (diagnosis, E131 2026-12-01): GGC_RANDOM_LOG_WORDS=1: "[rndload] n=<draws> w=<the six words>" when a new game's map
+// is loaded (GameLogic::update after startNewGame), and "[rndf] f0" once more after it: the load's draws apart from the frames'
+extern void LogGameLogicRandomLoaded();
+// OpenCNC (rules 4, E131 2026-12-01, SD-3 of claude_docs/seed_1130.md 4.2 (5)): the original's inline draws (613160's start
+// positions, 61B770's faction and colours: the word % n, E2): a draw always, even for n = 1; "int 0 <n - 1>" in the log
+extern Int GetGameLogicRandomModulo( UnsignedInt n, const char *file, int line );
 
 struct RandomValueClass
 {

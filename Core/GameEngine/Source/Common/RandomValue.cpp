@@ -32,6 +32,8 @@
 #include "Common/crc.h"
 #include "Common/Debug.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (E131 12-01, RI-1): Pathfinder::ra3Rules4Game
+#include "Common/LogicSwitch.h"		// GGC_LOGIC_ENV
 
 #undef DEBUG_RANDOM_AUDIO
 #undef DEBUG_RANDOM_CLIENT
@@ -366,12 +368,60 @@ void LogGameLogicRandomFrame( UnsignedInt frame )
 	fprintf(stderr, "[rndf] f%u n=%u w=%s\n", frame, theGameLogicDrawCount, w);
 }
 
+// OpenCNC (diagnosis, E131 2026-12-01): "[rndload]" (RandomValue.h); "[rndf] f0" is written again after it
+void LogGameLogicRandomLoaded()
+{
+	const RandomLogSwitches &s = randomLogSwitches();
+	if (!s.words)
+		return;
+	theGameLogicFrameLogged = ~0u;
+	char w[80];
+	formatRandomWords(w, sizeof(w), theGameLogicSeed);
+	fprintf(stderr, "[rndload] n=%u w=%s\n", theGameLogicDrawCount, w);
+}
+
+// OpenCNC (rules 4, E131 2026-12-01, SD-3 / R44A-2; seed_1130.md 4.2 (5), E2): 613160 / 61B770 call 6008D0 inline and take the
+// word % n: a draw even for n = 1 (not through 600A80's lo >= hi test, RI-1). n 0 taken as 1
+Int GetGameLogicRandomModulo( UnsignedInt n, const char *file, int line )
+{
+	if (n == 0)
+		n = 1;
+	UnsignedInt ra3Before[6];
+	const Bool ra3Words = randomLogSwitches().words;
+	if (ra3Words)
+		memcpy(ra3Before, theGameLogicSeed, sizeof(ra3Before));
+	const UnsignedInt ra3Draw = theGameLogicDrawCount++;
+	const Int rval = (Int)(randomValue(theGameLogicSeed) % n);
+	char ra3Range[64];
+	ra3Range[0] = 0;
+	if (ra3Words)
+		snprintf(ra3Range, sizeof(ra3Range), "int 0 %u", n - 1);
+	logRA3LogicRandom(file, line, ra3Words ? ra3Before : nullptr, ra3Draw, ra3Range);
+	return rval;
+}
+
+// OpenCNC (rules 4, E131 2026-12-01, RI-1 of claude_docs/randint_audit_1130.md 6.2; the user's 11-30 decision): Red Alert 3's
+// Rand_rangeInt (600A80, E2: cmp lo, hi; jl draw; else return lo) draws nothing when lo >= hi and gives lo (t44s E3: 7F042F,
+// 6AD561, 774284 with lo = hi, no draw). Only asked when lo >= hi (the common case pays one compare). The real version is
+// the original's already (600B10: hi - lo <= 0 draws nothing, gives hi). GGC_RA3_RANDINT_EQ_OLD=1: as before (a draw even
+// for (n, n))
+static Bool ra3RandIntEqNoDraw()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANDINT_EQ_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 //
 // Integer random value
 //
 Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 {
 #if RETAIL_COMPATIBLE_CRC
+	// (E131 12-01, RI-1) rules 4: the original's 600A80 (above)
+	if (lo >= hi && ra3RandIntEqNoDraw())
+		return lo;
 	const UnsignedInt delta = hi - lo + 1;
 	if (delta == 0)
 		return hi;

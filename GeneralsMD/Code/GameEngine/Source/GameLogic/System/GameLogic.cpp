@@ -640,7 +640,12 @@ static void reserveRA3SpellBookIDs()
 				continue;
 			const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate(slot->getPlayerTemplate());
 			if (pt && pt->getRA3SpellBook().isNotEmpty() && TheThingFactory->findTemplate(pt->getRA3SpellBook(), FALSE))
+			{
 				s_ra3SpellBookID[i] = TheGameLogic->allocateObjectID();
+				// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original makes the book here (83B430 -> 4D8420; t44s E3: its
+				// draw is the load's first): its draw here; ours, made later with the ID kept, draws none then
+				ThingFactory::ra3RollKeptID();
+			}
 		}
 	}
 	s_ra3IdBooks = (UnsignedInt)TheGameLogic->getObjectIDCounter();
@@ -725,7 +730,10 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 		const ObjectID next = TheGameLogic->getObjectIDCounter();
 		if (kept != INVALID_ID)
 			TheGameLogic->setObjectIDCounter(kept);
+		// OpenCNC (rules 4, E131 12-01, SD-4): its draw came with the kept ID (reserveRA3SpellBookIDs): none now
+		ThingFactory::ra3SetSkipNextRoll(kept != INVALID_ID);
 		Object *book = placeObjectAtPosition(slotNum, pTemplate->getRA3SpellBook(), pos, pPlayer, pTemplate);
+		ThingFactory::ra3SetSkipNextRoll(FALSE);
 		if (kept != INVALID_ID)
 		{
 			if ((UnsignedInt)TheGameLogic->getObjectIDCounter() != (UnsignedInt)kept + 1)
@@ -895,11 +903,24 @@ static void checkForDuplicateColors( GameInfo *game )
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E131 2026-12-01, SD-3 / R44A-2 of claude_docs/r44_result_A.md 2 (a), seed_1130.md 3.2 / 4.2): Red Alert 3's
+/// start draws (61BBB0: 613160 the start positions first, then 61B770 the factions and colours; E2; t44s E3: t22d-2 one start
+/// and six of its commentator's, then two colours of 7; t23 the commentator's start, three colours): no draws thrown away
+/// before a random faction (CE2FCC is read by the recorder only, E2); each inline draw the word % n (a draw for n = 1 too);
+/// every occupied slot's random colour (the commentator's, an observer's, too: the colours of the data, Red Alert 3's 7).
+/// GGC_RA3_START_DRAWS_OLD=1: as before (the colours first, the draws thrown away)
+static Bool ra3StartDrawsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_START_DRAWS_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 static void populateRandomSideAndColor( GameInfo *game )
 {
 	if(!game)
 		return;
 	Int i;
+	const Bool ra3Draws = ra3StartDrawsOn();	// OpenCNC (rules 4, E131 12-01, SD-3)
 
 #define MORE_RANDOM
 #ifdef MORE_RANDOM
@@ -962,11 +983,14 @@ static void populateRandomSideAndColor( GameInfo *game )
 			// get a few values at random to get rid of the dreck.
 			// there's no mathematical basis for this, but empirically, it helps a lot.
 			UnsignedInt silly = GetGameLogicRandomSeed() % 7;
+			if (ra3Draws)
+				silly = 0;	// OpenCNC (rules 4, E131 12-01, SD-3): none in 61B770 (E2)
 			for (UnsignedInt poo = 0; poo < silly; ++poo)
 			{
 				GameLogicRandomValue(0, 1);	// ignore result
 			}
-			Int idxIdx = GameLogicRandomValue(0, 1000) % startSlots.size();
+			// OpenCNC (rules 4, E131 12-01, SD-3): 61BA1B, the word % 1001 % the list's length (the list: ours, STAND-IN; E0)
+			Int idxIdx = (ra3Draws ? GetGameLogicRandomModulo(1001, __FILE__, __LINE__) : GameLogicRandomValue(0, 1000)) % startSlots.size();
 			playerTemplateIdx = startSlots[idxIdx];
 #else
 			playerTemplateIdx = GameLogicRandomValue(0, ThePlayerTemplateStore->getPlayerTemplateCount()-1);
@@ -1002,7 +1026,8 @@ static void populateRandomSideAndColor( GameInfo *game )
 			}
 			while (colorIdx == -1)
 			{
-				colorIdx = GameLogicRandomValue(0, randomColorCount-1);
+				// OpenCNC (rules 4, E131 12-01, SD-3): 61BB42, the word % the colours (t44s E3: 7)
+				colorIdx = ra3Draws ? GetGameLogicRandomModulo(randomColorCount, __FILE__, __LINE__) : GameLogicRandomValue(0, randomColorCount-1);
 				if (game->isColorTaken(colorIdx))
 					colorIdx = -1;
 			}
@@ -1022,6 +1047,7 @@ static void populateRandomStartPosition( GameInfo *game )
 		return;
 
 	Int i;
+	const Bool ra3Draws = ra3StartDrawsOn();	// OpenCNC (rules 4, E131 12-01, SD-3)
 	Int numPlayers = MAX_SLOTS;
 	const MapMetaData *md = TheMapCache->findMap( game->getMap() );
 	if (md)
@@ -1180,7 +1206,8 @@ static void populateRandomStartPosition( GameInfo *game )
 			while (posIdx == -1)
 			{
 				// This while loop shouldn't be neccessary, since we're first.  Why not, though?
-				posIdx = GameLogicRandomValue(0, numPlayers-1);
+				// OpenCNC (rules 4, E131 12-01, SD-3): 613715, the word % the map's players
+				posIdx = ra3Draws ? GetGameLogicRandomModulo(numPlayers, __FILE__, __LINE__) : GameLogicRandomValue(0, numPlayers-1);
 				if (game->isStartPositionTaken(posIdx))
 					posIdx = -1;
 			}
@@ -1283,7 +1310,8 @@ static void populateRandomStartPosition( GameInfo *game )
 			posIdx = 0;
 		while (posIdx == -1)
 		{
-			posIdx = GameLogicRandomValue(0, numPlayers-1);
+			// OpenCNC (rules 4, E131 12-01, SD-3): 6137F3, the word % the map's players, again till a taken one (t44s E3)
+			posIdx = ra3Draws ? GetGameLogicRandomModulo(numPlayers, __FILE__, __LINE__) : GameLogicRandomValue(0, numPlayers-1);
 			if (!game->isStartPositionTaken(posIdx))
 				posIdx = -1;
 		}
@@ -1543,8 +1571,19 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
-	populateRandomSideAndColor( TheGameInfo );
-	populateRandomStartPosition( TheGameInfo );
+	// OpenCNC (rules 4, E131 12-01, SD-3): the original's order (61BBB0: 613160, then 61B770), then an original replay
+	// scenario's known results (RA3Game::checkStartDraws). GGC_RA3_START_DRAWS_OLD=1: as before
+	if (ra3StartDrawsOn())
+	{
+		populateRandomStartPosition( TheGameInfo );
+		populateRandomSideAndColor( TheGameInfo );
+		RA3Game::checkStartDraws( TheGameInfo );
+	}
+	else
+	{
+		populateRandomSideAndColor( TheGameInfo );
+		populateRandomStartPosition( TheGameInfo );
+	}
 
 	//****************************//
 	// Start the LoadScreen Now!	//
@@ -4235,6 +4274,8 @@ void GameLogic::update()
     Profile::StopRange("map_load");
 #endif
 		m_startNewGame = FALSE;
+		// OpenCNC (diagnosis, E131 12-01): GGC_RANDOM_LOG_WORDS=1: "[rndload]", what the load drew (RandomValue.cpp)
+		LogGameLogicRandomLoaded();
 
 	#ifdef DUMP_PERF_STATS
 		char Buf[1024];

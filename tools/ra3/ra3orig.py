@@ -51,6 +51,10 @@ The frames are the original's logic frames (15 a second) from the start of the g
 (E113 11-30, SD-1 of claude_docs/seed_1130.md) "seed <SD>" after the "map" line: the header's seed (SD=, as it is); the
 original plays its replays seeded with it (61C4C0 -> InitRandom(SD)), our scenario's game too under rules 4
 (RA3Game::startSkirmish; GGC_RA3_ORIG_SEED_OLD=1: 1234 as before). No SD= in the header: no line.
+(E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2) "slot <i> human|computer|commentator color <c> template <t> start <s>
+team <k>" lines after it: the header's slots as they are (-1 random / none; the original's template 3, the observers', a
+commentator); the scenario's game under rules 4 is set up by them (RA3Game::startSkirmish; GGC_RA3_START_DRAWS_OLD=1: not
+read), so that its start draws are the original's.
 """
 import argparse
 import os
@@ -127,6 +131,24 @@ def main():
     sd = re.match(r'\s*([-+]?\d+)', h['settings'].get('SD', ''))
     if sd:
         out.append('seed %d' % int(sd.group(1)))
+    # (E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2) the header's slots (S=) as they are: "slot <i> human|computer|commentator
+    # color <c> template <t> start <s> team <k>" (-1: random / none). The original's template 3 is the observers' (t22d-2 / t23's
+    # "post Commentator", which took the observer's start in 613160, t44s E3): a commentator. The scenario sets its slots up by
+    # them under rules 4 (RA3Game::startSkirmish, GGC_RA3_START_DRAWS_OLD), so that its start draws are the original's
+    for s in h['settings']['slots']:
+        f = s.get('fields', [])
+        if s.get('kind') == 'human' and len(f) >= 7:
+            color, tmpl, start, team = f[3], f[4], f[5], f[6]
+        elif s.get('kind') == 'computer' and len(f) >= 4:
+            color, tmpl, start, team = f[0], f[1], f[2], f[3]
+        else:
+            continue
+        try:
+            color, tmpl, start, team = int(color), int(tmpl), int(start), int(team)
+        except ValueError:
+            continue
+        kind = 'commentator' if s['kind'] == 'human' and tmpl == 3 else s['kind']
+        out.append('slot %d %s color %d template %d start %d team %d' % (s['slot'], kind, color, tmpl, start, team))
     # (2026-10-30, test5) "refused <frame> <why>": an order the original did not carry out (seen in its video), which
     # ours would: written as a comment, so that the run follows the original
     refused = {}

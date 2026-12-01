@@ -325,7 +325,12 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 		// random number, which ours do not). Ours takes its ID only; GGC_RA3_BRIDGE_REALCOPY=1 makes it (at the origin,
 		// never deleted); GGC_RA3_BRIDGE_DOUBLE_OFF=1: neither
 		if (i < 4 && !realCopy)
+		{
 			m_burnt[i] = doubleOff ? INVALID_ID : TheGameLogic->allocateObjectID();
+			// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3; RI-4): the original's first copy is an object, with its draw
+			if (!doubleOff)
+				ThingFactory::ra3RollKeptID();
+		}
 		Bool turned = FALSE;
 		const AsciiString &name = partTemplateName(i, &turned);
 		const ThingTemplate *t = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name, FALSE);

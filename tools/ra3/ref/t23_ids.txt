@@ -1,0 +1,6 @@
+# t23 (2026-11-28, the user's LAN game on Cabana Republic, claude_docs/t23_decode.md): what the original's object ids of
+# player vrv (slot 0, Soviet, start position 1, the east) are. Two humans and a commentator, no computer: two spell books
+# (1, 2), the map's objects 3-976, the construction yards 977 (vrv's, slot 0) and 978 (111's, slot 1) (t44s E3: 2 + 974 + 2
+# object draws while the map loads; vrv's orders name 977, 111's 978). (E131 12-01, the random alignment package,
+# claude_docs/rndpkg_1201.md: tools/ra3/ref/t23_orders.txt; the scenario orig_draws_t23 plays its first 300 frames)
+977 start SovietConstructionYard

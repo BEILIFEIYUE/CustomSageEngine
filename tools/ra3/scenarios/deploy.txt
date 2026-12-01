@@ -9,6 +9,9 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
+# (E131 12-01, the random alignment package: claude_docs/rndpkg_1201.md) the factions pinned to what the HEAD's random
+# draws gave (the start draws are the original's under rules 4 now: slot 0 drew Soviet, line 40 counted 3 yards)
+faction: Allies Soviet
 0: anchor at 1520 1980
 0: money 10000
 0: spawn eg me JapanPowerPlantEgg near start 0 150 facing 270

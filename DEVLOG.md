@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 随机对齐包（E131 random alignment package）：开局抽签照原版（SD-2 / SD-3）、每物体一签（SD-4）、lo ≥ hi 不抽（RI-1）、运动器 / 空闲不抽（SP8 / RI-8）、核心展开清场（新）
+- **现象**：我们的逻辑随机流从第 0 签就和原版错开：开局先抽颜色后抽出生点、随机阵营前空抽"种子 % 7"签、原版录像场景没有解说位所以一签不抽；读图原版每造一个物体抽一签（t22d-2 976 签），我们 0 签；我们多抽：(n, n) 也抽、将军空闲 (0, 30) 三签、运动器构造每套三签；日本核心展开时原版先挪开核心自己两签，我们把它排除了。场景 `original p2:` 的槽阵营被 setState 清成随机（t23 的 111 抽成日本）。
+- **依据**：r44_result_A 二（sd44：t44s 两趟 E3，开局 9 / 4 签、读图 976 / 978 签、第 0 帧 0 签、前 1000 帧真抽的只有 5 种点），seed_1130 三 / 四（61BBB0 / 613160 / 61B770、4D8420 → 79DCC0 → 4DB930，E2），randint_audit 6.2（600A80，E2），7C0650 → 551B90(…, 0)（E1，伪代码）。用户 11-30 定随机数照原版走。
+- **改动**：规则 4 下六个开关 GGC_RA3_RANDINT_EQ_OLD / GGC_RA3_START_DRAWS_OLD / GGC_RA3_OBJ_ROLL_OLD / GGC_RA3_LOCO_DRAWS_OLD / GGC_RA3_IDLE_ENTER_DRAW_OLD / GGC_RA3_REPLACE_CLEAR_SELF_OLD。ra3orig.py 写录像头槽位（slot 行，模板 3 = 解说位），场景按它建槽（解说位 = 观察者槽，p2 重设阵营）；开局先出生点后颜色、不空抽、内联点原字 % n、颜色数 7，抽完对场景 starts: / colors:（STAND-IN 兜底）；newObject 每物体一签，技能书在留 ID 时抽、桥零件只留 ID 的第一份也抽；运动器构造、将军空闲进入不抽；ReplaceSelf 清场不排除自己、盒子在它的高度（STAND-IN：不是原版的半径查询）。诊断 `[rndload]`，场景动词 expect logicdraws / expect slot，cmp_draws.py --strict。
+- **逐签**：t23 读图起到原版第 300 帧 985 / 985 一签不差；t22d-2 990 / 990 签序全同，帧 987 / 990（核心 977 展开我们 f146、原版 f155：我们的核心早 9 帧到点触发，E0，不是抽签）；第 0 帧两边都 0 签；我们的逻辑帧 = 原版帧 + 2。
+- **期望**：现有期望一行没动。deploy.txt 只改输入（协调方 12-01 批，(a) 类，同 E91 的只改输入）：两个玩家的阵营钉成 HEAD 随机抽出的 Allies / Soviet（开局抽签照原版后槽 0 抽成苏联，40 行数出 3 座建造场）。
+- **新场景**：orig_draws_t22d2、orig_draws_t23（d / o 都过）；新 ref t23_ids / t23_ids_111 / t23_orders / t23_orders_111；t22d2_orders.txt 加两行 slot。
+- **冒烟 e131rds1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组、g3 d = h）；2 个新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 272，CRC 和失败行 0 差，m4n o = h）；CRC 只记录：g4 128、ax 272、br 13、电脑局 14 / 21、m4n（随机流进 CRC，第 0 帧起就不同）；新红（随机序列推移，逐个按开关隔离诊断，rndpkg_1201 七）：g4 ai2、aitransport、deploy、mirv 50 / 51，ax ai_demolish_wall、ai_passive_target、ai_refinery_order、air2_drone_land、air3_reload、am153、deploy、sp_ai_leap；deploy 是 (a)（钉阵营后 d / o 都绿，本提交带上），其余 10 个 (c) 留给用户；aiwalls / aikind_tech 保持绿；加载日志新报错 0。
+- **没做 / 交协调方**：p2 槽随机的 HEAD bug 在没有 slot 行的旧场景（orig_test9_1 / 9_2 / 9_2_q3400）照旧（协调方定：以后和 SP9 一起做原版录像场景重导小包）；核心展开早 9 帧（第 45 轮 trace）；SD-6 相位 0 分两段（前 300 帧用不到）；SP9 其余 orders 重导；随机阵营名单。
+- **记录**：claude_docs/rndpkg_1201.md、rndpkg_rows.txt；E131 做，协调方批。
+- **改动文件**：RandomValue.h / .cpp、GameLogic.cpp、ThingFactory.h / .cpp、AIStates.cpp、Locomotor.cpp、RA3BridgeBuilderBehavior.cpp、RA3SpecialAbilityUpdate.cpp、RA3Game.h / .cpp、RA3OriginalReplay.h / .cpp、tools/ra3/ra3orig.py、tools/ra3/ref/t22d2_orders.txt，tools/ra3/scenarios/deploy.txt（只改输入），2 个新场景、4 个新 ref 文件，DEVLOG.md。
+
 ### 红警 3 · OCL 包一（E128 OCL package 1）：造完下命令（OC-1）、出生忙 / 定时状态（OC-2）、航母无人机继承（OC-3）、朝向（OC-4）、nugget 次序（OC-8）、死亡武器概率（NBM-15）
 - **现象**：苏联"恐怖机器人卵"协议完全没效果（导入把 ISSUE_MOVE 的 nugget 整条丢了），日本气球炸弹空中被打掉不出升空气球；伏击的坦克杀手一出来就能动；老兵 / 铁幕航母放的无人机是新兵、不无敌，偏移不按航母朝向转；ON_GROUND_ALIGNED 的效果物体每个抽一签随机朝向，ABSOLUTE / RELATIVE_ANGLE 不认；轨道垃圾先造碎片后造效果物体；卵的死亡武器 100% 开火、不抽签。
 - **依据**：r43_result_B-续 一-1..一-4、一-7（第 43 轮 IDA：7CFBB0 / 7CFE10 命令号 R43B-3、7798D0 / 743A10 R43B-5、790AD0 次序 R43B-1（E2）），ocl_audit_1130 + 续（7BF320 / 7C0650，E1），nbm_audit_1130-续 NBM-15（7A0C90，E1；XSD ChancePercentage = SageUnsignedInt）。

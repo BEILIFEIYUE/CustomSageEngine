@@ -1,0 +1,48 @@
+# orig_draws_t23 (rules 4, the random alignment package, E131 12-01; claude_docs/rndpkg_1201.md; the switches as
+# orig_draws_t22d2's): the user's original LAN game t23 (11-28: vrv Soviet, slot 0, start position 1, the east; 111 Allies,
+# slot 1, start position -1; a commentator, slot 2; no computer; claude_docs/t23_decode.md) played from its replay's orders
+# (tools/ra3/ref/t23_orders.txt with the header's seed and slots, vrv's; t23_orders_111.txt, 111's), its first 300 frames, the
+# logic stream's draws against the original's (the t44s trace of t23, ida_exports_round44/20261201T003335Z_trace;
+# claude_docs/r44_result_A.md 2):
+#   the start draws (61BBB0): 613160 vrv's start is set, 111's the farthest (0, no draw), the commentator's till a taken one
+#   (1 draw: 1); 61B770 the colours (of 7: vrv 2, 111 1, the commentator 5): 4;
+#   the map's load: a draw for each object made (4DB930: two spell books, the map's 974, two construction yards): 978, so 982;
+#   frame 0 to 53 none; f54 vrv's power plant put down: 983; f197 111's power plant put down: 984; f232 vrv's refinery put
+#   down: 985, so to f300.
+# t here is the original's frame (the scenario starts at our logic frame 2). The counts in the d run (every switch new);
+# with the switches 1 (the o run, = the HEAD's) the HEAD's: 12 draws while the map loads (four thrown away, seed % 7, before
+# 111's random faction: the HEAD's "original p2:" slot is random, SLOT_PLAYER's setState clears it; one colour, 111's (the
+# others fixed); six idle draws (0, 30)), none after.
+# With GGC_RANDOM_LOG=320 GGC_RANDOM_LOG_WORDS=1 the .err has every draw: claude_docs/seed_tools/cmp_draws.py <the trace.tsv>
+# <.err> --strict --upto 300 --offset 2 compares them one by one.
+# Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic); without graphics: -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Soviet Allies
+players: 2
+starts: 1 0
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\t23_orders.txt
+original p2: C:\personal\GeneralsGameCode\tools\ra3\ref\t23_orders_111.txt
+0: money 40000
+0: money 40000 enemy
+0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomseed 1998381249
+0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream 1998381249
+0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 0 start 1
+0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 1 start 0
+0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 2 start 1
+0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 0 color 2
+0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 1 color 1
+0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 2 color 5
+0: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 982
+53: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 982
+54: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 983
+196: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 983
+197: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 984
+231: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 984
+232: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 985
+299: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 985
+0: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 12
+299: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 12
+299: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream 1998381249
+300: quit

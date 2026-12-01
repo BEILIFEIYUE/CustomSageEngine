@@ -99,6 +99,7 @@ struct State
 	Bool loaded = FALSE;
 	Bool hasSeed = FALSE;             // (E113, SD-1) "seed <SD>": the replay header's seed (the local player's file)
 	UnsignedInt seed = 0;
+	std::vector<OriginalSlot> slots;  // (E131, SD-2) "slot ...": the replay header's slots (the local player's file)
 	void (*log)(const char *text) = nullptr;
 	std::map<UnsignedInt, IdDef> ids;
 	std::map<UnsignedInt, ObjectID> bound;         // an original id, once found: our object
@@ -896,6 +897,34 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 				say("line %d: seed without a number", lineNo);
 			continue;
 		}
+		// (E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2) "slot <i> human|computer|commentator color <c> template <t> start <s>
+		// team <k>": the replay header's slots (the local player's file only); RA3Game::startSkirmish sets the scenario's slots
+		// up by them under rules 4 (GGC_RA3_START_DRAWS_OLD), so that the start draws are the original's
+		if (w[0] == "slot")
+		{
+			OriginalSlot s;
+			s.index = w.size() >= 3 ? atoi(w[1].c_str()) : -1;
+			s.kind = w.size() >= 3 && w[2] == "computer" ? OriginalSlot::COMPUTER :
+					 w.size() >= 3 && w[2] == "commentator" ? OriginalSlot::COMMENTATOR : OriginalSlot::HUMAN;
+			s.color = s.tmpl = s.start = s.team = -1;
+			for (size_t k = 3; k + 1 < w.size(); k += 2)
+			{
+				const Int v = atoi(w[k + 1].c_str());
+				if (w[k] == "color")
+					s.color = v;
+				else if (w[k] == "template")
+					s.tmpl = v;
+				else if (w[k] == "start")
+					s.start = v;
+				else if (w[k] == "team")
+					s.team = v;
+			}
+			if (w.size() < 3 || s.index < 0 || !(w[2] == "human" || w[2] == "computer" || w[2] == "commentator"))
+				say("line %d: a slot line not understood", lineNo);
+			else if (S().slot == 0)
+				S().slots.push_back(s);
+			continue;
+		}
 		if (w[0] == "map")
 			continue;
 		if (w[0] == "id" && w.size() >= 4)
@@ -980,6 +1009,8 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 	    S().orders.empty() ? 0u : S().orders.back().frame, (unsigned)S().cameras.size(), S().shotsEvery || !S().shotRanges.empty() ? ", pictures" : "");
 	if (S().hasSeed)
 		say("the original's seed %d (its header's SD=)", (Int)S().seed);
+	if (!S().slots.empty())
+		say("the original's %u slots (its header's S=)", (unsigned)S().slots.size());
 	return TRUE;
 }
 
@@ -997,6 +1028,26 @@ Bool originalSeed(UnsignedInt &seed)
 		if (st.loaded && st.slot == 0 && st.hasSeed)
 		{
 			seed = st.seed;
+			return TRUE;
+		}
+	return FALSE;
+}
+
+// (E131 12-01, SD-2) the header's slots ("slot" lines of the local player's file)
+Int originalSlotCount()
+{
+	for (const State &st : g_states)
+		if (st.loaded && st.slot == 0)
+			return (Int)st.slots.size();
+	return 0;
+}
+
+Bool originalSlot(Int k, OriginalSlot &out)
+{
+	for (const State &st : g_states)
+		if (st.loaded && st.slot == 0 && k >= 0 && k < (Int)st.slots.size())
+		{
+			out = st.slots[k];
 			return TRUE;
 		}
 	return FALSE;

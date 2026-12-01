@@ -3017,6 +3017,26 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// (E131 12-01, the random alignment package: claude_docs/rndpkg_1201.md) "expect logicdraws <cmp> <n>": the logic stream's
+	// draws since the last seeding (GetGameLogicRandomDrawCount; an original replay's scenario against the original's count
+	// at that frame, a t44s trace); "expect slot <i> start|color <n>": the game's slot i (what the start draws gave)
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "logicdraws")
+	{
+		const UnsignedInt n = GetGameLogicRandomDrawCount();
+		char text[128];
+		snprintf(text, sizeof(text), "logicdraws %u %s %s", n, w[2].c_str(), w[3].c_str());
+		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "slot" && (w[3] == "start" || w[3] == "color"))
+	{
+		const GameSlot *slot = TheGameInfo ? TheGameInfo->getConstSlot(atoi(w[2].c_str())) : nullptr;
+		const Int v = slot == nullptr ? -99 : w[3] == "start" ? slot->getStartPos() : slot->getColor();
+		char text[128];
+		snprintf(text, sizeof(text), "slot %s %s %d, wanted %s", w[2].c_str(), w[3].c_str(), (int)v, w[4].c_str());
+		expectResult(c, slot != nullptr && v == atoi(w[4].c_str()), text);
+		return;
+	}
 	// (R5.12) expect sounds valid: every sound of every object the game has (its named sounds, with every voice and
 	// sound type; its RA3SoundSelectorClientUpdate overrides) is an audio event the engine has, with something to play
 	// (files, or parts that have); the missing ones in the log
@@ -5589,6 +5609,36 @@ const MapMetaData *findSkirmishMap(AsciiString &map)
 AsciiString g_aiDifficulty[MAX_SLOTS], g_aiPersonality[MAX_SLOTS];	///< (R7.7) the front end's, for R8
 } // namespace
 
+// OpenCNC (rules 4, E131 2026-12-01, SD-3 of claude_docs/seed_1130.md 4.2 (6)): after Red Alert 3's start draws (GameLogic), an
+// original replay scenario's known start positions and colours ("starts:", "colors:", in the order of "faction:": the
+// original's, from its video or a trace): one drawn otherwise is set to the known one (the stream has gone another way
+// already; the orders at least find their objects: STAND-IN) and logged. Nothing when they agree (t22d-2, t23)
+void RA3Game::checkStartDraws(GameInfo *game)
+{
+	if (game == nullptr || !g_scn.loaded || !RA3OriginalReplay::active())
+		return;
+	const Int first = g_scn.observe ? 1 : 0;
+	const Int colors = TheMultiplayerSettings ? max(1, TheMultiplayerSettings->getNumColors()) : MAX_SLOTS;
+	for (size_t k = 0; k < g_scn.starts.size() || k < g_scn.colors.size(); ++k)
+	{
+		GameSlot *slot = game->getSlot((Int)k + first);
+		if (slot == nullptr || !slot->isOccupied())
+			continue;
+		if (k < g_scn.starts.size() && slot->getStartPos() != g_scn.starts[k])
+		{
+			fprintf(stderr, "[ra3original] slot %d: start position drawn %d, the original's %d (STAND-IN: set to it)\n",
+					(int)k + first, (int)slot->getStartPos(), (int)g_scn.starts[k]);
+			slot->setStartPos(g_scn.starts[k]);
+		}
+		if (k < g_scn.colors.size() && slot->getColor() != g_scn.colors[k] % colors)
+		{
+			fprintf(stderr, "[ra3original] slot %d: colour drawn %d, the original's %d (STAND-IN: set to it)\n",
+					(int)k + first, (int)slot->getColor(), (int)(g_scn.colors[k] % colors));
+			slot->setColor(g_scn.colors[k] % colors);
+		}
+	}
+}
+
 void RA3Game::startSkirmish()
 {
 	if (!TheGlobalData || TheGlobalData->m_ra3Skirmish.isEmpty())
@@ -5714,6 +5764,52 @@ void RA3Game::startSkirmish()
 		GameSlot closed;
 		closed.setState(SLOT_CLOSED);
 		TheSkirmishGameInfo->setSlot(i, closed);
+	}
+	// OpenCNC (rules 4, E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2; r44_result_A 2 (a)): an original replay's orders with
+	// the header's slots ("slot ..." lines, tools/ra3/ra3orig.py; RA3OriginalReplay::originalSlot): the slots as the original's,
+	// so that its start draws (61BBB0, GameLogic) draw as many: colour, start position and team as the header has them (-1:
+	// drawn; the scenario's "starts:" / "colors:" checked after the draws, checkStartDraws), a commentator's slot an observer's
+	// (occupied: it takes a colour and an observer's start, t44s E3); the factions stay the scenario's (the header's template
+	// numbers are the original's). Rules 4 as the seed's below. GGC_RA3_START_DRAWS_OLD=1: none of it
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_START_DRAWS_OLD");
+		if (RA3OriginalReplay::originalSlotCount() > 0 && TheSkirmishGameInfo->getRulesVersion() >= RULES_OPENCNC_4 &&
+			OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3 && !(old != nullptr && old[0] == '1'))
+			for (Int k = 0; k < RA3OriginalReplay::originalSlotCount(); ++k)
+			{
+				RA3OriginalReplay::OriginalSlot s;
+				if (!RA3OriginalReplay::originalSlot(k, s) || s.index < 0 || s.index >= MAX_SLOTS)
+					continue;
+				static const char *KINDS[] = {"human", "computer", "commentator"};
+				const char *kind = KINDS[s.kind >= 0 && s.kind <= 2 ? s.kind : 0];
+				GameSlot *gs = TheSkirmishGameInfo->getSlot(s.index);
+				if (s.kind == RA3OriginalReplay::OriginalSlot::COMMENTATOR && s.index >= players + first)
+				{
+					GameSlot c;
+					c.setName(UnicodeString(L"Commentator"));
+					c.setState(SLOT_PLAYER, UnicodeString(L"Commentator"));
+					c.setPlayerTemplate(PLAYERTEMPLATE_OBSERVER);
+					c.setColor(s.color);
+					c.setStartPos(-1);
+					c.setTeamNumber(s.team);
+					TheSkirmishGameInfo->setSlot(s.index, c);
+				}
+				else if (s.kind != RA3OriginalReplay::OriginalSlot::COMMENTATOR && s.index < players + first && gs != nullptr)
+				{
+					// (the scenario's faction again: SLOT_PLAYER's setState above made an "original p2:" slot's random, -1)
+					gs->setPlayerTemplate(faction(s.index - first));
+					gs->setColor(s.color);
+					gs->setStartPos(s.start);
+					gs->setTeamNumber(s.team);
+				}
+				else
+				{
+					say("the original's slot %d (%s): no slot of the scenario's for it, left out", (int)s.index, kind);
+					continue;
+				}
+				say("slot %d as the original's (rules 4): %s, colour %d, start position %d, team %d", (int)s.index, kind,
+					(int)s.color, (int)s.start, (int)s.team);
+			}
 	}
 	if (TheMultiplayerSettings)
 		TheSkirmishGameInfo->setStartingCash(TheMultiplayerSettings->getDefaultStartingMoney());

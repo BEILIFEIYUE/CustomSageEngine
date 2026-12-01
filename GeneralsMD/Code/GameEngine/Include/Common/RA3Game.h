@@ -45,6 +45,7 @@
 
 class AsciiString;
 class Object;
+class GameInfo;
 
 namespace RA3Game
 {
@@ -115,6 +116,10 @@ void importObjects();
 void importCommands(bool all = false);
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
+/// (rules 4, E131 12-01, SD-3 of claude_docs/seed_1130.md 4.2 (6)) GameLogic, right after Red Alert 3's start draws: an
+/// original replay scenario's known start positions and colours ("starts:", "colors:"); one drawn otherwise is set to the
+/// known one and logged ("[ra3original] ... drawn ..., the original's ...": STAND-IN, the stream has parted already)
+void checkStartDraws(GameInfo *game);
 
 /// (R7.7) a slot of a skirmish set up in the front end (GameClient/RA3GameAPI.h: game.startSkirmish)
 struct SkirmishSlot
