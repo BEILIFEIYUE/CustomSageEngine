@@ -49,7 +49,27 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (E128 12-01, NBM-15): Pathfinder::ra3Rules4Game
 
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E128 12-01, NBM-15) "RA3FireChance = <percentage> <deaths, as DeathTypes>" */
+//-------------------------------------------------------------------------------------------------
+void FireWeaponWhenDeadBehaviorModuleData::parseRA3FireChance( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
+{
+	std::pair<Int, DeathTypeFlags> entry;
+	entry.first = INI::scanInt(ini->getNextToken());
+	entry.second = DEATH_TYPE_FLAGS_ALL;
+	INI::parseDeathTypeFlags(ini, nullptr, &entry.second, nullptr);
+	static_cast< std::vector< std::pair<Int, DeathTypeFlags> > * >(store)->push_back(entry);
+}
+
+/// OpenCNC (rules 4, E128 12-01, NBM-15) the chances read: not GGC_RA3_DEATHWEAPON_CHANCE_OLD=1
+static Bool ra3DeathWeaponChanceOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_CHANCE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
 
 const Int MAX_IDX = 32;
 
@@ -109,6 +129,23 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 
 	if (d->m_deathWeapon)
 	{
+		// OpenCNC (rules 4, E128 12-01, NBM-15; 7A0C90, E1) WeaponFireProbability: one draw 1..100 (Rand_rangeInt), then the first
+		// entry whose deaths take this death (the original tests its DieMux with that entry's DeathType: the rest of it has passed
+		// above); fired only when the draw is at most its percentage; none takes it: not fired. GGC_RA3_DEATHWEAPON_CHANCE_OLD=1:
+		// always fired, no draw (as before)
+		if (!d->m_ra3FireChance.empty() && ra3DeathWeaponChanceOn())
+		{
+			const Int draw = GameLogicRandomValue(1, 100);
+			const std::pair<Int, DeathTypeFlags> *taken = nullptr;
+			for (const std::pair<Int, DeathTypeFlags> &e : d->m_ra3FireChance)
+				if (getDeathTypeFlag(e.second, damageInfo->in.m_deathType))
+				{
+					taken = &e;
+					break;
+				}
+			if (taken == nullptr || draw > taken->first)
+				return;
+		}
 		// OpenCNC (Red Alert 3, R5.11): fired by its killer (a catalyst chain), at where a projectile was going (the V4's MIRV:
 		// its rockets from where it bursts onto its target)
 		const Object *source = obj;

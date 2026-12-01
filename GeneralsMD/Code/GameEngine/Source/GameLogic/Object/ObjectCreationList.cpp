@@ -73,6 +73,10 @@
 #include "GameLogic/WeaponSet.h"
 
 #include "GameLogic/AIPathfind.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (E128 12-01, the OCL package 1)
+#include "Common/Upgrade.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 
 #include "Common/CRCDebug.h"
@@ -84,6 +88,17 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 ObjectCreationListStore *TheObjectCreationListStore = nullptr;					///< the ObjectCreationList store definition
+
+// OpenCNC (rules 4, E128 12-01, the OCL package 1; claude_docs/oclpkg1_1201.md): its switches (not set: the new ways)
+static Bool ra3OclMoveOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclBusyOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_BUSY_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclInheritOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_INHERIT_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclAngleOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_ANGLE_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclNuggetOrderOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_NUGGET_ORDER_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+/// (OC-4) RA3AngleMode: none given (the engine's disposition decides), ABSOLUTE_ANGLE, RELATIVE_ANGLE, none of Red Alert 3's
+/// facings (not set)
+enum { RA3_ANGLE_UNSET = 0, RA3_ANGLE_ABSOLUTE, RA3_ANGLE_RELATIVE, RA3_ANGLE_NONE };
+static const char *const RA3OclAngleModeNames[] = { "UNSET", "ABSOLUTE", "RELATIVE", "NONE", nullptr };
 
 //-------------------------------------------------------------------------------------------------
 static void adjustVector(Coord3D *vec, const Matrix3D* mtx)
@@ -129,6 +144,8 @@ Object* ObjectCreationNugget::create( const Object *primaryObj, const Coord3D *p
 class FireWeaponNugget : public ObjectCreationNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(FireWeaponNugget, "FireWeaponNugget")
+public:
+	virtual Int ra3OrderKind() const override { return 1; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
 
 public:
 
@@ -175,6 +192,8 @@ EMPTY_DTOR(FireWeaponNugget)
 class AttackNugget : public ObjectCreationNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(AttackNugget, "AttackNugget")
+public:
+	virtual Int ra3OrderKind() const override { return 2; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
 public:
 
 	AttackNugget() :
@@ -696,6 +715,8 @@ class RA3FlingObjectNugget : public ObjectCreationNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3FlingObjectNugget, "RA3FlingObjectNugget")
 public:
+	virtual Int ra3OrderKind() const override { return 3; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
+public:
 
 	RA3FlingObjectNugget() : m_count(1), m_distanceMin(0), m_distanceMax(0), m_angleMin(0), m_angleMax(0), m_landMin(0),
 		m_landMax(0), m_speed(1)
@@ -787,6 +808,8 @@ EMPTY_DTOR(RA3FlingObjectNugget)
 class RA3ParabolicCurveNugget : public ObjectCreationNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3ParabolicCurveNugget, "RA3ParabolicCurveNugget")
+public:
+	virtual Int ra3OrderKind() const override { return 5; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
 public:
 
 	RA3ParabolicCurveNugget() : m_initialDelay(0), m_approachTime(1), m_startDistance(0), m_endDistance(0), m_cruiseHeight(0),
@@ -885,6 +908,8 @@ EMPTY_DTOR(RA3ParabolicCurveNugget)
 class RA3StrafeAreaSquadNugget : public ObjectCreationNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3StrafeAreaSquadNugget, "RA3StrafeAreaSquadNugget")
+public:
+	virtual Int ra3OrderKind() const override { return 4; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
 public:
 
 	RA3StrafeAreaSquadNugget() : m_count(1), m_height(0), m_distance(0)
@@ -1079,6 +1104,13 @@ public:
 		{
 			if (m_skipIfSignificantlyAirborne && primary->isSignificantlyAboveTerrain())
 				return nullptr;
+			// OpenCNC (rules 4, E128 12-01, OC-1; 7CFBB0, E1) one kept for rules 4 only makes nothing else; one with orders goes to
+			// the place version (7CFE10) with the primary's place and the secondary's (CREATE_AT_TARGET with a secondary object:
+			// the original makes it there, without orders; ours as before, at the primary: STAND-IN, no such caller in the data)
+			if (m_ra3OrdersR4Only && !ra3OclMoveOn())
+				return nullptr;
+			if (m_ra3IssueMove && !(m_ra3CreateAtTarget && secondary != nullptr) && ra3OclMoveOn())
+				return create( primary, primary->getPosition(), secondary ? secondary->getPosition() : nullptr, INVALID_ANGLE, lifetimeFrames );
 
 			return reallyCreate( primary->getPosition(), primary->getTransformMatrix(), primary->getOrientation(), primary, lifetimeFrames );
 		}
@@ -1093,17 +1125,43 @@ public:
 	{
 		if (primary)
 		{
+			// OpenCNC (rules 4, E128 12-01, OC-1) one kept for rules 4 only makes nothing else
+			if (m_ra3OrdersR4Only && !ra3OclMoveOn())
+				return nullptr;
 			const Matrix3D *xfrm = nullptr;
 			if( angle == INVALID_ANGLE )
 			{
 				//Vast majority of OCL's don't care about the angle, so if it comes in invalid, default the angle to 0.
 				angle = 0.0f;
 			}
-			Object *made = reallyCreate( primary, xfrm, angle, primaryObj, lifetimeFrames );
-			// OpenCNC (Red Alert 3, R6.7 (5)): sent on its way (the first one made)
-			if (made && (m_ra3StrafeMove || m_ra3FallSpeed > 0.0f))
-				ra3Send(made, *primary, secondary ? *secondary : *primary);
-			return made;
+			// OpenCNC (rules 4, E128 12-01, OC-3; 7CFE10, E1) ORIENT_IN_PRIMARY_DIRECTION: the primary's facing + OrientationOffset;
+			// OFFSET_IN_LOCAL_SPACE: the Offset turned by the primary's matrix (the place moved by the difference).
+			// GGC_RA3_OCL_INHERIT_OLD=1: as before
+			Coord3D at = *primary;
+			if (primaryObj != nullptr && (m_ra3OrientToPrimary || m_ra3OffsetLocal) && ra3OclInheritOn())
+			{
+				if (m_ra3OrientToPrimary)
+					angle = primaryObj->getOrientation() + m_ra3OrientOffset;
+				if (m_ra3OffsetLocal)
+				{
+					Coord3D turned = m_offset;
+					adjustVector(&turned, primaryObj->getTransformMatrix());
+					at.x += turned.x - m_offset.x;
+					at.y += turned.y - m_offset.y;
+					at.z += turned.z - m_offset.z;
+				}
+			}
+			// OpenCNC (rules 4, E128 12-01, OC-1 / OC-3; 7CFE10, E1) the orders' loop over every object made (ra3GiveOrders)
+			const Bool moves = m_ra3IssueMove && ra3OclMoveOn();
+			const Bool orders = moves || (!m_ra3StatusFromParent.isEmpty() && primaryObj != nullptr && ra3OclInheritOn());
+			std::vector<Object *> made;
+			Object *first = reallyCreate( &at, xfrm, angle, primaryObj, lifetimeFrames, orders ? &made : nullptr );
+			if (orders)
+				ra3GiveOrders( made, primaryObj, *primary, secondary ? *secondary : *primary );
+			// OpenCNC (Red Alert 3, R6.7 (5)): sent on its way (the first one made); (E128 12-01, OC-1) not when it has its orders
+			if (!moves && first && (m_ra3StrafeMove || m_ra3FallSpeed > 0.0f))
+				ra3Send(first, *primary, secondary ? *secondary : *primary);
+			return first;
 		}
 		else
 		{
@@ -1135,6 +1193,54 @@ public:
 				fall->launch(down, m_ra3FallSpeed);
 			}
 		}
+	}
+
+	/// OpenCNC (rules 4, E128 12-01, OC-1 / OC-3; 7CFE10, E1; R43B-3) the original's orders' loop, for each object made:
+	/// StatusToCopyFromParent (the primary has it: put on, RA3WeaponStatuses); ISSUE_MOVE_AFTER_CREATION: one with an AI is told
+	/// to move (command 0, source 0: CMD_FROM_PLAYER, E0 that it is the player's) to target (the list's second place, else its
+	/// first), FALL_TO_GROUND: to its own x, y on the ground; MOVE_USES_STRAFE_UPDATE: its RA3StrafeAreaUpdate takes it
+	/// (Rec_store48's stand-in, ra3Send; without one: the move); ORIENT_TOWARD_MOVE_DESTINATION: facing the target.
+	/// STAND-IN: FALL_TO_GROUND with a fall speed on an object with its RA3FlungUpdate (the balloon bombs) keeps the straight fall
+	/// (ra3Send): our locomotors do not take it down for a move to where it is (e128oclc1: powers5's bombs stayed 330 up with the
+	/// move; the original's descent E0). GGC_RA3_OCL_MOVE_OLD=1 / GGC_RA3_OCL_INHERIT_OLD=1: not that part
+	void ra3GiveOrders( const std::vector<Object *> &made, const Object *primaryObj, const Coord3D &from, const Coord3D &target ) const
+	{
+		const Bool moves = m_ra3IssueMove && ra3OclMoveOn();
+		const Bool copy = !m_ra3StatusFromParent.isEmpty() && primaryObj != nullptr && ra3OclInheritOn() &&
+						  RA3WeaponStatuses::isOn(primaryObj, m_ra3StatusFromParent.str());
+		for (Object *obj : made)
+		{
+			if (obj == nullptr || obj->isDestroyed())
+				continue;
+			if (copy)
+				RA3WeaponStatuses::set(obj, m_ra3StatusFromParent.str(), TRUE);
+			if (!moves)
+				continue;
+			AIUpdateInterface *ai = obj->getAI();
+			if (m_ra3MoveToGround && m_ra3FallSpeed > 0.0f && RA3FlungUpdate::of(obj) != nullptr)
+				ra3Send(obj, from, target);
+			else if (m_ra3StrafeMove && RA3StrafeAreaUpdate::of(obj) != nullptr)
+				ra3Send(obj, from, target);
+			else if (ai != nullptr)
+			{
+				Coord3D goal = target;
+				if (m_ra3MoveToGround)
+				{
+					goal = *obj->getPosition();
+					goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
+				}
+				ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+			}
+			if (m_ra3OrientToMoveDest)
+				obj->setOrientation(DETMATH_atan2(target.y - obj->getPosition()->y, target.x - obj->getPosition()->x));
+		}
+	}
+
+	/// OpenCNC (rules 4, E128 12-01, OC-1) see ObjectCreationNugget::ra3LaterObjects
+	virtual void ra3LaterObjects( std::vector<AsciiString> &out ) const override
+	{
+		if (m_ra3OrdersR4Only && m_nameAreObjects)
+			out.insert(out.end(), m_names.begin(), m_names.end());
 	}
 
 	static const FieldParse* getCommonFieldParse()
@@ -1192,6 +1298,23 @@ public:
 			{ "RA3StrafeMove",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3StrafeMove) },
 			{ "RA3FallSpeed",	INI::parseVelocityReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3FallSpeed) },
 			{ "RA3UseWaterSurface",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3UseWaterSurface) },
+			// OpenCNC (rules 4, E128 12-01, the OCL package 1): the importer's keys (Common/System/SageObjectImport.cpp, ocl)
+			{ "RA3IssueMove",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3IssueMove) },
+			{ "RA3OrdersR4Only",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3OrdersR4Only) },
+			{ "RA3CreateAtTarget",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3CreateAtTarget) },
+			{ "RA3MoveToGround",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MoveToGround) },
+			{ "RA3OrientToMoveDest",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3OrientToMoveDest) },
+			{ "RA3StartBusy",	INI::parseDurationUnsignedInt, nullptr, offsetof(GenericObjectCreationNugget, m_ra3StartBusyFrames) },
+			{ "RA3DisabledWhileBusy",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3DisabledWhileBusy) },
+			{ "RA3TempCondition",	INI::parseAsciiString, nullptr, offsetof(GenericObjectCreationNugget, m_ra3TempCondition) },
+			{ "RA3TempConditionTime",	INI::parseDurationUnsignedInt, nullptr, offsetof(GenericObjectCreationNugget, m_ra3TempConditionFrames) },
+			{ "RA3CopyUpgrades",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3CopyUpgrades) },
+			{ "RA3StatusFromParent",	INI::parseAsciiString, nullptr, offsetof(GenericObjectCreationNugget, m_ra3StatusFromParent) },
+			{ "RA3OrientToPrimary",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3OrientToPrimary) },
+			{ "RA3OrientOffset",	INI::parseAngleReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3OrientOffset) },
+			{ "RA3OffsetLocal",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3OffsetLocal) },
+			{ "RA3AngleMode",	INI::parseIndexList, RA3OclAngleModeNames, offsetof(GenericObjectCreationNugget, m_ra3AngleMode) },
+			{ "RA3DispositionAngle",	INI::parseAngleReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3DispositionAngle) },
 			{ "CC3ScaleTiberiumField",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_cc3ScaleTiberiumField) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
@@ -1366,7 +1489,21 @@ protected:
 			}
 		}
 
-		if( BitIsSet( m_disposition, LIKE_EXISTING ) )
+		// OpenCNC (rules 4, E128 12-01, OC-4; 7BF320, E1) its facing by Red Alert 3's disposition: ABSOLUTE_ANGLE (DispositionAngle),
+		// RELATIVE_ANGLE (it + the primary's facing), none of them (not set: 0); the LIKE_EXISTING the importer wrote for these
+		// (one of the engine's) only puts it there. ON_GROUND_ALIGNED draws nothing (below). GGC_RA3_OCL_ANGLE_OLD=1: as before
+		const Bool ra3Angle = ra3OclAngleOn();
+		const Bool ra3AngleMode = ra3Angle && m_ra3AngleMode != RA3_ANGLE_UNSET;
+		if (ra3AngleMode)
+		{
+			if (m_ra3AngleMode == RA3_ANGLE_ABSOLUTE)
+				obj->setOrientation(m_ra3DispositionAngle);
+			else if (m_ra3AngleMode == RA3_ANGLE_RELATIVE)
+				obj->setOrientation(m_ra3DispositionAngle + (sourceObj != nullptr ? sourceObj->getOrientation() : 0.0f));
+			if (BitIsSet(m_disposition, LIKE_EXISTING))
+				obj->setPosition(&chunkPos);
+		}
+		if( BitIsSet( m_disposition, LIKE_EXISTING ) && !ra3AngleMode )
 		{
 			if (mtx)
 				obj->setTransformMatrix(mtx);
@@ -1408,7 +1545,10 @@ protected:
 		{
 			chunkPos.z = 99999.0f;
 			PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&chunkPos);
-			obj->setOrientation(GameLogicRandomValueReal(0.0f, 2 * PI));
+			// OpenCNC (rules 4, E128 12-01, OC-4; 7BF320, E1) the original's ON_GROUND_ALIGNED sets its height and layer only: no draw,
+			// the facing as set above. GGC_RA3_OCL_ANGLE_OLD=1: a random facing, as before
+			if (!ra3Angle)
+				obj->setOrientation(GameLogicRandomValueReal(0.0f, 2 * PI));
 			chunkPos.z = TheTerrainLogic->getLayerHeight( chunkPos.x, chunkPos.y, layer );
 			// ensure we are slightly above the bridge, to account for fudge & sloppy art
 			if (layer != LAYER_GROUND)
@@ -1639,9 +1779,49 @@ protected:
 
 
 
+
+		// OpenCNC (rules 4, E128 12-01, OC-2; 7BF320, E1) TempModelCondition for TempModelConditionTime (the original's 734FC0:
+		// RA3WeaponStatuses::setTimedCondition); StartingBusyTime: one with an AI busy that long (cmd 45, source 2: AIBusyState 42
+		// as a temporary state, ra3BusyFor) and, DisabledWhileBusy, TEMPORARILY_BUSY till then (7AE860, type 8: our stand-in
+		// ra3StartFreeze: commands kept till then). The original's frames, truncated (the importer); here, once its place is set
+		// (the original's are before its Offset: the freeze claims its goal where it stands). GGC_RA3_OCL_BUSY_OLD=1: none
+		if (ra3OclBusyOn() && !obj->isDestroyed())
+		{
+			if (m_ra3TempConditionFrames > 0 && !m_ra3TempCondition.isEmpty())
+			{
+				const Int bit = ModelConditionFlags::getSingleBitFromName(m_ra3TempCondition.str());
+				if (bit >= 0)
+					RA3WeaponStatuses::setTimedCondition(obj, bit, TheGameLogic->getFrame() + m_ra3TempConditionFrames);
+			}
+			AIUpdateInterface *ai = obj->getAI();
+			if (m_ra3StartBusyFrames > 0 && ai != nullptr)
+			{
+				ai->ra3BusyFor(m_ra3StartBusyFrames);
+				if (m_ra3DisabledWhileBusy)
+					ai->ra3StartFreeze(TheGameLogic->getFrame() + m_ra3StartBusyFrames);
+			}
+		}
+		// OpenCNC (rules 4, E128 12-01, OC-3; 7BF320 -> 7798D0 / 743A10, E1; R43B-5) COPY_CREATORS_UPGRADES: the creator's object
+		// upgrades given to it (its upgrade modules run as usual; not the player's; STAND-IN: one by one in the upgrades' order,
+		// the original merges the set and runs the modules once; no Lua "upgrades_copied"), then the creator's experience scalar
+		// and experience (its level from that, no feedback). GGC_RA3_OCL_INHERIT_OLD=1: none
+		if (m_ra3CopyUpgrades && sourceObj != nullptr && ra3OclInheritOn() && !obj->isDestroyed())
+		{
+			for (UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->firstUpgradeTemplate() : nullptr; u; u = u->friend_getNext())
+				if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && sourceObj->hasUpgrade(u) && !obj->hasUpgrade(u))
+					obj->giveUpgrade(u);
+			ExperienceTracker *mine = obj->getExperienceTracker();
+			const ExperienceTracker *theirs = sourceObj->getExperienceTracker();
+			if (mine != nullptr && theirs != nullptr)
+			{
+				mine->setExperienceScalar(theirs->getExperienceScalar());
+				mine->setExperienceAndLevel(theirs->getCurrentExperience(), FALSE);
+			}
+		}
 	}
 
-	Object* reallyCreate(const Coord3D *pos, const Matrix3D *mtx, Real orientation, const Object *sourceObj, UnsignedInt lifetimeFrames ) const
+	/// (OpenCNC, rules 4, E128 12-01, OC-1: ra3Made, when given, gets every object made, for the orders)
+	Object* reallyCreate(const Coord3D *pos, const Matrix3D *mtx, Real orientation, const Object *sourceObj, UnsignedInt lifetimeFrames, std::vector<Object *> *ra3Made = nullptr ) const
 	{
 		static const ThingTemplate* debrisTemplate = TheThingFactory->findTemplate("GenericDebris");
 
@@ -1707,6 +1887,8 @@ protected:
 				firstObject = debris;
 			}
 			debris->setProducer(sourceObj);
+			if (ra3Made != nullptr)
+				ra3Made->push_back(debris);
 			if (m_preserveLayer && sourceObj != nullptr && container == nullptr)
 			{
 				PathfindLayerEnum layer = sourceObj->getLayer();
@@ -1838,6 +2020,23 @@ private:
 	Bool											m_ra3StrafeMove;   ///< OpenCNC (Red Alert 3, R6.7 (5)): ra3Send
 	Real											m_ra3FallSpeed;    ///< (a frame)
 	Bool											m_ra3UseWaterSurface; ///< OpenCNC (Red Alert 3): on the sea's surface where the ground is under it
+	// OpenCNC (rules 4, E128 12-01, the OCL package 1; claude_docs/oclpkg1_1201.md): the importer's keys, read under rules 4
+	Bool m_ra3IssueMove = FALSE;            ///< (OC-1) ISSUE_MOVE_AFTER_CREATION: ra3GiveOrders
+	Bool m_ra3OrdersR4Only = FALSE;         ///< (OC-1) one the importer dropped before: made under rules 4 only
+	Bool m_ra3CreateAtTarget = FALSE;       ///< (OC-1) CREATE_AT_TARGET (with RA3IssueMove)
+	Bool m_ra3MoveToGround = FALSE;         ///< (OC-1) FALL_TO_GROUND: the move to its own x, y on the ground
+	Bool m_ra3OrientToMoveDest = FALSE;     ///< (OC-1) ORIENT_TOWARD_MOVE_DESTINATION
+	UnsignedInt m_ra3StartBusyFrames = 0;   ///< (OC-2) StartingBusyTime
+	Bool m_ra3DisabledWhileBusy = FALSE;    ///< (OC-2) DisabledWhileBusy
+	AsciiString m_ra3TempCondition;         ///< (OC-2) TempModelCondition (a model condition's name)
+	UnsignedInt m_ra3TempConditionFrames = 0; ///< (OC-2) TempModelConditionTime
+	Bool m_ra3CopyUpgrades = FALSE;         ///< (OC-3) COPY_CREATORS_UPGRADES
+	AsciiString m_ra3StatusFromParent;      ///< (OC-3) StatusToCopyFromParent (Red Alert 3's name)
+	Bool m_ra3OrientToPrimary = FALSE;      ///< (OC-3) ORIENT_IN_PRIMARY_DIRECTION
+	Real m_ra3OrientOffset = 0.0f;          ///< (OC-3) OrientationOffset (radians)
+	Bool m_ra3OffsetLocal = FALSE;          ///< (OC-3) OFFSET_IN_LOCAL_SPACE
+	Int m_ra3AngleMode = RA3_ANGLE_UNSET;   ///< (OC-4) RA3AngleMode
+	Real m_ra3DispositionAngle = 0.0f;      ///< (OC-4) DispositionAngle (radians)
 	Bool											m_cc3ScaleTiberiumField;	///< OpenCNC (multi-game 1.4.1): a Tiberium field with what the source had (SCALE_TIBERIUM_FIELD)
 	AudioEventRTS							m_bounceSound;
 	Bool											m_requiresLivePlayer;
@@ -1883,17 +2082,22 @@ void ObjectCreationList::clear()
 {
 	// do NOT delete the nuggets -- they're owned by the Store.
 	m_nuggets.clear();
+	m_ra3Ordered.clear();
 	m_ra3ChooseOne = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
 void ObjectCreationList::chosenNuggets(ObjectCreationNuggetVector::const_iterator &begin, ObjectCreationNuggetVector::const_iterator &end) const
 {
-	begin = m_nuggets.begin();
-	end = m_nuggets.end();
-	if (m_ra3ChooseOne && m_nuggets.size() > 1)
+	// OpenCNC (rules 4, E128 12-01, OC-8; 790AD0, E2: R43B-1) in the original's kind order (CreateObject, FireWeapon, Attack,
+	// FlingObject, StrafeArea, ParabolicCurve; the one chosen of them counted in it too). GGC_RA3_OCL_NUGGET_ORDER_OLD=1: the
+	// order the importer wrote (StrafeArea, ParabolicCurve, FlingObject, CreateObject), as before
+	const ObjectCreationNuggetVector &list = ra3OclNuggetOrderOn() ? m_ra3Ordered : m_nuggets;
+	begin = list.begin();
+	end = list.end();
+	if (m_ra3ChooseOne && list.size() > 1)
 	{
-		begin += GameLogicRandomValue(0, (Int)m_nuggets.size() - 1);
+		begin += GameLogicRandomValue(0, (Int)list.size() - 1);
 		end = begin + 1;
 	}
 }
@@ -1902,6 +2106,11 @@ void ObjectCreationList::chosenNuggets(ObjectCreationNuggetVector::const_iterato
 void ObjectCreationList::addObjectCreationNugget(ObjectCreationNugget* nugget)
 {
 	m_nuggets.push_back(nugget);
+	// OpenCNC (rules 4, E128 12-01, OC-8) after the last of its kind or a lower one
+	ObjectCreationNuggetVector::iterator pos = m_ra3Ordered.end();
+	while (pos != m_ra3Ordered.begin() && (*(pos - 1))->ra3OrderKind() > nugget->ra3OrderKind())
+		--pos;
+	m_ra3Ordered.insert(pos, nugget);
 	TheObjectCreationListStore->addObjectCreationNugget(nugget);
 }
 
@@ -1996,6 +2205,13 @@ const ObjectCreationList *ObjectCreationListStore::findObjectCreationList(const 
 void ObjectCreationListStore::addObjectCreationNugget(ObjectCreationNugget* nugget)
 {
 	m_nuggets.push_back(nugget);
+}
+
+//-------------------------------------------------------------------------------------------------
+void ObjectCreationListStore::ra3LaterObjects( std::vector<AsciiString> &out ) const
+{
+	for (const ObjectCreationNugget *n : m_nuggets)
+		n->ra3LaterObjects(out);
 }
 
 //-------------------------------------------------------------------------------------------------

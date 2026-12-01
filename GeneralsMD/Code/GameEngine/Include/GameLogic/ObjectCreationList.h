@@ -94,6 +94,13 @@ public:
 		object, or using the existing one.
 	*/
 	virtual Object* create( const Object* primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool createOwner, UnsignedInt lifetimeFrames = 0 ) const;
+
+	/// OpenCNC (rules 4, E128 12-01, OC-8; 790AD0, E2: R43B-1) the original's kind order of an OCL's nuggets: CreateObject 0,
+	/// FireWeapon 1, Attack 2, FlingObject 3, StrafeArea 4, ParabolicCurve 5 (the engine's other kinds: 0)
+	virtual Int ra3OrderKind() const { return 0; }
+	/// OpenCNC (rules 4, E128 12-01, OC-1) the objects a nugget kept for rules 4 makes (RA3Game's prepareMap defines those the
+	/// engine has not got yet, last)
+	virtual void ra3LaterObjects( std::vector<AsciiString> & /*out*/ ) const { }
 };
 EMPTY_DTOR(ObjectCreationNugget)
 
@@ -174,6 +181,9 @@ private:
 	// note, this list doesn't own the nuggets; all nuggets are owned by the Store.
 	typedef std::vector<ObjectCreationNugget*> ObjectCreationNuggetVector;
 	ObjectCreationNuggetVector m_nuggets;
+	/// OpenCNC (rules 4, E128 12-01, OC-8) the same nuggets in the original's kind order (ra3OrderKind; the same kind in the
+	/// data's order): run under rules 4 unless GGC_RA3_OCL_NUGGET_ORDER_OLD=1
+	ObjectCreationNuggetVector m_ra3Ordered;
 
 public:
 	/// OpenCNC (Red Alert 3, R5.11): only one of the nuggets, at random (Red Alert 3's CHOOSE_ONE_CREATE_NUGGET_FROM_LIST:
@@ -211,6 +221,9 @@ public:
 	static void parseObjectCreationListDefinition(INI* ini);
 
 	void addObjectCreationNugget(ObjectCreationNugget* nugget);
+
+	/// OpenCNC (rules 4, E128 12-01, OC-1) every nugget's ra3LaterObjects
+	void ra3LaterObjects( std::vector<AsciiString> &out ) const;
 
 private:
 

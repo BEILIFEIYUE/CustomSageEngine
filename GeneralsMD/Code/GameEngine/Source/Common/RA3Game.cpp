@@ -51,6 +51,7 @@
 #include "Common/SageW3D.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
+#include "GameLogic/ObjectCreationList.h"	// OpenCNC (E128 12-01, OC-1)
 #include "Common/ThingTemplate.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/ControlBar.h"
@@ -5517,6 +5518,21 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 			for (const AsciiString &n : RA3MonitorConditionUpdate::laterObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
 					later.insert(Sage::dataObjectName(n.str()));
+		for (const std::string &n : later)
+			if (TheSageAssetManager->find("GameObject", n.c_str()))
+				importOne(n, opt, done, false);
+	}
+	// OpenCNC (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
+	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_OCL_MOVE_OLD=1:
+	// none (the importer drops those nuggets, as before)
+	if (TheObjectCreationListStore)
+	{
+		std::vector<AsciiString> names;
+		TheObjectCreationListStore->ra3LaterObjects(names);
+		std::set<std::string> later;
+		for (const AsciiString &n : names)
+			if (!TheThingFactory->findTemplate(n, FALSE))
+				later.insert(Sage::dataObjectName(n.str()));
 		for (const std::string &n : later)
 			if (TheSageAssetManager->find("GameObject", n.c_str()))
 				importOne(n, opt, done, false);

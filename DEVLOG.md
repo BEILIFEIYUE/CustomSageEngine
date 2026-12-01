@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · OCL 包一（E128 OCL package 1）：造完下命令（OC-1）、出生忙 / 定时状态（OC-2）、航母无人机继承（OC-3）、朝向（OC-4）、nugget 次序（OC-8）、死亡武器概率（NBM-15）
+- **现象**：苏联"恐怖机器人卵"协议完全没效果（导入把 ISSUE_MOVE 的 nugget 整条丢了），日本气球炸弹空中被打掉不出升空气球；伏击的坦克杀手一出来就能动；老兵 / 铁幕航母放的无人机是新兵、不无敌，偏移不按航母朝向转；ON_GROUND_ALIGNED 的效果物体每个抽一签随机朝向，ABSOLUTE / RELATIVE_ANGLE 不认；轨道垃圾先造碎片后造效果物体；卵的死亡武器 100% 开火、不抽签。
+- **依据**：r43_result_B-续 一-1..一-4、一-7（第 43 轮 IDA：7CFBB0 / 7CFE10 命令号 R43B-3、7798D0 / 743A10 R43B-5、790AD0 次序 R43B-1（E2）），ocl_audit_1130 + 续（7BF320 / 7C0650，E1），nbm_audit_1130-续 NBM-15（7A0C90，E1；XSD ChancePercentage = SageUnsignedInt）。
+- **改动**：规则 4 下六个开关 GGC_RA3_OCL_MOVE_OLD / GGC_RA3_OCL_BUSY_OLD / GGC_RA3_OCL_INHERIT_OLD / GGC_RA3_OCL_ANGLE_OLD / GGC_RA3_OCL_NUGGET_ORDER_OLD / GGC_RA3_DEATHWEAPON_CHANCE_OLD。导入总写新键（RA3IssueMove、RA3OrdersR4Only、RA3MoveToGround、RA3StartBusy、RA3TempCondition、RA3CopyUpgrades、RA3StatusFromParent、RA3OffsetLocal、RA3AngleMode、RA3FireChance……），原来丢的 nugget 在 MOVE_OLD=1 时照旧丢，它造的物体只命名、prepareMap 最后补导入（JapanRisingBalloon 排最后，别的模板编号不变）。OC-1：两物体版转位置版，每个造出物有 AI → 移动命令 0（FALL_TO_GROUND = 自己 x, y 地面高；有 RA3FlungUpdate 的气球炸弹照旧直落 = STAND-IN）。OC-2：ra3BusyFor + ra3StartFreeze + setTimedCondition（SPECIAL_POWER_1 引擎没有，STAND-IN 不置）。OC-3：抄物体升级、经验倍数和经验（不反馈）、命令循环里抄状态、ORIENT_IN_PRIMARY / OFFSET_IN_LOCAL_SPACE。OC-4：ON_GROUND 不抽签、按 RA3AngleMode 定朝向。OC-8：nugget 种类号 + 稳定排序一份。NBM-15：一死一签 1..100，第一条合格的 ≤ 百分比才开火。
+- **期望**：现有期望没动。
+- **新场景**：ocl_droneeggs、ocl_ambush、ocl_drone_vet、ocl_angle、ocl_nugget_order、ocl_rising_balloon（d / o 都过）。
+- **冒烟 e128ocs1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组 d = h）；6 个新场景 d / o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 266，CRC 和失败行 0 差）；d = h（g3）；g4 / ax 新红 0；加载日志新报错 0（d 里多的是恐怖机器人的粒子 / 模型信息行）；CRC 变化只记录：电脑局 14 / 21、br 5、g4 33、ax 27、m4n（1001 帧起，o = h）。
+- **没做 / 交协调方**：OC-6 / OC-7（OCL 包二）、OC-17；气球炸弹的下降（原版走运动器，我们照旧直落）、SPECIAL_POWER_1 模型状态、两物体版 CREATE_AT_TARGET + 次物体（数据里没有）只记录。
+- **记录**：claude_docs/oclpkg1_1201.md、oclpkg1_rows.txt；E128 做，协调方批。
+- **改动文件**：SageObjectImport.cpp、ObjectCreationList.h / .cpp、FireWeaponWhenDeadBehavior.h / .cpp、RA3Game.cpp，6 个新场景，DEVLOG.md。
+
 ### 红警 3 · 界面包（E121 interface package）：展开按钮放楼（BTN-1）、技能栏按 TargetType 瞄（BTN-3）+ 拿掉界面豁免（STP-20）、侦察扫描两点（BTN-2 客户端 + 消息）、建造栏子页次序（R41C-3）、ra3orig 单位表 / 新命令字节（BTN-5、R43C-18）
 - **现象**：基地车 / 纳米核 / 碉堡的展开按钮只是点地，不贴网格、不转 45° + 90°n、放不下也照发；技能栏对物体的技能（超时空互换、辐射攻击）一律点地发，规则 4 下靠 E114 的"界面豁免"才放得出来；侦察扫描只让点一下；建造栏同类工厂的子页按物体编号排，建造场打包再展开就跑到最后；原版录像里一条技能命令带的多个单位只取第一个，0x32 / 0x36 / 0x38 / 0x39 / 0x3A 不认。
 - **依据**：r43_result_A-续 八-1..八-5（第 43 轮 IDA：AD5E30 / AD4500 / AD5510 / AD4B60 / A94B00 / B14B40、B0F7C0 / A86C20、B1B780 / B149B0 / AAF0F0、A99E50，E1）、btn_audit_1130（E98）、r41_result_C-续2 包 D（AA9A90 / AA3ED0 / 6D4C40，E1）、原版录像 test2 / 4 / 5 / 10（512 全带角度）、t24 f6696（一条 0x32 带两点，E3）、R43C-18（消息号 = 0x200 + 字节）。

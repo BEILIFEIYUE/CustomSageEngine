@@ -1,0 +1,32 @@
+# ocl_drone_vet (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-3; GGC_RA3_OCL_INHERIT_OLD): the
+# Aircraft carrier's drones (OCL_AlliedAttackDrones: COPY_CREATORS_UPGRADES, StatusToCopyFromParent UNDER_IRON_CURTAIN,
+# ORIENT_IN_PRIMARY_DIRECTION, OFFSET_IN_LOCAL_SPACE (-25, 0, 0), ISSUE_ATTACK_AFTER_CREATION). The original (7BF320 -> 7798D0 /
+# 743A10, 7CFE10; E1): a drone has its carrier's object upgrades, experience scalar and experience (its own levels: four, as the
+# carrier's), the carrier's UNDER_IRON_CURTAIN when the carrier has it, its offset turned by the carrier's matrix. A heroic
+# carrier facing 90 under the Iron Curtain's status: its first drone heroic, UNDER_IRON_CURTAIN; before
+# (GGC_RA3_OCL_INHERIT_OLD=1, the o run) level 0, without it.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as carrier.txt); without graphics: -headless
+#   -noFPSLimit.
+
+faction: Allies Soviet
+0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 90
+0: spawn wf enemy SovietWarFactory at 1150 2250 facing 180
+1: cv experience 100000
+2: cv setstatus UNDER_IRON_CURTAIN
+3: report cv
+3: expect cv level = 3
+5: cv attack wf
+48: expect objects AlliedAttackDrone >= 1
+48: find d1 AlliedAttackDrone near cv 0 0
+48: report d1
+# (e128oclc2: the drone's first frame, logic 24) its Offset (-25, 0, 0) turned by the carrier facing 90: 25 south of it
+# (before: 25 west, 355 2200; under rules 3 it has moved by then)
+48: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 distance at 380 2175 < 1
+48: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 facing = 90
+50: report d1
+50: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 level = 3
+50: ifr4old GGC_RA3_OCL_INHERIT_OLD expect d1 level = 0
+50: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 experience = 100000
+50: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 status UNDER_IRON_CURTAIN
+50: ifr4old GGC_RA3_OCL_INHERIT_OLD expect d1 nostatus UNDER_IRON_CURTAIN
+60: quit

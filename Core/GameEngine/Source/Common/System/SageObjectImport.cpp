@@ -2429,6 +2429,9 @@ std::string Importer::fxList(const Asset &fx)
 	return name;
 }
 
+// OpenCNC (rules 4, E128 12-01, the OCL package 1) the original's frames of a time, truncated (defined below)
+static std::string ra3TruncatedMs(float seconds, int minFrames);
+
 /// a Red Alert 3 ObjectCreationList as the engine's (GameLogic/ObjectCreationList.h): its CreateObject nuggets, the
 /// objects imported too (createdObject); the other kinds of nugget and the ones that give orders: not yet. atTarget:
 /// its first nugget makes its objects where the shot lands (CREATE_AT_TARGET). Empty: nothing the engine can make.
@@ -2539,8 +2542,16 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		// target: RA3StrafeMove); one where it is made at the target (the balloons') goes nowhere
 		const bool strafeMove = option("ISSUE_MOVE_AFTER_CREATION") && option("MOVE_USES_STRAFE_UPDATE");
 		const bool moveInPlace = option("ISSUE_MOVE_AFTER_CREATION") && option("CREATE_AT_TARGET") && !strafeMove;
-		if ((option("ISSUE_MOVE_AFTER_CREATION") && !strafeMove && !moveInPlace) || option("FIRE_SPECIAL_POWER") ||
-		    ((attackReturn || attach) && !orders))
+		// OpenCNC (rules 4, E128 12-01, OC-1; 7CFBB0 / 7CFE10, E1; R43B-3) the general ISSUE_MOVE_AFTER_CREATION (the Terror Drone
+		// Eggs, the rising balloon): kept, made under rules 4 only (RA3OrdersR4Only; what it makes only named here, defined last
+		// by RA3Game's prepareMap: the others' template numbers stay); Red Alert 3, Uprising. GGC_RA3_OCL_MOVE_OLD=1: dropped, as
+		// before
+		const bool oclMoveOld = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD")[0] == '1';
+		const bool ordersR4Only = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+								  option("ISSUE_MOVE_AFTER_CREATION") && !strafeMove && !moveInPlace && !oclMoveOld &&
+								  !option("FIRE_SPECIAL_POWER") && !((attackReturn || attach) && !orders);
+		if (!ordersR4Only && ((option("ISSUE_MOVE_AFTER_CREATION") && !strafeMove && !moveInPlace) || option("FIRE_SPECIAL_POWER") ||
+			((attackReturn || attach) && !orders)))
 		{
 			res.notes.push_back(std::string(a.name) + ": a CreateObject that gives orders (attack, move, return, attach, special power: not yet)");
 			continue;
@@ -2570,10 +2581,16 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			orders->attach |= attach;
 			orders->ownedBySecondary |= option("OWNED_BY_SECONDARY_OBJECT");
 		}
+		// (OC-1) what one kept for rules 4 makes: named only (laterObjects), unless it is defined already
+		std::vector<std::string> *const laterBefore = laterObjects;
+		std::vector<std::string> namedOnly;
+		if (ordersR4Only && laterObjects == nullptr)
+			laterObjects = &namedOnly;
 		std::string names;
 		for (uint32_t id : objects)
 			if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
 				names += " " + createdObject(*go);
+		laterObjects = laterBefore;
 		if (names.empty())
 			continue;
 		std::string c = "  CreateObject\n    ObjectNames =" + names + "\n";
@@ -2621,6 +2638,58 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			c += "    RA3StrafeMove = Yes\n";
 		if (fallSpeed > 0)
 			c += "    RA3FallSpeed = " + num(fallSpeed) + "\n";
+		// OpenCNC (rules 4, E128 12-01, the OCL package 1; claude_docs/oclpkg1_1201.md) keys read under rules 4 only (each by its
+		// switch; nothing written before changes). (OC-1; 7CFE10, E1) ISSUE_MOVE_AFTER_CREATION: RA3IssueMove (the one kept for
+		// rules 4: RA3OrdersR4Only); with CREATE_AT_TARGET (7CFBB0: a secondary object, made there without orders); FALL_TO_GROUND
+		// (the move's goal: its own x, y on the ground); ORIENT_TOWARD_MOVE_DESTINATION
+		if (option("ISSUE_MOVE_AFTER_CREATION"))
+		{
+			c += "    RA3IssueMove = Yes\n";
+			if (ordersR4Only)
+				c += "    RA3OrdersR4Only = Yes\n";
+			if (option("CREATE_AT_TARGET"))
+				c += "    RA3CreateAtTarget = Yes\n";
+			if (disp("FALL_TO_GROUND"))
+				c += "    RA3MoveToGround = Yes\n";
+			if (option("ORIENT_TOWARD_MOVE_DESTINATION"))
+				c += "    RA3OrientToMoveDest = Yes\n";
+		}
+		// (OC-2; 7BF320, E1) StartingBusyTime, DisabledWhileBusy, TempModelCondition for TempModelConditionTime (the original's
+		// frames, truncated)
+		if (n.getFloat("StartingBusyTime") > 0)
+			c += "    RA3StartBusy = " + ra3TruncatedMs(n.getFloat("StartingBusyTime"), 0) + "\n";
+		if (n.getBool("DisabledWhileBusy"))
+			c += "    RA3DisabledWhileBusy = Yes\n";
+		if (n.getFloat("TempModelConditionTime") > 0)
+			if (const char *mc = enumName(ModelConditionNames, n.getInt("TempModelCondition", -1)))
+			{
+				c += std::string("    RA3TempCondition = ") + mc + "\n";
+				c += "    RA3TempConditionTime = " + ra3TruncatedMs(n.getFloat("TempModelConditionTime"), 0) + "\n";
+			}
+		// (OC-3; 7BF320 / 7CFE10, E1; R43B-5) COPY_CREATORS_UPGRADES; StatusToCopyFromParent (the original copies it in the
+		// orders' loop only: with ISSUE_MOVE / ISSUE_ATTACK); ORIENT_IN_PRIMARY_DIRECTION (+ OrientationOffset);
+		// OFFSET_IN_LOCAL_SPACE
+		if (option("COPY_CREATORS_UPGRADES"))
+			c += "    RA3CopyUpgrades = Yes\n";
+		if ((option("ISSUE_MOVE_AFTER_CREATION") || option("ISSUE_ATTACK_AFTER_CREATION")) && n.has("StatusToCopyFromParent"))
+			if (const char *st = enumName(ObjectStatusNames, n.getInt("StatusToCopyFromParent", -1)))
+				c += std::string("    RA3StatusFromParent = ") + st + "\n";
+		if (option("ORIENT_IN_PRIMARY_DIRECTION"))
+		{
+			c += "    RA3OrientToPrimary = Yes\n";
+			if (n.getFloat("OrientationOffset") != 0)
+				c += "    RA3OrientOffset = " + num(n.getFloat("OrientationOffset") * 180.0f / kPi) + "\n";
+		}
+		if (option("OFFSET_IN_LOCAL_SPACE"))
+			c += "    RA3OffsetLocal = Yes\n";
+		// (OC-4; 7BF320, E1) its facing when it is not LIKE_EXISTING's: ABSOLUTE_ANGLE, RELATIVE_ANGLE (DispositionAngle), none
+		// (not set); SPAWN_AROUND (no data): not yet
+		if (!disp("LIKE_EXISTING") && !disp("SPAWN_AROUND"))
+		{
+			c += std::string("    RA3AngleMode = ") + (disp("ABSOLUTE_ANGLE") ? "ABSOLUTE" : disp("RELATIVE_ANGLE") ? "RELATIVE" : "NONE") + "\n";
+			if (n.getFloat("DispositionAngle") != 0)
+				c += "    RA3DispositionAngle = " + num(n.getFloat("DispositionAngle") * 180.0f / kPi) + "\n";
+		}
 		// (R5.11) RANDOM_FORCE: a push of MinForceMagnitude..MaxForceMagnitude, its pitch MinForcePitch..MaxForcePitch (the
 		// collapsing wrecks)
 		if (disp("RANDOM_FORCE") && n.getFloat("MaxForceMagnitude") > 0)
@@ -4940,6 +5009,25 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    DeathWeapon = " + weapon(*dw) + "\n";
 				behaviors += std::string("    StartsActive = ") + (m.getBool("InitiallyActive") ? "Yes" : "No") + "\n";
 				behaviors += deaths;
+				// OpenCNC (rules 4, E128 12-01, NBM-15; 7A0C90, E1) WeaponFireProbability: "RA3FireChance = <ChancePercentage>
+				// <its DeathType as DeathTypes>" each, in order (FireWeaponWhenDeadBehavior: one draw 1..100 under rules 4)
+				for (const TokenObject &p : m.list("WeaponFireProbability"))
+				{
+					const std::vector<uint32_t> w = p.getFlags("DeathType", 2);
+					unsigned count = 0, all = 0;
+					std::string named;
+					for (int v = 1; v < 33; ++v)
+					{
+						++all;
+						if (!flagSet(w, v))
+							continue;
+						++count;
+						if (const char *e = engineDeath(enumName(DeathTypeNames, v)))
+							named += std::string(" +") + e;
+					}
+					behaviors += "    RA3FireChance = " + std::to_string(p.getU32("ChancePercentage")) + " " +
+								 (count == 0 || count >= all ? std::string("ALL") : "NONE" + named) + "\n";
+				}
 				if (m.getBool("ContinueToBezierDestination"))
 					behaviors += "    RA3AtDestination = Yes\n";
 				if (m.getBool("UseMyKillerAsWeaponSource"))
