@@ -46,6 +46,7 @@
 -- bar's frame (1..101), whether its bar is seen.
 
 local aim = require("hud.aim")
+local bar = require("hud.commandbar")   -- (E121 11-30, BTN-1) its placing: an Unpack / AssembleStructure places a building
 local unitintro = require("hud.unitintro")
 
 local selection = {}
@@ -227,6 +228,16 @@ local function useAbility()
     game.evacuate()
     return
   end
+  -- OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD4500 / AD5510 / AD4B60, E1) an Unpack /
+  -- AssembleStructure ability places its building (a.place: hud/commandbar.lua's placing: the ghost, the grid, snapped, turned
+  -- by a drag; may it stand there: game.canUnpack), one unit selected and not in a garrison; put down: the command at that place
+  -- with its angle. STAND-IN: more selected (the original's E0) aim at a place as before
+  if a.place and #s.ids == 1 then
+    local o = game.object(s.ids[1])
+    if o and not o.insideGarrison and bar.placeFrom and bar.placeFrom(s.ids[1], a.place, a.power) then
+      return
+    end
+  end
   -- every selected object that has it
   local users = {}
   for _, id in ipairs(s.ids) do
@@ -258,6 +269,11 @@ local function useAbility()
       game.power(id, a.power)
     end
   end
+end
+
+-- (E121 11-30) for scripts (tests): the ability's button clicked
+function selection.useAbility()
+  useAbility()
 end
 
 local function abilityStage()

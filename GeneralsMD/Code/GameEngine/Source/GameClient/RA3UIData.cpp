@@ -41,6 +41,8 @@ const uint32_t BUTTON_STATE = 4;			// ButtonSingleStateData: its State
 const uint32_t PURCHASE_STATE = 8;			// PurchasePlayerTechButtonTemplate: StateData
 const uint32_t POWER_DATA = 8;				// PlayerPowerButtonTemplate: Data
 const uint32_t TARGET_COUNT = 36;			// MultipleTargetsTargetedPlayerPowerButtonTemplateData: TargetCount
+const uint32_t TARGET_MARKER = 28;          // (E121 11-30) its TargetMarkerTemplate (a weak reference: the GameObject's hash)
+const uint32_t TARGET_MARKER_FX = 32;       // (E121 11-30) its TargetMarkerFXList (a weak reference: the FXList's hash)
 
 const Asset *findAsset(const char *type, uint32_t instanceId)
 {
@@ -153,6 +155,43 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets, std::v
 		}
 	}
 	return stateData(refAsset(*button, data + 4, "ButtonSingleStateData"), out);
+}
+
+//-------------------------------------------------------------------------------------------------
+int RA3UIData::powerTargetType(const char *power)
+{
+	if (!power || !TheSageAssetManager)
+		return -1;
+	const std::string prefix = Sage::definitionPrefix();
+	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
+	const Asset *sp = TheSageAssetManager->find("SpecialPowerTemplate", name);
+	return sp && sp->data ? Sage::TokenObject::root(*sp).getInt("TargetType", 4) : -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::powerTargetMarker(const char *power, std::string &object, uint32_t &fxList)
+{
+	object.clear();
+	fxList = 0;
+	if (!power)
+		return false;
+	static std::map<uint32_t, uint32_t> buttons;    // special power -> its PlayerPowerButtonTemplate
+	static bool made = false;
+	const std::map<uint32_t, uint32_t> &all = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", buttons, made);
+	const std::string prefix = Sage::definitionPrefix();
+	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
+	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
+	if (!button || !button->data || button->size < POWER_DATA + 4)
+		return false;
+	const uint32_t data = button->u32(POWER_DATA);
+	if (!data || static_cast<uint64_t>(data) + TARGET_MARKER_FX + 4 > button->size
+		|| button->u32(data) != Sage::hash("MultipleTargetsTargetedPlayerPowerButtonTemplateData"))
+		return false;
+	if (const Asset *go = findAsset("GameObject", refId(*button, data + TARGET_MARKER, "GameObject")))
+		object = go->instanceName();
+	fxList = refId(*button, data + TARGET_MARKER_FX, "FXList");
+	return !object.empty() || fxList != 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -423,6 +462,16 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 	const uint32_t data = button && button->data && button->size >= 12 ? button->u32(8) : 0;
 	if (!data || static_cast<uint64_t>(data) + 8 > button->size)
 		return true;
+	// OpenCNC (E121 11-30, the interface package BTN-1) its Data's kind, by its type's hash (btn_audit_1130 2.4: the eleven kinds)
+	{
+		static const char *const KINDS[] = {"TargetedSpecialPower", "SpecialPower", "ToggleSpecialPower", "Unpack", "AssembleStructure",
+											"Evacuate", "ObjectUpgrade", "BuildUnit", "PlayerUpgrade", "BuildWall",
+											"MultiplePowersTargetedSpecialPower"};
+		const uint32_t kindHash = button->u32(data);
+		for (const char *k : KINDS)
+			if (kindHash == Sage::hash((std::string(k) + "UnitAbilityButtonTemplateData").c_str()))
+				out.kind = k;
+	}
 	if (button->u32(data) == Sage::hash("ToggleSpecialPowerUnitAbilityButtonTemplateData"))
 	{
 		out.toggle = true;

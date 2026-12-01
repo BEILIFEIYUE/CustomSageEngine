@@ -1,0 +1,29 @@
+# Rules 4, the interface package (E121 11-30; claude_docs/uipkg_1130.md; r43_result_A-cont 8-2, BTN-3 / R43A-13: the original's
+# power bar aims an OBJECT power at an object, B0F7C0, E1; STP-20): hud/powers.lua sends such a power at the object now, so E114
+# round 2's exemption of the human interface's TargetType misfit (STP-12: logged "would refuse (UI shape, BTN-3 pending)",
+# carried out) is gone: the interface's commands (uiability: RA3Commands::postPower, as the power bar sends them) are asked as
+# the AI's and the scenario tool's. Irradiate Target (SpecialPower_IrradiateTarget: TargetType OBJECT, NEEDS_OBJECT_FILTER: its
+# own side's vehicles) at the player's tank as an object: carried out (a damage dealer on it), nothing "would refuse"; charged
+# again, at the other tank's place (the old bar's shape): refused (still ready). GGC_RA3_SP_OBJFILTER_OLD=1: both carried out.
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Japan
+0: anchor at 1520 1980
+0: spawn v1 me SovietAntiVehicleVehicleTech1 near start 300 300 facing 0
+0: spawn v2 me SovietAntiVehicleVehicleTech1 near start 300 -300 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 720
+2: protocol PlayerTech_Soviet_CrushPuppies
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+3: protocol PlayerTech_Soviet_IrradiateTarget
+8: expect spellbook canuse RA3_SpecialPower_IrradiateTarget
+10: spellbook uiability RA3_SpecialPower_IrradiateTarget v1
+20: expect spellbook notready RA3_SpecialPower_IrradiateTarget
+20: expect objects IrradiatedTargetDamageDealer = 1
+25: spellbook charge RA3_SpecialPower_IrradiateTarget
+30: spellbook uiability RA3_SpecialPower_IrradiateTarget near v2 0 0
+40: ifr4new GGC_RA3_SP_OBJFILTER_OLD expect spellbook ready RA3_SpecialPower_IrradiateTarget
+40: ifr4old GGC_RA3_SP_OBJFILTER_OLD expect spellbook notready RA3_SpecialPower_IrradiateTarget
+50: quit

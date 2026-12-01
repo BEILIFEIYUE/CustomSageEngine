@@ -200,6 +200,16 @@ public:
 	Bool canReplaceAt( const Coord3D &where, Real angle ) const;
 	/// (rules 4, e19_exp) obj's ability that makes it into building (its first ReplaceWith), or null
 	static const RA3SpecialAbilityUpdate *replacingInto( const Object *obj, const ThingTemplate *building );
+	/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD5510 -> 6EB150, AD4B60 -> 6EAA00, E1) the
+	/// building obj's ability of this power puts down where the player places it: an Unpack's (ReplaceSelfSpecialAbility) first
+	/// ReplaceWith that is a STRUCTURE, an AssembleStructure's first Assemble that is one; null if none. For the interface only
+	static const ThingTemplate *placedBuilding( const Object *obj, const SpecialPowerTemplate *sp );
+	/// OpenCNC (E121 11-30, BTN-1; R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0, E1: the build assistant, the unit the builder) the
+	/// legal build code of the building obj's ability places (placedBuilding) at `at`, turned `angle`: an Unpack's options as
+	/// replaceCode's (NO_OBJECT_OVERLAP, IGNORE_BUILDER, TERRAIN_RESTRICTIONS unless REPLACE_IGNORE_TERRAIN_RESTRICTIONS), an
+	/// AssembleStructure's as canAssembleThere's; -1 when none of its abilities places that building. STAND-IN: the original's
+	/// options 0xC0CAB (meaning E0) as ours. For the interface only (the logic asks canReplaceHere / canAssembleThere)
+	static Int unpackCode( const Object *obj, const ThingTemplate *building, const Coord3D &at, Real angle );
 	/// (the BUSY package, B1) a status on or off by Red Alert 3's name (RA3WeaponStatuses, and the engine's of that name where
 	/// it mirrors): AIUpdateInterface's busy time (IGNORE_AI_COMMAND)
 	static void setNamedStatus(Object *obj, const char *status, Bool on);

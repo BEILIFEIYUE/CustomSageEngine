@@ -1,0 +1,14 @@
+# The interface package (E121 11-30; claude_docs/uipkg_1130.md; r41_result_C-cont2 package D, R41C-3 / KQ-1: the build bar's
+# producers registered in order, a yard keeping its number through its MCV, AA9A90 / 6D4C40 / 6D4C50, E1): Data/Lua/tests/game/
+# uisubpage.lua shows the tactical interface: the main page's sub-tabs cy, cy2 (cy2 made after); cy packed here, its MCV told to
+# unpack 300 frames later where it stands: the new yard (the highest object number) first again, cy2 second.
+# Expectations: ours.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+1: anchor at 1520 1980
+1: spawn cy2 me AlliedConstructionYard near start 0 300 facing 315
+0: lua tests.game.uisubpage
+100: cy ability RA3_SpecialPower_PackReplaceSelf
+2900: quit

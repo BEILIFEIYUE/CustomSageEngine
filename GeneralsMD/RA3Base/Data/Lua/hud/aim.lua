@@ -9,7 +9,8 @@
 --   ({ target = "position" | "object" | "either", relations = its NEED_TARGET bits }: the mouse cursor over a valid target
 --   and elsewhere, game.aimCursor)
 -- aim.cancel()   aim.what() -> what is aimed, or nil   aim.key(name, down) -> whether it took the key (Esc)
--- aim.at(x, y) -> whether something was aimed: a place picked elsewhere (the radar: a place of the map) goes to it
+-- aim.at(x, y [, picked]) -> whether something was aimed: a place picked elsewhere (the radar: a place of the map) goes to it;
+--   (E121 11-30) picked: what game.pick would say there (an object: scripts aiming a power at one)
 
 local ui = require("ui")
 
@@ -80,13 +81,13 @@ function aim.cancel()
   end
 end
 
-function aim.at(x, y)
+function aim.at(x, y, picked)
   local a = current
   if not a then
     return false
   end
   aim.cancel()
-  a.fn(x, y, { x = x, y = y })
+  a.fn(x, y, picked or { x = x, y = y })
   return true
 end
 

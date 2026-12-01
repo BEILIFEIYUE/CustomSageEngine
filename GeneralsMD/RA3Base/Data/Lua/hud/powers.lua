@@ -81,12 +81,46 @@ end
 
 -- --- using one --------------------------------------------------------------------------------------
 
+-- OpenCNC (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: the original's B0F7C0, E1) a pick by its
+-- power's TargetType (button.targetType; button.stepTypes for each step): OBJECT (2) an object the power takes
+-- (game.powerTakes: its ObjectFilter, its target's statuses), a click elsewhere sends nothing and it stays aimed; OBJECT_OR_LOCATION
+-- (3) such an object, else the place; the rest the place. -> { object = id } or { x = x, y = y }, nil: still aimed
+local function aimedAt(power, targetType, source, x, y, at)
+  if targetType == 2 or targetType == 3 then
+    if at and at.object and game.powerTakes and game.powerTakes(power, at.object, source) then
+      return { object = at.object }
+    end
+    if targetType == 2 then
+      return nil
+    end
+  end
+  return { x = x, y = y }
+end
+
+local function send(source, power, t)
+  if t.object then
+    return game.power(source, power, t.object)
+  end
+  return game.power(source, power, t.x, t.y)
+end
+
+-- (E121 11-30, BTN-2) the markers of the picks so far gone (the aim given up, or the power used)
+local function clearMarkers()
+  if s and s.markers then
+    s.markers = nil
+    if game.powerMarkers then
+      game.powerMarkers()
+    end
+  end
+end
+
 function powers.aiming()
   local what = aim.what()
   return what and s and s.aimed == what and what or nil
 end
 
 function powers.cancel()
+  clearMarkers()
   if powers.aiming() then
     aim.cancel()
   end
@@ -100,16 +134,20 @@ function powers.use(power)
     powers.cancel()
     return game.power(power.source, power.name)
   end
+  clearMarkers()
   s.aimed = power.name
   s.aimStep = nil
   -- (the user's superweapon fix) one place for each of its powers in turn (the Chronosphere: what to take, then where),
-  -- each pick with its own radius cursor
+  -- each pick with its own radius cursor; (E121, BTN-3) each by its step's TargetType (the Chrono Swap's two: objects)
   local steps = power.button.steps
   if steps and #steps > 1 then
     local step = 1
-    local function pick(x, y)
-      game.power(power.source, steps[step], x, y)
-      step = step + 1
+    local function pick(x, y, at)
+      local t = aimedAt(steps[step], power.button.stepTypes and power.button.stepTypes[step], power.source, x, y, at)
+      if t then
+        send(power.source, steps[step], t)
+        step = step + 1
+      end
       if step <= #steps then
         s.aimed = power.name
         s.aimStep = step
@@ -121,9 +159,49 @@ function powers.use(power)
     aim.start(power.name, pick, nil, 1)
     return true
   end
-  aim.start(power.name, function(x, y)
-    game.power(power.source, power.name, x, y)
-  end)
+  -- (E121 11-30, BTN-2; r43_result_A-cont 8-3, R43A-14: B1B780 / B149B0, E1; T24-9, E3) a power picked TargetCount times (the
+  -- Surveillance Sweep: 2): each pick a place (a pick that is not one does not count), each with its own radius cursor
+  -- (AdditionalRadiusCursor), a marker at each but the last (game.powerMarkers: its TargetMarkerTemplate and TargetMarkerFXList),
+  -- then one command with every point. MinTargetDistance (data 0) not asked
+  local count = power.button.targets or 1
+  if count > 1 and not steps then
+    local points = {}
+    local function pick(x, y, at)
+      local t = aimedAt(power.name, power.button.targetType, power.source, x, y, at)
+      if t and not t.object then
+        points[#points + 1] = { t.x, t.y }
+      end
+      if #points < count then
+        s.aimed = power.name
+        s.aimStep = #points + 1
+        s.markers = power.name
+        if game.powerMarkers then
+          game.powerMarkers(power.name, points)
+        end
+        aim.start(power.name, pick, nil, #points + 1)
+        return
+      end
+      s.aimStep = nil
+      clearMarkers()
+      local more = {}
+      for k = 2, #points do
+        more[#more + 1] = points[k]
+      end
+      game.power(power.source, power.name, points[1][1], points[1][2], nil, more)
+    end
+    aim.start(power.name, pick, nil, 1)
+    return true
+  end
+  local function one(x, y, at)
+    local t = aimedAt(power.name, power.button.targetType, power.source, x, y, at)
+    if not t then
+      s.aimed = power.name
+      aim.start(power.name, one)
+      return
+    end
+    send(power.source, power.name, t)
+  end
+  aim.start(power.name, one)
   return true
 end
 
@@ -238,6 +316,10 @@ function powers.update(ms)
   end
   -- aiming: only while the power is still ready
   local aimed = powers.aiming()
+  -- (E121, BTN-2) the sweep's markers go with its aim
+  if s.markers and aimed ~= s.markers then
+    clearMarkers()
+  end
   -- (the second pick of a power aimed twice: its first power is used, the button no longer ready)
   if aimed and not (s.aimStep and s.aimStep > 1) then
     local still = false

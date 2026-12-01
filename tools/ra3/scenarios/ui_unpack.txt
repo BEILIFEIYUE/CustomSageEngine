@@ -1,0 +1,20 @@
+# The interface package (E121 11-30; claude_docs/uipkg_1130.md; r43_result_A-cont 8-1, BTN-1 / R43A-12: the original's Unpack /
+# AssembleStructure buttons place their building, AD5E30 .. B14B40, E1; its 512 always carries the angle, test2 / 4 / 5 / 10, E3):
+# Data/Lua/tests/game/uiunpack.lua shows the tactical interface; the Allied MCV selected alone (here), it clicks its ability
+# (selection.useAbility): the build bar places its construction yard (bar.placing: the unit, the building); put down on the
+# start yard (game.canUnpack: in the way): nothing sent, still placing; put down on the grass by the MCV (bar.putDownAt: the
+# snap and the angle as a click would give them, then game.power with the angle): the yard stands on that point, turned so
+# (45 + 90 n degrees). The Soviet engineer's bunker (AssembleStructure) the same way: it stands within 20 of the point. The
+# interface is not the logic's: the same under rules 3 and with the switches = 1.
+# Expectations: ours.
+# Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start's bay: anchor); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: spawn mc me AlliedMCV near start 0 0 facing 90
+0: spawn en me SovietEngineer near start -400 200 facing 90
+0: lua tests.game.uiunpack
+40: select mc
+1500: select en
+2900: quit

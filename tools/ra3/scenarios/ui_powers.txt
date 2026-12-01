@@ -1,0 +1,24 @@
+# The interface package (E121 11-30; claude_docs/uipkg_1130.md; r43_result_A-cont 8-2 / 8-3, BTN-3 / R43A-13, BTN-2 / R43A-14:
+# the original's power bar aims by the power's TargetType, B0F7C0, and picks a MultipleTargets power TargetCount times, sending
+# one 562 with every point, B1B780 / B149B0, E1; T24-9, E3): Data/Lua/tests/game/uipowers.lua shows the tactical interface and
+# uses the power bar (hud/powers.lua; its picks given by aim.at as the clicks would): the Chrono Swap's two steps at the
+# Guardian tank and the Peacekeeper (a pick on the ground sends nothing), the two change places; the Surveillance Sweep's two
+# points: one command (the logic uses the first point, as before: the flight from both waits for round 44).
+# Expectations: ours.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn s1 me AlliedAntiVehicleVehicleTech1 near start 0 600 facing 0
+0: spawn s2 me AlliedAntiInfantryInfantry near start 400 700 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+0: lua tests.game.uipowers
+900: expect s1 distance near start 400 700 < 1
+900: expect s2 distance near start 0 600 < 1
+900: expect spellbook notready RA3_SpecialPowerChronoSwapTeleport
+900: expect spellbook notready RA3_SpecialPowerSatelliteSweep
+1000: quit

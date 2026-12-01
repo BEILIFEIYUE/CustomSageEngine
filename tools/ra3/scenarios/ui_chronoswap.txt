@@ -1,0 +1,31 @@
+# Rules 4, the interface package (E121 11-30; claude_docs/uipkg_1130.md; r43_result_A-cont 8-2, BTN-3 / R43A-13; STP-20): the
+# Chrono Swap's two steps (SpecialPowerChronoSwapSelect, SpecialPowerChronoSwapTeleport: TargetType OBJECT) as the power bar
+# sends them now (uiability: RA3Commands::postPower, at the objects): carried out under rules 4 (nothing "would refuse"), the
+# Guardian tank and the Peacekeeper change places (TeleportStoredObjectsUpdate: 1 s later; powers6's swap, by messages). Charged
+# again, the first step at the tank's place (the old bar's shape): refused under rules 4 (still ready);
+# GGC_RA3_SP_OBJFILTER_OLD=1: carried out.
+# Expectations: ours, by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn s1 me AlliedAntiVehicleVehicleTech1 near start 0 600 facing 0
+0: spawn s2 me AlliedAntiInfantryInfantry near start 400 700 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+15: expect spellbook canuse RA3_SpecialPowerChronoSwapSelect
+15: expect spellbook canuse RA3_SpecialPowerChronoSwapTeleport
+30: spellbook uiability RA3_SpecialPowerChronoSwapSelect s1
+31: spellbook uiability RA3_SpecialPowerChronoSwapTeleport s2
+40: expect spellbook notready RA3_SpecialPowerChronoSwapSelect
+40: expect spellbook notready RA3_SpecialPowerChronoSwapTeleport
+90: expect s1 distance near start 400 700 < 1
+90: expect s2 distance near start 0 600 < 1
+95: spellbook charge RA3_SpecialPowerChronoSwapSelect
+100: spellbook uiability RA3_SpecialPowerChronoSwapSelect near s1 0 0
+110: ifr4new GGC_RA3_SP_OBJFILTER_OLD expect spellbook ready RA3_SpecialPowerChronoSwapSelect
+110: ifr4old GGC_RA3_SP_OBJFILTER_OLD expect spellbook notready RA3_SpecialPowerChronoSwapSelect
+120: quit

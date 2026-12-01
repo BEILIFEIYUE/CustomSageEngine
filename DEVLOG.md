@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · 界面包（E121 interface package）：展开按钮放楼（BTN-1）、技能栏按 TargetType 瞄（BTN-3）+ 拿掉界面豁免（STP-20）、侦察扫描两点（BTN-2 客户端 + 消息）、建造栏子页次序（R41C-3）、ra3orig 单位表 / 新命令字节（BTN-5、R43C-18）
+- **现象**：基地车 / 纳米核 / 碉堡的展开按钮只是点地，不贴网格、不转 45° + 90°n、放不下也照发；技能栏对物体的技能（超时空互换、辐射攻击）一律点地发，规则 4 下靠 E114 的"界面豁免"才放得出来；侦察扫描只让点一下；建造栏同类工厂的子页按物体编号排，建造场打包再展开就跑到最后；原版录像里一条技能命令带的多个单位只取第一个，0x32 / 0x36 / 0x38 / 0x39 / 0x3A 不认。
+- **依据**：r43_result_A-续 八-1..八-5（第 43 轮 IDA：AD5E30 / AD4500 / AD5510 / AD4B60 / A94B00 / B14B40、B0F7C0 / A86C20、B1B780 / B149B0 / AAF0F0、A99E50，E1）、btn_audit_1130（E98）、r41_result_C-续2 包 D（AA9A90 / AA3ED0 / 6D4C40，E1）、原版录像 test2 / 4 / 5 / 10（512 全带角度）、t24 f6696（一条 0x32 带两点，E3）、R43C-18（消息号 = 0x200 + 字节）。
+- **改动**：界面 / 客户端 / 工具不进逻辑、不要开关。BTN-1：RA3UIData 带出按钮 Data 子类型，game.abilities 给 kind / place（RA3SpecialAbilityUpdate::placedBuilding），选中一个、不在驻军里时 selection.lua 进 commandbar.lua 的放楼（bar.placeFrom），能不能放 game.canUnpack（建造者 = 单位 + 原版的雾规则），放下 game.power 带角度；多选照旧（STAND-IN）。BTN-3：game.powerButton 给 targetType / stepTypes，powers.lua 按 TargetType 瞄（game.powerTakes 判物体），点地不发。STP-20（规则 4，GGC_RA3_SP_OBJFILTER_OLD 照旧）：ra3TargetValid 去掉 interfaceShape、RA3Commands 不读第 7 个参数，人类命令和电脑一样照拒。BTN-2：扫描连点两下（中间 game.powerMarkers：RallyPointMarker 代 PlayerPowerTargetMarker + 播 FXList），一条 MSG_RA3_POWER 带全部点（6 个参数后加 0、点数、各点；RA3Commands::extraPoints；老消息照旧）；逻辑仍只用第一个点（两点飞行等第 44 轮）。R41C-3：findProducers 按登记次序，建造场 / 基地车靠 producer 链沿用旧号。工具：ra3orig.py 写全部单位（"power 979,980,978,982 …"）、0x32 写全部点、认 0x36 / 38 / 39 / 3A；RA3OriginalReplay 按表发、播这几种（强制攻击移动先当普通攻击移动）。现有 orders 没重导。
+- **期望**：sp_objfilter 85 行按开关分两种（ifr4new ready / ifr4old notready；(a) 往原版靠，协调方批）。
+- **新场景**：ui_unpack、ui_powers、ui_subpage（Lua 测试 tests/game/uiunpack / uipowers / uisubpage：无图形时自己 ui.update、选中用场景 select）、ui_irradiate、ui_chronoswap（uiability 对物体：放出、没有 would refuse）。
+- **冒烟 e121uis1**：将军 5 个回放、m2n / m3n / m3b 0 差（m3f 组、m4n d = h）；加载日志新报错 0；5 个新场景 d / o 都过；o = h（g3 128 / sg 18）0 差，g4 5 / br 5 / ax 2 / m4n 的 o ≠ h 是 E114 同一开关下的那批，HEAD 程序同开关补跑（ohx）0 差；d = h（g3 / g4 / br / ai / ax）CRC 0 差；g4 / ax 新红 0。
+- **没做 / 交协调方**：BTN-2 逻辑半（交点函数、562 的 int / obj：第 44 轮）；碉堡逻辑不用命令角度；orders 重导等随机对齐包；0x37（567）未知。
+- **记录**：claude_docs/uipkg_1130.md、uipkg_rows.txt；E121 做，协调方批。
+- **改动文件**：RA3UIData.h / .cpp、RA3SpecialAbilityUpdate.h / .cpp、RA3GameAPI.cpp、RA3Commands.h / .cpp、SpecialPowerModule.h / .cpp、RA3Game.cpp（注释）、RA3OriginalReplay.cpp、hud/aim.lua / powers.lua / selection.lua / commandbar.lua、tools/ra3/ra3orig.py、tools/ra3/scenarios/sp_objfilter.txt，5 个新场景，3 个新 Lua 测试，DEVLOG.md。
+
 ### 红警 3 · 规则 4 技能目标合法性包：技能命令照原版逐单位检查（SPT-1..8 / 16）+ 充能截断（SPT-9）+ 共享计时（SPT-10）
 - **现象**：玩家和电脑能把技能放到原版会拒的地方（看不见的地方、纳米蜂巢罩里、地图边、水里、建筑上、自己身上……），而且照样充能；日本变形单位在罩里、桥下照样变形；0.5 s 的钻洞开关我们 8 帧原版 7 帧；两座纳米蜂巢各算各的冷却。
 - **原因**：原版每个单位收到技能命令（510..513 / 562）时跑一条检查链（81D5E0 → 7D9910 地点 / 7D9C50 物体 / 7D9DB0 无目标），不过就丢命令不充能，我们只做了其中几环；ReloadTime 换帧我们进一、原版截断；SHARED_SYNC 我们没导入。

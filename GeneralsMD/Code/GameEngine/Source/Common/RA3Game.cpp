@@ -484,7 +484,7 @@ void report(UnsignedInt frame)
 //   <unit> uiability <RA3_SpecialPower> [<unit2> | <where> [facing <degrees>]]   (E114 11-30, messages: on only: as ability, but
 //                                       posted as the interface's (RA3Commands::postPower); ability's are the scenario tool's
 //                                       (postScenarioPower): under rules 4 a TargetType that does not fit the command is refused
-//                                       for these, only logged for the interface's, BTN-3 pending)
+//                                       for these, and (E121 11-30, STP-20) for the interface's too)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
 //   query <unit> <unit2> [<tag>]        (R11.2: a "[ra3matrix]" line: can it attack the other, by the player's order and

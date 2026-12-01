@@ -85,6 +85,9 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // OpenCNC (E121 11-30, BTN-1) placedBuilding, unpackCode
+#include "GameLogic/Module/RA3WeaponStatuses.h"         // (E121) INSIDE_GARRISON
+#include "GameClient/FXList.h"                          // (E121, BTN-2) TheRA3FXListPlayer: the target marker's FXList
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameClient/DisconnectMenu.h"
@@ -483,6 +486,11 @@ int gObject(lua_State *L)
 	setBool(L, "onWater", o->getDrawable() && o->getDrawable()->getModelConditionFlags().test(MODELCONDITION_OVER_WATER));
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
 	setInteger(L, "contained", o->getContain() ? o->getContain()->getContainCount() : 0);
+	// OpenCNC (E121 11-30, the interface package) what made it (Object::getProducerID: what it unpacked or packed from too,
+	// RA3SpecialAbilityUpdate::replaceSelf; 8-4, the build bar's sub-pages: a yard and its MCV keep their number); in a garrison
+	// (INSIDE_GARRISON; 8-1, BTN-1: the original's AD4500 does not place for one)
+	setInteger(L, "producer", static_cast<lua_Integer>(o->getProducerID()));
+	setBool(L, "insideGarrison", RA3WeaponStatuses::isOn(o, "INSIDE_GARRISON") != FALSE);
 	// (R11.3) a building's rally point (where what it makes goes); whether it can have one (a building that lets out
 	// what it makes: Red Alert 3's PlaceRallyPoint key)
 	if (ExitInterface *exit = o->getObjectExitInterface())
@@ -2107,6 +2115,10 @@ int gPowerButton(lua_State *L)
 	}
 	pushButton(L, b);
 	setInteger(L, "targets", targets);
+	// OpenCNC (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: B0F7C0 aims by the power's TargetType, E1)
+	// what a pick is aimed at: its power's TargetType (0 LOCATION, 1 LOCATION_AND_ANGLE, 2 OBJECT, 3 OBJECT_OR_LOCATION, 4 NONE);
+	// a button aimed once for each of its powers: stepTypes, each step's
+	setInteger(L, "targetType", RA3UIData::powerTargetType(luaL_checkstring(L, 1)));
 	// (the user's superweapon fix) a button aimed once for each of its powers in turn (the Chronosphere: its pick, then
 	// where it goes): their names
 	if (!steps.empty())
@@ -2118,6 +2130,13 @@ int gPowerButton(lua_State *L)
 			lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
 		}
 		lua_setfield(L, -2, "steps");
+		lua_createtable(L, static_cast<int>(steps.size()), 0);
+		for (size_t k = 0; k < steps.size(); ++k)
+		{
+			lua_pushinteger(L, RA3UIData::powerTargetType(steps[k].c_str()));
+			lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+		}
+		lua_setfield(L, -2, "stepTypes");
 	}
 	return 1;
 }
@@ -2256,6 +2275,9 @@ int gAbilities(lua_State *L)
 		if (!c.object.empty())
 			setString(L, "object", c.object.c_str());
 		setBool(L, "toggle", c.toggle);
+		// OpenCNC (E121 11-30, BTN-1) its button's kind (RA3UIData::Command::kind: "Unpack", "AssembleStructure", ...)
+		if (!c.kind.empty())
+			setString(L, "kind", c.kind.c_str());
 		lua_createtable(L, static_cast<int>(c.states.size()), 0);
 		for (size_t k = 0; k < c.states.size(); ++k)
 		{
@@ -2279,6 +2301,11 @@ int gAbilities(lua_State *L)
 				setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
 				setBool(L, "usable", TheSpecialPowerStore->canUseSpecialPower(o, sp) != FALSE);
 			}
+			// OpenCNC (E121 11-30, BTN-1; r43_result_A-cont 8-1, R43A-12, E1) an Unpack / AssembleStructure button places a building:
+			// which (RA3SpecialAbilityUpdate::placedBuilding: the first STRUCTURE it becomes / puts up)
+			if (sp && (c.kind == "Unpack" || c.kind == "AssembleStructure"))
+				if (const ThingTemplate *tt = RA3SpecialAbilityUpdate::placedBuilding(o, sp))
+					setString(L, "place", tt->getName().str());
 			const Int state = RA3ToggleAbilityUpdate::stateOf(o, sp);
 			if (state >= 0)
 				setInteger(L, "state", state + 1);
@@ -2405,6 +2432,63 @@ int gGround(lua_State *L)
 	return 2;
 }
 
+/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0, E1)
+/// game.canUnpack(unit, building, x, y, degrees) -> true, or nil and why: whether the unit's Unpack / AssembleStructure ability
+/// would put that building down there, turned so (RA3SpecialAbilityUpdate::unpackCode: the build assistant, the unit the
+/// builder). As the original's interface: where the unit's player does not see now (fogged or shrouded) everything but the
+/// shroud's code (LBC_SHROUD) counts as fine (STAND-IN: the original's code 9, meaning E0, not asked)
+int gCanUnpack(lua_State *L)
+{
+	Object *unit = objectArg(L, 1);
+	if (!unit)
+		return fail(L, "no such object");
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such building");
+	const Coord3D at = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
+	const Real angle = static_cast<Real>(luaL_optnumber(L, 5, 0) / DEGREES);
+	const Int code = RA3SpecialAbilityUpdate::unpackCode(unit, t, at, angle);
+	if (code < 0)
+		return fail(L, "it puts no such building down");
+	const Player *p = unit->getControllingPlayer();
+	const Bool seen = !p || !ThePartitionManager || ThePartitionManager->getShroudStatusForPlayer(p->getPlayerIndex(), &at) == CELLSHROUD_CLEAR;
+	if (code == LBC_OK || (!seen && code != LBC_SHROUD))
+	{
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	static char why[64];
+	snprintf(why, sizeof(why), "legal build code %d", (int)code);
+	return fail(L, why);
+}
+
+/// OpenCNC (E121 11-30, BTN-3; r43_result_A-cont 8-2, R43A-13: the original's A86C20, the power's check of an object, E1)
+/// game.powerTakes(power, target [, source]) -> true, or nil and why: whether the power may be aimed at that object: its
+/// ObjectFilter (when it has one; from the source, by default the local player's spell book) and its target's statuses
+/// (SpecialPowerTemplate::ra3TargetAllows). STAND-IN: A86C20's other parts as the logic's own check of the command
+int gPowerTakes(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
+	if (!sp)
+		return fail(L, "no such power");
+	Object *target = objectArg(L, 2);
+	if (!target)
+		return fail(L, "no such target");
+	Object *source = objectArg(L, 3);
+	if (!source)
+	{
+		Player *p = localPlayer();
+		source = p && TheGameLogic ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	}
+	if (sp->getRA3ObjectFilter() && !sp->getRA3ObjectFilter()->matches(target, source))
+		return fail(L, "its ObjectFilter does not take it");
+	if (!sp->ra3TargetAllows(target))
+		return fail(L, "not on its target's state");
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 int gCanPlace(lua_State *L)
 {
 	// (R7.6) whether the yard would put the building down there (once it is built): the interface's placing
@@ -2515,6 +2599,104 @@ int gRallyMarkers(lua_State *L)
 		gRallyDrawables[i]->setPosition(&at[i]);
 	}
 	lua_pushinteger(L, static_cast<lua_Integer>(gRallyIds.size()));
+	return 1;
+}
+
+// --- OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14: B149B0, E1) the markers of a power picked
+// more than once (the Surveillance Sweep): at each pick but the last its TargetMarkerTemplate (PlayerPowerTargetMarker:
+// DRAWABLE_ONLY, a drawable of no object here) and its TargetMarkerFXList played there --------------------------------------
+
+std::vector<DrawableID> gMarkerIds;
+std::vector<Drawable *> gMarkerDrawables;
+const ThingTemplate *gMarkerOf = nullptr;
+size_t gMarkerPlayed = 0;   // (the points whose FXList has been played)
+
+void dropMarkers(size_t keep = 0)
+{
+	while (gMarkerIds.size() > keep)
+	{
+		Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(gMarkerIds.back()) : nullptr;
+		if (d && d == gMarkerDrawables.back() && !d->getObject())
+			TheGameClient->destroyDrawable(d);
+		gMarkerIds.pop_back();
+		gMarkerDrawables.pop_back();
+	}
+}
+
+/// game.powerMarkers(power, { {x, y}, ... }): the power's marker at each (its FXList played at each new one); game.powerMarkers():
+/// none -> how many are shown. STAND-IN: PlayerPowerTargetMarker is not imported (a new template would renumber the others:
+/// RA3Game::prepareMap imports RallyPointMarker alone of such): RallyPointMarker is drawn (the same RallyFlag model, E0)
+int gPowerMarkers(lua_State *L)
+{
+	std::vector<Coord3D> at;
+	const ThingTemplate *marker = nullptr;
+	uint32_t fx = 0;
+	if (!lua_isnoneornil(L, 1) && lua_istable(L, 2))
+	{
+		const char *power = luaL_checkstring(L, 1);
+		std::string object;
+		RA3UIData::powerTargetMarker(power, object, fx);
+		if (!object.empty() && TheThingFactory)
+		{
+			marker = TheThingFactory->findTemplate(Sage::objectName(object).c_str(), FALSE);
+			if (!marker)
+				marker = TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE);
+		}
+		static std::set<std::string> told;
+		if (told.insert(power).second)
+			fprintf(stderr, "[ra3ui] target marker of %s: %s (drawn: %s), FXList %08x\n", power, object.empty() ? "none" : object.c_str(),
+					marker ? marker->getName().str() : "none", (unsigned)fx);
+		for (lua_Integer i = 1; ; ++i)
+		{
+			lua_rawgeti(L, 2, i);
+			if (!lua_istable(L, -1))
+			{
+				lua_pop(L, 1);
+				break;
+			}
+			lua_rawgeti(L, -1, 1);
+			lua_rawgeti(L, -2, 2);
+			Coord3D c = ground(lua_tonumber(L, -2), lua_tonumber(L, -1));
+			c.z = surface(c.x, c.y);
+			at.push_back(c);
+			lua_pop(L, 3);
+		}
+	}
+	if (!TheGameClient || !TheGameLogic || !TheGameLogic->isInGame())
+		at.clear();
+	// (the drawables go with the game: ones of the same numbers in the next are not these)
+	for (size_t i = 0; i < gMarkerIds.size(); ++i)
+	{
+		Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(gMarkerIds[i]) : nullptr;
+		if (!d || d != gMarkerDrawables[i] || d->getObject() || d->getTemplate() != gMarkerOf)
+		{
+			gMarkerIds.clear();
+			gMarkerDrawables.clear();
+			break;
+		}
+	}
+	if (marker != gMarkerOf)
+		dropMarkers();
+	gMarkerOf = marker;
+	dropMarkers(marker ? at.size() : 0);
+	for (size_t i = 0; marker && i < at.size(); ++i)
+	{
+		if (i >= gMarkerIds.size())
+		{
+			Drawable *d = TheThingFactory->newDrawable(marker, DRAWABLE_STATUS_NO_STATE_PARTICLES);
+			if (!d)
+				break;
+			gMarkerIds.push_back(d->getID());
+			gMarkerDrawables.push_back(d);
+		}
+		gMarkerDrawables[i]->setPosition(&at[i]);
+	}
+	if (gMarkerPlayed > at.size())
+		gMarkerPlayed = at.size();
+	for (; gMarkerPlayed < at.size(); ++gMarkerPlayed)
+		if (fx && TheRA3FXListPlayer)
+			TheRA3FXListPlayer(fx, &at[gMarkerPlayed], nullptr, nullptr, nullptr);
+	lua_pushinteger(L, static_cast<lua_Integer>(at.size()));
 	return 1;
 }
 
@@ -3267,7 +3449,8 @@ int gGrid(lua_State *L)
 	}
 	Object *yard = objectArg(L, 1);
 	const RA3ConstructionQueue *cq = yard ? RA3ConstructionQueue::of(yard) : nullptr;
-	if (!cq)
+	// OpenCNC (E121 11-30, BTN-1) a unit placing what it unpacks into: its ok given (game.canUnpack's)
+	if (!cq && (!yard || lua_isnoneornil(L, 6)))
 		return fail(L, yard ? "not a construction yard" : "no such object");
 	const ThingTemplate *t = templateArg(L, 2);
 	if (!t)
@@ -3420,7 +3603,24 @@ int cPower(lua_State *L)
 	{
 		const Coord3D at = ground(lua_tonumber(L, 3), lua_tonumber(L, 4));
 		const Real angle = lua_isnoneornil(L, 5) ? INVALID_ANGLE : static_cast<Real>(luaL_checknumber(L, 5) / DEGREES);
-		RA3Commands::postPower(source, sp, &at, nullptr, angle);
+		// OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9, E1 + E3: one command with every
+		// point) game.power(source, power, x, y, degrees | nil, { {x, y}, ... }): the places picked after the first
+		std::vector<Coord3D> more;
+		if (lua_istable(L, 6))
+			for (lua_Integer i = 1; ; ++i)
+			{
+				lua_rawgeti(L, 6, i);
+				if (!lua_istable(L, -1))
+				{
+					lua_pop(L, 1);
+					break;
+				}
+				lua_rawgeti(L, -1, 1);
+				lua_rawgeti(L, -2, 2);
+				more.push_back(ground(lua_tonumber(L, -2), lua_tonumber(L, -1)));
+				lua_pop(L, 3);
+			}
+		RA3Commands::postPower(source, sp, &at, nullptr, angle, more.empty() ? nullptr : &more);
 	}
 	else if (!lua_isnoneornil(L, 3))
 	{
@@ -3832,6 +4032,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"template", gTemplate},
 	{"toScreen", gToScreen},
 	{"canPlace", gCanPlace},
+	{"canUnpack", gCanUnpack},
 	{"ground", gGround},
 	{"ghost", gGhost},
 	{"snap", gSnap},
@@ -3888,6 +4089,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"debugDrawn", gDebugDrawn},
 	{"debugWindowShot", gDebugWindowShot},
 	{"powerButton", gPowerButton},
+	{"powerTakes", gPowerTakes},
+	{"powerMarkers", gPowerMarkers},
 	{"playerPowers", gPlayerPowers},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

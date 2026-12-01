@@ -1064,8 +1064,7 @@ Bool SpecialPowerModule::ra3SharedSyncOnCreation()
 	L13 and IGNORE_SELF_IN_NEEDED_OBJECT_FILTER (data 0); the dome by its radius (RA3EncloseUpdate::domeAt); the scans' points and
 	distances (2D from the centres) as said at each */
 //-------------------------------------------------------------------------------------------------
-Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
-										 Bool interfaceShape )
+Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why )
 {
 	static char s_why[192];
 	if( why != nullptr )
@@ -1125,16 +1124,12 @@ Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerT
 			*why = text;
 		return FALSE;
 	};
-	// (E114 round 2, the coordinator's STP-12: our power bar sends every power at a place, BTN-3 pending) a TargetType that does
-	// not fit the command: the AI's and the scenario tool's refused; the human interface's only logged, the command taken as it
-	// is (its other checks are for the other shape: not asked). To be removed with BTN-3 (sptpkg_rows STP-20)
+	// (E114 round 2, the coordinator's STP-12: the human interface's TargetType misfit only logged, BTN-3 pending; E121 11-30,
+	// STP-20: the power bar aims by the TargetType now (BTN-3), the exemption removed) a TargetType that does not fit the
+	// command: refused, whoever sent it (=1: GGC_RA3_SP_OBJFILTER_OLD's checks not asked at all)
 	auto shape = [&]( const char *text ) -> Bool
 	{
-		if( !interfaceShape )
-			return refuse( text );
-		fprintf( stderr, "[ra3power] frame %u: %s would refuse (UI shape, BTN-3 pending): %s; carried out\n",
-				 TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, sp->getName().str(), text );
-		return TRUE;
+		return refuse( text );
 	};
 	if( loc != nullptr )
 	{

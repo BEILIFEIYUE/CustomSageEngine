@@ -38,6 +38,13 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
                                       --cancel-old: a cancelproduce, as before)
   <frame> place <id> <building> <x> <y> <z> <angle>
   <frame> power <id> <SpecialPower> [at <x> <y> <z>] [target <id>] [angle <radians>]
+                                     (E121 11-30, BTN-5 / R43A-16: A99E50, E1) <id>: every unit of the command, "979,981,980"
+                                     (its count after the options 0; one: as before); (BTN-2 / T24-9) command 32 (message
+                                     562, the Surveillance Sweep): "at" once for each of its points
+  <frame> attackmove <id>            (E121 11-30, R43C-18: command 39, message 569) an attack move at an object
+  <frame> forceattackmove <x> <y> <z> | <id>   (R43C-18: 38 / 3A, messages 568 / 570) a forced attack move, at a place or an
+                                     object (our engine: a plain attack move till the engine's half, GGC_RA3_FORCE_ATTACKMOVE_OLD)
+  <frame> reversemove <x> <y> <z>    (R43C-18: 36, message 566) a reverse move
   <frame> end
   <frame> camera <x> <y> <z> <qx> <qy> <qz> <qw>   (the player's camera: where it is, its turn)
 The frames are the original's logic frames (15 a second) from the start of the game.
@@ -67,6 +74,25 @@ def arg(c, i, kind=None):
 
 def pos(p):
     return '%.2f %.2f %.2f' % p
+
+
+def units(c, grp, cnt, at=1):
+    """(E121 11-30, BTN-5 / R43A-16; A99E50, E1: a power command ends with its options (0), the count and every unit that uses
+    it) the ids of the object group grp, as many as the int group cnt says at index `at`: "<id>,<id>,..." (one: as before)"""
+    ids = arg(c, grp, 'obj') or []
+    n = arg(c, cnt, 'int') or []
+    k = n[at] if len(n) > at and n[at] > 0 else 1
+    got = [i for i in ids[:k] if i] or ids[:1]
+    return ','.join(str(i) for i in got)
+
+
+def first(c, kind):
+    """(E121 11-30) the first value of the first argument group of that kind, or None"""
+    for ga in c['args']:
+        if ga[0] == kind:
+            v = ga[1] if isinstance(ga[1], list) else [ga[1]]
+            return v[0] if v else None
+    return None
 
 
 def main():
@@ -228,16 +254,30 @@ def main():
             o = 'end'
         elif k == 0x01:
             # power, target, (0, 1), unit, target's position
-            o = 'power %d %s target %d' % (arg(c, 3)[0], name(arg(c, 0)[0]), arg(c, 1)[0])
+            o = 'power %s %s target %d' % (units(c, 3, 2), name(arg(c, 0)[0]), arg(c, 1)[0])
         elif k == 0x00:
             # power, position, angle, target 0, (0, 1), unit
-            o = 'power %d %s at %s angle %.4f' % (arg(c, 5)[0], name(arg(c, 0)[0]), pos(arg(c, 1)[0]), arg(c, 2)[0])
+            o = 'power %s %s at %s angle %.4f' % (units(c, 5, 4), name(arg(c, 0)[0]), pos(arg(c, 1)[0]), arg(c, 2)[0])
         elif k == 0xFF:
             # power, position, target 0, (0, 1), unit or building
-            o = 'power %d %s at %s' % (arg(c, 4)[0], name(arg(c, 0)[0]), pos(arg(c, 1)[0]))
+            o = 'power %s %s at %s' % (units(c, 4, 3), name(arg(c, 0)[0]), pos(arg(c, 1)[0]))
         elif k == 0xFE:
             # (power, 0, 1), (unit, 0)
-            o = 'power %d %s' % (arg(c, 1)[0], name(arg(c, 0)[0]))
+            o = 'power %s %s' % (units(c, 1, 0, 2), name(arg(c, 0)[0]))
+        elif k == 0x32:
+            # (E121 11-30, BTN-2 / T24-9; t24 f6696, E3) the Surveillance Sweep, message 562: power, source 0, the count, every point,
+            # [1], [1] (the unit list: the player's power, object 1)
+            pts = arg(c, 3, 'pos') or []
+            o = 'power %s %s' % (units(c, 5, 4, 0), name(arg(c, 0)[0])) + ''.join(' at ' + pos(p) for p in pts)
+        elif k == 0x36 or k == 0x38:
+            # (E121 11-30, R43C-18; msg37 4F23E0 E1, the message = 0x200 + the byte, t38s E3; none in our original replays) 36 a
+            # reverse move (566), 38 a forced attack move at a place (568)
+            p = first(c, 'pos')
+            o = ('reversemove ' if k == 0x36 else 'forceattackmove ') + pos(p) if p else None
+        elif k == 0x39 or k == 0x3A:
+            # (R43C-18) 39 an attack move at an object (569), 3A a forced one (570): the object's place
+            t = first(c, 'obj')
+            o = ('attackmove %d' if k == 0x39 else 'forceattackmove %d') % t if t else None
         if o is None:
             skipped[k] = skipped.get(k, 0) + 1
             continue

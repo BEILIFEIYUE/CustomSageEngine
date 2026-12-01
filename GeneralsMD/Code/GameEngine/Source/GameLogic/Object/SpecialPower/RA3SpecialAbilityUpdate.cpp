@@ -1208,6 +1208,59 @@ Bool RA3SpecialAbilityUpdate::canReplaceAt(const Coord3D &where, Real angle) con
 }
 
 //-------------------------------------------------------------------------------------------------
+namespace
+{
+/// (E121 11-30, BTN-1) the first STRUCTURE of a ReplaceWith / Assemble list (6EB150 / 6EAA00: KindOf word 0 bit 9)
+const ThingTemplate *firstStructure(const std::vector<AsciiString> &names)
+{
+	for (const AsciiString &n : names)
+		if (const ThingTemplate *tt = TheThingFactory->findTemplate(n))
+			if (tt->isKindOf(KINDOF_STRUCTURE))
+				return tt;
+	return nullptr;
+}
+}
+
+const ThingTemplate *RA3SpecialAbilityUpdate::placedBuilding(const Object *obj, const SpecialPowerTemplate *sp)
+{
+	if (!obj || !sp)
+		return nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m))
+		{
+			const RA3SpecialAbilityUpdateModuleData *d = a->getRA3SpecialAbilityUpdateModuleData();
+			if (d->m_specialPowerTemplate != sp)
+				continue;
+			if (const ThingTemplate *tt = firstStructure(d->m_replaceWith))
+				return tt;
+			if (const ThingTemplate *tt = firstStructure(d->m_assemble))
+				return tt;
+		}
+	return nullptr;
+}
+
+Int RA3SpecialAbilityUpdate::unpackCode(const Object *obj, const ThingTemplate *building, const Coord3D &at, Real angle)
+{
+	if (!obj || !building || !TheBuildAssistant || !TheTerrainLogic)
+		return -1;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m))
+		{
+			const RA3SpecialAbilityUpdateModuleData *d = a->getRA3SpecialAbilityUpdateModuleData();
+			const Bool unpack = firstStructure(d->m_replaceWith) == building;
+			if (!unpack && firstStructure(d->m_assemble) != building)
+				continue;
+			UnsignedInt options = BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER;
+			if (!unpack || !(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_IGNORE_TERRAIN_RESTRICTIONS))
+				options |= BuildAssistant::TERRAIN_RESTRICTIONS;
+			Coord3D p = at;
+			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+			return (Int)TheBuildAssistant->isLocationLegalToBuild(&p, building, angle, options, obj, obj->getControllingPlayer());
+		}
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
 const RA3SpecialAbilityUpdate *RA3SpecialAbilityUpdate::replacingInto(const Object *obj, const ThingTemplate *building)
 {
 	if (!obj || !building)

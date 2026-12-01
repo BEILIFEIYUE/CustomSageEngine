@@ -477,7 +477,7 @@ Bool carryOut(const Order &order, std::string &note)
 
 	// the orders for what is selected
 	if (v == "move" || v == "attack" || v == "forceattack" || v == "forceground" || v == "enter" || v == "dock" ||
-	    v == "stop" || v == "waypoint" || v == "attackmove")
+	    v == "stop" || v == "waypoint" || v == "attackmove" || v == "forceattackmove" || v == "reversemove")
 	{
 		const std::vector<const Object *> objs = selected();
 		if (objs.empty())
@@ -495,7 +495,22 @@ Bool carryOut(const Order &order, std::string &note)
 				return FALSE;
 			}
 		}
-		if ((v == "move" || v == "forceground" || v == "waypoint" || v == "attackmove") && !readPos(w, 1, p))
+		// OpenCNC (E121 11-30, R43C-18; open43 837D00 / msg37 4F23E0, E1; the message = 0x200 + the replay's byte, t38s E3) commands
+		// 38 / 3A, a forced attack move at a place / an object (568 / 570), 39 an attack move at an object (569), 36 a reverse move
+		// (566); none in the original replays we have (E121's scan). "attackmove|forceattackmove <id>": at the object's place
+		const Bool atObject = (v == "attackmove" || v == "forceattackmove") && w.size() == 2;
+		if (atObject)
+		{
+			const Object *t = resolve(idOf(w[1]));
+			if (!t)
+			{
+				note = "no target";
+				return FALSE;
+			}
+			p = *t->getPosition();
+		}
+		else if ((v == "move" || v == "forceground" || v == "waypoint" || v == "attackmove" || v == "forceattackmove" ||
+				  v == "reversemove") && !readPos(w, 1, p))
 		{
 			note = "no place";
 			return FALSE;
@@ -533,6 +548,10 @@ Bool carryOut(const Order &order, std::string &note)
 			RA3Commands::postAddWaypoint(p);	// (test8) the waypoint key: after the others
 		else if (v == "attackmove")
 			RA3Commands::postAttackMoveTo(p);	// (test10) command 0x15: A, then the ground
+		else if (v == "forceattackmove")
+			RA3Commands::postAttackMoveTo(p);   // (E121, R43C-18) STAND-IN: a plain attack move (the forced one's statuses 152 / 143 are the engine's half, GGC_RA3_FORCE_ATTACKMOVE_OLD: not done)
+		else if (v == "reversemove")
+			RA3Commands::postReverseMoveTo(p);  // (E121, R43C-18) command 36
 		else if (v == "attack")
 			RA3Commands::postAttack(target);
 		else if (v == "forceattack")
@@ -666,9 +685,16 @@ Bool carryOut(const Order &order, std::string &note)
 		Bool hasAt = FALSE;
 		const Object *target = nullptr;
 		Real angle = INVALID_ANGLE;
+		std::vector<Coord3D> more;  // (E121 11-30, BTN-2 / T24-9) command 32 (562): every point after the first
 		for (size_t i = 3; i < w.size(); ++i)
 		{
-			if (w[i] == "at" && readPos(w, i + 1, at))
+			Coord3D another;
+			if (w[i] == "at" && hasAt && readPos(w, i + 1, another))
+			{
+				more.push_back(another);
+				i += 3;
+			}
+			else if (w[i] == "at" && readPos(w, i + 1, at))
 			{
 				hasAt = TRUE;
 				i += 3;
@@ -685,10 +711,24 @@ Bool carryOut(const Order &order, std::string &note)
 			else if (w[i] == "angle" && i + 1 < w.size())
 				angle = (Real)atof(w[++i].c_str());
 		}
+		// OpenCNC (E121 11-30, BTN-5 / R43A-16; A99E50, E1: a power command ends with its options (0), the count and every unit
+		// that uses it) "power <id>,<id>,... <power> ...": the units listed (ra3orig.py writes them all: test6 f1051's four dogs);
+		// one id: as before (STAND-IN: everything selected of its kind)
+		std::vector<const Object *> listed;
+		for (size_t from = 0; w[1].find(',') != std::string::npos && from != std::string::npos; )
+		{
+			const size_t comma = w[1].find(',', from);
+			const Object *x = resolve(idOf(w[1].substr(from, comma == std::string::npos ? std::string::npos : comma - from)));
+			if (x && !x->isEffectivelyDead() && std::find(listed.begin(), listed.end(), x) == listed.end())
+				listed.push_back(x);
+			from = comma == std::string::npos ? comma : comma + 1;
+		}
 		// (the interface: everything selected of its kind uses it, the one named among them)
 		std::vector<const Object *> users;
 		const std::vector<const Object *> objs = selected();
-		if (std::find(objs.begin(), objs.end(), o) != objs.end())
+		if (!listed.empty())
+			users = listed;
+		else if (std::find(objs.begin(), objs.end(), o) != objs.end())
 		{
 			for (const Object *x : objs)
 				if (x->getTemplate()->isEquivalentTo(o->getTemplate()))
@@ -697,7 +737,7 @@ Bool carryOut(const Order &order, std::string &note)
 		else
 			users.push_back(o);
 		for (const Object *x : users)
-			RA3Commands::postPower(x, sp, hasAt ? &at : nullptr, target, angle);
+			RA3Commands::postPower(x, sp, hasAt ? &at : nullptr, target, angle, more.empty() ? nullptr : &more);
 		if (users.size() > 1)
 			note = std::to_string(users.size()) + " of them";
 		return TRUE;

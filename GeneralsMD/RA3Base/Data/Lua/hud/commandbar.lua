@@ -369,26 +369,136 @@ local function setProducers(page, ids)
   selectProducer(page, wanted[page.current] and page.current or ids[1])
 end
 
-local function findProducers()
-  local found = {}
-  for k = 1, 6 do
-    found[k] = {}
+-- OpenCNC (E121 11-30, the interface package; r41_result_C-cont2 package D, R41C-3 / KQ-1: AA9A90 / AA3ED0 / 6D4C40 / 6D4C50, E1)
+-- the sub-pages in the order the producers were registered: each page a counter, a producer numbered the first time it is seen
+-- (being built or sold too: not shown then, as before; R41C-12) and keeping it; a construction yard and its MCV keep their
+-- numbers (the original's ProductionUpdateInfo: a yard packed and unpacked comes back where it was; ours by the objects'
+-- producer links: what RA3SpecialAbilityUpdate::replaceSelf makes names what it was); one gone or no longer the local player's
+-- loses its number (taken back: a new one, the last: AA3ED0). STAND-IN: the yard / MCV link by the producer, for a yard and a
+-- unit whose Unpack places one; a refinery not registered (as before: its ore collector from its own panel)
+local function number(k, id)
+  local order = s.order[k]
+  local n = order.of[id]
+  if not n then
+    local carried = s.carry[id]
+    n = carried and carried[k]
+    if not n then
+      order.counter = order.counter + 1
+      n = order.counter
+    end
+    order.of[id] = n
   end
-  for _, id in ipairs(game.objects { owner = game.localPlayer() }) do
+  return n
+end
+
+-- (E121) a yard and its MCV: the numbers of what it was made from (the producer link) when that is one of them
+local function carries(id, o)
+  if s.carry[id] ~= nil or not o.producer or o.producer == 0 then
+    return
+  end
+  local from = s.carry[o.producer]
+  if not from then
+    return
+  end
+  if s.yards[o.template] then
+    s.carry[id] = from
+  elseif not o.structure then
+    s.carry[id] = false
+    for _, a in ipairs(game.abilities(id)) do
+      if a.kind == "Unpack" and a.place and s.yards[a.place] then
+        s.carry[id] = from
+      end
+    end
+  end
+  if s.carry[id] then
+    s.live[id] = true
+  end
+end
+
+-- (E121) each frame: a yard or MCV with numbers gone, what was made from it (its producer link) takes them on at once (an MCV
+-- may live less than PRODUCERS_EVERY when the game runs fast)
+local function watchCarriers()
+  if not s.live then
+    return
+  end
+  local gone = nil
+  for id in pairs(s.live) do
+    if not game.object(id) then
+      s.live[id] = nil
+      gone = gone or {}
+      gone[id] = true
+    end
+  end
+  if gone then
+    for _, id in ipairs(game.objects { owner = game.localPlayer() }) do
+      local o = game.object(id)
+      if o and o.producer and gone[o.producer] then
+        carries(id, o)
+      end
+    end
+  end
+end
+
+local function findProducers()
+  s.order = s.order or {}
+  s.carry = s.carry or {}
+  s.yards = s.yards or {}
+  s.live = s.live or {}
+  local found, seen = {}, {}
+  for k = 1, 6 do
+    found[k], seen[k] = {}, {}
+    s.order[k] = s.order[k] or { counter = 0, of = {} }
+  end
+  local me = game.localPlayer()
+  -- (in the order they came: the first look numbers the ones there by their object numbers, not by the logic's list)
+  local ids = game.objects { owner = me }
+  table.sort(ids)
+  for _, id in ipairs(ids) do
     local o = game.object(id)
+    if o then
+      carries(id, o)
+    end
     -- (R10.11) not a refinery (KindOf REFINERY): its ore collector is made from its own panel (hud/selection.lua), as in
     -- the original, where the build bar has no page for it
-    if o and o.structure and not o.underConstruction and not o.selling and not o.refinery then
-      for queue in pairs(queuesOf(id, o.template)) do
+    if o and o.structure and not o.refinery then
+      local queues = queuesOf(id, o.template)
+      if queues.MAIN_STRUCTURE then
+        s.yards[o.template] = true
+      end
+      for queue in pairs(queues) do
         local k = pageOfQueue(queue)
         if k then
-          table.insert(found[k], id)
+          local n = number(k, id)
+          seen[k][id] = true
+          if queues.MAIN_STRUCTURE then
+            s.carry[id] = s.carry[id] or {}
+            s.carry[id][k] = n
+            s.live[id] = true
+          end
+          if not o.underConstruction and not o.selling then
+            table.insert(found[k], id)
+          end
         end
       end
     end
   end
   for k = 1, 6 do
-    table.sort(found[k])
+    local of = s.order[k].of
+    for id in pairs(of) do
+      if not seen[k][id] then
+        of[id] = nil
+        local o = game.object(id)
+        if o and o.owner ~= me then
+          s.carry[id] = nil
+        end
+      end
+    end
+    table.sort(found[k], function(a, b)
+      if of[a] ~= of[b] then
+        return of[a] < of[b]
+      end
+      return a < b
+    end)
     if s.pages[k].stage then
       setProducers(s.pages[k], found[k])
     end
@@ -645,6 +755,21 @@ end
 -- (R7.8) what is being placed, under the mouse: see-through, red where it cannot be put down (p.ghost: where, and
 -- whether it can). (R10.12) On Red Alert 3's grid (game.snap: its footprint over whole cells), the grid shown around it
 -- (game.grid: p.ghost.grid, how many cells, how many of them may not be built on)
+-- OpenCNC (E121 11-30, BTN-1) whether what is being placed may go there, and putting it down: a yard's building (game.canPlace,
+-- game.place), a unit's Unpack / AssembleStructure (game.canUnpack, game.power at the place with the angle: the original's 512)
+local function canPut(p, x, y, a)
+  if p.unit then
+    return game.canUnpack(p.unit, p.name, x, y, a)
+  end
+  return game.canPlace(p.yard, p.name, x, y, a)
+end
+
+local function put(p, x, y, a)
+  if p.unit then
+    return game.power(p.unit, p.power, x, y, a)
+  end
+  return game.place(p.yard, p.name, x, y, a)
+end
 local function showGhost(p, x, y)
   local at = x and x >= 0 and game.pick(x, y) or {}
   if not at.x then
@@ -656,9 +781,9 @@ local function showGhost(p, x, y)
   -- (IDA round 12: on the original's grid, turned to 45 + 90 n degrees)
   local gx, gy, ga = game.snap(p.name, at.x, at.y, p.angle)
   gx, gy, ga = gx or at.x, gy or at.y, ga or p.angle
-  local ok = game.canPlace(p.yard, p.name, gx, gy, ga) == true
+  local ok = canPut(p, gx, gy, ga) == true
   game.ghost(p.name, gx, gy, ga, ok)
-  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard, p.name, gx, gy, ga, ok) }
+  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard or p.unit, p.name, gx, gy, ga, ok) }
 end
 
 -- (rules 4, base package 1, BASE1-6; the original's B129E0) the building held down and dragged turns toward the mouse's ground
@@ -691,9 +816,9 @@ local function dragTurn(p, x, y)
   end
   d.turning = true
   d.x, d.y, p.angle = gx, gy, ga
-  local ok = game.canPlace(p.yard, p.name, gx, gy, ga) == true
+  local ok = canPut(p, gx, gy, ga) == true
   game.ghost(p.name, gx, gy, ga, ok)
-  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard, p.name, gx, gy, ga, ok) }
+  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard or p.unit, p.name, gx, gy, ga, ok) }
 end
 
 local function placingInput(event, x, y)
@@ -725,9 +850,9 @@ local function placingInput(event, x, y)
     end
     p.drag = nil
     if d and d.turning then
-      local ok, why = game.canPlace(p.yard, p.name, d.x, d.y, p.angle)
+      local ok, why = canPut(p, d.x, d.y, p.angle)
       if ok then
-        game.place(p.yard, p.name, d.x, d.y, p.angle)
+        put(p, d.x, d.y, p.angle)
         bar.cancelPlacing()
       else
         p.refused = why
@@ -738,9 +863,9 @@ local function placingInput(event, x, y)
     if at.x then
       local gx, gy, ga = game.snap(p.name, at.x, at.y, p.angle)
       gx, gy, ga = gx or at.x, gy or at.y, ga or p.angle
-      local ok, why = game.canPlace(p.yard, p.name, gx, gy, ga)
+      local ok, why = canPut(p, gx, gy, ga)
       if ok then
-        game.place(p.yard, p.name, gx, gy, ga)
+        put(p, gx, gy, ga)
         bar.cancelPlacing()
       else
         p.refused = why
@@ -768,6 +893,47 @@ function bar.place(yard, name)
   end
 end
 
+-- OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD7020 / AD7130 -> the placing handler
+-- B14760 / B147C0, the assisted placement's; E1) a unit's Unpack / AssembleStructure ability places its building as a yard's
+-- building is placed (the ghost, the grid, game.snap's 30 grid and 45 + 90 n degrees, a drag turning it): whether it may stand
+-- there by game.canUnpack (the unit the builder; where its player does not see, all but the shroud fine), put down:
+-- game.power(unit, power, x, y, degrees) (refused there: nothing sent, the ghost red). The angle it starts at: the building's
+-- PlacementViewAngle (STAND-IN: the original's start E0). False when the bar is not there
+function bar.placeFrom(unit, name, power)
+  if not s then
+    return false
+  end
+  bar.cancelPlacing()
+  local t = game.template(name)
+  s.placing = { unit = unit, power = power, name = name, angle = t and t.placementAngle or 0 }
+  if game.placementHints then
+    game.placementHints(name)
+  end
+  ui.capture(placingInput, placingLost)
+  if ui.hover() == nil then
+    showGhost(s.placing, ui.mouse())
+  end
+  return true
+end
+
+-- (E121 11-30) for scripts (tests): what is being placed put down at the map's x, y as a click there would (snapped, checked)
+-- -> whether it was, why not, where and how turned
+function bar.putDownAt(x, y)
+  local p = s and s.placing
+  if not p then
+    return false, "nothing being placed"
+  end
+  local gx, gy, ga = game.snap(p.name, x, y, p.angle)
+  gx, gy, ga = gx or x, gy or y, ga or p.angle
+  local ok, why = canPut(p, gx, gy, ga)
+  if ok then
+    put(p, gx, gy, ga)
+    bar.cancelPlacing()
+    return true, nil, gx, gy, ga
+  end
+  p.refused = why
+  return false, why, gx, gy, ga
+end
 -- --- clicks ----------------------------------------------------------------------------------------
 
 function bar.click(slot, right)
@@ -902,6 +1068,7 @@ function bar.update(ms)
   if not game.inGame() then
     return
   end
+  watchCarriers()   -- (E121 11-30, 8-4)
   s.since = s.since + (ms or 0)
   if s.since >= PRODUCERS_EVERY then
     s.since = 0
@@ -916,8 +1083,15 @@ function bar.update(ms)
   local p = s.placing
   if p then
     local ready = false
-    for _, e in ipairs(game.construction(p.yard)) do
-      ready = ready or (e.name == p.name and e.ready)
+    if p.unit then
+      -- (E121 11-30, BTN-1) a unit's building: while the unit is there and its ability ready
+      for _, a in ipairs(game.abilities(p.unit)) do
+        ready = ready or (a.power == p.power and (a.ready or 0) >= 1 and a.usable ~= false)
+      end
+    else
+      for _, e in ipairs(game.construction(p.yard)) do
+        ready = ready or (e.name == p.name and e.ready)
+      end
     end
     if not ready then
       bar.cancelPlacing()

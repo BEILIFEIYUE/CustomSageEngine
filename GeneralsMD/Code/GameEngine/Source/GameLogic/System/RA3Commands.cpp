@@ -337,6 +337,16 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			Coord3D at = msg->getArgument(3)->location;
 			Object *target = mode == 2 ? TheGameLogic->findObjectByID(msg->getArgument(4)->objectID) : nullptr;
 			const Real angle = msg->getArgument(5)->real;
+			// OpenCNC (E121 11-30, the interface package BTN-2) the places after the first (the sweep's second): carried, not used yet
+			// (the flight from them waits for round 44: T24-10's crossing function); GGC_RA3_CMD_LOG=1 tells them
+			{
+				std::vector<Coord3D> more;
+				extraPoints(msg, more);
+				static const bool tell = getenv("GGC_RA3_CMD_LOG") && getenv("GGC_RA3_CMD_LOG")[0] == '1';
+				if (tell && !more.empty())
+					fprintf(stderr, "[ra3cmd] frame %u: power %u: %u more places after %.0f %.0f (BTN-2: not used yet)\n",
+							TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)msg->getArgument(1)->integer, (unsigned)more.size(), at.x, at.y);
+			}
 			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
 			if (sp)
 				powerName = sp->getName();
@@ -352,8 +362,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// per-unit check of the command (81D5E0 -> 7D9910 / 7D9C50 / 7D9DB0): the parts asked nowhere else
 			// (SpecialPowerModule::ra3TargetValid); refused: dropped, no recharge, no cost. While an original replay plays, every
 			// player's command (the original's interface asked the same first): carried out, our refusal logged ("[ra3power] ...
-			// would refuse"; E114 round 2, STP-17). The human interface's command (no 7th argument: RA3Commands::postPower; the
-			// scenario tool's has 1, postScenarioPower): a TargetType that does not fit only logged (STP-12, BTN-3 pending)
+			// would refuse"; E114 round 2, STP-17). (E121 11-30, STP-20) The human interface's command too: E114 round 2's exemption of
+			// its TargetType (STP-12) removed with BTN-3 (the power bar aims OBJECT powers at objects); the 7th argument not read
 			if (!why)
 			{
 				Coord3D place = at;
@@ -361,9 +371,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 				const char *invalid = nullptr;
 				const Bool original = RA3OriginalReplay::active();
-				const Bool fromInterface = msg->getArgumentCount() < 7 || msg->getArgument(6)->integer == 0;
-				if (!SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid,
-														fromInterface && !original))
+				if (!SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid))
 				{
 					if (original)
 						fprintf(stderr, "[ra3power] frame %u: would refuse %s: %s (an original replay's command: carried out)\n",
@@ -627,7 +635,7 @@ void RA3Commands::postEnter(const Object *into)
 }
 
 void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
-                            Real angle)
+							Real angle, const std::vector<Coord3D> *more)
 {
 	if (!power)
 		return;
@@ -640,6 +648,14 @@ void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *po
 		m->appendLocationArgument(at ? *at : none);
 		m->appendObjectIDArgument(idOf(target));
 		m->appendRealArgument(angle);
+		// OpenCNC (E121 11-30, BTN-2) the places after the first: a 7th argument 0 (the interface's), their count, the places
+		if (more && !more->empty())
+		{
+			m->appendIntegerArgument(0);
+			m->appendIntegerArgument(static_cast<Int>(more->size()));
+			for (const Coord3D &c : *more)
+				m->appendLocationArgument(c);
+		}
 	}
 }
 
@@ -659,6 +675,19 @@ void RA3Commands::postScenarioPower(const Object *source, const SpecialPowerTemp
 		m->appendRealArgument(angle);
 		m->appendIntegerArgument(1);	// (E114 round 2: the scenario tool's, not the interface's)
 	}
+}
+
+void RA3Commands::extraPoints(const GameMessage *msg, std::vector<Coord3D> &out)
+{
+	out.clear();
+	GameMessage *m = const_cast<GameMessage *>(msg);
+	const Int count = m ? m->getArgumentCount() : 0;
+	if (count < 8 || m->getArgumentDataType(7) != ARGUMENTDATATYPE_INTEGER)
+		return;
+	const Int n = m->getArgument(7)->integer;
+	for (Int i = 0; i < n && 8 + i < count; ++i)
+		if (m->getArgumentDataType(8 + i) == ARGUMENTDATATYPE_LOCATION)
+			out.push_back(m->getArgument(8 + i)->location);
 }
 
 void RA3Commands::postPurchaseProtocol(Int science)

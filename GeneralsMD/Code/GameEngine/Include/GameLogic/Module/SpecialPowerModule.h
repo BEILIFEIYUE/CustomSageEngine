@@ -182,10 +182,9 @@ public:
 	/// nowhere else, in its order: FALSE (and why) when the command is to be dropped (no recharge, no cost). For the command paths
 	/// only (RA3Commands, RA3Orders), never the modules (the original's scripts do not go through it). loc: a place (its z the
 	/// ground's), else target: an object, else none. TRUE outside rules 4 and for a power without the importer's RA3TargetType.
-	/// interfaceShape (E114 round 2, STP-12: the human interface's command, BTN-3 pending): a TargetType that does not fit the
-	/// command's shape is only logged ("would refuse (UI shape, BTN-3 pending)") and the command taken (the rest not asked)
-	static Bool ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
-								Bool interfaceShape = FALSE );
+	/// (E114 round 2, STP-12: the human interface's TargetType misfit only logged; E121 11-30, STP-20: removed with BTN-3, every
+	/// command's TargetType asked alike)
+	static Bool ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why );
 
 protected:
 

@@ -64,6 +64,17 @@ struct Button
 /// if it has no button.
 bool powerButton(const char *power, Button &out, int *targets = nullptr, std::vector<std::string> *steps = nullptr);
 
+/// OpenCNC (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: the original's power bar aims by the power's
+/// TargetType, B0F7C0, E1) a special power's TargetType (its SpecialPowerTemplate's: 0 LOCATION, 1 LOCATION_AND_ANGLE, 2 OBJECT,
+/// 3 OBJECT_OR_LOCATION, 4 NONE); -1: no such power. power: the engine's name ("RA3_<SpecialPowerTemplate>") or the template's
+int powerTargetType(const char *power);
+
+/// OpenCNC (E121 11-30, BTN-2; r43_result_A-cont 8-3, R43A-14: B1B780 hands its pick mode Data +28 TargetMarkerTemplate and +32
+/// TargetMarkerFXList, E1) what a player power picked more than once (MultipleTargetsTargetedPlayerPowerButtonTemplateData: the
+/// Surveillance Sweep) shows at each pick but the last: its marker's GameObject (PlayerPowerTargetMarker) and its FXList (an
+/// instance hash: TheRA3FXListPlayer); false when its button has neither
+bool powerTargetMarker(const char *power, std::string &object, uint32_t &fxList);
+
 /// (the user's superweapon fix) the powers a spell book (its GameObject's name) lists for its player, in order (its
 /// PlayerPowerManager modules' SpecialPowerTemplate: the protocols and the superweapons, whose powers are on their
 /// buildings); Red Alert 3's names
@@ -113,6 +124,10 @@ struct Command
 	std::string object;				///< the GameObject
 	std::vector<Button> states;		///< its button's states (a toggle: one for each); empty: no button
 	bool toggle = false;			///< its button switches between states (ToggleSpecialPower)
+	/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1) its button's Data kind: the type's name less
+	/// "UnitAbilityButtonTemplateData" ("Unpack", "AssembleStructure", "TargetedSpecialPower", "ToggleSpecialPower", ...; Unpack and
+	/// AssembleStructure place a building, their base ProduceStructure); empty: no button
+	std::string kind;
 };
 
 /// a LogicCommand; false if there is none
