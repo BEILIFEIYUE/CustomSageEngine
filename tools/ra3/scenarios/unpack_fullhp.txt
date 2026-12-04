@@ -1,0 +1,81 @@
+# unpack_fullhp (rules 4, E147 12-04, the RP11 package 12: claude_docs/rp11pkg_1204.md 12; DEFERRED YD12 / update YD12; the
+# user's test in the original 12-04 13:43 (E3): a Soviet building put down is at its full health while it unpacks; r35 B R35-07:
+# the original's unpack 758F70 / 775270 does not touch the health, E1; the cancel's refund 7ABA60: trunc(paid x min(1, health /
+# full health)), E1; t24-y / t44y E3 for the steps and the undamaged refund, as yard_soviet_pause_cancel).
+#   A. A Soviet power plant (1000) put down at f6 (carried out f7): at 1000 from its first frame (the HEAD's: 1, then
+#      1000 / 150 a frame); paused at f82 (76 steps paid, 406), cancelled at f128: all of it back (1300), the plant killed.
+#   B. Another put down at f186 (elsewhere: the first one's remains): cut to 70 % (700) at f220 -- the HEAD's ramp is still below 700 then (about 230), so the cut
+#      does nothing there --; it stays at 700 (no ramp); paused at f262 (406 paid), cancelled at f308: back trunc(406 x 0.7) = 284
+#      (money 894 + 284 = 1178); the HEAD's: back all (1300).
+#   C. (An Allied power plant put down: unpack_fullhp_allied.txt, the player an Allied one there.)
+#   D. A Japanese power plant core unpacking where it stands: the power plant at its full health (ALL; 7D8FA0 writes no health of
+#      the new object, E1), the HEAD's from 1 up (its own 10 s).
+#   E. An Allied MCV deployed where it stands: the yard at its full health (ALL), the HEAD's from 1 up (its 2 s).
+#   (Not here, as before either way: wall pieces, the combat engineer's bunker: the original's ways not read, E0.)
+# GGC_RA3_UNPACK_FULLHP_OLD=1 (ifr4old; the HEAD's): A / B from 1 up; GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: D / E from 1 up.
+# The money lines need the yard package's switches new
+# (GGC_RA3_YARD_PAY_OLD / GGC_RA3_YARD_UNPACK_OLD unset), as in the d and o runs of this package.
+#   (Frames as yard_soviet_pause_cancel's; A / B / D / E checked by the cal jobs e147rp1..rp3. C moved out: with the player
+#   Soviet its Allied power plant was "not where the player may build" at three places.)
+# Logic frames (timebase 15); "messages: on": carried out the frame after the line. Map: -ra3skirmish map_mp_2_feasel1;
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: money 1300
+every 30: report p1 p2 jp yy
+# A. undamaged: full health through the unpack, all paid back
+2: cy build SovietPowerPlant
+4: expect cy construct SovietPowerPlant ready
+6: cy place p1 SovietPowerPlant near start -250 300 facing 270
+7: expect p1 status UNDER_CONSTRUCTION
+7: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p1 health >= 999
+7: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect p1 health < 20
+60: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p1 health >= 999
+60: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect p1 health < 400
+82: expect money = 900
+82: cy hold SovietPowerPlant
+83: expect money = 894
+128: cy hold SovietPowerPlant
+129: expect money = 1300
+130: expect p1 dead
+130: expect cy construct SovietPowerPlant none
+# B. hurt while it unpacks: it keeps its loss; cancelled, back by health / full
+182: cy build SovietPowerPlant
+184: expect cy construct SovietPowerPlant ready
+186: cy place p2 SovietPowerPlant near start -250 650 facing 270
+186: cy place p2 SovietPowerPlant near start 250 650 facing 270
+187: expect p2 status UNDER_CONSTRUCTION
+220: p2 health 70
+221: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p2 health >= 699
+221: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p2 health <= 701
+221: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect p2 health < 400
+250: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p2 health <= 701
+262: expect money = 900
+262: cy hold SovietPowerPlant
+263: expect money = 894
+308: cy hold SovietPowerPlant
+309: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect money = 1178
+309: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect money = 1300
+310: expect p2 dead
+# D. a Japanese power plant core unpacking where it stands
+0: spawn eg me JapanPowerPlantEgg near start 0 150 facing 270
+620: eg ability RA3_SpecialPower_UnpackReplaceSelf near start 0 150
+628: expect eg gone
+628: find jp JapanPowerPlant near start 0 150
+628: expect jp status UNDER_CONSTRUCTION
+628: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct >= 99.9
+628: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct < 30
+# E. an Allied MCV deployed where it stands
+0: spawn mc me AlliedMCV near start -150 -300 facing 270
+640: mc ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300
+645: expect mc gone
+645: find yy AlliedConstructionYard near start -150 -300
+645: expect yy status UNDER_CONSTRUCTION
+645: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect yy healthpct >= 99.9
+645: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect yy healthpct < 50
+700: expect yy nostatus UNDER_CONSTRUCTION
+700: expect yy healthpct >= 99.9
+710: quit

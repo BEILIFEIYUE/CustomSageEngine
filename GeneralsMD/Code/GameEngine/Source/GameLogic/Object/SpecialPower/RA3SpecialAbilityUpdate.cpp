@@ -41,6 +41,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, E147 RP11 (c)-2) RA3Mover::takePose
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
@@ -135,6 +136,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ExitClearStatusR4", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatusR4) },
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_abilityOptions) },
 		{ "ParalyzeAbortTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_paralyzeAbortTime) },	// (rules 4, F-13)
+		{ "ClearTriggerDistance", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_clearTriggerDistance) },	// (rules 4, E147 RP11 (b))
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -202,6 +204,40 @@ static Bool replaceBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPL
 // replaced is moved off too (Generals' moveObjectsForConstruction: two draws), then deleted (t44s E3: t22d-2's power plant
 // cores, f155 / f312, two draws before the building's own)
 static Bool replaceClearSelfOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_CLEAR_SELF_OLD")); }
+// OpenCNC (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; r46_trace_result.md 2-5) GGC_RA3_REPLACE_SLIDE_OLD
+// ((a): 7D9670's stage after a ReplaceSelf's trigger), GGC_RA3_REPLACE_EARLY_CLEAR_OLD ((b): 70A300's early clearing),
+// GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ((c)-1: the walk into range sent with the order), GGC_RA3_ABILITY_RANGE_POSE_OLD ((c)-2: the
+// range looked at after this frame's mover step)
+static Bool replaceSlideOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_SLIDE_OLD")); }
+static Bool replaceEarlyClearOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_EARLY_CLEAR_OLD")); }
+static Bool walkAtOrderOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_WALK_AT_ORDER_OLD")); }
+static Bool rangePoseOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_RANGE_POSE_OLD")); }
+/// (RP11 (a); 7D9670's fld1, E2) slid while farther than this (2D) from its place
+static const Real REPLACE_SLIDE_NEAR = 1.0f;
+/// (RP11 (a); [[CE97FC]+8], t46c E3: 4.0, so a turn of any size takes 4 frames) the turn's steps. STAND-IN: the global's source
+/// not known (R47-T2 (c))
+static const Real REPLACE_TURN_STEPS = 4.0f;
+/// (RP11 (a); C1C6F8, E2) the turn is done when | |now| - |to| | is below this
+static const Real REPLACE_TURN_DONE = 0.0001f;
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E147 12-04, RP11 (c)-2; R46T-3: the original's frame runs every AI update, whose 7D7BA0 puts the step on
+	the object, before the modules' (773A60), t46c E3; ours: the AI update makes the step's pose (RA3Mover::step), the physics
+	(phase 2, which may come after this module in its array) puts it on) where obj is after this frame's step: the pose not put
+	on yet, else as it is. GGC_RA3_ABILITY_RANGE_POSE_OLD=1: not asked */
+//-------------------------------------------------------------------------------------------------
+static void ra3PosAfterStep( const Object *obj, Coord3D &at )
+{
+	const AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	const RA3Mover *mover = ai != nullptr ? ai->getRA3Mover() : nullptr;
+	Coord3D pose;
+	Real ax, ay;
+	if (mover != nullptr && mover->takePose(TheGameLogic->getFrame(), &pose, &ax, &ay))
+	{
+		at.x = pose.x;
+		at.y = pose.y;
+	}
+}
 // (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
 static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
 static Bool keepPowerOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_KEEPPOWER_OLD")); }
@@ -342,6 +378,10 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	m_angle = m_atPos && !angleOld ? s_orderAngle : INVALID_ANGLE;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
+	// OpenCNC (rules 4, E147 12-04, RP11 (a) / (b)) a new order: its stage's turn and its early clearing not yet, its frame
+	m_stageTurning = FALSE;
+	m_earlyCleared = FALSE;
+	m_orderFrame = TheGameLogic->getFrame();
 	// OpenCNC (rules 4, result-A package 1; R40A-3 / R41A-3; busy34.c 73F6E0, E1: with a target object, a place, or Options
 	// without INSTANT (+44 bit 15), on a unit with an AI) Red Alert 3's statuses 25 NO_AUTO_ACQUIRE and 153 SPECIALABILITY_ACTIVE
 	// on (inline, then 727370, whose hook does nothing for these two): the scan's gate reads 25 (ra3ScanMayRun: no scan without
@@ -385,6 +425,24 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	}
 	else
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	// OpenCNC (rules 4, E147 12-04, RP11 (c)-1; R46T-3: t46c f130, the order in segment 1 (787500 cmd 85) and the same frame's AI
+	// update already 1.0 on its way, E3) the walk into range sent with the order, not in the module's update (phase 2, after its
+	// unit's AI update: its first step a frame later): the path asked before the pathfinder's first batch, its first step this
+	// frame. Not a chained power's order (inside another update), not a kept order given back (its first steps the next frame:
+	// setReexecDelay). STAND-IN: the approach is our move order (RA3Orders::aiAbilityApproach), not the original's 96 / 8107C0's 1.
+	// GGC_RA3_ABILITY_WALK_AT_ORDER_OLD=1: in the update, as before
+	if (walkAtOrderOn() && rangeBitsOn() && !abilityTimingOld() && !s_reexecDelay && s_ownCalls == 0)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+		{
+			Coord3D aim;
+			if (aimPoint(aim) && !ra3InStartRange(aim, ra3StartRange()))
+			{
+				ra3Walk(ai, aim, TheGameLogic->getFrame());
+				if (logAbility())
+					fprintf(stderr, "[ra3ability] frame %u %s: walks into range with the order (at %.4f %.4f)\n", TheGameLogic->getFrame(),
+						getObject()->getTemplate()->getName().str(), getObject()->getPosition()->x, getObject()->getPosition()->y);
+			}
+		}
 	return TRUE;
 }
 
@@ -521,6 +579,13 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 	// to 0). STAND-IN: looked at in its own update (the original's in its unit's AI update). GGC_RA3_SCRAMBLE96_OLD=1: not
 	if (scramble96On() && ra3PowerRefused() && ra3Abort(FALSE))
 		return UPDATE_SLEEP_FOREVER;
+	// OpenCNC (rules 4, E147 12-04, RP11 (b); 7D9670 calls 70A300 first in each of its updates, E2) CLEAR_LOCATION's early clearing.
+	// GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
+	if (replaceEarlyClearOn())
+		ra3EarlyClear(now);
+	// OpenCNC (rules 4, E147 12-04, RP11 (a); 7D9670 with its stage flag set, E2) a ReplaceSelf triggered: its stage
+	if (m_state == STATE_REPLACE_STAGE)
+		return ra3ReplaceStage(now);
 	Coord3D aim;
 	if (m_state == STATE_APPROACH)
 	{
@@ -939,6 +1004,19 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		const Bool replacePackOld = GGC_LOGIC_ENV("GGC_RA3_REPLACE_PACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_REPLACE_PACK_OLD")[0] == '1';
 		if (!d->m_replaceWith.empty() && !replacePackOld)
 		{
+			// OpenCNC (rules 4, E147 12-04, RP11 (a); R46T-1: 7D9670 with +0xC9 set from the trigger on, E2; t46c E3: 977 triggered f144,
+			// slid f145-f150, turned f151-f154, the power plant f155) not now: its stage from its next update (ra3ReplaceStage); its
+			// unit stays waiting (96 / busy: no walk). STAND-IN: a command calls it off meanwhile (callOff's rules). GGC_RA3_REPLACE_SLIDE_OLD=1:
+			// now, as before
+			if (replaceSlideOn())
+			{
+				m_state = STATE_REPLACE_STAGE;
+				m_stageTurning = FALSE;
+				if (logAbility())
+					fprintf(stderr, "[ra3ability] frame %u %s: triggered; its stage from the next frame (at %.4f %.4f facing %.4f)\n", now,
+						obj->getTemplate()->getName().str(), obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation());
+				return UPDATE_SLEEP_NONE;
+			}
 			finish();
 			replaceSelf();
 			return UPDATE_SLEEP_FOREVER;
@@ -1470,7 +1548,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	if (structure)
 	{
 		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(n))
-			unpack->begin(nullptr, d->m_replaceUnpackTime);
+			unpack->begin(nullptr, d->m_replaceUnpackTime, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
 		else
 			RA3StructureUnpackUpdate::complete(n, nullptr);
 	}
@@ -1580,7 +1658,12 @@ Bool RA3SpecialAbilityUpdate::reconstitute() const
 Bool RA3SpecialAbilityUpdate::ra3InStartRange( const Coord3D &aim, Real range ) const
 {
 	const Object *obj = getObject();
-	const Real dx = aim.x - obj->getPosition()->x, dy = aim.y - obj->getPosition()->y;
+	// OpenCNC (rules 4, E147 12-04, RP11 (c)-2) where it is after this frame's step (ra3PosAfterStep). GGC_RA3_ABILITY_RANGE_POSE_OLD=1:
+	// where it was put last
+	Coord3D at = *obj->getPosition();
+	if (rangePoseOn())
+		ra3PosAfterStep(obj, at);
+	const Real dx = aim.x - at.x, dy = aim.y - at.y;
 	Real distSqr = dx * dx + dy * dy;
 	if (m_atPos && optBit(20))
 	{
@@ -1626,6 +1709,164 @@ void RA3SpecialAbilityUpdate::ra3Walk( AIUpdateInterface *ai, Coord3D aim, Unsig
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (RP11 (c)-1) update()'s range for the approach (kept there as it was) */
+//-------------------------------------------------------------------------------------------------
+Real RA3SpecialAbilityUpdate::ra3StartRange() const
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	Real range = d->m_startAbilityRange;
+	if ((range >= 1000000.0f || range <= 0.0f) && d->m_weapon && m_target != INVALID_ID)
+		range = d->m_weapon->getUnmodifiedAttackRange() * 0.9f;
+	return range;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E147 12-04, the RP11 package (a): claude_docs/rp11pkg_1204.md 2; r46_trace_result.md 2-2 / 2-5 (a); R46T-1 /
+	R46T-5: 7D9670 after 70A300 with +0xC9 set, E2; t46c 977 E3) a ReplaceSelf's stage after its trigger, a step an update:
+	1. more than REPLACE_SLIDE_NEAR (2D) from its place, with an AI and a locomotor: a straight step toward it, the locomotor's
+	   speed (777A40: Locomotor::getMaxSpeedForCondition) or what is left, its facing and z as they are (7D7BA0(obj, place,
+	   99999, speed, 0); t46c: 4.3333 a frame, the last onto the place bit for bit). STAND-IN: set as a position (the original's
+	   is its mover's step: whom it bumps, its model conditions, Locomotor+56 set to the speed: R47-T2 (b));
+	2. there: its turn, from its facing (folded) to the order's angle (folded; none: no turn), the folded difference over
+	   REPLACE_TURN_STEPS a frame while | |now| - |to| | >= REPLACE_TURN_DONE (7D97A5..7D97BD: the absolute values; B-1: from +a
+	   to -a it does not turn, it may stop half way), its facing set each step (7E3170); the first step in the frame it is there;
+	3. turned: the build assistant's check (CHECK_BUILD_ASSISTANT: 5535F0 at the angle it has; without an order's angle at
+	   replaceAngle's, as canReplaceHere: STAND-IN) -> its facing the order's angle, replaced (7D8FA0: replaceSelf); no room ->
+	   R6.4's end (the announcer, lastFailedAt), its facing as it is (6EB220 + vt+0x90(0, 1): STAND-IN) */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3SpecialAbilityUpdate::ra3ReplaceStage( UnsignedInt now )
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	Object *obj = getObject();
+	if (!m_stageTurning)
+	{
+		Coord3D place;
+		if (!aimPoint(place))
+			place = *obj->getPosition();
+		const Coord3D *pos = obj->getPosition();
+		const Real dx = place.x - pos->x, dy = place.y - pos->y;
+		const Real dist = sqrtf(dx * dx + dy * dy);
+		AIUpdateInterface *ai = obj->getAI();
+		const Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+		if (dist > REPLACE_SLIDE_NEAR && loco != nullptr)
+		{
+			const Real speed = loco->getMaxSpeedForCondition(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);
+			Coord3D to = *pos;
+			if (dist <= speed)
+			{
+				to.x = place.x;
+				to.y = place.y;
+			}
+			else
+			{
+				to.x = pos->x + dx * (speed / dist);
+				to.y = pos->y + dy * (speed / dist);
+			}
+			obj->setPosition(&to);
+			if (logAbility())
+				fprintf(stderr, "[ra3ability] frame %u %s: slides to %.4f %.4f (%.4f to go, speed %.4f), facing %.4f\n", now,
+					obj->getTemplate()->getName().str(), to.x, to.y, dist - (dist <= speed ? dist : speed), speed, obj->getOrientation());
+			return UPDATE_SLEEP_NONE;
+		}
+		m_stageTurning = TRUE;
+		m_stageNow = normalizeAngle(obj->getOrientation());
+		m_stageTo = m_angle != INVALID_ANGLE ? normalizeAngle(m_angle) : m_stageNow;
+		m_stageDelta = normalizeAngle(m_stageTo - m_stageNow);
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: there (%.4f off), turns %.4f -> %.4f (%.4f)\n", now, obj->getTemplate()->getName().str(),
+				dist, m_stageNow, m_stageTo, m_stageDelta);
+	}
+	if (fabsf(fabsf(m_stageNow) - fabsf(m_stageTo)) >= REPLACE_TURN_DONE)
+	{
+		m_stageNow = normalizeAngle(m_stageNow + m_stageDelta / REPLACE_TURN_STEPS);
+		obj->setOrientation(m_stageNow);
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: turns to %.4f\n", now, obj->getTemplate()->getName().str(), m_stageNow);
+		return UPDATE_SLEEP_NONE;
+	}
+	const Real checkAngle = m_angle != INVALID_ANGLE ? m_stageNow : replaceAngle();
+	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CHECK_BUILD_ASSISTANT) && !ra3StageCanPlace(checkAngle))
+	{
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: no room for %s here after its stage (turned %.4f)\n", now,
+				obj->getTemplate()->getName().str(), d->m_replaceWith.front().str(), checkAngle);
+		if (m_atPos)
+		{
+			m_failFrame = now;	// (e19_exp) lastFailedAt
+			m_failPos = m_targetPos;
+			m_failWhy = 0;
+		}
+		if (TheEva)
+			TheEva->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
+		finish();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	m_stageNow = m_stageTo;
+	m_stageDelta = 0.0f;
+	obj->setOrientation(m_stageTo);
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: its stage done at %.4f %.4f facing %.4f (checked at %.4f)\n", now,
+			obj->getTemplate()->getName().str(), obj->getPosition()->x, obj->getPosition()->y, m_stageTo, checkAngle);
+	finish();
+	replaceSelf();
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::ra3StageCanPlace( Real angle ) const
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
+	if (!tt)
+		return FALSE;
+	Coord3D at = *getObject()->getPosition();
+	replacePlace(at);
+	const Int code = replaceCode(tt, at, angle);
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] %s: %s at %.1f %.1f turned %.4f: legal build code %d\n", getObject()->getTemplate()->getName().str(),
+			tt->getName().str(), at.x, at.y, angle, (int)code);
+	return code == LBC_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E147 12-04, the RP11 package (b); R46T-2 / R46T-6: 70A300, E2: ReplaceOptions' CLEAR_LOCATION and +0xCA
+	still 0, the 3D distance squared from the place (module +0x50) at most ClearTriggerDistance's (data +0xF8) -> +0xCA = 1,
+	551B90(the template, the place, the object's facing +0x44, its owner, left out: itself); t22d-2 f131 E3: 77 from it, the
+	first update after the order) the early clearing, once an order. Its first chance the update after the order's frame (the
+	original's module is not updated in the order's frame: t46c, 773A60 from f131). B-2 (as the original): turned as the unit
+	faces now, not as the order's angle. STAND-IN: the place's z on the water's surface (below); our clearing's box, not
+	551B90's query; only at a place (m_atPos) */
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::ra3EarlyClear( UnsignedInt now )
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (m_earlyCleared || now <= m_orderFrame || !m_atPos || d->m_replaceWith.empty() ||
+		!(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CLEAR_LOCATION))
+		return;
+	Object *obj = getObject();
+	const Coord3D *pos = obj->getPosition();
+	// (the place on the water's surface where there is water: the original's order carries the surface's z, t22d-2's 200.00 (E3);
+	// ours is on the ground, RA3Commands. STAND-IN)
+	Coord3D at = m_targetPos;
+	Real waterZ = 0.0f;
+	if (TheTerrainLogic->isUnderwater(at.x, at.y, &waterZ) && waterZ > at.z)
+		at.z = waterZ;
+	const Real dx = at.x - pos->x, dy = at.y - pos->y, dz = at.z - pos->z;
+	const Real r = d->m_clearTriggerDistance;
+	if (dx * dx + dy * dy + dz * dz > r * r)
+		return;
+	m_earlyCleared = TRUE;
+	const ThingTemplate *tt = TheThingFactory->findTemplate(d->m_replaceWith.front());
+	Player *player = obj->getControllingPlayer();
+	if (!tt || !player)
+		return;
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: clears %.1f %.1f early (%.1f from it, turned %.4f)\n", now, obj->getTemplate()->getName().str(),
+			at.x, at.y, sqrtf(dx * dx + dy * dy + dz * dz), obj->getOrientation());
+	TheBuildAssistant->clearForConstruction(tt, &at, obj->getOrientation(), player, obj);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 {
 	SpecialPowerUpdateModule::crc( xfer );
@@ -1641,11 +1882,13 @@ void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 	* 2: (R6.4) held while it packs to be replaced
 	* 3: (R6.4 (3)) the building it is putting up
 	* 4: (R8.7) a miner kept from its work; how near it got to the place, when
-	* 5: (2026-10-30) the order's angle */
+	* 5: (2026-10-30) the order's angle
+	* 6: OpenCNC (rules 4, E147 12-04, RP11) the ReplaceSelf stage's turn (started, now, to, the difference), cleared early, the
+	*    order's frame */
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 5;
+	XferVersion currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -1667,6 +1910,15 @@ void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 	}
 	if( version >= 5 )
 		xfer->xferReal( &m_angle );
+	if( version >= 6 )
+	{
+		xfer->xferBool( &m_stageTurning );
+		xfer->xferReal( &m_stageNow );
+		xfer->xferReal( &m_stageTo );
+		xfer->xferReal( &m_stageDelta );
+		xfer->xferBool( &m_earlyCleared );
+		xfer->xferUnsignedInt( &m_orderFrame );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

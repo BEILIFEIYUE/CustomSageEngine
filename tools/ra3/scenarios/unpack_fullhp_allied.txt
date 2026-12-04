@@ -1,0 +1,28 @@
+# unpack_fullhp_allied (rules 4, E147 12-04, the RP11 package 12-8: claude_docs/rp11pkg_1204.md 12-8; r35 B R35-07: the original's
+# unpack 758F70 / 775270 does not touch the health, E1; no InitialHealth in the data, E2; the Allies' placement is the Soviets'
+# 7CE3C0, whose full health the user saw (12-04, E3); the coordinator's 12-04 widening): an Allied power plant (BuildTime 10,
+# built in the queue, then put down; its UnpackTime 3 s: 45 frames) at its full health from the frame it is put down to its
+# end; GGC_RA3_UNPACK_FULLHP_ALL_OLD=1 (the HEAD's): from 1 up by its full health / 45 a frame. The places as unpackpause.txt's
+# (the player Allied there). Logic frames (timebase 15); "messages: on": carried out the frame after the line. Map:
+# -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: spawn ay me AlliedConstructionYard at 1521 2080 facing 90
+0: money 20000
+every 10: report ap1
+1: ay build AlliedPowerPlant
+200: ay place ap1 AlliedPowerPlant at 1665 1934 facing 0
+200: ay place ap1 AlliedPowerPlant at 1965 2084 facing 0
+201: expect ap1 status UNDER_CONSTRUCTION
+201: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
+201: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct < 20
+220: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
+220: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct < 60
+# hurt while it unpacks: it keeps its loss (no ramp), finished as it is; the HEAD's ramp is below 70 % then (the cut does nothing)
+225: ap1 health 70
+226: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct <= 70.1
+260: expect ap1 nostatus UNDER_CONSTRUCTION
+260: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct <= 70.1
+260: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
+261: quit

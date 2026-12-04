@@ -368,7 +368,12 @@ public:
 
 	static RA3StructureUnpackUpdate *of(const Object *obj);
 	/// it has just been put down (under construction): it unpacks (for its UnpackTime, or that many frames)
-	void begin(Object *builder, UnsignedInt frames = 0);
+	/// OpenCNC (rules 4, E147 12-04, the RP11 package 12; 758F70 / 775270 leave the health, E1) whose unpack it is, for its health:
+	/// RA3_FULLHP_SOVIET a BuildTime 0 building put down by its yard or crane (the user's test 12-04, E3; GGC_RA3_UNPACK_FULLHP_OLD),
+	/// RA3_FULLHP_OTHER a BuildTime > 0 one put down, or what a ReplaceSelf becomes (GGC_RA3_UNPACK_FULLHP_ALL_OLD): its health
+	/// as made (full) through the unpack, not from 1 up; RA3_FULLHP_NONE (wall pieces, the bunker; or the switch =1) as before
+	enum { RA3_FULLHP_NONE, RA3_FULLHP_SOVIET, RA3_FULLHP_OTHER };
+	void begin(Object *builder, UnsignedInt frames = 0, Int ra3FullHealth = RA3_FULLHP_NONE);
 	/// a building put down under construction is finished (as a dozer finishes one)
 	static void complete(Object *obj, Object *builder);
 
@@ -397,6 +402,7 @@ private:
 	Bool m_paused;	///< (S-A3c) paused by a disable (the original's +0x45)
 	UnsignedInt m_pauseFrame;	///< (S-A3c) the frame the pause began (+0x40; 0: none)
 	Real m_ra3RampHealth = 0.0f;	///< (E134) its health undamaged: 1 at the begin, the steps added
+	Bool m_ra3FullHealth = FALSE;	///< (rules 4, E147 RP11 12) this unpack at its full health (begin's ra3FullHealth, its switch on)
 };
 
 //-------------------------------------------------------------------------------------------------

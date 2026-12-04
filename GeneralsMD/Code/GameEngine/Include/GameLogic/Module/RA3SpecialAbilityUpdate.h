@@ -139,6 +139,10 @@ public:
 	/// (rules 4, F-13; R34-05, E1: md+0x38) ParalyzeDurationWhenAborted (frames: trunc(seconds x 15), 773E10): its unit busy
 	/// that long after an abort (AIUpdateInterface::ra3BusyFor); rules 4 unless GGC_RA3_SCRAMBLE96_OLD=1
 	UnsignedInt m_paralyzeAbortTime = 0;
+	/// OpenCNC (rules 4, E147 12-04, the RP11 package (b); R46T-2: 70A300 reads the data's +0xF8, E2) ClearTriggerDistance (XSD
+	/// ReplaceSelfSpecialAbility.xsd: 120; the importer writes it): CLEAR_LOCATION's early clearing within it (3D) of the place;
+	/// read in rules 4 unless GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1
+	Real m_clearTriggerDistance = 120.0f;
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -249,7 +253,8 @@ public:
 
 private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
-	             STATE_LAND };	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
+	             STATE_LAND,	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
+	             STATE_REPLACE_STAGE };	///< OpenCNC (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;
@@ -319,4 +324,26 @@ private:
 	/// (rules 4, SM-17) its walk into range given (again), to aim
 	void ra3Walk( AIUpdateInterface *ai, Coord3D aim, UnsignedInt now );
 	Coord3D m_walkGoal = { 0.0f, 0.0f, 0.0f };	///< (rules 4, SM-17) where its walk goes (not saved: Red Alert 3 has no saves yet)
+	/// OpenCNC (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; R46T-1 / R46T-5: 7D9670, E2; t46c E3) the stage
+	/// after a ReplaceSelf's trigger (STATE_REPLACE_STAGE), one step an update from the next: more than 1 (2D) from its place, with
+	/// an AI and a locomotor, a straight step there at the locomotor's speed, its facing and z as they are (7D7BA0(obj, place,
+	/// 99999, 777A40, 0)); then a quarter of the angle to the order's a frame while | |now| - |to| | >= 0.0001 (the absolute
+	/// values: B-1); then the build assistant's check at the angle it has (5535F0) and it becomes the building, turned to the
+	/// order's angle (7D8FA0), or fails as R6.4's. GGC_RA3_REPLACE_SLIDE_OLD=1: replaced as it triggers, as before
+	UpdateSleepTime ra3ReplaceStage( UnsignedInt now );
+	/// (RP11 (a)) the build assistant's code for what it becomes at its place (replacePlace), turned `angle`, is LBC_OK
+	/// (canReplaceHere's options)
+	Bool ra3StageCanPlace( Real angle ) const;
+	/// OpenCNC (rules 4, E147 RP11 (b); R46T-2 / R46T-6: 70A300, E2; t22d-2 f131 E3) CLEAR_LOCATION's early clearing: once an
+	/// order, from the first update after the order's frame, within ClearTriggerDistance (3D) of its place: the place cleared for
+	/// what it becomes, turned as the unit faces now (B-2), the unit itself left out. GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
+	void ra3EarlyClear( UnsignedInt now );
+	/// (RP11 (c)-1) its StartAbilityRange as the approach measures it (its weapon's range, a little inside, when none)
+	Real ra3StartRange() const;
+	Bool m_stageTurning = FALSE;	///< (RP11 (a)) its turn has started (7D9670's +0xC8)
+	Real m_stageNow = 0.0f;		///< (RP11 (a)) the angle it has turned to (from its facing, folded)
+	Real m_stageTo = 0.0f;			///< (RP11 (a)) the order's angle (folded), or its facing when none
+	Real m_stageDelta = 0.0f;		///< (RP11 (a)) the folded difference (a step: over REPLACE_TURN_STEPS)
+	Bool m_earlyCleared = FALSE;	///< (RP11 (b)) cleared early for this order (70A300's +0xCA)
+	UnsignedInt m_orderFrame = 0;	///< (RP11 (b)) the frame of its order
 };

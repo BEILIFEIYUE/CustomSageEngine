@@ -1767,7 +1767,7 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	}
 	refreshConstructing();
 	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
-		unpack->begin(yard);
+		unpack->begin(yard, 0, what->calcTimeToBuild(player) <= 0 ? RA3StructureUnpackUpdate::RA3_FULLHP_SOVIET : RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, E147 RP11 12)
 	else
 		RA3StructureUnpackUpdate::complete(obj, yard);
 	if (placed)
@@ -2419,6 +2419,29 @@ static Bool ra3UnpackPauseOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+/// OpenCNC (rules 4, E147 12-04, the RP11 package 12: claude_docs/rp11pkg_1204.md; DEFERRED YD12 / update YD12) a Soviet building
+/// put down unpacks at its full health: the user's test in the original (12-04 13:43, E3: full health while it unpacks); the
+/// original's unpack (758F70 / 775270) does not touch the health (r35 B R35-07, E1). GGC_RA3_UNPACK_FULLHP_OLD=1: from 1 up by its
+/// full health / its frames, as before (Generals' dozer construction)
+static Bool ra3UnpackFullHpOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E147 12-04, RP11 12; the coordinator 12-04) the others likewise: a BuildTime > 0 building put down (the
+/// Allies': their placement is the Soviets' 7CE3C0), what a ReplaceSelf becomes (7D8FA0 writes no health of the new object, E1);
+/// no InitialHealth in the data (E2). Not the wall pieces nor the bunker (E0). GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: as before
+static Bool ra3UnpackFullHpAllOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_ALL_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// (S-A3c; 758F70 / 775270, E1: Object+0x90 bits 6 / 21) statuses 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT: the
 /// unpack neither begins nor finishes (nothing of ours sets either yet)
 static Bool ra3UnpackHeld(const Object *obj)
@@ -2498,7 +2521,7 @@ RA3StructureUnpackUpdate *RA3StructureUnpackUpdate::of(const Object *obj)
 	return obj ? static_cast<RA3StructureUnpackUpdate *>(obj->findUpdateModule(key)) : nullptr;
 }
 
-void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames)
+void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra3FullHealth)
 {
 	// (S-A3c; 758F70, E1) not with 134 / 149 on, not while paused
 	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(getObject())))
@@ -2507,7 +2530,9 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames)
 	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
-	if (BodyModuleInterface *body = obj->getBodyModule())
+	// OpenCNC (rules 4, E147 RP11 12; ra3UnpackFullHpOn / ra3UnpackFullHpAllOn) its health as it was made (full), not 1
+	m_ra3FullHealth = (ra3FullHealth == RA3_FULLHP_SOVIET && ra3UnpackFullHpOn()) || (ra3FullHealth == RA3_FULLHP_OTHER && ra3UnpackFullHpAllOn());
+	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
 		body->internalChangeHealth(-body->getHealth() + 1.0f);
 	m_ra3RampHealth = 1.0f;	// (E134: ra3UndamagedHealth)
 	// (S-A3c; 758F70, E1) STRUCTURE_UNPACKING only (OVER_WATER: RA3Buildability::settleOnWater); the old way the four
@@ -2556,7 +2581,8 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 		obj->setConstructionPercent(elapsed >= (UnsignedInt)frames ? 100.0f : (Real)elapsed * 100.0f / frames);
 	else
 		obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
-	if (BodyModuleInterface *body = obj->getBodyModule())
+	// OpenCNC (rules 4, E147 RP11 12) at its full health: no ramp (hurt meanwhile it keeps its loss, finished it keeps what it has)
+	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
 		body->internalChangeHealth(body->getMaxHealth() / frames);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		m_ra3RampHealth = std::min(body->getMaxHealth(), m_ra3RampHealth + body->getMaxHealth() / frames);	// (E134)
@@ -2612,7 +2638,8 @@ Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
 	const BodyModuleInterface *body = getObject()->getBodyModule();
 	if (!body)
 		return 0.0f;
-	return m_active ? m_ra3RampHealth : body->getMaxHealth();
+	// (rules 4, E147 RP11 12) at its full health (m_ra3FullHealth): its maximum, so the cancel's ratio is health / max (7ABA60)
+	return m_active && !m_ra3FullHealth ? m_ra3RampHealth : body->getMaxHealth();
 }
 
 void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
@@ -2658,10 +2685,11 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 	* 1: Initial version: unpacking, who put it down, how long this time
 	* 2: (S-A3b) the frame it began
 	* 3: (S-A3c) paused, the pause's frame
-	* 4: (rules 4, E134) its health undamaged (ra3UndamagedHealth) */
+	* 4: (rules 4, E134) its health undamaged (ra3UndamagedHealth)
+	* 5: (rules 4, E147 12-04, RP11 12) at its full health (m_ra3FullHealth) */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2687,6 +2715,11 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		xfer->xferReal( &m_ra3RampHealth );
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_ra3RampHealth = getObject()->getBodyModule() ? getObject()->getBodyModule()->getHealth() : 0.0f;
+	// (5: rules 4, E147 RP11 12)
+	if (version >= 5)
+		xfer->xferBool( &m_ra3FullHealth );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3FullHealth = FALSE;
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()

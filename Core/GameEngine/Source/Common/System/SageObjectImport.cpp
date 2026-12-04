@@ -7084,6 +7084,10 @@ std::string Importer::object(const Asset &go)
 						options += std::string(" ") + OPTIONS[i];
 				if (!options.empty())
 					behaviors += "    ReplaceOptions =" + options + "\n";
+				// OpenCNC (rules 4, E147 12-04, the RP11 package (b); R46T-2: 70A300 reads the data's +0xF8, E2) ClearTriggerDistance (the
+				// XSD's default 120 when the data has none: the stock data has none), read by the logic only in rules 4
+				// (GGC_RA3_REPLACE_EARLY_CLEAR_OLD)
+				behaviors += "    ClearTriggerDistance = " + num(m.getFloat("ClearTriggerDistance", 120.0f)) + "\n";
 				behaviors += "  End\n";
 			}
 		}

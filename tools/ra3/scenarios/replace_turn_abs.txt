@@ -1,0 +1,42 @@
+# replace_turn_abs (rules 4, E147 12-04, the RP11 package (a): claude_docs/rp11pkg_1204.md 8 B-1; r46_trace_result.md 2-2 / 2-6
+# B-1 (7D97A5..7D97BD, E2); DEFERRED R46T-1 / R46T-5): the stage's turn after a ReplaceSelf's trigger, a quarter of the angle a
+# frame while | |now| - |to| | >= 0.0001 -- the original compares the absolute values (an original bug, kept as the original's,
+# the user's 12-04 decision; to be ended by a later rule). Three power plant cores told to unpack where they stand (in range at
+# once: triggered in the order's frame, their stage from the next):
+#   e1 facing 45, told -45: | |45| - |-45| | = 0, no turn at all: the power plant the frame after its trigger (checked at 45,
+#      made at -45);
+#   e2 facing 30, told -45: 4 steps (11.25, -7.5, -26.25, -45), the power plant 4 frames later;
+#   e3 facing 30, told -10: 2 steps (20, 10) and |10| = |-10|: stops half way, the power plant 2 frames later (checked at 10,
+#      made at -10).
+# GGC_RA3_REPLACE_SLIDE_OLD=1 (the HEAD's): all three in the order's frame.
+#   (cal e147rp1: e1 made the frame after its trigger, e3 two frames later, e2 four; as reckoned.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as deploy.txt); without
+#   graphics: -headless -noFPSLimit.
+
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 10000
+0: spawn e1 me JapanPowerPlantEgg near start -300 150 facing 45
+0: spawn e2 me JapanPowerPlantEgg near start 0 150 facing 30
+0: spawn e3 me JapanPowerPlantEgg near start 300 150 facing 30
+5: e1 ability RA3_SpecialPower_UnpackReplaceSelf near start -300 150 facing -45
+5: e2 ability RA3_SpecialPower_UnpackReplaceSelf near start 0 150 facing -45
+5: e3 ability RA3_SpecialPower_UnpackReplaceSelf near start 300 150 facing -10
+every 1: report e1 e2 e3
+# the HEAD's: all three made in the order's frame
+7: ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect objects JapanPowerPlant = 3
+# the stage: e1 not turning (B-1), e3 stopping half way (B-1), e2 the 4 steps
+8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e1 gone
+8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e2 here
+8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e3 here
+10: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e3 gone
+10: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e2 here
+13: expect objects JapanPowerPlant = 3
+13: find p1 JapanPowerPlant near start -300 150
+13: find p2 JapanPowerPlant near start 0 150
+13: find p3 JapanPowerPlant near start 300 150
+13: expect p1 facing = -45
+13: expect p2 facing = -45
+13: expect p3 facing = -10
+14: quit

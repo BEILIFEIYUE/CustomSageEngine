@@ -1,0 +1,33 @@
+# replace_early_clear (rules 4, E147 12-04, the RP11 package (b): claude_docs/rp11pkg_1204.md; r46_trace_result.md 2-2 (70A300,
+# E2) and 2-6 B-2; DEFERRED R46T-2 / R46T-6; t22d-2 f131, E3): a power plant core told to unpack 400 east of it, a conscript
+# standing within the power plant's footprint, 25 off its centre (on the centre itself it took the path's goal cell: the core's
+# path ended 31 short and the unpack failed, FAIL_WITH_INVALID_APPROACH, cal e147rp1). A ReplaceSelf with CLEAR_LOCATION clears the place (Generals' clearForConstruction: shrubs gone, units
+# told to move off, two draws each) the first time its unit is within ClearTriggerDistance (120, 3D; the XSD's default, the
+# stock data writes none) of it, once an order, the unit itself left out, turned as the unit then faces (B-2: east here, the
+# order's angle 90); then again as the building is made there. The conscript is told off when the core is still about 120 away
+# (about f72), long before the core gets there (in range about f94; then its slide, its turn from east to 90 in 4 frames: the
+# power plant about f105); GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1 (the HEAD's): only then.
+#   (cal e147rp1: the core within 120 at f80 (116.9, 3D; turned 0.077 rad = its facing), the conscript told off then.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as deploy.txt); without
+#   graphics: -headless -noFPSLimit.
+
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 10000
+0: spawn eg me JapanPowerPlantEgg near start -300 150 facing 0
+0: spawn gi me SovietAntiInfantryInfantry near start 120 165 facing 90
+5: eg ability RA3_SpecialPower_UnpackReplaceSelf near start 100 150 facing 90
+6: measure gi
+every 5: report eg gi
+# the early clearing: the conscript told off when the core is 120 from the place (not the core itself)
+60: expect gi moved < 2
+90: ifr4new GGC_RA3_REPLACE_EARLY_CLEAR_OLD expect gi moved > 8
+90: ifr4old GGC_RA3_REPLACE_EARLY_CLEAR_OLD expect gi moved < 2
+90: expect eg here
+90: expect eg distance near start 100 150 < 120
+# the power plant there in the end either way, the conscript off its footprint
+160: expect eg gone
+160: expect objects JapanPowerPlant = 1
+160: expect gi distance near start 100 150 > 40
+161: quit
