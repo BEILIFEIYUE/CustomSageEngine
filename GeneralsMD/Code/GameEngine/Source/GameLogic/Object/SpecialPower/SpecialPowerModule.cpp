@@ -42,6 +42,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Science.h"
+#include "Common/BitFlagsIO.h"	// OpenCNC (rules 4, E146 12-04) DisabledMaskType::parseFromINI
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -94,7 +95,14 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 	m_ra3AreaModifierRange = 0.0f;
 	m_ra3SelfOpacity = 1.0f;
 	m_ra3SelfOpacityTime = 0;
+	m_ra3DisabledTypesToIgnore.set( DISABLED_HELD );	// OpenCNC (rules 4, E146 12-04, spec B: the schema's default)
 
+}
+
+/// OpenCNC (rules 4, E146 12-04, PPW-4) an object filter (WeaponObjectFilter's line)
+static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
+{
+	static_cast<WeaponObjectFilter *>( store )->parse( ini );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -119,6 +127,11 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 		{ "RA3AreaModifierAffects",		INI::parseAsciiStringVector,		nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierAffects ) },
 		{ "RA3SelfOpacity",						INI::parseReal,									nullptr, offsetof( SpecialPowerModuleData, m_ra3SelfOpacity ) },
 		{ "RA3SelfOpacityTime",				INI::parseDurationUnsignedInt,	nullptr, offsetof( SpecialPowerModuleData, m_ra3SelfOpacityTime ) },
+		// OpenCNC (rules 4, E146 12-04) the importer's, read only under rules 4
+		{ "RA3DisabledTypesToIgnore",	DisabledMaskType::parseFromINI,	nullptr, offsetof( SpecialPowerModuleData, m_ra3DisabledTypesToIgnore ) },
+		{ "RA3LeechTrigger",				INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3LeechTrigger ) },
+		{ "RA3LeechFrom",					INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3LeechFrom ) },
+		{ "RA3AreaModifierFilter",		ra3ParseFilter,									nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierFilter ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -699,6 +712,10 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 
 	if (md->m_ra3AreaModifier.isNotEmpty() && md->m_ra3AreaModifierRange > 0.0f)
 	{
+		// OpenCNC (rules 4, E146 12-04, PPW-4: 7B5A80 -> 737F00, 6EBD90 / 719810, E1; the user's 12-01 test, E3: the enemy's too) the ones its
+		// RA3AreaModifierFilter (AttributeModifierAffects) takes that its player sees, any player's, not its own object.
+		// GGC_RA3_PP_AREAMOD_FILTER_OLD=1: by the relationships, as before
+		const Bool ra3Filter = ra3AreaFilterOn() && md->m_ra3AreaModifierFilter.isSet();
 		Bool allies = FALSE, enemies = FALSE, neutral = FALSE;
 		for (const AsciiString &a : md->m_ra3AreaModifierAffects)
 		{
@@ -713,6 +730,17 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		{
 			if (o == getObject() || o->isEffectivelyDead())
 				continue;
+			if (ra3Filter)
+			{
+				// (719810 / 718650: seen by the owner's player: not one stealthed and not detected; a computer's own that fired lately:
+				// STAND-IN, not; a horde's or a container's stealth: not asked)
+				if (!md->m_ra3AreaModifierFilter.matches(o, getObject()) ||
+					(o->testStatus(OBJECT_STATUS_STEALTHED) && !o->testStatus(OBJECT_STATUS_DETECTED)))
+					continue;
+				if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
+					pool->add(md->m_ra3AreaModifier);
+				continue;
+			}
 			const Relationship r = getObject()->getRelationship(o);
 			if ((r == ALLIES && allies) || (r == ENEMIES && enemies) || (r == NEUTRAL && neutral))
 				if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
@@ -932,6 +960,76 @@ void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 
 	}
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E146 12-04, the chrono / protocol package: claude_docs/chronopkg_1204.md) its switches */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3PpSwitch( const char *v )
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+Bool SpecialPowerModule::ra3DisablePauseOn() { return ra3PpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_DISABLEPAUSE_OLD" ) ); }
+Bool SpecialPowerModule::ra3LeechOn() { return ra3PpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_LEECH_OLD" ) ); }
+Bool SpecialPowerModule::ra3AreaFilterOn() { return ra3PpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_AREAMOD_FILTER_OLD" ) ); }
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E146 12-04, spec B: 6DD730(1) asks the interface's vt+0x9C, 70AB10, E2) not paused when its object has no
+	disabled bit, or one of them is one it ignores (DisabledTypesToIgnore: HELD unless the data says other) */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3PausesFor( const DisabledMaskType &flags ) const
+{
+	return flags.any() && !TEST_DISABLEDMASK_ANY( flags, getSpecialPowerModuleData()->m_ra3DisabledTypesToIgnore );
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt SpecialPowerModule::ra3TotalFrames() const
+{
+	return m_ra3ChargeFrames ? m_ra3ChargeFrames : getSpecialPowerTemplate()->getReloadTime();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E146 12-04, PPW-1: r45_result_A 3-(a), 70AAA0 -> 6EC980, E1 + E2; t26a_decode 6, E3: rank 1 used at f19457, rank 2
+	bought at f19753, ready at f22761) that science bought, its trigger: the lower rank's power (RA3LeechFrom, on its object) charging, not
+	a shared timer, neither paused: ready at now + (Int)((float)left / (float)its frames x (float)these frames) (single precision, three
+	steps, cut; left not less than its frames: nothing); the lower one's ready frame not later than now: that one. Nothing unless rules 4
+	and GGC_RA3_PP_LEECH_OLD not 1 */
+//-------------------------------------------------------------------------------------------------
+void SpecialPowerModule::ra3Leech( ScienceType science )
+{
+	const SpecialPowerModuleData *md = getSpecialPowerModuleData();
+	if( !ra3LeechOn() || md->m_ra3LeechTrigger.isEmpty() || md->m_ra3LeechFrom.isEmpty() || TheScienceStore == nullptr ||
+		TheSpecialPowerStore == nullptr )
+		return;
+	if( TheScienceStore->getScienceFromInternalName( md->m_ra3LeechTrigger ) != science )
+		return;
+	const SpecialPowerTemplate *from = TheSpecialPowerStore->findSpecialPowerTemplate( md->m_ra3LeechFrom );
+	SpecialPowerModule *low = nullptr;
+	for( BehaviorModule **m = getObject()->getBehaviorModules(); from != nullptr && *m != nullptr && low == nullptr; ++m )
+		if( SpecialPowerModuleInterface *sp = ( *m )->getSpecialPower() )
+			if( sp->isModuleForPower( from ) )
+				low = dynamic_cast<SpecialPowerModule *>( *m );
+	// 70AAA0: the lower one charging (70A580 not ready), not a shared timer
+	if( low == nullptr || low == this || low->isReady() || low->getSpecialPowerTemplate()->ra3SharedSync() ||
+		low->getSpecialPowerTemplate()->isSharedNSync() )
+		return;
+	// 6EC980: neither paused (its "in progress": ours never)
+	if( low->m_pausedCount > 0 || m_pausedCount > 0 )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt ready = low->m_availableOnFrame;
+	if( ready > now )
+	{
+		const UnsignedInt left = ready - now;
+		const UnsignedInt lowTotal = low->ra3TotalFrames();
+		if( lowTotal == 0 || left >= lowTotal )
+			return;
+		const Real part = (Real)(Int)left / (Real)(Int)lowTotal;
+		const Real frames = part * (Real)(Int)ra3TotalFrames();
+		setReadyFrame( now + (UnsignedInt)(Int)frames );
+	}
+	else
+		setReadyFrame( ready );
 }
 
 //-------------------------------------------------------------------------------------------------

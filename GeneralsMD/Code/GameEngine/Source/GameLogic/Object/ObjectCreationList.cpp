@@ -813,7 +813,8 @@ public:
 public:
 
 	RA3ParabolicCurveNugget() : m_initialDelay(0), m_approachTime(1), m_startDistance(0), m_endDistance(0), m_cruiseHeight(0),
-		m_attackHeight(0), m_trackTarget(FALSE)
+		m_attackHeight(0), m_trackTarget(FALSE), m_ra3InitialDelay(-1.0f), m_ra3ApproachTime(1.0f), m_ra3ApproachRoll(0.0f),
+		m_ra3LeaveRoll(0.0f)	// (rules 4, E146 12-04: the ra3 ones)
 	{
 		m_offset.zero();
 	}
@@ -828,6 +829,46 @@ public:
 			return nullptr;
 		Team *team = primaryObj && primaryObj->getControllingPlayer() ? primaryObj->getControllingPlayer()->getDefaultTeam()
 		                                                             : ThePlayerList->getNeutralPlayer()->getDefaultTeam();
+		// OpenCNC (rules 4, E146 12-04, spec A: 746C60, E2) the original's curve: made at (-200, -200, 0) and left there till its first wake
+		// (not hidden), its update works the curve out (73D8E0); S where it comes from: the power's way (its angle), else its maker's
+		// place (STAND-IN for PPW-2's nearest construction yard: GGC_RA3_PP_SECONDARY_OLD, not made). GGC_RA3_PP_CURVE_OLD=1: as before
+		if (m_ra3InitialDelay >= 0.0f && RA3ParabolicCurveUpdate::ra3CurveOn())
+		{
+			Object *made = TheThingFactory->newObject(tt, team);
+			if (!made)
+				return nullptr;
+			made->setProducer(primaryObj);
+			Coord3D park;
+			park.x = -200.0f;
+			park.y = -200.0f;
+			park.z = 0.0f;
+			made->setPosition(&park);
+			if (RA3ParabolicCurveUpdate *curve = RA3ParabolicCurveUpdate::of(made))
+			{
+				RA3ParabolicCurveUpdate::RA3Curve c;
+				c.target = *at;
+				c.source = *at;
+				if (angle != INVALID_ANGLE)
+				{
+					c.source.x -= DETMATH_cosf(angle) * 1000.0f;
+					c.source.y -= DETMATH_sinf(angle) * 1000.0f;
+				}
+				else if (primaryObj)
+					c.source = *primaryObj->getPosition();
+				c.offset = m_offset;
+				c.targetID = m_trackTarget ? RA3ParabolicCurveUpdate::powerTarget() : INVALID_ID;
+				c.initialDelay = m_ra3InitialDelay;
+				c.approachTime = m_ra3ApproachTime;
+				c.startDistance = m_startDistance;
+				c.endDistance = m_endDistance;
+				c.cruiseHeight = m_cruiseHeight;
+				c.attackHeight = m_attackHeight;
+				c.approachRoll = m_ra3ApproachRoll;
+				c.leaveRoll = m_ra3LeaveRoll;
+				curve->ra3Launch(c);
+			}
+			return made;
+		}
 		RA3ParabolicCurveUpdate::Flight f;
 		if (angle != INVALID_ANGLE)
 		{
@@ -881,6 +922,11 @@ public:
 			{ "AttackHeight",  INI::parseReal,                nullptr, offsetof(RA3ParabolicCurveNugget, m_attackHeight) },
 			{ "Offset",        INI::parseCoord3D,             nullptr, offsetof(RA3ParabolicCurveNugget, m_offset) },
 			{ "TrackTarget",   INI::parseBool,                nullptr, offsetof(RA3ParabolicCurveNugget, m_trackTarget) },
+			// OpenCNC (rules 4, E146 12-04, spec A) the importer's seconds and rolls, read only under rules 4 (GGC_RA3_PP_CURVE_OLD)
+			{ "RA3InitialDelaySeconds", INI::parseReal, nullptr, offsetof(RA3ParabolicCurveNugget, m_ra3InitialDelay) },
+			{ "RA3ApproachSeconds",     INI::parseReal, nullptr, offsetof(RA3ParabolicCurveNugget, m_ra3ApproachTime) },
+			{ "RA3ApproachRoll",        INI::parseReal, nullptr, offsetof(RA3ParabolicCurveNugget, m_ra3ApproachRoll) },
+			{ "RA3LeaveRoll",           INI::parseReal, nullptr, offsetof(RA3ParabolicCurveNugget, m_ra3LeaveRoll) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		RA3ParabolicCurveNugget* nugget = newInstance(RA3ParabolicCurveNugget);
@@ -896,6 +942,9 @@ private:
 	Real m_cruiseHeight, m_attackHeight;
 	Coord3D m_offset;
 	Bool m_trackTarget;
+	Real m_ra3InitialDelay;    ///< (rules 4, E146 12-04, spec A) seconds (< 0: not written)
+	Real m_ra3ApproachTime;    ///< seconds
+	Real m_ra3ApproachRoll, m_ra3LeaveRoll;   ///< radians
 };
 EMPTY_DTOR(RA3ParabolicCurveNugget)
 

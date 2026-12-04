@@ -2296,6 +2296,8 @@ static Bool ra3IgnorePowerDownOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("G
 static Bool ra3RiderDisableOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_RIDER_DISABLE_OLD") ); }
 static Bool ra3PoweredKindOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD") ); }
 static Bool ra3DisabledStatusOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_DISABLED_STATUS_OLD") ); }
+/// OpenCNC (rules 4, E146 12-04, spec B: the chrono / protocol package, claude_docs/chronopkg_1204.md) GGC_RA3_PP_DISABLEPAUSE_OLD
+static Bool ra3DisablePauseOn() { return SpecialPowerModule::ra3DisablePauseOn(); }
 
 /// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 / 745A50 ask the container's slot 4, 6E8C60, E1) a disable passed on
 /// to each rider of a container whose data says so (OpenContain::ra3PassesDisabledToRiders: PassDisabilityToRiders, not one of
@@ -2388,12 +2390,16 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		}
 	}
 
+	Bool ra3PauseEdge = FALSE;	// OpenCNC (rules 4, E146 12-04, spec B: below)
 	if( m_disabledTillFrame[ type ] != frame )
 	{
 		// an edge-test for disabledness, for type. This INCREMENTS m_pauseCount
 		// srj sez: HELD never disables special powers.
-		if ( type != DISABLED_HELD && !isDisabledByType( type ) )
+		// OpenCNC (rules 4, E146 12-04, spec B: 7AE860 pauses at its end, a type new on it with a frame later than now) not here then
+		// (ra3PauseEdge). GGC_RA3_PP_DISABLEPAUSE_OLD=1: as before
+		if ( !ra3DisablePauseOn() && type != DISABLED_HELD && !isDisabledByType( type ) )
 			pauseAllSpecialPowers( TRUE );
+		ra3PauseEdge = ra3DisablePauseOn() && !isDisabledByType( type ) && frame > TheGameLogic->getFrame();
 
 		const Bool wasUnderpowered = type == DISABLED_UNDERPOWERED && isDisabledByType( type );
 		const Bool wasType = isDisabledByType( type );	// (S-A3c)
@@ -2472,6 +2478,15 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		}
 
 	}
+
+	// OpenCNC (rules 4, E146 12-04, spec B: 7AE860's end -> 6DD730(1) -> 70AB10, E1 + E2) a type new on it: each power paused unless one of
+	// the disabled bits it has now is one the power ignores (SpecialPowerModule::ra3PausesFor: DisabledTypesToIgnore, HELD by default)
+	if( ra3PauseEdge )
+		for( BehaviorModule **m = m_behaviors; *m; ++m )
+			if( ( *m )->getSpecialPower() != nullptr )
+				if( SpecialPowerModule *spm = dynamic_cast<SpecialPowerModule *>( *m ) )
+					if( spm->ra3PausesFor( getDisabledFlags() ) )
+						spm->pauseCountdown( TRUE );
 
 	if( type == DISABLED_UNMANNED && !isKindOf( KINDOF_DRONE ) )
 	{
@@ -2599,7 +2614,9 @@ Bool Object::clearDisabled( DisabledType type )
 
 	// an edge-test for disabledness, for type. This DECREMENTS m_pauseCount
 	// srj sez: HELD never disables special powers.
-	if ( type != DISABLED_HELD && isDisabledByType( type ) )
+	// OpenCNC (rules 4, E146 12-04, spec B: 745A50 -> 6DD730(0), no gate, E2) every type's clearing resumes them, HELD's too.
+	// GGC_RA3_PP_DISABLEPAUSE_OLD=1: as before
+	if ( ( ra3DisablePauseOn() || type != DISABLED_HELD ) && isDisabledByType( type ) )
 		pauseAllSpecialPowers( FALSE );
 
 	ContainModuleInterface *contain = getContain();

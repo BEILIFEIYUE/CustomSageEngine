@@ -1,0 +1,66 @@
+# Rules 4, the chrono / protocol package (E146 12-04; claude_docs/chronopkg_1204.md; r45_result_A 2.2, R45A-1: 7D9E50 -> 7D4ED0 /
+# 7D4740; r46_result_A 2-(c), spec C / R46A-8: 7B6110 -> 7B5F30; R46A-7: 76BD10 makes the teleport's OCL): the Chronosphere and the
+# Chronal Rift (rank 1) by the player's messages (they run the frame after the line).
+# - Chronosphere (Init 0, Delay 0, Fade 2 s, InstaKill INFANTRY): the pick at 31, the teleport at T = 131: the Peacekeeper dies at T;
+#   the Guardian tank gone at T, back at T + 1 at its place - A + B, PARALYZED 30 frames (to T + 31). Spec C: the pick (its public
+#   timer, 180 s) used again at T: ready at T + 2700 = 2831 (=1 GGC_RA3_PP_RESTORE_OLD: 31 + 2700 = 2731).
+# - Rift (Init 1 s, Delay 5 s, Fade 1 s, HEALTH_SUBTRACTION): used at T = 41: its beacon (the teleport's OCL_Generic1SecondBeacon:
+#   SovietGenericAirStrikeBeacon, 1 s) at T; the Hammer tank gone at T + 15, back at T + 90, PARALYZED 15 frames (to T + 105). Its
+#   store is our button (the original's button is the teleport): ready at T + 1800 either way (no spec C for it: STAND-IN).
+# =1 (GGC_RA3_PP_CHRONOTIME_OLD=1): no beacon, the rift's HELD, nothing paralysed after; the Chronosphere's tank sent at T.
+# Expectations: ours by the rule (E1 + E2; the swap's frames E3 in pp_chronoswap); the message frames checked on the first run (cp3:
+# a line's message runs the frame after it, its first wake that frame). The map revealed: the rift's place is to be seen (SPT-1).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn cs me AlliedSuperWeapon near start -300 -300 facing 0
+0: money 0
+0: reveal
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+6: protocol PlayerTech_Allied_ChronoRift_Rank1
+10: spawn t1 me AlliedAntiVehicleVehicleTech1 near start 300 -300 facing 0
+10: spawn i1 me AlliedAntiInfantryInfantry near start 350 -260 facing 0
+10: spawn r1 enemy SovietAntiVehicleVehicleTech1 near start 800 300 facing 180
+10: everyone stance HOLD_FIRE
+20: cs charge RA3_SpecialPowerChronosphereObjectSelect
+20: cs charge RA3_SpecialPowerChronosphereObjectSpawn
+30: cs ability RA3_SpecialPowerChronosphereObjectSelect near start 350 -300
+130: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 350 -900
+131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect i1 dead
+132: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect i1 dead
+131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 status MASKED
+131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 disabled PARALYZED
+132: expect t1 nostatus MASKED
+132: expect t1 distance near start 300 -900 < 2
+132: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 disabled PARALYZED
+161: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 disabled PARALYZED
+162: expect t1 enabled
+2730: expect cs notready RA3_SpecialPowerChronosphereObjectSelect
+2731: ifr4old GGC_RA3_PP_RESTORE_OLD expect cs ready RA3_SpecialPowerChronosphereObjectSelect
+2830: ifr4new GGC_RA3_PP_RESTORE_OLD expect cs notready RA3_SpecialPowerChronosphereObjectSelect
+2831: expect cs ready RA3_SpecialPowerChronosphereObjectSelect
+# the rift
+40: spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect objects SovietGenericAirStrikeBeacon = 1
+41: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect objects SovietGenericAirStrikeBeacon = 0
+55: expect r1 nostatus MASKED
+56: expect r1 status MASKED
+56: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
+56: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled HELD
+130: expect r1 status MASKED
+131: expect r1 nostatus MASKED
+131: expect r1 distance near start 800 300 < 2
+145: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
+146: expect r1 enabled
+1840: expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
+1841: expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
+2840: quit

@@ -38,6 +38,13 @@
 
 #include <algorithm>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the chrono package
+#include "Common/LogicSwitch.h"
+#include "Common/Player.h"
+#include "Common/SpecialPower.h"
+#include "Common/Team.h"
+#include "Common/ThingFactory.h"
+#include "GameLogic/AIPathfind.h"
 
 namespace
 {
@@ -68,6 +75,37 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
+
+/// OpenCNC (rules 4, E146 12-04) a Red Alert 3 game of rules 4, the switch (its value: GGC_LOGIC_ENV) not 1
+Bool ra3ChronoSwitch(const char *v)
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (rules 4, E146 12-04: 7D4740 / 6F3F00) where it stands: the water's top there, else the ground
+Real ra3SurfaceZ(const Coord3D &p)
+{
+	Real water = 0.0f, ground = 0.0f;
+	if (TheTerrainLogic->isUnderwater(p.x, p.y, &water, &ground))
+		return water;
+	return TheTerrainLogic->getGroundHeight(p.x, p.y);
+}
+
+/// (rules 4, E146 12-04: 79EA50(victim, 1, 2, its owner), the chrono's death at once) CRUSH / CRUSHED from `by`, its whole health,
+/// killed whatever (the kill flag)
+void ra3Kill(Object *victim, const Object *by)
+{
+	BodyModuleInterface *body = victim->getBodyModule();
+	if (!body || victim->isEffectivelyDead())
+		return;
+	DamageInfo di;
+	di.in.m_damageType = DAMAGE_CRUSH;
+	di.in.m_deathType = DEATH_CRUSHED;
+	di.in.m_sourceID = by ? by->getID() : INVALID_ID;
+	di.in.m_amount = body->getMaxHealth();
+	di.in.m_kill = TRUE;
+	victim->attemptDamage(&di);
+}
 } // namespace
 
 // ================================================================================================
@@ -91,6 +129,14 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Telefrag", INI::parseIndexList, TelefragNames, offsetof(RA3ChronoSpecialPowerModuleData, m_telefrag) },
 		{ "InstaKillFilter", parseFilter, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_instaKill) },
 		{ "CollidesWith", parseFilter, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_collidesWith) },
+		// OpenCNC (rules 4, E146 12-04, r45 2.1 / 2.2) the importer's, read only under rules 4
+		{ "RA3InitialDelay", INI::parseReal, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3InitialDelay) },
+		{ "RA3DelayTime", INI::parseReal, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3DelayTime) },
+		{ "RA3FadeInTime", INI::parseReal, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3FadeInTime) },
+		{ "RA3FadeScale", INI::parseReal, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3FadeScale) },
+		{ "RA3GetObjectsAtStore", INI::parseBool, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3GetObjectsAtStore) },
+		{ "RA3TeleportOCL", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TeleportOCL) },
+		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetMarker) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -98,7 +144,7 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3ChronoSpecialPower::RA3ChronoSpecialPower( Thing *thing, const ModuleData *moduleData ) : SpecialPowerModule( thing, moduleData ),
-	m_stored(INVALID_ID), m_hasPlace(FALSE)
+	m_stored(INVALID_ID), m_hasPlace(FALSE), m_ra3Fx(INVALID_ID)
 {
 	m_place.zero();
 }
@@ -158,6 +204,12 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 		return;
 	}
 	SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+	// OpenCNC (rules 4, E146 12-04, r45 2.1 / 2.2) the original's (7B6080 / 7B62D0). GGC_RA3_PP_CHRONOTIME_OLD=1: as before
+	if (ra3NewWay())
+	{
+		ra3AtObject(obj);
+		return;
+	}
 	if (d->m_mode == 0)
 	{
 		// the Chrono Swap's first pick
@@ -181,6 +233,12 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 	if (!loc || getObject()->isDisabled() || !ra3ConditionsAllow(nullptr))
 		return;
 	SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
+	// OpenCNC (rules 4, E146 12-04, r45 2.2: 7B61A0 / 76BD10) the original's. GGC_RA3_PP_CHRONOTIME_OLD=1: as before
+	if (ra3NewWay())
+	{
+		ra3AtLocation(*loc);
+		return;
+	}
 	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());
 	if (d->m_ocl)
 		ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
@@ -250,6 +308,215 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E146 12-04, the chrono package: claude_docs/chronopkg_1204.md; r45_result_A 2-(a) / 2-(b), r46_result_A 2-(c) /
+// 2-(d), t26a_decode 5: the Chrono Swap's two markers, gone at T, back at T + 15) the original's store / teleport
+//-------------------------------------------------------------------------------------------------
+Bool RA3ChronoSpecialPower::ra3TimeOn() { return ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD")); }
+Bool RA3ChronoSpecialPower::ra3MarkerOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")); }
+Bool RA3ChronoSpecialPower::ra3MarkerDieOn() { return ra3MarkerOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_MARKERDIE_OLD")); }
+Bool RA3ChronoSpecialPower::ra3RestoreOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RESTORE_OLD")); }
+
+Bool RA3ChronoSpecialPower::ra3NewWay() const
+{
+	if (!ra3TimeOn())
+		return FALSE;
+	if (ra3HasTeleportData())
+		return TRUE;
+	const RA3ChronoSpecialPower *teleport = mode() == 0 ? find(getObject(), linkID(), 1) : nullptr;
+	return teleport != nullptr && teleport->ra3HasTeleportData();
+}
+
+void RA3ChronoSpecialPower::ra3Store(Object *obj)
+{
+	if (!obj)
+		return;
+	Object *keep = obj;
+	if (Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+		keep = squad;
+	if (std::find(m_ra3Stored.begin(), m_ra3Stored.end(), keep->getID()) != m_ra3Stored.end())
+		return;
+	m_ra3Stored.push_back(keep->getID());
+	if (!ra3MarkerOn() || data()->m_ra3TargetMarker.isEmpty())
+		return;
+	// 76BA10: the marker of the stored object's team (its player's default team when it has none; STAND-IN for the team's +0x1F8
+	// test), where it is, facing its way (an object: its id and its random draw, as the original's Object_create)
+	const ThingTemplate *tt = TheThingFactory->findTemplate(data()->m_ra3TargetMarker, FALSE);
+	Team *team = keep->getTeam();
+	if (!team && keep->getControllingPlayer())
+		team = keep->getControllingPlayer()->getDefaultTeam();
+	if (!tt || !team)
+		return;
+	Object *marker = TheThingFactory->newObject(tt, team);
+	if (!marker)
+		return;
+	marker->setPosition(keep->getPosition());
+	marker->setOrientation(keep->getOrientation());
+	m_ra3Markers.push_back(marker->getID());
+	m_ra3Markers.push_back(keep->getID());
+	if (RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject()))
+		chrono->ra3WakeNow();
+}
+
+void RA3ChronoSpecialPower::ra3ClearStore()
+{
+	for (size_t i = 0; i < m_ra3Markers.size(); i += 2)
+		if (Object *marker = TheGameLogic->findObjectByID(m_ra3Markers[i]))
+			TheGameLogic->destroyObject(marker);
+	m_ra3Markers.clear();
+	m_ra3Stored.clear();
+}
+
+void RA3ChronoSpecialPower::ra3StoreAt(const Coord3D &at)
+{
+	const RA3ChronoSpecialPowerModuleData *d = data();
+	m_place = at;
+	m_hasPlace = TRUE;
+	ra3ClearStore();
+	// 795680: what the Filter takes within Radius (as the old way took them: not its own object, the dead, the masked; near to far,
+	// STAND-IN for the original's order)
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&at, d->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (o == getObject() || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_MASKED))
+			continue;
+		if (d->m_filter.isSet() && !d->m_filter.matches(o, getObject()))
+			continue;
+		ra3Store(o);
+	}
+	if (m_ra3Fx == INVALID_ID && d->m_ocl)
+		if (Object *fx = ObjectCreationList::create(d->m_ocl, getObject(), &at, &at, INVALID_ANGLE))
+			m_ra3Fx = fx->getID();
+}
+
+void RA3ChronoSpecialPower::ra3UseAgain()
+{
+	if (m_pausedCount > 0 || getObject()->isDisabled())
+		return;
+	if (!getRA3ChronoSpecialPowerModuleData()->m_updateModuleStartsAttack)
+		startPowerRecharge();
+}
+
+void RA3ChronoSpecialPower::ra3ReadyNow()
+{
+	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	if (m_pausedCount <= 0 && sp && !sp->ra3SharedSync() && !sp->isSharedNSync())
+		setReadyFrame(TheGameLogic->getFrame());
+}
+
+void RA3ChronoSpecialPower::ra3Refund()
+{
+	ra3ClearStore();
+	ra3KillFx();
+	ra3ReadyNow();
+}
+
+void RA3ChronoSpecialPower::ra3KillFx()
+{
+	if (m_ra3Fx != INVALID_ID)
+		if (Object *fx = TheGameLogic->findObjectByID(m_ra3Fx))
+			if (!fx->isEffectivelyDead())
+				fx->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+	m_ra3Fx = INVALID_ID;
+}
+
+Bool RA3ChronoSpecialPower::ra3TendMarkers()
+{
+	for (size_t i = 0; i + 1 < m_ra3Markers.size(); )
+	{
+		Object *marker = TheGameLogic->findObjectByID(m_ra3Markers[i]);
+		if (!marker || marker->isEffectivelyDead())
+		{
+			m_ra3Markers.erase(m_ra3Markers.begin() + i, m_ra3Markers.begin() + i + 2);
+			continue;
+		}
+		Object *on = TheGameLogic->findObjectByID(m_ra3Markers[i + 1]);
+		if (on && !on->isEffectivelyDead())
+			marker->setPosition(on->getPosition());	// STICK_TO_PARENT TELEPORT
+		else if (ra3MarkerDieOn())
+		{
+			// spec D (7A9BE0 -> 73BC40, Flags bit 13 DIE_WHEN_DETACH_ALWAYS -> 79EA50(marker, 6, 1)); gone too, nothing of it taking it
+			// away (STAND-IN: the marker has no death module of ours)
+			marker->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+			if (!marker->isDestroyed())
+				TheGameLogic->destroyObject(marker);
+			m_ra3Markers.erase(m_ra3Markers.begin() + i, m_ra3Markers.begin() + i + 2);
+			continue;
+		}
+		i += 2;
+	}
+	return !m_ra3Markers.empty();
+}
+
+std::vector<AsciiString> RA3ChronoSpecialPower::markerObjectsOf(const ThingTemplate *t)
+{
+	std::vector<AsciiString> out;
+	if (!t)
+		return out;
+	const ModuleInfo &mi = t->getBehaviorModuleInfo();
+	for (Int i = 0; i < mi.getCount(); ++i)
+		if (const RA3ChronoSpecialPowerModuleData *d = dynamic_cast<const RA3ChronoSpecialPowerModuleData *>(mi.getNthData(i)))
+			if (d->m_ra3TargetMarker.isNotEmpty())
+				out.push_back(d->m_ra3TargetMarker);
+	return out;
+}
+
+void RA3ChronoSpecialPower::ra3AtObject(Object *obj)
+{
+	if (mode() == 0)
+	{
+		// 7B6080: the old markers and list gone, this one stored (its marker)
+		ra3ClearStore();
+		ra3Store(obj);
+		m_stored = obj->getID();
+		return;
+	}
+	// 7B62D0: with the store's list not empty this one stored too (its marker), A = its place, B = the first one's; the teleport's
+	// update woken InitialDelay later (6ED260); its OCL at A (70AEB0)
+	RA3ChronoSpecialPower *store = linkedStore();
+	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());
+	if (!store || !chrono || store->ra3Stored().empty() || !ra3HasTeleportData())
+		return;
+	const Object *first = TheGameLogic->findObjectByID(store->ra3Stored().front());
+	store->ra3Store(obj);
+	const Coord3D a = *obj->getPosition();
+	const Coord3D b = first ? *first->getPosition() : a;
+	chrono->ra3StartTeleport(a, b, this);
+	if (data()->m_ocl)
+		ObjectCreationList::create(data()->m_ocl, getObject(), &a, &a, INVALID_ANGLE);
+}
+
+void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
+{
+	const RA3ChronoSpecialPowerModuleData *d = data();
+	const Bool rift = mode() == 0 && d->m_riftDuration > 0 && ra3HasTeleportData();
+	if (mode() == 0 && !rift)
+	{
+		// 7B61A0: the place stored, what the Filter takes within Radius stored (the old markers and list gone first); its OCL there (the
+		// Chronosphere's persistent sphere: kept, 7A7CA0 kills it; one made before is left: STAND-IN, E0)
+		m_ra3Fx = INVALID_ID;
+		ra3StoreAt(loc);
+		return;
+	}
+	// 76BD10: A = the store's place (none: this one), B = this one; woken InitialDelay later; its OCL here (the rift, whose store does it
+	// all: its teleport's, RA3TeleportOCL)
+	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());
+	if (!chrono)
+		return;
+	Coord3D a = loc;
+	Coord3D place;
+	const RA3ChronoSpecialPower *store = mode() == 1 ? linkedStore() : nullptr;
+	if (store && store->storedPlace(place) && !(place.x == 0.0f && place.y == 0.0f && place.z == 0.0f))
+		a = place;
+	chrono->ra3StartTeleport(a, loc, this);
+	const ObjectCreationList *ocl = mode() == 1 ? d->m_ocl : nullptr;
+	if (rift && d->m_ra3TeleportOCL.isNotEmpty() && TheObjectCreationListStore)
+		ocl = TheObjectCreationListStore->findObjectCreationList(d->m_ra3TeleportOCL.str());
+	if (ocl)
+		ObjectCreationList::create(ocl, getObject(), &loc, &loc, INVALID_ANGLE);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ChronoSpecialPower::crc( Xfer *xfer )
 {
 	SpecialPowerModule::crc( xfer );
@@ -259,11 +526,12 @@ void RA3ChronoSpecialPower::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
-	* 2: (R6.8) the place it remembers */
+	* 2: (R6.8) the place it remembers
+	* 3: (rules 4, E146 12-04) the store's list, markers, persistent object */
 //-------------------------------------------------------------------------------------------------
 void RA3ChronoSpecialPower::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;	// (rules 4, E146 12-04: 3)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerModule::xfer( xfer );
@@ -272,6 +540,23 @@ void RA3ChronoSpecialPower::xfer( Xfer *xfer )
 	{
 		xfer->xferCoord3D( &m_place );
 		xfer->xferBool( &m_hasPlace );
+	}
+	// (rules 4, E146 12-04) the store's list, its markers, its persistent object
+	if (version >= 3)
+	{
+		UnsignedShort n = (UnsignedShort)m_ra3Stored.size();
+		xfer->xferUnsignedShort( &n );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Stored.resize(n);
+		for (ObjectID &id : m_ra3Stored)
+			xfer->xferObjectID( &id );
+		UnsignedShort m = (UnsignedShort)m_ra3Markers.size();
+		xfer->xferUnsignedShort( &m );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Markers.resize(m);
+		for (ObjectID &id : m_ra3Markers)
+			xfer->xferObjectID( &id );
+		xfer->xferObjectID( &m_ra3Fx );
 	}
 }
 
@@ -370,6 +655,9 @@ void RA3ChronoUpdate::startMove(ObjectID a, const Coord3D &to, UnsignedInt delay
 UpdateSleepTime RA3ChronoUpdate::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (rules 4, E146 12-04, r45 2.2: 4F81F0, the zero mask) the original's teleports wait a frame while its object is disabled
+	const Bool ra3Held = getObject()->isDisabled();
+	m_ra3InUpdate = TRUE;
 	std::vector<Job> later;
 	// (R6.8 (3)) what arrives now, together by the power that sends it (and whether sent or back from out of time)
 	struct Arrival
@@ -400,6 +688,24 @@ UpdateSleepTime RA3ChronoUpdate::update()
 		Job j = m_jobs[i];
 		if (now < j.frame)
 		{
+			later.push_back(j);
+			continue;
+		}
+		// OpenCNC (rules 4, E146 12-04, r45 2.2) the original's teleport: its first wake (7D4ED0), its second (7D4740)
+		if (j.kind == RA3_TELEPORT)
+		{
+			if (ra3Held)
+				j.frame = now + 1;
+			else if (j.stage == 0)
+			{
+				if (!ra3FirstWake(j, now))
+					continue;
+			}
+			else
+			{
+				ra3SecondWake(j);
+				continue;
+			}
 			later.push_back(j);
 			continue;
 		}
@@ -473,13 +779,24 @@ UpdateSleepTime RA3ChronoUpdate::update()
 	m_jobs.swap(later);
 	for (const Arrival &a : arrivals)
 		arrived(a.ids, a.link, a.mode, a.sent);
+	// OpenCNC (rules 4, E146 12-04, r45 2.1 / spec D) the stores' markers kept on their objects (killed when theirs are gone) each frame
+	// while there are any (RA3ChronoSpecialPower::ra3TendMarkers; none unless GGC_RA3_PP_CHRONOMARKER_OLD is not 1)
+	Bool tend = FALSE;
+	if (RA3ChronoSpecialPower::ra3MarkerOn())
+	{
+		static const NameKeyType powerKey = NAMEKEY("RA3ChronoSpecialPower");
+		for (BehaviorModule **m = getObject()->getBehaviorModules(); *m; ++m)
+			if ((*m)->getModuleNameKey() == powerKey && static_cast<RA3ChronoSpecialPower *>(*m)->ra3TendMarkers())
+				tend = TRUE;
+	}
+	m_ra3InUpdate = FALSE;
 	if (m_jobs.empty())
-		return UPDATE_SLEEP_FOREVER;
+		return tend ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
 	UnsignedInt next = m_jobs.front().frame;
 	for (const Job &j : m_jobs)
 		if (j.frame < next)
 			next = j.frame;
-	return next > now ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_NONE;
+	return next > now && !tend ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_NONE;	// (rules 4, E146 12-04: tend)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -534,7 +851,11 @@ void RA3ChronoUpdate::arrived(const std::vector<ObjectID> &ids, Int link, Int mo
 				        b->getTemplate()->getName().str(), (unsigned)b->getID(), b->getPosition()->x, b->getPosition()->y);
 			if (d->m_telefrag == RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY)
 			{
-				a->kill();
+				// (rules 4, E146 12-04, r45 2-(a): 7D4740's 79EA50(it, 1, 2, its owner)) CRUSH / CRUSHED from the power's object
+				if (RA3ChronoSpecialPower::ra3TimeOn())
+					ra3Kill(a, getObject());
+				else
+					a->kill();
 				break;
 			}
 			BodyModuleInterface *ba = a->getBodyModule();
@@ -546,6 +867,181 @@ void RA3ChronoUpdate::arrived(const std::vector<ObjectID> &ids, Int link, Int mo
 			hurt(b, a, ha);
 		}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E146 12-04, the chrono package: claude_docs/chronopkg_1204.md; r45_result_A 2-(a), r46_result_A 2-(c); t26a_decode
+	5: the Chrono Swap's two gone at T, back at T + 15) the original's teleport (76BD10 / 7B62D0 -> 6ED260; 7D9E50 -> 7D4ED0 / 7D4740) */
+//-------------------------------------------------------------------------------------------------
+void RA3ChronoUpdate::ra3StartTeleport(const Coord3D &a, const Coord3D &b, const RA3ChronoSpecialPower *by)
+{
+	Job j;
+	j.kind = RA3_TELEPORT;
+	j.link = by->linkID();
+	j.mode = by->mode();
+	// 6ED260: now + trunc(15 x InitialDelayTime) (0: this frame, after the command)
+	j.frame = TheGameLogic->getFrame() + (UnsignedInt)(Int)(15.0f * by->data()->m_ra3InitialDelay);
+	j.from = a;
+	j.to = b;
+	j.stage = 0;
+	j.partner = INVALID_ID;
+	m_jobs.push_back(j);
+	// its first wake this frame when that is now (its update after the command; UPDATE_SLEEP_NONE would be the next frame when it
+	// sleeps), else as soon as it can (its update works out the frame)
+	setWakeFrame(getObject(), j.frame <= TheGameLogic->getFrame() ? UPDATE_SLEEP(0) : UPDATE_SLEEP_NONE);
+}
+
+void RA3ChronoUpdate::ra3WakeNow()
+{
+	if (!m_ra3InUpdate)	// (its update keeps itself awake while there are markers)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
+{
+	RA3ChronoSpecialPower *by = const_cast<RA3ChronoSpecialPower *>(RA3ChronoSpecialPower::find(getObject(), j.link, j.mode));
+	RA3ChronoSpecialPower *store = j.mode == 0 ? by : const_cast<RA3ChronoSpecialPower *>(RA3ChronoSpecialPower::find(getObject(), j.link, 0));
+	if (!by || !store)
+		return FALSE;	// (7D4ED0's 1, no store: STAND-IN, nothing)
+	const RA3ChronoSpecialPowerModuleData *d = by->data();
+	// 7B6110 (GetObjectsCurrentlyAtStorePosition): spec C first (7B5F30: the store used again, its timer from now: the Chronosphere's
+	// public timer; not the rift's, whose store is its button), then its list made anew at A
+	if (d->m_ra3GetObjectsAtStore)
+	{
+		if (store != by && RA3ChronoSpecialPower::ra3RestoreOn())
+			store->ra3UseAgain();
+		store->ra3StoreAt(j.from);
+	}
+	const std::vector<ObjectID> ids = store->ra3Stored();
+	Object *owner = getObject();
+	j.ids.clear();
+	j.wasIndestructible.clear();
+	j.partner = INVALID_ID;
+	// 7D4ED0's return: trunc(15 x DelayTime), 0 as 1 (4F81F0)
+	Int delay = (Int)(15.0f * d->m_ra3DelayTime);
+	if (delay < 1)
+		delay = 1;
+	for (size_t k = 0; k < ids.size(); ++k)
+	{
+		Object *o = TheGameLogic->findObjectByID(ids[k]);
+		if (!o || o->isEffectivelyDead())
+			continue;	// (STAND-IN: the original's with one dead, E0)
+		if (d->m_instaKill.isSet() && d->m_instaKill.matches(o, owner))
+		{
+			// InstaKillObjectFilter: dead on the spot (79EA50(it, 1, 2, its owner)), not sent
+			if (logArrivals())
+				fprintf(stderr, "[ra3chrono] frame %u %s %u dies at once\n", now, o->getTemplate()->getName().str(), (unsigned)o->getID());
+			ra3Kill(o, owner);
+			continue;
+		}
+		if (d->m_telefrag == RA3_TELEFRAG_SWAP)
+		{
+			// the swap: the next one its partner; both standing: A, B their places, both gone (the partner first); else both steps'
+			// recharges back now (6EBD40, 7B6240), nothing sent
+			Object *partner = k + 1 < ids.size() ? TheGameLogic->findObjectByID(ids[k + 1]) : nullptr;
+			if (!partner || partner->isEffectivelyDead())
+			{
+				if (logArrivals())
+					fprintf(stderr, "[ra3chrono] frame %u swap without its pair: both recharges back\n", now);
+				by->ra3ReadyNow();
+				store->ra3Refund();
+				return FALSE;
+			}
+			j.from = *o->getPosition();
+			j.to = *partner->getPosition();
+			j.partner = partner->getID();
+			ra3Vanish(j, partner);
+			ra3Vanish(j, o);
+			break;
+		}
+		ra3Vanish(j, o);
+	}
+	if (logArrivals())
+		fprintf(stderr, "[ra3chrono] frame %u first wake: %u gone, back at %u\n", now, (unsigned)j.ids.size(), now + (UnsignedInt)delay);
+	j.stage = 1;
+	j.frame = now + (UnsignedInt)delay;
+	return TRUE;
+}
+
+void RA3ChronoUpdate::ra3SecondWake(Job &j)
+{
+	const RA3ChronoSpecialPower *by = RA3ChronoSpecialPower::find(getObject(), j.link, j.mode);
+	RA3ChronoSpecialPower *store = const_cast<RA3ChronoSpecialPower *>(j.mode == 0 ? by : RA3ChronoSpecialPower::find(getObject(), j.link, 0));
+	// 7D4740: their fade-in (PARALYZED that long): FadeInTime, times ceil(|A - B| / Scale) with a Scale; cut to frames
+	Real secs = by ? by->data()->m_ra3FadeInTime : 0.0f;
+	if (by && by->data()->m_ra3FadeScale != 0.0f)
+	{
+		const Real dx = j.to.x - j.from.x, dy = j.to.y - j.from.y, dz = j.to.z - j.from.z;
+		const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+		secs = ceilf(dist / by->data()->m_ra3FadeScale) * secs;
+	}
+	const UnsignedInt frames = (UnsignedInt)(Int)(15.0f * secs);
+	std::vector<ObjectID> back;
+	for (size_t k = 0; k < j.ids.size(); ++k)
+	{
+		Object *o = TheGameLogic->findObjectByID(j.ids[k]);
+		if (!o)
+			continue;
+		// where it goes: its place - A + B (the swap's partner: A), on the water or the ground
+		Coord3D to = *o->getPosition();
+		if (o->getID() == j.partner)
+			to = j.from;
+		else
+		{
+			to.x += j.to.x - j.from.x;
+			to.y += j.to.y - j.from.y;
+		}
+		to.z = ra3SurfaceZ(to);
+		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
+		// (multi-game 1.3.17b) a squad: its members there too, in formation
+		if (CC3HordeContain *squad = CC3HordeContain::of(o))
+			squad->membersTeleport(to, o->getOrientation());
+		back.push_back(j.ids[k]);
+	}
+	if (logArrivals())
+		fprintf(stderr, "[ra3chrono] frame %u second wake: %u back, paralysed %u frames\n", TheGameLogic->getFrame(), (unsigned)back.size(), frames);
+	// what lands on what (Telefrag: R6.8 (3)'s look round, STAND-IN for 7D4740's query by the store's Radius)
+	if (!back.empty())
+		arrived(back, j.link, j.mode, FALSE);
+	// 7D9E50's end: the store's list and markers gone (754060), its place forgotten, its persistent object killed (7A7CA0)
+	if (store)
+	{
+		store->ra3ClearStore();
+		store->ra3ForgetPlace();
+		store->ra3KillFx();
+	}
+}
+
+void RA3ChronoUpdate::ra3Vanish(Job &j, Object *o)
+{
+	// 7CAA70: out of the world (ours: masked, not to be chosen nor bumped into, hidden, unhurt: STAND-IN for NOT_IN_WORLD), PARALYZED
+	// for ever (the original's PARALYZED and USER_PARALYZED: one type of ours), its AI stopped
+	BodyModuleInterface *body = o->getBodyModule();
+	j.ids.push_back(o->getID());
+	j.wasIndestructible.push_back(body ? body->isIndestructible() : FALSE);
+	if (body)
+		body->setIndestructible(TRUE);
+	o->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), TRUE);
+	o->setDisabled(DISABLED_PARALYZED);
+	TheGameLogic->deselectObject(o, PLAYERMASK_ALL, TRUE);
+	if (AIUpdateInterface *ai = o->getAI())
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
+	if (Drawable *draw = o->getDrawable())
+		draw->setDrawableHidden(TRUE);
+}
+
+void RA3ChronoUpdate::ra3Appear(Object *o, const Coord3D &to, UnsignedInt frames, Bool wasIndestructible)
+{
+	// 7CABF0: back in the world there, PARALYZED again till now + its fade-in (745A50, then 7AE860 with that frame)
+	o->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), FALSE);
+	if (Drawable *draw = o->getDrawable())
+		draw->setDrawableHidden(FALSE);
+	if (BodyModuleInterface *body = o->getBodyModule())
+		body->setIndestructible(wasIndestructible);
+	o->setPosition(&to);
+	o->clearDisabled(DISABLED_PARALYZED);
+	if (frames > 0 && !o->isEffectivelyDead())
+		o->setDisabledUntil(DISABLED_PARALYZED, TheGameLogic->getFrame() + frames);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -561,6 +1057,13 @@ void RA3ChronoUpdate::onDelete()
 					if (BodyModuleInterface *body = o->getBodyModule())
 						body->setIndestructible(k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 				}
+	// (rules 4, E146 12-04) the original's teleport's vanished ones back where they are, not paralysed (STAND-IN: its object gone in
+	// between, E0)
+	for (const Job &j : m_jobs)
+		if (j.kind == RA3_TELEPORT && j.stage == 1)
+			for (size_t k = 0; k < j.ids.size(); ++k)
+				if (Object *o = TheGameLogic->findObjectByID(j.ids[k]))
+					ra3Appear(o, *o->getPosition(), 0, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 	m_jobs.clear();
 	UpdateModule::onDelete();
 }
@@ -575,11 +1078,12 @@ void RA3ChronoUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
-	* 2: (R6.8 (3)) each job's power */
+	* 2: (R6.8 (3)) each job's power
+	* 3: (rules 4, E146 12-04) each job's A, stage, partner */
 //-------------------------------------------------------------------------------------------------
 void RA3ChronoUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;	// (rules 4, E146 12-04: 3)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -613,6 +1117,12 @@ void RA3ChronoUpdate::xfer( Xfer *xfer )
 		{
 			xfer->xferInt( &j.link );
 			xfer->xferInt( &j.mode );
+		}
+		if (version >= 3)
+		{
+			xfer->xferCoord3D( &j.from );
+			xfer->xferInt( &j.stage );
+			xfer->xferObjectID( &j.partner );
 		}
 	}
 }

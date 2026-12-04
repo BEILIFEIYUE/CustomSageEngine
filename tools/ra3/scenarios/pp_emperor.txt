@@ -1,0 +1,29 @@
+# Rules 4, the chrono / protocol package (E146 12-04; claude_docs/chronopkg_1204.md; PPW-4, r45_result_A 4.2 / R45A-10: 7B5A80 ->
+# 737F00 (AttributeModifierAffects: Rule ALL, Exclude STRUCTURE, StatusBitFlagsExclude SUBMERGED AIRBORNE_TARGET NOT_IN_WORLD; seen by
+# the owner; no relationship), E1; the user's 12-01 test in the original, E3: the enemy's units too): the Emperor's Rage (rank 1,
+# range 100) on a Tsunami tank, a Japanese defence tower and an enemy Guardian tank within 100, another Tsunami tank 300 off. New
+# (GGC_RA3_PP_AREAMOD_FILTER_OLD not 1): the tank and the enemy's tank have it, the tower not. =1: the allies only (the tower too).
+# Expectations: the original's (E3 for the enemy, E1 for the tower) by the rule.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Allies
+0: anchor at 1520 1980
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
+3: protocol PlayerTech_Japan_PointDefenseDrones
+4: protocol PlayerTech_Japan_EmperorsRage_Rank1
+6: expect spellbook canuse RA3_SpecialPowerJapanEmperorsResolve_L1
+5: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
+5: spawn d1 me JapanBaseDefense near start 360 360 facing 0
+5: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near start 260 330 facing 180
+5: spawn far me JapanAntiVehicleVehicleTech1 near start 600 300 facing 0
+5: everyone stance HOLD_FIRE
+10: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 near start 310 330
+14: expect t1 modified AttributeModifer_JapanEmperorsResolve_L1
+14: expect far unmodified AttributeModifer_JapanEmperorsResolve_L1
+14: ifr4new GGC_RA3_PP_AREAMOD_FILTER_OLD expect e1 modified AttributeModifer_JapanEmperorsResolve_L1
+14: ifr4old GGC_RA3_PP_AREAMOD_FILTER_OLD expect e1 unmodified AttributeModifer_JapanEmperorsResolve_L1
+14: ifr4new GGC_RA3_PP_AREAMOD_FILTER_OLD expect d1 unmodified AttributeModifer_JapanEmperorsResolve_L1
+20: quit

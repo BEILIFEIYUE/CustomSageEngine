@@ -1,0 +1,22 @@
+# Rules 4, the chrono / protocol package (E146 12-04; claude_docs/chronopkg_1204.md; spec A, R46A-4: 79EA50(6, 17) is a death, FADED):
+# the Soviets' Desolator Airstrike (rank 1: Init 7 s, Approach 3 s, 750 / 500), facing 0. New: first update at T + 105 (trunc(15 x 7)),
+# the step float(750 / 45) = 16.666666, its 75th update (T + 179: 1250.0 >= 1250) it dies FADED; SovietSupportBomber's CreateObjectDie
+# is DeathTypes ALL -FADED (the game's data as imported, cp4 dump; the design's "ALL" was a misreading): no dying one made.
+# =1: off the map later, no dying one.
+# Expectations: ours by the rule (E1 + E2 data); T = 20 (a scenario command).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+1: rankpoints 1080
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+3: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+8: expect spellbook canuse RA3_SpecialPower_DesolatorBomb_Level1
+20: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 near start 600 300 facing 0
+21: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
+198: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
+198: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
+199: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 0
+199: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
+199: ifr4old GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
+210: quit

@@ -340,6 +340,20 @@ public:
 	static ObjectID powerTarget() { return s_powerTarget; }
 	static void setPowerTarget(ObjectID id) { s_powerTarget = id; }
 
+	/// OpenCNC (rules 4, E146 12-04, spec A: r46_result_A 2-(a); 746C60 / 73D8E0 / 7B9F60 / 7576E0, E1 + E2; claude_docs/chronopkg_1204.md)
+	/// the original's curve (a Red Alert 3 game of rules 4, GGC_RA3_PP_CURVE_OLD not 1): the target (T), the place it comes from (S:
+	/// PPW-2's nearest construction yard not made, the power's way or its maker's place: STAND-IN), the OCL's seconds and rolls
+	struct RA3Curve
+	{
+		Coord3D target, source, offset;
+		ObjectID targetID = INVALID_ID;
+		Real initialDelay = 0, approachTime = 1, startDistance = 0, endDistance = 0, cruiseHeight = 0, attackHeight = 0;
+		Real approachRoll = 0, leaveRoll = 0;
+	};
+	static Bool ra3CurveOn();
+	/// 73D8E0: its curve worked out, its first wake InitialDelay later (it waits where it was made)
+	void ra3Launch(const RA3Curve &c);
+
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
 
@@ -357,6 +371,22 @@ private:
 	Real m_progress;    ///< APPROACHING: how far it is from the start (of StartDistance); LEAVING: past the target
 	Real m_groundZ;     ///< the target's ground
 	UnsignedInt m_awayFrames;
+	// OpenCNC (rules 4, E146 12-04, spec A) the original's curve (ParabolicCurveUpdate +0x24..+0xA0)
+	UpdateSleepTime ra3Update();
+	Bool ra3GiveUp() const;
+	void ra3HandWeapon(Bool giveUp);
+	Bool m_ra3On;
+	Coord3D m_ra3T;          ///< +0x24 the target (its z the water's or the ground's)
+	Coord3D m_ra3P;          ///< +0x6C where it is
+	Coord3D m_ra3V;          ///< +0x78 its step
+	Coord3D m_ra3Q;          ///< +0x84 where it was
+	Real m_ra3Total;         ///< +0x90 |P1 - P0|
+	Real m_ra3Turn;          ///< +0x94 |T - P0| / the total
+	Real m_ra3Dist;          ///< +0x98 how far it went
+	Real m_ra3Step;          ///< +0x9C |T - P0| / (15 x ApproachTime)
+	Real m_ra3Cruise, m_ra3Attack, m_ra3ApproachRoll, m_ra3LeaveRoll;
+	ObjectID m_ra3Target;    ///< +0x48 (TRACK_TARGET_OBJECT)
+	Bool m_ra3Handed;        ///< +0xA0 its target handed to its weapon
 };
 
 //-------------------------------------------------------------------------------------------------

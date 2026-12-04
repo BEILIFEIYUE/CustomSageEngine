@@ -97,6 +97,7 @@
 #include "GameLogic/Module/SlowDeathBehavior.h"
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3Chrono.h"	// OpenCNC (rules 4, E146 12-04) the chrono stores' markers, imported last
 #include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -4000,6 +4001,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		// (bridges, commit 0) z <cmp> <value>: its height (the logic's position); id <cmp> <n>: its ObjectID (the
 		// construction yard's 625 in test9); layer ground|bridge|<n>: its pathfinding layer (bridge: any bridge's)
+		// OpenCNC (rules 4, E146 12-04, PPW-3; reads only) idfrom <other> <cmp> <n>: its ObjectID less the other's (the objects made
+		// between: the Chrono Swap's two markers)
+		if (what == "idfrom" && w.size() >= 6)
+		{
+			const Object *other = unitByName(w[3]);
+			const Real v = other ? (Real)((Int)(UnsignedInt)o->getID() - (Int)(UnsignedInt)other->getID()) : -999999.0f;
+			snprintf(text, sizeof(text), "%s idfrom %s %.0f %s %s%s", w[1].c_str(), w[3].c_str(), v, w[4].c_str(), w[5].c_str(),
+					 other ? "" : " (no such unit)");
+			expectResult(c, other != nullptr && compare(v, w[4], (Real)atof(w[5].c_str())), text);
+			return;
+		}
 		if ((what == "z" || what == "id") && w.size() >= 5)
 		{
 			const Real v = what == "z" ? o->getPosition()->z : (Real)(UnsignedInt)o->getID();
@@ -5651,6 +5663,21 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const AsciiString &n : names)
 			if (!TheThingFactory->findTemplate(n, FALSE))
 				later.insert(Sage::dataObjectName(n.str()));
+		for (const std::string &n : later)
+			if (TheSageAssetManager->find("GameObject", n.c_str()))
+				importOne(n, opt, done, false);
+	}
+	// OpenCNC (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (RA3ChronoSpecialPower's RA3TargetMarker:
+	// the Chrono Swap's ChronoTargetMarker) that the engine has not got yet, last too, as the debris above (the others' template numbers
+	// stay). GGC_RA3_PP_CHRONOMARKER_OLD=1 or GGC_RA3_PP_CHRONOTIME_OLD=1: not (no markers then)
+	if (!(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")[0] == '1') &&
+		!(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD")[0] == '1'))
+	{
+		std::set<std::string> later;
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			for (const AsciiString &n : RA3ChronoSpecialPower::markerObjectsOf(tt))
+				if (!TheThingFactory->findTemplate(n, FALSE))
+					later.insert(Sage::dataObjectName(n.str()));
 		for (const std::string &n : later)
 			if (TheSageAssetManager->find("GameObject", n.c_str()))
 				importOne(n, opt, done, false);

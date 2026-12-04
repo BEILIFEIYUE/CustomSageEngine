@@ -2507,6 +2507,10 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		std::string c = "  RA3ParabolicCurve\n    ObjectName = " + createdObject(*go) + "\n";
 		c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
 		c += "    ApproachTime = " + num(roundf(n.getFloat("ApproachTime") * 1000)) + "\n";
+		// OpenCNC (rules 4, E146 12-04, spec A / R46A-1: 73D8E0 keeps them as seconds, 7B9F60 rolls in radians) read only under rules 4
+		// (GGC_RA3_PP_CURVE_OLD)
+		c += "    RA3InitialDelaySeconds = " + rawNum(n.getFloat("InitialDelay")) + "\n    RA3ApproachSeconds = " + rawNum(n.getFloat("ApproachTime")) + "\n";
+		c += "    RA3ApproachRoll = " + rawNum(n.getFloat("ApproachRoll")) + "\n    RA3LeaveRoll = " + rawNum(n.getFloat("LeaveRoll")) + "\n";
 		c += "    StartDistance = " + num(n.getFloat("StartDistanceFromTarget")) + "\n    EndDistance = " +
 		     num(n.getFloat("EndDistanceFromTarget")) + "\n";
 		c += "    CruiseHeight = " + num(n.getFloat("CruiseHeight")) + "\n    AttackHeight = " + num(n.getFloat("AttackHeight")) + "\n";
@@ -4730,6 +4734,25 @@ std::string Importer::object(const Asset &go)
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0, monitors = 0;
 	int dispatchPowers = 0, unpauseUpgrades = 0, temporaryOwners = 0;
 	int conditionMonitors = 0;	// (rules 4, E82 11-29, MT-9) RA3MonitorConditionUpdate
+	// OpenCNC (rules 4, E146 12-04, R46A-7) the rifts' teleports' OCLs (their beacons), defined after the modules (an object they make,
+	// imported before by another module, keeps its place: no template number moves)
+	std::vector<const Asset *> riftBeacons;
+	// OpenCNC (rules 4, E146 12-04, PPW-1: SpecialPowerModuleData's LeechRechargePercentPlayerTechTrigger / FromSpecialPower, 70AAA0) a
+	// rank 2 / 3 power's protocol and the lower rank's power it takes its charge from, by name (neither defined here); read only
+	// under rules 4 (GGC_RA3_PP_LEECH_OLD)
+	auto leechKeys = [&](const TokenObject &lm) -> std::string
+	{
+		const uint32_t ptId = refId(lm, "LeechRechargePercentPlayerTechTrigger", "PlayerTech");
+		const uint32_t spFrom = refId(lm, "LeechRechargePercentFromSpecialPower", "SpecialPowerTemplate");
+		const Asset *pt = ptId && opt.find ? opt.find("PlayerTech", ptId) : nullptr;
+		const Asset *sp = spFrom && opt.find ? opt.find("SpecialPowerTemplate", spFrom) : nullptr;
+		if (!pt || !sp)
+			return std::string();
+		const std::string science = opt.prefix + pt->instanceName();
+		if (!opt.knowsScience || !opt.knowsScience(science.c_str()))
+			return std::string();
+		return "    RA3LeechTrigger = " + science + "\n    RA3LeechFrom = " + opt.prefix + sp->instanceName() + "\n";
+	};
 	// (multi-game 1.3.12) Command & Conquer 3's stealth (InvisibilityUpdate): the engine's StealthUpdate, one an object (the
 	// one of its own, STARTS_ACTIVE, before one it is given)
 	bool stealthWritten = false, hasOwnStealth = false;
@@ -5548,8 +5571,33 @@ std::string Importer::object(const Asset &go)
 							behaviors += std::string("    RA3AreaModifier = ") + am->instanceName() + "\n";
 							behaviors += "    RA3AreaModifierRange = " + num(m.getFloat("AttributeModifierRange")) + "\n";
 							behaviors += "    RA3AreaModifierAffects =" + affects + "\n";
+							// OpenCNC (rules 4, E146 12-04, PPW-4: 737F00's filters, E1; the user's 12-01 test: the enemy's too) what it takes,
+							// any player's (AttributeModifierAffects); read only under rules 4 (GGC_RA3_PP_AREAMOD_FILTER_OLD)
+							const TokenObject amf = m.object("AttributeModifierAffects");
+							if (amf.valid())
+								behaviors += "    RA3AreaModifierFilter = " + objectFilter(amf) + "\n";
 						}
 					}
+				behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1: the Emperor's Rage's ranks 2 / 3)
+				// OpenCNC (rules 4, E146 12-04, spec B: SpecialPower.xsd DisabledTypesToIgnore +0x54, default HELD, 70AB10) the ones that are not
+				// HELD alone (the time belt's HELD PARALYZED, GenericUnpackPower's none), as the engine's names (USER_PARALYZED as PARALYZED,
+				// INFILTRATED as HACKED, TEMPORARILY_BUSY none); read only under rules 4 (GGC_RA3_PP_DISABLEPAUSE_OLD)
+				if (m.has("DisabledTypesToIgnore"))
+				{
+					const std::vector<uint32_t> bits = m.getFlags("DisabledTypesToIgnore", DisabledTypeWords);
+					std::string ignore;
+					for (int b = 0; b < (int)DisabledTypeWords * 32; ++b)
+						if (flagSet(bits, b))
+							if (const char *dis = enumName(DisabledTypeNames, b))
+							{
+								const std::string e = strcmp(dis, "USER_PARALYZED") == 0 ? "PARALYZED" : strcmp(dis, "INFILTRATED") == 0 ? "HACKED" : dis;
+								const std::string full = e == "DEFAULT" ? std::string("DEFAULT") : "DISABLED_" + e;
+								if (e != "TEMPORARILY_BUSY" && (ignore + " ").find(" " + full + " ") == std::string::npos)
+									ignore += " " + full;
+							}
+					if (ignore != " DISABLED_HELD")
+						behaviors += "    RA3DisabledTypesToIgnore =" + (ignore.empty() ? std::string(" NONE") : ignore) + "\n";
+				}
 				if (m.getBool("StartsPaused", false))
 					behaviors += "    StartsPaused = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
@@ -7569,6 +7617,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = OCLSpecialPower ModuleTag_RA3OCLPower" + std::to_string(++oclPowers) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    OCL = " + list + "\n";
+				behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1)
 				// (R6.7 (5)) the Surveillance Sweep from the map's edge; the Final Squadron's planes find their own way in
 				behaviors += std::string("    CreateLocation = ") + (strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") == 0 ?
 				             "RA3_CREATE_AT_EDGE_ALONG_PATH_LINE" : "CREATE_AT_LOCATION") + "\n";
@@ -7618,6 +7667,16 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 			behaviors += std::string("    Mode = ") + (store ? "STORE" : "TELEPORT") + "\n";
 			behaviors += "    LinkID = " + std::to_string(link) + "\n";
+			behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1: the rift's ranks 2 / 3)
+			// OpenCNC (rules 4, E146 12-04, r45 2.1 / R45A-2: Store +464 TargetMarkerObjectRef, 76BA10) the marker it makes on each object it
+			// stores (the Chrono Swap's ChronoTargetMarker), by name: imported last by RA3Game's prepareMap (no template number moves); read
+			// only under rules 4 (GGC_RA3_PP_CHRONOMARKER_OLD)
+			if (store)
+			{
+				const uint32_t markerId = refId(m, "TargetMarkerObjectRef", "GameObject");
+				if (const Asset *mk = markerId && opt.find ? opt.find("GameObject", markerId) : nullptr)
+					behaviors += "    RA3TargetMarker = " + objectName(mk->instanceName()) + "\n";
+			}
 			if (store && m.getFloat("Radius") > 0)
 				behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
 			// (R6.8 (3): by its id, loaded or not when the reference was resolved: the Chronosphere's, the rift's)
@@ -7639,11 +7698,35 @@ std::string Importer::object(const Asset &go)
 			{
 				behaviors += "    RiftDelay = " + num(roundf(update.getFloat("InitialDelayTime") * 1000)) + "\n";
 				behaviors += "    RiftDuration = " + num(roundf(update.getFloat("DelayTime") * 1000)) + "\n";
+				// OpenCNC (rules 4, E146 12-04, R46A-7: 76BD10 makes the teleport's OCL where it is used, E1) the rift's teleport is not made
+				// (this store does it all): its OCL (the beacon) by name, defined after the modules (riftBeacons); read only under rules 4
+				// (GGC_RA3_PP_CHRONOTIME_OLD)
+				for (const TokenObject &tp : t.list("Behaviors"))
+					if (tp.isType("TeleportStoredObjectsSpecialPower") && tp.getInt("StoreObjectsLinkID") == link)
+						if (const Asset *bo = ref(tp, "OCL", "ObjectCreationList"))
+						{
+							behaviors += "    RA3TeleportOCL = " + std::string(nameTag()) + "OCL_" + bo->instanceName() + "\n";
+							riftBeacons.push_back(bo);
+						}
 			}
 			else if (!store && update.valid())
 				behaviors += "    SwapDelay = " + num(roundf(update.getFloat("DelayTime") * 1000)) + "\n";
 			// (R6.8 (3)) what the teleport does to what arrives (its TeleportStoredObjectsUpdate's): on the store that does the
 			// rift, on the teleport otherwise
+			// OpenCNC (rules 4, E146 12-04, r45 2.2 / R45A-1: TeleportStoredObjectsUpdate +0x10 FadeInTime, +0x14 InitialDelayTime, +0x18
+			// DelayTime, +0x1C ScaleFadeInTimeByDistance, +0x38 GetObjectsCurrentlyAtStorePosition) as the original reads them (seconds, cut to
+			// frames by the engine), on the module that carries it out (the rift's store, else the teleport); read only under rules 4
+			// (GGC_RA3_PP_CHRONOTIME_OLD)
+			if (update.valid() && store == rift)
+			{
+				behaviors += "    RA3InitialDelay = " + rawNum(update.getFloat("InitialDelayTime")) + "\n";
+				behaviors += "    RA3DelayTime = " + rawNum(update.getFloat("DelayTime")) + "\n";
+				behaviors += "    RA3FadeInTime = " + rawNum(update.getFloat("FadeInTime")) + "\n";
+				if (update.getFloat("ScaleFadeInTimeByDistance") != 0.0f)
+					behaviors += "    RA3FadeScale = " + rawNum(update.getFloat("ScaleFadeInTimeByDistance")) + "\n";
+				if (update.getBool("GetObjectsCurrentlyAtStorePosition"))
+					behaviors += "    RA3GetObjectsAtStore = Yes\n";
+			}
 			if (update.valid() && store == rift)
 			{
 				static const char *const TELEFRAG[] = {"NONE", "HEALTH_SUBTRACTION", "INSTANT_DEATH_TELEPORTER_ONLY", "SWAP"};
@@ -7943,6 +8026,17 @@ std::string Importer::object(const Asset &go)
 		}
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
+	}
+	// OpenCNC (rules 4, E146 12-04, R46A-7) the rifts' beacon OCLs defined now (RA3TeleportOCL: by name, the engine finds it when used)
+	// (an object one makes that is not imported yet stays named only: laterObjects, so nothing is imported here)
+	for (const Asset *bo : riftBeacons)
+	{
+		std::vector<std::string> notYet;
+		std::vector<std::string> *const laterBefore = laterObjects;
+		laterObjects = &notYet;
+		bool boAtTarget = false;
+		ocl(*bo, boAtTarget);
+		laterObjects = laterBefore;
 	}
 	// (R6.9 (2)) spies but no engineers
 	if (!infiltration.empty() && !hasContainer)

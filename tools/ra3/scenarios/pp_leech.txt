@@ -1,0 +1,26 @@
+# Rules 4, the chrono / protocol package (E146 12-04; claude_docs/chronopkg_1204.md; PPW-1, r45_result_A 3.1 / R45A-4: 70AAA0 ->
+# 6EC980, E1 + E2; t26a_decode 6, E3: the original's rank 1 time bomb used at f19457, rank 2 bought 296 frames later, ready at
+# f22761): the Allied time bomb (rank 1: 120 s, rank 2: 240 s) used at 10 (ready at 1810), rank 2 bought at 306 (296 later): ready at
+# 306 + trunc(1504 / 1800 x 3600) = 3314 (=1 GGC_RA3_PP_LEECH_OLD: at once). Rank 2 used at 3320 and rank 3 bought the same frame:
+# rank 3 ready at once either way (left = its frames: nothing taken).
+# Expectations: the original's (t26a P-1) by the rule; T = 10 (a scenario command).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_TimeBomb_Rank1
+10: spellbook ability RA3_SpecialPowerTimeBombLvl1 near start 600 600
+11: expect spellbook notready RA3_SpecialPowerTimeBombLvl1
+306: protocol PlayerTech_Allied_TimeBomb_Rank2
+307: ifr4old GGC_RA3_PP_LEECH_OLD expect spellbook ready RA3_SpecialPowerTimeBombLvl2
+307: ifr4new GGC_RA3_PP_LEECH_OLD expect spellbook notready RA3_SpecialPowerTimeBombLvl2
+3313: ifr4new GGC_RA3_PP_LEECH_OLD expect spellbook notready RA3_SpecialPowerTimeBombLvl2
+3314: expect spellbook ready RA3_SpecialPowerTimeBombLvl2
+3320: spellbook ability RA3_SpecialPowerTimeBombLvl2 near start 600 700
+3320: protocol PlayerTech_Allied_TimeBomb_Rank3
+3321: expect spellbook notready RA3_SpecialPowerTimeBombLvl2
+3321: expect spellbook ready RA3_SpecialPowerTimeBombLvl3
+3330: quit

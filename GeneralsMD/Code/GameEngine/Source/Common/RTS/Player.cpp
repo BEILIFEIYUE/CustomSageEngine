@@ -2905,6 +2905,16 @@ Bool Player::addScience(ScienceType science)
 
 	}
 
+	// OpenCNC (rules 4, E146 12-04, PPW-1: 854300 -> 839490 -> each module's listener 70AAA0) a rank 2 / 3 protocol: its powers take the
+	// lower rank's charge (SpecialPowerModule::ra3Leech: nothing unless rules 4 and GGC_RA3_PP_LEECH_OLD not 1), after they were woken
+	if (SpecialPowerModule::ra3LeechOn())
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o->getControllingPlayer() == this)
+				for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
+					if ((*m)->getSpecialPower() != nullptr)
+						if (SpecialPowerModule *spm = dynamic_cast<SpecialPowerModule *>(*m))
+							spm->ra3Leech(science);
+
 	// OpenCNC (Red Alert 3, R6.7): the upgrades that come with a protocol (PlayerTechUpgradeBinding)
 	if (m_playerTemplate && TheUpgradeCenter)
 		for (const PlayerTemplate::RA3TechUpgrade &b : m_playerTemplate->getRA3TechUpgrades())

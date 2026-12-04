@@ -1,0 +1,43 @@
+# Rules 4, the chrono / protocol package (E146 12-04; claude_docs/chronopkg_1204.md; spec B, r46_result_A 2-(b), R46A-5: 7AE860 ->
+# 6DD730(1) -> 70AB10 (paused unless one of the object's disabled bits is one of the power's DisabledTypesToIgnore, HELD by default);
+# 745A50 -> 6DD730(0) with no gate (HELD's clearing resumes too)): three Chronospheres charging from their making (frame 0, 180 s:
+# ready at 2700, c0 the check of that):
+# - c1: UNDERPOWERED 100..190, HELD 130..160: paused 100..160 (HELD's clearing resumes it while still underpowered: the original's
+#   bug, the "after" of r46_result_A 2-(b)): ready at 2760 (=1: paused 100..190, 2790);
+# - c2: HELD 100..160, UNDERPOWERED 130..190: never paused (UNDERPOWERED comes while HELD is on): ready at 2700 (=1: 130..190, 2760).
+# Expectations: ours by the rule (E1 + E2).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn pp4 me AlliedPowerPlant near start -500 150 facing 0
+0: spawn pp5 me AlliedPowerPlant near start -500 300 facing 0
+0: spawn c0 me AlliedSuperWeapon near start -300 -300 facing 0
+0: spawn c1 me AlliedSuperWeapon near start -300 0 facing 0
+0: spawn c2 me AlliedSuperWeapon near start -300 300 facing 0
+0: money 0
+10: expect power enough
+100: c1 disable UNDERPOWERED 90
+130: c1 disable HELD 30
+100: c2 disable HELD 60
+130: c2 disable UNDERPOWERED 60
+150: expect c1 disabled UNDERPOWERED
+150: expect c1 disabled HELD
+150: expect c2 disabled UNDERPOWERED
+150: expect c2 disabled HELD
+170: expect c1 disabled UNDERPOWERED
+170: expect c1 enabled HELD
+2699: expect c0 notready RA3_SpecialPowerChronosphereObjectSelect
+2700: expect c0 ready RA3_SpecialPowerChronosphereObjectSelect
+2759: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 notready RA3_SpecialPowerChronosphereObjectSelect
+2760: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 ready RA3_SpecialPowerChronosphereObjectSelect
+2789: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 notready RA3_SpecialPowerChronosphereObjectSelect
+2790: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 ready RA3_SpecialPowerChronosphereObjectSelect
+2699: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 notready RA3_SpecialPowerChronosphereObjectSelect
+2700: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 ready RA3_SpecialPowerChronosphereObjectSelect
+2759: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 notready RA3_SpecialPowerChronosphereObjectSelect
+2760: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 ready RA3_SpecialPowerChronosphereObjectSelect
+2800: quit

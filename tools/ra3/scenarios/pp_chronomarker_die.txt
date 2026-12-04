@@ -1,0 +1,31 @@
+# Rules 4, the chrono / protocol package (E146 12-04; claude_docs/chronopkg_1204.md; spec D, r46_result_A 2-(d), R46A-9: the marker's
+# AttachUpdate Flags DIE_WHEN_DETACH_ALWAYS -> 79EA50(marker, 6, 1) when the stored object is gone or dead; R45A-1 / 7D4ED0 4: a swap
+# with only one standing gives both steps' recharges back, nothing sent): the Chrono Swap's first pick on a Guardian tank (its
+# marker), the tank killed (the marker dies the next frame: the spell book's chrono update, STAND-IN for the marker's own), then the
+# second pick on a Peacekeeper: its marker made and deleted the same frame, nothing swapped, both powers ready again at once.
+# =1: no markers; the second pick spends its recharge (notready).
+# Expectations: ours by the rule (E1 + E2; the marker's frame E0: the same or the next).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn s1 me AlliedAntiVehicleVehicleTech1 near start 0 600 facing 0
+0: spawn s2 me AlliedAntiInfantryInfantry near start 300 600 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+30: spellbook uiability RA3_SpecialPowerChronoSwapSelect s1
+33: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 1
+35: s1 kill
+36: ifr4new GGC_RA3_PP_MARKERDIE_OLD expect objects ChronoTargetMarker = 0
+36: ifr4old GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 0
+40: spellbook uiability RA3_SpecialPowerChronoSwapTeleport s2
+41: expect objects ChronoTargetMarker = 0
+41: expect s2 nostatus MASKED
+41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect spellbook ready RA3_SpecialPowerChronoSwapSelect
+41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect spellbook ready RA3_SpecialPowerChronoSwapTeleport
+41: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect spellbook notready RA3_SpecialPowerChronoSwapTeleport
+60: expect s2 distance near start 300 600 < 1
+70: quit

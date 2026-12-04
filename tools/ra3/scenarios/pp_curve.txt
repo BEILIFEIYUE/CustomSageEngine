@@ -1,0 +1,32 @@
+# Rules 4, the chrono / protocol package (E146 12-04; claude_docs/chronopkg_1204.md; spec A, r46_result_A 2-(a), R46A-1..4: 746C60 /
+# 73D8E0 / 7B9F60, E1 + E2): the Allies' Precision Strike (OCL_PrecisionStrike: Init 1.5 s, Approach 1.5 s, 500 / 500, Cruise 500,
+# Attack 100) at open ground, facing 0 (S 1000 behind the target along x: n = (1, 0, 0), the total 1000, the step float(500 / 22.5) =
+# 22.222221). New (GGC_RA3_PP_CURVE_OLD not 1): the bomber made at (-200, -200, 0) and left there, not hidden, till its first update at
+# T + 22 (trunc(15 x 1.5)); then on by its step, at the cruise height first, at the attack height over the target; its 45th update
+# (T + 66: 45 x 22.222221 in single precision = 1000.00024 >= 1000) it dies FADED (DestroyDie: gone). =1: out of play (masked) at the
+# start of its curve till T + 23, gone off the map later.
+# Expectations: ours by the rule (E1 + E2); the ability as a scenario command (no messages): T = 20.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+8: expect spellbook canuse RA3_SpecialPowerPrecisionStrike
+20: spellbook ability RA3_SpecialPowerPrecisionStrike near start 600 -400 facing 0
+21: find b1 AlliedSupersonicBomber near start 600 -400
+21: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 distance at -200 -200 < 1
+21: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 nostatus MASKED
+21: ifr4old GGC_RA3_PP_CURVE_OLD expect b1 status MASKED
+41: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 distance at -200 -200 < 1
+42: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 distance near start 122 -400 < 2
+42: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 height > 450
+64: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 distance near start 600 -400 < 15
+64: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 height < 150
+85: ifr4new GGC_RA3_PP_CURVE_OLD expect objects AlliedSupersonicBomber = 1
+86: ifr4new GGC_RA3_PP_CURVE_OLD expect objects AlliedSupersonicBomber = 0
+86: ifr4old GGC_RA3_PP_CURVE_OLD expect objects AlliedSupersonicBomber = 1
+90: quit

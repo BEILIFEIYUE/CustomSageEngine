@@ -34,6 +34,8 @@
 #include "Common/Module.h"
 #include "Common/Science.h"
 #include "GameLogic/Module/BehaviorModule.h"
+#include "Common/DisabledTypes.h"	// OpenCNC (rules 4, E146 12-04) RA3DisabledTypesToIgnore
+#include "GameLogic/WeaponEffect.h"	// OpenCNC (rules 4, E146 12-04) RA3AreaModifierFilter
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Object;
@@ -105,6 +107,15 @@ public:
 	/// TimedOpacityUpdate its ActivateModuleSpecialPower switches on: the Shinobi's smoke bomb); 0 frames: not
 	Real							m_ra3SelfOpacity;
 	UnsignedInt				m_ra3SelfOpacityTime;
+	/// OpenCNC (rules 4, E146 12-04, spec B: SpecialPower.xsd DisabledTypesToIgnore, its +0x54; 70AB10) a new disabled type does not
+	/// pause it while one of its object's disabled bits is one of these (RA3DisabledTypesToIgnore; HELD unless written)
+	DisabledMaskType	m_ra3DisabledTypesToIgnore;
+	/// (rules 4, E146 12-04, PPW-1: LeechRechargePercentPlayerTechTrigger / FromSpecialPower, 70AAA0) that protocol bought, it takes the
+	/// charge of that lower rank power (by names: a science, a special power)
+	AsciiString				m_ra3LeechTrigger;
+	AsciiString				m_ra3LeechFrom;
+	/// (rules 4, E146 12-04, PPW-4: AttributeModifierAffects, 737F00) what its area modifier takes, any player's
+	WeaponObjectFilter	m_ra3AreaModifierFilter;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -204,6 +215,18 @@ public:
 	/// (rules 4, E133 12-01, R44A-16) a command at more places than one is not checked per place (ra3TargetValid's only83FA00): a
 	/// Red Alert 3 game of rules 4 and GGC_RA3_SP_MULTIPOINT_OLD not 1
 	static Bool ra3PointsUncheckedOn();
+	/// OpenCNC (rules 4, E146 12-04, the chrono / protocol package: claude_docs/chronopkg_1204.md) a Red Alert 3 game of rules 4 with the
+	/// switch not 1: GGC_RA3_PP_DISABLEPAUSE_OLD (spec B), GGC_RA3_PP_LEECH_OLD (PPW-1), GGC_RA3_PP_AREAMOD_FILTER_OLD (PPW-4)
+	static Bool ra3DisablePauseOn();
+	static Bool ra3LeechOn();
+	static Bool ra3AreaFilterOn();
+	/// (spec B: 6DD730(1) -> 70AB10) a new disabled type on its object, which has these disabled bits now: paused unless one of them is
+	/// one it ignores (RA3DisabledTypesToIgnore)
+	Bool ra3PausesFor( const DisabledMaskType &flags ) const;
+	/// (PPW-1: 70AAA0 -> 6EC980) that science bought: when it is its trigger, its ready frame from the lower rank's
+	void ra3Leech( ScienceType science );
+	/// (PPW-1: the interface's +0x1C) this charge's frames: m_ra3ChargeFrames, else its template's
+	UnsignedInt ra3TotalFrames() const;
 	/// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) TRUE while RA3Orders carries out an AI player's power
 	/// at a place: a path-line power at one place is made as before for it (our AI sends the sweep one place; the original's AI
 	/// two, 899060 / 8A5670 562, and it is made)

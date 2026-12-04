@@ -47,6 +47,8 @@
 #include <set>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
+#include "GameLogic/AIPathfind.h"
 
 namespace
 {
@@ -778,6 +780,16 @@ RA3ParabolicCurveUpdate::RA3ParabolicCurveUpdate( Thing *thing, const ModuleData
 {
 	m_flight.target.zero();
 	m_flight.offset.zero();
+	// OpenCNC (rules 4, E146 12-04, spec A)
+	m_ra3On = FALSE;
+	m_ra3T.zero();
+	m_ra3P.zero();
+	m_ra3V.zero();
+	m_ra3Q.zero();
+	m_ra3Total = m_ra3Turn = m_ra3Dist = m_ra3Step = 0.0f;
+	m_ra3Cruise = m_ra3Attack = m_ra3ApproachRoll = m_ra3LeaveRoll = 0.0f;
+	m_ra3Target = INVALID_ID;
+	m_ra3Handed = FALSE;
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -860,6 +872,9 @@ Real RA3ParabolicCurveUpdate::heightAt(Real groundZ) const
 UpdateSleepTime RA3ParabolicCurveUpdate::update()
 {
 	Object *obj = getObject();
+	// OpenCNC (rules 4, E146 12-04, spec A) the original's curve (ra3Launch made it)
+	if (m_ra3On)
+		return ra3Update();
 	if (m_phase == DONE || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -961,6 +976,211 @@ UpdateSleepTime RA3ParabolicCurveUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E146 12-04, spec A: r46_result_A 2-(a); claude_docs/chronopkg_1204.md) the original's ParabolicCurveUpdate */
+//-------------------------------------------------------------------------------------------------
+Bool RA3ParabolicCurveUpdate::ra3CurveOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+namespace
+{
+/// (6F3F00) the water's top there, else the ground
+Real ra3CurveSurfaceZ(const Coord3D &p)
+{
+	Real water = 0.0f, ground = 0.0f;
+	if (TheTerrainLogic->isUnderwater(p.x, p.y, &water, &ground))
+		return water;
+	return TheTerrainLogic->getGroundHeight(p.x, p.y);
+}
+
+Real ra3Len3(Real x, Real y, Real z)
+{
+	return sqrtf(x * x + y * y + z * z);
+}
+} // namespace
+
+/** 73D8E0 (E1, single precision): T the target (the followed object's place when it is there); n = (T - S) / |T - S| ((1, 1, 0) when
+	they are one); P0 = T - StartDistance n, P1 = T + EndDistance n; an Offset turned by n's yaw added to P0, P1, T; the total |P1 - P0|,
+	the turn |T - P0| / the total, the step |T - P0| / (15 x ApproachTime); then T's z the water's or the ground's; its step along P1 -
+	P0; where it is P0, where it was P0 less a step; its first wake trunc(15 x InitialDelay) from now (till then where it was made: 746C60's
+	(-200, -200, 0), not hidden; HELD: STAND-IN, so that our jet AI does not fly it, the original's has no orders) */
+void RA3ParabolicCurveUpdate::ra3Launch(const RA3Curve &c)
+{
+	Object *obj = getObject();
+	m_ra3On = TRUE;
+	m_ra3Target = c.targetID;
+	Coord3D t = c.target;
+	if (m_ra3Target != INVALID_ID)
+		if (const Object *victim = TheGameLogic->findObjectByID(m_ra3Target))
+			t = *victim->getPosition();
+	Real dx = t.x - c.source.x, dy = t.y - c.source.y, dz = t.z - c.source.z;
+	if (dx == 0.0f && dy == 0.0f && dz == 0.0f)
+	{
+		dx = 1.0f;
+		dy = 1.0f;
+	}
+	const Real inv = 1.0f / sqrtf(dx * dx + dy * dy + dz * dz);
+	const Real nx = dx * inv, ny = dy * inv, nz = dz * inv;
+	Coord3D p0, p1;
+	p0.x = t.x - c.startDistance * nx;
+	p0.y = t.y - c.startDistance * ny;
+	p0.z = t.z - c.startDistance * nz;
+	p1.x = t.x + c.endDistance * nx;
+	p1.y = t.y + c.endDistance * ny;
+	p1.z = t.z + c.endDistance * nz;
+	const Real eps = 1.1920929e-07f;
+	if (fabsf(c.offset.x) > eps || fabsf(c.offset.y) > eps || fabsf(c.offset.z) > eps)
+	{
+		const Real yaw = DETMATH_atan2f(ny, nx);
+		const Real cy = DETMATH_cosf(yaw), sy = DETMATH_sinf(yaw);
+		const Real ox = c.offset.x * cy - c.offset.y * sy, oy = c.offset.x * sy + c.offset.y * cy, oz = c.offset.z;
+		p0.x += ox; p0.y += oy; p0.z += oz;
+		p1.x += ox; p1.y += oy; p1.z += oz;
+		t.x += ox; t.y += oy; t.z += oz;
+	}
+	m_ra3Total = ra3Len3(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z);
+	const Real toTarget = ra3Len3(t.x - p0.x, t.y - p0.y, t.z - p0.z);
+	m_ra3Turn = m_ra3Total > 0.0f ? toTarget / m_ra3Total : 1.0f;
+	m_ra3Step = toTarget / (15.0f * c.approachTime);
+	t.z = ra3CurveSurfaceZ(t);
+	m_ra3T = t;
+	const Real len = m_ra3Total > 0.0f ? m_ra3Total : 1.0f;
+	const Real invLen = 1.0f / len;
+	m_ra3V.x = (p1.x - p0.x) * invLen * m_ra3Step;
+	m_ra3V.y = (p1.y - p0.y) * invLen * m_ra3Step;
+	m_ra3V.z = (p1.z - p0.z) * invLen * m_ra3Step;
+	m_ra3P = p0;
+	m_ra3Q.x = p0.x - m_ra3V.x;
+	m_ra3Q.y = p0.y - m_ra3V.y;
+	m_ra3Q.z = p0.z - m_ra3V.z;
+	m_ra3Dist = 0.0f;
+	m_ra3Cruise = c.cruiseHeight;
+	m_ra3Attack = c.attackHeight;
+	m_ra3ApproachRoll = c.approachRoll;
+	m_ra3LeaveRoll = c.leaveRoll;
+	m_ra3Handed = FALSE;
+	m_phase = DONE;
+	obj->setDisabled(DISABLED_HELD);
+	const Int wait = (Int)(15.0f * c.initialDelay);
+	setWakeFrame(obj, wait > 0 ? UPDATE_SLEEP((UnsignedInt)wait) : UPDATE_SLEEP_NONE);
+}
+
+/** 73DF00: given up: released by its monitor (OCLMONITOR_MONITOR_RELEASED), or its followed object gone or dead */
+Bool RA3ParabolicCurveUpdate::ra3GiveUp() const
+{
+	if (RA3WeaponStatuses::isOn(getObject(), "OCLMONITOR_MONITOR_RELEASED"))
+		return TRUE;
+	if (m_ra3Target == INVALID_ID)
+		return FALSE;
+	const Object *victim = TheGameLogic->findObjectByID(m_ra3Target);
+	return victim == nullptr || victim->isEffectivelyDead();
+}
+
+/** 7576E0: not handed yet, the target (T, or the followed object) within its weapon's reach: handed (once); given up: no more.
+	STAND-IN: the original's weapon / AI then fires as at any target; ours fires here, when it is ready and the target in reach */
+void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
+{
+	Object *obj = getObject();
+	Weapon *w = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+	if (w == nullptr)
+		return;
+	if (giveUp)
+	{
+		m_ra3Handed = FALSE;
+		return;
+	}
+	Object *victim = m_ra3Target != INVALID_ID ? TheGameLogic->findObjectByID(m_ra3Target) : nullptr;
+	Coord3D aim = m_ra3T;
+	if (!m_ra3Handed)
+	{
+		const Bool inReach = victim ? w->isWithinAttackRange(obj, victim) : w->isWithinAttackRange(obj, &aim);
+		if (!inReach)
+			return;
+		m_ra3Handed = TRUE;
+	}
+	if (w->getStatus() != READY_TO_FIRE)
+		return;
+	if (victim)
+	{
+		if (w->isWithinAttackRange(obj, victim))
+			w->fireWeapon(obj, victim);
+	}
+	else if (w->isWithinAttackRange(obj, &aim))
+		w->fireWeapon(obj, &aim);
+}
+
+/** 7B9F60 (E1 + E2), each frame from its first wake: given up before it came (its distance 0): at the end at once; its distance on by
+	its step, at the end of the curve (distance / total >= 1) it dies FADED (79EA50(it, 6 UNRESISTABLE, 17 FADED, 0): the support bomber's
+	death OCL makes its dying one); after its followed object while its id is found (its 3D place, the step towards it); on; its height
+	(Cruise - Attack) x h + T's z + Attack, h = 1 - sin(s pi/2) before the turn (s its part of the way to it), 1 - sin(s pi/2 + pi/2)
+	after (s its part of the rest); its roll (1 - s) ApproachRoll, s LeaveRoll; facing from where it was to where it is (yaw, pitch;
+	STAND-IN for 999A80's axes), rolled */
+UpdateSleepTime RA3ParabolicCurveUpdate::ra3Update()
+{
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	const Bool giveUp = ra3GiveUp();
+	if (giveUp && m_ra3Dist == 0.0f)
+		m_ra3Dist = m_ra3Total + 1.0f;
+	m_ra3Dist += m_ra3Step;
+	const Real part = m_ra3Total > 0.0f ? m_ra3Dist / m_ra3Total : 1.0f;
+	if (part >= 1.0f)
+	{
+		m_ra3On = FALSE;
+		obj->kill(DAMAGE_UNRESISTABLE, DEATH_FADED);
+		return UPDATE_SLEEP_FOREVER;
+	}
+	if (m_ra3Target != INVALID_ID)
+		if (const Object *victim = TheGameLogic->findObjectByID(m_ra3Target))
+		{
+			m_ra3T = *victim->getPosition();
+			const Real dx = m_ra3T.x - m_ra3P.x, dy = m_ra3T.y - m_ra3P.y, dz = m_ra3T.z - m_ra3P.z;
+			const Real len = ra3Len3(dx, dy, dz);
+			if (len > 0.0f)
+			{
+				const Real inv = 1.0f / len;
+				m_ra3V.x = dx * inv * m_ra3Step;
+				m_ra3V.y = dy * inv * m_ra3Step;
+				m_ra3V.z = dz * inv * m_ra3Step;
+			}
+		}
+	m_ra3P.x += m_ra3V.x;
+	m_ra3P.y += m_ra3V.y;
+	m_ra3P.z += m_ra3V.z;
+	const Real halfPi = 1.5707964f;
+	Real s, h, roll;
+	if (part < m_ra3Turn)
+	{
+		s = part / m_ra3Turn;
+		h = 1.0f - DETMATH_sinf(s * halfPi);
+		roll = m_ra3ApproachRoll != 0.0f ? (1.0f - s) * m_ra3ApproachRoll : 0.0f;
+	}
+	else
+	{
+		s = (part - m_ra3Turn) / (1.0f - m_ra3Turn);
+		h = 1.0f - DETMATH_sinf(s * halfPi + halfPi);
+		roll = m_ra3LeaveRoll != 0.0f ? s * m_ra3LeaveRoll : 0.0f;
+	}
+	ra3HandWeapon(giveUp);
+	m_ra3P.z = (m_ra3Cruise - m_ra3Attack) * h + m_ra3T.z + m_ra3Attack;
+	const Real fx = m_ra3P.x - m_ra3Q.x, fy = m_ra3P.y - m_ra3Q.y, fz = m_ra3P.z - m_ra3Q.z;
+	const Real yaw = DETMATH_atan2f(fy, fx);
+	const Real pitch = DETMATH_atan2f(fz, sqrtf(fx * fx + fy * fy));
+	Matrix3D mtx(1);
+	mtx.Set_Translation(Vector3(m_ra3P.x, m_ra3P.y, m_ra3P.z));
+	mtx.Rotate_Z(DETMATH_sinf(yaw), DETMATH_cosf(yaw));
+	mtx.Rotate_Y(DETMATH_sinf(-pitch), DETMATH_cosf(-pitch));
+	if (roll != 0.0f)
+		mtx.Rotate_X(DETMATH_sinf(roll), DETMATH_cosf(roll));
+	obj->setTransformMatrix(&mtx);
+	m_ra3Q = m_ra3P;
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ParabolicCurveUpdate::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
@@ -969,11 +1189,12 @@ void RA3ParabolicCurveUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (rules 4, E146 12-04) the original's curve */
 //-------------------------------------------------------------------------------------------------
 void RA3ParabolicCurveUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// (rules 4, E146 12-04: 2)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -994,6 +1215,25 @@ void RA3ParabolicCurveUpdate::xfer( Xfer *xfer )
 	xfer->xferReal( &m_progress );
 	xfer->xferReal( &m_groundZ );
 	xfer->xferUnsignedInt( &m_awayFrames );
+	// (rules 4, E146 12-04, spec A) the original's curve
+	if (version >= 2)
+	{
+		xfer->xferBool( &m_ra3On );
+		xfer->xferCoord3D( &m_ra3T );
+		xfer->xferCoord3D( &m_ra3P );
+		xfer->xferCoord3D( &m_ra3V );
+		xfer->xferCoord3D( &m_ra3Q );
+		xfer->xferReal( &m_ra3Total );
+		xfer->xferReal( &m_ra3Turn );
+		xfer->xferReal( &m_ra3Dist );
+		xfer->xferReal( &m_ra3Step );
+		xfer->xferReal( &m_ra3Cruise );
+		xfer->xferReal( &m_ra3Attack );
+		xfer->xferReal( &m_ra3ApproachRoll );
+		xfer->xferReal( &m_ra3LeaveRoll );
+		xfer->xferObjectID( &m_ra3Target );
+		xfer->xferBool( &m_ra3Handed );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
