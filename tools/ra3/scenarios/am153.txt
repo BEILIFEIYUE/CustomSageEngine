@@ -34,7 +34,10 @@ every 15: report sg e1
 150: expect sg shots > 0
 150: expect sg distance e1 > 200
 300: report sg e1
-300: expect sg nocondition ATTACK_MOVING
+# (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): e1 dies later (logic 310-320), ATTACK_MOVING off at 340-350 (calibration e145rc1)
+300: ifr4old GGC_RA3_OBJ_ROLL_OLD expect sg nocondition ATTACK_MOVING
+360: ifr4new GGC_RA3_OBJ_ROLL_OLD expect sg nocondition ATTACK_MOVING
 300: expect sg nostatus SPECIALABILITY_ACTIVE
 300: expect sg weapon RA3_JapanAntiStructureShipWeapon
-301: quit
+301: ifr4old GGC_RA3_OBJ_ROLL_OLD quit
+361: quit

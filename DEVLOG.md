@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · RP21 / YD21 场景期望重新标定（E145 rpyd recalibration）：随机对齐和建造场边造边扣之后的 14 个红，按新序列 / 新时序改期望
+- **现象**：随机对齐包（df6c8dfb7，抽签和原版逐签一致）和建造场包（27c6340eb，电脑一座主建筑展开完才排下一座）之后，12 个场景 14 处期望红（RP21 10 处、YD21 4 处），一直记作已知红。
+- **依据**：用户 12-04 定：按新随机序列 / 新时序重新标定（DEFERRED RP21 / YD21 的"更新"行）；标定 e145rc1 / rc2（HEAD 7e0f11868 的 exe，探针场景副本）。
+- **改动**：只改场景（tools/ra3/scenarios 12 个文件）：旧期望挂 `ifr4old <让它回来的开关>`，新值挂 `ifr4new <同一组开关>`（GGC_RA3_IDLE_ENTER_DRAW_OLD、GGC_RA3_OBJ_ROLL_OLD、GGC_RA3_YARD_UNPACK_OLD；单个开关回不来的嵌套两三个）。ai2 / am153 / ai_passive_target / sp_ai_leap 的规则 4 新做法下 quit 推后（规则 3 照旧）。
+- **核对**（e145rv1）：新文件 d 下这 14 处全绿（剩已知 h 红 air2_drone_land 158、mirv 52，行号变 162 / 54）；8 个开关 = 1 时旧行都过，只有 ai_refinery_order 36 / 39 / 40 的旧值在 HEAD 上开关全设回也不过（之后别的包挪的，记录）；规则 3 的 ai2 / aitransport / mirv 新旧文件 CRC 和行一样。
+- **文件**：tools/ra3/scenarios/ai2、mirv、aitransport、air2_drone_land、air3_reload、am153、ai_refinery_order、ai_demolish_wall、ai_passive_target、ai_kickbacks_seen、ai_leap_spot、sp_ai_leap.txt；DEVLOG.md。记录 claude_docs/rpyd_recal_1204.md、rpyd_recal_rows.txt。
+
 ### 红警 3 · 伤害主路包一（E138 damage package one）：道具只认必杀、弹体用自己的身体、碾压两支 + 倒树，红警自己的机枪压制
 - **现象**：PropBody（树、路灯、围栏、岩石、倒塌物、42 种弹体…）导成 ActiveBody 100，被溅射打掉；弹体一律 100 血；车压车式碾压不带必杀、当场碾压量 = 最大血；中性的树、油桶坦克根本碾不动（同盟规则挡住）；红警 49 把武器的压制（SuppressionNugget）没有受体。原版：PropBody 只认必杀（直接杀、倒树、车压车延迟碾压），弹体用自己的身体；当场碾压 999999 不带必杀；有 ToppleUpdate 的被碰就倒、倒完自杀；压制是全局管理器 + 步兵的 SuppressionUpdate。
 - **依据**：r44_result_C-续 八.1（7A32D0 / 79EA50 / 7A34E0 / 7A3AD0 / 7BCC70 / 7AC690，E1 + E2）、八.2 + r34_results_C R34-10（6F9D90 / 4D99C0 / 4E1110 / 7112B0 / 6F75C0，E2；839170 掩码 4 = 敌方 E1、属性 29 E2）。
