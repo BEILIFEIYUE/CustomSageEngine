@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 武器包一（E145 weapon package one）：新武器先换弹、开关重装全部武器、出洞当帧清碰撞、击飞掀车辆 / 从来源量 / 抗性 / 步兵转身
+- **现象**：新造的单位武器出生满弹，第一发比原版早（守护者 +4，原版 +29）；开关切换不重装（守护者关目标指示后炮立刻能打，原版 +27/28；维和放盾后 +3，原版 +15/16；坦克杀手钻地不换弹）；坦克杀手出洞晚一帧清 NO_COLLISIONS；击飞只掀步兵（原版车辆也掀，用户实测）、距离和方向从命中点量（原版从开火者 / 弹体）、没有 KillObjectFilter / 抗击退 / ShockwaveResistance、步兵不转身。
+- **依据**：t26b_decode-续 五 5-1 / 5-2、六 B-1 / B-2（6FE7D0 / 742470 / 725830、7CB660 / 7A8420 / 609B20，E1 + E2；test26 W / J、t44w E3）；r46_result_B 三-(4)（778D00 / 771420 / 7ADC50 / 742E30，E1 + E2；用户 12-01 E3）；r45_result_C-续 8.1 / 8.3。
+- **改动**：规则 4 下 7 个开关 GGC_RA3_INSTANT_CLIP_OLD / GGC_RA3_TOGGLE_RELOAD_OLD / GGC_RA3_SPIDER_NOCOLL_OLD / GGC_RA3_SHOCK_KINDS_OLD / GGC_RA3_SHOCK_SOURCE_OLD / GGC_RA3_SHOCK_RESIST_OLD / GGC_RA3_SHOCK_FACE_OLD（全 = 1 同 HEAD），8 个源文件，没有新池类（790）。导入多写 RA3InstantLoadClip、RA3ReloadAllOnToggle、KillFilter。Weapon::ra3StartNew（第一套武器组空弹 + 当帧换弹）、Weapon::ra3ToggleReload（开关每次切换和出生；原版 bug B-1 照做：正在换弹 / 已装好也从头来）、出洞 applyState 当帧清 NO_COLLISIONS、ShockEffect 的 K-1..K-4。STAND-IN（E0，第 47 轮题）：只管第一套武器组；回机场装弹的武器和所有飞机出生满弹；击飞不掀建筑和 UNATTACKABLE / INERT；负推力仍不动。场景运行器加只给测试用的 `loadclips`（RA3Game.cpp，README 一行）。
+- **场景**：新 newunit_firstshot、toggle_reload、shock_kinds（d、o 都过）；18 个前提"出生满弹"的现有场景加 `0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips`；enginestatus / grapple / turretbusy / mirv（TOGGLE_RELOAD）和 powers3（SHOCK_KINDS）共 11 行期望按新做法改，旧行留在 ifr4old 下（每行单开该开关 = 1 回到 h，协调方代批）。
+- **冒烟 e145wps1**（h 复用 e138dms1 的 d，脏场景重跑）：编译过，无新警告（RA3Game.cpp 3875 的 C5055 是原有的）；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差；3 个新场景 d、o 都过；o = h（g3 / sg / g4 / br / ax 的 CRC 全 0 差，失败行只差插行带来的行号）；d 的 CRC 变化只记录（g4 99、ax 161、br 11、ai 14、m4n）；新红 debris_t22g2 3 行（单开 SHOCK_FACE 回，期望是原版 t22g-2 录像，没改，第 47 轮题）、电脑局 ai_kickbacks_seen 3 / ai_leap_spot 2（单开 SHOCK_KINDS 回，只记录，等 RY4）；turretbusy 42 冒烟后照协调方批加 loadclips（第 18 个），之后单开 TOGGLE_RELOAD 就回、按新值改（核对作业 wpc10）。
+
 ### 红警 3 · RP21 / YD21 场景期望重新标定（E145 rpyd recalibration）：随机对齐和建造场边造边扣之后的 14 个红，按新序列 / 新时序改期望
 - **现象**：随机对齐包（df6c8dfb7，抽签和原版逐签一致）和建造场包（27c6340eb，电脑一座主建筑展开完才排下一座）之后，12 个场景 14 处期望红（RP21 10 处、YD21 4 处），一直记作已知红。
 - **依据**：用户 12-04 定：按新随机序列 / 新时序重新标定（DEFERRED RP21 / YD21 的"更新"行）；标定 e145rc1 / rc2（HEAD 7e0f11868 的 exe，探针场景副本）。

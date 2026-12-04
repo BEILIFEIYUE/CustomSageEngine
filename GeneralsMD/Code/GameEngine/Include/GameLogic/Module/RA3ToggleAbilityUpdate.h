@@ -74,6 +74,7 @@ public:
 	UnsignedInt m_packFrames = 0;     ///< back to the first
 	Bool m_reconstitute = FALSE;      ///< (test11b T3 / T4) Options RECONSTITUTE_STORED_COMMAND: the unit's command again after a switch (giveCommandBack)
 	Bool m_handOver = FALSE;          ///< (S-A4) a state with its own AI module (AIUpdateModuleId): the command handed over at the switch
+	Bool m_ra3ReloadAll = TRUE;       ///< (rules 4, E145 12-04, BHR-1) ReloadAllWeaponsOnToggle (RA3ReloadAllOnToggle): a switch reloads its weapons
 
 	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (the BUSY package, B4) Options' bits (AbilityOptions; for M-13)
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -130,6 +131,8 @@ private:
 	void ra3FlowDone( Bool handOver, Bool atPress );
 	void ra3FlowEnd();
 	void ra3Triggered();	///< the button's time and the TriggerModifier (7BBFD0's trigger)
+	/// OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1) 7CB660's end, 7A8420: every weapon of its unit reloaded
+	void ra3ReloadAll();
 	enum { RA3_FLOW_NONE = 0, RA3_FLOW_UNPACK = 1, RA3_FLOW_PACK = 2 };
 
 	Int m_state;

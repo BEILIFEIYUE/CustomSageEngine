@@ -12,6 +12,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Soviet Allies
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 1: rankpoints 3240
 1: rankpoints 3240 enemy
@@ -59,7 +60,9 @@ faction: Soviet Allies
 # they are down and the tanks under them dead by 420, at 30 they were twice as fast, by 300)
 430: expect objects OrbitalRefuseSatteliteDebris_Level1 = 0
 430: expect a1 gone
-430: expect a2 gone
+# (E145 12-04, K-1: a shock wave throws vehicles too (R46B-6; the user's test in the original 12-01, E3): a2 thrown off where the debris fall, alive at 430 (a1 still dies); the ifr4old line: the value before, GGC_RA3_SHOCK_KINDS_OLD=1)
+430: ifr4old GGC_RA3_SHOCK_KINDS_OLD expect a2 gone
+430: ifr4new GGC_RA3_SHOCK_KINDS_OLD expect a2 alive
 # (11-09, round 25 C (a), Red Alert 3's update order: a3 was killed by a random debris piece (OrbitalRefuseRandomDebris,
 # 17 from it in Generals' heap order); where those land follows the logic random sequence, which the update order
 # moves (with the phase arrays the nearest lands 64 away). The first fall hits it in both orders: 14.1 of 150 left)

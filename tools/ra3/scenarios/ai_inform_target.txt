@@ -11,6 +11,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 players: 2
 faction: Japan Allies
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 2500 2000
 0: spawn tt me JapanAntiVehicleVehicleTech1 near start 0 0 facing 0
 0: spawn tm me JapanAntiVehicleVehicleTech1 near start 0 300 facing 0

@@ -1582,6 +1582,17 @@ std::string Importer::weapon(const Asset &w, int depth)
 			if (skipStunned)
 				e += "    SkipStunned = Yes\n";
 			e += filterLine;
+			// (rules 4, E145 12-04, the weapon package one: K-3; R46B-7, 7ADC50 E1) KillObjectFilter (the nugget's +84; the data: none):
+			// those passing it are killed, not thrown (WeaponEffect.cpp ShockEffect, GGC_RA3_SHOCK_RESIST_OLD)
+			{
+				const TokenObject kf = n.object("KillObjectFilter");
+				const std::string kill = kf.valid() && kf.has("Rule") && kf.getInt("Rule", 3) != 0 ? objectFilter(kf) : std::string();
+				if (!kill.empty())
+				{
+					e += "    KillFilter = " + kill + "\n";
+					res.notes.push_back(std::string(w.name) + ": MetaImpactNugget KillObjectFilter " + kill);
+				}
+			}
 			e += "  End\n";
 			const int shockDelayMs = (int)roundf(n.getFloat("ShockwaveDelaySeconds") * 1000);
 			if (shockDelayMs > 0)
@@ -2104,6 +2115,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (F10 third, round 25 B 25.4.1, E1 + E2) +304 is ChaseWeapon (the parser's store): 836700's weapon test reads it
 	if (ra3Rules && t.getBool("ChaseWeapon"))
 		s += "  RA3ChaseWeapon = Yes\n";
+	// (rules 4, E145 12-04, the weapon package one: WPN-3; R44-A5 / R44C-25 / T26B-1, 6FE7D0 / 742470 / 725830 E1 + E2, t44w and
+	// test26 E3) InstantLoadClipOnActivate (the template's +319): a new weapon of it has its clip full at once (742470); any other
+	// with a clip starts empty and reloads first (725830): WeaponSet::updateWeaponSet, Weapon::ra3StartNew
+	if (ra3Rules && t.getBool("InstantLoadClipOnActivate"))
+		s += "  RA3InstantLoadClip = Yes\n";
 	// (f3d, IDA round 23 B 23.3.3) 725950 / 713770's fields: the height bonus (RangeBonusMinHeight +12, RangeBonus +16,
 	// RangeBonusPerFoot +20), RestrictedHeightRange (+168), UseCenterForRangeCheck (+325), ContactWeapon (+324): rules 4's
 	// range test (RA3FsmTable.cpp objectInRange, Weapon::getRA3Reach)
@@ -7252,6 +7268,11 @@ std::string Importer::object(const Asset &go)
 					if (aiModule)
 						behaviors += "    HandOverCommand = Yes\n";
 				}
+				// (rules 4, E145 12-04, the weapon package one: BHR-1; R45C-1 / R45C-2, 7CB660 -> 7A8420 E1 + E2, test26 E3)
+				// ReloadAllWeaponsOnToggle (the module's +0xF8, the schema's default true; false for the Tesla trooper's only): each
+				// switch reloads its unit's weapons (RA3ToggleAbilityUpdate::ra3ReloadAll)
+				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && !m.getBool("ReloadAllWeaponsOnToggle", true))
+					behaviors += "    RA3ReloadAllOnToggle = No\n";
 				// an attribute modifier on each switch (the transformers': the transformation's animation)
 				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
 					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";

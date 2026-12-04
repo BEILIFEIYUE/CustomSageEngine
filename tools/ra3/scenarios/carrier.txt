@@ -6,6 +6,7 @@
 #   shore east of it); without graphics: -headless -noFPSLimit. GGC_RA3_DRONES=1: the drones' attacks and returns in
 #   the log.
 
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn wf enemy SovietWarFactory at 1150 2250 facing 180
 5: cv attack wf

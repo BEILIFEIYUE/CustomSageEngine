@@ -14,6 +14,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (as air_drone_return.txt: the sea west of the first start position, the shore east
 # of it); without graphics: -headless -noFPSLimit.
 timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn ef enemy AlliedAirfield at 1100 2280 facing 180
 3: cv attack ef

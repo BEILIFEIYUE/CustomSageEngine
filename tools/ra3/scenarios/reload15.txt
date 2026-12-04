@@ -10,6 +10,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (land and the sea west of the first start position, as empty_clip); without graphics:
 # -headless -noFPSLimit.
 timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn sg me JapanAntiStructureShip at 345 1880 facing 90
 0: spawn e1 enemy JapanAntiVehicleShip at 345 2450 facing 270

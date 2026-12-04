@@ -246,6 +246,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3ForceEmptyEntireClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ForceEmptyClip) },	// OpenCNC (result-A package 2 B)
 	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3ChaseWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },	// OpenCNC (round 25 B: +304)
+	{ "RA3InstantLoadClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3InstantLoadClip) },	// OpenCNC (E145 12-04, WPN-3: +319)
 	{ "RA3RangeBonusMinHeight",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusMinHeight) },
 	{ "RA3RangeBonus",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonus) },
 	{ "RA3RangeBonusPerFoot",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusPerFoot) },
@@ -2861,6 +2862,75 @@ void Weapon::reloadAmmo(const Object *sourceObj)
 	WeaponBonus bonus;
 	computeBonus(sourceObj, 0, bonus);
 	reloadWithBonus(sourceObj, bonus, false);
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (E145 12-04; TEST-ONLY) see ra3SetScenarioLoadedClips (not saved, not in the CRC: one scenario's whole run)
+static Bool s_ra3ScenarioLoadedClips = FALSE;
+
+/*static*/ void Weapon::ra3SetScenarioLoadedClips(Bool on)
+{
+	s_ra3ScenarioLoadedClips = on;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3InstantClipOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INSTANT_CLIP_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3ToggleReloadOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_RELOAD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3) a new weapon: claude_docs/wpnpkg_1204.md, Weapon.h
+void Weapon::ra3StartNew(const Object *sourceObj)
+{
+	// (STAND-IN, E0: a weapon that does not reload by itself, AutoReloadsClip NONE / RETURN_TO_BASE (the aircraft's, rearmed on
+	// their pads), and an aircraft's (the carrier's drones), full: our jets and drones go home for one that is reloading; the
+	// original's 7BDF60 reloads it where it is; round 47's question)
+	// (TEST-ONLY: a scenario's "loadclips", ra3SetScenarioLoadedClips: its units ready from their making, as before)
+	if (s_ra3ScenarioLoadedClips || !ra3InstantClipOn() || OpenCNCRules::ruleSetOf(sourceObj) != OpenCNCRules::RULESET_RA3 ||
+		m_template->isRA3InstantLoadClip() || m_template->getClipSize() <= 0 || !m_template->getAutoReloadsClip() ||
+		sourceObj->isKindOf(KINDOF_AIRCRAFT))
+	{
+		loadAmmoNow(sourceObj);
+		return;
+	}
+	m_ammoInClip = 0;	// (6FE7FD: the clip's +0x1C 0)
+	reloadAmmo(sourceObj);	// (742470 -> 725830: ClipSize > 0, the clip not full -> state 5, its reload from now)
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1) its unit's toggle switched: claude_docs/wpnpkg_1204.md, Weapon.h
+void Weapon::ra3ToggleReload(const Object *sourceObj)
+{
+	if (m_template->isRA3InstantLoadClip())
+	{
+		// (7A8420: the clip full, its machine not touched: one reloading goes on with it)
+		if (getStatus() != RELOADING_CLIP)
+		{
+			m_ammoInClip = m_template->getClipSize() > 0 ? m_template->getClipSize() : 0x7fffffff;
+			if (m_whenWeCanFireAgain == 0x7fffffff)
+				m_whenWeCanFireAgain = TheGameLogic->getFrame();	// (out of ammo: ready again)
+		}
+		return;
+	}
+	if (m_template->getClipSize() <= 0 || !m_template->getAutoReloadsClip())
+		return;	// (725830: no clip, no reload; STAND-IN: a weapon rearmed at its pad, not reloaded here: see ra3StartNew)
+	// (6DC0A0 -> 609B20: the state it is in left for the reload: its aiming cut short)
+	if (TheGameLogic->getFrame() < m_whenPreAttackFinished)
+	{
+		m_whenPreAttackFinished = 0;
+		clearRA3Aim();
+	}
+	m_ammoInClip = 0;	// (7A8420: 0, then 725830)
+	reloadAmmo(sourceObj);
 }
 
 //-------------------------------------------------------------------------------------------------

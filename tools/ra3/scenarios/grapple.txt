@@ -32,8 +32,11 @@ every 30: report ya hm ap gt h1 e1 c1
 12: expect ap status GENERIC_TOGGLE_STATE
 12: ap attack gt
 12: measure gt
-60: expect gt disabled HELD
-100: expect gt moved > 40
+# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the harpoon reloaded at its toggle (10): gt held from 70 (checked at 80), pulled 40 by 104 (checked at 110); the ifr4old lines: the values before, GGC_RA3_TOGGLE_RELOAD_OLD=1)
+60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
+80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
+100: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt moved > 40
+110: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gt moved > 40
 330: expect gt dead
 # the molotovs
 # (the Peacekeeper walks round to the door: inside by frame 90)

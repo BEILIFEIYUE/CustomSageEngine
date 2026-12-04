@@ -56,9 +56,13 @@ every 30: report sh h1 tb c1 ap gt e1 rd od
 # the harpoon
 10: ap ability RA3_SpecialPower_Harpoon
 12: ap attack gt
-60: expect gt disabled HELD
-60: expect gt status IS_BEING_DRAGGED
-60: expect ap status GRAPPLE_UPDATE_ACTIVE
+# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the harpoon reloaded at its toggle (10): gt held and dragged from 70, checked at 80; the ifr4old lines: the values before, GGC_RA3_TOGGLE_RELOAD_OLD=1)
+60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
+80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
+60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt status IS_BEING_DRAGGED
+80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gt status IS_BEING_DRAGGED
+60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect ap status GRAPPLE_UPDATE_ACTIVE
+80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect ap status GRAPPLE_UPDATE_ACTIVE
 330: expect gt dead
 335: expect ap nostatus GRAPPLE_UPDATE_ACTIVE
 # the cold: on while any is in it (75 a second for 3 s, 25 a second goes: none left about 6 s after the beam stops)

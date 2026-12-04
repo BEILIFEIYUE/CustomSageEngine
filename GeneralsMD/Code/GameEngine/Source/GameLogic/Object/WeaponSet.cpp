@@ -412,9 +412,22 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 			if (set->getNth((WeaponSlotType)i))
 			{
 				m_weapons[i] = TheWeaponStore->allocateNewWeapon(set->getNth((WeaponSlotType)i), (WeaponSlotType)i);
-				m_weapons[i]->loadAmmoNow(obj);	// start 'em all with full clips.
-				if (keepReload && old && before->getRA3Group((WeaponSlotType)i) >= 0 &&
-				    before->getRA3Group((WeaponSlotType)i) == set->getRA3Group((WeaponSlotType)i))
+				// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; claude_docs/wpnpkg_1204.md) the weapons of a Red Alert 3
+				// object made with it (its first weapon set) start empty and reload first, unless InstantLoadClipOnActivate or without a
+				// clip (Weapon::ra3StartNew). Later weapon sets as before (full; KEEP_RELOAD's going on from the one before): STAND-IN
+				// for the original's weapons kept per slot and ordering, made empty when first needed (78B830) and keeping their state
+				// after (the Tesla trooper's gun back loaded after its toggle, which reloads nothing; the toggles that reload do it at
+				// the switch: RA3ToggleAbilityUpdate::ra3ReloadAll). GGC_RA3_INSTANT_CLIP_OLD=1: all full, as before. (BHR-1, the calibrations wpc1 / wpc2) with the toggles' reload
+				// (GGC_RA3_TOGGLE_RELOAD_OLD unset) a weapon without a clip takes no reload from the one before: it never reloads
+				// in the original (the Guardian's painter fires at once, test26 W-3-2, not after its cannon's reload)
+				const Bool ra3GoesOn = keepReload && !(Weapon::ra3ToggleReloadOn() && set->getNth((WeaponSlotType)i)->getClipSize() <= 0) &&
+					old && before->getRA3Group((WeaponSlotType)i) >= 0 &&
+					before->getRA3Group((WeaponSlotType)i) == set->getRA3Group((WeaponSlotType)i);
+				if (ra3GoesOn || before != nullptr || !Weapon::ra3InstantClipOn())
+					m_weapons[i]->loadAmmoNow(obj);	// start 'em all with full clips.
+				else
+					m_weapons[i]->ra3StartNew(obj);
+				if (ra3GoesOn)
 					m_weapons[i]->transferNextShotStatsFrom(*old);
 				m_filledWeaponSlotMask |= (1 << i);
 				m_totalAntiMask |= m_weapons[i]->getAntiMask();

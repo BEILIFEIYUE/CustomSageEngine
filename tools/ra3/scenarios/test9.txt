@@ -11,6 +11,7 @@
 # graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
 0: spawn p2 me AlliedAntiInfantryInfantry near pk 30 0 facing 180

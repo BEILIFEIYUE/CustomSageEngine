@@ -38,6 +38,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Weapon.h"	// (rules 4, E145 12-04, BHR-1) Weapon::ra3ToggleReload
 #include "GameLogic/RA3Orders.h"	// (rules 4, R40D-5) the unit into 96
 #include "GameClient/RA3ObjectScripts.h"
 
@@ -108,6 +109,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_packFrames) },
 		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_reconstitute) },
 		{ "HandOverCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_handOver) },	// (S-A4)
+		{ "RA3ReloadAllOnToggle", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3ReloadAll) },	// (E145 12-04, BHR-1)
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_abilityOptions) },	// (the BUSY package, B4)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -162,6 +164,14 @@ void RA3ToggleAbilityUpdate::luaEventsOf( const Object *obj, std::vector<AsciiSt
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E145 12-04, the weapon package one: T26B-4 / B-2; claude_docs/wpnpkg_1204.md) GGC_RA3_SPIDER_NOCOLL_OLD (=1: as before)
+static Bool ra3SpiderNoCollOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPIDER_NOCOLL_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /** A state's statuses, model conditions, armor set and attribute modifier on (entering it) or off (leaving it). */
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
@@ -178,6 +188,14 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 		if (RA3WeaponStatuses::mirrorsToEngine(status))
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)status), on);
 	}
+	// OpenCNC (rules 4, E145 12-04, the weapon package one: T26B-4 / B-2) out of the spider hole (a state with IN_SPIDER_HOLE left)
+	// its NO_COLLISIONS off in the switch's frame, as the original (test26 J, 7 / 7, E3); RA3SpiderHoleUpdate clears it the frame
+	// after. Dug in, ours has it the frame after the switch, as the original (its Module list wakes SpiderHoleUpdate the next frame,
+	// R45C-6: the quirk B-2, kept). GGC_RA3_SPIDER_NOCOLL_OLD=1: as before
+	if (!on && ra3SpiderNoCollOn())
+		for (const AsciiString &s : st.statuses)
+			if (s.compareNoCase("IN_SPIDER_HOLE") == 0)
+				obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
 	if (st.conditions.any())
 	{
 		if (on)
@@ -226,6 +244,7 @@ void RA3ToggleAbilityUpdate::switchTo( Int next )
 	applyState(m_state, FALSE);
 	m_state = next;
 	applyState(m_state, TRUE);
+	ra3ReloadAll();	// (rules 4, E145 12-04, BHR-1: 7CB660's tail, 7A8420)
 	// (R10.10) the game's object scripts (what they do is drawn only)
 	RA3ObjectScripts::genericEvent(getObject(), d->m_states[m_state].luaEvent);
 	const AsciiString &sound = d->m_states[m_state].sound;
@@ -519,10 +538,35 @@ UpdateSleepTime RA3ToggleAbilityUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1 / T26B-2 / T26B-3; claude_docs/wpnpkg_1204.md) 7CB660's tail jump to
+	7A8420 (R45C-1 / R45C-2, E1 + E2; test26 W / J, E3): each switch, either way (and the state 0 put on as the unit is made), with
+	ReloadAllWeaponsOnToggle (every toggle's but the Tesla trooper's) reloads every weapon of its unit from this frame
+	(Weapon::ra3ToggleReload): the Peacekeeper's first shot 15-16 frames after its shield goes down, the Guardian's cannon 27-28
+	after its painter is off, the Tank Bounty Hunter's reload begun again as it digs in and again as it comes out. One reloading or
+	loaded already starts again (the original's bug B-1, kept: wpnpkg_1204.md). STAND-IN: the weapons of its weapon set now (the
+	original's: every slot's every ordering, those not made yet made; ours makes new ones at a weapon set change, one without a
+	clip no longer taking the one before's reload: WeaponSet::updateWeaponSet). GGC_RA3_TOGGLE_RELOAD_OLD=1: none, as before */
+void RA3ToggleAbilityUpdate::ra3ReloadAll()
+{
+	if (!Weapon::ra3ToggleReloadOn() || !getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadAll)
+		return;
+	Object *obj = getObject();
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		if (Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
+		{
+			w->ra3ToggleReload(obj);
+			if (toggleLog())
+				fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (slot %d): next shot %u\n", TheGameLogic->getFrame(),
+				  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)i, w->getPossibleNextShotFrame());
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::onObjectCreated()
 {
 	m_state = 0;
 	applyState(m_state, TRUE);
+	ra3ReloadAll();	// (rules 4, E145 12-04, BHR-1: its state 0 put on as it is made, 7CB660 too; its weapons not made yet mostly)
 }
 
 //-------------------------------------------------------------------------------------------------

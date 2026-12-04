@@ -403,6 +403,7 @@
 - 场景 `toggles.txt`（R5.9）：切换类技能。维和步兵举盾、守护者开目标指示（冷却 2 秒）、锤子坦克换吸取光束、基洛夫开加速（换移动方式），再切回来。场景命令 `<单位> ability <RA3_技能> [<单位2> | at x y]`，`expect <单位> ready|notready <RA3_技能>`、`expect <单位> status|nostatus <状态>`。
 - 场景 `spconditions.txt`（R11.2（七））：技能的状态条件。海蝎的特斯拉新星只能在海上放（`RequiredConditions=OVER_WATER`），工程师在水上不能开医疗帐篷（`PreventConditions`）。`GGC_RA3_SPCOND_OLD=1` 不看这些条件（对照用）。
 - XSD 修复第 1 包（规则直读，规则 4；合并修复清单 M-01、M-02、M-08、M-14）：场景命令 `ifr4new <开关> <命令>`：只在规则 4 的局（`Pathfinder::ra3Rules4Game`）且 `<开关>` 不是 1 时执行（新做法）；`ifr4old <开关> <命令>`：其余的局（规则 2 / 3，或 `<开关>=1`）。同一个场景写两种做法的预期，哪种都应全部通过。
+  - 场景命令 `loadclips`（E145 12-04，武器包一；**只给场景测试用**，回放、对局、电脑局、联机都走不到）：从这一行起新造的武器出生就是满弹匣（WPN-3 之前的做法；原版新武器从空弹匣开始装弹，`Weapon::ra3StartNew`）；`loadclips off`：停。只置一个标志，不抽随机数、不动装弹计时和状态位。写法 `0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips`，放在场景第一条命令之前（同一帧按文件顺序执行）：给前提是“单位一出生就满弹”、测的是别的东西的场景（航母无人机、弹匣、眩晕等 18 个）；WPN-3 本身由 `newunit_firstshot.txt` 测。
   - 场景 `maxsimul.txt`（M-01，`GGC_RA3_MAXSIMUL_OLD`）：数据的 `MaxSimultaneousOfType`（三个突击队、六个超级武器、帝国超级武器的两个核心，各 1）：场上、工厂队列里、建造场队列里（在造或造好待放）有一个时不能再开造。首版每个模板各数各的（核心和它的建筑不合在一起数），待 IDA R34-11 核。
   - 场景 `outage_radar.txt`（M-02，`GGC_RA3_OUTAGE_RADAR_OLD`）：三个阵营 `PowerOutageTurnsOffRadar=false`：缺电时雷达照常。
   - 场景 `sellrefund.txt`（M-08，`GGC_RA3_REFUND_OLD`）：卖盟军、苏联、帝国精炼厂和苏联碉堡退 `RefundValue`（500 / 300 / 550 / 250），以前退造价的 50 %（1000 / 1000 / 1250 / 250）。是否还乘比例待 IDA R34-12。

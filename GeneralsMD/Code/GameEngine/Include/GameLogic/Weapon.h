@@ -532,6 +532,9 @@ public:
 	/// OpenCNC (F10 third, IDA round 25 B 25.4.1): the template's +304 is ChaseWeapon (836700's weapon test; the stand-in
 	/// above was +307, CapableOfFollowingWaypoints' own place)
 	Bool isRA3ChaseWeapon() const { return m_ra3ChaseWeapon; }
+	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; 742470 E1): InstantLoadClipOnActivate (the template's +319): a
+	/// new weapon of it (Weapon::ra3StartNew), or one its unit's toggle reloads (Weapon::ra3ToggleReload), is full at once
+	Bool isRA3InstantLoadClip() const { return m_ra3InstantLoadClip; }
 	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): 725950 / 713770's fields (the importer's RA3* lines): the height bonus
 	/// (RangeBonusMinHeight +12, RangeBonus +16, RangeBonusPerFoot +20), RestrictedHeightRange (+168),
 	/// UseCenterForRangeCheck (+325), ContactWeapon (+324): Weapon::getRA3Reach, RA3FsmTable.cpp's objectInRange
@@ -747,6 +750,7 @@ private:
 	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
+	Bool m_ra3InstantLoadClip = FALSE;	///< (E145 12-04, WPN-3) isRA3InstantLoadClip
 	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight
 	Real m_ra3RangeBonus = 0.0f;			///< (f3d) getRA3RangeBonus
 	Real m_ra3RangeBonusPerFoot = 0.0f;		///< (f3d) getRA3RangeBonusPerFoot
@@ -857,6 +861,22 @@ public:
 	*/
 	void loadAmmoNow(const Object *source);
 	void reloadAmmo(const Object *source);
+	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; claude_docs/wpnpkg_1204.md; Weapon_ctor 6FE7D0 (its clip 0),
+	/// WeaponInitState 742470, 725830, E1 + E2; t44w 57 / 57, test26 W-12 E3: a new Guardian's first shot 29 frames after it is
+	/// made) a weapon its unit's weapon set makes new (a Red Alert 3 object's): with InstantLoadClipOnActivate or without a clip
+	/// (ClipSize 0) loaded at once (loadAmmoNow); else empty, reloading from this frame (reloadAmmo: its reload's frames as ever).
+	/// GGC_RA3_INSTANT_CLIP_OLD=1 (and other games, other rules): loadAmmoNow
+	void ra3StartNew(const Object *source);
+	/// OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1; 7A8420 / 725830 / 6DC0A0 / 609B20, E1 + E2; test26 W / J E3)
+	/// its unit's toggle switched (RA3ToggleAbilityUpdate::ra3ReloadAll): InstantLoadClipOnActivate: its clip full, its reload (if
+	/// any) left as it is; a clip (ClipSize > 0): empty and reloading from this frame, also when it was reloading or loaded (the
+	/// original's bug B-1: 609B20 enters the reload again, no same-state test), its aiming cut short; no clip: nothing
+	void ra3ToggleReload(const Object *source);
+	static Bool ra3InstantClipOn();	///< (E145 12-04) rules 4 unless GGC_RA3_INSTANT_CLIP_OLD=1
+	static Bool ra3ToggleReloadOn();	///< (E145 12-04) rules 4 unless GGC_RA3_TOGGLE_RELOAD_OLD=1 (BHR-1)
+	/// OpenCNC (E145 12-04; TEST-ONLY: the scenario runner's "loadclips" command, RA3Game.cpp, its only caller; never a replay's, a
+	/// game's, an AI's or a network game's) on: ra3StartNew loads at once (as before WPN-3) every weapon made from now on
+	static void ra3SetScenarioLoadedClips(Bool on);
 
 	WeaponStatus getStatus() const;
 

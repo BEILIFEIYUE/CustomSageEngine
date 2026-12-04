@@ -15,6 +15,7 @@ players: 2
 observe: on
 ai p2: hard 1AlliedBalanced
 faction: Allies Soviet
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: find cy AlliedConstructionYard at 1600 1200
 0: spawn af p2 AlliedAirfield near cy 0 450
 0: spawn v1 p2 AlliedAntiGroundAircraft near cy -100 600

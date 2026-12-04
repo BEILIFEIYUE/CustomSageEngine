@@ -1,0 +1,69 @@
+# toggle_reload (E145 12-04, the weapon package one: claude_docs/wpnpkg_1204.md; BHR-1 / R45C-1 / R45C-2 / T26B-2 / T26B-3 / T26B-4,
+# the original's bug B-1 and quirk B-2). Rules 4, as the original: a toggle's switch (7CB660 -> 7A8420, E1 + E2) with
+# ReloadAllWeaponsOnToggle reloads its unit's weapons with a clip from the switch, loaded or reloading (bug B-1: 609B20 enters the
+# reload again); a weapon without a clip does not reload (and takes no reload from the one before). The switches are at the
+# command frame. test26 (E3): the Guardian's cannon 27-28 after its painter is off, the painter at once; the Peacekeeper's first
+# shot 15-16 after its shield is down; the Tank Bounty Hunter reloads digging in and coming out, its first shot +12..+18 out; the
+# Tesla trooper (ReloadAllWeaponsOnToggle false) does not reload. Dug in, NO_COLLISIONS the frame after (B-2, ours already); out, off
+# at the switch (GGC_RA3_SPIDER_NOCOLL_OLD=1: the frame after). GGC_RA3_TOGGLE_RELOAD_OLD=1 (the package's o run, and the HEAD): no
+# reload, the painter after the cannon's reload. The frames: E145's calibrations wpc2 / wpc3 (d / o). Recorded: ours aims 2 frames
+# later than the original after a switch (the painter +4, not +2); the Tank Bounty Hunter fires from its hole (NO_ATTACK not
+# kept: WP-row, not this package).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech3 near gd 120 0 facing 180
+0: spawn pk me AlliedAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn b1 enemy AlliedBarracks near pk 130 0 facing 180
+0: spawn tk me JapanAntiVehicleInfantry near start -420 250 facing 0
+0: spawn h3 enemy SovietAntiVehicleVehicleTech3 near tk 140 0 facing 180
+0: spawn ts me SovietHeavyAntiVehicleInfantry near start -420 500 facing 0
+0: spawn b2 enemy AlliedBarracks near ts 100 0 facing 180
+0: everyone stance HOLD_FIRE
+2: h1 stop
+2: h3 stop
+10: gd attack h1
+10: pk attack b1
+10: tk attack h3
+10: ts attack b2
+# the Guardian: its painter on at 100 (fires at once: no clip), off at 148 (its cannon reloaded from 148: B-1, it was loaded)
+100: gd ability RA3_SpecialPower_ToggleTargetPainter
+100: measure gd
+104: expect gd shots = 0
+105: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
+148: gd ability RA3_SpecialPower_ToggleTargetPainter
+148: measure gd
+148: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd status IS_RELOADING_WEAPON
+174: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd status IS_RELOADING_WEAPON
+175: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 0
+176: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
+153: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
+# the Peacekeeper: its shield up at 100 (no weapon), down at 139: its shotgun reloaded from 139
+100: pk ability RA3_SpecialPower_ToggleRiotShield
+139: pk ability RA3_SpecialPower_ToggleRiotShield
+139: measure pk
+139: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk status IS_RELOADING_WEAPON
+153: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk status IS_RELOADING_WEAPON
+154: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk shots = 0
+155: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk shots = 1
+142: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect pk shots = 1
+# the Tank Bounty Hunter: dug in at 100, out at 160 (its bazooka reloaded from 160)
+100: tk ability RA3_SpecialPower_ToggleSpiderHole
+100: expect tk status IN_SPIDER_HOLE
+100: expect tk nostatus NO_COLLISIONS
+101: expect tk status NO_COLLISIONS
+160: tk ability RA3_SpecialPower_ToggleSpiderHole
+160: measure tk
+160: expect tk nostatus IN_SPIDER_HOLE
+160: ifr4new GGC_RA3_SPIDER_NOCOLL_OLD expect tk nostatus NO_COLLISIONS
+160: ifr4old GGC_RA3_SPIDER_NOCOLL_OLD expect tk status NO_COLLISIONS
+161: expect tk nostatus NO_COLLISIONS
+172: expect tk shots = 0
+179: expect tk shots >= 1
+# the Tesla trooper: its toggle reloads nothing (ReloadAllWeaponsOnToggle false)
+100: ts ability RA3_SpecialPower_ToggleShortCircuit
+140: ts ability RA3_SpecialPower_ToggleShortCircuit
+141: expect ts nostatus IS_RELOADING_WEAPON
+200: quit

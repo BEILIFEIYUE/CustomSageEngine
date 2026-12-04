@@ -68,8 +68,11 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3ShapeTest.h"
 #include "GameLogic/Weapon.h"
+#include "Common/SageAssetManager.h"	// OpenCNC (rules 4, E145 12-04, K-3) a victim's ShockwaveResistance, from its GameObject
+#include "Common/SageTokenized.h"
 
 #include <cmath>
+#include <map>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -1382,6 +1385,64 @@ public:
 	}
 };
 
+// OpenCNC (rules 4, E145 12-04, the weapon package one: the shock wave's K-1..K-4; claude_docs/wpnpkg_1204.md; r46_result_B 3-(4),
+// r45_result_C-cont 8.3) each part with its _OLD switch (=1: as before)
+static Bool ra3ShockKindsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_KINDS_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+static Bool ra3ShockSourceOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_SOURCE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+static Bool ra3ShockResistOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESIST_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+static Bool ra3ShockFaceOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_FACE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+/// (E145 12-04) GGC_RA3_EFFECTS=2: each throw's numbers too (prints only)
+static Bool ra3ShockLog()
+{
+	static const Bool on = getenv("GGC_RA3_EFFECTS") != nullptr && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	return on;
+}
+/// (rules 4, E145 12-04, K-3; GOA-2 / G2-2: the GameObject's +0xE0, 778D00 / 7175A0 E1) the object's ShockwaveResistance (the
+/// schema's default 0; the data: 90 for 70 objects, 120 for the 6 repair drones), from its GameObject (each template once)
+static Real ra3ShockResistanceOf(const Object *obj)
+{
+	if (obj == nullptr || TheSageAssetManager == nullptr)
+		return 0.0f;
+	struct Known
+	{
+		AsciiString name;
+		Real value;
+	};
+	static std::map<const ThingTemplate *, Known> s_known;
+	const ThingTemplate *t = obj->getTemplate();
+	const std::map<const ThingTemplate *, Known>::const_iterator it = s_known.find(t);
+	if (it != s_known.end() && it->second.name == t->getName())
+		return it->second.value;
+	Real value = 0.0f;
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	const Sage::Asset *listed = TheSageAssetManager->find("GameObject", t->getName().str());
+	const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
+	if (go != nullptr && db.ensureData(go))
+		value = Sage::TokenObject::root(*go).getNumber("ShockwaveResistance");
+	Known &k = s_known[t];
+	k.name = t->getName();
+	k.value = value;
+	return value;
+}
+/// (rules 4, E145 12-04, K-3) the attribute type RESIST_KNOCKBACK (the schema's order, E2)
+static const Int RA3_RESIST_KNOCKBACK = 10;
+
 // --- Shock: Red Alert 3 MetaImpactNugget: a shock wave that throws infantry down -------------------------
 class ShockEffect : public WeaponEffect
 {
@@ -1396,6 +1457,7 @@ public:
 	UnsignedInt m_stunTime = LOGICFRAMES_PER_SECOND;            ///< lying, once landed (Red Alert 3 ShockStunnedTime: 1 s)
 	UnsignedInt m_standTime = LOGICFRAMES_PER_SECOND * 3 / 2;   ///< getting up (ShockStandingTime: 1.5 s)
 	WeaponObjectFilter m_filter;
+	WeaponObjectFilter m_killFilter;   ///< (rules 4, E145 12-04, K-3) KillObjectFilter: those it kills, not throws (the data: none)
 
 	static void parseFilter(INI *ini, void *instance, void *store, const void *)
 	{
@@ -1416,6 +1478,7 @@ public:
 			{ "StunTime",    INI::parseDurationUnsignedInt,  nullptr, offsetof( ShockEffect, m_stunTime ) },
 			{ "StandTime",   INI::parseDurationUnsignedInt,  nullptr, offsetof( ShockEffect, m_standTime ) },
 			{ "Filter",      parseFilter,                    nullptr, offsetof( ShockEffect, m_filter ) },
+			{ "KillFilter",  parseFilter,                    nullptr, offsetof( ShockEffect, m_killFilter ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -1429,9 +1492,46 @@ public:
 		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID, const Coord3D *pos)
 		{
+			// OpenCNC (rules 4, E145 12-04, the weapon package one: K-3; R46B-7, r44 C 8.11: 7ADC50 E1) first its KillObjectFilter (the
+			// data: none): one that passes it (against the source's player) is killed (79EA50: UNRESISTABLE, NORMAL), not thrown; then
+			// RESIST_KNOCKBACK (attribute 10; the data: none) on it draws Rand(0, 0.999) (600B10): r or less, not thrown.
+			// GGC_RA3_SHOCK_RESIST_OLD=1: neither
+			const Bool ra3ResistOn = ra3ShockResistOn();
+			Real ra3Resist = 0.0f;
+			if (ra3ResistOn)
+			{
+				if (m_killFilter.isSet() && source != nullptr && m_killFilter.matches(victim, source))
+				{
+					if (!victim->isEffectivelyDead())
+						victim->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+					return;
+				}
+				Real fold = 0.0f;
+				if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
+					if (pool->fold(RA3_RESIST_KNOCKBACK, fold))
+					{
+						ra3Resist = fold;
+						if (GameLogicRandomValueReal(0.0f, 0.999f) <= ra3Resist)
+							return;
+					}
+			}
 			// infantry is thrown; vehicles and buildings stand (what flies, the dead and projectiles too)
-			if (!victim->isKindOf(KINDOF_INFANTRY) || victim->isAirborneTarget() || victim->isKindOf(KINDOF_PROJECTILE) ||
-			    victim->isEffectivelyDead())
+			// OpenCNC (rules 4, E145 12-04, the weapon package one: K-1; R46B-6: 778D00 / 771420 do not look at INFANTRY, E1; the user's
+			// test in the original 12-01, E3: vehicles are thrown) any kind it reaches (its filters say whom: the King Oni's blows only
+			// infantry, the magnetic singularity no infantry nor aircraft) is thrown the same way: only an aircraft off the ground and
+			// one inside something stand (and, ours, projectiles and the dead). Nor (STAND-IN, round 47's question) a building (ours
+			// have physics: the shotguns' blasts threw the barracks and the power plant of debris_t22g2; the original's t22g-2, E3: the
+			// buildings broke and their debris lay as with infantry only thrown) nor KindOf UNATTACKABLE / INERT (the query's, E0 for
+			// MetaImpact's own 7BEF50: as the DamageNugget's blast 7BE8D0 / 9970F0, E1). GGC_RA3_SHOCK_KINDS_OLD=1: infantry only
+			if (ra3ShockKindsOn())
+			{
+				if ((victim->isKindOf(KINDOF_AIRCRAFT) && (victim->isAirborneTarget() || victim->isSignificantlyAboveTerrain())) ||
+					victim->getContainedBy() != nullptr || victim->isKindOf(KINDOF_PROJECTILE) || victim->isEffectivelyDead() ||
+					victim->isKindOf(KINDOF_STRUCTURE) || victim->isKindOf(KINDOF_UNATTACKABLE) || victim->isKindOf(KINDOF_INERT))
+					return;
+			}
+			else if (!victim->isKindOf(KINDOF_INFANTRY) || victim->isAirborneTarget() || victim->isKindOf(KINDOF_PROJECTILE) ||
+				victim->isEffectivelyDead())
 				return;
 			PhysicsBehavior *physics = victim->getPhysics();
 			if (!physics)
@@ -1445,6 +1545,33 @@ public:
 			if (m_skipStunned && !restunOld &&
 			    (physics->ra3InFlight() || (physics->getIsStunned() && victim->isSignificantlyAboveTerrain())))
 				return;
+			// OpenCNC (rules 4, E145 12-04: K-3; r45 C 8.3-2 / 3: 778D00 E1, the GameObject's +0xE0) ShockwaveResistance 100 or more
+			// (its own or its container's: the repair drones' 120) not thrown; RESIST_KNOCKBACK r 1 or more: not either
+			if (ra3ResistOn && (ra3ShockResistanceOf(victim) >= 100.0f || ra3Resist >= 1.0f ||
+				(victim->getContainedBy() != nullptr && ra3ShockResistanceOf(victim->getContainedBy()) >= 100.0f)))
+				return;
+			// OpenCNC (rules 4, E145 12-04, the weapon package one: K-2; R46B-5: 7ADC50 / 742E30 E1) the taper's distance and the
+			// push's way from its source (the firing Weapon's owner: a weapon of the shooter's own its shooter as it is now, a
+			// projectile's warhead the projectile at its detonation, a death / collision / ability weapon's its object), not from where
+			// it hit: they differ for a weapon fired straight that does not hit at the shooter (the King Oni's rush, Yuriko's blast at
+			// a target), the distance then the positions' (778D00) and the taper without its lower bound (push <= 0: nothing, the
+			// STAND-IN below kept: the pull towards the source, a taper under 0, not seen in a recording yet). Where the source is
+			// where it hit (shotguns, warheads, death weapons) as before. Without the source (gone): from the hit (STAND-IN: the
+			// original's 7ADC50 throws none then, but ours runs a delayed throw later, the source maybe gone by then).
+			// GGC_RA3_SHOCK_SOURCE_OLD=1: from the hit, as before
+			const Coord3D *from = pos;
+			Bool fromSource = FALSE;
+			if (source != nullptr && source != victim && ra3ShockSourceOn())
+			{
+				const Coord3D *sp = source->getPosition();
+				if (sp->x != pos->x || sp->y != pos->y || sp->z != pos->z)
+				{
+					const Real sx = victim->getPosition()->x - sp->x, sy = victim->getPosition()->y - sp->y, sz = victim->getPosition()->z - sp->z;
+					dist = sqrtf(sx * sx + sy * sy + sz * sz);
+					from = sp;
+					fromSource = TRUE;
+				}
+			}
 			// as the engine's shock waves: weaker towards the edge, down to TaperOff. (P2, the ballistic flight: 778D00's
 			// min(1, 1 - dist / Radius + TaperOff))
 			const Bool ballistic = PhysicsBehavior::ra3Ballistic(victim);
@@ -1454,13 +1581,22 @@ public:
 			if (ballistic)
 			{
 				taper = 1.0f - f + m_taperOff;
+				if (fromSource)	// (E145 12-04, K-2: 778D00's min(1, 1 - dist / Radius + TaperOff), no lower bound)
+					taper = 1.0f - (m_radius > 0.0f ? dist / m_radius : 0.0f) + m_taperOff;
 				taper = taper > 1.0f ? 1.0f : taper;
 			}
+			if (ra3ResistOn && ra3Resist > 0.0f)
+				taper *= 1.0f - ra3Resist;	// (E145 12-04, K-3: 778D00's (1 - r) x strength x taper)
 			const Real push = m_amount * taper / LOGICFRAMES_PER_SECOND;
 			if (push <= 0.0f)
 				return;
 			// away from where it hit (from the shooter when it hit there: shotguns), else the way the shooter faces
 			Real dx = victim->getPosition()->x - pos->x, dy = victim->getPosition()->y - pos->y;
+			if (fromSource)	// (E145 12-04, K-2) away from its source
+			{
+				dx = victim->getPosition()->x - from->x;
+				dy = victim->getPosition()->y - from->y;
+			}
 			Real len = sqrtf(dx * dx + dy * dy);
 			if (len < 0.01f && source && source != victim)
 			{
@@ -1475,6 +1611,14 @@ public:
 				dy = facing->y;
 				len = 1.0f;
 			}
+			// OpenCNC (rules 4, E145 12-04, the weapon package one: K-4; r45 C 8.3-4: 778D00 E1) infantry turns to face where it is
+			// thrown from before it is thrown (atan2 of the way back); a vehicle does not. GGC_RA3_SHOCK_FACE_OLD=1: not
+			if (victim->isKindOf(KINDOF_INFANTRY) && ra3ShockFaceOn())
+				victim->setOrientation(atan2f(-dy, -dx));
+			if (ra3ShockLog())
+				fprintf(stderr, "[ra3effects]   shock %s %u from %s %u%s: dist %.2f taper %.3f push %.3f r %.2f\n", victim->getTemplate()->getName().str(),
+				  (unsigned)victim->getID(), source ? source->getTemplate()->getName().str() : "(none)", source ? (unsigned)source->getID() : 0u,
+				  fromSource ? " (its place)" : "", dist, taper, push, ra3Resist);
 			Coord3D v;
 			v.x = dx / len * push;
 			v.y = dy / len * push;
@@ -1490,6 +1634,8 @@ public:
 				const Real hx = victim->getPosition()->x - pos->x, hy = victim->getPosition()->y - pos->y;
 				if (hx * hx + hy * hy < 0.0001f)
 					fromZ = source && source != victim ? source->getPosition()->z + source->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f : mid;
+				if (fromSource)
+					fromZ = from->z;	// (E145 12-04, K-2: its middle less the source's position)
 				const Real dz = mid - fromZ;
 				const Real len3 = sqrtf(len * len + dz * dz);
 				v.x = dx / len3 * push;

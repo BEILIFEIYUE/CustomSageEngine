@@ -1,0 +1,43 @@
+# newunit_firstshot (E145 12-04, the weapon package one: claude_docs/wpnpkg_1204.md; WPN-3 / R44-A5 / R44C-25 / T26B-1). Rules 4, as
+# the original (Weapon_ctor 6FE7D0: a new weapon's clip 0; WeaponInitState 742470: InstantLoadClipOnActivate full, else 725830: a clip
+# not full -> its reload; E1 + E2, t44w 57 / 57 E3; test26 W-12: a new Guardian's first shot 29 frames after it is made, E3): a unit made
+# (here spawned at frame 0) reloads first. A Guardian at an Apocalypse tank: reloading 0..26 (status 15), its first shot at 27 (the
+# original +29: reload 27 + aim 2; ours aims its turret meanwhile, recorded WP3); a Peacekeeper at a barracks: its first at 15 (reload
+# 1 s); a Tank Bounty Hunter at an Apocalypse: at 16 (its reload drawn 13, aim 3). GGC_RA3_INSTANT_CLIP_OLD=1 (the package's o run, and
+# the HEAD): full clips, the first shots at 4 / 3 / 6. The frames: E145's calibration wpc1 (d / o).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn g me AlliedAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn h enemy SovietAntiVehicleVehicleTech3 near g 120 0 facing 180
+0: spawn pk me AlliedAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn b enemy AlliedBarracks near pk 130 0 facing 180
+0: spawn tk me JapanAntiVehicleInfantry near start -420 250 facing 0
+0: spawn h2 enemy SovietAntiVehicleVehicleTech3 near tk 140 0 facing 180
+0: everyone stance HOLD_FIRE
+0: measure g
+0: measure pk
+0: measure tk
+1: g attack h
+1: pk attack b
+1: tk attack h2
+1: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect g status IS_RELOADING_WEAPON
+26: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect g status IS_RELOADING_WEAPON
+27: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect g shots = 0
+28: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect g shots = 1
+14: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect pk status IS_RELOADING_WEAPON
+15: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect pk shots = 0
+16: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect pk shots = 1
+16: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
+17: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
+1: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g nostatus IS_RELOADING_WEAPON
+4: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g shots = 0
+5: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g shots = 1
+3: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect pk shots = 0
+4: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect pk shots = 1
+6: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
+7: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
+60: expect g shots = 2
+70: measure g report
+71: quit

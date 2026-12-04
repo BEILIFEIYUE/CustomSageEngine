@@ -14,6 +14,7 @@
 #   start position for the carrier, as air3_reload.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: money 20000
 0: spawn af me AlliedAirfield near start 0 300 facing 270

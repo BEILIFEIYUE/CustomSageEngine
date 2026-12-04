@@ -2140,6 +2140,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// OpenCNC (E145 12-04, the weapon package one; TEST-ONLY: only this scenario runner reaches it, never a replay, a game, an AI's or
+	// a network game) "loadclips": every weapon made from now on starts with its clip full, as before WPN-3 (Weapon::ra3StartNew:
+	// the original's new weapon starts empty and reloads, 742470), for the scenarios whose units must be ready from their making
+	// (their tests are of something else; WPN-3's own: newunit_firstshot.txt); "loadclips off": not any more. Written
+	// "0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips" before a scenario's first command (the old way loads them anyway). It only
+	// sets a flag the making reads (Weapon::ra3SetScenarioLoadedClips): no random value drawn, no reload, status or timer touched
+	if (w[0] == "loadclips")
+	{
+		const Bool on = !(w.size() >= 2 && w[1] == "off");
+		Weapon::ra3SetScenarioLoadedClips(on);
+		scn("t=%u line %d: loadclips %s", t, c.line, on ? "on" : "off");
+		return;
+	}
 	if (w[0] == "spawn" && w.size() >= 5)
 	{
 		// (R5.8) neutral: the map's neutral player (a civilian building); (R7.8 (4)) p<k>: the k-th slot's

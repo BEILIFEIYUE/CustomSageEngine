@@ -6,6 +6,7 @@
 # Before (GGC_RA3_WEAPON14_OLD=1): it left its aiming at once to go after it, and fired later.
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as stances.txt); without graphics: -headless -noFPSLimit.
 # (F-1 step 2a, the user 11-11) line 35 for rules 2 / 3 only, lines 36 / 37 for rules 4 inserted: those below 2 down (38 -> 40, 44 -> 46)
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn s1 me SovietAntiNavyShipTech1 near start -420 -400 facing 0
 0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near s1 150 0 facing 0

@@ -1,0 +1,32 @@
+# shock_kinds (E145 12-04, the weapon package one: claude_docs/wpnpkg_1204.md; the shock wave K-1 / K-4: R46B-6, r45_result_C-cont
+# 8.3). Rules 4, as the original (778D00 / 771420 do not look at INFANTRY, E1; the user's test in the original 12-01: vehicles are
+# thrown, E3): the Peacekeeper's shotgun (its MetaImpact, no filter: centred on the shooter) throws a Hammer tank (ShockwaveResistance
+# 90: thrown all the same) as it throws infantry: paralysed from its landing on (15..56 here) and pushed some 16 away. And infantry
+# turns to face where it is thrown from first (778D00: atan2 of the way back, E1): a conscript 20 east of a Peacekeeper, facing east,
+# faces west (180) once thrown. GGC_RA3_SHOCK_KINDS_OLD=1: infantry only, the Hammer stands; GGC_RA3_SHOCK_FACE_OLD=1: the conscript
+# keeps its facing (0). Both Peacekeepers' first shots after their first reload (WPN-3: at 15; GGC_RA3_INSTANT_CLIP_OLD=1: at 7).
+# The frames: E145's calibrations wpc1 / wpc3 (d / o).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p1 me AlliedAntiInfantryInfantry near start -420 0 facing 0
+0: spawn v enemy SovietAntiVehicleVehicleTech1 near p1 60 0 facing 90
+0: spawn p2 me AlliedAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn e enemy SovietAntiInfantryInfantry near p2 20 0 facing 0
+0: everyone stance HOLD_FIRE
+2: v stop
+2: e stop
+3: measure v
+3: measure e
+5: p1 attack v
+5: p2 attack e
+20: ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v disabled PARALYZED
+20: ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v enabled
+40: ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v moved > 10
+40: ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v moved = 0
+20: expect e disabled PARALYZED
+20: ifr4new GGC_RA3_SHOCK_FACE_OLD expect e facing = 180
+20: ifr4old GGC_RA3_SHOCK_FACE_OLD expect e facing = 0
+60: report v e
+61: quit

@@ -11,6 +11,7 @@
 # throws it again, the third no longer reaches it (healed, so it lives)
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
 # the flat grass north of the bay: "start" is this point)
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
 0: spawn k1 enemy SovietAntiInfantryInfantry near pk 25 0 facing 180
