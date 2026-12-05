@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · RY4 电脑局固定人格（E145 RY4 fixed personality）：三个电脑局定成 1SovietBalanced，回到原来要测的行为；两个电脑局按击飞掀车辆重新标定
+- **现象**：随机包之后 ai_demolish_wall、ai_passive_target、sp_ai_leap 的电脑人格抽成了 AirMarshall，原来要测的行为（BalancedCleanup 拆墙、顺路打被动目标、s4 跳到维和兵群里）不出现了，RP21 当时只好按 AirMarshall 的行为改了期望。武器包一（K-1：车辆也会被掀）之后，ai_kickbacks_seen 的两个技能提前用掉，ai_leap_spot 的 s4 一落地就被霰弹掀离落点，两个场景一直红着（当时只记录）。
+- **改动**（只改场景）：
+  - 三个场景改输入：`ai p2: hard` → `ai p2: hard 1SovietBalanced`，人格固定下来。
+  - 这三个场景的新做法行（RP21 / YD21 那几行）按回来的行为重新标定：
+    - 拆墙：BalancedCleanup 从 t 2789 起 DEMOLISH_WALL，到 3200 墙剩 107，场院到 3400 只剩 37 %；
+    - 被动目标：先打掉油井 tc，tb 一直没被看到；
+    - 跳跃：s4 在 t 2480–2620 之间跳。
+  - ai_kickbacks_seen 48 / 52 / 54、ai_leap_spot 41：旧行放到 ifr4old GGC_RA3_SHOCK_KINDS_OLD 下，新行放到 ifr4new 下。单开这个开关 = 1 旧行全过，这就是隔离证据。新值：两个技能在 t 2570 前后交战时用掉；s4 在 t 2490 落在 3785 1715，所以改成落地那一帧查。
+  - 所有 ifr4old 行原样保留。
+- **核对 e145ry4c**（HEAD 程序，不编译）：
+  - d：五个场景全绿；
+  - GGC_RA3_SHOCK_KINDS_OLD=1：ai_kickbacks_seen 和 ai_leap_spot 全绿；
+  - RP / YD 八个开关全 = 1（o8，只记录）：只剩 ai_kickbacks_seen 两行 YD 旧行不过（这个场景的输入没改，跟本次修改无关）。
+
 ### 红警 3 · 武器包二（E145 weapon package two）：在动不开火、瞄准点按时机重选、波能炮蓄力和开火伤害乘数
 - **现象**：我们没有原版"在动不给开火请求"的门（CanFireWhileMoving / MeleeWeapon）；接触点一律在弹体发射时选（抽签次数和时机都不是原版的：PER_SHOT 原版 N 发抽 N + 1 次、PER_CLIP 一弹匣一次）；波能炮塔没有蓄力（ChargeWeaponUpdate 没导入），每炮都等满 3 秒、伤害 ×1；PrematureDischarge 用修改器池打折。
 - **依据**：DEFERRED WPN-1 / WPN-2 / BHR-2、R44C-18 / R44C-19、R45C-3 / 4 / 5（759DF0 / 7AD200、747810 和它的六个调用点、73C140 / 7AD3E0 / 7423E0 / 742380 / 7AD680，E1 + E2）；r44_result_C-续 8.3 / 8.4、r45_result_C-续 8.2。
