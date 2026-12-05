@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 构建 · 主线程栈 8 MB（E153，协调方决定 A，9A 之前单独提交）：红警 3 导入的递归原来贴着 1 MB 栈的边
+- **现象**：9A 的导入改动让载入在导入盟军基地车时随机崩（exit 139，err 停在 `[ra3power] RA3_SpecialPower_UnpackReplaceSelf` 之后，GGC_CRASH_TRACE 也打不出一行）。
+- **原因**：链接器缺省主线程栈保留量 1 MB；Importer::object（SageObjectImport.cpp，约 5400 行的单函数）每层约 155 KB 栈，盟军基地车那条链（AlliedAntiVehicleVehicleTech3CannonNode…）递归 6 层，最深入口已用 999–1004 KB，只剩几 KB；ASLR 让栈起点每次差 1–3 KB，所以帧稍一变大就随机栈溢出（异常处理函数自己也没栈，故无 trace）。诊断 diag4 / diag5（Importer::object 入口探针）：HEAD + 探针 1 MB 下 3 次崩 1 次，9A + 探针 3/3 崩，改 8 MB 后 6/6 过。HEAD 本身就在边上，玩家载入也可能随机崩。
+- **改动**：xmake/targets.lua 的 target("z_generals") 加 `add_ldflags("/STACK:8388608", {force = true})`（只改保留量，提交量仍 4 KB，用多少提交多少）。别的链 z_gameengine 的程序（guiedit、WorldBuilderZH、mapcachebuilder、imagepacker）不走红警 3 导入，不改。
+- **核对**：冒烟 e153smokestk（h：E152 登记的 e152smokecmb6 的 d）：exe 头 stack reserve = 800000；将军录像 test1 / 6v6 / 6v6m2 / test1x / 6v6x 0 bad，规则 3 m2n / m3n / m3b 0 差，m3f* / m4n d = h；d 对 h：g3 128 / g4 128 / br 13 / ai 21 / ax 340 / sg 18 CRC 与失败行全 0 差；没有非 0 退出；无新警告（0 个文件重编，只重链接）；载入日志无新错误行。
+- **以后**：拆 Importer::object（帧 155 KB）和「其它游戏导入时量一次栈」记 DEFERRED（协调方记）。9A 在 object() 里新加的三处改成不内联的帮助函数（B）。
+- **改动文件**：xmake/targets.lua；DEVLOG.md。
+
 ### 红警 3 · 电脑战斗状态包（E152 package 8B）：队伍微操的 COMBAT / CLEANUP / SIEGE / GATHER / ALPHA_STRIKE 照原版、实力比与查询照原版
 - **现象**：电脑队伍微操（E89）进了 COMBAT / SIEGE / GATHER 不下令，CLEANUP 按旧规则，SIEGE 从不进；+0x23C 实力比用 strengthAt 的身价比（对第三方单位不计身价 → 无穷大，被打有目标时总进 CLEANUP）；ALPHA_STRIKE 只有工程师那条；查询不加目标包围圆、不看迷雾。
 - **依据**：r43_result_C 2-(a)..(h) / -续 7（R43C-1..8、R43C-10：8D5D90 / 8CDF20 / 8A4A20 / 8CE480 / 8ACCD0 / 8CDA90 / 8C6780 / 888930，E1 + E2）、R44A-23（RATE_OF_FIRE，E1）。设计稿 claude_docs/aicombat_los_1205.md 第五节 8B、第九节（原版 bug）、第十五节（标定）。

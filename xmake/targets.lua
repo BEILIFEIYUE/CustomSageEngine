@@ -1702,6 +1702,11 @@ target("z_generals")
     add_ldflags("/subsystem:windows", {force = true})
     add_ldflags("/NODEFAULTLIB:libci.lib", {force = true})
     add_ldflags("/MANIFEST:NO", {force = true})
+    -- OpenCNC (E153 12-05): the main thread's stack reserve 8 MB, not the linker's 1 MB. The RA3 import's Importer::object
+    -- (SageObjectImport.cpp, one function of ~5400 lines) takes ~155 KB of stack a level and the Allied construction yard's
+    -- chain (AlliedAntiVehicleVehicleTech3CannonNode...) goes 6 levels deep: ~1004 KB of 1024 KB, so the load crashed now and
+    -- then (the stack's start moves by a few KB with ASLR) as soon as a change made that frame a little bigger
+    add_ldflags("/STACK:8388608", {force = true})
 target_end()
 
 target("z_guiedit")
