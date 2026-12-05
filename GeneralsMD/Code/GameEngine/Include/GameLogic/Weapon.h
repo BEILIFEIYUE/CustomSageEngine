@@ -966,6 +966,8 @@ public:
 	Bool ra3PreFireRequestMatured( const Object *source, const Object *victim );
 	/// (rules 4, round 24 D (a)) 759DF0 held this frame (the request, +96): ra3PreFireRequestMatured's
 	void ra3NoteRequest() const;
+	/// OpenCNC (rules 4, E148 12-05, 4C AttackAssist: 7C4400 reads the weapon's request byte +0x60) the last frame of ra3NoteRequest
+	UnsignedInt ra3RequestFrame() const { return m_ra3RequestFrame; }
 	/// OpenCNC (IDA round 14, 14.2.1: 6FED50): a FinishAttackOnceStarted weapon finishing what it began: aiming (PreFire),
 	/// aimed and not fired yet, or still in Fire (its FiringDuration after the shot). The unit's attack then stays at it
 	/// though the target goes out of range, and waits for it when the target dies (AIStates)

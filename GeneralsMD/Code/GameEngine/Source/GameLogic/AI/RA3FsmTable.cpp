@@ -3456,6 +3456,9 @@ const SageFsm::MachineDef *attackChild( Int mode, Int slot, const Object *target
 /// root's enter writes the goal for such an order (RA3UnitAttackObjectState), as order10 does after it
 void endAttack( Object *obj )
 {
+	// OpenCNC (rules 4, E148 12-05, 4C: 72AD40 from the attack object / force attack object states' exits) an assist ends with
+	// its attack root (STAND-IN: any attack root's end). GGC_RA3_ATTACK_ASSIST_OLD=1: nothing (assistStop)
+	RA3WeaponStatuses::assistStop( obj );
 	if ( AIUpdateInterface *ai = obj->getAI() )
 	{
 		ai->setCurrentVictim( nullptr );

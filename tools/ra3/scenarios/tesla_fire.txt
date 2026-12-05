@@ -1,0 +1,41 @@
+# tesla_fire (E148 12-05; the launch-point and garrison package C, step 1: the AP3-12 diagnosis, claude_docs/drwpkg_1204.md 5-1).
+# AP3-12: "our Tesla coil does not fire at a tank even with power" (E79 cal 3 / 4; tesla_powerdown's c9 note). The coil
+# (SovietBaseDefenseAdvanced: SovietBaseDefenseAdvancedTeslaGun, WeaponSlotHardpoint 1, AcceptableAimDelta 360, range 350,
+# PreAttackDelay 2.5 s = 38 frames, ClipSize 1, RequiredAntiMask ANTI_GROUND ANTI_STRUCTURE ANTI_WATER ANTI_SUBMERGED; AIUpdate +
+# OffensiveStructureAIStateMachine) with enough power and a Guardian tank 250 away (HOLD_FIRE), 120 frames on its own, then
+# told to attack a second one 200 away on the other side, 120 frames more. The control: a sentry gun c9 (fired in
+# tesla_powerdown) at its own Guardian 150 away, 800 from the coil. The HEAD exe, no change: a diagnosis, its expectations
+# tell which part fails (the suspects, in order: (1) too short a test; (2) the RequiredAntiMask import; (3) the Hardpoint
+# slot + the structure AI's path to no fire request; (4) the PreAttack not advancing on our structures). Run with
+# RA3_REPORT_AI=1 (AI state, victim, weapon status), GGC_RA3_ATTACK_DEBUG=SovietBaseDefenseAdvanced, GGC_RA3_FSM_LOG=1.
+# Power (E79 cal 1): the start 100, a Soviet power plant 100, a coil uses 75, a sentry gun 25.
+# Run 12-05 (HEAD 9dab666c1, e148t1): the coil fires (ev full at 60, 30 left at 75, dead before 120; ev3 dead before
+# 240): AP3-12 was the short test (suspect 1), not the engine. The lines now ask for the Guardians gone (dead).
+# Map: -ra3skirmish map_mp_2_feasel1 (as tesla_powerdown); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn p2 me SovietPowerPlant near start -250 900 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn c9 me SovietBaseDefenseGround near start -500 1400 facing 0
+5: expect power enough
+5: expect c1 enabled UNDERPOWERED
+5: expect c9 enabled UNDERPOWERED
+16: spawn ev enemy AlliedAntiVehicleVehicleTech1 near c1 250 0 facing 180
+16: ev stance HOLD_FIRE
+16: spawn ev2 enemy AlliedAntiVehicleVehicleTech1 near c9 150 0 facing 180
+16: ev2 stance HOLD_FIRE
+every 15: report c1 c9 ev ev2
+# part A: the coil on its own (its first shot: 16 + acquiring + 38 PreAttack; 120 leaves it 104 frames)
+120: expect c9 enabled UNDERPOWERED
+120: expect c1 enabled UNDERPOWERED
+120: expect ev2 health < 480
+120: expect ev gone
+# part B: the coil told to attack a second Guardian
+121: spawn ev3 enemy AlliedAntiVehicleVehicleTech1 near c1 -200 0 facing 0
+121: ev3 stance HOLD_FIRE
+122: c1 attack ev3
+every 15: report ev3
+240: expect c1 enabled UNDERPOWERED
+240: expect ev3 gone
+242: quit

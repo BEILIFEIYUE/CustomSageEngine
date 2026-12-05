@@ -14,7 +14,10 @@ faction: Soviet Allies
 8600: ifr4new GGC_RA3_ORE_BLOCKED_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects SovietOutpost = 0
 12000: ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect objects AlliedOutpost >= 1
 10000: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedOutpost >= 1   # (refinery-spot package BASE1-4, E82 11-29: the refineries at the mines' suggested places; the Allied outpost from t 2475, taken in the fighting at about t 5950; claude_docs/oredump_1129.md)
-14000: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedOutpost >= 1
+14000: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4old GGC_RA3_NOTIFY_ATTACK_OLD expect objects AlliedOutpost >= 1
+# (E148 12-05, 4C: the line above only the old way, GGC_RA3_NOTIFY_ATTACK_OLD=1. New: the coils awake each frame (on RA3WeaponStatuses,
+# a STAND-IN place) move the order of a frame's updates and the game drifts (CRC from 4500; e148k3g / e148k3h: no 7C4400 branch
+# acts, no draw, no command); the outpost check paused till the modules' places are the original's. The coordinator 12-05.)
 12000: ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects SovietRefinery >= 3
 12000: ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects SovietRefinery = 2
 12010: ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD quit

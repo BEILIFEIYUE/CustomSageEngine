@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 发射点和驻军包 C（E148 launch-point and garrison package C）：AttackAssist（线圈 / 光谱塔通知朋友、磁暴步兵协助），线圈哑火前半照复刻
+- **现象**：我们没有 NotifyWhenAttackingBehavior / AttackAssistResponseBehavior：线圈、光谱塔开火时不叫半径内的朋友（磁暴步兵 / 磁暴坦克 / 海蝎 / 别的线圈、光谱塔）来协助；线圈"忽略禁用"的尾巴（有 200 解低电、没 200 清目标转空闲 = 哑火前半、低电时重新断电）也没有。AP3-12"线圈有电也不打坦克"查明是 E79 的场景 45 帧查血太早（tesla_fire：第一炮在 60–75 帧），不是引擎问题。
+- **依据**：r45_result_B-续 四-(a)（7C4400，E2 + E1）、7C34D0 / 7C2E80 / 72AD40（R44B-14 / R41B-7，E1 + E2）、t26a 段 T（E3）；设计稿 claude_docs/drwpkg_1204.md 第五、八、十八、十九节，候选行 drwpkg_c_rows.txt。
+- **改动**：规则 4 下 2 个开关 GGC_RA3_NOTIFY_ATTACK_OLD（发起方）/ GGC_RA3_ATTACK_ASSIST_OLD（响应方）（全 = 1 同 HEAD），5 个源文件，**不加池类（790）**：两个行为挂在 RA3WeaponStatuses 上（导入写 RA3Notify* / RA3Assist*，存档版本 7）。发起方每帧（7C4400 逐行：按"要开火"或预攻翻转、半径内按名单找盟友通知、只 IgnoreDisabledStatus 的尾巴）；响应方 start（空闲或正打发起方 → 置 ObjectStatus、锁武器槽、AI 强制攻击发起方；发起方低电 → 解低电、置 200）/ stop（攻击根结束也调）。Weapon.h 加 ra3RequestFrame()。STAND-IN：更新位置在 RA3WeaponStatuses（不是原版自己模块，差一帧）；"要开火" = 本帧或上一帧有开火请求或 AI 有目标且 IS_ATTACKING；盟友目标用强制攻击；WeaponSlotID 不比；AcceptableFriends 只用 IncludeThing + 盟友；光谱塔连线不画；哑火后半不做（R47-T26A-1 / -2）。
+- **场景**：新 tesla_fire（线圈会打，两辆守护者先后被打死）、prism_link（p1 预攻时 p2 去打 p1；=1 不打）、tesla_assist（线圈开火时磁暴步兵被叫来协助、带 CHARGING_BASE_DEFENSES；=1 不来）。ai2 第 17 行（盟军前哨）改成只在旧做法下查（协调方代批）：新做法下线圈每帧醒（STAND-IN 位置）挪动了同帧更新次序、电脑局漂移（诊断：7C4400 没有任何一支起作用、没抽签、没发命令），等以后模块位置照原版再恢复。
+- **冒烟 e148k4s**（h 复用 500e51404 的 e150ocl1 登记，powers3 重跑 h）：编译过，无新警告；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差，m3f / m4n d = h；3 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 328 的 CRC 全 0 差）；g4 / ax 新红 0；d 的 CRC 变化只记录（g4 5、ax 3、br 1）。
+
 ### 红警 3 · OCL 包二（E150 OCL package 2）：质子对撞炮五边形（75D740）、SEND_IT_* 强度、RANDOM_FORCE 偏航、PRESERVE_LAYER、DONT_SET_PRODUCER、凝固轰炸信标自毁
 - **现象**：质子对撞炮五道光束起点不随炮位偏、落点随机（原版：起点向炮位偏四分之一、落点与起点同角度成五边形）；SEND_IT_UP / FLYING 强度用引擎的 0、多抽三签旋转；RANDOM_FORCE 偏航 0..2π 不看源朝向；OCL 物体总抄源物体的层、总设生产者；凝固轰炸信标的轰炸机全死了信标还活满 5 秒。
 - **依据**：R43B-6（7799B0 → 75D740，E1）、R43B-2（7BF320，E1）、7C0650（E1）、R45A-13（784940 → 770720 / 7AAD90，E1；CAF9D0 = 15，E2）；t26a 段 N（E3）。

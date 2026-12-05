@@ -8254,6 +8254,40 @@ std::string Importer::object(const Asset &go)
 				}
 				break;
 			}
+		// OpenCNC (rules 4, E148 12-05, the launch-point and garrison package C: AttackAssist; R44B-14 / R45B-9: 7C4400 / 7C34D0 /
+		// 72AD40, E1 + E2) a NotifyWhenAttackingBehavior (the initiator: the Tesla coil, the Spectrum tower) and an
+		// AttackAssistResponseBehavior (the responder: the coil, the Tesla trooper / tank, the Stingray), kept by this module (no
+		// module of their own: the pool table stays 790); read only under rules 4. STAND-IN: AcceptableFriends as its
+		// IncludeThing names (Relationship ALLIES), WeaponSlotID not written (ours: a slot a type)
+		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			for (const TokenObject &m : t.list("Behaviors"))
+			{
+				if (m.isType("NotifyWhenAttackingBehavior"))
+				{
+					behaviors += "    RA3NotifyRadius = " + num(m.getFloat("NotifyRadius")) + "\n";
+					behaviors += "    RA3NotifyMaxFriends = " + std::to_string(m.getInt("MaxFriendsToNotify", 100)) + "\n";
+					behaviors += "    RA3NotifyWeaponSlotType = " + std::to_string(m.getInt("WeaponSlotType", 0)) + "\n";
+					behaviors += std::string("    RA3NotifyMobileFriends = ") + (m.getBool("HasMobileFriends") ? "Yes" : "No") + "\n";
+					behaviors += std::string("    RA3NotifyIgnoreDisabled = ") + (m.getBool("IgnoreDisabledStatus") ? "Yes" : "No") + "\n";
+					std::string friends;
+					const TokenObject f = m.object("AcceptableFriends");
+					if (f.valid())
+						for (uint32_t id : f.ids("IncludeThing"))
+							if (const Asset *g = opt.find ? opt.find("GameObject", id) : nullptr)
+								friends += " " + objectName(g->instanceName());
+					if (!friends.empty())
+						behaviors += "    RA3NotifyFriends =" + friends + "\n";
+				}
+				else if (m.isType("AttackAssistResponseBehavior"))
+				{
+					behaviors += "    RA3AssistResponse = Yes\n";
+					const std::string st = flagNames(m.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames);
+					if (!st.empty())
+						behaviors += "    RA3AssistStatus = " + st + "\n";
+					if (m.has("WeaponSlotType"))
+						behaviors += "    RA3AssistWeaponSlotType = " + std::to_string(m.getInt("WeaponSlotType", 0)) + "\n";
+				}
+			}
 		behaviors += "  End\n";
 	}
 	// (R6.7 (3)) thrown by a FlingObject nugget: it flies there by itself

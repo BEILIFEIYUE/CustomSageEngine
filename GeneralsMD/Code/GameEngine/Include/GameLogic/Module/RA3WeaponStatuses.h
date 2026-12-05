@@ -59,6 +59,18 @@ public:
 	Real m_ra3OverChargePercent = 0.0f;	///< OverChargePercent (0.4: 40 %)
 	std::vector<AsciiString> m_ra3ChargeRequired;	///< ObjectStatusValidation RequiredStatus
 	std::vector<AsciiString> m_ra3ChargeForbidden;	///< ObjectStatusValidation ForbiddenStatus
+	// OpenCNC (rules 4, E148 12-05, the launch-point and garrison package C: AttackAssist; R44B-14 / R45B-9) its
+	// NotifyWhenAttackingBehavior's (the initiator, 7C4400; radius 0: none) and AttackAssistResponseBehavior's (the responder,
+	// 7C34D0 / 72AD40), kept here (no module of their own: the pool table stays 790)
+	Real m_ra3NotifyRadius = 0.0f;	///< NotifyRadius
+	Int m_ra3NotifyMax = 100;	///< MaxFriendsToNotify
+	Int m_ra3NotifySlotType = 0;	///< WeaponSlotType (STAND-IN: WeaponSlotID not compared, ours a slot a type)
+	Bool m_ra3NotifyMobile = FALSE;	///< HasMobileFriends
+	Bool m_ra3NotifyIgnoreDisabled = FALSE;	///< IgnoreDisabledStatus
+	std::vector<AsciiString> m_ra3NotifyFriends;	///< AcceptableFriends' IncludeThing (STAND-IN: Relationship ALLIES, no other rule)
+	Bool m_ra3Assist = FALSE;	///< an AttackAssistResponseBehavior
+	std::vector<AsciiString> m_ra3AssistStatus;	///< its ObjectStatus (Red Alert 3's names)
+	Int m_ra3AssistSlotType = -1;	///< its WeaponSlotType (-1: none given)
 	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11; R45A-13) its InvalidTargetsDeathUpdate's data, kept by this module (no
 	// module of its own: the pool table stays 790); read only under rules 4
 	Bool m_ra3InvalidTargetsDeath = FALSE;	///< it has an InvalidTargetsDeathUpdate
@@ -126,6 +138,13 @@ public:
 	static Real chargeOf(const Object *obj);
 	/// 6F0ED0's reset: 177 / 178 off, the charge 0 from now, looked at the next frame
 	static void chargeReset(Object *obj);
+	/// OpenCNC (rules 4, E148 12-05, 4C: 7C34D0, the responder's start) at the initiator's call: alive, not assisting, idle or
+	/// at the initiator already -> assisting it: its ObjectStatus on, its slot locked, an attack on the initiator from the AI
+	/// (STAND-IN: a forced one, the initiator being an ally; the original's command 11); the initiator UNDERPOWERED -> 7C2E80:
+	/// enabled, USER_POWERED_DOWN off, 200 IGNORING_POWER_DOWN on. FALSE: not taken (GGC_RA3_ATTACK_ASSIST_OLD=1: never)
+	static Bool assistStart(Object *responder, Object *initiator);
+	/// (4C: 72AD40, the responder's stop) assisting -> its ObjectStatus off, not assisting (200 left alone); FALSE: it was not
+	static Bool assistStop(Object *responder);
 	/// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B; R45A-13: 784940 -> 770720 / 7AAD90, E1) a DestinationOCL's object with an
 	/// InvalidTargetsDeathUpdate gets the ids its power's OCL made: looked at the next frame, then every 15; none of them there, alive
 	/// and without its InvalidStatus -> it dies. GGC_RA3_PP_BEACONDEATH_OLD=1: nothing
@@ -142,6 +161,13 @@ private:
 	UnsignedInt m_ra3ChargeStart = 0;	///< (E145 12-04, BHR-2) its start frame (saved, version 5)
 	UnsignedInt m_ra3ChargeDue = 0;	///< (E145 12-04, BHR-2) the frame the charge is looked at next (0: none; saved, version 5)
 	UnsignedInt ra3ChargeStep();	///< (E145 12-04, BHR-2) 73C140's update: the frame it is due again (0: not)
+	Bool m_ra3NotifyOn = FALSE;	///< (E148 12-05, 4C) the initiator's "on" (+0x41; saved, version 7)
+	Int m_ra3NotifyCount = 0;	///< (4C) the friends told and assisting (saved, version 7)
+	Bool m_ra3Assisting = FALSE;	///< (4C) the responder assisting (saved, version 7)
+	ObjectID m_ra3AssistTarget = INVALID_ID;	///< (4C) whom (saved, version 7)
+	Bool ra3Notifies() const;	///< (4C) an initiator, GGC_RA3_NOTIFY_ATTACK_OLD not set
+	void ra3NotifyStep();	///< (4C) 7C4400
+	void ra3NotifyFriends(Bool on);	///< (4C) 71C650
 	/// (rules 4, E103) the first frame the module must run for its timed items: first, or a timed status's start / end before it
 	UnsignedInt nextDue(UnsignedInt first) const;
 	Bool m_powersOnlyLow = FALSE;	///< (rules 4, result-A package 3 D) setRA3PowersOnlyLow

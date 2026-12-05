@@ -36,6 +36,11 @@
 #include "GameLogic/GameLogic.h"	// (rules 4, MC-1: the timed model conditions)
 #include "GameLogic/AIPathfind.h"	// (rules 4, E103: Pathfinder::ra3Rules4Game)
 #include <algorithm>	// (E145 12-04, BHR-2: std::min / std::max)
+#include "Common/Player.h"	// (E148 12-05, 4C: the player's power)
+#include "Common/Energy.h"
+#include "GameLogic/PartitionManager.h"	// (4C: the friends in NotifyRadius)
+#include "GameLogic/Weapon.h"
+#include "Common/ThingTemplate.h"	// (4C: the friends' template names)
 
 namespace
 {
@@ -148,6 +153,15 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3OverChargePercent", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3OverChargePercent) },
 		{ "RA3ChargeRequired", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3ChargeRequired) },
 		{ "RA3ChargeForbidden", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3ChargeForbidden) },
+		{ "RA3NotifyRadius", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyRadius) },	// (E148 12-05, 4C)
+		{ "RA3NotifyMaxFriends", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyMax) },
+		{ "RA3NotifyWeaponSlotType", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifySlotType) },
+		{ "RA3NotifyMobileFriends", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyMobile) },
+		{ "RA3NotifyIgnoreDisabled", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyIgnoreDisabled) },
+		{ "RA3NotifyFriends", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyFriends) },
+		{ "RA3AssistResponse", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3Assist) },
+		{ "RA3AssistStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AssistStatus) },
+		{ "RA3AssistWeaponSlotType", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AssistSlotType) },
 		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) its InvalidTargetsDeathUpdate (the importer)
 		{ "RA3InvalidTargetsDeath", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3InvalidTargetsDeath) },
 		{ "RA3InvalidStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3InvalidStatus) },
@@ -350,6 +364,9 @@ void RA3WeaponStatuses::onObjectCreated()
 	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 6F0F10: the charge 0, awake the next frame)
 	if (hasCharge(getObject()))
 		chargeReset(getObject());
+	// OpenCNC (rules 4, E148 12-05, 4C) an initiator's update runs every frame (7C4400 returns 1 on every path)
+	if (ra3Notifies())
+		TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame() + 1);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -527,6 +544,153 @@ UnsignedInt RA3WeaponStatuses::ra3ChargeStep()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E148 12-05, the launch-point and garrison package C: AttackAssist): see the header */
+static Bool ra3NotifyAttackOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_ATTACK_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+static Bool ra3AttackAssistOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_ASSIST_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+Bool RA3WeaponStatuses::ra3Notifies() const
+{
+	return getRA3WeaponStatusesModuleData()->m_ra3NotifyRadius > 0.0f && ra3NotifyAttackOn();
+}
+
+Bool RA3WeaponStatuses::assistStart(Object *responder, Object *initiator)
+{
+	RA3WeaponStatuses *ws = responder ? responder->getRA3WeaponStatuses() : nullptr;
+	if (!ws || !initiator || !ra3AttackAssistOn() || !ws->getRA3WeaponStatusesModuleData()->m_ra3Assist)
+		return FALSE;
+	const RA3WeaponStatusesModuleData *d = ws->getRA3WeaponStatusesModuleData();
+	AIUpdateInterface *ai = responder->getAI();
+	if (responder->isEffectivelyDead() || ws->m_ra3Assisting || ai == nullptr)
+		return FALSE;
+	const Object *victim = ai->getCurrentVictim();
+	if (!ai->isIdle() && !(victim != nullptr && victim->getID() == initiator->getID()))
+		return FALSE;
+	ws->m_ra3Assisting = TRUE;
+	ws->m_ra3AssistTarget = initiator->getID();
+	for (const AsciiString &s : d->m_ra3AssistStatus)
+		set(responder, s.str(), TRUE);
+	if (d->m_ra3AssistSlotType >= 0 && d->m_ra3AssistSlotType < WEAPONSLOT_COUNT)
+		responder->setWeaponLock((WeaponSlotType)d->m_ra3AssistSlotType, LOCKED_TEMPORARILY);
+	ai->aiForceAttackObject(initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	// 7C2E80: the initiator powered again and 200 on (Object::setDisabledUntil keeps it up while 200 is on)
+	if (initiator->isDisabledByType(DISABLED_UNDERPOWERED))
+	{
+		set(initiator, "USER_POWERED_DOWN", FALSE);
+		set(initiator, "IGNORING_POWER_DOWN", TRUE);
+		initiator->clearDisabled(DISABLED_UNDERPOWERED);
+	}
+	return TRUE;
+}
+
+Bool RA3WeaponStatuses::assistStop(Object *responder)
+{
+	RA3WeaponStatuses *ws = responder ? responder->getRA3WeaponStatuses() : nullptr;
+	if (!ws || !ws->m_ra3Assisting || !ra3AttackAssistOn())
+		return FALSE;
+	for (const AsciiString &s : ws->getRA3WeaponStatusesModuleData()->m_ra3AssistStatus)
+		set(responder, s.str(), FALSE);
+	ws->m_ra3Assisting = FALSE;
+	ws->m_ra3AssistTarget = INVALID_ID;
+	return TRUE;
+}
+
+/** (4C) 71C650: the allies in NotifyRadius of the template names given (STAND-IN for AcceptableFriends: its IncludeThing, its
+	Relationship ALLIES), near to far; on: told while fewer than MaxFriendsToNotify; off: each one that stops, one fewer */
+void RA3WeaponStatuses::ra3NotifyFriends(Bool on)
+{
+	Object *obj = getObject();
+	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	PartitionFilterAlive filterAlive;
+	PartitionFilter *filters[] = { &filterAlive, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_ra3NotifyRadius, FROM_CENTER_2D, filters,
+		ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *f = iter->first(); f != nullptr; f = iter->next())
+	{
+		if (f == obj || obj->getRelationship(f) != ALLIES)
+			continue;
+		Bool listed = FALSE;
+		for (const AsciiString &n : d->m_ra3NotifyFriends)
+			if (f->getTemplate()->getName() == n)
+				listed = TRUE;
+		if (!listed)
+			continue;
+		if (on)
+		{
+			if (m_ra3NotifyCount >= d->m_ra3NotifyMax)
+				break;
+			if (assistStart(f, obj))
+				++m_ra3NotifyCount;
+		}
+		else if (m_ra3NotifyCount > 0 && assistStop(f))
+			--m_ra3NotifyCount;
+	}
+}
+
+/** (4C) 7C4400 (r45_result_B-cont 4-(a), E2 + E1), every frame: the current weapon not the configured one: nothing. "On"
+	turns by the weapon's request (+0x60; STAND-IN: 759DF0's request noted this frame or the last, Weapon::ra3RequestFrame)
+	with HasMobileFriends (the friends looked for again each frame while on), else by its PreFire; disabled while on:
+	IgnoreDisabledStatus turns it (the coil flips each frame while disabled), else the request is dropped (STAND-IN: ours
+	lapses by itself). A turn tells the friends (the Spectrum towers' line: drawing only, not done). The tail, only with
+	IgnoreDisabledStatus: disabled with 200 -> UNDERPOWERED off (745A50); disabled without -> the AI's target none, the
+	command idle from the AI (the weapon's +0x5C = -1: STAND-IN, none; R47-T26A-1); not disabled, the player low, no 200 ->
+	powered down again (845320 -> 841E40, ours: this object only) */
+void RA3WeaponStatuses::ra3NotifyStep()
+{
+	Object *obj = getObject();
+	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	WeaponSlotType slot = PRIMARY_WEAPON;
+	Weapon *w = obj->getCurrentWeapon(&slot);
+	if (w == nullptr || (Int)slot != d->m_ra3NotifySlotType)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// (STAND-IN) +0x60: 759DF0's request noted this frame or the last (Weapon::ra3RequestFrame), or the AI at a target while the
+	// object attacks (IS_ATTACKING): our coil's PreFire path notes no request, so "on" flipped each frame (the ai2 diagnosis 12-05)
+	AIUpdateInterface *reqAi = obj->getAI();
+	Bool request = (w->ra3RequestFrame() != 0 && w->ra3RequestFrame() + 1 >= now) ||
+		(reqAi != nullptr && (reqAi->getCurrentVictim() != nullptr || reqAi->getCurrentVictimPos() != nullptr) &&
+		 obj->testStatus(OBJECT_STATUS_IS_ATTACKING));
+	Bool flip;
+	if (d->m_ra3NotifyMobile && m_ra3NotifyOn)
+	{
+		ra3NotifyFriends(TRUE);
+		flip = request != m_ra3NotifyOn;
+	}
+	else
+		flip = (w->getStatus() == PRE_ATTACK) != m_ra3NotifyOn;
+	if (obj->isDisabled() && m_ra3NotifyOn && d->m_ra3NotifyIgnoreDisabled)
+		flip = TRUE;
+	if (flip)
+	{
+		m_ra3NotifyOn = !m_ra3NotifyOn;
+		ra3NotifyFriends(m_ra3NotifyOn);
+	}
+	if (!d->m_ra3NotifyIgnoreDisabled)
+		return;
+	const Bool has200 = isOn(obj, "IGNORING_POWER_DOWN");
+	if (obj->isDisabled())
+	{
+		if (has200)
+			obj->clearDisabled(DISABLED_UNDERPOWERED);
+		else if (AIUpdateInterface *ai = obj->getAI())
+		{
+			ai->setCurrentVictim(nullptr);
+			ai->aiIdle(CMD_FROM_AI);
+		}
+	}
+	else if (!has200 && obj->getControllingPlayer() != nullptr && !obj->getControllingPlayer()->getEnergy()->hasSufficientPower() &&
+		obj->isKindOf(KINDOF_POWERED) && !isOn(obj, "USER_POWERED_DOWN"))
+		obj->setDisabled(DISABLED_UNDERPOWERED);
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 {
 	for (const TimedStatus &t : m_timedStatuses)
@@ -547,6 +711,11 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 UpdateSleepTime RA3WeaponStatuses::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (rules 4, E148 12-05, 4C) NotifyWhenAttackingBehavior's update (7C4400), every frame (STAND-IN: at this module's
+	// place in the object's updates, not its own: a frame's order against the weapon / AI may differ, t26a T calibrates)
+	const Bool notify = ra3Notifies();
+	if (notify)
+		ra3NotifyStep();
 	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2) its ChargeWeaponUpdate's look (73C140) first
 	if (m_ra3ChargeDue != 0 && m_ra3ChargeDue <= now)
 		m_ra3ChargeDue = ra3ChargeStep();
@@ -557,10 +726,10 @@ UpdateSleepTime RA3WeaponStatuses::update()
 	if (m_timedConditions.empty() && m_timedStatuses.empty() && m_ra3BeaconDue != 0)
 	{
 		const UnsignedInt due = nextDue(0xFFFFFFFFu);
-		return due > now ? UPDATE_SLEEP(due - now) : UPDATE_SLEEP_NONE;
+		return notify ? UPDATE_SLEEP_NONE : due > now ? UPDATE_SLEEP(due - now) : UPDATE_SLEEP_NONE;	// (E148 12-05, 4C: notify)
 	}
 	if (m_timedConditions.empty() && m_timedStatuses.empty())	// (rules 4, E103: and no timed statuses)
-		return m_ra3ChargeDue ? UPDATE_SLEEP(m_ra3ChargeDue - now) : UPDATE_SLEEP_FOREVER;
+		return notify ? UPDATE_SLEEP_NONE : m_ra3ChargeDue ? UPDATE_SLEEP(m_ra3ChargeDue - now) : UPDATE_SLEEP_FOREVER;	// (4C: notify)
 	UnsignedInt next = 0;
 	for (size_t i = 0; i < m_timedConditions.size();)
 	{
@@ -603,13 +772,14 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		next = m_ra3ChargeDue;
 	if (m_ra3BeaconDue != 0 && (next == 0 || m_ra3BeaconDue < next))	// (E150 12-05, the OCL package 2 6B)
 		next = m_ra3BeaconDue;
-	return next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;
+	return notify ? UPDATE_SLEEP_NONE : next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;	// (E148 12-05, 4C: notify)
 }
 
 //-------------------------------------------------------------------------------------------------
 DisabledMaskType RA3WeaponStatuses::getDisabledTypesToProcess() const
 {
-	return m_timedConditions.empty() && m_timedStatuses.empty() ? UpdateModule::getDisabledTypesToProcess() : DISABLEDMASK_ALL;	// (E103: or timed statuses)
+	// (E103: or timed statuses; E148 12-05, 4C: or an initiator, 7C4400 runs for a disabled owner too)
+	return m_timedConditions.empty() && m_timedStatuses.empty() && !ra3Notifies() ? UpdateModule::getDisabledTypesToProcess() : DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -628,7 +798,7 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 6;	// (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon)
+	XferVersion currentVersion = 7;	// (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -676,6 +846,13 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 		for (ObjectID &id : m_ra3BeaconTargets)
 			xfer->xferObjectID( &id );
 		xfer->xferUnsignedInt( &m_ra3BeaconDue );
+	}
+	if (version >= 7)	// (E148 12-05, 4C: AttackAssist)
+	{
+		xfer->xferBool( &m_ra3NotifyOn );
+		xfer->xferInt( &m_ra3NotifyCount );
+		xfer->xferBool( &m_ra3Assisting );
+		xfer->xferObjectID( &m_ra3AssistTarget );
 	}
 }
 
