@@ -173,6 +173,25 @@ Bool playerPowerSpotNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PLAYERPOWER_SP
 Bool maxUpdatablesNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAXUPDATABLES_OLD")); }
 /// (R43A-15) a player power's source
 Bool powerSourceNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_SOURCE_OLD")); }
+/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md) the package's switches here (unset: the original's
+/// way, under rules 4 only). (spec E, R46A-16: 8A5B10 / 896F50 / 87FDD0 / 8A5AA0, E1) its magnetic satellites' records go with their
+/// beam (found once there), never found: once more than 90 frames went by; not when their target dies (GGC_RA3_AI_UPDATABLE_LIFE_OLD)
+Bool updatableLifeNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_UPDATABLE_LIFE_OLD")); }
+/// (899060, E1) the sweep's two places as the original pairs them (GGC_RA3_AI_SWEEP_PAIR_OLD)
+Bool sweepPairNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_SWEEP_PAIR_OLD")); }
+#define UPDATABLE_LIFE_FRAMES ((UnsignedInt)90)	///< (882FF0 +0x28: (int64)(G x 15 x 6.0), G 1) an updatable that never found its object
+/// (rules 4, E149 12-05, spec E; 896F50, E1) the first of the player's living objects of that template (the registry's set 48,
+/// AI_NEEDS_PLAYER_POWER_UPDATE, whose template is the record's UpdateObject; STAND-IN: the object list's order, one another record
+/// holds not left out, E0); INVALID_ID: none
+ObjectID updatableObjectOf(const Player *p, const ThingTemplate *t)
+{
+	if (p == nullptr || t == nullptr)
+		return INVALID_ID;
+	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+		if (o->getControllingPlayer() == p && !o->isEffectivelyDead() && RA3AI::same(o->getTemplate(), t))
+			return o->getID();
+	return INVALID_ID;
+}
 #define PLAYER_POWER_FRAMES_R4 ((UnsignedInt)(LOGICFRAMES_PER_SECOND))	///< (8C34E0: 15 x G original frames, G = 1: STAND-IN) how often then
 
 /// (E132 12-01) 3D distance squared
@@ -210,13 +229,23 @@ Bool hiddenFromUs(const Object *target)
 /// (rules 4, E132 12-01, 8970C0; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) a player's power sent as its TargetType says: LOCATION (and
 /// OBJECT_OR_LOCATION: its point first) at its point (STAND-IN: one point for NumTargets 2, the logic takes the first), LOCATION_AND_
 /// ANGLE there turned a drawn angle (87FD20), OBJECT (NumTargets 1) at the object, NONE none
-void sendPlayerPowerR4(Object *source, SpecialPowerModuleInterface *spm, const RA3AI::AbilityDef &a, Coord3D at, Object *target)
+void sendPlayerPowerR4(Object *source, SpecialPowerModuleInterface *spm, const RA3AI::AbilityDef &a, Coord3D at, Object *target,
+					   const Coord3D *second = nullptr)
 {
 	at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 	switch (a.targetType)
 	{
 		case 0:
 		case 3:
+			// OpenCNC (rules 4, E149 12-05; 8A5670: NumTargets > 1, one 562 with all its places, E1; GGC_RA3_AI_SWEEP_TWOPOINT_OLD) the
+			// sweep's two places (aimPowerR4's pair) in one order (RA3Orders::aiPlayerPowerAtLocations; SWP12's exception gone)
+			if (second != nullptr && a.numTargets > 1 && RA3Orders::aiSweepTwoPointOn())
+			{
+				Coord3D pts[2] = {at, *second};
+				pts[1].z = TheTerrainLogic->getGroundHeight(pts[1].x, pts[1].y);
+				RA3Orders::aiPlayerPowerAtLocations(source, spm, pts, 2, 0);
+				break;
+			}
 			RA3Orders::aiPlayerPowerAtLocation(source, spm, &at, INVALID_ANGLE, 0);
 			break;
 		case 1:
@@ -562,7 +591,8 @@ Bool RA3AIPlayer::aimPower( const RA3AI::AbilityDef &a, const Object *source, co
 	*     logic takes one point)
 	* Not PLAYER_POSITION_SWAP (as before). */
 //-------------------------------------------------------------------------------------------------
-Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value )
+Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value,
+							  Coord3D *second )
 {
 	target = nullptr;
 	value = 0.0f;
@@ -713,8 +743,15 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 			if (c.size() < 2)
 				return FALSE;
 			size_t k = 0;
+			size_t k2 = 1;    // OpenCNC (rules 4, E149 12-05) the pair's second (899060's place table's second; two: c1)
 			if (c.size() == 3)
-				k = static_cast<size_t>(GameLogicRandomValue(1, 2) - 1);
+			{
+				// (rules 4, E149 12-05; 899060, E1; GGC_RA3_AI_SWEEP_PAIR_OLD) three: the first and Rand_rangeInt(1, 2) (not
+				// adjacent, not sorted); =1: E132's (j - 1, j)
+				const size_t j = static_cast<size_t>(GameLogicRandomValue(1, 2));
+				k = sweepPairNew() ? 0 : j - 1;
+				k2 = j;
+			}
 			else if (c.size() >= 4)
 			{
 				Coord3D home;
@@ -723,8 +760,11 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 				std::stable_sort(c.begin(), c.end(), [&home](const Object *x, const Object *y)
 								 { return distance2(*x->getPosition(), home) < distance2(*y->getPosition(), home); });
 				k = static_cast<size_t>(GameLogicRandomValue(0, static_cast<Int>(c.size()) - 2));
+				k2 = k + 1;    // (E149 12-05) more: the sorted neighbours (k, k + 1)
 			}
 			at = *c[k]->getPosition();
+			if (second != nullptr)
+				*second = *c[k2]->getPosition();    // (rules 4, E149 12-05) the pair's second (sent with the first: sendPlayerPowerR4)
 			value = 1.0f;
 			return TRUE;
 		}
@@ -812,26 +852,47 @@ void RA3AIPlayer::usePlayerPowers()
 		{
 			if (!h.a->hasMaxUpdatables)
 				continue;
+			// OpenCNC (rules 4, E149 12-05, spec E: 896F50, E1; GGC_RA3_AI_UPDATABLE_LIFE_OLD) a record not holding its beam yet (state
+			// 0) takes the first of its player's living objects of its UpdateObject (MagneticSatelliteEffectLvl1..3: KindOf
+			// AI_NEEDS_PLAYER_POWER_UPDATE, E2; made by the spawner's death, about 30 frames after the power)
+			if (updatableLifeNew())
+				for (Updatable &e : m_updatables)
+					if (e.controlled == INVALID_ID)
+						e.controlled = updatableObjectOf(m_player, e.updateObject);
 			m_updatables.erase(std::remove_if(m_updatables.begin(), m_updatables.end(),
-				[](const std::pair<const SpecialPowerTemplate *, ObjectID> &e)
+				[](const Updatable &e)
 				{
-					const Object *o = TheGameLogic->findObjectByID(e.second);
+					// OpenCNC (rules 4, E149 12-05, spec E: 8A5AA0 / 87FDD0, E1; GGC_RA3_AI_UPDATABLE_LIFE_OLD) holding its beam: gone with
+					// it (state 3); not yet: gone once more than 90 frames went by since it was made; its target's life not asked (the
+					// original asks each time it is called, E0 how often: ours when the power is next looked at)
+					if (updatableLifeNew())
+					{
+						if (e.controlled != INVALID_ID)
+						{
+							const Object *b = TheGameLogic->findObjectByID(e.controlled);
+							return b == nullptr || b->isEffectivelyDead();
+						}
+						return TheGameLogic->getFrame() - e.made > UPDATABLE_LIFE_FRAMES;
+					}
+					const Object *o = TheGameLogic->findObjectByID(e.target);
 					return o == nullptr || o->isEffectivelyDead();
 				}), m_updatables.end());
 			Int going = 0;
-			for (const std::pair<const SpecialPowerTemplate *, ObjectID> &e : m_updatables)
-				going += e.first == h.a->power ? 1 : 0;
+			for (const Updatable &e : m_updatables)
+				going += e.power == h.a->power ? 1 : 0;
 			if (going >= h.a->maxUpdatables)
 				continue;
 		}
+		Coord3D second;    // (rules 4, E149 12-05) the sweep's second place (aimPowerR4)
+		second.zero();
 		const Bool r4 = playerPowerSpotNew();    // (E132 12-01)
 		Coord3D at;
 		Object *target = nullptr;
 		Real value = 0.0f;
-		if (!(r4 ? aimPowerR4(*h.a, h.source, at, target, value) : aimPower(*h.a, h.source, taken, at, target, value)))
+		if (!(r4 ? aimPowerR4(*h.a, h.source, at, target, value, &second) : aimPower(*h.a, h.source, taken, at, target, value)))
 			continue;
 		if (r4)
-			sendPlayerPowerR4(h.source, spm, *h.a, at, target);
+			sendPlayerPowerR4(h.source, spm, *h.a, at, target, h.a->use == RA3AI::PU_PLAYER_AOE_SHROUD_CLEAR ? &second : nullptr);
 		else if (target)
 			RA3Orders::aiPlayerPowerAtObject(h.source, spm, target, 0);
 		else if (h.a->atPosition)
@@ -843,7 +904,7 @@ void RA3AIPlayer::usePlayerPowers()
 			RA3Orders::aiPlayerPower(h.source, spm, 0);
 		taken.push_back(at);
 		if (h.a->use == RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE && maxUpdatablesNew() && target != nullptr)
-			m_updatables.push_back({h.a->power, target->getID()});
+			m_updatables.push_back({h.a->power, target->getID(), TheGameLogic->getFrame(), h.a->updateObject, INVALID_ID});    // (E149 12-05)
 		if (reportFrames())
 			say("%s: uses %s (%s) at %.0f %.0f%s%s, worth %.0f", nameOf(m_player), h.a->power->getName().str(),
 			    RA3AI::powerUseName(h.a->use), at.x, at.y, target ? " on " : "", target ? target->getTemplate()->getName().str() : "",

@@ -1231,6 +1231,9 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 			a.playerPower = spt.flagNamed("Flags", "IS_PLAYER_POWER");
 			a.powerRadius = spt.flagNamed("Flags", "FIND_REACHABLE_TARGETS") ? spt.getFloat("ReachableTargetsCircleDisplayRadius")
 																			  : spt.getFloat("RadiusCursorRadius");
+			// (rules 4, E149 12-05, spec F) MaxCastRange / MinCastRange (8A5DB0's DEPLOY distances, +228 / +232)
+			a.maxCastRange = spt.getFloat("MaxCastRange", 1000000.0f);
+			a.minCastRange = spt.getFloat("MinCastRange", 0.0f);
 		}
 		a.distance = info.real("Distance", 100.0f);
 		a.healthFraction = info.real("HealthFraction");
@@ -1263,6 +1266,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		a.notWhilePullingBack = info.boolean("NeverUseWhilePullingBack");
 		a.counterGarrison = info.has("UseToCounterGarrison") && info.boolean("UseToCounterGarrison");
 		a.hasMaxUpdatables = info.has("MaxUpdatables");
+		a.updateObject = thingOf(info.id("UpdateObject"));    // (rules 4, E149 12-05, spec E) the magnetic satellite's beam
 		a.maxUpdatables = a.hasMaxUpdatables ? info.integer("MaxUpdatables") : 0;
 		const Sage::XmlView w = info.child("SpecialPowerWeapon");
 		if (w.valid())

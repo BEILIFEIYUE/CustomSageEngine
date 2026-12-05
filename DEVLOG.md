@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 电脑包（E149 computer package）：电脑侦察扫描发两点（拿掉 SWP12）、899060 选对、磁暴卫星记录随光束、DEPLOY 选点
+- **现象**：电脑放侦察扫描只发一点，靠 SWP12 临时例外照 HEAD 造扫描（原版电脑选两点、发一条 562）；三个候选时选对的第一点不对（E132 的相邻对）；磁暴卫星记录到目标死才清（STAND-IN）；电脑 DEPLOY 选点没有。
+- **依据**：r46_result_A-续 五-(a)（8A5B10 / 896F50 / 87FDD0 / 8A5AA0，E1）、五-(d)（8A5DB0 / 883650，E1）；899060 / 8A5670 伪代码 E1；SageXmlLayout_RA3.inl MaxCastRange +228 / MinCastRange +232 E2；Soviet/Props/MagneticSatelliteEffect.xml 光束 KindOf AI_NEEDS_PLAYER_POWER_UPDATE E2（r46「组 48 永远空」前提订正）。
+- **改动**：规则 4 下 4 个开关 GGC_RA3_AI_SWEEP_TWOPOINT_OLD / GGC_RA3_AI_SWEEP_PAIR_OLD / GGC_RA3_AI_UPDATABLE_LIFE_OLD / GGC_RA3_AI_DEPLOY_SPOT_OLD（全 = 1 同 HEAD），8 个源文件，没有新池类（790）。规格 E 订正版：记录找光束、随光束清，找不到 90 帧清（我们电脑不放磁暴卫星：武器没 nugget + RequireKillTargets，不可观测）；规格 F 只由场景动词 aideploy 调（经理半 E0，协调方定不接电脑）。光束转向（501 + 532）没做，进第 47 轮。
+- **场景**：新 ai_deploy_spot、ai_sweep_pair、ai_sweep_twopoint（d、o 都过）；现有期望没动。
+- **冒烟 e149smoke5s**（h 复用 e148a4s 的 d，sg 重跑）：编译过，无新警告（RA3Game.cpp 3876 的 C5055 是原有的）；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差（m3f 组同）；3 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 321 的 CRC 和失败行全 0 差，m4n o = h）；规则 3 d = h；新红 0；电脑局 CRC 变（只记录，(a) 都从电脑第一次扫描后的检查点起）：g4 pf_survey3 / 5、br pf_ssmith2 / pf_stewart1、ai 6（ai12 / ai1v1_allies_japan / ai3v3 的 r4d / r4f）、m4n。
+
 ### 红警 3 · 发射点和驻军包 A（E148 launch-point and garrison package A）：发射骨取定姿帧、发射点随炮塔转、武器骨表逐格继承、HELD 瞄准容差、出厂 JustBuiltTime
 - **现象**：发射骨一律取静止姿态（原版取"按条件第一个匹配的动画状态"的第一个动画在 FrameForPristineBonePositions 帧的姿态）；有炮塔的单位发射点不随炮塔转；武器骨表没按 (WeaponSlotID, WeaponSlotType) 逐格继承缺省、排序越界不取 0 号；HELD 单位的瞄准容差没放到 0.3 弧度；有 JustBuiltTime 的单位出厂没有 HELD + JUST_BUILT。
 - **依据**：DRW-1 / DRW-2 / DRW-3 / DRW-5 / DRW-6、GOA-1、HELD 容差（8EDC30 / 9A4310 / 8E9240、8F40F0 / 8EE6F0 / 6F7CE0、9099C0 / 909240 / 90A790 / 8F7A40、7FB7E0 / 7FBA00 / 712EE0、7BA770，E1 + E2；t24 E3 R46T-8、R44A-13 / R45B-7）；设计稿 claude_docs/drwpkg_1204.md，候选行 drwpkg_rows.txt。

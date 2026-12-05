@@ -129,6 +129,7 @@ struct AIOrder
 	UnsignedInt options;	///< (item 2b) a power order's command options
 	const ThingTemplate *thing = nullptr;	///< (S-C2) a production order's unit or building (its template id in arg)
 	const UpgradeTemplate *upgrade = nullptr;	///< (S-C2) a research order's upgrade (its name key in arg)
+	std::vector<Coord3D> more;	///< (rules 4, E149 12-05) AIO_POWER_AT_LOCATION's places after the first (the computer's sweep: one 562)
 };
 std::vector<AIOrder> s_aiOrders;
 Int s_aiOrderNow = 0;	///< RA3Orders::AIOrderNow
@@ -216,16 +217,30 @@ Bool keepAIPower(Object *obj, SpecialPowerModuleInterface *spm, Int kind, const 
 /// sends its powers as messages, 501 + 511 / 512 / 513 / 562 with options 0 (8A5670 / 8A57D0), and they are checked per unit when
 /// carried out (81D5E0)) an AI player's power command: refused (SpecialPowerModule::ra3TargetValid) -> nothing done (no recharge,
 /// no cost; the AI picks again when it next thinks of it). GGC_RA3_ORDERS_LOG: "[orders] ... refused: why"
-Bool aiPowerValid(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, const Object *target)
+/// (rules 4, E149 12-05) only83FA00: a command at more places than one (the original's 562: SpecialPowerModule::ra3TargetValid's)
+Bool aiPowerValid(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE)
 {
 	const char *why = nullptr;
-	if (SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why))
+	if (SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00))
 		return TRUE;
 	if (s_log)
 		fprintf(stderr, "[orders] f%u %u %s ai_player power %s refused: %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
 			obj ? (UnsignedInt)obj->getID() : 0u, obj ? obj->getTemplate()->getName().str() : "?",
 			spm->getSpecialPowerTemplate() ? spm->getSpecialPowerTemplate()->getName().str() : "?", why ? why : "?");
 	return FALSE;
+}
+
+/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md; 8A5670's 562 -> 8051A0 -> the interface's +0x3C, E1)
+/// the AI player's power at more places than one (on the ground: sendPlayerPowerR4's): all of them to the power when the path line is
+/// on (SpecialPowerModule::ra3PathLineOn: ra3DoSpecialPowerAtPoints), else at the first only, as a command at one place
+void doPowerAtPoints(SpecialPowerModuleInterface *spm, const std::vector<Coord3D> &all, UnsignedInt options)
+{
+	if (all.empty())
+		return;
+	if (SpecialPowerModule::ra3PathLineOn())
+		spm->ra3DoSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), options);
+	else
+		spm->doSpecialPowerAtLocation(&all[0], INVALID_ANGLE, options);
 }
 
 /// (item 2b) a kept power order, as the AI player gave it: its object or target gone, or the power not there: dropped
@@ -238,7 +253,8 @@ void runAIPower(const AIOrder &o)
 	// OpenCNC (rules 4, E114 11-30) checked where it is carried out (aiPowerValid); its target gone: dropped as before
 	{
 		const Object *t = o.kind == AIO_POWER_AT_OBJECT && o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
-		if (!(o.kind == AIO_POWER_AT_OBJECT && t == nullptr) && !aiPowerValid(obj, spm, o.kind == AIO_POWER_AT_LOCATION ? &o.pos : nullptr, t))
+		if (!(o.kind == AIO_POWER_AT_OBJECT && t == nullptr) && !aiPowerValid(obj, spm, o.kind == AIO_POWER_AT_LOCATION ? &o.pos : nullptr, t,
+																			  !o.more.empty() && SpecialPowerModule::ra3PointsUncheckedOn()))
 			return;
 	}
 	switch (o.kind)
@@ -253,7 +269,16 @@ void runAIPower(const AIOrder &o)
 	case AIO_POWER_AT_LOCATION:
 		// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) the AI player's: a path line at one place made as
 		// before (SpecialPowerModule::s_ra3FromAI)
-		SpecialPowerModule::s_ra3FromAI = TRUE;
+		// (rules 4, E149 12-05; GGC_RA3_AI_SWEEP_TWOPOINT_OLD) more places (the computer's sweep): all of them; its one place no longer
+		// made as before (SWP12's exception only while the computer sends one: aiSweepTwoPointOn false)
+		if (!o.more.empty())
+		{
+			std::vector<Coord3D> all(1, o.pos);
+			all.insert(all.end(), o.more.begin(), o.more.end());
+			doPowerAtPoints(spm, all, o.options);
+			break;
+		}
+		SpecialPowerModule::s_ra3FromAI = !RA3Orders::aiSweepTwoPointOn();
 		spm->doSpecialPowerAtLocation(&o.pos, o.angle, o.options);
 		SpecialPowerModule::s_ra3FromAI = FALSE;
 		break;
@@ -447,9 +472,31 @@ void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, cons
 	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr))	// (rules 4, E114 11-30: the per-unit check)
 		return;
 	// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) as runAIPower's
-	SpecialPowerModule::s_ra3FromAI = TRUE;
+	SpecialPowerModule::s_ra3FromAI = !aiSweepTwoPointOn();	// (rules 4, E149 12-05: SWP12's exception only while the computer sends one)
 	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
 	SpecialPowerModule::s_ra3FromAI = FALSE;
+}
+
+void aiPlayerPowerAtLocations(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *points, Int count,
+	UnsignedInt commandOptions)
+{
+	if (spm == nullptr || points == nullptr || count < 1)
+		return;
+	if (keepAIPower(obj, spm, AIO_POWER_AT_LOCATION, nullptr, &points[0], INVALID_ANGLE, commandOptions))
+	{
+		s_aiOrders.back().more.assign(points + 1, points + count);
+		return;
+	}
+	if (!aiPowerValid(obj, spm, &points[0], nullptr, count > 1 && SpecialPowerModule::ra3PointsUncheckedOn()))
+		return;
+	doPowerAtPoints(spm, std::vector<Coord3D>(points, points + count), commandOptions);
+}
+
+Bool aiSweepTwoPointOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_SWEEP_TWOPOINT_OLD");
+	const char *spot = GGC_LOGIC_ENV("GGC_RA3_AI_PLAYERPOWER_SPOT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && !(spot != nullptr && spot[0] == '1');
 }
 
 Bool aiOtherListOn()
@@ -692,6 +739,18 @@ void crcAIPlayerOrders(Xfer *xfer, Int playerIndex)
 		{
 			xfer->xferReal(&o.angle);
 			xfer->xferUnsignedInt(&o.options);
+			// (rules 4, E149 12-05) the places after the first (none: as before)
+			if (!o.more.empty())
+			{
+				UnsignedInt n = static_cast<UnsignedInt>(o.more.size());
+				xfer->xferUnsignedInt(&n);
+				for (Coord3D &m : o.more)
+				{
+					xfer->xferReal(&m.x);
+					xfer->xferReal(&m.y);
+					xfer->xferReal(&m.z);
+				}
+			}
 		}
 	}
 }

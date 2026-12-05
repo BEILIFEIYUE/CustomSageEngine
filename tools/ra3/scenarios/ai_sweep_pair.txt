@@ -1,0 +1,30 @@
+# Rules 4, the computer package (E149 12-05; claude_docs/aipkg_1205.md; 899060 E1; GGC_RA3_AI_SWEEP_PAIR_OLD): as ai_sweep_twopoint
+# with one more of my units (a war bear, far off: the logic stream moved by its draws), so that Rand_rangeInt(1, 2) gives 2:
+# the three places it does not see, c0 the plant p2 (1915, 1278), c1 the plant p1 (1315, 1878), c2 my construction yard (1315,
+# 1278). GGC_RA3_AI_SWEEP_PAIR_OLD (899060: three: (c0, c[2])): p2 -> the yard: from the east edge (6800, 1278; at t 903 6700,
+# facing 180) over the yard, taken away at the west edge (about t 1104). =1 (E132: (c[j - 1], c[j]) = (p1, the yard)): from the
+# north edge (1315.43, 4800; at t 903 4700, facing -90), gone by t 1060. Both switches =1: one place (p1), made as before.
+# Expectations: ours (the E149 12-05 calibration e149cal4, ai_sweep_pair1); when follows the computer's own choices and the logic
+# stream (any change to them may move it).
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai p2: hard 1AlliedBalanced
+faction: Soviet Allies
+0: rankpoints 3240 enemy
+1: protocol PlayerTech_Allied_SatelliteSweep enemy
+0: spawn p1 me SovietPowerPlant near start 0 600
+0: spawn p2 me SovietPowerPlant near start 600 0
+0: spawn x0 me SovietScoutInfantry near start -200 -300
+5: enemyspellbook charge RA3_SpecialPowerSatelliteSweep
+903: find sw AlliedSatelliteSweepShroudRevealer at 6700 1278
+903: expect objects AlliedSatelliteSweepShroudRevealer = 1
+903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 6700 1278.1 < 1
+903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw facing = 180
+903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 1315.4 4700 < 1
+903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_AI_SWEEP_PAIR_OLD expect sw facing = -90
+1060: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_AI_SWEEP_PAIR_OLD expect sw gone
+1100: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 133.3 1278.1 < 1
+1110: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw gone
+960: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
+1120: quit

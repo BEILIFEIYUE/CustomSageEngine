@@ -422,11 +422,21 @@ struct AbilityDef
 	Int numTargets = 1;                        ///< its power's NumTargets
 	Bool playerPower = FALSE;                  ///< its power's Flags IS_PLAYER_POWER
 	Real powerRadius = 0.0f;                   ///< 83C7B0: FIND_REACHABLE_TARGETS ? ReachableTargetsCircleDisplayRadius : RadiusCursorRadius
+	Real maxCastRange = 1000000.0f;            ///< (rules 4, E149 12-05, spec F) its power's MaxCastRange (+228, E2 layout; the XSD's default) ...
+	Real minCastRange = 0.0f;                  ///< ... MinCastRange (+232): 8A5DB0's DEPLOY distances
+	const ThingTemplate *updateObject = nullptr;    ///< (rules 4, E149 12-05, spec E) AISpecialPowerInfo UpdateObject (the beam)
 	Real startRange = 10000000.0f;             ///< the unit's ability module of the power: its StartAbilityRange (+12, E2; the XSD's default) ...
 	const WeaponTemplate *specialWeapon = nullptr;    ///< ... its SpecialWeapon
 };
 /// the abilities of a thing the AI knows how to use (its command set's), compiled once a game
 const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t);
+/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F / AP17 / R46A-19; 8A5DB0 / 883650 / 838460,
+/// E1; GGC_RA3_AI_DEPLOY_SPOT_OLD) where the original's computer sends a unit's DEPLOY power (RA3AIBase.cpp; here for the scenarios'
+/// "aideploy"); FALSE: not one place (NumTargets not 1). *how: the branch that gave it ("path", "along", "down", "up", "random",
+/// "self")
+Bool deployPoint(Object *unit, const AbilityDef &a, Coord3D &out, const char **how);
+/// (E149 12-05) a Red Alert 3 game of rules 4 and GGC_RA3_AI_DEPLOY_SPOT_OLD not 1
+Bool deploySpotOn();
 
 /// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44; GGC_RA3_INFORM_TARGET_OLD) the original's TrackIncomingWeaponFireBehavior and
 /// TrackDamage (r44_result_C 3-(a), E1: 7648F0 / 74D930 / 74D850 / 74D8D0, 768FF0 / 752050): what is coming at an object and the

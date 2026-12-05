@@ -1,0 +1,36 @@
+# Rules 4, the computer package (E149 12-05; claude_docs/aipkg_1205.md; 8B9630 / 899060 / 8A5670 562 E1; SWP12 taken out):
+# a hard Allied computer (1AlliedBalanced) with the Surveillance Sweep (NumTargets 2) bought and charged; the local Soviet player's
+# construction yard and two power plants it does not see (three structures: 899060's pair (c0, c[Rand_rangeInt(1, 2)])).
+# GGC_RA3_AI_SWEEP_TWOPOINT_OLD: one order with both places (one 562; the check only83FA00): the sweep from where the line from
+# the pair's first away from its second leaves the playable area (on the 20-unit cell + 2), over the second, taken away at the
+# far edge; no "from the AI: made as before" line. GGC_RA3_AI_SWEEP_PAIR_OLD: the pair's first c0 (=1: E132's c[j - 1]).
+# =1 (both): the first place only, made as before (SWP12: from the spell book's side, out over the edge).
+# The computer's powers start once its opening is done or 60 s in (frame 900): it uses the sweep at t 901 (its places: c0 the
+# plant p2 (1915, 1278), c1 the plant p1 (1315, 1878); Rand_rangeInt(1, 2) gave 1: the same pair either way), carried out at 902.
+# GGC_RA3_AI_SWEEP_TWOPOINT_OLD: the line from p2 away from p1 leaves the area at (3193.52, 0), on the 20-unit cell (3182, 2),
+# facing p1 (135 degrees), 500 a second; over p1, taken away at the far edge (0, 3193.5) at t 1036-1039. =1: one place, made as
+# before: from the east edge (6700, 1276) facing west, still there at t 1100 (out over the west edge later).
+# Expectations: ours (the E149 12-05 calibration e149cal4; RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_CMD_LOG=1); when follows the
+# computer's own choices and the logic stream (any change to them may move it).
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai p2: hard 1AlliedBalanced
+faction: Soviet Allies
+0: rankpoints 3240 enemy
+1: protocol PlayerTech_Allied_SatelliteSweep enemy
+0: spawn p1 me SovietPowerPlant near start 0 600
+0: spawn p2 me SovietPowerPlant near start 600 0
+5: enemyspellbook charge RA3_SpecialPowerSatelliteSweep
+903: find sw AlliedSatelliteSweepShroudRevealer at 3182 2
+903: expect objects AlliedSatelliteSweepShroudRevealer = 1
+903: expect enemyspellbook notready RA3_SpecialPowerSatelliteSweep
+903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 3111.5 72.9 < 1
+903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 135
+903: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 6700 1276.1 < 1
+903: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 180
+1035: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 8.1 3192.1 < 1
+1040: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw gone
+1040: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+1100: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 133.3 1278.8 < 1
+1110: quit

@@ -158,6 +158,15 @@ void aiPlayerPower(Object *obj, SpecialPowerModuleInterface *spm, UnsignedInt co
 void aiPlayerPowerAtObject(Object *obj, SpecialPowerModuleInterface *spm, Object *target, UnsignedInt commandOptions);
 void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, Real angle,
 	UnsignedInt commandOptions);
+/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md; 8A5670's 562 for NumTargets > 1, E1) the AI player's
+/// power at more places than one (the sweep's two): kept as one order (aiPowerListOn); checked as the original's 562 (only 83FA00's
+/// part when GGC_RA3_SP_MULTIPOINT_OLD is not 1); all of them to the power (ra3DoSpecialPowerAtPoints) when the path line is on
+/// (GGC_RA3_SWEEP_PATHLINE_OLD not 1), else at the first, as before
+void aiPlayerPowerAtLocations(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *points, Int count,
+	UnsignedInt commandOptions);
+/// (rules 4, E149 12-05) a Red Alert 3 game of rules 4, GGC_RA3_AI_SWEEP_TWOPOINT_OLD and GGC_RA3_AI_PLAYERPOWER_SPOT_OLD not 1: the
+/// computer sends the sweep's two places, and SWP12's exception (SpecialPowerModule::s_ra3FromAI: one place made as before) is not set
+Bool aiSweepTwoPointOn();
 /// (the AI timing continuation, item 5; the coordinator 11-18; E3 r33_E3_t33c_new_p3.md 3-2: the original's computer gave
 /// its two unpacking vehicles no other command at all while and after they unpacked, only the same unpack again every 3
 /// frames, till cmd 50) the AI player gives no unit order (move, attack, enter, crushing, dodging: none of the list's

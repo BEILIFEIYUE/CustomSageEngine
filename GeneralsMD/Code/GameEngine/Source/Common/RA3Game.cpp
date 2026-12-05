@@ -108,6 +108,7 @@
 #include "GameLogic/RA3WeaponSounds.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/RA3AIData.h"
+#include "GameLogic/RA3Orders.h"	// (E149 12-05, spec F) the AI player's power at a place
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
 #include "GameClient/RA3GameAPI.h"	// (base package 1: RA3PlacementAssist)
@@ -1181,6 +1182,14 @@ bool groupCentre(const std::string &name, Coord3D &out)
 	out.z = 0;
 	return true;
 }
+
+/// OpenCNC (rules 4, E149 12-05, the computer package, spec F) the place "aideploy" last chose for a unit (by its id) and how
+struct DeploySpot
+{
+	Coord3D at;
+	std::string how;
+};
+static std::map<ObjectID, DeploySpot> g_deploySpots;
 
 /// "at x y" or "near <unit>|start dx dy" from words[i]; i moves past it
 bool parseWhere(const std::vector<std::string> &w, size_t &i, Coord3D &out)
@@ -3499,6 +3508,30 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, known && yes == (w[4] == "yes"), text);
 			return;
 		}
+		if (what == "deployspot" && w.size() >= 4)
+		{
+			// OpenCNC (rules 4, E149 12-05, spec F; a test of 8A5DB0) how the unit's last "aideploy" chose its place (path, along, down,
+			// up, random, self) and, given a place and a distance, that it is within it (2D):
+			// expect <unit> deployspot <how> [at <x> <y> | near <unit>|start <dx> <dy>] [<distance>]
+			const std::map<ObjectID, DeploySpot>::const_iterator ds = o != nullptr ? g_deploySpots.find(o->getID()) : g_deploySpots.end();
+			Bool ok = ds != g_deploySpots.end() && ds->second.how == w[3];
+			size_t k = 4;
+			Coord3D want;
+			Real off = -1.0f;
+			if (ok && w.size() > k && parseWhere(w, k, want) && k < w.size())
+			{
+				const Real dx = ds->second.at.x - want.x, dy = ds->second.at.y - want.y;
+				off = sqrtf(dx * dx + dy * dy);
+				ok = off <= (Real)atof(w[k].c_str());
+			}
+			if (ds == g_deploySpots.end())
+				snprintf(text, sizeof(text), "%s deployspot: none chosen", w[1].c_str());
+			else
+				snprintf(text, sizeof(text), "%s deployspot %s at %.2f %.2f %.2f, wanted %s (off %.2f)", w[1].c_str(), ds->second.how.c_str(),
+						 ds->second.at.x, ds->second.at.y, ds->second.at.z, w[3].c_str(), off);
+			expectResult(c, ok, text);
+			return;
+		}
 		if (what == "aitargetstatus" && w.size() >= 5)
 		{
 			// OpenCNC (E132 12-01, AIK-3; a test of the rule) the statuses' part of the computer's AITargetingHeuristic of that name on the
@@ -4366,6 +4399,34 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
 				if (!pool || !pool->add(AsciiString(w[2].c_str())))
 					scn("t=%u line %d: %s: no modifier %s%s", t, c.line, w[0].c_str(), w[2].c_str(), pool ? "" : " (no pool)");
+				continue;
+			}
+			if (w[1] == "aideploy")
+			{
+				// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F; a test's way in: our computer
+				// never deploys, the TACTIC manager's half E0) its DEPLOY record with a power: where the original's computer sends it
+				// (RA3AI::deployPoint = 8A5DB0), sent as 8A5670 sends it (501 + 511: the AI player's power at a place, its per-unit
+				// check). GGC_RA3_AI_DEPLOY_SPOT_OLD=1 or not rules 4: nothing (as before: never)
+				const RA3AI::AbilityDef *a = nullptr;
+				for (const RA3AI::AbilityDef &d : RA3AI::abilitiesOf(o->getTemplate()))
+					if (a == nullptr && d.use == RA3AI::PU_DEPLOY && d.power != nullptr)
+						a = &d;
+				SpecialPowerModuleInterface *spm = a != nullptr ? o->getSpecialPowerModule(a->power) : nullptr;
+				Coord3D where;
+				const char *how = nullptr;
+				if (!RA3AI::deploySpotOn())
+					scn("t=%u line %d: %s: aideploy: not used (GGC_RA3_AI_DEPLOY_SPOT_OLD=1 or not rules 4)", t, c.line, w[0].c_str());
+				else if (spm == nullptr)
+					scn("t=%u line %d: %s: aideploy: no DEPLOY power", t, c.line, w[0].c_str());
+				else if (!RA3AI::deployPoint(o, *a, where, &how))
+					scn("t=%u line %d: %s: aideploy: not one place (NumTargets %d)", t, c.line, w[0].c_str(), (int)a->numTargets);
+				else
+				{
+					g_deploySpots[o->getID()] = {where, std::string(how != nullptr ? how : "?")};
+					scn("t=%u line %d: %s: aideploy %s at %.2f %.2f %.2f (%s; Mn %.1f, Mx %.1f)", t, c.line, w[0].c_str(),
+						a->power->getName().str(), where.x, where.y, where.z, how != nullptr ? how : "?", a->minCastRange, a->maxCastRange);
+					RA3Orders::aiPlayerPowerAtLocation(o, spm, &where, INVALID_ANGLE, 0);
+				}
 				continue;
 			}
 			if (w[1] == "charge" && w.size() >= 3)

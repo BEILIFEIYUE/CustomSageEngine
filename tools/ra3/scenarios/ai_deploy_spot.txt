@@ -1,0 +1,64 @@
+# Rules 4, the computer package (E149 12-05; claude_docs/aipkg_1205.md, spec F / AP17 / R46A-19; the original's 8A5DB0 / 883650 /
+# 838460 E1, MaxCastRange +228 / MinCastRange +232 E2): where the original's computer sends a DEPLOY power (RA3AI::deployPoint),
+# tried through the scenario verb "aideploy" (our computer never deploys: the TACTIC manager's half, when, E0). The Bullfrog's
+# Command_ActivateEjectPassengersSpecialPower (SpecialPower_EjectPassengers: LOCATION, NumTargets 1, MinCastRange 15, MaxCastRange
+# the XSD's 1000000), three conscripts in each:
+#   b1 standing (no path): the random branch, at most 5 tries of two draws (radius Random(15, 300), angle Random(0, 2 pi)): the
+#      first that passes ("random"), within 300 of it;
+#   b2 sent 400 north: while it moves, the end of its path (within 15..1000000): that place itself ("path");
+#   b3 sent 12 north: the pathfinder puts the end of its path farther (its own cells taken: 1710 1930, about 50 off), refused
+#      there (an obstacle), the down sweep (refused), then the up sweep's first (L + L/6: "up").
+#   ("along", step 2: only when the path's end is nearer than Mn 15 or farther than Mx; not reached here.)
+# All on the grass by the anchor (the bay south of it is water: the eject is refused there, WATER_OK not set).
+# Then each throws its conscripts there (501 + 511 as the computer's: RA3Orders::aiPlayerPowerAtLocation, the per-unit check).
+# GGC_RA3_AI_DEPLOY_SPOT_OLD=1: "aideploy" does nothing (as before: never used); the conscripts stay in.
+# Expectations: ours (the E149 12-05 calibration e149cal3, GGC_RA3_ORDERS_LOG=1: the [aideploy] refusals); b1's place follows the
+# logic stream's draws (any change to the draws before it moves it).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn b1 me SovietAntiAirShip near start -420 -100 facing 0
+0: spawn b2 me SovietAntiAirShip near start -120 -100 facing 0
+0: spawn b3 me SovietAntiAirShip near start 180 -100 facing 0
+0: spawn c11 me SovietAntiInfantryInfantry near b1 -60 0 facing 0
+0: spawn c12 me SovietAntiInfantryInfantry near b1 -60 30 facing 0
+0: spawn c13 me SovietAntiInfantryInfantry near b1 -60 -30 facing 0
+0: spawn c21 me SovietAntiInfantryInfantry near b2 -60 0 facing 0
+0: spawn c22 me SovietAntiInfantryInfantry near b2 -60 30 facing 0
+0: spawn c23 me SovietAntiInfantryInfantry near b2 -60 -30 facing 0
+0: spawn c31 me SovietAntiInfantryInfantry near b3 -60 0 facing 0
+0: spawn c32 me SovietAntiInfantryInfantry near b3 -60 30 facing 0
+0: spawn c33 me SovietAntiInfantryInfantry near b3 -60 -30 facing 0
+5: all stop
+8: c11 enter b1
+8: c12 enter b1
+8: c13 enter b1
+8: c21 enter b2
+8: c22 enter b2
+8: c23 enter b2
+8: c31 enter b3
+8: c32 enter b3
+8: c33 enter b3
+40: expect b1 passengers = 3
+40: expect b2 passengers = 3
+40: expect b3 passengers = 3
+# b1: standing, the random branch
+45: b1 aideploy
+46: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 deployspot random at 1145.35 1865.9 1
+150: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 0
+150: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 3
+# b2: on its way 400 north, the end of its path
+50: b2 move near b2 0 400
+55: b2 aideploy
+56: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b2 deployspot path at 1410 2290 1
+160: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b2 passengers = 0
+160: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b2 passengers = 3
+# b3: 12 north: its path's end refused, the sweeps
+60: b3 move near b3 0 12
+64: b3 aideploy
+65: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b3 deployspot up at 1711.32 1937.28 1
+170: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b3 passengers = 0
+170: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b3 passengers = 3
+every 30: report b1 b2 b3
+180: quit

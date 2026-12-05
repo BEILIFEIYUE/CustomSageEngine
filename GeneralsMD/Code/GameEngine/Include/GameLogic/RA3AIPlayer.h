@@ -350,7 +350,9 @@ private:
 	               Object *&target, Real &value );
 	/// OpenCNC (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) the original's choice of
 	/// where a player's power goes (898930 / 898220 / 8986C0 / 8B9630, E1; RA3AIPowers.cpp); FALSE: nowhere
-	Bool aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value );
+	/// (rules 4, E149 12-05; 899060 / 8A5670, E1) second: PLAYER_AOE_SHROUD_CLEAR's second place (the sweep's two)
+	Bool aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value,
+					 Coord3D *second = nullptr );
 	/// (E132, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) 8893F0: where (pos: our planner's place in) and turned how a unit unpacks into
 	/// the building (RA3AIBase.cpp); FALSE (nothing changed): the switch set or not rules 4
 	Bool unpackSpot( Object *user, const SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
@@ -575,7 +577,17 @@ private:
 	/// OpenCNC (rules 4, E132 12-01, R44B-8; GGC_RA3_AI_MAXUPDATABLES_OLD) its magnetic satellites' effects (the original's
 	/// AISpecialPowerUpdatableAttackObject list, AI player +2152): the power, its target (STAND-IN: one while its target lives; not
 	/// saved)
-	std::vector<std::pair<const SpecialPowerTemplate *, ObjectID>> m_updatables;
+	/// (rules 4, E149 12-05, spec E: 882FF0 +0x20 / +0x2C / +0x24, E1) a record: the power, its target, the frame it was made, its
+	/// UpdateObject, the beam it holds (INVALID_ID: none yet)
+	struct Updatable
+	{
+		const SpecialPowerTemplate *power;
+		ObjectID target;
+		UnsignedInt made;
+		const ThingTemplate *updateObject;
+		ObjectID controlled;
+	};
+	std::vector<Updatable> m_updatables;
 	std::vector<std::pair<Int, Real>> m_protocols;	///< (R8.8) its PowerChoices: the sciences, their weights (found again)
 	Bool m_protocolsFound;
 	AsciiString m_why;					///< (the report) why startBuild could not

@@ -73,6 +73,7 @@
 #include <cstdio>
 #include <map>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/LogicRandomValue.h"	// (E149 12-05) spec F's draws
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -1078,6 +1079,127 @@ Bool RA3AIPlayer::ra3OnRefinerySpot( const ThingTemplate *refinery, const std::v
 			return TRUE;
 	}
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F / AP17 / R46A-19; the original's 8A5DB0 (the
+	* DEPLOY record's vt+4, C65094), 883650, 838460: E1, the recovered pseudocode; the distances its power's MaxCastRange (+228) and
+	* MinCastRange (+232): E2, the layout; GGC_RA3_AI_DEPLOY_SPOT_OLD) where the computer sends a DEPLOY power:
+	*   0 NumTargets not 1: none (FALSE); no power: the unit's place;
+	*   1 R: its team's place (team +1097 / +516: STAND-IN not made, E0 which of ours) else the end of its AI's path (+0x374 -> +0x150
+	*     -> +20: STAND-IN the path's last node, E0 whether the original's is its head); none of them: 4;
+	*   2 d = R - the unit (3D), L = |d|: Mn <= L <= Mx: R itself ("path"); else L > 1e-4: along d at (L <= Mx ? Mn : Mx) ("along");
+	*   3 m = min(Mx, L), s = m x 0.16666667: down from m - s by s while not below Mn ("down"); then up from (L <= Mn ? Mn : L) + s by s
+	*     while not above Mx, at most 6 ("up"); each along d (883650: the unit + d x (r / L), z the ground's);
+	*   4 at most 5 tries: r = Random(Mn, max(min(Mx, 300), Mn)), a = Random(0, 2 pi) (the logic stream, two draws a try; lo >= hi:
+	*     none, E131), the unit + (cos a, sin a) x r, z the ground's ("random"); none passes: the unit's place ("self").
+	* A place passes (838460: the power module's vt+0x6C there) by the per-unit check, SpecialPowerModule::ra3TargetValid (STAND-IN, as
+	* E132's AOE candidates); not finite (L 0): fails. Original bug: the down sweep never ends when s is 0 and Mn <= 0 (L 0); no DEPLOY
+	* power of the data has Mn 0 (the Bullfrog's eject: 15); ours skips it then. Not used by our computer (the TACTIC manager's half,
+	* when to deploy, E0): the scenario verb "aideploy" only */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AI::deploySpotOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_DEPLOY_SPOT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const char **how )
+{
+	const char *said = "none";
+	if (how != nullptr)
+		*how = said;
+	if (unit == nullptr || a.numTargets != 1)
+		return FALSE;
+	const Coord3D me = *unit->getPosition();
+	auto give = [&](const Coord3D &p, const char *branch) -> Bool
+	{
+		out = p;
+		if (how != nullptr)
+			*how = branch;
+		return TRUE;
+	};
+	if (a.power == nullptr)
+		return give(me, "self");
+	const Real mx = a.maxCastRange, mn = a.minCastRange;
+	static const Bool tell = getenv("GGC_RA3_ORDERS_LOG") != nullptr && getenv("GGC_RA3_ORDERS_LOG")[0] == '1';    // (prints only)
+	auto passes = [&](const Coord3D &p) -> Bool
+	{
+		if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+			return FALSE;
+		const char *why = nullptr;
+		const Bool ok = SpecialPowerModule::ra3TargetValid(unit, a.power, &p, nullptr, &why);
+		if (tell && !ok)
+			fprintf(stderr, "[aideploy] f%u %u %s: %.2f %.2f %.2f refused: %s\n", TheGameLogic->getFrame(), (UnsignedInt)unit->getID(),
+					unit->getTemplate()->getName().str(), p.x, p.y, p.z, why != nullptr ? why : "?");
+		return ok;
+	};
+	// 1 R: the end of its AI's path
+	AIUpdateInterface *ai = unit->getAI();
+	Path *path = ai != nullptr ? ai->getPath() : nullptr;
+	PathNode *end = path != nullptr ? path->getLastNode() : nullptr;
+	if (end != nullptr)
+	{
+		const Coord3D r = *end->getPosition();
+		Coord3D d;
+		d.x = r.x - me.x;
+		d.y = r.y - me.y;
+		d.z = r.z - me.z;
+		const double ld = sqrt((double)d.x * d.x + (double)d.y * d.y + (double)d.z * d.z);
+		const Real l = static_cast<Real>(ld);
+		// 883650: the unit + d x (r / L), on the ground
+		auto along = [&](Real dist, Coord3D &p) -> Bool
+		{
+			const Real f = dist / l;
+			p.x = me.x + d.x * f;
+			p.y = me.y + d.y * f;
+			p.z = me.z + d.z * f;
+			if (std::isfinite(p.x) && std::isfinite(p.y))
+				p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+			return passes(p);
+		};
+		Coord3D p;
+		// 2 in range: R itself; else along d at Mn (nearer) or Mx (farther)
+		if ((double)mx < ld || l < mn)
+		{
+			if (l > 0.000099999997f && along(l <= mx ? mn : mx, p))
+				return give(p, "along");
+		}
+		else if (passes(r))
+			return give(r, "path");
+		// 3 the sweeps down and up
+		const Real m = mx > l ? l : mx;
+		const Real s = m * 0.16666667f;
+		Real down = m - s;
+		while (s > 0.0f && down >= mn)
+		{
+			if (along(down, p))
+				return give(p, "down");
+			down = down - s;
+		}
+		Real up = (l <= mn ? mn : l) + s;
+		for (Int k = 0; mx >= up && k < 6; ++k)
+		{
+			if (along(up, p))
+				return give(p, "up");
+			up = s + up;
+		}
+	}
+	// 4 at most 5 random places round it (two draws each), then its own
+	const Real cap = mx <= 300.0f ? mx : 300.0f;
+	const Real hi = cap <= mn ? mn : cap;
+	for (Int k = 0; k < 5; ++k)
+	{
+		const Real dist = GameLogicRandomValueReal(mn, hi);
+		const Real angle = GameLogicRandomValueReal(0.0f, 6.2831855f);
+		Coord3D p;
+		p.x = DETMATH_cosf(angle) * dist + me.x;
+		p.y = DETMATH_sinf(angle) * dist + me.y;
+		p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+		if (passes(p))
+			return give(p, "random");
+	}
+	return give(me, "self");
 }
 
 //-------------------------------------------------------------------------------------------------
