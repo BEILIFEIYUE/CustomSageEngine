@@ -2355,6 +2355,84 @@ Bool resetGoalTaken( State *state, Int arg )
 	return true;
 }
 
+/// OpenCNC (rules 4, E152 12-05, package 8A, the units' own view: claude_docs/aicombat_los_1205.md; r43_result_C-cont 8, AIM-2b;
+/// r32_results_A R32-01, r32_results_A_p2 R32-04) the package's switches (each unset: the original's way, under rules 4 only). The cell
+/// test stays wallCellBlocks (697930's rewrite put off until round 47's Q12: debris_t22g2, calibrated on the original's t22g-2 trace,
+/// has the original write a non-wall building as the blocker, against r32's E1 reading of its step 8).
+/// (AIM-2b; 69FED0 / 7F7990 / 7F7810, E1 + E2) the units' own view tests read the weapon's ATTACK_NEEDS_LINE_OF_SIGHT by its bit
+/// (isRA3LineOfSightFlag, E89's import; before: isRA3AttackNeedsLineOfSight, never set) (GGC_RA3_UNIT_LOS_OLD)
+Bool unitLosNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UNIT_LOS_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+/// (R32-01 (2): 719D10 / 6FECA0 / 5BA910, E1 + E2) the terrain view's two ends as the original's (GGC_RA3_UNIT_LOS_TERRAIN_OLD)
+Bool losTerrainNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UNIT_LOS_TERRAIN_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
+/// (E152) GGC_DIAG_LOS (prints only, not a logic switch): each blocked view of a unit's own test (not the micromanager's) to stderr:
+/// the frame, the owner, the target, where from, what blocked it (the terrain, or the cell's object and the blocker written)
+Bool losDiag()
+{
+	static const Bool on = getenv( "GGC_DIAG_LOS" ) != nullptr;
+	return on;
+}
+
+/// (E152) a Red Alert 3 KindOf by its name: the template's RA3KindOf (the game's bit) when it has them, else the engine's KindOf of
+/// that name (none of that name: not one)
+struct LosKind
+{
+	Int ra3, engine;
+	explicit LosKind( const char *name ) : ra3( ThingTemplate::ra3KindOfBit( name ) ), engine( KindOfMaskType::getSingleBitFromName( name ) ) { }
+	Bool of( const Object *o ) const
+	{
+		const ThingTemplate *t = o->getTemplate();
+		if ( t->hasRA3KindOf() )
+			return ra3 >= 0 && t->hasRA3KindOfBit( ra3 );
+		return engine >= 0 && t->isKindOf( (KindOfType)engine );
+	}
+};
+
+/// (E152, R32-01 (1): 985C70, E1 + E2) how far the highest point of its geometry is above its position: the largest over its
+/// shapes of (a SPHERE's major radius, else its height) + its offset's z, at least 0 (the object's geometry as it was made)
+Real losGeomTop( const Object *o )
+{
+	const GeometryInfo &g = o->getGeometryInfo();
+	Real top = 0.0f;
+	if ( const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes() )
+	{
+		for ( const GeometryInfo::RA3Shape &s : *shapes )
+		{
+			const Real h = ( s.type == GEOMETRY_SPHERE ? s.majorRadius : s.height ) + s.z;
+			if ( h > top )
+				top = h;
+		}
+		return top;
+	}
+	const Real h = g.getMaxHeightAbovePosition();
+	return h > top ? h : top;
+}
+
+/// (E152, R32-01 (2) 719D10 / 6FECA0, (5) 5BA910, E1 + E2; GGC_RA3_UNIT_LOS_TERRAIN_OLD) the terrain's view from the given place
+/// with the owner's top (a SUBMARINE's not raised) to the target's own position with its top (not its centre; a SUBMARINE's not
+/// raised), or to the place as given; the lower x (then y) end first. STAND-IN: the walk is the engine's
+/// (PartitionManager::isClearLineOfSightTerrain for 5C63F0 / 8E6F60: r32 (3)'s same-cell, bridge-layer and negative-coordinate
+/// differences kept); 697EE0 / 697F20 (a wall-top or a bridge target's end) not made
+Bool losTerrainClear( const Object *obj, const Coord3D &from, const Object *target, const Coord3D &to )
+{
+	static const LosKind submarine( "SUBMARINE" );
+	Coord3D a = from;
+	Coord3D b = target ? *target->getPosition() : to;
+	if ( !submarine.of( obj ) )
+		a.z += losGeomTop( obj );
+	if ( target && !submarine.of( target ) )
+		b.z += losGeomTop( target );
+	const Bool aFirst = b.x > a.x || ( a.x == b.x && b.y > a.y );
+	return ThePartitionManager->isClearLineOfSightTerrain( nullptr, aFirst ? a : b, nullptr, aFirst ? b : a );
+}
 /// 69FED0's walk (F3-3, the wall), for 813540's 7F78D0
 Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker,
 	 Bool aiMicro = false );	// (E89: aiMicro, the skirmish AI micromanager's test)
@@ -2431,6 +2509,21 @@ Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 	return pointInRange( s.weapon, s.obj, &from, &s.at );
 }
 
+/// OpenCNC (rules 4, E152 12-05, package 8A; r32_results_A_p3 (7), 7F7810 before 7F78D0's 69FED0, E2; GGC_RA3_UNIT_LOS_OLD) the view
+/// from the spot: a MeleeWeapon or ContactWeapon with the flag (its bit), the owner's height (where it is now) less than 20 from
+/// the target's place's -> clear; else attackViewBlocker from the spot. =1: attackViewBlocker only, as before
+Bool spotViewBlocked( AttackSpotSearch &s, const Coord3D &at, ObjectID *blocker )
+{
+	if ( unitLosNew() && s.weapon != nullptr && s.weapon->getTemplate()->isRA3LineOfSightFlag()
+		&& ( s.weapon->getTemplate()->isRA3MeleeWeapon() || s.weapon->getTemplate()->isRA3ContactWeapon() )
+		&& fabs( s.obj->getPosition()->z - s.at.z ) < 20.0f )
+	{
+		*blocker = INVALID_ID;
+		return false;
+	}
+	return attackViewBlocker( s.obj, at, s.target, s.at, blocker );
+}
+
 /// (P-B PF-08, SPOT20) 813540 on the 20-unit cells: none there (off the map) -> no; not passable or the footprint not fitting
 /// (Pathfinder::ra3Spot20Fits) or the owner more than 10 above the cell's place -> no, and the walk stops (+49); else yes when
 /// the weapon reaches T from the place (spotInReach) and the view is clear (attackViewBlocker), the place kept
@@ -2446,7 +2539,7 @@ Bool spotCell20( AttackSpotSearch &s, Int X, Int Y )
 		return false;
 	}
 	ObjectID blocker = INVALID_ID;
-	if ( !spotInReach( s, at ) || attackViewBlocker( s.obj, at, s.target, s.at, &blocker ) )
+	if ( !spotInReach( s, at ) || spotViewBlocked( s, at, &blocker ) )
 		return false;
 	s.found = at;
 	return true;
@@ -2476,7 +2569,7 @@ Bool spotCell( AttackSpotSearch &s, Int x, Int y )
 		return false;
 	}
 	ObjectID blocker = INVALID_ID;
-	if ( !spotInReach( s, at ) || attackViewBlocker( s.obj, at, s.target, s.at, &blocker ) )
+	if ( !spotInReach( s, at ) || spotViewBlocked( s, at, &blocker ) )
 		return false;
 	s.found = at;
 	return true;
@@ -2836,15 +2929,27 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 	Pathfinder *pathfinder = TheAI ? TheAI->pathfinder() : nullptr;
 	if ( pathfinder == nullptr || !TheAI->getAiData()->m_attackUsesLineOfSight )
 		return false;
-	if ( const Weapon *weapon = obj->getCurrentWeapon() )
+	const Weapon *weapon = obj->getCurrentWeapon();
+	Bool losFlag = FALSE;
+	if ( weapon )
 	{
 		// (E89, GGC_RA3_WEAPON_LOS_FLAG_OLD: the micromanager's test by the flag's bit; the units' as before)
-		if ( !( aiMicro ? microLineOfSight( weapon->getTemplate() ) : weapon->getTemplate()->isRA3AttackNeedsLineOfSight() ) )
+		// OpenCNC (rules 4, E152 12-05, package 8A, AIM-2b; GGC_RA3_UNIT_LOS_OLD) the units' own tests by the flag's bit too
+		losFlag = aiMicro ? microLineOfSight( weapon->getTemplate() )
+			: unitLosNew() ? weapon->getTemplate()->isRA3LineOfSightFlag() : weapon->getTemplate()->isRA3AttackNeedsLineOfSight();
+		if ( !losFlag )
 			return false;
-		const Bool clear = target ? weapon->isClearGoalFiringLineOfSightTerrain( obj, from, target )
+		// (E152, GGC_RA3_UNIT_LOS_TERRAIN_OLD) the ends as 719D10 / 6FECA0 (losTerrainClear)
+		const Bool clear = losTerrainNew() ? losTerrainClear( obj, from, target, to )
+			: target ? weapon->isClearGoalFiringLineOfSightTerrain( obj, from, target )
 			: weapon->isClearGoalFiringLineOfSightTerrain( obj, from, to );
 		if ( !clear )
+		{
+			if ( losDiag() && !aiMicro )    // (E152, GGC_DIAG_LOS: prints only)
+				fprintf( stderr, "[los] f%u %u %s -> %u from %.1f %.1f to %.1f %.1f: terrain\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+					obj->getTemplate()->getName().str(), target ? (unsigned)target->getID() : 0u, from.x, from.y, to.x, to.y );
 			return true;
+		}
 		if ( target && target->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) )
 			return false;
 	}
@@ -2879,6 +2984,13 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 	const Int found = pathfinder->ra3CellsAlongLine( fromFirst ? from : to, fromFirst ? to : from, layer, &wallCellBlocks,
 		&line );
 	*blocker = line.blocker;
+	if ( losDiag() && !aiMicro && found != 0 )    // (E152, GGC_DIAG_LOS: prints only)
+	{
+		const Object *b = line.blocker != INVALID_ID ? TheGameLogic->findObjectByID( line.blocker ) : nullptr;
+		fprintf( stderr, "[los] f%u %u %s -> %u from %.1f %.1f to %.1f %.1f: cell, blocker %u %s\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), target ? (unsigned)target->getID() : 0u, from.x, from.y, to.x, to.y,
+			(unsigned)line.blocker, b ? b->getTemplate()->getName().str() : "-" );
+	}
 	return found != 0;
 }
 
@@ -4911,6 +5023,22 @@ Bool garrisonLosOld()
 /// (719630: ours PartitionManager::isClearLineOfSightTerrain; its Pair_callM1 part not ours)
 Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *weapon )
 {
+	// OpenCNC (rules 4, E152 12-05, package 8A: R32-04 (1) / (2), E2; r32_results_A_p3 (6); GGC_RA3_UNIT_LOS_OLD) 7F7990 as the
+	// original's: asked for a weapon with the flag (its bit; the owner's CAN_SHOOT_OVER_WALLS or in the air ask it too, but 69FED0
+	// finds a weapon without the flag clear then); a MeleeWeapon or ContactWeapon with the heights less than 20 apart: clear; else
+	// 719630: an armed owner does not test the terrain there (6F7ED0), 6A3DB0 asks 69FED0 (attackViewBlocker: the terrain at
+	// 719D10's ends, the cells) from its position to the target's; 7195A0's skip never takes a weapon with the flag; 6DD370's cache
+	// (maxAge 0 here) not made. =1: the terrain only, as before
+	if ( unitLosNew() )
+	{
+		if ( weapon == nullptr || target == nullptr || !weapon->getTemplate()->isRA3LineOfSightFlag() )
+			return true;
+		if ( ( weapon->getTemplate()->isRA3MeleeWeapon() || weapon->getTemplate()->isRA3ContactWeapon() )
+			&& fabs( obj->getPosition()->z - target->getPosition()->z ) < 20.0f )
+			return true;
+		ObjectID blocker = INVALID_ID;
+		return !attackViewBlocker( const_cast<Object *>( obj ), *obj->getPosition(), target, *target->getPosition(), &blocker );
+	}
 	if ( weapon == nullptr || target == nullptr || !weapon->getTemplate()->isRA3AttackNeedsLineOfSight() )
 		return true;
 	if ( weapon->getTemplate()->isRA3MeleeWeapon() && fabs( obj->getPosition()->z - target->getPosition()->z ) < 20.0f )

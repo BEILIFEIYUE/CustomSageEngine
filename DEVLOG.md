@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 单位视线包（E152 package 8A）：单位自己的视线认 ATTACK_NEEDS_LINE_OF_SIGHT、地形视线两端照 719D10 / 6FECA0
+- **现象**：attackViewBlocker 的武器门读 isRA3AttackNeedsLineOfSight()（永远 false），带 ATTACK_NEEDS_LINE_OF_SIGHT 旗（bit 4）的 133 / 317 把武器在攻击站位搜索（7F78D0 / 7F7810）、墙挡状态（2000 → 10）、驻军射程（81C350 → 7F7990）里从不问视线：隔楼、隔墙、隔山脊都算「看得见」；地形视线两端用给的点（不加几何顶高、目标用给的点、不排序，F3-3 替身）。
+- **依据**：R32-04（69FED0 武器门、7F78D0 / 7F7810 / 7F7990，E1 + E2）、R32-01 (1)(2)(5)（719D10 / 6FECA0 / 985C70 / 5BA910，E1 + E2）、AIM-2b、WPN-13；原版 t22g-2 的碎片位置（E3：debris_t22g2 的 43 / 69 / 80 转绿）。设计稿 claude_docs/aicombat_los_1205.md 第五节、第十三 / 十四节。
+- **改动**（规则 4 下 2 个开关，全 = 1 同 HEAD；只动 RA3FsmTable.cpp；**不加池类（790）**）：
+  - GGC_RA3_UNIT_LOS_OLD：单位自己的视线测试按当前武器的 isRA3LineOfSightFlag()；攻击站位两处（spotCell / spotCell20）先过 7F7810 的「近战或接触武器、主人现高与目标点高差 < 20 → 通」（spotViewBlocked）；lineOfSightClear（81C350）走同一视线测试（近战 / 接触高差 < 20 → 通）。射程内开打不问视线（照旧）。
+  - GGC_RA3_UNIT_LOS_TERRAIN_OLD：地形一段改 losTerrainClear：起点 = 给的点 + 主人几何顶高（losGeomTop：各形状「球取大半径、否则高」+ 偏移 z 的最大）、终点 = 目标自己的位置 + 目标顶高（没有目标：给的点原样），潜艇那端不加，两端按 x 再 y 排序；地形走法仍是我们的 isClearLineOfSightTerrain（STAND-IN，8E6F60 照抄另包）。
+  - GGC_DIAG_LOS（只打印）：每次被挡打一行（地形 / 格的挡者）。
+  - 逐格测试照 697930（R32-02，GGC_RA3_UNIT_LOS_CELL_OLD）**暂缓、未进树**：debris_t22g2（原版 t22g-2，E3）要「任何建筑都写成挡者」，和 R32-02 第 8 步（E1：只写墙）冲突，等第 47 轮 Q12。
+- **新场景**：los_house（开局在射程外：维和步兵打旅馆后的动员兵，旧 = 隔楼开火、新 = 先绕到看得见处；镰刀打另一栋后的动员兵两边都打死、旅馆不伤）。
+- **期望改动**（旧行留 ifr4old GGC_RA3_UNIT_LOS_OLD，新行挂 ifr4new，单开隔离；方向 E1 / E2、时间幅度含 E0；协调方 12-05 代批）：ai_demolish_wall 158 / 160（Hammer 的视线被墙 / 地形挡，建造场死得晚：t 3450 43.7 %、t 3750 前死；只开 UNIT_LOS 42.5 % @ 3550、3900 前死）；ai_inform_target 25 / 32（g1 与 tt 隔山脊，g1 的站位要自己看得见，多走一段、晚 4 帧开火：告知在 t 22 / 52）；ai_leap_spot 49（电脑的仗：镰刀看维和被地形 / 旅馆挡，h1 战死，清扫 t 3951 才开目标，h2 t 4050 换吸血束；TOGGLE_NEVERKIND_OLD=1 时 t 3400）。
+- **核对**：冒烟 e152smokelos5（h：E151 登记的 e151xs1d）：编译无新警告；将军录像 0 bad，m2n / m3n / m3b 0 differ，m3f d = h；los_house d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 339 全 0 differ）；规则 3 d = h；g4 新红 0；ax 新红 2 局 3 行（上面两局，归 (a)，按开关拆开）；debris_t22g2 43 / 69 / 80 转绿；CRC 变化记录：g4 12（ai2 aiwalls battle5k beams game_allies game_japan game_soviet lua_allies orig_test9_2 pf_survey2 / 3 / 5）、ax 7、br 6、ai 14（r4）、m4n。改期望后 cal10（e152cal10los7xs）三局 d / o / u / t 全绿，o 的 CRC = 冒烟的 o = h。
+- **记录**：claude_docs/aicombat_los_1205.md、aicombat_los_rows.txt；E152 做，协调方批（12-05）。
+- **改动文件**：GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3FsmTable.cpp；tools/ra3/scenarios/los_house.txt（新）、ai_demolish_wall.txt、ai_inform_target.txt、ai_leap_spot.txt；DEVLOG.md。
+
 ### 红警 3 · 原版录像场景重导（E154 package 10C）：12 个 orders 文件按今天的 ra3orig.py 重导（seed / slot 行），只换数据
 - **现象**：tools/ra3/ref 里 orig_test2..9_3 用的 orders 是 10-28 到 11-29 导的，没有录像头的 `seed` / `slot` 行（SP9、RP18），场景开局不按原版抽签；orig_test9_1 的 "original p2:" 槽阵营被 setState 清成随机（RP4：p2 抽成 Soviet，场景写 Allies）；orig_test9_2 的玩家一直站在 1 号点 (2680, 1415)，而录像里他第一次放楼（f51 苏联电厂 (2900, 3972)，之后精炼厂 (2507, 4216)、战车工厂 (2264, 4024)）都在 2 号点旁边。
 - **依据**：SD-1 / SD-2（E113 / E131 的 seed、slot 读法）、UI-13（多单位技能）；原版录像头和 orders 本身（E3）。设计稿 claude_docs/pkg10_1205.md 第五节、15-5。

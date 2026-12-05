@@ -1,0 +1,31 @@
+# The units' own view (rules 4, package 8A: GGC_RA3_UNIT_LOS_OLD / GGC_RA3_UNIT_LOS_CELL_OLD / GGC_RA3_UNIT_LOS_TERRAIN_OLD;
+# claude_docs/aicombat_los_1205.md, r43_result_C-cont 8, r32_results_A R32-02, R32-04): a peacekeeper (AlliedAntiInfantryInfantry,
+# its AlliedAntiInfantryInfantryShotgun (range 150) has ATTACK_NEEDS_LINE_OF_SIGHT), 250 from a conscript, told to attack it: the
+# nearest place within range (the attack spot search, 7F78D0) is behind a civilian hotel (HV_Hotel02, neutral) that stands between.
+# =1 (GGC_RA3_UNIT_LOS_OLD): it stops behind the hotel (1033, 1830 by t 45) and fires through it. Now (69FED0 / 7F78D0 read the flag,
+# E1 + E2) no place with the hotel in the way is taken: by t 45 the conscript is untouched. (Then it stays where it is: none of the
+# places the 20-unit spot search looks at is clear with our 10-unit cells, which mark more round a building than the original's
+# 20-unit print map (r32_results_A_p3 (3), STAND-IN); whether the original walks round is E0: not expected here.) An attack begun
+# within range asks no view in our machine: hence the start out of range. A Sickle the same behind a second hotel: it comes round and
+# kills its conscript either way. (cal3 e152callos3: d = UNIT_LOS alone; GGC_RA3_UNIT_LOS_TERRAIN_OLD changes nothing here.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0
+0: spawn h2 neutral HV_Hotel02 near h1 0 220 facing 0
+0: spawn t1 enemy SovietAntiInfantryInfantry near h1 70 0 facing 180
+0: spawn t2 enemy SovietAntiInfantryInfantry near h2 70 0 facing 180
+0: spawn pk me AlliedAntiInfantryInfantry near h1 -180 0 facing 0
+0: spawn sk me SovietAntiInfantryVehicle near h2 -180 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: pk attack t1
+10: sk attack t2
+every 15: report pk sk t1 t2 h1 h2
+45: ifr4old GGC_RA3_UNIT_LOS_OLD expect pk distance at 1033.3 1830 < 1
+45: ifr4old GGC_RA3_UNIT_LOS_OLD expect t1 healthpct < 100
+45: ifr4new GGC_RA3_UNIT_LOS_OLD expect t1 healthpct = 100
+300: expect h1 healthpct = 100
+300: expect h2 healthpct = 100
+300: expect t2 dead
+310: quit

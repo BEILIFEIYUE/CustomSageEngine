@@ -46,5 +46,12 @@ faction: Soviet Allies
 5200: ifr4old GGC_RA3_AI_TOGGLE_NEVERKIND_OLD expect h3 status SWITCHED_WEAPONS
 5300: ifr4new GGC_RA3_AI_POWER_DRAWS_OLD expect s4 ready RA3_SpecialPower_TriggerLeap
 5300: ifr4old GGC_RA3_AI_POWER_DRAWS_OLD expect s4 notready RA3_SpecialPower_TriggerLeap
-6120: expect h1 status SWITCHED_WEAPONS
-6130: quit
+6120: ifr4old GGC_RA3_UNIT_LOS_OLD expect h1 status SWITCHED_WEAPONS
+# (E152 12-05, package 8A: GGC_RA3_UNIT_LOS_OLD: the Sickles' view of the Peacekeepers blocked by the terrain and the hotels, the
+# fight longer, h1 lost; the cleanup opens its target at t 3951 (2982 before), h2 h5 h6 switched from t 4000, none at t 3060: cal7;
+# with GGC_RA3_AI_TOGGLE_NEVERKIND_OLD=1 h1 h2 h4 h6 switched t 3200 .. 3700: cal9 e152cal9los6)
+6120: ifr4new GGC_RA3_UNIT_LOS_OLD expect h2 nostatus SWITCHED_WEAPONS
+8100: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_AI_TOGGLE_NEVERKIND_OLD expect h2 status SWITCHED_WEAPONS
+6800: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4old GGC_RA3_AI_TOGGLE_NEVERKIND_OLD expect h2 status SWITCHED_WEAPONS
+6130: ifr4old GGC_RA3_UNIT_LOS_OLD quit
+8110: ifr4new GGC_RA3_UNIT_LOS_OLD quit

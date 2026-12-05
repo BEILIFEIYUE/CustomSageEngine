@@ -22,14 +22,19 @@ faction: Japan Allies
 10: pk#2 attack tm
 10: pk#3 attack tm
 32: expect tt incoming 60 < 1
-36: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+36: ifr4old GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+# (E152 12-05, package 8A: GGC_RA3_UNIT_LOS_OLD: g1 and tt stand across a ridge; g1's spot search asks its own view (the terrain),
+# it walks on (2713.6 2041.1, z 280) and fires at t 22 (told t 22 / 24, then every 30): cal6 / cal7 e152cal6los5 / e152cal7los5)
+36: ifr4new GGC_RA3_UNIT_LOS_OLD expect tt incoming 60 < 1
+44: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
 36: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
 40: expect tt incoming 60 < 1
 40: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
 40: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
 50: expect tt tracked 60 < 1
 50: expect tm incoming 60 < 1
-96: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+96: ifr4old GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+104: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
 96: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
 100: expect tt tracked 60 < 1
 100: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
