@@ -695,6 +695,21 @@ Bool Drawable::getProjectileLaunchOffset(WeaponSlotType wslot, Int specificBarre
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E148 12-04, DRW-2): see Drawable.h */
+//-------------------------------------------------------------------------------------------------
+Int Drawable::ra3LaunchTurretPivot(WeaponSlotType wslot, Coord3D* turretPos) const
+{
+	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
+	{
+		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
+		const Int r = wi ? wi->getLaunchTurretPivot(m_conditionState, wslot, turretPos) : -1;
+		if (r >= 0)
+			return r;
+	}
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Drawable::setAnimationLoopDuration(UnsignedInt numFrames)
 {
 	for (DrawModule** dm = getDrawModules(); *dm; ++dm)

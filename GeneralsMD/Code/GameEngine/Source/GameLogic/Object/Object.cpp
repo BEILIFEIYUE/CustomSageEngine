@@ -3302,12 +3302,30 @@ Module* Object::findModule(NameKeyType key) const
 /**
  * Returns true if object is currently able to move.
  */
+/// OpenCNC (rules 4, E148 12-04, GOA-1 release list; R44A-13 / R45B-7 E3: units move out of the factory through their JustBuiltTime
+/// HELD) the factory's HELD alone (timed, with MC JUST_BUILT; not another's: a container's, a slow death's, the chrono bombers'
+/// wait) does not stop an object moving.
+/// STAND-IN: the original's "can move" (717410) is false with any HELD; which of its 59 callers our commands are, E0.
+/// GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
+static Bool ra3TimedHeldMoves( const Object *obj )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
+	if( !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || !obj->isDisabledByType( DISABLED_HELD ) ||
+		obj->getDisabledUntil( DISABLED_HELD ) == FOREVER || obj->getContainedBy() != nullptr || obj->getDrawable() == nullptr ||
+		!obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_JUST_BUILT ) )
+		return FALSE;
+	for( Int t = 0; t < DISABLED_COUNT; ++t )
+		if( t != DISABLED_HELD && obj->isDisabledByType( (DisabledType)t ) )
+			return FALSE;
+	return TRUE;
+}
+
 Bool Object::isMobile() const
 {
 	if (isKindOf(KINDOF_IMMOBILE))
 		return false;
 
-	if( isDisabled() )
+	if( isDisabled() && !ra3TimedHeldMoves( this ) )	// (rules 4, E148 12-04, GOA-1: a timed HELD alone, above)
 		return false;
 
 	return true;

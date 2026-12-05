@@ -53,6 +53,7 @@
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, PF-05: the stop drift)
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameClient/Drawable.h"	// (rules 4, E148 12-05, GOA-1: MC JUST_BUILT)
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -86,6 +87,17 @@ static Bool ra3StopDriftOld()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_DRIFT_OLD");
 	return v != nullptr && v[0] == '1';
+}
+
+/// OpenCNC (rules 4, E148 12-05, GOA-1 release list; a2 cal: Zero Hour's physics holds a HELD object still) the factory's HELD (a new
+/// unit's JustBuiltTime: timed, with MC JUST_BUILT, not contained) does not stop its integration: the original's units move out
+/// through it (R44A-13 / R45B-7 E3). GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
+static Bool ra3TimedHeldMoves( const Object *obj )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && obj->getDisabledUntil( DISABLED_HELD ) != FOREVER &&
+		   obj->getContainedBy() == nullptr && obj->getDrawable() != nullptr &&
+		   obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_JUST_BUILT );
 }
 
 // OpenCNC (rules 4, PF-05b: the stop keeps its step; the narrow fix of sub 37 / 40, e11subdiag 11-21): the frame after the
@@ -1372,7 +1384,7 @@ UpdateSleepTime PhysicsBehavior::update()
 		fprintf(stderr, "[ra3proj] frame %u %u %s at %.1f %.1f %.1f vel %.2f %.2f %.2f\n", TheGameLogic->getFrame(),
 			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), prevPos.x, prevPos.y, prevPos.z, m_vel.x, m_vel.y, m_vel.z);
 
-	if (!obj->isDisabledByType(DISABLED_HELD))
+	if (!obj->isDisabledByType(DISABLED_HELD) || ra3TimedHeldMoves(obj))	// (rules 4, E148 12-05, GOA-1: the factory's HELD, above)
 	{
 		Matrix3D mtx = *obj->getTransformMatrix();
 

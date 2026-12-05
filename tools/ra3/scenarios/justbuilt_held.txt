@@ -1,0 +1,30 @@
+# justbuilt_held (E148 12-04, the launch-point and garrison package A: claude_docs/drwpkg_1204.md; GOA-1 / R44A-13 / R45B-7: 7BA770
+# 7BB3B4..7BB3F9 E2; t35d / t44m: the ore collectors HELD exit + 45, moving from the second frame E3; test25-g: the King Oni + 22 E3).
+# Rules 4: a Soviet ore collector out of a war factory has MC JUST_BUILT and HELD for 45 frames from its exit, and moves out all the
+# same (the release list); GGC_RA3_JUSTBUILT_HELD_OLD=1 (the HEAD): neither. Its exit frame here X = 312 (cal a1: HELD +37 at 320);
+# HELD till 357.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Soviet
+messages: on
+0: anchor at 1520 1980
+0: money 20000
+0: spawn sw me SovietWarFactory at 1100 1720 facing 0
+0: spawn p1 me SovietPowerPlant at 1215 1934 facing 90
+0: spawn p2 me SovietPowerPlant at 1215 2234 facing 90
+2: sw produce SovietMiner 1
+313: find m SovietMiner near sw 0 0
+313: measure m
+every 2: report m
+314: expect m outside
+314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m disabled HELD
+314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m condition JUST_BUILT
+355: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m disabled HELD
+359: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m enabled HELD
+359: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m nocondition JUST_BUILT
+314: ifr4old GGC_RA3_JUSTBUILT_HELD_OLD expect m enabled HELD
+# it moves out through its HELD either way (R44A-13: from the second frame)
+322: expect m moved > 0
+355: expect m moved > 20
+400: quit

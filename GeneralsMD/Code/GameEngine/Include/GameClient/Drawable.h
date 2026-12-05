@@ -503,6 +503,9 @@ public:
 	Bool getCurrentWorldspaceClientBonePositions(const char* boneName, Matrix3D& transform) const;
 
 	Bool getProjectileLaunchOffset(WeaponSlotType wslot, Int specificBarrelToUse, Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos = nullptr) const;
+	/// OpenCNC (rules 4, E148 12-04, DRW-2) WeaponBoneDrawInterface::getLaunchTurretPivot of the first module that answers (not -1)
+	/// for the conditions now; -1: none
+	Int ra3LaunchTurretPivot(WeaponSlotType wslot, Coord3D* turretPos) const;
 
 	/**
 		This call says, "I want the current animation (if any) to take n frames to complete a single cycle".

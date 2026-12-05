@@ -46,6 +46,7 @@
 
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E148 12-04, GOA-1: MC JUST_BUILT)
 #include "GameClient/Eva.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
@@ -225,6 +226,15 @@ Bool ProductionUpdate::ra3UpgradePaysAsBuilt( const Object *factory )
 Bool ProductionUpdate::ra3HoldByType()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PROD_HOLD_SKIP_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E148 12-04, GOA-1 / R44A-13 / R45B-7) GGC_RA3_JUSTBUILT_HELD_OLD=1, or not rules 4: no HELD at the exit */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3JustBuiltHeldOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -1199,6 +1209,21 @@ UpdateSleepTime ProductionUpdate::update()
 
 							newObj->setProducer(creationBuilding);
 
+							// OpenCNC (rules 4, E148 12-04, GOA-1: 7BA770 7BB3B4..7BB3F9 E2; R44A-13 t35d / t44m, R45B-7 test25-g E3) a new
+							// unit with a JustBuiltTime has MC JUST_BUILT and is HELD n = trunc(JustBuiltTime x 15) frames (single precision: the ore
+							// collectors 45, the King Oni 22), before its exit's command as the original (idle -> MC 266 -> HELD ->
+							// MC 152 -> cmd 10). It still moves out: a timed HELD does not stop moving (Object::isMobile,
+							// AIUpdateInterface::isDoingGroundMovement with MC JUST_BUILT: the release list, STAND-IN).
+							// COMING_OUT_OF_FACTORY (152, the draw's) not set: we have none. GGC_RA3_JUSTBUILT_HELD_OLD=1: none
+							if( ra3JustBuiltHeldOn() )
+							{
+								const Int held = (Int)( newObj->getTemplate()->getRA3JustBuiltTime() * 15.0f );
+								if( held > 0 )
+								{
+									RA3WeaponStatuses::setTimedCondition( newObj, MODELCONDITION_JUST_BUILT, now + held );
+									newObj->setDisabledUntil( DISABLED_HELD, now + held );
+								}
+							}
 							// call the exit interface to do the rally point and position stuff
 							exitInterface->exitObjectViaDoor( newObj, exitDoor );
 

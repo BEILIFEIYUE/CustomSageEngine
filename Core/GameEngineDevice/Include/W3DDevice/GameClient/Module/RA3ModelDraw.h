@@ -116,6 +116,8 @@ public:
 	virtual Int getBarrelCount(WeaponSlotType wslot) const override;
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
+	/// OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0) see WeaponBoneDrawInterface
+	virtual Int getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const override;
 
 	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4, RENDER_OUTLINE = 8 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)

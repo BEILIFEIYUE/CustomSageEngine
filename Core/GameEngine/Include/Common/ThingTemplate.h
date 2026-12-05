@@ -690,6 +690,10 @@ public:
 	/// ("RA3ExperienceLevels = <n>", the importer: 1 or 4 in the data); 0: none given (no limit). ExperienceTracker keeps
 	/// its level below n under rules 4 (the original's 6DCD20 stops with no next level; GGC_RA3_VET_MISSING_RANK_OLD)
 	Int getRA3ExperienceLevels() const { return m_ra3ExperienceLevels; }
+	/// OpenCNC (Red Alert 3, rules 4; E148 12-04, GOA-1): its JustBuiltTime in seconds ("RA3JustBuiltTime = <s>", the importer: the
+	/// Soviet ore collectors 3.0, the King Oni 1.5, the Allied power plant 1.2, the Soviet naval yard 4.8); 0: none given.
+	/// ProductionUpdate HELDs a new unit trunc(x 15) frames from its exit (GGC_RA3_JUSTBUILT_HELD_OLD)
+	Real getRA3JustBuiltTime() const { return m_ra3JustBuiltTime; }
 	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
@@ -929,6 +933,7 @@ private:
 	UnsignedInt m_ra3RefundValue;			///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3RefundValue
 	Real m_ra3VisionScanMultiplier;		///< OpenCNC (Red Alert 3, S-D): getRA3VisionScanMultiplier
 	Int m_ra3ExperienceLevels;			///< OpenCNC (Red Alert 3, rules 4, XP-1): getRA3ExperienceLevels
+	Real m_ra3JustBuiltTime;			///< OpenCNC (Red Alert 3, rules 4, E148 GOA-1): getRA3JustBuiltTime
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra

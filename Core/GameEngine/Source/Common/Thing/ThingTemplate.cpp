@@ -311,6 +311,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3RefundValue",			INI::parseUnsignedInt,					nullptr, offsetof( ThingTemplate, m_ra3RefundValue ) },	// (XSD fixes package 1, M-08)
 	{ "RA3VisionScanMultiplier",	INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3VisionScanMultiplier ) },	// (S-D, SM-10 (a))
 	{ "RA3ExperienceLevels",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3ExperienceLevels ) },	// (rules 4, E109 11-30, XP-1)
+	{ "RA3JustBuiltTime",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3JustBuiltTime ) },	// (rules 4, E148 12-04, GOA-1)
 	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
 	{ "RA3KindOf",					ThingTemplate::parseRA3KindOf,		nullptr, 0 },	// (base package 2a M-09)
 	{ "RA3EquivalentTo",			ThingTemplate::parseRA3EquivalentTo,	nullptr, 0 },	// (base package 2a M-45)
@@ -1188,6 +1189,7 @@ ThingTemplate::ThingTemplate() :
 	m_ra3RefundValue = 0;	// (XSD fixes package 1, M-08) none given
 	m_ra3VisionScanMultiplier = 1.0f;	// (S-D, SM-10 (a)) none given
 	m_ra3ExperienceLevels = 0;	// (rules 4, E109 11-30, XP-1) none given: no limit
+	m_ra3JustBuiltTime = 0.0f;	// (rules 4, E148 12-04, GOA-1) none given
 	m_ra3CrushKillDelayMs = -1;	// (no SquishCollide)
 	m_ra3CrushDirectionCheck = TRUE;
 	m_ra3VehicleStyleCrush = FALSE;

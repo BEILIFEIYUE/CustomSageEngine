@@ -66,6 +66,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -155,6 +156,13 @@ struct ModelState
 	std::string turret, pitch;
 	std::vector<RA3Render::TextureSwap> textures;
 	std::vector<WeaponBone> launchBones, fireFXBones;
+	// (rules 4, E148 12-04, DRW-3: 9099C0 / 909240 / 9002A0) the weapon bones as the original keeps them: per slot ID a column by
+	// WeaponSlotType (PRIMARY_WEAPON = 0...), the default state's copied first and this state's cells written over it; a cell the
+	// data writes with no bone is "" (kept)
+	std::map<Int, std::vector<std::string>> launchTable, fireFXTable;
+	// (rules 4, E148 12-04, DRW-2) its Turret entries: TurretID (-1 when not written, the XSD's), TurretNameKey; the default's when
+	// it has none (STAND-IN, as R10.16: whether the original appends to the copied list, E0)
+	std::vector<std::pair<Int, std::string>> turrets;
 	const RA3Render::Material *material = nullptr;  ///< (2026-10-30) its Material (null: the parts' own)
 };
 
@@ -214,6 +222,9 @@ struct AnimState
 	// (RA3DrawScripts: 0 none)
 	std::string rawName;
 	int scriptId = 0;
+	// (rules 4, E148 12-04, DRW-1 / DRW-5) FrameForPristineBonePositions (0 when not written); ParseCondStateType DEFAULT
+	int pristineFrame = 0;
+	bool isDefault = false;
 };
 
 /// (2026-10-29) the draw modules' scripts run as Lua (RA3DrawScripts); GGC_RA3_DRAW_LUA_OLD=1: the patterns picked out
@@ -238,6 +249,7 @@ struct DrawStates
 	std::vector<ModelState> models;
 	std::vector<AnimState> anims;
 	std::vector<AnimSound> sounds;
+	int defaultAnim = -1;           // (rules 4, E148 12-04, DRW-5: 8E9240) the DEFAULT animation state, else the last with no conditions
 	std::string name;               // for the log: "AlliedConstructionYard/1"
 	std::string attachBone;         // (R10.10) AttachToBoneInAnotherModule: drawn at that bone of another draw module
 	bool disguise = false;          // (R10.15) InvertStealthOpacity: the disguise draw (what the object is disguised as)
@@ -385,6 +397,33 @@ void readWeaponBones(const Sage::TokenObject &st, const char *field, std::vector
 		w.bone = nameOrHash(b, "BoneName");
 		if (!w.bone.empty())
 			out.push_back(w);
+	}
+}
+
+/// (rules 4, E148 12-04, DRW-3) a state's weapon bone cells as the data writes them, an empty bone too
+void readWeaponCells(const Sage::TokenObject &st, const char *field, std::vector<WeaponBone> &out)
+{
+	for (const Sage::TokenObject &b : st.list(field))
+	{
+		WeaponBone w;
+		w.ordering = b.getInt("WeaponSlotType", 0);
+		w.slotId = b.getInt("WeaponSlotID", 1);
+		w.bone = nameOrHash(b, "BoneName");
+		out.push_back(w);
+	}
+}
+
+/// (rules 4, E148 12-04, DRW-3: 9002A0) cells written over a table (a column grows to the WeaponSlotType written)
+void writeWeaponCells(std::map<Int, std::vector<std::string>> &table, const std::vector<WeaponBone> &cells)
+{
+	for (const WeaponBone &w : cells)
+	{
+		if (w.ordering < 0 || w.ordering > 31)
+			continue;
+		std::vector<std::string> &column = table[w.slotId];
+		if ((Int)column.size() <= w.ordering)
+			column.resize(w.ordering + 1);
+		column[w.ordering] = w.bone;
 	}
 }
 
@@ -674,6 +713,17 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			readParticleBones(st, m.particles);
 			readWeaponBones(st, "WeaponLaunchBone", m.launchBones);
 			readWeaponBones(st, "WeaponFireFXBone", m.fireFXBones);
+			// (rules 4, E148 12-04, DRW-2 / DRW-3) its Turret entries and weapon bone cells (written over the default's below)
+			std::vector<WeaponBone> ownLaunch, ownFireFX;
+			readWeaponCells(st, "WeaponLaunchBone", ownLaunch);
+			readWeaponCells(st, "WeaponFireFXBone", ownFireFX);
+			{
+				std::vector<Sage::TokenObject> entries = st.list("Turret");
+				if (entries.empty() && tu.valid())
+					entries.push_back(tu);
+				for (const Sage::TokenObject &te : entries)
+					m.turrets.push_back(std::make_pair((Int)te.getInt("TurretID", -1), nameOrHash(te, "TurretNameKey")));
+			}
 			for (const Sage::TokenObject &tx : st.list("Texture"))
 			{
 				const Sage::Asset *original = reference(tx, "Original", "Texture");
@@ -704,6 +754,11 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.launchBones = def.launchBones;
 				if (m.fireFXBones.empty())
 					m.fireFXBones = def.fireFXBones;
+				// (rules 4, E148 12-04, DRW-3 / DRW-2: 9082F0) the default's tables first; its turrets when it names none
+				m.launchTable = def.launchTable;
+				m.fireFXTable = def.fireFXTable;
+				if (m.turrets.empty())
+					m.turrets = def.turrets;
 				// (R10.16, the user's issue 20: the Guardian tank's painter states, USER_1, name no turret: the default's
 				// turned with the logic's turret)
 				const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
@@ -715,6 +770,9 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			}
 			if (!m.cond.reachable)
 				++unreachable;
+			// (rules 4, E148 12-04, DRW-3) this state's cells over the default's
+			writeWeaponCells(m.launchTable, ownLaunch);
+			writeWeaponCells(m.fireFXTable, ownFireFX);
 			if (m.cond.count == 0 && m.cond.reachable && defaultModel < 0)
 				defaultModel = (int)ds->models.size();
 			ds->models.push_back(m);
@@ -731,6 +789,9 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			}
 			a.rawName = st.getString("StateName");
 			a.name = upperCase(a.rawName);
+			// (rules 4, E148 12-04, DRW-1 / DRW-5) the frame the logic's bones are read at; the default state
+			a.pristineFrame = st.getInt("FrameForPristineBonePositions", 0);
+			a.isDefault = st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_DEFAULT;
 			for (const std::string &name : flagNames(st, "Flags", Sage::AnimationStateFlagNames, Sage::AnimationStateFlagWords))
 			{
 				const int bit = ra3Value(Sage::Enums::RedAlert3::AnimationStateFlagNames, name);
@@ -781,6 +842,10 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			if (!a.cond.reachable)
 				++unreachable;
 			ds->anims.push_back(a);
+			// (rules 4, E148 12-04, DRW-5: 8E9240) the default animation state: the DEFAULT one, else the last with no conditions
+			if (ds->defaultAnim < 0 || !ds->anims[ds->defaultAnim].isDefault)
+				if (a.isDefault || (a.cond.count == 0 && (a.cond.reachable || a.transition)))
+					ds->defaultAnim = (int)ds->anims.size() - 1;
 		}
 		// (R5.12) the sounds at frames of its animations (AnimationSoundClientBehavior); a required condition the engine
 		// does not have: never (left out), an excluded one: never set (dropped)
@@ -853,6 +918,22 @@ int bestState(const std::vector<STATE> &states, const ModelConditionFlags &now)
 	return best;
 }
 
+/// (rules 4, E148 12-04, DRW-5: 8E9150 / 8E9240) the original's pick: no condition set, the default; else the first state in the
+/// data's order whose conditions are not empty and all set; none, the default
+template <class STATE>
+int firstMatch(const std::vector<STATE> &states, const ModelConditionFlags &now, int defaultIndex)
+{
+	if (!now.any())
+		return defaultIndex;
+	for (size_t i = 0; i < states.size(); ++i)
+	{
+		const Conditions &c = states[i].cond;
+		if (c.reachable && c.count > 0 && now.testForAll(c.yes))
+			return (int)i;
+	}
+	return defaultIndex;
+}
+
 // --- the rest pose of a model's skeleton, for the logic (projectile launch bones) ---
 
 /// the pivots of a W3DContainer's hierarchy in its rest pose (model space), read from the asset alone:
@@ -861,6 +942,9 @@ struct RestPose
 {
 	std::vector<uint32_t> names;                // hash of each pivot's name
 	RA3Render::Pose pivots;
+	// (rules 4, E148 12-04, DRW-1) the hierarchy and its pivots (base translation, rotation, parent), for a frame of an animation
+	const Sage::Asset *hierarchy = nullptr;
+	std::vector<Sage::W3DPivot> h;
 
 	int find(const std::string &nameOrHash) const
 	{
@@ -903,6 +987,8 @@ const RestPose *restPose(uint32_t containerId)
 		rp.reset(new RestPose);
 		rp->names.resize(h.size());
 		rp->pivots.assign(h.size(), RA3Render::Xform());
+		rp->hierarchy = cont.hierarchy;     // (rules 4, E148 12-04, DRW-1)
+		rp->h = h;
 		for (size_t i = 0; i < h.size(); ++i)
 		{
 			rp->names[i] = h[i].name;
@@ -918,6 +1004,77 @@ const RestPose *restPose(uint32_t containerId)
 	}
 	const RestPose *r = rp.get();
 	s_poses[containerId] = std::move(rp);
+	return r;
+}
+
+/// (rules 4, E148 12-04, DRW-1: 8EDC30 / 9A4310) GGC_RA3_PRISTINEFRAME_OLD=1, or not rules 4: the launch bones in the rest pose
+bool ra3PristineFrameOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PRISTINEFRAME_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (rules 4, E148 12-04, DRW-3: 8F40F0 / 90A790) GGC_RA3_LAUNCHBONE_SLOT_OLD=1, or not rules 4: the bone lists as before
+bool ra3LaunchSlotOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LAUNCHBONE_SLOT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+std::map<std::pair<uint32_t, std::pair<const void *, int>>, std::unique_ptr<RestPose>> s_framePoses;
+
+/// (rules 4, E148 12-04, DRW-1) a W3DContainer's skeleton posed at a frame of an animation (8EDC30: (float)(int)
+/// FrameForPristineBonePositions; 9A4310: the channels' value at that frame, past the last frame the last, no blending, a pivot
+/// with no channel in its base pose), object space as restPose. The rest pose when there is no animation or it is of another
+/// hierarchy (9003F0's Point_Leaf compares an 8-byte id of the two: STAND-IN, the same hierarchy asset). The original's "pivot
+/// past the animation's pivot count -> identity" cannot happen for the same hierarchy. Read from the assets alone; one per
+/// (container, animation, frame)
+const RestPose *framePose(uint32_t containerId, const Sage::W3DAnimationData *anim, int frame)
+{
+	const RestPose *rp = restPose(containerId);
+	if (!rp || !anim || !anim->frameCount || !anim->hierarchy || !rp->hierarchy ||
+		anim->hierarchy->instanceId != rp->hierarchy->instanceId || rp->h.size() != rp->names.size())
+		return rp;
+	if (frame < 0)
+		frame = 0;
+	if ((unsigned)frame >= anim->frameCount)
+		frame = (int)anim->frameCount - 1;
+	const auto key = std::make_pair(containerId, std::make_pair((const void *)anim, frame));
+	auto it = s_framePoses.find(key);
+	if (it != s_framePoses.end())
+		return it->second.get();
+	std::unique_ptr<RestPose> fp(new RestPose);
+	fp->names = rp->names;
+	fp->hierarchy = rp->hierarchy;
+	const size_t n = rp->h.size();
+	std::vector<float> at(n * 3, 0.0f), aq(n * 4, 0.0f);
+	for (size_t i = 0; i < n; ++i)
+		aq[i * 4 + 3] = 1;
+	for (const Sage::W3DAnimChannel &c : anim->channels)
+	{
+		if (c.pivot >= n || c.values.size() < (size_t)(frame + 1) * c.vectorLen)
+			continue;
+		const float *v = &c.values[(size_t)frame * c.vectorLen];
+		if (c.type == Sage::W3DAnimChannel::X_TRANSLATION || c.type == Sage::W3DAnimChannel::Y_TRANSLATION ||
+			c.type == Sage::W3DAnimChannel::Z_TRANSLATION)
+			at[c.pivot * 3 + c.type] = v[0];
+		else if (c.type == Sage::W3DAnimChannel::ORIENTATION && c.vectorLen == 4)
+			memcpy(&aq[c.pivot * 4], v, 4 * sizeof(float));
+	}
+	fp->pivots.assign(n, RA3Render::Xform());
+	for (size_t i = 1; i < n; ++i)
+	{
+		// as RA3Render::pose: (base translation, base rotation) * (the channels' translation, rotation)
+		RA3Render::Xform base, moved;
+		memcpy(base.q, rp->h[i].rotation, sizeof(base.q));
+		memcpy(base.t, rp->h[i].translation, sizeof(base.t));
+		memcpy(moved.q, &aq[i * 4], sizeof(moved.q));
+		memcpy(moved.t, &at[i * 3], sizeof(moved.t));
+		const int parent = rp->h[i].parent >= 0 && rp->h[i].parent < (int)i ? rp->h[i].parent : 0;
+		fp->pivots[i] = RA3Render::compose(fp->pivots[parent], RA3Render::compose(base, moved));
+	}
+	const RestPose *r = fp.get();
+	s_framePoses[key] = std::move(fp);
 	return r;
 }
 
@@ -970,6 +1127,123 @@ ModelConditionFlags stateConditions(const ModelConditionFlags &flags)
 	if (now.test(MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED) || now.test(MODELCONDITION_AWAITING_CONSTRUCTION))
 		now.set(MODELCONDITION_PARTIALLY_CONSTRUCTED);
 	return now;
+}
+
+/// (rules 4, E148 12-04, DRW-1) the pose the logic reads a model state's launch bones (and its turret's bone) in, for conditions
+/// `now` (stateConditions'): the first matching animation state's (DRW-5) first animation at its FrameForPristineBonePositions;
+/// the rest pose when that state has none, or GGC_RA3_PRISTINEFRAME_OLD=1 / not rules 4
+const RestPose *logicPose(const DrawStates &ds, const ModelState &ms, const ModelConditionFlags &now)
+{
+	const RestPose *rp = restPose(ms.container);
+	if (!rp || !ra3PristineFrameOn())
+		return rp;
+	const int as = firstMatch(ds.anims, now, ds.defaultAnim);
+	if (as < 0 || as >= (int)ds.anims.size() || ds.anims[as].anims.empty())
+		return rp;
+	return framePose(ms.container, ds.anims[as].anims[0].anim, ds.anims[as].pristineFrame);
+}
+
+/// (rules 4, E148 12-05, DRW-1 / DRW-5; a1 cal: the Javelin fired in its default state) the conditions the logic's animation state is
+/// picked by: the drawable's with Red Alert 3's own derived from them as the draw takes them (Drawable::getDrawConditions:
+/// FIRING_OR_PREATTACK_x, FIRING_OR_RELOADING_x, ENGAGED, AIM_HIGH, the turns...; the original's are real model conditions), but
+/// SELECTED (the local player's: never in the logic)
+ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditionFlags &condition)
+{
+	if (draw == nullptr)
+		return stateConditions(condition);
+	ModelConditionFlags now = draw->getDrawConditions();
+	if (!condition.test(MODELCONDITION_SELECTED))
+		now.set(MODELCONDITION_SELECTED, 0);
+	return stateConditions(now);
+}
+
+/// (rules 4, E148 12-04, DRW-1) GGC_RA3_PRISTINE_LOG=1: each bone the logic reads, once per (draw module, state, bone): where it is
+/// in the rest pose and in the logic's pose (a log only)
+void logPristine(const DrawStates &ds, int state, const ModelState &ms, const ModelConditionFlags &now, const std::string &bone)
+{
+	static const bool log = getenv("GGC_RA3_PRISTINE_LOG") && getenv("GGC_RA3_PRISTINE_LOG")[0] == '1';
+	if (!log)
+		return;
+	static std::set<std::string> logged;
+	const RestPose *rest = restPose(ms.container);
+	const int as = firstMatch(ds.anims, now, ds.defaultAnim);
+	const AnimState *a = as >= 0 && as < (int)ds.anims.size() ? &ds.anims[as] : nullptr;
+	const Sage::W3DAnimationData *anim = a && !a->anims.empty() ? a->anims[0].anim : nullptr;
+	const RestPose *fp = framePose(ms.container, anim, a ? a->pristineFrame : 0);
+	char key[512];
+	snprintf(key, sizeof(key), "%s ms %d as %d %s", ds.name.c_str(), state, as, bone.c_str());
+	if (!rest || !logged.insert(key).second)
+		return;
+	const int p = rest->find(bone);
+	const float *r = p >= 0 ? rest->pivots[p].t : nullptr;
+	const float *f = p >= 0 && fp ? fp->pivots[p].t : nullptr;
+	fprintf(stderr, "[ra3pristine] %s anim %s frame %d%s rest (%.4f, %.4f, %.4f) anim (%.4f, %.4f, %.4f) d=%.4f\n", key,
+			anim && anim->asset && anim->asset->name ? anim->asset->name : "-", a ? a->pristineFrame : 0,
+			fp == rest ? " (rest pose)" : "", r ? r[0] : 0.0f, r ? r[1] : 0.0f, r ? r[2] : 0.0f, f ? f[0] : 0.0f, f ? f[1] : 0.0f,
+			f ? f[2] : 0.0f, r && f ? sqrtf((r[0] - f[0]) * (r[0] - f[0]) + (r[1] - f[1]) * (r[1] - f[1]) + (r[2] - f[2]) * (r[2] - f[2])) : 0.0f);
+	fflush(stderr);
+}
+
+/// (rules 4, E148 12-04, DRW-3: 8F40F0, 8EEB28) a weapon's launch bone from a state's table: -1 none (the slot ID not in it, or the
+/// bone not in the skeleton: the next module is asked); 0 the cell names no bone (the object's origin; no other module is asked);
+/// 1 *out set. A WeaponSlotType past its column takes cell 0; the bone itself, else <bone><barrel + 1, two digits>
+int tableBone(const std::map<Int, std::vector<std::string>> &table, Int slotId, Int ordering, Int barrel, const RestPose &rp,
+			  Matrix3D &out, std::string *name = nullptr)
+{
+	auto it = table.find(slotId);
+	if (it == table.end() || it->second.empty())
+		return -1;
+	const std::string &bone = it->second[ordering >= 0 && ordering < (Int)it->second.size() ? ordering : 0];
+	if (bone.empty())
+	{
+		out.Make_Identity();
+		return 0;
+	}
+	int p = rp.find(bone);
+	std::string used = bone;
+	if (p < 0 && bone[0] != '#')
+	{
+		char num[16];
+		snprintf(num, sizeof(num), "%02d", (int)(barrel < 0 ? 0 : barrel) + 1);
+		used = bone + num;
+		p = rp.find(used);
+	}
+	if (p < 0)
+		return -1;
+	out = toMatrix3D(rp.pivots[p]);
+	if (name)
+		*name = used;
+	return 1;
+}
+
+/// (rules 4, E148 12-04, DRW-3 / DRW-6: 90A790, 8F7A40) a weapon's barrels: its cell (that very WeaponSlotType; past the column 0)
+/// of the launch and FireFX columns; <name>01, 02... in either, up to the first missing; none numbered: 1 if either bone itself is
+/// there; else 0. STAND-IN: the original counts the recoil and muzzle flash columns too, which we do not read
+Int tableBarrels(const ModelState &ms, Int slotId, Int ordering, const RestPose &rp)
+{
+	std::vector<std::string> names;
+	for (const std::map<Int, std::vector<std::string>> *t : {&ms.launchTable, &ms.fireFXTable})
+	{
+		auto it = t->find(slotId);
+		if (it != t->end() && ordering >= 0 && ordering < (Int)it->second.size() && !it->second[ordering].empty())
+			names.push_back(it->second[ordering]);
+	}
+	Int n = 0;
+	for (; n < 99; ++n)
+	{
+		char num[16];
+		snprintf(num, sizeof(num), "%02d", (int)n + 1);
+		bool any = false;
+		for (const std::string &s : names)
+			any = any || (s[0] != '#' && rp.find(s + num) >= 0);
+		if (!any)
+			break;
+	}
+	if (n == 0)
+		for (const std::string &s : names)
+			if (rp.find(s) >= 0)
+				return 1;
+	return n;
 }
 
 // --- what one drawable shows now ---
@@ -3315,6 +3589,32 @@ static bool ra3SlotOfWeapon(uint32_t gameObjectId, const WeaponTemplate *wt, Int
 	return slotId >= 0;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (rules 4, E148 12-04, DRW-2: 6F7CE0 / 723E10 / 8805C0) whether a GameObject's weapon slot of that ID is a turret's
+/// (WeaponSlotTurret, WeaponSlotHierarchicalTurret: it has a TurretAI), not a hardpoint's. Per object kind and slot once
+static bool ra3SlotIsTurret(uint32_t gameObjectId, Int slotId)
+{
+	static std::map<std::pair<uint32_t, Int>, bool> known;
+	const auto key = std::make_pair(gameObjectId, slotId);
+	auto it = known.find(key);
+	if (it != known.end())
+		return it->second;
+	bool turret = false;
+	const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+	if (go && go->data)
+		for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+		{
+			if (!m.isType("WeaponSetUpdate"))
+				continue;
+			for (const char *kind : {"WeaponSlotTurret", "WeaponSlotHierarchicalTurret"})
+				for (const Sage::TokenObject &slot : m.list(kind))
+					if ((Int)slot.getU32("ID") == slotId)
+						turret = true;
+		}
+	known[key] = turret;
+	return turret;
+}
+
 Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *obj, Int slotId, Int ordering)
 {
 	if (!d || !obj || d->m_gameObject.isEmpty())
@@ -3383,7 +3683,8 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	if (st < 0)
 		return FALSE;
 	const ModelState &ms = ds->models[st];
-	const RestPose *rp = restPose(ms.container);
+	// (rules 4, E148 12-04, DRW-1) the launch bones in the logic's pose (the rest pose: GGC_RA3_PRISTINEFRAME_OLD=1)
+	const RestPose *rp = logicPose(*ds, ms, logicAnimConditions(getDrawable(), condition));
 	if (!rp)
 		return FALSE;
 	if (tur != TURRET_INVALID)
@@ -3404,6 +3705,20 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	}
 	Int slotId = 1, ordering = 0;
 	ra3Weapon(wslot, slotId, ordering);
+	// (rules 4, E148 12-04, DRW-3: 8F40F0) the original's table, cell by cell (GGC_RA3_LAUNCHBONE_SLOT_OLD=1: the lists as before)
+	if (ra3LaunchSlotOn())
+	{
+		Matrix3D m(true);
+		std::string used;
+		const int got = tableBone(ms.launchTable, slotId, ordering, specificBarrelToUse, *rp, m, &used);
+		if (got < 0)
+			return FALSE;
+		if (launchPos)
+			*launchPos = m;
+		if (got > 0)
+			logPristine(*ds, st, ms, logicAnimConditions(getDrawable(), condition), used);
+		return TRUE;
+	}
 	std::vector<int> pivots;
 	weaponPivots(ms.launchBones, slotId, ordering, *rp, pivots);
 	if (pivots.empty())
@@ -3411,6 +3726,12 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	if (specificBarrelToUse < 0 || specificBarrelToUse >= (Int)pivots.size())
 		specificBarrelToUse = 0;
 	const RA3Render::Xform &bone = rp->pivots[pivots[specificBarrelToUse]];
+	{
+		// (rules 4, E148 12-04, DRW-1) GGC_RA3_PRISTINE_LOG=1
+		char hashed[16];
+		snprintf(hashed, sizeof(hashed), "#%08X", rp->names[pivots[specificBarrelToUse]]);
+		logPristine(*ds, st, ms, logicAnimConditions(getDrawable(), condition), hashed);
+	}
 	if (launchPos)
 		*launchPos = toMatrix3D(bone);
 	// GGC_RA3_BONES=1: each weapon's launch bone in the log (once per state, slot and barrel)
@@ -3500,9 +3821,66 @@ Int RA3ModelDraw::getBarrelCount(WeaponSlotType wslot) const
 		return 0;
 	Int slotId = 1, ordering = 0;
 	ra3Weapon(wslot, slotId, ordering);
+	// (rules 4, E148 12-04, DRW-3 / DRW-6: 90A790 / 8F7A40) GGC_RA3_LAUNCHBONE_SLOT_OLD=1: the launch bones' count as before
+	if (ra3LaunchSlotOn())
+		return tableBarrels(ds->models[st], slotId, ordering, *rp);
 	std::vector<int> pivots;
 	weaponPivots(ds->models[st].launchBones, slotId, ordering, *rp, pivots);
 	return (Int)pivots.size();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0 8F425C, 6F7CE0 / 723E10; r45_result_B 2-(a), t24 E3): whether this module gives
+	* the weapon's launch bone (its state's table, or its list: GGC_RA3_LAUNCHBONE_SLOT_OLD=1) and turns it: its state has a Turret
+	* entry whose TurretID is the weapon's slot ID, and that slot of the WeaponSetUpdate is a turret's (WeaponSlotTurret,
+	* WeaponSlotHierarchicalTurret: a TurretAI; a hardpoint has none). The turret bone in the logic's pose (DRW-1). */
+//-------------------------------------------------------------------------------------------------
+Int RA3ModelDraw::getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const
+{
+	if (turretPos)
+		turretPos->zero();
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	if (d->m_gameObject.isEmpty() || d->m_drawModule < 0)
+		return -1;
+	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	const ModelConditionFlags now = stateConditions(condition);
+	const int st = ds ? bestState(ds->models, now) : -1;
+	if (st < 0)
+		return -1;
+	const ModelState &ms = ds->models[st];
+	const RestPose *rp = logicPose(*ds, ms, logicAnimConditions(getDrawable(), condition));
+	if (!rp)
+		return -1;
+	Int slotId = 1, ordering = 0;
+	ra3Weapon(wslot, slotId, ordering);
+	if (ra3LaunchSlotOn())
+	{
+		Matrix3D m(true);
+		if (tableBone(ms.launchTable, slotId, ordering, 0, *rp, m) < 0)
+			return -1;
+	}
+	else
+	{
+		std::vector<int> pivots;
+		weaponPivots(ms.launchBones, slotId, ordering, *rp, pivots);
+		if (pivots.empty())
+			return -1;
+	}
+	for (const std::pair<Int, std::string> &t : ms.turrets)
+		if (t.first == slotId)
+		{
+			if (!ra3SlotIsTurret(idOf(d->m_gameObject), slotId))
+				return 0;
+			const int p = rp->find(t.second);
+			if (p >= 0 && turretPos)
+			{
+				turretPos->x = rp->pivots[p].t[0];
+				turretPos->y = rp->pivots[p].t[1];
+				turretPos->z = rp->pivots[p].t[2];
+			}
+			return 1;
+		}
+	return 0;
 }
 
 //-------------------------------------------------------------------------------------------------

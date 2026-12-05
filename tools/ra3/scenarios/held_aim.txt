@@ -1,0 +1,36 @@
+# held_aim (E148 12-04, the launch-point and garrison package A: claude_docs/drwpkg_1204.md; r45_result_B 3-(1) / (4), r46_result_B
+# 2-(3) / (4): 7FB7E0 / 7FBA00 / 712EE0 widen a HELD shooter's aim tolerance to 0.3 rad, BE704C E2). Rules 4: riders of a civilian
+# building and of a Soviet bunker are HELD all the time and fire at targets up to 0.3 rad off their facing without turning
+# (GGC_RA3_HELD_AIMDELTA_OLD=1, the HEAD: within max(AcceptableAimDelta, 0.035)). Mostly a report: how the garrisons' first shots
+# move (CAL: the frames of the first shot d / o go into the package's rows); the HELD lines hold either way.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit; GGC_RA3_BONES=1 for the fire points.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0 nosolid
+0: spawn c1 me SovietAntiInfantryInfantry near h1 -160 -20 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near h1 -160 20 facing 0
+0: spawn bk me SovietBunker near start -400 -560 facing 0
+0: spawn b1 me SovietAntiInfantryInfantry near bk -140 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: c1 enter h1
+10: c2 enter h1
+10: b1 enter bk
+60: expect c1 inside h1
+60: expect b1 inside bk
+60: expect c1 disabled HELD
+60: expect b1 disabled HELD
+# enemies come in at an angle to the garrisons
+70: spawn e1 enemy AlliedAntiInfantryInfantry near h1 60 260 facing 270
+70: spawn e2 enemy AlliedAntiInfantryInfantry near bk 60 200 facing 270
+71: e1 stop
+71: e2 stop
+72: c1 attack e1
+72: b1 attack e2
+72: measure c1
+72: measure b1
+every 5: report c1 b1 e1 e2
+# (CAL) the first shot frames d / o
+150: expect c1 shots > 0
+150: expect b1 shots > 0
+151: quit

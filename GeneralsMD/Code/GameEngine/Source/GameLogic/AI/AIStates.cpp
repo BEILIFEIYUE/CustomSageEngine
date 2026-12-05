@@ -2978,6 +2978,19 @@ static Bool isRA3CirclingAttacker(const Object *obj)
 	       obj->isAboveTerrain();
 }
 
+/// OpenCNC (rules 4, E148 12-04; r45_result_B 3-(1) / (4), r46_result_B 2-(3) / (4): 7FB7E0 / 7FBA00 / 712EE0, BE704C = 0.3 E2) a HELD
+/// shooter's aim tolerance is at least 0.3 rad: the riders of a garrison or transport whose passengers fire (the civilian
+/// buildings, the Soviet bunker, the two Japanese transports: HELD from onContaining to onRemoving), a unit just out of its
+/// factory (JustBuiltTime, GGC_RA3_JUSTBUILT_HELD_OLD). It fires sooner, it does not stop firing. GGC_RA3_HELD_AIMDELTA_OLD=1: as before
+static Real ra3HeldAimDelta( const Object *source, Real aimDelta )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HELD_AIMDELTA_OLD");
+	if( aimDelta < 0.3f && source != nullptr && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') &&
+		source->isDisabledByType( DISABLED_HELD ) )
+		return 0.3f;
+	return aimDelta;
+}
+
 //----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackApproachTargetState::updateInternal()
 {
@@ -3029,7 +3042,7 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 		// OpenCNC (Red Alert 3, R6.10 (2)): an aircraft that circles for its attack fires as it passes (in range and aimed),
 		// without going on to where its path ends
 		if (TheGlobalData->m_ra3Only && weapon && isRA3CirclingAttacker(source) && weapon->isWithinAttackRange(source, victim) &&
-		    fabs(ThePartitionManager->getRelativeAngle2D(source, victim)) < max(weapon->getAimDelta(), 0.035f))
+		    fabs(ThePartitionManager->getRelativeAngle2D(source, victim)) < ra3HeldAimDelta(source, max(weapon->getAimDelta(), 0.035f)))
 		{
 			return ra3AttackDone(getMachineOwner(), __LINE__);
 		}
@@ -5463,6 +5476,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 				Real aimDelta = weapon ? weapon->getAimDelta() : 0.0f;
 				if (aimDelta < 0.035f)
 					aimDelta = 0.035f;
+				aimDelta = ra3HeldAimDelta(source, aimDelta);   // (rules 4, E148 12-04, HELD)
 				if (fabs(relAngle) > aimDelta)
 				{
 					sourceAI->setLocomotorGoalOrientation(source->getOrientation() + relAngle);
@@ -5495,6 +5509,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 		{
 			aimDelta = REL_THRESH;
 		}
+		aimDelta = ra3HeldAimDelta(source, aimDelta);   // (rules 4, E148 12-04, HELD)
 
 		//DEBUG_LOG(("AIM: desired %f, actual %f, delta %f, aimDelta %f, goalpos %f %f",rad2deg(obj->getOrientation() + relAngle),rad2deg(obj->getOrientation()),rad2deg(relAngle),rad2deg(aimDelta),victim->getPosition()->x,victim->getPosition()->y));
 		if (m_canTurnInPlace)

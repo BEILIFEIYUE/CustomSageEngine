@@ -4504,6 +4504,17 @@ void AIUpdateInterface::setLocomotorGoalNone()
 /// not 8; ours does not look at HELD: noted, not changed, no scenario meets it. Round 27 C 27.2.7, E1 + E2: 6EFC10 =
 /// AI+528 (the current locomotor set's Surfaces bits) != AIR (8), the locomotor's Surfaces (the copy at the mover's +4
 /// record's +8) without AIR, and not HELD (Object+620 bit 3))
+/// OpenCNC (rules 4, E148 12-04, GOA-1 release list) the factory's HELD (a new unit's JustBuiltTime: timed, with MC JUST_BUILT, not
+/// contained) is not "held" for moving: the original's units move out through it (R44A-13 / R45B-7 E3). GGC_RA3_JUSTBUILT_HELD_OLD=1:
+/// as before
+static Bool ra3TimedHeldMoves( const Object *obj )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && obj->getDisabledUntil( DISABLED_HELD ) != FOREVER &&
+		   obj->getContainedBy() == nullptr && obj->getDrawable() != nullptr &&
+		   obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_JUST_BUILT );
+}
+
 Bool AIUpdateInterface::isDoingGroundMovement() const
 {
 
@@ -4530,7 +4541,7 @@ Bool AIUpdateInterface::isDoingGroundMovement() const
 	}
 
 	// We are held, so not moving on ground.
-	if( getObject()->isDisabledByType( DISABLED_HELD ) )
+	if( getObject()->isDisabledByType( DISABLED_HELD ) && !ra3TimedHeldMoves( getObject() ) )	// (rules 4, E148 12-04, GOA-1)
 	{
 		return FALSE;
 	}

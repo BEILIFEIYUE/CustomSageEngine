@@ -92,6 +92,7 @@
 #include "Common/OpenCNCRules.h"	// (e16_ai) rules 4
 #include "Common/LogicSwitch.h"	// (e16_ai) GGC_LOGIC_ENV
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (e16_ai) IMMOBILE / IMMOBILE_ALLOW_ROTATE
+#include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -1143,6 +1144,11 @@ void RA3AIPlayer::updateStrategy()
 			}
 			// (fighting: only for a team that takes those)
 			if (!def.recruitInCombat && u->getAI()->isAttacking())
+				continue;
+			// (rules 4, E148 12-04, GOA-1 release list: 7F8470 / 83D870 / 83FE10 take no HELD unit) not one just out of its factory
+			// (JustBuiltTime). GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
+			if (u->isDisabledByType(DISABLED_HELD) && Pathfinder::ra3Rules4Game() &&
+				!(GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD") && GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD")[0] == '1'))
 				continue;
 			const Int e = createdAs(def, u);
 			if (e >= 0)

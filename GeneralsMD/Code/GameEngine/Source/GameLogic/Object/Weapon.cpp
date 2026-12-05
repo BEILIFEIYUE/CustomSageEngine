@@ -4444,6 +4444,14 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E148 12-04, DRW-2) GGC_RA3_LAUNCH_TURRET_OLD=1, or not rules 4: the turret turns every launch bone as before
+static Bool ra3LaunchTurretOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LAUNCH_TURRET_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void Weapon::calcProjectileLaunchPosition(
 	const Object* launcher,
 	WeaponSlotType wslot,
@@ -4486,7 +4494,28 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 		turretRotPos.zero();
 		turretPitchPos.zero();
 	}
-	if (tur != TURRET_INVALID)
+	// OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0 8F425C / 8EE6F0; r45_result_B 2-(a) / (f); t24 E3: the Kirov's bombs) the original
+	// turns the launch bone only when the model's state has a Turret entry whose TurretID is the weapon's slot ID and that slot has
+	// a TurretAI (not a hardpoint): about the turret bone, R = Rz(yaw) Ry(-pitch), its place pivot + R (bone - pivot), its
+	// direction R alone (the bone's own lost); else the bone as it is. STAND-IN: the angles of our one TurretAI for this engine
+	// slot (M-06; none when it has none: R = 1); the parent turret's yaw (HierarchicalTurret) and AttachToBoneInAnotherModule not
+	// added (no faction data has them). GGC_RA3_LAUNCH_TURRET_OLD=1: as before
+	if (ra3LaunchTurretOn() && draw)
+	{
+		Coord3D pivot = {0.0f, 0.0f, 0.0f};
+		if (draw->ra3LaunchTurretPivot(wslot, &pivot) == 1)
+		{
+			Matrix3D turn(true);
+			turn.Translate( pivot.x, pivot.y, pivot.z );
+			turn.In_Place_Pre_Rotate_Y(-turretPitch);
+			turn.In_Place_Pre_Rotate_Z(turretAngle);
+			turn.Translate( -pivot.x, -pivot.y, -pivot.z );
+			Matrix3D bonePlace(true);
+			bonePlace.Set_Translation(attachTransform.Get_Translation());
+			attachTransform.mul(turn, bonePlace);
+		}
+	}
+	else if (tur != TURRET_INVALID)
 	{
 		// The attach transform is the pristine front and center position of the fire point
 		// We can't read from the client, so we need to reproduce the actual point that

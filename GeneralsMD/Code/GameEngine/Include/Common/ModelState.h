@@ -330,6 +330,8 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_SPECIAL_WEAPON_SIX,
 	MODELCONDITION_ATTACK_MOVING,		///< OpenCNC (rules 4, result-A package 1): Red Alert 3's 153, while an attack-move runs
 	// (8019C0 / 8000E0 / 81A990 on, 801A40 / 80C1E0 off, E2); read by the target scan's gate (7FE520, E1)
+	MODELCONDITION_JUST_BUILT,			///< OpenCNC (rules 4, E148 12-04, GOA-1): Red Alert 3's 266, JustBuiltTime frames from a unit's exit
+	// (7BA770 7BB3E5 E2, R45B-7 E3; RA3WeaponStatuses::setTimedCondition); the release list tells its HELD by it (Object::isMobile)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

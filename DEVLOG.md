@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 发射点和驻军包 A（E148 launch-point and garrison package A）：发射骨取定姿帧、发射点随炮塔转、武器骨表逐格继承、HELD 瞄准容差、出厂 JustBuiltTime
+- **现象**：发射骨一律取静止姿态（原版取"按条件第一个匹配的动画状态"的第一个动画在 FrameForPristineBonePositions 帧的姿态）；有炮塔的单位发射点不随炮塔转；武器骨表没按 (WeaponSlotID, WeaponSlotType) 逐格继承缺省、排序越界不取 0 号；HELD 单位的瞄准容差没放到 0.3 弧度；有 JustBuiltTime 的单位出厂没有 HELD + JUST_BUILT。
+- **依据**：DRW-1 / DRW-2 / DRW-3 / DRW-5 / DRW-6、GOA-1、HELD 容差（8EDC30 / 9A4310 / 8E9240、8F40F0 / 8EE6F0 / 6F7CE0、9099C0 / 909240 / 90A790 / 8F7A40、7FB7E0 / 7FBA00 / 712EE0、7BA770，E1 + E2；t24 E3 R46T-8、R44A-13 / R45B-7）；设计稿 claude_docs/drwpkg_1204.md，候选行 drwpkg_rows.txt。
+- **改动**：规则 4 下 5 个开关 GGC_RA3_PRISTINEFRAME_OLD / GGC_RA3_LAUNCH_TURRET_OLD / GGC_RA3_LAUNCHBONE_SLOT_OLD / GGC_RA3_HELD_AIMDELTA_OLD / GGC_RA3_JUSTBUILT_HELD_OLD（全 = 1 同 HEAD），17 个源文件，没有新池类（790）。RA3ModelDraw：发射骨（和它的炮塔骨）取定姿帧（超末帧取末帧、整数帧、同一骨架才用；诊断 GGC_RA3_PRISTINE_LOG=1）、武器骨表逐格继承 / 越界取 0 号 / 空名 = 物体原点 / 炮管数同表；getLaunchTurretPivot（DrawModule / Drawable 接口，Weapon.cpp 绕炮塔骨按 Rz(偏航)·Ry(−俯仰) 转发射点，只在本状态有 TurretID == 槽 ID 的 Turret 条目、槽是 Turret / HierarchicalTurret 时）；AIStates 三处 HELD 容差 ≥ 0.3；新 MC JUST_BUILT（枚举末尾，存档按位名写）、导入 RA3JustBuiltTime、ProductionUpdate 出厂前置 JUST_BUILT + HELD trunc(×15) 帧；放行表（带 JUST_BUILT、有时限、没被装着的 HELD 不拦 Object::isMobile、AIUpdate 地面移动、PhysicsUpdate 积分）；RA3 电脑招兵不招 HELD。STAND-IN（E0，第 47 轮题）：选动画状态的条件 = Drawable::getDrawConditions 去掉 SELECTED（原版逻辑模型条件里 FIRING_OR_PREATTACK_x 等是谁置的待查）；炮塔角取我们唯一的 TurretAI；状态没写 Turret 条目就抄缺省；炮管数不数 Recoil / MuzzleFlash；放行表本身。
+- **场景**：新 drw_launch（基洛夫 FX_WEAPON 定姿 = 动画第 0 帧 = (0.4433, 0, −10.1753) = t24 E3；标枪兵取 FIRING_OR_PREATTACK_A 状态 ATKZ 第 4 帧，离静止 12.5）、held_aim（驻军开火：我们的驻军乘员走 attemptBestFirePointPosition、不经转身判定，0.3 容差在驻军上看不出作用，d = o = h）、justbuilt_held（苏联矿车 312 出厂、HELD + JUST_BUILT 到 357、照常走；d = o = h CRC）。
+- **冒烟 e148a4s**（h 复用 1cbf6b379 的登记，RY4 改的 5 个场景重跑 h）：编译过，无新警告（包内 4 个 C5055 是原有的）；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差，m3f d = h；3 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 318 的 CRC 全 0 差）；g4 / ax 新红 0；d 的 CRC 变化只记录（g4 15、ax 13、br 5、电脑局 14 / 21、m4n）；加载日志新行只有 pf_ssmith2 的 4 行粒子名（局面变了，只记录）。
+
 ### 红警 3 · RY4 电脑局固定人格（E145 RY4 fixed personality）：三个电脑局定成 1SovietBalanced，回到原来要测的行为；两个电脑局按击飞掀车辆重新标定
 - **现象**：随机包之后 ai_demolish_wall、ai_passive_target、sp_ai_leap 的电脑人格抽成了 AirMarshall，原来要测的行为（BalancedCleanup 拆墙、顺路打被动目标、s4 跳到维和兵群里）不出现了，RP21 当时只好按 AirMarshall 的行为改了期望。武器包一（K-1：车辆也会被掀）之后，ai_kickbacks_seen 的两个技能提前用掉，ai_leap_spot 的 s4 一落地就被霰弹掀离落点，两个场景一直红着（当时只记录）。
 - **改动**（只改场景）：

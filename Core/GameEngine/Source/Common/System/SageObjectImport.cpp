@@ -4249,6 +4249,10 @@ std::string Importer::object(const Asset &go)
 			s += "  RA3MaxSimultaneousOfType = " + std::to_string(most) + "\n";
 		if (const uint32_t refund = u16("RefundValue"))
 			s += "  RA3RefundValue = " + std::to_string(refund) + "\n";
+		// (rules 4, E148 12-04, GOA-1: the GameObject's JustBuiltTime, layout 0x68; 7DF760 / 7BA770 E1 + E2) a new unit's HELD at its
+		// exit; written when given (the engine's ProductionUpdate reads it under rules 4)
+		if (t.getFloat("JustBuiltTime") > 0.0f)
+			s += "  RA3JustBuiltTime = " + num(t.getFloat("JustBuiltTime")) + "\n";
 		// (rules 4, base package 2a M-45; R34-11, E2: 7E43F0) EquivalentTo (GameObject weak references): what it counts as
 		// (ThingTemplate::isEquivalentTo under rules 4: the naval / ground variants, the Japanese superweapons' cores, the beacons)
 		std::string equivalent;

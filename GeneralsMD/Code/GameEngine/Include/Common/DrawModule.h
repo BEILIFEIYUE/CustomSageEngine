@@ -170,6 +170,11 @@ public:
 	/// getPristineBonePositionsForConditionState: a garrison's or a transport's fire points
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const { return 0; }
+	/// OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0 / 8EE6F0) whether the module that gives engine slot wslot's launch bone for these
+	/// conditions turns it with a turret: -1 it has no launch bone for that weapon (the next module is asked), 0 no (its state has no
+	/// Turret entry whose TurretID is the weapon's slot ID, or that slot is not a turret's), 1 yes: *turretPos is the entry's
+	/// TurretNameKey bone (object space, the logic's pose)
+	virtual Int getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const { return -1; }
 };
 
 //-------------------------------------------------------------------------------------------------

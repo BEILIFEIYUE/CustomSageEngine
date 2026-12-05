@@ -1,0 +1,47 @@
+# drw_launch (E148 12-04, the launch-point and garrison package A: claude_docs/drwpkg_1204.md; DRW-1 / DRW-2 / DRW-3: r45_result_B
+# 2-(f), r46_trace_result-cont 3; t24 t46d E3: the Kirov's bomb leaves at its place + Rz(facing) (0.4433, 0, -10.1753), no turret).
+# Rules 4: launch bones in the pose of the first matching animation state's first animation at FrameForPristineBonePositions
+# (GGC_RA3_PRISTINEFRAME_OLD), turned only by a Turret entry of the weapon's slot ID on a turret slot (GGC_RA3_LAUNCH_TURRET_OLD), the
+# bone table cell by cell (GGC_RA3_LAUNCHBONE_SLOT_OLD). A Kirov over a target, Javelins (FrameForPristine 4), a Guardian (turret
+# slot 1), a Multigunner turret, a Riptide on land. Mostly a report: run with GGC_RA3_PRISTINE_LOG=1 GGC_RA3_BONES=1; the
+# calibration compares the Kirov's bombs with r46_trace_tools/t46d_shots.tsv (offset in the body's frame (0.4433, 0, -10.1753)) and
+# puts the other units' offsets into the package's rows; every unit must hit in d and o (the lines below).
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn k me SovietBomberAircraft near start -420 0 facing 0
+0: spawn kt enemy AlliedBarracks near k 300 0 facing 180
+0: spawn j1 me AlliedAntiVehicleInfantry near start -420 -300 facing 0
+0: spawn j2 me AlliedAntiVehicleInfantry near start -420 -330 facing 0
+0: spawn jt enemy SovietAntiVehicleVehicleTech1 near j1 200 0 facing 180
+0: spawn g me AlliedAntiVehicleVehicleTech1 near start -420 300 facing 0
+0: spawn gt enemy SovietAntiVehicleVehicleTech1 near g 200 60 facing 180
+0: spawn mg me AlliedBaseDefense near start -800 0 facing 0
+0: spawn mt enemy SovietAntiVehicleVehicleTech1 near mg 250 0 facing 180
+0: spawn r me AlliedAntiInfantryVehicle near start -420 600 facing 0
+0: spawn rt enemy SovietAntiInfantryInfantry near r 150 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: jt stop
+6: gt stop
+6: mt stop
+6: rt stop
+6: kt stop
+10: k attack kt
+10: j1 attack jt
+10: j2 attack jt
+10: g attack gt
+10: mg attack mt
+10: r attack rt
+10: measure k
+10: measure j1
+10: measure g
+10: measure mg
+10: measure r
+every 15: report k j1 g mg r kt jt gt mt rt
+300: expect j1 shots > 0
+300: expect g shots > 0
+300: expect mg shots > 0
+300: expect r shots > 0
+300: expect k shots > 0
+301: quit
