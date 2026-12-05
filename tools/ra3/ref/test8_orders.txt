@@ -1,6 +1,9 @@
 # the orders of "111" (slot 0) in test8.RA3Replay (Cabana Republic, data/maps/official/map_mp_2_feasel1), 17722 frames
 # made by tools/ra3/ra3orig.py; the frames: the original's logic frames (15 a second)
 map map_mp_2_feasel1
+seed 1098690241
+slot 0 human color 3 template 8 start 0 team -1
+slot 1 commentator color -1 template 3 start -1 team -1
 id 976 start SovietConstructionYard
 id 977 made SovietPowerPlant 1
 id 978 made SovietRefinery 1

@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 原版录像场景重导（E154 package 10C）：12 个 orders 文件按今天的 ra3orig.py 重导（seed / slot 行），只换数据
+- **现象**：tools/ra3/ref 里 orig_test2..9_3 用的 orders 是 10-28 到 11-29 导的，没有录像头的 `seed` / `slot` 行（SP9、RP18），场景开局不按原版抽签；orig_test9_1 的 "original p2:" 槽阵营被 setState 清成随机（RP4：p2 抽成 Soviet，场景写 Allies）；orig_test9_2 的玩家一直站在 1 号点 (2680, 1415)，而录像里他第一次放楼（f51 苏联电厂 (2900, 3972)，之后精炼厂 (2507, 4216)、战车工厂 (2264, 4024)）都在 2 号点旁边。
+- **依据**：SD-1 / SD-2（E113 / E131 的 seed、slot 读法）、UI-13（多单位技能）；原版录像头和 orders 本身（E3）。设计稿 claude_docs/pkg10_1205.md 第五节、15-5。
+- **改动**（只换数据，不改代码、没有开关）：tools/ra3/ref 的 test2 / 3 / 4 / 5 / 6 / 7 / 8 / 9_1 / 9_1_vrv / 9_2 / 9_3 / t22d2 的 orders 用今天的 tools/ra3/ra3orig.py 重导：都多了 seed 行和 slot 行；test2 5 处、test4 3 处、test6 6 处编队移动带上 `template <k>`；test6 f1051 狗叫写成 4 个单位；t22d2 f2103 写成 3 个单位（orig_* 只跑 300 帧，看不到）。t23 / t23_111 重导结果和现在逐字相同，没换。test3 用 feasel1_mapids.md（同旧编号）。
+- **核对 e154c1**（HEAD 2cab9c13e 的 exe，场景副本指向重导文件，48 局全 exit 0）：h（树里原件）= E151 登记的 d；d：orig_draws_t22d2 17 / 0、orig_draws_t23 17 / 0、orig_seed_t22d2 5 / 0、replace_slide_t22d2 17 / 0 全绿、CRC = h；orig_test2..9_3 共 11 个 CRC 变（没有期望行，只记录，smoke_href 标 dirty）；出生点只有 test9_2 / _q3400 变（1 号 → 2 号点 = 录像里放楼的地方，向原版；协调方 12-05 定保留 slot 行）；orig_test9_1 的 p2 变成 Allies（RP4 不再出现）。隔离（GGC_RA3_ORIG_SEED_OLD=1 GGC_RA3_START_DRAWS_OLD=1）：test2..8 / 9_2 / 9_3 = h（编队模板号、多单位技能不改 CRC）；orig_test9_1 ≠ h（带 slot 行时 START_DRAWS_OLD=1 下 p2 仍是 Allies：slot 行另有读者，E0，只记录）。
+- **记录**：claude_docs/pkg10_1205.md；E154 做，协调方批（12-05）。
+- **改动文件**：tools/ra3/ref 下 12 个 orders 文件，DEVLOG.md。
+
 ### 红警 3 · 经验包二（E151 veterancy package 2）：浮点经验 / 出生经验 1、等级效果帧末才给、工厂生产给经验、楼变废墟清经验
 - **现象**：我们的经验是将军的整数、从 0 起、每次杀敌四舍五入（原版 float、出生 = Rank 1 门槛 1、不取整、比较时截断）；升级当场给修改器 / 升级 / 播晋升、杀敌奖励按受害者当前等级（原版排进 DelayedExperienceLevelGrantSystem，所有物体更新完才给，奖励按给级时缓存的等级）；工厂造东西不给经验（原版没写 GiveNoXP 的给 BuildCost / 升级价）；楼变废墟经验不动（原版清 0、倍数 1.0、重套 Rank 1）。
 - **依据**：exp_audit_1130 / -续（XP-2 / 3 / 4 / 7）、r43_result_B / -续 二（R43B-9 / 10 / 16 / 17：7437E0 / 745EF0 / 743920 / 6DCD20 / 75C270 / 4E29E0 / 4DE030 / 4DB240 / 7438D0 / 714D90 / 7BA770，E1；4F89C4，E2）、r44_result_A-续 七-(e)（R44A-22：77DE00 → 77E269 77DD90，E1 + E2）、t24（T24-5 / 6 / 7，E3）；设计稿 claude_docs/xppkg2_1205.md，行 xppkg2_rows.txt。

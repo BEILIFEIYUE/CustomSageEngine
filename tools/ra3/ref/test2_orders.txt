@@ -1,6 +1,10 @@
 # the orders of "111" (slot 0) in test2.RA3Replay (Cabana Republic, data/maps/official/map_mp_2_feasel1), 11225 frames
 # made by tools/ra3/ra3orig.py; the frames: the original's logic frames (15 a second)
 map map_mp_2_feasel1
+seed -1994075945
+slot 0 human color -1 template 4 start 0 team -1
+slot 1 computer color -1 template 4 start -1 team -1
+slot 2 commentator color -1 template 3 start -1 team -1
 id 977 made AlliedConstructionYard 1
 id 979 made AlliedBarracks 1
 id 1026 made AlliedPowerPlant 2
@@ -183,7 +187,7 @@ id 973 map OreNode 1662.33 1456.01
 4676 move 1452.00 1773.41 210.00
 4691 select 1087
 4703 move 1426.90 1823.88 210.00
-4736 move 1420.82 1824.50 210.00 facing -1.7225
+4736 move 1420.82 1824.50 210.00 facing -1.7225 template 2
 4748 select 1147
 4766 move 1536.30 1909.34 210.00
 4774 move 1628.40 1887.12 210.00
@@ -194,7 +198,7 @@ id 973 map OreNode 1662.33 1456.01
 4985 construct 977 AlliedPowerPlant
 5005 select 1147
 5023 select 1096
-5044 move 1374.72 1865.66 210.00 facing -1.6618
+5044 move 1374.72 1865.66 210.00 facing -1.6618 template 3
 5064 select 1065
 5077 produce 1065 AlliedAntiStructureVehicle
 5083 produce 1065 AlliedAntiVehicleVehicleTech1
@@ -204,8 +208,8 @@ id 973 map OreNode 1662.33 1456.01
 5182 select 1087
 5186 move 1406.14 1726.18 210.00
 5198 select 1012
-5223 move 1424.93 1867.66 210.00 facing -1.6674
-5253 move 1423.11 1850.15 210.00 facing -1.7145
+5223 move 1424.93 1867.66 210.00 facing -1.6674 template 3
+5253 move 1423.11 1850.15 210.00 facing -1.7145 template 2
 5268 select 1147
 5308 power 1147 SpecialPower_ShrinkRay target 1012
 5342 select 1012
@@ -251,7 +255,7 @@ id 973 map OreNode 1662.33 1456.01
 6560 forceattack 1090
 6664 move 1324.58 447.40 200.00
 6678 move 1566.02 403.21 200.00
-6699 move 1664.13 425.64 200.00 facing -1.8381
+6699 move 1664.13 425.64 200.00 facing -1.8381 template 4
 6715 select 1304
 6815 power 1304 SpecialPower_TriggerEMPCruiseMissle target 1095
 6868 select 1150

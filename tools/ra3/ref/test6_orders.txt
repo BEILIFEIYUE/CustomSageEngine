@@ -1,6 +1,9 @@
 # the orders of "111" (slot 0) in test6.RA3Replay (Cabana Republic, data/maps/official/map_mp_2_feasel1), 3071 frames
 # made by tools/ra3/ra3orig.py; the frames: the original's logic frames (15 a second)
 map map_mp_2_feasel1
+seed -381937818
+slot 0 human color 3 template 4 start 0 team -1
+slot 1 commentator color -1 template 3 start -1 team -1
 id 976 made AlliedConstructionYard 1
 id 977 made AlliedBarracks 1
 id 978 made AlliedScoutInfantry 1
@@ -36,19 +39,19 @@ id 972 map OreNode 1662.33 1456.01
 568 move 1193.54 1865.32 210.00
 591 select 982
 605 select 979
-623 move 1196.02 1938.45 210.00 facing 1.4385
+623 move 1196.02 1938.45 210.00 facing 1.4385 template 3
 635 select 982
-656 move 1226.17 1894.73 210.00 facing -0.1630
+656 move 1226.17 1894.73 210.00 facing -0.1630 template 4
 668 select 980
-699 move 1160.67 1894.73 210.00 facing 2.9934
+699 move 1160.67 1894.73 210.00 facing 2.9934 template 3
 717 select 979
-735 move 1201.57 1931.84 210.00 facing 1.5687
+735 move 1201.57 1931.84 210.00 facing 1.5687 template 3
 749 select 978
-774 move 1197.77 1858.76 210.00 facing -1.7997
+774 move 1197.77 1858.76 210.00 facing -1.7997 template 3
 816 place 976 AlliedAirfield 1269.88 1105.99 200.00 3.9270
 843 construct 976 AlliedRefinery
 899 select 982 980 979 978
-1051 power 979 SpecialPower_Bark
+1051 power 979,980,978,982 SpecialPower_Bark
 1139 select 977
 1179 place 976 AlliedRefinery 1535.05 1583.29 210.00 -0.7854
 1210 construct 976 AlliedNavalYard
@@ -74,7 +77,7 @@ id 972 map OreNode 1662.33 1456.01
 2024 produce 983 AlliedSupportAircraft
 2041 produce 977 AlliedInfiltrationInfantry
 2105 select 993
-2134 move 1038.24 941.25 200.00 facing -3.0656
+2134 move 1038.24 941.25 200.00 facing -3.0656 template 7
 2145 select
 2160 select 983
 2264 select 995

@@ -71,7 +71,7 @@ id 972 map OreNode 1662.33 1456.01
 2077 move 5278.20 1818.42 210.00
 2083 move 5330.52 1750.08 210.00
 2089 move 5344.75 1696.86 210.00
-2103 power 987 SpecialPower_ToggleDeployWeapon
+2103 power 987,994,992 SpecialPower_ToggleDeployWeapon
 2114 move 5380.32 1812.42 210.00
 2122 move 5382.24 1771.51 210.00
 2131 select 988

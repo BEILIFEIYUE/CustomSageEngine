@@ -1,6 +1,9 @@
 # the orders of "111" (slot 0) in test9_2.RA3Replay (Snow Plow, data/maps/official/map_mp_2_feasel5), 3098 frames
 # made by tools/ra3/ra3orig.py; the frames: the original's logic frames (15 a second)
 map map_mp_2_feasel5
+seed -947230823
+slot 0 human color 3 template 8 start -1 team -1
+slot 1 commentator color -1 template 3 start -1 team -1
 id 625 start SovietConstructionYard
 id 626 made SovietPowerPlant 1
 id 627 made SovietRefinery 1
