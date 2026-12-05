@@ -99,6 +99,7 @@
 #include "GameLogic/LogicRandomValue.h"	// (E89) TimeToKeepTarget
 #include "GameLogic/WeaponEffect.h"    // (E132 12-01) a power's ObjectFilter
 #include "WWMath/DetMath.h"    // (E132 12-01) the logic's cos, sin
+#include "GameLogic/Module/RA3AttributeModifierPool.h"    // (E152 12-05) the damage rate's RATE_OF_FIRE (86E5F0's modifier 22)
 #include <cfloat>
 
 using RA3AI::reportFrames;
@@ -424,6 +425,171 @@ Int toggleWant(Object *unit, const RA3AI::AbilityDef &a, Int state, Real advanta
 	if (want == 1 && on.hasNever && neverKindNew() && victim != nullptr && neverKind(on, victim))
 		want = 0;
 	return want;
+}
+
+/// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(d), R43C-7, E1 + E2) 6F9680: a weapon's
+/// shots a second. m(x) = (Min + Max + 1) >> 1 of its time (the original's frames, 15 a second; G 1); no clip (ClipSize <= 0): 15 /
+/// ([+0xB0 0: m(PreAttackDelay)] + m(FiringDuration) + m(+0xF4)); a clip of n: n x 15 / ([+0xB0 1: m(Pre)] + [+0xB0 0: n m(Pre)] +
+/// n m(Fire) + (n - 1) m(+0xF4) + [+0xB8 0: m(ClipReloadTime)]); a period of 0: 1. STAND-IN (the fields' names E0): +0xB0 its
+/// PreAttackType (0 PER_SHOT, 1 PER_CLIP by the XSD's order), +0xF4 its CoolDownDelayBetweenShots, +0xB8 its AutoReloadsClip (0 AUTO);
+/// a template without Red Alert 3's times: the engine's frames a second over its DelayBetweenShots' mean
+Real shotsPerSecond(const WeaponTemplate *w)
+{
+	if (!w->hasRA3Times())
+	{
+		const Real d = w->getAverageDelayBetweenShots();
+		return d > 0.0f ? static_cast<Real>(LOGICFRAMES_PER_SECOND) / d : 1.0f;
+	}
+	auto m = [w](WeaponTemplate::RA3Time k) -> Int
+	{
+		return static_cast<Int>((w->getRA3TimeMin(k) + w->getRA3TimeMax(k) + 1) >> 1);
+	};
+	const Int pre = m(WeaponTemplate::RA3_TIME_PREATTACK), fire = m(WeaponTemplate::RA3_TIME_FIRING),
+			  cool = m(WeaponTemplate::RA3_TIME_COOLDOWN), reload = m(WeaponTemplate::RA3_TIME_RELOAD);
+	// (+0xB0 by the XSD's WeaponPrefireType order: PER_SHOT 0, PER_CLIP 1, PER_BURST 2, PER_TARGET 3, PER_POSITION 4; the import makes
+	// PER_CLIP and PER_BURST the engine's PER_CLIP: STAND-IN both 1)
+	const WeaponPrefireType pt = w->getPrefireType();
+	const Int per = w->getRA3PreAttackPer() != 0 ? w->getRA3PreAttackPer() : pt == PREFIRE_PER_SHOT ? 0 : pt == PREFIRE_PER_CLIP ? 1 : 5;
+	const Int n = w->getClipSize();
+	Int period = 0;
+	Real shots = 1.0f;
+	if (n <= 0)
+		period = (per == 0 ? pre : 0) + fire + cool;
+	else
+	{
+		period = (per == 1 ? pre : 0) + (per == 0 ? n * pre : 0) + n * fire + (n - 1) * cool + (w->getAutoReloadsClip() ? reload : 0);
+		shots = static_cast<Real>(n);
+	}
+	if (period <= 0)
+		return 1.0f;
+	return shots * 15.0f / static_cast<Real>(period);
+}
+
+/// (E152, 86C830) its health now (none: 0)
+Real healthNow(const Object *o)
+{
+	const BodyModuleInterface *b = o->getBodyModule();
+	return b != nullptr ? b->getHealth() : 0.0f;
+}
+
+/// (E152, R43C-7: 86E880 / 86E5F0 / 86EDC0 / 86F030, E1 + E2) the micromanager's damage rates and times to kill, the rates kept for one
+/// think (86E880's cache is a frame's)
+class MicroDps
+{
+public:
+	/// 86E880 / 86E5F0: a's damage a second at t. t gone or dead: 0; a GARRISON with someone in it: theirs summed; else only when a can
+	/// attack it (7AE610(a, 32, t) 2 / 3: STAND-IN getAbleToAttackSpecificObject POSSIBLE / POSSIBLE_AFTER_MOVING): its
+	/// SkirmishAIInformation's ConquerMetricsOverrideDPS (STAND-IN for 86E410: as it is), else over its weapon set's weapons (all of
+	/// them, not only the current one): a shot's damage (7142D0: STAND-IN Weapon::estimateWeaponDamage) x its shots a second (6F9680) x
+	/// its RATE_OF_FIRE modifier (6DE100(a, 22), R44A-23; <= 0: 1); a weapon with a clip (STAND-IN for its +0xFC's byte +9: ClipSize > 1)
+	/// with the first shot's wait put in: hp / (wait + hp / rate), the wait 0 when it attacks t now, else m(PreAttackDelay) / 15
+	/// (868DF0: STAND-IN for its weapon-state branch); Bits_or128's gate not made (E0)
+	Real dps(Object *a, Object *t)
+	{
+		if (a == nullptr || t == nullptr || t->isEffectivelyDead())
+			return 0.0f;
+		const std::pair<ObjectID, ObjectID> key(a->getID(), t->getID());
+		auto it = m_cache.find(key);
+		if (it != m_cache.end())
+			return it->second;
+		static const KindNamed garrison("GARRISON");
+		Real d = 0.0f;
+		ContainModuleInterface *c = a->getContain();
+		if (garrison.of(a) && c != nullptr && c->getContainCount() > 0)
+		{
+			if (const ContainedItemsList *items = c->getContainedItemsList())
+				for (Object *p : *items)
+					d += dps(p, t);
+		}
+		else
+		{
+			const CanAttackResult can = a->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, t, CMD_FROM_AI);
+			if (can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			{
+				const RA3AI::SkAIInfo &sk = RA3AI::skaiOf(a->getTemplate());
+				if (sk.hasOverrideDps)
+					d = sk.overrideDps;
+				else
+				{
+					Real k = 1.0f;
+					if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(a))
+						k = pool->multiplier(RA3AttributeModifierPool::RATE_OF_FIRE);
+					if (k <= 0.0f)
+						k = 1.0f;
+					const Real hp = healthNow(t);
+					const Object *now = a->getAI() != nullptr ? a->getAI()->getCurrentVictim() : nullptr;
+					for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+					{
+						Weapon *w = a->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(s));
+						if (w == nullptr)
+							continue;
+						const WeaponTemplate *wt = w->getTemplate();
+						Real dw = w->estimateWeaponDamage(a, t) * shotsPerSecond(wt) * k;
+						if (dw > 0.0f && wt->getClipSize() > 1)
+						{
+							const Real wait = now == t ? 0.0f
+								: static_cast<Real>(static_cast<Int>((wt->getRA3TimeMin(WeaponTemplate::RA3_TIME_PREATTACK) +
+								  wt->getRA3TimeMax(WeaponTemplate::RA3_TIME_PREATTACK) + 1) >> 1)) / 15.0f;
+							dw = hp / (wait + hp / dw);
+						}
+						d += dw;
+					}
+				}
+			}
+		}
+		m_cache[key] = d;
+		return d;
+	}
+	/// 86EDC0: the army's time to kill t (seconds): t gone or dead: 0; no damage: 10000; else min(its health / the rates' sum, 10000)
+	Real timeToKill(const std::vector<Object *> &army, Object *t)
+	{
+		if (t == nullptr || t->isEffectivelyDead())
+			return 0.0f;
+		Real sum = 0.0f;
+		for (Object *x : army)
+			sum += dps(x, t);
+		if (sum <= 0.0f)
+			return 10000.0f;
+		const Real v = healthNow(t) / sum;
+		return v < 10000.0f ? v : 10000.0f;
+	}
+	/// 86F030: the army's time to kill all the targets: none: 0; the sum of timeToKill, FLT_MAX when none is below 10000
+	Real timeToKillAll(const std::vector<Object *> &army, const std::vector<Object *> &targets)
+	{
+		if (targets.empty())
+			return 0.0f;
+		Real sum = 0.0f;
+		Bool any = FALSE;
+		for (Object *y : targets)
+		{
+			const Real v = timeToKill(army, y);
+			sum += v;
+			any = any || v < 10000.0f;
+		}
+		return any ? sum : FLT_MAX;
+	}
+private:
+	std::map<std::pair<ObjectID, ObjectID>, Real> m_cache;
+};
+
+/// (E152) its slaver (SlavedUpdate's; none: INVALID_ID): STAND-IN for the original's +0x38C module (888930, R43C-8)
+ObjectID slaverOf(const Object *o)
+{
+	for (BehaviorModule **u = o->getBehaviorModules(); *u; ++u)
+		if (SlavedUpdateInterface *s = (*u)->getSlavedUpdateInterface())
+			return s->getSlaverID();
+	return INVALID_ID;
+}
+
+/// (E152, R43C-6: the hostiles left out of +0x23C's map, STAND-IN for "in the air and cannot attack the ground") one of its weapons is
+/// against something on the ground (the engine's ANTI_GROUND, Red Alert 3's land, water, structure classes)
+Bool hitsGround(const Object *o)
+{
+	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		if (const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(s)))
+			if ((w->getAntiMask() & (WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER | WEAPON_ANTI_STRUCTURE)) != 0)
+				return TRUE;
+	return FALSE;
 }
 
 } // namespace
@@ -1240,6 +1406,49 @@ Bool RA3AIPlayer::microStateNew()
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+/// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md) the combat states' switches (each unset: the original's
+/// way; only while the team micromanagers run, microStateNew)
+Bool RA3AIPlayer::microCombatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_COMBAT_OLD")); }
+Bool RA3AIPlayer::microCleanupNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_CLEANUP_OLD")); }
+Bool RA3AIPlayer::microSiegeNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_SIEGE_OLD")); }
+Bool RA3AIPlayer::microGatherNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_GATHER_OLD")); }
+Bool RA3AIPlayer::microAlphaNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_ALPHA_OLD")); }
+Bool RA3AIPlayer::microAdvantageNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_ADVANTAGE_OLD")); }
+Bool RA3AIPlayer::microQueryNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_QUERY_OLD")); }
+
+Int RA3AIPlayer::teamStateOf( ObjectID id, UnsignedInt *seen ) const
+{
+	for (const Operation &op : m_ops)
+		for (const Team &t : op.teams)
+			if (std::find(t.members.begin(), t.members.end(), id) != t.members.end())
+			{
+				if (seen != nullptr)
+					*seen = t.micro.seenStates;
+				return t.micro.state;
+			}
+	return -1;
+}
+
+const char *RA3AI::teamMicroStateOf(const Object *unit, UnsignedInt *seen)
+{
+	if (seen != nullptr)
+		*seen = 0;
+	if (unit == nullptr)
+		return "";
+	for (RA3AIPlayer *p : RA3AIPlayer::livePlayers())
+	{
+		const Int s = p->teamStateOf(unit->getID(), seen);
+		if (s >= 0)
+			return microStateName(s);
+	}
+	return "";
+}
+
+const char *RA3AI::microStateNameOf(Int state)
+{
+	return microStateName(state);
+}
+
 Int RA3AIPlayer::teamMicroState( size_t i, ObjectID id ) const
 {
 	if (i >= m_ops.size())
@@ -1262,7 +1471,7 @@ Bool RA3AIPlayer::viewBlockedByWall( Object *m, Object *x, Object **blocker ) co
 	return w != nullptr && wallPiece.of(w) && w->getTeam() != nullptr && m_player->getRelationship(w->getTeam()) == ENEMIES;
 }
 
-Bool RA3AIPlayer::microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag )
+Int RA3AIPlayer::microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag )
 {
 	static const Int doNotAttack = RA3WeaponStatuses::statusIndex("SKIRMISH_AI_DO_NOT_ATTACK");
 	static const KindNamed dontMulti("SKIRMISH_AI_DONT_MULTI_TARGET"), crate("CRATE");
@@ -1308,7 +1517,7 @@ Bool RA3AIPlayer::microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, 
 		if (send(AICMD_MOVE_TO_POSITION))
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
 		ms.assigned[m->getID()] = {target->getID(), 0, TRUE};
-		return TRUE;
+		return 2;    // (E152 12-05, R43C-10) 8C5850's 2: it goes to crush it
 	}
 	if (cur == target)
 		return FALSE;
@@ -1332,7 +1541,9 @@ Bool RA3AIPlayer::microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, 
 		if (send(AICMD_ATTACK_OBJECT))
 			RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_AI_PLAYER, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	}
-	return FALSE;
+	// OpenCNC (rules 4, E152 12-05, package 8B; R43C-10, E2 ms32.asm) 8C5850's answer: 3 it gets in (528), 5 it picks it up (529), 1 the
+	// attack branch (sent or not)
+	return (c != nullptr && c->isValidContainerFor(m, TRUE)) ? 3 : crate.of(target) ? 5 : 1;
 }
 
 void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
@@ -1376,6 +1587,11 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	Object *tactical = tacticalRaw;
 	if (tactical != nullptr && tactical->getContainedBy() != nullptr)
 		tactical = tactical->getContainedBy();
+	// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a)..(h), r43_result_C-cont 7) the
+	// combat states' switches; the army (+0x1EC) when one of them reads it
+	const Bool query = microQueryNew(), combat = microCombatNew(), cleanup = microCleanupNew(), siege = microSiegeNew(),
+			   gather = microGatherNew(), alphaNew = microAlphaNew(), advNew = microAdvantageNew();
+	const Bool armyOn = combat || alphaNew || advNew;
 	// 888930: a target it may consider
 	auto considered = [&](Object *o) -> Bool
 	{
@@ -1386,6 +1602,11 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 				return FALSE;
 		// (a GARRISON without anyone in it: not; an FS_BASE_DEFENSE once there is a target and Sched_anyPending: STAND-IN, let
 		// through)
+		// OpenCNC (rules 4, E152 12-05, package 8B; R43C-8, E1 + E2; GGC_RA3_AI_MICRO_QUERY_OLD) a slaved one (+0x38C: STAND-IN its
+		// SlavedUpdate's slaver) not; an FS_BASE_DEFENSE once there is a target and it is disabled at all (Sched_anyPending, 4D7100: the
+		// disabled mask's first word) not
+		if (query && (slaverOf(o) != INVALID_ID || (ms.target != INVALID_ID && baseDefense.of(o) && o->isDisabled())))
+			return FALSE;
 		if (garrison.of(o))
 			return o->getContain() != nullptr && o->getContain()->getContainCount() > 0;
 		return TRUE;
@@ -1425,6 +1646,21 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	ms.tacticalInRange = FALSE;
 	ms.target = INVALID_ID;
 	const UnsignedInt bonusFrames = static_cast<UnsignedInt>(static_cast<Int>(micro->tempBonusTime * 15.0f));
+	// (E152) the team's middle for the army (STAND-IN: this time's, made here as 8CDA90 makes it below)
+	Coord3D middle = {0.0f, 0.0f, 0.0f};
+	if (armyOn && !members.empty())
+	{
+		for (Object *m : members)
+		{
+			middle.x += m->getPosition()->x;
+			middle.y += m->getPosition()->y;
+			middle.z += m->getPosition()->z;
+		}
+		middle.x /= static_cast<Real>(members.size());
+		middle.y /= static_cast<Real>(members.size());
+		middle.z /= static_cast<Real>(members.size());
+	}
+	ms.army.clear();
 	for (Object *m : members)
 	{
 		if (now > ms.bonusFrame + bonusFrames)
@@ -1440,6 +1676,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			ms.bonusFrame = now;
 		}
 		const Real r = m->getVisionRange() * micro->searchMultiplier * ms.bonus;
+		Bool sawEnemy = FALSE;    // (E152) its query found an enemy (the army)
 		const Coord3D &at = *m->getPosition();
 		// the enemy that hit it in the last 5 s, wherever it is (7188A0; STAND-IN: its body's last damage)
 		const BodyModuleInterface *body = m->getBodyModule();
@@ -1456,8 +1693,15 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			if (o->isEffectivelyDead())
 				continue;
 			const Real dx = o->getPosition()->x - at.x, dy = o->getPosition()->y - at.y;
-			if (dx * dx + dy * dy > r * r)
+			// OpenCNC (rules 4, E152 12-05, package 8B; R43C-8, E2; GGC_RA3_AI_MICRO_QUERY_OLD) 8C6780's query: the flat distance with the
+			// enemy's bounding circle (9970F0's kind 1: 9946B0), only what its player sees (C202E4, script condition 95's filter: STAND-IN
+			// its shroud status for the player)
+			const Real rq = query ? r + o->getGeometryInfo().getBoundingCircleRadius() : r;
+			if (dx * dx + dy * dy > rq * rq)
 				continue;
+			if (query && o->getShroudedStatus(m_player->getPlayerIndex()) != OBJECTSHROUD_CLEAR)
+				continue;
+			sawEnemy = TRUE;
 			if (wallPiece.of(o) || wallHub.of(o) || wallSegment.of(o))
 			{
 				ms.wallsSeen = TRUE;
@@ -1490,6 +1734,10 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 					ms.tacticalInRange = TRUE;
 			}
 		}
+		// (E152, 8C6DBB-8C6E29, E2) the army: a member whose query found an enemy, or within MaxDistanceFromTeamToIncludeInArmy (3D) of
+		// the team's middle
+		if (armyOn && (sawEnemy || dist3(*m->getPosition(), middle) <= micro->armyDistance * micro->armyDistance))
+			ms.army.push_back(m->getID());
 	}
 	// 8CDA90: the team's middle; the passive target nearest it
 	Coord3D center = {0.0f, 0.0f, 0.0f};
@@ -1531,6 +1779,26 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			ms.target = best->getID();
 	}
 	ms.hostiles = !hostiles.empty();
+	// (E152, 8C6EB3-8C6EFD / 8B8C4B-8B8C74, E2) the hostile targets' mean place (+0x1B0) and longest current weapon range (+0x258)
+	ms.hostileCenter.x = ms.hostileCenter.y = ms.hostileCenter.z = 0.0f;
+	ms.maxHostileRange = 0.0f;
+	if (siege || gather)
+	{
+		for (Object *h : hostiles)
+		{
+			ms.hostileCenter.x += h->getPosition()->x;
+			ms.hostileCenter.y += h->getPosition()->y;
+			ms.hostileCenter.z += h->getPosition()->z;
+			if (const Weapon *w = h->getCurrentWeapon())
+				ms.maxHostileRange = std::max(ms.maxHostileRange, w->getAttackRange(h));
+		}
+		if (!hostiles.empty())
+		{
+			ms.hostileCenter.x /= static_cast<Real>(hostiles.size());
+			ms.hostileCenter.y /= static_cast<Real>(hostiles.size());
+			ms.hostileCenter.z /= static_cast<Real>(hostiles.size());
+		}
+	}
 	// the walls' test (8A4CB0: the free members of the last time; only with walls seen, else the last result kept)
 	Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
 	if (ms.wallsSeen)
@@ -1605,6 +1873,48 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			continue;
 		ms.idle.push_back(m->getID());
 	}
+	// OpenCNC (rules 4, E152 12-05, package 8B) what the combat states read: the free members' longest current weapon range (+0x254,
+	// 8D2E80; the weapon template's +0x12E: E0, not left out); where each member was since when (GATHER's "there": STAND-IN for
+	// 8ACB40's record); the army as objects; the damage rates and times to kill (one think's cache)
+	ms.maxIdleRange = 0.0f;
+	if (siege)
+		for (ObjectID id : ms.idle)
+			if (Object *m = TheGameLogic->findObjectByID(id))
+				if (const Weapon *w = m->getCurrentWeapon())
+					ms.maxIdleRange = std::max(ms.maxIdleRange, w->getAttackRange(m));
+	if (gather)
+	{
+		for (auto it = ms.still.begin(); it != ms.still.end();)
+			it = std::find(t.members.begin(), t.members.end(), it->first) == t.members.end() ? ms.still.erase(it) : std::next(it);
+		for (Object *m : members)
+		{
+			auto it = ms.still.find(m->getID());
+			if (it == ms.still.end() || distance2(it->second.pos, *m->getPosition()) > micro->unitIdleDistance * micro->unitIdleDistance)
+				ms.still[m->getID()] = {*m->getPosition(), now};
+		}
+	}
+	std::vector<Object *> armyObjs;
+	for (ObjectID id : ms.army)
+		if (Object *o = TheGameLogic->findObjectByID(id))
+			armyObjs.push_back(o);
+	MicroDps conquer;
+	// (8A4DB0's first half, 8968D0) a living crusher of the team has it
+	auto crushedBy = [&](const Object *h) -> Bool
+	{
+		for (const std::pair<const ObjectID, TeamMicro::Assigned> &a : ms.assigned)
+			if (a.second.crushing && a.second.target == h->getID())
+				if (const Object *c = TheGameLogic->findObjectByID(a.first))
+					if (!c->isEffectivelyDead())
+						return TRUE;
+		return FALSE;
+	};
+	// (8CDF20's B(m), E0: STAND-IN it attacks something and its current weapon's clip is not empty, ClipSize > 1)
+	auto clipBusy = [&](Object *m) -> Bool
+	{
+		const Weapon *w = m->getCurrentWeapon();
+		return m->getAI() != nullptr && m->getAI()->getCurrentVictim() != nullptr && w != nullptr && w->getClipSize() > 1 &&
+			   w->getRemainingAmmo() > 0;
+	};
 	// 8A4A20: its state
 	Object *target = ms.target != INVALID_ID ? TheGameLogic->findObjectByID(ms.target) : nullptr;
 	Bool attacked = FALSE;	// (88E9D0: a hostile's AI has one of its members for its victim or goal)
@@ -1622,11 +1932,34 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	if (target != nullptr && engineer.of(target))
 		for (const Seen &s : m_seen)
 			if ((s.relation == 8 || s.relation == 1) && structure.of(s.obj) && !baseDefense.of(s.obj) && !civilian.of(s.obj) &&
-			    distance2(*s.obj->getPosition(), *target->getPosition()) <= micro->alphaEngineerDistance * micro->alphaEngineerDistance)
+				distance2(*s.obj->getPosition(), *target->getPosition()) <=
+					(micro->alphaEngineerDistance + (alphaNew ? s.obj->getGeometryInfo().getBoundingCircleRadius() : 0.0f)) *
+					(micro->alphaEngineerDistance + (alphaNew ? s.obj->getGeometryInfo().getBoundingCircleRadius() : 0.0f)))
 			{
 				alpha = TRUE;
 				break;
 			}
+	// OpenCNC (rules 4, E152 12-05, package 8B; R43C-5, E2 8A4A42-8A4B80 + E1; GGC_RA3_AI_MICRO_ALPHA_OLD) the engineer rule above with
+	// the structure's bounding circle (the query's kind 1); the health rule: the target's health ratio <= AlphaStrikeTargetHealthPct,
+	// that ratio x the army's time to kill it (86EDC0) < AlphaStrikeTargetTimeToKill, and a member within its current weapon's range
+	// of it (Call_or292: STAND-IN Weapon::isWithinAttackRange) or flat nearer than 100 (851670); both before RETREAT and the attacked
+	// test (it strikes while hit)
+	if (alphaNew && !alpha && target != nullptr)
+	{
+		const BodyModuleInterface *tb = target->getBodyModule();
+		const Real ratio = tb != nullptr && tb->getMaxHealth() > 0.0f ? tb->getHealth() / tb->getMaxHealth() : 1.0f;
+		if (ratio <= micro->alphaHealth && ratio * conquer.timeToKill(armyObjs, target) < micro->alphaTimeToKill)
+			for (Object *m : members)
+			{
+				const Weapon *w = m->getCurrentWeapon();
+				if ((w != nullptr && w->isWithinAttackRange(m, target)) ||
+					distance2(*m->getPosition(), *target->getPosition()) < 100.0f * 100.0f)
+				{
+					alpha = TRUE;
+					break;
+				}
+			}
+	}
 	Int state = 8;
 	if (alpha)
 		state = 0;
@@ -1642,7 +1975,9 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		for (size_t k = 0; k < hostiles.size() && micro->engageHostile && !able; ++k)
 			if (!ignored(hostiles[k]))
 				for (Object *m : members)
-					if (m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, hostiles[k], CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
+					// (E152, R43C-1; GGC_RA3_AI_MICRO_COMBAT_OLD) 8965F0 by the damage rate (86E880 > 0)
+					if (combat ? conquer.dps(m, hostiles[k]) > 0.0f
+							   : m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, hostiles[k], CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
 					{
 						able = TRUE;
 						break;
@@ -1652,7 +1987,29 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			Real mine = 0.0f, theirs = 0.0f;
 			strengthAt(center, RETREAT_RADIUS, mine, theirs);
 			const Real advantage = theirs > 0.0f ? mine / theirs : FLT_MAX;
-			if (target != nullptr && advantage > micro->cleanupAdvantage)
+			// OpenCNC (rules 4, E152 12-05, package 8B; R43C-6, E2 8CDDAF-8CDE7B; GGC_RA3_AI_MICRO_ADVANTAGE_OLD) +0x23C: the hostiles' time
+			// to kill the army over the army's to kill them (86F030; the hostiles in the air that cannot attack the ground left out:
+			// STAND-IN none of their weapons against the ground; a divisor <= 0: no end). (R43C-3, E1 + E2 8A4C03-8A4C2E;
+			// GGC_RA3_AI_MICRO_SIEGE_OLD) SIEGE before CLEANUP: CanUseSiegeState, no hostile attacking a member, SiegeWeaponBuffer x the
+			// hostiles' longest range < the free members' longest
+			Real strength = advantage;
+			if (advNew)
+			{
+				std::vector<Object *> foes;
+				for (Object *h : hostiles)
+					if (!(h->isAirborneTarget() && !hitsGround(h)))
+						foes.push_back(h);
+				const Real down = conquer.timeToKillAll(armyObjs, foes);
+				strength = down > 0.0f ? conquer.timeToKillAll(foes, armyObjs) / down : FLT_MAX;
+			}
+			static const Bool diag8b = getenv("GGC_DIAG_AIMICRO") != nullptr;	// (prints only)
+			if (diag8b)
+				fprintf(stderr, "[aimicro8b] f%u %s %s strength %.2f worth %.2f idle range %.0f hostile range %.0f army %d attacked %d target %d\n",
+						now, me, st.name, strength, advantage, ms.maxIdleRange, ms.maxHostileRange, (int)armyObjs.size(), (int)attacked,
+						(int)(target != nullptr));
+			if (siege && micro->canSiege && !attacked && micro->siegeBuffer * ms.maxHostileRange < ms.maxIdleRange)
+				state = 4;
+			else if (target != nullptr && strength > micro->cleanupAdvantage)
 				state = 3;
 			else if (micro->useGather && !attacked)
 				state = 5;
@@ -1662,6 +2019,10 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		else
 			state = target != nullptr ? 6 : 8;
 	}
+	// (E152) when it went into its state (87FA70's +0x288), the states it has been in (scenarios' teamseen)
+	if (state != ms.state)
+		ms.stateSince = now;
+	ms.seenStates |= 1u << state;
 	ms.prevState = ms.state;
 	ms.state = state;
 	// OpenCNC (rules 4, E132 12-01, the computer's powers package; GGC_RA3_AI_POWER_DRAWS_OLD) its hostile targets kept (the powers,
@@ -1671,6 +2032,244 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		ms.hostileIds.push_back(h->getID());
 	if (powerDriverNew() && micro->useSpecialPowers)
 		microPowers(i, t, *micro, members, hostiles, center);
+	// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a), E1 + E2) the combat states' orders
+	// (each its switch; our dodging, garrisons, the injured and the rest run in handleUnits on their own beat as before: STAND-IN)
+	static const KindNamed dontMultiK("SKIRMISH_AI_DONT_MULTI_TARGET"), immobileK("IMMOBILE");
+	auto dropCrushers = [&](const std::vector<ObjectID> &crushers)    // (8A4E80)
+	{
+		for (ObjectID id : crushers)
+			ms.idle.erase(std::remove(ms.idle.begin(), ms.idle.end(), id), ms.idle.end());
+	};
+	// (8D5D90, R43C-1; GGC_RA3_AI_MICRO_COMBAT_OLD) the entries: the hostile targets no living crusher has and not ignored, each with its
+	// time to kill the army (86F030({h}, army)); each free member (+0x1BC order) whose kept target (TimeToKeepTarget) is gone, dead or
+	// due: over the entries it may attack (a GARRISON with a primary: one inside POSSIBLE at it; an IMMOBILE one: POSSIBLE itself;
+	// SKIRMISH_AI_DONT_MULTI_TARGET: an entry another such member has is passed, the entry's flag), the score = its time to kill h x h's
+	// threat, x OutOfRangePenalty when it has SkirmishAIInformation and a weapon and h is beyond its current weapon's range (3D), x a
+	// draw in 1 / (1 + x) .. 1 + x (RandomTargetScoreModifier x > 0, 600B10: the logic's), DoesSecondaryDamage's factor not made (E0);
+	// the least, a tie to the one flat nearer the team's middle, the first taken anyway; 8C5850 at it (2: a crusher, out of the free)
+	auto combatOrders = [&]()
+	{
+		struct Entry
+		{
+			Object *h;
+			Real threat;
+			Int flag;
+		};
+		std::vector<Entry> entries;
+		for (Object *h : hostiles)
+			if (!crushedBy(h) && !ignored(h))
+				entries.push_back({h, conquer.timeToKillAll(std::vector<Object *>(1, h), armyObjs), 2});
+		if (entries.empty())
+			return;
+		std::vector<ObjectID> crushers;
+		const std::vector<ObjectID> idle = ms.idle;
+		for (ObjectID id : idle)
+		{
+			Object *m = TheGameLogic->findObjectByID(id);
+			if (m == nullptr || m->getAI() == nullptr)
+				continue;
+			auto kept = ms.assigned.find(id);
+			if (kept != ms.assigned.end())
+			{
+				const Object *v = TheGameLogic->findObjectByID(kept->second.target);
+				if (v != nullptr && !v->isEffectivelyDead() && now < kept->second.until)
+					continue;
+			}
+			const RA3AI::SkAIInfo &sk = RA3AI::skaiOf(m->getTemplate());
+			const Weapon *mw = m->getCurrentWeapon();
+			const Real range = mw != nullptr ? mw->getAttackRange(m) : 0.0f;
+			const Object *cur = m->getAI()->getCurrentVictim();
+			if (cur == nullptr && kept != ms.assigned.end())
+				cur = TheGameLogic->findObjectByID(kept->second.target);
+			ContainModuleInterface *mc = m->getContain();
+			Int best = -1;
+			Real bestS = 0.0f, bestD = 0.0f;
+			for (size_t k = 0; k < entries.size(); ++k)
+			{
+				Entry &en = entries[k];
+				if (garrison.of(m) && mc != nullptr)
+				{
+					Bool any = FALSE;
+					if (const ContainedItemsList *items = mc->getContainedItemsList())
+						for (Object *p : *items)
+							any = any || p->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, en.h, CMD_FROM_AI) == ATTACKRESULT_POSSIBLE;
+					if (!any)
+						continue;
+				}
+				else if (immobileK.of(m) && m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, en.h, CMD_FROM_AI) != ATTACKRESULT_POSSIBLE)
+					continue;
+				if (dontMultiK.of(m) && cur != en.h)
+				{
+					if (en.flag == 1)
+						continue;
+					if (en.flag == 2)
+					{
+						en.flag = 0;
+						for (const std::pair<const ObjectID, TeamMicro::Assigned> &a : ms.assigned)
+							if (a.first != id && a.second.target == en.h->getID())
+								if (const Object *o = TheGameLogic->findObjectByID(a.first))
+									if (!o->isEffectivelyDead() && dontMultiK.of(o))
+										en.flag = 1;
+						if (en.flag == 1)
+							continue;
+					}
+				}
+				Real sc = conquer.timeToKillAll(std::vector<Object *>(1, m), std::vector<Object *>(1, en.h)) * en.threat;
+				if (sk.present && mw != nullptr && dist3(*m->getPosition(), *en.h->getPosition()) > range * range)
+					sc *= sk.outOfRangePenalty;
+				if (micro->randomScore > 0.0f)
+					sc *= GameLogicRandomValueReal(1.0f / (1.0f + micro->randomScore), 1.0f + micro->randomScore);
+				const Real dh = distance2(*en.h->getPosition(), center);
+				if (best < 0 || sc < bestS || (sc == bestS && dh < bestD))
+				{
+					best = static_cast<Int>(k);
+					bestS = sc;
+					bestD = dh;
+				}
+			}
+			if (best < 0)
+				continue;
+			const Int r = microOrder(t, *micro, m, entries[best].h, 0);
+			if (r == 2)
+				crushers.push_back(id);
+			if (dontMultiK.of(m) && r != 0)
+				entries[best].flag = 1;
+		}
+		dropCrushers(crushers);
+	};
+	// (8CDF20, R43C-2; GGC_RA3_AI_MICRO_CLEANUP_OLD) each hostile target (no living crusher on it, not ignored), in the list's order:
+	// the free members at it with B(m) are its group; while the group's time to kill it is not below its time to kill the group (896470),
+	// the free member not sent yet, not B(m), able to attack it (POSSIBLE / POSSIBLE_AFTER_MOVING) with the highest damage rate goes
+	// (8C5850); none such: no more orders this time (the original returns at once: the rest of the targets and members, and 8A4E80,
+	// left). All done: the free members not sent and not B(m) at the target (+0x238)
+	auto cleanupOrders = [&]()
+	{
+		std::vector<Object *> idleObjs;
+		for (ObjectID id : ms.idle)
+			if (Object *m = TheGameLogic->findObjectByID(id))
+				if (m->getAI() != nullptr)
+					idleObjs.push_back(m);
+		std::vector<Object *> sent;
+		std::vector<ObjectID> crushers;
+		for (Object *h : hostiles)
+		{
+			if (crushedBy(h) || ignored(h))
+				continue;
+			std::vector<Object *> group;
+			for (Object *m : idleObjs)
+				if (m->getAI()->getCurrentVictim() == h && clipBusy(m))
+					group.push_back(m);
+			const std::vector<Object *> one(1, h);
+			while (!(conquer.timeToKillAll(group, one) < conquer.timeToKillAll(one, group)))
+			{
+				Object *pick = nullptr;
+				Real most = 0.0f;
+				for (Object *m : idleObjs)
+				{
+					if (std::find(sent.begin(), sent.end(), m) != sent.end() || clipBusy(m))
+						continue;
+					const CanAttackResult can = m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, h, CMD_FROM_AI);
+					if (can != ATTACKRESULT_POSSIBLE && can != ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+						continue;
+					const Real d = conquer.dps(m, h);
+					if (pick == nullptr || d > most)
+					{
+						pick = m;
+						most = d;
+					}
+				}
+				if (pick == nullptr)
+					return;
+				if (microOrder(t, *micro, pick, h, 0) == 2)
+					crushers.push_back(pick->getID());
+				group.push_back(pick);
+				sent.push_back(pick);
+			}
+		}
+		for (Object *m : idleObjs)
+			if (std::find(sent.begin(), sent.end(), m) == sent.end() && !clipBusy(m))
+				if (microOrder(t, *micro, m, target, 0) == 2)
+					crushers.push_back(m->getID());
+		dropCrushers(crushers);
+	};
+	// (8CE480, R43C-3; GGC_RA3_AI_MICRO_SIEGE_OLD) the hostile target flat nearest the team's middle; each free member not B(m) whose
+	// current weapon's range is above SiegeWeaponBuffer x the hostiles' longest at it (8C5850 flag 1: not to crush it)
+	auto siegeOrders = [&]()
+	{
+		Object *n = nullptr;
+		Real nd = 0.0f;
+		for (Object *h : hostiles)
+		{
+			const Real d = distance2(*h->getPosition(), center);
+			if (n == nullptr || d < nd)
+			{
+				n = h;
+				nd = d;
+			}
+		}
+		if (n == nullptr)
+			return;
+		for (ObjectID id : ms.idle)
+			if (Object *m = TheGameLogic->findObjectByID(id))
+				if (m->getAI() != nullptr && !clipBusy(m))
+					if (const Weapon *w = m->getCurrentWeapon())
+						if (w->getAttackRange(m) > micro->siegeBuffer * ms.maxHostileRange)
+							microOrder(t, *micro, m, n, 1);
+	};
+	// (8ACCD0, R43C-4; GGC_RA3_AI_MICRO_GATHER_OLD) no free member: nothing; just come into GATHER: the free members to 20 % of the way
+	// from the team's middle to the hostiles' (the original sends 556 without a 501 first: the computer's last selection moves, a
+	// bug, claude_docs/aicombat_los_1205.md; STAND-IN the free members); later, MaxTeamIdleTime since it came in (87FA70) or every free
+	// member there (8ACB40: STAND-IN idle, attacking, PARKED_AT_AIRFIELD, or still (within MaxUnitIdleDistanceChange) for more than
+	// MaxUnitIdleTime): to the hostiles' middle; the kept targets dropped. The formation move (556, 549DF0's formation): STAND-IN each to
+	// the point plus its offset from the team's middle, an ordinary move
+	auto gatherOrders = [&]()
+	{
+		if (ms.idle.empty())
+			return;
+		static const Int parked = RA3WeaponStatuses::statusIndex("PARKED_AT_AIRFIELD");
+		auto moveAll = [&](const Coord3D &to)
+		{
+			for (ObjectID id : ms.idle)
+				if (Object *m = TheGameLogic->findObjectByID(id))
+					if (AIUpdateInterface *ai = m->getAI())
+					{
+						Coord3D go = {to.x + (m->getPosition()->x - center.x), to.y + (m->getPosition()->y - center.y), 0.0f};
+						go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
+						RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
+					}
+		};
+		if (ms.prevState != 5)
+		{
+			const Coord3D p20 = {center.x + 0.2f * (ms.hostileCenter.x - center.x), center.y + 0.2f * (ms.hostileCenter.y - center.y),
+								 center.z + 0.2f * (ms.hostileCenter.z - center.z)};
+			moveAll(p20);
+		}
+		else
+		{
+			Bool go = now > ms.stateSince + static_cast<UnsignedInt>(static_cast<Int>(micro->maxTeamIdleTime * 15.0f));
+			if (!go)
+			{
+				go = TRUE;
+				const UnsignedInt idleFrames = static_cast<UnsignedInt>(static_cast<Int>(micro->unitIdleTime * 15.0f));
+				for (ObjectID id : ms.idle)
+					if (Object *m = TheGameLogic->findObjectByID(id))
+					{
+						AIUpdateInterface *ai = m->getAI();
+						const auto s = ms.still.find(id);
+						const Bool there = ai == nullptr || ai->isIdle() || ai->isAttacking() || RA3WeaponStatuses::isOn(m, parked) ||
+										   (s != ms.still.end() && now > s->second.since + idleFrames);
+						if (!there)
+						{
+							go = FALSE;
+							break;
+						}
+					}
+			}
+			if (go)
+				moveAll(ms.hostileCenter);
+		}
+		ms.assigned.clear();
+	};
 	// its orders
 	Object *wall = nullptr;
 	switch (state)
@@ -1681,7 +2280,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			for (size_t k = 0; k < ms.idle.size();)
 			{
 				Object *m = TheGameLogic->findObjectByID(ms.idle[k]);
-				if (m != nullptr && microOrder(t, *micro, m, target, 0))
+				if (m != nullptr && microOrder(t, *micro, m, target, 0) == 2)
 					ms.idle.erase(ms.idle.begin() + k);
 				else
 					++k;
@@ -1703,7 +2302,28 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 						microOrder(t, *micro, m, wall, 1);
 			break;
 		}
+		case 2:
+			// (E152, R43C-1; GGC_RA3_AI_MICRO_COMBAT_OLD) 8D5D90
+			if (combat)
+				combatOrders();
+			break;
+		case 4:
+			// (E152, R43C-3; GGC_RA3_AI_MICRO_SIEGE_OLD) 8CE480
+			if (siege)
+				siegeOrders();
+			break;
+		case 5:
+			// (E152, R43C-4; GGC_RA3_AI_MICRO_GATHER_OLD) 8ACCD0
+			if (gather)
+				gatherOrders();
+			break;
 		case 3:
+			// (E152, R43C-2; GGC_RA3_AI_MICRO_CLEANUP_OLD) 8CDF20
+			if (cleanup)
+			{
+				cleanupOrders();
+				break;
+			}
 			// (8CDF20, STAND-IN: the free members not attacking anything at the target)
 			for (ObjectID id : ms.idle)
 				if (Object *m = TheGameLogic->findObjectByID(id))

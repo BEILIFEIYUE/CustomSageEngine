@@ -1,0 +1,47 @@
+# The skirmish AI's team micromanager, COMBAT and CLEANUP orders (rules 4, package 8B; claude_docs/aicombat_los_1205.md):
+# - GGC_RA3_AI_MICRO_COMBAT_OLD (8D5D90, R43C-1, E1 + E2): in COMBAT (2) each free member whose kept target ran out is scored
+#   against each hostile (its time to kill it x the hostile's time to kill the army; out of range x OutOfRangePenalty) and attacks
+#   the least (8C5850); =1: no orders in COMBAT (the attack move and the units' own targets).
+# - GGC_RA3_AI_MICRO_CLEANUP_OLD (8CDF20, R43C-2, E1): in CLEANUP (3) each hostile gets the members with the best damage rates till
+#   they kill it faster than it kills them (one short: no more orders this time, the original's bug copied: section 9), the rest
+#   at the target; =1: as before.
+# A hard Soviet computer (12 Hammers given) against 6 Peacekeepers in front and 3 Guardian tanks behind, all fighting back, on the
+# way of its first attack. COMBAT only lasts with the new advantage (GGC_RA3_AI_MICRO_ADVANTAGE_OLD unset: COMBAT t 2460 .. 2516),
+# so both lines hold only then. Expectations: ours (cal4 e152calcmb4, each switch alone, each alone =1, all): with COMBAT's
+# orders the Hammers drive past the Peacekeepers at the tanks (k2 untouched at t 2550; =1: 0 .. 16 of 150); with COMBAT's orders
+# CLEANUP's assignment kills g1 first (dead by t 2650; =1: g2 first, g1 at 64 .. 126).
+# (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states; GGC_DIAG_AIMICRO=1: each team's update.
+players: 2
+observe: on
+ai p2: hard 1SovietBalanced
+faction: Soviet Allies
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
+0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn g1 p3 AlliedAntiVehicleVehicleTech1 at 3540 1480 facing 180
+0: spawn g2 p3 AlliedAntiVehicleVehicleTech1 at 3540 1540 facing 180
+0: spawn g3 p3 AlliedAntiVehicleVehicleTech1 at 3540 1600 facing 180
+0: spawn k1 p3 AlliedAntiInfantryInfantry at 3400 1440 facing 180
+0: spawn k2 p3 AlliedAntiInfantryInfantry at 3400 1480 facing 180
+0: spawn k3 p3 AlliedAntiInfantryInfantry at 3400 1520 facing 180
+0: spawn k4 p3 AlliedAntiInfantryInfantry at 3400 1560 facing 180
+0: spawn k5 p3 AlliedAntiInfantryInfantry at 3400 1600 facing 180
+0: spawn k6 p3 AlliedAntiInfantryInfantry at 3400 1640 facing 180
+every 600: report h1 g1 g2 k2
+5100: ifr4new GGC_RA3_AI_MICRO_COMBAT_OLD ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD expect k2 healthpct = 100
+5100: ifr4old GGC_RA3_AI_MICRO_COMBAT_OLD ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD expect k2 healthpct < 50
+5300: expect h1 teamseen CLEANUP
+5300: ifr4new GGC_RA3_AI_MICRO_CLEANUP_OLD ifr4new GGC_RA3_AI_MICRO_COMBAT_OLD expect g1 dead
+5300: ifr4old GGC_RA3_AI_MICRO_CLEANUP_OLD ifr4new GGC_RA3_AI_MICRO_COMBAT_OLD expect g1 alive
+5310: quit

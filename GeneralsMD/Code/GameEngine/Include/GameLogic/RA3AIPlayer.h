@@ -155,6 +155,9 @@ public:
 	const Player *ownerPlayer() const { return m_player; }
 	/// (R8.8) an enemy's power comes down there (RA3AI::noticePower)
 	void noticeStrikeFrom( const Coord3D &at, Real radius );
+	/// OpenCNC (rules 4, E152 12-05, package 8B; scenarios' teamstate / teamseen) the team micromanager's state of the unit's team (-1:
+	/// in none of its teams) and the states it has been in (a bit each)
+	Int teamStateOf( ObjectID id, UnsignedInt *seen ) const;
 
 protected:
 	virtual void crc( Xfer *xfer ) override;
@@ -459,6 +462,19 @@ private:
 			UnsignedInt until;
 		};
 		std::vector<Block> blocks;          ///< (+0xC8 / +0xDC) where its AOE powers went lately (8C6F50)
+		// OpenCNC (rules 4, E152 12-05, package 8B, the combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a)..(f))
+		std::vector<ObjectID> army;         ///< (+0x1EC) the members whose query found an enemy, and those near the middle
+		Coord3D hostileCenter = {0.0f, 0.0f, 0.0f};    ///< (+0x1B0) its hostile targets' mean place
+		Real maxIdleRange = 0.0f;           ///< (+0x254) its free members' longest current weapon range
+		Real maxHostileRange = 0.0f;        ///< (+0x258) its hostile targets' longest current weapon range
+		UnsignedInt stateSince = 0;         ///< (+0x288) when it went into its state
+		UnsignedInt seenStates = 0;         ///< (scenarios: teamseen) the states it has been in, a bit each
+		struct Still
+		{
+			Coord3D pos;
+			UnsignedInt since;
+		};
+		std::map<ObjectID, Still> still;    ///< (STAND-IN for 8ACB40's record +0x224) where each member was, since when
 	};
 	struct Team
 	{
@@ -485,10 +501,21 @@ private:
 	std::vector<Operation> m_ops;
 	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (Pathfinder::ra3Rules4Game)
 	static Bool microStateNew();
+	/// OpenCNC (rules 4, E152 12-05, package 8B) the combat states' switches (each: rules 4 and its GGC_RA3_AI_MICRO_*_OLD not 1):
+	/// COMBAT, CLEANUP, SIEGE, GATHER, ALPHA_STRIKE's rules, the strength ratio, the query
+	static Bool microCombatNew();
+	static Bool microCleanupNew();
+	static Bool microSiegeNew();
+	static Bool microGatherNew();
+	static Bool microAlphaNew();
+	static Bool microAdvantageNew();
+	static Bool microQueryNew();
 	/// (E89) a team's micromanager (8D98D0): every frame its time; every UpdateTime its targets, its state, its orders
 	void updateTeamMicro( size_t op, Team &t );
-	/// (E89) 8C5850: the micromanager's order to a member at that target (flag 1: not to crush it); TRUE: it goes to crush it
-	Bool microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag );
+	/// (E89) 8C5850: the micromanager's order to a member at that target (flag 1: not to crush it); (E152 12-05, R43C-10) its answer: 0
+	/// none (SKIRMISH_AI_DO_NOT_ATTACK, SKIRMISH_AI_DONT_MULTI_TARGET, already at it), 1 the attack branch (sent or not), 2 it goes to
+	/// crush it, 3 it gets in, 5 it picks it up
+	Int microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag );
 	/// (E89) 8963A0: the member's view of x is blocked by an enemy's WALL_PIECE; *blocker: what blocks it, written whenever
 	/// something does (the original's out-parameter: the last blocker read when no wall blocks; nullptr when it is gone)
 	Bool viewBlockedByWall( Object *m, Object *x, Object **blocker ) const;

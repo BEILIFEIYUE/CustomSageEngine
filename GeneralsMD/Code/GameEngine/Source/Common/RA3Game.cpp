@@ -3533,6 +3533,27 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, ok, text);
 			return;
 		}
+		if ((what == "teamstate" || what == "teamseen" || what == "teamnotseen") && w.size() >= 4)
+		{
+			// OpenCNC (rules 4, E152 12-05, package 8B) the skirmish AI team micromanager's state of the unit's team now (teamstate), or
+			// one its team has been in (teamseen) / not (teamnotseen), by the original's names (ALPHA_STRIKE, RETREAT, COMBAT, CLEANUP,
+			// SIEGE, GATHER, OPEN_TARGET, HARVEST, IDLE, DEMOLISH_WALL): expect <unit> teamstate|teamseen|teamnotseen <STATE>
+			UnsignedInt seen = 0;
+			const char *now = RA3AI::teamMicroStateOf(o, &seen);
+			Bool ok = FALSE;
+			if (what == "teamstate")
+				ok = w[3] == now;
+			else
+				for (Int s = 0; s < 10; ++s)
+					if ((seen & (1u << s)) != 0 && w[3] == RA3AI::microStateNameOf(s))
+						ok = TRUE;
+			if (what == "teamnotseen")
+				ok = !ok;
+			snprintf(text, sizeof(text), "%s %s %s (now %s, seen 0x%X)", w[1].c_str(), what.c_str(), w[3].c_str(), now[0] ? now : "-",
+					 (unsigned)seen);
+			expectResult(c, ok, text);
+			return;
+		}
 		if (what == "aitargetstatus" && w.size() >= 5)
 		{
 			// OpenCNC (E132 12-01, AIK-3; a test of the rule) the statuses' part of the computer's AITargetingHeuristic of that name on the

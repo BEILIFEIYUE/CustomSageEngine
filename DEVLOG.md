@@ -129,6 +129,25 @@
 
 ## 2026-11-06
 
+### 红警 3 · 电脑战斗状态包（E152 package 8B）：队伍微操的 COMBAT / CLEANUP / SIEGE / GATHER / ALPHA_STRIKE 照原版、实力比与查询照原版
+- **现象**：电脑队伍微操（E89）进了 COMBAT / SIEGE / GATHER 不下令，CLEANUP 按旧规则，SIEGE 从不进；+0x23C 实力比用 strengthAt 的身价比（对第三方单位不计身价 → 无穷大，被打有目标时总进 CLEANUP）；ALPHA_STRIKE 只有工程师那条；查询不加目标包围圆、不看迷雾。
+- **依据**：r43_result_C 2-(a)..(h) / -续 7（R43C-1..8、R43C-10：8D5D90 / 8CDF20 / 8A4A20 / 8CE480 / 8ACCD0 / 8CDA90 / 8C6780 / 888930，E1 + E2）、R44A-23（RATE_OF_FIRE，E1）。设计稿 claude_docs/aicombat_los_1205.md 第五节 8B、第九节（原版 bug）、第十五节（标定）。
+- **改动**（规则 4、队伍微操开着时 7 个开关，全 = 1 同 HEAD；6 个源文件；**不加池类（790）**）：
+  - 公用件：伤害率 / 击杀时间（86E880 / 86E5F0 / 86EDC0 / 86F030、6F9680；每发伤害用 estimateWeaponDamage 代 7142D0，STAND-IN）、SkirmishAIInformation 的 OutOfRangePenalty / ConquerMetricsOverrideDPS、MicroDef 的 RandomTargetScoreModifier / MaxTeamIdleTime；microOrder 返回 8C5850 的码（行为不变）。
+  - GGC_RA3_AI_MICRO_COMBAT_OLD：COMBAT 下令（每个空闲队员打分取最小；8965F0 改伤害率 > 0）。
+  - GGC_RA3_AI_MICRO_CLEANUP_OLD：CLEANUP 照 8CDF20（派不够就这次整个返回，原版 bug 照抄）。
+  - GGC_RA3_AI_MICRO_SIEGE_OLD：SIEGE 在 CLEANUP 前选，射程够的队员打离队伍最近的。
+  - GGC_RA3_AI_MICRO_GATHER_OLD：GATHER 先到 20 % 点再到敌群中心（编队移动 STAND-IN；原版 556 动选择集的 bug 结构上无法复刻）。
+  - GGC_RA3_AI_MICRO_ALPHA_OLD：ALPHA_STRIKE 血那条；工程师那条距离加楼的包围圆。
+  - GGC_RA3_AI_MICRO_ADVANTAGE_OLD：实力比 = 敌对杀军队的时间 ÷ 军队杀敌对的时间。
+  - GGC_RA3_AI_MICRO_QUERY_OLD：查询加目标包围圆、只收看得见的、拒从属物体 / 已有目标时被禁用的基地防御；军队照原版。
+  - 场景动词 teamstate / teamseen / teamnotseen；GGC_DIAG_AIMICRO 多打一行 [aimicro8b]（只打印）。
+- **新场景**：ai_combat_assign（COMBAT / CLEANUP）、ai_siege_outrange（SIEGE）、ai_gather（GATHER）、ai_alpha_low_hp（ALPHA / QUERY）、ai_advantage（ADVANTAGE）；标定 cal3–cal5：d / o / 7 个单开 / 7 个单关共 16 种全绿。
+- **期望改动**（旧行留 ifr4old，新行挂 ifr4new，单开隔离；方向 E1 / E2、时间 E0；协调方 12-05 代批）：aitransport 29（COMBAT + SIEGE：动员兵在 7 号桥打赢不撤，c5 活着）；ai_kickbacks_seen 50（新实力比让队伍早进 COMBAT，两个技能 t 2506 用，旧 2581）；ai_leap_spot 53 / 54（ADVANTAGE / CLEANUP / GATHER / COMBAT 任一新：锤子又在 t 3050 换吸血束；8A 那两行挂四个都 = 1，新行 t 3150 挂四个都新）。
+- **核对**：冒烟 e152smokecmb6（h：e152smokelos5 的 d）：无新警告（RA3Game.cpp 的 C5055 是 HEAD 原有那行）；将军录像 0 bad，m2n / m3n / m3b 0 differ，m3f d = h；5 个新场景 d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 340 全 0 differ）；规则 3 d = h；新红 3 局 4 行（上面三局，归 (a)，已拆开）；debris_t22g2、aiwalls、ai_demolish_wall、ai_passive_target 绿；CRC 变化记录：g4 8（ai2 aiemergency aipowers aitransport aiwalls pf_survey2 / 3 / 5）、ax 8、br 5、ai 10（r4）、m4n。改期望后 cal8（e152cal8cmb7xs）三局 16 种配置 d / o 绿、CRC = 冒烟的。
+- **记录**：claude_docs/aicombat_los_1205.md、aicombat_rows_8b.txt；E152 做，协调方批（12-05）。
+- **改动文件**：RA3AIMicro.cpp、RA3AIPlayer.h、RA3AIData.h、RA3AIData.cpp、RA3AIStrategy.cpp、RA3Game.cpp；tools/ra3/scenarios 新 5 个、aitransport.txt、ai_kickbacks_seen.txt、ai_leap_spot.txt；DEVLOG.md。
+
 ### 红警 3 · 单位视线包（E152 package 8A）：单位自己的视线认 ATTACK_NEEDS_LINE_OF_SIGHT、地形视线两端照 719D10 / 6FECA0
 - **现象**：attackViewBlocker 的武器门读 isRA3AttackNeedsLineOfSight()（永远 false），带 ATTACK_NEEDS_LINE_OF_SIGHT 旗（bit 4）的 133 / 317 把武器在攻击站位搜索（7F78D0 / 7F7810）、墙挡状态（2000 → 10）、驻军射程（81C350 → 7F7990）里从不问视线：隔楼、隔墙、隔山脊都算「看得见」；地形视线两端用给的点（不加几何顶高、目标用给的点、不排序，F3-3 替身）。
 - **依据**：R32-04（69FED0 武器门、7F78D0 / 7F7810 / 7F7990，E1 + E2）、R32-01 (1)(2)(5)（719D10 / 6FECA0 / 985C70 / 5BA910，E1 + E2）、AIM-2b、WPN-13；原版 t22g-2 的碎片位置（E3：debris_t22g2 的 43 / 69 / 80 转绿）。设计稿 claude_docs/aicombat_los_1205.md 第五节、第十三 / 十四节。

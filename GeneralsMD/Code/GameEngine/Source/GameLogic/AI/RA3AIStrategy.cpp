@@ -689,7 +689,10 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	if (microStateNew())
 	{
 		const Int micro = teamMicroState(i, unit->getID());
-		if (micro == 0 || micro == 3 || micro == 6 || micro == 9)
+		// OpenCNC (rules 4, E152 12-05, package 8B) and in COMBAT / SIEGE / GATHER once those give their orders (8AE8F0: the tactic
+		// moves a team only when its micromanager is at the goal or idle)
+		if (micro == 0 || micro == 3 || micro == 6 || micro == 9 || (micro == 2 && microCombatNew()) ||
+			(micro == 4 && microSiegeNew()) || (micro == 5 && microGatherNew()))
 			return;
 	}
 	// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) one carrying out a power its micromanager gave is left alone (STAND-IN for

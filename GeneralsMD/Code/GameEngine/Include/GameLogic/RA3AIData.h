@@ -323,6 +323,11 @@ struct MicroDef
 	Real alphaEngineerDistance = 200.0f;	///< AlphaStrikeEngineerDistanceFromStructure
 	Real ignoreBaseDistance = 0.0f;			///< MinDistanceFromBaseToIgnoreTargets
 	ObjectFilter ignoreTargets;				///< IgnoreTargets
+	// OpenCNC (rules 4, E152 12-05, package 8B; r43_result_C-cont 7.4) RandomTargetScoreModifier (+0x2C: COMBAT's score drawn
+	// within 1 / (1 + x) .. 1 + x when > 0), MaxTeamIdleTime (+0x8: GATHER waits at most this long); MaxUnitIdleTime /
+	// MaxUnitIdleDistanceChange as above (GATHER's "there")
+	Real randomScore = 0.0f;
+	Real maxTeamIdleTime = 30.0f;            ///< (seconds)
 	// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(b), R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the delay
 	// after a power of one use (SpecificSpecialPowerDelay, the micromanager's +144 list of 16-byte items {PowerType,
 	// TogglePowerSubType, MinimumDelay, MaximumDelay}); read whatever the switch (only the new driver reads it)
@@ -453,6 +458,24 @@ struct DamageTracking
 const DamageTracking &damageTrackingOf(const ThingTemplate *t);
 /// rules 4 and GGC_RA3_INFORM_TARGET_OLD not set
 Bool informTargetNew();
+
+/// OpenCNC (rules 4, E152 12-05, package 8B, the micromanager's combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a),
+/// R43C-1 / R43C-7) a template's SkirmishAIInformation (AssetTypeGameObject.xsd; the original's GameObject +0x1CC): present (8D5D90
+/// asks), OutOfRangePenalty (+0x10, 1.3: the COMBAT score of a target out of range), ConquerMetricsOverrideDPS (+20 set: 86E5F0 takes
+/// it for the damage rate; STAND-IN for 86E410's use of it, its damage type and anti masks). Read from the Red Alert 3 GameObject
+/// once (not imported: no new key); DoesSecondaryDamage not read (its use E0: STAND-IN none). Not saved, not in the CRC
+struct SkAIInfo
+{
+	Bool present = FALSE;
+	Real outOfRangePenalty = 1.3f;
+	Bool hasOverrideDps = FALSE;
+	Real overrideDps = 0.0f;
+};
+const SkAIInfo &skaiOf(const ThingTemplate *t);
+/// (E152; scenarios' expect teamstate / teamseen) the skirmish AI team micromanager's state of the unit's team by the original's
+/// name ("" in none) and the states its team has been in (a bit each); the name of a state
+const char *teamMicroStateOf(const Object *unit, UnsignedInt *seen);
+const char *microStateNameOf(Int state);
 /// (6DCA80 -> 7648F0) a shot informs the object: {its firer, its weapon, the damage it would do, from, until} (frames); only one
 /// with TrackIncomingWeaponFireBehavior keeps it
 void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *weapon, Real damage, UnsignedInt earliest,

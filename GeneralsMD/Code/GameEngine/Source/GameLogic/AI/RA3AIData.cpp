@@ -237,6 +237,7 @@ struct Compiled
 	std::map<std::pair<const Sage::Asset *, Int>, std::unique_ptr<Personality>> personalities;
 	std::map<std::string, std::unique_ptr<Army>> armies;
 	std::map<const ThingTemplate *, DamageTracking> tracking;    ///< (E132 12-01) damageTrackingOf
+	std::map<const ThingTemplate *, SkAIInfo> skai;    ///< (E152 12-05) skaiOf
 };
 Compiled &compiled()
 {
@@ -1145,6 +1146,9 @@ const MicroDef *microOf(const Sage::Asset *asset)
 	m->alphaEngineerDistance = v.real("AlphaStrikeEngineerDistanceFromStructure", 200.0f);
 	m->ignoreBaseDistance = v.real("MinDistanceFromBaseToIgnoreTargets");
 	m->ignoreTargets.compile(v.child("IgnoreTargets"));
+	// OpenCNC (rules 4, E152 12-05, package 8B) COMBAT's and GATHER's fields (read whatever the switches: only they use them)
+	m->randomScore = v.real("RandomTargetScoreModifier");
+	m->maxTeamIdleTime = v.real("MaxTeamIdleTime", 30.0f);
 	// OpenCNC (rules 4, E132 12-01, R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the delays after a power of one use (SpecificSpecialPowerDelay)
 	for (const Sage::XmlView &d : v.list("SpecificSpecialPowerDelay"))
 	{
@@ -1452,6 +1456,32 @@ const DamageTracking &damageTrackingOf(const ThingTemplate *t)
 	return d;
 }
 
+const SkAIInfo &skaiOf(const ThingTemplate *t)
+{
+	static const SkAIInfo none;
+	if (!t || !TheSageAssetManager)
+		return none;
+	Compiled &c = compiled();
+	auto it = c.skai.find(t);
+	if (it != c.skai.end())
+		return it->second;
+	SkAIInfo &s = c.skai[t];
+	const Sage::Asset *go = newest(TheSageAssetManager->find("GameObject", t->getName().str()));
+	if (!go || !go->data)
+		return s;
+	const Sage::TokenObject info = Sage::TokenObject::root(*go).object("SkirmishAIInformation");
+	if (!info.valid())
+		return s;
+	s.present = TRUE;
+	s.outOfRangePenalty = info.getFloat("OutOfRangePenalty", 1.3f);
+	s.hasOverrideDps = info.has("ConquerMetricsOverrideDPS");
+	s.overrideDps = s.hasOverrideDps ? info.getFloat("ConquerMetricsOverrideDPS") : 0.0f;
+	if (getenv("RA3_AI_ABILITIES") != nullptr)
+		fprintf(stderr, "[ra3abilities] %s: SkirmishAIInformation, OutOfRangePenalty %.2f, ConquerMetricsOverrideDPS %d %.2f\n",
+				t->getName().str(), s.outOfRangePenalty, (int)s.hasOverrideDps, s.overrideDps);
+	return s;
+}
+
 void informTarget(const Object *target, ObjectID firer, const WeaponTemplate *weapon, Real damage, UnsignedInt earliest,
 				  UnsignedInt latest)
 {
@@ -1541,6 +1571,7 @@ void resetData()
 	c.micros.clear();
 	c.abilities.clear();
 	c.tracking.clear();    // (E132 12-01)
+	c.skai.clear();    // (E152 12-05)
 	g_tracked.clear();
 	g_trackedSweep = 0;
 	c.personalities.clear();

@@ -1,0 +1,38 @@
+# The skirmish AI's team micromanager, SIEGE (rules 4, package 8B: GGC_RA3_AI_MICRO_SIEGE_OLD; claude_docs/aicombat_los_1205.md,
+# r43_result_C 2-(c) 8A4A20 / 8CE480, R43C-3, E1 + E2): with hostiles in sight, no hostile attacking a member and SiegeWeaponBuffer x
+# the hostiles' longest range < the free members' longest, the state is SIEGE (4) before CLEANUP / GATHER, and the members that
+# outrange the hostiles attack the hostile nearest the team; =1: never SIEGE. A hard Soviet computer (4 V4 rockets and 8 Hammers
+# given) and 4 Peacekeepers that hold fire on the way of its first attack (GrowingAttacks_Land). Expectations: ours (cal3
+# e152calcmb3): SIEGE at t 2436 (GATHER =1), then OPEN_TARGET.
+# (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states; GGC_DIAG_AIMICRO=1: each team's update.
+players: 2
+observe: on
+ai p2: hard 1SovietBalanced
+faction: Soviet Allies
+0: spawn v1 p2 SovietAntiStructureVehicle at 1600 1200
+0: spawn v2 p2 SovietAntiStructureVehicle at 1660 1200
+0: spawn v3 p2 SovietAntiStructureVehicle at 1720 1200
+0: spawn v4 p2 SovietAntiStructureVehicle at 1780 1200
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn k1 p3 AlliedAntiInfantryInfantry at 3440 1480 facing 180
+0: spawn k2 p3 AlliedAntiInfantryInfantry at 3440 1520 facing 180
+0: spawn k3 p3 AlliedAntiInfantryInfantry at 3440 1560 facing 180
+0: spawn k4 p3 AlliedAntiInfantryInfantry at 3440 1600 facing 180
+0: k1 stance HOLD_FIRE
+0: k2 stance HOLD_FIRE
+0: k3 stance HOLD_FIRE
+0: k4 stance HOLD_FIRE
+every 600: report v1 h1 k1
+5000: ifr4new GGC_RA3_AI_MICRO_SIEGE_OLD expect v1 teamseen SIEGE
+5000: ifr4old GGC_RA3_AI_MICRO_SIEGE_OLD expect v1 teamnotseen SIEGE
+5000: expect v1 teamseen OPEN_TARGET
+5010: quit

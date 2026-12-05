@@ -26,7 +26,10 @@ every 300: report bf c1 c5
 # and do not get into the base itself)
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): c5 is killed on the way (gone by logic 800), c1..c3 go on on foot (calibration e145rc1)
 3350: ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect c5 outside
-3350: ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect c5 gone
+3350: ifr4old GGC_RA3_AI_MICRO_COMBAT_OLD ifr4old GGC_RA3_AI_MICRO_SIEGE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect c5 gone
+# (E152 12-05, package 8B: with COMBAT's orders and SIEGE (GGC_RA3_AI_MICRO_COMBAT_OLD / _SIEGE_OLD unset) the team wins its
+# fight at bridge 7 (no RETREAT) and c5 lives on; with one of the two alone it may go either way: no line; cal6 / cal7)
+3350: ifr4new GGC_RA3_AI_MICRO_COMBAT_OLD ifr4new GGC_RA3_AI_MICRO_SIEGE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect c5 alive
 3350: ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect c3 outside
 3350: ifr4old GGC_RA3_ORE_BLOCKED_OLD expect c5 land   # (terrain package R40C-6: the refinery off the ore BLOCKED cells, the team over bridge 7, c5 on its deck now; claude_docs/terrain_1128.md)
 3800: ifr4old GGC_RA3_AITRANSPORT29_CHECK expect c5 distance at 3407 4314 < 2000   # (11-21 user: voided under rules 4, stand-in AI timing; revisit in the skirmish AI stage; rules 2 / 3 as before)

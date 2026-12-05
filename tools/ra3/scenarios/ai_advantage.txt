@@ -1,0 +1,45 @@
+# The skirmish AI's team micromanager, its advantage (rules 4, package 8B: GGC_RA3_AI_MICRO_ADVANTAGE_OLD; claude_docs/aicombat_los_1205.md,
+# r43_result_C 2-(f) 8CDA90's end, R43C-6, E2): +0x23C, tested against CleanupPowerAdvantage for CLEANUP, is the hostiles' time to kill
+# the army over the army's time to kill them (86F030); =1: the worth near the team (strengthAt: no worth counted for the hostiles
+# here, so no end: CLEANUP). A hard Soviet computer (12 Hammers given) against 16 Peacekeepers that fight back on the way of its
+# first attack. Expectations: ours (cal3 e152calcmb3): attacked with a target at t 2460, the advantage 3.8 (< 4): COMBAT till 2516
+# (=1: CLEANUP).
+# (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states; GGC_DIAG_AIMICRO=1: each team's update.
+players: 2
+observe: on
+ai p2: hard 1SovietBalanced
+faction: Soviet Allies
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
+0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn k1 p3 AlliedAntiInfantryInfantry at 3400 1420 facing 180
+0: spawn k2 p3 AlliedAntiInfantryInfantry at 3400 1450 facing 180
+0: spawn k3 p3 AlliedAntiInfantryInfantry at 3400 1480 facing 180
+0: spawn k4 p3 AlliedAntiInfantryInfantry at 3400 1510 facing 180
+0: spawn k5 p3 AlliedAntiInfantryInfantry at 3400 1540 facing 180
+0: spawn k6 p3 AlliedAntiInfantryInfantry at 3400 1570 facing 180
+0: spawn k7 p3 AlliedAntiInfantryInfantry at 3400 1600 facing 180
+0: spawn k8 p3 AlliedAntiInfantryInfantry at 3400 1630 facing 180
+0: spawn k9 p3 AlliedAntiInfantryInfantry at 3440 1420 facing 180
+0: spawn k10 p3 AlliedAntiInfantryInfantry at 3440 1450 facing 180
+0: spawn k11 p3 AlliedAntiInfantryInfantry at 3440 1480 facing 180
+0: spawn k12 p3 AlliedAntiInfantryInfantry at 3440 1510 facing 180
+0: spawn k13 p3 AlliedAntiInfantryInfantry at 3440 1540 facing 180
+0: spawn k14 p3 AlliedAntiInfantryInfantry at 3440 1570 facing 180
+0: spawn k15 p3 AlliedAntiInfantryInfantry at 3440 1600 facing 180
+0: spawn k16 p3 AlliedAntiInfantryInfantry at 3440 1630 facing 180
+every 600: report h1 k1
+5000: ifr4new GGC_RA3_AI_MICRO_ADVANTAGE_OLD expect h1 teamstate COMBAT
+5000: ifr4old GGC_RA3_AI_MICRO_ADVANTAGE_OLD expect h1 teamstate CLEANUP
+5010: quit
