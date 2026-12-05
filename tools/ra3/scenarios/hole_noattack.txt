@@ -1,0 +1,25 @@
+# hole_noattack (E148 12-04, the launch-point and garrison package B: claude_docs/drwpkg_1204.md; WP9: wpnpkg_rows WP9, t26b_decode J
+# E3: a Tank Bounty Hunter in its hole (NO_ATTACK, IN_SPIDER_HOLE) does not fire, it reloads; IDA round 21 A item 1: 759DF0's owner
+# gate "status bit 5" = NO_ATTACK, E1). Rules 4: tb fights g, digs in at 40 (its toggle gives its attack back, RECONSTITUTE): no
+# shot in the hole (GGC_RA3_HOLE_NOATTACK_OLD=1, the HEAD: it fires on in the hole, E145's wpc2); out again at 130, it fires again.
+# The frames: to be set by the package's calibration (marked CAL); the d / o split is the point.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn tb me JapanAntiVehicleInfantry near start -420 0 facing 0
+0: spawn g enemy SovietAntiVehicleVehicleTech3 near tb 140 0 facing 180
+0: everyone stance HOLD_FIRE
+5: g stop
+5: tb attack g
+every 15: report tb g
+40: tb ability RA3_SpecialPower_ToggleSpiderHole
+55: expect tb status IN_SPIDER_HOLE
+55: measure tb
+125: ifr4new GGC_RA3_HOLE_NOATTACK_OLD expect tb shots = 0
+125: ifr4old GGC_RA3_HOLE_NOATTACK_OLD expect tb shots > 0
+130: tb ability RA3_SpecialPower_ToggleSpiderHole
+131: tb attack g
+135: measure tb
+# (CAL) out of the hole: reload 10-16 + prefire 2-3 (t26b J), then it fires
+200: expect tb shots > 0
+201: quit

@@ -1,0 +1,23 @@
+# jet_attackloco (E148 12-05, the launch-point and garrison package B: JET_ATTACKLOCO, claude_docs/drwpkg_1204.md 4-3;
+# R45B-10, r44_result_B-cont 8-2: Red Alert 3's JetAIUpdate has AIUpdateInterface's table slot for slot, no attack
+# locomotor, E2; AIR2-4, locopkg LCP-5). s2, a Sea-Wing flown up (as loco_forbid.txt's s2), attacks an Apollo hovering
+# (HOLD_FIRE). New: it keeps its air locomotor set (SUPERSONIC) and stays up while it attacks; =1 (the HEAD): the attack
+# takes NORMAL (the water locomotor: down to the sea). CAL (4B cal 1, e148bc): new: up at 350 on TestLocomotor_150 to 250,
+# PRE_ATTACK from 200 (no hit on eb by 250); =1: down to 165 on the water locomotor from 115, following on the water.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit; RA3_REPORT_AI=1 adds the locomotor to report.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s2 me JapanAntiAirShip near start -1100 900 facing 90
+0: spawn eb enemy AlliedFighterAircraft near start -300 900 facing 180
+0: eb stance HOLD_FIRE
+3: eb stop
+35: s2 ability RA3_SpecialPower_JAAS_Transform
+100: expect s2 airborne
+100: expect s2 locomotorset SET_SUPERSONIC
+110: s2 attack eb
+every 5: report s2 eb
+140: ifr4new GGC_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_SUPERSONIC
+140: ifr4old GGC_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_NORMAL
+200: ifr4new GGC_RA3_JET_ATTACKLOCO_OLD expect s2 airborne
+200: ifr4old GGC_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_NORMAL
+252: quit

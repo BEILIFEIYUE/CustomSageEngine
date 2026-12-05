@@ -4881,6 +4881,32 @@ void AIUpdateInterface::ra3HandOverCommand()
 	m_ra3HasStored = FALSE;
 	m_ra3Has976 = FALSE;	// (rules 4, F-21c: 7AF220 clears AI+0x3D0)
 	m_ra3RestorePending = FALSE;
+	// OpenCNC (rules 4, E148 12-05, the launch-point and garrison package B: the Sea-wing's two AI modules, SWITCH_CMD; 7AF220,
+	// E1 + E2 + E3: r44_result_B-cont 8-2, R45B-10) the old module's last command is not handed over when it is an attack (the
+	// original's -1 / 11 / 12 / 13 / 14 = ours NO_COMMAND / ATTACK_OBJECT / FORCE_ATTACK_OBJECT / ATTACK_TEAM / ATTACK_POSITION:
+	// the same numbers, as AICMD_EXIT's 0x19) or when its object is gone (828ED0 (5, 2, 1): idle, from the AI); the new module
+	// starts with no command. STAND-IN: ours has one AI module (FIRSTMODULE not done): it is put idle (CMD_FROM_AI).
+	// GGC_RA3_AI_SWITCH_CMD_OLD=1: every command handed over, as before
+	{
+		const char *switchOld = GGC_LOGIC_ENV("GGC_RA3_AI_SWITCH_CMD_OLD");
+		if (Pathfinder::ra3Rules4Game() && !(switchOld != nullptr && switchOld[0] == '1') && !getObject()->isEffectivelyDead())
+		{
+			const AICommandType t = m_ra3HasCurrent ? m_ra3Current.getCommandType() : AICMD_NO_COMMAND;
+			Bool drop = t == AICMD_NO_COMMAND || t == AICMD_ATTACK_OBJECT || t == AICMD_FORCE_ATTACK_OBJECT ||
+				t == AICMD_ATTACK_TEAM || t == AICMD_ATTACK_POSITION;
+			if (!drop && m_ra3Current.ra3ObjectID() != INVALID_ID && TheGameLogic->findObjectByID(m_ra3Current.ra3ObjectID()) == nullptr)
+				drop = TRUE;
+			if (drop)
+			{
+				if (ra3StoredLog())
+					fprintf(stderr, "[ra3stored] frame %u object %u: command %d not handed over (an attack, none, or its object gone): idle\n",
+						TheGameLogic->getFrame(), (unsigned)getObject()->getID(), (int)t);
+				ra3DupForget();
+				aiIdle(CMD_FROM_AI);
+				return;
+			}
+		}
+	}
 	if (!m_ra3HasCurrent || m_ra3Current.getCommandType() == AICMD_NO_COMMAND || getObject()->isEffectivelyDead())
 		return;
 	AICommandParms parms(AICMD_NO_COMMAND, CMD_FROM_AI);

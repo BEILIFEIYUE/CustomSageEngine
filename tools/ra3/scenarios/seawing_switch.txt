@@ -1,0 +1,36 @@
+# seawing_switch (E148 12-05, the launch-point and garrison package B: SWITCH_CMD, claude_docs/drwpkg_1204.md 4-3; 7AF220,
+# E1 + E2 + E3: r44_result_B-cont 8-2, R45B-10). At the Sea-wing's switch the old AI module's last command goes to the new
+# module unless it is an attack (the original's -1 / 11 / 12 / 13 / 14: no command, attack object, force attack, attack
+# team, attack position) or its object is gone; the new module then has no command. Ours (one AI module, STAND-IN): put
+# idle. w1 on the water goes to attack an Apollo hovering over the land, transforms on the way: new: the attack dropped,
+# it stays (HOLD_FIRE: no target of its own); =1 (the HEAD): handed over, it flies on to it. w2 attack-moves (15: handed
+# over both ways) and transforms on the way: on both ways. CAL (4B cal 1, e148bc): new w1 hovers (the attack dropped at 57,
+# [ra3stored] "command 11 not handed over"), w2's 15 handed over; SWITCH_CMD alone =1: w1 flies on (moved > 400 from 40);
+# all =1 (JET_ATTACKLOCO too): w1's attack takes the water locomotor, it is not up at 85 (JET_ATTACKLOCO alone =1 too: the
+# attack locomotor kept from the water attack). Cal 2 (e148b2c): "moved" is the path's length (a hovering jet circles):
+# the distance to ea instead (new: w1 stays some 800 away).
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay west of the first start position, as air2_strafe.txt); -headless
+#   -noFPSLimit; GGC_RA3_STORED_LOG=1 shows the hand-over.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn w1 me JapanAntiAirShip near start -1100 300 facing 90
+0: spawn w2 me JapanAntiAirShip near start -1100 900 facing 90
+0: spawn ea enemy AlliedFighterAircraft near start -300 300 facing 180
+0: spawn eb enemy AlliedFighterAircraft near start -300 900 facing 180
+0: everyone stance HOLD_FIRE
+3: ea stop
+3: eb stop
+5: w1 stop
+5: w2 stop
+40: measure w2
+40: w1 attack ea
+40: w2 attackmove near eb 0 0
+55: w1 ability RA3_SpecialPower_JAAS_Transform
+55: w2 ability RA3_SpecialPower_JAAS_Transform
+every 5: report w1 w2
+85: ifr4new GGC_RA3_JET_ATTACKLOCO_OLD expect w1 airborne
+85: expect w2 airborne
+100: ifr4old GGC_RA3_AI_SWITCH_CMD_OLD expect w1 attacking ea
+160: ifr4new GGC_RA3_AI_SWITCH_CMD_OLD expect w1 distance ea > 600
+160: expect w2 moved > 400
+162: quit

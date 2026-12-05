@@ -3153,6 +3153,17 @@ void JetAIUpdate::getProducerLocation()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E148 12-05, the launch-point and garrison package B: JET_ATTACKLOCO; R45B-10, r44_result_B-cont 8-2: Red
+/// Alert 3's JetAIUpdate has AIUpdateInterface's table slot for slot, no attack locomotor, E2) whether an attack leaves the
+/// locomotor set alone (ours took AttackLocomotorType, default NORMAL, every frame of an attack: the Sea-wing's water
+/// locomotor in the air, AIR2-4). GGC_RA3_JET_ATTACKLOCO_OLD=1: as before
+static Bool ra3JetAttackLocoOff()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_JET_ATTACKLOCO_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime JetAIUpdate::update()
 {
 	const JetAIUpdateModuleData* d = getJetAIUpdateModuleData();
@@ -3370,7 +3381,8 @@ UpdateSleepTime JetAIUpdate::update()
 
 	if (jet->testStatus(OBJECT_STATUS_IS_ATTACKING))
 	{
-		m_attackLocoExpireFrame = now + d->m_attackLocoPersistTime;
+		if (!ra3JetAttackLocoOff())	// (rules 4, E148 12-05, 4B JET_ATTACKLOCO: see ra3JetAttackLocoOff)
+			m_attackLocoExpireFrame = now + d->m_attackLocoPersistTime;
 		m_attackersMissExpireFrame = now + d->m_attackersMissPersistTime;
 	}
 	else

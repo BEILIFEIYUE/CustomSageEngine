@@ -2147,6 +2147,14 @@ Bool bodyAimed( const Object *obj, const Coord3D *at )
 	Real tolerance = weapon ? weapon->getAimDelta() : 0.0f;
 	if ( tolerance < 0.035f )
 		tolerance = 0.035f;
+	// OpenCNC (rules 4, E148 12-05, HELD aim: 712EE0's 0.30 (BE704C) with the owner's +620 bit 8 = HELD, E1; as AIStates' three
+	// places, 5b891fbbf) a HELD owner's tolerance at least 0.3 rad. GGC_RA3_HELD_BODYAIM_OLD=1: as before
+	{
+		const char *heldOld = GGC_LOGIC_ENV("GGC_RA3_HELD_BODYAIM_OLD");
+		if ( tolerance < 0.3f && Pathfinder::ra3Rules4Game() && !( heldOld != nullptr && heldOld[0] == '1' ) &&
+			 obj->isDisabledByType( DISABLED_HELD ) )
+			tolerance = 0.3f;
+	}
 	return fabs( ThePartitionManager->getRelativeAngle2D( obj, at ) ) <= tolerance;
 }
 
@@ -2194,6 +2202,15 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 		if ( victim == nullptr )
 			ai->setTurretTargetPosition( tur, pos );
 		return;
+	}
+	// OpenCNC (rules 4, E148 12-04, WP9; IDA round 21 A item 1: 759DF0's owner gate "status bit 5" = NO_ATTACK, E1; t26-j E3: a Tank
+	// Bounty Hunter in its hole (NO_ATTACK, IN_SPIDER_HOLE) does not fire, it reloads) no fire request while the owner has
+	// NO_ATTACK (Red Alert 3's, mirrored on the engine's). STAND-IN: a turret's weapon fires by its TurretAI (not gated here; no
+	// faction NO_ATTACK holder has a turret weapon, E0). GGC_RA3_HOLE_NOATTACK_OLD=1: as before
+	{
+		const char *holeOld = GGC_LOGIC_ENV("GGC_RA3_HOLE_NOATTACK_OLD");
+		if ( Pathfinder::ra3Rules4Game() && !( holeOld != nullptr && holeOld[0] == '1' ) && obj->testStatus( OBJECT_STATUS_NO_ATTACK ) )
+			return;
 	}
 	if ( !bodyAimed( obj, victim ? victim->getPosition() : pos ) )
 		return;

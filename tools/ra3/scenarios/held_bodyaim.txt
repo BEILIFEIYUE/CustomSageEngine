@@ -1,0 +1,24 @@
+# held_bodyaim (E148 12-05, for 4B, the block approved by the coordinator 12-05: the launch-point and garrison package B,
+# claude_docs/drwpkg_1204.md; r45_result_B 3-(1) / (4), r46_result_B 2-(3) / (4): 7FB7E0 / 7FBA00 / 712EE0 widen a HELD
+# shooter's aim tolerance to 0.3 rad, BE704C; 712EE0's own 0.30 with the owner's +620 bit 8, E1).
+# 4A (5b891fbbf) widened AIStates' three places; the RA3 attack machines' weapon set fires through RA3FsmTable's
+# bodyAimed (our 712EE0, a base slot's aim), not widened yet: 4B's third block, its own switch GGC_RA3_HELD_BODYAIM_OLD.
+# A conscript (a base slot, no turret) HELD by the test's cheat (no JUST_BUILT: it cannot move nor turn) told to attack a
+# Guardian tank 0.25 rad off its facing, 150 away (HOLD_FIRE). New: it fires without turning; =1 (the HEAD before 4B): it
+# does not fire while HELD. CAL: the lines at 90 are a guess until 4B's first run (which path the conscript's attack takes,
+# its AcceptableAimDelta); the rows get the first shot's frame d / o. CAL (4B cal 1, e148bc): d = o = h: our HELD conscript
+# turns (facing 14 by 45 while HELD), so the tolerance is never needed: a report, the lines hold both ways (rows: HELD
+# does not stop turning in ours). The garrison's riders (HELD, not turning) show it (garrison d != o).
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit; RA3_REPORT_AI=1 for the weapon status.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s1 me SovietAntiInfantryInfantry near start -400 300 facing 0
+0: spawn t1 enemy AlliedAntiVehicleVehicleTech1 near s1 145 37 facing 180
+0: t1 stance HOLD_FIRE
+6: s1 disable HELD 900
+8: expect s1 disabled HELD
+every 15: report s1 t1
+10: s1 attack t1
+90: expect s1 disabled HELD
+90: expect t1 health < 480
+92: quit

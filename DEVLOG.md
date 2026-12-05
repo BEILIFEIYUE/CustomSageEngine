@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 发射点和驻军包 B（E148 launch-point and garrison package B）：电脑"用过"每次想事清、洞里不开火、HELD 身体瞄准容差、海翼换形不交攻击命令、喷气机不换攻击运动器
+- **现象**：电脑小队的技能"用过"标记要等技能就绪才清（原版每次想事全清）；坦克杀手在洞里（NO_ATTACK）照样开火；驻军乘员等 HELD 单位走武器组开火时身体瞄准容差没放到 0.3 弧度；海翼换形时旧命令一律交给新 AI（原版攻击类不交）；红警喷气机攻击时每帧换成 AttackLocomotorType（缺省 NORMAL：海翼的水上运动器，空中攻击掉进海里，AIR2-4）。
+- **依据**：AP3 / R45B-11（8D98D0 → 8891C0，E1 + E2）、WP9（759DF0 主人门，E1；t26-j E3）、712EE0 的 0.30 带物主 +620 位 8（E1）、海翼 r44_result_B-续 八-2 / R45B-10（7AF220 / 828ED0，E1 + E2 + E3）；设计稿 claude_docs/drwpkg_1204.md 第四、十五–十七节，候选行 drwpkg_b_rows.txt。
+- **改动**：规则 4 下 5 个开关 GGC_RA3_AI_USED_CLEAR_OLD / GGC_RA3_HOLE_NOATTACK_OLD / GGC_RA3_HELD_BODYAIM_OLD / GGC_RA3_AI_SWITCH_CMD_OLD / GGC_RA3_JET_ATTACKLOCO_OLD（全 = 1 同 HEAD），5 个源文件，没有新池类（790）。RA3AIMicro microPowers 开头清"用过"；RA3FsmTable weaponSetFire 主人 NO_ATTACK 不发开火请求、bodyAimed HELD 时容差至少 0.3（用自己的开关，不和 4A 的 HELD_AIMDELTA 共用，保证 4B 全 = 1 = HEAD）；AIUpdate ra3HandOverCommand：旧命令是 NO_COMMAND / ATTACK_OBJECT / FORCE_ATTACK_OBJECT / ATTACK_TEAM / ATTACK_POSITION（原版 −1 / 11 / 12 / 13 / 14，编号相同）或目标物体没了就不交接（AI.h 加 ra3ObjectID()）；JetAIUpdate 攻击时不置攻击运动器计时。STAND-IN（E0）：炮塔武器不拦 NO_ATTACK；我们只有一个 AI 模块，"不交接" = aiIdle(CMD_FROM_AI)；海翼两个 AI 模块（FIRSTMODULE）没做，另排。
+- **场景**：新 hole_noattack（洞里 d 0 发 / o > 0）、jet_attackloco（d 留空中 SUPERSONIC / o 落水 NORMAL）、seawing_switch（d 攻击不交接、悬停离目标 > 600，攻击移动照交 / 单开 SWITCH_CMD = 1 攻击交接）、held_bodyaim（记录：我们的 HELD 不拦转身，d = o = h，第 47 轮题）。现有场景期望一行没改。
+- **冒烟 e148b3s**（h 复用 95a9b0882 的 e149smoke5s 登记）：编译过，无新警告；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差，m3f d = h；4 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 321 的 CRC 全 0 差）；g4 / ax 新红 0；d 的 CRC 变化只记录（g4 4，其中 garrison 单开 HELD_BODYAIM = 1 即回到 o；ax 7；br 1；电脑局 2 / 21；m4n）。
+
 ### 红警 3 · 电脑包（E149 computer package）：电脑侦察扫描发两点（拿掉 SWP12）、899060 选对、磁暴卫星记录随光束、DEPLOY 选点
 - **现象**：电脑放侦察扫描只发一点，靠 SWP12 临时例外照 HEAD 造扫描（原版电脑选两点、发一条 562）；三个候选时选对的第一点不对（E132 的相邻对）；磁暴卫星记录到目标死才清（STAND-IN）；电脑 DEPLOY 选点没有。
 - **依据**：r46_result_A-续 五-(a)（8A5B10 / 896F50 / 87FDD0 / 8A5AA0，E1）、五-(d)（8A5DB0 / 883650，E1）；899060 / 8A5670 伪代码 E1；SageXmlLayout_RA3.inl MaxCastRange +228 / MinCastRange +232 E2；Soviet/Props/MagneticSatelliteEffect.xml 光束 KindOf AI_NEEDS_PLAYER_POWER_UPDATE E2（r46「组 48 永远空」前提订正）。

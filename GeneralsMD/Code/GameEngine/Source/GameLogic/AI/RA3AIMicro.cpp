@@ -1772,6 +1772,13 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 	TeamMicro &ms = t.micro;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	static const Bool tell = getenv("RA3_AI_POWERS") != nullptr;	// (prints only)
+	// OpenCNC (rules 4, E148 12-04, AP3 / R45B-11: 8D98D0 -> 8891C0 at 8D9A6E, E1 + E2) the original clears every "used" mark of the
+	// team's records each time it thinks, before its state's handler (8CE590). GGC_RA3_AI_USED_CLEAR_OLD=1: the STAND-IN below
+	{
+		const char *usedOld = GGC_LOGIC_ENV("GGC_RA3_AI_USED_CLEAR_OLD");
+		if (Pathfinder::ra3Rules4Game() && !(usedOld != nullptr && usedOld[0] == '1'))
+			ms.used.clear();
+	}
 	// (STAND-IN) a use's mark off once its user's power is ready again (or the user gone); the blocks past their time dropped
 	for (auto it = ms.used.begin(); it != ms.used.end();)
 	{
