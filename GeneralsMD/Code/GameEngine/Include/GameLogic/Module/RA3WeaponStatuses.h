@@ -53,6 +53,12 @@ public:
 	std::vector<AsciiString> m_statuses;
 	std::vector<AsciiString> m_initial;
 	std::vector<AsciiString> m_rules4Statuses;	///< (rules 4, E103 AP1-3) those of m_statuses whose flags turn only under rules 4
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2) its ChargeWeaponUpdate's (none: 0 frames)
+	Int m_ra3ChargeFrames = 0;	///< trunc(trunc(ChargeTime) x 15)
+	Int m_ra3OverChargeFrames = 0;	///< trunc(trunc(OverChargeTime) x 15)
+	Real m_ra3OverChargePercent = 0.0f;	///< OverChargePercent (0.4: 40 %)
+	std::vector<AsciiString> m_ra3ChargeRequired;	///< ObjectStatusValidation RequiredStatus
+	std::vector<AsciiString> m_ra3ChargeForbidden;	///< ObjectStatusValidation ForbiddenStatus
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -108,6 +114,14 @@ public:
 	/// only, not saved, not in the CRC)
 	static void setRA3PowersOnlyLow(Object *obj, Bool low);
 	static Bool isRA3PowersOnlyLow(const Object *obj);
+	/// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; R45C-3: 73C140, E1 + E2) the object's ChargeWeaponUpdate, kept
+	/// here: 177 CHARGING_WEAPON its charge 0 -> 1 over its ChargeFrames, then 178 OVERCHARGING_WEAPON 1 -> 1 + OverChargePercent
+	/// over its OverChargeFrames; only while its validation holds (else looked at again in 15 frames). The weapon's PreFire and shot
+	/// read it (Weapon::preFireWeapon / privateFireWeapon). GGC_RA3_CHARGE_WEAPON_OLD=1: none of it
+	static Bool hasCharge(const Object *obj);
+	static Real chargeOf(const Object *obj);
+	/// 6F0ED0's reset: 177 / 178 off, the charge 0 from now, looked at the next frame
+	static void chargeReset(Object *obj);
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
@@ -115,6 +129,10 @@ private:
 	std::vector<std::pair<Int, UnsignedInt> > m_timedConditions;	///< (rules 4, MC-1) setTimedCondition's: (model condition, its end)
 	struct TimedStatus { Int index; UnsignedInt from; UnsignedInt until; Bool started; };
 	std::vector<TimedStatus> m_timedStatuses;	///< (rules 4, E103 AP2-3) setTimedStatus's (saved, version 4; not in the CRC)
+	Real m_ra3Charge = 0.0f;	///< (E145 12-04, BHR-2) the charge (saved, version 5)
+	UnsignedInt m_ra3ChargeStart = 0;	///< (E145 12-04, BHR-2) its start frame (saved, version 5)
+	UnsignedInt m_ra3ChargeDue = 0;	///< (E145 12-04, BHR-2) the frame the charge is looked at next (0: none; saved, version 5)
+	UnsignedInt ra3ChargeStep();	///< (E145 12-04, BHR-2) 73C140's update: the frame it is due again (0: not)
 	/// (rules 4, E103) the first frame the module must run for its timed items: first, or a timed status's start / end before it
 	UnsignedInt nextDue(UnsignedInt first) const;
 	Bool m_powersOnlyLow = FALSE;	///< (rules 4, result-A package 3 D) setRA3PowersOnlyLow

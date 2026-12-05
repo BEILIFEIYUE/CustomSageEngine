@@ -2201,6 +2201,10 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	if ( !weaponBusy( obj ) && ( victim ? !objectInRange( weapon, obj, obj->getPosition(), victim )
 		: !pointInRange( weapon, obj, obj->getPosition(), pos ) ) )
 		return;
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1; 759DF0, E1 + E2) moving without CanFireWhileMoving / MeleeWeapon:
+	// no fire request this frame (the gate each frame, R44C-18); the body keeps turning. GGC_RA3_FIREMOVE_OLD=1: as before
+	if ( weapon->ra3MoveGateBlocks( obj ) )
+		return;
 	weapon->ra3NoteRequest();	// (round 24 D 24.7 (a): 759DF0 held, in any weapon state)
 	if ( weapon->getStatus() != READY_TO_FIRE )
 		return;

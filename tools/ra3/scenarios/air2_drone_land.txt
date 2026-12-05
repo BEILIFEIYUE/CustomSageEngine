@@ -149,17 +149,21 @@ timebase: 15
 # (260) 122 (240) 123 (220) 124 (215.8) 125 (213.7) 126 (212.65) 127 (212.13), in at 128; the five in at t 126 / 128 /
 # 142 / 155 / 156 (from the order +123 / 125 / 139 / 152 / 153; R1 +119 / 131 / 135 / 147 / 161); phases birth -> up 9,
 # up -> 10/54 38, 54 -> 1010 43-53, 1010 -> in 9-11 (R1 / t38w: 9, 37, 43-51, 10-13):
-117: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: d1 over its pad a frame later (118), down below 250 at 121, gone at 127; the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
+117: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+118: ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
 118: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): d1 four frames earlier, over the pad 110-114 (280), down 115-121, in at 122; the others in at 135 / 138 / 153 / 153 (calibration e145rc1)
 118: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 z > 279
 114: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 z > 279
-120: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
+120: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
+121: ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
 125: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 here
 121: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 here
 125: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 5
 121: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 5
-126: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+126: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+127: ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
 155: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
 156: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
 # (the old way, GGC_RA3_RETURN_NOBRAKE_OLD=1, with the two new: gone where 1 ends, not checked here)

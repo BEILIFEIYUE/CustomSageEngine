@@ -35,6 +35,7 @@
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/GameLogic.h"	// (rules 4, MC-1: the timed model conditions)
 #include "GameLogic/AIPathfind.h"	// (rules 4, E103: Pathfinder::ra3Rules4Game)
+#include <algorithm>	// (E145 12-04, BHR-2: std::min / std::max)
 
 namespace
 {
@@ -142,6 +143,11 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Statuses", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_statuses) },
 		{ "Initial", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_initial) },
 		{ "Rules4Statuses", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_rules4Statuses) },	// (rules 4, E103 AP1-3)
+		{ "RA3ChargeFrames", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3ChargeFrames) },	// (E145 12-04, BHR-2)
+		{ "RA3OverChargeFrames", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3OverChargeFrames) },
+		{ "RA3OverChargePercent", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3OverChargePercent) },
+		{ "RA3ChargeRequired", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3ChargeRequired) },
+		{ "RA3ChargeForbidden", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3ChargeForbidden) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -338,6 +344,9 @@ void RA3WeaponStatuses::onObjectCreated()
 	// (R11.1) its locomotor's statuses (a water locomotor's WATER_LOCOMOTOR_ACTIVE), if its AI chose one before this
 	if (AIUpdateInterface *ai = getObject()->getAI())
 		ai->applyRA3LocomotorState();
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 6F0F10: the charge 0, awake the next frame)
+	if (hasCharge(getObject()))
+		chargeReset(getObject());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -396,6 +405,82 @@ Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from,
 }
 
 /** (rules 4, E103) the first frame due of the timed statuses, first when earlier */
+/** OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2): see the header */
+static Bool ra3ChargeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHARGE_WEAPON_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3WeaponStatuses::hasCharge(const Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (!ws || !ra3ChargeOn())
+		return FALSE;
+	const RA3WeaponStatusesModuleData *d = ws->getRA3WeaponStatusesModuleData();
+	return d->m_ra3ChargeFrames > 0 || d->m_ra3OverChargeFrames > 0;
+}
+
+Real RA3WeaponStatuses::chargeOf(const Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	return ws ? ws->m_ra3Charge : 0.0f;
+}
+
+void RA3WeaponStatuses::chargeReset(Object *obj)
+{
+	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (!ws)
+		return;
+	set(obj, "CHARGING_WEAPON", FALSE);
+	set(obj, "OVERCHARGING_WEAPON", FALSE);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	ws->m_ra3Charge = 0.0f;
+	ws->m_ra3ChargeStart = now;
+	ws->m_ra3ChargeDue = now + 1;
+	TheGameLogic->friend_awakenUpdateModule(obj, ws, now + 1);
+}
+
+/** 73C140 (R45C-3, E1 + E2): not valid (its ObjectStatusValidation) -> in 15 frames, nothing else; CHARGING -> the charge
+	(now - start) / F1 in [0, 1]; else OVERCHARGING -> (now - start) / F2 in [0, 1] x OCP + 1; else the start now and CHARGING on.
+	Then charged (>= 1) and CHARGING: OVERCHARGING from now, the next frame; full (>= OCP + 1): no more looks; else the next frame */
+UnsignedInt RA3WeaponStatuses::ra3ChargeStep()
+{
+	Object *obj = getObject();
+	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	if (!hasCharge(obj))
+		return 0;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (const AsciiString &s : d->m_ra3ChargeForbidden)
+		if (isOn(obj, s.str()))
+			return now + 15;
+	for (const AsciiString &s : d->m_ra3ChargeRequired)
+		if (!isOn(obj, s.str()))
+			return now + 15;
+	const Real ocp = d->m_ra3OverChargePercent;
+	const Bool charging = isOn(obj, "CHARGING_WEAPON");
+	if (charging)
+		m_ra3Charge = std::min(1.0f, std::max(0.0f, (Real)(now - m_ra3ChargeStart) / (Real)std::max(d->m_ra3ChargeFrames, 1)));
+	else if (isOn(obj, "OVERCHARGING_WEAPON"))
+		m_ra3Charge = std::min(1.0f, std::max(0.0f, (Real)(now - m_ra3ChargeStart) / (Real)std::max(d->m_ra3OverChargeFrames, 1))) * ocp + 1.0f;
+	else
+	{
+		m_ra3ChargeStart = now;
+		set(obj, "CHARGING_WEAPON", TRUE);
+	}
+	if (m_ra3Charge >= 1.0f && charging)
+	{
+		m_ra3ChargeStart = now;
+		set(obj, "CHARGING_WEAPON", FALSE);
+		set(obj, "OVERCHARGING_WEAPON", TRUE);
+		return now + 1;
+	}
+	if (m_ra3Charge >= ocp + 1.0f)
+		return 0;
+	return now + 1;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 {
 	for (const TimedStatus &t : m_timedStatuses)
@@ -404,6 +489,8 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 		if (due < first)
 			first = due;
 	}
+	if (m_ra3ChargeDue != 0 && m_ra3ChargeDue < first)	// (E145 12-04, BHR-2) the charge's look too
+		first = m_ra3ChargeDue;
 	return first;
 }
 
@@ -411,9 +498,12 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 /** OpenCNC (rules 4, MC-1) the timed model conditions whose end has come: off */
 UpdateSleepTime RA3WeaponStatuses::update()
 {
-	if (m_timedConditions.empty() && m_timedStatuses.empty())	// (rules 4, E103: and no timed statuses)
-		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2) its ChargeWeaponUpdate's look (73C140) first
+	if (m_ra3ChargeDue != 0 && m_ra3ChargeDue <= now)
+		m_ra3ChargeDue = ra3ChargeStep();
+	if (m_timedConditions.empty() && m_timedStatuses.empty())	// (rules 4, E103: and no timed statuses)
+		return m_ra3ChargeDue ? UPDATE_SLEEP(m_ra3ChargeDue - now) : UPDATE_SLEEP_FOREVER;
 	UnsignedInt next = 0;
 	for (size_t i = 0; i < m_timedConditions.size();)
 	{
@@ -452,6 +542,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		if (next == 0 || due < next)
 			next = due;
 	}
+	if (m_ra3ChargeDue != 0 && (next == 0 || m_ra3ChargeDue < next))	// (E145 12-04, BHR-2)
+		next = m_ra3ChargeDue;
 	return next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;
 }
 
@@ -477,7 +569,7 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;	// (E145 12-04, BHR-2: 5, the charge)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -509,6 +601,12 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &t.until );
 			xfer->xferBool( &t.started );
 		}
+	}
+	if (version >= 5)
+	{
+		xfer->xferReal( &m_ra3Charge );
+		xfer->xferUnsignedInt( &m_ra3ChargeStart );
+		xfer->xferUnsignedInt( &m_ra3ChargeDue );
 	}
 }
 

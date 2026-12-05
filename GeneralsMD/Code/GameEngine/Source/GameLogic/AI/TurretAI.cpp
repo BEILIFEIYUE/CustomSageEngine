@@ -169,7 +169,8 @@ public:
 		if ( !ra3Busy10On( obj ) )
 			return AIAttackFireWeaponState::update();
 		Object *victim = getMachineGoalObject();
-		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) )
+		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) &&
+			 !( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3MoveGateBlocks( obj ) ) )	// (E145 12-04, WPN-1)
 		{
 			if ( Weapon *weapon = obj->getCurrentWeapon() )
 				weapon->ra3NoteRequest();
@@ -1435,7 +1436,7 @@ StateReturnType TurretAIAimTurretState::update()
 
 	// OpenCNC (rules 4, r26 D S-5) BlindFireDistance: the request within it, before turning (ra3BlindFireOn); (r27 D S-5b
 	// (b)) and the shot this frame at the turret's target (ra3BlindFireShot)
-	if (turret->getRA3BlindFireDistance() > 0.0f && ra3BlindFireOn(obj))
+	if (turret->getRA3BlindFireDistance() > 0.0f && ra3BlindFireOn(obj) && !curWeapon->ra3MoveGateBlocks(obj))	// (E145 12-04, WPN-1)
 	{
 		const Coord3D *own = obj->getPosition();
 		const Real bdx = enemyPosition.x - own->x, bdy = enemyPosition.y - own->y, bd = turret->getRA3BlindFireDistance();
@@ -1575,6 +1576,9 @@ StateReturnType TurretAIAimTurretState::update()
 			return STATE_CONTINUE;
 		}
 		// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
+		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no request
+		if (ra3WeaponPermit(obj) && curWeapon->ra3MoveGateBlocks(obj))
+			return STATE_CONTINUE;
 		if (ra3WeaponPermit(obj) && !ra3AimPermits(curWeapon, turret->m_ra3PermitFrame, turret->m_ra3FireOnEntry))
 		{
 			return STATE_CONTINUE;

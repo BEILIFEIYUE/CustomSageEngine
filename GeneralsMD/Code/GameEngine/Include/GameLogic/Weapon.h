@@ -364,6 +364,12 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const Weapo
 	Coord3D &local, Bool &fixed );
 /// a point in the victim's frame where it is now
 void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D &world );
+/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) a projectile template whose DumbProjectileBehavior has
+/// IGNORE_CONTACT_POINTS (DumbProjectileBehavior.cpp)
+Bool ra3ProjectileIgnoresContactPoints( const ThingTemplate *projectile );
+/// OpenCNC (rules 4, E145 12-04, WPN-2) the original's ReAcquireDetailType (WeaponTemplate::getRA3ReAcquire)
+enum { RA3_REACQUIRE_PRE_SHOT = 0, RA3_REACQUIRE_PER_SHOT = 1, RA3_REACQUIRE_PER_CLIP = 2, RA3_REACQUIRE_PER_ATTACK = 3,
+	RA3_REACQUIRE_PRE_FIRE = 4, RA3_REACQUIRE_POST_FIRE = 5 };
 
 class WeaponTemplate : public MemoryPoolObject
 {
@@ -581,6 +587,10 @@ public:
 	/// OpenCNC (R11.2 (5)): Red Alert 3's minimum range as its slots choose by it (MinimumAttackRange - 5, at least 0)
 	Real getRA3MinimumAttackRange() const { return m_minimumAttackRange > 5.0f ? m_minimumAttackRange - 5.0f : 0.0f; }
 	/// OpenCNC (R11.2 (5), (7)): Red Alert 3's MeleeWeapon (PREFER_LEAST_MOVEMENT counts the whole distance)
+	/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) CanFireWhileMoving (+298)
+	Bool isRA3CanFireWhileMoving() const { return m_ra3CanFireWhileMoving; }
+	/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) ReAcquireDetailType (+180): RA3_REACQUIRE_*
+	Int getRA3ReAcquire() const { return m_ra3ReAcquire; }
 	Bool isRA3MeleeWeapon() const { return m_ra3MeleeWeapon; }
 	Bool isLeechRangeWeapon() const { return m_leechRangeWeapon; }
 	Bool isCapableOfFollowingWaypoint() const { return m_capableOfFollowingWaypoint; }
@@ -751,6 +761,8 @@ private:
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Bool m_ra3InstantLoadClip = FALSE;	///< (E145 12-04, WPN-3) isRA3InstantLoadClip
+	Bool m_ra3CanFireWhileMoving = FALSE;	///< (E145 12-04, the weapon package two: WPN-1) isRA3CanFireWhileMoving
+	Int m_ra3ReAcquire = RA3_REACQUIRE_PER_SHOT;	///< (E145 12-04, the weapon package two: WPN-2) getRA3ReAcquire
 	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight
 	Real m_ra3RangeBonus = 0.0f;			///< (f3d) getRA3RangeBonus
 	Real m_ra3RangeBonusPerFoot = 0.0f;		///< (f3d) getRA3RangeBonusPerFoot
@@ -877,6 +889,27 @@ public:
 	/// OpenCNC (E145 12-04; TEST-ONLY: the scenario runner's "loadclips" command, RA3Game.cpp, its only caller; never a replay's, a
 	/// game's, an AI's or a network game's) on: ra3StartNew loads at once (as before WPN-3) every weapon made from now on
 	static void ra3SetScenarioLoadedClips(Bool on);
+	/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1; 759DF0 E1 + E2, R44C-18: each frame) TRUE when this weapon gets no
+	/// fire request now: a Red Alert 3 object's, its template without CanFireWhileMoving and MeleeWeapon, the unit moving
+	/// (RA3Push::stillMoving with lv1: only turning is not moving). GGC_RA3_FIREMOVE_OLD=1: never
+	Bool ra3MoveGateBlocks(const Object *owner) const;
+	static Bool ra3FireMoveOn();	///< (E145 12-04) rules 4 unless GGC_RA3_FIREMOVE_OLD=1 (WPN-1)
+	/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 747810, E1) the contact point on victim chosen now (a logic
+	/// random number for a structure / IMMOBILE / one with points: ra3PickContactPoint) and kept for it; called at the times its
+	/// ReAcquireDetailType says (and on another target, all of them). GGC_RA3_REACQUIRE_OLD=1: nothing (the projectile chooses)
+	void ra3Reacquire(const Object *source, const Object *victim);
+	/// the kept point for victim (FALSE: none kept for it: the projectile chooses as before)
+	Bool ra3TakeAim(const Object *victim, Coord3D &local, Bool &fixed) const;
+	/// the weapon whose shot is being fired now (its projectile takes its kept point), else null
+	static const Weapon *ra3FiringNow();
+	static Bool ra3ReacquireOn();	///< (E145 12-04) rules 4 unless GGC_RA3_REACQUIRE_OLD=1 (WPN-2)
+	/// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; R45C-4 / R45C-5) the damage multiplier of the shot being fired
+	/// now (1 but in privateFireWeapon: a premature discharge's PreFire progress, an overcharge's charge); DamageEffect::deal
+	static Real ra3FireScalarNow();
+	/// a premature discharge's PreFire progress (RA3PrematureDischargeUpdate, then PREEMPT_PRE_ATTACK on its owner)
+	void ra3SetPreProgress(Real progress) { m_ra3PreProgress = progress; }
+	static Bool ra3ChargeOn();	///< (E145 12-04) rules 4 unless GGC_RA3_CHARGE_WEAPON_OLD=1 (BHR-2)
+	static Bool ra3ChargeScalarOn();	///< (E145 12-04) rules 4 unless GGC_RA3_CHARGE_SCALAR_OLD=1 (BHR-2)
 
 	WeaponStatus getStatus() const;
 
@@ -1067,6 +1100,11 @@ private:
 	Bool											m_ra3PreFired = FALSE;			///< OpenCNC (S3-2): aimed for the next shot (ra3WantsPreFire; not saved: Red Alert 3 mode has no saved games yet)
 	Int												m_ra3PreAttackTotal = 0;		///< OpenCNC (S3-2): getRA3PreAttackTotal
 	mutable UnsignedInt				m_ra3RequestFrame = 0;			///< OpenCNC (rules 4, round 24 D (a)): the last frame of ra3NoteRequest (not saved)
+	Coord3D m_ra3AimLocal;	///< (E145 12-04, WPN-2) ra3Reacquire's point in the victim's frame (valid with m_ra3AimValid; not saved)
+	ObjectID m_ra3AimVictim = INVALID_ID;	///< (E145 12-04, WPN-2) whom it was chosen on (another: a new target)
+	Bool m_ra3AimFixed = FALSE;	///< (E145 12-04, WPN-2) a structure's / IMMOBILE's (not followed)
+	Bool m_ra3AimValid = FALSE;	///< (E145 12-04, WPN-2) a point kept
+	Real m_ra3PreProgress = 1.0f;	///< (E145 12-04, BHR-2) ra3SetPreProgress (not saved)
 	mutable UnsignedInt				m_ra3RequestBefore = 0;			///< OpenCNC (rules 4, round 24 D (a)): the one before it (not saved)
 	Int												m_ra3FiringBeforeReload = 0;	///< OpenCNC (S3-2): the last shot's FiringDuration while privateFireWeapon reloads
 	Int												m_ra3ShotsAtAimed = 0;			///< OpenCNC (IDA round 14): shots at m_ra3AimedAt since the unit began aiming (ra3LeftAim; not saved)

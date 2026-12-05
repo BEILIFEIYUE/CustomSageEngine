@@ -477,6 +477,19 @@ void DumbProjectileBehavior::ra3Redirect( const Object *victim )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) Weapon.h
+Bool ra3ProjectileIgnoresContactPoints( const ThingTemplate *projectile )
+{
+	if( projectile == nullptr )
+		return FALSE;
+	const ModuleInfo &mi = projectile->getBehaviorModuleInfo();
+	for( Int i = 0; i < mi.getCount(); ++i )
+		if( const DumbProjectileBehaviorModuleData *d = dynamic_cast<const DumbProjectileBehaviorModuleData *>( mi.getNthData( i ) ) )
+			return d->m_ra3IgnoreContactPoints;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void DumbProjectileBehavior::ra3PickAim( const Object *victim, const WeaponTemplate *weapon, Coord3D &aim )
 {
 	m_ra3HasLocalAim = FALSE;
@@ -485,7 +498,11 @@ void DumbProjectileBehavior::ra3PickAim( const Object *victim, const WeaponTempl
 	const Coord3D *from = launcher != nullptr ? launcher->getPosition() : getObject()->getPosition();
 	Coord3D local;
 	Bool fixed = FALSE;
-	if( !ra3PickContactPoint( from, victim, weapon, getDumbProjectileBehaviorModuleData()->m_ra3IgnoreContactPoints, local, fixed ) )
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) launched by a weapon firing now: the point it keeps (chosen at its
+	// ReAcquireDetailType's time, Weapon::ra3Reacquire), no draw here; else (redirected, GGC_RA3_REACQUIRE_OLD=1) as before
+	const Weapon *ra3Firing = Weapon::ra3FiringNow();
+	const Bool ra3Took = ra3Firing != nullptr && ra3Firing->ra3TakeAim( victim, local, fixed );
+	if( !ra3Took && !ra3PickContactPoint( from, victim, weapon, getDumbProjectileBehaviorModuleData()->m_ra3IgnoreContactPoints, local, fixed ) )
 		return;
 	m_ra3HasLocalAim = TRUE;
 	m_ra3AimFixed = fixed;

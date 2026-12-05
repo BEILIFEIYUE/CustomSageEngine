@@ -5569,6 +5569,12 @@ StateReturnType AIAttackAimAtTargetState::update()
 			{
 				return STATE_CONTINUE;
 			}
+			// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no
+			// request (Weapon::ra3MoveGateBlocks), it keeps aiming
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3MoveGateBlocks(source))
+			{
+				return STATE_CONTINUE;
+			}
 			// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
 			else if (ra3WeaponPermit(source) &&
 			         !ra3AimPermits(source->getCurrentWeapon(), sourceAI->ra3AimPermitFrame(), sourceAI->ra3AimFireOnEntry()))
@@ -5776,6 +5782,10 @@ StateReturnType AIAttackFireWeaponState::update()
 		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no request,
+	// no shot this frame (Weapon::ra3MoveGateBlocks); the state waits
+	if (weapon->ra3MoveGateBlocks(obj))
+		return STATE_CONTINUE;
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
 	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)
 	// (S3-2) with Red Alert 3's times, when the original's weapon states aim (PreFire): Weapon::ra3WantsPreFire

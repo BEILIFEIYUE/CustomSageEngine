@@ -1,0 +1,53 @@
+# fire_move (E145 12-04, the weapon package two: claude_docs/wpnpkg2_1204.md; WPN-1 / M-04 / R34-09 / R44C-18). Rules 4, as the
+# original (759DF0, E1 + E2: a weapon without CanFireWhileMoving and MeleeWeapon gets no fire request while its unit moves, the gate
+# each frame; 755BD0 with lv1: only turning is not moving): a conscript, a Javelin trooper and a V4 (no CanFireWhileMoving) attack-
+# moving past enemies stop to fire, none of their shots while they move; a Guardian (CanFireWhileMoving) as ever. Ours did not fire
+# on the move here before either (GGC_RA3_FIREMOVE_OLD=1: the same): a guard of the rule. The frames: E145's calibration w2c3.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn v4 me SovietAntiStructureVehicle near start -420 -500 facing 90
+0: spawn bk enemy AlliedPowerPlant near start -40 0 facing 270
+0: spawn jv me AlliedAntiVehicleInfantry near start -480 -500 facing 90
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near start -340 0 facing 270
+0: spawn c1 me SovietAntiInfantryInfantry near start -540 -500 facing 90
+0: spawn e1 enemy SovietAntiInfantryInfantry near start -680 0 facing 90
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -600 -500 facing 90
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near start -800 0 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+6: t1 stop
+6: e1 stop
+6: t2 stop
+8: v4 stance AGGRESSIVE
+8: jv stance AGGRESSIVE
+8: c1 stance AGGRESSIVE
+8: g1 stance AGGRESSIVE
+10: measure v4
+10: measure jv
+10: measure c1
+10: measure g1
+12: v4 attackmove near start -420 500
+12: jv attackmove near start -480 500
+12: c1 attackmove near start -540 500
+12: g1 attackmove near start -600 500
+every 30: report v4 jv c1 g1
+# the conscript: stopped by 150, its first shot at 156, on again 160-185 without a shot, stopped again by 186
+150: expect c1 still
+157: expect c1 shots = 1
+170: expect c1 shots = 1
+183: expect c1 shots = 1
+200: expect c1 still
+200: expect c1 shots >= 2
+# the Javelin trooper: its shots while still (112-158), none after it goes on
+113: expect jv shots = 0
+140: expect jv still
+140: expect jv shots >= 2
+# the Guardian: still from 90, a shot every 30 frames
+96: expect g1 shots = 1
+126: expect g1 shots = 2
+# the V4: its first rocket at 84 from where it stands
+85: expect v4 still
+85: expect v4 shots = 1
+300: quit

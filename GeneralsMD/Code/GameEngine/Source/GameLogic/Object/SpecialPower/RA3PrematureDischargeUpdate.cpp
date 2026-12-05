@@ -27,6 +27,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3PrematureDischargeUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (E145 12-04, BHR-2: PREEMPT_PRE_ATTACK)
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 
@@ -79,6 +80,16 @@ Bool RA3PrematureDischargeUpdate::initiateIntentToDoSpecialPower( const SpecialP
 		fraction = (Real)(total - (Int)(finish - now)) / (Real)total;
 	fraction = std::min(1.0f, std::max(d->m_minFraction, fraction));
 	weapon->setPreAttackFinishedFrame(now);
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2 / R45C-5; C3D8E0 +0x2C 7C97D0, E1 + E2) PREEMPT_PRE_ATTACK on its
+	// owner (the shot now: its PreFire ended above) and the shot's multiplier the PreFire's progress (Weapon::ra3SetPreProgress;
+	// MinFraction is not the original's). GGC_RA3_CHARGE_SCALAR_OLD=1: the damage modifier below, as before
+	if (Weapon::ra3ChargeScalarOn())
+	{
+		const Real raw = total > 0 && finish > now ? (Real)(total - (Int)(finish - now)) / (Real)total : 1.0f;
+		weapon->ra3SetPreProgress(std::min(1.0f, std::max(0.0f, raw)));
+		RA3WeaponStatuses::set(obj, "PREEMPT_PRE_ATTACK", TRUE);
+		return TRUE;
+	}
 	// (the shot comes within the next frames)
 	if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
 		pool->scaleDamageFor(fraction, 5);

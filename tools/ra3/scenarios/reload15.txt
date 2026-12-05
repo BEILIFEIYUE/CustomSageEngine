@@ -39,5 +39,7 @@ every 30: report sg gd
 88: expect gd nostatus IS_RELOADING_WEAPON
 100: ifr4new GGC_RA3_RELOAD15_ALL_OLD expect sg status IS_RELOADING_WEAPON
 100: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect sg nostatus IS_RELOADING_WEAPON
-150: expect sg nostatus IS_RELOADING_WEAPON
+# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: the Shogun's next reload from 147 (status 15 off 135-146): checked at 140; the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
+150: ifr4old GGC_RA3_REACQUIRE_OLD expect sg nostatus IS_RELOADING_WEAPON
+140: ifr4new GGC_RA3_REACQUIRE_OLD expect sg nostatus IS_RELOADING_WEAPON
 151: quit

@@ -1921,6 +1921,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 	const bool meleeOld = GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD") && GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD")[0] == '1';
 	if (ra3Rules && t.getBool(meleeOld ? "ChaseWeapon" : "MeleeWeapon"))
 		s += "  RA3MeleeWeapon = Yes\n";
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1; 759DF0 / 6DC3B0, E1 + E2) CanFireWhileMoving (+298): without it
+	// (nor MeleeWeapon) a moving unit gets no fire request (Weapon::ra3MoveGateBlocks)
+	if (ra3Rules && t.getBool("CanFireWhileMoving"))
+		s += "  RA3CanFireWhileMoving = Yes\n";
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 747810's callers, E1 + E2: the template's +180) when the contact
+	// point is chosen again: PRE_SHOT 0, PER_SHOT 1, PER_CLIP 2, PER_ATTACK 3, PRE_FIRE 4, POST_FIRE 5 (Weapon::ra3Reacquire)
+	if (ra3Rules)
+		s += "  RA3ReAcquireDetail = " + std::to_string(t.getInt("ReAcquireDetailType")) + "\n";
 	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
 	if (t.getBool("DamageDealtAtSelfPosition"))
 		s += "  DamageDealtAtSelfPosition = Yes\n";
@@ -8190,6 +8198,27 @@ std::string Importer::object(const Asset &go)
 		}
 		if (!initial.empty())
 			behaviors += "    Initial =" + initial + "\n";
+		// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; R45C-3: 6F0F10 / 73C140, E1 + E2) a ChargeWeaponUpdate (the
+		// Wave-force tower's): its frames as the original takes them, trunc(trunc(seconds) x 15), its OverChargePercent and its
+		// ObjectStatusValidation; kept by this module (no module of its own: the pool table stays 790); read only under rules 4
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("ChargeWeaponUpdate"))
+			{
+				behaviors += "    RA3ChargeFrames = " + std::to_string((int)((float)(int)m.getFloat("ChargeTime") * 15.0f)) + "\n";
+				behaviors += "    RA3OverChargeFrames = " + std::to_string((int)((float)(int)m.getFloat("OverChargeTime") * 15.0f)) + "\n";
+				behaviors += "    RA3OverChargePercent = " + num(m.getFloat("OverChargePercent")) + "\n";
+				const TokenObject validation = m.object("ObjectStatusValidation");
+				if (validation.valid())
+				{
+					const std::string required = flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+					const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+					if (!required.empty())
+						behaviors += "    RA3ChargeRequired = " + required + "\n";
+					if (!forbidden.empty())
+						behaviors += "    RA3ChargeForbidden = " + forbidden + "\n";
+				}
+				break;
+			}
 		behaviors += "  End\n";
 	}
 	// (R6.7 (3)) thrown by a FlingObject nugget: it flies there by itself

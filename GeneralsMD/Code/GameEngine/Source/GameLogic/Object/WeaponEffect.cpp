@@ -1099,6 +1099,10 @@ public:
 		// projectile's: its launcher's
 		if (hit.bonus)
 			amount *= hit.bonus->getField(WeaponBonus::DAMAGE);
+		// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 7AD680, R45C-4, E2) the shot's damage multiplier (a premature
+		// discharge's progress, an overcharge's charge: Weapon::ra3FireScalarNow, 1 otherwise), not on healing
+		if (m_damageType != DAMAGE_HEALING)
+			amount *= Weapon::ra3FireScalarNow();
 		if (source && source->isKindOf(KINDOF_PROJECTILE) && creditID != hit.sourceID)
 			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(creditID)))
 				amount *= pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT);

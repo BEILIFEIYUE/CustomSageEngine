@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 武器包二（E145 weapon package two）：在动不开火、瞄准点按时机重选、波能炮蓄力和开火伤害乘数
+- **现象**：我们没有原版"在动不给开火请求"的门（CanFireWhileMoving / MeleeWeapon）；接触点一律在弹体发射时选（抽签次数和时机都不是原版的：PER_SHOT 原版 N 发抽 N + 1 次、PER_CLIP 一弹匣一次）；波能炮塔没有蓄力（ChargeWeaponUpdate 没导入），每炮都等满 3 秒、伤害 ×1；PrematureDischarge 用修改器池打折。
+- **依据**：DEFERRED WPN-1 / WPN-2 / BHR-2、R44C-18 / R44C-19、R45C-3 / 4 / 5（759DF0 / 7AD200、747810 和它的六个调用点、73C140 / 7AD3E0 / 7423E0 / 742380 / 7AD680，E1 + E2）；r44_result_C-续 8.3 / 8.4、r45_result_C-续 8.2。
+- **改动**：规则 4 下 4 个开关 GGC_RA3_FIREMOVE_OLD / GGC_RA3_REACQUIRE_OLD / GGC_RA3_CHARGE_WEAPON_OLD / GGC_RA3_CHARGE_SCALAR_OLD（全 = 1 同 HEAD），11 个源文件，没有新池类（790）。导入多写 RA3CanFireWhileMoving、RA3ReAcquireDetail、RA3Charge*（进 RA3WeaponStatuses：旁表，不加模块）。Weapon::ra3MoveGateBlocks（6 处）、Weapon::ra3Reacquire / ra3TakeAim（武器按时机重选，弹体取存的点）、RA3WeaponStatuses::ra3ChargeStep（177 / 178，存档版本 5）、前摇按蓄力缩短、每发开火的伤害乘数（DamageEffect::deal 非治疗）。STAND-IN（E0，第 47 轮题）：攻击开火态进入的 −2 没做、两处技能调用没做、POST_FIRE 当每发之后、乘数不带到弹体。
+- **场景**：新 fire_move（守护：在动不开火，HEAD 也一样）、waveforce_charge（蓄力 177 16–91、178 从 92；第一炮前摇 0、875 → 1225）；air2_drone_land / air3_reload / am153 / reload15 共 10 行期望按 REACQUIRE（单开 = 1 回到 h，协调方代批）改，旧行留在 ifr4old 下。
+- **冒烟 e145w2s1**（h 复用 E147 登记的 e147rp4 d）：编译过，无新警告（AIStates 4062 的 C5055、RA3WeaponStatuses.cpp(1) 的 C4819 是原有的）；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差；2 个新场景 d、o 都过；o = h（g3 / sg / g4 / br / ax 的 CRC 全 0 差，失败行只差插行带来的行号）；规则 3 d = h；d 的 CRC 变化只记录（g4 64、ax 66、br 7、ai 14、m4n）；新红 0。
+
 ### 红警 3 · 换身收尾包（E147 RP11 package）：换身技能滑到点、分 4 步转到命令角再放楼，提前清场，技能接近在命令当场起步、判范围看本帧这一步；展开中满血
 - **现象**：日本核心 / MCV / 侦察车 / 矿车一进范围（离点约 R + 2）就当场变楼，原版先不转身滑到点正上、原地分 4 步转到命令角、再查再放（t22d-2 核心 977：原版 f155、我们 f146，早 9 帧）；带 CLEAR_LOCATION 的换身原版在单位进到目标点 120 内就先清一次场，我们只在放楼时清；技能接近我们晚 1 帧起步、又晚 1 帧看到进范围；苏联楼（以及盟军放下的楼、换身出来的楼）展开中我们是从 1 血涨满，原版满血（用户 12-04 实测苏联）。
 - **依据**：r46_trace_result 2-1..2-6（t46c 977 逐帧 E3；7D9670 / 70A300 / 7D7BA0 / 5535F0 / 7D8FA0 E2）；我们 HEAD 的 [uorder] / [mover] 日志（命令帧才出路、下一帧才走第一步；phase 2 里技能模块排在物理前面）；r35 B R35-07（758F70 / 775270 不碰血，E1），数据无 InitialHealth（E2），7D8FA0 不写新主楼的血（E1），用户 12-04 原版实测（E3）；DEFERRED R46T-1..7、更新 RP11、YD12 / 更新 YD12。

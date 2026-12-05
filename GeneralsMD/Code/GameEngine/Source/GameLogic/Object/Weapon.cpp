@@ -74,6 +74,7 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/RA3PushGame.h"	// OpenCNC (E145 12-04, WPN-1: RA3Push::stillMoving)
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -247,6 +248,8 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3ChaseWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },	// OpenCNC (round 25 B: +304)
 	{ "RA3InstantLoadClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3InstantLoadClip) },	// OpenCNC (E145 12-04, WPN-3: +319)
+	{ "RA3CanFireWhileMoving",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3CanFireWhileMoving) },	// OpenCNC (E145 12-04, WPN-1: +298)
+	{ "RA3ReAcquireDetail",	INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3ReAcquire) },	// OpenCNC (E145 12-04, WPN-2: +180)
 	{ "RA3RangeBonusMinHeight",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusMinHeight) },
 	{ "RA3RangeBonus",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonus) },
 	{ "RA3RangeBonusPerFoot",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusPerFoot) },
@@ -2865,6 +2868,91 @@ void Weapon::reloadAmmo(const Object *sourceObj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3FireMoveOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREMOVE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) Weapon.h; claude_docs/wpnpkg2_1204.md
+Bool Weapon::ra3MoveGateBlocks(const Object *owner) const
+{
+	if (owner == nullptr || !ra3FireMoveOn() || OpenCNCRules::ruleSetOf(owner) != OpenCNCRules::RULESET_RA3)
+		return FALSE;
+	if (m_template->isRA3CanFireWhileMoving() || m_template->isRA3MeleeWeapon())
+		return FALSE;
+	return RA3Push::stillMoving(owner, TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3ReacquireOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+// OpenCNC (rules 4, E145 12-04, WPN-2) the weapon firing now (privateFireWeapon, around its fireWeaponTemplate)
+static const Weapon *s_ra3FiringWeapon = nullptr;
+
+/*static*/ const Weapon *Weapon::ra3FiringNow()
+{
+	return s_ra3FiringWeapon;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) Weapon.h; claude_docs/wpnpkg2_1204.md
+void Weapon::ra3Reacquire(const Object *source, const Object *victim)
+{
+	if (source == nullptr || victim == nullptr || !ra3ReacquireOn() || OpenCNCRules::ruleSetOf(source) != OpenCNCRules::RULESET_RA3)
+		return;
+	Coord3D local;
+	local.zero();
+	Bool fixed = FALSE;
+	m_ra3AimVictim = victim->getID();
+	m_ra3AimValid = ra3PickContactPoint(source->getPosition(), victim, m_template,
+		ra3ProjectileIgnoresContactPoints(m_template->getProjectileTemplate()), local, fixed);
+	m_ra3AimLocal = local;
+	m_ra3AimFixed = fixed;
+	// (diagnosis, reads only) GGC_RA3_CONTACT_LOG=1: each point chosen
+	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
+		fprintf(stderr, "[contact] f%u %s (ReAcquire %d) -> %s %u: %s, local %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
+			m_template->getName().str(), m_template->getRA3ReAcquire(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(),
+			m_ra3AimValid ? (fixed ? "kept, fixed" : "kept") : "none", local.x, local.y, local.z);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Weapon::ra3TakeAim(const Object *victim, Coord3D &local, Bool &fixed) const
+{
+	if (victim == nullptr || !ra3ReacquireOn() || !m_ra3AimValid || m_ra3AimVictim != victim->getID())
+		return FALSE;
+	local = m_ra3AimLocal;
+	fixed = m_ra3AimFixed;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3ChargeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHARGE_WEAPON_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3ChargeScalarOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHARGE_SCALAR_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+// OpenCNC (rules 4, E145 12-04, BHR-2) the shot's multiplier (privateFireWeapon, around its fireWeaponTemplate)
+static Real s_ra3FireScalar = 1.0f;
+
+/*static*/ Real Weapon::ra3FireScalarNow()
+{
+	return s_ra3FireScalar;
+}
+
+//-------------------------------------------------------------------------------------------------
 // OpenCNC (E145 12-04; TEST-ONLY) see ra3SetScenarioLoadedClips (not saved, not in the CRC: one scenario's whole run)
 static Bool s_ra3ScenarioLoadedClips = FALSE;
 
@@ -3803,6 +3891,40 @@ Bool Weapon::privateFireWeapon(
 			m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		}
 
+		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 747810's callers, E1) before the shot: another target (75A070),
+		// the PreFire's end (7AD3E0: PRE_SHOT), each shot (79BDE0 before 790D80: PRE_FIRE); the projectile launched now takes the
+		// kept point (ra3FiringNow / ra3TakeAim). Not a projectile's detonation. GGC_RA3_REACQUIRE_OLD=1: nothing
+		const Weapon *ra3FiringBefore = s_ra3FiringWeapon;
+		if (victimObj != nullptr && !isProjectileDetonation && ra3ReacquireOn())
+		{
+			if (victimObj->getID() != m_ra3AimVictim)
+				ra3Reacquire(sourceObj, victimObj);
+			const Int ra3When = m_template->getRA3ReAcquire();
+			if (ra3When == RA3_REACQUIRE_PRE_FIRE || (ra3When == RA3_REACQUIRE_PRE_SHOT && m_ra3PreFired))
+				ra3Reacquire(sourceObj, victimObj);
+		}
+		s_ra3FiringWeapon = isProjectileDetonation ? ra3FiringBefore : this;
+		// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 742380 / 7423E0, R45C-4 / R45C-5, E1 + E2) the shot's damage
+		// multiplier: PREEMPT_PRE_ATTACK (a premature discharge) -> the PreFire's progress, then OVERCHARGING -> the charge (and the
+		// charge again from 0). GGC_RA3_CHARGE_SCALAR_OLD=1: none (the charge still reset unless GGC_RA3_CHARGE_WEAPON_OLD=1)
+		Real ra3Scalar = 1.0f;
+		if (!isProjectileDetonation && OpenCNCRules::ruleSetOf(sourceObj) == OpenCNCRules::RULESET_RA3)
+		{
+			Object *ra3Src = const_cast<Object *>(sourceObj);
+			if (ra3ChargeScalarOn() && RA3WeaponStatuses::isOn(sourceObj, "PREEMPT_PRE_ATTACK"))
+			{
+				ra3Scalar = m_ra3PreProgress;
+				RA3WeaponStatuses::set(ra3Src, "PREEMPT_PRE_ATTACK", FALSE);
+			}
+			if (RA3WeaponStatuses::hasCharge(sourceObj) && RA3WeaponStatuses::isOn(sourceObj, "OVERCHARGING_WEAPON"))
+			{
+				if (ra3ChargeScalarOn())
+					ra3Scalar = RA3WeaponStatuses::chargeOf(sourceObj);
+				RA3WeaponStatuses::chargeReset(ra3Src);
+			}
+		}
+		const Real ra3ScalarBefore = s_ra3FireScalar;
+		s_ra3FireScalar = ra3Scalar;
 		// OpenCNC (Red Alert 3, 2026-10-31, test5): a weapon whose projectile is its shooter (ProjectileSelf) fired in a
 		// plain attack: the shooter flies there itself, as with an ability's (RA3SelfProjectileUpdate: the Burst Drone told
 		// to attack, or force attack, a vehicle flies onto it and sticks, the original's f6442). GGC_RA3_SELF_ATTACK_OLD=1:
@@ -3849,6 +3971,8 @@ Bool Weapon::privateFireWeapon(
 		}
 
 		m_lastFireFrame = now;
+		s_ra3FiringWeapon = ra3FiringBefore;	// (E145 12-04, WPN-2)
+		s_ra3FireScalar = ra3ScalarBefore;	// (E145 12-04, BHR-2)
 		// (IDA round 14, 14.2.4) the shots at this target since the unit began aiming (a PER_TARGET weapon's history)
 		{
 			const ObjectID shotAt = victimObj ? victimObj->getID() : INVALID_ID;
@@ -3885,6 +4009,14 @@ Bool Weapon::privateFireWeapon(
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
 		m_ra3FirstShotOfClip = m_template->getClipSize() <= 0 || (Int)m_ammoInClip >= m_template->getClipSize();
 		--m_ammoInClip;
+		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) after the shot (79BDE0 after 790D80: PER_SHOT; POST_FIRE: ours
+		// here, STAND-IN for 75A4C0's Fire state exit without a request) or the clip's last (75A540: PER_CLIP)
+		if (victimObj != nullptr && !isProjectileDetonation && ra3ReacquireOn())
+		{
+			const Int ra3When = m_template->getRA3ReAcquire();
+			if (ra3When == RA3_REACQUIRE_PER_SHOT || ra3When == RA3_REACQUIRE_POST_FIRE || (ra3When == RA3_REACQUIRE_PER_CLIP && m_ammoInClip <= 0))
+				ra3Reacquire(sourceObj, victimObj);
+		}
 		--m_maxShotCount;
 		--m_numShotsForCurBarrel;
 		if (m_numShotsForCurBarrel <= 0)
@@ -3981,6 +4113,10 @@ void Weapon::ra3NoteRequest() const
 void Weapon::preFireWeapon( const Object *source, const Object *victim )
 {
 	Int delay;
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 75A070, E1) another target: its contact point again (any
+	// ReAcquireDetailType). GGC_RA3_REACQUIRE_OLD=1: nothing
+	if( victim != nullptr && victim->getID() != m_ra3AimVictim && ra3ReacquireOn() )
+		ra3Reacquire( source, victim );
 	if( m_template->hasRA3Times() )
 	{
 		// (S3-2) Red Alert 3's PreFire: a random PreAttackDelay each time it aims (ra3WantsPreFire says when)
@@ -3990,6 +4126,19 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 			WeaponBonus bonus;
 			computeBonus( source, 0, bonus );
 			delay = m_template->getRA3PreAttackFrames( bonus.getField( WeaponBonus::PRE_ATTACK ) );
+			// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 7AD3E0 / R45C-3, E1 + E2) its owner's charge at the
+			// PreFire's start: CHARGING -> (1 - charge) of it (a double product, truncated) and the charge again from 0;
+			// OVERCHARGING -> none (the shot at once). GGC_RA3_CHARGE_WEAPON_OLD=1: as before
+			if( RA3WeaponStatuses::hasCharge( source ) )
+			{
+				if( RA3WeaponStatuses::isOn( source, "CHARGING_WEAPON" ) )
+				{
+					delay = (Int)( ( 1.0 - (double)RA3WeaponStatuses::chargeOf( source ) ) * (double)delay );
+					RA3WeaponStatuses::chargeReset( const_cast<Object *>( source ) );
+				}
+				else if( RA3WeaponStatuses::isOn( source, "OVERCHARGING_WEAPON" ) )
+					delay = 0;
+			}
 			m_ra3PreFired = TRUE;
 			m_ra3PreAttackTotal = delay;
 		}
