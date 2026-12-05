@@ -27,7 +27,8 @@ faction: Allies Soviet
 50: report d1
 50: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 level = 3
 50: ifr4old GGC_RA3_OCL_INHERIT_OLD expect d1 level = 0
-50: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 experience = 100000
+50: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 experience = 100001
+50: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 experience = 100000
 50: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 status UNDER_IRON_CURTAIN
 50: ifr4old GGC_RA3_OCL_INHERIT_OLD expect d1 nostatus UNDER_IRON_CURTAIN
 60: quit

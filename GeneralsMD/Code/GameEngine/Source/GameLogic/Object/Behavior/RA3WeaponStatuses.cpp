@@ -35,6 +35,7 @@
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/GameLogic.h"	// (rules 4, MC-1: the timed model conditions)
 #include "GameLogic/AIPathfind.h"	// (rules 4, E103: Pathfinder::ra3Rules4Game)
+#include "GameLogic/ExperienceTracker.h"	// (rules 4, E151 12-05, XP-3 / XP-4: the tracker's Red Alert 3 part saved here)
 #include <algorithm>	// (E145 12-04, BHR-2: std::min / std::max)
 #include "Common/Player.h"	// (E148 12-05, 4C: the player's power)
 #include "Common/Energy.h"
@@ -798,7 +799,7 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 7;	// (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist)
+	XferVersion currentVersion = 8;	// (rules 4, E151 12-05, XP-3 / XP-4: 8, the experience tracker's Red Alert 3 part; before: (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist))
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -854,6 +855,9 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3Assisting );
 		xfer->xferObjectID( &m_ra3AssistTarget );
 	}
+	// (rules 4, E151 12-05, XP-3 / XP-4) the object's experience tracker's Red Alert 3 part (ExperienceTracker::ra3XferRA3)
+	if (version >= 8)
+		ExperienceTracker::ra3XferRA3( xfer, getObject() );
 }
 
 //-------------------------------------------------------------------------------------------------

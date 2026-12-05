@@ -31,20 +31,23 @@ timebase: 15
 # A
 10: ap experience 5000
 11: report ap
-11: expect ap experience = 5000
+11: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect ap experience = 5001
+11: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect ap experience = 5000
 11: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 0
 11: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 3
 12: ap level 2
 13: report ap
 13: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 0
-13: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 5000
+13: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 5001
+13: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 5000
 13: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 2
 13: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 1
 # B
 20: jd upgrade RA3_Upgrade_CreationVeterancy_VETERAN
 21: report jd
 21: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd level = 0
-21: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 0
+21: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 1
+21: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 0
 21: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect jd level = 3
 21: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 1
 # C
@@ -54,7 +57,8 @@ timebase: 15
 # D
 every 30: report sg d1
 150: expect d1 dead
-150: expect sg experience = 200
+150: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 201
+150: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 200
 150: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect sg level = 0
 150: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect sg level = 3
 151: sg stance HOLD_FIRE
@@ -65,6 +69,8 @@ every 30: report sg d1
 200: report g1 sg
 200: expect sg dead
 200: expect g1 level = 0
-200: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 500
-200: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 0
+200: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 501
+200: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 500
+200: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 1
+200: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 0
 210: quit

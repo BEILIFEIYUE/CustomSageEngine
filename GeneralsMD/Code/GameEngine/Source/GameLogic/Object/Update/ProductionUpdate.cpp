@@ -62,6 +62,7 @@
 #include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
 #include "Common/ProductionPrerequisite.h"
 #include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgradeReceiver::ra3TechSourceOn)
+#include "GameLogic/ExperienceTracker.h"	// (rules 4, E151 12-05, XP-2: the factory's experience)
 
 
 // PUBLIC /////////////////////////////////////////////////////////////////////////////////////////
@@ -115,6 +116,7 @@ ProductionUpdateModuleData::ProductionUpdateModuleData()
 	m_ra3DoorWaitOpenTimeR4 = 0;
 	m_ra3DoorClosingTimeR4 = 0;
 	m_ra3DoorTimesR4 = FALSE;
+	m_ra3GiveNoXP = FALSE;	// (rules 4, E151 12-05, XP-2)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -172,6 +174,7 @@ void ProductionUpdateModuleData::parseAppendQuantityModifier( INI* ini, void *in
 		{ "DoorOpeningTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorOpeningTimeR4 ) },
 		{ "DoorWaitOpenTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorWaitOpenTimeR4 ) },
 		{ "DoorCloseTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorClosingTimeR4 ) },
+		{ "RA3GiveNoXP", INI::parseBool, nullptr, offsetof( ProductionUpdateModuleData, m_ra3GiveNoXP ) },	// (rules 4, E151 12-05, XP-2)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -236,6 +239,23 @@ static Bool ra3JustBuiltHeldOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E151 12-05, XP-2: claude_docs/xppkg2_1205.md; 7BA770, E1: its GiveNoXP (+0x50), 6FA360, 743920(the factory's
+	tracker, the value, 1, 1, 1, 0)) the factory gains that much experience for what it made: not with GiveNoXP, only when it takes
+	experience (IsTrainable or a sink; TEMPORARILY_DEFECTED: no setter, not looked at), scaled as from a kill (its scalar).
+	GGC_RA3_VET_PRODUCE_XP_OLD=1, or not rules 4: none, as before */
+static void ra3GiveProduceXP( const ProductionUpdateModuleData *d, Object *factory, Int amount )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_VET_PRODUCE_XP_OLD");
+	if( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') )
+		return;
+	if( d == nullptr || d->m_ra3GiveNoXP || factory == nullptr || amount <= 0 )
+		return;
+	ExperienceTracker *xp = factory->getExperienceTracker();
+	if( xp != nullptr && xp->isAcceptingExperiencePoints() )
+		xp->addExperiencePoints( amount, TRUE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1224,6 +1244,11 @@ UpdateSleepTime ProductionUpdate::update()
 									newObj->setDisabledUntil( DISABLED_HELD, now + held );
 								}
 							}
+							// OpenCNC (rules 4, E151 12-05, XP-2; 7BA770, E1) the factory's experience for the unit it made: its BuildCost (no
+							// player's discount: 7DF7E0(template, 0); the template's own value, friend_getBuildCost); none with GiveNoXP
+							// (GGC_RA3_VET_PRODUCE_XP_OLD=1: none, as before)
+							ra3GiveProduceXP( d, creationBuilding, production->m_objectToProduce->friend_getBuildCost() );
+
 							// call the exit interface to do the rally point and position stuff
 							exitInterface->exitObjectViaDoor( newObj, exitDoor );
 
@@ -1318,6 +1343,10 @@ UpdateSleepTime ProductionUpdate::update()
 		else if( production->m_type == PRODUCTION_UPGRADE )
 		{
 			const UpgradeTemplate *upgrade = production->m_upgradeToResearch;
+
+			// OpenCNC (rules 4, E151 12-05, XP-2; 7BA770, E1: 547140(upgrade, no player) = its cost) the factory's experience for the
+			// upgrade, before it is given; none with GiveNoXP (GGC_RA3_VET_PRODUCE_XP_OLD=1: none, as before)
+			ra3GiveProduceXP( d, us, upgrade->calcCostToBuild( nullptr ) );
 
 			// we finished an upgrade, lets add that money spent on it to the scorekeeper
 			player->getScoreKeeper()->addMoneySpent(upgrade->calcCostToBuild(player));

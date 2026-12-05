@@ -55,6 +55,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/ExperienceTracker.h"	// (rules 4, E151 12-05, R44A-22: the rubble's experience)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-19: ra3ArmorStep)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/BridgeBehavior.h"
@@ -145,6 +146,13 @@ static Bool ra3PropBodyOn()
 static Bool ra3ProjBodyOn()
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PROJ_BODY_OLD" );
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+/** OpenCNC (rules 4, E151 12-05, R44A-22: claude_docs/xppkg2_1205.md) a building turned to rubble starts its experience again (77DD90);
+	GGC_RA3_VET_RUBBLE_RESET_OLD=1, or not a Red Alert 3 game under rules 4: kept, as before */
+static Bool ra3RubbleResetOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_VET_RUBBLE_RESET_OLD" );
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 /** (7A32D0, E1 + E2) a Red Alert 3 PropBody leaves a hit without its kill flag alone (the original's interface slot 4: "if (+0x81)
@@ -276,6 +284,13 @@ void ActiveBody::setCorrectDamageState()
 			TheAI->pathfinder()->addObjectToPathfindMap(getObject());
 		}
 
+
+		// OpenCNC (rules 4, E151 12-05, R44A-22; 77DE00 -> 77E269 77DD90, E1 + E2; t24 E3) its experience starts again: 0, its scalar
+		// 1.0, Rank 1 (ExperienceTracker::ra3ResetToRankOne), after the pathfinding's cells, before NO_COLLISIONS as the original.
+		// GGC_RA3_VET_RUBBLE_RESET_OLD=1: kept, as before
+		if (ra3RubbleResetOn())
+			if (ExperienceTracker *xp = getObject()->getExperienceTracker())
+				xp->ra3ResetToRankOne();
 
 		// here we make sure nobody collides with us, ever again...			//Lorenzen
 		//THis allows projectiles shot from infantry that are inside rubble to get out of said rubble safely

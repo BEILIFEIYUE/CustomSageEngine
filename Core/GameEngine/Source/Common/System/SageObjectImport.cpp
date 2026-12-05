@@ -4410,6 +4410,10 @@ std::string Importer::object(const Asset &go)
 			++ranks;
 		if (ranks > 0)
 			s += "  RA3ExperienceLevels = " + std::to_string(ranks) + "\n";
+		// (rules 4, E151 12-05, XP-4; 7437E0, E1) the experience it is born with: its Rank 1's RequiredExperience (1 in the data);
+		// read under rules 4 only (ExperienceTracker, GGC_RA3_VET_FLOAT_XP_OLD)
+		if (levels[0].rank == 1)
+			s += "  RA3StartExperience = " + std::to_string(levels[0].requiredExperience) + "\n";
 	}
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	if (resInfo.valid())
@@ -6157,6 +6161,10 @@ std::string Importer::object(const Asset &go)
 			{
 				behaviors += "  Behavior = ProductionUpdate ModuleTag_RA3Production\n";
 				behaviors += "    MaxQueueEntries = " + std::to_string(m.getU32("MaxQueueEntries", 99)) + "\n";
+				// (rules 4, E151 12-05, XP-2; 7BA770 +0x50, E1) GiveNoXP: no experience to the factory for what it makes (read under
+				// rules 4 only: ProductionUpdate, GGC_RA3_VET_PRODUCE_XP_OLD)
+				if (m.getBool("GiveNoXP"))
+					behaviors += "    RA3GiveNoXP = Yes\n";
 				if (m.getInt("NumDoorAnimations") > 0)
 				{
 					behaviors += "    NumDoorAnimations = " + std::to_string(m.getInt("NumDoorAnimations")) + "\n";

@@ -1,0 +1,40 @@
+# vet_produce (rules 4, the veterancy package 2, E151 12-05; GGC_RA3_VET_PRODUCE_XP_OLD; claude_docs/xppkg2_1205.md,
+# claude_docs/exp_audit_1130 (continued) 4-2, claude_docs/r43_result_B (continued) 2-5; XP-2): the original's production (7BA770, E1) gives the
+# factory experience for what it makes unless its ProductionUpdate has GiveNoXP: a unit its BuildCost, an upgrade its cost (547140
+# with no player). The barracks, war factories, naval yards, airfields, power plants and refineries have GiveNoXP; the
+# construction yards, the cranes and the Allied outpost do not.
+# A the Allied construction yard researches the security clearance (Upgrade_AlliedTech2: 1500): it gains 1500 (=1: nothing). Its
+#   experience also has XP-4's start (1): four lines.
+# B an Allied barracks (GiveNoXP) trains a peacekeeper: it gains nothing (1 with XP-4, 0 without).
+# GGC_RA3_VET_PRODUCE_XP_OLD=1 (the package's o run) and rules 3: as before (the ifr4old lines). Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+0: spawn bk me AlliedBarracks near start 300 -450 facing 270
+# (what the clearance needs: a refinery of the faction; and the power)
+0: spawn rf me AlliedRefinery near start 700 -100 facing 270
+0: spawn pp1 me AlliedPowerPlant near start 950 -450 facing 270
+0: spawn pp2 me AlliedPowerPlant near start 1100 -450 facing 270
+# A
+5: ay research RA3_Upgrade_AlliedTech2
+6: expect ay queue = 1
+# B
+5: bk produce AlliedAntiInfantryInfantry
+150: find c1 AlliedAntiInfantryInfantry near bk 0 0
+150: report bk c1
+150: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect bk experience = 1
+150: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect bk experience = 0
+# A
+300: report ay
+300: expect ay upgraded RA3_Upgrade_AlliedTech2
+300: ifr4new GGC_RA3_VET_PRODUCE_XP_OLD ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect ay experience = 1501
+300: ifr4new GGC_RA3_VET_PRODUCE_XP_OLD ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect ay experience = 1500
+300: ifr4old GGC_RA3_VET_PRODUCE_XP_OLD ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect ay experience = 1
+300: ifr4old GGC_RA3_VET_PRODUCE_XP_OLD ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect ay experience = 0
+300: expect ay level = 0
+310: quit

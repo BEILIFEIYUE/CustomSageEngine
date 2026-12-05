@@ -37,6 +37,11 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, XP-1: Pathfinder::ra3Rules4Game)
+#include "Common/GameState.h"	// (rules 4, E151 XP-3: isInLoadGame)
+#include "GameClient/Eva.h"	// (rules 4, E151 XP-3: the announcer at the grant)
+#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E151 XP-3: the level's modifiers and upgrades at the grant)
+#include <algorithm>	// (rules 4, E151 XP-3: std::stable_sort)
+#include <vector>
 
 //-------------------------------------------------------------------------------------------------
 /// OpenCNC (Red Alert 3, rules 4; E109 11-30, XP-1: claude_docs/exp_audit_1130 (continued) 4-1, vetpkg1_1130.md; IDA: 6DCD20,
@@ -59,6 +64,143 @@ static Int ra3VetLevelCap( const Object *parent )
 	return levels - 1;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E151 12-05, XP-4: claude_docs/xppkg2_1205.md; 7437E0 / 745EF0 / 743920 / 6DCD20, E1; t24 E3: a sentry gun's
+/// 1 + 2500) the experience as a Real; GGC_RA3_VET_FLOAT_XP_OLD=1: an Int from 0, each kill rounded, as before
+/*static*/ Bool ExperienceTracker::ra3FloatXPOn()
+{
+	if( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_VET_FLOAT_XP_OLD" );
+	return !( old != nullptr && old[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E151 12-05, XP-3 / XP-7: claude_docs/xppkg2_1205.md; 75C270 -> 4E29E0, 4DE030 / 4DB240 / 7438D0, E1; 4F89C4,
+/// E2) the deferred level grants; GGC_RA3_VET_GRANT_DEFER_OLD=1: all at once in Object::onVeterancyLevelChanged, as before
+/*static*/ Bool ExperienceTracker::ra3GrantDeferOn()
+{
+	if( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_VET_GRANT_DEFER_OLD" );
+	return !( old != nullptr && old[0] == '1' );
+}
+
+/// (XP-3) a queued grant (4E29E0's node {object id, level, feedback}; the old level for the announcer's "promoted", the number
+/// for the order after a load)
+struct RA3VetGrant
+{
+	UnsignedInt seq;
+	ObjectID id;
+	Int oldLevel;
+	Int newLevel;
+	Bool feedback;
+};
+static std::vector<RA3VetGrant> s_ra3Grants;	///< (XP-3) the queue (DelayedExperienceLevelGrantSystem's "give" list)
+static UnsignedInt s_ra3GrantSeq = 0;	///< (XP-3) the next grant's number
+static Bool s_ra3GrantsUnsorted = FALSE;	///< (XP-3) loaded grants not in their order yet
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void ExperienceTracker::ra3QueueGrant( const Object *obj, VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback )
+{
+	if( obj == nullptr )
+		return;
+	RA3VetGrant g;
+	g.seq = s_ra3GrantSeq++;
+	g.id = obj->getID();
+	g.oldLevel = (Int)oldLevel;
+	g.newLevel = (Int)newLevel;
+	g.feedback = provideFeedback;
+	s_ra3Grants.push_back( g );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (XP-3) 4DE030: each grant in its order, for an object still there and alive (+0x471 bit 0 clear; one with status 91
+	PHANTOM_STRUCTURE too: none here, STAND-IN), 4DB240: the level's attribute modifiers (for good) and upgrades (the pool's
+	onVeterancyLevelChanged: those of the levels at or below it), with feedback from logic frame 10 on the announcer
+	(4DB0B0's; its LevelUpFxList / LevelUpOCL, and the LEVELED model condition for 3 s, are the drawing's: not here, XP-8), what it
+	is worth when killed (7438D0: the award of the level granted). The level's ModelConditionState (SPECIAL_CHEERING, XP-7) has no
+	reader in the data: not set (XP-8). A grant queued meanwhile is granted in this flush too (4DE030 walks its list to the end) */
+/*static*/ void ExperienceTracker::ra3FlushGrants()
+{
+	if( s_ra3Grants.empty() )
+		return;
+	if( s_ra3GrantsUnsorted )
+	{
+		std::stable_sort( s_ra3Grants.begin(), s_ra3Grants.end(),
+		                  []( const RA3VetGrant &a, const RA3VetGrant &b ) { return a.seq < b.seq; } );
+		s_ra3GrantsUnsorted = FALSE;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for( size_t i = 0; i < s_ra3Grants.size(); ++i )
+	{
+		const RA3VetGrant g = s_ra3Grants[i];
+		Object *obj = TheGameLogic->findObjectByID( g.id );
+		if( obj == nullptr || obj->isEffectivelyDead() || obj->isDestroyed() )
+			continue;
+		if( RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool() )
+			pool->onVeterancyLevelChanged( g.newLevel );
+		if( g.feedback && now >= 10 && g.newLevel > g.oldLevel && TheEva )
+			TheEva->playRA3Of( obj->getTemplate(), "promotedOwner", obj->getControllingPlayer() );
+		if( ExperienceTracker *t = obj->getExperienceTracker() )
+			t->m_ra3AwardLevel = g.newLevel;
+	}
+	s_ra3Grants.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void ExperienceTracker::ra3ResetGrants()
+{
+	s_ra3Grants.clear();
+	s_ra3GrantSeq = 0;
+	s_ra3GrantsUnsorted = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (XP-3 / XP-4) RA3WeaponStatuses::xfer's part for the tracker (from the version this package gave it on: the Generals
+	tracker's own xfer stays as it was): the Real experience, the award level, the object's grants still queued (an experience gained after the flush, by a
+	delayed hit or a test's command, waits for the next frame's). Loading puts them back in the queue, in their order */
+/*static*/ void ExperienceTracker::ra3XferRA3( Xfer *xfer, Object *obj )
+{
+	ExperienceTracker *t = obj ? obj->getExperienceTracker() : nullptr;
+	Real xp = t ? ( ra3FloatXPOn() ? t->m_ra3XP : (Real)t->m_currentExperience ) : 0.0f;
+	Int award = t ? t->m_ra3AwardLevel : -1;
+	xfer->xferReal( &xp );
+	xfer->xferInt( &award );
+	std::vector<RA3VetGrant> mine;
+	if( xfer->getXferMode() != XFER_LOAD && obj )
+		for( const RA3VetGrant &g : s_ra3Grants )
+			if( g.id == obj->getID() )
+				mine.push_back( g );
+	UnsignedShort count = (UnsignedShort)mine.size();
+	xfer->xferUnsignedShort( &count );
+	if( xfer->getXferMode() == XFER_LOAD )
+		mine.assign( count, RA3VetGrant() );
+	for( RA3VetGrant &g : mine )
+	{
+		xfer->xferUnsignedInt( &g.seq );
+		xfer->xferInt( &g.oldLevel );
+		xfer->xferInt( &g.newLevel );
+		xfer->xferBool( &g.feedback );
+	}
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		if( t )
+		{
+			t->m_ra3XP = xp;
+			t->m_ra3AwardLevel = award;
+		}
+		for( RA3VetGrant &g : mine )
+		{
+			g.id = obj ? obj->getID() : INVALID_ID;
+			s_ra3Grants.push_back( g );
+			s_ra3GrantsUnsorted = TRUE;
+			if( g.seq >= s_ra3GrantSeq )
+				s_ra3GrantSeq = g.seq + 1;
+		}
+	}
+}
+
 
 
 //-------------------------------------------------------------------------------------------------
@@ -70,6 +212,17 @@ ExperienceTracker::ExperienceTracker(Object *parent) :
 	m_currentExperience(0)
 {
 	resetTrainable();
+	// OpenCNC (rules 4, E151 12-05) XP-4: born with its Rank 1's RequiredExperience (7437E0); XP-3: what Rank 1 is worth from the
+	// first grant on (the birth's, without feedback; none queued for an object being loaded: its saved part comes back)
+	m_ra3XP = 0.0f;
+	m_ra3AwardLevel = -1;
+	if( ra3FloatXPOn() )
+	{
+		m_ra3XP = (Real)parent->getTemplate()->getRA3StartExperience();
+		m_currentExperience = (Int)m_ra3XP;
+	}
+	if( ra3GrantDeferOn() && !( TheGameState && TheGameState->isInLoadGame() ) )
+		ra3QueueGrant( parent, LEVEL_REGULAR, LEVEL_REGULAR, FALSE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -83,6 +236,11 @@ Int ExperienceTracker::getExperienceValue( const Object* killer ) const
 	// No experience for killing an ally, cheater.
 	if( killer->getRelationship( m_parent ) == ALLIES )
 		return 0;
+
+	// OpenCNC (rules 4, E151 12-05, XP-3; 714D90 / 6DCC90 read 7438D0's, E1) the award of the level granted last (none before its first
+	// grant: 0); a level gained this frame is worth its award after the flush. GGC_RA3_VET_GRANT_DEFER_OLD=1: its level's now
+	if( ra3GrantDeferOn() )
+		return m_ra3AwardLevel < 0 ? 0 : m_parent->getTemplate()->getExperienceValue( (VeterancyLevel)m_ra3AwardLevel );
 
 	return m_parent->getTemplate()->getExperienceValue(m_currentLevel);
 }
@@ -139,6 +297,8 @@ void ExperienceTracker::setMinVeterancyLevel( VeterancyLevel newLevel, Bool prov
 		VeterancyLevel oldLevel = m_currentLevel;
 		m_currentLevel = newLevel;
 		m_currentExperience = m_parent->getTemplate()->getExperienceRequired(m_currentLevel); //Minimum for this level
+		if( ra3FloatXPOn() )
+			m_ra3XP = (Real)m_currentExperience;	// (rules 4, E151 XP-4)
 		if (m_parent)
 			m_parent->onVeterancyLevelChanged( oldLevel, newLevel, provideFeedback );
 	}
@@ -159,6 +319,8 @@ void ExperienceTracker::setVeterancyLevel( VeterancyLevel newLevel, Bool provide
 		VeterancyLevel oldLevel = m_currentLevel;
 		m_currentLevel = newLevel;
 		m_currentExperience = m_parent->getTemplate()->getExperienceRequired(m_currentLevel); //Minimum for this level
+		if( ra3FloatXPOn() )
+			m_ra3XP = (Real)m_currentExperience;	// (rules 4, E151 XP-4)
 		if (m_parent)
 			m_parent->onVeterancyLevelChanged( oldLevel, newLevel, provideFeedback );
 	}
@@ -201,6 +363,13 @@ Bool ExperienceTracker::canGainExpForLevel(Int levelsToGain) const
 //-------------------------------------------------------------------------------------------------
 void ExperienceTracker::addExperiencePoints( Int experienceGain, Bool canScaleForBonus)
 {
+	// OpenCNC (rules 4, E151 12-05, XP-4) as a Real (ra3AddExperience); GGC_RA3_VET_FLOAT_XP_OLD=1: as before
+	if( ra3FloatXPOn() )
+	{
+		ra3AddExperience( (Real)experienceGain, canScaleForBonus );
+		return;
+	}
+
 	if( m_experienceSink != INVALID_ID )
 	{
 		// I have been set up to give my experience to someone else
@@ -248,6 +417,58 @@ void ExperienceTracker::addExperiencePoints( Int experienceGain, Bool canScaleFo
 	}
 
 }
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E151 12-05, XP-4; 743920 / 6DCD20, E1) gains that much as a Real: through its sinks, times each one's scalar;
+	then, if it takes experience, times its own scalar if it may; its levels as its truncated experience reaches them (only up: it
+	only grows). The Rank cap (+0x28: XP-9) has no writer found: none here */
+void ExperienceTracker::ra3AddExperience( Real experienceGain, Bool canScaleForBonus )
+{
+	if( m_experienceSink != INVALID_ID )
+	{
+		Object *sinkPointer = TheGameLogic->findObjectByID( m_experienceSink );
+		if( sinkPointer )
+		{
+			sinkPointer->getExperienceTracker()->ra3AddExperience( experienceGain * m_experienceScalar, canScaleForBonus );
+			return;
+		}
+	}
+
+	if( !isTrainable() )
+		return;
+
+	VeterancyLevel oldLevel = m_currentLevel;
+	m_ra3XP += canScaleForBonus ? experienceGain * m_experienceScalar : experienceGain;
+	m_currentExperience = (Int)m_ra3XP;
+
+	Int levelIndex = 0;
+	while( ( (levelIndex + 1) < LEVEL_COUNT) &&
+	       m_currentExperience >= m_parent->getTemplate()->getExperienceRequired(levelIndex + 1) )
+		levelIndex++;
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && levelIndex > ra3Cap )
+		levelIndex = ra3Cap;
+	m_currentLevel = (VeterancyLevel)levelIndex;
+
+	if( oldLevel != m_currentLevel )
+		m_parent->onVeterancyLevelChanged( oldLevel, m_currentLevel );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E151 12-05, R44A-22; 77DD90 -> 7437E0, E1 + E2; t24 E3: each building's 75C270(Rank 1) the frame it dies)
+	a building turned to rubble (ActiveBody): its experience 0, its scalar 1.0, level 0; then its Rank 1 again: the experience of
+	its Rank 1 (XP-4's start; 0 as before without it), the level's grant queued (dropped: the building is dead by the flush; at
+	once without XP-3). Its sink stays. Only when the level changes does anything follow it (from level 0 nothing would) */
+void ExperienceTracker::ra3ResetToRankOne()
+{
+	const VeterancyLevel oldLevel = m_currentLevel;
+	m_experienceScalar = 1.0f;
+	m_currentLevel = LEVEL_REGULAR;
+	m_ra3XP = ra3FloatXPOn() ? (Real)m_parent->getTemplate()->getRA3StartExperience() : 0.0f;
+	m_currentExperience = (Int)m_ra3XP;
+	if( oldLevel != m_currentLevel )
+		m_parent->onVeterancyLevelChanged( oldLevel, m_currentLevel, TRUE );
+}
 //-------------------------------------------------------------------------------------------------
 void ExperienceTracker::setExperienceAndLevel( Int experienceIn, Bool provideFeedback )
 {
@@ -269,6 +490,8 @@ void ExperienceTracker::setExperienceAndLevel( Int experienceIn, Bool provideFee
 	VeterancyLevel oldLevel = m_currentLevel;
 
 	m_currentExperience = experienceIn;
+	if( ra3FloatXPOn() )
+		m_ra3XP = (Real)experienceIn;	// (rules 4, E151 XP-4)
 
 	Int levelIndex = 0;
 	while( ( (levelIndex + 1) < LEVEL_COUNT) &&
@@ -299,6 +522,8 @@ void ExperienceTracker::crc( Xfer *xfer )
 {
 	xfer->xferInt( &m_currentExperience );
 	xfer->xferUser( &m_currentLevel, sizeof( VeterancyLevel ) );
+	if( ra3FloatXPOn() )
+		xfer->xferReal( &m_ra3XP );	// (rules 4, E151 12-05, XP-4) its Real experience
 #if !RETAIL_COMPATIBLE_CRC
 	xfer->xferBool(&m_isTrainable);
 #endif
@@ -340,6 +565,14 @@ void ExperienceTracker::xfer( Xfer *xfer )
 
 	if (version >= 2)
 		xfer->xferBool(&m_isTrainable);
+
+	// OpenCNC (rules 4, E151 12-05, XP-3 / XP-4) the Red Alert 3 part as from the level and experience loaded (the object's
+	// RA3WeaponStatuses brings the saved one back: ExperienceTracker::ra3XferRA3); the file's layout as before
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_ra3XP = (Real)m_currentExperience;
+		m_ra3AwardLevel = (Int)m_currentLevel;
+	}
 }
 
 //-----------------------------------------------------------------------------

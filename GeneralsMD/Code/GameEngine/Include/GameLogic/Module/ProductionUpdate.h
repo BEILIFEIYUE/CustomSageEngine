@@ -149,6 +149,7 @@ public:
 	UnsignedInt										m_ra3DoorWaitOpenTimeR4;
 	UnsignedInt										m_ra3DoorClosingTimeR4;
 	Bool													m_ra3DoorTimesR4;							///< any of the three given
+	Bool													m_ra3GiveNoXP;								///< OpenCNC (rules 4, E151 12-05, XP-2): GiveNoXP (the import's RA3GiveNoXP)
 
 	ProductionUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

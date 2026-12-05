@@ -110,6 +110,7 @@
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
 #include "GameLogic/LogicPhysics.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -460,6 +461,7 @@ void GameLogic::reset()
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
 	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
 	LogicPhysics::ra3ResetPendingCrushes();	// OpenCNC (rules 4, E138 12-01, NBM-2)
+	ExperienceTracker::ra3ResetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
 	TestSkirmish::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
@@ -4519,6 +4521,11 @@ void GameLogic::update()
 	{
 		TheAI->UPDATE();
 	}
+
+	// OpenCNC (rules 4, E151 12-05, XP-3; GameLogic_update 4F89AC [CDD1A0] the players, then 4F89C4 [CD8CD4] 4DE030: E1 + E2) what the
+	// levels gained this frame bring (ExperienceTracker::ra3FlushGrants: nothing queued unless GGC_RA3_VET_GRANT_DEFER_OLD is not 1
+	// under rules 4)
+	ExperienceTracker::ra3FlushGrants();
 
 	// production updates
 	{

@@ -50,7 +50,8 @@
 90: report g1 t1
 90: expect t1 dead
 90: expect g1 level = 0
-90: expect g1 experience = 1000
+90: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 1001
+90: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 1000
 # (R5.7) a model condition from an upgrade (ModelConditionUpgrade): an Allied infantryman made by a Soviet player
 # (Upgrade_SovietFaction, a player's upgrade) shows USER_9 (by a Japanese one, Upgrade_JapanFaction: USER_8)
 80: expect p1 nocondition USER_9

@@ -1,0 +1,46 @@
+# vet_grant_defer (rules 4, the veterancy package 2, E151 12-05; GGC_RA3_VET_GRANT_DEFER_OLD; claude_docs/xppkg2_1205.md,
+# claude_docs/r43_result_B.md 4 and its continuation 2-3; XP-3): the original's level change (75C270) sets the level at once and
+# queues what it brings (4E29E0); GameLogic_update grants the queue after every object's update and the players' (4F89C4 -> 4DE030
+# -> 4DB240, E1 + E2): the level's attribute modifiers and upgrades, the announcer, and what the object is worth when killed
+# (7438D0: the award of the level granted; 714D90 reads that, E1).
+# A a Guardian tank (480) made elite (Unit_Elite: health x1.25) and hit for 100 in one frame: the hit on 480 (380), the modifier at
+#   the frame's end: 475 (=1: the modifier at once, 600 - 100 = 500).
+# B a Hammer tank made veteran and killed in one frame: worth what it was worth before (its regular award 1000), not its veteran
+#   one (2000; =1). Its killer's experience also has XP-4's start (1): four lines.
+# C (report only) a Hammer tank made and killed in one frame: none granted yet, worth 0 under XP-3 (the tracker's first value: E0).
+# GGC_RA3_VET_GRANT_DEFER_OLD=1 (the package's o run) and rules 3: as before (the ifr4old lines). Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn g3 me AlliedAntiVehicleVehicleTech1 near start -420 -540 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near g3 300 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+# A
+20: report g2
+20: expect g2 health = 480
+20: g2 level 2
+20: g2 damage 100 UNRESISTABLE
+21: report g2
+21: expect g2 modified Unit_Elite
+21: expect g2 maxhealth = 600
+21: ifr4new GGC_RA3_VET_GRANT_DEFER_OLD expect g2 health = 475
+21: ifr4old GGC_RA3_VET_GRANT_DEFER_OLD expect g2 health = 500
+# B
+40: t1 level 1
+40: t1 damage 99999 UNRESISTABLE by g3
+41: report g3
+41: expect t1 dead
+41: ifr4new GGC_RA3_VET_GRANT_DEFER_OLD ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect g3 experience = 1001
+41: ifr4new GGC_RA3_VET_GRANT_DEFER_OLD ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect g3 experience = 1000
+41: ifr4old GGC_RA3_VET_GRANT_DEFER_OLD ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect g3 experience = 2001
+41: ifr4old GGC_RA3_VET_GRANT_DEFER_OLD ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect g3 experience = 2000
+# C
+60: spawn t2 enemy SovietAntiVehicleVehicleTech1 near g3 300 120 facing 180
+60: t2 damage 99999 UNRESISTABLE by g3
+61: report g3
+70: quit

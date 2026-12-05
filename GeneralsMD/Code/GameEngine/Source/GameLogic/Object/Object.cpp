@@ -3394,6 +3394,15 @@ void Object::scoreTheKill( const Object *victim )
 				Real scale = controller ? controller->getRA3ThreatModifier(RA3AttributeModifierPool::EXPERIENCE) : 1.0f;
 				if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
 					scale *= pool->multiplier(RA3AttributeModifierPool::EXPERIENCE);
+				// OpenCNC (rules 4, E151 12-05, XP-4; 745EF0 -> 743920, E1; t24 E3) added as a Real, not rounded (none when not above 0).
+				// GGC_RA3_VET_FLOAT_XP_OLD=1: rounded to an Int, as before
+				if (ExperienceTracker::ra3FloatXPOn())
+				{
+					const Real ra3Gain = experienceValue * scale;
+					if (ra3Gain > 0.0f)
+						getExperienceTracker()->ra3AddExperience( ra3Gain );
+					return;
+				}
 				experienceValue = REAL_TO_INT_FLOOR(experienceValue * scale + 0.5f);
 			}
 			getExperienceTracker()->addExperiencePoints( experienceValue );
@@ -3562,8 +3571,15 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 
 	updateUpgradeModules();
 
+	// OpenCNC (rules 4, E151 12-05, XP-3; 75C270 -> 4E29E0, 4DE030 / 4DB240, E1) what the level brings waits for the end of the objects'
+	// updates (ExperienceTracker::ra3FlushGrants): the announcer, the attribute modifiers and upgrades, what it is worth; the level
+	// itself and the engine's own flags below at once. GGC_RA3_VET_GRANT_DEFER_OLD=1: all now, as before
+	const Bool ra3Defer = ExperienceTracker::ra3GrantDeferOn();
+	if (ra3Defer)
+		ExperienceTracker::ra3QueueGrant(this, oldLevel, newLevel, provideFeedback);
+
 	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it: promoted
-	if (TheGlobalData->m_ra3Only && TheEva && newLevel > oldLevel)
+	if (!ra3Defer && TheGlobalData->m_ra3Only && TheEva && newLevel > oldLevel)
 		TheEva->playRA3Of(getTemplate(), "promotedOwner", getControllingPlayer());
 
 	const UpgradeTemplate* up = TheUpgradeCenter->findVeterancyUpgrade(newLevel);
@@ -3571,7 +3587,7 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 		giveUpgrade(up);
 
 	// OpenCNC (Red Alert 3, R5.7): the levels' attribute modifiers and upgrades (RA3AttributeModifierPool)
-	if (m_ra3AttributeModifiers)
+	if (m_ra3AttributeModifiers && !ra3Defer)
 		m_ra3AttributeModifiers->onVeterancyLevelChanged((Int)newLevel);
 
 	BodyModuleInterface* body = getBodyModule();

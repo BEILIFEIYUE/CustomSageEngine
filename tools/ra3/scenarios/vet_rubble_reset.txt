@@ -1,0 +1,38 @@
+# vet_rubble_reset (rules 4, the veterancy package 2, E151 12-05; GGC_RA3_VET_RUBBLE_RESET_OLD; claude_docs/xppkg2_1205.md; R44A-22,
+# T24-7): the original's ActiveBody (77DE00), a building's damage state come to 3 (rubble), after its pathfinding cells calls
+# 77DD90 (77E269, E2): its experience 0, its scalar 1.0, level 0, then 7437E0: Rank 1 again, its experience Rank 1's
+# RequiredExperience (E1; t24 E3: each building's 75C270(Rank 1) the frame it dies).
+# An enemy Soviet sentry gun kills an Allied dog (worth 200): 200 (201 with XP-4's start); a Guardian tank kills it (500 to the
+# tank; the test's damage); dead, in the same frame, its experience has started again: 1 (0 without XP-4) (=1: kept, 201 / 200).
+# Four lines.
+# GGC_RA3_VET_RUBBLE_RESET_OLD=1 (the package's o run) and rules 3: as before (the ifr4old lines). Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sg enemy SovietBaseDefenseGround near start -420 -140 facing 180
+0: spawn d1 me AlliedScoutInfantry near sg 120 0 facing 180
+0: d1 stance HOLD_FIRE
+1: d1 health 2
+every 30: report sg d1
+150: expect d1 dead
+150: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 201
+150: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 200
+151: sg stance HOLD_FIRE
+155: spawn g1 me AlliedAntiVehicleVehicleTech1 near sg -150 0 facing 0
+155: g1 stance HOLD_FIRE
+# (cal 2: a killed sentry gun is gone a few frames later: killed here by the test's damage, looked at in the same frame)
+165: sg damage 99999 UNRESISTABLE by g1
+165: report g1 sg
+165: expect sg dead
+165: ifr4new GGC_RA3_VET_RUBBLE_RESET_OLD ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 1
+165: ifr4new GGC_RA3_VET_RUBBLE_RESET_OLD ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 0
+165: ifr4old GGC_RA3_VET_RUBBLE_RESET_OLD ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 201
+165: ifr4old GGC_RA3_VET_RUBBLE_RESET_OLD ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 200
+165: expect sg level = 0
+# the tank: the gun's Rank 1 award (500)
+166: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 501
+166: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 500
+180: quit

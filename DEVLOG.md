@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 红警 3 · 经验包二（E151 veterancy package 2）：浮点经验 / 出生经验 1、等级效果帧末才给、工厂生产给经验、楼变废墟清经验
+- **现象**：我们的经验是将军的整数、从 0 起、每次杀敌四舍五入（原版 float、出生 = Rank 1 门槛 1、不取整、比较时截断）；升级当场给修改器 / 升级 / 播晋升、杀敌奖励按受害者当前等级（原版排进 DelayedExperienceLevelGrantSystem，所有物体更新完才给，奖励按给级时缓存的等级）；工厂造东西不给经验（原版没写 GiveNoXP 的给 BuildCost / 升级价）；楼变废墟经验不动（原版清 0、倍数 1.0、重套 Rank 1）。
+- **依据**：exp_audit_1130 / -续（XP-2 / 3 / 4 / 7）、r43_result_B / -续 二（R43B-9 / 10 / 16 / 17：7437E0 / 745EF0 / 743920 / 6DCD20 / 75C270 / 4E29E0 / 4DE030 / 4DB240 / 7438D0 / 714D90 / 7BA770，E1；4F89C4，E2）、r44_result_A-续 七-(e)（R44A-22：77DE00 → 77E269 77DD90，E1 + E2）、t24（T24-5 / 6 / 7，E3）；设计稿 claude_docs/xppkg2_1205.md，行 xppkg2_rows.txt。
+- **改动**：规则 4 下 4 个开关（全 = 1 同 HEAD），11 个源文件，**不加池类（790）**：
+  - GGC_RA3_VET_FLOAT_XP_OLD（XP-4）：ExperienceTracker::m_ra3XP（Real），出生 = 导入新键 RA3StartExperience（ThingTemplate::getRA3StartExperience），ra3AddExperience（汇点每跳 × 倍数、不取整、门槛按截断），scoreTheKill 不四舍五入；crc 开着时加 Real。
+  - GGC_RA3_VET_GRANT_DEFER_OLD（XP-3，XP-7 并入）：Object::onVeterancyLevelChanged 排 {物体, 旧级, 新级, 反馈}；GameLogic::update 在 TheAI（玩家表）之后 ExperienceTracker::ra3FlushGrants 逐条给池的修改器 / 升级、反馈且帧 ≥ 10 播晋升、m_ra3AwardLevel（杀敌奖励按它，出生那条之前 0）；死 / 删的跳过。SPECIAL_CHEERING / LEVELED 数据无读者，不置（表现包）。
+  - GGC_RA3_VET_PRODUCE_XP_OLD（XP-2）：ProductionUpdate 单位出门前给工厂 + BuildCost 原值（friend_getBuildCost）、升级给之前 + 升级价；导入 RA3GiveNoXP；碉堡照旧不给。
+  - GGC_RA3_VET_RUBBLE_RESET_OLD（R44A-22）：ActiveBody 的废墟段（寻路后、NO_COLLISIONS 前）ExperienceTracker::ra3ResetToRankOne。
+  - 存档：红警部分随 RA3WeaponStatuses 存（版本 8：Real 经验、奖励等级、排着的给级）；ExperienceTracker / GameLogic 自己的存档格式不动。
+  - 原版 bug 照复刻（设计稿第七节）：出生当帧被杀奖励 0、升级当帧被杀按旧奖励、实际门槛少 1、废墟每次血量变化都清、生产经验按原价。
+- **场景**：新 vet_float_xp、vet_grant_defer、vet_produce、vet_rubble_reset（d、o 都过；标定 e151c2 / c3 单开四个开关各档全绿）。XP-4 动 4 个现有场景 10 行（每行 +1 = 出生经验 1；单开 FLOAT_XP 隔离表见设计稿第十三节；协调方代批）：veterancy 53、techbuildings 125 / 131、vet_missing_rank 34 / 40 / 47 / 57 / 68 / 69、ocl_drone_vet 30，拆成 ifr4new / ifr4old。
+- **冒烟 e151xs1**（h 复用 b655a07b0 的 e148k4s 登记）：编译过，包内 .cpp 没有新警告（C4819 RA3WeaponStatuses.cpp(1)、C5055 Object.cpp(1022) 都是原有的行）；将军 5 个回放、规则 3 m2n / m3n / m3b 0 差，m3f 组 d = h；4 个新场景 d、o 都过，改了期望的 4 个场景 d、o 全绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 335 的 CRC 全 0 差）；规则 3 d = h（g3 128）；g4 / ax 新红 0；加载日志新错误行 0。d 的 CRC 变化只记录：规则 4 的局全部从第 0 帧起变（出生经验 1）——g4 128 / 128、ax 335 / 335、br 13 / 13、电脑局 14 / 21（全是 r4 的）、m4n。
+
 ### 红警 3 · 发射点和驻军包 C（E148 launch-point and garrison package C）：AttackAssist（线圈 / 光谱塔通知朋友、磁暴步兵协助），线圈哑火前半照复刻
 - **现象**：我们没有 NotifyWhenAttackingBehavior / AttackAssistResponseBehavior：线圈、光谱塔开火时不叫半径内的朋友（磁暴步兵 / 磁暴坦克 / 海蝎 / 别的线圈、光谱塔）来协助；线圈"忽略禁用"的尾巴（有 200 解低电、没 200 清目标转空闲 = 哑火前半、低电时重新断电）也没有。AP3-12"线圈有电也不打坦克"查明是 E79 的场景 45 帧查血太早（tesla_fire：第一炮在 60–75 帧），不是引擎问题。
 - **依据**：r45_result_B-续 四-(a)（7C4400，E2 + E1）、7C34D0 / 7C2E80 / 72AD40（R44B-14 / R41B-7，E1 + E2）、t26a 段 T（E3）；设计稿 claude_docs/drwpkg_1204.md 第五、八、十八、十九节，候选行 drwpkg_c_rows.txt。
