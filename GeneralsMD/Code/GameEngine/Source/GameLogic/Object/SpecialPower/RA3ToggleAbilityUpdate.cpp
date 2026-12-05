@@ -34,6 +34,8 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
+#include "GameLogic/Module/RA3LoseHealthUpdate.h"	// (rules 4, E153 12-05, package 9 Kirov: BHR-5) its Module list's wake
+#include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05, BHR-4) the health look
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -83,6 +85,30 @@ void parseState(INI *ini, void *, void *store, const void *)
 			else
 				fprintf(stderr, "[ra3ini] RA3ToggleAbilityUpdate: disabled type %s not known, left out\n", dis);
 		}
+		else if (strnicmp(token, "SWITCHLOCO:", 11) == 0)
+		{
+			// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4) SWITCHLOCO:<set>:<MinimumHealth>:<frames>
+			char buf[128];
+			strncpy(buf, token + 11, sizeof(buf) - 1);
+			buf[sizeof(buf) - 1] = 0;
+			char *c1 = strchr(buf, ':');
+			char *c2 = c1 ? strchr(c1 + 1, ':') : nullptr;
+			if (c1 && c2)
+			{
+				*c1 = 0;
+				*c2 = 0;
+				AsciiString set("SET_");
+				set.concat(buf);
+				for (Int i = 0; TheLocomotorSetNames[i]; ++i)
+					if (set.compareNoCase(TheLocomotorSetNames[i]) == 0)
+						st.ra3SwitchSet = i;
+				st.ra3SwitchMinHealth = (Real)atof(c1 + 1);
+				const Int frames = atoi(c2 + 1);
+				st.ra3SwitchFrames = frames > 0 ? (UnsignedInt)frames : 1;
+			}
+		}
+		else if (stricmp(token, "WAKE:LOSEHEALTH") == 0)
+			st.ra3WakeLoseHealth = TRUE;	// (E153 12-05, package 9 Kirov: BHR-5)
 		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
 		{
 			AsciiString set("SET_");
@@ -119,7 +145,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3ToggleAbilityUpdate::RA3ToggleAbilityUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0), m_flowStage(0), m_flowNext(0),
-	  m_flowEnd(0)
+	  m_flowEnd(0), m_ra3LocoCheck(0)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -174,6 +200,13 @@ static Bool ra3SpiderNoCollOn()
 //-------------------------------------------------------------------------------------------------
 /** A state's statuses, model conditions, armor set and attribute modifier on (entering it) or off (leaving it). */
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4; claude_docs/pkg9_1205.md) GGC_RA3_SWITCHLOCO_OLD (=1: as before)
+static Bool ra3SwitchLocoOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWITCHLOCO_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 {
 	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
@@ -242,8 +275,10 @@ void RA3ToggleAbilityUpdate::switchTo( Int next )
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	applyState(m_state, FALSE);
+	ra3ListWake(m_state, FALSE);	// (rules 4, E153 12-05, BHR-4 / BHR-5: 70B170, the old state's list asleep)
 	m_state = next;
 	applyState(m_state, TRUE);
+	ra3ListWake(m_state, TRUE);	// (rules 4, E153 12-05, BHR-4 / BHR-5: 70B170, the new state's list)
 	ra3ReloadAll();	// (rules 4, E145 12-04, BHR-1: 7CB660's tail, 7A8420)
 	// (R10.10) the game's object scripts (what they do is drawn only)
 	RA3ObjectScripts::genericEvent(getObject(), d->m_states[m_state].luaEvent);
@@ -505,7 +540,7 @@ void RA3ToggleAbilityUpdate::ra3FlowCallOffFor( Object *obj, UnsignedInt powerID
 //-------------------------------------------------------------------------------------------------
 /** (R5.13) unpacked or packed up: on to the state it was switching to */
 //-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3ToggleAbilityUpdate::update()
+UpdateSleepTime RA3ToggleAbilityUpdate::ra3UpdateBase()
 {
 	// OpenCNC (rules 4, R40D-5) the sequence's unpacking (then the switch) or packing up (then its command back) over
 	if (m_flowStage != RA3_FLOW_NONE)
@@ -538,6 +573,100 @@ UpdateSleepTime RA3ToggleAbilityUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4; claude_docs/pkg9_1205.md) the update: the SwitchLocomotorUpdate's look
+	at the health (hosted here, 7BC7D0's), then the unpacking / packing up as before; the sleep the sooner of both */
+UpdateSleepTime RA3ToggleAbilityUpdate::update()
+{
+	ra3LocoStep();
+	return ra3LocoSleep(ra3UpdateBase());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 70B170 / 7AC2B0 E1 + E2) a state's Module list: each module
+	it names woken the next frame entering it, asleep for good leaving it (the update interface's slot 3: 1 / 0x3FFFFFFF). Read of
+	them: the LoseHealthUpdate (RA3LoseHealthUpdate::ra3ListWake; GGC_RA3_LOSEHEALTH_TICK_OLD=1: not) and the SwitchLocomotorUpdate,
+	hosted here (no new module; GGC_RA3_SWITCHLOCO_OLD=1: not): woken, its set now (7AC2B0; the state's LOCOMOTOR: has put it on for
+	the Kirov: its model condition, as before) and its first look the next frame; asleep, NORMAL now (applyState's for the Kirov), no
+	more looks. STAND-IN: the look runs in this module's update (its own slot in the original) */
+void RA3ToggleAbilityUpdate::ra3ListWake( Int state, Bool on )
+{
+	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
+	if (state < 0 || state >= (Int)states.size())
+		return;
+	const RA3ToggleAbilityUpdateModuleData::State &st = states[state];
+	Object *obj = getObject();
+	if (st.ra3WakeLoseHealth && RA3LoseHealthUpdate::ra3TickOn())
+		RA3LoseHealthUpdate::ra3ListWake(obj, on);
+	if (st.ra3SwitchSet < 0 || !ra3SwitchLocoOn())
+		return;
+	AIUpdateInterface *ai = obj->getAI();
+	if (on)
+	{
+		if (ai != nullptr && st.locomotorSet < 0)
+		{
+			ai->chooseLocomotorSet((LocomotorSetType)st.ra3SwitchSet);
+			ai->ra3WakeUpNow();
+		}
+		m_ra3LocoCheck = TheGameLogic->getFrame() + 1;
+		setWakeFrame(obj, UPDATE_SLEEP(1));
+	}
+	else
+	{
+		if (ai != nullptr && st.locomotorSet < 0)
+		{
+			ai->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+			ai->ra3WakeUpNow();
+		}
+		m_ra3LocoCheck = 0;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4; 7BC7D0 E1, 6D5BC0 E2) the look: MinimumHealth >= health / max health
+	(0 with none) -> NORMAL now, no more looks (the toggle stays on, the burn goes on); else again in trunc(15 x UpdatePeriod) */
+void RA3ToggleAbilityUpdate::ra3LocoStep()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3LocoCheck == 0 || now < m_ra3LocoCheck)
+		return;
+	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
+	Object *obj = getObject();
+	if (m_state < 0 || m_state >= (Int)states.size() || states[m_state].ra3SwitchSet < 0 || obj->isEffectivelyDead())
+	{
+		m_ra3LocoCheck = 0;
+		return;
+	}
+	const RA3ToggleAbilityUpdateModuleData::State &st = states[m_state];
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const Real maxHealth = body != nullptr ? body->getMaxHealth() : 0.0f;
+	const Real ratio = maxHealth > 0.0f ? body->getHealth() / maxHealth : 0.0f;
+	if (st.ra3SwitchMinHealth >= ratio)
+	{
+		if (AIUpdateInterface *ai = obj->getAI())
+		{
+			ai->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+			ai->ra3WakeUpNow();
+		}
+		m_ra3LocoCheck = 0;
+		if (toggleLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u: switch locomotor: health %.4f <= %.4f, NORMAL\n", now,
+			  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (double)ratio, (double)st.ra3SwitchMinHealth);
+		return;
+	}
+	m_ra3LocoCheck = now + st.ra3SwitchFrames;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ToggleAbilityUpdate::ra3LocoSleep( UpdateSleepTime base ) const
+{
+	if (m_ra3LocoCheck == 0)
+		return base;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt d = m_ra3LocoCheck > now ? m_ra3LocoCheck - now : 1;
+	return (UnsignedInt)base < d ? base : UPDATE_SLEEP(d);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1 / T26B-2 / T26B-3; claude_docs/wpnpkg_1204.md) 7CB660's tail jump to
 	7A8420 (R45C-1 / R45C-2, E1 + E2; test26 W / J, E3): each switch, either way (and the state 0 put on as the unit is made), with
 	ReloadAllWeaponsOnToggle (every toggle's but the Tesla trooper's) reloads every weapon of its unit from this frame
@@ -566,6 +695,9 @@ void RA3ToggleAbilityUpdate::onObjectCreated()
 {
 	m_state = 0;
 	applyState(m_state, TRUE);
+	// (rules 4, E153 12-05, BHR-4 / BHR-5; R45C-6 E1) the state 0 put on as it is made: the last state's list asleep, then state 0's
+	ra3ListWake((Int)getRA3ToggleAbilityUpdateModuleData()->m_states.size() - 1, FALSE);
+	ra3ListWake(m_state, TRUE);
 	ra3ReloadAll();	// (rules 4, E145 12-04, BHR-1: its state 0 put on as it is made, 7CB660 too; its weapons not made yet mostly)
 }
 
@@ -673,11 +805,12 @@ void RA3ToggleAbilityUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: the state
 	* 2: (R5.13) the state it is unpacking / packing to, and when
-	* 3: (rules 4, R40D-5) the sequence's step, the state it switches to once unpacked, when the step is over */
+	* 3: (rules 4, R40D-5) the sequence's step, the state it switches to once unpacked, when the step is over
+	* 4: (rules 4, E153 12-05, BHR-4) when its SwitchLocomotorUpdate looks at the health next */
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -693,6 +826,8 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 		xfer->xferInt( &m_flowNext );
 		xfer->xferUnsignedInt( &m_flowEnd );
 	}
+	if (version >= 4)
+		xfer->xferUnsignedInt( &m_ra3LocoCheck );	// (rules 4, E153 12-05, BHR-4)
 }
 
 //-------------------------------------------------------------------------------------------------

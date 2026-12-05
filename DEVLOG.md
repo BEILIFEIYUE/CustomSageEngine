@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · 基洛夫包（E153 package 9A）：地毯轰炸停点、加力换运动器、烧血每帧、残骸舰船慢死照原版，死后运动器闸门（LC-5）
+- **现象**：基洛夫攻击路径终点沿用机器点（停在建筑正中 0.0）；加力的 SwitchLocomotorUpdate / LoseHealthUpdate 不认开关状态的 Module 列表（低血不回 NORMAL，烧血按出生起每 5 帧一跳）；残骸 SovietBomberAircraft_Dying 的 ShipSlowDeath 没导入（不抽签、不翻转）；LocomotorWorksWhenDead 不导入。
+- **依据**：KB-10 / R43C-13（7F5160 → 691120 → 690F20，E1 + E2）、T24-1..3（t24 / t43k，E3）；BHR-4 / BHR-5 / R45C-6（7CB660 → 70B170、7AC2B0 / 7BC7D0、6F35F0 / 6F36D0 / 6F3820 / 6F3890，E1 + E2）；NBM-13 / R46B-16 / R45C-10 / 11（705020 / 792F40 / 7C4790 / 7D1DE0 / 7D1EB0，E1 + E2）；LC-5 / M-20 / R37-32（7DCFD0，E1 + E2）。设计稿 claude_docs/pkg9_1205.md。
+- **改动**（规则 4 下 5 个开关，全 = 1 同 HEAD；11 个源文件；**不加池类（790）**）：
+  - GGC_RA3_CARPET_BOMBER_OLD：KindOf CARPET_BOMBER 的攻击点 = 目标点就地调到合法格（adjustGoalNearestRA3），停在离建筑中心 7–13 处（实测 8.4）。
+  - GGC_RA3_SWITCHLOCO_OLD：开关状态 Module 列表里的 SwitchLocomotorUpdate（导入 SWITCHLOCO:<组>:<MinimumHealth>:<帧>）：换组当帧、下一帧起每 15 帧查血，≤ MinimumHealth 回 NORMAL；RA3ToggleAbilityUpdate 存档 3 → 4。
+  - GGC_RA3_LOSEHEALTH_TICK_OLD：LoseHealth 出生睡死、Module 列表（WAKE:LOSEHEALTH）叫醒 / 睡死、每帧 DPS / 15；RA3HealthTrigger 照数据（挨打 / 治疗唤醒，DamageModuleInterface）。
+  - GGC_RA3_SHIP_SLOWDEATH_OLD：ShipSlowDeath 走 SlowDeath 导入加 RA3ShipSlowDeath；出生下一帧自调死亡，抽 4 签（挑慢死 1、中点 1、正负 2；更正 R46B-16 写的 3），每帧绕 x / z 转，到时销毁；SlowDeathBehavior 存档 1 → 2。
+  - GGC_RA3_LOCODEAD_OLD：导入 RA3LocomotorWorksWhenDead（不写将军键），死了的单位当前运动器有它照样跑（AIUpdate 闸门）。我们的 AIDeadState 每帧清运动器目标，对尤里子看不出效果；原版死亡状态是否保留目标 → R47-L2，之前不动 AIDeadState。
+  - 导入在 Importer::object 里新加的三行都是不内联的帮助函数（只往字符串追加），不让该函数的栈帧变大（见上条「主线程栈 8 MB」）。
+- **新场景**：kirov_burner_low（SWITCHLOCO / LOSEHEALTH_TICK）、kirov_carpet（CARPET_BOMBER）、kirov_wreck（SHIP_SLOWDEATH）、locodead_yuriko（LOCODEAD：两种都不动，留作闸门不影响别的检查）；标定 e153calaa3 / e153calaa3b：d / o / 5 个单开 / 5 个单关共 13 种全绿；击落后下一帧随机签新 4 / 旧 0；INI dump 核对 SWITCHLOCO / WAKE / RA3HealthTrigger / RA3LocomotorWorksWhenDead。
+- **期望**：现有场景一行没改；losehealth 第 14 行不用拆（新旧都是 5600.0，第 19 行新 5566 / 旧 5608 都在范围内）。
+- **原版 bug 照复刻**（三条，见设计稿第九节）。
+- **核对**：冒烟 e153smokeaa3（h：dbff1d19f 登记的 e153smokestk 的 d）：7 个 cpp 无新警告；将军录像 0 bad，m2n / m3n / m3b 0 差，m3f* d = h；4 个新场景 d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 340 / nx 全 0 差）；规则 3 d = h；无新红；无非 0 退出；CRC 变化记录：g4 4（bombers navalabilities slaves toggles）、ax 5（drw_launch navalabilities orig_test2 / 4 / 6）、br 2（pf_ssmith2 pf_stewart1）、ai 6（r4）、m4n。
+- **记录**：claude_docs/pkg9_1205.md、pkg9_rows.txt；E153 做，协调方批（12-05）。
+- **改动文件**：SageObjectImport.cpp、RA3FsmTable.cpp、RA3ToggleAbilityUpdate.h / .cpp、RA3LoseHealthUpdate.h / .cpp、SlowDeathBehavior.h / .cpp、Locomotor.h / .cpp、AIUpdate.cpp；tools/ra3/scenarios 新 4 个；DEVLOG.md。
+
 ### 构建 · 主线程栈 8 MB（E153，协调方决定 A，9A 之前单独提交）：红警 3 导入的递归原来贴着 1 MB 栈的边
 - **现象**：9A 的导入改动让载入在导入盟军基地车时随机崩（exit 139，err 停在 `[ra3power] RA3_SpecialPower_UnpackReplaceSelf` 之后，GGC_CRASH_TRACE 也打不出一行）。
 - **原因**：链接器缺省主线程栈保留量 1 MB；Importer::object（SageObjectImport.cpp，约 5400 行的单函数）每层约 155 KB 栈，盟军基地车那条链（AlliedAntiVehicleVehicleTech3CannonNode…）递归 6 层，最深入口已用 999–1004 KB，只剩几 KB；ASLR 让栈起点每次差 1–3 KB，所以帧稍一变大就随机栈溢出（异常处理函数自己也没栈，故无 trace）。诊断 diag4 / diag5（Importer::object 入口探针）：HEAD + 探针 1 MB 下 3 次崩 1 次，9A + 探针 3/3 崩，改 8 MB 后 6/6 过。HEAD 本身就在边上，玩家载入也可能随机崩。

@@ -1,0 +1,28 @@
+# Package 9A (E153 12-05, claude_docs/pkg9_1205.md): the Kirov's wreck, NBM-13 / R46B-16 / R45C-10 / R45C-11 (705020 / 792F40 /
+# 7C4790 / 7D1DE0 / 7D1EB0, E1 + E2). A Kirov killed leaves SovietBomberAircraft_Dying (its CreateObjectDie, SUBomberAircraft_Dying_OCL)
+# with a ShipSlowDeath (DestructionDelay 10 s, DieMux ALL): the frame after it is made it calls its own death (the slow death picked:
+# a draw; begun: the midpoint's draw (7C4790), two sign draws (7D1DE0)), then turns about x and z pi / 300 a frame each and is gone
+# 150 frames after (no FX, no OCL, no weapon of its own: destroyed, not killed). GGC_RA3_SHIP_SLOWDEATH_OLD=1: not imported in
+# effect (HEAD). Its fall (ProjectileUpdate MoveToGround on an OCL's object) is not ours yet (round 47): (cal) what HEAD's does.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn kv enemy SovietBomberAircraft near start -420 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+150: expect kv airborne
+# (cal) the stream's count about the kill: the wreck's own death the frame after it is made costs 4 draws (new), none (=1)
+158: expect logicdraws >= 0
+160: kv kill
+162: expect objects SovietBomberAircraft_Dying = 1
+162: find wk SovietBomberAircraft_Dying near start -420 0
+162: expect logicdraws >= 0
+164: expect logicdraws >= 0
+166: expect logicdraws >= 0
+every 10: report wk
+# gone 150 frames after its own death (new); =1 (cal: HEAD's)
+440: expect objects SovietBomberAircraft_Dying = 1
+480: ifr4new GGC_RA3_SHIP_SLOWDEATH_OLD expect objects SovietBomberAircraft_Dying = 0
+480: ifr4old GGC_RA3_SHIP_SLOWDEATH_OLD expect objects SovietBomberAircraft_Dying = 1
+485: quit

@@ -279,6 +279,7 @@ private:
 	Real											m_ra3ResubmergeDelaySeconds;	///< OpenCNC (rules 4, R42C-3): getRA3ResubmergeDelaySeconds (below 0: not given)
 
 	Bool											m_locomotorWorksWhenDead;	///< should locomotor continue working even when object is "dead"?
+	Bool m_ra3LocomotorWorksWhenDead = FALSE;	///< OpenCNC (rules 4, E153 12-05, package 9: LC-5) RA3LocomotorWorksWhenDead (Red Alert 3's LocomotorWorksWhenDead)
 	Bool											m_allowMotiveForceWhileAirborne;	///< can we apply motive when airborne?
 	Bool											m_apply2DFrictionWhenAirborne;	// apply "2d friction" even when airborne... useful for realistic-looking movement
 	Bool											m_downhillOnly;	// pinewood derby, moves only by gravity pulling downhill
@@ -438,6 +439,10 @@ public:
 	Bool getAllowMotiveForceWhileAirborne() const { return m_template->m_allowMotiveForceWhileAirborne; }
 	Int getAirborneTargetingHeight() const { return m_template->m_airborneTargetingHeight; }
 	Bool getLocomotorWorksWhenDead() const { return m_template->m_locomotorWorksWhenDead; }
+	/// OpenCNC (rules 4, E153 12-05, package 9: LC-5 / M-20; 7DCFD0 E1) Red Alert 3's LocomotorWorksWhenDead (the import's
+	/// RA3LocomotorWorksWhenDead), read under rules 4 (ra3LocoDeadOn: GGC_RA3_LOCODEAD_OLD unset)
+	Bool getRA3LocomotorWorksWhenDead() const { return m_template->m_ra3LocomotorWorksWhenDead; }
+	static Bool ra3LocoDeadOn();
 	Bool getStickToGround() const { return m_template->m_stickToGround; }
 	UnsignedInt getResubmergeDelay() const { return m_template->m_resubmergeDelay; }
 	/// OpenCNC (Red Alert 3, R11.2 (6)): whether its object counts as on the water while this is its locomotor (the

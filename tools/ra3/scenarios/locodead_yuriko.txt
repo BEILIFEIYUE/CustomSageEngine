@@ -1,0 +1,21 @@
+# Package 9A (E153 12-05, claude_docs/pkg9_1205.md): LC-5 / M-20 (7DCFD0: a dead unit's mover runs only with its locomotor's
+# LocomotorWorksWhenDead, +371; E1 dlayer37, R37-32 E2). Yuriko (JapanCommandoTech1Locomotor: true; her slow death 8.5 s) killed
+# walking: new her locomotor goes on toward her goal while she dies; GGC_RA3_LOCODEAD_OLD=1: she stops where she died (HEAD).
+# Lines marked (cal) take the first run's numbers.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn yu me JapanCommandoTech1 near start -420 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+20: yu move near yu 400 0
+every 4: report yu
+60: yu kill
+62: expect yu dead
+# (cal) where she is 40 frames on: she stops where she died both ways (moved 0.0, cal aa3): our AIDeadState::update clears the
+# locomotor goal every frame (and scrubs an infantry's speed), so the gate (7DCFD0) alone moves nothing here; whether the original's
+# dead state keeps her goal: a question for round 47. Kept as the check that the gate changes nothing else for her
+62: measure yu
+140: expect yu moved < 1
+145: quit

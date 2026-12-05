@@ -618,6 +618,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "DownhillOnly", INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_downhillOnly) },
 		{ "AllowAirborneMotiveForce", INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_allowMotiveForceWhileAirborne) },
 		{ "LocomotorWorksWhenDead", INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_locomotorWorksWhenDead) },
+		{ "RA3LocomotorWorksWhenDead", INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3LocomotorWorksWhenDead) },	// (E153 12-05, LC-5)
 		{ "AirborneTargetingHeight", INI::parseInt, nullptr, offsetof( LocomotorTemplate, m_airborneTargetingHeight ) },
 		{ "StickToGround",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_stickToGround) },
 		{ "CanMoveBackwards",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_canMoveBackward) },
@@ -2745,6 +2746,14 @@ Bool Locomotor::getSeaLevelZ(Real x, Real y, Real *z) const
 	const Real surface = waterZ + (ra3SubmergeOld() ? 0.0f : m_template->m_ra3WaterSurfaceOffset);
 	*z = max(surface + m_preferredHeight, terrainZ);
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E153 12-05, package 9: LC-5; claude_docs/pkg9_1205.md) GGC_RA3_LOCODEAD_OLD (=1: as before)
+Bool Locomotor::ra3LocoDeadOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOCODEAD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

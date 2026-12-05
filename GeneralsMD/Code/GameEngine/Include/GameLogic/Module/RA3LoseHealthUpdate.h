@@ -34,6 +34,7 @@
 #include "Common/AsciiString.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/DamageModule.h"	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5) HealthTrigger's wakes
 
 #include <vector>
 
@@ -45,12 +46,13 @@ public:
 	DeathType m_deathType = DEATH_NORMAL;
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
+	Real m_ra3HealthTrigger = 0.1f;	///< OpenCNC (rules 4, E153 12-05, BHR-5) RA3HealthTrigger (the data's, as it holds it; the schema's 10 %)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3LoseHealthUpdate : public UpdateModule
+class RA3LoseHealthUpdate : public UpdateModule, public DamageModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LoseHealthUpdate, "RA3LoseHealthUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3LoseHealthUpdate, RA3LoseHealthUpdateModuleData )
@@ -60,4 +62,23 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+
+	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5 / R45C-6; 6F35F0 / 6F36D0 / 6F3820 / 6F3890 E1 + E2;
+	// claude_docs/pkg9_1205.md) GGC_RA3_LOSEHEALTH_TICK_OLD unset: asleep from birth; its toggle state's Module list wakes it the
+	// next frame (asleep for good on leaving); DPS / 15 every frame while validated, else a look again in 15 frames; damage wakes
+	// it the next frame (asleep, validated, HealthTrigger > health / max), healing (awake, health / max > HealthTrigger) keeps it
+	// up or puts it to sleep for good (not validated). =1: every 5 frames from birth, as before
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DAMAGE); }
+	virtual DamageModuleInterface* getDamage() override { return this; }
+	virtual void onDamage( DamageInfo *damageInfo ) override;
+	virtual void onHealing( DamageInfo *damageInfo ) override;
+	virtual void onBodyDamageStateChange( const DamageInfo *, BodyDamageType, BodyDamageType ) override {}
+	static Bool ra3TickOn();
+	/// (70B170) a toggle state's Module list naming it: on, the next frame; off, asleep for good
+	static void ra3ListWake( Object *obj, Bool on );
+
+private:
+	UpdateSleepTime ra3Tick();
+	Bool ra3Validated() const;
+	Real ra3HealthRatio() const;
 };

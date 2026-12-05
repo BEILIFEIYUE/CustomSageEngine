@@ -3446,6 +3446,11 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	s += "  TurnPivotOffset = " + num(std::max(-1.0f, std::min(1.0f, f("TurnPivotOffset")))) + "\n";
 	s += std::string("  HasSuspension = ") + (b("HasSuspension") ? "Yes" : "No") + "\n";
 	s += std::string("  CanMoveBackwards = ") + (b("CanMoveBackward") ? "Yes" : "No") + "\n";
+	// OpenCNC (rules 4, E153 12-05, package 9: LC-5 / M-20 / R37-32; 7DCFD0's gate on the current locomotor's +371, E1 dlayer37)
+	// LocomotorWorksWhenDead (the aircraft's and drones', Yuriko's: 21 templates): RA3LocomotorWorksWhenDead, read under rules 4
+	// only (Locomotor::ra3LocoDeadOn; not the engine's key: rules 3 kept). GGC_RA3_LOCODEAD_OLD=1: not, as before
+	if (b("LocomotorWorksWhenDead"))
+		s += "  RA3LocomotorWorksWhenDead = Yes\n";
 	// (R11.3) the reverse move order: it drives backwards all the way, at ReverseMoveSpeed (75%: a part of its speed)
 	if (b("CanReverseMove"))
 	{
@@ -4113,6 +4118,59 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	s += "  End\n";
 	(void)id;
 	return s;
+}
+
+/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 7CB660 -> 70B170 E1 + E2; claude_docs/pkg9_1205.md) a
+/// ToggleState's Module list: the modules it wakes the next frame on entering (asleep for good on leaving). Read of them: a
+/// SwitchLocomotorUpdate (" SWITCHLOCO:<its set>:<MinimumHealth as the data holds it>:<trunc(15 x UpdatePeriod)>", 7AC2B0 / 7BC7D0:
+/// the Kirov's afterburners) and a LoseHealthUpdate (" WAKE:LOSEHEALTH", 6F36D0). Used under rules 4 only (GGC_RA3_SWITCHLOCO_OLD /
+/// GGC_RA3_LOSEHEALTH_TICK_OLD). Appended to out. Not inlined, as the two below: their temporaries stay out of Importer::object's
+/// frame (~155 KB a level, recursive; the yard's chain 6 deep: xmake z_generals /STACK, E153 12-05)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3ToggleModuleTokens(std::string &out, const TokenObject &t, const TokenObject &ts)
+{
+	for (const TokenObject &mod : ts.list("Module"))
+		for (const TokenObject &b : t.list("Behaviors"))
+		{
+			if (b.getU32("id") == 0 || b.getU32("id") != mod.getU32("ModuleId"))
+				continue;
+			if (b.isType("SwitchLocomotorUpdate"))
+			{
+				std::string set;
+				const int ls = b.getInt("LocomotorSet", -1);
+				for (const EnumName *e = LocomotorSetTypeNames; e->name; ++e)
+					if (e->value == ls && ls >= 0)
+						set = e->name;
+				if (!set.empty())
+					out += " SWITCHLOCO:" + set + ":" + rawNum(b.getFloat("MinimumHealth")) + ":" +
+						   std::to_string((long long)(b.getFloat("UpdatePeriod", 1.0f) * 15.0f));
+			}
+			else if (b.isType("LoseHealthUpdate"))
+				out += " WAKE:LOSEHEALTH";
+		}
+}
+
+/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13) a ShipSlowDeathBehavior's RA3ShipSlowDeath line (its DestructionDelay in
+/// seconds as the data holds it), appended to e; nothing for another slow death. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3ShipSlowDeathLine(std::string &e, const TokenObject &m)
+{
+	if (m.isType("ShipSlowDeathBehavior"))
+		e += "    RA3ShipSlowDeath = " + rawNum(m.getFloat("DestructionDelay")) + "\n";
+}
+
+/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5) a LoseHealthUpdate's RA3HealthTrigger line (HealthTrigger as the data holds
+/// it, the schema's 10 % without one), appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3HealthTriggerLine(std::string &behaviors, const TokenObject &m)
+{
+	behaviors += "    RA3HealthTrigger = " + rawNum(m.getFloat("HealthTrigger", 0.1f)) + "\n";
 }
 
 std::string Importer::object(const Asset &go)
@@ -4989,7 +5047,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = CreateObjectDie ModuleTag_RA3CreateDie" + std::to_string(++createDies) + "\n" + mux + upgrades +
 				             "    CreationList = " + name + "\n  End\n";
 		}
-		else if (m.isType("SlowDeathBehavior"))
+		else if (m.isType("SlowDeathBehavior") || m.isType("ShipSlowDeathBehavior"))
 		{
 			// (R5.11) a death that takes a while (the infantry's): the engine's SlowDeathBehavior, chosen among those its
 			// DieMuxData takes by ProbabilityModifier; it sinks (SinkRate, a Velocity: stored as a second's / 5) after
@@ -5013,6 +5071,12 @@ std::string Importer::object(const Asset &go)
 			e += "    SinkRate = " + num(m.getFloat("SinkRate") * 5.0f) + "\n";
 			e += "    DestructionDelay = " + ms("DestructionDelay") + "\n";
 			e += "    DestructionDelayVariance = " + ms("DestructionDelayVariance") + "\n";
+			// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13 / R46B-16 / R45C-10 / R45C-11; 705020 / 7D1DE0 / 7D1EB0 E1 + E2,
+			// claude_docs/pkg9_1205.md) a ShipSlowDeath (only the Kirov's wrecks SovietBomberAircraft_Dying / _Special_Dying): the
+			// same slow death with RA3ShipSlowDeath = its DestructionDelay in seconds as the data holds it (7D1DE0's turn rate).
+			// Inert but under rules 4 (SlowDeathBehavior::ra3ShipOn; GGC_RA3_SHIP_SLOWDEATH_OLD=1: inert, as before). A helper
+			// appending (ra3ShipSlowDeathLine): Importer::object's frame not made bigger
+			ra3ShipSlowDeathLine(e, m);
 			if (m.getBool("Fade"))
 				e += "    RA3Fade = Yes\n    RA3FadeTime = " + ms("FadeTime") + "\n    RA3FadeDelay = " + ms("FadeDelay") + "\n";
 			if (m.getFloat("FlingForce") > 0)
@@ -5760,6 +5824,10 @@ std::string Importer::object(const Asset &go)
 			// RA3LoseHealthUpdate (HealthTrigger: not yet)
 			behaviors += "  Behavior = RA3LoseHealthUpdate ModuleTag_RA3LoseHealth\n";
 			behaviors += "    DamagePerSecond = " + num(m.getFloat("DamagePerSecond", 100)) + "\n";
+			// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5 / R45C-6; 6F3820 / 6F3890 E1) HealthTrigger as the data holds it
+			// (the Kirov's 0 %, the Dreadnought's 101 %): RA3HealthTrigger, read under rules 4 only (GGC_RA3_LOSEHEALTH_TICK_OLD;
+			// ra3HealthTriggerLine: Importer::object's frame not made bigger)
+			ra3HealthTriggerLine(behaviors, m);
 			behaviors += std::string("    DeathType = ") + deathType(m.getInt("DeathType", 1)) + "\n";
 			const TokenObject validation = m.object("ObjectStatusValidation");
 			if (validation.valid())
@@ -7302,6 +7370,8 @@ std::string Importer::object(const Asset &go)
 						locoSet = "NORMAL_UPGRADED";
 					if (!locoSet.empty())
 						state += " LOCOMOTOR:" + locoSet;
+					// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6) the state's Module list (ra3ToggleModuleTokens)
+					ra3ToggleModuleTokens(state, t, ts);
 					size_t from = 0;
 					while (from < conditions.size())
 					{

@@ -2758,9 +2758,28 @@ Bool spotRoundOwner( Object *obj, const Object *target, const Coord3D &point, Co
 }
 
 /// 7F5160 (f3e22.c E1): only for an owner of KindOf 282 CARPET_BOMBER (template +224 0x4000000): 691120 -> 690F20
-/// (Generals' Pathfinder::adjustDestination, with AI+508) on the machine's point. Not ours: no CARPET_BOMBER (not
-/// imported; the carpet bombers are F10's aircraft): never
-Bool carpetBomberSpot( Object *obj, const Coord3D &point, Coord3D *spot ) { return false; }
+/// (Generals' Pathfinder::adjustDestination, with AI+508) on the machine's point. OpenCNC (rules 4, E153 12-05, package 9 Kirov:
+/// KB-10 / R43C-13 / T24-1, E1 + E2 + E3; claude_docs/pkg9_1205.md) a CARPET_BOMBER (its RA3KindOf: the Kirov) takes the machine's
+/// point snapped where its locomotors may be (Pathfinder::adjustGoalNearestRA3, no pick: 690F20 with 0) as its spot: attackSpot then
+/// tries neither 82B560 nor 82B7D0 (t24: the target's 20-unit cell point, the Kirov over it, its bombs by the turret's BlindFire).
+/// STAND-IN: 690F20's air branch as our adjustGoalNearestRA3's (E0, KB-10's note). GGC_RA3_CARPET_BOMBER_OLD=1: never, as before
+Bool carpetBomberSpot( Object *obj, const Coord3D &point, Coord3D *spot )
+{
+	static const Int s_carpetBomber = ThingTemplate::ra3KindOfBit( "CARPET_BOMBER" );
+	if ( s_carpetBomber < 0 || obj == nullptr || spot == nullptr || !Pathfinder::ra3Rules4Game() ||
+		!obj->getTemplate()->hasRA3KindOfBit( s_carpetBomber ) )
+		return false;
+	if ( GGC_LOGIC_ENV("GGC_RA3_CARPET_BOMBER_OLD") && GGC_LOGIC_ENV("GGC_RA3_CARPET_BOMBER_OLD")[0] == '1' )
+		return false;
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr )
+		return false;
+	Coord3D p = point;
+	if ( !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getLocomotorSet(), &p, FALSE ) )
+		return false;
+	*spot = p;
+	return true;
+}
 
 /// 82B930's attack spot (IDA round 22 A 22.1.6 / change 12, f3e22.c E1): 7F5160, then 82B560, then 82B7D0; the first
 /// that finds one gives it. GGC_RA3_ATTACK_SPOT_OLD=1: none (Generals' attack path, F3-1's stand-in 1)

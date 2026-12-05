@@ -1,0 +1,23 @@
+# Package 9A (E153 12-05, claude_docs/pkg9_1205.md): the Kirov's attack spot, KB-10 / R43C-13 (7F5160 -> 691120 -> 690F20, E1 + E2;
+# KindOf 282 CARPET_BOMBER) and t24 / t43k (T24-1..3, E3: t24 f5559-5685 / f6097-6366): the attack path's end is the target's
+# 20-unit cell point (20 round(x / 20) + 1, 20 round(y / 20) + 1), 7-13 from the building's middle; the Kirov flies there and hovers
+# over it; its first bomb at 100 (the turret's BlindFireDistance), then every 14-17 frames. Ours, GGC_RA3_CARPET_BOMBER_OLD unset: the
+# machine's point snapped (Pathfinder::adjustGoalNearestRA3, no pick); =1 (HEAD): over the building's exact middle.
+# A construction yard (it outlasts the run in). Lines marked (cal) take the first run's numbers (report only until then).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn kv me SovietBomberAircraft near start -700 0 facing 0
+0: spawn cy enemy AlliedConstructionYard near start -100 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+every 10: report kv cy
+150: kv attack cy
+# (cal) where it ends (the Kirov flies 2 a frame: there by t 450; cal aa3b): new at 1426.8 1985.0, 8.4 from the yard's middle (t24's
+# 7-13); =1 over the middle itself (0.0)
+1100: ifr4new GGC_RA3_CARPET_BOMBER_OLD expect kv distance at 1420 1980 > 5
+1100: ifr4new GGC_RA3_CARPET_BOMBER_OLD expect kv distance at 1420 1980 < 15
+1100: ifr4old GGC_RA3_CARPET_BOMBER_OLD expect kv distance at 1420 1980 < 1
+1100: expect kv alive
+1105: quit

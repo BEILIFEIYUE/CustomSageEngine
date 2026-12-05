@@ -52,6 +52,8 @@
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13)
+#include "GameLogic/AIPathfind.h"	// (rules 4, E153 12-05) Pathfinder::ra3Rules4Game
 
 
 const Real BEGIN_MIDPOINT_RATIO = 0.35f;
@@ -76,6 +78,7 @@ SlowDeathBehaviorModuleData::SlowDeathBehaviorModuleData()
 	m_ra3Fade = FALSE;
 	m_ra3FadeTime = 0;
 	m_ra3FadeDelay = 0;
+	m_ra3ShipSeconds = -1.0f;	// (rules 4, E153 12-05, NBM-13) not a ShipSlowDeath
 	// redundant.
 	//m_fx.clear();
 	//m_ocls.clear();
@@ -161,6 +164,7 @@ static void parseRA3Sound( INI* ini, void *instance, void * /*store*/, const voi
 		{ "RA3Fade",													INI::parseBool,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3Fade) },
 		{ "RA3FadeTime",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeTime) },
 		{ "RA3FadeDelay",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelay) },
+		{ "RA3ShipSlowDeath",									INI::parseReal,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3ShipSeconds) },	// (E153 12-05, NBM-13)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -185,6 +189,18 @@ SlowDeathBehavior::SlowDeathBehavior( Thing *thing, const ModuleData* moduleData
 	}
 
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+
+	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13 / R46B-16; 705020 sets +0x58 = 1 and wakes it the next frame, E1 + E2;
+	// claude_docs/pkg9_1205.md) a ShipSlowDeath (the Kirov's wreck) calls its own death the frame after it is made (update). Under
+	// rules 3, or GGC_RA3_SHIP_SLOWDEATH_OLD=1: asleep and inert (isDieApplicable), as before
+	m_ra3ShipPending = FALSE;
+	m_ra3ShipRate[0] = 0.0f;
+	m_ra3ShipRate[1] = 0.0f;
+	if (getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f && ra3ShipOn())
+	{
+		m_ra3ShipPending = TRUE;
+		setWakeFrame(getObject(), UPDATE_SLEEP(1));
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -355,6 +371,23 @@ void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 
 		doPhaseStuff(SDPHASE_INITIAL);
 
+		// OpenCNC (rules 4, E153 12-05, package 9 Kirov: R45C-10 / R46B-16; 7D1DE0 E1, after its base 7C4790 = the above) a
+		// ShipSlowDeath's two turn rates (about x, about z): pi / (15 x DestructionDelay s, 0: 1 s) x 0.5 a frame, each made negative
+		// by a draw (Rand_rangeInt(0, 1) == 1; SD-7); every frame from now (7D1EB0)
+		if (d->m_ra3ShipSeconds >= 0.0f && ra3ShipOn())
+		{
+			const Real secs = d->m_ra3ShipSeconds == 0.0f ? 1.0f : d->m_ra3ShipSeconds;
+			const Real frames = (Real)(15.0 * (double)secs);
+			const Real rate = (Real)(3.1415927 / (double)frames) * 0.5f;
+			m_ra3ShipRate[0] = rate;
+			m_ra3ShipRate[1] = rate;
+			if (GameLogicRandomValue(0, 1) == 1)
+				m_ra3ShipRate[0] = -0.0f - m_ra3ShipRate[0];
+			if (GameLogicRandomValue(0, 1) == 1)
+				m_ra3ShipRate[1] = -0.0f - m_ra3ShipRate[1];
+			setWakeFrame(obj, UPDATE_SLEEP_NONE);
+		}
+
 	}
 }
 
@@ -418,6 +451,28 @@ void SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime SlowDeathBehavior::update()
 {
+	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13 / R46B-16; 7D1EB0 E1 (deb39)) a ShipSlowDeath: the frame after it is
+	// made its own death (an UNRESISTABLE, NORMAL, lethal record to onDie = 792F40: DieMux, the slow death picked by a draw, begun);
+	// then each frame turned about x, then about z (ra3ShipTurn), the slow death's own steps as before (STAND-IN: the turn before
+	// them, the original's after; the same but the frame it goes)
+	if (getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f)
+	{
+		if (m_ra3ShipPending)
+		{
+			m_ra3ShipPending = FALSE;
+			if (!ra3ShipOn())
+				return UPDATE_SLEEP_FOREVER;
+			DamageInfo damage;
+			damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+			damage.in.m_deathType = DEATH_NORMAL;
+			damage.in.m_sourceID = INVALID_ID;
+			damage.in.m_kill = TRUE;
+			onDie(&damage);
+		}
+		if (!isSlowDeathActivated())
+			return UPDATE_SLEEP_FOREVER;
+		ra3ShipTurn();
+	}
 	//DEBUG_LOG(("updating SlowDeathBehavior %08lx",this));
 	DEBUG_ASSERTCRASH(isSlowDeathActivated(), ("hmm, this should not be possible"));
 
@@ -528,6 +583,38 @@ UpdateSleepTime SlowDeathBehavior::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13; claude_docs/pkg9_1205.md) GGC_RA3_SHIP_SLOWDEATH_OLD (=1: as before)
+Bool SlowDeathBehavior::ra3ShipOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIP_SLOWDEATH_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13; 7D1EB0 E1, deb39) the frame's turns of its matrix: rows 1 and 2 mixed by
+	the first rate (about the world's x), then rows 0 and 1 by the second (about z); its place kept; written back */
+void SlowDeathBehavior::ra3ShipTurn()
+{
+	Object *obj = getObject();
+	Matrix3D mx = *obj->getTransformMatrix();
+	const Real c1 = DETMATH_cosf(m_ra3ShipRate[0]), s1 = DETMATH_sinf(m_ra3ShipRate[0]);
+	for (Int k = 0; k < 3; ++k)
+	{
+		const Real r1 = mx[1][k], r2 = mx[2][k];
+		mx[1][k] = r1 * c1 - r2 * s1;
+		mx[2][k] = r2 * c1 + s1 * r1;
+	}
+	const Real c2 = DETMATH_cosf(m_ra3ShipRate[1]), s2 = DETMATH_sinf(m_ra3ShipRate[1]);
+	for (Int k = 0; k < 3; ++k)
+	{
+		const Real r0 = mx[0][k], r1 = mx[1][k];
+		mx[0][k] = c2 * r0 - r1 * s2;
+		mx[1][k] = r1 * c2 + s2 * r0;
+	}
+	obj->setTransformMatrix(&mx);
+}
+
+//-------------------------------------------------------------------------------------------------
 void SlowDeathBehavior::onDie( const DamageInfo *damageInfo )
 {
 	Object *obj = getObject();
@@ -594,13 +681,14 @@ void SlowDeathBehavior::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (OpenCNC, rules 4, E153 12-05, NBM-13) a ShipSlowDeath's own death due, its two turn rates */
 // ------------------------------------------------------------------------------------------------
 void SlowDeathBehavior::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -621,6 +709,14 @@ void SlowDeathBehavior::xfer( Xfer *xfer )
 
 	// flags
 	xfer->xferUnsignedInt( &m_flags );
+
+	// (OpenCNC, rules 4, E153 12-05, package 9 Kirov: NBM-13) a ShipSlowDeath's
+	if (version >= 2)
+	{
+		xfer->xferBool( &m_ra3ShipPending );
+		xfer->xferReal( &m_ra3ShipRate[0] );
+		xfer->xferReal( &m_ra3ShipRate[1] );
+	}
 
 }
 

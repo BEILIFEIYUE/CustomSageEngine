@@ -29,6 +29,9 @@
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "Common/LogicSwitch.h"	// (rules 4, E153 12-05, package 9 Kirov: BHR-5)
+#include "GameLogic/AIPathfind.h"	// (rules 4, E153 12-05) Pathfinder::ra3Rules4Game
+#include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05) HealthTrigger's ratio
 
 namespace
 {
@@ -45,6 +48,7 @@ void RA3LoseHealthUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "DeathType", INI::parseIndexList, TheDeathNames, offsetof(RA3LoseHealthUpdateModuleData, m_deathType) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3LoseHealthUpdateModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3LoseHealthUpdateModuleData, m_forbiddenStatus) },
+		{ "RA3HealthTrigger", INI::parseReal, nullptr, offsetof(RA3LoseHealthUpdateModuleData, m_ra3HealthTrigger) },	// (E153 12-05, BHR-5)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -53,7 +57,9 @@ void RA3LoseHealthUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3LoseHealthUpdate::RA3LoseHealthUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP(STEP_FRAMES));
+	// (rules 4, E153 12-05, BHR-5: 6F35F0 E1) asleep from birth till its toggle state's list wakes it; GGC_RA3_LOSEHEALTH_TICK_OLD=1:
+	// every 5 frames from birth, as before
+	setWakeFrame(getObject(), ra3TickOn() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(STEP_FRAMES));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -64,6 +70,8 @@ RA3LoseHealthUpdate::~RA3LoseHealthUpdate()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3LoseHealthUpdate::update()
 {
+	if (ra3TickOn())
+		return ra3Tick();	// (rules 4, E153 12-05, package 9 Kirov: BHR-5)
 	const RA3LoseHealthUpdateModuleData *d = getRA3LoseHealthUpdateModuleData();
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
@@ -81,6 +89,88 @@ UpdateSleepTime RA3LoseHealthUpdate::update()
 	damage.in.m_amount = d->m_damagePerSecond * (Real)STEP_FRAMES / (Real)LOGICFRAMES_PER_SECOND;
 	obj->attemptDamage(&damage);
 	return UPDATE_SLEEP(STEP_FRAMES);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5; claude_docs/pkg9_1205.md) GGC_RA3_LOSEHEALTH_TICK_OLD (=1: as before)
+Bool RA3LoseHealthUpdate::ra3TickOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOSEHEALTH_TICK_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LoseHealthUpdate::ra3ListWake( Object *obj, Bool on )
+{
+	static const NameKeyType key = NAMEKEY("RA3LoseHealthUpdate");
+	if (obj == nullptr)
+		return;
+	if (RA3LoseHealthUpdate *m = static_cast<RA3LoseHealthUpdate *>(obj->findUpdateModule(key)))
+		m->setWakeFrame(obj, on ? UPDATE_SLEEP(1) : UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3LoseHealthUpdate::ra3Validated() const
+{
+	const RA3LoseHealthUpdateModuleData *d = getRA3LoseHealthUpdateModuleData();
+	const Object *obj = getObject();
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(obj, st.str()))
+			return FALSE;
+	for (const AsciiString &st : d->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(obj, st.str()))
+			return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3LoseHealthUpdate::ra3HealthRatio() const
+{
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	const Real maxHealth = body != nullptr ? body->getMaxHealth() : 0.0f;
+	return maxHealth > 0.0f ? body->getHealth() / maxHealth : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, BHR-5; 6F36D0 E1) validated: UNRESISTABLE, its DeathType, DPS / trunc(15 x G) this frame, again the next; not: a look
+	again in trunc(15 x G) frames */
+UpdateSleepTime RA3LoseHealthUpdate::ra3Tick()
+{
+	const RA3LoseHealthUpdateModuleData *d = getRA3LoseHealthUpdateModuleData();
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	if (!ra3Validated())
+		return UPDATE_SLEEP(15);
+	DamageInfo damage;
+	damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+	damage.in.m_deathType = d->m_deathType;
+	damage.in.m_sourceID = obj->getID();
+	damage.in.m_amount = d->m_damagePerSecond / 15.0f;
+	obj->attemptDamage(&damage);
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, BHR-5; 6F3820 E1) hit: asleep (its wake later than the next frame), validated and HealthTrigger above health / max
+	-> the next frame */
+void RA3LoseHealthUpdate::onDamage( DamageInfo * )
+{
+	if (!ra3TickOn())
+		return;
+	if ((UnsignedInt)getWakeFrame() > 1 && ra3Validated() && getRA3LoseHealthUpdateModuleData()->m_ra3HealthTrigger > ra3HealthRatio())
+		setWakeFrame(getObject(), UPDATE_SLEEP(1));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, BHR-5; 6F3890 E1 + E2: the body's healing, 7650A8) healed: awake and health / max above HealthTrigger -> validated: the
+	next frame, else asleep for good */
+void RA3LoseHealthUpdate::onHealing( DamageInfo * )
+{
+	if (!ra3TickOn())
+		return;
+	if ((UnsignedInt)getWakeFrame() <= 1 && ra3HealthRatio() > getRA3LoseHealthUpdateModuleData()->m_ra3HealthTrigger)
+		setWakeFrame(getObject(), ra3Validated() ? UPDATE_SLEEP(1) : UPDATE_SLEEP_FOREVER);
 }
 
 //-------------------------------------------------------------------------------------------------

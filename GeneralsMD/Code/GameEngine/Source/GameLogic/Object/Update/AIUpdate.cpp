@@ -4255,7 +4255,10 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	{
 		m_curLocomotor->setPhysicsOptions(getObject());
 
-		if (isAiInDeadState() && !m_curLocomotor->getLocomotorWorksWhenDead())
+		// OpenCNC (rules 4, E153 12-05, package 9: LC-5 / M-20; 7DCFD0: !AI+1086 || the current locomotor's +371, E1 dlayer37) the dead's
+		// locomotor goes on with Red Alert 3's LocomotorWorksWhenDead too (Locomotor::ra3LocoDeadOn; GGC_RA3_LOCODEAD_OLD=1: not)
+		if (isAiInDeadState() && !m_curLocomotor->getLocomotorWorksWhenDead() &&
+			!(Locomotor::ra3LocoDeadOn() && m_curLocomotor->getRA3LocomotorWorksWhenDead()))
 		{
 			// now it's over, I'm dead, and I haven't done anything that I want,
 			// or, I'm still alive, and there's nothing I want to do

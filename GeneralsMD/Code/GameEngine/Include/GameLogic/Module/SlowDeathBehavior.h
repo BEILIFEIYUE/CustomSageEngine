@@ -93,6 +93,7 @@ public:
 	Bool							m_ra3Fade;				///< OpenCNC (Red Alert 3, V4 step 4): Fade: the drawable fades out, after FadeDelay over FadeTime
 	UnsignedInt				m_ra3FadeTime;		///< (frames)
 	UnsignedInt				m_ra3FadeDelay;		///< (frames)
+	Real							m_ra3ShipSeconds;	///< OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13) RA3ShipSlowDeath: a ShipSlowDeath, its DestructionDelay's seconds; below 0: not one
 
 	enum
 	{
@@ -157,7 +158,10 @@ public:
 	// SlowDeathBehaviorInterface
 	virtual void beginSlowDeath( const DamageInfo *damageInfo ) override;
 	virtual Int getProbabilityModifier( const DamageInfo *damageInfo ) const override;
-	virtual Bool isDieApplicable(const DamageInfo *damageInfo) const override { return getSlowDeathBehaviorModuleData()->m_dieMuxData.isDieApplicable(getObject(), damageInfo); }
+	// (OpenCNC, rules 4, E153 12-05, package 9 Kirov: NBM-13) a ShipSlowDeath but under rules 4 (ra3ShipOn): never (inert, as before)
+	virtual Bool isDieApplicable(const DamageInfo *damageInfo) const override { return !ra3ShipInert() && getSlowDeathBehaviorModuleData()->m_dieMuxData.isDieApplicable(getObject(), damageInfo); }
+	/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13 / R46B-16; claude_docs/pkg9_1205.md) GGC_RA3_SHIP_SLOWDEATH_OLD unset
+	static Bool ra3ShipOn();
 
 protected:
 
@@ -181,4 +185,8 @@ private:
 	Real				m_acceleratedTimeScale;		///<used to speedup deaths when needed to improve game performance.
 	UnsignedInt	m_flags;
 	UnsignedInt	m_ra3FadeStart;	///< OpenCNC (V4 step 4): when its fade starts (only for the eye: not saved; after a load, from then)
+	Bool				m_ra3ShipPending;		///< (rules 4, E153 12-05, NBM-13: 705020's +0x58) its own death due (the frame after birth)
+	Real				m_ra3ShipRate[2];		///< (rules 4, E153 12-05, NBM-13: 7D1DE0's +0x4C / +0x50) its turn a frame about x, about z
+	Bool ra3ShipInert() const { return getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f && !ra3ShipOn(); }
+	void ra3ShipTurn();	///< (rules 4, NBM-13: 7D1EB0) the frame's two turns
 };
