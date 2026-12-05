@@ -148,6 +148,9 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3OverChargePercent", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3OverChargePercent) },
 		{ "RA3ChargeRequired", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3ChargeRequired) },
 		{ "RA3ChargeForbidden", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3ChargeForbidden) },
+		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) its InvalidTargetsDeathUpdate (the importer)
+		{ "RA3InvalidTargetsDeath", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3InvalidTargetsDeath) },
+		{ "RA3InvalidStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3InvalidStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -441,6 +444,49 @@ void RA3WeaponStatuses::chargeReset(Object *obj)
 	TheGameLogic->friend_awakenUpdateModule(obj, ws, now + 1);
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E150 12-05, the OCL package 2 6B; claude_docs/oclpkg2_1205.md): see the header */
+Bool RA3WeaponStatuses::ra3BeaconDeathOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_BEACONDEATH_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3WeaponStatuses::ra3BeaconTake(Object *beacon, const std::vector<ObjectID> &targets)
+{
+	RA3WeaponStatuses *ws = beacon ? beacon->getRA3WeaponStatuses() : nullptr;
+	if (ws == nullptr || !ws->getRA3WeaponStatusesModuleData()->m_ra3InvalidTargetsDeath || !ra3BeaconDeathOn())
+		return;
+	ws->m_ra3BeaconTargets = targets;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	ws->m_ra3BeaconDue = now + 1;
+	TheGameLogic->friend_awakenUpdateModule(beacon, ws, ws->nextDue(now + 1));
+}
+
+/** 7AAD90 (E1): any of its targets there, alive (+0x471 bit 0 off) and without its InvalidStatus (none given: any of them) -> looked at
+	again in 15 frames (CAF9D0 = 15, E2); else (none left, or none given at all) it dies (79EA50 / 6, 1: UNRESISTABLE, NORMAL) */
+UnsignedInt RA3WeaponStatuses::ra3BeaconStep()
+{
+	Object *beacon = getObject();
+	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	if (!ra3BeaconDeathOn())
+		return 0;
+	for (ObjectID id : m_ra3BeaconTargets)
+	{
+		const Object *o = id != INVALID_ID ? TheGameLogic->findObjectByID(id) : nullptr;
+		if (o == nullptr || o->isEffectivelyDead())
+			continue;
+		Bool invalid = FALSE;
+		for (const AsciiString &s : d->m_ra3InvalidStatus)
+			invalid = invalid || isOn(o, s.str());
+		if (!invalid)
+			return TheGameLogic->getFrame() + 15;
+	}
+	if (!beacon->isEffectivelyDead())
+		beacon->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+	return 0;
+}
+
 /** 73C140 (R45C-3, E1 + E2): not valid (its ObjectStatusValidation) -> in 15 frames, nothing else; CHARGING -> the charge
 	(now - start) / F1 in [0, 1]; else OVERCHARGING -> (now - start) / F2 in [0, 1] x OCP + 1; else the start now and CHARGING on.
 	Then charged (>= 1) and CHARGING: OVERCHARGING from now, the next frame; full (>= OCP + 1): no more looks; else the next frame */
@@ -491,6 +537,8 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 	}
 	if (m_ra3ChargeDue != 0 && m_ra3ChargeDue < first)	// (E145 12-04, BHR-2) the charge's look too
 		first = m_ra3ChargeDue;
+	if (m_ra3BeaconDue != 0 && m_ra3BeaconDue < first)	// (E150 12-05, the OCL package 2 6B) the beacon's looks too
+		first = m_ra3BeaconDue;
 	return first;
 }
 
@@ -502,6 +550,15 @@ UpdateSleepTime RA3WeaponStatuses::update()
 	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2) its ChargeWeaponUpdate's look (73C140) first
 	if (m_ra3ChargeDue != 0 && m_ra3ChargeDue <= now)
 		m_ra3ChargeDue = ra3ChargeStep();
+	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) the InvalidTargetsDeathUpdate's look (7AAD90: each 15 frames once it has its
+	// targets); then it is due when the first of all is
+	if (m_ra3BeaconDue != 0 && m_ra3BeaconDue <= now)
+		m_ra3BeaconDue = ra3BeaconStep();
+	if (m_timedConditions.empty() && m_timedStatuses.empty() && m_ra3BeaconDue != 0)
+	{
+		const UnsignedInt due = nextDue(0xFFFFFFFFu);
+		return due > now ? UPDATE_SLEEP(due - now) : UPDATE_SLEEP_NONE;
+	}
 	if (m_timedConditions.empty() && m_timedStatuses.empty())	// (rules 4, E103: and no timed statuses)
 		return m_ra3ChargeDue ? UPDATE_SLEEP(m_ra3ChargeDue - now) : UPDATE_SLEEP_FOREVER;
 	UnsignedInt next = 0;
@@ -544,6 +601,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 	}
 	if (m_ra3ChargeDue != 0 && (next == 0 || m_ra3ChargeDue < next))	// (E145 12-04, BHR-2)
 		next = m_ra3ChargeDue;
+	if (m_ra3BeaconDue != 0 && (next == 0 || m_ra3BeaconDue < next))	// (E150 12-05, the OCL package 2 6B)
+		next = m_ra3BeaconDue;
 	return next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;
 }
 
@@ -569,7 +628,7 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 5;	// (E145 12-04, BHR-2: 5, the charge)
+	XferVersion currentVersion = 6;	// (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -607,6 +666,16 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 		xfer->xferReal( &m_ra3Charge );
 		xfer->xferUnsignedInt( &m_ra3ChargeStart );
 		xfer->xferUnsignedInt( &m_ra3ChargeDue );
+	}
+	if (version >= 6)	// (E150 12-05, the OCL package 2 6B)
+	{
+		UnsignedShort count = (UnsignedShort)m_ra3BeaconTargets.size();
+		xfer->xferUnsignedShort( &count );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3BeaconTargets.assign(count, INVALID_ID);
+		for (ObjectID &id : m_ra3BeaconTargets)
+			xfer->xferObjectID( &id );
+		xfer->xferUnsignedInt( &m_ra3BeaconDue );
 	}
 }
 

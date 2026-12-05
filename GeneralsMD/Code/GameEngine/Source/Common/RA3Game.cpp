@@ -98,6 +98,7 @@
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3Chrono.h"	// OpenCNC (rules 4, E146 12-04) the chrono stores' markers, imported last
+#include "GameLogic/Module/RA3PlayerPowers.h"	// OpenCNC (E150 12-05, the OCL package 2) the scenario's flungto
 #include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -4043,6 +4044,34 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s idfrom %s %.0f %s %s%s", w[1].c_str(), w[3].c_str(), v, w[4].c_str(), w[5].c_str(),
 					 other ? "" : " (no such unit)");
 			expectResult(c, other != nullptr && compare(v, w[4], (Real)atof(w[5].c_str())), text);
+			return;
+		}
+		// OpenCNC (E150 12-05, the OCL package 2; reads only) flungto at|near <place> <cmp> <d>: how far (2D) the place its RA3FlungUpdate
+		// flies to is from there (the Proton Collider's beams: OC-7); producer <unit>|none: its producer is that unit (none: it has none: OC-10)
+		if (what == "flungto" && w.size() >= 6 && (w[3] == "at" || w[3] == "near"))
+		{
+			size_t k = 3;
+			Coord3D at;
+			const RA3FlungUpdate *fl = RA3FlungUpdate::of(o);
+			if (fl == nullptr || !parseWhere(w, k, at) || w.size() < k + 2)
+			{
+				snprintf(text, sizeof(text), "%s flungto (%s)", w[1].c_str(), fl == nullptr ? "not flung" : "no such place");
+				expectResult(c, false, text);
+				return;
+			}
+			const Real dx = fl->ra3To().x - at.x, dy = fl->ra3To().y - at.y;
+			const Real d = sqrtf(dx * dx + dy * dy);
+			snprintf(text, sizeof(text), "%s flungto %.2f %.2f: to %.0f %.0f %.2f %s %s", w[1].c_str(), fl->ra3To().x, fl->ra3To().y, at.x, at.y, d,
+					 w[k].c_str(), w[k + 1].c_str());
+			expectResult(c, compare(d, w[k], (Real)atof(w[k + 1].c_str())), text);
+			return;
+		}
+		if (what == "producer" && w.size() >= 4)
+		{
+			const Object *p = w[3] == "none" ? nullptr : unitByName(w[3]);
+			const Bool ok = w[3] == "none" ? o->getProducerID() == INVALID_ID : (p != nullptr && o->getProducerID() == p->getID());
+			snprintf(text, sizeof(text), "%s producer %u (%s)", w[1].c_str(), (unsigned)o->getProducerID(), w[3].c_str());
+			expectResult(c, ok, text);
 			return;
 		}
 		if ((what == "z" || what == "id") && w.size() >= 5)

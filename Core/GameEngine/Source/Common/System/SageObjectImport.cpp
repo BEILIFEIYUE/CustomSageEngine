@@ -2549,6 +2549,12 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		c += "    AngleMin = " + num(n.floatAt(angle)) + "\n    AngleMax = " + num(n.floatAt(angle + 4)) + "\n";
 		if (const uint32_t at = n.offset("DistanceAtTarget"))
 			c += "    LandMin = " + num(n.floatAt(at)) + "\n    LandMax = " + num(n.floatAt(at + 4)) + "\n";
+		// OpenCNC (rules 4, E150 12-05, OC-7 / OC-5 (d); 75D740, E1) UsePrimaryObjectForOffsets; DistanceAtTarget given (without it the
+		// original lands at the centre and draws nothing); read only under rules 4 (GGC_RA3_FLING_PRIMARY_OLD)
+		if (n.getBool("UsePrimaryObjectForOffsets"))
+			c += "    RA3UsePrimaryForOffsets = Yes\n";
+		if (n.offset("DistanceAtTarget"))
+			c += "    RA3HasLandDistance = Yes\n";
 		// (P2) the curve's speed: a sample (a logic frame) as it is; GGC_RA3_BALLISTIC_OLD=1: halved, as when the logic ran
 		// at 30 frames a second (a straight flight)
 		c += "    Speed = " + num(n.getFloat("Speed") * (ballisticOldImport() ? 0.5f : 1.0f)) + "\n";
@@ -2717,6 +2723,20 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		}
 		if (option("OFFSET_IN_LOCAL_SPACE"))
 			c += "    RA3OffsetLocal = Yes\n";
+		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6A; claude_docs/oclpkg2_1205.md) keys read under rules 4 only (each by its switch;
+		// nothing written before changes). (OC-6; 7BF320, E1) DispositionIntensity (GGC_RA3_OCL_FORCE_OLD); (OC-9; 7C0650)
+		// PRESERVE_LAYER (GGC_RA3_OCL_LAYER_OLD); (OC-10; 7C0650) DONT_SET_PRODUCER (GGC_RA3_OCL_PRODUCER_OLD); (OC-5 (e); 7BF320)
+		// MinForceYaw / MaxForceYaw when the data gives them (none does: 0 / 359d; GGC_RA3_OCL_DRAWS_OLD)
+		if (n.getFloat("DispositionIntensity") != 0)
+			c += "    RA3DispositionIntensity = " + num(n.getFloat("DispositionIntensity")) + "\n";
+		if (option("PRESERVE_LAYER"))
+			c += "    RA3PreserveLayer = Yes\n";
+		if (option("DONT_SET_PRODUCER"))
+			c += "    RA3NoProducer = Yes\n";
+		if (n.has("MinForceYaw"))
+			c += "    RA3MinForceYaw = " + num(n.getFloat("MinForceYaw") * 180.0f / kPi) + "\n";
+		if (n.has("MaxForceYaw"))
+			c += "    RA3MaxForceYaw = " + num(n.getFloat("MaxForceYaw") * 180.0f / kPi) + "\n";
 		// (OC-4; 7BF320, E1) its facing when it is not LIKE_EXISTING's: ABSOLUTE_ANGLE, RELATIVE_ANGLE (DispositionAngle), none
 		// (not set); SPAWN_AROUND (no data): not yet
 		if (!disp("LIKE_EXISTING") && !disp("SPAWN_AROUND"))
@@ -8202,6 +8222,17 @@ std::string Importer::object(const Asset &go)
 		}
 		if (!initial.empty())
 			behaviors += "    Initial =" + initial + "\n";
+		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11, R45A-13; 7AAD90, E1) its InvalidTargetsDeathUpdate (InvalidStatus):
+		// kept by this module (no module of its own: the pool table stays 790); read only under rules 4 (GGC_RA3_PP_BEACONDEATH_OLD)
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("InvalidTargetsDeathUpdate"))
+			{
+				behaviors += "    RA3InvalidTargetsDeath = Yes\n";
+				const std::string invalid = flagNames(m.getFlags("InvalidStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!invalid.empty())
+					behaviors += "    RA3InvalidStatus = " + invalid + "\n";
+				break;
+			}
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; R45C-3: 6F0F10 / 73C140, E1 + E2) a ChargeWeaponUpdate (the
 		// Wave-force tower's): its frames as the original takes them, trunc(trunc(seconds) x 15), its OverChargePercent and its
 		// ObjectStatusValidation; kept by this module (no module of its own: the pool table stays 790); read only under rules 4

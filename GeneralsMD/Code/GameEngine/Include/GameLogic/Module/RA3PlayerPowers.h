@@ -161,6 +161,8 @@ public:
 	/// its physics in Red Alert 3's ballistic flight: along the physics' curve (757840: apex 0.5, `speed` a sample's arc;
 	/// held still while it waits)
 	void launch(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0);
+	/// OpenCNC (E150 12-05, the OCL package 2: the scenario's "expect <a> flungto"; reads only) where it flies to
+	const Coord3D &ra3To() const { return m_to; }
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;

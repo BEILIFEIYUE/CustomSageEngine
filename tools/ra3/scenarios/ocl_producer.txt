@@ -1,0 +1,19 @@
+# Rules 4, the OCL package 2 6A (E150 12-05; OC-10: 7C0650, E1): DONT_SET_PRODUCER (OCL_BalloonAttack_Level1: BalloonBombEffectLvl1).
+# New (GGC_RA3_OCL_PRODUCER_OLD not 1): the effect has no producer; =1: the spell book (as before).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Allies
+0: anchor at 1520 1980
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_AdvancedMissilePacks
+3: protocol PlayerTech_Japan_FinalSquadron_Rank1
+4: protocol PlayerTech_Japan_NavalPower
+5: protocol PlayerTech_Japan_Ambush
+6: protocol PlayerTech_Japan_BalloonAttack_Rank1
+8: expect spellbook canuse RA3_SpecialPowerJapanBalloonAttack_L1
+20: spellbook ability RA3_SpecialPowerJapanBalloonAttack_L1 near start 310 900
+22: expect objects BalloonBombEffectLvl1 = 1
+22: find be BalloonBombEffectLvl1 near start 310 900
+22: ifr4new GGC_RA3_OCL_PRODUCER_OLD expect be producer none
+22: ifr4old GGC_RA3_OCL_PRODUCER_OLD expect be producer spellbook
+30: quit

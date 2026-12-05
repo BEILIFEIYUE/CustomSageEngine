@@ -40,6 +40,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/OCLSpecialPower.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) InvalidTargetsDeathUpdate
 #include "Common/GlobalData.h"	// (rules 4, E133 12-01: the path line)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -207,6 +208,8 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 		return;
 #endif
 
+	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) the ids its OCL gives out from here (784940 hears each object made)
+	const ObjectID ra3First = TheGameLogic->getObjectIDCounter();
 	const ObjectCreationList* ocl = findOCL();
 
 	// at what point will the "deliverer" come in
@@ -294,9 +297,23 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 		}
 	}
 
+	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B; R45A-13: 784940 -> 770720, E1) each object its OCL made (784940 hears them;
+	// ours, STAND-IN: the ids given out meanwhile), kept for its DestinationOCL. GGC_RA3_PP_BEACONDEATH_OLD=1: not
+	std::vector<ObjectID> ra3Made;
+	if( RA3WeaponStatuses::ra3BeaconDeathOn() )
+		for( ObjectID id = ra3First; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
+			if( TheGameLogic->findObjectByID( id ) != nullptr )
+				ra3Made.push_back( id );
+	const ObjectID ra3DestFirst = TheGameLogic->getObjectIDCounter();
 	// OpenCNC (Red Alert 3, R6.7): DestinationOCL, always at the target (the beacon where the protocol strikes)
 	if( modData->m_ra3DestinationOCL )
 		ObjectCreationList::create( modData->m_ra3DestinationOCL, getObject(), &targetCoord, &targetCoord, angle );
+	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B; 784940 -> 770720, E1) its DestinationOCL's objects with an InvalidTargetsDeathUpdate
+	// get the ids its OCL made (the Desolator airstrike's beacon: its bomber). GGC_RA3_PP_BEACONDEATH_OLD=1: not
+	if( RA3WeaponStatuses::ra3BeaconDeathOn() )
+		for( ObjectID id = ra3DestFirst; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
+			if( Object *made = TheGameLogic->findObjectByID( id ) )
+				RA3WeaponStatuses::ra3BeaconTake( made, ra3Made );
 }
 
 // ------------------------------------------------------------------------------------------------

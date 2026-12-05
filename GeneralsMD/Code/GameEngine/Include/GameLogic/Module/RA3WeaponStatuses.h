@@ -59,6 +59,10 @@ public:
 	Real m_ra3OverChargePercent = 0.0f;	///< OverChargePercent (0.4: 40 %)
 	std::vector<AsciiString> m_ra3ChargeRequired;	///< ObjectStatusValidation RequiredStatus
 	std::vector<AsciiString> m_ra3ChargeForbidden;	///< ObjectStatusValidation ForbiddenStatus
+	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11; R45A-13) its InvalidTargetsDeathUpdate's data, kept by this module (no
+	// module of its own: the pool table stays 790); read only under rules 4
+	Bool m_ra3InvalidTargetsDeath = FALSE;	///< it has an InvalidTargetsDeathUpdate
+	std::vector<AsciiString> m_ra3InvalidStatus;	///< its InvalidStatus
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -122,6 +126,11 @@ public:
 	static Real chargeOf(const Object *obj);
 	/// 6F0ED0's reset: 177 / 178 off, the charge 0 from now, looked at the next frame
 	static void chargeReset(Object *obj);
+	/// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B; R45A-13: 784940 -> 770720 / 7AAD90, E1) a DestinationOCL's object with an
+	/// InvalidTargetsDeathUpdate gets the ids its power's OCL made: looked at the next frame, then every 15; none of them there, alive
+	/// and without its InvalidStatus -> it dies. GGC_RA3_PP_BEACONDEATH_OLD=1: nothing
+	static void ra3BeaconTake(Object *beacon, const std::vector<ObjectID> &targets);
+	static Bool ra3BeaconDeathOn();	///< rules 4 and GGC_RA3_PP_BEACONDEATH_OLD not 1
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
@@ -136,4 +145,8 @@ private:
 	/// (rules 4, E103) the first frame the module must run for its timed items: first, or a timed status's start / end before it
 	UnsignedInt nextDue(UnsignedInt first) const;
 	Bool m_powersOnlyLow = FALSE;	///< (rules 4, result-A package 3 D) setRA3PowersOnlyLow
+	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) (saved, version 6; not in the CRC)
+	std::vector<ObjectID> m_ra3BeaconTargets;	///< the InvalidTargetsDeathUpdate's ids
+	UnsignedInt m_ra3BeaconDue = 0;	///< the frame it looks next (0: none)
+	UnsignedInt ra3BeaconStep();	///< 7AAD90: the frame it is due again (0: not)
 };

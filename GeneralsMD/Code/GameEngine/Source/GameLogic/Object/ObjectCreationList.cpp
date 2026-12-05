@@ -95,6 +95,12 @@ static Bool ra3OclBusyOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_BUSY_OLD
 static Bool ra3OclInheritOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_INHERIT_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 static Bool ra3OclAngleOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_ANGLE_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 static Bool ra3OclNuggetOrderOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_NUGGET_ORDER_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+// OpenCNC (rules 4, E150 12-05, the OCL package 2 6A; claude_docs/oclpkg2_1205.md): its switches (not set: the new ways)
+static Bool ra3FlingPrimaryOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_FLING_PRIMARY_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclForceOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_FORCE_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclDrawsOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_DRAWS_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclLayerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_LAYER_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+static Bool ra3OclProducerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_PRODUCER_OLD"); return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 /// (OC-4) RA3AngleMode: none given (the engine's disposition decides), ABSOLUTE_ANGLE, RELATIVE_ANGLE, none of Red Alert 3's
 /// facings (not set)
 enum { RA3_ANGLE_UNSET = 0, RA3_ANGLE_ABSOLUTE, RA3_ANGLE_RELATIVE, RA3_ANGLE_NONE };
@@ -627,6 +633,27 @@ static void calcRandomForce(Real minMag, Real maxMag, Real minPitch, Real maxPit
 	force->z = v.Z;
 }
 
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E150 12-05, OC-5 (e); 7BF320 -> its random force, E1: ocl_audit_1130-cont 3-5) RANDOM_FORCE as the original
+// draws it: its yaw minYaw..maxYaw (MinForceYaw..MaxForceYaw, 0..359d, plus the source's facing: the caller), its pitch, its size
+static void ra3CalcRandomForce(Real minMag, Real maxMag, Real minYaw, Real maxYaw, Real minPitch, Real maxPitch, Coord3D* force)
+{
+	Real angle = GameLogicRandomValueReal(minYaw, maxYaw);
+	Real pitch = GameLogicRandomValueReal(minPitch, maxPitch);
+	Real mag = GameLogicRandomValueReal(minMag, maxMag);
+
+	Matrix3D mtx(1);
+	mtx.Scale(mag);
+	mtx.Rotate_Z(angle);
+	mtx.Rotate_Y(-pitch);
+
+	Vector3 v = mtx.Get_X_Vector();
+
+	force->x = v.X;
+	force->y = v.Y;
+	force->z = v.Z;
+}
+
 
 //-------------------------------------------------------------------------------------------------
 class ApplyRandomForceNugget : public ObjectCreationNugget
@@ -735,6 +762,9 @@ public:
 		                                                             : ThePlayerList->getNeutralPlayer()->getDefaultTeam();
 		// (R6.8) round the target (a weapon's OCL made at the shooter: its secondary place is where the shot goes)
 		const Coord3D &target = secondary ? *secondary : *primary;
+		// OpenCNC (rules 4, E150 12-05, OC-7 / OC-5 (d)) the original's way (ra3Create). GGC_RA3_FLING_PRIMARY_OLD=1: as before
+		if (ra3FlingPrimaryOn())
+			return ra3Create(tt, team, primaryObj, target);
 		Object *first = nullptr;
 		for (Int i = 0; i < m_count; ++i)
 		{
@@ -766,6 +796,57 @@ public:
 		return first;
 	}
 
+	/// OpenCNC (rules 4, E150 12-05, OC-7 / OC-5 (d); 7799B0 -> 75D740, E1: R43B-6, ocl_tools/f_fling.c) each one as the original's: its
+	/// distance, then its angle (the degrees taken to radians before the draw); from the centre (the place it is called at: the shot's)
+	/// at them, plus Offset (not turned), z the centre's plus Offset's (not the ground's); UsePrimaryObjectForOffsets: moved a quarter of
+	/// the way to the primary object (the shooter: the Proton Collider), xy only; made (its roll); the landing: with DistanceAtTarget at
+	/// its own angle (UsePrimary: the five beams' pentagon) or at Rand(0, 360) taken as radians (the original's, kept: oclpkg2 bugs),
+	/// DistanceAtTarget away, z the centre's; without, the centre itself and no draws
+	Object *ra3Create(const ThingTemplate *tt, Team *team, const Object *primaryObj, const Coord3D &center) const
+	{
+		Object *first = nullptr;
+		for (Int i = 0; i < m_count; ++i)
+		{
+			const Real d = GameLogicRandomValueReal(m_distanceMin, m_distanceMax);
+			const Real a = GameLogicRandomValueReal(m_angleMin * (PI / 180.0f), m_angleMax * (PI / 180.0f));
+			Coord3D from;
+			from.x = center.x + DETMATH_cosf(a) * d + m_offset.x;
+			from.y = center.y + DETMATH_sinf(a) * d + m_offset.y;
+			from.z = center.z + m_offset.z;
+			if (m_ra3UsePrimary && primaryObj != nullptr)
+			{
+				const Coord3D &p = *primaryObj->getPosition();
+				const Real dx = p.x - center.x, dy = p.y - center.y, dz = p.z - center.z;
+				const Real len2 = dx * dx + dz * dz + dy * dy;
+				const Real k = sqrtf(len2) * 0.25f;
+				const Real inv = len2 != 0.0f ? 1.0f / sqrtf(len2) : 0.0f;
+				from.x += dx * inv * k;
+				from.y += dy * inv * k;
+			}
+			Object *obj = TheThingFactory->newObject(tt, team);
+			if (!obj)
+				continue;
+			Coord3D to = center;
+			if (m_ra3HasLand)
+			{
+				const Real la = m_ra3UsePrimary ? a : GameLogicRandomValueReal(0.0f, 360.0f);
+				const Real ld = GameLogicRandomValueReal(m_landMin, m_landMax);
+				to.x += DETMATH_cosf(la) * ld;
+				to.y += DETMATH_sinf(la) * ld;
+			}
+			obj->setProducer(primaryObj);
+			obj->setPosition(&from);
+			obj->setOrientation(DETMATH_atan2f(to.y - from.y, to.x - from.x));
+			if (RA3FlungUpdate *flung = RA3FlungUpdate::of(obj))
+				flung->launch(to, m_speed, m_initialDelay);
+			else
+				obj->setPosition(&to);
+			if (!first)
+				first = obj;
+		}
+		return first;
+	}
+
 	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)
 	{
 		static const FieldParse myFieldParse[] =
@@ -781,6 +862,9 @@ public:
 			{ "LandMax",     INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_landMax) },
 			{ "Speed",       INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_speed) },
 			{ "InitialDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3FlingObjectNugget, m_initialDelay) },
+			// OpenCNC (rules 4, E150 12-05, OC-7): the importer's keys, read under rules 4 (GGC_RA3_FLING_PRIMARY_OLD)
+			{ "RA3UsePrimaryForOffsets", INI::parseBool, nullptr, offsetof(RA3FlingObjectNugget, m_ra3UsePrimary) },
+			{ "RA3HasLandDistance", INI::parseBool, nullptr, offsetof(RA3FlingObjectNugget, m_ra3HasLand) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		RA3FlingObjectNugget* nugget = newInstance(RA3FlingObjectNugget);
@@ -797,6 +881,8 @@ private:
 	Real m_landMin, m_landMax;
 	Real m_speed;
 	UnsignedInt m_initialDelay = 0;	///< (V3) frames: it waits that long, hidden, before it flies
+	Bool m_ra3UsePrimary = FALSE;	///< OpenCNC (rules 4, E150 12-05, OC-7) UsePrimaryObjectForOffsets
+	Bool m_ra3HasLand = FALSE;	///< (OC-7) DistanceAtTarget given (LandMin / LandMax)
 };
 EMPTY_DTOR(RA3FlingObjectNugget)
 
@@ -1366,6 +1452,12 @@ public:
 			{ "RA3OffsetLocal",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3OffsetLocal) },
 			{ "RA3AngleMode",	INI::parseIndexList, RA3OclAngleModeNames, offsetof(GenericObjectCreationNugget, m_ra3AngleMode) },
 			{ "RA3DispositionAngle",	INI::parseAngleReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3DispositionAngle) },
+			// OpenCNC (rules 4, E150 12-05, the OCL package 2 6A): the importer's keys (Common/System/SageObjectImport.cpp, ocl)
+			{ "RA3DispositionIntensity",	INI::parseReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3DispositionIntensity) },
+			{ "RA3PreserveLayer",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3PreserveLayer) },
+			{ "RA3NoProducer",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3NoProducer) },
+			{ "RA3MinForceYaw",	INI::parseAngleReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MinForceYaw) },
+			{ "RA3MaxForceYaw",	INI::parseAngleReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MaxForceYaw) },
 			{ "CC3ScaleTiberiumField",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_cc3ScaleTiberiumField) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
@@ -1431,7 +1523,9 @@ protected:
 		UnsignedInt lifetimeFrames
 	) const
 	{
-		obj->setProducer(sourceObj);
+		// OpenCNC (rules 4, E150 12-05, OC-10; 7C0650, E1) DONT_SET_PRODUCER: no producer. GGC_RA3_OCL_PRODUCER_OLD=1: always, as before
+		if (!(m_ra3NoProducer && ra3OclProducerOn()))
+			obj->setProducer(sourceObj);
 
 		static NameKeyType key_LifetimeUpdate = NAMEKEY("LifetimeUpdate");
 		LifetimeUpdate* lup = (LifetimeUpdate*)obj->findUpdateModule(key_LifetimeUpdate);
@@ -1530,6 +1624,11 @@ protected:
 			obj->goInvulnerable( m_invulnerableTime );
 		}
 
+		// OpenCNC (rules 4, E150 12-05, OC-6; 7BF320, E1) DispositionIntensity for SEND_IT_UP / SEND_IT_FLYING (below), and no spin draws
+		// there (the original has none). INHERIT_VELOCITY (7E30A0 x VelocityScale x its speed, 777400): not yet, as before (its size E0:
+		// R47-OCL-1; the coordinator 12-05). GGC_RA3_OCL_FORCE_OLD=1: the engine's intensity (0), as before
+		const Bool ra3Force = ra3OclForceOn();
+		const Real ra3Intensity = ra3Force ? m_ra3DispositionIntensity : m_dispositionIntensity;
 		if( BitIsSet( m_disposition, INHERIT_VELOCITY ) && sourceObj )
 		{
 			const PhysicsBehavior *sourcePhysics = sourceObj->getPhysics();
@@ -1682,9 +1781,10 @@ protected:
 				DUMPREAL(rollRate);
 				DUMPREAL(pitchRate);
 
-				Real yaw = GameLogicRandomValueReal( -yawRate, yawRate );
-				Real roll = GameLogicRandomValueReal( -rollRate, rollRate );
-				Real pitch = GameLogicRandomValueReal( -pitchRate, pitchRate );
+				// OpenCNC (rules 4, E150 12-05, OC-6; 7BF320, E1) the original spins it no way: no rates, no draws. GGC_RA3_OCL_FORCE_OLD=1: as before
+				Real yaw = ra3Force ? 0.0f : GameLogicRandomValueReal( -yawRate, yawRate );
+				Real roll = ra3Force ? 0.0f : GameLogicRandomValueReal( -rollRate, rollRate );
+				Real pitch = ra3Force ? 0.0f : GameLogicRandomValueReal( -pitchRate, pitchRate );
 				DUMPREAL(yaw);
 				DUMPREAL(roll);
 				DUMPREAL(pitch);
@@ -1692,8 +1792,8 @@ protected:
 				Coord3D force;
 				if( BitIsSet( m_disposition, SEND_IT_FLYING ) )
 				{
-					Real horizForce = 4.0f * m_dispositionIntensity;		// 2
-					Real vertForce = 3.0f * m_dispositionIntensity;		// 3
+					Real horizForce = 4.0f * ra3Intensity;		// 2 (OpenCNC, E150 12-05, OC-6: the importer's intensity under rules 4)
+					Real vertForce = 3.0f * ra3Intensity;		// 3
 					force.x = GameLogicRandomValueReal( -horizForce, horizForce );
 					force.y = GameLogicRandomValueReal( -horizForce, horizForce );
 					force.z = GameLogicRandomValueReal( vertForce * 0.33f, vertForce );
@@ -1703,8 +1803,8 @@ protected:
 				}
 				else if (BitIsSet(m_disposition, SEND_IT_UP) )
 				{
-					Real horizForce = 2.0f * m_dispositionIntensity;
-					Real vertForce = 4.0f * m_dispositionIntensity;
+					Real horizForce = 2.0f * ra3Intensity;
+					Real vertForce = 4.0f * ra3Intensity;
 
 					force.x = GameLogicRandomValueReal( -horizForce, horizForce );
 					force.y = GameLogicRandomValueReal( -horizForce, horizForce );
@@ -1715,7 +1815,15 @@ protected:
 				}
 				else
 				{
-					calcRandomForce(m_minMag, m_maxMag, m_minPitch, m_maxPitch, &force);
+					// OpenCNC (rules 4, E150 12-05, OC-5 (e); 7BF320, E1) its yaw MinForceYaw..MaxForceYaw (0..359d) from the source's facing.
+					// GGC_RA3_OCL_DRAWS_OLD=1: 0..2 pi, as before
+					if (ra3OclDrawsOn())
+					{
+						const Real ra3Facing = sourceObj ? sourceObj->getOrientation() : 0.0f;
+						ra3CalcRandomForce(m_minMag, m_maxMag, m_ra3MinForceYaw + ra3Facing, m_ra3MaxForceYaw + ra3Facing, m_minPitch, m_maxPitch, &force);
+					}
+					else
+						calcRandomForce(m_minMag, m_maxMag, m_minPitch, m_maxPitch, &force);
 					DUMPREAL(m_minMag);
 					DUMPREAL(m_maxMag);
 					DUMPREAL(m_minPitch);
@@ -1902,7 +2010,8 @@ protected:
 					return firstObject;
 				}
 				firstObject = container;
-				container->setProducer(sourceObj);
+				if (!(m_ra3NoProducer && ra3OclProducerOn()))	// OpenCNC (rules 4, E150 12-05, OC-10)
+					container->setProducer(sourceObj);
 			}
 		}
 
@@ -1937,10 +2046,13 @@ protected:
 			{
 				firstObject = debris;
 			}
-			debris->setProducer(sourceObj);
+			if (!(m_ra3NoProducer && ra3OclProducerOn()))	// OpenCNC (rules 4, E150 12-05, OC-10)
+				debris->setProducer(sourceObj);
 			if (ra3Made != nullptr)
 				ra3Made->push_back(debris);
-			if (m_preserveLayer && sourceObj != nullptr && container == nullptr)
+			// OpenCNC (rules 4, E150 12-05, OC-9; 7C0650, E1) only with PRESERVE_LAYER (none in the data: a bridge's dead leave theirs on
+			// the ground). GGC_RA3_OCL_LAYER_OLD=1: the engine's default (always), as before
+			if ((ra3OclLayerOn() ? m_ra3PreserveLayer : m_preserveLayer) && sourceObj != nullptr && container == nullptr)
 			{
 				PathfindLayerEnum layer = sourceObj->getLayer();
 				if (layer != LAYER_GROUND)
@@ -2088,6 +2200,12 @@ private:
 	Bool m_ra3OffsetLocal = FALSE;          ///< (OC-3) OFFSET_IN_LOCAL_SPACE
 	Int m_ra3AngleMode = RA3_ANGLE_UNSET;   ///< (OC-4) RA3AngleMode
 	Real m_ra3DispositionAngle = 0.0f;      ///< (OC-4) DispositionAngle (radians)
+	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6A; claude_docs/oclpkg2_1205.md): the importer's keys, read under rules 4
+	Real m_ra3DispositionIntensity = 0.0f;  ///< (OC-6) DispositionIntensity (GGC_RA3_OCL_FORCE_OLD)
+	Bool m_ra3PreserveLayer = FALSE;        ///< (OC-9) PRESERVE_LAYER (GGC_RA3_OCL_LAYER_OLD)
+	Bool m_ra3NoProducer = FALSE;           ///< (OC-10) DONT_SET_PRODUCER (GGC_RA3_OCL_PRODUCER_OLD)
+	Real m_ra3MinForceYaw = 0.0f;           ///< (OC-5 (e)) MinForceYaw (radians; GGC_RA3_OCL_DRAWS_OLD)
+	Real m_ra3MaxForceYaw = 359.0f * (PI / 180.0f); ///< (OC-5 (e)) MaxForceYaw (the XSD's 359d)
 	Bool											m_cc3ScaleTiberiumField;	///< OpenCNC (multi-game 1.4.1): a Tiberium field with what the source had (SCALE_TIBERIUM_FIELD)
 	AudioEventRTS							m_bounceSound;
 	Bool											m_requiresLivePlayer;

@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · OCL 包二（E150 OCL package 2）：质子对撞炮五边形（75D740）、SEND_IT_* 强度、RANDOM_FORCE 偏航、PRESERVE_LAYER、DONT_SET_PRODUCER、凝固轰炸信标自毁
+- **现象**：质子对撞炮五道光束起点不随炮位偏、落点随机（原版：起点向炮位偏四分之一、落点与起点同角度成五边形）；SEND_IT_UP / FLYING 强度用引擎的 0、多抽三签旋转；RANDOM_FORCE 偏航 0..2π 不看源朝向；OCL 物体总抄源物体的层、总设生产者；凝固轰炸信标的轰炸机全死了信标还活满 5 秒。
+- **依据**：R43B-6（7799B0 → 75D740，E1）、R43B-2（7BF320，E1）、7C0650（E1）、R45A-13（784940 → 770720 / 7AAD90，E1；CAF9D0 = 15，E2）；t26a 段 N（E3）。
+- **改动**：规则 4 下 6 个开关 GGC_RA3_FLING_PRIMARY_OLD / GGC_RA3_OCL_FORCE_OLD / GGC_RA3_OCL_DRAWS_OLD / GGC_RA3_OCL_LAYER_OLD / GGC_RA3_OCL_PRODUCER_OLD / GGC_RA3_PP_BEACONDEATH_OLD（全 = 1 同 HEAD），7 个源文件，没有新池类（790）；InvalidTargetsDeathUpdate 挂 RA3WeaponStatuses（存档版本 6）。OCLMonitorUpdate（BHR-11）本包拿掉（我们的娜塔莎攻击时从不置 IS_FIRING_WEAPON，监视器会当场放手；另开 OCP2-14 / 15 待查）；INHERIT_VELOCITY 不动（R47-OCL-1）；OC-6 目前不可观测（五种 SEND_IT_UP 残骸在我们这儿不动）。
+- **场景**：新 ocl_fling_pentagon、ocl_producer、ocl_layer_bridge、beacon_death（d、o 都过）；新动词 expect flungto / producer；powers4 第 200 行保持原样；powers3 第 65 行（协调方 12-05 代批）：a2 活不活取决于卫星碎片落点（a2 在落点环里，新抽签顺序 75D740 下后来一块把它打死；单开 GGC_RA3_FLING_PRIMARY_OLD=1 时 powers3 = h），改成只在旧抽签下查 a2 活着，另加「260 帧 a2 被冲击波抛动 > 5」各规则 4 跑法都查。
+- **冒烟 e150ocl1**（h 复用 e148b3s 的 d，sg 重跑）：编译过，无新警告（4 条都在 HEAD 原有行）；将军回放、规则 3 m2n / m3n / m3b 0 差（m3f 组 d = h）；4 个新场景 d、o 都过；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 328 的 CRC 和失败行全 0 差）；规则 3 d = h；新红只有 powers3 第 65 行（见上，已改）；CRC 变（只记录）：g4 aipowers / game_allies / lua_allies / powers3 / powers7、br pf_feasel3 / pf_ssmith2 / pf_stewart1、ai ai3v3_r4d / r4f、ax orig_test2、m4n。
+
 ### 红警 3 · 发射点和驻军包 B（E148 launch-point and garrison package B）：电脑"用过"每次想事清、洞里不开火、HELD 身体瞄准容差、海翼换形不交攻击命令、喷气机不换攻击运动器
 - **现象**：电脑小队的技能"用过"标记要等技能就绪才清（原版每次想事全清）；坦克杀手在洞里（NO_ATTACK）照样开火；驻军乘员等 HELD 单位走武器组开火时身体瞄准容差没放到 0.3 弧度；海翼换形时旧命令一律交给新 AI（原版攻击类不交）；红警喷气机攻击时每帧换成 AttackLocomotorType（缺省 NORMAL：海翼的水上运动器，空中攻击掉进海里，AIR2-4）。
 - **依据**：AP3 / R45B-11（8D98D0 → 8891C0，E1 + E2）、WP9（759DF0 主人门，E1；t26-j E3）、712EE0 的 0.30 带物主 +620 位 8（E1）、海翼 r44_result_B-续 八-2 / R45B-10（7AF220 / 828ED0，E1 + E2 + E3）；设计稿 claude_docs/drwpkg_1204.md 第四、十五–十七节，候选行 drwpkg_b_rows.txt。
