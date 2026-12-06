@@ -15,7 +15,9 @@ timebase: 15
 0: spawn e1 me AlliedEngineer near od -150 0 facing 0
 0: spawn eb enemy SovietBarracks near start -400 -380 facing 0
 0: spawn e2 me AlliedEngineer near eb -170 0 facing 0
-0: spawn eb2 enemy SovietBarracks near start 250 -380 facing 0
+# (E169 12-06, ST3-3; E167: claude_docs/diag_1206.md 1) eb2 on flat ground: at start 250 -380 its east half and its middle cell
+# were on a cliff band (type 2 cells, which a building does not stamp), the engineer's way in could not reach it (T38-4: idle)
+0: spawn eb2 enemy SovietBarracks at 1610 1600 facing 0
 0: spawn e4 me AlliedEngineer near eb2 -58 0 facing 0
 0: spawn mb me AlliedBarracks near start -100 150 facing 0
 0: spawn e3 me AlliedEngineer near mb 0 -170 facing 0

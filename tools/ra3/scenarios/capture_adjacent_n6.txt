@@ -1,0 +1,24 @@
+# capture_adjacent_n6 (E169 12-06, the capture54 scenario fix: ST3-3 / enter47; E167's diagnosis, claude_docs/diag_1206.md 1, its
+# cap_flat_n6 run green on d074b0897, E3). An engineer told to enter an enemy barracks it stands next to (6 off its box's north
+# face, at 0 58 from its middle) gets in: on flat ground (the barracks at 1610 1600, its cells all of type 0 before it) the line
+# query passes through the barracks (it is the engineer's to ignore) and a two-point path goes to its middle, no 20-unit search.
+# capture54's red 55 / 56 was its barracks spawned on a cliff band (cells of type 2 under its east half, its middle cell too:
+# the 20-unit search could not reach it, T38-4 left it idle), not this rule. One of six (w6 / e6 / s6 / n6 / w2 / w20).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn eb2 enemy SovietBarracks at 1610 1600 facing 0
+0: spawn e4 me AlliedEngineer near eb2 0 58 facing 0
+0: everyone stance HOLD_FIRE
+0: money 0
+5: all stop
+6: expect e4 nottouches eb2
+6: expect e4 canenter eb2
+10: e4 enter eb2
+every 15: report e4 eb2
+# (the wait once before entering, 803EC0, as capture54's lines 40-42: GGC_RA3_ENTER54_OLD=1 or GGC_RA3_CAPTURE_WAIT_OFF=1: no
+# wait, the engineer next to it is in at once)
+14: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 alive
+120: expect eb2 owner me
+120: expect e4 dead
+200: quit
