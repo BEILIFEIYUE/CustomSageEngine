@@ -143,6 +143,7 @@ protected:
 	UpdateSleepTime ra3BombUpdate();		///< a frame of its fall (7D3BE0 / 6EA600 / 7B56C0)
 	Real ra3BombHeight() const;				///< its height above the sea's surface or the ground, a bridge's deck (709610 / 7E2A90)
 	void ra3BombGoOff( const char *why );	///< goes off where it is (7ABC50)
+	void ra3BombDueNow( Int why );			///< (BOMB-13) a test passed: it goes off at its next update (DetonateState)
 
 private:
 
@@ -174,6 +175,7 @@ private:
 	Coord3D								m_ra3BombTarget;					///< its target point: the ground under where it was launched
 	Coord3D								m_ra3BombPrev;						///< where its last step started (the shields' sweep)
 	Bool									m_ra3BombStepped = FALSE;		///< it has stepped (m_ra3BombPrev holds a step's start)
+	Int										m_ra3BombDue = 0;					///< (BOMB-13) its test passed (1 height, 2 its victim, 3 its target point): off at its next update
 	WeaponBonusConditionFlags		m_extraBonusFlags;
 
   Bool                  m_hasDetonated;           ///<

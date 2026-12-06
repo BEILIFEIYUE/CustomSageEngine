@@ -2,8 +2,9 @@
 # section 2 (E165) and playtest_1206_B.md 6 (e) (E158); the original's t24 f6097-6366, E3: t24_decode.md 2). Rules 4, as the original
 # (7BB870 / 6EA550 / 7D3BE0 / 6EA600, E1 + E2): a Kirov's bomb (BombProjectile, MoveToGround: Acceleration 1, TerminalVelocity 10,
 # MinDetonationHeight 10) falls straight down from where it was dropped, not after its target; from the Kirov's height (about 174)
-# it is 22 frames on its way (t24: each Soviet power plant died 22 frames after the 4th bomb of its run; the 1st and the 2nd, 100 and
-# 67 off its middle, hurt nothing). The Kirov flies at an enemy Soviet power plant (1000; 500 a bomb) from 330 off once it is up: its
+# it is 22 frames on its way (t24: each Soviet power plant died 22 frames after the 4th bomb of its run; its 2nd, 65.7 / 64.7 off
+# the middle, hurt it too, about 267: the r47 trace t47q-b, E3, BOMB-12 closed; the 1st, 100 off, hurt nothing).
+# The Kirov flies at an enemy Soviet power plant (1000; 500 a bomb) from 330 off once it is up: its
 # first bomb at 100 (its turret's BlindFireDistance), then one every 14-17 frames.
 # GGC_RA3_BOMB_FALL_OLD=1 (as before: the bombs home on their target): the plant dies when the 2nd bomb lands.
 # Lines marked (cal): the frames of the calibration run (E169 e169cal, 12-06; the bombs' drops: GGC_RA3_EFFECTS=2's "falls from").
@@ -20,10 +21,14 @@ every 3: report kv pp
 130: kv attack pp
 # (cal) e169cal (12-06, this build's draws): drops at logic 272 / 286 / 301 (66 / 38 / 8 from the plant's middle), each going off
 # 21 frames later 10 above the ground under its drop point (our Kirov drops from 164.8 above the ground, its bomb bone 10 under it:
-# 21 frames by the original's rule; t24's 174: 22; pkg_bomb_rows BOMB-13); the plant hurt by the first (66 off: our blast reaches its
-# box; t24's 67-off one did not hurt it: BOMB-12) and dead at the third's (logic 322 = t 320; logic = t + 2). =1: the bombs home on
+# 21 frames by the original's rule); the plant hurt by the first (66 off; t24's 2nd, 65.7 off, did too: BOMB-12 closed) and dead at the
+# third's (logic 322 = t 320; logic = t + 2). e169sbf (12-06, the patch BOMB-13: as the r47 trace t47q-b, E3, a bomb whose test
+# passed goes off at its next update, where it is, 22 frames after its drop as t24's): the plant dead at logic 323 = t 321 (the third
+# drop 301 + 22; t24: the 4th's + 22); the lines below off that edge: alive at t 320, dead at t 323.
+# =1: the bombs home on
 # it, dead when the second lands (logic 304 = t 302).
 303: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
 303: ifr4old GGC_RA3_BOMB_FALL_OLD expect pp dead
-321: expect pp dead
+320: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
+323: expect pp dead
 451: quit

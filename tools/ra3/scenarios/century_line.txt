@@ -22,7 +22,8 @@ timebase: 15
 every 3: report cb t1 t2 t3 t4 t5
 75: cb attack t3
 # (cal) e169cal (12-06): the bomber drops at logic 177 / 181 / 185 / 189 / 193, x 1439 / 1478 / 1518 / 1558 / 1598 (40 apart), each
-# going off 24 frames later (from 190 up) 10 above the ground under its drop point: all five tanks hurt (each 250 or 500). =1: t3 dead
+# going off 24 frames later (from 190 up; e169sbf, the patch BOMB-13: its test passes 24 frames later, it goes off at its next update,
+# 25 after the drop) 10 above the ground under its drop point: all five tanks hurt (each 250 or 500). =1: t3 dead
 # at t 199-201, t2 hit by its blast once (427), t1 / t4 / t5 untouched (as E167's run of the HEAD).
 280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t1 healthpct < 100
 280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t5 healthpct < 100

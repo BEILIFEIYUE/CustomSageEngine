@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 炸弹小补丁（E169 bfix，BOMB-13）：下落炸弹判定通过后下一帧原位引爆
+- **现象**：基洛夫的炸弹从投下到引爆 21 帧，原版 t24 是 22 帧。
+- **原因**：E177 读 r47 trace t47q-b（E3）：下落规则和我们一样（v = min(v+1, 10)，先判后走，水平速度 0，F+21 判到离地高度）。差的 1 帧在于原版判定通过后进 DetonateState，下一帧才在它自己的更新里引爆（6EA390 → 7ABC50，E1），位置不动；t24 的碎块和楼死都出现在 F+22。
+- **改动**（规则 4，同一开关 GGC_RA3_BOMB_FALL_OLD，=1 同 HEAD；DumbProjectileBehavior .h / .cpp；**不加池类（790）**）：判定通过时 ra3BombDueNow 记待引爆，这一帧不走不转；下一次更新在原位引爆。护盾命中照旧当场炸。待引爆的炸弹不被黑洞改道。xfer 8。GGC_RA3_EFFECTS=2 多打一行投弹时发射者的位置（只读）。
+- **场景**：bomb_fall_t24 楼死在 logic 323 = t 321（第 3 颗投弹 + 22，对应 t24 第 4 颗 + 22），期望改成 320 alive / 323 dead；注释改为 t24 第 2 颗也伤了楼（BOMB-12 结）。century_line 只改注释（投弹后 25 帧引爆）。
+- **核对**：缩减冒烟 e169sbf：编译通过；回放和 HEAD 全同（5 个将军回放、m2n / m3n / m3b、m3f*；m4n 从 14501 帧起不同，只记录）；带炸弹的 11 个场景（炸弹包新 4 个、ax 6 个、g4 bombers）d / o 全过，o 的 CRC 全等于 HEAD，d 的 CRC 变 6 个（bomb_fall_t24、air_divebomb、clip77_end、drw_launch、empty_clip、bombers，都归 (a)）；基洛夫炸弹 F+22 引爆。
+- **记录**：claude_docs/pkg_bomb_1206.md 第 10 节、pkg_bomb_rows.txt（BOMB-12 结、BOMB-13、BOMB-14 投弹基准点待定）；E169 做，协调方批（12-06）。
+
 ### 红警 3 · 炸弹下落（E169 bomb，试玩 12-06 问题 6）：世纪 / 基洛夫的炸弹从投弹点垂直落下，不再追目标
 - **现象**：世纪轰炸机一串炸弹全落在目标身上（没有沿航线一串弹着）；基洛夫第 2 颗就把楼炸死（原版第 4 颗 + 22 帧）。
 - **原因**：10-29（R5.3）起 ProjectileUpdate 弹体被导入成写死 `FlightPathAdjustDistPerSecond = 1000` 的追目标贝塞尔（替身），BombProjectile / MoveToGround 的下落从没做（甲类，不是原版 bug）。

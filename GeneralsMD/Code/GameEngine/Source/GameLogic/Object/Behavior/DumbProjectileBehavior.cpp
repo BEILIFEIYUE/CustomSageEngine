@@ -491,6 +491,9 @@ void DumbProjectileBehavior::ra3Redirect( const Object *victim )
 	// drawn by an Assault destroyer's armor (RA3MagneticEffectUpdate): the original pulls it to the destroyer (723A10: moved toward
 	// it each update, MinimumPullVelocity .. MaximumPullVelocity; on it, it goes off). STAND-IN: it leaves its fall and flies the
 	// curve to the destroyer below, as every bomb did before (GGC_RA3_BOMB_FALL_OLD=1)
+	// (BOMB-13) a falling bomb whose test has passed goes off at its next update, where it is: not drawn away
+	if( m_ra3BombFalling && m_ra3BombDue != 0 )
+		return;
 	if( m_ra3BombFalling && victim != nullptr )
 	{
 		m_ra3BombFalling = FALSE;
@@ -869,6 +872,7 @@ void DumbProjectileBehavior::ra3BombLaunch( const Coord3D &aim )
 	Object *obj = getObject();
 	m_ra3BombFalling = TRUE;
 	m_ra3BombTouched = FALSE;
+	m_ra3BombDue = 0;
 	m_ra3BombLaunchFrame = TheGameLogic->getFrame();
 	m_ra3BombSpeed = d->m_ra3BombInitialSpeed;
 	m_ra3BombTurned = 0.0f;
@@ -902,6 +906,21 @@ void DumbProjectileBehavior::ra3BombLaunch( const Coord3D &aim )
 		fprintf( stderr, "[ra3projectile] frame %u %s %u falls from %.1f %.1f %.1f (height %.1f), its target point %.1f %.1f %.1f\n",
 			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_ra3BombPos.x, m_ra3BombPos.y,
 			m_ra3BombPos.z, ra3BombHeight(), m_ra3BombTarget.x, m_ra3BombTarget.y, m_ra3BombTarget.z );
+	// (bomb47 item 2, the coordinator 12-06: t47q-b's drop 0.443 ahead of, 10.17 under the Kirov after its move in the frame, E3)
+	// where its launcher is as it is launched (reads only)
+	if( logDetonations() )
+	{
+		const Object *by = TheGameLogic->findObjectByID( m_launcherID );
+		if( by != nullptr )
+		{
+			const Coord3D *at = by->getPosition();
+			const Real cs = DETMATH_cosf( by->getOrientation() ), sn = DETMATH_sinf( by->getOrientation() );
+			const Real ex = m_ra3BombPos.x - at->x, ey = m_ra3BombPos.y - at->y;
+			fprintf( stderr, "[ra3projectile] frame %u %s %u dropped by %s %u at %.2f %.2f %.2f facing %.4f: %.3f ahead of it, %.3f aside, %.3f under it\n",
+				TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), by->getTemplate()->getName().str(),
+				(unsigned)by->getID(), at->x, at->y, at->z, by->getOrientation(), ex * cs + ey * sn, ey * cs - ex * sn, at->z - m_ra3BombPos.z );
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -931,6 +950,33 @@ void DumbProjectileBehavior::ra3BombGoOff( const char *why )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (BOMB-13) what its passed test was, for the log */
+//-------------------------------------------------------------------------------------------------
+static const char *ra3BombDueWhy( Int why )
+{
+	switch( why )
+	{
+		case 1: return "fell to its MinDetonationHeight";
+		case 2: return "ran into its target";
+		default: return "at its target point";
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (BOMB-13: r47 trace t47q-b, E3; 7D3BE0 -> DetonateState, 6EA390 -> 7ABC50, E1) a test passed: the original enters DetonateState
+	and goes off at its next update, where it is; till then no step and no turn (its last step is behind it: the shields' sweep
+	sees none, m_ra3BombPrev = m_ra3BombPos) */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3BombDueNow( Int why )
+{
+	m_ra3BombDue = why;
+	m_ra3BombPrev = m_ra3BombPos;
+	if( logDetonations() )
+		fprintf( stderr, "[ra3projectile] frame %u %s %u %s: due at its next update\n", TheGameLogic->getFrame(),
+			getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), ra3BombDueWhy( why ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (bomb47 (b)) a frame of its fall: 7D3BE0's tests before the step (each to "go off": 7ABC50), then 6EA600's step and 7B56C0's turn */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime DumbProjectileBehavior::ra3BombUpdate()
@@ -950,23 +996,30 @@ UpdateSleepTime DumbProjectileBehavior::ra3BombUpdate()
 		ra3BombGoOff( "ran into a shield's sphere" );
 		return UPDATE_SLEEP_NONE;
 	}
+	// (BOMB-13: r47 trace t47q-b, E3: t24's plants died, their debris came, 22 frames after the drop; 6EA390 -> 7ABC50, E1) a test
+	// passed at its last update (ra3BombDueNow): DetonateState's update sets it off now, where it is
+	if( m_ra3BombDue != 0 )
+	{
+		ra3BombGoOff( ra3BombDueWhy( m_ra3BombDue ) );
+		return UPDATE_SLEEP_NONE;
+	}
 	// 1 (709610): at MinDetonationHeight above the sea, the ground or a bridge's deck
 	if( ra3BombHeight() <= d->m_ra3MinDetonationHeight )
 	{
-		ra3BombGoOff( "fell to its MinDetonationHeight" );
+		ra3BombDueNow( 1 );
 		return UPDATE_SLEEP_NONE;
 	}
 	// 2 (6FBE70): it ran into its victim (projectileHandleCollision, last frame)
 	if( m_ra3BombTouched && TheGameLogic->findObjectByID( m_victimID ) != nullptr )
 	{
-		ra3BombGoOff( "ran into its target" );
+		ra3BombDueNow( 2 );
 		return UPDATE_SLEEP_NONE;
 	}
 	// 3 (6EA3E0): within MinTargetDistance of its target point
 	const Real dx = m_ra3BombTarget.x - m_ra3BombPos.x, dy = m_ra3BombTarget.y - m_ra3BombPos.y, dz = m_ra3BombTarget.z - m_ra3BombPos.z;
 	if( dx * dx + dy * dy + dz * dz <= d->m_ra3MinTargetDistance * d->m_ra3MinTargetDistance )
 	{
-		ra3BombGoOff( "at its target point" );
+		ra3BombDueNow( 3 );
 		return UPDATE_SLEEP_NONE;
 	}
 	// 4 (7D3B60: off the bridge it is over) STAND-IN: not tested (a bomb on a bridge is rare)
@@ -1277,7 +1330,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	// 5: (OpenCNC, rules 4, round 24 D (d)) fired at an object, not scattered (setRA3DirectShot)
 	// 6: (OpenCNC, rules 4, round 25 D section 8 (b) step 1) its contact point in the victim's frame
 	// 7: (OpenCNC, rules 4, E169 12-06, bomb47) a falling bomb's state (ra3BombLaunch / ra3BombUpdate)
-	XferVersion currentVersion = 7;
+	// 8: (OpenCNC, rules 4, E169 12-06, bomb47 BOMB-13) a falling bomb's test passed, off at its next update (ra3BombDueNow)
+	XferVersion currentVersion = 8;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1361,6 +1415,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 		xfer->xferCoord3D( &m_ra3BombPrev );
 		xfer->xferBool( &m_ra3BombStepped );
 	}
+	if( version >= 8 )
+		xfer->xferInt( &m_ra3BombDue );
 
 }
 
