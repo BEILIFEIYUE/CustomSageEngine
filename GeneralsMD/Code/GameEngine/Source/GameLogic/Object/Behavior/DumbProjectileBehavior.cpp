@@ -47,6 +47,7 @@
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E169 12-06, bomb47) the shields' sweep of a falling bomb
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
@@ -95,6 +96,17 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3IgnoreContactPoints", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3IgnoreContactPoints ) },
 		{ "RA3Torpedo", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Torpedo ) },
 		{ "RA3StraightLine", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3StraightLine ) },
+		// OpenCNC (rules 4, E169 12-06, bomb47) a bomb's fall (SageObjectImport's ra3BombFallLines)
+		{ "RA3BombFall", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3BombFall ) },
+		{ "RA3BombInitialSpeed", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3BombInitialSpeed ) },
+		{ "RA3BombAccel", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3BombAccel ) },
+		{ "RA3BombTerminal", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3BombTerminal ) },
+		{ "RA3BombForwardDamping", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3BombForwardDamping ) },
+		{ "RA3BombRotSpeed", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3BombRotSpeed ) },
+		{ "RA3BombTerminalRot", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3BombTerminalRot ) },
+		{ "RA3MinDetonationHeight", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MinDetonationHeight ) },
+		{ "RA3MinTargetDistance", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MinTargetDistance ) },
+		{ "RA3LaunchAtTargetPos", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3LaunchAtTargetPos ) },
 		{ "OrientToFlightPath", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_orientToFlightPath ) },
 
 		{ "FirstHeight",					INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_firstHeight ) },
@@ -150,6 +162,9 @@ DumbProjectileBehavior::DumbProjectileBehavior( Thing *thing, const ModuleData* 
 	m_flightPathEnd.zero();
 	m_currentFlightPathStep = 0;
 	m_extraBonusFlags = 0;
+	m_ra3BombPos.zero();	// OpenCNC (rules 4, E169 12-06, bomb47)
+	m_ra3BombTarget.zero();
+	m_ra3BombPrev.zero();
 
   m_hasDetonated = FALSE;
 }
@@ -428,6 +443,14 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 		physics->setRollRate( GameLogicRandomValueReal( -1.0f/PI, 1.0f/PI ) );
 	}
 
+	// OpenCNC (rules 4, E169 12-06, bomb47) a BombProjectile with MoveToGround falls from where it is (ra3BombLaunch), no curve to its
+	// target; GGC_RA3_BOMB_FALL_OLD=1: the curve, as before
+	if( ra3BombFallOn() )
+	{
+		ra3BombLaunch( victimPosToUse );
+		return;
+	}
+
 	m_flightPathStart = *getObject()->getPosition();
 	m_flightPathEnd = victimPosToUse;
 	if (!calcFlightPath(true))
@@ -464,6 +487,18 @@ static Real shotFraction( ObjectID id, UnsignedInt salt )
 //-------------------------------------------------------------------------------------------------
 void DumbProjectileBehavior::ra3Redirect( const Object *victim )
 {
+	// OpenCNC (rules 4, E169 12-06, bomb47 + the black hole armor: 7B9C60 / 7AB520 / 723A10, E1; pkg_bomb_1206.md 9) a falling bomb
+	// drawn by an Assault destroyer's armor (RA3MagneticEffectUpdate): the original pulls it to the destroyer (723A10: moved toward
+	// it each update, MinimumPullVelocity .. MaximumPullVelocity; on it, it goes off). STAND-IN: it leaves its fall and flies the
+	// curve to the destroyer below, as every bomb did before (GGC_RA3_BOMB_FALL_OLD=1)
+	if( m_ra3BombFalling && victim != nullptr )
+	{
+		m_ra3BombFalling = FALSE;
+		getObject()->setPosition( &m_ra3BombPos );
+		m_victimID = INVALID_ID;
+		m_flightPath.clear();
+		m_flightPath.push_back( m_ra3BombPos );
+	}
 	if( !victim || m_victimID == victim->getID() || m_flightPath.empty() )
 		return;
 	m_victimID = victim->getID();
@@ -666,6 +701,16 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 {
 	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
 
+	// OpenCNC (rules 4, E169 12-06, bomb47: 7D3BE0) a falling bomb goes off by its own tests only: its victim's geometry is its second
+	// (at its next update: the original tests before its step); the ground and everything else let it through (t24 f6344: the Kirov's
+	// bomb 11.7 from the power plant's middle fell through its 50-high cylinder to 10 above the ground, 22 frames, E3)
+	if( m_ra3BombFalling )
+	{
+		if( other != nullptr && m_victimID != INVALID_ID && other->getID() == m_victimID )
+			m_ra3BombTouched = TRUE;
+		return true;
+	}
+
 	// OpenCNC (Red Alert 3, R11.2 (6)): to a torpedo the sea's surface is no ground (Object's height is above the water);
 	// under it, it goes on to its target (a submerged submarine: the Riptide ACV's at the Akula). The sea's floor still
 	// is. GGC_RA3_TORPEDO_OLD=1: it goes off at the surface, as before
@@ -800,6 +845,158 @@ void DumbProjectileBehavior::detonate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E169 12-06, bomb47 / PT6-B2: claude_docs/pkg_bomb_1206.md; r47_result_C part 2, section 2: 7BB870 / 6EA550 / 7D3BE0 / 6EA600 /
+	7B56C0 / 7ABC50, E1 + E2; t24 f6297-6366, E3) a BombProjectile with MoveToGround (the Century bomber's and the Kirov's bombs) falls
+	straight down from where it was launched, not after its target. GGC_RA3_BOMB_FALL_OLD=1: the homing curve, as before */
+//-------------------------------------------------------------------------------------------------
+Bool DumbProjectileBehavior::ra3BombFallOn() const
+{
+	if( !getDumbProjectileBehaviorModuleData()->m_ra3BombFall || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_BOMB_FALL_OLD" );
+	return !( old != nullptr && old[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (bomb47 (a)) its start: at the launch bone (positionProjectileForLaunch); with LAUNCH_AT_TARGET_POS its nose to the point fired at,
+	not moved (747570); MoveToGround's entry (6EA550): its speed InitialSpeed, its target point the ground under it (85FE30: the point
+	fired at is not kept); no sideways speed (7244C0 makes it 0, 7BB870 does not set it, E2: the launcher's speed not taken); stepped
+	from the next frame on (the launch only enters the state) */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3BombLaunch( const Coord3D &aim )
+{
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	Object *obj = getObject();
+	m_ra3BombFalling = TRUE;
+	m_ra3BombTouched = FALSE;
+	m_ra3BombLaunchFrame = TheGameLogic->getFrame();
+	m_ra3BombSpeed = d->m_ra3BombInitialSpeed;
+	m_ra3BombTurned = 0.0f;
+	m_ra3BombPos = *obj->getPosition();
+	m_ra3BombTarget = m_ra3BombPos;
+	m_ra3BombTarget.z = TheTerrainLogic->getGroundHeight( m_ra3BombPos.x, m_ra3BombPos.y );
+	if( d->m_ra3LaunchAtTargetPos )
+	{
+		Vector3 dir( aim.x - m_ra3BombPos.x, aim.y - m_ra3BombPos.y, aim.z - m_ra3BombPos.z );
+		if( dir.Length2() > 0.0001f )
+		{
+			dir.Normalize();
+			Matrix3D mtx;
+			mtx.buildTransformMatrix( Vector3( m_ra3BombPos.x, m_ra3BombPos.y, m_ra3BombPos.z ), dir );
+			obj->setTransformMatrix( &mtx );
+		}
+	}
+	obj->setLayer( TheTerrainLogic->getHighestLayerForDestination( &m_ra3BombPos ) );
+	// no curve: where it lands is its flight's end (projectileGetImpactPosition, getRA3Destination)
+	m_flightPath.clear();
+	m_flightPathSegments = 0;
+	m_currentFlightPathStep = 0;
+	m_flightPathStart = m_ra3BombPos;
+	m_flightPathEnd = m_ra3BombTarget;
+	if( PhysicsBehavior *physics = obj->getPhysics() )
+	{
+		physics->scrubVelocity2D( 0.0f );
+		physics->scrubVelocityZ( 0.0f );
+	}
+	if( logDetonations() )
+		fprintf( stderr, "[ra3projectile] frame %u %s %u falls from %.1f %.1f %.1f (height %.1f), its target point %.1f %.1f %.1f\n",
+			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_ra3BombPos.x, m_ra3BombPos.y,
+			m_ra3BombPos.z, ra3BombHeight(), m_ra3BombTarget.x, m_ra3BombTarget.y, m_ra3BombTarget.z );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (bomb47 (b), 709610 -> 7E2A90, E1: r23 / r26) its height above the sea's surface where there is water, else the ground; on a
+	bridge's layer above its deck */
+//-------------------------------------------------------------------------------------------------
+Real DumbProjectileBehavior::ra3BombHeight() const
+{
+	const PathfindLayerEnum layer = getObject()->getLayer();
+	Real floorZ = TheTerrainLogic->getLayerHeight( m_ra3BombPos.x, m_ra3BombPos.y, layer );
+	Real waterZ;
+	if( layer == LAYER_GROUND && TheTerrainLogic->isUnderwater( m_ra3BombPos.x, m_ra3BombPos.y, &waterZ ) && waterZ > floorZ )
+		floorZ = waterZ;
+	return m_ra3BombPos.z - floorZ;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (bomb47 (d), 7ABC50) a BombProjectile goes off where it is (only a StraightLineProjectile is put on its target); its victim, if
+	any, as before (detonate) */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3BombGoOff( const char *why )
+{
+	Object *obj = getObject();
+	obj->setPosition( &m_ra3BombPos );
+	logDetonation( obj, why, nullptr );
+	detonate();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (bomb47 (b)) a frame of its fall: 7D3BE0's tests before the step (each to "go off": 7ABC50), then 6EA600's step and 7B56C0's turn */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime DumbProjectileBehavior::ra3BombUpdate()
+{
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	Object *obj = getObject();
+	if( m_hasDetonated || TheGameLogic->getFrame() <= m_ra3BombLaunchFrame )
+		return UPDATE_SLEEP_NONE;
+	// 0 (772EB0 / 772C40, E1 + E2: TheShieldSphereManager in the frame's collision part, before the projectiles' updates; every
+	// projectile a weapon launched is in its list, 776A20 / 73E950): its last step through an active shield's sphere from outside, not
+	// let through: it goes off where it went in (the original: put there, HIT_SHIELD_SPHERE, its interface's 7ABC50).
+	// RA3ShieldSphereUpdate::ra3SweepHit, STAND-IN in its details
+	Coord3D atShield;
+	if( m_ra3BombStepped && RA3ShieldSphereUpdate::ra3SweepHit( obj, m_ra3BombPrev, m_ra3BombPos, atShield ) )
+	{
+		m_ra3BombPos = atShield;
+		ra3BombGoOff( "ran into a shield's sphere" );
+		return UPDATE_SLEEP_NONE;
+	}
+	// 1 (709610): at MinDetonationHeight above the sea, the ground or a bridge's deck
+	if( ra3BombHeight() <= d->m_ra3MinDetonationHeight )
+	{
+		ra3BombGoOff( "fell to its MinDetonationHeight" );
+		return UPDATE_SLEEP_NONE;
+	}
+	// 2 (6FBE70): it ran into its victim (projectileHandleCollision, last frame)
+	if( m_ra3BombTouched && TheGameLogic->findObjectByID( m_victimID ) != nullptr )
+	{
+		ra3BombGoOff( "ran into its target" );
+		return UPDATE_SLEEP_NONE;
+	}
+	// 3 (6EA3E0): within MinTargetDistance of its target point
+	const Real dx = m_ra3BombTarget.x - m_ra3BombPos.x, dy = m_ra3BombTarget.y - m_ra3BombPos.y, dz = m_ra3BombTarget.z - m_ra3BombPos.z;
+	if( dx * dx + dy * dy + dz * dz <= d->m_ra3MinTargetDistance * d->m_ra3MinTargetDistance )
+	{
+		ra3BombGoOff( "at its target point" );
+		return UPDATE_SLEEP_NONE;
+	}
+	// 4 (7D3B60: off the bridge it is over) STAND-IN: not tested (a bomb on a bridge is rare)
+	// 6EA600: its speed up by Acceleration to TerminalVelocity, down by it (no sideways speed: nothing to damp)
+	m_ra3BombSpeed = m_ra3BombSpeed + d->m_ra3BombAccel;
+	if( m_ra3BombSpeed > d->m_ra3BombTerminal )
+		m_ra3BombSpeed = d->m_ra3BombTerminal;
+	m_ra3BombPrev = m_ra3BombPos;
+	m_ra3BombStepped = TRUE;
+	m_ra3BombPos.z -= m_ra3BombSpeed;
+	Matrix3D mtx = *obj->getTransformMatrix();
+	// 7B56C0: its nose down about its own Y axis by RotationSpeedPerSecond / 15 a frame, till TerminalRotation
+	if( d->m_ra3BombRotSpeed != 0.0f && m_ra3BombTurned < d->m_ra3BombTerminalRot )
+	{
+		const Real step = d->m_ra3BombRotSpeed * ( 1.0f / 15.0f );
+		m_ra3BombTurned += step;
+		mtx.Rotate_Y( DETMATH_sinf( step ), DETMATH_cosf( step ) );
+	}
+	mtx.Set_Translation( Vector3( m_ra3BombPos.x, m_ra3BombPos.y, m_ra3BombPos.z ) );
+	obj->setTransformMatrix( &mtx );
+	obj->setLayer( TheTerrainLogic->getHighestLayerForDestination( &m_ra3BombPos ) );
+	if( PhysicsBehavior *physics = obj->getPhysics() )
+	{
+		physics->scrubVelocity2D( 0.0f );
+		physics->scrubVelocityZ( 0.0f );
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * Simulate one frame of a missile's behavior
  */
@@ -814,6 +1011,10 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		detonate();
 		return UPDATE_SLEEP_NONE;
 	}
+
+	// OpenCNC (rules 4, E169 12-06, bomb47) a falling bomb's own frame (ra3BombUpdate)
+	if( m_ra3BombFalling )
+		return ra3BombUpdate();
 
 	// TheSuperHackers @info This check also covers the case where the flight path consists of zero curve points.
 	if( m_currentFlightPathStep >= m_flightPath.size() )
@@ -1075,7 +1276,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	// 4: (OpenCNC, Red Alert 3's Acceleration) its speed, how far it has gone, whether it is up to speed
 	// 5: (OpenCNC, rules 4, round 24 D (d)) fired at an object, not scattered (setRA3DirectShot)
 	// 6: (OpenCNC, rules 4, round 25 D section 8 (b) step 1) its contact point in the victim's frame
-	XferVersion currentVersion = 6;
+	// 7: (OpenCNC, rules 4, E169 12-06, bomb47) a falling bomb's state (ra3BombLaunch / ra3BombUpdate)
+	XferVersion currentVersion = 7;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1146,6 +1348,18 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3HasLocalAim );
 		xfer->xferBool( &m_ra3AimFixed );
 		xfer->xferCoord3D( &m_ra3LocalAim );
+	}
+	if( version >= 7 )
+	{
+		xfer->xferBool( &m_ra3BombFalling );
+		xfer->xferBool( &m_ra3BombTouched );
+		xfer->xferUnsignedInt( &m_ra3BombLaunchFrame );
+		xfer->xferReal( &m_ra3BombSpeed );
+		xfer->xferReal( &m_ra3BombTurned );
+		xfer->xferCoord3D( &m_ra3BombPos );
+		xfer->xferCoord3D( &m_ra3BombTarget );
+		xfer->xferCoord3D( &m_ra3BombPrev );
+		xfer->xferBool( &m_ra3BombStepped );
 	}
 
 }

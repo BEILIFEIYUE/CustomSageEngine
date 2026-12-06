@@ -2868,6 +2868,31 @@ float Importer::projectileSpeed(const Asset &go, float distance)
 	return 0;
 }
 
+/// OpenCNC (rules 4, E169 12-06, bomb47 / PT6-B2: r47_result_C part 2, section 2; the data's layouts 4321C0 / 4760C0, E2) a ProjectileUpdate of
+/// StateMachine BombProjectile (the schema's first, 0) with Movement MoveToGround: its fall's numbers as the data holds them (a Red
+/// Alert 3 logic frame's distances; the angles in radians), for DumbProjectileBehavior's fall, read under rules 4 only
+/// (GGC_RA3_BOMB_FALL_OLD). Appended to flight. Not inlined (Importer::object's frame, as the helpers below)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3BombFallLines(std::string &flight, const TokenObject &m, const TokenObject &move)
+{
+	if (!move.isType("ProjectileMoveToGround") || m.getInt("StateMachine", -1) != 0)
+		return;
+	flight += "    RA3BombFall = Yes\n";
+	flight += "    RA3BombInitialSpeed = " + rawNum(move.getFloat("InitialSpeed")) + "\n";
+	flight += "    RA3BombAccel = " + rawNum(move.getFloat("Acceleration")) + "\n";
+	flight += "    RA3BombTerminal = " + rawNum(move.getFloat("TerminalVelocity")) + "\n";
+	flight += "    RA3BombForwardDamping = " + rawNum(move.getFloat("ForwardVelocityDamping", 1.0f)) + "\n";
+	flight += "    RA3BombRotSpeed = " + rawNum(move.getFloat("RotationSpeedPerSecond")) + "\n";
+	flight += "    RA3BombTerminalRot = " + rawNum(move.getFloat("TerminalRotation")) + "\n";
+	flight += "    RA3MinDetonationHeight = " + rawNum(m.getFloat("MinDetonationHeight")) + "\n";
+	flight += "    RA3MinTargetDistance = " + rawNum(m.getFloat("MinTargetDistance")) + "\n";
+	// Flags: LAUNCH_AT_TARGET_POS, the schema's only one (bit 0)
+	if (flagSet(m.getFlags("Flags", 1), 0))
+		flight += "    RA3LaunchAtTargetPos = Yes\n";
+}
+
 // A RA3 projectile (a GameObject with BezierProjectile or ProjectileUpdate) becomes an engine projectile that
 // flies to the target (DumbProjectileBehavior) and detonates there; the firing weapon's effects (its warhead)
 // then run. The flight (R5.3):
@@ -3013,6 +3038,8 @@ std::string Importer::projectile(const Asset &go)
 			const TokenObject move = m.object("Movement");
 			if (move.isType("ProjectileMoveInStraightLine") && move.getFloat("Acceleration") <= 0)
 				flight += "    RA3StraightLine = Yes\n";
+			// OpenCNC (rules 4, E169 12-06, bomb47) a bomb's fall (BombProjectile, MoveToGround): ra3BombFallLines
+			ra3BombFallLines(flight, m, move);
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
 		{

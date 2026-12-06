@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 炸弹下落（E169 bomb，试玩 12-06 问题 6）：世纪 / 基洛夫的炸弹从投弹点垂直落下，不再追目标
+- **现象**：世纪轰炸机一串炸弹全落在目标身上（没有沿航线一串弹着）；基洛夫第 2 颗就把楼炸死（原版第 4 颗 + 22 帧）。
+- **原因**：10-29（R5.3）起 ProjectileUpdate 弹体被导入成写死 `FlightPathAdjustDistPerSecond = 1000` 的追目标贝塞尔（替身），BombProjectile / MoveToGround 的下落从没做（甲类，不是原版 bug）。
+- **改动**（规则 4 下一个逻辑开关 GGC_RA3_BOMB_FALL_OLD，=1 同 HEAD；3 个源文件；**不加池类（790）**）：
+  - 导入：StateMachine=BombProjectile + MoveToGround 的弹体另写 RA3BombFall / InitialSpeed / Accel / Terminal / ForwardDamping / RotSpeed / TerminalRot / RA3MinDetonationHeight / RA3MinTargetDistance（/ RA3LaunchAtTargetPos），数据原值（不内联帮助函数 ra3BombFallLines）。
+  - DumbProjectileBehavior：发射不建曲线，目标点 = 发射位置正下方地面点、水平速度 0、发射帧不走；每帧先判 ① 离水面 / 地面（桥层：桥面；7E2A90）≤ MinDetonationHeight ② 上一帧碰到受害者 ③ 离目标点 ≤ MinTargetDistance（④ 7D3B60 STAND-IN 不做），再 v = min(v + Acc, Terminal)、z −= v、绕本体 Y 轴转 Rot/15（DetMath）；在炸弹当前位置引爆；不和地面 / 非受害者相撞（t24 f6344 E3）；xfer 7。JapanFallingBalloonBomb 数据上同是 BombProjectile + MoveToGround，一并（协调方 12-06 定）。
+  - 护盾 / 黑洞（用户 12-06 问，协调方批，STAND-IN）：下落炸弹每次更新先测上一步对开着的雅典娜罩（RA3ShieldSphereUpdate::ra3SweepHit，772C40）→ 进罩点引爆；被黑洞装甲吸（ra3Redirect）→ 退出下落改走飞向驱逐舰的曲线。所有弹体的罩拦截另包。
+- **新场景**：bomb_fall_t24（基洛夫炸苏联电厂：楼死在第 4 颗投弹后 21 帧，t24 是 22，差 1 帧见 BOMB-13）、century_line（世纪沿线一串弹着）、bomb_shield（罩下坦克不掉血）、bomb_magnet（黑洞旁海豚不掉血、驱逐舰掉血）。
+- **改期望**（协调方 12-06 批）：bombers 22、air_divebomb 26（旧做法 dead / 新做法掉血）；air_divebomb 29（新做法 t2 不掉血：FORCE_EMPTY_ENTIRE_CLIP 第一趟投完整个弹匣，R40A-4 / AP2-2 E2）。
+- **核对**：标定 e169cal；冒烟 e169smb：回放 0 差（m2n / m3n / m3b 也 0 差），新场景 d / o 全过，o = h 全部 0 差（g3 / sg / g4 / br / ax 365 / nx），d = h（g3）0 差；d 对 h 的 CRC 变化只在有世纪 / 基洛夫炸弹的场景（ax：air_divebomb、clip77_end、drw_launch、empty_clip、kirov_carpet、orig_test4；g4：bombers），新红只有 bombers 22、air_divebomb 26 / 29（本提交改期望，提交作业抽查 d / o）；m4n d 从 14301 帧起和录像不同（AI 局，只记录）。
+- **记录**：claude_docs/pkg_bomb_1206.md、pkg_bomb_rows.txt；E169 做，协调方批（12-06）。
+
 ### 红警 3 · 海翼两个 AI 模块（E168 FIRSTMODULE）：船形用第一个 AI、换形换手
 - **现象**（用户 12-06 11:04）：帝国海翼出厂不能动；下移动令自己飞起来、模型不换；连续换形两次落水后打不了飞机；阶段点 3 togglegive 70。
 - **原因**：只导入了 JetAIUpdate，船形也跑喷气机 AI（模式 4）：出厂走将军滑行（无停机位当场成功、不算路）、移动行先 1002 起飞、攻击行没有 91（不换 ATTACKING、不上浮、假武器）。原版：第一个 AI 模块（AIUpdate，模式 7）是物体的 AI，JetAIUpdate 睡着，换形 7CB660 → 7AF220 换手（r47_result_C 第三节，E1 + E2；t33c E，E3）。

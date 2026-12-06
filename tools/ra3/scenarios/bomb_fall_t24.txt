@@ -1,0 +1,29 @@
+# bomb_fall_t24 (E169 12-06; the bomb package: claude_docs/pkg_bomb_1206.md; playtest 12-06 issue 6, PT6-B2 / bomb47: r47_result_C (cont.)
+# section 2 (E165) and playtest_1206_B.md 6 (e) (E158); the original's t24 f6097-6366, E3: t24_decode.md 2). Rules 4, as the original
+# (7BB870 / 6EA550 / 7D3BE0 / 6EA600, E1 + E2): a Kirov's bomb (BombProjectile, MoveToGround: Acceleration 1, TerminalVelocity 10,
+# MinDetonationHeight 10) falls straight down from where it was dropped, not after its target; from the Kirov's height (about 174)
+# it is 22 frames on its way (t24: each Soviet power plant died 22 frames after the 4th bomb of its run; the 1st and the 2nd, 100 and
+# 67 off its middle, hurt nothing). The Kirov flies at an enemy Soviet power plant (1000; 500 a bomb) from 330 off once it is up: its
+# first bomb at 100 (its turret's BlindFireDistance), then one every 14-17 frames.
+# GGC_RA3_BOMB_FALL_OLD=1 (as before: the bombs home on their target): the plant dies when the 2nd bomb lands.
+# Lines marked (cal): the frames of the calibration run (E169 e169cal, 12-06; the bombs' drops: GGC_RA3_EFFECTS=2's "falls from").
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn kv me SovietBomberAircraft near start -330 0 facing 0
+0: spawn pp enemy SovietPowerPlant near start 0 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 3: report kv pp
+130: kv attack pp
+# (cal) e169cal (12-06, this build's draws): drops at logic 272 / 286 / 301 (66 / 38 / 8 from the plant's middle), each going off
+# 21 frames later 10 above the ground under its drop point (our Kirov drops from 164.8 above the ground, its bomb bone 10 under it:
+# 21 frames by the original's rule; t24's 174: 22; pkg_bomb_rows BOMB-13); the plant hurt by the first (66 off: our blast reaches its
+# box; t24's 67-off one did not hurt it: BOMB-12) and dead at the third's (logic 322 = t 320; logic = t + 2). =1: the bombs home on
+# it, dead when the second lands (logic 304 = t 302).
+303: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
+303: ifr4old GGC_RA3_BOMB_FALL_OLD expect pp dead
+321: expect pp dead
+451: quit

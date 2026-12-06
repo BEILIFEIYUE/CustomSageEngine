@@ -19,5 +19,8 @@
 150: cb attack tg
 every 60: report ki bk cb tg
 700: expect bk dead
-700: expect tg dead
+# (E169 12-06, bomb47, GGC_RA3_BOMB_FALL_OLD; the coordinator 12-06) the Century bomber's bombs fall under where they are dropped,
+# not after the tank: two of its six hit it (25 of 550 left, e169cal); before (=1) they homed on it
+700: ifr4old GGC_RA3_BOMB_FALL_OLD expect tg dead
+700: ifr4new GGC_RA3_BOMB_FALL_OLD expect tg healthpct < 10
 705: quit

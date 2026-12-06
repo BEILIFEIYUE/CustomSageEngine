@@ -63,6 +63,18 @@ public:
 	Bool m_ra3DetonateOnApex = FALSE;		///< OpenCNC (Red Alert 3, R5.11): goes off at the top of its flight (DETONATE_ON_APEX: the V4's MIRV)
 	Bool m_ra3Torpedo = FALSE;				///< OpenCNC (Red Alert 3, R11.2 (6)): a torpedo (BezierProjectile Type=TORPEDO): it goes on under the sea's surface
 	Bool m_ra3StraightLine = FALSE;			///< OpenCNC (Red Alert 3, IDA round 9, 9.1.1): a straight shell (MoveInStraightLine, no Acceleration): a whole number of its frames
+	// OpenCNC (rules 4, E169 12-06, bomb47: claude_docs/pkg_bomb_1206.md) a BombProjectile with MoveToGround falls (GGC_RA3_BOMB_FALL_OLD):
+	// its numbers as the data holds them (SageObjectImport's ra3BombFallLines)
+	Bool m_ra3BombFall = FALSE;				///< RA3BombFall: StateMachine BombProjectile, Movement MoveToGround
+	Real m_ra3BombInitialSpeed = 0.0f;		///< RA3BombInitialSpeed: its fall's speed at the start (distance a frame)
+	Real m_ra3BombAccel = 0.0f;				///< RA3BombAccel: added to its speed each frame
+	Real m_ra3BombTerminal = 0.0f;			///< RA3BombTerminal: its speed's top
+	Real m_ra3BombForwardDamping = 1.0f;	///< RA3BombForwardDamping: no reader here (a weapon's bomb has no sideways speed)
+	Real m_ra3BombRotSpeed = 0.0f;			///< RA3BombRotSpeed: RotationSpeedPerSecond, radians a second
+	Real m_ra3BombTerminalRot = 0.0f;		///< RA3BombTerminalRot: TerminalRotation, radians
+	Real m_ra3MinDetonationHeight = 0.0f;	///< RA3MinDetonationHeight: ProjectileUpdate's MinDetonationHeight
+	Real m_ra3MinTargetDistance = 0.0f;		///< RA3MinTargetDistance: ProjectileUpdate's MinTargetDistance
+	Bool m_ra3LaunchAtTargetPos = FALSE;	///< RA3LaunchAtTargetPos: its nose to the point fired at, not moved
 	Int							m_garrisonHitKillCount;
 	KindOfMaskType	m_garrisonHitKillKindof;			///< the kind(s) of units that can be collided with
 	KindOfMaskType	m_garrisonHitKillKindofNot;		///< the kind(s) of units that CANNOT be collided with
@@ -125,6 +137,12 @@ protected:
 
 	void positionForLaunch(const Object *launcher, WeaponSlotType wslot, Int specificBarrelToUse);
 	void detonate();
+	/// OpenCNC (rules 4, E169 12-06, bomb47) a BombProjectile with MoveToGround falls (RA3BombFall, rules 4, GGC_RA3_BOMB_FALL_OLD not 1)
+	Bool ra3BombFallOn() const;
+	void ra3BombLaunch( const Coord3D &aim );	///< its start (7BB870 / 6EA550): no curve
+	UpdateSleepTime ra3BombUpdate();		///< a frame of its fall (7D3BE0 / 6EA600 / 7B56C0)
+	Real ra3BombHeight() const;				///< its height above the sea's surface or the ground, a bridge's deck (709610 / 7E2A90)
+	void ra3BombGoOff( const char *why );	///< goes off where it is (7ABC50)
 
 private:
 
@@ -146,6 +164,16 @@ private:
 	Real									m_ra3Speed = 0.0f;				///< OpenCNC (Red Alert 3): with m_ra3Acceleration, its speed now (distance a frame)
 	Real									m_ra3Gone = 0.0f;				///< and how far along the curve it has gone
 	Bool									m_ra3AtSpeed = TRUE;			///< up to speed: a point of the curve a frame from now on
+	// OpenCNC (rules 4, E169 12-06, bomb47) a falling bomb (ra3BombLaunch / ra3BombUpdate)
+	Bool									m_ra3BombFalling = FALSE;		///< launched as a falling bomb
+	Bool									m_ra3BombTouched = FALSE;		///< ran into its victim (the collision: the test at its next update)
+	UnsignedInt						m_ra3BombLaunchFrame = 0;		///< the frame it was launched in (not stepped then)
+	Real									m_ra3BombSpeed = 0.0f;			///< its fall's speed (distance a frame)
+	Real									m_ra3BombTurned = 0.0f;			///< how far it has turned about its own Y axis
+	Coord3D								m_ra3BombPos;							///< where it is (its own: a drift of its physics is not kept)
+	Coord3D								m_ra3BombTarget;					///< its target point: the ground under where it was launched
+	Coord3D								m_ra3BombPrev;						///< where its last step started (the shields' sweep)
+	Bool									m_ra3BombStepped = FALSE;		///< it has stepped (m_ra3BombPrev holds a step's start)
 	WeaponBonusConditionFlags		m_extraBonusFlags;
 
   Bool                  m_hasDetonated;           ///<

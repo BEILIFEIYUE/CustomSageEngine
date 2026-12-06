@@ -252,6 +252,56 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E169 12-06, bomb47: claude_docs/pkg_bomb_1206.md 9; 772EB0 / 772C40, E1 + E2) TheShieldSphereManager's sweep of a
+	projectile (in the original each frame's collision part, for every projectile a weapon launched: its step since the frame before,
+	6DAB30 / 6E0030): the step against each shield that is up; one that goes into a sphere from outside, unless the shield lets an
+	ally's through (ALLOW_ALLIES_PROJECTTILE_GOTHROUGH; KindOf ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES not read: one object), is put
+	where it went in and goes off there. STAND-IN: the sphere's middle the owner's position (no PositionOffset), its radius ours
+	(getRadius), a step that starts inside not caught (6F5930's case not read); used by the falling bombs only (DumbProjectileBehavior) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3ShieldSphereUpdate::ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit)
+{
+	if (s_up.empty() || !projectile)
+		return FALSE;
+	const Real dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+	// (772C40) no test of a step under 0.0001 in each of x, y, z
+	if (fabsf(dx) <= 0.0001f && fabsf(dy) <= 0.0001f && fabsf(dz) <= 0.0001f)
+		return FALSE;
+	const Real a = dx * dx + dy * dy + dz * dz;
+	static const NameKeyType key = NAMEKEY("RA3ShieldSphereUpdate");
+	Bool found = FALSE;
+	for (size_t i = 0; i < s_up.size(); ++i)
+	{
+		Object *owner = TheGameLogic->findObjectByID(s_up[i]);
+		RA3ShieldSphereUpdate *shield = owner ? static_cast<RA3ShieldSphereUpdate *>(owner->findUpdateModule(key)) : nullptr;
+		if (!shield || owner->isEffectivelyDead())
+			continue;
+		const Real r = shield->getRadius();
+		if (r <= 0.0f)
+			continue;
+		if (shield->getRA3ShieldSphereUpdateModuleData()->m_alliesPass && owner->getRelationship(projectile) == ALLIES)
+			continue;
+		const Coord3D *c = owner->getPosition();
+		const Real fx = from.x - c->x, fy = from.y - c->y, fz = from.z - c->z;
+		const Real outside = fx * fx + fy * fy + fz * fz - r * r;
+		if (outside <= 0.0f)
+			continue;
+		const Real b = 2.0f * (fx * dx + fy * dy + fz * dz);
+		const Real disc = b * b - 4.0f * a * outside;
+		if (disc < 0.0f)
+			continue;
+		const Real t = (-b - sqrtf(disc)) / (2.0f * a);
+		if (t < 0.0f || t > 1.0f)
+			continue;
+		hit.x = from.x + dx * t;
+		hit.y = from.y + dy * t;
+		hit.z = from.z + dz * t;
+		found = TRUE;
+	}
+	return found;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::crc( Xfer *xfer )
 {
 	SpecialPowerUpdateModule::crc( xfer );

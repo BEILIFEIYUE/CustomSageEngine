@@ -1,0 +1,28 @@
+# bomb_magnet (E169 12-06; the bomb package: claude_docs/pkg_bomb_1206.md section 9; the user's question of 12-06 14:20). The Assault
+# destroyer's black hole armor (on: GENERIC_TOGGLE_STATE) and a Kirov's bombs. The original (7B9C60 / 7AB520 / 723A10, E1 + E2): the
+# enemies within 200 of its filter (PROJECTILE SMALL_MISSILE INFANTRY VEHICLE) are MAGNETIZED; a projectile of them (its bombs too,
+# ProjectileUpdate) is pulled to the destroyer each update and goes off on it; a unit (the Kirov, a VEHICLE) whose weapon lacks
+# NOT_ATTRACTED_BY_MAGNETS (the Kirov's) has its weapon's target made the destroyer. Ours (RA3MagneticEffectUpdate, R5.10, STAND-IN):
+# the unit is ordered to attack the destroyer; a shot turns to it (ra3Redirect: a falling bomb leaves its fall and flies the curve to
+# it, E169). The Kirov sent at a Dolphin 120 from the destroyer: either way the Dolphin is not hurt, the destroyer is.
+# Lines marked (cal): the numbers of the calibration run (E169 e169cal, 12-06).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as magnet.txt); without
+# graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ad me AlliedAntiNavyShipTech1 at 420 1880 facing 90
+0: spawn f1 me AlliedAntiNavalScout at 420 2000 facing 0
+0: spawn kv enemy SovietBomberAircraft at 420 2400 facing 270
+0: everyone stance HOLD_FIRE
+2: all stop
+every 5: report ad f1 kv
+10: ad ability RA3_SpecialPower_ToggleMagneticArmor
+12: expect ad status GENERIC_TOGGLE_STATE
+130: kv attack f1
+# (cal) e169cal (12-06): the Kirov, drawn (MAGNETIZED, made to attack the destroyer), drops at logic 379 / 395 over the destroyer;
+# the first falling bomb redirected (ra3Redirect) goes off on it at 397 (the destroyer 1200 -> 940); the Dolphin untouched; =1 alike.
+400: expect ad status GENERIC_TOGGLE_STATE
+400: expect f1 healthpct = 100
+400: expect ad healthpct < 100
+401: quit

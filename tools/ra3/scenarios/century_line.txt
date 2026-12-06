@@ -1,0 +1,33 @@
+# century_line (E169 12-06; the bomb package: claude_docs/pkg_bomb_1206.md; playtest 12-06 issue 6, PT6-B2 / bomb47; E158's draft
+# diag/e158/scen/pt6b_century_line.txt, run by E167 on d074b0897: claude_docs/diag_1206.md 4). Rules 4, as the original: the Century
+# bomber's bombs (BombProjectile, MoveToGround: Acceleration 1, TerminalVelocity 10, MinDetonationHeight 10; 250 within 25) fall
+# straight down from where each was dropped: over a line of five Hammer tanks 40 apart along its way (it drops one every 4 frames
+# at 10 a frame: 40 apart) they hurt the tanks along the line, the middle one (its target) too. GGC_RA3_BOMB_FALL_OLD=1 (as before:
+# the bombs home on their target): only the middle one t3 is hit (t2 by a blast once: E167's run, 197-201).
+# Lines marked (cal): the numbers of the calibration run (E169 e169cal, 12-06).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn cb me AlliedBomberAircraft near start -900 0 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near start -80 0 facing 90
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near start -40 0 facing 90
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 near start 0 0 facing 90
+0: spawn t4 enemy SovietAntiVehicleVehicleTech1 near start 40 0 facing 90
+0: spawn t5 enemy SovietAntiVehicleVehicleTech1 near start 80 0 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+4: measure cb vs t3
+every 3: report cb t1 t2 t3 t4 t5
+75: cb attack t3
+# (cal) e169cal (12-06): the bomber drops at logic 177 / 181 / 185 / 189 / 193, x 1439 / 1478 / 1518 / 1558 / 1598 (40 apart), each
+# going off 24 frames later (from 190 up) 10 above the ground under its drop point: all five tanks hurt (each 250 or 500). =1: t3 dead
+# at t 199-201, t2 hit by its blast once (427), t1 / t4 / t5 untouched (as E167's run of the HEAD).
+280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t1 healthpct < 100
+280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t5 healthpct < 100
+280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t3 alive
+280: ifr4old GGC_RA3_BOMB_FALL_OLD expect t1 healthpct = 100
+280: ifr4old GGC_RA3_BOMB_FALL_OLD expect t5 healthpct = 100
+280: ifr4old GGC_RA3_BOMB_FALL_OLD expect t3 dead
+300: quit

@@ -23,8 +23,14 @@ messages: on
 every 60: report cb tg t2
 150: cb attack tg
 300: expect cb airborne
-700: expect tg dead
+# (E169 12-06, bomb47, GGC_RA3_BOMB_FALL_OLD; the coordinator 12-06) the bombs fall under where they are dropped: tg 50 of 550 left
+# (e169cal); before (=1) they homed on it
+700: ifr4old GGC_RA3_BOMB_FALL_OLD expect tg dead
+700: ifr4new GGC_RA3_BOMB_FALL_OLD expect tg healthpct < 20
 701: cb attackground near t2 0 0
 1300: expect cb alive
-1300: expect t2 healthpct < 100
+# (E169 12-06) FORCE_EMPTY_ENTIRE_CLIP (R40A-4 / AP2-2, E2): the first run drops the whole clip along its way (tg not dead, the
+# attack goes on), the clip then wants its base (RETURN_TO_BASE): no bomb left for t2. Before (=1) tg died at the 3rd, the rest for t2
+1300: ifr4old GGC_RA3_BOMB_FALL_OLD expect t2 healthpct < 100
+1300: ifr4new GGC_RA3_BOMB_FALL_OLD expect t2 healthpct = 100
 1301: quit

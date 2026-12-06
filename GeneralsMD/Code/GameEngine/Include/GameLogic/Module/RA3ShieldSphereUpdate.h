@@ -83,6 +83,9 @@ public:
 
 	/// whether a shield that is up takes this damage to the victim (Object::attemptDamage): then it is not done
 	static Bool absorbs(const Object *victim, const DamageInfo *damage);
+	/// OpenCNC (rules 4, E169 12-06, bomb47; 772EB0 / 772C40, E1 + E2) a projectile's step from -> to through a shield's sphere that is up,
+	/// from outside, the shield not letting it through: where it went in (hit); the last such shield of the list (as 772C40)
+	static Bool ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit);
 
 	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
 
