@@ -498,6 +498,9 @@ public:
 	*/
 	Int getPristineBonePositions(const char* boneNamePrefix, Int startIndex, Coord3D* positions, Matrix3D* transforms, Int maxBones) const;
 	Int getCurrentClientBonePositions(const char* boneNamePrefix, Int startIndex, Coord3D* positions, Matrix3D* transforms, Int maxBones) const;
+	/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1) the bones <prefix>01, 02... of the draw module at
+	/// that place of the GameObject's Draws (-1: the first), in its default states (all-zero conditions): a building's debris pieces
+	Int ra3DefaultBonePositions(Int drawIndex, const char* boneNamePrefix, Coord3D* positions, Matrix3D* transforms, Int maxBones) const;
 
 	// this is a special-purpose call for W3DModelDraw. (srj)
 	Bool getCurrentWorldspaceClientBonePositions(const char* boneName, Matrix3D& transform) const;

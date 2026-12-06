@@ -3261,6 +3261,7 @@ void RA3BuildingDestructionModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Item", RA3BuildingDestructionModuleData::parseItem, nullptr, offsetof(RA3BuildingDestructionModuleData, m_items) },
 		{ "RA3Debris", RA3BuildingDestructionModuleData::parseDebris, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debris) },
 		{ "RA3DebrisPerSecond", INI::parseReal, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debrisPerSecond) },
+		{ "RA3DebrisDraw", INI::parseInt, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debrisDraw) },	// (rules 4, E154 12-05, A2)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -3307,6 +3308,14 @@ static Bool debrisNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_BUILDING_DEBRIS_OLD");
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1; claude_docs/pkg10_1205.md) the pieces' bones from the
+/// draw module the AssociatedModule names (RA3DebrisDraw; none: the first) in its default states (all-zero conditions), in the logic's
+/// pose; GGC_RA3_DEBRIS_BONES_OLD=1 (or not rules 4): the Drawable's first module with them in its state now, as before
+static Bool debrisBonesNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEBRIS_BONES_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 /// GGC_RA3_DESTRUCTION=1: the pieces set up ([ra3pieces]), broken, healed and their debris ([ra3destruction])
 static Bool logDestruction()
@@ -3446,7 +3455,10 @@ void RA3BuildingDestruction::setUp()
 			continue;
 		Coord3D pos[MAX_BONES];
 		Matrix3D mtx[MAX_BONES];
-		const Int n = draw->getPristineBonePositions(items[k].bonePrefix.str(), 1, pos, mtx, MAX_BONES);
+		// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9) the AssociatedModule's draw module, its default states
+		const Int n = debrisBonesNew()
+			? draw->ra3DefaultBonePositions(getRA3BuildingDestructionModuleData()->m_debrisDraw, items[k].bonePrefix.str(), pos, mtx, MAX_BONES)
+			: draw->getPristineBonePositions(items[k].bonePrefix.str(), 1, pos, mtx, MAX_BONES);
 		for (Int b = 0; b < n; ++b)
 		{
 			Piece p;

@@ -4203,6 +4203,28 @@ void ra3HealPctRawLine(std::string &behaviors, const TokenObject &m)
 	behaviors += "    RA3HealingPercentRaw = " + rawNum(m.getFloat("HealingPercentPerSecond")) + "\n";
 }
 
+/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1; BuildingDestructionModuleData +52, E2; claude_docs/
+/// pkg10_1205.md) a BuildingDestruction's RA3DebrisDraw line: the draw module its pieces' bones come from, the one its AssociatedModule
+/// names (its place in the GameObject's Draws); nothing when not written, the first or not found (STAND-IN: the first). Read only by
+/// GGC_RA3_DEBRIS_BONES_OLD's new way. Appended to pieces. Not inlined (Importer::object's frame, E153 12-05)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3DebrisDrawLine(std::string &pieces, const TokenObject &t, const TokenObject &m)
+{
+	const uint32_t am = m.getU32("AssociatedModule");
+	if (am == 0)
+		return;
+	const std::vector<TokenObject> draws = t.list("Draws");
+	for (size_t di = 0; di < draws.size(); ++di)
+		if (draws[di].getU32("id") == am)
+		{
+			if (di > 0)
+				pieces += "    RA3DebrisDraw = " + std::to_string(di) + "\n";
+			return;
+		}
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -6192,6 +6214,7 @@ std::string Importer::object(const Asset &go)
 					          " " + num(d.second.second) + "\n";
 				if (!pieces.empty())
 					pieces += "    RA3DebrisPerSecond = " + rawNum(m.getFloat("MaxDebrisCloudsPerSecond", 2.0f)) + "\n";
+				ra3DebrisDrawLine(pieces, t, m);	// (rules 4, E154 12-05, the package 10 A2: DRW-9)
 				behaviors += "  Behavior = RA3BuildingDestruction ModuleTag_RA3Destruction" + std::to_string(++buildingDestructions) + "\n" +
 				             mux + items + pieces + "  End\n";
 			}

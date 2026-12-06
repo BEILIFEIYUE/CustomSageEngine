@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 其余逻辑骨 / 碎块骨 / 公开骨（E154 package 10A）：驻军点码头停机位用逻辑姿态、碎块取 AssociatedModule 缺省状态、逻辑只认公开骨
+- **现象**：4A 只把发射骨改成逻辑姿态，其余逻辑骨（驻军 / 运输开火点、出口、码头、停机位、碎块）还是静止姿态；碎块骨不管 BuildingDestruction 的 AssociatedModule、按楼当时的状态取；逻辑查骨能查到骨架里任何骨（原版只认公开骨：苏联矿场、日本矿场 / 电厂、苏联船坞的碎块数因此比原版多）。
+- **依据**：DRWD-2 / DRWP2（8EDC30 / 9A4310，E1；R46T-9）、DRW-9（703200 / 6E1E20，E1）、DRW-4（9003F0 / 9000E0 / 90C0A0，E1；t24 trace 矿场骨缓存 = ExtraPublicBone 16 个名字，E3）。设计稿 claude_docs/pkg10_1205.md 第三、八、十六节。
+- **改动**（规则 4 下 3 个开关，全 = 1 同 HEAD；8 个源文件；**不加池类（790）**）：
+  - GGC_RA3_RESTBONE_FRAME_OLD：RA3ModelDraw::getRestBonePositions 用 DRW-1 的逻辑姿态（当前条件第一个匹配动画状态、FrameForPristine 帧）。
+  - GGC_RA3_DEBRIS_BONES_OLD：RA3BuildingDestruction::setUp 从 AssociatedModule 的绘制模块（导入写 RA3DebrisDraw = 位次）、全 0 条件（缺省模型 / 动画状态）取碎块骨（Drawable::ra3DefaultBonePositions、RA3ModelDraw::getRestBonePositionsFor）。
+  - GGC_RA3_PUBLIC_BONES_OLD：逻辑查骨只认公开骨（本状态武器骨、Turret / TurretPitch、模块 ExtraPublicBone，各加 01..99；recoil / muzzle flash 列不读 STAND-IN）；多骨查询把各红警绘制模块接起来。诊断 GGC_RA3_PUBLIC_LOG=1。
+  - 导入在 Importer::object 里新加的一处是不内联的帮助函数 ra3DebrisDrawLine。
+  - 原版 bug 照复刻：ExtraPublicBone 漏写 / 拼错 → 碎块少（苏联矿场 9 → 7、日本矿场 11 → 8、日本电厂 9 → 8、苏联船坞 10 → 5）= B-10A-1。
+- **新场景**：public_bones（PUBLIC_BONES：矿场 + 日本电厂每步 −5 % 数碎块）；标定 e154cala（A3 诊断：藏起来的只有上面那几处碎块接触点；A1 / A2 规则 4 下看不见差）、e154calb。现有场景期望一行没改。
+- **核对**：冒烟 e154smokea（h：d6461867d 登记的 e153smokebb2 的 d）：无新警告；将军录像 0 bad，m2n / m3n / m3b 0 差，m3f* d = h；新场景 d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 342 全 0 差）；规则 3 d = h；无新红；无非 0 退出；CRC 变化记录：g4 3（pf_survey2 / 3 / 5）、ax 1（orig_test4）、br 5（pf_feasel2 / 3 / 5、pf_ssmith2、pf_stewart1）、电脑局 6（r4）、m4n。
+- **记录**：claude_docs/pkg10_1205.md、pkg10a_rows.txt；E154 做，协调方批（12-06）。
+- **改动文件**：SageObjectImport.cpp、RA3ModelDraw.h / .cpp、DrawModule.h、Drawable.h / .cpp、RA3Construction.h / .cpp；tools/ra3/scenarios 新 1 个；DEVLOG.md。
+
 ### 红警 3 · 原始百分比 + Lua 小项（E153 package 9B）：4 个消费者用数据原值、伪装 / EMP 的 Lua 事件、场景查部件显示
 - **现象**：导入把百分比字段乘 100 再由引擎除回，22 行里 8 行数据和原版编译值（n × 0.01f）差 ULP（ARP-8 / R42B-26）；伪装换上 Drawable 后不发 OnGenericEvent(onDisguiseAs)（E111 运行证实）；EMP 开 / 关不发 OnPowerOutage / OnPowerRestore（AP3-7 (c)）；场景没法查部件显示。
 - **依据**：ARP-8 / R42B-26 / LC-11（协调方 11-30：每个消费者一个规则 4 原值键）；LUA-1、LUA-2 / AP3-7 (c)、LUA-3。设计稿 claude_docs/pkg9_1205.md 第五节。

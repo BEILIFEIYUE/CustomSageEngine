@@ -814,7 +814,19 @@ Int Drawable::getPristineBonePositions(const char* boneNamePrefix, Int startInde
 		{
 			const Int subcount = wi->getRestBonePositions(m_conditionState, boneNamePrefix, startIndex, positions, transforms, maxBones);
 			if (subcount > 0)
-				return count + subcount;
+			{
+				// OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4; 9000E0, E1) a <prefix>01... query joins every draw module's,
+				// as the original's (GGC_RA3_PUBLIC_BONES_OLD=1: the first module with them, as before)
+				if (startIndex < 1 || !wi->ra3ChainsModules())
+					return count + subcount;
+				count += subcount;
+				if (positions)
+					positions += subcount;
+				if (transforms)
+					transforms += subcount;
+				maxBones -= subcount;
+				continue;
+			}
 		}
 		if (di)
 		{
@@ -833,6 +845,22 @@ Int Drawable::getPristineBonePositions(const char* boneNamePrefix, Int startInde
 		}
 	}
 	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1; claude_docs/pkg10_1205.md) see the header: the module
+	* the BuildingDestruction names (no name: the first, 6E1E20), its default states; none there: no bones */
+//-------------------------------------------------------------------------------------------------
+Int Drawable::ra3DefaultBonePositions(Int drawIndex, const char* boneNamePrefix, Coord3D* positions, Matrix3D* transforms, Int maxBones) const
+{
+	const Int want = drawIndex >= 0 ? drawIndex : 0;
+	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
+	{
+		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
+		if (wi && wi->getRA3DrawIndex() == want)
+			return wi->getRestBonePositionsFor(ModelConditionFlags(), boneNamePrefix, 1, positions, transforms, maxBones);
+	}
+	return 0;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -549,6 +549,9 @@ public:
 	};
 	std::vector<Debris> m_debris;
 	Real m_debrisPerSecond = 2.0f;
+	/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1) RA3DebrisDraw: the draw module its pieces' bones
+	/// come from (its AssociatedModule's place in the GameObject's Draws; not written: 0, the first)
+	Int m_debrisDraw = 0;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseItem(INI *ini, void *instance, void *store, const void *userData);

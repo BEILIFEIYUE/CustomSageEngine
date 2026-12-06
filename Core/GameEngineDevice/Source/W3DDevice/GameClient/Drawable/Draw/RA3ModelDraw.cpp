@@ -163,6 +163,10 @@ struct ModelState
 	// (rules 4, E148 12-04, DRW-2) its Turret entries: TurretID (-1 when not written, the XSD's), TurretNameKey; the default's when
 	// it has none (STAND-IN, as R10.16: whether the original appends to the copied list, E0)
 	std::vector<std::pair<Int, std::string>> turrets;
+	// OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0 / 90C0A0, E1) the bones the logic may find in this state
+	// (lower case): its weapon bones (launch, fire FX; recoil / muzzle flash are not read: STAND-IN), its Turret / TurretPitch names,
+	// the module's ExtraPublicBone; each also as <name>01..99 (isPublicBone); StandardPublicBone is empty in Red Alert 3's data
+	std::set<std::string> publicNames;
 	const RA3Render::Material *material = nullptr;  ///< (2026-10-30) its Material (null: the parts' own)
 };
 
@@ -262,6 +266,7 @@ struct DrawStates
 	bool dynamics = false;
 	std::vector<DynamicsBone> dynamicsBones;
 	float explodiness = 0, fling = 0, sapDelay = 0, sapTime = 0;
+	std::vector<std::string> extraPublic;   // (rules 4, E154 12-05, A3: DRW-4) the module's ExtraPublicBone, lower case
 };
 
 std::map<std::pair<uint32_t, Int>, std::unique_ptr<DrawStates>> s_states;
@@ -625,6 +630,75 @@ int transitionFor(const DrawStates &ds, const AnimState &st, const std::string &
 	return -1;
 }
 
+/// (rules 4, E154 12-05, the package 10 A3: DRW-4) lower case
+std::string lowerName(std::string s)
+{
+	for (char &c : s)
+		c = (char)tolower((unsigned char)c);
+	return s;
+}
+
+/// (A3) a draw module's ExtraPublicBone (a StringList: the names apart by spaces, or as list items), lower case
+std::vector<std::string> extraPublicOf(const Sage::TokenObject &d)
+{
+	std::vector<std::string> out;
+	auto add = [&out](const std::string &text)
+	{
+		size_t p = 0;
+		while (p < text.size())
+		{
+			while (p < text.size() && isspace((unsigned char)text[p]))
+				++p;
+			size_t q = p;
+			while (q < text.size() && !isspace((unsigned char)text[q]))
+				++q;
+			if (q > p)
+				out.push_back(lowerName(text.substr(p, q - p)));
+			p = q;
+		}
+	};
+	add(d.getString("ExtraPublicBone"));
+	for (uint32_t off : d.valueList("ExtraPublicBone"))
+		add(d.stringAt(off));
+	return out;
+}
+
+/// (A3) a state's public names (ModelState::publicNames), once its bones are all read (the default's taken over)
+void fillPublicNames(ModelState &m, const std::vector<std::string> &extra)
+{
+	for (const std::string &s : extra)
+		m.publicNames.insert(s);
+	for (const WeaponBone &b : m.launchBones)
+		m.publicNames.insert(lowerName(b.bone));
+	for (const WeaponBone &b : m.fireFXBones)
+		m.publicNames.insert(lowerName(b.bone));
+	for (const auto &cells : m.launchTable)
+		for (const std::string &n : cells.second)
+			if (!n.empty())
+				m.publicNames.insert(lowerName(n));
+	for (const auto &cells : m.fireFXTable)
+		for (const std::string &n : cells.second)
+			if (!n.empty())
+				m.publicNames.insert(lowerName(n));
+	for (const std::pair<Int, std::string> &t : m.turrets)
+		if (!t.second.empty())
+			m.publicNames.insert(lowerName(t.second));
+	if (!m.turret.empty())
+		m.publicNames.insert(lowerName(m.turret));
+	if (!m.pitch.empty())
+		m.publicNames.insert(lowerName(m.pitch));
+}
+
+/// (A3: 9003F0) the logic may find this bone in that state: a public name, or one with two digits after it
+bool isPublicBone(const ModelState &m, const char *name)
+{
+	const std::string n = lowerName(name ? name : "");
+	if (m.publicNames.count(n))
+		return true;
+	const size_t k = n.size();
+	return k > 2 && isdigit((unsigned char)n[k - 1]) && isdigit((unsigned char)n[k - 2]) && m.publicNames.count(n.substr(0, k - 2)) > 0;
+}
+
 const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 {
 	const std::pair<uint32_t, Int> key(gameObjectId, index);
@@ -643,6 +717,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		ds->attachBone = d.getString("AttachToBoneInAnotherModule");
 		// (R10.15) the Mirage tank's disguise draw: no model of its own, the disguise's (showDisguise)
 		ds->disguise = d.getBool("InvertStealthOpacity");
+		// (rules 4, E154 12-05, the package 10 A3: DRW-4) its ExtraPublicBone
+		ds->extraPublic = extraPublicOf(d);
 		// (R10.18) a wreck's pieces
 		if (d.isType("DynamicsDraw") || d.isType("W3DDynamicsDraw"))
 		{
@@ -773,6 +849,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			// (rules 4, E148 12-04, DRW-3) this state's cells over the default's
 			writeWeaponCells(m.launchTable, ownLaunch);
 			writeWeaponCells(m.fireFXTable, ownFireFX);
+			fillPublicNames(m, ds->extraPublic);	// (rules 4, E154 12-05, the package 10 A3)
 			if (m.cond.count == 0 && m.cond.reachable && defaultModel < 0)
 				defaultModel = (int)ds->models.size();
 			ds->models.push_back(m);
@@ -1019,6 +1096,38 @@ bool ra3LaunchSlotOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LAUNCHBONE_SLOT_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) GGC_RA3_RESTBONE_FRAME_OLD=1, or not
+/// rules 4: the other logic bones (garrison / transport fire and exit points, docks, pads, debris...) in the rest pose, as before
+bool ra3RestBoneFrameOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_RESTBONE_FRAME_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0, E1) GGC_RA3_PUBLIC_BONES_OLD=1, or not rules 4: any bone of the
+/// skeleton, the first module with them, as before
+bool ra3PublicBonesOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PUBLIC_BONES_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (A3) GGC_RA3_PUBLIC_LOG=1: each bone a logic query finds in the skeleton that is not public (once per module, state and bone; any
+/// switch: what A3 hides), a log only
+void logHidden(const DrawStates &ds, int state, const char *bone, bool hidden)
+{
+	static const bool log = getenv("GGC_RA3_PUBLIC_LOG") && getenv("GGC_RA3_PUBLIC_LOG")[0] == '1';
+	if (!log)
+		return;
+	static std::set<std::string> logged;
+	char key[512];
+	snprintf(key, sizeof(key), "%s state %d %s", ds.name.c_str(), state, bone ? bone : "");
+	if (!logged.insert(key).second)
+		return;
+	fprintf(stderr, "[ra3public] %s: not public (%s)\n", key, hidden ? "hidden" : "found: GGC_RA3_PUBLIC_BONES_OLD=1 or not rules 4");
+	fflush(stderr);
 }
 
 std::map<std::pair<uint32_t, std::pair<const void *, int>>, std::unique_ptr<RestPose>> s_framePoses;
@@ -3764,7 +3873,14 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 		return 0;
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const int st = ds ? bestState(ds->models, stateConditions(condition)) : -1;
-	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
+	// OpenCNC (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) in the logic's pose, as
+	// the launch bones since 4A (logicPose: the first matching animation state's first animation at its FrameForPristineBonePositions;
+	// a building just put down: its rising animation's frame 0, under the ground, as the original's B-3). GGC_RA3_RESTBONE_FRAME_OLD=1:
+	// the rest pose, as before
+	const ModelConditionFlags animNow = logicAnimConditions(getDrawable(), condition);
+	const RestPose *rp = st >= 0 ? (ra3RestBoneFrameOn() ? logicPose(*ds, ds->models[st], animNow) : restPose(ds->models[st].container))
+								 : nullptr;
+	const bool publicOnly = ra3PublicBonesOn();	// (rules 4, E154 12-05, the package 10 A3: DRW-4)
 	if (!rp)
 		return 0;
 	Int count = 0;
@@ -3777,8 +3893,13 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 		else
 			snprintf(name, sizeof(name), "%s%02d", boneNamePrefix, i);
 		const int pivot = rp->find(name);
-		if (pivot < 0)
+		// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0, E1) a bone that is not public is not found (GGC_RA3_PUBLIC_LOG=1)
+		const bool hidden = pivot >= 0 && !isPublicBone(ds->models[st], name);
+		if (hidden)
+			logHidden(*ds, st, name, publicOnly);
+		if (pivot < 0 || (hidden && publicOnly))
 			break;
+		logPristine(*ds, st, ds->models[st], animNow, name);	// (rules 4, E154 12-05, A1) GGC_RA3_PRISTINE_LOG=1
 		const Matrix3D m = toMatrix3D(rp->pivots[pivot]);
 		if (transforms)
 			transforms[count] = m;
@@ -3803,6 +3924,70 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 		}
 	}
 	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9) see WeaponBoneDrawInterface */
+//-------------------------------------------------------------------------------------------------
+Int RA3ModelDraw::getRA3DrawIndex() const
+{
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	return d->m_gameObject.isEmpty() ? -1 : d->m_drawModule;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200, E1) as getRestBonePositions, the state and the animation state
+	* picked by the conditions as given (all-zero: the defaults), in the logic's pose (DRW-1; the rest pose with
+	* GGC_RA3_PRISTINEFRAME_OLD=1); the public names as A3 */
+//-------------------------------------------------------------------------------------------------
+Int RA3ModelDraw::getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
+	Coord3D* positions, Matrix3D* transforms, Int maxBones) const
+{
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	if (!boneNamePrefix || d->m_gameObject.isEmpty() || d->m_drawModule < 0 || maxBones <= 0)
+		return 0;
+	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	const ModelConditionFlags now = stateConditions(condition);
+	const int st = ds ? bestState(ds->models, now) : -1;
+	const RestPose *rp = st >= 0 ? logicPose(*ds, ds->models[st], now) : nullptr;
+	if (!rp)
+		return 0;
+	const bool publicOnly = ra3PublicBonesOn();
+	Int count = 0;
+	const Int last = startIndex == 0 ? 0 : 99;
+	for (Int i = startIndex; i <= last && count < maxBones; ++i)
+	{
+		char name[256];
+		if (i == 0)
+			snprintf(name, sizeof(name), "%s", boneNamePrefix);
+		else
+			snprintf(name, sizeof(name), "%s%02d", boneNamePrefix, i);
+		const int pivot = rp->find(name);
+		const bool hidden = pivot >= 0 && !isPublicBone(ds->models[st], name);
+		if (hidden)
+			logHidden(*ds, st, name, publicOnly);
+		if (pivot < 0 || (hidden && publicOnly))
+			break;
+		logPristine(*ds, st, ds->models[st], now, name);
+		const Matrix3D m = toMatrix3D(rp->pivots[pivot]);
+		if (transforms)
+			transforms[count] = m;
+		if (positions)
+		{
+			const Vector3 t = m.Get_Translation();
+			positions[count].set(t.X, t.Y, t.Z);
+		}
+		++count;
+	}
+	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4) see WeaponBoneDrawInterface */
+//-------------------------------------------------------------------------------------------------
+Bool RA3ModelDraw::ra3ChainsModules() const
+{
+	return ra3PublicBonesOn() ? TRUE : FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

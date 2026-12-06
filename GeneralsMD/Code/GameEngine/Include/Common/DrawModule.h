@@ -175,6 +175,16 @@ public:
 	/// Turret entry whose TurretID is the weapon's slot ID, or that slot is not a turret's), 1 yes: *turretPos is the entry's
 	/// TurretNameKey bone (object space, the logic's pose)
 	virtual Int getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const { return -1; }
+	/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1) its place in the GameObject's Draws (the module a
+	/// BuildingDestruction's AssociatedModule names; -1: not known)
+	virtual Int getRA3DrawIndex() const { return -1; }
+	/// (A2) as getRestBonePositions, for the conditions exactly as given (all-zero: the default states; not the drawable's derived
+	/// ones): a building's debris pieces (703200)
+	virtual Int getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
+		Coord3D* positions, Matrix3D* transforms, Int maxBones) const { return 0; }
+	/// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9000E0, E1) whether a <prefix>01... query joins every draw module's (the
+	/// original's) instead of the first module with them: GGC_RA3_PUBLIC_BONES_OLD not 1
+	virtual Bool ra3ChainsModules() const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------
