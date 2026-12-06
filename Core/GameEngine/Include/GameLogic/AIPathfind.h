@@ -365,6 +365,17 @@ public:
 	/// zones' (clientSafeQuickDoesPathExist). site: who asks (the diagnosis's)
 	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,
 		ObjectID ignore = INVALID_ID );
+	/// OpenCNC (rules 4, E161 12-06, the playtest's issue 1: PT6-1) while one made with on TRUE is alive (the interface's reach query,
+	/// CommandXlat's ra3SelectionCanReach; GGC_RA3_UI_ZONEBUILD_OLD is read there), a level-1 table part asked for outside the
+	/// logic's update is made at once (ra3ZoneMayBuild): the same table the logic would make, so no logic answer changes
+	class RA3UiZoneScope
+	{
+	public:
+		explicit RA3UiZoneScope( Bool on );
+		~RA3UiZoneScope();
+	private:
+		Bool m_on;
+	};
 	static Bool ra3GZQuickNew();
 	/// (GZ5 B) the contact weapon's spot (isPathAvailable, PartitionManager::findPositionAround's quick path) by 6AF940
 	/// (ra3QuickReach) under rules 4; GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path

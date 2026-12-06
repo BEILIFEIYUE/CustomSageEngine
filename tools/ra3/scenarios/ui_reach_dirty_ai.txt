@@ -1,0 +1,19 @@
+# ui_reach_dirty_ai (rules 4, E161 12-06, the playtest 12-06 issue 1: PT6-1 / PT6-8; claude_docs/pkg_pt13_1206.md): the interface's
+# reach query outside the logic's update (uimoveclient, the cursor) makes the level-1 table parts the zone rebuilds left dirty
+# (Pathfinder::RA3UiZoneScope), and that changes nothing in the logic: the tables are made from ra3ZoneRebuild's inputs alone, the
+# same whoever asks first and when (GZ1). A hard Allied computer builds its base (each structure it puts down makes the zones again,
+# level 1 dirty) and moves its miners and army (the logic's own level-1 questions, the computers' tier); the local player's C
+# stands still (HOLD_FIRE) and the interface asks every 3 frames whether C reaches a point 405 away (the next 16-cell block): with
+# the new way (the ifr4new lines) it asks and makes what is dirty; GGC_RA3_UI_ZONEBUILD_OLD=1 (o): no such line runs, every table is
+# made by the logic. The check: the CRC is the same both ways (the smoke's d / o of this scenario; the HEAD's exe has no
+# uimoveclient: its h the same CRC). FAR (1515 1634): calibrated (e161prb: the logic's uimove reaches it).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai: hard
+faction: Soviet Allies
+0: spawn C me SovietAntiInfantryInfantry at 1110 1630 facing 45
+0: C stance HOLD_FIRE
+every 300: report C
+every 3: ifr4new GGC_RA3_UI_ZONEBUILD_OLD expect C uimoveclient at 1515 1634 issued
+2400: quit

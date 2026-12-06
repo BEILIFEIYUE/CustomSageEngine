@@ -144,6 +144,7 @@ namespace PerfStats
 		CNT_CHAIN_CALLS,		///< (GZ2) 6AF3A0's calls
 		CNT_QUICK_CALLS,		///< (GZ2) clientSafeQuickDoesPathExist's calls
 		CNT_ZONE_NONLOGIC,		///< (GZ1) a level-1 table asked for outside the logic's update (not made; must be 0)
+		CNT_ZONE_UIBUILD,       ///< (E161 12-06, PT6-1) a level-1 table part made outside the logic's update for the interface's reach query
 		CNT_DOCK_PLACE_FAIL,	///< (dock package W1) DockCanGoDirect failed by an assisted-placement branch (81F0F0)
 		CNT_DOCK_LINE,			///< (dock package) DockUpdate::computeApproachPosition's calls
 		CNT_DOCK_LINE_FIND,		///< (dock package) those that ran findPositionAround (Generals' zones' quick path)

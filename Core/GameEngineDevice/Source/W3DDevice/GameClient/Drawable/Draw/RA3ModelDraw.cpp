@@ -1238,6 +1238,31 @@ ModelConditionFlags stateConditions(const ModelConditionFlags &flags)
 	return now;
 }
 
+/// OpenCNC (rules 4, E161 12-06, the playtest's issue 3: PT6-4) a building unpacking as the data's STRUCTURE_UNPACKING: since S-A3c
+/// (758F70 / 775270, E1) the unpack sets MODELCONDITION_STRUCTURE_UNPACKING alone, and the data's name is read as PARTIALLY_CONSTRUCTED
+/// (engineCondition), so the 342 building states on it (the BLD model, its build-up animation, the construction particles) never
+/// matched. For the drawing only (poseNow's states, the animation sounds): the logic's bone readers keep stateConditions (DRW-1, the
+/// CRC). GGC_RA3_UNPACK_DRAW_OLD=1 (a client switch), or not rules 4: as before
+bool ra3UnpackDrawOn()
+{
+	static const bool old = getenv("GGC_RA3_UNPACK_DRAW_OLD") && getenv("GGC_RA3_UNPACK_DRAW_OLD")[0] == '1';
+	return !old && Pathfinder::ra3Rules4Game();
+}
+
+ModelConditionFlags ra3UnpackAsData(const ModelConditionFlags &flags)
+{
+	ModelConditionFlags now = flags;
+	if (now.test(MODELCONDITION_STRUCTURE_UNPACKING) && ra3UnpackDrawOn())
+		now.set(MODELCONDITION_PARTIALLY_CONSTRUCTED);
+	return now;
+}
+
+/// (E161 12-06, PT6-4) the conditions the drawing picks its states by: stateConditions' with the unpack read as the data's
+ModelConditionFlags drawStateConditions(const ModelConditionFlags &flags)
+{
+	return ra3UnpackAsData(stateConditions(flags));
+}
+
 /// (rules 4, E148 12-04, DRW-1) the pose the logic reads a model state's launch bones (and its turret's bone) in, for conditions
 /// `now` (stateConditions'): the first matching animation state's (DRW-5) first animation at its FrameForPristineBonePositions;
 /// the rest pose when that state has none, or GGC_RA3_PRISTINEFRAME_OLD=1 / not rules 4
@@ -2116,7 +2141,8 @@ void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimat
 	r.soundFrame = frame;
 	if (!anim || !anim->asset || (!restarted && frame == from))
 		return;
-	const ModelConditionFlags &now = draw->getModelConditionFlags();
+	// (E161 12-06, PT6-4) the unpack read as the data's STRUCTURE_UNPACKING (RequiredMC: the Japanese yard's unpack sounds)
+	const ModelConditionFlags now = ra3UnpackAsData(draw->getModelConditionFlags());
 	const bool wrapped = !restarted && frame < from;
 	for (const AnimSound &s : r.states->sounds)
 	{
@@ -2595,7 +2621,8 @@ void RA3ModelDraw::poseNow()
 	const Object *obj = draw ? draw->getObject() : nullptr;
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
 	// (1.1: with the conditions only the drawing uses; the launch bones below are chosen without them)
-	updateStates(r, d, stateConditions(draw->getDrawConditions()));
+	// (E161 12-06, PT6-4) and the unpack (MODELCONDITION_STRUCTURE_UNPACKING) as the data's STRUCTURE_UNPACKING: drawStateConditions
+	updateStates(r, d, drawStateConditions(draw->getDrawConditions()));
 	if (r.states->disguise)
 		showDisguise(r, draw, obj);
 	// (1.1) GGC_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit

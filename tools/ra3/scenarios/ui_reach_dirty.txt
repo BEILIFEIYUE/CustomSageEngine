@@ -1,0 +1,45 @@
+# ui_reach_dirty (rules 4, E161 12-06, the playtest 12-06 issue 1: PT6-1 / PT6-8; claude_docs/pkg_pt13_1206.md, playtest_1206_A.md 1):
+# the interface's reach query (CommandXlat's ra3SelectionCanReach: the move cursor and the click) asked outside the logic's update.
+# A structure put down changes its cells: the zones are made again at the next pathfind queue and every level-1 table part is left
+# dirty (GZ1: made when first asked). Asked from outside the logic's update, the HEAD made none and compared the zones themselves:
+# a point in another 16-cell block "not reached" -> the forbidden cursor and no order, till a unit of the player's asked in the
+# logic (the user's "now and then I cannot give a move order"). The new way (GGC_RA3_UI_ZONEBUILD_OLD unset; Pathfinder::
+# RA3UiZoneScope) makes the dirty parts then, the same tables the logic makes; =1: as the HEAD (the ifr4old lines).
+# "uimoveclient" / "expect ... uimoveclient": as uimove / expect uimove, asked with GameLogic's in-update flag off (as the interface
+# asks between the logic's frames); the plain uimove lines are asked in the logic (they make the tables both ways).
+# C stands still (HOLD_FIRE); FAR (1515 1634, 405 from C, the next 16-cell block east): the logic's uimove reaches it and C walks there in < 180 frames (e161prb).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+players: 1
+faction: Soviet
+0: spawn C me SovietAntiInfantryInfantry at 1110 1630 facing 45
+0: everyone stance HOLD_FIRE
+every 10: report C
+# a) the logic asks first (it makes level 1), the interface after: reached both ways
+6: expect C uimove at 1515 1634 issued
+7: expect C uimoveclient at 1515 1634 issued
+# b) a power plant put down (off the way from C to FAR): the zones made again the frame after (e161cal: [g20zone] the frame after),
+#    level 1 dirty; the interface asks outside the logic's update
+20: spawn b1 me SovietPowerPlant at 1215 1934 facing 0
+23: ifr4new GGC_RA3_UI_ZONEBUILD_OLD expect C uimoveclient at 1515 1634 issued
+23: ifr4old GGC_RA3_UI_ZONEBUILD_OLD expect C uimoveclient at 1515 1634 refused
+24: expect C uimoveclient at 1200 1600 issued   # the same block as C (the zone itself the same): reached both ways
+# c) the logic asks again (makes what is dirty): the interface after, reached both ways
+30: expect C uimove at 1515 1634 issued
+31: expect C uimoveclient at 1515 1634 issued
+# d) the power plant destroyed: its cells change again (e161cal: the zones made again 3 and 4 frames after the kill), dirty again
+40: b1 kill
+50: ifr4new GGC_RA3_UI_ZONEBUILD_OLD expect C uimoveclient at 1515 1634 issued
+50: ifr4old GGC_RA3_UI_ZONEBUILD_OLD expect C uimoveclient at 1515 1634 refused
+60: expect C uimove at 1515 1634 issued
+61: expect C uimoveclient at 1515 1634 issued
+# e) another power plant put down, then the click from outside the logic's update: the order sent and carried out (new); not
+#    sent, C stays (old)
+200: spawn b2 me SovietPowerPlant at 1665 1934 facing 0
+203: uimoveclient C at 1515 1634
+230: ifr4new GGC_RA3_UI_ZONEBUILD_OLD expect C distance at 1110 1630 > 10
+230: ifr4old GGC_RA3_UI_ZONEBUILD_OLD expect C distance at 1110 1630 < 1
+400: ifr4new GGC_RA3_UI_ZONEBUILD_OLD expect C distance at 1515 1634 < 30
+400: ifr4old GGC_RA3_UI_ZONEBUILD_OLD expect C distance at 1110 1630 < 1
+410: quit

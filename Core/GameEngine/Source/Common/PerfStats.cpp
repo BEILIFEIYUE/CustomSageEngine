@@ -607,6 +607,8 @@ void reportSummary()
 		s_zbCount[ZB_RA3_LEVEL1], ms(s_zbTicks[ZB_RA3_LEVEL1]), ms(s_zbMax[ZB_RA3_LEVEL1]), s_zbMaxFrame[ZB_RA3_LEVEL1],
 		s_zbCount[ZB_RA3_AUX], ms(s_zbTicks[ZB_RA3_AUX]), ms(s_zbMax[ZB_RA3_AUX]), s_zbMaxFrame[ZB_RA3_AUX],
 		(long long)s_counts[CNT_ZONE_NONLOGIC]);
+	// (E161 12-06, PT6-1) the level-1 table parts made for the interface's reach query (outside the logic's update)
+	say("summary zoneui uibuild=%lld", (long long)s_counts[CNT_ZONE_UIBUILD]);
 	// (dock package) the frames Generals' zones were made in (with GGC_RA3_ZONE_SAMEFRAME_ON=1 rules 4 serves the
 	// requests in them too); the dock's counts
 	say("summary zoneframes n=%d pathfind_ms=%.1f pathfind_avg=%.2f pathfind_max=%.2f@%u logic_max=%.2f@%u", s_zfCount, ms(s_zfPath),

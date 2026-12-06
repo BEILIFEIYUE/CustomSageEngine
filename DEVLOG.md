@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · 试玩 12-06 问题 1 / 3（E161 pt13）：界面在逻辑外判可达时当场建层级 1 表；建筑建造动画回来
+- **现象**：1）偶发禁止光标、移动命令发不出去（楼放下 / 拆掉后，直到本地玩家有单位在逻辑里问过可达）；2）建筑放下后直接是成品，没有建造动画 / 施工粒子。
+- **原因**：1）GZ1 层级 1 懒建只在逻辑更新里建，UI-1 的界面可达查询在逻辑外问 → 拿区本身比 → 另一个 16 格块判到不了（159f0a1e0 × 39842d671）；2）S-A3c 起展开只置 MODELCONDITION_STRUCTURE_UNPACKING，绘制把数据的 STRUCTURE_UNPACKING 读成 PARTIALLY_CONSTRUCTED、只从 ACTIVELY / AWAITING 派生 → 342 个建造画面状态永不中（96f1fe3c1）。都不是原版 bug。
+- **改动**（规则 4 下 2 个客户端开关，全 = 1 同 HEAD；8 个源文件；**不加池类（790）**）：
+  - GGC_RA3_UI_ZONEBUILD_OLD：ra3SelectionCanReach 放 Pathfinder::RA3UiZoneScope，ra3ZoneMayBuild 在作用域里逻辑外也放行（计 CNT_ZONE_UIBUILD，-perfReport 摘要 "summary zoneui uibuild=N"）。表只由 ra3ZoneRebuild 的输入决定、不抽随机、不进存档 / CRC → 逻辑 CRC 不变；放开协调方 11-15 "界面不得触发构建"（用户 12-06 同意）。
+  - GGC_RA3_UNPACK_DRAW_OLD：RA3ModelDraw 的 poseNow / playAnimationSounds 用 drawStateConditions / ra3UnpackAsData（STRUCTURE_UNPACKING → PARTIALLY_CONSTRUCTED）；engineCondition、stateConditions、逻辑骨位读者不动。
+  - 场景工具：uimoveclient、expect ... uimoveclient（调用期间 GameLogic 的 m_isInUpdate 临时为假：GameLogic::friend_inUpdateFlag）。
+- **新场景**：ui_reach_dirty（放楼 / 炸楼后界面在逻辑外判可达：新 issued / 旧 refused；点击新发命令）、ui_reach_dirty_ai（困难电脑造基地 2400 帧，界面每 3 帧在逻辑外问：CRC d = o = h）。
+- **核对**：标定 e161cal（三家电厂截图 + DRAWREPORT：d 选中 BLD / 脚手架 / 纳米核展开状态，=1 成品）/ e161prb / e161cab；冒烟 e161smokea：无新警告；将军录像 0 bad，m2n / m3n / m3b 0 差，m3f* d = h；新场景 d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 358 / nx 2 全 0 差）；d = h 全组 0 CRC 变化（ai 21、br 13、g4 128、ax 358、m4n 271 / 0；只有 ui_reach_dirty 点击之后不同，预期）；无新红。
+- **记录**：claude_docs/pkg_pt13_1206.md、pkg_pt13_rows.txt；E161 做，协调方批（12-06）。
+
 ### 红警 3 · 开火状态 + 空袭监视器（E154 package 10D）：红警武器每发置 IS_FIRING_WEAPON、娜塔莎的 OCLMonitorUpdate 照原版
 - **现象**：红警单位开火时从不置 IS_FIRING_WEAPON（只有将军的 AIAttackFireWeaponState 置，OCP2-14），所以 OCLMonitorUpdate 一直接不回来（E150 撤过一次）；娜塔莎每发都叫一架轰炸机、全都投弹（原版同时只有一架，其余当场删，OCP2-15）；停火后在飞的轰炸机照样投弹。
 - **依据**：OCP2-14（7AD5F0 / 742510，E1；R40A-4 / R41B-2 / R42A-11）、BHR-11（R45A-13：784940 / 771310 / 7AB730 / 771170 / 7574A0 / 7575D0，E1；T26A-1，E3）、t26a 段 N 的编号空档（E3）。设计稿 claude_docs/pkg10_1205.md 第六、八、十八节。

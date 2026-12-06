@@ -1172,6 +1172,13 @@ static Bool ra3UiReachOn()
 static Bool ra3SelectionCanReach( const Coord3D *pos )
 {
 	Pathfinder *pf = TheAI->pathfinder();
+	// OpenCNC (rules 4, E161 12-06, the playtest's issue 1: PT6-1; the user's 12-06 leave to lift the coordinator's 11-15 "the
+	// interface makes no zone table") asked outside the logic's update, a level-1 table part the last zone rebuild left dirty (a
+	// structure put down or gone the frame before) is made now, the one the logic would make (Pathfinder::RA3UiZoneScope). Before,
+	// the zone itself was compared: a point in another 16-cell block "not reached", the forbidden cursor and the order not sent,
+	// till a unit of the player's asked in the logic. GGC_RA3_UI_ZONEBUILD_OLD=1: as before
+	static const Bool zoneBuildOld = getenv("GGC_RA3_UI_ZONEBUILD_OLD") && getenv("GGC_RA3_UI_ZONEBUILD_OLD")[0] == '1';
+	Pathfinder::RA3UiZoneScope zoneScope( !zoneBuildOld );
 	ObjectID ignore = INVALID_ID;
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if( me == nullptr || ThePartitionManager->getShroudStatusForPlayer( me->getPlayerIndex(), pos ) != CELLSHROUD_CLEAR )

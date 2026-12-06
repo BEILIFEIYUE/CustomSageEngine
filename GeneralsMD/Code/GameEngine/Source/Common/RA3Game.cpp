@@ -78,6 +78,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
+#include "Common/LatchRestore.h"	// OpenCNC (E161 12-06, PT6-8) uimoveclient: the logic's in-update flag off while it asks
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -507,6 +508,9 @@ void report(UnsignedInt frame)
 //   uimove <unit> <where>              (P-F PF-10: the unit selected, the local player's click on the ground there as the
 //                                       interface takes it (CommandTranslator: a move; under rules 4 refused when nobody
 //                                       selected reaches it); "[ra3scenario] uimove ...: issued <message> | refused")
+//   uimoveclient <unit> <where>        (E161 12-06, PT6-8: as uimove, asked as the interface asks it, outside the logic's update
+//                                       (GameLogic's in-update flag off while it asks; the logic's own queries before and after as
+//                                       ever): "[ra3scenario] uimoveclient ...: issued <message> | refused")
 //   reveal                              (R7.8 (4): the local player sees the whole map from now on)
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> healthpct <|<=|=|>=|> <percent>   (bridges, commit 4: of its full health; B8's 66.67)
@@ -530,6 +534,7 @@ void report(UnsignedInt frame)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
 //   expect <unit> uimove <where> issued | refused      (P-F PF-10: the unit selected, the interface's cursor for a move there:
 //                                                        a move's, or the forbidden one)
+//   expect <unit> uimoveclient <where> issued | refused   (E161 12-06, PT6-8: as expect uimove, asked outside the logic's update)
 //   expect <unit> touches | nottouches <unit2>           (R11.5 (5): whether their geometries meet now, all their shapes)
 //   expect <unit> radius <|<=|=|>=|> <value>             (R11.5 (5): its bounding circle)
 //   expect <squad> members <|<=|=|>=|> <n>               (1.3.2: how many members of an infantry squad are alive)
@@ -2973,6 +2978,31 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u shot %s", t, w[1].c_str());
 		return;
 	}
+	// OpenCNC (E161 12-06, PT6-8; the playtest's issue 1) uimoveclient <unit> <where>: as uimove, but asked as the interface asks it,
+	// outside the logic's update (GameLogic's in-update flag off while it asks: ra3ZoneMayBuild sees what the interface's query sees)
+	if (w[0] == "uimoveclient" && w.size() >= 4)
+	{
+		Object *o = unitByName(w[1]);
+		size_t k = 2;
+		Coord3D at;
+		if (!o || !o->getDrawable() || !TheInGameUI || !TheGameLogic || !parseWhere(w, k, at))
+		{
+			scn("t=%u uimoveclient %s: no such unit or place", t, w[1].c_str());
+			return;
+		}
+		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+		TheInGameUI->deselectAllDrawables();
+		TheInGameUI->selectDrawable(o->getDrawable());
+		RA3Commands::postSelect(std::vector<const Object *>{o});
+		static CommandTranslator s_uiClient;
+		GameMessage::Type m;
+		{
+			LatchRestore<Bool> outside(TheGameLogic->friend_inUpdateFlag(), FALSE);
+			m = s_uiClient.ra3ScenarioMoveOrder(&at, CommandTranslator::DO_COMMAND);
+		}
+		scn("t=%u uimoveclient %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
+		return;
+	}
 	// (P-F PF-10) uimove <unit> <where>: the unit selected, a click on the ground there through the interface (a move)
 	if (w[0] == "uimove" && w.size() >= 4)
 	{
@@ -3783,6 +3813,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
 			expectResult(c, other && (what == "touches" ? touches : !touches), text);
 			return;
+		}
+		if (what == "uimoveclient" && w.size() >= 5)
+		{
+			// (E161 12-06, PT6-8) as uimove below (the cursor, DO_HINT), asked outside the logic's update (its in-update flag off)
+			size_t k = 3;
+			Coord3D at;
+			if (o && o->getDrawable() && TheInGameUI && TheGameLogic && parseWhere(w, k, at) && k < w.size() && (w[k] == "issued" || w[k] == "refused"))
+			{
+				at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+				TheInGameUI->deselectAllDrawables();
+				TheInGameUI->selectDrawable(o->getDrawable());
+				static CommandTranslator s_uiClientHint;
+				GameMessage::Type m;
+				{
+					LatchRestore<Bool> outside(TheGameLogic->friend_inUpdateFlag(), FALSE);
+					m = s_uiClientHint.ra3ScenarioMoveOrder(&at, CommandTranslator::DO_HINT);
+				}
+				const bool issued = m != GameMessage::MSG_DO_INVALID_HINT && m != GameMessage::MSG_INVALID;
+				snprintf(text, sizeof(text), "%s uimoveclient at %.1f %.1f %s (cursor %d)", w[1].c_str(), at.x, at.y, w[k].c_str(), (int)m);
+				expectResult(c, w[k] == "issued" ? issued : !issued, text);
+				return;
+			}
 		}
 		if (what == "uimove" && w.size() >= 5)
 		{

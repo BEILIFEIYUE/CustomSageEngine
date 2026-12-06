@@ -124,6 +124,9 @@ public:
 	Real getHeight();													///< Returns the height of the world
 
 	Bool isInGameLogicUpdate() const { return m_isInUpdate; }
+	/// OpenCNC (E161 12-06, PT6-8; the scenario tool's uimoveclient only, RA3Game.cpp) the flag itself: a query asked as the interface
+	/// asks it, outside the logic's update (LatchRestore it off)
+	Bool &friend_inUpdateFlag() { return m_isInUpdate; }
 	Bool hasUpdated() const { return m_hasUpdated; } ///< Returns true if the logic frame has advanced in the current client/render update
 	UnsignedInt getFrame();										///< Returns the current simulation frame number
 	UnsignedInt getCRC( Int mode = CRC_CACHED, AsciiString deepCRCFileName = AsciiString::TheEmptyString );		///< Returns the CRC

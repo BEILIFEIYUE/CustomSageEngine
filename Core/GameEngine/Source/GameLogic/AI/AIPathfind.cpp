@@ -4608,12 +4608,37 @@ void Pathfinder::ra3ZoneAux()
 // until that rebuild. Determinism: a part is made only inside the logic's update (GameLogic::isInGameLogicUpdate); asked from
 // anywhere else (a client's own query) it is not made and the answer is the zone itself (no joining: "not reached"), counted
 // ("summary zonebuilds ... nonlogic", must be 0)
+// OpenCNC (rules 4, E161 12-06, the playtest's issue 1: PT6-1; the user's 12-06 leave, through the coordinator, to lift the 11-15 "the
+// interface makes no table") but for the interface's reach query (RA3UiZoneScope, CommandXlat's ra3SelectionCanReach): asked outside
+// the logic's update, the part is made then too, the same part as above (made at another moment), counted apart ("summary zoneui
+// uibuild"). Making one draws no random value, writes only the tables and their dirty flags (neither saved nor in the CRC: xfer /
+// crc have no zone) and is the same for every tier (the human tier's and the computers'); before, the zone itself answered ("not
+// reached" between blocks: the forbidden cursor, the order not sent). GGC_RA3_UI_ZONEBUILD_OLD=1: as before (no scope)
+static Int s_ra3UiZoneBuild = 0;
+Pathfinder::RA3UiZoneScope::RA3UiZoneScope( Bool on ) : m_on( on )
+{
+	if (m_on)
+		++s_ra3UiZoneBuild;
+}
+
+Pathfinder::RA3UiZoneScope::~RA3UiZoneScope()
+{
+	if (m_on)
+		--s_ra3UiZoneBuild;
+}
+
 Bool Pathfinder::ra3ZL1Lazy() { return !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_ZL1_LAZY_OLD") ); }
 
 Bool Pathfinder::ra3ZoneMayBuild() const
 {
 	if (TheGameLogic != nullptr && TheGameLogic->isInGameLogicUpdate())
 		return TRUE;
+	// (E161 12-06, PT6-1) the interface's reach query (RA3UiZoneScope): made now, counted apart
+	if (s_ra3UiZoneBuild > 0 && ra3Rules4Game())
+	{
+		PerfStats::count( PerfStats::CNT_ZONE_UIBUILD );
+		return TRUE;
+	}
 	PerfStats::count( PerfStats::CNT_ZONE_NONLOGIC );
 	static Int s_told = 0;
 	if (s_told++ < 3)
