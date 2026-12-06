@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 红警 3 · 开局电力 + 转盘（E169 pwr，试玩 12-06 问题 2 / 9）：开局建造场只记一次电；转盘中途离开后下一辆从正位起转
+- **现象**：1）三家开局电力 100（原版 50；用户 12-06 读原版：盟军开局 50、一座电厂后 150），打包再展开后多 50 留着；2）矿车在转台上转到一半被叫走，之后转台一直歪着转。
+- **原因**：1）开局建造场入队（不在建）记一次、placeNetworkBuildingsForPlayer 的 onStructureConstructionComplete 又记一次，出队只减一次；原版 +0x471 位 0x20 防重复（605240 / 727270 / 7191D0 / 6FB280，E2）。2）ra3FinishTurn 把"半圈 × 比例"加进转台角；原版每帧按 (翻面位 ? π : 0) + π × 进度绝对设骨，翻面位只在整趟转完时翻（7B1790 / 6D50E0 / 6D5160，E2）。都不是原版 bug。
+- **改动**（规则 4 下 2 个开关，全 = 1 同 HEAD；**不加池类（790）**）：
+  - GGC_RA3_START_YARD_POWER_OLD（逻辑）：onStructureConstructionComplete 前退掉入队那次。
+  - GGC_RA3_TABLE_RESET_OLD（只画面，d = h）：基角只按整趟变，不转时画 m_ra3TableShown（中途 = 半路角）。STAND-IN：矿点按精炼厂规则。
+  - 场景工具：expect <unit> table | tableskew（只读）。
+  - 期望（用户 12-06 同意）：power.txt 33–35、outage_radar 26 分新旧；upgrade_power、production 期望不动，新做法多放一座建造场补回 50（协调方 12-06 定 A）。
+  - 冒烟新红 4 个（都归 (a)：场景是按开局 100 标定的；协调方 12-06 定）：exit2_ends、sp_terrain 也用 A 法，门控多放一座建造场（电回到 600 / 575 和 100 / 75，期望不动）；ai_returnfield、ai_alpha_low_hp 承认 AI 从 50 起步的新时间线，在 ifr4new 下重标（e169cpw），旧行放 ifr4old：v1 带加速回机场改在 t 1320 查（36，=1 时 556）；ALPHA_STRIKE / OPEN_TARGET 改查 h3 所在的队（就是开打油井的那队，t 2500 / 2525）。
+- **新场景**：start_yard_power（开局 50 / 一座电厂 150 / 打包后 100 / 展开后 150）、table_reset（叫走后下一辆从基角起转）。
+- **核对**：标定 e169cal；冒烟 冒烟 e169smp（ax 369 = 全库，h 全跑）：回放 0 差，o = h 全部 0 差（g3 / sg / g4 / br / ax / nx），d = h（g3），新场景 d / o 全过；d 的 CRC 只在有开局建造场的局里变（AI 局 / 寻路调查 / orig_test6 / production / upgrade_power），m4n 只记录；新红 4 个照上面改了以后跑缩减冒烟 e169spf：回放和 e169smp 一样，2 个新场景加 8 个改过的场景 d / o 全过，两个 AI 场景各开关单开也全过，o 全部等于 HEAD。
+- **记录**：claude_docs/pkg_pwr_1206.md、pkg_pwr_rows.txt；E169 做，协调方批（12-06）。
+
 ### 红警 3 · 炸弹小补丁（E169 bfix，BOMB-13）：下落炸弹判定通过后下一帧原位引爆
 - **现象**：基洛夫的炸弹从投下到引爆 21 帧，原版 t24 是 22 帧。
 - **原因**：E177 读 r47 trace t47q-b（E3）：下落规则和我们一样（v = min(v+1, 10)，先判后走，水平速度 0，F+21 判到离地高度）。差的 1 帧在于原版判定通过后进 DetonateState，下一帧才在它自己的更新里引爆（6EA390 → 7ABC50，E1），位置不动；t24 的碎块和楼死都出现在 F+22。

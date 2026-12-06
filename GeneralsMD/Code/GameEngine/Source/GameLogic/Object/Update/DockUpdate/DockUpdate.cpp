@@ -180,6 +180,7 @@ DockUpdate::DockUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateMod
 	m_ra3TurnFrom = m_ra3TurnBy = 0.0f;
 	m_ra3TurnFromPos.zero();
 	m_ra3TableAngle = 0.0f;
+	m_ra3TableShown = 0.0f;	// OpenCNC (rules 4, E169 12-06, tbl47)
 
 	const DockUpdateModuleData *md = (const DockUpdateModuleData *)moduleData;
 
@@ -692,12 +693,27 @@ void DockUpdate::ra3FinishTurn()
 		docker->setPosition( &middle );
 		docker->setOrientation( normalizeAngle( m_ra3TurnFrom + m_ra3TurnBy ) );
 	}
-	m_ra3TableAngle = normalizeAngle( m_ra3TableAngle + ra3TableTurn() * p );
+	// OpenCNC (rules 4, E169 12-06, tbl47 / PT6-6 / U-2: claude_docs/pkg_pwr_1206.md; r47_result_D 2: 7B1790 / 6D50E0 / 6D5160 / 7F3AD0 /
+	// 81F620, E2) the original's table angle is not added up: each frame its bone is set to (flip ? PI : 0) + PI x the turn's share,
+	// the flip turned only when a turn ends; one cut short leaves the bone where it got to, and the next miner's first frame sets it
+	// from 0 / PI again. So the base (m_ra3TableAngle) moves by whole turns only; between turns the bone shows m_ra3TableShown.
+	// STAND-IN: the ore node as the refinery (the original's turns its flip at its own state's end, the miner gone or not, 81F620:
+	// not told apart for a table of half-turn symmetry). GGC_RA3_TABLE_RESET_OLD=1: the share of one cut short added to the base
+	const Bool tableReset = Pathfinder::ra3Rules4Game() &&
+		!( GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD") && GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD")[0] == '1' );
+	if( tableReset && p < 1.0f )
+		m_ra3TableShown = normalizeAngle( m_ra3TableAngle + ra3TableTurn() * p );
+	else
+	{
+		m_ra3TableAngle = normalizeAngle( m_ra3TableAngle + ra3TableTurn() * p );
+		m_ra3TableShown = m_ra3TableAngle;
+	}
 	m_ra3TurnDocker = INVALID_ID;
 	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
 	if( log )
-		fprintf( stderr, "ra3dock: frame %u %s's table now at %.1f (the miner turned %.1f)\n", now, getObject()->getTemplate()->getName().str(),
-			m_ra3TableAngle * 180.0f / PI, m_ra3TurnBy * p * 180.0f / PI );
+		fprintf( stderr, "ra3dock: frame %u %s's table now at %.1f (the miner turned %.1f), shown at %.1f\n", now,
+			getObject()->getTemplate()->getName().str(),
+			m_ra3TableAngle * 180.0f / PI, m_ra3TurnBy * p * 180.0f / PI, m_ra3TableShown * 180.0f / PI );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -721,6 +737,10 @@ Bool DockUpdate::getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angl
 		return FALSE;
 	bone = getDockUpdateModuleData()->m_ra3TurnTableBone;
 	angle = m_ra3TableAngle;
+	// OpenCNC (rules 4, E169 12-06, tbl47) between turns: where the bone stopped (the base, or half-way after a turn cut short; = the
+	// base with GGC_RA3_TABLE_RESET_OLD=1)
+	if( m_ra3TurnDocker == INVALID_ID )
+		angle = m_ra3TableShown;
 	if( m_ra3TurnDocker != INVALID_ID && m_ra3TurnEnd > m_ra3TurnStart )
 	{
 		Real p = ( logicFrame - (Real)m_ra3TurnStart ) / (Real)( m_ra3TurnEnd - m_ra3TurnStart );

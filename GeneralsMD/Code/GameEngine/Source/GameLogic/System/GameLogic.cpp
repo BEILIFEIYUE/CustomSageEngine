@@ -771,6 +771,17 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 				conYard->getTemplate()->getName().str());
 
 	pPlayer->onStructureCreated(nullptr, conYard);
+	// OpenCNC (rules 4, E169 12-06, pwr47 / PT6-2: claude_docs/pkg_pwr_1206.md; r47_result_D 1: 605240 / 727270 / 7191D0 / 6FB280, E2)
+	// the original counts the start yard's power once (its +0x471 bit 0x20 keeps it from twice; the three factions' yards alike: 50;
+	// the user's reading of the original, 12-06: the Allies' start 50, 150 with a power plant, E3): the count of its team join
+	// (becomingTeamMember: not under construction) taken back, the completion's below kept; packed up, nothing of it is left.
+	// GGC_RA3_START_YARD_POWER_OLD=1: counted twice, as before
+	if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *yardPowerOld = GGC_LOGIC_ENV("GGC_RA3_START_YARD_POWER_OLD");
+		if (!(yardPowerOld != nullptr && yardPowerOld[0] == '1'))
+			conYard->friend_adjustPowerForPlayer(FALSE);
+	}
 	pPlayer->onStructureConstructionComplete(nullptr, conYard, FALSE);
 
 	//pos.x -= conYard->getGeometryInfo().getBoundingSphereRadius()/2;

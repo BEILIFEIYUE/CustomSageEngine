@@ -25,7 +25,14 @@ faction: Soviet Allies
 every 600: report h1 tc
 4980: ifr4new GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamseen OPEN_TARGET
 4980: ifr4old GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamnotseen OPEN_TARGET
-6000: ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamseen ALPHA_STRIKE
-6000: ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamnotseen ALPHA_STRIKE
-6000: expect h1 teamseen OPEN_TARGET
+# (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06 (ii)) the start construction yard's
+# power counted once, as the original (50, not 100): the computer builds its power plants at other times, its teams change. The
+# team that opens and strikes the derrick is h3's (open by t 2500, strike by t 2525, as before); h1's is another one, striking
+# by t 3150 now (=1: t 2975; e169cpw). The new way checks h3's team at t 3000; the start power's old way (=1) h1's as before.
+6000: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamseen ALPHA_STRIKE
+6000: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamnotseen ALPHA_STRIKE
+6000: ifr4old GGC_RA3_START_YARD_POWER_OLD expect h1 teamseen OPEN_TARGET
+6000: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamseen ALPHA_STRIKE
+6000: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamnotseen ALPHA_STRIKE
+6000: ifr4new GGC_RA3_START_YARD_POWER_OLD expect h3 teamseen OPEN_TARGET
 6010: quit

@@ -1,0 +1,29 @@
+# table_reset (E169 12-06; the start power + turntable package: claude_docs/pkg_pwr_1206.md; playtest 12-06 issue 9, PT6-6 / U-2 /
+# tbl47: r47_result_D.md 2 (E166: 7B1790 / 6D50E0 / 6D5160 / 7F3AD0 / 81F620, E2); E157's draft pt6a_abandon_115, run by E167 on
+# d074b0897: claude_docs/diag_1206.md 2 B). Rules 4, as the original: a refinery's turntable is set each frame to its base (0 or 180,
+# turned only when a turn ends) + 180 x the turn's share; a miner called off half-way leaves the table where it got to, and the
+# next miner's turn starts from the base again (the table "set straight"). The free miner m is called off the refinery's table at
+# 115 (E167: turned 54 of 180 by then), the second miner m2 docks next (260, 411, 562). GGC_RA3_TABLE_RESET_OLD=1 (as before): the
+# 54 stays in the table's angle, every later turn starts from it (-126, 54, -126). Drawing only (d = h).
+# "expect <unit> table | tableskew": its turntable as drawn now, and how far that is off the nearest half turn (RA3Game.cpp).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_6_feasel1 (the original's test19-2 refinery, as miner_t19); without
+# graphics: -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: spawn rf me AlliedRefinery at 3676.11 757.45 facing 315
+0: find nd OreNode at 3803 630
+30: find m AlliedMiner near rf 0 0
+40: spawn m2 me AlliedMiner near rf 60 60 facing 315
+100: expect rf tableskew < 1
+115: m move at 3600 900
+every 15: report m m2
+# called off half-way: the table stops where it got to, either way
+130: expect rf tableskew > 45
+# m2's turns: from the base (new), from the 54 (as before)
+300: ifr4new GGC_RA3_TABLE_RESET_OLD expect rf tableskew < 1
+300: ifr4old GGC_RA3_TABLE_RESET_OLD expect rf tableskew > 45
+450: ifr4new GGC_RA3_TABLE_RESET_OLD expect rf tableskew < 1
+450: ifr4old GGC_RA3_TABLE_RESET_OLD expect rf tableskew > 45
+451: quit

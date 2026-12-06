@@ -573,6 +573,8 @@ void report(UnsignedInt frame)
 //   expect <unit> topspeed <|<=|=|>=|> <value>   (R6.10 (4): the top speed of its measurement so far)
 //   expect <unit> distance <unit2> | <where> <|<=|=|>=|> <value>   (R6.3: or from a place)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
+//   expect <unit> table | tableskew <|<=|=|>=|> <degrees>   (E169 12-06, tbl47: its dock's turntable as drawn now, in (-180, 180];
+//                                       tableskew: how far it is off the nearest half turn, 0..90; -999 without a turntable)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
 //   expect <unit> shots <|<=|=|>=|> <value>    (the shots of its measurement so far)
 //   expect <unit> moved | displacement <|<=|=|>=|> <value>   (of its measurement so far: the way it went; how far it
@@ -4243,6 +4245,30 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real h = o->getHeightAboveTerrain();
 			snprintf(text, sizeof(text), "%s height %.1f %s %s", w[1].c_str(), h, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(h, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		// OpenCNC (E169 12-06, tbl47 / PT6-6; test only, reads) its turntable as drawn at this logic frame (getRA3TurnTable): the angle
+		// in (-180, 180], or (tableskew) how far it is off the nearest half turn; -999 without one
+		if ((what == "table" || what == "tableskew") && w.size() >= 5)
+		{
+			Real deg = -999.0f, skew = -999.0f;
+			if (DockUpdateInterface *dock = o->getDockUpdateInterface())
+			{
+				AsciiString bone;
+				Real angle = 0.0f;
+				if (dock->getRA3TurnTable(bone, (Real)TheGameLogic->getFrame(), angle))
+				{
+					deg = angle * 180.0f / PI;
+					while (deg > 180.0f)
+						deg -= 360.0f;
+					while (deg <= -180.0f)
+						deg += 360.0f;
+					skew = (Real)fabs(deg - 180.0f * floorf(deg / 180.0f + 0.5f));
+				}
+			}
+			const Real v = what == "table" ? deg : skew;
+			snprintf(text, sizeof(text), "%s %s %.1f (table %.1f) %s %s", w[1].c_str(), what.c_str(), v, deg, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "topspeed" && w.size() >= 5)

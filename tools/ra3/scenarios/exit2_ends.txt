@@ -33,6 +33,11 @@ messages: on
 0: spawn bl me SovietTechStructure at 1600 1600 facing 270
 0: spawn p4 me AlliedPowerPlant at 1215 1934 facing 90
 0: spawn p5 me AlliedPowerPlant at 1215 2234 facing 90
+# (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06) the start construction yard's power
+# counted once, as the original (50, not 100): this base would make 550 for its 575 (short: its yards at low power's speed, the
+# Shogun and the Dreadnought not out by 1000). A second yard (the new way only) gives back the 50 the lines were written with
+# (e169cpw: 600 / 575, every line as before).
+0: ifr4new GGC_RA3_START_YARD_POWER_OLD spawn ay2 me AlliedConstructionYard at 1215 2534 facing 270
 # (rules 4, E91 11-29, GD-5: as the original's 741E70, a factory's clearance without a source is code 6 and the carrier is not
 # made; the cheat names an object it is noted as handed on from (p1; a test's cheat: any of the player's not EMP'd or paralysed);
 # GGC_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)

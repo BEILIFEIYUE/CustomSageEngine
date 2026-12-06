@@ -14,6 +14,10 @@ faction: Japan Soviet
 0: anchor at 1520 1980
 0: reveal
 0: spawn ic me SovietSuperWeapon near start -300 300 facing 0
+# (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06) the start construction yard's power
+# counted once, as the original (50, not 100): the Iron Curtain (75) would be short of power, off, its use at 30 not carried out.
+# A second yard (the new way only) gives back the 50 the lines were written with (e169cpw: every line as before).
+0: ifr4new GGC_RA3_START_YARD_POWER_OLD spawn yd2 me JapanConstructionYard at 1215 1634 facing 90
 1: rankpoints 1440
 2: protocol PlayerTech_Japan_EnhancedKamikaze
 2: protocol PlayerTech_Japan_NavalPower

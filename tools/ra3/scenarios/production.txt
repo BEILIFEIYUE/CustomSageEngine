@@ -8,10 +8,14 @@
 # MaxLowEnergyProductionSpeed 0.5). Every factory and every unit: tools/ra3/units.py produce.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
+# (E169 12-06, pwr47; the coordinator's choice A of 12-06) under rules 4 the start's yard makes 50 (the original's), not 100: less than
+# the barracks and the war factory use (75), at half speed. A second yard yd2 (its 50, put down only then: ifr4new
+# GGC_RA3_START_YARD_POWER_OLD) keeps the power at 100 as these lines were made for. =1: not put down.
 
 0: anchor at 1520 1980
 0: spawn bk me SovietBarracks near start 0 300 facing 270
 0: spawn wf me SovietWarFactory near start -300 300 facing 270
+0: ifr4new GGC_RA3_START_YARD_POWER_OLD spawn yd2 me SovietConstructionYard at 1215 1634 facing 90
 0: money 3000
 1: bk produce SovietAntiInfantryInfantry 2
 1: wf produce SovietAntiInfantryVehicle
