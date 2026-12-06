@@ -9,6 +9,8 @@
 # all =1 (JET_ATTACKLOCO too): w1's attack takes the water locomotor, it is not up at 85 (JET_ATTACKLOCO alone =1 too: the
 # attack locomotor kept from the water attack). Cal 2 (e148b2c): "moved" is the path's length (a hovering jet circles):
 # the distance to ea instead (new: w1 stays some 800 away).
+# (E168 12-06, FIRSTMODULE; the user 12-06) w1 and w2 are under the water till they transform (the water form's own AI module, mode 7:
+# before, one AI module, they took off at the order and the boat's form was never tested): the 50 lines.
 # Map: -ra3skirmish map_mp_2_feasel1 (the bay west of the first start position, as air2_strafe.txt); -headless
 #   -noFPSLimit; GGC_RA3_STORED_LOG=1 shows the hand-over.
 timebase: 15
@@ -28,6 +30,9 @@ timebase: 15
 55: w1 ability RA3_SpecialPower_JAAS_Transform
 55: w2 ability RA3_SpecialPower_JAAS_Transform
 every 5: report w1 w2
+50: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect w1 grounded
+50: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect w2 grounded
+50: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect w1 status SUBMERGED
 85: ifr4new GGC_RA3_JET_ATTACKLOCO_OLD expect w1 airborne
 85: expect w2 airborne
 100: ifr4old GGC_RA3_AI_SWITCH_CMD_OLD expect w1 attacking ea
