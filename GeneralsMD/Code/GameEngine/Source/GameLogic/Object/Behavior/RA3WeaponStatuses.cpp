@@ -141,6 +141,9 @@ Bool derivedOn(const Object *obj, Int kind)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11) OCLMonitorUpdate's Options, by bit (the XSD's order: R45A-13)
+static const char *const RA3MonitorOptionNames[] = { "MASTER", "KILL_WHEN_RELEASED", "RELEASE_WHEN_MASTER_CHANGES_TARGET", nullptr };
+
 void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -166,6 +169,10 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) its InvalidTargetsDeathUpdate (the importer)
 		{ "RA3InvalidTargetsDeath", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3InvalidTargetsDeath) },
 		{ "RA3InvalidStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3InvalidStatus) },
+		// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11) its OCLMonitorUpdate (the importer: ra3MonitorLines)
+		{ "RA3Monitor", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3Monitor) },
+		{ "RA3MonitorOptions", INI::parseBitString32, RA3MonitorOptionNames, offsetof(RA3WeaponStatusesModuleData, m_ra3MonitorOptions) },
+		{ "RA3MonitorRequired", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3MonitorRequired) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -505,6 +512,97 @@ UnsignedInt RA3WeaponStatuses::ra3BeaconStep()
 	return 0;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11; from E150's 6B, claude_docs/oclpkg2_1205.md B1): see the header */
+Bool RA3WeaponStatuses::ra3MonitorOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_OCLMONITOR_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/** (771170 / 771310, E1) the master's present target: its AI's (+0x374 -> +0x484), else its weapons'; ours, STAND-IN: its AI's
+	current victim */
+static const Object *ra3MasterTarget(const Object *master)
+{
+	const AIUpdateInterface *ai = master != nullptr ? master->getAI() : nullptr;
+	return ai != nullptr ? ai->getCurrentVictim() : nullptr;
+}
+
+Bool RA3WeaponStatuses::ra3MonitorTake(Object *owner, Object *made)
+{
+	RA3WeaponStatuses *ws = owner ? owner->getRA3WeaponStatuses() : nullptr;
+	if (ws == nullptr || made == nullptr || !ws->getRA3WeaponStatusesModuleData()->m_ra3Monitor || !ra3MonitorOn())
+		return TRUE;
+	if (!ws->m_ra3Watched.empty())
+	{
+		TheGameLogic->destroyObject(made);
+		return FALSE;
+	}
+	ws->m_ra3Watched.push_back(made->getID());
+	if (!owner->isEffectivelyDead())
+		if (const Object *t = ra3MasterTarget(owner))
+			ws->m_ra3WatchedTarget = t->getID();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	ws->m_ra3MonitorDue = now + 1;
+	TheGameLogic->friend_awakenUpdateModule(owner, ws, ws->nextDue(now + 1));
+	return TRUE;
+}
+
+/** 7AB730 for a master (R45A-13, E1): 771170 lets them go when RequiredMasterObjectStatus is given and it has none of them, when
+	RELEASE_WHEN_MASTER_CHANGES_TARGET and it has no target or another than the one kept, when it is not firing (IS_FIRING_WEAPON), or
+	when it is dead (STAND-IN: disabled by more than HELD, 771250's event, looked at here each frame); 7575D0: each watched one gets 106
+	OCLMONITOR_MONITOR_RELEASED (one whose own monitor has KILL_WHEN_RELEASED dies: its 7AB730, here at once: STAND-IN, no data), none
+	watched any more. Else 7574A0 drops those gone, dead or with 105 OCLMONITOR_COMPLETED_TASK; each frame while any is left */
+UnsignedInt RA3WeaponStatuses::ra3MonitorStep()
+{
+	Object *master = getObject();
+	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	if (!ra3MonitorOn() || m_ra3Watched.empty())
+	{
+		m_ra3Watched.clear();
+		return 0;
+	}
+	Bool release = FALSE;
+	if (!d->m_ra3MonitorRequired.empty())
+	{
+		Bool any = FALSE;
+		for (const AsciiString &s : d->m_ra3MonitorRequired)
+			any = any || isOn(master, s.str());
+		release = !any;
+	}
+	const Object *target = master->isEffectivelyDead() ? nullptr : ra3MasterTarget(master);
+	if ((d->m_ra3MonitorOptions & 4u) != 0 && (target == nullptr || target->getID() != m_ra3WatchedTarget))
+		release = TRUE;
+	if (!isOn(master, "IS_FIRING_WEAPON") || master->isEffectivelyDead())
+		release = TRUE;
+	for (Int k = 0; k < DISABLED_COUNT && !release; ++k)
+		if (k != (Int)DISABLED_HELD && master->isDisabledByType((DisabledType)k))
+			release = TRUE;
+	if (release)
+	{
+		for (ObjectID id : m_ra3Watched)
+			if (Object *o = TheGameLogic->findObjectByID(id))
+			{
+				set(o, "OCLMONITOR_MONITOR_RELEASED", TRUE);
+				const RA3WeaponStatuses *ows = o->getRA3WeaponStatuses();
+				if (ows != nullptr && ows->getRA3WeaponStatusesModuleData()->m_ra3Monitor &&
+					(ows->getRA3WeaponStatusesModuleData()->m_ra3MonitorOptions & 2u) != 0 && !o->isEffectivelyDead())
+					o->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+			}
+		m_ra3Watched.clear();
+		return 0;
+	}
+	for (size_t i = 0; i < m_ra3Watched.size();)
+	{
+		const Object *o = TheGameLogic->findObjectByID(m_ra3Watched[i]);
+		if (o == nullptr || o->isEffectivelyDead() || isOn(o, "OCLMONITOR_COMPLETED_TASK"))
+			m_ra3Watched.erase(m_ra3Watched.begin() + i);
+		else
+			++i;
+	}
+	return m_ra3Watched.empty() ? 0 : TheGameLogic->getFrame() + 1;
+}
+
 /** 73C140 (R45C-3, E1 + E2): not valid (its ObjectStatusValidation) -> in 15 frames, nothing else; CHARGING -> the charge
 	(now - start) / F1 in [0, 1]; else OVERCHARGING -> (now - start) / F2 in [0, 1] x OCP + 1; else the start now and CHARGING on.
 	Then charged (>= 1) and CHARGING: OVERCHARGING from now, the next frame; full (>= OCP + 1): no more looks; else the next frame */
@@ -704,6 +802,8 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 		first = m_ra3ChargeDue;
 	if (m_ra3BeaconDue != 0 && m_ra3BeaconDue < first)	// (E150 12-05, the OCL package 2 6B) the beacon's looks too
 		first = m_ra3BeaconDue;
+	if (m_ra3MonitorDue != 0 && m_ra3MonitorDue < first)	// (rules 4, E154 12-06, the package 10D) the monitor's look too
+		first = m_ra3MonitorDue;
 	return first;
 }
 
@@ -724,7 +824,10 @@ UpdateSleepTime RA3WeaponStatuses::update()
 	// targets); then it is due when the first of all is
 	if (m_ra3BeaconDue != 0 && m_ra3BeaconDue <= now)
 		m_ra3BeaconDue = ra3BeaconStep();
-	if (m_timedConditions.empty() && m_timedStatuses.empty() && m_ra3BeaconDue != 0)
+	// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11) the OCLMonitorUpdate's look (7AB730: each frame while it watches)
+	if (m_ra3MonitorDue != 0 && m_ra3MonitorDue <= now)
+		m_ra3MonitorDue = ra3MonitorStep();
+	if (m_timedConditions.empty() && m_timedStatuses.empty() && (m_ra3BeaconDue != 0 || m_ra3MonitorDue != 0))	// (E154 12-06, 10D: or the monitor)
 	{
 		const UnsignedInt due = nextDue(0xFFFFFFFFu);
 		return notify ? UPDATE_SLEEP_NONE : due > now ? UPDATE_SLEEP(due - now) : UPDATE_SLEEP_NONE;	// (E148 12-05, 4C: notify)
@@ -773,6 +876,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		next = m_ra3ChargeDue;
 	if (m_ra3BeaconDue != 0 && (next == 0 || m_ra3BeaconDue < next))	// (E150 12-05, the OCL package 2 6B)
 		next = m_ra3BeaconDue;
+	if (m_ra3MonitorDue != 0 && (next == 0 || m_ra3MonitorDue < next))	// (rules 4, E154 12-06, the package 10D)
+		next = m_ra3MonitorDue;
 	return notify ? UPDATE_SLEEP_NONE : next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;	// (E148 12-05, 4C: notify)
 }
 
@@ -780,7 +885,9 @@ UpdateSleepTime RA3WeaponStatuses::update()
 DisabledMaskType RA3WeaponStatuses::getDisabledTypesToProcess() const
 {
 	// (E103: or timed statuses; E148 12-05, 4C: or an initiator, 7C4400 runs for a disabled owner too)
-	return m_timedConditions.empty() && m_timedStatuses.empty() && !ra3Notifies() ? UpdateModule::getDisabledTypesToProcess() : DISABLEDMASK_ALL;
+	// (E154 12-06, the package 10D: or a master that watches: its release when disabled is its own, 771250)
+	return m_timedConditions.empty() && m_timedStatuses.empty() && !ra3Notifies() && m_ra3MonitorDue == 0 ? UpdateModule::getDisabledTypesToProcess()
+																										  : DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -799,7 +906,8 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 8;	// (rules 4, E151 12-05, XP-3 / XP-4: 8, the experience tracker's Red Alert 3 part; before: (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist))
+	XferVersion currentVersion = 9;	// (rules 4, E154 12-06, the package 10D: 9, the OCLMonitorUpdate's watch; before it: 8)
+	// (version 8:	// (rules 4, E151 12-05, XP-3 / XP-4: 8, the experience tracker's Red Alert 3 part; before: (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist)))
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -858,6 +966,17 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 	// (rules 4, E151 12-05, XP-3 / XP-4) the object's experience tracker's Red Alert 3 part (ExperienceTracker::ra3XferRA3)
 	if (version >= 8)
 		ExperienceTracker::ra3XferRA3( xfer, getObject() );
+	if (version >= 9)	// (rules 4, E154 12-06, the package 10D: BHR-11)
+	{
+		UnsignedShort count = (UnsignedShort)m_ra3Watched.size();
+		xfer->xferUnsignedShort( &count );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Watched.assign(count, INVALID_ID);
+		for (ObjectID &id : m_ra3Watched)
+			xfer->xferObjectID( &id );
+		xfer->xferObjectID( &m_ra3WatchedTarget );
+		xfer->xferUnsignedInt( &m_ra3MonitorDue );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

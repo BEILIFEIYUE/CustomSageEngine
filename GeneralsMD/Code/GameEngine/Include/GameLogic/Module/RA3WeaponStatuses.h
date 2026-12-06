@@ -75,6 +75,11 @@ public:
 	// module of its own: the pool table stays 790); read only under rules 4
 	Bool m_ra3InvalidTargetsDeath = FALSE;	///< it has an InvalidTargetsDeathUpdate
 	std::vector<AsciiString> m_ra3InvalidStatus;	///< its InvalidStatus
+	// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11; R45A-13) its OCLMonitorUpdate's data, kept by this module (no module of
+	// its own: the pool table stays 790); read only under rules 4 (GGC_RA3_OCLMONITOR_OLD)
+	Bool m_ra3Monitor = FALSE;	///< it has an OCLMonitorUpdate
+	UnsignedInt m_ra3MonitorOptions = 0;	///< its Options: 1 MASTER, 2 KILL_WHEN_RELEASED, 4 RELEASE_WHEN_MASTER_CHANGES_TARGET
+	std::vector<AsciiString> m_ra3MonitorRequired;	///< its RequiredMasterObjectStatus
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -150,6 +155,12 @@ public:
 	/// and without its InvalidStatus -> it dies. GGC_RA3_PP_BEACONDEATH_OLD=1: nothing
 	static void ra3BeaconTake(Object *beacon, const std::vector<ObjectID> &targets);
 	static Bool ra3BeaconDeathOn();	///< rules 4 and GGC_RA3_PP_BEACONDEATH_OLD not 1
+	/// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11; R45A-13: 784940 / 771310, E1) the owner's OCLMonitorUpdate takes an object its
+	/// OCLSpecialPower's OCL made: watched when it watches none (its present target kept; looked at from the next frame), else the object
+	/// is destroyed at once (FALSE: Natasha's next bomber while the first flies; the power's charge spent all the same). TRUE and nothing
+	/// when the owner has no monitor or GGC_RA3_OCLMONITOR_OLD=1
+	static Bool ra3MonitorTake(Object *owner, Object *made);
+	static Bool ra3MonitorOn();	///< rules 4 and GGC_RA3_OCLMONITOR_OLD not 1
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
@@ -175,4 +186,9 @@ private:
 	std::vector<ObjectID> m_ra3BeaconTargets;	///< the InvalidTargetsDeathUpdate's ids
 	UnsignedInt m_ra3BeaconDue = 0;	///< the frame it looks next (0: none)
 	UnsignedInt ra3BeaconStep();	///< 7AAD90: the frame it is due again (0: not)
+	// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11) (saved, version 9; not in the CRC)
+	std::vector<ObjectID> m_ra3Watched;	///< the OCLMonitorUpdate's watched ids
+	ObjectID m_ra3WatchedTarget = INVALID_ID;	///< its master's target when it took them (771310: kept when it had none)
+	UnsignedInt m_ra3MonitorDue = 0;	///< the frame it looks next (0: none)
+	UnsignedInt ra3MonitorStep();	///< 7AB730 (the master's): the frame it is due again (0: not)
 };

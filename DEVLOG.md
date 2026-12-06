@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · 开火状态 + 空袭监视器（E154 package 10D）：红警武器每发置 IS_FIRING_WEAPON、娜塔莎的 OCLMonitorUpdate 照原版
+- **现象**：红警单位开火时从不置 IS_FIRING_WEAPON（只有将军的 AIAttackFireWeaponState 置，OCP2-14），所以 OCLMonitorUpdate 一直接不回来（E150 撤过一次）；娜塔莎每发都叫一架轰炸机、全都投弹（原版同时只有一架，其余当场删，OCP2-15）；停火后在飞的轰炸机照样投弹。
+- **依据**：OCP2-14（7AD5F0 / 742510，E1；R40A-4 / R41B-2 / R42A-11）、BHR-11（R45A-13：784940 / 771310 / 7AB730 / 771170 / 7574A0 / 7575D0，E1；T26A-1，E3）、t26a 段 N 的编号空档（E3）。设计稿 claude_docs/pkg10_1205.md 第六、八、十八节。
+- **改动**（规则 4 下 2 个开关，全 = 1 同 HEAD；7 个源文件；**不加池类（790）**）：
+  - GGC_RA3_FIRING_STATUS_OLD：Weapon::privateFireWeapon 对物主自己槽里、FiringDuration > 0 的一发调 AIUpdateInterface::ra3NoteFiring（置 14 到 开火时刻 + FiringDuration）；AI 在状态机跑完之后到期才清（只清自己置的）。诊断 GGC_RA3_FIRING_LOG=1。
+  - GGC_RA3_OCLMONITOR_OLD：OCLMonitorUpdate 挂 RA3WeaponStatuses（存档版本 9）：OCLSpecialPower 造的物体交物主监视器（空收；不空当场删、冷却照扣 = 原版 bug B-10D-1）；主人每帧看（要求状态 / 换目标 / 不在 IS_FIRING_WEAPON / 死 / HELD 以外的禁用）→ 放手置 OCLMONITOR_MONITOR_RELEASED。导入在 Importer::object 里新加的是不内联的帮助函数 ra3MonitorLines。
+- **新场景**：oclmonitor（两开关）；**改了 powers4 两行**（62 / 67：娜塔莎不开火直接用技能，监视器第一次看就放手，轰炸机不投弹；ifr4old 原样 / ifr4new 新值，协调方代批）。
+- **核对**：标定 e154cale / 检查 e154calf；冒烟 e154smoked：冒烟 e154smoked（h：e12bcfec0 登记的 e154smokeb 的 d）：无新警告；将军录像 0 bad，m2n / m3n / m3b 0 差，m3f* / m4n d = h；oclmonitor d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 346 全 0 差）；规则 3 d = h；无新红；无非 0 退出；CRC 变化记录：g4 2（antimask、powers4）、ax 2（ability_noacq、orig_test4），电脑局 0、br 0。14 现在 63 个模板会置；波能炮 / 幻影坦克场 / 伪装 / 侦测的读者场景 CRC 不变。
+- **记录**：claude_docs/pkg10_1205.md、pkg10d_rows.txt；E154 做，协调方批（12-06，powers4 两行代批）。
+- **改动文件**：SageObjectImport.cpp、AIUpdate.h / .cpp、Weapon.cpp、RA3WeaponStatuses.h / .cpp、OCLSpecialPower.cpp；tools/ra3/scenarios/powers4.txt（两行）、新 oclmonitor.txt；DEVLOG.md。
+
 ### 红警 3 · 伤害余项（E154 package 10B）：点防无人机吸父物体的修改器、碾压协议回血、MetaImpact 的弧照原版
 - **现象**：点防无人机不跟着坦克拿到"目标标定"类修改器（ModifierToLeechFromParent 没读）；碾压协议（LeechPercentMaxHealthDamageNugget）没有效果，被它禁掉的普通碾压伤害照跑（M-14 的 STAND-IN）；MetaImpact 的 ShockWaveArc 按开火者朝向整弧算（原版是以命中点为顶点、开火者 → 命中点为轴的半角）。
 - **依据**：AM-13 / R43B-19（7227A0 / 7A9D30，E1；48EF6A，E2）、NUG-3 / M-47（7BEEB0，E1）、NUG-11 / R44C-14（7BEF50，E1 + E2）。设计稿 claude_docs/pkg10_1205.md 第四、八、十七节。

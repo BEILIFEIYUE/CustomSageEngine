@@ -59,12 +59,17 @@ faction: Soviet Allies
 # Natasha's bomber: in after 3.5 s; the tank (gone from where she pointed) dead
 124: ifr4old GGC_RA3_PP_CURVE_OLD expect nb status MASKED
 122: ifr4new GGC_RA3_PP_CURVE_OLD expect nb distance at -200 -200 < 1
-127: expect nb nostatus MASKED
+# (rules 4, E154 12-06, the package 10D: BHR-11; 771170, E1; t26a part N, E3) Natasha does not fire (HOLD_FIRE, the power used
+# straight): her OCLMonitorUpdate lets the bomber go at once, it dies at its first update (spec A) and drops nothing;
+# GGC_RA3_OCLMONITOR_OLD=1: it comes and bombs, as before
+127: ifr4old GGC_RA3_OCLMONITOR_OLD expect nb nostatus MASKED
+127: ifr4new GGC_RA3_OCLMONITOR_OLD expect nb gone
 150: expect c1 alive
 # 150: rules 4: voided (package C, the user 11-17): E3 (R33-10 3): the original's level-1 zones are 218 against 196, the goal unreachable; '> 200' was our old behaviour, not the original's (a numeric check when an original recording comes). Rules 2 / 3 keep it (rules 3 frozen, the coordinator 11-17), by the rules version: r4g2 (rules 2, the physics forced) is not a rules-4 game either (Pathfinder::ra3Rules4Game), so not GGC_RULES_ON
 150: ifenv GGC_NEW_GAME_RULES=2 expect c1 distance at 2420 2680 > 200
 150: ifenv GGC_NEW_GAME_RULES=3 expect c1 distance at 2420 2680 > 200
-200: expect c1 gone
+200: ifr4old GGC_RA3_OCLMONITOR_OLD expect c1 gone
+200: ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 alive	# (E154 12-06, 10D: let go, see 127)
 # the Desolator Airstrike: in after 7 s; the Peacekeepers dead, the tank hardly scratched
 # (R11.5 (6): it is masked until logic frame 114 at 15 frames a second -- 230 here: a logic frame either side)
 227: ifr4old GGC_RA3_PP_CURVE_OLD expect db status MASKED

@@ -1,0 +1,38 @@
+# oclmonitor (rules 4, E154 12-06, the package 10D: OCP2-14 / OCP2-15 / BHR-11; 7AD5F0 / 742510, E1; 784940 / 771310 / 7AB730 / 771170 /
+# 7575D0, E1 (R45A-13); t26a part N, E3; claude_docs/pkg10_1205.md sections 6 / 18). Two Natashas laser a Guardian tank each: her laser
+# (FiringDuration 1 s) puts IS_FIRING_WEAPON on from her first shot (22) on, shot after shot; each shot's SpecialPowerNugget calls her
+# bombing run; her OCLMonitorUpdate watches the first bomber and destroys the ones made while it flies (their ids taken all the same:
+# t26a part N's gaps): two bombers in all, not 4 at 40 / 11 at 100. n1 is told to move at 90: IS_FIRING_WEAPON off at 98, her bomber
+# let go (OCLMONITOR_MONITOR_RELEASED): it drops nothing, c1 lives; n2 keeps at it, c2 dies. GGC_RA3_FIRING_STATUS_OLD=1: Red Alert 3's
+# shots never put the status on (with the monitor new her bomber is let go at once); GGC_RA3_OCLMONITOR_OLD=1: a bomber for each
+# shot, all of them bomb. Calibrated: e154cale (natasha_cal). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: reveal
+10: spawn n1 me SovietCommandoTech1 near start 300 0 facing 0
+10: spawn c1 enemy AlliedAntiVehicleVehicleTech1 near start 520 0 facing 180
+10: spawn n2 me SovietCommandoTech1 near start 300 900 facing 0
+10: spawn c2 enemy AlliedAntiVehicleVehicleTech1 near start 520 900 facing 180
+10: c1 stance HOLD_FIRE
+10: c2 stance HOLD_FIRE
+12: n1 attack c1
+12: n2 attack c2
+20: expect n1 nostatus IS_FIRING_WEAPON
+22: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+22: ifr4old GGC_RA3_FIRING_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
+40: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
+40: ifr4old GGC_RA3_OCLMONITOR_OLD expect objects Soviet_BombingRun = 4
+60: spawn z1 me SovietAntiInfantryInfantry near start 0 600
+61: expect z1 id = 989
+90: n1 move near start 0 0
+96: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+98: expect n1 nostatus IS_FIRING_WEAPON
+100: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n2 status IS_FIRING_WEAPON
+100: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
+100: ifr4old GGC_RA3_OCLMONITOR_OLD expect objects Soviet_BombingRun = 11
+240: ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 alive
+240: ifr4old GGC_RA3_OCLMONITOR_OLD expect c1 dead
+240: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c2 dead
+240: ifr4old GGC_RA3_OCLMONITOR_OLD expect c2 dead
+241: quit

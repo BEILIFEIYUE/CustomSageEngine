@@ -4250,6 +4250,33 @@ void ra3LeechModifierLines(std::string &behaviors, const TokenObject &m, const I
 	}
 }
 
+/// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11 / R45A-13; 7AB730 / 771170, E1; from E150's 6B) a GameObject's OCLMonitorUpdate,
+/// kept by its RA3WeaponStatuses (no module of its own: the pool table stays 790): RA3Monitor, RA3MonitorOptions (bit 0 MASTER,
+/// 1 KILL_WHEN_RELEASED, 2 RELEASE_WHEN_MASTER_CHANGES_TARGET), RA3MonitorRequired (RequiredMasterObjectStatus); read only under rules 4
+/// (GGC_RA3_OCLMONITOR_OLD). Appended to behaviors. Not inlined (Importer::object's frame, E153 12-05)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3MonitorLines(std::string &behaviors, const TokenObject &t)
+{
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("OCLMonitorUpdate"))
+		{
+			static const char *const OPT[] = {"MASTER", "KILL_WHEN_RELEASED", "RELEASE_WHEN_MASTER_CHANGES_TARGET"};
+			std::string opts;
+			for (int b = 0; b < 3; ++b)
+				if (m.getU32("Options") & (1u << b))
+					opts += std::string(" ") + OPT[b];
+			behaviors += "    RA3Monitor = Yes\n";
+			if (!opts.empty())
+				behaviors += "    RA3MonitorOptions =" + opts + "\n";
+			const std::string required = flagNames(m.getFlags("RequiredMasterObjectStatus", ObjectStatusWords), ObjectStatusNames);
+			if (!required.empty())
+				behaviors += "    RA3MonitorRequired = " + required + "\n";
+			return;
+		}
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -8385,6 +8412,7 @@ std::string Importer::object(const Asset &go)
 		}
 		if (!initial.empty())
 			behaviors += "    Initial =" + initial + "\n";
+		ra3MonitorLines(behaviors, t);	// (rules 4, E154 12-06, the package 10D: BHR-11) its OCLMonitorUpdate
 		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11, R45A-13; 7AAD90, E1) its InvalidTargetsDeathUpdate (InvalidStatus):
 		// kept by this module (no module of its own: the pool table stays 790); read only under rules 4 (GGC_RA3_PP_BEACONDEATH_OLD)
 		for (const TokenObject &m : t.list("Behaviors"))

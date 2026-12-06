@@ -806,6 +806,11 @@ public:
 	/// (AP2-4; 742510 -> 3 -> the Fire again inside the weapon's machine, 6DC1F0 / 7136A0, E1) that weapon fires again this
 	/// frame: its next shot due now, a shot in its clip, its unit attacking (STAND-IN for the weapon's +96)
 	Bool ra3ClipFiresOn() const;
+	/// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 7AD5F0 / 742510, E1) a shot's Fire from its own weapon set: IS_FIRING_WEAPON
+	/// on till until (the latest asked), off after its machine on that frame unless a shot moved it on (update); GGC_RA3_FIRING_STATUS_OLD
+	void ra3NoteFiring( UnsignedInt until );
+	/// (10D) rules 4 and GGC_RA3_FIRING_STATUS_OLD not 1
+	static Bool ra3FiringStatusOn();
 	/// (the BUSY package, B2; I34's reading of 7BBFD0 / 7AE860 with 8, STAND-IN till IDA R34-04) frozen after its trigger
 	/// (the original: DISABLED TEMPORARILY_BUSY till the frame until; ours: no disabled bit, a deadline that keeps commands
 	/// as the original keeps a disabled unit's, 787500 / 6EFEA0, and runs the kept one at the end)
@@ -1219,6 +1224,8 @@ private:
 	UnsignedInt			m_ra3FreezeAtFrom = 0;		///< (result-A package 2 A) see ra3StartFreezeFrom: its start ahead (0: none; not saved)
 	UnsignedInt			m_ra3FreezeAtUntil = 0;		///< (result-A package 2 A) its end (not saved, not in the CRC)
 	UnsignedInt			m_ra3Reloading15Until = 0;	///< (result-A package 2 A) status 15 put on by it, off then (0: not on)
+	UnsignedInt         m_ra3Firing14Until = 0;     ///< (rules 4, E154 12-05, 10D) IS_FIRING_WEAPON put on by ra3NoteFiring, off then (0: not; not saved)
+	Bool                m_ra3Firing14Owns = FALSE;  ///< (10D) it was off when ra3NoteFiring put it on (so it may take it off)
 	UnsignedInt			m_ra3BusyClipUntil = 0;	///< (rules 4, E103 AP2-4) see ra3NoteClipBusy (0: none; not saved, not in the CRC)
 	Int				m_ra3BusyClipSlot = -1;	///< (rules 4, E103 AP2-4) its weapon's slot
 	const SpecialPowerTemplate *m_ra3KeptPower = nullptr;	///< (S-A2, K) see ra3KeepPowerOrder (not saved, not in the CRC)

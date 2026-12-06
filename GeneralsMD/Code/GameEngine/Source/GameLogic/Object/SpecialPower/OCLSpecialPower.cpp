@@ -300,10 +300,15 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B; R45A-13: 784940 -> 770720, E1) each object its OCL made (784940 hears them;
 	// ours, STAND-IN: the ids given out meanwhile), kept for its DestinationOCL. GGC_RA3_PP_BEACONDEATH_OLD=1: not
 	std::vector<ObjectID> ra3Made;
-	if( RA3WeaponStatuses::ra3BeaconDeathOn() )
+	// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11; R45A-13: 784940 -> 771310, E1) each also goes to its owner's OCLMonitorUpdate
+	// (watched, or destroyed while another one is: Natasha's bombing run). GGC_RA3_OCLMONITOR_OLD=1: not
+	if( RA3WeaponStatuses::ra3BeaconDeathOn() || RA3WeaponStatuses::ra3MonitorOn() )
 		for( ObjectID id = ra3First; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
-			if( TheGameLogic->findObjectByID( id ) != nullptr )
+			if( Object *made = TheGameLogic->findObjectByID( id ) )
+			{
 				ra3Made.push_back( id );
+				RA3WeaponStatuses::ra3MonitorTake( getObject(), made );
+			}
 	const ObjectID ra3DestFirst = TheGameLogic->getObjectIDCounter();
 	// OpenCNC (Red Alert 3, R6.7): DestinationOCL, always at the target (the beacon where the protocol strikes)
 	if( modData->m_ra3DestinationOCL )

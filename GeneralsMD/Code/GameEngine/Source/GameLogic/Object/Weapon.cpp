@@ -3986,6 +3986,14 @@ Bool Weapon::privateFireWeapon(
 		const Int ra3Firing = m_template->hasRA3Times()
 			? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE)) : 0;
 		m_ra3FireUntil = now + (UnsignedInt)ra3Firing;
+		// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 7AD5F0 puts 14 on entering WeaponFireState, 742510 takes it off once now >=
+		// its start + FiringDuration, E1: R40A-4 / R41B-2 / R42A-11) the shooter's IS_FIRING_WEAPON for this shot's Fire: its own weapon set's
+		// weapon (not a projectile's detonation, a temporary weapon), a FiringDuration (0: on and off in one update, not seen), an AI that
+		// takes it off (AIUpdateInterface::ra3NoteFiring). GGC_RA3_FIRING_STATUS_OLD=1: not (only Generals' AIAttackFireWeaponState puts it
+		// on: Red Alert 3's units never, as before)
+		if (ra3Firing > 0 && AIUpdateInterface::ra3FiringStatusOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
+			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+				ai->ra3NoteFiring(now + (UnsignedInt)ra3Firing);
 		// (IDA round 14, 14.2.1: 79BDE0) a FinishAttackOnceStarted weapon's Fire: its unit takes no targets by itself for
 		// the FiringDuration (the original's timed ObjectStatus NO_AUTO_ACQUIRE)
 		if (m_template->isRA3FinishAttackOnceStarted() && WeaponTemplate::ra3Round14On() && ra3Firing > 0)

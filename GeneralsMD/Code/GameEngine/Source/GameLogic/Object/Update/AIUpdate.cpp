@@ -2092,6 +2092,26 @@ UpdateSleepTime AIUpdateInterface::update()
 		subMachineSleep = UPDATE_SLEEP_NONE;
 	}
 
+	// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 742510, E1: the Fire state's update takes 14 off once now >= its start +
+	// FiringDuration, and the next shot's Fire, cooling down 0 frames, puts it on again in the same weapon update) IS_FIRING_WEAPON off on
+	// its deadline's frame, after the machine (a shot it fired now moved the deadline on: no frame without it while firing on).
+	// STAND-IN: a turret's weapon fires in its TurretAI's update, after this one (it may be off between the two on such a frame); not saved
+	if (m_ra3Firing14Until != 0)
+	{
+		if (TheGameLogic->getFrame() >= m_ra3Firing14Until)
+		{
+			if (m_ra3Firing14Owns)
+				getObject()->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
+			if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
+				fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON off%s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+						getObject()->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
+			m_ra3Firing14Until = 0;
+			m_ra3Firing14Owns = FALSE;
+		}
+		else
+			subMachineSleep = UPDATE_SLEEP_NONE;
+	}
+
 	// note that this is all OK with sleepiness, since m_movementComplete can
 	// only be set via our statemachine (via friend_startingMove or friend_endMove),
 	// which we just called. thus we should
@@ -5293,6 +5313,29 @@ Bool AIUpdateInterface::ra3ClipFiresOn() const
 		return FALSE;
 	const Weapon *w = getObject()->getWeaponInWeaponSlot( (WeaponSlotType)m_ra3BusyClipSlot );
 	return w != nullptr && w->getPossibleNextShotFrame() <= TheGameLogic->getFrame() && w->getRemainingAmmo() > 0 && isAttacking();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; claude_docs/pkg10_1205.md) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3NoteFiring( UnsignedInt until )
+{
+	Object *me = getObject();
+	if (m_ra3Firing14Until == 0)
+		m_ra3Firing14Owns = !me->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON);
+	me->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
+	if (until > m_ra3Firing14Until)
+		m_ra3Firing14Until = until;
+	setWakeFrame(me, UPDATE_SLEEP_NONE);
+	if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
+		fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON on till %u\n", TheGameLogic->getFrame(), (unsigned)me->getID(),
+				me->getTemplate()->getName().str(), m_ra3Firing14Until);
+}
+
+Bool AIUpdateInterface::ra3FiringStatusOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FIRING_STATUS_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
