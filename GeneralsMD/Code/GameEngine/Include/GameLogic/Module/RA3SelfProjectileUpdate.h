@@ -62,6 +62,8 @@ public:
 	Real m_secondHeightMax = -1.0f;
 	Real m_firstPercentIndent = 0.33f;
 	Real m_secondPercentIndent = 0.66f;
+	Real m_ra3FirstPercentIndentRaw = -1.0f;	///< OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) RA3FirstPercentIndentRaw, below 0 none
+	Real m_ra3SecondPercentIndentRaw = -1.0f;	///< (rules 4, E153 12-05, ARP-8) RA3SecondPercentIndentRaw, below 0 none
 	Real m_adjustPerFrame = 0.0f;       ///< FlightPathAdjustDistPerSecond, a frame's
 	Bool m_noDetonate = FALSE;
 	Bool m_detonateCallsKill = FALSE;

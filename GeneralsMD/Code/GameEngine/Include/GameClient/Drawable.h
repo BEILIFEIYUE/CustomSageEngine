@@ -868,5 +868,10 @@ public:
 /// SubObjectsUpgrade); set by RA3ModelDraw, null: nothing
 typedef void (*RA3SubObjectShower)(Drawable *draw, const AsciiString &name, Bool show);
 extern RA3SubObjectShower TheRA3SubObjectShower;
+/// OpenCNC (E153 12-05, package 9B Lua: LUA-3; a test's aid, the client's) a part of a drawable's Red Alert 3 model shown (1) or
+/// hidden (0) for good by name (RA3ModelDraw's permanent table: ObjectHideSubObjectPermanently, SubObjectsUpgrade), -1 never set;
+/// set by RA3ModelDraw, null: none
+typedef Int (*RA3SubObjectQuery)(const Drawable *draw, const AsciiString &name);
+extern RA3SubObjectQuery TheRA3SubObjectQuery;
 
 #endif

@@ -337,6 +337,35 @@ void dispatch(Object *obj, const char *event, const char *data)
 	}
 	s.lua.protectedCall(args, 0);
 }
+/// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-1) the same with two strings: f(self, a, b)
+void dispatch2(Object *obj, const char *event, const char *a, const char *b)
+{
+	if (!obj || !TheGlobalData || !TheGlobalData->m_ra3Only || !obj->getDrawable())
+		return;
+	Scripts &s = load();
+	if (!s.usable)
+		return;
+	const Handlers *h = handlersOf(s, obj);
+	if (!h)
+		return;
+	auto it = h->find(event);
+	if (it == h->end())
+		return;
+	lua_State *L = s.lua.state();
+	lua_getglobal(L, it->second.c_str());
+	if (lua_type(L, -1) != LUA_TFUNCTION)
+	{
+		lua_pop(L, 1);
+		return;
+	}
+	if (logCalls())
+		fprintf(stderr, "[ra3script] %s %u: %s -> %s(%s, %s)\n", obj->getTemplate()->getName().str(), (unsigned)obj->getID(), event,
+				it->second.c_str(), a ? a : "", b ? b : "");
+	lua_pushinteger(L, (lua_Integer)obj->getID());
+	lua_pushstring(L, a ? a : "");
+	lua_pushstring(L, b ? b : "");
+	s.lua.protectedCall(3, 0);
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -360,4 +389,10 @@ void RA3ObjectScripts::genericEvent(Object *obj, const AsciiString &data)
 void RA3ObjectScripts::powerChanged(Object *obj, Bool powered)
 {
 	dispatch(obj, powered ? "OnPowerRestore" : "OnPowerOutage", nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectScripts::genericEvent2(Object *obj, const char *eventType, const char *data)
+{
+	dispatch2(obj, "OnGenericEvent", eventType, data);
 }

@@ -978,9 +978,17 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 }
 
 // --- Damage: Red Alert 3 DamageNugget; LineDamage: its LineDamageNugget ---------------------------------
+/// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) GGC_RA3_RAWPCT_SCALAR_OLD (=1: as before)
+static Bool ra3RawScalarOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAWPCT_SCALAR_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 struct DamageScalar
 {
 	Real scalar;
+	Real ra3Raw = -1.0f;	///< OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) RA3ScalarRaw: as the data holds it; below 0 none
 	WeaponObjectFilter filter;
 };
 
@@ -1021,6 +1029,14 @@ public:
 	{
 		static_cast<WeaponObjectFilter *>(store)->parse(ini);
 	}
+	/// (rules 4, E153 12-05, package 9B: ARP-8) RA3ScalarRaw: the raw value of the Scalar before it
+	static void parseScalarRaw(INI *ini, void *instance, void *store, const void *)
+	{
+		std::vector<DamageScalar> *v = static_cast<std::vector<DamageScalar> *>(store);
+		const Real raw = INI::scanReal(ini->getNextToken());
+		if (!v->empty())
+			v->back().ra3Raw = raw;
+	}
 	static void parseScalar(INI *ini, void *instance, void *store, const void *)
 	{
 		DamageScalar d;
@@ -1044,6 +1060,7 @@ public:
 			{ "DamageFXType", INI::parseInt,                          nullptr,       offsetof( DamageEffect, m_damageFXType ) },
 			{ "Filter",      parseFilter,                             nullptr,       offsetof( DamageEffect, m_filter ) },
 			{ "Scalar",      parseScalar,                             nullptr,       offsetof( DamageEffect, m_scalars ) },
+			{ "RA3ScalarRaw", parseScalarRaw,                         nullptr,       offsetof( DamageEffect, m_scalars ) },	// (E153 12-05, ARP-8)
 			{ "Width",       INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_width ) },
 			{ "Dynamic",     INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_dynamic ) },
 			{ "OverShoot",   INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_overShoot ) },
@@ -1091,7 +1108,9 @@ public:
 		for (const DamageScalar &d : m_scalars)
 			if (d.filter.matches(victim, source))
 			{
-				amount *= d.scalar;
+				// (rules 4, E153 12-05, package 9B: ARP-8) the Scalar as the data holds it (the compiled n x 0.01f, 75B330's);
+				// GGC_RA3_RAWPCT_SCALAR_OLD=1: the percent read back, as before
+				amount *= (d.ra3Raw >= 0.0f && ra3RawScalarOn()) ? d.ra3Raw : d.scalar;
 				if (!scalarOld)
 					break;
 			}

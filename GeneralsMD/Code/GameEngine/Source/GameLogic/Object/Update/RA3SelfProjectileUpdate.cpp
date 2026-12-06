@@ -30,6 +30,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/AIPathfind.h"	// (rules 4, E153 12-05, package 9B: ARP-8) Pathfinder::ra3Rules4Game
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -87,6 +88,8 @@ void RA3SelfProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SecondHeightMax", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_secondHeightMax) },
 		{ "FirstPercentIndent", INI::parsePercentToReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_firstPercentIndent) },
 		{ "SecondPercentIndent", INI::parsePercentToReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_secondPercentIndent) },
+		{ "RA3FirstPercentIndentRaw", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3FirstPercentIndentRaw) },	// (E153 12-05, ARP-8)
+		{ "RA3SecondPercentIndentRaw", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3SecondPercentIndentRaw) },	// (E153 12-05, ARP-8)
 		{ "FlightPathAdjustDistPerSecond", INI::parseVelocityReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_adjustPerFrame) },
 		{ "NoDetonate", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_noDetonate) },
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_detonateCallsKill) },
@@ -161,11 +164,17 @@ void RA3SelfProjectileUpdate::controlPoints(Coord3D p[4]) const
 	p[0] = m_from;
 	p[3] = m_to;
 	const Real top = m_from.z > m_to.z ? m_from.z : m_to.z;
-	p[1].x = m_from.x + (m_to.x - m_from.x) * d->m_firstPercentIndent;
-	p[1].y = m_from.y + (m_to.y - m_from.y) * d->m_firstPercentIndent;
+	// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) the indents as the data holds them; GGC_RA3_RAWPCT_INDENT_OLD=1: the
+	// percents read back, as before
+	const Bool rawIndent = d->m_ra3FirstPercentIndentRaw >= 0.0f && d->m_ra3SecondPercentIndentRaw >= 0.0f &&
+		Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
+	const Real first = rawIndent ? d->m_ra3FirstPercentIndentRaw : d->m_firstPercentIndent;
+	const Real second = rawIndent ? d->m_ra3SecondPercentIndentRaw : d->m_secondPercentIndent;
+	p[1].x = m_from.x + (m_to.x - m_from.x) * first;
+	p[1].y = m_from.y + (m_to.y - m_from.y) * first;
 	p[1].z = top + m_firstHeight;
-	p[2].x = m_from.x + (m_to.x - m_from.x) * d->m_secondPercentIndent;
-	p[2].y = m_from.y + (m_to.y - m_from.y) * d->m_secondPercentIndent;
+	p[2].x = m_from.x + (m_to.x - m_from.x) * second;
+	p[2].y = m_from.y + (m_to.y - m_from.y) * second;
 	p[2].z = top + m_secondHeight;
 }
 

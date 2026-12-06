@@ -2296,6 +2296,8 @@ static Bool ra3IgnorePowerDownOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("G
 static Bool ra3RiderDisableOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_RIDER_DISABLE_OLD") ); }
 static Bool ra3PoweredKindOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD") ); }
 static Bool ra3DisabledStatusOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_DISABLED_STATUS_OLD") ); }
+/// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2; claude_docs/pkg9_1205.md) GGC_RA3_EMP_LUA_OLD (=1: none, as before)
+static Bool ra3EmpLuaOn() { return TheGlobalData->m_ra3Only && ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_EMP_LUA_OLD") ); }
 /// OpenCNC (rules 4, E146 12-04, spec B: the chrono / protocol package, claude_docs/chronopkg_1204.md) GGC_RA3_PP_DISABLEPAUSE_OLD
 static Bool ra3DisablePauseOn() { return SpecialPowerModule::ra3DisablePauseOn(); }
 
@@ -2423,6 +2425,10 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		// model conditions 379 / 380 (the drawing's) and the EMP's Lua events. GGC_RA3_DISABLED_STATUS_OLD=1: none, as before
 		if( isDisabledByType( type ) && ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() )
 			RA3WeaponStatuses::set( this, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", TRUE );
+		// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2 / AP3-7 (c); 7AE860 type 2 sends 19, E1 r40_result_A) EMP coming on:
+		// the object scripts' OnPowerOutage (drawn only: a building's lights off). GGC_RA3_EMP_LUA_OLD=1: none, as before
+		if( type == DISABLED_EMP && !wasType && isDisabledByType( type ) && ra3EmpLuaOn() )
+			RA3ObjectScripts::powerChanged( this, FALSE );
 
 		if( m_drawable )
 		{
@@ -2659,6 +2665,10 @@ Bool Object::clearDisabled( DisabledType type )
 	// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
 	// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
 	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only && !ra3PoweredKindOn() )
+		RA3ObjectScripts::powerChanged( this, TRUE );
+	// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2; 745A50 type 2 off without model condition 381 sends 20, E1) EMP gone and
+	// not underpowered (STAND-IN for 381): OnPowerRestore (the lights on). GGC_RA3_EMP_LUA_OLD=1: none, as before
+	if( type == DISABLED_EMP && !isDisabledByType( DISABLED_UNDERPOWERED ) && ra3EmpLuaOn() )
 		RA3ObjectScripts::powerChanged( this, TRUE );
 
 	DisabledMaskType exceptions;

@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · 原始百分比 + Lua 小项（E153 package 9B）：4 个消费者用数据原值、伪装 / EMP 的 Lua 事件、场景查部件显示
+- **现象**：导入把百分比字段乘 100 再由引擎除回，22 行里 8 行数据和原版编译值（n × 0.01f）差 ULP（ARP-8 / R42B-26）；伪装换上 Drawable 后不发 OnGenericEvent(onDisguiseAs)（E111 运行证实）；EMP 开 / 关不发 OnPowerOutage / OnPowerRestore（AP3-7 (c)）；场景没法查部件显示。
+- **依据**：ARP-8 / R42B-26 / LC-11（协调方 11-30：每个消费者一个规则 4 原值键）；LUA-1、LUA-2 / AP3-7 (c)、LUA-3。设计稿 claude_docs/pkg9_1205.md 第五节。
+- **改动**（规则 4 下 6 个开关，全 = 1 同 HEAD；19 个源文件；**不加池类（790）**）：
+  - GGC_RA3_RAWPCT_SCALAR_OLD：WeaponEffect 的 DamageScalar 用 RA3ScalarRaw（数据原值）。
+  - GGC_RA3_RAWPCT_INDENT_OLD：DumbProjectileBehavior / RA3SelfProjectileUpdate 的 First / SecondPercentIndent 用原值（RA3First / SecondPercentIndentRaw）；缺省 33 / 66 带来的 CRC 变化只记录（协调方 12-05）。
+  - GGC_RA3_RAWPCT_EASING_OLD：Locomotor 的 EasingPercentage 用原值（RA3EasingRaw，两个 getter）。
+  - GGC_RA3_RAWPCT_HEALPCT_OLD：RA3Drones 的 HealingPercentPerSecond 用原值（RA3HealingPercentRaw）。
+  - GGC_RA3_DISGUISE_LUA_OLD：伪装换上 Drawable 后发 OnGenericEvent(onDisguiseAs, instanceHash)（StealthUpdate、RA3ObjectScripts dispatch2 / genericEvent2）；原版脚本拼写 bug（eTpye）照跑 = B-9B-1。
+  - GGC_RA3_EMP_LUA_OLD：EMP 开 → OnPowerOutage；EMP 关且不缺电（STAND-IN 代 MC 381，R47-L1）→ OnPowerRestore（Object.cpp）。
+  - 场景动词 `expect <单位> subobject <名字> shown|hidden`（TheRA3SubObjectQuery / RA3ModelDraw::partShown）。
+  - 导入在 Importer::object 里新加的两处（INDENT、HEALPCT）是不内联的帮助函数（ra3IndentRawLines / ra3HealPctRawLine），不让该函数栈帧变大。
+- **新场景**：lua_disguise_parts（DISGUISE_LUA + subobject 动词）、lua_emp（EMP_LUA）；标定 e153calbb2：d / o / 6 个单关 / 6 个单开全绿；scripts、disguise、lua_allies、projectiles、bombers、air3_vstep、air4_takeoff、drone_repair 的 d / o 全绿。现有场景期望一行没改。
+- **核对**：冒烟 e153smokebb2（h：de162a483 登记的 e153smokeaa3 的 d）：无新警告（RA3Game.cpp 3943、Object.cpp 1022 的 C5055 是 HEAD 原有行）；将军录像 0 bad，m2n / m3n / m3b 0 差，m3f* d = h；2 个新场景 d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 340 / nx 2 全 0 差）；规则 3 d = h；无新红；无非 0 退出；CRC 变化记录：g4 8（ai2 aiwalls battle5k mirv pf_survey2 / 3 / 5 powers5）、ax 3（freeze_pad orig_test4 togglegive）、br 4（pf_feasel2 pf_feasel5 pf_ssmith2 pf_stewart1）、ai 8（r4）、m4n。
+- **记录**：claude_docs/pkg9_1205.md、pkg9b_rows.txt；E153 做，协调方批（12-05）。
+- **改动文件**：SageObjectImport.cpp、WeaponEffect.cpp、DumbProjectileBehavior.h / .cpp、RA3SelfProjectileUpdate.h / .cpp、Locomotor.h / .cpp、RA3Drones.h / .cpp、StealthUpdate.cpp、RA3ObjectScripts.h / .cpp、Object.cpp、Drawable.h / .cpp、RA3ModelDraw.h / .cpp、RA3Game.cpp；tools/ra3/scenarios 新 2 个；DEVLOG.md。
+
 ### 红警 3 · 基洛夫包（E153 package 9A）：地毯轰炸停点、加力换运动器、烧血每帧、残骸舰船慢死照原版，死后运动器闸门（LC-5）
 - **现象**：基洛夫攻击路径终点沿用机器点（停在建筑正中 0.0）；加力的 SwitchLocomotorUpdate / LoseHealthUpdate 不认开关状态的 Module 列表（低血不回 NORMAL，烧血按出生起每 5 帧一跳）；残骸 SovietBomberAircraft_Dying 的 ShipSlowDeath 没导入（不抽签、不翻转）；LocomotorWorksWhenDead 不导入。
 - **依据**：KB-10 / R43C-13（7F5160 → 691120 → 690F20，E1 + E2）、T24-1..3（t24 / t43k，E3）；BHR-4 / BHR-5 / R45C-6（7CB660 → 70B170、7AC2B0 / 7BC7D0、6F35F0 / 6F36D0 / 6F3820 / 6F3890，E1 + E2）；NBM-13 / R46B-16 / R45C-10 / 11（705020 / 792F40 / 7C4790 / 7D1DE0 / 7D1EB0，E1 + E2）；LC-5 / M-20 / R37-32（7DCFD0，E1 + E2）。设计稿 claude_docs/pkg9_1205.md。

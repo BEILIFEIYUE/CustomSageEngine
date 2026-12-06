@@ -774,6 +774,7 @@ void Drawable::showSubObject( const AsciiString& name, Bool show )
 /** OpenCNC (Red Alert 3): set by the code that draws Red Alert 3's models (RA3ModelDraw); null: none */
 //-------------------------------------------------------------------------------------------------
 RA3SubObjectShower TheRA3SubObjectShower = nullptr;
+RA3SubObjectQuery TheRA3SubObjectQuery = nullptr;	// (E153 12-05, package 9B: LUA-3)
 
 #ifdef ALLOW_ANIM_INQUIRIES
 // srj sez: not sure if this is a good idea, for net sync reasons...

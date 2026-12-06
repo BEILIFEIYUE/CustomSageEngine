@@ -69,6 +69,8 @@ DumbProjectileBehaviorModuleData::DumbProjectileBehaviorModuleData() :
 	m_secondHeight(0.0f),
 	m_firstPercentIndent(0.0f),
 	m_secondPercentIndent(0.0f),
+	m_ra3FirstPercentIndentRaw(-1.0f),
+	m_ra3SecondPercentIndentRaw(-1.0f),
 	m_garrisonHitKillCount(0),
 	m_garrisonHitKillFX(nullptr),
 	m_flightPathAdjustDistPerFrame(0.0f),
@@ -99,6 +101,8 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "SecondHeight",					INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_secondHeight ) },
 		{ "FirstPercentIndent",		INI::parsePercentToReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_firstPercentIndent ) },
 		{ "SecondPercentIndent",	INI::parsePercentToReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_secondPercentIndent ) },
+		{ "RA3FirstPercentIndentRaw",	INI::parseReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3FirstPercentIndentRaw ) },	// (E153 12-05, ARP-8)
+		{ "RA3SecondPercentIndentRaw",	INI::parseReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3SecondPercentIndentRaw ) },	// (E153 12-05, ARP-8)
 
 		{ "GarrisonHitKillRequiredKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_garrisonHitKillKindof ) },
 		{ "GarrisonHitKillForbiddenKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_garrisonHitKillKindofNot ) },
@@ -543,8 +547,12 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 
 	Real targetDistance = targetVector.Length();
 	targetVector.Normalize();
-	Vector3 firstPointAlongLine = targetVector * (targetDistance * d->m_firstPercentIndent );
-	Vector3 secondPointAlongLine = targetVector * (targetDistance * d->m_secondPercentIndent );
+	// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) the indents as the data holds them (the compiled n x 0.01f: 33 -> 0x3EA8F5C2);
+	// GGC_RA3_RAWPCT_INDENT_OLD=1: the percents read back, as before
+	const Bool rawIndent = d->m_ra3FirstPercentIndentRaw >= 0.0f && d->m_ra3SecondPercentIndentRaw >= 0.0f &&
+		Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
+	Vector3 firstPointAlongLine = targetVector * (targetDistance * (rawIndent ? d->m_ra3FirstPercentIndentRaw : d->m_firstPercentIndent) );
+	Vector3 secondPointAlongLine = targetVector * (targetDistance * (rawIndent ? d->m_ra3SecondPercentIndentRaw : d->m_secondPercentIndent) );
 
 	controlPoints[1].x = firstPointAlongLine.X + controlPoints[0].x;// add world start to offset along the origin based vector
 	controlPoints[1].y = firstPointAlongLine.Y + controlPoints[0].y;

@@ -1429,6 +1429,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 					continue;   // (no upgrades yet)
 				const TokenObject f = sd.object("Filter");
 				e += "    Scalar = " + num(sd.getFloat("Scalar", 1) * 100) + "% " + (f.valid() ? objectFilter(f) : std::string("ALL")) + "\n";
+				// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) the Scalar as the data holds it (n x 0.01f), for the one above (GGC_RA3_RAWPCT_SCALAR_OLD)
+				e += "    RA3ScalarRaw = " + rawNum(sd.getFloat("Scalar", 1)) + "\n";
 			}
 			e += "  End\n";
 			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000);
@@ -2947,6 +2949,9 @@ std::string Importer::projectile(const Asset &go)
 			height("Second", flight);
 			flight += "    FirstPercentIndent = " + num(m.getFloat("FirstPercentIndent") * 100) + "%\n";
 			flight += "    SecondPercentIndent = " + num(m.getFloat("SecondPercentIndent") * 100) + "%\n";
+			// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) both as the data holds them (GGC_RA3_RAWPCT_INDENT_OLD)
+			flight += "    RA3FirstPercentIndentRaw = " + rawNum(m.getFloat("FirstPercentIndent")) + "\n";
+			flight += "    RA3SecondPercentIndentRaw = " + rawNum(m.getFloat("SecondPercentIndent")) + "\n";
 			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
 			flight += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
 			// (2026-10-29, test4; IDA: BezierProjectileBehavior 0x760FB0, 0x6E0FB0) the curve has at most 42 points, one a frame
@@ -3366,6 +3371,10 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		if (f("EasingPercentage") > 0)
 			s += "  TakeOffAndLandingEasing = " + num(f("EasingPercentage") * 100) + "%\n";
 	}
+	// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) EasingPercentage as the data holds it, for TakeOffAndLandingEasing / RA3TakeOffAndLandingEasing
+	// (GGC_RA3_RAWPCT_EASING_OLD; LC-11)
+	if (f("EasingPercentage") > 0)
+		s += "  RA3EasingRaw = " + rawNum(f("EasingPercentage")) + "\n";
 	s += std::string("  Appearance = ") + engineApp + "\n";
 	// (S3-3, IDA round 13 13.2.1) ReorientIfTurnTooSharp with SlowTurnRadius 0, not in the air: Red Alert 3's move machine
 	// turns it on the spot to its path before it moves (RotateToPath; within 9 degrees it takes the heading at once:
@@ -4171,6 +4180,27 @@ __declspec(noinline)
 void ra3HealthTriggerLine(std::string &behaviors, const TokenObject &m)
 {
 	behaviors += "    RA3HealthTrigger = " + rawNum(m.getFloat("HealthTrigger", 0.1f)) + "\n";
+}
+
+/// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) a projectile's FirstPercentIndent / SecondPercentIndent as the data holds them (RA3FirstPercentIndentRaw /
+/// RA3SecondPercentIndentRaw), appended to behaviors. Not inlined, as the one below: Importer::object's frame (~155 KB a level,
+/// recursive) not made bigger (E153 12-05, the stack commit)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3IndentRawLines(std::string &behaviors, const TokenObject &m)
+{
+	behaviors += "    RA3FirstPercentIndentRaw = " + rawNum(m.getFloat("FirstPercentIndent")) + "\n";
+	behaviors += "    RA3SecondPercentIndentRaw = " + rawNum(m.getFloat("SecondPercentIndent")) + "\n";
+}
+
+/// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) HealingPercentPerSecond as the data holds it (RA3HealingPercentRaw), appended to behaviors. Not inlined
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3HealPctRawLine(std::string &behaviors, const TokenObject &m)
+{
+	behaviors += "    RA3HealingPercentRaw = " + rawNum(m.getFloat("HealingPercentPerSecond")) + "\n";
 }
 
 std::string Importer::object(const Asset &go)
@@ -6529,6 +6559,8 @@ std::string Importer::object(const Asset &go)
 			}
 			behaviors += "    FirstPercentIndent = " + num(m.getFloat("FirstPercentIndent") * 100) + "%\n";
 			behaviors += "    SecondPercentIndent = " + num(m.getFloat("SecondPercentIndent") * 100) + "%\n";
+			// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) both as the data holds them (GGC_RA3_RAWPCT_INDENT_OLD; a helper appending: Importer::object's frame not made bigger)
+			ra3IndentRawLines(behaviors, m);
 			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
 			behaviors += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
 			if (flag("NO_DETONATE"))
@@ -6988,7 +7020,11 @@ std::string Importer::object(const Asset &go)
 			if (m.getFloat("HealingPointsPerSecond") > 0)
 				behaviors += "    HealingPointsPerSecond = " + num(m.getFloat("HealingPointsPerSecond")) + "\n";
 			if (m.getFloat("HealingPercentPerSecond") > 0)
+			{
 				behaviors += "    HealingPercentPerSecond = " + num(m.getFloat("HealingPercentPerSecond") * 100) + "%\n";
+				// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) as the data holds it (GGC_RA3_RAWPCT_HEALPCT_OLD; ra3HealPctRawLine: Importer::object's frame not made bigger)
+				ra3HealPctRawLine(behaviors, m);
+			}
 			if (m.getInt("MaxBeneficiaries") > 0)
 				behaviors += "    MaxBeneficiaries = " + std::to_string(m.getInt("MaxBeneficiaries")) + "\n";
 			if (m.getBool("AffectAttached"))

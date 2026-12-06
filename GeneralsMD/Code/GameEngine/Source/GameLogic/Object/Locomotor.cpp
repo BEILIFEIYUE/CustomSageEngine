@@ -589,6 +589,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3TakeOffAndLandingSlowDownDelta", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSlowDownDelta) },	// OpenCNC (rules 4, F10, test16)
 		{ "RA3TakeOffAndLandingSlowDownTime", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingSlowDownTime) },	// OpenCNC (rules 4, T38-11 / W-05): seconds
 		{ "RA3TakeOffAndLandingEasing", INI::parsePercentToReal, nullptr, offsetof(LocomotorTemplate, m_ra3TakeOffAndLandingEasing) },	// OpenCNC (rules 4, T38-11)
+		{ "RA3EasingRaw", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3EasingRaw) },	// (E153 12-05, ARP-8 / LC-11)
 		{ "Extra2DFriction", parseFrictionPerSec, nullptr, offsetof(LocomotorTemplate, m_extra2DFriction) },
 		{ "SpeedLimitZ", INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_speedLimitZ) },
 		{ "MaxThrustAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_maxThrustAngle) },		// yes, angle, not angular-vel
@@ -2757,6 +2758,16 @@ Bool Locomotor::ra3LocoDeadOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26)
+Real Locomotor::ra3Easing( Real pct ) const
+{
+	if (pct <= 0.0f || m_template->m_ra3EasingRaw < 0.0f || !Pathfinder::ra3Rules4Game())
+		return pct;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAWPCT_EASING_OLD");
+	return (old != nullptr && old[0] == '1') ? pct : m_template->m_ra3EasingRaw;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Locomotor::ra3SubmergeOld()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_OLD")[0] == '1';
@@ -3030,7 +3041,7 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 	if (!easingOld && m_template->m_takeOffAndLandingEasing > 0.0f && Pathfinder::ra3Rules4Game())
 	{
 		const Real left = fabs(d);
-		const Real v = min(m_template->m_takeOffAndLandingSpeed, min(1.0f, m_template->m_takeOffAndLandingEasing) * left);
+		const Real v = min(m_template->m_takeOffAndLandingSpeed, min(1.0f, ra3Easing(m_template->m_takeOffAndLandingEasing)) * left);	// (E153 12-05, ARP-8)
 		Real move = d;
 		if (v > 0.0f && left > m_template->m_ra3TakeOffAndLandingSlowDownDelta)
 			move = d < 0.0f ? -v : v;

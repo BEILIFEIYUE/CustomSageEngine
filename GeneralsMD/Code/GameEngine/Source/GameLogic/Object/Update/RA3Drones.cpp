@@ -574,6 +574,7 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "EffectRadius", INI::parseReal, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_radius) },
 		{ "HealingPointsPerSecond", INI::parseReal, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_pointsPerSecond) },
 		{ "HealingPercentPerSecond", INI::parsePercentToReal, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_percentPerSecond) },
+		{ "RA3HealingPercentRaw", INI::parseReal, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_ra3PercentRaw) },	// (E153 12-05, ARP-8)
 		{ "MaxBeneficiaries", INI::parseUnsignedInt, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_maxBeneficiaries) },
 		{ "AffectAttached", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_affectAttached) },
 		{ "AffectWoundedOnly", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_woundedOnly) },
@@ -652,7 +653,11 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 			if (hurt && now >= *hurt && now - *hurt < UNDER_ATTACK_FRAMES)
 				return;
 		}
-		const Real amount = (d->m_pointsPerSecond + d->m_percentPerSecond * body->getMaxHealth()) * (Real)frames / (Real)LOGICFRAMES_PER_SECOND;
+		// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) HealingPercentPerSecond as the data holds it;
+		// GGC_RA3_RAWPCT_HEALPCT_OLD=1: the percent read back, as before
+		const Bool rawPct = d->m_ra3PercentRaw >= 0.0f && Pathfinder::ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_HEALPCT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_HEALPCT_OLD")[0] == '1');
+		const Real amount = (d->m_pointsPerSecond + (rawPct ? d->m_ra3PercentRaw : d->m_percentPerSecond) * body->getMaxHealth()) * (Real)frames / (Real)LOGICFRAMES_PER_SECOND;
 		if (amount <= 0)
 			return;
 		if (d->m_nonStackable && !s_healedNow.healed.insert(std::make_pair(target->getID(), (const void *)d)).second)

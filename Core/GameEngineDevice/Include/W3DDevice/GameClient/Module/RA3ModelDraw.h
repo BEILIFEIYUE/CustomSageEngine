@@ -160,6 +160,8 @@ public:
 	static Bool boneWorld(const Drawable *draw, const char *bone, Matrix3D &out);
 	/// (R6.5) shows or hides a part of its model for good (a sub-object by name: SubObjectsUpgrade)
 	void showPart(const char *name, Bool show);
+	/// (E153 12-05, package 9B Lua: LUA-3) a part shown (1) or hidden (0) for good by showPart, -1 never set
+	Int partShown(const char *name) const;
 	/// (R10.11) whether a drawable's RA3 models may show in the camera's view (their bounds where the drawable is now);
 	/// true for one not drawn yet (its model not known), one drawn otherwise. For the drawables of the wider region of
 	/// Red Alert 3's view (W3DView::getAxisAlignedViewRegion) outside Zero Hour's

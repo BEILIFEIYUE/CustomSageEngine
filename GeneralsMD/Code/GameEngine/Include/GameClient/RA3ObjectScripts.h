@@ -55,4 +55,6 @@ public:
 	static void genericEvent(Object *obj, const AsciiString &data);
 	/// OnPowerOutage / OnPowerRestore
 	static void powerChanged(Object *obj, Bool powered);
+	/// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-1) OnGenericEvent(self, eventType, data) (a disguise put on: onDisguiseAs)
+	static void genericEvent2(Object *obj, const char *eventType, const char *data);
 };

@@ -185,6 +185,7 @@ public:
 	Real m_radius = 0.0f;
 	Real m_pointsPerSecond = 0.0f;
 	Real m_percentPerSecond = 0.0f;
+	Real m_ra3PercentRaw = -1.0f;	///< OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) RA3HealingPercentRaw, below 0 none
 	UnsignedInt m_maxBeneficiaries = 0;
 	Bool m_affectAttached = FALSE;
 	Bool m_woundedOnly = FALSE;

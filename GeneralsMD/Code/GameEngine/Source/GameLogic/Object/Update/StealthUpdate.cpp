@@ -62,6 +62,8 @@
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E88 11-29, R41C-7) GGC_LOGIC_ENV
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E88 11-29, R41C-7) Pathfinder::ra3Rules4Game
+#include "Common/SageAssetStream.h"	// OpenCNC (rules 4, E153 12-05, LUA-1) Sage::instanceHash
+#include "GameClient/RA3ObjectScripts.h"	// (rules 4, E153 12-05, LUA-1) the scripts' onDisguiseAs
 
 
 
@@ -1142,6 +1144,18 @@ void StealthUpdate::changeVisualDisguise()
 					draw->setIndicatorColor( self->getIndicatorColor() );
 			}
 		}
+		}
+
+		// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-1; 737980 Disguise_sendOnDisguiseAs, strings C3F180, E2;
+		// claude_docs/pkg9_1205.md) the object scripts' OnGenericEvent(self, "onDisguiseAs", <the disguise's asset id: instanceHash
+		// of its name, decimal>): the Sudden transport's hides the disguise model's upgrade parts (drawn only, not in the CRC). On
+		// the disguise's drawable (none for a prop disguise kept on its own). GGC_RA3_DISGUISE_LUA_OLD=1: none, as before
+		if( !keepOwn && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!( GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD")[0] == '1' ) )
+		{
+			char id[16];
+			snprintf( id, sizeof(id), "%u", (unsigned)Sage::instanceHash( m_disguiseAsTemplate->getName().str() ) );
+			RA3ObjectScripts::genericEvent2( self, "onDisguiseAs", id );
 		}
 
 		//Play a disguise sound!

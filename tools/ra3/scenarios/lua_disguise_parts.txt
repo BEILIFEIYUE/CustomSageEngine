@@ -1,0 +1,25 @@
+# Package 9B (E153 12-05, claude_docs/pkg9_1205.md): LUA-1 (737980 Disguise_sendOnDisguiseAs, strings C3F180, E2; scripts.lua
+# OnJapanLightTransportVehicleGenericEvent(self, eventType, data)). The Sudden transport disguised as an enemy Hammer tank (st) and as an
+# enemy IFV (s2): the original sends OnGenericEvent("onDisguiseAs", <instanceHash of the disguise's name: 2494781707 the Hammer,
+# 3137747290 the IFV>) and the function hides the disguise model's upgrade parts (14 / 19). GGC_RA3_DISGUISE_LUA_OLD=1: no event
+# (HEAD): every part shows (never set). The scripts' data bug (eTpye / eType: the event type never filters) is the original's
+# too, kept (it runs as is). Checks by "expect <unit> subobject <name> shown|hidden" (LUA-3, the client's; not in the CRC).
+# From E111's lua_disguise (claude_docs/lua_tools/scen). Run with GGC_RA3_SCRIPTS=1 GGC_RA3_SUBOBJECTS=1 for the log.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+0: anchor at 1520 1980
+0: spawn st me JapanLightTransportVehicle near start -420 300 facing 0
+0: spawn ht enemy SovietAntiVehicleVehicleTech1 near st 150 0 facing 180
+0: spawn s2 me JapanLightTransportVehicle near start -420 50 facing 0
+0: spawn ifv enemy AlliedAntiAirVehicleTech1 near s2 150 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+10: st ability RA3_SpecialPower_JapanLightTransportVehicleDisguise ht
+10: s2 ability RA3_SpecialPower_JapanLightTransportVehicleDisguise ifv
+70: expect st status DISGUISED
+70: expect s2 status DISGUISED
+90: report st s2
+90: ifr4new GGC_RA3_DISGUISE_LUA_OLD expect st subobject Upgrade_TeslaCoil hidden
+90: ifr4new GGC_RA3_DISGUISE_LUA_OLD expect st subobject Upgrade_Waveforce hidden
+90: ifr4new GGC_RA3_DISGUISE_LUA_OLD expect s2 subobject Upgrade_Engineer hidden
+90: ifr4new GGC_RA3_DISGUISE_LUA_OLD expect s2 subobject Tanya hidden
+120: quit

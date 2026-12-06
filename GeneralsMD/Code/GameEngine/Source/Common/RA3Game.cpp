@@ -3656,6 +3656,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "suppressed" ? on : !on, text);
 			return;
 		}
+		if (what == "subobject" && w.size() >= 5)
+		{
+			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden": a part of its Red Alert 3
+			// model shown or hidden for good (TheRA3SubObjectQuery: the scripts' ObjectHideSubObjectPermanently, SubObjectsUpgrade;
+			// the client's, not in the CRC); one never set fails both
+			const Drawable *d = o->getDrawable();
+			const Int v = d && TheRA3SubObjectQuery ? TheRA3SubObjectQuery(d, AsciiString(w[3].c_str())) : -1;
+			snprintf(text, sizeof(text), "%s subobject %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
+					 v < 0 ? "never set" : v ? "shown" : "hidden");
+			expectResult(c, v >= 0 && (w[4] == "shown" ? v == 1 : v == 0), text);
+			return;
+		}
 		if ((what == "condition" || what == "nocondition") && w.size() >= 4)
 		{
 			// (R5.7) a model condition is set (or not) on it now. (Rules-4 triage, crushdeath (b), ours) "A|B": condition passes

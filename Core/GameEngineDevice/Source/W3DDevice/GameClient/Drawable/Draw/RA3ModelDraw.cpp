@@ -3985,11 +3985,33 @@ void showSubObjectRA3(Drawable *draw, const AsciiString &name, Bool show)
 			static_cast<RA3ModelDraw *>(wi)->showPart(name.str(), show);
 }
 
+/// (E153 12-05, package 9B Lua: LUA-3) the first RA3 model's answer (1 shown, 0 hidden, -1 never set)
+Int subObjectShownRA3(const Drawable *draw, const AsciiString &name)
+{
+	if (!draw || name.isEmpty())
+		return -1;
+	for (const DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		if (const WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
+			return static_cast<const RA3ModelDraw *>(wi)->partShown(name.str());
+	return -1;
+}
+
 struct InstallSubObjectShower
 {
-	InstallSubObjectShower() { TheRA3SubObjectShower = &showSubObjectRA3; }
+	InstallSubObjectShower() { TheRA3SubObjectShower = &showSubObjectRA3; TheRA3SubObjectQuery = &subObjectShownRA3; }
 } s_installSubObjectShower;
 } // namespace
+//-------------------------------------------------------------------------------------------------
+/** (E153 12-05, package 9B Lua: LUA-3) a part shown or hidden for good (the permanent table, by its name in upper case) */
+Int RA3ModelDraw::partShown(const char *name) const
+{
+	if (!name || !m_runtime)
+		return -1;
+	const Runtime &r = *static_cast<const Runtime *>(m_runtime);
+	auto it = r.permanent.find(upperCase(name));
+	return it == r.permanent.end() ? -1 : (it->second ? 1 : 0);
+}
+
 
 void RA3ModelDraw::showPart(const char *name, Bool show)
 {
