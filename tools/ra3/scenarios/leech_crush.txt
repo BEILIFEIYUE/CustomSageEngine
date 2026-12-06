@@ -1,0 +1,35 @@
+# leech_crush (rules 4, E154 12-06, the package 10 B2: NUG-3 / M-47; 7BEEB0, E1; claude_docs/pkg10_1205.md sections 4-2 / 8-2 / 17).
+# Crush Puppies (PlayerTech_Soviet_CrushPuppies): a Soviet vehicle's crush runs its LeechPercentMaxHealthDamageNugget instead of the
+# DamageNugget the protocol forbids: the victim crushed as before, then the crusher gets the victim's full health x 50 % (every
+# victim, not looking whether it died: the original's, 8-2). A Hammer tank h1 at 220 / 550 crushes a Peacekeeper (150) at 19: 295;
+# an Apocalypse a1 at 1200 / 3000 (it mends itself 2 at a time) drives over a Multigunner IFV (360) at 49: 1388. GGC_RA3_LEECHCRUSH_OLD=1:
+# crushed all the same (the forbidden nugget runs, the M-14 STAND-IN), not healed. Calibrated: e154calc (crush_cal).
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as crush.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+1: protocol PlayerTech_Soviet_CrushPuppies
+2: expect protocol PlayerTech_Soviet_CrushPuppies
+3: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 -140 facing 0
+3: spawn c1 enemy AlliedAntiInfantryInfantry near h1 70 0 facing 180
+3: spawn a1 me SovietAntiVehicleVehicleTech3 near start -420 -440 facing 0
+3: spawn v1 enemy AlliedAntiAirVehicleTech1 near a1 90 0 facing 180
+5: all stop
+6: c1 stop
+6: v1 stop
+6: everyone stance HOLD_FIRE
+8: h1 health 40
+8: a1 health 40
+10: h1 move near h1 200 0
+10: a1 move near a1 260 0
+16: expect c1 alive
+16: expect h1 health = 220
+19: expect c1 dead
+19: ifr4new GGC_RA3_LEECHCRUSH_OLD expect h1 health = 295
+19: ifr4old GGC_RA3_LEECHCRUSH_OLD expect h1 health = 220
+46: expect v1 alive
+46: expect a1 health = 1206
+49: expect v1 dead
+49: ifr4new GGC_RA3_LEECHCRUSH_OLD expect a1 health = 1388
+49: ifr4old GGC_RA3_LEECHCRUSH_OLD expect a1 health = 1208
+60: quit

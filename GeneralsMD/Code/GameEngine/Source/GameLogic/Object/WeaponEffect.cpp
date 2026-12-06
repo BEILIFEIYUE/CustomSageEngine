@@ -1008,6 +1008,8 @@ public:
 	std::vector<DamageScalar> m_scalars;
 	Real m_maxHealthFraction = 0;   ///< (R5.10, StripMaxHealthPercentNugget) a part of the victim's full health instead of Amount
 	Real m_healShooter = 0;         ///< (R5.10, LeechHealthDamageNugget) the shooter heals this part of what it takes away
+	Real m_ra3HealMaxHealth = 0;    ///< (rules 4, E154 12-05, B2: NUG-3, 7BEEB0) the shooter heals this part of the victim's full health
+	Bool m_ra3LeechCrush = FALSE;   ///< (B2) a LeechPercentMaxHealthDamageNugget's (Crush Puppies): only under GGC_RA3_LEECHCRUSH_OLD's new way
 	Bool m_notifyOnKill = FALSE;    ///< (R5.10, NotifyOwnerOnVictimDeath) the shooter's RA3KillListener hears of what it kills
 	Bool m_killShooter = FALSE;     ///< (R5.13, OnlyKillOwnerWhenTriggered) it kills the shooter instead (the Burst drone's bomb)
 	Bool m_radiusAffectsBridges = FALSE;	///< (rules 4, r26 D S-8, RadiusAffectsBridges) its blast hurts a bridge's parts too
@@ -1069,6 +1071,8 @@ public:
 			{ "LeadOut",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_leadOut ) },
 			{ "MaxHealthPercent", INI::parsePercentToReal,            nullptr,       offsetof( DamageEffect, m_maxHealthFraction ) },
 			{ "HealShooter", INI::parsePercentToReal,                 nullptr,       offsetof( DamageEffect, m_healShooter ) },
+			{ "RA3HealShooterMaxHealth", INI::parsePercentToReal,     nullptr,       offsetof( DamageEffect, m_ra3HealMaxHealth ) },
+			{ "RA3LeechCrush", INI::parseBool,                        nullptr,       offsetof( DamageEffect, m_ra3LeechCrush ) },
 			{ "NotifyOnKill", INI::parseBool,                         nullptr,       offsetof( DamageEffect, m_notifyOnKill ) },
 			{ "KillShooter", INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_killShooter ) },
 			{ "RadiusAffectsBridges", INI::parseBool,                 nullptr,       offsetof( DamageEffect, m_radiusAffectsBridges ) },
@@ -1133,6 +1137,8 @@ public:
 		damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 		damageInfo.in.m_amount = amount;
 		const Bool wasAlive = !victim->isEffectivelyDead();
+		// (rules 4, E154 12-05, B2: NUG-3) the victim's full health before the damage (7BEEB0's body vt+72)
+		const Real ra3VictimMaxHealth = m_ra3HealMaxHealth > 0.0f && victim->getBodyModule() ? victim->getBodyModule()->getMaxHealth() : 0.0f;
 		// OpenCNC (rules 4, E48 11-27, M-31; R39-01 (a), E1: 75B330, which fills every weapon damage nugget's DamageInfo, writes
 		// its hit point +0x24 from the weapon's target (6FEDD0): on the object fired at, its point on that object (t22g-2, E3:
 		// all 233 shotgun hits on a building at the building's position); a point fired at, that point; another object the
@@ -1174,6 +1180,14 @@ public:
 					RA3KillListener::heardOfKill(shooter, victim);
 			}
 		}
+		// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3 / M-47; 7BEEB0, E1 r30 C p1 + the XSD) a LeechPercentMaxHealthDamageNugget
+		// (Crush Puppies' crush): after the damage the shooter gets the victim's full health times PercentMaxHealthToTake. STAND-IN: healed
+		// as attemptHealing heals (its HEALING armour step), each victim, dead or alive (7BEEB0 asks neither, E1). Only under
+		// GGC_RA3_LEECHCRUSH_OLD's new way (apply)
+		if (m_ra3HealMaxHealth > 0.0f && creditID != INVALID_ID && ra3VictimMaxHealth > 0.0f)
+			if (Object *shooter = TheGameLogic->findObjectByID(creditID))
+				if (!shooter->isEffectivelyDead())
+					shooter->attemptHealing(ra3VictimMaxHealth * m_ra3HealMaxHealth, shooter);
 		if (logDamage())
 		{
 			fprintf(stderr, "[ra3damage] frame %u %s: %s %.0f at %.1f from the %s, %.1f dealt\n", TheGameLogic->getFrame(),
@@ -1185,6 +1199,10 @@ public:
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
+		// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3) Crush Puppies' LeechPercentMaxHealthDamageNugget: nothing with
+		// GGC_RA3_LEECHCRUSH_OLD=1 (or not rules 4), as before (the nugget was not read)
+		if (m_ra3LeechCrush && !WeaponEffect::ra3LeechCrushOn())
+			return;
 		if (m_killShooter)
 		{
 			Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
@@ -1430,6 +1448,12 @@ static Bool ra3ShockFaceOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_FACE_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
+/// (rules 4, E154 12-05, the package 10 B4: NUG-11 / R44C-14; 7BEF50) GGC_RA3_SHOCK_ARC_OLD=1: the arc about the shooter's facing, as before
+static Bool ra3ShockArcOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 /// (E145 12-04) GGC_RA3_EFFECTS=2: each throw's numbers too (prints only)
 static Bool ra3ShockLog()
 {
@@ -1510,11 +1534,50 @@ public:
 	virtual const char *getTypeName() const override { return "Shock"; }
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
+	/// OpenCNC (rules 4, E154 12-05, the package 10 B4: NUG-11 / R44C-14; 7BEF50, E1 + E2: [CB1660] = 2 pi) whether its arc takes the
+	/// victim: the vertex where it hit, the axis from the shooter to there (on it: the shooter's facing, "its X axis"), the half angle
+	/// Arc (ours before: the whole arc about the shooter's facing): Arc 0.99 of a turn or more, the victim on the hit point (1e-4), or
+	/// dot(the axis, the hit -> the victim) >= cos(Arc); ArcInverted the other way. STAND-IN: the shooter is forEachVictim's source
+	/// (the record's +24 source: a warhead's projectile, E0)
+	Bool ra3ArcTakes(const Object *victim, const Object *source, const Coord3D *at) const
+	{
+		const Real arc = m_arc * PI / 180.0f;
+		if (at == nullptr || arc >= 0.99f * 2.0f * PI)
+			return TRUE;
+		const Real vx = victim->getPosition()->x - at->x, vy = victim->getPosition()->y - at->y, vz = victim->getPosition()->z - at->z;
+		const Real v2 = vx * vx + vy * vy + vz * vz;
+		if (v2 <= 1e-4f)
+			return TRUE;
+		Real ux = 0.0f, uy = 0.0f, uz = 0.0f, u2 = 0.0f;
+		if (source != nullptr)
+		{
+			ux = at->x - source->getPosition()->x;
+			uy = at->y - source->getPosition()->y;
+			uz = at->z - source->getPosition()->z;
+			u2 = ux * ux + uy * uy + uz * uz;
+		}
+		if (u2 <= 1e-8f)
+		{
+			const Coord3D *f = source != nullptr ? source->getUnitDirectionVector2D() : victim->getUnitDirectionVector2D();
+			ux = f->x;
+			uy = f->y;
+			uz = 0.0f;
+			u2 = 1.0f;
+		}
+		const Bool in = (ux * vx + uy * vy + uz * vz) >= sqrtf(u2 * v2) * DETMATH_cosf(arc);
+		return m_arcInverted ? !in : in;
+	}
+
 	virtual void apply(const WeaponHit &hit) const override
 	{
-		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
+		// OpenCNC (rules 4, E154 12-05, the package 10 B4: NUG-11) the arc as the original's (ra3ArcTakes) under GGC_RA3_SHOCK_ARC_OLD's
+		// new way: none asked of forEachVictim then
+		const Bool ra3ArcOn = ra3ShockArcOn();
+		forEachVictim(hit, m_radius, m_filter, ra3ArcOn ? 360.0f : m_arc, ra3ArcOn ? FALSE : m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID, const Coord3D *pos)
 		{
+			if (ra3ArcOn && !ra3ArcTakes(victim, source, pos))	// (rules 4, E154 12-05, B4: NUG-11; 7BEF50)
+				return;
 			// OpenCNC (rules 4, E145 12-04, the weapon package one: K-3; R46B-7, r44 C 8.11: 7ADC50 E1) first its KillObjectFilter (the
 			// data: none): one that passes it (against the source's player) is killed (79EA50: UNRESISTABLE, NORMAL), not thrown; then
 			// RESIST_KNOCKBACK (attribute 10; the data: none) on it draws Rand(0, 0.999) (600B10): r or less, not thrown.
@@ -2852,12 +2915,22 @@ void parseRA3Forbidden(INI *ini, void *instance, void *, const void *)
 		self->ra3AddForbidden(AsciiString(token));
 }
 
+/// (rules 4, E154 12-05, the package 10 B2: NUG-3) "RA3ForbiddenLeechHeld = Yes": WeaponEffect::ra3SetLeechHeld
+template <class T>
+void parseRA3LeechHeld(INI *ini, void *instance, void *, const void *)
+{
+	ini->getNextTokenOrNull();
+	WeaponEffect *self = static_cast<T *>(instance);
+	self->ra3SetLeechHeld();
+}
+
 template <class T>
 const FieldParse *ra3ForbiddenFieldParse()
 {
 	static const FieldParse table[] =
 	{
 		{ "RA3ForbiddenUpgrade", parseRA3Forbidden<T>, nullptr, 0 },
+		{ "RA3ForbiddenLeechHeld", parseRA3LeechHeld<T>, nullptr, 0 },	// (rules 4, E154 12-05, B2)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	return table;
@@ -2958,6 +3031,9 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 // UpgradedEffect asks for its RequiredUpgrade); no shooter: no. An upgrade the game has not got never forbids
 Bool WeaponEffect::ra3ForbiddenFor(const WeaponHit &hit) const
 {
+	// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3) forbidden by Crush Puppies only when its leech nugget runs
+	if (m_ra3LeechHeld && !ra3LeechCrushOn())
+		return FALSE;
 	if (!m_ra3ForbiddenResolved)
 	{
 		m_ra3ForbiddenResolved = TRUE;
@@ -2978,6 +3054,13 @@ Bool WeaponEffect::ra3ForbiddenFor(const WeaponHit &hit) const
 		if (source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u)))
 			return TRUE;
 	return FALSE;
+}
+
+/// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3 / M-47; claude_docs/pkg10_1205.md) see the header
+Bool WeaponEffect::ra3LeechCrushOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LEECHCRUSH_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 const WeaponEffect *WeaponEffect::standard()

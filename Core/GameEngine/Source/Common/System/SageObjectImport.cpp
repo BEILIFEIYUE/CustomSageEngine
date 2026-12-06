@@ -1187,10 +1187,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 				if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
 					forbidHeld.insert(u);
 	std::string forbidNames;
+	bool forbidLeech = false;	// (rules 4, E154 12-05, the package 10 B2: NUG-3) its forbidding upgrade is a leech nugget's
 	size_t forbidFrom = 0;
 	std::map<int, size_t> forbidDelayedFrom;
 	auto startForbidden = [&](const TokenObject &n)
 	{
+		forbidLeech = false;
 		forbidNames.clear();
 		forbidDelayedFrom.clear();
 		if (!ra3Rules)
@@ -1203,13 +1205,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 				const Asset *ua = opt.find ? opt.find("UpgradeTemplate", u) : nullptr;
 				forbidNames += " " + opt.prefix + (ua ? std::string(ua->instanceName()) : "Upgrade_" + hex(u).substr(1));
 			}
-		if (held && !forbidNames.empty())
-		{
-			res.notes.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " ForbiddenUpgrade" + forbidNames +
-			                    " not kept (STAND-IN: that upgrade's LeechPercentMaxHealthDamageNugget has no effect yet, M-47)");
-			forbidNames.clear();
-			return;
-		}
+		// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3 / M-47) marked as the others, with RA3ForbiddenLeechHeld: it runs all the
+		// same while GGC_RA3_LEECHCRUSH_OLD=1 (the M-14 STAND-IN before: not kept, the leech nugget having no effect)
+		forbidLeech = held && !forbidNames.empty();
 		forbidFrom = effects.size();
 		for (const auto &d : delayed)
 			forbidDelayedFrom[d.first] = d.second.size();
@@ -1218,7 +1216,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 	{
 		if (forbidNames.empty())
 			return;
-		const std::string line = "    RA3ForbiddenUpgrade =" + forbidNames + "\n";
+		const std::string line = "    RA3ForbiddenUpgrade =" + forbidNames + "\n" +
+								 (forbidLeech ? "    RA3ForbiddenLeechHeld = Yes\n" : "");	// (rules 4, E154 12-05, B2)
 		int marked = 0;
 		auto mark = [&](std::string &text, size_t from)
 		{
@@ -1343,7 +1342,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 						res.notes.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " ForbiddenTargetModelCondition " + e->name + " (not yet)");
 				}
 		}
-		if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget"))
+		// (rules 4, E154 12-05, the package 10 B2: NUG-3) and Crush Puppies' LeechPercentMaxHealthDamageNugget (RA3LeechCrush)
+		if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget") ||
+			n.isType("LeechPercentMaxHealthDamageNugget"))
 		{
 			// (R5.4) DamageTaperOff is the damage at the edge of the radius; MinRadius, DamageArc, the nugget's
 			// filter and its DamageScalarDetails; DelayTimeSeconds: in a weapon of its own that the Delayed
@@ -1410,6 +1411,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// (R5.10) the Hammer tank's leech beam: the shooter heals by what it takes away, and hears of what it kills
 			if (n.isType("LeechHealthDamageNugget"))
 				e += "    HealShooter = " + num(n.getFloat("PercentDamageToHeal", 1) * 100) + "%\n";
+			// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3 / M-47; 7BEEB0, E1) Crush Puppies' crush: the damage as a DamageNugget's,
+			// then the shooter healed by the victim's full health times PercentMaxHealthToTake; only under GGC_RA3_LEECHCRUSH_OLD's new way
+			// (RA3LeechCrush: with =1 the effect does nothing, the nugget was not read). STAND-IN: in the upgrade's weapon its
+			// DelayTimeSeconds (the harpoon's 1 s) comes at once, as every upgraded nugget's (flushUpgraded)
+			if (n.isType("LeechPercentMaxHealthDamageNugget"))
+				e += "    RA3HealShooterMaxHealth = " + num(n.getFloat("PercentMaxHealthToTake", 0) * 100) + "%\n    RA3LeechCrush = Yes\n";
 			if (n.getBool("NotifyOwnerOnVictimDeath"))
 				e += "    NotifyOnKill = Yes\n";
 			// (R5.13) it kills the shooter, nothing else (the Burst drone's self destruction, 3 s after: DelayTimeSeconds)
@@ -4225,6 +4232,24 @@ void ra3DebrisDrawLine(std::string &pieces, const TokenObject &t, const TokenObj
 		}
 }
 
+/// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 48EF6A, E2) an AttachUpdate's ModifierToLeechFromParent (the
+/// point defence drone's: AttributeMod_TargetPainted, _HighTechnology): RA3LeechModifier lines, read only by
+/// GGC_RA3_ATTACH_LEECHMOD_OLD's new way. Appended to behaviors. Not inlined (Importer::object's frame, E153 12-05)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3LeechModifierLines(std::string &behaviors, const TokenObject &m, const ImportOptions &opt)
+{
+	for (uint32_t off : m.valueList("ModifierToLeechFromParent"))
+	{
+		const Asset *lm = m.asset() ? m.asset()->reference(off) : nullptr;
+		if (!lm && opt.find)
+			lm = opt.find("AttributeModifier", m.u32At(off));
+		if (lm)
+			behaviors += std::string("    RA3LeechModifier = ") + lm->instanceName() + "\n";
+	}
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -6913,6 +6938,7 @@ std::string Importer::object(const Asset &go)
 				if ((" " + all + " ").find(std::string(" ") + f + " ") != std::string::npos)
 					flags += std::string(" ") + f;
 			behaviors += "    Flags =" + (flags.empty() ? std::string(" NONE") : flags) + "\n";
+			ra3LeechModifierLines(behaviors, m, opt);	// (rules 4, E154 12-05, the package 10 B1: AM-13)
 			if (const Asset *fx = ref(m, "AttachFXList", "FXList"))
 				behaviors += "    AttachFX = " + fxList(*fx) + "\n";
 			if (const Asset *fx = ref(m, "DetachFXList", "FXList"))

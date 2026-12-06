@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 红警 3 · 伤害余项（E154 package 10B）：点防无人机吸父物体的修改器、碾压协议回血、MetaImpact 的弧照原版
+- **现象**：点防无人机不跟着坦克拿到"目标标定"类修改器（ModifierToLeechFromParent 没读）；碾压协议（LeechPercentMaxHealthDamageNugget）没有效果，被它禁掉的普通碾压伤害照跑（M-14 的 STAND-IN）；MetaImpact 的 ShockWaveArc 按开火者朝向整弧算（原版是以命中点为顶点、开火者 → 命中点为轴的半角）。
+- **依据**：AM-13 / R43B-19（7227A0 / 7A9D30，E1；48EF6A，E2）、NUG-3 / M-47（7BEEB0，E1）、NUG-11 / R44C-14（7BEF50，E1 + E2）。设计稿 claude_docs/pkg10_1205.md 第四、八、十七节。
+- **改动**（规则 4 下 3 个开关，全 = 1 同 HEAD；7 个源文件；**不加池类（790）**）：
+  - GGC_RA3_ATTACH_LEECHMOD_OLD：RA3AttachUpdate 每次更新：父有 RA3LeechModifier 列的修改器而自己没有 → 永久挂；父没了 → 摘（池加 hasModifier）。导入在 Importer::object 里新加的是不内联的帮助函数 ra3LeechModifierLines。
+  - GGC_RA3_LEECHCRUSH_OLD：碾压协议的 nugget 照 DamageNugget 打、再给开火者加受害者最大血 × 50 %（RA3HealShooterMaxHealth / RA3LeechCrush，在 _Upg1 武器里）；被禁的普通 nugget 照常标 RA3ForbiddenUpgrade + RA3ForbiddenLeechHeld（=1 照跑）。原版 bug 照复刻：回血不看受害者死没死 = B-10B-1。
+  - GGC_RA3_SHOCK_ARC_OLD：ShockEffect::ra3ArcTakes：顶点命中点、轴开火者 → 命中点（重合取朝向）、半角 Arc（0.99 圈以上全收）。
+  - 设计里的 B4b（InvertShockWave / FlipDirection）撤出：数据里唯一的 InvertShockWave 是只给电脑估算用的 MagneticSingularityWeapon，从不开火。
+- **新场景**：attach_leechmod、leech_crush、shock_arc；标定 e154calc / e154cald（导入键数和设计一致；设计点名的 12 个现有场景 d / o / 各单关无红，debris_t22g2 全绿）。现有场景期望一行没改。
+- **核对**：冒烟 e154smokeb（h：683f1734b 登记的 e154smokea 的 d）：无新警告；将军录像 0 bad，m2n / m3n / m3b 0 差，m3f* d = h；3 个新场景 d / o 绿；o = h（g3 128 / sg 18 / g4 128 / br 13 / ax 343 全 0 差）；规则 3 d = h；无新红；无非 0 退出；CRC 变化记录：g4 2（battle5k、orig_test8）、ax 1（ai_kickbacks_seen）、电脑局 6（r4）、m4n。
+- **记录**：claude_docs/pkg10_1205.md、pkg10b_rows.txt；E154 做，协调方批（12-06）。
+- **改动文件**：SageObjectImport.cpp、RA3AttachUpdate.h / .cpp、RA3AttributeModifierPool.h / .cpp、WeaponEffect.h / .cpp；tools/ra3/scenarios 新 3 个；DEVLOG.md。
+
 ### 红警 3 · 其余逻辑骨 / 碎块骨 / 公开骨（E154 package 10A）：驻军点码头停机位用逻辑姿态、碎块取 AssociatedModule 缺省状态、逻辑只认公开骨
 - **现象**：4A 只把发射骨改成逻辑姿态，其余逻辑骨（驻军 / 运输开火点、出口、码头、停机位、碎块）还是静止姿态；碎块骨不管 BuildingDestruction 的 AssociatedModule、按楼当时的状态取；逻辑查骨能查到骨架里任何骨（原版只认公开骨：苏联矿场、日本矿场 / 电厂、苏联船坞的碎块数因此比原版多）。
 - **依据**：DRWD-2 / DRWP2（8EDC30 / 9A4310，E1；R46T-9）、DRW-9（703200 / 6E1E20，E1）、DRW-4（9003F0 / 9000E0 / 90C0A0，E1；t24 trace 矿场骨缓存 = ExtraPublicBone 16 个名字，E3）。设计稿 claude_docs/pkg10_1205.md 第三、八、十六节。

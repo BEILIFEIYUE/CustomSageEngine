@@ -1,0 +1,28 @@
+# attach_leechmod (rules 4, E154 12-06, the package 10 B1: AM-13 / R43B-19; 7227A0 called by 7A9D30, E1; 48EF6A, E2;
+# claude_docs/pkg10_1205.md sections 4-1 / 17). The original: an attached object with ModifierToLeechFromParent (the data: only the
+# point defence drone: AttributeMod_TargetPainted, _HighTechnology) takes what its parent has of them for good at its next update
+# and lets it go once its parent has it no more. Here a Tsunami tank t1 gets its drone dr (the protocol, as powers.txt), then a
+# target painter's modifier (the test's cheat, as a Guardian's painter puts it on) at 40: the drone has it from 41; t1's runs out
+# at 56 and the drone's goes the same frame. GGC_RA3_ATTACH_LEECHMOD_OLD=1: the drone never has it. Calibrated: e154calc / e154cald.
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as powers.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Allies
+0: anchor at 1520 1980
+1: rankpoints 360
+3: protocol PlayerTech_Japan_PointDefenseDrones
+10: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+30: expect objects JapanPointDefenseDrone = 1
+30: find dr JapanPointDefenseDrone near t1 0 0
+40: t1 addmodifier AttributeMod_TargetPainted
+40: expect t1 modified AttributeMod_TargetPainted
+40: expect dr unmodified AttributeMod_TargetPainted
+41: ifr4new GGC_RA3_ATTACH_LEECHMOD_OLD expect dr modified AttributeMod_TargetPainted
+41: ifr4old GGC_RA3_ATTACH_LEECHMOD_OLD expect dr unmodified AttributeMod_TargetPainted
+55: expect t1 modified AttributeMod_TargetPainted
+55: ifr4new GGC_RA3_ATTACH_LEECHMOD_OLD expect dr modified AttributeMod_TargetPainted
+55: ifr4old GGC_RA3_ATTACH_LEECHMOD_OLD expect dr unmodified AttributeMod_TargetPainted
+56: expect t1 unmodified AttributeMod_TargetPainted
+56: expect dr unmodified AttributeMod_TargetPainted
+60: quit

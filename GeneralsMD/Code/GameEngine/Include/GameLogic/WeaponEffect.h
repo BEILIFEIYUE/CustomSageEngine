@@ -256,6 +256,12 @@ public:
 	/// under rules 4 when the shooter or its player has one of them (GGC_RA3_FORBIDDEN_UPG_OLD=1: it always runs, as before)
 	void ra3AddForbidden(const AsciiString &name) { m_ra3ForbiddenNames.push_back(name); }
 	Bool hasRA3Forbidden() const { return !m_ra3ForbiddenNames.empty(); }
+	/// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3 / M-47) "RA3ForbiddenLeechHeld = Yes" (the importer: forbidden by Crush
+	/// Puppies, whose LeechPercentMaxHealthDamageNugget runs instead): forbidden only under GGC_RA3_LEECHCRUSH_OLD's new way; with =1
+	/// it runs (the M-14 STAND-IN before, when that nugget did nothing)
+	void ra3SetLeechHeld() { m_ra3LeechHeld = TRUE; }
+	/// (B2) rules 4 and GGC_RA3_LEECHCRUSH_OLD not 1
+	static Bool ra3LeechCrushOn();
 	/// whether the shooter (hit.sourceID) or its player has one of them, as UpgradedEffect asks for a RequiredUpgrade; no
 	/// shooter: no
 	Bool ra3ForbiddenFor(const WeaponHit &hit) const;
@@ -264,6 +270,7 @@ private:
 	std::vector<AsciiString> m_ra3ForbiddenNames;
 	mutable std::vector<const class UpgradeTemplate *> m_ra3Forbidden;
 	mutable Bool m_ra3ForbiddenResolved = FALSE;
+	Bool m_ra3LeechHeld = FALSE;	///< (rules 4, E154 12-05, B2) RA3ForbiddenLeechHeld
 };
 
 /** (R11.2 (4)) Red Alert 3 (and Uprising): one of a weapon's nuggets, as the original checks them to choose targets (IDA

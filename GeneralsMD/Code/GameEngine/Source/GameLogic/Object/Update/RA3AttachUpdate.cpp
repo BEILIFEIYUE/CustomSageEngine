@@ -47,6 +47,7 @@
 #include "GameLogic/AIPathfind.h"	// (M-36: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
+#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
 
 namespace
 {
@@ -179,6 +180,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "FireConditionsOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_fireConditionsOnParent) },
 		{ "PreventEnteringStatusOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_preventEnteringStatusOnParent) },
 		{ "AllowTriggerOnAllies", INI::parseBool, nullptr, offsetof(RA3AttachUpdateModuleData, m_allowTriggerOnAllies) },
+		{ "RA3LeechModifier", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3LeechModifiers) },	// (E154, B1)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -442,6 +444,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 			return afterDetach();
 		}
 	}
+	ra3Leech(parent);	// (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0 from 7A9D30, each update with its parent)
 	if (parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
 			m_lastHitMine = di->in.m_sourceID == obj->getID();
@@ -658,6 +661,33 @@ Bool RA3AttachUpdate::ra3GateOn() const
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	return (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !(d->m_flags & RA3AttachUpdateModuleData::TELEPORT) &&
 	       Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD")[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1, called by 7A9D30 each update while its parent is there;
+	* claude_docs/pkg10_1205.md) both with a modifier pool: each ModifierToLeechFromParent the parent has and it has not, added for good
+	* (7181F0 with -1: our 0 frames); one it has and the parent has not, taken off (718300). STAND-IN: "has" is a record of that name not
+	* run out (its category's hold not looked at); where in 7A9D30 it comes, E0 (here after the let-go checks, before the follow).
+	* GGC_RA3_ATTACH_LEECHMOD_OLD=1 (or not rules 4): nothing, as before */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3Leech(Object *parent)
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	if (d->m_ra3LeechModifiers.empty() || parent == nullptr || !Pathfinder::ra3Rules4Game() ||
+		(GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECHMOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECHMOD_OLD")[0] == '1'))
+		return;
+	RA3AttributeModifierPool *mine = RA3AttributeModifierPool::of(getObject());
+	const RA3AttributeModifierPool *theirs = RA3AttributeModifierPool::of(parent);
+	if (mine == nullptr || theirs == nullptr)
+		return;
+	for (const AsciiString &name : d->m_ra3LeechModifiers)
+	{
+		const Bool parentHas = theirs->hasModifier(name), has = mine->hasModifier(name);
+		if (parentHas && !has)
+			mine->add(name, 0);
+		else if (!parentHas && has)
+			mine->remove(name);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

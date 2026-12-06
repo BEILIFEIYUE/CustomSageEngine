@@ -1,0 +1,48 @@
+# shock_arc (rules 4, E154 12-06, the package 10 B4a: NUG-11 / R44C-14; 7BEF50, E1 + E2: [CB1660] = 2 pi; claude_docs/pkg10_1205.md
+# sections 4-3 / 17). A MetaImpact's arc: the vertex where it hit, the axis from the shooter to there (on the shooter: its facing),
+# the half angle ShockWaveArc (ours before: the whole arc about the shooter's facing, a half of it each side). P: a Peacekeeper
+# attacks a conscript e0 20 east of it; its shotgun's blast (5d, radius 40, on the shooter) throws e0 and e1, 35 away 4 degrees off
+# its facing (from 16); e2, 26 degrees off, stands. GGC_RA3_SHOCK_ARC_OLD=1: +-2.5 degrees, e1 stands. K: a King Oni's rush weapon
+# (180d, radius 75 about the hit point, infantry only) fired at an Apocalypse 60 east of it: r2 beside and r3 behind the Apocalypse
+# thrown, r1 50 behind the King Oni (110 from the hit point) not; both ways. Calibrated: e154cald (arc_cal2).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn p1 me AlliedAntiInfantryInfantry at 1100 1730 facing 0
+0: spawn e0 enemy SovietAntiInfantryInfantry at 1120 1730 facing 0
+0: spawn e1 enemy SovietAntiInfantryInfantry at 1135 1732.45 facing 0
+0: spawn e2 enemy SovietAntiInfantryInfantry at 1128 1716 facing 0
+0: spawn s1 me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
+0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1160 2280 facing 0
+0: spawn r1 enemy SovietAntiInfantryInfantry at 1050 2280 facing 0
+0: spawn r2 enemy SovietAntiInfantryInfantry at 1120 2340 facing 0
+0: spawn r3 enemy SovietAntiInfantryInfantry at 1210 2280 facing 0
+0: everyone stance HOLD_FIRE
+2: e0 stop
+2: e1 stop
+2: e2 stop
+2: r1 stop
+2: r2 stop
+2: r3 stop
+3: measure e0
+3: measure e1
+3: measure e2
+3: measure r1
+3: measure r2
+3: measure r3
+5: p1 attack e0
+5: s1 fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0
+15: expect e0 moved = 0
+15: expect e1 moved = 0
+15: expect r1 moved = 0
+15: expect r2 moved > 1
+15: expect r3 moved > 1
+16: expect e0 moved > 1
+16: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
+16: ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+40: expect e0 moved > 1
+40: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
+40: ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+40: expect e2 moved = 0
+40: expect r1 moved = 0
+41: quit

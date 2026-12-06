@@ -139,6 +139,9 @@ public:
 	/// (R6.7) MoneyGainAttachUpdate (ON_DETACH_PARENT_DEAD: the Production Kickbacks): when the parent dies, its player gets
 	/// this part of what the parent cost (0: none)
 	Real m_moneyOnParentDeath = 0.0f;
+	/// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1) RA3LeechModifier: its ModifierToLeechFromParent
+	/// (the point defence drone's: the two target painters' modifiers)
+	std::vector<AsciiString> m_ra3LeechModifiers;
 	/// (R11.1 (2)) its MoneyGainObjectStatusValidation: no money for a parent with one of MoneyForbiddenStatus (NO_REFUND:
 	/// a captured building), or without one of MoneyRequiredStatus when that is set
 	std::vector<AsciiString> m_moneyRequiredStatus;
@@ -204,6 +207,8 @@ private:
 	Bool ra3HealedDetach(const Object *target) const;
 	void ra3Follow(Object *target);
 	void ra3HeightBack();
+	// (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0) its parent's leeched modifiers (GGC_RA3_ATTACH_LEECHMOD_OLD)
+	void ra3Leech(Object *parent);
 	// (multi-game 1.3.17c2) a booby trap
 	Bool allows(const Object *who) const;
 	Bool setOffBy(const Object *parent) const;

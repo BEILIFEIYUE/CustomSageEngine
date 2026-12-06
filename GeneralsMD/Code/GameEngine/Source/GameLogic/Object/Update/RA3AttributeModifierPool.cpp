@@ -493,6 +493,18 @@ void RA3AttributeModifierPool::scaleDamageFor(Real scale, UnsignedInt frames)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0, E1) see the header (STAND-IN: the category's hold not looked at) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttributeModifierPool::hasModifier(const AsciiString &name) const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (const Active &a : m_active)
+		if (a.name == name && (a.until == 0 || now < a.until))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AttributeModifierPool::has(Int attribute) const
 {
 	// OpenCNC (rules 4, E92 11-30, AM-1: 4DAA10's answer) a live record has it. GGC_RA3_ATTRMOD_FOLD_OLD=1: any record, as before

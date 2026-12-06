@@ -129,6 +129,8 @@ public:
 	/// AntiCategory hold (RA3AttributeModifierAuraUpdate; 722860)
 	static Int modifierFrames(const AsciiString &name);
 	Bool has(Int attribute) const;
+	/// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13) a record of that name not run out (RA3AttachUpdate's leech, 7227A0)
+	Bool hasModifier(const AsciiString &name) const;
 	/// (rules 4, E92 11-30, AM-1 / six-2 B: 6F9260's 4D7410) multiplier() leaving out the records whose Category is listed
 	Real multiplier(Int attribute, const std::vector<Int> &excludedCategories) const;
 	/// (rules 4, E92 11-30: 4DAA10) value = multiplier(attribute); TRUE when a (live) record has that attribute (has())
