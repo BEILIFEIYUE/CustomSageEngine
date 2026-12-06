@@ -107,6 +107,8 @@ void parseState(INI *ini, void *, void *store, const void *)
 				st.ra3SwitchFrames = frames > 0 ? (UnsignedInt)frames : 1;
 			}
 		}
+		else if (strnicmp(token, "AIMODULE:", 9) == 0)
+			st.ra3AIModule = token + 9;	// (rules 4, E168 12-06, FIRSTMODULE)
 		else if (stricmp(token, "WAKE:LOSEHEALTH") == 0)
 			st.ra3WakeLoseHealth = TRUE;	// (E153 12-05, package 9 Kirov: BHR-5)
 		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
@@ -207,7 +209,21 @@ static Bool ra3SwitchLocoOn()
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
+/** OpenCNC (rules 4, E168 12-06, the Sea-wing package FIRSTMODULE; r47_result_C 3-3, E1 + E2: 7CB660 old[26] / new[26]) the AI module a
+	state names (the data's AIUpdateModuleId: AIMODULE:<our tag>), when made (AIUpdateInterface::ra3FirstModuleOn); nullptr none */
+AIUpdateInterface *RA3ToggleAbilityUpdate::ra3StateAI( Int state )
+{
+	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
+	if (state < 0 || state >= (Int)states.size() || states[state].ra3AIModule.isEmpty() || !AIUpdateInterface::ra3FirstModuleOn())
+		return nullptr;
+	const NameKeyType tag = TheNameKeyGenerator->nameToKey(states[state].ra3AIModule);
+	for (BehaviorModule **m = getObject()->getBehaviorModules(); m && *m; ++m)
+		if ((*m)->getModuleTagNameKey() == tag)
+			return (*m)->getAIUpdateInterface();
+	return nullptr;
+}
+
+void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *swapTo, Int swapSet )
 {
 	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
 	if (state < 0 || state >= (Int)states.size())
@@ -243,7 +259,23 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 		else
 			obj->clearArmorSetFlag((ArmorSetType)st.armorSet);
 	}
-	if (st.locomotorSet >= 0)
+	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 7CB660, E1 + E2) a switch to another AI module (switchTo): leaving, the old module takes
+	// the new state's set (7CB769), not woken (it goes to sleep); entering, after the statuses, conditions and armor, the object is
+	// handed over (AIUpdateInterface::ra3SwapTo: 7AF220 and the tail's set; the new module awake from the next frame, not woken now)
+	if (swapTo != nullptr)
+	{
+		if (AIUpdateInterface *ai = obj->getAI())
+		{
+			if (!on)
+			{
+				if (swapSet >= 0)
+					ai->chooseLocomotorSet((LocomotorSetType)swapSet);
+			}
+			else
+				ai->ra3SwapTo(swapTo, st.locomotorSet);
+		}
+	}
+	else if (st.locomotorSet >= 0)
 		if (AIUpdateInterface *ai = obj->getAI())
 		{
 			ai->chooseLocomotorSet(on ? (LocomotorSetType)st.locomotorSet : LOCOMOTORSET_NORMAL);
@@ -274,10 +306,17 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 void RA3ToggleAbilityUpdate::switchTo( Int next )
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
-	applyState(m_state, FALSE);
+	// OpenCNC (rules 4, E168 12-06, the Sea-wing package FIRSTMODULE; r47_result_C 3-3, 7CB660 / 7AF220, E1 + E2; t33c E, E3) the next
+	// state names another AI module than the object's (made under rules 4 only): the object handed over to it (applyState, swapTo)
+	AIUpdateInterface *ra3NewAI = ra3StateAI(next);
+	if (ra3NewAI == getObject()->getAI() || getObject()->getAI() == nullptr || getObject()->isEffectivelyDead())
+		ra3NewAI = nullptr;
+	m_ra3Swapped = ra3NewAI != nullptr;
+	const Int ra3NewSet = next >= 0 && next < (Int)d->m_states.size() ? d->m_states[next].locomotorSet : -1;
+	applyState(m_state, FALSE, ra3NewAI, ra3NewSet);
 	ra3ListWake(m_state, FALSE);	// (rules 4, E153 12-05, BHR-4 / BHR-5: 70B170, the old state's list asleep)
 	m_state = next;
-	applyState(m_state, TRUE);
+	applyState(m_state, TRUE, ra3NewAI);
 	ra3ListWake(m_state, TRUE);	// (rules 4, E153 12-05, BHR-4 / BHR-5: 70B170, the new state's list)
 	ra3ReloadAll();	// (rules 4, E145 12-04, BHR-1: 7CB660's tail, 7A8420)
 	// (R10.10) the game's object scripts (what they do is drawn only)
@@ -472,6 +511,10 @@ void RA3ToggleAbilityUpdate::ra3FlowDone( Bool handOver, Bool atPress )
 			fprintf(stderr, "[ra3ability] frame %u %s %u: toggle packed up\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 			  (unsigned)obj->getID());
 	}
+	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the switch handed the object to another AI module (switchTo: 7AF220 gave it the command
+	// there, the old one's kept command cleared): nothing handed over or given back here (96's end, 773E10: nothing kept)
+	if (m_ra3Swapped)
+		return;
 	AIUpdateInterface *ai = obj->getAI();
 	if (handOver && ai != nullptr)
 	{
@@ -757,7 +800,11 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	{
 		switchTo(next);
 		AIUpdateInterface *ai = getObject()->getAI();
-		if (handOver && ai != nullptr)
+		if (m_ra3Swapped)
+		{
+			// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) handed to another AI module in switchTo (7AF220): nothing more here
+		}
+		else if (handOver && ai != nullptr)
 			ai->ra3HandOverCommand();	// (S-A4: 7AF220)
 		else
 		{
@@ -806,11 +853,12 @@ void RA3ToggleAbilityUpdate::crc( Xfer *xfer )
 	* 1: Initial version: the state
 	* 2: (R5.13) the state it is unpacking / packing to, and when
 	* 3: (rules 4, R40D-5) the sequence's step, the state it switches to once unpacked, when the step is over
-	* 4: (rules 4, E153 12-05, BHR-4) when its SwitchLocomotorUpdate looks at the health next */
+	* 4: (rules 4, E153 12-05, BHR-4) when its SwitchLocomotorUpdate looks at the health next
+	* 5: (rules 4, E168 12-06, FIRSTMODULE) nothing more: the object's AI module set by its state on load (loadPostProcess) */
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -828,6 +876,9 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 	}
 	if (version >= 4)
 		xfer->xferUnsignedInt( &m_ra3LocoCheck );	// (rules 4, E153 12-05, BHR-4)
+	// (rules 4, E168 12-06, FIRSTMODULE) one saved before 5 had one AI module (its JetAIUpdate): that one stays the object's AI
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3LoadedOld = version < 5;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -838,4 +889,20 @@ void RA3ToggleAbilityUpdate::loadPostProcess()
 	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
 	if (m_state > 0 && m_state < (Int)states.size())
 		RA3ObjectScripts::genericEvent(getObject(), states[m_state].luaEvent);
+	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the object's AI module is the one its state names (the other asleep); saved before
+	// version 5: the one it had then (not the marked first one, made now beside it)
+	Object *obj = getObject();
+	AIUpdateInterface *want = m_ra3LoadedOld ? nullptr : ra3StateAI(m_state);
+	if (m_ra3LoadedOld && AIUpdateInterface::ra3FirstModuleOn())
+		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+			if (AIUpdateInterface *ai = (*m)->getAIUpdateInterface())
+				if (!ai->ra3IsFirstAIModule())
+					want = ai;
+	if (want != nullptr && want != obj->getAI())
+	{
+		AIUpdateInterface *was = obj->getAI();
+		want->ra3BecomeObjectsAI();
+		if (was != nullptr)
+			was->ra3SleepForGood();
+	}
 }

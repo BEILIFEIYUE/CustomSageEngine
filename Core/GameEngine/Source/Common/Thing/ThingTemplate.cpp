@@ -673,7 +673,9 @@ void ThingTemplate::parseModuleName(INI* ini, void *instance, void* store, const
 
 	ModuleData* data = TheModuleFactory->newModuleDataFromINI(ini, tokenStr, type, moduleTagStr);
 
-	if (data->isAiModuleData())
+	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) a second AI module marked RA3FirstAIModule (the Sea-wing's AIUpdate, after its
+	// JetAIUpdate) does not replace the one before: both kept (Object makes the marked one under rules 4 only)
+	if (data->isAiModuleData() && !data->ra3IsFirstAIModuleData())
 	{
 		Bool replaced = mi->clearAiModuleInfo();
 		if (replaced)
@@ -1221,6 +1223,16 @@ AIUpdateModuleData *ThingTemplate::friend_getAIModuleInfo()
 		}
 	}
 
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the AI module marked RA3FirstAIModule, nullptr none (AIUpdateModuleData::parseLocomotorSet)
+AIUpdateModuleData *ThingTemplate::friend_getRA3FirstAIModuleInfo()
+{
+	for (Int j = 0; j < m_behaviorModuleInfo.getCount(); ++j)
+		if (m_behaviorModuleInfo.getNthData(j) && m_behaviorModuleInfo.getNthData(j)->ra3IsFirstAIModuleData())
+			return (AIUpdateModuleData *)m_behaviorModuleInfo.friend_getNthData(j);
 	return nullptr;
 }
 

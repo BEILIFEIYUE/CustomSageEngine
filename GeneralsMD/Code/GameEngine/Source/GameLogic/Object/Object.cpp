@@ -422,6 +422,11 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		if (modName.isEmpty())
 			continue;
 
+		// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the marked first AI module (the Sea-wing's AIUpdate) is made under rules 4 only
+		// (AIUpdateInterface::ra3FirstModuleOn); otherwise the object is as before (its JetAIUpdate the only AI module)
+		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->ra3IsFirstAIModuleData() && !AIUpdateInterface::ra3FirstModuleOn())
+			continue;
+
 		BehaviorModule* newMod = (BehaviorModule*)TheModuleFactory->newModule(this, modName, mi.getNthData(modIdx), MODULETYPE_BEHAVIOR);
 		*curB++ = newMod;
 
@@ -450,11 +455,13 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		AIUpdateInterface* ai = newMod->getAIUpdateInterface();
 		if (ai)
 		{
-			if( m_ai )
+			if( m_ai && !ai->ra3IsFirstAIModule() && !m_ai->ra3IsFirstAIModule() )
 			{
 				DEBUG_ASSERTCRASH( m_ai == nullptr, ("%s has more than one AI module. This is illegal!", getTemplate()->getName().str()) );
 			}
-			m_ai = ai;
+			// (rules 4, E168 12-06, FIRSTMODULE; 79D530) the marked first AI module stays the object's AI
+			if( m_ai == nullptr || !m_ai->ra3IsFirstAIModule() )
+				m_ai = ai;
 		}
 
 		static NameKeyType key_PhysicsUpdate = NAMEKEY("PhysicsBehavior");
@@ -489,7 +496,17 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	/// allow for inter-Module resolution
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
 	{
+		// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) an AI module that is not the object's (the Sea-wing's JetAIUpdate) is made as the
+		// object's AI for its own creation (its machine's hosted jet rows ask getAI() for it: RA3FsmTable), then asleep for good
+		// (722700). An object with one AI module: as before
+		AIUpdateInterface *ra3OwnAI = (*b)->getAIUpdateInterface();
+		AIUpdateInterface *ra3TheAI = m_ai;
+		if (ra3OwnAI != nullptr && ra3OwnAI != ra3TheAI)
+			m_ai = ra3OwnAI;
 		(*b)->onObjectCreated();
+		m_ai = ra3TheAI;
+		if (ra3OwnAI != nullptr && ra3OwnAI != ra3TheAI)
+			ra3OwnAI->ra3SleepForGood();
 	}
 
 	m_numTriggerAreasActive = 0;

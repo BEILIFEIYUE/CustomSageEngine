@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 海翼两个 AI 模块（E168 FIRSTMODULE）：船形用第一个 AI、换形换手
+- **现象**（用户 12-06 11:04）：帝国海翼出厂不能动；下移动令自己飞起来、模型不换；连续换形两次落水后打不了飞机；阶段点 3 togglegive 70。
+- **原因**：只导入了 JetAIUpdate，船形也跑喷气机 AI（模式 4）：出厂走将军滑行（无停机位当场成功、不算路）、移动行先 1002 起飞、攻击行没有 91（不换 ATTACKING、不上浮、假武器）。原版：第一个 AI 模块（AIUpdate，模式 7）是物体的 AI，JetAIUpdate 睡着，换形 7CB660 → 7AF220 换手（r47_result_C 第三节，E1 + E2；t33c E，E3）。
+- **改动**（规则 4 下开关 GGC_RA3_AI_FIRSTMODULE_OLD，=1 同 HEAD；14 个源文件；**不加池类（790）**）：
+  - 导入：两个 AI 模块都写（JetAIUpdate 照旧 ModuleTag_RA3AI；AIUpdateInterface ModuleTag_RA3AIFirst，RA3FirstAIModule，模式 7）；开关状态写 AIMODULE:<标签>；新代码在 noinline 帮助函数里。
+  - ThingTemplate：带标记的第二个 AI 不替换前一个，运动器组抄给它。Object：标记模块只在规则 4 造、是物体的 AI；另一个 AI 自己 onObjectCreated 时临时当物体的 AI（状态机建表），之后睡 FOREVER；不是物体的 AI 的模块 update 直接返回 FOREVER。
+  - 换形（AIUpdateInterface::ra3SwapTo）：旧 AI 先换新状态的组、存命令清、睡、状态机冻在 96；最后一条命令当场下给新 AI（无 / 攻击不下，目标没了给空闲）；NO_AUTO_ACQUIRE 定时、寻路占格搬过去；新 AI 下一帧醒；SageFsm 的物体状态机（CRC / nativeRow）跟着换。存档版本 5。
+- **结果**：船坞造出走出厂路径；水下移动不起飞；交给喷气机的移动先 1002 52 帧（原版 +52），第二次当场走（FLYING 留着，原版怪处照复刻）；水下打飞机 91 上浮开火。
+- **新场景**：seawing_exit（船坞造）、seawing_boat、seawing_aa、seawing_cycle、seawing_cmd。togglegive 70 照旧红（原因变了；新期望用户 12-06 已批，下一个只改场景的提交）。
+- **核对**：标定 e168cal / e168cab / e168cac（o = h 逐位）；冒烟 e168sma：回放 0 差、m2n / m3n / m3b 0 差，新场景 d / o 全过，o = h 全部 0 差（g3 / sg / g4 / br / ax 360 / nx），g4 / ax 新红 0，电脑局 / br / m4n 不变；有海翼的 7 个场景 CRC 变（都绿，togglegive 70 照旧红：新期望用户 12-06 已批，另一个只改场景的提交）。存档版本 4 → 5（RA3ToggleAbilityUpdate），存读档未实测（PKSW-11）。
+- **记录**：claude_docs/pkg_sw_1206.md、pkg_sw_rows.txt；E168 做，协调方批（12-06）。
+
 ### 红警 3 · 试玩 12-06 问题 1 / 3（E161 pt13）：界面在逻辑外判可达时当场建层级 1 表；建筑建造动画回来
 - **现象**：1）偶发禁止光标、移动命令发不出去（楼放下 / 拆掉后，直到本地玩家有单位在逻辑里问过可达）；2）建筑放下后直接是成品，没有建造动画 / 施工粒子。
 - **原因**：1）GZ1 层级 1 懒建只在逻辑更新里建，UI-1 的界面可达查询在逻辑外问 → 拿区本身比 → 另一个 16 格块判到不了（159f0a1e0 × 39842d671）；2）S-A3c 起展开只置 MODELCONDITION_STRUCTURE_UNPACKING，绘制把数据的 STRUCTURE_UNPACKING 读成 PARTIALLY_CONSTRUCTED、只从 ACTIVELY / AWAITING 派生 → 342 个建造画面状态永不中（96f1fe3c1）。都不是原版 bug。

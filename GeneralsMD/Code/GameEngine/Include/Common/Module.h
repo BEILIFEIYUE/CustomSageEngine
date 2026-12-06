@@ -107,6 +107,8 @@ public:
 	NameKeyType getModuleTagNameKey() const { return m_moduleTagNameKey; }
 
 	virtual Bool isAiModuleData() const { return false; }
+	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) an AI module's data marked RA3FirstAIModule (AIUpdateModuleData)
+	virtual Bool ra3IsFirstAIModuleData() const { return false; }
 
 	// ugh, hack
 	virtual const W3DModelDrawModuleData* getAsW3DModelDrawModuleData() const { return nullptr; }

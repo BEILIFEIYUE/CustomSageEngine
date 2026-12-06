@@ -1,0 +1,52 @@
+# seawing_cmd (E168 12-06, the Sea-wing package FIRSTMODULE, GGC_RA3_AI_FIRSTMODULE_OLD; claude_docs/pkg_sw_1206.md, r47_result_C 1-(a)
+# / 3-3 / 3-10; 7AF220 E1 + E2): what a transformation hands over. a1 under the water attacking an Apollo transforms: the attack is not
+# handed over (-1 / 11-14), the JetAIUpdate starts with nothing: it does not go for it. m1 moving under the water transforms: the
+# move is handed over, the jet goes on to the same place. j1 in the air (transformed first, idle) attacking a Naginata transforms
+# back: the boat's AI wakes in 96 (frozen there when it was put to sleep), ends it with nothing kept (+0x3D0 cleared) and is idle:
+# it does not go for the Naginata (its weapons do not reach a ship anyway). Before (=1, the HEAD: one AI module): a1 idle too
+# (SWITCH_CMD's STAND-IN aiIdle), m1 on, j1 idle.
+# Cal (e168cal, 12-06, GGC_FSM_LOG=1): a1 "command 11 not handed over", the jet stays 4:0 (rises to its height idle); m1 "command
+# 0 given", 4:1>1002 for 52 frames (the original: cf5435 -> cf5487, +52), then 86; j1 (idle cmd 5 handed to the jet at 10) "command
+# 11 not handed over" at 250, the boat wakes in 7:96 and ends it next frame -> 7:95 (HOLD_FIRE stance root).
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay of togglegive); -headless -noFPSLimit; GGC_RA3_STORED_LOG=1 shows the hand-over.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn a1 me JapanAntiAirShip near start -1100 300 facing 90
+0: spawn ea enemy AlliedFighterAircraft near start -300 300 facing 180
+0: spawn m1 me JapanAntiAirShip near start -1100 700 facing 90
+0: spawn j1 me JapanAntiAirShip near start -1100 1100 facing 90
+0: spawn en enemy JapanAntiVehicleShip near start -1100 1600 facing 270
+0: everyone stance HOLD_FIRE
+3: ea stop
+3: en stop
+5: a1 stop
+5: m1 stop
+5: j1 stop
+every 5: report a1 m1 j1 ea en
+10: j1 ability RA3_SpecialPower_JAAS_Transform
+30: a1 attack ea
+30: measure m1
+30: m1 move near m1 1000 0
+45: a1 ability RA3_SpecialPower_JAAS_Transform
+45: m1 ability RA3_SpecialPower_JAAS_Transform
+46: measure a1
+46: expect a1 condition USER_1
+46: expect m1 condition USER_1
+48: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect a1 fsm 4:0
+48: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect m1 fsm 4:1>1002
+95: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect m1 fsm 4:1>1002
+100: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect m1 fsm 4:1>86
+120: expect a1 distance ea > 500
+150: expect m1 moved > 300
+150: expect m1 airborne
+# j1 in the air since 10 (cooldown 225 frames: ready from 235)
+240: j1 attack en
+250: measure j1
+250: j1 ability RA3_SpecialPower_JAAS_Transform
+251: expect j1 nocondition USER_1
+252: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect j1 fsm 7:95
+280: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect j1 fsm 7:95
+320: expect j1 grounded
+320: expect j1 status SUBMERGED
+330: report a1 m1 j1 ea en
+340: quit

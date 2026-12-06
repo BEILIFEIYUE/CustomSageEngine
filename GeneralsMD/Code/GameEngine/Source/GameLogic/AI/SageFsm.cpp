@@ -337,6 +337,13 @@ Bool SageFsm::nativeRow( const Object *obj, StateID id )
 	std::map<const Object *, SageMachine *>::const_iterator it = s_machines.find( obj );
 	return it != s_machines.end() && it->second->isNative( id );
 }
+//-------------------------------------------------------------------------------------------------
+void SageFsm::ra3SetObjectMachine( const Object *obj, AIStateMachine *machine )
+{
+	if ( SageMachine *m = dynamic_cast<SageMachine *>( machine ) )
+		addMachine( obj, m );
+}
+
 
 //-------------------------------------------------------------------------------------------------
 // -dumpFsmTables

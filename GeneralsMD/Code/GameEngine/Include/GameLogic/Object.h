@@ -311,6 +311,9 @@ public:
 
 	inline AIUpdateInterface *getAI() { return m_ai; }
 	inline const AIUpdateInterface* getAI() const { return m_ai; }
+	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 7AF220's obj+0x374) another of its AI modules is its AI now (AIUpdateInterface::ra3SwapTo,
+	/// RA3ToggleAbilityUpdate's load)
+	inline void ra3SetAI( AIUpdateInterface *ai ) { m_ai = ai; }
 
 	inline PhysicsBehavior* getPhysics() { return m_physics; }
 	inline const PhysicsBehavior* getPhysics() const { return m_physics; }

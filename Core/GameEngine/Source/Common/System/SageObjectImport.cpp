@@ -4277,6 +4277,108 @@ void ra3MonitorLines(std::string &behaviors, const TokenObject &t)
 		}
 }
 
+/// OpenCNC (rules 4, E168 12-06, the Sea-wing package FIRSTMODULE: r47_result_C 3-1, seawing_1206 5-1; 7C1C90 / 79D530, E1 + E2) a Red
+/// Alert 3 or Uprising GameObject with an AIUpdate and a JetAIUpdate (the Sea-wing only, in the SDK data) gets both AI modules
+/// (ra3FirstAIModuleBlock, ra3ToggleAIModuleToken) unless GGC_RA3_AI_FIRSTMODULE_OLD=1 (the JetAIUpdate only, as before). Not inlined,
+/// as the two below: Importer::object's frame (~155 KB a level, recursive) not made bigger (E153 12-05)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool ra3TwoAIModules(const TokenObject &t)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return false;
+	if (GGC_LOGIC_ENV("GGC_RA3_AI_FIRSTMODULE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_FIRSTMODULE_OLD")[0] == '1')
+		return false;
+	bool jet = false, plain = false;
+	for (const TokenObject &a : modules(t, "AI"))
+	{
+		jet |= a.isType("JetAIUpdate");
+		plain |= a.isType("AIUpdate");
+	}
+	return jet && plain;
+}
+
+/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) such an object's AIUpdate (the original's first AI module: UnitAIStateMachine, its own
+/// target chooser), after its JetAIUpdate (ModuleTag_RA3AI, written as before: first in the template, so the Locomotor lines go to
+/// it and are copied to this one): an AIUpdateInterface ModuleTag_RA3AIFirst marked RA3FirstAIModule (kept beside the other by
+/// ThingTemplate::parseModuleName; made under rules 4 only, then the object's AI: Object), written as Importer::object's
+/// AIUpdateInterface branch writes one (its turret, machine mode, chooser's scan, auto-acquire). Appended to s; nothing for another
+/// object. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3FirstAIModuleBlock(std::string &s, const TokenObject &t, const TokenObject &aiModule, const std::string &turret, float turretScan,
+						   float turretReacquire, float turretStartup, bool curvedOne)
+{
+	if (!aiModule.valid() || !ra3TwoAIModules(t))
+		return;
+	s += "  Behavior = AIUpdateInterface ModuleTag_RA3AIFirst\n";
+	s += "    RA3FirstAIModule = Yes\n";
+	s += turret;
+	s += "    RA3MachineMode = " + num((float)aiModule.getInt("StateMachine", 0)) + "\n";
+	const bool idleScanOld = GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD")[0] == '1';
+	if (!idleScanOld)
+	{
+		const TokenObject own = aiModule.object("UnitAITargetChooserData");
+		float scan = turretScan;
+		if (scan < 0 || !own.valid() || own.getBool("CanPickDynamicTargets", true))
+		{
+			const float delay = own.valid() ? own.getFloat("IdleScanDelay", 0.8f) : 0.8f;
+			scan = scan < 0 ? delay : std::min(scan, delay);
+		}
+		s += "    MoodAttackCheckRate = " + num(roundf(scan * 1000)) + "\n";
+		const float ownScan = own.valid() ? own.getFloat("IdleScanDelay", 0.8f) : 0.8f;
+		const bool fromOwn = turretScan < 0 || ((!own.valid() || own.getBool("CanPickDynamicTargets", true)) && ownScan < turretScan);
+		const float reacquire = fromOwn ? (own.valid() ? own.getFloat("ReacquireDelay", 60.0f) : 60.0f) : turretReacquire;
+		const float startup = fromOwn ? (own.valid() ? own.getFloat("StartupDelay", 0.0f) : 0.0f) : turretStartup;
+		s += "    RA3IdleScanDelay = " + num(scan) + "\n";
+		s += "    RA3ReacquireDelay = " + num(reacquire) + "\n";
+		s += "    RA3StartupDelay = " + num(startup) + "\n";
+		s += "    RA3SympathyRange = " + num(own.valid() ? own.getFloat("SympathyRange", 25.0f) : 25.0f) + "\n";
+		if (own.valid() && !own.getBool("CanPickDynamicTargets", true))
+			s += "    RA3CanPickDynamicTargets = No\n";
+		if (own.valid())
+		{
+			const std::vector<uint32_t> type = own.getFlags("CanPickDynamicTargetType", 1);
+			const uint32_t bits = type.empty() ? 0u : type[0];
+			static const char *const TYPE_NAMES[] = { "NEVER", "ATTACK_MOVE", "AGGRESSIVE_STANCE", "ALWAYS" };
+			std::string names;
+			for (int b = 0; b < 4; ++b)
+				if (bits & (1u << b))
+					names += std::string(" ") + TYPE_NAMES[b];
+			if (!names.empty())
+				s += "    RA3CanPickDynamicTargetType =" + names + "\n";
+		}
+		if (own.valid() && own.getBool("CanAutoAcquireNonAutoAcquirable", false))
+			s += "    RA3CanAutoAcquireNonAutoAcquirable = Yes\n";
+	}
+	s += curvedOne ? "    AutoAcquireEnemiesWhenIdle = No\n" : "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
+	s += "  End\n";
+}
+
+/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 7CB660's old[26] / new[26], E1 + E2) a ToggleState's AIUpdateModuleId as our module's tag
+/// (" AIMODULE:ModuleTag_RA3AI" the JetAIUpdate, " AIMODULE:ModuleTag_RA3AIFirst" the AIUpdate) when both are written
+/// (ra3TwoAIModules): RA3ToggleAbilityUpdate hands the object over at the switch. Appended to state. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3ToggleAIModuleToken(std::string &state, const TokenObject &t, const TokenObject &ts)
+{
+	const uint32_t id = ts.getU32("AIUpdateModuleId");
+	if (id == 0 || !ra3TwoAIModules(t))
+		return;
+	for (const TokenObject &a : modules(t, "AI"))
+		if (a.getU32("id") == id)
+		{
+			if (a.isType("JetAIUpdate"))
+				state += " AIMODULE:ModuleTag_RA3AI";
+			else if (a.isType("AIUpdate"))
+				state += " AIMODULE:ModuleTag_RA3AIFirst";
+			return;
+		}
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -7484,6 +7586,8 @@ std::string Importer::object(const Asset &go)
 						state += " LOCOMOTOR:" + locoSet;
 					// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6) the state's Module list (ra3ToggleModuleTokens)
 					ra3ToggleModuleTokens(state, t, ts);
+					// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the state's AI module (AIUpdateModuleId) as our tag (ra3ToggleAIModuleToken)
+					ra3ToggleAIModuleToken(state, t, ts);
 					size_t from = 0;
 					while (from < conditions.size())
 					{
@@ -8862,6 +8966,8 @@ std::string Importer::object(const Asset &go)
 				s += "    RA3DefaultLocomotorSet = " + std::to_string(ours) + "\n";
 		}
 		s += "  End\n";
+		// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the Sea-wing's other AI module after this one (ra3FirstAIModuleBlock)
+		ra3FirstAIModuleBlock(s, t, aiModule, turret, turretScan, turretReacquire, turretStartup, curved(t));
 		// (multi-game 1.3.16) one called for (the Ox): gone once it has let its passengers out (FlyOffMapOnUnload)
 		if (transportHelicopterAI(jet) && jet.getBool("FlyOffMapOnUnload"))
 			s += "  Behavior = CC3FlyOffAfterUnloadUpdate ModuleTag_CC3FlyOff\n  End\n";

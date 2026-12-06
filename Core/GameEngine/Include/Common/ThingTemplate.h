@@ -437,6 +437,8 @@ public:
 
 	// This function is only for use by the AIUpdateModuleData::parseLocomotorSet function.
 	AIUpdateModuleData *friend_getAIModuleInfo();
+	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the AI module marked RA3FirstAIModule (the Sea-wing's second one), nullptr none
+	AIUpdateModuleData *friend_getRA3FirstAIModuleInfo();
 
 	ShadowType getShadowType() const { return (ShadowType)m_shadowType; }
 	Real getShadowSizeX() const { return m_shadowSizeX; }

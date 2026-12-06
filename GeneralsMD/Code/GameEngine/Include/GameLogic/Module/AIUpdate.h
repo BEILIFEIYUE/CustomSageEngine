@@ -217,6 +217,10 @@ public:
 	/// OpenCNC (rules 4, the auto-acquire KindOf package; 836A80 / 48B410, E2: the chooser's +0x1F) CanAutoAcquireNonAutoAcquirable
 	/// of its own target chooser (Ion Storm's special case: the data has none): its scan takes no NOT_AUTOACQUIRABLE filter
 	Bool							m_ra3CanAutoAcquireNonAutoAcquirable;
+	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) RA3FirstAIModule: the original's first AI module of an object with two (the Sea-wing's
+	/// AIUpdate, after its JetAIUpdate in the template): kept beside the other (ThingTemplate::parseModuleName), the template's
+	/// Locomotor sets copied to it (parseLocomotorSet), made under rules 4 only and then the object's AI (Object)
+	Bool                            m_ra3FirstAIModule;
 	UnsignedInt						m_autoAcquireEnemiesWhenIdle;
 #ifdef ALLOW_SURRENDER
  	UnsignedInt						m_surrenderDuration;					///< when we surrender, how long we stay surrendered.
@@ -227,6 +231,7 @@ public:
 	virtual ~AIUpdateModuleData() override;
 
 	virtual Bool isAiModuleData() const override { return true; }
+	virtual Bool ra3IsFirstAIModuleData() const override { return m_ra3FirstAIModule; }	///< (rules 4, E168 12-06, FIRSTMODULE)
 
 	const LocomotorTemplateVector* findLocomotorTemplateVector(LocomotorSetType t) const;
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -749,6 +754,27 @@ public:
 	/// OpenCNC (rules 4, S-A4 = SM-08 (2); t33cE, E3: 7AF220) a switch to another AI module (the Sea-wing's) hands its command
 	/// over there and then: the current command given again now, its source kept; nothing kept to give back
 	void ra3HandOverCommand();
+	/// OpenCNC (rules 4, E168 12-06, the Sea-wing package FIRSTMODULE; r47_result_C 3, seawing_1206 5; 7C1C90 / 79D530 / 722700 / 7AF220
+	/// / 7CB660, E1 + E2; t33c E, E3) an object with two AI modules (the Sea-wing: an AIUpdate, mode 7, and a JetAIUpdate, mode 4) has
+	/// both: the marked one (RA3FirstAIModule, the original's first) is its AI, the other asleep for good; a toggle state naming the
+	/// other (RA3ToggleAbilityUpdate's AIMODULE:) hands the object over (ra3SwapTo). Rules 4 unless GGC_RA3_AI_FIRSTMODULE_OLD=1 (the
+	/// marked one not made: the JetAIUpdate only, as before)
+	static Bool ra3FirstModuleOn();
+	/// (FIRSTMODULE) this is the marked first AI module
+	Bool ra3IsFirstAIModule() const;
+	/// (FIRSTMODULE; 722700) asleep till a switch wakes it (its update does nothing while it is not its object's AI)
+	void ra3SleepForGood();
+	/// (FIRSTMODULE; 7AF220's obj+0x374 = new) this is its object's AI now (Object::ra3SetAI) and its machine the object's for SageFsm
+	/// (the CRC's state path, describeObject, nativeRow: SageFsm::ra3SetObjectMachine)
+	void ra3BecomeObjectsAI();
+	/// (FIRSTMODULE; 7AF220, then 7CB660's tail) this, its object's AI, hands the object to newAI: its last command given to newAI
+	/// now (none, or an attack: nothing; its object gone: idle from the AI; GGC_RA3_AI_SWITCH_CMD_OLD=1: any but none), its stored
+	/// one cleared, asleep for good with its machine as it is; its timed NO_AUTO_ACQUIRE and the pathfinder's cells moved over;
+	/// newAI the object's AI, woken the next frame, the set (>= 0) taken before the command; then the set again, a change of ground
+	/// movement re-registering the object's cells (69D610 / 6B1C90). STAND-IN: no same-way group of ours to leave (+0x1AC)
+	void ra3SwapTo( AIUpdateInterface *newAI, Int set );
+	/// (FIRSTMODULE) taking an object over (ra3SwapTo), before its set and command: JetAIUpdate's producer look (Generals' ALLOW_AIR_LOCO)
+	virtual void ra3TakingOver() { }
 	/// (S-A4 = SM-08 (2); t33cE, E3: 7DA0D9 in the frame of the switch or of the ability's end, 31 times) the stored command
 	/// given back now unless 7DA0D9's gate holds it (status 77 / 93, frozen, the node after its path's cursor a special one:
 	/// update()'s test); FALSE: left for the next AI update, as before

@@ -1,0 +1,33 @@
+# seawing_boat (E168 12-06, the Sea-wing package FIRSTMODULE, GGC_RA3_AI_FIRSTMODULE_OLD; claude_docs/pkg_sw_1206.md, r47_result_C
+# 3-10, seawing_1206 SW6-2): a Sea-wing on the water told to move goes under the water on its water form's AI module (mode 7: the
+# root's move, no 1002; t33c E 1289 cf5434 / 1354 cf6793-6958, E3: a pathed move at once, still under the water), its model and
+# statuses the water form's. Before (=1, the HEAD): its JetAIUpdate's move rows take it up (1>1002, SUPERSONIC) to 150 over the
+# water with no transformation.
+# Cal (e168cal, 12-06): idle in the HOLD_FIRE stance root (7:95), the move 7:1>37 -> 86, z 165 all along, 400 moved by 80.
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay west of the first start position, as togglegive); -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sw me JapanAntiAirShip near start -1100 300 facing 90
+0: everyone stance HOLD_FIRE
+5: sw stop
+every 3: report sw
+19: expect sw status SUBMERGED
+19: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 7:95
+19: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 4:0
+20: measure sw
+20: sw move near sw 400 0
+21: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 7:1
+21: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 4:1>1002
+35: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw moving
+50: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw grounded
+50: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
+50: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw z < 200
+50: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_NORMAL
+50: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw airborne
+50: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw z > 200
+50: expect sw nocondition USER_1
+50: expect sw nostatus TRANSFORMATION_TOGGLE_STATE
+80: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw moved > 150
+80: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw grounded
+110: report sw
+120: quit

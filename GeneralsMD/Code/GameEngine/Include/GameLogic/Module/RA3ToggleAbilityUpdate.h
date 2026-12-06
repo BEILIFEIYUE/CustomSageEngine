@@ -50,6 +50,7 @@
 #include <vector>
 
 class SpecialPowerTemplate;
+class AIUpdateInterface;
 
 //-------------------------------------------------------------------------------------------------
 class RA3ToggleAbilityUpdateModuleData : public UpdateModuleData
@@ -71,6 +72,7 @@ public:
 		Real ra3SwitchMinHealth = 0.0f;   ///< its MinimumHealth (as the data holds it)
 		UnsignedInt ra3SwitchFrames = 15; ///< its UpdatePeriod's frames (truncated)
 		Bool ra3WakeLoseHealth = FALSE;   ///< its list names the LoseHealthUpdate
+		AsciiString ra3AIModule;          ///< (rules 4, E168 12-06, FIRSTMODULE) AIMODULE:<tag>, its AI module (AIUpdateModuleId), empty none
 	};
 
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
@@ -128,7 +130,10 @@ public:
 	static void ra3FlowCallOffFor( Object *obj, UnsignedInt powerID );
 
 private:
-	void applyState( Int state, Bool on );
+	/// (rules 4, E168 12-06, FIRSTMODULE) swapTo: the switch hands the object to that AI module (leaving: the old one takes swapSet)
+	void applyState( Int state, Bool on, AIUpdateInterface *swapTo = nullptr, Int swapSet = -1 );
+	/// (rules 4, E168 12-06, FIRSTMODULE) the AI module a state names (made: AIUpdateInterface::ra3FirstModuleOn), nullptr none
+	AIUpdateInterface *ra3StateAI( Int state );
 	void switchTo( Int next );
 	void giveCommandBack();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
 	/// (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) the ability machine's steps: a press, the switch, the end, the call-off
@@ -155,4 +160,6 @@ private:
 	Int m_flowNext;               ///< (rules 4, R40D-5) the state it switches to once unpacked
 	UnsignedInt m_flowEnd;        ///< (rules 4, R40D-5) when its unpacking / packing up is over
 	UnsignedInt m_ra3LocoCheck;   ///< (rules 4, E153 12-05, BHR-4) when its SwitchLocomotorUpdate looks at the health next, 0 never
+	Bool m_ra3Swapped = FALSE;    ///< (rules 4, E168 12-06, FIRSTMODULE) the last switch handed the object to another AI module (not saved)
+	Bool m_ra3LoadedOld = FALSE;  ///< (rules 4, E168 12-06, FIRSTMODULE) loaded from a save before version 5 (loadPostProcess)
 };

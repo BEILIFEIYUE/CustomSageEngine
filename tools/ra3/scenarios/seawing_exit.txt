@@ -1,0 +1,43 @@
+# seawing_exit (E168 12-06, the Sea-wing package FIRSTMODULE, GGC_RA3_AI_FIRSTMODULE_OLD; claude_docs/pkg_sw_1206.md, r47_result_C
+# 3-10, seawing_1206 SW6-1): a Sea-wing made at a Japanese naval yard (exit2_ends' y4) comes out on its exit path under the water:
+# made on the water form's AI module (the original's first, AIUpdate, mode 7; t33c E, E3: nine Sea-wings, cmd 10 at birth and a
+# path at once, out of the yard), then a move under the water (no take-off, SW6-2). Before (=1, the HEAD): its JetAIUpdate's exit
+# (TAXI_FROM_HANGAR, no parking place) ends at once, it stays in the yard; a move takes it up (1002), no transformation.
+# Cal (e168cal, 12-06): made at 179 (the exit path 2 points, its end 5821 1121), 7:7 at once, at the end by 195 (16 frames;
+# the original: a path at once, one to the exit end +13, cf5413 / cf5426), then idle in the GUARD stance root (7:16).
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit; GGC_FSM_LOG=1 GGC_RA3_EXIT_LOG=1 show the exit.
+timebase: 15
+players: 1
+faction: Japan
+messages: on
+0: money 500000
+0: spawn y4 me JapanNavalYard at 5724.66 1212.06 facing -45
+1: y4 upgrade RA3_Upgrade_JapanNavalYardTech2
+1: y4 upgrade RA3_Upgrade_JapanNavalYardTech3
+2: y4 produce JapanAntiAirShip
+30: expect y4 queue = 1
+180: find sw JapanAntiAirShip near y4 0 0
+180: measure sw
+every 3: report sw
+181: expect sw status SUBMERGED
+181: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 7:7
+181: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 4:0
+200: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw moved > 30
+220: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw distance at 5821 1121 < 2
+220: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 7:16
+220: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw moved < 1
+220: expect sw status SUBMERGED
+220: expect sw grounded
+220: expect sw z < 200
+# a move on the water (the Allied carrier's exit end of exit2_ends: water there)
+240: sw move at 5781 800
+270: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw moving
+270: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw grounded
+270: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
+270: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 7:1
+270: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw z < 200
+270: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw airborne
+300: expect sw nocondition USER_1
+300: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_NORMAL
+330: report sw
+340: quit

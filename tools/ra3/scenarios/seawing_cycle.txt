@@ -1,0 +1,46 @@
+# seawing_cycle (E168 12-06, the Sea-wing package FIRSTMODULE, GGC_RA3_AI_FIRSTMODULE_OLD; claude_docs/pkg_sw_1206.md, r47_result_C
+# 1-(c) / 3-7 / 3-10, seawing_1206 4 / 6): water -> air -> water -> air, each with a move on the water of the bay. The first water ->
+# air hands the move to the JetAIUpdate (7AF220), whose move rows take it up first (1002 from -35, 52 frames: t33c E 1289 cf5435 ->
+# cf5487, E3); back to the water the boat's AI takes the move (under the water: cf6195, a path at once); the second water -> air goes
+# at once: FLYING stays on the sleeping JetAIUpdate (the original's 1002 sets it, only 1010 clears it: 8006A0; cf6423, a path at
+# once, E3; the quirk kept, SW6-5). Each transformation 15 s (225 frames) or more after the one before (its cooldown); the moves
+# stay over the water (a transformation to the water form over land is refused).
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay of togglegive); -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sw me JapanAntiAirShip near start -1100 300 facing 90
+0: everyone stance HOLD_FIRE
+5: sw stop
+every 3: report sw
+20: sw move near sw 0 600
+30: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw grounded
+30: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
+30: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 7:1
+# water -> air with the move (handed over): 1002 first
+40: sw ability RA3_SpecialPower_JAAS_Transform
+45: expect sw condition USER_1
+45: expect sw status TRANSFORMATION_TOGGLE_STATE
+45: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 4:1>1002
+88: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 4:1>1002
+96: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 4:1>86
+100: expect sw airborne
+100: expect sw locomotorset SET_SUPERSONIC
+# air -> water with a move: the boat's AI takes it
+270: sw move near sw 0 -500
+280: sw ability RA3_SpecialPower_JAAS_Transform
+285: expect sw nocondition USER_1
+285: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 7:1
+350: expect sw grounded
+350: expect sw status SUBMERGED
+350: expect sw z < 200
+350: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_NORMAL
+# water -> air again: at once (FLYING kept on the sleeping JetAIUpdate)
+520: sw move near sw 400 0
+528: measure sw
+530: sw ability RA3_SpecialPower_JAAS_Transform
+535: expect sw condition USER_1
+535: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw fsm 4:1>86
+545: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw moved > 30
+580: expect sw airborne
+590: report sw
+600: quit

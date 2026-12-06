@@ -119,6 +119,7 @@ AIUpdateModuleData::AIUpdateModuleData()
 	m_ra3CanPickDynamicTargets = TRUE;
 	m_ra3CanPickDynamicTargetType = 8;	// ALWAYS
 	m_ra3CanAutoAcquireNonAutoAcquirable = FALSE;	// (the auto-acquire KindOf package)
+	m_ra3FirstAIModule = FALSE;	// (rules 4, E168 12-06, FIRSTMODULE)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -179,6 +180,7 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "RA3CanPickDynamicTargets",		INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3CanPickDynamicTargets ) },
 		{ "RA3CanPickDynamicTargetType",	INI::parseBitString32,						TheRA3DynamicTargetTypeNames, offsetof( AIUpdateModuleData, m_ra3CanPickDynamicTargetType ) },
 		{ "RA3CanAutoAcquireNonAutoAcquirable",	INI::parseBool,				nullptr, offsetof( AIUpdateModuleData, m_ra3CanAutoAcquireNonAutoAcquirable ) },
+		{ "RA3FirstAIModule",						INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3FirstAIModule ) },	// (rules 4, E168 12-06, FIRSTMODULE)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -234,6 +236,11 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		}
 		self->m_locomotorTemplates[set].push_back(lt);
 	}
+	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the original's locomotor sets are the GameObject's (every AI module's): the AI module
+	// marked RA3FirstAIModule (the Sea-wing's AIUpdate, after its JetAIUpdate) gets the same
+	if (AIUpdateModuleData *other = tt->friend_getRA3FirstAIModuleInfo())
+		if (other != self)
+			other->m_locomotorTemplates[set] = self->m_locomotorTemplates[set];
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1814,6 +1821,10 @@ static void surveyStuck(const Object *obj, Path *path, Bool blocked, Bool retry,
 
 UpdateSleepTime AIUpdateInterface::update()
 {
+	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing's other module): asleep, its machine
+	// as it is. An object with one AI module: never
+	if (getObject()->getAI() != this && getObject()->getAI() != nullptr)
+		return UPDATE_SLEEP_FOREVER;
 	//DEBUG_LOG(("AIUpdateInterface frame %d: %08lx",TheGameLogic->getFrame(),getObject()));
 	{
 		static const Int s_stuckSecs = getenv("GGC_PATH_STUCKLOG") ? atoi(getenv("GGC_PATH_STUCKLOG")) : 0;
@@ -4942,6 +4953,109 @@ void AIUpdateInterface::ra3HandOverCommand()
 	aiDoCommand(&parms);
 	if (reversing && m_curLocomotor && m_curLocomotor->ra3CanReverseMove())
 		m_ra3ReverseMove = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (rules 4, E168 12-06, FIRSTMODULE) see AIUpdate.h */
+Bool AIUpdateInterface::ra3FirstModuleOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_FIRSTMODULE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool AIUpdateInterface::ra3IsFirstAIModule() const
+{
+	return getAIUpdateModuleData()->m_ra3FirstAIModule;
+}
+
+void AIUpdateInterface::ra3SleepForGood()
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+void AIUpdateInterface::ra3BecomeObjectsAI()
+{
+	getObject()->ra3SetAI(this);
+	SageFsm::ra3SetObjectMachine(getObject(), getStateMachine());
+}
+
+/** (rules 4, E168 12-06, FIRSTMODULE; r47_result_C 1-(a) / 1-(b) / 3-3, E1 + E2) see AIUpdate.h. 7AF220: rec = 828ED0(5, 2, 1); 830320
+	takes the old module's +0x3D0 (ours m_ra3Current: an ability's 85 copies +0x370 there, the Sea-wing's toggle hands over with no
+	store in between); +0x3D0 = -1; the old one asleep (+0x258 = -2); 76F6B0 (the timed statuses moved, the same-way groups left);
+	obj+0x374 = new; new +0x258 = 0, awake at now + 1; 7A9750(new, set); rec not -1 / 11-14 -> new's +0x24 vt+0 (rec) now. The old
+	module's machine is not touched (no exit, no path dropped, no locomotor goal changed): frozen in 96 till a switch wakes it */
+void AIUpdateInterface::ra3SwapTo( AIUpdateInterface *newAI, Int set )
+{
+	Object *obj = getObject();
+	if (newAI == nullptr || newAI == this || obj->getAI() != this)
+		return;
+	// the command handed over (7AF220 / 830320, E1: the old module's +0x3D0, ours m_ra3Current; its object gone -> 828ED0's default
+	// (5, 2, 1): idle from the AI; -1 / 11-14 not given). GGC_RA3_AI_SWITCH_CMD_OLD=1: any but none, as it was (ra3HandOverCommand's)
+	const AICommandType t = m_ra3HasCurrent ? m_ra3Current.getCommandType() : AICMD_NO_COMMAND;
+	const char *switchOld = GGC_LOGIC_ENV("GGC_RA3_AI_SWITCH_CMD_OLD");
+	const Bool gone = t != AICMD_NO_COMMAND && m_ra3Current.ra3ObjectID() != INVALID_ID &&
+		TheGameLogic->findObjectByID(m_ra3Current.ra3ObjectID()) == nullptr;
+	Int give = 0;	// 0 nothing, 1 the command, 2 idle from the AI
+	if (t != AICMD_NO_COMMAND && !obj->isEffectivelyDead())
+	{
+		if (switchOld != nullptr && switchOld[0] == '1')
+			give = 1;
+		else if (gone)
+			give = 2;
+		else if (t != AICMD_ATTACK_OBJECT && t != AICMD_FORCE_ATTACK_OBJECT && t != AICMD_ATTACK_TEAM && t != AICMD_ATTACK_POSITION)
+			give = 1;
+	}
+	AICommandParms parms(AICMD_NO_COMMAND, CMD_FROM_AI);
+	if (give == 1)
+		m_ra3Current.reconstitute(parms);
+	const Bool reversing = m_ra3ReverseMove;
+	// the old module: its stored command cleared, asleep for good, its machine as it is (a path request of ours waiting dropped:
+	// the original's are made at once, STAND-IN)
+	m_ra3HasStored = FALSE;
+	m_ra3Has976 = FALSE;
+	m_ra3RestorePending = FALSE;
+	m_waitingForPath = FALSE;
+	setWakeFrame(obj, UPDATE_SLEEP_FOREVER);
+	// 76F6B0: the timed statuses go with the object (ours: NO_AUTO_ACQUIRE's, ra3NoAutoAcquireFor)
+	newAI->m_ra3NoAutoAcquireUntil = m_ra3NoAutoAcquireUntil;
+	m_ra3NoAutoAcquireUntil = 0;
+	// the pathfinder's cells: the original's are the object's (+0x10C), ours the module's: handed over
+	newAI->m_pathfindCurCell = m_pathfindCurCell;
+	newAI->m_pathfindGoalCell = m_pathfindGoalCell;
+	m_pathfindCurCell.x = m_pathfindCurCell.y = -1;
+	m_pathfindGoalCell.x = m_pathfindGoalCell.y = -1;
+	newAI->ra3BecomeObjectsAI();
+	newAI->setWakeFrame(obj, UPDATE_SLEEP(1));
+	newAI->ra3TakingOver();
+	if (set >= 0)
+		newAI->chooseLocomotorSet((LocomotorSetType)set);
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: AI module handed over (FIRSTMODULE), command %d %s\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), (int)t, give == 1 ? "given to the new module" : give == 2 ? "its object gone: idle given" : "not handed over");
+	if (give == 1)
+	{
+		newAI->ra3DupForget();	// (S-B, STAND-IN: as ra3HandOverCommand)
+		newAI->aiDoCommand(&parms);
+		if (reversing && newAI->m_curLocomotor && newAI->m_curLocomotor->ra3CanReverseMove())
+			newAI->m_ra3ReverseMove = TRUE;
+	}
+	else if (give == 2)
+	{
+		newAI->ra3DupForget();
+		newAI->aiIdle(CMD_FROM_AI);
+	}
+	// 7CB660's tail: the object's AI takes the set again; its ground movement changed: out of the pathfinder's cells, in again
+	AIUpdateInterface *now = obj->getAI();
+	if (now != nullptr && set >= 0 && !obj->isEffectivelyDead())
+	{
+		const Bool ground = now->isDoingGroundMovement();
+		now->chooseLocomotorSet((LocomotorSetType)set);
+		if (ground != now->isDoingGroundMovement() && TheAI != nullptr && TheAI->pathfinder() != nullptr)
+		{
+			TheAI->pathfinder()->removePos(obj);
+			TheAI->pathfinder()->updatePos(obj, obj->getPosition());
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

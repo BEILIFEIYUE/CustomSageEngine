@@ -3166,6 +3166,10 @@ static Bool ra3JetAttackLocoOff()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime JetAIUpdate::update()
 {
+	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing on the water): asleep, its machine as
+	// it is. An object with one AI module: never
+	if (getObject()->getAI() != this && getObject()->getAI() != nullptr)
+		return UPDATE_SLEEP_FOREVER;
 	const JetAIUpdateModuleData* d = getJetAIUpdateModuleData();
 
 	getProducerLocation();

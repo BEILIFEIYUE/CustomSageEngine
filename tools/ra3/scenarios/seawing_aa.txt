@@ -1,0 +1,37 @@
+# seawing_aa (E168 12-06, the Sea-wing package FIRSTMODULE, GGC_RA3_AI_FIRSTMODULE_OLD; claude_docs/pkg_sw_1206.md, r47_result_C 2 /
+# 3-10, seawing_1206 SW6-3): a Sea-wing under the water told to attack an Apollo hovering near: its water form's AI (mode 7) aims in
+# 91 (7EE570: ATTACKING, PreferredHeight 0), comes up, SURFACED (744630), the weapon set takes the real JapanAntiAirShipWeapon in
+# that frame and fires; told to stop, 91 gives NORMAL back and it stays up ResubmergeDelay (3 s, 45 frames) after its last frame at
+# the surface, then SUBMERGED. Before (=1, the HEAD): its JetAIUpdate's attack rows have no 91: no ATTACKING, it stays at -35 with
+# the dummy weapon (PreAttackDelay 40 s), no shot. Our rise is SeaLevelZSpeed's, not 744630's 32 frames (SEA_Z744, later).
+# Cal (e168cal, 12-06): the attack in 91 (7:10>91), z 165 -> 200 by 1.5 a frame (SURFACED at 54, the original 744630: 32 frames),
+# firing from 56 (4 shots by 75); stopped at 90: up till 135 (45 frames), down at 136, 165 by 138. =1: SUPERSONIC (1002), no shot.
+# Map: -ra3skirmish map_mp_2_feasel1 (the bay of togglegive); -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sw me JapanAntiAirShip near start -1100 300 facing 90
+0: spawn ea enemy AlliedFighterAircraft near sw 250 150 facing 180
+0: everyone stance HOLD_FIRE
+3: ea stop
+5: sw stop
+every 2: report sw ea
+29: expect sw status SUBMERGED
+29: expect sw weapon RA3_JapanAntiAirShipDummyWeapon
+30: measure sw vs ea
+30: sw attack ea
+33: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_ATTACKING
+33: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_SUPERSONIC
+60: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SURFACED
+60: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw weapon RA3_JapanAntiAirShipWeapon
+75: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw shots > 0
+75: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw shots < 1
+75: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
+90: sw stop
+100: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_NORMAL
+130: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SURFACED
+140: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
+140: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw z < 170
+160: expect sw status SUBMERGED
+160: expect sw weapon RA3_JapanAntiAirShipDummyWeapon
+170: report sw ea
+180: quit
