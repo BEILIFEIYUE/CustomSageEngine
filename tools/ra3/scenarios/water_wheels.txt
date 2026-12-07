@@ -1,0 +1,45 @@
+# water_wheels (E194 12-07, the playtest package: claude_docs/pkg_playtest_1207.md 1, PT7-1 / PT6-B1, the user's playtest issue 4;
+# gnd48 525AA0 from 526BD0, E1 cl30 + E2 data; GGC_RA3_WATER_WHEELS_OLD, the client only). Rules 4, as the original: a FOUR_WHEELS /
+# TREADS body whose locomotor has UseTerrainSmoothing takes the ground's pitch / roll from its four corners, a corner over the water at
+# the water's surface: on the sea the Riptide ACV (AlliedAntiInfantryWaterLocomotor), the Tsunami (JapanAntiVehicleVehicleTech1_
+# WaterLocomotor) and the Japanese transport (JapanLightTransportVehicle_WaterLocomotor) ride level, not rocking with the sea floor's
+# slope; across the waterline the angle goes smoothly from the shore's to 0. The pose is the client's (0 CRC): this scenario holds the
+# logic (each drives off the grass into the deep water and on, the same frames in d and o); the pose is checked by the cal job's
+# windowed runs with GGC_RA3_WHEELS_LOG=<template> (diag/e194/tools/wheels_check.py: d's centre / corners / body angles; in the water
+# with all four corners "w" the corners' angles 0 and the body's within 1 degree after 1 s; o rocking with the floor's slope as before).
+# The shore (probe e194 12-07, the HEAD's exe): x ~1000 at y 1820..2140 (start -500 on land at 204-208, -540 on the sea);
+# spawned at start -380 (x 1140, land), sent to start -1100 (x 420, deep water). The camera follows rw (windowed: drawn).
+# Frames: the calibration e194ca2.
+# Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start position's bay, the sea west of it: locostatus.txt's
+#   Riptide on the sea at start -1100 0); without graphics: -headless -noFPSLimit (no pose then: the logic only).
+faction: Allies Japan
+timebase: 15
+0: anchor at 1520 1980
+0: spawn rw me AlliedAntiInfantryVehicle near start -380 0 facing 180
+0: spawn ts me JapanAntiVehicleVehicleTech1 near start -380 160 facing 180
+0: spawn jt me JapanLightTransportVehicle near start -380 -160 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+10: expect rw nostatus OVER_WATER
+10: expect ts nostatus OVER_WATER
+10: expect jt nostatus OVER_WATER
+10: measure rw
+10: measure ts
+10: measure jt
+12: rw move near start -1100 0
+12: ts move near start -1100 160
+12: jt move near start -1100 -160
+every 5: camera rw
+every 5: report rw ts jt
+# (cal e194ca2, d = o) the first frame each is on the water (its water locomotor: OVER_WATER): rw 37, ts 40, jt 47.
+# The pose (windowed, wheels_check): d level on the sea from the frame all four corners are wet (rw f47, ts f46, jt f54),
+# the body within 0.6 degrees a second later, no jump across the waterline; o: the body up to 117-138 degrees (the rocking).
+37: expect rw status OVER_WATER
+40: expect ts status OVER_WATER
+47: expect jt status OVER_WATER
+340: expect rw status OVER_WATER
+340: expect ts status OVER_WATER
+340: expect jt status OVER_WATER
+340: expect rw moved > 600
+360: report rw ts jt
+360: quit

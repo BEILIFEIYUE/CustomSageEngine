@@ -1,0 +1,29 @@
+# lifetime_none (E194 12-07, the playtest package: claude_docs/pkg_playtest_1207.md 3, PT7-3 / PT7-4 / R48C-7; cst48 (c): 4BAA5D's
+# memset 0 + 42BD60's preamble, 7AAEB0 -> 79EA50(obj, 6, data +0x10, 0), E2; GGC_RA3_LIFETIME_NONE_OLD). Rules 4, as the original: a
+# LifetimeUpdate whose data has no DeathType dies NONE (Red Alert 3's DeathType 0; ours before NORMAL). E194's census of the XML (E2;
+# diag/e194/census/die_census.tsv): the die modules of such objects are ALL (840) or TOPPLED only (616), none naming NORMAL: in ours
+# the same modules go off either way (the engine's ALL takes NONE in). This scenario holds that the process does not change: each one
+# dies on the same frame and its die modules do what they did (the Chronosphere's effect: its SlowDeath ALL fades it out; the
+# parachute's fade: SlowDeath ALL; a time bomb (7 s): its CreateObjectDie ALL; a collapsing building's prop: SlowDeath
+# TOPPLED, which goes off in neither). The death itself (NONE = engine 1 / NORMAL = 0): the cal job's GGC_RA3_DAMAGELOG lines
+# ([ra3damage] ... death N), not an expectation. S = the frame each is made (10).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+10: spawn sw me AlliedSuperWeaponEffect near start -420 0 facing 0
+10: spawn pf me AlliedParachuteFade near start -420 -100 facing 0
+10: spawn tb me AlliedTimeBombLvl1 near start -420 -300 facing 0
+every 1: within 10 120 report sw pf tb
+# (cal e194ca2, d = o; [ra3damage] death 1 in d, 0 in o) S = 10: pf dead at 11, here till 62 (its SlowDeath ALL), gone at
+# 63; sw dead at 17, its fade till 46, gone at 47; tb (7 s) dead and gone at 115
+16: expect sw alive
+17: expect sw dead
+46: expect sw here
+47: expect sw gone
+11: expect pf dead
+63: expect pf gone
+114: expect tb alive
+115: expect tb dead
+150: quit

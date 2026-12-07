@@ -193,6 +193,7 @@ public:
 	Real getRA3AccDecTrigger() const { return m_ra3AccDecTrigger; }
 	Real getRA3LateralRollFactor() const { return m_ra3LateralRollFactor; }
 	Real getRA3UniformAxialDamping() const { return m_ra3UniformAxialDamping; }
+	Bool getRA3UseTerrainSmoothing() const { return m_ra3UseTerrainSmoothing; }	///< (E194 12-07, PT7-1) the client's pose
 	Real getRA3WalkDistance() const { return m_ra3WalkDistance; }
 	Real getRA3CirclingRadius() const { return m_ra3CirclingRadius; }
 
@@ -333,6 +334,7 @@ private:
 	Real											m_ra3AccDecTrigger = 0.5f;						///< AccDecTrigger (a part of its top speed)
 	Real											m_ra3LateralRollFactor = 0.0f;	///< (E181 12-06, GGC_RA3_AIR_BANK_OLD) LateralVelocityRollFactor (51E800's roll)
 	Real											m_ra3UniformAxialDamping = 1.0f;	///< (E181 12-06) UniformAxialDamping (51E800's)
+	Bool											m_ra3UseTerrainSmoothing = FALSE;	///< (E194 12-07, GGC_RA3_WATER_WHEELS_OLD) UseTerrainSmoothing (525AA0's four corners)
 	Real											m_ra3WalkDistance = 0;								///< WalkDistance
 	Real											m_ra3CirclingRadius = 0;							///< CirclingRadius, Red Alert 3's own
 	const FXList*							m_ra3WaterTransitionFX;	///< OpenCNC (Red Alert 3's WaterToAirTransitionFX, 2026-10-30): where its object crosses the water's surface into this locomotor's medium (up for an air one, down for a water one): the Sea-Wing's splashes

@@ -56,6 +56,7 @@
 #include "GameLogic/GameLogic.h"		// for logic frame count
 #include "GameLogic/Object.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -1789,6 +1790,109 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (E194 12-07, the playtest package: PT7-1 / PT6-B1; 525AA0 from 526BD0, E1 cl30 (r48_result_C 4-1) + E2 data;
+	claude_docs/pkg_playtest_1207.md 1) the ground under a Red Alert 3 body whose locomotor has UseTerrainSmoothing, as the original's:
+	four corners (pos +- L/2 dir +- W/2 perp), each over the water at the water's surface (85A780; ours isUnderwater), else at its
+	layer's height, held to z + (L+W)/2; any corner more than (L+W)/2 off the body's z: FALSE (the centre's normal, the caller's own);
+	else the corners' normal n: pitch = asin(n.dir), roll = asin(n.perp). On the sea all four corners are on the surface: level (the
+	Riptide ACV rocked on the sea floor's slope before). STAND-IN: L / W = the geometry's major / minor radius x 2 (the original's
+	obj+0x134 / +0x138, E0); 6FDD90's term 0 (E0); a SEA_LEVEL locomotor's corner on land not lowered by loco+0x54 + loco+0x44 (E0);
+	n = the cross of the diagonals (the original sums the corners' pairwise crosses: the same direction for four points in a plane) */
+static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const Coord3D *dir, Real &pitch, Real &roll, Real h[4], Bool water[4] )
+{
+	const Real L = obj->getGeometryInfo().getMajorRadius() * 2.0f;
+	const Real W = obj->getGeometryInfo().getMinorRadius() * 2.0f;
+	const Real limit = (L + W) * 0.5f;
+	if (limit <= 0.0f)
+		return FALSE;
+	// the corners in turn round the body: front left, front right, rear right, rear left (perp = (-dir.y, dir.x): left)
+	static const Real SL[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
+	static const Real SW[4] = { 1.0f, -1.0f, -1.0f, 1.0f };
+	Coord3D c[4];
+	Bool fallBack = FALSE;
+	for (Int k = 0; k < 4; ++k)
+	{
+		c[k].x = pos->x + SL[k] * 0.5f * L * dir->x - SW[k] * 0.5f * W * dir->y;
+		c[k].y = pos->y + SL[k] * 0.5f * L * dir->y + SW[k] * 0.5f * W * dir->x;
+		Real waterZ = 0.0f;
+		water[k] = TheTerrainLogic->isUnderwater( c[k].x, c[k].y, &waterZ );
+		Real z = water[k] ? waterZ : TheTerrainLogic->getLayerHeight( c[k].x, c[k].y, obj->getLayer() );
+		if (z > pos->z + limit)
+			z = pos->z + limit;
+		if (fabs(z - pos->z) > limit)
+			fallBack = TRUE;
+		c[k].z = h[k] = z;
+	}
+	if (fallBack)
+		return FALSE;
+	const Coord3D d1 = { c[2].x - c[0].x, c[2].y - c[0].y, c[2].z - c[0].z };
+	const Coord3D d2 = { c[3].x - c[1].x, c[3].y - c[1].y, c[3].z - c[1].z };
+	Coord3D n;
+	n.x = d1.y * d2.z - d1.z * d2.y;
+	n.y = d1.z * d2.x - d1.x * d2.z;
+	n.z = d1.x * d2.y - d1.y * d2.x;
+	if (n.z < 0.0f)
+	{
+		n.x = -n.x;
+		n.y = -n.y;
+		n.z = -n.z;
+	}
+	const Real len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+	if (len <= 0.0f)
+		return FALSE;
+	Real sp = (n.x * dir->x + n.y * dir->y) / len;
+	Real sr = (n.y * dir->x - n.x * dir->y) / len;
+	sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
+	sr = sr > 1.0f ? 1.0f : (sr < -1.0f ? -1.0f : sr);
+	pitch = asinf(sp);
+	roll = asinf(sr);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (E194 12-07, PT7-1) the wheels' and the treads' ground pitch / roll (526BD0 = FOUR_WHEELS / TREADS): a Red Alert 3 locomotor
+	with UseTerrainSmoothing (the import's RA3UseTerrainSmoothing) under rules 4 takes ra3TerrainSmoothPose's (when it does not fall
+	back); the rest as before (the centre's normal x pi/2: Zero Hour's small-angle form, STAND-IN for 525AA0's asin). The client only
+	(the pose is drawn; no logic reads it: 0 CRC). GGC_RA3_WATER_WHEELS_OLD=1 (read once): as before. GGC_RA3_WHEELS_LOG=<template
+	names, a comma between> (a test aid, reads only, both ways): a [wheels] line each pose (the logic frame, id, position, the centre's ground angles,
+	the corners' angles, the body's pitch / roll before this step, the corners' heights, w = over the water) */
+static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir,
+	Real &groundPitch, Real &groundRoll, Real bodyPitch, Real bodyRoll, const char *kind )
+{
+	static const Bool s_old = getenv("GGC_RA3_WATER_WHEELS_OLD") != nullptr && getenv("GGC_RA3_WATER_WHEELS_OLD")[0] == '1';
+	static const char *s_log = getenv("GGC_RA3_WHEELS_LOG");
+	const Bool smoothing = locomotor->getLocomotorTemplate()->getRA3UseTerrainSmoothing();
+	const Bool on = smoothing && !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	Bool logIt = FALSE;
+	if (s_log != nullptr)	// (a comma-separated list of template names)
+	{
+		const AsciiString &name = obj->getTemplate()->getName();
+		for (const char *p = s_log; !logIt && *p; )
+		{
+			const char *e = strchr(p, ',');
+			const size_t n = e ? (size_t)(e - p) : strlen(p);
+			logIt = n == (size_t)name.getLength() && strncmp(p, name.str(), n) == 0;
+			p = e ? e + 1 : p + n;
+		}
+	}
+	if (!on && !logIt)
+		return;
+	Real pitch = groundPitch, roll = groundRoll, h[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	Bool water[4] = { FALSE, FALSE, FALSE, FALSE };
+	const Bool corners = smoothing && ra3TerrainSmoothPose( obj, pos, dir, pitch, roll, h, water );
+	if (logIt)
+		fprintf(stderr, "[wheels] f%u %u %s %s smoothing %d on %d xyz %.2f %.2f %.2f centre %.4f %.4f corners %d %.4f %.4f body %.4f %.4f h %.2f%s %.2f%s %.2f%s %.2f%s\n",
+			TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(), kind, (int)smoothing, (int)on,
+			pos->x, pos->y, pos->z, groundPitch, groundRoll, (int)corners, pitch, roll, bodyPitch, bodyRoll,
+			h[0], water[0] ? "w" : "", h[1], water[1] ? "w" : "", h[2], water[2] ? "w" : "", h[3], water[3] ? "w" : "");
+	if (on && corners)
+	{
+		groundPitch = pitch;
+		groundRoll = roll;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformInfo& info )
 {
@@ -1940,6 +2044,10 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 
 	dot = normal.x * perp.x + normal.y * perp.y;
 	Real groundRoll = dot * (PI/2.0f);
+	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing (526BD0 takes the treads too): the four corners, not while
+	// it rides on what it crushes (Zero Hour's normal above). GGC_RA3_WATER_WHEELS_OLD=1: as before
+	if (overlapped == nullptr)
+		ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, m_locoInfo->m_pitch, m_locoInfo->m_roll, "treads" );
 
 	// process chassis suspension dynamics - damp back towards groundPitch
 
@@ -2074,6 +2182,9 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 
 	dot = normal.x * perp.x + normal.y * perp.y;
 	Real groundRoll = dot * (PI/2.0f);
+	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing: the four corners, the water's surface under a corner over
+	// the water (ra3TerrainSmoothGround; hheight, the suspension's and airborne's, as before). GGC_RA3_WATER_WHEELS_OLD=1: as before
+	ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, m_locoInfo->m_pitch, m_locoInfo->m_roll, "wheels" );
 
 	Bool airborne = obj->isSignificantlyAboveTerrain();
 

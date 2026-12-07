@@ -138,6 +138,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_reconstitute) },
 		{ "HandOverCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_handOver) },	// (S-A4)
 		{ "RA3ReloadAllOnToggle", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3ReloadAll) },	// (E145 12-04, BHR-1)
+		{ "RA3TriggerModifierFrames", INI::parseInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3TriggerModFrames) },	// (E188 / E194 12-07, R48B-8)
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_abilityOptions) },	// (the BUSY package, B4)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -415,12 +416,25 @@ static Bool ra3CommandsKeptNow( const Object *obj, const AIUpdateInterface *ai )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48B-8, tog48; 7BBFD0 7BC19C-7BC213, E2 + E1; claude_docs/pkg_playtest_1207.md 2)
+	the trigger modifier's frames at the trigger (7BBFD0 = the switch's moment, as ra3Triggered): the import's RA3TriggerModifierFrames
+	(trunc(trunc(s) x 15): the Japanese transformers' 15) over the modifier's own Duration (ours 24 / 22 / 24; the pool's ATTRMOD_FRAMES
+	not applied to it). -1 = its own: GGC_RA3_TRIGGER_MODDUR_OLD=1, not rules 4, or no key */
+static Int ra3TriggerFrames( const RA3ToggleAbilityUpdateModuleData *d )
+{
+	if (d->m_ra3TriggerModFrames < 0 || !Pathfinder::ra3Rules4Game())
+		return -1;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TRIGGER_MODDUR_OLD");
+	return (old != nullptr && old[0] == '1') ? -1 : d->m_ra3TriggerModFrames;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::ra3Triggered()
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
-			pool->add(d->m_triggerModifier);
+			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
 	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(d->m_specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
 }
@@ -769,7 +783,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 		getObject()->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
 		if (d->m_triggerModifier.isNotEmpty())
 			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
-				pool->add(d->m_triggerModifier);
+				pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
 		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
 			spm->markSpecialPowerTriggered(nullptr);
 		return TRUE;
@@ -825,7 +839,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	}
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
-			pool->add(d->m_triggerModifier);
+			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
 	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
 	return TRUE;

@@ -331,6 +331,19 @@ const char *deathType(int ra3)
 	return n ? n : "NORMAL";
 }
 
+/// OpenCNC (E194 12-07, the playtest package: PT7-4, a test aid; reads only) GGC_RA3_DIEMUX_LOG=1: each DieMuxData's DeathTypes /
+/// DeathTypesForbidden as the data holds them (bit n = Red Alert 3's DeathType n, bit 0 NONE), and whether bits 1..32 are all set
+/// (what dieMuxDeaths takes for ALL): does the data's ALL hold NONE (E2)
+static void ra3DieMuxLog(const char *field, const std::vector<uint32_t> &w)
+{
+	static const bool on = getenv("GGC_RA3_DIEMUX_LOG") != nullptr && getenv("GGC_RA3_DIEMUX_LOG")[0] == '1';
+	if (!on)
+		return;
+	const uint32_t w0 = w.size() > 0 ? w[0] : 0u, w1 = w.size() > 1 ? w[1] : 0u;
+	fprintf(stderr, "[diemux] %s %08x %08x bit0 %u bits1to32 %s\n", field, (unsigned)w0, (unsigned)w1, (unsigned)(w0 & 1u),
+		((w0 | 1u) == 0xffffffffu && (w1 & 1u)) ? "all" : "not all");
+}
+
 /// (R5.10) a DieMuxData's deaths as the engine's DeathTypes line: the ones the engine has; none set: all. Empty: none
 /// the engine has (the module would never go off).
 std::string dieMuxDeaths(const TokenObject &mux)
@@ -343,6 +356,7 @@ std::string dieMuxDeaths(const TokenObject &mux)
 		if (!mux.valid() || !mux.has(field))
 			return out;
 		const std::vector<uint32_t> w = mux.getFlags(field, DEATH_WORDS);
+		ra3DieMuxLog(field, w);	// (E194 12-07, PT7-4: GGC_RA3_DIEMUX_LOG=1, a test aid)
 		for (int v = 1; v < 33; ++v)
 		{
 			++all;
@@ -2477,6 +2491,8 @@ std::string Importer::fxList(const Asset &fx)
 static std::string ra3TruncatedMs(float seconds, int minFrames);
 // OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-7) a LifetimeUpdate's rules-4 times (defined below)
 void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
+// OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48C-7) a LifetimeUpdate dying NONE as the original's (defined below)
+void ra3LifetimeNoneLine(std::string &out, int deathType);
 
 /// a Red Alert 3 ObjectCreationList as the engine's (GameLogic/ObjectCreationList.h): its CreateObject nuggets, the
 /// objects imported too (createdObject); the other kinds of nugget and the ones that give orders: not yet. atTarget:
@@ -3090,6 +3106,7 @@ std::string Importer::projectile(const Asset &go)
 			others += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
 			others += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime", m.getFloat("MinLifetime")) * 1000)) + "\n";
 			ra3LifetimeR4Lines(others, m.getFloat("MinLifetime"), m.getFloat("MaxLifetime", m.getFloat("MinLifetime")));	// (rules 4, E179 12-06, BHR-7)
+			ra3LifetimeNoneLine(others, m.getInt("DeathType", -1));	// (rules 4, E188 / E194 12-07, R48C-7: one that runs out alike)
 			others += "  End\n";
 		}
 		else if (m.isType("FireWeaponCollide"))
@@ -3544,6 +3561,11 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// (it swung round a point 750 behind it, 45 a frame): the rear
 	s += "  TurnPivotOffset = " + num(std::max(-1.0f, std::min(1.0f, f("TurnPivotOffset")))) + "\n";
 	s += std::string("  HasSuspension = ") + (b("HasSuspension") ? "Yes" : "No") + "\n";
+	// OpenCNC (E194 12-07, the playtest package: PT7-1 / PT6-B1; 525AA0's template +0x17C, E1 + E2) UseTerrainSmoothing (33 templates,
+	// FOUR_WHEELS / TREADS): the client's pose from the body's four corners, a corner over the water at the water's surface
+	// (Drawable's ra3TerrainSmoothGround, GGC_RA3_WATER_WHEELS_OLD; read by no logic)
+	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && b("UseTerrainSmoothing"))
+		s += "  RA3UseTerrainSmoothing = Yes\n";
 	s += std::string("  CanMoveBackwards = ") + (b("CanMoveBackward") ? "Yes" : "No") + "\n";
 	// OpenCNC (rules 4, E153 12-05, package 9: LC-5 / M-20 / R37-32; 7DCFD0's gate on the current locomotor's +371, E1 dlayer37)
 	// LocomotorWorksWhenDead (the aircraft's and drones', Yuriko's: 21 templates): RA3LocomotorWorksWhenDead, read under rules 4
@@ -4264,6 +4286,39 @@ void ra3AutoHealR4Lines(std::string &behaviors, const TokenObject &m)
 		return;
 	behaviors += "    HealingDelayR4 = " + ra3TruncatedMs(m.getFloat("HealingDelay", 1)) + "\n";
 	behaviors += "    StartHealingDelayR4 = " + ra3TruncatedMs(m.getFloat("StartHealingDelay")) + "\n";
+}
+
+/// OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48C-7, cst48 (c); 4BAA5D memset 0 + 42BD60's preamble, E2) a LifetimeUpdate
+/// without a DeathType (or with NONE) dies NONE in the original (Red Alert 3's DeathType 0 = NONE; ours NORMAL):
+/// RA3LifetimeDeathNone = Yes, read under rules 4 (LifetimeUpdate::update, GGC_RA3_LIFETIME_NONE_OLD). Red Alert 3, Uprising.
+/// Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3LifetimeNoneLine(std::string &out, int deathType)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	if (deathType <= 0)	// not written (-1) or NONE (0)
+		out += "    RA3LifetimeDeathNone = Yes\n";
+}
+
+/// OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48B-8, tog48; 7BBFD0 7BC19C-7BC213, E2 + E1) a toggle's trigger modifier's
+/// frames as the original's: trunc(trunc(AttributeModifierDuration s) x 15) (single precision; x the game speed 1.0), over the
+/// modifier's own Duration (RA3ToggleAbilityUpdate, GGC_RA3_TRIGGER_MODDUR_OLD). 0 frames: not written (the pool's 0 = for good;
+/// the original's 0 E0, no data has it). The whole seconds first look like an original bug (1.6 s gives 1 s): copied as it is.
+/// Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3TriggerModFramesLine(std::string &out, const TokenObject &m, bool hasTrigger)
+{
+	if (!hasTrigger || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+		return;
+	const float s = m.getFloat("AttributeModifierDuration");
+	const int frames = (int)((float)(int)s * 15.0f);
+	if (frames >= 1)
+		out += "    RA3TriggerModifierFrames = " + std::to_string(frames) + "\n";
 }
 
 /// OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-7 / MCA-6; 70E590 / 6F3300, E1) a LifetimeUpdate's rules-4 times:
@@ -5624,6 +5679,7 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
 			behaviors += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime") * 1000)) + "\n";
 			ra3LifetimeR4Lines(behaviors, m.getFloat("MinLifetime"), m.getFloat("MaxLifetime"));	// (rules 4, E179 12-06, BHR-7)
+			ra3LifetimeNoneLine(behaviors, m.getInt("DeathType", -1));	// (rules 4, E188 / E194 12-07, R48C-7)
 			// (2026-10-31, test5) the death it dies (DeathType: the Nanoswarm dome's FADED, whose SlowDeath fades it out over
 			// 2 s; with NORMAL it sank for 5 s: the original's f9616-9646 gone, ours till f9691).
 			// GGC_RA3_LIFETIME_DEATH_OLD=1: NORMAL, as before
@@ -7834,6 +7890,7 @@ std::string Importer::object(const Asset &go)
 				// an attribute modifier on each switch (the transformers': the transformation's animation)
 				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
 					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";
+				ra3TriggerModFramesLine(behaviors, m, ref(m, "TriggerAttributeModifier", "AttributeModifier") != nullptr);	// (rules 4, E188 / E194 12-07, R48B-8)
 				behaviors += "  End\n";
 			}
 		}

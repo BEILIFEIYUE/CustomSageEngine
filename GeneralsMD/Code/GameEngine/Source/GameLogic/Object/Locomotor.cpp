@@ -661,6 +661,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		// (E181 12-06, the aircraft move package: GGC_RA3_AIR_BANK_OLD, the client's roll)
 		{ "RA3LateralRollFactor",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3LateralRollFactor) },
 		{ "RA3UniformAxialDamping",		INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3UniformAxialDamping) },
+		// (E194 12-07, the playtest package: PT7-1, GGC_RA3_WATER_WHEELS_OLD, the client's pose)
+		{ "RA3UseTerrainSmoothing",		INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3UseTerrainSmoothing) },
 		{ "RA3WalkDistance",				INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3WalkDistance) },
 		{ "RA3CirclingRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3CirclingRadius) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },

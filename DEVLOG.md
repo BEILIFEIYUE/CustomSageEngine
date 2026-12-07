@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 试玩小包（E188 设计 / E194 playtest，施工计划第 6 号；PT7-1..5，试玩 12-06 问题 4、R48B-8、R48C-7）：激流入水不再大幅晃、日本变形 15 帧、寿命到期死法 NONE
+- **现象**：(1) 用户试玩 12-06 问题 4：激流 ACV 开进海里车身大幅晃动（旧做法日志里车身俯仰最大到 117–138°）；海啸坦克、突击运输车同样。(2) 日本三种变形（天狗、打击者、海翼）的变形修改器（USER_3 TAKING_OFF）我们持续 24 / 22 / 24 帧，原版 15 帧。(3) 数据没写 DeathType 的寿命物体，原版到期死法 NONE，我们 NORMAL。
+- **原因**：(1) 原版 525AA0（526BD0 调用，轮式 / 履带客户端姿态）在运动器有 UseTerrainSmoothing 时取车身四角高度，角在水上取**水面**，所以车在海上是平的；我们取车身中心的**海底**法线，岸坡陡时跟着歪、来回摆（E1 cl30 + 数据 E2）。(2) 7BBFD0 触发时修改器时长 = trunc(trunc(AttributeModifierDuration 秒) × 15)，覆盖修改器自身 Duration（E2 7BC19C–7BC213 + E1）；先截整秒（1.6 s 实得 1 s）像原版怪处，照复刻。(3) 模块数据 memset 0，没写 = 0 = NONE（E2）。
+- **改动**（规则 4，3 个开关，全 = 1 同 HEAD；8 个文件 +206，换 4 行（预定清单）；不加池类、不改存档）：
+  - GGC_RA3_WATER_WHEELS_OLD（只改画面，普通 getenv，0 CRC）：导入 RA3UseTerrainSmoothing（数据 40 个运动器，FOUR_WHEELS 26 / TREADS 7 / SHIP 7）；Drawable 新函数 ra3TerrainSmoothPose / ra3TerrainSmoothGround 接进轮式和履带（526BD0 两支都用，E1；超出 E188 原文，协调方定保留；履带压物体时照旧）。STAND-IN：长宽 = 几何半径 × 2、6FDD90 项 0、SEA_LEVEL 陆上角不减偏移、法线取两条对角线叉积。诊断 GGC_RA3_WHEELS_LOG=<模板名,…>。陆上带 UseTerrainSmoothing 的车（基地车、矿车、守护者、天启等）画面姿态也按原版四角取。
+  - GGC_RA3_TRIGGER_MODDUR_OLD：导入 RA3TriggerModifierFrames（noinline 帮助函数），RA3ToggleAbilityUpdate 三处触发 add(名, 帧)。
+  - GGC_RA3_LIFETIME_NONE_OLD：导入 RA3LifetimeDeathNone（普通段与撞物弹体段），LifetimeUpdate 到期 kill(…, DEATH_NONE)。死亡模块普查（XML，E2）：这类物体的 DieMuxData 只有 ALL（840）和只列 TOPPLED（616），没有列 NORMAL 的；标定的 GGC_RA3_DIEMUX_LOG（新诊断）显示数据 ALL = ffffffff ffffffff，含位 0（NONE）→ 我们死亡模块触发 0 变化，与原版一致的前提只剩机器码判位（第 49 轮 Q1）。
+  - E188 草稿修一处编译错：ra3LifetimeNoneLine 在 Importer::projectile 先用后定义，加前置声明。
+- **新场景**：transform_moddur（三变形逐帧：修改器 10..24 在、25 新做法清；=1 打击者 32、天狗 / 海翼 34 才清）；lifetime_none（降落伞淡出 / 超时空效果 / 时间炸弹：死亡帧、消失帧 d = o；死法 [ra3damage] death 1 / 0）；water_wheels（激流 / 海啸 / 突击运输车从草地开进深海：入水帧 37 / 40 / 47 d = o；姿态窗口跑 + diag/e194/tools/wheels_check.py：新做法四角全湿后地面角 0、1 秒后车身 < 0.6°、过水线无跳变）。
+- **标定** e194ca1 / ca2 / ca3（HEAD 600500455 + 本包）：新场景 d / o 全绿；41 个相关库场景（变形 / 切换 / 海翼 / 寿命 / 水面等）d / o CRC 相同、新红 0。
+- **冒烟** e194pt1（h 复用 e193ui1）：回放 0 坏（将军 8 个、m2n / m3n / m3b 同 HEAD）；新场景 transform_moddur / lifetime_none / water_wheels d / o 全绿；o = h（g3 / sg / g4 / br / ax 402）CRC 0、失败行 0；规则 3 d = h；d 对 h 在 g4 / ax / br / ai 上 CRC 全 0 差、失败行 0（修正时长与死亡类型不进 CRC 状态，轮子姿态只在客户端）；m4n h = d = o；加载日志新错误 0。
+- **留第 49 轮 IDA**（E0，不施工）：Q1 死亡模块对死法 0 的判位；Q2–Q6 525AA0 长宽字段、6FDD90、SEA_LEVEL 偏移、叉积次序、履带压物体；Q7 触发修改器帧 = 0；Q8 OCL CreateLocation 缺省 0（战役，PT7-5 只记录）。
+- **记录**：claude_docs/pkg_playtest_1207.md（末节 E194 补完 + 协调方定）、pkg_playtest_rows.txt；E188 设计，E194 施工，协调方批（12-07）。
+
 ### 红警 3 · 界面包（E182 设计 / E193 ui，施工计划第 5 号；试玩 12-06 问题 11–14，R47D-8..12）：提示框、头顶生产 / 货 / 弹药条、血条按血量三色、面板矿量 / 弹药
 - **现象**（用户试玩 12-06 问题 11–14）：按钮没有提示框；矿车 / 矿点看不出矿量；建造中用的是将军的蓝青血条，没有原版的生产进度条；飞机看不出载弹量。
 - **原因**：原版有、我们一直没做（都不是原版 bug）：helpbox 影片没加载、没有拼框代码（PT6-C1）；头顶条栈 5389D0 只做了血条，颜色还是将军的（PT6-C3b）；生产条 5282A0、货条 528500、弹药行 528680 没做；面板的 oreRemaining 一直藏着，SetAmmo 没接。

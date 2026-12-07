@@ -52,6 +52,7 @@
 		{ "RA3DeathType",					INI::parseIndexList,							TheDeathNames, offsetof( LifetimeUpdateModuleData, m_ra3DeathType ) },
 		{ "MinLifetimeR4",				INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_ra3MinFramesR4 ) },	// (E179 12-06, BHR-7)
 		{ "MaxLifetimeR4",				INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_ra3MaxFramesR4 ) },	// (BHR-7)
+		{ "RA3LifetimeDeathNone",	INI::parseBool,	nullptr, offsetof( LifetimeUpdateModuleData, m_ra3DeathNone ) },	// (E188 / E194 12-07, R48C-7)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -115,7 +116,19 @@ UpdateSleepTime LifetimeUpdate::update()
 {
 	// Kill (NOT destroy) if time is up
 	// OpenCNC (Red Alert 3, 2026-10-31): with its own death (RA3DeathType; DEATH_NORMAL without one, as before)
-	getObject()->kill( DAMAGE_UNRESISTABLE, getLifetimeUpdateModuleData()->m_ra3DeathType );
+	// OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48C-7, cst48 (c); 7AAEB0 -> 79EA50(obj, 6, data +0x10, 0), the module
+	// data memset 0 = NONE when the data has no DeathType, E2) such a lifetime dies NONE. Its die modules (E194's census of the XML,
+	// E2: ALL or TOPPLED only, none naming NORMAL) go off as before: the import's ALL takes NONE in (whether the data's ALL holds bit 0:
+	// GGC_RA3_DIEMUX_LOG; the original's test with 0: E0, round 49). GGC_RA3_LIFETIME_NONE_OLD=1 (or not rules 4): as before
+	const LifetimeUpdateModuleData *ld = getLifetimeUpdateModuleData();
+	DeathType ra3Death = ld->m_ra3DeathType;
+	if (ld->m_ra3DeathNone && Pathfinder::ra3Rules4Game())
+	{
+		const char *noneOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_NONE_OLD");
+		if (!(noneOld != nullptr && noneOld[0] == '1'))
+			ra3Death = DEATH_NONE;
+	}
+	getObject()->kill( DAMAGE_UNRESISTABLE, ra3Death );
 	return UPDATE_SLEEP_FOREVER;
 }
 
