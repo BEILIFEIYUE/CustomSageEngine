@@ -692,8 +692,10 @@ void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 /** (BOMB-9: 772C40, E1 + E2) a shot's step (6DAB30 / 6E1290: DumbProjectileBehavior::ra3SweepSegment), not one under 0.0001 on every axis,
 	against each shield up in table A's order (its middle with PositionOffset, its radius now: 6F5930); the last one met takes it,
 	unless its owner lets an ally's through (ALLOW_ALLIES_PROJECTTILE_GOTHROUGH) and the shot is an ally's without KindOf
-	ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES: put where it met it, HIT_SHIELD_SPHERE, its interface's 7ABC50 (ra3ShieldGoOff). STAND-IN:
-	the ally test by the owner's relationship (the original's module +0x20 with Id_compare220: E0, BOMB-10 2) */
+	ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES: put where it met it, HIT_SHIELD_SPHERE, its interface's 7ABC50 (ra3ShieldGoOff). (E178 12-07,
+	round 48 shd48 2-2, E1 + E2) the ally test: the module's +0x20 is the shield's owner, Id_compare220 its getRelationship to the shot,
+	2 = ALLIES (SHD-10 2: no more a stand-in). The last one met, not the nearest: 772C40 compares each hit with a constant FLT_MAX
+	(772DC3, E2), never updated: the original's bug, kept (r48_result_A-cont 7-1; a new rule: the hit nearest the step's start) */
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb)
 {

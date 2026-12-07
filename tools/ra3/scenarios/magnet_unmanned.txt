@@ -1,0 +1,34 @@
+# magnet_unmanned (E178 12-07; claude_docs/pkg_shield_1206.md 14; SHD-18 / R48-02 mag48: 73D490's mask 0x26 = USER_PARALYZED / EMP /
+# UNMANNED, E2). Rules 4, as the original: magnet_pull's case (an Assault destroyer's black hole armor on; an enemy V4 launcher's rocket
+# at a Guardian tank 120 from it, pulled each frame within the armor's 200) with the destroyer disabled by UNMANNED from 150 for 40
+# frames: its update runs (0x26 has UNMANNED): the rocket pulled each frame as without it, put on the destroyer's middle and gone off
+# there.
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no pull (the rocket's curve made again to
+# the destroyer), no count.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the
+# Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Expectations filled by the calibration e190ca1 (E190 12-07; the probes below:
+# each frame's count of pulls).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ad me AlliedAntiNavyShipTech1 near start 0 0 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ad 0 120 facing 0
+0: spawn v4 enemy SovietAntiStructureVehicle near gd 0 480 facing 270
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ad gd v4
+10: ad ability RA3_SpecialPower_ToggleMagneticArmor
+12: expect ad status GENERIC_TOGGLE_STATE
+14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
+20: v4 attack gd
+150: ad disable UNMANNED 40
+# (cal: the probes, each frame: disabled, the pulls so far)
+every 1: within 150 189 expect ad disabled UNMANNED
+every 1: within 150 220 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 0
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct = 100
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad healthpct < 100
+# (cal e190ca1, o: the armor update skipped while the destroyer is disabled, the rocket not turned: it goes off at the tank, 1520 2100)
+220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad healthpct = 100
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
+220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
+221: quit

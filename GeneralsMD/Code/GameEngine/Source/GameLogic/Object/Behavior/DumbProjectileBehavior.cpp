@@ -734,6 +734,12 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 {
 	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
 
+	// OpenCNC (rules 4, E178 12-07, SHD-21 / R48-02 mag48: 723A10's interface slot 8 puts the shot's own update to sleep for good, E1) a
+	// shot a black hole armor pulls goes off only on the armor's owner or when let go: the ground (our stand-in physics) lets it through;
+	// objects as before (TheCollisionManager's, E0). GGC_RA3_MAGNET_PULL_OLD=1: as before
+	if( other == nullptr && m_ra3Captured && m_ra3Magnetized && RA3MagneticEffectUpdate::ra3PullOn() )
+		return true;
+
 	// OpenCNC (rules 4, E169 12-06, bomb47: 7D3BE0) a falling bomb goes off by its own tests only: its victim's geometry is its second
 	// (at its next update: the original tests before its step); the ground and everything else let it through (t24 f6344: the Kirov's
 	// bomb 11.7 from the power plant's middle fell through its 50-high cylinder to 10 above the ground, 22 frames, E3)

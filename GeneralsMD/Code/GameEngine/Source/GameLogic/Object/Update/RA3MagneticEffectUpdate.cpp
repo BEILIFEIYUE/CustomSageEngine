@@ -199,7 +199,8 @@ Bool RA3MagneticEffectUpdate::ra3PullOn()
 
 DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 {
-	return ra3PullOn() ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
+	// (E178 12-07, SHD-18: 73D490 = 0x26) the subset test (GameLogic's rules-4 update loop): run when every disabled type is one of these
+	return ra3PullOn() ? MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED) : UpdateModule::getDisabledTypesToProcess();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -387,10 +388,13 @@ Bool RA3MagneticEffectUpdate::ra3Negate(Object *victim, const DamageInfo *damage
 
 //-------------------------------------------------------------------------------------------------
 /** (NBM-11 / MCB1-5: 7B9C60 / 7AB520, E1 + E2) each frame: the owner dead -> all let go (7B9B70), asleep; its RequiredStatus not all on
-	-> all let go, off (757010: the allies let go), next frame (STAND-IN: the original's sleep there E0); on: the new ones within Radius
+	-> all let go, off (757010: the allies let go), next frame (7B9C60 returns (int64)G = 1 there, E1: SHD-12 8, E178 12-07); on: the new ones within Radius
 	(2D) its ObjectFilter takes, not drawn yet, drawn (VictimStatus) -- a shot pulled (723A10), a unit's weapon turned (757060); the ones
 	drawn before (7AB520): gone -> out; dead -> let go; a shot pulled again; a unit turned again, or let go; then the new ones kept; the
-	allies within Radius protected (770D60). STAND-IN: our partition's order, the kept ones' order (the original's a hash set) */
+	allies within Radius protected (770D60). STAND-IN: our partition's order, the kept ones' order (the original's a hash set). (E178 12-07,
+	round 48 mag48 3-4, E1) the kept ones' distance not measured: a unit drawn and gone out of Radius stays turned till it has no target
+	(7AB520 measures only the new ones, r48_result_A-cont 7-4); a unit with no target is let go and drawn again the frame after,
+	MAGNETIZED every other frame (SHD-20, 7-5) */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
 {

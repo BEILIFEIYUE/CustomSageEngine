@@ -73,9 +73,10 @@ public:
 
 	/// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 (NBM-11 / MCB1-5 / WPN-19)
 	static Bool ra3PullOn();
-	/// (NBM-11: 7B9C60 has no test of its owner's disabled bits, where the shield's 78A160 has its own: the update runs while the owner is
-	/// disabled, E1 + E0; E178 cal e178ca4: the destroyer knocked back by a bomb (DISABLED_PARALYZED) stopped pulling, a pulled bomb
-	/// hung in the air) all when ra3PullOn; else none, as before
+	/// (NBM-11 / SHD-18, E178 12-07: round 48 mag48, 73D490's mask 0x26 = USER_PARALYZED / EMP / UNMANNED, E2) the update runs while the
+	/// owner is disabled by these alone (the frame skipped by any other: HELD, UNDERPOWERED ... a pulled shot then hangs where it is, the
+	/// original's way, r48_result_A-cont 7-3); ours one PARALYZED for the original's USER_PARALYZED (1) and PARALYZED (4), taken as the
+	/// first: STAND-IN. When ra3PullOn; else none, as before
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	/// 770CC0 (E1): a damage to one it protects, by an attacker not MELEE, whose weapon's target it turns on itself (757060): not done
 	Bool ra3Negate(Object *victim, const DamageInfo *damage);

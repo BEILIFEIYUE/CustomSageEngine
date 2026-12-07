@@ -23,8 +23,10 @@ every 10: report ad gd v4
 20: v4 attack gd
 220: expect gd healthpct = 100
 220: expect ad healthpct < 100
-# (cal e178cal: the rocket pulled frames 160-169 by 20 a frame, ratio 0.349 down to 0.042; its last step ends on the ground 5.5 from the
-# destroyer and it goes off there (a pulled shot's other tests: STAND-IN, round 48 Q2), not put on it: magnetreached 0)
+# (cal e178cal: the rocket pulled frames 160-169 by 20 a frame, ratio 0.349 down to 0.042. E178 12-07, SHD-21 / R48-02 mag48, E1: a
+# pulled shot goes off only on the destroyer or when let go (723A10's slot 8: its own update asleep): no more on the ground 5.5 short of
+# it (e178ca5, our stand-in physics), put on its middle and gone off there)
 220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 10
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
 220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
 221: quit

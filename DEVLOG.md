@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 护盾小修（E178 fix48 / E190，施工计划第 2 号；SHD-18 / SHD-21 / R48-02）：黑洞装甲在禁用时照跑、被拉的弹不落地引爆
+- **现象**：驱逐舰被 EMP / 瘫痪 / 无人时，黑洞装甲还在拉弹（我们放行所有禁用）；HELD 时也照拉（原版整帧跳过，被拉的弹悬空）；被拉的弹最后一步落地，离舰 5.5 处引爆（原版只在舰中心或放手时引爆）。
+- **原因**：原版 73D490 的禁用掩码是 0x26 = USER_PARALYZED / EMP / UNMANNED（E2），规则 4 的更新循环做子集判定；被拉的弹自己的更新被 723A10 接口槽 8 永久挂起（E1），不会撞地。
+- **改动**（规则 4，不新开开关，都在 GGC_RA3_MAGNET_PULL_OLD 下，=1 同 HEAD 808051d23 之前的行为；RA3MagneticEffectUpdate .h / .cpp、DumbProjectileBehavior.cpp、RA3ShieldSphereUpdate.cpp；不加池类、不改存档）：getDisabledTypesToProcess 改成 {PARALYZED, EMP, UNMANNED}（STAND-IN：我们一种 PARALYZED 当原版的 USER_PARALYZED）；projectileHandleCollision 里被拉着的弹撞地面不引爆（物体碰撞照旧，E0）；注释转正 SHD-10 ②（放行 = 罩主人对弹 ALLIES，E1）、"取最后命中"原版 bug 照抄说明、SHD-12 #8、SHD-20、七-4。
+- **场景**：新 magnet_emp / magnet_paralyzed / magnet_unmanned（舰 150 起禁用 40 帧：照拉，火箭到舰中心引爆，守护者满血；o 档火箭不转向、在坦克处落地）、magnet_held（162 起 HELD 20 帧：拉的次数停在 5 到 182 帧，183 起接着拉）；库场景 magnet_pull 加 `magnetreached >= 1`（原 0），magnet_order 只改注释。
+- **核对**：标定 e190ca1；冒烟 e190shd1（h 全跑）：回放 0 坏（将军 5 个 + m2n / m3n / m3b 同 HEAD，m3f* / m4n d = h）；新场景 d / o 全绿；规则 3 d = h（g3 128）0；g4 d 对 h CRC 0、失败行 0；ax d 对 h 只 magnet_pull CRC 变、失败行 0；o 对 h 有 10 局 CRC 不同（g4 magnet / shield，ax bomb_magnet / magnet_attract / magnet_order / magnet_pull / shield_bezier / shield_exit / shield_missile / shield_radius），因为 o 的三个开关同时关掉了 HEAD 里的整个护盾包；在 HEAD exe 上带同样三个开关重跑这 10 局（e190v1），CRC 和本包 o 逐一相同，即开关全 = 1 时本包 = HEAD。加载日志新错误 0。
+- **记录**：claude_docs/pkg_shield_1206.md 第 14 节；E178 设计，E190（Claude Code 主会话）施工，12-07。
+
 ### 红警 3 · 小项包（E179 misc，施工计划第 4 号；NBM-16）：导弹 / 手里剑超程自爆
 - **现象**：导弹 / 手里剑追不上就一直追（原版飞过 MaxDistanceToTravel 就地自爆）。
 - **原因**：原版 BezierProjectile 每帧累加路程，超过 MaxDistanceToTravel 就引爆并放 MaxDistanceReachedFX（6E1190 / 7D8670，E1）；我们没读这个键。
