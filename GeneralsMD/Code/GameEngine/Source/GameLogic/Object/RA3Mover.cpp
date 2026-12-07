@@ -320,6 +320,20 @@ void RA3Mover::ra3StartMove( Object *obj )
 	AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	if (ai != nullptr && hoverFlyOn( obj, ai->getCurLocomotor() ))
 		ai->ra3MoverForHold()->ra3H0Renew();
+	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e; R48A-19, E2 + E1: 6FAA30 clears Loc64 0x2000 for every locomotor) any other
+	// unit with a mover: its h0 dropped from the frame after its path came in (step). GGC_RA3_MOVER_H0_CLEAR_OLD=1: not, as before
+	else if (ai != nullptr && ai->getRA3Mover() != nullptr && h0ClearOn( obj ))
+		ai->getRA3Mover()->ra3H0Renew();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E197 12-07, the miner's facing 8e; see RA3Mover.h): a rules-4 game, GGC_RA3_MOVER_H0_CLEAR_OLD unset */
+Bool RA3Mover::h0ClearOn( const Object *obj )
+{
+	if (obj == nullptr || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVER_H0_CLEAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVER_H0_CLEAR_OLD")[0] == '1';
+	return !old;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -657,6 +671,18 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 		m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE;
 		m_h0Renew = FALSE;
 	}
+	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e: DG6-8 / PT6-7 / U-1; R48A-19, E2 + E1: 6FAA30 is every locomotor's; R48T-10,
+	// E3: the frame rule of the HOVER fliers above, a path put in at frame F keeps the old h0 at F) any other unit on this mover: the same.
+	// Its 2-point paths (one segment: 7159F0 clears it only off the first node) kept the h0 of an older path: the miner's first steps out
+	// of the refinery and at the exit turned toward that facing and back, +24 +24 -24 -24 degrees (e157d / e167b, E3; the original's 1922
+	// in t35d drives straight on, E3). STAND-IN: the frame rule is the aircraft's (E3 for HOVER fliers only); whether a ground unit's 86
+	// comes in the frame its path does (the original's line query at an exit: 37 / 86 in the same update) is not known here: the calibration
+	// compares the miner with the original's 1922 (cmp19). GGC_RA3_MOVER_H0_CLEAR_OLD=1: not (ra3StartMove marks none then)
+	if (m_h0Renew && frame > m_pathFrame && h0ClearOn( obj ))
+	{
+		m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE;
+		m_h0Renew = FALSE;
+	}
 	RA3MoverGameEnv env;
 	// 7DCFD0: the goal is the point the speed it wants ahead on the path (691A70), the rest of the way measured from there
 	// (68C720) plus the AI's extra (AI392)
@@ -696,6 +722,11 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 		m_loco.flags |= (unsigned)RA3_LOCO_NO_END_BRAKING;
 	else
 		m_loco.flags &= ~(unsigned)RA3_LOCO_NO_END_BRAKING;
+	// OpenCNC (rules 4, E197 12-07; a log only, GGC_RA3_MOVER_LOG) the h0 this step interpolates its first segment's facing from (held:
+	// Loc64 0x2000 on) as it starts
+	if (logs(obj))
+		fprintf(stderr, "[moverh0] f%u %u held %d h0 %.9g facing %.9g renew %d pathframe %u\n", frame, (unsigned)obj->getID(),
+			(m_loco.flags & RA3_LOCO_START_ANGLE) ? 1 : 0, m_loco.startAngle, o.angle, (int)m_h0Renew, m_pathFrame);
 	RA3MoverStep::run( m_path, m_loco, p, o, goal.pos, remaining, desiredSpeed, env );
 	if (queued > 0 && RA3Push::logs( obj ))
 		RA3Push::logConsume( obj, queued, queue->count(), m_loco.disturbance );

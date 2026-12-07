@@ -3417,6 +3417,13 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 		if (AIUpdateInterface *ai = obj->getAI())
 			if (RA3Mover *mover = ai->getRA3Mover())
 				mover->ra3HoverStop();
+	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e; R48A-19, E2: 7D8120 -> 778800 clears Loc64 0x2000 for every locomotor) any unit
+	// with a mover: the facing 7159F0 took at its path's first node dropped (its next path takes the facing it has then); speed and
+	// braking as they were. GGC_RA3_MOVER_H0_CLEAR_OLD=1: only the HOVER fliers' above, as before
+	if (RA3Mover::h0ClearOn(obj))
+		if (AIUpdateInterface *ai = obj->getAI())
+			if (RA3Mover *mover = ai->getRA3Mover())
+				mover->ra3H0Drop();
 
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
 	setFlag(IS_BRAKING, false);

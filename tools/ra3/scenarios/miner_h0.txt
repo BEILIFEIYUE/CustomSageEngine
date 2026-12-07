@@ -1,0 +1,111 @@
+# miner_h0 (E197 12-07, the 12-07 order's 8e, the miner's facing: DG6-8 = PT6-7 = U-1; diag/e197/mover/s_mover_h0.py,
+# GGC_RA3_MOVER_H0_CLEAR_OLD; R48A-19 (r48_result_A (continued) 5-3): Loc64 0x2000 set only by 7159F0 at a path's first node, cleared
+# only by 7159F0 off it, 6FAA30 (86's / AIInternalMoveTo's enter) and 778800 (7D8120), E2 + E1; R48T-10 frame rule, E3).
+# miner_t19's set-up: the original's test19-2 refinery (Burnt-Out Paradise, the replay's order f718: AlliedRefinery at (3676.11,
+# 757.45), -0.7854 rad) alone, its free miner's trips. The original's 1922 (t35d, E3) drives each leg straight: -46.4 deg out of the
+# refinery, -44.3 on from the exit bone, no swing. Rules 4, as the original: each new 2-point path's first steps keep the leg's
+# facing (within 2 deg) and turn a few degrees a frame at most. GGC_RA3_MOVER_H0_CLEAR_OLD=1 (the HEAD): the h0 of an older path,
+# +24 +24 -24 -24 deg at each (e157d / e167b: logic f139..142 out of the refinery and f153..156 at the exit, trip 2; +151 a trip).
+# Windows (e197ca1, GGC_RA3_MOVER_LOG=1 [mover] lines; a scenario frame t sees logic frame t + 2): out of the refinery logic
+# 139 + 151 (k - 2) .. + 3, on from the exit bone 153 + 151 (k - 2) .. + 3. New: -45 there, at most 0.5 deg a frame (the exit leg
+# -45 -> -44.3 over three frames; out of the refinery the first frame has the turntable's last 6-degree step). =1: 24 deg at the
+# first and third frame (e197ca1 / ca2 / ca3). Map: -ra3skirmish map_mp_6_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: spawn rf me AlliedRefinery at 3676.11 757.45 facing 315
+0: find nd OreNode at 3803 630
+0: report nd
+30: find m AlliedMiner near rf 0 0
+31: measure m
+every 151: report m
+# trip 2, out of the refinery
+137: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 6.5   # (the turntable's last 6-degree step, as the original's 1922 f912)
+137: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+138: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+138: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+139: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+139: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+140: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+140: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+137: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+139: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+# trip 2, on from the exit bone
+151: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+151: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+152: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+152: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+153: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+153: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+154: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+154: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+151: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+153: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+# trip 3, out of the refinery
+288: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 6.5   # (the turntable's last 6-degree step, as the original's 1922 f912)
+288: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+289: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+289: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+290: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+290: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+291: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+291: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+288: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+290: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+# trip 3, on from the exit bone
+302: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+302: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+303: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+303: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+304: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+304: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+305: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+305: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+302: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+304: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+# trip 4, out of the refinery
+439: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 6.5   # (the turntable's last 6-degree step, as the original's 1922 f912)
+439: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+440: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+440: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+441: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+441: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+442: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+442: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+439: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+441: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+# trip 4, on from the exit bone
+453: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+453: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+454: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+454: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+455: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+455: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+456: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+456: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+453: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+455: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+# trip 5, out of the refinery
+590: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 6.5   # (the turntable's last 6-degree step, as the original's 1922 f912)
+590: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+591: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+591: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+592: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+592: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+593: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+593: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -45
+590: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+592: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+# trip 5, on from the exit bone
+604: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+604: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+605: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+605: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+606: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+606: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+607: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn <= 1
+607: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect m facing = -44
+604: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+606: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect m frameturn >= 20
+1000: quit

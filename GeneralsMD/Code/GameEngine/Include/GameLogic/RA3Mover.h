@@ -102,6 +102,13 @@ public:
 	/// Locomotor::startMove): its h0 dropped from the frame after its path came in (R48T-10, E3)
 	static void ra3StartMove( Object *obj );
 	void ra3H0Renew() { m_h0Renew = TRUE; }
+	/// OpenCNC (rules 4, E197 12-07, the miner's facing 8e: DG6-8; R48A-19, E2 + E1: 6FAA30's and 778800's clears of Loc64 0x2000 are
+	/// every locomotor's) every unit with a mover, not only the HOVER fliers: ra3StartMove marks its h0 to be dropped (step: from the frame
+	/// after its path came in), the arrival drops it (ra3H0Drop). A Red Alert 3 game of rules 4. GGC_RA3_MOVER_H0_CLEAR_OLD=1: only the
+	/// HOVER fliers (hoverFlyOn), as before
+	static Bool h0ClearOn( const Object *obj );
+	/// (E197 12-07; 7D8120 -> 778800, E2) the facing 7159F0 took at its path's first node dropped; its speed and braking kept
+	void ra3H0Drop() { m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE; }
 	/// (the aircraft move package, STAND-IN; t47q-a 983 f1785, E3: its first path step after the take-off from 7.5, the speed
 	/// 777DC0 braked to at the top) the speed its next step starts from, when that step comes within two frames
 	void ra3CarrySpeed( Real speed );
