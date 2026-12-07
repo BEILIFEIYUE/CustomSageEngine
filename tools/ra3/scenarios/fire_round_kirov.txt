@@ -1,0 +1,31 @@
+# fire_round_kirov (E192 12-07; the fire round package: claude_docs/pkg_fireround_1207.md 7-1; r48_result_A 1, E1 + E2; R48T-2, E3:
+# t24's Kirov 1025 f5318 fired from where that frame's move put it, 2.000 on from its AI update's start; bomb_fall_t24's first drop
+# F=272 should be from x 1456.0, ours before 1453.97). Rules 4, as the original: bomb_fall_t24's Kirov at an enemy power plant; each
+# bomb dropped (its turret's weapon, SM-15) from where the Kirov is at that frame's end: shotlag 0.
+# GGC_RA3_FIRE_ROUND_OLD=1 (as before): dropped in its AI update, before its move: about a step (2.0) behind.
+# Process (the calibration's diag run, not lines here): GGC_RA3_FIRE_ROUND_LOG=1's "[fireround]" frames and GGC_RA3_EFFECTS=2's
+# "falls from": the bomb 0.443 ahead, 0 aside, 10.17 under the Kirov (R48T-2), its first step the frame after its drop (7BB870).
+# The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
+# Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn kv me SovietBomberAircraft near start -330 0 facing 0
+0: spawn pp enemy SovietPowerPlant near start 0 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 3: report kv pp
+120: measure kv vs pp
+130: kv attack pp
+268: expect kv shots = 1   # (e192ca1: the first drop at t 268 = logic 270)
+268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv distance at 1453.83 1983.94 < 0.05   # (e192ca1: the bomb dropped from 1453.83, 0.443 ahead: 1454.3; =1 from 1451.83)
+268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
+268: ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotlag > 1.9
+330: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
+330: ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotlag > 1.9
+330: expect kv shots >= 3
+330: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 313
+330: ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 314   # (e192ca2: o's fourth drop a frame later)
+320: expect pp dead   # (e192ca1: the third bomb goes off at t 319; d, o and c alike)
+451: quit

@@ -2179,6 +2179,8 @@ Bool bodyAimed( const Object *obj, const Coord3D *at )
 	return fabs( ThePartitionManager->getRelativeAngle2D( obj, at ) ) <= tolerance;
 }
 
+void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos );	// (rules 4, E192 12-07, FIRE_ROUND: below)
+
 /// (F3 stand-in 3) the firing. IDA round 21 A item 1 (fire21.c, E1): no Red Alert 3 state fires; each frame the weapon
 /// set (WeaponSetUpdate 6F7B30 -> each slot's 7AD200 -> 759DF0) gives a slot's weapon its fire request when (a) the slot
 /// has a target: a base slot the AI's (AI+1156; else the weapon set's), a turret slot its TurretAI's; (b) the owner's
@@ -2224,6 +2226,21 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 			ai->setTurretTargetPosition( tur, pos );
 		return;
 	}
+	// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; GGC_RA3_FIRE_ROUND_OLD) the target given (717480, the
+	// AI's part) above; the request and the shot are the weapon set's (759DF0 in 7AD200, phase 2: r48_result_A 1, E1 + E2): asked in
+	// the object's own AI update they are noted and run in the fire round after phase 2 (AIUpdateInterface::ra3RunFireRound); else now
+	if ( ai->ra3QueueWeaponSetFire( victim, pos ) )
+		return;
+	weaponSetFireNow( obj, victim, pos );
+}
+
+/// (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half, as it was: the owner's gates, the body's aim, the range, the move gate,
+/// the request, the PreFire and the shot; from weaponSetFire (now) or from the fire round (RA3FireRound::fireNow)
+void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
+{
+	Weapon *weapon = obj->getCurrentWeapon();
+	if ( weapon == nullptr )
+		return;
 	// OpenCNC (rules 4, E148 12-04, WP9; IDA round 21 A item 1: 759DF0's owner gate "status bit 5" = NO_ATTACK, E1; t26-j E3: a Tank
 	// Bounty Hunter in its hole (NO_ATTACK, IN_SPIDER_HOLE) does not fire, it reloads) no fire request while the owner has
 	// NO_ATTACK (Red Alert 3's, mirrored on the engine's). STAND-IN: a turret's weapon fires by its TurretAI (not gated here; no
@@ -9197,6 +9214,15 @@ namespace RA3AI
 Bool attackViewBlocked( Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker )
 {
 	return attackViewBlocker( obj, from, target, to, blocker, true );
+}
+}
+
+namespace RA3FireRound
+{
+/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half from the fire round (AIUpdateInterface::ra3RunFireRound)
+void fireNow( Object *obj, Object *victim, const Coord3D *pos )
+{
+	weaponSetFireNow( obj, victim, pos );
 }
 }
 

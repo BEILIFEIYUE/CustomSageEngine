@@ -1,0 +1,26 @@
+# fire_round_birth (E192 12-07; the fire round package: claude_docs/pkg_fireround_1207.md 4-5; 7BB870, E1: a new projectile's own update
+# wakes the frame after its making). Rules 4, as the original: a V4 launcher's rocket fired in the round (after phase 2) is made with
+# its modules appended once phase 2 has run: at that frame's end it is still at its launch point (its first step the next frame).
+# Before (=1, HEAD): made in phase 0, its phase-2 updates may run the same frame. FOUND (e192ca2): the rocket's frame, the count and
+# the damage are alike d / o / c here (the scenario tool cannot read a projectile's position: the birth itself is not seen).
+# The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
+# Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
+0: anchor at 1520 1980
+0: spawn v4 me SovietAntiStructureVehicle near start -480 -380 facing 90
+0: spawn pp enemy SovietPowerPlant near v4 0 330 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+8: measure v4 vs pp
+10: v4 attack pp
+every 1: within 10 80 report v4
+21: expect v4 shots = 1   # (e192ca2: counted from t 21 in d, o and c)
+20: expect v4 shots = 0
+20: expect objects SovietAntiStructureVehicleV4RocketProjectile = 1   # (e192ca2: the rocket there from t 20 in d, o and c)
+19: expect objects SovietAntiStructureVehicleV4RocketProjectile = 0
+21: ifr4new GGC_RA3_FIRE_ROUND_OLD expect v4 shotlag < 0.01
+120: expect pp health < 376   # (e192ca2: 375 in d, o and c)
+121: quit

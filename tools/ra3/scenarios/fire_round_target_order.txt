@@ -1,0 +1,40 @@
+# fire_round_target_order (E192 12-07; the fire round package: claude_docs/pkg_fireround_1207.md 7-1; r48_result_A 1 (b), E1: every
+# move before every shot, whatever the objects' order). Rules 4, as the original: two copies of one case far apart, the order of making
+# swapped: A the target made first, B the shooter first. A conscript squad (instant shots) holding its place fires at a Hammer driving
+# straight away across the edge of its range: the range is asked at the target's position after this frame's move in both copies, so
+# both shoot alike (the same shots, the same last frame). GGC_RA3_FIRE_ROUND_OLD=1 (as before): the target's move comes before or
+# after the shot by the making's order: the copies may differ (a frame, a shot). FOUND (e192ca2): d, o and c all alike; the two
+# copies differ from each other the same way in all three (the conscripts chase their Hammers: 5 / 6 shots, last t 47 / 137), so
+# the case does not tell the order apart here; kept as a guard (the values the same with or without the switches).
+# The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
+# Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ta enemy SovietAntiVehicleVehicleTech1 near start -300 -400 facing 0
+0: spawn sa me SovietAntiInfantryInfantry near ta -120 0 facing 0
+0: spawn sb me SovietAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn tb enemy SovietAntiVehicleVehicleTech1 near sb 120 0 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+4: ta stop
+4: tb stop
+8: measure sa vs ta
+8: measure sb vs tb
+10: sa attack ta
+10: sb attack tb
+40: ta move near ta 300 0   # (once both have fired a while)
+40: tb move near tb 300 0
+every 3: report sa ta sb tb
+150: expect sa shots = 5
+150: expect sb shots = 6
+150: expect sa shotframe = 47
+150: expect sb shotframe = 137
+150: expect ta health > 536
+150: expect ta health < 536.5
+150: expect tb health > 533
+150: expect tb health < 534
+150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sa shots >= 1
+150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sb shots >= 1
+151: quit

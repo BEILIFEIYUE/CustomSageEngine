@@ -3544,6 +3544,7 @@ void GameLogic::ra3ClearUpdateArrays()
 		}
 		arr.clear();
 	}
+	m_ra3FireQueue.clear();	// (rules 4, E192 12-07, FIRE_ROUND)
 }
 
 void GameLogic::ra3UpdatePhases(UnsignedInt now)
@@ -3600,6 +3601,34 @@ void GameLogic::ra3UpdatePhases(UnsignedInt now)
 			ra3RemoveUpdate(u);
 			ra3AppendUpdate(u, -1);
 		}
+		// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) phase 2 run (and its forever ones moved): the fire round
+		if (p == 2)
+			ra3FireRound(now);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; r48_result_A 1, E1 + E2; R48T-1..4, E3) the round after
+/// phase 2: each object whose AI update (phase 0) noted firing runs it once (AIUpdateInterface::ra3RunFireRound), by id (STAND-IN for its
+/// weapon set's place in phase 2's array: its making's order, but for a removal's last-into-the-gap). The modules of the projectiles it
+/// makes are appended after phase 2 has run: they first run next frame (7BB870's wake + 1). STAND-IN: the round as a whole after phase
+/// 2 (the original's weapon set runs among phase 2's updates: a projectile made before it moves before the shot). Nothing noted with
+/// GGC_RA3_FIRE_ROUND_OLD=1: empty
+void GameLogic::ra3FireRound(UnsignedInt now)
+{
+	if (m_ra3FireQueue.empty())
+		return;
+	(void)now;
+	std::vector<ObjectID> q;
+	q.swap(m_ra3FireQueue);
+	std::sort(q.begin(), q.end());
+	q.erase(std::unique(q.begin(), q.end()), q.end());
+	for (size_t k = 0; k < q.size(); ++k)
+	{
+		Object *obj = findObjectByID(q[k]);
+		AIUpdateInterface *ai = obj != nullptr && !obj->isDestroyed() ? obj->getAI() : nullptr;
+		if (ai != nullptr)
+			ai->ra3RunFireRound();
 	}
 }
 
@@ -5917,6 +5946,7 @@ void GameLogic::prepareLogicForObjectLoad()
 // ------------------------------------------------------------------------------------------------
 void GameLogic::xfer( Xfer *xfer )
 {
+	DEBUG_ASSERTCRASH(m_ra3FireQueue.empty(), ("the fire round's queue is not empty at a save (E192 FIRE_ROUND: it lives inside a frame)"));
 
 	// version
 #if RETAIL_COMPATIBLE_XFER_SAVE

@@ -3972,6 +3972,7 @@ Bool Weapon::privateFireWeapon(
 		}
 
 		m_lastFireFrame = now;
+		m_ra3ShotFrom = *sourceObj->getPosition();	// (E192 12-07, FIRE_ROUND test aid: ra3LastShotFrom; reads only)
 		s_ra3FiringWeapon = ra3FiringBefore;	// (E145 12-04, WPN-2)
 		s_ra3FireScalar = ra3ScalarBefore;	// (E145 12-04, BHR-2)
 		// (IDA round 14, 14.2.4) the shots at this target since the unit began aiming (a PER_TARGET weapon's history)

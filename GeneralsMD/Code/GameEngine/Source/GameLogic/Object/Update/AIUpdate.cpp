@@ -1866,8 +1866,18 @@ UpdateSleepTime AIUpdateInterface::update()
 			}
 		}
 	};
+	// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; GGC_RA3_FIRE_ROUND_OLD) nothing fires in this update:
+	// what would is noted (below) and run in GameLogic's round after phase 2 (ra3RunFireRound), from where this frame's move put it
+	// (r48_result_A 1, E1 + E2: 7D9F10 has no firing; R48T-1, E3: every shot after every AI update)
+	const Bool ra3FireOn = ra3FireRoundOn(self);
+	if (ra3FireOn)
+		ra3FireRoundClear();
 	const Bool turretsFirstOld = GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD")[0] == '1';
 	const Bool turretsFirst = !turretsFirstOld && OpenCNCRules::ruleSetOf(self) == OpenCNCRules::RULESET_RA3;
+	// (FIRE_ROUND; SM-15, r34 E / r48_result_A 1: 7AD3C0 runs the turret's AI 838150 in the weapon set, after every move) in the round
+	if (ra3FireOn)
+		m_ra3FireTurrets = turretsFirst && turretsMayAct();
+	else
 	if (turretsFirst && turretsMayAct())
 		updateTurrets();
 
@@ -1960,6 +1970,13 @@ UpdateSleepTime AIUpdateInterface::update()
 		// GGC_RA3_CLIP77_END_OLD=1: after the deadline, as before
 		const Bool ra3ClipDue = m_ra3BusyClipUntil != 0 && m_ra3BusyClipUntil == m_ra3BusyUntil && ra3Now >= m_ra3BusyUntil;
 		ra3ClipCheckAfter = ra3ClipDue && ra3ClipFiresOn();
+		// OpenCNC (rules 4, E192 12-07, FIRE_ROUND; GGC_RA3_FIRE_ROUND_CLIPBACK_OLD; the coordinator 12-07) a clip's deadline with no shot to
+		// come (742510 in the weapon set, phase 2, E1: 77 off there, after this AI update; the kept command at the next one, 7DA034): not
+		// here, in the round (ra3RunFireRound's step 4), the command a frame later. CLIPBACK_OLD=1: here, as before
+		if (ra3FireOn && ra3ClipDue && !ra3ClipCheckAfter && !(ra3Now > m_ra3BusyUntil) &&
+			!(GGC_LOGIC_ENV("GGC_RA3_FIRE_ROUND_CLIPBACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_FIRE_ROUND_CLIPBACK_OLD")[0] == '1'))
+			m_ra3ClipCheckDue = TRUE;
+		else
 		if (m_ra3BusyUntil != 0 && (ra3Now > m_ra3BusyUntil || (ra3ClipDue && !ra3ClipCheckAfter)))
 		{
 			m_ra3BusyUntil = 0;
@@ -1981,6 +1998,9 @@ UpdateSleepTime AIUpdateInterface::update()
 		subMachineSleep = UPDATE_SLEEP_NONE;
 		// (S-A1 v3, B2; R34-04, E1+E2: a TEMPORARILY_BUSY unit's AI update, moving, firing and the stored command, does not
 		// run; STAND-IN: its physics and weapon set run on, the mover not stepped, STOP_DRIFT clears its velocity)
+		// (FIRE_ROUND) a frozen unit's turrets (run above, before: R34-04's STAND-IN, its weapon set runs on) in the round too
+		if (ra3FireOn && ra3FrozenNow())
+			ra3FireRoundEnqueue();
 		if (ra3FrozenNow())
 			return UPDATE_SLEEP_NONE;
 	}
@@ -1996,6 +2016,16 @@ UpdateSleepTime AIUpdateInterface::update()
 	// at the first AI update after 7 ended (ra3LeftFactory), before the machine: a power's order through its module, a command
 	// given back below (ra3GiveKeptCommand). While 93, 77 or the frozen time is on again it waits; a busy time's end gives it
 	// itself (above)
+	// OpenCNC (rules 4, E192 12-07, FIRE_ROUND; GGC_RA3_FIRE_ROUND_CLIPBACK_OLD) a clip's busy time the round ended (AP2-4's check after the
+	// shots): what was kept meanwhile is given at this next AI update (742510 takes 77 off in the weapon set, phase 2; the kept command
+	// runs at the next 7D9F10, 7DA034). Set by the round only
+	if (m_ra3GiveKeptNextUpdate)
+	{
+		m_ra3GiveKeptNextUpdate = FALSE;
+		if (m_ra3BusyUntil == 0 && m_ra3FreezeUntil == 0 && !getObject()->isEffectivelyDead())
+			ra3GiveKeptCommand();
+		subMachineSleep = UPDATE_SLEEP_NONE;
+	}
 	if (m_ra3GiveKeptAfterExit)
 	{
 		static const Int ra3Ignore77 = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
@@ -2071,6 +2101,10 @@ UpdateSleepTime AIUpdateInterface::update()
 	// to fire again (above): its machine has run; no shot came (the deadline not moved on: the bomber past its target) -> over
 	// now (742510's exit with no fire asked for: 77 off on the deadline's frame), the command kept meanwhile given back now.
 	// GGC_RA3_CLIP77_END_OLD=1: never set (ra3NoteClipBusy)
+	// (FIRE_ROUND) the check after the shots: in the round, after its firing (ra3RunFireRound's step 4)
+	if (ra3FireOn)
+		m_ra3ClipCheckDue = m_ra3ClipCheckDue || ra3ClipCheckAfter;
+	else
 	if (ra3ClipCheckAfter && m_ra3BusyClipUntil != 0 && m_ra3BusyClipUntil == m_ra3BusyUntil && TheGameLogic->getFrame() >= m_ra3BusyUntil)
 	{
 		m_ra3BusyUntil = 0;
@@ -2107,6 +2141,17 @@ UpdateSleepTime AIUpdateInterface::update()
 	// FiringDuration, and the next shot's Fire, cooling down 0 frames, puts it on again in the same weapon update) IS_FIRING_WEAPON off on
 	// its deadline's frame, after the machine (a shot it fired now moved the deadline on: no frame without it while firing on).
 	// STAND-IN: a turret's weapon fires in its TurretAI's update, after this one (it may be off between the two on such a frame); not saved
+	// (FIRE_ROUND) off in the round, before its shots there (742510 takes 14 off, the next shot's Fire puts it on in the same weapon update)
+	if (ra3FireOn)
+	{
+		if (m_ra3Firing14Until != 0)
+		{
+			m_ra3Firing14Due = TRUE;
+			if (TheGameLogic->getFrame() < m_ra3Firing14Until)
+				subMachineSleep = UPDATE_SLEEP_NONE;
+		}
+	}
+	else
 	if (m_ra3Firing14Until != 0)
 	{
 		if (TheGameLogic->getFrame() >= m_ra3Firing14Until)
@@ -2254,11 +2299,24 @@ UpdateSleepTime AIUpdateInterface::update()
 	{
 		// If we are dead, don't let the turrets do anything anymore, or else they will keep attacking
 		// (OpenCNC S3-2: Red Alert 3's turrets ran before the machine)
+		if (ra3FireOn)
+			m_ra3FireTurrets = m_ra3FireTurrets || !turretsFirst;	// (FIRE_ROUND: GGC_RA3_FSM_TURRET_OLD=1's turrets in the round too)
+		else
 		if (!turretsFirst)
 			updateTurrets();
 
 		// OpenCNC: Red Alert 3's weapon slots fire at the same time: while attacking, the slots besides the
 		// current weapon fire at the victim whenever they are ready (WeaponSet::fireIndependentWeapons)
+		// (FIRE_ROUND) the other slots in the round, at the victim it has then
+		if (ra3FireOn)
+		{
+			if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft && getCurrentVictim() != nullptr)
+			{
+				m_ra3FireIndependent = TRUE;
+				subMachineSleep = UPDATE_SLEEP_NONE;
+			}
+		}
+		else
 		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft)
 			if (Object *victim = getCurrentVictim())
 			{
@@ -2333,6 +2391,15 @@ UpdateSleepTime AIUpdateInterface::update()
 	// (G-17) 7 ended in this update with a command kept: the next frame's update gives it (ra3LeftFactory)
 	if (m_ra3GiveKeptAfterExit)
 		subMachineSleep = UPDATE_SLEEP_NONE;
+
+	// (FIRE_ROUND) anything noted: to the round (GameLogic::ra3FireRound); the turrets' sleep of their last round kept (STAND-IN: the
+	// original's weapon set never sleeps; ours, as before, not while the AI sleeps)
+	if (ra3FireOn)
+	{
+		if (m_ra3FireTurrets && m_ra3TurretSleepLast < subMachineSleep)
+			subMachineSleep = m_ra3TurretSleepLast;
+		ra3FireRoundEnqueue();
+	}
 
 	m_isInUpdate = FALSE;
 
@@ -5458,6 +5525,138 @@ Bool AIUpdateInterface::ra3FiringStatusOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FIRING_STATUS_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+namespace RA3FireRound { void fireNow( Object *obj, Object *victim, const Coord3D *pos ); }	// (RA3FsmTable.cpp: weaponSetFire's half)
+
+Bool AIUpdateInterface::ra3FireRoundOn( const Object *obj )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FIRE_ROUND_OLD");
+	return obj != nullptr && !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game() && TheGlobalData->m_ra3Only &&
+		TheGameLogic->ra3FireRoundRuns();
+}
+
+void AIUpdateInterface::ra3FireRoundClear()
+{
+	m_ra3FireTurrets = FALSE;
+	m_ra3FireSet = FALSE;
+	m_ra3FireIndependent = FALSE;
+	m_ra3ClipCheckDue = FALSE;
+	m_ra3Firing14Due = FALSE;
+	m_ra3FireHasPos = FALSE;
+	m_ra3FireVictimID = INVALID_ID;
+}
+
+void AIUpdateInterface::ra3FireRoundEnqueue()
+{
+	if (m_ra3FireTurrets || m_ra3FireSet || m_ra3FireIndependent || m_ra3ClipCheckDue || m_ra3Firing14Due)
+		TheGameLogic->ra3FireQueuePush(getObject()->getID());
+}
+
+Bool AIUpdateInterface::ra3QueueWeaponSetFire( Object *victim, const Coord3D *pos )
+{
+	if (!m_isInUpdate || !ra3FireRoundOn(getObject()))
+		return FALSE;
+	m_ra3FireSet = TRUE;
+	m_ra3FireVictimID = victim != nullptr ? victim->getID() : INVALID_ID;
+	m_ra3FireHasPos = victim == nullptr && pos != nullptr;
+	if (m_ra3FireHasPos)
+		m_ra3FirePos = *pos;
+	return TRUE;
+}
+
+void AIUpdateInterface::ra3RunFireRound()
+{
+	Object *obj = getObject();
+	const Bool turrets = m_ra3FireTurrets, set = m_ra3FireSet, indep = m_ra3FireIndependent, clip = m_ra3ClipCheckDue;
+	const Bool f14 = m_ra3Firing14Due, hasPos = m_ra3FireHasPos;
+	const ObjectID victimID = m_ra3FireVictimID;
+	const Coord3D firePos = m_ra3FirePos;
+	ra3FireRoundClear();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// (4-4; R48A-16, E2: 6F7B30's mask 0x8; R48T-13, E3: no weapon set update while disabled) dead, or disabled by anything but HELD:
+	// the whole round skipped this frame (not asleep: it comes again with its next AI update)
+	const Bool mayRun = MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( obj->getDisabledFlags() );
+	static const Bool s_log = getenv("GGC_RA3_FIRE_ROUND_LOG") != nullptr && getenv("GGC_RA3_FIRE_ROUND_LOG")[0] == '1';
+	if (s_log)
+		fprintf(stderr, "[fireround] f%u %u %s turrets %d set %d indep %d clip %d f14 %d from %.4f %.4f %.4f%s\n", now,
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), (int)turrets, (int)set, (int)indep, (int)clip, (int)f14,
+			obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z,
+			obj->isEffectivelyDead() ? " (dead: skipped)" : mayRun ? "" : " (disabled: skipped)");
+	if (obj->isEffectivelyDead() || !mayRun)
+		return;
+	// 1 (742510: 14 off once its FiringDuration is over, before the next shot's Fire) as update() did after its machine
+	if (f14 && m_ra3Firing14Until != 0 && now >= m_ra3Firing14Until)
+	{
+		if (m_ra3Firing14Owns)
+			obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
+		if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
+			fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON off%s (the fire round)\n", now, (unsigned)obj->getID(),
+				obj->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
+		m_ra3Firing14Until = 0;
+		m_ra3Firing14Owns = FALSE;
+	}
+	// 2 the base slot: 759DF0's request and its weapon's own machine (weaponSetFire's half, unchanged), at the victim (by its id: gone,
+	// no shot) or the point noted; then the slots firing at the same time (fireIndependentWeapons) at the victim it has now
+	if (set)
+	{
+		Object *victim = victimID != INVALID_ID ? TheGameLogic->findObjectByID(victimID) : nullptr;
+		if (victim != nullptr || (victimID == INVALID_ID && hasPos))
+			RA3FireRound::fireNow(obj, victim, victim != nullptr ? nullptr : &firePos);
+	}
+	if (indep && !obj->isEffectivelyDead() && obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
+		if (Object *victim = getCurrentVictim())
+			obj->fireIndependentWeapons(victim);
+	// 3 the turrets (SM-15: 7AD3C0 runs the turret's AI 838150, then the slot's 7AD200): they turn and fire from here; their sleep kept
+	// for the AI's (update(): at most this), and the AI woken sooner when they ask
+	if (turrets && !obj->isEffectivelyDead())
+	{
+		UpdateSleepTime ts = UPDATE_SLEEP_FOREVER;
+		for (int t = 0; t < MAX_TURRETS; ++t)
+		{
+			if (m_turretAI[t])
+			{
+				const UpdateSleepTime tmp = m_turretAI[t]->updateTurretAI();
+				if (tmp < ts)
+					ts = tmp;
+			}
+		}
+		m_ra3TurretSleepLast = ts;
+		if (ts < getWakeFrame())
+			setWakeFrame(obj, ts);
+	}
+	// 4 AP2-4's check after the shots (update() did it after its machine): no shot moved the deadline on -> its busy time over now.
+	// The command kept meanwhile: at the next AI update (GGC_RA3_FIRE_ROUND_CLIPBACK_OLD=1: given here, as before after the machine)
+	if (clip && m_ra3BusyClipUntil != 0 && m_ra3BusyClipUntil == m_ra3BusyUntil && now >= m_ra3BusyUntil)
+	{
+		m_ra3BusyUntil = 0;
+		m_ra3BusyClipUntil = 0;
+		m_ra3BusyOwnsIgnore = FALSE;
+		RA3SpecialAbilityUpdate::setNamedStatus(obj, "IGNORE_AI_COMMAND", FALSE);
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: busy time over after the fire round (a shot's deadline, no shot)\n", now,
+				(unsigned)obj->getID());
+		if (m_ra3FreezeUntil == 0)
+		{
+			const char *cb = GGC_LOGIC_ENV("GGC_RA3_FIRE_ROUND_CLIPBACK_OLD");
+			if (cb != nullptr && cb[0] == '1')
+				ra3GiveKeptCommand();
+			else
+				m_ra3GiveKeptNextUpdate = TRUE;
+		}
+		setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	}
+}
+
+void AIUpdateInterface::ra3FireRoundNeutralNote( const Object *obj, const char *where )
+{
+	static const Bool s_log = getenv("GGC_RA3_FIRE_ROUND_LOG") != nullptr && getenv("GGC_RA3_FIRE_ROUND_LOG")[0] == '1';
+	if (s_log && ra3FireRoundOn(obj))
+		fprintf(stderr, "[fireround] f%u %u %s: a Generals neutral attack state fires in the AI update (%s)\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), where);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -5830,6 +5830,7 @@ StateReturnType AIAttackFireWeaponState::update()
     // that lookl like the //LINKED TURRETS// block, below
 
 
+		AIUpdateInterface::ra3FireRoundNeutralNote(obj, "AIAttackFireWeaponState, an object");	// (rules 4, E192 12-07, FIRE_ROUND 4-6: a census)
 		obj->fireCurrentWeapon(victim);
 
 		//Kris: October 21, 2003 - Patch 1.01
@@ -5877,6 +5878,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	else
 	{
 
+		AIUpdateInterface::ra3FireRoundNeutralNote(obj, "AIAttackFireWeaponState, a point");	// (rules 4, E192 12-07, FIRE_ROUND 4-6: a census)
     if( getMachineOwner()->getAI()->areTurretsLinked() ) //LINKED TURRETS
     {
       // it doesn;t matter which weapon slot is locked, current or whatever

@@ -837,6 +837,23 @@ public:
 	void ra3NoteFiring( UnsignedInt until );
 	/// (10D) rules 4 and GGC_RA3_FIRING_STATUS_OLD not 1
 	static Bool ra3FiringStatusOn();
+	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; r48_result_A 1, E1 + E2; R48T-1..4, E3) the original
+	/// fires in the weapon set's update (6F7B30, phase 2), after every object's AI update and move (7D9F10 writes the position at once):
+	/// no AI state fires. Ours: the AI update (phase 0) notes what it would fire (the turrets, weaponSetFire's request, the independent
+	/// slots, the AP2-4 check after the machine, IS_FIRING_WEAPON's end) and GameLogic runs it in a round after phase 2
+	/// (ra3RunFireRound), where our positions are written (physics, RA3Mover's pose). A Red Alert 3 game of rules 4 with Red Alert 3's
+	/// update order (GameLogic::ra3FireRoundRuns). GGC_RA3_FIRE_ROUND_OLD=1: never (fired in the AI update, as before)
+	static Bool ra3FireRoundOn( const Object *obj );
+	/// (FIRE_ROUND) weaponSetFire's firing half asked in this object's own AI update: noted for the round (the last of the frame wins:
+	/// a slot asks once a frame) and TRUE; else FALSE (fire now, as before)
+	Bool ra3QueueWeaponSetFire( Object *victim, const Coord3D *pos );
+	/// (FIRE_ROUND) GameLogic's round after phase 2: this object's noted firing in the order of the original's slot update (7AD200 /
+	/// 7AD3C0): IS_FIRING_WEAPON's end, the base slot (weaponSetFire's half, then the independent slots), the turrets (838150, then
+	/// 7AD200: SM-15), the AP2-4 check. Skipped (that frame only) while dead or disabled by anything but HELD (6F7B30's mask 0x8:
+	/// R48A-16, E2; R48T-13, E3)
+	void ra3RunFireRound();
+	/// (FIRE_ROUND, 4-6) a Generals neutral attack state fires in the AI update under the round: GGC_RA3_FIRE_ROUND_LOG=1 logs it (a census)
+	static void ra3FireRoundNeutralNote( const Object *obj, const char *where );
 	/// (the BUSY package, B2; I34's reading of 7BBFD0 / 7AE860 with 8, STAND-IN till IDA R34-04) frozen after its trigger
 	/// (the original: DISABLED TEMPORARILY_BUSY till the frame until; ours: no disabled bit, a deadline that keeps commands
 	/// as the original keeps a disabled unit's, 787500 / 6EFEA0, and runs the kept one at the end)
@@ -1254,6 +1271,20 @@ private:
 	Bool                m_ra3Firing14Owns = FALSE;  ///< (10D) it was off when ra3NoteFiring put it on (so it may take it off)
 	UnsignedInt			m_ra3BusyClipUntil = 0;	///< (rules 4, E103 AP2-4) see ra3NoteClipBusy (0: none; not saved, not in the CRC)
 	Int				m_ra3BusyClipSlot = -1;	///< (rules 4, E103 AP2-4) its weapon's slot
+	// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) what this frame's AI update left to the fire round (ra3RunFireRound): written in phase 0,
+	// used and cleared in the same frame's round (saves come between frames): not saved, not in the CRC
+	Bool				m_ra3FireTurrets = FALSE;
+	Bool				m_ra3FireSet = FALSE;
+	Bool				m_ra3FireIndependent = FALSE;
+	Bool				m_ra3ClipCheckDue = FALSE;
+	Bool				m_ra3Firing14Due = FALSE;
+	Bool				m_ra3FireHasPos = FALSE;
+	ObjectID			m_ra3FireVictimID = INVALID_ID;
+	Coord3D				m_ra3FirePos = { 0.0f, 0.0f, 0.0f };
+	UpdateSleepTime		m_ra3TurretSleepLast = UPDATE_SLEEP_NONE;	///< (FIRE_ROUND) the turrets' sleep at its last round (the AI's at most that)
+	Bool				m_ra3GiveKeptNextUpdate = FALSE;	///< (FIRE_ROUND, CLIPBACK) the round ended AP2-4's busy time: the kept command next update
+	void ra3FireRoundClear();
+	void ra3FireRoundEnqueue();
 	const SpecialPowerTemplate *m_ra3KeptPower = nullptr;	///< (S-A2, K) see ra3KeepPowerOrder (not saved, not in the CRC)
 	ObjectID			m_ra3KeptPowerTarget = INVALID_ID;
 	Bool				m_ra3KeptPowerAtPos = FALSE;

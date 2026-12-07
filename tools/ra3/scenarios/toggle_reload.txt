@@ -31,7 +31,10 @@ timebase: 15
 # the Guardian: its painter on at 100 (fires at once: no clip), off at 148 (its cannon reloaded from 148: B-1, it was loaded)
 100: gd ability RA3_SpecialPower_ToggleTargetPainter
 100: measure gd
-104: expect gd shots = 0
+# (E192 12-07, the fire round package; e192dg2) the request judged after phase 2: the first shot after the painter's switch at +3
+# (before +4); toward the original's +2 (test26, E3, above). GGC_RA3_FIRE_ROUND_OLD=1: as before
+104: ifr4old GGC_RA3_FIRE_ROUND_OLD expect gd shots = 0
+104: ifr4new GGC_RA3_FIRE_ROUND_OLD expect gd shots = 1
 105: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
 148: gd ability RA3_SpecialPower_ToggleTargetPainter
 148: measure gd

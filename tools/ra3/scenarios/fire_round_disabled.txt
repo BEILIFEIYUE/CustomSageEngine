@@ -1,0 +1,40 @@
+# fire_round_disabled (E192 12-07; the fire round package: claude_docs/pkg_fireround_1207.md 4-4; R48A-16, E2: WeaponSetUpdate's
+# mask 0x8, HELD only; R48T-13, E3: no weapon set update on the frames a unit is disabled). Rules 4, as the original: two Guardian tanks
+# attacking enemy Hammers that drive across their front. g1 is EMPed for 20 frames: its turret stands still and it fires nothing
+# (the round skipped each frame, not asleep); g2 is HELD for 20 frames: it turns and fires on. Before (=1): the same (the AI update
+# does not run while EMPed: a guard of the rule).
+# The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
+# Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
+0: anchor at 1520 1980
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -450 -150 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near g1 -50 -180 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -100 -150 facing 0
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near g2 -50 -180 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+4: t1 stop
+4: t2 stop
+8: measure g1 vs t1
+8: measure g2 vs t2
+10: g1 attack t1
+10: g2 attack t2
+20: t1 move near t1 200 0
+20: t2 move near t2 200 0
+40: g1 disable EMP 20
+40: g2 disable HELD 20
+every 2: report g1 t1 g2 t2
+every 1: within 41 59 expect g1 disabled EMP
+every 1: within 38 62 report g1 g2
+every 1: within 41 59 expect g1 shots = 1   # (e192ca2: its one shot at t 17; its next, due at 47, not fired)
+every 1: within 41 59 ifr4new GGC_RA3_FIRE_ROUND_OLD expect g1 turret = -74   # (e192ca2: standing still)
+every 1: within 41 59 ifr4old GGC_RA3_FIRE_ROUND_OLD expect g1 turret = -76
+59: expect g2 shots = 2   # (e192ca2: HELD, its second shot at t 47 as due)
+71: ifr4new GGC_RA3_FIRE_ROUND_OLD expect g1 shots = 2   # (e192ca2: d fires again at t 70 as the EMP ends; o at 71)
+72: ifr4old GGC_RA3_FIRE_ROUND_OLD expect g1 shots = 2
+71: ifr4old GGC_RA3_FIRE_ROUND_OLD expect g1 shots = 1
+90: expect g2 shots = 3
+91: quit

@@ -1,0 +1,39 @@
+# fire_round_turret (E192 12-07; the fire round package, SM-15: claude_docs/pkg_fireround_1207.md 7-1; r34 E / r48_result_A 1, E1:
+# 7AD3C0 runs the turret's AI 838150 in the weapon set, after every move; round 24 D 24.7: the request a frame before the shot). Rules
+# 4, as the original: a Hammer told to attack an enemy Hammer at its side (90 degrees from its facing, in range): its turret turns in
+# the round, on the target the machine gave it the same frame (before: the next frame's turrets-first update), so its first request and
+# shot may come a frame sooner (finishattack's "+3" chain, r24 D 24.7). The turret's angle each frame and the first shot's frame.
+# FOUND (e192ca1 / ca2): the angles are alike, but the first shot comes a frame LATER in d (t 16 against 15): a Hammer standing
+# still fires from its unit's machine in the AI update, which sees the turret on target only the frame after the round turned it;
+# left for the coordinator (the lines hold what we do now).
+# GGC_RA3_FIRE_ROUND_OLD=1 (as before): the turrets first in the AI update (S3-2).
+# The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
+# Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -500 -300 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near h1 0 120 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+4: e1 stop
+8: measure h1 vs e1
+10: h1 attack e1
+every 1: within 10 40 report h1 e1
+12: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 24
+14: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 72
+16: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 90
+12: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 24
+14: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 72
+16: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 90
+60: expect h1 shots >= 1
+60: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 shotframe >= 0
+17: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 shots = 1   # (e192ca1..3: FIRING from t 16, counted at 17, the hit at 18; its turret on the target at 15)
+16: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 shots = 0
+17: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 shots = 1   # (e192ca1: FIRING from t 15, the hit at 17: a frame before d; the count shows at 17 in both)
+17: ifr4old GGC_RA3_FIRE_ROUND_OLD expect e1 health < 550
+17: ifr4new GGC_RA3_FIRE_ROUND_OLD expect e1 health = 550
+18: ifr4new GGC_RA3_FIRE_ROUND_OLD expect e1 health < 550
+61: quit

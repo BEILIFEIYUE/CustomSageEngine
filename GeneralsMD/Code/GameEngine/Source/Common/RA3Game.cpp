@@ -579,6 +579,8 @@ void report(UnsignedInt frame)
 //                                       tableskew: how far it is off the nearest half turn, 0..90; -999 without a turntable)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
 //   expect <unit> shots <|<=|=|>=|> <value>    (the shots of its measurement so far)
+//   expect <unit> shotlag | shotframe <|<=|=|>=|> <value>   (E192 12-07, FIRE_ROUND: of its measurement's shots, the largest distance
+//                                                from where it was at a shot to where it was at that frame's end; its last shot's frame)
 //   expect <unit> moved | displacement <|<=|=|>=|> <value>   (of its measurement so far: the way it went; how far it
 //                                                (straight) from where it was)
 //   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
@@ -907,6 +909,9 @@ struct Measure
 	std::vector<Real> hitAmounts;           // (R5.13) each hit's
 	unsigned hits = 0;
 	Int targetDied = -1;                    // frame (from the start) the target died
+	Real maxShotLag = -1;                   // (E192 12-07, FIRE_ROUND test aid) the largest distance from where it was at a shot
+	                                        // (Weapon::ra3LastShotFrom) to where it was at that frame's end (-1: none yet)
+	UnsignedInt lastShotAt = 0;             // and the logic frame of its last shot
 };
 std::map<std::string, Measure> g_measures;
 
@@ -1622,6 +1627,13 @@ void updateMeasures()
 					}
 					m.shots.push_back(m.lastShot[k]);
 					m.slotShots[k].push_back(m.lastShot[k]);
+					// (E192 12-07, FIRE_ROUND test aid) where it was at the shot against where it is now (that frame's end)
+					{
+						const Coord3D &f = wp->ra3LastShotFrom();
+						const Real lag = sqrtf((p.x - f.x) * (p.x - f.x) + (p.y - f.y) * (p.y - f.y) + (p.z - f.z) * (p.z - f.z));
+						m.maxShotLag = std::max(m.maxShotLag, lag);
+						m.lastShotAt = m.lastShot[k];
+					}
 				}
 		// (R5.13) gone since the last frame (killed and removed at once, a ship that sinks at once): its last health was the hit
 		if (!target && m.target != INVALID_ID && m.targetDied < 0 && m.lastHealth > 0)
@@ -4525,6 +4537,20 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real n = it != g_measures.end() ? (Real)it->second.shots.size() : 0.0f;
 			snprintf(text, sizeof(text), "%s shots %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		// OpenCNC (E192 12-07, FIRE_ROUND: a test aid) shotlag: of its measurement's shots so far (measure <unit>), the largest distance
+		// from where it was at a shot to where it was at that frame's end (0 when it fires after its move, as the original's weapon set:
+		// r48_result_A 1); shotframe: its last shot's frame (the scenario's). No shot yet: -1, the expectation fails
+		if ((what == "shotlag" || what == "shotframe") && w.size() >= 5)
+		{
+			auto it = g_measures.find(w[1]);
+			Real v = -1.0f;
+			if (it != g_measures.end() && !it->second.shots.empty())
+				v = what == "shotlag" ? it->second.maxShotLag
+					: (Real)logicToScenario(it->second.lastShotAt >= g_scn.start ? it->second.lastShotAt - g_scn.start : 0);
+			snprintf(text, sizeof(text), "%s %s %.4f %s %s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, v >= 0.0f && compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "distance" && w.size() >= 6 && (w[3] == "at" || w[3] == "near"))

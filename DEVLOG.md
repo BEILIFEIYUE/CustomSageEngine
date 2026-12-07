@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 开火轮包（E183 设计 / E192 fire round，施工计划第 4 号；r48_result_A 一，R48T-1..4）：开火挪到所有移动之后，射点 = 这一帧移动后的位置
+- **现象**：基洛夫投弹、守护者边走边打等，射点落后一整步（基洛夫 2.0、守护者 5.33）：我们在 AI 更新（移动之前）开火；原版所有 AI 更新（相位 0）跑完、相位 2 的武器组 6F7B30 才开火，射点是本帧移动后的位置（R48T-1 坦克 7 / 7 发、R48T-2 基洛夫 x 1456.0，E3）。
+- **原因**：我们的位置在相位 2 才写（物理 / ra3MoverPose），武器组槽在 AI 更新里就开了火。
+- **改动**（规则 4，2 个开关，全 = 1 同 HEAD；9 个文件只插不删 +325；不加池类；不改存档）：
+  - GGC_RA3_FIRE_ROUND_OLD：GameLogic::ra3UpdatePhases 相位 2 之后新一轮 ra3FireRound：本帧入队的物体按编号升序（STAND-IN）、去重，逐个：禁用门（4-4：除 HELD 外有禁用就整轮跳过；死的跳过）→ FIRING14 收尾 → 普通槽（weaponSetFire 拆成入队 + weaponSetFireNow）→ 独立槽 → 炮塔（SM-15，原 turretsFirst 挪进来；冻结单位的炮塔照跑，R34-04）→ AP2-4 / CLIP77 判定；诊断 GGC_RA3_FIRE_ROUND_LOG=1（[fireround] 行、Generals 中性攻击状态开火的普查）。
+  - GGC_RA3_FIRE_ROUND_CLIPBACK_OLD（子开关）：CLIP77 收尾后保留的命令下一次 AI 更新再给（新），= 1 在轮里当场给；机器前的 CLIP77 路径（clip 到期、不再开火）也进轮。
+  - 场景工具：expect <unit> shotlag | shotframe（Weapon::m_ra3ShotFrom，不存档不进 CRC）。
+  - 期望（规则 8，往原版、各由一个开关隔离，协调方批）：clip77_end 37 行（命令放回 R48A-17：CLIPBACK 未设时 47 才动，=1 照 46）、45 行（射程按移动后量、炸弹早 1 帧：170 就清 77，=1 照 171）（e192dg1）；toggle_reload 34（标定器开关后首发 +3，原 +4，原版 +2，test26 E3）、air3_reload 105 / 107（最后一架无人机晚回 2–3 帧，往原版 +161，test21 R1 E3）、debris_t22g2 43 / 69 / 80（发电厂第 4 块我们独有的碎片不再出，同原版 3 块，t39b E3；之后编号少 1）（e192dg2），后三者拆 ifr4new / ifr4old GGC_RA3_FIRE_ROUND_OLD。
+  - **留红，等第 49 轮 IDA**（用户定，E0）：fire_move 39 / 40、magnet_attract 47、magnet_held 28、ai_inform_target 31、reinvis 23 / 29、am153 41；bomb_fall_t24 32 在 HEAD 已红（待用户）。
+- **新场景**：fire_round_kirov（第一颗弹 t 268 从 1453.83 投下 = 这一帧移动后，shotlag 0；o 2.0）、fire_round_tank_move（守护者边走边打，shotlag 0 / o 5.33，首发 t 33 / o 34）、fire_round_turret（炮塔角逐帧同 o；首发 d 晚 1 帧，见已知差）、fire_round_disabled（EMP 中炮塔不动、整轮跳过、少一发；HELD 照转照打）、fire_round_birth（V4 首发帧 / 计数 / 伤害三档一样）、fire_round_target_order（两份对照，三档一样，作守护）。
+- **已知差**：静止的锤子坦克首发比 o 晚 1 帧（单位自己的攻击状态在 AI 更新里看炮塔、炮塔在轮里才转到位）；普查：米格 1999、锤子 136 等次 Generals 中性攻击状态开火（AIAttackFireWeaponState，注记分不出炮塔机 / 单位机）。
+- **核对**：标定 e192ca1（新场景 + 库 39 个 d / o / c）/ ca2 / ca3；冒烟 e192fr1（h 复用 e191air1）：回放 0 坏；新场景 d / o 全绿；o = h（g3 / sg / g4 / br / ax 394）CRC 0；规则 3 d = h；g4 d 对 h CRC 变 49 局、新红 0；ax d 对 h CRC 变 114 局（新红见上：改的 4 个文件 + 留红 7 项）；perf 在线内；m4n d 265 / h 263 个检查点偏离录制（记录）。
+- **记录**：claude_docs/pkg_fireround_1207.md（末节协调方定，含 12-07 冻结炮塔补注）；E183 设计，E192（Claude Code 子会话）施工，12-07。
+
 ### 红警 3 · 飞机移动包（E181 设计 / E191 air，施工计划第 3 号；试玩 12-06 问题 7 / 8，R48-14）：阿波罗 / 米格等 HOVER 飞机在空中照原版沿弧线飞、近距离停住重起、到点即停；终点落 20 格点；米格 / 天狗转弯侧倾
 - **现象**：阿波罗、米格、双刃、天狗、冷冻直升机、基洛夫等在空中每帧甩头 45°、身子侧滑，到点还滑一段（用户试玩 12-06 问题 7 / 8）；米格等转弯不侧倾。
 - **原因**：规则 4 下 HOVER 外观的飞行运动器一直走将军力学（推力 + 摩擦，M-26 把它们挡在 RA3Mover 外）；原版是 7DCFD0 → 7D7BA0 → 79CFA0（E1）：沿半径 75 的弧推着走、不减速、到点当场停（t47q-a 逐帧 E3）。画面姿态原版是 51E800（三帧位置叉积 × LateralVelocityRollFactor，E1），我们是将军公式。

@@ -254,6 +254,11 @@ public:
 
 	// this should be called only by UpdateModule, thanks.
 	void friend_awakenUpdateModule(Object* obj, UpdateModulePtr update, UnsignedInt whenToWakeUp);
+	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) Red Alert 3's update order is on: ra3UpdatePhases
+	/// runs the fire round after phase 2 (ra3FireRound)
+	Bool ra3FireRoundRuns() const { return m_ra3UpdateOrder; }
+	/// (FIRE_ROUND) an object whose AI update noted firing for this frame's round (AIUpdateInterface::ra3RunFireRound)
+	void ra3FireQueuePush(ObjectID id) { m_ra3FireQueue.push_back(id); }
 
 	Bool isQuitToDesktopRequested() const { return m_quitToDesktopAfterMatch; }
 
@@ -281,6 +286,7 @@ private:
 	void ra3RemoveUpdate(UpdateModulePtr u);
 	void ra3UpdatePhases(UnsignedInt now);
 	void ra3ClearUpdateArrays();
+	void ra3FireRound(UnsignedInt now);	///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
 	UpdateModulePtr peekSleepyUpdate() const;
 	void popSleepyUpdate();
 	void eraseSleepyUpdate(Int i);
@@ -423,6 +429,7 @@ private:
 	Bool m_ra3UpdateOrder = FALSE;
 	std::vector<UpdateModulePtr> m_ra3Phase[4];
 	std::vector<UpdateModulePtr> m_ra3Forever;
+	std::vector<ObjectID> m_ra3FireQueue;	///< (FIRE_ROUND) this frame's, filled in phase 0, emptied by the round (not saved: empty between frames)
 
 #ifdef ALLOW_NONSLEEPY_UPDATES
 	// this is a plain old list, not a pq.

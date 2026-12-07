@@ -34,7 +34,11 @@ every 15: report cb tg sg e1
 31: expect sg nostatus IGNORE_AI_COMMAND
 40: expect sg shots = 6
 40: expect sg still
-46: ifr4new GGC_RA3_CLIP77_END_OLD expect sg moving
+# (E192 12-07, the fire round package; R48A-17, E1 + E3 pattern; e192dg1) the kept move is given back only at the next AI update
+# (7DA034, 77 already off in phase 2 by 742510): moving from 47 with GGC_RA3_FIRE_ROUND_CLIPBACK_OLD unset; =1: 46 as before
+46: ifr4new GGC_RA3_CLIP77_END_OLD ifr4old GGC_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg moving
+46: ifr4new GGC_RA3_CLIP77_END_OLD ifr4new GGC_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg still
+47: ifr4new GGC_RA3_CLIP77_END_OLD ifr4new GGC_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg moving
 46: ifr4old GGC_RA3_CLIP77_END_OLD expect sg still
 50: expect sg moving
 300: expect sg distance at 345 1700 < 60
@@ -42,7 +46,11 @@ every 15: report cb tg sg e1
 75: cb attack tg
 156: cb move near start -600 -700
 160: expect cb status IGNORE_AI_COMMAND
-170: expect cb status IGNORE_AI_COMMAND
+# (E192 12-07, the fire round package; R48T-1 / R48T-2, E3; e192dg1) the range asked after the move: its bombs a frame sooner
+# (logic 156..168), the last bomb's deadline a frame sooner, 77 off on it at 170 with GGC_RA3_FIRE_ROUND_OLD unset; =1: 171 as before
+170: ifr4old GGC_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
+169: ifr4new GGC_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
+170: ifr4new GGC_RA3_FIRE_ROUND_OLD expect cb nostatus IGNORE_AI_COMMAND
 171: ifr4new GGC_RA3_CLIP77_END_OLD expect cb nostatus IGNORE_AI_COMMAND
 171: ifr4old GGC_RA3_CLIP77_END_OLD expect cb status IGNORE_AI_COMMAND
 172: expect cb nostatus IGNORE_AI_COMMAND
