@@ -79,6 +79,10 @@ SlowDeathBehaviorModuleData::SlowDeathBehaviorModuleData()
 	m_ra3FadeTime = 0;
 	m_ra3FadeDelay = 0;
 	m_ra3ShipSeconds = -1.0f;	// (rules 4, E153 12-05, NBM-13) not a ShipSlowDeath
+	m_ra3SinkDelayR4 = UINT_MAX;			// (rules 4, E179 12-06, MCA-1) none
+	m_ra3DestructionDelayR4 = UINT_MAX;
+	m_ra3FadeDelayR4 = UINT_MAX;
+	m_ra3SinkRatePerFrame = -1.0f;			// (R32-28) none
 	// redundant.
 	//m_fx.clear();
 	//m_ocls.clear();
@@ -165,6 +169,10 @@ static void parseRA3Sound( INI* ini, void *instance, void * /*store*/, const voi
 		{ "RA3FadeTime",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeTime) },
 		{ "RA3FadeDelay",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelay) },
 		{ "RA3ShipSlowDeath",									INI::parseReal,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3ShipSeconds) },	// (E153 12-05, NBM-13)
+		{ "RA3SinkDelayR4",										INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3SinkDelayR4) },	// (E179 12-06, MCA-1)
+		{ "RA3DestructionDelayR4",						INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3DestructionDelayR4) },	// (MCA-1)
+		{ "RA3FadeDelayR4",										INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelayR4) },	// (MCA-1)
+		{ "RA3SinkRatePerFrame",							INI::parseReal,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3SinkRatePerFrame) },	// (R32-28)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -243,6 +251,23 @@ static void calcRandomForce(Real minMag, Real maxMag, Real minPitch, Real maxPit
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: MCA-1 / R32-28; claude_docs/pkg_s2f_1206.md) GGC_RA3_SLOWDEATH_TRUNC_OLD:
+	the delays as the original's frames (7C4790 E1 + E2: (s + R(0, variance)) x G x 15 truncated, x87 PC_24 = single precision; 8.5 s
+	127, ours 128); GGC_RA3_SLOWDEATH_SINKRATE_OLD: the sink a frame as the asset's SinkRate (7C4E40's 7C5240-7C5264, E2: the stored
+	XML / 5 over the time scale; 2.4 -> 0.48, ours 0.16) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3SlowDeathTruncOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOWDEATH_TRUNC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+static Bool ra3SinkRateOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOWDEATH_SINKRATE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 {
@@ -291,13 +316,21 @@ void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 			}
 			else
 			{
-				m_sinkFrame = timeScale * (d->m_sinkDelay + GameLogicRandomValue(0, d->m_sinkDelayVariance));
-				m_destructionFrame = timeScale * (d->m_destructionDelay + GameLogicRandomValue(0, d->m_destructionDelayVariance));
+				// OpenCNC (rules 4, E179 12-06, MCA-1: 7C4790 E1 + E2) the delays as the original's frames (the import's R4 keys: trunc(15 x s));
+				// STAND-IN: a variance's frames added after the truncation, not before (the data's variances are all 0).
+				// GGC_RA3_SLOWDEATH_TRUNC_OLD=1: the milliseconds rounded up, as before
+				const Bool ra3Trunc = ra3SlowDeathTruncOn();
+				const UnsignedInt sinkDelay = ra3Trunc && d->m_ra3SinkDelayR4 != UINT_MAX ? d->m_ra3SinkDelayR4 : d->m_sinkDelay;
+				const UnsignedInt destructionDelay = ra3Trunc && d->m_ra3DestructionDelayR4 != UINT_MAX ? d->m_ra3DestructionDelayR4 : d->m_destructionDelay;
+				m_sinkFrame = timeScale * (sinkDelay + GameLogicRandomValue(0, d->m_sinkDelayVariance));
+				m_destructionFrame = timeScale * (destructionDelay + GameLogicRandomValue(0, d->m_destructionDelayVariance));
 				m_midpointFrame = GameLogicRandomValue( BEGIN_MIDPOINT_RATIO * m_destructionFrame, END_MIDPOINT_RATIO * m_destructionFrame );
 				m_acceleratedTimeScale = timeScale;
 			}
 		}
 
+		// OpenCNC (rules 4, E179 12-06, MCA-1: 7C4790, trunc(FadeDelay x LOD scale x 15)) the fade's delay as the original's frames
+		const UnsignedInt ra3FadeDelay = d->m_ra3FadeDelayR4 != UINT_MAX && ra3SlowDeathTruncOn() ? d->m_ra3FadeDelayR4 : d->m_ra3FadeDelay;
 		UnsignedInt now = TheGameLogic->getFrame();
 
 		if (d->m_flingForce > 0)
@@ -354,14 +387,14 @@ void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 			if (whenToWakeTime > m_midpointFrame)
 				whenToWakeTime = m_midpointFrame;
 			// (OpenCNC, V4 step 4: and when its fade starts)
-			if (d->m_ra3Fade && whenToWakeTime > (Int)d->m_ra3FadeDelay)
-				whenToWakeTime = (Int)d->m_ra3FadeDelay;
+			if (d->m_ra3Fade && whenToWakeTime > (Int)ra3FadeDelay)
+				whenToWakeTime = (Int)ra3FadeDelay;
 			setWakeFrame(obj, UPDATE_SLEEP(whenToWakeTime));
 		}
 		m_sinkFrame += now;
 		m_destructionFrame += now;
 		m_midpointFrame += now;
-		m_ra3FadeStart = now + d->m_ra3FadeDelay;
+		m_ra3FadeStart = now + ra3FadeDelay;
 
 		m_flags |= (1<<SLOW_DEATH_ACTIVATED);
 
@@ -548,7 +581,11 @@ UpdateSleepTime SlowDeathBehavior::update()
 		// disable Physics (if any) so that we can control the sink...
 		obj->setDisabled( DISABLED_HELD );
 		Coord3D pos = *obj->getPosition();
-		pos.z -= d->m_sinkRate / m_acceleratedTimeScale;
+		// OpenCNC (rules 4, E179 12-06, R32-28: 7C4E40's 7C5240 movss [+8] / divss [+0x2C] / subss, E2; r32_results_C 1.3) the original
+		// takes off the asset's SinkRate as it is stored (the XML's / 5: 2.4 -> 0.48 a frame), ours SinkRate's second / 15 (0.16): under
+		// rules 4 RA3SinkRatePerFrame, still over the time scale. GGC_RA3_SLOWDEATH_SINKRATE_OLD=1: as before
+		const Real sinkRate = d->m_ra3SinkRatePerFrame >= 0.0f && ra3SinkRateOn() ? d->m_ra3SinkRatePerFrame : d->m_sinkRate;
+		pos.z -= sinkRate / m_acceleratedTimeScale;
 		obj->setPosition( &pos );
 	}
 

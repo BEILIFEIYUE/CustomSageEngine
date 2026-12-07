@@ -28,7 +28,10 @@ faction: Soviet Allies
 19: ifr4new GGC_RA3_LEECHCRUSH_OLD expect h1 health = 295
 19: ifr4old GGC_RA3_LEECHCRUSH_OLD expect h1 health = 220
 46: expect v1 alive
-46: expect a1 health = 1206
+# (E179 12-07, S2F-1 / BHR-3: the Apocalypse mends itself every trunc(15 x its HealingDelay) frames by rules 4, as the original:
+# 1208 at 46; GGC_RA3_AUTOHEAL_TRUNC_OLD=1: as before, 1206; at 49 1388 either way)
+46: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect a1 health = 1208
+46: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect a1 health = 1206
 49: expect v1 dead
 49: ifr4new GGC_RA3_LEECHCRUSH_OLD expect a1 health = 1388
 49: ifr4old GGC_RA3_LEECHCRUSH_OLD expect a1 health = 1208

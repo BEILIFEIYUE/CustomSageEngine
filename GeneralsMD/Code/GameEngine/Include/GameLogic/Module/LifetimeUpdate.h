@@ -40,12 +40,16 @@ public:
 	UnsignedInt m_minFrames;
 	UnsignedInt m_maxFrames;
 	DeathType m_ra3DeathType;		///< OpenCNC (Red Alert 3, 2026-10-31): the death it dies (DeathType: the Nanoswarm's FADED)
+	UnsignedInt m_ra3MinFramesR4;	///< OpenCNC (rules 4, E179 12-06, BHR-7) MinLifetimeR4: the original's frames (trunc(15 x s), 70E590); UINT_MAX: none
+	UnsignedInt m_ra3MaxFramesR4;	///< (BHR-7) MaxLifetimeR4, the same
 
 	LifetimeUpdateModuleData()
 	{
 		m_minFrames = 0.0f;
 		m_maxFrames = 0.0f;
 		m_ra3DeathType = DEATH_NORMAL;
+		m_ra3MinFramesR4 = UINT_MAX;
+		m_ra3MaxFramesR4 = UINT_MAX;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p);	///< (OpenCNC: in LifetimeUpdate.cpp, for TheDeathNames)

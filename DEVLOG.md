@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 秒→帧小包（E179 s2f，施工计划第 2 号；BHR-3 / BHR-7 / MCA-1 / R32-28）
+- **现象**：英雄级自愈每 8 帧一跳（原版 7）；步兵尸体晚 1 帧消失（8.5 s：128 / 127）；尸体下沉慢 3 倍；0.5 s / 0.1 s 的寿命多 1 帧。
+- **原因**：原版这几处是 trunc(15 × 秒)，x87 PC_24 单精度（760850 / 702770 / 6E0AC0 + 4D45D0、70E590、7C4790，E1 + E2）；我们毫秒取整再向上取整。下沉：原版每帧减资产里存的 SinkRate（XML ÷ 5，7C4E40 E2），我们是 XML ÷ 15。MCA-6（降落伞 3.6 s）单精度下就是 54 = 我们，作废。
+- **改动**（规则 4，四个开关，=1 同 HEAD；SageObjectImport 3 个 noinline 帮助函数写 R4 键；AutoHealBehavior / LifetimeUpdate / SlowDeathBehavior .h / .cpp；**不加池类（790）**、不改存档）：GGC_RA3_AUTOHEAL_TRUNC_OLD、GGC_RA3_LIFETIME_TRUNC_OLD、GGC_RA3_SLOWDEATH_TRUNC_OLD、GGC_RA3_SLOWDEATH_SINKRATE_OLD。
+- **场景**：新 s2f_heal / s2f_deaths / s2f_lifetime。库场景：veterancy.txt 第 44 行（140 帧 315 / 312）、leech_crush.txt 第 31 行（46 帧 1208 / 1206）按 GGC_RA3_AUTOHEAL_TRUNC_OLD 拆（规则 4 原版每 7 帧一跳 / =1 照旧），协调方代批。
+- **核对**：冒烟 e179sfs1（h 复用 e178smk）：回放 0 坏（将军 8 个同 HEAD）；三新场景 d / o 全绿；o = h（g3 / sg / g4 / br / ax 382）CRC 0、失败行 0；d = h 规则 3（g3 128）0；g4 d CRC 变 44（死亡 / 自愈早一帧、尸体沉得快），无新红；ax d 新红只有 leech_crush 31（已拆）；m4n 记录（h 259 / d 263，共 271）。
+- **记录**：claude_docs/pkg_s2f_1206.md、pkg_s2f_rows.txt（S2F-1..8；MCA-2 不施工，第 49 轮题候选）；E179 做，协调方批（12-07）。
+
 ### 红警 3 · 护盾 + 黑洞装甲（E178 shield，BOMB-9 / SYS-2 / R44C-7 / NBM-11 / NBM-12 / MCB1-5）：所有弹体过罩拦截；罩的保护者表和吸收模型；黑洞拉弹
 - **现象**：Athena 的罩只拦下落炸弹（炸弹包的替身），别的弹体穿罩到目标再在扣血时被吸；罩不挨打时半径按时间缩、挨打不缩、到 Duration 才关；黑洞装甲给附近敌人发"攻击驱逐舰"命令（玩家命令被盖），弹体改飞贝塞尔。
 - **原因**：原版段 2 的 TheShieldSphereManager 每帧拿每个武器弹体的上一步对开着的罩求交（772C40 / 6F5930），罩的吸收量含时间（78A160 机器码：不挨打也随时间缩，推翻 E171 / E173 的"一直 200"），挨打时身体按保护者表逐个问（7D2310 / 73EAE0）；黑洞逐帧拉弹（723A10）、只改武器槽目标不发命令（757060），保护的友军挨打时转伤（770CC0）。

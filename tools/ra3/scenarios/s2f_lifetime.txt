@@ -1,0 +1,27 @@
+# s2f_lifetime (E179 12-06; the seconds-to-frames package: claude_docs/pkg_s2f_1206.md, BHR-7 / MCA-6; 70E590 -> 6F3300, E1). Rules 4, as
+# the original: a LifetimeUpdate draws Rand_rangeInt(trunc(15 x MinLifetime), trunc(15 x MaxLifetime)) frames (x87 PC_24, single
+# precision): the Chronosphere's effect AlliedSuperWeaponEffect 0.5 s = 7 (ours before 8), the parachute's fade AlliedParachuteFade 0.1 s
+# = 1 (2); the parachute AlliedParachute 3.6 s = 54 either way (MCA-6's 53 was a double-precision reading: 15 x 3.6f rounds to 54.0 in
+# single precision). GGC_RA3_LIFETIME_TRUNC_OLD=1: as before.
+# The process: the three spawned at 10, each killed (its LifetimeUpdate) at S + 7 / S + 1 / S + 54 (=1: S + 8 / S + 2 / S + 54), S = the
+# frame it was made (cal). Lines marked (cal): from the calibration run (e179ca2).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+10: spawn sw me AlliedSuperWeaponEffect near start -420 0 facing 0
+10: spawn pf me AlliedParachuteFade near start -420 -100 facing 0
+10: spawn pc me AlliedParachute near start -420 -200 facing 0
+every 1: report sw pf pc
+# (cal, e179ca2 12-07) S = 10: pf dead at 11 (=1: 12); sw dead at 17 (=1: 18); pc here till 63, gone at 64 both ways (MCA-6: no change)
+11: ifr4new GGC_RA3_LIFETIME_TRUNC_OLD expect pf dead
+11: ifr4old GGC_RA3_LIFETIME_TRUNC_OLD expect pf alive
+12: expect pf dead
+16: expect sw alive
+17: ifr4new GGC_RA3_LIFETIME_TRUNC_OLD expect sw dead
+17: ifr4old GGC_RA3_LIFETIME_TRUNC_OLD expect sw alive
+18: expect sw dead
+63: expect pc here
+63: expect pc alive
+64: expect pc gone
+80: quit

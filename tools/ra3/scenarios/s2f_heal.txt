@@ -1,0 +1,35 @@
+# s2f_heal (E179 12-06; the seconds-to-frames package: claude_docs/pkg_s2f_1206.md, BHR-3; 760850 / 702770 / 6E0AC0 with 4D45D0's truncation,
+# E1). Rules 4, as the original: a heroic unit's self-heal (BaseVehicle's Upgrade_HeroicHeal: HealingAmount 3, HealingDelay 0.5 s,
+# StartHealingDelay 1 s) heals every trunc(15 x 0.5) = 7 frames, the first 15 frames after the last hit (6E0AC0); ours before
+# (GGC_RA3_AUTOHEAL_TRUNC_OLD=1): every ceil(500 x 0.015) = 8. The process, frame by frame: h1 (a Hammer tank made heroic at 5) hurt to
+# 50 % at 20: heals at H, H + 7, H + 14, H + 21 (new) / H, H + 8, H + 16 (=1), H = 20 + 15 (the frame its first heal shows: (cal)).
+# Lines marked (cal): from the calibration run (e179ca2).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+5: h1 level 3
+6: expect h1 modified Unit_Heroic
+20: h1 health 50
+every 1: report h1
+# (cal, e179ca2 12-07) hurt to 343.8 at 20; both ways the first heal (+3) at 35 = 20 + 15 (StartHealingDelay 1 s); then new: 42, 49, 56,
+# 63 (7 apart) / =1: 43, 51, 59 (8 apart)
+34: expect h1 health < 344
+35: expect h1 health > 346
+41: expect h1 health < 347
+42: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health > 349
+42: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health < 347
+43: expect h1 health > 349
+48: expect h1 health < 350
+49: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health > 352
+49: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health < 350
+50: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health < 350
+51: expect h1 health > 352
+56: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health > 355
+56: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health < 353
+63: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health > 358
+63: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect h1 health < 356
+70: quit

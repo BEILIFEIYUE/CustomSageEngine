@@ -2475,6 +2475,8 @@ std::string Importer::fxList(const Asset &fx)
 
 // OpenCNC (rules 4, E128 12-01, the OCL package 1) the original's frames of a time, truncated (defined below)
 static std::string ra3TruncatedMs(float seconds, int minFrames);
+// OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-7) a LifetimeUpdate's rules-4 times (defined below)
+void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
 
 /// a Red Alert 3 ObjectCreationList as the engine's (GameLogic/ObjectCreationList.h): its CreateObject nuggets, the
 /// objects imported too (createdObject); the other kinds of nugget and the ones that give orders: not yet. atTarget:
@@ -3076,6 +3078,7 @@ std::string Importer::projectile(const Asset &go)
 			others += "  Behavior = LifetimeUpdate ModuleTag_RA3Lifetime\n";
 			others += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
 			others += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime", m.getFloat("MinLifetime")) * 1000)) + "\n";
+			ra3LifetimeR4Lines(others, m.getFloat("MinLifetime"), m.getFloat("MaxLifetime", m.getFloat("MinLifetime")));	// (rules 4, E179 12-06, BHR-7)
 			others += "  End\n";
 		}
 		else if (m.isType("FireWeaponCollide"))
@@ -4221,6 +4224,53 @@ void ra3ToggleModuleTokens(std::string &out, const TokenObject &t, const TokenOb
 			else if (b.isType("LoseHealthUpdate"))
 				out += " WAKE:LOSEHEALTH";
 		}
+}
+
+/// OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-3; 760850 / 702770 / 6E0AC0 with 4D45D0's truncation, E1;
+/// claude_docs/pkg_s2f_1206.md) an AutoHealBehavior's rules-4 times: HealingDelayR4 / StartHealingDelayR4, the original's frames
+/// (trunc(15 x s) in single precision: 0.5 s 7, 0.25 s 3; ra3TruncatedMs), beside the old keys (rules 3). Red Alert 3, Uprising.
+/// Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3AutoHealR4Lines(std::string &behaviors, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	behaviors += "    HealingDelayR4 = " + ra3TruncatedMs(m.getFloat("HealingDelay", 1)) + "\n";
+	behaviors += "    StartHealingDelayR4 = " + ra3TruncatedMs(m.getFloat("StartHealingDelay")) + "\n";
+}
+
+/// OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-7 / MCA-6; 70E590 / 6F3300, E1) a LifetimeUpdate's rules-4 times:
+/// MinLifetimeR4 / MaxLifetimeR4, the original's frames (trunc(15 x s), single precision; ra3TruncatedMs: 0.5 s 7, 0.45 s 6, 0.1 s 1,
+/// 3.6 s 54 as before), beside the old keys. Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	out += "    MinLifetimeR4 = " + ra3TruncatedMs(minSeconds) + "\n";
+	out += "    MaxLifetimeR4 = " + ra3TruncatedMs(maxSeconds) + "\n";
+}
+
+/// OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: MCA-1 / R32-28; 7C4790 / 7C4E40, E1 + E2: r32_results_C 1) a SlowDeath's
+/// rules-4 lines: SinkDelay / DestructionDelay / FadeDelay as the original's frames (trunc(15 x s), single precision: 8.5 s 127, 0.5 s
+/// 7, 0.1 s 1; ra3TruncatedMs) and SinkRate as the data holds it (the asset's XML / 5: a frame's sink, RA3SinkRatePerFrame), beside the
+/// old keys. Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3SlowDeathR4Lines(std::string &e, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	e += "    RA3SinkDelayR4 = " + ra3TruncatedMs(m.getFloat("SinkDelay")) + "\n";
+	e += "    RA3DestructionDelayR4 = " + ra3TruncatedMs(m.getFloat("DestructionDelay")) + "\n";
+	if (m.getBool("Fade"))
+		e += "    RA3FadeDelayR4 = " + ra3TruncatedMs(m.getFloat("FadeDelay")) + "\n";
+	e += "    RA3SinkRatePerFrame = " + rawNum(m.getFloat("SinkRate")) + "\n";
 }
 
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13) a ShipSlowDeathBehavior's RA3ShipSlowDeath line (its DestructionDelay in
@@ -5369,6 +5419,7 @@ std::string Importer::object(const Asset &go)
 			// Inert but under rules 4 (SlowDeathBehavior::ra3ShipOn; GGC_RA3_SHIP_SLOWDEATH_OLD=1: inert, as before). A helper
 			// appending (ra3ShipSlowDeathLine): Importer::object's frame not made bigger
 			ra3ShipSlowDeathLine(e, m);
+			ra3SlowDeathR4Lines(e, m);	// (rules 4, E179 12-06, MCA-1 / R32-28)
 			if (m.getBool("Fade"))
 				e += "    RA3Fade = Yes\n    RA3FadeTime = " + ms("FadeTime") + "\n    RA3FadeDelay = " + ms("FadeDelay") + "\n";
 			if (m.getFloat("FlingForce") > 0)
@@ -5534,6 +5585,7 @@ std::string Importer::object(const Asset &go)
 			behaviors += "  Behavior = LifetimeUpdate ModuleTag_RA3Lifetime\n";
 			behaviors += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
 			behaviors += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime") * 1000)) + "\n";
+			ra3LifetimeR4Lines(behaviors, m.getFloat("MinLifetime"), m.getFloat("MaxLifetime"));	// (rules 4, E179 12-06, BHR-7)
 			// (2026-10-31, test5) the death it dies (DeathType: the Nanoswarm dome's FADED, whose SlowDeath fades it out over
 			// 2 s; with NORMAL it sank for 5 s: the original's f9616-9646 gone, ours till f9691).
 			// GGC_RA3_LIFETIME_DEATH_OLD=1: NORMAL, as before
@@ -5653,6 +5705,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    HealingAmount = " + num(m.getNumber("HealingAmount")) + "\n";
 				behaviors += "    HealingDelay = " + num(roundf(m.getFloat("HealingDelay", 1) * 1000)) + "\n";
 				behaviors += "    StartHealingDelay = " + num(roundf(m.getFloat("StartHealingDelay") * 1000)) + "\n";
+				ra3AutoHealR4Lines(behaviors, m);	// (rules 4, E179 12-06, BHR-3)
 				behaviors += "  End\n";
 			}
 		}

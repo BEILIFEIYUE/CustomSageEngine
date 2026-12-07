@@ -40,8 +40,11 @@
 51: expect g2 modified Unit_Heroic
 51: g2 health 50
 # 300 at frame 51: healing from frame 81, 3 every 15 frames
+# (E179 12-07, S2F-1 / BHR-3: rules 4 heals every trunc(15 x 0.5) = 7 logic frames, as the original: 315 at 140;
+# GGC_RA3_AUTOHEAL_TRUNC_OLD=1: every 8 (ceil of 0.5 s in ms), as before: 312)
 140: report g2
-140: expect g2 health = 312
+140: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect g2 health = 315
+140: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect g2 health = 312
 60: g3 upgrade RA3_Upgrade_CreationVeterancy_VETERAN
 61: report g3
 61: expect g3 level = 1

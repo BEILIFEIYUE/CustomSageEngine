@@ -94,6 +94,10 @@ public:
 	UnsignedInt				m_ra3FadeTime;		///< (frames)
 	UnsignedInt				m_ra3FadeDelay;		///< (frames)
 	Real							m_ra3ShipSeconds;	///< OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13) RA3ShipSlowDeath: a ShipSlowDeath, its DestructionDelay's seconds; below 0: not one
+	UnsignedInt				m_ra3SinkDelayR4;		///< OpenCNC (rules 4, E179 12-06, MCA-1; 7C4790 E1 + E2) RA3SinkDelayR4: the original's frames (trunc(15 x s)); UINT_MAX: none
+	UnsignedInt				m_ra3DestructionDelayR4;	///< (MCA-1) RA3DestructionDelayR4, the same
+	UnsignedInt				m_ra3FadeDelayR4;		///< (MCA-1) RA3FadeDelayR4, the same
+	Real							m_ra3SinkRatePerFrame;	///< (rules 4, E179 12-06, R32-28; 7C4E40 E2) RA3SinkRatePerFrame: the asset's SinkRate (XML / 5), a frame's sink; below 0: none
 
 	enum
 	{

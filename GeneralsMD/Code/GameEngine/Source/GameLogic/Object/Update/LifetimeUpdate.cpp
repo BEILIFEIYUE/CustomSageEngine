@@ -36,6 +36,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Object.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E179 12-06, BHR-7)
+#include "GameLogic/AIPathfind.h"	// (BHR-7) Pathfinder::ra3Rules4Game
 
 
 //-------------------------------------------------------------------------------------------------
@@ -48,6 +50,8 @@
 		{ "MinLifetime",					INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_minFrames ) },
 		{ "MaxLifetime",					INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_maxFrames ) },
 		{ "RA3DeathType",					INI::parseIndexList,							TheDeathNames, offsetof( LifetimeUpdateModuleData, m_ra3DeathType ) },
+		{ "MinLifetimeR4",				INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_ra3MinFramesR4 ) },	// (E179 12-06, BHR-7)
+		{ "MaxLifetimeR4",				INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_ra3MaxFramesR4 ) },	// (BHR-7)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -66,7 +70,16 @@ LifetimeUpdate::LifetimeUpdate( Thing *thing, const ModuleData* moduleData ) : U
 	}
 	else
 	{
-		delay = calcSleepDelay(d->m_minFrames, d->m_maxFrames);
+		// OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-7 / MCA-6; 70E590 -> 6F3300, E1; claude_docs/pkg_s2f_1206.md)
+		// the original draws Rand_rangeInt(trunc(15 x MinLifetime), trunc(15 x MaxLifetime)) (single precision; the HULK override above
+		// alike, as ours; x G truncated, G STAND-IN 1): under rules 4 the import's MinLifetimeR4 / MaxLifetimeR4 (0.5 s 7, not 8; 0.1 s 1,
+		// not 2; 3.6 s 54 either way). GGC_RA3_LIFETIME_TRUNC_OLD=1 (or no R4 key): as before
+		const char *lifetimeTruncOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_TRUNC_OLD");
+		if (d->m_ra3MinFramesR4 != UINT_MAX && d->m_ra3MaxFramesR4 != UINT_MAX && Pathfinder::ra3Rules4Game() &&
+			!(lifetimeTruncOld != nullptr && lifetimeTruncOld[0] == '1'))
+			delay = calcSleepDelay(d->m_ra3MinFramesR4, d->m_ra3MaxFramesR4);
+		else
+			delay = calcSleepDelay(d->m_minFrames, d->m_maxFrames);
 	}
 
 	setWakeFrame(getObject(), UPDATE_SLEEP(delay));

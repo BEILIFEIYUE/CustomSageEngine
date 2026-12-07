@@ -44,6 +44,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E179 12-06, BHR-3)
+#include "GameLogic/AIPathfind.h"	// (BHR-3) Pathfinder::ra3Rules4Game
 
 
 //-------------------------------------------------------------------------------------------------
@@ -87,6 +89,29 @@ static void checkForAutoHeal( Object *testObj, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-3; claude_docs/pkg_s2f_1206.md) the original's healing times are
+	its seconds x 15 truncated (760850's own heal: Scale_orCeil(G, HealingDelay, 0) = 4D45D0 without its ceiling flag; 702770's first
+	wake Rand_rangeInt(1, trunc(15 x G x HealingDelay)); 6E0AC0's StartHealingDelay likewise; E1; single precision: 0.5 s 7 frames,
+	0.25 s 3), ours the milliseconds rounded up (8, 4): under rules 4 the import's HealingDelayR4 / StartHealingDelayR4 for the first
+	wake's draw, each heal's sleep, the soonest next heal and onDamage's wait. G STAND-IN 1. GGC_RA3_AUTOHEAL_TRUNC_OLD=1: as before */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3AutoHealTruncOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOHEAL_TRUNC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+UnsignedInt AutoHealBehavior::ra3HealingDelay() const
+{
+	const AutoHealBehaviorModuleData *d = getAutoHealBehaviorModuleData();
+	return d->m_ra3HealingDelayR4 != UINT_MAX && ra3AutoHealTruncOn() ? d->m_ra3HealingDelayR4 : d->m_healingDelay;
+}
+UnsignedInt AutoHealBehavior::ra3StartHealingDelay() const
+{
+	const AutoHealBehaviorModuleData *d = getAutoHealBehaviorModuleData();
+	return d->m_ra3StartHealingDelayR4 != UINT_MAX && ra3AutoHealTruncOn() ? d->m_ra3StartHealingDelayR4 : d->m_startHealingDelay;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 AutoHealBehavior::AutoHealBehavior( Thing *thing, const ModuleData* moduleData ) : UpdateModule( thing, moduleData )
 {
@@ -101,7 +126,7 @@ AutoHealBehavior::AutoHealBehavior( Thing *thing, const ModuleData* moduleData )
 		giveSelfUpgrade();
 		// start these guys with random phasings so that we don't
 		// have all of 'em check on the same frame.
-		UnsignedInt delay = getAutoHealBehaviorModuleData()->m_healingDelay;
+		UnsignedInt delay = ra3HealingDelay();	// (rules 4, E179 12-06, BHR-3: 702770's Rand_rangeInt(1, truncated))
 		setWakeFrame(getObject(), UPDATE_SLEEP(GameLogicRandomValue(1, delay)));
 	}
 	else
@@ -148,9 +173,11 @@ void AutoHealBehavior::onDamage( DamageInfo *damageInfo )
 	{
 		// if this is nonzero, getting damaged resets our healing process. so go to
 		// sleep for this long.
-		if (d->m_startHealingDelay > 0)
+		// (rules 4, E179 12-06, BHR-3: 6E0AC0, truncated)
+		const UnsignedInt startDelay = ra3StartHealingDelay();
+		if (startDelay > 0)
 		{
-			setWakeFrame(getObject(), UPDATE_SLEEP(d->m_startHealingDelay));
+			setWakeFrame(getObject(), UPDATE_SLEEP(startDelay));
 		}
 		else if( TheGameLogic->getFrame() > m_soonestHealFrame )
 		{
@@ -171,6 +198,7 @@ UpdateSleepTime AutoHealBehavior::update()
 
 	Object *obj = getObject();
 	const AutoHealBehaviorModuleData *d = getAutoHealBehaviorModuleData();
+	const UnsignedInt healDelay = ra3HealingDelay();	// OpenCNC (rules 4, E179 12-06, BHR-3: 760850, truncated)
 
 	// do not heal if our status bit is not on.
 	// do not heal if our status is effectively dead.  There ain't no coming back, man!
@@ -189,7 +217,7 @@ UpdateSleepTime AutoHealBehavior::update()
 			if (RA3WeaponStatuses::isOn(obj, st.str()))
 				on = TRUE;
 		if (!on)
-			return UPDATE_SLEEP(d->m_healingDelay > 0 ? d->m_healingDelay : 1);
+			return UPDATE_SLEEP(healDelay > 0 ? healDelay : 1);
 	}
 
 	// TheSuperHackers @bugfix stephanmeesters 18/04/2026 Delay emitter creation until update, to ensure that the particle
@@ -221,7 +249,7 @@ UpdateSleepTime AutoHealBehavior::update()
 			}
 			objectsToHeal.clear();
 		}
-		return UPDATE_SLEEP(d->m_healingDelay);
+		return UPDATE_SLEEP(healDelay);
 	}
 	else if( d->m_radius == 0.0f )
 	{
@@ -232,7 +260,7 @@ UpdateSleepTime AutoHealBehavior::update()
 		if( body->getHealth() < body->getMaxHealth() )
 		{
   		pulseHealObject( obj );
-			return UPDATE_SLEEP(d->m_healingDelay);
+			return UPDATE_SLEEP(healDelay);
 		}
 		else
 		{
@@ -287,7 +315,7 @@ UpdateSleepTime AutoHealBehavior::update()
 			}
 		}
 
-		return UPDATE_SLEEP( d->m_singleBurst ? UPDATE_SLEEP_FOREVER : d->m_healingDelay );
+		return UPDATE_SLEEP( d->m_singleBurst ? UPDATE_SLEEP_FOREVER : healDelay );
 	}
 }
 
@@ -304,7 +332,7 @@ void AutoHealBehavior::pulseHealObject( Object *obj )
 	if ( data->m_radius == 0.0f )
 		obj->attemptHealing(data->m_healingAmount, getObject());
 	else
-		obj->attemptHealingFromSoleBenefactor( data->m_healingAmount, getObject(), data->m_healingDelay );
+		obj->attemptHealingFromSoleBenefactor( data->m_healingAmount, getObject(), ra3HealingDelay() );	// (rules 4, E179 12-06, BHR-3)
 
 
 	ParticleSystem *system = TheParticleSystemManager->createParticleSystem( data->m_unitHealPulseParticleSystemTmpl );
@@ -313,7 +341,7 @@ void AutoHealBehavior::pulseHealObject( Object *obj )
 		system->setPosition( obj->getPosition() );
 	}
 
-	m_soonestHealFrame = TheGameLogic->getFrame() + data->m_healingDelay;// In case onDamage tries to wake us up early
+	m_soonestHealFrame = TheGameLogic->getFrame() + ra3HealingDelay();// In case onDamage tries to wake us up early (OpenCNC, rules 4, E179 12-06, BHR-3)
 }
 
 // ------------------------------------------------------------------------------------------------
