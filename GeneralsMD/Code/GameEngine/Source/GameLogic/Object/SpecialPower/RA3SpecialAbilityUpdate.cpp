@@ -1230,6 +1230,25 @@ void RA3SpecialAbilityUpdate::giveCommandBack()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E179 12-06, the command give-back package: M-13's rest; claude_docs/pkg_cmdrestore_1206.md) giveCommandBack's
+	RECONSTITUTE branch for an object of the SpecialAbilityUpdate family's other modules (Tanya's time belt, the paratroopers' drop): the
+	original runs them on the family's machine (their vtables' slot 27: ReconstituteStateSpecialAbility's 7D42E0 calls the base's
+	7BBFD0, EjectPassengersSpecialAbilityUpdate's is 7BBFD0; E2), whose normal end with RECONSTITUTE_STORED_COMMAND gives back the
+	command kept as it started (773E10 -> 76D5D0, E1). As giveCommandBack: the memory forgotten first (GB-7, its switch), the stored
+	command pending (ra3RestoreStoredCommand), given now when 7DA0D9's gate lets it (S-A4, its switch) */
+void RA3SpecialAbilityUpdate::ra3GiveBackStored( Object *obj )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai == nullptr)
+		return;
+	if (forgetGiveBackOn())
+		ai->ra3DupForgetB3();
+	ai->ra3RestoreStoredCommand();
+	if (AIUpdateInterface::ra3GiveBackNowOn())
+		ai->ra3GiveStoredNow();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();

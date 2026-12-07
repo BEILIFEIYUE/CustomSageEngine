@@ -233,6 +233,10 @@ public:
 	/// power now (6FB480: SCRAMBLED without CAN_NOT_BE_SCRAMBLED, or NO_SPECIAL_ABILITY) is aborted at any stage: rules 4
 	/// unless GGC_RA3_SCRAMBLE96_OLD=1
 	static Bool scramble96On();
+	/// OpenCNC (rules 4, E179 12-06, the command give-back package: M-13's rest) giveCommandBack's RECONSTITUTE give-back (773E10 ->
+	/// 76D5D0) for obj, used by the family's modules that keep its command otherwise (RA3TimeBeltUpdate, RA3EjectPassengersUpdate): the
+	/// repeated-command memory forgotten (GB-7), the stored command pending and given now when the gate lets it (S-A4)
+	static void ra3GiveBackStored( Object *obj );
 	/// OpenCNC (rules 4, MC-1 L2; busy34.c 76C3E0 / 785870, E1) SPECIAL_WEAPON_n (SpecialWeaponConditions) on as it starts
 	/// unpacking, off as it ends (finish; the Sickle's leap: its ExtraCrushLevels' crusher level 11): rules 4 unless
 	/// GGC_RA3_SPECIAL_WEAPON_MC_OLD=1

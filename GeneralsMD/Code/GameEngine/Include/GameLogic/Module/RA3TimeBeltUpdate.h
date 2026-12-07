@@ -48,6 +48,7 @@ class RA3TimeBeltUpdateModuleData : public UpdateModuleData
 public:
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	UnsignedInt m_interval = 8;         ///< frames
+	UnsignedInt m_intervalR4 = UINT_MAX;	///< OpenCNC (rules 4, E179 12-06, R45C-18) SnapshotIntervalR4: SleepTime as the original's frames (trunc); UINT_MAX: none
 	UnsignedInt m_maxTime = 150;
 	UnsignedInt m_stepsBack = 300;
 	const FXList *m_leaveFX = nullptr;

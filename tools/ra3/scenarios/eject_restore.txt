@@ -1,0 +1,50 @@
+# eject_restore (E179 12-06; the command give-back package: claude_docs/pkg_cmdrestore_1206.md, M-13's rest). Rules 4, as the original:
+# EjectPassengersSpecialAbilityUpdate runs on the SpecialAbilityUpdate family's machine (its vtable's slot 27 = the base's 7BBFD0, E2): with
+# Options RECONSTITUTE_STORED_COMMAND (the Century bomber's untargeted drop: SpecialPower_EjectPassengersUntargeted, TimePerPassenger 0.25 s
+# = 3 frames) the bomber's command is kept as the drop starts (0x55: 76D500) and given back once the last one is out (773E10 -> 76D5D0, E1).
+# STAND-IN (as before): ours does not stop the bomber meanwhile, so the give-back sends it on along its way again (a new path to the same
+# place). GGC_RA3_EJECT_RESTORE_OLD=1: nothing kept (as before). The process: cb with three conscripts sent 1500 north at 40, the drop at
+# D (cal); the last one out at D + 6; the give-back at that frame ([ra3stored], GGC_RA3_STORED_LOG=1); cb still going north after it and
+# at its place in the end, both ways; a command of the player's during the drop (cb2, sent west at D + 2) drops the kept one: no give-back.
+# Lines marked (cal): from the calibration runs e179cal / e179ca2 (12-07).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn cb me AlliedBomberAircraft near start -900 -600 facing 90
+0: spawn a1 me AlliedAntiInfantryInfantry near cb 60 0 facing 0
+0: spawn a2 me AlliedAntiInfantryInfantry near cb 60 30 facing 0
+0: spawn a3 me AlliedAntiInfantryInfantry near cb 60 -30 facing 0
+0: spawn cb2 me AlliedBomberAircraft near start -900 -450 facing 90
+0: spawn b1 me AlliedAntiInfantryInfantry near cb2 60 0 facing 0
+0: spawn b2 me AlliedAntiInfantryInfantry near cb2 60 30 facing 0
+0: everyone stance HOLD_FIRE
+5: a1 enter cb
+5: a2 enter cb
+5: a3 enter cb
+5: b1 enter cb2
+5: b2 enter cb2
+every 5: report cb cb2 a1 a3 b1
+# (cal, e179cal 12-07: a bomber spawned on the high grass at -600 -600 lifted off at once and took no one; on the low ground at -900 here
+# both load) in by 100; then off north
+100: expect cb passengers = 3
+100: expect cb2 passengers = 2
+110: cb move near start -900 900
+110: cb2 move near start -900 900
+200: cb ability RA3_SpecialPower_EjectPassengersUntargeted
+200: cb2 ability RA3_SpecialPower_EjectPassengersUntargeted
+202: cb2 move near start -1500 0
+# (cal, e179ca2 12-07) the drop ordered at 200 (messages: on) starts at 203 (new: [ra3stored] "kept to give back" at 203): 1 left
+# at 205, none at 208; the kept move given back at 210 (new: "976 over the one slot ... given back at once"). The bomber keeps
+# flying its move through the drop in ours, so d and =1 go the same way (the give-back shows in GGC_RA3_STORED_LOG's lines only);
+# cb2's newer move (ordered 202, run 205) is not overwritten by the kept one (450: where it was sent)
+205: expect cb passengers = 1
+208: expect cb passengers = 0
+211: expect cb passengers = 0
+211: expect cb remembered move
+300: expect cb passengers = 0
+300: expect cb2 passengers = 0
+450: expect cb distance near start -900 900 < 200
+450: expect cb2 distance near start -1500 0 < 300
+460: quit

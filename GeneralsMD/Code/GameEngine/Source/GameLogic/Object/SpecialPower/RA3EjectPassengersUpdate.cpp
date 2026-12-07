@@ -40,6 +40,22 @@
 #include <cmath>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) Pathfinder::ra3Rules4Game
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E179 12-06, the command give-back package: M-13's rest; claude_docs/pkg_cmdrestore_1206.md) with Options'
+	RECONSTITUTE_STORED_COMMAND (bit 26: the Century bomber's and the Soviet support bomber's untargeted drops; the man-cannon has none)
+	the transport's command is kept as the ability starts (the family's 0x55: 76D500) and given back at its normal end, the last one
+	out (773E10 -> 76D5D0); the original runs this module on the family's machine (its vtable's slot 27 = the base's 7BBFD0, E2).
+	STAND-IN: ours does not put the transport in the ability's state meanwhile (it flies on); the give-back in the frame of the last
+	one out. GGC_RA3_EJECT_RESTORE_OLD=1: nothing kept, as before */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3EjectRestore( const RA3EjectPassengersUpdateModuleData *d )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_EJECT_RESTORE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && RA3SpecialAbilityUpdate::optParseOn() &&
+		((d->m_abilityOptions[0] >> 26) & 1u) != 0;
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -93,6 +109,9 @@ Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 	m_nextEject = TheGameLogic->getFrame();
 	m_ejected = 0;
 	m_moving = FALSE;
+	if (ra3EjectRestore(d))	// (rules 4, E179 12-06, M-13's rest: the family's 0x55)
+		if (AIUpdateInterface *ai = obj->getAI())
+			ai->ra3StoreCommand();
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 	return TRUE;
 }
@@ -309,7 +328,12 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 		ejectOne();
 		m_nextEject = now + (d->m_timePerPassenger > 0 ? d->m_timePerPassenger : 1);
 		if (contain->getContainCount() == 0)
+		{
 			m_state = STATE_IDLE;
+			// OpenCNC (rules 4, E179 12-06, M-13's rest) the last one out: the kept command given back (773E10 -> 76D5D0)
+			if (ra3EjectRestore(d))
+				RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
+		}
 	}
 	return UPDATE_SLEEP_NONE;
 }

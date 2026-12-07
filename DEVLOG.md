@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 命令还原小包（E179 cmd，施工计划第 3 号；M-13 余项 / R45C-18）
+- **现象**：用时间腰带回溯后，单位原来的移动 / 攻击令丢了（原版会接着做）；无目标空投（世纪轰炸机）同理；快照间隔多 1 帧。
+- **原因**：原版这两个能力的更新带 RECONSTITUTE_STORED_COMMAND（位 26）：用时存命令（0x55，76D500），完了还（773E10 → 76D5D0；ReconstituteState / EjectPassengers 的槽 27，E1）；我们没接上。快照间隔是 trunc(15 × 秒)（E1），我们毫秒向上取整。
+- **改动**（规则 4，三个开关，=1 同 HEAD；SageObjectImport 1 个 noinline 帮助函数写 SnapshotIntervalR4；RA3SpecialAbilityUpdate 加静态 ra3GiveBackStored；RA3TimeBeltUpdate .h / .cpp、RA3EjectPassengersUpdate.cpp；不加池类、不改存档）：GGC_RA3_TIMEBELT_RESTORE_OLD、GGC_RA3_EJECT_RESTORE_OLD、GGC_RA3_TIMEBELT_TRUNC_OLD。
+- **场景**：新 timebelt_restore（回溯后接着走 / 接着打）、eject_restore（空投时间线、还原帧、新命令不被覆盖；我们的轰炸机空投时一直在飞，还原只在 GGC_RA3_STORED_LOG 看得到）。库场景不改。
+- **核对**：冒烟 e179cms1（h 复用 e179sfs1）：回放 0 坏（将军 8 个同 HEAD）；两新场景 d / o 全绿；o = h（g3 / sg / g4 / br / ax 385）CRC 0、失败行 0；规则 3 d = h 0；g4 / ax / br / ai 的 d 对 h CRC 0、失败行 0（只有新场景不同）；m4n h = d = o。
+- **记录**：claude_docs/pkg_cmdrestore_1206.md、pkg_cmdrestore_rows.txt（CR-1..8；MCB2-2 / BHR-15 不施工，第 49 轮题候选）；E179 做，协调方批（12-07）。
+
 ### 红警 3 · 秒→帧小包（E179 s2f，施工计划第 2 号；BHR-3 / BHR-7 / MCA-1 / R32-28）
 - **现象**：英雄级自愈每 8 帧一跳（原版 7）；步兵尸体晚 1 帧消失（8.5 s：128 / 127）；尸体下沉慢 3 倍；0.5 s / 0.1 s 的寿命多 1 帧。
 - **原因**：原版这几处是 trunc(15 × 秒)，x87 PC_24 单精度（760850 / 702770 / 6E0AC0 + 4D45D0、70E590、7C4790，E1 + E2）；我们毫秒取整再向上取整。下沉：原版每帧减资产里存的 SinkRate（XML ÷ 5，7C4E40 E2），我们是 XML ÷ 15。MCA-6（降落伞 3.6 s）单精度下就是 54 = 我们，作废。

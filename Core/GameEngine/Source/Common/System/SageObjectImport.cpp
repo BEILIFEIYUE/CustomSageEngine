@@ -4273,6 +4273,19 @@ void ra3SlowDeathR4Lines(std::string &e, const TokenObject &m)
 	e += "    RA3SinkRatePerFrame = " + rawNum(m.getFloat("SinkRate")) + "\n";
 }
 
+/// OpenCNC (rules 4, E179 12-06, the command give-back package: R45C-18; StoreCurrentStateUpdate 6F6615-6F6629, E2) the time belt's
+/// SnapshotIntervalR4: SleepTime as the original's frames (trunc(15 x s), at least 1; 0.25 s = 3), beside SnapshotInterval (rules 3).
+/// Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3TimeBeltR4Line(std::string &behaviors, float interval)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	behaviors += "    SnapshotIntervalR4 = " + ra3TruncatedMs(interval, 1) + "\n";
+}
+
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13) a ShipSlowDeathBehavior's RA3ShipSlowDeath line (its DestructionDelay in
 /// seconds as the data holds it), appended to e; nothing for another slow death. Not inlined (Importer::object's frame)
 #if defined(_MSC_VER)
@@ -7466,6 +7479,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += abilityOptionsLine(m);	// (the BUSY package, B4)
 				behaviors += "    SnapshotInterval = " + num(roundf(std::max(interval, 0.034f) * 1000)) + "\n";
+				ra3TimeBeltR4Line(behaviors, interval);	// (rules 4, E179 12-06, R45C-18)
 				behaviors += "    MaxTime = " + num(roundf(maxTime * 1000)) + "\n";
 				behaviors += "    TimeStepsBack = " + num(roundf(m.getFloat("TimeStepsBack") * 1000)) + "\n";
 				if (const Asset *fx = ref(m, "LeavePositionFX", "FXList"))
