@@ -1,0 +1,58 @@
+# proj_maxdist (E179 12-06; the small-items package: claude_docs/pkg_misc4_1206.md, NBM-16 / R34-20; 6E1190 / 7D8670, E1:
+# r34_results_C_p2). Rules 4, as the original: a BezierProjectile adds each frame's piece of its way to how far it has come and, past its
+# MaxDistanceToTravel, goes off where it is (its warhead there; MaxDistanceReachedFX there). The Shinobi's shuriken JapanShurikenProjectile
+# (MaxDistanceToTravel 200; the weapon's range 150, speed 400 = 26.7 a frame, PreAttackDelay 0.2 s, FinishAttackOnceStarted: the shot
+# goes off whatever the range once its PreFire began): a conscript put (warp) 450 away while the Shinobi aims at him gets a shuriken that
+# goes off about 200 along its way, the conscript unhurt; GGC_RA3_PROJ_MAXDIST_OLD=1 (as before): it flies on and hits him.
+# (cal, e179ca2 12-07) the scenario's "fire" asks the weapon's range (the javelin's 175: no shot at 300 / 900), so the shot here is a
+# Shinobi's own, with the target taken away during its PreFire: lanes s1..s4 put theirs away 1..4 frames after the order; s5 keeps his.
+# GGC_RA3_EFFECTS=2's [ra3projectile] lines: where and why each shuriken went off.
+# (cal, e179ca3 12-07) s1's conscript, put away at 21, before the PreFire: no shot either way (not checked). s2..s4's (put away at 22..24)
+# get a shuriken each: new: off "past its MaxDistanceToTravel" at logic 35 about 207 along (y 1873), the three unhurt / =1: off "at the
+# end of its flight" at 44 on them (450 away), dead from 42. s5's: hit at 30 both ways.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s1 me JapanInfiltrationInfantry near start -420 100 facing 270
+0: spawn s2 me JapanInfiltrationInfantry near start -270 100 facing 270
+0: spawn s3 me JapanInfiltrationInfantry near start -120 100 facing 270
+0: spawn s4 me JapanInfiltrationInfantry near start 30 100 facing 270
+0: spawn s5 me JapanInfiltrationInfantry near start 180 100 facing 270
+0: spawn c1 enemy SovietAntiInfantryInfantry near s1 0 -120 facing 90
+0: spawn c2 enemy SovietAntiInfantryInfantry near s2 0 -120 facing 90
+0: spawn c3 enemy SovietAntiInfantryInfantry near s3 0 -120 facing 90
+0: spawn c4 enemy SovietAntiInfantryInfantry near s4 0 -120 facing 90
+0: spawn c5 enemy SovietAntiInfantryInfantry near s5 0 -120 facing 90
+0: everyone stance HOLD_FIRE
+6: c1 stop
+6: c2 stop
+6: c3 stop
+6: c4 stop
+6: c5 stop
+every 1: report s1 c1 s2 c2 s3 c3 s4 c4 s5 c5
+20: s1 attack c1
+20: s2 attack c2
+20: s3 attack c3
+20: s4 attack c4
+20: s5 attack c5
+21: c1 warp near s1 0 -450
+22: c2 warp near s2 0 -450
+23: c3 warp near s3 0 -450
+24: c4 warp near s4 0 -450
+45: s1 stop
+45: s2 stop
+45: s3 stop
+45: s4 stop
+45: s5 stop
+31: expect c5 dead
+31: expect objects JapanShurikenProjectile = 3
+36: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect objects JapanShurikenProjectile = 0
+36: ifr4old GGC_RA3_PROJ_MAXDIST_OLD expect objects JapanShurikenProjectile = 3
+50: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect c2 healthpct = 100
+50: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect c3 healthpct = 100
+50: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect c4 healthpct = 100
+50: ifr4old GGC_RA3_PROJ_MAXDIST_OLD expect c2 dead
+50: ifr4old GGC_RA3_PROJ_MAXDIST_OLD expect c3 dead
+50: ifr4old GGC_RA3_PROJ_MAXDIST_OLD expect c4 dead
+90: quit

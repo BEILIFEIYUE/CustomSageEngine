@@ -3044,6 +3044,17 @@ std::string Importer::projectile(const Asset &go)
 			// (round 25 D section 8 (b) step 1, E1: the data's +8 & 0x4000, 7B0040) not to a contact point
 			if (flag("IGNORE_CONTACT_POINTS"))
 				flight += "    RA3IgnoreContactPoints = Yes\n";
+			// OpenCNC (rules 4, E179 12-06, NBM-16 / R34-20: 6E1190 / 7D8670, E1) MaxDistanceToTravel (the schema's 1000000: none; the data's
+			// 19 anti-air missiles 600 / 200) and MaxDistanceReachedFX: read by DumbProjectileBehavior under rules 4 (GGC_RA3_PROJ_MAXDIST_OLD)
+			{
+				const float maxDistance = m.getFloat("MaxDistanceToTravel", 1000000.0f);
+				if (maxDistance > 0.0f && maxDistance < 1000000.0f)
+				{
+					flight += "    RA3MaxDistanceToTravel = " + rawNum(maxDistance) + "\n";
+					if (const Asset *fx = ref(m, "MaxDistanceReachedFX", "FXList"))
+						flight += "    RA3MaxDistanceReachedFX = " + fxList(*fx) + "\n";
+				}
+			}
 			// (R11.2 (6)) a torpedo goes on under the sea's surface (Type: MISSILE, TORPEDO, in the schema's order)
 			const int BEZIER_TORPEDO = 1;
 			if (m.getInt("Type") == BEZIER_TORPEDO)

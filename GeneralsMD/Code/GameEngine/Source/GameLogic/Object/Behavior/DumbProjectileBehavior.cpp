@@ -95,6 +95,8 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_detonateCallsKill ) },
 		{ "RA3DetonateOnApex", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3DetonateOnApex ) },
 		{ "RA3IgnoreContactPoints", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3IgnoreContactPoints ) },
+		{ "RA3MaxDistanceToTravel", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MaxDistance ) },	// (E179 12-06, NBM-16)
+		{ "RA3MaxDistanceReachedFX", INI::parseFXList, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MaxDistanceFX ) },	// (NBM-16)
 		{ "RA3Torpedo", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Torpedo ) },
 		{ "RA3StraightLine", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3StraightLine ) },
 		// OpenCNC (rules 4, E169 12-06, bomb47) a bomb's fall (SageObjectImport's ra3BombFallLines)
@@ -490,6 +492,7 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 	// OpenCNC (Red Alert 3): with an Acceleration it sets off standing (BezierProjectileBehavior 0x77B6C0)
 	m_ra3Speed = 0.0f;
 	m_ra3Gone = 0.0f;
+	m_ra3Travelled = 0.0f;	// OpenCNC (rules 4, E179 12-06, NBM-16) its way from here
 	m_ra3AtSpeed = d->m_ra3Acceleration <= 0.0f;
 }
 
@@ -1344,6 +1347,15 @@ UpdateSleepTime DumbProjectileBehavior::ra3BombUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E179 12-06, the small-items package: NBM-16 / R34-20; claude_docs/pkg_misc4_1206.md) GGC_RA3_PROJ_MAXDIST_OLD unset */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3MaxDistOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_MAXDIST_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * Simulate one frame of a missile's behavior
  */
@@ -1434,6 +1446,7 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		}
 	}
 
+	const Coord3D ra3Before = *getObject()->getPosition();	// OpenCNC (rules 4, E179 12-06, NBM-16) where it was before this frame's step
 	//Otherwise, continue to force the flight path
 	Coord3D flightStep = m_flightPath[m_currentFlightPathStep];
 	// OpenCNC (Red Alert 3, Acceleration: BezierProjectileBehavior 0x6E0FB0): till it is up to speed it goes the way its speed
@@ -1573,6 +1586,25 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		}
 	}
 
+	// OpenCNC (rules 4, E179 12-06, the small-items package: NBM-16 / R34-20; 6E1190 / 7D8670, E1: r34_results_C_p2) MaxDistanceToTravel: each
+	// frame's step added to the way it has come (+0xC0); past the data's (the anti-air missiles' 600, the shuriken's 200) it goes off where it
+	// is (its warhead there: 7D8670's detonation; DONT_DETONATE_WITHOUT_COLLISION's quiet end: no projectile of the data has it), its
+	// MaxDistanceReachedFX there (STAND-IN: 7D8670's +0x89 taken as 0). STAND-IN: the step is its place now against before this update (the
+	// original's "new piece of its path"). GGC_RA3_PROJ_MAXDIST_OLD=1: no limit, as before
+	if (d->m_ra3MaxDistance > 0.0f && ra3MaxDistOn())
+	{
+		const Coord3D at = *getObject()->getPosition();
+		m_ra3Travelled += sqrtf( sqr(at.x - ra3Before.x) + sqr(at.y - ra3Before.y) + sqr(at.z - ra3Before.z) );
+		if (m_ra3Travelled > d->m_ra3MaxDistance)
+		{
+			if (d->m_ra3MaxDistanceFX)
+				FXList::doFXPos( d->m_ra3MaxDistanceFX, &at );
+			logDetonation(getObject(), "past its MaxDistanceToTravel", nullptr);
+			detonate();
+			return UPDATE_SLEEP_NONE;
+		}
+	}
+
 	// OpenCNC (Red Alert 3, R5.11): at the top of its flight (the next step lower), it goes off (DETONATE_ON_APEX)
 	if (d->m_ra3DetonateOnApex && m_currentFlightPathStep > 0 && m_currentFlightPathStep + 1 < m_flightPath.size() &&
 	    m_flightPath[m_currentFlightPathStep + 1].z < m_flightPath[m_currentFlightPathStep].z)
@@ -1634,7 +1666,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	// 7: (OpenCNC, rules 4, E169 12-06, bomb47) a falling bomb's state (ra3BombLaunch / ra3BombUpdate)
 	// 8: (OpenCNC, rules 4, E169 12-06, bomb47 BOMB-13) a falling bomb's test passed, off at its next update (ra3BombDueNow)
 	// 9: (OpenCNC, rules 4, E178 12-06) the shields' sweep and the black hole armors' pull
-	XferVersion currentVersion = 9;
+	// 10: (OpenCNC, rules 4, E179 12-06, NBM-16) the way it has come (MaxDistanceToTravel)
+	XferVersion currentVersion = 10;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1738,6 +1771,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 		xfer->xferCoord3D( &m_ra3LineStep );
 		xfer->xferCoord3D( &m_ra3LineGoal );
 	}
+	if( version >= 10 )
+		xfer->xferReal( &m_ra3Travelled );	// (E179 12-06, NBM-16)
 
 }
 

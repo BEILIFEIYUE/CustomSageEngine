@@ -129,6 +129,14 @@
 
 ## 2026-11-06
 
+### 红警 3 · 小项包（E179 misc，施工计划第 4 号；NBM-16）：导弹 / 手里剑超程自爆
+- **现象**：导弹 / 手里剑追不上就一直追（原版飞过 MaxDistanceToTravel 就地自爆）。
+- **原因**：原版 BezierProjectile 每帧累加路程，超过 MaxDistanceToTravel 就引爆并放 MaxDistanceReachedFX（6E1190 / 7D8670，E1）；我们没读这个键。
+- **改动**（规则 4，开关 GGC_RA3_PROJ_MAXDIST_OLD，=1 同 HEAD；SageObjectImport 导入 RA3MaxDistanceToTravel / RA3MaxDistanceReachedFX；DumbProjectileBehavior .h / .cpp，存档版本 9 → 10；不加池类）。R46B-19（下车格检查）这次拿出：我们的分类把纳米蜂巢罩 RING 整片印成类型 4（原版 6A8EB0 内圈 + ENCLOSURE 不印，E1），检查会把罩下的人关在车里，等分类修好再上。AM-14（欢呼）只记录；BASE2-12 不施工（第 49 轮题候选）。
+- **场景**：新 proj_maxdist（忍者 PreFire 时把目标挪到 450 外：新 约 200 处自爆、目标满血 / =1 命中）。库场景不改。
+- **核对**：冒烟 e179mis2（h 复用 e179cms1）：回放 0 坏（将军 8 个同 HEAD）；新场景 d / o 绿；o = h（g3 / sg / g4 / br / ax 387）CRC 0、失败行 0；规则 3 d = h 0；g4 / ax / br / ai 的 d 对 h CRC 0、失败行 0；m4n 记录（d 对 h 有差，偏离录像都是 263 / 271）。
+- **记录**：claude_docs/pkg_misc4_1206.md（八）、pkg_misc4_rows.txt（MI-1..8）；E179 做，协调方批（12-07）。
+
 ### 红警 3 · 命令还原小包（E179 cmd，施工计划第 3 号；M-13 余项 / R45C-18）
 - **现象**：用时间腰带回溯后，单位原来的移动 / 攻击令丢了（原版会接着做）；无目标空投（世纪轰炸机）同理；快照间隔多 1 帧。
 - **原因**：原版这两个能力的更新带 RECONSTITUTE_STORED_COMMAND（位 26）：用时存命令（0x55，76D500），完了还（773E10 → 76D5D0；ReconstituteState / EjectPassengers 的槽 27，E1）；我们没接上。快照间隔是 trunc(15 × 秒)（E1），我们毫秒向上取整。

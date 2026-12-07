@@ -61,6 +61,8 @@ public:
 	Bool m_detonateCallsKill;
 	Bool m_ra3IgnoreContactPoints = FALSE;	///< OpenCNC (Red Alert 3, rules 4, r25 D 8 (b) step 1): IGNORE_CONTACT_POINTS
 	Bool m_ra3DetonateOnApex = FALSE;		///< OpenCNC (Red Alert 3, R5.11): goes off at the top of its flight (DETONATE_ON_APEX: the V4's MIRV)
+	Real m_ra3MaxDistance = 0.0f;			///< OpenCNC (rules 4, E179 12-06, NBM-16) RA3MaxDistanceToTravel: past this way come it goes off (6E1190); 0: none
+	const FXList *m_ra3MaxDistanceFX = nullptr;	///< (NBM-16) RA3MaxDistanceReachedFX: where it is then (7D8670)
 	Bool m_ra3Torpedo = FALSE;				///< OpenCNC (Red Alert 3, R11.2 (6)): a torpedo (BezierProjectile Type=TORPEDO): it goes on under the sea's surface
 	Bool m_ra3StraightLine = FALSE;			///< OpenCNC (Red Alert 3, IDA round 9, 9.1.1): a straight shell (MoveInStraightLine, no Acceleration): a whole number of its frames
 	// OpenCNC (rules 4, E169 12-06, bomb47: claude_docs/pkg_bomb_1206.md) a BombProjectile with MoveToGround falls (GGC_RA3_BOMB_FALL_OLD):
@@ -195,6 +197,7 @@ private:
 	Coord3D								m_ra3BombPrev;						///< where its last step started (the shields' sweep)
 	Bool									m_ra3BombStepped = FALSE;		///< it has stepped (m_ra3BombPrev holds a step's start)
 	Int										m_ra3BombDue = 0;					///< (BOMB-13) its test passed (1 height, 2 its victim, 3 its target point): off at its next update
+	Real									m_ra3Travelled = 0.0f;			///< OpenCNC (rules 4, E179 12-06, NBM-16) the way it has come since it was fired (6E1190's +0xC0)
 	// OpenCNC (rules 4, E178 12-06) the shields' sweep and the black hole armors' pull (saved, version 9)
 	Bool									m_ra3Registered = FALSE;		///< in TheShieldSphereManager's table (776A20)
 	Bool									m_ra3HitShieldFlag = FALSE;	///< HIT_SHIELD_SPHERE (175): a shield caught it
