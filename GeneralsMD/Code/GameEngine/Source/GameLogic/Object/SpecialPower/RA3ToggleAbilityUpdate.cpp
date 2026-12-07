@@ -594,6 +594,33 @@ void RA3ToggleAbilityUpdate::ra3FlowCallOffFor( Object *obj, UnsignedInt powerID
 			t->ra3FlowEnd();
 	}
 }
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E187 12-07, the damage package: NBM-7): see the header */
+Bool RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze( Object *obj )
+{
+	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	Bool any = FALSE;
+	if (!obj)
+		return any;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		RA3ToggleAbilityUpdate *t = static_cast<RA3ToggleAbilityUpdate *>(*m);
+		if (t->m_flowStage == RA3_FLOW_NONE)
+			continue;
+		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		if (t->m_flowStage == RA3_FLOW_PACK && sp != nullptr && sp->getReloadTime() == 0)
+			continue;
+		if (toggleLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u: toggle called off by the cold\n", TheGameLogic->getFrame(),
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID());
+		t->ra3FlowEnd();
+		any = TRUE;
+	}
+	return any;
+}
 //-------------------------------------------------------------------------------------------------
 /** (R5.13) unpacked or packed up: on to the state it was switching to */
 //-------------------------------------------------------------------------------------------------

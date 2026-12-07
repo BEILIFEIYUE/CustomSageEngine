@@ -4608,6 +4608,77 @@ static void ra3MagneticEffectLines(std::string &behaviors, const TokenObject &m)
 	behaviors += "    RA3MaxPull = " + rawNum(m.getFloat("MaximumPullVelocity", 20)) + "\n";
 }
 
+/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 6E3490 / 72C4F0, E1) a Red Alert 3 or Uprising GameObject's
+/// HitReactionBehavior, kept by its RA3WeaponStatuses (no module of its own: the pool table stays 790): RA3HitReaction, the three
+/// LifeTimers as frames, trunc(seconds x 15) (72C4F0: (int64)(seconds x [CDBC58]), no game speed; 2 s = 30, 1.3 s = 19), the three
+/// thresholds as the data holds them, RequiredDeathTypes as the engine's names (a bit for the death's number; none the engine has:
+/// NONE), ObjectStatusValidation's two lists, the three bools; read only under rules 4 (GGC_RA3_HIT_REACTION_OLD). The XSD's
+/// defaults: 0 s, 0, false. Appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3HitReactionLines(std::string &behaviors, const TokenObject &t)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("HitReactionBehavior"))
+		{
+			static const char *const LEVEL[] = {"Light", "Medium", "Heavy"};
+			behaviors += "    RA3HitReaction = Yes\n";
+			for (int k = 0; k < 3; ++k)
+			{
+				const std::string n = LEVEL[k];
+				const double seconds = m.getFloat((n + "DamageHitReactionLifeTimer").c_str(), 0);
+				behaviors += "    RA3Hit" + n + "Frames = " + std::to_string((int)(seconds * 15.0)) + "\n";
+				behaviors += "    RA3Hit" + n + "Threshold = " + rawNum(m.getFloat((n + "DamageHitReactionThreshold").c_str(), 0)) + "\n";
+			}
+			const std::vector<uint32_t> deaths = m.getFlags("RequiredDeathTypes", 2);
+			bool anyDeath = false;
+			std::string names;
+			for (int b = 0; b < 64; ++b)
+				if (flagSet(deaths, b))
+				{
+					anyDeath = true;
+					if (const char *e = engineDeath(enumName(DeathTypeNames, b)))
+						names += std::string(" +") + e;
+				}
+			if (anyDeath)
+				behaviors += "    RA3HitDeathTypes = NONE" + names + "\n";
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			if (validation.valid())
+			{
+				const std::string required = flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+				const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!required.empty())
+					behaviors += "    RA3HitRequired = " + required + "\n";
+				if (!forbidden.empty())
+					behaviors += "    RA3HitForbidden = " + forbidden + "\n";
+			}
+			if (m.getBool("RotateToSourceWhenDamaged"))
+				behaviors += "    RA3HitRotate = Yes\n";
+			if (m.getBool("RotateToSourceIgnoreIdleCheck"))
+				behaviors += "    RA3HitIgnoreIdle = Yes\n";
+			if (m.getBool("GoIdleWhenDamaged"))
+				behaviors += "    RA3HitGoIdle = Yes\n";
+			return;
+		}
+}
+
+/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) a SecondaryDamageTracker EffectInfo's
+/// entering effects the tracker did not take before: OnEnterCancelSpecialAbilities (" CANCEL") and Options DIE_ON_ENTER (its bit 0:
+/// " DIE"); read under rules 4 only (GGC_RA3_SDT_ENTER_OLD). Appended to the Effect line. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3ColdEffectFlags(std::string &behaviors, const TokenObject &ei)
+{
+	if (ei.getBool("OnEnterCancelSpecialAbilities"))
+		behaviors += " CANCEL";
+	if (flagSet(ei.getFlags("Options", 1), 0))
+		behaviors += " DIE";
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -6299,6 +6370,8 @@ std::string Importer::object(const Asset &go)
 			// (R5.10) the cold an object can take (the Cryocopter's beam): RA3SecondaryDamageTracker; each EffectInfo a part
 			// of the full health with its attribute modifier, OnEnterDisable, SetUpgradedArmor (the SECONDARY_DAMAGE armor
 			// set). Not yet: OnEnterCancelSpecialAbilities (the disabling pauses them), Options, its Color
+			// (rules 4, E187 12-07, NBM-7) OnEnterCancelSpecialAbilities (CANCEL) and Options DIE_ON_ENTER (DIE) now (ra3ColdEffectFlags);
+			// its Color not
 			behaviors += "  Behavior = RA3SecondaryDamageTracker ModuleTag_RA3SecondaryDamage\n";
 			behaviors += "    UpdateDuration = " + num(roundf(m.getFloat("UpdateDuration", 1) * 1000)) + "\n";
 			behaviors += "    DissipateAmount = " + std::to_string(m.getU32("DissipateAmount")) + "\n";
@@ -6311,6 +6384,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += " DISABLE";
 				if (ei.getBool("SetUpgradedArmor"))
 					behaviors += " ARMOR";
+				ra3ColdEffectFlags(behaviors, ei);	// (rules 4, E187 12-07, NBM-7) CANCEL, DIE
 				behaviors += "\n";
 			}
 			const TokenObject validation = m.object("ObjectStatusValidation");
@@ -8754,6 +8828,7 @@ std::string Importer::object(const Asset &go)
 		if (!initial.empty())
 			behaviors += "    Initial =" + initial + "\n";
 		ra3MonitorLines(behaviors, t);	// (rules 4, E154 12-06, the package 10D: BHR-11) its OCLMonitorUpdate
+		ra3HitReactionLines(behaviors, t);	// (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior
 		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11, R45A-13; 7AAD90, E1) its InvalidTargetsDeathUpdate (InvalidStatus):
 		// kept by this module (no module of its own: the pool table stays 790); read only under rules 4 (GGC_RA3_PP_BEACONDEATH_OLD)
 		for (const TokenObject &m : t.list("Behaviors"))

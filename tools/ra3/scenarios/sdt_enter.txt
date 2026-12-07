@@ -1,0 +1,76 @@
+# sdt_enter (E187 12-07 draft, E195 12-07 checked against the scenario language of HEAD 600500455 + the playtest package; the damage
+# package no. 7: claude_docs/pkg_damage_1207.md, NBM-7 / R44C-11 / DMG-3 / DMG-4; 7CEAB0 (7CEB37) / 727AC0 / 6F6040, E1 + E2;
+# JapanScoutInfantry.xml EffectInfo 1.0 Options DIE_ON_ENTER; BaseInfantry.xml EffectInfo 1.0 OnEnterDisable
+# OnEnterCancelSpecialAbilities). Rules 4, as the original: (1) a Burst drone given its full health of cold dies at once (UNRESISTABLE,
+# SHATTERED) in the frame the cold came in; a Conscript given as much is frozen, alive. (2) An Allied engineer frozen while its tent
+# unpacks (UnpackTime 1 s): the toggle called off (no switch, no UNPACKING); one not frozen switches and packs up. (3) A Conscript frozen
+# while its Molotovs pack up (PackTime 1 s; the power has no reload): goes on (6F6040: packing up, no reload). (4) Natasha's pilot snipe
+# frozen in its unpacking .. packing up: aborted (the tank keeps its pilot); three Natashas frozen at 3 frames (n1 / n2 / n3), the cal
+# reads which of them were in 99 .. 102 ([ra3ability] lines, GGC_RA3_ABILITY=1) and fills their lines.
+# GGC_RA3_SDT_ENTER_OLD=1 (the HEAD): the drone frozen alive (its level has no DISABLE: nothing at all), the tent goes on after the thaw,
+# the snipe goes on after the thaw.
+# Calibrated e195ca1 / ca2 (GGC_RA3_COLD=1 gives [ra3cold] lines, GGC_RA3_ABILITY=1 [ra3ability]).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn bd me JapanScoutInfantry near start -420 -100 facing 0
+0: spawn cz me SovietAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn ae me AlliedEngineer near start -150 150 facing 0
+0: spawn a2 me AlliedEngineer near start -150 300 facing 0
+0: spawn cs me SovietAntiInfantryInfantry near start -400 -500 facing 0
+0: spawn n1 me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near n1 300 0 facing 180
+0: spawn n2 me SovietCommandoTech1 near start -900 -1150 facing 0
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near n2 300 0 facing 180
+0: spawn n3 me SovietCommandoTech1 near start -900 -1400 facing 0
+0: spawn g3 enemy AlliedAntiVehicleVehicleTech1 near n3 300 0 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+every 5: report bd cz ae a2 cs n1 n2 n3 g1 g2 g3
+# (1) DIE_ON_ENTER
+10: expect bd alive
+10: bd cold 1000
+10: cz cold 1000
+10: ifr4new GGC_RA3_SDT_ENTER_OLD expect bd dead
+11: ifr4new GGC_RA3_SDT_ENTER_OLD expect bd dead
+11: ifr4old GGC_RA3_SDT_ENTER_OLD expect bd alive
+11: expect cz alive
+11: expect cz disabled SUBDUED
+11: expect cz status UNDER_FROZEN
+# (2) the tent unpacking (from 20, about 15 frames: toggle_flow's ae), frozen at 25
+20: ae ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+20: a2 ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+24: expect ae condition UNPACKING
+25: ae cold 1000
+26: ifr4new GGC_RA3_SDT_ENTER_OLD expect ae nocondition UNPACKING
+26: ifr4old GGC_RA3_SDT_ENTER_OLD expect ae condition UNPACKING
+# a2 not frozen: switched by 35 (its tent's modifier); ae never switches (new), switches after the thaw (old, by 70: e195ca1)
+35: expect a2 modified AttributeModifier_EngineerHealTent
+35: expect ae unmodified AttributeModifier_EngineerHealTent
+75: ifr4new GGC_RA3_SDT_ENTER_OLD expect ae unmodified AttributeModifier_EngineerHealTent
+75: ifr4old GGC_RA3_SDT_ENTER_OLD expect ae modified AttributeModifier_EngineerHealTent
+200: ifr4new GGC_RA3_SDT_ENTER_OLD expect ae nostatus GENERIC_TOGGLE_STATE
+# (3) packing up, no reload: goes on
+30: cs ability RA3_SpecialPower_MolotovCocktail
+31: expect cs status GENERIC_TOGGLE_STATE
+31: expect cs condition PACKING
+33: cs cold 1000
+34: expect cs condition PACKING
+34: expect cs status GENERIC_TOGGLE_STATE
+# (4) Natasha: the snipe from 10 (faces at 11, unpacks from 12: e195ca1); frozen at 12, 20, 30, all three in her unpacking: called off (new);
+# the HEAD's (old): the snipe goes on while she is frozen, the tanks unmanned
+10: n1 ability RA3_SpecialPower_PilotSnipe g1
+10: n2 ability RA3_SpecialPower_PilotSnipe g2
+10: n3 ability RA3_SpecialPower_PilotSnipe g3
+12: n1 cold 5000
+20: n2 cold 5000
+30: n3 cold 5000
+300: expect g1 alive
+300: ifr4new GGC_RA3_SDT_ENTER_OLD expect g1 owner enemy
+300: ifr4new GGC_RA3_SDT_ENTER_OLD expect g2 owner enemy
+300: ifr4new GGC_RA3_SDT_ENTER_OLD expect g3 owner enemy
+300: ifr4old GGC_RA3_SDT_ENTER_OLD expect g1 disabled UNMANNED
+300: ifr4old GGC_RA3_SDT_ENTER_OLD expect g2 disabled UNMANNED
+300: ifr4old GGC_RA3_SDT_ENTER_OLD expect g3 disabled UNMANNED
+395: ifr4new GGC_RA3_SDT_ENTER_OLD expect g1 owner enemy
+400: quit

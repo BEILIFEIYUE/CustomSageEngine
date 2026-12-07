@@ -198,6 +198,11 @@ public:
 	/// as 96 is left (7EEA40 -> 773E10(0, 1): callOff's rules; isSpecialAbility && isActive, 23.4.6)
 	static Bool activeFor(Object *obj, UnsignedInt powerID);
 	static void callOffFor(Object *obj, UnsignedInt powerID);
+	/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0 -> 727AC0 -> 6F6040 -> vt+144 773E10(0, 1), E1 + E2)
+	/// a cold level with OnEnterCancelSpecialAbilities entered (RA3SecondaryDamageTracker): each of obj's abilities whose machine is in
+	/// 99 Unpack .. 102 Pack (ours STATE_UNPACK, STATE_PACK) aborted (ra3Abort), but one packing up (the module's +56 1 / 3: 774230 /
+	/// 758550) whose power has no reload (839C50 0: the toggles, the Unpack / PackReplaceSelf ...). TRUE if one was
+	static Bool ra3CancelForFreeze(Object *obj);
 	/// (rules 4, e19_exp) canReplaceHere's check at a place: what it becomes turned by replaceAngle's rule for the angle asked
 	/// (INVALID_ANGLE: the building's PlacementViewAngle, else its own facing), with canReplaceHere's options; asked by the AI's
 	/// choice of where a unit unpacks, as a safeguard (RA3AIPlayer::findExpansionPlace; canReplaceHere checks where it stops)

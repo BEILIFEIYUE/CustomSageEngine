@@ -1205,6 +1205,33 @@ void RA3SpecialAbilityUpdate::onCommand(Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E187 12-07, the damage package: NBM-7): see the header. ra3Abort's own exceptions stay (becoming a building,
+	putting one up, coming down: ours) */
+Bool RA3SpecialAbilityUpdate::ra3CancelForFreeze(Object *obj)
+{
+	Bool any = FALSE;
+	if (!obj)
+		return any;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
+		{
+			// 6F6040: the machine in 99 .. 102 (ours: unpacking to the trigger, packing up; not the approach, the turn (87), our stages)
+			if (a->m_state != STATE_UNPACK && a->m_state != STATE_PACK)
+				continue;
+			// and not packing up (+56 1 / 3) with no reload (839C50 0)
+			const SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+			if (a->m_state == STATE_PACK && power != nullptr && power->getReloadTime() == 0)
+				continue;
+			if (logAbility())
+				fprintf(stderr, "[ra3ability] frame %u %s: called off by the cold (state %d)\n", TheGameLogic->getFrame(),
+					obj->getTemplate()->getName().str(), (int)a->m_state);
+			if (a->ra3Abort(FALSE))
+				any = TRUE;
+		}
+	return any;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (IDA round 13, 13.5: 773E10) done normally: with RECONSTITUTE_STORED_COMMAND (and no ParalyzeDurationWhenCompleted:
 	the data sets none) the unit's command from before it, again (stored -> pending). Called off (its target gone, no room,
 	given up, a new command) it is not */

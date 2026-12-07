@@ -2215,9 +2215,15 @@ UpdateSleepTime AIUpdateInterface::update()
 		m_ra3ReverseMove = FALSE;	// OpenCNC (R11.3): there
 		setQueueForPathTime(0);
 
+		const Bool ra3HitTurn = m_locomotorGoalType == ANGLE && RA3WeaponStatuses::ra3HitTurnPending(getObject());	// (rules 4, E195 12-07, NBM-6)
 		// destroy path
 		destroyPath();
 		setLocomotorGoalNone();
+		// OpenCNC (rules 4, E195 12-07, the damage package: NBM-6; 6EFBF0 only writes AI +0x224 / +0x228, E1) a turn a HitReactionBehavior
+		// asked for after this move ended (the conscript's GoIdleWhenDamaged stopped it, then turned it: the same hit) is kept: its angle
+		// still in m_locomotorGoalData (destroyPath and setLocomotorGoalNone change only the type). GGC_RA3_HIT_REACTION_OLD=1: cleared
+		if (ra3HitTurn)
+			m_locomotorGoalType = ANGLE;
 
 		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
 

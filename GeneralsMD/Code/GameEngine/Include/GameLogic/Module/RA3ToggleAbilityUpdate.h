@@ -129,6 +129,11 @@ public:
 	static Bool ra3FlowActiveFor( const Object *obj, UnsignedInt powerID );
 	/// (rules 4, R40D-5) its unit taken out of 96 by a command: that toggle's sequence called off (7EEA40 -> 773E10's abort)
 	static void ra3FlowCallOffFor( Object *obj, UnsignedInt powerID );
+	/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 727AC0 -> 6F6040, E1 + E2: ToggleStatusSpecialAbilityUpdate
+	/// shares the family's 758730 / 758550 / 774230 and 773E10) a cold level with OnEnterCancelSpecialAbilities entered: each of obj's
+	/// toggles unpacking called off (ra3FlowEnd: 773E10's abort, no switch); one packing up only when its power has a reload (the data's
+	/// toggles have none: they pack up on). TRUE if one was
+	static Bool ra3FlowCancelForFreeze( Object *obj );
 
 private:
 	/// (rules 4, E168 12-06, FIRSTMODULE) swapTo: the switch hands the object to that AI module (leaving: the old one takes swapSet)

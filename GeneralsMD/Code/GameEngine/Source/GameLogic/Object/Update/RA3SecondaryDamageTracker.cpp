@@ -29,6 +29,12 @@
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "Common/GlobalData.h"	// (rules 4, E187 12-07, NBM-7: the entering effects)
+#include "Common/LogicSwitch.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -41,6 +47,28 @@ bool logCold()
 {
 	static const bool on = getenv("GGC_RA3_COLD") && getenv("GGC_RA3_COLD")[0] == '1';
 	return on;
+}
+
+// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) the entering effects the original has besides
+// the modifier, the disabling and the armor: Options DIE_ON_ENTER, OnEnterCancelSpecialAbilities. GGC_RA3_SDT_ENTER_OLD=1: not, as before
+bool ra3SdtEnterOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SDT_ENTER_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+// (rules 4, E187 12-07, NBM-7; 727AC0 -> 6F6040, E1 + E2: every module of the SpecialAbilityUpdate family shares them) the object's abilities
+// in their unpacking .. packing up (the ability machine's 99 .. 102) called off: ours RA3SpecialAbilityUpdate (its STATE_UNPACK / STATE_PACK)
+// and RA3ToggleAbilityUpdate (its unpacking / packing up), one packing up whose power has no reload going on. STAND-IN: the family's
+// others of ours (RA3EjectPassengersUpdate, RA3TimeBeltUpdate ...) not (their stages not mapped, E0); the abilities before the toggles,
+// not in the object's module order
+void ra3CancelAbilities(Object *obj)
+{
+	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(obj);
+	const Bool tg = RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze(obj);
+	if (logCold())
+		fprintf(stderr, "[ra3cold] frame %u %s %u: abilities called off:%s%s\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			(unsigned)obj->getID(), sa ? " ability" : "", tg ? " toggle" : "");
 }
 } // namespace
 
@@ -60,6 +88,10 @@ void RA3SecondaryDamageTrackerModuleData::parseEffect(INI *ini, void *, void *st
 			e.disable = TRUE;
 		else if (stricmp(t, "ARMOR") == 0)
 			e.armor = TRUE;
+		else if (stricmp(t, "CANCEL") == 0)	// (rules 4, E187 12-07, NBM-7) OnEnterCancelSpecialAbilities
+			e.cancel = TRUE;
+		else if (stricmp(t, "DIE") == 0)	// (NBM-7) Options DIE_ON_ENTER
+			e.die = TRUE;
 		else
 			throw INI_INVALID_DATA;
 	}
@@ -143,8 +175,22 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 	if (m_level >= 0 && m_level < (Int)d->m_effects.size())
 	{
 		const RA3SecondaryDamageTrackerModuleData::Effect &e = d->m_effects[m_level];
+		// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) the original's order entering it:
+		// Options DIE_ON_ENTER first -> 79EA50(it, UNRESISTABLE, SHATTERED): killed; the rest goes on (the modifier, the abilities, the
+		// disabling, the armor) as there. GGC_RA3_SDT_ENTER_OLD=1: not
+		if (e.die && ra3SdtEnterOn())
+		{
+			if (logCold())
+				fprintf(stderr, "[ra3cold] frame %u %s %u: DIE_ON_ENTER\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+					(unsigned)obj->getID());
+			obj->kill(DAMAGE_UNRESISTABLE, DEATH_SHATTERED);
+		}
 		if (pool && e.modifier.isNotEmpty())
 			pool->add(e.modifier);
+		// OpenCNC (rules 4, E187 12-07, NBM-7 / R44C-11; 7CEAB0 -> 727AC0, E1) OnEnterCancelSpecialAbilities, after the modifier and before
+		// the disabling, as there: its abilities unpacking .. packing up called off (ra3CancelAbilities). GGC_RA3_SDT_ENTER_OLD=1: not
+		if (e.cancel && ra3SdtEnterOn())
+			ra3CancelAbilities(obj);
 		// (round 26 D 26.6.5) the original's data has the full freeze level OnEnterDisable (BaseVehicle.xml 93-124); which
 		// disabled type the SecondaryDamageTracker sets is in code not exported (round 27); Red Alert 3 has no SUBDUED:
 		// DISABLED_SUBDUED is a stand-in (another type would move rules 3: the user's decision); UNDER_FROZEN does not
@@ -152,6 +198,9 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		// 7B2580 do not set disabled (a module's own update: its +620 is an object id it turns to, not Object+620);
 		// OnEnterDisable is a bool (SecondaryDamageTracker.xsd 18), so the type is fixed in the code: still to come from the
 		// original (the tracker's update)
+		// (rules 4, E187 12-07; r28 B 28.6.1, R44C-11, E1 + E2) the original's own: 7CEAB0 sets 7AE860(1 = USER_PARALYZED, 0x3FFFFFFF)
+		// entering a level with OnEnterDisable and 745A50(1) leaving it (74F200 above is not it, R44C-11); ours stays DISABLED_SUBDUED
+		// (STAND-IN, r28 8.5 not done); OnEnterCancelSpecialAbilities and DIE_ON_ENTER: above (NBM-7)
 		if (e.disable)
 		{
 			obj->setDisabled(DISABLED_SUBDUED);

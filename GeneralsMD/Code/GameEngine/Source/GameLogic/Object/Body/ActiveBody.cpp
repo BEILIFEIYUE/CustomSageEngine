@@ -944,6 +944,11 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 
 				d->onDamage( damageInfo );
 			}
+			// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 7D2310's step 9 -> 72C4F0, E1) Red Alert 3's
+			// HitReactionBehavior, kept by RA3WeaponStatuses (no module of its own: the pool table stays 790): its onDamage here, with the
+			// damage modules' (STAND-IN: after them all, not at its place in the object's list, E0: none of them reads or writes what it
+			// does). GGC_RA3_HIT_REACTION_OLD=1: nothing
+			RA3WeaponStatuses::ra3HitReaction( obj, damageInfo );
 		}
 
 		if (m_curDamageState != oldState)

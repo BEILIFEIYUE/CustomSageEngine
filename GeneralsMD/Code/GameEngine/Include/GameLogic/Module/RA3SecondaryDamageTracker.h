@@ -26,6 +26,9 @@
 // Red Alert 3's objects do not otherwise get: no subdual damage), with ARMOR it has the SECONDARY_DAMAGE armor set
 // (CryoBeamFrozenArmor: most hits shatter it). Nothing comes in while it has one of ForbiddenStatus (Red Alert 3's
 // statuses: UNDER_IRON_CURTAIN).
+// (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2) An Effect may also say CANCEL (OnEnterCancelSpecialAbilities:
+// entering it, the object's abilities unpacking .. packing up are called off) and DIE (Options DIE_ON_ENTER: entering it, the object dies,
+// UNRESISTABLE, SHATTERED: the Burst drone, the point-defence drone). GGC_RA3_SDT_ENTER_OLD=1: neither
 //
 //   Behavior = RA3SecondaryDamageTracker ModuleTag_RA3SecondaryDamage
 //     UpdateDuration = 1000
@@ -54,6 +57,8 @@ public:
 		AsciiString modifier;       ///< an AttributeModifier, or empty
 		Bool disable = FALSE;
 		Bool armor = FALSE;
+		Bool cancel = FALSE;	///< (rules 4, E187 12-07, NBM-7) OnEnterCancelSpecialAbilities ("CANCEL")
+		Bool die = FALSE;	///< (rules 4, E187 12-07, NBM-7) Options DIE_ON_ENTER ("DIE")
 	};
 	UnsignedInt m_updateFrames = 30;
 	Real m_dissipate = 0.0f;

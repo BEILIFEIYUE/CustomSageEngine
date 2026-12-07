@@ -1463,7 +1463,11 @@ void AIIdleState::doInitIdleState()
 		}
 	}
 
-	ai->setLocomotorGoalNone();
+	// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6; 7EEE50 -> 6FB400, E2: Red Alert 3's native idle enters without touching
+	// the locomotor goal AI +0x224) a turn a HitReactionBehavior asked for (the conscript's GoIdleWhenDamaged, then its turn) is kept
+	// (RA3WeaponStatuses::ra3HitKeepsTurn). GGC_RA3_HIT_REACTION_OLD=1: cleared, as before
+	if (!RA3WeaponStatuses::ra3HitKeepsTurn(obj))
+		ai->setLocomotorGoalNone();
 	ai->setCurrentVictim(nullptr);
 }
 

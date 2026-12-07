@@ -1,0 +1,53 @@
+# hit_react_bite (E187 12-07 draft, E195 12-07 checked against the scenario language of HEAD 600500455 + the playtest package; the
+# damage package no. 7: claude_docs/pkg_damage_1207.md, NBM-6 / R44C-10 / DMG-1 / DMG-2; 72C4F0 / 54B0A0 / 6EFBF0, E1; 7EEE50 -> 6FB400,
+# E2; SovietAntiInfantryInfantry.xml: HeavyDamageHitReactionLifeTimer 2 s, RotateToSourceWhenDamaged, RotateToSourceIgnoreIdleCheck,
+# GoIdleWhenDamaged, RequiredDeathTypes BITTEN; the dog's AlliedScoutInfantryMaul 1.0 UNRESISTABLE BITTEN, Weapon.xml, E2). Rules 4, as
+# the original: a Conscript walking east hit with a BITTEN death stops (command 5 from the AI) and turns to the biter even though it
+# was not idle (the turn kept through the idle's first update: AIIdleState::doInitIdleState asks ra3HitKeepsTurn); a hit of another
+# death does nothing. The process: the until, its stop (moving / still) in the frames after, its facing. A real dog's maul at c3: the
+# conscript's until set in the frame of the bite B (B + 30), it stops (the paralysis holds its turn).
+# GGC_RA3_HIT_REACTION_OLD=1 (the HEAD): it walks on.
+# hituntil is a logic frame (the scenario's + 2). E195 cal e195ca1 / diagnosis e195dg1: the stop's move cleanup (AIUpdateInterface::update,
+# the next AI update) cleared the turn: kept since (s_dmg.py, ra3HitTurnPending); e195ca2: stopped at 31, turned 45 degrees a frame, 180 at
+# 34. The dog's real bite at c3 (scenario 76 = logic 78) kills it: the deadly hit reacts too (until 108).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn cs me SovietAntiInfantryInfantry near start -400 -100 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near start -400 -300 facing 0
+0: spawn c3 me SovietAntiInfantryInfantry near start -400 -600 facing 0
+0: spawn dg enemy AlliedScoutInfantry near cs -300 0 facing 0
+0: spawn d2 enemy AlliedScoutInfantry near c3 -200 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 5: report cs c2 c3 d2
+every 1: within 29 45 report cs
+every 1: within 70 82 report c3
+30: measure cs
+5: cs move near cs 600 0
+5: c2 move near c2 600 0
+30: expect cs moving
+30: expect c2 moving
+# a BITTEN hit from the dog (west) while it walks
+30: cs hit 1 UNRESISTABLE BITTEN by dg
+30: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs hituntil = 62
+30: ifr4old GGC_RA3_HIT_REACTION_OLD expect cs hituntil = 0
+# stopped from its next AI update (S: the first frame still); turned to 180 by F2
+31: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs still
+31: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs moved < 0.1
+33: ifr4old GGC_RA3_HIT_REACTION_OLD expect cs moving
+33: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs facing = 136
+34: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs facing = 180
+40: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs facing = 180
+45: ifr4old GGC_RA3_HIT_REACTION_OLD expect cs facing = 0
+# another death: nothing
+30: c2 hit 1 UNRESISTABLE NORMAL by dg
+30: expect c2 hituntil = 0
+35: expect c2 moving
+# a real dog's maul at c3 (its leap and bite at 76: e195ca2)
+40: d2 attack c3
+76: ifr4new GGC_RA3_HIT_REACTION_OLD expect c3 hituntil = 108
+76: ifr4old GGC_RA3_HIT_REACTION_OLD expect c3 hituntil = 0
+76: expect c3 dead
+75: expect c3 alive
+150: quit

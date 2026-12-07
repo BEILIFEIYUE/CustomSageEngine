@@ -1,0 +1,72 @@
+# hit_react (E187 12-07 draft, E195 12-07 checked against the scenario language of HEAD 600500455 + the playtest package; the damage
+# package no. 7: claude_docs/pkg_damage_1207.md, NBM-6 / R44C-10 / DMG-1; 72C4F0 / 703F20 / 6EFBF0, E1; AlliedAntiInfantryInfantry.xml
+# HitReactionBehavior: HeavyDamageHitReactionLifeTimer 2 s, RotateToSourceWhenDamaged, ObjectStatusValidation RequiredStatus
+# GENERIC_TOGGLE_STATE; AlliedAntiInfantryInfantryRiotArmor RearDamageScalar 500, E2). Rules 4, as the original: a Peacekeeper with its
+# riot shield up, idle (HOLD_FIRE), hit from behind turns to the source (its locomotor's goal the angle, from its next AI update; no
+# command); for 30 frames (trunc(2 x 15)) it takes no new reaction; then a new hit turns it again. One without its shield does not react
+# (the validation); one attacking (not idle) is not turned (its until is set). The process looked at: the until (expect hituntil), the
+# facing in the frames after the hit, the rear / front damage of the second hit (5x from behind).
+# GGC_RA3_HIT_REACTION_OLD=1 (the HEAD): nothing (no until, no turn; the second hit from behind again).
+# hituntil is a logic frame (the scenario's frame + 2 here: the scenario starts at logic frame 2). E195 cal e195ca1: the hit at 60 -> until
+# 92; the turn from 61 (-45 a frame) to 64 (180); the second hit 0.4 from the front (new), 2.0 from behind (old).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pk me AlliedAntiInfantryInfantry near start -400 -100 facing 0
+0: spawn p0 me AlliedAntiInfantryInfantry near start -400 -300 facing 0
+0: spawn pa me AlliedAntiInfantryInfantry near start -400 -500 facing 0
+0: spawn sw enemy SovietAntiInfantryInfantry near pk -700 0 facing 0
+0: spawn ss enemy SovietAntiInfantryInfantry near pk 0 -700 facing 90
+0: spawn tg enemy SovietAntiInfantryInfantry near pa 100 0 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+every 5: report pk p0 pa
+every 1: within 58 82 report pk
+# shields up (pk, pa); p0 stays without
+10: pk ability RA3_SpecialPower_ToggleRiotShield
+10: pa ability RA3_SpecialPower_ToggleRiotShield
+50: expect pk status GENERIC_TOGGLE_STATE
+50: expect pa status GENERIC_TOGGLE_STATE
+50: expect p0 nostatus GENERIC_TOGGLE_STATE
+50: expect pk facing = 0
+# pa attacks tg (not idle) from 50
+50: pa attack tg
+# hit 1, from the west (behind): a reaction, until (60 + 2) + 30 = 92
+60: pk damage 2 GUN by sw
+60: p0 damage 2 GUN by sw
+60: pa damage 2 GUN by sw
+60: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk hituntil = 92
+60: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk hituntil = 0
+60: expect p0 hituntil = 0
+60: ifr4new GGC_RA3_HIT_REACTION_OLD expect pa hituntil = 92
+60: ifr4old GGC_RA3_HIT_REACTION_OLD expect pa hituntil = 0
+# the turn starts at its next AI update (6EFBF0 only writes the goal). Cal: whether the scenario's commands run before or after the
+# frame's AI updates (the turn's first frame F1); the infantry's turn rate (the frame F2 it faces the source)
+60: expect pk facing = 0
+61: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk facing = -45
+63: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk facing = -135
+64: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk facing = 180
+70: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk facing = 180
+61: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk facing = 0
+70: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk facing = 0
+70: expect p0 facing = 0
+70: expect pa facing = 0
+# hit 2, from the west again: new = from the front, old = from behind; no new reaction (62 < 77 < 92)
+75: pk damage 2 GUN by sw
+75: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk hituntil = 92
+76: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk health = 147.6
+76: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk health = 146
+# a hit from the south inside the window: no turn
+80: pk damage 2 GUN by ss
+88: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk facing = 180
+88: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk hituntil = 92
+# at 90 (logic 92) its wake: until 0; a hit at 95 from the south: a new reaction, until 127, turned to -90
+91: expect pk hituntil = 0
+95: pk damage 2 GUN by ss
+95: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk hituntil = 127
+95: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk hituntil = 0
+110: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk facing = -90
+110: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk facing = 0
+126: expect pk hituntil = 0
+130: quit

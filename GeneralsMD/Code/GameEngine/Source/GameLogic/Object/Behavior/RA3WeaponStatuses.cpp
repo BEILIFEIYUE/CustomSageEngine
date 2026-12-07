@@ -41,6 +41,12 @@
 #include "Common/Energy.h"
 #include "GameLogic/PartitionManager.h"	// (4C: the friends in NotifyRadius)
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Damage.h"	// (rules 4, E187 12-07, NBM-6: the HitReactionBehavior's hit)
+#include "GameLogic/RA3Orders.h"	// (NBM-6: GoIdleWhenDamaged's command)
+#include "Common/GlobalData.h"	// (NBM-6: m_ra3Only)
+#include "WWMath/DetMath.h"	// (NBM-6: the turn's atan2)
+#include <cstdio>
+#include <cstdlib>
 #include "Common/ThingTemplate.h"	// (4C: the friends' template names)
 
 namespace
@@ -173,6 +179,20 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3Monitor", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3Monitor) },
 		{ "RA3MonitorOptions", INI::parseBitString32, RA3MonitorOptionNames, offsetof(RA3WeaponStatusesModuleData, m_ra3MonitorOptions) },
 		{ "RA3MonitorRequired", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3MonitorRequired) },
+		// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior (the importer: ra3HitReactionLines)
+		{ "RA3HitReaction", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitReact) },
+		{ "RA3HitLightFrames", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitLightFrames) },
+		{ "RA3HitMediumFrames", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitMediumFrames) },
+		{ "RA3HitHeavyFrames", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitHeavyFrames) },
+		{ "RA3HitLightThreshold", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitLight) },
+		{ "RA3HitMediumThreshold", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitMedium) },
+		{ "RA3HitHeavyThreshold", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitHeavy) },
+		{ "RA3HitDeathTypes", INI::parseDeathTypeFlags, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitDeaths) },
+		{ "RA3HitRequired", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitRequired) },
+		{ "RA3HitForbidden", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitForbidden) },
+		{ "RA3HitRotate", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitRotate) },
+		{ "RA3HitIgnoreIdle", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitIgnoreIdle) },
+		{ "RA3HitGoIdle", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitGoIdle) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -859,7 +879,149 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 		first = m_ra3BeaconDue;
 	if (m_ra3MonitorDue != 0 && m_ra3MonitorDue < first)	// (rules 4, E154 12-06, the package 10D) the monitor's look too
 		first = m_ra3MonitorDue;
+	if (m_ra3HitUntil != 0 && m_ra3HitUntil < first)	// (rules 4, E187 12-07, NBM-6) the HitReactionBehavior's wake at its until too
+		first = m_ra3HitUntil;
 	return first;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E187 12-07, the damage package: NBM-6): see the header */
+Bool RA3WeaponStatuses::ra3HitReactionOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_REACTION_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt RA3WeaponStatuses::ra3HitUntil(const Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	return ws ? ws->m_ra3HitUntil : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::ra3HitKeepsTurn(Object *obj)
+{
+	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (ws == nullptr || !ws->m_ra3HitKeepTurn)
+		return FALSE;
+	ws->m_ra3HitKeepTurn = FALSE;
+	AIUpdateInterface *ai = obj->getAI();
+	return ai != nullptr && ai->isLocomotorGoalAngle() && ra3HitReactionOn();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::ra3HitTurnPending(const Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	return ws != nullptr && ws->m_ra3HitKeepTurn && ra3HitReactionOn();
+}
+
+/** (rules 4, E187 12-07, NBM-6) GGC_RA3_HIT_LOG=1: each reaction in the log (stderr); it does not change the game */
+static Bool ra3HitLog()
+{
+	static const Bool on = getenv("GGC_RA3_HIT_LOG") && getenv("GGC_RA3_HIT_LOG")[0] == '1';
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 72C4F0, E1): see the header */
+void RA3WeaponStatuses::ra3HitReaction(Object *obj, const DamageInfo *damageInfo)
+{
+	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (ws == nullptr || damageInfo == nullptr)
+		return;
+	const RA3WeaponStatusesModuleData *d = ws->getRA3WeaponStatusesModuleData();
+	if (!d->m_ra3HitReact || !ra3HitReactionOn())
+		return;
+	// 6EA2A0 (Mask_two7, E1): any of its ForbiddenStatus on -> not; RequiredStatus given and none of it on -> not
+	for (const AsciiString &st : d->m_ra3HitForbidden)
+		if (isOn(obj, st.str()))
+			return;
+	if (!d->m_ra3HitRequired.empty())
+	{
+		Bool any = FALSE;
+		for (const AsciiString &st : d->m_ra3HitRequired)
+			if (isOn(obj, st.str()))
+				any = TRUE;
+		if (!any)
+			return;
+	}
+	// RequiredDeathTypes (data +32, two words, by the death's number): given -> this hit's death one of them (ours: the engine's flags)
+	if (d->m_ra3HitDeaths != 0xffffffffu)
+	{
+		const Int dt = (Int)damageInfo->in.m_deathType;
+		if (dt < 1 || dt > 32 || (d->m_ra3HitDeaths & (1u << (dt - 1))) == 0)
+			return;
+	}
+	// not while it reacts (72C4F0: now > until, unsigned)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (!(now > ws->m_ra3HitUntil))
+		return;
+	// (703EC0 clears and 72C4F0 sets the model conditions 274 HIT_REACTION, 275..277 HIT_LEVEL_1..3: STAND-IN, the engine has none.) The
+	// hit's amount (DamageInfo +0x38: ours in.m_amount, before the armor, as there) against Heavy, Medium, Light; that level's frames
+	const Real amount = damageInfo->in.m_amount;
+	Int level = 0;
+	Int frames = 0;
+	if (!(amount < d->m_ra3HitHeavy))
+	{
+		level = 3;
+		frames = d->m_ra3HitHeavyFrames;
+	}
+	else if (!(amount < d->m_ra3HitMedium))
+	{
+		level = 2;
+		frames = d->m_ra3HitMediumFrames;
+	}
+	else if (!(amount < d->m_ra3HitLight))
+	{
+		level = 1;
+		frames = d->m_ra3HitLightFrames;
+	}
+	else
+		return;
+	if (frames == 0)
+		return;
+	ws->m_ra3HitUntil = now + (UnsignedInt)frames;
+	AIUpdateInterface *ai = obj->getAI();
+	Bool turned = FALSE;
+	Real angle = 0.0f;
+	if (ai != nullptr)
+	{
+		// GoIdleWhenDamaged: 54B0A0(AI + 36, 2), command 5 (stop: idle) from the AI through 787500 (ours: RA3Orders, an effect's)
+		if (d->m_ra3HitGoIdle)
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
+		// RotateToSourceWhenDamaged: a source (DamageInfo +8) found, and IgnoreIdleCheck or idle (AI vt+0x208 = 76C560: the dead count
+		// as idle) -> AI vt+0x26C = 6EFBF0: its locomotor goal the angle atan2(the source - it) (a request, not a command; nothing woken)
+		if (d->m_ra3HitRotate && damageInfo->in.m_sourceID != INVALID_ID &&
+			(d->m_ra3HitIgnoreIdle || obj->isEffectivelyDead() || ai->isIdle()))
+		{
+			if (const Object *src = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+			{
+				const Real dy = src->getPosition()->y - obj->getPosition()->y;
+				const Real dx = src->getPosition()->x - obj->getPosition()->x;
+				angle = (Real)DETMATH_atan2(dy, dx);
+				ai->setLocomotorGoalOrientation(angle);
+				turned = TRUE;
+				ws->m_ra3HitKeepTurn = TRUE;	// (ours: AIIdleState's first update would clear it; 7EEE50 does not)
+			}
+		}
+	}
+	// 72C4F0's end: the module woken at until (703F20 then: the model conditions off, until 0). Ours: this module, its wake only made
+	// earlier, never later (its other timed things)
+	UnsignedInt due = ws->m_ra3HitUntil;
+	for (const std::pair<Int, UnsignedInt> &c : ws->m_timedConditions)
+		if (c.second < due)
+			due = c.second;
+	due = ws->nextDue(due);
+	if (due <= now)
+		due = now + 1;
+	if (now + (UnsignedInt)ws->getWakeFrame() > due)
+		TheGameLogic->friend_awakenUpdateModule(obj, ws, due);
+	if (ra3HitLog())
+		fprintf(stderr, "[ra3hit] frame %u %s %u: amount %.2f death %d level %d until %u%s%s angle %.4f\n", now,
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), amount, (int)damageInfo->in.m_deathType, (int)level,
+			ws->m_ra3HitUntil, d->m_ra3HitGoIdle ? " idle" : "", turned ? " turned" : "", angle);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -882,6 +1044,15 @@ UpdateSleepTime RA3WeaponStatuses::update()
 	// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11) the OCLMonitorUpdate's look (7AB730: each frame while it watches)
 	if (m_ra3MonitorDue != 0 && m_ra3MonitorDue <= now)
 		m_ra3MonitorDue = ra3MonitorStep();
+	// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6; 703F20, E1) the HitReactionBehavior's wake at its until: until back to 0
+	// (a hit later in this frame reacts again). STAND-IN: at this module's place in the frame, not the original module's own (E0)
+	if (m_ra3HitUntil != 0 && m_ra3HitUntil <= now)
+		m_ra3HitUntil = 0;
+	if (m_timedConditions.empty() && m_timedStatuses.empty() && m_ra3HitUntil != 0)	// (NBM-6) then due again as nextDue says
+	{
+		const UnsignedInt due = nextDue(0xFFFFFFFFu);
+		return notify ? UPDATE_SLEEP_NONE : due > now ? UPDATE_SLEEP(due - now) : UPDATE_SLEEP_NONE;
+	}
 	if (m_timedConditions.empty() && m_timedStatuses.empty() && (m_ra3BeaconDue != 0 || m_ra3MonitorDue != 0))	// (E154 12-06, 10D: or the monitor)
 	{
 		const UnsignedInt due = nextDue(0xFFFFFFFFu);
@@ -933,6 +1104,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		next = m_ra3BeaconDue;
 	if (m_ra3MonitorDue != 0 && (next == 0 || m_ra3MonitorDue < next))	// (rules 4, E154 12-06, the package 10D)
 		next = m_ra3MonitorDue;
+	if (m_ra3HitUntil != 0 && (next == 0 || m_ra3HitUntil < next))	// (rules 4, E187 12-07, NBM-6) its until
+		next = m_ra3HitUntil;
 	return notify ? UPDATE_SLEEP_NONE : next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;	// (E148 12-05, 4C: notify)
 }
 
@@ -961,7 +1134,7 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 10;	// (rules 4, E178 12-06, R44C-7: 10, the protector list; before it: 9 (E154 12-06, the package 10D: the OCLMonitorUpdate's watch))
+	XferVersion currentVersion = 11;	// (rules 4, E187 12-07, the damage package NBM-6: 11, the HitReactionBehavior's until; before it: 10 = (rules 4, E178 12-06, R44C-7: 10, the protector list; before it: 9 (E154 12-06, the package 10D: the OCLMonitorUpdate's watch))
 	// (version 8:	// (rules 4, E151 12-05, XP-3 / XP-4: 8, the experience tracker's Red Alert 3 part; before: (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist)))
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1042,6 +1215,11 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 			xfer->xferObjectID( &id );
 		xfer->xferObjectID( &m_ra3TurnedTo );	// (MCB1-5)
 		xfer->xferUnsignedInt( &m_ra3TurnedFrame );
+	}
+	if (version >= 11)	// (rules 4, E187 12-07, NBM-6)
+	{
+		xfer->xferUnsignedInt( &m_ra3HitUntil );
+		xfer->xferBool( &m_ra3HitKeepTurn );
 	}
 }
 

@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 红警 3 · 伤害包（E187 设计 / E195 damage，施工计划第 7 号；NBM-6 / NBM-7，DMG-1..4）：维和兵、动员兵受击反应，冻满即死、冻住取消技能
+- **现象**：(1) 维和兵举盾挨打不转身、动员兵被狗咬不停不转：HitReactionBehavior 在导入器跳过表里，整块没导入。(2) 冷冻打满一档时，爆裂无人机、点防御无人机原版当场碎掉，我们只冻住；正在展开 / 收包的技能原版被取消（娜塔莎狙驾驶员、工程师帐篷），我们冻住期间照样完成（=1 实测：冻住的娜塔莎照样把三辆守护者打成无人）。
+- **原因**：(1) 原版 7D2310 第 9 步血下降时调 72C4F0：校验 / 死法 / 现在 > until → 档 → until = 现在 + trunc(秒 × 15)；GoIdle 下命令 5；Rotate 写运动器目标角（6EFBF0 只写 AI +0x224 / +0x228，E1）；703F20 在 until 醒来清 0。(2) 7CEAB0 进档先 DIE_ON_ENTER（79EA50(6, 20)，7CEB37 E2），挂修改器后 OnEnterCancelSpecialAbilities → 727AC0 → 6F6040（机器在 99..102；收包中且技能无冷却的不取消，E1 + E2）。
+- **改动**（规则 4，2 个开关，全 = 1 同 HEAD；13 个文件 +472，换 2 行（预定清单）；不加池类（790）；RA3WeaponStatuses 存档 10 → 11）：
+  - GGC_RA3_HIT_REACTION_OLD：导入 RA3Hit* 键（noinline 帮助函数 ra3HitReactionLines），挂在 RA3WeaponStatuses（不加模块类）；ActiveBody::attemptDamage 伤害模块循环后调 ra3HitReaction；醒帧只提前不推后。动员兵"先停后转"：将军共用的 AIIdleState::doInitIdleState 一行改成带条件（协调方 12-07 批；原版空闲进入 7EEE50 不清目标，E2）；**标定时发现**停下那一刻 friend_endingMove 置了移动完成，下一次 AIUpdateInterface::update 的收尾 destroyPath 把目标角清掉（诊断 e195dg1 [dggoal] 逐行确认）→ 该收尾对受击反应刚设的角保留类型（ra3HitTurnPending，不消耗标记），AIUpdate.cpp +6 只插不删。诊断 GGC_RA3_HIT_LOG=1 打 [ra3hit]。STAND-IN：在伤害模块之后调（原版次序 E0）；模型条件 HIT_REACTION 不置（画面包）。
+  - GGC_RA3_SDT_ENTER_OLD：Effect 行导入 DIE / CANCEL（ra3ColdEffectFlags）；setLevel 进档先 kill(UNRESISTABLE, SHATTERED)，挂修改器后取消 RA3SpecialAbilityUpdate（展开 / 收包中，收包且无冷却除外）、RA3ToggleAbilityUpdate 的展开流程。STAND-IN：其余 SAU 家族模块不取消（DMG-9）；冻结禁用类型仍是 SUBDUED（DMG-8，另包）。
+  - 场景工具：`<u> cold <量>`、`<u> hit <量> <伤害类型> <死法> [by <u>]`、`expect <u> hituntil <比较> <帧>`（until 是逻辑帧，场景帧 + 2）。
+- **新场景**：hit_react（维和兵：until 92，61..64 每帧 45° 转到 180；窗口内第二下新做法正面 0.4、=1 背面 2.0；until 醒后再挨打重新反应转到 −90；不举盾的不反应，攻击中的只记 until 不转）；hit_react_bite（动员兵 31 停、34 朝狗；别的死法不反应；真狗咬死的那一下也反应 until 108）；sdt_enter（爆裂无人机加冷当帧死，=1 活；帐篷展开中冻住取消、=1 化冻后照样切换；三个娜塔莎在展开中冻住全部取消、坦克保住驾驶员，=1 被打成无人；燃烧瓶收包中冻住不取消）。
+- **标定** e195ca1 / ca2 / ca3（HEAD 6f44f8354 + 本包）：新场景 d / o 全绿；37 个相关库场景（举盾维和兵、狗 / 恐怖机器人咬动员兵、冷冻、技能 / 切换）d / o CRC 全同、新红 0；硬条件提前看：规则 3 g3 128 局 d = h、将军 5 个回放与 m2n / m3n / m3b d = h。
+- **冒烟** e195dm1：e195dm1（h / 回放复用 e194pt1；按 12-07 缩减：o 档 sg / g4 / 新场景 / 相关 26 局，8 路，31 分钟）：回放 0 坏（将军 8 个、m2n / m3n / m3b 同 HEAD）；新场景 hit_react / hit_react_bite / sdt_enter d / o 全绿；o = h（sg / g4 / 26 局）CRC 0、失败行 0；规则 3 d = h（g3 128）0；d 对 h：ax 405 CRC 0、g4 3 局、br 2 局、ai 8 局 CRC 变，失败行 0；m4n h = d = o；加载日志新错误 0。
+- **留第 49 轮 IDA**（E0，不施工）：pkg_damage_1207 十五 Q1–Q6（举盾背后挨打逐帧、狗咬动员兵命令 5、冻住展开中技能的交还、727AC0 其余调用者、REPLACE_STAGE 等子机对应、伤害模块表次序）；新增：原版命令 5 停下后移动收尾是否清 AI +0x224（我们照 6EFBF0 只写目标保留，E1 推）。
+- **记录**：claude_docs/pkg_damage_1207.md（末节协调方定；87 行日志名更正）、pkg_damage_rows.txt；E187 设计，E195 施工，协调方批（12-07）。
+
 ### 红警 3 · 试玩小包（E188 设计 / E194 playtest，施工计划第 6 号；PT7-1..5，试玩 12-06 问题 4、R48B-8、R48C-7）：激流入水不再大幅晃、日本变形 15 帧、寿命到期死法 NONE
 - **现象**：(1) 用户试玩 12-06 问题 4：激流 ACV 开进海里车身大幅晃动（旧做法日志里车身俯仰最大到 117–138°）；海啸坦克、突击运输车同样。(2) 日本三种变形（天狗、打击者、海翼）的变形修改器（USER_3 TAKING_OFF）我们持续 24 / 22 / 24 帧，原版 15 帧。(3) 数据没写 DeathType 的寿命物体，原版到期死法 NONE，我们 NORMAL。
 - **原因**：(1) 原版 525AA0（526BD0 调用，轮式 / 履带客户端姿态）在运动器有 UseTerrainSmoothing 时取车身四角高度，角在水上取**水面**，所以车在海上是平的；我们取车身中心的**海底**法线，岸坡陡时跟着歪、来回摆（E1 cl30 + 数据 E2）。(2) 7BBFD0 触发时修改器时长 = trunc(trunc(AttributeModifierDuration 秒) × 15)，覆盖修改器自身 Duration（E2 7BC19C–7BC213 + E1）；先截整秒（1.6 s 实得 1 s）像原版怪处，照复刻。(3) 模块数据 memset 0，没写 = 0 = NONE（E2）。

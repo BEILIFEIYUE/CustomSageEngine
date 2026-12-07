@@ -80,6 +80,22 @@ public:
 	Bool m_ra3Monitor = FALSE;	///< it has an OCLMonitorUpdate
 	UnsignedInt m_ra3MonitorOptions = 0;	///< its Options: 1 MASTER, 2 KILL_WHEN_RELEASED, 4 RELEASE_WHEN_MASTER_CHANGES_TARGET
 	std::vector<AsciiString> m_ra3MonitorRequired;	///< its RequiredMasterObjectStatus
+	// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 6E3490 / 72C4F0, E1) its HitReactionBehavior's data (the
+	// peacekeeper's, the conscript's), kept by this module (no module of its own: the pool table stays 790); read only under rules 4
+	// (GGC_RA3_HIT_REACTION_OLD). The XSD's defaults: 0 s, 0, false
+	Bool m_ra3HitReact = FALSE;	///< it has a HitReactionBehavior
+	Int m_ra3HitLightFrames = 0;	///< LightDamageHitReactionLifeTimer, trunc(seconds x 15) (72C4F0: no game speed)
+	Int m_ra3HitMediumFrames = 0;	///< MediumDamageHitReactionLifeTimer
+	Int m_ra3HitHeavyFrames = 0;	///< HeavyDamageHitReactionLifeTimer (the peacekeeper's and the conscript's 2 s: 30)
+	Real m_ra3HitLight = 0.0f;	///< LightDamageHitReactionThreshold (against the hit's amount, DamageInfo +0x38)
+	Real m_ra3HitMedium = 0.0f;	///< MediumDamageHitReactionThreshold
+	Real m_ra3HitHeavy = 0.0f;	///< HeavyDamageHitReactionThreshold (all 0 in the data: every hit a heavy one)
+	UnsignedInt m_ra3HitDeaths = 0xffffffffu;	///< RequiredDeathTypes as the engine's DeathTypeFlags (all: none given)
+	std::vector<AsciiString> m_ra3HitRequired;	///< ObjectStatusValidation RequiredStatus (any one of them: the peacekeeper's GENERIC_TOGGLE_STATE)
+	std::vector<AsciiString> m_ra3HitForbidden;	///< ObjectStatusValidation ForbiddenStatus (any one of them on: not)
+	Bool m_ra3HitRotate = FALSE;	///< RotateToSourceWhenDamaged
+	Bool m_ra3HitIgnoreIdle = FALSE;	///< RotateToSourceIgnoreIdleCheck
+	Bool m_ra3HitGoIdle = FALSE;	///< GoIdleWhenDamaged
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -170,6 +186,25 @@ public:
 	/// and the frame (RA3MagneticEffectUpdate::ra3TurnedTo); saved (version 10, not in the CRC)
 	static void turnedToSet(Object *obj, ObjectID armor, UnsignedInt frame);
 	static ObjectID turnedTo(const Object *obj, UnsignedInt *frame);
+	/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 72C4F0, E1) its HitReactionBehavior's onDamage, called by
+	/// ActiveBody::attemptDamage with the damage modules (its health went down: 7D2310's step 9): its ObjectStatusValidation (6EA2A0),
+	/// RequiredDeathTypes, then only after its until (now > until): the hit's amount against Heavy / Medium / Light (the first it reaches;
+	/// none: nothing), that level's frames (0: nothing): until = now + frames; GoIdleWhenDamaged: command 5 from the AI (54B0A0, through
+	/// RA3Orders as an effect's); RotateToSourceWhenDamaged with a source, and IgnoreIdleCheck or idle (76C560: the dead count as idle):
+	/// the AI's locomotor goal the angle to the source (6EFBF0: AI +0x224 = 3, +0x228 = atan2; nothing woken); this module woken at
+	/// until (703F20: until back to 0). STAND-IN: the model conditions 274 HIT_REACTION / 275..277 HIT_LEVEL_n (703EC0) not set (the
+	/// engine has none; the client's animation). GGC_RA3_HIT_REACTION_OLD=1 or not rules 4: nothing
+	static void ra3HitReaction(Object *obj, const DamageInfo *damageInfo);
+	static Bool ra3HitReactionOn();	///< (NBM-6) a Red Alert 3 game of rules 4, GGC_RA3_HIT_REACTION_OLD not 1
+	/// (rules 4, E187 12-07, NBM-6; a test's look, expect <u> hituntil) its HitReactionBehavior's until (0: none going on, or ended and woken)
+	static UnsignedInt ra3HitUntil(const Object *obj);
+	/// (rules 4, E187 12-07, NBM-6; 7EEE50 -> 6FB400, E2: the native idle's enter leaves the locomotor goal alone) AIIdleState's first
+	/// update asks before it clears the goal: a turn ra3HitReaction asked for (the conscript's GoIdleWhenDamaged, then its turn) and still
+	/// the goal (an angle) is kept; asked once (the mark cleared)
+	static Bool ra3HitKeepsTurn(Object *obj);
+	/// (rules 4, E195 12-07, NBM-6) the same mark, not consumed: AIUpdateInterface::update's cleanup of a completed move (the stop of
+	/// GoIdleWhenDamaged ended the move this frame) keeps such an angle goal (the original's 6EFBF0 only writes AI +0x224, E1)
+	static Bool ra3HitTurnPending(const Object *obj);
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
@@ -203,4 +238,6 @@ private:
 	std::vector<ObjectID> m_ra3Protectors;	///< (rules 4, E178 12-06, R44C-7) protectorAdd's, in order (saved, version 10; not in the CRC)
 	ObjectID m_ra3TurnedTo = INVALID_ID;	///< (rules 4, E178 12-06, MCB1-5) turnedToSet's (saved, version 10; not in the CRC)
 	UnsignedInt m_ra3TurnedFrame = 0;
+	UnsignedInt m_ra3HitUntil = 0;	///< (rules 4, E187 12-07, NBM-6: HitReactionBehavior +0x2C) ra3HitReaction's until (saved, version 11; not in the CRC)
+	Bool m_ra3HitKeepTurn = FALSE;	///< (rules 4, E187 12-07, NBM-6) ra3HitReaction turned it: kept through the idle's first update once (saved, version 11)
 };

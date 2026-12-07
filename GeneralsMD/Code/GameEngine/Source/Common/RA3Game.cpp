@@ -91,6 +91,7 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// (E187 12-07, NBM-7: the test verb cold)
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the test aids
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: "upgrade ... from", RA3TechUpgradeReceiver)
@@ -4121,6 +4122,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "hituntil" && w.size() >= 5)
+		{
+			// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior's until (the frame its reaction ends; 0: none
+			// going on, or ended and woken: RA3WeaponStatuses::ra3HitUntil)
+			const Real v = (Real)RA3WeaponStatuses::ra3HitUntil(o);
+			snprintf(text, sizeof(text), "%s hituntil %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "facing" && w.size() >= 5)
 		{
 			// (R10.11) facing = <degrees>: its facing within 2 degrees of that (the way round counted: -180 = 180)
@@ -4631,6 +4641,43 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					continue;
 				}
 				TheWeaponStore->createAndFireTempWeapon(wt, o, target);
+				continue;
+			}
+			if (w[1] == "cold" && w.size() >= 3)
+			{
+				// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7; a test's cheat) "<unit> cold <amount>": that much cold into it
+				// as a SecondaryDamageNugget puts it (RA3SecondaryDamageTracker::add: its level at once, with its entering effects)
+				RA3SecondaryDamageTracker::add(o, (Real)atof(w[2].c_str()));
+				continue;
+			}
+			if (w[1] == "hit" && w.size() >= 5)
+			{
+				// OpenCNC (rules 4, E187 12-07, NBM-6; a test's cheat) "<unit> hit <amount> <TYPE> <DEATH> [by <unit>]": as damage, with a
+				// death type (NORMAL BITTEN SHATTERED CRUSHED BURNED EXPLODED ELECTROCUTED STABBED, or the engine's number)
+				static const struct { const char *name; DeathType type; } DEATHS[] = { {"NORMAL", DEATH_NORMAL}, {"BITTEN", DEATH_BITTEN},
+					{"SHATTERED", DEATH_SHATTERED}, {"CRUSHED", DEATH_CRUSHED}, {"BURNED", DEATH_BURNED}, {"EXPLODED", DEATH_EXPLODED},
+					{"ELECTROCUTED", DEATH_ELECTROCUTED}, {"STABBED", DEATH_STABBED} };
+				const Int type = DamageTypeFlags::getSingleBitFromName(w[3].c_str());
+				Int death = -1;
+				for (const auto &dd : DEATHS)
+					if (w[4] == dd.name)
+						death = (Int)dd.type;
+				if (death < 0 && !w[4].empty() && isdigit((unsigned char)w[4][0]))
+					death = atoi(w[4].c_str());
+				const Object *by = w.size() >= 7 && w[5] == "by" ? unitByName(w[6]) : nullptr;
+				if (type < 0 || death < 0 || death >= DEATH_NUM_TYPES)
+				{
+					scn("t=%u line %d: %s: no damage type %s or death %s", t, c.line, w[0].c_str(), w[3].c_str(), w[4].c_str());
+					continue;
+				}
+				DamageInfo damage;
+				damage.in.m_damageType = (DamageType)type;
+				damage.in.m_deathType = (DeathType)death;
+				damage.in.m_sourceID = by ? by->getID() : INVALID_ID;
+				if (by && by->getControllingPlayer())
+					damage.in.m_sourcePlayerMask = by->getControllingPlayer()->getPlayerMask();
+				damage.in.m_amount = (Real)atof(w[2].c_str());
+				o->attemptDamage(&damage);
 				continue;
 			}
 			if (w[1] == "damage" && w.size() >= 4)
