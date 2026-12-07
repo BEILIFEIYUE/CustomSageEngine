@@ -1,0 +1,30 @@
+# shield_line (E178 12-06; the shields and black hole armors package: claude_docs/pkg_shield_1206.md; BOMB-9 / CONST-3 / R44C-7). Rules 4,
+# as the original (772EB0 / 772C40 / 6F5930, E1 + E2; 7ABC50 / 75B330 / 73EAE0, E1): an enemy Hammer tank's shells (StraightLineProjectile)
+# at a Guardian tank inside an Athena's shield are caught where their straight flight (CONST-3) meets the sphere, each frame before the
+# projectiles' updates; such a shell is then put on its target (7ABC50) and goes off there, its damage taken by the shield (it hit the
+# sphere: 75B330's +132): the tank untouched, the catch on the sphere (shieldgap), the shield's radius under what time alone gives.
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no catch; the shells fly to the tank, their damage taken by the old absorbs; the radius by time alone.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ath 80 0 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near gd 260 0 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ath gd hm
+10: ath ability RA3_SpecialPower_ToggleShieldSphere
+12: expect ath status GENERIC_TOGGLE_STATE
+12: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect gd status IN_SHIELD_SPHERE
+12: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect gd protectors = 1
+20: hm attack gd
+130: expect gd healthpct = 100
+130: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 6  # (cal e178cal: 6, frames 40-118, each 0.00 off the sphere)
+130: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
+130: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
+# (time alone: 200 - 150 x (frames up) / 300 = 140 at 130; the damage taken makes it smaller under the new way)
+130: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldradius < 135  # (cal: 124.25)
+130: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldradius > 139  # (cal: 140.00)
+131: quit

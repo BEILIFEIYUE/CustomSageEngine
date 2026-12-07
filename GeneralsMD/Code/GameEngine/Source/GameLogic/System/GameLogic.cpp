@@ -109,6 +109,7 @@
 #include "GameLogic/Module/DestroyModule.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the shields' frame work
 #include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
 #include "GameLogic/ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
 #include "GameLogic/LogicPhysics.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
@@ -4421,6 +4422,11 @@ void GameLogic::update()
 	// physics; nothing unless rules 4 (GGC_RA3_SUPPRESSION_OLD / GGC_RA3_CRUSH_KILLFLAG_OLD)
 	RA3Suppression::update();
 	LogicPhysics::ra3RunPendingCrushes();
+
+	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
+	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the
+	// projectiles; nothing unless rules 4 and GGC_RA3_SHIELD_SWEEP_OLD or GGC_RA3_MAGNET_PULL_OLD not 1
+	RA3ShieldSphereUpdate::ra3FrameStart( now );
 
 	// the update modules of the objects (-perfReport: their time)
 	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;

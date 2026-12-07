@@ -91,6 +91,8 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the test aids
+#include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: "upgrade ... from", RA3TechUpgradeReceiver)
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
@@ -2143,6 +2145,26 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// OpenCNC (rules 4, E178 12-06; a test aid) "within <a> <b> <command>": the command only on the scenario's frames a .. b (its
+	// timebase's, as the frame lines', rounded up the same way); with "every 1:" an expectation on each frame of a window (the
+	// per-frame checks of magnet_order / magnet_attract: a player's order not overridden)
+	if (w[0] == "within" && w.size() >= 4)
+	{
+		const UnsignedInt tb = g_scn.timebase;
+		UnsignedInt a = (UnsignedInt)atoi(w[1].c_str()), b = (UnsignedInt)atoi(w[2].c_str());
+		if (tb != 0 && tb != (UnsignedInt)LOGICFRAMES_PER_SECOND)
+		{
+			a = (UnsignedInt)(((unsigned long long)a * (UnsignedInt)LOGICFRAMES_PER_SECOND + tb - 1) / tb);
+			b = (UnsignedInt)(((unsigned long long)b * (UnsignedInt)LOGICFRAMES_PER_SECOND + tb - 1) / tb);
+		}
+		if (t >= a && t <= b)
+		{
+			ScnCommand rest = c;
+			rest.words.erase(rest.words.begin(), rest.words.begin() + 3);
+			runCommand(rest, t);
+		}
+		return;
+	}
 	// (XSD fixes package 1) "ifr4new SWITCH <command>": the command only when the game is under rules 4
 	// (Pathfinder::ra3Rules4Game) and the _OLD switch SWITCH is not 1 (the new way on); "ifr4old SWITCH <command>": in the other
 	// runs (rules 2 / 3, or SWITCH=1). A scenario's expectations of both ways, each where it holds (maxsimul.txt ...)
@@ -3902,6 +3924,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, horde && horde->getMemberCount() > 0 && farthest <= most, text);
 			return;
 		}
+		// OpenCNC (rules 4, E178 12-06; a test aid, read only) expect <unit> attacking none: its AI attacks nothing now (a player's
+		// order not overridden by a black hole armor: magnet_order)
+		if (what == "attacking" && w.size() >= 4 && w[3] == "none")
+		{
+			const AIUpdateInterface *ai = o->getAI();
+			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+			snprintf(text, sizeof(text), "%s attacking none (attacks %s)", w[1].c_str(),
+					 victim ? victim->getTemplate()->getName().str() : "nothing");
+			expectResult(c, ai != nullptr && victim == nullptr, text);
+			return;
+		}
+		// OpenCNC (rules 4, E178 12-06; a test aid, read only) expect <unit> turnedto <unit>|none: the black hole armor whose owner its
+		// weapon fires at now (RA3MagneticEffectUpdate::ra3TurnedTo), or none
+		if (what == "turnedto" && w.size() >= 4)
+		{
+			const Object *armor = RA3MagneticEffectUpdate::ra3TurnedTo(o);
+			const Object *want = w[3] == "none" ? nullptr : unitByName(w[3]);
+			snprintf(text, sizeof(text), "%s turnedto %s (%s)", w[1].c_str(), w[3].c_str(),
+					 armor ? armor->getTemplate()->getName().str() : "none");
+			expectResult(c, armor == want && (want != nullptr || w[3] == "none"), text);
+			return;
+		}
 		// (1.3.4) expect <unit> attacking <unit>: what its AI attacks now is that one
 		if (what == "attacking" && w.size() >= 4)
 		{
@@ -4085,6 +4129,42 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			Real d = (Real)fmod(now - (Real)atof(w[4].c_str()) + 540.0, 360.0) - 180;
 			snprintf(text, sizeof(text), "%s turret %.1f %s %s", w[1].c_str(), now, w[3].c_str(), w[4].c_str());
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		// OpenCNC (rules 4, E178 12-06, the shields and black hole armors package; test aids, read only) expect <unit> shieldradius|
+		// shieldabsorbed|shieldcatches|shieldgap|magnetpulls|magnetreached|magnetnegated|protectors <cmp> <value>: its Athena shield's
+		// radius now, what it has taken, the shots it caught, the largest |distance of a catch from its middle - its radius|; its black
+		// hole armor's pulls, the shots pulled onto it, the damage it negated; how many protect the unit (-1: no such module)
+		if ((what == "shieldradius" || what == "shieldabsorbed" || what == "shieldcatches" || what == "shieldgap" || what == "magnetpulls" ||
+			 what == "magnetreached" || what == "magnetnegated" || what == "protectors") && w.size() >= 5)
+		{
+			static const NameKeyType shieldKey = NAMEKEY("RA3ShieldSphereUpdate");
+			static const NameKeyType magnetKey = NAMEKEY("RA3MagneticEffectUpdate");
+			const RA3ShieldSphereUpdate *s = static_cast<const RA3ShieldSphereUpdate *>(o->findUpdateModule(shieldKey));
+			const RA3MagneticEffectUpdate *m = static_cast<const RA3MagneticEffectUpdate *>(o->findUpdateModule(magnetKey));
+			Real v = -1.0f;
+			if (what == "shieldradius" && s)
+				v = s->getRadius();
+			else if (what == "shieldabsorbed" && s)
+				v = s->getAbsorbed();
+			else if (what == "shieldcatches" && s)
+				v = (Real)s->ra3Catches();
+			else if (what == "shieldgap" && s)
+				v = s->ra3CatchGap();
+			else if (what == "magnetpulls" && m)
+				v = (Real)m->ra3Pulls();
+			else if (what == "magnetreached" && m)
+				v = (Real)m->ra3Reached();
+			else if (what == "magnetnegated" && m)
+				v = (Real)m->ra3Negated();
+			else if (what == "protectors")
+			{
+				const std::vector<ObjectID> *p = RA3WeaponStatuses::protectors(o);
+				v = p ? (Real)p->size() : 0.0f;
+			}
+			snprintf(text, sizeof(text), "%s %s %.2f %s %s%s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str(),
+					 v < 0 ? " (no such module)" : "");
+			expectResult(c, v >= 0 && compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "shield" && w.size() >= 5)

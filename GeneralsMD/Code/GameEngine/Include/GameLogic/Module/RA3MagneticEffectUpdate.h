@@ -37,6 +37,10 @@
 #include "GameLogic/WeaponEffect.h"
 
 #include <vector>
+#include <map>	// OpenCNC (rules 4, E178 12-06) the protected ones
+
+class DamageInfo;
+class DumbProjectileBehavior;
 
 //-------------------------------------------------------------------------------------------------
 class RA3MagneticEffectUpdateModuleData : public UpdateModuleData
@@ -46,6 +50,10 @@ public:
 	std::vector<AsciiString> m_requiredStatus;
 	WeaponObjectFilter m_filter;
 	AsciiString m_victimStatus;
+	// OpenCNC (rules 4, E178 12-06, NBM-11: the data's +28 MinimumPullVelocity / +24 MaximumPullVelocity, 723A10; the importer's
+	// ra3MagneticEffectLines: a Red Alert 3 logic frame's distances)
+	Real m_ra3MinPull = 4.0f;	///< RA3MinPull
+	Real m_ra3MaxPull = 20.0f;	///< RA3MaxPull
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -63,8 +71,39 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 
+	/// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 (NBM-11 / MCB1-5 / WPN-19)
+	static Bool ra3PullOn();
+	/// (NBM-11: 7B9C60 has no test of its owner's disabled bits, where the shield's 78A160 has its own: the update runs while the owner is
+	/// disabled, E1 + E0; E178 cal e178ca4: the destroyer knocked back by a bomb (DISABLED_PARALYZED) stopped pulling, a pulled bomb
+	/// hung in the air) all when ra3PullOn; else none, as before
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
+	/// 770CC0 (E1): a damage to one it protects, by an attacker not MELEE, whose weapon's target it turns on itself (757060): not done
+	Bool ra3Negate(Object *victim, const DamageInfo *damage);
+	/// (test aids, read only, not saved) its pulls, the shots pulled onto it, the damage it negated
+	UnsignedInt ra3Pulls() const { return m_ra3Pulls; }
+	UnsignedInt ra3Reached() const { return m_ra3Reached; }
+	UnsignedInt ra3Negated() const { return m_ra3Negated; }
+	/// (MCB1-5: 757060's slot target) the owner of the armor that turned the unit's weapon on itself this frame or the last, while it is
+	/// on; else none (Object::fireCurrentWeapon fires at it)
+	static Object *ra3TurnedTo(const Object *unit);
+
 private:
 	void release(Bool all);
+	// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md)
+	UpdateSleepTime ra3Update();	///< 7B9C60
+	Bool ra3Retarget(Object *unit);	///< 757060
+	void ra3Release(Object *o);		///< 7AB430
+	void ra3ReleaseAll();			///< 7B9B70
+	void ra3Scan();					///< 770D60: the allies it protects
+	void ra3DropProtected();		///< 73D4A0
+	Bool ra3IsDrawn(const Object *o) const;	///< VictimStatus on it (a projectile's: its own flag)
+	void ra3SetDrawn(Object *o, Bool on);
+	DumbProjectileBehavior *ra3Pullable(Object *o) const;	///< not INFANTRY / VEHICLE, with a projectile's module
 
 	std::vector<ObjectID> m_drawn;      ///< the ones it has drawn (VictimStatus on them)
+	Bool m_ra3Active = FALSE;	///< (rules 4, E178) on (798CE0 / 757010's +109; saved, version 2)
+	std::map<ObjectID, UnsignedInt> m_ra3Protected;	///< (rules 4, E178) the allies it protects, the frame each was last seen (saved, version 2)
+	UnsignedInt m_ra3Pulls = 0;		///< (E178, a test aid) not saved
+	UnsignedInt m_ra3Reached = 0;	///< (E178, a test aid) not saved
+	UnsignedInt m_ra3Negated = 0;	///< (E178, a test aid) not saved
 };

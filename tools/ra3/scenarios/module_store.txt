@@ -22,8 +22,13 @@ every 30: report ad e1
 110: expect e1 status MAGNETIZED
 290: expect e1 distance at 710 1550 < 20
 300: e1 setstatus IS_LEAVING_FACTORY off
-310: ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 attacking ad
+# (E178 12-06, MCB1-5, GGC_RA3_MAGNET_PULL_OLD; the coordinator 12-06) the original's armor gives no order (757060 writes the weapon's
+# target, E1) and the Stingray's tesla guns have NOT_ATTRACTED_BY_MAGNETS: nothing to keep, it stays at its goal (e178cal). The
+# store's test runs with the armor as before (GGC_RA3_MAGNET_PULL_OLD=1: its order to attack the destroyer, a module's)
+310: ifenv GGC_RA3_MAGNET_PULL_OLD=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 attacking ad
+310: ifenv GGC_RA3_MAGNET_PULL_OLD!=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
 310: ifr4old GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
-360: ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance ad < 300
+360: ifenv GGC_RA3_MAGNET_PULL_OLD=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance ad < 300
+360: ifenv GGC_RA3_MAGNET_PULL_OLD!=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
 360: ifr4old GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
 361: quit

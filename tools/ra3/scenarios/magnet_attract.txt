@@ -1,0 +1,61 @@
+# magnet_attract (E178 12-06; claude_docs/pkg_shield_1206.md; MCB1-5 / WPN-19 / NBM-11: 757060 / 770CC0 / 7D2310 / 7AB430, E1; Flags bit 7
+# NOT_ATTRACTED_BY_MAGNETS, 189 of Weapon.xml's 337, E2). Rules 4, as the original: an Assault destroyer's black hole armor on, two
+# Guardian tanks of ours 100 east and west of it (its allies within 200: protected, IN_SHIELD_SPHERE). An enemy Hammer tank within 200
+# (its cannon without the flag) told to attack the east one: MAGNETIZED, its weapon's target made the destroyer (ours: its AI's target,
+# no command) from its first frame. An enemy Mirage tank within 200 (its prism cannon with the flag) told to attack the west one: not
+# turned (757060 needs a weapon without the flag), its damage done. An enemy Conscript out of the 200 (an instant AK-47, no projectile:
+# nothing to pull) told to attack the east one: its damage negated (770CC0: the victim protected by the armor, its weapon turned on the
+# destroyer). The armor off at 100 (7B9B70 / 7AB430: the weapons aimed at the destroyer let go): the Hammer back on the east Guardian.
+# The per-frame checks (the coordinator 12-06: the stand-in for 757060 and our state machines must not pull each other): every frame
+# while the armor is on the Hammer at the destroyer (no flip-flop), the Mirage at its Guardian; every frame after it is off the Hammer
+# at its Guardian (the player's order not lost).
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): the ones within 200 ordered to attack the
+# destroyer (an AI command every scan, whatever the weapon); nothing negated: the Conscript hurts the east Guardian.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor;
+# the Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers
+# (e178cal .. e178ca5); "within <a> <b>": the scenario's frames a .. b (the test aid of this package).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ad me AlliedAntiNavyShipTech1 near start 0 0 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ad 100 0 facing 0
+0: spawn gw me AlliedAntiVehicleVehicleTech1 near ad -100 0 facing 180
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near ad 100 -120 facing 90  # (its cannon AttackRange 150: 120 from gd; 156 from ad)
+0: spawn pr enemy AlliedAntiVehicleVehicleTech3 near ad -100 110 facing 270  # (its prism cannon AttackRange 125: 110 from gw; 149 from ad)
+0: spawn cs enemy SovietAntiInfantryInfantry near ad 245 0 facing 180  # (its AK-47 AttackRange 150: 145 from gd; 245 from ad)
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ad gd gw hm pr cs
+10: ad ability RA3_SpecialPower_ToggleMagneticArmor
+12: expect ad status GENERIC_TOGGLE_STATE
+14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
+14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gw status IN_SHIELD_SPHERE
+20: hm attack gd
+20: pr attack gw
+20: cs attack gd
+# (armor on, each frame; cal e178ca4: the Hammer at the east Guardian 20-98, its weapon turned on the destroyer 21-98 (its shells to
+# the destroyer, pulled in: the destroyer 85.6% at 98); the Mirage at the west Guardian till it died (75), never turned; the Conscript
+# at the east Guardian, its shots negated (10 by 90; turned for the frame after each: STAND-IN), the east Guardian 100%. Before (=1):
+# the Hammer and the Mirage told at 22 to attack the destroyer, the Conscript's shots on the east Guardian)
+every 1: within 20 98 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm attacking gd
+every 1: within 21 98 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm turnedto ad
+every 1: within 20 70 ifr4new GGC_RA3_MAGNET_PULL_OLD expect pr attacking gw
+every 1: within 20 98 expect pr turnedto none
+every 1: within 20 98 expect cs attacking gd
+every 1: within 21 98 expect hm status MAGNETIZED
+every 10: within 20 90 ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct = 100
+90: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetnegated >= 10
+90: ifr4old GGC_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
+every 1: within 22 98 ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking ad
+98: expect ad healthpct < 100
+100: ad ability RA3_SpecialPower_ToggleMagneticArmor
+102: expect ad nostatus GENERIC_TOGGLE_STATE
+# (armor off, each frame; cal: the Hammer back on the east Guardian (its order kept), turned no more from 101; before (=1): at the
+# destroyer till 144, then nothing (the order lost))
+every 1: within 100 180 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm attacking gd
+every 1: within 101 180 expect hm turnedto none
+every 1: within 100 180 expect cs attacking gd
+every 1: within 101 180 expect cs turnedto none
+180: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
+every 1: within 145 180 ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking none
+181: quit

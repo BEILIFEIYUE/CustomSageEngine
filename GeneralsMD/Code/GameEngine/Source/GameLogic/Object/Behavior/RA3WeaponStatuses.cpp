@@ -238,6 +238,61 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E178 12-06, R44C-7: the body's interface +0x1C 765470, E1 + E2) a protector at the list's end, if not in it;
+	IN_SHIELD_SPHERE (174) on */
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponStatuses::protectorAdd(Object *obj, ObjectID protector)
+{
+	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (!ws)
+		return;
+	if (std::find(ws->m_ra3Protectors.begin(), ws->m_ra3Protectors.end(), protector) != ws->m_ra3Protectors.end())
+		return;
+	ws->m_ra3Protectors.push_back(protector);
+	set(obj, "IN_SHIELD_SPHERE", TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E178 12-06, R44C-7: +0x20 72F4D0, E1 + E2) that protector out; none left: IN_SHIELD_SPHERE off */
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponStatuses::protectorRemove(Object *obj, ObjectID protector)
+{
+	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (!ws)
+		return;
+	std::vector<ObjectID>::iterator it = std::find(ws->m_ra3Protectors.begin(), ws->m_ra3Protectors.end(), protector);
+	if (it != ws->m_ra3Protectors.end())
+		ws->m_ra3Protectors.erase(it);
+	if (ws->m_ra3Protectors.empty())
+		set(obj, "IN_SHIELD_SPHERE", FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+const std::vector<ObjectID> *RA3WeaponStatuses::protectors(const Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	return ws ? &ws->m_ra3Protectors : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponStatuses::turnedToSet(Object *obj, ObjectID armor, UnsignedInt frame)
+{
+	if (RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr)
+	{
+		ws->m_ra3TurnedTo = armor;
+		ws->m_ra3TurnedFrame = frame;
+	}
+}
+
+ObjectID RA3WeaponStatuses::turnedTo(const Object *obj, UnsignedInt *frame)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (frame)
+		*frame = ws ? ws->m_ra3TurnedFrame : 0;
+	return ws ? ws->m_ra3TurnedTo : INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 {
 	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
@@ -906,7 +961,7 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 9;	// (rules 4, E154 12-06, the package 10D: 9, the OCLMonitorUpdate's watch; before it: 8)
+	XferVersion currentVersion = 10;	// (rules 4, E178 12-06, R44C-7: 10, the protector list; before it: 9 (E154 12-06, the package 10D: the OCLMonitorUpdate's watch))
 	// (version 8:	// (rules 4, E151 12-05, XP-3 / XP-4: 8, the experience tracker's Red Alert 3 part; before: (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist)))
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -976,6 +1031,17 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 			xfer->xferObjectID( &id );
 		xfer->xferObjectID( &m_ra3WatchedTarget );
 		xfer->xferUnsignedInt( &m_ra3MonitorDue );
+	}
+	if (version >= 10)	// (rules 4, E178 12-06, R44C-7)
+	{
+		UnsignedShort count = (UnsignedShort)m_ra3Protectors.size();
+		xfer->xferUnsignedShort( &count );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Protectors.assign(count, INVALID_ID);
+		for (ObjectID &id : m_ra3Protectors)
+			xfer->xferObjectID( &id );
+		xfer->xferObjectID( &m_ra3TurnedTo );	// (MCB1-5)
+		xfer->xferUnsignedInt( &m_ra3TurnedFrame );
 	}
 }
 

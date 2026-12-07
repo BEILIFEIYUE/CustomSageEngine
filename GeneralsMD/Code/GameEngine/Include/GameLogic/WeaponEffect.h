@@ -218,6 +218,11 @@ public:
 	/// point with no victim (7A0C90), and their warheads' RadiusAffectsBridges is false, so the radius damage spares the
 	/// bridge's parts (483DC0 +151). DamageInfo: +28 DamageType, +32 DamageFXType, +52 DeathType; +12..+24 not named
 	Bool m_direct;
+	/// OpenCNC (rules 4, E178 12-06, R44C-7: 75B330 writes the damage's +12 (the projectile going off) and +132 (it has HIT_SHIELD_SPHERE,
+	/// 175: a shield caught it), E1) for 73EAE0 (RA3ShieldSphereUpdate::ra3Protect); set by DumbProjectileBehavior::detonate
+	ObjectID m_ra3Shot = INVALID_ID;
+	Bool m_ra3ShotHitShield = FALSE;
+	void ra3SetShot( ObjectID shot, Bool hitShield ) { m_ra3Shot = shot; m_ra3ShotHitShield = hitShield; }
 private:
 	const RA3ProjectileEnd *m_outer;
 	static const RA3ProjectileEnd *s_current;

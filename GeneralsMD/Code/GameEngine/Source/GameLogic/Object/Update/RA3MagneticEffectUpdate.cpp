@@ -32,6 +32,11 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
+#include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
+#include "Common/LogicSwitch.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/Damage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -57,6 +62,9 @@ void RA3MagneticEffectUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_requiredStatus) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_filter) },
 		{ "VictimStatus", INI::parseAsciiString, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_victimStatus) },
+		// OpenCNC (rules 4, E178 12-06: the importer's ra3MagneticEffectLines)
+		{ "RA3MinPull", INI::parseReal, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3MinPull) },
+		{ "RA3MaxPull", INI::parseReal, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3MaxPull) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -103,6 +111,9 @@ void RA3MagneticEffectUpdate::release(Bool all)
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3MagneticEffectUpdate::update()
 {
+	// OpenCNC (rules 4, E178 12-06, NBM-11 / MCB1-5: 7B9C60 each frame, E1 + E2) GGC_RA3_MAGNET_PULL_OLD=1: as before
+	if (ra3PullOn())
+		return ra3Update();
 	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
@@ -165,8 +176,297 @@ UpdateSleepTime RA3MagneticEffectUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3MagneticEffectUpdate::onDelete()
 {
+	// OpenCNC (rules 4, E178 12-06: 7CDD00 / 7B9B70 / 73D4A0) all let go, the allies too
+	if (ra3PullOn())
+	{
+		ra3ReleaseAll();
+		ra3DropProtected();
+	}
 	release(TRUE);
 	UpdateModule::onDelete();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 */
+//-------------------------------------------------------------------------------------------------
+Bool RA3MagneticEffectUpdate::ra3PullOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_PULL_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
+{
+	return ra3PullOn() ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B9C60's KindOf tests, E2: the template's +192 & 0x400 INFANTRY, +216 & 0x1000 VEHICLE; 6DDD00) a shot to pull: not INFANTRY or
+	VEHICLE (Red Alert 3's KindOfs when it has them), with a projectile's module (ours: DumbProjectileBehavior) */
+//-------------------------------------------------------------------------------------------------
+DumbProjectileBehavior *RA3MagneticEffectUpdate::ra3Pullable(Object *o) const
+{
+	const ThingTemplate *t = o->getTemplate();
+	if (t->hasRA3KindOf())
+	{
+		const Int infantry = ThingTemplate::ra3KindOfBit("INFANTRY"), vehicle = ThingTemplate::ra3KindOfBit("VEHICLE");
+		if ((infantry >= 0 && t->hasRA3KindOfBit(infantry)) || (vehicle >= 0 && t->hasRA3KindOfBit(vehicle)))
+			return nullptr;
+	}
+	else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE))
+		return nullptr;
+	static const NameKeyType dumbKey = NAMEKEY("DumbProjectileBehavior");
+	return static_cast<DumbProjectileBehavior *>(o->findUpdateModule(dumbKey));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** VictimStatusToSet (MAGNETIZED) on it: its Red Alert 3 status, a projectile's own flag (ours keep none of the statuses) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3MagneticEffectUpdate::ra3IsDrawn(const Object *o) const
+{
+	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
+	static const NameKeyType dumbKey = NAMEKEY("DumbProjectileBehavior");
+	if (const DumbProjectileBehavior *dumb = static_cast<const DumbProjectileBehavior *>(const_cast<Object *>(o)->findUpdateModule(dumbKey)))
+		if (dumb->ra3IsMagnetized())
+			return TRUE;
+	return d->m_victimStatus.isNotEmpty() && RA3WeaponStatuses::isOn(o, d->m_victimStatus.str());
+}
+
+void RA3MagneticEffectUpdate::ra3SetDrawn(Object *o, Bool on)
+{
+	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
+	if (d->m_victimStatus.isNotEmpty())
+		RA3WeaponStatuses::set(o, d->m_victimStatus.str(), on);
+	static const NameKeyType dumbKey = NAMEKEY("DumbProjectileBehavior");
+	if (DumbProjectileBehavior *dumb = static_cast<DumbProjectileBehavior *>(o->findUpdateModule(dumbKey)))
+		dumb->ra3SetMagnetized(on);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (NBM-11 / MCB1-5 / WPN-19: 757060, E1) the unit's current weapon without NOT_ATTRACTED_BY_MAGNETS whose target has IN_SHIELD_SPHERE
+	or the unit MAGNETIZED: its target made the armor's owner, TRUE; else that target none (+60 = 0). STAND-IN (+60 is the weapon slot's
+	target, which it fires at, 759DF0 / 7AD3C0): its target is the current weapon's turret's (else the AI's); the AI's and the turret's
+	targets, the order, the range and aim tests stay; its shots go to the armor's owner (turnedToSet: Object::fireCurrentWeapon). E178
+	cal e178cal: a Kirov whose AI target was made the owner hovered over its order's target without bombing */
+//-------------------------------------------------------------------------------------------------
+Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
+{
+	const Weapon *weapon = unit ? unit->getCurrentWeapon() : nullptr;
+	if (!weapon || weapon->getTemplate()->isRA3NotAttractedByMagnets())
+		return FALSE;
+	AIUpdateInterface *ai = unit->getAI();
+	Object *target = nullptr;
+	if (ai)
+	{
+		const WhichTurretType tur = ai->getWhichTurretForCurWeapon();
+		target = tur != TURRET_INVALID ? ai->getTurretTargetObject(tur) : nullptr;
+		if (!target)
+			target = ai->getCurrentVictim();
+	}
+	Object *me = getObject();
+	if (!target || !(RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") || ra3IsDrawn(unit)))
+	{
+		if (RA3WeaponStatuses::turnedTo(unit, nullptr) == me->getID())
+			RA3WeaponStatuses::turnedToSet(unit, INVALID_ID, 0);
+		return FALSE;
+	}
+	RA3WeaponStatuses::turnedToSet(unit, me->getID(), TheGameLogic->getFrame());
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7AB430, E1) VictimStatus off; a unit: its weapons' target, the armor's owner, let go (ours: turnedTo cleared); a shot: its
+	interface's 7ABC50, where it is */
+//-------------------------------------------------------------------------------------------------
+void RA3MagneticEffectUpdate::ra3Release(Object *o)
+{
+	ra3SetDrawn(o, FALSE);
+	if (DumbProjectileBehavior *dumb = ra3Pullable(o))
+	{
+		dumb->ra3MagnetRelease();
+		return;
+	}
+	if (RA3WeaponStatuses::turnedTo(o, nullptr) == getObject()->getID())
+		RA3WeaponStatuses::turnedToSet(o, INVALID_ID, 0);
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
+{
+	if (!unit || !ra3PullOn())
+		return nullptr;
+	UnsignedInt frame = 0;
+	const ObjectID id = RA3WeaponStatuses::turnedTo(unit, &frame);
+	if (id == INVALID_ID || frame + 1 < TheGameLogic->getFrame())
+		return nullptr;
+	Object *armor = TheGameLogic->findObjectByID(id);
+	if (!armor || armor->isEffectivelyDead())
+		return nullptr;
+	static const NameKeyType magnetKey = NAMEKEY("RA3MagneticEffectUpdate");
+	const RA3MagneticEffectUpdate *m = static_cast<const RA3MagneticEffectUpdate *>(armor->findUpdateModule(magnetKey));
+	return m && m->m_ra3Active ? armor : nullptr;
+}
+
+void RA3MagneticEffectUpdate::ra3ReleaseAll()
+{
+	std::vector<ObjectID> drawn;
+	drawn.swap(m_drawn);
+	for (ObjectID id : drawn)
+		if (Object *o = TheGameLogic->findObjectByID(id))
+			ra3Release(o);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (770D60, E1) the allies within Radius (2D, alive, not a PROJECTILE): a new one gets it as a protector, one not seen this time is
+	let go (73D4A0 at its end: all). STAND-IN: our partition's order */
+//-------------------------------------------------------------------------------------------------
+void RA3MagneticEffectUpdate::ra3Scan()
+{
+	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_CENTER_2D, nullptr);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE) || obj->getRelationship(o) != ALLIES)
+			continue;
+		std::map<ObjectID, UnsignedInt>::iterator it = m_ra3Protected.find(o->getID());
+		if (it == m_ra3Protected.end())
+		{
+			RA3WeaponStatuses::protectorAdd(o, obj->getID());
+			m_ra3Protected[o->getID()] = now;
+		}
+		else
+			it->second = now;
+	}
+	for (std::map<ObjectID, UnsignedInt>::iterator it = m_ra3Protected.begin(); it != m_ra3Protected.end(); )
+	{
+		if (it->second == now)
+		{
+			++it;
+			continue;
+		}
+		if (Object *o = TheGameLogic->findObjectByID(it->first))
+			RA3WeaponStatuses::protectorRemove(o, obj->getID());
+		m_ra3Protected.erase(it++);
+	}
+}
+
+void RA3MagneticEffectUpdate::ra3DropProtected()
+{
+	const ObjectID me = getObject()->getID();
+	for (std::map<ObjectID, UnsignedInt>::iterator it = m_ra3Protected.begin(); it != m_ra3Protected.end(); ++it)
+		if (Object *o = TheGameLogic->findObjectByID(it->first))
+			RA3WeaponStatuses::protectorRemove(o, me);
+	m_ra3Protected.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (770CC0, E1) the attacker there, the victim not the armor's owner, not MELEE: 757060 on the attacker */
+//-------------------------------------------------------------------------------------------------
+Bool RA3MagneticEffectUpdate::ra3Negate(Object *victim, const DamageInfo *damage)
+{
+	Object *attacker = TheGameLogic->findObjectByID(damage->in.m_sourceID);
+	if (!attacker || victim == getObject())
+		return FALSE;
+	const DamageType type = damage->in.m_damageType;
+	if (type >= 0 && type < DAMAGE_NUM_TYPES)
+	{
+		const char *name = DamageTypeFlags::getBitNames()[type];
+		if (name && stricmp(name, "MELEE") == 0)
+			return FALSE;
+	}
+	if (!ra3Retarget(attacker))
+		return FALSE;
+	++m_ra3Negated;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (NBM-11 / MCB1-5: 7B9C60 / 7AB520, E1 + E2) each frame: the owner dead -> all let go (7B9B70), asleep; its RequiredStatus not all on
+	-> all let go, off (757010: the allies let go), next frame (STAND-IN: the original's sleep there E0); on: the new ones within Radius
+	(2D) its ObjectFilter takes, not drawn yet, drawn (VictimStatus) -- a shot pulled (723A10), a unit's weapon turned (757060); the ones
+	drawn before (7AB520): gone -> out; dead -> let go; a shot pulled again; a unit turned again, or let go; then the new ones kept; the
+	allies within Radius protected (770D60). STAND-IN: our partition's order, the kept ones' order (the original's a hash set) */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
+{
+	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+	{
+		ra3ReleaseAll();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	Bool on = TRUE;
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(obj, st.str()))
+			on = FALSE;
+	if (!on)
+	{
+		ra3ReleaseAll();
+		if (m_ra3Active)
+		{
+			m_ra3Active = FALSE;
+			ra3DropProtected();
+		}
+		return UPDATE_SLEEP_NONE;
+	}
+	m_ra3Active = TRUE;
+	std::vector<ObjectID> found;
+	{
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_CENTER_2D, nullptr);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o; o = iter->next())
+		{
+			if (o == obj || ra3IsDrawn(o))
+				continue;
+			if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
+				continue;
+			found.push_back(o->getID());
+			ra3SetDrawn(o, TRUE);
+			if (DumbProjectileBehavior *dumb = ra3Pullable(o))
+			{
+				const Int pulled = dumb->ra3MagnetPull(obj, d->m_ra3MinPull, d->m_ra3MaxPull);
+				m_ra3Pulls += pulled != 0 ? 1 : 0;
+				m_ra3Reached += pulled == 2 ? 1 : 0;
+			}
+			else
+				ra3Retarget(o);
+		}
+	}
+	std::vector<ObjectID> kept;
+	for (ObjectID id : m_drawn)
+	{
+		Object *o = TheGameLogic->findObjectByID(id);
+		if (!o)
+			continue;
+		if (!o->isEffectivelyDead())
+		{
+			if (DumbProjectileBehavior *dumb = ra3Pullable(o))
+			{
+				const Int pulled = dumb->ra3MagnetPull(obj, d->m_ra3MinPull, d->m_ra3MaxPull);
+				m_ra3Pulls += pulled != 0 ? 1 : 0;
+				m_ra3Reached += pulled == 2 ? 1 : 0;
+				kept.push_back(id);
+				continue;
+			}
+			if (ra3Retarget(o))
+			{
+				kept.push_back(id);
+				continue;
+			}
+		}
+		ra3Release(o);
+	}
+	for (ObjectID id : found)
+		kept.push_back(id);
+	m_drawn.swap(kept);
+	ra3Scan();
+	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -182,7 +482,7 @@ void RA3MagneticEffectUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3MagneticEffectUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;	// OpenCNC (rules 4, E178 12-06) 2: on, the allies it protects
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -192,6 +492,31 @@ void RA3MagneticEffectUpdate::xfer( Xfer *xfer )
 		m_drawn.resize(count);
 	for (ObjectID &id : m_drawn)
 		xfer->xferObjectID( &id );
+	if (version >= 2)
+	{
+		xfer->xferBool( &m_ra3Active );
+		UnsignedShort n = (UnsignedShort)m_ra3Protected.size();
+		xfer->xferUnsignedShort( &n );
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_ra3Protected.clear();
+			for (UnsignedShort k = 0; k < n; ++k)
+			{
+				ObjectID id = INVALID_ID;
+				UnsignedInt seen = 0;
+				xfer->xferObjectID( &id );
+				xfer->xferUnsignedInt( &seen );
+				m_ra3Protected[id] = seen;
+			}
+		}
+		else
+			for (std::map<ObjectID, UnsignedInt>::iterator it = m_ra3Protected.begin(); it != m_ra3Protected.end(); ++it)
+			{
+				ObjectID id = it->first;
+				xfer->xferObjectID( &id );
+				xfer->xferUnsignedInt( &it->second );
+			}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

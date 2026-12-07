@@ -1,0 +1,22 @@
+# shield_missile (E178 12-06; claude_docs/pkg_shield_1206.md; BOMB-9). Rules 4, as the original (a BezierProjectile MISSILE: 6E1290, 7B0420):
+# enemy Javelin soldiers' missiles at a Guardian tank inside an Athena's shield are caught on the sphere: the tank untouched.
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no catch; the missiles fly to the tank, their damage taken by the old absorbs.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ath 60 0 facing 0
+0: spawn jv enemy AlliedAntiVehicleInfantry near gd 190 0 facing 180  # (its launcher's AttackRange 175: a few steps in, out of the sphere)
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ath gd jv
+10: ath ability RA3_SpecialPower_ToggleShieldSphere
+12: expect ath status GENERIC_TOGGLE_STATE
+20: jv attack gd
+160: expect gd healthpct = 100
+160: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 15  # (cal e178cal: 15, frames 27-161, each 0.00 off the sphere)
+160: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
+160: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
+161: quit

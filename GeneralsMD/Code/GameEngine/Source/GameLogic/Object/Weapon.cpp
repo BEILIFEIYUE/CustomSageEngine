@@ -245,6 +245,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3IgnoreWallRelationship",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreWallRelationship) },	// OpenCNC (r28 B 8.10)
 	{ "RA3HoldDuringReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HoldDuringReload) },	// OpenCNC (result-A package 2 A)
 	{ "RA3ForceEmptyEntireClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ForceEmptyClip) },	// OpenCNC (result-A package 2 B)
+	{ "RA3NotAttractedByMagnets",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NotAttracted) },	// OpenCNC (E178 12-06, WPN-19)
 	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3ChaseWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },	// OpenCNC (round 25 B: +304)
 	{ "RA3InstantLoadClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3InstantLoadClip) },	// OpenCNC (E145 12-04, WPN-3: +319)

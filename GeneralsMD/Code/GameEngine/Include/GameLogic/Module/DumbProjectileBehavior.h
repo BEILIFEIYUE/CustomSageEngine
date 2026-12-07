@@ -75,6 +75,13 @@ public:
 	Real m_ra3MinDetonationHeight = 0.0f;	///< RA3MinDetonationHeight: ProjectileUpdate's MinDetonationHeight
 	Real m_ra3MinTargetDistance = 0.0f;		///< RA3MinTargetDistance: ProjectileUpdate's MinTargetDistance
 	Bool m_ra3LaunchAtTargetPos = FALSE;	///< RA3LaunchAtTargetPos: its nose to the point fired at, not moved
+	// OpenCNC (rules 4, E178 12-06, BOMB-9 / CONST-3: claude_docs/pkg_shield_1206.md; the importer's ra3ShotSweepLines) for the shields' sweep
+	Int m_ra3UpdateSM = -1;					///< RA3ProjectileUpdateSM: a ProjectileUpdate's StateMachine (0 bomb, 1 straight line, 2, 3); -1 a BezierProjectile
+	Real m_ra3LineMuzzle = 0.0f;			///< RA3LineMuzzle: MoveInStraightLine's MuzzleVelocity (distance a frame)
+	Real m_ra3LineAccel = 0.0f;				///< RA3LineAccel: its Acceleration
+	Real m_ra3LineTerminal = 0.0f;			///< RA3LineTerminal: its TerminalVelocity
+	Real m_ra3LineMinTarget = 0.0f;			///< RA3LineMinTargetDistance: the ProjectileUpdate's MinTargetDistance
+	Bool m_ra3LineAtTarget = FALSE;			///< RA3LineLaunchAtTargetPos
 	Int							m_garrisonHitKillCount;
 	KindOfMaskType	m_garrisonHitKillKindof;			///< the kind(s) of units that can be collided with
 	KindOfMaskType	m_garrisonHitKillKindofNot;		///< the kind(s) of units that CANNOT be collided with
@@ -132,6 +139,14 @@ public:
 	virtual void setRA3StoredTarget( ObjectID id ) override { m_ra3StoredTargetID = id; }
 	ObjectID getRA3StoredTarget() const { return m_ra3StoredTargetID; }	///< OpenCNC (r26 D S-7): the object it was fired at
 	virtual void setRA3DirectShot( Bool direct ) override { m_ra3Direct = direct; }
+	// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) the shields' sweep (BOMB-9) and the black hole armors' pull (NBM-11)
+	Bool ra3Registered() const { return m_ra3Registered; }	///< in TheShieldSphereManager's table (776A20)
+	Bool ra3SweepSegment( Coord3D &from, Coord3D &to ) const;	///< 772C40's step: 6DAB30 / 6E1290 (a straight line's: the original's flight)
+	void ra3ShieldGoOff( const Coord3D &at, ObjectID shieldOwner );	///< 772C40: put there, HIT_SHIELD_SPHERE, its interface's 7ABC50
+	Int ra3MagnetPull( const Object *armor, Real minPull, Real maxPull );	///< 723A10: 0 not yet (born 2 frames before), 1 pulled, 2 on it (gone off)
+	void ra3MagnetRelease();	///< 7AB430: its interface's 7ABC50 where it is
+	Bool ra3IsMagnetized() const { return m_ra3Magnetized; }	///< MAGNETIZED (216): a black hole armor has it
+	void ra3SetMagnetized( Bool on ) { m_ra3Magnetized = on; }
 
 protected:
 
@@ -143,6 +158,10 @@ protected:
 	UpdateSleepTime ra3BombUpdate();		///< a frame of its fall (7D3BE0 / 6EA600 / 7B56C0)
 	Real ra3BombHeight() const;				///< its height above the sea's surface or the ground, a bridge's deck (709610 / 7E2A90)
 	void ra3BombGoOff( const char *why );	///< goes off where it is (7ABC50)
+	void ra3LineLaunch( const Coord3D &aim );	///< (E178, CONST-3: 709680 / 6EA4A0) a StraightLineProjectile's flight as the original's
+	void ra3LineAdvance();		///< (E178, CONST-3: 7096D0) a frame of it
+	void ra3GoOff7ABC50( const Coord3D &at, const char *why, const Object *by );	///< (E178) 7ABC50: a StraightLineProjectile on its target
+	void ra3MoveTo( const Coord3D &at );	///< (E178) where it is (a falling bomb's own too)
 	void ra3BombDueNow( Int why );			///< (BOMB-13) a test passed: it goes off at its next update (DetonateState)
 
 private:
@@ -176,6 +195,22 @@ private:
 	Coord3D								m_ra3BombPrev;						///< where its last step started (the shields' sweep)
 	Bool									m_ra3BombStepped = FALSE;		///< it has stepped (m_ra3BombPrev holds a step's start)
 	Int										m_ra3BombDue = 0;					///< (BOMB-13) its test passed (1 height, 2 its victim, 3 its target point): off at its next update
+	// OpenCNC (rules 4, E178 12-06) the shields' sweep and the black hole armors' pull (saved, version 9)
+	Bool									m_ra3Registered = FALSE;		///< in TheShieldSphereManager's table (776A20)
+	Bool									m_ra3HitShieldFlag = FALSE;	///< HIT_SHIELD_SPHERE (175): a shield caught it
+	Bool									m_ra3Magnetized = FALSE;		///< MAGNETIZED (216)
+	Bool									m_ra3Captured = FALSE;			///< pulled: its own update stopped (723A10's interface slot 8, 6F4D90 / 6E0C20)
+	UnsignedInt						m_ra3BirthFrame = 0;				///< its launch's frame (723A10's birth + 2: STAND-IN, the launch for the creation)
+	Coord3D								m_ra3LaunchFrom;						///< its launcher's position at its launch (723A10's interface slot 9: 7BB870 +4 / 7B0040 +12)
+	UnsignedInt						m_ra3StepFrame = 0;					///< the last frame its own update ran (6FD340's +0x236: STAND-IN)
+	Bool									m_ra3LineOn = FALSE;				///< a StraightLineProjectile's flight as the original's (CONST-3)
+	Bool									m_ra3LineDone = FALSE;			///< it came within MinTargetDistance of its target point
+	UnsignedInt						m_ra3LineSteps = 0;					///< its steps
+	Real									m_ra3LineSpeed = 0.0f;			///< its speed (distance a frame)
+	Coord3D								m_ra3LinePrev;							///< where its last step started
+	Coord3D								m_ra3LineNow;								///< where it is on it
+	Coord3D								m_ra3LineStep;							///< its step
+	Coord3D								m_ra3LineGoal;							///< its target point
 	WeaponBonusConditionFlags		m_extraBonusFlags;
 
   Bool                  m_hasDetonated;           ///<

@@ -1,0 +1,30 @@
+# magnet_pull (E178 12-06; claude_docs/pkg_shield_1206.md; NBM-11: 7B9C60 / 7AB520 / 723A10 / 719F50 / 6FD340, E1 + E2). Rules 4, as the
+# original: an Assault destroyer's black hole armor on; an enemy V4 launcher's rockets at a Guardian tank 120 from it: each rocket
+# within 200 (its ObjectFilter: an enemy PROJECTILE, not MAGNETIZED) is MAGNETIZED and, from 2 frames after its launch, pulled each
+# frame by (0.9 - its distance / the V4's at the launch) x 10 + its speed within 4 .. 20, its way bent from its own toward the destroyer;
+# on reaching it, put on it and gone off: the tank untouched (also: the Guardian is the destroyer's ally within 200, protected, 770CC0),
+# the destroyer hurt. GGC_RA3_EFFECTS=2's "[ra3projectile] ... pulled toward" lines give each step (the process check).
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): each rocket's curve made again to the destroyer (ra3Redirect): the tank untouched, the destroyer hurt; no count.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor;
+# the Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers
+# (e178cal .. e178ca5).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ad me AlliedAntiNavyShipTech1 near start 0 0 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ad 0 120 facing 0
+0: spawn v4 enemy SovietAntiStructureVehicle near gd 0 480 facing 270
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ad gd v4
+10: ad ability RA3_SpecialPower_ToggleMagneticArmor
+12: expect ad status GENERIC_TOGGLE_STATE
+14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
+20: v4 attack gd
+220: expect gd healthpct = 100
+220: expect ad healthpct < 100
+# (cal e178cal: the rocket pulled frames 160-169 by 20 a frame, ratio 0.349 down to 0.042; its last step ends on the ground 5.5 from the
+# destroyer and it goes off there (a pulled shot's other tests: STAND-IN, round 48 Q2), not put on it: magnetreached 0)
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 10
+220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
+221: quit

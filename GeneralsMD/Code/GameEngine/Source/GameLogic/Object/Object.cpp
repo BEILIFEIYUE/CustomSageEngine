@@ -92,6 +92,7 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3MagneticEffectUpdate.h"	// OpenCNC (rules 4, E178 12-06, MCB1-5: ra3TurnedTo)
 #include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3Construction.h"	// (S-A3c: RA3StructureUnpackUpdate::ra3NoteDisabled)
 #include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgrade::ra3NoteDisabled)
@@ -1610,10 +1611,19 @@ void Object::fireCurrentWeapon(Object *target)
 	if (target == nullptr)
 		return;
 
+	// OpenCNC (rules 4, E178 12-06, MCB1-5 / NBM-11: 757060 writes the weapon slot's target +60, which the slot fires at (759DF0 /
+	// 7AD3C0), E1) a weapon a black hole armor turned fires at the armor's owner: the AI's and the turret's targets, the order, the
+	// range and aim tests stay theirs, the shot at the owner fired whatever the range (STAND-IN: claude_docs/pkg_shield_1206.md 6;
+	// E178 cal e178cal: a Kirov whose AI target was made the owner hovered over its order's target without bombing; cal e178ca3: its
+	// bomb at the owner 120 away, out of its 5, not fired). GGC_RA3_MAGNET_PULL_OLD=1: never
+	Object *ra3Armor = RA3MagneticEffectUpdate::ra3TurnedTo(this);
+	if (ra3Armor)
+		target = ra3Armor;
+
 	Weapon* weapon = m_weaponSet.getCurWeapon();
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
-		Bool reloaded = weapon->fireWeapon(this, target);
+		Bool reloaded = ra3Armor ? weapon->ra3FireWeaponTurned(this, target) : weapon->fireWeapon(this, target);	// (E178 12-06, MCB1-5)
 		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, target->getID());
@@ -2009,6 +2019,11 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			(unsigned)getID(), getTemplate()->getName().str(), damageInfo->in.m_amount, (int)damageInfo->in.m_damageType,
 			(int)damageInfo->in.m_deathType, (unsigned)damageInfo->in.m_sourceID, src ? src->getTemplate()->getName().str() : "-");
 	}
+	// OpenCNC (rules 4, E178 12-06, R44C-7 / NBM-11 / NBM-12: 7D2310's protector list first, 73EAE0 / 770CC0, E1 + E2) the shields and black
+	// hole armors protecting it (RA3ShieldSphereUpdate::ra3Protect): taken whole by a shield or negated by an armor -> nothing done.
+	// GGC_RA3_SHIELD_ABSORB_OLD=1 and GGC_RA3_MAGNET_PULL_OLD=1: nothing here (the shield's absorbs below, as before)
+	if (RA3ShieldSphereUpdate::ra3Protect(this, damageInfo))
+		return;
 	// (OpenCNC) a Red Alert 3 object's attribute modifiers: INVULNERABLE takes nothing, ARMOR times what it takes
 	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
 	{
@@ -2196,6 +2211,52 @@ Real Object::estimateDamage( DamageInfoInput& damageInfo ) const
 		return body->estimateDamage( damageInfo );
 
 	return 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E178 12-06, SYS-2: Object_savePose 6E0030, E1) the last becomes what was saved (or where it is, at the first save);
+	what is saved, where it is now; the frame */
+//-------------------------------------------------------------------------------------------------
+void Object::ra3SavePose( UnsignedInt frame )
+{
+	m_ra3PoseLast = m_ra3PoseHasSaved ? m_ra3PoseSaved : *getPosition();
+	m_ra3PoseHasLast = TRUE;
+	m_ra3PoseSaved = *getPosition();
+	m_ra3PoseHasSaved = TRUE;
+	m_ra3PoseStamp = frame;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E178 12-06: 6FD340, E1; r22_results_C 22.7.6) a speed a frame: (where it is - what was saved) / the frames since,
+	when saved before this frame; else (where it is - the last) / (the frames since + 1); else none. steppedNow (STAND-IN for 6FD340's
+	first test, the mover's own step this frame +0x228 / +0x236): where it is less what was saved this frame */
+//-------------------------------------------------------------------------------------------------
+void Object::ra3PoseVelocity( Coord3D &v, Bool steppedNow ) const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Coord3D *p = getPosition();
+	if( steppedNow && m_ra3PoseHasSaved && m_ra3PoseStamp == now )
+	{
+		v.x = p->x - m_ra3PoseSaved.x;
+		v.y = p->y - m_ra3PoseSaved.y;
+		v.z = p->z - m_ra3PoseSaved.z;
+	}
+	else if( m_ra3PoseHasSaved && m_ra3PoseStamp < now )
+	{
+		const Real k = (Real)( 1.0 / (double)( now - m_ra3PoseStamp ) );
+		v.x = k * ( p->x + m_ra3PoseSaved.x * -1.0f );
+		v.y = k * ( p->y + m_ra3PoseSaved.y * -1.0f );
+		v.z = k * ( p->z + m_ra3PoseSaved.z * -1.0f );
+	}
+	else if( m_ra3PoseHasLast && m_ra3PoseStamp <= now )
+	{
+		const Real k = (Real)( 1.0 / (double)( now - m_ra3PoseStamp + 1 ) );
+		v.x = k * ( p->x - m_ra3PoseLast.x );
+		v.y = k * ( p->y - m_ra3PoseLast.y );
+		v.z = k * ( p->z - m_ra3PoseLast.z );
+	}
+	else
+		v.zero();
 }
 
 //-------------------------------------------------------------------------------------------------

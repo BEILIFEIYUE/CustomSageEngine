@@ -129,6 +129,19 @@
 
 ## 2026-11-06
 
+### 红警 3 · 护盾 + 黑洞装甲（E178 shield，BOMB-9 / SYS-2 / R44C-7 / NBM-11 / NBM-12 / MCB1-5）：所有弹体过罩拦截；罩的保护者表和吸收模型；黑洞拉弹
+- **现象**：Athena 的罩只拦下落炸弹（炸弹包的替身），别的弹体穿罩到目标再在扣血时被吸；罩不挨打时半径按时间缩、挨打不缩、到 Duration 才关；黑洞装甲给附近敌人发"攻击驱逐舰"命令（玩家命令被盖），弹体改飞贝塞尔。
+- **原因**：原版段 2 的 TheShieldSphereManager 每帧拿每个武器弹体的上一步对开着的罩求交（772C40 / 6F5930），罩的吸收量含时间（78A160 机器码：不挨打也随时间缩，推翻 E171 / E173 的"一直 200"），挨打时身体按保护者表逐个问（7D2310 / 73EAE0）；黑洞逐帧拉弹（723A10）、只改武器槽目标不发命令（757060），保护的友军挨打时转伤（770CC0）。
+- **改动**（规则 4 下 3 个开关，全 = 1 同 HEAD；**不加池类（790）**；存档 4 处升版本）：
+  - GGC_RA3_SHIELD_SWEEP_OLD：每帧存位置（非 IMMOBILE）；武器弹体登记（≤ 400），上一步线段对罩求交，最后命中的罩拿走、放到交点、HIT_SHIELD_SPHERE、按 7ABC50 引爆；友军弹按 ALLOW_ALLIES 放行（KindOf 187 照拦）；直线弹另存原版直线供求交。
+  - GGC_RA3_SHIELD_ABSORB_OLD：吸收量 = 时间 + 挨打，半径 (Max − 吸收)/Max × 跨度 + RadiusMin，第 301 次更新到 Max 关罩，主人被禁用立即关；保护者表每 trunc(ScanFrequency × 15) 帧扫。
+  - GGC_RA3_MAGNET_PULL_OLD：逐帧拉弹（出生 +2 帧起，4..20，slerp），到舰放上引爆；单位武器（无 NOT_ATTRACTED_BY_MAGNETS）转向驱逐舰：STAND-IN，AI / 炮塔目标、命令、射程都不动，开火那一刻这一发打向驱逐舰（不看射程）；保护的友军挨打转伤；主人被禁用照常更新。不再发命令。
+  - 场景工具（只读）：shieldradius / shieldabsorbed / shieldcatches / shieldgap / magnetpulls / magnetreached / magnetnegated / protectors / turnedto / attacking none；前缀 within <a> <b>（配 every 1 做逐帧检查）。
+  - 期望（协调方 12-06 批）：magnet.txt 150 / 150（Stingray 特斯拉炮有 NOT_ATTRACTED_BY_MAGNETS，代批）；module_store 310 / 360 旧行挂 GGC_RA3_MAGNET_PULL_OLD=1 继续测命令暂存，新做法下停在目标点（覆盖缺口记 SHD-22）。
+- **新场景**：shield_line / bezier / missile / bomb / inside / exit / ally / radius，magnet_pull / attract（逐帧：玩家命令不丢、武器转向）/ order（逐帧：移动不被盖）。
+- **核对**：标定 e178cal..e178ca5；冒烟 e178smk（ax 371 + 新 11，h 全跑）：回放 0 坏（m3f* / m4n d = h），o = h 全部 0 差（g3 / sg / g4 / br / ax；nx 的 CRC），d = h（g3），新场景 d / o 全过（逐帧：magnet_attract 781 条、magnet_order 364 条），无新红（magnet.txt / module_store.txt 按批改过）；d 的 CRC 只在有 Athena 罩或黑洞装甲的局里变（bomb_magnet、magnet、shield、两个盟军对日本 AI 局）；加载日志新错误行 0；perf（ai12 / battle12 / longgame r4d 各两遍）logic_avg d − h 为 −0.13 / −0.02 / −0.04 ms，超 33 ms 帧数相同。
+- **记录**：claude_docs/pkg_shield_1206.md、pkg_shield_rows.txt；E178 做，协调方批（12-06）。
+
 ### 红警 3 · capture54 场景修正（E169 capture54，ST3-3）：敌方兵营挪到平地；新场景 capture_adjacent_*
 - **原因**（E167 诊断，claude_docs/diag_1206.md 一，E3）：capture54 的 eb2 spawn 在悬崖带上（东半和楼心格是 2 型，盖格不盖 2 型）→ 工程师进楼请求终点在悬崖区 → 一点路线 → 高度门全拒 → 撞上限无最好格 → T38-4 闲下。不是规则问题，是场景几何；平地上贴楼 2 / 6 / 20、四个方向都直接进。
 - **改动**（只改场景，不改代码）：capture54 的 eb2 改 `at 1610 1600`（期望一行不动）；新场景 capture_adjacent_{w6,e6,s6,n6,w2,w20}（E167 已跑绿的六个平地变体）。六个场景里 "14: expect e4 alive" 这一行查的是进楼前等一次（803EC0），照 capture54 第 40–42 行的写法加了 ifr4new GGC_RA3_ENTER54_OLD / GGC_RA3_CAPTURE_WAIT_OFF 门：两个开关任一为 1 时不等，贴着楼的工程师当场就进（缩减测试 oe / ow 里 e6 / n6 / w2 这一行原来是红的）。

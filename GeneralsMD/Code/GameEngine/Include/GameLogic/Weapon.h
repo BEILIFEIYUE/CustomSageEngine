@@ -532,6 +532,9 @@ public:
 	/// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2, E1 + E2): Flags FORCE_EMPTY_ENTIRE_CLIP (the template's +172
 	/// bit 9): its unit takes no command during each shot's Fire (7AD5F0 / 742510; Weapon::privateFireWeapon, ra3StartBusy)
 	Bool isRA3ForceEmptyEntireClip() const { return m_ra3ForceEmptyClip; }
+	/// OpenCNC (rules 4, E178 12-06, WPN-19 / MCB1-5: Flags bit 7 NOT_ATTRACTED_BY_MAGNETS, the template's +172 & 0x80, 757060 E1): a black
+	/// hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
+	Bool isRA3NotAttractedByMagnets() const { return m_ra3NotAttracted; }
 	/// OpenCNC (round 24 B 24.3.1): 836700's weapon test reads the template's byte +304 (its name not pinned: a STAND-IN,
 	/// CapableOfFollowingWaypoints, the XSD's neighbour; default false): only such a weapon's chase is leashed by its path
 	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
@@ -758,6 +761,7 @@ private:
 	Bool m_ra3IgnoreWallRelationship = FALSE;	///< (r28 B 8.10) isRA3IgnoreWallRelationship
 	Bool m_ra3HoldDuringReload = FALSE;	///< (result-A package 2 A) isRA3HoldDuringReload
 	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip
+	Bool m_ra3NotAttracted = FALSE;	///< (E178 12-06, WPN-19) isRA3NotAttractedByMagnets
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Bool m_ra3InstantLoadClip = FALSE;	///< (E145 12-04, WPN-3) isRA3InstantLoadClip
@@ -821,6 +825,9 @@ public:
 	Object* forceFireWeapon( const Object *source, const Coord3D *pos );
 	/// OpenCNC (Red Alert 3, R5.9): at an object, whatever the ranges (an ability that has judged them itself)
 	void forceFireWeaponAt( const Object *source, Object *target );
+	/// OpenCNC (rules 4, E178 12-06, MCB1-5: 757060's slot target) fireWeapon whatever the ranges: a shot a black hole armor turned on
+	/// its owner (Object::fireCurrentWeapon; the range tests were the unit's own target's, as the original's slot fires at +60)
+	Bool ra3FireWeaponTurned( const Object *source, Object *target ) { return privateFireWeapon( source, target, nullptr, false, true, 0, nullptr, TRUE ); }
 
 	/**
 		return the estimate damage that would be done to the given target, taking bonuses, armor, etc

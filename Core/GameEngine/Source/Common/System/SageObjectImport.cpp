@@ -2126,6 +2126,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// Century bomber's bombs, the Shogun's guns): Weapon::privateFireWeapon
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 9))
 		s += "  RA3ForceEmptyEntireClip = Yes\n";
+	// OpenCNC (rules 4, E178 12-06, WPN-19 / MCB1-5: Flags bit 7 NOT_ATTRACTED_BY_MAGNETS, the template's +172 & 0x80, 757060 E1; 189 of
+	// Weapon.xml's 337) a black hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
+	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 7))
+		s += "  RA3NotAttractedByMagnets = Yes\n";
 	// (round 24 B 24.3.1) 836700's weapon test: the template's byte +304 (stand-in: CapableOfFollowingWaypoints)
 	if (ra3Rules && t.getBool("CapableOfFollowingWaypoints"))
 		s += "  RA3CapableOfFollowingWaypoints = Yes\n";
@@ -2893,6 +2897,28 @@ static void ra3BombFallLines(std::string &flight, const TokenObject &m, const To
 		flight += "    RA3LaunchAtTargetPos = Yes\n";
 }
 
+/// OpenCNC (rules 4, E178 12-06, BOMB-9 / CONST-3: 772C40 takes a ProjectileUpdate's step by 6DAB30, a BezierProjectile's by 6E1290; a
+/// StraightLineProjectile flies MoveInStraightLine 709680 / 7096D0 / 6EA4A0, E1) a ProjectileUpdate's StateMachine (the schema's order:
+/// BombProjectile 0, StraightLineProjectile 1, BalloonProjectile 2, BezierSplineProjectile 3) and a straight one's numbers as the data
+/// holds them (a Red Alert 3 logic frame's distances), for the shields' sweep, read under rules 4 only (GGC_RA3_SHIELD_SWEEP_OLD).
+/// Appended to flight. Not inlined (Importer::object's frame, as the helpers below)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3ShotSweepLines(std::string &flight, const TokenObject &m, const TokenObject &move)
+{
+	flight += "    RA3ProjectileUpdateSM = " + std::to_string(m.getInt("StateMachine", -1)) + "\n";
+	if (m.getInt("StateMachine", -1) != 1 || !move.isType("ProjectileMoveInStraightLine"))
+		return;
+	flight += "    RA3LineMuzzle = " + rawNum(move.getFloat("MuzzleVelocity")) + "\n";
+	flight += "    RA3LineAccel = " + rawNum(move.getFloat("Acceleration")) + "\n";
+	flight += "    RA3LineTerminal = " + rawNum(move.getFloat("TerminalVelocity")) + "\n";
+	flight += "    RA3LineMinTargetDistance = " + rawNum(m.getFloat("MinTargetDistance")) + "\n";
+	// Flags: LAUNCH_AT_TARGET_POS, the schema's only one (bit 0)
+	if (flagSet(m.getFlags("Flags", 1), 0))
+		flight += "    RA3LineLaunchAtTargetPos = Yes\n";
+}
+
 // A RA3 projectile (a GameObject with BezierProjectile or ProjectileUpdate) becomes an engine projectile that
 // flies to the target (DumbProjectileBehavior) and detonates there; the firing weapon's effects (its warhead)
 // then run. The flight (R5.3):
@@ -3040,6 +3066,8 @@ std::string Importer::projectile(const Asset &go)
 				flight += "    RA3StraightLine = Yes\n";
 			// OpenCNC (rules 4, E169 12-06, bomb47) a bomb's fall (BombProjectile, MoveToGround): ra3BombFallLines
 			ra3BombFallLines(flight, m, move);
+			// OpenCNC (rules 4, E178 12-06, BOMB-9 / CONST-3) its StateMachine, a straight one's numbers: ra3ShotSweepLines
+			ra3ShotSweepLines(flight, m, move);
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
 		{
@@ -4404,6 +4432,37 @@ void ra3ToggleAIModuleToken(std::string &state, const TokenObject &t, const Toke
 				state += " AIMODULE:ModuleTag_RA3AIFirst";
 			return;
 		}
+}
+
+/// OpenCNC (rules 4, E178 12-06, R44C-7 / NBM-12: ShieldSphereUpdate's data, 7245D0 / 78A160 / 7731D0 / 772C40, E1 + E2) Duration and
+/// ScanFrequency as the data holds them, seconds (it takes MaxDamage / (Duration x 15) a frame; its scan every trunc(ScanFrequency x 15)
+/// frames), PositionOffset (the sphere's middle from its owner), InitiallyActive: read under rules 4 only (GGC_RA3_SHIELD_ABSORB_OLD /
+/// GGC_RA3_SHIELD_SWEEP_OLD). Appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3ShieldSphereLines(std::string &behaviors, const TokenObject &m)
+{
+	behaviors += "    RA3DurationSeconds = " + rawNum(m.getFloat("Duration", 10)) + "\n";
+	behaviors += "    RA3ScanFrequency = " + rawNum(m.getFloat("ScanFrequency", 1)) + "\n";
+	const TokenObject offset = m.object("PositionOffset");
+	if (offset.valid())
+		behaviors += "    RA3PositionOffset = X:" + rawNum(offset.getFloat("x")) + " Y:" + rawNum(offset.getFloat("y")) + " Z:" +
+					 rawNum(offset.getFloat("z")) + "\n";
+	if (m.getBool("InitiallyActive"))
+		behaviors += "    RA3InitiallyActive = Yes\n";
+}
+
+/// OpenCNC (rules 4, E178 12-06, NBM-11: MagneticEffectUpdate's data +28 MinimumPullVelocity / +24 MaximumPullVelocity, 723A10, E1 + E2)
+/// as the data holds them (a Red Alert 3 logic frame's distances): read under rules 4 only (GGC_RA3_MAGNET_PULL_OLD). Appended to
+/// behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3MagneticEffectLines(std::string &behaviors, const TokenObject &m)
+{
+	behaviors += "    RA3MinPull = " + rawNum(m.getFloat("MinimumPullVelocity", 4)) + "\n";
+	behaviors += "    RA3MaxPull = " + rawNum(m.getFloat("MaximumPullVelocity", 20)) + "\n";
 }
 
 std::string Importer::object(const Asset &go)
@@ -6148,6 +6207,7 @@ std::string Importer::object(const Asset &go)
 			const char *victimStatus = m.has("VictimStatusToSet") ? enumName(ObjectStatusNames, m.getInt("VictimStatusToSet")) : "MAGNETIZED";
 			if (victimStatus)
 				behaviors += std::string("    VictimStatus = ") + victimStatus + "\n";
+			ra3MagneticEffectLines(behaviors, m);	// OpenCNC (rules 4, E178 12-06, NBM-11)
 			behaviors += "  End\n";
 		}
 		else if (m.isType("ShieldSphereUpdate"))
@@ -6202,6 +6262,7 @@ std::string Importer::object(const Asset &go)
 				const TokenObject inside = m.object("IgnoreInsideToInsideCheck");
 				if (inside.valid())
 					behaviors += "    InsideFilter = " + objectFilter(inside) + "\n";
+				ra3ShieldSphereLines(behaviors, m);	// OpenCNC (rules 4, E178 12-06, R44C-7 / NBM-12)
 				behaviors += "  End\n";
 			}
 		}

@@ -48,6 +48,7 @@
 #include "GameLogic/Module/MissileAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E169 12-06, bomb47) the shields' sweep of a falling bomb
+#include "GameLogic/Module/RA3MagneticEffectUpdate.h"	// OpenCNC (rules 4, E178 12-06) the black hole armors' pull
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
@@ -107,6 +108,13 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3MinDetonationHeight", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MinDetonationHeight ) },
 		{ "RA3MinTargetDistance", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MinTargetDistance ) },
 		{ "RA3LaunchAtTargetPos", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3LaunchAtTargetPos ) },
+		// OpenCNC (rules 4, E178 12-06, BOMB-9 / CONST-3: the importer's ra3ShotSweepLines)
+		{ "RA3ProjectileUpdateSM", INI::parseInt, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3UpdateSM ) },
+		{ "RA3LineMuzzle", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3LineMuzzle ) },
+		{ "RA3LineAccel", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3LineAccel ) },
+		{ "RA3LineTerminal", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3LineTerminal ) },
+		{ "RA3LineMinTargetDistance", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3LineMinTarget ) },
+		{ "RA3LineLaunchAtTargetPos", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3LineAtTarget ) },
 		{ "OrientToFlightPath", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_orientToFlightPath ) },
 
 		{ "FirstHeight",					INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_firstHeight ) },
@@ -165,6 +173,11 @@ DumbProjectileBehavior::DumbProjectileBehavior( Thing *thing, const ModuleData* 
 	m_ra3BombPos.zero();	// OpenCNC (rules 4, E169 12-06, bomb47)
 	m_ra3BombTarget.zero();
 	m_ra3BombPrev.zero();
+	m_ra3LaunchFrom.zero();	// OpenCNC (rules 4, E178 12-06)
+	m_ra3LinePrev.zero();
+	m_ra3LineNow.zero();
+	m_ra3LineStep.zero();
+	m_ra3LineGoal.zero();
 
   m_hasDetonated = FALSE;
 }
@@ -391,6 +404,16 @@ void DumbProjectileBehavior::projectileLaunchAtObjectOrPosition(
 	Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition( victim, victimPos, detWeap, exhaustSysOverride );
+
+	// OpenCNC (rules 4, E178 12-06, BOMB-9 / NBM-11: 776A20, E1) a projectile a weapon launched goes in TheShieldSphereManager's table (up
+	// to 400); its launcher's position kept (7BB870 +4 / 7B0040 +12: 723A10's interface slot 9) and its launch's frame (723A10's +2)
+	if( RA3ShieldSphereUpdate::ra3SweepOn() || RA3MagneticEffectUpdate::ra3PullOn() )
+	{
+		m_ra3BirthFrame = TheGameLogic->getFrame();
+		m_ra3LaunchFrom = launcher != nullptr ? *launcher->getPosition() : *projectile->getPosition();
+		if( RA3ShieldSphereUpdate::ra3SweepOn() && !m_hasDetonated )
+			m_ra3Registered = RA3ShieldSphereUpdate::ra3RegisterShot( projectile );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -445,6 +468,10 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 
 	// OpenCNC (rules 4, E169 12-06, bomb47) a BombProjectile with MoveToGround falls from where it is (ra3BombLaunch), no curve to its
 	// target; GGC_RA3_BOMB_FALL_OLD=1: the curve, as before
+	// OpenCNC (rules 4, E178 12-06, CONST-3: 709680 / 6EA4A0, E1) a StraightLineProjectile: the original's straight flight kept beside
+	// ours, for the shields' sweep (ra3SweepSegment); ours flies on as before
+	if( d->m_ra3UpdateSM == 1 && RA3ShieldSphereUpdate::ra3SweepOn() )
+		ra3LineLaunch( victimPosToUse );
 	if( ra3BombFallOn() )
 	{
 		ra3BombLaunch( victimPosToUse );
@@ -809,6 +836,7 @@ void DumbProjectileBehavior::detonate()
 	{
 		// (OpenCNC, R11.2 (8)) its warheads land by Red Alert 3's rule (RA3ProjectileEnd)
 		RA3ProjectileEnd end( m_ra3StoredTargetID, obj->getPosition(), m_ra3Direct );
+		end.ra3SetShot( obj->getID(), m_ra3HitShieldFlag );	// OpenCNC (rules 4, E178 12-06, R44C-7: 75B330's +12 / +132)
 		TheWeaponStore->handleProjectileDetonation(m_detonationWeaponTmpl, obj, obj->getPosition(), m_extraBonusFlags);
 
 		if ( getDumbProjectileBehaviorModuleData()->m_detonateCallsKill )
@@ -845,6 +873,272 @@ void DumbProjectileBehavior::detonate()
 
   m_hasDetonated = TRUE;
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E178 12-06, CONST-3: MoveInStraightLineState 709680 / 6EA4A0, E1) a StraightLineProjectile's flight as the original's,
+	kept beside ours for the shields' sweep: from where it is launched, toward its target point, d / floor(d / MuzzleVelocity) a frame
+	(d when that is 0). STAND-IN: the original's direction is its X axis as launched (its launch bone's; toward the point with
+	LAUNCH_AT_TARGET_POS); ours toward the point (our launch bones' axes not checked against the original's) */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3LineLaunch( const Coord3D &aim )
+{
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	const Coord3D *p = getObject()->getPosition();
+	m_ra3LineOn = TRUE;
+	m_ra3LineDone = FALSE;
+	m_ra3LineSteps = 0;
+	m_ra3LineGoal = aim;
+	m_ra3LineNow = *p;
+	m_ra3LinePrev = *p;
+	const Real gx = aim.x - p->x, gy = aim.y - p->y, gz = aim.z - p->z;
+	const Real dist = (Real)sqrt( (double)gz * gz + (double)gy * gy + (double)gx * gx );
+	Real speed = dist;
+	if( d->m_ra3LineMuzzle > 0.0f )
+	{
+		const double n = floor( dist / d->m_ra3LineMuzzle );
+		if( n != 0.0 )
+			speed = dist / (Real)n;
+	}
+	m_ra3LineSpeed = speed;
+	m_ra3LineStep.x = dist > 0.0f ? gx / dist * speed : 0.0f;
+	m_ra3LineStep.y = dist > 0.0f ? gy / dist * speed : 0.0f;
+	m_ra3LineStep.z = dist > 0.0f ? gz / dist * speed : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (CONST-3: 7096D0, E1) a frame of it (not in its launch's frame: 7BB870 wakes it the next): within MinTargetDistance of its target
+	point -> done (the original goes off there; ours flies its own way on: the sweep has no more steps); Acceleration to TerminalVelocity
+	(from either side), the step scaled; a step */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3LineAdvance()
+{
+	if( !m_ra3LineOn || m_ra3LineDone || TheGameLogic->getFrame() <= m_ra3BirthFrame )
+		return;
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	const Real gz = m_ra3LineGoal.z - m_ra3LineNow.z, gy = m_ra3LineGoal.y - m_ra3LineNow.y, gx = m_ra3LineGoal.x - m_ra3LineNow.x;
+	if( d->m_ra3LineMinTarget * d->m_ra3LineMinTarget >= ( gz * gz + gy * gy ) + gx * gx )
+	{
+		m_ra3LinePrev = m_ra3LineNow;
+		m_ra3LineDone = TRUE;
+		return;
+	}
+	if( d->m_ra3LineAccel != 0.0f && m_ra3LineSpeed != 0.0f )
+	{
+		const Real old = m_ra3LineSpeed, sum = old + d->m_ra3LineAccel, top = d->m_ra3LineTerminal;
+		const Bool slowing = top < d->m_ra3LineMuzzle;
+		m_ra3LineSpeed = ( slowing ? top <= sum : sum <= top ) ? sum : top;
+		const Real k = m_ra3LineSpeed / old;
+		m_ra3LineStep.x *= k;
+		m_ra3LineStep.y *= k;
+		m_ra3LineStep.z *= k;
+	}
+	m_ra3LinePrev = m_ra3LineNow;
+	m_ra3LineNow.x += m_ra3LineStep.x;
+	m_ra3LineNow.y += m_ra3LineStep.y;
+	m_ra3LineNow.z += m_ra3LineStep.z;
+	++m_ra3LineSteps;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (BOMB-9: 772C40's step, E1 + E2) a BezierProjectile's (6E1290): its path's points [i - 1, i], i its step (at most the last; i - 1 at
+	least 0); a StraightLineProjectile's: its last step on the original's flight (CONST-3; once pulled: as the next); another
+	ProjectileUpdate's (6DAB30, a falling bomb's too): from its pose saved the frame before (+0x21C) to where it is. None once gone off
+	or without a path */
+//-------------------------------------------------------------------------------------------------
+Bool DumbProjectileBehavior::ra3SweepSegment( Coord3D &from, Coord3D &to ) const
+{
+	if( m_hasDetonated )
+		return FALSE;
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	if( d->m_ra3UpdateSM < 0 )
+	{
+		const Int n = (Int)m_flightPath.size();
+		if( n == 0 )
+			return FALSE;
+		Int i = m_currentFlightPathStep;
+		if( i >= n )
+			i = n - 1;
+		const Int j = i <= 0 ? 0 : i - 1;
+		from = m_flightPath[j];
+		to = m_flightPath[i];
+		return TRUE;
+	}
+	if( d->m_ra3UpdateSM == 1 && m_ra3LineOn && !m_ra3Captured )
+	{
+		from = m_ra3LinePrev;
+		to = m_ra3LineNow;
+		return TRUE;
+	}
+	from = getObject()->ra3PoseLast();
+	to = *getObject()->getPosition();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E178) where it is; a falling bomb's own position too */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3MoveTo( const Coord3D &at )
+{
+	if( m_ra3BombFalling )
+		m_ra3BombPos = at;
+	getObject()->setPosition( &at );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7ABC50, E1: r47_result_C part 2 (d)) its interface's going off: a StraightLineProjectile not MAGNETIZED first put on its target point,
+	then on its victim when there (the original's 7192F0 / Angle_dispatchChain exception E0: STAND-IN none); then off where it is (a
+	falling bomb by its own way) */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3GoOff7ABC50( const Coord3D &at, const char *why, const Object *by )
+{
+	if( m_hasDetonated )
+		return;
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	Object *obj = getObject();
+	m_ra3Captured = TRUE;	// (its own update this frame, if still to come, does nothing)
+	Coord3D where = at;
+	if( d->m_ra3UpdateSM == 1 && !m_ra3Magnetized )
+	{
+		where = m_ra3LineOn ? m_ra3LineGoal : m_flightPathEnd;
+		if( const Object *victim = TheGameLogic->findObjectByID( m_victimID ) )
+			where = *victim->getPosition();
+	}
+	if( m_ra3BombFalling )
+	{
+		m_ra3BombPos = where;
+		ra3BombGoOff( why );
+	}
+	else
+	{
+		obj->setPosition( &where );
+		logDetonation( obj, why, by );
+		detonate();
+	}
+	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_NO_COLLISIONS ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (BOMB-9: 772C40, E1 + E2) a shield caught it: put where it met the sphere, HIT_SHIELD_SPHERE (175: its damage taken by the shields
+	whatever the source, 75B330 / 73EAE0), its interface's 7ABC50 */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3ShieldGoOff( const Coord3D &at, ObjectID shieldOwner )
+{
+	if( m_hasDetonated )
+		return;
+	ra3MoveTo( at );
+	m_ra3HitShieldFlag = TRUE;
+	ra3GoOff7ABC50( at, "ran into a shield's sphere", TheGameLogic->findObjectByID( shieldOwner ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (NBM-11: 723A10 / 719F50 / 6FD340, E1 + E2) a black hole armor pulls it: not before 2 frames after its birth (+1224; ours its launch);
+	its own update stops (interface slot 8); its speed v from its pose history (6FD340); ratio = its distance to the armor's owner /
+	its launcher's (at its launch) to it, at most 0.9 (0.9 when that is under 0.0001); pull = (0.9 - ratio) x 10 + |v| within
+	Minimum..MaximumPullVelocity; the pull short of the owner: moved by it along the slerp from toward the owner to v's way by ratio
+	(cos 5 degrees and more: a normalized lerp); else put on the owner and off (interface slot 3: 6DAB90 / 7C3640). Not stepped by its
+	own fall then (a falling bomb's tests not run: its machine asleep, E1) */
+//-------------------------------------------------------------------------------------------------
+Int DumbProjectileBehavior::ra3MagnetPull( const Object *armor, Real minPull, Real maxPull )
+{
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( m_hasDetonated || armor == nullptr || m_ra3BirthFrame + 2 > now )
+		return 0;
+	const Coord3D *a = armor->getPosition();
+	const double lx = m_ra3LaunchFrom.x - a->x, ly = m_ra3LaunchFrom.y - a->y, lz = m_ra3LaunchFrom.z - a->z;
+	const Real ref = (Real)sqrt( lx * lx + ly * ly + lz * lz );
+	m_ra3Captured = TRUE;
+	Coord3D v;
+	obj->ra3PoseVelocity( v, m_ra3StepFrame == now );
+	const Real vv = ( v.y * v.y + v.z * v.z ) + v.x * v.x;
+	const Real speed = (Real)sqrt( (double)vv );
+	Coord3D dv;
+	Real spd = 0.0f;
+	if( speed <= 0.0001f )
+	{
+		dv.x = 1.0f; dv.y = 0.0f; dv.z = 0.0f;
+	}
+	else
+	{
+		const Real inv = vv == 0.0f ? 0.0f : (Real)( 1.0 / sqrt( (double)vv ) );
+		dv.x = inv * v.x; dv.y = v.y * inv; dv.z = v.z * inv;
+		spd = speed;
+	}
+	const Coord3D p = *obj->getPosition();
+	const Real tx = a->x - p.x, ty = a->y - p.y, tz = a->z - p.z;
+	const Real tt = ( tz * tz + ty * ty ) + tx * tx;
+	const Real dist = (Real)sqrt( (double)tt );
+	Coord3D dd;
+	Real reach = 0.0f;
+	if( dist <= 0.0001f )
+	{
+		dd.x = 1.0f; dd.y = 0.0f; dd.z = 0.0f;
+	}
+	else
+	{
+		const Real inv = tt != 0.0f ? (Real)( 1.0 / sqrt( (double)tt ) ) : 0.0f;
+		dd.x = inv * tx; dd.y = ty * inv; dd.z = tz * inv;
+		reach = dist;
+	}
+	Real ratio;
+	if( ref < 0.0001f || ( ratio = reach / ref ) >= 0.9f )
+		ratio = 0.9f;
+	Real pull = ( 0.9f - ratio ) * 10.0f + spd;
+	if( minPull <= pull )
+	{
+		if( pull > maxPull )
+			pull = maxPull;
+	}
+	else
+		pull = minPull;
+	if( pull <= reach )
+	{
+		// 719F50: from dd toward dv by ratio
+		Coord3D w;
+		const Real dot = ( dv.x * dd.x + dv.y * dd.y ) + dv.z * dd.z;
+		if( dot <= 0.99619469809174555 )
+		{
+			const double th = DETMATH_acos( (double)dot );
+			const double s = 1.0 / DETMATH_sin( th );
+			const Real ka = (Real)( DETMATH_sin( ( 1.0 - ratio ) * th ) * s ), kb = (Real)( s * DETMATH_sin( th * ratio ) );
+			w.x = dv.x * kb + dd.x * ka;
+			w.z = dv.z * kb + dd.z * ka;
+			w.y = dv.y * kb + dd.y * ka;
+		}
+		else
+		{
+			const Real wy = dd.y + ( dv.y - dd.y ) * ratio, wx = dd.x + ( dv.x - dd.x ) * ratio, wz = dd.z + ( dv.z - dd.z ) * ratio;
+			const Real ww = ( wz * wz + wy * wy ) + wx * wx;
+			const Real k = ww != 0.0f ? (Real)( 1.0 / sqrt( (double)ww ) ) : 0.0f;
+			w.x = wx * k; w.z = wz * k; w.y = wy * k;
+		}
+		Coord3D np;
+		np.y = p.y + w.y * pull;
+		np.x = p.x + w.x * pull;
+		np.z = p.z + w.z * pull;
+		ra3MoveTo( np );
+		if( logDetonations() )
+			fprintf( stderr, "[ra3projectile] frame %u %s %u pulled toward %s %u to %.1f %.1f %.1f (pull %.2f, ratio %.3f, its speed %.2f, %.1f off it)\n",
+				now, obj->getTemplate()->getName().str(), (unsigned)obj->getID(), armor->getTemplate()->getName().str(), (unsigned)armor->getID(),
+				np.x, np.y, np.z, pull, ratio, spd, reach - pull );
+		return 1;
+	}
+	ra3MoveTo( *a );
+	m_victimID = armor->getID();	// STAND-IN: the interface's slot 3 with the owner (7C3640's 6E0C70 for a BezierProjectile)
+	ra3GoOff7ABC50( *a, "pulled onto a black hole armor", armor );
+	return 2;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7AB430, E1) let go by a black hole armor (MAGNETIZED off first): its interface's 7ABC50, where it is */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3MagnetRelease()
+{
+	m_ra3Magnetized = FALSE;
+	if( m_hasDetonated )
+		return;
+	ra3GoOff7ABC50( *getObject()->getPosition(), "let go by a black hole armor", nullptr );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1056,6 +1350,14 @@ UpdateSleepTime DumbProjectileBehavior::ra3BombUpdate()
 UpdateSleepTime DumbProjectileBehavior::update()
 {
 	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+
+	// OpenCNC (rules 4, E178 12-06, BOMB-9 / NBM-11) pulled by a black hole armor (723A10's interface slot 8, 6F4D90 / 6E0C20: its own
+	// update stops), or gone off by a shield's catch or an armor (ra3GoOff7ABC50: before its update this frame): nothing of its own; else
+	// the original's straight flight a step (CONST-3)
+	if( m_ra3Captured )
+		return UPDATE_SLEEP_NONE;
+	m_ra3StepFrame = TheGameLogic->getFrame();
+	ra3LineAdvance();
 
 	if (m_lifespanFrame != 0 && TheGameLogic->getFrame() >= m_lifespanFrame)
 	{
@@ -1331,7 +1633,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	// 6: (OpenCNC, rules 4, round 25 D section 8 (b) step 1) its contact point in the victim's frame
 	// 7: (OpenCNC, rules 4, E169 12-06, bomb47) a falling bomb's state (ra3BombLaunch / ra3BombUpdate)
 	// 8: (OpenCNC, rules 4, E169 12-06, bomb47 BOMB-13) a falling bomb's test passed, off at its next update (ra3BombDueNow)
-	XferVersion currentVersion = 8;
+	// 9: (OpenCNC, rules 4, E178 12-06) the shields' sweep and the black hole armors' pull
+	XferVersion currentVersion = 9;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1417,6 +1720,24 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	}
 	if( version >= 8 )
 		xfer->xferInt( &m_ra3BombDue );
+	if( version >= 9 )
+	{
+		xfer->xferBool( &m_ra3Registered );
+		xfer->xferBool( &m_ra3HitShieldFlag );
+		xfer->xferBool( &m_ra3Magnetized );
+		xfer->xferBool( &m_ra3Captured );
+		xfer->xferUnsignedInt( &m_ra3BirthFrame );
+		xfer->xferCoord3D( &m_ra3LaunchFrom );
+		xfer->xferUnsignedInt( &m_ra3StepFrame );
+		xfer->xferBool( &m_ra3LineOn );
+		xfer->xferBool( &m_ra3LineDone );
+		xfer->xferUnsignedInt( &m_ra3LineSteps );
+		xfer->xferReal( &m_ra3LineSpeed );
+		xfer->xferCoord3D( &m_ra3LinePrev );
+		xfer->xferCoord3D( &m_ra3LineNow );
+		xfer->xferCoord3D( &m_ra3LineStep );
+		xfer->xferCoord3D( &m_ra3LineGoal );
+	}
 
 }
 
@@ -1433,5 +1754,8 @@ void DumbProjectileBehavior::loadPostProcess()
 	{
 		calcFlightPath( false );
 	}
+	// OpenCNC (rules 4, E178 12-06, BOMB-9) back in TheShieldSphereManager's table (STAND-IN: the table's order is the load's)
+	if( m_ra3Registered )
+		RA3ShieldSphereUpdate::ra3RegisterShot( getObject() );
 
 }

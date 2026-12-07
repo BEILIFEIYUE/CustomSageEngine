@@ -573,6 +573,18 @@ public:
 	/// (OpenCNC, 11-02) the frame a knock-down's paralysis ends (WeaponEffect's shock): kept when another source lets go
 	void setRA3KnockdownUntil(UnsignedInt frame) { m_ra3KnockdownUntil = frame; }
 	UnsignedInt getRA3KnockdownUntil() const { return m_ra3KnockdownUntil; }
+	/// OpenCNC (rules 4, E178 12-06, SYS-2: Object_onFrame 78E560 -> Object_savePose 6E0030, E1) the original's pose history: each frame
+	/// after segment 1 (RA3ShieldSphereUpdate::ra3FrameStart) the position saved the frame before becomes the last one (+0x21C, +0x235)
+	/// and the position now is saved (+0x1E8's translation, the frame +0x218, +0x234). Not saved in a game (E0: the original's Object
+	/// xfer not found; its constructor 7C1C90 clears them)
+	void ra3SavePose( UnsignedInt frame );
+	Bool ra3PoseHasSaved() const { return m_ra3PoseHasSaved; }
+	UnsignedInt ra3PoseStamp() const { return m_ra3PoseStamp; }
+	/// 6DAB30's start of a projectile's step: the last one (+0x21C) when there is one, else where it is
+	const Coord3D &ra3PoseLast() const { return m_ra3PoseHasLast ? m_ra3PoseLast : *getPosition(); }
+	/// 6FD340 (E1): its speed a frame by the pose history; steppedNow (STAND-IN for the mover's own step this frame, +0x236): where it
+	/// is less where it was at the frame's start
+	void ra3PoseVelocity( Coord3D &v, Bool steppedNow ) const;
 	inline Bool testWeaponSetFlag(WeaponSetType wst) const { return m_curWeaponSetFlags.test(wst); }
 	inline const WeaponSetFlags& getWeaponSetFlags() const { return m_curWeaponSetFlags; }
 	Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ){ return m_weaponSet.setWeaponLock( weaponSlot, lockType ); }
@@ -770,6 +782,11 @@ private:
 	RA3WeaponStatuses *m_ra3WeaponStatuses = nullptr;	///< (OpenCNC) getRA3WeaponStatuses
 	UnsignedInt				m_ra3StandUpFrame = 0;	///< (OpenCNC) setRA3StandUpFrame
 	UnsignedInt				m_ra3KnockdownUntil = 0;	///< (OpenCNC) setRA3KnockdownUntil
+	Coord3D					m_ra3PoseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) ra3SavePose: the position saved (+0x1E8)
+	Coord3D					m_ra3PoseLast = { 0.0f, 0.0f, 0.0f };	///< (E178, SYS-2) the one saved before it (+0x21C)
+	UnsignedInt				m_ra3PoseStamp = 0;	///< (E178, SYS-2) the frame of the last save (+0x218)
+	Bool					m_ra3PoseHasSaved = FALSE;	///< (E178, SYS-2) +0x234
+	Bool					m_ra3PoseHasLast = FALSE;	///< (E178, SYS-2) +0x235
 	UnsignedInt				m_disabledTillFrame[ DISABLED_COUNT ];
 
 	UnsignedInt		m_smcUntil;

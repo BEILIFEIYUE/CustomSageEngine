@@ -1,0 +1,21 @@
+# shield_inside (E178 12-06; claude_docs/pkg_shield_1206.md; R44C-7 / BOMB-9). Rules 4, as the original: an enemy Hammer tank inside an
+# Athena's shield firing at a Guardian tank inside it: its shells' steps are inside the sphere (6F5930: no meeting), not caught; their
+# damage is the shell's that hit no shield (75B330's +12 without +132: 73EAE0 does not take it): the tank hurt, no catch.
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): the old absorbs leaves it too (the source within the radius): the tank hurt.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ath 70 0 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near ath -70 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ath gd hm
+10: ath ability RA3_SpecialPower_ToggleShieldSphere
+12: expect ath status GENERIC_TOGGLE_STATE
+20: hm attack gd
+120: expect gd healthpct < 100
+120: expect ath shieldcatches = 0
+121: quit

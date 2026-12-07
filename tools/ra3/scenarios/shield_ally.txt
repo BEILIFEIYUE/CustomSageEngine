@@ -1,0 +1,21 @@
+# shield_ally (E178 12-06; claude_docs/pkg_shield_1206.md; BOMB-9: ALLOW_ALLIES_PROJECTTILE_GOTHROUGH, 772C40 E1 + E2). Rules 4, as the
+# original: our own Guardian tank out of our Athena's shield firing at an enemy Hammer tank inside it: an ally's shells (no KindOf
+# ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES) go through the sphere, not caught: the Hammer hurt, no catch.
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no sweep at all: the Hammer hurt alike.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near ath 60 0 facing 180
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ath 205 0 facing 180  # (its cannon AttackRange 150: 145 from the Hammer, out of the sphere)
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ath gd hm
+10: ath ability RA3_SpecialPower_ToggleShieldSphere
+12: expect ath status GENERIC_TOGGLE_STATE
+20: gd attack hm
+140: expect hm healthpct < 100
+140: expect ath shieldcatches = 0
+141: quit

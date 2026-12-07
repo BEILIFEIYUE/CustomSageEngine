@@ -1,0 +1,29 @@
+# shield_exit (E178 12-06; claude_docs/pkg_shield_1206.md; BOMB-9: 6F5930's step from inside out of the sphere, E1). Rules 4, as the
+# original: an enemy Javelin soldier inside an Athena's shield firing at a Guardian tank out of it: its missiles (BezierProjectile:
+# 6E1290's path steps) are caught where they leave the sphere (the far root) and go off there (7B0420): the catches on the sphere
+# (shieldgap), the tank outside hurt only by the blasts of those caught nearest it (about 20 from it; not protected: out of the sphere). (A StraightLineProjectile could not show it: a cannon's 150 is one or two steps of about 75,
+# and its last step ends in its own update's going off, before the next frame's sweep -- the original's order too.)
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no catch; every missile on the tank.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
+0: spawn jv enemy AlliedAntiVehicleInfantry near ath 40 0 facing 0  # (inside the sphere)
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ath 210 0 facing 180  # (its launcher's AttackRange 175: 170 from it; out of the sphere)
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ath gd jv
+10: ath ability RA3_SpecialPower_ToggleShieldSphere
+12: expect ath status GENERIC_TOGGLE_STATE
+12: expect gd protectors = 0
+20: jv attack gd
+# (cal e178ca2: 11 caught, frames 31-124, each where its step from inside (x 1690 / 1670 / 1649) leaves the sphere, 0.00 off it;
+# the Guardian 405 / 480: three blasts reached it; before: 180 / 480)
+140: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect gd healthpct > 80
+140: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 11
+140: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
+140: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect gd healthpct < 50
+140: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
+141: quit

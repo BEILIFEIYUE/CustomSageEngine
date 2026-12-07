@@ -161,6 +161,15 @@ public:
 	/// when the owner has no monitor or GGC_RA3_OCLMONITOR_OLD=1
 	static Bool ra3MonitorTake(Object *owner, Object *made);
 	static Bool ra3MonitorOn();	///< rules 4 and GGC_RA3_OCLMONITOR_OLD not 1
+	/// OpenCNC (rules 4, E178 12-06, R44C-7: the body's protector list +0xD4, 765470 / 72F4D0, E1 + E2) the owners of the shields and black
+	/// hole armors protecting it: one added (IN_SHIELD_SPHERE on), one removed (off when none is left); saved (version 10, not in the CRC)
+	static void protectorAdd(Object *obj, ObjectID protector);
+	static void protectorRemove(Object *obj, ObjectID protector);
+	static const std::vector<ObjectID> *protectors(const Object *obj);
+	/// OpenCNC (rules 4, E178 12-06, MCB1-5: 757060's slot target +60) the black hole armor's owner a weapon without a turret was turned on,
+	/// and the frame (RA3MagneticEffectUpdate::ra3TurnedTo); saved (version 10, not in the CRC)
+	static void turnedToSet(Object *obj, ObjectID armor, UnsignedInt frame);
+	static ObjectID turnedTo(const Object *obj, UnsignedInt *frame);
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
@@ -191,4 +200,7 @@ private:
 	ObjectID m_ra3WatchedTarget = INVALID_ID;	///< its master's target when it took them (771310: kept when it had none)
 	UnsignedInt m_ra3MonitorDue = 0;	///< the frame it looks next (0: none)
 	UnsignedInt ra3MonitorStep();	///< 7AB730 (the master's): the frame it is due again (0: not)
+	std::vector<ObjectID> m_ra3Protectors;	///< (rules 4, E178 12-06, R44C-7) protectorAdd's, in order (saved, version 10; not in the CRC)
+	ObjectID m_ra3TurnedTo = INVALID_ID;	///< (rules 4, E178 12-06, MCB1-5) turnedToSet's (saved, version 10; not in the CRC)
+	UnsignedInt m_ra3TurnedFrame = 0;
 };

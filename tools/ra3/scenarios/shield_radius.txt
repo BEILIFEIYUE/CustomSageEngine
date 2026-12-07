@@ -1,0 +1,39 @@
+# shield_radius (E178 12-06; claude_docs/pkg_shield_1206.md; R44C-7: 7245D0 / 78A160, the machine code, E2). Rules 4, as the original: the
+# shield takes MaxDamage / (Duration x 15) = 2000 / 300 a frame (float), its radius (Max - taken) / Max x 150 + 50: not hit, still from 200
+# down to 50 over its 20 s (this E2 overturns "not hit, always RadiusMax"); down on the update where what it took reaches 2000 (the 301st,
+# the float sum 1999.995 at the 300th); hit, smaller sooner (its damage taken: a Hammer tank's shells at a tank it protects).
+# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): 200 - 150 x frames / 300, down at Duration (300 frames).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
+0: spawn ath2 me AlliedAntiStructureVehicle near start 0 900 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ath2 60 0 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near gd 260 0 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+every 30: report ath ath2 gd hm
+10: ath ability RA3_SpecialPower_ToggleShieldSphere
+10: ath2 ability RA3_SpecialPower_ToggleShieldSphere
+12: expect ath status GENERIC_TOGGLE_STATE
+20: hm attack gd
+# (cal e178ca2, both ways every 15 frames: the radius not hit 197.50 at 15 .. 55.00 at 300, the same to the hundredth; what it took by
+# time 6.67 a frame; hit (ath2), new: 109.00 at 150 (1213.33 taken), down between 250 and 255; before: as the one not hit)
+150: expect ath shieldradius > 129.99
+150: expect ath shieldradius < 130.01
+150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed > 933.3
+150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed < 933.4
+150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius < 115
+150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed > 1200
+150: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius > 129.99
+250: expect ath2 status GENERIC_TOGGLE_STATE
+255: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
+255: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
+# (down: activated at 10, the new way on the 301st update, the frame after the old way's Duration (cal: up to 310 / 309))
+309: expect ath status GENERIC_TOGGLE_STATE
+310: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath status GENERIC_TOGGLE_STATE
+310: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath nostatus GENERIC_TOGGLE_STATE
+311: expect ath nostatus GENERIC_TOGGLE_STATE
+312: quit
