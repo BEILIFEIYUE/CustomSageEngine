@@ -89,6 +89,22 @@ public:
 	/// (rules 4, S-E2c) a winged one in the air (wingsOn, a WINGS locomotor) keeps its speed where Zero Hour's physics and
 	/// this mover hand it over (holdStep, step, PF-05 in PhysicsBehavior); GGC_RA3_WING_SPEEDCARRY_OLD=1: never
 	static Bool wingSpeedCarry( const Object *obj );
+	/// OpenCNC (rules 4, E181 12-06, the aircraft move package: claude_docs/pkg_air_1206.md; r47_result_C (continued) 3 (a), E1:
+	/// 7DCFD0's path case -> 7D7BA0 -> 79CFA0 for Appearance HOVER, no branch for the air; t47q-a, E3) a HOVER flier on this mover:
+	/// its locomotor's Red Alert 3 appearance HOVER with the AIR surface, in the air on the native aircraft path (wingsOn's test).
+	/// A Red Alert 3 game of rules 4. GGC_RA3_HOVER_FLY_MOVER_OLD=1: never (Zero Hour's flight, as before)
+	static Bool hoverFlyOn( const Object *obj, const Locomotor *loco );
+	/// (the aircraft move package; 7D8120's HOVER branch, E1: Locomotor+56 = 0, its +64 bit 1 off; 778800 from it clears +64 bit
+	/// 0x2000, R48A 5-3, E2) its speed 0, no end braking, the facing 7159F0 took at its path's first node dropped
+	void ra3HoverStop();
+	/// (the aircraft move package; 6FAA30, R48A 5-3, E2: called by 86's enter 8136B0 and AIInternalMoveTo's 817C90, it clears +64
+	/// bit 0x2000 and +192) a HOVER flier's move state starts (RA3MoveToGoalOnPathState / AIInternalMoveToState::onEnter, with
+	/// Locomotor::startMove): its h0 dropped from the frame after its path came in (R48T-10, E3)
+	static void ra3StartMove( Object *obj );
+	void ra3H0Renew() { m_h0Renew = TRUE; }
+	/// (the aircraft move package, STAND-IN; t47q-a 983 f1785, E3: its first path step after the take-off from 7.5, the speed
+	/// 777DC0 braked to at the top) the speed its next step starts from, when that step comes within two frames
+	void ra3CarrySpeed( Real speed );
 	/// (rules 4, S-E1 = r26 D W-5, E1: 7D02D0 + 777DC0 without a path) the hold circle's step: the facing straight at the
 	/// target (no turn rate), a straight step at the hold's speed held to [20 a second's frame, the XY distance]; Z as it is.
 	/// The speed (r27 C W-2, E1: 743CB0 / 777DC0 / 777A80 / 777B80): the mover's own goes toward want by up (faster) or
@@ -145,4 +161,8 @@ private:
 	std::vector<PathNode *>	m_srcNodes;	///< (P-D PF-04) the path's node of each of m_path's (by its index)
 	UnsignedInt			m_srcSerial = 0;	///< (P-D PF-04) Path::ra3Serial as it was taken
 	Bool						m_curved = FALSE;	///< (P-D PF-04) m_path is the chain of m_source (the curve written into it)
+	Real						m_carrySpeed = -1.0f;	///< (the aircraft move package) ra3CarrySpeed's (-1: none)
+	UnsignedInt			m_carryFrame = 0;		///< and the frame it was given
+	Bool						m_h0Renew = FALSE;		///< (the aircraft move package) ra3StartMove's: h0 to be dropped
+	UnsignedInt			m_pathFrame = 0;		///< the frame its path last came in (newPath)
 };

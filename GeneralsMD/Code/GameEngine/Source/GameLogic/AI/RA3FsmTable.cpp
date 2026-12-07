@@ -1292,6 +1292,22 @@ protected:
 };
 RA3AttemptSkipMoveState::~RA3AttemptSkipMoveState() { }
 
+/// OpenCNC (rules 4, E181 12-06, the aircraft move package H-8; GGC_RA3_AIR_GOAL20_OLD, with GGC_RA3_HOVER_FLY_MOVER_OLD unset;
+/// t47q-a, E3: nine of the ten ends' coordinates, (767.24, 998.71) -> (761, 1001), (969.37, 990.81) -> (961, 1001), the rally point
+/// (768.78, 931.95) -> (761, 941) ...) a HOVER flier's move (RA3Mover::hoverFlyOn) ends on 20 round(x / 20) + 1, 20 round(y / 20) + 1
+/// of the point asked. STAND-IN: which cell the original takes, and why one end went a cell off ((953.62, 1093.6) -> (981, 1101):
+/// another plane's goal?), not known (R48-14 (d)); our goal adjust and claim not done for it
+static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
+{
+	if ( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD")[0] == '1' )
+		return FALSE;
+	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) )
+		return FALSE;
+	goal->x = 20.0f * floorf( goal->x / 20.0f + 0.5f ) + 1.0f;
+	goal->y = 20.0f * floorf( goal->y / 20.0f + 0.5f ) + 1.0f;
+	return TRUE;
+}
+
 /// 85 UnitAICreatePathState (803CB0's; enter 801F90, update 801FE0 -> 7F51E0, cleanup 7EE810; round 18 fsm_child.c
 /// 4847-4995, E1). The enter puts the machine's point through 6DD230 (the object's +268, with 6DD310's value: not known)
 /// and asks the AI for a path there (7A9580: the point into AI+360, its offset from the second point (or from itself)
@@ -1331,6 +1347,10 @@ public:
 		if ( getDef().param == 1 && ( ai->getPathExtraDistance() != 0.0f || !ai->isDoingGroundMovement() ) )
 			adjust = FALSE;
 		const Bool pickOff = pickBarred( this );	// (SG2, MAYADJUST: the machine's +124 0, 8 / 93: 6FBFD0)
+		// OpenCNC (rules 4, E181 12-06, the aircraft move package H-8) a HOVER flier's move: its end on the 20-unit points
+		// (ra3AirGoal20), not adjusted or claimed by ours
+		if ( getDef().param == 0 && ra3AirGoal20( obj, ai, &goal ) )
+			adjust = FALSE;
 		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 		{
 			// (rules 4, IDA round 23 23.2.4, E1: 83's enter 820DB0 -> 6114D0 -> 6ACF10 alone; 85's own enter only claims) the
@@ -1460,6 +1480,7 @@ public:
 		Locomotor *loco = ai->getCurLocomotor();
 		if ( loco )
 			loco->startMove();
+		RA3Mover::ra3StartMove( obj );	// (E181 12-07, the aircraft move package: 6FAA30 also drops a HOVER flier's h0, R48A 5-3)
 		ai->friend_startingMove();
 		if ( ai->getPath() )
 			ai->setLocomotorGoalPositionOnPath();
@@ -7307,6 +7328,17 @@ public:
 			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
 				if ( RA3Mover::wingsOn( getMachineOwner() ) )
 					jet->ra3SetHover( TRUE, getMachineOwner()->getPosition() );
+		// OpenCNC (rules 4, E181 12-06, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD; t47q-a 983 f1763-1786, E3: its take-off's
+		// direct steps braked to half at the top, its first path step from 7.5) a HOVER flier's next path on the mover starts at its
+		// brake step (STAND-IN: the take-off itself is JetAIUpdate's, not 777DC0's)
+		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_TAKING_OFF )
+		{
+			Object *owner = getMachineOwner();
+			AIUpdateInterface *ai = owner->getAI();
+			Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+			if ( loco != nullptr && RA3Mover::hoverFlyOn( owner, loco ) )
+				ai->ra3MoverForHold()->ra3CarrySpeed( loco->ra3BrakePerStep( owner ) );
+		}
 		return result;
 	}
 	virtual void onExit( StateExitType status ) override

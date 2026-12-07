@@ -203,6 +203,11 @@ DrawableLocoInfo::DrawableLocoInfo()
 
   m_yawModulator = 0.0f;
   m_pitchModulator = 0.0f;
+	m_ra3BankPos[0].zero();	// (E181 12-06, GGC_RA3_AIR_BANK_OLD)
+	m_ra3BankPos[1].zero();
+	m_ra3BankPos[2].zero();
+	m_ra3BankFrame = 0;
+	m_ra3BankCount = 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1654,6 +1659,56 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 	PhysicsBehavior *physics = obj->getPhysics();
 	if (physics == nullptr)
 		return;
+
+	// OpenCNC (E181 12-06, the aircraft move package; GGC_RA3_AIR_BANK_OLD, read once, the client only; r47_result_C (continued) 4 (c),
+	// E1: 532CA0 -> 51E800 for the appearances HOVER / HOVER_TANK / WINGS) a Red Alert 3 one: once a logic frame its roll goes toward
+	// -cross(P1 - P0, P2 - P1) x LateralVelocityRollFactor of its last three positions (held to +-72 degrees: its path's bend, no slip
+	// or acceleration in it) on the spring (RollStiffness, RollDamping) times UniformAxialDamping; the pitch 0 (51E800 only holds it
+	// within AccelPitchLimit, nothing drives it), no yaw (no rudder or elevator read), no height. The Apollo's factor is the XSD's 0:
+	// the original's does not roll. The sign: into the turn (E0). GGC_RA3_AIR_BANK_LOG=<object id>: its values each logic frame
+	static const Bool s_ra3BankOld = getenv("GGC_RA3_AIR_BANK_OLD") != nullptr && getenv("GGC_RA3_AIR_BANK_OLD")[0] == '1';
+	static const Int s_ra3BankLog = getenv("GGC_RA3_AIR_BANK_LOG") != nullptr ? atoi(getenv("GGC_RA3_AIR_BANK_LOG")) : 0;
+	const LocomotorTemplate *ra3Lt = locomotor->getLocomotorTemplate();
+	const Int ra3App = ra3Lt->getRA3Appearance();
+	if (!s_ra3BankOld && (ra3App == 2 || ra3App == 3 || ra3App == 4))	// (RA3MoverPath.h: HOVER, HOVER_TANK, WINGS)
+	{
+		const UnsignedInt frame = TheGameLogic->getFrame();
+		DrawableLocoInfo *li = m_locoInfo;
+		if (li->m_ra3BankCount == 0 || li->m_ra3BankFrame != frame)
+		{
+			if (li->m_ra3BankCount > 0 && frame != li->m_ra3BankFrame + 1)
+				li->m_ra3BankCount = 0;	// (not drawn a while: its positions anew)
+			li->m_ra3BankFrame = frame;
+			li->m_ra3BankPos[0] = li->m_ra3BankPos[1];
+			li->m_ra3BankPos[1] = li->m_ra3BankPos[2];
+			li->m_ra3BankPos[2] = *obj->getPosition();
+			if (li->m_ra3BankCount < 3)
+				++li->m_ra3BankCount;
+			Real target = 0.0f;
+			if (li->m_ra3BankCount >= 3)
+			{
+				const Coord3D &p0 = li->m_ra3BankPos[0], &p1 = li->m_ra3BankPos[1], &p2 = li->m_ra3BankPos[2];
+				const Real cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
+				target = -cross * ra3Lt->getRA3LateralRollFactor();
+				const Real limit = 1.2566371f;	// (72 degrees)
+				if (target > limit)
+					target = limit;
+				else if (target < -limit)
+					target = -limit;
+			}
+			li->m_rollRate += (target - li->m_roll) * ROLL_STIFFNESS - li->m_rollRate * ROLL_DAMPING;
+			li->m_roll += li->m_rollRate * ra3Lt->getRA3UniformAxialDamping();
+			if (s_ra3BankLog != 0 && s_ra3BankLog == (Int)obj->getID())
+				fprintf(stderr, "[ra3bank] f%u %u %s target %.4f roll %.4f rate %.4f (factor %.3f, K %.3f, D %.3f, U %.3f)\n", frame,
+					(unsigned)obj->getID(), obj->getTemplate()->getName().str(), target, li->m_roll, li->m_rollRate,
+					ra3Lt->getRA3LateralRollFactor(), ROLL_STIFFNESS, ROLL_DAMPING, ra3Lt->getRA3UniformAxialDamping());
+		}
+		info.m_totalRoll = li->m_roll;
+		info.m_totalPitch = 0.0f;
+		info.m_totalYaw = 0.0f;
+		info.m_totalZ = 0.0f;
+		return;
+	}
 
 	// get our position and direction vector
 //const Coord3D *pos = getPosition();

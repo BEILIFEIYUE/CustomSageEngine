@@ -1,0 +1,11 @@
+# test16-5,6 (t56, 2026-11-06, the user's Allied aircraft test on Cabana Republic, claude_docs/test16_5_6_decode.md): what the
+# original's object ids of player 111 are (alone with a commentator): 976 the construction yard; 977 the power plant (f186);
+# 978 the airfield (f445; its four pads: 982 the middle one, 983 the right one); 982 / 988 the Vindicators, 983 / 990 the
+# Apollos (f543 / 549 and f1049 / 1056; the rally point f1070). E181 12-06 for the aircraft move package (pkg_air_1206.md).
+976 start AlliedConstructionYard
+977 made AlliedPowerPlant 1
+978 made AlliedAirfield 1
+982 made AlliedAntiGroundAircraft 1
+983 made AlliedFighterAircraft 1
+988 made AlliedAntiGroundAircraft 2
+990 made AlliedFighterAircraft 2

@@ -4325,6 +4325,14 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 						// 11-10's W (only the hold on the mover)
 						const Bool ra3WingsPath = !isDoingGroundMovement() && RA3Mover::wingsOn(getObject()) &&
 							!(GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1');
+						// OpenCNC (rules 4, E181 12-06, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD) a HOVER flier in the air
+						// (RA3Mover::hoverFlyOn) follows its path by the mover too (7DCFD0's path case -> 7D7BA0 -> 79CFA0)
+						if (getPath() && !isDoingGroundMovement() && RA3Mover::hoverFlyOn(getObject(), m_curLocomotor))
+						{
+							doRA3MoverStep(blocked);
+							m_doFinalPosition = FALSE;
+							break;
+						}
 						if (getPath() && (isDoingGroundMovement() || ra3WingsPath) && RA3Mover::handles(getObject(), m_curLocomotor))
 						{
 							doRA3MoverStep(blocked);

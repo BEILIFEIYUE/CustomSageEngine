@@ -4412,6 +4412,64 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, type >= 0 && compare(v, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
+		// OpenCNC (E181 12-06, the aircraft move package: a test aid) the move of this frame: where it is (the end of frame t) against
+		// the last point of its measurement (the end of frame t - 1; measure <unit> first): framestep its length in the plane,
+		// frameturn how far its facing turned (degrees, either way), frameslip the angle between that move and its facing now
+		// (degrees; 0 when it did not move), frameradius the radius of the circle through its two last points and where it is (0 on
+		// a line). No measurement yet: the expectation fails
+		if ((what == "framestep" || what == "frameturn" || what == "frameslip" || what == "frameradius") && w.size() >= 5)
+		{
+			auto it = g_measures.find(w[1]);
+			Real v = -1.0f;
+			if (it != g_measures.end() && it->second.haveLast)
+			{
+				const Measure &m = it->second;
+				const Coord3D p = *o->getPosition();
+				const Real dx = p.x - m.last.x, dy = p.y - m.last.y;
+				const Real d = sqrtf(dx * dx + dy * dy);
+				if (what == "framestep")
+					v = d;
+				else if (what == "frameturn")
+				{
+					Real turn = o->getOrientation() - m.lastAngle;
+					while (turn > PI)
+						turn -= 2 * PI;
+					while (turn < -PI)
+						turn += 2 * PI;
+					v = fabsf(turn) * 180 / PI;
+				}
+				else if (what == "frameslip")
+				{
+					v = 0.0f;
+					if (d > 0.001f)
+					{
+						Real slip = atan2f(dy, dx) - o->getOrientation();
+						while (slip > PI)
+							slip -= 2 * PI;
+						while (slip < -PI)
+							slip += 2 * PI;
+						v = fabsf(slip) * 180 / PI;
+					}
+				}
+				else
+				{
+					v = 0.0f;
+					if (m.trail.size() >= 2)
+					{
+						const Coord3D &a = m.trail[m.trail.size() - 2], &b = m.trail.back();
+						const Real ab = sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+						const Real bc = d;
+						const Real ca = sqrtf((p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y));
+						const Real cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+						if (fabsf(cross) > 1.0e-6f)
+							v = ab * bc * ca / (2.0f * fabsf(cross));
+					}
+				}
+			}
+			snprintf(text, sizeof(text), "%s %s %.3f %s %s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, v >= 0.0f && compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "speed" && w.size() >= 5)
 		{
 			// the mean speed while it moved, units per second, of its measurement so far (measure <unit>)

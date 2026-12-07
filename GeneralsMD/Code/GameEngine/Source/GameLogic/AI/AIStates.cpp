@@ -1739,6 +1739,7 @@ StateReturnType AIInternalMoveToState::onEnter()
 
 	if (ai->getCurLocomotor()) {
 		ai->getCurLocomotor()->startMove();
+		RA3Mover::ra3StartMove( obj );	// (E181 12-07, the aircraft move package: 6FAA30 also drops a HOVER flier's h0, R48A 5-3)
 		if (ai->getCurLocomotor()->isUltraAccurate())
 		{
 			setAdjustsDestination(false); // if we're being ultra accurate, we can't adjust the destination. jba.

@@ -658,6 +658,9 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3BackingUpDistanceMax",	INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3BackingUpDistanceMax) },
 		{ "RA3BackingUpAngle",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3BackingUpAngle) },
 		{ "RA3AccDecTrigger",				INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3AccDecTrigger) },
+		// (E181 12-06, the aircraft move package: GGC_RA3_AIR_BANK_OLD, the client's roll)
+		{ "RA3LateralRollFactor",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3LateralRollFactor) },
+		{ "RA3UniformAxialDamping",		INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3UniformAxialDamping) },
 		{ "RA3WalkDistance",				INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3WalkDistance) },
 		{ "RA3CirclingRadius",			INI::parseReal,			nullptr,	offsetof(LocomotorTemplate, m_ra3CirclingRadius) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
@@ -3404,6 +3407,14 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 		setFlag(MAINTAIN_POS_IS_VALID, true);
 		ra3HoldJoin(obj);	// OpenCNC (rules 4, T22A-4: 7D8120 -> 778800) another's circle?
 	}
+	// OpenCNC (rules 4, E181 12-06, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD; r47_result_C (continued) 3 (d), E1: 7D8120's
+	// HOVER / HOVER_TANK branch, Locomotor+56 = 0; t47q-a, E3: the frame after its last step its speed 0, it stays, its facing kept)
+	// a HOVER flier on the mover stops dead: the mover's speed 0 (its next path from standing); PF-05 leaves it no velocity, so the
+	// brake below has nothing to brake
+	if (RA3Mover::hoverFlyOn(obj, this))
+		if (AIUpdateInterface *ai = obj->getAI())
+			if (RA3Mover *mover = ai->getRA3Mover())
+				mover->ra3HoverStop();
 
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
 	setFlag(IS_BRAKING, false);

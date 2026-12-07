@@ -3225,6 +3225,19 @@ std::string Importer::armor(const Asset &a)
 	return name;
 }
 
+/// OpenCNC (E181 12-06, the aircraft move package: GGC_RA3_AIR_BANK_OLD; r47_result_C (continued) 4 (c), E1: 51E800) the original
+/// client's roll of a HOVER / HOVER_TANK / WINGS one from its path's bend: LateralVelocityRollFactor (the XSD's 0.0) and
+/// UniformAxialDamping (1.0) as new keys (the engine's keys of these names go into another formula). Red Alert 3, Uprising. Not
+/// inlined (Importer::locomotor's chain)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3BankLines(std::string &s, const TokenObject &t)
+{
+	s += "  RA3LateralRollFactor = " + rawNum(t.getFloat("LateralVelocityRollFactor", 0.0f)) + "\n";
+	s += "  RA3UniformAxialDamping = " + rawNum(t.getFloat("UniformAxialDamping", 1.0f)) + "\n";
+}
+
 // LocomotorTemplate is an "Xml"-group type (plain structure), read by field name (the game's compiled layout)
 std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, bool squad)
 {
@@ -3508,6 +3521,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		s += "  RA3AccDecTrigger = " + rawNum(t.getFloat("AccDecTrigger", 0.5f)) + "\n";
 		s += "  RA3WalkDistance = " + rawNum(f("WalkDistance")) + "\n";
 		s += "  RA3CirclingRadius = " + rawNum(f("CirclingRadius")) + "\n";
+		ra3BankLines(s, t);	// (E181 12-06, the aircraft move package: GGC_RA3_AIR_BANK_OLD)
 	}
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
 	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.

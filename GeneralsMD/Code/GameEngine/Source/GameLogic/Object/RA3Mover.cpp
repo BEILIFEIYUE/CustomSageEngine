@@ -125,6 +125,18 @@ void RA3Mover::setPath( Path *path, const Object *obj )
 		points[0].y = at->y;
 		points[0].z = at->z;
 	}
+	// OpenCNC (rules 4, E191 12-07, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD) a HOVER flier: every point of its path at
+	// its own height. 6A7B70 measures the first leg in 3D, and our pathfinder's points are on the ground (175 below it), so a short
+	// path's leg looked long enough for the curve (calibration e191ca1: 990's 60 units built an arc). The original's short paths go
+	// straight with Path32's stop (t47q-a 990 f1618, 983 f1851, E3), so its 7866A0 points are taken at one height (STAND-IN: where
+	// the original takes that height is not traced)
+	if (obj && !points.empty())
+	{
+		AIUpdateInterface *ra3Ai = const_cast<Object *>(obj)->getAI();
+		if (ra3Ai != nullptr && hoverFlyOn( obj, ra3Ai->getCurLocomotor() ))
+			for (size_t k = 1; k < points.size(); ++k)
+				points[k].z = points[0].z;
+	}
 	// (P-D PF-04) the curve going into the path: each node with its canOptimize (+28; the curve's copies keep it)
 	if (Pathfinder::ra3Ring2CurveOn() && path != nullptr && !points.empty())
 	{
@@ -204,6 +216,10 @@ Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 	// paths by Zero Hour's flight, only the hold on the mover: Locomotor::maintainCurrentPositionWings), as 11-10's W
 	if (Pathfinder::ra3Rules4Game() && loco->getLocomotorTemplate()->getRA3Appearance() == RA3_APP_WINGS && wingsOn( obj ))
 		return !( GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1' );
+	// OpenCNC (rules 4, E181 12-06, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD) a HOVER flier in the air on the native
+	// aircraft path (hoverFlyOn): its path steps (79CFA0), its curve and its arrival are this mover's, before M-26's test below
+	if (hoverFlyOn( obj, loco ))
+		return TRUE;
 	if ((loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 && !ra3HoverAirOld())
 		return FALSE;
 	switch (loco->getLocomotorTemplate()->getRA3Appearance())
@@ -256,6 +272,62 @@ Bool RA3Mover::wingSpeedCarry( const Object *obj )
 		return FALSE;
 	const LocomotorTemplate *t = loco->getLocomotorTemplate();
 	return t->getRA3Appearance() >= 0 ? t->getRA3Appearance() == RA3_APP_WINGS : loco->getAppearance() == LOCO_WINGS;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E181 12-06, the aircraft move package; see RA3Mover.h). wingsOn's test (a rules-4 game, physics' mover part,
+	significantly above the ground, the root machine of an aircraft mode 1 / 2 / 4 / 13 / 14 / 15: taking off and landing stay
+	JetAIUpdate's, SM-14) with a HOVER locomotor that may fly. Each template it holds for is logged once (stderr) */
+Bool RA3Mover::hoverFlyOn( const Object *obj, const Locomotor *loco )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD")[0] == '1';
+	if (old || obj == nullptr || loco == nullptr)
+		return FALSE;
+	if (loco->getLocomotorTemplate()->getRA3Appearance() != RA3_APP_HOVER || (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) == 0)
+		return FALSE;
+	if (!Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ) || !obj->isSignificantlyAboveTerrain())
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const Int mode = m != nullptr ? m->getMode() : -1;
+	if (!(mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15))
+		return FALSE;
+	static std::vector<const ThingTemplate *> s_told;
+	const ThingTemplate *tt = obj->getTemplate();
+	Bool told = FALSE;
+	for (size_t k = 0; k < s_told.size() && !told; ++k)
+		told = s_told[k] == tt;
+	if (!told)
+	{
+		s_told.push_back( tt );
+		fprintf(stderr, "[hoverfly] f%u %u %s (mode %d): a HOVER flier on the mover (GGC_RA3_HOVER_FLY_MOVER_OLD unset)\n",
+			TheGameLogic->getFrame(), (unsigned)obj->getID(), tt->getName().str(), (int)mode);
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::ra3HoverStop()
+{
+	m_loco.speed = 0.0f;
+	m_loco.flags &= ~(unsigned)RA3_LOCO_BRAKING;
+	m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE;	// (778800, R48A 5-3, E2)
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::ra3StartMove( Object *obj )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai != nullptr && hoverFlyOn( obj, ai->getCurLocomotor() ))
+		ai->ra3MoverForHold()->ra3H0Renew();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Mover::ra3CarrySpeed( Real speed )
+{
+	m_loco.speed = speed;	// (a curve made before its first step: 6AD3A0's fast or slow radius by it)
+	m_carrySpeed = speed;
+	m_carryFrame = TheGameLogic->getFrame();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -462,6 +534,7 @@ void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
 {
 	if (!obj || !path)
 		return;
+	m_pathFrame = TheGameLogic->getFrame();	// (E181 12-07, the aircraft move package: the frame its path came in, for ra3StartMove's h0)
 	// (P-D PF-04) a path whose chain is the curve already: taken as it is (the original makes a curve only at a delivery)
 	if (ra3TakesAsIs( path ))
 	{
@@ -565,6 +638,24 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 		if (wingSpeedCarry( obj ) && obj->getPhysics() != nullptr && obj->getPhysics()->getForwardSpeed2D() > 0.0f)
 			m_loco.speed = obj->getPhysics()->getForwardSpeed2D();
 		m_loco.hasCandidate = false;
+		// OpenCNC (rules 4, E181 12-06, the aircraft move package) a HOVER flier right after its take-off goes on from the speed
+		// carried there (ra3CarrySpeed; STAND-IN, t47q-a 983 f1785, E3)
+		if (p.appearance == RA3_APP_HOVER && m_carrySpeed >= 0.0f && frame <= m_carryFrame + 2 && obj->getAI() != nullptr &&
+			hoverFlyOn( obj, obj->getAI()->getCurLocomotor() ))
+			m_loco.speed = m_carrySpeed;
+		m_carrySpeed = -1.0f;
+	}
+	// OpenCNC (rules 4, E181 12-07, the aircraft move package; IDA round 48: R48A 5-3, E2 + E1: Loc64 0x2000 is cleared only by
+	// 7159F0 off the first node, 6FAA30 (called by 86's enter 8136B0 and AIInternalMoveTo's 817C90) and 778800 (7D8120); R48T-10,
+	// E3, 12 paths of t47q-a: a path put in at frame F while it moves keeps the old h0 at F, the first 7159F0 call after F takes the
+	// facing it has then) a HOVER flier: the move state's start (ra3StartMove = 6FAA30) drops the facing 7159F0 took at the path's
+	// first node, from the frame after the path came in (ours goes 85 -> 86 in one frame for an aircraft's quick path; the
+	// original's 86 is entered the frame after)
+	if (m_h0Renew && frame > m_pathFrame && p.appearance == RA3_APP_HOVER && obj->getAI() != nullptr &&
+		hoverFlyOn( obj, obj->getAI()->getCurLocomotor() ))
+	{
+		m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE;
+		m_h0Renew = FALSE;
 	}
 	RA3MoverGameEnv env;
 	// 7DCFD0: the goal is the point the speed it wants ahead on the path (691A70), the rest of the way measured from there

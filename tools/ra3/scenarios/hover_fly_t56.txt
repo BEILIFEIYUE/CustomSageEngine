@@ -1,0 +1,795 @@
+# hover_fly_t56 (E181 12-06, the aircraft move package: claude_docs/pkg_air_1206.md 5; GGC_RA3_HOVER_FLY_MOVER_OLD,
+# GGC_RA3_AIR_GOAL20_OLD): the user's original game test16-5,6 (t56, Allied, alone with a commentator; claude_docs/
+# test16_5_6_decode.md) played from its replay's orders (tools/ra3/ref/t56_orders.txt, made by tools/ra3/ra3orig.py with
+# tools/ra3/ref/t56_ids.txt), against the original's frame by frame t47q-a (claude_docs/r47_trace578_result.md 3;
+# p2tools diag/e177/fly990.txt, fly983.txt; E3): 990 at the rally point (761, 941), f1618 sent 60 ahead-behind (136 degrees:
+# Path32, the stop, 0.1, the facing over 10 units, 1 2 3 ... the brake to 7.5, on (761, 1001) at f1630, standing f1631);
+# 983 from its pad f1763 (the take-off, its first step 8.5 at f1785), the curves (f1807-1819: 11.2-11.9 degrees a frame,
+# radius 73-77), f1846 (31 degrees: no stop), f1851 (82: the stop), f1924 (151, from standing: 45 on the spot, then the
+# same), f1938 (16: no stop) and its end f1946 (1141, 1001), the chase f2053-2089 (stops and h0 anew, R48T-10), f2090 /
+# 2109 (the stop).
+# t here is the original's frame (the scenario starts at our logic frame 2); a line at t sees the end of our frame t
+# (= the table's row t + 1). The airfield's return, turn and landing (f1632-1680, f2109-2146) are reported only (S1).
+# Known STAND-IN: 983's f2090 end, the original (981, 1101) (one cell off, R48-14 (d)); ours (961, 1101).
+# All the lines with numbers are (cal): our 983 / 990 must first be where the original's are (production, pads, rally).
+# The per-frame comparison: tools cmp_fly.py (the cal job) against fly990.txt / fly983.txt.
+# Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies
+players: 1
+colors: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\t56_orders.txt
+0: money 40000
+1600: find a990 AlliedFighterAircraft at 761 941
+1600: measure a990
+1700: find a983 AlliedFighterAircraft at 971 1117
+1700: measure a983
+1608: report a990
+1609: report a990
+1610: report a990
+1611: report a990
+1612: report a990
+1613: report a990
+1614: report a990
+1615: report a990
+1616: report a990
+1617: report a990
+1618: report a990
+1619: report a990
+1620: report a990
+1621: report a990
+1622: report a990
+1623: report a990
+1624: report a990
+1625: report a990
+1626: report a990
+1627: report a990
+1628: report a990
+1629: report a990
+1630: report a990
+1631: report a990
+1632: report a990
+1633: report a990
+1634: report a990
+1635: report a990
+1636: report a990
+1637: report a990
+1638: report a990
+1639: report a990
+1640: report a990
+1641: report a990
+1642: report a990
+1643: report a990
+1644: report a990
+1645: report a990
+1646: report a990
+1647: report a990
+1648: report a990
+1649: report a990
+1650: report a990
+1651: report a990
+1652: report a990
+1653: report a990
+1654: report a990
+1655: report a990
+1656: report a990
+1657: report a990
+1658: report a990
+1659: report a990
+1660: report a990
+1661: report a990
+1662: report a990
+1663: report a990
+1664: report a990
+1665: report a990
+1666: report a990
+1667: report a990
+1668: report a990
+1669: report a990
+1670: report a990
+1671: report a990
+1672: report a990
+1673: report a990
+1674: report a990
+1675: report a990
+1676: report a990
+1677: report a990
+1678: report a990
+1679: report a990
+1680: report a990
+1681: report a990
+1755: report a983
+1756: report a983
+1757: report a983
+1758: report a983
+1759: report a983
+1760: report a983
+1761: report a983
+1762: report a983
+1763: report a983
+1764: report a983
+1765: report a983
+1766: report a983
+1767: report a983
+1768: report a983
+1769: report a983
+1770: report a983
+1771: report a983
+1772: report a983
+1773: report a983
+1774: report a983
+1775: report a983
+1776: report a983
+1777: report a983
+1778: report a983
+1779: report a983
+1780: report a983
+1781: report a983
+1782: report a983
+1783: report a983
+1784: report a983
+1785: report a983
+1786: report a983
+1787: report a983
+1788: report a983
+1789: report a983
+1790: report a983
+1791: report a983
+1792: report a983
+1793: report a983
+1794: report a983
+1795: report a983
+1796: report a983
+1797: report a983
+1798: report a983
+1799: report a983
+1800: report a983
+1801: report a983
+1802: report a983
+1803: report a983
+1804: report a983
+1805: report a983
+1806: report a983
+1807: report a983
+1808: report a983
+1809: report a983
+1810: report a983
+1811: report a983
+1812: report a983
+1813: report a983
+1814: report a983
+1815: report a983
+1816: report a983
+1817: report a983
+1818: report a983
+1819: report a983
+1820: report a983
+1821: report a983
+1822: report a983
+1823: report a983
+1824: report a983
+1825: report a983
+1826: report a983
+1827: report a983
+1828: report a983
+1829: report a983
+1830: report a983
+1831: report a983
+1832: report a983
+1833: report a983
+1834: report a983
+1835: report a983
+1836: report a983
+1837: report a983
+1838: report a983
+1839: report a983
+1840: report a983
+1841: report a983
+1842: report a983
+1843: report a983
+1844: report a983
+1845: report a983
+1846: report a983
+1847: report a983
+1848: report a983
+1849: report a983
+1850: report a983
+1851: report a983
+1852: report a983
+1853: report a983
+1854: report a983
+1855: report a983
+1856: report a983
+1857: report a983
+1858: report a983
+1859: report a983
+1860: report a983
+1861: report a983
+1862: report a983
+1863: report a983
+1864: report a983
+1865: report a983
+1866: report a983
+1867: report a983
+1868: report a983
+1869: report a983
+1870: report a983
+1871: report a983
+1872: report a983
+1873: report a983
+1874: report a983
+1875: report a983
+1876: report a983
+1877: report a983
+1878: report a983
+1879: report a983
+1880: report a983
+1881: report a983
+1882: report a983
+1883: report a983
+1884: report a983
+1885: report a983
+1886: report a983
+1887: report a983
+1888: report a983
+1889: report a983
+1890: report a983
+1891: report a983
+1892: report a983
+1893: report a983
+1894: report a983
+1895: report a983
+1896: report a983
+1897: report a983
+1898: report a983
+1899: report a983
+1900: report a983
+1901: report a983
+1902: report a983
+1903: report a983
+1904: report a983
+1905: report a983
+1906: report a983
+1907: report a983
+1908: report a983
+1909: report a983
+1910: report a983
+1911: report a983
+1912: report a983
+1913: report a983
+1914: report a983
+1915: report a983
+1916: report a983
+1917: report a983
+1918: report a983
+1919: report a983
+1920: report a983
+1921: report a983
+1922: report a983
+1923: report a983
+1924: report a983
+1925: report a983
+1926: report a983
+1927: report a983
+1928: report a983
+1929: report a983
+1930: report a983
+1931: report a983
+1932: report a983
+1933: report a983
+1934: report a983
+1935: report a983
+1936: report a983
+1937: report a983
+1938: report a983
+1939: report a983
+1940: report a983
+1941: report a983
+1942: report a983
+1943: report a983
+1944: report a983
+1945: report a983
+1946: report a983
+1947: report a983
+1948: report a983
+1949: report a983
+1950: report a983
+1951: report a983
+1952: report a983
+1953: report a983
+1954: report a983
+1955: report a983
+1956: report a983
+1957: report a983
+1958: report a983
+1959: report a983
+1960: report a983
+1961: report a983
+1962: report a983
+1963: report a983
+1964: report a983
+1965: report a983
+1966: report a983
+1967: report a983
+1968: report a983
+1969: report a983
+1970: report a983
+1971: report a983
+1972: report a983
+1973: report a983
+1974: report a983
+1975: report a983
+1976: report a983
+1977: report a983
+1978: report a983
+1979: report a983
+1980: report a983
+1981: report a983
+1982: report a983
+1983: report a983
+1984: report a983
+1985: report a983
+1986: report a983
+1987: report a983
+1988: report a983
+1989: report a983
+1990: report a983
+1991: report a983
+1992: report a983
+1993: report a983
+1994: report a983
+1995: report a983
+1996: report a983
+1997: report a983
+1998: report a983
+1999: report a983
+2000: report a983
+2001: report a983
+2002: report a983
+2003: report a983
+2004: report a983
+2005: report a983
+2006: report a983
+2007: report a983
+2008: report a983
+2009: report a983
+2010: report a983
+2011: report a983
+2012: report a983
+2013: report a983
+2014: report a983
+2015: report a983
+2016: report a983
+2017: report a983
+2018: report a983
+2019: report a983
+2020: report a983
+2021: report a983
+2022: report a983
+2023: report a983
+2024: report a983
+2025: report a983
+2026: report a983
+2027: report a983
+2028: report a983
+2029: report a983
+2030: report a983
+2031: report a983
+2032: report a983
+2033: report a983
+2034: report a983
+2035: report a983
+2036: report a983
+2037: report a983
+2038: report a983
+2039: report a983
+2040: report a983
+2041: report a983
+2042: report a983
+2043: report a983
+2044: report a983
+2045: report a983
+2046: report a983
+2047: report a983
+2048: report a983
+2049: report a983
+2050: report a983
+2051: report a983
+2052: report a983
+2053: report a983
+2054: report a983
+2055: report a983
+2056: report a983
+2057: report a983
+2058: report a983
+2059: report a983
+2060: report a983
+2061: report a983
+2062: report a983
+2063: report a983
+2064: report a983
+2065: report a983
+2066: report a983
+2067: report a983
+2068: report a983
+2069: report a983
+2070: report a983
+2071: report a983
+2072: report a983
+2073: report a983
+2074: report a983
+2075: report a983
+2076: report a983
+2077: report a983
+2078: report a983
+2079: report a983
+2080: report a983
+2081: report a983
+2082: report a983
+2083: report a983
+2084: report a983
+2085: report a983
+2086: report a983
+2087: report a983
+2088: report a983
+2089: report a983
+2090: report a983
+2091: report a983
+2092: report a983
+2093: report a983
+2094: report a983
+2095: report a983
+2096: report a983
+2097: report a983
+2098: report a983
+2099: report a983
+2100: report a983
+2101: report a983
+2102: report a983
+2103: report a983
+2104: report a983
+2105: report a983
+2106: report a983
+2107: report a983
+2108: report a983
+2109: report a983
+2110: report a983
+2111: report a983
+2112: report a983
+2113: report a983
+2114: report a983
+2115: report a983
+2116: report a983
+2117: report a983
+2118: report a983
+2119: report a983
+2120: report a983
+2121: report a983
+2122: report a983
+2123: report a983
+2124: report a983
+2125: report a983
+2126: report a983
+2127: report a983
+2128: report a983
+2129: report a983
+2130: report a983
+2131: report a983
+2132: report a983
+2133: report a983
+2134: report a983
+2135: report a983
+2136: report a983
+2137: report a983
+2138: report a983
+2139: report a983
+2140: report a983
+2141: report a983
+2142: report a983
+2143: report a983
+2144: report a983
+2145: report a983
+2146: report a983
+2147: report a983
+2148: report a983
+2149: report a983
+2150: report a983
+# 990 (rows 1617-1631)
+1617: ifr4new GGC_RA3_AIR_GOAL20_OLD expect a990 distance at 761 941 < 0.5
+# (cal e191ca2) 990: positions and steps as the original to 0.01 from 1618 on; the facings 1618-1621 are ours (166.7 158.3
+# 142.9 119.9; the original -179.1 170.9 152.7 125.4): our 990 comes to the rally point facing -148 (the original -134.1: the
+# leg before, from the airfield, SM-14, not this package), then the same 45 on the spot and the same h0 blend; 90.0 at 1622
+1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 0.05
+1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 0.15
+1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 166.7
+1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 0.95
+1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 1.05
+1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 158.3
+1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 1.95
+1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 2.05
+1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 142.9
+1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 2.95
+1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 3.05
+1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 119.9
+1622: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 3.95
+1622: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 4.05
+1622: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1623: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 4.95
+1623: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 5.05
+1623: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1623: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 frameslip < 0.5
+1624: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 5.95
+1624: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 6.05
+1624: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1624: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 frameslip < 0.5
+1625: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 6.95
+1625: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 7.05
+1625: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1625: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 frameslip < 0.5
+1626: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 7.95
+1626: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 8.05
+1626: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1626: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 frameslip < 0.5
+1627: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 8.95
+1627: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 9.05
+1627: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1627: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 frameslip < 0.5
+1628: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 7.45
+1628: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 7.55
+1628: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1628: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 frameslip < 0.5
+1629: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 7.35
+1629: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 7.45
+1629: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+1629: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 frameslip < 0.5
+1629: ifr4new GGC_RA3_AIR_GOAL20_OLD expect a990 distance at 761 1001 < 0.05
+1630: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep < 0.001
+1630: ifr4new GGC_RA3_AIR_GOAL20_OLD expect a990 distance at 761 1001 < 0.05
+1631: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep < 0.001
+1631: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0
+# 983: the take-off carry (the original rows 1786 d8.49 ...; ours a frame later: the take-off is in JetAIUpdate, SM-14)
+1786: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 8.44
+1786: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 8.56
+1787: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 9.44
+1787: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 9.56
+1788: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 10.44
+1788: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 10.56
+1789: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 11.44
+1789: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 11.56
+1790: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 12.44
+1790: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 12.56
+1791: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 13.44
+1791: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 13.56
+1792: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.44
+1792: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 14.56
+1793: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.94
+1793: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.06
+# (cal e191ca2) NOT CHECKED below (kept as the numbers of the original, each line behind "#X "): after its take-off our 983 goes
+# east where the one of the original goes west (the airfield exit, SM-14), so it is never where that one is (70-230 off) and its
+# chase asks its paths on other frames (pkg_air_1206.md 3.1 / FIRE_ROUND). The patterns show in ours (the stop with 0.1 at
+# our 1851, 1, 2, ... after it; the brake to 7.5): cmp_fly.py prints them frame by frame.
+#X 1807: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1807: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1807: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 4.5
+#X 1807: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 7.5
+#X 1808: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1808: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1808: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1808: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1808: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1808: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1808: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1809: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1809: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1809: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1809: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1809: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1809: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1809: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1810: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1810: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1810: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1810: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1810: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1810: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1810: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1811: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1811: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1811: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1811: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1811: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1811: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1811: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1812: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1812: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1812: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1812: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1812: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1812: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1812: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1813: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1813: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1813: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1813: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1813: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1813: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1813: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1814: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1814: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1814: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1814: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1814: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1814: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1814: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1815: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1815: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1815: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1815: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1815: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1815: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1815: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1816: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1816: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1816: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1816: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1816: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1816: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1816: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1817: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1817: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1817: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1817: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1817: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1817: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1817: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+#X 1818: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.92
+#X 1818: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.02
+#X 1818: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 11.0
+#X 1818: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 12.0
+#X 1818: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius >= 72
+#X 1818: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameradius <= 78
+#X 1818: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameslip < 1
+# 983 f1846 (31 degrees: no stop, aligned in a frame), f1851 (82: the stop)
+#X 1846: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.95
+#X 1846: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.05
+#X 1846: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -61.3
+#X 1851: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.05
+#X 1851: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.15
+#X 1852: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.95
+#X 1852: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 1.05
+#X 1852: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -70.3
+#X 1853: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 1.95
+#X 1853: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 2.05
+#X 1853: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -86.7
+#X 1854: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 2.95
+#X 1854: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 3.05
+#X 1854: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -111.4
+#X 1855: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 3.95
+#X 1855: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 4.05
+#X 1855: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -143.4
+#X 1856: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 4.95
+#X 1856: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 5.05
+#X 1856: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -143.4
+#X 1861: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 7.45
+#X 1861: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 7.55
+#X 1862: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 7.45
+#X 1862: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 7.55
+#X 1863: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 2.68
+#X 1863: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 2.78
+#X 1863: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 distance at 961 1001 < 0.05
+#X 1864: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep < 0.001
+#X 1920: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 distance at 961 1001 < 0.05
+#X 1920: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -143.4
+# 983 f1924 (151 degrees from standing: 45 on the spot and 0.1, then the facing over 10 units)
+#X 1924: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.05
+#X 1924: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.15
+#X 1924: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -98.4
+#X 1925: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.95
+#X 1925: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 1.05
+#X 1925: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -86.7
+#X 1926: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 1.95
+#X 1926: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 2.05
+#X 1926: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -65.4
+#X 1927: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 2.95
+#X 1927: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 3.05
+#X 1927: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -33.4
+#X 1928: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 3.95
+#X 1928: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 4.05
+#X 1928: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 8.1
+#X 1929: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 4.95
+#X 1929: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 5.05
+#X 1929: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 8.1
+# 983 f1938 (16 degrees: no stop) and its end (rows 1939-1948)
+#X 1938: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 13.95
+#X 1938: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 14.05
+#X 1938: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1939: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.95
+#X 1939: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.05
+#X 1939: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1940: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.95
+#X 1940: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.05
+#X 1940: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1941: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 14.95
+#X 1941: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 15.05
+#X 1941: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1942: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 7.45
+#X 1942: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 7.55
+#X 1942: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1943: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 7.45
+#X 1943: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 7.55
+#X 1943: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1944: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 7.45
+#X 1944: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 7.55
+#X 1944: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1945: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 7.45
+#X 1945: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 7.55
+#X 1945: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1946: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 1.68
+#X 1946: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 1.78
+#X 1946: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -8.2
+#X 1946: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 distance at 1141 1001 < 0.05
+#X 1947: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep < 0.001
+# 983 in the chase (IDA round 48 R48T-9 / R48T-10, E3; claude_docs/r48_trace_result.md 3-2 / 3-4): f2053 (167 degrees: the stop,
+# then 0.4 a frame up to the attack cap 6); f2067 (1.7 degrees, moving: the path's first frame on the old h0 -92.56, the next
+# frame h0 taken anew: the swing Q-2 -111.26 -> -138.29); f2075 (21.1, moving); f2082 (29.5, moving); f2083 (131: the stop);
+# the rule (R48A 5-3, E2): 6FAA30 (86's enter) / 778800 (the stop) / 7159F0 off the first node drop h0, the first 7159F0
+# call after the path came in takes it. These need our chase to ask its paths on the original's frames (cal).
+#X 2053: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.05
+#X 2053: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.15
+#X 2054: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.37
+#X 2054: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.43
+#X 2054: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 1.19
+#X 2055: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.77
+#X 2055: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.83
+#X 2055: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -12.2
+#X 2056: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 1.17
+#X 2056: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 1.23
+#X 2056: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -32.29
+#X 2057: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 1.57
+#X 2057: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 1.63
+#X 2057: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -59.07
+#X 2065: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -140.78
+#X 2066: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -149.28
+#X 2067: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -111.26
+#X 2068: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -138.29
+#X 2069: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -151.01
+#X 2074: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -151.01
+#X 2075: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -147.77
+#X 2076: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -172.1
+#X 2081: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = -172.1
+#X 2082: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 179.93
+#X 2083: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 179.93
+#X 2084: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 165.52
+#X 2085: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 139.33
+#X 2086: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 100.05
+#X 2087: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 55.05
+#X 2088: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 facing = 48.98
+#X 2083: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.05
+#X 2083: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.15
+#X 2084: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.95
+#X 2084: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 1.05
+#X 2085: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 1.95
+#X 2085: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 2.05
+#X 2086: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 2.95
+#X 2086: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 3.05
+#X 2087: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 3.95
+#X 2087: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 4.05
+#X 2088: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 4.95
+#X 2088: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 5.05
+#X 2087: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn >= 44.9
+#X 2087: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 frameturn <= 45.1
+# f2090 (the stop at 6) and its end; f2109 the return (the stop at 7.5)
+#X 2090: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.05
+#X 2090: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.15
+#X 2091: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.95
+#X 2091: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 1.05
+#X 2092: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 1.95
+#X 2092: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 2.05
+#X 2093: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 2.95
+#X 2093: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 3.05
+#X 2094: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 3.95
+#X 2094: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 4.05
+#X 2109: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep >= 0.05
+#X 2109: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a983 framestep <= 0.15
+2151: quit

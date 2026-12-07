@@ -49,7 +49,10 @@ timebase: 15
 507: expect vi height < 8
 543: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap height > 6
 543: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap height < 5.6
-545: expect ap height < 8
+# (E190 12-07, air package e191ca3: the Apollo reaches the pad on the arc, not turning 45 on the spot; the descent the same, 14 frames
+# later; toward the original, E3: t47q-a 990 f1632-1640 to 0.01; GGC_RA3_HOVER_FLY_MOVER_OLD=1: as before)
+545: ifr4old GGC_RA3_HOVER_FLY_MOVER_OLD expect ap height < 8
+559: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap height < 8
 420: vi enter a2
 480: ap enter af
 # down on the pads (both ways)
