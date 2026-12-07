@@ -25,10 +25,24 @@
 #include "Common/SageEnums.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
+#include "Common/NameKeyGenerator.h"	// (E182 12-07, the interface package: the tooltips, the overhead rows)
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/SageXmlView.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <cstdio>
 
@@ -512,4 +526,307 @@ std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 			out.push_back(c);
 	}
 	return out;
+}
+//=================================================================================================
+// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) tooltips and overhead bars (RA3UIData.h)
+//=================================================================================================
+
+RA3UIData::OverlayDrawer RA3UIData::overlayDrawer = nullptr;
+
+namespace
+{
+
+/// the names of the GameObjects or UpgradeTemplates a list field of instance ids names
+void namesOf(const Sage::TokenObject &t, const char *field, const char *type, std::vector<std::string> &out)
+{
+	for (const uint32_t off : t.valueList(field))
+		if (const Asset *a = findAsset(type, t.u32At(off)))
+			out.push_back(a->instanceName());
+}
+
+/// an object's tooltip data, read once (kept by the data's name; nullptr: no such GameObject)
+const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
+{
+	static std::map<std::string, std::unique_ptr<RA3UIData::ObjectHelp>> cache;
+	if (!gameObject || !TheSageAssetManager)
+		return nullptr;
+	const std::string name = Sage::dataObjectName(gameObject);
+	std::map<std::string, std::unique_ptr<RA3UIData::ObjectHelp>>::iterator it = cache.find(name);
+	if (it != cache.end())
+		return it->second.get();
+	std::unique_ptr<RA3UIData::ObjectHelp> h;
+	const Asset *go = TheSageAssetManager->find("GameObject", name.c_str());
+	if (go && go->data)
+	{
+		h.reset(new RA3UIData::ObjectHelp);
+		const Sage::TokenObject t = Sage::TokenObject::root(*go);
+		h->displayName = t.getString("DisplayName");
+		h->typeDescription = t.getString("TypeDescription");
+		h->description = t.getString("Description");
+		h->energy = t.getInt("EnergyProduction", 0);
+		const Sage::TokenObject dep = t.object("GameDependency");
+		if (dep.valid())
+		{
+			namesOf(dep, "RequiredObject", "GameObject", h->requiredObjects);
+			const Sage::TokenObject filter = dep.object("ObjectFilter");
+			if (filter.valid())
+				namesOf(filter, "IncludeThing", "GameObject", h->anyOfObjects);
+			namesOf(dep, "NeededUpgrade", "UpgradeTemplate", h->neededUpgrades);
+		}
+		for (const Sage::TokenObject &m : t.list("Behaviors"))
+		{
+			if (m.isType("ProductionUpdate"))
+			{
+				// (717A60 takes the types 0..6 of table BED030; INVALID, the default, has none: E2)
+				const int q = m.getInt("Type", -1);
+				if (q >= 0 && q <= 6 && std::find(h->queues.begin(), h->queues.end(), q) == h->queues.end())
+					h->queues.push_back(q);
+			}
+			else if (m.isType("OreMiner"))
+				h->minerCapacity = m.getInt("DeliveryCapacity", 0);
+			else if (m.isType("OreNode"))
+			{
+				h->nodeMaximum = m.getInt("MaximumGatheredValue", 0);
+				h->nodeAmount = m.getInt("DeliveryAmount", 0);
+			}
+		}
+	}
+	const RA3UIData::ObjectHelp *out = h.get();
+	cache[name] = std::move(h);
+	return out;
+}
+
+/// 70F350's whole percent (E1) as a fraction, 0..1
+float wholePercent(float fraction)
+{
+	const int p = static_cast<int>(fraction * 100.0f);
+	return static_cast<float>(p < 0 ? 0 : p > 100 ? 100 : p) * 0.01f;
+}
+
+float clamp01(float v)
+{
+	return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+/// how far the item of a queue type of an object is (5282A0: the queue's current item, else the one put down and unpacking; none:
+/// 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced: one unpacking counts); the
+/// rest: the object's one ProductionUpdate's first entry (STAND-IN: the engine has one queue for all; with two types, the Soviet
+/// naval yard's WATERCRAFT and UPGRADE, the first entry's kind picks its row, the other one idle)
+float queueProgress(const Object *o, int queue, size_t types)
+{
+	if (queue == 0 || queue == 1)
+		if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o))
+		{
+			for (Int i = 0; i < cq->queueCount(); ++i)
+				if (strcmp(cq->queueName(i).str(), RA3UIData::queueTypeName(queue)) == 0)
+				{
+					Real progress = 0;
+					Bool held = FALSE;
+					return cq->queueWhat(i, &progress, &held, TRUE) ? wholePercent(progress) : 0.0f;
+				}
+			return 0.0f;
+		}
+	ProductionUpdateInterface *pu = const_cast<Object *>(o)->getProductionUpdateInterface();
+	const ProductionEntry *e = pu ? pu->firstProduction() : nullptr;
+	if (!e)
+		return 0.0f;
+	if (types > 1 && (e->getProductionType() == PRODUCTION_UPGRADE) != (queue == 5))
+		return 0.0f;
+	return wholePercent(e->getPercentComplete() * 0.01f);
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::objectHelp(const char *gameObject, ObjectHelp &out)
+{
+	const ObjectHelp *h = helpOf(gameObject);
+	if (h)
+		out = *h;
+	return h != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
+{
+	if (!upgrade || !TheSageAssetManager)
+		return false;
+	const std::string prefix = Sage::definitionPrefix();
+	const char *name = strncmp(upgrade, prefix.c_str(), prefix.size()) == 0 ? upgrade + prefix.size() : upgrade;
+	const Asset *u = TheSageAssetManager->find("UpgradeTemplate", name);
+	if (!u || !u->data)
+		return false;
+	const Sage::TokenObject t = Sage::TokenObject::root(*u);
+	out.displayName = t.getString("DisplayName");
+	out.description = t.getString("Description");
+	out.typeDescription = t.getString("TypeDescription");
+	out.acquireHint = t.getString("AcquireHint");
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
+{
+	static OverlayIcons icons;
+	static UnsignedInt tried = ~0u;
+	// (read once it is there; looked for again at most every 10 s of the game until then)
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	if (!icons.valid && TheSageAssetManager && (tried == ~0u || now < tried || now - tried >= 300))
+	{
+		tried = now;
+		const Asset *a = TheSageAssetManager->find("UnitOverlayIconSettings", "UnitOverlayIconSettings");
+		const Sage::XmlLayout *layout = Sage::structLayout();
+		const Sage::XmlView v = a && a->data && layout ? Sage::XmlView::of(a, *layout) : Sage::XmlView();
+		if (v.valid())
+		{
+			icons.valid = true;
+			icons.ammoPip = v.ref("AmmoPipImage");
+			icons.ammoPipFrame = v.ref("AmmoPipFrameImage");
+			icons.ammoPipScale = v.real("AmmoPipScale", 1.0f);
+			icons.ammoPipRange = v.integer("AmmoPipRange", 10);
+		}
+	}
+	return icons;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::packedImage(const Sage::Asset *image, const Sage::Asset *&texture, float rect[4])
+{
+	texture = nullptr;
+	// PackedTextureImage (and OnDemandTextureImage), 36 bytes: +4 its texture (a reference), +8 width, +12 height, +16 left, +20
+	// top (pixels of the texture: as RA3AptPlayer::gameImage reads them)
+	if (!image || !image->data || image->size < 32 ||
+	    (image->typeId != Sage::hash("PackedTextureImage") && image->typeId != Sage::hash("OnDemandTextureImage")))
+		return false;
+	texture = image->reference(4);
+	rect[0] = static_cast<float>(image->u32(16));
+	rect[1] = static_cast<float>(image->u32(20));
+	rect[2] = static_cast<float>(image->u32(8));
+	rect[3] = static_cast<float>(image->u32(12));
+	return texture != nullptr && rect[2] > 0 && rect[3] > 0;
+}
+
+bool RA3UIData::packedImage(const char *image, const Sage::Asset *&texture, float rect[4])
+{
+	texture = nullptr;
+	if (!image || !TheSageAssetManager)
+		return false;
+	const Asset *a = TheSageAssetManager->find("PackedTextureImage", image);
+	if (!a || !a->data)
+		a = TheSageAssetManager->find("OnDemandTextureImage", image);
+	return packedImage(a, texture, rect);
+}
+
+//-------------------------------------------------------------------------------------------------
+const char *RA3UIData::queueTypeName(int queue)
+{
+	static const char *const NAMES[] = {"MAIN_STRUCTURE", "OTHER_STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "UPGRADE", "WATERCRAFT"};
+	return queue >= 0 && queue <= 6 ? NAMES[queue] : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::oreLeft(const Object *o, int &left, int &maximum)
+{
+	const ObjectHelp *h = o ? helpOf(o->getTemplate()->getName().str()) : nullptr;
+	if (!h || h->nodeMaximum <= 0)
+		return false;
+	static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
+	const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(o->findUpdateModule(warehouseKey));
+	if (!w)
+		return false;
+	// (6D4930: MaximumGatheredValue less what was taken, at least 0, E2; ours by whole trips of DeliveryAmount: STAND-IN, the
+	// original adds what each delivery gives, E1 6D48C0)
+	const int taken = (w->getStartingBoxes() > w->getBoxesStored() ? w->getStartingBoxes() - w->getBoxesStored() : 0) *
+	                  (h->nodeAmount > 0 ? h->nodeAmount : 1);
+	maximum = h->nodeMaximum;
+	left = maximum > taken ? maximum - taken : 0;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::minerLoad(const Object *o, int &load, int &capacity)
+{
+	const ObjectHelp *h = o ? helpOf(o->getTemplate()->getName().str()) : nullptr;
+	const AIUpdateInterface *ai = h && h->minerCapacity > 0 ? o->getAI() : nullptr;
+	const SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	if (!truck)
+		return false;
+	// (6E39B0: the sum of its cargo's records, E2; ours: what its load is worth, ra3Cargo)
+	load = truck->ra3Cargo();
+	capacity = h->minerCapacity;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
+{
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (!o || !me || o->getControllingPlayer() != me)
+		return false;
+	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+	{
+		const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
+		if (w && w->getReloadType() == RETURN_TO_BASE_TO_RELOAD && w->getClipSize() > 0)
+		{
+			clip = w->getClipSize();
+			left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			return true;
+		}
+	}
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UIData::overheadRows(const Object *o, std::vector<BarRow> &out)
+{
+	out.clear();
+	if (!o || !o->getTemplate())
+		return;
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	const ObjectHelp *h = helpOf(o->getTemplate()->getName().str());
+	// 5282A0: the local player's (or, watching, anyone's): a row for each queue type it has, in the table's order, idle ones empty
+	if (h && !h->queues.empty() && me && (me->isPlayerObserver() || o->getControllingPlayer() == me))
+		for (int q = 0; q <= 6; ++q)
+			if (std::find(h->queues.begin(), h->queues.end(), q) != h->queues.end())
+			{
+				BarRow r;
+				r.kind = BarRow::PRODUCTION;
+				r.queue = q;
+				r.ratio = queueProgress(o, q, h->queues.size());
+				out.push_back(r);
+			}
+	// 528500: a miner's load of its DeliveryCapacity, else an ore node's ore left of its MaximumGatheredValue, never less than
+	// trunc(0.05 x it) (an empty one still shows 5 %); anyone's
+	int a = 0, b = 0;
+	if (minerLoad(o, a, b) && b > 0)
+	{
+		BarRow r;
+		r.kind = BarRow::CARGO;
+		r.ratio = clamp01(static_cast<float>(a) / static_cast<float>(b));
+		out.push_back(r);
+	}
+	else if (oreLeft(o, a, b) && b > 0)
+	{
+		const int least = static_cast<int>(static_cast<float>(b) * 0.05f);
+		BarRow r;
+		r.kind = BarRow::CARGO;
+		r.ratio = clamp01(static_cast<float>(a > least ? a : least) / static_cast<float>(b));
+		out.push_back(r);
+	}
+	// 528680: the local player's own (no watching); every weapon of RETURN_TO_BASE reload: a bar when its clip is larger than
+	// AmmoPipRange, else pips; none without UnitOverlayIconSettings' two images
+	const OverlayIcons &icons = overlayIcons();
+	if (me && o->getControllingPlayer() == me && icons.ammoPip && icons.ammoPipFrame)
+		for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+		{
+			const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
+			if (!w || w->getReloadType() != RETURN_TO_BASE_TO_RELOAD || w->getClipSize() <= 0)
+				continue;
+			BarRow r;
+			r.clip = w->getClipSize();
+			r.left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			r.kind = r.clip > icons.ammoPipRange ? BarRow::AMMO_BAR : BarRow::AMMO_PIPS;
+			r.ratio = clamp01(static_cast<float>(r.left) / static_cast<float>(r.clip));
+			out.push_back(r);
+		}
 }

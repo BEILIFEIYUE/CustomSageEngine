@@ -1,0 +1,29 @@
+# The interface package no. 6 (E182 12-07; claude_docs/pkg_ui_1206.md; PT6-C1 / R47D-12 the tooltip, PT6-C2 / R47D-10 the ore on
+# the selection panel, PT6-C4 / R47D-11 the panel's ammo; r47_result_D-cont 1.4 / 1.5 / 2, E2; the user's screenshots 12-06 01 /
+# 03 / 04 / 05 / 06 / 07, E3): Data/Lua/tests/game/uihelp.lua shows the tactical interface (1280 x 720) and moves the mouse onto
+# the build bar's buttons (the power plant: title, cost and time, type, description; the money short: the cost red; the
+# Chronosphere, which needs the Defense Bureau: what it needs, no cost), the power meter (what the base makes and uses), the
+# Apollo's portrait (title, type, description); the selection panel: the Apollo's clip of 90 as a bar, the Vindicator's 2 as
+# pips, the ore node's ore "left / max", "(Depleted)" once emptied. The client only: nothing is ordered (the scenario's own
+# selections, money and the ore node emptied).
+# Expectations: the blocks and their order as on the screenshots; the texts the data's.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit (with graphics, VK8_DUMP_DIR: help_<step>.bmp).
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: find node OreNode near start 0 0
+0: money 5000
+0: spawn ap me AlliedFighterAircraft near start 300 300 facing 0
+0: spawn vd me AlliedAntiGroundAircraft near start 380 300 facing 0
+0: everyone stance HOLD_FIRE
+1: camera cy
+10: select cy
+300: money 100
+700: select ap
+700: camera ap
+1000: select vd
+1300: select node
+1300: camera node
+1500: node ore 0
+0: lua tests.game.uihelp
+2400: quit

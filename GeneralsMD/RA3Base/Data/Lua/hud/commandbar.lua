@@ -37,6 +37,7 @@
 -- drawn under the mouse: game.ghost; R10.12: x, y on the grid, grid what game.grid said of the cells around it).
 
 local ui = require("ui")
+local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the buttons' tooltips
 
 local bar = {}
 
@@ -551,6 +552,45 @@ local function rollover(slot, over)
   end
 end
 
+-- OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md, PT6-C1) a button's tooltip (hud/helpbox.lua): a
+-- building's or a unit's (what it needs when the player has not got it, else its cost, red when the money is short, and its
+-- time: the screenshots 03 / 04 / 05), an upgrade's (its button's texts, its cost and time); the box's top right at the list's
+-- buttonHelpSite, level with the button's top (04 / 05)
+local function help(slot)
+  local cmd = slot.cmd
+  if not cmd or not slot.button.alive then
+    return nil
+  end
+  local spec
+  if cmd.kind == "upgrade" then
+    spec = helpbox.upgradeSpec(cmd)
+  else
+    spec = helpbox.objectSpec(cmd.name, { build = true, cost = cmd.cost })
+  end
+  if spec then
+    local site = slot.view.list and slot.view.list.alive and slot.view.list:child("buttonHelpSite")
+    local _, top = slot.button:bounds()
+    spec.anchor = helpbox.siteAnchor(site, top)
+    if not spec.anchor and top then
+      -- (E193 12-07) no site found: the box's right at the list's left (04 / 05: the box's right is the build bar's left)
+      local x0 = slot.view.list and slot.view.list.alive and slot.view.list:bounds()
+      spec.anchor = x0 and { x = x0, y = top, corner = "topRight" } or nil
+    end
+  end
+  return spec
+end
+
+-- (for tests) a button's tooltip as it would show now, by the unit's, building's or upgrade's name (nil: not on the page seen)
+function bar.help(name)
+  local page = s and s.pages[s.selected]
+  local view = page and page.current and page.views[page.current]
+  for _, slot in ipairs(view and view.slots or {}) do
+    if slot.cmd and slot.cmd.name == name then
+      return help(slot)
+    end
+  end
+  return nil
+end
 local function setSlotCount(view, n)
   local stage = view.list and view.list:child("buttonStage")
   if not stage then
@@ -587,9 +627,13 @@ local function setSlotCount(view, n)
     end)
     b:on("enter", function()
       rollover(slot, true)
+      helpbox.enter(b, function()   -- (E182 12-07)
+        return help(slot)
+      end)
     end)
     b:on("leave", function()
       rollover(slot, false)
+      helpbox.leave(b)   -- (E182 12-07)
     end)
     view.slots[#view.slots + 1] = slot
   end

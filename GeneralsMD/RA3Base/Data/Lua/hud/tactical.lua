@@ -25,6 +25,8 @@
 -- interface hidden (END) and the pause menu (ESC). The rest is the engine's (GameClient/RA3HotKeys.h).
 -- (R11.3) The selection panel's planning mode (CTRL with Z, GameClient/RA3Plan.h) and unit profile (the dialog
 -- igm_UnitIntroDialog over it: hud/unitintro.lua).
+-- (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) The tooltip: the movie helpbox in TacticalHUD's helpBox
+-- layer (hud/helpbox.lua); the build bar, the selection panel, the protocol bar and the power meter give it what the mouse is on.
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -43,6 +45,7 @@ local replay = require("hud.replay")
 local chat = require("hud.chat")
 local disconnect = require("hud.disconnect")
 local commandmodebar = require("hud.commandmodebar")
+local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the tooltip
 
 local hud = {}
 
@@ -153,6 +156,14 @@ function hud.onShow(screen)
     end
   end
   experience.attach(hud.parts["tacticalhudexperiencepanel"], hud.toggleStore)
+  -- (E182 12-07, the interface package: PT6-C1) the tooltip's movie in the helpBox layer (over the rest; not one of the parts:
+  -- it has no faction frames)
+  local helpStage = screen:find("main.helpBox")   -- (E193: main's child, depth 27)
+  if helpStage and helpStage:loadMovie("helpbox") then
+    helpbox.attach(helpStage)
+  else
+    print("hud: cannot load helpbox")
+  end
 end
 
 -- the child of a clip at a depth (the parts' unnamed clips)
@@ -192,6 +203,7 @@ function hud.onUpdate(screen, ms)
   replay.update()
   endgame.update(ms, hud.faction())
   disconnect.update(ms)		-- (R9.3)
+  helpbox.update(ms)		-- (E182 12-07)
 end
 
 -- (R11.3) ToggleHUD (END): the interface hidden, or shown again
@@ -262,6 +274,7 @@ function hud.onHide(screen)
   chat.close()
   disconnect.close()
   aim.cancel()
+  helpbox.detach()		-- (E182 12-07)
   if techstore.isOpen() then
     techstore.close()
   end

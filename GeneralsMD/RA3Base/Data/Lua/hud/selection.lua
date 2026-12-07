@@ -10,6 +10,10 @@
 --                            the clip at the root's depth 103) its name. Portrait and name: one type selected.
 --   "infiltratedOverlay",    shown by the game for a spy's work and an ore node: hidden (their scripts hide them until
 --   "oreRemaining"           the game says otherwise)
+--                            (E182 12-07) oreRemaining shown for an ore node selected alone: its ore left of its
+--                            most, "(Depleted)" at none (showOre); the local player's unit with a RETURN_TO_BASE weapon:
+--                            its clip as pips or a bar over the health bar (showAmmo); the portrait's and the ability's
+--                            tooltips (hud/helpbox.lua)
 --   "abilities.0.stage"      the ability's button (UnitSecondaryAbilityCommandButton loaded into it: "_disabled", "_up",
 --                            "_over", "_down"; "image" / "disabledImage" its picture; a toggle's picture for its state);
 --                            (R10.10) without one, the unit the building makes itself (UNIT_BUILD: the refinery's);
@@ -48,6 +52,8 @@
 local aim = require("hud.aim")
 local bar = require("hud.commandbar")   -- (E121 11-30, BTN-1) its placing: an Unpack / AssembleStructure places a building
 local unitintro = require("hud.unitintro")
+local ui = require("ui")                  -- (E182 12-07, the interface package) the ore node's "(Depleted)"
+local helpbox = require("hud.helpbox")    -- (E182) the portrait's and the ability's tooltips
 
 local selection = {}
 
@@ -317,6 +323,30 @@ local function showAbility(a)
     stage:on("click", function()
       useAbility()
     end)
+    -- OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip: the ability's button (CommandHelpTitle at its kind), the
+    -- unit a building makes itself (UNIT_BUILD: the unit's, with its cost); the box's top right at the panel's helpSite0
+    stage:on("enter", function()
+      helpbox.enter(stage, function()
+        local a = s and s.ability
+        if not a then
+          return nil
+        end
+        local spec
+        if a.type == "UNIT_BUILD" and a.object then
+          spec = helpbox.objectSpec(a.object, { build = true })
+        else
+          local button = a.buttons and (a.buttons[a.state or 1] or a.buttons[1])
+          spec = helpbox.commandSpec(button, a.toggle and "Toggle" or (a.target and "Targeted") or "Instant")
+        end
+        if spec then
+          spec.anchor = helpbox.siteAnchor(s.root:find("abilities.helpSite0"))
+        end
+        return spec
+      end)
+    end)
+    stage:on("leave", function()
+      helpbox.leave(stage)
+    end)
   end
   local ready = (a.ready or 0) >= 1 and a.usable ~= false
   s.abilityReady = ready
@@ -373,6 +403,7 @@ end
 
 -- one type selected: its portrait and name
 local function showType(o)
+  s.shownTemplate = o.template   -- (E182 12-07) the portrait's tooltip
   local t = templateOf(o.template)
   local portrait = atDepth(s.root:child("portrait"), 3)
   if portrait and t and t.portrait and portrait.image ~= t.portrait then
@@ -414,6 +445,121 @@ local function showSingle(o)
   end
 end
 
+-- OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; PT6-C2 / R47D-10, B207C0 -> AEF420, E2) an ore
+-- node selected alone: its ore left of its MaximumGatheredValue, "%d / %d" (money), "(Depleted)" (APT:OreNodeDepleted) at none;
+-- anything else hides it (a miner too: the original's panel shows no load; its overhead bar does, 528500)
+local function showOre(o)
+  local clip = s.root:child("oreRemaining")
+  if not clip then
+    return
+  end
+  local ore = o and o.ore
+  if clip.visible ~= (ore ~= nil) then
+    clip.visible = ore ~= nil
+  end
+  local field = ore and atDepth(clip, 1)
+  if field and field.kind == "text" then
+    local text = ore.left > 0 and string.format("%d / %d", ore.left, ore.max) or (ui.string("APT:OreNodeDepleted") or "(Depleted)")
+    if field.text ~= text then
+      field.text = text
+    end
+  end
+  s.oreText = ore and field and field.text or nil
+end
+
+-- (E182 12-07, PT6-C4 / R47D-11; B20DD0 -> B20C90 -> SetAmmo(ClipSize, left), E2; the screenshots 01 / 06, E3) the local player's
+-- unit with a weapon of RETURN_TO_BASE reload, selected alone (game.object's ammo): over the panel's health bar, its clip as pips
+-- up to UnitOverlayIconSettings' AmmoPipRange (AmmoPipFrame, the shots left with an AmmoPip in; AmmoPipScale, a unit apart: 06),
+-- else a grey bar of the shots left (01). The movie's own AmmoPip clip shows nothing (its script drew them, E0): done here, its
+-- sizes and the bar's greys measured on 01 / 06 (STAND-IN)
+local AMMO_GREYS = { 0x6E6E6E, 0xAFAFAF, 0xABABAB, 0x737373 }
+local function showAmmo(o)
+  local ammo = o and o.ammo
+  local health = s.root:child("healthBar")
+  local holder = s.ammoHolder
+  if not holder or not holder.alive then
+    holder = s.root:attach("AmmoPip", "e182ammo", 400)
+    s.ammoHolder, s.ammoKey = holder, nil
+  end
+  if not holder then
+    return
+  end
+  local icons = game.overlayIcons and game.overlayIcons()
+  local key = ammo and health and icons and string.format("%d/%d", ammo.clip, ammo.left) or ""
+  if key == s.ammoKey then
+    return
+  end
+  s.ammoKey = key
+  holder:clearLines()
+  for _, p in ipairs(s.ammoPips or {}) do
+    if p.alive then
+      p:remove()
+    end
+  end
+  s.ammoPips, s.ammoShown = {}, nil
+  holder.visible = key ~= ""
+  if key == "" then
+    return
+  end
+  local x0, y0, x1 = health:localBounds()
+  if not x0 then
+    holder.visible = false
+    return
+  end
+  holder.x, holder.y = x0, y0
+  if ammo.clip > (icons.range or 10) then
+    local w = (x1 - x0) * math.max(0, math.min(1, ammo.left / ammo.clip))
+    for i, c in ipairs(AMMO_GREYS) do
+      if w > 0 then
+        holder:drawLine({ 0, i - 4.5, w, i - 4.5 }, c, 1)
+      end
+    end
+    s.ammoShown = { clip = ammo.clip, left = ammo.left, kind = "bar" }
+    return
+  end
+  local k = icons.scale or 1
+  local fw, fh = (icons.frameWidth or 0) * k, (icons.frameHeight or 0) * k
+  local pw, ph = (icons.pipWidth or 0) * k, (icons.pipHeight or 0) * k
+  for i = 1, ammo.clip do
+    local x = (i - 1) * (math.max(fw, pw) + k)
+    local frame = icons.frame and holder:attach("AmmoPip", "frame" .. i, i * 2)
+    if frame then
+      frame.image = icons.frame
+      frame.scaleX, frame.scaleY, frame.x, frame.y = fw / 100, fh / 100, x, -1 - fh
+      s.ammoPips[#s.ammoPips + 1] = frame
+    end
+    local pip = i <= ammo.left and icons.pip and holder:attach("AmmoPip", "pip" .. i, i * 2 + 1)
+    if pip then
+      pip.image = icons.pip
+      pip.scaleX, pip.scaleY = pw / 100, ph / 100
+      pip.x, pip.y = x + (fw - pw) / 2, -1 - fh + (fh - ph) / 2
+      s.ammoPips[#s.ammoPips + 1] = pip
+    end
+  end
+  s.ammoShown = { clip = ammo.clip, left = ammo.left, kind = "pips", pips = math.min(ammo.left, ammo.clip) }
+end
+
+-- (E182 12-07, PT6-C1) the portrait's tooltip (01 / 06): the type shown (UnitTitle, HelpUnitTypeDescription, UnitDescription), the
+-- box's top right at the panel's portraitHelpSite; the portrait listened to anew whenever the panel's state places it anew
+local function hookPortrait()
+  local p = s.root:child("portrait")
+  if not p or p.id == s.portraitHooked then
+    return
+  end
+  s.portraitHooked = p.id
+  p:on("enter", function()
+    helpbox.enter(p, function()
+      local spec = s and s.shownTemplate and helpbox.objectSpec(s.shownTemplate)
+      if spec then
+        spec.anchor = helpbox.siteAnchor(s.root:child("portraitHelpSite"))
+      end
+      return spec
+    end)
+  end)
+  p:on("leave", function()
+    helpbox.leave(p)
+  end)
+end
 function selection.update(ms)
   if not s or not s.root.alive or not game.inGame() then
     return
@@ -441,8 +587,28 @@ function selection.update(ms)
     s.flags = #flags > 0 or nil
   end
   if #ids == 0 then
+    -- OpenCNC (E182 12-07, PT6-C2 / R47D-10) an ore node selected alone (nobody's): its portrait, name, health and ore left (B207C0
+    -- gives the panel the selected object's, E2); nothing to order
+    local selected = game.selection()
+    local node = #selected == 1 and game.object(selected[1]) or nil
+    if node and node.ore then
+      s.subgroups, s.subKey, s.lead = {}, nil, nil
+      setState("_singleUnit")
+      showType(node)
+      showSingle(node)
+      showOre(node)
+      showAmmo(nil)
+      hookPortrait()
+      showAbility(nil)
+      for _, b in pairs(s.commands) do
+        showCommand(b, false, false)
+      end
+      s.enabled = {}
+      return
+    end
     s.subgroups, s.subKey, s.lead = {}, nil, nil
     setState("_hide")
+    showAmmo(nil)   -- (E182 12-07)
     showAbility(nil)
     for _, b in pairs(s.commands) do
       showCommand(b, false, false)
@@ -530,6 +696,10 @@ function selection.update(ms)
     end
   end
   showAbility(ability)
+  -- (E182 12-07, the interface package) the panel's ore and ammo, the portrait's tooltip
+  showOre(#ids == 1 and objects[1] or nil)
+  showAmmo(#ids == 1 and objects[1] or nil)
+  hookPortrait()
   -- the orders: for units (what has a stance); (R11.3) reverse move when one of them can drive backwards; the waypoint
   -- mode button lit while it is on
   local stance = first.stance
@@ -728,4 +898,13 @@ function selection.name()
   return name and name.kind == "text" and name.text or nil
 end
 
+-- (E182 12-07, for tests) the panel's ammo shown: { clip, left, kind ("pips" / "bar"), pips }, nil none; the ore text shown, nil none
+function selection.ammoShown()
+  return s and s.ammoShown
+end
+
+function selection.oreText()
+  local clip = s and s.root:child("oreRemaining")
+  return clip and clip.visible and s.oreText or nil
+end
 return selection

@@ -40,6 +40,8 @@
 #include "GameClient/RA3Apt.h"
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3UI.h"
+#include "GameClient/Display.h"			// (E182 12-07, the interface package: the overhead ammo pips)
+#include "GameClient/RA3UIData.h"
 #include "gfxprogram.h"
 #include "gfxtypes.h"
 
@@ -251,6 +253,52 @@ public:
 		submit(tex, DRAW);
 	}
 
+	// OpenCNC (E182 12-07, the interface package) the size of what text() drew last
+	virtual bool lastTextSize(float &width, float &height) const override
+	{
+		width = m_lastTextWidth;
+		height = m_lastTextHeight;
+		return m_lastTextKnown;
+	}
+
+	// OpenCNC (E182 12-07, the interface package: R47D-11, the overhead ammo pips: RA3UIData::overlayDrawer) a part of a texture over
+	// the scene, outside the interface's frame: in the window's pixels (its size given), no mask, no layer, its colours
+	void overlay(const Sage::Asset *texture, const float uv[4], const float box[4], uint32_t argb, unsigned width, unsigned height)
+	{
+		const Atlas &a = atlas(texture);
+		if (!a.texture || width < 2 || height < 2)
+			return;
+		const unsigned savedWidth = m_width, savedHeight = m_height, savedLevel = m_level;
+		const bool savedLayer = m_inLayer, savedGray = m_gray;
+		m_width = width;
+		m_height = height;
+		m_level = 0;
+		m_inLayer = false;
+		m_gray = false;
+		const float xs[4] = {box[0], box[2], box[2], box[0]}, ys[4] = {box[1], box[1], box[3], box[3]};
+		const float us[4] = {uv[0], uv[2], uv[2], uv[0]}, vs[4] = {uv[1], uv[1], uv[3], uv[3]};
+		static const int CORNERS[6] = {0, 1, 2, 0, 2, 3};
+		m_vertices.resize(6);
+		for (int k = 0; k < 6; ++k)
+		{
+			GpuVertex &g = m_vertices[k];
+			const int c = CORNERS[k];
+			g.x = xs[c];
+			g.y = ys[c];
+			g.z = 0;
+			g.rhw = 1.0f;
+			g.color = argb;
+			g.u = us[c] / a.width;
+			g.v = vs[c] / a.height;
+		}
+		submit(a.texture, DRAW);
+		m_width = savedWidth;
+		m_height = savedHeight;
+		m_level = savedLevel;
+		m_inLayer = savedLayer;
+		m_gray = savedGray;
+	}
+
 	virtual void grayscale(bool on) override
 	{
 		m_gray = on;
@@ -403,6 +451,7 @@ public:
 	virtual void text(const UnicodeString &text, const AsciiString &font, float height, uint32_t color, float x0, float y0,
 	                  float x1, float y1, unsigned align, bool wrap, unsigned style) override
 	{
+		m_lastTextKnown = false;	// (E182 12-07: lastTextSize)
 		if (!TheDisplayStringManager || !TheFontLibrary || height < 1)
 			return;
 		// (R10.7) the language's fonts for the interface's (the locale stream's FontSubstitution: the Chinese data's
@@ -446,6 +495,14 @@ public:
 		}
 		it->second.used = m_frame;
 		DisplayString *s = it->second.string;
+		// OpenCNC (E182 12-07, the interface package: the tooltip's blocks sized to their text) its size as drawn (its lines wrapped)
+		{
+			Int drawnWidth = 0, drawnHeight = 0;
+			s->getSize(&drawnWidth, &drawnHeight);
+			m_lastTextWidth = static_cast<float>(drawnWidth);
+			m_lastTextHeight = static_cast<float>(drawnHeight);
+			m_lastTextKnown = true;
+		}
 		// (R10.7: the rectangle is inside the field's gutter already)
 		float x = x0;
 		const float textWidth = static_cast<float>(s->getWidth());
@@ -637,6 +694,8 @@ private:
 	VK8_Texture m_layerTexture = 0;
 	bool m_inLayer = false;
 	bool m_gray = false;		///< (R10.12) the textured triangles in shades of grey (grayscale)
+	bool m_lastTextKnown = false;	///< (E182 12-07) lastTextSize: what text() drew last
+	float m_lastTextWidth = 0, m_lastTextHeight = 0;
 	unsigned m_savedLevel = 0;
 	bool m_savedStencilCleared = false;
 	unsigned m_frame = 0;
@@ -654,6 +713,13 @@ void forgetAtlases(const std::unordered_set<const Sage::Asset *> &going)
 	g_canvas.forgetAtlases(going);
 }
 const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetAtlases), true);
+/// OpenCNC (E182 12-07, the interface package: R47D-11) the drawables' overhead ammo pips (Drawable.cpp): RA3UIData::overlayDrawer
+void drawOverlay(const Sage::Asset *texture, const float uv[4], const float box[4], uint32_t argb)
+{
+	if (texture && VK8_IsReady() && TheDisplay)
+		g_canvas.overlay(texture, uv, box, argb, TheDisplay->getWidth(), TheDisplay->getHeight());
+}
+const bool s_overlay = (RA3UIData::overlayDrawer = &drawOverlay, true);
 
 /// (R7.7) the game's fonts (Misc.big: data\fonts\*.ttf, RefPack-compressed) for this process only, so that the
 /// interface's text fields get them by name: Red Alert Extended, Lucida Sans (and Demibold, Unicode), Courier New.

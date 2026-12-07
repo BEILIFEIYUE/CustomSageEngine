@@ -1,0 +1,37 @@
+# The interface package no. 6 (E182 12-07; claude_docs/pkg_ui_1206.md; R47D-8 production rows, R47D-10 cargo, R47D-11 ammo;
+# r47_result_D-cont 1.2 / 1.4 / 1.5, E2: 5282A0, 528500, 528680; the user's screenshots 12-06 01 / 02 / 06, E3):
+# Data/Lua/tests/game/uibars.lua reads game.object(id).bars (the rows drawn under a health bar, RA3UIData::overheadRows): the yard
+# building (MAIN under way, OTHER idle), the war factory (one VEHICLE row), the enemy's yard (none: only the local player's);
+# a miner loaded with 250 (full: DeliveryCapacity 250), then 60 (0.24), the enemy's miner (anyone's); the ore node full, emptied
+# (0.05: never less); the Vindicator (pips, clip 2), the Apollo (a bar, clip 90), the enemy's Apollo (none). With graphics: every
+# health bar on, three tanks at 80 / 50 / 20 % (the health bar's green, yellow, red: 51A9D0), pictures bars_all / bars_ore_empty.
+# The client only: what the scenario does to them is its own set-up.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: find node OreNode near start 0 0
+0: money 20000
+0: spawn wf me AlliedWarFactory near start 450 0 facing 0
+0: spawn m1 me AlliedMiner near start 250 350 facing 0
+0: spawn em enemy SovietMiner near start 330 350 facing 0
+0: spawn ecy enemy SovietConstructionYard near start 900 600 facing 0
+0: spawn vd me AlliedAntiGroundAircraft near start 150 500 facing 0
+0: spawn ap me AlliedFighterAircraft near start 230 500 facing 0
+0: spawn eap enemy AlliedFighterAircraft near start 310 500 facing 0
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start 100 650 facing 0
+0: spawn t2 me AlliedAntiVehicleVehicleTech1 near start 180 650 facing 0
+0: spawn t3 me AlliedAntiVehicleVehicleTech1 near start 260 650 facing 0
+0: everyone stance HOLD_FIRE
+1: t1 health 80
+1: t2 health 50
+1: t3 health 20
+1: camera t2
+1: camera zoom 0.7
+5: m1 cargo 250
+5: em cargo 250
+10: cy build AlliedPowerPlant
+300: m1 cargo 60
+600: node ore 0
+0: lua tests.game.uibars
+1500: quit

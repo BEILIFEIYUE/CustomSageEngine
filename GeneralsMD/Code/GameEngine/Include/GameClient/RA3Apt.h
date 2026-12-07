@@ -113,6 +113,9 @@ public:
 	/// (R10.12) the textured triangles drawn from now on in shades of grey (their brightness), on false in their colours
 	/// again: the game's images in a RenderImageDisabled clip (a command button that cannot be used)
 	virtual void grayscale(bool on) {}
+	/// OpenCNC (E182 12-07, the interface package: the tooltip's blocks sized to their text) the size (window pixels) of what the
+	/// last call of text drew, its lines wrapped; false: not known
+	virtual bool lastTextSize(float &width, float &height) const { return false; }
 	/// (R7.7) what is drawn until endLayer goes into a picture of the window's size instead (a clip placed in 3D: drawn
 	/// flat, then put in the window in perspective); false if the device cannot (it is then drawn as it is)
 	virtual bool beginLayer() { return false; }
@@ -195,6 +198,9 @@ struct RA3AptObject
 	uint32_t textColor = 0;						///< (R7.7) an edit text's colour instead of its own (ARGB; 0: its own)
 	std::string font;							///< (R7.7) an edit text's font instead of its own ("": its own)
 	float fontHeight = 0;						///< (R7.7) ... and its height (0: its own)
+	/// OpenCNC (E182 12-07, the interface package) an edit text: how tall its text came out when last drawn (its lines wrapped, the
+	/// gutter's 2 above and below with it), in its own units; -1: not drawn yet (hud/helpbox.lua sizes its blocks by it)
+	mutable float textHeight = -1;
 	/// (R7.7) a line a script drew over what an object shows (a graph's: drawLine)
 	struct Line
 	{

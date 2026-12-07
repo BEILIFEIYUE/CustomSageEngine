@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 界面包（E182 设计 / E193 ui，施工计划第 5 号；试玩 12-06 问题 11–14，R47D-8..12）：提示框、头顶生产 / 货 / 弹药条、血条按血量三色、面板矿量 / 弹药
+- **现象**（用户试玩 12-06 问题 11–14）：按钮没有提示框；矿车 / 矿点看不出矿量；建造中用的是将军的蓝青血条，没有原版的生产进度条；飞机看不出载弹量。
+- **原因**：原版有、我们一直没做（都不是原版 bug）：helpbox 影片没加载、没有拼框代码（PT6-C1）；头顶条栈 5389D0 只做了血条，颜色还是将军的（PT6-C3b）；生产条 5282A0、货条 528500、弹药行 528680 没做；面板的 oreRemaining 一直藏着，SetAmmo 没接。
+- **改动**（只改客户端；1 个开关 GGC_RA3_HUD_BARS_OLD，=1 时头顶画法同 HEAD；Lua 不挂开关；14 个文件只插不删，另加 3 个新 Lua；不加池类（790）、不加模板、不改存档）：
+  - 提示框：新文件 hud/helpbox.lua，把原版 helpbox 影片装进 TacticalHUD 的 main.helpBox 层。块按截图次序排：标题；前提未满足时列需求，否则费用和建造时间同一行（钱不够费用变红）；类型；说明；电表单独一块。延迟按 ToolTipDelay 毫秒墙钟计。commandbar / selection / powers / energy 接悬停。文字运行时从资产读（RA3UIData::objectHelp / upgradeHelp）。game.template 和 game.commands 加了提示用的字段；RA3Apt 编辑框画完记下 textHeight。
+  - 头顶条（Drawable.cpp ra3DrawBars）：血条只看血量比例（≥2/3 绿、≥1/3 黄、其余红，三行色）。血条下每隔 1px 依次画：生产条（本地玩家每种队列一条，蓝）；货条（矿车 = 载货 / DeliveryCapacity；矿点 = 剩余 / 上限，至少 5 %；米黄）；弹药行（本地玩家单位的每把 RETURN_TO_BASE 武器：弹夹 > AmmoPipRange 画白灰条，否则由设备层画 AmmoPipFrame / AmmoPip 格子）。条的画法：60 % 黑底、三行、黑框四角不画。
+  - 面板：单选矿点显示"剩余 / 上限"，采空显示 (Depleted)；本地玩家的 RETURN_TO_BASE 单位，头像血条上方显示弹药格或弹药条。
+  - Weapon.h：加 const 的 ra3ShownAmmo(now)，算法同 getRemainingAmmo，但不像 getStatus() 那样写 m_status（Weapon::crc 读这个成员）。界面因此不会改逻辑状态，CRC 不受影响。
+- **新场景**：ui_help（提示框各块和次序、钱不够变红、前提块、电表、头像；面板弹药条 / 格、矿量文字和 Depleted）；ui_bars（game.object.bars：建造场两条、战车厂一条、敌方没有；矿车 250 = 满、60 = 0.24，敌方矿车也有；矿点满 / 采空 = 0.05；维护者 2 格、阿波罗 90 一条、敌方没有）。
+- **标定** e193ca4（HEAD cd549a1e5 + 本包）：ui_help 11/11、ui_bars 10/10，d 和 o 都过，CRC d = o；16 个库里的界面场景 CRC 同 e192fr1d（它们的红是 HEAD 原有的：只能开窗跑的测试在无图形下跑）；开窗截图按设计表核对了条的颜色和高度。
+- **冒烟** e193ui1（h 复用 e192fr1）：回放 0 坏（将军 8 个、m2n / m3n / m3b 同 HEAD）；新场景 ui_help / ui_bars d / o 全绿；o = h（g3 / sg / g4 / br / ax 400）CRC 0、失败行 0；d 对 h 在 g3 / g4 / br / ai / ax 上 CRC 全 0 差、失败行 0（只改画面，Weapon.h 只读访问器避开了 m_status）；m4n h = d = o；加载日志新错误 0。截图用户 12-07 目视认可。
+- **顺带查到**：(1) 无图形时调 game.options() 会崩：RA3Options::begin 去读显示模式，W3DDisplay::getDisplayModeCount 读空指针（HEAD 原来就这样）。helpbox 在无图形时不读它，延迟按 0 算。(2) 不能造的按钮是禁用的，鼠标事件传不到（RA3Apt 的命中测试跳过禁用对象），所以前提未满足的建造按钮悬停时不出提示框，原版截图 03 是会出的（rows UI6-16，未做）。
+- **记录**：claude_docs/pkg_ui_1206.md、pkg_ui_rows.txt；E182 设计，E193 施工，协调方批（12-07）。
+
 ### 红警 3 · 开火轮包（E183 设计 / E192 fire round，施工计划第 4 号；r48_result_A 一，R48T-1..4）：开火挪到所有移动之后，射点 = 这一帧移动后的位置
 - **现象**：基洛夫投弹、守护者边走边打等，射点落后一整步（基洛夫 2.0、守护者 5.33）：我们在 AI 更新（移动之前）开火；原版所有 AI 更新（相位 0）跑完、相位 2 的武器组 6F7B30 才开火，射点是本帧移动后的位置（R48T-1 坦克 7 / 7 发、R48T-2 基洛夫 x 1456.0，E3）。
 - **原因**：我们的位置在相位 2 才写（物理 / ra3MoverPose），武器组槽在 AI 更新里就开了火。

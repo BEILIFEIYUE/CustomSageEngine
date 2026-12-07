@@ -46,6 +46,7 @@
 #include <vector>
 
 namespace Sage { struct Asset; }
+class Object;	// (E182 12-07, the interface package: the overhead rows)
 
 namespace RA3UIData
 {
@@ -136,4 +137,85 @@ bool command(const char *logicCommand, Command &out);
 /// an object's command set (gameObject: its template's name), in order
 std::vector<Command> commandSet(const char *gameObject);
 
+// ---------------------------------------------------------------------------
+// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) what the tooltips and the overhead bars show,
+// read from the game's assets as the rest of this (the logic's templates are not touched: nothing is imported for this, no
+// template is added).
+// ---------------------------------------------------------------------------
+
+/// a GameObject's tooltip (the helpbox's UnitTitle, HelpUnitTypeDescription, UnitDescription, HelpPrerequisites; r47_result_D-cont
+/// 2.1, E2): its DisplayName, TypeDescription and Description (string keys: "NAME:...", "TYPE:...", "DESC:..."), its
+/// EnergyProduction; what it needs (GameDependency: every RequiredObject, one of the ObjectFilter's IncludeThings, every
+/// NeededUpgrade: the data's names); the Types of its ProductionUpdates (0 MAIN_STRUCTURE .. 6 WATERCRAFT, in the modules'
+/// order; INVALID ones left out); a miner's OreMinerBehavior DeliveryCapacity, an ore node's OreNodeBehavior
+/// MaximumGatheredValue and DeliveryAmount (0: none)
+struct ObjectHelp
+{
+	std::string displayName, typeDescription, description;
+	int energy = 0;
+	std::vector<std::string> requiredObjects, anyOfObjects, neededUpgrades;
+	std::vector<int> queues;
+	int minerCapacity = 0;
+	int nodeMaximum = 0, nodeAmount = 0;
+};
+/// gameObject: the engine's template name (or the data's); false: no such GameObject. Read once, then kept
+bool objectHelp(const char *gameObject, ObjectHelp &out);
+
+/// an UpgradeTemplate's DisplayName, Description, TypeDescription and AcquireHint (string keys); upgrade: the engine's name
+/// ("RA3_<UpgradeTemplate>") or the data's; false: none
+struct UpgradeHelp
+{
+	std::string displayName, description, typeDescription, acquireHint;
+};
+bool upgradeHelp(const char *upgrade, UpgradeHelp &out);
+
+/// UnitOverlayIconSettings (528680 reads the runtime copy's +4 AmmoPip, +8 AmmoPipFrame, +0x38 AmmoPipScale, +0x3C
+/// AmmoPipRange, E2): the asset's AmmoPipImage (+4), AmmoPipFrameImage (+8), AmmoPipScale (+56), AmmoPipRange (+60)
+struct OverlayIcons
+{
+	const Sage::Asset *ammoPip = nullptr;		///< PackedTextureImages (nullptr: none)
+	const Sage::Asset *ammoPipFrame = nullptr;
+	float ammoPipScale = 1.0f;
+	int ammoPipRange = 10;
+	bool valid = false;							///< the asset is there
+};
+const OverlayIcons &overlayIcons();
+
+/// a PackedTextureImage (or an OnDemandTextureImage): its texture and where in it (pixels: left, top, width, height); false:
+/// none, or not one of them
+bool packedImage(const Sage::Asset *image, const Sage::Asset *&texture, float rect[4]);
+/// ... by name
+bool packedImage(const char *image, const Sage::Asset *&texture, float rect[4]);
+
+/// the device's drawer of a part of a texture over the scene, in window pixels (W3DDevice's RA3AptRender sets it; nullptr: none,
+/// nothing is drawn): uv the texture's pixels (left, top, right, bottom), box the window's (x0, y0, x1, y1), its colour (ARGB)
+/// times the texture's
+typedef void (*OverlayDrawer)(const Sage::Asset *texture, const float uv[4], const float box[4], uint32_t argb);
+extern OverlayDrawer overlayDrawer;
+
+/// the rows Red Alert 3 draws under an object's health bar (5389D0's order, r47_result_D-cont 1.1, E2), as the local player
+/// sees them: PRODUCTION (5282A0: its own or, watching, anyone's; one for each queue type it has, 0..6 in order, idle ones
+/// empty), CARGO (528500: a miner's load of its DeliveryCapacity; an ore node's ore left of its MaximumGatheredValue, never
+/// less than 5 %), AMMO (528680: its own; each weapon of RETURN_TO_BASE reload: a bar of its clip when the clip is larger
+/// than AmmoPipRange, else pips)
+struct BarRow
+{
+	enum Kind { PRODUCTION, CARGO, AMMO_BAR, AMMO_PIPS };
+	Kind kind = PRODUCTION;
+	int queue = -1;				///< PRODUCTION: its queue type (0 MAIN_STRUCTURE .. 6 WATERCRAFT)
+	float ratio = 0;			///< how full (0..1)
+	int clip = 0, left = 0;		///< AMMO_*: the clip's size, the shots in it
+};
+void overheadRows(const Object *o, std::vector<BarRow> &out);
+/// the names of the queue types (0..6: "MAIN_STRUCTURE" .. "WATERCRAFT"), nullptr outside them
+const char *queueTypeName(int queue);
+
+/// (R47D-10; B207C0 -> AEF420, E2) an ore node's ore left and its MaximumGatheredValue, in money (what the selection panel shows,
+/// "left / max", "(Depleted)" at 0); false: not an ore node
+bool oreLeft(const Object *o, int &left, int &maximum);
+/// a miner's load and its DeliveryCapacity, in money; false: not a miner
+bool minerLoad(const Object *o, int &load, int &capacity);
+/// (R47D-11; B20DD0 -> B20C90, E2) the selection panel's ammo (SetAmmo): the first RETURN_TO_BASE weapon of the local player's
+/// object, its clip and the shots in it; false: none
+bool panelAmmo(const Object *o, int &clip, int &left);
 }

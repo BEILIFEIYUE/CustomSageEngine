@@ -18,6 +18,7 @@
 
 local ui = require("ui")
 local aim = require("hud.aim")
+local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the protocols' tooltips
 
 local powers = {}
 
@@ -239,12 +240,23 @@ local function setCount(n)
         if top and slot.bttn.enabled then
           top:gotoAndPlay("_show")
         end
+        -- OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip: the power's button (CommandHelpTitle: Targeted when it is
+        -- aimed, else Instant), the box beside the button (STAND-IN: the protocol bar's site is its script's, E0)
+        helpbox.enter(slot.bttn, function()
+          local b = slot.power and slot.power.button
+          local spec = helpbox.commandSpec(b, b and ((b.targets or 0) > 0 and "Targeted" or "Instant"))
+          if spec then
+            spec.anchor = helpbox.besideAnchor(slot.bttn)
+          end
+          return spec
+        end)
       end)
       slot.bttn:on("leave", function()
         local top = slot.bttn:child("RollOverTop")
         if top then
           top:gotoAndPlay("_hide")
         end
+        helpbox.leave(slot.bttn)   -- (E182 12-07)
       end)
     end
     s.slots[#s.slots + 1] = slot

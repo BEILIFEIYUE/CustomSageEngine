@@ -988,6 +988,15 @@ public:
 	Int getRA3PreAttackTotal( const Object *source, const Object *victim ) const;
 	// If we are "reloading", then m_ammoInClip is a lie.  It will say full.
 	UnsignedInt getRemainingAmmo() const { return (getStatus() == RELOADING_CLIP) ? 0 : m_ammoInClip; }
+	/// OpenCNC (E193 12-07, the interface package: the HUD's ammo rows / panel) getRemainingAmmo() as of frame `now`, without
+	/// getStatus()'s write of m_status (a mutable member Weapon::crc reads): the client never changes the logic's state. Same answer:
+	/// before the pre-attack's end or from the next shot's frame on, getStatus() is never RELOADING_CLIP; between, it is m_status
+	UnsignedInt ra3ShownAmmo(UnsignedInt now) const
+	{
+		if (now < m_whenPreAttackFinished || now >= m_whenWeCanFireAgain)
+			return m_ammoInClip;
+		return m_status == RELOADING_CLIP ? 0 : m_ammoInClip;
+	}
 	WeaponReloadType getReloadType() const { return m_template->getReloadType(); }
 	Bool getAutoReloadsClip() const { return m_template->getAutoReloadsClip(); }
 	Real getAimDelta() const { return m_template->getAimDelta(); }

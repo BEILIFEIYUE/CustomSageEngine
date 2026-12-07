@@ -293,6 +293,7 @@ void RA3AptObject::take(RA3AptObject &o)
 	textColor = o.textColor;
 	font = std::move(o.font);
 	fontHeight = o.fontHeight;
+	textHeight = o.textHeight;	// (E182 12-07)
 	lines = std::move(o.lines);
 	o.id = 0;
 	if (id && player)
@@ -2243,6 +2244,10 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			if ((c >> 24) != 0)
 				canvas.text(text, font, height, c, x0 + gutter, y0 + gutter, x1 - gutter, y1 - gutter, ch.align,
 				            ch.wordWrap || ch.multiline, style);
+			// OpenCNC (E182 12-07, the interface package: the tooltip's blocks) how tall its text came out, in its own units
+			float drawnWidth = 0, drawnHeight = 0;
+			if (object && (c >> 24) != 0 && canvas.lastTextSize(drawnWidth, drawnHeight) && scaleOf(m) > 0)
+				object->textHeight = drawnHeight / scaleOf(m) + 4.0f;
 			break;
 		}
 		default:

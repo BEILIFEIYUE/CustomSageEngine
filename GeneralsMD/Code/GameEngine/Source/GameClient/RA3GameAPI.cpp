@@ -514,6 +514,54 @@ int gObject(lua_State *L)
 	AsciiString shown;
 	shown.translate(o->getTemplate()->getDisplayName());
 	setString(L, "displayName", shown.str());
+	// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) the rows Red Alert 3 draws under its health bar,
+	// as the local player sees them ("bars": { kind ("production", "cargo", "ammoBar", "ammoPips"), queue, ratio, clip, left }:
+	// RA3UIData::overheadRows, 5282A0 / 528500 / 528680, E2); an ore node's ore left ("ore": { left, max }, money: the selection
+	// panel's, B207C0); a miner's load ("load": { now, max }); the panel's ammo ("ammo": { clip, left }: B20C90)
+	{
+		std::vector<RA3UIData::BarRow> rows;
+		RA3UIData::overheadRows(o, rows);
+		static const char *const KINDS[] = {"production", "cargo", "ammoBar", "ammoPips"};
+		lua_createtable(L, static_cast<int>(rows.size()), 0);
+		for (size_t k = 0; k < rows.size(); ++k)
+		{
+			const RA3UIData::BarRow &r = rows[k];
+			lua_createtable(L, 0, 5);
+			setString(L, "kind", KINDS[r.kind]);
+			if (const char *q = RA3UIData::queueTypeName(r.queue))
+				setString(L, "queue", q);
+			setNumber(L, "ratio", r.ratio);
+			if (r.kind == RA3UIData::BarRow::AMMO_BAR || r.kind == RA3UIData::BarRow::AMMO_PIPS)
+			{
+				setInteger(L, "clip", r.clip);
+				setInteger(L, "left", r.left);
+			}
+			lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+		}
+		lua_setfield(L, -2, "bars");
+		int a = 0, b = 0;
+		if (RA3UIData::oreLeft(o, a, b))
+		{
+			lua_createtable(L, 0, 2);
+			setInteger(L, "left", a);
+			setInteger(L, "max", b);
+			lua_setfield(L, -2, "ore");
+		}
+		if (RA3UIData::minerLoad(o, a, b))
+		{
+			lua_createtable(L, 0, 2);
+			setInteger(L, "now", a);
+			setInteger(L, "max", b);
+			lua_setfield(L, -2, "load");
+		}
+		if (RA3UIData::panelAmmo(o, a, b))
+		{
+			lua_createtable(L, 0, 2);
+			setInteger(L, "clip", a);
+			setInteger(L, "left", b);
+			lua_setfield(L, -2, "ammo");
+		}
+	}
 	pushPowers(L, o);
 	lua_setfield(L, -2, "powers");
 	// (multi-game 1.3.4) a Command & Conquer 3 squad: its members (IDs); a member: its squad
@@ -711,6 +759,16 @@ int gCommands(lua_State *L)
 			RA3UIData::Command rc;
 			if (RA3UIData::command(b->getName().str() + 6, rc) && !rc.states.empty() && !rc.states[0].image.empty())
 				setString(L, "image", rc.states[0].image.c_str());
+			// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
+			// time (seconds)
+			if (!rc.states.empty())
+			{
+				setString(L, "title", rc.states[0].title.c_str());
+				setString(L, "description", rc.states[0].description.c_str());
+				setString(L, "typeDescription", rc.states[0].typeDescription.c_str());
+			}
+			if (u && owner)
+				setNumber(L, "buildTime", u->calcTimeToBuild(owner) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
 		}
 		setInteger(L, "cost", cost);
 		setBool(L, "available", why == nullptr);
@@ -856,6 +914,91 @@ int gTemplate(lua_State *L)
 		setString(L, "unitIntro", t->getRA3UnitIntroVideo().str());
 	if (!t->getRA3UnitIntroAudio().isEmpty())
 		setString(L, "unitIntroAudio", t->getRA3UnitIntroAudio().str());
+	// OpenCNC (E182 12-07, the interface package: PT6-C1, R47D-12) what its tooltip shows (RA3UIData::objectHelp, read from the
+	// asset: string keys, the interface looks them up): typeDescription, description, energy (EnergyProduction); prerequisites
+	// (GameDependency: { name, displayName (an object's) or key (an upgrade's string key), met: the local player has it now });
+	// prereqMet: every ProductionPrerequisite of the template is met for the local player (isSatisfied)
+	{
+		RA3UIData::ObjectHelp help;
+		if (RA3UIData::objectHelp(t->getName().str(), help))
+		{
+			if (!help.typeDescription.empty())
+				setString(L, "typeDescription", help.typeDescription.c_str());
+			if (!help.description.empty())
+				setString(L, "description", help.description.c_str());
+			setInteger(L, "energy", help.energy);
+			lua_newtable(L);
+			lua_Integer n = 0;
+			auto object = [&](const std::string &name)
+			{
+				const std::string engine = Sage::objectName(name);
+				const ThingTemplate *pt = TheThingFactory ? TheThingFactory->findTemplate(AsciiString(engine.c_str()), FALSE) : nullptr;
+				Int count = 0;
+				if (me && pt)
+					me->countObjectsByThingTemplate(1, &pt, TRUE, &count, TRUE);
+				AsciiString shownName;
+				if (pt)
+					shownName.translate(pt->getDisplayName());
+				lua_createtable(L, 0, 3);
+				setString(L, "name", engine.c_str());
+				setString(L, "displayName", pt ? shownName.str() : engine.c_str());
+				setBool(L, "met", count > 0);
+				lua_rawseti(L, -2, ++n);
+			};
+			for (const std::string &name : help.requiredObjects)
+				object(name);
+			for (const std::string &name : help.anyOfObjects)
+				object(name);
+			for (const std::string &name : help.neededUpgrades)
+			{
+				const std::string engine = Sage::definitionPrefix() + name;
+				const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(engine.c_str()) : nullptr;
+				RA3UIData::UpgradeHelp uh;
+				lua_createtable(L, 0, 3);
+				setString(L, "name", engine.c_str());
+				if (RA3UIData::upgradeHelp(name.c_str(), uh) && !uh.displayName.empty())
+					setString(L, "key", uh.displayName.c_str());
+				setBool(L, "met", me && u && me->hasUpgradeComplete(u));
+				lua_rawseti(L, -2, ++n);
+			}
+			lua_setfield(L, -2, "prerequisites");
+		}
+		Bool met = TRUE;
+		for (Int k = 0; me && k < t->getPrereqCount(); ++k)
+			met = met && t->getNthPrereq(k)->isSatisfied(me);
+		setBool(L, "prereqMet", met != FALSE);
+	}
+	return 1;
+}
+
+/// OpenCNC (E182 12-07, the interface package: PT6-C4 / R47D-11) game.overlayIcons() -> UnitOverlayIconSettings' ammo pips (the
+/// selection panel draws them as the heads-up rows do): { range (AmmoPipRange), scale (AmmoPipScale), pip, frame (the
+/// PackedTextureImages' names), pipWidth, pipHeight, frameWidth, frameHeight (their pixels) }; nil without it
+int gOverlayIcons(lua_State *L)
+{
+	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
+	if (!icons.valid)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 8);
+	setInteger(L, "range", icons.ammoPipRange);
+	setNumber(L, "scale", icons.ammoPipScale);
+	const Sage::Asset *texture = nullptr;
+	float r[4];
+	if (RA3UIData::packedImage(icons.ammoPip, texture, r))
+	{
+		setString(L, "pip", icons.ammoPip->instanceName());
+		setNumber(L, "pipWidth", r[2]);
+		setNumber(L, "pipHeight", r[3]);
+	}
+	if (RA3UIData::packedImage(icons.ammoPipFrame, texture, r))
+	{
+		setString(L, "frame", icons.ammoPipFrame->instanceName());
+		setNumber(L, "frameWidth", r[2]);
+		setNumber(L, "frameHeight", r[3]);
+	}
 	return 1;
 }
 
@@ -4030,6 +4173,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"hasUpgrade", gHasUpgrade},
 	{"pick", gPick},
 	{"template", gTemplate},
+	{"overlayIcons", gOverlayIcons},		// (E182 12-07)
 	{"toScreen", gToScreen},
 	{"canPlace", gCanPlace},
 	{"canUnpack", gCanUnpack},

@@ -76,6 +76,7 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3HotKeys.h"
+#include "GameClient/RA3UIData.h"	// (E182 12-07, the interface package: the overhead rows, the ammo pips)
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GlobalLanguage.h"
@@ -4024,6 +4025,133 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 }
 
 // ------------------------------------------------------------------------------------------------
+// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; r47_result_D-cont 1, E2; the user's screenshots
+// 12-06 01 / 02 / 06, E3) Red Alert 3's overhead bars (5389D0's stack): the health bar by its ratio alone (51A9D0: from 2/3 green,
+// from 1/3 yellow, else red; building, unpacking, disabled, low power change nothing: R47D-9), then under it, a pixel apart and
+// as wide and high, the rows RA3UIData::overheadRows gives: production (5282A0, R47D-8), a miner's load or an ore node's ore
+// (528500, R47D-10), ammo (528680, R47D-11: a bar, or pips of UnitOverlayIconSettings' images). The client only (nothing of the
+// logic changes: 0 CRC). GGC_RA3_HUD_BARS_OLD=1: as before (Zero Hour's health bar and colours, blue to cyan while building or
+// disabled, none of the rows)
+// ------------------------------------------------------------------------------------------------
+static Bool ra3HudBarsOn()
+{
+	static const Bool old = getenv("GGC_RA3_HUD_BARS_OLD") && getenv("GGC_RA3_HUD_BARS_OLD")[0] == '1';
+	return TheGlobalData->m_ra3Only && !old;
+}
+
+namespace
+{
+
+const Int RA3_BAR_HEIGHT = 5;		// (52EA60: 5 high; a pixel of black, three of colour, a pixel of black: 01 / 02 / 06)
+
+/// a bar (523B90 / 524020 / 524370 / 5246C0), as the screenshots 09 / 02 / 01 show it pixel by pixel (E3): its frame a pixel of
+/// black on each side, not at the corners; inside it three rows, the top and the bottom one a pixel shorter at each end (those end
+/// pixels black: a rounded end), the middle one the inside's whole width; each 60 % black (0x9A000000) under, as much of it as it is
+/// full in its colour (rows: the top's, the middle's, the bottom's; a taller bar: the middle colour between)
+void ra3Bar(Int x, Int y, Int w, Int h, Real ratio, const Color rows[3])
+{
+	if (w < 5 || h < 3)
+		return;
+	ratio = ratio < 0.0f ? 0.0f : ratio > 1.0f ? 1.0f : ratio;
+	const Int inner = w - 2;
+	const Int fill = REAL_TO_INT_FLOOR(inner * ratio);
+	const Color black = GameMakeColor(0, 0, 0, 255), shade = GameMakeColor(0, 0, 0, 0x9A);
+	TheDisplay->drawFillRect(x + 1, y, w - 2, 1, black);
+	TheDisplay->drawFillRect(x + 1, y + h - 1, w - 2, 1, black);
+	TheDisplay->drawFillRect(x, y + 1, 1, h - 2, black);
+	TheDisplay->drawFillRect(x + w - 1, y + 1, 1, h - 2, black);
+	for (Int r = 0; r < h - 2; ++r)
+	{
+		const Bool edge = r == 0 || r == h - 3;
+		const Int from = x + 1 + (edge ? 1 : 0), length = inner - (edge ? 2 : 0);
+		if (edge)
+		{
+			TheDisplay->drawFillRect(x + 1, y + 1 + r, 1, 1, black);
+			TheDisplay->drawFillRect(x + w - 2, y + 1 + r, 1, 1, black);
+		}
+		TheDisplay->drawFillRect(from, y + 1 + r, length, 1, shade);
+		const Int part = min(fill - (edge ? 1 : 0), length);
+		if (part > 0)
+			TheDisplay->drawFillRect(from, y + 1 + r, part, 1, rows[r == 0 ? 0 : r == h - 3 ? 2 : 1]);
+	}
+}
+
+/// 51EAE0: the clip's AmmoPipFrames, the first `left` of them with an AmmoPip in, AmmoPipScale big, a pixel (scaled) apart, all
+/// narrowed to the bar's width when wider; the row's height (0: not drawn: no images, no drawer). STAND-IN: 51EAE0 also scales them
+/// by the interface's size (1 / display vt+0xEC x 51A3B0, E0); ours are drawn at the images' size
+Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
+{
+	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
+	const Sage::Asset *frameTexture = nullptr, *pipTexture = nullptr;
+	float fr[4], pr[4];
+	if (!RA3UIData::overlayDrawer || clip <= 0 || !RA3UIData::packedImage(icons.ammoPipFrame, frameTexture, fr) ||
+	    !RA3UIData::packedImage(icons.ammoPip, pipTexture, pr))
+		return 0;
+	Real k = icons.ammoPipScale;
+	Real fw = fr[2] * k, fh = fr[3] * k, pw = pr[2] * k, ph = pr[3] * k, gap = k;
+	Real cw = max(fw, pw), ch = max(fh, ph);
+	const Real total = clip * cw + (clip - 1) * gap;
+	if (total > barWidth && total > 0)
+	{
+		const Real f = barWidth / total;
+		fw *= f, fh *= f, pw *= f, ph *= f, cw *= f, ch *= f, gap *= f;
+	}
+	const Real top = y + gap;
+	for (Int i = 0; i < clip; ++i)
+	{
+		const Real cx = x + i * (cw + gap);
+		const float fuv[4] = {fr[0], fr[1], fr[0] + fr[2], fr[1] + fr[3]};
+		const float fbox[4] = {cx + (cw - fw) * 0.5f, top + (ch - fh) * 0.5f, cx + (cw + fw) * 0.5f, top + (ch + fh) * 0.5f};
+		RA3UIData::overlayDrawer(frameTexture, fuv, fbox, 0xFFFFFFFFu);
+		if (i < left)
+		{
+			const float puv[4] = {pr[0], pr[1], pr[0] + pr[2], pr[1] + pr[3]};
+			const float pbox[4] = {cx + (cw - pw) * 0.5f, top + (ch - ph) * 0.5f, cx + (cw + pw) * 0.5f, top + (ch + ph) * 0.5f};
+			RA3UIData::overlayDrawer(pipTexture, puv, pbox, 0xFFFFFFFFu);
+		}
+	}
+	return static_cast<Int>(ceilf(gap + ch));
+}
+
+/// the health bar and the rows under it (the health bar's own test before: seen, selected or under the mouse)
+void ra3DrawBars(const Object *obj, const IRegion2D *region)
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const Real health = body ? body->getHealth() : 0.0f, maxHealth = body ? body->getMaxHealth() : 0.0f;
+	// (as before: none at no health or none at all; 52EEA0 draws none for a maximum of 0)
+	if (maxHealth <= 0.0f || health <= 0.0f)
+		return;
+	static const Color GREEN[3] = {GameMakeColor(205, 255, 205, 255), GameMakeColor(0, 255, 0, 255), GameMakeColor(77, 180, 3, 255)};
+	static const Color YELLOW[3] = {GameMakeColor(254, 254, 202, 255), GameMakeColor(253, 193, 1, 255), GameMakeColor(184, 97, 2, 255)};
+	static const Color RED[3] = {GameMakeColor(255, 203, 203, 255), GameMakeColor(255, 79, 79, 255), GameMakeColor(182, 0, 0, 255)};
+	static const Color BLUE[3] = {GameMakeColor(201, 237, 253, 255), GameMakeColor(1, 166, 255, 255), GameMakeColor(0, 118, 181, 255)};
+	static const Color ORE[3] = {GameMakeColor(255, 255, 198, 255), GameMakeColor(255, 255, 6, 255), GameMakeColor(128, 128, 0, 255)};
+	static const Color WHITE[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(200, 200, 200, 255), GameMakeColor(150, 150, 150, 255)};
+	const Real ratio = health / maxHealth;
+	const Int x = region->lo.x, w = region->hi.x - region->lo.x;
+	Int y = region->lo.y;
+	// (BEC2C0 / BEC2BC: the floats 2/3 and 1/3, compared with >=)
+	ra3Bar(x, y, w, RA3_BAR_HEIGHT, ratio, ratio >= 2.0f / 3.0f ? GREEN : ratio >= 1.0f / 3.0f ? YELLOW : RED);
+	y += RA3_BAR_HEIGHT + 1;
+	if (obj->isEffectivelyDead())
+		return;
+	std::vector<RA3UIData::BarRow> rows;
+	RA3UIData::overheadRows(obj, rows);
+	for (const RA3UIData::BarRow &r : rows)
+	{
+		if (r.kind == RA3UIData::BarRow::AMMO_PIPS)
+		{
+			y += ra3Pips(x, y, w, r.clip, r.left);
+			continue;
+		}
+		const Color *c = r.kind == RA3UIData::BarRow::PRODUCTION ? BLUE : r.kind == RA3UIData::BarRow::CARGO ? ORE : WHITE;
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, c);
+		y += RA3_BAR_HEIGHT + 1;
+	}
+}
+
+} // namespace
+// ------------------------------------------------------------------------------------------------
 /** Draw health bar information for drawable */
 // ------------------------------------------------------------------------------------------------
 void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
@@ -4058,6 +4186,13 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 			return;
 		}
 
+		// OpenCNC (E182 12-07, the interface package: R47D-8 .. -11) Red Alert 3's bars (ra3DrawBars above); GGC_RA3_HUD_BARS_OLD=1:
+		// Zero Hour's, as before
+		if (ra3HudBarsOn())
+		{
+			ra3DrawBars(obj, healthBarRegion);
+			return;
+		}
 		// get body module of object
 		BodyModuleInterface *body = obj->getBodyModule();
 

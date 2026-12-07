@@ -337,6 +337,15 @@ int objectIndex(lua_State *L)
 		else
 			lua_pushstring(L, o->font.c_str());
 	}
+	// OpenCNC (E182 12-07, the interface package) an edit text's textHeight: how tall its text came out when last drawn (read only;
+	// nil: not drawn yet)
+	else if (strcmp(key, "textHeight") == 0)
+	{
+		if (o->textHeight >= 0)
+			lua_pushnumber(L, o->textHeight);
+		else
+			lua_pushnil(L);
+	}
 	else if (strcmp(key, "fontHeight") == 0)
 	{
 		if (o->fontHeight > 0)

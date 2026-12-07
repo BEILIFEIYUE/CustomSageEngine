@@ -10,6 +10,7 @@
 --
 -- energy.attach(stage) when the meter is loaded; energy.update() each frame; energy.show(production, consumption).
 
+local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the meter's tooltip
 local energy = {}
 
 local PIPS, PIP_WIDTH, PIP_HEIGHT, LOWEST_RANGE = 38, 5, 12, 1000
@@ -37,6 +38,21 @@ function energy.attach(stage)
     button.x, button.y = -3, -3
     button.scaleX = (2 * 3 + PIPS * PIP_WIDTH) / 100
     button.scaleY = (2 * 3 + PIP_HEIGHT) / 100
+    -- OpenCNC (E182 12-07, the interface package: PT6-C1; the screenshots 07 / 08, E3) its tooltip: what the base makes and uses
+    -- (HelpEnergyMeter), the box's top right at the sidebar's energyMeterHelpSite
+    local site = stage.parent and stage.parent:child("energyMeterHelpSite")
+    button:on("enter", function()
+      helpbox.enter(button, function()
+        local spec = helpbox.meterSpec()
+        if spec then
+          spec.anchor = helpbox.siteAnchor(site)
+        end
+        return spec
+      end)
+    end)
+    button:on("leave", function()
+      helpbox.leave(button)
+    end)
   end
   return true
 end
