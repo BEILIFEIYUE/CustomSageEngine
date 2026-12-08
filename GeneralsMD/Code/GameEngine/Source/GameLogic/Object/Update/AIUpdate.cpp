@@ -7981,7 +7981,7 @@ void AIUpdateInterface::privateExit( Object *objectToExit, CommandSourceType cmd
 #endif
 	}
 
-  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) )
+  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 	// we must go thru this state (rather than calling exitObjectViaDoor directly!),
@@ -8019,7 +8019,7 @@ void AIUpdateInterface::privateExitInstantly( Object *objectToExit, CommandSourc
 #endif
 	}
 
-  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) )
+  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 	// we must go thru this state (rather than calling exitObjectViaDoor directly!),
@@ -8059,7 +8059,7 @@ void AIUpdateInterface::doQuickExit( std::vector<Coord3D>* path )
 void AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourceType cmdSource )
 {
 
-  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) )
+  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 	// OpenCNC (V3 of the comparison with the original): in Red Alert 3 the player's order to let them out replaces what the
@@ -8087,7 +8087,7 @@ void AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourceTy
 void AIUpdateInterface::privateEvacuateInstantly( Int exposeStealthUnits, CommandSourceType cmdSource )
 {
 
-  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) )
+  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 

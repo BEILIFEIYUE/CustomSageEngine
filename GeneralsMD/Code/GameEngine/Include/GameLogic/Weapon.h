@@ -371,6 +371,18 @@ Bool ra3ProjectileIgnoresContactPoints( const ThingTemplate *projectile );
 enum { RA3_REACQUIRE_PRE_SHOT = 0, RA3_REACQUIRE_PER_SHOT = 1, RA3_REACQUIRE_PER_CLIP = 2, RA3_REACQUIRE_PER_ATTACK = 3,
 	RA3_REACQUIRE_PRE_FIRE = 4, RA3_REACQUIRE_POST_FIRE = 5 };
 
+/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) one victim a Delayed effect's run reaches, fixed at the hit
+/// (WeaponEffect.cpp forEachVictim): the effect, the victim (INVALID_ID: the effect's mark, that its victims were fixed), the distance and
+/// the point handed on
+struct RA3FixedVictim
+{
+	const void *effect;
+	ObjectID id;
+	Real dist;
+	Coord3D at;
+	Bool hasAt;
+};
+
 class WeaponTemplate : public MemoryPoolObject
 {
 	friend class WeaponStore;
@@ -620,6 +632,8 @@ public:
 	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: NUGGET_FRAMES) its effects now, as WeaponStore::update runs a delayed one (a
 	/// Delayed effect of 0 frames: 75B78B, none later)
 	void ra3DealNow(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus &bonus) const { dealDamageInternal(sourceID, victimID, pos, bonus, FALSE); }
+	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) whom its effects that can fix them reach now (WeaponEffect.cpp)
+	void ra3CaptureVictims(const struct WeaponHit &hit, std::vector<RA3FixedVictim> &out) const;
 	/// (8f-1: VET_PROJECTILE) the projectile its shot `index` (0: ProjectileObject's) makes from that shooter: a veteran one or `normal`
 	const ThingTemplate *ra3VetProjectile(const Object *sourceObj, Int index, const ThingTemplate *normal) const;
 	/// (8f-1: VET_PROJECTILE) every RA3VetProjectile object named (RA3Game::prepareMap imports those the engine has not got, last)
@@ -1263,6 +1277,15 @@ public:
 
 	/// a weapon's damage (its effects) at a place on a later frame (OpenCNC: public for the Delayed effect, WeaponEffect.h)
 	void setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus);
+	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) the delayed damage just set, its victims fixed (the Delayed effect)
+	void ra3FixLastDelayed(const std::vector<RA3FixedVictim> &fixed)
+	{
+		if (!m_weaponDDI.empty())
+		{
+			m_weaponDDI.back().m_ra3Fixed = fixed;
+			m_weaponDDI.back().m_ra3HasFixed = TRUE;
+		}
+	}
 
 protected:
 
@@ -1297,6 +1320,8 @@ private:
 		ObjectID m_ra3StoredTarget;
 		Coord3D m_ra3EndAt;
 		Bool m_ra3Direct;		///< (rules 4, round 24 D (d)) RA3ProjectileEnd::m_direct
+		std::vector<RA3FixedVictim> m_ra3Fixed;	///< OpenCNC (rules 4, E205 12-08, 8f-2: DELAY_VICTIMS) its victims, fixed at the hit
+		Bool m_ra3HasFixed = FALSE;
 	};
 
 	std::vector<WeaponTemplate*> m_weaponTemplateVector;

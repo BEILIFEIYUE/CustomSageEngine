@@ -870,6 +870,37 @@ void ra3BlastVictims(const WeaponHit &hit, const WeaponObjectFilter &filter, Rea
 	}
 }
 
+/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS; E204-NF1 / R44C-15: 742E30 / 74310F put a MetaImpact's delayed
+/// record whole into each victim's event queue at the hit, E1 + E2; 75B330 gives a DamageNugget's victims each a delay of its own, E1) a
+/// Delayed effect's weapon has its victims fixed at the hit: its effects that can (ra3FixesVictims) run their forEachVictim then with a
+/// recorder (s_ra3FixOut: a mark for the effect, then who, the distance and the point handed on), and at the frame (WeaponStore::update,
+/// s_ra3FixIn) such a forEachVictim hands on the ones recorded that still are (gone: skipped) instead of looking again. STAND-INs: the
+/// amount, the taper, the push and the callbacks' own tests (the Shock arc, kill filter, resist draw) at the frame, not at the hit (the
+/// original's record is whole then); DamageSpeed's distance delay (the campaign's one) not added; not saved, as the WeaponStore's delayed
+/// damage is not; the other effects of the delayed weapon run at the frame as before
+static const WeaponEffect *s_ra3FixEffect = nullptr;
+static std::vector<RA3FixedVictim> *s_ra3FixOut = nullptr;
+static const std::vector<RA3FixedVictim> *s_ra3FixIn = nullptr;
+static Bool s_ra3FixInner = FALSE;
+struct RA3FixRecorder
+{
+	std::vector<RA3FixedVictim> *out;
+	const WeaponEffect *effect;
+	void operator()(Object *victim, Real dist, Object *, ObjectID, const Coord3D *at) const
+	{
+		RA3FixedVictim v;
+		v.effect = effect;
+		v.id = victim->getID();
+		v.dist = dist;
+		v.hasAt = at != nullptr;
+		if (at != nullptr)
+			v.at = *at;
+		else
+			v.at.zero();
+		out->push_back(v);
+	}
+};
+
 /** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
 	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
 	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
@@ -880,6 +911,43 @@ template <class F>
 void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &filter, Real arc, Bool arcInverted, F f,
 	const RA3DamageWays *ways = nullptr)
 {
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) a delayed run's victims: recorded at the hit; handed on from
+	// the record at the frame (the effect marked: no new search)
+	if (s_ra3FixEffect != nullptr && !s_ra3FixInner)
+	{
+		const WeaponEffect *const fixFor = s_ra3FixEffect;
+		if (s_ra3FixOut != nullptr)
+		{
+			RA3FixedVictim mark;
+			mark.effect = fixFor;
+			mark.id = INVALID_ID;
+			mark.dist = 0.0f;
+			mark.at.zero();
+			mark.hasAt = FALSE;
+			s_ra3FixOut->push_back(mark);
+			const RA3FixRecorder rec = { s_ra3FixOut, fixFor };
+			s_ra3FixInner = TRUE;
+			forEachVictim(hit, radius, filter, arc, arcInverted, rec, ways);
+			s_ra3FixInner = FALSE;
+			return;
+		}
+		if (s_ra3FixIn != nullptr)
+		{
+			Bool marked = FALSE;
+			for (const RA3FixedVictim &v : *s_ra3FixIn)
+				marked = marked || (v.effect == fixFor && v.id == INVALID_ID);
+			if (marked)
+			{
+				Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+				const ObjectID creditID = creditOf(source, hit.sourceID);
+				for (const RA3FixedVictim &v : *s_ra3FixIn)
+					if (v.effect == fixFor && v.id != INVALID_ID)
+						if (Object *victim = TheGameLogic->findObjectByID(v.id))
+							f(victim, v.dist, source, creditID, v.hasAt ? &v.at : hit.pos);
+				return;
+			}
+		}
+	}
 	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) the test type handed (RA3VictimTestScope), taken once
 	const Int ra3TestType = s_ra3VictimTestType;
 	s_ra3VictimTestType = -1;
@@ -1117,6 +1185,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return m_line ? "LineDamage" : "Damage"; }
+	virtual Bool ra3FixesVictims() const override { return !m_killShooter && !m_line; }	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const
@@ -1562,6 +1631,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "Shock"; }
+	virtual Bool ra3FixesVictims() const override { return TRUE; }	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	/// OpenCNC (rules 4, E154 12-05, the package 10 B4: NUG-11 / R44C-14; 7BEF50, E1 + E2: [CB1660] = 2 pi) whether its arc takes the
@@ -2208,6 +2278,35 @@ public:
 		return m_weapon && m_weapon->ra3EffectsRefuse(victim, source, depth + 1) ? SAY_REFUSES : SAY_ACCEPTS;
 	}
 
+	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) the delayed damage just set (setDelayedDamage): whom its
+	/// weapon's effects reach, fixed now (as WeaponStore::update will run it: no intended object, not forced)
+	void ra3FixVictimsNow(const WeaponHit &hit, const Coord3D &pos) const
+	{
+		if (!ra3DelayVictimsOn())
+			return;
+		WeaponHit at;
+		at.weapon = m_weapon;
+		at.sourceID = hit.sourceID;
+		at.victimID = hit.victimID;
+		at.intendedID = INVALID_ID;
+		at.forced = FALSE;
+		at.pos = &pos;
+		at.bonus = hit.bonus;
+		at.isProjectileDetonation = FALSE;
+		at.depth = 0;
+		std::vector<RA3FixedVictim> fixed;
+		m_weapon->ra3CaptureVictims(at, fixed);
+		TheWeaponStore->ra3FixLastDelayed(fixed);
+		if (ra3NuggetLog())
+		{
+			Int n = 0;
+			for (const RA3FixedVictim &v : fixed)
+				n += v.id != INVALID_ID ? 1 : 0;
+			fprintf(stderr, "[nugget] frame %u delayed %s: %d victims fixed (%d effects)\n", TheGameLogic->getFrame(), m_weapon->getName().str(),
+					(int)n, (int)(fixed.size() - n));
+		}
+	}
+
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		if (!m_weapon && TheWeaponStore)
@@ -2234,6 +2333,8 @@ public:
 			else
 				TheWeaponStore->setDelayedDamage(m_weapon, &pos, TheGameLogic->getFrame() + (UnsignedInt)m_ra3DelayFrames, hit.sourceID,
 												 hit.victimID, *hit.bonus);
+			if (m_ra3DelayFrames != 0)	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) (the one just set)
+				ra3FixVictimsNow(hit, pos);
 			return;
 		}
 		if (ra3NuggetLog())
@@ -2241,6 +2342,7 @@ public:
 					m_delay ? m_delay : 1);
 		TheWeaponStore->setDelayedDamage(m_weapon, &pos, TheGameLogic->getFrame() + (m_delay ? m_delay : 1), hit.sourceID,
 		                                 hit.victimID, *hit.bonus);
+		ra3FixVictimsNow(hit, pos);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
 	}
 };
 
@@ -2698,6 +2800,7 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "DamageContained"; }
+	virtual Bool ra3FixesVictims() const override { return TRUE; }	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -3164,6 +3267,42 @@ Bool WeaponEffect::ra3NuggetLog()
 	static const Bool on = getenv("GGC_RA3_NUGGET_LOG") != nullptr && getenv("GGC_RA3_NUGGET_LOG")[0] == '1';
 	return on;
 }
+// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) see the header and forEachVictim
+Bool WeaponEffect::ra3DelayVictimsOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DELAY_VICTIMS_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+void WeaponEffect::ra3FixNote(const WeaponEffect *e)
+{
+	if (s_ra3FixIn != nullptr)
+		s_ra3FixEffect = e;
+}
+void WeaponEffect::ra3FixReplay(const std::vector<RA3FixedVictim> *fixed)
+{
+	s_ra3FixIn = fixed;
+	s_ra3FixEffect = nullptr;
+}
+/// (8f-2: DELAY_VICTIMS) whom the effects that can fix theirs reach now (WeaponEffect.cpp forEachVictim records them into `out`); the
+/// others do nothing now (they run at the frame); an effect of the way not in force (RA3Switch) not either
+void WeaponTemplate::ra3CaptureVictims(const WeaponHit &hit, std::vector<RA3FixedVictim> &out) const
+{
+	const WeaponEffect *wasEffect = s_ra3FixEffect;
+	std::vector<RA3FixedVictim> *wasOut = s_ra3FixOut;
+	s_ra3FixOut = &out;
+	for (const WeaponEffect *e : m_effects)
+	{
+		if (e->ra3Inactive() || !e->ra3FixesVictims())
+			continue;
+		s_ra3FixEffect = e;
+		e->apply(hit);
+	}
+	s_ra3FixOut = wasOut;
+	s_ra3FixEffect = wasEffect;
+}
+
 Bool WeaponEffect::ra3Inactive() const
 {
 	if (m_ra3Switch == RA3_SWITCH_NONE)

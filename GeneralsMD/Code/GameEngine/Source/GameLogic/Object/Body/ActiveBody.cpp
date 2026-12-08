@@ -109,10 +109,37 @@ BodyParticleSystem::~BodyParticleSystem()
 
 //-------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DAMAGE_STATE_PCT) a Red Alert 3 game of rules 4 with GGC_RA3_DAMAGE_STATE_PCT_OLD not 1
+static Bool ra3DamageStatePctOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATE_PCT_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 static BodyDamageType calcDamageState(Real health, Real maxHealth)
 {
 	if (!TheGlobalData)
 		return BODY_PRISTINE;
+
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DAMAGE_STATE_PCT; NBM-1 / GOC-2: 77DE00, ActiveBody's vt slot 27, E2) the
+	// original's: health 0 -> RUBBLE; Really% x max >= health -> REALLYDAMAGED; Damaged% x max >= health -> DAMAGED; else PRISTINE (mulss,
+	// comiss: single precision). The percentages are the body data's +0xC / +0x10 (MaxHealthDamagedPercentage 66.666666 /
+	// MaxHealthReallyDamagedPercentage 33.333333, x 0.01f: 0x3F2AAAAA / 0x3EAAAAAA); no data writes them (E2, nbm_audit 3.1): constants
+	// here. Exactly 2/3 of the health (300 of 450, 2000 of 3000): PRISTINE, ours before DAMAGED. GGC_RA3_DAMAGE_STATE_PCT_OLD=1: the
+	// GameData thresholds by the ratio, as before
+	if (ra3DamageStatePctOn())
+	{
+		const Real ra3Damaged = 0.66666663f, ra3Really = 0.33333331f;
+		if (health <= 0.0f)
+			return BODY_RUBBLE;
+		if (ra3Really * maxHealth >= health)
+			return BODY_REALLYDAMAGED;
+		if (ra3Damaged * maxHealth >= health)
+			return BODY_DAMAGED;
+		return BODY_PRISTINE;
+	}
 
 	Real ratio = health / maxHealth;
 

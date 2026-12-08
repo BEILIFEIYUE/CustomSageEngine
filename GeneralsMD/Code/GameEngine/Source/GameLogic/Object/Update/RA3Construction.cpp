@@ -2478,6 +2478,9 @@ DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
 {
 	if (!ra3UnpackPauseOn())
 		return DISABLEDMASK_ALL;
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) type 1 is the freeze too
+	if (Object::ra3FreezeTypeOn())
+		return MAKE_DISABLED_MASK4(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED, DISABLED_SUBDUED);
 	return MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED);
 }
 

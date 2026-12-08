@@ -808,6 +808,7 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 					m_name.str(), m_effects[i]->getTypeName());
 			continue;
 		}
+		WeaponEffect::ra3FixNote(m_effects[i]);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) (read only while a delayed run hands on its victims)
 		m_effects[i]->apply(hit);
 	}
 }
@@ -2631,6 +2632,7 @@ void WeaponStore::update()
 		{
 			// we never do projectile-detonation-damage via this code path.
 			const Bool isProjectileDetonation = false;
+			WeaponEffect::ra3FixReplay(ddi->m_ra3HasFixed ? &ddi->m_ra3Fixed : nullptr);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) its victims fixed at the hit
 			if (ddi->m_ra3End)
 			{
 				RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt, ddi->m_ra3Direct);
@@ -2638,6 +2640,7 @@ void WeaponStore::update()
 			}
 			else
 				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			WeaponEffect::ra3FixReplay(nullptr);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
 			ddi = m_weaponDDI.erase(ddi);
 		}
 		else

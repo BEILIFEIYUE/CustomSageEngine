@@ -2481,6 +2481,19 @@ static Bool ra3EmpLuaOn() { return TheGlobalData->m_ra3Only && ra3DisableSwitchO
 /// OpenCNC (rules 4, E146 12-04, spec B: the chrono / protocol package, claude_docs/chronopkg_1204.md) GGC_RA3_PP_DISABLEPAUSE_OLD
 static Bool ra3DisablePauseOn() { return SpecialPowerModule::ra3DisablePauseOn(); }
 
+/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5 (r28 B 28.6.1: 7CEAB0 sets 7AE860(1 = USER_PARALYZED,
+/// 0x3FFFFFFF) entering a level with OnEnterDisable, 745A50(1) clears it, E1 + E2; no reader of type 1 alone in the original, E2; the R48A
+/// mask census, E2) see the header. Red Alert 3 deals no subdual damage: its SUBDUED is the freeze's only. STAND-IN: kept in the SUBDUED
+/// slot (ours PARALYZED holds the original's 1 and 4 together: the knock-down's and the paralyse nuggets' timed disable would cut a freeze
+/// short, a thaw would end them)
+Bool Object::ra3FreezeTypeOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FREEZE_TYPE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 / 745A50 ask the container's slot 4, 6E8C60, E1) a disable passed on
 /// to each rider of a container whose data says so (OpenContain::ra3PassesDisabledToRiders: PassDisabilityToRiders, not one of
 /// IgnoreDisabledBitsForRiders), on till the same frame or off; a rider that is a container passes it on in turn
@@ -2548,13 +2561,14 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		sound.setPosition( getPosition() );
 		TheAudio->addAudioEvent( &sound );
 	}
-	else if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || type == DISABLED_SUBDUED || type == DISABLED_HACKED )
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze no power-lost sound (a paralysis has none); =1: as before
+	else if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !ra3FreezeTypeOn() ) || type == DISABLED_HACKED )
 	{
 		//We've lost power -- make sure we aren't already out of power as the sounds shouldn't happen
 		//if you were already disabled.
 		if( !isDisabledByType( DISABLED_UNDERPOWERED ) &&
 				!isDisabledByType( DISABLED_EMP ) &&
-				!isDisabledByType( DISABLED_SUBDUED ) &&
+				( !isDisabledByType( DISABLED_SUBDUED ) || ra3FreezeTypeOn() ) &&	// (E205 12-08, 8f-2: FREEZE_TYPE)
 				!isDisabledByType( DISABLED_HACKED ) )
 		{
 			if( isKindOf( KINDOF_STRUCTURE ) )
@@ -2605,6 +2619,10 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		// model conditions 379 / 380 (the drawing's) and the EMP's Lua events. GGC_RA3_DISABLED_STATUS_OLD=1: none, as before
 		if( isDisabledByType( type ) && ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() )
 			RA3WeaponStatuses::set( this, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", TRUE );
+		// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze is the original's type 1: status 145
+		// USER_PARALYZED with it (7AE860, masks41 7AEB70, E2). GGC_RA3_FREEZE_TYPE_OLD=1: none, as before
+		if( isDisabledByType( type ) && type == DISABLED_SUBDUED && ra3FreezeTypeOn() && ra3DisabledStatusOn() )
+			RA3WeaponStatuses::set( this, "USER_PARALYZED", TRUE );
 		// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2 / AP3-7 (c); 7AE860 type 2 sends 19, E1 r40_result_A) EMP coming on:
 		// the object scripts' OnPowerOutage (drawn only: a building's lights off). GGC_RA3_EMP_LUA_OLD=1: none, as before
 		if( type == DISABLED_EMP && !wasType && isDisabledByType( type ) && ra3EmpLuaOn() )
@@ -2623,7 +2641,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				// sniped pilot's vehicle a little (its 0x6FBC60)
 				const Bool ra3 = TheGlobalData->m_ra3Only;
 				if( type != DISABLED_HELD && type != DISABLED_SCRIPT_DISABLED && type != DISABLED_UNMANNED &&
-				    !( ra3 && ( type == DISABLED_PARALYZED || type == DISABLED_FREEFALL ) ) )
+					!( ra3 && ( type == DISABLED_PARALYZED || type == DISABLED_FREEFALL ) ) &&
+					!( type == DISABLED_SUBDUED && ra3FreezeTypeOn() ) )	// (E205 12-08, 8f-2: FREEZE_TYPE) nor the freeze (type 1)
 				{
 					m_drawable->setTintStatus( TINT_STATUS_DISABLED );
 				}
@@ -2773,13 +2792,14 @@ Bool Object::clearDisabled( DisabledType type )
 		clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
 	}
 
-	if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || type == DISABLED_SUBDUED || type == DISABLED_HACKED )
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the thaw no power-back sound; =1: as before
+	if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !ra3FreezeTypeOn() ) || type == DISABLED_HACKED )
 	{
 		//We've regained power-- make sure we aren't still disabled by another type.
 	 	AudioEventRTS sound;
 		if( (!isDisabledByType( DISABLED_UNDERPOWERED ) || type == DISABLED_UNDERPOWERED ) &&
 				(!isDisabledByType( DISABLED_EMP ) || type == DISABLED_EMP ) &&
-				(!isDisabledByType( DISABLED_SUBDUED ) || type == DISABLED_SUBDUED ) &&
+				(!isDisabledByType( DISABLED_SUBDUED ) || type == DISABLED_SUBDUED || ra3FreezeTypeOn() ) &&	// (E205 12-08, 8f-2: FREEZE_TYPE)
 				(!isDisabledByType( DISABLED_HACKED ) || type == DISABLED_HACKED ) )
 		{
 			if( isKindOf( KINDOF_STRUCTURE ) )
@@ -2834,8 +2854,13 @@ Bool Object::clearDisabled( DisabledType type )
 	m_disabledTillFrame[ type ] = NEVER;
 	m_disabledMask.set( type, 0 );
 	// OpenCNC (rules 4, result-A package 3 E; 745A50 745D27 / 745D59, E2) statuses 145 / 141 off with the type (setDisabledUntil)
-	if( ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() )
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 145 stays while the other holds (PARALYZED / the freeze)
+	if( ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() &&
+		!( type == DISABLED_PARALYZED && ra3FreezeTypeOn() && isDisabledByType( DISABLED_SUBDUED ) ) )
 		RA3WeaponStatuses::set( this, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", FALSE );
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the thaw: 145 off (745A50(1)) unless a paralysis holds
+	if( type == DISABLED_SUBDUED && ra3FreezeTypeOn() && ra3DisabledStatusOn() && !isDisabledByType( DISABLED_PARALYZED ) )
+		RA3WeaponStatuses::set( this, "USER_PARALYZED", FALSE );
 	// OpenCNC (rules 4, S-A3c; 7410F0, E1) the type gone: a building's unpack resumed
 	if( TheGlobalData->m_ra3Only )
 		RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, FALSE );
@@ -2860,6 +2885,8 @@ Bool Object::clearDisabled( DisabledType type )
 	{
 		exceptions.set(DISABLED_PARALYZED);
 		exceptions.set(DISABLED_FREEFALL);
+		if (ra3FreezeTypeOn())	// (E205 12-08, 8f-2: FREEZE_TYPE) nor the freeze
+			exceptions.set(DISABLED_SUBDUED);
 		if (type == DISABLED_UNMANNED && m_drawable)
 			m_drawable->clearTintStatus(TINT_STATUS_RA3_UNMANNED);
 	}
@@ -3888,7 +3915,9 @@ Bool Object::isAbleToAttack() const
 	if( testStatus(OBJECT_STATUS_SOLD) )
 		return false;
 
-  if ( isDisabledByType( DISABLED_SUBDUED ) )
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze: the original tests no type 1 alone (r28 28.6.1, E2), as
+	// ours none of PARALYZED here; =1: as before
+	if ( isDisabledByType( DISABLED_SUBDUED ) && !ra3FreezeTypeOn() )
     return FALSE; // A Microwave Tank is cooking me
 
 	//We can't fire if we, as a portable structure, are aptly disabled
@@ -3908,7 +3937,7 @@ Bool Object::isAbleToAttack() const
           if ( slaverID != INVALID_ID )
           {
             Object *slaver = TheGameLogic->findObjectByID( slaverID );
-            if ( slaver && slaver->isDisabledByType( DISABLED_SUBDUED ))
+			if ( slaver && slaver->isDisabledByType( DISABLED_SUBDUED ) && !ra3FreezeTypeOn() )	// (E205 12-08, 8f-2: FREEZE_TYPE)
               return FALSE;// if my stinger site is subdued, so am I
           }
 

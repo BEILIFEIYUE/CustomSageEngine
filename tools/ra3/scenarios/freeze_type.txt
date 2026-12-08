@@ -1,0 +1,40 @@
+# freeze_type (E205 12-08, the 12-07 order's 8f-2, FREEZE_TYPE; DMG-8 / r28 8.5; diag/e205/dl/s_dmgleft8f2.py). The original's freeze
+# (7CEAB0) disables with type 1 USER_PARALYZED (7AE860(1, 0x3FFFFFFF); 745A50(1) at the thaw; r28 B 28.6.1, E1 + E2), which brings status
+# 145 USER_PARALYZED (masks41, E2) and which the prerequisite count 83B740 (GD-1, E1) and the tech source 741E70 (+0x26C & 6, E1) read; no
+# reader of type 1 alone (E2). Ours before: DISABLED_SUBDUED (S-11 STAND-IN), none of those. New: still the SUBDUED slot (STAND-IN), read
+# as type 1 (ours PARALYZED). GGC_RA3_FREEZE_TYPE_OLD. Rules 4.
+#  hm: a Hammer tank (550) given 550 of cold at 10 (its full level: OnEnterDisable): SUBDUED both ways; status USER_PARALYZED new, not old;
+#      thawed by 40 (25 a second goes from 25): no status, enabled, both ways.
+#  sp: a Soviet power plant frozen at 20 (cold 100000): the refinery (RequiredObject SovietPowerPlant, dep_count's) refused at 22 (new: a
+#      frozen one does not count, 83B740's status 145) / taken (old).
+# Map: -ra3skirmish map_mp_2_feasel1 (dep_count's anchor); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: spawn sp me SovietPowerPlant near start -250 300 facing 270
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -420 -200 facing 0
+0: money 20000
+2: everyone stance HOLD_FIRE
+2: all stop
+every 5: report hm sp
+9: expect hm nostatus USER_PARALYZED
+10: hm cold 550
+11: expect hm disabled SUBDUED
+11: expect hm status UNDER_FROZEN
+11: ifr4new GGC_RA3_FREEZE_TYPE_OLD expect hm status USER_PARALYZED
+11: ifr4old GGC_RA3_FREEZE_TYPE_OLD expect hm nostatus USER_PARALYZED
+40: expect hm nostatus UNDER_FROZEN
+40: expect hm nostatus USER_PARALYZED
+40: expect hm enabled
+# the prerequisite: the power plant counts before it is frozen
+14: cy build SovietRefinery
+16: expect cy construct SovietRefinery ready
+16: cy cancel SovietRefinery
+20: sp cold 100000
+21: expect sp disabled SUBDUED
+21: ifr4new GGC_RA3_FREEZE_TYPE_OLD expect sp status USER_PARALYZED
+22: cy build SovietRefinery
+24: ifr4new GGC_RA3_FREEZE_TYPE_OLD expect cy construct SovietRefinery none
+24: ifr4old GGC_RA3_FREEZE_TYPE_OLD expect cy construct SovietRefinery ready
+45: quit

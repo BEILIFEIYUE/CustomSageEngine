@@ -101,6 +101,7 @@ class Object;
 class WeaponTemplate;
 class WeaponBonus;
 struct Coord3D;
+struct RA3FixedVictim;	// OpenCNC (rules 4, E205 12-08, 8f-2: DELAY_VICTIMS) Weapon.h
 
 /// one landing shot
 struct WeaponHit
@@ -240,6 +241,15 @@ public:
 	/// filter, or its warhead's, rejects it), NEUTRAL (an effect for the eye or a notice: it does not say)
 	enum Say { SAY_NEUTRAL, SAY_ACCEPTS, SAY_REFUSES };
 	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const { return SAY_ACCEPTS; }
+	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS; R44C-15 / 75B330) whether a delayed run can have its victims
+	/// fixed at the hit (its forEachVictim's: Damage but the line and kill-the-shooter kinds, Shock, DamageContained)
+	virtual Bool ra3FixesVictims() const { return FALSE; }
+	/// (8f-2) a Red Alert 3 game of rules 4 with GGC_RA3_DELAY_VICTIMS_OLD not 1
+	static Bool ra3DelayVictimsOn();
+	/// (8f-2) WeaponTemplate::applyEffects: the effect it runs (read only while a delayed run hands on its fixed victims)
+	static void ra3FixNote(const WeaponEffect *e);
+	/// (8f-2) WeaponStore::update: a delayed run's fixed victims for the effects it runs (nullptr: none, as before)
+	static void ra3FixReplay(const std::vector<RA3FixedVictim> *fixed);
 	/// by a filter: REFUSES when it is set and rejects the object
 	static Say byFilter(const class WeaponObjectFilter &filter, const Object *victim, const Object *source);
 

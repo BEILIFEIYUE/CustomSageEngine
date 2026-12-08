@@ -575,6 +575,10 @@ public:
 	/// (OpenCNC, 11-02) the frame a knock-down's paralysis ends (WeaponEffect's shock): kept when another source lets go
 	void setRA3KnockdownUntil(UnsignedInt frame) { m_ra3KnockdownUntil = frame; }
 	UnsignedInt getRA3KnockdownUntil() const { return m_ra3KnockdownUntil; }
+	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5) a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
+	/// Alert 3 sets) read as the original's type 1 USER_PARALYZED (ours PARALYZED) where ours tells them apart
+	static Bool ra3FreezeTypeOn();
 	/// OpenCNC (rules 4, E178 12-06, SYS-2: Object_onFrame 78E560 -> Object_savePose 6E0030, E1) the original's pose history: each frame
 	/// after segment 1 (RA3ShieldSphereUpdate::ra3FrameStart) the position saved the frame before becomes the last one (+0x21C, +0x235)
 	/// and the position now is saved (+0x1E8's translation, the frame +0x218, +0x234). Not saved in a game (E0: the original's Object

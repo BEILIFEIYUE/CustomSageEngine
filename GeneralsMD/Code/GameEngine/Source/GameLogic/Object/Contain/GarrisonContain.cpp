@@ -1753,7 +1753,7 @@ Bool GarrisonContain::isPassengerAllowedToFire( ObjectID id ) const
 {
 
   const Object *self = getObject();
-  if ( self && self->isDisabledByType( DISABLED_SUBDUED ) )
+  if ( self && self->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze
     return FALSE;
 	// (OpenCNC, Red Alert 3) those that do not let them
 	if ( getGarrisonContainModuleData()->m_passengersHoldFire )

@@ -1,0 +1,40 @@
+# damage_state_pct (E205 12-08, the 12-07 order's 8f-2, DAMAGE_STATE_PCT; diag/e205/dl/s_dmgleft8f2.py). NBM-1 / GOC-2: 77DE00 (E2): health
+# 0 RUBBLE, at most 0.33333331 x max REALLYDAMAGED, at most 0.66666663 x max DAMAGED (single precision; no data writes the percentages);
+# ours before: health / max above GameData's 0.666667 / 0.333333. Exactly 2/3 of the health: the original PRISTINE, ours before DAMAGED
+# (float32: 300 of 450, 2000 of 3000); 1/3: DAMAGED both ways; under it REALLYDAMAGED both. GGC_RA3_DAMAGE_STATE_PCT_OLD. Rules 4.
+#  sk: a Sickle (SovietAntiInfantryVehicle, 450) hit 150 UNRESISTABLE at 10 (300 left): new no DAMAGED, old DAMAGED; 150 more at 20 (150
+#      left): DAMAGED both; 1 more at 30 (149): REALLYDAMAGED both.
+#  ap: an Apocalypse tank (SovietAntiVehicleVehicleTech3, 3000) hit 1000 at 10 (2000 left): new no DAMAGED, old DAMAGED.
+#  s2: a Sickle hit 149 at 10 (301 left): no DAMAGED either way (the check).
+# The process: the model conditions as the body sets them (ActiveBody::evaluateVisualCondition) and the health lines (UNRESISTABLE: the
+# exact amount; the calibration confirms 300 / 2000 / 301, else the hit is armoured and another type is wanted).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+2: spawn sk me SovietAntiInfantryVehicle near start -420 -100 facing 0
+2: spawn ap me SovietAntiVehicleVehicleTech3 near start -420 150 facing 0
+2: spawn s2 me SovietAntiInfantryVehicle near start -420 400 facing 0
+4: everyone stance HOLD_FIRE
+4: all stop
+9: expect sk nocondition DAMAGED|REALLYDAMAGED
+9: expect ap nocondition DAMAGED|REALLYDAMAGED
+10: sk hit 150 UNRESISTABLE NORMAL
+10: ap hit 1000 UNRESISTABLE NORMAL
+10: s2 hit 149 UNRESISTABLE NORMAL
+11: expect sk health = 300
+11: expect ap health = 2000
+11: expect s2 health = 301
+11: ifr4new GGC_RA3_DAMAGE_STATE_PCT_OLD expect sk nocondition DAMAGED
+11: ifr4old GGC_RA3_DAMAGE_STATE_PCT_OLD expect sk condition DAMAGED
+11: ifr4new GGC_RA3_DAMAGE_STATE_PCT_OLD expect ap nocondition DAMAGED
+11: ifr4old GGC_RA3_DAMAGE_STATE_PCT_OLD expect ap condition DAMAGED
+11: expect s2 nocondition DAMAGED|REALLYDAMAGED
+20: sk hit 150 UNRESISTABLE NORMAL
+21: expect sk health = 150
+21: expect sk condition DAMAGED
+21: expect sk nocondition REALLYDAMAGED
+30: sk hit 1 UNRESISTABLE NORMAL
+31: expect sk health = 149
+31: expect sk condition REALLYDAMAGED
+40: quit

@@ -1,0 +1,33 @@
+# delay_victims (E205 12-08, the 12-07 order's 8f-2, DELAY_VICTIMS; E204-NF1; diag/e205/dl/s_dmgleft8f2.py). R44C-15 (742E30 / 74310F, E1 +
+# E2): a MetaImpact's delayed record goes whole into each victim's event queue at the hit; 75B330 (E1): a DamageNugget's victims each have
+# their own delay: the victims are fixed at the hit. Ours before: the delayed weapon looks for victims when its delay runs out. Yuriko's
+# psionic blast (RA3_JapanCommandoTech1PsyonicBlast: 500 damage and a shock wave, radius 250, both 1 s later = 15 frames) fired at t1 at 20:
+#  [nugget] "delayed" at logic frame 22 (= t 20, the scenario's clock 2 behind), its delayed run 15 later at t 35;
+#  (Conscripts: 500 kills one; Hammer tanks took nothing of it, e205ca2 / ca3) e1 (80 from t1, in the blast at the hit) warped 600 away at 25: dead at 35 (new) / alive (old);
+#  e2 (700 away at the hit) warped next to t1 at 25: alive (new) / dead (old); t1 dead both ways.
+# GGC_RA3_DELAY_VICTIMS_OLD. Rules 4. The process: GGC_RA3_NUGGET_LOG=1 [nugget] "victims fixed" at t 20 (4: the blast's and the shock's two each); GGC_RA3_EFFECTS=2 [ra3effects] whom
+# the blast reaches at t 35 (old: a new search). Calibrated e205ca2 .. e205ca4 (dead by t 35, alive at t 30 (checked at 33); t1 dead both ways).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Soviet
+0: anchor at 1520 1980
+2: spawn t1 enemy SovietAntiInfantryInfantry near start -420 0 facing 180
+2: spawn e1 enemy SovietAntiInfantryInfantry near t1 0 80 facing 180
+2: spawn e2 enemy SovietAntiInfantryInfantry near t1 0 700 facing 180
+2: spawn yo me JapanCommandoTech1 near t1 -120 0 facing 0
+4: everyone stance HOLD_FIRE
+4: all stop
+every 5: report t1 e1 e2
+19: expect e1 alive
+20: yo fire RA3_JapanCommandoTech1PsyonicBlast t1
+25: e1 warp near t1 0 600
+25: e2 warp near t1 0 60
+33: expect e1 alive
+33: expect e2 alive
+33: expect t1 alive
+36: expect t1 dead
+36: ifr4new GGC_RA3_DELAY_VICTIMS_OLD expect e1 dead   # (fixed at the hit: killed where it is now)
+36: ifr4old GGC_RA3_DELAY_VICTIMS_OLD expect e1 alive
+36: ifr4new GGC_RA3_DELAY_VICTIMS_OLD expect e2 alive
+36: ifr4old GGC_RA3_DELAY_VICTIMS_OLD expect e2 dead   # (found when the delay ran out)
+40: quit

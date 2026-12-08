@@ -200,6 +200,9 @@ Bool RA3MagneticEffectUpdate::ra3PullOn()
 DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 {
 	// (E178 12-07, SHD-18: 73D490 = 0x26) the subset test (GameLogic's rules-4 update loop): run when every disabled type is one of these
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 0x26's USER_PARALYZED is the freeze too
+	if (ra3PullOn() && Object::ra3FreezeTypeOn())
+		return MAKE_DISABLED_MASK4(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED, DISABLED_SUBDUED);
 	return ra3PullOn() ? MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED) : UpdateModule::getDisabledTypesToProcess();
 }
 

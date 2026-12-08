@@ -2012,7 +2012,9 @@ Bool Player::ra3DepCounts( const Object *obj )
 		return FALSE;
 	if (obj->isDisabledByType(DISABLED_EMP))
 		return FALSE;
-	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || obj->isDisabledByType(DISABLED_PARALYZED))
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) a frozen one (type 1, 145) not either
+	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || obj->isDisabledByType(DISABLED_PARALYZED) ||
+		(obj->isDisabledByType(DISABLED_SUBDUED) && Object::ra3FreezeTypeOn()))
 		return FALSE;
 	return TRUE;
 }

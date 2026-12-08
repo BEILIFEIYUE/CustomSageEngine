@@ -592,7 +592,9 @@ Bool RA3TechUpgradeReceiver::ra3SourceBroken() const
 	if (m_ra3SourceID == INVALID_ID)
 		return TRUE;
 	const Object *src = TheGameLogic->findObjectByID(m_ra3SourceID);
-	return !src || src->isDisabledByType(DISABLED_EMP) || src->isDisabledByType(DISABLED_PARALYZED);
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) frozen (type 1) too
+	return !src || src->isDisabledByType(DISABLED_EMP) || src->isDisabledByType(DISABLED_PARALYZED) ||
+		(src->isDisabledByType(DISABLED_SUBDUED) && Object::ra3FreezeTypeOn());
 }
 
 Bool RA3TechUpgradeReceiver::ra3SourceBrokenFor(const Object *obj, const UpgradeTemplate *u)
@@ -730,7 +732,9 @@ void RA3TechUpgrade::onCapture( Player *oldOwner, Player *newOwner )
 
 void RA3TechUpgrade::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
 {
-	if ((type != DISABLED_EMP && type != DISABLED_PARALYZED) || !obj || !RA3TechUpgradeReceiver::ra3TechSourceOn())
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze (type 1) too
+	if ((type != DISABLED_EMP && type != DISABLED_PARALYZED && !(type == DISABLED_SUBDUED && Object::ra3FreezeTypeOn())) || !obj ||
+		!RA3TechUpgradeReceiver::ra3TechSourceOn())
 		return;
 	static const NameKeyType key = NAMEKEY("RA3TechUpgrade");
 	Bool source = FALSE;
