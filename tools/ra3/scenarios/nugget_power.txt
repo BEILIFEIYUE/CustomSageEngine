@@ -1,0 +1,27 @@
+# nugget_power (E204 12-08, the 12-07 order's 8f-1, POWER_NUGGET; diag/e204/dl/s_dmgleft8f1.py).
+# POWER_NUGGET (NUG-6 / R44C-12 / R45C-12 / R46B-17: 726AB0 / 726AF0 -> 7176C0, not asking the charge; 76B600 with no update module:
+# IdleWhenStartingPower, the recharge, E1 + E2): the Guardian tank's target painter (SpecialPower_PaintTargetTrigger) uses its own
+# power at what it paints (its ReloadTime 0: ready either way; the [nugget] line only); the Burst Drone's attach (its warhead's
+# SpecialPower_JapanScoutInfantryAttachWeaponDummy, IdleWhenStartingPower) idles the drone as it attaches at 40 ("told to idle", new only;
+# attached, it attacks nothing either way: e204ca2). The process: the cal's [nugget] lines. GGC_RA3_POWER_NUGGET_OLD.
+# Rules 4.
+# The process: GGC_RA3_NUGGET_LOG=1 [nugget] "power ... its module used", "told to idle". Map: -ra3skirmish map_mp_2_feasel1;
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Japan
+0: anchor at 1520 1980
+1: rankpoints 720
+5: spawn gt me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
+5: spawn e1 enemy JapanAntiVehicleVehicleTech1 near gt 200 0 facing 180
+5: spawn bd enemy JapanScoutInfantry near start -420 500 facing 0
+5: spawn v2 me AlliedAntiVehicleVehicleTech1 near bd 150 0 facing 180
+6: everyone stance HOLD_FIRE
+6: all stop
+8: expect gt ready RA3_SpecialPower_PaintTargetTrigger
+10: gt fire RA3_AlliedAntiVehicleVehicleTech1TargetPainter e1
+12: expect gt ready RA3_SpecialPower_PaintTargetTrigger
+20: bd attack v2
+45: expect bd attacking none
+80: expect bd health = 100
+80: expect v2 health = 480
+100: quit

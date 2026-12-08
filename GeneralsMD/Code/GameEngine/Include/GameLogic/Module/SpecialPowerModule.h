@@ -116,6 +116,9 @@ public:
 	AsciiString				m_ra3LeechFrom;
 	/// (rules 4, E146 12-04, PPW-4: AttributeModifierAffects, 737F00) what its area modifier takes, any player's
 	WeaponObjectFilter	m_ra3AreaModifierFilter;
+	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; R46B-17, 76B600 E1) IdleWhenStartingPower (the importer's
+	/// RA3IdleWhenStartingPower: the Burst Drone's attach dummy): its AI told to idle as it triggers, under rules 4 (GGC_RA3_POWER_NUGGET_OLD)
+	Bool				m_ra3IdleWhenStarting = FALSE;
 };
 
 //-------------------------------------------------------------------------------------------------

@@ -271,11 +271,29 @@ public:
 	/// shooter: no
 	Bool ra3ForbiddenFor(const WeaponHit &hit) const;
 
+	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1) "RA3Switch = <NUGGET_FRAMES | UPGNUG_ORDER> <NEW | OLD>" in its block (the
+	/// importer's, only when that switch is not 1): an effect only that switch's new (old) way runs; ra3Inactive: TRUE while the other way is
+	/// in force (WeaponTemplate::applyEffects does not run it, ra3EffectsRefuse does not ask it)
+	enum { RA3_SWITCH_NONE, RA3_SWITCH_NUGGET_FRAMES, RA3_SWITCH_UPGNUG_ORDER };
+	void ra3SetSwitch(Int which, Bool newWay) { m_ra3Switch = which; m_ra3SwitchNew = newWay; }
+	Bool ra3HasSwitch() const { return m_ra3Switch != RA3_SWITCH_NONE; }
+	Bool ra3Inactive() const;
+	/// (8f-1) a Red Alert 3 game of rules 4 with that switch not 1: GGC_RA3_NUGGET_FRAMES_OLD, GGC_RA3_UPGNUG_ORDER_OLD,
+	/// GGC_RA3_NUGGET_TESTTYPE_OLD, GGC_RA3_POWER_NUGGET_OLD
+	static Bool ra3NuggetFramesOn();
+	static Bool ra3UpgNugOrderOn();
+	static Bool ra3NuggetTestTypeOn();
+	static Bool ra3PowerNuggetOn();
+	/// (8f-1) GGC_RA3_NUGGET_LOG=1: [nugget] lines (prints only)
+	static Bool ra3NuggetLog();
+
 private:
 	std::vector<AsciiString> m_ra3ForbiddenNames;
 	mutable std::vector<const class UpgradeTemplate *> m_ra3Forbidden;
 	mutable Bool m_ra3ForbiddenResolved = FALSE;
 	Bool m_ra3LeechHeld = FALSE;	///< (rules 4, E154 12-05, B2) RA3ForbiddenLeechHeld
+	Int m_ra3Switch = RA3_SWITCH_NONE;	///< OpenCNC (rules 4, E204 12-08, 8f-1) RA3Switch
+	Bool m_ra3SwitchNew = FALSE;
 };
 
 /** (R11.2 (4)) Red Alert 3 (and Uprising): one of a weapon's nuggets, as the original checks them to choose targets (IDA

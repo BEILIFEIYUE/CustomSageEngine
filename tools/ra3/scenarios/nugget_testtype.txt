@@ -1,0 +1,22 @@
+# nugget_testtype (E204 12-08, the 12-07 order's 8f-1, NUGGET_TESTTYPE; diag/e204/dl/s_dmgleft8f1.py). NUG-15 (75B055 reads the
+# AttributeModifierNugget's PartitionFilterTestType, FireOnObjects' too, E2): Production Kickbacks (PlayerPowerProductionKickbacksWeapon's
+# FireOnObjectsNugget, CIRCLE, 100) takes the units whose centre is within 100 + their bounding circle in 2D (new); ours by their bounding
+# spheres in 3D (old). e1 at the point, e2 at 110 (in both), the Cryocopter y1 (on the ground) 100 off: reached new only (e204ca1:
+# three victims new, two old).
+# The helpers attached (SovietProductionKickbackHelper): 3 new, 2 old (e204ca2). GGC_RA3_NUGGET_TESTTYPE_OLD. Rules 4. Places as powers2.txt.
+# The process: GGC_RA3_EFFECTS=2 lists who each effect reaches. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+1: rankpoints 720
+2: protocol PlayerTech_Soviet_CrushPuppies
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+4: expect spellbook canuse RA3_SpecialPower_ProductionKickbacks
+10: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near start 620 300 facing 180
+10: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near start 730 300 facing 180
+10: spawn y1 enemy AlliedSupportAircraft near start 620 400 facing 180
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPower_ProductionKickbacks near start 620 300
+40: ifr4new GGC_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 3
+40: ifr4old GGC_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 2
+60: quit

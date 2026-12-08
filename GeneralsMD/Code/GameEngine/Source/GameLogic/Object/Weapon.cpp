@@ -227,6 +227,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3MeleeWeapon",						INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3MeleeWeapon) },
 	{ "RA3Nugget",								WeaponTemplate::parseRA3Nugget,					nullptr,							0 },
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
+	{ "RA3VetProjectile",					WeaponTemplate::parseRA3VetProjectile,		nullptr,							0 },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
 	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
 	{ "RA3IgnoresContactPoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoresContactPoints) },
@@ -586,6 +587,29 @@ Int WeaponTemplate::getRA3PreAttackFrames(Real preAttackBonus) const
 	self->m_ra3Projectiles.push_back(p);
 }
 
+// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) every RA3VetProjectile object named
+static std::vector<AsciiString> &ra3VetNames()
+{
+	static std::vector<AsciiString> names;
+	return names;
+}
+const std::vector<AsciiString> &WeaponTemplate::ra3VetProjectileNames() { return ra3VetNames(); }
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE; NUG-4 / R44C-21): "RA3VetProjectile = <index> <level> <object>" (the importer's, from a
+	ProjectileNugget's VeterancyProjectiles; written only when GGC_RA3_VET_PROJECTILE_OLD is not 1) */
+//-------------------------------------------------------------------------------------------------
+/*static*/ void WeaponTemplate::parseRA3VetProjectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	RA3VetProjectile p;
+	p.m_index = INI::scanInt(ini->getNextToken());
+	p.m_level = INI::scanInt(ini->getNextToken());
+	p.m_name = ini->getNextToken();
+	self->m_ra3VetProjectiles.push_back(p);
+	ra3VetNames().push_back(p.m_name);
+}
+
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R5.10): the projectiles of a weapon of several (RA3Projectile), each launched at the place its
 	offset gives: the first is the one fireWeaponTemplate made, the others are made here. On the water, at its height */
@@ -614,6 +638,35 @@ static Real ra3MissOffset( Real radius, const Coord3D *shooter, const Coord3D *t
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE; NUG-4 / R44C-21: 6F9C50 reads the ProjectileNugget's +44 / +56,
+/// E1 + E2) the projectile its shot `index` makes: the first RA3VetProjectile of that index whose VeterancyLevel (the game's enum: 0 REGULAR ..
+/// 3 HEROIC, the RA3 layout's) is the shooter's (the original's "entry + 1 == the tracker's level", its tracker counting from 1: R44C-21, the
+/// data's 46 all HEROIC, "as >="), else `normal` (one the engine has not got: normal too). A Red Alert 3 game of rules 4 and
+/// GGC_RA3_VET_PROJECTILE_OLD not 1; else normal, as before. GGC_RA3_NUGGET_LOG=1: [nugget]
+static Bool ra3VetProjectileOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+const ThingTemplate *WeaponTemplate::ra3VetProjectile( const Object *sourceObj, Int index, const ThingTemplate *normal ) const
+{
+	if (m_ra3VetProjectiles.empty() || sourceObj == nullptr || !ra3VetProjectileOn())
+		return normal;
+	const Int level = (Int)sourceObj->getVeterancyLevel();
+	for (const RA3VetProjectile &p : m_ra3VetProjectiles)
+		if (p.m_index == index && p.m_level == level)
+		{
+			const ThingTemplate *tt = TheThingFactory->findTemplate(p.m_name, FALSE);
+			if (WeaponEffect::ra3NuggetLog())
+				fprintf(stderr, "[nugget] frame %u %s: shot %d of %s %u: veteran projectile %s%s\n", TheGameLogic->getFrame(), m_name.str(), index,
+						sourceObj->getTemplate()->getName().str(), (unsigned)sourceObj->getID(), p.m_name.str(), tt ? "" : " (not there: the normal one)");
+			return tt ? tt : normal;
+		}
+	return normal;
+}
 void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards,
 	const Coord3D *aim, WeaponSlotType wslot, Int specificBarrelToUse, const Object *victimObj ) const
 {
@@ -637,6 +690,7 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 		if (i > 0)
 		{
 			const ThingTemplate *tt = TheThingFactory->findTemplate(p.m_name, FALSE);
+			tt = ra3VetProjectile( sourceObj, (Int)i, tt );	// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) its veteran one
 			if (!tt || !owningPlayer)
 				continue;
 			projectile = TheThingFactory->newObject(tt, owningPlayer->getDefaultTeam());
@@ -739,6 +793,13 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 			m_name.str(), (unsigned)hit.sourceID, (unsigned)hit.victimID, hit.depth, (int)m_effects.size());
 	for (size_t i = 0; i < m_effects.size(); ++i)
 	{
+		// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1) an effect of one switch's way alone (RA3Switch: NUGGET_FRAMES, UPGNUG_ORDER)
+		// while the other way is in force: not run
+		if (m_effects[i]->ra3Inactive())
+			continue;
+		if (m_effects[i]->ra3HasSwitch() && WeaponEffect::ra3NuggetLog())
+			fprintf(stderr, "[nugget] frame %u %s: its %s effect (RA3Switch, the way in force) runs\n", TheGameLogic->getFrame(), m_name.str(),
+					m_effects[i]->getTypeName());
 		// OpenCNC (XSD fixes package 1, M-14) forbidden by an upgrade the shooter (or its player) has: not run
 		if (m_effects[i]->hasRA3Forbidden() && ra3ForbiddenUpgradesOn() && m_effects[i]->ra3ForbiddenFor(hit))
 		{
@@ -1912,7 +1973,8 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 	else	// must be a projectile
 	{
 		Player *owningPlayer = sourceObj->getControllingPlayer(); //Need to know so missiles don't collide with firer
-		Object *projectile = TheThingFactory->newObject( getProjectileTemplate(), owningPlayer->getDefaultTeam() );
+		// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) a veteran shooter's own projectile (ra3VetProjectile; the normal one as before)
+		Object *projectile = TheThingFactory->newObject( ra3VetProjectile( sourceObj, 0, getProjectileTemplate() ), owningPlayer->getDefaultTeam() );
 		projectile->setProducer(sourceObj);
 
 		//If the player has battle plans (America Strategy Center), then apply those bonuses

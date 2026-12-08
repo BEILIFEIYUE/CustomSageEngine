@@ -159,6 +159,10 @@ struct ImportResult
 bool importGameObject(const Asset &gameObject, const ImportOptions &options, std::set<std::string> &done,
                       ImportResult &out);
 
+/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) one projectile object alone, as a weapon's ProjectileNugget makes
+/// it (the weapons' veteran projectiles, RA3VetProjectile: imported last by RA3Game::prepareMap, the other templates keep their numbers)
+bool importProjectile(const Asset &projectile, const ImportOptions &options, std::set<std::string> &done, ImportResult &out);
+
 /// What Red Alert 3's data says about a unit, as one JSON object (R5's reference values: cost, health,
 /// armor, speed, turn and acceleration times, every weapon with its timing, range, targets and the
 /// first damage it reaches). The armor templates it uses are added to `armors` (armorFacts).

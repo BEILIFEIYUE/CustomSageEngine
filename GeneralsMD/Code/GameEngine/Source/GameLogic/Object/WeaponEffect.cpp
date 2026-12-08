@@ -392,6 +392,8 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 	Bool refused = FALSE;
 	for (const WeaponEffect *e : m_effects)
 	{
+		if (e->ra3Inactive())	// OpenCNC (rules 4, E204 12-08, 8f-1) another way's effect (RA3Switch)
+			continue;
 		const WeaponEffect::Say say = e->sayAbout(victim, source, depth);
 		if (say == WeaponEffect::SAY_ACCEPTS)
 			return FALSE;
@@ -738,6 +740,16 @@ static Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object
 	return inside != inverted;
 }
 
+/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: NUGGET_TESTTYPE; NUG-15) the PartitionFilterTestType the next forEachVictim
+/// measures by (ra3BlastReaches; -1: its own ways, as before): AttributeModifier's / FireOnObjects' RA3TestType while the switch is in force;
+/// taken by the first forEachVictim after and cleared then (what runs inside for its victims does not see it)
+static Int s_ra3VictimTestType = -1;
+struct RA3VictimTestScope
+{
+	explicit RA3VictimTestScope(Int testType) { s_ra3VictimTestType = testType >= 0 && WeaponEffect::ra3NuggetTestTypeOn() ? testType : -1; }
+	~RA3VictimTestScope() { s_ra3VictimTestType = -1; }
+};
+
 /// (IDA round 29 C 29.3.1, E1 dm29.c 297-550, the distance table CB85E0 = bridge20.c 21685-21823) 9970F0's five ways, by
 /// the nugget's PartitionFilterTestType (+4): whether a blast of radius r at `at` reaches the victim
 static Bool ra3BlastReaches(Int testType, const Object *victim, const Coord3D &at, Real r)
@@ -868,6 +880,9 @@ template <class F>
 void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &filter, Real arc, Bool arcInverted, F f,
 	const RA3DamageWays *ways = nullptr)
 {
+	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) the test type handed (RA3VictimTestScope), taken once
+	const Int ra3TestType = s_ra3VictimTestType;
+	s_ra3VictimTestType = -1;
 	if (ways != nullptr && ways->radiusNew)
 	{
 		ra3BlastVictims(hit, filter, arc, arcInverted, *ways, f);
@@ -896,6 +911,14 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	// distance decides.
 	const Bool atSelf = source && !primaryVictim && hit.weapon && hit.weapon->getDamageDealtAtSelfPosition();
 	const Real SEARCH_MARGIN = 100.0f;
+	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE; NUG-15: 75B055 reads the nugget's +4, E2) a test type: about the hit SEARCH_MARGIN
+	// further in 2D, ra3BlastReaches decides below (the Nanoswarm Hive's SPHERE, the player powers' CIRCLE)
+	if (ra3TestType >= 0 && radius > 0.0f && !atSelf)
+	{
+		iter = ThePartitionManager->iterateObjectsInRange(pos, radius + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
+		victim = iter->firstWithNumeric(&distSqr);
+	}
+	else
 	if (radius > 0.0f)
 	{
 		iter = atSelf ? ThePartitionManager->iterateObjectsInRange(source, radius + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D)
@@ -958,6 +981,13 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	{
 		if (atSelf && distSqr > radius * radius)
 			continue;
+		// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
+		if (ra3TestType >= 0 && radius > 0.0f && !atSelf)
+		{
+			if (!ra3BlastReaches(ra3TestType, victim, *pos, radius))
+				continue;
+		}
+		else
 		if (ra3Shapes && !atSelf && iter)
 		{
 			distSqr = ra3ShapeDistSqr(victim, pos, distSqr);
@@ -1772,6 +1802,9 @@ public:
 	Int m_remove = -1;             ///< the DisabledType it ends instead
 	const FXList *m_fx = nullptr;  ///< on each one it paralyses
 	WeaponObjectFilter m_filter;
+	Int m_ra3DurationFrames = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES) RA3DurationFrames: trunc(15 x s) (7CFA60); -1 none
+	/// (8f-1: NUGGET_FRAMES) its frames: RA3DurationFrames under the new way, else Duration's (its milliseconds rounded up)
+	UnsignedInt ra3Duration() const { return m_ra3DurationFrames >= 0 && ra3NuggetFramesOn() ? (UnsignedInt)m_ra3DurationFrames : m_duration; }
 
 	static void parseFilter(INI *ini, void *instance, void *store, const void *)
 	{
@@ -1808,6 +1841,7 @@ public:
 			{ "Remove",   parseType,                     nullptr, offsetof( ParalyzeEffect, m_remove ) },
 			{ "FX",       INI::parseFXList,              nullptr, offsetof( ParalyzeEffect, m_fx ) },
 			{ "Filter",   parseFilter,                   nullptr, offsetof( ParalyzeEffect, m_filter ) },
+			{ "RA3DurationFrames", INI::parseInt,  nullptr, offsetof( ParalyzeEffect, m_ra3DurationFrames ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -1852,7 +1886,11 @@ public:
 					if (pool->fold(RA3AttributeModifierPool::RESIST_EMP, fold) && fold > 0.0f)
 						return;
 				}
-			const UnsignedInt until = TheGameLogic->getFrame() + m_duration;
+			// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; NUG-2, 7CFA60 E1) trunc(15 x DurationSeconds) frames (ra3Duration)
+			const UnsignedInt until = TheGameLogic->getFrame() + ra3Duration();
+			if (ra3NuggetLog())
+				fprintf(stderr, "[nugget] frame %u paralyse %s %u for %u frames\n", TheGameLogic->getFrame(), victim->getTemplate()->getName().str(),
+						(unsigned)victim->getID(), ra3Duration());
 			if (victim->getDisabledUntil((DisabledType)m_type) < until)
 				victim->setDisabledUntil((DisabledType)m_type, until);
 			if (m_fx)
@@ -1870,6 +1908,7 @@ public:
 	Real m_radius = 0;
 	Real m_arc = 360;
 	WeaponObjectFilter m_filter;
+	Int m_ra3TestType = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) RA3TestType: its PartitionFilterTestType; -1 none
 
 	static void parseFilter(INI *ini, void *instance, void *store, const void *)
 	{
@@ -1885,6 +1924,7 @@ public:
 			{ "Radius",        INI::parseReal,        nullptr, offsetof( AttributeModifierEffect, m_radius ) },
 			{ "Arc",           INI::parseReal,        nullptr, offsetof( AttributeModifierEffect, m_arc ) },
 			{ "Filter",        parseFilter,           nullptr, offsetof( AttributeModifierEffect, m_filter ) },
+			{ "RA3TestType",   INI::parseInt,     nullptr, offsetof( AttributeModifierEffect, m_ra3TestType ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -1896,6 +1936,7 @@ public:
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		Bool any = FALSE;
+		RA3VictimTestScope ra3Test(m_ra3TestType);	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
 		if (m_modifier.isNotEmpty())
 			forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
 			              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
@@ -2024,6 +2065,7 @@ public:
 	mutable const WeaponTemplate *m_weapon = nullptr;
 	WeaponObjectFilter m_filter;
 	Bool m_aliveOnly = TRUE;   ///< (VictimMustBeAlive)
+	Int m_ra3TestType = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) RA3TestType: its PartitionFilterTestType; -1 none
 
 	static void parseFilter(INI *ini, void *, void *store, const void *)
 	{
@@ -2037,6 +2079,7 @@ public:
 			{ "Weapon",    INI::parseAsciiString, nullptr, offsetof( FireOnObjectsEffect, m_weaponName ) },
 			{ "Filter",    parseFilter,           nullptr, offsetof( FireOnObjectsEffect, m_filter ) },
 			{ "AliveOnly", INI::parseBool,        nullptr, offsetof( FireOnObjectsEffect, m_aliveOnly ) },
+			{ "RA3TestType", INI::parseInt,       nullptr, offsetof( FireOnObjectsEffect, m_ra3TestType ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2053,6 +2096,7 @@ public:
 			return;
 		// (the objects first: what the weapon does may make or kill some)
 		std::vector<ObjectID> victims;
+		RA3VictimTestScope ra3Test(m_ra3TestType);	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
 		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
 		{
 			if (!m_aliveOnly || !victim->isEffectivelyDead())
@@ -2086,6 +2130,8 @@ public:
 	DamageType m_damageType = DAMAGE_EXPLOSION;
 	DeathType m_deathType = DEATH_NORMAL;
 	Bool m_removeIfHealed = FALSE;
+	Int m_ra3IntervalFrames = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES) RA3IntervalFrames / RA3DurationFrames: trunc(15 x s); -1 none
+	Int m_ra3DurationFrames = -1;
 	WeaponObjectFilter m_filter;
 
 	static void parseFilter(INI *ini, void *, void *store, const void *)
@@ -2104,6 +2150,8 @@ public:
 			{ "DeathType",      INI::parseIndexList,                     TheDeathNames, offsetof( DOTEffect, m_deathType ) },
 			{ "RemoveIfHealed", INI::parseBool,                          nullptr,       offsetof( DOTEffect, m_removeIfHealed ) },
 			{ "Filter",         parseFilter,                             nullptr,       offsetof( DOTEffect, m_filter ) },
+			{ "RA3IntervalFrames", INI::parseInt,                        nullptr,       offsetof( DOTEffect, m_ra3IntervalFrames ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
+			{ "RA3DurationFrames", INI::parseInt,                        nullptr,       offsetof( DOTEffect, m_ra3DurationFrames ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2117,7 +2165,16 @@ public:
 		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID creditID, const Coord3D *)
 		{
 			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
-				pool->addDamageOverTime(m_damage, m_interval, m_duration, creditID, (Int)m_damageType, (Int)m_deathType, m_removeIfHealed);
+			{
+				// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; R44C-16, 7ADAAF / 7ADB0F E2) its frames truncated (0.1 s: 1, before 2)
+				const Bool r4 = ra3NuggetFramesOn();
+				const UnsignedInt interval = r4 && m_ra3IntervalFrames > 0 ? (UnsignedInt)m_ra3IntervalFrames : m_interval;
+				const UnsignedInt duration = r4 && m_ra3DurationFrames >= 0 ? (UnsignedInt)m_ra3DurationFrames : m_duration;
+				if (ra3NuggetLog())
+					fprintf(stderr, "[nugget] frame %u DOT on %s %u: every %u frames for %u\n", TheGameLogic->getFrame(),
+							victim->getTemplate()->getName().str(), (unsigned)victim->getID(), interval, duration);
+				pool->addDamageOverTime(m_damage, interval, duration, creditID, (Int)m_damageType, (Int)m_deathType, m_removeIfHealed);
+			}
 		});
 	}
 };
@@ -2129,6 +2186,7 @@ public:
 	UnsignedInt m_delay = 0;       ///< logic frames
 	AsciiString m_weaponName;
 	mutable const WeaponTemplate *m_weapon = nullptr;
+	Int m_ra3DelayFrames = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES) RA3DelayFrames: the original's frames; -1 none
 
 	static const FieldParse *fieldParse()
 	{
@@ -2136,6 +2194,7 @@ public:
 		{
 			{ "Delay",  INI::parseDurationUnsignedInt, nullptr, offsetof( DelayedEffect, m_delay ) },
 			{ "Weapon", INI::parseAsciiString,         nullptr, offsetof( DelayedEffect, m_weaponName ) },
+			{ "RA3DelayFrames", INI::parseInt,     nullptr, offsetof( DelayedEffect, m_ra3DelayFrames ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2162,6 +2221,24 @@ public:
 			pos = *victim->getPosition();
 		else
 			return;
+		// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: NUGGET_FRAMES; NUG-2 / R44C-15) the original's frames (RA3DelayFrames: a
+		// DamageNugget's trunc(15 x s), 75B78B E2; a MetaImpact's ceil, 74310F E1 + E2); 0: at once (75B78B: none later).
+		// GGC_RA3_NUGGET_FRAMES_OLD=1 or not rules 4: Delay (its milliseconds rounded up), as before
+		if (m_ra3DelayFrames >= 0 && ra3NuggetFramesOn())
+		{
+			if (ra3NuggetLog())
+				fprintf(stderr, "[nugget] frame %u delayed %s: %d frames%s\n", TheGameLogic->getFrame(), m_weapon->getName().str(), m_ra3DelayFrames,
+						m_ra3DelayFrames == 0 ? " (at once)" : "");
+			if (m_ra3DelayFrames == 0)
+				m_weapon->ra3DealNow(hit.sourceID, hit.victimID, &pos, *hit.bonus);
+			else
+				TheWeaponStore->setDelayedDamage(m_weapon, &pos, TheGameLogic->getFrame() + (UnsignedInt)m_ra3DelayFrames, hit.sourceID,
+												 hit.victimID, *hit.bonus);
+			return;
+		}
+		if (ra3NuggetLog())
+			fprintf(stderr, "[nugget] frame %u delayed %s: %u frames (Delay)\n", TheGameLogic->getFrame(), m_weapon->getName().str(),
+					m_delay ? m_delay : 1);
 		TheWeaponStore->setDelayedDamage(m_weapon, &pos, TheGameLogic->getFrame() + (m_delay ? m_delay : 1), hit.sourceID,
 		                                 hit.victimID, *hit.bonus);
 	}
@@ -2454,6 +2531,7 @@ public:
 	WeaponObjectFilter m_filter;    ///< the power's targets (its template's ObjectFilter)
 	mutable const SpecialPowerTemplate *m_power = nullptr;
 	mutable Bool m_looked = FALSE;
+	Bool m_ra3NuggetPower = FALSE;	///< OpenCNC (rules 4, E204 12-08, 8f-1: POWER_NUGGET) RA3NuggetPower: a Red Alert 3 SpecialPowerNugget's
 
 	static void parseFilter(INI *ini, void *, void *store, const void *)
 	{
@@ -2466,12 +2544,14 @@ public:
 		{
 			{ "Power",  INI::parseAsciiString, nullptr, offsetof( SpecialPowerEffect, m_powerName ) },
 			{ "Filter", parseFilter,           nullptr, offsetof( SpecialPowerEffect, m_filter ) },
+			{ "RA3NuggetPower", INI::parseBool,    nullptr, offsetof( SpecialPowerEffect, m_ra3NuggetPower ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "SpecialPower"; }
-	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
+	// (OpenCNC, rules 4, E204 12-08, 8f-1: POWER_NUGGET) a Red Alert 3 nugget's (RA3NuggetPower): no say (the nugget checks choose)
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return m_ra3NuggetPower ? SAY_NEUTRAL : byFilter(m_filter, victim, source); }
 	// at a unit its filter takes, the shooter's power of that name, if it is ready (then as if told to use it)
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -2479,6 +2559,35 @@ public:
 		{
 			m_power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
 			m_looked = TRUE;
+		}
+		// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; NUG-6 / R44C-12 / R45C-12 / R46B-17: 726AB0 / 726AF0 ->
+		// 7176C0(shooter, power, 0x400, ...), E1 + E2) a Red Alert 3 SpecialPowerNugget of the shooter's own power (RA3NuggetPower: the
+		// Guardian's target painter, the Hydrofoil's scrambler, the Burst Drone's attach dummy): the shooter's module for it used at what it
+		// hits (an object, else the place), its charge not asked (7176C0 asks the disabled types and the conditions, 83FA00: the module's
+		// own checks); with no update module it triggers at once (76B600: SelfAttributeModifier, IdleWhenStartingPower, the recharge).
+		// Option 0x400: no reader (R46B-17), not modelled. GGC_RA3_POWER_NUGGET_OLD=1 or not rules 4: nothing, as before
+		if (m_ra3NuggetPower)
+		{
+			if (!m_power || !ra3PowerNuggetOn())
+				return;
+			Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
+			Object *at = hit.victimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+			if (!shooter || shooter->isEffectivelyDead())
+				return;
+			if (at && (at->isEffectivelyDead() || (m_filter.isSet() && !m_filter.matches(at, shooter))))
+				return;
+			SpecialPowerModuleInterface *spm = shooter->getSpecialPowerModule(m_power);
+			if (ra3NuggetLog())
+				fprintf(stderr, "[nugget] frame %u power %s of %s %u at %s: %s\n", TheGameLogic->getFrame(), m_powerName.str(),
+						shooter->getTemplate()->getName().str(), (unsigned)shooter->getID(), at ? at->getTemplate()->getName().str() : "a place",
+						spm ? "its module used" : "no module");
+			if (!spm)
+				return;
+			if (at)
+				spm->doSpecialPowerAtObject(at, 0);
+			else if (hit.pos)
+				spm->doSpecialPowerAtLocation(hit.pos, INVALID_ANGLE, 0);
+			return;
 		}
 		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
 		Object *victim = hit.victimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
@@ -2924,6 +3033,19 @@ void parseRA3LeechHeld(INI *ini, void *instance, void *, const void *)
 	self->ra3SetLeechHeld();
 }
 
+/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1) "RA3Switch = <NUGGET_FRAMES | UPGNUG_ORDER> <NEW | OLD>": WeaponEffect::ra3SetSwitch
+template <class T>
+void parseRA3Switch(INI *ini, void *instance, void *, const void *)
+{
+	const char *which = ini->getNextToken();
+	const char *way = ini->getNextToken();
+	WeaponEffect *self = static_cast<T *>(instance);
+	const Int w = stricmp(which, "NUGGET_FRAMES") == 0 ? (Int)WeaponEffect::RA3_SWITCH_NUGGET_FRAMES :
+				  stricmp(which, "UPGNUG_ORDER") == 0 ? (Int)WeaponEffect::RA3_SWITCH_UPGNUG_ORDER : (Int)WeaponEffect::RA3_SWITCH_NONE;
+	DEBUG_ASSERTCRASH(w != WeaponEffect::RA3_SWITCH_NONE, ("unknown RA3Switch '%s'", which));
+	self->ra3SetSwitch(w, stricmp(way, "NEW") == 0);
+}
+
 template <class T>
 const FieldParse *ra3ForbiddenFieldParse()
 {
@@ -2931,6 +3053,7 @@ const FieldParse *ra3ForbiddenFieldParse()
 	{
 		{ "RA3ForbiddenUpgrade", parseRA3Forbidden<T>, nullptr, 0 },
 		{ "RA3ForbiddenLeechHeld", parseRA3LeechHeld<T>, nullptr, 0 },	// (rules 4, E154 12-05, B2)
+		{ "RA3Switch", parseRA3Switch<T>, nullptr, 0 },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	return table;
@@ -3025,6 +3148,28 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 	}
 	DEBUG_CRASH(("unknown weapon effect type '%s'", type));
 	throw INI_INVALID_DATA;
+}
+
+// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: the 12-07 survey's 8f, its first half) see the header
+static Bool ra3Switch8f1(const char *old)
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+Bool WeaponEffect::ra3NuggetFramesOn() { return ra3Switch8f1(GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD")); }
+Bool WeaponEffect::ra3UpgNugOrderOn() { return ra3Switch8f1(GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD")); }
+Bool WeaponEffect::ra3NuggetTestTypeOn() { return ra3Switch8f1(GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD")); }
+Bool WeaponEffect::ra3PowerNuggetOn() { return ra3Switch8f1(GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD")); }
+Bool WeaponEffect::ra3NuggetLog()
+{
+	static const Bool on = getenv("GGC_RA3_NUGGET_LOG") != nullptr && getenv("GGC_RA3_NUGGET_LOG")[0] == '1';
+	return on;
+}
+Bool WeaponEffect::ra3Inactive() const
+{
+	if (m_ra3Switch == RA3_SWITCH_NONE)
+		return FALSE;
+	const Bool newWay = m_ra3Switch == RA3_SWITCH_NUGGET_FRAMES ? ra3NuggetFramesOn() : ra3UpgNugOrderOn();
+	return newWay != m_ra3SwitchNew;
 }
 
 // (XSD fixes package 1, M-14) whether the shooter or its player has one of the upgrades that forbid this effect (as

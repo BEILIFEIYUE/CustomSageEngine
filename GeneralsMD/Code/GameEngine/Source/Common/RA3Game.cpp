@@ -5492,6 +5492,33 @@ void RA3Game::importCommands(bool all)
 }
 
 /// imports one RA3 GameObject (and what it uses) as engine definitions; verbose: report it
+// OpenCNC (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) one projectile object alone (Sage::importProjectile: as a
+// weapon's ProjectileNugget makes it) and what it uses, loaded in importOne's order: the weapons' veteran projectiles, last (prepareMap)
+static bool importProjectileOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done)
+{
+	const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
+	Sage::ImportResult r;
+	if (!a || !Sage::importProjectile(*a, opt, done, r))
+	{
+		say("%s: not imported (a veteran projectile)", name.c_str());
+		return false;
+	}
+	try
+	{
+		const std::pair<const char *, const std::string *> parts[] = { { "upgrade", &r.upgradeIni }, { "specialpower", &r.specialPowerIni },
+			{ "fx", &r.fxListIni }, { "armor", &r.armorIni }, { "locomotor", &r.locomotorIni }, { "weapon", &r.weaponIni },
+			{ "projectile", &r.projectileIni }, { "ocl", &r.oclIni }, { "created", &r.createdIni }, { "object", &r.objectIni } };
+		for (const auto &p : parts)
+			loadIni("RA3:" + name + "." + p.first, *p.second);
+	}
+	catch (...)
+	{
+		say("%s: the engine did not accept the imported definition (a veteran projectile)", name.c_str());
+		return false;
+	}
+	return true;
+}
+
 static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose)
 {
 	const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
@@ -6093,6 +6120,19 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const std::string &n : later)
 			if (TheSageAssetManager->find("GameObject", n.c_str()))
 				importOne(n, opt, done, false);
+	}
+	// OpenCNC (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) the weapons' veteran projectiles (RA3VetProjectile) the
+	// engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_VET_PROJECTILE_OLD=1: none (nor
+	// the lines: the importer writes them only when it is not 1)
+	if (!(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1'))
+	{
+		std::set<std::string> later;
+		for (const AsciiString &n : WeaponTemplate::ra3VetProjectileNames())
+			if (!TheThingFactory->findTemplate(n, FALSE))
+				later.insert(Sage::dataObjectName(n.str()));
+		for (const std::string &n : later)
+			if (TheSageAssetManager->find("GameObject", n.c_str()))
+				importProjectileOne(n, opt, done);
 	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));

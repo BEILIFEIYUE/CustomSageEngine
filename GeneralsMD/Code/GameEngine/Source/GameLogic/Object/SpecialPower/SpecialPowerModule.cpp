@@ -63,6 +63,7 @@
 #include "Common/Upgrade.h"	// (rules 4, E114 11-30: ra3TargetValid)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Orders.h"	// OpenCNC (rules 4, E204 12-08, 8f-1: POWER_NUGGET) RA3Orders::aiIdle
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponEffect.h"
 #include "GameLogic/Module/RA3Superweapons.h"
@@ -132,6 +133,7 @@ static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
 		{ "RA3LeechTrigger",				INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3LeechTrigger ) },
 		{ "RA3LeechFrom",					INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3LeechFrom ) },
 		{ "RA3AreaModifierFilter",		ra3ParseFilter,									nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierFilter ) },
+		{ "RA3IdleWhenStartingPower",	INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3IdleWhenStarting ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -698,6 +700,19 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	if (selfModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(selfModifier);
+
+	// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; R46B-17, 76B600 E1) IdleWhenStartingPower (the Burst Drone's attach
+	// dummy, its SpecialPowerNugget's power): its AI told to idle as it triggers (54B0A0(.., 2), as the hit reaction's GoIdle); after the
+	// self modifier, before the recharge (76B600's order). GGC_RA3_POWER_NUGGET_OLD=1 or not rules 4: not
+	if (getSpecialPowerModuleData()->m_ra3IdleWhenStarting && WeaponEffect::ra3PowerNuggetOn())
+		if (AIUpdateInterface *ai = getObject()->getAI())
+		{
+			if (WeaponEffect::ra3NuggetLog())
+				fprintf(stderr, "[nugget] frame %u power %s: %s %u told to idle (IdleWhenStartingPower)\n", TheGameLogic->getFrame(),
+						getSpecialPowerModuleData()->m_specialPowerTemplate ? getSpecialPowerModuleData()->m_specialPowerTemplate->getName().str() : "?",
+						getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID());
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
+		}
 
 	// OpenCNC (Red Alert 3, R6.7): its attribute modifier on the objects around where it goes off (the Emperor's Rage on the
 	// allies there)

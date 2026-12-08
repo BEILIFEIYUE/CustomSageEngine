@@ -451,6 +451,8 @@ public:
 	Importer(const ImportOptions &o, std::set<std::string> &done, ImportResult &r) : opt(o), done(done), res(r) {}
 
 	bool run(const Asset &go);
+	/// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) one projectile object alone, as a weapon's ProjectileNugget makes it (importProjectile)
+	bool runProjectile(const Asset &go) { return !projectile(go).empty(); }
 
 private:
 	/// (R11.1) while an object's definition is made, what is left out is its (ImportResult::skippedOwners)
@@ -1036,6 +1038,13 @@ bool Importer::damageOf(const Asset &w, float &damage, float &radius, int &dtype
 	return false;
 }
 
+// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: NUGGET_FRAMES; NUG-2 / R44C-15 / R44C-16) a nugget's seconds as the original's
+// frames: truncated (DelayTimeSeconds 75B78B, Paralyze DurationSeconds 7CFA60, DOT 7ADAAF / 7ADB0F: fistp with RC truncating, E1 / E2) or
+// rounded up (MetaImpact ShockwaveDelaySeconds 74310F -> 4D460E, E1 + E2), of the x87's product (double: 1.2 s is 18.0000007, 19 up);
+// G, the game speed factor, STAND-IN 1 (as S-A3)
+static int ra3NuggetTrunc(float seconds) { return seconds > 0.0f ? (int)(15.0 * (double)seconds) : 0; }
+static int ra3NuggetCeil(float seconds) { return seconds > 0.0f ? (int)ceil(15.0 * (double)seconds) : 0; }
+
 // A RA3 weapon keeps its firing (range, aim, delays, clip, speed, projectile) and describes
 // what it does where it hits with Effect blocks (GameLogic/WeaponEffect.h), one per nugget.
 std::string Importer::weapon(const Asset &w, int depth)
@@ -1160,6 +1169,22 @@ std::string Importer::weapon(const Asset &w, int depth)
 	std::map<std::string, std::string> upgraded;   // the upgrades (names) -> their effects
 	std::string upgradeNames, savedEffects;
 	std::map<int, std::string> savedDelayed;
+	// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1) what the new ways read, written only when that switch is not 1 (=1: this
+	// weapon as before, byte for byte). Red Alert 3, Uprising. NUGGET_FRAMES: the delays', the paralyses' and the DOTs' frames;
+	// UPGNUG_ORDER: a nugget needing an upgrade run where it is in the list (75A5D0), its delay kept; VET_PROJECTILE: the veteran
+	// projectiles; NUGGET_TESTTYPE: AttributeModifier's / FireOnObjects' PartitionFilterTestType; POWER_NUGGET: a SpecialPowerNugget
+	// of the shooter's own power
+	const bool r4Weapon = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	const bool r4NugFrames = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD")[0] == '1');
+	const bool r4UpgOrder = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD")[0] == '1');
+	const bool r4VetProj = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1');
+	const bool r4TestType = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD")[0] == '1');
+	const bool r4PowerNugget = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD")[0] == '1');
+	const bool r4DelayF = r4NugFrames || r4UpgOrder;
+	std::map<std::pair<int, int>, std::string> delayedF, savedDelayedF;	// (r4DelayF) the delayed effects by (ms, the original's frames)
+	std::vector<std::pair<std::string, std::string> > upgOrdered, upgOrderedDelays, ra3SplitDelays;	// weapons to write: name, effects
+	int upgOrderedCount = 0;
+	std::string ra3VetLines;	// (VET_PROJECTILE) RA3VetProjectile lines
 	auto flushUpgraded = [&]()
 	{
 		if (upgradeNames.empty())
@@ -1168,10 +1193,32 @@ std::string Importer::weapon(const Asset &w, int depth)
 		for (const auto &d : delayed)
 			got += d.second;   // (their DelayTimeSeconds: at once, not yet later)
 		upgraded[upgradeNames] += got;
+		// OpenCNC (rules 4, E204 12-08, 8f-1: UPGNUG_ORDER; NUG-9 / P10B-5, 75A5D0 E1) its own weapon too (_UpgO<n>), its delays kept as
+		// Delayed effects of its own (the harpoon crush's 1 s), run by an Upgraded effect where the nugget is (RA3Switch NEW)
+		if (r4UpgOrder)
+		{
+			const std::string own = name + "_UpgO" + std::to_string(++upgOrderedCount);
+			std::string body = effects;
+			for (const auto &d : delayedF)
+			{
+				const std::string later = own + "_Delay" + std::to_string(d.first.first) + "F" + std::to_string(d.first.second);
+				upgOrderedDelays.push_back(std::make_pair(later, d.second));
+				body += "  Effect = Delayed\n    Delay = " + std::to_string(d.first.first) + "\n" +
+						(r4NugFrames ? "    RA3DelayFrames = " + std::to_string(d.first.second) + "\n" : std::string()) +
+						"    Weapon = " + later + "\n  End\n";
+			}
+			if (!body.empty())
+			{
+				upgOrdered.push_back(std::make_pair(own, body));
+				savedEffects += "  Effect = Upgraded\n    Upgrade =" + upgradeNames + "\n    Weapon = " + own + "\n    RA3Switch = UPGNUG_ORDER NEW\n  End\n";
+			}
+		}
 		effects.swap(savedEffects);
 		delayed.swap(savedDelayed);
 		savedEffects.clear();
 		savedDelayed.clear();
+		delayedF.swap(savedDelayedF);	// OpenCNC (rules 4, E204 12-08, 8f-1) the outer ones back
+		savedDelayedF.clear();
 		upgradeNames.clear();
 	};
 	// (R11.2 (4)) Red Alert 3, Uprising: every nugget as the original checks them to choose targets (WeaponEffect.h,
@@ -1204,11 +1251,13 @@ std::string Importer::weapon(const Asset &w, int depth)
 	bool forbidLeech = false;	// (rules 4, E154 12-05, the package 10 B2: NUG-3) its forbidding upgrade is a leech nugget's
 	size_t forbidFrom = 0;
 	std::map<int, size_t> forbidDelayedFrom;
+	std::map<std::pair<int, int>, size_t> forbidDelayedFFrom;	// OpenCNC (rules 4, E204 12-08, 8f-1) the same for delayedF
 	auto startForbidden = [&](const TokenObject &n)
 	{
 		forbidLeech = false;
 		forbidNames.clear();
 		forbidDelayedFrom.clear();
+		forbidDelayedFFrom.clear();	// OpenCNC (rules 4, E204 12-08, 8f-1)
 		if (!ra3Rules)
 			return;
 		bool held = false;
@@ -1225,6 +1274,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 		forbidFrom = effects.size();
 		for (const auto &d : delayed)
 			forbidDelayedFrom[d.first] = d.second.size();
+		for (const auto &d : delayedF)	// OpenCNC (rules 4, E204 12-08, 8f-1)
+			forbidDelayedFFrom[d.first] = d.second.size();
 	};
 	auto markForbidden = [&]()
 	{
@@ -1258,10 +1309,16 @@ std::string Importer::weapon(const Asset &w, int depth)
 			const auto f = forbidDelayedFrom.find(d.first);
 			mark(d.second, f == forbidDelayedFrom.end() ? 0 : f->second);
 		}
+		for (auto &d : delayedF)	// OpenCNC (rules 4, E204 12-08, 8f-1) the same effects by their frames
+		{
+			const auto f = forbidDelayedFFrom.find(d.first);
+			mark(d.second, f == forbidDelayedFFrom.end() ? 0 : f->second);
+		}
 		if (marked == 0)
 			res.notes.push_back(std::string(w.name) + ": a nugget's ForbiddenUpgrade" + forbidNames + ": no effect to mark");
 		forbidNames.clear();
 		forbidDelayedFrom.clear();
+		forbidDelayedFFrom.clear();	// OpenCNC (rules 4, E204 12-08, 8f-1)
 	};
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
@@ -1338,6 +1395,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			upgradeNames = names;
 			savedEffects.swap(effects);
 			savedDelayed.swap(delayed);
+			savedDelayedF.swap(delayedF);	// OpenCNC (rules 4, E204 12-08, 8f-1)
 		}
 		startForbidden(n);	// (XSD fixes package 1, M-14) its effects from here on
 		// the nugget's SpecialObjectFilter, with its ForbiddenTargetObjectStatus
@@ -1455,6 +1513,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			}
 			e += "  End\n";
 			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000);
+			if (r4DelayF && delayMs > 0)	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; 75B78B E2) its frames truncated
+				delayedF[std::make_pair(delayMs, ra3NuggetTrunc(n.getFloat("DelayTimeSeconds")))] += e;
 			if (delayMs > 0)
 				delayed[delayMs] += e;
 			else
@@ -1482,6 +1542,15 @@ std::string Importer::weapon(const Asset &w, int depth)
 				projectileOffsets |= ox != 0.0f || oy != 0.0f;
 				++projectileCount;
 				ra3Projectiles += "  RA3Projectile = " + name + " " + num(ox) + " " + num(oy) + "\n";
+				// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE; NUG-4 / R44C-21, 6F9C50 E1 + E2) its VeterancyProjectiles: "RA3VetProjectile =
+				// <its index among the weapon's projectiles> <VeterancyLevel: the game's enum, 0 REGULAR .. 3 HEROIC> <object>" each (the first
+				// whose level is the shooter's is fired: WeaponTemplate::ra3VetProjectile); the objects imported last (RA3Game::prepareMap: the
+				// other templates' numbers stay)
+				if (r4VetProj)
+					for (const TokenObject &vp : n.list("VeterancyProjectiles"))
+						if (const Asset *vpr = ref(vp, "ProjectileTemplate", "GameObject"))
+							ra3VetLines += "  RA3VetProjectile = " + std::to_string(projectileCount - 1) + " " + std::to_string(vp.getInt("VeterancyLevel")) +
+										   " " + objectName(vpr->instanceName()) + "\n";
 				for (const TokenObject &m : TokenObject::root(*pr).list("Behaviors"))
 					if (m.isType("FireWeaponCollide"))
 						projectilesCollideThemselves = true;
@@ -1526,6 +1595,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 				e += "    Inside = " + objectFilter(inside) + "\n";
 			e += "  End\n";
 			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000);
+			if (r4DelayF && delayMs > 0)	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; 75B78B E2) its frames truncated
+				delayedF[std::make_pair(delayMs, ra3NuggetTrunc(n.getFloat("DelayTimeSeconds")))] += e;
 			if (delayMs > 0)
 				delayed[delayMs] += e;
 			else
@@ -1618,6 +1689,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			}
 			e += "  End\n";
 			const int shockDelayMs = (int)roundf(n.getFloat("ShockwaveDelaySeconds") * 1000);
+			if (r4DelayF && shockDelayMs > 0)	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; R44C-15, 74310F E1 + E2) rounded up
+				delayedF[std::make_pair(shockDelayMs, ra3NuggetCeil(n.getFloat("ShockwaveDelaySeconds")))] += e;
 			if (shockDelayMs > 0)
 				delayed[shockDelayMs] += e;
 			else
@@ -1648,6 +1721,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 					effects += "    OwnerModifier = " + owner + "\n";
 				if (n.getFloat("Radius") > 0)
 					effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+				// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE; NUG-15, 75B055 E2) its PartitionFilterTestType (the Nanoswarm Hive's SPHERE)
+				if (r4TestType && n.has("PartitionFilterTestType"))
+					effects += "    RA3TestType = " + std::to_string(n.getInt("PartitionFilterTestType", 4)) + "\n";
 				if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
 					effects += "    Arc = " + num(n.getFloat("DamageArc") * 180.0f / kPi) + "\n";
 				effects += filterLine;
@@ -1711,6 +1787,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			if (n.has("EffectArc") && n.getFloat("EffectArc", 2 * kPi) < 2 * kPi - 0.001f)
 				effects += "    Arc = " + num(n.getFloat("EffectArc") * 180.0f / kPi) + "\n";
 			effects += "    Duration = " + num(roundf(n.getFloat("DurationSeconds") * 1000)) + "\n";
+			if (r4NugFrames)	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; 7CFA60 E1) trunc(15 x s): 1.1 s 16, 0.3 s 4
+				effects += "    RA3DurationFrames = " + std::to_string(ra3NuggetTrunc(n.getFloat("DurationSeconds"))) + "\n";
 			effects += std::string("    Type = ") + type("ParalyzeType") + "\n";
 			effects += std::string("    Remove = ") + type("RemoveParalyzeType") + "\n";
 			if (const Asset *fx = ref(n, "ParalyzeFX", "FXList"))
@@ -1752,6 +1830,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 				effects += "  Effect = FireOnObjects\n";
 				effects += "    Weapon = " + weapon(*sub, depth + 1) + "\n";
 				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+				// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE; NUG-15, E2) its PartitionFilterTestType (the player powers' CIRCLE)
+				if (r4TestType && n.has("PartitionFilterTestType"))
+					effects += "    RA3TestType = " + std::to_string(n.getInt("PartitionFilterTestType", 4)) + "\n";
 				if (f.valid())
 				{
 					const std::string filter = objectFilter(f);
@@ -1773,8 +1854,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 			if (n.getFloat("Radius") > 0)
 				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
 			effects += "    Interval = " + num(roundf(n.getFloat("DamageInterval", 1) * 1000)) + "\n";
+			if (r4NugFrames)	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; R44C-16, 7ADAAF E2) trunc(15 x s), 0.1 s: 1 (no data under a frame)
+				effects += "    RA3IntervalFrames = " + std::to_string(std::max(1, ra3NuggetTrunc(n.getFloat("DamageInterval", 1)))) + "\n";
 			if (duration > 0 && duration < 3600)
 				effects += "    Duration = " + num(roundf(duration * 1000)) + "\n";
+			if (r4NugFrames && duration > 0 && duration < 3600)	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; 7ADB0F E2)
+				effects += "    RA3DurationFrames = " + std::to_string(ra3NuggetTrunc(duration)) + "\n";
 			effects += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
 			if (n.getBool("RemoveIfHealed"))
@@ -1803,6 +1888,20 @@ std::string Importer::weapon(const Asset &w, int depth)
 					effects += "    Filter = " + filter + "\n";
 				effects += "  End\n";
 			}
+		}
+		// OpenCNC (rules 4, E204 12-08, 8f-1: POWER_NUGGET; NUG-6 / R44C-12 / R45C-12 / R46B-17: 726AB0 / 726AF0 -> 7176C0, E1 + E2) Red Alert 3's
+		// other SpecialPowerNuggets: the shooter's own power (the Guardian's target painter, the Hydrofoil's scrambler, the Burst Drone's
+		// attach dummy): a SpecialPower effect with RA3NuggetPower and the nugget's filter. The power named, not imported here (its unit's
+		// module imports it: the templates' numbers stay). =1: skipped as before
+		else if (n.isType("SpecialPowerNugget") && r4PowerNugget)
+		{
+			const uint32_t sp = refId(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const Asset *spa = sp && opt.find ? opt.find("SpecialPowerTemplate", sp) : nullptr;
+			if (!sp)
+				res.skipped.push_back(std::string(w.name) + ": SpecialPowerNugget (no power)");
+			else
+				effects += "  Effect = SpecialPower\n    Power = " + opt.prefix + (spa ? std::string(spa->instanceName()) : "SpecialPower_" + hex(sp).substr(1)) +
+						   "\n    RA3NuggetPower = Yes\n" + filterLine + "  End\n";
 		}
 		else if (n.isType("ActivateLaserNugget"))
 		{
@@ -1842,6 +1941,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 				res.weaponIni += ws;
 			}
 			effects += "  Effect = Upgraded\n    Upgrade =" + u.first + "\n    Weapon = " + withIt + "\n  End\n";
+			if (r4UpgOrder)	// OpenCNC (rules 4, E204 12-08, 8f-1: UPGNUG_ORDER) the merged one at the end: the old way's only
+				effects.insert(effects.size() - 6, "    RA3Switch = UPGNUG_ORDER OLD\n");
 		}
 	}
 	// the nuggets that come later (DelayTimeSeconds): a weapon of their own, run by the Delayed effect
@@ -1866,6 +1967,57 @@ std::string Importer::weapon(const Asset &w, int depth)
 			res.weaponIni += ws;
 		}
 		effects += "  Effect = Delayed\n    Delay = " + std::to_string(d.first) + "\n    Weapon = " + later + "\n  End\n";
+		// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; NUG-2 / R44C-15) its frames as the original's (RA3DelayFrames); a group the frames
+		// part (a DamageNugget truncated, a MetaImpact rounded up: JapanMechaKingKatana's 1.9 s, 28 / 29) is this effect under the old way only
+		// (RA3Switch OLD) and a Delayed effect of a weapon of its own for each frame (NEW)
+		if (r4NugFrames)
+		{
+			std::vector<int> frames;
+			for (const auto &g : delayedF)
+				if (g.first.first == d.first)
+					frames.push_back(g.first.second);
+			if (frames.size() == 1)
+				effects.insert(effects.size() - 6, "    RA3DelayFrames = " + std::to_string(frames[0]) + "\n");
+			else if (frames.size() > 1)
+			{
+				effects.insert(effects.size() - 6, "    RA3Switch = NUGGET_FRAMES OLD\n");
+				for (const int f : frames)
+				{
+					const std::string split = later + "F" + std::to_string(f);
+					ra3SplitDelays.push_back(std::make_pair(split, delayedF[std::make_pair(d.first, f)]));
+					effects += "  Effect = Delayed\n    Delay = " + std::to_string(d.first) + "\n    RA3DelayFrames = " + std::to_string(f) +
+							   "\n    Weapon = " + split + "\n    RA3Switch = NUGGET_FRAMES NEW\n  End\n";
+				}
+			}
+		}
+	}
+	// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1) the weapons of UPGNUG_ORDER's nuggets (and their delays) and of NUGGET_FRAMES's
+	// parted groups, as the ones above (none when both switches are 1)
+	{
+		auto ra3SubWeapon = [&](const std::string &wn, const std::string &body, bool anti)
+		{
+			if (body.empty() || !done.insert("W:" + wn).second)
+				return;
+			std::string affects;
+			const std::vector<uint32_t> aff = t.getFlags("RadiusDamageAffects", 1);
+			for (const EnumName *e = WeaponAffectsNames; e->name; ++e)
+				if (e->value < 7 && flagSet(aff, e->value))
+					affects += std::string(affects.empty() ? "" : " ") + e->name;
+			std::string ws = "Weapon " + wn + "\n";
+			ws += "  PrimaryDamage = 0\n  PrimaryDamageRadius = 0\n  AttackRange = 1\n  WeaponSpeed = 99999\n";
+			ws += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
+			if (anti)
+				ws += antiLines(t);
+			ws += body;
+			ws += "End\n\n";
+			res.weaponIni += ws;
+		};
+		for (const auto &u : upgOrdered)
+			ra3SubWeapon(u.first, u.second, false);
+		for (const auto &u : upgOrderedDelays)
+			ra3SubWeapon(u.first, u.second, true);
+		for (const auto &u : ra3SplitDelays)
+			ra3SubWeapon(u.first, u.second, true);
 	}
 
 	// FireFX: where the weapon fires (muzzle flash, sound); a warhead's is where its shot lands
@@ -1936,6 +2088,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		s += "  ProjectileObject = " + projectileName + "\n";
 	if (projectileCount > 1 || projectileOffsets)
 		s += ra3Projectiles;
+	s += ra3VetLines;	// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) (none when it is 1)
 	if (projectilesCollideThemselves)
 		s += "  ProjectileCollidesWith = NONE\n";
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
@@ -2498,6 +2651,8 @@ static std::string ra3TruncatedMs(float seconds, int minFrames);
 void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
 // OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48C-7) a LifetimeUpdate dying NONE as the original's (defined below)
 void ra3LifetimeNoneLine(std::string &out, int deathType);
+// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET) a SpecialPower module's IdleWhenStartingPower (defined below)
+void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m);
 
 /// a Red Alert 3 ObjectCreationList as the engine's (GameLogic/ObjectCreationList.h): its CreateObject nuggets, the
 /// objects imported too (createdObject); the other kinds of nugget and the ones that give orders: not yet. atTarget:
@@ -4306,6 +4461,23 @@ void ra3LifetimeNoneLine(std::string &out, int deathType)
 		return;
 	if (deathType <= 0)	// not written (-1) or NONE (0)
 		out += "    RA3LifetimeDeathNone = Yes\n";
+}
+
+/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; R46B-17, 76B600 E1) a SpecialPower module's IdleWhenStartingPower (the
+/// Burst Drone's attach dummy, its SpecialPowerNugget's power): RA3IdleWhenStartingPower = Yes, read under rules 4
+/// (SpecialPowerModule::triggerSpecialPower); written only when GGC_RA3_POWER_NUGGET_OLD is not 1. Red Alert 3, Uprising. Not inlined
+/// (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	if (GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD")[0] == '1')
+		return;
+	if (m.getBool("IdleWhenStartingPower", false))
+		out += "    RA3IdleWhenStartingPower = Yes\n";
 }
 
 /// OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48B-8, tog48; 7BBFD0 7BC19C-7BC213, E2 + E1) a toggle's trigger modifier's
@@ -6199,6 +6371,7 @@ std::string Importer::object(const Asset &go)
 				if (m.getBool("AttributeModifierAffectsSelf", false))
 					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
 						behaviors += std::string("    SelfAttributeModifier = ") + am->instanceName() + "\n";
+				ra3IdleWhenStartingLine(behaviors, m);	// OpenCNC (rules 4, E204 12-08, 8f-1: POWER_NUGGET) not inlined (Importer::object's frame)
 				// (2026-10-31, test5) the TimedOpacityUpdate it switches on (its Modules' ModuleId): the object see-through
 				// that much for Duration (the Shinobi's smoke bomb: half for 10 s; the original's f5304-5455)
 				if (m.isType("ActivateModuleSpecialPower"))
@@ -9602,6 +9775,14 @@ bool importGameObject(const Asset &gameObject, const ImportOptions &options, std
 {
 	Importer imp(options, done, out);
 	out.ok = imp.run(gameObject);
+	return out.ok;
+}
+
+// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) see the header
+bool importProjectile(const Asset &projectile, const ImportOptions &options, std::set<std::string> &done, ImportResult &out)
+{
+	Importer imp(options, done, out);
+	out.ok = imp.runProjectile(projectile);
 	return out.ok;
 }
 

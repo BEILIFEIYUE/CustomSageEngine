@@ -617,6 +617,13 @@ public:
 	void applyEffects(const struct WeaponHit &hit) const;
 	/// the engine weapon's own damage: primary/secondary radius damage, shock wave, ... (the Standard effect)
 	void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const;
+	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: NUGGET_FRAMES) its effects now, as WeaponStore::update runs a delayed one (a
+	/// Delayed effect of 0 frames: 75B78B, none later)
+	void ra3DealNow(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus &bonus) const { dealDamageInternal(sourceID, victimID, pos, bonus, FALSE); }
+	/// (8f-1: VET_PROJECTILE) the projectile its shot `index` (0: ProjectileObject's) makes from that shooter: a veteran one or `normal`
+	const ThingTemplate *ra3VetProjectile(const Object *sourceObj, Int index, const ThingTemplate *normal) const;
+	/// (8f-1: VET_PROJECTILE) every RA3VetProjectile object named (RA3Game::prepareMap imports those the engine has not got, last)
+	static const std::vector<AsciiString> &ra3VetProjectileNames();
 
 protected:
 
@@ -640,6 +647,7 @@ private:
 	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseRA3Nugget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseRA3Projectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseRA3VetProjectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	// OpenCNC (rules 4, E204 12-08, 8f-1)
 	static void parseScatterRadiusVsType( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseRA3HitStoredFilter( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 
@@ -736,6 +744,14 @@ private:
 		Real m_y;
 	};
 	std::vector<RA3Projectile> m_ra3Projectiles;
+	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) "RA3VetProjectile = <index> <level> <object>" (ra3VetProjectile)
+	struct RA3VetProjectile
+	{
+		Int m_index;
+		Int m_level;
+		AsciiString m_name;
+	};
+	std::vector<RA3VetProjectile> m_ra3VetProjectiles;
 	/// OpenCNC (Red Alert 3, R5.11): one without an AttackOffset goes where the weapon aims (the V4's MIRV: ten rockets onto
 	/// the target), each but the first with a scatter of its own (ScatterIndependently)
 	Bool m_ra3ScatterIndependently;

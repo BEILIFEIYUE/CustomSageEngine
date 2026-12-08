@@ -1,0 +1,29 @@
+# nugget_vetproj (E204 12-08, the 12-07 order's 8f-1, VET_PROJECTILE; diag/e204/dl/s_dmgleft8f1.py). NUG-4 / R44C-21 (6F9C50 reads the
+# ProjectileNugget's VeterancyProjectiles, the first with entry + 1 == the tracker level (counted from 1), E1 + E2; the data's 46 all HEROIC): a
+# heroic shooter fires the veteran projectile (the data enum HEROIC 3 = our level 3), ours the normal one. GGC_RA3_VET_PROJECTILE_OLD (=1: the lines and the late import not
+# made). Rules 4.
+#  s3: a heroic Shinobi (JapanInfiltrationInfantry, level 3) fires its shuriken (JapanInfiltrationShiruken) at e1 at 20: one
+#      JapanShurikenProjectile_Veteran (new) / one JapanShurikenProjectile (old) in the air at 21; s0 (regular) at 40: the normal one
+#      either way (e204ca1). Same damage (550 left) either way.
+# The process: GGC_RA3_NUGGET_LOG=1 [nugget] "veteran projectile" lines (new only); the late import's line in the load log.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Soviet
+0: anchor at 1520 1980
+5: spawn s3 me JapanInfiltrationInfantry near start -420 -140 facing 0
+5: spawn s0 me JapanInfiltrationInfantry near start -420 160 facing 0
+5: spawn e1 enemy SovietAntiVehicleVehicleTech1 near s3 120 0 facing 180
+5: spawn e2 enemy SovietAntiVehicleVehicleTech1 near s0 120 0 facing 180
+6: s3 level 3
+8: everyone stance HOLD_FIRE
+8: all stop
+20: s3 fire RA3_JapanInfiltrationShiruken e1
+21: ifr4new GGC_RA3_VET_PROJECTILE_OLD expect objects JapanShurikenProjectile_Veteran = 1
+21: ifr4old GGC_RA3_VET_PROJECTILE_OLD expect objects JapanShurikenProjectile_Veteran = 0
+21: ifr4new GGC_RA3_VET_PROJECTILE_OLD expect objects JapanShurikenProjectile = 0
+21: ifr4old GGC_RA3_VET_PROJECTILE_OLD expect objects JapanShurikenProjectile = 1
+40: s0 fire RA3_JapanInfiltrationShiruken e2
+41: expect objects JapanShurikenProjectile = 1   # (either way)
+60: expect e1 health = 550
+60: expect e2 health = 550
+70: quit
