@@ -173,6 +173,11 @@ public:
 	static Bool assistStart(Object *responder, Object *initiator);
 	/// (4C: 72AD40, the responder's stop) assisting -> its ObjectStatus off, not assisting (200 left alone); FALSE: it was not
 	static Bool assistStop(Object *responder);
+	/// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9, 71C650's off: 72AD40 on each friend in turn, assisting or not, E2 + E3)
+	/// the friend's stop from the initiator's "off": assistStop's exact way, then its AI's target and its turrets' none (717480(friend,
+	/// 0)); a target not its enemy not taken back by its attack (AIUpdateInterface::ra3NoteAssistDropped). TRUE: an assist module's
+	static Bool assistOff(Object *responder);
+	static Bool ra3AssistExactOn();	///< (E202) rules 4, ATTACK_ASSIST on, unless GGC_RA3_ASSIST_EXACT_OLD=1
 	/// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B; R45A-13: 784940 -> 770720 / 7AAD90, E1) a DestinationOCL's object with an
 	/// InvalidTargetsDeathUpdate gets the ids its power's OCL made: looked at the next frame, then every 15; none of them there, alive
 	/// and without its InvalidStatus -> it dies. GGC_RA3_PP_BEACONDEATH_OLD=1: nothing

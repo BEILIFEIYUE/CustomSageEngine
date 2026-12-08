@@ -749,6 +749,18 @@ static Bool ra3NotifyDismaskOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_DISMASK_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
+/** OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9 / R47T-10 / R47T-11, 7C34D0 / 72AD40 / 71C650, E2 + E3) see the header */
+Bool RA3WeaponStatuses::ra3AssistExactOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_EXACT_OLD");
+	return ra3AttackAssistOn() && !(old != nullptr && old[0] == '1');
+}
+/// (E202) GGC_RA3_ASSIST_LOG=1: [assist] lines (prints only)
+static Bool ra3AssistLog()
+{
+	static const Bool on = getenv("GGC_RA3_ASSIST_LOG") != nullptr && getenv("GGC_RA3_ASSIST_LOG")[0] == '1';
+	return on;
+}
 Bool RA3WeaponStatuses::ra3Notifies() const
 {
 	return getRA3WeaponStatusesModuleData()->m_ra3NotifyRadius > 0.0f && ra3NotifyAttackOn();
@@ -761,6 +773,53 @@ Bool RA3WeaponStatuses::assistStart(Object *responder, Object *initiator)
 		return FALSE;
 	const RA3WeaponStatusesModuleData *d = ws->getRA3WeaponStatusesModuleData();
 	AIUpdateInterface *ai = responder->getAI();
+	// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-10, 7C34D0, E2; E3 f5578 / 9819 / 9948 self-cancel, f9959.. TRUE with no
+	// command) as the original: assisting already (+8) -> TRUE, nothing done; else idle or at the initiator: its id (+4), the status,
+	// the target, the command (now), "assisting" after it: an attack it was in (at the initiator: charging) ends in that command, its end
+	// (endAttack -> assistStop) clearing the status, the id and its target, so it is "assisting" without them (STAND-IN: its new attack
+	// does not take the initiator back, AIUpdateInterface::ra3NoteAssistDropped; why the original's does not fire: E0, R47T-11). The slot
+	// lock kept (STAND-IN: not in 7C34D0; it picks our charging weapon); the command ours (C-7). GGC_RA3_ASSIST_EXACT_OLD=1: as before
+	if (ra3AssistExactOn())
+	{
+		if (responder->isEffectivelyDead() || ai == nullptr)
+			return FALSE;
+		if (ws->m_ra3Assisting)
+		{
+			if (ra3AssistLog())
+				fprintf(stderr, "[assist] f%u %u: already assisting (TRUE, nothing done)\n", TheGameLogic->getFrame(), (unsigned)responder->getID());
+			return TRUE;
+		}
+		const Object *at = ai->getCurrentVictim();
+		if (!ai->isIdle() && !(at != nullptr && at->getID() == initiator->getID()))
+			return FALSE;
+		ws->m_ra3AssistTarget = initiator->getID();
+		for (const AsciiString &s : d->m_ra3AssistStatus)
+			set(responder, s.str(), TRUE);
+		if (d->m_ra3AssistSlotType >= 0 && d->m_ra3AssistSlotType < WEAPONSLOT_COUNT)
+			responder->setWeaponLock((WeaponSlotType)d->m_ra3AssistSlotType, LOCKED_TEMPORARILY);
+		ai->aiForceAttackObject(initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		const Bool cut = ws->m_ra3AssistTarget != initiator->getID();
+		if (cut)
+		{
+			// (72AD40 from the old attack's exit: 717480(responder, 0); our new root's enter has taken the initiator again as the
+			// AI's target, the stand-in for 837E90: cleared, not taken back, e202dg1)
+			ai->setCurrentVictim(nullptr);
+			for (Int t = 0; t < MAX_TURRETS; ++t)
+				ai->setTurretTargetObject((WhichTurretType)t, nullptr, FALSE);
+			ai->ra3NoteAssistDropped(initiator->getID());
+		}
+		ws->m_ra3Assisting = TRUE;
+		if (ra3AssistLog())
+			fprintf(stderr, "[assist] f%u %u: start for %u%s\n", TheGameLogic->getFrame(), (unsigned)responder->getID(),
+				(unsigned)initiator->getID(), cut ? " (cut by its own command: assisting, no status, no target)" : "");
+		if (initiator->isDisabledByType(DISABLED_UNDERPOWERED))
+		{
+			set(initiator, "USER_POWERED_DOWN", FALSE);
+			set(initiator, "IGNORING_POWER_DOWN", TRUE);
+			initiator->clearDisabled(DISABLED_UNDERPOWERED);
+		}
+		return TRUE;
+	}
 	if (responder->isEffectivelyDead() || ws->m_ra3Assisting || ai == nullptr)
 		return FALSE;
 	const Object *victim = ai->getCurrentVictim();
@@ -786,12 +845,44 @@ Bool RA3WeaponStatuses::assistStart(Object *responder, Object *initiator)
 Bool RA3WeaponStatuses::assistStop(Object *responder)
 {
 	RA3WeaponStatuses *ws = responder ? responder->getRA3WeaponStatuses() : nullptr;
+	// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9 / R47T-10, 72AD40, E2) an assist module's stop whether it assists or not:
+	// the status off, not assisting, the id none; TRUE (its target: endAttack's, or assistOff's). GGC_RA3_ASSIST_EXACT_OLD=1: as before
+	if (ws != nullptr && ra3AssistExactOn() && ws->getRA3WeaponStatusesModuleData()->m_ra3Assist)
+	{
+		if (ra3AssistLog() && ws->m_ra3Assisting)
+			fprintf(stderr, "[assist] f%u %u: stop (was assisting %u)\n", TheGameLogic->getFrame(), (unsigned)responder->getID(),
+				(unsigned)ws->m_ra3AssistTarget);
+		for (const AsciiString &s : ws->getRA3WeaponStatusesModuleData()->m_ra3AssistStatus)
+			set(responder, s.str(), FALSE);
+		ws->m_ra3Assisting = FALSE;
+		ws->m_ra3AssistTarget = INVALID_ID;
+		return TRUE;
+	}
 	if (!ws || !ws->m_ra3Assisting || !ra3AttackAssistOn())
 		return FALSE;
 	for (const AsciiString &s : ws->getRA3WeaponStatusesModuleData()->m_ra3AssistStatus)
 		set(responder, s.str(), FALSE);
 	ws->m_ra3Assisting = FALSE;
 	ws->m_ra3AssistTarget = INVALID_ID;
+	return TRUE;
+}
+
+Bool RA3WeaponStatuses::assistOff(Object *responder)
+{
+	if (!ra3AssistExactOn() || !assistStop(responder))
+		return FALSE;
+	AIUpdateInterface *ai = responder->getAI();
+	if (ai == nullptr)
+		return TRUE;
+	const Object *v = ai->getCurrentVictim();
+	if (v != nullptr && responder->getRelationship(v) != ENEMIES)
+		ai->ra3NoteAssistDropped(v->getID());
+	if (ra3AssistLog())
+		fprintf(stderr, "[assist] f%u %u: off (its target %u cleared)\n", TheGameLogic->getFrame(), (unsigned)responder->getID(),
+			(unsigned)(v ? v->getID() : INVALID_ID));
+	ai->setCurrentVictim(nullptr);
+	for (Int t = 0; t < MAX_TURRETS; ++t)
+		ai->setTurretTargetObject((WhichTurretType)t, nullptr, FALSE);
 	return TRUE;
 }
 
@@ -822,6 +913,13 @@ void RA3WeaponStatuses::ra3NotifyFriends(Bool on)
 				break;
 			if (assistStart(f, obj))
 				++m_ra3NotifyCount;
+		}
+		// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9, 71C650's off, E2; E3 f9958-10038: 41 times on 1002, not on the
+		// assisting 1000) while the count is above 0, each friend in turn, assisting or not (assistOff). =1: as before
+		else if (ra3AssistExactOn())
+		{
+			if (m_ra3NotifyCount > 0 && assistOff(f))
+				--m_ra3NotifyCount;
 		}
 		else if (m_ra3NotifyCount > 0 && assistStop(f))
 			--m_ra3NotifyCount;
@@ -856,6 +954,10 @@ void RA3WeaponStatuses::ra3NotifyStep()
 	Bool request = (w->ra3RequestFrame() != 0 && w->ra3RequestFrame() + 1 >= now) ||
 		(reqAi != nullptr && (reqAi->getCurrentVictim() != nullptr || reqAi->getCurrentVictimPos() != nullptr) &&
 		 obj->testStatus(OBJECT_STATUS_IS_ATTACKING));
+	// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2) a weapon without its target has no request (+0x60 stays 0): not
+	// "on" by the stand-in's AI target either. =1: never lost
+	if (w->ra3TargetLost())
+		request = FALSE;
 	Bool flip;
 	if (d->m_ra3NotifyMobile && m_ra3NotifyOn)
 	{
@@ -880,6 +982,9 @@ void RA3WeaponStatuses::ra3NotifyStep()
 			obj->clearDisabled(DISABLED_UNDERPOWERED);
 		else if (AIUpdateInterface *ai = obj->getAI())
 		{
+			// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: R47A-1 7C475D, E2; R47T-5, E3) the current weapon's +0x5C = -1 (its cache:
+			// the AI's target before this clears it). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: none, as before (the STAND-IN above)
+			w->ra3MarkTargetLost(obj);
 			ai->setCurrentVictim(nullptr);
 			ai->aiIdle(CMD_FROM_AI);
 		}

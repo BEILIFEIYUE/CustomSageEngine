@@ -5603,6 +5603,12 @@ StateReturnType AIAttackAimAtTargetState::update()
 			{
 				return STATE_CONTINUE;
 			}
+			// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2; R48T-14, E3) a weapon left without its target by the notify
+			// tail: no request, no permit (Weapon::ra3TargetLost). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: never lost
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3TargetLost())
+			{
+				return STATE_CONTINUE;
+			}
 			// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in
 			// its Reload: no request, no permit (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
 			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3InterleaveHolds(source))
@@ -5947,6 +5953,7 @@ void AIAttackFireWeaponState::onExit( StateExitType status )
 	{
 		weapon->setPreAttackFinishedFrame(0);
 		weapon->clearRA3Aim();// (OpenCNC, Red Alert 3) to aim again before it fires
+		weapon->ra3PreFireCut(obj);	// (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: 7424D0, the PreFire's 14 off; =1: nothing)
 	}
 	else if (weapon && weapon->isRA3PreFired())
 		weapon->clearRA3Aim();// (S3-2) aimed, then left before the shot: it aims again

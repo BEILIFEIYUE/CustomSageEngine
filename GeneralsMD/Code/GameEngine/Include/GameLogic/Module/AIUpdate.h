@@ -835,6 +835,17 @@ public:
 	/// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 7AD5F0 / 742510, E1) a shot's Fire from its own weapon set: IS_FIRING_WEAPON
 	/// on till until (the latest asked), off after its machine on that frame unless a shot moved it on (update); GGC_RA3_FIRING_STATUS_OLD
 	void ra3NoteFiring( UnsignedInt until );
+	/// OpenCNC (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: 7424D0, E1) a PreFire cut short: IS_FIRING_WEAPON (ra3NoteFiring's) off now, its
+	/// deadline gone (Weapon::ra3PreFireCut)
+	void ra3EndPreFireFiring();
+	/// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC) the target the weapon set's cache would take now (Weapon::ra3TargetSyncStep;
+	/// STAND-IN: the AI's for every slot): 1 its victim (id), 2 the point it attacks (attacking, no goal object), 0 none
+	Int ra3SyncTarget( ObjectID &id, Coord3D &pos ) const;
+	void ra3WakeNow();	///< (E202) its update runs the next frame it may (Weapon::ra3MarkTargetLost)
+	/// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9..-11, 72AD40's 717480(responder, 0), E2 + E3) the not-enemy target an
+	/// assist's stop cleared: its attack root does not take it back as the AI's target (weaponSetFire) till its next command (STAND-IN)
+	void ra3NoteAssistDropped( ObjectID id ) { m_ra3AssistDropped = id; }
+	Bool ra3AssistDropped( const Object *victim ) const;
 	/// (10D) rules 4 and GGC_RA3_FIRING_STATUS_OLD not 1
 	static Bool ra3FiringStatusOn();
 	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; r48_result_A 1, E1 + E2; R48T-1..4, E3) the original
@@ -1269,6 +1280,7 @@ private:
 	UnsignedInt			m_ra3Reloading15Until = 0;	///< (result-A package 2 A) status 15 put on by it, off then (0: not on)
 	UnsignedInt         m_ra3Firing14Until = 0;     ///< (rules 4, E154 12-05, 10D) IS_FIRING_WEAPON put on by ra3NoteFiring, off then (0: not; not saved)
 	Bool                m_ra3Firing14Owns = FALSE;  ///< (10D) it was off when ra3NoteFiring put it on (so it may take it off)
+	ObjectID            m_ra3AssistDropped = INVALID_ID;	///< (rules 4, E202 12-07, 8b-3 ASSIST_EXACT) ra3NoteAssistDropped (saved: AIUpdate 14)
 	UnsignedInt         m_ra3EngagedUntil = 0;      ///< (rules 4, E201 12-07, 8b-2 ENGAGED_MC: AI +0x270) ENGAGED's timer (saved, version 13)
 	UnsignedInt			m_ra3BusyClipUntil = 0;	///< (rules 4, E103 AP2-4) see ra3NoteClipBusy (0: none; not saved, not in the CRC)
 	Int				m_ra3BusyClipSlot = -1;	///< (rules 4, E103 AP2-4) its weapon's slot

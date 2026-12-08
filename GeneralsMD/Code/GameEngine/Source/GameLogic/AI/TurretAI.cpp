@@ -177,6 +177,10 @@ public:
 			// request, no shot this frame (RA3LosShot::blocks). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
 			if ( RA3LosShot::blocks( obj, victim, obj->getCurrentWeapon() ) )
 				return STATE_CONTINUE;
+			// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2) a weapon left without its target: no request
+			// (Weapon::ra3TargetLost). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: never lost
+			if ( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3TargetLost() )
+				return STATE_CONTINUE;
 			// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in its
 			// Reload: no request (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
 			if ( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3InterleaveHolds( obj ) )
@@ -1598,6 +1602,10 @@ StateReturnType TurretAIAimTurretState::update()
 		// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) an object target's view blocked: no request,
 		// it keeps aiming (RA3LosShot::blocks; the turret's target object, as the range test's). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
 		if (ra3WeaponPermit(obj) && targetType == TARGET_OBJECT && RA3LosShot::blocks(obj, enemyForDistanceCheckOnly, curWeapon))
+			return STATE_CONTINUE;
+		// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2) a weapon left without its target: no request, no permit
+		// (Weapon::ra3TargetLost). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: never lost
+		if (ra3WeaponPermit(obj) && curWeapon->ra3TargetLost())
 			return STATE_CONTINUE;
 		// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16 999 14187-14197 no 759DF0 while it reloads,
 		// E3) an interleaved slot's weapon in its Reload: no request, no permit (so none the frame before its Ready: the shot a frame

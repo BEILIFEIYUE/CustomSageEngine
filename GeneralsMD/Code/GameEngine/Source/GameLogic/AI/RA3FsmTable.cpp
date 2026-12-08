@@ -2244,6 +2244,11 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 		setAttackTarget( obj, victim, force );
 	else if ( victim )
 	{
+		// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9..-11, E2 + E3) a not-enemy target an assist's stop cleared (72AD40's
+		// 717480(responder, 0)) is not taken back from the goal: the responder stays in its attack without a target, not charging, till its
+		// next command (STAND-IN for 837E90's choice, which takes no ally). GGC_RA3_ASSIST_EXACT_OLD=1: never set
+		if ( ai->getCurrentVictim() == nullptr && ai->ra3AssistDropped( victim ) )
+			return;
 		if ( ai->getCurrentVictim() == nullptr )
 			ai->setCurrentVictim( victim );
 		victim = ai->getCurrentVictim();
@@ -2275,6 +2280,13 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 {
 	Weapon *weapon = obj->getCurrentWeapon();
 	if ( weapon == nullptr )
+		return;
+	// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: R47A-2 759DF0's first gate 759DFA, +0x5C == -1 -> 0, E2; R48T-14, E3) a weapon the
+	// notify tail left without its target: no fire request, no PreFire, no shot (Weapon::ra3TargetLost). =1: never lost. First 75A070 at
+	// the target this request is for (the root's victim or point: a point after an object, the attack on the ground, finds it again;
+	// e202dg2: our AI keeps its victim while root 9 attacks a point, so the AI update's look alone misses it)
+	weapon->ra3SyncAt( obj, victim, pos );
+	if ( weapon->ra3TargetLost() )
 		return;
 	// OpenCNC (rules 4, E148 12-04, WP9; IDA round 21 A item 1: 759DF0's owner gate "status bit 5" = NO_ATTACK, E1; t26-j E3: a Tank
 	// Bounty Hunter in its hole (NO_ATTACK, IN_SPIDER_HOLE) does not fire, it reloads) no fire request while the owner has

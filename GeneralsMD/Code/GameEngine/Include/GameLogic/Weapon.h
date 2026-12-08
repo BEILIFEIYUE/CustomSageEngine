@@ -929,6 +929,27 @@ public:
 	void ra3SetPreProgress(Real progress) { m_ra3PreProgress = progress; }
 	static Bool ra3ChargeOn();	///< (E145 12-04) rules 4 unless GGC_RA3_CHARGE_WEAPON_OLD=1 (BHR-2)
 	static Bool ra3ChargeScalarOn();	///< (E145 12-04) rules 4 unless GGC_RA3_CHARGE_SCALAR_OLD=1 (BHR-2)
+	/// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: R47A-1..5, 7C475D / 75A070 / 759DFA / 6F9110, E1 + E2; R47T-5..7, R48T-13 /
+	/// R48T-14, E3) the coil's misfire, second half: rules 4 unless GGC_RA3_WEAPON_TARGETSYNC_OLD=1
+	static Bool ra3TargetSyncOn();
+	/// (E202) the notify tail's write (7C475D: +0x5C = -1): this weapon has lost its target. Its slot's cache (STAND-IN: kept with the
+	/// weapon; the owner's AI target before the tail clears it) taken unless lost already (the weapon set has not run since). =1: nothing
+	void ra3MarkTargetLost(const Object *owner);
+	/// (E202) TRUE: lost (759DFA: no fire request, so no PreFire and no shot); only ever TRUE with the switch on
+	Bool ra3TargetLost() const { return m_ra3TargetLost; }
+	/// (E202) 75A070 + 6F9110 for the owner's lost weapons, from its AI update after its machine (STAND-IN for the weapon set's own
+	/// update), not while it is disabled by more than HELD (the weapon set's mask 0x8): its target not the cache's -> found again;
+	/// the same -> a PreFire under way ends (ra3CancelPreFire). TRUE: one still lost (its AI kept awake)
+	static Bool ra3TargetSyncStep(Object *owner);
+	/// (E202) 75A070 at a fire request's own target (weaponSetFireNow: the victim, else the point): not the cache's -> found again
+	void ra3SyncAt(const Object *owner, const Object *victim, const Coord3D *pos);
+	/// (E202) 6F9100's -2: the PreFire over now, back to Ready, to aim again; its IS_FIRING_WEAPON off with PREFIRE_STATUS
+	void ra3CancelPreFire(const Object *owner);
+	/// OpenCNC (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: R47A-15 7424D0, E1) a PreFire cut short: the owner's IS_FIRING_WEAPON that it
+	/// put on off now (AIUpdateInterface::ra3EndPreFireFiring); nothing with GGC_RA3_PREFIRE_STATUS_OLD=1 or GGC_RA3_FIRING_STATUS_OLD=1
+	void ra3PreFireCut(const Object *owner);
+	static Bool ra3PrefireStatusOn();	///< (E202, PREFIRE_STATUS: R47A-15) rules 4, FIRING_STATUS on, unless GGC_RA3_PREFIRE_STATUS_OLD=1
+	static Bool ra3PreAttackRofOn();	///< (E202, PREATTACK_ROF: R47A-14) rules 4 unless GGC_RA3_PREATTACK_ROF_OLD=1
 
 	WeaponStatus getStatus() const;
 
@@ -1132,6 +1153,10 @@ private:
 	Bool											m_ra3PreFired = FALSE;			///< OpenCNC (S3-2): aimed for the next shot (ra3WantsPreFire; not saved: Red Alert 3 mode has no saved games yet)
 	Int												m_ra3PreAttackTotal = 0;		///< OpenCNC (S3-2): getRA3PreAttackTotal
 	mutable UnsignedInt				m_ra3RequestFrame = 0;			///< OpenCNC (rules 4, round 24 D (a)): the last frame of ra3NoteRequest (not saved)
+	Bool m_ra3TargetLost = FALSE;	///< OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC) +0x5C = -1: ra3TargetLost (saved: Weapon 5)
+	Int m_ra3SyncKind = 0;	///< (E202) its slot's cache while lost: 0 no target, 1 an object (m_ra3SyncID), 2 a point (m_ra3SyncPos)
+	ObjectID m_ra3SyncID = INVALID_ID;	///< (E202) the cache's object
+	Coord3D m_ra3SyncPos = { 0.0f, 0.0f, 0.0f };	///< (E202) the cache's point
 	Coord3D m_ra3AimLocal;	///< (E145 12-04, WPN-2) ra3Reacquire's point in the victim's frame (valid with m_ra3AimValid; not saved)
 	ObjectID m_ra3AimVictim = INVALID_ID;	///< (E145 12-04, WPN-2) whom it was chosen on (another: a new target)
 	Bool m_ra3AimFixed = FALSE;	///< (E145 12-04, WPN-2) a structure's / IMMOBILE's (not followed)

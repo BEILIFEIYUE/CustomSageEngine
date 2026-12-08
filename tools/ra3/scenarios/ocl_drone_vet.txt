@@ -5,6 +5,8 @@
 # carrier's), the carrier's UNDER_IRON_CURTAIN when the carrier has it, its offset turned by the carrier's matrix. A heroic
 # carrier facing 90 under the Iron Curtain's status: its first drone heroic, UNDER_IRON_CURTAIN; before
 # (GGC_RA3_OCL_INHERIT_OLD=1, the o run) level 0, without it.
+# (E202 12-08, 8b-3 PREATTACK_ROF: R47A-14) the heroic carrier's PreFire over its rate of fire: its first drone three logic frames sooner (its
+# first frame 42 = logic 21, not 48 = 24: e202dg3)
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as carrier.txt); without graphics: -headless
 #   -noFPSLimit.
 
@@ -22,8 +24,11 @@ faction: Allies Soviet
 48: report d1
 # (e128oclc2: the drone's first frame, logic 24) its Offset (-25, 0, 0) turned by the carrier facing 90: 25 south of it
 # (before: 25 west, 355 2200; under rules 3 it has moved by then)
-48: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 distance at 380 2175 < 1
-48: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 facing = 90
+48: ifr4old GGC_RA3_PREATTACK_ROF_OLD ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 distance at 380 2175 < 1
+42: ifr4new GGC_RA3_PREATTACK_ROF_OLD find d0 AlliedAttackDrone near cv 0 0
+42: ifr4new GGC_RA3_PREATTACK_ROF_OLD ifr4new GGC_RA3_OCL_INHERIT_OLD expect d0 distance at 380 2175 < 1
+48: ifr4old GGC_RA3_PREATTACK_ROF_OLD ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 facing = 90
+42: ifr4new GGC_RA3_PREATTACK_ROF_OLD ifr4new GGC_RA3_OCL_INHERIT_OLD expect d0 facing = 90
 50: report d1
 50: ifr4new GGC_RA3_OCL_INHERIT_OLD expect d1 level = 3
 50: ifr4old GGC_RA3_OCL_INHERIT_OLD expect d1 level = 0

@@ -4183,6 +4183,133 @@ void Weapon::ra3NoteRequest() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E202 12-07, 8b-3, the 12-07 scoping note's 8b: WEAPON_TARGETSYNC, PREFIRE_STATUS, PREATTACK_ROF) see Weapon.h */
+//-------------------------------------------------------------------------------------------------
+Bool Weapon::ra3TargetSyncOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_WEAPON_TARGETSYNC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool Weapon::ra3PrefireStatusOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_STATUS_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && AIUpdateInterface::ra3FiringStatusOn();
+}
+
+Bool Weapon::ra3PreAttackRofOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_ROF_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E202) GGC_RA3_TARGETSYNC_LOG=1: [tsync] lines (prints only)
+static Bool ra3TargetSyncLog()
+{
+	static const Bool on = getenv("GGC_RA3_TARGETSYNC_LOG") != nullptr && getenv("GGC_RA3_TARGETSYNC_LOG")[0] == '1';
+	return on;
+}
+
+void Weapon::ra3MarkTargetLost(const Object *owner)
+{
+	if (owner == nullptr || !ra3TargetSyncOn())
+		return;
+	if (!m_ra3TargetLost)
+	{
+		const AIUpdateInterface *ai = owner->getAI();
+		m_ra3SyncKind = ai ? ai->ra3SyncTarget(m_ra3SyncID, m_ra3SyncPos) : 0;
+		m_ra3TargetLost = TRUE;
+		if (ra3TargetSyncLog())
+			fprintf(stderr, "[tsync] f%u %u %s: %s lost (+0x5C -1), the cache %s %u\n", TheGameLogic->getFrame(), (unsigned)owner->getID(),
+				owner->getTemplate()->getName().str(), getName().str(), m_ra3SyncKind == 1 ? "object" : m_ra3SyncKind == 2 ? "point" : "none",
+				(unsigned)(m_ra3SyncKind == 1 ? m_ra3SyncID : INVALID_ID));
+	}
+	if (AIUpdateInterface *ai = const_cast<Object *>(owner)->getAI())
+		ai->ra3WakeNow();
+}
+
+Bool Weapon::ra3TargetSyncStep(Object *owner)
+{
+	if (owner == nullptr || !ra3TargetSyncOn())
+		return FALSE;
+	Bool any = FALSE;
+	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+		if (const Weapon *c = owner->getWeaponInWeaponSlot((WeaponSlotType)k))
+			if (c->m_ra3TargetLost)
+				any = TRUE;
+	if (!any)
+		return FALSE;
+	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8) runs only while HELD is the most its object is disabled by
+	if (!MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll(owner->getDisabledFlags()))
+		return TRUE;
+	const AIUpdateInterface *ai = owner->getAI();
+	ObjectID id = INVALID_ID;
+	Coord3D pos = { 0.0f, 0.0f, 0.0f };
+	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Bool still = FALSE;
+	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	{
+		Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k);
+		if (w == nullptr || !w->m_ra3TargetLost)
+			continue;
+		// 75A070: a target or none against the cache's, another object, or another point (4FDC00) -> synced: +0x5C from the target
+		const Bool changed = kind != w->m_ra3SyncKind || (kind == 1 && id != w->m_ra3SyncID) ||
+			(kind == 2 && (pos.x != w->m_ra3SyncPos.x || pos.y != w->m_ra3SyncPos.y || pos.z != w->m_ra3SyncPos.z));
+		if (changed)
+		{
+			w->m_ra3TargetLost = FALSE;
+			if (ra3TargetSyncLog())
+				fprintf(stderr, "[tsync] f%u %u %s: %s found again (the target %s %u)\n", now, (unsigned)owner->getID(),
+					owner->getTemplate()->getName().str(), w->getName().str(), kind == 1 ? "object" : kind == 2 ? "point" : "none",
+					(unsigned)(kind == 1 ? id : INVALID_ID));
+			continue;
+		}
+		still = TRUE;
+		// 6F9100 (6F9110): its PreFire under way reads -1 -> -2, back to Ready
+		if (w->getStatus() == PRE_ATTACK)
+		{
+			w->ra3CancelPreFire(owner);
+			if (ra3TargetSyncLog())
+				fprintf(stderr, "[tsync] f%u %u %s: %s PreFire ended (still lost)\n", now, (unsigned)owner->getID(),
+					owner->getTemplate()->getName().str(), w->getName().str());
+		}
+	}
+	return still;
+}
+
+void Weapon::ra3SyncAt(const Object *owner, const Object *victim, const Coord3D *pos)
+{
+	if (!m_ra3TargetLost || owner == nullptr)
+		return;
+	const Int kind = victim ? 1 : pos ? 2 : 0;
+	const Bool changed = kind != m_ra3SyncKind || (kind == 1 && victim->getID() != m_ra3SyncID) ||
+		(kind == 2 && (pos->x != m_ra3SyncPos.x || pos->y != m_ra3SyncPos.y || pos->z != m_ra3SyncPos.z));
+	if (!changed)
+		return;
+	m_ra3TargetLost = FALSE;
+	if (ra3TargetSyncLog())
+		fprintf(stderr, "[tsync] f%u %u %s: %s found again at its request (the target %s %u)\n", TheGameLogic->getFrame(),
+			(unsigned)owner->getID(), owner->getTemplate()->getName().str(), getName().str(), kind == 1 ? "object" : kind == 2 ? "point" : "none",
+			(unsigned)(kind == 1 ? victim->getID() : INVALID_ID));
+}
+
+void Weapon::ra3CancelPreFire(const Object *owner)
+{
+	setPreAttackFinishedFrame(0);
+	clearRA3Aim();
+	ra3PreFireCut(owner);
+}
+
+void Weapon::ra3PreFireCut(const Object *owner)
+{
+	if (owner == nullptr || !m_template->hasRA3Times() || !ra3PrefireStatusOn() || owner->getWeaponInWeaponSlot(m_wslot) != this)
+		return;
+	if (AIUpdateInterface *ai = const_cast<Object *>(owner)->getAI())
+		ai->ra3EndPreFireFiring();
+}
+
+//-------------------------------------------------------------------------------------------------
 void Weapon::preFireWeapon( const Object *source, const Object *victim )
 {
 	Int delay;
@@ -4198,7 +4325,12 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 		{
 			WeaponBonus bonus;
 			computeBonus( source, 0, bonus );
-			delay = m_template->getRA3PreAttackFrames( bonus.getField( WeaponBonus::PRE_ATTACK ) );
+			// OpenCNC (rules 4, E202 12-07, 8b-3 PREATTACK_ROF: R47A-14; 7AD3E0 -> 7132E0 -> 6F8FE0, as the other three times, E1 + E2) the
+			// PreFire's frames: the one draw divided by the rate of fire, truncated (a rate of 0: 0, AM-5), not times the PRE_ATTACK
+			// bonus. GGC_RA3_PREATTACK_ROF_OLD=1: as before
+			delay = ra3PreAttackRofOn()
+				? m_template->getRA3Frames( WeaponTemplate::RA3_TIME_PREATTACK, bonus.getField( WeaponBonus::RATE_OF_FIRE ) )
+				: m_template->getRA3PreAttackFrames( bonus.getField( WeaponBonus::PRE_ATTACK ) );
 			// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 7AD3E0 / R45C-3, E1 + E2) its owner's charge at the
 			// PreFire's start: CHARGING -> (1 - charge) of it (a double product, truncated) and the charge again from 0;
 			// OVERCHARGING -> none (the shot at once). GGC_RA3_CHARGE_WEAPON_OLD=1: as before
@@ -4228,6 +4360,13 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 	{
 		setStatus( PRE_ATTACK );
 		setPreAttackFinishedFrame( TheGameLogic->getFrame() + delay );
+		// OpenCNC (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: R47A-15, 727740 puts 14 on as a PreFire of more than 0 frames begins, 7424D0
+		// takes it off at its end, 7AD5F0 puts it on again at the shot in the same update, E1; R47T3-10 61 / 61, E3) the owner's
+		// IS_FIRING_WEAPON over the PreFire: its own weapon set's weapon, Red Alert 3's times, an AI (ra3NoteFiring: off at the PreFire's
+		// end unless the shot moves it on; cut short: ra3PreFireCut). GGC_RA3_PREFIRE_STATUS_OLD=1 (or GGC_RA3_FIRING_STATUS_OLD=1): not
+		if( m_template->hasRA3Times() && ra3PrefireStatusOn() && source != nullptr && source->getWeaponInWeaponSlot( m_wslot ) == this )
+			if( AIUpdateInterface *ai = const_cast<Object *>( source )->getAI() )
+				ai->ra3NoteFiring( TheGameLogic->getFrame() + (UnsignedInt)delay );
 		if( m_template->isLeechRangeWeapon() )
 		{
 			setLeechRangeActive( TRUE );
@@ -4978,7 +5117,11 @@ void Weapon::xfer( Xfer *xfer )
 {
 	// version
 	// version 4: OpenCNC's m_ra3AimedAt
-	const XferVersion currentVersion = 4;
+	// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC) version 5: and the lost flag (+0x5C = -1) with its cache, written only in a
+	// rules-4 game with it on (GGC_RA3_WEAPON_TARGETSYNC_OLD unset); the others write 4
+	XferVersion currentVersion = 4;
+	if( xfer->getXferMode() != XFER_CRC && ra3TargetSyncOn() )
+		currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5080,6 +5223,21 @@ void Weapon::xfer( Xfer *xfer )
 		xfer->xferObjectID( &m_ra3AimedAt );
 	else
 		m_ra3AimedAt = INVALID_ID;
+
+	// (E202, 8b-3 WEAPON_TARGETSYNC) the lost flag and its cache
+	if( version >= 5 )
+	{
+		xfer->xferBool( &m_ra3TargetLost );
+		xfer->xferInt( &m_ra3SyncKind );
+		xfer->xferObjectID( &m_ra3SyncID );
+		xfer->xferCoord3D( &m_ra3SyncPos );
+	}
+	else
+	{
+		m_ra3TargetLost = FALSE;
+		m_ra3SyncKind = 0;
+		m_ra3SyncID = INVALID_ID;
+	}
 
 }
 

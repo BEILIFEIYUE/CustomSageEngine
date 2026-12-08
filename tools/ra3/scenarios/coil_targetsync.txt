@@ -1,0 +1,81 @@
+# coil_targetsync (E202 12-07, the 12-07 order's 8b-3, WEAPON_TARGETSYNC: the coil's misfire, second half; diag/e202/tc/s_coil8b3.py;
+# r47_result_A 2-1..2-6 (R47A-1..5: 7C475D writes +0x5C = -1, 75A070 syncs only on a changed target, 759DFA / 6F9110, E1 + E2),
+# r47_trace12_result-cont 2-7 (a) and R48T-14 (t48t coil 996, E3); GGC_RA3_WEAPON_TARGETSYNC_OLD, with GGC_RA3_PREFIRE_STATUS_OLD for
+# one line). Rules 4. The frames are cmdkeep_coil's (E199, committed): its A = the original's 9308-9329 (down while in its PreFire at
+# 1032: lifted 9328, given 9329), its B = 9238-9246 (down while not attacking: lifted 9245, 9246 the sync, 9247 the PreFire); t + 2 =
+# logic frame; the original's frames + 2 per frame of t26 T.
+# A. c1 (SovietBaseDefenseAdvanced, IgnoreDisabledStatus) in its PreFire at a Guardian ev (HOLD_FIRE) 250 away, UNDERPOWERED t 41..60:
+#    the tail marks its weapon lost each frame (the cache: ev). New: at t 61 (F + 1, the original's 9329) its AI has ev again, the same
+#    as the cache: no sync, its PreFire ends (6F9110), no request after it: ev not shot (the original: 363 frames by itself, 7 player
+#    attacks, f9330-9817); a player's attack at ev at t 100: still not shot (cmd 11, the original's f9693-9767); the attack on the ground
+#    at t 140 (cmd 14: the original's 9818): a point now -> synced at its request t 141 (9819) -> shots at the ground (the original
+#    PreFires +38 first, 9857: ours none for a point, the HEAD's weaponSetFireNow, not this package); then a force attack at ev at t 200
+#    (the original's 9877 -> 9916): object again -> synced -> ev shot. =1 (HEAD): its PreFire goes on after the lift, ev shot at t 68.
+#    e202dg3: lost t 41 (cache ev), PreFire ended t 61, found again t 141; c2 found again t 121 (ev2), shot t 160 both ways.
+# B. c2, nothing to shoot, UNDERPOWERED t 101..120; a Guardian ev2 put in its range at t 110 (HOLD_FIRE): marked lost with the cache
+#    none; after the lift its AI takes ev2: a target where the cache had none -> synced -> it fires as before (the original's 9246 ->
+#    9247): the same frames new and old.
+# P. (R47A-3's prediction, E1 only: not seen in a game) c3 as c1, then a force attack at the same ev3 at t 100 straight away (no ground
+#    first): the same object -> no sync -> not shot (new); =1: shot as before.
+# Values from the calibration e202ca1 / diagnoses e202dg1..dg3 (GGC_RA3_TARGETSYNC_LOG=1: the [tsync] lines).
+# Orders as the player's (messages: on: attack = cmd 11 source 0, attackground = 14, forceattack = 12, as t26 T's).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 for the AI's target and machine.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn p2 me SovietPowerPlant near start -250 900 facing 270
+0: spawn p3 me SovietPowerPlant near start -250 1200 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn c2 me SovietBaseDefenseAdvanced near start -500 1300 facing 0
+0: spawn c3 me SovietBaseDefenseAdvanced near start -500 -700 facing 0
+5: expect power enough
+16: spawn ev enemy AlliedAntiVehicleVehicleTech1 near c1 250 0 facing 180
+16: spawn ev3 enemy AlliedAntiVehicleVehicleTech1 near c3 250 0 facing 180
+16: ev stance HOLD_FIRE
+16: ev3 stance HOLD_FIRE
+16: measure c1
+16: measure c2
+16: measure c3
+every 5: report c1 c2 c3 ev ev2 ev3
+every 1: within 38 72 report c1
+every 1: within 118 130 report c2
+36: expect c1 attacking ev
+36: expect c3 attacking ev3
+# A. c1 down t 41..60 in its PreFire (as cmdkeep_coil A)
+40: c1 disable UNDERPOWERED 20
+40: c3 disable UNDERPOWERED 20
+every 1: within 41 59 expect c1 disabled UNDERPOWERED
+50: ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect c1 status IS_FIRING_WEAPON   # (its PreFire's 14, frozen with the AI update)
+61: expect c1 attacking ev   # (F + 1: its AI has ev again, as the original's 9329)
+62: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect c1 nostatus IS_FIRING_WEAPON   # (the PreFire ended, 7424D0)
+90: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0
+90: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev health = 480
+90: ifr4old GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots >= 1
+90: ifr4old GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 68   # (e199ca6: t 66..69)
+90: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 attacking ev   # (at it, never firing: the original's "auto" 363 frames)
+100: c1 attack ev
+135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0   # (a player's attack at the same one: not shot, f9693-9767)
+135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev health = 480
+140: c1 attackground near c1 150 -200
+142: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1   # (the ground: synced at its request t 141 (9818 -> 9819), shot at once:
+#   STAND-IN of the HEAD, not this package: weaponSetFireNow asks no PreFire for a point (the original +38, 9857); e202dg3)
+142: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 141
+199: c1 stop
+200: c1 forceattack ev
+260: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots >= 2   # (object again: synced, shot: 9877 -> 9916)
+260: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev health < 480
+# B. c2 down t 101..120 at nothing; ev2 put in its range meanwhile
+100: c2 disable UNDERPOWERED 20
+110: spawn ev2 enemy AlliedAntiVehicleVehicleTech1 near c2 250 0 facing 180
+110: ev2 stance HOLD_FIRE
+every 1: within 101 119 expect c2 disabled UNDERPOWERED
+180: expect c2 shots >= 1   # (not stuck: the cache had none, the original's 9246 -> 9247)
+180: expect c2 shotframe = 160   # (the same new and old)
+# P. c3: a force attack at the same ev3 at once (R47A-3's prediction, E1)
+61: expect c3 attacking ev3
+100: c3 forceattack ev3
+135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c3 shots = 0   # (the same object: no sync; E1's prediction, no E3)
+135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev3 health = 480
+135: ifr4old GGC_RA3_WEAPON_TARGETSYNC_OLD expect c3 shots >= 1
+280: quit

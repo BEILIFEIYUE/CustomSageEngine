@@ -1,0 +1,70 @@
+# coil_assist_exact (E202 12-07, the 12-07 order's 8b-3, ASSIST_EXACT; diag/e202/tc/s_coil8b3.py; r47_trace12_result-cont 2-6 C-3 / C-4,
+# 2-7 (b); R47T-9 / R47T-10 / R47T-11: 7C34D0 / 72AD40 / 71C650, E2 + t47t coil 996 E3; GGC_RA3_ASSIST_EXACT_OLD). Rules 4. Three groups,
+# each a coil (SovietBaseDefenseAdvanced: NotifyWhenAttacking, HasMobileFriends, MaxFriendsToNotify 1) with Tesla troopers
+# (SovietHeavyAntiVehicleInfantry: AttackAssistResponse), a Guardian (HOLD_FIRE) 250 from the coil; power enough (as tesla_assist A).
+# A. (R47T-9: the "off" on the wrong friend; f9958-10038 41 times on 1002, the assisting 1000 never let go) c1 tells ta (idle, 120 away)
+#    when it turns on (its PreFire, tesla_assist: t 35); tb is put 60 from c1 after that (idle, nearer). ev killed at t 60: c1 turns off:
+#    new: 72AD40 on the nearest friend, tb (not assisting; the count to 0), so ta stays assisting, its status on, charging c1; =1 (HEAD):
+#    tb skipped (not assisting), ta's status off.
+# B. (R47T-10: the self-cancel; f5578 / 9819 / 9948) tc told by the player to attack the coil c2 at t 5 (charging it, not assisting);
+#    c2 turns on at its PreFire: 7C34D0 takes tc (at the coil): the command ends tc's own attack (72AD40 from its end: status, id,
+#    target cleared), "assisting" set after it: new: tc in its attack with no target (STAND-IN: the goal not taken back, R47T-11 E0),
+#    not charging; =1 (HEAD): its new attack takes c2 again and charges (its status cleared all the same).
+# C. (R47T-9's 717480(friend, 0): f9329 "off" on the assisting 1000: target cleared, it stands) td alone with c3; ev3 killed at t 60:
+#    new: td's status off and its target none (it stands in its attack); =1: its status off, it charges on (tesla_assist cal 2: "72AD40
+#    does not end tr's attack").
+# No placeholders: the calibration checks the process (GGC_RA3_ASSIST_LOG=1: the [assist] lines) and the lines as written.
+# Orders as the player's (messages: on). The coils' off comes some frames after their target dies (the stand-in's request:
+# the AI at a target while attacking): c1 t 76, c3 t 119 (e202ca1), hence the checks at 85 / 130.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 for the AI's target and machine.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn p2 me SovietPowerPlant near start -250 900 facing 270
+0: spawn p3 me SovietPowerPlant near start -250 1200 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn ta me SovietHeavyAntiVehicleInfantry near c1 -120 0 facing 0
+0: spawn c2 me SovietBaseDefenseAdvanced near start -500 -700 facing 0
+0: spawn tc me SovietHeavyAntiVehicleInfantry near c2 -120 0 facing 0
+0: spawn c3 me SovietBaseDefenseAdvanced near start -500 1500 facing 0
+0: spawn td me SovietHeavyAntiVehicleInfantry near c3 -120 0 facing 0
+4: ta stance HOLD_FIRE
+4: tc stance HOLD_FIRE
+4: td stance HOLD_FIRE
+4: ta stop
+4: td stop
+5: expect power enough
+5: tc forceattack c2
+16: spawn ev enemy AlliedAntiVehicleVehicleTech1 near c1 250 0 facing 180
+16: spawn ev2 enemy AlliedAntiVehicleVehicleTech1 near c2 250 0 facing 180
+16: spawn ev3 enemy AlliedAntiVehicleVehicleTech1 near c3 250 0 facing 180
+16: ev stance HOLD_FIRE
+16: ev2 stance HOLD_FIRE
+16: ev3 stance HOLD_FIRE
+every 5: report c1 ta tb c2 tc c3 td
+# A. tb nearer, after ta has been told
+25: expect tc attacking c2   # (B: the player's own attack, charging; c2 turns on at t 28, e202dg2)
+45: expect ta attacking c1
+45: expect ta status CHARGING_BASE_DEFENSES
+46: spawn tb me SovietHeavyAntiVehicleInfantry near c1 -30 -45 facing 0   # (nearer than ta, which walks to 70 from c1: e202ca1)
+47: tb stance HOLD_FIRE
+47: tb stop
+60: kill ev
+85: ifr4new GGC_RA3_ASSIST_EXACT_OLD expect ta status CHARGING_BASE_DEFENSES   # (the off on tb: ta never let go)
+85: ifr4new GGC_RA3_ASSIST_EXACT_OLD expect ta attacking c1
+85: ifr4old GGC_RA3_ASSIST_EXACT_OLD expect ta nostatus CHARGING_BASE_DEFENSES
+85: expect tb nostatus CHARGING_BASE_DEFENSES
+# B. tc taken while charging c2 on the player's order
+50: ifr4new GGC_RA3_ASSIST_EXACT_OLD expect tc attacking none   # (cut by its own command: assisting, no status, no target)
+50: ifr4old GGC_RA3_ASSIST_EXACT_OLD expect tc attacking c2
+50: expect tc nostatus CHARGING_BASE_DEFENSES   # (both: the old attack's end cleared it)
+90: ifr4new GGC_RA3_ASSIST_EXACT_OLD expect tc attacking none
+# C. td alone: the off clears its target
+45: expect td attacking c3
+45: expect td status CHARGING_BASE_DEFENSES
+60: kill ev3
+130: expect td nostatus CHARGING_BASE_DEFENSES
+130: ifr4new GGC_RA3_ASSIST_EXACT_OLD expect td attacking none   # (717480(td, 0): it stands)
+130: ifr4old GGC_RA3_ASSIST_EXACT_OLD expect td attacking c3   # (HEAD: it charges on)
+160: quit

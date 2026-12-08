@@ -2198,6 +2198,13 @@ UpdateSleepTime AIUpdateInterface::update()
 		}
 	}
 
+	// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: R47A-1..5 75A070 / 6F9110, E1 + E2; R48T-13 / R48T-14, E3) after the machine (its
+	// target for this frame chosen): a weapon the notify tail left without its target (+0x5C = -1) finds it again only when the target
+	// changes, else its PreFire ends (Weapon::ra3TargetSyncStep). STAND-IN: here, not at the weapon set's own place (phase 2); kept awake
+	// while one is lost. GGC_RA3_WEAPON_TARGETSYNC_OLD=1: nothing
+	if (Weapon::ra3TargetSyncStep(getObject()))
+		subMachineSleep = UPDATE_SLEEP_NONE;
+
 	// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 742510, E1: the Fire state's update takes 14 off once now >= its start +
 	// FiringDuration, and the next shot's Fire, cooling down 0 frames, puts it on again in the same weapon update) IS_FIRING_WEAPON off on
 	// its deadline's frame, after the machine (a shot it fired now moved the deadline on: no frame without it while firing on).
@@ -5595,6 +5602,50 @@ Bool AIUpdateInterface::ra3FiringStatusOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E202 12-07, 8b-3: PREFIRE_STATUS, WEAPON_TARGETSYNC, ASSIST_EXACT) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3EndPreFireFiring()
+{
+	if (m_ra3Firing14Until == 0)
+		return;
+	Object *me = getObject();
+	if (m_ra3Firing14Owns)
+		me->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_FIRING_WEAPON));
+	if (getenv("GGC_RA3_FIRING_LOG") && getenv("GGC_RA3_FIRING_LOG")[0] == '1')
+		fprintf(stderr, "[ra3firing] f%u %u %s: IS_FIRING_WEAPON off%s (the PreFire cut short)\n", TheGameLogic->getFrame(), (unsigned)me->getID(),
+				me->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
+	m_ra3Firing14Until = 0;
+	m_ra3Firing14Owns = FALSE;
+}
+
+Int AIUpdateInterface::ra3SyncTarget( ObjectID &id, Coord3D &pos ) const
+{
+	// (712DF0: the manager's +0x70 == 1 -> its point, else its object) attacking a point (no goal object: root 9, the ground) -> the
+	// point the weapon set fires at (weaponSetFire's pos), whatever victim the AI still holds (e202dg1: ours keeps it); else its victim
+	if (getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING) && getStateMachine()->getGoalObject() == nullptr)
+	{
+		pos = *getStateMachine()->getGoalPosition();
+		return 2;
+	}
+	if (const Object *v = getCurrentVictim())
+	{
+		id = v->getID();
+		return 1;
+	}
+	return 0;
+}
+
+void AIUpdateInterface::ra3WakeNow()
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+Bool AIUpdateInterface::ra3AssistDropped( const Object *victim ) const
+{
+	return victim != nullptr && m_ra3AssistDropped != INVALID_ID && victim->getID() == m_ra3AssistDropped;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
 namespace RA3FireRound { void fireNow( Object *obj, Object *victim, const Coord3D *pos ); }	// (RA3FsmTable.cpp: weaponSetFire's half)
@@ -5965,6 +6016,7 @@ static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask,
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
+	m_ra3AssistDropped = INVALID_ID;	// (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: a new command; only ever set with the switch on)
 	if (parms->m_cmdSource == CMD_FROM_AI)
 		PerfStats::count(PerfStats::CNT_AI_COMMANDS);	// (e12_ai) -perfReport (reads only)
 	// TheSuperHackers @info The AiCommandParms for m_obj, m_otherObj and m_team should be null tested before use.
@@ -9441,6 +9493,10 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// unset); the CRC's stream keeps its version
 	if (xfer->getXferMode() != XFER_CRC && ra3EngagedMcOn())
 		currentVersion = 13;
+	// 14 = 13 and ASSIST_EXACT's dropped goal (rules 4, E202 12-07, 8b-3), written only in a rules-4 game with it on
+	// (GGC_RA3_ASSIST_EXACT_OLD unset); the CRC's stream keeps its version
+	if (xfer->getXferMode() != XFER_CRC && RA3WeaponStatuses::ra3AssistExactOn())
+		currentVersion = 14;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -9810,6 +9866,13 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		// (E201, 8b-2 ENGAGED_MC) ENGAGED's timer
 		xfer->xferUnsignedInt(&m_ra3EngagedUntil);
 	}
+	if (version >= 14)
+	{
+		// (E202, 8b-3 ASSIST_EXACT) the dropped goal
+		xfer->xferObjectID(&m_ra3AssistDropped);
+	}
+	else
+		m_ra3AssistDropped = INVALID_ID;
 
 
 }

@@ -4,6 +4,7 @@
 # goes to PreFire on a tank out of p2's range: new: p1 "on", p2 (idle) told: it attacks p1 (its link) from the AI; =1
 # (GGC_RA3_ATTACK_ASSIST_OLD or GGC_RA3_NOTIFY_ATTACK_OLD): p2 stays idle. CAL: positions and frames set by 4C's first
 # calibration (the link range, the towers' ranges, power). The link's line (LaserState) is drawing only: not done.
+# (E202 12-08, 8b-3 ASSIST_EXACT: R47T-9 72AD40) p1's "off" at its shot clears p2's target: p2 at p1 t 32..46, then at nothing (e202dg1)
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit; RA3_REPORT_AI=1 for the AI's target.
 timebase: 15
 0: anchor at 1520 1980
@@ -15,5 +16,7 @@ timebase: 15
 16: spawn ev enemy SovietAntiVehicleVehicleTech1 near p1 0 -330 facing 90
 16: ev stance HOLD_FIRE
 every 15: report p1 p2 ev
-90: ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking p1
+90: ifr4old GGC_RA3_ASSIST_EXACT_OLD ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking p1
+40: ifr4new GGC_RA3_ASSIST_EXACT_OLD ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking p1
+90: ifr4new GGC_RA3_ASSIST_EXACT_OLD ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking none
 92: quit

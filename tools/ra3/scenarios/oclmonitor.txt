@@ -6,6 +6,8 @@
 # let go (OCLMONITOR_MONITOR_RELEASED): it drops nothing, c1 lives; n2 keeps at it, c2 dies. GGC_RA3_FIRING_STATUS_OLD=1: Red Alert 3's
 # shots never put the status on (with the monitor new her bomber is let go at once); GGC_RA3_OCLMONITOR_OLD=1: a bomber for each
 # shot, all of them bomb. Calibrated: e154cale (natasha_cal). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (E202 12-08, 8b-3 PREFIRE_STATUS: R47A-15 / R47T3-10) her laser's PreFire (from t 14) puts IS_FIRING_WEAPON on before her first shot
+# (e202dg1: on t 14, as the original's 727740)
 timebase: 15
 faction: Soviet Allies
 0: anchor at 1520 1980
@@ -18,7 +20,10 @@ faction: Soviet Allies
 10: c2 stance HOLD_FIRE
 12: n1 attack c1
 12: n2 attack c2
-20: expect n1 nostatus IS_FIRING_WEAPON
+20: ifr4old GGC_RA3_PREFIRE_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
+13: ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
+14: ifr4new GGC_RA3_PREFIRE_STATUS_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+20: ifr4new GGC_RA3_PREFIRE_STATUS_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
 22: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
 22: ifr4old GGC_RA3_FIRING_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
 40: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
