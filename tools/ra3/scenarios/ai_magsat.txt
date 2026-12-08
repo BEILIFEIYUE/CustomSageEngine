@@ -1,0 +1,51 @@
+# ai_magsat (E198 12-07, the 12-07 order's 8a, the AI small package; diag/e198/ai/s_ai8a.py, GGC_RA3_AI_MAGSAT_OLD; R47B-30: 898BF0
+# E1 + the AISpecialPowerInfo layout E2): rules 4, a hard Soviet computer (1SovietBalanced) with the magnetic satellite (rank 1, its
+# protocols CrushPuppies and IrradiateTarget given first; SearchRadius 150, MinKillValue 500, TargetObjectInclude VEHICLE, Exclude
+# ... T2_UNIT T3_UNIT) charged; the local Allied player's units beside its construction yard (in its sight), on hold fire. Circle A
+# (300 east of the yard): an IFV v1 (AlliedAntiAirVehicleTech1, 800) and a Riptide v2 (AlliedAntiInfantryVehicle, 750) 40 apart, a
+# Guardian g1 (T2_UNIT: excluded) and a Peacekeeper i1 (not a VEHICLE) there. B (300 west): one IFV v3 (800). C (300 north): two
+# Guardians g2 g3 (T2: excluded; 1900 if they counted). Its first look at its powers (logic t 901) uses it, worth 1550 (v1 + v2)
+# either way. GGC_RA3_AI_MAGSAT_OLD (898BF0: a candidate only of the filter, the circle's sum within SearchRadius at least
+# MinKillValue, the target the costliest there): at v1 (800 > 750): the beam (MagneticSatelliteEffectLvl1, from about t 930 to
+# 1080) right over v1, which goes straight up; v2 is drawn in too. =1 (HEAD, E132's 898220 stand-in: any enemy the centre): at the
+# Peacekeeper i1 (5804, 1237), v1 drifts toward it as it goes up. Both: v1 and v2 gone by t 965, i1 (infantry), v3, g1 stay. Its
+# Orbital Refuse (bought at t 1126 ... ranks, by its own choice) comes down on C at t 1051: not looked at. STAND-IN (as HEAD): the
+# beam is not steered (AIP4, E0, round 49). Expectations: ours (the E198 12-07 calibration e198ca3, RA3_AI_POWERS=1
+# RA3_AI_REPORT=10); when follows the computer's own choices and the logic stream (any change may move it).
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai p2: hard 1SovietBalanced
+faction: Allies Soviet
+0: find cy SovietConstructionYard at 0 0
+0: rankpoints 3240 enemy
+1: protocol PlayerTech_Soviet_CrushPuppies enemy
+2: protocol PlayerTech_Soviet_IrradiateTarget enemy
+3: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
+0: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
+0: spawn v2 me AlliedAntiInfantryVehicle near cy 340 0
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near cy 300 40
+0: spawn i1 me AlliedAntiInfantryInfantry near cy 320 -40
+0: spawn v3 me AlliedAntiAirVehicleTech1 near cy -300 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near cy 0 300
+0: spawn g3 me AlliedAntiVehicleVehicleTech1 near cy 40 300
+1: all stance HOLD_FIRE
+5: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+5: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+800: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+800: expect objects MagneticSatelliteEffectLvl1 = 0
+905: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
+935: expect objects MagneticSatelliteEffectLvl1 = 1
+935: find bm MagneticSatelliteEffectLvl1 near cy 300 0
+935: ifr4new GGC_RA3_AI_MAGSAT_OLD expect bm distance at 5784.1 1276.6 < 1
+935: ifr4old GGC_RA3_AI_MAGSAT_OLD expect bm distance at 5804.1 1236.6 < 1
+955: ifr4new GGC_RA3_AI_MAGSAT_OLD expect v1 distance at 5784.1 1276.6 < 0.5
+955: ifr4old GGC_RA3_AI_MAGSAT_OLD expect v1 distance at 5784.1 1276.6 > 2
+970: expect v1 gone
+970: expect v2 gone
+1040: expect i1 distance at 5804.1 1236.6 < 1
+1040: expect v3 distance at 5184.1 1276.6 < 1
+1040: expect g1 distance at 5784.1 1316.6 < 1
+1090: expect objects MagneticSatelliteEffectLvl1 = 0
+every 15: report v1 v2 v3 g1 g2
+1100: quit

@@ -179,6 +179,11 @@ Bool powerSourceNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_SOURCE_OLD")
 Bool updatableLifeNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_UPDATABLE_LIFE_OLD")); }
 /// (899060, E1) the sweep's two places as the original pairs them (GGC_RA3_AI_SWEEP_PAIR_OLD)
 Bool sweepPairNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_SWEEP_PAIR_OLD")); }
+/// OpenCNC (rules 4, E198 12-07, the AI small package 8a of the 12-07 order) its switches (unset: the original's way, under rules 4
+/// only). (R47B-30: 898BF0, E1 + E2) the magnetic satellite aimed as 898BF0 does (GGC_RA3_AI_MAGSAT_OLD)
+Bool magsatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAGSAT_OLD")); }
+/// (R47B-31: 891390 / 899060, E1 + E2) the sweep's places, four or more: shuffled, not sorted (GGC_RA3_AI_PAIR_SHUFFLE_OLD)
+Bool pairShuffleNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PAIR_SHUFFLE_OLD")); }
 #define UPDATABLE_LIFE_FRAMES ((UnsignedInt)90)	///< (882FF0 +0x28: (int64)(G x 15 x 6.0), G 1) an updatable that never found its object
 /// (rules 4, E149 12-05, spec E; 896F50, E1) the first of the player's living objects of that template (the registry's set 48,
 /// AI_NEEDS_PLAYER_POWER_UPDATE, whose template is the record's UpdateObject; STAND-IN: the object list's order, one another record
@@ -589,6 +594,9 @@ Bool RA3AIPlayer::aimPower( const RA3AI::AbilityDef &a, const Object *source, co
 	*     see, not stealthed: at least two; three: Rand_rangeInt(1, 2) = k, the pair (k - 1, k); more: sorted (STAND-IN: by the distance
 	*     from its base, 891390 E0), Rand_rangeInt(0, n - 2) = k, the pair (k, k + 1) (logic random); the pair's first (STAND-IN: the
 	*     logic takes one point)
+	*   OpenCNC (rules 4, E198 12-07, the AI small package 8a): GGC_RA3_AI_MAGSAT_OLD unset: the magnetic satellite as 898BF0 itself
+	*     (its own branch below: no kill test, SearchRadius, MinKillValue, the costliest in the circle); GGC_RA3_AI_PAIR_SHUFFLE_OLD
+	*     unset: four or more places shuffled (891390), not sorted
 	* Not PLAYER_POSITION_SWAP (as before). */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value,
@@ -653,6 +661,72 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 		case RA3AI::PU_PLAYER_AOE_ATTACK:
 		case RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE:
 		{
+			// OpenCNC (rules 4, E198 12-07, the AI small package 8a of the 12-07 order; R47B-30 = r47_result_B (cont. 2) 11-6: 898BF0
+			// (8B91D0's), E1, round 27; the AISpecialPowerInfo layout (+116 MinKillValue, +140 SearchRadius, +160 SpecialPowerWeapon),
+			// E2; 4D8D60, E1, round 47; GGC_RA3_AI_MAGSAT_OLD) the magnetic satellite as the original's computer aims it. 898BF0 has no
+			// "would its weapon kill it" (ours has none either: its weapon has no nugget and is not in our weapon store, so the
+			// branch below had no kill test to make). 898BF0 asks for its SpecialPowerWeapon (+160): the data's three ranks have it (E2);
+			// not asked here (STAND-IN: AbilityDef's weapon is null for it). What changes: a candidate is an enemy (C1CBCC) it sees
+			// (C202E4: hiddenFromUs, STAND-IN as above), not inside another (STAND-IN as above), of TargetObjectInclude / Exclude
+			// (546490; before: any enemy, a Peacekeeper too, e198ca2), the command
+			// allowed (4D8D60: at an object 838500, STAND-IN the per-unit object check; at a place 838460: the per-unit place check at
+			// its place). Round it within SearchRadius (9977E0; 3D, STAND-IN as 898220's) the cost (7DF7E0: STAND-IN the build cost,
+			// the player's cost modifiers not applied, as 898220's) of those passing the same filters, the candidate too; the strictly
+			// largest sum at least MinKillValue (898BF0's own test: no MinTargetsHit, no MaxTargetSpeed); the target is the costliest
+			// in that circle (strictly costlier than the candidate, else the candidate; on a tie the first: STAND-IN our list's order
+			// for 9977E0's). STAND-IN: its beam is not steered after it comes down (AIP4: 8A5AA0 / 8A58D0 / 532, E0, round 49), as
+			// before. GGC_RA3_AI_MAGSAT_OLD=1: as before (as PLAYER_AOE_ATTACK below: any enemy the centre, R the largest radius, the
+			// target the centre)
+			if (a.use == RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE && magsatNew())
+			{
+				auto passes = [&a](const Object *o)
+				{
+					return !o->isEffectivelyDead() && o->getContainedBy() == nullptr && !hiddenFromUs(o) && kindsAllow(a, o);
+				};
+				const Real r = a.searchRadius;
+				Object *best = nullptr;
+				Real bestV = 0.0f;
+				for (const Seen *s : m_foes)
+				{
+					Object *o = s->obj;
+					if (!passes(o))
+						continue;
+					const char *why = nullptr;
+					if (a.atObject ? !SpecialPowerModule::ra3TargetValid(source, a.power, nullptr, o, &why)
+								   : a.atPosition && !SpecialPowerModule::ra3TargetValid(source, a.power, o->getPosition(), nullptr, &why))
+						continue;
+					Object *costliest = o;
+					Real top = cost(o);
+					Real v = 0.0f;
+					for (const Seen *s2 : m_foes)
+					{
+						Object *o2 = s2->obj;
+						if (!passes(o2) || dist3(*o2->getPosition(), *o->getPosition()) > r * r)
+							continue;
+						const Real c2 = cost(o2);
+						v += c2;
+						if (c2 > top)
+						{
+							top = c2;
+							costliest = o2;
+						}
+					}
+					if (v > bestV && v >= a.minKillValue)
+					{
+						best = costliest;
+						bestV = v;
+					}
+				}
+				if (best == nullptr)
+					return FALSE;
+				target = best;
+				at = *best->getPosition();
+				value = bestV;
+				if (reportFrames())
+					say("%s: the magnetic satellite (898BF0): %s %u at %.0f %.0f, the circle worth %.0f", nameOf(m_player),
+						best->getTemplate()->getName().str(), (unsigned)best->getID(), at.x, at.y, bestV);
+				return TRUE;
+			}
 			const Bool kill = a.requireKill && a.weapon != nullptr;
 			Object *best = nullptr;
 			Real bestV = 0.0f;
@@ -757,6 +831,24 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 				Coord3D home;
 				if (!baseCenter(home))
 					home = *c.front()->getPosition();
+				// OpenCNC (rules 4, E198 12-07, the AI small package 8a; R47B-31: 891390 E1 (ai47) + 899060 E1 (the pseudocode
+				// package); GGC_RA3_AI_PAIR_SHUFFLE_OLD) 899060 shuffles them (891390: i = 1 .. n - 1, j = Rand_rangeInt(0, i) of the
+				// logic stream, a[i] and a[j] swapped: n - 1 draws), not sorted; then k as before. STAND-IN: their order before it (the
+				// original's collection by 8B9630 / 8ADC90, E0): ours (m_seen's; the ore mines'). =1: sorted by the distance from its
+				// base (E132's reading of 891390), as before
+				if (pairShuffleNew())
+				{
+					for (size_t n = 1; n < c.size(); ++n)
+					{
+						const size_t j = static_cast<size_t>(GameLogicRandomValue(0, static_cast<Int>(n)));
+						std::swap(c[n], c[j]);
+					}
+					if (reportFrames())
+						for (size_t n = 0; n < c.size(); ++n)
+							say("%s: the sweep's place %d after the shuffle (891390): %s %u at %.0f %.0f", nameOf(m_player), (int)n,
+								c[n]->getTemplate()->getName().str(), (unsigned)c[n]->getID(), c[n]->getPosition()->x, c[n]->getPosition()->y);
+				}
+				else    // (=1)
 				std::stable_sort(c.begin(), c.end(), [&home](const Object *x, const Object *y)
 								 { return distance2(*x->getPosition(), home) < distance2(*y->getPosition(), home); });
 				k = static_cast<size_t>(GameLogicRandomValue(0, static_cast<Int>(c.size()) - 2));
