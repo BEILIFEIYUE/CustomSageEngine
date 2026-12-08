@@ -44,6 +44,7 @@
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
+#include <cstdio>	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
 #include <set>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
@@ -258,6 +259,8 @@ void RA3BombardAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "DelayMax", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_delayMax) },
 		{ "SpreadMin", INI::parseReal, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_spreadMin) },
 		{ "SpreadMax", INI::parseReal, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_spreadMax) },
+		{ "RA3DelayFramesMin", INI::parseInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3DelayLo) },	// OpenCNC (E203 12-07, 8c BOMBARD_DRAW)
+		{ "RA3DelayFramesMax", INI::parseInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3DelayHi) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -267,6 +270,11 @@ void RA3BombardAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3BombardAreaUpdate::RA3BombardAreaUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_shots(0), m_nextFrame(0)
 {
+	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) the first wait in the original's frames, one draw (STAND-IN: that the original waits
+	// one before its first shot, E0). GGC_RA3_BOMBARD_DRAW_OLD=1 (or no RA3DelayFramesMin): as before
+	if (ra3BombardDrawOn() && getRA3BombardAreaUpdateModuleData()->m_ra3DelayLo >= 0)
+		m_nextFrame = TheGameLogic->getFrame() + ra3NextDelay();
+	else
 	m_nextFrame = TheGameLogic->getFrame() + nextDelay();
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
@@ -283,6 +291,26 @@ UnsignedInt RA3BombardAreaUpdate::nextDelay() const
 	if (d->m_delayMax <= d->m_delayMin)
 		return d->m_delayMin;
 	return (UnsignedInt)GameLogicRandomValue((Int)d->m_delayMin, (Int)d->m_delayMax);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4; 722A60 -> 6F0C80 -> 600A80, E1 + E2) see RA3PlayerPowers.h */
+//-------------------------------------------------------------------------------------------------
+Bool RA3BombardAreaUpdate::ra3BombardDrawOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_DRAW_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+UnsignedInt RA3BombardAreaUpdate::ra3NextDelay() const
+{
+	const RA3BombardAreaUpdateModuleData *d = getRA3BombardAreaUpdateModuleData();
+	const Int r = d->m_ra3DelayHi <= d->m_ra3DelayLo ? d->m_ra3DelayLo : GameLogicRandomValue(d->m_ra3DelayLo, d->m_ra3DelayHi);
+	const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
+	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+		fprintf(stderr, "[drawenter] f%u %u %s: bombard wait %d (of %d..%d)\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+			getObject()->getTemplate()->getName().str(), (int)r, (int)d->m_ra3DelayLo, (int)d->m_ra3DelayHi);
+	return r > 0 ? (UnsignedInt)(r * step) : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -307,6 +335,16 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
 	}
 	++m_shots;
+	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4, 722A60 -> 6F0C80 -> 600A80, E1 + E2) the next shot: one logic draw
+	// in [trunc(15 x Low), trunc(15 x High)] (lo >= hi: lo, no draw); 0: the next frame. GGC_RA3_BOMBARD_DRAW_OLD=1 (or no
+	// RA3DelayFramesMin): two draws, the second's, in ceil'd milliseconds, as before. STAND-IN: UsePlayerStore (asleep for good when the
+	// player's store says 0) not read
+	if (ra3BombardDrawOn() && d->m_ra3DelayLo >= 0)
+	{
+		const UnsignedInt ra3Wait = ra3NextDelay();
+		m_nextFrame = now + (ra3Wait ? ra3Wait : 1);
+	}
+	else
 	m_nextFrame = now + (nextDelay() ? nextDelay() : 1);
 	return m_shots >= d->m_maxShots ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(m_nextFrame - now);
 }

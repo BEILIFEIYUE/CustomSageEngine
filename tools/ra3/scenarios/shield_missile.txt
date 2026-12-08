@@ -3,6 +3,7 @@
 # GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no catch; the missiles fly to the tank, their damage taken by the old absorbs.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
+# (E203 12-08, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11) the Javelin's reload draws at its Fire's end: 14 missiles caught by t 160 (e203ca4 d)
 faction: Allies Soviet
 timebase: 15
 0: anchor at 1520 1980
@@ -16,7 +17,8 @@ every 10: report ath gd jv
 12: expect ath status GENERIC_TOGGLE_STATE
 20: jv attack gd
 160: expect gd healthpct = 100
-160: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 15  # (cal e178cal: 15, frames 27-161, each 0.00 off the sphere)
+160: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 15  # (cal e178cal: 15, frames 27-161, each 0.00 off the sphere)
+160: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 14  # (e203ca4: 14)
 160: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
 160: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
 161: quit

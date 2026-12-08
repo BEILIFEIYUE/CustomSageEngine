@@ -1,0 +1,17 @@
+# draws_bombard (E203 12-07, the 12-07 order's 8c: BOMBARD_DRAW; diag/e203/dr/s_draws8c.py). R48C-23 / MCB1-4 (722A60 -> 6F0C80 ->
+# 600A80, E1 + E2): a BombardAreaUpdate's next shot one logic draw in [trunc(15 x Low), trunc(15 x High)]; ours (RA3PlayerPowers.cpp)
+# two draws a shot (the second's) in milliseconds rounded up (0.5 s: 8, the original's 7). GGC_RA3_BOMBARD_DRAW_OLD. Rules 4.
+#  ef BalloonBombEffectLvl1 (MaxShots 6, TimeDelayRange 0.5-2.0 s: new 7..30, old 8..30) on empty ground: its 6 shots by t 200; the
+#     logic draws from its making to the end: new = old - 6 (a draw fewer a shot; the first wait one draw both ways, STAND-IN) when the
+#     shots' own draws are the same (empty ground: nobody hit). Each wait 7..30 (the [drawenter] bombard lines, new).
+# The values: E203's calibrations e203ca2..e203ca4 (GGC_RA3_DRAW_ENTER_LOG=1: waits 8 23 18 8 18 18 10).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+10: expect logicdraws = 980
+10: spawn ef me BalloonBombEffectLvl1 near start -700 900 facing 0
+10: expect objects BalloonBombEffectLvl1 = 1
+every 10: report ef
+250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD expect logicdraws = 1018   # (old - 2: its own 6 fewer, RA3PlayerPowers.cpp 19 / 25 in e203ca2; its shots' objects later: 4 more made by t 250)
+250: ifr4old GGC_RA3_BOMBARD_DRAW_OLD expect logicdraws = 1020
+260: quit

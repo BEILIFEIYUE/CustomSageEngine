@@ -1291,6 +1291,7 @@ private:
 	Bool				m_ra3FireIndependent = FALSE;
 	Bool				m_ra3ClipCheckDue = FALSE;
 	Bool				m_ra3Firing14Due = FALSE;
+	Bool m_ra3EnterDueNow = FALSE;	///< (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) a weapon's Fire over: the round's first step (not saved)
 	Bool				m_ra3FireHasPos = FALSE;
 	ObjectID			m_ra3FireVictimID = INVALID_ID;
 	Coord3D				m_ra3FirePos = { 0.0f, 0.0f, 0.0f };

@@ -134,6 +134,12 @@ public:
 	/// toggles unpacking called off (ra3FlowEnd: 773E10's abort, no switch); one packing up only when its power has a reload (the data's
 	/// toggles have none: they pack up on). TRUE if one was
 	static Bool ra3FlowCancelForFreeze( Object *obj );
+	/// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11, E3: 742470 then 7CB660 (state 0, caller 4D84AB) -> 7A8420,
+	/// two reloads at birth, the second's time kept; the Conscript's 4 draws in its frame) the state 0's reload (ra3ReloadAll) once its
+	/// weapons are made (Object::initObject), not at onObjectCreated. Not with "loadclips" (TEST-ONLY). GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1:
+	/// nothing here (onObjectCreated's, before the weapons), as before
+	static void ra3BirthReload( Object *obj );
+	static Bool ra3BirthReloadOn();	///< (E203) rules 4 unless GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1
 
 private:
 	/// (rules 4, E168 12-06, FIRSTMODULE) swapTo: the switch hands the object to that AI module (leaving: the old one takes swapSet)

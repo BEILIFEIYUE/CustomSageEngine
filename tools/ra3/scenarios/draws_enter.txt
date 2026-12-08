@@ -1,0 +1,60 @@
+# draws_enter (E203 12-07, the 12-07 order's 8c, the draws' timing: WEAPON_DRAW_ENTER + RELOAD_STOPS; diag/e203/dr/s_draws8c.py).
+# R47A-18 / r47_result_A-cont 5-6 W-c: 79BDE0 draws the FiringDuration first and fires after; 742510 leaves the Fire at its start +
+# FiringDuration and 7BDF60 enters the Reload then, drawing its time (6F8FE0), E1 + E2; R47T3-11 (t47w): the Reload's time set at the
+# shot + its FiringDuration, E3. WPN-11 / R44C-18: 742510 with rounds left and no fire request: RELOAD_WHEN_ATTACK_STOPS -> the Reload,
+# else Ready, E1. GGC_RA3_WEAPON_DRAW_ENTER_OLD, GGC_RA3_RELOAD_STOPS_OLD. Rules 4. Loaded clips (loadclips, TEST-ONLY).
+#  ts  a Tesla trooper (SovietHeavyAntiVehicleInfantryTeslaGun: clip 1, FiringDuration 1.3-1.7 s = 20..26 frames, ClipReloadTime
+#      0.3-0.7 s = 5..11; its toggle reloads nothing) at a barracks: its first shot at S (T_TS_SHOT), its Fire F frames (the
+#      [drawenter] line). New: its Reload entered at S + F, its draw then (the logic draws the same from S to S + F - 1, one more at
+#      S + F: nothing else draws then); old: the Reload and its draw at the shot (none at S + F). Both: IS_RELOADING_WEAPON from S + F
+#      (10D / AP2-3, as before). Its second shot: S + F + R + its PreFire (8), R drawn at S + F (new) / at S (old).
+#  sg  a Shogun battleship (JapanAntiStructureShipWeapon: clip 3, FiringDuration 0.25 s = 4, ClipReloadTime 7-8 s = 105..120,
+#      RELOAD_WHEN_ATTACK_STOPS + FORCE_EMPTY_ENTIRE_CLIP) at e1, killed after sg's first shot (S2 = T_SG_SHOT, the kill the frame
+#      after): new: at its Fire's end (S2 + 4) no request, rounds left -> the Reload (IS_RELOADING_WEAPON on); old: CoolDown 0, ready,
+#      2 rounds. Its other gun had not fired (3 rounds both ways). Told at S2 + 10 to attack e2: old fires both guns' 5 rounds, new only
+#      the other gun's 3 (the first reloading, >= 105 frames).
+# The values: E203's calibrations e203ca2 / e203ca3 / e203ca4 (GGC_RA3_DRAW_ENTER_LOG=1 GGC_RA3_FIRING_LOG=1; GGC_RANDOM_LOG with
+# GGC_RANDOM_LOG_WORDS=1 for the draws' places: the Reload's Weapon.cpp draw at logic f42 = S + F in d, at f22 in o). A line at t sees
+# the logic up to frame t + 1 (the shot at logic f22 is t 20, seen from t 21). S = t 20, F = 20 (logic f22 .. f42); S2 = t 16.
+# Map: -ra3skirmish map_mp_2_feasel1 (land and the sea west of the first start position, as clip77_end); without graphics:
+# -headless -noFPSLimit; RA3_REPORT_AI=1.
+timebase: 15
+0: loadclips
+0: anchor at 1520 1980
+0: spawn ts me SovietHeavyAntiVehicleInfantry near start -420 500 facing 0
+0: spawn b2 enemy AlliedBarracks near ts 100 0 facing 180
+0: spawn sg me JapanAntiStructureShip at 345 1880 facing 90
+0: spawn e1 enemy JapanAntiVehicleShip at 345 2450 facing 270
+0: spawn e2 enemy JapanAntiVehicleShip at 545 2450 facing 270
+0: everyone stance HOLD_FIRE
+2: all stop
+3: e1 stop
+3: e2 stop
+4: measure ts vs b2
+4: measure sg
+every 10: report ts sg e1 e2
+10: ts attack b2
+# ts: the shot, its Fire, the Reload entered at its end
+21: expect ts shots = 1
+21: expect ts shotframe = 20   # (the same new and old: nothing moved before it)
+23: expect ts status IS_FIRING_WEAPON   # (S + 2: its Fire)
+23: expect ts nostatus IS_RELOADING_WEAPON
+40: ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1012   # (S + F - 1)
+41: ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1013   # (S + F: one more, its Reload's)
+40: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1024
+41: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1024   # (the same as at S + F - 1)
+42: expect ts status IS_RELOADING_WEAPON   # (both: from S + F)
+60: expect ts shots >= 1
+90: ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect ts shotframe = 57   # (its second shot: S + F + R (+ PreFire), R drawn at S + F)
+90: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect ts shotframe = 53
+# sg: the attack stops after its first shot
+15: sg attack e1
+17: expect sg shots >= 1
+17: e1 kill   # (S2 + 1)
+21: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (S2 + 5: the Reload since S2 + 4)
+21: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg nostatus IS_RELOADING_WEAPON
+21: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg ammo = 5   # (the rounds left: Ready, 2 + the other gun's 3)
+26: sg attack e2   # (S2 + 10)
+56: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 4   # (the first, then the other gun's 3 at e2: the first reloading)
+56: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 6   # (the first, then 5 at e2)
+300: quit

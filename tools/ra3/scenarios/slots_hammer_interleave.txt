@@ -8,6 +8,7 @@
 # The values: E201's calibration e201ca2 (d = the package; o = its five switches =1; i = GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1 alone = o;
 # each other switch alone = d). e201ca2 d: shots at logic 15 30 48 62 81 ..., every one the frame after its Ready (shot - the last held
 # frame = 2, 17 of 17: R48T-17's 999 +1); i: 15 29 46 59 77 ... (a frame sooner each cycle).
+# (E203 12-08, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11) the Hammer's reload draws at its Fire's end: shots at 91 / 291 (e203ca4 d)
 # Logic frames (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
@@ -29,11 +30,13 @@ timebase: 15
 every 15: within 10 300 report h1 g1
 100: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
 100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
-100: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 95
+100: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 95
+100: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 91
 100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 90
 300: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
 300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
-300: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 290
+300: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 290
+300: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 291
 300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 286
 300: expect h1 shots >= 10
 300: expect g1 shots = 10   # (not interleaved: alike in d and o)

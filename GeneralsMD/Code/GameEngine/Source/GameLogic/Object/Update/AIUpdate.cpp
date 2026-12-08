@@ -1880,6 +1880,12 @@ UpdateSleepTime AIUpdateInterface::update()
 	const Bool ra3FireOn = ra3FireRoundOn(self);
 	if (ra3FireOn)
 		ra3FireRoundClear();
+	// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18 742510 -> 7136A0 / 7BDF60, E1 + E2; R47T3-11, E3) without the fire round
+	// (GGC_RA3_FIRE_ROUND_OLD=1) the owner's weapons whose shot's Fire is over enter their next state here, before anything fires (the
+	// turrets, the machine), not while disabled by more than HELD (the weapon set's mask 0x8). With the round: its first step
+	if (!ra3FireOn && Weapon::ra3EnterPending(self) != 0 && TheGameLogic->getFrame() >= Weapon::ra3EnterPending(self) &&
+		MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( self->getDisabledFlags() ))
+		Weapon::ra3EnterStep(self);
 	const Bool turretsFirstOld = GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD")[0] == '1';
 	const Bool turretsFirst = !turretsFirstOld && OpenCNCRules::ruleSetOf(self) == OpenCNCRules::RULESET_RA3;
 	// (FIRE_ROUND; SM-15, r34 E / r48_result_A 1: 7AD3C0 runs the turret's AI 838150 in the weapon set, after every move) in the round
@@ -2204,6 +2210,22 @@ UpdateSleepTime AIUpdateInterface::update()
 	// while one is lost. GGC_RA3_WEAPON_TARGETSYNC_OLD=1: nothing
 	if (Weapon::ra3TargetSyncStep(getObject()))
 		subMachineSleep = UPDATE_SLEEP_NONE;
+
+	// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) a shot's Fire under way (Weapon::ra3EnterPending): awake each frame (its fire
+	// requests noted: RELOAD_STOPS reads them); over now: the fire round's first step enters its next state. Not saved (the round's)
+	m_ra3EnterDueNow = FALSE;
+	{
+		const UnsignedInt ra3EnterAt = Weapon::ra3EnterPending(self);
+		if (ra3EnterAt != 0)
+		{
+			subMachineSleep = UPDATE_SLEEP_NONE;
+			if (ra3FireOn && TheGameLogic->getFrame() >= ra3EnterAt)
+			{
+				m_ra3EnterDueNow = TRUE;
+				TheGameLogic->ra3FireQueuePush(self->getID());
+			}
+		}
+	}
 
 	// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 742510, E1: the Fire state's update takes 14 off once now >= its start +
 	// FiringDuration, and the next shot's Fire, cooling down 0 frames, puts it on again in the same weapon update) IS_FIRING_WEAPON off on
@@ -5716,6 +5738,13 @@ void AIUpdateInterface::ra3RunFireRound()
 				obj->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
 		m_ra3Firing14Until = 0;
 		m_ra3Firing14Owns = FALSE;
+	}
+	// (E203, 8c WEAPON_DRAW_ENTER: 742510 and the next state's entry, 7136A0 / 7BDF60's draws) the weapons whose shot's Fire is over, before
+	// this round's shots (Weapon::ra3EnterStep)
+	if (m_ra3EnterDueNow)
+	{
+		m_ra3EnterDueNow = FALSE;
+		Weapon::ra3EnterStep(obj);
 	}
 	// 2 the base slot: 759DF0's request and its weapon's own machine (weaponSetFire's half, unchanged), at the victim (by its id: gone,
 	// no shot) or the point noted; then the slots firing at the same time (fireIndependentWeapons) at the victim it has now

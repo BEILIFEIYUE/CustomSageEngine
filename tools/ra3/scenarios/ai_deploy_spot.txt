@@ -14,6 +14,7 @@
 # GGC_RA3_AI_DEPLOY_SPOT_OLD=1: "aideploy" does nothing (as before: never used); the conscripts stay in.
 # Expectations: ours (the E149 12-05 calibration e149cal3, GGC_RA3_ORDERS_LOG=1: the [aideploy] refusals); b1's place follows the
 # logic stream's draws (any change to the draws before it moves it).
+# (E203 12-08, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11) the conscripts' birth draws move the stream: b1's random spot (e203ca4 d)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 timebase: 15
@@ -45,7 +46,8 @@ timebase: 15
 40: expect b3 passengers = 3
 # b1: standing, the random branch
 45: b1 aideploy
-46: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 deployspot random at 1145.35 1865.9 1
+46: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 deployspot random at 1145.35 1865.9 1
+46: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 deployspot random at 1255.17 1807.15 1
 150: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 0
 150: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 3
 # b2: on its way 400 north, the end of its path

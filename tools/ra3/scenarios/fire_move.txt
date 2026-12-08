@@ -3,6 +3,7 @@
 # each frame; 755BD0 with lv1: only turning is not moving): a conscript, a Javelin trooper and a V4 (no CanFireWhileMoving) attack-
 # moving past enemies stop to fire, none of their shots while they move; a Guardian (CanFireWhileMoving) as ever. Ours did not fire
 # on the move here before either (GGC_RA3_FIREMOVE_OLD=1: the same): a guard of the rule. The frames: E145's calibration w2c3.
+# (E203 12-08, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11) the V4's birth reload drawn twice: its first rocket two frames later (e203ca4 d)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 # -headless -noFPSLimit.
 timebase: 15
@@ -49,5 +50,7 @@ every 30: report v4 jv c1 g1
 126: expect g1 shots = 2
 # the V4: its first rocket at 84 from where it stands
 85: expect v4 still
-85: expect v4 shots = 1
+85: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
+85: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 0
+86: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
 300: quit

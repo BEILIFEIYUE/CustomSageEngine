@@ -532,6 +532,9 @@ public:
 	/// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2, E1 + E2): Flags FORCE_EMPTY_ENTIRE_CLIP (the template's +172
 	/// bit 9): its unit takes no command during each shot's Fire (7AD5F0 / 742510; Weapon::privateFireWeapon, ra3StartBusy)
 	Bool isRA3ForceEmptyEntireClip() const { return m_ra3ForceEmptyClip; }
+	/// OpenCNC (rules 4, E203 12-07, 8c RELOAD_STOPS: WPN-11 / R44C-18; 742510's Bit_at172(+0x60, 5), E1): Flags RELOAD_WHEN_ATTACK_STOPS
+	/// (the template's +172 bit 5): its Fire ending with rounds left and no fire request enters the Reload (Weapon::ra3EnterAfterFire)
+	Bool isRA3ReloadWhenAttackStops() const { return m_ra3ReloadWhenStops; }
 	/// OpenCNC (rules 4, E178 12-06, WPN-19 / MCB1-5: Flags bit 7 NOT_ATTRACTED_BY_MAGNETS, the template's +172 & 0x80, 757060 E1): a black
 	/// hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
 	Bool isRA3NotAttractedByMagnets() const { return m_ra3NotAttracted; }
@@ -761,6 +764,7 @@ private:
 	Bool m_ra3IgnoreWallRelationship = FALSE;	///< (r28 B 8.10) isRA3IgnoreWallRelationship
 	Bool m_ra3HoldDuringReload = FALSE;	///< (result-A package 2 A) isRA3HoldDuringReload
 	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip
+	Bool m_ra3ReloadWhenStops = FALSE;	///< (E203 12-07, 8c RELOAD_STOPS) isRA3ReloadWhenAttackStops
 	Bool m_ra3NotAttracted = FALSE;	///< (E178 12-06, WPN-19) isRA3NotAttractedByMagnets
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
@@ -950,6 +954,31 @@ public:
 	void ra3PreFireCut(const Object *owner);
 	static Bool ra3PrefireStatusOn();	///< (E202, PREFIRE_STATUS: R47A-15) rules 4, FIRING_STATUS on, unless GGC_RA3_PREFIRE_STATUS_OLD=1
 	static Bool ra3PreAttackRofOn();	///< (E202, PREATTACK_ROF: R47A-14) rules 4 unless GGC_RA3_PREATTACK_ROF_OLD=1
+	/// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18, r47_result_A-cont 5-1 / 5-6 W-c; 79BDE0 draws the FiringDuration
+	/// (6F8FE0) before its shot, 742510 leaves the Fire at its start + FiringDuration, 7136A0 / 7BDF60 draw the CoolDown / Reload as they
+	/// are entered then, E1 + E2; R47T3-11: the Reload's time set at the shot + FiringDuration, E3) rules 4 unless
+	/// GGC_RA3_WEAPON_DRAW_ENTER_OLD=1
+	static Bool ra3DrawEnterOn();
+	/// (E203, 8c RELOAD_STOPS: WPN-11 / R44C-18, 742510, E1) rules 4, WEAPON_DRAW_ENTER on, unless GGC_RA3_RELOAD_STOPS_OLD=1
+	static Bool ra3ReloadStopsOn();
+	/// (E203, 8c TOGGLE_FIRE_CUT: R47T-19, E3 + E1) rules 4 unless GGC_RA3_TOGGLE_FIRE_CUT_OLD=1
+	static Bool ra3ToggleFireCutOn();
+	/// (E203, WEAPON_DRAW_ENTER) the first frame one of the owner's own weapons' shot's Fire ends, its next state not entered yet (0:
+	/// none); only ever not 0 with the switch on
+	static UnsignedInt ra3EnterPending(const Object *owner);
+	/// (E203, WEAPON_DRAW_ENTER) the owner's own weapons whose shot's Fire is over now enter their next state (ra3EnterAfterFire), in
+	/// slot order: from the fire round's first step (AIUpdateInterface::ra3RunFireRound; without the round, its AI update before the
+	/// machine)
+	static void ra3EnterStep(Object *owner);
+	/// (E203, WEAPON_DRAW_ENTER) 742510's exit: no rounds left -> OutOfAmmo (75A540), with AutoReloadsClip the Reload (7BDF60: its draw
+	/// now); rounds left -> the CoolDown (7136A0: its draw now); with RELOAD_STOPS and no fire request (ra3RequestHeld) the Reload when
+	/// RELOAD_WHEN_ATTACK_STOPS (a clip), else Ready (no draw)
+	void ra3EnterAfterFire(const Object *owner);
+	/// (E203, RELOAD_STOPS) 742510's +0x60, the fire request of the frame before: ra3NoteRequest then. STAND-IN: a turret's weapon whose
+	/// turret still has a living target object; a weapon not the current one while its owner attacks (fireIndependentWeapons notes none)
+	Bool ra3RequestHeld(const Object *owner) const;
+	/// (E203, TOGGLE_BIRTH_RELOAD) the scenario runner's "loadclips" (TEST-ONLY) is on
+	static Bool ra3ScenarioLoadedClipsOn();
 
 	WeaponStatus getStatus() const;
 
@@ -1157,6 +1186,7 @@ private:
 	Int m_ra3SyncKind = 0;	///< (E202) its slot's cache while lost: 0 no target, 1 an object (m_ra3SyncID), 2 a point (m_ra3SyncPos)
 	ObjectID m_ra3SyncID = INVALID_ID;	///< (E202) the cache's object
 	Coord3D m_ra3SyncPos = { 0.0f, 0.0f, 0.0f };	///< (E202) the cache's point
+	UnsignedInt m_ra3EnterDue = 0;	///< OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) its shot's Fire ends then: ra3EnterStep (saved: Weapon 6)
 	Coord3D m_ra3AimLocal;	///< (E145 12-04, WPN-2) ra3Reacquire's point in the victim's frame (valid with m_ra3AimValid; not saved)
 	ObjectID m_ra3AimVictim = INVALID_ID;	///< (E145 12-04, WPN-2) whom it was chosen on (another: a new target)
 	Bool m_ra3AimFixed = FALSE;	///< (E145 12-04, WPN-2) a structure's / IMMOBILE's (not followed)

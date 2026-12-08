@@ -2140,6 +2140,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// Century bomber's bombs, the Shogun's guns): Weapon::privateFireWeapon
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 9))
 		s += "  RA3ForceEmptyEntireClip = Yes\n";
+	// OpenCNC (rules 4, E203 12-07, 8c RELOAD_STOPS: WPN-11 / R44C-18; Flags bit 5 RELOAD_WHEN_ATTACK_STOPS, the template's +172 & 0x20,
+	// 742510's Bit_at172(+0x60, 5), E1 + E2 by the schema's order; 7 of Weapon.xml's 337) its Fire ending with rounds left and no fire
+	// request enters the Reload (Weapon::ra3EnterAfterFire, GGC_RA3_RELOAD_STOPS_OLD)
+	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 5))
+		s += "  RA3ReloadWhenAttackStops = Yes\n";
 	// OpenCNC (rules 4, E178 12-06, WPN-19 / MCB1-5: Flags bit 7 NOT_ATTRACTED_BY_MAGNETS, the template's +172 & 0x80, 757060 E1; 189 of
 	// Weapon.xml's 337) a black hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 7))
@@ -4663,6 +4668,21 @@ static void ra3HitReactionLines(std::string &behaviors, const TokenObject &t)
 				behaviors += "    RA3HitGoIdle = Yes\n";
 			return;
 		}
+}
+
+/// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4; 722A60 -> 6F0C80, E1 + E2) a BombardAreaUpdate's TimeDelayRange in the
+/// original's frames, each bound truncated: trunc(15 x Low), trunc(15 x High) (single precision, as the data's floats); read only under
+/// rules 4 (RA3BombardAreaUpdate, GGC_RA3_BOMBARD_DRAW_OLD). Appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3BombardDelayFrames(std::string &behaviors, const TokenObject &delay)
+{
+	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !delay.valid())
+		return;
+	const float lo = (float)delay.getFloat("Low"), hi = (float)delay.getFloat("High");
+	behaviors += "    RA3DelayFramesMin = " + std::to_string((int)(RA3_LOGIC_FPS * lo)) + "\n";
+	behaviors += "    RA3DelayFramesMax = " + std::to_string((int)(RA3_LOGIC_FPS * hi)) + "\n";
 }
 
 /// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1; 7020E0, E1) a Red Alert 3 or Uprising GameObject's AimWeapon
@@ -8126,6 +8146,7 @@ std::string Importer::object(const Asset &go)
 				if (delay.valid())
 					behaviors += "    DelayMin = " + num(roundf(delay.getFloat("Low") * 1000)) + "\n    DelayMax = " +
 					             num(roundf(delay.getFloat("High") * 1000)) + "\n";
+				ra3BombardDelayFrames(behaviors, delay);	// (rules 4, E203 12-07, 8c BOMBARD_DRAW) the original's frames
 				if (spread.valid())
 					behaviors += "    SpreadMin = " + num(spread.getFloat("Low")) + "\n    SpreadMax = " + num(spread.getFloat("High")) + "\n";
 				behaviors += "  End\n";

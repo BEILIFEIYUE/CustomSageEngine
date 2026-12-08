@@ -187,6 +187,8 @@ public:
 	UnsignedInt m_delayMax = 0;
 	Real m_spreadMin = 0.0f;
 	Real m_spreadMax = 0.0f;
+	Int m_ra3DelayLo = -1;	///< OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) RA3DelayFramesMin: trunc(15 x TimeDelayRange Low) (-1: none)
+	Int m_ra3DelayHi = -1;	///< (E203) RA3DelayFramesMax: trunc(15 x High)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -205,6 +207,8 @@ public:
 
 private:
 	UnsignedInt nextDelay() const;
+	UnsignedInt ra3NextDelay() const;	///< (E203, BOMBARD_DRAW) one logic draw in RA3DelayFramesMin..Max (lo >= hi: lo, no draw)
+	static Bool ra3BombardDrawOn();	///< (E203) a Red Alert 3 game of rules 4 unless GGC_RA3_BOMBARD_DRAW_OLD=1
 
 	Int m_shots;
 	UnsignedInt m_nextFrame;

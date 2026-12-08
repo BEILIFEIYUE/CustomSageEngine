@@ -119,6 +119,7 @@
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD)
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RadarUpdate.h"
 #include "GameLogic/Module/PowerPlantUpdate.h"
@@ -625,6 +626,9 @@ void Object::initObject()
 
 	// Everything (like weaponSet flags) is inited, so check if the WeaponSet needs to change.
 	m_weaponSet.updateWeaponSet(this);
+	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11, E3) its toggles' state 0 reload now its weapons are made
+	// (742470 first, then 7CB660 -> 7A8420: two draws a random reload). GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1: nothing
+	RA3ToggleAbilityUpdate::ra3BirthReload(this);
 
 	if( isKindOf( KINDOF_MINE ) || isKindOf( KINDOF_BOOBY_TRAP ) || isKindOf( KINDOF_DEMOTRAP ) )
 	{

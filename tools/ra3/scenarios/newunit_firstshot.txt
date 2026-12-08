@@ -5,6 +5,8 @@
 # original +29: reload 27 + aim 2; ours aims its turret meanwhile, recorded WP3); a Peacekeeper at a barracks: its first at 15 (reload
 # 1 s); a Tank Bounty Hunter at an Apocalypse: at 16 (its reload drawn 13, aim 3). GGC_RA3_INSTANT_CLIP_OLD=1 (the package's o run, and
 # the HEAD): full clips, the first shots at 4 / 3 / 6. The frames: E145's calibration wpc1 (d / o).
+# (E203 12-08, 8c TOGGLE_BIRTH_RELOAD: R47T-18) the Tank Bounty Hunter's reload drawn twice at birth, the second's kept: its first shot
+# at t 19 (e203ca4 d)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 # -headless -noFPSLimit.
 timebase: 15
@@ -30,7 +32,9 @@ timebase: 15
 15: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect pk shots = 0
 16: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect pk shots = 1
 16: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
-17: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
+17: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
+19: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
+20: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
 1: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g nostatus IS_RELOADING_WEAPON
 4: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g shots = 0
 5: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g shots = 1

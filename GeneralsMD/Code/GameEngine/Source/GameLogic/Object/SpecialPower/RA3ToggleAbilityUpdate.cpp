@@ -782,7 +782,33 @@ void RA3ToggleAbilityUpdate::onObjectCreated()
 	// (rules 4, E153 12-05, BHR-4 / BHR-5; R45C-6 E1) the state 0 put on as it is made: the last state's list asleep, then state 0's
 	ra3ListWake((Int)getRA3ToggleAbilityUpdateModuleData()->m_states.size() - 1, FALSE);
 	ra3ListWake(m_state, TRUE);
-	ra3ReloadAll();	// (rules 4, E145 12-04, BHR-1: its state 0 put on as it is made, 7CB660 too; its weapons not made yet mostly)
+	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD) with it on, the state 0's reload once the weapons are made (ra3BirthReload)
+	if (!ra3BirthReloadOn())
+		ra3ReloadAll();    // (rules 4, E145 12-04, BHR-1: its state 0 put on as it is made, 7CB660 too; its weapons not made yet mostly)
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD) see RA3ToggleAbilityUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool RA3ToggleAbilityUpdate::ra3BirthReloadOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
+{
+	if (obj == nullptr || !ra3BirthReloadOn() || Weapon::ra3ScenarioLoadedClipsOn())
+		return;
+	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+		if ((*m)->getModuleNameKey() == key)
+		{
+			if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+				fprintf(stderr, "[drawenter] f%u %u %s: born: its toggle's state 0 reload\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+					obj->getTemplate()->getName().str());
+			static_cast<RA3ToggleAbilityUpdate *>(*m)->ra3ReloadAll();
+		}
 }
 
 //-------------------------------------------------------------------------------------------------

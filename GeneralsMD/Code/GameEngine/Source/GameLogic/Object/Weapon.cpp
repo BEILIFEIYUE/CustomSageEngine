@@ -245,6 +245,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3IgnoreWallRelationship",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreWallRelationship) },	// OpenCNC (r28 B 8.10)
 	{ "RA3HoldDuringReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HoldDuringReload) },	// OpenCNC (result-A package 2 A)
 	{ "RA3ForceEmptyEntireClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ForceEmptyClip) },	// OpenCNC (result-A package 2 B)
+	{ "RA3ReloadWhenAttackStops", INI::parseBool, nullptr, offsetof(WeaponTemplate, m_ra3ReloadWhenStops) },	// OpenCNC (E203 12-07, 8c RELOAD_STOPS)
 	{ "RA3NotAttractedByMagnets",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NotAttracted) },	// OpenCNC (E178 12-06, WPN-19)
 	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3ChaseWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },	// OpenCNC (round 25 B: +304)
@@ -3026,6 +3027,146 @@ static Bool s_ra3ScenarioLoadedClips = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E203 12-07, the 12-07 order's 8c, the draws' timing: WEAPON_DRAW_ENTER, RELOAD_STOPS, TOGGLE_FIRE_CUT;
+	TOGGLE_BIRTH_RELOAD's "loadclips" test) see Weapon.h */
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3ScenarioLoadedClipsOn()
+{
+	return s_ra3ScenarioLoadedClips;
+}
+
+/*static*/ Bool Weapon::ra3DrawEnterOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_WEAPON_DRAW_ENTER_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3ReloadStopsOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_RELOAD_STOPS_OLD");
+	return ra3DrawEnterOn() && !(v != nullptr && v[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3ToggleFireCutOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_FIRE_CUT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E203) GGC_RA3_DRAW_ENTER_LOG=1: [drawenter] lines (prints only)
+static Bool ra3DrawEnterLog()
+{
+	static const Bool on = getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1';
+	return on;
+}
+
+/*static*/ UnsignedInt Weapon::ra3EnterPending(const Object *owner)
+{
+	if (owner == nullptr || !ra3DrawEnterOn())
+		return 0;
+	UnsignedInt soonest = 0;
+	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+		if (const Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k))
+			if (w->m_ra3EnterDue != 0 && (soonest == 0 || w->m_ra3EnterDue < soonest))
+				soonest = w->m_ra3EnterDue;
+	return soonest;
+}
+
+/*static*/ void Weapon::ra3EnterStep(Object *owner)
+{
+	if (owner == nullptr || !ra3DrawEnterOn())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+		if (Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k))
+			if (w->m_ra3EnterDue != 0 && now >= w->m_ra3EnterDue)
+				w->ra3EnterAfterFire(owner);
+}
+
+Bool Weapon::ra3RequestHeld(const Object *owner) const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3RequestFrame != 0 && m_ra3RequestFrame + 1 >= now)
+		return TRUE;
+	AIUpdateInterface *ai = owner != nullptr ? const_cast<Object *>(owner)->getAI() : nullptr;
+	if (ai == nullptr)
+		return FALSE;
+	const WhichTurretType t = ai->getWhichTurretForWeaponSlot(m_wslot, nullptr);
+	if (t != TURRET_INVALID)
+	{
+		const Object *tt = ai->getTurretTargetObject(t, FALSE);
+		return tt != nullptr && !tt->isEffectivelyDead();
+	}
+	return owner->getCurrentWeapon() != this && owner->testStatus(OBJECT_STATUS_IS_ATTACKING);
+}
+
+void Weapon::ra3EnterAfterFire(const Object *owner)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_ra3EnterDue = 0;
+	WeaponBonus bonus;
+	computeBonus(owner, 0, bonus);
+	const char *what = "CoolDown";
+	if (m_ammoInClip <= 0)
+	{
+		// 742510 -> 4 OutOfAmmo (75A540) -> with AutoReloadsClip 5 the Reload (7BDF60: its draw now, from now)
+		if (m_template->getAutoReloadsClip())
+		{
+			reloadWithBonus(owner, bonus, FALSE);
+			what = "Reload";
+		}
+		else
+		{
+			m_status = OUT_OF_AMMO;
+			m_whenWeCanFireAgain = 0x7fffffff;
+			what = "OutOfAmmo";
+		}
+	}
+	else if (ra3ReloadStopsOn() && !ra3RequestHeld(owner))
+	{
+		// 742510: rounds left, no request: RELOAD_WHEN_ATTACK_STOPS -> 5 the Reload (7BDF60 enters none with no clip), else 0 Ready
+		if (m_template->isRA3ReloadWhenAttackStops() && m_template->getClipSize() > 0 && m_template->getAutoReloadsClip())
+		{
+			reloadWithBonus(owner, bonus, FALSE);
+			what = "Reload (the attack stopped)";
+		}
+		else
+		{
+			m_status = READY_TO_FIRE;
+			m_whenWeCanFireAgain = now;
+			what = "Ready (the attack stopped)";
+			if (owner->isReloadTimeShared())
+				for (Int wt = 0; wt < WEAPONSLOT_COUNT; wt++)
+					if (Weapon *weapon = owner->getWeaponInWeaponSlot((WeaponSlotType)wt))
+					{
+						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
+						weapon->setStatus(READY_TO_FIRE);
+					}
+		}
+	}
+	else
+	{
+		// 742510 -> 3 the CoolDown (7136A0: its draw now, from now)
+		const Int delay = m_template->hasRA3Times()
+			? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_COOLDOWN, bonus.getField(WeaponBonus::RATE_OF_FIRE))
+			: m_template->getDelayBetweenShots(bonus);
+		m_status = BETWEEN_FIRING_SHOTS;
+		m_whenLastReloadStarted = now;
+		m_whenWeCanFireAgain = now + delay;
+		if (owner->isReloadTimeShared())
+			for (Int wt = 0; wt < WEAPONSLOT_COUNT; wt++)
+				if (Weapon *weapon = owner->getWeaponInWeaponSlot((WeaponSlotType)wt))
+				{
+					weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
+					weapon->setStatus(BETWEEN_FIRING_SHOTS);
+				}
+	}
+	if (ra3DrawEnterLog())
+		fprintf(stderr, "[drawenter] f%u %u %s %s: the Fire over, %s: next shot %u (rounds %d)\n", now, (unsigned)owner->getID(),
+			owner->getTemplate()->getName().str(), getName().str(), what, m_whenWeCanFireAgain, (int)m_ammoInClip);
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ Bool Weapon::ra3InstantClipOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INSTANT_CLIP_OLD");
@@ -3075,6 +3216,25 @@ void Weapon::ra3ToggleReload(const Object *sourceObj)
 	}
 	if (m_template->getClipSize() <= 0 || !m_template->getAutoReloadsClip())
 		return;	// (725830: no clip, no reload; STAND-IN: a weapon rearmed at its pad, not reloaded here: see ra3StartNew)
+	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_FIRE_CUT: R47T-19 / R47T-17, E3: the Fire left after 3 / 7 / 1 frames, 989 f4044 / f4842 /
+	// f5004; 75A4C0 takes 14 off as the Fire is left, 7424D0 as the PreFire is, E1) the switch leaves the state it is in now: a Fire under
+	// way ends this frame and the owner's IS_FIRING_WEAPON is off now (AIUpdateInterface::ra3EndPreFireFiring; a PreFire's, put on with
+	// PREFIRE_STATUS, too). Its own weapon set's weapon. GGC_RA3_TOGGLE_FIRE_CUT_OLD=1: 14 kept to its deadline, as before
+	if (ra3ToggleFireCutOn() && sourceObj != nullptr && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
+	{
+		const UnsignedInt ra3Now = TheGameLogic->getFrame();
+		if (ra3Now < m_ra3FireUntil || ra3Now < m_whenPreAttackFinished)
+		{
+			if (ra3DrawEnterLog())
+				fprintf(stderr, "[drawenter] f%u %u %s %s: the toggle cuts its %s (it ended at %u)\n", ra3Now, (unsigned)sourceObj->getID(),
+					sourceObj->getTemplate()->getName().str(), getName().str(), ra3Now < m_ra3FireUntil ? "Fire" : "PreFire",
+					ra3Now < m_ra3FireUntil ? m_ra3FireUntil : m_whenPreAttackFinished);
+			if (ra3Now < m_ra3FireUntil)
+				m_ra3FireUntil = ra3Now;
+			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+				ai->ra3EndPreFireFiring();
+		}
+	}
 	// (6DC0A0 -> 609B20: the state it is in left for the reload: its aiming cut short)
 	if (TheGameLogic->getFrame() < m_whenPreAttackFinished)
 	{
@@ -3102,6 +3262,7 @@ void Weapon::setClipPercentFull(Real percent, Bool allowReduction)
 	Int ammo = REAL_TO_INT_FLOOR(m_template->getClipSize() * percent);
 	if (ammo > m_ammoInClip || (allowReduction && ammo < m_ammoInClip))
 	{
+		m_ra3EnterDue = 0;	// (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: its times set now; 0 already with GGC_RA3_WEAPON_DRAW_ENTER_OLD=1)
 		m_ammoInClip = ammo;
 		m_status = m_ammoInClip ? OUT_OF_AMMO : READY_TO_FIRE;
 		//CRCDEBUG_LOG(("Weapon::setClipPercentFull() just set m_status to %d (ammo in clip is %d)", m_status, m_ammoInClip));
@@ -3150,6 +3311,9 @@ static Bool ra3Reload15AllOn()
 //-------------------------------------------------------------------------------------------------
 void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, Bool loadInstantly)
 {
+	// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) a reload now (a toggle's, a rearm, its own at its Fire's end): no state left to
+	// enter later. 0 already with GGC_RA3_WEAPON_DRAW_ENTER_OLD=1
+	m_ra3EnterDue = 0;
 	if (m_template->getClipSize() > 0 &&
 			m_ammoInClip == m_template->getClipSize() &&
 			!sourceObj->isReloadTimeShared())
@@ -3241,6 +3405,10 @@ static void clipToTerrainExtent(Coord3D& approachTargetPos)
 //-------------------------------------------------------------------------------------------------
 void Weapon::onWeaponBonusChange(const Object *source)
 {
+	// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: 6F8FE0 reads the rate of fire as each state is entered, E1 + E2) a Fire under
+	// way: its next state's draw takes the rate then; nothing set now. Never with GGC_RA3_WEAPON_DRAW_ENTER_OLD=1 (0)
+	if (m_ra3EnterDue != 0)
+		return;
 	// We are concerned with our reload times being off if our ROF just changed.
 
 	WeaponBonus bonus;
@@ -3958,15 +4126,26 @@ Bool Weapon::privateFireWeapon(
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 747810's callers, E1) before the shot: another target (75A070),
 		// the PreFire's end (7AD3E0: PRE_SHOT), each shot (79BDE0 before 790D80: PRE_FIRE); the projectile launched now takes the
 		// kept point (ra3FiringNow / ra3TakeAim). Not a projectile's detonation. GGC_RA3_REACQUIRE_OLD=1: nothing
+		// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18; 79BDE0 draws the FiringDuration (6F8FE0) first, then 747810's
+		// PRE_FIRE point and the shot 790D80, E1) the FiringDuration drawn before the shot's own draws: its own weapon set's weapon (one
+		// with a state machine, 722E40's), Red Alert 3's times, not a projectile's detonation; after another target's / PRE_SHOT's point
+		// (75A070 / 7AD3E0: before the Fire is entered). GGC_RA3_WEAPON_DRAW_ENTER_OLD=1: after the shot, as before
+		const Bool ra3DrawEarly = !isProjectileDetonation && m_template->hasRA3Times() && ra3DrawEnterOn() &&
+			sourceObj->getWeaponInWeaponSlot(m_wslot) == this;
+		Int ra3FiringEarly = -1;
 		const Weapon *ra3FiringBefore = s_ra3FiringWeapon;
 		if (victimObj != nullptr && !isProjectileDetonation && ra3ReacquireOn())
 		{
 			if (victimObj->getID() != m_ra3AimVictim)
 				ra3Reacquire(sourceObj, victimObj);
 			const Int ra3When = m_template->getRA3ReAcquire();
+			if (ra3DrawEarly && ra3When == RA3_REACQUIRE_PRE_FIRE)	// (E203: 79BDE0's draw before its 747810)
+				ra3FiringEarly = m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE));
 			if (ra3When == RA3_REACQUIRE_PRE_FIRE || (ra3When == RA3_REACQUIRE_PRE_SHOT && m_ra3PreFired))
 				ra3Reacquire(sourceObj, victimObj);
 		}
+		if (ra3DrawEarly && ra3FiringEarly < 0)	// (E203: the others' here, before the shot)
+			ra3FiringEarly = m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE));
 		s_ra3FiringWeapon = isProjectileDetonation ? ra3FiringBefore : this;
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 742380 / 7423E0, R45C-4 / R45C-5, E1 + E2) the shot's damage
 		// multiplier: PREEMPT_PRE_ATTACK (a premature discharge) -> the PreFire's progress, then OVERCHARGING -> the charge (and the
@@ -4048,7 +4227,8 @@ Bool Weapon::privateFireWeapon(
 		// (S3-2, IDA round 11 11.5) Red Alert 3's times: the shot holds the weapon in Fire for its FiringDuration, then
 		// CoolDown before the next of the clip or Reload after the last: each its own random time, divided by the rate of
 		// fire (truncated)
-		const Int ra3Firing = m_template->hasRA3Times()
+		// (E203, WEAPON_DRAW_ENTER) drawn above (ra3FiringEarly), else here as before
+		const Int ra3Firing = ra3FiringEarly >= 0 ? ra3FiringEarly : m_template->hasRA3Times()
 			? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE)) : 0;
 		m_ra3FireUntil = now + (UnsignedInt)ra3Firing;
 		// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 7AD5F0 puts 14 on entering WeaponFireState, 742510 takes it off once now >=
@@ -4098,6 +4278,34 @@ Bool Weapon::privateFireWeapon(
 			m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		}
 
+		// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11; 742510 -> 7136A0 / 75A540 -> 7BDF60, E1 + E2, E3) a Fire of
+		// more than 0 frames of an AI's own weapon set weapon (ra3DrawEarly): its CoolDown or Reload, and their draws, entered when the
+		// Fire ends (ra3EnterAfterFire, from its fire round's first step); till then CoolDown or Reload by status (a clip's last: its
+		// rounds 0 till then), not ready before the Fire's last frame's next. Without an AI, of 0 frames, or out of ammo for good: as
+		// before. GGC_RA3_WEAPON_DRAW_ENTER_OLD=1: as before
+		if (ra3DrawEarly && ra3Firing > 0 && sourceObj->getAI() != nullptr && (m_ammoInClip > 0 || m_template->getAutoReloadsClip()))
+		{
+			m_ra3EnterDue = now + (UnsignedInt)ra3Firing;
+			m_status = m_ammoInClip > 0 ? BETWEEN_FIRING_SHOTS : RELOADING_CLIP;
+			m_whenLastReloadStarted = now;
+			m_whenWeCanFireAgain = m_ra3EnterDue + 1;
+			if (m_ammoInClip <= 0)
+				reloaded = true;
+			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+				ai->ra3WakeNow();	// (its update each frame till then: AIUpdateInterface::update keeps it so)
+			if (sourceObj->isReloadTimeShared())
+				for (Int wt = 0; wt < WEAPONSLOT_COUNT; wt++)
+					if (Weapon *weapon = sourceObj->getWeaponInWeaponSlot((WeaponSlotType)wt))
+					{
+						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
+						weapon->setStatus(m_status);
+					}
+			if (ra3DrawEnterLog())
+				fprintf(stderr, "[drawenter] f%u %u %s %s: shot, its Fire %d frames (drawn before it), its next state at %u (rounds %d)\n",
+					now, (unsigned)sourceObj->getID(), sourceObj->getTemplate()->getName().str(), getName().str(), ra3Firing, m_ra3EnterDue,
+					(int)m_ammoInClip);
+		}
+		else
 		if (m_ammoInClip <= 0)
 		{
 			if (m_template->getAutoReloadsClip())
@@ -4904,6 +5112,7 @@ void Weapon::transferNextShotStatsFrom( const Weapon &weapon )
 	m_whenWeCanFireAgain = weapon.getPossibleNextShotFrame();
 	m_whenLastReloadStarted = weapon.getLastReloadStartedFrame();
 	m_status = weapon.getStatus();
+	m_ra3EnterDue = weapon.m_ra3EnterDue;	// (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: its Fire's end goes on with it; 0 with it off)
 }
 
 
@@ -5122,6 +5331,10 @@ void Weapon::xfer( Xfer *xfer )
 	XferVersion currentVersion = 4;
 	if( xfer->getXferMode() != XFER_CRC && ra3TargetSyncOn() )
 		currentVersion = 5;
+	// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) version 6: and the frame its shot's Fire ends (m_ra3EnterDue), written only in a
+	// rules-4 game with it on (GGC_RA3_WEAPON_DRAW_ENTER_OLD unset); version 5's fields with it
+	if( xfer->getXferMode() != XFER_CRC && ra3DrawEnterOn() )
+		currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5238,6 +5451,11 @@ void Weapon::xfer( Xfer *xfer )
 		m_ra3SyncKind = 0;
 		m_ra3SyncID = INVALID_ID;
 	}
+	// (E203, 8c WEAPON_DRAW_ENTER) the frame its shot's Fire ends
+	if( version >= 6 )
+		xfer->xferUnsignedInt( &m_ra3EnterDue );
+	else
+		m_ra3EnterDue = 0;
 
 }
 

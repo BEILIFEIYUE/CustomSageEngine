@@ -3,6 +3,8 @@
 # RA3DetonateOnApex) and its FireWeaponWhenDead sends ten small rockets on to where it was going
 # (ContinueToBezierDestination: RA3AtDestination), each with a scatter of its own within 100 (ScatterIndependently:
 # RA3ScatterIndependently). The enemy barracks it is fired at and the Hammer tanks around it are hit.
+# (E203 12-08, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11) the V4's reload drawn at its Fire's end moves the small rockets' scatter
+# draws: the barracks alive at 390 (e203ca7 d)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -54,7 +56,8 @@ every 60: report v4 bk h1 h2 h3
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): the ten small rockets fall otherwise and the barracks is destroyed (between logic 135 and 140; calibration e145rc1)
 280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk alive
 280: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
-390: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
+390: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
+390: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk alive
 280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk health > 42.7
 280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 expect bk health < 42.9
 290: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD quit

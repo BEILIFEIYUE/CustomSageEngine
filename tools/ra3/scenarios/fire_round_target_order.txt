@@ -8,6 +8,8 @@
 # the case does not tell the order apart here; kept as a guard (the values the same with or without the switches).
 # The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
 # Logic frames (timebase 15).
+# (E203 12-08, 8c WEAPON_DRAW_ENTER + TOGGLE_BIRTH_RELOAD: R47A-18 / R47T3-11 / R47T-18) the squads' birth and reload draws move the
+# stream: 150's four lines for each way of the two switches (e203ca4: d, b, w; both old: as before)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
@@ -27,11 +29,23 @@ timebase: 15
 40: ta move near ta 300 0   # (once both have fired a while)
 40: tb move near tb 300 0
 every 3: report sa ta sb tb
-150: expect sa shots = 5
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 6
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 5
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 6
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 5
 150: expect sb shots = 6
-150: expect sa shotframe = 47
-150: expect sb shotframe = 137
-150: expect ta health > 536
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 50
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 48
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 137
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 47
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 45
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 137
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 533
+150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 536
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 533
+150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 536
 150: expect ta health < 536.5
 150: expect tb health > 533
 150: expect tb health < 534
