@@ -280,6 +280,14 @@ private:
 	Int												m_ra3AirborneTargetingHeight;	///< OpenCNC (rules 4, LC-1): getRA3AirborneTargetingHeight (INT_MIN: not given)
 	std::vector<AsciiString>	m_ra3LocoForbiddenStatus;			///< OpenCNC (rules 4, LC-2): getRA3LocoForbiddenStatus
 	Real											m_ra3ResubmergeDelaySeconds;	///< OpenCNC (rules 4, R42C-3): getRA3ResubmergeDelaySeconds (below 0: not given)
+	// OpenCNC (rules 4, E210 12-08, SEA_Z744: 744630 / 6FAF10, E1 + E2) a SEA_LEVEL_SMOOTH_Z locomotor's own step as its data holds it (the
+	// import's RA3SeaStep* keys, Red Alert 3 / Uprising): read only by Locomotor::ra3SeaStep (GGC_RA3_SEA_Z744_OLD unset)
+	Real m_ra3SeaStepSpeed = 0;	///< (E210) RA3SeaStepSpeed: TakeOffAndLandingSpeed, a logic frame's (6FAF10's +0x134)
+	Real m_ra3SeaStepDelta = 0;	///< (E210) RA3SeaStepSlowDownDelta: TakeOffAndLandingSlowDownDelta (+0x138)
+	Real m_ra3SeaStepTime = -1.0f;	///< (E210) RA3SeaStepSlowDownTime: TakeOffAndLandingSlowDownTime, seconds (+0x13C); below 0: not imported (the HEAD's step)
+	Real m_ra3SeaStepEasing = -1.0f;	///< (E210) RA3SeaStepEasing: with EasingTakeOffAndLanding (+0x188) its EasingPercentage (+0x140); below 0: without
+	Real m_ra3SeaDamping = 1.0f;	///< (E210) RA3SeaHeightDamping: PreferredHeightDamping (the locomotor's +0x4C; the XSD's 1.0)
+	Real m_ra3SeaMinZ = -1.0e9f;	///< (E210) RA3SeaMinZ: AbsoluteMinHeightWorldSpace (the template's +0x150; the data's -1000); not imported: none
 
 	Bool											m_locomotorWorksWhenDead;	///< should locomotor continue working even when object is "dead"?
 	Bool m_ra3LocomotorWorksWhenDead = FALSE;	///< OpenCNC (rules 4, E153 12-05, package 9: LC-5) RA3LocomotorWorksWhenDead (Red Alert 3's LocomotorWorksWhenDead)
@@ -465,6 +473,10 @@ public:
 	/// locomotor's step down waits for its ResubmergeDelay lock, the frame ra3ResubmergeUntil (set at the surface; the next
 	/// set's locomotor takes it on: AIUpdateInterface::chooseLocomotorSet, 7A9750)
 	static Bool ra3ResubmergeHoldOn();
+	/// OpenCNC (rules 4, E210 12-08, SEA_Z744; 744630, E1 + E2) this SEA_LEVEL_SMOOTH_Z locomotor steps to its height on the sea as the
+	/// original's (ra3SeaStep): its step imported (RA3SeaStepSlowDownTime), a Red Alert 3 game of rules 4, GGC_RA3_SEA_Z744_OLD unset
+	/// (LogicPhysics::seaZ744Old). Its object's physics then keeps it where the step puts it (LogicPhysics::floorHeight)
+	Bool ra3SeaStepOn() const;
 	UnsignedInt ra3ResubmergeUntil() const { return m_ra3ResubmergeUntil; }
 	void ra3SetResubmergeUntil( UnsignedInt frame ) { m_ra3ResubmergeUntil = frame; }
 	/// OpenCNC (rules 4, MC-1 L3; cell37.c 744000, E1: the locomotor's own flag, +64 0x20) OVER_WATER changes only as this
@@ -633,6 +645,8 @@ private:
 	Bool handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos);
 	Bool handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics);	///< OpenCNC (Red Alert 3, R5.9)
 	void ra3WaterCrossing(const Object* obj);	///< OpenCNC (2026-10-30): its RA3WaterTransitionFX when its object crosses the water's surface
+	Bool ra3SeaStep(Object* obj, Coord3D& pos, Real target);	///< OpenCNC (E210 12-08, SEA_Z744) 744630's step; FALSE: the ResubmergeDelay lock held it (nothing done)
+	Real ra3SeaStepOf(Real d) const;	///< OpenCNC (E210 12-08, SEA_Z744) 6FAF10's step for d (T - z) left
 	PhysicsTurningType rotateObjAroundLocoPivot(Object* obj, const Coord3D& goalPos, Real maxTurnRate, Real *relAngle = nullptr);
 
 	Real getSurfaceHtAtPt(Real x, Real y);

@@ -2,6 +2,8 @@
 # their PreferredHeight (the submarines under it: the Akula at -40) and keep to the water: a Naginata sent inland stops on
 # the water nearest the goal. An amphibious Stingray (a water and a land locomotor in its NORMAL set) goes on over the
 # shore, at the speed of each (water 100, land 50).
+# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with GGC_RA3_SEA_Z744_OLD and GGC_RA3_SEA_Z744_AKULA_OLD unset (rules 4) the
+# Akula's NORMAL step is what is left / 30 a frame: not yet at -40 at 100; the line of "at once": behind either =1 (and rules 3).
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, its bay and the flat grass north of
 #   the bay; R3.12: places on the map, the start position being in the bay since the heights are read right);
 #   without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
@@ -29,7 +31,9 @@
 100: expect la speed > 47
 100: expect la speed < 52
 100: expect na height = 0
-100: expect ak height = -40
+100: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
+100: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+100: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -69.3736
 110: na move near mk 0 50
 110: st move near mk 0 50
 690: report na st

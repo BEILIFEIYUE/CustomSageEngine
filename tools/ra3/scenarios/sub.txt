@@ -4,6 +4,9 @@
 # (ResubmergeDelay) after its last shot it goes down again.
 # (R11.2 (6)) Up, it keeps 9 under the water (its attacking locomotor's WaterSurfaceHeightOffset -9, PreferredHeight 0),
 # where it counts as SURFACED; anywhere else it is SUBMERGED (the original's 0x744630: by its locomotor, not its height).
+# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with GGC_RA3_SEA_Z744_OLD and GGC_RA3_SEA_Z744_AKULA_OLD unset (rules 4) the
+# Akula's NORMAL step is what is left / 30 a frame (TakeOffAndLandingSpeed 0, SlowDownTime 2 s): from the floor -136.22 at 30 (logic 15), up 1.5 a
+# frame over -9 and back by halves, held by its own lock 0.07 over it (-8.93), not yet at -40 at 400; the lines of "at once": behind either =1 (and rules 3).
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics:
 #   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
 
@@ -16,7 +19,9 @@
 6: st stop
 6: tg stop
 30: report ak st tg
-30: expect ak height = -40
+30: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
+30: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+30: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -136.2213
 30: expect ak status SUBMERGED
 30: expect ak nostatus SURFACED
 30: measure st vs ak
@@ -29,16 +34,22 @@
 130: measure ak vs tg
 130: ak attack tg
 260: report ak tg
-260: expect ak height = -9
+260: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -9
+260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
+260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -8.9272
 260: expect ak status SURFACED
 260: expect ak nostatus SUBMERGED
 280: ak stop
 281: report ak
-281: expect ak height = -9
+281: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -9
+281: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
+281: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -8.9272
 400: report ak tg
 400: measure ak report
 400: expect ak shots > 0
-400: expect ak height = -40
+400: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
+400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -27.1301
 400: expect ak status SUBMERGED
 # (R11.2 (6)) the Desolator's radiation field (its weapon: what is on land, on the water, buildings) hurts the Stingray
 # on the water, not the submerged Akula

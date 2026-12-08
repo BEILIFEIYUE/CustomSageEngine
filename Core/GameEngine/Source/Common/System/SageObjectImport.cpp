@@ -3415,6 +3415,26 @@ void ra3BankLines(std::string &s, const TokenObject &t)
 	s += "  RA3UniformAxialDamping = " + rawNum(t.getFloat("UniformAxialDamping", 1.0f)) + "\n";
 }
 
+/// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 / 6FAF10, E1; the data E2: claude_docs/loco_tools/c9_loco.xml) a
+/// SEA_LEVEL_SMOOTH_Z locomotor's own step as its data holds it, for Locomotor::ra3SeaStep (read only there, GGC_RA3_SEA_Z744_OLD unset):
+/// TakeOffAndLandingSpeed (a logic frame's), TakeOffAndLandingSlowDownDelta, TakeOffAndLandingSlowDownTime (seconds, the XSD's 2 s),
+/// EasingPercentage with EasingTakeOffAndLanding, PreferredHeightDamping (the XSD's 1.0), AbsoluteMinHeightWorldSpace (the data's
+/// -1000). New keys: the engine's TakeOffAndLandingSpeed / PreferredHeightDamping and the aircraft's RA3TakeOffAndLanding* are read
+/// elsewhere (JetAIUpdate asks the current locomotor's). Red Alert 3, Uprising. Not inlined (Importer::locomotor's chain)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3SeaStepLines(std::string &s, const TokenObject &t)
+{
+	s += "  RA3SeaStepSpeed = " + rawNum(t.getFloat("TakeOffAndLandingSpeed")) + "\n";
+	s += "  RA3SeaStepSlowDownDelta = " + rawNum(t.getFloat("TakeOffAndLandingSlowDownDelta")) + "\n";
+	s += "  RA3SeaStepSlowDownTime = " + rawNum(t.getFloat("TakeOffAndLandingSlowDownTime", 2.0f)) + "\n";
+	if (t.getBool("EasingTakeOffAndLanding"))
+		s += "  RA3SeaStepEasing = " + rawNum(t.getFloat("EasingPercentage")) + "\n";
+	s += "  RA3SeaHeightDamping = " + rawNum(t.getFloat("PreferredHeightDamping", 1.0f)) + "\n";
+	s += "  RA3SeaMinZ = " + rawNum(t.getFloat("AbsoluteMinHeightWorldSpace", -1000.0f)) + "\n";
+}
+
 // LocomotorTemplate is an "Xml"-group type (plain structure), read by field name (the game's compiled layout)
 std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, bool squad)
 {
@@ -3550,6 +3570,9 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  RA3WaterSurfaceOffset = " + num(f("WaterSurfaceHeightOffset")) + "\n";
 		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z"))
 			s += "  RA3SmoothZ = Yes\n";
+		// OpenCNC (rules 4, E210 12-08, SEA_Z744) and its own step's numbers as the data holds them (ra3SeaStepLines; Locomotor::ra3SeaStep)
+		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			ra3SeaStepLines(s, t);
 		// (2026-10-29, test4) on the sea it has friction as on the ground: high over the sea floor the engine counts it as
 		// in the air, where there is none (no AerodynamicFriction), so whatever pushed it sideways (stopping after a turn,
 		// another ship) went on for ever: the Dreadnought made at f3276 drifted 600 off sideways onto the beach.

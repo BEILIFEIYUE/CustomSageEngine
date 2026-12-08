@@ -202,6 +202,8 @@ inline Bool seaAndPadFloors(const Object *obj) { return sage(obj); }
 /// where this object's physics may stand at (x, y) this frame: its layer's height (with a carrier deck's offset) and, in
 /// the SAGE games, the sea, a floating building's water or its airfield pad. oldZ: its height before this frame's move
 /// (a submarine coming up keeps its floor where it is, below the sea's, rising at its locomotor's pace)
+/// (rules 4, E210 12-08, SEA_Z744: Locomotor::ra3SeaStepOn) and a sea-level locomotor stepping as the original's 744630 keeps its floor
+/// where it is above the sea's level too: the step changes z directly, without a velocity (no fall to the sea's level below)
 Real floorHeight(Object *obj, Real x, Real y, Real oldZ);
 
 // ---- locomotors (Locomotor; null object: the game's)
@@ -211,6 +213,25 @@ inline Bool wingsGoVerticalOnPad(const Object *obj) { return sage(obj); }
 
 /// a SEA_LEVEL locomotor keeps to the sea's surface (with its preferred height: the submarines under it)
 inline Bool seaLevelLocomotors(const Object *obj) { return sage(obj); }
+
+/// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; claude_docs/r47_result_C.md 4, r48_result_C.md 1: 744630 / 6FAF10, E1 + E2;
+/// t33c E, E3) GGC_RA3_SEA_Z744_OLD=1: a SEA_LEVEL_SMOOTH_Z locomotor goes up and down on the sea at SeaLevelZSpeed's even pace, and its
+/// physics lets it fall to the sea's level below it, as before; unset (a Red Alert 3 game of rules 4): 744630's step
+/// (Locomotor::ra3SeaStepOn / ra3SeaStep) and the floor where it is (floorHeight)
+inline Bool seaZ744Old()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SEA_Z744_OLD");
+	return v != nullptr && v[0] == '1';
+}
+/// OpenCNC (rules 4, E210 12-08, the coordinator's sub-switch of SEA_Z744) GGC_RA3_SEA_Z744_AKULA_OLD=1: the sea-level locomotors without
+/// EasingTakeOffAndLanding (the Akula's and the Yari's sets: NORMAL / LeavingFactory TakeOffAndLandingSpeed 0 -> 6FAF10's what is left /
+/// 30 a frame, ATTACKING 1.5 halved within 1; E1 + E2 only, no recording) step as before (at once / SeaLevelZSpeed, the HEAD's floor);
+/// the Sea-Wing's (with it; t33c E, E3) still 744630's. Asked only under SEA_Z744 (Locomotor::ra3SeaStepOn)
+inline Bool seaZ744AkulaOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SEA_Z744_AKULA_OLD");
+	return v != nullptr && v[0] == '1';
+}
 
 /// (2026-11-01, the new pathfinding survey) a SURFACE_RELATIVE_HEIGHT locomotor that does not fly (the Mecha Tengu's
 /// on water) is on the ground at its height above the water, not airborne over the sea's floor

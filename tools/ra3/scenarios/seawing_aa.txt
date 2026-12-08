@@ -6,6 +6,9 @@
 # the dummy weapon (PreAttackDelay 40 s), no shot. Our rise is SeaLevelZSpeed's, not 744630's 32 frames (SEA_Z744, later).
 # Cal (e168cal, 12-06): the attack in 91 (7:10>91), z 165 -> 200 by 1.5 a frame (SURFACED at 54, the original 744630: 32 frames),
 # firing from 56 (4 shots by 75); stopped at 90: up till 135 (45 frames), down at 136, 165 by 138. =1: SUPERSONIC (1002), no shot.
+# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1 + E2, t33c E E3) with GGC_RA3_SEA_Z744_OLD unset the rise is the original's: up from the
+# floor by NORMAL's step (164.19 at 30), then ATTACKING's: SURFACED at 62 (32 steps from about -35), the real weapon from then; down at
+# 135 -7 then x 0.8 (174.175 at 140); the lines of SeaLevelZSpeed's even pace: behind =1.
 # Map: -ra3skirmish map_mp_2_feasel1 (the bay of togglegive); -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -21,8 +24,13 @@ every 2: report sw ea
 30: sw attack ea
 33: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_ATTACKING
 33: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_SUPERSONIC
-60: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SURFACED
-60: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw weapon RA3_JapanAntiAirShipWeapon
+60: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SURFACED
+60: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
+61: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
+62: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SURFACED
+60: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw weapon RA3_JapanAntiAirShipWeapon
+60: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw weapon RA3_JapanAntiAirShipDummyWeapon
+64: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw weapon RA3_JapanAntiAirShipWeapon
 75: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw shots > 0
 75: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw shots < 1
 75: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
@@ -30,7 +38,9 @@ every 2: report sw ea
 100: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_NORMAL
 130: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SURFACED
 140: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw status SUBMERGED
-140: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw z < 170
+140: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw z < 170
+140: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw z = 174.175
+160: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw z < 166
 160: expect sw status SUBMERGED
 160: expect sw weapon RA3_JapanAntiAirShipDummyWeapon
 170: report sw ea

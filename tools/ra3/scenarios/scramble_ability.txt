@@ -31,14 +31,16 @@
 # scrambled from 21 (the beam's modifier +14 at 22): the checks at 24, the orders at 25. A ram is DISABLED_HELD
 # physics (not "moving") and the Yari's kamikaze has no recharge ("ready" all along): the ram is looked at as the
 # Yari gone (it rammed et at about 100 in sa5s d), at 110.)
+# (E210 12-08, 9-8 SEA_Z744; the coordinator 12-08) the Yaris are put on the water (onwater): with the original's sea-level step
+# (GGC_RA3_SEA_Z744_OLD) a Yari on the sea's floor comes up by what is left / 30 a frame and is still deep at 24.
 timebase: 15
 0: anchor at 1520 1980
-0: spawn yr me JapanNavyScoutShip at 600 2150 facing 90
+0: spawn yr me JapanNavyScoutShip at 600 2150 facing 90 onwater
 0: spawn et enemy JapanAntiVehicleShip at 600 2330 facing 270
 0: spawn hfe enemy AlliedAntiAirShip at 720 2150 facing 180
 0: spawn hfm me AlliedAntiAirShip at 380 1880 facing 0
 0: spawn hfe2 enemy AlliedAntiAirShip at 420 2060 facing 180
-0: spawn yre enemy JapanNavyScoutShip at 330 2330 facing 90
+0: spawn yre enemy JapanNavyScoutShip at 330 2330 facing 90 onwater
 0: spawn tm me AlliedAntiStructureShip at 294 2545 facing 270
 0: spawn hfc me AlliedAntiAirShip at 330 2150 facing 270
 0: everyone stance HOLD_FIRE

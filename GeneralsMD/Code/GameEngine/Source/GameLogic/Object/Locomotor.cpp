@@ -687,6 +687,13 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3AirborneTargetingHeight",		INI::parseInt, nullptr, offsetof(LocomotorTemplate, m_ra3AirborneTargetingHeight) },
 		{ "RA3LocoForbiddenStatus",		INI::parseAsciiStringVector, nullptr, offsetof(LocomotorTemplate, m_ra3LocoForbiddenStatus) },
 		{ "RA3ResubmergeDelaySeconds",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3ResubmergeDelaySeconds) },
+		// OpenCNC (rules 4, E210 12-08, SEA_Z744: Locomotor::ra3SeaStep) a SEA_LEVEL_SMOOTH_Z locomotor's own step (the import's ra3SeaStepLines)
+		{ "RA3SeaStepSpeed",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3SeaStepSpeed) },
+		{ "RA3SeaStepSlowDownDelta",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3SeaStepDelta) },
+		{ "RA3SeaStepSlowDownTime",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3SeaStepTime) },
+		{ "RA3SeaStepEasing",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3SeaStepEasing) },
+		{ "RA3SeaHeightDamping",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3SeaDamping) },
+		{ "RA3SeaMinZ",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3SeaMinZ) },
 
 		{ "WanderWidthFactor", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderWidthFactor) },
 		{ "WanderLengthFactor",				 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderLengthFactor) },
@@ -2787,6 +2794,101 @@ Bool Locomotor::ra3ResubmergeHoldOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744) see Locomotor.h
+Bool Locomotor::ra3SeaStepOn() const
+{
+	if (!m_template->m_ra3SmoothZ || m_template->m_ra3SeaStepTime < 0.0f || !Pathfinder::ra3Rules4Game() || LogicPhysics::seaZ744Old())
+		return FALSE;
+	// (E210, the coordinator 12-08) GGC_RA3_SEA_Z744_AKULA_OLD=1: the locomotors without EasingTakeOffAndLanding (the Akula's and the
+	// Yari's, every set: E1 + E2 only, no recording) as the HEAD's; the Sea-Wing's (with it: t33c E, E3) not touched
+	return !(m_template->m_ra3SeaStepEasing < 0.0f && LogicPhysics::seaZ744AkulaOld());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E210 12-08, SEA_Z744; ease36.c 6FAF10, E1, R36-09 / R32-22; the drones' and the Sea-Wing's steps E3: t38w, t33c E)
+	6FAF10's step for d = T - z left: v = TakeOffAndLandingSpeed / G (G, the game speed: 1, STAND-IN as everywhere); with
+	EasingTakeOffAndLanding v = min(v, clamp(EasingPercentage, 0, 1) x |d|); v 0 or |d| within TakeOffAndLandingSlowDownDelta: d /
+	ceil(SlowDownTime x G x 15) (at least 1), else v toward T (not bounded by T: the original's) */
+//-------------------------------------------------------------------------------------------------
+Real Locomotor::ra3SeaStepOf(Real d) const
+{
+	const Real left = fabs(d);
+	Real v = m_template->m_ra3SeaStepSpeed;
+	const Real easing = m_template->m_ra3SeaStepEasing;
+	if (easing >= 0.0f)
+	{
+		const Real most = (easing < 1.0f ? easing : 1.0f) * left;
+		if (most < v)
+			v = most;
+	}
+	if (v == 0.0f || left <= m_template->m_ra3SeaStepDelta)
+	{
+		Real frames = ceilf(m_template->m_ra3SeaStepTime * 15.0f);
+		if (frames <= 0.0001f)
+			frames = 1.0f;
+		return d / frames;
+	}
+	return d < 0.0f ? -v : v;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; r47_result_C 2 (c) / 4, R47C-10; r48_result_C 1, R48C-1 / -3: 744630, E1
+	w27 + E2 capstone 744630-7448EB; t33c E: R48T-5 / -6 / -7, R47T5-18 / -19, E3) a SEA_LEVEL_SMOOTH_Z locomotor's step on the sea (the
+	caller: not HELD (74464E), over the water (744685; ours getSeaLevelZ: target = its height + S, not under the sea's floor: ours)).
+	S = the water + WaterSurfaceHeightOffset; T = z + (target - z) x PreferredHeightDamping; the step: effectively dead (+0x471 bit 0,
+	7446DD) -64 / 225 (6D4010: -64 x (1/15)^2, R48C-1), else 6FAF10's (ra3SeaStepOf). A step: down (< 0) before the ResubmergeDelay
+	lock's frame (744723, with RESUBMERGE_HOLD) -> FALSE, nothing done (z, SUBMERGED / SURFACED, the lock); else z += it, at least
+	AbsoluteMinHeightWorldSpace. |z - S| 0.1 or more: SUBMERGED; else SURFACED and the lock = now + trunc(15 x ResubmergeDelay)
+	(74482D). The Sea-Wing (E3, t33c E): up from -6.06 in 13 steps (0.2 of what is left, then halved within 1), from -35 in 32; down
+	at the last frame at the surface + 45, -7 then x 0.8 (NORMAL: 10 a frame, 20%); into the water from the air -10 a frame, then 0.2
+	of what is left. Not ported: the frames a Sea-Wing falling into the water stops (744723's lock from an old locomotor, R48C-2 /
+	R48T-7, the cause E0). GGC_RA3_SEA_LOG=1: [ra3sea] each step (prints only) */
+//-------------------------------------------------------------------------------------------------
+Bool Locomotor::ra3SeaStep(Object* obj, Coord3D& pos, Real target)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	static const Bool seaLog = getenv("GGC_RA3_SEA_LOG") != nullptr && getenv("GGC_RA3_SEA_LOG")[0] == '1';
+	Real seaZ = 0.0f;
+	TheTerrainLogic->isUnderwater(pos.x, pos.y, &seaZ);
+	const Real surface = seaZ + m_template->m_ra3WaterSurfaceOffset;
+	const Real from = pos.z;
+	const Real goal = pos.z + (target - pos.z) * m_template->m_ra3SeaDamping;
+	Real step;
+	if (obj->isEffectivelyDead())
+	{
+		const Real dt = 1.0f / 15.0f;
+		step = -64.0f * (dt * dt);
+	}
+	else
+		step = ra3SeaStepOf(goal - pos.z);
+	const Bool hold = ra3ResubmergeHoldOn();
+	if (step != 0.0f)
+	{
+		if (step < 0.0f && hold && now < m_ra3ResubmergeUntil)
+		{
+			if (seaLog)
+				fprintf(stderr, "[ra3sea] frame %u id %u %s z %.4f held (step %.4f T %.4f S %.4f lock %u)\n", now, (unsigned)obj->getID(),
+					obj->getTemplate()->getName().str(), from, step, goal, surface, m_ra3ResubmergeUntil);
+			return FALSE;
+		}
+		pos.z = max(pos.z + step, m_template->m_ra3SeaMinZ);
+	}
+	const Bool under = fabs(pos.z - surface) >= 0.1f;
+	if (!under && hold && m_template->m_ra3ResubmergeDelaySeconds >= 0.0f)
+		m_ra3ResubmergeUntil = now + (UnsignedInt)(Int)(m_template->m_ra3ResubmergeDelaySeconds * 15.0f);
+	if (!ra3SubmergeOld())
+	{
+		RA3WeaponStatuses::set(obj, "SUBMERGED", under);
+		RA3WeaponStatuses::set(obj, "SURFACED", !under);
+	}
+	if (seaLog)
+		fprintf(stderr, "[ra3sea] frame %u id %u %s z %.4f -> %.4f step %.4f T %.4f S %.4f lock %u %s%s\n", now, (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), from, pos.z, step, goal, surface, m_ra3ResubmergeUntil, under ? "SUBMERGED" : "SURFACED",
+			obj->isEffectivelyDead() ? " dying" : "");
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Locomotor::isRA3OnWater() const
 {
 	// (the original adds another of its numbers to the height, here none)
@@ -3138,6 +3240,15 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 				Coord3D pos = *obj->getPosition();
 				Real waterZ;
 				if (getSeaLevelZ(pos.x, pos.y, &waterZ)) {
+					// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630, E1 + E2, t33c E E3) GGC_RA3_SEA_Z744_OLD unset: a
+					// SEA_LEVEL_SMOOTH_Z locomotor steps as the original's (ra3SeaStep: 6FAF10's step to T, the dying sink, the lock, SUBMERGED /
+					// SURFACED); held by the lock: nothing this frame. =1: as below
+					if (ra3SeaStepOn())
+					{
+						if (ra3SeaStep(obj, pos, waterZ))
+							obj->setPosition(&pos);
+						break;
+					}
 					// OpenCNC (Red Alert 3): on the sea at the locomotor's height (the submarines under it); going up or
 					// down to it at SeaLevelZSpeed (a submarine coming up to fire), else at once
 					const Real step = m_template->m_seaLevelZSpeed;

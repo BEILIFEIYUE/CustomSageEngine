@@ -7,6 +7,8 @@
 #    runs none of the moves and starts the kamikaze again at +53 (the one slot, the last one wins; 78E560: now > until).
 #    Here: told at 20 -> trigger 27, busy till 72, the kept kamikaze given at 73 (the [ra3stored] lines).
 # B. busy_off v2's other abilities (busy, frozen, trigger statuses, BUSY_DURING_PACK), each told to move right after it fired.
+# (E210 12-08, 9-8 SEA_Z744; the coordinator 12-08) the Yaris are put on the water (onwater): with the original's sea-level step
+# (GGC_RA3_SEA_Z744_OLD) a Yari on the sea's floor comes up by what is left / 30 a frame and is still deep when scrambled here.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn dg me AlliedScoutInfantry near start -500 -100 facing 0
@@ -20,7 +22,7 @@ timebase: 15
 0: spawn sk me SovietAntiInfantryVehicle near start -1100 -600 facing 0
 0: spawn sp me AlliedInfiltrationInfantry near start -300 -900 facing 0
 0: spawn q2 enemy SovietAntiInfantryInfantry near sp 50 0 facing 180
-0: spawn yr me JapanNavyScoutShip at 330 2150 facing 90
+0: spawn yr me JapanNavyScoutShip at 330 2150 facing 90 onwater
 0: spawn et enemy JapanAntiVehicleShip at 330 2330 facing 270
 0: spawn ac me SovietAntiNavyShipTech2 at 294 2545 facing 270
 0: spawn e2 enemy JapanAntiVehicleShip at 294 2380 facing 90
@@ -95,7 +97,7 @@ every 1: report yr et
 # A2 (CALIBRATION): t33cE 1021 itself: the original's Yari was scrambled (the user's hydrofoil, ToggleWeaponScrambler) and
 # its kamikaze did not hit; busy from the trigger all the same, five moves at +35 ... +47 and the kamikaze again at +48 kept,
 # the last one (the kamikaze) started again at +53, the moves dropped. Here an enemy hydrofoil scrambles yr2 first
-0: spawn yr2 me JapanNavyScoutShip at 600 2150 facing 90
+0: spawn yr2 me JapanNavyScoutShip at 600 2150 facing 90 onwater
 0: spawn et2 enemy JapanAntiVehicleShip at 600 2330 facing 270
 0: spawn hf2 enemy AlliedAntiAirShip at 720 2150 facing 180
 6: hf2 stop

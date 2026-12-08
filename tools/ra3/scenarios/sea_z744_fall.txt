@@ -1,0 +1,45 @@
+# sea_z744_fall (E210 12-08, the 12-07 order's 9-8 SEA_Z744; diag/e210/dl/s_seaz.py; GGC_RA3_SEA_Z744_OLD): a Sea-Wing flying over the bay
+# turned back into its water form drops into the water as the original's (r48_trace_result.md 2-3 / 2-5 Z-5, R48T-7 and
+# r47_trace578_result-continued S-7, R47T5-19: t33c E's 1282, E3; 744630 / 6FAF10, E1 + E2): its NORMAL set (TakeOffAndLandingSpeed 10,
+# EasingPercentage 20%, PreferredHeight -35) steps -10 a frame while 50 or more is left, then 0.2 of what is left (no halving:
+# SlowDownDelta 0): from 350 (150 over the water, as airborne_ath's a1 at 270) 340 ... 210 at 284, 201, 193.8, 188.04, 183.432 ...,
+# 176.7965 at 290, SUBMERGED from the first step; the physics adds nothing (LogicPhysics::floorHeight: the floor where it is, the
+# original's z changed directly; 1282's steps exact). As airborne_ath: the jet up at 35 (1002, its air locomotor), at 350 by 100,
+# the water form at 270, its first step 271 (the HEAD's: 275 at 95.7 over the water = 5 steps of 10 and the fall's gravity).
+# Not ported: the frames 1289 / 1303 stopped in the fall (744723's lock from an old locomotor, R48C-2 / R48T-7, the cause E0): 1282's
+# fall (none) is the acceptance.
+# GGC_RA3_SEA_Z744_OLD=1 (the HEAD's): SeaLevelZSpeed 10 a frame and the physics' fall to the sea's level below (gravity): at 165 by 290.
+# With GGC_RA3_SEA_LOG=1 the .err has the [ra3sea] steps (tools/chk744.py).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn a1 me JapanAntiAirShip near start -1100 300 facing 90
+5: everyone stance HOLD_FIRE
+35: a1 ability RA3_SpecialPower_JAAS_Transform
+44: expect a1 airborne
+100: expect a1 locomotorset SET_SUPERSONIC
+100: expect a1 height > 149
+268: report a1
+269: report a1
+270: a1 ability RA3_SpecialPower_JAAS_Transform
+every 1: report a1
+270: expect a1 locomotorset SET_NORMAL
+270: expect a1 z = 350
+271: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 340
+271: expect a1 status SUBMERGED
+275: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 300
+275: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 z < 300
+283: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 220
+284: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 210
+285: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 201
+286: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 193.8
+287: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 188.04
+288: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 183.432
+290: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 176.7965
+290: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 z = 165
+300: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 166.2666
+310: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 z = 165.136
+320: expect a1 grounded
+320: expect a1 status SUBMERGED
+320: expect a1 height < -34.9
+321: quit

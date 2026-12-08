@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · 海面 z 步照原版 744630（E210 seaz，施工次序 9-8 SEA_Z744，含将死下沉；R47C-10、R48C-1 / -3、R48T-5..-7、R47T5-18 / -19、PKSW-12）：海翼、阿库拉、夜叉的上浮 / 下潜 / 落水步子
+- **现象**：我们 SEA_LEVEL_SMOOTH_Z 运动器（海翼、阿库拉、夜叉潜航艇）一直按 SeaLevelZSpeed 等速升降（海翼上浮 1.5 / 帧 24 帧到水面，原版 32 帧；落水 −10 / 帧再加重力；阿库拉 NORMAL 速度 0 当场到 −40）。原版录像 t33c E 每帧的 z 是缓动的：上浮 0.2 × 差、差 ≤ 1 后减半，出厂 / 停火下潜 −7 再 ×0.8，落水差 ≥ 50 时 −10 再 0.2 × 差。
+- **原因**：原版 744630（E1 w27 + E2 capstone）每帧：S = 水面 + WaterSurfaceHeightOffset，T = z + (偏好高 + S − z) × PreferredHeightDamping，步 = 6FAF10（E1 ease36：TakeOffAndLandingSpeed，EasingTakeOffAndLanding 时不超过 EasingPercentage × 剩，速 0 或剩 ≤ SlowDownDelta 时 剩 / ceil(15 × SlowDownTime)）；将死（+0x471 位 0）恒步 −64/225；往下的一步在再下潜锁内不走；直接改 z，不经物理。
+- **改动**（规则 4；开关 GGC_RA3_SEA_Z744_OLD，子开关 GGC_RA3_SEA_Z744_AKULA_OLD（协调方 12-08 定：=1 时不带 Easing 的运动器即阿库拉 / 夜叉全部组照 HEAD，海翼不受影响）；都 =1 同 HEAD；5 个源文件 +172 −1；不加池类、存档不变（锁本来就存）；导入的新键只被新路读）：
+  - Locomotor.h / .cpp：模板新键 RA3SeaStepSpeed / SlowDownDelta / SlowDownTime / Easing、RA3SeaHeightDamping、RA3SeaMinZ；ra3SeaStepOn / ra3SeaStep（744630）/ ra3SeaStepOf（6FAF10）；handleBehaviorZ 的 Z_SEA_LEVEL 支开关下改走新步子（锁随 RESUBMERGE_HOLD，SUBMERGED / SURFACED 随 SUBMERGE_OLD）。GGC_RA3_SEA_LOG=1 打 [ra3sea] 每步（只打印）。
+  - LogicPhysics.h / .cpp：seaZ744Old / seaZ744AkulaOld；floorHeight 对走新步子的运动器地板 = 所在处（原版直接改 z，不往下方海面落）。
+  - SageObjectImport.cpp：noinline ra3SeaStepLines（红警 3 / 起义时刻的 SEA_LEVEL_SMOOTH_Z）。
+  - STAND-IN：G = 1；T 的海床下限是我们的；将死步叠在物理下落上。将死下沉移植了但现在走不到（没有带 LocomotorWorksWhenDead 的此类运动器，我们 AI 当帧标死：E210-DEAD）。不复刻：落水中途停（744723 锁，E210-LOCK723）。
+  - 照原版规则的一个怪处（E1，阿库拉 / 夜叉）：ATTACKING 无缓动 1.5 / 帧冲过 −9 一点（0.29），再减半往回的步子被自己的锁挡住，停在 −8.93 左右、SURFACED；锁只在走动时刷新，停火后下潜从第一次到水面 + 45 附近开始（E210-OVERSHOOT 待录像 SZ）。
+- **新场景**：sea_z744_seawing（水面出生下潜 193 / 187.4 / 182.92 / 179.336 / 176.4688 / 174.175；第 60 帧下令攻击，92 帧第 32 步 SURFACED，93 帧起 FIRING（= SURFACED + 1，FIRE_ROUND 的验收，这里只记）；停火 120，165 帧起 −7、−5.6），sea_z744_fall（350 → 每帧 −10 到 210 → 201 → 193.8 … 176.7965，1282 的规则），sea_z744_akula（只 E1 + E2：每帧剩 / 30，子开关 =1 时同 HEAD）。d / o / a（只设子开关）全绿；a 与 d 海翼两局 CRC 相同，阿库拉局 a 与 o 相同。tools/chk744.py 对 [ra3sea] 逐步核规则：全部 0 失配（新场景、拆行场景、全库 22 局含 orig_test4 / orig_test5）。离线 sim744.py 逐位复现 t33c E 51 个值。
+- **标定** e210ca1（HEAD 9e7e91127 + 本包，h 参照 e208as1）：规则 3 g3 128 局 0 差，将军 5 个回放与 m2n / m3n / m3b 对 e208as1 全同；全库 ax 436 d：CRC 变 15 局（全是有海翼 / 阿库拉 / 夜叉的），新红 8 个场景；g4 128：CRC 变 5（naval navalabilities pf_survey2 sub transform），新红 sub / naval。新红全部是本包往原版靠的（海翼 E3、阿库拉 / 夜叉 E1 + E2），按开关拆行；e210ca2 / e210ca3（只跑探针）拆行和改设置后 d / o / a 全绿。OAXS 22（代码走到的局）。
+- **库场景拆行**（代批，往原版靠、单开关 / 子开关嵌套）：seawing_aa 3 行、airborne_ath 3 行（海翼，按母开关）；sub 4、naval 1、attackset_aim 7、resubmerge 6 行（阿库拉，母开关 + 子开关嵌套）。
+- **改了场景设置**（协调方 12-08 定）：abilitybusy、scramble_ability 的夜叉改成 onwater 出生（原来在海床出生，新做法下每帧只浮上剩余距离的 1/30，扰频时还在深处、光束够不着）。期望一行没拆，d / o / 子开关 = 1 三档全过；o 与子开关 = 1 的 CRC 和 HEAD（e208as1）相同，d 档保住扰频检查（e210ca3）。
+- **冒烟** e210sz1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 436 d 对 h CRC 变 15 局（都有海翼 / 阿库拉 / 夜叉）、新红 0；g4 128 CRC 变 5 局、新红 0；新场景 3 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 22、新场景）；电脑局 6 局、br 1 局 CRC 变（只记录）；加载日志新错 0。主会话 12-08 判读通过；海翼按母开关、阿库拉 / 夜叉按母 + 子开关嵌套代批拆行；abilitybusy / scramble_ability 夜叉改 onwater 出生（协调方定，保住扰频检查）
+- **留下**：DEFERRED-ready E210-LOCK723、E210-DEAD、E210-AKULA（子开关 GGC_RA3_SEA_Z744_AKULA_OLD，录像段 SZ 证实后去掉）、E210-OVERSHOOT；IDA 题 E210-IDA-1 / -2；订正 r47_result_C 四（把 HEAD 的"当场到位"当原版写进验收）。见 diag/e210/decisions_phaseA.txt。
+- **记录**：claude_docs/后续包摸底_1207.md 9-8；r47_result_C.md 二 (c)(d) / 四；r48_result_C.md 一；r48_trace_result.md 二；r47_trace578_result-续.md S-5..S-7；proposed.txt 426 SEA_Z744_OLD、427 SEA_Z744_AKULA_OLD；E210 施工（12-08）。
+
 ### 红警 3 · 技能接近点（E208 apspot，施工次序 9-9；R47T3-1..-4，R47-06 / R47A-24）：技能走进范围先找 81F800 的接近点，走向格点
 - **现象**：t22d-2 里第一个发电核心（977）f130 被命令到 (5597.38, 1127.21) 展开。原版先朝 (5581, 1141) 直走，航向 −1.2490，路线有一个拐角；f144 进范围，离目标点 22.774；滑 f145–f150，转 f151–f154，f155 放楼。我们直奔目标点，航向约 −63°：f144 进范围离点 20.6，滑 f145–f149，f154 放楼。比原版早 1 帧，就是 RP11 剩下的那 1 帧。
 - **原因**：81F990（SA_AIApproachTargetState 进入，E1）不在范围时先调 81F800 找接近点：
