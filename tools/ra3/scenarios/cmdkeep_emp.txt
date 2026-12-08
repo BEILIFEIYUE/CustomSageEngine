@@ -1,0 +1,60 @@
+# cmdkeep_emp (E199 12-07, the 12-07 order's 8d, DISABLED_CMD_KEEP; diag/e199/ck/s_ck8d.py, GGC_RA3_DISABLED_CMD_KEEP_OLD;
+# R47T-8 / R48-A3: 787500 -> 6EFEA0 -> 830220, E1 + E2; R48-A2 / R48A-16: the AI's mask 0x8 HELD only, E2; R48T-12, E3). Rules 4:
+# the scenario's commands (source 1) to units EMPed for 30 frames by the test verb (t 21..50 inside the frame, lifted at the end of 50 = F):
+# g1 (a Guardian) told to move east at 25, then north at 35: new: both kept, not run (e199ca1: logic frames 27 / 37; its machine
+#    as before, still, no path); the last one (north) given at 51 = F + 1 (frame 53), it turns and drives north. =1: each run at once
+#    (e199ca2: its machine back in 95 at once, 7:95: the move came to nothing; it never moves after the lift: the HEAD loses commands
+#    given to an EMPed unit); the CRC differs (e199ca1).
+# g3 (a Guardian) told at 25 to attack the Hammer e1 (HOLD_FIRE) 300 east: new: kept (its AI's target none till 50), given at 51
+#    (attacking e1, moving in); =1: its target e1 from 25 (the command run while EMPed).
+# g2 (a Guardian) HELD (the AI's own type, 0x8) t 21..50, told to move at 25: not kept either way (run at once, into 95: HELD).
+# g4 (a Guardian) EMPed with no command: nothing kept, nothing given.
+# Calibration e199ca1 / e199ca2 (HEAD cf3413ade + the package). Logic frames (timebase 15; the stored log's frame = t + 2).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -450 0 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -450 -150 facing 0
+0: spawn g3 me AlliedAntiVehicleVehicleTech1 near start -450 -300 facing 0
+0: spawn g4 me AlliedAntiVehicleVehicleTech1 near start -450 -450 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near g3 300 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+4: e1 stop
+10: measure g1
+10: measure g2
+10: measure g3
+20: g1 disable EMP 30
+20: g3 disable EMP 30
+20: g4 disable EMP 30
+20: g2 disable HELD 30
+25: g1 move near g1 300 0
+25: g2 move near g2 300 0
+25: g3 attack e1
+35: g1 move near g1 0 300
+every 1: within 20 56 report g1 g2 g3 g4
+every 5: report g1 g2 g3 g4 e1
+every 1: within 21 49 expect g1 disabled EMP
+every 1: within 21 50 expect g1 still
+every 1: within 26 50 ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect g3 attacking none   # (kept, not run)
+every 1: within 26 50 ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect g3 attacking e1   # (run at once while EMPed)
+50: expect g1 enabled EMP   # (F: lifted at the end of 50)
+51: expect g3 attacking e1   # (new: given by the AI update at F + 1)
+30: expect g1 fsm 7:95
+30: expect g2 fsm 7:95   # (HELD: its move run at once, failed into 95, both ways)
+30: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect g3 fsm 7:95   # (the attack kept)
+30: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect g3 fsm 7:10>1>86   # (=1: run at once)
+30: expect g4 fsm 7:95
+40: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect g1 remembered idle   # (its last run command the "all stop" at 3; the moves kept)
+40: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect g1 remembered move
+51: expect g1 remembered move
+51: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect g1 fsm 7:1>37   # (the kept move given: moving)
+51: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect g1 fsm 7:95   # (=1: the moves run while EMPed came to nothing: the HEAD loses them)
+51: expect g3 fsm 7:10>1>86
+90: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect g1 distance at 1070 2280 < 150   # (e199ca2: 110.8)
+119: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect g1 distance at 1070 2280 < 60   # (e199ca2: 31.0, north as the last command)
+119: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect g1 distance at 1070 2280 > 290   # (=1: 300.0, never moved)
+119: expect g2 distance at 1370 1830 > 290   # (HELD: never moved, both ways)
+90: expect g4 still
+120: quit

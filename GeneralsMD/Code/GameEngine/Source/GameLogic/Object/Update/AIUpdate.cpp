@@ -1902,6 +1902,9 @@ UpdateSleepTime AIUpdateInterface::update()
 	// 0x20000000); else it waits, looked at again each AI update (kept awake). Not mapped: Object+620's 0x100 (which of
 	// ours is not known: taken as clear), the status 111 held round the command (74AD30 / 74AD80), AI+1188 = -1 and
 	// AI+1284 = 0 after it. Rules 2 and 3, and GGC_RA3_STORED_GATE_OLD=1: at the next AI update whatever (68137d814)
+	// (rules 4, E199 12-07, 8d; R48A-15 / R48A-17, E2: Object+620 is the disabled word, its 0x100 TEMPORARILY_BUSY = our frozen time,
+	// ra3FrozenNow, looked at above; a command kept while disabled otherwise (aiDoCommand's ra3DisabledKeeps) needs no test here: this
+	// update does not run while those types are on)
 	auto ra3StoredWaits = [this]() -> Bool
 	{
 		const Bool gateOld = GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_STORED_GATE_OLD")[0] == '1';
@@ -5866,6 +5869,42 @@ Bool AIUpdateInterface::ra3Ai1084() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E199 12-07, the 12-07 order's 8d, DISABLED_CMD_KEEP; GGC_RA3_DISABLED_CMD_KEEP_OLD) TRUE: aiDoCommand keeps this
+	command in the one slot, not run (787500 -> 6EFEA0: the object has a disabled type its AI module does not process, 6DEDC0's subset
+	test against the module's mask, vt+8; R48-A2 / R48A-16, E2: 0x8 HELD for the AI family; ours getDisabledTypesToProcess). Not with
+	GGC_RA3_STORED_ONESLOT_OLD=1 (no slot of the original's), not for one dead, nor a command with a path object (the slot keeps none:
+	STAND-IN, run as before), nor an ability's approach (the original's ability machine, no command), nor a module's command with
+	GGC_RA3_MODULE_CMD_STORE_OLD=1 (as the 77 / 93 slot) */
+static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask, const AICommandParms *parms )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DISABLED_CMD_KEEP_OLD");
+	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || !AIUpdateInterface::ra3OneSlotOn())
+		return FALSE;
+	if (obj == nullptr || obj->isEffectivelyDead() || parms->m_path != nullptr)
+		return FALSE;
+	DisabledMaskType dis = obj->getDisabledFlags();
+	// STAND-IN (E199 phase B: e199dg1 / dg2, debris_t22g2 and ai_combat_assign) our knock-down's lying (ShockEffect: PARALYZED till it
+	// stands up, setRA3KnockdownUntil) is not a disabled type of the original's: 778D00 / 757950 (round 27 sm27, round 32 ms32, E1)
+	// call no 7AE860, and t39b (E3: debris_t22g2's split lines) has the Peacekeepers' moves run then; so a PARALYZED that ends no
+	// later than the knock-down under way keeps nothing (R48A-23 3, which paralysis the original's knock-down puts if any: E0)
+	const UnsignedInt knock = obj->getRA3KnockdownUntil();
+	if (dis.test(DISABLED_PARALYZED) && knock != 0 && TheGameLogic->getFrame() < knock &&
+		obj->getDisabledUntil(DISABLED_PARALYZED) <= knock)
+		dis.set(DISABLED_PARALYZED, 0);
+	if (!dis.any() || aiMask.testForAll(dis))
+		return FALSE;
+	if (RA3Orders::givingModuleOrder())
+	{
+		if (RA3Orders::givingAbilityApproach())
+			return FALSE;
+		const char *m = GGC_LOGIC_ENV("GGC_RA3_MODULE_CMD_STORE_OLD");
+		if (m != nullptr && m[0] == '1')
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
 	if (parms->m_cmdSource == CMD_FROM_AI)
@@ -5880,6 +5919,8 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// with RECONSTITUTE_STORED_COMMAND (RA3ToggleAbilityUpdate: out of the hole). Not here: the original's exception
 	// (its command 45 with +68 above 0: which of ours is not known; our abilities' buttons are let through), nor its
 	// disabled bits (ours refuse a command, isAllowedToRespondToAiCommands). GGC_RA3_DIG_KEEP_ORDER_OLD=1: run, as before
+	// (rules 4, E199 12-07, 8d: those disabled bits are kept now, below the 77 / 93 slot: ra3DisabledKeeps; ours never refused them,
+	// isAllowedToRespondToAiCommands does not look. GGC_RA3_DISABLED_CMD_KEEP_OLD=1: run, as before)
 	// OpenCNC (rules 4, the BUSY package B1 / B2; the coordinator 11-18; I34's capstone reading, E2: STAND-IN till IDA R34-01
 	// (c) / R34-03 / R34-04) the same for an ability's busy time (its IGNORE_AI_COMMAND: ra3StartBusy) and frozen time (the
 	// original's DISABLED TEMPORARILY_BUSY, a disabled unit's command kept too: ra3StartFreeze, ra3FrozenNow); the kept one
@@ -5933,6 +5974,27 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			if (ra3StoredLog())
 				fprintf(stderr, "[ra3stored] frame %u object %u: command %d kept, not run (IGNORE_AI_COMMAND / IS_LEAVING_FACTORY)\n",
 					TheGameLogic->getFrame(), (unsigned)getObject()->getID(), (int)parms->m_cmd);
+			return;
+		}
+		// OpenCNC (rules 4, E199 12-07, the 12-07 order's 8d, DISABLED_CMD_KEEP; R47T-8 / R48-A3 / R48T-12 / R48A-17: 787500 -> 6EFEA0 ->
+		// 787D36 -> 830220, E1 + E2; E3 t48t: the coil 996's idle kept on each of its 31 underpowered frames, given 3 / 3 by the first AI
+		// update after the lift, 7DA034 -> 830320 -> 787500 caller 7DA0D9) a disabled type the AI does not process (ra3DisabledKeeps):
+		// the command into the one slot (AI+0x310, the last one wins), not run; update()'s pending branch gives it back at its first AI
+		// update, which does not run while so disabled (GameLogic::ra3UpdatePhases' gate = 4F81F0's: F + 1 after a lift in frame F).
+		// GGC_RA3_DISABLED_CMD_KEEP_OLD=1: run, as before
+		if (ra3DisabledKeeps(getObject(), getDisabledTypesToProcess(), parms))
+		{
+			m_ra3HasStored = TRUE;
+			m_ra3Stored.store(*parms);
+			m_ra3RestorePending = TRUE;
+			m_ra3KeptWhileIgnoring = FALSE;
+			m_ra3KeptPower = nullptr;
+			wakeUpNow();
+			if (ra3StoredLog())
+				fprintf(stderr, "[ra3stored] frame %u object %u: command %d (source %d) kept, not run (disabled %s)\n",
+					TheGameLogic->getFrame(), (unsigned)getObject()->getID(), (int)parms->m_cmd, (int)parms->m_cmdSource,
+					getObject()->isDisabledByType(DISABLED_EMP) ? "EMP" : getObject()->isDisabledByType(DISABLED_UNDERPOWERED) ?
+					"UNDERPOWERED" : "another type");
 			return;
 		}
 	}

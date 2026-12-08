@@ -729,6 +729,13 @@ static Bool ra3AttackAssistOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_ASSIST_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
+/** OpenCNC (rules 4, E199 12-07, the 12-07 order's 8d: R47T-12, E3; R48-A2 / R48A-16, E2: NotifyWhenAttacking's update interface
+	70E190 = 0x40, UNDERPOWERED only) GGC_RA3_NOTIFY_DISMASK_OLD=1: the notify step runs whatever the object's disabled types, as before */
+static Bool ra3NotifyDismaskOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_DISMASK_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 Bool RA3WeaponStatuses::ra3Notifies() const
 {
 	return getRA3WeaponStatusesModuleData()->m_ra3NotifyRadius > 0.0f && ra3NotifyAttackOn();
@@ -820,6 +827,11 @@ void RA3WeaponStatuses::ra3NotifyStep()
 {
 	Object *obj = getObject();
 	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	// OpenCNC (rules 4, E199 12-07, 8d; R47T-12: 994 has no 7C4400 row while EMPed, f5381-5574, and one each underpowered frame, E3)
+	// 4F81F0 runs it only when every disabled type of the object is in its mask (0x40: UNDERPOWERED); else not this frame (no flip, no
+	// tail). Its other steps (this module's timed statuses, charge, beacon, monitor) as before. GGC_RA3_NOTIFY_DISMASK_OLD=1: as before
+	if (ra3NotifyDismaskOn() && !MAKE_DISABLED_MASK( DISABLED_UNDERPOWERED ).testForAll(obj->getDisabledFlags()))
+		return;
 	WeaponSlotType slot = PRIMARY_WEAPON;
 	Weapon *w = obj->getCurrentWeapon(&slot);
 	if (w == nullptr || (Int)slot != d->m_ra3NotifySlotType)

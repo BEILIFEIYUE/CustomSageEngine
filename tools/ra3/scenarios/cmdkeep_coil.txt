@@ -1,0 +1,71 @@
+# cmdkeep_coil (E199 12-07, the 12-07 order's 8d, DISABLED_CMD_KEEP; diag/e199/ck/s_ck8d.py, GGC_RA3_DISABLED_CMD_KEEP_OLD +
+# GGC_RA3_NOTIFY_DISMASK_OLD; r47_trace12_result-cont 2-7 (c) / (d), r48_trace_result-cont 4-1 / 4-4: t48t, the coil 996, E3). Rules 4.
+# The coil c1 (SovietBaseDefenseAdvanced, IgnoreDisabledStatus: its NotifyWhenAttacking tail clears its target and orders an idle on
+# each disabled frame) attacks a Guardian ev (HOLD_FIRE) 250 away, power enough (as tesla_assist A). The test verb "disable" lifts at
+# the end of the last frame (checkDisabledStatus after the updates): "disable X 20" at t 40 = disabled t 41..60 inside the frame, the
+# lines at t 60 see it lifted (F = 60); the original's lift (996's TeslaBoost 200 off) is inside its own module, after the AI update.
+# A. (R48T-12: the original's 9308-9327 kept / 9328 lift / 9329 given, "the coil was firing when it went down") c1 UNDERPOWERED t 41..60:
+#    new: the tail's idle kept on each of those 20 frames ("[ra3stored] ... command 5 (source 2) kept, not run (disabled UNDERPOWERED)",
+#    GGC_RA3_STORED_LOG=1, e199ca1: logic frames 43..62), given at t 61 = F + 1 by the AI update ("command 5 given back", frame 63);
+#    its AI's target cleared by the tail all through (no AI update to take one); its machine stays 5:94>10 (the attack, the idle not
+#    run), "remembered" -1 till the give, 5 (idle) from t 61. =1: the idle run on each frame: 5:94>0, never remembered (a module's
+#    direct aiIdle: not an entry); its AI took ev back on t 43 / 56 (e199ca1). CRC the same both ways (e199ca1).
+# B. (R48T-12's other case, 9238-9244 / 9245 / 9246: "not firing when it went down") c2, nothing in range, UNDERPOWERED t 101..120: new:
+#    kept t 101..120, given t 121 (remembered 5 from then); =1 run each frame (5:94>0 both ways).
+# C. (R47T-12: 994 has no 7C4400 row while EMPed) a third coil c3 attacking its own Guardian ev3, EMPed t 51..70: new (NOTIFY_DISMASK):
+#    the notify step and its tail not run: no idle, its AI's target kept (attacking ev3 all through, its machine 5:94>10); =1: the tail
+#    runs (attacking none: the tail clears its target each frame). (A coil told to attack again after an idle does not: e199ca2, the HEAD's own, both ways: hence c3.)
+# These frames are the ones 8b (TARGETSYNC: the misfire's second half) reuses: A's lift at 60 / the give at 61 = the original's
+# 9328 / 9329 (t26 T, +2 per frame); B = 9245 / 9246.
+# Calibration e199ca1 / e199ca2 (HEAD cf3413ade + the package). Logic frames (timebase 15; the stored log's frame = t + 2).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 for the AI's target and machine.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn p2 me SovietPowerPlant near start -250 900 facing 270
+0: spawn p3 me SovietPowerPlant near start -250 1200 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn c2 me SovietBaseDefenseAdvanced near start -500 1300 facing 0
+0: spawn c3 me SovietBaseDefenseAdvanced near start -500 -700 facing 0
+5: expect power enough
+16: spawn ev enemy AlliedAntiVehicleVehicleTech1 near c1 250 0 facing 180
+16: spawn ev3 enemy AlliedAntiVehicleVehicleTech1 near c3 250 0 facing 180
+16: ev stance HOLD_FIRE
+16: ev3 stance HOLD_FIRE
+every 5: report c1 c2 c3 ev ev3
+every 1: within 38 64 report c1
+every 1: within 98 124 report c2
+every 1: within 48 74 report c3
+36: expect c1 attacking ev
+36: expect c3 attacking ev3
+# A. c1 down t 41..60 while attacking
+40: c1 disable UNDERPOWERED 20
+every 1: within 41 59 expect c1 disabled UNDERPOWERED
+every 1: within 41 60 ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 attacking none   # (new: the tail clears it, no AI update)
+50: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 fsm 5:94>10   # (the idle kept, not run: the attack as it was)
+50: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 fsm 5:94>0   # (=1: the idle run)
+50: expect c1 remembered none
+60: expect c1 enabled UNDERPOWERED   # (F: lifted at the end of 60)
+60: expect c1 remembered none   # (F: the AI update still blocked, nothing given)
+61: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 remembered idle   # (F + 1: the kept idle given by the AI update, through the entry)
+61: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 remembered none
+# B. c2 down t 101..120, nothing to shoot
+100: c2 disable UNDERPOWERED 20
+every 1: within 101 119 expect c2 disabled UNDERPOWERED
+110: expect c2 fsm 5:94>0
+110: expect c2 remembered none
+120: expect c2 enabled UNDERPOWERED
+120: expect c2 remembered none
+121: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c2 remembered idle
+121: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect c2 remembered none
+121: expect c2 attacking none
+# C. c3 EMPed t 51..70 while attacking (before its shot lands: ev3 480 till then; e199ca3: ev3 dead by t 115 otherwise)
+48: expect c3 attacking ev3
+50: c3 disable EMP 20
+every 1: within 51 69 expect c3 disabled EMP
+every 1: within 51 70 ifr4new GGC_RA3_NOTIFY_DISMASK_OLD expect c3 attacking ev3   # (no 7C4400 while EMPed: no tail)
+60: ifr4old GGC_RA3_NOTIFY_DISMASK_OLD expect c3 attacking none   # (=1: the tail clears it; e199ca4: with both =1 the idle run let its AI take ev3 back on t 51 / 64, so one frame)
+60: ifr4new GGC_RA3_NOTIFY_DISMASK_OLD expect c3 fsm 5:94>10
+75: ifr4new GGC_RA3_NOTIFY_DISMASK_OLD expect c3 attacking ev3   # (after the lift: on as before, no idle met)
+75: ifr4new GGC_RA3_NOTIFY_DISMASK_OLD expect c3 fsm 5:94>10
+200: quit
