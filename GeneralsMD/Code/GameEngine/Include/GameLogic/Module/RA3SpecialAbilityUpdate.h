@@ -332,6 +332,12 @@ private:
 	Bool ra3TargetMoved( const Coord3D &aim ) const;
 	/// (rules 4, SM-17) its walk into range given (again), to aim
 	void ra3Walk( AIUpdateInterface *ai, Coord3D aim, UnsignedInt now );
+	/// OpenCNC (rules 4, E208 12-08, ABILITY_APPROACH_SPOT; R47T3-2: 81F800, E1 + E2) the approach spot: the first of Red Alert 3's
+	/// 20-unit cells on the line from it toward aim (300 long) whose place is in its start range, the line ended by the first cell
+	/// it may not stand on (or off the map). FALSE: none (the walk goes to aim)
+	Bool ra3ApproachSpot( const Coord3D &aim, Coord3D &spot ) const;
+	/// (E208; 7F23F0 -> 7745E0 at a cell's place) ra3InStartRange from `at` (not from where it is)
+	Bool ra3InStartRangeAt( const Coord3D &at, const Coord3D &aim, Real range ) const;
 	Coord3D m_walkGoal = { 0.0f, 0.0f, 0.0f };	///< (rules 4, SM-17) where its walk goes (not saved: Red Alert 3 has no saves yet)
 	/// OpenCNC (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; R46T-1 / R46T-5: 7D9670, E2; t46c E3) the stage
 	/// after a ReplaceSelf's trigger (STATE_REPLACE_STAGE), one step an update from the next: more than 1 (2D) from its place, with

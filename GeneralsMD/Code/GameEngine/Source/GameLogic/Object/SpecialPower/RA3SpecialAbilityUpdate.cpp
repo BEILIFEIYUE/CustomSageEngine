@@ -212,6 +212,14 @@ static Bool replaceSlideOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REP
 static Bool replaceEarlyClearOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_EARLY_CLEAR_OLD")); }
 static Bool walkAtOrderOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_WALK_AT_ORDER_OLD")); }
 static Bool rangePoseOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_RANGE_POSE_OLD")); }
+// OpenCNC (rules 4, E208 12-08, the 12-07 order's 9-9; r47_trace346_result.md 1-2 / 1-5, R47T3-1..-4: 81F990 -> 81F800, E1 + E2; t47p
+// E3) GGC_RA3_ABILITY_APPROACH_SPOT_OLD: the walk into range (ra3Walk) goes to 81F800's approach spot (ra3ApproachSpot), not to the
+// place itself; =1: to the place, as before
+static Bool approachSpotOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_APPROACH_SPOT_OLD")); }
+/// (E208; 81F800: E = O + 300 dir) how far the approach spot's line goes
+static const Real APPROACH_SPOT_REACH = 300.0f;
+/// (E208; 68CE80: (int)(p x [CB11F4]), [CB11F4] = 0.05, E2) a place's cell of 20, truncated
+static const Real APPROACH_SPOT_CELL = 0.05f;
 /// (RP11 (a); 7D9670's fld1, E2) slid while farther than this (2D) from its place
 static const Real REPLACE_SLIDE_NEAR = 1.0f;
 /// (RP11 (a); [[CE97FC]+8], t46c E3: 4.0, so a turn of any size takes 4 frames) the turn's steps. STAND-IN: the global's source
@@ -1737,6 +1745,128 @@ Bool RA3SpecialAbilityUpdate::ra3TargetMoved( const Coord3D &aim ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E208 12-08, the 12-07 order's 9-9 ABILITY_APPROACH_SPOT; r47_trace346_result.md 1-2, R47T3-2: 81F800 with
+	7F4260 / 81C990 / 68CE80 / 80E7F0 / 7F4310 / 68D0F0 / 7F23F0, E1 + E2; recomputed bit for bit against t47p, t22d-2's core 977
+	f130 / f131 -> (5581, 1141), E3) 81F800's approach spot: O where it is (after this frame's step, as ra3InStartRange), T aim (the
+	target object's position or the ability's place), dir = T - O normalized (3D; none: no spot), the line O -> O + 300 dir on Red
+	Alert 3's 20-unit cells ((Int)(p x 0.05): truncated), Bresenham's integer walk (80E7F0: n = |long| + 1 cells, d = 2 short - long, a
+	diagonal step while d >= 0) from its own cell: a cell off the map ends it (none); a cell its locomotor may not enter or its
+	footprint does not fit (7F4310: Cell_gateIsZero, 6A6E40; ours Pathfinder::ra3Spot20Fits, as SPOT20's attack spot) ends it (+49:
+	none); else the cell's place (68D0F0: Pathfinder::ra3Spot20Point, 20X + 1 for an even footprint, the centre for an odd one) in its
+	start range of T (7F23F0 -> 7745E0: ra3InStartRangeAt) is the spot. STAND-IN: no spot without Red Alert 3's 20-unit cells (the
+	place, as before); the layer as the attack spot's (initAttackSpot's L) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::ra3ApproachSpot( const Coord3D &aim, Coord3D &spot ) const
+{
+	const Object *obj = getObject();
+	Pathfinder *pathfinder = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+	if (pathfinder == nullptr || !pathfinder->ra3Spot20Cells() || const_cast<Object *>(obj)->getAI() == nullptr)
+		return FALSE;
+	Coord3D o = *obj->getPosition();
+	if (rangePoseOn())
+		ra3PosAfterStep(obj, o);
+	Real ux = aim.x - o.x, uy = aim.y - o.y, uz = aim.z - o.z;
+	const Real lengthSqr = ux * ux + uy * uy + uz * uz;
+	if (lengthSqr < 0.0001f)
+		return FALSE;
+	const Real inv = 1.0f / sqrtf(lengthSqr);
+	ux *= inv;
+	uy *= inv;
+	const Real ex = o.x + ux * APPROACH_SPOT_REACH, ey = o.y + uy * APPROACH_SPOT_REACH;
+	const Int L = obj->getLayer() != LAYER_GROUND && pathfinder->ra3G20LayersBuilt() ? (Int)obj->getLayer() : 1;
+	Int x = (Int)(o.x * APPROACH_SPOT_CELL), y = (Int)(o.y * APPROACH_SPOT_CELL);
+	const Int x1 = (Int)(ex * APPROACH_SPOT_CELL), y1 = (Int)(ey * APPROACH_SPOT_CELL);
+	const Int dx = abs(x1 - x), dy = abs(y1 - y);
+	Int n, e, straight, diagonal, sx, sy;
+	if (dx < dy)
+	{
+		n = dy + 1;
+		straight = 2 * dx;
+		e = 2 * dx - dy;
+		diagonal = 2 * (dx - dy);
+		sx = 0;
+		sy = 1;
+	}
+	else
+	{
+		n = dx + 1;
+		straight = 2 * dy;
+		e = 2 * dy - dx;
+		diagonal = 2 * (dy - dx);
+		sx = 1;
+		sy = 0;
+	}
+	Int dxs = 1, dys = 1;
+	if (x > x1)
+	{
+		sx = -sx;
+		dxs = -1;
+	}
+	if (y > y1)
+	{
+		sy = -sy;
+		dys = -1;
+	}
+	const Real range = ra3StartRange();
+	const char *why = "none in reach";
+	Int i = 0;
+	for (; i < n; ++i)
+	{
+		if (pathfinder->ra3Cell(x, y) == nullptr)
+		{
+			why = "off the map";
+			break;
+		}
+		if (!pathfinder->ra3Spot20Fits(obj, x, y, L))
+		{
+			why = "a cell it may not stand on";
+			break;
+		}
+		const Coord3D at = pathfinder->ra3Spot20Point(obj, x, y, L);
+		if (ra3InStartRangeAt(at, aim, range))
+		{
+			spot = at;
+			if (logAbility())
+				fprintf(stderr, "[ra3ability] frame %u %s: approach spot %.4f %.4f (cell %d %d, %d of %d from %.4f %.4f)\n",
+					TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), at.x, at.y, x, y, i + 1, n, o.x, o.y);
+			return TRUE;
+		}
+		if (e >= 0)
+		{
+			e += diagonal;
+			x += dxs;
+			y += dys;
+		}
+		else
+		{
+			e += straight;
+			x += sx;
+			y += sy;
+		}
+	}
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: no approach spot (%s, cell %d %d, %d of %d from %.4f %.4f): to the place\n",
+			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), why, x, y, i + 1, n, o.x, o.y);
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E208; 7F23F0 -> 7745E0 at a cell's place, 73FB70's test) ra3InStartRange's test from at: 2D, Options bit 20 at a place less its
+	own radius */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::ra3InStartRangeAt( const Coord3D &at, const Coord3D &aim, Real range ) const
+{
+	const Real dx = aim.x - at.x, dy = aim.y - at.y;
+	Real distSqr = dx * dx + dy * dy;
+	if (m_atPos && optBit(20))
+	{
+		const Real d = sqrtf(distSqr) - getObject()->getGeometryInfo().getBoundingCircleRadius();
+		distSqr = d > 0.0f ? d * d : 0.0f;
+	}
+	return distSqr <= range * range;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (rules 4, SM-17) its walk into range, to aim on the ground (as the old way's: a miner at work stopped first; an order,
 	RA3Orders::aiAbilityApproach), its goal kept for ra3TargetMoved; not over for a second at least */
 //-------------------------------------------------------------------------------------------------
@@ -1745,10 +1875,16 @@ void RA3SpecialAbilityUpdate::ra3Walk( AIUpdateInterface *ai, Coord3D aim, Unsig
 	if (logAbility() && m_moving)
 		fprintf(stderr, "[ra3ability] frame %u %s: its target moved off its walk's goal: walks again\n", now,
 			getObject()->getTemplate()->getName().str());
+	// OpenCNC (rules 4, E208 12-08, ABILITY_APPROACH_SPOT; R47T3-2 / R47T3-4: 81F990's enter, E1) the spot it walks to: 81F800's
+	// (ra3ApproachSpot), from where it is toward the place as it was given (before its z is put on the ground); none: the place, as
+	// before (81F990's +124 = 1, the goal as it is). Its goal for ra3TargetMoved stays the place (7FDC60 reads the machine's +56;
+	// Goal_setPoint writes +44 / +72, E1). GGC_RA3_ABILITY_APPROACH_SPOT_OLD=1: the place
+	Coord3D spot;
+	const Bool toSpot = approachSpotOn() && ra3ApproachSpot(aim, spot);
 	aim.z = TheTerrainLogic->getGroundHeight(aim.x, aim.y);
 	if (m_offWork && !ai->isIdle())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
-	RA3Orders::aiAbilityApproach(ai, &aim, CMD_FROM_AI);
+	RA3Orders::aiAbilityApproach(ai, toSpot ? &spot : &aim, CMD_FROM_AI);	// (E208 12-08) the spot, or the place
 	m_walkGoal = aim;
 	m_moving = TRUE;
 	m_stateEnd = now + LOGICFRAMES_PER_SECOND;

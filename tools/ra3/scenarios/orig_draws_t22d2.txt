@@ -22,6 +22,8 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's; start position 1, the east); without graphics:
 #   -headless -noFPSLimit.
 
+# (E208 12-08, 9-9 ABILITY_APPROACH_SPOT: R47T3-1..-4) with GGC_RA3_ABILITY_APPROACH_SPOT_OLD unset the core walks to 81F800's approach
+# spot (5581, 1141), as the original's bent path: #986-988 (989 in all) at f155, the original's frame (the line at 154 behind =1).
 # (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; r46_trace_result.md 2, t46c E3) the core no longer
 # unfolds as it gets in range: it slides to the place, turns to the order's angle in 4 steps, then unfolds (7D9670), and its
 # walk starts with the order and its range is looked at after the frame's step: #986-988 at f154 (the original's f155 less
@@ -47,7 +49,9 @@ original: C:\personal\GeneralsGameCode\tools\ra3\ref\t22d2_orders.txt
 146: ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect logicdraws = 989
 146: ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect logicdraws = 986
 153: ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 986
-154: ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 989
+154: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 989
+154: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 986
+155: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 989
 248: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 989
 249: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 990
 299: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 990

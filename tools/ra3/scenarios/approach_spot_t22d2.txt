@@ -1,0 +1,48 @@
+# approach_spot_t22d2 (E208 12-08, the 12-07 order's 9-9 ABILITY_APPROACH_SPOT; diag/e208/dl/s_apspot.py; claude_docs/r47_trace346_result.md
+# 1-1..1-5, R47T3-1..-4 (R47-06, R47A-24)): the user's original game t22d-2 played from its replay's orders (tools/ra3/ref/t22d2_orders.txt),
+# as replace_slide_t22d2: its first power plant core (977) told at f130 to unpack at (5597.38, 1127.21) from its rally point (5561, 1201).
+#   The original (t47p, E3: f130 / f131 both paths "where it is -> (5581, 1141)", two points, no search; t46c, E3: 4.3333 a frame along
+#   -1.2490 = atan2(-3, 1)): 81F800's approach spot (5581, 1141) = cell (279, 57) of 20, the 4th on the line (278, 60) -> (278, 59) ->
+#   (279, 58) -> (279, 57), 21.412 from the place (its radius 22.361 + 2: in range; approach977.py, E1 recomputed bit for bit). Where it
+#   is after frame t (t46c's row t + 1; a line at t sees the end of our frame t, the scenario starting at our logic frame 2):
+#   f130 (5561.3164, 1200.0513), f135 (5568.1678, 1179.4966), f140 (5575.0194, 1158.9419), f144 in range 22.774 from the place
+#   (approach977-style reckoning, 1.0 then 4.3333 a frame).
+#   GGC_RA3_ABILITY_APPROACH_SPOT_OLD=1 (the HEAD's): straight to the place (its facing -63 by f140), in range f144 20.6 from it.
+# Our facing turns to the path over a few frames (the HEAD's: -46 after f130, -55 after f131): checked at f140.
+# The rest of the stage (slide, turn, the power plant f155) is replace_slide_t22d2's (its lines split on this switch).
+# With GGC_RA3_ABILITY=1 the .err has "[ra3ability] ... approach spot 5581.0000 1141.0000 (cell 279 57, 4 of 15 ...)" (d) and, with
+# GGC_RA3_MOVER_LOG=977, the path / goal claim lines ([linenow], [claim]: the R47T3-4 side check, does our straight path's end move).
+# Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's; start position 1, the east); without graphics:
+#   -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Japan
+players: 1
+starts: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\t22d2_orders.txt
+0: money 40000
+100: find c JapanPowerPlantEgg at 5561 1201
+125: expect c distance at 5561 1201 < 1
+129: report c
+130: report c
+131: report c
+135: report c
+140: report c
+143: report c
+144: report c
+145: report c
+# new: toward the approach spot (5581, 1141), heading -71.57 degrees, the original's points
+130: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5561.3164 1200.0513 < 0.1
+135: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5568.1678 1179.4966 < 0.5
+140: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5575.0194 1158.9419 < 0.5
+140: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c facing = -71.6
+143: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 24.4
+144: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 22.6
+144: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 < 23.0
+# old (the HEAD's, e205ns1 dax replace_slide_t22d2: t=140 at 5580.8 1161.3 facing -63, t=144 at 5588.6 1145.8): straight to the place
+140: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c facing = -63
+140: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5580.8 1161.3 < 0.5
+144: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 < 21
+144: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 20
+150: quit

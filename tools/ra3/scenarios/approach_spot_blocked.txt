@@ -1,0 +1,25 @@
+# approach_spot_blocked (E208 12-08, the 12-07 order's 9-9 ABILITY_APPROACH_SPOT; diag/e208/dl/s_apspot.py; R47T3-2: 81F800's line ends
+# at the first cell its unit may not stand on (7F4310 sets +49, E1): no spot, 81F990's +124 = 1, the goal the place itself). Rules 4.
+#  mc: an Allied MCV (Options 19 20 30, StartAbilityRange 2, our bounding circle 43) told to unpack 300 north (as abilityrange B), a
+#      Soviet power plant (ours) standing on the line half way: its line stops at the plant's cells, none of the cells before them in
+#      range (all more than 150 from the place): no approach spot, so the walk goes to the place, round the plant, as with
+#      GGC_RA3_ABILITY_APPROACH_SPOT_OLD=1: d and o the same (the calibration compares their CRC), the yard on the place (RP11's slide).
+#  (A spot found: approach_spot_t22d2; the library's abilityrange B. e208ca1: a second MCV drafted at (1770, 2130) met rough ground at
+#  (1760, 2200) and its walk failed both ways: dropped.)
+# With GGC_RA3_ABILITY=1 the .err has "[ra3ability] ... no approach spot (a cell it may not stand on, cell 68 111, 6 of 16 ...)" (e208ca1).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+0: money 10000
+0: spawn mc me AlliedMCV at 1370 2130 facing 90
+0: spawn pp me SovietPowerPlant at 1370 2280 facing 0
+0: everyone stance HOLD_FIRE
+5: mc stop
+every 30: report mc pp
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2430
+30: expect pp here
+30: expect mc moving
+700: expect mc gone
+700: find ay AlliedConstructionYard at 1370 2430
+700: report ay
+700: expect ay distance at 1370 2430 < 2
+710: quit
