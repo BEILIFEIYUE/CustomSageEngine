@@ -48,6 +48,7 @@
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3StateMachine.h"
+namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT): RA3FsmTable.cpp
 
 const UnsignedInt WAIT_INDEFINITELY = 0xffffffff;
 
@@ -172,6 +173,10 @@ public:
 		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) &&
 			 !( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3MoveGateBlocks( obj ) ) )	// (E145 12-04, WPN-1)
 		{
+			// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) the view to the target blocked: no
+			// request, no shot this frame (RA3LosShot::blocks). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
+			if ( RA3LosShot::blocks( obj, victim, obj->getCurrentWeapon() ) )
+				return STATE_CONTINUE;
 			if ( Weapon *weapon = obj->getCurrentWeapon() )
 				weapon->ra3NoteRequest();
 			(void)AIAttackFireWeaponState::update();
@@ -1578,6 +1583,10 @@ StateReturnType TurretAIAimTurretState::update()
 		// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no request
 		if (ra3WeaponPermit(obj) && curWeapon->ra3MoveGateBlocks(obj))
+			return STATE_CONTINUE;
+		// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) an object target's view blocked: no request,
+		// it keeps aiming (RA3LosShot::blocks; the turret's target object, as the range test's). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
+		if (ra3WeaponPermit(obj) && targetType == TARGET_OBJECT && RA3LosShot::blocks(obj, enemyForDistanceCheckOnly, curWeapon))
 			return STATE_CONTINUE;
 		if (ra3WeaponPermit(obj) && !ra3AimPermits(curWeapon, turret->m_ra3PermitFrame, turret->m_ra3FireOnEntry))
 		{

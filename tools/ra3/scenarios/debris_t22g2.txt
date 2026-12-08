@@ -15,6 +15,13 @@
 # original's 4706: after its move); the barracks 4 (3) (5) 1 (0) (2) 6 (7). 14 debris (the original's 15); their places
 # within 0.1 of the original's where the same piece broke. The barracks healed whole at the end (an engineer's way: the
 # amount asked): its three debris killed in that frame. =1: none.
+# (E200 12-07, 8b-1 sight: R47T3-8 (a); the coordinator's 12-07 decision 2 and phase A answer (5)) the original's Peacekeepers were
+# never blocked (t47g, E3); ours stand by the barracks (this scenario's stand-in placing, R47T3-7), whose cells block their view of
+# the war factory and the airfield: the cell test as 697930 (GGC_RA3_UNIT_LOS_CELL_OLD) writes no blocker for it (no attack on the
+# barracks first), the view asked before the fire request and in 81C350 (GGC_RA3_UNIT_LOS_SHOT_OLD) stops the firing through it. The
+# lines of ours they move are split, each on its switch (e200ca2): the counts at 300 / 370 and m1's id on UNIT_LOS_SHOT, p4 (fire round
+# old), b1, b6 on UNIT_LOS_CELL; the original's own pieces stay. debris_t22g2_orig places the Peacekeepers where the original's stood
+# (f4437): green either way.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics.
 timebase: 15
 messages: on
@@ -39,12 +46,14 @@ faction: Allies Soviet
 # the debris so far (none dies before 150 frames, none is gone before 300)
 165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 3
 237: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 6
-300: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 7
+300: ifr4old GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 7
+300: ifr4new GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 8
 # (E192 12-07, the fire round package; e192dg2) the volleys around the move at 367 fire after the move: the power plant's piece 4
 # (ours only, p4 below) breaks with no debris, as the original's power plant: 3 debris (t39b, E3, above); the ids after it one lower.
 # GGC_RA3_FIRE_ROUND_OLD=1: as before
 370: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 11
-370: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 10
+370: ifr4old GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 10
+370: ifr4new GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 11
 165: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
 370: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
 # where they are: the original's (703005: dx dy) where the same piece broke; ours (a4, p4, b1, b6) otherwise
@@ -70,20 +79,24 @@ faction: Allies Soviet
 370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find p6 AlliedBarracks_Debris at 5528.70 1453.99
 370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p6 distance at 5528.70 1453.99 < 0.2
 370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find p4 AlliedBarracks_Debris at 5555.67 1500.13
-370: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p4 distance at 5555.67 1500.13 < 0.2
+370: ifr4old GGC_RA3_UNIT_LOS_CELL_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p4 distance at 5555.67 1500.13 < 0.2
+370: ifr4new GGC_RA3_UNIT_LOS_CELL_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p4 distance at 5555.67 1500.13 > 17   # (E200: 17.9 off)
 370: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p4 distance at 5555.67 1500.13 > 17   # (E192, e192dg2: no debris there; the nearest 17.9 off)
 440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find b4 AlliedBarracks_Debris at 5402.72 1653.99
 440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b4 distance at 5402.72 1653.99 < 0.2
 440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find b1 AlliedBarracks_Debris at 5405.28 1683.94
-440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b1 distance at 5405.28 1683.94 < 0.2
+440: ifr4old GGC_RA3_UNIT_LOS_CELL_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b1 distance at 5405.28 1683.94 < 0.2
+440: ifr4new GGC_RA3_UNIT_LOS_CELL_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b1 distance at 5405.28 1683.94 > 30   # (E200: 30.1 off)
 440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find b6 AlliedBarracks_Debris at 5421.81 1624.09
-440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b6 distance at 5421.81 1624.09 < 0.2
+440: ifr4old GGC_RA3_UNIT_LOS_CELL_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b6 distance at 5421.81 1624.09 < 0.2
+440: ifr4new GGC_RA3_UNIT_LOS_CELL_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b6 distance at 5421.81 1624.09 > 23.5   # (E200: 23.7 off)
 440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b6 owner neutral
 # the next object made after the test: 14 ids between (the original: 1036 after 1020, 15)
 441: spawn m1 me AlliedScoutInfantry at 5300 1720
 442: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m0 id = 1000
 442: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1015
-442: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1014
+442: ifr4old GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1014
+442: ifr4new GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1015
 442: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1001
 # healed whole (the amount asked, 1000: its eight pieces full): the barracks' three debris killed in that frame
 443: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b4 alive

@@ -1,0 +1,86 @@
+# debris_t22g2_orig (E200 12-07; 8b-1, R47T3-8 (b): claude_docs/r47_trace346_result.md 2-3 / 2-5, t47g E3). debris_t22g2 with the
+# ten Peacekeepers where the original's stood at the second round's first order (f4437, t47g's positions: 981 (5630,1630) 982
+# (5590,1590) 983 (5590,1650) 984 (5630,1670) 985 (5550,1610) 988 (5588.2,1704.6) 989 (5590,1610) 1014 (5567.8,1609.8) 1015
+# (5542.9,1676.4) 1016 (5513.7,1632.2)), east of the barracks 977 (5406.46 1657.54), instead of debris_t22g2's squad around 5460 1690
+# (its stand-in placing, R47T3-7). The original's t47g: 69FED0 3510 times, all clear, no blocker ever written, 7F6760 never called
+# (R47T3-5): no Peacekeeper is blocked or attacks a blocker. So the original's own pieces (w5 w4 w2 a5 a0 t3 p3 p0 p6 b4: t39b, E3;
+# debris_t22g2's table) are expected where the original's broke, with the cell test old (GGC_RA3_UNIT_LOS_CELL_OLD=1) and new
+# alike, the view gate (GGC_RA3_UNIT_LOS_SHOT_OLD) either way. The same buildings, places, facings, orders and frames as
+# debris_t22g2 (the original's frames less 4337); the Peacekeepers spawned one by one in the original's id order (out of the
+# pathfinding map, as a squad's), named k<original id>, the group pk. The counts and ids are the calibration's (e200ca2: the same in d,
+# o, each switch alone and with GGC_RA3_FIRE_ROUND_OLD=1; 3 debris a building as the original's, 14 by 440 (the original's 15:
+# the bureau's / the barracks' last piece, debris_t22g2's damage difference); no view ever blocked, no request withheld).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: spawn bk me AlliedBarracks at 5406.46 1657.54 facing 225
+0: spawn pp me AlliedPowerPlant at 5544.34 1477.23 facing 315
+0: spawn wf me AlliedWarFactory at 5470.1 1784.82 facing 135
+0: spawn af me AlliedAirfield at 5682.23 1784.82 facing 225
+0: spawn tc me AlliedTechStructure at 5756.02 1604.97 facing 315
+0: spawn k981 me AlliedAntiInfantryInfantry at 5630 1630 nosolid
+0: spawn k982 me AlliedAntiInfantryInfantry at 5590 1590 nosolid
+0: spawn k983 me AlliedAntiInfantryInfantry at 5590 1650 nosolid
+0: spawn k984 me AlliedAntiInfantryInfantry at 5630 1670 nosolid
+0: spawn k985 me AlliedAntiInfantryInfantry at 5550 1610 nosolid
+0: spawn k988 me AlliedAntiInfantryInfantry at 5588.2 1704.6 nosolid
+0: spawn k989 me AlliedAntiInfantryInfantry at 5590 1610 nosolid
+0: spawn k1014 me AlliedAntiInfantryInfantry at 5567.8 1609.8 nosolid
+0: spawn k1015 me AlliedAntiInfantryInfantry at 5542.9 1676.4 nosolid
+0: spawn k1016 me AlliedAntiInfantryInfantry at 5513.7 1632.2 nosolid
+0: group pk AlliedAntiInfantryInfantry
+95: spawn m0 me AlliedScoutInfantry at 5300 1700
+100: pk forceattack wf
+162: pk move at 5665.93 1605.65
+170: pk forceattack af
+234: pk move at 5684.65 1566.37
+242: pk forceattack tc
+297: pk move at 5479.75 1614.07
+312: pk forceattack pp
+367: pk move at 5460.44 1551.45
+377: pk forceattack bk
+434: pk move at 5639.29 1660.06
+# the debris so far (ours: the calibration's)
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 3
+237: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 6
+300: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 9
+370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 12
+165: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
+370: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
+# the original's own pieces (703005: dx dy; t39b, E3) where the same piece broke
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find w5 AlliedBarracks_Debris at 5471.18 1793.70
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect w5 distance at 5471.18 1793.70 < 0.2
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect w5 owner neutral
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find w4 AlliedBarracks_Debris at 5459.53 1803.73
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect w4 distance at 5459.53 1803.73 < 0.2
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find w2 AlliedBarracks_Debris at 5508.79 1795.51
+165: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect w2 distance at 5508.79 1795.51 < 0.2
+237: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find a5 AlliedBarracks_Debris at 5713.07 1792.87
+237: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect a5 distance at 5713.07 1792.87 < 0.2
+237: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find a0 AlliedBarracks_Debris at 5641.82 1786.22
+237: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect a0 distance at 5641.82 1786.22 < 0.2
+300: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find t3 AlliedBarracks_Debris at 5784.76 1603.86
+300: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect t3 distance at 5784.76 1603.86 < 0.2
+370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find p3 AlliedBarracks_Debris at 5563.52 1463.09
+370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p3 distance at 5563.52 1463.09 < 0.2
+370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find p0 AlliedBarracks_Debris at 5566.48 1485.92
+370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p0 distance at 5566.48 1485.92 < 0.2
+370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find p6 AlliedBarracks_Debris at 5528.70 1453.99
+370: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p6 distance at 5528.70 1453.99 < 0.2
+440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD find b4 AlliedBarracks_Debris at 5402.72 1653.99
+440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b4 distance at 5402.72 1653.99 < 0.2
+440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 14
+# no Peacekeeper attacked anything but its order's building (the original's: none blocked, R47T3-5): the barracks whole till 377
+376: expect bk health = 1000
+# the next object made after the test (ours: the calibration's)
+441: spawn m1 me AlliedScoutInfantry at 5300 1720
+442: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m0 id = 1000
+442: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1016
+442: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1001
+# healed whole (the amount asked: its eight pieces full): the barracks' debris killed in that frame
+443: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b4 alive
+444: bk heal
+445: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b4 dead
+445: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect p3 alive
+450: quit

@@ -5423,6 +5423,8 @@ StateReturnType AIAttackAimAtTargetState::onEnter()
 	return STATE_CONTINUE;
 }
 
+namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT): RA3FsmTable.cpp
+
 //----------------------------------------------------------------------------------------------------------
 /**
  * Orient the machine's owner to face towards the given target
@@ -5592,6 +5594,12 @@ StateReturnType AIAttackAimAtTargetState::update()
 			// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no
 			// request (Weapon::ra3MoveGateBlocks), it keeps aiming
 			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3MoveGateBlocks(source))
+			{
+				return STATE_CONTINUE;
+			}
+			// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) an object target's view blocked: no
+			// request, it keeps aiming (RA3LosShot::blocks). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
+			else if (ra3WeaponPermit(source) && m_isAttackingObject && RA3LosShot::blocks(source, victim, source->getCurrentWeapon()))
 			{
 				return STATE_CONTINUE;
 			}

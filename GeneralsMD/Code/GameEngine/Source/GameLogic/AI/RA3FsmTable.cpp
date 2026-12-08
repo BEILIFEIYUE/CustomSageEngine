@@ -197,6 +197,7 @@
 #include "Common/PerfStats.h"	// (e14_s56) -perfReport's counts (reads only)
 #include "Common/ThingTemplate.h"	// (S-C1) RA3_KIND_CAN_CAPTURE
 #include "GameLogic/RA3ShapeTest.h"	// (S-C1) 7F6DB0's distance
+#include "GameLogic/Module/UpdateModule.h"	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_CELL) SlavedUpdateInterface: the cell test's slavers
 
 #include <float.h>
 #include <stdio.h>
@@ -2007,6 +2008,29 @@ Bool attackWeaponIdle( State *state, Int arg ) { return !weaponBusy( state->getM
 /// FinishAttackOnceStarted, weaponTemplate314): status 115 on -> false
 /// (1 goes on moving while it fires), else the range with the target's lead point (Flag_Op: ours without).
 /// GGC_RA3_ATTACK_FIREMOVE_OFF=1: no veto
+/// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: r23_results_B 23.3.2, fa23.c E1: 81C350 = Slot_match52, 8044E0, then with the
+/// machine's +125 6DD370(owner, t, w, 0, 0) (the view, uncached) and, with the argument, 7FDA80; +125 is 1 from every machine's
+/// constructor and only 81FB00 (10, the attack on a blocker) clears it on its child) forward declarations and the scopes attackInRange
+/// reads: garrisonInRange asks the F3 part only (it adds the rest itself: GGC_RA3_GARRISON_LOS_OLD as before); while 10 runs its
+/// child (RA3WallGapState: onEnter / update) its owner's tests skip the view (STAND-IN for the child machine's +125: the scope is the
+/// owner's whole subtree under 10, set and cleared around the call; nothing saved)
+Bool losShotNew();
+Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *weapon );
+Bool mayStopHere( Object *obj );
+static Int s_inRangeF3Only = 0;
+static const Object *s_wallAttackOwner = nullptr;
+struct LosInRangeF3Only
+{
+	LosInRangeF3Only() { ++s_inRangeF3Only; }
+	~LosInRangeF3Only() { --s_inRangeF3Only; }
+};
+struct LosWallAttackScope
+{
+	const Object *prev;
+	explicit LosWallAttackScope( const Object *o ) : prev( s_wallAttackOwner ) { s_wallAttackOwner = o; }
+	~LosWallAttackScope() { s_wallAttackOwner = prev; }
+};
+
 Bool attackInRange( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
@@ -2024,7 +2048,17 @@ Bool attackInRange( State *state, Int arg )
 		&& RA3WeaponStatuses::isOn( obj, matchSpeed ) )
 		return false;
 	// (f3d, IDA round 23 B 23.3.3) 7421B0's 725950, its object branch (GGC_RA3_RANGE_OBJ_OLD=1: Weapon's)
-	return objectInRange( weapon, obj, obj->getPosition(), target );
+	if ( !objectInRange( weapon, obj, obj->getPosition(), target ) )
+		return false;
+	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: r23_results_B 23.3.2, fa23.c E1; GGC_RA3_UNIT_LOS_SHOT_OLD) the rest of 81C350:
+	// with the machine's +125 the view (6DD370 maxAge 0 -> 7F7990: lineOfSightClear) and, with the argument (1 -> 91 passes 1), 7FDA80
+	// (mayStopHere): a unit whose view is blocked does not enter 91 (it stays in 1: the spot search, 85 -> 2000 -> 10 at a wall), and
+	// leaves 91 when its weapon is idle (81C520). The HEAD left +125 and the argument out (not known then): with the view gate at the
+	// request a blocked unit sat in 91 for ever (ai_demolish_wall, E200 cal1). Not in garrisonInRange's call (it adds them itself) nor
+	// under 10 (its child's +125 cleared). =1: the range only, as before
+	if ( s_inRangeF3Only > 0 || !losShotNew() || s_wallAttackOwner == obj )
+		return true;
+	return lineOfSightClear( obj, target, weapon ) && ( arg == 0 || mayStopHere( const_cast<Object *>( obj ) ) );
 }
 
 /// 81C520 (E1): no weapon or one not busy, and not in range (81C350)
@@ -2180,6 +2214,7 @@ Bool bodyAimed( const Object *obj, const Coord3D *at )
 }
 
 void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos );	// (rules 4, E192 12-07, FIRE_ROUND: below)
+Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapon );	// (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: below)
 
 /// (F3 stand-in 3) the firing. IDA round 21 A item 1 (fire21.c, E1): no Red Alert 3 state fires; each frame the weapon
 /// set (WeaponSetUpdate 6F7B30 -> each slot's 7AD200 -> 759DF0) gives a slot's weapon its fire request when (a) the slot
@@ -2259,6 +2294,11 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1; 759DF0, E1 + E2) moving without CanFireWhileMoving / MeleeWeapon:
 	// no fire request this frame (the gate each frame, R44C-18); the body keeps turning. GGC_RA3_FIREMOVE_OLD=1: as before
 	if ( weapon->ra3MoveGateBlocks( obj ) )
+		return;
+	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0's object branch asks 6DD370 -> 7F7990 after its range gate, E1 +
+	// E2; R48A-22 the gate at the request, E1 + E2; GGC_RA3_UNIT_LOS_SHOT_OLD) the view to an object target blocked: no fire request
+	// (no PreFire, no shot) this frame (losShotBlocks). =1: as before
+	if ( victim && losShotBlocks( obj, victim, weapon ) )
 		return;
 	weapon->ra3NoteRequest();	// (round 24 D 24.7 (a): 759DF0 held, in any weapon state)
 	if ( weapon->getStatus() != READY_TO_FIRE )
@@ -2924,6 +2964,15 @@ struct WallLine
 	ObjectID container;
 	Int skip;
 	ObjectID blocker;
+	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_CELL) for wallCellBlocks697930 only (wallCellBlocks does not read them)
+	ObjectID containerOuter = INVALID_ID;   ///< the owner's container's container
+	ObjectID slaver = INVALID_ID;           ///< (+0x38C: R47A-8) the owner's slaver (its SlavedUpdate's)
+	ObjectID victimSlaver = INVALID_ID;     ///< (687F10: R47A-8) the target's slaver (its SlavedUpdate's)
+	Bool over = FALSE;                      ///< (68A3C0) the owner CAN_SHOOT_OVER_WALLS or AIRBORNE_TARGET
+	const Weapon *weapon = nullptr;         ///< (Id_or892(-1): STAND-IN its current weapon)
+	Bool weaponFlag = FALSE;                ///< its ATTACK_NEEDS_LINE_OF_SIGHT as 69FED0's gate read it
+	Coord3D to = { 0.0f, 0.0f, 0.0f };      ///< (ctx +0x20) the place looked at
+	ObjectID hit = INVALID_ID;              ///< (GGC_DIAG_LOS, prints only) the last cell's object looked at
 };
 Int wallCellBlocks( Pathfinder *pathfinder, PathfindCell *from, PathfindCell *to, Int toX, Int toY, void *userData )
 {
@@ -2944,6 +2993,136 @@ Int wallCellBlocks( Pathfinder *pathfinder, PathfindCell *from, PathfindCell *to
 	if ( d->victimCell && to->isObstaclePresent( d->victimCell->getObstacleID() ) )
 		return 0;
 	d->blocker = to->getObstacleID();
+	return 1;
+}
+
+/// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_CELL: R32-02 (2) 697930, E1; R47A-7 697DD8 the only writer of the blocker, E2 + E1; R47A-8
+/// 687F10 / +0x38C the SlavedUpdate's slaver, E2 + E1; R47T3-5 t47g, E3; GGC_RA3_UNIT_LOS_CELL_OLD) the switch (unset: the original's
+/// cell test below, under rules 4 only)
+Bool losCellNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UNIT_LOS_CELL_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
+/// (E200, R47A-8: Object +0x38C = the behaviour interface slot 34, non-null only for SlavedUpdate, vt+0 its +0x28 the master) its
+/// slaver (the first SlavedUpdateInterface of its modules); none: INVALID_ID
+ObjectID losSlaverOf( const Object *o )
+{
+	if ( o == nullptr )
+		return INVALID_ID;
+	for ( BehaviorModule **u = o->getBehaviorModules(); u && *u; ++u )
+		if ( SlavedUpdateInterface *s = ( *u )->getSlavedUpdateInterface() )
+			return s->getSlaverID();
+	return INVALID_ID;
+}
+
+/// (E200, GGC_RA3_UNIT_LOS_CELL_OLD) 69FED0's cell test as the original's 697930 (R32-02 (2), in its order), on our cells (STAND-IN for
+/// its 20-unit print map, 6A8EB0 / 6A7900: r32_results_A_p3 (3); the skip of 3 cells ours):
+///   - not a structure's cell (CELL_OBSTACLE whose object is a STRUCTURE, not a CRUSHABLE_OBSTACLE (type 9), a PROJECTILE nor a
+///     DO_NOT_CLASSIFY: the original's types 4 / 10) -> not blocked;
+///   - the owner's, the target's, the target's slaver's (687F10), the owner's container's or its container's, the owner's slaver's
+///     (+0x38C), a CAN_SEE_THROUGH_STRUCTURE one -> not;
+///   - the target's cell's object: not when the target has an AI that does not ignore it (getIgnoredObstacleID: 6F0360), else on;
+///   - a HARVESTER target with an AI, this the obstacle it ignores (H): not when ((o.x - H.x)(t.x - H.x) + (o.z - H.z)(t.z - H.z))
+///     + (o.y - H.y)(t.y - H.y) > 0 (o the owner's position, t the target's; single precision, in this order);
+///   - its object gone -> blocked, no blocker;
+///   - not one of the six wall kinds (WALK_ON_TOP_OF_WALL, WALL_UPGRADE, WALL_PIECE, WALL_HUB, WALL_SEGMENT, WALL_GATE) -> blocked
+///     when !over || !weapon || the weapon's flag, with no blocker (a house blocks the view: 2000 -> 37, not the attack on it, 10);
+///   - a wall: not when the owner is off the ground or the wall UNPACKING (status 162); a target off the ground -> not; an owner
+///     neither CAN_SHOOT_OVER_WALLS nor in the air (with a target) -> blocked, the wall the blocker (the only place it is written);
+///     over it: not when the target is farther from the cell's corner (flat; the corner (10 x, 10 y) of ours, not the centre: as
+///     the original's) than the owner, nor when the target's top is above the wall's (target z + its top: STAND-IN for its +0x190;
+///     the wall's z + its top), else blocked; no target: over, a weapon without the flag -> not when the place is farther than the
+///     owner from the corner (3D, the corner's z 0), else blocked
+Int wallCellBlocks697930( Pathfinder *pathfinder, PathfindCell *from, PathfindCell *to, Int toX, Int toY, void *userData )
+{
+	WallLine *d = (WallLine *)userData;
+	if ( d->skip > 0 )
+	{
+		--d->skip;
+		return 0;
+	}
+	if ( to == nullptr || to->getType() != PathfindCell::CELL_OBSTACLE )
+		return 0;
+	static const LosKind structure( "STRUCTURE" ), crushable( "CRUSHABLE_OBSTACLE" ), projectile( "PROJECTILE" ),
+		doNotClassify( "DO_NOT_CLASSIFY" ), harvester( "HARVESTER" );
+	static const LosKind walls[] = { LosKind( "WALK_ON_TOP_OF_WALL" ), LosKind( "WALL_UPGRADE" ), LosKind( "WALL_PIECE" ),
+		LosKind( "WALL_HUB" ), LosKind( "WALL_SEGMENT" ), LosKind( "WALL_GATE" ) };
+	const ObjectID id = to->getObstacleID();
+	d->hit = id;
+	Object *b = id != INVALID_ID ? TheGameLogic->findObjectByID( id ) : nullptr;
+	// (6A7900: what the original prints as type 4 / 10)
+	if ( b != nullptr && ( !structure.of( b ) || crushable.of( b ) || projectile.of( b ) || doNotClassify.of( b ) ) )
+		return 0;
+	if ( to->isObstaclePresent( d->obj->getID() ) || ( d->victim && to->isObstaclePresent( d->victim->getID() ) ) )
+		return 0;
+	if ( d->victimSlaver != INVALID_ID && to->isObstaclePresent( d->victimSlaver ) )
+		return 0;
+	if ( ( d->container != INVALID_ID && to->isObstaclePresent( d->container ) )
+		|| ( d->containerOuter != INVALID_ID && to->isObstaclePresent( d->containerOuter ) )
+		|| ( d->slaver != INVALID_ID && to->isObstaclePresent( d->slaver ) ) )
+		return 0;
+	if ( to->isObstacleTransparent() )
+		return 0;
+	// (the target's cell's object: only when the target's AI ignores it)
+	if ( d->victimCell && d->victimCell->getObstacleID() != INVALID_ID && to->isObstaclePresent( d->victimCell->getObstacleID() ) )
+	{
+		const AIUpdateInterface *tai = d->victim ? d->victim->getAI() : nullptr;
+		if ( tai != nullptr && tai->getIgnoredObstacleID() != d->victimCell->getObstacleID() )
+			return 0;
+	}
+	// (a harvester target's dot rule)
+	if ( d->victim && harvester.of( d->victim ) && d->victim->getAI() != nullptr )
+	{
+		const ObjectID ignored = d->victim->getAI()->getIgnoredObstacleID();
+		const Object *h = ignored != INVALID_ID && to->isObstaclePresent( ignored ) ? TheGameLogic->findObjectByID( ignored ) : nullptr;
+		if ( h != nullptr )
+		{
+			const Coord3D &o = *d->obj->getPosition(), &t = *d->victim->getPosition(), &hp = *h->getPosition();
+			const Real dot = ( ( o.x - hp.x ) * ( t.x - hp.x ) + ( o.z - hp.z ) * ( t.z - hp.z ) ) + ( o.y - hp.y ) * ( t.y - hp.y );
+			if ( dot > 0.0f )
+				return 0;
+		}
+	}
+	if ( b == nullptr )
+		return 1;
+	Bool wall = FALSE;
+	for ( const LosKind &k : walls )
+		if ( k.of( b ) )
+		{
+			wall = TRUE;
+			break;
+		}
+	if ( !wall )
+		return ( !d->over || d->weapon == nullptr || d->weaponFlag ) ? 1 : 0;
+	static const Int unpacking = RA3WeaponStatuses::statusIndex( "UNPACKING" );
+	if ( d->obj->getLayer() != LAYER_GROUND || ( unpacking >= 0 && RA3WeaponStatuses::isOn( b, unpacking ) ) )
+		return 0;
+	const Real cx = (Real)(UnsignedInt)( toX * PATHFIND_CELL_SIZE ), cy = (Real)(UnsignedInt)( toY * PATHFIND_CELL_SIZE );
+	const Coord3D &o = *d->obj->getPosition();
+	if ( d->victim )
+	{
+		if ( d->victim->getLayer() != LAYER_GROUND )
+			return 0;
+		if ( !d->over )
+		{
+			d->blocker = b->getID();
+			return 1;
+		}
+		const Coord3D &t = *d->victim->getPosition();
+		if ( ( t.x - cx ) * ( t.x - cx ) + ( t.y - cy ) * ( t.y - cy ) > ( o.x - cx ) * ( o.x - cx ) + ( o.y - cy ) * ( o.y - cy ) )
+			return 0;
+		if ( t.z + losGeomTop( d->victim ) > b->getPosition()->z + losGeomTop( b ) )
+			return 0;
+		return 1;
+	}
+	if ( d->over && d->weapon != nullptr && !d->weaponFlag )
+	{
+		const Coord3D &p = d->to;
+		if ( p.z * p.z + ( p.x - cx ) * ( p.x - cx ) + ( p.y - cy ) * ( p.y - cy ) > o.z * o.z + ( o.x - cx ) * ( o.x - cx ) + ( o.y - cy ) * ( o.y - cy ) )
+			return 0;
+	}
 	return 1;
 }
 
@@ -3031,6 +3210,19 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 	line.container = container ? container->getID() : INVALID_ID;
 	line.skip = 0;
 	line.blocker = INVALID_ID;
+	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_CELL; GGC_RA3_UNIT_LOS_CELL_OLD) what 697930 reads besides (wallCellBlocks697930)
+	if ( losCellNew() )
+	{
+		static const LosKind overWalls( "CAN_SHOOT_OVER_WALLS" );
+		const Object *outer = container ? container->getContainedBy() : nullptr;
+		line.containerOuter = outer ? outer->getID() : INVALID_ID;
+		line.slaver = losSlaverOf( obj );
+		line.victimSlaver = losSlaverOf( target );
+		line.over = overWalls.of( obj ) || obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET );
+		line.weapon = weapon;
+		line.weaponFlag = losFlag;
+		line.to = to;
+	}
 	if ( obj->getLayer() != LAYER_GROUND )
 	{
 		line.skip = 3;
@@ -3038,7 +3230,9 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 			layer = obj->getLayer();
 	}
 	const Bool fromFirst = to.x > from.x || ( from.x == to.x && to.y > from.y );
-	const Int found = pathfinder->ra3CellsAlongLine( fromFirst ? from : to, fromFirst ? to : from, layer, &wallCellBlocks,
+	// (E200, GGC_RA3_UNIT_LOS_CELL_OLD) the original's cell test (wallCellBlocks697930); =1: wallCellBlocks, as before
+	const Int found = pathfinder->ra3CellsAlongLine( fromFirst ? from : to, fromFirst ? to : from, layer,
+		losCellNew() ? &wallCellBlocks697930 : &wallCellBlocks,
 		&line );
 	*blocker = line.blocker;
 	if ( losDiag() && !aiMicro && found != 0 )    // (E152, GGC_DIAG_LOS: prints only)
@@ -3047,6 +3241,12 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 		fprintf( stderr, "[los] f%u %u %s -> %u from %.1f %.1f to %.1f %.1f: cell, blocker %u %s\n", TheGameLogic->getFrame(),
 			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), target ? (unsigned)target->getID() : 0u, from.x, from.y, to.x, to.y,
 			(unsigned)line.blocker, b ? b->getTemplate()->getName().str() : "-" );
+	}
+	if ( losDiag() && !aiMicro && found != 0 && losCellNew() )    // (E200, GGC_DIAG_LOS: prints only) the cell's object 697930 met
+	{
+		const Object *h = line.hit != INVALID_ID ? TheGameLogic->findObjectByID( line.hit ) : nullptr;
+		fprintf( stderr, "[los] f%u %u -> %u: cell 697930 object %u %s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			target ? (unsigned)target->getID() : 0u, (unsigned)line.hit, h ? h->getTemplate()->getName().str() : "-" );
 	}
 	return found != 0;
 }
@@ -3139,12 +3339,14 @@ public:
 			return killBlockerQuicker( obj, TheGameLogic->findObjectByID( blocker ) ) ? STATE_SUCCESS : STATE_FAILURE;
 		}
 		m_oldGoal = goal ? goal->getID() : INVALID_ID;
+		LosWallAttackScope losScope( getMachineOwner() );	// (E200, 8b-1 UNIT_LOS_SHOT) 81FB00 clears its child's +125
 		return enterChild();
 	}
 	virtual StateReturnType update() override
 	{
 		if ( attackWallOld() || !attacksBlocker() )
 			return STATE_FAILURE;
+		LosWallAttackScope losScope( getMachineOwner() );	// (E200, 8b-1 UNIT_LOS_SHOT) the child's +125 cleared
 		return updateChild();
 	}
 	virtual void onExit( StateExitType status ) override
@@ -5103,6 +5305,32 @@ Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *we
 	return ThePartitionManager->isClearLineOfSightTerrain( obj, *obj->getPosition(), target, *target->getPosition() );
 }
 
+/// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 / R48A-22 / R47T3-6; GGC_RA3_UNIT_LOS_SHOT_OLD) the switch (unset: the view
+/// asked before each fire request, under rules 4 only)
+Bool losShotNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UNIT_LOS_SHOT_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
+/// (E200, GGC_RA3_UNIT_LOS_SHOT_OLD) 759DF0's object branch (R47A-9, E1 + E2): after its range gate, 6DD370(owner, target, weapon, 0,
+/// [CE5884] = 4) -> 7F7990 (lineOfSightClear: the weapon's flag bit, MeleeWeapon / ContactWeapon with the heights less than 20
+/// apart, else 719630's terrain and 69FED0's cells: attackViewBlocker); not clear -> 759DF0 0 -> no fire request this frame. A place
+/// target is not asked. STAND-IN: 6DD370's two-slot cache (owner +0x23C, maxAge 4 here) not made: the view at each request (R47T3-6,
+/// E3: in a fight a maxAge-0 caller refreshes it every frame; which one E0, round 49). TRUE: the request is not given
+Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapon )
+{
+	if ( obj == nullptr || victim == nullptr || weapon == nullptr || !losShotNew() )
+		return false;
+	if ( lineOfSightClear( obj, victim, weapon ) )
+		return false;
+	static const Bool s_losShotLog = getenv( "GGC_RA3_UNIT_LOS_SHOT_LOG" ) != nullptr;
+	if ( s_losShotLog || losDiag() )    // (GGC_RA3_UNIT_LOS_SHOT_LOG=1 or GGC_DIAG_LOS: prints only, not a logic switch)
+		fprintf( stderr, "[losshot] f%u %u %s -> %u %s: view blocked, no fire request\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getName().str() );
+	return true;
+}
+
 /// 7FDA80 (IDA round 23 B, fa23.c E1; 81C350 with its argument): the owner may stop where it is: no AI path (AI+336),
 /// or within 10 (3D) of the path's node at +20 (ours its last node: E0 which), or its footprint fits on its own cell
 /// (SpatialQuery_Process: ours Pathfinder::ra3CellFits, as F3-3b's spot test)
@@ -5130,6 +5358,7 @@ Bool mayStopHere( Object *obj )
 /// sight (lineOfSightClear) and, with the argument, 7FDA80 (mayStopHere). GGC_RA3_GARRISON_LOS_OLD=1: attackInRange only
 Bool garrisonInRange( State *state, Int arg )
 {
+	LosInRangeF3Only f3Only;	// (E200, 8b-1 UNIT_LOS_SHOT) attackInRange's F3 part here: the rest of 81C350 is below
 	if ( !attackInRange( state, arg ) )
 		return false;
 	if ( garrisonLosOld() )
@@ -9223,6 +9452,16 @@ namespace RA3FireRound
 void fireNow( Object *obj, Object *victim, const Coord3D *pos )
 {
 	weaponSetFireNow( obj, victim, pos );
+}
+}
+
+namespace RA3LosShot
+{
+/// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT; GGC_RA3_UNIT_LOS_SHOT_OLD) losShotBlocks for the turret's and the Generals attack
+/// states' requests (TurretAI.cpp, AIStates.cpp): TRUE = the view to the object target blocked, no request this frame
+Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon )
+{
+	return losShotBlocks( obj, victim, weapon );
 }
 }
 
