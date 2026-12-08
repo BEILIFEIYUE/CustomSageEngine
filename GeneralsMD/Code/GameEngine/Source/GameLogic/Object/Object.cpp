@@ -1405,8 +1405,106 @@ Real Object::getLargestWeaponRange() const
 }
 
 //=============================================================================
+// OpenCNC (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: R47A-20 713310 with its tables CB1790 / C374A4 / C37478 / C37460 / C37448 and
+// 727740, E1 + E2; r47_result_A-cont 6-1 / 6-5 M-a) the original's weapon model conditions in the logic: a Red Alert 3 game of rules 4,
+// GGC_RA3_WEAPON_STATE_MC_OLD not 1
+static Bool ra3WeaponStateMcOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_MC_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E201) m_lastWeaponCondition under the new way: this + the original's state number (the old way's WSF_* below it)
+static const Byte RA3_WSTATE_BASE = 0x10;
+
+/// (E201) the original's state of a weapon now: its Fire (the shot's FiringDuration) 2, PreFire 1, CoolDown 3, Reload 5, else 0 (Ready;
+/// STAND-IN: OUT_OF_AMMO too)
+static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
+{
+	if (now < w->ra3FireUntil())
+		return 2;
+	switch (w->getStatus())
+	{
+		case PRE_ATTACK: return 1;
+		case BETWEEN_FIRING_SHOTS: return 3;
+		case RELOADING_CLIP: return 5;
+		default: return 0;
+	}
+}
+
+/// (E201) 713310(state, n) for the slot's letter: PREATTACK / FIRING / BETWEEN_FIRING_SHOTS / RELOADING / USING_WEAPON /
+/// FIRING_OR_PREATTACK / FIRING_OR_RELOADING of it off, then n's: 1 PREATTACK, 2 FIRING, 3 BETWEEN_FIRING_SHOTS, 5 RELOADING; not 0:
+/// USING_WEAPON (STAND-IN: no WEAPONSLOTID_0n, the engine has none); 1 / 2 FIRING_OR_PREATTACK; 2 / 5 FIRING_OR_RELOADING. Before it,
+/// 727740 on 1 / 2 when 14 comes on (STAND-IN for 14: no slot in 1 / 2 till now): FIRING_OR_PREATTACK off for every letter
+static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int slot, Int n)
+{
+	static const ModelConditionFlagType PRE[3] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C};
+	static const ModelConditionFlagType FIR[3] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C};
+	static const ModelConditionFlagType BET[3] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
+		MODELCONDITION_BETWEEN_FIRING_SHOTS_C};
+	static const ModelConditionFlagType REL[3] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C};
+	static const ModelConditionFlagType USE[3] = {MODELCONDITION_USING_WEAPON_A, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_USING_WEAPON_C};
+	static const ModelConditionFlagType FOP[3] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+		MODELCONDITION_FIRING_OR_PREATTACK_C};
+	static const ModelConditionFlagType FORL[3] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
+		MODELCONDITION_FIRING_OR_RELOADING_C};
+	if (d == nullptr || slot < 0 || slot >= WEAPONSLOT_COUNT)
+		return;
+	if (n == 1 || n == 2)
+	{
+		Bool on14 = FALSE;
+		for (Int j = 0; j < WEAPONSLOT_COUNT; ++j)
+			if (last[j] == RA3_WSTATE_BASE + 1 || last[j] == RA3_WSTATE_BASE + 2)
+				on14 = TRUE;
+		if (!on14)
+		{
+			ModelConditionFlags all;
+			for (Int j = 0; j < WEAPONSLOT_COUNT; ++j)
+				all.set(FOP[j]);
+			d->clearModelConditionFlags(all);
+		}
+	}
+	ModelConditionFlags clr, set;
+	clr.set(PRE[slot]);
+	clr.set(FIR[slot]);
+	clr.set(BET[slot]);
+	clr.set(REL[slot]);
+	clr.set(USE[slot]);
+	clr.set(FOP[slot]);
+	clr.set(FORL[slot]);
+	if (n == 1)
+		set.set(PRE[slot]);
+	else if (n == 2)
+		set.set(FIR[slot]);
+	else if (n == 3)
+		set.set(BET[slot]);
+	else if (n == 5)
+		set.set(REL[slot]);
+	if (n != 0)
+		set.set(USE[slot]);
+	if (n == 1 || n == 2)
+		set.set(FOP[slot]);
+	if (n == 2 || n == 5)
+		set.set(FORL[slot]);
+	d->clearAndSetModelConditionFlags(clr, set);
+	last[slot] = (Byte)(RA3_WSTATE_BASE + n);
+	static const Bool log = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
+	if (log && obj != nullptr)
+		fprintf(stderr, "[wmc] f%u %u %s slot %c state %d\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (char)('A' + slot), n);
+}
+
+//=============================================================================
 void Object::setFiringConditionForCurrentWeapon() const
 {
+	// OpenCNC (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: 79BDE0's 713310(state, 2), E1) the current weapon's Fire as the original's
+	// table sets it (its letter's seven off, FIRING, USING_WEAPON, FIRING_OR_PREATTACK, FIRING_OR_RELOADING on). =1: as before
+	if (m_drawable && ra3WeaponStateMcOn())
+	{
+		Object *self = const_cast<Object *>(this);
+		ra3ApplyWeaponState(this, m_drawable, self->m_lastWeaponCondition, (Int)m_weaponSet.getCurWeaponSlot(), 2);
+		return;
+	}
 	if (m_drawable)
 	{
 		WeaponSlotType wslot = m_weaponSet.getCurWeaponSlot();
@@ -5422,6 +5520,36 @@ void Object::clearWeaponBonusCondition(WeaponBonusConditionType wst)
 //-------------------------------------------------------------------------------------------------
 void Object::adjustModelConditionForWeaponStatus()
 {
+	// OpenCNC (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: R47A-20 713310, E1 + E2) each slot's weapon (attacking or not, current or
+	// not: every weapon's machine runs, 7AD200 step 4) gets its letter's model conditions when it enters a state (ra3ApplyWeaponState),
+	// here at the frame's end (PHASE_FINAL) for those its machine entered this frame: Ready 0, PreFire 1, Fire 2, CoolDown / the Fire's
+	// end 3, Reload 5. GGC_RA3_WEAPON_STATE_MC_OLD=1: as before (Generals': the current weapon's, none when not attacking)
+	if (m_drawable && ra3WeaponStateMcOn())
+	{
+		const UnsignedInt nowMc = TheGameLogic->getFrame();
+		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		{
+			const Weapon *w = m_weaponSet.getWeaponInWeaponSlot((WeaponSlotType)i);
+			if (!w)
+			{
+				m_lastWeaponCondition[i] = WSF_NONE;
+				continue;
+			}
+			m_drawable->updateDrawableClipStatus(w->getRemainingAmmo(), w->getClipSize(), w->getWeaponSlot());
+			Int n = ra3WeaponStateOf(w, nowMc);
+			// (E201 e201ca2) a PreFire over with its shot not fired yet stays in PreFire (the original goes PreFire -> Fire, no Ready
+			// between: our status says ready once the aiming time is over)
+			if (n == 0 && w->isRA3PreFired() && m_lastWeaponCondition[i] == (Byte)(RA3_WSTATE_BASE + 1))
+				n = 1;
+			if (m_lastWeaponCondition[i] == (Byte)(RA3_WSTATE_BASE + n))
+				continue;
+			ra3ApplyWeaponState(this, m_drawable, m_lastWeaponCondition, i, n);
+			// (the drawing, as before) the PreFire's animation over the time it takes
+			if (n == 1 && w->getPreAttackFinishedFrame() > nowMc)
+				m_drawable->setAnimationLoopDuration(w->getPreAttackFinishedFrame() - nowMc);
+		}
+		return;
+	}
 	UnsignedInt now = TheGameLogic->getFrame();
 
 	for (int i = 0; i < WEAPONSLOT_COUNT; ++i)

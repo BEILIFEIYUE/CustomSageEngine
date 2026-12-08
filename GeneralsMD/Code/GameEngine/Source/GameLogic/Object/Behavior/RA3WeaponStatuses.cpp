@@ -41,6 +41,7 @@
 #include "Common/Energy.h"
 #include "GameLogic/PartitionManager.h"	// (4C: the friends in NotifyRadius)
 #include "GameLogic/Weapon.h"
+#include "GameClient/Drawable.h"	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON: AIM_HIGH as it is)
 #include "GameLogic/Damage.h"	// (rules 4, E187 12-07, NBM-6: the HitReactionBehavior's hit)
 #include "GameLogic/RA3Orders.h"	// (NBM-6: GoIdleWhenDamaged's command)
 #include "Common/GlobalData.h"	// (NBM-6: m_ra3Only)
@@ -193,6 +194,12 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3HitRotate", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitRotate) },
 		{ "RA3HitIgnoreIdle", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitIgnoreIdle) },
 		{ "RA3HitGoIdle", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3HitGoIdle) },
+		// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON) its AimWeapon (the importer: ra3AimWeaponLines)
+		{ "RA3AimWeapon", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3Aim) },
+		{ "RA3AimLow", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AimLow) },
+		{ "RA3AimHigh", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AimHigh) },
+		{ "RA3AimNear", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AimNear) },
+		{ "RA3AimFar", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AimFar) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -448,6 +455,12 @@ void RA3WeaponStatuses::onObjectCreated()
 	if (hasCharge(getObject()))
 		chargeReset(getObject());
 	// OpenCNC (rules 4, E148 12-05, 4C) an initiator's update runs every frame (7C4400 returns 1 on every path)
+	// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON) an AimWeapon looks from the next frame (STAND-IN: the original's first look E0)
+	if (getRA3WeaponStatusesModuleData()->m_ra3Aim && ra3AimWeaponOn())
+	{
+		m_ra3AimDue = TheGameLogic->getFrame() + 1;
+		TheGameLogic->friend_awakenUpdateModule(getObject(), this, m_ra3AimDue);
+	}
 	if (ra3Notifies())
 		TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame() + 1);
 }
@@ -893,6 +906,8 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 		first = m_ra3MonitorDue;
 	if (m_ra3HitUntil != 0 && m_ra3HitUntil < first)	// (rules 4, E187 12-07, NBM-6) the HitReactionBehavior's wake at its until too
 		first = m_ra3HitUntil;
+	if (m_ra3AimDue != 0 && m_ra3AimDue < first)	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON) the AimWeapon's look too
+		first = m_ra3AimDue;
 	return first;
 }
 
@@ -1038,6 +1053,50 @@ void RA3WeaponStatuses::ra3HitReaction(Object *obj, const DamageInfo *damageInfo
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, MC-1) the timed model conditions whose end has come: off */
+/** OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON): see the header */
+Bool RA3WeaponStatuses::ra3AimWeaponOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AIM_WEAPON_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/** OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1; 7020E0, E1 (r47_result_A-cont 6-3)) AimWeaponBehavior's update: the target
+	(the AI's victim, else the place it attacks; none: the five off), its slope dz / max(the horizontal distance, 10): above
+	AimHighThreshold AIM_HIGH, else not (STAND-IN: AIM_LOW / AIM_STRAIGHT / AIM_NEAR / AIM_FAR the engine has not got: not set, no Red
+	Alert 3 state reads them, E2); again in trunc(15 x 0.5) = 7 frames */
+UnsignedInt RA3WeaponStatuses::ra3AimStep()
+{
+	Object *obj = getObject();
+	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const AIUpdateInterface *ai = obj->getAI();
+	const Coord3D *at = nullptr;
+	if (ai != nullptr)
+		at = ai->getCurrentVictim() != nullptr ? ai->getCurrentVictim()->getPosition() : ai->getCurrentVictimPos();
+	Bool high = FALSE;
+	Real slope = 0.0f;
+	if (at != nullptr)
+	{
+		const Coord3D *own = obj->getPosition();
+		const Real dx = at->x - own->x, dy = at->y - own->y;
+		Real flat = sqrtf(dx * dx + dy * dy);
+		if (flat < 10.0f)
+			flat = 10.0f;
+		slope = (at->z - own->z) / flat;
+		high = slope > d->m_ra3AimHigh;
+	}
+	const Bool was = obj->getDrawable() != nullptr && obj->getDrawable()->getModelConditionFlags().test(MODELCONDITION_AIM_HIGH);
+	if (high && !was)
+		obj->setModelConditionState(MODELCONDITION_AIM_HIGH);
+	else if (!high && was)
+		obj->clearModelConditionState(MODELCONDITION_AIM_HIGH);
+	static const Bool log = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
+	if (log && high != was)
+		fprintf(stderr, "[wmc] f%u %u %s AIM_HIGH %s (slope %.3f)\n", now, (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
+			high ? "on" : "off", slope);
+	return now + 7;
+}
+
 UpdateSleepTime RA3WeaponStatuses::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -1060,6 +1119,15 @@ UpdateSleepTime RA3WeaponStatuses::update()
 	// (a hit later in this frame reacts again). STAND-IN: at this module's place in the frame, not the original module's own (E0)
 	if (m_ra3HitUntil != 0 && m_ra3HitUntil <= now)
 		m_ra3HitUntil = 0;
+	// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1; 7020E0, E1) the AimWeapon's look (each 7 frames). STAND-IN: at this module's
+	// place in the frame, not the original module's own (E0)
+	if (m_ra3AimDue != 0 && m_ra3AimDue <= now)
+		m_ra3AimDue = ra3AimStep();
+	if (m_timedConditions.empty() && m_timedStatuses.empty() && m_ra3AimDue != 0)	// (E201) then due again as nextDue says
+	{
+		const UnsignedInt due = nextDue(0xFFFFFFFFu);
+		return notify ? UPDATE_SLEEP_NONE : due > now ? UPDATE_SLEEP(due - now) : UPDATE_SLEEP_NONE;
+	}
 	if (m_timedConditions.empty() && m_timedStatuses.empty() && m_ra3HitUntil != 0)	// (NBM-6) then due again as nextDue says
 	{
 		const UnsignedInt due = nextDue(0xFFFFFFFFu);
@@ -1118,6 +1186,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		next = m_ra3MonitorDue;
 	if (m_ra3HitUntil != 0 && (next == 0 || m_ra3HitUntil < next))	// (rules 4, E187 12-07, NBM-6) its until
 		next = m_ra3HitUntil;
+	if (m_ra3AimDue != 0 && (next == 0 || m_ra3AimDue < next))	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON) its look
+		next = m_ra3AimDue;
 	return notify ? UPDATE_SLEEP_NONE : next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;	// (E148 12-05, 4C: notify)
 }
 
@@ -1146,7 +1216,7 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 11;	// (rules 4, E187 12-07, the damage package NBM-6: 11, the HitReactionBehavior's until; before it: 10 = (rules 4, E178 12-06, R44C-7: 10, the protector list; before it: 9 (E154 12-06, the package 10D: the OCLMonitorUpdate's watch))
+	XferVersion currentVersion = 12;	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON: 12, the AimWeapon's next look; before it: rules 4, E187 12-07, the damage package NBM-6: 11, the HitReactionBehavior's until; before it: 10 = (rules 4, E178 12-06, R44C-7: 10, the protector list; before it: 9 (E154 12-06, the package 10D: the OCLMonitorUpdate's watch)))
 	// (version 8:	// (rules 4, E151 12-05, XP-3 / XP-4: 8, the experience tracker's Red Alert 3 part; before: (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist)))
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1233,6 +1303,8 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_ra3HitUntil );
 		xfer->xferBool( &m_ra3HitKeepTurn );
 	}
+	if (version >= 12)	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON)
+		xfer->xferUnsignedInt( &m_ra3AimDue );
 }
 
 //-------------------------------------------------------------------------------------------------

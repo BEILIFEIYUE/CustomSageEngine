@@ -177,8 +177,15 @@ public:
 			// request, no shot this frame (RA3LosShot::blocks). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
 			if ( RA3LosShot::blocks( obj, victim, obj->getCurrentWeapon() ) )
 				return STATE_CONTINUE;
+			// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in its
+			// Reload: no request (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
+			if ( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3InterleaveHolds( obj ) )
+				return STATE_CONTINUE;
 			if ( Weapon *weapon = obj->getCurrentWeapon() )
 				weapon->ra3NoteRequest();
+			// (E201, INTERLEAVE_NEXTFRAME) its request new this frame: the shot the next
+			if ( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3InterleaveFresh( obj ) )
+				return STATE_CONTINUE;
 			(void)AIAttackFireWeaponState::update();
 		}
 		return STATE_CONTINUE;
@@ -869,11 +876,15 @@ static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Obj
 		if ( weapon->getStatus() == PRE_ATTACK )
 			return;
 	}
-	obj->setFiringConditionForCurrentWeapon();
+	if ( !Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+		obj->setFiringConditionForCurrentWeapon();
 	if ( victim != nullptr )
 		obj->fireCurrentWeapon( victim );
 	else
 		obj->fireCurrentWeapon( pos );
+	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
+	if ( Weapon::ra3FireMcAfter( obj ) )
+		obj->setFiringConditionForCurrentWeapon();
 	turret->notifyFired();
 }
 
@@ -1587,6 +1598,11 @@ StateReturnType TurretAIAimTurretState::update()
 		// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) an object target's view blocked: no request,
 		// it keeps aiming (RA3LosShot::blocks; the turret's target object, as the range test's). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
 		if (ra3WeaponPermit(obj) && targetType == TARGET_OBJECT && RA3LosShot::blocks(obj, enemyForDistanceCheckOnly, curWeapon))
+			return STATE_CONTINUE;
+		// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16 999 14187-14197 no 759DF0 while it reloads,
+		// E3) an interleaved slot's weapon in its Reload: no request, no permit (so none the frame before its Ready: the shot a frame
+		// later than a weapon not interleaved, R47T3-14 +1). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
+		if (ra3WeaponPermit(obj) && curWeapon->ra3InterleaveHolds(obj))
 			return STATE_CONTINUE;
 		if (ra3WeaponPermit(obj) && !ra3AimPermits(curWeapon, turret->m_ra3PermitFrame, turret->m_ra3FireOnEntry))
 		{

@@ -1,0 +1,88 @@
+# slots_mc_javelin (E201 12-07; the 12-07 order's 8b-2, the weapons small package's model conditions part: the 12-07 package survey in claude_docs
+# 8b). Rules 4, as the original: GGC_RA3_WEAPON_STATE_MC_OLD (R47A-20 713310 and its tables, E1 + E2: each weapon's letter set on its
+# state's entry; FIRING_OR_RELOADING in Fire and Reload, not in a CoolDown; FIRING_OR_PREATTACK in PreFire and Fire), GGC_RA3_ENGAGED_MC_OLD
+# (R47A-21 7215B0, E2; E3 the coil's ENGAGED ~30 frames after its attack), GGC_RA3_AIM_WEAPON_OLD (MCB1-1 7020E0 E1 + E2: only the
+# Javelin's and the Flak trooper's AimWeapon set AIM_HIGH in the logic, by the slope to the target, each 7 frames), GGC_RA3_FIRE_MC_AFTER_OLD
+# (R48A-21 79BDE0, E1: the firing condition after the shot; the shots' CRC only). The condition checks read the object's own model
+# conditions (the logic's; the drawing's derived ones are not looked at): o (all =1) never has FIRING_OR_*, ENGAGED nor AIM_HIGH of its own.
+# j1 Javelin and f1 Flak trooper at a Kirov (AIM_HIGH), v1 IFV at a Kirov (no AimWeapon: never), j2 Javelin and f2 Flak trooper at an
+# enemy construction yard (the weapon states, ENGAGED; stopped at t 150: ENGAGED off 30 frames after its weapon is back to Ready).
+# The frames: E201's calibration e201ca2 ([wmc] log, GGC_RA3_WEAPON_MC_LOG=1).
+# Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn j1 me AlliedAntiVehicleInfantry near start -420 -300 facing 0
+0: spawn k1 enemy SovietBomberAircraft near j1 150 0 facing 180
+0: spawn f1 me SovietAntiVehicleInfantry near start -420 -600 facing 0
+0: spawn k2 enemy SovietBomberAircraft near f1 150 0 facing 180
+0: spawn v1 me AlliedAntiAirVehicleTech1 near start -420 -900 facing 0
+0: spawn k3 enemy SovietBomberAircraft near v1 150 0 facing 180
+0: spawn j2 me AlliedAntiVehicleInfantry near start -420 300 facing 0
+0: spawn y2 enemy SovietConstructionYard near j2 150 0 facing 180
+0: spawn f2 me SovietAntiVehicleInfantry near start -420 600 facing 0
+0: spawn y3 enemy SovietConstructionYard near f2 150 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+4: k1 stop
+4: k2 stop
+4: k3 stop
+4: y2 stop
+4: y3 stop
+8: measure j1 vs k1
+8: measure f1 vs k2
+8: measure v1 vs k3
+8: measure j2 vs y2
+8: measure f2 vs y3
+10: j1 attack k1
+10: f1 attack k2
+10: v1 attack k3
+10: j2 attack y2
+10: f2 attack y3
+every 15: within 10 260 report j1 f1 v1 j2 f2
+# AIM_HIGH: the AimWeapon's (j1, f1 at the Kirovs), none for a ground target (j2) or without an AimWeapon (v1)
+60: ifr4new GGC_RA3_AIM_WEAPON_OLD expect j1 condition AIM_HIGH
+60: ifr4old GGC_RA3_AIM_WEAPON_OLD expect j1 nocondition AIM_HIGH
+60: ifr4new GGC_RA3_AIM_WEAPON_OLD expect f1 condition AIM_HIGH
+60: ifr4old GGC_RA3_AIM_WEAPON_OLD expect f1 nocondition AIM_HIGH
+60: expect j2 nocondition AIM_HIGH
+60: expect v1 nocondition AIM_HIGH
+120: expect v1 nocondition AIM_HIGH
+# ENGAGED in the logic while it uses its weapon
+60: ifr4new GGC_RA3_ENGAGED_MC_OLD expect j2 condition ENGAGED
+60: ifr4old GGC_RA3_ENGAGED_MC_OLD expect j2 nocondition ENGAGED
+60: ifr4new GGC_RA3_ENGAGED_MC_OLD expect f2 condition ENGAGED
+60: ifr4old GGC_RA3_ENGAGED_MC_OLD expect f2 nocondition ENGAGED
+# the old way has no FIRING_OR_* of its own (the drawing derives them)
+60: ifr4old GGC_RA3_WEAPON_STATE_MC_OLD expect j2 nocondition FIRING_OR_PREATTACK_A|FIRING_OR_RELOADING_A|FIRING_OR_PREATTACK_B|FIRING_OR_RELOADING_B
+90: ifr4old GGC_RA3_WEAPON_STATE_MC_OLD expect f2 nocondition FIRING_OR_PREATTACK_A|FIRING_OR_RELOADING_A|FIRING_OR_PREATTACK_B|FIRING_OR_RELOADING_B
+# the new way's states (frames from the calibration's [wmc] log, e201ca2: the scenario's t = the logic frame - 2): j2 in its first
+# Fire (logic f22..29: FIRING + both FIRING_OR_* + USING_WEAPON); f2 in its first Reload (logic f21..32: RELOADING + FIRING_OR_RELOADING,
+# no FIRING_OR_PREATTACK). (No CoolDown, state 3, in any of these units' cycles: their Fire's end goes to Reload or Ready.)
+23: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition FIRING_A|FIRING_B
+23: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition FIRING_OR_PREATTACK_A|FIRING_OR_PREATTACK_B
+23: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition FIRING_OR_RELOADING_A|FIRING_OR_RELOADING_B
+23: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition USING_WEAPON_A|USING_WEAPON_B
+25: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect f2 condition RELOADING_A|RELOADING_B
+25: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect f2 condition FIRING_OR_RELOADING_A|FIRING_OR_RELOADING_B
+25: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect f2 nocondition FIRING_OR_PREATTACK_A|FIRING_OR_PREATTACK_B
+# stopped: ENGAGED kept 30 frames after its weapon is back to Ready (j2: Ready at logic f158, ENGAGED off at f188; those two lines with WEAPON_STATE_MC new too: its USING_WEAPON), then off; AIM_HIGH
+# off at the AimWeapon's next look (j1: on at logic f52, off at f157, the 7-frame looks)
+150: j2 stop
+150: f2 stop
+150: j1 stop
+183: ifr4new GGC_RA3_ENGAGED_MC_OLD ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition ENGAGED
+190: ifr4new GGC_RA3_ENGAGED_MC_OLD ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 nocondition ENGAGED
+151: ifr4new GGC_RA3_AIM_WEAPON_OLD expect j1 condition AIM_HIGH
+160: ifr4new GGC_RA3_AIM_WEAPON_OLD expect j1 nocondition AIM_HIGH
+250: expect j2 nocondition ENGAGED
+250: expect j1 nocondition AIM_HIGH
+250: expect j1 shots > 0
+250: expect f1 shots > 0
+250: expect v1 shots > 0
+250: expect j2 shots > 0
+250: expect f2 shots > 0
+250: expect j1 shots = 28   # (e201ca2: alike in d, o and each switch alone)
+250: expect j2 shots = 15
+251: quit

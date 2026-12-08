@@ -500,6 +500,8 @@ public:
 	Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const { return m_weaponSet.getWeaponInWeaponSlot(wslot); }
 	/// OpenCNC: Red Alert 3's weapon slots that fire besides the current weapon (WeaponSet::fireIndependentWeapons)
 	UnsignedInt getIndependentWeaponSlots() const { return m_weaponSet.getIndependentSlots(); }
+	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its weapon set has AllowInterleavedFiring (Weapon::ra3InterleaveHolds)
+	Bool isRA3InterleavedFiring() const { return m_weaponSet.isRA3InterleavedFiring(); }
 	void fireIndependentWeapons(Object *victim) { m_weaponSet.fireIndependentWeapons(this, victim); }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet.getNthCommandSourceMask( wSlot ); }
 

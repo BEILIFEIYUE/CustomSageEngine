@@ -5603,6 +5603,12 @@ StateReturnType AIAttackAimAtTargetState::update()
 			{
 				return STATE_CONTINUE;
 			}
+			// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in
+			// its Reload: no request, no permit (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3InterleaveHolds(source))
+			{
+				return STATE_CONTINUE;
+			}
 			// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
 			else if (ra3WeaponPermit(source) &&
 			         !ra3AimPermits(source->getCurrentWeapon(), sourceAI->ra3AimPermitFrame(), sourceAI->ra3AimFireOnEntry()))
@@ -5832,7 +5838,8 @@ StateReturnType AIAttackFireWeaponState::update()
 		m_att->ra3NotePermitted();
 
 	// must adjust the state BEFORE calling fireWeapon, for FX to work correctly...
-	obj->setFiringConditionForCurrentWeapon();
+	if (!Weapon::ra3FireMcAfter(obj))	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+		obj->setFiringConditionForCurrentWeapon();
 
 	if (m_att->isAttackingObject())
 	{
@@ -5913,6 +5920,9 @@ StateReturnType AIAttackFireWeaponState::update()
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IGNORING_STEALTH ) );
 	}
 
+	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
+	if (Weapon::ra3FireMcAfter(obj))
+		obj->setFiringConditionForCurrentWeapon();
 	m_att->notifyFired();
 
 	return ra3AttackDone(getMachineOwner(), __LINE__);

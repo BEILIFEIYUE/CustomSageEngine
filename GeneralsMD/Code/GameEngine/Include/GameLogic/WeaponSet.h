@@ -275,6 +275,8 @@ public:
 	/// OpenCNC: the slots that fire besides the current weapon (the weapon set's IndependentSlots: Red Alert 3's
 	/// weapon slots fire at the same time); each one that is ready and can reach the victim fires at it
 	UnsignedInt getIndependentSlots() const;
+	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its template set has AllowInterleavedFiring (NoInterleavedFiring not set)
+	Bool isRA3InterleavedFiring() const { return m_curWeaponTemplateSet != nullptr && !m_curWeaponTemplateSet->isNoInterleavedFiring(); }
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);

@@ -4665,6 +4665,29 @@ static void ra3HitReactionLines(std::string &behaviors, const TokenObject &t)
 		}
 }
 
+/// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1; 7020E0, E1) a Red Alert 3 or Uprising GameObject's AimWeapon
+/// (AimWeaponBehaviorModuleData: the Javelin's, the Flak trooper's), kept by its RA3WeaponStatuses (no module of its own: the pool table
+/// stays 790): RA3AimWeapon and its four values as the data holds them (the XSD's defaults -0.4 / 0.4 / 0 / 0; both of the data's take
+/// them, E2); read only under rules 4 (GGC_RA3_AIM_WEAPON_OLD). Appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3AimWeaponLines(std::string &behaviors, const TokenObject &t)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("AimWeaponBehavior"))
+		{
+			behaviors += "    RA3AimWeapon = Yes\n";
+			behaviors += "    RA3AimLow = " + rawNum(m.getFloat("AimLowThreshold", -0.4)) + "\n";
+			behaviors += "    RA3AimHigh = " + rawNum(m.getFloat("AimHighThreshold", 0.4)) + "\n";
+			behaviors += "    RA3AimNear = " + rawNum(m.getFloat("AimNearDistance", 0)) + "\n";
+			behaviors += "    RA3AimFar = " + rawNum(m.getFloat("AimFarDistance", 0)) + "\n";
+			return;
+		}
+}
+
 /// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) a SecondaryDamageTracker EffectInfo's
 /// entering effects the tracker did not take before: OnEnterCancelSpecialAbilities (" CANCEL") and Options DIE_ON_ENTER (its bit 0:
 /// " DIE"); read under rules 4 only (GGC_RA3_SDT_ENTER_OLD). Appended to the Effect line. Not inlined (Importer::object's frame)
@@ -8829,6 +8852,7 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    Initial =" + initial + "\n";
 		ra3MonitorLines(behaviors, t);	// (rules 4, E154 12-06, the package 10D: BHR-11) its OCLMonitorUpdate
 		ra3HitReactionLines(behaviors, t);	// (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior
+		ra3AimWeaponLines(behaviors, t);	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1) its AimWeapon
 		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11, R45A-13; 7AAD90, E1) its InvalidTargetsDeathUpdate (InvalidStatus):
 		// kept by this module (no module of its own: the pool table stays 790); read only under rules 4 (GGC_RA3_PP_BEACONDEATH_OLD)
 		for (const TokenObject &m : t.list("Behaviors"))

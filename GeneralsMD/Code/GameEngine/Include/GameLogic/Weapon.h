@@ -901,6 +901,18 @@ public:
 	/// (RA3Push::stillMoving with lv1: only turning is not moving). GGC_RA3_FIREMOVE_OLD=1: never
 	Bool ra3MoveGateBlocks(const Object *owner) const;
 	static Bool ra3FireMoveOn();	///< (E145 12-04) rules 4 unless GGC_RA3_FIREMOVE_OLD=1 (WPN-1)
+	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) TRUE when no fire request is noted for
+	/// this weapon now: its owner's own, in a weapon set with AllowInterleavedFiring, Red Alert 3's times, reloading (after its shot's
+	/// Fire): 78B5F0 does not pick a weapon in its Reload, so 759DF0 is not asked. GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: never
+	Bool ra3InterleaveHolds(const Object *owner) const;
+	/// (E201, INTERLEAVE_NEXTFRAME) TRUE when such a weapon, ready, has a request new this frame (none the frame before): its Ready sees
+	/// it the next frame (7AD200 sets the request after the machines), so no shot now. Call after ra3NoteRequest
+	Bool ra3InterleaveFresh(const Object *owner) const;
+	/// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) TRUE: the firing model condition after the shot (the
+	/// shot's launch bones in the state before it). A Red Alert 3 object of rules 4, GGC_RA3_FIRE_MC_AFTER_OLD not 1
+	static Bool ra3FireMcAfter(const Object *owner);
+	/// (E201, WEAPON_STATE_MC) the frame its last shot's FiringDuration ends (its Fire state: now before it)
+	UnsignedInt ra3FireUntil() const { return m_ra3FireUntil; }
 	/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 747810, E1) the contact point on victim chosen now (a logic
 	/// random number for a structure / IMMOBILE / one with points: ra3PickContactPoint) and kept for it; called at the times its
 	/// ReAcquireDetailType says (and on another target, all of them). GGC_RA3_REACQUIRE_OLD=1: nothing (the projectile chooses)

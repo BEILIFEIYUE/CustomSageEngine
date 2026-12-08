@@ -1277,6 +1277,23 @@ const RestPose *logicPose(const DrawStates &ds, const ModelState &ms, const Mode
 	return framePose(ms.container, ds.anims[as].anims[0].anim, ds.anims[as].pristineFrame);
 }
 
+/// (rules 4, E201 12-07, 8b-2) the switches of the logic's own model conditions (logicAnimConditions): rules 4, the switch not 1
+static bool ra3OwnWeaponStateOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_MC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+static bool ra3OwnEngagedOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENGAGED_MC_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+static bool ra3OwnAimOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AIM_WEAPON_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 /// (rules 4, E148 12-05, DRW-1 / DRW-5; a1 cal: the Javelin fired in its default state) the conditions the logic's animation state is
 /// picked by: the drawable's with Red Alert 3's own derived from them as the draw takes them (Drawable::getDrawConditions:
 /// FIRING_OR_PREATTACK_x, FIRING_OR_RELOADING_x, ENGAGED, AIM_HIGH, the turns...; the original's are real model conditions), but
@@ -1288,6 +1305,26 @@ ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditi
 	ModelConditionFlags now = draw->getDrawConditions();
 	if (!condition.test(MODELCONDITION_SELECTED))
 		now.set(MODELCONDITION_SELECTED, 0);
+	// OpenCNC (rules 4, E201 12-07, 8b-2: R47A-20..22 M-c, MCB1-1) those the original's logic sets itself, the object's own, not the
+	// drawing's: FIRING_OR_PREATTACK_x / FIRING_OR_RELOADING_x as 713310 sets them (GGC_RA3_WEAPON_STATE_MC_OLD), ENGAGED as 7215B0
+	// (GGC_RA3_ENGAGED_MC_OLD), AIM_HIGH as AimWeaponBehavior 7020E0 (GGC_RA3_AIM_WEAPON_OLD: only the Javelin's and the Flak trooper's);
+	// each =1: the drawing's, as before. STAND-IN: the drawing's other conditions (the turns, ACCELERATE, the doors, AFFECTED_BY_EMP,
+	// the ore amounts) kept (which of them the original's logic sets E0)
+	{
+		const ModelConditionFlags &own = draw->getModelConditionFlags();
+		if (ra3OwnWeaponStateOn())
+		{
+			static const ModelConditionFlagType OWN[6] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+				MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
+				MODELCONDITION_FIRING_OR_RELOADING_C};
+			for (int k = 0; k < 6; ++k)
+				now.set(OWN[k], own.test(OWN[k]) ? 1 : 0);
+		}
+		if (ra3OwnEngagedOn())
+			now.set(MODELCONDITION_ENGAGED, own.test(MODELCONDITION_ENGAGED) ? 1 : 0);
+		if (ra3OwnAimOn())
+			now.set(MODELCONDITION_AIM_HIGH, own.test(MODELCONDITION_AIM_HIGH) ? 1 : 0);
+	}
 	return stateConditions(now);
 }
 

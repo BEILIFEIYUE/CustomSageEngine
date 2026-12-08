@@ -7,6 +7,8 @@
 # and does no harm to g1 after it starts: the g1 expectations fail); GGC_RA3_ATTACK_OLD=1: Generals' AIAttackState.
 # Expectations: ours, set from F3-1's first native run (f3fl, 2026-11-05; no original recording of this): h1 follows g1
 # 190 behind at its speed and hits it on the move from 75 on; g1 (400) gone at 135.
+# (E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 / R48T-16 / R48T-17) the Hammer's interleaved slot asks no fire request while it
+# reloads: each shot a frame later than before (the original's 999); at 150 g1 has 15 left (3.75 %), h1 still chasing (e201ca3)
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as attack_obj.txt); without graphics.
 timebase: 15
 messages: on
@@ -21,6 +23,8 @@ every 15: report h1 g1
 105: expect h1 status MATCH_TARGETS_SPEED
 105: expect h1 moved > 100
 120: expect g1 healthpct < 50
-150: expect g1 gone
-150: expect h1 nostatus MATCH_TARGETS_SPEED
+150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 gone
+150: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 healthpct < 5
+150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 nostatus MATCH_TARGETS_SPEED
+150: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 status MATCH_TARGETS_SPEED
 151: quit

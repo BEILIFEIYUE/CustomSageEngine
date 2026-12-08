@@ -8,6 +8,8 @@
 # import puts it in the turret's PRIMARY slot; RA3HardpointWeapons takes it off the turret).
 # GGC_RA3_TURRET_BUSY_OLD=1 GGC_RA3_TURRET_HARDPOINT_OLD=1: as before: the turrets turn to the targets and fire (lines
 # 33-36, 40, 41, 43 fail); GGC_RA3_TURRET_HARDPOINT_OLD=1 alone: the harpoon waits for the turret's recentring (line 42 fails).
+# (E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 / R48T-16 / R48T-17) the Hammer's interleaved slot asks no request while the beam
+# reloads after the toggle: its first shot at the press + 16 (the original's 1001), a frame after before: t1 still 480 at 25 (e201ca3)
 # Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
@@ -37,7 +39,9 @@ every 5: report hm t1 ap t2
 19: expect t1 health = 480
 # (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the Hammer's beam reloaded at its toggle (10): its first damage at 24 (before: 20); the ifr4old lines: the values before, GGC_RA3_TOGGLE_RELOAD_OLD=1)
 21: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect t1 health < 480
-25: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect t1 health < 480
+25: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect t1 health < 480
+25: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect t1 health = 480
+26: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect t1 health < 480
 # the Apocalypse: the body turns (to 88 by 19: its aim, 2 degrees), the harpoon's first hit at 21, the turret back at 0
 # by 51 (as before: the turret turned to 66 and fired the harpoon at 17, the body stayed at 24)
 19: expect ap facing > 80

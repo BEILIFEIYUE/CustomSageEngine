@@ -2300,8 +2300,16 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// (no PreFire, no shot) this frame (losShotBlocks). =1: as before
 	if ( victim && losShotBlocks( obj, victim, weapon ) )
 		return;
+	// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in its
+	// Reload is not picked: no request (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
+	if ( weapon->ra3InterleaveHolds( obj ) )
+		return;
 	weapon->ra3NoteRequest();	// (round 24 D 24.7 (a): 759DF0 held, in any weapon state)
 	if ( weapon->getStatus() != READY_TO_FIRE )
+		return;
+	// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: 7AD200 sets the request after the machines, E1) an interleaved slot's
+	// request new this frame: its Ready sees it the next frame. GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
+	if ( weapon->ra3InterleaveFresh( obj ) )
 		return;
 	if ( victim && weapon->ra3WantsPreFire( victim ) )
 	{
@@ -2312,11 +2320,15 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 		if ( weapon->getStatus() == PRE_ATTACK )
 			return;
 	}
-	obj->setFiringConditionForCurrentWeapon();
+	if ( !Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+		obj->setFiringConditionForCurrentWeapon();
 	if ( victim )
 		obj->fireCurrentWeapon( victim );
 	else
 		obj->fireCurrentWeapon( pos );
+	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
+	if ( Weapon::ra3FireMcAfter( obj ) )
+		obj->setFiringConditionForCurrentWeapon();
 }
 
 /// 601580 with its argument 1 (92's virtual +0x44, which 7F4650 calls with 1; IDA round 22 A 22.1.7 / change 8,

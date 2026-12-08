@@ -96,6 +96,13 @@ public:
 	Bool m_ra3HitRotate = FALSE;	///< RotateToSourceWhenDamaged
 	Bool m_ra3HitIgnoreIdle = FALSE;	///< RotateToSourceIgnoreIdleCheck
 	Bool m_ra3HitGoIdle = FALSE;	///< GoIdleWhenDamaged
+	// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1; 7020E0, E1) its AimWeapon's data (the Javelin's, the Flak trooper's), kept by
+	// this module (no module of its own: the pool table stays 790); read only under rules 4 (GGC_RA3_AIM_WEAPON_OLD). The XSD's defaults
+	Bool m_ra3Aim = FALSE;	///< it has an AimWeapon (AimWeaponBehaviorModuleData)
+	Real m_ra3AimLow = -0.4f;	///< AimLowThreshold (AIM_LOW: the engine has none, not used)
+	Real m_ra3AimHigh = 0.4f;	///< AimHighThreshold
+	Real m_ra3AimNear = 0.0f;	///< AimNearDistance (AIM_NEAR: the engine has none, not used)
+	Real m_ra3AimFar = 0.0f;	///< AimFarDistance (AIM_FAR: the engine has none, not used)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -240,4 +247,7 @@ private:
 	UnsignedInt m_ra3TurnedFrame = 0;
 	UnsignedInt m_ra3HitUntil = 0;	///< (rules 4, E187 12-07, NBM-6: HitReactionBehavior +0x2C) ra3HitReaction's until (saved, version 11; not in the CRC)
 	Bool m_ra3HitKeepTurn = FALSE;	///< (rules 4, E187 12-07, NBM-6) ra3HitReaction turned it: kept through the idle's first update once (saved, version 11)
+	UnsignedInt m_ra3AimDue = 0;	///< (rules 4, E201 12-07, 8b-2 AIM_WEAPON) the frame its AimWeapon looks next (0: none; saved, version 12)
+	UnsignedInt ra3AimStep();	///< (E201) 7020E0: AIM_HIGH on / off by the AI's target; the frame it is due again
+	static Bool ra3AimWeaponOn();	///< (E201) a Red Alert 3 game of rules 4, GGC_RA3_AIM_WEAPON_OLD not 1
 };

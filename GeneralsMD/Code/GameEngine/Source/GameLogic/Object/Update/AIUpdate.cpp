@@ -1819,6 +1819,14 @@ static void surveyStuck(const Object *obj, Path *path, Bool blocked, Bool retry,
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E201 12-07, 8b-2 ENGAGED_MC: R47A-21 7215B0, E2 + XSD) a Red Alert 3 game of rules 4, GGC_RA3_ENGAGED_MC_OLD not 1
+static Bool ra3EngagedMcOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGAGED_MC_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 UpdateSleepTime AIUpdateInterface::update()
 {
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing's other module): asleep, its machine
@@ -2138,6 +2146,56 @@ UpdateSleepTime AIUpdateInterface::update()
 		// it's STATE_CONTINUE, STATE_SUCCESS, or STATE_FAILURE,
 		// any of which will probably require next frame
 		subMachineSleep = UPDATE_SLEEP_NONE;
+	}
+
+	// OpenCNC (rules 4, E201 12-07, 8b-2 ENGAGED_MC: R47A-21 7215B0, E2; E3: the coil's ENGAGED ~30 frames after its attack's end) the
+	// AI's ENGAGED (67): off -> on when the object has USING_WEAPON_A..C or IS_ENGAGED (147), its timer now + EngagedStateTimeout (30:
+	// the XSD's, no object sets it, E2); on -> its timer again while so, or ATTACKING within MaxDistanceForEngaged (150, the same) of its
+	// victim (STAND-IN: 70D500's two ends E0; ours the victim, 2D centres), else off at its timer (721712), the AI awake till then.
+	// GGC_RA3_ENGAGED_MC_OLD=1: none (the drawing's ATTACKING -> ENGAGED only, as before)
+	if (ra3EngagedMcOn() && getObject()->getDrawable() != nullptr)
+	{
+		static const Int engagedStatus = RA3WeaponStatuses::statusIndex("IS_ENGAGED");
+		static const UnsignedInt ENGAGED_TIMEOUT = 30;
+		static const Real ENGAGED_DISTANCE = 150.0f;
+		Object *me = getObject();
+		const UnsignedInt nowEg = TheGameLogic->getFrame();
+		const ModelConditionFlags &mc = me->getDrawable()->getModelConditionFlags();
+		const Bool usingWeapon = mc.test(MODELCONDITION_USING_WEAPON_A) || mc.test(MODELCONDITION_USING_WEAPON_B) ||
+			mc.test(MODELCONDITION_USING_WEAPON_C) || (engagedStatus >= 0 && RA3WeaponStatuses::isOn(me, engagedStatus));
+		static const Bool egLog = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
+		if (!mc.test(MODELCONDITION_ENGAGED))
+		{
+			if (usingWeapon)
+			{
+				me->setModelConditionState(MODELCONDITION_ENGAGED);
+				m_ra3EngagedUntil = nowEg + ENGAGED_TIMEOUT;
+				if (egLog)
+					fprintf(stderr, "[wmc] f%u %u %s ENGAGED on\n", nowEg, (unsigned)me->getID(), me->getTemplate()->getName().str());
+			}
+		}
+		else
+		{
+			const Object *victim = getCurrentVictim();
+			if (usingWeapon)
+				m_ra3EngagedUntil = nowEg + ENGAGED_TIMEOUT;
+			else if (mc.test(MODELCONDITION_ATTACKING) && victim != nullptr &&
+					 ThePartitionManager->getDistanceSquared(me, victim, FROM_CENTER_2D) < ENGAGED_DISTANCE * ENGAGED_DISTANCE)
+				m_ra3EngagedUntil = nowEg + ENGAGED_TIMEOUT;
+			else if (m_ra3EngagedUntil <= nowEg)
+			{
+				me->clearModelConditionState(MODELCONDITION_ENGAGED);
+				m_ra3EngagedUntil = 0;
+				if (egLog)
+					fprintf(stderr, "[wmc] f%u %u %s ENGAGED off\n", nowEg, (unsigned)me->getID(), me->getTemplate()->getName().str());
+			}
+		}
+		if (m_ra3EngagedUntil > nowEg)
+		{
+			const UnsignedInt left = m_ra3EngagedUntil - nowEg;
+			if (left < (UnsignedInt)subMachineSleep)
+				subMachineSleep = UPDATE_SLEEP(left);
+		}
 	}
 
 	// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 742510, E1: the Fire state's update takes 14 off once now >= its start +
@@ -9379,6 +9437,10 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// keeps its version (m_nextMoodCheckTime is in it already)
 	if (xfer->getXferMode() != XFER_CRC && ra3ScanTimerOn())
 		currentVersion = 12;
+	// 13 = 12 and ENGAGED's timer (rules 4, E201 12-07, 8b-2 ENGAGED_MC), written only in a rules-4 game with it on (GGC_RA3_ENGAGED_MC_OLD
+	// unset); the CRC's stream keeps its version
+	if (xfer->getXferMode() != XFER_CRC && ra3EngagedMcOn())
+		currentVersion = 13;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -9742,6 +9804,11 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt(&m_ra3ScanBase);
 		xfer->xferBool(&m_ra3SympathyTarget);
 		xfer->xferUnsignedInt(&m_ra3FrozenSince);
+	}
+	if (version >= 13)
+	{
+		// (E201, 8b-2 ENGAGED_MC) ENGAGED's timer
+		xfer->xferUnsignedInt(&m_ra3EngagedUntil);
 	}
 
 

@@ -2887,6 +2887,69 @@ Bool Weapon::ra3MoveGateBlocks(const Object *owner) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME; R48A-20 / R48T-16 / R47T3-14) the switch: a Red Alert 3 game of rules 4,
+/// GGC_RA3_INTERLEAVE_NEXTFRAME_OLD not 1
+static Bool ra3InterleaveOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INTERLEAVE_NEXTFRAME_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E201) the owner's own weapon, Red Alert 3's times, in a weapon set with AllowInterleavedFiring (NoInterleavedFiring not set: the
+/// Hammer's, the tutorial Hammer's, the Japanese infiltrator's)
+static Bool ra3InterleaveOwn(const Weapon *w, const Object *owner)
+{
+	return owner != nullptr && ra3InterleaveOn() && w->getTemplate()->hasRA3Times() && owner->isRA3InterleavedFiring() &&
+		owner->getWeaponInWeaponSlot(w->getWeaponSlot()) == w;
+}
+
+static Bool ra3InterleaveLogs()
+{
+	static const Bool log = getenv("GGC_RA3_INTERLEAVE_LOG") != nullptr && getenv("GGC_RA3_INTERLEAVE_LOG")[0] == '1';
+	return log;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME): Weapon.h. Its Reload (RELOADING_CLIP once its shot's Fire is over: the
+/// original's state 5); its CoolDown (3) and Fire (2) are picked (78B5F0: not state 5)
+Bool Weapon::ra3InterleaveHolds(const Object *owner) const
+{
+	if (!ra3InterleaveOwn(this, owner))
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (getStatus() != RELOADING_CLIP || now < m_ra3FireUntil)
+		return FALSE;
+	if (ra3InterleaveLogs())
+		fprintf(stderr, "[interleave] f%u %u %s %s: reloading, no request\n", now, (unsigned)owner->getID(),
+			owner->getTemplate()->getName().str(), getName().str());
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME): Weapon.h (the shot that does not aim; one that aims waits in
+/// ra3PreFireRequestMatured already)
+Bool Weapon::ra3InterleaveFresh(const Object *owner) const
+{
+	if (!ra3InterleaveOwn(this, owner) || getStatus() != READY_TO_FIRE)
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool fresh = !(m_ra3RequestBefore != 0 && m_ra3RequestBefore + 1 == now);
+	if (fresh && ra3InterleaveLogs())
+		fprintf(stderr, "[interleave] f%u %u %s %s: ready, the request new: the shot next frame\n", now, (unsigned)owner->getID(),
+			owner->getTemplate()->getName().str(), getName().str());
+	return fresh;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER): Weapon.h
+/*static*/ Bool Weapon::ra3FireMcAfter(const Object *owner)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_MC_AFTER_OLD");
+	return owner != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') &&
+		OpenCNCRules::ruleSetOf(owner) == OpenCNCRules::RULESET_RA3;
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ Bool Weapon::ra3ReacquireOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_OLD");
