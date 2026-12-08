@@ -696,6 +696,9 @@ void ModuleFactory::init()
 	// OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
 	// SupplyTruckAIUpdate.h); last, so that the others' name keys stay
 	addModule( RA3MonitorConditionUpdate );
+	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser (RA3PlayerPowers.h); last, so that the
+	// others' name keys stay
+	addModule( RA3StrafeChooser );
 
 }
 

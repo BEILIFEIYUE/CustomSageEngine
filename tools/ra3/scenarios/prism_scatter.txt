@@ -1,0 +1,61 @@
+# prism_scatter (E212 12-08, the 12-07 order's 9-5 SCATTER_PICK; diag/e212/dl/s_strafe.py; GGC_RA3_SCATTER_PICK_OLD): a Prism tank's
+# shot (RA3_AlliedAntiVehicleVehicleTech3PrismCannon) leaves its node (CannonNodeRegular: Amount 5, the node weapon's AttackRange 125)
+# on what it hit, which scatters as the original's 7BCD70 (claude_docs r48_result_B (the continued part) R48B-5 sct48, E1; no recording):
+#  - group A: the main target a1 (a tank) with an enemy tank a2, an enemy infantryman a3 and a neutral tank an within 120 of it:
+#    pass 1 the enemies (a2, a3), pass 2 the neutral (an), pass 3 two random ground points (741450: 2 draws a try, plus
+#    findPositionAround's start angle); a1 is not fired at again; the HEAD (=1) fires at a2 and a3 only (nearest enemies, not neutrals);
+#  - group B: the main target b1 among eight enemy infantrymen within 120: five of them (pass 1 only, the query's order: STAND-IN, so
+#    only how many is checked), no point;
+#  - group C: the main target a structure (c1, a power plant) with an enemy tank c2 next to it: nothing scattered (KindOf STRUCTURE);
+#    the HEAD scatters at c2.
+# The process: GGC_RA3_SCATTER=1's [ra3scatter] lines, checked by diag/e212/tools/chkscatter.py (d): the passes in order, at most
+# Amount, objects within the reach (SPHERE), points within twice it (findPositionAround's ring), none of the node's table, none the
+# main target.
+# The Prism tanks 100 from their targets (the cannon reaches 125: a direct fire from farther did nothing in e212ca1).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p me AlliedAntiVehicleVehicleTech3 near start -350 -170 facing 0
+0: spawn p2 me AlliedAntiVehicleVehicleTech3 near start -350 300 facing 0
+0: spawn p3 me AlliedAntiVehicleVehicleTech3 near start -350 800 facing 0
+0: spawn a1 enemy SovietAntiVehicleVehicleTech1 near start -250 -170 facing 180
+0: spawn a2 enemy SovietAntiVehicleVehicleTech1 near a1 60 40 facing 180
+0: spawn a3 enemy SovietAntiInfantryInfantry near a1 40 -60 facing 180
+0: spawn an neutral SovietAntiVehicleVehicleTech1 near a1 -50 70 facing 180
+0: spawn b1 enemy SovietAntiVehicleVehicleTech1 near start -250 300 facing 180
+0: spawn b2 enemy SovietAntiInfantryInfantry near b1 30 0 facing 180
+0: spawn b3 enemy SovietAntiInfantryInfantry near b1 -30 0 facing 180
+0: spawn b4 enemy SovietAntiInfantryInfantry near b1 0 30 facing 180
+0: spawn b5 enemy SovietAntiInfantryInfantry near b1 0 -30 facing 180
+0: spawn b6 enemy SovietAntiInfantryInfantry near b1 50 50 facing 180
+0: spawn b7 enemy SovietAntiInfantryInfantry near b1 -50 50 facing 180
+0: spawn b8 enemy SovietAntiInfantryInfantry near b1 50 -50 facing 180
+0: spawn b9 enemy SovietAntiInfantryInfantry near b1 -50 -50 facing 180
+0: spawn c1 enemy SovietPowerPlant near start -250 800 facing 180
+0: spawn c2 enemy SovietAntiVehicleVehicleTech1 near c1 0 90 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+every 15: report a1 a2 a3 an b1 c1 c2
+19: expect a2 healthpct = 100
+19: expect a3 healthpct = 100
+19: expect an healthpct = 100
+20: p fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon a1
+30: expect a1 healthpct < 100
+30: expect a2 healthpct < 100
+30: expect a3 healthpct < 100
+30: ifr4new GGC_RA3_SCATTER_PICK_OLD expect an healthpct < 100
+30: ifr4old GGC_RA3_SCATTER_PICK_OLD expect an healthpct = 100
+30: expect a2 health = 525   # (e212ca2: d = o, the node's 25)
+30: ifr4new GGC_RA3_SCATTER_PICK_OLD expect an health > 523.70   # (pass 2: the neutral, 25 less its armour)
+30: ifr4new GGC_RA3_SCATTER_PICK_OLD expect an health < 523.90
+30: ifr4old GGC_RA3_SCATTER_PICK_OLD expect an health = 550
+40: p2 fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon b1
+50: expect b1 healthpct < 100
+50: expect objects SovietAntiInfantryInfantry = 9   # (e212ca2: none killed, d = o)
+60: p3 fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon c1
+70: expect c1 healthpct < 100
+70: ifr4new GGC_RA3_SCATTER_PICK_OLD expect c2 healthpct = 100
+70: ifr4old GGC_RA3_SCATTER_PICK_OLD expect c2 healthpct < 100
+80: quit

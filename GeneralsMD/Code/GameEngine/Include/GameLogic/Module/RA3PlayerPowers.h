@@ -103,6 +103,24 @@
 //     ChooserFilter = ALL ENEMIES -INFANTRY
 //     RandomPositionOnOverflow = Yes
 //   End
+// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48, E1) under rules 4 its Preattack frame (799BD0) asks the seed
+// the power made at the place (RA3StrafeChooser below; GGC_RA3_STRAFE_CHOOSER_OLD) for its target, and from its next update it
+// fires as the original's state 2 (799CC0; GGC_RA3_STRAFE_DIVE_OLD): its weapon in reach, at its point (RA3JitterOffset), then the
+// dive's states 3 and 4 (RA3DivingFloor, RA3MinRadius: the preferred heights, logged only).
+//
+// RA3StrafeChooser (rules 4, E212 12-08: Red Alert 3's StrafeAreaTargetChooser, a passive module; 77D440 / 764350 / 6E5670 / 705660,
+// E1): the first time a plane asks it lists what Filter takes within Radius of it (SPHERE), in the query's order; then each plane
+// gets the first listed that has been given fewer times than the first one (at least once), else the first again while its count
+// is below MaxAttacksPerTarget (-1: no limit); none, or the one given dead: with RandomPositionOnOverflow a point within Radius of
+// it (two draws), else none. The importer gives it to what has a StrafeAreaTargetChooser (GGC_RA3_STRAFE_CHOOSER_OLD unset).
+//
+//   Behavior = RA3StrafeChooser ModuleTag_RA3StrafeChooser
+//     Radius = 50
+//     MaxAttacksPerTarget = 2
+//     RandomPositionOnOverflow = Yes
+//     Filter = ALL ENEMIES -INFANTRY
+//   End
+//
 //
 // RA3LineSegmentDamageUpdate (R6.10 (2): Red Alert 3's LineSegmentDamageUpdate, the Irradiate Target power's damage dealer
 // on its unit): while it has RequiredStatus (ATTACHED) and is not more than MaxHeight above the ground it leaves a node
@@ -408,6 +426,12 @@ public:
 	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: 6F69C0, E1) Options' FLEE_STRAIGHT_AHEAD (bit 0; the importer's
 	/// RA3FleeStraightAhead): its way out ends where its line leaves the playable area (GGC_RA3_SWEEP_PATHLINE_OLD)
 	Bool m_ra3FleeStraightAhead = FALSE;
+	/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: R48B-4; 4319A0's offsets E2) MinRadius (+20), DivingFloor (+36),
+	/// TargetJitterOffset (+44): the importer's RA3MinRadius / RA3DivingFloor / RA3JitterOffset, read only under
+	/// GGC_RA3_STRAFE_DIVE_OLD unset
+	Real m_ra3MinRadius = 0.0f;
+	Real m_ra3DivingFloor = 0.0f;
+	Real m_ra3JitterOffset = 0.0f;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -441,6 +465,10 @@ public:
 	/// (rules 4, E133 12-01) TRUE while OCLSpecialPower::ra3DoSpecialPowerAtPoints makes the path line's objects (only under rules
 	/// 4, GGC_RA3_SWEEP_PATHLINE_OLD not 1): strafe gives them their way out's end
 	static Bool s_ra3PathLineMade;
+	/// OpenCNC (rules 4, E212 12-08, 9-5) a Red Alert 3 game of rules 4 with GGC_RA3_STRAFE_DIVE_OLD (the original's states 2 to 4:
+	/// 799CC0 / 710E30 / 710F00) / GGC_RA3_STRAFE_CHOOSER_OLD (the seed's choice: 78A630 / 77D440) not 1
+	static Bool ra3DiveOn();
+	static Bool ra3ChooserOn();
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -448,6 +476,13 @@ public:
 private:
 	enum Phase { IDLE, APPROACHING, ATTACKED, FLEEING, DONE };
 	void attack();
+	/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) the original's states 2, 3 and 4 (799CC0, 710E30, 710F00), after Phase's
+	enum { RA3_STRAFING = DONE + 1, RA3_PULLING_UP, RA3_PULLED };
+	void ra3Attack(const WeaponTemplate *w);          ///< (E212) its Preattack frame the dive way (799BD0): its target, then state 2
+	void ra3SeedChoice(Coord3D &at, Object *&victim);  ///< (E212) the seed's choice (78A630 / 77D440); STRAFE_CHOOSER
+	void ra3HeadChoice(Coord3D &at, Object *&victim);  ///< (E212) the HEAD's choice (attack()'s), for the dive way with CHOOSER=1
+	void ra3StrafeFrame(const Coord3D &pos);           ///< (E212) state 2 (799CC0: 6F6830, the weapons, its end)
+	void ra3PullFrame(const Coord3D &pos);             ///< (E212) state 3 (710E30 / 6F68D0)
 
 	Int m_phase;
 	Coord3D m_center;
@@ -459,6 +494,50 @@ private:
 	UnsignedInt m_fleeFrames;
 	Bool m_ra3Flee;          ///< (rules 4, E133 12-01) its way out ends at m_ra3FleeAt (strafe's from, FLEE_STRAIGHT_AHEAD)
 	Coord3D m_ra3FleeAt;
+	Coord3D m_ra3Start;      ///< (rules 4, E212 12-08) where state 2 began (+96)
+	Coord3D m_ra3PullStart;  ///< (E212) where state 3 began (+108)
+	Real m_ra3Height;        ///< (E212) its preferred height in states 2 / 3 (logged only: STAND-IN, it keeps m_height)
+	Bool m_ra3Fired;         ///< (E212) its weapon fired in state 2 (STAND-IN for the weapon's readiness: one shot)
+};
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER: R48B-4 fsq48; 471D40's offsets E2) StrafeAreaTargetChooser's data: Radius
+/// (+8), MaxAttacksPerTarget (+12, -1: none), OverflowOptions bit 0 CHOOSE_RANDOM_POSITION (+16), ObjectFilter (+20)
+class RA3StrafeChooserModuleData : public BehaviorModuleData
+{
+public:
+	Real m_radius = 0.0f;
+	Int m_maxAttacks = -1;
+	Bool m_overflowRandom = FALSE;
+	WeaponObjectFilter m_filter;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser (vtable C30280): asked by a plane at its
+/// Preattack frame (RA3StrafeAreaUpdate::ra3SeedChoice); no update
+class RA3StrafeChooser : public BehaviorModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StrafeChooser, "RA3StrafeChooser" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3StrafeChooser, RA3StrafeChooserModuleData )
+
+public:
+	RA3StrafeChooser( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's, if it has one
+	static RA3StrafeChooser *of(const Object *obj);
+	/// 77D440: a target for `plane` (TRUE: `at` its place now, `victim` it; or a random point, `victim` none); FALSE: none (`at`
+	/// unchanged)
+	Bool pick(const Object *plane, Coord3D &at, Object *&victim);
+
+private:
+	void build();          ///< 764350: the list, once
+	ObjectID take();       ///< 6E5670: the next one handed out (none: INVALID_ID)
+	struct Entry { ObjectID id; UnsignedByte count; };
+	std::vector<Entry> m_table;    ///< +20..+28: {id, count} (the count a byte)
+	Bool m_built;                  ///< +36
 };
 
 //-------------------------------------------------------------------------------------------------

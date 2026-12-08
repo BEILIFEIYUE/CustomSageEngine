@@ -1,0 +1,28 @@
+# prism_chain (E212 12-08, the 12-07 order's 9-5 SCATTER_PICK; GGC_RA3_SCATTER_PICK_OLD): a veteran Prism tank's shot
+# (RA3_AlliedAntiVehicleVehicleTech3PrismCannon_Veteran) leaves CannonNodeVeteran1 (Amount 7, reach 145), whose weapon leaves
+# CannonNodeVeteran2 (Amount 3, reach 70) on each object it hits: a node made while its maker fires takes the maker's picks as its "fired
+# at" table and the one fired at as its main target (78A7C0 / 7757E0, E1): the second nodes do not fire at their siblings standing where
+# they were picked (6F7AB0: the same id at the same place). Five enemy tanks in a row 50 apart, the main target the first.
+# The process: [ra3scatter] (GGC_RA3_SCATTER=1), diag/e212/tools/chkscatter.py: every second node's "taken" count is its maker's picks,
+# and none of its picks is in its table at the same place. Whether the second nodes are made while the first fires (an instant weapon:
+# the OCL inside the fire) is shown by "taken" (0: made later, no table: as the original's [CE58A0] then).
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p me AlliedAntiVehicleVehicleTech3 near start -430 -170 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near start -250 -170 facing 180
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near t1 50 0 facing 180
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 near t1 100 0 facing 180
+0: spawn t4 enemy SovietAntiVehicleVehicleTech1 near t1 50 50 facing 180
+0: spawn t5 enemy SovietAntiVehicleVehicleTech1 near t1 50 -50 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+every 5: within 18 40 report t1 t2 t3 t4 t5
+20: p fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon_Veteran t1
+40: expect t2 healthpct < 100
+40: ifr4new GGC_RA3_SCATTER_PICK_OLD expect t2 health = 510   # (e212ca1: the first node 40, its children skip t2 there)
+40: ifr4old GGC_RA3_SCATTER_PICK_OLD expect t2 health = 446
+40: ifr4new GGC_RA3_SCATTER_PICK_OLD expect t3 health = 510
+40: ifr4old GGC_RA3_SCATTER_PICK_OLD expect t3 health = 449
+50: quit

@@ -50,6 +50,7 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 
 namespace
 {
@@ -1297,6 +1298,10 @@ void RA3StrafeAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ChooserFilter", parseFilter, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_chooserFilter) },
 		{ "RandomPositionOnOverflow", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_randomPositionOnOverflow) },
 		{ "RA3FleeStraightAhead", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3FleeStraightAhead) },	// (rules 4, E133 12-01)
+		// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) MinRadius, DivingFloor, TargetJitterOffset (the importer's)
+		{ "RA3MinRadius", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3MinRadius) },
+		{ "RA3DivingFloor", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3DivingFloor) },
+		{ "RA3JitterOffset", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3JitterOffset) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1310,6 +1315,10 @@ RA3StrafeAreaUpdate::RA3StrafeAreaUpdate( Thing *thing, const ModuleData *module
 	m_ra3Flee = FALSE;	// (rules 4, E133 12-01)
 	m_ra3FleeAt.zero();
 	m_aim.zero();
+	m_ra3Start.zero();	// (rules 4, E212 12-08)
+	m_ra3PullStart.zero();
+	m_ra3Height = 0.0f;
+	m_ra3Fired = FALSE;
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -1389,6 +1398,47 @@ Bool RA3StrafeAreaUpdate::ra3ClipRayToPlayable(Coord3D *out, const Coord3D &a, c
 Bool RA3StrafeAreaUpdate::s_ra3PathLineMade = FALSE;	// (rules 4, E133 12-01)
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3StrafeAreaUpdate::ra3DiveOn()
+{
+	// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 4-6, E1)
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_DIVE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3StrafeAreaUpdate::ra3ChooserOn()
+{
+	// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 3, E1)
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+namespace
+{
+/// OpenCNC (rules 4, E212 12-08, 9-5) GGC_RA3_STRAFE_LOG=1: [ra3strafe] (prints only; diag/e212/tools/chkstrafe.py)
+Bool ra3StrafeLog()
+{
+	static const Bool on = getenv("GGC_RA3_STRAFE_LOG") && getenv("GGC_RA3_STRAFE_LOG")[0] == '1';
+	return on;
+}
+
+/// OpenCNC (rules 4, E212 12-08, 9-5) 713770 / 6DC2A0's reach of a weapon's template against a point dz above the shooter: AttackRange
+/// less 5; when the shooter is at least RangeBonusMinHeight above it, plus RangeBonus and RangeBonusPerFoot for each foot beyond; 0
+/// beyond RestrictedHeightRange or below 0 (Weapon::getRA3Reach's, without the owner's weapon bonus: a temporary weapon, STAND-IN)
+Real ra3TemplateReach(const WeaponTemplate *w, Real dz)
+{
+	const Real minHeight = w->getRA3RangeBonusMinHeight();
+	Real reach = w->getUnmodifiedAttackRange() - 5.0f;
+	if (-dz >= minHeight)
+		reach += w->getRA3RangeBonus() + (-dz - minHeight) * w->getRA3RangeBonusPerFoot();
+	const Real restricted = w->getRA3RestrictedHeightRange();
+	if ((restricted > 0.0f && fabsf(dz) > restricted) || reach < 0.0f)
+		reach = 0.0f;
+	return reach;
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from)
 {
 	Object *obj = getObject();
@@ -1433,8 +1483,35 @@ void RA3StrafeAreaUpdate::attack()
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
 	Object *obj = getObject();
 	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
+	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: 799BD0 -> 799CC0, E1) the dive way: its target now, its weapon from its next update
+	if (ra3DiveOn())
+	{
+		ra3Attack(w);
+		return;
+	}
 	if (!w)
 	{
+		m_phase = FLEEING;
+		return;
+	}
+	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER with GGC_RA3_STRAFE_DIVE_OLD=1) the seed's choice, fired at once as the HEAD's
+	if (ra3ChooserOn())
+	{
+		Object *chosen = nullptr;
+		Coord3D to = m_aim;
+		ra3SeedChoice(to, chosen);
+		to.z = groundUnder(to);
+		RA3SelfProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+		if (selfFly)
+		{
+			if (selfFly->launch(w, chosen, to))
+			{
+				m_phase = ATTACKED;
+				return;
+			}
+		}
+		else
+			TheWeaponStore->createAndFireTempWeapon(w, obj, &to);
 		m_phase = FLEEING;
 		return;
 	}
@@ -1480,6 +1557,227 @@ void RA3StrafeAreaUpdate::attack()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: 799BD0, E1) its Preattack frame the dive way: state 2 begins (where: m_ra3Start),
+	* its target chosen (the seed's, GGC_RA3_STRAFE_CHOOSER_OLD unset; else the HEAD's, only with a weapon as the HEAD's) into its point
+	* m_aim; it fires from its next update (ra3StrafeFrame) */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::ra3Attack(const WeaponTemplate *w)
+{
+	Object *obj = getObject();
+	m_ra3Start = *obj->getPosition();
+	m_ra3Fired = FALSE;
+	m_ra3Height = m_height;
+	Object *victim = nullptr;
+	if (ra3ChooserOn())
+		ra3SeedChoice(m_aim, victim);
+	else if (w)
+		ra3HeadChoice(m_aim, victim);
+	m_phase = RA3_STRAFING;
+	if (ra3StrafeLog())
+	{
+		const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+		fprintf(stderr, "[ra3strafe] frame %u plane %u preattack at %.3f %.3f aim %.3f %.3f %.3f victim %u height %.3f pre %.3f radius %.3f"
+				" min %.3f floor %.3f jitter %.3f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(), m_ra3Start.x, m_ra3Start.y, m_aim.x,
+				m_aim.y, m_aim.z, victim ? (unsigned)victim->getID() : 0u, m_height, d->m_preattackDistance, d->m_radius, d->m_ra3MinRadius,
+				d->m_ra3DivingFloor, d->m_ra3JitterOffset);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER: R48B-4 3; 799BD0 / 78A630, E1) its target at its Preattack frame: with
+	* UseTargetChooser (Options bit 1) the first object within 1.0 of the place (+120: m_center; CIRCLE: its bounding circle in XY), not
+	* itself, that has a chooser (RA3StrafeChooser) that gives one: that one's place now (`victim` it) or a point; none gives: `at`
+	* unchanged. Without the option: `at` unchanged. STAND-IN: the query's order (the partition's) */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::ra3SeedChoice(Coord3D &at, Object *&victim)
+{
+	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+	Object *obj = getObject();
+	victim = nullptr;
+	if (!d->m_useTargetChooser)
+		return;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&m_center, 1.0f + 100.0f, FROM_BOUNDINGSPHERE_2D, nullptr, ITER_FASTEST);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (o == obj)
+			continue;
+		const Real dx = o->getPosition()->x - m_center.x, dy = o->getPosition()->y - m_center.y;
+		const Real reach = 1.0f + o->getGeometryInfo().getBoundingCircleRadius();
+		if (dx * dx + dy * dy > reach * reach)
+			continue;
+		RA3StrafeChooser *c = RA3StrafeChooser::of(o);
+		if (c != nullptr && c->pick(obj, at, victim))
+		{
+			if (ra3StrafeLog())
+				fprintf(stderr, "[ra3strafe] frame %u plane %u chooser %u gives %u at %.2f %.2f %.2f\n", TheGameLogic->getFrame(),
+						(unsigned)obj->getID(), (unsigned)o->getID(), victim ? (unsigned)victim->getID() : 0u, at.x, at.y, at.z);
+			return;
+		}
+	}
+	if (ra3StrafeLog())
+		fprintf(stderr, "[ra3strafe] frame %u plane %u chooser none\n", TheGameLogic->getFrame(), (unsigned)obj->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E212 12-08, 9-5) the HEAD's choice (attack()'s, the same draws), for the dive way with
+	* GGC_RA3_STRAFE_CHOOSER_OLD=1 */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::ra3HeadChoice(Coord3D &at, Object *&victim)
+{
+	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+	Object *obj = getObject();
+	std::vector<Object *> targets;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&m_center, d->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (o == obj || o->isEffectivelyDead() || o->isKindOf(KINDOF_UNATTACKABLE) || o->testStatus(OBJECT_STATUS_MASKED))
+			continue;
+		const Bool takes = d->m_useTargetChooser && d->m_chooserFilter.isSet() ? d->m_chooserFilter.matches(o, obj)
+																			   : obj->getRelationship(o) == ENEMIES;
+		if (takes)
+			targets.push_back(o);
+	}
+	victim = targets.empty() ? nullptr : targets[(size_t)(m_index < 0 ? 0 : m_index) % targets.size()];
+	if (victim)
+		at = *victim->getPosition();
+	else if (d->m_randomPositionOnOverflow)
+	{
+		const Real a = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+		const Real r = GameLogicRandomValueReal(0.0f, d->m_radius);
+		at = m_center;
+		at.x += DETMATH_cosf(a) * r;
+		at.y += DETMATH_sinf(a) * r;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: R48B-4 4; 799CC0, E1) state 2, a frame:
+	*  - DivingFloor above 0.0001 (6F6830): the preferred height cos(d pi / (Preattack - Radius)) h + h + Floor, h = (its height -
+	*    Floor) / 2, d its way in XY from where state 2 began. STAND-IN: logged, not flown (our plane keeps m_height; the original's
+	*    locomotor going to its preferred height: E0); its height ours (m_height for the locomotor's +84 and its template's +72);
+	*  - its weapon (STAND-IN: one shot, a temporary weapon: the data's planes have one, the kamikaze's clip of 1; ShotsToFirePerFrame
+	*    not read) when its distance to its point is within (MinimumAttackRange - 5)^2 - 1 (0 when AIRBORNE_TARGET) .. (713770's reach
+	*    - 5)^2 (in XY with UseCenterForRangeCheck, else in 3D: 558CC0, STAND-IN the positions'): at its point (not at a victim),
+	*    TargetJitterOffset J above 0.0001 adding Random(0, J) - J / 2 to x, then to y (6F6780: two draws), z the water's or the
+	*    ground's there; the plane itself (ProjectileSelf) is launched there (state ATTACKED);
+	*  - its end: Radius beyond its distance to its point in XY, or (with its way out's end m_ra3FleeAt, the original's +72) nearer that
+	*    than its point and past its point (its facing . (it - point) >= 0); STAND-IN: without that end only the first -> state 3 */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
+{
+	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+	Object *obj = getObject();
+	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
+	const Real dx = m_aim.x - pos.x, dy = m_aim.y - pos.y;
+	const Real dist = sqrtf(dx * dx + dy * dy);
+	if (d->m_ra3DivingFloor > 0.0001f)
+	{
+		const Real sx = pos.x - m_ra3Start.x, sy = pos.y - m_ra3Start.y;
+		const Real h = (m_height - d->m_ra3DivingFloor) * 0.5f;
+		m_ra3Height = DETMATH_cosf(sqrtf(sx * sx + sy * sy) * 3.1415927f / (d->m_preattackDistance - d->m_radius)) * h + h + d->m_ra3DivingFloor;
+		if (ra3StrafeLog())
+			fprintf(stderr, "[ra3strafe] frame %u plane %u dive %.3f at %.3f %.3f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(), m_ra3Height,
+					pos.x, pos.y);
+	}
+	if (w && !m_ra3Fired)
+	{
+		const Real dz = m_aim.z - pos.z;
+		const Real reach = ra3TemplateReach(w, dz) - 5.0f;
+		Real lo = w->getMinimumAttackRange() - 5.0f;
+		if (lo < 0.0f)
+			lo = 0.0f;
+		lo = obj->testStatus(OBJECT_STATUS_AIRBORNE_TARGET) ? 0.0f : lo * lo;
+		const Real d2 = w->isRA3UseCenterForRangeCheck() ? dx * dx + dy * dy : dx * dx + dy * dy + dz * dz;
+		if (lo - 1.0f <= d2 && reach * reach >= d2)
+		{
+			Coord3D at = m_aim;
+			Real jx = 0.0f, jy = 0.0f;
+			if (d->m_ra3JitterOffset > 0.0001f)
+			{
+				const Real j = d->m_ra3JitterOffset;
+				jx = GameLogicRandomValueReal(0.0f, j) - j * 0.5f;
+				jy = GameLogicRandomValueReal(0.0f, j) - j * 0.5f;
+				at.x += jx;
+				at.y += jy;
+			}
+			Real water = 0.0f;
+			at.z = TheTerrainLogic->isUnderwater(at.x, at.y, &water) ? water : groundUnder(at);
+			m_ra3Fired = TRUE;
+			if (ra3StrafeLog())
+				fprintf(stderr, "[ra3strafe] frame %u plane %u fires %s at %.2f %.2f %.2f jitter %.3f %.3f\n", TheGameLogic->getFrame(),
+						(unsigned)obj->getID(), w->getName().str(), at.x, at.y, at.z, jx, jy);
+			RA3SelfProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+			if (selfFly)
+			{
+				if (selfFly->launch(w, nullptr, at))
+				{
+					m_phase = ATTACKED;
+					return;
+				}
+			}
+			else
+				TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+		}
+	}
+	Bool leave = d->m_radius > dist;
+	if (!leave && m_ra3Flee)
+	{
+		const Real fx = pos.x - m_ra3FleeAt.x, fy = pos.y - m_ra3FleeAt.y;
+		leave = dist * dist > fx * fx + fy * fy && m_dirX * (pos.x - m_aim.x) + m_dirY * (pos.y - m_aim.y) >= 0.0f;
+	}
+	if (leave)
+	{
+		m_ra3PullStart = pos;
+		m_phase = RA3_PULLING_UP;
+		if (ra3StrafeLog())
+			fprintf(stderr, "[ra3strafe] frame %u plane %u state 3 at %.2f %.2f dist %.3f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+					pos.x, pos.y, dist);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: R48B-4 5; 710E30 / 6F68D0, E1) state 3, a frame: H its height (ours m_height), F its
+	* DivingFloor (none: H), d its way in XY from where state 3 began, L = Radius - MinRadius: F + (H - F) / 2 + cos((d / L + 1) pi)
+	* (H - F) / 2; within 1 of H, or d beyond L: state 4; else that is its preferred height (logged only, STAND-IN as state 2's). Also
+	* state 4 when it is more than PreattackDistance from its point (3D), within Radius of its way out's end (m_ra3FleeAt; STAND-IN:
+	* without one not asked) or its locomotor's speed 0.1 or less (ours: never). State 4 (710F00) restores its height at its next
+	* update (RA3_PULLED), then it flies on as before (FLEEING) */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::ra3PullFrame(const Coord3D &pos)
+{
+	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+	Object *obj = getObject();
+	const Real top = m_height;
+	const Real low = d->m_ra3DivingFloor > 0.0001f ? d->m_ra3DivingFloor : top;
+	const Real sx = pos.x - m_ra3PullStart.x, sy = pos.y - m_ra3PullStart.y;
+	const Real way = sqrtf(sx * sx + sy * sy);
+	const Real span = d->m_radius - d->m_ra3MinRadius;
+	Bool done = span <= 0.0f;
+	if (!done)
+	{
+		const Real h = low + (top - low) * 0.5f + DETMATH_cosf((way / span + 1.0f) * 3.1415927f) * ((top - low) * 0.5f);
+		done = fabsf(top - h) < 1.0f || way > span;
+		if (!done)
+			m_ra3Height = h;
+	}
+	const Real ax = pos.x - m_aim.x, ay = pos.y - m_aim.y, az = pos.z - m_aim.z;
+	if (ax * ax + ay * ay + az * az > d->m_preattackDistance * d->m_preattackDistance)
+		done = TRUE;
+	if (m_ra3Flee)
+	{
+		const Real fx = m_ra3FleeAt.x - pos.x, fy = m_ra3FleeAt.y - pos.y;
+		if (d->m_radius > sqrtf(fx * fx + fy * fy))
+			done = TRUE;
+	}
+	if (ra3StrafeLog())
+		fprintf(stderr, "[ra3strafe] frame %u plane %u pull %.3f way %.3f%s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(), m_ra3Height,
+				way, done ? " state 4" : "");
+	if (done)
+		m_phase = RA3_PULLED;
+}
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3StrafeAreaUpdate::update()
 {
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
@@ -1487,6 +1785,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 	if (m_phase == IDLE || m_phase == ATTACKED || m_phase == DONE || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	Coord3D pos = *obj->getPosition();
+	const Int ra3PhaseNow = m_phase;	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) state 2 from the update after the Preattack frame
 	if (m_phase == APPROACHING)
 	{
 		const Real dx = m_aim.x - pos.x, dy = m_aim.y - pos.y;
@@ -1497,6 +1796,22 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 			if (m_phase == ATTACKED)
 				return UPDATE_SLEEP_FOREVER;
 		}
+	}
+	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) the original's states 2, 3 and 4 (entered only the dive way)
+	if (ra3PhaseNow == RA3_STRAFING)
+	{
+		ra3StrafeFrame(pos);
+		if (m_phase == ATTACKED)
+			return UPDATE_SLEEP_FOREVER;
+	}
+	else if (ra3PhaseNow == RA3_PULLING_UP)
+		ra3PullFrame(pos);
+	else if (ra3PhaseNow == RA3_PULLED)
+	{
+		m_ra3Height = m_height;
+		m_phase = FLEEING;
+		if (ra3StrafeLog())
+			fprintf(stderr, "[ra3strafe] frame %u plane %u state 4 height %.3f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(), m_ra3Height);
 	}
 	// OpenCNC (rules 4, E133 12-01, BTN-2's logic half) on its way out with its end (strafe's m_ra3Flee): there this frame (its
 	// step reaches it) -> put there and taken away (STAND-IN: the original's after it reaches its flee point E0)
@@ -1520,6 +1835,19 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 	pos.z = groundUnder(pos) + m_height;
 	obj->setPosition(&pos);
 	obj->setOrientation(DETMATH_atan2f(m_dirY, m_dirX));
+	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) off the map in states 2 / 3: taken away as when it flees (STAND-IN: the original's
+	// goes on by its AI's move to its way out's end)
+	if (m_phase >= RA3_STRAFING)
+	{
+		Region3D ext;
+		TheTerrainLogic->getExtent(&ext);
+		if (pos.x < ext.lo.x || pos.y < ext.lo.y || pos.x > ext.hi.x || pos.y > ext.hi.y)
+		{
+			m_phase = DONE;
+			TheGameLogic->destroyObject(obj);
+			return UPDATE_SLEEP_FOREVER;
+		}
+	}
 	if (m_phase == FLEEING)
 	{
 		Region3D ext;
@@ -1545,11 +1873,12 @@ void RA3StrafeAreaUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
-	* 2: (rules 4, E133 12-01) m_ra3Flee, m_ra3FleeAt */
+	* 2: (rules 4, E133 12-01) m_ra3Flee, m_ra3FleeAt
+	* 3: (rules 4, E212 12-08, 9-5 STRAFE_DIVE) m_ra3Start, m_ra3PullStart, m_ra3Height, m_ra3Fired */
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1567,12 +1896,207 @@ void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3Flee );
 		xfer->xferCoord3D( &m_ra3FleeAt );
 	}
+	if( version >= 3 )
+	{
+		xfer->xferCoord3D( &m_ra3Start );
+		xfer->xferCoord3D( &m_ra3PullStart );
+		xfer->xferReal( &m_ra3Height );
+		xfer->xferBool( &m_ra3Fired );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// RA3StrafeChooser (rules 4, E212 12-08, the 12-07 order's 9-5 STRAFE_CHOOSER: R48B-4 fsq48 3, E1)
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeChooserModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	BehaviorModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Radius", INI::parseReal, nullptr, offsetof(RA3StrafeChooserModuleData, m_radius) },
+		{ "MaxAttacksPerTarget", INI::parseInt, nullptr, offsetof(RA3StrafeChooserModuleData, m_maxAttacks) },
+		{ "RandomPositionOnOverflow", INI::parseBool, nullptr, offsetof(RA3StrafeChooserModuleData, m_overflowRandom) },
+		{ "Filter", parseFilter, nullptr, offsetof(RA3StrafeChooserModuleData, m_filter) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StrafeChooser::RA3StrafeChooser( Thing *thing, const ModuleData *moduleData ) : BehaviorModule( thing, moduleData ), m_built(FALSE)
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StrafeChooser::~RA3StrafeChooser()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StrafeChooser *RA3StrafeChooser::of(const Object *obj)
+{
+	// (a behavior module, not an update: found among its behaviors, as RA3BridgeBuilderBehavior::of)
+	if (obj == nullptr)
+		return nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (RA3StrafeChooser *c = dynamic_cast<RA3StrafeChooser *>(*m))
+			return c;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 77D440 (E1): a plane without its AI (+884) gets none; the list made the first time (764350); the next one handed out (6E5670)
+	* alive (not +1137 bit 0): its place now; else (dead, or none) with RandomPositionOnOverflow (OverflowOptions bit 0) a point
+	* (705660); else none */
+//-------------------------------------------------------------------------------------------------
+Bool RA3StrafeChooser::pick(const Object *plane, Coord3D &at, Object *&victim)
+{
+	const RA3StrafeChooserModuleData *d = getRA3StrafeChooserModuleData();
+	Object *seed = getObject();
+	victim = nullptr;
+	if (plane == nullptr || plane->getAI() == nullptr)
+		return FALSE;
+	if (!m_built)
+	{
+		build();
+		m_built = TRUE;
+	}
+	const ObjectID id = take();
+	if (ra3StrafeLog())
+	{
+		fprintf(stderr, "[ra3strafe] frame %u seed %u gives %u counts", TheGameLogic->getFrame(), (unsigned)seed->getID(), (unsigned)id);
+		for (const Entry &e : m_table)
+			fprintf(stderr, " %u:%u", (unsigned)e.id, (unsigned)e.count);
+		fprintf(stderr, "\n");
+	}
+	Object *o = id != INVALID_ID ? TheGameLogic->findObjectByID(id) : nullptr;
+	if (o != nullptr && !o->isEffectivelyDead())
+	{
+		at = *o->getPosition();
+		victim = o;
+		return TRUE;
+	}
+	if (!d->m_overflowRandom)
+		return FALSE;
+	// 705660: x, y each Random(-R, R) (x first), pulled in to the circle of R when beyond it, z 0; about the seed's place
+	const Real r = d->m_radius;
+	Real x = GameLogicRandomValueReal(-r, r);
+	Real y = GameLogicRandomValueReal(-r, r);
+	Real z = 0.0f;
+	const Real l2 = x * x + y * y;
+	if (l2 > r * r)
+	{
+		const Real inv = l2 == 0.0f ? 0.0f : 1.0f / sqrtf(l2);
+		x = r * (inv * x);
+		y = r * (inv * y);
+		z = r * (inv * 0.0f);
+	}
+	at.x = seed->getPosition()->x + x;
+	at.y = seed->getPosition()->y + y;
+	at.z = seed->getPosition()->z + z;
+	if (ra3StrafeLog())
+		fprintf(stderr, "[ra3strafe] frame %u seed %u random %.3f %.3f %.3f radius %.3f seed at %.3f %.3f\n", TheGameLogic->getFrame(),
+				(unsigned)seed->getID(), at.x, at.y, at.z, r, seed->getPosition()->x, seed->getPosition()->y);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 764350 (E1): with an ObjectFilter (data +20) the objects within Radius of the seed (SPHERE: 994770), not the seed, alive (BE8FCC),
+	* on the map (BEC210: +1137 bit 3, STAND-IN Generals' OFF_MAP), that the filter takes from the seed's player; each {id, 0}, in the
+	* query's order (Query_arg0's fifth argument 0: unsorted; STAND-IN ours the partition's) */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeChooser::build()
+{
+	const RA3StrafeChooserModuleData *d = getRA3StrafeChooserModuleData();
+	Object *seed = getObject();
+	if (!d->m_filter.isSet())
+		return;
+	const Coord3D c = *seed->getPosition();
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&c, d->m_radius + 100.0f, FROM_BOUNDINGSPHERE_2D, nullptr, ITER_FASTEST);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+		if (o != seed && !o->isEffectivelyDead() && !o->isOffMap() && RA3ShapeTest::sphereTest(o, c, d->m_radius) && d->m_filter.matches(o, seed))
+		{
+			Entry e;
+			e.id = o->getID();
+			e.count = 0;
+			m_table.push_back(e);
+		}
+	if (ra3StrafeLog())
+	{
+		fprintf(stderr, "[ra3strafe] frame %u seed %u table radius %.3f max %d random %d:", TheGameLogic->getFrame(), (unsigned)seed->getID(),
+				d->m_radius, d->m_maxAttacks, d->m_overflowRandom ? 1 : 0);
+		for (const Entry &e : m_table)
+			fprintf(stderr, " %u", (unsigned)e.id);
+		fprintf(stderr, "\n");
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6E5670 (E1): none listed: none; c0 the first one's count, the bar max(c0, 1): the first with a count below the bar gets one more
+	* and is handed out; none below it: the first again (one more) while c0 is below MaxAttacksPerTarget (an unsigned compare: -1
+	* never stops it), else none. The counts are bytes */
+//-------------------------------------------------------------------------------------------------
+ObjectID RA3StrafeChooser::take()
+{
+	const RA3StrafeChooserModuleData *d = getRA3StrafeChooserModuleData();
+	if (m_table.empty())
+		return INVALID_ID;
+	const UnsignedByte c0 = m_table[0].count;
+	const UnsignedInt bar = c0 ? c0 : 1;
+	for (Entry &e : m_table)
+		if ((UnsignedInt)e.count < bar)
+		{
+			++e.count;
+			return e.id;
+		}
+	if ((UnsignedInt)c0 >= (UnsignedInt)d->m_maxAttacks)
+		return INVALID_ID;
+	++m_table[0].count;
+	return m_table[0].id;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeChooser::crc( Xfer *xfer )
+{
+	BehaviorModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method (77D510: the list {id, count} and the flag)
+	* Version Info:
+	* 1: Initial version (rules 4, E212 12-08) */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeChooser::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	BehaviorModule::xfer( xfer );
+	xfer->xferBool( &m_built );
+	UnsignedShort n = (UnsignedShort)m_table.size();
+	xfer->xferUnsignedShort( &n );
+	if( xfer->getXferMode() == XFER_LOAD )
+		m_table.resize( n );
+	for( UnsignedShort k = 0; k < n; ++k )
+	{
+		xfer->xferObjectID( &m_table[k].id );
+		xfer->xferUnsignedByte( &m_table[k].count );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeChooser::loadPostProcess()
+{
+	BehaviorModule::loadPostProcess();
 }
 
 // ================================================================================================

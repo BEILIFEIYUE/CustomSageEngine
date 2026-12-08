@@ -1,0 +1,27 @@
+# strafe_dive (E212 12-08, the 12-07 order's 9-5 STRAFE_DIVE; diag/e212/dl/s_strafe.py): the Allies' Surveillance Sweep
+# (AlliedSatelliteSweepShroudRevealer: StrafeAreaUpdate Radius 150, MinRadius 25, PreattackDistance 100, DivingFloor 50, no weapon,
+# FLEE_STRAIGHT_AHEAD) across the target, as the original's states 1-4 (claude_docs r48_result_B (the continued part) R48B-4 fsq48 4-6; 799CC0 /
+# 6F6830 / 710E30 / 6F68D0 / 710F00, E1; no recording):
+#  - 100 from its point: state 2 (its next update: the dive's preferred height once, then Radius 150 beyond its distance: state 3);
+#  - state 3: the pull-up's preferred height each frame till within 1 of its height, its way beyond 125 (Radius - MinRadius), more than
+#    100 from its point (3D) or within 150 of its way out's end; state 4 at its next update restores it;
+#  - the preferred heights are logged only (STAND-IN: our sweep keeps its height; the original's locomotor going to it: E0): its place
+#    each frame is the HEAD's (d = o in XY and z).
+# The process: [ra3strafe] (GGC_RA3_STRAFE_LOG=1), diag/e212/tools/chkstrafe.py (the formulas from the logged height and data).
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+2: protocol PlayerTech_Allied_SatelliteSweep enemy
+8: expect enemyspellbook canuse RA3_SpecialPowerSatelliteSweep
+20: enemyspellbook ability RA3_SpecialPowerSatelliteSweep near start 0 0 then near start -600 0
+21: find sr AlliedSatelliteSweepShroudRevealer near start 5000 0
+21: expect sr distance near start 0 0 > 3000
+every 15: report sr
+196: expect sr distance near start -600 0 < 100
+196: expect sr height > -29.50   # (e212ca2: d = o, the preferred heights logged only)
+196: expect sr height < -29.30
+200: expect sr height > -63.20
+200: expect sr height < -63.00
+500: expect objects AlliedSatelliteSweepShroudRevealer = 0
+520: quit

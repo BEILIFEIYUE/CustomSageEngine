@@ -639,6 +639,8 @@ private:
 	std::set<uint32_t> flung;
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
+	/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) a StrafeAreaTargetChooser as RA3StrafeChooser (not inlined: Importer::object's frame)
+	void ra3StrafeChooserModule(std::string &behaviors, const TokenObject &m);
 	std::string assistedPlacementKeys(const TokenObject &n);
 	std::string objectFilterAsset(const Asset &a);
 	std::string nuggetFilter(const TokenObject &n);
@@ -4917,6 +4919,56 @@ static void ra3ColdEffectFlags(std::string &behaviors, const TokenObject &ei)
 		behaviors += " DIE";
 }
 
+/// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5 STRAFE_DIVE: R48B-4; 4319A0's offsets E2) a StrafeAreaUpdate's MinRadius (+20),
+/// DivingFloor (+36) and TargetJitterOffset (+44) as the data holds them: RA3MinRadius / RA3DivingFloor / RA3JitterOffset (read only
+/// under GGC_RA3_STRAFE_DIVE_OLD unset). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3StrafeDiveLines(std::string &behaviors, const TokenObject &m)
+{
+	behaviors += "    RA3MinRadius = " + num(m.getFloat("MinRadius")) + "\n";
+	behaviors += "    RA3DivingFloor = " + num(m.getFloat("DivingFloor")) + "\n";
+	behaviors += "    RA3JitterOffset = " + num(m.getFloat("TargetJitterOffset")) + "\n";
+}
+
+/// OpenCNC (rules 4, E212 12-08, 9-5 SCATTER_PICK: R48B-5; 45B8D0 E2) a WeaponScatterEffectUpdate's RandomScatter3D (+132):
+/// RA3Scatter3D (read only under GGC_RA3_SCATTER_PICK_OLD unset). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3ScatterLines(std::string &scatter, const TokenObject &m)
+{
+	if (m.getBool("RandomScatter3D"))
+		scatter += "    RA3Scatter3D = Yes\n";
+}
+
+/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER: R48B-4; 471D40's offsets E2) a StrafeAreaTargetChooser (the Final Squadron's seeds
+/// JapanFinalSquadronSeed_L1..L3, and its aircraft's own) as RA3StrafeChooser: Radius, MaxAttacksPerTarget (the parser's -1),
+/// OverflowOptions bit 0 CHOOSE_RANDOM_POSITION, ObjectFilter. Red Alert 3, Uprising; GGC_RA3_STRAFE_CHOOSER_OLD=1: not imported
+/// (skipped, as before). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3StrafeChooserModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD")[0] == '1';
+	if (old || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	{
+		res.skipped.push_back("Behaviors/" + moduleName(m.type()));
+		return;
+	}
+	std::string s = "  Behavior = RA3StrafeChooser ModuleTag_RA3StrafeChooser\n";
+	s += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+	s += "    MaxAttacksPerTarget = " + std::to_string(m.getInt("MaxAttacksPerTarget", -1)) + "\n";
+	if (m.getU32("OverflowOptions") & 1u)
+		s += "    RandomPositionOnOverflow = Yes\n";
+	const TokenObject f = m.object("ObjectFilter");
+	if (f.valid())
+		s += "    Filter = " + objectFilter(f) + "\n";
+	behaviors += s + "  End\n";
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -5656,6 +5708,8 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    Weapon = " + weapon(*w) + "\n";
 			behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
 			behaviors += "    PreattackDistance = " + num(m.getFloat("PreattackDistance")) + "\n";
+			// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) MinRadius, DivingFloor, TargetJitterOffset (ra3StrafeDiveLines)
+			ra3StrafeDiveLines(behaviors, m);
 			// (rules 4, E133 12-01, BTN-2's logic half: 6F69C0, E1) Options bit 0 FLEE_STRAIGHT_AHEAD: its way out ends where its line
 			// leaves the playable area (RA3StrafeAreaUpdate; read under rules 4, GGC_RA3_SWEEP_PATHLINE_OLD not 1)
 			if (m.getU32("Options") & 1u)
@@ -6061,6 +6115,7 @@ std::string Importer::object(const Asset &go)
 				scatter += "    Weapon = " + weapon(*wt) + "\n";
 			const TokenObject ss = m.object("ScatterSettings");
 			scatter += "    Amount = " + std::to_string(ss.valid() ? ss.getInt("ScatterAmount") : 0) + "\n";
+			ra3ScatterLines(scatter, m);	// OpenCNC (rules 4, E212 12-08, 9-5 SCATTER_PICK) RandomScatter3D
 			if (ss.valid() && ss.getFloat("ScatterDelay") > 0)
 				scatter += "    Delay = " + num(roundf(ss.getFloat("ScatterDelay") * 1000)) + "\n";
 			const TokenObject f = m.object("Filter");
@@ -8905,6 +8960,8 @@ std::string Importer::object(const Asset &go)
 				behaviors += e + "  End\n";
 			}
 		}
+		else if (m.isType("StrafeAreaTargetChooser"))
+			ra3StrafeChooserModule(behaviors, m);	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) the seeds' (=1: skipped)
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}

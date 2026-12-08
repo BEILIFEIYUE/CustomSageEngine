@@ -1,0 +1,44 @@
+# strafe_chooser (E212 12-08, the 12-07 order's 9-5 STRAFE_CHOOSER / STRAFE_DIVE; diag/e212/dl/s_strafe.py): the Final Squadron (rank
+# 1: five JapanFinalSquadronAircraft, RA3StrafeAreaUpdate, the kamikaze weapon) at three enemy tanks and two infantrymen round the
+# target; its seed JapanFinalSquadronSeed_L1 (StrafeAreaTargetChooser: Radius 50, MaxAttacksPerTarget 2, ENEMIES not INFANTRY,
+# CHOOSE_RANDOM_POSITION) as the original's (claude_docs r48_result_B (the continued part) R48B-4 fsq48 3-4, E1; no recording):
+#  - each plane at its Preattack frame (500 from its point) asks the seed: the seed lists the three tanks (not the infantry) the first
+#    time, then hands them round: 1, 2, 3, then the first two again (Max 2: six at most); the plane's point = that tank's place then;
+#  - it fires (dives) from its next update, at that point (not after the tank), no jitter (TargetJitterOffset 0: no draw);
+#  - the infantry untouched by the choice (they are not listed; a dive's blast may still reach one).
+# The process: GGC_RA3_STRAFE_LOG=1's [ra3strafe] lines, checked by diag/e212/tools/chkstrafe.py (d): the table, the order of the
+# gives by 6E5670's rule, each fire a frame after its Preattack frame at the give's point. The query's order is STAND-IN (ours the
+# partition's): which tank comes first is not checked, only the set and the counts (2 / 2 / 1).
+# GGC_RA3_STRAFE_CHOOSER_OLD=1 GGC_RA3_STRAFE_DIVE_OLD=1 (the HEAD's): the enemies within 400 of the place, nearest first, by the plane's
+# place in the squad, fired at the Preattack frame at the tank.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+1: rankpoints 1440
+3: protocol PlayerTech_Japan_FinalSquadron_Rank1
+10: spawn a1 enemy AlliedAntiVehicleVehicleTech1 near start 600 300 facing 180
+10: spawn a2 enemy AlliedAntiVehicleVehicleTech1 near start 650 300 facing 180
+10: spawn a3 enemy AlliedAntiVehicleVehicleTech1 near start 600 360 facing 180
+10: spawn i1 enemy AlliedAntiInfantryInfantry near start 640 360 facing 180
+10: spawn i2 enemy AlliedAntiInfantryInfantry near start 610 320 facing 180
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
+21: expect objects JapanFinalSquadronAircraft = 5
+every 30: report a1 a2 a3 i1 i2
+250: expect objects JapanFinalSquadronAircraft = 0
+250: expect a1 healthpct < 100
+250: expect a2 healthpct < 100
+250: expect a3 healthpct < 100
+# (e212ca2) both switches new: the seed's table a3, a2, a1 (the partition's order: STAND-IN) handed round 2 / 2 / 1, the dives a frame
+# after the Preattack frame at the tanks' places; both =1: the HEAD's (nearest first by the place in the squad, at once)
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health > 372.40
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health < 372.60
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a2 health = 280
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a3 health = 380
+250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect a1 health > 271.10
+250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect a1 health < 271.30
+250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect a2 health = 380
+250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect a3 health = 280
+250: expect i1 health = 150   # (never chosen; untouched)
+260: quit

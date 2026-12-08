@@ -1,0 +1,24 @@
+# strafe_overflow (E212 12-08, the 12-07 order's 9-5 STRAFE_CHOOSER; diag/e212/dl/s_strafe.py): the Final Squadron (rank 1, five
+# planes) at one enemy tank alone at the target: the seed (L1: MaxAttacksPerTarget 2, CHOOSE_RANDOM_POSITION, Radius 50) gives it to
+# the first two planes (6E5670: the bar 1, then the first again while below 2), then none: the other three get random points within 50
+# of the seed (705660: x, y each Random(-50, 50), pulled in to the circle; two draws each), and dive there (E1; no recording).
+# The process: [ra3strafe] (GGC_RA3_STRAFE_LOG=1), diag/e212/tools/chkstrafe.py: gives t, t, 0, 0, 0; each random point within 50.
+# GGC_RA3_STRAFE_CHOOSER_OLD=1 (the HEAD's choice): all five at the tank.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+1: rankpoints 1440
+3: protocol PlayerTech_Japan_FinalSquadron_Rank1
+10: spawn t enemy AlliedAntiVehicleVehicleTech1 near start 620 330 facing 180
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
+21: expect objects JapanFinalSquadronAircraft = 5
+every 30: report t
+250: expect objects JapanFinalSquadronAircraft = 0
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect t health > 186.50   # (e212ca2: two dives at it, three at random points)
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect t health < 186.70
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect t health > 77.60
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect t health < 77.80
+250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD expect t gone
+260: quit

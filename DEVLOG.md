@@ -129,6 +129,26 @@
 
 ## 2026-11-06
 
+### 红警 3 · 最后中队问种子选靶、扫射在模块更新里开火、光棱散射照原版三趟选靶（E212 strafe，施工次序 9-5；R48B-4 fsq48 / R48B-5 sct48，摸底里的 R48B-5 / -6 / -7，MCB1-2 / -3 / -7）
+- **现象**：
+  - 最后中队：我们每架飞机在 StrafeAreaUpdate 的 Radius（400）内由近到远、按机号取模挑目标，每个目标不限次数，没有目标就按角度 + 距离抽随机点；到 Preattack 那帧当场开火，神风机追着目标车飞。原版问落在目标点的种子（JapanFinalSquadronSeed_L1..L3 的 StrafeAreaTargetChooser，L1 半径 50、每目标最多 2 架），种子只列一次表、轮着发；飞机拿到的是那一刻的位置，下一帧才开火，打的是点。
+  - 光棱（幻影坦克的 PrismCannon 节点）：我们在武器射程内由近到远取前 N 个敌人。原版先收敌人、再收中立、不够就往随机地面点补射；节点挪到主目标身上，主目标是建筑就不散；链式散射的下一级节点不回打上一级挑过的目标。
+- **原因**（r48_result_B-续 R48B-4 / R48B-5，E1；本包读过的伪代码：fsq48.c / sct48.c（SHA256SUMS 核过）、sm27.c 799BD0 78A630 77D440 764350 775560 7BCD70、cmdmap35.c 799CC0、全量包 6E5670 705660 6F6830 6F6780 6F68D0 710E30 710F00 741450 6F7AB0 724DB0 6DC2A0）：
+  - 799BD0（接近态）到 Preattack：有 USE_TARGET_CHOOSER → 78A630 在原目标点 1.0 内（CIRCLE）找第一个带选靶器的物体 → 77D440：第一次 764350 建表（SPHERE、ObjectFilter + 种子玩家关系、排除种子、活着），6E5670 轮转（门槛 max(首项次数, 1)，都不小于时首项次数 < Max 才再给首项，无符号比，−1 不限，次数是字节），给的活着就取它当时的位置，否则 CHOOSE_RANDOM_POSITION → 705660 x、y 各一签、出圆缩到圆边。
+  - 799CC0（状态 2）：DivingFloor > 0.0001 时 6F6830 写运动器优选高；武器在射程窗内（(最小射程 − 5)² − 1 .. (713770 射程 − 5)²）→ 6F6780 TargetJitterOffset 两签 → 地面 / 水面高 → Slot_Math(武器, 点) 在模块自己的更新里开火；Radius > 距离等条件进状态 3（710E30 / 6F68D0 拉起），再状态 4 复原。SweepFrequency / SweepAmplitude 没有读者，原版没有蛇形。
+  - 7BCD70（散射）：主目标在 → 节点挪过去，KindOf 9 STRUCTURE 不散；半径 = 6DC2A0 武器射程 − 5；第 1 趟过滤链 BE8FAC 掩码 1（敌），第 2 趟掩码 2（中立：r27 D 27.5.4 掩码 = 1 << 关系码、r43 C 关系码 1 = 中立，协调方 12-08 批），都带 C1CBFC 视线、排除主目标和节点；6F7AB0 剔除和继承表 {编号, x, y, z} 全同的；第 3 趟 741450 随机地面点（最多 20 次，两签 + 866350 找位的一签，724DB0 挡线）；78A7C0 / 7757E0：开火时造出的新节点继承挑选表，主目标 = 正打的那个。
+- **改动**（规则 4；三个开关，都设 1 同 HEAD；8 个文件 +955 −5；**新池类 RA3StrafeChooser，池表 790 → 791**；**存档 RA3StrafeAreaUpdate 2 → 3、RA3ScatterUpdate 1 → 2、RA3StrafeChooser 1**）：
+  - GGC_RA3_STRAFE_CHOOSER_OLD：新被动模块 RA3StrafeChooser（导入器只在开关不设时给有 StrafeAreaTargetChooser 的物体：种子和飞机自己；Importer::ra3StrafeChooserModule，noinline，放在第二条链）；RA3StrafeAreaUpdate::ra3SeedChoice。没 USE_TARGET_CHOOSER 的飞机打自己的点。
+  - GGC_RA3_STRAFE_DIVE_OLD：Preattack 那帧只选靶（ra3Attack），下一次更新起状态 2（ra3StrafeFrame）按射程窗开一发（神风机 = 自己飞向点，不追车）、Jitter 两签（数据里都是 0：不抽），状态 3（ra3PullFrame）、状态 4；导入 RA3MinRadius / RA3DivingFloor / RA3JitterOffset（ra3StrafeDiveLines）。
+  - GGC_RA3_SCATTER_PICK_OLD：RA3ScatterUpdate::ra3Scatter / ra3Collect / ra3Point，构造时继承正在开火的节点的挑选表；导入 RA3Scatter3D（数据里没有）。
+  - ModuleFactory：RA3StrafeChooser 加在最后（别的模块名字键不变，E82 先例；协调方 12-08 批）。
+  - 诊断（只打印）：GGC_RA3_STRAFE_LOG=1 打 [ra3strafe]（种子表 / 发放 / 随机点、开火、俯冲 / 拉起 / 状态 4），GGC_RA3_SCATTER=1（HEAD 原有的测试变量）在新做法下多打主目标、每趟、随机点、跳过的已打目标。核对工具 diag/e212/tools/chkstrafe.py、chkscatter.py。
+  - STAND-IN：查询原序用我们的分区格序（种子表和散射前 N 个的先后；集合和次数同）；俯冲 / 拉起的优选高只记日志、不改飞机高度（原版运动器怎么趋向它 E0：E212-DIVEZ，协调方 12-08 批）；节点主目标 = 射中的受害者（775560 的查询、DEFLECT_INCOMING_FIRE 不问）；BEC210 = 不在地图外；C1CBFC = 我们的地形视线 + attackViewBlocked 格；弹体 / INERT 照 HEAD 排除；866350 = findPositionAround；724DB0 挡线用 XY 包围圆；武器就绪 = 只开一发、ShotsToFirePerFrame / 副武器不读；+72 退出点只用 FLEE_STRAIGHT_AHEAD 的端点。
+- **新场景**：prism_scatter（幻影坦克打一辆锤子：第 1 趟 2 个敌人、第 2 趟 1 辆中立锤子、第 3 趟 2 个地面点；打八个步兵中的锤子：5 道都打人；打电厂：d 不散、o 散到旁边的锤子）、prism_chain（老兵幻影：二级节点继承表，跳过同位置的兄弟，o 的伤害更大）、strafe_chooser（L1 打 3 车 + 2 步兵：表 3 车，轮转 2 / 2 / 1，步兵不被选，开火在 Preattack 下一帧）、strafe_overflow（L1 打单车：2 架打车、3 架落在 50 内随机点；o 五架全打车、车没了）、strafe_dive（卫星扫描：状态 2 一帧、拉起 4 帧、状态 4；d = o 的位置和高度）。过程由 chkstrafe / chkscatter 核对全部 OK。
+- **标定**（e212ca1 全库 / e212ca2–ca4 新场景；HEAD 5ff0c03c3 + 本包，对 e211sl1）：规则 3 g3 128 个 d = h，回放（将军 5 个、m2n / m3n / m3b）0 差；ax 442 个 d：2 个 CRC 变（magnet_attract、orig_test2：幻影坦克的散射），新红 0；g4 128 个 d：3 个 CRC 变（battle5k、beams、powers5），新红 0（powers5 的最后中队 24 条照样全过）；库里 8 个散射节点 chkscatter 全 OK。拆行：无。
+- **顺带发现**（不是本包的事，只记录）：场景工具的 "fire" 让幻影坦克在 180 外直接开普通 PrismCannon 什么也不发生（老兵版在同距离能打），100 内正常；新场景已把坦克放到 100 内。
+- **冒烟**：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 442 d 对 h CRC 变 2 局（magnet_attract、orig_test2）、新红 0；g4 128 CRC 变 3 局（battle5k、beams、powers5）、新红 0；新场景 5 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 4：magnet_attract orig_test2 air2_strafe prism_link、新场景）；电脑局 6 局、br 1 局 CRC 变（只记录）；加载日志新错 0。主会话 12-08 判读通过
+
 ### 红警 3 · 直线弹照原版 MoveInStraightLineState 飞（E211 line，施工次序 9-1 STRAIGHT_PROJ；R48C-4（MCB1-12 / CONST-3）、R48C-5、R48C-28 / B48C-2）：不拐弯、越点或进 MinTargetDistance 后下一帧才爆、爆时先放目标点
 - **现象**：我们的直线弹（守护者、锤子、天启、海啸的炮弹，鸣神的扇形鱼雷，阿库拉的超级鱼雷，粒子炮，中立防御）一直走将军的 DumbProjectile 曲线（导入成 FirstHeight 0、30 % / 70 %、FlightPathAdjust 1000），一路追着目标拐弯，飞到头当帧在受害者身上爆；E178 只给护盾扫段另算了一条原版直线（影子）。原版的炮弹出膛后方向和每帧步长就定死了，不追目标；目标跑了，就飞到原来那个点，下一帧再把弹放到目标身上炸。
 - **原因**（r48_result_C 二，E1 + E2）：6EA810 造的机器：状态 1 MoveInStraightLineState（C272D8）。进入 709680：方向 = 物体 X 轴，速度 = d / floor(d / MuzzleVelocity)（floor 为 0 时 = d，一帧到）；更新 7096D0：先判 MinTargetDistance² ≥ 剩²（过了就成功，这一帧不走），再按 Acceleration 两侧夹到 TerminalVelocity，再走一步；转移条件 7FDD60 在更新之后判"X 轴 · (目标点 − 位置) < 0"（越过目标点所在的垂直面）；两种都只进 DetonateState C1DFA0，进入 8805C0 当帧不做，下一帧 6EA390 调弹体接口的 7ABC50。7ABC50（E1 mx27）：直线弹没 MAGNETIZED 时先放到目标点，有受害者且两物体几何没碰到（6FBE70）再放到受害者位置；受害者是桥件（7192F0）就是伤害的直接受害者。状态里没有离地、碰物体、追目标的判定（E1 否定）。
