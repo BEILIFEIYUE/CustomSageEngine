@@ -472,11 +472,21 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 	// target; GGC_RA3_BOMB_FALL_OLD=1: the curve, as before
 	// OpenCNC (rules 4, E178 12-06, CONST-3: 709680 / 6EA4A0, E1) a StraightLineProjectile: the original's straight flight kept beside
 	// ours, for the shields' sweep (ra3SweepSegment); ours flies on as before
-	if( d->m_ra3UpdateSM == 1 && RA3ShieldSphereUpdate::ra3SweepOn() )
+	// OpenCNC (rules 4, E211 12-08, 9-1 STRAIGHT_PROJ) with GGC_RA3_STRAIGHT_PROJ_OLD unset that line is its own flight (ra3LineFly below)
+	const Bool ra3Line = ra3LineFlightOn();
+	if( d->m_ra3UpdateSM == 1 && ( RA3ShieldSphereUpdate::ra3SweepOn() || ra3Line ) )
 		ra3LineLaunch( victimPosToUse );
 	if( ra3BombFallOn() )
 	{
 		ra3BombLaunch( victimPosToUse );
+		return;
+	}
+	// OpenCNC (rules 4, E211 12-08, 9-1 STRAIGHT_PROJ: R48C-4, E1 + E2) a StraightLineProjectile flies that line (ra3LineFly): no curve, not
+	// after its victim. GGC_RA3_STRAIGHT_PROJ_OLD=1: the curve (round 9's whole frames in it, GGC_RA3_STRAIGHT_OLD) and the line beside it
+	// for the shields' sweep only, as before
+	if( ra3Line )
+	{
+		ra3LineFly( victimPosToUse );
 		return;
 	}
 
@@ -531,6 +541,18 @@ void DumbProjectileBehavior::ra3Redirect( const Object *victim )
 		m_victimID = INVALID_ID;
 		m_flightPath.clear();
 		m_flightPath.push_back( m_ra3BombPos );
+	}
+	// OpenCNC (rules 4, E211 12-08, 9-1) a straight shot flying its line, turned by an armor the HEAD's way (only with
+	// GGC_RA3_MAGNET_PULL_OLD=1: the original has no turn, 723A10 pulls it): as a falling bomb, it leaves its line for the curve to the
+	// armor (STAND-IN, a mixed setting); one due to go off (DetonateState) is not drawn away
+	if( m_ra3LineFlying && m_ra3LineDone )
+		return;
+	if( m_ra3LineFlying && victim != nullptr )
+	{
+		m_ra3LineFlying = FALSE;
+		m_victimID = INVALID_ID;
+		m_flightPath.clear();
+		m_flightPath.push_back( *getObject()->getPosition() );
 	}
 	if( !victim || m_victimID == victim->getID() || m_flightPath.empty() )
 		return;
@@ -675,6 +697,9 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 		// OpenCNC (Red Alert 3, IDA round 9, 9.1.1: 0x6EA4A0) a straight shell (ProjectileUpdate's MoveInStraightLine, no
 		// Acceleration) gets there in a whole number of Red Alert 3 frames, floor(distance / MuzzleVelocity) (at least one):
 		// its speed is made up to fit (100 at 40 a frame: two frames at 50, not three). GGC_RA3_STRAIGHT_OLD=1: as before
+		// (E211 12-08, 9-1) GGC_RA3_STRAIGHT_PROJ_OLD unset (rules 4): a StraightLineProjectile flies the original's line (ra3LineFly) and
+		// has no curve, so this approximation of that line is not reached (but by a shot turned by an armor the HEAD's way,
+		// GGC_RA3_MAGNET_PULL_OLD=1); GGC_RA3_STRAIGHT_PROJ_OLD=1 or rules 3: the curve with it, as before
 		const Bool straightOld = GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD")[0] == '1';
 		if( d->m_ra3StraightLine && !straightOld && TheGlobalData->m_ra3Only && m_flightPathSpeed > 0.0f )
 		{
@@ -749,6 +774,13 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 			m_ra3BombTouched = TRUE;
 		return true;
 	}
+
+	// OpenCNC (rules 4, E211 12-08, 9-1: R48C-4, E1 negative: MoveInStraightLineState's 7096D0 has no ground or object test, unlike
+	// MoveToGround's 7D3BE0; ProjectileUpdate goes off by its machine only, as a falling bomb's, t24 E3) a straight shot flying its line:
+	// the ground and everything else let it through. STAND-IN (the coordinator 12-08, E211-MAGCOL: E0) one a black hole armor pulls
+	// (m_ra3Captured) collides as before (the HEAD's: the ground let through above, objects set it off)
+	if( m_ra3LineFlying && !m_ra3Captured )
+		return true;
 
 	// OpenCNC (Red Alert 3, R11.2 (6)): to a torpedo the sea's surface is no ground (Object's height is above the water);
 	// under it, it goes on to its target (a submerged submarine: the Riptide ACV's at the Akula). The sea's floor still
@@ -950,6 +982,148 @@ void DumbProjectileBehavior::ra3LineAdvance()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E211 12-08, the 12-07 order's 9-1 STRAIGHT_PROJ; claude_docs/r48_result_C.md 2, R48C-4 (MCB1-12 / CONST-3): 6EA810's
+	machine, MoveInStraightLineState C272D8 (enter 709680, update 7096D0), its transition 7FDD60, DetonateState C1DFA0 -> 6EA390 -> 7ABC50,
+	E1 + E2) GGC_RA3_STRAIGHT_PROJ_OLD unset, a Red Alert 3 game of rules 4: a StraightLineProjectile flies the original's line
+	(ra3LineLaunch / ra3LineAdvance, E178's, till now beside our curve for the shields' sweep only) as its own flight; =1: the curve, as
+	before. Not GGC_RA3_STRAIGHT_OLD (round 9's "whole frames" inside our curve, calcFlightPath): under this one it is not reached */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3StraightProjOn()
+{
+	if( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_STRAIGHT_PROJ_OLD" );
+	return !( old != nullptr && old[0] == '1' );
+}
+
+/// (E211) GGC_RA3_LINE_LOG=1: a straight shot's launch, steps, test passed and going off ([ra3line]; diag/e211/tools/chkline.py)
+static Bool ra3LineLog()
+{
+	static const Bool on = getenv( "GGC_RA3_LINE_LOG" ) != nullptr && getenv( "GGC_RA3_LINE_LOG" )[0] == '1';
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E211) a StraightLineProjectile (StateMachine 1) with MuzzleVelocity, under ra3StraightProjOn */
+//-------------------------------------------------------------------------------------------------
+Bool DumbProjectileBehavior::ra3LineFlightOn() const
+{
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	return d->m_ra3UpdateSM == 1 && d->m_ra3LineMuzzle > 0.0f && ra3StraightProjOn();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E211, 9-1: 7BB870 -> 709680, E1) its start, after ra3LineLaunch (its line from where the launch put it, d / floor(d / MuzzleVelocity)
+	a frame toward its target point, fixed now: 603A70's point, never renewed): no curve (its flight's end is the target point:
+	projectileGetImpactPosition, getRA3Destination); stepped from the next frame on (7BB870 wakes it at now + 1). Its nose along its line
+	(the original's direction is its X axis; STAND-IN: ours toward the target point, see ra3LineLaunch) */
+//-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3LineFly( const Coord3D &aim )
+{
+	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+	Object *obj = getObject();
+	m_ra3LineFlying = TRUE;
+	m_ra3BirthFrame = TheGameLogic->getFrame();
+	m_flightPath.clear();
+	m_flightPathSegments = 0;
+	m_currentFlightPathStep = 0;
+	m_flightPathStart = m_ra3LineNow;
+	m_flightPathEnd = aim;
+	m_ra3Speed = 0.0f;
+	m_ra3Gone = 0.0f;
+	m_ra3Travelled = 0.0f;
+	m_ra3AtSpeed = TRUE;
+	if( m_ra3LineStep.x * m_ra3LineStep.x + m_ra3LineStep.y * m_ra3LineStep.y + m_ra3LineStep.z * m_ra3LineStep.z > 0.0f )
+	{
+		Vector3 dir( m_ra3LineStep.x, m_ra3LineStep.y, m_ra3LineStep.z );
+		dir.Normalize();
+		Matrix3D mtx;
+		mtx.buildTransformMatrix( Vector3( m_ra3LineNow.x, m_ra3LineNow.y, m_ra3LineNow.z ), dir );
+		obj->setTransformMatrix( &mtx );
+	}
+	obj->setLayer( TheTerrainLogic->getHighestLayerForDestination( &m_ra3LineNow ) );
+	if( PhysicsBehavior *physics = obj->getPhysics() )
+	{
+		physics->scrubVelocity2D( 0.0f );
+		physics->scrubVelocityZ( 0.0f );
+	}
+	if( logDetonations() )
+		fprintf( stderr, "[ra3projectile] frame %u %s %u flies straight from %.1f %.1f %.1f to %.1f %.1f %.1f, %.2f a frame\n",
+			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_ra3LineNow.x, m_ra3LineNow.y,
+			m_ra3LineNow.z, aim.x, aim.y, aim.z, m_ra3LineSpeed );
+	if( ra3LineLog() )
+		fprintf( stderr, "[ra3line] frame %u %s %u launch at %.4f %.4f %.4f goal %.4f %.4f %.4f step %.6f %.6f %.6f speed %.6f muzzle %.4f accel %.4f terminal %.4f min %.4f victim %u\n",
+			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_ra3LineNow.x, m_ra3LineNow.y,
+			m_ra3LineNow.z, aim.x, aim.y, aim.z, m_ra3LineStep.x, m_ra3LineStep.y, m_ra3LineStep.z, m_ra3LineSpeed, d->m_ra3LineMuzzle,
+			d->m_ra3LineAccel, d->m_ra3LineTerminal, d->m_ra3LineMinTarget, (unsigned)m_victimID );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E211, 9-1: R48C-4 / R48C-28, E1 + E2) a frame of its line: none in its launch's frame. Its test passed at its last update
+	(DetonateState entered then, 8805C0: nothing that frame) -> its interface's 7ABC50 now (6EA390: ra3GoOff7ABC50, its target point,
+	its victim's place when apart). Else 7096D0 (ra3LineAdvance: within MinTargetDistance of its target point -> passed, no step;
+	Acceleration; a step), put where the step ends; then the transition 7FDD60: its direction . (target point - where it is) < 0 (past the
+	plane of its point) -> passed. THE ORIGINAL'S BUG KEPT (B48C-2 / R48C-28, E1): past its point it goes off only at its next update,
+	up to a step beyond (put back on its point by 7ABC50); a last step that ends on its point (d / n: not past it) waits one frame more
+	(MinTargetDistance's test at the next update, then DetonateState's). No test of the ground or of objects (projectileHandleCollision
+	lets them through); not after its victim */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime DumbProjectileBehavior::ra3LineUpdate()
+{
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( m_hasDetonated || now <= m_ra3BirthFrame )
+		return UPDATE_SLEEP_NONE;
+	if( m_ra3LineDone )
+	{
+		ra3GoOff7ABC50( *obj->getPosition(), "DetonateState: its flight done", nullptr );
+		if( ra3LineLog() )
+		{
+			const Object *victim = TheGameLogic->findObjectByID( m_victimID );
+			fprintf( stderr, "[ra3line] frame %u %s %u off at %.4f %.4f %.4f goal %.4f %.4f %.4f victim %u at %.4f %.4f %.4f\n", now,
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y,
+				obj->getPosition()->z, m_ra3LineGoal.x, m_ra3LineGoal.y, m_ra3LineGoal.z, (unsigned)m_victimID,
+				victim ? victim->getPosition()->x : 0.0f, victim ? victim->getPosition()->y : 0.0f, victim ? victim->getPosition()->z : 0.0f );
+		}
+		return UPDATE_SLEEP_NONE;
+	}
+	ra3LineAdvance();
+	const char *due = nullptr;
+	if( m_ra3LineDone )
+		due = "within its MinTargetDistance";
+	else
+	{
+		obj->setPosition( &m_ra3LineNow );
+		obj->setLayer( TheTerrainLogic->getHighestLayerForDestination( &m_ra3LineNow ) );
+		if( PhysicsBehavior *physics = obj->getPhysics() )
+		{
+			physics->scrubVelocity2D( 0.0f );
+			physics->scrubVelocityZ( 0.0f );
+		}
+		const Real ahead = ( ( m_ra3LineGoal.x - m_ra3LineNow.x ) * m_ra3LineStep.x + ( m_ra3LineGoal.y - m_ra3LineNow.y ) * m_ra3LineStep.y ) +
+			( m_ra3LineGoal.z - m_ra3LineNow.z ) * m_ra3LineStep.z;
+		if( ra3LineLog() )
+			fprintf( stderr, "[ra3line] frame %u %s %u step %u at %.4f %.4f %.4f speed %.6f ahead %.6f\n", now, obj->getTemplate()->getName().str(),
+				(unsigned)obj->getID(), m_ra3LineSteps, m_ra3LineNow.x, m_ra3LineNow.y, m_ra3LineNow.z, m_ra3LineSpeed, ahead );
+		if( ahead < 0.0f )
+		{
+			m_ra3LineDone = TRUE;
+			due = "past its target point";
+		}
+	}
+	if( due != nullptr )
+	{
+		if( logDetonations() )
+			fprintf( stderr, "[ra3projectile] frame %u %s %u %s: due at its next update\n", now, obj->getTemplate()->getName().str(),
+				(unsigned)obj->getID(), due );
+		if( ra3LineLog() )
+			fprintf( stderr, "[ra3line] frame %u %s %u due (%s) at %.4f %.4f %.4f\n", now, obj->getTemplate()->getName().str(),
+				(unsigned)obj->getID(), due, m_ra3LineNow.x, m_ra3LineNow.y, m_ra3LineNow.z );
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (BOMB-9: 772C40's step, E1 + E2) a BezierProjectile's (6E1290): its path's points [i - 1, i], i its step (at most the last; i - 1 at
 	least 0); a StraightLineProjectile's: its last step on the original's flight (CONST-3; once pulled: as the next); another
 	ProjectileUpdate's (6DAB30, a falling bomb's too): from its pose saved the frame before (+0x21C) to where it is. None once gone off
@@ -1011,7 +1185,21 @@ void DumbProjectileBehavior::ra3GoOff7ABC50( const Coord3D &at, const char *why,
 	{
 		where = m_ra3LineOn ? m_ra3LineGoal : m_flightPathEnd;
 		if( const Object *victim = TheGameLogic->findObjectByID( m_victimID ) )
-			where = *victim->getPosition();
+		{
+			// OpenCNC (rules 4, E211 12-08, 9-1: R48C-5, 7ABC50 E1 mx27) put on its target point first, on its victim only when their
+			// geometries do not meet there (6FBE70; STAND-IN: as they are now, the original's look-ahead frames E0); GGC_RA3_STRAIGHT_PROJ_OLD=1:
+			// on its victim always, as before. A bridge's part as its victim is its direct victim (7192F0) as before: RA3ProjectileEnd's
+			// stored target with m_ra3Direct (a victim given = not scattered), RA3BridgeBuilderBehavior::splashSpares
+			Bool apart = TRUE;
+			if( ra3StraightProjOn() )
+			{
+				obj->setPosition( &where );
+				apart = !ThePartitionManager->geomCollidesWithGeom( obj->getPosition(), obj->getGeometryInfo(), obj->getOrientation(),
+					victim->getPosition(), victim->getGeometryInfo(), victim->getOrientation() );
+			}
+			if( apart )
+				where = *victim->getPosition();
+		}
 	}
 	if( m_ra3BombFalling )
 	{
@@ -1375,7 +1563,9 @@ UpdateSleepTime DumbProjectileBehavior::update()
 	if( m_ra3Captured )
 		return UPDATE_SLEEP_NONE;
 	m_ra3StepFrame = TheGameLogic->getFrame();
-	ra3LineAdvance();
+	// OpenCNC (rules 4, E211 12-08, 9-1) one flying its line steps it in ra3LineUpdate below (after its lifetime's test, as a falling bomb)
+	if( !m_ra3LineFlying )
+		ra3LineAdvance();
 
 	if (m_lifespanFrame != 0 && TheGameLogic->getFrame() >= m_lifespanFrame)
 	{
@@ -1388,6 +1578,9 @@ UpdateSleepTime DumbProjectileBehavior::update()
 	// OpenCNC (rules 4, E169 12-06, bomb47) a falling bomb's own frame (ra3BombUpdate)
 	if( m_ra3BombFalling )
 		return ra3BombUpdate();
+	// OpenCNC (rules 4, E211 12-08, 9-1 STRAIGHT_PROJ) a straight shot's frame on its line (ra3LineUpdate)
+	if( m_ra3LineFlying )
+		return ra3LineUpdate();
 
 	// TheSuperHackers @info This check also covers the case where the flight path consists of zero curve points.
 	if( m_currentFlightPathStep >= m_flightPath.size() )
@@ -1673,7 +1866,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	// 8: (OpenCNC, rules 4, E169 12-06, bomb47 BOMB-13) a falling bomb's test passed, off at its next update (ra3BombDueNow)
 	// 9: (OpenCNC, rules 4, E178 12-06) the shields' sweep and the black hole armors' pull
 	// 10: (OpenCNC, rules 4, E179 12-06, NBM-16) the way it has come (MaxDistanceToTravel)
-	XferVersion currentVersion = 10;
+	// 11: (OpenCNC, rules 4, E211 12-08, 9-1 STRAIGHT_PROJ) a straight shot flying its line (ra3LineFly)
+	XferVersion currentVersion = 11;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1779,6 +1973,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	}
 	if( version >= 10 )
 		xfer->xferReal( &m_ra3Travelled );	// (E179 12-06, NBM-16)
+	if( version >= 11 )
+		xfer->xferBool( &m_ra3LineFlying );	// (E211 12-08, 9-1)
 
 }
 

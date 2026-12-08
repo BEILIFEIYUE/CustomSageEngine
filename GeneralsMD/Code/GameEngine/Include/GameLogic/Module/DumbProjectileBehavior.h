@@ -165,6 +165,11 @@ protected:
 	void ra3GoOff7ABC50( const Coord3D &at, const char *why, const Object *by );	///< (E178) 7ABC50: a StraightLineProjectile on its target
 	void ra3MoveTo( const Coord3D &at );	///< (E178) where it is (a falling bomb's own too)
 	void ra3BombDueNow( Int why );			///< (BOMB-13) a test passed: it goes off at its next update (DetonateState)
+	/// OpenCNC (rules 4, E211 12-08, 9-1 STRAIGHT_PROJ: R48C-4 / -5 / -28) a StraightLineProjectile flies the original's line as its own
+	/// flight (a Red Alert 3 game of rules 4, MuzzleVelocity > 0, GGC_RA3_STRAIGHT_PROJ_OLD not 1)
+	Bool ra3LineFlightOn() const;
+	void ra3LineFly( const Coord3D &aim );	///< (E211) its start (7BB870 / 709680): the line flown, no curve
+	UpdateSleepTime ra3LineUpdate();		///< (E211) a frame of it (7096D0, 7FDD60; DetonateState C1DFA0 -> 6EA390 -> 7ABC50)
 
 private:
 
@@ -214,6 +219,7 @@ private:
 	Coord3D								m_ra3LineNow;								///< where it is on it
 	Coord3D								m_ra3LineStep;							///< its step
 	Coord3D								m_ra3LineGoal;							///< its target point
+	Bool m_ra3LineFlying = FALSE;	///< OpenCNC (rules 4, E211 12-08, 9-1) it flies its line (ra3LineFly), not the curve (saved, version 11)
 	WeaponBonusConditionFlags		m_extraBonusFlags;
 
   Bool                  m_hasDetonated;           ///<

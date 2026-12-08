@@ -1,0 +1,35 @@
+# straight_line_bridge (E211 12-08, the 12-07 order's 9-1 STRAIGHT_PROJ; diag/e211/dl/s_line.py; GGC_RA3_STRAIGHT_PROJ_OLD): a Guardian's
+# shell (StraightLineProjectile, MuzzleVelocity 40) at bridge 2's centre piece 4 (as bridge_break's g1, from the south bank), as the
+# original's (claude_docs/r48_result_C.md 2, R48C-4 / R48C-5: 7ABC50 with a bridge's part as its victim: the part is the damage's direct
+# victim, 7192F0: KindOf BRIDGE / BRIDGE_SEGMENT / BRIDGE_ENDCAP / BRIDGE_GATEHOUSE, E1 + E2): its line to the piece's point, off there
+# a frame after its test, the hit on the piece and through it on the whole bridge (bridge_break's C1: a centre piece's hit goes to all
+# nine parts). Ours: the part is the direct victim by RA3ProjectileEnd's stored target with m_ra3Direct (fired at it, not scattered:
+# RA3BridgeBuilderBehavior::splashSpares), as before. FOUND (e211ca2): d hurts the bridge (all nine parts, b2p4 880 / 1000), o
+# not: the HEAD's curve goes off by "ran into the ground" on the deck's layer at 210 (a ground test the original's line has not, E1
+# negative) and its blast reaches no part; d's line goes off on its point (203.5, under the deck, touching the piece: not moved).
+# GGC_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve, the bridge untouched.
+# Map: -ra3skirmish map_mp_2_feasel5 (bridge 2, the low one: bridge_break.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allied
+players: 1
+0: report bridges
+0: name b2s bridge 2 part shell
+0: name b2g0 bridge 2 part 0
+0: name b2p4 bridge 2 part 4
+0: name b2p6 bridge 2 part 6
+1: spawn g1 me AlliedAntiVehicleVehicleTech1 at 1655.0 3020.0 facing 63
+2: expect g1 land
+5: all stop
+9: expect b2p4 healthpct = 100
+10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b2p4
+every 1: within 10 25 report b2p4
+14: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct = 100
+15: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct < 100   # (e211ca2: launch f12, 4 steps, past its point f16, off f17 = t 15, on its point)
+40: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct < 100
+40: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p6 healthpct < 100
+40: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2g0 healthpct < 100
+40: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 health = 880   # (e211ca2)
+# o (e211ca2): our curve "ran into the ground" on the deck's layer (210) at the same place, its blast reached no part: the bridge whole
+40: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct = 100
+40: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect b2g0 healthpct = 100
+41: quit

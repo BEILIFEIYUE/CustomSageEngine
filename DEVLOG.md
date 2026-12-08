@@ -129,6 +129,27 @@
 
 ## 2026-11-06
 
+### 红警 3 · 直线弹照原版 MoveInStraightLineState 飞（E211 line，施工次序 9-1 STRAIGHT_PROJ；R48C-4（MCB1-12 / CONST-3）、R48C-5、R48C-28 / B48C-2）：不拐弯、越点或进 MinTargetDistance 后下一帧才爆、爆时先放目标点
+- **现象**：我们的直线弹（守护者、锤子、天启、海啸的炮弹，鸣神的扇形鱼雷，阿库拉的超级鱼雷，粒子炮，中立防御）一直走将军的 DumbProjectile 曲线（导入成 FirstHeight 0、30 % / 70 %、FlightPathAdjust 1000），一路追着目标拐弯，飞到头当帧在受害者身上爆；E178 只给护盾扫段另算了一条原版直线（影子）。原版的炮弹出膛后方向和每帧步长就定死了，不追目标；目标跑了，就飞到原来那个点，下一帧再把弹放到目标身上炸。
+- **原因**（r48_result_C 二，E1 + E2）：6EA810 造的机器：状态 1 MoveInStraightLineState（C272D8）。进入 709680：方向 = 物体 X 轴，速度 = d / floor(d / MuzzleVelocity)（floor 为 0 时 = d，一帧到）；更新 7096D0：先判 MinTargetDistance² ≥ 剩²（过了就成功，这一帧不走），再按 Acceleration 两侧夹到 TerminalVelocity，再走一步；转移条件 7FDD60 在更新之后判"X 轴 · (目标点 − 位置) < 0"（越过目标点所在的垂直面）；两种都只进 DetonateState C1DFA0，进入 8805C0 当帧不做，下一帧 6EA390 调弹体接口的 7ABC50。7ABC50（E1 mx27）：直线弹没 MAGNETIZED 时先放到目标点，有受害者且两物体几何没碰到（6FBE70）再放到受害者位置；受害者是桥件（7192F0）就是伤害的直接受害者。状态里没有离地、碰物体、追目标的判定（E1 否定）。
+- **改动**（规则 4；开关 GGC_RA3_STRAIGHT_PROJ_OLD，=1 同 HEAD；DumbProjectileBehavior.h / .cpp +206 −4；不加池类；**存档 DumbProjectileBehavior 版本 10 → 11**（m_ra3LineFlying）；不改导入：直线弹的数据 E178 的 ra3ShotSweepLines 已经写了）：
+  - 发射：E178 的影子 ra3LineLaunch 不论护盾扫段开没开都起；ra3LineFly 不再算曲线（m_flightPath 清空，终点 = 目标点，读档不重建曲线），出生帧 = 当帧（下一帧才走，7BB870 醒在 now + 1），机头朝步向（原版方向就是 X 轴）。
+  - 每帧 ra3LineUpdate（在寿命判定之后，同落下的炸弹）：上一帧判定过了 → 现在 ra3GoOff7ABC50；否则 ra3LineAdvance（7096D0），放到新位置，再判 7FDD60。不追目标。
+  - projectileHandleCollision：飞直线的弹地面和物体都放过（E1 否定 + 炸弹 t24 E3）。**被黑洞护甲拉着（m_ra3Captured）时碰撞照 HEAD**（地面放过、物体相撞起爆）：原版 E0，STAND-IN（协调方 12-08，E211-MAGCOL）。
+  - ra3GoOff7ABC50（护盾拦截、黑洞拉到 / 放开、DetonateState 共用）：直线弹没 MAGNETIZED 先放到目标点，和受害者几何碰得到就留在那，碰不到才放到受害者身上（6FBE70：STAND-IN 用 PartitionManager::geomCollidesWithGeom、当前位置）；MAGNETIZED 那支照 HEAD。桥件直接受害者：已经由 RA3ProjectileEnd 的存储目标 + m_ra3Direct（给了受害者 = 没散布）和 splashSpares 做到，原版同，只加注释。
+  - ra3Redirect（HEAD 的黑洞改道，只在 GGC_RA3_MAGNET_PULL_OLD=1 时走）：飞直线的弹离开直线改走曲线（混用设置，STAND-IN）；已判定待爆的不改道。
+  - 和 GGC_RA3_STRAIGHT_OLD（第 9 轮"整数帧"，calcFlightPath 旧曲线里的近似）的关系：新做法下直线弹不算曲线，那个近似走不到（只剩 MAGNET_PULL_OLD=1 被改道的弹）；=1 时照旧。注释写在 calcFlightPath。
+  - 诊断（只打印）：GGC_RA3_LINE_LOG=1 打 [ra3line] 发射 / 每步 / 判定 / 起爆；GGC_RA3_EFFECTS=2 打 [ra3projectile]。核对工具 diag/e211/tools/chkline.py（每步位置、判定理由和帧、起爆帧 = 判定帧 + 1、起爆点在目标点还是受害者处），simline.py 离线模拟（float32）。
+  - STAND-IN：方向一律朝目标点（原版是发射骨 X 轴，斜出膛 E0：E211-BARREL）；6FBE70 用当前位置（预测帧数 E0：E211-GEOM）；目标点是我们的 ra3PickAim 点（E211-AIMPT）。
+- **原版 bug（照复刻，单列）B48C-2 / R48C-28：越点下一帧才爆**
+  - 现象：直线弹已经飞过目标点（或进了 MinTargetDistance），要等**下一帧**才爆；越点时多飞最多一步（守护者 40–80），再被 7ABC50 拉回目标点。最后一步正好落在目标点上（没越过：7FDD60 的"< 0"在 0 上不成立）的，还要再晚一帧（下一帧 MinTargetDistance 判定，再下一帧 DetonateState）：发射后第 n + 2 帧爆，而不是 n + 1。
+  - 成因：7FDD60（MoveInStraightLineState 的转移表 C273FC，6039A0 → 6016A0 在状态更新后查）和 7096D0 返回 −1 都只是进入 DetonateState C1DFA0；它的进入 8805C0 返回 0（当帧什么都不做），更新 6EA390 下一帧才调弹体接口 +0x18 的 7ABC50(0)。证据 E1（recover src）+ E2（C273FC 表、C272D8 / C1DFA0 虚表）。
+  - 触发：每一发直线弹的结尾（数据里 11 个 MoveInStraightLine）。n + 1 还是 n + 2 由最后一步终点相对目标点的浮点舍入决定（原版看它 X 轴的 float32 值，我们看步长的；每发是哪种 E0）。标定实测：库里 555 次判定，越点 134、进 MinTargetDistance 421。
+  - 我们：照复刻（ra3LineUpdate 的 m_ra3LineDone，下一次更新才爆）。以后另立新规则：越点当帧在交点爆。
+- **新场景**：straight_line_move（守护者打横穿的锤子：第 3 步后 MinTargetDistance、f27 爆在锤子身上，离目标点 25.9；另一辆守护者打横跑的警犬：越点、爆在狗身上；再打一辆停着的：爆在目标点。d 锤子 t 25 掉血，o 曲线追着打 t 24）、straight_line_bridge（feasel5，守护者打 2 号桥中段 4：d 爆在目标点、全桥九件掉血 880 / 1000；**o 的曲线在桥面层 210 "撞地"先爆、爆炸够不着任何桥件，桥不掉血**——原版直线没有撞地判定，所以 d 往原版）、straight_line_mintarget（四辆静止锤子：落点正好在目标点、下一帧 MinTargetDistance、再下一帧爆，比 o 晚一帧）。每发的过程由 chkline 核对全部 OK。
+- **标定**（e211ca2 全库 / e211ca3–ca4 新场景；HEAD e8b4c5b2f + 本包，对 e210sz1）：规则 3 g3 128 个 d = h，回放（将军 5 个、m2n / m3n / m3b）0 差；ax 439 个 d：30 个 CRC 变（直线弹单位开火的场景），新红 1 行（fire_round_turret 38：锤子打旁边一辆锤子只有 1 步、步长 = d 正好落在点上，d 晚一帧 t 19 掉血，HEAD t 18；原版这一发越点还是正好落点要看它的浮点舍入 E0：留红，E211-EXACT）；g4 128 个 d：15 个 CRC 变、无新红。库里 577 发直线弹 chkline：543 OK，其余 34 发没有起爆行，都是被护盾拦截（shield_line / shield_radius，走 ra3ShieldGoOff）、被黑洞拉（magnet_attract）、局结束时还在飞、或鱼雷由自己的寿命 / 碰撞模块结束（阿库拉超级鱼雷、鸣神扇形鱼雷，目标点在远处正前方），不是规则不符。拆行：无。
+- **冒烟**：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 439 d 对 h CRC 变 30 局、新红 1（fire_round_turret 38，说不清 E0，留红等 IDA：E211-EXACT）；g4 128 CRC 变 15 局、新红 0；新场景 3 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 31、新场景）；电脑局 6 局、br 4 局 CRC 变（只记录）；加载日志只有已知的 Terror 误报。主会话 12-08 判读通过
+
 ### 红警 3 · 海面 z 步照原版 744630（E210 seaz，施工次序 9-8 SEA_Z744，含将死下沉；R47C-10、R48C-1 / -3、R48T-5..-7、R47T5-18 / -19、PKSW-12）：海翼、阿库拉、夜叉的上浮 / 下潜 / 落水步子
 - **现象**：我们 SEA_LEVEL_SMOOTH_Z 运动器（海翼、阿库拉、夜叉潜航艇）一直按 SeaLevelZSpeed 等速升降（海翼上浮 1.5 / 帧 24 帧到水面，原版 32 帧；落水 −10 / 帧再加重力；阿库拉 NORMAL 速度 0 当场到 −40）。原版录像 t33c E 每帧的 z 是缓动的：上浮 0.2 × 差、差 ≤ 1 后减半，出厂 / 停火下潜 −7 再 ×0.8，落水差 ≥ 50 时 −10 再 0.2 × 差。
 - **原因**：原版 744630（E1 w27 + E2 capstone）每帧：S = 水面 + WaterSurfaceHeightOffset，T = z + (偏好高 + S − z) × PreferredHeightDamping，步 = 6FAF10（E1 ease36：TakeOffAndLandingSpeed，EasingTakeOffAndLanding 时不超过 EasingPercentage × 剩，速 0 或剩 ≤ SlowDownDelta 时 剩 / ceil(15 × SlowDownTime)）；将死（+0x471 位 0）恒步 −64/225；往下的一步在再下潜锁内不走；直接改 z，不经物理。

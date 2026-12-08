@@ -1,0 +1,54 @@
+# straight_line_move (E211 12-08, the 12-07 order's 9-1 STRAIGHT_PROJ; diag/e211/dl/s_line.py; GGC_RA3_STRAIGHT_PROJ_OLD): a Guardian's
+# shell (AlliedAntiVehicleVehicleTech1Projectile: StraightLineProjectile, MuzzleVelocity 40, MinTargetDistance 5) at a Hammer crossing
+# its line (and a dog), as the original's (claude_docs/r48_result_C.md 2, R48C-4 / R48C-5 / R48C-28: 709680 / 7096D0 / 7FDD60 / DetonateState /
+# 7ABC50, E1 + E2; no recording):
+#  - its line fixed at the launch (the Hammer's point then, 603A70's; never renewed): steps of d / floor(d / 40) a frame, one a frame from
+#    the launch + 1 (7BB870 wakes it then), not after the Hammer;
+#  - its test passed (past its point, 7FDD60, or within 5 of it, 7096D0) it goes off at its NEXT update (THE ORIGINAL'S BUG B48C-2, kept):
+#    put on its point, then on the Hammer's place since their geometries no longer meet there (6FBE70): the Hammer takes the hit;
+#  - the second shot, at a Hammer standing (s): off on its point (their geometries meet: not moved).
+# A second Guardian (g2) shoots a war dog running across (dg: smaller and quicker: apart sooner). The scenario's fire command keeps the
+# weapon's range (some 200): every target within 180 at the shot.
+# Each step, the test and the place it goes off: GGC_RA3_LINE_LOG=1's [ra3line] lines, checked by diag/e211/tools/chkline.py (d); the
+# hit frames (the T_ placeholders) from the calibration (the last step ending past the point: off at launch + n + 1; on it: + n + 2, float32's
+# rounding decides: tools/simline.py).
+# GGC_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve (round 9's whole frames, GGC_RA3_STRAIGHT_OLD) after the Hammer, off on it.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn g me AlliedAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start 0 -40 facing 0
+0: spawn t enemy SovietAntiVehicleVehicleTech1 near g 150 -120 facing 90
+0: spawn dg enemy AlliedScoutInfantry near g2 130 -110 facing 90
+0: spawn s enemy SovietAntiVehicleVehicleTech1 near g 150 120 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+3: t stop
+3: dg stop
+3: s stop
+8: t move near g 150 500
+8: dg move near g2 130 500
+every 1: within 18 40 report t dg
+every 10: report g t dg s
+16: expect t moving
+19: expect t healthpct = 100
+19: expect dg healthpct = 100
+20: g fire RA3_AlliedAntiVehicleVehicleTech1Cannon t
+20: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon dg
+# the hit: d (the line, off on the Hammer's place a frame after its test) and o (the curve after it)
+24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct = 100
+25: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct < 100   # (e211ca3: launch f22, 3 steps, MinTargetDistance f26, off f27 = t 25 on its place, 25.9 from the point)
+23: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct = 100
+24: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct < 100   # (e211ca3: the curve after it, off f26)
+45: expect t healthpct < 100
+45: expect t health = 487
+45: expect dg healthpct < 100
+59: expect s healthpct = 100
+60: g fire RA3_AlliedAntiVehicleVehicleTech1Cannon s
+63: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect s healthpct = 100
+64: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect s healthpct < 100   # (e211ca3: launch f62, 3 steps, past its point f65, off f66 = t 64 on its point)
+85: expect s healthpct < 100
+85: expect s health = 487
+90: quit

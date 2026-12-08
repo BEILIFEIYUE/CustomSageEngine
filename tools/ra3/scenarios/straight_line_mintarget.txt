@@ -1,0 +1,49 @@
+# straight_line_mintarget (E211 12-08, the 12-07 order's 9-1 STRAIGHT_PROJ; diag/e211/dl/s_line.py; GGC_RA3_STRAIGHT_PROJ_OLD): the two
+# ways a straight shot's flight ends, with MinTargetDistance > 0 (the Guardian's and the Hammer's shells: 5), as the original's
+# (claude_docs/r48_result_C.md 2, R48C-4 / R48C-28: 7096D0's first test, MinTargetDistance^2 >= what is left^2 -> passed with no step;
+# 7FDD60 after the update, past its point's plane -> passed; either way DetonateState, off at the NEXT update: THE ORIGINAL'S BUG B48C-2,
+# kept; E1 + E2). Its steps d / floor(d / MuzzleVelocity) land on its point within float32's rounding: a last step a hair past it ends by
+# 7FDD60 (off at launch + n + 1), one a hair short or on it by MinTargetDistance at the next update (off at launch + n + 2): which one,
+# for each of these distances, the calibration's [ra3line] (chkline.py checks the rule either way; tools/simline.py shows both).
+# Four standing Hammers at 150 / 170 / 170 / 168 from two Guardians and a Hammer of ours, shot at once each (fire: no aim; the weapon's
+# range kept). A shot with no victim (off on its point, 7ABC50's first part only): the library's attack_ground (chkline in the cal).
+# GGC_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start 0 -200 facing 0
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start 0 -400 facing 0
+0: spawn a enemy SovietAntiVehicleVehicleTech1 near g1 150 0 facing 180
+0: spawn b enemy SovietAntiVehicleVehicleTech1 near g1 120 120 facing 180
+0: spawn c enemy SovietAntiVehicleVehicleTech1 near g2 170 0 facing 180
+0: spawn e enemy SovietAntiVehicleVehicleTech1 near h1 165 -30 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+3: a stop
+3: b stop
+3: c stop
+3: e stop
+every 10: report a b c e
+19: expect a healthpct = 100
+19: expect e healthpct = 100
+20: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon a
+20: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon c
+20: h1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon e
+50: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b
+23: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct = 100
+23: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: the curve off f25 = t 23)
+24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: launch f22, 2 steps on its point, MinTargetDistance f25, off f26 = t 24)
+24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect c healthpct < 100
+24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect e healthpct < 100
+53: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct = 100
+54: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct < 100   # (e211ca3: launch f52, off f56 = t 54)
+80: expect a healthpct < 100
+80: expect b healthpct < 100
+80: expect c healthpct < 100
+80: expect e healthpct < 100
+80: expect a health = 490
+80: expect e health = 515
+81: quit
