@@ -794,7 +794,8 @@ Bool blockedArea(const RA3BuildabilityModuleData::Area &a)
 
 /// (R40C-6; 4F6490 / 7EF540, E1) an object whose BLOCKED areas are on the grid: a live structure, not CLEARED_BY_BUILD, not
 /// under construction (one with a StructureUnpackUpdate from its unpack's end, 4F6490: the ore nodes have one, UnpackTime 0;
-/// one loaded from the map without it at its creation, 7EF540). STAND-IN: LOADED_FROM_MAP not looked at (only the ore nodes
+/// one loaded from the map without it at its creation, 7EF540). STAND-IN: LOADED_FROM_MAP not looked at (set since E207 12-08,
+/// 9-6: GameLogic's ra3LoadedFromMap; the original's way for a map building, 4F6490, is E0: R48C-20, round 49; only the ore nodes
 /// have such an area); its cells worked out when asked (the original's at its registration: the same ground unless a
 /// building flattened it since)
 Bool blocksCells(const Object *o)
@@ -2443,7 +2444,8 @@ static Bool ra3UnpackFullHpAllOn()
 }
 
 /// (S-A3c; 758F70 / 775270, E1: Object+0x90 bits 6 / 21) statuses 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT: the
-/// unpack neither begins nor finishes (nothing of ours sets either yet)
+/// unpack neither begins nor finishes (134: under rules 4 the map's objects and the start yards, GameLogic's ra3LoadedFromMap, E207
+/// 12-08, 9-6: never begun, R48C-20; 149: nothing of ours sets it yet)
 static Bool ra3UnpackHeld(const Object *obj)
 {
 	return RA3WeaponStatuses::isOn(obj, "LOADED_FROM_MAP") || RA3WeaponStatuses::isOn(obj, "IS_MOVING_TO_RALLY_POINT");

@@ -111,6 +111,8 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the shields' frame work
 #include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
+#include "GameLogic/Module/SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
 #include "GameLogic/ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
 #include "GameLogic/LogicPhysics.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
@@ -545,6 +547,28 @@ void GameLogic::reset()
 	m_rankPointsToAddAtGameStart = 0;
 }
 
+/// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP: R48C-19 / R48C-20, claude_docs r48 result C, second part, 6-3) the original makes the map's
+/// objects (616390) and the start buildings (605240) with status 134 LOADED_FROM_MAP in their initial status mask (the construction 7C1C90
+/// copies it in, 7C21B6, E2), then runs each module's build interface vt+8 (727270): SpawnBehavior's 6E53B0 wakes a SpawnOnUnpack
+/// spawner of such an object at now + trunc(15 x InitialDelay) (E1). Ours: Red Alert 3's status set (RA3WeaponStatuses: not in the CRC,
+/// saved) where GameLogic makes the object from the map's object (the bridge-like pass and the main pass, before the build-complete
+/// loop: 727270's place) and on the start yard (placeNetworkBuildingsForPlayer), then its SpawnOnUnpack spawners woken
+/// (SpawnBehavior::ra3WakeLoadedFromMap). Not on what a scenario, a builder, an OCL or a script makes, nor the bridges from the bridge
+/// points (616AF0, E0), the spell book or the start units (E0). Its readers: RA3Construction's ra3UnpackHeld (758F70 / 775270: the
+/// unpack neither begins nor finishes; ours never begins on these, no change), 6E53B0 (made before their first update: no change).
+/// Not read (E0, round 49): 4F6490's BLOCKED areas (RA3Construction blocksCells), the powers' charge start (737EC0 / 737EE0).
+/// GGC_RA3_LOADED_FROM_MAP_OLD=1 (and rules 2 / 3, Generals): none of it, as before
+static void ra3LoadedFromMap(Object *obj)
+{
+	if (obj == nullptr || TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOADED_FROM_MAP_OLD");
+	if (old != nullptr && old[0] == '1')
+		return;
+	RA3WeaponStatuses::set(obj, "LOADED_FROM_MAP", TRUE);
+	SpawnBehavior::ra3WakeLoadedFromMap(obj, TheGameLogic->getFrame());
+}
+
 static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateName, Coord3D& pos, Player *pPlayer,
 																	const PlayerTemplate *pTemplate)
 {
@@ -767,6 +791,7 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 
 	if (!conYard)
 		return;
+	ra3LoadedFromMap(conYard);	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) 605240's 134 (not the spell book's, not the start units', E0)
 	if (OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3)	// (2026-11-04) the map's start, (6)
 		fprintf(stderr, "[ra3ids] slot %d: construction yard %u (%s)\n", (int)slotNum, (unsigned)conYard->getID(),
 				conYard->getTemplate()->getName().str());
@@ -2080,6 +2105,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			// in the map object properties.
 			// update this object instance with properties from the map object
 			obj->updateObjValuesFromMapProperties( pMapObj->getProperties() );
+			ra3LoadedFromMap(obj);	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) 616390's 134
 		}
 
 	}
@@ -2302,6 +2328,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 				PathfindLayerEnum	layer = TheTerrainLogic->getLayerForDestination(&pos);
 				obj->setLayer(layer);
+				ra3LoadedFromMap(obj);	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) 616390's 134, then 727270's 6E53B0
 				// Now onCreates were called at the constructor.  This magically created
 				// thing needs to be considered as Built for Game specific stuff.
 				for (BehaviorModule** m = obj->getBehaviorModules(); *m; ++m)

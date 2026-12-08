@@ -210,6 +210,12 @@ public:
 		if ( getSpawnBehaviorModuleData()->m_isOneShotData && m_oneShotCountdown <= 0 )
 			stopSpawning();
 	}
+	/// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP: R48C-20; 6E53B0, the build interface's second slot, which 727270 runs for
+	/// each module as the object is made: SpawnOnUnpack and status 134 -> woken at now + trunc(15 x InitialDelay), E1) an object with
+	/// LOADED_FROM_MAP on (GameLogic's ra3LoadedFromMap, which alone calls it, under its gate): its SpawnOnUnpack spawners woken now
+	/// (ra3WakeOnUnpack). STAND-IN: InitialDelay not imported (no SpawnBehavior of the data gives one: 0, E2). Made before their first
+	/// update: woken as that update has it already (no change)
+	static void ra3WakeLoadedFromMap( Object *obj, UnsignedInt now );
 	virtual Int getSlaveCount() const override { return m_spawnCount; }
 
 	// **********************************************************************************************

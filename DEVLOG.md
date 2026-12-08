@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 状态 134 LOADED_FROM_MAP（E207 loadedmap，施工次序 9-6；R48C-19 / R48C-20，更正 R41A-2 / R47D-4）：地图物体和开局建造场带"地图上原有的"状态
+- **现象**：原版地图上的物体（矿点、科技楼……）和开局建造场生来就带状态 134 LOADED_FROM_MAP；我们从来不置，读它的地方（展开的"不开始 / 不收尾"、地图上 SpawnOnUnpack 生成器造出时的唤醒）恒假。对现在的玩法没有可见差别，但以后照原版写的读者没有状态可读。
+- **原因**：605240（开局建筑）/ 616390（地图物体）建物体时栈上初始状态掩码第 4 字 or 0x40，构造 7C1C90 在 7C21B6 整块拷进物体（R47D-4，E2）；读者共 7 个（R48C-19，E2 两法普查）：727270 尾、4F6490、758F70、775270、6E53B0、737EC0、737EE0。6E53B0（SpawnBehavior 建造接口 vt+8，727270 造出时逐模块调）：SpawnOnUnpack ∧ 134 → 唤醒于 now + trunc(15 × InitialDelay)（r37 C 79，E1）。
+- **改动**（规则 4，1 个开关 GGC_RA3_LOADED_FROM_MAP_OLD，=1 同 HEAD；4 个源文件 +50 −2（−2 是注释）；不加池类、存档不变（RA3WeaponStatuses 本来整套状态字都存，版本 12 不动；状态不进 CRC）；将军共用文件 GameLogic.cpp 先问 m_ra3Only 和规则 4）：
+  - GameLogic.cpp：新 ra3LoadedFromMap —— 读图两处（像桥的那一趟、主循环在"建完"循环之前 = 727270 的位置）和开局建造场（placeNetworkBuildingsForPlayer）置 LOADED_FROM_MAP，然后叫醒它的 SpawnOnUnpack 生成器。场景 / 建造 / OCL / 脚本造的不置；技能书、开局单位、桥点造的桥（616AF0）不置（E0）。
+  - SpawnBehavior.h / .cpp：新 SpawnBehavior::ra3WakeLoadedFromMap（= 6E53B0）：带该状态的物体，各 SpawnOnUnpack 生成器 ra3WakeOnUnpack(now)。STAND-IN：InitialDelay 不导入（数据全 0，E2）。造出时在第一次更新之前，对我们 0 变化。
+  - RA3Construction.cpp：只改注释——blocksCells（4F6490，地图 SUU 楼原版登记路 E0，第 49 轮）和 ra3UnpackHeld（134 现在有了；地图楼 / 开局楼从不 begin 展开，0 变化）。
+  - 不做（E0，第 49 轮）：737EC0 / 737EE0 两事件（技能充能起点）、4F6490 地图 SUU 楼原版登记路。
+- **新场景**：loaded_from_map（map_mp_2_feasel1：我方开局盟军建造场、对方开局苏联建造场、两个地图矿点新做法带状态、=1 不带；场景 spawn 的同模板建造场 / 矿点两边都不带；开局场不在展开中）。d / o 全绿，d 与 o CRC 相同。
+- **标定** e207ca1（HEAD 1254b11e1 + 本包，h 参照 e205ns1）：规则 3 g3 128 局 0 差、将军 5 个回放与 m2n / m3n / m3b 对 e205ns1 全同；全库 ax 433 d 对 e205ns1 的 d：CRC 变 0 局、新红 0；g4 128 局 d 对 e205ns1 的 dg4：CRC 变 0、新红 0；新场景 d 12 / o 11 条全过、d 与 o CRC 相同（d05e4fa6）。本包 CRC 面为 0（状态不进 CRC，两个读者对我们不动作）；OAXS 取代码走到的 19 局（开局场、矿点、展开、精炼厂生成器）
+- **库场景拆行**：无
+- **冒烟** e207ls1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 433 d 对 h CRC 变 0、新红 0；g4 128 d 对 h CRC 变 0、新红 0；新场景 d 12 / o 11 全过；o = h（sg 18、g4 128、OAXS 19、新场景）；加载日志新错 0。主会话 12-08 判读通过
+- **留下**：DEFERRED-ready E207-SUU（4F6490 登记路）、E207-CHG（737EC0 / 737EE0 充能起点）、E207-SB（技能书 / 桥点桥带不带 134）、E207-ID（InitialDelay 导入、SpawnOnUnpack 生成器睡到被叫醒）；第 49 轮题草稿 3 条（diag/e207/decisions_phaseA.txt）。
+- **记录**：claude_docs/后续包摸底_1207.md 9-6；r48_result_C-续.md 六（R48C-19 / R48C-20）；r47_result_D.md 一、r47_result_D-续.md R47D-4；r37_result_C.md (e)；proposed.txt 424 LOADED_FROM_MAP_OLD；DEFERRED R48C-19 / R48C-20 / R47D-4 / 更正 R41A-2 可结（施工部分）；E207 施工（12-08）。
+
 ### 红警 3 · 伤害余项二（E205 dmgleft2，施工次序 8f-2；NBM-1 / GOC-2、DMG-8 / r28 8.5、E204-NF1 / R44C-15）：受损门槛照 77DE00、冰冻按原版类型 1 USER_PARALYZED 读、延迟 nugget 命中时定受害者
 - **现象**：(1) 正好 2/3 血（450 的 300、3000 的 2000）我们是 DAMAGED，原版 PRISTINE（受损模型、4 个飞机循环音、维修价档）。(2) 点防御无人机放手那一帧，父物体刚挂上的吸取修改器我们没拿到，原版先拿再放。(2) 冰冻我们用 DISABLED_SUBDUED 替身：冻住的物体没有状态 145 USER_PARALYZED、冻住的科技源不算断、冻住的楼照样算前提、展开 / 磁力模块被停，SUBDUED 专门的判断（不能攻击、驻军不能开火、不能进出 / 撤出）却被冰冻触发；冻住还变暗、放断电声。(3) 延迟的伤害 / 击飞（光棱、磁暴线圈、阿波罗 0.1 s，尤里子 1 s，鬼王 1.9 s …）我们到期才找受害者：命中后走出半径的不挨打、走进来的挨打；原版命中时就定了。
 - **原因**：(1) 77DE00（E2）：血 0 → RUBBLE，≤ 0.33333331 × 最大 → REALLY，≤ 0.66666663 × 最大 → DAMAGED（单精度；数据没人写这两个百分比）；我们 血 / 最大 > GameData 0.666667。(2) r28 B 28.6.1（E1 + E2）：7CEAB0 置 7AE860(1 USER_PARALYZED, 0x3FFFFFFF)、离档 745A50(1)，原版没有单独判类型 1 的地方（E2）；类型 1 带状态 145（masks41 E2），83B740 前提计数（GD-1 E1）、741E70 科技源（+0x26C & 6，E1）读它；705F00 展开（4DABC0(6,8,1,2)）、73D490 磁力（0x26）掩码含它（E2）。(3) R44C-15（E1 + E2）：742E30 / 74310F 把整条记录在命中时放进每个受害者的事件队列；75B330（E1）DamageNugget 每个受害者自己的延迟。

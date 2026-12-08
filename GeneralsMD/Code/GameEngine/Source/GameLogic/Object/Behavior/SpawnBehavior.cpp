@@ -41,6 +41,7 @@
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, SM-14 E3)
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, SM-14 E3: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) ra3WakeLoadedFromMap
 #include "GameLogic/Module/BodyModule.h"
 #include "GameClient/Drawable.h" //selection logic
 #include "GameClient/InGameUI.h" // selection logic
@@ -96,6 +97,18 @@ SpawnBehavior::SpawnBehavior( Thing *thing, const ModuleData* moduleData )
 SpawnBehavior::~SpawnBehavior()
 {
 	m_replacementTimes.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP: R48C-20, 6E53B0) see the header */
+//-------------------------------------------------------------------------------------------------
+void SpawnBehavior::ra3WakeLoadedFromMap( Object *obj, UnsignedInt now )
+{
+	if ( obj == nullptr || !RA3WeaponStatuses::isOn( obj, "LOADED_FROM_MAP" ) )
+		return;
+	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+		if ( SpawnBehavior *spawn = dynamic_cast<SpawnBehavior *>( *m ) )
+			spawn->ra3WakeOnUnpack( now );
 }
 
 // ------------------------------------------------------------------------------------------------
