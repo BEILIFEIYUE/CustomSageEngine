@@ -29,6 +29,9 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+#include "Common/GlobalData.h"	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -54,6 +57,9 @@ void RA3FireWeaponCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "NotProducer", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_notProducer) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_forbiddenStatus) },
+		// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) the importer's object way
+		{ "RA3Own", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3Own) },
+		{ "RA3MustBeMoving", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3MustBeMoving) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -73,6 +79,14 @@ RA3FireWeaponCollide::~RA3FireWeaponCollide()
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coord3D * )
 {
+	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) an object's own (RA3Own, the importer's only with GGC_RA3_BALLOON_COLLIDE_OLD
+	// unset): 7A3350's way (ra3OwnCollide); not under rules 4, or with the switch =1 at play: nothing (the HEAD had no such module)
+	if (getRA3FireWeaponCollideModuleData()->m_ra3Own)
+	{
+		if (ra3OwnOn())
+			ra3OwnCollide(other);
+		return;
+	}
 	const RA3FireWeaponCollideModuleData *d = getRA3FireWeaponCollideModuleData();
 	Object *me = getObject();
 	if (!other || !d->m_weapon || me->isEffectivelyDead() || other->isEffectivelyDead() || other->isKindOf(KINDOF_PROJECTILE))
@@ -111,6 +125,65 @@ void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coor
 		else
 			me->kill();
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3FireWeaponCollide::ra3OwnOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_BALLOON_COLLIDE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / MCA-7 / PPW-16; 7A3350, E1; the data E2) an object's own
+	FireWeaponCollide (the balloon bomb's: JapanBalloonBombSuicideWeapon, FireOnce, DESTROY_SELF_ON_COLLIDE DO_NOT_COLLIDE_WITH_PRODUCER,
+	OWNER_POSITION) in the collision's callback: only with an object (a collision with the ground has none: never); TARGET_MUST_BE_MOVING
+	(RA3MustBeMoving): the other's speed above 0.1 (STAND-IN: ours a logic frame's, the original's unit E0; no data has it);
+	DO_NOT_COLLIDE_WITH_PRODUCER: not its producer (+0xE4); vt+88: its RequiredStatus / ForbiddenStatus, FireOnce once fired; the
+	weapon's readiness (747260: STAND-IN, ours a temporary weapon, always ready); then its weapon fired as this object (790D80), at
+	once: at the other (TARGET_OBJECT), at the other's place (TARGET_POSITION) or at its own (OWNER_POSITION); fired (+0x20);
+	DESTROY_SELF_ON_COLLIDE: kill(NORMAL) (ours not when its weapon has killed it already: the balloon's suicide weapon kills it
+	SUICIDED, OnlyKillOwnerWhenTriggered). No relationship test (the original has none). STAND-IN: which pairs collide (our
+	partition's; the original's E0), a dead one or a projectile as the other left out (the HEAD's way) */
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
+{
+	const RA3FireWeaponCollideModuleData *d = getRA3FireWeaponCollideModuleData();
+	Object *me = getObject();
+	if (other == nullptr || d->m_weapon == nullptr || me->isEffectivelyDead() || other->isEffectivelyDead() || other->isKindOf(KINDOF_PROJECTILE))
+		return;
+	if (d->m_ra3MustBeMoving)
+	{
+		const PhysicsBehavior *physics = other->getPhysics();
+		if (physics == nullptr || physics->getVelocityMagnitude() <= 0.1f)
+			return;
+	}
+	if (d->m_notProducer && other->getID() == me->getProducerID())
+		return;
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(me, st.str()))
+			return;
+	for (const AsciiString &st : d->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(me, st.str()))
+			return;
+	if (m_fired && d->m_fireOnce)
+		return;
+	// (GGC_RA3_BALLOON_LOG=1, prints only: diag/e213/tools/chkballoon.py)
+	static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
+	if (log)
+		fprintf(stderr, "[ra3balloon] f%u %s %u collide %s %u fire %d z %.4f\n", TheGameLogic->getFrame(), me->getTemplate()->getName().str(),
+			(unsigned)me->getID(), other->getTemplate()->getName().str(), (unsigned)other->getID(), (int)d->m_where, (double)me->getPosition()->z);
+	if (d->m_where == RA3FireWeaponCollideModuleData::AT_OBJECT)
+		TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, me, other);
+	else
+		TheWeaponStore->handleProjectileDetonation(d->m_weapon, me,
+			d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION ? other->getPosition() : me->getPosition(), WeaponBonusConditionFlags());
+	m_fired = TRUE;
+	if (d->m_destroySelf && !me->isEffectivelyDead())
+		me->kill();
+	if (log)
+		fprintf(stderr, "[ra3balloon] f%u %s %u collide done dead %d\n", TheGameLogic->getFrame(), me->getTemplate()->getName().str(),
+			(unsigned)me->getID(), (int)me->isEffectivelyDead());
 }
 
 //-------------------------------------------------------------------------------------------------

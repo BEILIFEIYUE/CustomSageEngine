@@ -1340,6 +1340,8 @@ public:
 	/// STAND-IN: FALL_TO_GROUND with a fall speed on an object with its RA3FlungUpdate (the balloon bombs) keeps the straight fall
 	/// (ra3Send): our locomotors do not take it down for a move to where it is (e128oclc1: powers5's bombs stayed 330 up with the
 	/// move; the original's descent E0). GGC_RA3_OCL_MOVE_OLD=1 / GGC_RA3_OCL_INHERIT_OLD=1: not that part
+	/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2) that STAND-IN replaced under GGC_RA3_HEIGHT_DIE_OLD unset: the move given
+	/// (7CFE10) and its locomotor's z step (RA3FlungUpdate::ra3Descend), its HeightDieUpdate ending it
 	void ra3GiveOrders( const std::vector<Object *> &made, const Object *primaryObj, const Coord3D &from, const Coord3D &target ) const
 	{
 		const Bool moves = m_ra3IssueMove && ra3OclMoveOn();
@@ -1354,6 +1356,25 @@ public:
 			if (!moves)
 				continue;
 			AIUpdateInterface *ai = obj->getAI();
+			// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10, E1; 744BA0 / 6FAF10, E1) FALL_TO_GROUND on one with its
+			// RA3FlungUpdate and its locomotor's z step (the balloon bombs, the rising balloon; GGC_RA3_HEIGHT_DIE_OLD unset): told to move to
+			// its own x, y on the ground as any (command 0, CMD_FROM_PLAYER), and its z goes by its locomotor's step (ra3Descend: the bomb
+			// comes down 2 a frame, the rising balloon goes up 1); its HeightDieUpdate ends it. Else the straight fall below, as before
+			if (m_ra3MoveToGround && m_ra3FallSpeed > 0.0f)
+			{
+				RA3FlungUpdate *fall = RA3FlungUpdate::of(obj);
+				if (fall != nullptr && fall->ra3CanDescend())
+				{
+					Coord3D goal = *obj->getPosition();
+					goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
+					if (ai != nullptr)
+						ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+					fall->ra3Descend(goal);
+					if (m_ra3OrientToMoveDest)
+						obj->setOrientation(DETMATH_atan2(target.y - obj->getPosition()->y, target.x - obj->getPosition()->x));
+					continue;
+				}
+			}
 			if (m_ra3MoveToGround && m_ra3FallSpeed > 0.0f && RA3FlungUpdate::of(obj) != nullptr)
 				ra3Send(obj, from, target);
 			else if (m_ra3StrafeMove && RA3StrafeAreaUpdate::of(obj) != nullptr)

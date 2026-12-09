@@ -25,6 +25,31 @@
 //
 //   Behavior = RA3FlungUpdate ModuleTag_RA3Flung
 //   End
+// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10, 744BA0 / 6FAF10, E1) one an OCL makes with FALL_TO_GROUND
+// (the balloon bomb, the rising balloon), its locomotor's z step given (the importer's RA3FallStep*: TakeOffAndLandingSpeed a frame,
+// SlowDownDelta, SlowDownTime in seconds, EasingPercentage (-1: without EasingTakeOffAndLanding), PreferredHeight,
+// PreferredHeightDamping), comes down (or up) by that step, held at its x, y, and is not killed by this module
+// (ra3Descend; GGC_RA3_HEIGHT_DIE_OLD).
+//
+//   Behavior = RA3FlungUpdate ModuleTag_RA3Flung
+//     RA3FallStepSpeed = 2
+//     RA3FallStepDelta = 0.5
+//     RA3FallStepTime = 0.5
+//     RA3FallStepEasing = -1
+//     RA3FallStepHeight = 0.1
+//     RA3FallStepDamping = 1
+//   End
+//
+// And its RA3HeightDie (rules 4, E213 12-08: Red Alert 3's HeightDieUpdate, 7AAAE0, E1; the balloon bomb's; GGC_RA3_HEIGHT_DIE_OLD):
+// "<TargetHeight> <InitialDelay, frames> <TargetHeightIncludesStructures> <OnlyWhenMovingDown> <SnapToGroundOnDeath>": each update it
+// dies (kill, NORMAL) the frame it is below TargetHeight over the ground (the water's surface; with TargetHeightIncludesStructures a
+// bridge above it, and the tallest structure within its bounding sphere when that is taller than TargetHeight: that height over the
+// ground), from InitialDelay on, not while contained; OnlyWhenMovingDown: only going down; SnapToGroundOnDeath: put on the ground (so
+// too when it is under it). Part of this module, not one of its own (an update module more changes the update heap's shape: the
+// order of the others' updates, rules 3's CRC).
+//
+//     RA3HeightDie = 2 0 1 0 0
+//
 //
 // RA3BombardAreaUpdate (Red Alert 3's BombardAreaUpdate: the Orbital Refuse, the Balloon Bombs): it fires Weapon
 // MaxShots times at the ground round itself, between SpreadMin and SpreadMax away, DelayMin..DelayMax apart (the
@@ -159,6 +184,23 @@ class RA3FlungUpdateModuleData : public UpdateModuleData
 {
 public:
 	Bool m_orientToFlight = FALSE;   ///< (2026-10-29) pointed along its way (pitched too), not only turned to it about z
+	/// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) its locomotor's z step (6FAF10's data, 744BA0's height), the importer's RA3FallStep*;
+	/// given only with GGC_RA3_HEIGHT_DIE_OLD unset at the import
+	Bool m_ra3FallStep = FALSE;
+	Real m_ra3FallSpeed = 0.0f;      ///< TakeOffAndLandingSpeed, a logic frame's (may be below 0: the rising balloon's -1)
+	Real m_ra3FallDelta = 0.0f;      ///< TakeOffAndLandingSlowDownDelta
+	Real m_ra3FallTime = 2.0f;       ///< TakeOffAndLandingSlowDownTime, seconds
+	Real m_ra3FallEasing = -1.0f;    ///< EasingPercentage with EasingTakeOffAndLanding; below 0: without
+	Real m_ra3FallHeight = 0.0f;     ///< PreferredHeight
+	Real m_ra3FallDamping = 1.0f;    ///< PreferredHeightDamping
+	/// (E213, 9-4 HEIGHT_DIE: R48B-9 blb48; 7AAAE0's data E1) the importer's RA3HeightDie: HeightDieUpdate's TargetHeight (+8), InitialDelay
+	/// (+12, frames), TargetHeightIncludesStructures (+16), OnlyWhenMovingDown (+17), SnapToGroundOnDeath (+18)
+	Bool m_ra3HeightDie = FALSE;
+	Real m_ra3HdTarget = 0.0f;
+	UnsignedInt m_ra3HdDelay = 0;
+	Bool m_ra3HdStructures = FALSE;
+	Bool m_ra3HdMovingDown = FALSE;
+	Bool m_ra3HdSnap = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -181,6 +223,13 @@ public:
 	void launch(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0);
 	/// OpenCNC (E150 12-05, the OCL package 2: the scenario's "expect <a> flungto"; reads only) where it flies to
 	const Coord3D &ra3To() const { return m_to; }
+	/// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) a Red Alert 3 game of rules 4 with GGC_RA3_HEIGHT_DIE_OLD not 1 and its step given
+	Bool ra3CanDescend() const;
+	/// (E213) from now on its z goes by its locomotor's step toward `goal`'s ground (744BA0 / 6FAF10), at goal's x, y; it is not killed
+	/// by the step (its RA3HeightDie)
+	void ra3Descend(const Coord3D &goal);
+	/// (E213, 9-4 HEIGHT_DIE) a Red Alert 3 game of rules 4 with GGC_RA3_HEIGHT_DIE_OLD not 1
+	static Bool ra3HeightDieOn();
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -193,6 +242,14 @@ private:
 	Bool m_curve = FALSE;			///< (P2) its physics flies it (along the curve); dies when that lands
 
 	void startCurve();	///< (P2)
+	Bool m_ra3Descend = FALSE;   ///< (rules 4, E213 12-08) ra3Descend's way
+	Real m_ra3Z = 0.0f;          ///< (E213) its z by the step (not our physics')
+	UpdateSleepTime ra3DescendStep();	///< (E213) one frame of it
+	Bool m_ra3HdStarted = FALSE;     ///< (E213, HEIGHT_DIE) its first look has been (the start frame set)
+	UnsignedInt m_ra3HdStart = 0;    ///< (E213) the frame it begins to look (its first update's + InitialDelay)
+	Bool m_ra3HdDied = FALSE;        ///< (E213) it has killed its object (7AAAE0's +20)
+	Real m_ra3HdLastZ = 0.0f;        ///< (E213) its z the update before (OnlyWhenMovingDown)
+	Bool ra3HeightDie();			///< (E213) 7AAAE0's look this update; TRUE: killed now
 };
 
 //-------------------------------------------------------------------------------------------------

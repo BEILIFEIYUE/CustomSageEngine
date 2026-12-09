@@ -5,6 +5,9 @@
 #     logic draws from its making to the end: new = old - 6 (a draw fewer a shot; the first wait one draw both ways, STAND-IN) when the
 #     shots' own draws are the same (empty ground: nobody hit). Each wait 7..30 (the [drawenter] bombard lines, new).
 # The values: E203's calibrations e203ca2..e203ca4 (GGC_RA3_DRAW_ENTER_LOG=1: waits 8 23 18 8 18 18 10).
+# (E213 12-08, 9-4 HEIGHT_DIE / BALLOON_COLLIDE: 7CFE10, 744BA0 / 6FAF10, 7AAAE0, 7A3350 E1) the bombs come down by their locomotor's step
+# and die by HeightDie (later, in the air: the falling bomb and the rising balloon), one runs into another and goes off: fewer draws by
+# 250 (e213bc5); the values nested on both switches (=1 each: the old ones).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -12,6 +15,10 @@ timebase: 15
 10: spawn ef me BalloonBombEffectLvl1 near start -700 900 facing 0
 10: expect objects BalloonBombEffectLvl1 = 1
 every 10: report ef
-250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD expect logicdraws = 1018   # (old - 2: its own 6 fewer, RA3PlayerPowers.cpp 19 / 25 in e203ca2; its shots' objects later: 4 more made by t 250)
-250: ifr4old GGC_RA3_BOMBARD_DRAW_OLD expect logicdraws = 1020
+250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1018   # (old - 2: its own 6 fewer, RA3PlayerPowers.cpp 19 / 25 in e203ca2; its shots' objects later: 4 more made by t 250)
+250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1013   # (E213: the bombs die later, in the air, one by running into another)
+250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1014
+250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
+250: ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1020
+250: ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
 260: quit

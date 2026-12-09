@@ -1,0 +1,36 @@
+# balloon_rising (E213 12-08, the 12-07 order's 9-4: OCP1-2; diag/e213/dl/s_balloon.py; GGC_RA3_HEIGHT_DIE_OLD): a balloon bomb killed in
+# the air leaves a rising balloon (CreateObjectDie, RequiredStatus AIRBORNE_TARGET: OCL_JapanRisingBalloon, RELATIVE_ANGLE FALL_TO_GROUND,
+# ISSUE_MOVE_AFTER_CREATION; JapanRisingBalloon: JapanBalloonRisingBalloonLocomotor, TakeOffAndLandingSpeed -1, LifetimeUpdate 3 s).
+# As the original's (7CFE10's command 0 to its x, y on the ground, 744BA0 / 6FAF10, E1; claude_docs r42_result_C Q7): its locomotor's
+# step with a speed below 0 takes it away from the ground, up 1 a frame, till its 3 s are over (the HEAD: the straight fall's speed
+# toward the ground, its LocomotorSet's 25 / 15 a frame, dead on the ground or by its lifetime; e128oclc4 saw it held still). The
+# process: [ra3balloon] descend lines (diag/e213/tools/chkballoon.py: each step +1). The bomb from RA3_JapanBalloonBombDropWeapon.
+# The values: the calibration e213bc4 (made at logic 64, up 1 a frame from 65 to 108 (=1: down, our locomotor's move), gone at 109).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s me JapanAntiVehicleVehicleTech1 near start -430 -170 facing 0
+0: spawn ta enemy AlliedAntiInfantryInfantry near start -250 -170 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+10: s fire RA3_JapanBalloonBombDropWeapon ta
+10: find ba JapanBalloonBomb near ta 0 0
+11: ta move near start -650 -170
+60: report ba
+60: expect ba status AIRBORNE_TARGET
+62: ba kill
+64: expect objects JapanRisingBalloon = 1
+64: find rb JapanRisingBalloon near start -250 -170
+every 5: report rb
+64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 254.3
+64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 254.5
+64: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height > 314.3
+64: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height < 314.5
+80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 270.3
+80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 270.5
+80: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height > 304.8
+80: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height < 305.0
+104: expect rb alive
+110: expect objects JapanRisingBalloon = 0
+200: quit

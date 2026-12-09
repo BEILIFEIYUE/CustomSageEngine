@@ -31,6 +31,11 @@
 //     DestroySelf = Yes
 //     NotProducer = Yes
 //   End
+//
+// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48; 7A3350, E1) RA3Own (the importer's object way, the balloon bomb's;
+// GGC_RA3_BALLOON_COLLIDE_OLD): an object's own, as the original's: only with an object, RA3MustBeMoving (TARGET_MUST_BE_MOVING: the
+// other faster than 0.1), NotProducer, RequiredStatus / ForbiddenStatus, FireOnce; then the weapon fired as this object (Where), at
+// once; DestroySelf: killed (NORMAL). Nothing under rules 3 or with the switch =1 at play.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -55,6 +60,8 @@ public:
 	Bool m_notProducer = FALSE;
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
+	Bool m_ra3Own = FALSE;           ///< OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) RA3Own: an object's own (7A3350's way)
+	Bool m_ra3MustBeMoving = FALSE;  ///< (E213) RA3MustBeMoving: TARGET_MUST_BE_MOVING
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -71,6 +78,10 @@ public:
 
 protected:
 	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
+	/// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) a Red Alert 3 game of rules 4 with GGC_RA3_BALLOON_COLLIDE_OLD not 1
+	static Bool ra3OwnOn();
+	/// (E213) RA3Own's way (7A3350)
+	void ra3OwnCollide( Object *other );
 
 private:
 	Bool m_fired;

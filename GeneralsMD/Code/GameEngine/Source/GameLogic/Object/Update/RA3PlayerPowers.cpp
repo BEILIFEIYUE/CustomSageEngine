@@ -78,12 +78,43 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 // ================================================================================================
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) RA3FallStepSpeed: the speed, and that the step is given
+static void parseRA3FallStep(INI *ini, void *instance, void *store, const void *)
+{
+	*static_cast<Real *>(store) = INI::scanReal(ini->getNextToken());
+	static_cast<RA3FlungUpdateModuleData *>(instance)->m_ra3FallStep = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E213 12-08, 9-4 HEIGHT_DIE) RA3HeightDie = <TargetHeight> <InitialDelay frames> <IncludesStructures 0/1>
+/// <OnlyWhenMovingDown 0/1> <SnapToGroundOnDeath 0/1>
+static void parseRA3HeightDie(INI *ini, void *instance, void *, const void *)
+{
+	RA3FlungUpdateModuleData *d = static_cast<RA3FlungUpdateModuleData *>(instance);
+	d->m_ra3HdTarget = INI::scanReal(ini->getNextToken());
+	d->m_ra3HdDelay = (UnsignedInt)INI::scanInt(ini->getNextToken());
+	d->m_ra3HdStructures = INI::scanInt(ini->getNextToken()) != 0;
+	d->m_ra3HdMovingDown = INI::scanInt(ini->getNextToken()) != 0;
+	d->m_ra3HdSnap = INI::scanInt(ini->getNextToken()) != 0;
+	d->m_ra3HeightDie = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3FlungUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "OrientToFlight", INI::parseBool, nullptr, offsetof(RA3FlungUpdateModuleData, m_orientToFlight) },
+		// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) its locomotor's z step (the importer's, with GGC_RA3_HEIGHT_DIE_OLD unset)
+		{ "RA3FallStepSpeed", parseRA3FallStep, nullptr, offsetof(RA3FlungUpdateModuleData, m_ra3FallSpeed) },
+		{ "RA3FallStepDelta", INI::parseReal, nullptr, offsetof(RA3FlungUpdateModuleData, m_ra3FallDelta) },
+		{ "RA3FallStepTime", INI::parseReal, nullptr, offsetof(RA3FlungUpdateModuleData, m_ra3FallTime) },
+		{ "RA3FallStepEasing", INI::parseReal, nullptr, offsetof(RA3FlungUpdateModuleData, m_ra3FallEasing) },
+		{ "RA3FallStepHeight", INI::parseReal, nullptr, offsetof(RA3FlungUpdateModuleData, m_ra3FallHeight) },
+		{ "RA3FallStepDamping", INI::parseReal, nullptr, offsetof(RA3FlungUpdateModuleData, m_ra3FallDamping) },
+		// (E213, 9-4 HEIGHT_DIE) its HeightDieUpdate's data (the importer's, with GGC_RA3_HEIGHT_DIE_OLD unset)
+		{ "RA3HeightDie", parseRA3HeightDie, nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -157,6 +188,12 @@ UpdateSleepTime RA3FlungUpdate::update()
 	Object *obj = getObject();
 	if (!m_flying || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
+	// OpenCNC (rules 4, E213 12-08, 9-4 HEIGHT_DIE) its HeightDieUpdate's look (ra3HeightDie: 7AAAE0), before its move this frame
+	// (the place of the original's bucket-2 look against its locomotor's step: E0, STAND-IN); OCP1-2: by its locomotor's step
+	if (ra3HeightDie())
+		return UPDATE_SLEEP_FOREVER;
+	if (m_ra3Descend)
+		return ra3DescendStep();
 	if (m_waitUntil != 0)
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
@@ -210,6 +247,187 @@ UpdateSleepTime RA3FlungUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; ease36.c 6FAF10, E1, R36-09 / R32-22 / R42C-8) 6FAF10's step for d =
+	goal - z: v = TakeOffAndLandingSpeed (/ the game speed: 1); with EasingTakeOffAndLanding v = min(v, clamp(EasingPercentage, 0, 1) x
+	|d|); v 0 or |d| within TakeOffAndLandingSlowDownDelta: d / ceil(SlowDownTime x 15) (at least 1), else v toward the goal (signed:
+	a v below 0, the rising balloon's -1, goes away from it; not bounded by the goal: the original's) */
+//-------------------------------------------------------------------------------------------------
+static Real ra3Step6FAF10(Real d, Real speed, Real delta, Real time, Real easing)
+{
+	const Real left = fabs(d);
+	Real v = speed;
+	if (easing >= 0.0f)
+	{
+		const Real most = (easing < 1.0f ? easing : 1.0f) * left;
+		if (most < v)
+			v = most;
+	}
+	if (v == 0.0f || left <= delta)
+	{
+		Real frames = ceilf(time * 15.0f);
+		if (frames <= 0.0001f)
+			frames = 1.0f;
+		return d / frames;
+	}
+	return d < 0.0f ? -v : v;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3FlungUpdate::ra3CanDescend() const
+{
+	return getRA3FlungUpdateModuleData()->m_ra3FallStep && ra3HeightDieOn();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10's command 0 to its own x, y on the ground, E1; the locomotor's
+	z 744BA0 / 6FAF10, E1 r42_result_C Q7) FALL_TO_GROUND's way: from its next update its z goes by its locomotor's step (ra3DescendStep),
+	at goal's x, y; no kill here (its RA3HeightDie: ra3HeightDie). STAND-IN: the frame it begins (its next update; E0, as
+	the place of the original's locomotor step in the frame: a recording of a balloon from 350 up), x, y held (the move's goal is its
+	own place), its z kept by itself (our physics' pull and lift scrubbed each frame) */
+//-------------------------------------------------------------------------------------------------
+void RA3FlungUpdate::ra3Descend(const Coord3D &goal)
+{
+	m_to = goal;
+	m_speed = 0.0f;
+	m_flying = TRUE;
+	m_waitUntil = 0;
+	m_curve = FALSE;
+	m_ra3Descend = TRUE;
+	m_ra3Z = getObject()->getPosition()->z;
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2; 744BA0, E1) a frame of it: the base the ground at its x, y or the water's surface over it
+	(6FAE90: SURFACE_RELATIVE_HEIGHT); the goal z + (base + PreferredHeight - z) x PreferredHeightDamping (744170's height: the look-ahead
+	climb 7449C0 not made, LookAheadMult's ground the same on flat ground: STAND-IN); z += 6FAF10(goal - z). AbsoluteMinHeightWorldSpace
+	(the data's -1000) and the dead one's sink (it dies at once: DestroyDie) not made */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3FlungUpdate::ra3DescendStep()
+{
+	Object *obj = getObject();
+	const RA3FlungUpdateModuleData *d = getRA3FlungUpdateModuleData();
+	Real base = TheTerrainLogic->getGroundHeight(m_to.x, m_to.y);
+	Real water = 0.0f;
+	if (TheTerrainLogic->isUnderwater(m_to.x, m_to.y, &water) && water > base)
+		base = water;
+	const Real z = m_ra3Z;
+	const Real goal = z + (base + d->m_ra3FallHeight - z) * d->m_ra3FallDamping;
+	const Real step = ra3Step6FAF10(goal - z, d->m_ra3FallSpeed, d->m_ra3FallDelta, d->m_ra3FallTime, d->m_ra3FallEasing);
+	m_ra3Z = z + step;
+	Coord3D at;
+	at.x = m_to.x;
+	at.y = m_to.y;
+	at.z = m_ra3Z;
+	obj->setPosition(&at);
+	if (PhysicsBehavior *physics = obj->getPhysics())
+	{
+		physics->scrubVelocity2D(0.0f);
+		physics->scrubVelocityZ(0.0f);
+	}
+	// (GGC_RA3_BALLOON_LOG=1, prints only: diag/e213/tools/chkballoon.py)
+	static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
+	if (log)
+		fprintf(stderr, "[ra3balloon] f%u %s %u descend z %.4f goal %.4f step %.4f base %.4f data %g %g %g %g %g %g\n", TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (double)m_ra3Z, (double)goal, (double)step, (double)base,
+			(double)d->m_ra3FallSpeed, (double)d->m_ra3FallDelta, (double)d->m_ra3FallTime, (double)d->m_ra3FallEasing,
+			(double)d->m_ra3FallHeight, (double)d->m_ra3FallDamping);
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3FlungUpdate::ra3HeightDieOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / MCA-7 / PPW-16; 7AAAE0, E1; the data E2) its HeightDieUpdate's
+	look, each update of this module (RA3HeightDie given, ra3HeightDieOn): its first look sets the start frame (now + InitialDelay); before
+	it, contained (744E70) or its object killed already (+20): only its z kept. Else (OnlyWhenMovingDown: only with z below the last
+	look's) the ground = the terrain's height at its x, y, the water's surface there when it is over water (85A780), with
+	IncludesStructures a bridge's layer above it; the height = TargetHeight over the ground, with IncludesStructures the tallest other
+	STRUCTURE (KindOf 9) within its bounding sphere (FROM_BOUNDINGSPHERE_3D: STAND-IN for its +288 radius' query, distance type 3) when
+	that is above TargetHeight: that height over the ground (985C70: its geometry's highest point); below it: on the ground with
+	SnapToGroundOnDeath or when under the ground, kill(NORMAL), +20. STAND-IN: part of this module (the original's own module in bucket
+	2; ours here: an update module more would change the update heap's shape, rules 3's CRC), looked at before the move of the frame;
+	its place among the other updates and the collisions E0. TRUE: killed now */
+//-------------------------------------------------------------------------------------------------
+Bool RA3FlungUpdate::ra3HeightDie()
+{
+	const RA3FlungUpdateModuleData *d = getRA3FlungUpdateModuleData();
+	if (!d->m_ra3HeightDie || !ra3HeightDieOn())
+		return FALSE;
+	Object *obj = getObject();
+	const Coord3D pos = *obj->getPosition();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (!m_ra3HdStarted)
+	{
+		m_ra3HdStarted = TRUE;
+		m_ra3HdStart = now + d->m_ra3HdDelay;
+	}
+	if (now < m_ra3HdStart || obj->isContained() || m_ra3HdDied || obj->isEffectivelyDead())
+	{
+		m_ra3HdLastZ = pos.z;
+		return FALSE;
+	}
+	const Bool directionOK = !d->m_ra3HdMovingDown || pos.z < m_ra3HdLastZ;
+	Real ground = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	Real water = 0.0f;
+	if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &water))
+		ground = water;
+	if (d->m_ra3HdStructures)
+	{
+		const PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&pos);
+		if (layer != LAYER_GROUND)
+		{
+			const Real layerHeight = TheTerrainLogic->getLayerHeight(pos.x, pos.y, layer);
+			if (layerHeight > ground)
+				ground = layerHeight;
+		}
+	}
+	Real threshold = ground + d->m_ra3HdTarget;
+	Real tallest = 0.0f;
+	if (d->m_ra3HdStructures)
+	{
+		PartitionFilterAcceptByKindOf structures(MAKE_KINDOF_MASK(KINDOF_STRUCTURE), KINDOFMASK_NONE);
+		PartitionFilter *filters[] = { &structures, nullptr };
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, obj->getGeometryInfo().getBoundingSphereRadius(),
+			FROM_BOUNDINGSPHERE_3D, filters);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *other = iter->first(); other; other = iter->next())
+		{
+			if (other == obj)
+				continue;
+			const Real h = other->getGeometryInfo().getMaxHeightAbovePosition();
+			if (h > tallest)
+				tallest = h;
+		}
+		if (tallest > d->m_ra3HdTarget)
+			threshold = tallest + ground;
+	}
+	m_ra3HdLastZ = pos.z;
+	if (!(threshold > pos.z && directionOK))
+		return FALSE;
+	if (d->m_ra3HdSnap || ground > pos.z)
+	{
+		Coord3D at = pos;
+		at.z = ground;
+		obj->setPosition(&at);
+	}
+	// (GGC_RA3_BALLOON_LOG=1, prints only: diag/e213/tools/chkballoon.py)
+	static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
+	if (log)
+		fprintf(stderr, "[ra3balloon] f%u %s %u heightdie z %.4f ground %.4f threshold %.4f tallest %.4f kill\n", now,
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (double)pos.z, (double)ground, (double)threshold, (double)tallest);
+	m_ra3HdDied = TRUE;
+	m_flying = FALSE;
+	obj->kill();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3FlungUpdate::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
@@ -220,11 +438,12 @@ void RA3FlungUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version
 	* 2: (V3) when it starts flying
-	* 3: (P2) along its physics' curve */
+	* 3: (P2) along its physics' curve
+	* 4: (rules 4, E213 12-08, 9-4) ra3Descend's way, its z; its RA3HeightDie's state */
 //-------------------------------------------------------------------------------------------------
 void RA3FlungUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -236,6 +455,16 @@ void RA3FlungUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_waitUntil );
 	if (version >= 3)
 		xfer->xferBool( &m_curve );
+	// (4: rules 4, E213 12-08) ra3Descend's way; its RA3HeightDie's state
+	if (version >= 4)
+	{
+		xfer->xferBool( &m_ra3Descend );
+		xfer->xferReal( &m_ra3Z );
+		xfer->xferBool( &m_ra3HdStarted );
+		xfer->xferUnsignedInt( &m_ra3HdStart );
+		xfer->xferBool( &m_ra3HdDied );
+		xfer->xferReal( &m_ra3HdLastZ );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

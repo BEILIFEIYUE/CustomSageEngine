@@ -129,6 +129,25 @@
 
 ## 2026-11-06
 
+### 红警 3 · 气球炸弹（E213 balloon，施工次序 9-4；R48B-9 blb48 = MCA-7 / PPW-16、OCP1-2；R48B-10 刚体 6 签不施工）：气球按运动器步子下降、离地 / 楼顶 2 以内由 HeightDie 判死，碰到物体当场自爆，升空气球真的升起来
+- **现象**：(1) 气球炸弹在我们这里按 LocomotorSet 的 Speed（50 / 15 每帧）直落、落地才死；原版是运动器 AIRCRAFT，由 OCL 下的移动命令和运动器 z 步子下来（每帧 2），离地 2 以内由 HeightDie 判死。(2) 物体路的 FireWeaponCollide 只导了 WHEN_BEING_CRUSHED，气球撞上飞机 / 楼都不会自爆。(3) 气球在空中被打下来留下的升空气球，在我们这里被运动器拉到地面，原版是一直往上升，3 秒后消失。
+- **原因**：(1) 7CFE10（E1）：FALL_TO_GROUND 给命令 0，目标是自己 x, y 的地面；744BA0 / 6FAF10（E1，r42_result_C Q7）：z 每帧走 TakeOffAndLandingSpeed（气球 2；剩 ≤ SlowDownDelta 0.5 时 ÷ ceil(15 × 0.5) = 8；升空气球是 −1，于是离地面而去）；7AAAE0（E1，数据 E2）：HeightDie 每帧看，低于 TargetHeight + 地面（含水面 / 桥；IncludesStructures 时包围半径内最高建筑高 + 地面）→ kill(NORMAL)。(2) 7A3350（E1）：只碰物体、不碰生产者、Required / ForbiddenStatus、FireOnce，以自己为开火者在碰撞回调里当场开火，再 DESTROY_SELF。(3) 升空气球由 prepareMap 最后单独导入，另一个导入器没有前一个的 `flung` 表，所以没有 RA3FlungUpdate。
+- **改动**（规则 4，2 个开关，全 = 1 同 HEAD；8 个源文件 +549 −2；不加新模块类、不加池；存档 RA3FlungUpdate 3 → 4）：
+  - GGC_RA3_HEIGHT_DIE_OLD（RA3PlayerPowers.h / .cpp、ObjectCreationList.cpp、SageObjectImport.cpp、SageObjectImport.h、RA3Game.cpp）：
+    - HeightDie 做成 RA3FlungUpdate 的 RA3HeightDie 部分（导入键 `RA3HeightDie = 2 0 1 0 0`），每次更新在移动前看一次。**没有另起更新模块**：e213bc2 实测，物体上多一个更新模块会改变更新堆的形状（同帧同相位的先后由堆形决定），规则 3 的 g3 powers5 / pf_survey2 和 m2n 回放 CRC 都变了；导入器在导入秘密协议物体时还不知道规则（e213bc3），没法只在规则 4 下加。数据里只有气球炸弹有 HeightDieUpdate，它本来就带 RA3FlungUpdate；别的物体的 HeightDieUpdate 照旧跳过（STAND-IN，数据里没有）。
+    - OCP1-2：ra3GiveOrders 对 FALL_TO_GROUND 且带运动器步子数据的物体下移动命令（自己 x, y 地面，CMD_FROM_PLAYER），z 由 RA3FlungUpdate::ra3Descend 按 744BA0 / 6FAF10 走，不再落地自杀。升空气球（prepareMap 最后导入）补上 RA3FlungUpdate；这会多一个更新模块，所以只在规则 4 下写（ImportOptions::ra3Rules4，RA3Game importOptions 取 Pathfinder::ra3Rules4Game：prepareMap 时规则已定）。
+  - GGC_RA3_BALLOON_COLLIDE_OLD（RA3FireWeaponCollide.h / .cpp、SageObjectImport.cpp）：物体路 FireWeaponCollide（WHEN_BEING_CRUSHED 以外）导成 RA3FireWeaponCollide RA3Own，照 7A3350：只碰物体、MUST_BE_MOVING、不碰生产者、状态门、FireOnce，以自己为开火者当场开火（气球的自爆武器 OnlyKillOwnerWhenTriggered 把它以 SUICIDED 杀死），再 DESTROY_SELF（已死不再 kill）。碰撞模块不进更新堆，规则 3 不受影响。
+  - STAND-IN：下降第一帧和 HeightDie 在帧内的位置（E0，待录像 BB）；x, y 固定、物理速度每帧清零（物理仍加一帧重力，位置比步子低 0.284，HeightDie 看的是它；同帧判定）；碰撞对用我们的分区；HeightDie 查询半径用包围球；7449C0 前视爬升不做（平地相同）。
+  - 不做：R48B-10 刚体 6 签（协调方 12-08：红警 3 数据触达 0，8E1090 范围 E0；proposed DYN_DRAWS_OLD 标 not built）。
+- **新场景**：balloon_bomb（A 空地：t40 高 296.5（=1：348.4），逻辑帧 191 HeightDie 判死、走空中死亡武器（下落炸弹 + 升空气球）；B 敌方电厂：187 碰楼自爆（碰撞先于楼顶阈值）；C1 落在自己的生产者双刃上：不碰撞，穿过、344 落地死，双刃无伤；C2 落在敌方双刃上：277 碰撞自爆，双刃剩 77.5%（=1：不碰，100%））、balloon_rising（打下的气球留下的升空气球：64 帧 254.4、80 帧 270.4，每帧 +1，109 消失；=1：314.4 → 304.9 往下走）。两场 d / o / 各单关全绿；chkballoon 逐帧核对步子、HeightDie 帧、碰撞开火与死亡同帧，0 不符。
+- **标定** e213bc4（HEAD 82cf3dec5 + 本包，对 e212ss1）：规则 3 g3 128 局 0 差、将军 5 个回放与 m2n / m3n / m3b 全同；全库 ax 447 d：CRC 变 2 局（draws_bombard、ocl_rising_balloon）、新红 1 行（draws_bombard 15）；g4 128 局 d：CRC 变 1 局（powers5）、新红 4 行（powers5 54 / 55 / 56 / 58）。e213bc2 / bc3 是两次退回（独立更新模块动了规则 3；导入时不知道规则），e213bc5–bc7 补标场景和拆行。OAXS 取本包代码走到的 3 局（draws_bombard、ocl_producer、ocl_rising_balloon；powers5 在 g4 里）。
+- **库场景拆行**（主会话代批，都往原版、E1）：
+  - powers5（g4）4 行，单开关 GGC_RA3_HEIGHT_DIE_OLD：炸弹按步子下来更晚落地，b2 434 前死（原 300）、b1 434 前受伤、到结束还剩 167.7（原 450 前消失）；新行 440 / 460 / 500（BALLOON_COLLIDE=1 时 b2 448 才死，也在 460 内）。
+  - draws_bombard（ax）2 行，按 GGC_RA3_HEIGHT_DIE_OLD 与 GGC_RA3_BALLOON_COLLIDE_OLD 两开关嵌套（两者都动它：炸弹死得更晚、走空中死亡武器，一颗撞上另一颗）：250 帧逻辑签 1013（HEIGHT_DIE=1：1016，BALLOON_COLLIDE=1：1014，都 = 1：1018；BOMBARD_DRAW=1 下两个都新 1016、都旧 1020）。
+- **冒烟** e213bb1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 447 d 对 h CRC 变 2 局（draws_bombard、ocl_rising_balloon）、新红 0；g4 128 CRC 变 1 局（powers5）、新红 0；新场景 2 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 3、新场景）；电脑局、br 无 CRC 变；加载日志新错 0。主会话 12-08 判读通过；powers5 54 / 55 / 56 / 58 按 HEIGHT_DIE 单开关、draws_bombard 15 / 16 按两开关嵌套代批拆行（往原版 E1）
+- **留下**：第 49 轮 / 录像：E213-IDA-4（HeightDie 判死帧的 AIRBORNE_TARGET：实测我们走空中死亡武器，下落炸弹 + 升空气球）、E213-IDA-1..3、录像 BB（气球从 350 高下来的帧数、楼顶、碰飞机）；DEFERRED-ready：E213-BB-FRAMES、-HD-AIRBORNE、-COLLIDE-PAIRS、-HD-RADIUS、-LOOKAHEAD、-HD-OTHER（别的物体的 HeightDieUpdate 未导）、-KILLOWNER（气球撞气球：自爆武器的过滤不看、死法 SUICIDED，原版可能 NORMAL）、-DYN-RANGE（10′ 之后再议）。
+- **记录**：claude_docs/后续包摸底_1207.md 9-4；r48_result_B-续 R48B-7、r48_result_B-续2 R48B-8、r42_result_C Q7 / Q3、oclpkg1_1201 OCP1-2；proposed.txt HEIGHT_DIE_OLD（432）/ BALLOON_COLLIDE_OLD（433）/ DYN_DRAWS_OLD（434，not built）；DEFERRED MCA-7 / PPW-16 / OCP1-2 可结，M-71 转"10′ 之后"；E213 施工，协调方批（12-08）。
+
 ### 红警 3 · 最后中队问种子选靶、扫射在模块更新里开火、光棱散射照原版三趟选靶（E212 strafe，施工次序 9-5；R48B-4 fsq48 / R48B-5 sct48，摸底里的 R48B-5 / -6 / -7，MCB1-2 / -3 / -7）
 - **现象**：
   - 最后中队：我们每架飞机在 StrafeAreaUpdate 的 Radius（400）内由近到远、按机号取模挑目标，每个目标不限次数，没有目标就按角度 + 距离抽随机点；到 Preattack 那帧当场开火，神风机追着目标车飞。原版问落在目标点的种子（JapanFinalSquadronSeed_L1..L3 的 StrafeAreaTargetChooser，L1 半径 50、每目标最多 2 架），种子只列一次表、轮着发；飞机拿到的是那一刻的位置，下一帧才开火，打的是点。

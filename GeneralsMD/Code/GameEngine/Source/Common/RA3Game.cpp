@@ -5431,6 +5431,8 @@ static Sage::ImportOptions importOptions()
 	// (bridges, commit 1) Red Alert 3's bridges (BridgeBuilder, the managed bodies) with the rules' "bridge" (set by
 	// GameLogic::startNewGame before prepareMap imports the map's objects), and for RA3_IMPORT_ALL (every object anyway)
 	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || GGC_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
+	// OpenCNC (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
+	opt.ra3Rules4 = Pathfinder::ra3Rules4Game();
 	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
 	if (TheGlobalData->m_ra3Only && TheScienceStore)
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };

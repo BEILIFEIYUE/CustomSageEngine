@@ -637,6 +637,16 @@ private:
 	/// (R6.7 (3)) the objects a FlingObject nugget throws: they fly with RA3FlungUpdate (with their physics: P2's
 	/// ballistic flight; GGC_RA3_BALLISTIC_OLD=1 without)
 	std::set<uint32_t> flung;
+	/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4) the objects a FALL_TO_GROUND CreateObject makes (their locomotor's z step:
+	/// ra3FallStepLines), kept for the importers after this one (the rising balloon: named here, defined last by RA3Game's prepareMap
+	/// with an importer of its own); and the new helpers (not inlined: Importer::object's frame)
+	static std::set<uint32_t> &ra3FallersAll() { static std::set<uint32_t> s; return s; }
+	std::set<uint32_t> &ra3Fallers = ra3FallersAll();
+	void ra3LateFallerModule(std::string &behaviors, const TokenObject &t, uint32_t id);
+	std::map<uint32_t, std::string> ra3HeightDieKeys;	///< (E213) an object's RA3HeightDie line, for its RA3FlungUpdate
+	void ra3HeightDieModule(const TokenObject &m, uint32_t id);
+	bool ra3OwnCollideModule(std::string &behaviors, const TokenObject &m);
+	void ra3FallStepLines(std::string &behaviors, const TokenObject &t, uint32_t id);
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
 	/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) a StrafeAreaTargetChooser as RA3StrafeChooser (not inlined: Importer::object's frame)
@@ -2801,6 +2811,7 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 				if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
 				{
 					flung.insert(go->instanceId);
+					ra3Fallers.insert(go->instanceId);	// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2)
 					for (const TokenObject &ls : TokenObject::root(*go).list("LocomotorSet"))
 						if (fallSpeed <= 0)
 							fallSpeed = ls.getFloat("Speed", 0);
@@ -4969,6 +4980,134 @@ void Importer::ra3StrafeChooserModule(std::string &behaviors, const TokenObject 
 	behaviors += s + "  End\n";
 }
 
+/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48; 7AAAE0's data E1, the balloon bomb's E2) a HeightDieUpdate of an
+/// object with RA3FlungUpdate (the balloon bomb, the only one in the data: `flung` or ra3Fallers): its data as "RA3HeightDie = <TargetHeight>
+/// <InitialDelay frames: trunc(15 x seconds), none in the data> <TargetHeightIncludesStructures> <OnlyWhenMovingDown>
+/// <SnapToGroundOnDeath>" kept for its RA3FlungUpdate (ra3FallStepLines writes it; not a module of its own: an update module more changes
+/// the update heap's shape, rules 3's CRC, and the importer does not know the rules when it imports the powers' objects). Another
+/// object's: skipped, as before (STAND-IN; none in the data). Red Alert 3, Uprising; GGC_RA3_HEIGHT_DIE_OLD=1: skipped, as before. Not
+/// inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3HeightDieModule(const TokenObject &m, uint32_t id)
+{
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD") && GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD")[0] == '1';
+	if (old || (!flung.count(id) && !ra3Fallers.count(id)) || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+	{
+		res.skipped.push_back("Behaviors/" + moduleName(m.type()));
+		return;
+	}
+	const float delay = m.getFloat("InitialDelay");
+	ra3HeightDieKeys[id] = "    RA3HeightDie = " + rawNum(m.getFloat("TargetHeight")) + " " +
+						   std::to_string(delay > 0.0f ? (unsigned)(delay * 15.0f) : 0u) + " " +
+						   (m.getBool("TargetHeightIncludesStructures") ? "1" : "0") + " " + (m.getBool("OnlyWhenMovingDown") ? "1" : "0") + " " +
+						   (m.getBool("SnapToGroundOnDeath") ? "1" : "0") + "\n";
+}
+
+/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48; 7A3350, E1) an object's FireWeaponCollide that does not fire when it
+/// is crushed (that one: the HEAD's FireWeaponWhenDeadBehavior on CRUSHED): RA3FireWeaponCollide with RA3Own, all of its flags (Where by
+/// WhereToFire, FireOnce, DestroySelf, NotProducer, RA3MustBeMoving, Required / ForbiddenStatus). Red Alert 3, Uprising; false (nothing
+/// written) with GGC_RA3_BALLOON_COLLIDE_OLD=1. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::ra3OwnCollideModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_BALLOON_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_BALLOON_COLLIDE_OLD")[0] == '1';
+	const Asset *cw = ref(m, "CollideWeapon", "WeaponTemplate");
+	if (old || !cw || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+		return false;
+	const std::vector<uint32_t> flags = m.getFlags("Flags", FireWeaponFlagsWords);
+	auto flag = [&](const char *f) { return flagSet(flags, enumValue(FireWeaponFlagsNames, f)); };
+	const char *where = enumName(WhereToFireNames, m.getInt("WhereToFire", 0));
+	size_t n = 0;
+	for (size_t at = behaviors.find("ModuleTag_RA3OwnCollide"); at != std::string::npos; at = behaviors.find("ModuleTag_RA3OwnCollide", at + 1))
+		++n;
+	std::string s = "  Behavior = RA3FireWeaponCollide ModuleTag_RA3OwnCollide" + std::to_string(n + 1) + "\n";
+	s += "    Weapon = " + weapon(*cw) + "\n";
+	s += std::string("    Where = ") + (where && !strcmp(where, "TARGET_POSITION") ? "POSITION" :
+										where && !strcmp(where, "OWNER_POSITION") ? "SELF" : "OBJECT") + "\n";
+	if (m.getBool("FireOnce"))
+		s += "    FireOnce = Yes\n";
+	if (flag("DESTROY_SELF_ON_COLLIDE"))
+		s += "    DestroySelf = Yes\n";
+	if (flag("DO_NOT_COLLIDE_WITH_PRODUCER"))
+		s += "    NotProducer = Yes\n";
+	if (flag("TARGET_MUST_BE_MOVING"))
+		s += "    RA3MustBeMoving = Yes\n";
+	const std::string required = flagNames(m.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+	const std::string forbidden = flagNames(m.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+	if (!required.empty())
+		s += "    RequiredStatus = " + required + "\n";
+	if (!forbidden.empty())
+		s += "    ForbiddenStatus = " + forbidden + "\n";
+	s += "    RA3Own = Yes\n";
+	behaviors += s + "  End\n";
+	return true;
+}
+
+/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 744BA0 / 6FAF10, E1) what a FALL_TO_GROUND CreateObject makes (ra3Fallers):
+/// its NORMAL LocomotorSet's locomotor's z step as the data holds it, for RA3FlungUpdate::ra3Descend: RA3FallStepSpeed =
+/// TakeOffAndLandingSpeed (a logic frame's), RA3FallStepDelta = TakeOffAndLandingSlowDownDelta, RA3FallStepTime =
+/// TakeOffAndLandingSlowDownTime (seconds; the XSD's 2), RA3FallStepEasing = EasingPercentage with EasingTakeOffAndLanding (else -1),
+/// RA3FallStepHeight = PreferredHeight, RA3FallStepDamping = PreferredHeightDamping (the XSD's 1); and its RA3HeightDie line. Red Alert 3,
+/// Uprising; nothing with
+/// GGC_RA3_HEIGHT_DIE_OLD=1. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3FallStepLines(std::string &behaviors, const TokenObject &t, uint32_t id)
+{
+	const bool old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD") && GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD")[0] == '1';
+	if (old || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+		return;
+	// (E213, HEIGHT_DIE) its HeightDieUpdate's line (ra3HeightDieModule)
+	const auto hd = ra3HeightDieKeys.find(id);
+	if (hd != ra3HeightDieKeys.end())
+	{
+		behaviors += hd->second;
+		ra3HeightDieKeys.erase(hd);
+	}
+	if (!ra3Fallers.count(id))
+		return;
+	const int normal = enumValue(LocomotorSetTypeNames, "NORMAL");
+	for (const TokenObject &ls : t.list("LocomotorSet"))
+		if (ls.getInt("Condition", normal) == normal)
+			if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
+			{
+				const TokenObject lt = TokenObject::root(*l);
+				behaviors += "    RA3FallStepSpeed = " + rawNum(lt.getFloat("TakeOffAndLandingSpeed")) + "\n";
+				behaviors += "    RA3FallStepDelta = " + rawNum(lt.getFloat("TakeOffAndLandingSlowDownDelta")) + "\n";
+				behaviors += "    RA3FallStepTime = " + rawNum(lt.getFloat("TakeOffAndLandingSlowDownTime", 2.0f)) + "\n";
+				behaviors += "    RA3FallStepEasing = " + (lt.getBool("EasingTakeOffAndLanding") ? rawNum(lt.getFloat("EasingPercentage")) : std::string("-1")) + "\n";
+				behaviors += "    RA3FallStepHeight = " + rawNum(lt.getFloat("PreferredHeight")) + "\n";
+				behaviors += "    RA3FallStepDamping = " + rawNum(lt.getFloat("PreferredHeightDamping", 1.0f)) + "\n";
+				return;
+			}
+}
+
+/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10 / 744BA0 / 6FAF10, E1) a FALL_TO_GROUND object a CreateObject of an
+/// earlier importer named only (ra3Fallers; not in this importer's `flung`: the rising balloon JapanRisingBalloon of OCL_JapanRisingBalloon,
+/// RA3OrdersR4Only, defined last by RA3Game's prepareMap): RA3FlungUpdate with its locomotor's step (ra3FallStepLines), so that
+/// ra3GiveOrders takes it by the step (its TakeOffAndLandingSpeed -1: up 1 a frame) instead of our locomotor's move to the ground. Not
+/// written without a step (it would be the straight fall). Red Alert 3, Uprising, a rules-4 game (ImportOptions::ra3Rules4: an update module
+/// more changes the update heap's shape, rules 3's CRC; this import is prepareMap's, after the rules are set); nothing with
+/// GGC_RA3_HEIGHT_DIE_OLD=1 (the HEAD's: no
+/// such module, our locomotor takes it down). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3LateFallerModule(std::string &behaviors, const TokenObject &t, uint32_t id)
+{
+	if (!opt.ra3Rules4)
+		return;
+	std::string step;
+	ra3FallStepLines(step, t, id);
+	if (!step.empty())
+		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n" + step + "  End\n";
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -5807,6 +5946,10 @@ std::string Importer::object(const Asset &go)
 			// FireWeaponWhenDeadBehavior). Other objects' FireWeaponCollide: not yet
 			const Asset *cw = ref(m, "CollideWeapon", "WeaponTemplate");
 			const std::vector<uint32_t> flags = m.getFlags("Flags", FireWeaponFlagsWords);
+			// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) the others (the balloon bomb's): RA3FireWeaponCollide with RA3Own
+			// (ra3OwnCollideModule; GGC_RA3_BALLOON_COLLIDE_OLD=1: skipped below, as before)
+			if (cw && !flagSet(flags, enumValue(FireWeaponFlagsNames, "WHEN_BEING_CRUSHED")) && ra3OwnCollideModule(behaviors, m))
+				continue;
 			if (!cw || !flagSet(flags, enumValue(FireWeaponFlagsNames, "WHEN_BEING_CRUSHED")))
 			{
 				res.skipped.push_back("Behaviors/FireWeaponCollide");
@@ -8962,6 +9105,8 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("StrafeAreaTargetChooser"))
 			ra3StrafeChooserModule(behaviors, m);	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) the seeds' (=1: skipped)
+		else if (m.isType("HeightDieUpdate"))
+			ra3HeightDieModule(m, go.instanceId);	// OpenCNC (rules 4, E213 12-08, 9-4 HEIGHT_DIE) the balloon bomb's (=1: skipped)
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
@@ -9207,8 +9352,13 @@ std::string Importer::object(const Asset &go)
 			projectileFlight |= m.isType("ProjectileUpdate");
 		if (projectileFlight && !flungTurnOld)
 			behaviors += "    OrientToFlight = Yes\n";
+		ra3FallStepLines(behaviors, t, go.instanceId);	// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) a FALL_TO_GROUND one's locomotor step
 		behaviors += "  End\n";
 	}
+	// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) a FALL_TO_GROUND one named by another importer (the rising balloon, defined last by
+	// RA3Game's prepareMap): its RA3FlungUpdate with its locomotor's step (ra3LateFallerModule; GGC_RA3_HEIGHT_DIE_OLD=1: none, as before)
+	if (!flung.count(go.instanceId))
+		ra3LateFallerModule(behaviors, t, go.instanceId);
 	// (R5.8) weapons that need an upgrade (Weapon Upgrade=...): one weapon set more for each, with the flags
 	// RA3_UPGRADE_BIT0..4 of its index (1..31) that RA3WeaponSetUpgrade sets while the object has it (the IFV's
 	// weapon by who is inside; one at a time)

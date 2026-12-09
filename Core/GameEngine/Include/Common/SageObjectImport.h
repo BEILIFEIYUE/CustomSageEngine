@@ -131,6 +131,10 @@ struct ImportOptions
 	/// imported with it) and the parts' ManagerBody / ManagedActiveBody / ManagedImmortalBody; false: left out as
 	/// before (the rules' "bridge" off: a bridge map's templates keep their numbers)
 	bool ra3Bridges = false;
+	/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4) a rules-4 game (Pathfinder::ra3Rules4Game, RA3Game's importOptions; set before
+	/// prepareMap imports the map's objects and the later ones, not when the powers' objects are imported): an update module more only
+	/// then (the rising balloon's RA3FlungUpdate: it changes the order of the updates due in a frame, GameLogic's heap)
+	bool ra3Rules4 = false;
 };
 
 struct ImportResult

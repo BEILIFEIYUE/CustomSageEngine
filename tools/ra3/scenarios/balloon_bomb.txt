@@ -1,0 +1,73 @@
+# balloon_bomb (E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / OCP1-2; diag/e213/dl/s_balloon.py; GGC_RA3_HEIGHT_DIE_OLD,
+# GGC_RA3_BALLOON_COLLIDE_OLD): the Balloon Attack's bomb (JapanBalloonBomb: an AIRCRAFT with JapanBalloonBombBalloonLocomotor, AIR
+# SURFACE_RELATIVE_HEIGHT, PreferredHeight 0.1, TakeOffAndLandingSpeed 2 a frame, SlowDownDelta 0.5, SlowDownTime 0.5 s; HeightDieUpdate
+# TargetHeight 2 with structures; FireWeaponCollide JapanBalloonBombSuicideWeapon, FireOnce, DESTROY_SELF_ON_COLLIDE
+# DO_NOT_COLLIDE_WITH_PRODUCER, OWNER_POSITION), dropped by RA3_JapanBalloonBombDropWeapon (OCL_JapanBalloonBomb: 350 over the target,
+# ISSUE_MOVE_AFTER_CREATION FALL_TO_GROUND), as the original's (claude_docs r48_result_B (the continued part) R48B-7, 7AAAE0 / 7A3350 /
+# 7CFE10 / 744BA0 / 6FAF10, E1; the data E2; no recording: the descent's frames are a STAND-IN, E0):
+#  A: over open ground (the target walks away): z down 2 a frame by its locomotor's step (the HEAD: 50 / 15 a frame straight down),
+#     killed (NORMAL) by HeightDie the frame it is below ground + 2 (the HEAD: on the ground by its fall); which death weapon goes off
+#     (AIRBORNE_TARGET: its AirborneTargetingHeight -10, 73AEA0: the falling bomb and the rising balloon, else the warhead) reported;
+#  B: over a structure (an enemy power plant): dead at the roof (HeightDie's threshold the building's height over the ground; or its
+#     collision with it, the same frame or before: which first is E0, reported by the [ra3balloon] lines);
+#  C1: over its own producer (a hovering Twinblade that fired it at itself): no collision with it (DO_NOT_COLLIDE_WITH_PRODUCER), down
+#     past it to the ground, the Twinblade untouched;
+#  C2: over another hovering Twinblade (an enemy's): the frame they collide it fires its suicide weapon at its own place (SUICIDED,
+#     OnlyKillOwnerWhenTriggered) and is gone, its SUICIDED death weapon (the warhead, 150 within 50) hurts the Twinblade; the HEAD: no
+#     collision (skipped), on down to the ground.
+# The values: the calibration e213bc4 (logic frames: the scenario's t + 2; HeightDie killed ba at 191, bb collided at 187 (its roof:
+# the collision first), bc1 died on the ground at 344, bc2 collided at 277; each a window of 3 frames).
+# The process: GGC_RA3_BALLOON_LOG=1's [ra3balloon] lines checked by diag/e213/tools/chkballoon.py (each descent step by 6FAF10, the
+# HeightDie frame the first one below its threshold, one fire and its death the same frame). The T_ lines (placeholders): the frames from the
+# calibration's d run (left out of the probes).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn s me JapanAntiVehicleVehicleTech1 near start -430 -170 facing 0
+0: spawn ta enemy AlliedAntiInfantryInfantry near start -250 -170 facing 180
+0: spawn tb enemy AlliedPowerPlant near start -250 300 facing 180
+0: spawn hp me SovietAntiGroundAircraft near start -250 800 facing 0
+0: spawn hq enemy SovietAntiGroundAircraft near start -650 800 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 15: report ba bb bc1 bc2 hp hq
+# A: open ground
+10: s fire RA3_JapanBalloonBombDropWeapon ta
+10: find ba JapanBalloonBomb near ta 0 0
+10: report ba
+11: ta move near start -650 -170
+40: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba height > 296.4
+40: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba height < 296.6
+40: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect ba height > 348.3
+40: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect ba height < 348.5
+188: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba alive
+191: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba dead
+191: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect objects JapanRisingBalloon >= 1   # (e213bc4: HeightDie's death NORMAL while AIRBORNE_TARGET: the falling bomb and the rising balloon, E213-HD-AIRBORNE)
+# B: a structure
+12: s fire RA3_JapanBalloonBombDropWeapon tb
+12: find bb JapanBalloonBomb near tb 0 0
+12: report bb
+184: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bb alive
+187: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bb dead
+# C1: over its own producer, which hovers
+90: expect hp height > 100
+100: hp fire RA3_JapanBalloonBombDropWeapon hp
+100: find bc1 JapanBalloonBomb near hp 0 0
+100: report bc1
+330: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect bc1 alive
+330: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect bc1 height < 100
+400: expect hp healthpct = 100
+# C2: over another one
+90: expect hq height > 100
+102: s fire RA3_JapanBalloonBombDropWeapon hq
+102: find bc2 JapanBalloonBomb near hq 0 0
+102: report bc2
+274: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 alive
+277: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 dead
+274: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bc2 height > 100
+400: ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect hq healthpct < 100
+400: ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect hq healthpct = 100
+460: expect objects JapanBalloonBomb = 0
+470: quit
