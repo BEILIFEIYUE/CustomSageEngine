@@ -217,6 +217,10 @@ static Bool rangePoseOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILIT
 // E3) GGC_RA3_ABILITY_APPROACH_SPOT_OLD: the walk into range (ra3Walk) goes to 81F800's approach spot (ra3ApproachSpot), not to the
 // place itself; =1: to the place, as before
 static Bool approachSpotOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_APPROACH_SPOT_OLD")); }
+// OpenCNC (rules 4, E218-SPOT 12-08, 10'-c SPOT124: E208-SPOT124; 81F990 sets +124 = 0 with a spot found, 609A70 / 6114D0, E1)
+// GGC_RA3_ABILITY_SPOT_NOADJUST_OLD: the walk to the approach spot claims its goal where the spot is, not moved off a cell another has
+// claimed (RA3Orders::aiAbilityApproachSpot -> CHILD_NO_PICK); =1: adjusted as any move's, as before
+static Bool spotNoAdjustOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_SPOT_NOADJUST_OLD")); }
 /// (E208; 81F800: E = O + 300 dir) how far the approach spot's line goes
 static const Real APPROACH_SPOT_REACH = 300.0f;
 /// (E208; 68CE80: (int)(p x [CB11F4]), [CB11F4] = 0.05, E2) a place's cell of 20, truncated
@@ -296,6 +300,45 @@ static bool logAbility()
 {
 	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
 	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-1 / R47B-4: 7DB8D0, ReplaceSelfSpecialAbility's trigger (its
+	vtable C43BF8 slot 27), busy34.c 553 on, its machine code 7DBA40-7DBB05, E1 + E2)
+	GGC_RA3_REPLACE_STRUCT_GATE_OLD: the build assistant's check (5535F0) looked at for a replacement that is a STRUCTURE (KindOf 9), not
+	by ReplaceOptions' CHECK_BUILD_ASSISTANT (bit 4: no reader in the game, E2); no room at the trigger: nothing (no announcer: the
+	original's bug B-R1, kept), then the ability ends (our finish: STAND-IN for 773A60's way on, E0); lastFailedAt, our computer's
+	stand-in (e19_exp), still written.
+	GGC_RA3_REPLACE_TRIGGER_BUSY_OLD: as its stage begins its unit gets UNPACKING (162) and, with NewObjectUnpackTime > 0,
+	IGNORE_AI_COMMAND (77) and the busy deadline now + that (727930's way: ra3StartBusy): a command meanwhile is kept, not a call-off
+	(the MCVs' 2 s outlast their stage; the cores' 0 do not); finish (784C90) takes 162 off. STAND-IN: the time our frames
+	(ReplaceUnpackTime, rounded up; the original's trunc(x [CD8CE4]+0x1BC x 15), the global not known: 1); none on a unit replaced at
+	once. Not built: 7191D0, the weapon slots' vt+76, AI+0x449 */
+//-------------------------------------------------------------------------------------------------
+static Bool replaceStructGateOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_STRUCT_GATE_OLD")); }
+static Bool replaceTriggerBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_TRIGGER_BUSY_OLD")); }
+/// (E218, REPLACE_STRUCT_GATE) a ReplaceSelf looks for room: what it becomes is a STRUCTURE (=1: its CHECK_BUILD_ASSISTANT)
+static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
+{
+	if (!replaceStructGateOn())
+		return (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CHECK_BUILD_ASSISTANT) != 0;
+	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
+	return tt != nullptr && tt->isKindOf(KINDOF_STRUCTURE);
+}
+/// (E218, REPLACE_TRIGGER_BUSY) 7DB8D0's steps 1 and 3 on its unit: UNPACKING (as its stage begins), the busy time
+static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModuleData *d, UnsignedInt now, Bool stage )
+{
+	if (!replaceTriggerBusyOn())
+		return;
+	if (stage)
+		RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
+	AIUpdateInterface *ai = obj->getAI();
+	const Bool busy = ai != nullptr && d->m_replaceUnpackTime > 0;
+	if (busy)
+		ai->ra3StartBusy(now + d->m_replaceUnpackTime);
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: its trigger's unit: %s%s till %u\n", now, obj->getTemplate()->getName().str(),
+			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + d->m_replaceUnpackTime : now);
 }
 
 /// OpenCNC (rules 4, S-A1b) see setReexecDelay
@@ -479,6 +522,10 @@ Bool RA3SpecialAbilityUpdate::aimPoint( Coord3D &out ) const
 void RA3SpecialAbilityUpdate::finish()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 784C90 (+0x90, the end / abort) clears 162, E1) the UNPACKING its
+	// stage's trigger put on its unit, off. GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none was put on
+	if (m_state == STATE_REPLACE_STAGE && replaceTriggerBusyOn())
+		RA3WeaponStatuses::set(getObject(), "UNPACKING", FALSE);
 	// OpenCNC (rules 4, result-A package 1; R41A-3; 773E10, E2: 773E65 clears the stack mask {25, 26, 73}, then 153 through its
 	// hook, then ClearObjectStatusOnExit, below) NO_AUTO_ACQUIRE, USING_ABILITY, SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING and
 	// SPECIALABILITY_ACTIVE off, whoever set them (Red Alert 3's statuses; USING_ABILITY's engine mirror is left: nothing sets it
@@ -829,7 +876,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_FOREVER;
 		}
 		// (R6.4) about to become a building: only where it may stand (else nothing happens)
-		if (!d->m_replaceWith.empty() && (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CHECK_BUILD_ASSISTANT) &&
+		// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, GGC_RA3_REPLACE_STRUCT_GATE_OLD) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT)
+		if (!d->m_replaceWith.empty() && replaceNeedsRoom(d) &&
 		    !canReplaceHere())
 		{
 			if (logAbility())
@@ -840,6 +888,20 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				m_failFrame = now;	// (e19_exp) lastFailedAt
 				m_failPos = m_targetPos;
 				m_failWhy = 0;
+			}
+			// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_STRUCT_GATE; R47B-1: 7DB8D0 with no room does nothing: no 6EB220, no +0xC9,
+			// E1 + E2; the original's bug B-R1, kept) no announcer; the ability ends (STAND-IN: 773A60's way on, E0), its unit busy as the
+			// trigger's step 3 left it (REPLACE_TRIGGER_BUSY; no stage, no UNPACKING). lastFailedAt (above) stays: our computer's own
+			// stand-in (e19_exp: the place kept off 60 s; without it a Sputnik tried one place 248 times), no state of the original's.
+			// GGC_RA3_REPLACE_STRUCT_GATE_OLD=1: the announcer, as before (below)
+			if (replaceStructGateOn())
+			{
+				if (logAbility())
+					fprintf(stderr, "[ra3ability] frame %u %s: nothing (the original's: no announcer)\n", now,
+						obj->getTemplate()->getName().str());
+				finish();
+				replaceTriggerBusy(obj, d, now, FALSE);
+				return UPDATE_SLEEP_FOREVER;
 			}
 			// (R6.10 (3)) the announcer: not here (its EvaEventArray: the nanocores, the MCVs)
 			if (TheEva)
@@ -1021,6 +1083,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			{
 				m_state = STATE_REPLACE_STAGE;
 				m_stageTurning = FALSE;
+				// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 7DB8D0 steps 1 / 3, E1) UNPACKING and the busy time on its
+				// unit: a command meanwhile kept (the MCVs' stage goes on). GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none
+				replaceTriggerBusy(obj, d, now, TRUE);
 				if (logAbility())
 					fprintf(stderr, "[ra3ability] frame %u %s: triggered; its stage from the next frame (at %.4f %.4f facing %.4f)\n", now,
 						obj->getTemplate()->getName().str(), obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation());
@@ -1501,7 +1566,7 @@ Object *RA3SpecialAbilityUpdate::assemble()
 	TheAI->pathfinder()->addObjectToPathfindMap(b);
 	player->onStructureCreated(obj, b);
 	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(b))
-		unpack->begin(obj, d->m_assemblyTime);
+		unpack->begin(obj, d->m_assemblyTime, RA3StructureUnpackUpdate::RA3_FULLHP_ASSEMBLE);	// (rules 4, E218 10'-c: GGC_RA3_ASSEMBLE_FULLHP_OLD)
 	else
 		RA3StructureUnpackUpdate::complete(b, obj);
 	if (logAbility())
@@ -1888,7 +1953,16 @@ void RA3SpecialAbilityUpdate::ra3Walk( AIUpdateInterface *ai, Coord3D aim, Unsig
 	aim.z = TheTerrainLogic->getGroundHeight(aim.x, aim.y);
 	if (m_offWork && !ai->isIdle())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
-	RA3Orders::aiAbilityApproach(ai, toSpot ? &spot : &aim, CMD_FROM_AI);	// (E208 12-08) the spot, or the place
+	// (rules 4, E218-SPOT 12-08, 10'-c SPOT124) to the spot: its goal not moved (spotNoAdjustOn; =1: aiAbilityApproach, as before)
+	if (toSpot && spotNoAdjustOn())
+	{
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: walks to its approach spot %.4f %.4f, its goal not moved\n", now,
+				getObject()->getTemplate()->getName().str(), spot.x, spot.y);
+		RA3Orders::aiAbilityApproachSpot(ai, &spot, CMD_FROM_AI);
+	}
+	else
+		RA3Orders::aiAbilityApproach(ai, toSpot ? &spot : &aim, CMD_FROM_AI);	// (E208 12-08) the spot, or the place
 	m_walkGoal = aim;
 	m_moving = TRUE;
 	m_stateEnd = now + LOGICFRAMES_PER_SECOND;
@@ -1971,7 +2045,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::ra3ReplaceStage( UnsignedInt now )
 		return UPDATE_SLEEP_NONE;
 	}
 	const Real checkAngle = m_angle != INVALID_ANGLE ? m_stageNow : replaceAngle();
-	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CHECK_BUILD_ASSISTANT) && !ra3StageCanPlace(checkAngle))
+	// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, GGC_RA3_REPLACE_STRUCT_GATE_OLD; 7D9670's end checks every time, its stage is a
+	// STRUCTURE's only) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT); no room: its announcer, as before
+	if (replaceNeedsRoom(d) && !ra3StageCanPlace(checkAngle))
 	{
 		if (logAbility())
 			fprintf(stderr, "[ra3ability] frame %u %s: no room for %s here after its stage (turned %.4f)\n", now,

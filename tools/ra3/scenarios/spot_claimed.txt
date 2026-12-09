@@ -1,0 +1,46 @@
+# spot_claimed (E218 12-08, the 10' leftovers package 10'-c: SPOT124 = DEFERRED E208-SPOT124 (diag/e208/decisions_phaseA.txt 5-9; the
+# original: 81F990 sets the ability machine's +124 = 0 when 81F800 found an approach spot, 609A70 copies it into the move child, 6114D0
+# then neither picks nor calls 6ACF10: the goal claimed where the spot is; E1); the coordinator 12-08: built only if a scenario where the
+# spot's cell is claimed by another first reaches it; diag/e218/dl/s_spot.py; GGC_RA3_ABILITY_SPOT_NOADJUST_OLD).
+#  tk: a Guardian tank of ours told at 10 to drive to (1370, 2390) (its goal claimed there at once: 85's claim), stopped at 30 far off
+#      (about 60 west of where it started: it never comes near the MCV).
+#  mc: an Allied MCV (as abilityrange B / approach_spot_t22d2: Options 19 20 30, StartAbilityRange 2, our bounding circle 43) told at 20 to
+#      unpack 300 north at (1370, 2430): its approach spot is the first cell of 20 on its line in range (2 + 43) of the place: cell
+#      (68, 119), its place about (1370, 2390) (1361 for an even footprint) = the tank's claimed goal.
+#      New: its move's goal claimed on the spot, not moved ([claim] with GGC_RA3_MOVER_LOG=1: "as asked for; ... not moved"); it walks
+#      the straight line; =1 (the HEAD's): 85's adjust moves its goal off the tank's claim (a cell beside it: [claim] "goal A -> B"), its
+#      walk ends there (in range on the way, or there). The reach (the coordinator's condition): the o run's [claim] line for the MCV
+#      shows the goal moved; if not, SPOT124 is "not built" (s_spot.py left out).
+#  The yard as abilityrange B (RP11's slide to the place) either way.
+# The process (e218rk1, E3 of ours): the spot (1361, 2401) = cell (68, 120), 15 of 16 on the line; new: the MCV's path f23 ends on the
+# spot, it is in range at f105 (1362.8 2389.8), triggers, slides, the yard at f120 on the place; =1 (o, s alike): its goal moved two
+# cells west (its walk ends at 1321.1 2400.6, 57.1 from the place), not in range: FAIL_WITH_INVALID_APPROACH at f117, no yard (the
+# HEAD's). SPOT124 reaches: built (the coordinator 12-08: by the reach).
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: money 10000
+0: spawn mc me AlliedMCV at 1370 2130 facing 90
+0: spawn tk me AlliedAntiVehicleVehicleTech1 at 1600 2390 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+every 5: report mc tk
+10: tk move at 1370 2390
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2430
+30: tk stop
+40: expect tk distance at 1370 2390 > 60
+60: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 < 151.5
+60: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 152
+90: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 < 55
+90: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 60
+120: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc gone
+120: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 45
+150: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1321 2401 < 3
+105: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 < 12
+105: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 40
+400: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc gone
+400: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc alive
+400: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect objects AlliedConstructionYard = 0
+400: find ay AlliedConstructionYard at 1370 2430
+400: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect ay distance at 1370 2430 < 2
+401: quit

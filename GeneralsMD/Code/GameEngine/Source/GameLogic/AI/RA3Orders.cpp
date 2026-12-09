@@ -345,6 +345,7 @@ void runAIProduction(const AIOrder &o)
 			(UnsignedInt)producer->getID(), producer->getTemplate()->getName().str(), o.kind, why);
 }
 Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
+Int s_abilitySpot = 0;	// (rules 4, E218-SPOT 12-08, SPOT124) RA3Orders::givingAbilitySpot
 
 /// while a module's own order is given (RA3Orders::givingModuleOrder); and the AI player's (givingAIPlayerOrder)
 struct ModuleOrder
@@ -397,6 +398,11 @@ Bool givingAIPlayerOrder()
 Bool givingAbilityApproach()
 {
 	return s_abilityApproach > 0;
+}
+
+Bool givingAbilitySpot()
+{
+	return s_abilitySpot > 0;
 }
 
 const char *originName(Origin origin)
@@ -811,6 +817,13 @@ void aiAbilityApproach(AIUpdateInterface *ai, const Coord3D *pos, CommandSourceT
 	++s_abilityApproach;
 	ai->aiMoveToPosition(pos, cmdSource);
 	--s_abilityApproach;
+}
+
+void aiAbilityApproachSpot(AIUpdateInterface *ai, const Coord3D *spot, CommandSourceType cmdSource)
+{
+	++s_abilitySpot;
+	aiAbilityApproach(ai, spot, cmdSource);
+	--s_abilitySpot;
 }
 
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)

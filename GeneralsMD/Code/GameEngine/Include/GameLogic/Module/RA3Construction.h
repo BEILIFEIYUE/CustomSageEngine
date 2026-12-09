@@ -373,6 +373,10 @@ public:
 	/// RA3_FULLHP_OTHER a BuildTime > 0 one put down, or what a ReplaceSelf becomes (GGC_RA3_UNPACK_FULLHP_ALL_OLD): its health
 	/// as made (full) through the unpack, not from 1 up; RA3_FULLHP_NONE (wall pieces, the bunker; or the switch =1) as before
 	enum { RA3_FULLHP_NONE, RA3_FULLHP_SOVIET, RA3_FULLHP_OTHER };
+	/// OpenCNC (rules 4, E218 12-08, 10'-c; R47B-8: the bunker's 7C6690 -> 7694F0 Object_create writes no health, E1; R48C-27: the wall
+	/// pieces' 7CE3C0 -> 7AB840 none either, E1) RA3_FULLHP_ASSEMBLE the bunker an AssembleStructure ability puts up
+	/// (GGC_RA3_ASSEMBLE_FULLHP_OLD), RA3_FULLHP_WALL a wall piece a yard puts down along a line (GGC_RA3_WALL_FULLHP_OLD): full too
+	enum { RA3_FULLHP_ASSEMBLE = RA3_FULLHP_OTHER + 1, RA3_FULLHP_WALL };
 	void begin(Object *builder, UnsignedInt frames = 0, Int ra3FullHealth = RA3_FULLHP_NONE);
 	/// a building put down under construction is finished (as a dozer finishes one)
 	static void complete(Object *obj, Object *builder);

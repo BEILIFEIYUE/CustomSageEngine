@@ -77,6 +77,10 @@ Bool givingAIPlayerOrder();
 /// (rules 4, e21_amove) TRUE while a unit's ability sends it into its range (aiAbilityApproach):
 /// AIUpdateInterface::privateMoveToPosition takes that move as an order too (c50: new by default; GGC_RA3_ABILITY_MOVE_OLD=1: not)
 Bool givingAbilityApproach();
+/// OpenCNC (rules 4, E218-SPOT 12-08, 10'-c SPOT124: 81F990 sets the ability machine's +124 = 0 when 81F800 found a spot, 609A70 copies it
+/// into the move child, E1) TRUE while a unit's ability sends it to its approach spot (aiAbilityApproachSpot): RA3FsmTable's 1 gives its
+/// move child CHILD_NO_PICK (the goal claimed where it is, not moved)
+Bool givingAbilitySpot();
 
 // the AICommandInterface calls the modules make, one each
 void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
@@ -89,6 +93,8 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 /// (rules 4, e21_amove) a unit's ability (ORIGIN_ABILITY) sending it into its range: aiMoveToPosition with givingAbilityApproach
 void aiAbilityApproach(AIUpdateInterface *ai, const Coord3D *pos, CommandSourceType cmdSource);
+/// (rules 4, E218-SPOT 12-08, SPOT124) aiAbilityApproach to its approach spot, with givingAbilitySpot
+void aiAbilityApproachSpot(AIUpdateInterface *ai, const Coord3D *spot, CommandSourceType cmdSource);
 void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource);
 void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Int maxShotsToFire,

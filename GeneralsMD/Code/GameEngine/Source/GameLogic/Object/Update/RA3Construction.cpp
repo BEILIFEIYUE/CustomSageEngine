@@ -1995,7 +1995,7 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		TheAI->pathfinder()->addObjectToPathfindMap(obj);
 		player->onStructureCreated(yard, obj);
 		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
-			unpack->begin(yard);
+			unpack->begin(yard, 0, RA3StructureUnpackUpdate::RA3_FULLHP_WALL);	// (rules 4, E218 10'-c: GGC_RA3_WALL_FULLHP_OLD)
 		else
 			RA3StructureUnpackUpdate::complete(obj, yard);
 		if (placed == 0 && first)
@@ -2443,6 +2443,28 @@ static Bool ra3UnpackFullHpAllOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+/// OpenCNC (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-8, E1: 7C6690 -> 7694F0 makes the bunker by Object_create, no
+/// health written, not UNDER_CONSTRUCTION) the bunker an AssembleStructure ability puts up unpacks at its full health (RA3_FULLHP_ASSEMBLE).
+/// GGC_RA3_ASSEMBLE_FULLHP_OLD=1: from 1 up, as before
+static Bool ra3AssembleFullHpOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_FULLHP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E218 12-08, 10'-c; R47B-8 / R48C-27, E1: the pieces go by the yard's placement 7CE3C0 -> 7AB840, whose 15 callees
+/// write no health; the coordinator 12-08: in, not waiting for E3) the wall pieces a yard puts down along a line unpack at their full
+/// health (RA3_FULLHP_WALL). GGC_RA3_WALL_FULLHP_OLD=1: from 1 up, as before
+static Bool ra3WallFullHpOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WALL_FULLHP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// (S-A3c; 758F70 / 775270, E1: Object+0x90 bits 6 / 21) statuses 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT: the
 /// unpack neither begins nor finishes (134: under rules 4 the map's objects and the start yards, GameLogic's ra3LoadedFromMap, E207
 /// 12-08, 9-6: never begun, R48C-20; 149: nothing of ours sets it yet)
@@ -2537,6 +2559,9 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	obj->setConstructionPercent(0.0f);
 	// OpenCNC (rules 4, E147 RP11 12; ra3UnpackFullHpOn / ra3UnpackFullHpAllOn) its health as it was made (full), not 1
 	m_ra3FullHealth = (ra3FullHealth == RA3_FULLHP_SOVIET && ra3UnpackFullHpOn()) || (ra3FullHealth == RA3_FULLHP_OTHER && ra3UnpackFullHpAllOn());
+	// OpenCNC (rules 4, E218 12-08, 10'-c) the bunker (ra3AssembleFullHpOn) and the wall pieces (ra3WallFullHpOn) likewise
+	if ((ra3FullHealth == RA3_FULLHP_ASSEMBLE && ra3AssembleFullHpOn()) || (ra3FullHealth == RA3_FULLHP_WALL && ra3WallFullHpOn()))
+		m_ra3FullHealth = TRUE;
 	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
 		body->internalChangeHealth(-body->getHealth() + 1.0f);
 	m_ra3RampHealth = 1.0f;	// (E134: ra3UndamagedHealth)

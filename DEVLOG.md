@@ -129,6 +129,43 @@
 
 ## 2026-11-06
 
+## 2026-12-09 E218 replace：换身查放楼的门、展开收尾期的忙、碉堡和墙段满血、接近点不挪格（10′-c，五个开关）
+
+- **现象**：
+  1. 换身（MCV / 日本核心 / 侦察车展开成建筑）查放楼看的是选项位 CHECK_BUILD_ASSISTANT；触发时放不下会播"不能放在这里"的 EVA。
+  2. MCV 展开后的收尾阶段（滑到点、转身，约 11 帧）里一下新命令就被打断，不展开了。
+  3. 战斗工兵造的碉堡、建造场沿线放的墙段，出生只有 1 血，展开期间慢慢涨。
+  4. 能力走接近点时，那一格如果先被别的单位认领，目标格会被挪开：MCV 走到离点 57 处、不在射程，直接失败。
+- **原因**（对照原版）：
+  1. 原版 7DB8D0 对每个替换模板都查放楼，但只看"替换物是建筑"的结果；CHECK_BUILD_ASSISTANT 全游戏没有读者（E2）。放不下时什么都不做，不报 EVA（原版 bug B-R1，照复刻）。
+  2. 7DB8D0 触发时给原单位置 162 UNPACKING、77 + 忙到 NewObjectUnpackTime。忙期间命令进槽，不打断（E1 + E2：三家 MCV 2 秒，核心等为 0）。
+  3. 碉堡 7694F0、墙段 7CE3C0 → 7AB840 都不写血，出生就是满血（E1；R47B-8 / R48C-27）。
+  4. 原版找到接近点后置 +124 = 0，移动子机不挪目标格（E1，E208-SPOT124）。
+- **修改**（规则 4，各一个 `GGC_RA3_*_OLD` 开关，=1 = 改前）：
+  - REPLACE_STRUCT_GATE：两处查放楼改按"替换物是建筑"。触发时放不下不播 EVA，能力结束。lastFailedAt 照记，它是我们电脑的替身，协调方定。
+  - REPLACE_TRIGGER_BUSY：进收尾阶段时给原单位置 UNPACKING 和忙期；收尾结束 / 被打断时清 UNPACKING。触发时放不下也置忙。
+  - ASSEMBLE_FULLHP：组装的碉堡满血展开。
+  - WALL_FULLHP：沿线放的墙段满血展开。
+  - ABILITY_SPOT_NOADJUST：能力走接近点时，移动子机带 CHILD_NO_PICK（RA3FsmTable 的 1）。
+  - 文件：RA3SpecialAbilityUpdate.cpp、RA3Construction.h / .cpp、RA3Orders.h / .cpp、RA3FsmTable.cpp，+134 −5。
+  - 不改存档，不加内存池类。
+  - 替身：放不下之后的收场（773A60，E0）；忙期时长用我们的帧数（全局乘数 [CD8CE4]+0x1BC 未知，按 1）。
+  - 没做：碉堡不在建、工兵 TEMPORARILY_BUSY（E218-ASM，另立小包）；7191D0、武器槽 vt+76、AI +0x449。
+- **提交**：（提交号）
+- **验证**：
+  - 标定 e218rk1 / e218rk2（HEAD c13ad3c93 + 本包，对 e216sh1）：
+    - 规则 3 g3 128 个 d = h，回放（将军 5 个、m2n / m3n / m3b）0 差；
+    - 全库 ax 458 个：CRC 变 2 个（commands、orig_test4），没有新红行；
+    - g4 128 个：CRC 变 3 个（bunker、commands、walls），没有新红行。
+  - 新场景 4 个，在 d / o 和五个单开关档都全绿：
+    - replace_trigger_busy：MCV 收尾中的命令被存着，照样展开；=1 被打断。日本核心两档都被打断。
+    - replace_noroom：放不下时新做法置忙 30 帧，命令等到忙期结束；=1 当场执行。
+    - fullhp_bunker_wall：碉堡和墙段从第一帧满血，受伤保留损失；=1 从 1.67 % 涨。
+    - spot_claimed：坦克先认领接近点那一格；新做法照样展开，=1 目标被挪、走不到射程、失败。
+  - SPOT124 在库场景里触达 0（16 个有接近点行走的场景 d = s），只在新场景里触达。
+  - 冒烟：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 458 d 对 h CRC 变 2 局（commands、orig_test4）、新红 0；g4 128 CRC 变 3 局（bunker、commands、walls）、新红 0；新场景 4 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 7、新场景）；电脑局 4 局、br 2 局 CRC 变（只记录）；加载日志新错 0。主会话 12-09 判读通过；无拆行
+  - 待录像：W-a 墙段血条、W-b 碉堡血条、W-c MCV 展开后马上下命令。
+
 ### 红警 3 · 起重机回收（E216 slaughter，施工次序 9-3；R48B-11 = BHR-10 / PQ2-8，r48_result_B-续2 R48B-9 slh48）：盟友的车开进苏联起重机（和三个回收场）当场被回收，车主玩家拿回 ceil(ceil(造价 × 75%) × 起重机生产折算)，不看血量；车按 SLAUGHTERED 死掉、销毁
 - **现象**：苏联起重机不能回收车辆：右键起重机，车不进去（只有工程师能进）。
 - **原因**：导入没做 SlaughterHordeContain（起重机和三个回收场都有，CashBackPercent 75%）；起重机只有 RA3EngineerContain（工程师占领 / 修理、间谍），车的运输格是 0，canEnterObject 的容量检查也拦。原版（E1，sm27.c 7D37F0 = 这个容器的 addToContain；E2，资格格 C493B8 第 48 格 = 6D6530 `mov al,1; ret 4`，对容器自己调用，恒真）：车进来不进容器表，当场结算：价 = 7DF7E0(模板, 玩家, 0, −1) = 模板造价 × 1（不看血）；价、CashBackPercent 都 > 0：back = (float)ceil(价 × %)，进来那辆车的玩家有钱 → × 起重机池 PRODUCTION 折算（4DAA10(13)）→ ceil → 84CA30 入账；起重机能收经验 → 加 ceil(back)；然后（不是小队成员）Lua 事件 14、SlaughterFX 在起重机位置、79EA50 kill(UNRESISTABLE, SLAUGHTERED)、4EE150 destroyObject、84DF90 记账。

@@ -1226,6 +1226,11 @@ protected:
 				child->setFlags( child->getFlags() | CHILD_NO_PICK );
 			return;
 		}
+		// OpenCNC (rules 4, E218-SPOT 12-08, 10'-c SPOT124; 81F990's +124 = 0 with a spot found, 609A70's copy, E1) an ability's walk to its
+		// approach spot (RA3Orders::givingAbilitySpot: RA3SpecialAbilityUpdate::ra3Walk, GGC_RA3_ABILITY_SPOT_NOADJUST_OLD unset): its
+		// goal claimed where the spot is, not moved off another's claim (pickBarred: 104 / 85)
+		if ( mayAdjustOn() && RA3Orders::givingAbilitySpot() )
+			child->setFlags( child->getFlags() | CHILD_NO_PICK );
 		Real facing;
 		const AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( !rotateAngleOld() && ai && ai->getRA3FinalFacing( &facing ) )

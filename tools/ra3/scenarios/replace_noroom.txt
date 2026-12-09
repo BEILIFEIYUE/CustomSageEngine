@@ -1,0 +1,39 @@
+# replace_noroom (E218 12-08, the 10' leftovers package 10'-c: REPLACE_STRUCT_GATE (R47B-1: 7DB8D0 calls 5535F0 for every replacement and
+# looks at the answer for a STRUCTURE only: room -> +0xC9 and the stage; no room -> nothing: no +0xC9, no replace, no 6EB220 (no
+# announcer): the original's bug B-R1, kept by rule 10; CHECK_BUILD_ASSISTANT has no reader, E2; E1 + E2) with REPLACE_TRIGGER_BUSY
+# (step 3, after the loop: 77 and the busy time even with no room, E1); claude_docs/r47_result_B.md section 2 (a); diag/e218/dl/s_replace.py).
+#  mc: an Allied MCV told to unpack 150 north facing 0, a Soviet power plant of ours (box 30) standing 70 east of the place: the MCV's
+#      way there is free (its approach spot about 30 short of the place), in range it triggers, and the yard (box 60, facing 0) would
+#      overlap the plant by 20: no room. New: nothing (no announcer; lastFailedAt, our computer's stand-in, kept), the ability over, the MCV busy 30 frames (its
+#      NewObjectUnpackTime): a move told 2 frames after the trigger waits till then; GGC_RA3_REPLACE_STRUCT_GATE_OLD=1 (the HEAD's): the
+#      announcer, lastFailedAt, the ability over, not busy: the move goes at once. Either way no yard, the MCV where it triggered.
+#      (GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1 alone: no busy either.)
+# The process: the [ra3ability] lines (the trigger's frame T_NR: "no room for AlliedConstructionYard here"; new: "nothing (the
+# original's: ...)" and "its trigger's unit: busy till"; =1: the announcer, no such lines), the statuses, where the MCV
+# is. e218rk1: the spot (1361, 2241), in range f61, no room (legal build code 3), new: nothing, busy till f91. Frames (the calibration: d, o, g = REPLACE_STRUCT_GATE alone, b = REPLACE_TRIGGER_BUSY alone).
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the MCV's line as approach_spot_blocked's);
+# without graphics: -headless -noFPSLimit. GGC_RA3_ABILITY=1: the ability's steps.
+timebase: 15
+messages: on
+0: money 10000
+0: spawn mc me AlliedMCV at 1370 2130 facing 90
+0: spawn pp me SovietPowerPlant at 1440 2280 facing 0
+0: everyone stance HOLD_FIRE
+5: mc stop
+every 5: report mc
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2280 facing 0
+30: expect mc moving
+62: expect mc alive
+62: expect objects AlliedConstructionYard = 0
+62: expect pp here
+62: ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status IGNORE_AI_COMMAND
+62: ifr4old GGC_RA3_REPLACE_STRUCT_GATE_OLD expect mc nostatus IGNORE_AI_COMMAND
+62: expect mc nostatus UNPACKING
+63: measure mc
+63: mc move near mc 0 -200
+81: ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc displacement < 2
+81: ifr4old GGC_RA3_REPLACE_STRUCT_GATE_OLD expect mc displacement > 10
+121: expect mc displacement > 10
+121: expect objects AlliedConstructionYard = 0
+300: expect pp here
+301: quit

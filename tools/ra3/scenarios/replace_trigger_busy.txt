@@ -1,0 +1,54 @@
+# replace_trigger_busy (E218 12-08, the 10' leftovers package 10'-c: REPLACE_TRIGGER_BUSY (R47B-4: 7DB8D0 step 1 sets the unit's 162
+# UNPACKING, step 3 77 IGNORE_AI_COMMAND and its busy deadline now + trunc(NewObjectUnpackTime x 15); a command meanwhile is kept, the
+# machine stays in 96, nothing is called off; 784C90 clears 162; E1 + E2: the SDK's AlliedMCV NewObjectUnpackTime 2.0 s, the Japanese
+# cores none); claude_docs/r47_result_B.md section 2 (d); diag/e218/dl/s_replace.py).
+#  mc: an Allied MCV told to unpack 40 north of where it stands, facing 315: in range at once (StartAbilityRange 2 + its radius 43,
+#      Options bit 20), it triggers and its stage begins (RP11: it slides the 40 to the place, turns to 315 in 4 frames, becomes the
+#      yard). 6 frames after the order (inside its stage: E0 till the first run, the calibration's [ra3ability] lines) it is told to move
+#      300 south. New: from its trigger UNPACKING and IGNORE_AI_COMMAND (busy 30 frames): the move kept, its stage goes on, the yard there
+#      at the place (the kept move goes with the MCV: E0, R47B-4); GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1 (the HEAD's): the move calls its
+#      stage off (callOff): no yard, the MCV drives south.
+#  jc: a Japanese power plant core told the same way, 20 north (its radius 22.4 + 2: in range at once; no NewObjectUnpackTime: not
+#      busy), told to move 6 frames after its order: called
+#      off either way (new: UNPACKING from its trigger, off again with the call-off), it drives off, no power plant.
+# (The map has one AlliedConstructionYard already: the counts are 1 + the new one.) e218rk1 (E3 of ours): the MCV triggers f23 (busy
+# till f53), slides f24-f35 (3.3333 a frame), turns f36-f39, the yard f40; the move (told 26, carried 27) kept; =1: called off f27.
+# The core triggers f203, slides f204-f208, called off f209 (no busy).
+# The process: the statuses the frame after the trigger (the [ra3ability] "its trigger's unit: UNPACKING, busy till" line, new), where
+# the MCV is when told, the yard's frame. Frames E0 till the first run (the calibration: d, o, b = REPLACE_TRIGGER_BUSY alone).
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay:
+# anchor; the places as unpack_fullhp's D / E); without graphics: -headless -noFPSLimit. GGC_RA3_ABILITY=1: the ability's steps.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 10000
+0: spawn mc me AlliedMCV near start -150 -300 facing 90
+0: spawn jc me JapanPowerPlantEgg near start 0 150 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+every 5: report mc jc
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -260 facing 315
+24: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status UNPACKING
+24: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status IGNORE_AI_COMMAND
+24: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus UNPACKING
+24: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus IGNORE_AI_COMMAND
+26: measure mc
+26: mc move near mc 0 -300
+60: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc gone
+60: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 2
+60: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc alive
+60: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 1
+60: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus UNPACKING
+120: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 2
+120: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc displacement > 50
+200: jc ability RA3_SpecialPower_UnpackReplaceSelf near start 0 170 facing 0
+204: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect jc status UNPACKING
+204: expect jc nostatus IGNORE_AI_COMMAND
+206: measure jc
+206: jc move near jc 0 -200
+210: expect jc nostatus UNPACKING
+240: expect jc alive
+240: expect objects JapanPowerPlant = 0
+300: expect jc displacement > 50
+301: quit

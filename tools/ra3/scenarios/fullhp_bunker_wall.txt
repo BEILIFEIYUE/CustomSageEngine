@@ -1,0 +1,60 @@
+# fullhp_bunker_wall (E218 12-08, the 10' leftovers package 10'-c: ASSEMBLE_FULLHP (R47B-8: the bunker's 7C6690 -> 7694F0 is Object_create,
+# no health written, E1) and WALL_FULLHP (R47B-8 / R48C-27: the wall pieces' 7CE3C0 -> 7AB840, whose 15 callees write no health, E1; the
+# coordinator 12-08: in, not waiting for E3; the recording request "put a wall down, look at its health bar" is the E3 check to come);
+# claude_docs/r47_result_B.md section 2 (h), r48_result_C (cont.) section 9; diag/e218/dl/s_replace.py).
+#  A. The Soviet combat engineer puts a battle bunker up, as bunker.txt (its frames: there under construction at 145, finished at 445,
+#     without a timebase line), here in logic frames: new: at its full health from its first frame through the assembly (no ramp; hurt
+#     meanwhile it keeps its loss); GGC_RA3_ASSEMBLE_FULLHP_OLD=1 (the HEAD's): from 1 up by its full health / its frames.
+#  B. A Soviet yard puts a line of 8 wall pieces down, as walls.txt (each unpacks 5 s: 75 logic frames): new: each at its full health
+#     from its first frame; GGC_RA3_WALL_FULLHP_OLD=1: from 1 up. One cut to 50 % while it unpacks keeps 50 % (new).
+#  (Not here: the original's bunker is not UNDER_CONSTRUCTION and its engineer is TEMPORARILY_BUSY, not held: not built, E218-ASM.)
+# The process: the health the frame it is there (T_BN: the [ra3ability] "puts up SovietBunker" frame + 1; T_BN_P75 75 frames on;
+# T_BN_END the frame after it is finished: [ra3ability] "SovietBunker finished"), mid-way, at the end. The bunker's frames E0 till the
+# first run (the calibration: d, o, a = ASSEMBLE_FULLHP alone, w = WALL_FULLHP alone). e218rk1: the bunker put up f71 (T_BN 72),
+# finished f222 (T_BN_END 223); the line puts 5 of its 8 pieces down (the other places not free / not the player's): 5.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay:
+# anchor); without graphics: -headless -noFPSLimit. GGC_RA3_ABILITY=1: the ability's steps.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 10000
+0: spawn en me SovietEngineer near start -150 0 facing 90
+0: spawn cy me SovietConstructionYard near start 500 300 facing 270
+every 30: report en
+# A. the bunker
+5: en ability RA3_SpecialPower_ConstructSovietBunker near start -150 200
+72: find bn SovietBunker near start -150 200
+72: expect bn status UNDER_CONSTRUCTION
+72: ifr4new GGC_RA3_ASSEMBLE_FULLHP_OLD expect bn healthpct >= 99.9
+72: ifr4old GGC_RA3_ASSEMBLE_FULLHP_OLD expect bn healthpct < 5
+147: ifr4new GGC_RA3_ASSEMBLE_FULLHP_OLD expect bn healthpct >= 99.9
+147: ifr4old GGC_RA3_ASSEMBLE_FULLHP_OLD expect bn healthpct < 90
+147: expect bn status UNDER_CONSTRUCTION
+152: bn health 60
+153: ifr4new GGC_RA3_ASSEMBLE_FULLHP_OLD expect bn healthpct <= 60.1
+153: ifr4new GGC_RA3_ASSEMBLE_FULLHP_OLD expect bn healthpct >= 59.9
+192: ifr4new GGC_RA3_ASSEMBLE_FULLHP_OLD expect bn healthpct <= 60.1
+223: expect bn nostatus UNDER_CONSTRUCTION
+223: expect en enabled
+# B. the wall
+300: cy build SovietWallPiece
+303: expect cy construct SovietWallPiece ready
+305: cy wall w1 SovietWallPiece near start -100 -150 to near start 110 -150
+307: expect objects SovietWallPiece = 5
+307: expect w1 status UNDER_CONSTRUCTION
+307: find w4 SovietWallPiece near start -10 -150
+307: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w1 healthpct >= 99.9
+307: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w4 healthpct >= 99.9
+307: ifr4old GGC_RA3_WALL_FULLHP_OLD expect w1 healthpct < 5
+307: ifr4old GGC_RA3_WALL_FULLHP_OLD expect w4 healthpct < 5
+340: expect w1 status UNDER_CONSTRUCTION
+340: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w1 healthpct >= 99.9
+340: ifr4old GGC_RA3_WALL_FULLHP_OLD expect w1 healthpct < 70
+341: w4 health 50
+342: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w4 healthpct >= 49.9
+342: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w4 healthpct <= 50.1
+370: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w4 healthpct <= 50.1
+400: expect w1 nostatus UNDER_CONSTRUCTION
+400: expect w1 healthpct >= 99.9
+410: quit
