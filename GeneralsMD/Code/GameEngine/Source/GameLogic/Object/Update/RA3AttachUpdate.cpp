@@ -49,6 +49,7 @@
 #include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
+#include "GameLogic/Module/SpawnBehavior.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
 #include "Common/GlobalData.h"	// (rules 4, E214 12-08, 9-2a: m_ra3Only)
 #include "Common/RandomValue.h"	// (E214: the bounce's draw)
 #include "Common/Team.h"	// (E214: the defect)
@@ -384,15 +385,27 @@ UpdateSleepTime RA3AttachUpdate::update()
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
+	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0's setWakeTick(next frame), E1) its pick run at once this frame by
+	// ra3AssignAtOnce (the Repair Vehicle button): no update again this frame, the next frame's goes on (its follow)
+	if (m_ra3PickedAtOnce == TheGameLogic->getFrame() + 1)
+		return UPDATE_SLEEP_NONE;
 	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9D30's start, E1) a death held off by NoDieIfStatusActive: once those are
 	// gone, kill(NORMAL)
 	if (m_ra3DieLater)
 		return ra3DieLaterStep();
+	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3; 7980F0, E1) told to take one at this update's start (+0x30): see below
+	const Bool ra3WasAssigned = m_ra3Assigned != INVALID_ID;
 	// (R48B-1 3 / 4; 7A9D30 -> 7980F0 first, E1) a parent it was told to take (ra3Assign: TRANSFER_ON_REPLACE_SELF): 797AF0's assigned way
 	if (m_ra3Assigned != INVALID_ID)
 		ra3PickAssigned();
 	if (m_parent == INVALID_ID)
 	{
+		// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3 / B-ASL-2; 7980F0 -> 797AF0, E1) told to take one at this update's start:
+		// 797AF0 took its assigned way only, no look of its own this time (none taken: kept, as one its Filter turns down -- the original's
+		// B-ASL-2: no look while that one is there --, or forgotten: it looks at its next update). STAND-IN: that next update IdleScanDelay
+		// on. GGC_RA3_ASSIGN_SLAVES_OLD=1: as 9-2a's (it looks at once)
+		if (ra3WasAssigned && m_goingTo == INVALID_ID && ra3ScanOn() && RA3AssignSlavesPower::ra3On())
+			return UPDATE_SLEEP(d->m_ra3IdleScanFrames > 0 ? d->m_ra3IdleScanFrames : 1);
 		if (ra3ScanOn())	// (rules 4, M-36: the original's scan and approach; GGC_RA3_ATTACH_SCAN_OLD=1: as before)
 			return ra3Scan();
 		return d->scans() ? scan() : UPDATE_SLEEP_FOREVER;
@@ -1517,4 +1530,99 @@ void RA3AttachUpdate::xfer( Xfer *xfer )
 void RA3AttachUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1): see the header. Not inlined: the pick's step alone */
+//-------------------------------------------------------------------------------------------------
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void RA3AttachUpdate::ra3AssignAtOnce( Object *target )
+{
+	const Bool had = ra3HasParent();
+	ra3Assign( target );
+	if (had || m_ra3Assigned == INVALID_ID || getObject()->isEffectivelyDead())
+		return;
+	ra3PickAssigned();
+	m_ra3PickedAtOnce = TheGameLogic->getFrame() + 1;
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3asl] frame %u %u %s picks at once: %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+			getObject()->getTemplate()->getName().str(), m_goingTo != INVALID_ID ? "chosen" : m_ra3Assigned != INVALID_ID ? "kept" : "forgotten");
+}
+
+//-------------------------------------------------------------------------------------------------
+// RA3AssignSlavesPower (OpenCNC, rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48; 7C6920, E1): see the header
+//-------------------------------------------------------------------------------------------------
+RA3AssignSlavesPower::RA3AssignSlavesPower( Thing *thing, const ModuleData *moduleData )
+	: SpecialPowerModule( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3AssignSlavesPower::~RA3AssignSlavesPower()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AssignSlavesPower::ra3On()
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD")[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C6920, E1) the power as any first (7B5ED0: its recharge; whether it went off is not asked), then with a target each living slave
+	(+0x471 bit 0 clear) with an attach module (6DDD60) told to take it (73B5E0: ra3AssignAtOnce, one without a parent picks at once), in
+	the slave list's order (6DDDA0 -> vt+0x34: a copy).
+	Not rules 4 (or =1): nothing at all, as the HEAD (no module there) */
+//-------------------------------------------------------------------------------------------------
+void RA3AssignSlavesPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
+{
+	if (!ra3On())
+		return;
+	SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
+	if (obj == nullptr)
+		return;
+	std::vector<ObjectID> slaves;
+	SpawnBehavior::ra3SlavesOf( getObject(), slaves );
+	Int told = 0;
+	for (ObjectID id : slaves)
+	{
+		Object *s = TheGameLogic->findObjectByID( id );
+		RA3AttachUpdate *attach = s != nullptr && !s->isEffectivelyDead() ? RA3AttachUpdate::of( s ) : nullptr;
+		if (attach == nullptr)
+			continue;
+		attach->ra3AssignAtOnce( obj );
+		++told;
+	}
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3asl] frame %u %u %s at %u %s: %d of %d slaves told to take it\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (int)told, (int)slaves.size());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AssignSlavesPower::crc( Xfer *xfer )
+{
+	SpecialPowerModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (OpenCNC, rules 4, E215 12-08, 9-2b) */
+//-------------------------------------------------------------------------------------------------
+void RA3AssignSlavesPower::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SpecialPowerModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AssignSlavesPower::loadPostProcess()
+{
+	SpecialPowerModule::loadPostProcess();
 }

@@ -1,0 +1,64 @@
+# assign_slaves (E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48 1-4, 7C6920 / 73B5E0 / 7980F0 / 797AF0, E1; the original's bugs
+# R48B-1a B-ASL-1 / B-ASL-3, E1, copied; the data E2: AlliedWarFactory's AssignSlavesTargetObjectSpecialPower SpecialPower_TargetedRepairVehicle
+# (ReloadTime 1 s, OBJECT, MaxCastRange 200, Filter ANY +VEHICLE +HUGE_VEHICLE -AIRCRAFT, no Relationship), BaseRepairDrone's AttachUpdate;
+# diag/e215/dl/s_spawn.py (RA3AssignSlavesPower) on 9-2a's ra3Assign; GGC_RA3_ASSIGN_SLAVES_OLD). The factory's Repair Vehicle button as
+# the interface sends it (uiability: RA3Commands, the power's checks). Three Guardians of ours by the factory: ta (30 %), tb, tc (whole).
+#  - a drone takes ta by itself (its scan), attaches and repairs it;
+#  - 200: tb hurt (50 %) and the button at tb: the new way each of the three drones is told to take tb (the [ra3asl] / [ra3att2] "told to
+#    take" lines, T_AS_CLICK), tb TARGETED_FOR_REPAIR that frame; all three fly to tb (the [ra3att2] / report lines: not put there) and
+#    repair it; the one that was on ta keeps ta's UNDERGOING_REPAIR and TARGETED_FOR_REPAIR (the original's B-ASL-3): ta is not repaired
+#    any more, ever (no drone takes a marked one: ONE_ATTACH_PER_PARENT);
+#  - 750: the button at tc (whole): tc TARGETED_FOR_REPAIR at once (T_AS_C), the drones turn it down at their next update (whole) and
+#    leave the status on (B-ASL-1); hurt at 800 it is never repaired.
+#  =1 (the HEAD: no module, no power of that name): ta repaired whole; tb repaired by one drone; tc repaired after 800.
+# ta's health from the click on (d, e215kc3): 330.7. The click at 200 is carried out at 201 (a message: a frame later): the two idle drones
+# pick at once there (ra3AssignAtOnce: [ra3asl] "picks at once: chosen"), the one on ta at its update of that frame; they fly (the
+# reports: 5-7 a frame, not put there).
+# Map: -ra3skirmish map_mp_2_feasel1 (as drone_repair.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn wf me AlliedWarFactory near start 0 300 facing 270
+0: spawn ta me AlliedAntiVehicleVehicleTech1 near wf 0 150 facing 270
+0: spawn tb me AlliedAntiVehicleVehicleTech1 near wf 150 60 facing 270
+0: spawn tc me AlliedAntiVehicleVehicleTech1 near wf -150 60 facing 270
+0: everyone stance HOLD_FIRE
+1: ta health 30
+60: group dr AlliedWarFactoryRepairDrone
+every 5: report dr ta tb tc
+every 1: within 198 230 report dr tb
+190: expect ta status UNDERGOING_REPAIR
+190: expect tb nostatus TARGETED_FOR_REPAIR
+200: tb health 50
+200: wf uiability RA3_SpecialPower_TargetedRepairVehicle tb
+200: expect tb nostatus TARGETED_FOR_REPAIR
+201: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect tb status TARGETED_FOR_REPAIR
+201: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect wf notready RA3_SpecialPower_TargetedRepairVehicle
+# all three at tb
+300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect dr#1 distance tb < 40
+300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect dr#2 distance tb < 40
+300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect dr#3 distance tb < 40
+# ta keeps its statuses (B-ASL-3) and is repaired no more
+300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status UNDERGOING_REPAIR
+300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status TARGETED_FOR_REPAIR
+300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
+300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
+500: expect tb health = 480
+700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
+700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
+700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status UNDERGOING_REPAIR
+700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status TARGETED_FOR_REPAIR
+700: ifr4old GGC_RA3_ASSIGN_SLAVES_OLD expect ta health = 480
+700: ifr4old GGC_RA3_ASSIGN_SLAVES_OLD expect ta nostatus UNDERGOING_REPAIR
+# B-ASL-1: the button at a whole one
+740: expect tc nostatus TARGETED_FOR_REPAIR
+750: wf uiability RA3_SpecialPower_TargetedRepairVehicle tc
+751: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect tc status TARGETED_FOR_REPAIR
+790: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect tc status TARGETED_FOR_REPAIR
+790: ifr4old GGC_RA3_ASSIGN_SLAVES_OLD expect tc nostatus TARGETED_FOR_REPAIR
+800: tc health 50
+1100: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect tc health = 240
+1100: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect tc status TARGETED_FOR_REPAIR
+1100: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect tc nostatus UNDERGOING_REPAIR
+1100: ifr4old GGC_RA3_ASSIGN_SLAVES_OLD expect tc health = 480
+1110: quit

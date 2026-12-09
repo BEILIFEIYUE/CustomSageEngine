@@ -58,6 +58,8 @@ public:
 	Bool m_spawnedRequireSpawner;					///< Spawned objects can only exist while the spawner (us) is alive and present
 	Bool m_ra3SpawnInsideBuilding;				///< OpenCNC (rules 4, SM-14 E3): Red Alert 3's SpawnInsideBuilding: made at the building's origin
 	Bool m_ra3SpawnOnUnpack;					///< OpenCNC (rules 4, MR-12): Red Alert 3's SpawnOnUnpack: woken as its building is up (ra3WakeOnUnpack)
+	Bool m_ra3KillOnDisabled;					///< OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL): Red Alert 3's KillSpawnsOnDisabled (+86): its slaves killed while it is EMPed / underpowered
+	Bool m_ra3KillOnCaptured;					///< OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL): Red Alert 3's KillSpawnsOnCaptured (+88): its slaves killed when another player takes it
 	Bool m_slavesHaveFreeWill;						///< Slaves with free will don't attack when parent attacks.
 	DamageTypeFlags m_damageTypesToPropagateToSlaves;
 	std::vector<AsciiString> m_spawnTemplateNameData;
@@ -77,6 +79,8 @@ public:
 		m_spawnedRequireSpawner = FALSE;
 		m_ra3SpawnInsideBuilding = FALSE;
 		m_ra3SpawnOnUnpack = FALSE;
+		m_ra3KillOnDisabled = FALSE;
+		m_ra3KillOnCaptured = FALSE;
 		m_slavesHaveFreeWill = FALSE;
 	}
 
@@ -97,6 +101,8 @@ public:
 			{ "InitialBurst",				      INI::parseInt,						        nullptr, offsetof( SpawnBehaviorModuleData, m_initialBurst ) },
 			{ "RA3SpawnInsideBuilding",		INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3SpawnInsideBuilding ) },
 			{ "RA3SpawnOnUnpack",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3SpawnOnUnpack ) },
+			{ "RA3KillOnDisabled",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3KillOnDisabled ) },
+			{ "RA3KillOnCaptured",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3KillOnCaptured ) },
 			{ "SlavesHaveFreeWill",				INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_slavesHaveFreeWill ) },
 			{ nullptr, nullptr, nullptr, 0 }
 
@@ -157,9 +163,16 @@ public:
 
 	// update methods
 	virtual UpdateSleepTime update() override;
+	/// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: R48B-3 2; its update interface's mask 71D390 = 0x44, E2) run while its object is
+	/// EMPed or underpowered (only those), under no other disabled type; GGC_RA3_SPAWN_KILL_OLD=1 or not rules 4: none (as before)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 	// die methods
 	virtual void onDie( const DamageInfo *damageInfo ) override;
+	/// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: R48B-3 3; 7A3060, the module's slot 10, E1) another player has it: with
+	/// KillSpawnsOnCaptured each living slave killed and its spawning on (the new player's come as they are due). STAND-IN: the caller
+	/// of the slot (vt+0x28) E0: ours is Object::onCapture's module loop, and only when the player changes
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	// damage methods
 	virtual void onDamage( DamageInfo *damageInfo ) override;
@@ -216,6 +229,11 @@ public:
 	/// (ra3WakeOnUnpack). STAND-IN: InitialDelay not imported (no SpawnBehavior of the data gives one: 0, E2). Made before their first
 	/// update: woken as that update has it already (no change)
 	static void ra3WakeLoadedFromMap( Object *obj, UnsignedInt now );
+	/// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL) a Red Alert 3 game of rules 4 and GGC_RA3_SPAWN_KILL_OLD not 1
+	static Bool ra3KillOn();
+	/// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 1; 6DDDA0 -> the spawn interface's vt+0x34, E1) the slaves of the object's
+	/// first SpawnBehavior, a copy in its list's order; none: empty (RA3AssignSlavesPower)
+	static void ra3SlavesOf( const Object *obj, std::vector<ObjectID> &out );
 	virtual Int getSlaveCount() const override { return m_spawnCount; }
 
 	// **********************************************************************************************
@@ -230,6 +248,7 @@ private:
 
 	Bool shouldTryToSpawn(); ///< For my own use, should I even think of spawning
 	Bool createSpawn();										///< Actual work of creating a guy
+	void ra3KillSlaves( const char *why );	///< OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: 7A2F90, E1) each living slave killed (NORMAL), in its list's order
 
 	const ThingTemplate* m_spawnTemplate;	///< What it is I spawn
 	Int m_oneShotCountdown;						///< and if so, this is what "once" entails

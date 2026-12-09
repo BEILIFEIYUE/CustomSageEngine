@@ -699,6 +699,9 @@ void ModuleFactory::init()
 	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser (RA3PlayerPowers.h); last, so that the
 	// others' name keys stay
 	addModule( RA3StrafeChooser );
+	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower (RA3AttachUpdate.h); last, so that
+	// the others' name keys stay
+	addModule( RA3AssignSlavesPower );
 
 }
 

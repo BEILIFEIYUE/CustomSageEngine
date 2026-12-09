@@ -685,6 +685,7 @@ private:
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1, bool squad = false);
 	std::string upgrade(uint32_t id);
 	std::string specialPower(uint32_t id);
+	void ra3AssignSlavesPower(std::string &behaviors, const TokenObject &m);	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES; below)
 	std::string specialPowerPrevent(uint32_t id);
 	std::string dependencyKeys(const TokenObject &dep, const std::string &name, const char *tag);
 	std::string upgradeMux(const TokenObject &m);
@@ -2665,6 +2666,10 @@ void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
 void ra3LifetimeNoneLine(std::string &out, int deathType);
 // OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET) a SpecialPower module's IdleWhenStartingPower (defined below)
 void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m);
+// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL / ASSIGN_SLAVES) a SpawnBehavior's kill keys; whether AssignSlavesTargetObjectSpecialPower is
+// imported (defined below)
+void ra3SpawnKillLines(std::string &out, const TokenObject &m);
+bool ra3AssignSlavesImport();
 
 /// a Red Alert 3 ObjectCreationList as the engine's (GameLogic/ObjectCreationList.h): its CreateObject nuggets, the
 /// objects imported too (createdObject); the other kinds of nugget and the ones that give orders: not yet. atTarget:
@@ -4641,6 +4646,58 @@ void ra3DebrisDrawLine(std::string &pieces, const TokenObject &t, const TokenObj
 				pieces += "    RA3DebrisDraw = " + std::to_string(di) + "\n";
 			return;
 		}
+}
+
+/// OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b SPAWN_KILL: R48B-3 spw48 1-3; the parser 48F9F0, data +86 / +88, E2) a SpawnBehavior's
+/// KillSpawnsOnDisabled / KillSpawnsOnCaptured (RA3KillOnDisabled / RA3KillOnCaptured, read only under rules 4: SpawnBehavior::ra3KillOn);
+/// written only when GGC_RA3_SPAWN_KILL_OLD is not 1. Red Alert 3, Uprising. Not written: SetPurchasePrice (+90: the slave's +0x430, whose
+/// readers are E0; ours has no such field), CanReclaimOrphans (no reader, E0), FadeInTime (the client's). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3SpawnKillLines(std::string &out, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	if (GGC_LOGIC_ENV("GGC_RA3_SPAWN_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_KILL_OLD")[0] == '1')
+		return;
+	if (m.getBool("KillSpawnsOnDisabled", false))
+		out += "    RA3KillOnDisabled = Yes\n";
+	if (m.getBool("KillSpawnsOnCaptured", false))
+		out += "    RA3KillOnCaptured = Yes\n";
+}
+
+/// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 asl48) whether an AssignSlavesTargetObjectSpecialPower is imported (as
+/// RA3AssignSlavesPower: Importer::ra3AssignSlavesPower): Red Alert 3, Uprising, GGC_RA3_ASSIGN_SLAVES_OLD not 1 (=1: skipped, as the
+/// HEAD). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool ra3AssignSlavesImport()
+{
+	return (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+		!(GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD")[0] == '1');
+}
+
+/// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 asl48 1 / 5; the module C3B298, E1) an AssignSlavesTargetObjectSpecialPower (the
+/// factories' Repair Vehicle button) as RA3AssignSlavesPower (RA3AttachUpdate.h): its SpecialPowerTemplate, ready from the start
+/// (AvailableAtStart, the XSD's true). Appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3AssignSlavesPower(std::string &behaviors, const TokenObject &m)
+{
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+	{
+		res.skipped.push_back("Behaviors/AssignSlavesTargetObjectSpecialPower (no template)");
+		return;
+	}
+	behaviors += "  Behavior = RA3AssignSlavesPower ModuleTag_RA3AssignSlaves\n";
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	if (m.getBool("AvailableAtStart", true))
+		behaviors += "    StartsReady = Yes\n";
+	behaviors += "  End\n";
 }
 
 /// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 48EF6A, E2) an AttachUpdate's ModifierToLeechFromParent (the
@@ -7339,6 +7396,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SlowHordeMovement = Yes\n";
 			behaviors += "  End\n";
 		}
+		// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 asl48) the factories' Repair Vehicle button: RA3AssignSlavesPower (not
+		// inlined: Importer::object's frame); =1 (or another game): skipped, as before
+		else if (m.isType("AssignSlavesTargetObjectSpecialPower") && ra3AssignSlavesImport())
+			ra3AssignSlavesPower(behaviors, m);
 		else if (m.isType("SpawnBehavior") && !m.getBool("IsOneShotData"))
 		{
 			// (R6.6) the slaves a building keeps (the factories' repair drones): the engine's SpawnBehavior, SpawnNumber of
@@ -7366,6 +7427,7 @@ std::string Importer::object(const Asset &go)
 				// (the miner package 2, MR-12; IDA round 38 R38-03 (b): 6E5470 wakes a SpawnOnUnpack spawner when it is up, E1)
 				if (m.getBool("SpawnOnUnpack"))
 					behaviors += "    RA3SpawnOnUnpack = Yes\n";
+				ra3SpawnKillLines(behaviors, m);	// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL) not inlined (Importer::object's frame)
 				behaviors += "    SpawnTemplateName =" + names + "\n";
 				behaviors += "  End\n";
 			}
@@ -7390,6 +7452,7 @@ std::string Importer::object(const Asset &go)
 				// (the miner package 2, MR-12; R38-03 (b)) the free miner's spawner: woken when the refinery is up (6E5470)
 				if (m.getBool("SpawnOnUnpack"))
 					behaviors += "    RA3SpawnOnUnpack = Yes\n";
+				ra3SpawnKillLines(behaviors, m);	// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL) not inlined (Importer::object's frame)
 				behaviors += "    SpawnTemplateName =" + names + "\n";
 				behaviors += "  End\n";
 			}

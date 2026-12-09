@@ -92,6 +92,14 @@
 //     RA3NotLeechDamage = NONE +CRUSH +UNRESISTABLE
 //     RA3NotLeechDeath = NONE +DETONATED
 //   End
+//
+// OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48, E1) RA3AssignSlavesPower (below): the factories' Repair
+// Vehicle button tells each of their repair drones to take the vehicle clicked (ra3Assign), GGC_RA3_ASSIGN_SLAVES_OLD.
+//
+//   Behavior = RA3AssignSlavesPower ModuleTag_RA3AssignSlaves
+//     SpecialPowerTemplate = RA3_SpecialPower_TargetedRepairVehicle
+//     StartsReady = Yes
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -99,6 +107,7 @@
 #include "Common/ModelState.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/Module/SpecialPowerModule.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) RA3AssignSlavesPower
 #include "GameLogic/Damage.h"	// OpenCNC (rules 4, E214 12-08, 9-2a) the leech's damage / death masks
 
 #include <vector>
@@ -236,6 +245,11 @@ public:
 	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
 	/// taken at its next update (ra3PickAssigned). STAND-IN: one without a parent is not run at once, woken
 	void ra3Assign(Object *target);
+	/// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1) ra3Assign, and one without a chosen parent (+0x2C) takes it at
+	/// once: 73B5E0 runs its update then, whose first step (7980F0 -> 797AF0's assigned way) is ra3PickAssigned, run here alone; its update
+	/// not run again this frame (setWakeTick(next frame): m_ra3PickedAtOnce). STAND-IN: the rest of that update (the follow's first
+	/// order) at its next frame's update
+	void ra3AssignAtOnce(Object *target);
 	Bool ra3Flags2On() const;	///< (E214) RA3Flags given, a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_FLAGS2_OLD not 1
 
 	virtual UpdateSleepTime update() override;
@@ -294,4 +308,32 @@ private:
 	UnsignedInt m_ra3BounceFrame = 0;     ///< the frame + 1 of its last bounce step (one a frame)
 	Bool m_ra3DieLater = FALSE;           ///< (73BC40's +0x4D) a death NoDieIfStatusActive holds off
 	UnsignedInt m_ra3ParentTeam = 0;      ///< (7B7CA0) its parent's team id as last seen (0: none yet)
+	UnsignedInt m_ra3PickedAtOnce = 0;	///< OpenCNC (rules 4, E215 12-08, 9-2b) the frame + 1 of ra3AssignAtOnce's pick (its update off that frame); not saved (a frame's)
+};
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48 1 / 5; the module C3B298, its doSpecialPowerAtObject
+	7C6920, E1) Red Alert 3's AssignSlavesTargetObjectSpecialPower: the factories' Repair Vehicle button (SpecialPower_TargetedRepairVehicle).
+	At a vehicle: the power as any (its recharge; the original goes on whether it went off or not), then each living slave of its
+	object's first SpawnBehavior (in its list's order) with an RA3AttachUpdate is told to take that one (RA3AttachUpdate::ra3Assign, 73B5E0:
+	its ParentStatus on it at once; one without a chosen parent takes it at once, ra3AssignAtOnce, else at its next update by 797AF0's
+	assigned way, and that update no look of its own). The
+	original's bugs, copied (R48B-1a): one turned down (whole, out of range) leaves TARGETED_FOR_REPAIR on it (B-ASL-1); one its Filter
+	turns down (an enemy's) is kept and the slave looks for no other while it is there (B-ASL-2); one attached to A told to take B keeps
+	A's statuses and B gets no ParentStatusAttached (B-ASL-3). Imported only with GGC_RA3_ASSIGN_SLAVES_OLD unset; not rules 4: nothing at
+	all (the HEAD's: no module) */
+//-------------------------------------------------------------------------------------------------
+class RA3AssignSlavesPower : public SpecialPowerModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AssignSlavesPower, "RA3AssignSlavesPower" )
+	MAKE_STANDARD_MODULE_MACRO( RA3AssignSlavesPower )
+
+public:
+	RA3AssignSlavesPower( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// a Red Alert 3 game of rules 4 and GGC_RA3_ASSIGN_SLAVES_OLD not 1
+	static Bool ra3On();
+
+	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 };

@@ -1,0 +1,34 @@
+# assign_slaves_enemy (E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48 3, 797AF0 / 7980F0, E1; the original's bug R48B-1a B-ASL-2,
+# E1, copied; diag/e215/dl/s_spawn.py; GGC_RA3_ASSIGN_SLAVES_OLD). The Repair Vehicle button's Filter has no Relationship (any one's vehicle:
+# our power checks, SpecialPowerModule::ra3TargetValid / WeaponObjectFilter::relationshipAllows, pass the enemy's, E2 by our code), the
+# drones' Filter is ALLIES: told to take the enemy's Guardian te (100, the interface's command), each drone keeps it (797AF0 turns it down
+# by the Filter and does not forget it) and, told to take one, looks for no other (7980F0 -> 797AF0's assigned way only): our tank td hurt
+# at 150 is not repaired while te is there (TARGETED_FOR_REPAIR on te at once, none on td); te killed at 401: the drones forget it at
+# their next update and look again at the one after: td marked (T_AE_FREE) and repaired. =1 (the HEAD: no power): td repaired at once.
+# e215kc3: told at 101 (kept: "picks at once: kept"), te killed at 401, td chosen at 412 (the next look after the drone's
+# update that forgot te). =1: td repaired whole before 430 (its marks off).
+# Map: -ra3skirmish map_mp_2_feasel1 (as drone_repair.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Allies
+0: anchor at 1520 1980
+0: spawn wf me AlliedWarFactory near start 0 300 facing 270
+0: spawn te enemy AlliedAntiVehicleVehicleTech1 near wf 150 60 facing 90
+0: spawn td me AlliedAntiVehicleVehicleTech1 near wf -150 60 facing 270
+0: everyone stance HOLD_FIRE
+60: group dr AlliedWarFactoryRepairDrone
+every 5: report dr te td
+100: te health 50
+100: wf uiability RA3_SpecialPower_TargetedRepairVehicle te
+101: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect te status TARGETED_FOR_REPAIR
+150: td health 50
+400: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect td health = 240
+400: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect td nostatus TARGETED_FOR_REPAIR
+400: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect te health = 240
+400: ifr4old GGC_RA3_ASSIGN_SLAVES_OLD expect td health > 400
+401: te kill
+411: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect td nostatus TARGETED_FOR_REPAIR
+412: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect td status TARGETED_FOR_REPAIR
+430: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect td status TARGETED_FOR_REPAIR
+800: expect td health = 480
+810: quit

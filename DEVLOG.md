@@ -129,6 +129,45 @@
 
 ## 2026-11-06
 
+### 红警 3 · 工厂维修无人机（E215 spawn，施工次序 9-2b；R48B-3 spw48 = MCC-3、R48B-1 asl48 = MCB2-7、R48B-1a）：工厂被 EMP / 断电时每帧杀光无人机、不补，被占领时杀光、新主人的补出来；"修理载具"按钮把本楼全部无人机改派去那辆车，原版三个 bug 照复刻
+- **现象**：(1) 战车工厂 / 船坞 / 起重机 / 机场被 EMP 或断电时，维修无人机照样干活；工厂被工程师占领后，旧无人机还归旧主人。(2) 工厂的"修理载具"按钮点了没反应。
+- **原因**：导入没读 SpawnBehavior 的 KillSpawnsOnDisabled / KillSpawnsOnCaptured，SpawnBehavior 没有 onCapture，更新掩码是将军的 NONE（任何禁用下都不跑）；AssignSlavesTargetObjectSpecialPower 整个没导入（技能模板也没进技能表）。原版（E1 + E2，r48_result_B R48B-3 / R48B-1）：7B1AC0 开头，物体 +0x26C 有 EMP / 断电且 +86 → 7A2F90 按奴隶表序 kill(NORMAL) 全部活奴隶、return（每帧再来，补造和 7 帧计时都不跑）；更新掩码 71D390 = 0x44（只 EMP / 断电时照跑）；模块格 10 = 7A3060（onCapture）：+88 → 全杀、+104 补造开关 = 1。7C6920：先基类（不看放没放），再取主人 SpawnBehavior 奴隶表，每个活奴隶有 AttachUpdate → 73B5E0 指定（当场置 ParentStatus；没选父的当场跑一次更新、下一帧再醒）；7980F0 在 +0x30 ≠ 0 时只走 797AF0 指定支、不扫。
+- **改动**（规则 4，2 个开关，全 = 1 同 HEAD；8 个源文件 +335 −1；新技能模块 RA3AssignSlavesPower，内存池表 791 → 792；存档：新模块 xfer 版本 1，SpawnBehavior / RA3AttachUpdate 不变）：
+  - GGC_RA3_SPAWN_KILL_OLD（SpawnBehavior.h / .cpp、SageObjectImport.cpp）：将军共用的 SpawnBehavior 每道门先问 m_ra3Only + ra3Rules4Game。红警 3 的 SpawnBehavior 掩码 EMP + UNDERPOWERED；update 第一步：带 KillSpawnsOnDisabled（导入新键 RA3KillOnDisabled）且被 EMP / 断电 → ra3KillSlaves（奴隶表的拷贝，按序 kill()），return；新加 onCapture：带 KillSpawnsOnCaptured（RA3KillOnCaptured）且玩家变了 → 全杀、m_active = TRUE（原版 +104）。STAND-IN：onCapture 的调用方 E0（R49-21），挂我们 Object::onCapture 的模块循环；kill() 的伤害类型 UNRESISTABLE（原版 E0）。SetPurchasePrice 不做（+0x430 读者 E0，协调方 12-08 定）。
+  - GGC_RA3_ASSIGN_SLAVES_OLD（RA3AttachUpdate.h / .cpp、SpawnBehavior.h / .cpp、SageObjectImport.cpp、ModuleFactory.cpp、GgcPoolTable.inl、GgcMemory.cpp）：AssignSlavesTargetObjectSpecialPower 导入成 RA3AssignSlavesPower（Importer::ra3AssignSlavesPower，noinline；技能模板 SpecialPower_TargetedRepairVehicle 随之进技能表）；doSpecialPowerAtObject：规则 4 外第一行返回；先基类，再 SpawnBehavior::ra3SlavesOf（第一个 SpawnBehavior 的奴隶表拷贝）逐个 RA3AttachUpdate::ra3AssignAtOnce：9-2a 的 ra3Assign，没选父的当场只跑选父那一步（ra3PickAssigned，noinline），m_ra3PickedAtOnce（不存档）让它本帧不再更新（原版 setWakeTick 下一帧；协调方 12-08 定照原版；STAND-IN：那次更新其余部分——跟随的第一道命令——在下一帧）。RA3AttachUpdate::update：这次更新开头有指定、选完仍没父 → 不扫（797AF0 只走指定支；卡住期间每 5 帧看一次，STAND-IN）。
+  - 导入：ra3SpawnKillLines、ra3AssignSlavesImport（都 noinline），只在开关未设、红警 3 / 起义时刻时写；规则 3 下模块在但不做事（它是技能模块，不进更新堆：规则 3 g3 / 回放 0 差，不需要 ImportOptions::ra3Rules4 退路）。
+- **新场景**：spawn_kill（战车工厂 3 架无人机：100 起 EMP 200 帧 → 101 帧全死、EMP 期间不补、306 / 313 / 320 一轮一架补回（等待在 EMP 期间冻结）；500 起断电同样（501 死，702 / 709 / 716 补）；900 起瘫痪 300 帧两档都不跑，905 打掉一架到 1205 才补；=1：无人机不死、不补）、spawn_kill_capture（工程师占敌方战车工厂：185 帧换主人当帧敌方 3 架全死，337 / 344 / 351 补出我方的；=1：敌方的 3 架照旧）、assign_slaves（界面路径点按钮：201 帧三架都改派 tb，两架空闲的当场选中、挂在 ta 上那架本帧自己更新里选中，三架飞过去（逐帧报告：每帧 5–7，不瞬移）修 tb；ta 留着 UNDERGOING_REPAIR + TARGETED_FOR_REPAIR、血停在 330.7 再没人修（B-ASL-3）；对满血 tc 点按钮 751 帧即带 TARGETED_FOR_REPAIR，800 打伤后到 1100 无人修（B-ASL-1）；=1：没有这个技能，ta / tc 都修满）、assign_slaves_enemy（对敌车 te 点按钮：三架"指定了"卡住，我方 td 150 受伤到 400 没人修；401 te 死，412 帧 td 被选中修满（B-ASL-2）；=1：td 照常修）。
+- **标定** e215kc3（HEAD 59c680940 + 本包，对 e214at1）：规则 3 g3 128 局 0 差、将军 5 个回放与 m2n / m3n / m3b 全同；g4 128 局 d：CRC 变 2 局（pf_survey3 / pf_survey5，三台电脑的局，只记录）、新红 0。e215kc4：全库 ax 453 d 对 e214at1 CRC 变 0、新红 0、库里无 [ra3spawn] 杀 / [ra3asl]；新场景 4 个填值后 d / o / k（SPAWN_KILL=1）/ a（ASSIGN_SLAVES=1）全绿，k 只动 spawn_kill*、a 只动 assign_slaves*；chkspawn 全 OK（补造不早于死亡 + 150，占领后补出新主人的，每次按钮的"告知"数对得上）。
+- **库场景拆行**：无（新红 0）。
+- **冒烟** e215sk1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 453 d 对 h CRC 变 0、新红 0；g4 128 CRC 变 2 局（pf_survey3、pf_survey5，电脑局）、新红 0；新场景 4 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 9、新场景）；电脑局 8 局、br 3 局 CRC 变（只记录）；加载日志新错 0。主会话 12-08 判读通过；无拆行
+- **留下**：DEFERRED-ready：E215-PRICE、E215-ONCAPTURE（= R49-21）、E215-ASSIGN-NOW、E215-STUCK-CADENCE、E215-KILLTYPE、E215-4D1；第 49 轮 / 下一轮 IDA：E215-IDA-1..5（+0x430 读者、vt+0x28 调用方、7A2F90 伤害类型与补造队列写者、+0x4D1、卡住期间睡眠帧数）；录像段 C 附加操作（无人机修 A 时改点 B、对满血车点修理后打伤、可选：对敌车点修理、占领战车工厂 / EMP 工厂）。
+
+#### 原版 bug（照原版复刻，以后另立新规则消除；R48B-1a，证据 E1：asl48.c / sm27.c / 全量伪代码包；实测待录像段 C 附加操作）
+
+1. **B-ASL-1 被拒目标的"待修"标记不清**
+   - 成因：73B5E0（AttachUpdate 的"指定父目标"）当场给目标置 ParentStatus（维修无人机是 TARGETED_FOR_REPAIR）；无人机下一次更新里 797AF0 的指定支若拒绝（目标满血、出主人 200 范围、已死、带禁止状态、被装进容器……），只清无人机自己的 +0x30，不清目标身上的状态（只有摘钩 7A9BE0 才对 +0x2C 的父清）。
+   - 触发：对一辆满血（或在范围外）的车点工厂的"修理载具"按钮。
+   - 后果：这辆车一直带 TARGETED_FOR_REPAIR；维修无人机有 ONE_ATTACH_PER_PARENT，普通扫描永远跳过它：以后受伤也没有无人机自动来修。
+   - 地址：73B5E0、797AF0、7A9BE0；数据：BaseRepairDrone 的 AttachUpdate（ParentStatus、ONE_ATTACH_PER_PARENT、PARENT_MUST_BE_FULL_HEALTH_TO_DETACH）。
+   - 我们：9-2a 的 RA3AttachUpdate::ra3Assign（当场 claim）+ ra3PickAssigned（拒绝时只清 m_ra3Assigned）照做。场景 assign_slaves 的 tc。
+   - 将来消除：拒绝时，若目标的 ParentStatus 是这次 73B5E0 置上的，就撤掉。
+
+2. **B-ASL-2 不合无人机过滤的目标让无人机卡住**
+   - 成因：技能 SpecialPower_TargetedRepairVehicle 的过滤没写 Relationship（任何人的车都能点），无人机自己的 ObjectFilter 是 ALLIES；797AF0 指定支遇到过滤不过时返回空、**不清** +0x30；而 7980F0 在 +0x30 ≠ 0 时只走指定支、不做普通扫描。
+   - 触发：对工厂 200 内的一辆敌车点"修理载具"。
+   - 后果：全部维修无人机停在"指定了"的状态，不再自己找车修，直到那辆敌车消失（死亡 / 离开世界）。
+   - 地址：7C6920、73B5E0、7980F0、797AF0；数据 E2：技能模板无 Relationship、Command_RepairVehicle 无 Options。
+   - 我们：ra3PickAssigned 过滤不过时保留 m_ra3Assigned（9-2a）；本包在 RA3AttachUpdate::update 加"这次更新开头有指定 → 不扫"（ASSIGN_SLAVES）。我们的技能合法性检查放行敌车（E2，我们的代码）；原版光标能否点敌车 E0。场景 assign_slaves_enemy。
+   - 将来消除：过滤不过时也清 +0x30；或技能过滤限 ALLIES。
+
+3. **B-ASL-3 挂着改派时不摘旧父**
+   - 成因：已挂在 A 车上的无人机被改派到 B，7980F0 直接把 +0x2C 改成 B，不调摘钩 7A9BE0。
+   - 触发：无人机正在修 A 时，点"修理载具"选 B。
+   - 后果：A 的 TARGETED_FOR_REPAIR 和 UNDERGOING_REPAIR 都不清：以后没有无人机再去修 A（ONE_ATTACH）；UNDERGOING_REPAIR 又是恐怖机器人 / 辐射伤害器的 ForbiddenParentStatus，之后挂上 A 的恐怖机器人当场死；无人机自己的"已挂"标记（+192 & 0x20）不清，B 拿不到 UNDERGOING_REPAIR（73B690 不再走）。
+   - 地址：7980F0、7A9BE0、73B690。
+   - 我们：9-2a 的 ra3PickAssigned（已挂时直接改 m_parent，不摘旧、不给新父 ParentStatusAttached）照做；修理只修 m_parent（RA3PassiveAreaEffect AffectAttached）。场景 assign_slaves 的 ta。
+   - 将来消除：改派前先按摘钩原因 0 摘旧父（不死）。
+
 ### 红警 3 · 挂件吸伤与其余旗（E214 attach，施工次序 9-2a；R48B-2 att48 = MCC-1 / MCC-2）：点防御无人机替父整下挡、爆裂无人机两帧后陪挨，挂件按原版摘钩死、只有位 18 跟父朝向、恐怖机器人每 8 帧一签、换身转挂、随父换队
 - **现象**：(1) 点防御无人机挂在车上，车照样掉血，无人机从不挨打；爆裂无人机挂在敌车上也从不陪着掉血。(2) 辐射伤害器、生产回扣助手、视野观察者等挂件在父死后不死，一直留到局终；所有 TELEPORT 挂件每帧照抄父的朝向；恐怖机器人在车里不抽弹跳签；单位换身后挂件丢失；点防御无人机不随父换队。
 - **原因**：导入只认 15 个旗，LEECH / ABSORB / DIE_WHEN_DETACH_ALWAYS / TRANSFER_ON_REPLACE_SELF / DEFECT / ADD_BOUNCE / TELEPORT_AND_ALIGN / DIE_WHEN_DETACH_FROM_PARENT_HEAL 和 DamageTypesToNotLeech 等字段全丢，伤害路也没有吸伤表。原版（E1，r48_result_B R48B-2）：7980F0 选父时位 16 进父身体吸伤表 +0xE0，位 16 + 22 置无人机状态 198；7D2310 最前（护盾 / 黑洞 / 护甲之前）按表序把原始伤害投给无人机，无 198 的延迟 1.0（两次 onFrame → f+2），有 198 的投完就 return（父不挨）；73BC40 按摘钩原因定死不死；73B7F0 / 6F0860 跟随与弹跳签；7D8FA0 换身 → 73B5E0 转挂；7B7CA0 随父换队。

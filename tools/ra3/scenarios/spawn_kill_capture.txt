@@ -1,0 +1,41 @@
+# spawn_kill_capture (E215 12-08, the 12-07 order's 9-2b SPAWN_KILL: R48B-3 spw48 3, 7A3060 (the SpawnBehavior module's slot 10) / 7A2F90,
+# E1; its caller (vt+0x28) E0: ours Object::onCapture's module loop, STAND-IN; the data E2: AlliedWarFactory's KillSpawnsOnCaptured;
+# diag/e215/dl/s_spawn.py; GGC_RA3_SPAWN_KILL_OLD). The enemy's Allied war factory wfe with its three repair drones (ce); our engineer en
+# takes it (enter: the capture wait, then in: capture54.txt's way). The new way: in the frame it becomes ours (T_CAP: its owner, the
+# [ra3spawn] kill line) the enemy's three drones die; ours are made SpawnReplaceDelay (150) after, at the first 7-frame poll then
+# (T_CAP_NEW: the [ra3spawn] make lines, player = ours). =1 (the HEAD): the enemy's three live on, still the enemy's, and none is
+# made for us (the factory keeps them).
+# Map: -ra3skirmish map_mp_2_feasel1 (as slaves.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Allies
+0: anchor at 1520 1980
+0: spawn wfe enemy AlliedWarFactory near start 0 300 facing 270
+0: spawn en me AlliedEngineer near wfe -250 0 facing 0
+0: everyone stance HOLD_FIRE
+60: expect objects AlliedWarFactoryRepairDrone = 3
+60: group ce AlliedWarFactoryRepairDrone enemy
+61: expect ce#1 owner enemy
+70: en enter wfe
+every 5: report wfe en
+184: expect wfe owner enemy
+184: expect ce#1 alive
+185: expect wfe owner me
+185: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#1 dead
+185: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#2 dead
+185: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#3 dead
+400: expect wfe owner me
+400: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#1 dead
+400: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#3 dead
+400: ifr4old GGC_RA3_SPAWN_KILL_OLD expect ce#1 alive
+400: ifr4old GGC_RA3_SPAWN_KILL_OLD expect ce#1 owner enemy
+400: ifr4old GGC_RA3_SPAWN_KILL_OLD expect ce#3 alive
+# ours, from the first poll 150 after (e215kc3: captured at 185, ours made at 337 / 344 / 351)
+336: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
+337: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 1
+600: group nd AlliedWarFactoryRepairDrone
+601: ifr4new GGC_RA3_SPAWN_KILL_OLD expect nd#1 alive
+601: ifr4new GGC_RA3_SPAWN_KILL_OLD expect nd#3 alive
+601: ifr4new GGC_RA3_SPAWN_KILL_OLD expect nd#1 owner me
+601: ifr4old GGC_RA3_SPAWN_KILL_OLD expect nd#1 dead
+601: expect objects AlliedWarFactoryRepairDrone = 3
+610: quit
