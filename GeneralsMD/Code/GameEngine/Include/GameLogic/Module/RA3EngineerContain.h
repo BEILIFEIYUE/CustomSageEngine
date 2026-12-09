@@ -153,3 +153,59 @@ private:
 	UnsignedInt m_blockedUntil;
 	UnsignedInt m_nextScan;
 };
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E216 12-08, the 12-07 order's 9-3 SLAUGHTER: R48B-11 / BHR-10; 7D37F0, E1; its eligibility, the vtable C493B8's slot 48
+// 6D6530 = "mov al, 1; ret 4", E2) Red Alert 3's SlaughterHordeContain (the Soviet crane, the three salvage yards: each has an
+// EngineerContain too, so one module does both) as RA3EngineerContain and the slaughter. A vehicle the RA3SlaughterFilter
+// (CanAlwaysEnterObjectFilter) takes may always be told in (ActionManager::canEnterObject: not the capacity, not its transport slots;
+// STAND-IN: the building alive, not going up, not sold) and is not contained: at once (7D37F0 is the container's addToContain) its player
+// gets ceil(ceil(BuildCost x RA3CashBackPercent) x the building's PRODUCTION fold) (the template's cost, not its health; single
+// precision), the building that much experience when it takes any, RA3SlaughterFX plays at the building's place, the vehicle is killed
+// (UNRESISTABLE, SLAUGHTERED: DEATH_EXTRA_7 stands in, no data names SLAUGHTERED) and destroyed. Engineers and spies: RA3EngineerContain's
+// way. Not built: Lua event 14 (nothing in the data answers it), the squad branches (no Red Alert 3 squads), the score book, the update's
+// door and waiting list (E0), ResetInitialTeamOnCapture. Only in a Red Alert 3 game of rules 4 with GGC_RA3_SLAUGHTER_OLD not 1 (ra3On);
+// else RA3EngineerContain as it is (the importer writes it only with the switch unset). GGC_RA3_SLAUGHTER_LOG=1: [ra3slaughter] lines.
+//
+//   Behavior = RA3SlaughterContain ModuleTag_RA3Contain
+//     PassengerFilter = NONE +THING:AlliedEngineer +THING:SovietEngineer +THING:JapanEngineer
+//     ...                                         (RA3EngineerContain's)
+//     RA3SlaughterFilter = ANY +VEHICLE +HUGE_VEHICLE -AIRCRAFT ALLIES -STATUS:AIRBORNE_TARGET +THING:SovietScoutVehicle
+//     RA3CashBackPercent = 0.75
+//     RA3SlaughterFX = RA3FX_FX_SOV_CraneGrinder
+//   End
+//-------------------------------------------------------------------------------------------------
+class RA3SlaughterContainModuleData : public RA3EngineerContainModuleData
+{
+public:
+	WeaponObjectFilter m_slaughterFilter;   ///< RA3SlaughterFilter (CanAlwaysEnterObjectFilter)
+	Real m_cashBackPercent;                 ///< RA3CashBackPercent (a fraction: 0.75)
+	const FXList *m_slaughterFX;            ///< RA3SlaughterFX
+
+	RA3SlaughterContainModuleData();
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SlaughterContain : public RA3EngineerContain
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SlaughterContain, "RA3SlaughterContain" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SlaughterContain, RA3SlaughterContainModuleData )
+
+public:
+	RA3SlaughterContain( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
+	virtual void addToContain( Object *obj ) override;
+	virtual Bool ra3CanAlwaysEnter( const Object *obj ) const override;
+
+	/// a Red Alert 3 game of rules 4, GGC_RA3_SLAUGHTER_OLD not 1
+	static Bool ra3On();
+
+private:
+	/// the new way on and the RA3SlaughterFilter takes it
+	Bool isVictim( const Object *obj ) const;
+	/// 7D37F0's way (above)
+	void slaughter( Object *obj );
+};

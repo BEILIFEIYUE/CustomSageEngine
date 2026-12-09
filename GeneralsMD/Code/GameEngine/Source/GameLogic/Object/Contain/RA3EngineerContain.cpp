@@ -36,6 +36,14 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "Common/GlobalData.h"    // OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER: m_ra3Only)
+#include "Common/LogicSwitch.h"    // (E216: GGC_RA3_SLAUGHTER_OLD)
+#include "GameLogic/AIPathfind.h"    // (E216: Pathfinder::ra3Rules4Game)
+#include "GameLogic/ExperienceTracker.h"    // (E216: the building's experience)
+#include "GameLogic/Module/RA3AttributeModifierPool.h"    // (E216: the PRODUCTION fold)
+#include <cmath>    // (E216: ceilf)
+#include <cstdio>    // (E216: GGC_RA3_SLAUGHTER_LOG)
+#include <cstdlib>
 
 #include <algorithm>
 
@@ -486,4 +494,176 @@ void RA3EngineerContain::xfer( Xfer *xfer )
 void RA3EngineerContain::loadPostProcess()
 {
 	OpenContain::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E216 12-08, the 12-07 order's 9-3 SLAUGHTER: R48B-11) RA3SlaughterContain: Red Alert 3's SlaughterHordeContain with
+// the EngineerContain (RA3EngineerContain.h)
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+void parseSlaughterFilter(INI *ini, void *instance, void *, const void *)
+{
+	static_cast<RA3SlaughterContainModuleData *>(instance)->m_slaughterFilter.parse(ini);
+}
+
+/// GGC_RA3_SLAUGHTER_LOG=1: [ra3slaughter] lines (prints only)
+Bool slaughterLog()
+{
+	static const Bool on = getenv("GGC_RA3_SLAUGHTER_LOG") != nullptr && getenv("GGC_RA3_SLAUGHTER_LOG")[0] == '1';
+	return on;
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaughterContainModuleData::RA3SlaughterContainModuleData() : m_cashBackPercent(0.0f), m_slaughterFX(nullptr)
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlaughterContainModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	RA3EngineerContainModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "RA3SlaughterFilter", parseSlaughterFilter, nullptr, 0 },
+		{ "RA3CashBackPercent", INI::parseReal, nullptr, offsetof(RA3SlaughterContainModuleData, m_cashBackPercent) },
+		{ "RA3SlaughterFX", INI::parseFXList, nullptr, offsetof(RA3SlaughterContainModuleData, m_slaughterFX) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaughterContain::RA3SlaughterContain( Thing *thing, const ModuleData *moduleData ) : RA3EngineerContain( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaughterContain::~RA3SlaughterContain()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SlaughterContain::ra3On()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SlaughterContain::isVictim( const Object *obj ) const
+{
+	const RA3SlaughterContainModuleData *d = getRA3SlaughterContainModuleData();
+	return obj != nullptr && obj != getObject() && d->m_slaughterFilter.isSet() && ra3On() && d->m_slaughterFilter.matches(obj, getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** One the filter takes: in whatever the building holds (STAND-IN: the building alive, not going up, not sold; the original's other
+	* tests at the order E0); the rest: RA3EngineerContain's rules */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SlaughterContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
+{
+	if (isVictim(obj))
+	{
+		const Object *us = getObject();
+		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
+	}
+	return RA3EngineerContain::isValidContainerFor(obj, checkCapacity);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SlaughterContain::ra3CanAlwaysEnter( const Object *obj ) const
+{
+	return isVictim(obj);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D37F0: one the filter takes is not contained, it is slaughtered at once; the rest as RA3EngineerContain (OpenContain) takes them */
+//-------------------------------------------------------------------------------------------------
+void RA3SlaughterContain::addToContain( Object *obj )
+{
+	if (isVictim(obj) && !obj->isDestroyed())
+	{
+		slaughter(obj);
+		return;
+	}
+	RA3EngineerContain::addToContain(obj);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7D37F0 (E1; its eligibility slot 6D6530 always true, E2): without a player nothing. The price: the template's (7DF7E0(template, player,
+	* 0, -1): BuildCost x 1), not its health. Price and CashBackPercent above 0: back = (float)ceil(price x percent); the player's money
+	* there: times the building's PRODUCTION fold (4DAA10(13)) when it has one, ceil'ed, deposited (84CA30; STAND-IN: our deposit, its
+	* sound, no income count); the building gains ceil(back) experience when it takes any (6FA360 -> 743920). Then (no squad member: none in
+	* Red Alert 3) the SlaughterFX at the building's place, the kill (79EA50(UNRESISTABLE, SLAUGHTERED); DEATH_EXTRA_7 stands in) and
+	* destroyObject (4EE150). Lua event 14, 86A860, the score book (84DF90) and the drawable's flag: not built */
+//-------------------------------------------------------------------------------------------------
+void RA3SlaughterContain::slaughter( Object *obj )
+{
+	const RA3SlaughterContainModuleData *d = getRA3SlaughterContainModuleData();
+	Object *us = getObject();
+	Player *owner = obj->getControllingPlayer();
+	if (owner == nullptr)
+		return;
+	const Int price = obj->getTemplate()->friend_getBuildCost();
+	Real back = 0.0f, fold = 1.0f;
+	Int cash = 0, experience = 0;
+	if (price > 0 && d->m_cashBackPercent > 0.0f)
+	{
+		back = (Real)(Int)ceilf((Real)price * d->m_cashBackPercent);
+		if (Money *money = owner->getMoney())
+		{
+			const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(us);
+			Real f = 1.0f;
+			if (pool != nullptr && pool->fold(RA3AttributeModifierPool::PRODUCTION, f))
+			{
+				back = f * back;
+				fold = f;
+			}
+			cash = (Int)ceilf(back);
+			if (cash > 0)
+				money->deposit((UnsignedInt)cash, TRUE, FALSE);
+		}
+		experience = (Int)ceilf(back);
+		ExperienceTracker *tracker = us->getExperienceTracker();
+		if (experience > 0 && tracker != nullptr && tracker->isAcceptingExperiencePoints())
+			tracker->addExperiencePoints(experience, TRUE);
+		else
+			experience = 0;
+	}
+	if (slaughterLog())
+		fprintf(stderr, "[ra3slaughter] f=%u %s %u takes %s %u (player %d, health %.1f): price %d x %.9g, fold %.9g -> money %d, xp %d, fx %s\n",
+			TheGameLogic->getFrame(), us->getTemplate()->getName().str(), (unsigned)us->getID(), obj->getTemplate()->getName().str(),
+			(unsigned)obj->getID(), (int)owner->getPlayerIndex(), obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f, price,
+			d->m_cashBackPercent, fold, cash, experience, d->m_slaughterFX ? "yes" : "none");
+	FXList::doFXPos(d->m_slaughterFX, us->getPosition());
+	if (obj->getBodyModule() != nullptr)
+		obj->kill(DAMAGE_UNRESISTABLE, DEATH_EXTRA_7);
+	TheGameLogic->destroyObject(obj);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlaughterContain::crc( Xfer *xfer )
+{
+	RA3EngineerContain::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (E216 12-08: nothing of its own) */
+//-------------------------------------------------------------------------------------------------
+void RA3SlaughterContain::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	RA3EngineerContain::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlaughterContain::loadPostProcess()
+{
+	RA3EngineerContain::loadPostProcess();
 }

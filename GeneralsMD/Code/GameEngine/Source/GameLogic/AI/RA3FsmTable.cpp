@@ -6691,6 +6691,38 @@ Bool cannotEnter( State *state, Int arg )
 extern const SageFsm::MachineDef ENTER54_MACHINE;
 extern const SageFsm::MachineDef ENTER54_WAIT_MACHINE;
 
+/// OpenCNC (rules 4, E216 12-08 (phase B 12-09), 9-3 SLAUGHTER; STAND-IN: how the original's vehicle gets into a crane is E0) whether obj stands within its
+/// bounding radius + 2 cells, at least 3 cells, of goal's footprint on the ground plane (a box: in the goal's frame, MajorRadius along
+/// its x, MinorRadius along its y; else its MajorRadius circle): where a vehicle's move to a building ends (the calibrations e216hc2 /
+/// e216hc4: a Hammer tank 25.7 / 31, a Sickle 30.5, a Terror Drone 26 / 27.7 from the crane's box (its radius 5: + 2 cells left it
+/// out, hence at least 3 cells); only a straight run into it collided). Asked where 15's child fails (its move ended short:
+/// RA3EnterGoalState::update) and in 2000 (RA3CanEnterState)
+static Bool ra3NearFootprint( const Object *obj, const Object *goal )
+{
+	const GeometryInfo &g = goal->getGeometryInfo();
+	const Real dx = obj->getPosition()->x - goal->getPosition()->x;
+	const Real dy = obj->getPosition()->y - goal->getPosition()->y;
+	Real d;
+	if ( g.getGeomType() == GEOMETRY_BOX )
+	{
+		const Real a = goal->getOrientation();
+		const Real c = cosf( a ), s = sinf( a );
+		const Real lx = fabsf( dx * c + dy * s ) - g.getMajorRadius();
+		const Real ly = fabsf( dy * c - dx * s ) - g.getMinorRadius();
+		const Real ex = lx > 0.0f ? lx : 0.0f, ey = ly > 0.0f ? ly : 0.0f;
+		d = sqrtf( ex * ex + ey * ey );
+	}
+	else
+		d = sqrtf( dx * dx + dy * dy ) - g.getMajorRadius();
+	Real reach = obj->getGeometryInfo().getBoundingCircleRadius() + 2.0f * PATHFIND_CELL_SIZE_F;
+	if ( reach < 3.0f * PATHFIND_CELL_SIZE_F )
+		reach = 3.0f * PATHFIND_CELL_SIZE_F;
+	if ( getenv( "GGC_RA3_SLAUGHTER_LOG" ) != nullptr && getenv( "GGC_RA3_SLAUGHTER_LOG" )[0] == '1' )
+		fprintf( stderr, "[ra3slaughter] f=%u near %s %u: %.1f from the footprint, reach %.1f -> %s\n", TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), d, reach, d <= reach ? "in" : "not");
+	return d <= reach;
+}
+
 /// (F6) 15 UnitAIEnterGoalState (enter 8022B0, update 7F49B0, cleanup 7F5910, fsurvey.c, E1): no goal: failure; the
 /// goal's entry point (6FDB80); the AI's link to the goal (its +884's +96 = the goal's id, 73B320) and the goal's flag
 /// (its +540's +64 bit 2); the child 802190 with the goal and that point (the angle FLT_MAX); status 97 ENTERING_GOAL on;
@@ -6730,7 +6762,26 @@ public:
 		RA3WeaponStatuses::set( obj, "ENTERING_GOAL", TRUE );
 		return enterChild();
 	}
-	virtual StateReturnType update() override { return updateChild(); }
+	virtual StateReturnType update() override
+	{
+		const StateReturnType r = updateChild();
+		// OpenCNC (rules 4, E216 12-08 (phase B 12-09), 9-3 SLAUGHTER; STAND-IN) the child failed (its move ended short of the building):
+		// one a Red Alert 3 SlaughterHordeContain takes (ra3CanAlwaysEnter: under its gate only) is taken there when it is near
+		// (ra3NearFootprint above); else the failure as before
+		if ( r == STATE_FAILURE )
+			if ( Object *goal = getMachineGoalObject() )
+				if ( ContainModuleInterface *contain = goal->getContain() )
+				{
+					Object *obj = getMachineOwner();
+					if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
+					{
+						contain->addToContain( obj );
+						if ( obj->isEffectivelyDead() || obj->getContainedBy() == goal )
+							return STATE_SUCCESS;
+					}
+				}
+		return r;
+	}
 	virtual void onExit( StateExitType status ) override
 	{
 		releaseChild();
@@ -6788,6 +6839,15 @@ public:
 			return STATE_FAILURE;
 		if ( obj->getContainedBy() == goal )
 			return STATE_SUCCESS;
+		// OpenCNC (rules 4, E216 12-08 (phase B 12-09), 9-3 SLAUGHTER; STAND-IN) one a Red Alert 3 SlaughterHordeContain takes (ra3CanAlwaysEnter: under its
+		// gate only) is taken where its move ended by the building (ra3NearFootprint above)
+		if ( ContainModuleInterface *contain = goal->getContain() )
+			if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
+			{
+				contain->addToContain( obj );
+				if ( obj->isEffectivelyDead() || obj->getContainedBy() == goal )
+					return STATE_SUCCESS;
+			}
 		const Real dx = obj->getPosition()->x - goal->getPosition()->x;
 		const Real dy = obj->getPosition()->y - goal->getPosition()->y;
 		const Real radius = goal->getGeometryInfo().getGeomType() == GEOMETRY_BOX ? goal->getGeometryInfo().getMinorRadius()

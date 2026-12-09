@@ -702,6 +702,9 @@ void ModuleFactory::init()
 	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower (RA3AttachUpdate.h); last, so that
 	// the others' name keys stay
 	addModule( RA3AssignSlavesPower );
+	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain with the EngineerContain (RA3EngineerContain.h); last,
+	// so that the others' name keys stay
+	addModule( RA3SlaughterContain );
 
 }
 

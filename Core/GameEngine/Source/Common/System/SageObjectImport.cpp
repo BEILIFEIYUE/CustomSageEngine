@@ -685,6 +685,7 @@ private:
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1, bool squad = false);
 	std::string upgrade(uint32_t id);
 	std::string specialPower(uint32_t id);
+	void ra3SlaughterLines(std::string &behaviors, const TokenObject &t);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER; below)
 	void ra3AssignSlavesPower(std::string &behaviors, const TokenObject &m);	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES; below)
 	std::string specialPowerPrevent(uint32_t id);
 	std::string dependencyKeys(const TokenObject &dep, const std::string &name, const char *tag);
@@ -4700,6 +4701,57 @@ void Importer::ra3AssignSlavesPower(std::string &behaviors, const TokenObject &m
 	behaviors += "  End\n";
 }
 
+/// OpenCNC (rules 4, E216 12-08, the 12-07 order's 9-3 SLAUGHTER: R48B-11 / BHR-10; the parser 48AEC0: CashBackPercent +176,
+/// CanAlwaysEnterObjectFilter, SlaughterFX +208, E2) the object's SlaughterHordeContain when it is imported (Red Alert 3, Uprising;
+/// GGC_RA3_SLAUGHTER_OLD not 1): into *out. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool ra3Slaughter(const TokenObject &t, TokenObject *out)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return false;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_OLD");
+	if (v != nullptr && v[0] == '1')
+		return false;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("SlaughterHordeContain"))
+		{
+			if (out != nullptr)
+				*out = m;
+			return true;
+		}
+	return false;
+}
+
+/// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) the EngineerContain's module line: RA3SlaughterContain when the object's SlaughterHordeContain
+/// is imported (the Soviet crane, the three salvage yards), else RA3EngineerContain as before. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3SlaughterHead(std::string &behaviors, const TokenObject &t)
+{
+	behaviors += ra3Slaughter(t, nullptr) ? "  Behavior = RA3SlaughterContain ModuleTag_RA3Contain\n" : "  Behavior = RA3EngineerContain ModuleTag_RA3Contain\n";
+}
+
+/// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) the SlaughterHordeContain's keys for RA3SlaughterContain (RA3EngineerContain.h): its
+/// CanAlwaysEnterObjectFilter (RA3SlaughterFilter; none: NONE), CashBackPercent (a fraction), SlaughterFX. Not written:
+/// ResetInitialTeamOnCapture (no reader of ours). Nothing when it is not imported. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3SlaughterLines(std::string &behaviors, const TokenObject &t)
+{
+	TokenObject m;
+	if (!ra3Slaughter(t, &m))
+		return;
+	const TokenObject f = m.object("CanAlwaysEnterObjectFilter");
+	behaviors += "    RA3SlaughterFilter = " + (f.valid() ? objectFilter(f) : std::string("NONE")) + "\n";
+	behaviors += "    RA3CashBackPercent = " + num(m.getFloat("CashBackPercent", 0)) + "\n";
+	if (const Asset *fx = ref(m, "SlaughterFX", "FXList"))
+		behaviors += "    RA3SlaughterFX = " + fxList(*fx) + "\n";
+}
+
 /// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 48EF6A, E2) an AttachUpdate's ModifierToLeechFromParent (the
 /// point defence drone's: AttributeMod_TargetPainted, _HighTechnology): RA3LeechModifier lines, read only by
 /// GGC_RA3_ATTACH_LEECHMOD_OLD's new way. Appended to behaviors. Not inlined (Importer::object's frame, E153 12-05)
@@ -6575,7 +6627,7 @@ std::string Importer::object(const Asset &go)
 				res.skipped.push_back("Behaviors/EngineerContain (it has another container)");
 			else
 			{
-				behaviors += "  Behavior = RA3EngineerContain ModuleTag_RA3Contain\n";
+				ra3SlaughterHead(behaviors, t);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) RA3SlaughterContain with a SlaughterHordeContain (not inlined)
 				const TokenObject cf = m.object("CanEnterFilter");
 				if (cf.valid())
 					behaviors += "    PassengerFilter = " + objectFilter(cf) + "\n";
@@ -6594,6 +6646,7 @@ std::string Importer::object(const Asset &go)
 				if (!captureStatus.empty())
 					behaviors += "    CaptureStatus = " + captureStatus + "\n";
 				behaviors += infiltration;
+				ra3SlaughterLines(behaviors, t);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) its keys (not inlined)
 				behaviors += "  End\n";
 				hasContainer = true;
 			}

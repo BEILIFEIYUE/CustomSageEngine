@@ -675,6 +675,11 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 		return FALSE;
 	}
 
+	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's CanAlwaysEnterObjectFilter (RA3SlaughterContain: the Soviet crane's): one it
+	// takes may be told in whatever the container holds and its own transport slots (a vehicle has none); the container's own rules only
+	if( contain->ra3CanAlwaysEnter( obj ) )
+		return contain->isValidContainerFor( obj, FALSE );
+
 	if( contain->isHealContain() )
 	{
 		BodyModuleInterface *body = obj->getBodyModule();

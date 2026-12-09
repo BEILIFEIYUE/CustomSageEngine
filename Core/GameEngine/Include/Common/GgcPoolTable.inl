@@ -430,6 +430,7 @@
 { "RA3MonitorConditionUpdate", 32, 16 }, // OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate: the Japanese miners' ore dump (SupplyTruckAIUpdate.h)
 { "RA3StrafeChooser", 16, 16 }, // OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser: the Final Squadron's seeds (RA3PlayerPowers.h)
 { "RA3AssignSlavesPower", 32, 16 }, // OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower: the Repair Vehicle button (RA3AttachUpdate.h)
+{ "RA3SlaughterContain", 16, 16 }, // OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain: the Soviet crane's recycling (RA3EngineerContain.h)
 { "RA3EvaAnnounceClientUpdate", 64, 32 }, // Red Alert 3 what the announcer says about an object (RA3EvaAnnounceClientUpdate.h)
 { "RA3RadarBehavior", 32, 16 }, // Red Alert 3 an object that gives its owner radar (RA3Intel.h)
 { "RA3CaptureAndGiveUpgrade", 32, 16 }, // Red Alert 3 the tech buildings' upgrades for their player (RA3Intel.h)

@@ -1,0 +1,87 @@
+# slaughter_crane (E216 12-08, the 12-07 order's 9-3 SLAUGHTER: R48B-11 / BHR-10; 7D37F0 E1, its eligibility slot 6D6530 = true E2; the
+# data E2: SovietCrane's SlaughterHordeContain CashBackPercent 75 %, SlaughterFX FX_SOV_CraneGrinder, CanAlwaysEnterObjectFilter ANY
+# ALLIES +VEHICLE +HUGE_VEHICLE -AIRCRAFT -AIRBORNE_TARGET +SovietScoutVehicle; BuildCost: Hammer tank 1000, Terror Drone 600, Sickle 900;
+# AttributeModifer_CryoBeam_04 PRODUCTION 60 %; the Hammer tank's CreateObjectDie (ALL) SUAntiVehicleVehicleTech1_Die_OCL ->
+# SovietAntiVehicleVehicleTech1_Collapse; diag/e216/dl/s_slaughter.py; GGC_RA3_SLAUGHTER_OLD). The acceptance waits for the recording's
+# segment C (the first round's recording requests in claude_docs: a half-health and a full-health tank into the crane, the money); the frames below are ours.
+# Our crane cr; a Hammer tank t1 at half health and t2 at full, a Terror Drone td, a Sickle sk, each told into the crane in turn:
+#  the new way: each may be told in (canenter: the container's rule; mayenter: the ActionManager's, which a vehicle's 0 transport slots
+#   failed); at the frame it reaches the crane (the T_T1 ... frames: the [ra3slaughter] line's f=) it is gone into it: the money ceil(ceil(cost x
+#   0.75) x fold) at once (t1 750 at half health, t2 750 too: not its health; td 450; sk 405), the vehicle dead that frame (killed: its own die
+#   modules go off, the Hammer's collapse wreck there: E1 + E2, to be seen in segment C), gone the next; sk with the crane frozen
+#   (CryoBeam_04, PRODUCTION 60 %: the data's float as read, 0.59999996 by e216hc3's 675 -> 405; 0.6f would give 406 at single
+#   precision, as 7D37F0's mulss: the value is the data's);
+#  =1 (the HEAD): none may be told in (the crane takes engineers only), the money stays 0, all alive.
+# Who may not: an enemy's Hammer tank et, a MiG mg (AIRCRAFT), a conscript cs, an engineer en (the crane at full health: as before).
+# The way in (12-09, the coordinator: STAND-IN, the original's way E0): a vehicle taken where its move ended by the building, within its
+# bounding radius + 20 of the crane's box (RA3CanEnterState; the [ra3slaughter] near lines), or where it runs into the crane. All four
+# start west / south-west of the crane on its own ground (210; north of the crane, y 2330 on, is a 280 plateau: none starts there).
+# The process: GGC_RA3_SLAUGHTER_LOG=1's [ra3slaughter] lines (the frame, the price, the fold, the money, the experience, the FX).
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the crane's place as yard_two_queues.txt); without
+# graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cr me SovietCrane near start 700 300 facing 270
+0: spawn t1 me SovietAntiVehicleVehicleTech1 near cr -300 0 facing 0
+0: spawn t2 me SovietAntiVehicleVehicleTech1 near cr -300 -120 facing 0
+0: spawn td me SovietScoutVehicle near cr -420 -120 facing 0
+0: spawn sk me SovietAntiInfantryVehicle near cr -420 0 facing 0
+0: spawn cs me SovietAntiInfantryInfantry near cr -540 -120 facing 0
+0: spawn en me SovietEngineer near cr -540 -240 facing 0
+0: spawn mg me SovietFighterAircraft near cr -660 0 facing 0
+0: spawn et enemy SovietAntiVehicleVehicleTech1 near cr 0 -350 facing 0
+0: everyone stance HOLD_FIRE
+0: money 0
+5: t1 health 50
+every 15: report t1 t2 td sk cr
+6: expect t1 healthpct = 50
+6: expect t2 healthpct = 100
+# who may be told in
+6: ifr4new GGC_RA3_SLAUGHTER_OLD expect t1 canenter cr
+6: ifr4new GGC_RA3_SLAUGHTER_OLD expect t1 mayenter cr
+6: ifr4new GGC_RA3_SLAUGHTER_OLD expect td mayenter cr
+6: ifr4new GGC_RA3_SLAUGHTER_OLD expect sk mayenter cr
+6: ifr4old GGC_RA3_SLAUGHTER_OLD expect t1 cannotenter cr
+6: ifr4old GGC_RA3_SLAUGHTER_OLD expect t1 maynotenter cr
+6: expect et cannotenter cr
+6: expect et maynotenter cr
+6: expect mg cannotenter cr
+6: expect cs cannotenter cr
+6: expect en cannotenter cr
+# t1 (half health)
+10: t1 enter cr
+62: expect money = 0
+62: expect t1 alive
+63: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 750
+63: ifr4new GGC_RA3_SLAUGHTER_OLD expect t1 dead
+64: ifr4new GGC_RA3_SLAUGHTER_OLD expect t1 gone
+64: ifr4new GGC_RA3_SLAUGHTER_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse >= 1
+# t2 (full health): the same 750
+200: t2 enter cr
+255: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 750
+256: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1500
+257: ifr4new GGC_RA3_SLAUGHTER_OLD expect t2 gone
+# td (the Terror Drone, its +THING): 450
+400: td enter cr
+441: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1950
+442: ifr4new GGC_RA3_SLAUGHTER_OLD expect td gone
+# sk with the crane frozen: 406
+590: cr addmodifier AttributeModifer_CryoBeam_04
+600: sk enter cr
+703: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1950
+704: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 2355
+705: ifr4new GGC_RA3_SLAUGHTER_OLD expect sk gone
+# the end: the crane stands; the HEAD: nobody in, no money
+900: expect cr alive
+900: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 2355
+900: ifr4old GGC_RA3_SLAUGHTER_OLD expect money = 0
+900: ifr4old GGC_RA3_SLAUGHTER_OLD expect t1 alive
+900: ifr4old GGC_RA3_SLAUGHTER_OLD expect t2 alive
+900: ifr4old GGC_RA3_SLAUGHTER_OLD expect td alive
+900: ifr4old GGC_RA3_SLAUGHTER_OLD expect sk alive
+900: expect et alive
+900: expect cs alive
+900: expect en alive
+910: quit
