@@ -43,6 +43,7 @@
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Damage.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB) the leeched hits
 
 #include <vector>
 
@@ -217,6 +218,15 @@ public:
 	/// (rules 4, E195 12-07, NBM-6) the same mark, not consumed: AIUpdateInterface::update's cleanup of a completed move (the stop of
 	/// GoIdleWhenDamaged ended the move this frame) keeps such an angle goal (the original's 6EFBF0 only writes AI +0x224, E1)
 	static Bool ra3HitTurnPending(const Object *obj);
+	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 3; the body's leech list +0xE0, 765410 / 74DC80, E1 + E2) the attachments
+	/// leeching its damage (RA3AttachUpdate::ra3Select / ra3Unregister): one added at the end (not twice), one removed; saved (version 13,
+	/// not in the CRC)
+	static void ra3LeecherAdd(Object *obj, ObjectID leecher);
+	static void ra3LeecherRemove(Object *obj, ObjectID leecher);
+	static const std::vector<ObjectID> *ra3Leechers(const Object *obj);
+	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 79EA10 / 78E360, E1) a leeched hit for it at the frame due: its update's first step
+	/// then (Object::attemptDamage); saved (version 13, not in the CRC)
+	static void ra3LeechQueue(Object *obj, const DamageInfoInput &in, UnsignedInt due);
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
@@ -255,4 +265,9 @@ private:
 	UnsignedInt m_ra3AimDue = 0;	///< (rules 4, E201 12-07, 8b-2 AIM_WEAPON) the frame its AimWeapon looks next (0: none; saved, version 12)
 	UnsignedInt ra3AimStep();	///< (E201) 7020E0: AIM_HIGH on / off by the AI's target; the frame it is due again
 	static Bool ra3AimWeaponOn();	///< (E201) a Red Alert 3 game of rules 4, GGC_RA3_AIM_WEAPON_OLD not 1
+	std::vector<ObjectID> m_ra3Leechers;	///< (rules 4, E214 12-08, 9-2a) ra3LeecherAdd's, in order (saved, version 13; not in the CRC)
+	struct RA3LeechHit { UnsignedInt due; DamageInfoInput in; };
+	std::vector<RA3LeechHit> m_ra3LeechHits;	///< (E214) ra3LeechQueue's, in order (saved, version 13; not in the CRC)
+	UnsignedInt ra3LeechFirstDue() const;	///< (E214) the first of them (0: none)
+	void ra3LeechDeliver(UnsignedInt now);	///< (E214) those due: to the object (Object::attemptDamage)
 };

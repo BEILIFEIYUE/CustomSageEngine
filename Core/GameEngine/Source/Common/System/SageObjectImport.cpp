@@ -4661,6 +4661,78 @@ void ra3LeechModifierLines(std::string &behaviors, const TokenObject &m, const I
 	}
 }
 
+/// OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 1, E2: the XSD's bit order = data +264) an AttachUpdate's Flags by their
+/// bits (RA3Flags; none given: the XSD's STICK_TO_PARENT TELEPORT USE_GEOMETRY), with GGC_RA3_ATTACH_ABSORB_OLD unset its DamageTypesToNotLeech /
+/// DeathTypesToNotLeech (RA3NotLeechDamage / RA3NotLeechDeath: the engine's names), with GGC_RA3_ATTACH_FLAGS2_OLD unset its ParentStatusToCopy,
+/// ParentDeathTypeToListenFor (ALL or none of the engine's: none written), ForbiddenParentStatusDieDeathType (none of the engine's -- the
+/// damage dealer's EXTRA_1 -- : none written, NORMAL), NoDieIfStatusActive, BounceTimeout (trunc(s x 15)), BounceAmount. Red Alert 3, Uprising;
+/// both switches =1: nothing (the HEAD's INI). Appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3AttachFlagsLines(std::string &behaviors, const TokenObject &m)
+{
+	const bool absorbOld = GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD")[0] == '1';
+	const bool flags2Old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD")[0] == '1';
+	if ((absorbOld && flags2Old) || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+		return;
+	uint32_t bits = (1u << 4) | (1u << 5) | (1u << 6);
+	if (m.has("Flags"))
+	{
+		const std::vector<uint32_t> w = m.getFlags("Flags", 1);
+		bits = 0;
+		for (int b = 0; b < 32; ++b)
+			if (flagSet(w, b))
+				bits |= 1u << b;
+	}
+	behaviors += "    RA3Flags = " + std::to_string(bits) + "\n";
+	if (!absorbOld)
+	{
+		const std::string damage = engineDamageNames(flagNames(m.getFlags("DamageTypesToNotLeech", 4), DamageTypeNames));
+		if (!damage.empty())
+		{
+			std::string line;
+			size_t p = 0;
+			while (p < damage.size())
+			{
+				size_t e = damage.find(' ', p);
+				if (e == std::string::npos)
+					e = damage.size();
+				line += " +" + damage.substr(p, e - p);
+				p = e + 1;
+			}
+			behaviors += (" " + damage + " ").find(" ALL ") != std::string::npos ? std::string("    RA3NotLeechDamage = ALL\n")
+																			   : "    RA3NotLeechDamage = NONE" + line + "\n";
+		}
+		if (m.has("DeathTypesToNotLeech"))
+		{
+			const std::vector<uint32_t> w = m.getFlags("DeathTypesToNotLeech", 2);
+			std::string line;
+			for (int v = 1; v < 33; ++v)
+				if (flagSet(w, v))
+					if (const char *e = engineDeath(enumName(DeathTypeNames, v)))
+						line += std::string(" +") + e;
+			if (!line.empty())
+				behaviors += "    RA3NotLeechDeath = NONE" + line + "\n";
+		}
+	}
+	if (!flags2Old)
+	{
+		const std::string copy = flagNames(m.getFlags("ParentStatusToCopy", ObjectStatusWords), ObjectStatusNames);
+		if (!copy.empty())
+			behaviors += "    RA3ParentStatusToCopy = " + copy + "\n";
+		if (const char *e = engineDeath(enumName(DeathTypeNames, m.getInt("ParentDeathTypeToListenFor", 33))))
+			behaviors += std::string("    RA3ParentDeathType = ") + e + "\n";
+		if (const char *e = engineDeath(enumName(DeathTypeNames, m.getInt("ForbiddenParentStatusDieDeathType", 1))))
+			behaviors += std::string("    RA3ForbiddenDeathType = ") + e + "\n";
+		const std::string noDie = flagNames(m.getFlags("NoDieIfStatusActive", ObjectStatusWords), ObjectStatusNames);
+		if (!noDie.empty())
+			behaviors += "    RA3NoDieIfStatus = " + noDie + "\n";
+		behaviors += "    RA3BounceFrames = " + std::to_string((int)(m.getFloat("BounceTimeout", 0.33f) * 15.0f)) + "\n";
+		behaviors += "    RA3BounceAmount = " + num(m.getFloat("BounceAmount", 0.2f)) + "\n";
+	}
+}
+
 /// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11 / R45A-13; 7AB730 / 771170, E1; from E150's 6B) a GameObject's OCLMonitorUpdate,
 /// kept by its RA3WeaponStatuses (no module of its own: the pool table stays 790): RA3Monitor, RA3MonitorOptions (bit 0 MASTER,
 /// 1 KILL_WHEN_RELEASED, 2 RELEASE_WHEN_MASTER_CHANGES_TARGET), RA3MonitorRequired (RequiredMasterObjectStatus); read only under rules 4
@@ -7814,6 +7886,7 @@ std::string Importer::object(const Asset &go)
 					flags += std::string(" ") + f;
 			behaviors += "    Flags =" + (flags.empty() ? std::string(" NONE") : flags) + "\n";
 			ra3LeechModifierLines(behaviors, m, opt);	// (rules 4, E154 12-05, the package 10 B1: AM-13)
+			ra3AttachFlagsLines(behaviors, m);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB / ATTACH_FLAGS2)
 			if (const Asset *fx = ref(m, "AttachFXList", "FXList"))
 				behaviors += "    AttachFX = " + fxList(*fx) + "\n";
 			if (const Asset *fx = ref(m, "DetachFXList", "FXList"))

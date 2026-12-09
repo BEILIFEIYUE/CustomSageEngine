@@ -1,0 +1,27 @@
+# drone_bounce (E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 7, 73B7F0 / 6F0860 / 7980F0, E1; the data E2; diag/e214/dl/s_attach.py;
+# GGC_RA3_ATTACH_FLAGS2_OLD and its sub-switch GGC_RA3_ATTACH_BOUNCE_OLD: =1 no draw): a terror drone td (SovietScoutVehicle: AttachUpdate ADD_BOUNCE_TO_PARENT, BounceTimeout 0.5 s) jumps into an
+# enemy Guardian tank gt (as attach.txt). While it is inside, its bounce takes one logic draw Random(0, 2 pi) every trunc(0.5 x 15) + 1 = 8
+# frames, the first at its choice (the attach); the parent's drawable bounce itself not drawn (STAND-IN). The HEAD: no draws. Only the
+# process: GGC_RA3_ATTACH_LOG=1's [ra3att2] "bounce draw" lines (diag/e214/tools/chkleech.py: the first at the "chooses" frame, then every
+# 8 frames while attached); the logic stream's count at two frames 40 apart (e214ac1: new 1002 / 1010, old and BOUNCE=1 992 / 995:
+# 5 more draws over those 40 frames).
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as attach.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn td me SovietScoutVehicle near start -420 -100 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near td 150 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: gt stop
+10: td attack gt
+every 10: report td gt
+90: expect td status ATTACHED
+90: expect gt status VEHICLE_ATTACHED
+100: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1002
+140: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1010
+100: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect logicdraws = 992
+140: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect logicdraws = 995
+100: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4old GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 992
+140: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4old GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 995
+140: expect td status ATTACHED
+145: quit

@@ -98,6 +98,7 @@
 #include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgrade::ra3NoteDisabled)
 #include "GameLogic/Module/OpenContain.h"	// (rules 4, result-A package 3 C: ra3PassesDisabledToRiders)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, result-A package 3 B / E)
+#include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: ra3LeechDamage)
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -2121,6 +2122,11 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			(unsigned)getID(), getTemplate()->getName().str(), damageInfo->in.m_amount, (int)damageInfo->in.m_damageType,
 			(int)damageInfo->in.m_deathType, (unsigned)damageInfo->in.m_sourceID, src ? src->getTemplate()->getName().str() : "-");
 	}
+	// OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310's leech list before its protector list, E1 + E2)
+	// the attachments leeching its damage (the point defence drone, the burst drone: RA3AttachUpdate::ra3LeechDamage): an absorber took the
+	// hit whole -> nothing done here. A Red Alert 3 game of rules 4 only; GGC_RA3_ATTACH_ABSORB_OLD=1: nothing (no list is made)
+	if (TheGlobalData->m_ra3Only && RA3AttachUpdate::ra3LeechDamage(this, damageInfo))
+		return;
 	// OpenCNC (rules 4, E178 12-06, R44C-7 / NBM-11 / NBM-12: 7D2310's protector list first, 73EAE0 / 770CC0, E1 + E2) the shields and black
 	// hole armors protecting it (RA3ShieldSphereUpdate::ra3Protect): taken whole by a shield or negated by an armor -> nothing done.
 	// GGC_RA3_SHIELD_ABSORB_OLD=1 and GGC_RA3_MAGNET_PULL_OLD=1: nothing here (the shield's absorbs below, as before)

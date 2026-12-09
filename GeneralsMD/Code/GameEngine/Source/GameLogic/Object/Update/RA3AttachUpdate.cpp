@@ -19,6 +19,7 @@
 // RA3AttachUpdate.cpp -- Red Alert 3's AttachUpdate (RA3AttachUpdate.h, R5.9)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#define DEFINE_DEATH_NAMES	// OpenCNC (rules 4, E214 12-08, 9-2a) RA3ParentDeathType / RA3ForbiddenDeathType
 
 
 #include "Common/BitFlagsIO.h"
@@ -48,6 +49,9 @@
 #include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
+#include "Common/GlobalData.h"	// (rules 4, E214 12-08, 9-2a: m_ra3Only)
+#include "Common/RandomValue.h"	// (E214: the bounce's draw)
+#include "Common/Team.h"	// (E214: the defect)
 
 namespace
 {
@@ -150,6 +154,20 @@ Real healthRatio(const Object *obj)
 	const BodyModuleInterface *body = obj->getBodyModule();
 	return body && body->getMaxHealth() > 0 ? body->getHealth() / body->getMaxHealth() : 1.0f;
 }
+
+// OpenCNC (rules 4, E214 12-08, 9-2a) RA3Flags = <the XSD's bits, decimal>: kept, and that it was given
+void parseRA3Flags(INI *ini, void *instance, void *store, const void *)
+{
+	*static_cast<UnsignedInt *>(store) = INI::scanUnsignedInt(ini->getNextToken());
+	static_cast<RA3AttachUpdateModuleData *>(instance)->m_ra3HasFlags = TRUE;
+}
+
+/// (E214) GGC_RA3_ATTACH_LOG=1: the leeched hits, the choices, the deaths at a detach, the bounce draws, the defects, the transfers
+bool ra3AttachLog()
+{
+	static const bool on = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
+	return on;
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -181,6 +199,15 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PreventEnteringStatusOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_preventEnteringStatusOnParent) },
 		{ "AllowTriggerOnAllies", INI::parseBool, nullptr, offsetof(RA3AttachUpdateModuleData, m_allowTriggerOnAllies) },
 		{ "RA3LeechModifier", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3LeechModifiers) },	// (E154, B1)
+		{ "RA3Flags", parseRA3Flags, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3Flags) },	// OpenCNC (rules 4, E214 12-08, 9-2a)
+		{ "RA3NotLeechDamage", INI::parseDamageTypeFlags, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3NotLeechDamage) },
+		{ "RA3NotLeechDeath", INI::parseDeathTypeFlags, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3NotLeechDeath) },
+		{ "RA3ParentStatusToCopy", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentStatusToCopy) },
+		{ "RA3ParentDeathType", INI::parseIndexList, TheDeathNames, offsetof(RA3AttachUpdateModuleData, m_ra3ParentDeath) },
+		{ "RA3ForbiddenDeathType", INI::parseIndexList, TheDeathNames, offsetof(RA3AttachUpdateModuleData, m_ra3ForbiddenDeath) },
+		{ "RA3NoDieIfStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3NoDieIfStatus) },
+		{ "RA3BounceFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceFrames) },
+		{ "RA3BounceAmount", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceAmount) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -289,6 +316,14 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	m_parent = parent->getID();
 	m_lastHitMine = FALSE;
 	setAttached(parent, TRUE);
+	// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 73B5E0 -> 7A9D30 at once -> 7980F0, then 73B7F0 -> 6F0860, E1) a parent it had not
+	// chosen (the Attach effect's): chosen now -- the leech list, 198, the bounce's timer 0 (ATTACH_ABSORB / ATTACH_FLAGS2) -- and its first
+	// bounce draw at once
+	if (!chosen)
+	{
+		ra3Select(parent);
+		ra3BounceStep();
+	}
 	// (rules 4, M-36; R39B-20, E1: 73B7F0) without TELEPORT it flies onto its parent (ra3Follow), it is not put there
 	if ((d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !ra3GateOn())
 		obj->setPosition(parent->getPosition());
@@ -313,6 +348,7 @@ void RA3AttachUpdate::detach( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
+	ra3Unregister(parent);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780, E1) off its parent's leech list
 	setAttached(parent && !parent->isDestroyed() ? parent : nullptr, FALSE);
 	m_parent = INVALID_ID;
 	// (rules 4, M-36; R39B-19 (6), E1 + E3: 7A9BE0; t22b-1 983 climbs from the next frame) one that flew onto its parent
@@ -348,6 +384,13 @@ UpdateSleepTime RA3AttachUpdate::update()
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9D30's start, E1) a death held off by NoDieIfStatusActive: once those are
+	// gone, kill(NORMAL)
+	if (m_ra3DieLater)
+		return ra3DieLaterStep();
+	// (R48B-1 3 / 4; 7A9D30 -> 7980F0 first, E1) a parent it was told to take (ra3Assign: TRANSFER_ON_REPLACE_SELF): 797AF0's assigned way
+	if (m_ra3Assigned != INVALID_ID)
+		ra3PickAssigned();
 	if (m_parent == INVALID_ID)
 	{
 		if (ra3ScanOn())	// (rules 4, M-36: the original's scan and approach; GGC_RA3_ATTACH_SCAN_OLD=1: as before)
@@ -386,6 +429,10 @@ UpdateSleepTime RA3AttachUpdate::update()
 				obj->getControllingPlayer()->getMoney()->deposit(amount);
 		}
 		// of its doing: it lets go; else (DIE_WHEN_PARENT_DIES_FROM_NOT_ME) it dies with it
+		// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 reason 0, E1) DIE_WHEN_DETACH_ALWAYS, or DIE_WHEN_PARENT_DIES_FROM_NOT_ME
+		// by its last hit's death (ParentDeathTypeToListenFor), not by whose hit it was
+		if (ra3Flags2On())
+			return ra3ParentGone(parent);
 		Bool mine = m_lastHitMine;
 		if (parent && parent->getBodyModule())
 			if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
@@ -404,6 +451,13 @@ UpdateSleepTime RA3AttachUpdate::update()
 		goOff(parent);
 		return UPDATE_SLEEP_FOREVER;
 	}
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9BE0 / 73BC40 reason 5, E1) its death ForbiddenParentStatusDieDeathType,
+	// unless NoDieIfStatusActive holds it off
+	if (ra3Flags2On() && (d->m_flags & RA3AttachUpdateModuleData::DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS) && parentHasForbiddenStatus(parent))
+	{
+		detach(parent);
+		return ra3AfterDetach(5);
+	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS) && parentHasForbiddenStatus(parent))
 	{
 		detach(parent);
@@ -411,6 +465,19 @@ UpdateSleepTime RA3AttachUpdate::update()
 		return UPDATE_SLEEP_FOREVER;
 	}
 	AIUpdateInterface *ai = obj->getAI();
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6 / 8; 7A9D30 / 73BC40, E1) unmanned (+620 & 0x20) and idle: reason 5 (dies with
+	// DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS, the terror drone in an emptied vehicle); a move order: 4 (DIE_WHEN_DETACH_ALWAYS only)
+	if (ra3Flags2On())
+	{
+		const Bool unmanned = (d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_UNMANNED) && parent->isDisabledByType(DISABLED_UNMANNED);
+		const Bool moved = (d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) && ai && ai->isMoving();
+		const Bool idle = (d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle();
+		if (unmanned || moved || idle)
+		{
+			detach(parent);
+			return ra3AfterDetach(unmanned ? 5 : moved ? 4 : 5);
+		}
+	}
 	if (((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_UNMANNED) && parent->isDisabledByType(DISABLED_UNMANNED)) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH) && ai && ai->isMoving()) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle()))
@@ -427,12 +494,12 @@ UpdateSleepTime RA3AttachUpdate::update()
 	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && parent->isContained())))
 	{
 		detach(parent);
-		return afterDetach();
+		return ra3AfterDetach(3);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40; STAND-IN: one reason for the three)
 	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED) && healed(parent) && !ra3ScanOn())
 	{
 		detach(parent);
-		return afterDetach();
+		return ra3AfterDetach(1);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40 reason 1, healed)
 	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE) && !ra3ScanOn())
 	{
@@ -441,21 +508,32 @@ UpdateSleepTime RA3AttachUpdate::update()
 		    (!(d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) || healed(parent)))
 		{
 			detach(parent);
-			return afterDetach();
+			return ra3AfterDetach(3);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40)
 		}
 	}
 	ra3Leech(parent);	// (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0 from 7A9D30, each update with its parent)
 	if (parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
 			m_lastHitMine = di->in.m_sourceID == obj->getID();
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) m_lastHitMine then says whether the parent's last hit's death is its
+	// ParentDeathTypeToListenFor (for a parent gone before its next look); the defect (7B7CA0)
+	if (ra3Flags2On())
+		ra3EachUpdate(parent);
 	// (rules 4, M-36; R39B-20 / R39B-36, E1 + E3: 73B7F0) without TELEPORT it keeps on its parent by its own flight
 	// (ra3Follow), it is not put there each frame (GGC_RA3_ATTACH_MOVEGATE_OLD)
 	if (ra3GateOn())
 		ra3Follow(parent);
 	else if (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT)
 	{
-		obj->setPosition(parent->getPosition());
-		obj->setOrientation(parent->getOrientation());
+		// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) the bounce, ParentStatusToCopy, then put on it when it moved
+		// and (TELEPORT_AND_ALIGN_WITH_PARENT only) its facing
+		if (ra3Flags2On())
+			ra3Stick(parent);
+		else
+		{
+			obj->setPosition(parent->getPosition());
+			obj->setOrientation(parent->getOrientation());
+		}
 	}
 	// (the terror drone keeps at its parent)
 	if (ai && ai->isIdle() && obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) &&
@@ -465,7 +543,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	if (ra3ScanOn() && ra3HealedDetach(parent))
 	{
 		detach(parent);
-		return afterDetach();
+		return ra3AfterDetach(1);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40 reason 1, healed)
 	}
 	return UPDATE_SLEEP_NONE;
 }
@@ -797,6 +875,7 @@ void RA3AttachUpdate::ra3Follow( Object *target )
 UpdateSleepTime RA3AttachUpdate::ra3LetGo( Object *target )
 {
 	claim(target, FALSE);
+	ra3Unregister(target);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780, E1)
 	m_goingTo = INVALID_ID;
 	m_ra3HasOrder = FALSE;
 	if (ra3GateOn())
@@ -887,6 +966,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 		claim(best, TRUE);
 		m_ra3HasOrder = FALSE;
 		m_ra3ChoseFrame = now;
+		ra3Select(best);	// OpenCNC (rules 4, E214 12-08, 9-2a: 7980F0, E1) the leech list, 198, the bounce's timer
 	}
 	Object *target = TheGameLogic->findObjectByID(m_goingTo);
 	AIUpdateInterface *ai = obj->getAI();
@@ -997,10 +1077,379 @@ Bool RA3AttachUpdate::trapKeepsOut( Object *container, const Object *rider )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a) the switches: ATTACH_ABSORB for the leech list, ATTACH_FLAGS2 for the other flags
+	(that one only with RA3Flags given) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3AbsorbOn()
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		   !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD")[0] == '1');
+}
+
+Bool RA3AttachUpdate::ra3Flags2On() const
+{
+	return getRA3AttachUpdateModuleData()->m_ra3HasFlags && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		   !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD")[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 7980F0, E1) the parent chosen: with LEECH_DAMAGE_FROM_PARENT on its leech list (765410:
+	not itself, not twice; ATTACH_ABSORB), with ABSORB_ALL_DAMAGE too status 198 ABSORBED_DAMAGE on (never off: 7A9BE0 leaves it, as the
+	original's); the bounce's timer 0 and the parent's team as of now (ATTACH_FLAGS2). STAND-IN: the parent's SecondaryDamageTracker's +0x34
+	(the drone's id) not kept (its reader E0) */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3Select( Object *target )
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	if (target == nullptr)
+		return;
+	if (d->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT) && ra3AbsorbOn())
+	{
+		RA3WeaponStatuses::ra3LeecherAdd(target, obj->getID());
+		if (d->ra3Bit(RA3AttachUpdateModuleData::RA3_ABSORB_ALL_DAMAGE))
+			RA3WeaponStatuses::set(obj, "ABSORBED_DAMAGE", TRUE);
+	}
+	if (ra3Flags2On())
+	{
+		m_ra3BounceTimer = 0;
+		m_ra3ParentTeam = target->getTeam() ? (UnsignedInt)target->getTeam()->getID() : 0;
+	}
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3att2] frame %u %u %s chooses %u %s (flags %08x)%s%s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (unsigned)target->getID(), target->getTemplate()->getName().str(), (unsigned)d->m_ra3Flags,
+			d->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT) && ra3AbsorbOn() ? " leeches" : "",
+			d->ra3Bit(RA3AttachUpdateModuleData::RA3_ABSORB_ALL_DAMAGE) && ra3AbsorbOn() ? " absorbs" : "");
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780 -> 74DC80, E1) off that parent's leech list (none: nothing) */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3Unregister( Object *parent )
+{
+	if (parent && getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT))
+		RA3WeaponStatuses::ra3LeecherRemove(parent, getObject()->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310 f 590-620 / 6F0B80 / 79EA10 / 78E360, E1): see the header. The hit is
+	the victim's as it came (before its armor); a leecher not there skipped; one whose DamageTypesToNotLeech has the hit's type or whose
+	DeathTypesToNotLeech its death skipped; one without 198 makes the hit delayed (+0x40 = 1.0 on the record: every one after it gets it
+	delayed too), delivered at the frame after next (STAND-IN: at its RA3WeaponStatuses update of frame f + 2; the original: f + 2's first
+	segment); one with 198 gets it (at once unless delayed) and the victim nothing more (no shield, no armor, no hit). A HEALING hit not
+	leeched (STAND-IN: the original's healing does not come through 7D2310's damage way, E0). The absorber dying of it: the rest is not given
+	back (the original's) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3LeechDamage( Object *victim, DamageInfo *damageInfo )
+{
+	const std::vector<ObjectID> *list = RA3WeaponStatuses::ra3Leechers(victim);
+	if (list == nullptr || list->empty() || damageInfo == nullptr || !ra3AbsorbOn())
+		return FALSE;
+	const DamageType type = damageInfo->in.m_damageType;
+	if (type == DAMAGE_UNRESISTABLE || type == DAMAGE_HEALING)
+		return FALSE;
+	const std::vector<ObjectID> ids = *list;	// (what a hit does may change the lists)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Bool delayed = FALSE;
+	for (ObjectID id : ids)
+	{
+		Object *drone = TheGameLogic->findObjectByID(id);
+		const RA3AttachUpdate *attach = drone ? of(drone) : nullptr;
+		if (attach == nullptr)
+			continue;
+		const RA3AttachUpdateModuleData *d = attach->getRA3AttachUpdateModuleData();
+		if (getDamageTypeFlag(d->m_ra3NotLeechDamage, type) || getDeathTypeFlag(d->m_ra3NotLeechDeath, damageInfo->in.m_deathType))
+			continue;
+		const Bool absorbs = RA3WeaponStatuses::isOn(drone, "ABSORBED_DAMAGE");
+		if (!absorbs)
+			delayed = TRUE;
+		if (ra3AttachLog())
+			fprintf(stderr, "[ra3leech] frame %u %u %s hit %.2f type %d death %d from %u -> %u %s %s %u\n", now, (unsigned)victim->getID(),
+				victim->getTemplate()->getName().str(), damageInfo->in.m_amount, (int)type, (int)damageInfo->in.m_deathType,
+				(unsigned)damageInfo->in.m_sourceID, (unsigned)drone->getID(), drone->getTemplate()->getName().str(),
+				delayed ? "due" : "now", delayed ? now + 2 : now);
+		if (delayed)
+			RA3WeaponStatuses::ra3LeechQueue(drone, damageInfo->in, now + 2);
+		else
+		{
+			DamageInfo copy;
+			copy.in = damageInfo->in;
+			drone->attemptDamage(&copy);
+		}
+		if (absorbs)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 / 7A9BE0, E1) whether it dies at this detach (reason 0 the parent gone
+	or dead, 1 healed, 3 out of its master's range / inside something (STAND-IN: the original's number E0), 4 a move order, 5 a
+	ForbiddenParentStatus / idle / unmanned): DIE_WHEN_DETACH_ALWAYS any; 0 with DIE_WHEN_PARENT_DIES_FROM_NOT_ME unless its last hit's death
+	was ParentDeathTypeToListenFor (listened); 1 with DIE_WHEN_DETACH_FROM_PARENT_HEAL; 5 with DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS, its death
+	ForbiddenParentStatusDieDeathType (the rest NORMAL); one of NoDieIfStatusActive on: held off (ra3DieLaterStep). Not dying: afterDetach.
+	Without ATTACH_FLAGS2: afterDetach, as before */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AttachUpdate::ra3AfterDetach( Int reason, Bool listened )
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	if (!ra3Flags2On() || obj->isEffectivelyDead())
+		return afterDetach();
+	const Bool dies = d->ra3Bit(RA3AttachUpdateModuleData::RA3_DIE_WHEN_DETACH_ALWAYS) ||
+		(reason == 0 && d->ra3Bit(RA3AttachUpdateModuleData::RA3_DIE_WHEN_PARENT_DIES_FROM_NOT_ME) && !listened) ||
+		((reason == 1 || reason == 2) && d->ra3Bit(RA3AttachUpdateModuleData::RA3_DIE_WHEN_DETACH_FROM_PARENT_HEAL)) ||
+		(reason == 5 && d->ra3Bit(RA3AttachUpdateModuleData::RA3_DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS));
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3att2] frame %u %u %s detached (reason %d%s): %s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (int)reason, listened ? ", the death listened for" : "",
+			!dies ? "lives" : ra3NoDie() ? "dies later (NoDieIfStatusActive)" : "dies");
+	if (!dies)
+		return afterDetach();
+	if (ra3NoDie())
+	{
+		m_ra3DieLater = TRUE;
+		return UPDATE_SLEEP_NONE;
+	}
+	obj->kill(DAMAGE_UNRESISTABLE, reason == 5 ? (DeathType)d->m_ra3ForbiddenDeath : DEATH_NORMAL);
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) the parent gone or dead: its last hit's death (or, gone, as last seen: m_lastHitMine,
+	ra3EachUpdate's) against ParentDeathTypeToListenFor; detached; reason 0 */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AttachUpdate::ra3ParentGone( Object *parent )
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Bool listened = m_lastHitMine;
+	if (parent && parent->getBodyModule())
+		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
+			listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
+	detach(parent);
+	return ra3AfterDetach(0, listened);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E214, ATTACH_FLAGS2) one of NoDieIfStatusActive on it */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3NoDie() const
+{
+	for (const AsciiString &st : getRA3AttachUpdateModuleData()->m_ra3NoDieIfStatus)
+		if (hasStatus(getObject(), st))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9D30's start, E1) a death held off: each frame till none of
+	NoDieIfStatusActive is on, then kill(NORMAL) */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AttachUpdate::ra3DieLaterStep()
+{
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+	{
+		m_ra3DieLater = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	if (ra3NoDie())
+		return UPDATE_SLEEP_NONE;
+	m_ra3DieLater = FALSE;
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3att2] frame %u %u %s dies (held off till now)\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str());
+	obj->kill();
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 6F0860, E1) ADD_BOUNCE_TO_PARENT, once a frame (STICK_TO_PARENT's follow):
+	its timer not 0: one less; 0: BounceTimeout's frames again and one logic draw Random(0, 2 pi) (600B10) -- the terror drone's 0.5 s: a
+	draw every 8 frames, the first at its choice. STAND-IN: the draw's angle and BounceAmount for the parent's drawable (51AEB0) not used:
+	no bounce drawn. GGC_RA3_ATTACH_BOUNCE_OLD=1 (the coordinator 12-08: FLAGS2's sub-switch): no draw, the rest of FLAGS2 as new */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3BounceStep()
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	if (!d->ra3Bit(RA3AttachUpdateModuleData::RA3_ADD_BOUNCE_TO_PARENT) || !(d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) ||
+		!ra3Flags2On() || (GGC_LOGIC_ENV("GGC_RA3_ATTACH_BOUNCE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_BOUNCE_OLD")[0] == '1'))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3BounceFrame == now + 1)
+		return;
+	m_ra3BounceFrame = now + 1;
+	if (m_ra3BounceTimer != 0)
+	{
+		--m_ra3BounceTimer;
+		return;
+	}
+	m_ra3BounceTimer = d->m_ra3BounceFrames;
+	const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3att2] frame %u %u %s bounce draw %.4f (next in %u)\n", now, (unsigned)getObject()->getID(),
+			getObject()->getTemplate()->getName().str(), angle, (unsigned)d->m_ra3BounceFrames + 1);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) ParentStatusToCopy: the parent has it -> on, has it not -> off */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3CopyStatus( Object *parent )
+{
+	Object *obj = getObject();
+	for (const AsciiString &st : getRA3AttachUpdateModuleData()->m_ra3ParentStatusToCopy)
+	{
+		const Bool on = hasStatus(parent, st);
+		if (on != hasStatus(obj, st))
+			setStatus(obj, st, on);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) STICK_TO_PARENT put on its parent (TELEPORT; GGC_RA3_ATTACH_MOVEGATE_OLD
+	=1 every STICK_TO_PARENT one): the bounce, ParentStatusToCopy, then when its place is not the parent's or (TELEPORT_AND_ALIGN_WITH_PARENT)
+	its facing is off (dot < 0.99): put there, with TELEPORT_AND_ALIGN_WITH_PARENT facing as the parent (the others keep their own). STAND-IN:
+	the point (70D990) the parent's position, as before */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3Stick( Object *parent )
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	ra3BounceStep();
+	ra3CopyStatus(parent);
+	const Coord3D *at = parent->getPosition(), *me = obj->getPosition();
+	const Bool moved = at->x != me->x || at->y != me->y || at->z != me->z;
+	const Bool align = d->ra3Bit(RA3AttachUpdateModuleData::RA3_TELEPORT_AND_ALIGN_WITH_PARENT);
+	Bool turn = FALSE;
+	if (align)
+	{
+		const Coord3D *a = obj->getUnitDirectionVector2D(), *b = parent->getUnitDirectionVector2D();
+		turn = a->x * b->x + a->y * b->y < 0.99f;
+	}
+	if (moved || turn)
+	{
+		obj->setPosition(at);
+		if (align)
+			obj->setOrientation(parent->getOrientation());
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) each update with its parent: m_lastHitMine = the parent's last hit's death is its
+	ParentDeathTypeToListenFor; (R48B-2 8; 7AEDB0 -> 7B7CA0, E1) the parent's team changed: with DEFECT_WHEN_PARENT_DEFECTS it goes with it.
+	STAND-IN: the original forwards the parent's change at once; ours sees it at its next update and takes the team (setTeam) */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3EachUpdate( Object *parent )
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	if (parent->getBodyModule())
+		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
+			m_lastHitMine = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
+	Team *team = parent->getTeam();
+	const UnsignedInt id = team ? (UnsignedInt)team->getID() : 0;
+	if (id == m_ra3ParentTeam)
+		return;
+	const Bool first = m_ra3ParentTeam == 0;
+	m_ra3ParentTeam = id;
+	if (first || team == nullptr || !d->ra3Bit(RA3AttachUpdateModuleData::RA3_DEFECT_WHEN_PARENT_DEFECTS) || obj->getTeam() == team)
+		return;
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3att2] frame %u %u %s defects with %u %s\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (unsigned)parent->getID(), parent->getTemplate()->getName().str());
+	obj->setTeam(team);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1): see the header */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3Assign( Object *target )
+{
+	if (target == nullptr)
+		return;
+	m_ra3Assigned = target->getID();
+	claim(target, TRUE);
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	if (ra3AttachLog())
+		fprintf(stderr, "[ra3att2] frame %u %u %s told to take %u %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+			getObject()->getTemplate()->getName().str(), (unsigned)target->getID(), target->getTemplate()->getName().str());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 3 / 4; 797AF0's assigned way, then 7980F0, E1) the parent it was told to take (+0x30): gone ->
+	forgotten; its present one, or its Filter turns it down -> nothing (kept); dead, SAME_PLAYER_ONLY not its player's, a ForbiddenParentStatus,
+	inside something (UNCONTAINED_ONLY), itself idle (DETACH_WHEN_IDLE), out of Range of its master in 3D (DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE)
+	or whole (PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) -> forgotten; else taken: its parent (attached: the old one not let go, its statuses and
+	the "attached" kept, the new one without ParentStatusAttached -- the original's B-ASL-3) or the one it goes to, ParentStatus on, chosen
+	(ra3Select), the frame. ONE_ATTACH_PER_PARENT not looked at. +0x30 kept after (797AF0 then says "its present one") */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3PickAssigned()
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	Object *t = TheGameLogic->findObjectByID(m_ra3Assigned);
+	if (t == nullptr)
+	{
+		m_ra3Assigned = INVALID_ID;
+		return;
+	}
+	const ObjectID current = m_parent != INVALID_ID ? m_parent : m_goingTo;
+	if (t->getID() == current)
+		return;
+	if (d->m_filter.isSet() && !d->m_filter.matches(t, obj))
+		return;
+	AIUpdateInterface *ai = obj->getAI();
+	Bool ok = !t->isEffectivelyDead() && !parentHasForbiddenStatus(t) &&
+		!(d->ra3Bit(RA3AttachUpdateModuleData::RA3_SAME_PLAYER_ONLY) && t->getControllingPlayer() != obj->getControllingPlayer()) &&
+		!((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && t->isContained()) &&
+		!((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle());
+	if (ok && (d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE))
+	{
+		const Coord3D *a = scanCenter()->getPosition(), *b = t->getPosition();
+		const Real dx = a->x - b->x, dy = a->y - b->y, dz = a->z - b->z;
+		ok = sqrtf(dx * dx + dy * dy + dz * dz) <= d->m_range;
+	}
+	if (ok && (d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH))
+		ok = healthRatio(t) < 1.0f;
+	if (!ok)
+	{
+		m_ra3Assigned = INVALID_ID;
+		return;
+	}
+	if (m_parent != INVALID_ID)
+		m_parent = t->getID();
+	else
+		m_goingTo = t->getID();
+	claim(t, TRUE);
+	ra3Select(t);
+	m_ra3ChoseFrame = TheGameLogic->getFrame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1): see the header */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3TransferOnReplace( Object *oldObj, Object *newObj )
+{
+	if (oldObj == nullptr || newObj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		RA3AttachUpdate *attach = of(o);
+		if (attach == nullptr || attach->m_parent != oldObj->getID() || o->isEffectivelyDead() ||
+			!attach->getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_TRANSFER_ON_REPLACE_SELF) || !attach->ra3Flags2On())
+			continue;
+		attach->ra3Assign(newObj);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::onDelete()
 {
 	// (its parent's statuses, if it goes while attached; its mark on the one it was going to)
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB) off its parent's leech list (gone without its detach)
+	if (m_parent != INVALID_ID)
+		ra3Unregister(TheGameLogic->findObjectByID(m_parent));
 	if (m_parent != INVALID_ID)
 		if (Object *parent = TheGameLogic->findObjectByID(m_parent))
 		{
@@ -1029,11 +1478,13 @@ void RA3AttachUpdate::crc( Xfer *xfer )
 	* 1: Initial version: the parent, whether its last damage was ours
 	* 2: (R6.6 (3)) the parent it goes to, when it looks again
 	* 3: (multi-game 1.3.17c2) a booby trap someone would get past
-	* 4: (rules 4, M-36) its last follow order's point, the frame it chose its parent */
+	* 4: (rules 4, M-36) its last follow order's point, the frame it chose its parent
+	* 5: (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) the parent it was told to take, the bounce's timer and frame, a death held off, its
+	*    parent's team */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;	// OpenCNC (rules 4, E214 12-08, 9-2a: 5)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1051,6 +1502,14 @@ void RA3AttachUpdate::xfer( Xfer *xfer )
 		xfer->xferCoord3D( &m_ra3LastOrder );
 		xfer->xferBool( &m_ra3HasOrder );
 		xfer->xferUnsignedInt( &m_ra3ChoseFrame );
+	}
+	if (version >= 5)	// OpenCNC (rules 4, E214 12-08, 9-2a)
+	{
+		xfer->xferObjectID( &m_ra3Assigned );
+		xfer->xferUnsignedInt( &m_ra3BounceTimer );
+		xfer->xferUnsignedInt( &m_ra3BounceFrame );
+		xfer->xferBool( &m_ra3DieLater );
+		xfer->xferUnsignedInt( &m_ra3ParentTeam );
 	}
 }
 

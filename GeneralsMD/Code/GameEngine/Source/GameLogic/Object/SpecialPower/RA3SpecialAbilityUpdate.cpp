@@ -48,6 +48,7 @@
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: TRANSFER_ON_REPLACE_SELF)
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
@@ -1598,6 +1599,9 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 			if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
 				cq->cancelAll();
 	}
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1) its attachments with TRANSFER_ON_REPLACE_SELF (the
+	// chrono marker, the vision observer, the kickback helper) told to take the new object. GGC_RA3_ATTACH_FLAGS2_OLD=1: nothing
+	RA3AttachUpdate::ra3TransferOnReplace(obj, n);
 	TheGameLogic->destroyObject(obj);
 	if (structure)
 	{

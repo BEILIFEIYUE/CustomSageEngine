@@ -79,6 +79,19 @@
 //     PreventEnteringStatusOnParent = BOOBY_TRAP_EXPLODE
 //     AllowTriggerOnAllies = Yes
 //   End
+//
+// OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a: R48B-2 att48, E1 + E2) Red Alert 3's other flags, by the XSD's bits (RA3Flags, the
+// importer's): LEECH_DAMAGE_FROM_PARENT (16) / ABSORB_ALL_DAMAGE (22) -- the parent's leech list, its hits copied to the attachment two
+// frames later or taken by it whole (GGC_RA3_ATTACH_ABSORB_OLD); DIE_WHEN_DETACH_ALWAYS (13), DIE_WHEN_DETACH_FROM_PARENT_HEAL (14),
+// ParentDeathTypeToListenFor (15), ForbiddenParentStatusDieDeathType (23), NoDieIfStatusActive, TELEPORT_AND_ALIGN_WITH_PARENT (18),
+// ADD_BOUNCE_TO_PARENT (20), TRANSFER_ON_REPLACE_SELF (21), DEFECT_WHEN_PARENT_DEFECTS (24), ParentStatusToCopy (GGC_RA3_ATTACH_FLAGS2_OLD).
+//
+//   Behavior = RA3AttachUpdate ModuleTag_RA3Attach
+//     ...
+//     RA3Flags = 21602352
+//     RA3NotLeechDamage = NONE +CRUSH +UNRESISTABLE
+//     RA3NotLeechDeath = NONE +DETONATED
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -86,6 +99,7 @@
 #include "Common/ModelState.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/Damage.h"	// OpenCNC (rules 4, E214 12-08, 9-2a) the leech's damage / death masks
 
 #include <vector>
 
@@ -152,8 +166,35 @@ public:
 	std::vector<AsciiString> m_fireConditionsOnParent;
 	std::vector<AsciiString> m_preventEnteringStatusOnParent;
 	Bool m_allowTriggerOnAllies = FALSE;
+	/// OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 1, E2) Red Alert 3's Flags by the XSD's bits (data +264; RA3Flags, the
+	/// importer's: read only by GGC_RA3_ATTACH_ABSORB_OLD's / GGC_RA3_ATTACH_FLAGS2_OLD's new ways)
+	enum RA3Bit
+	{
+		RA3_SAME_PLAYER_ONLY = 2,
+		RA3_DIE_WHEN_DETACH_ALWAYS = 13,
+		RA3_DIE_WHEN_DETACH_FROM_PARENT_HEAL = 14,
+		RA3_DIE_WHEN_PARENT_DIES_FROM_NOT_ME = 15,
+		RA3_LEECH_DAMAGE_FROM_PARENT = 16,
+		RA3_TELEPORT_AND_ALIGN_WITH_PARENT = 18,
+		RA3_ADD_BOUNCE_TO_PARENT = 20,
+		RA3_TRANSFER_ON_REPLACE_SELF = 21,
+		RA3_ABSORB_ALL_DAMAGE = 22,
+		RA3_DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS = 23,
+		RA3_DEFECT_WHEN_PARENT_DEFECTS = 24,
+	};
+	UnsignedInt m_ra3Flags = 0;           ///< (E214) RA3Flags
+	Bool m_ra3HasFlags = FALSE;           ///< (E214) RA3Flags given (Red Alert 3 / Uprising, a switch of 9-2a unset at the import)
+	DamageTypeFlags m_ra3NotLeechDamage;  ///< (E214, ABSORB: data +312) DamageTypesToNotLeech
+	DeathTypeFlags m_ra3NotLeechDeath = 0;    ///< (E214, ABSORB: data +316) DeathTypesToNotLeech
+	std::vector<AsciiString> m_ra3ParentStatusToCopy;   ///< (E214, FLAGS2: data +208) ParentStatusToCopy
+	Int m_ra3ParentDeath = -1;            ///< (E214, FLAGS2: data +268) ParentDeathTypeToListenFor (-1: ALL, or none of the engine's)
+	Int m_ra3ForbiddenDeath = 0;          ///< (E214, FLAGS2: data +320) ForbiddenParentStatusDieDeathType (DEATH_NORMAL)
+	std::vector<AsciiString> m_ra3NoDieIfStatus;    ///< (E214, FLAGS2: data +272) NoDieIfStatusActive
+	UnsignedInt m_ra3BounceFrames = 4;    ///< (E214, FLAGS2: data +308) trunc(BounceTimeout x 15) (the XSD's 0.33 s: 4)
+	Real m_ra3BounceAmount = 0.2f;        ///< (E214, FLAGS2: data +304) BounceAmount (the drawable's; not drawn)
 
 	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
+	Bool ra3Bit(Int bit) const { return ((m_ra3Flags >> bit) & 1u) != 0; }	///< (E214) one of RA3Flags' bits
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -184,6 +225,18 @@ public:
 	/// (multi-game 1.3.17c2) whether a booby trap on that container keeps the rider out (it goes off: the trap's status on
 	/// the container); FALSE at once for a container without BOOBY_TRAPPED
 	static Bool trapKeepsOut(Object *container, const Object *rider);
+	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310's first step, E1) Object::attemptDamage's first: the victim's leech
+	/// list (RA3WeaponStatuses::ra3Leechers) in order; TRUE: an absorber took the hit (the victim takes nothing). FALSE at once without a list
+	/// or with GGC_RA3_ATTACH_ABSORB_OLD=1
+	static Bool ra3LeechDamage(Object *victim, DamageInfo *damageInfo);
+	static Bool ra3AbsorbOn();	///< (E214) a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_ABSORB_OLD not 1
+	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
+	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign; STAND-IN: found in the object list's order, ours has no parent's list)
+	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
+	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
+	/// taken at its next update (ra3PickAssigned). STAND-IN: one without a parent is not run at once, woken
+	void ra3Assign(Object *target);
+	Bool ra3Flags2On() const;	///< (E214) RA3Flags given, a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_FLAGS2_OLD not 1
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
@@ -213,6 +266,19 @@ private:
 	Bool allows(const Object *who) const;
 	Bool setOffBy(const Object *parent) const;
 	void goOff(Object *parent);
+	// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2) the choice's part (7980F0), the leech list's out (76F780), the death at a detach (73BC40),
+	// the follow's part (73B7F0 / 6F0860), the assigned parent (797AF0), the defect (7B7CA0)
+	void ra3Select(Object *target);
+	void ra3Unregister(Object *parent);
+	UpdateSleepTime ra3AfterDetach(Int reason, Bool listened = FALSE);
+	UpdateSleepTime ra3ParentGone(Object *parent);
+	UpdateSleepTime ra3DieLaterStep();
+	Bool ra3NoDie() const;
+	void ra3BounceStep();
+	void ra3CopyStatus(Object *parent);
+	void ra3Stick(Object *parent);
+	void ra3EachUpdate(Object *parent);
+	void ra3PickAssigned();
 
 	ObjectID m_parent;
 	Bool m_lastHitMine;         ///< the parent's last damage was its own (as of the last frame)
@@ -222,4 +288,10 @@ private:
 	Coord3D m_ra3LastOrder;     ///< (rules 4, M-36: 73B7F0's +0x38) where its last follow order sent it
 	Bool m_ra3HasOrder;         ///< (rules 4, M-36) m_ra3LastOrder holds one (else its AI's goal is taken)
 	UnsignedInt m_ra3ChoseFrame; ///< (rules 4, M-36: 7980F0's +0x48) the frame it chose its parent
+	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) (saved, version 5)
+	ObjectID m_ra3Assigned = INVALID_ID;  ///< (73B5E0's +0x30) the parent it was told to take (ra3Assign)
+	UnsignedInt m_ra3BounceTimer = 0;     ///< (6F0860's +0x44) the bounce's frames left
+	UnsignedInt m_ra3BounceFrame = 0;     ///< the frame + 1 of its last bounce step (one a frame)
+	Bool m_ra3DieLater = FALSE;           ///< (73BC40's +0x4D) a death NoDieIfStatusActive holds off
+	UnsignedInt m_ra3ParentTeam = 0;      ///< (7B7CA0) its parent's team id as last seen (0: none yet)
 };

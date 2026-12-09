@@ -1,0 +1,36 @@
+# irradiate_parentdie (E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 6, 7A9BE0 / 73BC40, E1; the data E2; diag/e214/dl/s_attach.py;
+# GGC_RA3_ATTACH_FLAGS2_OLD): Irradiate Target's damage dealer (IrradiatedTargetDamageDealer: AttachUpdate TELEPORT STICK_TO_PARENT
+# DIE_WHEN_DETACH_ALWAYS DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS, ParentStatusToCopy AIRBORNE_TARGET; no lifetime of its own) on a Hammer tank
+# v1 (as ui_irradiate.txt). v1 killed at 40: the dealer lets go at its next update and dies with it (DIE_WHEN_DETACH_ALWAYS: reason 0,
+# NORMAL), its SlowDeath's ground death (Weapon_IrradiatedTargetDieOneShot, OCL_IrradiatedTargetDie: a DesolatorField_IrradiatedTargetDeath)
+# -- the HEAD: it stayed (attached to nothing) to the game's end. Its facing is its own (no TELEPORT_AND_ALIGN_WITH_PARENT; the HEAD took
+# v1's each frame): v1 turned at 20 (89 at 30), the dealer's facing 0 (the HEAD: 89; e214ac2).
+# The process: GGC_RA3_ATTACH_LOG=1's [ra3att2] "detached (reason 0): dies" line at logic frame 43 (= 41 here, the frame after v1's death; e214ac2).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Japan
+0: anchor at 1520 1980
+0: spawn v1 me SovietAntiVehicleVehicleTech1 near start 300 300 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 720
+2: protocol PlayerTech_Soviet_CrushPuppies
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+3: protocol PlayerTech_Soviet_IrradiateTarget
+8: expect spellbook canuse RA3_SpecialPower_IrradiateTarget
+10: spellbook uiability RA3_SpecialPower_IrradiateTarget v1
+every 5: report v1 dd
+15: expect objects IrradiatedTargetDamageDealer = 1
+15: find dd IrradiatedTargetDamageDealer near v1 0 0
+15: expect v1 status IRRADIATED
+20: v1 move near v1 0 200
+30: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD expect dd facing = 0
+30: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect dd facing = 89
+40: v1 kill
+40: expect dd alive
+41: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD expect dd dead
+41: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect dd alive
+50: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD expect objects DesolatorField_IrradiatedTargetDeath = 1
+50: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect dd alive
+50: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect objects DesolatorField_IrradiatedTargetDeath = 0
+60: quit
