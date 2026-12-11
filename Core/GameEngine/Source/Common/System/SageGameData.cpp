@@ -313,6 +313,19 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		// (Player::onPowerBrownOutChange); a key of its own, nothing else written changes
 		if (!cc4 && !pt.getBool("PowerOutageTurnsOffRadar", true))
 			s += "  RA3PowerOutageKeepsRadar = Yes\n";
+		// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e FACTION_UPGRADE: R48C-25 / UG-5, mix48 (d)) its InitialUpgrade list (+0x7C count /
+		// +0x80 array, 46DFF1 -> 43EC30, E2; the original's player init 855790 gives each, 84D7C0(player, upgrade, 2, 0), E2 + E1): one
+		// "RA3InitialUpgrade = <the engine's upgrade>" each, read under rules 4 only (Player.cpp ra3InitialUpgrades); Red Alert 3, Uprising; a
+		// key of its own, nothing else written changes
+		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+			for (uint32_t off : pt.valueList("InitialUpgrade"))
+			{
+				const Asset *up = find ? find("UpgradeTemplate", refId(*pa, off, "UpgradeTemplate")) : nullptr;
+				if (up)
+					s += "  RA3InitialUpgrade = " + definitionPrefix() + up->instanceName() + "\n";
+				else
+					out.notes.push_back(std::string(f.engine) + ": an initial upgrade is not loaded");
+			}
 		// (its StartingMoney: the multiplayer default below; R7.7: not the faction's own, so that a skirmish's starting
 		// money, the game's, is what the players get, as in Red Alert 3)
 		const std::vector<TokenObject> money = pt.list("StartingMoney");

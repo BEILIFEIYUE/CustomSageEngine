@@ -357,6 +357,34 @@ Player::Player( Int playerIndex )
 
 }
 
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e FACTION_UPGRADE: R48C-25 / UG-5, r48_result_C-cont 9 (d): the original's player
+/// init by its template 855790 gives each InitialUpgrade of the PlayerTemplate (+0x7C / +0x80) at 855EC5..855EED by 84D7C0(player, upgrade,
+/// 2, 0), E2 + E1) a Red Alert 3 player of rules 4 gets its template's initial upgrades (RA3InitialUpgrade: Upgrade_AlliesFaction /
+/// SovietFaction / JapanFaction) completed at its start: the ModelConditionUpgrades waiting for them run on its objects as they are made
+/// (Object's updateUpgradeModules: the other factions' infantry looks, USER_8 / USER_9; the civilian and tech buildings' flags, USER_1 / 2
+/// / 3, of a building it owns from its start). Upgrade_AllFactionUpgrade (the logic message 560, sent only with the special edition content
+/// switch on, 60C2B0) not given: STAND-IN (no such switch here; none in our original replays). GGC_RA3_FACTION_UPGRADE_OLD=1: none, as
+/// before. Generals' shared file: m_ra3Only and ra3Rules4Game asked here. Prints (GGC_RA3_ASSIST_LOG=1): [factionupgrade]
+static void ra3InitialUpgrades( Player *p, const PlayerTemplate *pt )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FACTION_UPGRADE_OLD");
+	if( pt == nullptr || TheUpgradeCenter == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() ||
+		( old != nullptr && old[0] == '1' ) )
+		return;
+	static const Bool log = getenv("GGC_RA3_ASSIST_LOG") != nullptr && getenv("GGC_RA3_ASSIST_LOG")[0] == '1';
+	for( const AsciiString &name : pt->getRA3InitialUpgrades() )
+	{
+		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade( name );
+		const Bool given = u != nullptr && u->getUpgradeType() == UPGRADE_TYPE_PLAYER;
+		if( given )
+			p->addUpgrade( u, UPGRADE_STATUS_COMPLETE );
+		if( log || !given )
+			fprintf( stderr, "[factionupgrade] player %d (%s): %s %s\n", (int)p->getPlayerIndex(), pt->getSide().str(), name.str(),
+				given ? "given at its start" : "NOT given (no such player upgrade)" );
+	}
+}
+
 //=============================================================================
 void Player::init(const PlayerTemplate* pt)
 {
@@ -511,6 +539,9 @@ void Player::init(const PlayerTemplate* pt)
 	//Always off at the beginning of a game! Only GameLogic::update has
 	//the power to turn it on. Don't want to cause desyncs!
 	m_logicalRetaliationModeEnabled = FALSE;
+
+	// OpenCNC (rules 4, E220 12-08, 10'-e FACTION_UPGRADE: R48C-25) the template's initial upgrades, as the original's player init (855790)
+	ra3InitialUpgrades( this, pt );
 }
 
 //=============================================================================

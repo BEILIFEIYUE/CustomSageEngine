@@ -453,6 +453,8 @@ public:
 	bool run(const Asset &go);
 	/// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) one projectile object alone, as a weapon's ProjectileNugget makes it (importProjectile)
 	bool runProjectile(const Asset &go) { return !projectile(go).empty(); }
+	/// OpenCNC (rules 4, E220 12-08, 10'-e WEAPON_NONUGGET) one weapon alone (importWeapon)
+	bool runWeapon(const Asset &w) { return !weapon(w, 0).empty(); }
 
 private:
 	/// (R11.1) while an object's definition is made, what is left out is its (ImportResult::skippedOwners)
@@ -2746,6 +2748,8 @@ static std::string ra3TruncatedMs(float seconds, int minFrames);
 void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
 // OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48C-7) a LifetimeUpdate dying NONE as the original's (defined below)
 void ra3LifetimeNoneLine(std::string &out, int deathType);
+// OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9) a disguise's StealthUpdate without a transition (defined below)
+void ra3DisguiseInstantLine(std::string &out);
 // OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET) a SpecialPower module's IdleWhenStartingPower (defined below)
 void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m);
 // OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL / ASSIGN_SLAVES) a SpawnBehavior's kill keys; whether AssignSlavesTargetObjectSpecialPower is
@@ -4584,6 +4588,21 @@ void ra3LifetimeNoneLine(std::string &out, int deathType)
 		return;
 	if (deathType <= 0)	// not written (-1) or NONE (0)
 		out += "    RA3LifetimeDeathNone = Yes\n";
+}
+
+/// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e DISGUISE_INSTANT: R48C-9, cst48 (e); DisguiseTransitionTime's hash nowhere in .text,
+/// E2; SpecialDisguiseUpdate overrides the special power base's +0x5C 76B540 (the opacity while it unpacks: drawn only) and +0x6C 7CA0D0 (the
+/// trigger frame: the target's template, colour and tint taken, OnDisguiseAs sent), E1 sm27) a Red Alert 3 disguise has no transition:
+/// RA3DisguiseInstant = Yes on its StealthUpdate, read under rules 4 (StealthUpdate::ra3DisguiseInstantOn, GGC_RA3_DISGUISE_INSTANT_OLD); the
+/// transition times stay written (the HEAD's way, =1, rules 3). Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3DisguiseInstantLine(std::string &out)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	out += "    RA3DisguiseInstant = Yes\n";
 }
 
 /// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; R46B-17, 76B600 E1) a SpecialPower module's IdleWhenStartingPower (the
@@ -7785,6 +7804,7 @@ std::string Importer::object(const Asset &go)
 				// (rules 4, E88 11-29, R41C-7) the GameObject's ReinvisibilityDelay (+0x16C, 0.5 s; read under rules 4 only)
 				behaviors += "    RA3ReinvisibilityDelay = " + num(t.getFloat("ReinvisibilityDelay", 0.5f)) + "\n";
 				behaviors += "    DisguiseTransitionTime = 500\n    DisguiseRevealTransitionTime = 500\n";
+				ra3DisguiseInstantLine(behaviors);	// (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9, no transition)
 				if (const Asset *fx = ref(m, "DisguiseFX", "FXList"))
 					behaviors += "    DisguiseFX = " + fxList(*fx) + "\n";
 				behaviors += "    FriendlyOpacityMin = " + num(roundf(std::max(m.getFloat("OpacityTarget", 0.5f), 0.2f) * 100)) + "%\n";
@@ -10287,6 +10307,14 @@ bool importProjectile(const Asset &projectile, const ImportOptions &options, std
 {
 	Importer imp(options, done, out);
 	out.ok = imp.runProjectile(projectile);
+	return out.ok;
+}
+
+/// OpenCNC (rules 4, E220 12-08, 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1) one weapon alone and what it uses (SageObjectImport.h)
+bool importWeapon(const Asset &weapon, const ImportOptions &options, std::set<std::string> &done, ImportResult &out)
+{
+	Importer imp(options, done, out);
+	out.ok = imp.runWeapon(weapon);
 	return out.ok;
 }
 

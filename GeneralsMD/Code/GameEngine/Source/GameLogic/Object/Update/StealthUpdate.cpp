@@ -89,6 +89,7 @@ StealthUpdateModuleData::StealthUpdateModuleData()
     m_grantedBySpecialPower = FALSE;
     m_grantKeptOnCommands = FALSE;
     m_ra3ReinvisibilityDelay = -1.0f;
+    m_ra3DisguiseInstant = FALSE;	// OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT)
 }
 
 
@@ -125,6 +126,8 @@ void StealthUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
     { "GrantKeptOnCommands",          INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantKeptOnCommands ) },
     // OpenCNC (rules 4, E88 11-29, R41C-7) the GameObject's ReinvisibilityDelay in seconds (the Red Alert 3 import's; unset: none)
     { "RA3ReinvisibilityDelay",       INI::parseReal,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3ReinvisibilityDelay ) },
+    // OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9) a Red Alert 3 disguise (the importer's: SpecialDisguiseUpdate), no transition
+    { "RA3DisguiseInstant",           INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3DisguiseInstant ) },
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -229,6 +232,45 @@ void StealthUpdate::ra3NoteSeen()
 Bool StealthUpdate::ra3ReinvisWaits() const
 {
 	return ra3ReinvisOn() && TheGameLogic->getFrame() < m_ra3ReinvisFrame;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e DISGUISE_INSTANT: R48C-9, claude_docs/r48_result_C.md 2 (e); DisguiseTransitionTime's
+	* hash nowhere in .text (E2: no transition field, nor a reveal one in the XSD); SpecialDisguiseUpdate overrides only the special power base's
+	* +0x5C 76B540 (the opacity while it unpacks, drawn only) and +0x6C 7CA0D0: in the trigger frame the target's template, colour and tint taken,
+	* OnDisguiseAs sent, E1 sm27) a Red Alert 3 disguise (RA3DisguiseInstant, the importer's) has no transition under rules 4: taken on in
+	* the frame it is asked (ra3DisguiseNow). Taking it off stays Generals' reveal transition: STAND-IN (the original's undisguise path E0,
+	* IDA E220-IDA-2). Not while it dies or is destroyed (an AI state's exit there: the drawable is not made anew; the Generals transition
+	* then, which never ends). GGC_RA3_DISGUISE_INSTANT_OLD=1: Generals' 500 ms transition, as before */
+//-------------------------------------------------------------------------------------------------
+Bool StealthUpdate::ra3DisguiseInstantOn() const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DISGUISE_INSTANT_OLD");
+	const Object *self = getObject();
+	return getStealthUpdateModuleData()->m_ra3DisguiseInstant && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!( v != nullptr && v[0] == '1' ) && !self->isEffectivelyDead() && !self->testStatus( OBJECT_STATUS_DESTROYED );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E220 12-08, DISGUISE_INSTANT) what update's transition does at its half-way point (changeVisualDisguise: the drawable made anew, DISGUISED
+	* and its model condition, OnDisguiseAs, the sound and FX; only with a drawable, as there) and its last frame's opacity, now (taking it
+	* on only: the reveal keeps its transition, STAND-IN). Prints (GGC_RA3_DISGUISE_LOG=1): [ra3disguise] "disguised now" */
+//-------------------------------------------------------------------------------------------------
+void StealthUpdate::ra3DisguiseNow()
+{
+	Object *self = getObject();
+	m_disguiseTransitionFrames = 0;
+	m_disguiseHalfpointReached = true;
+	if( self->getDrawable() )
+	{
+		changeVisualDisguise();
+		if( Drawable *draw = self->getDrawable() )
+			draw->setEffectiveOpacity( 1.0f, 1.0f );
+	}
+	static const Bool log = getenv("GGC_RA3_DISGUISE_LOG") != nullptr && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+	if( log )
+		fprintf( stderr, "[ra3disguise] f%u %s %u: disguised now (no transition)%s\n", (unsigned)TheGameLogic->getFrame(),
+			self->getTemplate()->getName().str(), (unsigned)self->getID(), self->getDrawable() ? "" : " (no drawable: nothing done)" );
 }
 
 //---------------------------------------------------------------------------------------~-_-~-_-~-
@@ -1031,6 +1073,9 @@ void StealthUpdate::disguiseAsObject( const Object *target )
 
 		//Wake up so I can process!
 		setWakeFrame( getObject(), UPDATE_SLEEP_NONE );
+		// OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9, 7CA0D0 in the trigger frame) no transition: the disguise now
+		if( ra3DisguiseInstantOn() )
+			ra3DisguiseNow();
 
 	}
 	else if( m_disguised )
@@ -1069,6 +1114,9 @@ void StealthUpdate::disguiseAsTemplate( const ThingTemplate *tmpl, Int playerInd
 	m_disguiseTransitionFrames	= data->m_disguiseTransitionFrames;
 	m_disguiseHalfpointReached  = false;
 	setWakeFrame( getObject(), UPDATE_SLEEP_NONE );
+	// OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT) the prop's disguise without a transition too
+	if( ra3DisguiseInstantOn() )
+		ra3DisguiseNow();
 
 	Drawable *draw = getObject()->getDrawable();
 	if( draw && draw->isSelected() )

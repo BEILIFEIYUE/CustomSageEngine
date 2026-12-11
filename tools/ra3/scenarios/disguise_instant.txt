@@ -1,0 +1,52 @@
+# disguise_instant (E220 12-08, the 10' leftovers package 10'-e: DISGUISE_INSTANT, R48C-9; claude_docs/r48_result_C.md 2 (e) / 3-3:
+# DisguiseTransitionTime's hash nowhere in .text, E2; SpecialDisguiseUpdate overrides only +0x5C 76B540 (the drawn opacity while it
+# unpacks) and +0x6C 7CA0D0 (in the trigger frame: the target's template / colour / tint, OnDisguiseAs), E1 sm27; diag/e220/dl/s_e220.py).
+# Rules 4, as disguise.txt: the spy sp disguised as the enemy conscript ec (no unpack), the Sudden transport st as the enemy Hammer ht
+# (unpack 1 s), the Mirage tank mt by itself as a tree (its state machine, standing still). New: each takes its disguise in the frame it
+# is asked (the [ra3disguise] "disguised now" line's frame = the first frame with DISGUISED: T_SP / T_ST / T_MT).
+# GGC_RA3_DISGUISE_INSTANT_OLD=1 (the HEAD's Generals transition, 500 ms = 8 frames): DISGUISED from its half-way point (T_x + 4: T_SP_O
+# ...). Taking it off is the HEAD's both ways (STAND-IN, the coordinator 12-08: the original's undisguise path E0, E220-IDA-2): a war
+# bear eb (looks every 0.4 s) finds sp at T_DET; DISGUISED off at its reveal transition's half-way point (T_DET4), STEALTHED at its end
+# (T_DET8), the same in d and o.
+# The process: GGC_RA3_DISGUISE_LOG=1, the [ra3disguise] lines (new: one "disguised now" each for sp / st / mt; =1: none).
+# Frames from the calibration e220ik1 (d: sp 11, st 25, mt 20; =1: 15, 29, 24; the reveal 149 / 153 both ways).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as disguise.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sp me AlliedInfiltrationInfantry near start -420 400 facing 0
+0: spawn ec enemy SovietAntiInfantryInfantry near sp 150 0 facing 180
+0: spawn st me JapanLightTransportVehicle near start -420 300 facing 0
+0: spawn ht enemy SovietAntiVehicleVehicleTech1 near st 150 0 facing 180
+0: spawn mt me AlliedAntiVehicleVehicleTech3 near start -420 -30 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+every 10: report sp st mt eb
+# the spy and the Sudden transport: asked at 10
+10: sp ability RA3_SpecialPower_InfantryDisguise ec
+10: st ability RA3_SpecialPower_JapanLightTransportVehicleDisguise ht
+10: expect sp nostatus DISGUISED
+11: ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect sp status DISGUISED
+11: ifr4old GGC_RA3_DISGUISE_INSTANT_OLD expect sp nostatus DISGUISED
+15: expect sp status DISGUISED
+24: expect st nostatus DISGUISED
+25: ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect st status DISGUISED
+25: ifr4old GGC_RA3_DISGUISE_INSTANT_OLD expect st nostatus DISGUISED
+29: expect st status DISGUISED
+19: expect mt nostatus DISGUISED
+20: ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect mt status DISGUISED
+20: ifr4old GGC_RA3_DISGUISE_INSTANT_OLD expect mt nostatus DISGUISED
+24: expect mt status DISGUISED
+130: expect sp status DISGUISED
+130: expect sp status STEALTHED
+130: expect st status DISGUISED
+130: expect mt status DISGUISED
+# a war bear finds the spy (and maybe the transport: not looked at): the disguise goes, the HEAD's reveal transition both ways (STAND-IN)
+140: spawn eb enemy SovietScoutInfantry near sp -120 -50 facing 0
+141: eb stance HOLD_FIRE
+148: expect sp status DISGUISED
+149: expect sp nostatus DISGUISED
+149: expect sp status STEALTHED
+152: expect sp status STEALTHED
+153: expect sp nostatus STEALTHED
+230: expect mt status DISGUISED
+231: quit

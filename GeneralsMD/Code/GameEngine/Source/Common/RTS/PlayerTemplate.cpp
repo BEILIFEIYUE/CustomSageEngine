@@ -122,6 +122,7 @@
 		{ "RA3SpellBook",								INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_ra3SpellBook ) },
 		{ "RA3PowerOutageKeepsRadar",		INI::parseBool,									nullptr, offsetof( PlayerTemplate, m_ra3PowerOutageKeepsRadar ) },	// (XSD fixes package 1, M-02)
 		{ "RA3TechUpgrade",							PlayerTemplate::parseRA3TechUpgrade,	nullptr, 0 },
+		{ "RA3InitialUpgrade",					PlayerTemplate::parseRA3InitialUpgrade,	nullptr, 0 },	// (E220 12-08, 10'-e FACTION_UPGRADE)
 		{ "RA3Threat",									PlayerTemplate::parseRA3Threat,				nullptr, 0 },
 		{ "RA3ThreatEffects",						PlayerTemplate::parseRA3ThreatEffects,	nullptr, 0 },
 		{ "RA3RedAlert",								PlayerTemplate::parseRA3RedAlert,			nullptr, 0 },
@@ -142,6 +143,15 @@
 	t.science = INI::scanScience( ini->getNextToken() );
 	t.upgrade = ini->getNextToken();
 	self->m_ra3TechUpgrades.push_back( t );
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, rules 4; E220 12-08, 10'-e FACTION_UPGRADE: R48C-25 / UG-5): RA3InitialUpgrade = <upgrade> (one a line, by name: the
+// upgrades are defined later; Common/SageGameData.h writes them from the PlayerTemplate's InitialUpgrade)
+/*static*/ void PlayerTemplate::parseRA3InitialUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	PlayerTemplate* self = (PlayerTemplate*)instance;
+	self->m_ra3InitialUpgrades.push_back( AsciiString( ini->getNextToken() ) );
 }
 
 //-------------------------------------------------------------------------------------------------

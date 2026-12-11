@@ -5521,6 +5521,33 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	return true;
 }
 
+// OpenCNC (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1) one weapon alone (Sage::importWeapon) and what it
+// uses, loaded in importOne's order: the weapons the computer's power records name that no object made, last (prepareMap)
+static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done)
+{
+	const Sage::Asset *a = TheSageAssetManager->find("WeaponTemplate", name.c_str());
+	Sage::ImportResult r;
+	if (!a || !Sage::importWeapon(*a, opt, done, r))
+	{
+		say("%s: not imported (a computer's power weapon)", name.c_str());
+		return false;
+	}
+	try
+	{
+		const std::pair<const char *, const std::string *> parts[] = { { "upgrade", &r.upgradeIni }, { "specialpower", &r.specialPowerIni },
+			{ "fx", &r.fxListIni }, { "armor", &r.armorIni }, { "locomotor", &r.locomotorIni }, { "weapon", &r.weaponIni },
+			{ "projectile", &r.projectileIni }, { "ocl", &r.oclIni }, { "created", &r.createdIni }, { "object", &r.objectIni } };
+		for (const auto &p : parts)
+			loadIni("RA3:" + name + "." + p.first, *p.second);
+	}
+	catch (...)
+	{
+		say("%s: the engine did not accept the imported definition (a computer's power weapon)", name.c_str());
+		return false;
+	}
+	return true;
+}
+
 static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose)
 {
 	const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
@@ -6135,6 +6162,35 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const std::string &n : later)
 			if (TheSageAssetManager->find("GameObject", n.c_str()))
 				importProjectileOne(n, opt, done);
+	}
+	// OpenCNC (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1, E198 e198dg1; 898BF0 asks for its record's
+	// SpecialPowerWeapon (+160), E1, the data's records name one each, E2) the weapons the computer's power records name (LogicCommand
+	// AISpecialPowerInfo SpecialPowerWeapon) that no object made (the magnetic satellite's MagneticSatelliteWeaponLvl1..3: no nugget, named
+	// only there), last too, as the debris above (the others' numbers stay), in a Red Alert 3 game of rules 4 only (OpenCNCRules is set
+	// before prepareMap: GameLogic::startNewGame). GGC_RA3_WEAPON_NONUGGET_OLD=1: none (the records' weapon stays null, as before)
+	if (TheWeaponStore && Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD")[0] == '1'))
+	{
+		std::set<std::string> later;
+		for (const Sage::XmlView &cv : RA3AI::all("LogicCommand"))
+		{
+			const Sage::XmlView info = cv.child("AISpecialPowerInfo");
+			const Sage::XmlView w = info.valid() ? info.child("SpecialPowerWeapon") : Sage::XmlView();
+			const Sage::Asset *wa = w.valid() ? w.ref("Weapon") : nullptr;
+			if (wa && !TheWeaponStore->findWeaponTemplate(AsciiString((Sage::definitionPrefix() + wa->instanceName()).c_str())))
+				later.insert(wa->instanceName());
+		}
+		std::string names;
+		unsigned ok = 0;
+		for (const std::string &n : later)
+			if (importWeaponOne(n, opt, done))
+			{
+				++ok;
+				names += " " + n;
+			}
+		if (!later.empty())
+			fprintf(stderr, "[ra3weapon] the computer's power weapons no object made: %u of %u imported:%s\n", ok, (unsigned)later.size(),
+					names.c_str());
 	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));

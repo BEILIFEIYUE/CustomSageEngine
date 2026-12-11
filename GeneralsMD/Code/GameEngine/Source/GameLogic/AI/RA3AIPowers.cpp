@@ -184,6 +184,9 @@ Bool sweepPairNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_SWEEP_PAIR_OLD")); }
 Bool magsatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAGSAT_OLD")); }
 /// (R47B-31: 891390 / 899060, E1 + E2) the sweep's places, four or more: shuffled, not sorted (GGC_RA3_AI_PAIR_SHUFFLE_OLD)
 Bool pairShuffleNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PAIR_SHUFFLE_OLD")); }
+/// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1; 898BF0, E1; the +160 SpecialPowerWeapon, E2) the
+/// records' weapons no object made are imported (RA3Game::prepareMap): the magnetic satellite asks for its weapon (GGC_RA3_WEAPON_NONUGGET_OLD)
+Bool weaponNonuggetNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD")); }
 #define UPDATABLE_LIFE_FRAMES ((UnsignedInt)90)	///< (882FF0 +0x28: (int64)(G x 15 x 6.0), G 1) an updatable that never found its object
 /// (rules 4, E149 12-05, spec E; 896F50, E1) the first of the player's living objects of that template (the registry's set 48,
 /// AI_NEEDS_PLAYER_POWER_UPDATE, whose template is the record's UpdateObject; STAND-IN: the object list's order, one another record
@@ -679,6 +682,10 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 			// target the centre)
 			if (a.use == RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE && magsatNew())
 			{
+				// OpenCNC (rules 4, E220 12-08, 10'-e WEAPON_NONUGGET) 898BF0 asks for its SpecialPowerWeapon (+160) first: none, not used (the
+				// data's three ranks have it, E2: imported now, RA3Game::prepareMap; the STAND-IN above gone). =1: not asked, as before
+				if (weaponNonuggetNew() && a.weapon == nullptr)
+					return FALSE;
 				auto passes = [&a](const Object *o)
 				{
 					return !o->isEffectivelyDead() && o->getContainedBy() == nullptr && !hiddenFromUs(o) && kindsAllow(a, o);

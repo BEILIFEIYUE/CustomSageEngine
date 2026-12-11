@@ -151,6 +151,9 @@ public:
 		AsciiString upgrade;
 	};
 	const std::vector<RA3TechUpgrade> &getRA3TechUpgrades() const { return m_ra3TechUpgrades; }
+	/// OpenCNC (Red Alert 3, rules 4; E220 12-08, 10'-e FACTION_UPGRADE: R48C-25) its InitialUpgrade list ("RA3InitialUpgrade = <upgrade>", by
+	/// name: the upgrades are defined later): completed at the player's start under rules 4 (Player.cpp ra3InitialUpgrades)
+	const std::vector<AsciiString> &getRA3InitialUpgrades() const { return m_ra3InitialUpgrades; }
 	/// the threat (RedAlertTemplate): the orange and red thresholds and the maximum; what a kill and a loss add (times
 	/// what the object cost); what goes away a second at the yellow, orange and red levels; the rank points' multiplier
 	/// at those levels
@@ -195,6 +198,7 @@ protected:
 	static void parseProductionTimeChange( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseProductionVeterancyLevel( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3TechUpgrade( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3InitialUpgrade( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< (E220 12-08, 10'-e)
 	static void parseRA3Threat( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3ThreatEffects( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3RedAlert( INI* ini, void *instance, void *store, const void* /*userData*/ );
@@ -253,6 +257,7 @@ private:
 	AsciiString					m_ra3SpellBook;							///< OpenCNC (Red Alert 3): getRA3SpellBook
 	Bool								m_ra3PowerOutageKeepsRadar = FALSE;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3PowerOutageKeepsRadar
 	std::vector<RA3TechUpgrade> m_ra3TechUpgrades;			///< OpenCNC (Red Alert 3): getRA3TechUpgrades
+	std::vector<AsciiString>		m_ra3InitialUpgrades;		///< OpenCNC (Red Alert 3, E220 12-08, 10'-e FACTION_UPGRADE): getRA3InitialUpgrades
 	RA3Threat						m_ra3Threat;								///< OpenCNC (Red Alert 3): getRA3Threat
 	AsciiString					m_ra3ThreatEffects[3];			///< OpenCNC (Red Alert 3, R6.9 (4)): getRA3ThreatEffects
 	RA3RedAlert					m_ra3RedAlert;							///< OpenCNC (Red Alert 3, R6.9 (4)): getRA3RedAlert
