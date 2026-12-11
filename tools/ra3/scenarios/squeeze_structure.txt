@@ -1,0 +1,29 @@
+# squeeze_structure (E224 12-11, the third cycle's L1 = the 12-07 order's 9-7, SQUEEZE_KILL; diag/e224/dl/s_e224.py,
+# GGC_RA3_SQUEEZE_KILL_OLD; R49-08: claude_docs/r49_result_A (cont.) 7-2 (c) / (e) / (f), 7-4 (we skipped structures), 7-5 9 (3); E2 + E1).
+# Rules 4: a magnetic singularity effect spawned at t 10 with an Allied power plant p1 140 east of it (its Filter takes STRUCTURE):
+# new: p1's record at R (predicted t 11), 15 frames, then (KillFilter: infantry only; no AI) EMP for good at R + 14 (t 25) and never
+#   moved (IMMOBILE: 758B60 leaves it); EMP cleared when the effect dies (10 s, t 160: 758E60).
+# =1 (the HEAD's): structures are left alone (never taken, never EMPed).
+# Process (rule 11-3): the EMP's start (R + 13 none, R + 14 on) and end (the effect's death), the place kept. Frames predicted (R = t 11);
+# the calibration confirms them ([ra3squeeze] "record" / "EMPed" / "let go"; logic = t + 2). Recording: suggested segment S2.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p1 enemy AlliedPowerPlant near start -310 0 facing 180
+0: everyone stance HOLD_FIRE
+10: spawn fx me MagneticSingularityEffect near start -450 0 nosolid
+every 1: within 9 30 report p1 fx
+every 10: report p1 fx
+every 1: within 12 24 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect p1 enabled EMP
+20: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
+25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect p1 disabled EMP
+every 5: within 26 155 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect p1 disabled EMP
+170: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect p1 enabled EMP
+170: expect objects SovietTeslaSingularity = 0
+every 10: expect p1 distance near start -310 0 < 1
+every 10: expect p1 alive
+every 10: within 12 170 ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect p1 enabled EMP
+20: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
+170: expect fx gone
+180: quit

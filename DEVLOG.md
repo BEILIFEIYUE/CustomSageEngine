@@ -129,6 +129,42 @@
 
 ## 2026-11-06
 
+### 红警 3 · 磁力奇点（E224 squeeze，施工次序第三轮 L1（原 9-7）；R49-08 = R48C-24 / MCA-5）：每个受害者挤 15 帧，步兵原地电死，车和楼永久瘫痪、车被一步步拉向中心，效果结束放开；没有甩出，也不压死
+- **现象**：磁力奇点（MagneticSingularityEffect 的 SqueezeFlingUpdate）在我们这里是替身：每隔 DelayBetweenVictims 抓一个最近的非建筑，HELD 住往中心拉，拉到中心 kill()（NORMAL），车和步兵都死；建筑不抓；没有原版的手臂物体。
+- **原因 / 原版**：R49-08（r49_result_A-续 七，E2 + E1）：挤压记录计数是 .data 常数 CB1580 = 15（只读，E2），新记录造出当帧就派发，第 k + 14 帧到 0；到 0 时 KillFilter（步兵，侦察车 SovietScoutVehicle 除外）过 → 79EA50(TESLA, ELECTROCUTED) 当场电死，不过 → AI 命令 45（帧 0：6F0310 机器复位、来源 AI、进 42 忙态，非临时，E2）再 7AE860 永久 EMP；之后 758B60 每帧往中心拉（E1），放手 7BC460 → 758E60 清 EMP（E2）；每条记录按 ArmTemplate 造一个真物体当手臂（E1）。7DAA10 每 trunc(15 × ScanTime) × G = 3 帧扫描、774A80 / 7DA8B0 维护待吸表；7DE8E0 间隔到 0 取表头、再抽 Rand(1, trunc(15 × Delay))（E2）。本包自读构造 799A70（E2）：间隔和下次扫描初值 0，首次更新在造出后一帧。
+- **改动**（规则 4，1 个开关 GGC_RA3_SQUEEZE_KILL_OLD，=1 同 HEAD；4 个源文件 +484 −1；无新内存池类；存档 RA3SqueezeFlingUpdate 版本 2）：
+  - RA3PlayerPowers.h / .cpp：规则 4 下 update / onDelete 走 ra3Update / ra3ReleaseAll（HEAD 路径不动）。每帧：效果物抬到地面 + HeightOffGround；到期扫描（Filter、EffectDistance 内、非自己、非将死、OFF_MAP 同效果物），新的追加待吸表，记录里扫不到的放手，待吸表按距离排；间隔到 0 取表头造记录（有 ArmTemplate 就造手臂物体，朝受害者，效果物的队伍）、再抽一签（表空也抽）；逐条记录：mode 0 挤 15 帧（不动、不禁用），到 0 时 KillFilter 过就 TESLA / ELECTROCUTED 原地杀，不过就先 RA3Orders::aiBusy（AICMD_BUSY，走命令入口；协调方 12-11 定）再永久 EMP；mode 2 往中心拉（三维方向、拉速 += GatherAcceleration、× clamp(速度 × 0.01, 0.1, 1)、不冲过中心、挡了侧移 (d.y, −d.x, 0)、再挡拉速清 0、贴地，IMMOBILE 不动）；受害者找不到 → mode 1、15 帧后杀手臂；放手：清 EMP、mode 2 且在忙态的机器复位（resetToDefaultState）、手臂 UNRESISTABLE / NORMAL 杀。
+  - SageObjectImport.cpp：Importer::ra3SqueezeKillLines（noinline）在已有的 RA3SqueezeFlingUpdate 模块上写 RA3ScanTime、RA3DelayTime（秒，帧数在引擎里截断）、RA3KillFilter、RA3ArmTemplate；不加模块（规则 3 更新堆不变：E213 / E220 的教训，效果物和手臂是技能物体，ImportOptions::ra3Rules4 够不着）。
+  - RA3Game.cpp：prepareMap 最后，规则 4 且开关不设时导入手臂模板（SovietTeslaSingularity；其他模板编号不动），打 [ra3squeeze] 一行。
+  - STAND-IN：扫描距离（FROM_BOUNDINGSPHERE_2D）、待吸表排序度量（三维距离）、"能走"（validMovementPosition，不看单位，车会叠在中心）、拉速系数的速度（运动器最大速度 × 15，编组限速不做）、放手时的机器复位（vt+0x1C 名字 E0）；手臂的缩放 / shader / 粒子不做（只画）。
+  - 日志（只打印）：GGC_RA3_SQUEEZE_LOG=1 的 [ra3squeeze] record / next / electrocuted / EMPed / let go；导入手臂时总打一行。
+- **新场景**：squeeze_infantry（维和兵 R + 14 帧原地电死，挤压期间不禁用、不挪；手臂活到死后那次扫描；=1 拉到中心压死）、squeeze_vehicle（守护者 R + 14 帧 EMP + 忙态，之后被拉：到效果物距离 R + 19 帧 117.8、R + 24 帧 111.9、R + 34 帧 89.7、R + 44 帧 56.0、R + 54 帧 21.9、R + 74 帧 < 3（先慢后快、贴地、从东边来不过中心）；EMP 期间的玩家命令进存格；效果物死时 EMP 清、能开走；=1 压死）、squeeze_structure（电厂 R + 14 帧永久 EMP、不动、效果物死时清；=1 不碰）、squeeze_order（三个维和兵 + 恐怖机器人按距离建记录、e224sk1 记录帧 13 / 14 / 17 / 19（间隔 1 / 3 / 2）、先近后远电死；恐怖机器人被 EMP 拉走）。
+- **标定**（HEAD 2c858a70a + 本包，对 e220im1）：e224sk1（全库）：规则 3 g3 128 局 0 差，将军 5 个回放与 m2n / m3n / m3b 全同；全库 ax 469 d：CRC 变 1（ai_kickbacks_seen：电脑放的奇点，记录 13、EMP 11、放手 13，期望全过，只记录），无新红；g4 128 d：CRC 变 1（powers3），新红 2 行（83 / 84 c1 / c3 "gone"，拆行见下）；四个新场景 d / o 第一轮全绿（预测帧全中：记录 logic 13 = t 11，步兵 logic 27 电死，车 logic 27 EMP + 忙态 7:42、30 帧距离 117.8，效果物 logic 162 = 造出后 150 帧放手清 EMP）；o 档四个场景和 powers3 都没有一行 [ra3squeeze]。e224sk2（新场景 + powers3 拆行）：d / o 全绿，CRC 同 e224sk1。库里走到本包模块代码的只有 ai_kickbacks_seen（ax）和 powers3（g4）；手臂模板在有效果物模板的规则 4 局都在最后导入，其他局 CRC 不变。
+- **库场景拆行**（代批，往原版靠，E2 + E1，单开关 GGC_RA3_SQUEEZE_KILL_OLD）：powers3（g4）83 "240: expect c1 gone"、84 "280: expect c3 gone" 留在 ifr4old；新做法 c1 240 / 400 帧 EMP、240 / 430 帧活着，c3 280 帧 EMP、280 / 430 帧活着（这个场景没写 timebase，logic = t / 2：效果物首次更新 logic 93，c1 107 起 EMP、c3 113 起，c2 110 电死；效果物要到退出之后才满 10 秒，所以这里不验放手）。
+- **冒烟** e224sg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 469 d 对 h CRC 变 1 局（ai_kickbacks_seen，电脑放了奇点，期望全过，只记录）、新红 0；g4 128 CRC 变 1 局（powers3，拆行后无新红）；新场景 4 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 4、新场景）；电脑局 21 局、br 13 局 CRC 变 0；加载日志新错 0。主会话 12-11 判读通过；powers3 83 / 84 按 SQUEEZE_KILL 单开关代批拆行
+- **留下**：E224-SQZ-STANDIN、E224-EMP-MODE0、E224-ARM-DRAW、E224-AI-SQZ（见 DEFERRED）；IDA 题 E224-IDA-1..6；录像需求 S2（磁力奇点打步兵 + 车 + 楼的过程）。
+
+#### 原版 bug / 怪处（照原版复刻，以后另立新规则消除）
+
+1. **B-SQZ1 间隔表空也抽签**
+   - 现象：磁力奇点活着的 10 秒里，周围没有可抓的单位也每 1–4 帧抽一次逻辑随机数。
+   - 成因：7DE8E0 间隔计数到 0 时，先看待吸表（非空才造记录），然后不论表空不空都调 600A80(1, trunc(15 × DelayBetweenVictimsTime)) 重抽间隔（7DE980–7DE9C0）。
+   - 触发条件：任何磁力奇点效果物存在期间。
+   - 证据：E2（7DE980–7DE9C0 机器码）+ E1（7DE8E0 伪代码）。
+   - 复刻：RA3SqueezeFlingUpdate::ra3Update 照抽；GGC_RA3_SQUEEZE_KILL_OLD=1 回到 HEAD（不抽）。
+2. **B-SQZ2 扫描乘 G、间隔不乘 G**
+   - 现象：变速（G ≠ 1）时扫描节奏跟着变、抓人间隔不变。
+   - 成因：7DAA10 下次扫描 = trunc(trunc(15 × ScanTime) × G)（乘 CD8CE4 +0x1BC），7DE8E0 的间隔 trunc(15 × Delay) 不乘。
+   - 触发条件：G ≠ 1（我们 G 恒为 1，目前无差）。
+   - 证据：E2。
+   - 复刻：照原式（G = 1 不写乘法）；做变速时再统一。
+3. **B-SQZ3 放手清掉受害者身上全部 EMP**
+   - 现象：受害者被放开时（出扫描范围或奇点结束），身上的 EMP 全部清掉，包括别的武器 / 技能给的；还在挤压期（没被奇点瘫痪）就开出范围的车也一样。
+   - 成因：758E60 对还在的受害者无条件调 745A50(受害者, 2)（按类型清 EMP，不分来源、不看记录模式）。
+   - 触发条件：被别的 EMP 瘫着的单位同时被奇点抓住，然后被放开。
+   - 证据：E2（758E60）；看不看模式的分支 E0（IDA E224-IDA-1）。
+   - 复刻：RA3SqueezeFlingUpdate::ra3Release 照清；GGC_RA3_SQUEEZE_KILL_OLD=1 回到 HEAD。
+
 ### 红警 3 · 导入小项（E220 imp，施工次序 10′-e；R48C-9、R48C-25 / UG-5、WPN-NONUGGET-1）：伪装当场生效没有过渡、玩家开局拿到本阵营升级、电脑技能点名的无主武器开局补导入；EXTRA 死法映射移出本包
 - **现象**：(1) 间谍、突袭运输车、幻影坦克的伪装要走将军 500 ms 过渡，过渡到半程（4 帧后）才算伪装上。(2) 玩家开局没有本阵营升级（Upgrade_AlliesFaction / SovietFaction / JapanFaction），别家步兵的阵营外观（USER_8 / USER_9）、玩家一开始就有的科技楼的旗都不出。(3) 电脑的磁暴卫星、磁力奇点的技能记录点名的武器没有物体造过，不在武器库里；E198 为此给磁暴卫星去掉了"武器必须在"的检查（STAND-IN）。
 - **原因 / 原版**：(1) R48C-9（E1 + E2）：DisguiseTransitionTime 的哈希在 .text 里找不到；SpecialDisguiseUpdate 只覆盖 +0x5C（展开时的透明度，只画）和 +0x6C 7CA0D0（触发那帧换模板 / 颜色、发 OnDisguiseAs）。(2) R48C-25 / UG-5（E2 + E1）：原版玩家初始化 855790 在 855EC5..855EED 用 84D7C0(player, upgrade, 2, 0) 给 PlayerTemplate 的每个 InitialUpgrade。(3) WPN-NONUGGET-1（E1 + E2）：这几把武器只被 LogicCommand 的 AISpecialPowerInfo 点名；898BF0 查记录的 SpecialPowerWeapon（+160）。

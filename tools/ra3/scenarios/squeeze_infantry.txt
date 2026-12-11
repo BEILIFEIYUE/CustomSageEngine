@@ -1,0 +1,49 @@
+# squeeze_infantry (E224 12-11, the third cycle's L1 = the 12-07 order's 9-7, SQUEEZE_KILL; diag/e224/dl/s_e224.py,
+# GGC_RA3_SQUEEZE_KILL_OLD; R49-08: claude_docs/r49_result_A (cont.) 7-2 (a) / (c), 7-5 9 (1); E2 + E1). Rules 4: a magnetic singularity
+# effect (MagneticSingularityEffect, as its power's spawner makes it 5 s after the power) spawned at t 10 with the Peacekeeper i1 80 east
+# of it and another, i2, 300 east (out of its EffectDistance 200):
+# new: i1's record at the effect's first update R (its scan and interval both 0 from the constructor 799A70, E2: [ra3squeeze] "record",
+#   predicted t 11 = logic 13), squeezed 15 frames where it stands (not moved, not disabled), dead at R + 14 (CB1580 = 15, its creation
+#   frame counted: 7DE9C3, E2; predicted t 25), electrocuted where it stood (79EA50(TESLA, ELECTROCUTED): [ra3squeeze] "electrocuted");
+#   its arm (one SovietTeslaSingularity, a real object) from R till the scan after the death (R + 15: 7DA8B0, its victim not found ->
+#   7BC460 kills the arm UNRESISTABLE / NORMAL; gone at R + 16); i2 never taken.
+# =1 (the HEAD's): i1 HELD at once, drawn in and kill()ed at the centre (NORMAL); no arm.
+# Process (rule 11-3): the death's frame (alive at R + 13, dead at R + 14), its place (not drawn in), not disabled while squeezed, the
+# arm's life. The frames t 11 / 24 / 25 / 26 / 27 are predicted (R = t 11): the calibration confirms them from [ra3squeeze] "record"
+# (logic = t + 2). Recording: suggested segment S2 (diag/e224/decisions_phaseA.txt).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn i1 enemy AlliedAntiInfantryInfantry near start -370 0 facing 180
+0: spawn i2 enemy AlliedAntiInfantryInfantry near start -150 0 facing 180
+0: everyone stance HOLD_FIRE
+4: i1 stop
+4: i2 stop
+10: spawn fx me MagneticSingularityEffect near start -450 0 nosolid
+every 1: within 9 30 report i1 fx
+every 10: report i1 i2 fx
+# the effect at HeightOffGround (50) over the ground from its first update (7DE9F0 -> 7E3D00), both ways it is there 10 s
+12: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect fx height > 45
+12: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect fx height < 5
+# new: squeezed where it stands, not disabled, alive till R + 13
+every 1: within 12 24 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect i1 enabled
+every 1: within 12 24 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect i1 alive
+every 1: within 12 25 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect i1 distance near start -370 0 < 1
+12: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
+25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect i1 dead
+25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect i1 height < 5
+25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
+27: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
+# =1: HELD at once, drawn in, crushed at the centre; no arm
+14: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect i1 disabled HELD
+30: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect i1 distance near start -370 0 > 5
+12: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
+# both ways: i1 dead by 90, i2 untouched, the effect gone after its 10 s
+90: expect i1 dead
+every 30: expect i2 alive
+every 30: expect i2 enabled EMP
+170: expect i2 distance near start -150 0 < 1
+170: expect fx gone
+170: expect objects SovietTeslaSingularity = 0
+180: quit

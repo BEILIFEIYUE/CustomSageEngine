@@ -89,6 +89,19 @@
 //     Filter = ANY +STRUCTURE +INFANTRY +VEHICLE -UNATTACKABLE
 //   End
 //
+// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08, r49_result_A-cont 7-2 / 7-5; GGC_RA3_SQUEEZE_KILL_OLD) in a Red Alert 3 game
+// of rules 4 the original's way instead (7DE9F0): the effect at HeightOffGround over the ground each frame; a scan every
+// trunc(15 x RA3ScanTime) frames (Filter, within EffectDistance, not itself, not dying, the effect's OFF_MAP): the new ones to a
+// waiting list, a record no longer found let go, the list nearest first; every Rand(1, trunc(15 x RA3DelayTime)) frames (drawn
+// with the list empty too) the head gets a record and an RA3ArmTemplate object; a record: 15 frames squeezed, then RA3KillFilter's
+// die on the spot (TESLA / ELECTROCUTED), the others get the AI's busy state and EMP for good and are drawn in to the centre
+// (GatherAcceleration, not past it); let go (out of the scan, the effect gone): EMP cleared, the AI reset, the arm killed.
+//
+//     RA3ScanTime = 0.2
+//     RA3DelayTime = 0.3
+//     RA3KillFilter = ANY +INFANTRY -THING:SovietScoutVehicle
+//     RA3ArmTemplate = SovietTeslaSingularity
+//
 // RA3DestroyObjectsUpdate (Red Alert 3's DestroyObjectsUpdate: the Time Bomb's): at once, what its ObjectFilter takes
 // within Radius is taken off the map (not killed).
 //
@@ -178,6 +191,7 @@
 
 class FXList;
 class WeaponTemplate;
+class ThingTemplate;	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) RA3SqueezeFlingUpdate::armObjectsOf
 
 //-------------------------------------------------------------------------------------------------
 class RA3FlungUpdateModuleData : public UpdateModuleData
@@ -333,6 +347,12 @@ public:
 	Real m_gatherAcceleration = 0.01f;
 	Real m_heightOffGround = 50.0f;
 	WeaponObjectFilter m_filter;
+	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08; 4716C0's fields, r49_result_A-cont 7-3) read under rules 4 only
+	// (RA3SqueezeFlingUpdate::ra3SqueezeOn)
+	Real m_ra3ScanTime = 0.2f;              ///< RA3ScanTime: ScanTime, seconds (+8; the scan every trunc(15 x it) frames, 7DAA10)
+	Real m_ra3DelayTime = 0.3f;             ///< RA3DelayTime: DelayBetweenVictimsTime, seconds (+0xC; Rand(1, trunc(15 x it)), 7DE8E0)
+	WeaponObjectFilter m_ra3KillFilter;     ///< RA3KillFilter: KillFilter (+0x98; none: nothing killed, 7CF1B0)
+	AsciiString m_ra3ArmTemplate;           ///< RA3ArmTemplate: ArmTemplate (+0x1C; an object made for each record, 7DDB60)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -350,6 +370,12 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 
+	/// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the arm objects its modules name (RA3ArmTemplate): RA3Game::prepareMap imports
+	/// those the engine has not got, last (the others' template numbers stay), in a rules-4 game with the switch unset only
+	static std::vector<AsciiString> armObjectsOf(const ThingTemplate *t);
+	/// a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game) and GGC_RA3_SQUEEZE_KILL_OLD not 1: the original's way (ra3Update)
+	static Bool ra3SqueezeOn();
+
 private:
 	struct Victim
 	{
@@ -358,6 +384,29 @@ private:
 	};
 	std::vector<Victim> m_victims;
 	UnsignedInt m_nextVictim;
+
+	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08; the original's record 7DDB60, 68 bytes, E1) one victim
+	struct Ra3Record
+	{
+		ObjectID victim = INVALID_ID;   ///< +44 (cleared when it is killed: "not found" from the next frame, mode 1)
+		ObjectID arm = INVALID_ID;      ///< +48 its arm object
+		Int mode = 0;                   ///< +52: 0 squeezed, 1 its victim gone (the arm's count), 2 done (EMPed, drawn in)
+		Int count = 15;                 ///< +60 (CB1580 = 15, read only, E2)
+		Real speed = 0;                 ///< +64 the pull's speed
+		Coord3D pos;                    ///< +32..+40 its victim's place, each frame (the arm faces it)
+	};
+	UpdateSleepTime ra3Update();
+	void ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, UnsignedInt now);
+	void ra3MakeRecord(const RA3SqueezeFlingUpdateModuleData *d, Object *victim);
+	void ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d, size_t i);
+	void ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra3Record &r, Object *victim);
+	void ra3ArmStep(size_t i);
+	void ra3Release(const Ra3Record &r);
+	void ra3ReleaseAll();
+	std::vector<Ra3Record> m_ra3Records;    ///< +52..+56
+	std::vector<ObjectID> m_ra3Pending;     ///< +36..+40 the ones waiting, nearest first
+	Int m_ra3Interval = 0;                  ///< +68 (0 at the start: a record at its first update, 799A70, E2)
+	UnsignedInt m_ra3NextScan = 0;          ///< +72 (0 at the start: a scan at its first update, 799A70, E2)
 };
 
 //-------------------------------------------------------------------------------------------------

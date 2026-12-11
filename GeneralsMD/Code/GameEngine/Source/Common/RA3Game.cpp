@@ -6192,6 +6192,25 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 			fprintf(stderr, "[ra3weapon] the computer's power weapons no object made: %u of %u imported:%s\n", ok, (unsigned)later.size(),
 					names.c_str());
 	}
+	// OpenCNC (rules 4 data, E224 12-11, the third cycle's L1 SQUEEZE_KILL: R49-08, R49A-32; 7DDB60 makes a real object of ArmTemplate for
+	// each record, E1) the magnetic singularity's arms (RA3SqueezeFlingUpdate's RA3ArmTemplate: SovietTeslaSingularity) the engine has not
+	// got yet, last too, as the debris above (the others' template numbers stay), in a Red Alert 3 game of rules 4 only (rules 3 and =1
+	// never make one). GGC_RA3_SQUEEZE_KILL_OLD=1: none
+	if (Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_KILL_OLD")[0] == '1'))
+	{
+		std::set<std::string> later;
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			for (const AsciiString &n : RA3SqueezeFlingUpdate::armObjectsOf(tt))
+				if (!TheThingFactory->findTemplate(n, FALSE))
+					later.insert(Sage::dataObjectName(n.str()));
+		unsigned ok = 0;
+		for (const std::string &n : later)
+			if (TheSageAssetManager->find("GameObject", n.c_str()) && importOne(n, opt, done, false))
+				++ok;
+		if (!later.empty())
+			fprintf(stderr, "[ra3squeeze] the magnetic singularity's arms: %u of %u imported\n", ok, (unsigned)later.size());
+	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
 	g_mapPrepared = GetTickCount();

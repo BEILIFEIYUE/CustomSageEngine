@@ -9,6 +9,9 @@
 # 3 s, then the bomb, which goes off 7 s later (750 within 150: two Hammer tanks; one 300 away is untouched); it takes
 # the civilians within 500 off the map at once (DestroyObjectsUpdate: RA3DestroyObjectsUpdate, NONE +CIVILIAN_UNIT:
 # not the tanks).
+# (E224 12-11, L1 SQUEEZE_KILL: R49-08, E2 + E1) under rules 4 the Magnetic Singularity as the original's: 15 frames squeezed each, then
+# infantry electrocuted where it stands, vehicles and buildings EMPed for good and drawn in, let go when the effect ends (squeeze_*.txt):
+# c1 / c3 live, EMPed. GGC_RA3_SQUEEZE_KILL_OLD=1: drawn in and crushed, as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Soviet Allies
@@ -80,8 +83,15 @@ faction: Soviet Allies
 160: ifr4old GGC_RA3_KINDOF_OLD expect b1 gone
 # the Magnetic Singularity: drawn in and crushed; the infantryman's body on the ground
 # (R11.5 (6): pulled faster by GatherAcceleration each logic frame: at 15 a second the last one is in by 270, 240 at 30)
-240: expect c1 gone
-280: expect c3 gone
+240: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect c1 gone
+240: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c1 disabled EMP
+240: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c1 alive
+400: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c1 disabled EMP
+430: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c1 alive
+280: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect c3 gone
+280: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c3 disabled EMP
+280: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c3 alive
+430: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c3 alive
 280: expect c2 dead
 280: expect c2 height < 5
 # the Time Bomb: the seed, the bomb (the tanks are no civilians: still here), 7 s, the blast

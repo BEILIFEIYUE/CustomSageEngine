@@ -1,0 +1,58 @@
+# squeeze_order (E224 12-11, the third cycle's L1 = the 12-07 order's 9-7, SQUEEZE_KILL; diag/e224/dl/s_e224.py,
+# GGC_RA3_SQUEEZE_KILL_OLD; R49-08: claude_docs/r49_result_A (cont.) 7-2 (b) 2-3 / (c), 7-5 9 (4); E2 + E1). Rules 4: a magnetic singularity
+# effect spawned at t 10 with three Peacekeepers east of it, nearest last spawned (c 140, b 100, a 60) and a Terror Drone s 170 north
+# (SovietScoutVehicle: KillFilter's ExcludeThing):
+# new: the first scan (R, predicted t 11) puts all four on the waiting list, nearest first (Span_sort28 after 774A80 appends them in
+#   the query's order); one record each time the interval runs out: a at R (the interval 0 at the start), then each Rand(1, trunc(15 x
+#   0.3)) = 1..4 frames later b, c, s (one logic draw each time, the list empty or not: 7DE8E0, the original's quirk); each dies 14 frames
+#   after its record (a at R + 14 = t 25; b at t 26..29; c after b, t 27..37), electrocuted where it stood; s (the KillFilter's exception)
+#   EMPed for good at its record + 14 and drawn in; one arm a live record (gone at the scan after each death).
+# =1 (the HEAD's): one a DelayBetweenVictims (300 ms), nearest first, HELD, drawn in and kill()ed at the centre, s too.
+# Process (rule 11-3): the order (a, b, c, s by distance: the deaths' order), the gaps (1..4 frames: the calibration reads the [ra3squeeze]
+# "record" / "next in" lines), the places (not drawn in), the arms. Frames predicted (R = t 11). Recording: suggested segment S2.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn c enemy AlliedAntiInfantryInfantry near start -310 0 facing 180
+0: spawn b enemy AlliedAntiInfantryInfantry near start -350 20 facing 180
+0: spawn a enemy AlliedAntiInfantryInfantry near start -390 -20 facing 180
+0: spawn s enemy SovietScoutVehicle near start -450 170 facing 270
+0: everyone stance HOLD_FIRE
+4: a stop
+4: b stop
+4: c stop
+4: s stop
+10: spawn fx me MagneticSingularityEffect near start -450 0 nosolid
+every 1: within 9 45 report a b c s fx
+every 10: report a b c s fx
+# new: a first (R + 14), then b, then c, each where it stood; s EMPed, alive
+every 1: within 12 24 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect a alive
+25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect a dead
+25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect a distance near start -390 -20 < 1
+25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect b alive
+26: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c alive
+29: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect b dead
+29: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect b distance near start -350 20 < 1
+37: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c dead
+37: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c distance near start -310 0 < 1
+every 1: within 12 27 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s enabled EMP
+50: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s disabled EMP
+50: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s alive
+100: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s distance fx < 150
+13: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity >= 1
+50: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
+150: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s alive
+170: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s enabled EMP
+170: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s alive
+# =1: all four drawn in and crushed, nearest first
+14: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect a disabled HELD
+150: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect s dead
+13: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
+# both ways
+90: expect a dead
+90: expect b dead
+90: expect c dead
+170: expect fx gone
+170: expect objects SovietTeslaSingularity = 0
+180: quit

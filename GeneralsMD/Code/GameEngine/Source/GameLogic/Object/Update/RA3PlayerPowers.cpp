@@ -51,6 +51,10 @@
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
+#include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
+#include "Common/ThingFactory.h"	// (E224) the arm objects
+#include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
+#include <algorithm>	// (E224) the waiting list's sort
 
 namespace
 {
@@ -810,6 +814,11 @@ void RA3SqueezeFlingUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "GatherAcceleration", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_gatherAcceleration) },
 		{ "HeightOffGround", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_heightOffGround) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_filter) },
+		// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the importer's keys, read under rules 4 only (ra3SqueezeOn)
+		{ "RA3ScanTime", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3ScanTime) },
+		{ "RA3DelayTime", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3DelayTime) },
+		{ "RA3KillFilter", parseFilter, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3KillFilter) },
+		{ "RA3ArmTemplate", INI::parseAsciiString, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3ArmTemplate) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -830,6 +839,9 @@ RA3SqueezeFlingUpdate::~RA3SqueezeFlingUpdate()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SqueezeFlingUpdate::update()
 {
+	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08) the original's way (ra3Update, below); =1 and rules 3: as before
+	if (ra3SqueezeOn())
+		return ra3Update();
 	const RA3SqueezeFlingUpdateModuleData *d = getRA3SqueezeFlingUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -919,6 +931,13 @@ UpdateSleepTime RA3SqueezeFlingUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3SqueezeFlingUpdate::onDelete()
 {
+	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08, R49A-31; 7DDDE0 -> 7BC460 -> 758E60, E2) the effect gone: each record let go
+	if (ra3SqueezeOn())
+	{
+		ra3ReleaseAll();
+		UpdateModule::onDelete();
+		return;
+	}
 	// what it held when it went away falls
 	for (const Victim &v : m_victims)
 		if (Object *o = TheGameLogic->findObjectByID(v.id))
@@ -948,7 +967,8 @@ void RA3SqueezeFlingUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SqueezeFlingUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) 2: the original's records, its waiting list, interval and next scan (below)
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -962,12 +982,382 @@ void RA3SqueezeFlingUpdate::xfer( Xfer *xfer )
 		xfer->xferObjectID( &v.id );
 		xfer->xferReal( &v.speed );
 	}
+	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) version 2: the rules-4 way's state (empty under =1 and rules 3)
+	if (version >= 2)
+	{
+		xfer->xferInt( &m_ra3Interval );
+		xfer->xferUnsignedInt( &m_ra3NextScan );
+		UnsignedShort np = (UnsignedShort)m_ra3Pending.size();
+		xfer->xferUnsignedShort( &np );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Pending.resize(np);
+		for (ObjectID &id : m_ra3Pending)
+			xfer->xferObjectID( &id );
+		UnsignedShort nr = (UnsignedShort)m_ra3Records.size();
+		xfer->xferUnsignedShort( &nr );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Records.resize(nr);
+		for (Ra3Record &r : m_ra3Records)
+		{
+			xfer->xferObjectID( &r.victim );
+			xfer->xferObjectID( &r.arm );
+			xfer->xferInt( &r.mode );
+			xfer->xferInt( &r.count );
+			xfer->xferReal( &r.speed );
+			xfer->xferCoord3D( &r.pos );
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3SqueezeFlingUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E224 12-11, the third cycle's L1 SQUEEZE_KILL = the 12-07 order's 9-7: R49-08, claude_docs/r49_result_A-cont 7-2 /
+	7-5, DEFERRED R49A-26..33) the magnetic singularity as the original's SqueezeFlingUpdate. Rules 4, a Red Alert 3 game;
+	GGC_RA3_SQUEEZE_KILL_OLD=1: the HEAD's (update / onDelete above). Prints (GGC_RA3_SQUEEZE_LOG=1): [ra3squeeze] */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SqueezeFlingUpdate::ra3SqueezeOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_KILL_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+static Bool ra3SqueezeLog()
+{
+	static const Bool on = getenv("GGC_RA3_SQUEEZE_LOG") != nullptr && getenv("GGC_RA3_SQUEEZE_LOG")[0] == '1';
+	return on;
+}
+
+/// (E224) trunc(15 x seconds) as the original's (the float times 15 cut, not rounded: 0.2 s 3 frames, 0.3 s 4)
+static Int ra3Frames15(Real seconds)
+{
+	const Int n = (Int)((double)seconds * 15.0);
+	return n > 0 ? n : 0;
+}
+
+/// (E224) as the original's 79EA50(o, type, death, 0): damage of its whole health that kills (the kill flag), from no one
+static void ra3SqueezeKill(Object *o, DamageType type, DeathType death)
+{
+	BodyModuleInterface *body = o != nullptr ? o->getBodyModule() : nullptr;
+	if (body == nullptr || o->isEffectivelyDead())
+		return;
+	DamageInfo di;
+	di.in.m_damageType = type;
+	di.in.m_deathType = death;
+	di.in.m_sourceID = INVALID_ID;
+	di.in.m_amount = body->getMaxHealth();
+	di.in.m_kill = TRUE;
+	o->attemptDamage(&di);
+}
+
+std::vector<AsciiString> RA3SqueezeFlingUpdate::armObjectsOf(const ThingTemplate *t)
+{
+	std::vector<AsciiString> out;
+	if (!t)
+		return out;
+	const ModuleInfo &mi = t->getBehaviorModuleInfo();
+	for (Int i = 0; i < mi.getCount(); ++i)
+		if (const RA3SqueezeFlingUpdateModuleData *d = dynamic_cast<const RA3SqueezeFlingUpdateModuleData *>(mi.getNthData(i)))
+			if (d->m_ra3ArmTemplate.isNotEmpty())
+				out.push_back(d->m_ra3ArmTemplate);
+	return out;
+}
+
+/// (E224) 7DE9F0 (sm27, E1; returns 1: every frame): the effect at HeightOffGround over the ground (7E3D00), the scan when due (7DAA10),
+/// the interval (7DE8E0, E2: its counter at +68 taken down when not 0; at 0 the waiting list's head gets a record (7DDB60) when its object
+/// is found, the head dropped either way, then Rand(1, trunc(15 x DelayBetweenVictimsTime)) drawn (600A80, the list empty or not: the
+/// original's quirk, kept), then each record (7CF270; a new one in its own frame: its count 14 there, 0 at k + 14)
+UpdateSleepTime RA3SqueezeFlingUpdate::ra3Update()
+{
+	const RA3SqueezeFlingUpdateModuleData *d = getRA3SqueezeFlingUpdateModuleData();
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+	{
+		ra3ReleaseAll();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	Coord3D at = *obj->getPosition();
+	at.z = groundUnder(at) + d->m_heightOffGround;
+	obj->setPosition(&at);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now >= m_ra3NextScan)
+		ra3Scan(d, now);
+	if (m_ra3Interval > 0)
+		--m_ra3Interval;
+	if (m_ra3Interval == 0)
+	{
+		const size_t waiting = m_ra3Pending.size();
+		if (!m_ra3Pending.empty())
+		{
+			const ObjectID id = m_ra3Pending.front();
+			m_ra3Pending.erase(m_ra3Pending.begin());
+			if (Object *o = id != INVALID_ID ? TheGameLogic->findObjectByID(id) : nullptr)
+				ra3MakeRecord(d, o);
+		}
+		m_ra3Interval = GameLogicRandomValue(1, ra3Frames15(d->m_ra3DelayTime));
+		if (ra3SqueezeLog())
+			fprintf(stderr, "[ra3squeeze] f%u fx %u: next in %d (%u were waiting)\n", now, (unsigned)obj->getID(), (int)m_ra3Interval,
+				(unsigned)waiting);
+	}
+	for (size_t i = 0; i < m_ra3Records.size(); ++i)
+		ra3Dispatch(d, i);
+	return UPDATE_SLEEP_NONE;
+}
+
+/// (E224) 7DAA10 (sm27, E1 + E2): next = now + trunc(trunc(15 x ScanTime) x G) (CAF9D0 = 15; G = 1 here); Query_arg0 within EffectDistance,
+/// sorted, with Filter (relationships from the effect's player) and BE8FDC (6DE850: the same +0x471 bit 3 as the effect, its OFF_MAP:
+/// STAND-IN name, r38), BE8FCC (6DE800: not dying), BE8FEC (6DEB20: not itself); 774A80: the found ones neither recorded nor waiting to the
+/// end of the waiting list; 7DA8B0: a record whose victim is not found let go (7BC460) and dropped, a waiting one not found dropped;
+/// Span_sort28: the list by the distance from the effect's place. STAND-IN: the query's distance FROM_BOUNDINGSPHERE_2D (kind 0, E0), the
+/// sort's the 3-D distance of the positions (its metric E0)
+void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, UnsignedInt now)
+{
+	Object *obj = getObject();
+	m_ra3NextScan = now + (UnsignedInt)ra3Frames15(d->m_ra3ScanTime);
+	std::vector<ObjectID> found;
+	{
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_effectDistance, FROM_BOUNDINGSPHERE_2D,
+																			   nullptr, ITER_SORTED_NEAR_TO_FAR);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o; o = iter->next())
+			if (o != obj && !o->isEffectivelyDead() && o->isOffMap() == obj->isOffMap() && d->m_filter.matches(o, obj))
+				found.push_back(o->getID());
+	}
+	auto has = [](const std::vector<ObjectID> &v, ObjectID id) { return std::find(v.begin(), v.end(), id) != v.end(); };
+	for (ObjectID id : found)
+	{
+		Bool recorded = FALSE;
+		for (const Ra3Record &r : m_ra3Records)
+			recorded |= r.victim == id;
+		if (!recorded && !has(m_ra3Pending, id))
+			m_ra3Pending.push_back(id);
+	}
+	for (size_t i = 0; i < m_ra3Records.size();)
+	{
+		if (has(found, m_ra3Records[i].victim))
+		{
+			++i;
+			continue;
+		}
+		const Ra3Record r = m_ra3Records[i];
+		m_ra3Records.erase(m_ra3Records.begin() + i);
+		ra3Release(r);
+	}
+	for (size_t i = 0; i < m_ra3Pending.size();)
+	{
+		if (has(found, m_ra3Pending[i]))
+			++i;
+		else
+			m_ra3Pending.erase(m_ra3Pending.begin() + i);
+	}
+	if (m_ra3Pending.size() > 1)
+	{
+		const Coord3D at = *obj->getPosition();
+		std::vector<std::pair<Real, ObjectID>> keyed;
+		for (ObjectID id : m_ra3Pending)
+		{
+			const Object *o = TheGameLogic->findObjectByID(id);
+			Real dd = 0;
+			if (o)
+			{
+				const Real dx = o->getPosition()->x - at.x, dy = o->getPosition()->y - at.y, dz = o->getPosition()->z - at.z;
+				dd = dx * dx + dy * dy + dz * dz;
+			}
+			keyed.push_back(std::make_pair(dd, id));
+		}
+		std::stable_sort(keyed.begin(), keyed.end(),
+						 [](const std::pair<Real, ObjectID> &a, const std::pair<Real, ObjectID> &b) { return a.first < b.first; });
+		for (size_t k = 0; k < keyed.size(); ++k)
+			m_ra3Pending[k] = keyed[k].second;
+	}
+}
+
+/// (E224) 7DDB60 (E1 + E2): the record (its count 15: CB1580, E2; mode 0, the pull's speed 0, the victim's place) and, with ArmTemplate, its arm:
+/// a real object (Object_create: object ids, the CRC) at the effect's place, facing the victim, the effect's team. Its drawn scale (+604) not set
+void RA3SqueezeFlingUpdate::ra3MakeRecord(const RA3SqueezeFlingUpdateModuleData *d, Object *victim)
+{
+	Object *obj = getObject();
+	Ra3Record r;
+	r.victim = victim->getID();
+	r.pos = *victim->getPosition();
+	const Coord3D at = *obj->getPosition();
+	if (d->m_ra3ArmTemplate.isNotEmpty())
+		if (const ThingTemplate *tt = TheThingFactory->findTemplate(d->m_ra3ArmTemplate, FALSE))
+			if (Object *arm = TheThingFactory->newObject(tt, obj->getTeam()))
+			{
+				arm->setPosition(&at);
+				arm->setOrientation(DETMATH_atan2f(r.pos.y - at.y, r.pos.x - at.x));
+				r.arm = arm->getID();
+			}
+	m_ra3Records.push_back(r);
+	if (ra3SqueezeLog())
+		fprintf(stderr, "[ra3squeeze] f%u fx %u: record %u (%s) at %.1f %.1f, arm %u, %u records\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), (unsigned)r.victim, victim->getTemplate()->getName().str(), r.pos.x, r.pos.y, (unsigned)r.arm,
+			(unsigned)m_ra3Records.size());
+}
+
+/// (E224) 7CF270 (E1): its victim by id; mode 1: 7AC130 (its count down, at 0 its arm killed); found, mode 0: 7CF1B0 (E2: the place, the
+/// count down; at 0: KillFilter takes it (4E39C0 with the effect's player) -> 79EA50(it, 35 TESLA, 11 ELECTROCUTED, 0), mode 2, its id
+/// cleared; else mode 2, its AI's command 45 (71B640(AI+0x24, 0, 2): frame 0 -> 6F0310: the machine reset, the source AI, state 42 for
+/// good: our AICMD_BUSY through RA3Orders, the command entry 787500 as any module's) THEN 7AE860(it, 2 EMP, 0x3FFFFFFF); the shader not
+/// done); found, mode 2: 758B60 (ra3Pull); not found: mode 1, the count 15; then 7BC230 (the arm). A kill may come back to this module
+/// (onDelete: the records emptied, the HEAD's Q1): nothing of the record used after it but through its index
+void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d, size_t i)
+{
+	Object *obj = getObject();
+	Ra3Record &r = m_ra3Records[i];
+	Object *v = r.victim != INVALID_ID ? TheGameLogic->findObjectByID(r.victim) : nullptr;
+	if (r.mode == 1)
+	{
+		if (r.count > 0 && --r.count == 0 && r.arm != INVALID_ID)
+		{
+			Object *arm = TheGameLogic->findObjectByID(r.arm);
+			r.arm = INVALID_ID;
+			ra3SqueezeKill(arm, DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+		}
+	}
+	else if (v != nullptr && r.mode == 0)
+	{
+		r.pos = *v->getPosition();
+		if (r.count > 0 && --r.count == 0)
+		{
+			r.mode = 2;
+			const ObjectID vid = r.victim;
+			if (d->m_ra3KillFilter.isSet() && d->m_ra3KillFilter.matches(v, obj))
+			{
+				r.victim = INVALID_ID;
+				if (ra3SqueezeLog())
+					fprintf(stderr, "[ra3squeeze] f%u fx %u: %u (%s) electrocuted (TESLA, ELECTROCUTED) at %.1f %.1f\n", TheGameLogic->getFrame(),
+						(unsigned)obj->getID(), (unsigned)vid, v->getTemplate()->getName().str(), v->getPosition()->x, v->getPosition()->y);
+				ra3SqueezeKill(v, DAMAGE_RA3_TESLA, DEATH_ELECTROCUTED);
+			}
+			else
+			{
+				if (AIUpdateInterface *ai = v->getAI())
+					RA3Orders::aiBusy(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
+				v->setDisabled(DISABLED_EMP);	// FOREVER = 0x3FFFFFFF, as 7AE860's
+				if (ra3SqueezeLog())
+					fprintf(stderr, "[ra3squeeze] f%u fx %u: %u (%s) EMPed for good, busy (AI state %d)\n", TheGameLogic->getFrame(),
+						(unsigned)obj->getID(), (unsigned)vid, v->getTemplate()->getName().str(), v->getAI() ? (int)v->getAI()->getAIStateType() : -1);
+			}
+			if (i >= m_ra3Records.size())
+				return;
+		}
+	}
+	else if (v != nullptr && r.mode == 2)
+		ra3Pull(d, r, v);
+	else if (v == nullptr)
+	{
+		r.mode = 1;
+		r.count = 15;
+	}
+	ra3ArmStep(i);
+}
+
+/// (E224) 758B60 (E1; the data's fields E2): the victim's place; not IMMOBILE (template +192 0x10): d = the centre (the effect's place, its z the
+/// ground + HeightOffGround) - the place, 3-D unit; speed += GatherAcceleration; k = clamp(v x 0.01, 0.1, 1.0) (758AE0); p = the place +
+/// d x speed x k; (centre - p) . d <= 0 (past the centre): not moved; else p if it may step there (740A10), else the side step place + (d.y,
+/// -d.x, 0) (one unit, not times the speed), else the speed 0. Put there on the ground (its z the ground's). STAND-IN: v = the current
+/// locomotor's top speed a second (758AE0's +8 / the group's 7435B0 E0); "may step there" = Pathfinder::validMovementPosition (the cell's
+/// surfaces; 740A10's second half E0). No damage, no death, nothing outward, no draw
+void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra3Record &r, Object *victim)
+{
+	r.pos = *victim->getPosition();
+	if (victim->isKindOf(KINDOF_IMMOBILE))
+		return;
+	const Coord3D c = *getObject()->getPosition();
+	Coord3D dir;
+	dir.x = c.x - r.pos.x;
+	dir.y = c.y - r.pos.y;
+	dir.z = c.z - r.pos.z;
+	const Real len = sqrtf(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+	if (len > 0)
+	{
+		dir.x /= len;
+		dir.y /= len;
+		dir.z /= len;
+	}
+	r.speed += d->m_gatherAcceleration;
+	Real v = 0;
+	AIUpdateInterface *ai = victim->getAI();
+	if (ai != nullptr && ai->getCurLocomotor() != nullptr)
+		v = ai->getCurLocomotor()->getMaxSpeedForCondition(victim->getBodyModule() ? victim->getBodyModule()->getDamageState() : BODY_PRISTINE) *
+			LOGICFRAMES_PER_SECOND;
+	Real k = v * 0.01f;
+	if (k < 0.1f)
+		k = 0.1f;
+	if (k > 1.0f)
+		k = 1.0f;
+	Coord3D p = r.pos;
+	p.x += dir.x * r.speed * k;
+	p.y += dir.y * r.speed * k;
+	p.z += dir.z * r.speed * k;
+	if ((c.x - p.x) * dir.x + (c.y - p.y) * dir.y + (c.z - p.z) * dir.z <= 0)
+		return;
+	auto mayStep = [&](const Coord3D &at) -> Bool
+	{
+		if (ai == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr)
+			return TRUE;
+		return TheAI->pathfinder()->validMovementPosition(victim->getCrusherLevel() > 0, victim->getLayer(), ai->getLocomotorSet(), &at);
+	};
+	Coord3D side = r.pos;
+	side.x += dir.y;
+	side.y -= dir.x;
+	const Coord3D *to = mayStep(p) ? &p : mayStep(side) ? &side : nullptr;
+	if (to == nullptr)
+	{
+		r.speed = 0;
+		return;
+	}
+	Coord3D put = *to;
+	put.z = groundUnder(put);
+	victim->setPosition(&put);
+}
+
+/// (E224) 7BC230 (E1): the arm at the effect's place, facing its victim's last place (its drawn scale, distance / ModelLength, and the
+/// particles between its bones not done: drawn only)
+void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
+{
+	const Ra3Record &r = m_ra3Records[i];
+	Object *arm = r.arm != INVALID_ID ? TheGameLogic->findObjectByID(r.arm) : nullptr;
+	if (arm == nullptr || arm->isEffectivelyDead())
+		return;
+	const Coord3D at = *getObject()->getPosition();
+	arm->setPosition(&at);
+	arm->setOrientation(DETMATH_atan2f(r.pos.y - at.y, r.pos.x - at.x));
+}
+
+/// (E224) 7BC460 -> 758E60 (E2): its victim still there: 745A50(it, 2) (EMP cleared, whatever its mode), the shader off (not done), its
+/// machine's vt+0x1C (STAND-IN: a mode-2 victim's machine, in AI_BUSY, reset to its default state: not a command, so a command kept while
+/// it was EMPed is given back as after any EMP); its arm killed (79EA50(arm, 6 UNRESISTABLE, 1 NORMAL)); the particles let go (not done)
+void RA3SqueezeFlingUpdate::ra3Release(const Ra3Record &r)
+{
+	if (Object *v = r.victim != INVALID_ID ? TheGameLogic->findObjectByID(r.victim) : nullptr)
+	{
+		v->clearDisabled(DISABLED_EMP);
+		if (r.mode == 2 && !v->isEffectivelyDead())
+			if (AIUpdateInterface *ai = v->getAI())
+				if (ai->getAIStateType() == AI_BUSY && ai->ra3RootMachine() != nullptr)
+					ai->ra3RootMachine()->resetToDefaultState();
+		if (ra3SqueezeLog())
+			fprintf(stderr, "[ra3squeeze] f%u fx %u: %u (%s) let go (mode %d), EMP cleared\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), (unsigned)r.victim, v->getTemplate()->getName().str(), (int)r.mode);
+	}
+	if (r.arm != INVALID_ID)
+		ra3SqueezeKill(TheGameLogic->findObjectByID(r.arm), DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+}
+
+void RA3SqueezeFlingUpdate::ra3ReleaseAll()
+{
+	std::vector<Ra3Record> all;
+	all.swap(m_ra3Records);
+	m_ra3Pending.clear();
+	for (const Ra3Record &r : all)
+		ra3Release(r);
 }
 
 // ================================================================================================

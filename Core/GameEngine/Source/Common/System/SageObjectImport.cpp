@@ -691,6 +691,7 @@ private:
 							   std::vector<const Asset *> &riftBeacons);	// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT; below)
 	void ra3SlaughterLines(std::string &behaviors, const TokenObject &t);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER; below)
 	void ra3AssignSlavesPower(std::string &behaviors, const TokenObject &m);	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES; below)
+	void ra3SqueezeKillLines(std::string &behaviors, const TokenObject &m);	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL; below)
 	std::string specialPowerPrevent(uint32_t id);
 	std::string dependencyKeys(const TokenObject &dep, const std::string &name, const char *tag);
 	std::string upgradeMux(const TokenObject &m);
@@ -4852,6 +4853,29 @@ void Importer::ra3SlaughterLines(std::string &behaviors, const TokenObject &t)
 		behaviors += "    RA3SlaughterFX = " + fxList(*fx) + "\n";
 }
 
+/// OpenCNC (rules 4, E224 12-11, the third cycle's L1 SQUEEZE_KILL: R49-08; r49_result_A-cont 7-3: 4716C0's offsets E1, the hashes E2) the
+/// rest of a SqueezeFlingUpdate, read by RA3SqueezeFlingUpdate under rules 4 only (GGC_RA3_SQUEEZE_KILL_OLD not 1): RA3ScanTime
+/// (ScanTime, seconds, the XSD's 0.2), RA3DelayTime (DelayBetweenVictimsTime, seconds, 0.3: there the frames are cut, not rounded as the
+/// HEAD's DelayBetweenVictims), RA3KillFilter (KillFilter; none: not written), RA3ArmTemplate (ArmTemplate, the engine's name: imported
+/// last by RA3Game::prepareMap in a rules-4 game only). Not written: ModelLength, VictimShader, ParticleData (drawn only). Keys of their
+/// own on the module there already (no module more: rules 3's update heap as it is). Red Alert 3, Uprising. Not inlined
+/// (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3SqueezeKillLines(std::string &behaviors, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	behaviors += "    RA3ScanTime = " + num(m.getFloat("ScanTime", 0.2f)) + "\n";
+	behaviors += "    RA3DelayTime = " + num(m.getFloat("DelayBetweenVictimsTime", 0.3f)) + "\n";
+	const TokenObject kf = m.object("KillFilter");
+	if (kf.valid())
+		behaviors += "    RA3KillFilter = " + objectFilter(kf) + "\n";
+	if (const Asset *arm = ref(m, "ArmTemplate", "GameObject"))
+		behaviors += "    RA3ArmTemplate = " + objectName(arm->instanceName()) + "\n";
+}
+
 /// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 48EF6A, E2) an AttachUpdate's ModifierToLeechFromParent (the
 /// point defence drone's: AttributeMod_TargetPainted, _HighTechnology): RA3LeechModifier lines, read only by
 /// GGC_RA3_ATTACH_LEECHMOD_OLD's new way. Appended to behaviors. Not inlined (Importer::object's frame, E153 12-05)
@@ -8908,6 +8932,7 @@ std::string Importer::object(const Asset &go)
 			const TokenObject f = m.object("Filter");
 			if (f.valid())
 				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			ra3SqueezeKillLines(behaviors, m);	// (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08)
 			behaviors += "  End\n";
 		}
 		else if (m.isType("DestroyObjectsUpdate"))
