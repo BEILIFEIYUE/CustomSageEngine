@@ -102,6 +102,10 @@ public:
 	Bool m_ra3GetObjectsAtStore = FALSE;
 	AsciiString m_ra3TeleportOCL;
 	AsciiString m_ra3TargetMarker;
+	// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: OCP2-11 / CHR-R1 plan A) RA3RiftTeleport: this is the Chronal Rift's teleport
+	// imported as its own module (the human's button; its store only picks): inert unless a Red Alert 3 game of rules 4 with
+	// GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (RA3ChronoSpecialPower::isModuleForPower)
+	Bool m_ra3RiftTeleport = FALSE;
 
 	RA3ChronoSpecialPowerModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -139,6 +143,15 @@ public:
 	static Bool ra3MarkerOn();
 	static Bool ra3MarkerDieOn();
 	static Bool ra3RestoreOn();
+	/// OpenCNC (rules 4, E219 12-08, 10'-d) GGC_RA3_PP_RIFT_TELEPORT_OLD (with the first: the rift's teleport its own module, its store
+	/// only picks); GGC_RA3_CHRONO_APPEAR_ORDER_OLD (with the first: the swap's store one back first)
+	static Bool ra3RiftTeleportOn();
+	static Bool ra3AppearOrderOn();
+	/// (a store's, rules 4, E219) its rift's teleport is its own module (ra3RiftTeleportOn, and one of its LinkID with RA3RiftTeleport)
+	Bool ra3RiftSplit() const;
+	/// (rules 4, E219) the rift's teleport (RA3RiftTeleport) is no module for its power while not ra3RiftTeleportOn (inert: the computer,
+	/// the interface, the messages do not find it)
+	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override;
 	/// (rules 4) the original's teleport data on this module (the importer's RA3InitialDelay ...)
 	Bool ra3HasTeleportData() const { return data()->m_ra3InitialDelay >= 0.0f; }
 	/// (rules 4) this one goes the original's way: ra3TimeOn, and it (or, a store, its linked teleport) has the teleport data

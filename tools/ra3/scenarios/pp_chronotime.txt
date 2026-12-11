@@ -10,6 +10,9 @@
 # =1 (GGC_RA3_PP_CHRONOTIME_OLD=1): no beacon, the rift's HELD, nothing paralysed after; the Chronosphere's tank sent at T.
 # Expectations: ours by the rule (E1 + E2; the swap's frames E3 in pp_chronoswap); the message frames checked on the first run (cp3:
 # a line's message runs the frame after it, its first wake that frame). The map revealed: the rift's place is to be seen (SPT-1).
+# (E219 12-08, 10'-d PP_RIFT_TELEPORT: R47A-12 / OCP2-11 plan A, E1 + E2) the rift used by its teleport (its own module, the original's
+# button: RA3_SpecialPowerChronoRiftTeleportLvl1): the same times; its recharge from T (ready at T + 1800 = 1841), spec C on the store
+# at the first wake (ready at T + 15 + 1800 = 1856; CHR5's stand-in gone). GGC_RA3_PP_RIFT_TELEPORT_OLD=1: the store as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -49,7 +52,8 @@ faction: Allies Soviet
 2830: ifr4new GGC_RA3_PP_RESTORE_OLD expect cs notready RA3_SpecialPowerChronosphereObjectSelect
 2831: expect cs ready RA3_SpecialPowerChronosphereObjectSelect
 # the rift
-40: spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+40: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+40: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 800 300
 41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect objects SovietGenericAirStrikeBeacon = 1
 41: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect objects SovietGenericAirStrikeBeacon = 0
 55: expect r1 nostatus MASKED
@@ -61,6 +65,10 @@ faction: Allies Soviet
 131: expect r1 distance near start 800 300 < 2
 145: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
 146: expect r1 enabled
-1840: expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
-1841: expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
+1840: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
+1840: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftTeleportLvl1
+1855: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
+1841: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
+1841: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
+1856: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
 2840: quit

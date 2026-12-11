@@ -685,6 +685,8 @@ private:
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1, bool squad = false);
 	std::string upgrade(uint32_t id);
 	std::string specialPower(uint32_t id);
+	void ra3RiftTeleportModule(std::string &behaviors, const TokenObject &m, const TokenObject &update, int link,
+							   std::vector<const Asset *> &riftBeacons);	// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT; below)
 	void ra3SlaughterLines(std::string &behaviors, const TokenObject &t);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER; below)
 	void ra3AssignSlavesPower(std::string &behaviors, const TokenObject &m);	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES; below)
 	std::string specialPowerPrevent(uint32_t id);
@@ -947,6 +949,85 @@ std::string Importer::specialPower(uint32_t id)
 	}
 	res.specialPowerIni += "End\n\n";
 	return name;
+}
+
+/// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: OCP2-11 / CHR-R1 plan A, the coordinator 12-08) whether a Chronal Rift's teleport
+/// (TeleportStoredObjectsSpecialPower with a GetObjectsCurrentlyAtStorePosition update and a DelayTime: the human's button) is imported as
+/// its own module (Importer::ra3RiftTeleportModule): Red Alert 3, Uprising, GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (=1: skipped, as the HEAD:
+/// its store does it all). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool ra3RiftTeleportImport()
+{
+	return (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+		!(GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD")[0] == '1');
+}
+
+/// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT; r47_result_A 4-3, oclpkg2_1205 section 7 plan A; 76BD10 / 7B62A0, E1) the rift's teleport
+/// as an RA3ChronoSpecialPower: Mode TELEPORT, its LinkID (StoreObjectsLinkID), its template, its ranks' leech (as the store's are written),
+/// its filter; its TeleportStoredObjectsUpdate's times, GetObjectsCurrentlyAtStorePosition, Telefrag, InstaKill / CollidesWith filters (as
+/// the store's are written for the HEAD's way); its OCL (the beacon) by name, defined after the modules (riftBeacons); RA3RiftTeleport (the
+/// engine keeps it inert but in a Red Alert 3 game of rules 4 with the switch not 1). Tagged apart (ModuleTag_RA3RiftTeleport<link>: the
+/// others' tags stay). Appended to behaviors. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3RiftTeleportModule(std::string &behaviors, const TokenObject &m, const TokenObject &update, int link,
+									 std::vector<const Asset *> &riftBeacons)
+{
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId || !update.valid())
+		return;
+	std::string e = "  Behavior = RA3ChronoSpecialPower ModuleTag_RA3RiftTeleport" + std::to_string(link) + "\n";
+	e += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	e += "    Mode = TELEPORT\n";
+	e += "    LinkID = " + std::to_string(link) + "\n";
+	// its ranks' leech (PPW-1: the object's leechKeys, by name)
+	const uint32_t ptId = refId(m, "LeechRechargePercentPlayerTechTrigger", "PlayerTech");
+	const uint32_t spFrom = refId(m, "LeechRechargePercentFromSpecialPower", "SpecialPowerTemplate");
+	const Asset *pt = ptId && opt.find ? opt.find("PlayerTech", ptId) : nullptr;
+	const Asset *from = spFrom && opt.find ? opt.find("SpecialPowerTemplate", spFrom) : nullptr;
+	if (pt && from)
+	{
+		const std::string science = opt.prefix + pt->instanceName();
+		if (opt.knowsScience && opt.knowsScience(science.c_str()))
+			e += "    RA3LeechTrigger = " + science + "\n    RA3LeechFrom = " + opt.prefix + from->instanceName() + "\n";
+	}
+	const uint32_t filterId = refId(m, "CanAffectObjectFilter", "ObjectFilterAsset");
+	if (const Asset *fa = filterId && opt.find ? opt.find("ObjectFilterAsset", filterId) : ref(m, "CanAffectObjectFilter", "ObjectFilterAsset"))
+	{
+		const std::string f = objectFilterAsset(*fa);
+		if (!f.empty())
+			e += "    Filter = " + f + "\n";
+	}
+	e += "    RA3InitialDelay = " + rawNum(update.getFloat("InitialDelayTime")) + "\n";
+	e += "    RA3DelayTime = " + rawNum(update.getFloat("DelayTime")) + "\n";
+	e += "    RA3FadeInTime = " + rawNum(update.getFloat("FadeInTime")) + "\n";
+	if (update.getFloat("ScaleFadeInTimeByDistance") != 0.0f)
+		e += "    RA3FadeScale = " + rawNum(update.getFloat("ScaleFadeInTimeByDistance")) + "\n";
+	if (update.getBool("GetObjectsCurrentlyAtStorePosition"))
+		e += "    RA3GetObjectsAtStore = Yes\n";
+	static const char *const TELEFRAG[] = {"NONE", "HEALTH_SUBTRACTION", "INSTANT_DEATH_TELEPORTER_ONLY", "SWAP"};
+	const int tf = update.getInt("Telefrag");
+	if (tf > 0 && tf < 4)
+		e += std::string("    Telefrag = ") + TELEFRAG[tf] + "\n";
+	const TokenObject ik = update.object("InstaKillObjectFilter");
+	if (ik.valid())
+		e += "    InstaKillFilter = " + objectFilter(ik) + "\n";
+	const TokenObject cw = update.object("CollidesWithOnTeleport");
+	if (cw.valid())
+		e += "    CollidesWith = " + objectFilter(cw) + "\n";
+	if (const Asset *bo = ref(m, "OCL", "ObjectCreationList"))
+	{
+		e += "    RA3TeleportOCL = " + std::string(nameTag()) + "OCL_" + bo->instanceName() + "\n";
+		if (std::find(riftBeacons.begin(), riftBeacons.end(), bo) == riftBeacons.end())
+			riftBeacons.push_back(bo);
+	}
+	e += "    RA3RiftTeleport = Yes\n";
+	if (m.getBool("AvailableAtStart", true))
+		e += "    StartsReady = Yes\n";
+	behaviors += e + "  End\n";
 }
 
 // (R5.10) a SpecialPowerTemplate's PreventConditions (ObjectStatusBitFlags): the statuses it cannot be used in, by
@@ -8929,6 +9010,10 @@ std::string Importer::object(const Asset &go)
 			const bool rift = update.valid() && update.getBool("GetObjectsCurrentlyAtStorePosition") &&
 			                  update.getFloat("DelayTime") > 0;
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: OCP2-11 / CHR-R1 plan A; R47A-12, E1 + E2) the rift's teleport its own module
+			// (the human's button; inert but in a Red Alert 3 game of rules 4; its store only picks then: RA3Chrono.cpp). =1: skipped, as before
+			if (spId && !store && rift && ra3RiftTeleportImport())
+				ra3RiftTeleportModule(behaviors, m, update, link, riftBeacons);
 			if (!spId || (!store && rift))
 				continue;
 			behaviors += "  Behavior = RA3ChronoSpecialPower ModuleTag_RA3Chrono" + std::to_string(++chronoPowers) + "\n";

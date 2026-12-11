@@ -1,0 +1,46 @@
+# powerdown_all (E219 12-08, the 10' leftovers package 10'-d: POWERDOWN_ALL, R47T-14; claude_docs/r47_trace12_result-cont 2-6 C-6 / 2-7
+# (e): t47t f9307 / 9639 / 9957 / 10384: 992 / 994 / 996 UNDERPOWERED (7AE860 type 6) in one frame, caller 7C2E6F, E3; r44_result_B LUA-9:
+# 845320(player, low) calls 841E40 on each of its objects, E1; diag/e219/dl/s_e219.py). Rules 4, as tesla_powerdown (E79: status 200
+# IGNORING_POWER_DOWN by the test verb setstatus; power: the start 100, a Soviet power plant 100, a coil uses 75).
+# The Tesla coil c1 (NotifyWhenAttacking, IgnoreDisabledStatus: its notify tail) and the sentry gun c9 (POWERED, no notify tail) carry
+# 200 when the outage comes (two more coils): both stay on, c2 / c3 go off. c9's 200 off at t 30: it stays on (200 going off does not put
+# the outage back: tesla_powerdown). c1's 200 off at t 40: its tail (not disabled, its player low, no 200) powers down again (T_TAIL:
+# the first frame c1 is off). New: every object of its player (845320 -> 841E40: c1 and c9 off in that frame; c2 / c3 off already);
+# GGC_RA3_POWERDOWN_ALL_OLD=1 (the HEAD's: this object only): c1 off, c9 on to the end.
+# The process: GGC_RA3_ASSIST_LOG=1, the [powerdown] line (new: one, c1's, at T_TAIL; =1: none); the disabled states of c1 / c9 at
+# T_TAIL - 1 and T_TAIL. T_TAIL = 41 (e219ck1: the window 39-46, the [powerdown] line at f43 = t 41 + 2).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as tesla_powerdown); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn c9 me SovietBaseDefenseGround near start -500 1000 facing 0
+every 5: report c1 c9 c2
+5: expect power enough
+10: c1 setstatus IGNORING_POWER_DOWN
+10: c9 setstatus IGNORING_POWER_DOWN
+11: expect c1 status IGNORING_POWER_DOWN
+11: expect c9 status IGNORING_POWER_DOWN
+14: spawn c2 me SovietBaseDefenseAdvanced near start -900 600 facing 0
+14: spawn c3 me SovietBaseDefenseAdvanced near start -900 750 facing 0
+15: expect power low
+15: expect c1 enabled UNDERPOWERED
+15: expect c9 enabled UNDERPOWERED
+15: expect c2 disabled UNDERPOWERED
+15: expect c3 disabled UNDERPOWERED
+30: c9 setstatus IGNORING_POWER_DOWN off
+31: expect c9 nostatus IGNORING_POWER_DOWN
+38: expect c9 enabled UNDERPOWERED
+38: expect c1 enabled UNDERPOWERED
+40: c1 setstatus IGNORING_POWER_DOWN off
+40: expect c1 enabled UNDERPOWERED
+40: expect c9 enabled UNDERPOWERED
+41: expect c1 disabled UNDERPOWERED
+41: ifr4new GGC_RA3_POWERDOWN_ALL_OLD expect c9 disabled UNDERPOWERED
+41: ifr4old GGC_RA3_POWERDOWN_ALL_OLD expect c9 enabled UNDERPOWERED
+60: expect power low
+60: expect c1 disabled UNDERPOWERED
+60: expect c2 disabled UNDERPOWERED
+60: ifr4new GGC_RA3_POWERDOWN_ALL_OLD expect c9 disabled UNDERPOWERED
+60: ifr4old GGC_RA3_POWERDOWN_ALL_OLD expect c9 enabled UNDERPOWERED
+61: quit

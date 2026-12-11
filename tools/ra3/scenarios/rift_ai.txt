@@ -1,0 +1,48 @@
+# rift_ai (E219 12-08, the 10' leftovers package 10'-d: PP_RIFT_TELEPORT's computer side, the original's bug B-RIFT1 (R47A-12: the computer's
+# LogicCommand Command_ChronoRiftSelectLvl1 names the store, no NextLogicCommand; its command set has no rift teleport, E2; the store's
+# 7B61A0 sends nothing, E1); diag/e219/dl/s_e219.py). Rules 4. A hard Allied computer (1AlliedBalanced) with the rift (rank 1) bought,
+# six Guardian tanks of its fighting six Hammer tanks of mine before its yard (PLAYER_AOE_DEBUFF: MinTargetsHit 3, SearchRadius 150, its
+# units in a fight: as ai_kickbacks_seen). When it uses the rift (T_AI: its message; RA3_AI_REPORT "uses", the [ra3chrono] line): new:
+# the pick only ("the rift's store picks at ... nothing sent"), none of mine leaves, its recharge starts; GGC_RA3_PP_RIFT_TELEPORT_OLD=1
+# (the HEAD's): the whole rift ("first wake: n gone" 15 frames after its use, back 150 frames after that). When it uses it is its
+# own choice (any change to it may move it): the lines below are e219ck1's.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_AI_POWERS=1
+# RA3_AI_REPORT=10 GGC_RA3_ABILITY=1.
+timebase: 15
+players: 2
+ai p2: hard 1AlliedBalanced
+faction: Soviet Allies
+0: find cy AlliedConstructionYard at 0 0
+0: rankpoints 3240 enemy
+2: protocol PlayerTech_Allied_HighTechnology enemy
+3: protocol PlayerTech_Allied_ChronoSwap enemy
+4: protocol PlayerTech_Allied_SatelliteSweep enemy
+5: protocol PlayerTech_Allied_PrecisionStrike enemy
+6: protocol PlayerTech_Allied_ChronoRift_Rank1 enemy
+0: squad gd p2 AlliedAntiVehicleVehicleTech1 6 near cy 0 500 spacing 40
+0: squad hm me SovietAntiVehicleVehicleTech1 6 near cy 0 800 spacing 40
+15: expect enemyspellbook canuse RA3_SpecialPowerChronoRiftSelectLvl1
+# (e219ck1) the computer bought rank 2 at t 901 and used RA3_SpecialPowerChronoRiftSelectLvl2 at t 915 (its "uses" t=916, the pick
+# at f917) at 5481 2021 on my six: new nothing sent (they fight on, the first gone at t 945); =1 all six gone at t 930 (f932), back at
+# t 1080
+914: expect enemyspellbook ready RA3_SpecialPowerChronoRiftSelectLvl2
+920: expect enemyspellbook notready RA3_SpecialPowerChronoRiftSelectLvl2
+929: expect hm#1 nostatus MASKED
+929: expect hm#2 nostatus MASKED
+929: expect hm#3 nostatus MASKED
+929: expect hm#4 nostatus MASKED
+929: expect hm#5 nostatus MASKED
+929: expect hm#6 nostatus MASKED
+930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#1 nostatus MASKED
+930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#1 status MASKED
+930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#2 nostatus MASKED
+930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#2 status MASKED
+930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#3 nostatus MASKED
+930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#3 status MASKED
+930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#4 nostatus MASKED
+930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#4 status MASKED
+930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#5 nostatus MASKED
+930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#5 status MASKED
+930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#6 nostatus MASKED
+930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#6 status MASKED
+1100: quit

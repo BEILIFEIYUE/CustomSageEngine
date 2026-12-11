@@ -10,6 +10,9 @@
 #   shot does nothing) and comes back where it was 5 s after that.
 # - The production protocols (the faction's TechProductionBonuses): the Soviets' builds a quarter cheaper (the Sickle,
 #   900: 675); the Allies' miners bring a quarter more ore (250: 312).
+# (E219 12-08, 10'-d PP_RIFT_TELEPORT: R47A-12 / OCP2-11 plan A, E1 + E2) the rift used by its teleport (its own module, the original's
+# button: RA3_SpecialPowerChronoRiftTeleportLvl1), the store only picks (the computer's way, the original's bug B-RIFT1: rift_split).
+# GGC_RA3_PP_RIFT_TELEPORT_OLD=1: the store as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Allies Soviet
@@ -63,7 +66,8 @@ faction: Allies Soviet
 65: expect s1 distance near start 400 700 < 1
 65: expect s2 distance near start 0 600 < 1
 # the Chronal Rift: out of time after 1 s, a shot does nothing, back 5 s later
-40: spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 810 310
+40: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 810 310
+40: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 810 310
 65: expect r1 nostatus MASKED
 75: expect r1 status MASKED
 75: expect r2 status MASKED

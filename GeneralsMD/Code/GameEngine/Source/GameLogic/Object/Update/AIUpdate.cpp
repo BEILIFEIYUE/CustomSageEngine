@@ -2253,6 +2253,7 @@ UpdateSleepTime AIUpdateInterface::update()
 						getObject()->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
 			m_ra3Firing14Until = 0;
 			m_ra3Firing14Owns = FALSE;
+			RA3WeaponStatuses::ra3MonitorFiringOff(getObject());	// (rules 4, E219 12-08 / 12-09, 10'-d MONITOR_SAME_FRAME: its monitor now)
 		}
 		else
 			subMachineSleep = UPDATE_SLEEP_NONE;
@@ -5638,6 +5639,7 @@ void AIUpdateInterface::ra3EndPreFireFiring()
 				me->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
 	m_ra3Firing14Until = 0;
 	m_ra3Firing14Owns = FALSE;
+	RA3WeaponStatuses::ra3MonitorFiringOff(getObject());	// (rules 4, E219 12-08 / 12-09, 10'-d MONITOR_SAME_FRAME: its monitor now)
 }
 
 Int AIUpdateInterface::ra3SyncTarget( ObjectID &id, Coord3D &pos ) const
@@ -5728,6 +5730,7 @@ void AIUpdateInterface::ra3RunFireRound()
 			obj->isEffectivelyDead() ? " (dead: skipped)" : mayRun ? "" : " (disabled: skipped)");
 	if (obj->isEffectivelyDead() || !mayRun)
 		return;
+	Bool ra3Off14 = FALSE;	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME) 14 taken off at step 1
 	// 1 (742510: 14 off once its FiringDuration is over, before the next shot's Fire) as update() did after its machine
 	if (f14 && m_ra3Firing14Until != 0 && now >= m_ra3Firing14Until)
 	{
@@ -5738,6 +5741,7 @@ void AIUpdateInterface::ra3RunFireRound()
 				obj->getTemplate()->getName().str(), m_ra3Firing14Owns ? "" : " (not ours: left on)");
 		m_ra3Firing14Until = 0;
 		m_ra3Firing14Owns = FALSE;
+		ra3Off14 = TRUE;	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME: its monitor after the round's shots, below)
 	}
 	// (E203, 8c WEAPON_DRAW_ENTER: 742510 and the next state's entry, 7136A0 / 7BDF60's draws) the weapons whose shot's Fire is over, before
 	// this round's shots (Weapon::ra3EnterStep)
@@ -5775,6 +5779,10 @@ void AIUpdateInterface::ra3RunFireRound()
 		if (ts < getWakeFrame())
 			setWakeFrame(obj, ts);
 	}
+	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME) 14 taken off at step 1 and not put on again by this round's shots: its
+	// monitor looks now, after the weapon's update (7AB730; not at step 1: the next shot's Fire puts 14 on again in this round)
+	if (ra3Off14 && !obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON))
+		RA3WeaponStatuses::ra3MonitorFiringOff(obj);
 	// 4 AP2-4's check after the shots (update() did it after its machine): no shot moved the deadline on -> its busy time over now.
 	// The command kept meanwhile: at the next AI update (GGC_RA3_FIRE_ROUND_CLIPBACK_OLD=1: given here, as before after the machine)
 	if (clip && m_ra3BusyClipUntil != 0 && m_ra3BusyClipUntil == m_ra3BusyUntil && now >= m_ra3BusyUntil)

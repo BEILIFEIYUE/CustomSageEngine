@@ -715,6 +715,26 @@ static const Object *ra3MasterTarget(const Object *master)
 	const AIUpdateInterface *ai = master != nullptr ? master->getAI() : nullptr;
 	return ai != nullptr ? ai->getCurrentVictim() : nullptr;
 }
+/** OpenCNC (rules 4, E219 12-09, 10'-d MONITOR_WEAPON_TARGET: R47T-1 1-2, 771170 E2: the master's target is its AI's (+0x484), else its
+	weapon set's (6F7D90); t26 part N E3: a move order (f7784) lets nothing go, 14's end (f7787) does) the AI's none: the kept target, alive,
+	when a weapon of the master's is still aimed at it (STAND-IN for the weapon set's target: Weapon::hasRA3AimedAt). GGC_RA3_MONITOR_
+	WEAPON_TARGET_OLD=1: none, as before */
+static Bool ra3MonitorWeaponTargetOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_WEAPON_TARGET_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+static const Object *ra3WeaponsTarget(const Object *master, ObjectID kept)
+{
+	const Object *t = kept != INVALID_ID ? TheGameLogic->findObjectByID(kept) : nullptr;
+	if (t == nullptr || t->isEffectivelyDead())
+		return nullptr;
+	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		if (const Weapon *w = master->getWeaponInWeaponSlot((WeaponSlotType)s))
+			if (w->hasRA3AimedAt(t))
+				return t;
+	return nullptr;
+}
 
 Bool RA3WeaponStatuses::ra3MonitorTake(Object *owner, Object *made)
 {
@@ -734,6 +754,18 @@ Bool RA3WeaponStatuses::ra3MonitorTake(Object *owner, Object *made)
 	ws->m_ra3MonitorDue = now + 1;
 	TheGameLogic->friend_awakenUpdateModule(owner, ws, ws->nextDue(now + 1));
 	return TRUE;
+}
+
+/** OpenCNC (rules 4, E219 12-08 / 12-09, 10'-d MONITOR_SAME_FRAME) see the header */
+void RA3WeaponStatuses::ra3MonitorFiringOff(Object *master)
+{
+	RA3WeaponStatuses *ws = master != nullptr ? master->getRA3WeaponStatuses() : nullptr;
+	if (ws == nullptr || ws->m_ra3Watched.empty() || ws->m_ra3MonitorDue == 0 || !ra3MonitorOn())
+		return;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_SAME_FRAME_OLD");
+	if (old != nullptr && old[0] == '1')
+		return;
+	ws->m_ra3MonitorDue = ws->ra3MonitorStep();
 }
 
 /** 7AB730 for a master (R45A-13, E1): 771170 lets them go when RequiredMasterObjectStatus is given and it has none of them, when
@@ -759,6 +791,9 @@ UnsignedInt RA3WeaponStatuses::ra3MonitorStep()
 		release = !any;
 	}
 	const Object *target = master->isEffectivelyDead() ? nullptr : ra3MasterTarget(master);
+	// (rules 4, E219 12-09, MONITOR_WEAPON_TARGET) the AI's none: its weapons' (=1: none)
+	if (target == nullptr && !master->isEffectivelyDead() && ra3MonitorWeaponTargetOn())
+		target = ra3WeaponsTarget(master, m_ra3WatchedTarget);
 	if ((d->m_ra3MonitorOptions & 4u) != 0 && (target == nullptr || target->getID() != m_ra3WatchedTarget))
 		release = TRUE;
 	if (!isOn(master, "IS_FIRING_WEAPON") || master->isEffectivelyDead())
@@ -847,6 +882,13 @@ static Bool ra3AttackAssistOn()
 static Bool ra3NotifyDismaskOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_DISMASK_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+/** OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, t47t f9307 / 9639 / 9957 / 10384 E3: 992 / 994 / 996 type 6 in one frame,
+	caller 7C2E6F; 845320 -> 841E40, E1 r44_result_B LUA-9) GGC_RA3_POWERDOWN_ALL_OLD=1: the tail powers this object only down, as before */
+static Bool ra3PowerDownAllOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_POWERDOWN_ALL_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 /** OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9 / R47T-10 / R47T-11, 7C34D0 / 72AD40 / 71C650, E2 + E3) see the header */
@@ -1088,6 +1130,17 @@ void RA3WeaponStatuses::ra3NotifyStep()
 			ai->setCurrentVictim(nullptr);
 			ai->aiIdle(CMD_FROM_AI);
 		}
+	}
+	// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, E3) not disabled, its player low, no 200: 845320(player, 1) -> 841E40 on
+	// every object of its player (Player::ra3PowerDownAll: the low-power callback, doPowerDisable; this one among them), not this one only
+	// (the STAND-IN below). =1: as before
+	else if (ra3PowerDownAllOn() && !has200 && obj->getControllingPlayer() != nullptr &&
+		!obj->getControllingPlayer()->getEnergy()->hasSufficientPower())
+	{
+		if (ra3AssistLog())
+			fprintf(stderr, "[powerdown] f%u %s %u: its player's objects powered down again (845320)\n", now,
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID());
+		obj->getControllingPlayer()->ra3PowerDownAll();
 	}
 	else if (!has200 && obj->getControllingPlayer() != nullptr && !obj->getControllingPlayer()->getEnergy()->hasSufficientPower() &&
 		obj->isKindOf(KINDOF_POWERED) && !isOn(obj, "USER_POWERED_DOWN"))

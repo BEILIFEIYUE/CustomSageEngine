@@ -1,0 +1,38 @@
+# chrono_appear_order (E219 12-08, the 10' leftovers package 10'-d: CHRONO_APPEAR_ORDER, R47T-15; claude_docs/r47_trace12_result-cont
+# section 3-1: t46q f12061 the first wake takes 1064 (the second pick) out first, then 1063; f12076 = T + 15 the second wake 7D4740 ->
+# 7CABF0 1063 (the store's, the first pick) first (caller 7D4C52), 1064 after (7D4CF7), E3 + E2; diag/e219/dl/s_e219.py). Rules 4.
+# The Chrono Swap of a Guardian tank s1 (picked first: the store's) and a Peacekeeper s2 (picked second), as pp_chronoswap (pick at t
+# 30, T = 41): both gone at T (s2 first, both ways), back swapped at T + 15 (t 56), PARALYZED 22 frames. New: s1 back first, then s2;
+# GGC_RA3_CHRONO_APPEAR_ORDER_OLD=1 (the HEAD's): as they vanished, s2 first. Nothing else differs (the swap's Telefrag SWAP: no damage
+# on arrival); the order is seen in the log only.
+# The process: GGC_RA3_ABILITY=1, the [ra3chrono] "appears" lines at t 56: new "AlliedAntiVehicleVehicleTech1 <s1's id>" then
+# "AlliedAntiInfantryInfantry <s2's id>"; =1 the other way round (the ids: the report lines). The lines below: pp_chronoswap's frames
+# (both ways). Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn s1 me AlliedAntiVehicleVehicleTech1 near start 0 600 facing 0
+0: spawn s2 me AlliedAntiInfantryInfantry near start 300 600 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+5: report s1 s2
+15: expect spellbook canuse RA3_SpecialPowerChronoSwapSelect
+30: spellbook uiability RA3_SpecialPowerChronoSwapSelect s1
+40: spellbook uiability RA3_SpecialPowerChronoSwapTeleport s2
+41: expect s1 status MASKED
+41: expect s2 status MASKED
+55: expect s1 status MASKED
+55: expect s2 status MASKED
+56: expect s1 nostatus MASKED
+56: expect s2 nostatus MASKED
+56: expect s1 distance near start 300 600 < 2
+56: expect s2 distance near start 0 600 < 2
+56: expect s1 disabled PARALYZED
+56: expect s2 disabled PARALYZED
+77: expect s1 disabled PARALYZED
+78: expect s1 enabled
+78: expect s2 enabled
+100: quit

@@ -3727,6 +3727,21 @@ void Player::onPowerBrownOutChange( Bool brownOut )
 	iterateObjects( doPowerDisable, &brownOut );// This function is so cool.
 }
 
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, t47t f9307 / 9639 / 9957 / 10384: 992 / 994 / 996 UNDERPOWERED in one
+/// frame, caller 7C2E6F, E3; r44_result_B LUA-9: 845320(player, low) first calls 841E40 on each object of its group 15, then looks at its
+/// low byte's flip, E1) RA3WeaponStatuses' notify tail (7C4400: not disabled, its player low, no status 200) as 845320(player, 1): the
+/// low-power callback (doPowerDisable: 841E40, ra3PowerDisable) on each of the player's objects; the flip's part (EVA, radar) not: the
+/// player was low already. STAND-IN: the player's object list's order for the group's (E0). Red Alert 3, rules 4 only (else nothing:
+/// Generals' and rules 3's players never call it)
+void Player::ra3PowerDownAll()
+{
+	if( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return;
+	Bool low = TRUE;
+	iterateObjects( doPowerDisable, &low );
+}
+
 
 
 

@@ -129,7 +129,34 @@
 
 ## 2026-11-06
 
-## 2026-12-09 E218 replace：换身查放楼的门、展开收尾期的忙、碉堡和墙段满血、接近点不挪格（10′-c，五个开关）
+### 红警 3 · 超时空 / 电力 / 监视（E219 chrono，施工次序 10′-d；OCP2-11 / CHR-R1 方案 A = R47A-12、R47T-15、R47T-14、R47T-4 / R47T-1）：时空裂隙的人类按钮改成原版的传送模块，电脑放的裂隙照原版不传送；超时空互换第二醒先出现第一次选的；线圈充能结束那帧给玩家全部用电物体重新断电；娜塔莎的轰炸机等她停火那帧才放手
+- **现象**：(1) 人类界面上没有时空裂隙按钮（店 Select 没有按钮模板，原版按钮指的 Teleport 模板没有模块）；场景里用店放裂隙，电脑放的裂隙也真把单位传走（原版电脑的裂隙不传送）。(2) 超时空互换回来时搭档先出现（原版第一次选的先出现）。(3) 线圈的充能（状态 200）结束、玩家缺电时只给这一个线圈断电，原版给玩家全部物体重走一遍断电回调。(4) 娜塔莎被叫走时，她叫来的轰炸机在移动令那帧就被放手（原版等她 IS_FIRING_WEAPON 掉那帧才放）；14 掉了以后我们还要晚一帧才放。
+- **原因 / 原版**：(1) R47A-12（E1 + E2）：电脑的 Command_ChronoRiftSelectLvl1..3 只调店，无 NextLogicCommand、命令集无裂隙 Teleport；店 7B6110 / 7B61A0 只起冷却、记点、收物体，不碰传送模块；传送只在 Teleport 自己的 76BD10 里起，只有人类按钮指它。(2) R47T-15（t46q f12076，E3）：7D4740 → 7CABF0 先店里那个（caller 7D4C52）、后搭档（7D4CF7）。(3) R47T-14（t47t f9307 / 9639 / 9957 / 10384，E3）：200 掉那帧尾巴经 845320 → 841E40 给玩家全部物体（15 号组）走低电回调，992 / 994 / 996 同帧断电；845320 先回调全组、再判翻转（LUA-9，E1）。(4) R47T-1 / R47T-4：771170 判放手时主人的目标取 AI 的（+0x484），没有就取武器组的（6F7D90，E2）；t26 段 N（E3）：f7784 移动令不放，f7787 14 掉那帧放；7AB730 在同帧武器更新之后跑。
+- **改动**（规则 4，5 个开关，全 = 1 同 HEAD；8 个源文件 +224 −2；无新内存池类；存档不变）：
+  - GGC_RA3_PP_RIFT_TELEPORT_OLD（RA3Chrono.h / .cpp、SageObjectImport.cpp）：导入器把裂隙的 TeleportStoredObjectsSpecialPower 导入成自己的 RA3ChronoSpecialPower（Mode TELEPORT、RA3RiftTeleport，带它那份 TeleportStoredObjectsUpdate 的时长 / Telefrag / 过滤、信标 OCL 按名、二三级 Leech；Importer::ra3RiftTeleportModule、ra3RiftTeleportImport，都 noinline；ModuleTag_RA3RiftTeleport<n>，别的模块标签不动）；引擎：这个模块在非"红警 3 规则 4 且开关不为 1"时 isModuleForPower 为假（电脑、界面、消息、场景都找不到，规则 3 惰性）；有它时店只做选择（ra3RiftSplit：7B61A0 那条路，起冷却、记点、收物体，不传送；裂隙的店没有 TargetMarkerObjectRef，不挂标记），人类按钮走和超时空传送仪同一套两醒，第一醒对店做规格 C（选择的冷却从 T+15 起，CHR5 的替身去掉）。电脑那边不加补救（原版 bug，见下）。依赖 GGC_RA3_PP_CHRONOTIME_OLD 不设。
+  - GGC_RA3_CHRONO_APPEAR_ORDER_OLD（RA3Chrono.cpp ra3SecondWake）：互换第二醒按次序表出现，店里那个在前、搭档在后；其他传送照原次序。
+  - GGC_RA3_POWERDOWN_ALL_OLD（RA3WeaponStatuses.cpp、Player.h / .cpp）：线圈通知尾巴"没禁用、玩家缺电、没 200"时调 Player::ra3PowerDownAll = 845320(玩家, 1) 的第一步：对玩家全部物体走 doPowerDisable（841E40：跳过 107、POWERED 置 UNDERPOWERED + Lua 19、POWERED_POWERS_ONLY 记低电；有 200 的当场解开）；翻转那半（EVA、雷达）不做（本来就缺电）。Player.cpp 是将军共用文件：ra3PowerDownAll 先问 m_ra3Only 和规则 4。STAND-IN：物体次序用玩家物体表（15 号组次序 E0）。
+  - GGC_RA3_MONITOR_WEAPON_TARGET_OLD（RA3WeaponStatuses.cpp ra3MonitorStep）：主人 AI 没有目标时，取原来记下的目标——它还活着、主人有武器还瞄着它（Weapon::hasRA3AimedAt，STAND-IN 代武器组的目标）；移动令那帧不再放手。
+  - GGC_RA3_MONITOR_SAME_FRAME_OLD（RA3WeaponStatuses.h / .cpp、AIUpdate.cpp）：AI 收回 ra3NoteFiring 置的 14 的三处（AI 更新、前摇被打断、开火轮）调 RA3WeaponStatuses::ra3MonitorFiringOff，监视器当帧看一次（771170），不等本模块下一次更新；开火轮那处在本轮开火之后（第 4 步前）、14 仍不在时才看（轮的第 1 步先收 14、同轮下一发再置上：e219ck9 当场看时连发中途放手，4 架轰炸机，已修）。AIUpdate.cpp 是将军共用文件：新函数自己问 ra3MonitorOn（规则 4），三处都在 ra3NoteFiring 的规则 4 路径上。
+  - R47T-4 的验收：新场景 oclmonitor_release。
+  - 日志（只打印）：GGC_RA3_ABILITY=1 的 [ra3chrono] "the rift's store picks"、"appears"；GGC_RA3_ASSIST_LOG=1 的 [powerdown]。
+- **新场景**：rift_split（A 敌方用店：新做法只起冷却、a1 不走，=1 整个裂隙；B 我方用 Teleport：T 信标、T+15 走、T+90 回、瘫 15 帧，Teleport T+1800 就绪，店因规格 C 在 T+15+1800 就绪）、chrono_appear_order（互换期望照 pp_chronoswap，出现次序看日志：新做法先坦克 s1、=1 先步兵 s2）、powerdown_all（线圈 c1 + 哨戒炮 c9 带 200 熬过断电，c9 的 200 先掉仍亮；c1 的 200 在 40 掉，41 帧新做法 c1 和 c9 同帧断电，=1 只 c1）、oclmonitor_release（R47T-4：n1 在 90 帧被叫走，移动令那帧不放手，97 帧 IS_FIRING_WEAPON 掉、同帧她的轰炸机放手（WEAPON_TARGET =1：91 帧；SAME_FRAME =1：98 帧），这时轰炸机已投弹，240 帧 c1 死（WEAPON_TARGET =1 活）；c3 在 60 被杀，61 帧死、同帧 n3 的轰炸机放手，旁边中立电厂满血不挨炸）、rift_ai（困难盟军电脑买了二级裂隙，915 帧对我 6 辆锤子坦克放：新做法一辆不走、各自接着打，=1 六辆 930 帧消失）。
+- **标定**（HEAD 06e41b41b + 本包，对 e218rc1）：最终 e219ck10（全库）+ e219ck11（新场景）：规则 3 g3 128 局 0 差，将军 5 个回放与 m2n / m3n / m3b 全同；全库 ax 462 d：CRC 变 1（oclmonitor），新红只有 oclmonitor 39（c1 存活，见留下）；g4 128 d：CRC 0 变、无新红；新场景和三个拆行场景 d / o / 各开关单设全绿；库里走到本包代码的：orig_test2 / pp_chronoswap / ui_chronoswap / ui_powers（互换出现次序）、powered_kind（[powerdown] 6 次，CRC 不变）、pp_chronotime（裂隙）、oclmonitor / ability_noacq / orig_test4 / antimask（监视器）。前几轮：e219ck1：规则 3 g3 128 局 0 差，将军 5 个回放与 m2n / m3n / m3b 全同（新模块是技能模块，不进更新堆，不需要 ImportOptions::ra3Rules4）；全库 ax 462 d：CRC 变 1（pp_chronotime）；g4 128 d：CRC 变 2（powers6、powers9）；新红只在这三个用店放人类裂隙的场景（往原版，拆行）；库里走到本包代码的：orig_test2 / pp_chronoswap / ui_chronoswap / ui_powers（互换出现次序）、powered_kind（[powerdown] 6 次，CRC 不变）、pp_chronotime（裂隙）。e219ck2 / ck4：新场景填值后 d / o / r / c / p 全绿；e219ck5 / ck7：oclmonitor_release 查出监视器两处放手时机（移动令那帧就放、14 掉后晚一帧放），离原版（E3），包内修（上面两个 MONITOR 开关）；e219ck9：SAME_FRAME 在开火轮第 1 步当场看，连发中途放手（离原版，已修）。
+- **库场景拆行**（代批，往原版靠，E1 + E2，单开关 GGC_RA3_PP_RIFT_TELEPORT_OLD）：pp_chronotime、powers6、powers9 的人类裂隙命令新做法改用 RA3_SpecialPowerChronoRiftTeleportLvl1（ifr4new），旧的店命令留在 ifr4old；pp_chronotime 的冷却行新做法 Teleport 1840 未就绪 / 1841 就绪、店 1855 / 1856（规格 C）。
+- **冒烟** e219cd1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 462 d 对 h CRC 变 1 局（oclmonitor）、新红 1 行（oclmonitor 39，说不清 E0，留红等 IDA）；g4 128 CRC 变 0、新红 0；新场景 5 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 9、新场景）；电脑局 21 局、br 13 局 CRC 变 0；加载日志新错 0。主会话 12-11 判读通过；拆行 pp_chronotime / powers6 / powers9 代批（往原版，单开关 PP_RIFT_TELEPORT）
+- **留下**：库场景 oclmonitor 39（240 帧 c1 存活）留红：放手规则往原版（E3 + E2），放手推迟到 97 帧时轰炸机已投弹，c1 死不死取决于我们轰炸机的进场时机（E0），协调方 12-09 定留红（DEFERRED-ready E219-OCLMON39，第 50 轮 IDA E219-IDA-4）；oclmonitor_release 的 240 行照 d 写（c1 死，WEAPON_TARGET =1 活）。DEFERRED-ready：E219-B-RIFT1（原版 bug 记录）、E219-AINOTICE（我们电脑的躲技能看不到人类的 Teleport 裂隙，原版 E0）、E219-PD-ORDER（15 号组次序 STAND-IN）；E219-NUMBERING 已由标定结（规则 3 0 差）。第 50 轮 IDA：E219-IDA-1..3。录像需求（可选）：R-a 原版电脑放裂隙看被罩单位、R-b 人类放裂隙的帧。
+
+#### 原版 bug（照原版复刻，以后另立新规则消除）
+
+1. **B-RIFT1 电脑放的时空裂隙不传送**
+   - 现象：盟军电脑放时空裂隙（一到三级），冷却照起，罩住的单位不消失、不受影响。
+   - 成因：电脑的命令 Command_ChronoRiftSelectLvl1..3（LogicCommand.xml 875–925）只调"选择"技能 SpecialPowerChronoRiftSelectLvlN（店 StoreObjectsSpecialPower），它的 AISpecialPowerInfo 没有 NextLogicCommand（对照超时空互换的 Command_ChronoSwapSelect 有 NextLogicCommand = Command_ChronoSwapTeleport）；电脑命令集 PlayerSpellBookCommandSet 里也没有裂隙的 Teleport 命令（LogicCommandSet.xml 969–971）。店在地点上用（7B6110 / 7B61A0）只做 7B5F30 起冷却、记点、754060 清旧表、795680 按半径收物体，不碰传送模块；传送只在 Teleport 技能自己的 76BD10 里起，只有人类的按钮（PlayerPowerButtonTemplates.xml 52–77）指向 Teleport。
+   - 触发条件：任何电脑盟军玩家用时空裂隙。
+   - 证据：E1（7B6110 / 7B61A0 / 76BD10，r47_result_A 四）+ E2（SDK XML，E163 / E164 两次独立核对）；我们的复刻实测：rift_ai（电脑 915 帧放二级裂隙，新做法一辆不走）。E3 可选（录像需求 R-a）。
+   - 复刻：新做法下店只选择（RA3Chrono.cpp ra3AtLocation 的 ra3RiftSplit），电脑不加补救；GGC_RA3_PP_RIFT_TELEPORT_OLD=1 回到 HEAD（店做全套，电脑的裂隙会传送）。
+   - 将来消除：另立新规则（新开关）让电脑选择后接着发 Teleport，或让店在电脑手里兼做传送。
+
+### 红警 3 · 换身 / 碉堡 / 墙段 / 接近点（E218 replace，施工次序 10′-c）：换身查放楼的门、展开收尾期的忙、碉堡和墙段满血、接近点不挪格（五个开关）
 
 - **现象**：
   1. 换身（MCV / 日本核心 / 侦察车展开成建筑）查放楼看的是选项位 CHECK_BUILD_ASSISTANT；触发时放不下会播"不能放在这里"的 EVA。

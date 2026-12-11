@@ -189,6 +189,10 @@ public:
 	/// is destroyed at once (FALSE: Natasha's next bomber while the first flies; the power's charge spent all the same). TRUE and nothing
 	/// when the owner has no monitor or GGC_RA3_OCLMONITOR_OLD=1
 	static Bool ra3MonitorTake(Object *owner, Object *made);
+	/// OpenCNC (rules 4, E219 12-08 / 12-09, 10'-d MONITOR_SAME_FRAME: t26 part N f7787, E3: 7AB730 after the weapon's update) the master's
+	/// IS_FIRING_WEAPON just taken off by its AI (AIUpdateInterface: ra3NoteFiring's end; the fire round: after its shots, 14 still off): its
+	/// monitor looks now (771170: the bomber let go in that frame), not at this module's next update. GGC_RA3_MONITOR_SAME_FRAME_OLD=1 (or not rules 4, nothing watched): nothing
+	static void ra3MonitorFiringOff(Object *master);
 	static Bool ra3MonitorOn();	///< rules 4 and GGC_RA3_OCLMONITOR_OLD not 1
 	/// OpenCNC (rules 4, E178 12-06, R44C-7: the body's protector list +0xD4, 765470 / 72F4D0, E1 + E2) the owners of the shields and black
 	/// hole armors protecting it: one added (IN_SHIELD_SPHERE on), one removed (off when none is left); saved (version 10, not in the CRC)

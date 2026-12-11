@@ -9,6 +9,9 @@
 #   group (each in its own cell, UnitSpacing apart, the group turning: RotationSpeed); what is further but within 200
 #   is first dragged along the ground (held, not lifted); when its 8 s are up the group is crushed (what is in it
 #   dies); what is further than 200 is untouched.
+# (E219 12-08, 10'-d PP_RIFT_TELEPORT: R47A-12 / OCP2-11 plan A, E1 + E2) the rift used by its teleport (its own module, the original's
+# button: RA3_SpecialPowerChronoRiftTeleportLvl1), the store only picks (the computer's way, the original's bug B-RIFT1: rift_split).
+# GGC_RA3_PP_RIFT_TELEPORT_OLD=1: the store as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Allies Soviet
@@ -44,7 +47,8 @@ faction: Allies Soviet
 30: cs ability RA3_SpecialPowerChronosphereObjectSelect near start 350 -300
 31: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 350 -900
 30: vb ability RA3_SpecialPowerVacuumBomb near start 810 1010
-40: spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+40: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+40: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 800 300
 40: expect eb alive
 45: expect t1 distance near start 300 -900 < 1
 45: expect t1 alive

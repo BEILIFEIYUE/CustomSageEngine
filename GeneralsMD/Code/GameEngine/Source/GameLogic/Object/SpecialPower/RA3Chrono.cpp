@@ -137,6 +137,7 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3GetObjectsAtStore", INI::parseBool, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3GetObjectsAtStore) },
 		{ "RA3TeleportOCL", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TeleportOCL) },
 		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetMarker) },
+		{ "RA3RiftTeleport", INI::parseBool, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftTeleport) },	// (rules 4, E219 12-08)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -315,6 +316,27 @@ Bool RA3ChronoSpecialPower::ra3TimeOn() { return ra3ChronoSwitch(GGC_LOGIC_ENV("
 Bool RA3ChronoSpecialPower::ra3MarkerOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")); }
 Bool RA3ChronoSpecialPower::ra3MarkerDieOn() { return ra3MarkerOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_MARKERDIE_OLD")); }
 Bool RA3ChronoSpecialPower::ra3RestoreOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RESTORE_OLD")); }
+// OpenCNC (rules 4, E219 12-08, 10'-d: the 10' leftovers survey E217, #13 / #14) PP_RIFT_TELEPORT (OCP2-11 / CHR-R1 plan A; R47A-12) and
+// CHRONO_APPEAR_ORDER (R47T-15), each with the chrono time's
+Bool RA3ChronoSpecialPower::ra3RiftTeleportOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD")); }
+Bool RA3ChronoSpecialPower::ra3AppearOrderOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_APPEAR_ORDER_OLD")); }
+
+Bool RA3ChronoSpecialPower::ra3RiftSplit() const
+{
+	if (mode() != 0 || !ra3RiftTeleportOn())
+		return FALSE;
+	const RA3ChronoSpecialPower *teleport = find(getObject(), linkID(), 1);
+	return teleport != nullptr && teleport->data()->m_ra3RiftTeleport;
+}
+
+Bool RA3ChronoSpecialPower::isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const
+{
+	// (rules 4, E219 12-08) the rift's teleport module (imported for PP_RIFT_TELEPORT) is not there but in a Red Alert 3 game of rules 4
+	// with GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (rules 3, =1: no one finds it, as the HEAD had none)
+	if (data()->m_ra3RiftTeleport && !ra3RiftTeleportOn())
+		return FALSE;
+	return SpecialPowerModule::isModuleForPower(specialPowerTemplate);
+}
 
 Bool RA3ChronoSpecialPower::ra3NewWay() const
 {
@@ -489,13 +511,20 @@ void RA3ChronoSpecialPower::ra3AtObject(Object *obj)
 void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 {
 	const RA3ChronoSpecialPowerModuleData *d = data();
-	const Bool rift = mode() == 0 && d->m_riftDuration > 0 && ra3HasTeleportData();
+	// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: R47A-12, 7B6110 / 7B61A0 E1, LogicCommand.xml E2) with the rift's teleport its
+	// own module (the human's button) its store only picks: 7B61A0 below (the place, its list; its recharge by the base class); nothing is
+	// sent. The computer's rift (Command_ChronoRiftSelectLvlN, no NextLogicCommand; no rift teleport in its command set) so sends nothing:
+	// the original's bug B-RIFT1, kept (rule 10). =1: the store does it all, as before
+	const Bool rift = mode() == 0 && d->m_riftDuration > 0 && ra3HasTeleportData() && !ra3RiftSplit();
 	if (mode() == 0 && !rift)
 	{
 		// 7B61A0: the place stored, what the Filter takes within Radius stored (the old markers and list gone first); its OCL there (the
 		// Chronosphere's persistent sphere: kept, 7A7CA0 kills it; one made before is left: STAND-IN, E0)
 		m_ra3Fx = INVALID_ID;
 		ra3StoreAt(loc);
+		if (logArrivals() && ra3RiftSplit())	// (E219) the rift's store: the pick only (B-RIFT1)
+			fprintf(stderr, "[ra3chrono] frame %u the rift's store picks at %.1f %.1f: %u stored, nothing sent\n", TheGameLogic->getFrame(),
+				loc.x, loc.y, (unsigned)m_ra3Stored.size());
 		return;
 	}
 	// 76BD10: A = the store's place (none: this one), B = this one; woken InitialDelay later; its OCL here (the rift, whose store does it
@@ -510,7 +539,8 @@ void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 		a = place;
 	chrono->ra3StartTeleport(a, loc, this);
 	const ObjectCreationList *ocl = mode() == 1 ? d->m_ocl : nullptr;
-	if (rift && d->m_ra3TeleportOCL.isNotEmpty() && TheObjectCreationListStore)
+	// (rules 4, E219 12-08, PP_RIFT_TELEPORT) the rift's teleport module makes its OCL (the beacon, by name) here too (76BD10, R46A-7)
+	if ((rift || d->m_ra3RiftTeleport) && d->m_ra3TeleportOCL.isNotEmpty() && TheObjectCreationListStore)
 		ocl = TheObjectCreationListStore->findObjectCreationList(d->m_ra3TeleportOCL.str());
 	if (ocl)
 		ObjectCreationList::create(ocl, getObject(), &loc, &loc, INVALID_ANGLE);
@@ -977,8 +1007,17 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 	}
 	const UnsignedInt frames = (UnsignedInt)(Int)(15.0f * secs);
 	std::vector<ObjectID> back;
+	// OpenCNC (rules 4, E219 12-08, 10'-d CHRONO_APPEAR_ORDER: R47T-15, t46q f12076 E3: 7D4740 -> 7CABF0 1063 first (caller 7D4C52), 1064
+	// after (7D4CF7)) the swap's: the store's one (its first pick) back first, its partner (gone first) after; the others in their order.
+	// =1: as they vanished (the loop head below kept as the order's: no line taken out, E219 12-09)
+	std::vector<size_t> order;
 	for (size_t k = 0; k < j.ids.size(); ++k)
+		order.push_back(k);
+	if (j.partner != INVALID_ID && RA3ChronoSpecialPower::ra3AppearOrderOn())
+		std::stable_partition(order.begin(), order.end(), [&j](size_t k) { return j.ids[k] != j.partner; });
+	for (size_t n = 0; n < order.size(); ++n)
 	{
+		const size_t k = order[n];
 		Object *o = TheGameLogic->findObjectByID(j.ids[k]);
 		if (!o)
 			continue;
@@ -993,6 +1032,8 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 		}
 		to.z = ra3SurfaceZ(to);
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
+		if (logArrivals())	// (E219) the order they come back in
+			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
 		// (multi-game 1.3.17b) a squad: its members there too, in formation
 		if (CC3HordeContain *squad = CC3HordeContain::of(o))
 			squad->membersTeleport(to, o->getOrientation());

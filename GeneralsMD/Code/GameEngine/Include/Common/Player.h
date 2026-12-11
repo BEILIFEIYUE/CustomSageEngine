@@ -349,6 +349,9 @@ public:
 	///< Power just changed at all.  Didn't make two functions so you can't forget to undo something you didin one of them.
 	///< @todo Can't do edge trigger until after demo; make things check for power on creation
 	void onPowerBrownOutChange( Bool brownOut );
+	/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, E3; 845320 -> 841E40, E1) a Tesla coil's notify tail powers the player's
+	/// objects down again (the low-power callback on each); Red Alert 3, rules 4 only (else nothing)
+	void ra3PowerDownAll();
 
 
 	///< one of my command centers just fired a special power, let us reset timers for all command centers.
