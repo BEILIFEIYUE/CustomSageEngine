@@ -102,6 +102,7 @@ public:
   Bool          m_grantKeptOnCommands;   ///< OpenCNC (Red Alert 3, R5.10): a granted stealth stays on a player's command
   Real          m_ra3ReinvisibilityDelay; ///< OpenCNC (rules 4, E88 11-29, R41C-7): the GameObject's ReinvisibilityDelay, seconds (< 0: none)
   Bool          m_ra3DisguiseInstant;     ///< OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9): a Red Alert 3 disguise, no transition
+	Bool m_ra3FieldFireStatus;	///< OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS): the Mirage field's (the importer's): its weapons' states at the frame's start
 
   StealthUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -168,6 +169,11 @@ protected:
 	/// rules 4, GGC_RA3_DISGUISE_INSTANT_OLD not 1, not dying; ra3DisguiseNow: taking it on, the transition's half-way point now
 	Bool ra3DisguiseInstantOn() const;
 	void ra3DisguiseNow();
+	/// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: R49A-5 / R50TB-2) the Mirage field's: not stealthed while one of the object's weapons
+	/// was not Ready at the frame's start (RA3FieldFireStatus, a Red Alert 3 game of rules 4, GGC_RA3_FIELD_FIRESTATUS_OLD not 1); ra3FieldLog:
+	/// the print (GGC_RA3_FIELD_LOG=1)
+	Bool ra3FieldFireStatusOn() const;
+	void ra3FieldLog( const char *what ) const;
 
 private:
 	UnsignedInt						m_stealthAllowedFrame;

@@ -265,6 +265,10 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 
 	m_weaponBonusCondition = 0;
 	m_curWeaponSetFlags.clear();
+	// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) no weapon state entered, none kept before a frame's first change yet
+	for( i = 0; i < WEAPONSLOT_COUNT; i++ )
+		m_ra3WeaponState[ i ] = m_ra3WeaponStateBefore[ i ] = (Byte)WSF_INVALID;
+	m_ra3WeaponStateBeforeFrame = 0xFFFFFFFF;
 
 	// sanity
 	if( TheGameLogic == nullptr || tt == nullptr )
@@ -1500,6 +1504,56 @@ static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int 
 }
 
 //=============================================================================
+// OpenCNC (rules 4, E233 12-12, the third cycle's L7 FIELD_FIRESTATUS: R49A-1, E2 (4F85CE -> 4EEC90) + R50TB-4, E3: the original's stealth test
+// 4E6AF0 runs in the frame's first segment, before every module, so it reads the weapon model conditions 713310 left at the end of the frame
+// before; an order does not clear them, R50TB-2: a stop / a move in the reload not sooner) the weapons' states as the WEAPON_STATE_MC table's
+// machine enters them (m_ra3WeaponState: m_lastWeaponCondition but for an attack's end, which clears that one, the drawing's, at once) as they
+// were before this frame's first change, kept on that change (the shot's Fire set at once, a state entered in the weapon status helper or when a
+// weapon is chosen). Not saved, not in the CRC: read in the frame it is kept in only
+void Object::ra3KeepWeaponStateBefore()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3WeaponStateBeforeFrame == now)
+		return;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		m_ra3WeaponStateBefore[i] = m_ra3WeaponState[i];
+	m_ra3WeaponStateBeforeFrame = now;
+}
+
+/// (E233) after ra3ApplyWeaponState: the slot's state entered
+void Object::ra3NoteWeaponState(Int slot)
+{
+	if (slot >= 0 && slot < WEAPONSLOT_COUNT)
+		m_ra3WeaponState[slot] = m_lastWeaponCondition[slot];
+}
+
+/// (E233) the slot's state at this frame's start (713310's: 0 Ready, 1 PreFire, 2 Fire, 3 CoolDown, 5 Reload); -1: not known (no drawable, or not
+/// the weapon model conditions' way: GGC_RA3_WEAPON_STATE_MC_OLD=1, rules 3, not Red Alert 3)
+Int Object::ra3WeaponStateAtFrameStart(Int slot) const
+{
+	if (m_drawable == nullptr || !ra3WeaponStateMcOn() || slot < 0 || slot >= WEAPONSLOT_COUNT)
+		return -1;
+	const Byte b = m_ra3WeaponStateBeforeFrame == TheGameLogic->getFrame() ? m_ra3WeaponStateBefore[slot] : m_ra3WeaponState[slot];
+	return (b >= RA3_WSTATE_BASE && b <= RA3_WSTATE_BASE + 5) ? (Int)(b - RA3_WSTATE_BASE) : 0;
+}
+
+/// (E233) one of its weapons not Ready at this frame's start (one of the 15 weapon model conditions on: USING_WEAPON comes with every state but
+/// Ready); -1: not known
+Int Object::ra3WeaponBusyAtFrameStart() const
+{
+	Int busy = 0;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	{
+		const Int n = ra3WeaponStateAtFrameStart(i);
+		if (n < 0)
+			return -1;
+		if (n > 0)
+			busy = 1;
+	}
+	return busy;
+}
+
+//=============================================================================
 void Object::setFiringConditionForCurrentWeapon() const
 {
 	// OpenCNC (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: 79BDE0's 713310(state, 2), E1) the current weapon's Fire as the original's
@@ -1507,7 +1561,9 @@ void Object::setFiringConditionForCurrentWeapon() const
 	if (m_drawable && ra3WeaponStateMcOn())
 	{
 		Object *self = const_cast<Object *>(this);
+		self->ra3KeepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
 		ra3ApplyWeaponState(this, m_drawable, self->m_lastWeaponCondition, (Int)m_weaponSet.getCurWeaponSlot(), 2);
+		self->ra3NoteWeaponState( (Int)m_weaponSet.getCurWeaponSlot() );	// (E233)
 		return;
 	}
 	if (m_drawable)
@@ -5627,7 +5683,9 @@ void Object::adjustModelConditionForWeaponStatus()
 				n = 1;
 			if (m_lastWeaponCondition[i] == (Byte)(RA3_WSTATE_BASE + n))
 				continue;
+			ra3KeepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
 			ra3ApplyWeaponState(this, m_drawable, m_lastWeaponCondition, i, n);
+			ra3NoteWeaponState( i );	// (E233)
 			// (the drawing, as before) the PreFire's animation over the time it takes
 			if (n == 1 && w->getPreAttackFinishedFrame() > nowMc)
 				m_drawable->setAnimationLoopDuration(w->getPreAttackFinishedFrame() - nowMc);

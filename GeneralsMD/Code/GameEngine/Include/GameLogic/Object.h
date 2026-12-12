@@ -512,6 +512,11 @@ public:
 	const Weapon* getCurrentWeapon(WeaponSlotType* wslot = nullptr) const;
 	void setFiringConditionForCurrentWeapon() const;
 	void clearRA3WeaponFiringConditions();	///< OpenCNC (Red Alert 3): no weapon's firing pose on the model (its attack has ended)
+	/// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) the weapons' states as at this frame's start (the original's stealth test reads the
+	/// weapon model conditions there, R49A-1): the slot's (0 Ready, 1 PreFire, 2 Fire, 3 CoolDown, 5 Reload; -1 not known: no drawable, or
+	/// not the weapon model conditions' way); any not Ready (1 / 0; -1 not known)
+	Int ra3WeaponStateAtFrameStart( Int slot ) const;
+	Int ra3WeaponBusyAtFrameStart() const;
 	void adjustModelConditionForWeaponStatus();	///< Check to see if I should change my model condition.
 	/// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE) ra3NoRange: no range test (Weapon::ra3FireWeaponNoRange:
 	/// TurretAI's BlindFire shot, as 79BDE0 asks none); FALSE: as before
@@ -856,6 +861,11 @@ private:
 	WeaponSetFlags								m_curWeaponSetFlags;
 	WeaponBonusConditionFlags			m_weaponBonusCondition;
 	Byte													m_lastWeaponCondition[WEAPONSLOT_COUNT];
+	Byte m_ra3WeaponState[WEAPONSLOT_COUNT];	///< OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) each slot's state as its machine entered it (as m_lastWeaponCondition, but an attack's end does not clear it; not saved)
+	Byte m_ra3WeaponStateBefore[WEAPONSLOT_COUNT];	///< (E233) m_ra3WeaponState before this frame's first change (not saved: read in that frame only)
+	UnsignedInt m_ra3WeaponStateBeforeFrame;	///< (E233) the frame it was kept in (0xFFFFFFFF: none)
+	void ra3KeepWeaponStateBefore();	///< (E233) keep it, on this frame's first change
+	void ra3NoteWeaponState( Int slot );	///< (E233) m_ra3WeaponState[slot] = m_lastWeaponCondition[slot] (after a state entered)
 
 	SpecialPowerMaskType					m_specialPowerBits; ///< bits determining what kind of special abilities this object has access to.
 

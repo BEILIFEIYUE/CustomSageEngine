@@ -90,6 +90,7 @@ StealthUpdateModuleData::StealthUpdateModuleData()
     m_grantKeptOnCommands = FALSE;
     m_ra3ReinvisibilityDelay = -1.0f;
     m_ra3DisguiseInstant = FALSE;	// OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT)
+	m_ra3FieldFireStatus = FALSE;	// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS)
 }
 
 
@@ -128,6 +129,8 @@ void StealthUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
     { "RA3ReinvisibilityDelay",       INI::parseReal,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3ReinvisibilityDelay ) },
     // OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9) a Red Alert 3 disguise (the importer's: SpecialDisguiseUpdate), no transition
     { "RA3DisguiseInstant",           INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3DisguiseInstant ) },
+	// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: R49A-5) the Mirage field's (the importer's): the default ForbiddenConditions, the weapons' states
+	{ "RA3FieldFireStatus",           INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3FieldFireStatus ) },
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -207,6 +210,8 @@ void isBlackMarket( Object *obj, void *userData )
 /** OpenCNC (rules 4, E88 11-29, R41C-7; stl41.c 4E68F0, gp27 4E6AF0, toggle34 4DC260, gs27 4D8AF0, E1) the original's reinvisibility
 	* delay: with an RA3ReinvisibilityDelay (the Red Alert 3 import's: the GameObject's ReinvisibilityDelay, 0.5 s), rules 4,
 	* GGC_RA3_REINVIS_OLD not 1 */
+// (E233 12-12, L7: the rule is E3 too, t50a segment r, R50TB-1 / R50TB-5: a Guardian in the Mirage field seen at f + 1 of its shots at
+// f = 19906 / 20145 / 20311, its record r12 = r16 = the frame it turned visible + 7 each time; there its reload, longer, decides)
 //-------------------------------------------------------------------------------------------------
 Bool StealthUpdate::ra3ReinvisOn() const
 {
@@ -271,6 +276,45 @@ void StealthUpdate::ra3DisguiseNow()
 	if( log )
 		fprintf( stderr, "[ra3disguise] f%u %s %u: disguised now (no transition)%s\n", (unsigned)TheGameLogic->getFrame(),
 			self->getTemplate()->getName().str(), (unsigned)self->getID(), self->getDrawable() ? "" : " (no drawable: nothing done)" );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E233 12-12, the third cycle's L7 FIELD_FIRESTATUS: R49-01 / R49A-1 / R49A-5, E2 + E1: the original's stealth test
+	* 4E6AF0 runs in the frame's first segment (4F85CE -> 4EEC90), before every module, and the Mirage tank's InvisibilityTemplate
+	* (AlliedAntiVehicleVehicleTech3InvisibilityBroadcastTemplate) writes no ForbiddenConditions: the XSD's default, PREATTACK / FIRING /
+	* FIRING_OR_PREATTACK / RELOADING / USING_WEAPON of A..C, which 713310 sets in phase 2 as the weapons' states go; t50a segment r,
+	* R50TB-1 / -2, E3: a Guardian in the field stealthed in its shot's frame f, seen from f + 1, seen while it goes on attacking, stealthed
+	* again at its last shot + 31 (FiringDuration 3 + ClipReloadTime 27: the frame after it is Ready again), a stop or a move order not
+	* sooner) the field's StealthUpdate (RA3FieldFireStatus, the importer's) under rules 4: not while one of the object's weapons was not
+	* Ready at this frame's start (Object::ra3WeaponBusyAtFrameStart: the weapons' states as the frame began; our StealthUpdate runs in
+	* phase 2, after the AI update's shots, so the states as they are now would show the shot in its own frame; an order does not clear
+	* them, as the original's MCs).
+	* IS_FIRING_WEAPON not read: STAND-IN (the template's ForbiddenStatus; ours comes on a frame before the shot in the Generals attack
+	* state, D0 4-3; the original's with the shot / the PreFire, as FIRING / PREATTACK; who clears it E0, IDA E233-IDA-1). Without the
+	* table (no drawable, GGC_RA3_WEAPON_STATE_MC_OLD=1): as before. GGC_RA3_FIELD_FIRESTATUS_OLD=1: IS_FIRING_WEAPON (the field's three
+	* FIRING_* are STEALTH_NOT_WHILE_FIRING_WEAPON), then REINVIS's f + 8, as before */
+//-------------------------------------------------------------------------------------------------
+Bool StealthUpdate::ra3FieldFireStatusOn() const
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FIELD_FIRESTATUS_OLD");
+	return getStealthUpdateModuleData()->m_ra3FieldFireStatus && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!( v != nullptr && v[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E233 12-12, L7) the process print (GGC_RA3_FIELD_LOG=1, prints only): a field StealthUpdate turning seen / stealthed, both ways */
+//-------------------------------------------------------------------------------------------------
+void StealthUpdate::ra3FieldLog( const char *what ) const
+{
+	static const Bool s_log = getenv("GGC_RA3_FIELD_LOG") != nullptr && getenv("GGC_RA3_FIELD_LOG")[0] == '1';
+	if( !s_log || !getStealthUpdateModuleData()->m_ra3FieldFireStatus )
+		return;
+	const Object *self = getObject();
+	fprintf( stderr, "[ra3field] f%u %u %s %s; the weapon states at the frame's start %d %d %d, IS_FIRING_WEAPON %d, reinvisibility frame %u, %s\n",
+		(unsigned)TheGameLogic->getFrame(), (unsigned)self->getID(), self->getTemplate()->getName().str(), what,
+		self->ra3WeaponStateAtFrameStart( 0 ), self->ra3WeaponStateAtFrameStart( 1 ), self->ra3WeaponStateAtFrameStart( 2 ),
+		self->getStatusBits().test( OBJECT_STATUS_IS_FIRING_WEAPON ) ? 1 : 0, (unsigned)m_ra3ReinvisFrame,
+		ra3FieldFireStatusOn() ? "the weapons' states (FIELD_FIRESTATUS)" : "IS_FIRING_WEAPON (FIELD_FIRESTATUS_OLD)" );
 }
 
 //---------------------------------------------------------------------------------------~-_-~-_-~-
@@ -442,8 +486,14 @@ Bool StealthUpdate::allowedToStealth( Object *stealthOwner ) const
 		return FALSE;
 
 
+	// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: ra3FieldFireStatusOn) the Mirage field's: not while one of its weapons was not Ready at
+	// the frame's start; known (0 / 1): IS_FIRING_WEAPON not read below. -1 (the HEAD's way, no drawable, the table's old way): as before
+	const Int ra3Busy = ra3FieldFireStatusOn() ? self->ra3WeaponBusyAtFrameStart() : -1;
+	if( ra3Busy > 0 )
+		return FALSE;
+
 	//Do a quick preliminary test to see if we are restricted by firing particular weapons and we fired a shot last frame or this frame.
-	if( flags & STEALTH_NOT_WHILE_FIRING_WEAPON && self->getStatusBits().test( OBJECT_STATUS_IS_FIRING_WEAPON ) )
+	if( ra3Busy < 0 && flags & STEALTH_NOT_WHILE_FIRING_WEAPON && self->getStatusBits().test( OBJECT_STATUS_IS_FIRING_WEAPON ) )
 	{
 		if( (flags & STEALTH_NOT_WHILE_FIRING_WEAPON) == STEALTH_NOT_WHILE_FIRING_WEAPON )
 		{
@@ -863,6 +913,8 @@ UpdateSleepTime StealthUpdate::update()
 			TheAudio->addAudioEvent( &soundEvent );
 		}
 
+		if( !self->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
+			ra3FieldLog( "stealthed" );	// (E233 12-12, L7: prints only)
 		// The timer is zero, so if we aren't stealthed, do so now!
 		self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ) );
 	}
@@ -872,6 +924,8 @@ UpdateSleepTime StealthUpdate::update()
 		// (only then: not put back while it stays visible)
 		if( self->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
 			ra3NoteSeen();
+		if( self->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
+			ra3FieldLog( "seen" );	// (E233 12-12, L7: prints only)
 		m_stealthAllowedFrame = now + stealthDelay;
 
 		// if you are destealthing on your own free will, play sound for all to hear

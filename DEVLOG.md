@@ -129,6 +129,60 @@
 
 ## 2026-11-06
 
+### 红警 3 · 再隐身和幻影力场（E233 L7，施工次序第三轮 L7；R49-01 / R49A-5 / R50TB-1..5）：力场里的单位开炮下一帧才现形，开火和换弹期间一直可见，换弹完下一帧才再隐身
+- **现象**：幻影坦克力场里的守护者开炮，我们在开炮那一帧就现形，8 帧后（REINVIS 下限）又隐身，连续攻击时每发之间都会隐身一段；停火后也是 8 帧就回去。
+  原版（t50a 段 r，三次一致）开炮那帧仍隐身、下一帧现形，之后只要还在打或在换弹就一直可见，最后一发 + 31 帧（换弹完回就绪的下一帧）才再隐身，
+  中途下"停止"或改走都不提前。reinvis 23 / 29 行（老红）、30 行（绿但离原版）都是这个差。
+- **原因 / 原版**：R49A-1（E2）：原版隐身判定 4E6AF0 只在每帧第 1 段、所有模块之前跑，开火路上不碰隐身记录 → 读的是上一帧末的状态。R49A-5（E2 数据）：
+  幻影力场的 InvisibilityTemplate 只写了 ForbiddenStatus = IS_FIRING_WEAPON，没写 ForbiddenConditions → 取 XSD 缺省的 15 个武器 MC（PREATTACK /
+  FIRING / FIRING_OR_PREATTACK / RELOADING / USING_WEAPON × A..C），换弹期间 RELOADING / USING_WEAPON 一直亮；原版的命令不清这些 MC。我们（D0 + 读代码）：
+  力场的三个 FIRING_* 合起来就是"开着任何武器都不许"，只看状态 14；StealthUpdate 在相位 2，守护者这一发在相位 0 的 AI 更新里开，当帧就看到 →
+  f 帧现形；14 一灭就只剩 REINVIS 的 f+8。
+- **改动**（规则 4，1 个开关，=1 同 HEAD；5 个源文件 +148 −1；无新模块、无新内存池类、存档不变）：
+  - StealthUpdate.h / .cpp（GGC_RA3_FIELD_FIRESTATUS_OLD）：力场给的 StealthUpdate（导入器写 RA3FieldFireStatus）不许隐身的条件改成"任一武器
+    在本帧开始时不在就绪态"；不读 IS_FIRING_WEAPON（STAND-IN，我们的 14 比开炮早一帧亮）；没 drawable 或 WEAPON_STATE_MC 旧做法时照旧。
+    新打印 GGC_RA3_FIELD_LOG=1 的 [ra3field] 行（现形 / 再隐身那帧、本帧开始时三槽的武器状态、再隐身帧）。REINVIS 注释转正（E3）。
+  - Object.h / Object.cpp：WEAPON_STATE_MC 状态机进态时另记一张武器状态表 m_ra3WeaponState（攻击结束不清——绘图用的 m_lastWeaponCondition 会被清，
+    原版的 MC 不会），本帧第一次进态前抄一份（ra3KeepWeaponStateBefore），ra3WeaponStateAtFrameStart / ra3WeaponBusyAtFrameStart 读它；三个新成员
+    不存档、不进 CRC。
+  - SageObjectImport.cpp：noinline 帮助函数 ra3FieldFireStatusLine，给红警 3 / 起义的力场 StealthUpdate 写 RA3FieldFireStatus = Yes。
+- **规则 3 / 将军**：新判定要 m_ra3Only && Pathfinder::ra3Rules4Game() && RA3FieldFireStatus；状态表只在 WEAPON_STATE_MC 的规则 4 路径上写；
+  导入的那一行只进模块数据；无新模块、无存档改动，规则 3 的更新堆不变。标定 g3 0 / 128 差，将军 5 回放 + m2n / m3n / m3b 与 H3 相同。
+- **场景**：新场景 reinvis_field（三组守护者：A 一发后换弹中停止、B 连打三发后停止、C 一发后换弹中改走；逐帧查开炮帧仍隐身、f+1 现形、
+  换弹 / 连打期间不断档、停止 / 改走那帧不闪、最后一发 + 31 再隐身）；库拆行（往原版、单开关，代批）：reinvis 23（42 / 43 隐身、44 现形，HEAD 的值
+  按 FIRE_ROUND 留给 =1）、24、28、29（50 现形）、30（60 现形），加 62 / 64 现形；evaplayer 25（维和兵出生先换弹，到逻辑 18 才被力场藏住）、
+  33 / 34（打动员兵和熊期间一直可见，熊找不到隐身的它：不 DETECTED、EnemyStealthUnitDiscovered = 0；逻辑 212 后再隐身）。
+- **标定**（e233vk1..vk3）：vk1 查出包内 bug——停止 / 改走那帧攻击结束把绘图表清零，判定闪一帧隐身（原版命令不清 MC）；vk2 试"帧末抄表"，但规则 4 下
+  ObjectWeaponStatusHelper 在相位 2、和 StealthUpdate 先后不定，错一帧，弃用；vk3 改成另记武器状态表（攻击结束不清）。终版过程：ga 开炮 45 仍隐身、46
+  现形、停止不闪、76 再隐身；gb 每 30 帧一发、47..136 不断档、137 再隐身；gc 改走不闪、77 再隐身；全和段 r 一致。d / o / f / g 档新场景和两个拆行全绿；
+  ax / g4 新红 0，reinvis 23 / 29 老红转绿；ax / g4 CRC 变 0（隐身状态不进逻辑 CRC）。同摆法三辆守护者第一发差一帧（ga 命令 + 2、gb / gc 命令 + 3）只记录。
+- **冒烟**：e233vg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 486、g4 128、电脑局 21、br 13 d 对 h CRC 0 变（隐身状态不进逻辑 CRC）、新红 0，reinvis 23 / 29 转绿；新场景 reinvis_field d 45 过 0 败、o 8 过 0 败；o = h（sg 18、g4 128、OAXS 1、新场景 CRC 同 h；o 的 reinvis 23 / 29 不同只因拆行，CRC 同 h）；加载日志新错 0。主会话 12-12 判读通过；reinvis 23 / 24 / 28 / 29 / 30 按 FIELD_FIRESTATUS 单开关代批拆行，evaplayer 25 / 33 / 34 同（33 / 34 是 E3 现形规则的连带结果，熊对开火中单位的 EVA 另列 IDA 题）
+- **原版怪处（照复刻）**：幻影力场模板没写 ForbiddenConditions，取了 XSD 缺省的 15 个武器 MC，守护者换弹 1.8 s 全程现形（数据作者多半只想要开火那一下）；
+  新造的单位出生先换弹，换完之前力场藏不住它。
+- **记下的**：E233-D2 不读 IS_FIRING_WEAPON（STAND-IN，原版谁清 14 → 题 E233-IDA-1）；E233-D4 站着已对准的炮塔第一发 c+1 还是 c+2 没定（题 E233-IDA-2、
+  录像 R-E233-1），本包按 c+2；E233-D5 只改了幻影力场（题 E233-IDA-3）；E233-D3 HEAD 的力场判定其实只看状态 14；E233-D7 同摆法守护者第一发差一帧；
+  E233-D8 REINVIS_OLD=1 那条旧路的已知红。
+
+---- 英文提交信息草稿（build/q/e233vn1_msg.txt；e233vg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 486、g4 128、电脑局 21、br 13 d 对 h CRC 0 变（隐身状态不进逻辑 CRC）、新红 0，reinvis 23 / 29 转绿；新场景 reinvis_field d 45 过 0 败、o 8 过 0 败；o = h（sg 18、g4 128、OAXS 1、新场景 CRC 同 h；o 的 reinvis 23 / 29 不同只因拆行，CRC 同 h）；加载日志新错 0。主会话 12-12 判读通过；reinvis 23 / 24 / 28 / 29 / 30 按 FIELD_FIRESTATUS 单开关代批拆行，evaplayer 25 / 33 / 34 同（33 / 34 是 E3 现形规则的连带结果，熊对开火中单位的 EVA 另列 IDA 题） 冒烟后填）
+
+RA3 E233 the Mirage field's stealth: a unit in the field is seen from the frame after its shot, stays seen while it fires and reloads, and is stealthed again the frame after its weapon is ready, as the original's
+
+Rules 4, one switch (=1: the HEAD's): GGC_RA3_FIELD_FIRESTATUS_OLD (R49A-1: the original's stealth test runs before every module, E2;
+R49A-5: the Mirage field's InvisibilityTemplate writes no ForbiddenConditions, so the XSD's 15 weapon model conditions, E2; t50a segment
+r, R50TB-1 / -2: a Guardian in the field still stealthed in its shot's frame, seen from the next, stealthed again at its last shot + 31,
+a stop or a move order not sooner, three times, E3). The field's StealthUpdate (RA3FieldFireStatus, the importer's) is not allowed while
+one of the object's weapons was not Ready at the frame's start: the WEAPON_STATE_MC machine's states kept apart from the drawing's table
+(an attack's end does not clear them, as the original's orders leave the MCs alone) as they were before this frame's first change; not
+saved, not in the CRC. IS_FIRING_WEAPON not read (STAND-IN: ours comes on a frame before the shot). REINVIS's f + 8 no more an E1-only
+rule (comment). Print GGC_RA3_FIELD_LOG=1. No new module, no new pooled class, no save change. The original's quirk kept: its Guardian is
+seen through its whole 1.8 s reload, a new unit through its birth reload.
+New scenario: reinvis_field; library splits (towards the original): reinvis (lines 23 / 29 red, 30 green but not the original's),
+evaplayer (the peacekeeper seen through its birth reload and its fight). Calibration e233vk1..vk3: rules 3 g3 0 diff, Generals 5 +
+m2n / m3n / m3b the same; the process as segment r's (shot frame hidden, seen from f + 1, a stop / a move in the reload not sooner, the
+last shot + 31); no new failing lines in ax / g4, reinvis 23 / 29 green. e233vg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 486、g4 128、电脑局 21、br 13 d 对 h CRC 0 变（隐身状态不进逻辑 CRC）、新红 0，reinvis 23 / 29 转绿；新场景 reinvis_field d 45 过 0 败、o 8 过 0 败；o = h（sg 18、g4 128、OAXS 1、新场景 CRC 同 h；o 的 reinvis 23 / 29 不同只因拆行，CRC 同 h）；加载日志新错 0。主会话 12-12 判读通过；reinvis 23 / 24 / 28 / 29 / 30 按 FIELD_FIRESTATUS 单开关代批拆行，evaplayer 25 / 33 / 34 同（33 / 34 是 E3 现形规则的连带结果，熊对开火中单位的 EVA 另列 IDA 题）
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
 ### 红警 3 · 基洛夫第一颗（E232 L6，施工次序第三轮 L6；R49-05 / R50-31）：基洛夫进 100 那帧投出真炸弹，不再是空枪
 - **现象**：基洛夫攻击建筑时，进入目标 100 以内那一帧我们的武器照常"开火"（扣弹、开始换弹、IS_FIRING_WEAPON 亮 3 帧），却没有炸弹；第一颗真炸弹
   要再等一个换弹（约 16 帧）才出、落在 66 外。原版在进 100 那一帧就投第一颗（落在约 99 外、不伤楼），之后每 14–17 帧一颗，第 4 颗 + 22 帧楼死。

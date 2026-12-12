@@ -2751,6 +2751,8 @@ void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
 void ra3LifetimeNoneLine(std::string &out, int deathType);
 // OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9) a disguise's StealthUpdate without a transition (defined below)
 void ra3DisguiseInstantLine(std::string &out);
+// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: R49A-5) the Mirage field's StealthUpdate: the default ForbiddenConditions (defined below)
+void ra3FieldFireStatusLine(std::string &out);
 // OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET) a SpecialPower module's IdleWhenStartingPower (defined below)
 void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m);
 // OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL / ASSIGN_SLAVES) a SpawnBehavior's kill keys; whether AssignSlavesTargetObjectSpecialPower is
@@ -4604,6 +4606,22 @@ void ra3DisguiseInstantLine(std::string &out)
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return;
 	out += "    RA3DisguiseInstant = Yes\n";
+}
+
+/// OpenCNC (rules 4, E233 12-12, the third cycle's L7 FIELD_FIRESTATUS: R49-01 / R49A-5, E2: the Mirage tank's InvisibilityTemplate
+/// AlliedAntiVehicleVehicleTech3InvisibilityBroadcastTemplate (InvisibilityTemplates.xml) writes ForbiddenStatus IS_FIRING_WEAPON and no
+/// ForbiddenConditions: the XSD's default, the 15 weapon model conditions (PREATTACK / FIRING / FIRING_OR_PREATTACK / RELOADING / USING_WEAPON
+/// of A..C); t50a segment r, R50TB-2, E3: a Guardian in the field seen from the frame after its shot to the frame after its reload) the field's
+/// StealthUpdate: RA3FieldFireStatus = Yes, read under rules 4 (StealthUpdate::ra3FieldFireStatusOn, GGC_RA3_FIELD_FIRESTATUS_OLD); its
+/// StealthForbiddenConditions stay written (the HEAD's way, =1, rules 3). Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3FieldFireStatusLine(std::string &out)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	out += "    RA3FieldFireStatus = Yes\n";
 }
 
 /// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; R46B-17, 76B600 E1) a SpecialPower module's IdleWhenStartingPower (the
@@ -10194,6 +10212,7 @@ std::string Importer::object(const Asset &go)
 			if (!fieldOpacityOld)
 				behaviors += "    FriendlyOpacityMin = 100%\n    FriendlyOpacityMax = 100%\n";
 			behaviors += "    StealthForbiddenConditions = FIRING_PRIMARY FIRING_SECONDARY FIRING_TERTIARY\n";
+			ra3FieldFireStatusLine(behaviors);	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: R49A-5, the default ForbiddenConditions)
 			behaviors += "  End\n";
 		}
 	}
