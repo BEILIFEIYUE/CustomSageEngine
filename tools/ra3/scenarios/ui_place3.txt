@@ -1,0 +1,23 @@
+# The third round's UI-3 "placing, ranges, walls drawn as a line" (E229 12-11; diag/e229; the playtest 12-09 issues 2, 21, 35, 39,
+# 49; the user's screenshots 12-09 Q2 sea / land, Q21, Q39, E3; the user's table, issues 35 and 49, E3): Data/Lua/tests/game/uiplace3.lua
+# shows the tactical interface (1280 x 720) and: a power plant's ghost on the sea floats (OVER_WATER: its platform), on land not (2);
+# the prospector "mn" placing its outpost far outside the yard's build area: its grid's cells not refused for the area (21); while a
+# power with a radius cursor is aimed the mouse cursor is none, and back after (35); the yard builds a wall piece, the build bar
+# places it as a line: pressed, dragged (its pieces drawn: game.wallGhost), released -> several pieces stand along it (49).
+# Issue 39 (the selected war factory's ring) and the radius cursor on the sea (35) are drawn only: the pictures (diag/e229/shots).
+# The orders (the wall piece built, the line put down) are the test's, the same in d and o.
+# Expectations: the steps' (the switches' variant: GGC_RA3_GHOST_WATER_OLD=1 GGC_RA3_GRID_UNPACK_RANGE_OLD=1 GGC_RA3_STATE_DECAL_OLD=1
+# GGC_RA3_AIM_CURSOR_WATER_OLD=1 GGC_RA3_AIM_HIDE_POINTER_OLD=1 GGC_RA3_WALL_DRAG_OLD=1 (o): tests/game/uiplace3old.lua: the ghost
+# never floats, the far grid all refused, the cursor shown, the wall piece put down alone).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit (with graphics, VK8_DUMP_DIR: place3_<step>.bmp).
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: money 20000
+0: spawn wf me AlliedWarFactory near start 330 -250 facing 315
+0: spawn mn me AlliedMiner near start -300 -300 facing 90
+0: everyone stance HOLD_FIRE
+1: camera cy
+0: ifr4new GGC_RA3_WALL_DRAG_OLD lua tests.game.uiplace3
+0: ifr4old GGC_RA3_WALL_DRAG_OLD lua tests.game.uiplace3old
+2400: quit

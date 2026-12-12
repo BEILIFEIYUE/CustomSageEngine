@@ -1189,7 +1189,8 @@ void RA3Buildability::displayCells(const ThingTemplate *what, const Coord3D &pos
 }
 
 void RA3Buildability::cellVerdicts(const ThingTemplate *what, const Player *player, const Coord3D &pos, Real /*angle*/,
-                                  const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out)
+                                  const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out,
+                                  Bool anyRange)
 {
 	out.assign(cells.size(), 3);
 	const RA3BuildabilityModuleData *d = dataOf(what);
@@ -1214,7 +1215,8 @@ void RA3Buildability::cellVerdicts(const ThingTemplate *what, const Player *play
 		Int X = 0, Y = 0;
 		UnsignedByte code = 0;
 		// 4E7480: in an area of the player's that takes it, not kept out; then 4E7590's corners, slope, 30 -> 20
-		if (RA3BuildGrid::uncovered(what, d->m_placementType, one, player, tx) != 0)
+		// (E229 12-11, UI-3: issue 21) anyRange (the interface's grid of a unit's unpacking): not looked at
+		if (!anyRange && RA3BuildGrid::uncovered(what, d->m_placementType, one, player, tx) != 0)
 			code = 3;
 		else if (std::binary_search(taken.begin(), taken.end(), cells[k]) || std::binary_search(blocked.begin(), blocked.end(), cells[k]) ||
 		         restrictedCellAt(centre))

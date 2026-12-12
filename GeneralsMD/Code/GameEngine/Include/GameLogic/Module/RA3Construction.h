@@ -205,8 +205,11 @@ public:
 	/// player's that takes it, 1 kept out (another building's footprint cell, a StructurePlacementBehavior area, an ore node's
 	/// BLOCKED area that refuses it), 1 a corner off the map, 2 the slope, 1 the 30 -> 20 ground (R40C-4; not looked at under
 	/// GGC_RA3_BUILD_CELL20_OLD=1: the caller's), else 0. What stands in the cell: not looked at (the caller's). Reads only
+	/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 21) anyRange: the player's build areas not looked at (no 3): the
+	/// interface's grid of a unit placing what it unpacks into (RA3GameAPI makeGridCells); the logic never asks so
 	static void cellVerdicts(const ThingTemplate *what, const Player *player, const Coord3D &pos, Real angle,
-	                          const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out);
+	                          const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out,
+	                          Bool anyRange = FALSE);
 	/// (R40C-4) the ground test is the original's 30 -> 20 one (rules 4, the ground rule, GGC_RA3_BUILD_CELL20_OLD not 1)
 	static Bool cell20On();
 	/// (R40C-4; 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1) the footprint's cells one by one, by j then i: the four corners inside

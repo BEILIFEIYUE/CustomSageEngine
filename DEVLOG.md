@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · 放楼 / 范围 / 拉线放墙（E229 ui3，施工次序第三轮 UI-3；试玩 12-09 第 2、21、35、39、49 条）：海上放楼虚影带漂浮平台、勘探矿车在范围外展开前哨站网格不再变红、选中战车工厂等出维修圈 / 帐篷出回血圈、协议的圈在水面跟着鼠标且圈在时不画鼠标、建造栏拉一条线放墙
+- **现象**：(2) 海上放楼虚影没有漂浮平台（Q2 原版有）。(21) 勘探矿车在建造场范围外展开前哨站，网格连脚下都红（Q21 原版整片灰、脚下绿），虽然实际能放。(39) 选中战车工厂没有维修范围圈（Q39 原版玩家色大圆环带扳手），工程师帐篷没有回血圈；建造场的范围框也没有。(35) 协议瞄准圈在水面上不跟鼠标；圈出现时还画着鼠标箭头（原版不画）。(49) 建造栏放墙一次一段，不能拉线。
+- **原因 / 原版**（E3：用户 12-09 截图 Q2海面 / Q2陆地 / Q21 / Q39，用户表格第 35、49 条；E2：数据里电厂平台在 OVER_WATER 态显示，维修 / 回血圈是 SELECTED 态的 ShadowInfo ADDITIVE_DECAL（Decal_Rig_CO / Decal_Heal_CO，玩家色、只本地玩家），带圈协议按钮没写光标、缺省 Arrow；我们的展开逻辑本来不查建造范围，只有界面网格查；半径光标取的是海底点；墙的逻辑 placeLine / game.placeWall 早就有）：gGhost 不置条件、网格对单位展开也按建造范围出 3、RA3ModelDraw 不读 ShadowInfo、renderRadiusCursor 用 screenToTerrain、建造栏只会单段放置。
+- **改动**（客户端，0 CRC；6 个文件 +417 −10（替换 10 行，deleted.txt 已核）；6 个客户端开关，全 = 1 时 C++ 同 HEAD、Lua 读回 wallLine 假也同 HEAD；无新内存池类；存档不变）：
+  - GGC_RA3_GHOST_WATER_OLD（RA3GameAPI.cpp gGhost）：虚影在海面上置 OVER_WATER（平台出来），陆地清掉；game.ghost 第二个返回值 = 是否浮在海上。
+  - GGC_RA3_GRID_UNPACK_RANGE_OLD（RA3GameAPI.cpp makeGrid / makeGridCells / gGrid；RA3Construction.h / .cpp cellVerdicts 加缺省参数 anyRange）：单位展开的网格不按建造范围判；建造场的楼、场景 placegrid 不变。
+  - GGC_RA3_STATE_DECAL_OLD（RA3ModelDraw.cpp）：读模型态的 ShadowInfo（ADDITIVE_DECAL / ALPHA_DECAL），当前态有贴花的模型按尺寸、偏移、随物体转向贴地（地面 / 海面），玩家色，LocalPlayerOnly 只画本地玩家的（战车工厂 / 船厂 / 机场 / 起重机的维修圈、工程师帐篷回血圈；顺带谭雅 / 娜塔莎脚下标记）。
+  - GGC_RA3_AIM_CURSOR_WATER_OLD（RA3ModelDraw.cpp renderRadiusCursor）：海面上取视线与海面交点（同 game.pick）。
+  - GGC_RA3_AIM_HIDE_POINTER_OLD（RA3GameAPI.cpp RA3AimCursor::pointer / gAimCursor；InGameUI.cpp 多一支 Mouse::NONE）：半径光标在画时不画鼠标，瞄准结束设回箭头。
+  - GGC_RA3_WALL_DRAG_OLD（RA3GameAPI.cpp gTemplate 的 wallLine）+ 新函数 game.wallGhost + hud/commandbar.lua：墙段按下—拖—松开，拖时沿线画墙段虚影（同 placeLine 的段距 / 上限 / 可放 / 钱，放不下的红、中间的画成 WALL_SEGMENT），松开发 game.placeWall。
+- **新场景**：ui_place3（tests/game/uiplace3.lua：海上虚影浮 / 陆地不浮；勘探矿车在范围外 1100+ 处的前哨站网格不全红；精确打击的圈在画时光标 "None"、取消后回来（无头跑没鼠标时只记日志）；建造场造墙、按下—拖 150—松开，拖时至少 3 段虚影、至少 2 段能放，松开后线上至少 2 段墙；o 档 uiplace3old.lua：虚影不浮、网格全红、光标照旧、墙只放 1 段）。
+- **标定** e229pk4（HEAD 81aa588c6，对 e228bg1）：规则 3 g3 128 个 0 差；将军 5 回放、m2n / m3n / m3b 同；g4 CRC 0 变；全库 481 个 d 档 CRC 0 变、无新红（hud_aimfix 的 Lua 报错 e228bg1 里同样有，窗口场景无头跑的老样子）；ui_place3 d / o 各 10 过 0 败。窗口跑 ui_place3（e229pk5，d）10 过：第 35 条光标 "None"、取消瞄准后回 "Arrow"；真鼠标按下—拖：5 段墙虚影、5 段能放，松开后成墙。截图看到：选中战车工厂出玩家色扳手圈、工程师帐篷出回血圈（帐篷的 DEPLOYED 我们置了，E229-TENT-DECAL 可撤）。标定途中修了三处（都在包内）：e229pk1 编译错（InGameUI::setMouseCursor 是 protected，瞄准结束恢复光标改用 TheMouse->setCursor）；无头跑没有视图（game.toScreen / game.pick 为空）、界面也不每帧设光标 → 测试在无头时把墙线直接交给 game.wallGhost / game.placeWall、第 35 条只记日志，由窗口跑校验（e229pk2 / pk3 / pk5）；截图脚本的等待和取点（pk4–pk6）。
+- **截图**（改前 HEAD / 改后，1920 × 1080 中文数据；用户要的"我们现在的样子"：第 21 条 e229_q21_outpost 的改前栏）：build/e229/png_pics_e229pk5/（原版 | 改前 | 改后 | o 对照图：e229_q21.png（改前栏 = 用户要的我们现在的样子：范围外格子连脚下全红；改后：脚下绿、只剩坡 / 禁区格红）、e229_q39_wf.png、e229_q39_tent.png；e229_q49_d_place3_09 / _10.png = 窗口跑真鼠标拉线和成墙）；原图 build/e229/pics_e229pk5/{h,d,o}_shots、d_place3。第 2 条海上虚影、第 35 条水面圈没拍成（截图里镜头对不到那个海面点 / 半径光标跟的是桌面真鼠标），由测试数值验证（d 浮、陆地不浮；o 都不浮）
+- **冒烟** e229pg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 481、g4 128、电脑局 21、br 13 d 对 h CRC 0 变、新红 0；新场景 ui_place3 d / o 各 10 过 0 败（窗口跑另验第 35 条光标和第 49 条真鼠标拉线）；o = h（新场景 ui_place3 的 d 档拉一线墙、o 档只放一段，h 用 HEAD exe，三档命令不同，CRC 不同属预期）；加载日志新错 0。主会话 12-12 判读通过
+- **留下**：E229-YARD-FRAME（建造场范围框 E0，没做）、E229-PLACE-CURSOR（BUILD_PLACEMENT_CURSOR E0）、E229-DECAL-FADE（贴花淡入淡出等 STAND-IN）、E229-AIM-HIDE（圈在就不画鼠标 STAND-IN）、E229-WALL-FEEL（拉线手感 STAND-IN，等录像）、E229-TENT-DECAL（已核：帐篷置 DEPLOYED，回血圈画出，主会话可不入 DEFERRED）。
+- **原版 bug**：无。
+
 ### 红警 3 · 轰炸和 ENGAGED（E228 L3，施工次序第三轮 L3；R49-25）：攻击目标还远时 ENGAGED 一直亮、站着打 30 帧就熄；轨道垃圾 / 气球炸弹的落点出生时就抽好、整数方形、用自身高度；开关单位重装连没建的武器一起抽签
 - **现象**：① ENGAGED（模型条件 67）我们在"ATTACKING 且到受害者 2D 中心 < 150"时续，追远了反而熄、站着打一直亮；② BombardArea（轨道垃圾、气球炸弹）每发当场抽角度和距离、落点贴地，轨道垃圾（半径 0..0）每发也白抽一签；③ 开关重装 / 出生重装只重装当前武器组，原版连没升级、别的状态的武器一起进换弹、各抽一签（锤子一次 17 把、5 签；动员兵出生一帧 4 签）。
 - **原因 / 原版**：R49-25（r49_result_C 2，E1 + E2）：① 7215B0 续期是 MC 64 ATTACKING 且 70D500 > MaxDistanceForEngaged（7216C1–7216ED `fcomip; ja`，分析会话亲自复核），70D500 = AI 到运动器目标的剩余距离（路径型 = 剩余路长，没路径 200；点目标 3D；其它 0）；② 构造 76FAF0 先给 MaxShots 发各抽两签整数偏移 Rand(−trunc(High), trunc(High))（lo ≥ hi 不抽），再抽首等；开火 7AA030 = 位置 + 表[发数]、z 用自身；③ 单位硬点槽 79B860 → 78B830 一开始把槽数据全部条目都建成武器（不看升级 / 状态），7A8420 → 79A980 开关重装全部条目；每把新武器进 742470 换弹。AIM_HIGH 全库只有 7020E0 写（E2）；BombardArea 出生就等（76FBF7 / 76FC0D，E1 + E2）。

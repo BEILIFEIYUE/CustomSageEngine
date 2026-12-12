@@ -972,6 +972,9 @@ function bar.cancelPlacing()
     ui.capture(nil)
   end
   game.ghost()
+  if game.wallGhost then
+    game.wallGhost()   -- (E229 12-11, UI-3: issue 49) the wall line's pieces with it
+  end
   -- (rules 4, base package 1) the placement hints go with it
   if game.placementHints then
     game.placementHints()
@@ -983,6 +986,9 @@ local function placingLost()
     s.placing = nil
   end
   game.ghost()
+  if game.wallGhost then
+    game.wallGhost()   -- (E229 12-11, UI-3: issue 49) the wall line's pieces with it
+  end
   if game.placementHints then
     game.placementHints()
   end
@@ -1057,10 +1063,61 @@ local function dragTurn(p, x, y)
   p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard or p.unit, p.name, gx, gy, ga, ok) }
 end
 
+-- OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49; the user 12-11: "what is missing is drawing a line to put walls down") a
+-- wall piece (game.template's wallLine): pressed, dragged, released: its pieces along the line drawn while it is dragged
+-- (game.wallGhost: see-through, red where one would not stand), the line given to the yard at the release (game.placeWall: the
+-- logic's placeLine, from the pressed point on the grid to the released point; a release where it was pressed: one piece). Not
+-- turned by a drag. STAND-IN: the original's line (where it starts, how it snaps, corners, whether the button places at once, its
+-- decal) E0: a recording
+local function wallLine(p, x, y)
+  local l = p.line
+  local at = x and x >= 0 and game.pick(x, y) or {}
+  if at.x then
+    l.tx, l.ty = at.x, at.y
+  end
+  l.count, l.good = game.wallGhost(p.yard, p.name, l.x, l.y, l.tx, l.ty)
+end
+
+local function wallInput(p, event, x, y)
+  if event == "move" then
+    if p.line then
+      wallLine(p, x, y)
+    else
+      showGhost(p, x, y)
+    end
+    return false
+  elseif event == "press" then
+    if p.ghost and not p.line then
+      p.line = { x = p.ghost.x, y = p.ghost.y, tx = p.ghost.x, ty = p.ghost.y }
+      game.ghost()
+      wallLine(p, x, y)
+    end
+    return true
+  elseif event == "rightPress" then
+    return true
+  elseif event == "rightRelease" then
+    bar.cancelPlacing()
+    return true
+  elseif event == "release" then
+    local l = p.line
+    if l then
+      wallLine(p, x, y)
+      bar.lastWall = { x = l.x, y = l.y, tx = l.tx, ty = l.ty, count = l.count, good = l.good }
+      game.placeWall(p.yard, p.name, l.x, l.y, l.tx, l.ty)
+      bar.cancelPlacing()
+    end
+    return true
+  end
+  return false
+end
+
 local function placingInput(event, x, y)
   local p = s and s.placing
   if not p then
     return false
+  end
+  if p.wall then
+    return wallInput(p, event, x, y)   -- (E229 12-11, UI-3: issue 49) a wall's line
   end
   if event == "move" then
     if p.drag then
@@ -1117,6 +1174,8 @@ function bar.place(yard, name)
   -- (R10.12) turned as it stands when it is put down (PlacementViewAngle: along the grid)
   local t = game.template(name)
   s.placing = { yard = yard, name = name, angle = t and t.placementAngle or 0 }
+  -- (E229 12-11, UI-3: issue 49) a wall piece: drawn as a line (wallInput; game.template's wallLine, false under GGC_RA3_WALL_DRAG_OLD=1)
+  s.placing.wall = t and t.wallLine or nil
   -- (rules 4, base package 1 / M-43; the original's AA31C0) while placing, the placement hints (the ore mines' refinery
   -- spots, see-through, facing the mine); game.snap snaps a refinery to one within its SnappingDistance (none under
   -- GGC_RA3_ASSIST_PLACE_OLD=1)

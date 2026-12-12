@@ -550,6 +550,10 @@ void InGameUI::setMouseCursor(Mouse::MouseCursor c)
 		const Int p = RA3AimCursor::pointer(hovered ? hovered->getObject() : nullptr);
 		if (p > Mouse::NONE && p < Mouse::NUM_MOUSE_CURSORS)
 			c = (Mouse::MouseCursor)p;
+		// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) none while a radius cursor is drawn (RA3AimCursor::pointer's
+		// Mouse::NONE; GGC_RA3_AIM_HIDE_POINTER_OLD=1: never)
+		else if (p == Mouse::NONE)
+			c = Mouse::NONE;
 	}
 
 	TheMouse->setCursor(c);

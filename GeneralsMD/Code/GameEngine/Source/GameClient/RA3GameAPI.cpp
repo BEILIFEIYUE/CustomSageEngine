@@ -144,10 +144,27 @@ bool aiming()
 {
 	return s_valid >= 0;
 }
+namespace
+{
+/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_HIDE_POINTER_OLD=1: the button's cursors while the radius
+/// cursor is drawn, as before
+bool hidePointerOn()
+{
+	static const bool old = getenv("GGC_RA3_AIM_HIDE_POINTER_OLD") && getenv("GGC_RA3_AIM_HIDE_POINTER_OLD")[0] == '1';
+	return !old;
+}
+}
 int pointer(const Object *hovered)
 {
 	if (s_valid < 0)
 		return -1;
+	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: "while the circle is shown
+	// the original's mouse cursor is not drawn") while the power's radius cursor is drawn under the mouse (game.aimCursor gave it
+	// parts and a radius): no cursor (Mouse::NONE, InGameUI::setMouseCursor takes it; over the interface its own). STAND-IN: over
+	// any object too (the original's cursor over an object a power may not take, with the circle: E0). GGC_RA3_AIM_HIDE_POINTER_OLD=1:
+	// the button's cursors, as before
+	if (hidePointerOn() && !s_components.empty() && s_radius > 0)
+		return Mouse::NONE;
 	// GGC_RA3_AIM_LOG=1: what is under the mouse while aiming (each change)
 	static const bool log = getenv("GGC_RA3_AIM_LOG") && getenv("GGC_RA3_AIM_LOG")[0] == '1';
 	static const Object *told = nullptr;
@@ -893,6 +910,14 @@ int gPick(lua_State *L)
 	return 1;
 }
 
+/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49) GGC_RA3_WALL_DRAG_OLD=1: game.template's wallLine false (the build bar
+/// puts a wall piece down alone, as before)
+bool wallDragOn()
+{
+	static const bool old = getenv("GGC_RA3_WALL_DRAG_OLD") && getenv("GGC_RA3_WALL_DRAG_OLD")[0] == '1';
+	return !old;
+}
+
 int gTemplate(lua_State *L)
 {
 	const ThingTemplate *t = templateArg(L, 1);
@@ -922,6 +947,9 @@ int gTemplate(lua_State *L)
 	setBool(L, "ship", t->isKindOf(KINDOF_BOAT) != FALSE);
 	setNumber(L, "placementAngle", t->getPlacementViewAngle() * DEGREES);	// (R10.12)
 	setInteger(L, "subGroupPriority", t->getRA3SubGroupPriority());	// (R11.3)
+	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49) a wall piece (RA3WallPiece): the build bar puts it down along a line
+	// (pressed, dragged, released: game.wallGhost, game.placeWall); false under GGC_RA3_WALL_DRAG_OLD=1
+	setBool(L, "wallLine", wallDragOn() && RA3WallPiece::dataOf(t) != nullptr);
 	// (R11.3) its unit profile: the movie and its narration
 	if (!t->getRA3UnitIntroVideo().isEmpty())
 		setString(L, "unitIntro", t->getRA3UnitIntroVideo().str());
@@ -2918,6 +2946,13 @@ int gSnapRotate(lua_State *L)
 	return 4;
 }
 
+/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 2) GGC_RA3_GHOST_WATER_OLD=1: the ghost never takes OVER_WATER, as before
+bool ghostWaterOn()
+{
+	static const bool old = getenv("GGC_RA3_GHOST_WATER_OLD") && getenv("GGC_RA3_GHOST_WATER_OLD")[0] == '1';
+	return !old;
+}
+
 int gGhost(lua_State *L)
 {
 	if (lua_isnoneornil(L, 1))
@@ -2949,10 +2984,25 @@ int gGhost(lua_State *L)
 	Coord3D at = ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3));
 	at.z = surface(at.x, at.y);   // (on the sea: on it, as it will float there)
 	d->setPosition(&at);
+	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 2; the user's Q2 sea / land screenshots, E3: on the sea the power plant's
+	// ghost floats on its platform, on land it has none; the data, E2: AlliedPowerPlant's ModuleTag_Draw_Platform shows its Platform
+	// for OVER_WATER, which RA3Buildability::settleOnWater sets on the building itself) the ghost on the sea takes OVER_WATER, on land
+	// not. BUILD_PLACEMENT_CURSOR (the placement states of 37 buildings' data) not set: the engine has no such condition, and who sets
+	// it in the original is E0 (IDA). GGC_RA3_GHOST_WATER_OLD=1: never, as before
+	if (ghostWaterOn())
+	{
+		Real seaZ = 0;
+		if (TheTerrainLogic && TheTerrainLogic->isUnderwater(at.x, at.y, &seaZ) && seaZ > TheTerrainLogic->getGroundHeight(at.x, at.y))
+			d->setModelConditionState(MODELCONDITION_OVER_WATER);
+		else
+			d->clearModelConditionState(MODELCONDITION_OVER_WATER);
+	}
 	d->setOrientation(static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES));
 	d->colorTint(lua_isnoneornil(L, 5) || lua_toboolean(L, 5) ? nullptr : &GHOST_REFUSED);
 	lua_pushboolean(L, 1);
-	return 1;
+	// (E229 12-11) and whether it floats (its OVER_WATER: the tests')
+	lua_pushboolean(L, d->getModelConditionFlags().test(MODELCONDITION_OVER_WATER) ? 1 : 0);
+	return 2;
 }
 
 // --- (R10.12) Red Alert 3's placement grid (RA3PlacementGrid, RA3GameAPI.h) -------------------------------------------
@@ -3177,7 +3227,20 @@ bool cellClearOf(Real u0, Real v0, const std::vector<const Object *> &blockers)
 	return true;
 }
 
-void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player *player, std::vector<RA3PlacementGrid::Judged> *judged)
+/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 21; the user's Q21 screenshot, E3: the original's grid for a prospector
+/// unpacking its outpost outside the yard's build area: every cell grey (may build), its footprint green; our unpack itself never
+/// looked at the build areas: RA3SpecialAbilityUpdate::unpackCode, E2) anyRange: a unit placing what it unpacks into (game.grid with
+/// its ok given, no construction queue): the cells not judged against the player's build areas (RA3Buildability::cellVerdicts'
+/// anyRange; the old grid: no coversCell); a yard's building, the scenarios' placegrid (RA3PlacementGrid::judge) as before.
+/// GGC_RA3_GRID_UNPACK_RANGE_OLD=1: judged as a yard's building, as before
+bool gridUnpackAnyRangeOn()
+{
+	static const bool old = getenv("GGC_RA3_GRID_UNPACK_RANGE_OLD") && getenv("GGC_RA3_GRID_UNPACK_RANGE_OLD")[0] == '1';
+	return !old;
+}
+
+void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player *player, std::vector<RA3PlacementGrid::Judged> *judged,
+				   bool anyRange = false)
 {
 	std::vector<std::pair<Int, Int> > foot, around, all;
 	RA3Buildability::footprintCells(t, at, angle, foot);
@@ -3188,7 +3251,7 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 	          { return a.second != b.second ? a.second < b.second : a.first < b.first; });
 	std::sort(foot.begin(), foot.end());
 	std::vector<UnsignedByte> codes;
-	RA3Buildability::cellVerdicts(t, player, at, angle, all, codes);
+	RA3Buildability::cellVerdicts(t, player, at, angle, all, codes, anyRange ? TRUE : FALSE);	// (E229 12-11: anyRange, issue 21)
 	const UnsignedInt buildOn = RA3Buildability::buildOnOf(t);
 	const bool cell20 = RA3Buildability::cell20On() != FALSE;
 	Region3D extent;
@@ -3253,12 +3316,12 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 }
 /// the cells around a building there: those whose middles are under its footprint, or no further from it than
 /// GGC_RA3_GRID_MARGIN cells (5: as the original's, a power plant's grid twelve cells across)
-void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Player *player)
+void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Player *player, bool anyRange = false)	// (E229 12-11: anyRange)
 {
 	// (rules 4, terrain package R40C-1) the original's grid, every cell judged (GGC_RA3_GRID_CELLCHECK_OLD=1: as below)
 	if (gridCellCheckOn())
 	{
-		makeGridCells(t, at, angle, player, nullptr);
+		makeGridCells(t, at, angle, player, nullptr, anyRange);
 		return;
 	}
 	static const Real margin = (getenv("GGC_RA3_GRID_MARGIN") ? static_cast<Real>(atof(getenv("GGC_RA3_GRID_MARGIN"))) : 5.0f) * GRID;
@@ -3306,7 +3369,7 @@ void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Pl
 			if (!under && away > margin)
 				continue;
 			bool free = cellFree(u0, v0, buildOn, extent, blockers);
-			if (free && !under)
+			if (free && !under && !anyRange)	// (E229 12-11, issue 21: a unit's unpacking, not)
 				free = RA3Buildability::coversCell(t, ground(mx, my), player) == TRUE;	// (where the player may build)
 			// (BASE1-5) another building keeps it free (its StructurePlacementBehavior area: the refineries' door)
 			if (free && !under && gridDrawOn() && RA3Buildability::restrictedCellAt(ground(mx, my)))
@@ -3395,6 +3458,10 @@ int gAimCursor(lua_State *L)
 	else
 		RA3AimCursor::setPointer(-1, -1, RA3AimCursor::TARGET_POSITION, 0, nullptr);
 	RA3AimCursor::set(c, c.empty() ? 0.0f : radius);
+	// OpenCNC (E229 12-11, UI-3: issue 35) nothing aimed now: a cursor hidden for the radius cursor comes back (nothing else sets
+	// one until the mouse moves); GGC_RA3_AIM_HIDE_POINTER_OLD=1: never hidden, nothing to do
+	if (RA3AimCursor::hidePointerOn() && !RA3AimCursor::aiming() && TheMouse && TheMouse->getMouseCursor() == Mouse::NONE)
+		TheMouse->setCursor(Mouse::ARROW);
 	lua_pushboolean(L, !c.empty());
 	return 1;
 }
@@ -3629,7 +3696,8 @@ int gGrid(lua_State *L)
 	if (!(k.what == t && k.yard == yard->getID() && k.x == at.x && k.y == at.y && k.angle == angle && k.ok == ok &&
 	      frame >= k.frame && frame - k.frame < LOGICFRAMES_PER_SECOND / 4))
 	{
-		makeGrid(t, at, angle, ok, player);
+		// (E229 12-11, UI-3: issue 21) a unit placing what it unpacks into (no construction queue): not against the build areas
+		makeGrid(t, at, angle, ok, player, !cq && gridUnpackAnyRangeOn());
 		gGridKey.what = t;
 		gGridKey.yard = yard->getID();
 		gGridKey.x = at.x;
@@ -3644,6 +3712,132 @@ int gGrid(lua_State *L)
 	setNumber(L, "blocked", gGridCounts[2]);
 	setNumber(L, "footprintBlocked", gGridCounts[3]);
 	return 1;
+}
+
+// --- OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49; the user 12-11: "what is missing is drawing a line to put walls down")
+// the wall pieces a line would put down, drawn see-through while it is dragged (drawables of no object, as the ghost; the logic
+// hears only the line: game.placeWall -> RA3ConstructionQueue::placeLine) ----------------------------------------------------------
+
+std::vector<DrawableID> gWallIds;
+std::vector<Drawable *> gWallDrawables;
+const ThingTemplate *gWallOf = nullptr;
+
+void dropWallGhosts(size_t keep = 0)
+{
+	while (gWallIds.size() > keep)
+	{
+		Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(gWallIds.back()) : nullptr;
+		if (d && d == gWallDrawables.back() && !d->getObject())
+			TheGameClient->destroyDrawable(d);
+		gWallIds.pop_back();
+		gWallDrawables.pop_back();
+	}
+}
+
+/// game.wallGhost(yard, piece, x0, y0, x1, y1) -> how many pieces, how many of them would stand: the pieces placeLine would put down
+/// from x0, y0 towards x1, y1 (one every RA3WallPiece::spacingOf, at most its MaxSegments, turned along the line; each where
+/// RA3Buildability::canPlace and the build assistant take it, the money for each after the first), drawn see-through, red where
+/// one would not stand, one between two that stand drawn as a segment (WALL_SEGMENT, as RA3WallPiece::refresh makes them);
+/// game.wallGhost(): none. STAND-IN: the spacing, the cap and the angle are our placeLine's (the original's wall builder, 7A3130,
+/// and its line drawing E0: UIDecalGrid's WallTexture / WallDecalColor 50 150 50 / WallOpacity 0.75 not drawn); the money as the
+/// player has it now; at most 64 drawn
+int gWallGhost(lua_State *L)
+{
+	Object *yard = lua_isnoneornil(L, 1) ? nullptr : objectArg(L, 1);
+	const ThingTemplate *t = yard ? templateArg(L, 2) : nullptr;
+	const RA3WallPieceModuleData *wall = t ? RA3WallPiece::dataOf(t) : nullptr;
+	Player *player = yard ? yard->getControllingPlayer() : nullptr;
+	// (the drawables go with the game: ones of the same numbers in the next are not these)
+	for (size_t i = 0; i < gWallIds.size(); ++i)
+	{
+		Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(gWallIds[i]) : nullptr;
+		if (!d || d != gWallDrawables[i] || d->getObject() || d->getTemplate() != gWallOf)
+		{
+			gWallIds.clear();
+			gWallDrawables.clear();
+			break;
+		}
+	}
+	if (!wall || !player || !TheGameClient || !TheThingFactory || !TheTerrainLogic || !TheBuildAssistant || !TheGameLogic ||
+		!TheGameLogic->isInGame())
+	{
+		dropWallGhosts();
+		gWallOf = nullptr;
+		lua_pushinteger(L, 0);
+		lua_pushinteger(L, 0);
+		return 2;
+	}
+	if (t != gWallOf)
+		dropWallGhosts();
+	gWallOf = t;
+	const Coord3D from = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
+	const Coord3D to = ground(luaL_checknumber(L, 5), luaL_checknumber(L, 6));
+	const Real spacing = RA3WallPiece::spacingOf(t);
+	const Real dx = to.x - from.x, dy = to.y - from.y;
+	const Real length = sqrtf(dx * dx + dy * dy);
+	const Real angle = length > 0 ? atan2f(dy, dx) : 0.0f;
+	Int pieces = static_cast<Int>(floorf(length / spacing)) + 1;
+	if (wall->m_maxSegments > 0 && pieces > wall->m_maxSegments)
+		pieces = wall->m_maxSegments;
+	if (pieces > 64)
+		pieces = 64;
+	std::vector<Coord3D> at(pieces);
+	std::vector<char> stands(pieces, 0);
+	const UnsignedInt cost = t->calcCostToBuild(player);
+	UnsignedInt money = player->getMoney() ? player->getMoney()->countMoney() : 0;
+	Int placed = 0;
+	bool broke = false;
+	for (Int i = 0; i < pieces; ++i)
+	{
+		Coord3D &p = at[i];
+		p = from;
+		if (length > 0)
+		{
+			p.x += dx / length * spacing * i;
+			p.y += dy / length * spacing * i;
+		}
+		p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+		if (broke || !RA3Buildability::canPlace(t, p, player, angle) ||
+			TheBuildAssistant->isLocationLegalToBuild(&p, t, angle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+													  yard, player) != LBC_OK)
+			continue;
+		// (placeLine: the first piece is the one the yard built; each after it paid then, the line stops when it cannot be)
+		if (placed > 0)
+		{
+			if (cost > money)
+			{
+				broke = true;
+				continue;
+			}
+			money -= cost;
+		}
+		stands[i] = 1;
+		++placed;
+	}
+	dropWallGhosts(static_cast<size_t>(pieces));
+	for (Int i = 0; i < pieces; ++i)
+	{
+		if (static_cast<size_t>(i) >= gWallIds.size())
+		{
+			Drawable *d = TheThingFactory->newDrawable(t, DRAWABLE_STATUS_NO_STATE_PARTICLES);
+			if (!d)
+				break;
+			d->setDrawableOpacity(TheGlobalData->m_objectPlacementOpacity);
+			gWallIds.push_back(d->getID());
+			gWallDrawables.push_back(d);
+		}
+		Drawable *d = gWallDrawables[i];
+		d->setPosition(&at[i]);
+		d->setOrientation(angle);
+		d->colorTint(stands[i] ? nullptr : &GHOST_REFUSED);
+		if (stands[i] && i > 0 && i + 1 < pieces && stands[i - 1] && stands[i + 1])
+			d->setModelConditionState(MODELCONDITION_WALL_SEGMENT);
+		else
+			d->clearModelConditionState(MODELCONDITION_WALL_SEGMENT);
+	}
+	lua_pushinteger(L, pieces);
+	lua_pushinteger(L, placed);
+	return 2;
 }
 
 int cPlaceWall(lua_State *L)
@@ -4204,6 +4398,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"snapRotate", gSnapRotate},
 	{"dragStarts", gDragStarts},
 	{"grid", gGrid},
+	{"wallGhost", gWallGhost},	// (E229 12-11, UI-3: issue 49)
 	{"aimCursor", gAimCursor},
 	{"lookAt", gLookAt},
 	{"radarToWorld", gRadarToWorld},

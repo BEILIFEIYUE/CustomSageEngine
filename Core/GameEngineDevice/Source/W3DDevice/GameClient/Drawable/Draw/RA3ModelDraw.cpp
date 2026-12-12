@@ -168,6 +168,14 @@ struct ModelState
 	// the module's ExtraPublicBone; each also as <name>01..99 (isPublicBone); StandardPublicBone is empty in Red Alert 3's data
 	std::set<std::string> publicNames;
 	const RA3Render::Material *material = nullptr;  ///< (2026-10-30) its Material (null: the parts' own)
+	/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39) its ShadowInfo when an ADDITIVE_DECAL / ALPHA_DECAL (Type 3 / 2; 0:
+	/// none): a texture laid on the ground under the object (the repair drones' ring of a selected war factory, naval yard,
+	/// airfield, crane; the Allied engineer's tent's healing range; the commandos' mark). Not taken from the default state
+	/// (STAND-IN: the data's decals are each in a module of their own, its default state without one)
+	int decalType = 0;
+	const Sage::Asset *decalTexture = nullptr;
+	float decalSizeX = 0, decalSizeY = 0, decalOffsetX = 0, decalOffsetY = 0, decalOpacity = 1;
+	bool decalHouseColor = false, decalLocalOnly = false, decalTurns = true;
 };
 
 struct AnimEntry
@@ -816,6 +824,25 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				const Sage::TokenObject mat = single(st, "Material");
 				if (mat.valid())
 					m.material = RA3Render::material(mat);
+			}
+			// OpenCNC (E229 12-11, UI-3: issue 39) its ShadowInfo decal (ADDITIVE_DECAL 3, ALPHA_DECAL 2; not DECAL's shadow blobs nor
+			// the _DYNAMIC ones, E0)
+			{
+				const Sage::TokenObject si = single(st, "ShadowInfo");
+				const int type = si.valid() ? (int)si.getInt("Type", 0) : 0;
+				if (type == 2 || type == 3)
+				{
+					m.decalType = type;
+					m.decalTexture = reference(si, "Texture", "Texture");
+					m.decalSizeX = si.getFloat("SizeX");
+					m.decalSizeY = si.getFloat("SizeY");
+					m.decalOffsetX = si.getFloat("OffsetX");
+					m.decalOffsetY = si.getFloat("OffsetY");
+					m.decalOpacity = si.has("OpacityPeak") ? si.getFloat("OpacityPeak") : 1.0f;
+					m.decalHouseColor = si.getBool("UseHouseColor");
+					m.decalLocalOnly = si.getBool("LocalPlayerOnly");
+					m.decalTurns = si.has("IsRotatingWithObject") ? si.getBool("IsRotatingWithObject") : true;
+				}
 			}
 			// a state starts as the default one (as the engine's condition states do)
 			if (defaultModel >= 0)
@@ -3456,8 +3483,110 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39) GGC_RA3_STATE_DECAL_OLD=1: the states' decals not drawn, as before
+static bool stateDecalOn()
+{
+	static const bool old = getenv("GGC_RA3_STATE_DECAL_OLD") && getenv("GGC_RA3_STATE_DECAL_OLD")[0] == '1';
+	return !old;
+}
+/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
+/// the sea, as before
+static bool aimCursorWaterOn()
+{
+	static const bool old = getenv("GGC_RA3_AIM_CURSOR_WATER_OLD") && getenv("GGC_RA3_AIM_CURSOR_WATER_OLD")[0] == '1';
+	return !old;
+}
+
 void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 {
+	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39; the user's Q39 screenshot, E3: a selected Allied war factory shows a
+	// big ring with spanners round it in its player's colour; the data, E2: its ModuleTag_RepairDecal's SELECTED state has a
+	// ShadowInfo ADDITIVE_DECAL, Decal_Rig_CO, SizeX / SizeY $REPAIR_DRONE_HOME_DECAL_SIZE, UseHouseColor, LocalPlayerOnly) the
+	// decals of the models' states now (ModelState::decalType), each a square of SizeX x SizeY at the object (Offset), turned with
+	// it, laid on the ground and the sea as the radius cursor is; drawn first in this pass (W3DScene draws it after the grid), for
+	// the models posed this frame. STAND-IN: OpacityPeak at once (OpacityStart / FadeIn / FadeOut not played), MaxHeight / SunAngle
+	// / OverrideLODVisibility / AdditionalTexture not read. GGC_RA3_STATE_DECAL_OLD=1: none, as before
+	if (stateDecalOn() && camera && s_first && TheTerrainLogic && RA3Render::ready())
+	{
+		const Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		RA3Render::View decalView;
+		viewOf(camera, decalView);
+		const int DECAL_STEPS = 16;
+		static std::vector<GridVertex> decalVertices;
+		static std::vector<uint16_t> decalIndices;
+		static const RA3Render::Attribute DECAL_ATTRIBUTES[] = {
+			{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+			{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+			{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+		};
+		for (RA3ModelDraw *md = s_first; md; md = md->m_nextDraw)
+		{
+			if (md->m_visibleFrame != s_frame || md->m_obscured)
+				continue;
+			const Drawable *draw = md->getDrawable();
+			const Runtime *posed = static_cast<const Runtime *>(md->m_runtime);
+			if (!draw || draw->isDrawableEffectivelyHidden() || !posed || posed->poseFrame != s_frame)
+				continue;
+			const ModelState *ms = currentModelState(*posed);
+			if (!ms || ms->decalType == 0 || ms->decalSizeX <= 0 || ms->decalSizeY <= 0)
+				continue;
+			const Object *obj = draw->getObject();
+			if (ms->decalLocalOnly && (!obj || !local || obj->getControllingPlayer() != local))
+				continue;
+			float rgb[3] = {1.0f, 1.0f, 1.0f};
+			if (ms->decalHouseColor)
+			{
+				const unsigned house = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFFu)
+										   : local ? ((unsigned)local->getPlayerColor() & 0xFFFFFFu) : 0xFFFFFFu;
+				rgb[0] = ((house >> 16) & 0xFF) / 255.0f;
+				rgb[1] = ((house >> 8) & 0xFF) / 255.0f;
+				rgb[2] = (house & 0xFF) / 255.0f;
+			}
+			const Coord3D *pos = draw->getPosition();
+			const float turn = ms->decalTurns ? draw->getOrientation() : 0.0f;
+			const float dc = cosf(turn), ds = sinf(turn);
+			const float hx = ms->decalSizeX / 2, hy = ms->decalSizeY / 2;
+			decalVertices.clear();
+			decalIndices.clear();
+			for (int j = 0; j <= DECAL_STEPS; ++j)
+				for (int i = 0; i <= DECAL_STEPS; ++i)
+				{
+					GridVertex v;
+					const float u = (float)i / DECAL_STEPS, w = (float)j / DECAL_STEPS;
+					const float lx = ms->decalOffsetX + (u * 2 - 1) * hx, ly = ms->decalOffsetY + (w * 2 - 1) * hy;
+					const Real x = pos->x + lx * dc - ly * ds, y = pos->y + lx * ds + ly * dc;
+					Real z = TheTerrainLogic->getGroundHeight(x, y), seaZ = 0;
+					if (TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > z)
+						z = seaZ;
+					v.position[0] = x;
+					v.position[1] = y;
+					v.position[2] = z + 0.6f;
+					v.uv[0] = u;
+					v.uv[1] = 1 - w;
+					for (int k = 0; k < 3; ++k)
+						v.color[k] = powf(rgb[k], 2.2f);
+					v.color[3] = ms->decalOpacity;
+					decalVertices.push_back(v);
+				}
+			for (int j = 0; j < DECAL_STEPS; ++j)
+				for (int i = 0; i < DECAL_STEPS; ++i)
+				{
+					const uint16_t a = (uint16_t)(j * (DECAL_STEPS + 1) + i), b = (uint16_t)(a + 1);
+					const uint16_t d = (uint16_t)(a + DECAL_STEPS + 1), e = (uint16_t)(d + 1);
+					const uint16_t quad[6] = {a, b, e, a, e, d};
+					decalIndices.insert(decalIndices.end(), quad, quad + 6);
+				}
+			RA3Render::EffectDraw fx;
+			if (!fx.begin("Decal", ms->decalType == 3 ? "Add" : "Alpha", decalView))
+				continue;
+			fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+			fx.setMatrix("WorldViewProjection", decalView.viewProj, 4);
+			const unsigned long long tex = ms->decalTexture ? RA3Render::assetTexture(ms->decalTexture) : 0;
+			fx.texture("BaseSampler", tex ? tex : RA3Render::solidTexture(0xFFFFFFFF));
+			fx.drawClient(DECAL_ATTRIBUTES, 3, sizeof(GridVertex), decalVertices.data(), (unsigned)decalVertices.size(),
+						  decalIndices.data(), (unsigned)decalIndices.size(), 2);
+		}
+	}
 	const std::vector<RA3UIData::DecalComponent> &parts = RA3AimCursor::components();
 	const float radius = RA3AimCursor::radius();
 	if (parts.empty() || radius <= 0 || !camera || !TheTacticalView || !TheMouse || !TheTerrainLogic || !RA3Render::ready())
@@ -3467,6 +3596,21 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	Coord3D at;
 	if (!io || !TheTacticalView->screenToTerrain(&io->pos, &at))
 		return;
+	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: on the sea the circle follows
+	// the mouse) where the sea is over the ground the point is on the sea, where the view's ray crosses it (as game.pick's, R7.8 (2),
+	// where the power is aimed); before, the sea bed under the mouse, the circle away from it. GGC_RA3_AIM_CURSOR_WATER_OLD=1: the bed
+	if (aimCursorWaterOn())
+	{
+		Real seaZ = 0, there = 0;
+		Coord3D s;
+		if (TheTerrainLogic->isUnderwater(at.x, at.y, &seaZ) && seaZ > at.z &&
+			TheTacticalView->screenToWorldAtZ(&io->pos, &s, seaZ) != PlaneClass::NO_INTERSECTION &&
+			TheTerrainLogic->isUnderwater(s.x, s.y, &there) && there > TheTerrainLogic->getGroundHeight(s.x, s.y))
+		{
+			at = s;
+			at.z = there;
+		}
+	}
 	const float seconds = (float)RA3Render::clientSeconds();
 	RA3Render::View view;
 	viewOf(camera, view);
