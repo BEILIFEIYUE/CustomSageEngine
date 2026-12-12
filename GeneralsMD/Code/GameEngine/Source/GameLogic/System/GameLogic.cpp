@@ -4634,7 +4634,8 @@ void GameLogic::update()
 		//Handle disabled statii (and re-enable objects once frame matches)
 		for( Object *obj = m_objList; obj; obj = obj->getNextObject() )
 		{
-			if( obj->isDisabled() )
+			// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) and a knock-down's look on its own frames
+			if( obj->isDisabled() || obj->ra3KnockTicks() )
 			{
 				obj->checkDisabledStatus();
 			}

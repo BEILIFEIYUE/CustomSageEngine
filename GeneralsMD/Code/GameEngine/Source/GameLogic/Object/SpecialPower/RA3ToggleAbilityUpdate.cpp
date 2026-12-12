@@ -815,11 +815,20 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 /** Its special power: on to the next state (after the last, the first). */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *,
-	const Coord3D *, const Waypoint *, UnsignedInt )
+	const Coord3D *, const Waypoint *, UnsignedInt commandOptions )	// (E226 12-11: the options named, DISABLED_TOGGLE_KEEP)
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || d->m_states.empty())
 		return FALSE;
+	// OpenCNC (rules 4, E226 12-11, the third cycle's L2: DISABLED_TOGGLE_KEEP; R49-24 (a), r49_result_C 1: 73F6E0 -> 71B6C0 makes the press
+	// command 85 (source 2) with no disabled test, 787500 keeps it in the one slot like any command while the unit has a disabled type its
+	// AI does not process, or 77 / 93 / the frozen time, E1 + E2) a press then: not switched, no ra3StoreCommand; kept as a power's order
+	// (AIUpdateInterface::ra3KeepToggleOrder: the last one wins), pressed again through its module once given (ra3GiveKeptCommand). This
+	// replaces, with the switch unset, TOGGLE_FLOW's STAND-IN below for a busy / frozen unit (switched at once, not put in 96).
+	// GGC_RA3_DISABLED_TOGGLE_KEEP_OLD=1: as before
+	if (AIUpdateInterface *ra3Ai = getObject()->getAI())
+		if (ra3Ai->ra3KeepToggleOrder(specialPowerTemplate, commandOptions))
+			return TRUE;
 	// OpenCNC (rules 4, R40D-5 / R40D-17 / KP-5) the ability machine's way (ra3FlowPress). GGC_RA3_TOGGLE_FLOW_OLD=1: below, as before
 	if (toggleFlowOn())
 		return ra3FlowPress(specialPowerTemplate);

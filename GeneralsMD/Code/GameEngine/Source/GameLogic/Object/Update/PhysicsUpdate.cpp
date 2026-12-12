@@ -60,6 +60,8 @@
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (rules 4, E226 12-11, KNOCK_CANCEL_ABILITY) ra3CancelForFreeze
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (E226 12-11) ra3FlowCancelForFreeze
 #include "WWMath/quat.h"
 
 const Real DEFAULT_MASS = 1.0f;
@@ -601,6 +603,25 @@ Bool PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real spee
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCK_CANCEL_ABILITY) see ra3LaunchWithVelocity */
+//-------------------------------------------------------------------------------------------------
+static void ra3KnockCancelAbilities(Object *obj)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_CANCEL_ABILITY_OLD");
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return;
+	// (771420 tests status 73 first; 727AC0 -> 6F6040 itself calls off only the family's machines in 99 .. 102, the ones that put 73 on:
+	// 758730 / 774230. Ours: the toggles' flow puts 73 on, RA3SpecialAbilityUpdate's stages do not (STAND-IN), so each module's own
+	// stage is the test, as SDT_ENTER's)
+	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(obj);
+	const Bool tg = RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze(obj);
+	static const Bool log = getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1';
+	if (log && (sa || tg))
+		fprintf(stderr, "[ra3knock] frame %u %s %u: thrown: abilities called off:%s%s\n", TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), sa ? " ability" : "", tg ? " toggle" : "");
+}
+
+//-------------------------------------------------------------------------------------------------
 /** 771420 (§1.12): thrown with velocity v */
 //-------------------------------------------------------------------------------------------------
 Coord3D PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw)
@@ -610,6 +631,12 @@ Coord3D PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *launche
 	if (obj->getContainedBy() != nullptr)
 		return pos;
 	const PhysicsBehaviorModuleData *d = getPhysicsBehaviorModuleData();
+	// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCK_CANCEL_ABILITY; R49-12, r49_result_B-cont 10-1: 771420 calls 727AC0 at
+	// 7714B9 when the object has status 73 SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING, after its tumble's draws (6F4050) and before its
+	// AI's give-back (76D5D0 + command 45), E2 + E1; 727AC0 is the freeze's own call off, SDT_ENTER) thrown: its abilities unpacking ..
+	// packing up called off (ra3KnockCancelAbilities). STAND-IN: before our tumble's draws (the calling off draws none).
+	// GGC_RA3_KNOCK_CANCEL_ABILITY_OLD=1: not
+	ra3KnockCancelAbilities(obj);
 	// (IDA round 14, 14.3.1) its AI first: its stored command becomes the pending one
 	if (AIUpdateInterface *ai = obj->getAI())
 		ai->ra3OnThrown();
@@ -818,7 +845,7 @@ void PhysicsBehavior::ra3Finish(Bool keepMatrix)
 	// (as integrateMotion's ground hit: a stunned one lies now; it may fall no further)
 	setFlag(ALLOW_TO_FALL, false);
 	if (getFlag(IS_STUNNED) ||
-	    (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->isDisabledByType(DISABLED_PARALYZED)))
+	    (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->ra3KnockLies()))	// (E226 12-11: KNOCKDOWN_NODISABLE)
 	{
 		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 		obj->setModelConditionState(MODELCONDITION_STUNNED);
@@ -1441,7 +1468,7 @@ UpdateSleepTime PhysicsBehavior::update()
 			{
 				setStunned(false);
 				// (OpenCNC, Red Alert 3: it lies there until it gets up: Object::checkDisabledStatus)
-				if (!LogicPhysics::liesUntilStandUp(obj) || !getObject()->isDisabledByType(DISABLED_PARALYZED))
+				if (!LogicPhysics::liesUntilStandUp(obj) || !getObject()->ra3KnockLies())	// (E226 12-11: KNOCKDOWN_NODISABLE)
 					getObject()->clearModelConditionState(MODELCONDITION_STUNNED);
 			}
 
@@ -1534,7 +1561,7 @@ UpdateSleepTime PhysicsBehavior::update()
 			}
 			// (OpenCNC, Red Alert 3: thrown down, it lies once it is down, until it gets up; the stun relief above
 			// often lets go of IS_STUNNED just before it lands)
-			else if (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->isDisabledByType(DISABLED_PARALYZED))
+			else if (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->ra3KnockLies())	// (E226 12-11: KNOCKDOWN_NODISABLE)
 			{
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);

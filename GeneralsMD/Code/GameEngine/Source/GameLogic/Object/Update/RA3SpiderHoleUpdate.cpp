@@ -39,7 +39,8 @@ static void releaseHoleParalysis(Object *obj)
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
 	const UnsignedInt knock = obj->getRA3KnockdownUntil();
-	if (!old && knock > TheGameLogic->getFrame())
+	// (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) the knock-down holds no paralysis now (R49-10): nothing to renew
+	if (!old && !Object::ra3KnockNoDisableOn() && knock > TheGameLogic->getFrame())
 		obj->setDisabledUntil(DISABLED_PARALYZED, knock);
 	else
 		obj->clearDisabled(DISABLED_PARALYZED);

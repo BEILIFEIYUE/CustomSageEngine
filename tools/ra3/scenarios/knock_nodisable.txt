@@ -1,0 +1,57 @@
+# knock_nodisable (E226 12-11 phase A, the third cycle's L2 "knock-down and disabled": GGC_RA3_KNOCKDOWN_NODISABLE_OLD; R49-10,
+# r49_result_B-cont 9: 778D00 / 757840 / 757950 / 757A10 / 771420 call no 7AE860 / 745A50 / 7274C0, E2; they set the model conditions
+# STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP only, E1; t39b: a move given while it lies runs, E3). Rules 4, as the original: a
+# Conscript thrown by a Peacekeeper's shotgun has no disable at all (d: enabled the whole time), its look runs on its own frames as
+# before (flailing in the air, lying, standing up, then none: the same frames both ways: the process, not the health); one told to move
+# while it lies moves at once (d), not before it is up (o: the HEAD's PARALYZED till it is up). The two Conscripts as shock_kinds' e (a
+# Peacekeeper 20 west of it; its first shot after its first reload: at 15, shock_kinds' calibration wpc1); then the Peacekeepers stop.
+# GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: PARALYZED from the throw till it is up, the move after that.
+# The frames: predicted from shock_kinds (thrown at 15) and effects (about 6 frames in the air, 1 s lying, 1.5 s standing up); the
+# calibration e226kk1 (GGC_RA3_KNOCK_LOG=1: [ra3knock] knocked down / standing up / up) confirmed them all (d / o).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p2 me AlliedAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn e enemy SovietAntiInfantryInfantry near p2 20 0 facing 0
+0: spawn p3 me AlliedAntiInfantryInfantry near start -420 -500 facing 0
+0: spawn m enemy SovietAntiInfantryInfantry near p3 20 0 facing 0
+0: everyone stance HOLD_FIRE
+2: e stop
+2: m stop
+5: p2 attack e
+5: p3 attack m
+18: p2 stop
+18: p3 stop
+every 1: within 12 64 report e m
+every 5: e heal
+every 5: m heal
+# e: told nothing. Its disable: d none, o PARALYZED (from the throw to its being up)
+20: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e enabled
+20: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e disabled PARALYZED
+40: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e enabled
+40: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e disabled PARALYZED
+# its look (both ways the same): flailing in the air, lying once down, standing up for the last 1.5 s, then none of them
+17: expect e condition STUNNED_FLAILING
+28: expect e condition STUNNED
+28: expect e nocondition STUNNED_FLAILING
+50: expect e condition STUNNED_STANDING_UP
+50: expect e nocondition STUNNED
+70: expect e nocondition STUNNED_STANDING_UP
+70: expect e nocondition STUNNED
+70: expect e enabled
+# m: told to move 200 east while it lies (t 30): d moves at once (its AI runs once it is down), o not before it is up
+29: measure m
+30: m move near m 200 0
+34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moving
+34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moved > 1
+34: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moved < 1
+34: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m disabled PARALYZED
+# (its look as e's meanwhile: lying while it walks, d; the original's look while it walks is the recording's question, drawn only)
+34: expect m condition STUNNED
+150: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moved > 150
+# (the HEAD's, e226kk1: the move given while it lay PARALYZED is lost: never moves; the original's t39b: it runs)
+150: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moved < 1
+150: expect e alive
+150: expect m alive
+155: quit

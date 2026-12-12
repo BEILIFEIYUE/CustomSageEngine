@@ -7,6 +7,9 @@
 # it: 620 south of it is a lake, and since R5.6 what stands on its bottom is under the water); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
 
+# (E226 12-11, L2 KNOCKDOWN_NODISABLE: R49-10, E1 + E2 + E3) under rules 4 the knock-down puts no disable, as the original's (its look
+# only: STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP on its own frames, knock_nodisable.txt). GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1:
+# DISABLED_PARALYZED till it is up, as before.
 # the shotgun: k1 straight ahead at 25 is thrown back and down (DISABLED_PARALYZED); the next shot, while it gets up,
 # throws it again, the third no longer reaches it (healed, so it lives)
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
@@ -55,7 +58,8 @@ every 20: k1 heal
 # quarter of that up at least), 6 logic frames in the air (logic frame 9 to 15), 1 s lying, 1.5 s getting up (up at
 # logic frame 52); then the next shot throws it again (logic frame 57). Before (GGC_RA3_BALLISTIC_OLD=1): about 78,
 # 1.6 s in the air (gravity 64)
-60: expect k1 disabled PARALYZED
+60: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 disabled PARALYZED
+60: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 enabled
 60: expect k1 distance pk > 40
 # (test9, 11-01: the original throws one lying or getting up again (only STUNNED_FLAILING is forbidden): the second
 # shot, at about logic frame 31 while it gets up, throws it again (to 47 from pk); it lies to about 50 and is up at

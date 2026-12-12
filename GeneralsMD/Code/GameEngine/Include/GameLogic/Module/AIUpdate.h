@@ -891,6 +891,14 @@ public:
 	/// update after the exit path ended (ra3LeftFactory). TRUE: kept. GGC_RA3_LEAVING93_OLD=1 (93 never set) or
 	/// GGC_RA3_DIG_KEEP_ORDER_OLD=1 (aiDoCommand's gate off): never
 	Bool ra3HoldWhileLeaving( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
+	/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: DISABLED_TOGGLE_KEEP; R49-24 (a), r49_result_C 1: 73F6E0 -> 71B6C0 makes a toggle's
+	/// press command 85 with no disabled test; 787500 keeps it in the one slot like any command, the last one wins, while the object has a
+	/// disabled type its AI does not process, or 77 / 93 / the frozen time, E1 + E2; given at the first AI update after, 7DA034 -> 7DA0D9) a
+	/// toggle's press (RA3ToggleAbilityUpdate) then: kept as a power's order (ra3KeepPowerOrder's slot; 93: SpecialPowerModule's
+	/// ra3HoldWhileLeaving first), given through its module at the first AI update after the disable (m_ra3GiveKeptNextUpdate: this AI
+	/// update does not run while so disabled) or at the busy / frozen time's end (ra3GiveKeptCommand). TRUE: kept, not switched. Rules 4;
+	/// GGC_RA3_DISABLED_TOGGLE_KEEP_OLD=1: never
+	Bool ra3KeepToggleOrder( const SpecialPowerTemplate *power, UnsignedInt options );
 	/// (G-17; 802690 clears 93, 7D9F10 runs the kept command at the next AI update, before the machine) the exit path (7) has
 	/// ended: a command or a power's order kept while 93 was on (aiDoCommand's gate, ra3HoldWhileLeaving) runs then
 	void ra3LeftFactory();

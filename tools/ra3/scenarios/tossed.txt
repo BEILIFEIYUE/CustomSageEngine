@@ -4,6 +4,9 @@
 # requests cleared, the state kept); on the ground, once it is up again, it goes on with what it was doing (the
 # attack): landing does not make it idle. A stored command (an ability's) would be given back then (stored ->
 # pending at the throw). m1, told to move 300 east, is thrown on its way: it goes on there.
+# (E226 12-11, L2 KNOCKDOWN_NODISABLE: R49-10, E1 + E2 + E3) under rules 4 the knock-down puts no disable, as the original's: on the
+# ground (lying, getting up) its AI goes on at once (in the air still not: 7A9870). GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: PARALYZED till
+# it is up, then it goes on, as before.
 # Map: -ra3skirmish map_mp_2_feasel1 (as effects.txt); without graphics: -headless -noFPSLimit.
 
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
@@ -24,8 +27,10 @@
 every 10: report k1 m1
 every 20: k1 heal
 every 20: m1 heal
-30: expect k1 disabled PARALYZED
-30: expect m1 disabled PARALYZED
+30: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 disabled PARALYZED
+30: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 enabled
+30: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m1 disabled PARALYZED
+30: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m1 enabled
 120: expect k1 enabled
 120: measure k1 vs tg
 300: measure k1 report

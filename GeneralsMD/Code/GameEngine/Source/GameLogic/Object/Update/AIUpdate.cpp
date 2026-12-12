@@ -2315,6 +2315,11 @@ UpdateSleepTime AIUpdateInterface::update()
 		// still in m_locomotorGoalData (destroyPath and setLocomotorGoalNone change only the type). GGC_RA3_HIT_REACTION_OLD=1: cleared
 		if (ra3HitTurn)
 			m_locomotorGoalType = ANGLE;
+		// (rules 4, E226 12-11, the third cycle's L2; R49-11, r49_result_B 1: AI +0x224's writers, E2; 72C4F0 sends command 5 first, 787500 ->
+		// 721AD0 changes the state at once and the move state's exit 70D440 clears the goal, then 6EFBF0 sets the angle, E1; the original has
+		// no "the move done, the goal cleared") the angle kept here is the original's result: no longer a STAND-IN (the comment only). Still
+		// E1 only (R49B-3, a prediction; the recording's segment E): a command 5 kept while disabled (a dog's bite) and given back later
+		// clears the original's angle (70D440); ours keeps it
 
 		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
 
@@ -6021,6 +6026,9 @@ Bool AIUpdateInterface::ra3Ai1084() const
 	GGC_RA3_STORED_ONESLOT_OLD=1 (no slot of the original's), not for one dead, nor a command with a path object (the slot keeps none:
 	STAND-IN, run as before), nor an ability's approach (the original's ability machine, no command), nor a module's command with
 	GGC_RA3_MODULE_CMD_STORE_OLD=1 (as the 77 / 93 slot) */
+// (rules 4, E226 12-11, the third cycle's L2; R49-24 (b), r49_result_C 1 (b): 787500's entry vt+0x29C = 755AF0 refuses a dying object
+// (+0x471 bit 0) before the slot, 787527 -> 787D42; one kept is refused again when 7DA034 gives it, the slot -1, E1 + E2) "not for one dead"
+// here and update()'s pending branch's "not given to one dead" are the original's: no longer a STAND-IN (the comment only)
 static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask, const AICommandParms *parms )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DISABLED_CMD_KEEP_OLD");
@@ -6034,7 +6042,8 @@ static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask,
 	// call no 7AE860, and t39b (E3: debris_t22g2's split lines) has the Peacekeepers' moves run then; so a PARALYZED that ends no
 	// later than the knock-down under way keeps nothing (R48A-23 3, which paralysis the original's knock-down puts if any: E0)
 	const UnsignedInt knock = obj->getRA3KnockdownUntil();
-	if (dis.test(DISABLED_PARALYZED) && knock != 0 && TheGameLogic->getFrame() < knock &&
+	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE: the knock-down puts no PARALYZED now, R49-10; a PARALYZED then is another source's: kept)
+	if (!Object::ra3KnockNoDisableOn() && dis.test(DISABLED_PARALYZED) && knock != 0 && TheGameLogic->getFrame() < knock &&
 		obj->getDisabledUntil(DISABLED_PARALYZED) <= knock)
 		dis.set(DISABLED_PARALYZED, 0);
 	if (!dis.any() || aiMask.testForAll(dis))
@@ -6047,6 +6056,45 @@ static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask,
 		if (m != nullptr && m[0] == '1')
 			return FALSE;
 	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E226 12-11, the third cycle's L2: DISABLED_TOGGLE_KEEP) see AIUpdate.h. The original's quirk kept (DEVLOG's own
+	section; R49-24, r49_result_C-cont 7-1: 787500 -> 6EFEA0 -> 787D36, 830220's one slot): a press kept so is dropped by any command after
+	it (the toggle not switched: aiDoCommand's gates drop m_ra3KeptPower), and it drops a command kept before it. STAND-IN: statuses
+	25 / 153 and the ability machine's 99 that 73F6E0 puts on at the press not done (TOGGLE_FLOW's STAND-IN); 77 without a busy time
+	(the spider hole's) as before: switched at once (ra3KeepPowerOrder's own STAND-IN) */
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3KeepToggleOrder( const SpecialPowerTemplate *power, UnsignedInt options )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DISABLED_TOGGLE_KEEP_OLD");
+	if (power == nullptr || !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || getObject()->isEffectivelyDead())
+		return FALSE;
+	// 77 with a busy time, the frozen time: as an ability's order (S-A2), given at their end
+	if (ra3KeepPowerOrder(power, nullptr, nullptr, INVALID_ANGLE, options))
+		return TRUE;
+	// a disabled type its AI does not process: aiDoCommand's ra3DisabledKeeps, as for a command with no path
+	if (!ra3StoredCommandsOn() || !RA3StateMachine::usedFor(getObject()) || RA3Orders::givingModuleOrder())
+		return FALSE;
+	AICommandParms none(AICMD_NO_COMMAND, CMD_FROM_AI);
+	if (!ra3DisabledKeeps(getObject(), getDisabledTypesToProcess(), &none))
+		return FALSE;
+	m_ra3KeptPower = power;
+	m_ra3KeptPowerTarget = INVALID_ID;
+	m_ra3KeptPowerAtPos = FALSE;
+	m_ra3KeptPowerAngle = INVALID_ANGLE;
+	m_ra3KeptPowerOptions = options;
+	if (!ra3OneSlotOn())
+		m_ra3HasCurrent = FALSE;
+	m_ra3HasStored = FALSE;
+	m_ra3RestorePending = FALSE;
+	m_ra3KeptWhileIgnoring = TRUE;
+	m_ra3GiveKeptNextUpdate = TRUE;	// (7DA034: the first AI update after the disable; it does not run before)
+	wakeUpNow();
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: toggle %s kept, not switched (disabled)\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID(), power->getName().str());
 	return TRUE;
 }
 

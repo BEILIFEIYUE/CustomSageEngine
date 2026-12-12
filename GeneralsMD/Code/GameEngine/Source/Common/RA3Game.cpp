@@ -4735,6 +4735,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					o->setDisabledUntil((DisabledType)type, TheGameLogic->getFrame() + (UnsignedInt)atoi(w[3].c_str()));
 				continue;
 			}
+			if (w[1] == "busy" && w.size() >= 3)
+			{
+				// OpenCNC (E226 12-11, TEST-ONLY: a test's cheat) <unit> busy <frames>: its AI's busy time from now for that many logic frames
+				// (AIUpdateInterface::ra3StartBusy: IGNORE_AI_COMMAND on, as an ability's BusyForDuration puts it; rules 4's)
+				if (AIUpdateInterface *ai = o->getAI())
+					ai->ra3StartBusy(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
+				continue;
+			}
 			if (w[1] == "setstatus" && w.size() >= 3)
 			{
 				// OpenCNC (E79 11-29, result-A package 3; a test's cheat) Red Alert 3's status of that name on (or off: setstatus

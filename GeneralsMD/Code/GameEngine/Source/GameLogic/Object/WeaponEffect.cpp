@@ -1849,11 +1849,19 @@ public:
 				flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
 			const UnsignedInt until = TheGameLogic->getFrame() + flight + m_stunTime + m_standTime;
 			const Bool wasDisabled = victim->isDisabled();
-			if (victim->getDisabledUntil(DISABLED_PARALYZED) < until)
+			// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10: the original's knock-down puts no disable,
+			// its look only, E1 + E2 + E3) no PARALYZED: its commands run meanwhile, its AI runs once it is down (not in the air:
+			// ra3InFlightNow), its powers are not paused, no status 145; the look on its own frames (Object::checkDisabledStatus).
+			// GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: PARALYZED till it is up, as before
+			if (!Object::ra3KnockNoDisableOn() && victim->getDisabledUntil(DISABLED_PARALYZED) < until)
 				victim->setDisabledUntil(DISABLED_PARALYZED, until);
 			// (R5.7) it lies there until it gets up for StandTime (STUNNED, then STUNNED_STANDING_UP)
 			victim->setRA3StandUpFrame(until > m_standTime ? until - m_standTime : until);
 			victim->setRA3KnockdownUntil(until);
+			if (getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1')	// (E226 12-11: prints only)
+				fprintf(stderr, "[ra3knock] frame %u %s %u: knocked down: in the air %u, standing up from %u, up at %u%s\n",
+					TheGameLogic->getFrame(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(), flight,
+					victim->getRA3StandUpFrame(), until, Object::ra3KnockNoDisableOn() ? " (no disable)" : " (PARALYZED)");
 			// (not darkened as when paralysed by other means)
 			if (!wasDisabled && victim->getDrawable())
 				victim->getDrawable()->clearTintStatus(TINT_STATUS_DISABLED);

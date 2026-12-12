@@ -2500,6 +2500,22 @@ Bool Object::ra3FreezeTypeOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, E1 + E2 + E3) see the header
+Bool Object::ra3KnockNoDisableOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCKDOWN_NODISABLE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (E226 12-11) GGC_RA3_KNOCK_LOG=1: a knock-down's steps in the log (prints only)
+static Bool ra3KnockLog()
+{
+	static const Bool on = getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1';
+	return on;
+}
+
 /// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 / 745A50 ask the container's slot 4, 6E8C60, E1) a disable passed on
 /// to each rider of a container whose data says so (OpenContain::ra3PassesDisabledToRiders: PassDisabilityToRiders, not one of
 /// IgnoreDisabledBitsForRiders), on till the same frame or off; a rider that is a container passes it on in turn
@@ -2791,7 +2807,9 @@ Bool Object::clearDisabled( DisabledType type )
 	}
 
 	// OpenCNC (Red Alert 3, R5.7): up again after being thrown down (setRA3StandUpFrame)
-	if (type == DISABLED_PARALYZED && TheGlobalData->m_ra3Only)
+	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE) not while a knock-down runs its look on its own frames: a paralysis of another source
+	// ending then leaves it alone
+	if (type == DISABLED_PARALYZED && TheGlobalData->m_ra3Only && !ra3KnockNoDisableOn())
 	{
 		m_ra3StandUpFrame = 0;
 		clearModelConditionState(MODELCONDITION_STUNNED);
@@ -2930,12 +2948,27 @@ void Object::checkDisabledStatus()
 	UnsignedInt now = TheGameLogic->getFrame();
 	// OpenCNC (Red Alert 3, R5.7): thrown down, it lies, then gets up (setRA3StandUpFrame); while it lies it is
 	// STUNNED (PhysicsUpdate keeps that when it lands in Red Alert 3 mode)
-	if (m_ra3StandUpFrame && now >= m_ra3StandUpFrame && isDisabledByType(DISABLED_PARALYZED))
+	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE: no disable holds it; ra3KnockLies is the HEAD's DISABLED_PARALYZED test otherwise)
+	if (m_ra3StandUpFrame && now >= m_ra3StandUpFrame && ra3KnockLies())
 	{
 		m_ra3StandUpFrame = 0;
 		clearModelConditionState(MODELCONDITION_STUNNED);
 		clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 		setModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+		if (ra3KnockLog())	// (E226 12-11: prints only)
+			fprintf(stderr, "[ra3knock] frame %u %s %u: standing up\n", now, getTemplate()->getName().str(), (unsigned)getID());
+	}
+	// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) up again at the knock-down's end (the frame the HEAD's
+	// PARALYZED ended in: now >= its frame, at the end of the frame), its look off as clearDisabled took it off then
+	if (m_ra3KnockdownUntil != 0 && now >= m_ra3KnockdownUntil && ra3KnockNoDisableOn())
+	{
+		m_ra3StandUpFrame = 0;
+		m_ra3KnockdownUntil = 0;
+		clearModelConditionState(MODELCONDITION_STUNNED);
+		clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+		if (ra3KnockLog())
+			fprintf(stderr, "[ra3knock] frame %u %s %u: up (the knock-down over, no disable)\n", now, getTemplate()->getName().str(),
+				(unsigned)getID());
 	}
 	for( int i = 0; i < DISABLED_COUNT; i++ )
 	{
@@ -4776,7 +4809,7 @@ void Object::xfer( Xfer *xfer )
 #endif
 
 #else
-	const XferVersion currentVersion = 9;
+	const XferVersion currentVersion = 10;	// OpenCNC (rules 4, E226 12-11, KNOCKDOWN_NODISABLE): 10, the knock-down's frames
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -5225,6 +5258,14 @@ void Object::xfer( Xfer *xfer )
 	}
 	else
 		m_isReceivingDifficultyBonus = FALSE;
+
+	// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) the knock-down's frames (version 10): no disable holds them
+	// now (checkDisabledStatus); 0 from an older save
+	if (version >= 10)
+	{
+		xfer->xferUnsignedInt(&m_ra3StandUpFrame);
+		xfer->xferUnsignedInt(&m_ra3KnockdownUntil);
+	}
 
 }
 

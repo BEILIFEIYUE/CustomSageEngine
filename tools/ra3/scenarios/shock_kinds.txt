@@ -6,6 +6,8 @@
 # faces west (180) once thrown. GGC_RA3_SHOCK_KINDS_OLD=1: infantry only, the Hammer stands; GGC_RA3_SHOCK_FACE_OLD=1: the conscript
 # keeps its facing (0). Both Peacekeepers' first shots after their first reload (WPN-3: at 15; GGC_RA3_INSTANT_CLIP_OLD=1: at 7).
 # The frames: E145's calibrations wpc1 / wpc3 (d / o).
+# (E226 12-11, L2 KNOCKDOWN_NODISABLE: R49-10, E1 + E2 + E3) under rules 4 a thrown unit is not disabled, as the original's (its look
+# only). GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: PARALYZED from its landing till it is up, as before.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 # -headless -noFPSLimit.
 timebase: 15
@@ -21,11 +23,13 @@ timebase: 15
 3: measure e
 5: p1 attack v
 5: p2 attack e
-20: ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v disabled PARALYZED
+20: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v disabled PARALYZED
+20: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v enabled
 20: ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v enabled
 40: ifr4new GGC_RA3_SHOCK_KINDS_OLD expect v moved > 10
 40: ifr4old GGC_RA3_SHOCK_KINDS_OLD expect v moved = 0
-20: expect e disabled PARALYZED
+20: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e disabled PARALYZED
+20: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect e enabled
 20: ifr4new GGC_RA3_SHOCK_FACE_OLD expect e facing = 180
 20: ifr4old GGC_RA3_SHOCK_FACE_OLD expect e facing = 0
 60: report v e

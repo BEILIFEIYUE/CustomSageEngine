@@ -129,6 +129,36 @@
 
 ## 2026-11-06
 
+### 红警 3 · 击倒和禁用（E226 knock，施工次序第三轮 L2；R49-10 / 11 / 12 / 24）：被打倒不再挂麻痹、倒地时命令照做；被抛起时取消正在展开的技能；忙 / 冻住时按的开关存进那一格，以最后一条为准
+- **现象**：(1) 我们的击倒（WeaponEffect 的 ShockEffect：维和兵霰弹枪、鬼王等）从被抛到起身完一直挂 DISABLED_PARALYZED（替身）：期间 AI 不跑、命令要等起身完才执行、技能计时暂停、置状态 145；8d v2 还为它在存格判定里开了特例。(2) 被抛起时正在展开的技能照常继续（展开完、起身后接着放）。(3) 单位忙（77）/ 冻住时按开关：当场切换（TOGGLE_FLOW 的替身：不进 96，照切）。
+- **原因 / 原版**：
+  - R49-10（r49_result_B-续 九，E1 + E2 + E3）：击倒整条路 778D00 → 757840 / 757950 / 757A10 / 771420 → 7D64E0 的直接调用里没有 7AE860 / 745A50 / 7274C0（E2），只置模型条件 STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP（+0xBC 位 4–6），倒地时长 trunc(+32 × 15)（E1）；t39b（E3）倒地时下的移动照跑。
+  - R49-12（r49_result_B-续 十，E2 + E1）：727AC0（取消技能）11 个调用点之一 7714B9 在 771420（抛起）里：物体有状态 73 时调，在 6F4050 翻滚抽签之后、76D5D0 + 命令 45 之前；727AC0 就是冰冻进入（SDT_ENTER）那个取消。
+  - R49-24（r49_result_C 一，E1 + E2）：73F6E0 → 71B6C0 造开关令 85（来源 2）不查禁用；787500 对有 AI 不处理的禁用类型、77、93、冻住的物体把任何命令（含 85）抄进 AI+0x310 一格（830220，最后一条为准），解禁后第一次 AI 更新 7DA034 → 7DA0D9 放出 → 96 → 切换。
+  - R49-11（r49_result_B 一，E1 + E2）、R49-24 (b)（755AF0 对将死拒收，E2）：我们 ra3HitTurnPending 的结果、DISABLED_CMD_KEEP 的"死了不存"和原版一样。
+- **改动**（规则 4，3 个开关，=1 同 HEAD；10 个文件 +173 −12；不加模块；无新内存池类；Object 存档版本 10）：
+  - GGC_RA3_KNOCKDOWN_NODISABLE_OLD：ShockEffect 不挂 PARALYZED，起身帧 / 击倒结束帧照记；样子由 Object::checkDisabledStatus 按这两帧走（帧末、now >= 帧，和 HEAD 的麻痹到期同一帧；GameLogic 帧末循环对 ra3KnockTicks 的物体也调）；PhysicsUpdate 三处"落地躺着"改问 Object::ra3KnockLies（=1 时就是 HEAD 的 PARALYZED 判定）；clearDisabled(PARALYZED) 新做法下不碰击倒的样子；8d v2 的击倒特例不再走；坑里坦克杀手放手不再续麻痹；Object::xfer 版本 10 存这两帧。结果：落地后命令照做、AI 照跑（空中仍不跑，ra3InFlightNow），技能不暂停，不置 145。
+  - GGC_RA3_KNOCK_CANCEL_ABILITY_OLD：PhysicsBehavior::ra3LaunchWithVelocity（771420；击倒的弹道抛起、尤里子放手）开头取消技能（RA3SpecialAbilityUpdate::ra3CancelForFreeze + RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze，同 SDT_ENTER：展开 .. 收起中，收起且无冷却的不取消）。STAND-IN：不测状态 73（我们 RA3SpecialAbilityUpdate 不置），以各模块阶段为准；在翻滚抽签之前（取消不抽签）。
+  - GGC_RA3_DISABLED_TOGGLE_KEEP_OLD：RA3ToggleAbilityUpdate 按下时问 AIUpdateInterface::ra3KeepToggleOrder：77 + 忙时 / 冻住走 ra3KeepPowerOrder（S-A2 的格），有 AI 不处理的禁用类型走 ra3DisabledKeeps 的判定、解禁后第一次 AI 更新（m_ra3GiveKeptNextUpdate）放；存了就不切换、不 ra3StoreCommand，放出时经 ra3GiveKeptCommand 从模块重按（这时 ra3StoreCommand 记到的是之前最后执行的命令 = 原版 976）。注意：禁用中玩家的按下先被 RA3Commands 的 isReady / SpecialPowerModule::doSpecialPower 的暂停计数和 isBlockedByDisabled 拦下（R43A-8：原版 7204C0 vt+0x9C 同义，E0 强），禁用那支目前够不着（E226-TOGGLE-REACH）。STAND-IN：73F6E0 按下那帧的状态 25 / 153、子机 99 不做；无忙时的 77（坑）照旧当场切换。
+  - 只改注释：ra3HitTurnPending（R49-11）、DISABLED_CMD_KEEP"死了不存 / 死了不放"（R49-24 (b)）转正。
+  - TEST-ONLY：场景作弊 "<unit> busy <frames>"（ra3StartBusy）。
+  - 日志（只打印）：GGC_RA3_KNOCK_LOG=1 的 [ra3knock] knocked down / standing up / up / abilities called off；GGC_RA3_STORED_LOG=1 的 [ra3stored] toggle kept。
+- **新场景**：knock_nodisable（动员兵被打倒：d 全程无禁用、样子两档同帧、躺着下移动当场走；=1 PARALYZED、起身完才走）、knock_cancel（工程师帐篷展开中被打飞取消、娜塔莎不被霰弹枪打飞（标定发现），狙杀两档都照放；燃烧瓶收起中被打飞照收；=1 照放）、toggle_keep（锤子忙时按光束忙完才切；按后再下移动开关丢；先移动再按移动丢；EMP 中按两档都被拒：按钮门在前，禁用支够不着）。
+- **标定**：e226kk1（HEAD 85943b8de + 本包，对 e225ug1）：硬条件成立——规则 3 g3 0 / 128 差，将军 5 个回放和 m2n / m3n / m3b 与 e225ug1 相同。g4 d：CRC 变 9 个（ai2 battle5k bombers ifv pf_survey3 pf_survey5 powers3 powers5 tossed），新红只有 effects 58、tossed 27 / 28（拆行）；ax 474 d：CRC 变 19 个（都是局里有击倒），新红 shock_kinds 24 / 28（拆行）和 debris_t22g2 50 / 56 / 78 / 80 / 99、debris_t22g2_orig 70 / 73 / 79（留红，见下）；ai_combat_assign 42 原有红行，数值 71.89 → 54.74。库里走到本包代码的 ax 场景 28 个（全是击倒；开关存格在库里 0 次）。新场景：预测帧全中；knock_cancel 的娜塔莎不会被霰弹枪打飞（挨打无击倒），改成"两档都照狙"；knock_nodisable 的 =1 档发现 HEAD 会丢掉躺着（PARALYZED）时下的移动，加了 ifr4old 行。e226kk2：三个新场景和三份拆行 d / o 全绿。
+- **留红**：debris_t22g2（50 / 56 / 78 / 80 / 99）、debris_t22g2_orig（70 / 73 / 79）：维和兵的霰弹互相打倒，新做法下倒地的维和兵照常开火，碎片数和原版件的位置跟着变（_orig 的总数变成 15 = 原版的 15，但原版件 p6 偏 36；非原版站位那份少一块）。原版倒地时开不开火 E0（E226-KNOCK-AI，IDA E226-IDA-1 / 录像 K1），方向说不清，留红。
+- **库场景拆行**（代批）：effects 60、tossed 30 ×2（g4），shock_kinds 20 ×2（ax）的 "disabled PARALYZED" → ifr4old，新做法 "enabled"；往原版，E1 + E2 + E3，单开关 GGC_RA3_KNOCKDOWN_NODISABLE_OLD。
+- **冒烟** e226kg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 474 d 对 h CRC 变 19 局（局里都有击倒）、新红 8 行（debris_t22g2 50 / 56 / 78 / 80 / 99、debris_t22g2_orig 70 / 73 / 79：倒地维和兵照常开火、碎片跟着变；原版倒地开不开火 E0，说不清，按用户长期规则留红等 IDA，E226-DEBRIS-RED）；g4 128 CRC 变 9 局、拆行后新红 0；新场景 3 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 28；新场景 toggle_keep 的 h 用 HEAD exe、没有场景作弊 busy，CRC 不同属预期）；电脑局 14 / 21、br 4 / 13 CRC 变（只记录）；加载日志新错 0。主会话 12-12 判读通过；effects 58、tossed 27 / 28、shock_kinds 24 / 28 按 KNOCKDOWN_NODISABLE 单开关代批拆行
+- **留下**：E226-KNOCK-AI、E226-KNOCK-LOOK、E226-TOGGLE-REACH、E226-B-TOG1、E226-TOGGLE-STANDIN、E226-CANCEL-73、E226-CANCEL-OTHERS、E226-THROWN-976、E226-HITTURN-BITE、E226-DEBRIS-RED（见 DEFERRED）；IDA 题 E226-IDA-1..5；录像需求 K1（击倒期间命令 / 开火 / 帐篷）、K2（禁用中按开关）。
+
+#### 原版 bug / 怪处（照原版复刻，以后另立新规则消除）
+
+1. **B-TOG1 禁用 / 忙时按的开关会被之后的任何命令吃掉**
+   - 现象：单位忙（77）、冻住或被 EMP / 低电 / 麻痹时按开关，开关不切；这时再下移动 / 攻击 / 停止，开关这次就作废，只执行最后那条命令；反过来先下命令再按开关，命令作废。
+   - 成因：787500 对这些物体把开关令 85 和任何命令一样用 830220 抄进 AI+0x310 一格（最后一条为准），解禁后第一次 AI 更新（7DA034 → 7DA0D9）才放出那一条。
+   - 触发条件：上述状态下按开关，解禁前又给了任何命令（或先给命令后按开关）。
+   - 证据：E1 + E2（787500 → 6EFEA0 → 787D36；7DA034 / 7DA0D9）。
+   - 复刻：AIUpdateInterface::ra3KeepToggleOrder（GGC_RA3_DISABLED_TOGGLE_KEEP_OLD=1 回到 HEAD：当场切换）。
+
 ### 红警 3 · 提示框（E225 ui1，施工次序第三轮 UI-1；试玩 12-09 第 5、6、7、9、12、16、17、37、38 条，UI6-2 / UI6-12 / UI6-16）：框按定位点自己的对齐方式放、中文按字折行、技能框按类别着色带类别行和热键、页签等面板和协议商店有说明框、灰按钮照样出框、已买升级出绿字"已购买"、商店按钮有点数时闪
 - **现象**：(5) 选中面板的提示框贴在定位点右上角，原版按框底对齐、往上长（Q5）。(6 / 17) 中文说明不折行，字出框，框高只有一行（Q5 等）。(7) 页签、子页签、卖 / 修、任务菜单、协议商店按钮悬停没有说明框（Q7）。(9 / 12) 变灰的按钮（已买的升级、缺前提的建筑）悬停不出框（Q9、Q12），已买的升级也没有绿字"已购买"。(16) 技能框标题带一律深蓝，没有">> 切换模式 / >> 立即生效"那一行，没有 "(F)"（Q16-1 / Q16-2）。(37) 协议商店的按钮没有说明框（Q37）。(38) 有协议点时商店按钮不闪、上方箭头不动。
 - **原因 / 原版**（E2：用户 Apt.big 里的界面影片与 SDK 的 EA 清单逐帧一致——helpbox 50 帧、主命令栏 76、建造页 106、命令列表 1、命令模式栏 54、协议商店 76、经验面板 53；E3：用户 12-09 截图逐像素）：定位点各有对齐方式（选中面板底 + 右，建造列表 / 页签 / 子页签 / 电表 / 命令栏顶 + 右，商店每行顶 + 左，经验面板底 + 左），HelpBox 的 AlignVertically / AlignHorizontally 按它放框；技能框标题带 = 该类别彩字行的颜色（切换 0xC15D00、立即 0x0C8A18，截图各差 1），类别行文字 UNITABILITYCATEGORY:<类别>，热键位置按标题脚本的 spacing；"已购买" = HelpAcquireHint 的 acquired 色 0x00FF00；协议商店把 HelpBox.swf 装进自己的 helpBox；商店按钮 SetFlashing 让 flashyThingy 进 "_on" 并让 5 个箭头依次闪 5 轮；面板说明框的字串和热键在 Data/UI/Mouse/Settings.xml（MouseOverHelp、UIMouseHUDElementHotKeyGate）。我们：选中面板框一律右上角（UI6-2 STAND-IN）；渲染器只在空格处折行；禁用对象收不到鼠标（UI6-16）；标题带写死；面板、商店没接（UI6-12）；flashyThingy 停在 "_off" 帧。

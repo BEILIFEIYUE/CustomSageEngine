@@ -569,12 +569,22 @@ public:
 	void setRA3WeaponSetFlag(WeaponSetType wst, Bool on);	///< OpenCNC (Red Alert 3): a flag without a model condition, when it changes
 	void setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFlags &on);	///< OpenCNC (R5.8): several of them at once
 	/// OpenCNC (Red Alert 3, R5.7): thrown down (a shockwave): it lies (STUNNED) until that frame, then gets up
-	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Not saved.
+	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Saved from Object's version 10 (E226 12-11).
 	void setRA3StandUpFrame(UnsignedInt frame) { m_ra3StandUpFrame = frame; }
 	UnsignedInt getRA3StandUpFrame() const { return m_ra3StandUpFrame; }	///< 0: not thrown down
 	/// (OpenCNC, 11-02) the frame a knock-down's paralysis ends (WeaponEffect's shock): kept when another source lets go
 	void setRA3KnockdownUntil(UnsignedInt frame) { m_ra3KnockdownUntil = frame; }
 	UnsignedInt getRA3KnockdownUntil() const { return m_ra3KnockdownUntil; }
+	/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, r49_result_B-cont 9-1: 778D00 / 757840 / 757950 /
+	/// 757A10 / 771420 call no 7AE860 / 745A50 / 7274C0, E2; they set the model conditions STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP
+	/// only (+0xBC bits 4..6), lying trunc(+32 x 15), E1; t39b: a move given while it lies runs, E3) a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_KNOCKDOWN_NODISABLE_OLD not 1: a knock-down (WeaponEffect's shock) puts no disable; its look runs on its own frames
+	/// (m_ra3StandUpFrame, m_ra3KnockdownUntil: checkDisabledStatus, asked by GameLogic's end of the frame: ra3KnockTicks)
+	static Bool ra3KnockNoDisableOn();
+	/// (E226 12-11) lying or getting up after a knock-down: with ra3KnockNoDisableOn its own frames, else DISABLED_PARALYZED (the HEAD's)
+	Bool ra3KnockLies() const { return ra3KnockNoDisableOn() ? m_ra3KnockdownUntil != 0 : isDisabledByType( DISABLED_PARALYZED ); }
+	/// (E226 12-11) GameLogic's end of the frame asks checkDisabledStatus for it too: not disabled, its knock-down's look to run
+	Bool ra3KnockTicks() const { return m_ra3KnockdownUntil != 0 && ra3KnockNoDisableOn(); }
 	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5) a Red Alert 3 game of rules 4 with
 	/// GGC_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
 	/// Alert 3 sets) read as the original's type 1 USER_PARALYZED (ours PARALYZED) where ours tells them apart
