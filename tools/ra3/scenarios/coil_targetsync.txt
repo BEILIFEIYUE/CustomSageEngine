@@ -18,6 +18,9 @@
 # P. (R47A-3's prediction, E1 only: not seen in a game) c3 as c1, then a force attack at the same ev3 at t 100 straight away (no ground
 #    first): the same object -> no sync -> not shot (new); =1: shot as before.
 # Values from the calibration e202ca1 / diagnoses e202dg1..dg3 (GGC_RA3_TARGETSYNC_LOG=1: the [tsync] lines).
+# (E221 12-12, 10'-a COIL-PT-1: DEFERRED 3992; R48T-14, R50TA-18, E3) under rules 4 a weapon's request at a point begins a PreFire as at an
+# object (weaponSetFireNow): c1's shot at the ground after its PreFire (2.5 s, the request 141 -> the shot 180, the original's
+# 9819 -> 9857 = 179: one frame late, E221-PT-FIRSTREQ); the line 142's STAND-IN note below is the HEAD's (=1). GGC_RA3_POINT_PREFIRE_OLD=1: the shot at once, as before.
 # Orders as the player's (messages: on: attack = cmd 11 source 0, attackground = 14, forceattack = 12, as t26 T's).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 for the AI's target and machine.
 timebase: 15
@@ -58,9 +61,12 @@ every 1: within 41 59 expect c1 disabled UNDERPOWERED
 135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0   # (a player's attack at the same one: not shot, f9693-9767)
 135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev health = 480
 140: c1 attackground near c1 150 -200
-142: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1   # (the ground: synced at its request t 141 (9818 -> 9819), shot at once:
+142: ifr4old GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1   # (the ground: synced at its request t 141 (9818 -> 9819), shot at once:
+142: ifr4new GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0   # (E221: its PreFire first)
+185: ifr4new GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1
 #   STAND-IN of the HEAD, not this package: weaponSetFireNow asks no PreFire for a point (the original +38, 9857); e202dg3)
-142: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 141
+142: ifr4old GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 141
+185: ifr4new GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 180   # (e221fk3; the original 9857 = 179)
 199: c1 stop
 200: c1 forceattack ev
 260: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots >= 2   # (object again: synced, shot: 9877 -> 9916)

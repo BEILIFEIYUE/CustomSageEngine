@@ -1,0 +1,95 @@
+# los_prefire_cancel (E221 12-08, revised 12-12 for the third cycle; 10'-a LOS-10-1 (b) and PREFIRE_ABORT: R49-19 (b) / R49-15 (4), 6F9100
+# ends a PreFire whose request latch (+96) is not there (759DF0 refused the request: its view gate 6DD370 among the others), E1 + E2;
+# R50T-22, t50e R-c: the Tesla trooper 1542's PreFire (8 frames) under way when the Empire wall piece put down beside it finished
+# unpacking (5 s) ended <= 3 frames after, no shot; while the piece unpacked two shots went through it; the attack went back to closing in
+# (81C350) the same frame, it walked 95 frames, stopped, and PreFired from 0 (8 frames) to its shot, E3 + the user's recording "only a
+# finished wall blocks"; diag/e221/dl/s_e221.py; GGC_RA3_LOS_PREFIRE_CANCEL_OLD, GGC_RA3_PREFIRE_ABORT_OLD). Rules 4.
+# A. (deterministic) t1 (SovietHeavyAntiVehicleInfantry: the TeslaGun, ATTACK_NEEDS_LINE_OF_SIGHT, PreFire 0.5 s = 8 frames, PER_SHOT; on
+#    HOLD_POSITION: it does not walk round) takes the enemy Guardian e1 (HOLD_FIRE) 110 away by itself; its PreFire begins at T_P (the
+#    probe). Two frames on (T_W = T_P + 2) finished wall pieces (w1..w5, AlliedWallPiece, neutral: spawned, not unpacking) are put between
+#    them: the view refused at T_W ([losshot] "view blocked"), so new: the PreFire ended at T_W + 1 (IS_FIRING_WEAPON and PREATTACK_A
+#    off; [losshot] "marked" + "PreFire ended" with LOS alone, [prefire] "ended (no request)" with PREFIRE_ABORT); both =1 (the HEAD's):
+#    it runs on to T_P + 8 and is kept aimed (READY, aimed: no new PreFire). The pieces taken away at T_R = T_P + 14: new: a request
+#    again, a new PreFire, the shot T_SD (predicted T_R + 1 + 8 or later); both =1: the shot at once, T_SO (predicted T_R or T_R + 1).
+#    t2 / e2: the same without the wall (the control: the same frames both ways).
+# B. (the original's case) t3, free to move, told to attack the Guardian e3 (HOLD_FIRE) 110 away; a Soviet yard puts a wall line between
+#    them at 205 (each piece unpacks 75 logic frames, UNDER_CONSTRUCTION + Red Alert 3's UNPACKING): while the pieces unpack its shots go
+#    through (wallCellBlocks697930: an UNPACKING wall does not block, E200's, unchanged: d = o); once up (T_U, the probe: the first
+#    "[losshot] view blocked" of t3), a PreFire under way ends the next frame (new), and t3 walks round to a place it may fire from
+#    (both ways: the attack's closing in, E200's), stops (T_S, from its report lines) and PreFires from 0 (new: its next shot >= T_S + 9;
+#    =1: maybe at once, aimed already). The process: GGC_RA3_UNIT_LOS_SHOT_LOG=1, GGC_RA3_PREFIRE_LOG=1, RA3_REPORT_AI=1, t3 every frame.
+# Frames E0 till the first run: phase B runs the probe windows (the probe windows) first (T_P from the first FAIL frame of the t1 window, the
+# same in d and o), puts T_W / T_R from it, runs again for T_SD / T_SO / T_C (t2's first shot), T_U / T_S, then takes the windows out.
+# If a wall does not block (no [losshot] line at T_W / after 280): another place (decisions_phaseA 6).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 10000
+0: spawn t1 me SovietHeavyAntiVehicleInfantry near start -400 600 facing 0
+0: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near t1 110 0 facing 180
+0: spawn t2 me SovietHeavyAntiVehicleInfantry near start -400 1100 facing 0
+0: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near t2 110 0 facing 180
+0: spawn cy me SovietConstructionYard near start 500 300 facing 270
+0: spawn t3 me SovietHeavyAntiVehicleInfantry near start 0 -260 facing 270
+0: spawn e3 enemy AlliedAntiVehicleVehicleTech1 near t3 0 -110 facing 90
+0: e1 stance HOLD_FIRE
+0: e2 stance HOLD_FIRE
+0: e3 stance HOLD_FIRE
+0: t1 stance HOLD_POSITION
+0: t2 stance HOLD_POSITION
+0: t3 stance HOLD_FIRE
+5: measure t1
+5: measure t2
+every 5: report t1 t2 t3
+every 1: within 5 90 report t1
+# (e221fk2: t1's PreFire 11..19, T_P = 11; t2's first shot 15; a shot in frame t is counted from t + 1)
+# A. the finished wall between t1 and e1, two frames into t1's PreFire
+13: spawn w1 neutral AlliedWallPiece near t1 55 -52
+13: spawn w2 neutral AlliedWallPiece near t1 55 -26
+13: spawn w3 neutral AlliedWallPiece near t1 55 0
+13: spawn w4 neutral AlliedWallPiece near t1 55 26
+13: spawn w5 neutral AlliedWallPiece near t1 55 52
+13: expect t1 status IS_FIRING_WEAPON   # (in its PreFire)
+13: expect t1 shots = 0
+16: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 nostatus IS_FIRING_WEAPON   # (ended: no request in the frame before)
+16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4new GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 nostatus IS_FIRING_WEAPON   # (the view's mark)
+16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 status IS_FIRING_WEAPON   # (both =1: it runs on)
+16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 condition PREATTACK_A
+26: expect t1 shots = 0   # (no shot through the wall either way)
+25: remove w1
+25: remove w2
+25: remove w3
+25: remove w4
+25: remove w5
+# (e221fk3: the view refused at 14, the PreFire marked and ended at 15 (the original: <= 3 frames); both =1: it runs on to 19, kept aimed)
+29: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 shots = 1   # (=1: aimed already, no PreFire)
+29: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 shotframe < 28
+27: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 shots = 0   # (new: a PreFire from 0 first)
+37: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 shots = 1
+37: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 shotframe = 36
+# t2: no wall, the same both ways
+16: expect t2 shots = 1
+16: expect t2 shotframe = 15
+# B. a yard's wall line, unpacking, between t3 and e3
+150: t3 stance AGGRESSIVE
+160: t3 attack e3
+200: cy build SovietWallPiece
+203: expect cy construct SovietWallPiece ready
+205: cy wall w6 SovietWallPiece near t3 -60 -55 to near t3 60 -55
+207: expect objects SovietWallPiece >= 3   # (the line puts its pieces down where it may)
+207: expect w6 status UNDER_CONSTRUCTION   # (unpacking)
+207: measure t3
+every 1: within 205 420 report t3
+every 1: within 207 278 expect t3 nocondition MOVING   # (it stays: the unpacking pieces do not block its view, d = o)
+278: expect t3 shots >= 1   # (shots through the unpacking pieces, R50T-22's 31486 / 31530; d = o)
+# (e221fk3, d = o: shots at 205 / 244 / 279 through the unpacking pieces; the pieces up ~281: the view blocked from 281; t3 had just fired,
+# no PreFire under way to end; it stepped 3 aside and fired again at 318 / 353 after new PreFires; A covers the PreFire ended)
+290: expect w6 nostatus UNDER_CONSTRUCTION
+330: expect t3 shots >= 3
+330: expect t3 displacement > 1
+420: expect t3 shots >= 2
+420: expect t1 shots > 0
+420: expect t2 shots > 1
+421: quit

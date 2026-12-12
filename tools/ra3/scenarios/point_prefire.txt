@@ -1,0 +1,94 @@
+# point_prefire (E221 12-08, revised 12-12 for the third cycle; 10'-a COIL-PT-1, DEFERRED 3992; diag/e221/dl/s_e221.py;
+# GGC_RA3_POINT_PREFIRE_OLD, GGC_RA3_PREFIRE_ABORT_OLD).
+# The original: (R48T-14, t48t coil 996, E3) the Tesla coil told to attack the ground at f9818 is synced at its request, begins its PreFire,
+# and shoots at 9857: +38 after the request (its PreAttackDelay 2.5 s = 37 frames, begun the frame after the request); (R50TA-18, t50a
+# t-2 / t-3, E3) the Athena told to attack the ground at 22747 PreFires at 22748 (c + 1) and shoots at 22778 (+30), each shot after its
+# reload PreFires again (one every 77: PreFire 30 + Fire 30 + reload 17); the Stingray at the ground PreFires once a clip (8..11), both
+# shots of the clip in one frame, its reload 19..20. Rules 4.
+# k1 (SovietBaseDefenseAdvanced, PER_SHOT 2.5 s; no turret: weaponSetFireNow): told at 20 -> its request 21 -> d: PreFire 22, the shot 59
+#    (T_K = 21 + 38; fired by the weapon step, PREFIRE_ABORT's); every next shot at the ground after its FiringDuration (8) and its reload
+#    (1..2) and another PreFire (37): EXPECT_K2 (predicted ~105); by 100 one shot. =1 (the HEAD's): the shot 21, then one each 9 or 10.
+# tt (SovietHeavyAntiVehicleInfantry, the Tesla trooper's TeslaGun, PER_SHOT 0.5 s = 8): the same on an infantryman (T_T, T_T_O).
+# tb (JapanAntiVehicleInfantry, the Tank buster's PlasmaBazooka, PER_TARGET 0.13..0.15 s = 2..3 frames, drawn): another point = another
+#    target (R50D-59: 6F8A80's exact compare, E2): a PreFire at its first point P1 (20), none at P1 again, one at P2 (80), one at P1 again
+#    (140): the [prefire] lines (GGC_RA3_PREFIRE_LOG=1): d 3 "its PreFire" lines for tb, o none. Its frames by the calibration only.
+# at (AlliedAntiStructureVehicle, the Athena: AlliedAntiStructureSolarTargeter on its turret, PER_SHOT 2.0 s) and sb (SovietAntiNavyShipTech1,
+#    the Stingray on land: its TeslaGun on its turret, PER_CLIP, clip 2) at the ground: the turret's FIRE PreFires at a point already
+#    (AIAttackFireWeaponState: preFireCurrentWeapon(nullptr)); not changed by POINT_PREFIRE: d = o expected, at the original's frames
+#    (R50TA-18) -- a FAIL here is a finding (decisions_phaseA third cycle point 2: the turret's point PreFire's request a frame before).
+# Frames E0 till the first run (the calibration fills T_K / EXPECT_K2 / T_T / T_T_O / T_SB from d and o; probe windows: their first
+# FAIL frame gives the frame; phase B takes them out). Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (coil_targetsync's
+# ground); without graphics: -headless -noFPSLimit; GGC_RA3_PREFIRE_LOG=1 for the [prefire] lines.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn p2 me SovietPowerPlant near start -250 900 facing 270
+0: spawn k1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn tt me SovietHeavyAntiVehicleInfantry near start -500 1100 facing 0
+0: spawn tb me JapanAntiVehicleInfantry near start -500 1300 facing 0
+0: spawn at me AlliedAntiStructureVehicle near start -500 -600 facing 0
+0: spawn sb me SovietAntiNavyShipTech1 near start -500 -300 facing 0
+0: at stance HOLD_FIRE
+0: sb stance HOLD_FIRE
+5: expect power enough
+10: measure k1
+10: measure tt
+10: measure tb
+10: measure at
+10: measure sb
+every 5: report k1 tt tb at sb
+every 1: within 18 64 report k1
+every 1: within 18 64 report at sb
+20: k1 attackground near k1 150 -200
+20: tt attackground near tt 110 0
+20: tb attackground near tb 120 0
+20: at attackground near at 300 0
+20: sb attackground near sb 100 0
+# k1: the first shot at the ground after its PreFire (new); at once (=1)
+22: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect k1 shots = 1   # (a shot in frame t is counted from t + 1)
+22: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect k1 shotframe = 21
+21: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 shots = 0
+22: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 status IS_FIRING_WEAPON   # (its PreFire's 14, PREFIRE_STATUS)
+60: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 shots = 0
+61: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 shots = 1
+61: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 shotframe = 60   # (e221fk3: its PreFire 22..60, 38 frames; the original's request + 38 would be 59: E221-PT-FIRSTREQ)
+100: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 shots = 1
+100: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect k1 shots >= 5
+120: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 shots = 2
+120: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect k1 shotframe = 108   # (60 + its Fire and reload + a new PreFire of 38)
+# tt: the same on an infantryman
+22: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect tt shotframe = 21   # (=1: at once)
+30: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect tt shots = 0
+31: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect tt shots = 1
+31: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect tt shotframe = 30   # (its PreFire 22..30: 8 frames, e221fk2)
+# tb: PER_TARGET at points (another point = another target); its frames drawn, its shots only
+80: tb attackground near tb 120 60
+140: tb attackground near tb 120 0
+60: expect tb shots > 0
+130: expect tb shots > 1
+200: expect tb shots > 2
+# at: the Athena at the ground, the original's frames (R50TA-18: c + 1, + 30, every 77), d = o
+20: expect at nostatus IS_FIRING_WEAPON
+21: expect at status IS_FIRING_WEAPON   # (its PreFire from c + 1: 22747 -> 22748)
+51: expect at shots = 0
+52: expect at shots = 1   # (c + 31: 22778)
+52: expect at shotframe = 51
+131: expect at shots = 2   # (every 77, as the original's)
+131: expect at shotframe = 128
+# sb: the Stingray at the ground (d = o): its first PreFire c + 1 as the original's; the original fires both shots of a clip in one frame
+# after one PreFire; ours fires one (29; 30 with POINT_PREFIRE: the draws), then PreFires again for the second (41 / 42), d = o (E221-PT-CLIP, the turret's FIRE leaves after
+# a shot and comes back the next frame: "later than it could" -> PER_CLIP's PreFire)
+20: expect sb nostatus IS_FIRING_WEAPON
+21: expect sb status IS_FIRING_WEAPON
+31: expect sb shots = 1
+31: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 29
+31: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 30   # (e221fk4: its PreFire's draw (8..11) is one more: the logic random stream moved by the others' point PreFires)
+43: expect sb shots = 2
+43: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 41
+43: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 42
+100: expect sb shots >= 2
+200: expect sb shots >= 4
+200: expect k1 shots > 0
+200: expect tt shots > 0
+201: quit

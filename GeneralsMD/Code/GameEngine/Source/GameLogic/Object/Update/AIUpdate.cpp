@@ -1894,6 +1894,11 @@ UpdateSleepTime AIUpdateInterface::update()
 	if (!ra3FireOn && Weapon::ra3EnterPending(self) != 0 && TheGameLogic->getFrame() >= Weapon::ra3EnterPending(self) &&
 		MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( self->getDisabledFlags() ))
 		Weapon::ra3EnterStep(self);
+	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 6F9100, the PreFire's own update in 7AD200 before
+	// 759DF0, E1 + E2) without the fire round (GGC_RA3_FIRE_ROUND_OLD=1) the weapon step here, before anything fires (STAND-IN: before the
+	// move; with the round: its start, ra3RunFireRound). Both switches =1: nothing
+	if (!ra3FireOn)
+		Weapon::ra3PreFireStep(self);
 	const Bool turretsFirstOld = GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD")[0] == '1';
 	const Bool turretsFirst = !turretsFirstOld && OpenCNCRules::ruleSetOf(self) == OpenCNCRules::RULESET_RA3;
 	// (FIRE_ROUND; SM-15, r34 E / r48_result_A 1: 7AD3C0 runs the turret's AI 838150 in the weapon set, after every move) in the round
@@ -2255,6 +2260,14 @@ UpdateSleepTime AIUpdateInterface::update()
 	// while one is lost. GGC_RA3_WEAPON_TARGETSYNC_OLD=1: nothing
 	if (Weapon::ra3TargetSyncStep(getObject()))
 		subMachineSleep = UPDATE_SLEEP_NONE;
+	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT / LOS-10-1 (b)) a PreFire under way, or a weapon marked (Weapon::ra3PreFirePending):
+	// awake each frame (STAND-IN: the original's weapon set never sleeps) and, with the round, in it (its step: ra3RunFireRound)
+	if (Weapon::ra3PreFirePending(self))
+	{
+		subMachineSleep = UPDATE_SLEEP_NONE;
+		if (ra3FireOn)
+			TheGameLogic->ra3FireQueuePush(self->getID());
+	}
 
 	// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) a shot's Fire under way (Weapon::ra3EnterPending): awake each frame (its fire
 	// requests noted: RELOAD_STOPS reads them); over now: the fire round's first step enters its next state. Not saved (the round's)
@@ -5800,6 +5813,10 @@ void AIUpdateInterface::ra3RunFireRound()
 		m_ra3EnterDueNow = FALSE;
 		Weapon::ra3EnterStep(obj);
 	}
+	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 7AD200 pushes the weapons' machines (6F9100, the
+	// PreFire's update) before 759DF0's request, E1 + E2; R50TA-2, E3: a PreFire due as the unit starts to move fires after its step) the
+	// weapon step, before this round's requests and shots (Weapon::ra3PreFireStep). Both switches =1: nothing
+	Weapon::ra3PreFireStep(obj);
 	// 2 the base slot: 759DF0's request and its weapon's own machine (weaponSetFire's half, unchanged), at the victim (by its id: gone,
 	// no shot) or the point noted; then the slots firing at the same time (fireIndependentWeapons) at the victim it has now
 	if (set)

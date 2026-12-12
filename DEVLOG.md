@@ -129,6 +129,62 @@
 
 ## 2026-11-06
 
+### 红警 3 · 开火前摇和死亡态（E221 prefire，施工次序 10′-a（第三轮第一组 6 号）；COIL-PT-1 / LOS-10-1 / R49B-11 / R50TA-2 / R50T-21 / R50T-22）：对地也前摇；没请求就作废前摇，起步那帧到期照开、先迈一步再开；被墙挡作废后绕路从头前摇；死后不滑
+- **现象**：① 磁暴线圈、磁暴步兵对地攻击我们当帧就开火，原版先前摇（线圈 +38 帧）；② 前摇中单位起步、被墙挡、换目标，我们的前摇照走完、
+  "瞄过"留着，下次站定不再前摇直接开；而前摇正好在起步那帧到期时我们又因为移动门不开这一枪；③ 炮塔 / 中性攻击态前摇期间不问视线。
+  原版（t50a f-4、t50e R-c，E3）：前摇看上一帧有没有开火请求，没有就作废、站定后从 0 重新前摇；到期那帧有上一帧的请求就照开，起步那帧
+  也开，而且是先走一步再开；被刚建好的墙挡住下一帧作废、走位找射界再从头前摇，正在展开的墙不挡。尤里子走着被打死当场停、不滑（R-d）。
+- **原因 / 原版**：R49B-11 / R49-15 ④（E1 + E2）：前摇更新 6F9100 看的是请求门闩 +96（武器组 7AD200 先推武器机、后 759DF0 置门闩），
+  门闩为 0 或槽目标 +92 = −1 就 −2 回就绪；炮塔槽同车体槽每帧问全部门（R50D-60，E2）；PER_TARGET 对点逐分量精确比较（R50D-59，E2）；
+  727890 第一次只是广播、不停人（R50D-57，E2）。我们：weaponSetFireNow 只对物体问前摇；前摇的结束靠下一次开火请求过所有门。
+- **改动**（规则 4，4 个开关，=1 同 HEAD；5 个源文件 +466 −4；无新模块、无新内存池类、存档不变）：
+  - GGC_RA3_POINT_PREFIRE_OLD（RA3FsmTable.cpp、Weapon.h / .cpp）：武器组对点的开火请求和对物体一样先请求一帧再前摇；PER_TARGET 换点 = 换目标
+    （精确比较，转正）；瞄过的点记在武器上（不存档）。炮塔开火态对点本来就前摇（雅典娜 / 快艇），不改。
+  - GGC_RA3_PREFIRE_ABORT_OLD（新，proposed 491；Weapon.h / .cpp、AIUpdate.cpp、AIStates.cpp）：每帧的武器步（Weapon::ra3PreFireStep，在开火轮开头，
+    没有开火轮时在 AI 更新开头）：武器组上次跑的那帧没有请求、或瞄的物体已没了、或请求换了目标（75A070）→ 作废前摇；到期且门闩在 → 本帧照开，
+    不问本帧的移动 / 视线 / 射程 / 瞄准（f-4，开火轮里、走了这一步之后开；射程也不问：E232 的 ra3NoRange）；禁用期间不判、门闩跨禁用。炮塔 / 中性攻击开火态前摇期间每帧记
+    请求（射程、移动门、视线、未丢目标），到期那帧越过移动门照开。有前摇在跑时 AI 保持醒、进开火轮。
+  - GGC_RA3_LOS_PREFIRE_CANCEL_OLD（RA3FsmTable.cpp、Weapon.cpp、AIStates.cpp）：视线拒绝请求时给正在前摇的武器记一笔，下一次武器步作废
+    （ABORT 关掉时单独起作用）；炮塔 / 中性开火态前摇期间也问视线。展开中的墙不挡（E200 的 UNPACKING 判，不改，E3 转正）。
+  - GGC_RA3_DEAD_LOCOGOAL_OLD（RA3FsmTable.cpp）：红警机的死亡态 13 进入时清 AI 目标和炮塔目标（801FF0 的 717480）；死后运动器照走的步兵
+    只做 7EE860 那两件（运动器目标 NONE、已死），不再按将军死亡态每帧 0.8 减速，由运动器 NONE 当场刹住（R-d：死后 0 位移）。
+  - 新打印：GGC_RA3_PREFIRE_LOG=1 的 [prefire]（对点前摇、作废、到期开火）、GGC_RA3_DEAD_LOG=1 的 [ra3dead]；[losshot] 记号行。
+- **规则 3 / 将军**：新路径都问 Pathfinder::ra3Rules4Game；规则 3 下写的两个字段（瞄过的点、"武器组自己的前摇"）只在开关下读、不进 Weapon::crc；
+  没有新的 getStatus() 调用；无新模块、无存档改动，规则 3 的更新堆和 xfer 不变。
+- **场景**：新场景 point_prefire（线圈 / 磁暴步兵 / 坦克杀手对地前摇，雅典娜 c+1 前摇、+30 开、每 77 一发，快艇每夹一次前摇）、los_prefire_cancel
+  （A 前摇中放墙下一帧作废、拆墙后从头前摇；B 建造场拉墙：展开中照打、展开完作废、绕路从头前摇）、dead_locogoal（线圈死时清目标；尤里子死后
+  0 位移、两档同）、prefire_abort（V4：前摇中下移动令下一帧作废、再攻击从头前摇；到期那帧下令、攻击移动下令两组记录）。
+  库拆行（往原版、E3、单开关，代批）：coil_targetsync 142 两行（对地先前摇，180 开；原版 179，差 1 帧记 E221-PT-FIRSTREQ）。
+- **标定**：e221fk2 → fk5。fk2 查出包内 bug：按 AI 目标记录判"目标还是槽的目标"，攻击移动根给的是点、对地的 z 也不同，前摇全被作废（动员兵、V4 一枪
+  不开）→ 照协调方定的退路，只看瞄的物体还在，请求换目标时当场作废。终版：规则 3 g3 0 / 128，将军 5 局 + m2n / m3n / m3b 同 e233vg1；ax 487 新红只有
+  coil_targetsync 61 / 63（拆行），CRC 动 8 个（air2_strafe coil_targetsync hover_fly_t56 loco_forbid orig_test2 / 4 / 5 togglegive）；g4 新红 0、CRC 动 9 个
+  （电脑 / 综合局）。逐帧：墙 13 放、14 视线拒、15 作废、拆墙后从 0 前摇；展开中的墙三发照打；前摇中起步下一帧作废；雅典娜对地 c+1 前摇 / +30 开 /
+  每 77 一发 = 原版；尤里子死后 0 位移。fire_move 42 / 43 本包不动（老红行）。
+- **冒烟**：e221fg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 487 d 对 h CRC 变 8 局（air2_strafe、coil_targetsync、hover_fly_t56、loco_forbid、orig_test2 / 4 / 5、togglegive）、新红 0（coil_targetsync 61 / 63 已拆）；g4 128 CRC 变 9 局（ai2、battle5k、beams、game_soviet、garrison、pf_survey2 / 3 / 5、projectiles）、新红 0；电脑局 21 中 14、br 13 中 4 CRC 变，只记录；新场景 point_prefire、los_prefire_cancel、prefire_abort、dead_locogoal d / o 全绿；o = h（sg 18、g4 128、OAXS 8、新场景 CRC 都同 h）；加载日志新错 0。主会话 12-12 判读通过；coil_targetsync 61 / 63 按 POINT_PREFIRE 单开关代批拆行
+- **记下的**：E221-PA-STEP / -TURRETAIM / -SAMEFRAME / -AWAKE / -LATCH（PREFIRE_ABORT 的替身：步骤位置、炮塔前摇期间不问瞄准、同帧进的前摇不判、
+  前摇期间 AI 醒、门闩跨禁用）；E221-PA-TARGET（命令清目标没跟 → 题 E221-IDA-4）；E221-PT-FIRSTREQ（对地前摇晚 1 帧 → 题 E221-IDA-8）；E221-PT-CLIP
+  （快艇一夹两发没同帧，HEAD 已如此，另包）；E221-PT-TURRET / -SET；E221-FA-NOTEST（f-4 缺一个当帧迈步的场景）；E221-DEAD-NOFLAG、E221-LOS-UNPACK、E221-DEADFRAME。
+
+---- 英文提交信息草稿（build/q/e221fn2_msg.txt；e221fg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 487 d 对 h CRC 变 8 局（air2_strafe、coil_targetsync、hover_fly_t56、loco_forbid、orig_test2 / 4 / 5、togglegive）、新红 0（coil_targetsync 61 / 63 已拆）；g4 128 CRC 变 9 局（ai2、battle5k、beams、game_soviet、garrison、pf_survey2 / 3 / 5、projectiles）、新红 0；电脑局 21 中 14、br 13 中 4 CRC 变，只记录；新场景 point_prefire、los_prefire_cancel、prefire_abort、dead_locogoal d / o 全绿；o = h（sg 18、g4 128、OAXS 8、新场景 CRC 都同 h）；加载日志新错 0。主会话 12-12 判读通过；coil_targetsync 61 / 63 按 POINT_PREFIRE 单开关代批拆行 冒烟后填）
+
+RA3 the PreFire and the dead state: a weapon PreFires at the ground too, a PreFire with no request the frame before is called off and aimed again from 0, one due as the unit starts to move still goes off, a finished wall ends it while an unpacking one does not, and a unit killed walking stops where it dies, as the original's
+
+Rules 4, four switches (=1: the HEAD's). GGC_RA3_POINT_PREFIRE_OLD (COIL-PT-1; R48T-14 / R50TA-18, E3; R50D-59, E2): the weapon set's
+request at a point begins a PreFire as at an object, its request a frame before; PER_TARGET at a point compares the point exactly.
+GGC_RA3_PREFIRE_ABORT_OLD (new; R49B-11 / R49-15 (4), 6F9100's latch, E1 + E2; R50TA-2 t50a f-4 and R50T-22 t50e R-c, E3; R50D-60, E2):
+the weapon step (Weapon::ra3PreFireStep, at the fire round's start) ends a PreFire with no request in the frame the weapon set last ran or
+whose object is gone, a request at another target ends it at once (75A070), and one due now with that request goes off whatever this
+frame's gates, the range neither (E232's ra3NoRange); the turret's and a neutral attack's FIRE note the request while they PreFire and
+fire a PreFire due past the move gate. GGC_RA3_LOS_PREFIRE_CANCEL_OLD (LOS-10-1 (b); R50T-22, E3): the view's refusal marks a PreFire
+under way, ended at the next step; asked during a turret's PreFire too. GGC_RA3_DEAD_LOCOGOAL_OLD (R47B-28, E1 + E2; R50T-21, E3; R50D-57,
+E2): Red Alert 3's dead state clears the AI's and the turrets' targets as it is entered; an infantryman whose locomotor works when dead is
+held by it, not slowed by Generals' 0.8 a frame. STAND-INs: the step's place, an order clearing the target not followed, a turret's
+PreFire asks no aim, the AI kept awake while a PreFire runs. Prints GGC_RA3_PREFIRE_LOG=1 / GGC_RA3_DEAD_LOG=1. No new module, no new
+pooled class, no save change. New scenarios point_prefire, los_prefire_cancel, dead_locogoal, prefire_abort; coil_targetsync's ground shot
+split (its PreFire first, the shot at 180; the original's 179). e221fg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 487 d 对 h CRC 变 8 局（air2_strafe、coil_targetsync、hover_fly_t56、loco_forbid、orig_test2 / 4 / 5、togglegive）、新红 0（coil_targetsync 61 / 63 已拆）；g4 128 CRC 变 9 局（ai2、battle5k、beams、game_soviet、garrison、pf_survey2 / 3 / 5、projectiles）、新红 0；电脑局 21 中 14、br 13 中 4 CRC 变，只记录；新场景 point_prefire、los_prefire_cancel、prefire_abort、dead_locogoal d / o 全绿；o = h（sg 18、g4 128、OAXS 8、新场景 CRC 都同 h）；加载日志新错 0。主会话 12-12 判读通过；coil_targetsync 61 / 63 按 POINT_PREFIRE 单开关代批拆行
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
 ### 红警 3 · 再隐身和幻影力场（E233 L7，施工次序第三轮 L7；R49-01 / R49A-5 / R50TB-1..5）：力场里的单位开炮下一帧才现形，开火和换弹期间一直可见，换弹完下一帧才再隐身
 - **现象**：幻影坦克力场里的守护者开炮，我们在开炮那一帧就现形，8 帧后（REINVIS 下限）又隐身，连续攻击时每发之间都会隐身一段；停火后也是 8 帧就回去。
   原版（t50a 段 r，三次一致）开炮那帧仍隐身、下一帧现形，之后只要还在打或在换弹就一直可见，最后一发 + 31 帧（换弹完回就绪的下一帧）才再隐身，

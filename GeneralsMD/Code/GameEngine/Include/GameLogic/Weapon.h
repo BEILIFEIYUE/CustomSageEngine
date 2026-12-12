@@ -987,6 +987,52 @@ public:
 	/// OpenCNC (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: R47A-15 7424D0, E1) a PreFire cut short: the owner's IS_FIRING_WEAPON that it
 	/// put on off now (AIUpdateInterface::ra3EndPreFireFiring); nothing with GGC_RA3_PREFIRE_STATUS_OLD=1 or GGC_RA3_FIRING_STATUS_OLD=1
 	void ra3PreFireCut(const Object *owner);
+	/// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a COIL-PT-1: DEFERRED 3992, R48T-14 t48t coil 996 f9818 -> 9857, R50TA-18 t-2 / t-3,
+	/// E3) rules 4 unless GGC_RA3_POINT_PREFIRE_OLD=1: the weapon set's request at a point begins a PreFire as at an object (weaponSetFireNow)
+	static Bool ra3PointPreFireOn();
+	/// (E221, COIL-PT-1) ra3WantsPreFire for a point (no victim): PER_SHOT / PER_CLIP as at an object; PER_TARGET: another point = another
+	/// target (ra3AimedAtPoint, an exact compare: R50D-59, 6F8A80, E2); PER_POSITION none
+	Bool ra3WantsPreFireAt( const Coord3D *pos ) const;
+	/// (E221, COIL-PT-1) ra3PreFireRequestMatured for a point (the request the frame before)
+	Bool ra3PreFireRequestMaturedAt( const Object *source, const Coord3D *pos );
+	/// (E221, COIL-PT-1) preFireWeapon for a point: its PreAttackDelay drawn as at an object, the point aimed at kept (ra3AimAtPoint)
+	void preFireWeaponAt( const Object *source, const Coord3D *pos );
+	/// (E221, COIL-PT-1) the point it aimed at last (preFireWeaponAt) is this one (no shot at an object since; clearRA3Aim clears it)
+	Bool ra3AimedAtPoint( const Coord3D *pos ) const;
+	/// (E221, COIL-PT-1) aimed at this point: another than the last, none at it yet (m_ra3ShotsAtAimed 0); no object aimed at
+	void ra3AimAtPoint( const Coord3D &pos );
+	/// OpenCNC (rules 4, E221 12-12, 10'-a LOS-10-1 (b): R49-19 (b) / R49-15 (4), E1 + E2; R50T-22 t50e R-c, E3) rules 4 unless
+	/// GGC_RA3_LOS_PREFIRE_CANCEL_OLD=1
+	static Bool ra3LosPreFireCancelOn();
+	/// (E221, LOS-10-1 (b)) the view refused this frame's request (losShotBlocks) while its PreFire is under way: marked for the next weapon
+	/// step (ra3PreFireStep); its owner's AI woken
+	void ra3NoteLosRefused( const Object *owner ) const;
+	/// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R49B-11 / R49-15 (4) 6F9100, E1 + E2; R50TA-2 t50a f-4, R50T-22 t50e R-c, E3) rules
+	/// 4 unless GGC_RA3_PREFIRE_ABORT_OLD=1
+	static Bool ra3PreFireAbortOn();
+	/// (E221, PREFIRE_ABORT) a request noted (ra3NoteRequest) in frame f (the last two kept: m_ra3RequestFrame, m_ra3RequestBefore)
+	Bool ra3RequestedAt( UnsignedInt f ) const;
+	/// (E221, PREFIRE_ABORT) a PreFire of more than 0 frames begun and neither fired nor ended (Red Alert 3's times)
+	Bool ra3PreFireUnderWay() const;
+	/// (E221, PREFIRE_ABORT) its PreFire due now with the request of the frame the weapon set last ran: the turret's / a neutral attack's FIRE
+	/// fires it past its move gate (R50TA-2, f-4)
+	Bool ra3PreFireDueNow( const Object *owner ) const;
+	/// (E221, PREFIRE_ABORT) its PreFire was begun by the weapon set's request (weaponSetFireNow): the weapon step fires it when due
+	void ra3MarkPreFireBySet() { m_ra3PreFireBySet = TRUE; }
+	/// (E221, PREFIRE_ABORT / LOS_PREFIRE_CANCEL) the PreFire's own update (6F9100) for the owner's weapons, once a frame: from the fire round's
+	/// start (STAND-IN for the weapon set's place in phase 2; without the round: the AI update's start). Not while the owner is disabled
+	/// by more than HELD (the weapon set's mask 0x8: kept for when it runs). ABORT: no request in the frame the weapon set last ran or its
+	/// target gone -> the PreFire ends; due with both -> the weapon set's own PreFire fires now (f-4). LOS only: one marked in an earlier
+	/// frame with no request since ends
+	static void ra3PreFireStep( Object *owner );
+	/// (E221) one of the owner's weapons has a PreFire under way (ABORT) or is marked (LOS): its AI kept awake, queued for the round
+	static Bool ra3PreFirePending( const Object *owner );
+	/// (E221, PREFIRE_ABORT) the target its PreFire is for: 0 none (the object gone), 1 the object, 2 the point (*pos), 3 a PreFire the
+	/// turret's / a neutral FIRE began (its own state's)
+	Int ra3AimedTargetFor( Object *owner, Object *&victim, Coord3D &pos ) const;
+	/// (E221, PREFIRE_ABORT; R49B-11: 75A070 clears every weapon's request latch when the target changes, E1 + E2) the weapon set's request
+	/// at another target than its PreFire's (weaponSetFireNow): that PreFire ends now
+	void ra3PreFireRetarget( const Object *owner, const Object *victim, const Coord3D *pos );
 	static Bool ra3PrefireStatusOn();	///< (E202, PREFIRE_STATUS: R47A-15) rules 4, FIRING_STATUS on, unless GGC_RA3_PREFIRE_STATUS_OLD=1
 	static Bool ra3PreAttackRofOn();	///< (E202, PREATTACK_ROF: R47A-14) rules 4 unless GGC_RA3_PREATTACK_ROF_OLD=1
 	/// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18, r47_result_A-cont 5-1 / 5-6 W-c; 79BDE0 draws the FiringDuration
@@ -1054,7 +1100,8 @@ public:
 	/// OpenCNC (Red Alert 3): this weapon has aimed (preFireWeapon) or fired at that object since it last aimed at or
 	/// fired at another
 	Bool hasRA3AimedAt( const Object *victim ) const;
-	void clearRA3Aim() { m_ra3AimedAt = INVALID_ID; m_ra3PreFired = FALSE; }	///< its aiming was cut short: it aims again
+	/// its aiming was cut short: it aims again (OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1): at a point too, m_ra3AimedPointOn)
+	void clearRA3Aim() { m_ra3AimedAt = INVALID_ID; m_ra3PreFired = FALSE; m_ra3AimedPointOn = FALSE; }
 	Bool isRA3PreFired() const { return m_ra3PreFired; }	///< (S3-2) aimed, not fired yet (Red Alert 3's times only)
 	/// OpenCNC (S3-2, IDA round 11 11.5): does the next shot at this victim aim first (the original's PreFire)? With Red
 	/// Alert 3's times (WeaponTemplate::hasRA3Times): from Ready (an attack's first shot, a clip's first shot after its
@@ -1232,6 +1279,12 @@ private:
 	Int												m_ra3ShotsAtAimed = 0;			///< OpenCNC (IDA round 14): shots at m_ra3AimedAt since the unit began aiming (ra3LeftAim; not saved)
 	UnsignedInt								m_ra3FireUntil = 0;					///< OpenCNC (IDA round 14): the frame its last shot's FiringDuration ends (ra3Finishing; not saved)
 	Coord3D m_ra3ShotFrom = { 0.0f, 0.0f, 0.0f };	///< OpenCNC (E192 12-07, FIRE_ROUND test aid) ra3LastShotFrom (not saved, not in the CRC)
+	Bool m_ra3AimedPointOn = FALSE;	///< OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) it aimed at a point last: ra3AimedAtPoint (not saved)
+	Coord3D m_ra3AimedPoint = { 0.0f, 0.0f, 0.0f };	///< (E221, COIL-PT-1) that point (not saved)
+	mutable UnsignedInt m_ra3LosRefusedAt = 0;	///< OpenCNC (rules 4, E221 12-12, 10'-a LOS-10-1 (b)) ra3NoteLosRefused's frame, 0 none (not saved)
+	Bool m_ra3PreFireBySet = FALSE;	///< OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT) ra3MarkPreFireBySet (not saved)
+	UnsignedInt m_ra3PreFireStepAt = 0;	///< (E221, PREFIRE_ABORT) the last frame ra3PreFireStep looked at its PreFire (not saved)
+	UnsignedInt m_ra3PreFireLatch = 0;	///< (E221, PREFIRE_ABORT) the frame whose request that step read (not saved)
 
 	// setter function for status that should not be used outside this class
 	void setStatus( WeaponStatus status) { m_status = status; }

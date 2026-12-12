@@ -5737,6 +5737,30 @@ void AIAttackState::ra3NotePermitted()
 		ai->ra3AimPermitFrame() = TheGameLogic->getFrame();
 }
 
+//----------------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT: R50D-60, 7AD3C0 = 838150 then 7AD200, the turret slot asks 759DF0's
+	gates each frame as the body slot, E2 + E1; R49B-11, 6F9100: no latch, the PreFire ends) the request during this state's PreFire (the
+	turret's FIRE, a neutral attack's): the view to an object (losShotBlocks: it marks the PreFire with LOS_PREFIRE_CANCEL), not moving
+	(the move gate), not lost, in range (unless finishing: 6FED50); then noted (ra3NoteRequest), else none: the PreFire ends at the next
+	weapon step (Weapon::ra3PreFireStep). STAND-IN: no aim test (the turret stays aimed in its FIRE). GGC_RA3_PREFIRE_ABORT_OLD=1: none
+	noted, as before (the view still asked with LOS_PREFIRE_CANCEL) */
+//----------------------------------------------------------------------------------------------------------
+static void ra3PreFireRequest( Object *obj, Weapon *weapon, Object *victim, const Coord3D *pos )
+{
+	if ( !TheGlobalData->m_ra3Only || weapon == nullptr || !weapon->getTemplate()->hasRA3Times() || !ra3WeaponPermit( obj ) )
+		return;
+	const Bool abortOn = Weapon::ra3PreFireAbortOn();
+	if ( !abortOn && !Weapon::ra3LosPreFireCancelOn() )
+		return;
+	const Bool blocked = victim != nullptr && RA3LosShot::blocks( obj, victim, weapon );
+	if ( !abortOn || blocked || weapon->ra3MoveGateBlocks( obj ) || weapon->ra3TargetLost() )
+		return;
+	if ( !weapon->ra3Finishing() &&
+		( victim != nullptr ? !weapon->isWithinAttackRange( obj, victim ) : ( pos == nullptr || !weapon->isWithinAttackRange( obj, pos ) ) ) )
+		return;
+	weapon->ra3NoteRequest();
+}
+
 StateReturnType AIAttackFireWeaponState::onEnter()
 {
 	// contained by AIAttackState, so no separate timer
@@ -5804,6 +5828,8 @@ StateReturnType AIAttackFireWeaponState::update()
 	WeaponStatus status = weapon->getStatus();
 	if (status == PRE_ATTACK)
 	{
+		// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT / LOS-10-1 (b)) the request while it PreFires (ra3PreFireRequest; =1: none)
+		ra3PreFireRequest( obj, weapon, victim, m_att != nullptr && !m_att->isAttackingObject() ? getMachineGoalPosition() : nullptr );
 		return STATE_CONTINUE;
 	}
 	else if (status != READY_TO_FIRE)
@@ -5824,7 +5850,9 @@ StateReturnType AIAttackFireWeaponState::update()
 
 	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no request,
 	// no shot this frame (Weapon::ra3MoveGateBlocks); the state waits
-	if (weapon->ra3MoveGateBlocks(obj))
+	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R50TA-2 t50a f-4, E3) a PreFire due now with the latch of the frame before goes off
+	// though the unit moves now (Weapon::ra3PreFireDueNow; =1: never)
+	if (weapon->ra3MoveGateBlocks(obj) && !weapon->ra3PreFireDueNow(obj))
 		return STATE_CONTINUE;
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
 	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)

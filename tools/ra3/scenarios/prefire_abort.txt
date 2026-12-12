@@ -1,0 +1,73 @@
+# prefire_abort (E221 12-12, the third cycle's 10'-a PREFIRE_ABORT: R49B-11 / R49-15 (4), 6F9100: no request latch (+96) from the frame the
+# weapon set last ran, or no target, ends a PreFire, E1 + E2; R50TA-2, t50a f-4 (1108 11985 / 12238 fired in the frame they started to move,
+# from where the step put them; 1108 12096 not: the order cleared its target; 1108 12197: a new PreFire when it stands again), E3;
+# diag/e221/dl/s_e221.py; GGC_RA3_PREFIRE_ABORT_OLD). Rules 4.
+# V4 launchers (SovietAntiStructureVehicle: the V4 rocket on a hardpoint, the weapon set's own request (weaponSetFireNow), PreFire 0.5 s =
+# 8 frames, no CanFireWhileMoving: the move gate) at enemy power plants (they do nothing) 350 away. The frames T_x E0 till the first run.
+# A. va, the player's attack: its PreFire begins at T_A (the probe window's first FAIL: IS_FIRING_WEAPON, PREFIRE_STATUS); a move order
+#    at T_A8 = T_A + 8, the frame its PreFire is due: new: the shot in that frame after its first step (shots 1, shotframe T_A8, moved
+#    > 0, shotlag 0: from where the move put it; the [prefire] "PreFire over ... fired" line); =1: no shot then (the move gate), its
+#    PreFire kept aimed: told to attack again at 80, it fires as soon as it stands, with no PreFire.
+# B. vb, the same, the move order at T_B4 = T_B + 4 (mid-PreFire): new: its PreFire ends at T_B + 5 (no IS_FIRING_WEAPON; the [prefire]
+#    "ended (no request)" line), no shot; told to attack again at 80: a new PreFire (8 frames) before its shot (T_B2N); =1: the PreFire
+#    runs on to T_B + 8 with no shot (moving), then at 80 the shot at once when it may (T_B2O, aimed already).
+# C. vc, the attack-move (the original's root 33): the move order at T_C8, its PreFire's due frame: the original (12096) does not fire
+#    (the order clears the weapon's target, w5c -1). Ours fires only if the move order leaves the AI its target (ra3SyncTarget): our side
+#    E0 -- the calibration records which ("(cal)" lines; decisions_phaseA third cycle point 3).
+# D. vd, the control: it stands and fires; the same frames both ways (T_D).
+# The process (rule 11-3): GGC_RA3_PREFIRE_LOG=1 ([prefire] begun / ended / fired lines), RA3_REPORT_AI=1, every frame of the windows.
+# Phase B: the probe windows (the probe windows) first, then T_A / T_B / T_C / T_D and the derived frames filled, the windows taken out.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn va me SovietAntiStructureVehicle near start -500 -700 facing 0
+0: spawn pa enemy SovietPowerPlant near va 350 0 facing 180
+0: spawn vb me SovietAntiStructureVehicle near start -500 -300 facing 0
+0: spawn pb enemy SovietPowerPlant near vb 350 0 facing 180
+0: spawn vc me SovietAntiStructureVehicle near start -500 100 facing 0
+0: spawn pc enemy SovietPowerPlant near vc 350 60 facing 180
+0: spawn vd me SovietAntiStructureVehicle near start -500 500 facing 0
+0: spawn pd enemy SovietPowerPlant near vd 350 0 facing 180
+0: va stance HOLD_FIRE
+0: vb stance HOLD_FIRE
+0: vc stance AGGRESSIVE
+0: vd stance HOLD_FIRE
+5: measure va
+5: measure vb
+5: measure vc
+5: measure vd
+every 5: report va vb vc vd
+every 1: within 20 140 report va vb vc
+20: va attack pa
+20: vb attack pb
+20: vd attack pd
+20: vc attackmove near vc 600 0
+# (e221fk2's o: the V4s' birth reload ends 78; va / vb PreFire 79..87, vd 75..80, vc (the attack-move) 68..76; a shot in frame t is
+# counted from t + 1; the moves are 60 long, done by 110)
+# A. the move order in the frame its PreFire is due (87)
+86: measure va
+87: va move near va 0 60
+88: expect va shots = 1   # (fired in that frame; new: by the weapon step, the [prefire] "PreFire over" line)
+88: expect va shotframe = 87
+# (e221fk4: the V4 turns first: no step in the order's frame, so the move gate does not stop =1 either; both fire at 87: not a test of
+# f-4's "after its step", which the V4 cannot show; vb (B) is the test of the abort)
+# B. the move order mid-PreFire (83)
+83: vb move near vb 0 60
+86: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect vb nostatus IS_FIRING_WEAPON   # (e221fk3: moving from 84, no request, ended at 85)
+86: ifr4old GGC_RA3_PREFIRE_ABORT_OLD expect vb status IS_FIRING_WEAPON   # (=1: it runs on to 87)
+89: expect vb shots = 0
+108: expect vb still
+110: vb attack pb
+140: expect vb shots = 1
+140: ifr4old GGC_RA3_PREFIRE_ABORT_OLD expect vb shotframe < 116   # (=1: aimed already, no PreFire)
+140: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect vb shotframe > 118   # (new: the request, then a PreFire of 8)
+# C. the attack-move, the move order in its PreFire's due frame (76): the original's 12096 does not fire (the order clears the weapon's
+# target); ours fires (the aimed object is still there: the coordinator 12-12 (1), E221-PA-TARGET, IDA E221-IDA-4)
+76: vc move near vc 0 -60
+77: expect vc shots = 1   # (e221fk3: both ways: our move order does not move it that frame; the original 0: E221-PA-TARGET)
+# D. the control
+81: expect vd shots = 1
+81: expect vd shotframe = 79
+200: expect vd shots >= 1
+201: quit

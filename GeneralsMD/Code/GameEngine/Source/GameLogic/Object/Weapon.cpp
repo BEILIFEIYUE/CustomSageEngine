@@ -4288,6 +4288,9 @@ Bool Weapon::privateFireWeapon(
 			m_ra3ShotsAtAimed = shotAt != INVALID_ID && shotAt == m_ra3AimedAt ? m_ra3ShotsAtAimed + 1 : 1;
 		}
 		m_ra3AimedAt = victimObj ? victimObj->getID() : INVALID_ID;
+		// OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) a shot at an object: no point aimed at (a point's shot keeps preFireWeaponAt's)
+		if( m_ra3AimedAt != INVALID_ID )
+			m_ra3AimedPointOn = FALSE;
 		m_ra3PreFired = FALSE;
 		// (S3-2, IDA round 11 11.5) Red Alert 3's times: the shot holds the weapon in Fire for its FiringDuration, then
 		// CoolDown before the next of the clip or Reload after the last: each its own random time, divided by the rate of
@@ -4583,6 +4586,271 @@ void Weapon::ra3PreFireCut(const Object *owner)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a: COIL-PT-1, LOS-10-1 (b), PREFIRE_ABORT) see Weapon.h */
+//-------------------------------------------------------------------------------------------------
+/// (E221, COIL-PT-1) the point a PreFire is asked about now (ra3WantsPreFireAt, ra3PreFireRequestMaturedAt, preFireWeaponAt), read by
+/// ra3WantsPreFire and preFireWeapon when they have no victim; nullptr outside those calls (the HEAD's ways as they were)
+static const Coord3D *s_ra3PreFirePoint = nullptr;
+struct Ra3PreFirePointScope
+{
+	const Coord3D *before;
+	explicit Ra3PreFirePointScope( const Coord3D *pos ) : before( s_ra3PreFirePoint ) { s_ra3PreFirePoint = pos; }
+	~Ra3PreFirePointScope() { s_ra3PreFirePoint = before; }
+};
+
+Bool Weapon::ra3PointPreFireOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_POINT_PREFIRE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E221) GGC_RA3_PREFIRE_LOG=1: [prefire] lines (prints only)
+static Bool ra3PreFireLog()
+{
+	static const Bool on = getenv("GGC_RA3_PREFIRE_LOG") != nullptr && getenv("GGC_RA3_PREFIRE_LOG")[0] == '1';
+	return on;
+}
+
+Bool Weapon::ra3AimedAtPoint( const Coord3D *pos ) const
+{
+	return m_ra3AimedPointOn && pos != nullptr && pos->x == m_ra3AimedPoint.x && pos->y == m_ra3AimedPoint.y && pos->z == m_ra3AimedPoint.z;
+}
+
+void Weapon::ra3AimAtPoint( const Coord3D &pos )
+{
+	if( !ra3AimedAtPoint( &pos ) )
+		m_ra3ShotsAtAimed = 0;	// (as an object's: another target, none at it yet)
+	m_ra3AimedAt = INVALID_ID;
+	m_ra3AimedPointOn = TRUE;
+	m_ra3AimedPoint = pos;
+}
+
+Bool Weapon::ra3WantsPreFireAt( const Coord3D *pos ) const
+{
+	if( pos == nullptr || !m_template->hasRA3Times() )
+		return FALSE;
+	Ra3PreFirePointScope scope( pos );
+	return ra3WantsPreFire( nullptr );
+}
+
+Bool Weapon::ra3PreFireRequestMaturedAt( const Object *source, const Coord3D *pos )
+{
+	Ra3PreFirePointScope scope( pos );
+	return ra3PreFireRequestMatured( source, nullptr );
+}
+
+void Weapon::preFireWeaponAt( const Object *source, const Coord3D *pos )
+{
+	{
+		Ra3PreFirePointScope scope( pos );
+		preFireWeapon( source, nullptr );
+	}
+	if( ra3PreFireLog() && source != nullptr && pos != nullptr )
+		fprintf(stderr, "[prefire] f%u %u %s %s: at the point %.2f %.2f %.2f: %s (%d frames)\n", TheGameLogic->getFrame(),
+			(unsigned)source->getID(), source->getTemplate()->getName().str(), getName().str(), pos->x, pos->y, pos->z,
+			TheGameLogic->getFrame() < m_whenPreAttackFinished ? "its PreFire" : "no PreFire", m_ra3PreAttackTotal);	// (not getStatus(): no write)
+}
+
+Bool Weapon::ra3LosPreFireCancelOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOS_PREFIRE_CANCEL_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E221) GGC_RA3_UNIT_LOS_SHOT_LOG=1 (E200's): the [losshot] line of the mark too (prints only)
+static Bool ra3LosShotLog()
+{
+	static const Bool on = getenv("GGC_RA3_UNIT_LOS_SHOT_LOG") != nullptr;
+	return on;
+}
+
+void Weapon::ra3NoteLosRefused( const Object *owner ) const
+{
+	// (its PreFire under way: getStatus()'s PRE_ATTACK test, without getStatus()'s write of m_status, which Weapon::crc reads)
+	if( owner == nullptr || !m_template->hasRA3Times() || !ra3LosPreFireCancelOn() || TheGameLogic->getFrame() >= m_whenPreAttackFinished )
+		return;
+	m_ra3LosRefusedAt = TheGameLogic->getFrame();
+	if( ra3LosShotLog() )
+		fprintf(stderr, "[losshot] f%u %u %s %s: in its PreFire (to f%u): marked, it ends the next frame\n", m_ra3LosRefusedAt,
+			(unsigned)owner->getID(), owner->getTemplate()->getName().str(), getName().str(), m_whenPreAttackFinished);
+	if( AIUpdateInterface *ai = const_cast<Object *>( owner )->getAI() )
+		ai->ra3WakeNow();
+}
+
+Bool Weapon::ra3PreFireAbortOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_ABORT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool Weapon::ra3RequestedAt( UnsignedInt f ) const
+{
+	return f != 0 && ( m_ra3RequestFrame == f || ( m_ra3RequestFrame > f && m_ra3RequestBefore == f ) );
+}
+
+Bool Weapon::ra3PreFireUnderWay() const
+{
+	return m_template->hasRA3Times() && m_ra3PreFired && m_ra3PreAttackTotal > 0 && m_whenPreAttackFinished != 0;
+}
+
+Bool Weapon::ra3PreFireDueNow( const Object *owner ) const
+{
+	if( owner == nullptr || !ra3PreFireAbortOn() || !ra3PreFireUnderWay() || m_ra3TargetLost )
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( now < m_whenPreAttackFinished )
+		return FALSE;
+	// the latch the step read this frame; before it this frame (a neutral FIRE in the AI update): the frame the step last ran, or its begin
+	const UnsignedInt begun = m_whenPreAttackFinished - (UnsignedInt)m_ra3PreAttackTotal;
+	const UnsignedInt latch = m_ra3PreFireStepAt == now ? m_ra3PreFireLatch : m_ra3PreFireStepAt > begun ? m_ra3PreFireStepAt : begun;
+	return ra3RequestedAt( latch );
+}
+
+Int Weapon::ra3AimedTargetFor( Object *owner, Object *&victim, Coord3D &pos ) const
+{
+	victim = nullptr;
+	if( owner == nullptr )
+		return 0;
+	Object *aimed = m_ra3AimedAt != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3AimedAt ) : nullptr;
+	if( m_ra3AimedAt != INVALID_ID && ( aimed == nullptr || aimed->isEffectivelyDead() ) )
+		return 0;	// (+92 == -1: its target gone)
+	if( !m_ra3PreFireBySet )
+	{
+		victim = aimed;
+		return 3;	// (the turret's FIRE / a neutral attack's: its own state leaves it, and ends it, when its target goes)
+	}
+	// STAND-IN (the coordinator 12-12 (1), e221fk2: the AI's target record, ra3SyncTarget, is a point for the attack-move root and another
+	// z for the ground: it ended every PreFire): the object it aimed at still there, or the point; another target at the request ends it
+	// there (ra3PreFireRetarget: 75A070). An order clearing the target (R50TA-2 12096) is not followed: E221-IDA-4
+	if( aimed != nullptr )
+	{
+		victim = aimed;
+		return 1;
+	}
+	if( m_ra3AimedPointOn )
+	{
+		pos = m_ra3AimedPoint;
+		return 2;
+	}
+	return 0;
+}
+
+void Weapon::ra3PreFireRetarget( const Object *owner, const Object *victim, const Coord3D *pos )
+{
+	if( owner == nullptr || !m_ra3PreFireBySet || !ra3PreFireAbortOn() || !ra3PreFireUnderWay() )
+		return;
+	const Bool same = victim != nullptr ? m_ra3AimedAt == victim->getID() : ( pos != nullptr && ra3AimedAtPoint( pos ) );
+	if( same )
+		return;
+	ra3CancelPreFire( owner );
+	m_ra3RequestFrame = 0;	// (75A070 clears the latch: a PreFire at the new target not before the next frame)
+	m_ra3RequestBefore = 0;
+	if( ra3PreFireLog() )
+		fprintf(stderr, "[prefire] f%u %u %s %s: PreFire ended (its target changed at the request)\n", TheGameLogic->getFrame(),
+			(unsigned)owner->getID(), owner->getTemplate()->getName().str(), getName().str());
+}
+
+/// (E221, PREFIRE_ABORT; R50TA-2 f-4) the weapon set's own PreFire due: its shot as weaponSetFireNow's (the firing condition, the shot),
+/// asked no gate of this frame (7AD200's machine step before 759DF0), the range neither (7AD5F0 -> 79BDE0 asks none: r27 D S-5b (b), E1;
+/// E232's ra3NoRange)
+static void ra3PreFireShot( Object *owner, Object *victim, const Coord3D *pos )
+{
+	if( !Weapon::ra3FireMcAfter( owner ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+		owner->setFiringConditionForCurrentWeapon();
+	if( victim != nullptr )
+		owner->fireCurrentWeapon( victim, TRUE );
+	else if( pos != nullptr )
+		owner->fireCurrentWeapon( pos, TRUE );
+	if( Weapon::ra3FireMcAfter( owner ) )
+		owner->setFiringConditionForCurrentWeapon();
+}
+
+void Weapon::ra3PreFireStep( Object *owner )
+{
+	if( owner == nullptr || owner->isEffectivelyDead() )
+		return;
+	const Bool abortOn = ra3PreFireAbortOn(), losOn = ra3LosPreFireCancelOn();
+	if( !abortOn && !losOn )
+		return;
+	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8) runs only while HELD is the most its object is disabled by: kept till then
+	if( !MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( owner->getDisabledFlags() ) )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for( Int k = 0; k < WEAPONSLOT_COUNT; ++k )
+	{
+		Weapon *w = owner->getWeaponInWeaponSlot( (WeaponSlotType)k );
+		if( w == nullptr || !w->m_template->hasRA3Times() )
+			continue;
+		const UnsignedInt marked = w->m_ra3LosRefusedAt;
+		if( marked != 0 && marked < now )
+			w->m_ra3LosRefusedAt = 0;
+		if( !w->ra3PreFireUnderWay() )
+			continue;
+		const UnsignedInt finish = w->m_whenPreAttackFinished;
+		if( abortOn )
+		{
+			const UnsignedInt begun = finish - (UnsignedInt)w->m_ra3PreAttackTotal;
+			if( begun >= now )
+				continue;	// (begun this frame: its request is this frame's)
+			// 6F9100: the latch +96 is the request of the frame the weapon set last ran (7AD200 pushes the machines before 759DF0 sets it)
+			const UnsignedInt latch = w->m_ra3PreFireStepAt > begun ? w->m_ra3PreFireStepAt : begun;
+			w->m_ra3PreFireStepAt = now;
+			w->m_ra3PreFireLatch = latch;
+			Object *victim = nullptr;
+			Coord3D pos = { 0.0f, 0.0f, 0.0f };
+			const Int kind = w->ra3AimedTargetFor( owner, victim, pos );
+			const char *why = !w->ra3RequestedAt( latch ) ? "no request" : kind == 0 ? "its target gone" :
+				w->m_ra3TargetLost ? "its target lost" : nullptr;
+			if( why == nullptr && now >= finish )
+			{
+				if( w->m_ra3PreFireBySet && owner->getCurrentWeapon() == w && ( kind == 1 || kind == 2 ) )
+				{
+					// (R50TA-2, f-4) due with the latch: the shot now, from where this frame's move put it (the round), whatever its gates
+					ra3PreFireShot( owner, victim, kind == 2 ? &pos : nullptr );
+					if( ra3PreFireLog() )
+						fprintf(stderr, "[prefire] f%u %u %s %s: PreFire over, the request at f%u: %s from %.2f %.2f\n", now, (unsigned)owner->getID(),
+							owner->getTemplate()->getName().str(), w->getName().str(), latch, w->m_ra3PreFired ? "not fired" : "fired",
+							owner->getPosition()->x, owner->getPosition()->y);
+					if( !w->m_ra3PreFired )
+						continue;
+					why = "its shot not fired";
+				}
+				else if( now > finish )
+					why = "over, not fired";	// (a turret's / a neutral FIRE's: its state fires it in the frame it is due)
+			}
+			if( why == nullptr )
+				continue;
+			w->ra3CancelPreFire( owner );
+			if( ra3PreFireLog() )
+				fprintf(stderr, "[prefire] f%u %u %s %s: PreFire ended (%s; the request read f%u, due f%u)\n", now, (unsigned)owner->getID(),
+					owner->getTemplate()->getName().str(), w->getName().str(), why, latch, finish);
+			continue;
+		}
+		// LOS_PREFIRE_CANCEL alone: marked in an earlier frame, no request since, its PreFire under way then (6F9100's -2)
+		if( marked == 0 || marked >= now || w->m_ra3RequestFrame >= marked || finish <= marked )
+			continue;
+		w->ra3CancelPreFire( owner );
+		if( ra3LosShotLog() || ra3PreFireLog() )
+			fprintf(stderr, "[losshot] f%u %u %s %s: PreFire ended (its request refused by the view at f%u)\n", now, (unsigned)owner->getID(),
+				owner->getTemplate()->getName().str(), w->getName().str(), marked);
+	}
+}
+
+Bool Weapon::ra3PreFirePending( const Object *owner )
+{
+	if( owner == nullptr )
+		return FALSE;
+	const Bool abortOn = ra3PreFireAbortOn(), losOn = ra3LosPreFireCancelOn();
+	if( !abortOn && !losOn )
+		return FALSE;
+	for( Int k = 0; k < WEAPONSLOT_COUNT; ++k )
+		if( const Weapon *w = owner->getWeaponInWeaponSlot( (WeaponSlotType)k ) )
+			if( ( abortOn && w->ra3PreFireUnderWay() ) || ( losOn && w->m_ra3LosRefusedAt != 0 ) )
+				return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Weapon::preFireWeapon( const Object *source, const Object *victim )
 {
 	Int delay;
@@ -4619,6 +4887,7 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 			}
 			m_ra3PreFired = TRUE;
 			m_ra3PreAttackTotal = delay;
+			m_ra3PreFireBySet = FALSE;	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT) the weapon set's only once it says so (ra3MarkPreFireBySet)
 		}
 	}
 	else
@@ -4628,7 +4897,11 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 		if( m_ra3AimedAt != victim->getID() )
 			m_ra3ShotsAtAimed = 0;	// (IDA round 14) another target: none at it yet
 		m_ra3AimedAt = victim->getID();// (OpenCNC, Red Alert 3) aimed at it: hasRA3AimedAt
+		m_ra3AimedPointOn = FALSE;	// OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) no point aimed at (read only with GGC_RA3_POINT_PREFIRE_OLD unset)
 	}
+	// OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) a point's PreFire (preFireWeaponAt; never else): that point aimed at (ra3AimAtPoint)
+	if( victim == nullptr && s_ra3PreFirePoint != nullptr )
+		ra3AimAtPoint( *s_ra3PreFirePoint );
 	if( delay > 0 )
 	{
 		setStatus( PRE_ATTACK );
@@ -4805,6 +5078,13 @@ Bool Weapon::ra3WantsPreFire( const Object *victim ) const
 			// things): it does not aim
 			if( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 4 )
 				return FALSE;
+			// OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) a point (no victim: s_ra3PreFirePoint, set only by the point functions):
+			// PER_TARGET as at an object with another point = another target (R50D-59: 6F8A80 compares the three parts exactly, E2); the
+			// rest as an object's that it has not aimed at
+			if( victim == nullptr && s_ra3PreFirePoint != nullptr )
+				return ( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
+					? !( ra3AimedAtPoint( s_ra3PreFirePoint ) && m_ra3ShotsAtAimed > 0 )
+					: fromReady && !ra3AimedAtPoint( s_ra3PreFirePoint );
 			if( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
 				return victim && !( hasRA3AimedAt( victim ) && m_ra3ShotsAtAimed > 0 );
 			return fromReady && victim && !hasRA3AimedAt( victim );

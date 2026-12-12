@@ -473,6 +473,45 @@ protected:
 };
 RA3UnitBusyState::~RA3UnitBusyState() { }
 
+/// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a DEAD_LOCOGOAL: R47B-28, r47_result_B-cont 10 L2, E1 + E2; R50T-21 t50e R-d: Yuriko
+/// killed walking moves 0 from her death's frame on, E3; GGC_RA3_DEAD_LOCOGOAL_OLD) the switch (unset: under rules 4 only)
+static Bool deadLocoGoalNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEAD_LOCOGOAL_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
+/// (E221) GGC_RA3_DEAD_LOG=1: [ra3dead] lines (prints only)
+static Bool deadLog()
+{
+	static const Bool on = getenv( "GGC_RA3_DEAD_LOG" ) != nullptr && getenv( "GGC_RA3_DEAD_LOG" )[0] == '1';
+	return on;
+}
+
+/// (E221, DEAD_LOCOGOAL) 801FF0's 717480(owner, 0): the AI's target none and every turret's (as endAttack's, without its statuses)
+static void deadClearTarget( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	if ( ai == nullptr )
+		return;
+	if ( deadLog() )
+		fprintf( stderr, "[ra3dead] f%u %u %s: enters 13, its target %u none\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), ai->getCurrentVictim() ? (unsigned)ai->getCurrentVictim()->getID() : 0u );
+	ai->setCurrentVictim( nullptr );
+	for ( Int i = 0; i < MAX_TURRETS; ++i )
+		ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+}
+
+/// (E221, DEAD_LOCOGOAL) an infantry whose current locomotor works when dead (Generals' key, or Red Alert 3's under LOCODEAD:
+/// Locomotor::ra3LocoDeadOn, as doLocomotor's gate): its locomotor runs while dead (7DCFD0 case 0, the hold: R50D-58)
+static Bool deadLocoWorks( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAI();
+	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	return loco != nullptr && obj->isKindOf( KINDOF_INFANTRY ) &&
+		( loco->getLocomotorWorksWhenDead() || ( Locomotor::ra3LocoDeadOn() && loco->getRA3LocomotorWorksWhenDead() ) );
+}
+
 /// 13 UnitAIDeadState (enter 801FF0, update 7EE860, exit 5FF8A0, xfer 7EDCC0). The original's enter clears the six weapon
 /// slots' model conditions, MOVING and ENGAGED and sets DYING (as Generals': three slots, no ENGAGED), then tells
 /// GameLogic (as the script engine's notice?) and, for a template with the flag 0x400 at +192, a list of its; the update
@@ -487,8 +526,32 @@ public:
 	{
 		m_dead = newInstance(AIDeadState)( machine );
 	}
-	virtual StateReturnType onEnter() override { return m_dead->onEnter(); }
-	virtual StateReturnType update() override { return m_dead->update(); }
+	virtual StateReturnType onEnter() override
+	{
+		// OpenCNC (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 801FF0 calls 717480(owner, 0) first, E1 + E2; 8082B0, AIDeadState's, does not) the
+		// AI's target and its turrets' none (deadClearTarget). GGC_RA3_DEAD_LOCOGOAL_OLD=1: not, as before
+		if ( deadLocoGoalNew() )
+			deadClearTarget( getMachineOwner() );
+		return m_dead->onEnter();
+	}
+	virtual StateReturnType update() override
+	{
+		// OpenCNC (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 7EE860 = AI vt+0x270 (6D9420, the locomotor's goal none) and 727890 (effectively
+		// dead), nothing more, E1 + E2; R50D-57: 727890 stops nobody; R50T-21: she moves 0 from her death on, E3) an infantry whose
+		// locomotor works when dead (deadLocoWorks) is not slowed as Generals' dead state slows infantry: its locomotor's NONE holds it
+		// (doLocomotor's NONE, 7DCFD0 case 0: maintainCurrentPosition scrubs the speed to 0). =1: AIDeadState's, as before
+		Object *obj = getMachineOwner();
+		if ( deadLocoGoalNew() && deadLocoWorks( obj ) )
+		{
+			obj->getAI()->setLocomotorGoalNone();
+			obj->setEffectivelyDead( true );
+			if ( deadLog() )
+				fprintf( stderr, "[ra3dead] f%u %u %s: dead, its locomotor works: not slowed\n", TheGameLogic->getFrame(),
+					(unsigned)obj->getID(), obj->getTemplate()->getName().str() );
+			return STATE_CONTINUE;
+		}
+		return m_dead->update();
+	}
 	virtual void onExit( StateExitType status ) override { m_dead->onExit( status ); }
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -2291,6 +2354,9 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// the target this request is for (the root's victim or point: a point after an object, the attack on the ground, finds it again;
 	// e202dg2: our AI keeps its victim while root 9 attacks a point, so the AI update's look alone misses it)
 	weapon->ra3SyncAt( obj, victim, pos );
+	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R49B-11, 75A070 clears the request latch of every weapon when the target changes, E1 +
+	// E2) a request at another target ends the weapon set's own PreFire now (Weapon::ra3PreFireRetarget). =1: nothing
+	weapon->ra3PreFireRetarget( obj, victim, pos );
 	if ( weapon->ra3TargetLost() )
 		return;
 	// OpenCNC (rules 4, E148 12-04, WP9; IDA round 21 A item 1: 759DF0's owner gate "status bit 5" = NO_ATTACK, E1; t26-j E3: a Tank
@@ -2334,6 +2400,20 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 		if ( !weapon->ra3PreFireRequestMatured( obj, victim ) )
 			return;
 		weapon->preFireWeapon( obj, victim );
+		weapon->ra3MarkPreFireBySet();	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT) the weapon set's own: the step fires it when due
+		if ( weapon->getStatus() == PRE_ATTACK )
+			return;
+	}
+	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a COIL-PT-1: DEFERRED 3992; R48T-14, t48t coil 996: the attack on the ground f9818,
+	// synced, its PreFire, the shot 9857 (+38 after its request), E3; R50TA-18 the Athena / the Stingray at a point, E3) at a point too: its
+	// request a frame before, then its PreAttackDelay (Weapon::ra3WantsPreFireAt / ra3PreFireRequestMaturedAt / preFireWeaponAt; PER_TARGET:
+	// another point = another target, R50D-59). GGC_RA3_POINT_PREFIRE_OLD=1: none at a point, as before
+	if ( victim == nullptr && pos != nullptr && Weapon::ra3PointPreFireOn() && weapon->ra3WantsPreFireAt( pos ) )
+	{
+		if ( !weapon->ra3PreFireRequestMaturedAt( obj, pos ) )
+			return;
+		weapon->preFireWeaponAt( obj, pos );
+		weapon->ra3MarkPreFireBySet();	// (E221, PREFIRE_ABORT)
 		if ( weapon->getStatus() == PRE_ATTACK )
 			return;
 	}
@@ -5357,6 +5437,10 @@ Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapo
 	if ( s_losShotLog || losDiag() )    // (GGC_RA3_UNIT_LOS_SHOT_LOG=1 or GGC_DIAG_LOS: prints only, not a logic switch)
 		fprintf( stderr, "[losshot] f%u %u %s -> %u %s: view blocked, no fire request\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 			obj->getTemplate()->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getName().str() );
+	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a LOS-10-1 (b): R49-19 (b) / R49-15 (4), 6F9100: no request latch (+96) from this
+	// frame -> its PreFire -2 the next, E1 + E2; R50T-22 t50e R-c, E3) a PreFire under way is marked: it ends at the next weapon step
+	// (Weapon::ra3NoteLosRefused / ra3PreFireStep). GGC_RA3_LOS_PREFIRE_CANCEL_OLD=1: not marked, as before
+	weapon->ra3NoteLosRefused( obj );
 	return true;
 }
 
