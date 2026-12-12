@@ -12,6 +12,9 @@
 # Then tb at h3: its first shot from the second draw's reload (new) / the first's (old).
 # The values: E203's calibrations e203ca2..e203ca4 (GGC_RA3_DRAW_ENTER_LOG=1: [drawenter] born lines; the [rnd] lines: the Conscript's
 # AK47 twice (its Molotov not in its first weapon set: +1, not the original's +2), the Tank Bounty Hunter's bazooka twice).
+# (E228 12-11, L3: R49-25 (4), 79B860 / 78B830 / 742470, E1 + E2; R47T3-11 E3) with GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD and
+# GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the Conscript's unmade Molotov draws at its birth (742470) and in its state 0 reload: c1 +2 (the
+# original's 4 reload draws), +1 with one of them =1; the later lines as much more; tb's first shot from the new draws (e228bk1 / bk2).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -20,27 +23,51 @@ timebase: 15
 2: h3 stop
 5: expect logicdraws = 983
 5: spawn c1 me SovietAntiInfantryInfantry near start -420 0 facing 0
-5: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 986   # (+3: its making, its AK47 twice: 2 Weapon.cpp draws 5..8 in e203ca2)
+5: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 986   # (+3: its making, its AK47 twice: 2 Weapon.cpp draws 5..8 in e203ca2)
+5: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 988   # (E228: +5, its Molotov twice more)
+5: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 987
+5: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 987
 5: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 985
-8: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 986
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 986
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 988
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 987
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 987
 8: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 985
 8: spawn tb me JapanAntiVehicleInfantry near h3 -140 0 facing 0
-8: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 989
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 989
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 991
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 990
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 990
 8: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 987
-11: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 989
+11: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 989
+11: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 991
+11: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 990
+11: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 990
 11: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 987
 11: spawn ts me SovietHeavyAntiVehicleInfantry near start -420 500 facing 0
-11: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 991   # (+2 both ways: its making, its one reload)
+11: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 991   # (+2 both ways: its making, its one reload)
+11: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 993
+11: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 992
+11: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 992
 11: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 989
-14: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 991
+14: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 991
+14: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 993
+14: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 992
+14: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 992
 14: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 989
 14: spawn gd me AlliedAntiVehicleVehicleTech1 near start -420 -250 facing 0
-14: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 993   # (+2 both ways)
+14: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 993   # (+2 both ways)
+14: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 995
+14: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 994
+14: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 994
 14: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect logicdraws = 991
 14: everyone stance HOLD_FIRE
 16: measure tb vs h3
 16: tb attack h3
 every 5: report tb h3
-60: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect tb shotframe = 47   # (its reload: the second draw's, from 8)
+60: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect tb shotframe = 47   # (its reload: the second draw's, from 8)
+60: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect tb shotframe = 43
+60: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect tb shotframe = 46
+60: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect tb shotframe = 46
 60: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect tb shotframe = 44
 100: quit

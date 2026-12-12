@@ -1,0 +1,55 @@
+# toggle_unmade (E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE; diag/e228/dl/s_e228.py; R49-25 (4):
+# claude_docs/r49_result_C.md 2 (4): a unit's weapon slots (79B860 -> 78B830) make every entry of their data at the start, upgrades and
+# statuses not looked at, each new weapon entering its Reload (742470); a toggle's switch (7A8420 -> 79A980) reloads them all; E1 + E2;
+# R47T3-11 (E3): the Conscript's birth frame 4 reload draws, its AK47's and its Molotov's twice; R47T3-12 (E3): the Hammer's switch 17
+# weapons reloaded, 5 draws). Rules 4 (no loadclips).
+#  c1 the Conscript (SovietAntiInfantryInfantry: AK47 clip 3, reload 0.3-0.5 s; Molotov clip 1, reload 1.0-1.2 s, its other state's):
+#     its birth: new (both switches) its making + AK47 (its weapon set's first reload) + the Molotov's 742470 (BIRTH_UNMADE) + AK47 and
+#     Molotov's state 0 reload (RELOAD_UNMADE) = HEAD's + 2 (the original's 4 reload draws); one switch =1: + 1; both =1 (the HEAD's):
+#     AK47 twice only. Its switch at t 50 (the Molotovs): new 2 reload draws (both entries), =1 its weapon set's only.
+#  hm the Hammer (SovietAntiVehicleVehicleTech1: the cannon, the leech beam, 18 Leech_* entries by upgrade): its birth and its switch
+#     at t 30 (the beam): new a draw for each random-reload entry (the original's 5 a switch, R47T3-12), =1 its weapon set's only.
+# The logic draws: e228bk1 (d / r / u / o), new - old as above in each: the Conscript's birth +2 (+1 with one switch =1), the
+# Hammer's birth +8, its switch +5 (=1: 0), the Conscript's switch +1.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: everyone stance HOLD_FIRE
+5: expect logicdraws = 980
+5: spawn c1 me SovietAntiInfantryInfantry near start -420 0 facing 0
+5: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 985   # (before + HEAD's + 2)
+5: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 984   # (+ 1: the Molotov's state 0 reload)
+5: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 984   # (+ 1: the Molotov's 742470)
+5: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 983   # (the HEAD's)
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 985
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 984
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 984
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 983
+8: spawn hm me SovietAntiVehicleVehicleTech1 near start -420 300 facing 0
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 997   # (its making + the cannon twice = HEAD's + 4; new + 4 + 4: four random-reload unmade entries at birth and in the state 0 reload)
+8: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 992
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 992
+8: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 987
+8: everyone stance HOLD_FIRE
+every 10: within 5 80 report c1 hm
+30: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 997
+30: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 992
+30: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 992
+30: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 987
+30: hm ability RA3_SpecialPower_ToggleLeechBeam
+31: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 1002   # (the switch: new 5 draws, the original's 5, R47T3-12 E3; =1 none)
+31: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 997
+31: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 992
+31: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 987
+40: expect hm status SWITCHED_WEAPONS
+50: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 1002
+50: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 997
+50: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 992
+50: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 987
+50: c1 ability RA3_SpecialPower_MolotovCocktail
+51: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 1004   # (the switch: new both entries, =1 its weapon set's one)
+51: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 999
+51: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 993
+51: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect logicdraws = 988
+60: expect c1 status GENERIC_TOGGLE_STATE
+80: quit

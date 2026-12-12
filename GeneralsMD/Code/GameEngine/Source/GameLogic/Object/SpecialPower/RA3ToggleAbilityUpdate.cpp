@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"	// (rules 4, E228 12-11, L3 TOGGLE_BIRTH_UNMADE) ruleSetOf
 
 #define DEFINE_LOCOMOTORSET_NAMES
 
@@ -139,6 +140,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "HandOverCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_handOver) },	// (S-A4)
 		{ "RA3ReloadAllOnToggle", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3ReloadAll) },	// (E145 12-04, BHR-1)
 		{ "RA3TriggerModifierFrames", INI::parseInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3TriggerModFrames) },	// (E188 / E194 12-07, R48B-8)
+		{ "RA3ReloadEntry", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3ReloadEntries) },	// (E228 12-11, L3)
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_abilityOptions) },	// (the BUSY package, B4)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -751,6 +753,54 @@ UpdateSleepTime RA3ToggleAbilityUpdate::ra3LocoSleep( UpdateSleepTime base ) con
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E228 12-11, the third cycle's L3: R49-25 (4)) TOGGLE_RELOAD_UNMADE's switch: TOGGLE_BIRTH_RELOAD's on (the weapons made
+/// before the state 0's reload) and GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD not 1
+static Bool ra3ReloadUnmadeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD");
+	return RA3ToggleAbilityUpdate::ra3BirthReloadOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E228, L3) TOGGLE_BIRTH_UNMADE's switch: TOGGLE_BIRTH_RELOAD's on and GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD not 1
+static Bool ra3BirthUnmadeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD");
+	return RA3ToggleAbilityUpdate::ra3BirthReloadOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E228, L3) the weapon of obj's weapon set an entry names, its slot not taken yet (then taken); nullptr: the engine has not made it
+static Weapon *ra3TakeMade(Object *obj, const AsciiString &name, Bool taken[WEAPONSLOT_COUNT], Int &slot)
+{
+	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+		if (!taken[k])
+			if (Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)k))
+				if (w->getName() == name)
+				{
+					taken[k] = TRUE;
+					slot = k;
+					return w;
+				}
+	return nullptr;
+}
+
+/// (E228, L3: R49-25 (4)) the draw an entry the engine has not made takes entering its Reload: at a switch as Weapon::ra3ToggleReload (an
+/// InstantLoadClip weapon's, one without a clip or without its own reload: none), at birth as Weapon::ra3StartNew's first (an aircraft's,
+/// GGC_RA3_INSTANT_CLIP_OLD=1's, a Generals rule set's: none); its reload time drawn and dropped (WeaponTemplate::getClipReloadTimeForReload:
+/// no draw for a fixed time). STAND-IN: no weapon object, its state not kept (the original's stays in its slot)
+static void ra3UnmadeDraw(Object *obj, const AsciiString &name, Bool birth)
+{
+	const WeaponTemplate *t = TheWeaponStore != nullptr ? TheWeaponStore->findWeaponTemplate(name) : nullptr;
+	if (t == nullptr || t->isRA3InstantLoadClip() || t->getClipSize() <= 0 || !t->getAutoReloadsClip())
+		return;
+	if (birth && (!Weapon::ra3InstantClipOn() || OpenCNCRules::ruleSetOf(obj) != OpenCNCRules::RULESET_RA3 || obj->isKindOf(KINDOF_AIRCRAFT)))
+		return;
+	const Int frames = t->getClipReloadTimeForReload(WeaponBonus());
+	if (toggleLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: %s %s not made: its reload drawn (%d frames)\n", TheGameLogic->getFrame(),
+		  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), birth ? "born," : "toggle,", name.str(), (int)frames);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1 / T26B-2 / T26B-3; claude_docs/wpnpkg_1204.md) 7CB660's tail jump to
 	7A8420 (R45C-1 / R45C-2, E1 + E2; test26 W / J, E3): each switch, either way (and the state 0 put on as the unit is made), with
 	ReloadAllWeaponsOnToggle (every toggle's but the Tesla trooper's) reloads every weapon of its unit from this frame
@@ -764,6 +814,41 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 	if (!Weapon::ra3ToggleReloadOn() || !getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadAll)
 		return;
 	Object *obj = getObject();
+	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE: R49-25 (4), r49_result_C 2 (4); 79B860 -> 78B830 makes every
+	// entry of its slots' data at the start, upgrades and statuses not looked at, and 7A8420 -> 79A980 reloads them all, E1 + E2; R47T3-12,
+	// E3: the Hammer's 17 weapons, 5 draws a switch) every entry of its weapon slots in the original's order (RA3ReloadEntry): one of its
+	// weapon set reloaded as before; one the engine has not made (another status's, an upgrade's) the draw its reload would take
+	// (ra3UnmadeDraw; STAND-IN: the number only, the engine has no object for it, its state not kept); its weapon set's weapons no entry
+	// names after them, as before. Not with GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1 (its birth reload then comes before its weapons are made).
+	// GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD=1: the STAND-IN above, as before
+	const std::vector<AsciiString> &ra3Entries = getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadEntries;
+	if (ra3ReloadUnmadeOn() && !ra3Entries.empty())
+	{
+		Bool taken[WEAPONSLOT_COUNT] = {};
+		for (const AsciiString &name : ra3Entries)
+		{
+			Int slot = -1;
+			if (Weapon *w = ra3TakeMade(obj, name, taken, slot))
+			{
+				w->ra3ToggleReload(obj);
+				if (toggleLog())
+					fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (entry, slot %d): next shot %u\n", TheGameLogic->getFrame(),
+					  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)slot, w->getPossibleNextShotFrame());
+			}
+			else
+				ra3UnmadeDraw(obj, name, FALSE);
+		}
+		for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+			if (!taken[k])
+				if (Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)k))
+				{
+					w->ra3ToggleReload(obj);
+					if (toggleLog())
+						fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (slot %d, no entry): next shot %u\n", TheGameLogic->getFrame(),
+						  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)k, w->getPossibleNextShotFrame());
+				}
+		return;
+	}
 	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
 		if (Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
 		{
@@ -801,6 +886,30 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 	if (obj == nullptr || !ra3BirthReloadOn() || Weapon::ra3ScenarioLoadedClipsOn())
 		return;
 	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_BIRTH_UNMADE: R49-25 (4), 79B860 -> 78B830 makes every entry at the start and
+	// each new weapon enters its Reload (742470), E1 + E2; R47T3-11, E3: the Conscript's 4 draws in its frame, its AK47's and Molotov's
+	// twice) before its state 0's reload, each entry the engine has not made the draw of its first Reload (ra3UnmadeDraw), in the entries'
+	// order, once an object (its first toggle with entries). STAND-IN: after its weapon set's own first reloads (Weapon::ra3StartNew in
+	// updateWeaponSet), not among them in the entries' order (the same order when they come first: the data's toggles' default weapons
+	// are their slots' first); a toggle unit's only (the original's every unit's, 79B860: a weapons package's). Not with "loadclips"
+	// (above). GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD=1: none, as before
+	if (ra3BirthUnmadeOn())
+		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+			if ((*m)->getModuleNameKey() == key)
+			{
+				const std::vector<AsciiString> &entries =
+					static_cast<RA3ToggleAbilityUpdate *>(*m)->getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadEntries;
+				if (entries.empty())
+					continue;
+				Bool taken[WEAPONSLOT_COUNT] = {};
+				for (const AsciiString &name : entries)
+				{
+					Int slot = -1;
+					if (ra3TakeMade(obj, name, taken, slot) == nullptr)
+						ra3UnmadeDraw(obj, name, TRUE);
+				}
+				break;
+			}
 	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
 		if ((*m)->getModuleNameKey() == key)
 		{

@@ -1827,6 +1827,14 @@ static Bool ra3EngagedMcOn()
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// OpenCNC (rules 4, E228 12-11, the third cycle's L3 ENGAGED_GOALDIST: R49-25 (1), r49_result_C 2 (1); 7215B0 7216C1-7216ED, E1 + E2)
+/// GGC_RA3_ENGAGED_GOALDIST_OLD=1: ENGAGED renewed by distance as before (ATTACKING within 150 of its victim)
+static Bool ra3EngagedGoalDistOld()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGAGED_GOALDIST_OLD");
+	return old != nullptr && old[0] == '1';
+}
+
 UpdateSleepTime AIUpdateInterface::update()
 {
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing's other module): asleep, its machine
@@ -2159,6 +2167,17 @@ UpdateSleepTime AIUpdateInterface::update()
 	// the XSD's, no object sets it, E2); on -> its timer again while so, or ATTACKING within MaxDistanceForEngaged (150, the same) of its
 	// victim (STAND-IN: 70D500's two ends E0; ours the victim, 2D centres), else off at its timer (721712), the AI awake till then.
 	// GGC_RA3_ENGAGED_MC_OLD=1: none (the drawing's ATTACKING -> ENGAGED only, as before)
+	// (rules 4, E228 12-11, the third cycle's L3 ENGAGED_GOALDIST: R49-25 (1), r49_result_C 2 (1): 7216C1 test MC 64, 7216CA fld +0x100,
+	// 7216D8 call 70D500, fcomip / ja 721742 = renewed when the distance is MORE, E2, checked again by the analysis session; 70D500, E1)
+	// the renewal by distance is ATTACKING and the AI's way left to its locomotor goal MORE than MaxDistanceForEngaged (150): a path (AI
+	// +0x224 = 1): the way left on it (getLocomotorDistanceToGoal, Generals' = 70D500's branch: the path's length or the 2-D distance to its
+	// end, the larger, the smaller for an aircraft; 3-D to the end for a close-enough-3D locomotor or a projectile), 200 with no path; a
+	// place (2): the 3-D distance from its position to it; none / an angle: 0. So a unit chasing a far goal keeps it; one standing to fire
+	// lets it go 30 frames after its weapon is Ready again (the field's name and its use the other way round: the original's quirk, kept).
+	// This replaces the STAND-IN above (its victim, 2-D centres, within). STAND-IN: the 3-D branch's end (ours the path's last node, else
+	// the machine's goal; 70D500's the path's goal object when it has one, E1); the length / 2-D pick below 20 (ours PATHFIND_CELL_SIZE_F
+	// 10: both far below 150); the original's goal type 4 (none in ours). The AI's sleep as before (the original's trunc(+0x104 / 2 x G)
+	// + 1 not done). GGC_RA3_ENGAGED_GOALDIST_OLD=1: the STAND-IN above, as before
 	if (ra3EngagedMcOn() && getObject()->getDrawable() != nullptr)
 	{
 		static const Int engagedStatus = RA3WeaponStatuses::statusIndex("IS_ENGAGED");
@@ -2170,6 +2189,24 @@ UpdateSleepTime AIUpdateInterface::update()
 		const Bool usingWeapon = mc.test(MODELCONDITION_USING_WEAPON_A) || mc.test(MODELCONDITION_USING_WEAPON_B) ||
 			mc.test(MODELCONDITION_USING_WEAPON_C) || (engagedStatus >= 0 && RA3WeaponStatuses::isOn(me, engagedStatus));
 		static const Bool egLog = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
+		// (rules 4, E228 12-11, L3 ENGAGED_GOALDIST) 70D500: the AI's way left to its locomotor goal (above)
+		auto ra3GoalDistance = [this, me]() -> Real
+		{
+			switch (m_locomotorGoalType)
+			{
+				case POSITION_ON_PATH:
+					return getPath() != nullptr ? getLocomotorDistanceToGoal() : 200.0f;
+				case POSITION_EXPLICIT:
+				{
+					const Coord3D *p = me->getPosition();
+					const Real dx = m_locomotorGoalData.x - p->x, dy = m_locomotorGoalData.y - p->y, dz = m_locomotorGoalData.z - p->z;
+					return sqrtf(dx * dx + dy * dy + dz * dz);
+				}
+				default:
+					return 0.0f;
+			}
+		};
+		Real ra3GoalDist = 0.0f;	// (E228) its value when looked at (the log's)
 		if (!mc.test(MODELCONDITION_ENGAGED))
 		{
 			if (usingWeapon)
@@ -2185,7 +2222,15 @@ UpdateSleepTime AIUpdateInterface::update()
 			const Object *victim = getCurrentVictim();
 			if (usingWeapon)
 				m_ra3EngagedUntil = nowEg + ENGAGED_TIMEOUT;
-			else if (mc.test(MODELCONDITION_ATTACKING) && victim != nullptr &&
+			else if (!ra3EngagedGoalDistOld() && mc.test(MODELCONDITION_ATTACKING) && (ra3GoalDist = ra3GoalDistance()) > ENGAGED_DISTANCE)
+			{
+				// (E228 12-11, L3 ENGAGED_GOALDIST) ATTACKING, its goal more than 150 away (7216C1-7216ED)
+				m_ra3EngagedUntil = nowEg + ENGAGED_TIMEOUT;
+				if (egLog)
+					fprintf(stderr, "[wmc] f%u %u %s ENGAGED kept: goal %.1f\n", nowEg, (unsigned)me->getID(), me->getTemplate()->getName().str(),
+						(double)ra3GoalDist);
+			}
+			else if (ra3EngagedGoalDistOld() && mc.test(MODELCONDITION_ATTACKING) && victim != nullptr &&
 					 ThePartitionManager->getDistanceSquared(me, victim, FROM_CENTER_2D) < ENGAGED_DISTANCE * ENGAGED_DISTANCE)
 				m_ra3EngagedUntil = nowEg + ENGAGED_TIMEOUT;
 			else if (m_ra3EngagedUntil <= nowEg)

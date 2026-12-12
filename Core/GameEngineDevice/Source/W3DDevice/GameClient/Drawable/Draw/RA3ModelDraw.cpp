@@ -1310,6 +1310,10 @@ ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditi
 	// (GGC_RA3_ENGAGED_MC_OLD), AIM_HIGH as AimWeaponBehavior 7020E0 (GGC_RA3_AIM_WEAPON_OLD: only the Javelin's and the Flak trooper's);
 	// each =1: the drawing's, as before. STAND-IN: the drawing's other conditions (the turns, ACCELERATE, the doors, AFFECTED_BY_EMP,
 	// the ore amounts) kept (which of them the original's logic sets E0)
+	// (E228 12-11, the third cycle's L3: R49-25 (2) / (3), r49_result_C 2, E2) AIM_HIGH: AimWeaponBehavior 7020E0 its only writer (push 116h,
+	// its 4 places all in 7020E0), the client none: ours the original's, no longer a STAND-IN (the comment only). The others: the original's
+	// logic sets them all (ACCELERATE / DECELERATE / WALKING 777DC0, the turns 7788C0, AFFECTED_BY_EMP 7AE860 / 745A50, the doors 767E60 /
+	// 768570 / 7A56B0, the ore amounts 8496B0 / 844280, E2); the drawing's kept (the coordinator's 12-07 (a): no logic reads them yet)
 	{
 		const ModelConditionFlags &own = draw->getModelConditionFlags();
 		if (ra3OwnWeaponStateOn())

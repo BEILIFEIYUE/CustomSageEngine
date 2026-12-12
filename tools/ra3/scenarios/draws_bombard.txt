@@ -8,6 +8,9 @@
 # (E213 12-08, 9-4 HEIGHT_DIE / BALLOON_COLLIDE: 7CFE10, 744BA0 / 6FAF10, 7AAAE0, 7A3350 E1) the bombs come down by their locomotor's step
 # and die by HeightDie (later, in the air: the falling bomb and the rising balloon), one runs into another and goes off: fewer draws by
 # 250 (e213bc5); the values nested on both switches (=1 each: the old ones).
+# (E228 12-11, L3 BOMBARD_OFFSETS: R49-25 (5), 76FAF0 / 7AA030, E1 + E2) with GGC_RA3_BOMBARD_OFFSETS_OLD unset its 6 offsets are drawn
+# as it is made (12 draws, bombard_offsets.txt), none at its shots: t 250's count 1014 (e228bk1); the other combinations' values are
+# the old way's only.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -15,10 +18,11 @@ timebase: 15
 10: spawn ef me BalloonBombEffectLvl1 near start -700 900 facing 0
 10: expect objects BalloonBombEffectLvl1 = 1
 every 10: report ef
-250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1018   # (old - 2: its own 6 fewer, RA3PlayerPowers.cpp 19 / 25 in e203ca2; its shots' objects later: 4 more made by t 250)
-250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1013   # (E213: the bombs die later, in the air, one by running into another)
-250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1014
-250: ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
-250: ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1020
-250: ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
+250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1018   # (old - 2: its own 6 fewer, RA3PlayerPowers.cpp 19 / 25 in e203ca2; its shots' objects later: 4 more made by t 250)
+250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1013   # (E213: the bombs die later, in the air, one by running into another)
+250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1014
+250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
+250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1020
+250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
+250: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1014   # (E228: the offsets at its making, e228bk1)
 260: quit

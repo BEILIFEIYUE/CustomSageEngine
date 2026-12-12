@@ -10,6 +10,8 @@
 # Logic frames (timebase 15).
 # (E203 12-08, 8c WEAPON_DRAW_ENTER + TOGGLE_BIRTH_RELOAD: R47A-18 / R47T3-11 / R47T-18) the squads' birth and reload draws move the
 # stream: 150's four lines for each way of the two switches (e203ca4: d, b, w; both old: as before)
+# (E228 12-11, L3: R49-25 (4)) with GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD / GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the Tank Bounty Hunters'
+# unmade entries draw at birth and in the state 0 reload: their reloads from other draws (e228bk2).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
@@ -33,12 +35,21 @@ every 3: report sa ta sb tb
 150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 5
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 6
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 5
-150: expect sb shots = 6
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 50
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 5
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 50
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 44
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
 150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 48
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 137
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 47
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 47
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 46
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
 150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 45
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 137
@@ -48,7 +59,10 @@ every 3: report sa ta sb tb
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 536
 150: expect ta health < 536.5
 150: expect tb health > 533
-150: expect tb health < 534
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 534
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 536.5
+150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 534
+150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 534
 150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sa shots >= 1
 150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sb shots >= 1
 151: quit

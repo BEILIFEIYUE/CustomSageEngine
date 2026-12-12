@@ -4623,6 +4623,48 @@ void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m)
 		out += "    RA3IdleWhenStartingPower = Yes\n";
 }
 
+/// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4), r49_result_C 2 (4); 78B830 puts
+/// each entry of a slot's data (+0x14, 72 bytes each) into one of 6 tables by its Ordering, a weapon template once a table, and 79A980
+/// goes slot by slot, table by table, E1 + E2) a Red Alert 3 or Uprising toggle's RA3ReloadEntry lines: every weapon of the object's
+/// WeaponSetUpdate slots, whatever status or upgrade it needs, in that order (the engine's weapon names; each defined by the weapon set's
+/// import). STAND-IN: the slots' order across their kinds (turrets, hardpoints, hierarchical turrets: the importer's own; the original's
+/// +0x37C list E0; the data's toggle units have one slot). Read only under rules 4 (RA3ToggleAbilityUpdate). Appended to out. Not inlined
+/// (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3ReloadEntryLines(std::string &out, const TokenObject &t, const ImportOptions &opt)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("WeaponSetUpdate"))
+			continue;
+		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+			for (const TokenObject &slot : m.list(slotKind))
+				for (int ordering = 0; ordering < 6; ++ordering)
+				{
+					std::vector<std::string> table;
+					for (const TokenObject &w : slot.list("Weapon"))
+					{
+						if (w.getInt("Ordering") != ordering)
+							continue;
+						const Asset *wt = w.getRef("Template");
+						if (!wt && w.getU32("Template") && opt.find)
+							wt = opt.find("WeaponTemplate", w.getU32("Template"));
+						if (!wt)
+							continue;
+						const std::string name = opt.prefix + wt->instanceName();
+						if (std::find(table.begin(), table.end(), name) == table.end())
+							table.push_back(name);
+					}
+					for (const std::string &name : table)
+						out += "    RA3ReloadEntry = " + name + "\n";
+				}
+	}
+}
+
 /// OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48B-8, tog48; 7BBFD0 7BC19C-7BC213, E2 + E1) a toggle's trigger modifier's
 /// frames as the original's: trunc(trunc(AttributeModifierDuration s) x 15) (single precision; x the game speed 1.0), over the
 /// modifier's own Duration (RA3ToggleAbilityUpdate, GGC_RA3_TRIGGER_MODDUR_OLD). 0 frames: not written (the pool's 0 = for good;
@@ -8716,6 +8758,7 @@ std::string Importer::object(const Asset &go)
 				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
 					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";
 				ra3TriggerModFramesLine(behaviors, m, ref(m, "TriggerAttributeModifier", "AttributeModifier") != nullptr);	// (rules 4, E188 / E194 12-07, R48B-8)
+				ra3ReloadEntryLines(behaviors, t, opt);	// (rules 4, E228 12-11, L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4))
 				behaviors += "  End\n";
 			}
 		}

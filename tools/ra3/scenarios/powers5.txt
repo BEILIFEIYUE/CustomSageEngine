@@ -10,6 +10,8 @@
 # - The Allies' Surveillance Sweep: made at the map's edge behind the target (CREATE_AT_EDGE_ALONG_PATH_LINE: on the line
 #   from the enemy's spell book through the target), it flies across over the target (MOVE_USES_STRAFE_UPDATE:
 #   RA3StrafeMove) leaving reveals behind it every 0.5 s (its FireWeaponUpdate), and is gone off the other edge.
+# (E228 12-11, L3 BOMBARD_OFFSETS: R49-25 (5), 76FAF0 / 7AA030, E1 + E2) with GGC_RA3_BOMBARD_OFFSETS_OLD unset the Balloon Bombs' bombs
+# land at the offsets drawn as the effect is made: b2 alive at 460 (91.7), b1 at 246 (e228bk2).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Japan Allies
@@ -59,10 +61,13 @@ faction: Japan Allies
 300: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 480
 440: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 480
 420: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect b2 dead
-460: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 dead
+460: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 dead
+460: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 alive
+460: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 health < 150
 # (R11.5 (6): gone by 440 at 15 frames a second)
 450: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect b1 gone
-500: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 200
+500: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 200
+500: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 300
 # the Surveillance Sweep: from the far edge, over the target, off the map; reveals behind it
 21: find sr AlliedSatelliteSweepShroudRevealer near start 5000 0
 21: expect sr distance near start 0 0 > 3000

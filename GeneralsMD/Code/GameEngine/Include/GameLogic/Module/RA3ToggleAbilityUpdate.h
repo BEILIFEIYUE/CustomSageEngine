@@ -84,6 +84,9 @@ public:
 	Bool m_handOver = FALSE;          ///< (S-A4) a state with its own AI module (AIUpdateModuleId): the command handed over at the switch
 	Bool m_ra3ReloadAll = TRUE;       ///< (rules 4, E145 12-04, BHR-1) ReloadAllWeaponsOnToggle (RA3ReloadAllOnToggle): a switch reloads its weapons
 	Int m_ra3TriggerModFrames = -1;  ///< (rules 4, E188 / E194 12-07, R48B-8) RA3TriggerModifierFrames: the trigger modifier's frames (-1: its own)
+	/// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4), 78B830 / 79A980) RA3ReloadEntry
+	/// (one a line): every weapon of its object's weapon slots in the original's order (the importer's ra3ReloadEntryLines)
+	std::vector<AsciiString> m_ra3ReloadEntries;
 
 	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (the BUSY package, B4) Options' bits (AbilityOptions; for M-13)
 	static void buildFieldParse(MultiIniFieldParse &p);

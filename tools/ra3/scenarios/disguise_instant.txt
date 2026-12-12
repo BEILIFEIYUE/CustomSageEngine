@@ -10,6 +10,8 @@
 # (T_DET8), the same in d and o.
 # The process: GGC_RA3_DISGUISE_LOG=1, the [ra3disguise] lines (new: one "disguised now" each for sp / st / mt; =1: none).
 # Frames from the calibration e220ik1 (d: sp 11, st 25, mt 20; =1: 15, 29, 24; the reveal 149 / 153 both ways).
+# (E228 12-11, L3: R49-25 (4)) with GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD and GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the toggle units' unmade
+# weapons draw at their births: the war bear finds the spy a frame earlier (e228bk2 / bk3).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as disguise.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -43,10 +45,18 @@ every 10: report sp st mt eb
 # a war bear finds the spy (and maybe the transport: not looked at): the disguise goes, the HEAD's reveal transition both ways (STAND-IN)
 140: spawn eb enemy SovietScoutInfantry near sp -120 -50 facing 0
 141: eb stance HOLD_FIRE
-148: expect sp status DISGUISED
+148: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+147: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus DISGUISED
+148: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
 149: expect sp nostatus DISGUISED
 149: expect sp status STEALTHED
-152: expect sp status STEALTHED
+152: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+151: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+152: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus STEALTHED
+152: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+152: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
 153: expect sp nostatus STEALTHED
 230: expect mt status DISGUISED
 231: quit

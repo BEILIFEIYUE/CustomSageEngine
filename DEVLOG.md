@@ -129,6 +129,33 @@
 
 ## 2026-11-06
 
+### 红警 3 · 轰炸和 ENGAGED（E228 L3，施工次序第三轮 L3；R49-25）：攻击目标还远时 ENGAGED 一直亮、站着打 30 帧就熄；轨道垃圾 / 气球炸弹的落点出生时就抽好、整数方形、用自身高度；开关单位重装连没建的武器一起抽签
+- **现象**：① ENGAGED（模型条件 67）我们在"ATTACKING 且到受害者 2D 中心 < 150"时续，追远了反而熄、站着打一直亮；② BombardArea（轨道垃圾、气球炸弹）每发当场抽角度和距离、落点贴地，轨道垃圾（半径 0..0）每发也白抽一签；③ 开关重装 / 出生重装只重装当前武器组，原版连没升级、别的状态的武器一起进换弹、各抽一签（锤子一次 17 把、5 签；动员兵出生一帧 4 签）。
+- **原因 / 原版**：R49-25（r49_result_C 2，E1 + E2）：① 7215B0 续期是 MC 64 ATTACKING 且 70D500 > MaxDistanceForEngaged（7216C1–7216ED `fcomip; ja`，分析会话亲自复核），70D500 = AI 到运动器目标的剩余距离（路径型 = 剩余路长，没路径 200；点目标 3D；其它 0）；② 构造 76FAF0 先给 MaxShots 发各抽两签整数偏移 Rand(−trunc(High), trunc(High))（lo ≥ hi 不抽），再抽首等；开火 7AA030 = 位置 + 表[发数]、z 用自身；③ 单位硬点槽 79B860 → 78B830 一开始把槽数据全部条目都建成武器（不看升级 / 状态），7A8420 → 79A980 开关重装全部条目；每把新武器进 742470 换弹。AIM_HIGH 全库只有 7020E0 写（E2）；BombardArea 出生就等（76FBF7 / 76FC0D，E1 + E2）。
+- **改动**（规则 4，4 个开关，=1 同 HEAD；7 个源文件 +273 −2；无新模块、无新内存池类；存档 RA3BombardAreaUpdate 版本 2）：
+  - AIUpdate.cpp（GGC_RA3_ENGAGED_GOALDIST_OLD，ENGAGED_MC 的子开关）：ENGAGED 靠距离续期改为 ATTACKING 且到运动器目标剩余距离 > 150（路径型 getLocomotorDistanceToGoal，没路径 200；POSITION_EXPLICIT 3D；无 / 转角 0），先判用武器、再判 ATTACKING、最后才算距离。
+  - RA3PlayerPowers.h / .cpp（GGC_RA3_BOMBARD_OFFSETS_OLD）：构造先抽偏移表（x 先 y 后，SpreadMax 截整），每发落点 = 位置 + 偏移、z 自身、不抽；表用完（旧档）才当场两签；首等 STAND-IN 转正（只改注释）。
+  - RA3ToggleAbilityUpdate.h / .cpp + SageObjectImport.cpp（GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD、GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD）：导入器给开关模块写 RA3ReloadEntry（逐槽、Ordering 0..5、表内数据序、同表同模板一次；noinline 帮助函数）；开关重装按条目次序：建了的照旧重装，没建的补抽它换弹那一签；开关单位出生在第 0 态重装之前给没建的条目补首签。
+  - RA3ModelDraw.cpp：AIM_HIGH 转正（只改注释）。
+- **原版怪处（照复刻）**：ENGAGED 字段名"最大距离"和用法相反（追得远一直续）；路径型没路径时 70D500 返回 200 也续；BombardArea 的 RadiusSpreadRange.Low 不用、偏移在整数方形里，角上离中心可到 √2 × High。
+- **STAND-IN**：70D500 的 3D 支终点、路长 / 2D 门槛（10 vs 20）、目标类型 4；没建的条目只补签不留武器对象；出生时武器组自己的首签排在没建条目之前；出生补签只做开关单位（原版每个单位，留给武器包）；条目里槽的种类次序（E0）。
+- **新场景**：engaged_goaldist、bombard_offsets、toggle_unmade；库场景拆行 7 个：draws_birth、draws_bombard、ai_deploy_spot、disguise_instant、fire_move、fire_round_target_order、powers5。
+- **标定 / 冒烟**：标定 e228bk1（全库 ax 478 + g4 128 + g3 + 回放，d 对 e227ug1）：硬条件成立——g3 0 / 128 差，将军 5 个回放 + m2n / m3n / m3b 与 e227ug1 相同；本包 .cpp 无新警告。ax CRC 动 140 个（开关单位到处都有：出生和每次切换多抽签；气球炸弹 / 轨道垃圾的偏移；只记录），g4 CRC 动 61 个；红行 8 处全部往原版靠、各能单开关或两个开关隔离 → 拆行代批（e228bk2 六档归因、e228bk3 拆行六档全绿）：draws_birth（两开关嵌套：动员兵出生 +2 签，即原版 4 次换弹签）、draws_bombard（BOMBARD_OFFSETS）、powers5（g4，BOMBARD_OFFSETS：炸弹落点）、ai_deploy_spot / disguise_instant / fire_round_target_order（两开关嵌套：随机流移位）、fire_move（BIRTH_UNMADE：V4 首发晚 2 帧）；magnet_attract 第 47 行（HEAD 已红）在 d 转绿。新场景三个 d / o / 各单关全绿（e228bk4）：动员兵出生 4 次换弹签、锤子开关 5 签（R47T3-11 / -12 的 E3 对上）、气球炸弹出生 12 签偏移 + 整数落点自身 z、追向远处地面时 ENGAGED 一直续。另发现：我们规则 4 的攻击物体状态不置 ATTACKING 模型条件，追物体时两种写法都不续（DEFERRED E228-D8）。 冒烟 e228bg1：e228bg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 478 d 对 h CRC 变 140 局（开关单位出生 / 切换多抽签、气球炸弹 / 轨道垃圾落点偏移）、拆行后新红 0（fire_move 40 / 41 因拆行改号为 42 / 43，同一老红；magnet_attract 47 随机流移位转绿）；g4 128 CRC 变 61 局、新红 0；新场景 3 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 140 CRC 0 差）；电脑局 14 / 21、br 10 / 13 CRC 变（只记录）；加载日志新错 0。主会话 12-12 判读通过；draws_birth、draws_bombard、powers5、ai_deploy_spot、disguise_instant、fire_move 55、fire_round_target_order 按 RELOAD_UNMADE / BIRTH_UNMADE / BOMBARD_OFFSETS 代批拆行。
+- **IDA / 录像**：E228-IDA-1..5（70D500 细节、7215B0 睡眠帧、槽次序、79B860 首跑时机、7AA030 边角）；录像 R-E228-1（追击时 ENGAGED 姿态）。
+
+英文提交信息草稿（build/q/e228bn1_msg.txt，阶段 B 填 e228bg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 478 d 对 h CRC 变 140 局（开关单位出生 / 切换多抽签、气球炸弹 / 轨道垃圾落点偏移）、拆行后新红 0（fire_move 40 / 41 因拆行改号为 42 / 43，同一老红；magnet_attract 47 随机流移位转绿）；g4 128 CRC 变 61 局、新红 0；新场景 3 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 140 CRC 0 差）；电脑局 14 / 21、br 10 / 13 CRC 变（只记录）；加载日志新错 0。主会话 12-12 判读通过；draws_birth、draws_bombard、powers5、ai_deploy_spot、disguise_instant、fire_move 55、fire_round_target_order 按 RELOAD_UNMADE / BIRTH_UNMADE / BOMBARD_OFFSETS 代批拆行）：
+RA3 bombard and ENGAGED: a unit driving to a far attack keeps ENGAGED while its goal is more than 150 away and lets it go 30 frames after its weapon is ready when it stands, the Orbital Refuse's and the Balloon Bombs' shots land at whole-number offsets drawn as the effect is made at its own height, a toggle's reload and its unit's birth draw for the weapons not made yet, as the original's
+
+Rules 4, four switches (=1: the HEAD's): GGC_RA3_ENGAGED_GOALDIST_OLD, GGC_RA3_BOMBARD_OFFSETS_OLD, GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD,
+GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD (R49-25: 7215B0 / 70D500, 76FAF0 / 7AA030, 79B860 / 78B830 / 79A980 / 742470; E1 + E2, the toggles' E3).
+The bombard's first wait and AIM_HIGH no longer STAND-INs (comments only). Save: RA3BombardAreaUpdate version 2. No new module, no new
+pooled class. New scenarios: engaged_goaldist, bombard_offsets, toggle_unmade; library splits (towards the original, by switch):
+draws_birth, draws_bombard, ai_deploy_spot, disguise_instant, fire_move, fire_round_target_order, powers5. Calibration e228bk1..bk4:
+g3 0 diff, Generals 5 + m2n / m3n / m3b the same; the Conscript's birth 4 reload draws and the Hammer's 5 a switch as the
+original's (R47T3-11 / -12). Smoke e228bg1: e228bg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 478 d 对 h CRC 变 140 局（开关单位出生 / 切换多抽签、气球炸弹 / 轨道垃圾落点偏移）、拆行后新红 0（fire_move 40 / 41 因拆行改号为 42 / 43，同一老红；magnet_attract 47 随机流移位转绿）；g4 128 CRC 变 61 局、新红 0；新场景 3 个 d / o 全绿；o = h（sg 18、g4 128、OAXS 140 CRC 0 差）；电脑局 14 / 21、br 10 / 13 CRC 变（只记录）；加载日志新错 0。主会话 12-12 判读通过；draws_birth、draws_bombard、powers5、ai_deploy_spot、disguise_instant、fire_move 55、fire_round_target_order 按 RELOAD_UNMADE / BIRTH_UNMADE / BOMBARD_OFFSETS 代批拆行.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
 ### 红警 3 · 按钮状态（E227 ui2，施工次序第三轮 UI-2；试玩 12-09 第 8、13、14、15、18、20、36、42、44、45 条）：在造的建筑按钮变灰仍可右键、暂停不写字、建造场忙时升级灰、暂停一种兵后别的兵进度照走、单选时最左页签列出选中物体、技能槽只收精炼厂矿车并能右键暂停 / 取消、前哨站技能槽有升级按钮、没人的运输按钮只灰不叠黄、空轰炸机伞兵按钮灰
 - **现象**：(13) 建造场在造的那格一直是彩图（Q13 原版灰图 + 黄罩）。(14) 暂停时写"暂停"（Q14 原版只写 "1"）。(15) 建造场在造时它的升级按钮彩色但按不动（Q13 原版灰）。(44) 暂停一种兵后，后面在造的另一种兵黄条不动。(8) 最左页签恒灰、那一页从不填（Q8 / Q8(2) 原版列出选中的建造场和血条）。(20) 选中兵营 / 工厂时技能槽出现它的第一个兵。(18) 精炼厂技能槽的矿车只能造、不能右键暂停 / 取消。(36) 前哨站技能槽空（Q36-2 原版有 I 升级按钮）。(42) 没人的激流气垫船卸载按钮灰上叠黄（Q42 原版只灰）。(45) 世纪轰炸机没步兵时 F 不灰。
 - **原因 / 原版**（E3：用户 12-09 截图逐块量色——Q13 计时罩没盖到的部分饱和度 0、Q14 暂停后彩色、Q42 纯灰、Q36-2 的 I 彩色；E2：用户 Apt.big 里的 StandardCommandButton、选择细分页影片与 SDK 的 EA 清单一致，两种命令按钮的按钮代码不论 isEnabled 都发 OnClicked / OnRollOver，只有帧跟着变；细分页的列表盒 4 列 × 52、5 行；数据里 BuildUnit 技能按钮只有三家精炼厂的矿车，前哨站命令集只有 Command_PurchaseAlliedTech2；我们的逻辑在建造场主队列忙时拒绝研究，规则 4 造的是第一个没暂停的条目）：在造的建筑按钮灰但照样收点击（右键暂停 / 取消）；暂停不写字；HEAD 的 showButton 把在造的算可用、held 写 $PAUSE，game.commands 的升级不看主队列，making() 只取队头进度，技能槽对任何 UNIT_BUILD 都收、不挂右键、对"没就绪"一律罩计时罩，第 0 页从不填。

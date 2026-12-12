@@ -54,6 +54,9 @@
 // RA3BombardAreaUpdate (Red Alert 3's BombardAreaUpdate: the Orbital Refuse, the Balloon Bombs): it fires Weapon
 // MaxShots times at the ground round itself, between SpreadMin and SpreadMax away, DelayMin..DelayMax apart (the
 // first too after one such wait).
+// OpenCNC (rules 4, E228 12-11, the third cycle's L3 BOMBARD_OFFSETS: R49-25 (5), 76FAF0 / 7AA030 E1 + E2) as the original's: its MaxShots
+// offsets drawn as it is made, x and y each a whole number in [-trunc(SpreadMax), trunc(SpreadMax)] (SpreadMin not used), each shot at
+// its own position plus its offset, its own z; GGC_RA3_BOMBARD_OFFSETS_OLD=1: as above.
 //
 //   Behavior = RA3BombardAreaUpdate ModuleTag_RA3BombardArea
 //     Weapon = RA3_OrbitalRefuseSatelliteWeapon
@@ -298,9 +301,12 @@ private:
 	UnsignedInt nextDelay() const;
 	UnsignedInt ra3NextDelay() const;	///< (E203, BOMBARD_DRAW) one logic draw in RA3DelayFramesMin..Max (lo >= hi: lo, no draw)
 	static Bool ra3BombardDrawOn();	///< (E203) a Red Alert 3 game of rules 4 unless GGC_RA3_BOMBARD_DRAW_OLD=1
+	static Bool ra3BombardOffsetsOn();	///< (E228 12-11, L3) a Red Alert 3 game of rules 4 unless GGC_RA3_BOMBARD_OFFSETS_OLD=1
+	ICoord2D ra3DrawOffset() const;	///< (E228, BOMBARD_OFFSETS) two logic draws, x then y, each in [-trunc(SpreadMax), trunc(SpreadMax)]
 
 	Int m_shots;
 	UnsignedInt m_nextFrame;
+	std::vector<ICoord2D> m_ra3Offsets;	///< (E228, BOMBARD_OFFSETS) the offsets drawn as it was made, one a shot (saved: version 2)
 };
 
 //-------------------------------------------------------------------------------------------------

@@ -1,0 +1,45 @@
+# engaged_goaldist (E228 12-11, the third cycle's L3 ENGAGED_GOALDIST; diag/e228/dl/s_e228.py, GGC_RA3_ENGAGED_GOALDIST_OLD; R49-25 (1):
+# claude_docs/r49_result_C.md 2 (1): 7215B0's renewal by distance is ATTACKING (MC 64) and 70D500 > MaxDistanceForEngaged (7216C1-7216ED
+# fcomip / ja, E2, checked again by the analysis session); 70D500 = the AI's way left to its locomotor goal, 0 standing (E1)). Rules 4.
+#  h1, a Hammer, fires at tg, a Sickle 200 east of it (ENGAGED on: USING_WEAPON_A); at t 25, its ENGAGED still on, it is told to attack
+#     the ground 1000 east of where it was made: it drives there (ATTACKING from the attack-position state's entry, its locomotor goal
+#     far over 150 away);
+#  h2, a Hammer, ENGAGED on from its birth reload (its cannon's first reload: USING_WEAPON_A), told at t 10 to attack the ground 1000
+#     east of it (attack_ground.txt's a2 way): it drives there.
+# new: ENGAGED kept all the drive ([wmc] "ENGAGED kept: goal <way left>" each frame with GGC_RA3_WEAPON_MC_LOG=1);
+# =1 (the HEAD's): renewed only while ATTACKING within 150 of its victim (none: the ground): off 30 frames after its weapon is Ready
+#   again, the drive going on.
+# (e228bk1..bk3: a unit attacking an object has no ATTACKING model condition of its own in our rules-4 machine, only the attack-position
+# state sets it, so neither way renews it in a chase of an object: DEFERRED E228-D8; the Tsunami's attack on the ground through the
+# scenario's own order did not take: the orders here as the player's, messages on, as attack_ground.txt.)
+# Process (rule 11-3): the drive (moving, the place far), ENGAGED's frames both ways. Logic frames = t (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn tg enemy SovietAntiInfantryVehicle near h1 200 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -420 300 facing 0
+0: everyone stance HOLD_FIRE
+3: h1 stop
+3: h2 stop
+3: tg stop
+8: measure h1 vs tg
+10: h1 attack tg
+10: h2 attackground near start 580 300
+every 5: within 8 160 report h1 h2 tg
+# h1's first shots, ENGAGED on both ways (USING_WEAPON)
+24: expect h1 shots >= 1
+24: expect h1 condition ENGAGED
+25: h1 attackground near start 580 0
+# the drives: moving, far from their places
+every 5: within 40 120 expect h1 moving
+every 5: within 40 120 expect h1 distance near start 580 0 > 300
+every 5: within 20 120 expect h2 moving
+every 5: within 20 120 expect h2 distance near start 580 300 > 300
+# new: kept by the goal all the drive; =1: off once the weapon is Ready again (+30 frames)
+every 5: within 45 120 ifr4new GGC_RA3_ENGAGED_GOALDIST_OLD expect h1 condition ENGAGED
+every 5: within 80 120 ifr4old GGC_RA3_ENGAGED_GOALDIST_OLD expect h1 nocondition ENGAGED
+every 5: within 20 120 ifr4new GGC_RA3_ENGAGED_GOALDIST_OLD expect h2 condition ENGAGED
+every 5: within 60 120 ifr4old GGC_RA3_ENGAGED_GOALDIST_OLD expect h2 nocondition ENGAGED
+130: quit

@@ -504,8 +504,23 @@ void RA3BombardAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3BombardAreaUpdate::RA3BombardAreaUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_shots(0), m_nextFrame(0)
 {
+	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 BOMBARD_OFFSETS: R49-25 (5), r49_result_C 2 (5); 76FAF0 76FB73 / 76FBA4, E1 + E2)
+	// before its first wait, MaxShots offsets: x then y, each one logic draw in [-trunc(SpreadMax), trunc(SpreadMax)] (600A80: lo >= hi
+	// gives lo, no draw: the Orbital Refuse's 0..0 draws none). The original's quirks kept: SpreadMin (RadiusSpreadRange Low) not used;
+	// a square, its corners sqrt(2) x SpreadMax away. GGC_RA3_BOMBARD_OFFSETS_OLD=1: none (each shot draws its own, as before)
+	if (ra3BombardOffsetsOn())
+	{
+		for (Int k = 0; k < getRA3BombardAreaUpdateModuleData()->m_maxShots; ++k)
+			m_ra3Offsets.push_back(ra3DrawOffset());
+		if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+			for (size_t k = 0; k < m_ra3Offsets.size(); ++k)
+				fprintf(stderr, "[drawenter] f%u %u %s: bombard offset %u: %d %d\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+					getObject()->getTemplate()->getName().str(), (unsigned)k, (int)m_ra3Offsets[k].x, (int)m_ra3Offsets[k].y);
+	}
 	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) the first wait in the original's frames, one draw (STAND-IN: that the original waits
 	// one before its first shot, E0). GGC_RA3_BOMBARD_DRAW_OLD=1 (or no RA3DelayFramesMin): as before
+	// (E228 12-11, the third cycle's L3: R49-25 (5), r49_result_C 2 (5); 76FAF0 draws the wait as it is made, 76FBF7, and wakes it at now +
+	// the wait, 76FC0D, E1 + E2) the first wait is the original's: no longer a STAND-IN (the comment only)
 	if (ra3BombardDrawOn() && getRA3BombardAreaUpdateModuleData()->m_ra3DelayLo >= 0)
 		m_nextFrame = TheGameLogic->getFrame() + ra3NextDelay();
 	else
@@ -536,6 +551,23 @@ Bool RA3BombardAreaUpdate::ra3BombardDrawOn()
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+/** OpenCNC (rules 4, E228 12-11, the third cycle's L3 BOMBARD_OFFSETS: R49-25 (5); 76FAF0 / 7AA030, E1 + E2) see RA3PlayerPowers.h */
+Bool RA3BombardAreaUpdate::ra3BombardOffsetsOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_OFFSETS_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E228, BOMBARD_OFFSETS) 76FB73 / 76FBA4 -> 600A80(-trunc(High), trunc(High)): x first, then y; lo >= hi: lo, no draw
+ICoord2D RA3BombardAreaUpdate::ra3DrawOffset() const
+{
+	const Int hi = (Int)getRA3BombardAreaUpdateModuleData()->m_spreadMax, lo = -hi;
+	ICoord2D o;
+	o.x = hi <= lo ? lo : GameLogicRandomValue(lo, hi);
+	o.y = hi <= lo ? lo : GameLogicRandomValue(lo, hi);
+	return o;
+}
+
 UnsignedInt RA3BombardAreaUpdate::ra3NextDelay() const
 {
 	const RA3BombardAreaUpdateModuleData *d = getRA3BombardAreaUpdateModuleData();
@@ -558,6 +590,21 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 	if (now < m_nextFrame)
 		return UPDATE_SLEEP(m_nextFrame - now);
 	const WeaponTemplate *w = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
+	// OpenCNC (rules 4, E228 12-11, L3 BOMBARD_OFFSETS: 7AA030, E2) the shot at its position plus the offset of this shot drawn as it was
+	// made (the table used up -- a save of version 1 -- two draws now, as 7AA030), its own z, nothing drawn. GGC_RA3_BOMBARD_OFFSETS_OLD=1:
+	// below, as before
+	if (w && ra3BombardOffsetsOn())
+	{
+		const ICoord2D off = m_shots < (Int)m_ra3Offsets.size() ? m_ra3Offsets[m_shots] : ra3DrawOffset();
+		Coord3D at = *obj->getPosition();
+		at.x += (Real)off.x;
+		at.y += (Real)off.y;
+		if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+			fprintf(stderr, "[drawenter] f%u %u %s: bombard shot %d at %.2f %.2f %.2f (offset %d %d)\n", now, (unsigned)obj->getID(),
+				obj->getTemplate()->getName().str(), (int)m_shots, at.x, at.y, at.z, (int)off.x, (int)off.y);
+		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+	}
+	else
 	if (w)
 	{
 		const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
@@ -596,12 +643,26 @@ void RA3BombardAreaUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3BombardAreaUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// OpenCNC (rules 4, E228 12-11, L3 BOMBARD_OFFSETS) 2: the offsets drawn as it was made (below)
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferInt( &m_shots );
 	xfer->xferUnsignedInt( &m_nextFrame );
+	// OpenCNC (rules 4, E228 12-11, L3 BOMBARD_OFFSETS) version 2: the offsets drawn as it was made (empty under =1 and rules 3)
+	if (version >= 2)
+	{
+		UnsignedShort n = (UnsignedShort)m_ra3Offsets.size();
+		xfer->xferUnsignedShort( &n );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Offsets.resize(n);
+		for (ICoord2D &o : m_ra3Offsets)
+		{
+			xfer->xferInt( &o.x );
+			xfer->xferInt( &o.y );
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
