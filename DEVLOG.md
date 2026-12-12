@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 红警 3 · 描边 / 选中闪光 / 血条 / 矿点剩余（E231 ui，施工次序第三轮 UI-4；试玩 12-09 第 3、4、36（血条）、10 条）：鼠标停在中立建筑 / 矿点上白描边、选中时一下泛白、血条按 HealthBarTemplate 定长（前哨站和建筑一样长）、矿点剩余装货时逐帧减
+- **现象**：(3) 普通鼠标停在民房、科技建筑、矿点上没有白描边（Q3 原版有，雾里也有）。(4) 选中物体没有一下泛白（Q4 原版：楼体亮约 23 %、约 0.3 秒）。(36) 前哨站血条只有建造场的一半长（Q36-1 原版一样长）。(10) 矿点剩余量一趟结束才一次减 250（原版装货时逐帧减）。
+- **原因 / 原版**（E3：用户 12-09 截图 Q3建筑 / Q3建筑2 / Q36-1、Q4.mp4 拆帧，12-06 截图建造场 198 px / 中小单位 56 px；E1：52EA60 血条宽 = HealthBarTemplate Length × 界面缩放、居中，81F620 矿点已采量每帧 += 量 / D；E2：HealthBarTemplates.xml Short 20 / Medium 40 / Long 70 / Structure 140，UnitAISettings SelectionFlashSaturationFactor 0.5）：outlineOf 只给自己的可选物体白描边；选中包络在跑但红警画法从不读 getSelectionColor；血条按几何半径 × 1.64 / 镜头 zoom；oreLeft 按整趟算（逻辑早已逐帧给矿车，只是箱数最后才减）。
+- **改动**（客户端，0 CRC；6 个文件 +204 −1（替换 1 行，deleted.txt 已核）；4 个客户端开关都在 RA3UIData.cpp，全 = 1 时同 HEAD；无新内存池类；存档不变）：
+  - GGC_RA3_OUTLINE_NEUTRAL_OLD（RA3UIData::hoverOutlined；RA3ModelDraw outlineOf 换一行调它）：鼠标停住、不是攻击光标时，对本地玩家中立的可选物体（民房、科技建筑、矿点）也白描边；雾里的残影同一函数。敌方不改。
+  - GGC_RA3_SELECT_FLASH_OLD（RA3UIData::selectionFlash；RA3ModelDraw::render 调它，影子 / 描边两趟不乘）：画色 × (1 + 闪光)，峰值 +25 %（0.5 → 0.25），约 0.13 s 在峰值、约 0.13 s 退回（按 Q4 拟合）。
+  - GGC_RA3_HEALTHBAR_TEMPLATE_OLD（RA3UIData::healthBarLength / healthBarWidth；Drawable.cpp computeHealthRegion 调它）：血条宽 = GameObject 的 HealthBar → HealthBarSettings 第一个命中的 ObjectMapping → DefaultHealthBar 的 Length × min(宽 / 1365, 高 / 768)，不随镜头 zoom，居中。
+  - GGC_RA3_ORE_LEFT_STEP_OLD（RA3UIData::oreLeft；SupplyWarehouseDockUpdate.h 加只读 ra3ValueGiven）：矿点剩余再减本趟已给的，装货时逐帧减。只改显示，逻辑的钱 / 矿量 / 箱数不动。
+  - RA3GameAPI.cpp game.object 多 healthBar / hoverWhite / flash 三个字段（测试读，读回的就是开关的答案）。
+- **新场景**：ui_look4（tests/game/uilook4.lua：中立民房 / 油井 / 观察站（雾里）/ 矿点 hoverWhite 真、敌方电厂假、自己的建造场真；前哨站血条长 = 建造场、工程师 < 矿车 < 建造场、MCV > 矿车；600 帧 select 民房后闪光到 0.25 再 12 帧内消失；盟军矿车装货时矿点剩余多次小步减、最后少 250；o 档 uilook4old.lua：只有自己的白、长度全 0、不闪、一次减 250）。
+- **标定**（e231sk1 全量，HEAD 98570ea66，H3 = e230ag1；e231sk2 / sk3 只重出截图）：构建干净；g3 128 个 0 差；8 个回放（test1 / 6v6 / 6v6m2 / test1x / 6v6x / m2n / m3n / m3b）全同；g4 CRC 0 动；ax 全库 484 个 CRC 0 动、新红行 0（hud_aimfix / refinery / engineerfog 的 Lua 错 e230ag1 里也有）。ui_look4 d / o 都 5 过 0 败（标定中修了测试自己一处：第 10 条末尾比的是第一趟结束值）。实测：hoverWhite 民房 / 油井 / 雾里的观察站 / 矿点真、敌方电厂假（o 档只有自己的建造场）；HealthBarTemplate 长度（运行时数据）建造场 140、前哨站 140、工程师 20、矿车 40、MCV 70；矿点第一趟 29 次各减 8、最后减 18（o 档一次 250）。截图（1920 × 1080）：白描边像素 民房 103 → 2383、油井 19 → 3887、矿点 22 → 2976；血条绿行 前哨站 30 → 194（= 建造场 194，居中）、MCV 96；闪光（民房自身像素逐帧比）+18 %、+18 %、+17 %、+10 %、0，全程约 0.27 s（Q4：+21–24 %、约 0.27–0.30 s；HEAD / o 档不闪）；面板装货中 HEAD "29000 / 30000"、改后 "28992 / 30000"。
+- **截图**（改前 HEAD / 改后，1920 × 1080 中文数据）：build/e231/png_pics_e231sk3/（原版 | 改前 | 改后 | o 对照图：Q3建筑 / Q3建筑2 / Q36-1 对 e231_q3_* / e231_q36_*）；原图 build/e231/pics_e231sk3/{h,d,o}_shots、d_look4；第 4 条逐帧亮度：diag/e231/tools/flashratio.py / flashlum.py 对 Q4
+- **冒烟** e231sg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 484、g4 128、电脑局 21、br 13 d 对 h CRC 0 变、新红 0；新场景 ui_look4 d / o 各 5 过 0 败，h / d / o CRC 相同；o = h；加载日志新错 0。主会话 12-12 判读通过
+- **留下**：E231-FLASH-SHAPE（闪光形状按 Q4 拟合、对谁闪 E0）、E231-HOVER-ENEMY（敌方悬停 E0）、E231-BAR-MAPPING / E231-BAR-SCALE（映射次序、界面缩放 STAND-IN）、E231-ORE-PARTIAL、E231-HEAL-ICON（试玩 41 修理 / 回血图标 E0，没做）、E231-SEL-NEUTRAL（新发现：选中的中立物体原版可能不画选中描边，没做）；UI6-7 转正、UI6-11 施工完、BTN-6 部分施工。
+- **原版 bug**：无。
+
 ### 红警 3 · 电脑小包二（E230 L4，施工次序第三轮 L4；R49-09 / R49-27 (1)，补 R50-41）：电脑每拍像玩家一样给磁暴卫星光束下"移到点"（提前量恒 15）；磁暴卫星记录在每拍放技能之后更新，光束消失后晚一拍才能再放
 - **现象**：(1) 电脑放出的磁暴卫星光束落下后不再下任何命令（替身：AIP4"光束不追车"）；(2) 电脑的磁暴卫星记录只在"再考虑这个技能且技能已就绪"时清，而且在数个数之前清，同一拍光束一没就能再放。
 - **原因 / 原版**：

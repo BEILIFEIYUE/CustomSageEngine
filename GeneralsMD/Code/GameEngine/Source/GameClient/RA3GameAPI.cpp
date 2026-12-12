@@ -579,6 +579,15 @@ int gObject(lua_State *L)
 			lua_setfield(L, -2, "ammo");
 		}
 	}
+	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issues 36, 3, 4) its HealthBarTemplate's Length ("healthBar": 0 none), whether a
+	// hover with no order's cursor outlines it white ("hoverWhite"), its selection flash now ("flash": 0 none, the peak 0.25), as the
+	// drawing takes them (the switches' answers: RA3UIData)
+	setInteger(L, "healthBar", RA3UIData::healthBarLength(o));
+	setBool(L, "hoverWhite", RA3UIData::hoverOutlined(o));
+	{
+		float flash[3] = {0.0f, 0.0f, 0.0f};
+		setNumber(L, "flash", o->getDrawable() && RA3UIData::selectionFlash(o->getDrawable(), flash) ? flash[0] : 0.0f);
+	}
 	pushPowers(L, o);
 	lua_setfield(L, -2, "powers");
 	// (multi-game 1.3.4) a Command & Conquer 3 squad: its members (IDs); a member: its squad

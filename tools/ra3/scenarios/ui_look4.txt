@@ -1,0 +1,33 @@
+# The third round's UI-4 "outlines, the selection flash, health bars" (E231 12-12; diag/e231; the playtest 12-09 issues 3, 4, 36, 10;
+# the user's screenshots 12-09 Q3 building / Q3 building 2, Q36-1 and Q4.mp4 (taken apart by the analysis session 12-11), E3;
+# R471-A5 (52EA60), R50C-5 (81F620), E1): Data/Lua/tests/game/uilook4.lua reads back what the drawing takes (game.object(id):
+# hoverWhite, healthBar, flash, ore): hovered with no order's cursor the neutral hotel, oil derrick, observation post (in the fog) and
+# ore node white as one's own yard, the enemy's power plant not (3); the outpost's health bar as long as the yard's (structures), an
+# engineer's shorter than a miner's, a miner's than the yard's, an MCV's longer than a miner's (36); the hotel selected at 600: its
+# flash at its peak 0.25 and gone within 12 frames (4); the Allied miner loading at the ore node: its ore left down in small steps,
+# then by 250 (10). The drawing itself (the outline, the flash's brightness, the bars' pixels): the pictures (diag/e231/shots).
+# Expectations: the steps' (the switches' variant: GGC_RA3_OUTLINE_NEUTRAL_OLD=1 GGC_RA3_SELECT_FLASH_OLD=1
+# GGC_RA3_HEALTHBAR_TEMPLATE_OLD=1 GGC_RA3_ORE_LEFT_STEP_OLD=1 (o): tests/game/uilook4old.lua: only the yard white, the lengths 0, no
+# flash, the ore left down by 250 at once).
+# Map: -ra3skirmish map_mp_2_feasel1 (the ore node and refinery as tools/ra3/scenarios/mining.txt's); without graphics: -headless
+# -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: find ne OreNode at 1662 1456
+0: find tp ObservationPostTechStructure at 2898 3310
+0: money 20000
+0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+0: spawn op me AlliedOutpost near start -300 -300 facing 90 nosolid
+0: spawn en me AlliedEngineer near start -150 330 facing 90
+0: spawn mcv me AlliedMCV near start 150 330 facing 90
+0: spawn h1 neutral HV_Hotel02 near start -450 250 facing 0 nosolid
+0: spawn od neutral OilDerrick near start -400 -100 facing 0 nosolid
+0: spawn ep enemy SovietPowerPlant near start 300 650 facing 0 nosolid
+0: everyone stance HOLD_FIRE
+1: camera cy
+30: find m2 AlliedMiner near ar 0 0
+600: select h1
+0: ifr4new GGC_RA3_SELECT_FLASH_OLD lua tests.game.uilook4
+0: ifr4old GGC_RA3_SELECT_FLASH_OLD lua tests.game.uilook4old
+2400: quit

@@ -2621,6 +2621,12 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
 	options.material = ms ? ms->material : nullptr;
 	lookOf(getDrawable(), options);
+	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 4, Q4.mp4 E3) the selection flash: the drawn colour times one plus it (not the
+	// shadow's or the outline's marks; RA3UIData::selectionFlash; GGC_RA3_SELECT_FLASH_OLD=1: none)
+	float selectFlash[3];
+	if (pass != RENDER_SHADOW && pass != RENDER_OUTLINE && RA3UIData::selectionFlash(getDrawable(), selectFlash))
+		for (int k = 0; k < 3; ++k)
+			options.tint[k] *= 1.0f + selectFlash[k];
 	options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
 	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
 	{
@@ -3324,7 +3330,9 @@ static unsigned outlineOf(const Drawable *draw)
 		const Mouse::MouseCursor cursor = TheMouse->getMouseCursor();
 		if (cursor == Mouse::ATTACK_OBJECT || cursor == Mouse::FORCE_ATTACK_OBJECT || cursor == Mouse::OUTRANGE)
 			return RA3Render::OUTLINE_ATTACK;
-		if (obj && obj->isSelectable() && obj->isLocallyControlled())
+		// (E231 12-12, UI-4: the playtest 12-09 issue 3, Q3 E3) one's own and, unless GGC_RA3_OUTLINE_NEUTRAL_OLD=1, a neutral one
+		// (civilian and tech buildings, ore nodes) to select: white (RA3UIData::hoverOutlined)
+		if (obj && RA3UIData::hoverOutlined(obj))
 			return RA3Render::OUTLINE_HOVER;
 		// (R10.11) with the cursor for an order on it (an engineer's capture, a garrison, a repair, a dock): white, as the
 		// original's (a tech building in the fog under an engineer's capture cursor)

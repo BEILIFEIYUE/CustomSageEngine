@@ -47,6 +47,7 @@
 
 namespace Sage { struct Asset; }
 class Object;	// (E182 12-07, the interface package: the overhead rows)
+class Drawable;	// (E231 12-12, UI-4: the selection flash)
 
 namespace RA3UIData
 {
@@ -218,4 +219,24 @@ bool minerLoad(const Object *o, int &load, int &capacity);
 /// (R47D-11; B20DD0 -> B20C90, E2) the selection panel's ammo (SetAmmo): the first RETURN_TO_BASE weapon of the local player's
 /// object, its clip and the shots in it; false: none
 bool panelAmmo(const Object *o, int &clip, int &left);
+
+/// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 36; R471-A5 / r47_result_D-cont 1.1, E1: 52EA60 makes the health bar as wide as
+/// the object's HealthBarTemplate's Length (Drawable +0x2C0, filled when the map opens: 7E3EA0 / 5223B0) times the interface's scale,
+/// 5 high, centred over the object) the object's HealthBarTemplate Length: its GameObject's HealthBar, else the first ObjectMapping of
+/// HealthBarSettings whose filter takes it (STAND-IN: the first that does; the data lists the walls and base defences under Medium
+/// though they are STRUCTUREs too), else its DefaultHealthBar. 0: none (no HealthBarSettings), or GGC_RA3_HEALTHBAR_TEMPLATE_OLD=1
+int healthBarLength(const Object *o);
+/// ... in window pixels: the Length times the interface's scale (STAND-IN: the HUD's, min(width / 1365, height / 768); 51A3B0 over the
+/// display's vt+236 is E1 / E0). 0: none (the caller keeps its own)
+float healthBarWidth(const Object *o);
+/// (E231 12-12, UI-4: issue 3, the user's Q3 building / Q3 building 2 and Q4.mp4, E3) whether the object, under the mouse with no
+/// order's cursor, is outlined white (OUTLINE_HOVER): one's own selectable object (as before) and, unless
+/// GGC_RA3_OUTLINE_NEUTRAL_OLD=1, a selectable one neutral to the local player (a civilian building, a tech building, an ore node);
+/// an enemy's not (E0)
+bool hoverOutlined(const Object *o);
+/// (E231 12-12, UI-4: issue 4, Q4.mp4 E3) the selection flash as Red Alert 3 draws it: the colour to multiply the drawable's by (one
+/// plus it): the envelope Drawable::flashAsSelected plays (its peak: white saturated by SelectionFlashSaturationFactor, 0.25 at the
+/// data's 0.5, E2) shaped as Q4 shows it (STAND-IN: P x clamp(2 (c / P - 0.25), 0, 1): about 0.13 s at the peak, 0.13 s back). False:
+/// none now, or GGC_RA3_SELECT_FLASH_OLD=1
+bool selectionFlash(const Drawable *d, float out[3]);
 }

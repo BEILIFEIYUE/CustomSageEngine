@@ -3046,8 +3046,17 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 	// OpenCNC (R10.2): Red Alert 3's are taller (getHealthBoxDimensions)
 	healthBoxHeight = TheGlobalData->m_ra3Only ? healthBoxHeight : 3.0f;
 
+	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 36, Q36-1 E3; 52EA60 E1) Red Alert 3's: its HealthBarTemplate's Length times
+	// the interface's scale (the camera's zoom not in it), centred over it (RA3UIData::healthBarWidth; 0, or
+	// GGC_RA3_HEALTHBAR_TEMPLATE_OLD=1: as before)
+	const Real ra3Width = TheGlobalData->m_ra3Only ? RA3UIData::healthBarWidth(obj) : 0.0f;
+	if (ra3Width > 0.0f)
+		healthBoxWidth = ra3Width;
+
 	// figure out the final region for the health box
 	region.lo.x = screenCenter.x - healthBoxWidth * 0.45f;
+	if (ra3Width > 0.0f)
+		region.lo.x = screenCenter.x - healthBoxWidth * 0.5f;	// (E231 12-12, UI-4: 52EA60 centres it)
 	region.lo.y = screenCenter.y - healthBoxHeight * 0.5f;
 	region.hi.x = region.lo.x + healthBoxWidth;
 	region.hi.y = region.lo.y + healthBoxHeight;

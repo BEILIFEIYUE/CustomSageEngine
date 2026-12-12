@@ -90,6 +90,9 @@ public:
 	Int getBoxesStored() const { return m_boxesStored; }
 	/// OpenCNC (multi-game 1.4.1): what it starts with (a full Command & Conquer 3 crystal's boxes)
 	Int getStartingBoxes() const { return getSupplyWarehouseDockUpdateModuleData()->m_startingBoxesData; }
+	/// OpenCNC (E231 12-12, UI-4: the interface's ore left, RA3UIData::oreLeft) what the delivery under way has given so far (rules 4's
+	/// mine machine, ra3NodeDeliverStep; 0 between deliveries). Read only
+	Int ra3ValueGiven() const { return m_ra3ValueGiven; }
 	/// (Red Alert 3 scenarios, R6.1) how many trips are left in an ore mine
 	void setBoxesStored( Int boxes ) { m_boxesStored = boxes; }
 	/// boxes left, or (Red Alert 3) still something when empty

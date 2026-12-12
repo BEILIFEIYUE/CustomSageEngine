@@ -30,6 +30,9 @@
 #include "Common/PlayerList.h"
 #include "Common/SageXmlView.h"
 #include "Common/ThingTemplate.h"
+#include "Common/GlobalData.h"	// (E231 12-12, UI-4: the selection flash's SelectionFlashSaturationFactor)
+#include "GameClient/Display.h"	// (E231 12-12, UI-4: the health bar's scale)
+#include "GameClient/Drawable.h"	// (E231 12-12, UI-4: the selection flash)
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -45,6 +48,7 @@
 #include <memory>
 #include <set>
 #include <cstdio>
+#include <cstdlib>	// (E231 12-12: getenv)
 
 namespace
 {
@@ -740,6 +744,16 @@ bool RA3UIData::oreLeft(const Object *o, int &left, int &maximum)
 	                  (h->nodeAmount > 0 ? h->nodeAmount : 1);
 	maximum = h->nodeMaximum;
 	left = maximum > taken ? maximum - taken : 0;
+	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 10; R50C-5 = r50_result_C 1-2 (c), E1: 81F620 adds the amount / D to the node's
+	// gathered value (+20) each frame of a delivery, 71C990 tops it up at its end; 6D4930 shows the maximum less it, E2) less what the
+	// delivery under way has given so far (rules 4's mine machine: ra3NodeDeliverStep's worth / D a frame; the boxes go down at its end).
+	// Not for an empty node's trip (DeliveryAmountWhenEmpty: nothing is taken). STAND-IN: it is money (the node's RA3CashMultiplier in it,
+	// 1 in the data); a delivery left half done shows its part till the machine's state ends (the original keeps it). The interface only.
+	// GGC_RA3_ORE_LEFT_STEP_OLD=1: by whole trips, as before
+	static const bool oreStepOld = getenv("GGC_RA3_ORE_LEFT_STEP_OLD") && getenv("GGC_RA3_ORE_LEFT_STEP_OLD")[0] == '1';
+	const int giving = !oreStepOld && w->getBoxesStored() > 0 ? w->ra3ValueGiven() : 0;
+	if (giving > 0)
+		left = left > giving ? left - giving : 0;
 	return true;
 }
 
@@ -829,4 +843,143 @@ void RA3UIData::overheadRows(const Object *o, std::vector<BarRow> &out)
 			r.ratio = clamp01(static_cast<float>(r.left) / static_cast<float>(r.clip));
 			out.push_back(r);
 		}
+}
+
+namespace
+{
+
+/// (E231 12-12, UI-4) a HealthBarTemplate's Length, the template a reference field of t names (strong, else by its instance id); 0: none
+int barLength(const Sage::TokenObject &t, const char *field)
+{
+	const Asset *a = t.getRef(field);
+	if (!a)
+		a = findAsset("HealthBarTemplate", t.getId(field));
+	if (!a || !a->data)
+		return 0;
+	return static_cast<int>(Sage::TokenObject::root(*a).getU32("Length", 0));
+}
+
+/// (E231 12-12, UI-4) whether an ObjectMapping's ObjectFilter takes a GameObject (WeaponObjectFilter::matchesRA3's steps on a template,
+/// as RA3GameAPI's templatePasses: the named things take it, the excluded refuse it, then the rule on the kinds by the game's names;
+/// relationships and statuses not looked at: the health bars' filters have none)
+bool barFilterTakes(const Sage::TokenObject &f, const Asset &go, const char *engineName)
+{
+	for (const uint32_t id : f.ids("IncludeThing"))
+		if (id == go.instanceId)
+			return true;
+	for (const uint32_t id : f.ids("ExcludeThing"))
+		if (id == go.instanceId)
+			return false;
+	const std::vector<uint32_t> inc = f.getFlags("Include", Sage::KindOfWords), exc = f.getFlags("Exclude", Sage::KindOfWords);
+	auto on = [](const std::vector<uint32_t> &words, int bit)
+	{
+		return bit >= 0 && static_cast<size_t>(bit / 32) < words.size() && ((words[bit / 32] >> (bit % 32)) & 1u) != 0;
+	};
+	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
+	int wanted = 0, had = 0;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
+	{
+		if (on(exc, e->value) && TheSageAssetManager->gameObjectKindOf(engineName, e->name))
+			return false;
+		if (on(inc, e->value))
+		{
+			++wanted;
+			if (TheSageAssetManager->gameObjectKindOf(engineName, e->name))
+				++had;
+		}
+	}
+	// (0 UNPARSED, 1 ALL, 2 ANY, 3 NONE: as templatePasses takes them)
+	return rule == 1 ? true : rule == 0 ? false : rule == 2 ? had > 0 : wanted > 0 && had == wanted;
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+int RA3UIData::healthBarLength(const Object *o)
+{
+	static const bool old = getenv("GGC_RA3_HEALTHBAR_TEMPLATE_OLD") && getenv("GGC_RA3_HEALTHBAR_TEMPLATE_OLD")[0] == '1';
+	if (old || !o || !o->getTemplate() || !TheSageAssetManager)
+		return 0;
+	static std::map<std::string, int> cache;
+	const char *engineName = o->getTemplate()->getName().str();
+	const std::map<std::string, int>::const_iterator it = cache.find(engineName);
+	if (it != cache.end())
+		return it->second;
+	const Asset *settings = TheSageAssetManager->find("HealthBarSettings", "HealthBarSettings");
+	if (!settings || !settings->data)
+		return 0;    // (not kept: looked for again)
+	int length = 0;
+	const Asset *go = TheSageAssetManager->find("GameObject", Sage::dataObjectName(engineName).c_str());
+	if (go && go->data)
+		length = barLength(Sage::TokenObject::root(*go), "HealthBar");
+	const Sage::TokenObject s = Sage::TokenObject::root(*settings);
+	if (length <= 0 && go && go->data)
+		for (const Sage::TokenObject &m : s.list("ObjectMapping"))
+		{
+			const Sage::TokenObject f = m.object("ObjectFilter");
+			if (f.valid() && barFilterTakes(f, *go, engineName))
+			{
+				length = barLength(m, "HealthBar");
+				break;
+			}
+		}
+	if (length <= 0)
+		length = barLength(s, "DefaultHealthBar");
+	cache[engineName] = length;
+	return length;
+}
+
+//-------------------------------------------------------------------------------------------------
+float RA3UIData::healthBarWidth(const Object *o)
+{
+	const int length = healthBarLength(o);
+	if (length <= 0)
+		return 0.0f;
+	// (the user's 12-06 shots at 1920 x 1080: the yard's 198, the small units' 56: 140 and 40 times 1.41)
+	const float w = TheDisplay && TheDisplay->getWidth() > 0 ? static_cast<float>(TheDisplay->getWidth()) / 1365.0f : 1.0f;
+	const float h = TheDisplay && TheDisplay->getHeight() > 0 ? static_cast<float>(TheDisplay->getHeight()) / 768.0f : 1.0f;
+	return static_cast<float>(length) * (w < h ? w : h);
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::hoverOutlined(const Object *o)
+{
+	if (!o || !o->isSelectable())
+		return false;
+	if (o->isLocallyControlled())
+		return true;
+	static const bool old = getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD") && getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD")[0] == '1';
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	return !old && me && o->getTeam() && me->getRelationship(o->getTeam()) == NEUTRAL;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::selectionFlash(const Drawable *d, float out[3])
+{
+	static const bool old = getenv("GGC_RA3_SELECT_FLASH_OLD") && getenv("GGC_RA3_SELECT_FLASH_OLD")[0] == '1';
+	const Object *o = d && !old ? d->getObject() : nullptr;
+	const Vector3 *c = o ? d->getSelectionColor() : nullptr;
+	if (!c || !TheGlobalData)
+		return false;
+	// (the peak flashAsSelected plays: white, or the house colour with SelectionFlashHouseColor, times the factor less half of it)
+	RGBColor peak;
+	peak.setFromInt(TheGlobalData->m_selectionFlashHouseColor ? o->getIndicatorColor() : 0xffffffff);
+	const Real f = TheGlobalData->m_selectionFlashSaturationFactor;
+	const Real p[3] = {peak.red * f - f * 0.5f, peak.green * f - f * 0.5f, peak.blue * f - f * 0.5f};
+	const Real v[3] = {c->X, c->Y, c->Z};
+	bool any = false;
+	for (int k = 0; k < 3; ++k)
+	{
+		// (the envelope: the peak at once, then down to none in 4 logic frames; here at the peak while it is above three quarters of
+		// it, then down to none by a quarter: about 0.13 s and 0.13 s, as Q4)
+		Real g = 0.0f;
+		if (p[k] != 0.0f)
+		{
+			const Real a = 2.0f * (v[k] / p[k] - 0.25f);
+			g = p[k] * (a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a);
+		}
+		out[k] = static_cast<float>(g);
+		any = any || g != 0.0f;
+	}
+	return any;
 }
