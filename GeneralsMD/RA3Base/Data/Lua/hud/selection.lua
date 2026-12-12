@@ -320,6 +320,8 @@ local function showAbility(a)
         t.visible = false
       end
     end
+    -- (E225 12-11, UI-1: UI6-16; Q42's grey button shows its box, E3) not ready (disabled): its enter and leave still
+    stage.hoverDisabled = true
     stage:on("click", function()
       useAbility()
     end)
@@ -336,7 +338,9 @@ local function showAbility(a)
           spec = helpbox.objectSpec(a.object, { build = true })
         else
           local button = a.buttons and (a.buttons[a.state or 1] or a.buttons[1])
-          spec = helpbox.commandSpec(button, a.toggle and "Toggle" or (a.target and "Targeted") or "Instant")
+          -- (E225 12-11, UI-1: Q16 "(F)") its hot key: the ability's slot (UIMouseTacticalSelectionDetailsButtonHotKeys, E2)
+          spec = helpbox.commandSpec(button, a.toggle and "Toggle" or (a.target and "Targeted") or "Instant",
+                                     "UnitAbilityButtonSlot1")
         end
         if spec then
           spec.anchor = helpbox.siteAnchor(s.root:find("abilities.helpSite0"))

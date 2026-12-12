@@ -1,0 +1,33 @@
+# The third round's UI-1 "the help box" (E225 12-11; diag/e225; the playtest 12-09 issues 5, 7, 9, 12, 16, 37, 38; the game's own
+# movies = EA's listings (HelpBox.tac, the panels' help sites), E2; the user's screenshots 12-09 Q5,6 / Q7 / Q9 / Q12 / Q16 / Q37,
+# E3): Data/Lua/tests/game/uihelp2.lua shows the tactical interface (1280 x 720) and moves the mouse onto: the production tab
+# (selected, disabled: its box by RA3Apt's hoverDisabled) and the support tab (their MouseOverHelp, the tab's hot key); the war
+# factory's grey button (what it needs); the yard's upgrade already had (Tech 2 and 3 given: "already purchased" in green, no
+# cost); the Peacekeeper's ability (Toggle: the band 0xC15D00, its kind's line, its hot key) and the attack dog's (Instant:
+# 0x0C8A18); the portrait (the box by its bottom right at portraitHelpSite); the sell button; with rank points the protocol store's
+# button flashing and its arrows going round, its box at the experience panel's helpSite (bottom left); the store opened: its own
+# box, a protocol's box at its row's helpSite (top left); closed: the HUD's box again. The client only: nothing is ordered (the
+# scenario's own selections, money, upgrades and rank points).
+# Expectations: the blocks, their texts' keys, the boxes' sites as the movies' data; GGC_RA3_APT_HOVER_DISABLED_OLD=1 (o):
+# tests/game/uihelp2old.lua (a disabled thing gets no box from the mouse, as before; the hover then handed to the box).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit (with graphics, VK8_DUMP_DIR: help2_<step>.bmp).
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: money 5000
+0: spawn pk me AlliedAntiInfantryInfantry near start 300 300 facing 0
+0: spawn dg me AlliedScoutInfantry near start 380 300 facing 0
+0: everyone stance HOLD_FIRE
+0: cy upgrade RA3_Upgrade_AlliedTech2
+0: cy upgrade RA3_Upgrade_AlliedTech3
+1: camera cy
+10: select cy
+900: select pk
+900: camera pk
+1600: select dg
+2300: select cy
+2300: camera cy
+2400: rankpoints 600
+0: ifr4new GGC_RA3_APT_HOVER_DISABLED_OLD lua tests.game.uihelp2
+0: ifr4old GGC_RA3_APT_HOVER_DISABLED_OLD lua tests.game.uihelp2old
+4600: quit

@@ -17,6 +17,102 @@ local THREAT_PIPS, RANK_FRAMES = 14, 24
 
 local s = nil
 
+local helpbox = require("hud.helpbox")   -- (E225 12-11, UI-1) the store button's help box
+
+-- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 38) the store button's SetFlashing (TacticalHUDExperiencePanel's clip 140, E2):
+-- on: its flashyThingy at "_on" (it pulses: its frames go round to "_on" again) and the arrows above it ("ugly", clip 159) started;
+-- off: flashyThingy at "_off", the arrows stopped. The arrows' Start: the five ("0" .. "4") each at "_flash" in turn, the next at
+-- the arrow's frame 20 (its script's NextFlash; done here by the arrow's frame), five rounds, the sunburst at "_flash" after each
+-- round, then hidden; Stop: the arrow at "_off", hidden; the clip starts once by itself in a game (its onEnterFrame) and is hidden
+-- till then (E2). When it flashes: points to spend and a protocol to buy (the user's 12-09 issue 38; the engine's own condition:
+-- E0, STAND-IN)
+local ARROWS, ROUNDS, ARROW_NEXT = 5, 5, 20
+local BUY_EVERY = 30   -- updates between looks at what can be bought (points changed: at once)
+
+local function arrowsStart()
+  local ugly = s.stage:child("ugly")
+  if not ugly then
+    return
+  end
+  s.arrows = { clip = ugly, rounds = ROUNDS, at = 0 }
+  ugly.visible = true
+  local a = ugly:child("0")
+  if a then
+    a:gotoAndPlay("_flash")
+  end
+end
+
+local function arrowsStop()
+  local u = s.arrows
+  if not u then
+    return
+  end
+  local a = u.clip.alive and u.clip:child(tostring(u.at))
+  if a then
+    a:gotoAndPlay("_off")
+  end
+  if u.clip.alive then
+    u.clip.visible = false
+  end
+  s.arrows = nil
+end
+
+local function arrowsUpdate()
+  local u = s.arrows
+  if not u or not u.clip.alive then
+    s.arrows = nil
+    return
+  end
+  local a = u.clip:child(tostring(u.at))
+  if a and (a.frame or 0) < ARROW_NEXT then
+    return
+  end
+  u.at = u.at + 1
+  if u.at >= ARROWS then
+    u.rounds = u.rounds - 1
+    local sun = u.clip:child("sunburst")
+    if sun then
+      sun:gotoAndPlay("_flash")
+    end
+    if u.rounds <= 0 then
+      u.clip.visible = false
+      s.arrows = nil
+      return
+    end
+    u.at = 0
+  end
+  local nextArrow = u.clip:child(tostring(u.at))
+  if nextArrow then
+    nextArrow:gotoAndPlay("_flash")
+  end
+end
+
+local function setFlashing(on)
+  if s.flashing == on then
+    return
+  end
+  s.flashing = on
+  local flash = s.store and s.store:child("flashyThingy")
+  if flash then
+    flash.visible = true
+    flash:gotoAndPlay(on and "_on" or "_off")
+  end
+  if on then
+    arrowsStart()
+  else
+    arrowsStop()
+  end
+end
+
+local function canBuy()
+  for _, pr in ipairs(game.protocols and game.protocols() or {}) do
+    if pr.canBuy then
+      return true
+    end
+  end
+  return false
+end
+
 function experience.attach(stage, onStore)
   experience.detach()
   if not stage then
@@ -33,6 +129,31 @@ function experience.attach(stage, onStore)
       if onStore then
         onStore()
       end
+    end)
+  end
+  -- (E225 12-11, UI-1: issue 38) the arrows hidden till started; started once in a game (the clip's own onEnterFrame, E2)
+  local ugly = stage:child("ugly")
+  if ugly then
+    ugly.visible = false
+  end
+  s.flashing = false
+  s.buyLook = 0
+  if game.inGame and game.inGame() then
+    arrowsStart()
+  end
+  -- (E225 12-11, UI-1: issue 7) the store button's box: the data's MouseOverHelp (UIMouseTacticalPlayerTechStoreButton) and hot key
+  -- (OpenPlayerTechStore), at the panel's helpSite (bottom left, E2)
+  if s.store then
+    local store = s.store
+    store:on("enter", function()
+      helpbox.enter(store, function()
+        local spec = helpbox.panelSpec("NAME:OpenPlayerTechStore", "DESC:OpenPlayerTechStore", "OpenPlayerTechStore")
+        spec.anchor = helpbox.siteAnchor(stage:child("helpSite"))
+        return spec
+      end)
+    end)
+    store:on("leave", function()
+      helpbox.leave(store)
     end)
   end
   return true
@@ -83,9 +204,17 @@ function experience.update()
     end
     local flash = s.store:child("flashyThingy")
     if flash then
-      flash.visible = points > 0
+      flash.visible = true   -- (E225 12-11: its frames show it or not, "_on" / "_off": setFlashing below)
     end
   end
+  -- (E225 12-11, UI-1: issue 38) flashing while there are points to spend and something to buy; the arrows going round
+  s.buyLook = (s.buyLook or 0) - 1
+  if s.flashPoints ~= points or s.buyLook <= 0 then
+    s.flashPoints, s.buyLook = points, BUY_EVERY
+    s.canBuy = points > 0 and canBuy()
+  end
+  setFlashing(s.canBuy == true)
+  arrowsUpdate()
 end
 
 function experience.storeButton()

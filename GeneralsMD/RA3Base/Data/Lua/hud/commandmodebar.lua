@@ -17,6 +17,7 @@
 -- commandmodebar.button(name) -> the button clip (tests).
 
 local ui = require("ui")
+local helpbox = require("hud.helpbox")   -- (E225 12-11, UI-1) the buttons' help boxes
 
 local commandmodebar = {}
 
@@ -24,6 +25,16 @@ local BUTTONS = {
   { name = "repairButton", image = "RepairButton", mode = "repair" },
   { name = "sellButton", image = "SellButton", mode = "sell" },
   { name = "pauseButton", image = "ObjectivesButton" },
+}
+
+-- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 7; UI6-12 "sell / repair") the buttons' boxes: the data's MouseOverHelp
+-- (Data/UI/Mouse/Settings.xml: UIMouseTacticalToggleRepairModeButton, UIMouseTacticalSellModeButton, the mission menu's PauseButton;
+-- E2), their hot keys (UIMouseHUDElementHotKeyGate: RepairButton ToggleRepairMode, SellButton SellMode; E2); at the bar's helpSite
+-- (top right, E2)
+local HELP = {
+  repairButton = { "NAME:RepairMode", "DESC:RepairMode", "ToggleRepairMode" },
+  sellButton = { "NAME:SellMode", "DESC:SellMode", "SellMode" },
+  pauseButton = { "NAME:PauseButton", "DESC:PauseButton" },
 }
 
 local s = nil
@@ -182,10 +193,21 @@ function commandmodebar.attach(stage, skin, faction, onObjectives)
       b.hit = buttonStage:attach("RA3CommandModeButtonClip", "clip")
       local listen = b.hit or clip
       listen:on("enter", function()
+        local h = HELP[def.name]   -- (E225 12-11)
+        if h then
+          helpbox.enter(listen, function()
+            local spec = s and helpbox.panelSpec(h[1], h[2], h[3])
+            if spec then
+              spec.anchor = helpbox.siteAnchor(s.stage:child("helpSite"))
+            end
+            return spec
+          end)
+        end
         b.over = true
         show(b)
       end)
       listen:on("leave", function()
+        helpbox.leave(listen)   -- (E225 12-11)
         b.over = false
         show(b)
       end)

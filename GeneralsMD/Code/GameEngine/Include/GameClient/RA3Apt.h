@@ -201,6 +201,13 @@ struct RA3AptObject
 	/// OpenCNC (E182 12-07, the interface package) an edit text: how tall its text came out when last drawn (its lines wrapped, the
 	/// gutter's 2 above and below with it), in its own units; -1: not drawn yet (hud/helpbox.lua sizes its blocks by it)
 	mutable float textHeight = -1;
+	/// OpenCNC (E225 12-11, UI-1) an edit text: how wide its text came out when last drawn, in its own units (no gutter); -1: not
+	/// drawn yet (hud/helpbox.lua puts a title's hot key after it, as the help box's CommandHelpTitle does)
+	mutable float textWidth = -1;
+	/// OpenCNC (E225 12-11, UI-1: UI6-16, the playtest 12-09 issues 9 / 12) a script's: while disabled it still gets the mouse's
+	/// enter and leave (not its press, click or right click; its look stays the script's): the original's help box over a grey
+	/// button (Q9, Q12, E3). GGC_RA3_APT_HOVER_DISABLED_OLD=1: not used (a disabled object gets no mouse, as before)
+	bool hoverDisabled = false;
 	/// (R7.7) a line a script drew over what an object shows (a graph's: drawLine)
 	struct Line
 	{

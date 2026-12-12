@@ -15,6 +15,7 @@
 -- techstore.chosen(), techstore.confirmButton(); and the screen controller's onShow, onUpdate, onKey, onHide.
 
 local ui = require("ui")
+local helpbox = require("hud.helpbox")   -- (E225 12-11, UI-1: issue 37) the store's own help box
 
 local techstore = {}
 
@@ -132,6 +133,13 @@ end
 function techstore.onShow(screen, args)
   args = args or {}
   s = { screen = screen, buttons = {}, chosen = nil }
+  -- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 37, Q37) the store's own help box: its movie loads HelpBox.swf into its root's
+  -- helpBox (depth 163, over the dialog; GetHelpBox: igm_PlayerTechStoreDialog, E2); the HUD's gives way to it until the store
+  -- closes (helpbox.over / back); the store's stage 1024 x 768 (its movie's, E2)
+  local helpStage = screen:child("helpBox")
+  if helpStage and helpStage:loadMovie("helpbox") then
+    s.help = helpbox.over(helpStage, 1024, 768)
+  end
   local dialog = screen:child("dialog")
   if not dialog then
     return
@@ -183,6 +191,20 @@ function techstore.onShow(screen, args)
               choose(name)
             end
           end)
+          -- (E225 12-11, UI-1: issue 37, Q37) its box: the protocol's button (title, type, description; the band at None: Q37,
+          -- E3), its top left at the row's helpSite (top left, E2: right of the row, level with its top)
+          clip:on("enter", function()
+            helpbox.enter(clip, function()
+              local spec = helpbox.commandSpec(game.protocolButton(name), "None")
+              if spec then
+                spec.anchor = helpbox.siteAnchor(row and row:child("helpSite"))
+              end
+              return spec
+            end)
+          end)
+          clip:on("leave", function()
+            helpbox.leave(clip)
+          end)
         else
           clip.visible = false
         end
@@ -209,6 +231,9 @@ function techstore.onKey(screen, key, down)
 end
 
 function techstore.onHide(screen)
+  if s and s.help then
+    helpbox.back()   -- (E225 12-11) the HUD's box again
+  end
   s = nil
 end
 

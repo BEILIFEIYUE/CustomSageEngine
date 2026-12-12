@@ -27,6 +27,20 @@
 -- while it shows); helpbox.hide(). Specs: helpbox.objectSpec(template, opts), helpbox.commandSpec(button, category),
 -- helpbox.meterSpec(); anchor = helpbox.siteAnchor(site) / helpbox.besideAnchor(obj). For tests: helpbox.shown() -> the spec
 -- shown (nil: none), helpbox.blocks() -> the exports shown, in order, helpbox.box() -> the box.
+--
+-- OpenCNC (E225 12-11, UI-1 "the help box": the playtest 12-09 issues 5, 6, 7, 9, 12, 16, 17, 37, 38; diag/e225; the game's own
+-- movies = EA's listings (HelpBox.tac ...), E2; the user's screenshots 12-09, E3):
+--   the box at its site as the movie's AlignVertically / AlignHorizontally put it, by the site's own vertAlignment /
+--     horzAlignment (its construct event: site:params()): the selection panel's portraitHelpSite / helpSite0 bottom right (Q5),
+--     the build list's buttonHelpSite, the bar's tabHelpSite / subTabHelpSite, the command mode bar's and the power meter's
+--     top right, the protocol store's rows' top left (Q37), the experience panel's bottom left (issue 5; UI6-2's corner gone);
+--   an ability's title band in its kind's colour, the kind's line under it (CommandHelpDescription at its kind:
+--     $UNITABILITYCATEGORY:<kind>), its hot key after the title ("(F)": TOOLTIP:HotKeyNameFormat, the player's key) (Q16);
+--   the panels' own boxes: helpbox.panelSpec (a tab, a sub-tab, sell / repair / the mission menu, the protocol store's button:
+--     the data's MouseOverHelp, its hot key: Q7); an upgrade already had: HelpAcquireHint in green under its title, no cost
+--     (Q9); a grey button's box (RA3Apt's hoverDisabled: Q9 / Q12, UI6-16);
+--   a dialog's own box: helpbox.over(stage, w, h) / helpbox.back() (the protocol store loads its own: Q37).
+-- Chinese broken between characters (issues 6 / 17: the box's height then follows the text) is the renderer's (RA3AptRender.cpp).
 
 local ui = require("ui")
 
@@ -45,14 +59,27 @@ local TIME_X = 62            -- HelpBuildTime beside HelpCost (05: its clock 101
 local LINE = 14              -- a line of 12-unit text (05: 21 pixels apart)
 local TEXT_EXTRA = 2         -- a text block over its lines
 local METER = 52
-local BOTTOM = 1             -- under the last block
+-- (E225 12-11 phase B: the pictures' last line on the frame) the box's bottom margin as HelpBox's contentBottomMargin: its height
+-- 20 less contentSizer's bottom (1 + 14) = 5 with the frame's line (E2; was 1 + the frame, E182's STAND-IN)
+local BOTTOM = 4             -- under the last block, above the frame's line
 local EDGE = 2               -- from the window's edge
 local STAGE_W, STAGE_H = 1365, 768
 
 local TITLE_BAND = 0x224656  -- (the title's band on every screenshot: 34, 70, 86; the movie's is black, its script colours it)
 local CANT_AFFORD = 0xFF0000 -- (04: the cost in red while the money is short)
+-- OpenCNC (E225 12-11, UI-1) an ability's title band by its kind (Q16-1 Toggle (192, 92, 0), Q16-2 Instant (11, 137, 23): E3) =
+-- the colour of its kind's line in the movie (CommandHelpDescription's characters 53 / 55 / 57: 0x0C8A18, 0xC15D00, 0xA60203, E2;
+-- what colours the band is not in the movie: the engine's, E0); Targeted the same way: STAND-IN (no screenshot yet)
+local CATEGORY_BAND = { Instant = 0x0C8A18, Toggle = 0xC15D00, Targeted = 0xA60203 }
+local CATEGORY_LINE = 17.7   -- CommandHelpDescription at a kind: its text moved from 1 to 18.7, the kind's line over it (E2)
+local ACQUIRED, NOT_ACQUIRED = 0x00FF00, 0xFFFF00   -- HelpAcquireHint's acquiredTextColor / notAcquiredTextColor (E2; Q9 green)
+-- a title's hot key: hotKeyText's x = titleText.field's x (4) + its width (autoSize: the text's + 4) + spacing (hotKeyText's 109.95
+-- less titleText's right, 100: 9.95), as CommandHelpTitle's / UnitTitle's script puts it (E2; Q16-1: 18 units after the text, E3)
+local HOTKEY_FIELD_X, HOTKEY_GUTTERS, HOTKEY_SPACING = 4, 4, 9.95
+local TITLE_LETTER = { wide = 14, narrow = 7 }   -- a title not drawn yet: its width counted (STAND-IN, the next frame has it)
 
 local s = nil
+local under = nil   -- (E225 12-11) the box given way to a dialog's own (helpbox.over), back with helpbox.back()
 
 local function atDepth(obj, depth)
   for _, c in ipairs(obj:children()) do
@@ -82,7 +109,7 @@ local function delay()
   return tonumber(v) or 0
 end
 
-function helpbox.attach(stage)
+function helpbox.attach(stage, stageW, stageH)   -- (E225 12-11: its movie's stage, the HUD's when not given)
   s = nil
   local box = stage and stage:child("box")
   if not box then
@@ -91,7 +118,7 @@ function helpbox.attach(stage)
   s = { stage = stage, box = box, content = box:child("contentStage"), background = box:child("background"),
         frames = { top = box:child("frameTop"), left = box:child("frameLeft"), right = box:child("frameRight"),
                    bottom = box:child("frameBottom") },
-        blocks = {}, clock = 0 }
+        blocks = {}, clock = 0, W = stageW or STAGE_W, H = stageH or STAGE_H }   -- (E225 12-11: W, H)
   if not s.content then
     s = nil
     return false
@@ -116,6 +143,29 @@ function helpbox.detach()
     helpbox.hide()
   end
   s = nil
+  under = nil   -- (E225 12-11)
+end
+
+-- OpenCNC (E225 12-11, UI-1: issue 37, Q37) a dialog's own box (its movie loaded into the dialog's helpBox, over the dialog: the
+-- protocol store, igm_PlayerTechStoreDialog's GetHelpBox, E2) used instead of the HUD's until helpbox.back(); the HUD's hidden
+function helpbox.over(stage, stageW, stageH)
+  if s then
+    helpbox.hide()
+  end
+  local keep = s
+  if not helpbox.attach(stage, stageW, stageH) then
+    s = keep
+    return false
+  end
+  under = keep
+  return true
+end
+
+function helpbox.back()
+  if s then
+    helpbox.hide()
+  end
+  s, under = under, nil
 end
 
 local function clear()
@@ -186,16 +236,17 @@ local function textBlock(export, frame, text, color)
     local h = b.field and b.field.textHeight
     if h and h > 0 then
       local W, H = ui.viewport()
-      local k = math.min(W / STAGE_W, H / STAGE_H)
+      local k = math.min(W / s.W, H / s.H)   -- (E225 12-11: its movie's stage)
       if k > 0 then
         return math.ceil(h / k)
       end
     end
     return linesOf(b.field, b.text) * LINE + TEXT_EXTRA
   end
+  return b   -- (E225 12-11: the block, for its kind's line)
 end
 
-local function titleBlock(export, frame, text, width)
+local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E225 12-11: hotKey, bandColor)
   local b = add(export, "b" .. (#s.blocks + 1))
   if not b then
     return
@@ -203,13 +254,33 @@ local function titleBlock(export, frame, text, width)
   b.object:gotoAndStop(frame)
   local mc = b.object:child("textMC")
   if mc then
-    mc:gotoAndStop("_noHotKey")
+    -- (E225 12-11, UI-1: Q7 / Q16) its hot key shown when it has one ("_noHotKey": the script's HideHotKeyText)
+    mc:gotoAndStop(hotKey and 1 or "_noHotKey")
   end
   setText(find(b.object, "textMC.titleText.field"), text)
+  -- OpenCNC (E225 12-11, UI-1: Q7 / Q16) the hot key after the title as drawn (b.place, each layout: the script's spacing)
+  if hotKey and mc then
+    local title, hot = find(b.object, "textMC.titleText.field"), mc:child("hotKeyText")
+    setText(find(b.object, "textMC.hotKeyText.field"), hotKey)
+    b.place = function()
+      if not hot or not hot.alive then
+        return
+      end
+      local w = title and title.textWidth
+      if not w or w <= 0 then
+        w = 0
+        for _, c in utf8.codes(text or "") do
+          w = w + (c >= 0x2E80 and TITLE_LETTER.wide or TITLE_LETTER.narrow)
+        end
+      end
+      local tt = mc:child("titleText")
+      hot.x = (tt and tt.x or 0) + HOTKEY_FIELD_X + w + HOTKEY_GUTTERS + HOTKEY_SPACING
+    end
+  end
   local band = b.object:child("background")
   if band then
     band.scaleX = width / 100
-    band.color = TITLE_BAND
+    band.color = bandColor or TITLE_BAND   -- (E225 12-11: an ability's by its kind, Q16)
   end
   b.height = function()
     return TITLE
@@ -298,6 +369,25 @@ local function meterBlock(spec)
   end
 end
 
+-- OpenCNC (E225 12-11, UI-1: Q16 / Q42) an ability's description at its kind's frame: the kind's line over it in the kind's colour
+-- (the movie's; its text $UNITABILITYCATEGORY:<kind>, which the line's own script set: done here); None: no line (Q7, Q37)
+local function commandDescription(spec)
+  local category = spec.category or "None"
+  local b = textBlock("CommandHelpDescription", category, spec.description)
+  if not b or category == "None" then
+    return
+  end
+  local line = atDepth(b.object, 3)
+  local field = line and line:child("field")
+  if field and field.kind == "text" then
+    setText(field, ui.string("UNITABILITYCATEGORY:" .. category) or category)
+  end
+  local height = b.height
+  b.height = function()
+    return CATEGORY_LINE + height()
+  end
+end
+
 -- the blocks of a spec, made anew
 local function build(spec)
   clear()
@@ -305,11 +395,17 @@ local function build(spec)
   if spec.kind == "meter" then
     meterBlock(spec)
   elseif spec.kind == "command" then
-    titleBlock("CommandHelpTitle", spec.category or "None", spec.title, inner)
+    titleBlock("CommandHelpTitle", spec.category or "None", spec.title, inner, spec.hotKey,
+               CATEGORY_BAND[spec.category or "None"])   -- (E225 12-11)
   else
-    titleBlock("UnitTitle", "NotAmphibious", spec.title, inner)
+    titleBlock("UnitTitle", "NotAmphibious", spec.title, inner, spec.hotKey)   -- (E225 12-11)
   end
   if spec.kind ~= "meter" then
+    -- (E225 12-11, UI-1: issue 9, Q9) an upgrade already had: "already purchased" in green under its title (HelpAcquireHint:
+    -- CommandHelpTitle + HelpAcquireHint first, help47 2.1, E1; its colours E2); acquired false: yellow (not used yet)
+    if spec.acquired ~= nil and spec.acquiredText then
+      textBlock("HelpAcquireHint", nil, spec.acquiredText, spec.acquired and ACQUIRED or NOT_ACQUIRED)
+    end
     if spec.prereqs and #spec.prereqs > 0 then
       prereqBlock(spec)
     elseif spec.cost then
@@ -320,7 +416,7 @@ local function build(spec)
     end
     if spec.description then
       if spec.kind == "command" then
-        textBlock("CommandHelpDescription", "None", spec.description)
+        commandDescription(spec)   -- (E225 12-11: at its kind, Q16)
       else
         textBlock("UnitDescription", "NotAmphibious", spec.description)
       end
@@ -335,6 +431,9 @@ end
 local function layout(spec)
   local y, last = 0, 0
   for _, b in ipairs(s.blocks) do
+    if b.place then
+      b.place()   -- (E225 12-11: a title's hot key after its text as drawn)
+    end
     if b.beside then
       b.object.x, b.object.y = b.x, last
     else
@@ -367,14 +466,20 @@ end
 -- the box at its anchor (window pixels: { x, y, corner = "topRight" | "topLeft" }), inside the window
 local function place(w, h, anchor)
   local W, H = ui.viewport()
-  local k = math.min(W / STAGE_W, H / STAGE_H)
+  local k = math.min(W / s.W, H / s.H)   -- (E225 12-11: its movie's stage)
   if k <= 0 then
     return
   end
-  local ox, oy = (W - STAGE_W * k) / 2, (H - STAGE_H * k) / 2
+  local ox, oy = (W - s.W * k) / 2, (H - s.H * k) / 2
   local ax, ay = (anchor.x - ox) / k, (anchor.y - oy) / k
-  local x = anchor.corner == "topLeft" and ax or ax - w
-  local y = ay
+  -- (E225 12-11, UI-1: issue 5, Q5) as HelpBox's AlignHorizontally / AlignVertically (E2): left: its left at the site, right: its
+  -- right, else its middle; top: its top, bottom: its bottom, else its middle (an anchor without them: its corner, as before)
+  local horz, vert = anchor.horz, anchor.vert
+  if not horz then
+    horz, vert = anchor.corner == "topLeft" and "left" or "right", "top"
+  end
+  local x = horz == "left" and ax or horz == "right" and ax - w or ax - w / 2
+  local y = vert == "top" and ay or vert == "bottom" and ay - h or ay - h / 2
   local minX, maxX = -ox / k + EDGE, (W - ox) / k - EDGE
   local minY, maxY = -oy / k + EDGE, (H - oy) / k - EDGE
   x = math.max(minX, math.min(x, maxX - w))
@@ -385,7 +490,7 @@ end
 local function keyOf(spec)
   local parts = { spec.kind or "", spec.title or "", spec.category or "", tostring(spec.cost), tostring(spec.afford),
                   tostring(spec.time), spec.type or "", spec.description or "", spec.hint or "", tostring(spec.production),
-                  tostring(spec.consumption) }
+                  tostring(spec.consumption), spec.hotKey or "", tostring(spec.acquired), spec.acquiredText or "" }   -- (E225)
   for _, p in ipairs(spec.prereqs or {}) do
     parts[#parts + 1] = (p.text or "") .. (p.met and "+" or "-")
   end
@@ -472,20 +577,25 @@ local function origin(obj)
     o = p
   end
   local W, H = ui.viewport()
-  local k = math.min(W / STAGE_W, H / STAGE_H)
-  return (W - STAGE_W * k) / 2 + x * k, (H - STAGE_H * k) / 2 + y * k
+  local SW, SH = s and s.W or STAGE_W, s and s.H or STAGE_H   -- (E225 12-11: its movie's stage)
+  local k = math.min(W / SW, H / SH)
+  return (W - SW * k) / 2 + x * k, (H - SH * k) / 2 + y * k
 end
 
 function helpbox.siteAnchor(site, y)
   if not site or not site.alive then
     return nil
   end
+  -- (E225 12-11, UI-1: issue 5) the site's own alignment (its construct event: vertAlignment / horzAlignment; E2), top right
+  -- when it has none (as before)
+  local p = site:params() or {}
+  local horz, vert = p.horzAlignment or "right", p.vertAlignment or "top"
   local x0, y0, x1, y1 = site:bounds()
   if not x0 then
     local ox, oy = origin(site)
-    return { x = ox, y = y or oy, corner = "topRight" }
+    return { x = ox, y = y or oy, corner = "topRight", horz = horz, vert = vert }   -- (E225 12-11: horz, vert)
   end
-  return { x = (x0 + x1) / 2, y = y or (y0 + y1) / 2, corner = "topRight" }
+  return { x = (x0 + x1) / 2, y = y or (y0 + y1) / 2, corner = "topRight", horz = horz, vert = vert }   -- (E225 12-11)
 end
 
 -- beside an object of the window (the protocol bar's buttons: right of it, at its top; STAND-IN, E0)
@@ -536,7 +646,12 @@ function helpbox.upgradeSpec(cmd)
   end
   local spec = { kind = "object", title = str(cmd.title) or cmd.name, type = str(cmd.typeDescription),
                  description = str(cmd.description) }
-  if cmd.cost then
+  -- (E225 12-11, UI-1: issue 9, Q9) one already had: "already purchased" (TOOLTIP:AlreadyPurchaseHeading) in green, no cost
+  if cmd.why == "already had" then
+    spec.acquired = true
+    spec.acquiredText = ui.string("TOOLTIP:AlreadyPurchaseHeading") or "Already Purchased"
+  end
+  if cmd.cost and cmd.why ~= "already had" then   -- (E225 12-11: was cmd.cost)
     spec.cost = cmd.cost
     local p = me()
     spec.afford = not p or (p.money or 0) >= cmd.cost
@@ -546,12 +661,40 @@ function helpbox.upgradeSpec(cmd)
 end
 
 -- an ability's or a protocol's button (game.abilities' / game.powerButton's: title, description, typeDescription), its kind
-function helpbox.commandSpec(button, category)
+function helpbox.commandSpec(button, category, hotKeySlot)   -- (E225 12-11: hotKeySlot, Q16)
   if not button then
     return nil
   end
   return { kind = "command", title = str(button.title), category = category or "None", type = str(button.typeDescription),
-           description = str(button.description) }
+           description = str(button.description), hotKey = hotKeySlot and helpbox.hotKeyText(hotKeySlot) or nil }
+end
+
+-- OpenCNC (E225 12-11, UI-1: Q7 / Q16) a hot key as the box shows it: TOOLTIP:HotKeyNameFormat ("(%s)") with the player's key of the
+-- slot (game.hotKeys; its modifiers "Ctrl+", "Alt+", "Shift+": STAND-IN, E0); nil when the slot has none
+function helpbox.hotKeyText(slot)
+  if not slot or not game.hotKeys then
+    return nil
+  end
+  for _, b in ipairs(game.hotKeys()) do
+    if b.slot == slot and b.assigned ~= false and b.key and b.key ~= "" then
+      local key = (b.ctrl and "Ctrl+" or "") .. (b.alt and "Alt+" or "") .. (b.shift and "Shift+" or "") .. b.key:gsub("^KEY_", "")
+      local format = ui.string("TOOLTIP:HotKeyNameFormat") or "(%s)"
+      local text = format:gsub("%%l?s", function()
+        return key
+      end, 1)
+      return text
+    end
+  end
+  return nil
+end
+
+-- OpenCNC (E225 12-11, UI-1: issue 7, Q7) a panel element's box (a tab, a sub-tab, the sell / repair / mission menu buttons, the
+-- protocol store's button: the data's MouseOverHelp, Data/UI/Mouse/Settings.xml, E2): CommandHelpTitle and CommandHelpDescription
+-- at None (the band 0x224656, the text white: Q7, E3; which of the movie's title exports the original takes there: E0, they look
+-- the same at None), its hot key when the data maps one to it (UIMouseHUDElementHotKeyGate: the tabs', sell, repair, the store's)
+function helpbox.panelSpec(titleKey, descriptionKey, hotKeySlot)
+  return { kind = "command", category = "None", title = str(titleKey), description = str(descriptionKey),
+           hotKey = hotKeySlot and helpbox.hotKeyText(hotKeySlot) or nil }
 end
 
 function helpbox.meterSpec()
@@ -577,6 +720,11 @@ end
 
 function helpbox.box()
   return s and s.box
+end
+
+-- (E225 12-11, tests) whether a dialog's own box is the one used (helpbox.over)
+function helpbox.dialog()
+  return s ~= nil and under ~= nil
 end
 
 -- the texts shown, by block (tests): { export, text }

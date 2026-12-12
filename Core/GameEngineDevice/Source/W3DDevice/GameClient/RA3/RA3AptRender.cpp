@@ -57,6 +57,131 @@
 namespace
 {
 
+/// OpenCNC (E225 12-11, UI-1: the playtest 12-09 issues 6 / 17) a wrapped field's text with Chinese or Japanese in it, broken into
+/// lines as the original's (the user's screenshots 12-09 Q5,6, Q9, Q12, Q16, Q37: E3): between any two of those characters, as
+/// many as the field's width takes (the font's own spacing: DisplayString::getWidth, which Render2DSentenceClass places them by,
+/// its line full at >= the width as its word wrap's); a closing mark never starts a line: the character before it goes down
+/// with it (Q9: a line of 15, then its last character and the full stop after it), an opening mark never ends one
+/// (STAND-IN, the usual rule: only the full stop seen); words of other
+/// letters at spaces, as the renderer's word wrap did (a word longer than the line left whole, as before).
+/// GGC_RA3_APT_CJK_WRAP_OLD=1: as before (spaces only: such a text one line, out of its field)
+bool ra3CjkWrapOn()
+{
+	static const bool old = getenv("GGC_RA3_APT_CJK_WRAP_OLD") && getenv("GGC_RA3_APT_CJK_WRAP_OLD")[0] == '1';
+	return !old;
+}
+
+bool ra3Cjk(WideChar c)
+{
+	return (c >= 0x2E80 && c <= 0x2FFF) || (c >= 0x3000 && c <= 0x31FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF)
+		|| (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF);
+}
+
+bool ra3NoLineStart(WideChar c)
+{
+	static const WideChar marks[] = {0x3001, 0x3002, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF01, 0xFF1F, 0xFF09, 0x300D, 0x300F, 0x3011,
+									 0x300B, 0x3009, 0x3015, 0x3017, 0x3019, 0x301B, 0xFF5E, 0x30FC, 0x30FB, 0};
+	for (const WideChar *m = marks; *m; ++m)
+		if (*m == c)
+			return true;
+	return false;
+}
+
+bool ra3NoLineEnd(WideChar c)
+{
+	static const WideChar marks[] = {0xFF08, 0x300C, 0x300E, 0x3010, 0x300A, 0x3008, 0x3014, 0};
+	for (const WideChar *m = marks; *m; ++m)
+		if (*m == c)
+			return true;
+	return false;
+}
+
+bool ra3HasCjk(const UnicodeString &text)
+{
+	for (const WideChar *p = text.str(); p && *p; ++p)
+		if (ra3Cjk(*p))
+			return true;
+	return false;
+}
+
+/// the text with its line breaks ('\n') where the lines end; measure: a display string of the field's font holding the text
+UnicodeString ra3CjkLines(DisplayString &measure, const UnicodeString &text, int width)
+{
+	const int n = text.getLength();
+	if (n <= 0 || n > 4000 || width <= 0)
+		return text;
+	const WideChar *p = text.str();
+	std::vector<int> at(n + 1, 0);	// the width of the first k characters
+	for (int k = 1; k <= n; ++k)
+		at[k] = measure.getWidth(k);
+	std::vector<WideChar> out;
+	out.reserve(n + n / 8 + 2);
+	int lineW = 0, units = 0;		// the line's width and units so far
+	int prevI = -1, prevJ = -1;		// the last unit put on the line
+	for (int i = 0; i < n;)
+	{
+		const WideChar c = p[i];
+		if (c == L'\n')
+		{
+			out.push_back(c);
+			lineW = units = 0;
+			prevI = prevJ = -1;
+			++i;
+			continue;
+		}
+		if (c == L' ')
+		{
+			const int w = at[i + 1] - at[i];
+			if (units > 0 && lineW + w < width)
+			{
+				out.push_back(c);
+				lineW += w;
+			}
+			else if (units > 0)
+			{
+				out.push_back(L'\n');	// (the line full at a space: it ends there, the space goes)
+				lineW = units = 0;
+				prevI = prevJ = -1;
+			}
+			++i;
+			continue;
+		}
+		// a unit: one Chinese / Japanese character, or a word of other letters (up to a space, a line's end or such a character)
+		int j = i + 1;
+		if (!ra3Cjk(c))
+			while (j < n && p[j] != L' ' && p[j] != L'\n' && !ra3Cjk(p[j]))
+				++j;
+		const int w = at[j] - at[i];
+		if (units > 0 && lineW + w >= width)
+		{
+			const bool single = prevI >= 0 && prevJ == prevI + 1 && ra3Cjk(p[prevI]) && !out.empty() && out.back() == p[prevI];
+			if (single && units > 1 && ((ra3NoLineStart(c) && !ra3NoLineStart(p[prevI])) || ra3NoLineEnd(p[prevI])))
+			{
+				// (the character before goes down with this one)
+				out.back() = L'\n';
+				out.push_back(p[prevI]);
+				lineW = at[prevJ] - at[prevI];
+				units = 1;
+			}
+			else
+			{
+				while (!out.empty() && out.back() == L' ')
+					out.pop_back();
+				out.push_back(L'\n');
+				lineW = units = 0;
+			}
+		}
+		out.insert(out.end(), p + i, p + j);
+		lineW += w;
+		++units;
+		prevI = i;
+		prevJ = j;
+		i = j;
+	}
+	out.push_back(0);
+	return UnicodeString(out.data());
+}
+
 /// a vertex as the backend takes it: window pixels (XYZRHW), D3D colour (ARGB), texture coordinates
 struct GpuVertex
 {
@@ -491,6 +616,15 @@ public:
 			if (wrapWidth > 0)
 				t.string->setWordWrap(wrapWidth);
 			t.string->setText(text);
+			// OpenCNC (E225 12-11, UI-1: issues 6 / 17) Chinese / Japanese broken between their characters (ra3CjkLines; the
+			// string holds the text unbroken first: its widths); GGC_RA3_APT_CJK_WRAP_OLD=1: as before
+			if (wrapWidth > 0 && ra3CjkWrapOn() && ra3HasCjk(text))
+			{
+				t.broken = true;
+				if (align == 2)
+					t.string->setWordWrapCentered(TRUE);	// (a centred field: each line centred, as Render2DSentenceClass does)
+				t.string->setText(ra3CjkLines(*t.string, text, wrapWidth));
+			}
 			it = m_texts.insert(std::make_pair(k, t)).first;
 		}
 		it->second.used = m_frame;
@@ -505,7 +639,15 @@ public:
 		}
 		// (R10.7: the rectangle is inside the field's gutter already)
 		float x = x0;
-		const float textWidth = static_cast<float>(s->getWidth());
+		// OpenCNC (E225 12-11, UI-1 phase B: a centred message box's Chinese text went off the window) a text broken into lines here:
+		// its widest line's width (its lines centred in it), not all its letters' in one line (was: const, getWidth only)
+		float textWidth = static_cast<float>(s->getWidth());
+		if (it->second.broken)
+		{
+			Int brokenW = 0, brokenH = 0;
+			s->getSize(&brokenW, &brokenH);
+			textWidth = static_cast<float>(brokenW);
+		}
 		if (align == 1)
 			x = x1 - textWidth;
 		else if (align == 2)
@@ -558,6 +700,7 @@ private:
 	{
 		DisplayString *string = nullptr;
 		unsigned used = 0;
+		bool broken = false;	// OpenCNC (E225 12-11, UI-1) its lines broken here (ra3CjkLines)
 	};
 
 	const Atlas &atlas(const Sage::Asset *a)

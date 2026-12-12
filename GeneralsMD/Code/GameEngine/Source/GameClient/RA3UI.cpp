@@ -346,6 +346,17 @@ int objectIndex(lua_State *L)
 		else
 			lua_pushnil(L);
 	}
+	// OpenCNC (E225 12-11, UI-1) an edit text's textWidth: how wide its text came out when last drawn (read only; nil: not drawn
+	// yet); hoverDisabled: a script's, the mouse's enter and leave while disabled (RA3AptObject::hoverDisabled)
+	else if (strcmp(key, "textWidth") == 0)
+	{
+		if (o->textWidth >= 0)
+			lua_pushnumber(L, o->textWidth);
+		else
+			lua_pushnil(L);
+	}
+	else if (strcmp(key, "hoverDisabled") == 0)
+		lua_pushboolean(L, o->hoverDisabled);
 	else if (strcmp(key, "fontHeight") == 0)
 	{
 		if (o->fontHeight > 0)
@@ -474,6 +485,8 @@ int objectNewIndex(lua_State *L)
 		o->visible = lua_toboolean(L, 3) != 0;
 	else if (strcmp(key, "enabled") == 0)
 		o->enabled = lua_toboolean(L, 3) != 0;
+	else if (strcmp(key, "hoverDisabled") == 0)	// (E225 12-11, UI-1: UI6-16)
+		o->hoverDisabled = lua_toboolean(L, 3) != 0;
 	else if (strcmp(key, "name") == 0)
 		o->name = luaL_checkstring(L, 3);
 	else if (strcmp(key, "image") == 0)

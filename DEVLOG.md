@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 提示框（E225 ui1，施工次序第三轮 UI-1；试玩 12-09 第 5、6、7、9、12、16、17、37、38 条，UI6-2 / UI6-12 / UI6-16）：框按定位点自己的对齐方式放、中文按字折行、技能框按类别着色带类别行和热键、页签等面板和协议商店有说明框、灰按钮照样出框、已买升级出绿字"已购买"、商店按钮有点数时闪
+- **现象**：(5) 选中面板的提示框贴在定位点右上角，原版按框底对齐、往上长（Q5）。(6 / 17) 中文说明不折行，字出框，框高只有一行（Q5 等）。(7) 页签、子页签、卖 / 修、任务菜单、协议商店按钮悬停没有说明框（Q7）。(9 / 12) 变灰的按钮（已买的升级、缺前提的建筑）悬停不出框（Q9、Q12），已买的升级也没有绿字"已购买"。(16) 技能框标题带一律深蓝，没有">> 切换模式 / >> 立即生效"那一行，没有 "(F)"（Q16-1 / Q16-2）。(37) 协议商店的按钮没有说明框（Q37）。(38) 有协议点时商店按钮不闪、上方箭头不动。
+- **原因 / 原版**（E2：用户 Apt.big 里的界面影片与 SDK 的 EA 清单逐帧一致——helpbox 50 帧、主命令栏 76、建造页 106、命令列表 1、命令模式栏 54、协议商店 76、经验面板 53；E3：用户 12-09 截图逐像素）：定位点各有对齐方式（选中面板底 + 右，建造列表 / 页签 / 子页签 / 电表 / 命令栏顶 + 右，商店每行顶 + 左，经验面板底 + 左），HelpBox 的 AlignVertically / AlignHorizontally 按它放框；技能框标题带 = 该类别彩字行的颜色（切换 0xC15D00、立即 0x0C8A18，截图各差 1），类别行文字 UNITABILITYCATEGORY:<类别>，热键位置按标题脚本的 spacing；"已购买" = HelpAcquireHint 的 acquired 色 0x00FF00；协议商店把 HelpBox.swf 装进自己的 helpBox；商店按钮 SetFlashing 让 flashyThingy 进 "_on" 并让 5 个箭头依次闪 5 轮；面板说明框的字串和热键在 Data/UI/Mouse/Settings.xml（MouseOverHelp、UIMouseHUDElementHotKeyGate）。我们：选中面板框一律右上角（UI6-2 STAND-IN）；渲染器只在空格处折行；禁用对象收不到鼠标（UI6-16）；标题带写死；面板、商店没接（UI6-12）；flashyThingy 停在 "_off" 帧。
+- **改动**（客户端，0 CRC；10 个文件 +634 −29（替换 29 行，deleted.txt 已核）；2 个客户端开关，全 = 1 时 C++ 同 HEAD；Lua 照界面包惯例不挂开关；无新内存池类；存档不变）：
+  - GGC_RA3_APT_HOVER_DISABLED_OLD（RA3Apt.h / .cpp、RA3UI.cpp）：RA3AptObject::hoverDisabled——脚本标了的对象禁用时仍收鼠标进入 / 离开，不收按下 / 点击 / 右键，外观仍是脚本设的；建造按钮、页签、子页签、技能按钮标上。
+  - GGC_RA3_APT_CJK_WRAP_OLD（RA3AptRender.cpp）：换行框里有中日文字时在字与字之间按框宽断行（字宽取字体自己的间距），闭标点不在行首（前一字随它下行），开标点不在行尾，其他字母的词仍按空格；居中的框每行居中、按最宽一行定位（标定时发现：居中的消息框断行后整段跑出窗口）；作用于全部红警界面文字（协调方 12-11 定）；不动将军共用的 W3DDisplayString / render2dsentence。
+  - 新只读属性 textWidth（RA3Apt / RA3UI）：标题画出来多宽，热键排在它后面。
+  - hud/helpbox.lua：定位点对齐（site:params()）、框底边距按影片 contentBottomMargin 5（E2，原 STAND-IN 1）、每个框自己的舞台尺寸、helpbox.over / back（对话框自己的框）、标题热键、按类别的标题带和类别行、HelpAcquireHint 绿字、panelSpec、hotKeyText；commandbar.lua（页签 / 子页签说明框）、selection.lua（技能框热键）、techstore.lua（商店自己的框）、experience.lua（SetFlashing、箭头、商店按钮说明框）、commandmodebar.lua（卖 / 修 / 任务菜单说明框）。
+- **新场景**：ui_help2（tests/game/uihelp2.lua 13 步：选中页签 / 未选页签的说明框和热键、战车工厂灰按钮的需求框、已买升级的绿字无费用、维和步兵切换类橙带 + 类别行 + 热键、警犬立即类绿带、头像框底右对齐、卖按钮、商店按钮闪和箭头、商店按钮说明框底左、商店自己的框和协议框顶左、关商店回到 HUD 的框；o 档 uihelp2old.lua：禁用对象不出框、交给框后内容照验）。
+- **标定**（HEAD 34b663b33 + 本包，对 e224sg1）：e225uk1（全库）：规则 3 g3 128 局 0 差，将军 5 个回放与 m2n / m3n / m3b 全同；全库 ax 473 d：CRC 0 变、无新红；g4 128 d：CRC 0 变、无新红。e225uk2..uk5（新场景与截图，测试脚本修正、底边距、居中断行修正；界面库场景 ui_help / ui_bars / ui_powers / ui_subpage / ui_unpack / ui_reach_dirty(_ai) / ui_chronoswap / ui_irradiate / hud_aimfix 复跑 CRC 0 变、无新红，hud_aimfix 的 18 行 HEAD 原本就红）：ui_help2 d / o 都 13 / 13 绿。
+- **截图**（改前 HEAD / 改后 / o，1920 × 1080 中文数据，对用户 12-09 截图；build/e225/pics_e225uk5，对照拼图 build/e225/sheets_pics_e225uk5）：改后的 Q5（框底对齐、"…并 / 为周围…"折行）、Q7（页签 "(E)"）、Q9（绿字"已购买"，"…全力以 / 赴。"）、Q12、Q16-1 / Q16-2（橙 / 绿带、类别行、"(F)"）、Q37（商店自己的框在行右）与原版截图逐行一致；箭头开局闪 5 轮后藏（改前停在 20 % 的"_off"帧不动）；菜单（消息框）里的长中文由一行出窗改为按字折行居中。
+- **冒烟** e225ug1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 473、g4 128、电脑局 21、br 13 d 对 h CRC 全 0 变、新红 0；新场景 ui_help2 d / o 全绿；显示包按 12-07 第 3 条只跑新场景 o 档（o = h）；加载日志新错 0。主会话 12-11 判读通过；无拆行
+- **留下**：E225-TARGETED-BAND（瞄准类标题带颜色 STAND-IN，等截图）、E225-KINSOKU（句号以外的标点规则 STAND-IN）、E225-FLASH-WHEN（商店按钮何时闪 E0）、E225-HOTKEY-MODS（带修饰键的热键写法）、E225-PANEL-EXPORT（面板框用哪个导出 E0，外观等同）、E225-TITLE-WIDTH（标题没画过的第一帧按字数估热键位置）；UI6-12 玩家名等仍未接。
+- **原版 bug**：无。
+
 ### 红警 3 · 磁力奇点（E224 squeeze，施工次序第三轮 L1（原 9-7）；R49-08 = R48C-24 / MCA-5）：每个受害者挤 15 帧，步兵原地电死，车和楼永久瘫痪、车被一步步拉向中心，效果结束放开；没有甩出，也不压死
 - **现象**：磁力奇点（MagneticSingularityEffect 的 SqueezeFlingUpdate）在我们这里是替身：每隔 DelayBetweenVictims 抓一个最近的非建筑，HELD 住往中心拉，拉到中心 kill()（NORMAL），车和步兵都死；建筑不抓；没有原版的手臂物体。
 - **原因 / 原版**：R49-08（r49_result_A-续 七，E2 + E1）：挤压记录计数是 .data 常数 CB1580 = 15（只读，E2），新记录造出当帧就派发，第 k + 14 帧到 0；到 0 时 KillFilter（步兵，侦察车 SovietScoutVehicle 除外）过 → 79EA50(TESLA, ELECTROCUTED) 当场电死，不过 → AI 命令 45（帧 0：6F0310 机器复位、来源 AI、进 42 忙态，非临时，E2）再 7AE860 永久 EMP；之后 758B60 每帧往中心拉（E1），放手 7BC460 → 758E60 清 EMP（E2）；每条记录按 ArmTemplate 造一个真物体当手臂（E1）。7DAA10 每 trunc(15 × ScanTime) × G = 3 帧扫描、774A80 / 7DA8B0 维护待吸表；7DE8E0 间隔到 0 取表头、再抽 Rand(1, trunc(15 × Delay))（E2）。本包自读构造 799A70（E2）：间隔和下次扫描初值 0，首次更新在造出后一帧。

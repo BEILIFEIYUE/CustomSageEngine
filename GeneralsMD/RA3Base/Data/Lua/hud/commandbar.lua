@@ -137,6 +137,53 @@ end
 
 -- --- the tabs --------------------------------------------------------------------------------------
 
+-- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 7, Q7; UI6-12) the tabs' and the sub-tabs' boxes: the data's MouseOverHelp
+-- (Data/UI/Mouse/Settings.xml: UIMouseTacticalSelectionRefinementTab, UIMouseTacticalBuildQueueTypeTab (by queue),
+-- UIMouseTacticalBuildQueueTab (the sub-tabs, by queue); E2), a tab's hot key (UIMouseHUDElementHotKeyGate: the tabs' SideBar..Page,
+-- E2; Q7 "(E)", E3); the box at the bar's tabHelpSite / the page's subTabHelpSite (top right, E2)
+local TAB_HELP = {
+  [0] = { "NAME:ContextualTab", "DESC:ContextualTab", "SideBarSelectionRefinementPage" },
+  { "NAME:ProductionStructureTab", "DESC:ProductionStructureTab", "SideBarMainStructurePage" },
+  { "NAME:SupportStructureTab", "DESC:SupportStructureTab", "SideBarOtherStructurePage" },
+  { "NAME:InfantryTab", "DESC:InfantryTab", "SideBarInfantryPage" },
+  { "NAME:VehicleTab", "DESC:VehicleTab", "SideBarVehiclePage" },
+  { "NAME:AircraftTab", "DESC:AircraftTab", "SideBarAircraftPage" },
+  { "NAME:NavyTab", "DESC:NavyTab", "SideBarWatercraftPage" },
+}
+local SUBTAB_HELP = {
+  { "NAME:ProductionStructureSubTab", "DESC:ProductionStructureSubTab" },
+  { "NAME:SupportStructureSubTab", "DESC:SupportStructureSubTab" },
+  { "NAME:InfantrySubTab", "DESC:InfantrySubTab" },
+  { "NAME:VehicleSubTab", "DESC:VehicleSubTab" },
+  { "NAME:AircraftSubTab", "DESC:AircraftSubTab" },
+  { "NAME:NavySubTab", "DESC:NavySubTab" },
+}
+
+local function tabHelp(k)
+  local h = TAB_HELP[k]
+  if not s or not h then
+    return nil
+  end
+  local spec = helpbox.panelSpec(h[1], h[2], h[3])
+  spec.anchor = helpbox.siteAnchor(s.root:child("tabHelpSite"))
+  return spec
+end
+
+local function subTabHelp(page)
+  local h
+  for k = 1, 6 do
+    if s and s.pages[k] == page then
+      h = SUBTAB_HELP[k]
+    end
+  end
+  if not h or not page.stage or not page.stage.alive then
+    return nil
+  end
+  local spec = helpbox.panelSpec(h[1], h[2])
+  spec.anchor = helpbox.siteAnchor(page.stage:child("subTabHelpSite"))
+  return spec
+end
+
 local function refreshTabs()
   for k = 0, 6 do
     local page = s.pages[k]
@@ -313,6 +360,16 @@ local function setSubTabs(page)
       end
       t:on("click", function()
         selectProducer(page, id)
+      end)
+      -- (E225 12-11, UI-1) its box (the selected one too: disabled, its enter and leave still)
+      t.hoverDisabled = true
+      t:on("enter", function()
+        helpbox.enter(t, function()
+          return subTabHelp(page)
+        end)
+      end)
+      t:on("leave", function()
+        helpbox.leave(t)
       end)
     end
   end
@@ -622,6 +679,8 @@ local function setSlotCount(view, n)
     b:on("click", function()
       bar.click(slot, false)
     end)
+    -- (E225 12-11, UI-1: UI6-16, the playtest 12-09 issues 9 / 12) a grey button's box too (Q9, Q12): disabled, its enter and leave
+    b.hoverDisabled = true
     b:on("rightClick", function()
       bar.click(slot, true)
     end)
@@ -754,6 +813,22 @@ local function refreshPage()
       showButton(slot, cmds[i], busy[cmds[i].name])
     end
   end
+end
+
+-- (E225 12-11, tests) a tab's box as it would show now; the first button on the page seen whose command pred(cmd) takes
+function bar.tabHelp(k)
+  return tabHelp(k)
+end
+
+function bar.findButton(pred)
+  local page = s and s.pages[s.selected]
+  local view = page and page.current and page.views[page.current]
+  for _, slot in ipairs(view and view.slots or {}) do
+    if slot.cmd and pred(slot.cmd) then
+      return slot.button, slot.cmd
+    end
+  end
+  return nil
 end
 
 -- the button of a unit or building on the page seen (nil if it is not there)
@@ -1087,6 +1162,19 @@ function bar.attach(stage, skin)
       end
     end
     page.tab = s.tabs and s.tabs:child(tostring(k))
+    -- OpenCNC (E225 12-11, UI-1: issue 7, Q7) the tab's box (the selected or empty one too: disabled, its enter and leave still)
+    if page.tab then
+      local tab = page.tab
+      tab.hoverDisabled = true
+      tab:on("enter", function()
+        helpbox.enter(tab, function()
+          return tabHelp(k)
+        end)
+      end)
+      tab:on("leave", function()
+        helpbox.leave(tab)
+      end)
+    end
     if page.tab then
       page.tab:on("click", function()
         bar.select(k)
