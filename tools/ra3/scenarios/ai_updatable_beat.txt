@@ -1,0 +1,59 @@
+# ai_updatable_beat (E230 12-12, the third cycle's L4, the computer's second small package; diag/e230/dl/s_e230.py,
+# GGC_RA3_AI_UPDATABLE_BEAT_OLD; R49-27 (1) = R46A-17 and R50-41: 8C34E0 -> 8B8ED0 -> (8970C0 the beat's powers, then) 8AD9F0, E1 + E2):
+# rules 4, the hard Soviet computer of ai_magsat_steer with the magnetic satellite (rank 1, MaxUpdatables 1) charged; the local Allied
+# player's IFVs on hold fire: v1 300 east of its yard, v3 300 west (600 from v1), each a circle of 800 (a tie: the first beam goes to
+# v3, the second to v1, e230ak2). The first beam comes down over
+# v3 about t 935 and lives 10 s; the power is charged again at t 1000, while that beam still lives, so its record (MaxUpdatables 1)
+# keeps the second use back till the record goes. The second goes at v1.
+# New: the records are updated on every beat AFTER that beat's powers: on the first beat after the beam is gone (F) the power is
+# looked at first (the record still counted: not used), then the record goes ([ra3ai] "gone on the beat (8AD9F0)" at F); the power goes
+# on the next beat, F + 15 (its order runs the frame after: the spell book not ready from then). =1 (the HEAD's): the records are
+# looked at with the power while it is ready, before the count: the record goes and the power goes on the same beat F. So the new way
+# uses it one beat (15 frames) later. GGC_RA3_AI_MAGSAT_STEER_OLD does not move these frames (the beam is steered
+# towards v1 but does not move, E230-BEAM-STILL; its lifetime is its own).
+# Process (rule 11-3): when (F and F + 15 from the [ra3ai] lines: "gone on the beat" then "uses RA3_SpecialPowerMagneticSatelliteLvl1"
+# a beat later; =1: "uses" at F, no "gone on the beat" line), the order (the power's look before the records' update in one beat).
+# e230ak2 / ak3 (logic frames; the scenario's t runs 2 behind them): the first beam alive at logic 1081, gone by F = 1096 (the beats
+# 901 + 15 n): old uses it at 1096 (not ready from logic 1097 = t 1095), new at 1111 (from logic 1112 = t 1110) (RA3_AI_POWERS=1 RA3_AI_REPORT=10).
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai p2: hard 1SovietBalanced
+faction: Allies Soviet
+0: find cy SovietConstructionYard at 0 0
+0: rankpoints 1000 enemy
+1: protocol PlayerTech_Soviet_CrushPuppies enemy
+2: protocol PlayerTech_Soviet_IrradiateTarget enemy
+3: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
+12: expect protocolpoints enemy = 0
+12: expect rank enemy = 3
+0: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
+0: spawn v3 me AlliedAntiAirVehicleTech1 near cy -300 0
+1: all stance HOLD_FIRE
+5: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+905: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
+935: expect objects MagneticSatelliteEffectLvl1 = 1
+935: find b1 MagneticSatelliteEffectLvl1 near cy -300 0
+935: expect b1 distance at 5184.1 1276.6 < 1
+970: expect v3 gone
+1000: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+1001: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+1001: expect objects MagneticSatelliteEffectLvl1 = 1
+# the first beam lives on (its record keeps the power back both ways)
+1070: expect objects MagneticSatelliteEffectLvl1 = 1
+1070: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+1079: expect objects MagneticSatelliteEffectLvl1 = 1
+1094: expect b1 gone
+# F (the first beat after it is gone): =1 uses it; new still ready (the record counted, then taken away)
+1095: ifr4old GGC_RA3_AI_UPDATABLE_BEAT_OLD expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
+1095: ifr4new GGC_RA3_AI_UPDATABLE_BEAT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+1094: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+# F + 15: used both ways
+1110: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
+1109: ifr4new GGC_RA3_AI_UPDATABLE_BEAT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+1160: expect objects MagneticSatelliteEffectLvl1 = 1
+1160: find b2 MagneticSatelliteEffectLvl1 near cy 300 0
+1160: expect b2 distance at 5784.1 1276.6 < 1
+1200: expect v1 gone
+every 15: within 900 1210 report v1 v3
+1210: quit

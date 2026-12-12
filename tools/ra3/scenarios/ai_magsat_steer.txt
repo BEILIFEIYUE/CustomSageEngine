@@ -1,0 +1,51 @@
+# ai_magsat_steer (E230 12-12, the third cycle's L4, the computer's second small package; diag/e230/dl/s_e230.py,
+# GGC_RA3_AI_MAGSAT_STEER_OLD; R49-09: 8A5AA0 / 8A58D0 / 888DD0 / 883210, E1 + E2): rules 4, a hard Soviet computer (1SovietBalanced)
+# with the magnetic satellite (rank 1, its protocols given first, as ai_magsat) charged; the local Allied player's units beside its
+# construction yard, on hold fire: an IFV v1 (AlliedAntiAirVehicleTech1, 800) 300 east of the yard, the circle the computer takes (898BF0:
+# worth 800, more than m1's 750; v1 the costliest there); a Riptide m1 (AlliedAntiInfantryVehicle, 750: a VEHICLE, not T2 / T3, so the
+# beam's filter takes it) 300 north of v1, told at t 940 to drive 1000 east. The beam (MagneticSatelliteEffectLvl1, made about t 930,
+# 10 s) comes down over v1 both ways and lifts it (gone by t 970).
+# New: on every beat (901 + 15 n) from the first after the beam is found (t 946) the computer gives the beam a move (the AI order
+# list: run the next frame), at the nearest enemy vehicle within 10000 plus 15 world units along its velocity (888DD0: the frames to
+# the next beat, 15, times its unit direction; m1 at 6 a frame: 15 ahead, not 90), none left: (0, 0, 0) (896DC0). =1 (the HEAD's): no
+# order at all. Checked here: the order taken by the beam ("remembered move": the repeated-command filter's memory of its last command,
+# from the frame after the first steering beat; =1 none); the points and the beats in the [ra3ai] "steered (8A5AA0)" lines (the
+# calibration's lead table: 15 exactly). NOT checked here (our beam does not move on any move order, DEFERRED E230-BEAM-STILL): where
+# the beam goes (those lines kept in diag/e230/scen_dropped/ai_magsat_steer_beam_lines.txt for the beam-movement item).
+# Process (rule 11-3): when (the first order the frame after the beat, logic 946 / 947 = t 944 / 945; none before), the order (v1 lifted first, then m1).
+# Expectations: ours (e230ak2 / ak3, RA3_AI_POWERS=1 RA3_AI_REPORT=10); when follows the computer's own choices and the logic stream.
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai p2: hard 1SovietBalanced
+faction: Allies Soviet
+0: find cy SovietConstructionYard at 0 0
+0: rankpoints 1000 enemy
+1: protocol PlayerTech_Soviet_CrushPuppies enemy
+2: protocol PlayerTech_Soviet_IrradiateTarget enemy
+3: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
+12: expect protocolpoints enemy = 0
+12: expect rank enemy = 3
+0: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
+0: spawn m1 me AlliedAntiInfantryVehicle near cy 300 300
+1: all stance HOLD_FIRE
+5: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+800: expect objects MagneticSatelliteEffectLvl1 = 0
+905: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
+935: expect objects MagneticSatelliteEffectLvl1 = 1
+935: find bm MagneticSatelliteEffectLvl1 near cy 300 0
+935: expect bm distance at 5784.1 1276.6 < 1
+940: m1 move near cy 1300 300
+970: expect v1 gone
+970: expect m1 alive
+# the order taken: the first steering beat is logic 946 = t 944 here (the scenario's t runs 2 behind the logic frame), its order
+# runs the next frame: none at t 944, new: a move from t 945 (logic 947), =1 never
+944: expect bm remembered none
+945: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered move
+945: ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered none
+1052: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered move
+1052: ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered none
+1060: expect m1 alive
+1100: expect objects MagneticSatelliteEffectLvl1 = 0
+every 5: within 935 1100 report bm m1
+1110: quit

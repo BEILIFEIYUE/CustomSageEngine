@@ -85,6 +85,7 @@
 #include "Common/LogicSwitch.h"    // (E132 12-01) GGC_LOGIC_ENV
 #include "GameLogic/AIPathfind.h"    // (E132 12-01) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01) the stealthed
+#include "GameLogic/PartitionManager.h"    // (E230 12-12) the beam's nearest target (FROM_BOUNDINGSPHERE_2D)
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -187,6 +188,13 @@ Bool pairShuffleNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PAIR_SHUFFLE_OLD")
 /// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1; 898BF0, E1; the +160 SpecialPowerWeapon, E2) the
 /// records' weapons no object made are imported (RA3Game::prepareMap): the magnetic satellite asks for its weapon (GGC_RA3_WEAPON_NONUGGET_OLD)
 Bool weaponNonuggetNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD")); }
+/// OpenCNC (rules 4, E230 12-12, the third cycle's L4, the computer's second small package) its switches (unset: the original's way,
+/// under rules 4 only). (R49-09: 8A5AA0 / 8A58D0 / 888DD0 / 883210 / 896DC0, E1 + E2) its magnetic satellites' beams steered on the beat
+/// as a player steers one: selected, moved to a point (GGC_RA3_AI_MAGSAT_STEER_OLD)
+Bool magsatSteerNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAGSAT_STEER_OLD")); }
+/// (R49-27 (1) = R46A-17, R50-41: 8C34E0 -> 8B8ED0 -> 8AD9F0, E1 + E2) the records updated on every beat, after its powers
+/// (GGC_RA3_AI_UPDATABLE_BEAT_OLD)
+Bool updatableBeatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_UPDATABLE_BEAT_OLD")); }
 #define UPDATABLE_LIFE_FRAMES ((UnsignedInt)90)	///< (882FF0 +0x28: (int64)(G x 15 x 6.0), G 1) an updatable that never found its object
 /// (rules 4, E149 12-05, spec E; 896F50, E1) the first of the player's living objects of that template (the registry's set 48,
 /// AI_NEEDS_PLAYER_POWER_UPDATE, whose template is the record's UpdateObject; STAND-IN: the object list's order, one another record
@@ -201,6 +209,65 @@ ObjectID updatableObjectOf(const Player *p, const ThingTemplate *t)
 	return INVALID_ID;
 }
 #define PLAYER_POWER_FRAMES_R4 ((UnsignedInt)(LOGICFRAMES_PER_SECOND))	///< (8C34E0: 15 x G original frames, G = 1: STAND-IN) how often then
+#define MAGSAT_FIND_RADIUS 10000.0f	///< (rules 4, E230 12-12; 8A58D0: Query_mid0(beam, 10000.0, 1, ...), E1) where a beam looks for a target
+
+/// (rules 4, E230 12-12, L4 AI_MAGSAT_STEER; 6FD340, E1) an object's velocity (its physics'; none: zero)
+Coord3D velocityOf(const Object *o)
+{
+	Coord3D v;
+	v.zero();
+	const PhysicsBehavior *p = o->getPhysics();
+	if (p != nullptr)
+		v = *p->getVelocity();
+	return v;
+}
+
+/// (rules 4, E230 12-12, L4 AI_MAGSAT_STEER; 888DD0: ai46 E1, its machine code E2) where a beam is sent at its target: the target's place
+/// plus its velocity's direction (3-D, unit; still: none) times the frames from now to the next beat (SkirmishAI +0x8A4 - now, an unsigned
+/// made a float: on the beat always the beat's 15, so 15 world units whatever the target's speed: the original's quirk, kept); not when it
+/// comes at the beam (that direction against the beam-to-target direction's cosine below -0.86602): its place
+Coord3D magsatLead(const Coord3D &beam, const Object *target, Real frames)
+{
+	const Coord3D &t = *target->getPosition();
+	Coord3D v = velocityOf(target);
+	const Real vv = v.z * v.z + v.y * v.y + v.x * v.x;
+	const Real vs = vv != 0.0f ? 1.0f / sqrtf(vv) : 0.0f;
+	v.x *= vs;
+	v.y *= vs;
+	v.z *= vs;
+	const Real dx = t.x - beam.x, dy = t.y - beam.y, dz = t.z - beam.z;
+	const Real dd = dz * dz + dy * dy + dx * dx;
+	const Real ds = dd != 0.0f ? 1.0f / sqrtf(dd) : 0.0f;
+	Coord3D at = t;
+	if ((dz * ds) * v.z + (dy * ds) * v.y + (ds * dx) * v.x >= -0.86602002f)
+	{
+		at.x = t.x + v.x * frames;
+		at.y = t.y + v.y * frames;
+		at.z = t.z + v.z * frames;
+	}
+	return at;
+}
+
+/// (rules 4, E230 12-12, L4 AI_MAGSAT_STEER; 896DC0: team36 E1, its machine code 896E0C..896E4A E2) where a beam with no target is sent:
+/// 10000 on along its velocity's direction (3-D, unit); a still one (each part within FLT_EPSILON of 0) to the world's origin (0, 0, 0),
+/// the point left as it was set up (the original's quirk, kept)
+Coord3D magsatOnward(const Object *beam)
+{
+	const Coord3D v = velocityOf(beam);
+	const Real e = 1.1920929e-07f;
+	Coord3D at;
+	at.zero();
+	if (v.x > e || v.x < -e || v.y > e || v.y < -e || v.z > e || v.z < -e)
+	{
+		const Real vv = v.z * v.z + v.y * v.y + v.x * v.x;
+		const Real s = vv != 0.0f ? 1.0f / sqrtf(vv) : 0.0f;
+		const Coord3D &b = *beam->getPosition();
+		at.x = b.x + v.x * s * 10000.0f;
+		at.y = b.y + v.y * s * 10000.0f;
+		at.z = b.z + v.z * s * 10000.0f;
+	}
+	return at;
+}
 
 /// (E132 12-01) 3D distance squared
 Real dist3(const Coord3D &a, const Coord3D &b)
@@ -356,6 +423,98 @@ void RA3AIPlayer::updatePowers()
 		m_nextPowers = now + (playerPowerSpotNew() ? PLAYER_POWER_FRAMES_R4 : POWER_FRAMES);    // (E132 12-01)
 		if (m_personality->usePlayerPowers)
 			usePlayerPowers();
+		// OpenCNC (rules 4, E230 12-12, the third cycle's L4 AI_UPDATABLE_BEAT: R49-27 (1) = R46A-17, r49_result_C 4 (1); R50-41,
+		// r50_result_D (cont.): 8C34E0 sets +0x8A4 = now + trunc(15 x G) and calls 8B8ED0 (its only caller), which sends this beat's powers
+		// (8B8F83 call 8970C0) and then updates the records (8B8FA6 call 8AD9F0: each one's vt+0x18 in the list's order, taken away when it
+		// says no), E1 + E2) its magnetic satellites' records are updated on the powers' beat (ours m_nextPowers), every beat, after this
+		// beat's powers (a record made now is updated now too); not with the magnetic satellite's next look while it is ready (the HEAD's:
+		// left out there, usePlayerPowers). A record: its beam found (8A5B10's state 0: 896F50, as UPDATABLE_LIFE); gone with its beam
+		// (8A5AA0's 3), never found: once more than 90 frames went by (87FDD0); GGC_RA3_AI_UPDATABLE_LIFE_OLD=1: its target gone, as there.
+		// AI_MAGSAT_STEER steers each beam held here. GGC_RA3_AI_UPDATABLE_BEAT_OLD=1: as before (the records looked at with the power);
+		// the steering (AI_MAGSAT_STEER unset) still here then, the records not taken away here
+		if (m_personality->usePlayerPowers && maxUpdatablesNew() && !m_updatables.empty() && (updatableBeatNew() || magsatSteerNew()))
+		{
+			look();
+			const Bool beat = updatableBeatNew();
+			const Bool steer = magsatSteerNew() && updatableLifeNew();
+			Object *book = TheGameLogic->findObjectByID(m_player->getRA3SpellBook());
+			for (size_t k = 0; k < m_updatables.size();)
+			{
+				Updatable &e = m_updatables[k];
+				if (updatableLifeNew() && e.controlled == INVALID_ID)
+					e.controlled = updatableObjectOf(m_player, e.updateObject);
+				if (beat)
+				{
+					Bool gone;
+					if (updatableLifeNew())
+					{
+						const Object *b = e.controlled != INVALID_ID ? TheGameLogic->findObjectByID(e.controlled) : nullptr;
+						gone = e.controlled != INVALID_ID ? (b == nullptr || b->isEffectivelyDead()) : (now - e.made > UPDATABLE_LIFE_FRAMES);
+					}
+					else
+					{
+						const Object *o = TheGameLogic->findObjectByID(e.target);
+						gone = o == nullptr || o->isEffectivelyDead();
+					}
+					if (gone)
+					{
+						if (reportFrames())
+							say("%s: the record of %s (made at %u) gone on the beat (8AD9F0)", nameOf(m_player), e.power->getName().str(),
+								(unsigned)e.made);
+						m_updatables.erase(m_updatables.begin() + k);
+						continue;
+					}
+				}
+				Object *beam = steer && e.controlled != INVALID_ID ? TheGameLogic->findObjectByID(e.controlled) : nullptr;
+				if (beam != nullptr && !beam->isEffectivelyDead() && beam->getAI() != nullptr)
+				{
+					// OpenCNC (rules 4, E230 12-12, the third cycle's L4 AI_MAGSAT_STEER: R49-09, r49_result_B (cont.) 8: 8A5AA0 (team36, E1):
+					// 8A5A10 / 8A58D0 (sm27, E1) its target, 888DD0 (ai46, E1 + E2) the point, 883210 (r37, E1 + E2: 501 the beam selected,
+					// 532 a move to the point, on the command list CE2FC0 for the next frame's first segment) or 896DC0 (no target)) the beam
+					// is steered as a player steers it: its target the nearest (Query_mid0's distance kind 1 = 2-D to the outer edge: ours
+					// FROM_BOUNDINGSPHERE_2D, STAND-IN which radii) within 10000 of the beam of the enemies (C1CBCC) it sees (C202E4:
+					// hiddenFromUs, STAND-IN as 898BF0's), not inside another, of the record's TargetObjectInclude / Exclude (8A58D0's filter
+					// from the AISpecialPowerInfo +16 / +52: kindsAllow); the first on a tie (STAND-IN the query's order: m_foes'); one
+					// effectively dead is no candidate (8A5A10 says "none" for it: STAND-IN, look() leaves them out). Sent as a move from the
+					// AI player (RA3Orders' list: run the next frame after the players' commands, CMD_FROM_PLAYER as 532; STAND-IN: no
+					// selection made). Not checked (STAND-IN): 8A58D0's SpecialPowerWeapon (+160) and its other two pointers (3 when null)
+					const RA3AI::AbilityDef *a = book != nullptr ? RA3AI::playerPowerOf(book, e.power) : nullptr;
+					Object *target = nullptr;
+					Real best = 0.0f;
+					for (const Seen *s : m_foes)
+					{
+						Object *o = s->obj;
+						if (o->isEffectivelyDead() || o->getContainedBy() != nullptr || hiddenFromUs(o) || (a != nullptr && !kindsAllow(*a, o)))
+							continue;
+						const Real d2 = ThePartitionManager->getDistanceSquared(beam, o, FROM_BOUNDINGSPHERE_2D);
+						if (d2 > MAGSAT_FIND_RADIUS * MAGSAT_FIND_RADIUS || (target != nullptr && d2 >= best))
+							continue;
+						target = o;
+						best = d2;
+					}
+					const Real frames = static_cast<Real>(m_nextPowers - now);
+					const Coord3D at = target != nullptr ? magsatLead(*beam->getPosition(), target, frames) : magsatOnward(beam);
+					e.target = target != nullptr ? target->getID() : INVALID_ID;
+					RA3Orders::aiMoveToPosition(beam->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &at, CMD_FROM_AI);
+					if (reportFrames())
+					{
+						const Coord3D &bp = *beam->getPosition();
+						if (target != nullptr)
+						{
+							const Coord3D tv = velocityOf(target);
+							say("%s: the beam %u at %.1f %.1f steered (8A5AA0): %s %u at %.1f %.1f %.1f moving %.2f %.2f %.2f, %.0f frames: to %.1f %.1f %.1f",
+								nameOf(m_player), (unsigned)beam->getID(), bp.x, bp.y, target->getTemplate()->getName().str(),
+								(unsigned)target->getID(), target->getPosition()->x, target->getPosition()->y, target->getPosition()->z, tv.x, tv.y,
+								tv.z, frames, at.x, at.y, at.z);
+						}
+						else
+							say("%s: the beam %u at %.1f %.1f sent on (896DC0): to %.1f %.1f %.1f", nameOf(m_player), (unsigned)beam->getID(), bp.x,
+								bp.y, at.x, at.y, at.z);
+					}
+				}
+				++k;
+			}
+		}
 	}
 	if (now >= m_nextRedAlert)
 	{
@@ -954,6 +1113,10 @@ void RA3AIPlayer::usePlayerPowers()
 			// OpenCNC (rules 4, E149 12-05, spec E: 896F50, E1; GGC_RA3_AI_UPDATABLE_LIFE_OLD) a record not holding its beam yet (state
 			// 0) takes the first of its player's living objects of its UpdateObject (MagneticSatelliteEffectLvl1..3: KindOf
 			// AI_NEEDS_PLAYER_POWER_UPDATE, E2; made by the spawner's death, about 30 frames after the power)
+			// OpenCNC (rules 4, E230 12-12, L4 AI_UPDATABLE_BEAT) the records are updated on every beat after its powers (updatePowers),
+			// not here; GGC_RA3_AI_UPDATABLE_BEAT_OLD=1: here, as before
+			if (!updatableBeatNew())
+			{
 			if (updatableLifeNew())
 				for (Updatable &e : m_updatables)
 					if (e.controlled == INVALID_ID)
@@ -976,6 +1139,7 @@ void RA3AIPlayer::usePlayerPowers()
 					const Object *o = TheGameLogic->findObjectByID(e.target);
 					return o == nullptr || o->isEffectivelyDead();
 				}), m_updatables.end());
+			}
 			Int going = 0;
 			for (const Updatable &e : m_updatables)
 				going += e.power == h.a->power ? 1 : 0;
