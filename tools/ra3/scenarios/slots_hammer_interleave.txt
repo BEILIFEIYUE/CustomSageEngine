@@ -27,16 +27,20 @@ timebase: 15
 8: measure g1 vs y2
 10: h1 attack y1
 10: g1 attack y2
+# (E222 12-12, 10'-b TEMP_WEAPON_DRAWS: E203-TW1, E1 + E2) under rules 4 a temporary weapon's shot draws nothing: the stream moves, h1's
+# shot frames 88 / 293 (e222dk2). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: 91 / 291, as before.
 every 15: within 10 300 report h1 g1
 100: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
 100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
 100: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 95
-100: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 91
+100: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 91
+100: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 88
 100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 90
 300: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
 300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
 300: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 290
-300: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 291
+300: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 291
+300: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 293
 300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 286
 300: expect h1 shots >= 10
 300: expect g1 shots = 10   # (not interleaved: alike in d and o)

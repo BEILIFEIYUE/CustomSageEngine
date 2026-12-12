@@ -8,6 +8,7 @@
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
 faction: Allies Soviet
+# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: ath2's shield off by 255 (e222dk3 d). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
@@ -34,7 +35,8 @@ every 30: report ath ath2 gd hm
 150: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius > 129.99
 250: expect ath2 status GENERIC_TOGGLE_STATE
 255: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
-255: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
+255: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
+255: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
 270: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
 255: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
 # (down: activated at 10, the new way on the 301st update, the frame after the old way's Duration (cal: up to 310 / 309))

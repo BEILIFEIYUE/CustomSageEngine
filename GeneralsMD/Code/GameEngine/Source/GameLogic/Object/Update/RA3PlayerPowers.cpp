@@ -2160,6 +2160,9 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::attack()
 {
+	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
+	// weapon (6FE970 makes StrafeAreaUpdate's): the temporary one fired for it here draws as before (WeaponStore::RA3StateWeaponScope)
+	const WeaponStore::RA3StateWeaponScope ra3StateWeapon;
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
 	Object *obj = getObject();
 	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
@@ -2347,6 +2350,9 @@ void RA3StrafeAreaUpdate::ra3HeadChoice(Coord3D &at, Object *&victim)
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 {
+	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
+	// weapon (6FE970 makes StrafeAreaUpdate's): the temporary one fired for it here draws as before (WeaponStore::RA3StateWeaponScope)
+	const WeaponStore::RA3StateWeaponScope ra3StateWeapon;
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
 	Object *obj = getObject();
 	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;

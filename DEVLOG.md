@@ -129,6 +129,55 @@
 
 ## 2026-11-06
 
+### 红警 3 · 抽签 / 重瞄 / 延迟伤害记录和存档（E222 draws，施工次序 10′-b（第三轮第一组 7 号）；E203-TW1 / R47B-17 / E205-DDI / R49-14 / R50-28 / R50-36 / R50T-17）：临时武器不抽签也不选接触点（技能武器除外）；换目标才重瞄、换武器组不重瞄；延迟伤害命中时整条定、第 2 帧起按原版帧发；延迟伤害进存档
+- **现象**：① 临时武器（技能 / OCL / 死亡 / 碰撞 / 场景工具的 fire）和弹体引爆每发都抽开火 / 冷却 / 换弹签，还给受害者选接触点；② 换目标时
+  原版在武器组更新开头给各槽武器重选接触点，我们要到下一发才选，POST_FIRE / PER_CLIP 在开火当场选；③ 延迟伤害（光棱、尤里子心灵爆破、
+  鬼王、帝国武士……27 把）的量、推力方向、KillFilter、抗性签都在到期那帧算，而且在 F+T 帧末就发；④ 存档不存延迟伤害。
+- **原因 / 原版**：r47 5-1 / 5-3（E1 + E2）：只有 6FE970 造的武器有状态机、抽签只在四个状态进入；R50D-61（E2）：747810 只有 9 个调用点，
+  79F930 / 79F9F0 / 790D80 一个都不调，只有技能武器 7CBA60 对受害者抽；R50D-62（E1 + E2）：75A070 的缓存在槽上、武器一次建好，换组不重抽；
+  R49-14（E1 + E2）：75B330 / 7ADC50 / 742E30 命中时把每个受害者的记录整条填好，78E560 从下一帧第 1 段起逐帧减、<0 才发，即 F+T+1；
+  t50e LD（E3）：计时 1.0 的记录 23103 命中、23105 第 1 段发、量不变；R50-36（E2）：Object::xfer 存事件表。
+- **改动**（规则 4，6 个开关，=1 同 HEAD；11 个源文件 +824 −10（替换行 10）；无新模块、无新内存池类；存档 GameLogic 12（只规则 4））：
+  - GGC_RA3_TEMP_WEAPON_DRAWS_OLD（Weapon.h / .cpp、RA3PlayerPowers.cpp、FireWeaponWhenDeadBehavior.cpp）：临时武器和引爆不抽开火 / 冷却 / 换弹签、
+    不进冷却 / 换弹；扫射（StrafeAreaUpdate）的武器是状态武器，照旧抽。
+  - GGC_RA3_REACQUIRE_ORDER_OLD（Weapon.h / .cpp、AIUpdate.cpp、WeaponSet.cpp）：AI 更新在状态机之后看目标变没变，变了各槽武器重选接触点
+    （STAND-IN：不在武器组自己的相位）；缓存换武器组时带到新武器（= 原版缓存在槽上），换组不重瞄；POST_FIRE / PER_CLIP 挪到开火态结束那帧。
+  - GGC_RA3_REACQUIRE_TEMP_OLD（Weapon.cpp、RA3SpecialAbilityUpdate.cpp）：临时武器不选接触点；只有技能的武器开火（WeaponFire 对物体，7CBA60）
+    对受害者选一次（WeaponStore::RA3AbilityWeaponScope）。不选时的瞄准点照 HEAD 没记点的那条路（STAND-IN，题 E222-IDA-4）。
+  - GGC_RA3_DELAY_RECORD_OLD（新，proposed 492；WeaponEffect.h / .cpp、Weapon.h / .cpp、GameLogic.cpp；DELAY_VICTIMS 的子开关）：命中时记录整条——
+    Damage 效果的量（衰减、DamageScalar、加成、开火倍率、弹体发射者的 DAMAGE_MULT 都乘好），Shock 效果的弧、KillObjectFilter 当场杀（记完后杀，
+    STAND-IN）、抗性签、推力速度和方向；到期只交身体扣血（护甲那时算）和按记好的速度击飞。
+  - GGC_RA3_DELAY_RECORD_PHASE_OLD（新，proposed 505；DELAY_RECORD 的子开关，协调方 12-12）：整条记录在 F+T+1 帧第 1 段（物体帧开始之前）发
+    （WeaponStore::ra3DeliverRecords；STAND-IN：按记录次序），不再在 F+T 帧末。将军式 WeaponSpeed 延迟照旧帧末。
+  - GGC_RA3_DDI_SAVE_OLD（Weapon.h / .cpp、GameLogic.cpp）：GameLogic 存档版本 12（只在红警规则 4 局写），末尾存延迟伤害和整条记录
+    （WeaponStore::ra3XferDelayed，自带版本 1）；旧档（10 / 11）照旧读、没有延迟伤害；STAND-IN：存在一处，不在各受害者身上。
+  - 场景测试动词（TEST-ONLY，RA3Game.cpp）：drawmark / expect drawssince、ddisave（原地存读往返）/ expect delayed。日志（只打印）：
+    GGC_RA3_TEMP_DRAWS_LOG、GGC_RA3_REACQUIRE_LOG、GGC_RA3_DDI_SAVE_LOG、GGC_RA3_DELAY_RECORD_LOG。
+- **验收**：新场景 temp_draws（d 一签不抽；技能狙击照选点）、reacquire_order（换目标当帧重瞄、开火态结束时 PER_CLIP、换武器组不重瞄）、
+  ddi_save（往返后同帧发、d 与只关存档的 CRC 相同）、delay_record（光棱 1 帧：命中后第 2 帧掉血 = LD 规律；死亡武器的衰减按命中时距离；
+  心灵爆破的推力按命中时方向）。标定 e222dk2 / dk3 / dk4（d o t r q y p s 八档）：delay_record 光棱 1 帧命中 f22、f24（F+T+1）第 1 段发、量 200 = 命中时记的 200，第 21 帧仍 550、第 22 帧 350（=1 / PHASE=1 时第 21 帧 350）；死亡武器记录 a1 在命中时 60 远的量 1359.87，f50 发、a1 死（HEAD 按到期时 230 远衰减：剩 52.41 %）；尤里子爆破命中时 e3 离源 250.6 超出 250：当场判拒、到期不推（HEAD 按到期位置推 11）；ddi_save 命中 f22、到期 f37、f38 发，往返后同帧、d 与 s 的 CRC 相同；temp_draws d 0 签 / t 2 / q 2 / o 4，技能狙击照选一次点；reacquire_order 换目标当帧重瞄、开火态结束时 PER_CLIP、换武器组（锤子吸血光束）不重瞄。存档实测：红警局存档 GameLogic 写 v12（多 446 字节），-loadsave 读回时我们这块整条读出（1 条、整条记录），之后崩在已知的 SAGE 读档问题上（v10 对照档同样崩）；将军档本包 exe 与 HEAD exe 逐块相同，只差 CHUNK_GameState（存档时间，同一 exe 两次也差这块）。规则 3 g3 0 / 128 差，将军 5 回放 + m2n / m3n / m3b 同 e221fg1。库：12 个场景代批拆行（往原版、E1 以上、单开关）：REACQUIRE_ORDER——draws_enter 42 / 43 / 48、air2_drone_land 154 / 155 / 160 / 166 / 167 / 168、air3_reload 108、draws_birth 43 / 49 / 54 / 60 / 69、drone_bounce 20 / 21、fire_round_target_order 39 / 50、newunit_firstshot 36；TEMP_WEAPON_DRAWS——slots_hammer_interleave 34 / 39、attack_flee 27 / 29、shield_radius 37、mirv 60（g4）；DELAY_RECORD × PHASE——nugget_frames 27（F+T+1）。留红（说不清）：bomb_fall_t24 39、fire_round_kirov 35 / 40、kirov_first_bomb 61 / 68（基洛夫炸楼的死帧被随机流带动，原来和 t24 对上是数值巧合）、straight_line_move 51（临时武器不选点时的瞄点 E0）。冒烟 e222ds1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 491 d 对 h CRC 变 119 局、g4 128 变 57 局、电脑局 21 中 14、br 13 中 6，只记录；新红 6 条留红（bomb_fall_t24 39、fire_round_kirov 35 / 40、kirov_first_bomb 61 / 68：基洛夫炸楼死帧随随机流移动，原来对上 t24 是巧合，E222-B-KIROV；straight_line_move 51：瞄点 E0，E222-B-LINE），air2_drone_land 167 转绿；mirv 62 → 64、air2_drone_land 167 → 172 只是老红行改号；新场景 temp_draws、reacquire_order、ddi_save、delay_record d / o 全绿；o = h（sg 18、g4 128、OAXS 121、新场景 CRC 都同 h）；加载日志新错 0（br pf_stewart1 的 3 行是 TerrorEating 粒子信息行，被当成 error 误报）。主会话 12-12 判读通过；REACQUIRE_ORDER / TEMP_WEAPON_DRAWS / DELAY_RECORD 拆行 12 个场景代批。
+- **留下**：DEFERRED E222-DR-ORDER / -PHASE / -KILL / -THROWGATE / -CONTAINED / -SPEED / -SOURCE、E222-RQ-CACHE / -SINCE / -AIM / -SELF、
+  E222-DDI-PLACE / -LOAD；第 51 轮题 E222-IDA-4..8；录像 R-E222-1..3（可选）。
+- **记录**：claude_docs/施工计划_分组_1211.md 第一组 7 号；r49_result_B 二、r50_result_D-续 R50-28、r50_result_B-续 十、r50_trace_result-续 六 / 十二；
+  proposed.txt 456–459（第二轮）、492 DELAY_RECORD_OLD（新）；diag/e222（第二轮在 c2/）。
+
+---- 英文提交信息草稿（build/q/e222dn2_msg.txt；e222ds1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 491 d 对 h CRC 变 119 局、g4 128 变 57 局、电脑局 21 中 14、br 13 中 6，只记录；新红 6 条留红（bomb_fall_t24 39、fire_round_kirov 35 / 40、kirov_first_bomb 61 / 68：基洛夫炸楼死帧随随机流移动，原来对上 t24 是巧合，E222-B-KIROV；straight_line_move 51：瞄点 E0，E222-B-LINE），air2_drone_land 167 转绿；mirv 62 → 64、air2_drone_land 167 → 172 只是老红行改号；新场景 temp_draws、reacquire_order、ddi_save、delay_record d / o 全绿；o = h（sg 18、g4 128、OAXS 121、新场景 CRC 都同 h）；加载日志新错 0（br pf_stewart1 的 3 行是 TerrorEating 粒子信息行，被当成 error 误报）。主会话 12-12 判读通过；REACQUIRE_ORDER / TEMP_WEAPON_DRAWS / DELAY_RECORD 拆行 12 个场景代批 冒烟后填；标定已填）
+RA3 the draws, the reacquire and the delayed damage: a temporary weapon's shot draws no firing, cool-down or reload time and chooses no contact point unless it is an ability's, a weapon set chooses its points again only when its target changes and not when the set changes, POST_FIRE and PER_CLIP at the Fire's end, a delayed hit is recorded whole when it lands and goes off in the next frame but one at the start of its frame with the amount and throw of the hit, and the delayed damage is saved, as the original's
+
+Rules 4 only (Pathfinder::ra3Rules4Game), each part behind its _OLD switch (=1: as before):
+- GGC_RA3_TEMP_WEAPON_DRAWS_OLD: temporary weapons and detonations have no state machine in the original (r47 5-1 / 5-3).
+- GGC_RA3_REACQUIRE_ORDER_OLD: 75A070's reacquire on a changed target after the AI's machine; its cache carried across weapon set changes
+  (the slot's, R50D-62); POST_FIRE / PER_CLIP at the Fire's end.
+- GGC_RA3_REACQUIRE_TEMP_OLD: a temporary weapon chooses no contact point; an ability's WeaponFire chooses one at its victim (R50D-61).
+- GGC_RA3_DELAY_RECORD_OLD (new): the delayed record filled at the hit (the amount with its multipliers; the shock's kill filter,
+  resistance draw and throw), the body's damage and the throw only at the frame (R49-14).
+- GGC_RA3_DELAY_RECORD_PHASE_OLD (new, its sub-switch): such a record delivered at F+T+1 before the objects' frame (R49-14; t50e LD:
+  hit 23103, off 23105).
+- GGC_RA3_DDI_SAVE_OLD: GameLogic save version 12 (rules 4 only) with the delayed damage and its records (R50-36); 10 / 11 unchanged.
+11 files, no new module, no new pooled class; library expectations split for 12 scenarios. e222ds1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 491 d 对 h CRC 变 119 局、g4 128 变 57 局、电脑局 21 中 14、br 13 中 6，只记录；新红 6 条留红（bomb_fall_t24 39、fire_round_kirov 35 / 40、kirov_first_bomb 61 / 68：基洛夫炸楼死帧随随机流移动，原来对上 t24 是巧合，E222-B-KIROV；straight_line_move 51：瞄点 E0，E222-B-LINE），air2_drone_land 167 转绿；mirv 62 → 64、air2_drone_land 167 → 172 只是老红行改号；新场景 temp_draws、reacquire_order、ddi_save、delay_record d / o 全绿；o = h（sg 18、g4 128、OAXS 121、新场景 CRC 都同 h）；加载日志新错 0（br pf_stewart1 的 3 行是 TerrorEating 粒子信息行，被当成 error 误报）。主会话 12-12 判读通过；REACQUIRE_ORDER / TEMP_WEAPON_DRAWS / DELAY_RECORD 拆行 12 个场景代批
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
 ### 红警 3 · 开火前摇和死亡态（E221 prefire，施工次序 10′-a（第三轮第一组 6 号）；COIL-PT-1 / LOS-10-1 / R49B-11 / R50TA-2 / R50T-21 / R50T-22）：对地也前摇；没请求就作废前摇，起步那帧到期照开、先迈一步再开；被墙挡作废后绕路从头前摇；死后不滑
 - **现象**：① 磁暴线圈、磁暴步兵对地攻击我们当帧就开火，原版先前摇（线圈 +38 帧）；② 前摇中单位起步、被墙挡、换目标，我们的前摇照走完、
   "瞄过"留着，下次站定不再前摇直接开；而前摇正好在起步那帧到期时我们又因为移动门不开这一枪；③ 炮塔 / 中性攻击态前摇期间不问视线。

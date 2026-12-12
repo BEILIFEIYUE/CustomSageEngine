@@ -76,6 +76,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include <functional>	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: forEachVictim's recording)
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 //-------------------------------------------------------------------------------------------------
@@ -900,6 +901,28 @@ struct RA3FixRecorder
 		out->push_back(v);
 	}
 };
+/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, the record filled whole at the hit, E1) the record a callback fills now
+/// (forEachVictim's recording: nothing done to the victim then, its KillObjectFilter's kill after) and the one it hands on at the frame
+/// (taken once: whatever the damage sets off runs as itself); DamageEffect::deal: the amount handed has its multipliers in
+static RA3FixedVictim *s_ra3RecSlot = nullptr;
+static const RA3FixedVictim *s_ra3PlaySlot = nullptr;
+static Bool s_ra3DealScaled = FALSE;
+static RA3FixedVictim *ra3RecordingNow()
+{
+	return s_ra3RecSlot;
+}
+static const RA3FixedVictim *ra3TakePlaying()
+{
+	const RA3FixedVictim *p = s_ra3PlaySlot;
+	s_ra3PlaySlot = nullptr;
+	return p;
+}
+/// (E222, DELAY_RECORD) GGC_RA3_DELAY_RECORD_LOG=1: [delayrec] lines (prints only)
+static Bool ra3DelayRecordLog()
+{
+	static const Bool on = getenv("GGC_RA3_DELAY_RECORD_LOG") != nullptr && getenv("GGC_RA3_DELAY_RECORD_LOG")[0] == '1';
+	return on;
+}
 
 /** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
 	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
@@ -927,7 +950,25 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 			s_ra3FixOut->push_back(mark);
 			const RA3FixRecorder rec = { s_ra3FixOut, fixFor };
 			s_ra3FixInner = TRUE;
-			forEachVictim(hit, radius, filter, arc, arcInverted, rec, ways);
+			// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 75B330 / 7ADC50 / 742E30 fill each victim's record whole at the hit, E1)
+			// and the record whole: the effect's own callback on it, in its recording way (ra3RecordingNow: refused at the hit -> nothing at the
+			// frame). GGC_RA3_DELAY_RECORD_OLD=1: who only, as before
+			// (one std::function type: forEachVictim instantiated for it once)
+			if (WeaponEffect::ra3DelayRecordOn() && fixFor->ra3RecordsWhole())
+			{
+				const std::function<void(Object *, Real, Object *, ObjectID, const Coord3D *)> whole =
+					[&](Object *victim, Real dist, Object *src, ObjectID credit, const Coord3D *at)
+				{
+					rec(victim, dist, src, credit, at);
+					s_ra3RecSlot = &s_ra3FixOut->back();
+					s_ra3RecSlot->rec = RA3FixedVictim::REC_REFUSED;
+					f(victim, dist, src, credit, at);
+					s_ra3RecSlot = nullptr;
+				};
+				forEachVictim(hit, radius, filter, arc, arcInverted, whole, ways);
+			}
+			else
+				forEachVictim(hit, radius, filter, arc, arcInverted, rec, ways);
 			s_ra3FixInner = FALSE;
 			return;
 		}
@@ -943,7 +984,12 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 				for (const RA3FixedVictim &v : *s_ra3FixIn)
 					if (v.effect == fixFor && v.id != INVALID_ID)
 						if (Object *victim = TheGameLogic->findObjectByID(v.id))
+						{
+							// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) a record whole: handed to the callback (ra3TakePlaying)
+							s_ra3PlaySlot = v.rec != RA3FixedVictim::REC_NONE ? &v : nullptr;
 							f(victim, v.dist, source, creditID, v.hasAt ? &v.at : hit.pos);
+							s_ra3PlaySlot = nullptr;
+						}
 				return;
 			}
 		}
@@ -1186,10 +1232,16 @@ public:
 
 	virtual const char *getTypeName() const override { return m_line ? "LineDamage" : "Damage"; }
 	virtual Bool ra3FixesVictims() const override { return !m_killShooter && !m_line; }	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
+	virtual Bool ra3RecordsWhole() const override { return TRUE; }	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD)
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const
 	{
+		// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) a record's amount handed on (its multipliers in) / one being recorded (kept, not
+		// dealt): taken now, so what this damage sets off runs as itself
+		const Bool ra3Scaled = s_ra3DealScaled;
+		s_ra3DealScaled = FALSE;
+		RA3FixedVictim *const ra3Rec = ra3RecordingNow();
 		// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2, E3): a Red Alert 3 bridge's part is hurt only as the shot's
 		// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; GGC_RA3_BRIDGE_SPLASH_ON=1: as before).
 		// (e13_dmgc) not for the original's LineDamage (726090 spares none of them: spareBridges FALSE)
@@ -1205,6 +1257,7 @@ public:
 			if (radiusOld || !rules4 || !m_radiusAffectsBridges)
 				return;
 		}
+		const Real ra3Unscaled = amount;	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) (a record handed on: kept as it is)
 		// (R11.2 (4)) the first DamageScalarDetails that takes it (the original: 0x75B330); GGC_RA3_SCALAR_OLD=1: all
 		// that take it, one after the other
 		const Bool scalarOld = GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD")[0] == '1';
@@ -1228,6 +1281,16 @@ public:
 		if (source && source->isKindOf(KINDOF_PROJECTILE) && creditID != hit.sourceID)
 			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(creditID)))
 				amount *= pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT);
+		// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 75B330 fills the amount whole at the hit, the armour at the frame (the
+		// body's vt+16), E1) a record handed on: its amount as fixed; one being recorded: the amount kept, nothing dealt now
+		if (ra3Scaled)
+			amount = ra3Unscaled;
+		if (ra3Rec != nullptr)
+		{
+			ra3Rec->rec = RA3FixedVictim::REC_DAMAGE;
+			ra3Rec->amount = amount;
+			return;
+		}
 		DamageInfo damageInfo;
 		damageInfo.in.m_damageType = m_damageType;
 		damageInfo.in.m_deathType = m_deathType;
@@ -1345,6 +1408,18 @@ public:
 		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *at)
 		{
+			// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, the record whole at the hit, at the frame only the body's damage, E1)
+			// a record handed on: its amount as fixed at the hit (refused then: nothing)
+			if (const RA3FixedVictim *play = ra3TakePlaying())
+			{
+				if (play->rec == RA3FixedVictim::REC_DAMAGE)
+				{
+					s_ra3DealScaled = TRUE;
+					deal(hit, victim, play->amount, dist, source, creditID);
+					s_ra3DealScaled = FALSE;
+				}
+				return;
+			}
 			if (byAnti && !WeaponSet::antiMaskTakes(hit.weapon->getAntiMask(), victim, hit.weapon->getForbiddenAntiMask()))
 			{
 				if (logDamage())
@@ -1632,6 +1707,7 @@ public:
 
 	virtual const char *getTypeName() const override { return "Shock"; }
 	virtual Bool ra3FixesVictims() const override { return TRUE; }	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
+	virtual Bool ra3RecordsWhole() const override { return TRUE; }	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD)
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	/// OpenCNC (rules 4, E154 12-05, the package 10 B4: NUG-11 / R44C-14; 7BEF50, E1 + E2: [CB1660] = 2 pi) whether its arc takes the
@@ -1668,6 +1744,52 @@ public:
 		return m_arcInverted ? !in : in;
 	}
 
+	/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 78E360 hands the record to the body, then 778D00 throws it with what the
+	/// hit fixed, E1) the throw fixed at the hit, now: its way (infantry turns back to it, K-4) and velocity; then down, lying and getting up
+	/// as apply's (its tail, kept alike). STAND-IN: one dead, inside something or without physics now is not thrown (778D00's own tests E0)
+	void ra3ThrowRecorded(Object *victim, const RA3FixedVictim &r) const
+	{
+		PhysicsBehavior *physics = victim->getPhysics();
+		if (physics == nullptr || victim->isEffectivelyDead() || victim->getContainedBy() != nullptr)
+			return;
+		if (victim->isKindOf(KINDOF_INFANTRY) && ra3ShockFaceOn())
+			victim->setOrientation(atan2f(-r.wayY, -r.wayX));
+		Coord3D v = r.vel;
+		UnsignedInt flight = 0;
+		if (r.ballistic)
+		{
+			physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+			flight = physics->ra3FlightFramesLeft();
+		}
+		else
+		{
+			physics->addVelocityTo(&v);
+			Coord3D none;
+			none.zero();
+			physics->applyForce(&none);   // (wakes it)
+			physics->setAllowToFall(TRUE);
+			const Real gravity = fabsf(TheGlobalData->m_gravity);
+			flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
+		}
+		// (apply's tail: flailing, then StunTime lying and StandTime getting up)
+		physics->setStunned(TRUE);
+		victim->clearModelConditionState(MODELCONDITION_STUNNED);
+		victim->clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+		victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+		const UnsignedInt until = TheGameLogic->getFrame() + flight + m_stunTime + m_standTime;
+		const Bool wasDisabled = victim->isDisabled();
+		if (!Object::ra3KnockNoDisableOn() && victim->getDisabledUntil(DISABLED_PARALYZED) < until)
+			victim->setDisabledUntil(DISABLED_PARALYZED, until);
+		victim->setRA3StandUpFrame(until > m_standTime ? until - m_standTime : until);
+		victim->setRA3KnockdownUntil(until);
+		if (ra3DelayRecordLog())
+			fprintf(stderr, "[delayrec] f%u throw %s %u: velocity %.3f %.3f %.3f (fixed at the hit)%s, in the air %u, up at %u\n",
+				TheGameLogic->getFrame(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(), v.x, v.y, v.z,
+				r.ballistic ? " along its curve" : "", flight, until);
+		if (!wasDisabled && victim->getDrawable())
+			victim->getDrawable()->clearTintStatus(TINT_STATUS_DISABLED);
+	}
+
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		// OpenCNC (rules 4, E154 12-05, the package 10 B4: NUG-11) the arc as the original's (ra3ArcTakes) under GGC_RA3_SHOCK_ARC_OLD's
@@ -1676,6 +1798,14 @@ public:
 		forEachVictim(hit, m_radius, m_filter, ra3ArcOn ? 360.0f : m_arc, ra3ArcOn ? FALSE : m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID, const Coord3D *pos)
 		{
+			// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 742E30 fills the throw at the hit, 778D00 throws at the frame, E1) a
+			// record handed on: only its throw now (refused or killed at the hit: nothing)
+			if (const RA3FixedVictim *play = ra3TakePlaying())
+			{
+				if (play->rec == RA3FixedVictim::REC_THROW)
+					ra3ThrowRecorded(victim, *play);
+				return;
+			}
 			if (ra3ArcOn && !ra3ArcTakes(victim, source, pos))	// (rules 4, E154 12-05, B4: NUG-11; 7BEF50)
 				return;
 			// OpenCNC (rules 4, E145 12-04, the weapon package one: K-3; R46B-7, r44 C 8.11: 7ADC50 E1) first its KillObjectFilter (the
@@ -1688,6 +1818,13 @@ public:
 			{
 				if (m_killFilter.isSet() && source != nullptr && m_killFilter.matches(victim, source))
 				{
+					// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 7ADC50 kills it at the hit, not delayed, E1) being recorded: killed
+					// at the hit, after the records (DelayedEffect::ra3FixVictimsNow; STAND-IN: 7ADC50 in its loop)
+					if (RA3FixedVictim *rec = ra3RecordingNow())
+					{
+						rec->rec = RA3FixedVictim::REC_KILL;
+						return;
+					}
 					if (!victim->isEffectivelyDead())
 						victim->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
 					return;
@@ -1799,7 +1936,8 @@ public:
 			}
 			// OpenCNC (rules 4, E145 12-04, the weapon package one: K-4; r45 C 8.3-4: 778D00 E1) infantry turns to face where it is
 			// thrown from before it is thrown (atan2 of the way back); a vehicle does not. GGC_RA3_SHOCK_FACE_OLD=1: not
-			if (victim->isKindOf(KINDOF_INFANTRY) && ra3ShockFaceOn())
+			// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) not while recorded at the hit (its way kept: it turns when thrown)
+			if (victim->isKindOf(KINDOF_INFANTRY) && ra3ShockFaceOn() && ra3RecordingNow() == nullptr)
 				victim->setOrientation(atan2f(-dy, -dx));
 			if (ra3ShockLog())
 				fprintf(stderr, "[ra3effects]   shock %s %u from %s %u%s: dist %.2f taper %.3f push %.3f r %.2f\n", victim->getTemplate()->getName().str(),
@@ -1827,11 +1965,33 @@ public:
 				v.x = dx / len3 * push;
 				v.y = dy / len3 * push;
 				v.z = m_zMult * (dz / len3 * push);
+				// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 742E30's way, height and speed at the hit, E1) being recorded: the
+				// throw kept (ShockEffect::ra3ThrowRecorded at the frame)
+				if (RA3FixedVictim *rec = ra3RecordingNow())
+				{
+					rec->rec = RA3FixedVictim::REC_THROW;
+					rec->vel = v;
+					rec->wayX = dx;
+					rec->wayY = dy;
+					rec->ballistic = TRUE;
+					return;
+				}
 				physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
 				flight = physics->ra3FlightFramesLeft();
 			}
 			else
 			{
+				// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 742E30's way, height and speed at the hit, E1) being recorded: the
+				// throw kept (ShockEffect::ra3ThrowRecorded at the frame)
+				if (RA3FixedVictim *rec = ra3RecordingNow())
+				{
+					rec->rec = RA3FixedVictim::REC_THROW;
+					rec->vel = v;
+					rec->wayX = dx;
+					rec->wayY = dy;
+					rec->ballistic = FALSE;
+					return;
+				}
 				physics->addVelocityTo(&v);
 				Coord3D none;
 				none.zero();
@@ -2305,6 +2465,27 @@ public:
 		std::vector<RA3FixedVictim> fixed;
 		m_weapon->ra3CaptureVictims(at, fixed);
 		TheWeaponStore->ra3FixLastDelayed(fixed);
+		// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, E1; t50e LD, E3) the records whole: delivered at F+T+1's segment 1
+		// (WeaponStore::ra3DeliverRecords; GGC_RA3_DELAY_RECORD_PHASE_OLD=1: at F+T's end); a KillObjectFilter's victims killed now (7ADC50;
+		// STAND-IN: after all are recorded)
+		if (ra3DelayRecordOn())
+		{
+			if (ra3DelayRecordPhaseOn())
+				TheWeaponStore->ra3MarkLastRecord();
+			if (ra3DelayRecordLog())
+				for (const RA3FixedVictim &v : fixed)
+					if (v.id != INVALID_ID)
+						fprintf(stderr, "[delayrec] f%u record %s at the hit: victim %u %s, amount %.2f, throw %.3f %.3f %.3f\n",
+							TheGameLogic->getFrame(), m_weapon->getName().str(), (unsigned)v.id,
+							v.rec == RA3FixedVictim::REC_DAMAGE ? "damage" : v.rec == RA3FixedVictim::REC_THROW ? "throw" :
+							v.rec == RA3FixedVictim::REC_KILL ? "killed now" : v.rec == RA3FixedVictim::REC_REFUSED ? "refused" : "who only",
+							v.amount, v.vel.x, v.vel.y, v.vel.z);
+			for (const RA3FixedVictim &v : fixed)
+				if (v.rec == RA3FixedVictim::REC_KILL)
+					if (Object *victim = TheGameLogic->findObjectByID(v.id))
+						if (!victim->isEffectivelyDead())
+							victim->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+		}
 		if (ra3NuggetLog())
 		{
 			Int n = 0;
@@ -3281,6 +3462,21 @@ Bool WeaponEffect::ra3DelayVictimsOn()
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DELAY_VICTIMS_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) see the header and forEachVictim
+Bool WeaponEffect::ra3DelayRecordOn()
+{
+	if (!ra3DelayVictimsOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DELAY_RECORD_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+Bool WeaponEffect::ra3DelayRecordPhaseOn()
+{
+	if (!ra3DelayRecordOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DELAY_RECORD_PHASE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 void WeaponEffect::ra3FixNote(const WeaponEffect *e)

@@ -2260,6 +2260,10 @@ UpdateSleepTime AIUpdateInterface::update()
 	// while one is lost. GGC_RA3_WEAPON_TARGETSYNC_OLD=1: nothing
 	if (Weapon::ra3TargetSyncStep(getObject()))
 		subMachineSleep = UPDATE_SLEEP_NONE;
+	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b R47B-17: 75A070 at the weapon set's update start, E1) after the machine (its
+	// target for this frame chosen): the target changed -> each weapon's contact point again (an object) or dropped (Weapon::
+	// ra3ReacquireStep). STAND-IN: here, not at the weapon set's own place (phase 2). GGC_RA3_REACQUIRE_ORDER_OLD=1: nothing
+	Weapon::ra3ReacquireStep(getObject());
 	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT / LOS-10-1 (b)) a PreFire under way, or a weapon marked (Weapon::ra3PreFirePending):
 	// awake each frame (STAND-IN: the original's weapon set never sleeps) and, with the round, in it (its step: ra3RunFireRound)
 	if (Weapon::ra3PreFirePending(self))

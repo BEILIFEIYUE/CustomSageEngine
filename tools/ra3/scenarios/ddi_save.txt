@@ -1,0 +1,51 @@
+# ddi_save (E222 12-08, revised 12-12 by R50-36 / R49-14; the 10' leftovers package 10'-b: E205-DDI; diag/e222/dl/s_e222.py; GGC_RA3_DDI_SAVE_OLD,
+# with GGC_RA3_DELAY_RECORD_OLD). The delayed damage (WeaponStore's records: a nugget's DelayTimeSeconds, a MetaImpact's delay; 8f-2
+# DELAY_VICTIMS' victims fixed at the hit, DELAY_RECORD's whole records) was not saved; the original saves each object's event table in its
+# xfer (R50-36: Object::xfer 78F460, 79002B-7901C4, E2). New: GameLogic's save version 12 writes them at its end (WeaponStore::
+# ra3XferDelayed, the records whole; STAND-IN: in one place, not with each victim). Red Alert 3 mode's games cannot be loaded yet (the SAGE load, DEVLOG), so the check is the TEST-ONLY
+# "ddisave": the records written as the save writes them and read back in place (an expectation: what was read writes the same bytes,
+# the count kept); then they must go off at the frame they would have (DELAY_RECORD: F+T+1's segment 1, the amounts fixed at the hit).
+# c (a conscript, HOLD_FIRE) fires Yuriko's psychic blast (JapanCommandoTech1PsyonicBlast: a DamageNugget 500 SNIPER, Radius 250,
+# DelayTimeSeconds 1.0 s = trunc(15 x 1.0) = 15 frames; a MetaImpactNugget, ShockwaveDelaySeconds 1.0 s, INFANTRY) as a temporary
+# weapon at v (an enemy Peacekeeper; v2 another within 250): the records set at 20 (1 of them: the delayed weapon's DamageNugget and MetaImpact together; e222dk2), delivered at 36
+# (F+T+1: hit at the logic frame 22, due 37, delivered 38 = t 36; e222dk2) / 35 (F+T's end, DELAY_RECORD or its PHASE =1); at 25 the round trip (d); v and v2 dead at the
+# delivery, alive the frame before; the records 0 after.
+# Variants: d (new: the round trip), s (GGC_RA3_DDI_SAVE_OLD=1 only: "ddisave: off", no round trip): the same frames, the same CRC (d's CRC
+# with the round trip = s's without it); o (all =1): T_HIT_O. GGC_RA3_DDI_SAVE_LOG=1: [ddisave] wrote / read / round trip.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn c me SovietAntiInfantryInfantry near start -500 600 facing 0
+0: spawn v enemy AlliedAntiInfantryInfantry near c 120 0 facing 180
+0: spawn v2 enemy AlliedAntiInfantryInfantry near c 160 50 facing 180
+0: c stance HOLD_FIRE
+0: v stance HOLD_FIRE
+0: v2 stance HOLD_FIRE
+10: measure v
+19: expect delayed = 0
+20: c fire RA3_JapanCommandoTech1PsyonicBlast v
+21: expect delayed = 1   # (predicted 2: the DamageNugget's and the MetaImpact's)
+21: expect v alive
+21: expect v2 alive
+# the round trip, records pending (written and read back in place)
+25: expect delayed = 1
+25: ifr4new GGC_RA3_DDI_SAVE_OLD ddisave
+25: expect delayed = 1
+35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v alive   # (the frame before T_HIT)
+35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 alive
+34: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v alive   # (the frame before T_HIT_O)
+34: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v2 alive
+34: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v alive
+34: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 alive
+36: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v dead
+36: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 dead
+36: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect delayed = 0
+35: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v dead
+35: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v2 dead
+35: ifr4old GGC_RA3_DELAY_RECORD_OLD expect delayed = 0
+35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v dead
+35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 dead
+40: expect delayed = 0
+40: expect c alive
+45: quit

@@ -992,6 +992,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				firing[1] = d->m_weaponSlotOrdering;
 				firing[2] = (Int)obj->getID();
 			}
+			// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b R50-28 (1): 7CBA60 WeaponFireSpecialAbilityUpdate calls 747810 before its
+			// shot, each time, E2) its temporary weapon chooses its contact point at its victim (WeaponStore::RA3AbilityWeaponScope)
+			const WeaponStore::RA3AbilityWeaponScope ra3AbilityWeapon;
 			if (target)
 				TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, obj, target);
 			else

@@ -6,6 +6,7 @@
 # 8 frames while attached); the logic stream's count at two frames 40 apart (e214ac1: new 1002 / 1010, old and BOUNCE=1 992 / 995:
 # 5 more draws over those 40 frames).
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as attach.txt); without graphics: -headless -noFPSLimit.
+# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: one more draw (e222dk3 d). GGC_RA3_REACQUIRE_ORDER_OLD=1: as before.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn td me SovietScoutVehicle near start -420 -100 facing 0
@@ -17,8 +18,10 @@ timebase: 15
 every 10: report td gt
 90: expect td status ATTACHED
 90: expect gt status VEHICLE_ATTACHED
-100: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1002
-140: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1010
+100: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1002
+100: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1003
+140: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1010
+140: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4new GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 1011
 100: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect logicdraws = 992
 140: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect logicdraws = 995
 100: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD ifr4old GGC_RA3_ATTACH_BOUNCE_OLD expect logicdraws = 992

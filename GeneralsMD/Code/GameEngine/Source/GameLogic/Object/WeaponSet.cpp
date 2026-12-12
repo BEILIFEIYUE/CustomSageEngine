@@ -404,6 +404,19 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 		const Bool keepReloadOld = GGC_LOGIC_ENV("GGC_RA3_KEEP_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_KEEP_RELOAD_OLD")[0] == '1';
 		const WeaponTemplateSet *before = m_curWeaponTemplateSet;
 		const Bool keepReload = !keepReloadOld && before && before->hasRA3Groups() && set->hasRA3Groups();
+		// OpenCNC (rules 4, E222 12-12, 10'-b R50-28 (2): 75A070's cache is the slot's (+32 / +36..+44 / +48), its weapons made once and
+		// kept (78B830), so a weapon set change chooses nothing again, E1 + E2) the reacquire cache carried to the new weapons (read only
+		// by Weapon::ra3ReacquireStep under GGC_RA3_REACQUIRE_ORDER_OLD's new way; not saved, not in the CRC)
+		Int ra3SetKind = 0;
+		ObjectID ra3SetID = INVALID_ID;
+		Coord3D ra3SetPos;
+		ra3SetPos.zero();
+		for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+			if (m_weapons[k] != nullptr)
+			{
+				m_weapons[k]->ra3GetSetCache(ra3SetKind, ra3SetID, ra3SetPos);
+				break;
+			}
 		for (Int i = WEAPONSLOT_COUNT - 1; i >= PRIMARY_WEAPON ; --i)
 		{
 			Weapon *old = m_weapons[i];
@@ -412,6 +425,7 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 			if (set->getNth((WeaponSlotType)i))
 			{
 				m_weapons[i] = TheWeaponStore->allocateNewWeapon(set->getNth((WeaponSlotType)i), (WeaponSlotType)i);
+				m_weapons[i]->ra3PutSetCache(ra3SetKind, ra3SetID, ra3SetPos);	// OpenCNC (rules 4, E222 12-12, 10'-b R50-28 (2)) the slot's cache
 				// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; claude_docs/wpnpkg_1204.md) the weapons of a Red Alert 3
 				// object made with it (its first weapon set) start empty and reload first, unless InstantLoadClipOnActivate or without a
 				// clip (Weapon::ra3StartNew). Later weapon sets as before (full; KEEP_RELOAD's going on from the one before): STAND-IN

@@ -1,0 +1,44 @@
+# temp_draws (E222 12-08, revised 12-12 by R50-28; the 10' leftovers package 10'-b: E203-TW1 and R47B-17's temporary half; diag/e222/dl/s_e222.py;
+# GGC_RA3_TEMP_WEAPON_DRAWS_OLD, GGC_RA3_REACQUIRE_TEMP_OLD; GGC_RA3_REACQUIRE_ORDER_OLD does not move it). The original (r47_result_A-cont 5-1 / 5-3 (c), r44_result_A (b), E1 + E2):
+# a weapon made and fired once (79F9F0 / 79F930: Weapon_ctor only, +0x64 = 0) has no state machine: no FiringDuration / CoolDown / Reload
+# draw (6F8FE0 is the four states' enters'), and none of the reacquires the states make (79BDE0 PER_SHOT / PRE_FIRE, 75A540 PER_CLIP,
+# 75A4C0 POST_FIRE); R50-28 (R50D-61, E2): 747810 has 9 callers, none of them 79F930 / 79F9F0 / 790D80: a temporary weapon chooses no
+# contact point at all, but an ability's (7CBA60 WeaponFireSpecialAbilityUpdate: each time at its victim).
+# c (a conscript, HOLD_FIRE) fires the Tesla trooper's gun (SovietHeavyAntiVehicleInfantryTeslaGun: FiringDuration 1.3..1.7 s, a draw;
+# ClipSize 1, ClipReloadTime 0.3..0.7 s, a draw; ReAcquireDetailType PER_CLIP; FinishAttackOnceStarted) once as a temporary weapon (the
+# runner's "fire": WeaponStore::createAndFireTempWeapon) at s, an enemy structure (a structure's contact point is a draw: ra3PickContactPoint).
+# The draws of that one command (drawmark before it, "expect drawssince" after it, the same frame):
+#   d (both new): none (predicted 0);  t (TEMP=1): FiringDuration + Reload;  q (REACQUIRE_TEMP=1): R (its new victim) + PER_CLIP's R;
+#   o (both =1, the HEAD's): R + FiringDuration + R (PER_CLIP) + Reload. The values by the calibration (e222dk2: d 0, t 2, q 2, o 4; [contact]: the fire's two lines at f22 in q / o only; the snipe's one line
+# in d / t / r / y / p / s, two (its new victim and its PER_SHOT) in q / o).
+# B (an ability's temporary weapon): na (Natasha) snipes the pilot of gt (a Guardian tank, within her reach: no walk) at 30
+# (RA3_SpecialPower_PilotSnipe: RA3SpecialAbilityUpdate's WeaponFire at an object, WeaponStore::RA3AbilityWeaponScope): its contact point
+# chosen at gt in all four ways (GGC_RA3_CONTACT_LOG=1: one [contact] line for her snipe weapon at gt at its shot, d / t / q / o);
+# the runner's "fire" at 20: no [contact] line in d / t, one in q / o.
+# GGC_RA3_TEMP_DRAWS_LOG=1: the [tempdraw] "temporary weapon's shot" line at 20 (d / q / r), none (t / o). r (REACQUIRE_ORDER=1) = d.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn c me SovietAntiInfantryInfantry near start -500 600 facing 0
+0: spawn s enemy AlliedPowerPlant near c 110 0 facing 180
+0: spawn na me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near na 300 0 facing 180
+0: everyone stance HOLD_FIRE
+10: measure c
+10: expect s alive
+19: expect c shots = 0
+# the one shot of a temporary weapon and its draws
+20: drawmark
+20: c fire RA3_SovietHeavyAntiVehicleInfantryTeslaGun s
+20: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_REACQUIRE_TEMP_OLD expect drawssince = 0   # (d: none, predicted 0)
+20: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_REACQUIRE_TEMP_OLD expect drawssince = 2   # (t: F + Reload)
+20: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4old GGC_RA3_REACQUIRE_TEMP_OLD expect drawssince = 2   # (q: R + R)
+20: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4old GGC_RA3_REACQUIRE_TEMP_OLD expect drawssince = 4   # (o: R + F + R + Reload)
+# the shot itself the same all ways (its damage: 100 TESLA against the structure's armor)
+21: expect s health = 900
+# B: an ability's temporary weapon (its contact point at gt: the [contact] line)
+30: na ability RA3_SpecialPower_PilotSnipe gt
+40: expect s alive
+70: expect gt disabled UNMANNED   # (the snipe at the logic frame 63 = t 61)
+65: quit

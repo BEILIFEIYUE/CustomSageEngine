@@ -381,6 +381,16 @@ struct RA3FixedVictim
 	Real dist;
 	Coord3D at;
 	Bool hasAt;
+	/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 75B330 / 7ADC50 / 742E30 fill the record whole at the hit, E1) what the
+	/// hit fixed: REC_NONE who only (DELAY_VICTIMS: the rest at the frame), REC_REFUSED nothing at the frame (refused at the hit), REC_KILL
+	/// killed at the hit (a KillObjectFilter's), REC_DAMAGE the amount (its multipliers in; the armour at the frame), REC_THROW the throw
+	enum { REC_NONE = 0, REC_REFUSED = 1, REC_KILL = 2, REC_DAMAGE = 3, REC_THROW = 4 };
+	Int rec = REC_NONE;
+	Real amount = 0.0f;	///< (REC_DAMAGE) the amount
+	Coord3D vel = { 0.0f, 0.0f, 0.0f };	///< (REC_THROW) its velocity
+	Real wayX = 0.0f;	///< (REC_THROW) its way (infantry turns back to it)
+	Real wayY = 0.0f;
+	Bool ballistic = FALSE;	///< (REC_THROW) launched along its curve (PhysicsBehavior::ra3Ballistic)
 };
 
 class WeaponTemplate : public MemoryPoolObject
@@ -961,6 +971,37 @@ public:
 	/// the weapon whose shot is being fired now (its projectile takes its kept point), else null
 	static const Weapon *ra3FiringNow();
 	static Bool ra3ReacquireOn();	///< (E145 12-04) rules 4 unless GGC_RA3_REACQUIRE_OLD=1 (WPN-2)
+	/// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b E203-TW1: r47_result_A-cont 5-1 / 5-3 (c), E1 + E2) a temporary weapon (made
+	/// and fired once, then deleted: WeaponStore::createAndFireTempWeapon / createAndForceFireTempWeapon, FireWeaponWhenDead's own one) and
+	/// a projectile's detonation have no state machine in the original (only Weapon_alloc 6FE970's weapons have one: the weapon set's
+	/// slots and StrafeAreaUpdate's), so they draw no FiringDuration / CoolDown / Reload (6F8FE0 is the four states' enters'). A Red
+	/// Alert 3 game of rules 4 unless GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1
+	static Bool ra3TempDrawsOn();
+	/// (E222, TW1) marks this weapon temporary (its maker deletes it after its shot); read only with ra3TempDrawsOn / ra3ReacquireTempOn
+	void ra3SetTemp() { m_ra3Temp = TRUE; }
+	/// (E222, R50-28 (1)) marks this temporary weapon an ability's (7CBA60's: its one contact point at its victim); read only with
+	/// ra3ReacquireTempOn
+	void ra3SetAbility() { m_ra3Ability = TRUE; }
+	/// (E222, TW1) this shot (a temporary weapon's or a detonation's, Red Alert 3's times, a Red Alert 3 source) draws nothing
+	Bool ra3TempNoDraws( const Object *source, Bool detonation ) const;
+	/// OpenCNC (rules 4, E222 12-12, 10'-b R47B-17: r47_result_B Q6, 75A070 / 75A4C0 / 75A540, E1; R50-28 (2), E1 + E2) a Red Alert 3 game
+	/// with ra3ReacquireOn unless GGC_RA3_REACQUIRE_ORDER_OLD=1
+	static Bool ra3ReacquireOrderOn();
+	/// OpenCNC (rules 4, E222 12-12, 10'-b R47B-17's temporary half; R50-28 (1): 747810's 9 callers are the states' and the abilities'
+	/// 7CBA60 / 7A7690, E2) a Red Alert 3 game with ra3ReacquireOn unless GGC_RA3_REACQUIRE_TEMP_OLD=1: a temporary weapon chooses no
+	/// contact point, but an ability's its one at its victim
+	static Bool ra3ReacquireTempOn();
+	/// (E222, R47B-17) 75A070's part, from the owner's AI update after its machine (STAND-IN for the weapon set's update start, phase 2):
+	/// the owner's target (AIUpdateInterface::ra3SyncTarget) not the one the cache holds -> an object: each weapon's contact point chosen
+	/// again (ra3Reacquire), none / a point: the kept point dropped. Not while disabled by more than HELD
+	static void ra3ReacquireStep( Object *owner );
+	/// (E222, R47B-17) at its Fire's end (ra3EnterAfterFire, before the next state's draw): POST_FIRE (75A4C0), PER_CLIP with no rounds
+	/// (75A540), at the shot's victim still there and not lost
+	void ra3ReacquireAtFireEnd( const Object *owner );
+	/// (E222, R50-28 (2): the cache is the slot's, its weapons kept across the weapon sets) the cache read / put: WeaponSet::updateWeaponSet
+	/// carries it to the new weapons
+	void ra3GetSetCache( Int &kind, ObjectID &id, Coord3D &pos ) const { kind = m_ra3SetKind; id = m_ra3SetID; pos = m_ra3SetPos; }
+	void ra3PutSetCache( Int kind, ObjectID id, const Coord3D &pos ) { m_ra3SetKind = kind; m_ra3SetID = id; m_ra3SetPos = pos; }
 	/// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; R45C-4 / R45C-5) the damage multiplier of the shot being fired
 	/// now (1 but in privateFireWeapon: a premature discharge's PreFire progress, an overcharge's charge); DamageEffect::deal
 	static Real ra3FireScalarNow();
@@ -1279,6 +1320,11 @@ private:
 	Int												m_ra3ShotsAtAimed = 0;			///< OpenCNC (IDA round 14): shots at m_ra3AimedAt since the unit began aiming (ra3LeftAim; not saved)
 	UnsignedInt								m_ra3FireUntil = 0;					///< OpenCNC (IDA round 14): the frame its last shot's FiringDuration ends (ra3Finishing; not saved)
 	Coord3D m_ra3ShotFrom = { 0.0f, 0.0f, 0.0f };	///< OpenCNC (E192 12-07, FIRE_ROUND test aid) ra3LastShotFrom (not saved, not in the CRC)
+	Bool m_ra3Temp = FALSE;	///< OpenCNC (rules 4, E222 12-12, 10'-b TW1) a temporary weapon: ra3SetTemp (never saved: deleted after its shot)
+	Bool m_ra3Ability = FALSE;	///< (E222, R50-28 (1)) an ability's temporary weapon: ra3SetAbility (never saved)
+	Int m_ra3SetKind = 0;	///< (E222, R47B-17) the owner's target the cache holds: 0 none, 1 an object, 2 a point (not saved, as m_ra3Aim*)
+	ObjectID m_ra3SetID = INVALID_ID;	///< (E222, R47B-17) that object
+	Coord3D m_ra3SetPos = { 0.0f, 0.0f, 0.0f };	///< (E222, R47B-17) that point
 	Bool m_ra3AimedPointOn = FALSE;	///< OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) it aimed at a point last: ra3AimedAtPoint (not saved)
 	Coord3D m_ra3AimedPoint = { 0.0f, 0.0f, 0.0f };	///< (E221, COIL-PT-1) that point (not saved)
 	mutable UnsignedInt m_ra3LosRefusedAt = 0;	///< OpenCNC (rules 4, E221 12-12, 10'-a LOS-10-1 (b)) ra3NoteLosRefused's frame, 0 none (not saved)
@@ -1344,6 +1390,38 @@ public:
 			m_weaponDDI.back().m_ra3HasFixed = TRUE;
 		}
 	}
+	/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) the delayed damage just set has its records whole (the Delayed effect):
+	/// delivered at F+T+1's segment 1 by ra3DeliverRecords, not by update
+	void ra3MarkLastRecord();
+	/// (E222, DELAY_RECORD: R49-14, 78E560 Object_onFrame at segment 1's end, E1 + E2; t50e LD, E3) the records due (their frame passed:
+	/// F+T+1) delivered: GameLogic::update before the objects' frame start. STAND-IN: in the records' order, not the objects'
+	void ra3DeliverRecords( UnsignedInt now );
+	/// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1) while one is alive the next weapon createAndFireTempWeapon /
+	/// createAndForceFireTempWeapon makes is a state weapon (StrafeAreaUpdate's: 6FE970 makes it in the original, it draws), that one only
+	struct RA3StateWeaponScope
+	{
+		RA3StateWeaponScope();
+		~RA3StateWeaponScope();
+	};
+	/// OpenCNC (rules 4, E222 12-12, 10'-b R50-28 (1)) while one is alive the next temporary weapon made is an ability's (7CBA60's: its one
+	/// contact point at its victim), that one only
+	struct RA3AbilityWeaponScope
+	{
+		RA3AbilityWeaponScope();
+		~RA3AbilityWeaponScope();
+	};
+	/// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b E205-DDI; R50-36) a Red Alert 3 game of rules 4 unless GGC_RA3_DDI_SAVE_OLD=1:
+	/// GameLogic's save version 12 with the delayed damage
+	static Bool ra3DdiSaveOn();
+	/// (E222, DDI) GameLogic::xfer's version: 12 when saving with ra3DdiSaveOn, when loading in a Red Alert 3 game; else base (10 / 11)
+	static Int ra3GameLogicVersion( Xfer *xfer, Int base );
+	/// (E222, DDI) the delayed damage (m_weaponDDI, its records) saved / loaded (appended), its own version 1
+	void ra3XferDelayed( Xfer *xfer );
+	/// (E222, DDI; TEST-ONLY: the scenario runner's "ddisave") the delayed damage written as ra3XferDelayed writes it and read back in
+	/// place; TRUE: what was read writes the same bytes and the whole was read
+	Bool ra3SaveRoundTrip( Int &before, Int &after );
+	/// (E222, DDI) the delayed damage records now
+	Int ra3DelayedCount() const { return (Int)m_weaponDDI.size(); }
 
 protected:
 
@@ -1380,6 +1458,8 @@ private:
 		Bool m_ra3Direct;		///< (rules 4, round 24 D (d)) RA3ProjectileEnd::m_direct
 		std::vector<RA3FixedVictim> m_ra3Fixed;	///< OpenCNC (rules 4, E205 12-08, 8f-2: DELAY_VICTIMS) its victims, fixed at the hit
 		Bool m_ra3HasFixed = FALSE;
+		Bool m_ra3Record = FALSE;	///< OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) delivered by ra3DeliverRecords (F+T+1)
+		UnsignedInt m_ra3HitFrame = 0;	///< (E222, DELAY_RECORD) the hit's frame F
 	};
 
 	std::vector<WeaponTemplate*> m_weaponTemplateVector;

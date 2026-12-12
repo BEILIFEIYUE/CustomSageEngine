@@ -1,0 +1,62 @@
+# delay_record (E222 12-12, the 10' leftovers package 10'-b, the third cycle: DELAY_RECORD; diag/e222/dl/s_e222.py; GGC_RA3_DELAY_RECORD_OLD,
+# a sub-switch of GGC_RA3_DELAY_VICTIMS_OLD; its sub-switch GGC_RA3_DELAY_RECORD_PHASE_OLD: the frame F+T+1). The original (R49-14, r49_result_B 2, E1 + E2): a delayed record is filled whole at the hit
+# (75B330: the amount with its taper and multipliers; 7ADC50 / 742E30: a KillObjectFilter's kill, the resistance draw, the throw's way,
+# height and speed) and goes into the victim's event table; 78E560 (segment 1's end) counts it down from the next frame, below 0 -> the
+# body's damage (its armour then) and the throw: F+T+1. t50e LD (R50T-17, E3): a record of 1.0 hit at 23103 went off at 23105 in segment 1,
+# the amount the hit's (175 = 175). Ours before (DELAY_VICTIMS, E205): who at the hit; the amount, the taper and the throw at F+T's end.
+#  A (LD's rule): pc's Prism cannon (AlliedAntiVehicleVehicleTech3PrismCannon: 200 PRISM, DelayTimeSeconds 0.1 s = 1 frame) fired at t1 at
+#    20 ("fire": the hit at the frame's end, F): d at 22's segment 1 (F+T+1 = F+2: "the second frame after the hit", LD's), so 21 still 550;
+#    =1 (DELAY_RECORD_OLD) at 21's end (F+T), as before (nugget_frames' 21 / 22).
+#  B (the amount fixed at the hit): y0 fires the Soviet advanced power plant's death weapon at itself (SovietPowerPlantAdvancedDeathWeapon: 1500
+#    EXPLOSIVE, Radius 250, DamageTaperOff 300, DelayTimeSeconds 0.5 s = 7 frames) at y0 at 40; a1 (an Apocalypse, 3000) 60 from y0 at the
+#    hit, warped 230 away at 42 (still within 250): d takes the near amount (fixed at 40) at 48's segment 1; =1 the far one (its taper at
+#    its place then) at 47's end. y0 the same both ways (it does not move).
+#  C (the throw fixed at the hit): yo (Yuriko) fires her psychic blast (JapanCommandoTech1PsyonicBlast: 500 SNIPER and a shock, Radius 250,
+#    both 15 frames later) at t2 at 60; e3 (Tanya, 300: she lives through the 500 SNIPER) 100 north of t2 at the
+#    hit, warped 100 south of t2 at 62. e222dk2: at the hit she is 250.6 from yo, beyond the shock's 250: its push <= 0, refused then
+#    ([delayrec] "refused"): d does not throw her (0.0 from her warp point); =1 (at the frame, from her new place 122 from yo) throws
+#    her 11. She lives through the 500 SNIPER.
+# The process (GGC_RA3_DELAY_RECORD_LOG=1, both ways printed only in d): "[delayrec] fF record <weapon> at the hit: victim .. damage <amount>"
+# at the hit's frame; "[delayrec] f(F+T+1) deliver <weapon>: hit at fF, due f(F+T) + 1"; "[delayrec] f.. throw ..: velocity .." (C).
+# The values: the cal (the EXPECT_ and T_ placeholders). Logic frames (timebase 15; the scenario's clock is 2 behind the logic frame, as delay_victims').
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+5: spawn pc me AlliedAntiVehicleVehicleTech3 near start -420 -140 facing 0
+5: spawn t1 enemy SovietAntiVehicleVehicleTech1 near pc 150 0 facing 180
+5: spawn y0 enemy SovietAntiVehicleVehicleTech3 near start -100 500 facing 180
+5: spawn c me SovietAntiInfantryInfantry near y0 -400 0 facing 0
+5: spawn a1 enemy SovietAntiVehicleVehicleTech3 near y0 0 60 facing 180
+5: spawn yo me JapanCommandoTech1 near start -900 -600 facing 0
+5: spawn t2 enemy SovietAntiInfantryInfantry near yo 120 120 facing 180
+5: spawn e3 enemy AlliedCommandoTech1 near t2 0 100 facing 180
+8: everyone stance HOLD_FIRE
+8: all stop
+every 5: report t1 y0 a1 e3
+# A: F+T+1 (t50e LD: the second frame after the hit)
+19: expect t1 health = 550
+20: pc fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon t1
+21: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect t1 health = 550   # (F+T+1: at 22's segment 1)
+21: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect t1 health = 350   # (F+T's end)
+21: ifr4old GGC_RA3_DELAY_RECORD_OLD expect t1 health = 350   # (F+T's end, as before)
+22: expect t1 health = 350
+# B: the amount fixed at the hit (the taper at a1's place then)
+39: expect a1 healthpct = 100
+40: y0 fire RA3_SovietPowerPlantAdvancedDeathWeapon y0   # (at itself: its AttackRange is 5; e222dk2 / dk3 fired from c, out of range: nothing)
+42: a1 warp near y0 0 230
+46: expect a1 healthpct = 100
+46: expect y0 healthpct = 100
+47: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect a1 healthpct = 100   # (F+T+1 = 48)
+48: expect y0 dead   # (the same both ways: 1500 at the centre)
+48: ifr4new GGC_RA3_DELAY_RECORD_OLD expect a1 dead   # (e222dk4: 1359.87 recorded at the hit, 60 from y0: the near amount; delivered f50 = F+T+1)
+48: ifr4old GGC_RA3_DELAY_RECORD_OLD expect a1 healthpct > 52.3   # (e222dk4: the far amount, its taper at 230 then: 52.41 % left)
+48: ifr4old GGC_RA3_DELAY_RECORD_OLD expect a1 healthpct < 52.5
+# C: the throw fixed at the hit (here: refused at the hit, so not thrown at the frame)
+60: yo fire RA3_JapanCommandoTech1PsyonicBlast t2
+62: e3 warp near t2 0 -100
+74: expect t2 alive
+76: expect t2 dead
+76: ifr4new GGC_RA3_DELAY_RECORD_OLD expect e3 distance near t2 0 -100 < 1   # (refused at the hit: not thrown)
+76: ifr4old GGC_RA3_DELAY_RECORD_OLD expect e3 distance near t2 0 -100 > 5   # (thrown at the frame from where she is then)
+90: quit

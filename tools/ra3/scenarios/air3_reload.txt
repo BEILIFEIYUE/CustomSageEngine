@@ -13,6 +13,7 @@
 # 145 / 154 from the order (R1 +119 / 131 / 135 / 147 / 161); =1: on to the centre (0 at t 75), the last in at t 195.
 # Map: -ra3skirmish map_mp_2_feasel1 (as air_drone_return.txt: the sea west of the first start position, the shore east
 # of it); without graphics: -headless -noFPSLimit.
+# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: one drone left at 152 (e222dk3 d). GGC_RA3_REACQUIRE_ORDER_OLD=1: as before.
 timebase: 15
 0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
@@ -105,7 +106,8 @@ timebase: 15
 # (E192 12-07, the fire round package; e192dg2) the shots after the moves: the last drone in at about +151 / 152 (before +149),
 # toward the original's +161 (test21 R1, E3, above). GGC_RA3_FIRE_ROUND_OLD=1: as before
 152: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1
-152: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 2
+152: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 2
+152: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1
 150: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 0
 153: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 0
 153: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 1

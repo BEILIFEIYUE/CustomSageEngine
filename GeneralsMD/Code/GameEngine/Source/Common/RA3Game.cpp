@@ -2193,6 +2193,50 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// OpenCNC (E222 12-12, the 10' leftovers 10'-b TW1 / R47B-17; TEST-ONLY: only this scenario runner reaches it) "drawmark": the logic
+	// stream's draw count now kept (GetGameLogicRandomDrawCount; nothing drawn); "expect drawssince <cmp> <n>": the draws since the mark
+	// (an event's own draws: the commands of its frame round it)
+	static UnsignedInt s_ra3DrawMark = 0;
+	if (w[0] == "drawmark")
+	{
+		s_ra3DrawMark = GetGameLogicRandomDrawCount();
+		scn("t=%u line %d: drawmark at %u draws", t, c.line, s_ra3DrawMark);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "drawssince")
+	{
+		const UnsignedInt n = GetGameLogicRandomDrawCount() - s_ra3DrawMark;
+		char text[128];
+		snprintf(text, sizeof(text), "drawssince %u %s %s", n, w[2].c_str(), w[3].c_str());
+		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
+		return;
+	}
+	// OpenCNC (rules 4, E222 12-12, 10'-b E205-DDI; TEST-ONLY) "ddisave": the WeaponStore's delayed damage written as GameLogic's save (version
+	// 12) writes it and read back in place (WeaponStore::ra3SaveRoundTrip: Red Alert 3 mode's games cannot be loaded yet): an expectation,
+	// PASS when what was read writes the same bytes and the count is kept. GGC_RA3_DDI_SAVE_OLD=1 or not rules 4: nothing (a line only).
+	// "expect delayed <cmp> <n>": the delayed damage records now
+	if (w[0] == "ddisave")
+	{
+		if (!WeaponStore::ra3DdiSaveOn() || TheWeaponStore == nullptr)
+		{
+			scn("t=%u line %d: ddisave: off", t, c.line);
+			return;
+		}
+		Int before = 0, after = 0;
+		const Bool same = TheWeaponStore->ra3SaveRoundTrip(before, after);
+		char text[160];
+		snprintf(text, sizeof(text), "ddisave: %d delayed written, %d read back, %s", (int)before, (int)after, same ? "the same" : "NOT the same");
+		expectResult(c, same && before == after, text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "delayed")
+	{
+		const Int n = TheWeaponStore ? TheWeaponStore->ra3DelayedCount() : 0;
+		char text[128];
+		snprintf(text, sizeof(text), "delayed %d %s %s", (int)n, w[2].c_str(), w[3].c_str());
+		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
+		return;
+	}
 	// OpenCNC (E145 12-04, the weapon package one; TEST-ONLY: only this scenario runner reaches it, never a replay, a game, an AI's or
 	// a network game) "loadclips": every weapon made from now on starts with its clip full, as before WPN-3 (Weapon::ra3StartNew:
 	// the original's new weapon starts empty and reloads, 742470), for the scenarios whose units must be ready from their making

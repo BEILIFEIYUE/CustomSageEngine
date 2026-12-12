@@ -14,6 +14,7 @@
 # unmade entries draw at birth and in the state 0 reload: their reloads from other draws (e228bk2).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
+# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: sb's shots 6 by 150, the last at 50 (e222dk3 d). GGC_RA3_REACQUIRE_ORDER_OLD=1: as before.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn ta enemy SovietAntiVehicleVehicleTech1 near start -300 -400 facing 0
@@ -36,7 +37,8 @@ every 3: report sa ta sb tb
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 6
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 5
 150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 5
+150: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 5
+150: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
 150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
 150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
 150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 50
@@ -47,7 +49,8 @@ every 3: report sa ta sb tb
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 137
 150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
 150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 47
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 46
+150: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 46
+150: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 50
 150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
 150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
 150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49

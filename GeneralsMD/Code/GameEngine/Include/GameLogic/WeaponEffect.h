@@ -246,6 +246,14 @@ public:
 	virtual Bool ra3FixesVictims() const { return FALSE; }
 	/// (8f-2) a Red Alert 3 game of rules 4 with GGC_RA3_DELAY_VICTIMS_OLD not 1
 	static Bool ra3DelayVictimsOn();
+	/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14 E1, t50e LD E3) with ra3DelayVictimsOn unless GGC_RA3_DELAY_RECORD_OLD=1: a
+	/// delayed run's records whole at the hit (the amount, the throw; a KillObjectFilter's kill then), delivered at F+T+1's segment 1
+	static Bool ra3DelayRecordOn();
+	/// (E222, the coordinator 12-12 (1)) with ra3DelayRecordOn unless GGC_RA3_DELAY_RECORD_PHASE_OLD=1: such a record delivered at F+T+1's
+	/// segment 1 (WeaponStore::ra3DeliverRecords), not at F+T's end
+	static Bool ra3DelayRecordPhaseOn();
+	/// (E222, DELAY_RECORD) whether its forEachVictim's callback records itself whole (the Damage effect, the Shock effect)
+	virtual Bool ra3RecordsWhole() const { return FALSE; }
 	/// (8f-2) WeaponTemplate::applyEffects: the effect it runs (read only while a delayed run hands on its fixed victims)
 	static void ra3FixNote(const WeaponEffect *e);
 	/// (8f-2) WeaponStore::update: a delayed run's fixed victims for the effects it runs (nullptr: none, as before)

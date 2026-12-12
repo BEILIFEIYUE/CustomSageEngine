@@ -181,6 +181,7 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 		if (d->m_ra3AtDestination)
 		{
 			Weapon *w = TheWeaponStore->allocateNewWeapon(d->m_deathWeapon, PRIMARY_WEAPON);
+			w->ra3SetTemp();	// OpenCNC (rules 4, E222 12-12, 10'-b TW1) a death weapon: temporary (Weapon::ra3TempDrawsOn)
 			w->loadAmmoNow(source);
 			if (focus != nullptr)
 				w->forceFireWeaponAt(source, focus);	// (S-7) at the focus target, as the victim

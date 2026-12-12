@@ -89,6 +89,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>	// OpenCNC (rules 4, E222 12-12, 10'-b E205-DDI: RA3MemXfer)
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 #define RATIONALIZE_ATTACK_RANGE
@@ -2516,9 +2517,174 @@ WeaponStore::~WeaponStore()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b: E203-TW1, R47B-17, R50-28) see Weapon.h */
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3TempDrawsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEMP_WEAPON_DRAWS_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E222, TW1) GGC_RA3_TEMP_DRAWS_LOG=1: [tempdraw] lines (prints only)
+static Bool ra3TempDrawsLog()
+{
+	static const Bool on = getenv("GGC_RA3_TEMP_DRAWS_LOG") != nullptr && getenv("GGC_RA3_TEMP_DRAWS_LOG")[0] == '1';
+	return on;
+}
+
+/// (E222, TW1) the next temporary weapon made is StrafeAreaUpdate's state weapon (WeaponStore::RA3StateWeaponScope); (R50-28 (1)) an
+/// ability's (WeaponStore::RA3AbilityWeaponScope)
+static Bool s_ra3StateWeaponNext = FALSE;
+static Bool s_ra3AbilityWeaponNext = FALSE;
+
+WeaponStore::RA3StateWeaponScope::RA3StateWeaponScope()
+{
+	s_ra3StateWeaponNext = TRUE;
+}
+
+WeaponStore::RA3StateWeaponScope::~RA3StateWeaponScope()
+{
+	s_ra3StateWeaponNext = FALSE;
+}
+
+WeaponStore::RA3AbilityWeaponScope::RA3AbilityWeaponScope()
+{
+	s_ra3AbilityWeaponNext = TRUE;
+}
+
+WeaponStore::RA3AbilityWeaponScope::~RA3AbilityWeaponScope()
+{
+	s_ra3AbilityWeaponNext = FALSE;
+}
+
+/// (E222, TW1) a weapon createAndFireTempWeapon / createAndForceFireTempWeapon makes: temporary, unless the scope says it is
+/// StrafeAreaUpdate's (that one only: a weapon its shot makes is temporary again); an ability's when its scope says so (that one only)
+static void ra3MarkTempWeapon( Weapon *w, const Object *source )
+{
+	if (s_ra3StateWeaponNext)
+	{
+		s_ra3StateWeaponNext = FALSE;
+		if (ra3TempDrawsLog() && source != nullptr)
+			fprintf(stderr, "[tempdraw] f%u %u %s %s: a state weapon (StrafeAreaUpdate's): its draws as before\n", TheGameLogic->getFrame(),
+				(unsigned)source->getID(), source->getTemplate()->getName().str(), w->getName().str());
+		return;
+	}
+	w->ra3SetTemp();
+	if (s_ra3AbilityWeaponNext)
+	{
+		s_ra3AbilityWeaponNext = FALSE;
+		w->ra3SetAbility();
+	}
+}
+
+Bool Weapon::ra3TempNoDraws( const Object *source, Bool detonation ) const
+{
+	if (!(m_ra3Temp || detonation) || source == nullptr || !m_template->hasRA3Times() || !ra3TempDrawsOn() ||
+		OpenCNCRules::ruleSetOf(source) != OpenCNCRules::RULESET_RA3)
+		return FALSE;
+	if (ra3TempDrawsLog())
+		fprintf(stderr, "[tempdraw] f%u %u %s %s: a %s's shot: no FiringDuration, CoolDown or Reload drawn\n", TheGameLogic->getFrame(),
+			(unsigned)source->getID(), source->getTemplate()->getName().str(), getName().str(), detonation ? "detonation" : "temporary weapon");
+	return TRUE;
+}
+
+/*static*/ Bool Weapon::ra3ReacquireOrderOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_ORDER_OLD");
+	return TheGlobalData->m_ra3Only && ra3ReacquireOn() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3ReacquireTempOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_TEMP_OLD");
+	return TheGlobalData->m_ra3Only && ra3ReacquireOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E222, R47B-17) GGC_RA3_REACQUIRE_LOG=1: [reacq] lines (prints only)
+static Bool ra3ReacqLog()
+{
+	static const Bool on = getenv("GGC_RA3_REACQUIRE_LOG") != nullptr && getenv("GGC_RA3_REACQUIRE_LOG")[0] == '1';
+	return on;
+}
+
+/*static*/ void Weapon::ra3ReacquireStep( Object *owner )
+{
+	if (owner == nullptr || !ra3ReacquireOrderOn() || owner->isEffectivelyDead() || OpenCNCRules::ruleSetOf(owner) != OpenCNCRules::RULESET_RA3)
+		return;
+	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8) runs only while HELD is the most its object is disabled by: a change
+	// is seen when it runs again
+	if (!MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll(owner->getDisabledFlags()))
+		return;
+	const AIUpdateInterface *ai = owner->getAI();
+	ObjectID id = INVALID_ID;
+	Coord3D pos = { 0.0f, 0.0f, 0.0f };
+	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
+	Object *victim = kind == 1 ? TheGameLogic->findObjectByID(id) : nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	{
+		Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k);
+		if (w == nullptr)
+			continue;
+		// 75A070: the target against the one stored (+32 / +48 / +36..+44): another object or another point (4FDC00) -> changed. (R50-28
+		// (2)) the cache is the slot's: a new weapon set's weapons have it carried (WeaponSet::updateWeaponSet), so nothing is chosen again
+		// for the change of set
+		const Bool changed = kind != w->m_ra3SetKind || (kind == 1 && id != w->m_ra3SetID) ||
+			(kind == 2 && (pos.x != w->m_ra3SetPos.x || pos.y != w->m_ra3SetPos.y || pos.z != w->m_ra3SetPos.z));
+		if (!changed)
+			continue;
+		w->m_ra3SetKind = kind;
+		w->m_ra3SetID = kind == 1 ? id : INVALID_ID;
+		if (kind == 2)
+			w->m_ra3SetPos = pos;
+		else
+			w->m_ra3SetPos.zero();
+		if (victim != nullptr)
+		{
+			// STAND-IN: chosen on it since the change already (its shot or its PreFire came first: the reacquire at a new victim) -> not again
+			if (w->m_ra3AimVictim == victim->getID())
+				continue;
+			w->ra3Reacquire(owner, victim);
+			if (ra3ReacqLog())
+				fprintf(stderr, "[reacq] f%u %u %s %s: the target changed to %u %s: chosen again (75A070)\n", now, (unsigned)owner->getID(),
+					owner->getTemplate()->getName().str(), w->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getName().str());
+		}
+		else
+		{
+			// none or a point (+98 / +88 cleared): the kept point dropped; an object later is a new victim
+			w->m_ra3AimValid = FALSE;
+			w->m_ra3AimVictim = INVALID_ID;
+			if (ra3ReacqLog())
+				fprintf(stderr, "[reacq] f%u %u %s %s: the target changed to %s: the kept point dropped (75A070)\n", now, (unsigned)owner->getID(),
+					owner->getTemplate()->getName().str(), w->getName().str(), kind == 2 ? "a point" : "none");
+		}
+	}
+}
+
+void Weapon::ra3ReacquireAtFireEnd( const Object *owner )
+{
+	if (owner == nullptr || !ra3ReacquireOrderOn() || OpenCNCRules::ruleSetOf(owner) != OpenCNCRules::RULESET_RA3)
+		return;
+	const Int when = m_template->getRA3ReAcquire();
+	const Bool postFire = when == RA3_REACQUIRE_POST_FIRE;
+	const Bool perClip = when == RA3_REACQUIRE_PER_CLIP && m_ammoInClip <= 0;
+	if (!postFire && !perClip)
+		return;
+	// the shot's victim (privateFireWeapon's, as the HEAD's), still there and its target not lost (+0x5C == 0; TARGETSYNC's -1: none)
+	Object *victim = m_ra3AimedAt != INVALID_ID && !m_ra3TargetLost ? TheGameLogic->findObjectByID(m_ra3AimedAt) : nullptr;
+	if (victim == nullptr || victim->isEffectivelyDead())
+		return;
+	ra3Reacquire(owner, victim);
+	if (ra3ReacqLog())
+		fprintf(stderr, "[reacq] f%u %u %s %s: its Fire's end, %s at %u %s\n", TheGameLogic->getFrame(), (unsigned)owner->getID(),
+			owner->getTemplate()->getName().str(), getName().str(), postFire ? "POST_FIRE (75A4C0)" : "PER_CLIP (75A540)",
+			(unsigned)victim->getID(), victim->getTemplate()->getName().str());
+}
+//-------------------------------------------------------------------------------------------------
 void WeaponStore::handleProjectileDetonation(const WeaponTemplate* wt, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage )
 {
 	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
+	w->ra3SetTemp();	// OpenCNC (rules 4, E222 12-12, 10'-b TW1) a temporary weapon (Weapon::ra3TempDrawsOn)
 	w->loadAmmoNow(source);
 	w->fireProjectileDetonationWeapon( source, pos, extraBonusFlags, inflictDamage );
 	deleteInstance(w);
@@ -2530,6 +2696,7 @@ void WeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object
 	if (wt == nullptr)
 		return;
 	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
+	ra3MarkTempWeapon(w, source);	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 	w->loadAmmoNow(source);
 	w->fireWeapon(source, pos);
 	deleteInstance(w);
@@ -2542,6 +2709,7 @@ void WeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object
 	if (wt == nullptr)
 		return;
 	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
+	ra3MarkTempWeapon(w, source);	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 	w->loadAmmoNow(source);
 	w->fireWeapon(source, target);
 	deleteInstance(w);
@@ -2553,6 +2721,7 @@ void WeaponStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const O
 	if (wt == nullptr)
 		return;
 	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
+	ra3MarkTempWeapon(w, source);	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 	w->loadAmmoNow(source);
 	w->forceFireWeaponAt(source, target);
 	deleteInstance(w);
@@ -2628,7 +2797,8 @@ void WeaponStore::update()
 	for (std::list<WeaponDelayedDamageInfo>::iterator ddi = m_weaponDDI.begin(); ddi != m_weaponDDI.end(); )
 	{
 		UnsignedInt curFrame = TheGameLogic->getFrame();
-		if (curFrame >= ddi->m_delayDamageFrame)
+		// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) delivered at F+T+1's segment 1 (ra3DeliverRecords), not here
+		if (curFrame >= ddi->m_delayDamageFrame && !ddi->m_ra3Record)
 		{
 			// we never do projectile-detonation-damage via this code path.
 			const Bool isProjectileDetonation = false;
@@ -2650,6 +2820,248 @@ void WeaponStore::update()
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b: DELAY_RECORD, E205-DDI) see Weapon.h */
+//-------------------------------------------------------------------------------------------------
+/// (E222, DELAY_RECORD) GGC_RA3_DELAY_RECORD_LOG=1: [delayrec] lines (prints only)
+static Bool ra3DelayRecordLog()
+{
+	static const Bool on = getenv("GGC_RA3_DELAY_RECORD_LOG") != nullptr && getenv("GGC_RA3_DELAY_RECORD_LOG")[0] == '1';
+	return on;
+}
+
+void WeaponStore::ra3MarkLastRecord()
+{
+	if (m_weaponDDI.empty())
+		return;
+	m_weaponDDI.back().m_ra3Record = TRUE;
+	m_weaponDDI.back().m_ra3HitFrame = TheGameLogic->getFrame();
+}
+
+void WeaponStore::ra3DeliverRecords( UnsignedInt now )
+{
+	for (std::list<WeaponDelayedDamageInfo>::iterator ddi = m_weaponDDI.begin(); ddi != m_weaponDDI.end(); )
+	{
+		// 78E360: counted down from the next frame's segment 1, below 0 -> delivered: T frames after the hit at F+T+1 (t50e LD: 1.0 -> F+2)
+		if (!ddi->m_ra3Record || now <= ddi->m_delayDamageFrame)
+		{
+			++ddi;
+			continue;
+		}
+		if (ra3DelayRecordLog())
+		{
+			fprintf(stderr, "[delayrec] f%u deliver %s: hit at f%u, due f%u + 1 (F+T+1, segment 1), %u victims fixed\n", now,
+				ddi->m_delayedWeapon != nullptr ? ddi->m_delayedWeapon->getName().str() : "-", ddi->m_ra3HitFrame, ddi->m_delayDamageFrame,
+				(unsigned)ddi->m_ra3Fixed.size());
+			for (const RA3FixedVictim &v : ddi->m_ra3Fixed)
+				if (v.id != INVALID_ID)
+					fprintf(stderr, "[delayrec]   victim %u: rec %d amount %.2f\n", (unsigned)v.id, (int)v.rec, v.amount);
+		}
+		const Bool isProjectileDetonation = false;
+		WeaponEffect::ra3FixReplay(ddi->m_ra3HasFixed ? &ddi->m_ra3Fixed : nullptr);
+		if (ddi->m_ra3End)
+		{
+			RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt, ddi->m_ra3Direct);
+			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+		}
+		else
+			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+		WeaponEffect::ra3FixReplay(nullptr);
+		ddi = m_weaponDDI.erase(ddi);
+	}
+}
+
+/*static*/ Bool WeaponStore::ra3DdiSaveOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DDI_SAVE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Int WeaponStore::ra3GameLogicVersion( Xfer *xfer, Int base )
+{
+	if (xfer->getXferMode() == XFER_SAVE)
+		return ra3DdiSaveOn() ? 12 : base;
+	if (xfer->getXferMode() == XFER_LOAD)
+		return TheGlobalData->m_ra3Only ? 12 : base;	// (a version 12 save read back whatever the switch is now; 10 / 11 as before)
+	return base;
+}
+
+/// (E222, DDI) GGC_RA3_DDI_SAVE_LOG=1: [ddisave] lines (prints only)
+static Bool ra3DdiSaveLog()
+{
+	static const Bool on = getenv("GGC_RA3_DDI_SAVE_LOG") != nullptr && getenv("GGC_RA3_DDI_SAVE_LOG")[0] == '1';
+	return on;
+}
+
+void WeaponStore::ra3XferDelayed( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	const Bool loading = xfer->getXferMode() == XFER_LOAD;
+	UnsignedInt count = (UnsignedInt)m_weaponDDI.size();
+	xfer->xferUnsignedInt( &count );
+	// one record: its weapon by name (the store's), where, when, who, the bonus, the projectile's end (R11.2 (8)), the victims fixed at the
+	// hit (8f-2 DELAY_VICTIMS: each effect as its index in the delayed weapon's effects, -1 none) and what the hit fixed of each (DELAY_RECORD)
+	auto one = [xfer, loading, this]( WeaponDelayedDamageInfo &d )
+	{
+		AsciiString name = d.m_delayedWeapon != nullptr ? d.m_delayedWeapon->getName() : AsciiString::TheEmptyString;
+		xfer->xferAsciiString( &name );
+		if (loading)
+		{
+			d.m_delayedWeapon = name.isEmpty() ? nullptr : findWeaponTemplate( name );
+			if (d.m_delayedWeapon == nullptr)
+				throw INI_INVALID_DATA;
+		}
+		xfer->xferCoord3D( &d.m_delayDamagePos );
+		xfer->xferUnsignedInt( &d.m_delayDamageFrame );
+		xfer->xferObjectID( &d.m_delaySourceID );
+		xfer->xferObjectID( &d.m_delayIntendedVictimID );
+		for (Int f = 0; f < WeaponBonus::FIELD_COUNT; ++f)
+		{
+			Real v = d.m_bonus.getField( (WeaponBonus::Field)f );
+			xfer->xferReal( &v );
+			d.m_bonus.setField( (WeaponBonus::Field)f, v );
+		}
+		xfer->xferBool( &d.m_ra3End );
+		xfer->xferObjectID( &d.m_ra3StoredTarget );
+		xfer->xferCoord3D( &d.m_ra3EndAt );
+		xfer->xferBool( &d.m_ra3Direct );
+		xfer->xferBool( &d.m_ra3HasFixed );
+		xfer->xferBool( &d.m_ra3Record );
+		xfer->xferUnsignedInt( &d.m_ra3HitFrame );
+		UnsignedInt n = (UnsignedInt)d.m_ra3Fixed.size();
+		xfer->xferUnsignedInt( &n );
+		if (loading)
+			d.m_ra3Fixed.resize( n );
+		const std::vector<const WeaponEffect*> *effects = d.m_delayedWeapon != nullptr ? &d.m_delayedWeapon->m_effects : nullptr;
+		for (UnsignedInt k = 0; k < n; ++k)
+		{
+			RA3FixedVictim &v = d.m_ra3Fixed[k];
+			Int e = -1;
+			if (!loading && effects != nullptr)
+				for (size_t j = 0; j < effects->size(); ++j)
+					if ((const void *)(*effects)[j] == v.effect)
+						e = (Int)j;
+			xfer->xferInt( &e );
+			if (loading)
+				v.effect = effects != nullptr && e >= 0 && (size_t)e < effects->size() ? (const void *)(*effects)[(size_t)e] : nullptr;
+			xfer->xferObjectID( &v.id );
+			xfer->xferReal( &v.dist );
+			xfer->xferCoord3D( &v.at );
+			xfer->xferBool( &v.hasAt );
+			xfer->xferInt( &v.rec );
+			xfer->xferReal( &v.amount );
+			xfer->xferCoord3D( &v.vel );
+			xfer->xferReal( &v.wayX );
+			xfer->xferReal( &v.wayY );
+			xfer->xferBool( &v.ballistic );
+		}
+	};
+	if (loading)
+	{
+		for (UnsignedInt k = 0; k < count; ++k)
+		{
+			WeaponDelayedDamageInfo d{};
+			one( d );
+			m_weaponDDI.push_back( d );
+		}
+	}
+	else
+	{
+		for (WeaponDelayedDamageInfo &d : m_weaponDDI)
+			one( d );
+	}
+	if (ra3DdiSaveLog())
+	{
+		fprintf(stderr, "[ddisave] f%u %s %u delayed damage records\n", TheGameLogic->getFrame(), loading ? "read" : "wrote", count);
+		for (const WeaponDelayedDamageInfo &d : m_weaponDDI)
+			fprintf(stderr, "[ddisave]   %s at %u from %u (%u victims fixed%s)\n", d.m_delayedWeapon ? d.m_delayedWeapon->getName().str() : "-",
+				d.m_delayDamageFrame, (unsigned)d.m_delaySourceID, (unsigned)d.m_ra3Fixed.size(), d.m_ra3Record ? ", whole" : "");
+	}
+}
+
+namespace
+{
+/// (E222, DDI; TEST-ONLY) an Xfer into / out of a byte buffer (ra3SaveRoundTrip): strings as XferSave / XferLoad write them
+class RA3MemXfer : public Xfer
+{
+public:
+	RA3MemXfer( std::vector<UnsignedByte> &buf, XferMode mode ) : m_buf( buf ), m_at( 0 ) { m_xferMode = mode; }
+	virtual void open( AsciiString ) override {}
+	virtual void close() override {}
+	virtual Int beginBlock() override { return 0; }
+	virtual void endBlock() override {}
+	virtual void skip( Int ) override {}
+	virtual void xferSnapshot( Snapshot * ) override {}
+	virtual void xferAsciiString( AsciiString *s ) override
+	{
+		if (m_xferMode == XFER_SAVE && s->getLength() > 255)
+			throw XFER_STRING_ERROR;
+		UnsignedByte len = (UnsignedByte)(m_xferMode == XFER_SAVE ? s->getLength() : 0);
+		xferUnsignedByte( &len );
+		char text[256];
+		if (m_xferMode == XFER_SAVE)
+			xferImplementation( (void *)s->str(), len );
+		else
+		{
+			xferImplementation( text, len );
+			text[len] = 0;
+			s->set( text );
+		}
+	}
+	Bool atEnd() const { return m_at == m_buf.size(); }
+protected:
+	virtual void xferImplementation( void *data, Int n ) override
+	{
+		if (n <= 0)
+			return;
+		if (m_xferMode == XFER_SAVE)
+		{
+			const UnsignedByte *p = (const UnsignedByte *)data;
+			m_buf.insert( m_buf.end(), p, p + n );
+			return;
+		}
+		if (m_at + (size_t)n > m_buf.size())
+			throw XFER_READ_ERROR;
+		std::memcpy( data, &m_buf[m_at], (size_t)n );
+		m_at += (size_t)n;
+	}
+	std::vector<UnsignedByte> &m_buf;
+	size_t m_at;
+};
+} // namespace
+
+Bool WeaponStore::ra3SaveRoundTrip( Int &before, Int &after )
+{
+	std::vector<UnsignedByte> a, b;
+	before = (Int)m_weaponDDI.size();
+	{
+		RA3MemXfer s( a, XFER_SAVE );
+		ra3XferDelayed( &s );
+	}
+	m_weaponDDI.clear();
+	Bool whole = TRUE;
+	try
+	{
+		RA3MemXfer l( a, XFER_LOAD );
+		ra3XferDelayed( &l );
+		whole = l.atEnd();
+	}
+	catch (...)
+	{
+		whole = FALSE;
+	}
+	after = (Int)m_weaponDDI.size();
+	{
+		RA3MemXfer s( b, XFER_SAVE );
+		ra3XferDelayed( &s );
+	}
+	if (ra3DdiSaveLog())
+		fprintf(stderr, "[ddisave] f%u round trip: %d written (%u bytes), %d read back, %s\n", TheGameLogic->getFrame(), before,
+			(unsigned)a.size(), after, whole && a == b ? "the same" : "NOT the same");
+	return whole && a == b;
+}
 //-------------------------------------------------------------------------------------------------
 void WeaponStore::deleteAllDelayedDamage()
 {
@@ -3171,6 +3583,9 @@ void Weapon::ra3EnterAfterFire(const Object *owner)
 	m_ra3EnterDue = 0;
 	WeaponBonus bonus;
 	computeBonus(owner, 0, bonus);
+	// OpenCNC (rules 4, E222 12-12, 10'-b R47B-17) 75A4C0's POST_FIRE / 75A540's PER_CLIP, before the next state's draw.
+	// GGC_RA3_REACQUIRE_ORDER_OLD=1: nothing (after the shot, as before)
+	ra3ReacquireAtFireEnd(owner);
 	const char *what = "CoolDown";
 	if (m_ammoInClip <= 0)
 	{
@@ -4201,12 +4616,16 @@ Bool Weapon::privateFireWeapon(
 		const Weapon *ra3FiringBefore = s_ra3FiringWeapon;
 		if (victimObj != nullptr && !isProjectileDetonation && ra3ReacquireOn())
 		{
-			if (victimObj->getID() != m_ra3AimVictim)
+			// OpenCNC (rules 4, E222 12-12, 10'-b R50-28 (1): 747810's 9 callers, none of them 79F930 / 79F9F0 / 790D80, E2) a temporary
+			// weapon chooses none, but an ability's (7CBA60's: each time at its victim). GGC_RA3_REACQUIRE_TEMP_OLD=1: as before
+			if (victimObj->getID() != m_ra3AimVictim && !(m_ra3Temp && !m_ra3Ability && ra3ReacquireTempOn()))
 				ra3Reacquire(sourceObj, victimObj);
 			const Int ra3When = m_template->getRA3ReAcquire();
 			if (ra3DrawEarly && ra3When == RA3_REACQUIRE_PRE_FIRE)	// (E203: 79BDE0's draw before its 747810)
 				ra3FiringEarly = m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE));
-			if (ra3When == RA3_REACQUIRE_PRE_FIRE || (ra3When == RA3_REACQUIRE_PRE_SHOT && m_ra3PreFired))
+			// OpenCNC (rules 4, E222 12-12, 10'-b R47B-17: 79BDE0 / 7AD3E0 are a state machine's, E1) a temporary weapon's: none.
+			// GGC_RA3_REACQUIRE_TEMP_OLD=1: as before
+			if ((ra3When == RA3_REACQUIRE_PRE_FIRE || (ra3When == RA3_REACQUIRE_PRE_SHOT && m_ra3PreFired)) && !(m_ra3Temp && ra3ReacquireTempOn()))
 				ra3Reacquire(sourceObj, victimObj);
 		}
 		if (ra3DrawEarly && ra3FiringEarly < 0)	// (E203: the others' here, before the shot)
@@ -4296,7 +4715,10 @@ Bool Weapon::privateFireWeapon(
 		// CoolDown before the next of the clip or Reload after the last: each its own random time, divided by the rate of
 		// fire (truncated)
 		// (E203, WEAPON_DRAW_ENTER) drawn above (ra3FiringEarly), else here as before
-		const Int ra3Firing = ra3FiringEarly >= 0 ? ra3FiringEarly : m_template->hasRA3Times()
+		// OpenCNC (rules 4, E222 12-12, 10'-b TW1: 79BDE0's draw is the Fire state's, E1 + E2) a temporary weapon's or a detonation's shot:
+		// none (ra3TempNoDraws). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before
+		const Bool ra3NoDraws = ra3TempNoDraws(sourceObj, isProjectileDetonation);
+		const Int ra3Firing = ra3FiringEarly >= 0 ? ra3FiringEarly : (m_template->hasRA3Times() && !ra3NoDraws)
 			? m_template->getRA3Frames(WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE)) : 0;
 		m_ra3FireUntil = now + (UnsignedInt)ra3Firing;
 		// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 7AD5F0 puts 14 on entering WeaponFireState, 742510 takes it off once now >=
@@ -4335,7 +4757,14 @@ Bool Weapon::privateFireWeapon(
 		if (victimObj != nullptr && !isProjectileDetonation && ra3ReacquireOn())
 		{
 			const Int ra3When = m_template->getRA3ReAcquire();
-			if (ra3When == RA3_REACQUIRE_PER_SHOT || ra3When == RA3_REACQUIRE_POST_FIRE || (ra3When == RA3_REACQUIRE_PER_CLIP && m_ammoInClip <= 0))
+			// OpenCNC (rules 4, E222 12-12, 10'-b R47B-17: 75A4C0 POST_FIRE / 75A540 PER_CLIP are the Fire's end's, E1) when its next state is
+			// entered at its Fire's end (WEAPON_DRAW_ENTER's deferred entry below): then (ra3EnterAfterFire -> ra3ReacquireAtFireEnd), not now;
+			// a temporary weapon (no states): none (GGC_RA3_REACQUIRE_TEMP_OLD=1: by its type). GGC_RA3_REACQUIRE_ORDER_OLD=1: now, as before
+			const Bool ra3AtEnd = ra3ReacquireOrderOn() && ra3DrawEarly && ra3Firing > 0 && sourceObj->getAI() != nullptr &&
+				(m_ammoInClip > 0 || m_template->getAutoReloadsClip());
+			const Bool ra3NoStates = m_ra3Temp && ra3ReacquireTempOn();
+			if (!ra3NoStates && (ra3When == RA3_REACQUIRE_PER_SHOT ||
+				(!ra3AtEnd && (ra3When == RA3_REACQUIRE_POST_FIRE || (ra3When == RA3_REACQUIRE_PER_CLIP && m_ammoInClip <= 0)))))
 				ra3Reacquire(sourceObj, victimObj);
 		}
 		--m_maxShotCount;
@@ -4346,6 +4775,16 @@ Bool Weapon::privateFireWeapon(
 			m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		}
 
+		// OpenCNC (rules 4, E222 12-12, 10'-b TW1: 79F9F0 / 79F930 / FireWeaponCollide make a weapon with Weapon_ctor only, +0x64 = 0: no
+		// state entered after its shot, E1) a temporary weapon's or a detonation's shot: no CoolDown or Reload drawn or entered (its maker
+		// deletes it now); ready again at once while rounds are left. GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before
+		if (ra3NoDraws)
+		{
+			m_status = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
+			m_whenLastReloadStarted = now;
+			m_whenWeCanFireAgain = now;
+			return reloaded;
+		}
 		// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11; 742510 -> 7136A0 / 75A540 -> 7BDF60, E1 + E2, E3) a Fire of
 		// more than 0 frames of an AI's own weapon set weapon (ra3DrawEarly): its CoolDown or Reload, and their draws, entered when the
 		// Fire ends (ra3EnterAfterFire, from its fire round's first step); till then CoolDown or Reload by status (a clip's last: its

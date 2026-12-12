@@ -4482,6 +4482,11 @@ void GameLogic::update()
 	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
 	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the
 	// projectiles; nothing unless rules 4 and GGC_RA3_SHIELD_SWEEP_OLD or GGC_RA3_MAGNET_PULL_OLD not 1
+	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE: R49-14, 78E560 Object_onFrame at segment 1's end hands each object's due
+	// records to its body, E1 + E2; t50e LD: F+T+1, E3) the delayed records whole (WeaponStore::ra3DeliverRecords; none unless rules 4 and
+	// GGC_RA3_DELAY_RECORD_OLD / GGC_RA3_DELAY_RECORD_PHASE_OLD not 1). STAND-IN: in the records' order, not the objects'; here, before the
+	// objects' frame start
+	TheWeaponStore->ra3DeliverRecords( now );
 	RA3ShieldSphereUpdate::ra3FrameStart( now );
 
 	// the update modules of the objects (-perfReport: their time)
@@ -5982,8 +5987,13 @@ void GameLogic::xfer( Xfer *xfer )
 #else
 	const XferVersion currentVersion = 11;
 #endif
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b E205-DDI; R50-36: Object::xfer 78F460 saves each object's delayed records, E2)
+	// version 12: 11's way (the objects from the list's last) and at the end the WeaponStore's delayed damage with its records (WeaponStore::
+	// ra3XferDelayed; STAND-IN: in one place, not with each victim); written only in a Red Alert 3 game of rules 4 with GGC_RA3_DDI_SAVE_OLD
+	// unset, read back in a Red Alert 3 game (WeaponStore::ra3GameLogicVersion). 10 / 11 (Generals', older saves): as before, no delayed damage
+	const XferVersion ra3CurrentVersion = (XferVersion)WeaponStore::ra3GameLogicVersion( xfer, currentVersion );
+	XferVersion version = ra3CurrentVersion;
+	xfer->xferVersion( &version, ra3CurrentVersion );
 
 	// logic frame number
 	xfer->xferUnsignedInt( &m_frame );
@@ -6023,7 +6033,12 @@ void GameLogic::xfer( Xfer *xfer )
 
 		for( obj = lastObj; obj; obj = obj->getPrevObject() )
 #else
-		for( obj = getFirstObject(); obj; obj = obj->getNextObject() )
+		// OpenCNC (rules 4, E222 12-12, 10'-b E205-DDI) version 12 (rules 4 only) saves as 11 does: from the list's last (its load keeps the order)
+		Object *ra3LastObj = nullptr;
+		if( version >= 12 )
+			for( obj = getFirstObject(); obj; obj = obj->getNextObject() )
+				ra3LastObj = obj;
+		for( obj = version >= 12 ? ra3LastObj : getFirstObject(); obj; obj = version >= 12 ? obj->getPrevObject() : obj->getNextObject() )
 #endif
 		{
 
@@ -6330,6 +6345,10 @@ void GameLogic::xfer( Xfer *xfer )
   {
     m_superweaponRestriction = 0;
   }
+	// OpenCNC (rules 4, E222 12-12, 10'-b E205-DDI) version 12: the delayed damage and its records (the objects are in by now; read back,
+	// a record whole goes off at the frame its due frame passed, F+T+1's segment 1, as before the save)
+	if( version >= 12 )
+		TheWeaponStore->ra3XferDelayed( xfer );
 }
 
 // ------------------------------------------------------------------------------------------------

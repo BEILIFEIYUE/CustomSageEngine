@@ -9,6 +9,7 @@
 # at t 19 (e203ca4 d)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 # -headless -noFPSLimit.
+# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: tk's first shot by 19 (e222dk3 d: 1). GGC_RA3_REACQUIRE_ORDER_OLD=1: as before.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn g me AlliedAntiVehicleVehicleTech1 near start -420 0 facing 0
@@ -33,7 +34,8 @@ timebase: 15
 16: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect pk shots = 1
 16: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
 17: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
-19: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
+19: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
+19: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
 20: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
 1: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g nostatus IS_RELOADING_WEAPON
 4: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g shots = 0

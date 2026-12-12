@@ -10,6 +10,7 @@
 # (E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 / R48T-16 / R48T-17) the Hammer's interleaved slot asks no fire request while it
 # reloads: each shot a frame later than before (the original's 999); at 150 g1 has 15 left (3.75 %), h1 still chasing (e201ca3)
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as attack_obj.txt); without graphics.
+# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: g1 gone and h1 no longer matching its speed by 150 (e222dk3 d). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before.
 timebase: 15
 messages: on
 0: anchor at 1520 1980
@@ -24,7 +25,9 @@ every 15: report h1 g1
 105: expect h1 moved > 100
 120: expect g1 healthpct < 50
 150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 gone
-150: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 healthpct < 5
+150: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 healthpct < 5
+150: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect g1 gone
 150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 nostatus MATCH_TARGETS_SPEED
-150: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 status MATCH_TARGETS_SPEED
+150: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 status MATCH_TARGETS_SPEED
+150: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 nostatus MATCH_TARGETS_SPEED
 151: quit
