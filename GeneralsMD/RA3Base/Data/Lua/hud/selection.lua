@@ -219,6 +219,81 @@ end
 
 -- --- the ability ------------------------------------------------------------------------------------
 
+-- OpenCNC (E227 12-11, UI-2) what an object's production queue holds of one thing: { count, first (the first of them heads the
+-- queue), held (the first of them on hold) }; nil: none
+local function queuedOf(id, name)
+  local m = nil
+  for i, e in ipairs(game.queue(id)) do
+    if e.name == name then
+      if not m then
+        m = { count = 0, first = i == 1, held = e.held == true }
+      end
+      m.count = m.count + 1
+    end
+  end
+  return m
+end
+
+-- (E227 12-11, UI-2: the playtest 12-09 issues 18 / 36) the ability button's right click: what it makes held, then cancelled, as
+-- the build bar's (bar.click: rules 4 by its type, game.holdByType, the game deciding; else the head of the queue held, then the
+-- last taken off)
+local function abilityRightClick()
+  local a = s and s.ability
+  local id = s and (s.lead or s.ids[1])
+  if not a or not id then
+    return
+  end
+  local byType = game.holdByType and game.holdByType()
+  if a.type == "UNIT_BUILD" and a.object then
+    local m = queuedOf(id, a.object)
+    if not m then
+      return
+    end
+    if byType or (m.first and not m.held) then
+      game.hold(id, a.object, true)
+    else
+      game.cancelProduce(id, a.object)
+    end
+  elseif a.type == "UPGRADE" and a.queued then
+    if (byType or a.first) and not a.held then
+      game.hold(id, a.upgrade, true)
+    else
+      game.cancelResearch(id, a.upgrade)
+    end
+  end
+end
+
+-- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 36, Q36-2 E3) an object with no build bar page (nothing of its own to make:
+-- the Allied outpost, AlliedOutpostCommandSet = Command_PurchaseAlliedTech2 alone, E2): its upgrade's button in the panel (its
+-- UnitAbilityButtonTemplate's ObjectUpgrade / PlayerUpgrade: game.abilities' kind): ready when it can be researched or is queued,
+-- its clock while it is researched. STAND-IN: the rule "no build bar page" (the original's choice among several buttons E0; a
+-- construction yard's upgrade stays on the build bar, Q13)
+local function upgradeAbility(o)
+  local cmds = game.commands(o.id)
+  for _, c in ipairs(cmds) do
+    if c.queue and c.kind ~= "upgrade" then
+      return nil
+    end
+  end
+  for _, a in ipairs(game.abilities(o.id)) do
+    if (a.kind == "ObjectUpgrade" or a.kind == "PlayerUpgrade") and a.upgrade and a.buttons and #a.buttons > 0 then
+      for _, c in ipairs(cmds) do
+        if c.kind == "upgrade" and c.name == a.upgrade then
+          local u = { type = "UPGRADE", command = a.command, upgrade = c.name, buttons = a.buttons, cmd = c }
+          for i, e in ipairs(game.queue(o.id)) do
+            if e.kind == "upgrade" and e.name == c.name and not u.queued then
+              u.queued, u.first, u.held, u.progress = true, i == 1, e.held == true, e.progress or 0
+            end
+          end
+          u.ready = (c.available or u.queued) and 1 or 0
+          return u
+        end
+      end
+    end
+  end
+  return nil
+end
+
 local function useAbility()
   local a = s.ability
   if not a or not s.abilityReady then
@@ -226,7 +301,24 @@ local function useAbility()
   end
   -- (R10.10) a building's own unit (UNIT_BUILD: the refinery's ore collector): made by the first selected one
   if a.type == "UNIT_BUILD" then
+    -- (E227 12-11, UI-2: issue 18) the head of the queue held: left goes on with it (rules 4: game.produce sets those on hold
+    -- going, as the build bar's)
+    local m = queuedOf(s.lead or s.ids[1], a.object)
+    if m and m.first and m.held and not (game.holdByType and game.holdByType()) then
+      game.hold(s.lead or s.ids[1], a.object, false)
+      return
+    end
     game.produce(s.lead or s.ids[1], a.object)
+    return
+  end
+  -- (E227 12-11, UI-2: issue 36) an upgrade's button: researched (held: set going again), as the build bar's
+  if a.type == "UPGRADE" then
+    local id = s.lead or s.ids[1]
+    if a.held then
+      game.hold(id, a.upgrade, false)
+    elseif not a.queued then
+      game.research(id, a.upgrade)
+    end
     return
   end
   -- (R11.1) a transport's evacuate: the selected ones let their passengers out (the game's evacuate order)
@@ -322,6 +414,12 @@ local function showAbility(a)
     end
     -- (E225 12-11, UI-1: UI6-16; Q42's grey button shows its box, E3) not ready (disabled): its enter and leave still
     stage.hoverDisabled = true
+    -- (E227 12-11, UI-2: issue 18) its clicks while disabled too (the original's UnitSecondaryAbilityCommandButton sends OnClicked
+    -- whether enabled or not, E2): useAbility takes a click only when it is usable; the right click holds, cancels what it makes
+    stage.clickDisabled = true
+    stage:on("rightClick", function()
+      abilityRightClick()
+    end)
     stage:on("click", function()
       useAbility()
     end)
@@ -336,6 +434,8 @@ local function showAbility(a)
         local spec
         if a.type == "UNIT_BUILD" and a.object then
           spec = helpbox.objectSpec(a.object, { build = true })
+        elseif a.type == "UPGRADE" and a.cmd then   -- (E227 12-11, UI-2: issue 36) the build bar's upgrade box (STAND-IN: Q36-2 E0)
+          spec = helpbox.upgradeSpec(a.cmd)
         else
           local button = a.buttons and (a.buttons[a.state or 1] or a.buttons[1])
           -- (E225 12-11, UI-1: Q16 "(F)") its hot key: the ability's slot (UIMouseTacticalSelectionDetailsButtonHotKeys, E2)
@@ -369,7 +469,9 @@ local function showAbility(a)
     local t = stage:child(name)
     if t then
       -- (R10.11) a unit being made (UNIT_BUILD: the refinery's ore collector): how far it is, the button still usable
-      t.visible = a.progress ~= nil or (not ready and (a.ready or 0) < 1)
+      -- (E227 12-11, UI-2: the playtest 12-09 issue 42, Q42 E3) the clock only for what is being made or a power recharging; not
+      -- usable otherwise (an empty transport's evacuate, issue 45's paratroopers, a building that cannot make one now): grey alone
+      t.visible = a.progress ~= nil or (a.power ~= nil and (a.ready or 0) < 1)
       if t.visible then
         local f = math.floor((a.progress or a.ready or 0) * 100 + 0.5) + 1
         if t.frame ~= f then
@@ -663,6 +765,27 @@ function selection.update(ms)
       ability = a
     end
   end
+  -- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 45, E3 the user's) a power that throws the passengers out (game.abilities'
+  -- ejects: the Century bomber's paratroopers): grey while none of the selected ones that have it carries anyone (STAND-IN: more
+  -- selected, as the evacuate's below)
+  if ability and ability.ejects then
+    local loaded = false
+    for _, o in ipairs(objects) do
+      if (o.contained or 0) > 0 then
+        for _, other in ipairs(game.abilities(o.id)) do
+          loaded = loaded or other.command == ability.command
+        end
+      end
+    end
+    if not loaded then
+      local copy = {}
+      for k, v in pairs(ability) do
+        copy[k] = v
+      end
+      copy.usable = false
+      ability = copy
+    end
+  end
   -- (R11.1) a transport's evacuate (EVACUATE, with its button): usable when one of the selected ones that has it
   -- carries someone and is not on the water (the Riptide ACV's description: on land only)
   if not ability then
@@ -682,7 +805,10 @@ function selection.update(ms)
   end
   if not ability then
     for _, a in ipairs(game.abilities(first.id)) do
-      if not ability and a.type == "UNIT_BUILD" and a.object then
+      -- (E227 12-11, UI-2: the playtest 12-09 issue 20) only a BuildUnit button's (UnitAbilityButtonTemplate: the three refineries'
+      -- miners alone, E2): a refinery's (KindOf REFINERY; its button data has no StateData, so game.abilities may give no kind for
+      -- it: the calibration e227uk2), not a factory's first unit
+      if not ability and a.type == "UNIT_BUILD" and a.object and (a.kind == "BuildUnit" or first.refinery) then
         -- (its button: the unit's own picture, BuildUnit; ready when the building can make one now)
         for _, c in ipairs(game.commands(first.id)) do
           if not ability and c.kind == "unit" and c.name == a.object and c.image then
@@ -698,6 +824,9 @@ function selection.update(ms)
         end
       end
     end
+  end
+  if not ability then
+    ability = upgradeAbility(first)   -- (E227 12-11, UI-2: issue 36) the outpost's upgrade
   end
   showAbility(ability)
   -- (E182 12-07, the interface package) the panel's ore and ammo, the portrait's tooltip

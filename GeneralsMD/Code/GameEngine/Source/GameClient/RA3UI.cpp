@@ -357,6 +357,10 @@ int objectIndex(lua_State *L)
 	}
 	else if (strcmp(key, "hoverDisabled") == 0)
 		lua_pushboolean(L, o->hoverDisabled);
+	// OpenCNC (E227 12-11, UI-2) clickDisabled: a script's, the mouse's clicks while disabled (RA3AptObject::clickDisabled); read
+	// back false when RA3Apt does not honour it (GGC_RA3_APT_CLICK_DISABLED_OLD=1: hud/commandbar.lua then shows as before)
+	else if (strcmp(key, "clickDisabled") == 0)
+		lua_pushboolean(L, o->clickDisabled && RA3AptObject::clickDisabledOn());
 	else if (strcmp(key, "fontHeight") == 0)
 	{
 		if (o->fontHeight > 0)
@@ -487,6 +491,8 @@ int objectNewIndex(lua_State *L)
 		o->enabled = lua_toboolean(L, 3) != 0;
 	else if (strcmp(key, "hoverDisabled") == 0)	// (E225 12-11, UI-1: UI6-16)
 		o->hoverDisabled = lua_toboolean(L, 3) != 0;
+	else if (strcmp(key, "clickDisabled") == 0)	// (E227 12-11, UI-2)
+		o->clickDisabled = lua_toboolean(L, 3) != 0;
 	else if (strcmp(key, "name") == 0)
 		o->name = luaL_checkstring(L, 3);
 	else if (strcmp(key, "image") == 0)

@@ -296,6 +296,7 @@ void RA3AptObject::take(RA3AptObject &o)
 	textHeight = o.textHeight;	// (E182 12-07)
 	textWidth = o.textWidth;	// (E225 12-11)
 	hoverDisabled = o.hoverDisabled;
+	clickDisabled = o.clickDisabled;	// (E227 12-11)
 	lines = std::move(o.lines);
 	o.id = 0;
 	if (id && player)
@@ -456,6 +457,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.scripted = keep->scripted;
 			o.enabled = keep->enabled;
 			o.hoverDisabled = keep->hoverDisabled;	// (E225 12-11)
+			o.clickDisabled = keep->clickDisabled;	// (E227 12-11)
 			o.events = keep->events;
 			o.image = keep->image;
 			o.surface = keep->surface;
@@ -943,6 +945,7 @@ RA3AptObject *RA3AptPlayer::duplicate(RA3AptObject &o, const char *instanceName,
 	made->visible = o.visible;
 	made->enabled = o.enabled;
 	made->hoverDisabled = o.hoverDisabled;	// (E225 12-11)
+	made->clickDisabled = o.clickDisabled;	// (E227 12-11)
 	made->params = o.params;
 	made->image = o.image;
 	made->surface = o.surface;
@@ -1752,7 +1755,24 @@ static bool ra3HoverDisabledOn()
 
 static bool ra3MouseOn(const RA3AptObject &o)
 {
+	if (!o.enabled && o.clickDisabled && RA3AptObject::clickDisabledOn())
+		return true;	// (E227 12-11)
 	return o.enabled || (o.hoverDisabled && ra3HoverDisabledOn());
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 18) a disabled object marked clickDisabled by its script: found by the
+// mouse and pressed, clicked, right clicked as an enabled one, its look left as the script set it (showState: not for a disabled
+// one); the original's command buttons send OnClicked whether enabled or not (E2). GGC_RA3_APT_CLICK_DISABLED_OLD=1: not used
+bool RA3AptObject::clickDisabledOn()
+{
+	static const bool old = getenv("GGC_RA3_APT_CLICK_DISABLED_OLD") && getenv("GGC_RA3_APT_CLICK_DISABLED_OLD")[0] == '1';
+	return !old;
+}
+
+static bool ra3Pressable(const RA3AptObject &o)
+{
+	return o.enabled || (o.clickDisabled && RA3AptObject::clickDisabledOn());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1906,7 +1926,7 @@ bool RA3AptPlayer::mouseButton(bool down)
 		if (!hit.target)
 			return hit.content;
 		// OpenCNC (E225 12-11, UI-1: UI6-16) a disabled object under the mouse for its help box only (ra3MouseOn): not pressed
-		if (!object(hit.target) || !object(hit.target)->enabled)
+		if (!object(hit.target) || !ra3Pressable(*object(hit.target)))	// (E227 12-11: clickDisabled pressed too)
 			return true;
 		m_pressed = hit.target;
 		queue(m_pressed, APT_EVENT_PRESS);
@@ -1942,7 +1962,7 @@ bool RA3AptPlayer::mouseRightButton(bool down)
 	const Hit hit = hitAt(static_cast<float>(m_mouseX), static_cast<float>(m_mouseY));
 	if (down)
 		// (E225 12-11, UI-1: UI6-16) a disabled object under the mouse for its help box only: no right click (was: hit.target)
-		m_rightPressed = hit.target && object(hit.target) && object(hit.target)->enabled ? hit.target : 0;
+		m_rightPressed = hit.target && object(hit.target) && ra3Pressable(*object(hit.target)) ? hit.target : 0;	// (E227 12-11)
 	else
 	{
 		if (hit.target && hit.target == m_rightPressed)

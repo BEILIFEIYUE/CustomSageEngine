@@ -208,6 +208,12 @@ struct RA3AptObject
 	/// enter and leave (not its press, click or right click; its look stays the script's): the original's help box over a grey
 	/// button (Q9, Q12, E3). GGC_RA3_APT_HOVER_DISABLED_OLD=1: not used (a disabled object gets no mouse, as before)
 	bool hoverDisabled = false;
+	/// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 18) a script's: while disabled it still gets the mouse's press,
+	/// click and right click (and its enter and leave), its look staying the script's: the original's StandardCommandButton and
+	/// UnitSecondaryAbilityCommandButton send OnClicked whether enabled or not (their buttons' code, E2): a building being built
+	/// is grey and still right clicked to hold it (Q13 / Q14). GGC_RA3_APT_CLICK_DISABLED_OLD=1: not used (clickDisabledOn false)
+	bool clickDisabled = false;
+	static bool clickDisabledOn();
 	/// (R7.7) a line a script drew over what an object shows (a graph's: drawLine)
 	struct Line
 	{

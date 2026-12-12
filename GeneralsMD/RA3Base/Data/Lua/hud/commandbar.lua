@@ -192,6 +192,8 @@ local function refreshTabs()
       local want
       if k == s.selected then
         want = "_selected"
+      elseif k == 0 and s.chosen and #s.chosen > 0 then   -- (E227 12-11, UI-2: issue 8, Q8(2)) the selection's page: one selected
+        want = "_up"
       elseif k ~= 0 and #page.producers > 0 then
         want = "_up"
       else
@@ -681,6 +683,9 @@ local function setSlotCount(view, n)
     end)
     -- (E225 12-11, UI-1: UI6-16, the playtest 12-09 issues 9 / 12) a grey button's box too (Q9, Q12): disabled, its enter and leave
     b.hoverDisabled = true
+    -- (E227 12-11, UI-2: issue 13) its clicks while grey too (the original's StandardCommandButton sends OnClicked when disabled,
+    -- E2): bar.click takes them only for what it is making (a building being built: right holds it, then cancels it)
+    b.clickDisabled = true
     b:on("rightClick", function()
       bar.click(slot, true)
     end)
@@ -709,6 +714,13 @@ local function showButton(slot, cmd, m)
   end
   slot.cmd, slot.making = cmd, m
   local enabled = cmd.available or m ~= nil
+  -- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 13, Q13 / Q14 E3) a building being built: grey (its disabledImage) under
+  -- its clock, as the original's (Q13: the part the clock has not reached grey; the yard's other buttons grey too); held, or built
+  -- and waiting: as before (Q14: held, in colour). Grey, it still takes the clicks (clickDisabled); only when RA3Apt honours that
+  -- (b.clickDisabled reads true; GGC_RA3_APT_CLICK_DISABLED_OLD=1: as before)
+  if m and m.building and not m.ready and not m.held and b.clickDisabled then
+    enabled = false
+  end
   setState(b, slot.states, "state", enabled and "_up" or "_disabled", enabled)
   -- (R10.12) disabledImage is a RenderImageDisabled clip: the game draws its picture in grey (not faded any more)
   local pic = b:child(enabled and "image" or "disabledImage")
@@ -744,10 +756,9 @@ local function showButton(slot, cmd, m)
   if m then
     if m.ready then
       text = tostring(m.count or 1)
-    elseif m.held then
-      text = ui.string("$PAUSE") or "PAUSE"
-    elseif not m.building and not m.upgrade then
-      text = tostring(m.count)
+    elseif not m.upgrade then
+      -- (E227 12-11, UI-2: issues 13 / 14, Q13 / Q14 E3) how many: a building being built or held too ("1"); held, no PAUSE
+      text = tostring(m.count or 1)
     end
   end
   local number = b:child("numberText")
@@ -763,6 +774,7 @@ end
 -- what a producer is making: [name] = { count, progress, held, ready, building, first }
 local function making(id)
   local out = {}
+  local holdByType = game.holdByType and game.holdByType()   -- (E227 12-11, UI-2: issue 44)
   for _, e in ipairs(game.construction(id)) do
     if e.name then
       out[e.name] = { count = 1, progress = e.progress, held = e.held, ready = e.ready, building = true }
@@ -782,13 +794,118 @@ local function making(id)
     if i == 1 then
       m.progress, m.held, m.first = e.progress, e.held, true
     end
+    -- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 44) rules 4 (game.holdByType: ProductionUpdate makes the first entry not
+    -- on hold, 6F4BA0, E2): a type's clock is its first entry not on hold (another type held ahead of it: its own, not the head's)
+    if holdByType and not e.held and not m.going then
+      m.going = true
+      m.progress = e.progress
+    end
   end
   return out
+end
+
+-- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 8, Q8 / Q8(2) E3) the selection's page (tab 0, the movie
+-- TacticalHUDSelectionRefinementPage: its commandList a TacticalHUDCommandListBox, 52 wide, as its OnContentLoaded sets it, E2):
+-- one object of the local player's selected alone: a StandardCommandButton with its picture (its template's ButtonImage) and its
+-- health bar (SetHealthBarValue: frame health * 100 + 1, E2); Q8: the construction yard alone, its picture and a full bar. Several
+-- selected (or none): as before (the tab disabled, nothing listed; the original's list then E0: the coordinator's 12-11 (2),
+-- DEFERRED E227-SEL-PAGE). STAND-IN: a click on the button does nothing; no help box; the page not chosen by itself
+local function chosenNow()
+  local me = game.localPlayer()
+  local sel = game.selection()
+  local o = #sel == 1 and game.object(sel[1]) or nil
+  if o and o.owner == me then
+    return { sel[1] }
+  end
+  return {}
+end
+
+local function refreshChosen(page)
+  local list = page.chosenList
+  if not (list and list.alive) then
+    list = page.stage:child("commandList")
+    if not list or not list:loadMovie("tacticalhudcommandlistbox") then
+      return
+    end
+    s.skin(list)
+    page.chosenList, page.chosenSlots = list, {}
+  end
+  local stage = list:child("buttonStage")
+  if not stage then
+    return
+  end
+  local id = s.chosen and s.chosen[1]
+  local slot = page.chosenSlots[1]
+  if not id and slot then
+    if slot.button.alive then
+      slot.button:remove()
+    end
+    page.chosenSlots = {}
+    return
+  end
+  if id and not (slot and slot.button.alive) then
+    local b = stage:attach("CommandListButtonStage", "chosen0")
+    if not b or not b:loadMovie("standardcommandbutton") then
+      return
+    end
+    b.x, b.y = 0, 0
+    s.skin(b)
+    for _, name in ipairs(EXTRAS) do
+      local extra = b:child(name)
+      if extra then
+        extra.visible = false
+      end
+    end
+    slot = { button = b, states = {} }
+    page.chosenSlots = { slot }
+  end
+  local o = id and game.object(id)
+  if not o then
+    return
+  end
+  local b = slot.button
+  slot.id = id
+  setState(b, slot.states, "state", "_up", true)
+  s.images = s.images or {}
+  local image = s.images[o.template]
+  if image == nil then
+    local t = game.template(o.template)
+    image = t and t.image or false
+    s.images[o.template] = image
+  end
+  local pic = b:child("image")
+  if pic and image and pic.image ~= image then
+    pic.image = image
+  end
+  local health = b:child("healthBar")
+  if health then
+    health.visible = true
+    local pct = (o.maxHealth or 0) > 0 and o.health / o.maxHealth * 100 or 0
+    local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
+    if health.frame ~= f then
+      health:gotoAndStop(f)
+    end
+  end
+end
+
+-- (E227 12-11, tests) the selection's page's button (one or none) and the object it shows
+function bar.chosen()
+  local page = s and s.pages[0]
+  local out, ids = {}, {}
+  for _, slot in ipairs(page and page.chosenSlots or {}) do
+    out[#out + 1] = slot.button
+    ids[#ids + 1] = slot.id
+  end
+  return out, ids
 end
 
 local function refreshPage()
   local k = s.selected
   local page = s.pages[k]
+  if k == 0 and page and page.stage then   -- (E227 12-11, UI-2: issue 8) the selection's page
+    refreshChosen(page)
+    return
+  end
   if k == 0 or not page or not page.stage then
     return
   end
@@ -1062,6 +1179,11 @@ function bar.click(slot, right)
   if not cmd or not id then
     return
   end
+  -- (E227 12-11, UI-2: issue 13) a grey button's click (clickDisabled): only for what it is making (a building being built: held,
+  -- cancelled); nothing else (the original's engine on a grey one's OnClicked: E0)
+  if not slot.button.enabled and not m then
+    return
+  end
   if cmd.kind == "upgrade" then
     -- (rules 4, E90 11-29, R42C-9b; 6F49F0 / 6F4A60) an upgrade held by its entry wherever it is in the queue, not only as
     -- the first of the queue: right holds it, then cancels it; left goes on with it
@@ -1207,6 +1329,7 @@ function bar.update(ms)
     findProducers()
   end
   followSelection()
+  s.chosen = chosenNow()   -- (E227 12-11, UI-2: issue 8)
   s.ready = readyToPlace()
   refreshTabs()
   refreshPage()
@@ -1247,7 +1370,9 @@ function bar.hotKey(slot, down, repeated)
   local k = PAGE_SLOTS[slot]
   if k then
     local page = s.pages[k]
-    if down and not repeated and page and page.stage and k ~= 0 and #page.producers > 0 then
+    if down and not repeated and page and page.stage and k == 0 and s.chosen and #s.chosen > 0 then
+      bar.select(0)   -- (E227 12-11, UI-2: issue 8) the selection's page by its key (SelectionRefinementPageSlot, E2)
+    elseif down and not repeated and page and page.stage and k ~= 0 and #page.producers > 0 then
       if s.selected == k and #page.producers > 1 then
         local at = 1
         for i, id in ipairs(page.producers) do

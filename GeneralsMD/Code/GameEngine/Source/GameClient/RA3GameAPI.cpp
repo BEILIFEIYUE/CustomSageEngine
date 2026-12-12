@@ -740,6 +740,19 @@ int gCommands(lua_State *L)
 			    : !buttonOld && !u->ra3Allows(o) ? "no prerequisite"
 			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (Q2: STAND-IN as the units')
 			    : owner && !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
+			// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 15, Q13 E3: the yard's upgrade grey while it builds) not
+			// while its producer cannot take it now: a construction yard's main queue busy (building, held or built and waiting:
+			// RA3ConstructionQueue::mainBusy, which MSG_RA3_RESEARCH refuses, RA3Commands.cpp, E2), its production queue full
+			// (ProductionUpdate::canQueueUpgrade). GGC_RA3_UPGRADE_BUTTON_BUSY_OLD=1: not looked at, as before
+			static const bool busyOld = getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD")[0] == '1';
+			if (!why && !busyOld)
+			{
+				const RA3ConstructionQueue *ucq = RA3ConstructionQueue::of(o);
+				if (ucq && ucq->mainBusy())
+					why = "its queue is busy";
+				else if (pu && pu->canQueueUpgrade(u) != CANMAKE_OK)
+					why = "queue full";
+			}
 		}
 		if (!kind)
 			continue;
@@ -2443,6 +2456,12 @@ int gAbilities(lua_State *L)
 				const UnsignedInt ready = spm->getReadyFrame();
 				setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
 				setBool(L, "usable", TheSpecialPowerStore->canUseSpecialPower(o, sp) != FALSE);
+				// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 45) the object throws its passengers out by its power
+				// (RA3EjectPassengersUpdate: Red Alert 3's EjectPassengersSpecialAbilityUpdate, the Century bomber's paratroopers,
+				// the Bullfrog's man-cannon): hud/selection.lua greys its button while none of the selected ones carries anyone.
+				// STAND-IN: the object's power is that module's (the data's every such object has that one power alone, E2)
+				if (o->findUpdateModule(NAMEKEY("RA3EjectPassengersUpdate")))
+					setBool(L, "ejects", true);
 			}
 			// OpenCNC (E121 11-30, BTN-1; r43_result_A-cont 8-1, R43A-12, E1) an Unpack / AssembleStructure button places a building:
 			// which (RA3SpecialAbilityUpdate::placedBuilding: the first STRUCTURE it becomes / puts up)

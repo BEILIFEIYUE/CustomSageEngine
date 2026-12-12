@@ -1,0 +1,32 @@
+# The third round's UI-2 "the buttons' states" (E227 12-11; diag/e227; the playtest 12-09 issues 8, 13, 14, 15, 18, 20, 36, 42, 44,
+# 45; the user's screenshots 12-09 Q8 / Q8(2) / Q13 / Q14 / Q36-2 / Q42, E3; the game's own button movies send OnClicked whether
+# enabled or not, E2): Data/Lua/tests/game/uibuttons2.lua shows the tactical interface (1280 x 720) and: the yard builds a power plant
+# (its button grey, "1", its clock; the yard's upgrade grey: its queue is busy), a right click on the grey button (the real mouse)
+# holds it (in colour, "1", no PAUSE); the barracks' Peacekeepers held and an attack dog ordered (the dog's clock goes on); the
+# barracks selected (no ability: not its first unit); the refinery's miner ordered, held and taken off by right clicks on the panel's
+# button; the empty Riptide (its evacuate grey, no clock) and Century bomber (its paratroopers grey); the outpost (its upgrade's
+# button, its box); the yard selected (the selection's page: its picture and health bar), before anything is selected the selection's tab is not usable (several selected: as before, E0).
+# The orders (the build, the holds, the queued units) are the test's, the same in d and o.
+# Expectations: the steps' (the switches' variant: GGC_RA3_APT_CLICK_DISABLED_OLD=1 GGC_RA3_UPGRADE_BUTTON_BUSY_OLD=1 (o):
+# tests/game/uibuttons2old.lua: the building's button as before, the yard's upgrade not grey for the busy queue).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit (with graphics, VK8_DUMP_DIR: buttons2_<step>.bmp).
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: money 20000
+0: spawn rf me AlliedRefinery near start 0 250 facing 315
+0: spawn bk me AlliedBarracks near start 330 250 facing 315
+0: spawn op me AlliedOutpost near start -330 250 facing 315
+0: spawn rt me AlliedAntiInfantryVehicle_Ground near start -400 -150 facing 90
+0: spawn cb me AlliedBomberAircraft near start 300 -400 facing 90
+0: everyone stance HOLD_FIRE
+1: camera cy
+600: select bk
+800: select rf
+1100: select rt
+1300: select cb
+1500: select op
+1800: select cy
+0: ifr4new GGC_RA3_APT_CLICK_DISABLED_OLD lua tests.game.uibuttons2
+0: ifr4old GGC_RA3_APT_CLICK_DISABLED_OLD lua tests.game.uibuttons2old
+2400: quit
