@@ -1,0 +1,58 @@
+# refine_step (rules 4, E234 12-12, the third cycle's P1 "the miner's unload"; GGC_RA3_REFINE_STEP_OLD; diag/e234). As the original
+# (R50-51 = R50C-2: 2001 UnitAIDeliverToRefineryState, enter 800EC0 the end now + D (trunc(DeliveryTime s) x 15 = 30), update 7F3AD0
+# DeliveryCapacity / D (250 / 30 = 8) units of the load paid each frame, the rest at the end; the refinery with a disabled bit: that frame
+# none and the end a frame later; E1 + E2. t50a, E3: every unload 30 frames of 8, its last frame 8 + 10; an empty mine's 60 as 7 x 8 + 4,
+# then nothing). The Soviet refinery by the north-west mine (as refinery_prodmod / orenode), its free miner m1, the money 0:
+#  A: m1's first unload: from the frame after its enter (T_A0) 8 a frame: 8 at + 1, 120 at + 15, 232 at + 29, 250 at + 30 (the HEAD's
+#     end: the same frame both ways); its load 250 - 8 k meanwhile (18 at + 29, 0 at + 30);
+#  B: its second unload, the refinery EMP'd for 5 frames after its 10th payment (rf disable EMP 5): 80 by + 10, nothing in + 11 .. + 15,
+#     the end 5 frames later (e234rk2: 450 at + 30, 482 at + 34, 500 at + 35; =1 500 at + 30, the EMP changes nothing);
+#  C: the north-west mine emptied after B (nw ore 0): m1's third load 60, paid 8 a frame for 7 frames, then 4 (560 from + 8), then
+#     nothing; =1 560 at + 30 only.
+# The frames: e234rk1 / e234rk2's GGC_RA3_REFINE_LOG=1 [ra3refine] lines (unloads enter logic 175 / 373 / 576 (=1: 571); a line at t sees
+# the state after logic frame t + 2: the enter at logic E is t E - 2, its k-th payment t E + k - 2); diag/e234/tools/fill_values.txt.
+# =1 (the HEAD's: the whole load at the end): the ifr4old lines.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: money 0
+30: find m1 SovietMiner near rf 0 0
+# A: the first unload
+173: expect money = 0
+173: expect m1 cargo = 250
+174: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 8
+174: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 242
+174: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
+175: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 16
+188: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 120
+202: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 232
+202: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 18
+202: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
+202: ifr4old GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 250
+203: expect money = 250
+203: expect m1 cargo = 0
+# B: the second unload, the refinery EMP'd from its 10th frame for 5
+371: expect money = 250
+380: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 322
+381: rf disable EMP 5
+383: expect rf disabled EMP
+383: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 330   # (the EMP set after its 10th payment: none from its 11th frame)
+401: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 450   # (e234rk2: 25 frames paid)
+401: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 500
+405: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 482   # (e234rk2: 29 paid)
+406: expect money = 500
+406: expect m1 cargo = 0
+# C: the mine emptied: 60 a trip
+407: nw ore 0
+574: expect money = 500
+574: expect m1 cargo = 60
+581: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 556
+582: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 560
+582: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 0
+582: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 500
+597: ifr4old GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 60   # (=1: no push, its third unload 5 frames sooner: ends logic 601)
+604: expect money = 560
+604: expect m1 cargo = 0
+1000: quit

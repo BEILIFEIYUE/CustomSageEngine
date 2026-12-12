@@ -52,6 +52,8 @@
 #include "Common/PlayerList.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: Pathfinder::ra3Rules4Game, the save's version)
+#include "Common/GlobalData.h"	// (E234: m_ra3Only, the save's version read back)
 
 // ------------------------------------------------------------------------------------------------
 UnsignedInt Money::withdraw(UnsignedInt amountToWithdraw, Bool playSound)
@@ -114,6 +116,7 @@ void Money::setStartingCash(UnsignedInt amount)
 	std::fill(m_incomeBuckets, m_incomeBuckets + ARRAY_SIZE(m_incomeBuckets), 0u);
 	m_currentBucket = 0u;
 	m_cashPerMinute = 0u;
+	m_ra3Fraction = 0.0f;	// (rules 4, E234 12-12, P1 REFINE_STEP)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -133,6 +136,24 @@ void Money::updateIncomeBucket()
 UnsignedInt Money::getCashPerMinute() const
 {
 	return m_cashPerMinute;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50C-4, 8493A0 E1: the amount x its type's rate plus the money's
+	* +16, floor paid, the rest kept as +16) the whole of an amount with the fraction kept from before; the new fraction kept. Only the
+	* refinery's step payment (SupplyCenterDockUpdate::ra3PayStep) calls it: with the rate 1 the fraction stays 0 */
+// ------------------------------------------------------------------------------------------------
+UnsignedInt Money::ra3Whole( Real amount )
+{
+	const Real v = amount + m_ra3Fraction;
+	if( v <= 0.0f )
+	{
+		m_ra3Fraction = v < 0.0f ? 0.0f : v;
+		return 0;
+	}
+	const Real whole = floorf( v );
+	m_ra3Fraction = v - whole;
+	return (UnsignedInt)whole;
 }
 
 void Money::triggerAudioEvent(const AudioEventRTS& audioEvent)
@@ -162,6 +183,7 @@ void Money::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version
 	* 2: TheSuperHackers @tweak Serialize income tracking
+	* 3: OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP) the fraction ra3Whole kept
 	*/
 // ------------------------------------------------------------------------------------------------
 void Money::xfer( Xfer *xfer )
@@ -169,10 +191,15 @@ void Money::xfer( Xfer *xfer )
 
 	// version
 #if RETAIL_COMPATIBLE_XFER_SAVE
-	XferVersion currentVersion = 1;
+	const XferVersion baseVersion = 1;
 #else
-	XferVersion currentVersion = 2;
+	const XferVersion baseVersion = 2;
 #endif
+	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP; the coordinator 12-12 (1)) 3 (2's income buckets, then the fraction) written only in a Red
+	// Alert 3 game of rules 4, whatever RETAIL_COMPATIBLE_XFER_SAVE says (as E222's GameLogic 12); else the base (Generals' and rules 2 / 3
+	// saves byte for byte as before); a Red Alert 3 game reads 1 .. 3 back
+	const XferVersion currentVersion = (XferVersion)( xfer->getXferMode() == XFER_SAVE ? ( Pathfinder::ra3Rules4Game() ? 3 : baseVersion ) :
+		( xfer->getXferMode() == XFER_LOAD && TheGlobalData->m_ra3Only ? 3 : baseVersion ) );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -189,6 +216,10 @@ void Money::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt(&m_currentBucket);
 
 		m_cashPerMinute = std::accumulate(m_incomeBuckets, m_incomeBuckets + ARRAY_SIZE(m_incomeBuckets), 0u);
+		if (version >= 3)
+			xfer->xferReal(&m_ra3Fraction);
+		else if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Fraction = 0.0f;
 	}
 }
 

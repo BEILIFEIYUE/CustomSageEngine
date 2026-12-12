@@ -67,6 +67,15 @@ public:
 	/// OpenCNC (multi-game 1.4.1): how long a harvester stays docked at least (Command & Conquer 3's MinDockTime; 0: none)
 	UnsignedInt getCC3MinDockTime() const { return getSupplyCenterDockUpdateModuleData()->m_cc3MinDockTime; }
 
+	/// OpenCNC (rules 4, E234 12-12, the third cycle's P1 "the miner's unload": R50-51 = R50C-1..4; 7F3AD0 / 8493A0, E1 + E2; t24 / t50a,
+	/// E3) a Red Alert 3 miner's load paid frame by frame (RA3DockActionState, RA3FsmTable.cpp) and not folded by the refinery's
+	/// PRODUCTION (755490 / 6EE260 are not on its way, E2)
+	static Bool ra3RefineStepOn();		///< rules 4 and GGC_RA3_REFINE_STEP_OLD unset
+	static Bool ra3RefineNoFoldOn();		///< rules 4 and GGC_RA3_REFINE_NOFOLD_OLD unset
+	static Bool ra3RefineLog();			///< GGC_RA3_REFINE_LOG=1: [ra3refine] lines (prints only)
+	void ra3FoldLoad( Object *docker );	///< (GGC_RA3_REFINE_NOFOLD_OLD=1 with the steps) its load's worth folded once, at the start
+	void ra3PayStep( Object *docker, Int units );	///< that much of its load (fewer if less is left; < 0: the rest and its box) paid now
+
 protected:
 
 

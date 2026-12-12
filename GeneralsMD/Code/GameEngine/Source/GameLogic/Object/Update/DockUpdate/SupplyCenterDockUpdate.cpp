@@ -37,6 +37,8 @@
 #include "Common/LogicSwitch.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E91 11-29, R42B-14: the refinery's PRODUCTION modifier)
+#include "GameLogic/GameLogic.h"	// (rules 4, E234 12-12, P1 REFINE_STEP: the frame in the log)
+#include <stdio.h>
 #include "GameClient/Color.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
@@ -126,6 +128,9 @@ void SupplyCenterDockUpdate::onDockReached( Object* docker )
 // ------------------------------------------------------------------------------------------------
 static Int ra3IncomeScaled( const Object *refinery, Int load )
 {
+	// (rules 4, E234 12-12, P1 REFINE_NOFOLD: R50C-1 / R50C-3) none on a Red Alert 3 miner's load (below); GGC_RA3_REFINE_NOFOLD_OLD=1: as here
+	if( SupplyCenterDockUpdate::ra3RefineNoFoldOn() )
+		return load;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_INCOME_OLD");
 	if( load <= 0 || !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return load;
@@ -135,6 +140,88 @@ static Int ra3IncomeScaled( const Object *refinery, Int load )
 	const double scaled = (double)load * (double)pool->multiplier( RA3AttributeModifierPool::PRODUCTION );
 	const Real valueMultiplier = 1.0f;
 	return (Int)(Real)( (double)valueMultiplier * scaled );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E234 12-12, the third cycle's P1 "the miner's unload": R50-51 = R50C-1..4 (claude_docs/r50_result_C.md 1); 7F3AD0 /
+	* 800EC0 / 8493A0, E1 + E2; t24 / t50a, E3: each unload 30 frames of 8 and the last frame's 8 + 10, an empty mine's 60 as 7 x 8 + 4,
+	* then nothing) a Red Alert 3 miner's load paid frame by frame at the refinery (RA3DockActionState's refineStep, RA3FsmTable.cpp):
+	* GGC_RA3_REFINE_STEP_OLD=1 (and rules 2 / 3): at once in action(), as before. Not folded by the refinery's PRODUCTION modifier (the
+	* original's miner is an AIUpdate: its +0x1C4 is 8805C0 `xor eax,eax; ret`, so 755490 pays it nothing and its 6EE260 fold is on no
+	* Red Alert 3 object's way; 7F3AD0 calls no fold, E2 + E1; E91's R42B-14 was our mistake): GGC_RA3_REFINE_NOFOLD_OLD=1: folded as
+	* before (ra3IncomeScaled). GGC_RA3_REFINE_LOG=1: [ra3refine] lines (prints only) */
+// ------------------------------------------------------------------------------------------------
+/*static*/ Bool SupplyCenterDockUpdate::ra3RefineStepOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_STEP_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+/*static*/ Bool SupplyCenterDockUpdate::ra3RefineNoFoldOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_NOFOLD_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+/*static*/ Bool SupplyCenterDockUpdate::ra3RefineLog()
+{
+	static const Bool log = getenv( "GGC_RA3_REFINE_LOG" ) != nullptr && getenv( "GGC_RA3_REFINE_LOG" )[0] == '1';
+	return log;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (GGC_RA3_REFINE_NOFOLD_OLD=1 with the steps) the load's worth folded by this refinery's PRODUCTION once, as the unload starts (the
+	* HEAD folds the whole load at its end; paid out step by step after this, a trip's total is the HEAD's) */
+// ------------------------------------------------------------------------------------------------
+void SupplyCenterDockUpdate::ra3FoldLoad( Object *docker )
+{
+	AIUpdateInterface *ai = docker ? docker->getAI() : nullptr;
+	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	if( truck == nullptr )
+		return;
+	const Int load = truck->ra3Cargo();
+	const Int folded = ra3IncomeScaled( getObject(), load );
+	if( folded != load )
+	{
+		truck->ra3TakeCargo();
+		truck->ra3AddCargo( folded );
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (7F3AD0 -> 74BEA0 -> 84CA30 / 8493A0, E1 + E2) that much of the load's worth (ours one record, the ore mine's worth: the data's
+	* CashMultiplier 1, so units = money) taken, fewer when less is left; units < 0: all that is left, and its box with it (6E39B0 /
+	* 74BE80 at the end; the HEAD's action() drops the box with the load). Paid now: the amount x the player's harvester rate (the HEAD's
+	* (1 + the protocols' bonus) x the skirmish AI's cheat) with the fraction the money kept from before (Money::ra3Whole: 8493A0's +16,
+	* floor, the rest kept for the next), a deposit with its sound (8493A0's a9 = 1: one each) and the score. STAND-IN: the share-out to
+	* other players (841590) not done; the rate's parts as the HEAD has them (841250's table E0) */
+// ------------------------------------------------------------------------------------------------
+void SupplyCenterDockUpdate::ra3PayStep( Object *docker, Int units )
+{
+	AIUpdateInterface *ai = docker ? docker->getAI() : nullptr;
+	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	Player *owner = getObject()->getControllingPlayer();
+	if( truck == nullptr || owner == nullptr || owner->getMoney() == nullptr )
+		return;
+	const Bool rest = units < 0;
+	const Int taken = truck->ra3TakeCargoUpTo( rest ? truck->ra3Cargo() : units );
+	if( rest )
+		while( truck->loseOneBox() )
+			;
+	UnsignedInt paid = 0;
+	if( taken > 0 )
+	{
+		const Real bonus = owner->getRA3ProductionBonus( 2 );
+		const Real cheat = owner->getRA3IncomeMultiplier();
+		paid = owner->getMoney()->ra3Whole( (Real)taken * ( 1.0f + bonus ) * cheat );
+		if( paid > 0 )
+		{
+			owner->getMoney()->deposit( paid );
+			owner->getScoreKeeper()->addMoneyEarned( paid );
+		}
+	}
+	if( ra3RefineLog() )
+		fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: paid %u for %d%s, load left %d, money %u\n", TheGameLogic->getFrame(),
+			(unsigned)docker->getID(), (unsigned)getObject()->getID(), paid, taken, rest ? " (the rest)" : "", truck->ra3Cargo(),
+			owner->getMoney()->countMoney() );
 }
 Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 {
@@ -175,8 +262,14 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 		const Real cheat = ownerPlayer->getRA3IncomeMultiplier();
 		// (rules 4, E91 11-29, R42B-14) the load's value scaled by the refinery's PRODUCTION modifier first (ra3IncomeScaled;
 		// GGC_RA3_ATTRMOD_INCOME_OLD=1: as it is)
+		// (rules 4, E234 12-12, P1 REFINE_NOFOLD: R50C-3) not under rules 4 now: ra3IncomeScaled gives the load back (GGC_RA3_REFINE_NOFOLD_OLD
+		// =1: folded as above); with REFINE_STEP new a Red Alert 3 miner's load is paid before this (RA3DockActionState): none left here
 		const Int ra3Load = ra3IncomeScaled( getObject(), ra3Cargo );
 		value += bonus != 0.0f || cheat != 1.0f ? (UnsignedInt)floorf( ra3Load * (1.0f + bonus) * cheat ) : (UnsignedInt)ra3Load;
+		if( ra3RefineLog() )
+			fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: the whole load %d (worth %d) paid at once, money before %u\n",
+				TheGameLogic->getFrame(), (unsigned)docker->getID(), (unsigned)getObject()->getID(), ra3Cargo, ra3Load,
+				ownerPlayer->getMoney()->countMoney() );
 	}
 	while( supplyTruckAI->loseOneBox() )
 		value += ownerPlayer->getSupplyBoxValue();

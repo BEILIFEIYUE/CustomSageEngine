@@ -6,6 +6,8 @@
 # trips), unloads at the refinery for its DeliveryTime (2 s). An empty mine stays and gives DeliveryAmountWhenEmpty (60)
 # a trip. No mining while a status forbids it (ObjectStatusValidation: the Japanese miner's gun is out), back to work
 # when it is put away. Each side's own miner: Soviet and Allied for the local player, Japanese for the enemy.
+# (E234 12-12, P1 REFINE_STEP: R50-51 = R50C-2, 7F3AD0 E1 + E2; t50a E3) the refinery takes a miner's load 8 a frame (DeliveryCapacity 250 /
+# 30): at 1540 (logic 772) m1 is three frames into the unload of its 60 (enter logic 769): 36 left; =1 (the whole load at the end): 60.
 # Map: -ra3skirmish map_mp_2_feasel1 (the ore mines on both sides of the first start position; the enemy's: mirrored);
 #   without graphics: -headless -noFPSLimit.
 
@@ -75,7 +77,8 @@ every 60: report m1 m2 m3
 # (a trip later than it would have been: the gun cost it 250 frames; without it its third load would be at logic 540,
 # with it 665)
 1200: expect nj ore = 118   # (11-07: 1240 -> 1200: rules 4's third load is at 615)
-1540: expect m1 cargo = 60   # (11-07: 1200 -> 1540: rules 4's m1 took a 250 at 495, its 60s from 695)
+1540: ifr4old GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 60   # (11-07: 1200 -> 1540: rules 4's m1 took a 250 at 495, its 60s from 695)
+1540: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 36   # (E234: three frames of 8 into the unload of the 60)
 1200: expect nw ore = 0
 1200: expect money >= 1000   # (11-07: rules 4 1250-1500 by then)
 1850: expect money >= 1370   # (11-07: rules 4 1810)

@@ -2755,6 +2755,8 @@ void ra3DisguiseInstantLine(std::string &out);
 void ra3FieldFireStatusLine(std::string &out);
 // OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET) a SpecialPower module's IdleWhenStartingPower (defined below)
 void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m);
+// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: R50C-2) a miner's DeliveryCapacity for its SupplyTruckAIUpdate (defined below)
+void ra3MinerCapacityLine(std::string &out, const TokenObject &miner);
 // OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL / ASSIGN_SLAVES) a SpawnBehavior's kill keys; whether AssignSlavesTargetObjectSpecialPower is
 // imported (defined below)
 void ra3SpawnKillLines(std::string &out, const TokenObject &m);
@@ -4639,6 +4641,21 @@ void ra3IdleWhenStartingLine(std::string &out, const TokenObject &m)
 		return;
 	if (m.getBool("IdleWhenStartingPower", false))
 		out += "    RA3IdleWhenStartingPower = Yes\n";
+}
+
+/// OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50-51 = R50C-2, 7F3AD0 E1 + E2: each frame of the unload the miner's
+/// OreMinerBehavior DeliveryCapacity (data +8) / D units of its load; t50a, E3: 250 / 30 = 8 a frame, an empty mine's 60 as 7 x 8 + 4) a
+/// Red Alert 3 or Uprising miner's SupplyTruckAIUpdate: RA3DeliveryCapacity = its DeliveryCapacity (the XSD's default 1000; the data's 250, a
+/// campaign's 200), read under rules 4 only (RA3DockActionState, GGC_RA3_REFINE_STEP_OLD; none: 0, the load paid at once). Not inlined
+/// (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3MinerCapacityLine(std::string &out, const TokenObject &miner)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	out += "    RA3DeliveryCapacity = " + std::to_string(miner.getU32("DeliveryCapacity", 1000)) + "\n";
 }
 
 /// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4), r49_result_C 2 (4); 78B830 puts
@@ -10043,6 +10060,7 @@ std::string Importer::object(const Asset &go)
 		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
 		s += "    MaxBoxes = 1\n";
 		s += "    SupplyCenterActionDelay = " + num(roundf(miner.getFloat("DeliveryTime", 1) * 1000)) + "\n";
+		ra3MinerCapacityLine(s, miner);	// (rules 4, E234 12-12, P1 REFINE_STEP: R50C-2) not inlined (Importer::object's frame)
 		s += "    SupplyWarehouseActionDelay = 0\n";
 		s += "    SupplyWarehouseScanDistance = 100000\n";
 		s += "    RA3StartsGathering = Yes\n";

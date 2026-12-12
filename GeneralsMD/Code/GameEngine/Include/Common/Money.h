@@ -82,6 +82,9 @@ public:
 	void setStartingCash(UnsignedInt amount);
 	void updateIncomeBucket();
 	UnsignedInt getCashPerMinute() const;
+	/// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: R50C-4, 8493A0 E1) an amount with a fraction (a miner's step x its rate): the whole
+	/// of it with the fraction kept from before; the new fraction kept for the next (floor). Only the refinery's step payment uses it
+	UnsignedInt ra3Whole( Real amount );
 
 	void setPlayerIndex(Int ndx) { m_playerIndex = ndx; }
 
@@ -109,4 +112,5 @@ private:
 	UnsignedInt m_incomeBuckets[60];	///< circular buffer of 60 seconds for income tracking
 	UnsignedInt m_currentBucket;
 	UnsignedInt m_cashPerMinute;
+	Real m_ra3Fraction;	///< OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back (saved, version 3)
 };

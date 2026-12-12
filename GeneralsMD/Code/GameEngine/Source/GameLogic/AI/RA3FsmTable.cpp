@@ -186,6 +186,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (F11: SupplyTruckAIInterface)
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"	// OpenCNC (rules 4, M4: the ore mine's crane)
+#include "GameLogic/Module/SupplyCenterDockUpdate.h"	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: the refinery's step payment)
 #include "GameLogic/Module/JetAIUpdate.h"	// (F10: its own states, the pads)
 #include "Common/SpecialPower.h"	// (F7: 96's power)
 #include "Common/ThingTemplate.h"	// (S-D: getRA3VisionScanMultiplier)
@@ -6480,6 +6481,9 @@ public:
 			node->ra3MinerWaits( getMachineOwner()->getID() );
 		}
 		m_next = TheGameLogic->getFrame() + delay();
+		// OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50-51 / R50C-2; 800EC0: the end now + D, E1) at the refinery
+		// the load paid frame by frame from here (refineStepStart); GGC_RA3_REFINE_STEP_OLD=1 (and rules 2 / 3): at the end, as before
+		m_ra3Step = refineStepStart();
 		return STATE_CONTINUE;
 	}
 	virtual StateReturnType update() override
@@ -6492,6 +6496,10 @@ public:
 		if ( SupplyWarehouseDockUpdate *node = nodeDrivenDock( this ) )
 			return ( !dock->isDockOpen() || !node->hasSupplies() || node->ra3MinerLoaded( getMachineOwner()->getID() ) )
 				? STATE_SUCCESS : STATE_CONTINUE;
+		// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 7F3AD0, E1 + E2) each frame a share of the load paid; the refinery disabled: none
+		// and the end a frame later; the end: the rest too, then on as before (the dock's action)
+		if ( m_ra3Step && !refineStep() )
+			return STATE_CONTINUE;
 		if ( TheGameLogic->getFrame() < m_next )
 			return STATE_CONTINUE;
 		m_next = TheGameLogic->getFrame() + delay();
@@ -6512,10 +6520,12 @@ protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion currentVersion = 1;
+		XferVersion currentVersion = 2;	// (rules 4, E234 12-12, P1 REFINE_STEP) 2: m_ra3Step
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
 		xfer->xferUnsignedInt( &m_next );
+		if ( version >= 2 )
+			xfer->xferBool( &m_ra3Step );
 	}
 	virtual void loadPostProcess() override { }
 private:
@@ -6526,6 +6536,67 @@ private:
 		Object *goal = getMachineGoalObject();
 		return truck && goal ? truck->getActionDelayForDock( goal ) : 0;
 	}
+	/// OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50-51 = R50C-2 / R50C-4 (claude_docs/r50_result_C.md 1); 800EC0 /
+	/// 7F3AD0, E1 + E2; t24 / t50a, E3: 30 frames of 8, the last also the rest 10) the refinery's dock (param 1), else nullptr
+	SupplyCenterDockUpdate *refineryDock()
+	{
+		return getDef().param == 1 ? dynamic_cast<SupplyCenterDockUpdate *>( goalDock( this ) ) : nullptr;
+	}
+	SupplyTruckAIInterface *minerTruck()
+	{
+		AIUpdateInterface *ai = getMachineOwner()->getAI();
+		return ai ? ai->getSupplyTruckAIInterface() : nullptr;
+	}
+	/// D (800EC0 / 7F3B1D fistp / 7F3B29 imul 15: trunc(DeliveryTime seconds) x 15 x G, G 1): our delay back to whole seconds (the
+	/// data's 2 s: 30). STAND-IN: the end stays the HEAD's (enter + our delay; the same for whole seconds, all the data's)
+	UnsignedInt stepFrames()
+	{
+		return SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( delay() );
+	}
+	/// at the enter: the load paid frame by frame (a miner with the importer's DeliveryCapacity and a load); with
+	/// GGC_RA3_REFINE_NOFOLD_OLD=1 its worth folded by the refinery's PRODUCTION here, once (the HEAD's fold, the per-trip totals the
+	/// HEAD's). GGC_RA3_REFINE_STEP_OLD=1 (and rules 2 / 3): never (the whole load at the end, SupplyCenterDockUpdate::action)
+	Bool refineStepStart()
+	{
+		SupplyCenterDockUpdate *center = SupplyCenterDockUpdate::ra3RefineStepOn() ? refineryDock() : nullptr;
+		SupplyTruckAIInterface *truck = center ? minerTruck() : nullptr;
+		if ( truck == nullptr || truck->ra3DeliveryCapacity() <= 0 || truck->ra3Cargo() <= 0 || stepFrames() == 0 )
+			return FALSE;
+		if ( !SupplyCenterDockUpdate::ra3RefineNoFoldOn() )
+			center->ra3FoldLoad( getMachineOwner() );
+		if ( SupplyCenterDockUpdate::ra3RefineLog() )
+			fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: enter, end f%u, %u a frame (capacity %d / D %u), load %d\n",
+				TheGameLogic->getFrame(), (unsigned)getMachineOwner()->getID(), (unsigned)getMachineGoalObject()->getID(), m_next,
+				(UnsignedInt)truck->ra3DeliveryCapacity() / stepFrames(), truck->ra3DeliveryCapacity(), stepFrames(), truck->ra3Cargo() );
+		return TRUE;
+	}
+	/// each update of the unload (7F3AD0): the refinery with any disabled bit (+0x26C, 7F3BC6 `cmp [eax],0; jne`; ours isDisabled): not
+	/// paid, the end a frame later, FALSE; else DeliveryCapacity / D units of the load paid (7F3B7B `div`: unsigned; fewer when less is
+	/// left: 74BEA0); before the end FALSE (7F3C8B `jb`); at the end the rest too (6E39B0 / 74BE80) and TRUE: the dock's action as before.
+	/// STAND-IN: the money's room (838740) always enough (ours has no limit)
+	Bool refineStep()
+	{
+		SupplyCenterDockUpdate *center = refineryDock();
+		SupplyTruckAIInterface *truck = minerTruck();
+		Object *refinery = getMachineGoalObject();
+		const UnsignedInt d = stepFrames();
+		if ( center == nullptr || truck == nullptr || refinery == nullptr || d == 0 )
+			return TRUE;
+		if ( refinery->isDisabled() )
+		{
+			++m_next;
+			if ( SupplyCenterDockUpdate::ra3RefineLog() )
+				fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: disabled, not paid, end f%u\n", TheGameLogic->getFrame(),
+					(unsigned)getMachineOwner()->getID(), (unsigned)refinery->getID(), m_next );
+			return FALSE;
+		}
+		center->ra3PayStep( getMachineOwner(), (Int)( (UnsignedInt)truck->ra3DeliveryCapacity() / d ) );
+		if ( TheGameLogic->getFrame() < m_next )
+			return FALSE;
+		center->ra3PayStep( getMachineOwner(), -1 );
+		return TRUE;
+	}
+	Bool m_ra3Step = FALSE;	///< (E234) this unload pays frame by frame (set at the enter; saved, version 2)
 	UnsignedInt m_next;
 };
 RA3DockActionState::~RA3DockActionState() { }

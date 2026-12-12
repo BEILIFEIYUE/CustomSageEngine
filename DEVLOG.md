@@ -129,6 +129,26 @@
 
 ## 2026-11-06
 
+### 红警 3 · 矿车卸货（E234 P1，施工次序第三轮第一组 8 号；R50-51 = R50C-1..4）：矿车的钱在精炼厂逐帧进账（每帧 DeliveryCapacity / D，末帧补余数，精炼厂禁用的帧不进、终点后推），倍率的零头留在钱袋里下次用；去掉我们给红警矿车多乘的精炼厂 PRODUCTION
+- **现象**：(1) 试玩 11：我们一车矿卸完才一次进 250，原版边卸边涨；(2) R42B-14（E91 11-29）让冷冻射线下的精炼厂每车只给 199。
+- **原因 / 原版**：
+  - R50C-2（r50_result_C 1，E1 + E2）：2001 UnitAIDeliverToRefineryState 进态 800EC0 终点 = 现在 + trunc(DeliveryTime 秒) × 15；update 7F3AD0 每帧付 DeliveryCapacity / D 单位（无符号整除），精炼厂 +0x26C 禁用位非 0（或钱袋装不下）那帧不付、终点 +1，到点把余数付掉。t24、t50a（E3）：每趟 30 帧各 +8、末帧再 +10；矿空的 60 = 7 × 8 + 4 后每帧 0。
+  - R50C-4（8493A0，E1）：金额 × 交易类型倍率 + 钱袋 +16 的小数，floor 付、余数留下次。
+  - R50C-1 / R50C-3（E2 + E1）：R42B-14 的依据 755490 先问矿车 AI vt+0x1C4，红警矿车 AIUpdate 那格是 8805C0 `xor eax,eax; ret`，走不到；7F3AD0 也没有折算——R42B-14 / PQ2-7 是我们的错。
+- **改动**（规则 4，2 个开关，=1 同 HEAD；7 个文件 +240 −3（替换 3 行：存档版本，deleted.txt 已核）；不加模块；无新内存池类）：
+  - GGC_RA3_REFINE_STEP_OLD：RA3DockActionState（精炼厂那支）进态时矿车有货且有导入的 DeliveryCapacity 就逐帧付：每帧 DeliveryCapacity / D（D = 延迟按整秒，2 s = 30），终点帧（= HEAD 的终点）再付余数，然后照旧走停靠 action；精炼厂 isDisabled 的帧不付、终点 +1。付款 × HEAD 的倍率（(1 + 协议矿车加成) × 电脑作弊），零头留在玩家钱袋（Money::ra3Whole）。导入器给红警 / 起义矿车写 RA3DeliveryCapacity（noinline 帮手）。
+  - GGC_RA3_REFINE_NOFOLD_OLD：红警矿车的钱不乘精炼厂 PRODUCTION（=1：HEAD 的折算；与逐帧同开时进态折一次再逐帧付，每趟总数同 HEAD）。
+  - 存档：RA3DockActionState 2（m_ra3Step）；Money 3（收入桶 + 小数）只在红警规则 4 的局写，将军和规则 2 / 3 的存档逐字节照旧。
+  - 日志（只打印）GGC_RA3_REFINE_LOG=1：[ra3refine] enter / paid / disabled / whole load。
+- **STAND-IN**：钱袋余量恒够（838740）；禁用 = 我们任一禁用类型（+0x26C 位的对应 E0）；分账（841590）不做；箱子 / CARRYING 照旧末帧去（71C8D0 逐帧不跟）；转盘转动时长不随推后延长；非整秒 DeliveryTime 终点仍按 HEAD；倍率组成照 HEAD（841250 E0）。
+- **和 UI-4 的关系**：E231 第 10 条在矿点侧（装货时矿点剩余逐帧减），本包在精炼厂侧（卸货时车里的货逐帧减、钱逐帧加），节奏都和原版一致；矿车头顶货条卸货时随之逐帧减。
+- **新场景**：refine_step（A 进态下一帧起每帧 +8、车里 −8，第 30 帧 250；B 第 10 次付款后精炼厂 EMP 5 帧：那 5 帧不进、终点 403 → 408、矿车晚 5 帧走；C 矿空：7 × 8 + 4）、refine_carry（自由贸易每帧 10、末帧 22 留 0.5，第二趟 23 → 625；=1 624）。d / o / s / n 四档全绿。
+- **库期望**（代批拆行，往原版 + 单开关，记代批期望清单）：refinery_prodmod 17 / 19 按 REFINE_NOFOLD（199 / 398 → 250 / 500，E2 + E1）；mining 78 按 REFINE_STEP（1540 = logic 772 正在卸矿空的 60：60 → 36，E3 + E1）。
+- **标定** e234rk1（HEAD 561dd7963 + 本包，对 e222ds1）：硬条件成立——规则 3 g3 0 / 128 差，将军 5 个回放和 m2n / m3n / m3b 与 e222ds1 相同；ax 495 d 新红 0，CRC 只变 20 个电脑局（电脑账户进 CRC，只记录）；g4 新红只 mining 78（已拆），CRC 变 11 个电脑 / 普查局；玩家局 CRC 0 变（钱不进 CRC）。过程验收：refine_step f176..f205 30 次 "paid 8"、f205 另 "paid 10 (the rest)"（= t50a）；矿空 7 × 8 + 4 后 0（= t50a）。e234rk2 / rk3：新场景与拆行四档全绿；存档：将军 / 红警规则 3 对 HEAD 只差 GameState（时间），红警规则 4 的 Players 每个玩家 + 248 字节（Money 3）。
+- **冒烟** e234rg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 495 d 对 h CRC 变 20 局（全是电脑局，电脑的钱进 CRC）、g4 128 变 11 局（ai2、aiemergency、aipowers、aitransport、aiwalls、pf_survey2..6 / 12）、电脑局 21 中 10、br 13 中 5，只记录；玩家局 CRC 0 变（钱不进 CRC）；新红 0；新场景 refine_step、refine_carry d / o 全绿；o = h（sg 18、g4 128、OAXS 21、新场景 CRC 都同 h）；加载日志新错 0。主会话 12-12 判读通过；refinery_prodmod 17 / 19 按 REFINE_NOFOLD、mining 78 按 REFINE_STEP 代批拆行
+- **试玩要看**：听一下矿车卸货时精炼厂的存钱声（现在每帧一次，一趟 30 次，原版每次存钱发一次事件）。
+- **留下**：E234-STEP、-NOFOLD、-PQ27、-CARRY、-RATE、-ROOM、-DISBITS、-CARRYING、-SHARE、-TURN、-WHOLESEC、-SOUND、-UI、-CAP-IMPORT、-MINING78、-SAVE、-LIB（见 DEFERRED）；IDA 题 E234-IDA-1..6；录像需求 REF1 / REF2、T-REF。
+
 ### 红警 3 · 抽签 / 重瞄 / 延迟伤害记录和存档（E222 draws，施工次序 10′-b（第三轮第一组 7 号）；E203-TW1 / R47B-17 / E205-DDI / R49-14 / R50-28 / R50-36 / R50T-17）：临时武器不抽签也不选接触点（技能武器除外）；换目标才重瞄、换武器组不重瞄；延迟伤害命中时整条定、第 2 帧起按原版帧发；延迟伤害进存档
 - **现象**：① 临时武器（技能 / OCL / 死亡 / 碰撞 / 场景工具的 fire）和弹体引爆每发都抽开火 / 冷却 / 换弹签，还给受害者选接触点；② 换目标时
   原版在武器组更新开头给各槽武器重选接触点，我们要到下一发才选，POST_FIRE / PER_CLIP 在开火当场选；③ 延迟伤害（光棱、尤里子心灵爆破、

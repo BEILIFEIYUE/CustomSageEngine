@@ -1,0 +1,39 @@
+# refine_carry (rules 4, E234 12-12, the third cycle's P1 "the miner's unload"; GGC_RA3_REFINE_STEP_OLD; diag/e234). As the original
+# (R50-51 = R50C-4: 84CA30 -> 8493A0, the amount x its type's rate (2: a miner's ore) plus the money's +16, floor paid, the rest kept as +16
+# for the next, E1): the Allies with their production protocol (Free Trade: a miner's ore a quarter more, as powers6.txt: the protocols in
+# its order), the Allied refinery and its free miner m1 (powers6's place), the money 0. Each frame of an unload 8 x 1.25 = 10, the last 18 x
+# 1.25 = 22.5: 22 paid, 0.5 kept; the first unload 312, the second 313 (the kept half and its own: 22.5 + 0.5 = 23): 625 after two.
+# =1 (the HEAD's: floorf(250 x 1.25) a load at its end): 312 a load, 624 after two (the ifr4old lines).
+# The frames: e234rk1 [ra3refine] lines (unloads enter logic 196 / 420; a line at t sees the state after logic t + 2).
+# Checked e234rk2: d / o / s / n green.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+0: money 0
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+6: protocol PlayerTech_Allied_ChronoRift_Rank1
+7: protocol PlayerTech_Allied_AirPower
+8: protocol PlayerTech_Allied_CryoSatellite_Rank1
+9: protocol PlayerTech_Allied_CryoSatellite_Rank2
+10: protocol PlayerTech_Allied_CryoSatellite_Rank3
+11: protocol PlayerTech_ProductionBonus_Allies
+12: expect protocol PlayerTech_ProductionBonus_Allies
+30: find m1 AlliedMiner near ar 0 0
+# the first unload: 10 a frame, the last 22 (0.5 kept)
+194: expect money = 0
+195: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 10
+223: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 290
+223: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
+224: expect money = 312
+# the second: the kept half makes its last 23
+418: expect money = 312
+447: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 602
+448: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 625
+448: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 624
+1000: quit
