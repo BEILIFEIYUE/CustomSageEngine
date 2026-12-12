@@ -15,6 +15,9 @@
 # GGC_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve (round 9's whole frames, GGC_RA3_STRAIGHT_OLD) after the Hammer, off on it.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
+# (E236 12-12, L5 9-1 LINE_BONE_AXIS: R50-01 / R50-17, E1 + E2) with GGC_RA3_LINE_BONE_AXIS_OLD unset the shells fly the Guardian's barrel's
+# X axis (its turret at its facing: the scenario's fire does not aim): past their points' planes after an earlier step, off sooner (the
+# calibration's frames); =1: the HEAD's lines.
 faction: Allies Soviet
 timebase: 15
 0: anchor at 1520 1980
@@ -38,7 +41,8 @@ every 10: report g t dg s
 20: g fire RA3_AlliedAntiVehicleVehicleTech1Cannon t
 20: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon dg
 # the hit: d (the line, off on the Hammer's place a frame after its test) and o (the curve after it)
-24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct = 100
+24: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct = 100
+23: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect t healthpct = 100   # (E236, e236lk2: along the barrel, off at logic 26 = t 24, a frame sooner)
 25: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct < 100   # (e211ca3: launch f22, 3 steps, MinTargetDistance f26, off f27 = t 25 on its place, 25.9 from the point)
 23: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct = 100
 24: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect t healthpct < 100   # (e211ca3: the curve after it, off f26)

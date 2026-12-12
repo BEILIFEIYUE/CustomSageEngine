@@ -191,6 +191,98 @@ Bool ra3NodeSees(Object *node, Object *o)
 	ObjectID blocker = INVALID_ID;
 	return !RA3AI::attackViewBlocked(node, *node->getPosition(), o, *o->getPosition(), &blocker);
 }
+
+/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 SCATTER_LINE: R50-19 (3) = R50D-43; 724DB0, sct50.c E1) rules 4 and
+/// GGC_RA3_SCATTER_LINE_OLD not 1 (only asked under SCATTER_PICK's pass 3)
+Bool ra3ScatterLineOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_LINE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (E236) the part [t0, t1] of a segment's t that p + t d keeps within lo .. hi; FALSE when none is left
+Bool ra3Slab(Real p, Real d, Real lo, Real hi, Real &t0, Real &t1)
+{
+	if (d == 0.0f)
+		return p >= lo && p <= hi;
+	Real u0 = (lo - p) / d, u1 = (hi - p) / d;
+	if (u0 > u1)
+	{
+		const Real u = u0;
+		u0 = u1;
+		u1 = u;
+	}
+	if (u0 > t0)
+		t0 = u0;
+	if (u1 < t1)
+		t1 = u1;
+	return t0 <= t1;
+}
+
+/// (E236, 724DB0 -> 986670, E1) the segment a .. b against one shape where it is (RA3ShapeTest::Placed: its z interval, then a turned
+/// box's two half extents or a circle's radius): any point of it inside. STAND-IN: 986670's own test (the segment in the object's local
+/// frame by 99A0B0, all its shapes) by ours: a sphere as our upright cylinder (9881D0's reading), the shapes turned by the facing only
+Bool ra3SegmentMeets(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coord3D &b)
+{
+	Real t0 = 0.0f, t1 = 1.0f;
+	if (!ra3Slab(a.z, b.z - a.z, s.zLo, s.zHi, t0, t1))
+		return FALSE;
+	const Real ax = a.x - s.x, ay = a.y - s.y, dx = b.x - a.x, dy = b.y - a.y;
+	if (s.type == GEOMETRY_BOX)
+	{
+		const Real lu = ax * s.c + ay * s.s, lv = ay * s.c - ax * s.s;
+		const Real du = dx * s.c + dy * s.s, dv = dy * s.c - dx * s.s;
+		return ra3Slab(lu, du, -s.major, s.major, t0, t1) && ra3Slab(lv, dv, -s.minor, s.minor, t0, t1);
+	}
+	const Real qa = dx * dx + dy * dy, qb = 2.0f * (ax * dx + ay * dy), qc = ax * ax + ay * ay - s.major * s.major;
+	if (qa == 0.0f)
+		return qc <= 0.0f;
+	const Real disc = qb * qb - 4.0f * qa * qc;
+	if (disc < 0.0f)
+		return FALSE;
+	const Real root = sqrtf(disc);
+	const Real u0 = (-qb - root) / (2.0f * qa), u1 = (-qb + root) / (2.0f * qa);
+	return (u0 > t0 ? u0 : t0) <= (u1 < t1 ? u1 : t1);
+}
+
+/// (E236, 724DB0's first call, [CE3578] vt+44, E1) the terrain's ray from a to b: where it first goes under the ground, b is moved there
+/// (written back: the point taken is that one); the ground itself does not block. STAND-IN: the original's ray (its terrain's triangles)
+/// by ours: the line sampled every 2.5 (a quarter of a height-map cell) against TerrainLogic::getGroundHeight, more than 0.01 under it,
+/// then 12 halvings. TRUE: moved
+Bool ra3TerrainClamp(const Coord3D &a, Coord3D &b)
+{
+	const Real dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+	const Real len = sqrtf(dx * dx + dy * dy);
+	Int n = (Int)ceilf(len / 2.5f);
+	if (n < 1)
+		n = 1;
+	Real before = 0.0f;
+	for (Int k = 1; k <= n; ++k)
+	{
+		const Real t = (Real)k / (Real)n;
+		if (a.z + t * dz >= TheTerrainLogic->getGroundHeight(a.x + t * dx, a.y + t * dy) - 0.01f)
+		{
+			before = t;
+			continue;
+		}
+		Real lo = before, hi = t;
+		for (Int h = 0; h < 12; ++h)
+		{
+			const Real mid = (lo + hi) * 0.5f;
+			if (a.z + mid * dz < TheTerrainLogic->getGroundHeight(a.x + mid * dx, a.y + mid * dy) - 0.01f)
+				hi = mid;
+			else
+				lo = mid;
+		}
+		b.x = a.x + hi * dx;
+		b.y = a.y + hi * dy;
+		b.z = a.z + hi * dz;
+		return TRUE;
+	}
+	return FALSE;
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -363,6 +455,33 @@ Coord3D RA3ScatterUpdate::ra3Point(const Coord3D &c, Real r, const std::vector<O
 			if (!ThePartitionManager->findPositionAround(&p, &fpo, &found))
 				continue;
 			p = found;
+		}
+		// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 SCATTER_LINE: R50-19 (3) = R50D-43; 724DB0 (sct50.c), E1) the original's
+		// test from the main target's place c: the terrain's ray first (a point under the ground there becomes that place, kept even when
+		// the try fails: the last try's point is the one taken), then every object about it (the pass's list) with all its shapes
+		// against the segment in 3D; one met: the next try. GGC_RA3_SCATTER_LINE_OLD=1: the bounding circles in XY below, as before
+		if (ra3ScatterLineOn())
+		{
+			const Bool clamped = ra3TerrainClamp(c, p);
+			const Object *met = nullptr;
+			for (const Object *o : around)
+			{
+				for (Int k = 0, n = RA3ShapeTest::shapeCount(o); k < n && met == nullptr; ++k)
+				{
+					RA3ShapeTest::Placed s;
+					RA3ShapeTest::placeShape(o, k, s);
+					if (ra3SegmentMeets(s, c, p))
+						met = o;
+				}
+				if (met != nullptr)
+					break;
+			}
+			if (logScatter())
+				fprintf(stderr, "[ra3scatter] frame %u line try %d to %.3f %.3f %.3f ground %s met %u\n", TheGameLogic->getFrame(), *tries,
+						p.x, p.y, p.z, clamped ? "clamped" : "clear", met != nullptr ? (unsigned)met->getID() : 0u);
+			if (met == nullptr)
+				return p;
+			continue;
 		}
 		Bool behind = FALSE;
 		const Real sx = p.x - c.x, sy = p.y - c.y, s2 = sx * sx + sy * sy;

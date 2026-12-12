@@ -917,6 +917,15 @@ void DumbProjectileBehavior::detonate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-1 LINE_BONE_AXIS: R50-01 / R50-17) GGC_RA3_LINE_BONE_AXIS_OLD=1: a straight shot's
+/// line toward its target point (E211's STAND-IN), as before
+static Bool ra3LineBoneAxisOld()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_LINE_BONE_AXIS_OLD" );
+	return old != nullptr && old[0] == '1';
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E178 12-06, CONST-3: MoveInStraightLineState 709680 / 6EA4A0, E1) a StraightLineProjectile's flight as the original's,
 	kept beside ours for the shields' sweep: from where it is launched, toward its target point, d / floor(d / MuzzleVelocity) a frame
 	(d when that is 0). STAND-IN: the original's direction is its X axis as launched (its launch bone's; toward the point with
@@ -945,6 +954,27 @@ void DumbProjectileBehavior::ra3LineLaunch( const Coord3D &aim )
 	m_ra3LineStep.x = dist > 0.0f ? gx / dist * speed : 0.0f;
 	m_ra3LineStep.y = dist > 0.0f ? gy / dist * speed : 0.0f;
 	m_ra3LineStep.z = dist > 0.0f ? gz / dist * speed : 0.0f;
+	// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-1 LINE_BONE_AXIS: R50-01 = r50_result_A 1 (R50A-1 / R50A-4), R50-17 = R50D-35;
+	// 7BB870 without LAUNCH_AT_TARGET_POS -> 7AF7F0 / 747570: the shot's whole matrix = its launch bone's, E1; 709680 -> 7E30A0: its
+	// column 0 (+8 / +0x18 / +0x28) normalised, times d / floor(d / MuzzleVelocity), E2; 7FDD60's strict < 0, E2) the line its flight
+	// (STRAIGHT_PROJ, ra3LineFlightOn) and no RA3LineLaunchAtTargetPos (the data: only the Japanese torpedo spread): its X axis as
+	// launched, the matrix Weapon::positionProjectileForLaunch gave it (calcProjectileLaunchPosition's bone: the same bone and turn as
+	// 747570's, R50D-35); its test past the point (ra3LineUpdate's ahead) along it, so a shot off a level barrel at a point below it is
+	// past it after its last step (the Hammer's 79 off: ahead -0.56, off at L+2: fire_round_turret 38). The speed and the target point as
+	// before (7ABC50 puts it on its point / victim). STAND-IN: our bones' axes against the original's (recording SL). A zero axis: as
+	// before. GGC_RA3_LINE_BONE_AXIS_OLD=1, the shields' sweep line only (GGC_RA3_STRAIGHT_PROJ_OLD=1) or rules 2 / 3: as before
+	if( !d->m_ra3LineAtTarget && ra3LineFlightOn() && !ra3LineBoneAxisOld() )
+	{
+		const Vector3 axis = getObject()->getTransformMatrix()->Get_X_Vector();
+		const Real len2 = ( axis.Z * axis.Z + axis.Y * axis.Y ) + axis.X * axis.X;
+		if( len2 > 0.0f )
+		{
+			const Real inv = 1.0f / (Real)sqrt( (double)len2 );
+			m_ra3LineStep.x = axis.X * inv * speed;
+			m_ra3LineStep.y = axis.Y * inv * speed;
+			m_ra3LineStep.z = axis.Z * inv * speed;
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1017,6 +1047,8 @@ Bool DumbProjectileBehavior::ra3LineFlightOn() const
 	a frame toward its target point, fixed now: 603A70's point, never renewed): no curve (its flight's end is the target point:
 	projectileGetImpactPosition, getRA3Destination); stepped from the next frame on (7BB870 wakes it at now + 1). Its nose along its line
 	(the original's direction is its X axis; STAND-IN: ours toward the target point, see ra3LineLaunch) */
+/// (E236, 9-1 LINE_BONE_AXIS) with GGC_RA3_LINE_BONE_AXIS_OLD unset its line is its launch bone's X axis (ra3LineLaunch): its nose rebuilt
+/// below along that axis, the bone's roll not kept (STAND-IN: the roll is only seen)
 //-------------------------------------------------------------------------------------------------
 void DumbProjectileBehavior::ra3LineFly( const Coord3D &aim )
 {

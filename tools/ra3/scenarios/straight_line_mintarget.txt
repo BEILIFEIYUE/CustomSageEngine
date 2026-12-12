@@ -10,6 +10,9 @@
 # GGC_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
+# (E236 12-12, L5 9-1 LINE_BONE_AXIS: R50-01 / R50-17, E1 + E2) with GGC_RA3_LINE_BONE_AXIS_OLD unset the shells fly their launch bones' X
+# axes: a level barrel past a lower point after its last step (a: off a frame sooner, as fire_round_turret 38), b's 45 degrees off its
+# barrel; the calibration's frames. =1: the HEAD's lines.
 faction: Allies Soviet
 timebase: 15
 0: anchor at 1520 1980
@@ -33,12 +36,14 @@ every 10: report a b c e
 20: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon c
 20: h1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon e
 50: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b
-23: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct = 100
+23: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct = 100
+22: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect a healthpct = 100   # (E236, e236lk2: past its point after step 2, off at logic 25 = t 23)
 23: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: the curve off f25 = t 23)
 24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: launch f22, 2 steps on its point, MinTargetDistance f25, off f26 = t 24)
 24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect c healthpct < 100
 24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect e healthpct < 100
-53: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct = 100
+53: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct = 100
+52: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect b healthpct = 100   # (E236, e236lk2: off at logic 55 = t 53)
 54: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct < 100   # (e211ca3: launch f52, off f56 = t 54)
 80: expect a healthpct < 100
 80: expect b healthpct < 100

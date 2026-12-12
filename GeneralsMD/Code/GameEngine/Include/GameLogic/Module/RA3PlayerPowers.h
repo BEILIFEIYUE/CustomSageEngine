@@ -544,6 +544,9 @@ public:
 	Real m_ra3MinRadius = 0.0f;
 	Real m_ra3DivingFloor = 0.0f;
 	Real m_ra3JitterOffset = 0.0f;
+	/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36) Options' CANNOT_IDLE (bit 3; the importer's
+	/// RA3CannotIdle): the command "stop" not taken (ra3IgnoresIdle; read only under GGC_RA3_STRAFE_NOIDLE_OLD unset)
+	Bool m_ra3CannotIdle = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -581,6 +584,9 @@ public:
 	/// 799CC0 / 710E30 / 710F00) / GGC_RA3_STRAFE_CHOOSER_OLD (the seed's choice: 78A630 / 77D440) not 1
 	static Bool ra3DiveOn();
 	static Bool ra3ChooserOn();
+	/// OpenCNC (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE: 721AD0, E2) the AI's command "stop" (AICMD_IDLE) is not done for obj: a Red
+	/// Alert 3 game of rules 4, GGC_RA3_STRAFE_NOIDLE_OLD not 1, obj with this module and CANNOT_IDLE (the Final Squadron's planes)
+	static Bool ra3IgnoresIdle(const Object *obj);
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;

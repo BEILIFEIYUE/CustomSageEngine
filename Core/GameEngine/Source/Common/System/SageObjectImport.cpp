@@ -5323,6 +5323,10 @@ static void ra3StrafeDiveLines(std::string &behaviors, const TokenObject &m)
 	behaviors += "    RA3MinRadius = " + num(m.getFloat("MinRadius")) + "\n";
 	behaviors += "    RA3DivingFloor = " + num(m.getFloat("DivingFloor")) + "\n";
 	behaviors += "    RA3JitterOffset = " + num(m.getFloat("TargetJitterOffset")) + "\n";
+	// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36) Options bit 3 CANNOT_IDLE: RA3CannotIdle
+	// (read only under GGC_RA3_STRAFE_NOIDLE_OLD unset: RA3StrafeAreaUpdate::ra3IgnoresIdle)
+	if (m.getU32("Options") & 8u)
+		behaviors += "    RA3CannotIdle = Yes\n";
 }
 
 /// OpenCNC (rules 4, E212 12-08, 9-5 SCATTER_PICK: R48B-5; 45B8D0 E2) a WeaponScatterEffectUpdate's RandomScatter3D (+132):

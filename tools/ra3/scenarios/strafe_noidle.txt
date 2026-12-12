@@ -1,0 +1,37 @@
+# strafe_noidle (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE; diag/e236; GGC_RA3_STRAFE_NOIDLE_OLD). The original (R50-18 =
+# R50D-36; 721AD0 = the AI's command 5 "stop": 721B15 finds StrafeAreaUpdate by its name, 721B3A tests its Options bit 3 CANNOT_IDLE and
+# returns at once, its only reader, E2; the data: JapanFinalSquadronAircraft's Options FLEE_STRAIGHT_AHEAD USE_TARGET_CHOOSER CANNOT_IDLE,
+# selectable): the Final Squadron's planes told to stop fly on and dive at their targets as if nothing was said (a quirk of the original's,
+# kept). The squadron as strafe_chooser's (rank 1, five planes, three tanks round the target); one plane (p1, the nearest to the target
+# when found) told to stop three times on its way, the whole squadron once (30).
+# The process (rule 11-3): GGC_RA3_STRAFE_LOG=1's [ra3strafe] lines: "stop not taken (CANNOT_IDLE)" for each stop to a plane still flying
+# (d: 3 for p1 + 5 for the squadron's; o / =1: none), each plane's Preattack / fire lines as without the stops (strafe_chooser's d), the
+# tanks hit. =1: the stop is done: the HEAD's idle (its AI state; what its AI does then is reported, EXPECT_O_ values from the
+# calibration's o; e236lk2: d and o alike, planes and hits). NOTE: our planes are flown by RA3StrafeAreaUpdate's own steps (setPosition, E133 / E212 STAND-IN), not by their AI's
+# move, so the flight itself may look the same in both: the difference is the AI's idle (and whatever it does with the locomotor).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+1: rankpoints 1440
+3: protocol PlayerTech_Japan_FinalSquadron_Rank1
+10: spawn a1 enemy AlliedAntiVehicleVehicleTech1 near start 600 300 facing 180
+10: spawn a2 enemy AlliedAntiVehicleVehicleTech1 near start 650 300 facing 180
+10: spawn a3 enemy AlliedAntiVehicleVehicleTech1 near start 600 360 facing 180
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
+21: expect objects JapanFinalSquadronAircraft = 5
+22: find p1 JapanFinalSquadronAircraft near start 620 330
+every 10: report p1 a1 a2 a3
+24: p1 stop
+26: measure p1 vs a1
+40: p1 stop
+41: measure p1 vs a1
+30: all stop   # (every unit of the scenario: the planes on their way, before the first Preattack)
+60: p1 stop
+61: measure p1 vs a1
+61: expect p1 distance near start 620 330 < 900   # (still closing in on its point: less than at 26, the calibration's d)
+250: ifr4new GGC_RA3_STRAFE_NOIDLE_OLD expect objects JapanFinalSquadronAircraft = 0   # (all dove, as strafe_chooser's)
+250: ifr4new GGC_RA3_STRAFE_NOIDLE_OLD expect a1 healthpct < 100
+250: ifr4old GGC_RA3_STRAFE_NOIDLE_OLD expect objects JapanFinalSquadronAircraft = 0
+260: quit

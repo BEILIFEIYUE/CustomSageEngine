@@ -75,6 +75,36 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 			return TRUE;
 	return FALSE;
 }
+
+/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
+/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
+Bool ra3HdAfterStepOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
+/// only under HEIGHT_DIE)
+Bool ra3HdTopOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
+/// only under HEIGHT_DIE)
+Bool ra3HdCircleOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 } // namespace
 
 // ================================================================================================
@@ -194,6 +224,18 @@ UpdateSleepTime RA3FlungUpdate::update()
 		return UPDATE_SLEEP_FOREVER;
 	// OpenCNC (rules 4, E213 12-08, 9-4 HEIGHT_DIE) its HeightDieUpdate's look (ra3HeightDie: 7AAAE0), before its move this frame
 	// (the place of the original's bucket-2 look against its locomotor's step: E0, STAND-IN); OCP1-2: by its locomotor's step
+	// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB, E3: R50T-8 / R50T-9 / R50T-10) a descent
+	// (the balloon bomb, the rising balloon): its step first, then the look at the z it has now, as the original's 7AAAE0 sees it (its
+	// birth's frame its birth's z, then -2.000 a frame: killed in the frame its z goes under its threshold, birth + 175 on flat ground
+	// from 350 up; the look before the step saw the last frame's z less our physics' pull, 0.2844, after this module). With the roof's
+	// height as 985C70's (HEIGHT_DIE_TOP), a balloon above a roof is killed by the look before our collisions (end of the frame) find it
+	// in the roof: 7A3350 never called on a roof (13 / 13). STAND-IN: our physics still pulls a live one 0.2844 under its step before our
+	// collisions (a roof met only when its step ends within 0.2844 over the roof). GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD=1: the look first
+	if (m_ra3Descend && ra3HdAfterStepOn())
+	{
+		const UpdateSleepTime ra3Next = ra3DescendStep();
+		return ra3HeightDie() ? UPDATE_SLEEP_FOREVER : ra3Next;
+	}
 	if (ra3HeightDie())
 		return UPDATE_SLEEP_FOREVER;
 	if (m_ra3Descend)
@@ -397,14 +439,37 @@ Bool RA3FlungUpdate::ra3HeightDie()
 	{
 		PartitionFilterAcceptByKindOf structures(MAKE_KINDOF_MASK(KINDOF_STRUCTURE), KINDOFMASK_NONE);
 		PartitionFilter *filters[] = { &structures, nullptr };
-		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, obj->getGeometryInfo().getBoundingSphereRadius(),
+		// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45; 7AAC42 fld [+120h] = the geometry's
+		// +16 (994770 reads +14h / 9946B0 +10h at run time: +16 the circle, +20 the sphere), 7AAC73 push 3, E2) the structures within its
+		// bounding CIRCLE's radius (the balloon's 6) of its position, a point, to their 3D bounding spheres' surfaces (distance kind 3;
+		// our FROM_BOUNDINGSPHERE_3D from a place: the other's centre over its position, less its radius). =1: from it as an object,
+		// within its bounding sphere's radius (both radii taken off), as before
+		const Bool ra3Circle = ra3HdCircleOn();
+		SimpleObjectIterator *iter = ra3Circle ? ThePartitionManager->iterateObjectsInRange(&pos, obj->getGeometryInfo().getBoundingCircleRadius(),
+			FROM_BOUNDINGSPHERE_3D, filters) : ThePartitionManager->iterateObjectsInRange(obj, obj->getGeometryInfo().getBoundingSphereRadius(),
 			FROM_BOUNDINGSPHERE_3D, filters);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *other = iter->first(); other; other = iter->next())
 		{
 			if (other == obj)
 				continue;
-			const Real h = other->getGeometryInfo().getMaxHeightAbovePosition();
+			// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45; 985C70 (Float_max40), E1) the
+			// structure's height: the highest top of its shapes (a sphere its centre's z plus its radius, a box or cylinder its offset's z
+			// plus its height), over its position (RA3ShapeTest::placeShape: all its Red Alert 3 shapes; STAND-IN: their scale not read);
+			// our GeometryInfo's height is its first shape's (the Allied power plant's 5 high base, its tower 25.65): the look let a
+			// balloon down into the tower, our collision killed it there. GGC_RA3_HEIGHT_DIE_TOP_OLD=1: GeometryInfo's, as before
+			Real h = other->getGeometryInfo().getMaxHeightAbovePosition();
+			if (ra3HdTopOn())
+			{
+				h = 0.0f;
+				for (Int k = 0, n = RA3ShapeTest::shapeCount(other); k < n; ++k)
+				{
+					RA3ShapeTest::Placed s;
+					RA3ShapeTest::placeShape(other, k, s);
+					if (s.zHi - other->getPosition()->z > h)
+						h = s.zHi - other->getPosition()->z;
+				}
+			}
 			if (h > tallest)
 				tallest = h;
 		}
@@ -1982,6 +2047,8 @@ void RA3StrafeAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3MinRadius", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3MinRadius) },
 		{ "RA3DivingFloor", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3DivingFloor) },
 		{ "RA3JitterOffset", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3JitterOffset) },
+		// OpenCNC (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE) Options' CANNOT_IDLE (the importer's)
+		{ "RA3CannotIdle", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3CannotIdle) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -2117,6 +2184,28 @@ Real ra3TemplateReach(const WeaponTemplate *w, Real dz)
 	return reach;
 }
 } // namespace
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36; 721AD0 = the AI's command 5 "stop" (its vt+140):
+	* 721B15 finds the module by the name "StrafeAreaUpdate" (6DD950), 721B3A `mov ecx,[eax+34h]; shr ecx,3; not cl; test cl,1`: with
+	* Options bit 3 CANNOT_IDLE it returns at once, no idle, no command bits cleared; the bit's only reader (a scan of the .text), E2) the
+	* Final Squadron's planes (JapanFinalSquadronAircraft: CANNOT_IDLE, selectable) fly on when told to stop. A Red Alert 3 game of rules 4,
+	* GGC_RA3_STRAFE_NOIDLE_OLD not 1 */
+//-------------------------------------------------------------------------------------------------
+Bool RA3StrafeAreaUpdate::ra3IgnoresIdle(const Object *obj)
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_NOIDLE_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	const RA3StrafeAreaUpdate *u = of(obj);
+	if (u == nullptr || !u->getRA3StrafeAreaUpdateModuleData()->m_ra3CannotIdle)
+		return FALSE;
+	if (ra3StrafeLog())
+		fprintf(stderr, "[ra3strafe] frame %u plane %u stop not taken (CANNOT_IDLE)\n", TheGameLogic->getFrame(), (unsigned)obj->getID());
+	return TRUE;
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from)
@@ -2697,7 +2786,8 @@ Bool RA3StrafeChooser::pick(const Object *plane, Coord3D &at, Object *&victim)
 //-------------------------------------------------------------------------------------------------
 /** 764350 (E1): with an ObjectFilter (data +20) the objects within Radius of the seed (SPHERE: 994770), not the seed, alive (BE8FCC),
 	* on the map (BEC210: +1137 bit 3, STAND-IN Generals' OFF_MAP), that the filter takes from the seed's player; each {id, 0}, in the
-	* query's order (Query_arg0's fifth argument 0: unsorted; STAND-IN ours the partition's) */
+	* query's order (Query_arg0 = (out, place, radius, distance kind, filters, sort), (E236 12-12, R49B-32 / R50D-42, E2) 764350: the
+	* distance kind 3 (3D, to the bounding spheres' surfaces), the sort 0: unsorted; STAND-IN ours the partition's) */
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeChooser::build()
 {

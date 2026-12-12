@@ -76,6 +76,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3PlayerPowers.h"	// OpenCNC (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -6434,6 +6435,11 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			privateMoveToAndEvacuateAndExit(&parms->m_pos, parms->m_cmdSource);
 			break;
 		case AICMD_IDLE:
+			// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36; 721AD0, E2) an object whose
+			// StrafeAreaUpdate has CANNOT_IDLE (the Final Squadron's planes) does not take "stop" from anyone: not done
+			// (RA3StrafeAreaUpdate::ra3IgnoresIdle). GGC_RA3_STRAFE_NOIDLE_OLD=1: done, as before
+			if (RA3StrafeAreaUpdate::ra3IgnoresIdle(getObject()))
+				break;
 			privateIdle(parms->m_cmdSource);
 			break;
 		case AICMD_FOLLOW_WAYPOINT_PATH:

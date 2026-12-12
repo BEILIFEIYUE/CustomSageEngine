@@ -15,6 +15,10 @@
 #  C2: over another hovering Twinblade (an enemy's): the frame they collide it fires its suicide weapon at its own place (SUICIDED,
 #     OnlyKillOwnerWhenTriggered) and is gone, its SUICIDED death weapon (the warhead, 150 within 50) hurts the Twinblade; the HEAD: no
 #     collision (skipped), on down to the ground.
+# (E236 12-12, L5 9-4 HEIGHT_DIE_AFTER_STEP / HEIGHT_DIE_TOP: t50e G / BB = R50T-8 / R50T-9, E3; 985C70 E1) A's look follows its step
+# (dead at logic 190, the HEAD 191); B dies over the power plant by HeightDie at its highest shape's top (43; ours before: the first
+# shape's 5, so it fell into the tower and our collision killed it), logic 179 (=1 AFTER_STEP: 180): the falling bomb, as the
+# original's over every roof (the collision's callback never called there). TOP=1: the HEAD's collision at logic 187, the warhead.
 # The values: the calibration e213bc4 (logic frames: the scenario's t + 2; HeightDie killed ba at 191, bb collided at 187 (its roof:
 # the collision first), bc1 died on the ground at 344, bc2 collided at 277; each a window of 3 frames).
 # The process: GGC_RA3_BALLOON_LOG=1's [ra3balloon] lines checked by diag/e213/tools/chkballoon.py (each descent step by 6FAF10, the
@@ -42,15 +46,20 @@ every 15: report ba bb bc1 bc2 hp hq
 40: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba height < 296.6
 40: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect ba height > 348.3
 40: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect ba height < 348.5
-188: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba alive
+188: ifr4old GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba alive
+187: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect ba alive   # (E236, e236lk2: its look after its step, dead at logic 190 = t 188)
 191: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect ba dead
 191: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect objects JapanRisingBalloon >= 1   # (e213bc4: HeightDie's death NORMAL while AIRBORNE_TARGET: the falling bomb and the rising balloon, E213-HD-AIRBORNE)
 # B: a structure
 12: s fire RA3_JapanBalloonBombDropWeapon tb
 12: find bb JapanBalloonBomb near tb 0 0
 12: report bb
-184: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bb alive
+184: ifr4old GGC_RA3_HEIGHT_DIE_TOP_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bb alive
+176: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD expect bb alive   # (E236, e236lk3: HeightDie at the plant's top 43, logic 179 / 180)
+177: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD ifr4new GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect objects JapanFallingBalloonBomb >= 1   # (HeightDie in the air: the falling bomb)
+178: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD ifr4old GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect objects JapanFallingBalloonBomb >= 1
 187: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect bb dead
+185: ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD ifr4old GGC_RA3_HEIGHT_DIE_TOP_OLD expect objects JapanFallingBalloonBomb = 0   # (TOP=1: the roof's collision, the warhead)
 # C1: over its own producer, which hovers
 90: expect hp height > 100
 100: hp fire RA3_JapanBalloonBombDropWeapon hp
