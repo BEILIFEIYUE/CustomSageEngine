@@ -34,6 +34,9 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/GlobalData.h"	// OpenCNC (rules 4, E235 12-12, P2 MOVE_EXIT_PARALYZE)
+#include "Common/LogicSwitch.h"	// (E235) GGC_LOGIC_ENV
+#include "GameLogic/AIPathfind.h"	// (E235) Pathfinder::ra3Rules4Game
 
 namespace
 {
@@ -46,6 +49,15 @@ void parseLocomotorSet(INI *ini, void *, void *store, const void *)
 	for (Int i = 0; TheLocomotorSetNames[i]; ++i)
 		if (stricmp(token, TheLocomotorSetNames[i]) == 0)
 			*set = i;
+}
+
+/// OpenCNC (rules 4, E235 12-12, the third cycle's P2 MOVE_EXIT_PARALYZE: R50-59 / R50C-15) rules 4 and GGC_RA3_MOVE_EXIT_PARALYZE_OLD not 1
+Bool ra3ExitParalyzeOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_EXIT_PARALYZE_OLD");
+	return !(old != nullptr && old[0] == '1');
 }
 
 // a status on or off: Red Alert 3's (RA3WeaponStatuses) and the engine's of that name
@@ -151,6 +163,19 @@ void RA3MovementAbilityUpdate::endMovement()
 	m_target = INVALID_ID;
 	m_state = STATE_BUSY;
 	m_stateEnd = TheGameLogic->getFrame() + d->m_busyOnExit;
+	// OpenCNC (rules 4, E235 12-12, the third cycle's P2 MOVE_EXIT_PARALYZE: R50-59 / R50C-15, the playtest's item 47; 7B58F0, E2:
+	// 7B59D5-7B5A6A, the analysis session's check of 7B5A49-7B5A53) after the modifiers, statuses and locomotor set are back (apply), n =
+	// BusyDurationOnExit's frames, only when over 0 (7B5A45): PARALYZED till now + n (7AE860(obj, 4, now + n): with it, as every disable,
+	// the goal claim where it stands and its powers paused, Object::setDisabledUntil) and the model condition 202 PACKING_TYPE_1 for n
+	// frames (734FC0(0xCA, n): the Imperial engineer's pant, JUEngineer_SPCA / JUSegway_PANT). The busy time kept as before. STAND-IN: n
+	// our frames of the data's time (the original trunc(seconds x 15 x its rate); the one datum, the engineer's 5 s, 75 both).
+	// GGC_RA3_MOVE_EXIT_PARALYZE_OLD=1 (and rules 2 / 3): only busy, as before
+	if (d->m_busyOnExit > 0 && ra3ExitParalyzeOn() && !getObject()->isEffectivelyDead())
+	{
+		const UnsignedInt until = TheGameLogic->getFrame() + d->m_busyOnExit;
+		getObject()->setDisabledUntil(DISABLED_PARALYZED, until);
+		RA3WeaponStatuses::setTimedCondition(getObject(), MODELCONDITION_PACKING_TYPE_1, until);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

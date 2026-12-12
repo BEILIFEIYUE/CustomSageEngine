@@ -1,0 +1,53 @@
+# sprint_paralyze (rules 4, E235 12-12, the third cycle's P2 "the playtest logic package", GGC_RA3_MOVE_EXIT_PARALYZE_OLD; the playtest of
+# 12-09 item 47; diag/e235). The original (R50-59 = R50C-15; 7B58F0, E2, the analysis session's check of 7B5A49-7B5A53): when the Imperial
+# engineer's sprint (MovementSpecialPower, Duration 10 s, BusyDurationOnExit 5 s) ends, n = 5 x 15 = 75: PARALYZED till now + 75
+# (7AE860(obj, 4, now + n)) and the model condition 202 PACKING_TYPE_1 for 75 frames (734FC0(0xCA, n): its pant, JUEngineer_SPCA). Ours
+# before: only the ability busy for 75 frames; it walked on.
+#  "en" sprints at 10 and is sent 900 north at 15 (still walking when the sprint ends at T_END, predicted 160): from T_END paralysed with
+#  PACKING_TYPE_1 for 75 frames, not moving; at T_END + 75 well again; a move order given at 190 (about T_END + 30, while paralysed): report
+#  only (what the original does with it is not shown by 7B58F0); a fresh order at 250 (after T_END + 75, predicted 235) carries it off.
+#  "e2" sprints at 10 standing: paralysed at its end all the same (n > 0 is the only test, 7B5A45).
+# Calibration e235pk1 / pk2 (reports and diag_sprint, per frame): the sprint ends at 160 (its modifier off, PARALYZED and PACKING_TYPE_1 on
+# in that frame, after that frame's step), both on 160..234 (75 frames), off at 235; the position the same 160..234; the order given at
+# 190 is carried out from 235. Our MOVING model condition stays on while it is paralysed (so not "still"; E235-D10).
+# GGC_RA3_MOVE_EXIT_PARALYZE_OLD=1 (as before): no paralysis, no PACKING_TYPE_1: the ifr4old lines.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as
+# selfabilities.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn en me JapanEngineer near start -200 -400 facing 90
+0: spawn e2 me JapanEngineer near start -300 -400 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+every 3: report en e2
+every 1: within 150 175 report en e2
+every 1: within 225 250 report en e2
+10: en ability RA3_SpecialPower_JapanEngineerSprint
+10: e2 ability RA3_SpecialPower_JapanEngineerSprint
+12: expect en modified AttributeModifier_JapanEngineerSprint
+12: expect e2 modified AttributeModifier_JapanEngineerSprint
+15: en move near en 0 900
+159: expect en enabled
+159: expect en nocondition PACKING_TYPE_1
+159: expect en moving
+160: expect en unmodified AttributeModifier_JapanEngineerSprint
+160: measure en
+160: ifr4new GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect en disabled PARALYZED
+160: ifr4new GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect e2 disabled PARALYZED
+every 1: within 160 234 ifr4new GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect en disabled PARALYZED
+every 1: within 160 234 ifr4new GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect en condition PACKING_TYPE_1
+every 1: within 160 234 ifr4new GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect e2 condition PACKING_TYPE_1
+190: en move near en 300 0
+234: ifr4new GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect en displacement < 1
+235: expect en enabled
+235: expect e2 enabled
+235: expect en nocondition PACKING_TYPE_1
+235: expect e2 nocondition PACKING_TYPE_1
+170: ifr4old GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect en enabled
+170: ifr4old GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect en nocondition PACKING_TYPE_1
+170: ifr4old GGC_RA3_MOVE_EXIT_PARALYZE_OLD expect en displacement > 5
+236: measure en report
+250: measure en
+250: en move near en 0 -300
+290: expect en displacement > 20
+300: quit

@@ -1,0 +1,74 @@
+# turret_arc (rules 4, E235 12-12, the third cycle's P2 "the playtest logic package", GGC_RA3_TURRET_ARC_AIM_OLD; the playtest of 12-09 item
+# 46; diag/e235). The original (R50-58 = R50C-14; 7F4650 -> 80E2B0 -> 7F2940, tu28.c E1; MaxDeflectionClockwise / AntiClockwise +0x44 /
+# +0x48, NaturalTurretAngle +0x4C, E2): a turret takes the aim only while the target's angle from the body's facing less its natural angle,
+# folded to (-180, 180], is strictly inside (-MaxDeflectionClockwise, MaxDeflectionAntiClockwise); else the body turns (7F4780), and as
+# 7F4650 asks each frame, the turret takes it back the frame the target is in its arc (the hull stops there, not facing the target: the
+# coordinator's (5)). The Riptide ACV's torpedo launcher (its second slot, on the water) turns 20 / 20; the Athena's targeter 120 / 120.
+# Ours before: the turret took every aim (the arc not tested): a target outside the arc left the turret at its end and the body never
+# turned (no shot).
+#  A: "rw" on the sea facing 90 (north), a submerged Akula 120 east (only the torpedo can hit it): ours imports a Turret for the first
+#     turret slot only (SageObjectImport: the chaingun's), so the torpedo has no turret: the hull aims it (24 degrees a frame: 66, 42, 18,
+#     within its AcceptableAimDelta 30) both ways; the arc never asked (E235-D11). Not this package's change: kept as the record.
+#  B: "rc" on the sea facing 90, a submerged Akula 20 east and 115 north (10 degrees off, within the torpedo's AimDelta): no turn either way.
+#  C: "at" (the Athena) facing 180, a power plant 300 east (exactly behind: 180 off, outside 120): its body turns (getRelativeAngle2D's
+#     +180: anticlockwise) 24 degrees a frame till the plant is less than 120 off (-108), then fires; the HEAD's: never turns, never fires.
+#  Report only (E235-D6, E0): "rs" on the sea facing 90, a ship 180 east: its chaingun (no MaxDeflection, its current weapon, in range)
+#     takes the aim and the hull does not turn either way (whether the original tests the torpedo's turret here: E235-IDA-1).
+# Calibration e235pk4 (logic frames; [ra3arc] frames are the scenario's t + 2): the Athena turns at 41 / 42 / 43 (-156, -132, -108; [ra3arc]
+# "in its arc again" at 44), its turret then 24 a frame to 108 (47), its first shot 38 frames after the order; the HEAD's: facing and
+# turret never move, no shot. The Sickle / Shogun shown the same way in the calibration's diag_sickle (not here: E235-IDA-1).
+# GGC_RA3_TURRET_ARC_AIM_OLD=1 (as before): the hulls do not turn: the ifr4old lines.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as locostatus.txt / sub.txt;
+# the grass north of its bay for the Athena, as lookathena.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn rw me AlliedAntiInfantryVehicle near start -1100 0 facing 90
+0: spawn a1 enemy SovietAntiNavyShipTech2 near rw 120 0 facing 270
+0: spawn rc me AlliedAntiInfantryVehicle near start -1100 600 facing 90
+0: spawn a3 enemy SovietAntiNavyShipTech2 near rc 20 115 facing 270
+0: spawn rs me AlliedAntiInfantryVehicle near start -1100 -500 facing 90
+0: spawn sh enemy JapanAntiVehicleShip near rs 180 0 facing 270
+0: spawn at me AlliedAntiStructureVehicle near start -420 -420 facing 180
+0: spawn pp enemy SovietPowerPlant near at 300 0 facing 180
+0: everyone stance HOLD_FIRE
+2: all stop
+every 1: within 38 80 report rw rc at
+every 3: report rw rc rs at a1 a3 sh pp
+36: expect a1 status SUBMERGED
+36: expect a3 status SUBMERGED
+36: expect rw weapon RA3_AlliedAntiInfantryVehicleTorpedoLauncher
+36: expect rw facing = 90
+36: expect rc facing = 90
+36: expect rs facing = 90
+36: expect at facing = 180
+40: measure rw vs a1
+40: measure rc vs a3
+40: measure rs vs sh
+40: measure at vs pp
+40: rw attack a1
+40: rc attack a3
+40: rs attack sh
+40: at attack pp
+# A: the torpedo has no turret in ours: the hull aims it, both ways
+41: expect rw facing = 66
+43: expect rw facing = 18
+73: expect rw facing = 18
+140: expect rw shots > 0
+140: expect a1 health < 1250
+# B: inside the arc: no turn either way
+140: expect rc facing = 90
+140: expect rc shots > 0
+# C: the Athena's body turns till the plant is inside 120
+40: expect at facing = 180
+41: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -156
+42: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -132
+43: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -108
+every 1: within 44 120 ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = -108
+200: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at shots > 0
+every 1: within 41 200 ifr4old GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 180
+200: ifr4old GGC_RA3_TURRET_ARC_AIM_OLD expect at shots = 0
+200: measure rw report
+200: measure rc report
+200: measure rs report
+200: measure at report
+201: quit

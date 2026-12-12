@@ -1265,6 +1265,13 @@ Bool AIUpdateInterface::isTurretRA3Busy(WhichTurretType tur) const
 }
 
 //=============================================================================
+/// OpenCNC (rules 4, E235 12-12, the third cycle's P2 TURRET_ARC_AIM: 7F2940) RA3FsmTable's aimTurn asks it
+Bool AIUpdateInterface::isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) const
+{
+	return tur == TURRET_INVALID || m_turretAI[tur] == nullptr || m_turretAI[tur]->isRA3InArc(bodyAngle);
+}
+
+//=============================================================================
 Bool AIUpdateInterface::isWeaponSlotOnTurretAndAimingAtTarget(WeaponSlotType wslot, const Object* victim) const
 {
 	for (int i = 0; i < MAX_TURRETS; i++)

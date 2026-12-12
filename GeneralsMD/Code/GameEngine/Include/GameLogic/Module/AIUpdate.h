@@ -471,6 +471,9 @@ public:
 	Bool isTurretEnabled( WhichTurretType tur ) const;
 	Bool isTurretInNaturalPosition(WhichTurretType tur) const;
 	Bool isTurretRA3Busy(WhichTurretType tur) const;	///< (rules 4, r26 D S-6) its turret in the busy family's case (TurretAI::isRA3Busy)
+	/// OpenCNC (rules 4, E235 12-12, P2 TURRET_ARC_AIM: 7F2940) its turret takes an aim at bodyAngle from the body's facing (TurretAI::isRA3InArc);
+	/// no such turret: TRUE
+	Bool isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) const;
 
 	// "Planning Mode" -----------------------------------------------------------------------------------
 	Bool queueWaypoint( const Coord3D *pos );				///< add waypoint to end of move list. return true if success, false if queue was full and those the waypoint not added

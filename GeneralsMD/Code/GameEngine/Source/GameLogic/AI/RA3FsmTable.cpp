@@ -2457,6 +2457,19 @@ const Weapon *aimWeapon( Object *obj, WhichTurretType *tur )
 	return current;
 }
 
+/// OpenCNC (rules 4, E235 12-12, the third cycle's P2 TURRET_ARC_AIM: R50-58 / R50C-14) rules 4 and GGC_RA3_TURRET_ARC_AIM_OLD not 1
+Bool turretArcAimOn()
+{
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_TURRET_ARC_AIM_OLD" );
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+/// (E235) GGC_RA3_TURRET_ARC_LOG=1: [ra3arc] lines (prints only)
+Bool turretArcLog()
+{
+	static const Bool on = getenv( "GGC_RA3_TURRET_ARC_LOG" ) != nullptr && getenv( "GGC_RA3_TURRET_ARC_LOG" )[0] == '1';
+	return on;
+}
+
 /// 7F4650 (atk20.c, E1): does the body still turn to aim at `at` (true), with the angle d it has left (*turnBy) and the
 /// tolerance (*tolerance). The weapon's turret takes the aim when it can (6F7D10's turret, its virtual +8 with the
 /// point): the body not; a locomotor goal that is an angle (AI+548 == 3) goes (vt+624). Else the tolerance is the
@@ -2479,9 +2492,27 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// machine; 6F7D10's slot gives the turret's target record (81C600), whose vt+8 (C5A2B8[2] = 80E2B0) is true with no
 		// turret, false while the owner has a status of the turret's InvalidIdleScanObjectStatus (the busy test 7FF2F0's
 		// mask), else 7F2940's arc test: a busy turret does not take the aim, the body turns. The arc test (the body-relative
-		// angle less NaturalTurretAngle within the turret's MaxDeflection) is not done: the default 180 / 180 always takes it
-		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f && !ai->isTurretRA3Busy( tur ) )
+		// angle less NaturalTurretAngle within the turret's MaxDeflection) was not done (the default 180 / 180 always takes it).
+		// OpenCNC (rules 4, E235 12-12, the third cycle's P2 TURRET_ARC_AIM: R50-58 / R50C-14, the playtest's item 46; 7F2940 tu28.c E1,
+		// the data's +0x44 / +0x48 / +0x4C E2) now done: the target's angle from the body's facing less the turret's NaturalTurretAngle,
+		// folded to (-pi, pi], strictly inside (-MaxDeflectionClockwise, MaxDeflectionAntiClockwise) (TurretAI::isRA3InArc), else the
+		// body turns (below); asked each frame, so the turret takes it back the frame the target is inside its arc (the Riptide's
+		// torpedo launcher, 20 / 20: a ship abeam turns the hull to within 20 degrees). Only a turret with a MaxDeflection (STAND-IN: the
+		// default 180 / 180 not tested, the original's exactly-behind pi outside it). GGC_RA3_TURRET_ARC_AIM_OLD=1 (and rules 2 / 3):
+		// not done, as before
+		const Real ra3ArcAngle = tur != TURRET_INVALID && turretArcAimOn() ? ThePartitionManager->getRelativeAngle2D( obj, at ) : 0.0f;
+		const Bool ra3OutOfArc = tur != TURRET_INVALID && turretArcAimOn() && !ai->isTurretRA3InArc( tur, ra3ArcAngle );
+		if ( ra3OutOfArc && turretArcLog() )
+			fprintf( stderr, "[ra3arc] frame %u %s %u turret %d: the target %.2f deg off its facing (%.2f), out of its arc: the body turns\n",
+				TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)tur, ra3ArcAngle * 180.0f / PI,
+				obj->getOrientation() * 180.0f / PI );
+		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f && !ai->isTurretRA3Busy( tur ) && !ra3OutOfArc )
 		{
+			// (E235: the turret takes it again after the body turned for the arc; prints only)
+			if ( turretArcLog() && tur != TURRET_INVALID && ai->isLocomotorGoalAngle() && turretArcAimOn() )
+				fprintf( stderr, "[ra3arc] frame %u %s %u turret %d: in its arc again (%.2f deg off its facing %.2f): the turret takes it\n",
+					TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)tur, ra3ArcAngle * 180.0f / PI,
+					obj->getOrientation() * 180.0f / PI );
 			if ( ai->isLocomotorGoalAngle() )
 				ai->setLocomotorGoalNone();
 			*tolerance = 0.0f;

@@ -129,6 +129,25 @@
 
 ## 2026-11-06
 
+### 红警 3 · 试玩逻辑小包（E235 P2，施工次序第三轮第一组 9 号；R50-52 / R50-58 / R50-59 = R50C-6 / R50C-14 / R50C-15）：雅典娜开盾后不能再下移动；第一炮塔有转角限制的单位打弧外目标先转车身、目标一进弧就停；帝国工程师冲刺结束后瘫痪 75 帧并喘气
+- **现象**（用户 12-09 试玩）：(1) 第 22 条：雅典娜开盾后还能开着走；(2) 第 46 条：激流 ACV 打侧面的敌人不转车身；(3) 第 47 条：帝国工程师冲刺结束后照样能走（原版原地喘气 5 秒）。
+- **原因 / 原版**：
+  - R50-52 / R50C-6（E2，分析会话复核）：ShieldSphereUpdate 开盾 78A050 写死置物体状态 51 IMMOBILE（78A0B5），收盾 73ED50 清（73ED87）。我们只置数据里的状态。
+  - R50-58 / R50C-14（tu28.c E1 + 数据偏移 E2）：7F4650 先问炮塔记录 80E2B0 → 7F2940：车身到目标的角减 NaturalTurretAngle，折到 (−π, π]，严格在 (−MaxDeflectionClockwise, MaxDeflectionAntiClockwise) 内炮塔才接，否则车身转；每帧再问，所以车身只转到目标刚进弧（协调方 (5)：总览里"转到 AcceptableAimDelta 以内"的说法作废）。我们 aimTurn 没做这个测试。
+  - R50-59 / R50C-15（E2，分析会话复核 7B5A49–7B5A53）：冲刺结束 7B58F0：n = trunc(BusyDurationOnExit × 15)，n > 0 时 7AE860(物体, PARALYZED, 现在 + n)、734FC0(模型状态 202 PACKING_TYPE_1, n)；工程师 75 帧，PACKING_TYPE_1 = 喘气动画。我们只记"忙"。
+- **改动**（规则 4，3 个开关，=1 同 HEAD；9 个文件 +110 −2（替换 2 行：aimTurn 的炮塔判断和上面一行注释，deleted.txt 已核）；不加模块、无新内存池类（793）、存档不改）：
+  - GGC_RA3_SHIELD_IMMOBILE_OLD：护盾起置红警 IMMOBILE、落（到时 / 吸满 / 禁用 / 删除）清；现成移动门（RA3FsmTable ra3Immobile、AIStates ra3MoveBlocked、CommandXlat 禁止光标）生效。
+  - GGC_RA3_TURRET_ARC_AIM_OLD：aimTurn 对有 MaxDeflection 的炮塔做 7F2940 弧度测试（TurretAI::isRA3InArc，经 AIUpdateInterface::isTurretRA3InArc），弧外车身转。生效的是第一炮塔槽带转角限制的：雅典娜、镰刀、突击驱逐舰、将军战舰、鬼王。日志（只打印）GGC_RA3_TURRET_ARC_LOG=1：[ra3arc]。
+  - GGC_RA3_MOVE_EXIT_PARALYZE_OLD：RA3MovementAbilityUpdate::endMovement 在 BusyDurationOnExit > 0 时 PARALYZED 到现在 + n、定时模型状态 PACKING_TYPE_1 n 帧；新加引擎模型状态 MODELCONDITION_PACKING_TYPE_1（追加在末尾，存档按名字写，同 E148 JUST_BUILT）。忙计时照旧（与瘫痪同帧到点）。
+- **STAND-IN**：开盾不发消息 51；缺省 180 / 180 的炮塔不测弧（原版正后方恰好 π 算弧外）；无父炮塔角；打物体时测哪门炮塔沿用当前武器（多炮塔单位 E0）；瘫痪帧数用我们导入的帧数（唯一数据 5 s，两边都是 75）。
+- **没做到的**：试玩 46 的激流本身没改到——我们的导入器只给第一个炮塔槽写 Turret，激流的鱼雷（第二槽，±20）没有炮塔，由车身对准（打潜艇时两档车身都转到 18°）；打船时当前武器是机枪，车身两档都不转（E235-D11，另立包，先等 E235-IDA-1）。走着开盾的雅典娜 IMMOBILE 亮了但照开到终点（原版 E0，录像 R-E235-1）。瘫痪期间我们的 MOVING 模型状态不灭，画面可能放跑步不放喘气（E235-D10）。
+- **原版怪处**（照复刻）：带弧炮塔只把车身转到目标刚进弧（雅典娜打正后方停在 −108°），不是正对；冲刺后 5 秒瘫痪连带冲刺冷却暂停（7AE860 的通用暂停）。
+- **新场景**：shield_immobile（10 帧开盾 IMMOBILE 同帧亮、两次移动命令不动、311 同帧灭、之后能走；走着开盾只报告）、turret_arc（雅典娜打正后方：41–43 帧每帧转 24° 到 −108° 停、炮塔接、开火，=1 不转不开火；激流打潜艇 / 船作记录）、sprint_paralyze（160 帧起 75 帧 PARALYZED + PACKING_TYPE_1、不动，235 恢复，瘫痪中下的命令 235 起执行；站着冲刺同样瘫痪）。
+- **库期望**：无红行、无代批拆行；ax CRC 动 5（ai_demolish_wall、ai_leap_spot、sp_ai_leap、orig_test2、orig_test5），g4 动 2（battle5k、pf_survey2），只记录。
+- **标定** e235pk1（全量）：硬条件早看成立（g3 0 / 128；将军 5 + m2n / m3n / m3b 与 e234rg1 同）；e235pk2（逐帧诊断）、pk4 / pk5（定稿场景 d / o / s / t / m 全绿）。
+- **冒烟** e235pg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 497 d 对 h CRC 变 5 局（ai_demolish_wall、ai_leap_spot、sp_ai_leap、orig_test2、orig_test5）、g4 128 变 2 局（battle5k、pf_survey2）、电脑局 21 中 8、br 13 中 3，只记录；新红 0、没有拆行；新场景 shield_immobile、turret_arc、sprint_paralyze d / o 全绿；o = h（sg 18、g4 128、OAXS 5、新场景 CRC 都同 h）；加载日志新错 0。主会话 12-12 判读通过；激流 ACV 本身没改到（E235-D11），用户 12-12 定延后另立包
+- **留下**：E235-D4..D11（见 DEFERRED）；IDA 题 E235-IDA-1..5；录像需求 R-E235-1..4。
+
 ### 红警 3 · 矿车卸货（E234 P1，施工次序第三轮第一组 8 号；R50-51 = R50C-1..4）：矿车的钱在精炼厂逐帧进账（每帧 DeliveryCapacity / D，末帧补余数，精炼厂禁用的帧不进、终点后推），倍率的零头留在钱袋里下次用；去掉我们给红警矿车多乘的精炼厂 PRODUCTION
 - **现象**：(1) 试玩 11：我们一车矿卸完才一次进 250，原版边卸边涨；(2) R42B-14（E91 11-29）让冷冻射线下的精炼厂每车只给 199。
 - **原因 / 原版**：

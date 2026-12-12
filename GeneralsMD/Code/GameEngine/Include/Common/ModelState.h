@@ -332,6 +332,9 @@ enum ModelConditionFlagType CPP_11(: Int)
 	// (8019C0 / 8000E0 / 81A990 on, 801A40 / 80C1E0 off, E2); read by the target scan's gate (7FE520, E1)
 	MODELCONDITION_JUST_BUILT,			///< OpenCNC (rules 4, E148 12-04, GOA-1): Red Alert 3's 266, JustBuiltTime frames from a unit's exit
 	// (7BA770 7BB3E5 E2, R45B-7 E3; RA3WeaponStatuses::setTimedCondition); the release list tells its HELD by it (Object::isMobile)
+	MODELCONDITION_PACKING_TYPE_1,		///< OpenCNC (rules 4, E235 12-12, P2 MOVE_EXIT_PARALYZE): Red Alert 3's 202, n frames from a
+	// MovementSpecialPower's end with BusyDurationOnExit (7B58F0 -> 734FC0(0xCA, n), E2: the Imperial engineer's pant; RA3WeaponStatuses::
+	// setTimedCondition); for its model states
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

@@ -268,6 +268,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"SPECIAL_WEAPON_SIX",
 	"ATTACK_MOVING",
 	"JUST_BUILT",
+	"PACKING_TYPE_1",	// OpenCNC (rules 4, E235 12-12, P2 MOVE_EXIT_PARALYZE)
 
 	nullptr
 };

@@ -93,6 +93,15 @@ Bool ra3SegmentSphere(const Coord3D &c, Real r, const Coord3D &p0, const Coord3D
 	return TRUE;
 }
 
+/// OpenCNC (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6) rules 4 and GGC_RA3_SHIELD_IMMOBILE_OLD not 1
+Bool ra3ShieldImmobileOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_IMMOBILE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// GGC_RA3_EFFECTS=2: the shields' catches (reads only)
 Bool ra3LogShield()
 {
@@ -204,6 +213,14 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 		else
 			obj->clearModelConditionState((ModelConditionFlagType)bit);
 	}
+	// OpenCNC (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6; 78A050 / 73ED50, E2: 78A0B5 `or [obj+84h],
+	// 80000h`, 73ED87 `and [obj+84h], 0FFF7FFFFh`, the analysis session's check) up: Red Alert 3's status 51 IMMOBILE on, written in
+	// whatever the data's Status lists; down (its end, taken down, deleted): off, whoever else set it (73ED87 clears the bit as it is).
+	// Our move gates read it (RA3FsmTable ra3Immobile: 86's enter fails, its update does not move; AIStates ra3MoveBlocked; CommandXlat
+	// ra3SelectionDugIn's cursor). STAND-IN: the message 51 (Object_onMessage(obj, 51, on)) to its modules not sent: what the AI does
+	// with a move under way is E0 (R51-C6). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
+	if (ra3ShieldImmobileOn())
+		RA3WeaponStatuses::set(obj, "IMMOBILE", on);
 }
 
 //-------------------------------------------------------------------------------------------------

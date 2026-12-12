@@ -323,6 +323,7 @@ public:
 	Real getIdleTurnRateModifier() const { return m_data->m_ra3IdleTurnRate; }	///< (S3-2) 0.5 but Red Alert 3's IdleTurnRateModifier
 	Bool isRA3IdleScanBlocked() const;	///< (S3-2) it has an InvalidIdleScanObjectStatus (the original's busy branch)
 	Bool isRA3Busy() const;				///< (rules 4, r26 D S-6: 7FF2F0) busy: GGC_RA3_TURRET_BUSY_OLD unset and isRA3IdleScanBlocked
+	Bool isRA3InArc(Real bodyAngle) const;	///< (rules 4, E235 12-12, TURRET_ARC_AIM: 7F2940) an aim at bodyAngle (from the body's facing) in its turn range
 	Bool ra3HasTurretTargetObject();	///< (r26 D S-6: 833580) a live target object and the current weapon on this turret
 	Real getRA3BlindFireDistance() const { return m_data->m_ra3BlindFireDistance; }	///< (r26 D S-5) 0: none
 	Object* getOwner() { return m_owner; }

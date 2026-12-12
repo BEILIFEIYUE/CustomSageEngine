@@ -586,6 +586,26 @@ Bool TurretAI::isRA3Busy() const
 	return !m_data->m_ra3InvalidIdleScanStatus.empty() && ra3TurretBusyOn( getOwner() ) && isRA3IdleScanBlocked();
 }
 
+//----------------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E235 12-12, the third cycle's P2 TURRET_ARC_AIM: R50-58 / R50C-14; 7F2940, tu28.c E1; MaxDeflectionClockwise +0x44,
+	MaxDeflectionAntiClockwise +0x48, NaturalTurretAngle +0x4C, E2) the target at bodyAngle (from the body's facing) is in its turn range:
+	bodyAngle less its NaturalTurretAngle (STAND-IN: no parent turret's angle, 7F2940's +100: none in ours), folded to (-pi, pi] as
+	7F2940 folds it (2 pi off while over pi, on while at most -pi), strictly between -MaxDeflectionClockwise and MaxDeflectionAntiClockwise.
+	A turret without a MaxDeflection (S3-2's m_ra3Deflects: the default 180 / 180): TRUE (STAND-IN: the original's pi itself, a target
+	exactly behind, is outside 180 / 180; not taken) */
+Bool TurretAI::isRA3InArc(Real bodyAngle) const
+{
+	if (!m_data->m_ra3Deflects)
+		return TRUE;
+	const Real pi = 3.1415927f, twoPi = 6.2831855f;
+	Real a = bodyAngle - getNaturalTurretAngle();
+	while (a > pi)
+		a -= twoPi;
+	while (a <= -pi)
+		a += twoPi;
+	return a > -m_data->m_ra3DeflectionCW && m_data->m_ra3DeflectionACW > a;
+}
+
 Bool TurretAI::ra3HasTurretTargetObject()
 {
 	const Object *goal = m_turretStateMachine->getGoalObject();
