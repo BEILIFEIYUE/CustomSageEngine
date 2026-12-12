@@ -6,6 +6,10 @@
 # Process (the calibration's diag run, not lines here): GGC_RA3_FIRE_ROUND_LOG=1's "[fireround]" frames and GGC_RA3_EFFECTS=2's
 # "falls from": the bomb 0.443 ahead, 0 aside, 10.17 under the Kirov (R48T-2), its first step the frame after its drop (7BB870).
 # The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
+# (E232 12-12, L6 BLINDFIRE_NORANGE: R49T-1 / R50A-18, E3; r27 D S-5b (b), E1) with GGC_RA3_BLINDFIRE_NORANGE_OLD unset the Kirov's
+# BlindFire shot is not range tested: its first bomb at t 252 (98 off the plant's middle), the next at t 267, so two by t 268; its last
+# before the plant died at t 314; the plant dead at t 321 (the 4th bomb + 22, as t24's). =1: the HEAD's lines (the first shot empty).
+# FIRE_ROUND_OLD=1 with the new way (e232kk1): its first bomb a frame later, one by t 268, its last t 315, the plant dead at t 322.
 # Logic frames (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
@@ -18,14 +22,22 @@ timebase: 15
 every 3: report kv pp
 120: measure kv vs pp
 130: kv attack pp
-268: expect kv shots = 1   # (e192ca1: the first drop at t 268 = logic 270)
+268: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 1   # (e192ca1: the first drop at t 268 = logic 270)
+268: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 2   # (E232: the first at logic 254, the second at 269, e232kk1)
+268: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (E232, e232kk1 f: the first at logic 255, the second at 270)
 268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv distance at 1453.83 1983.94 < 0.05   # (e192ca1: the bomb dropped from 1453.83, 0.443 ahead: 1454.3; =1 from 1451.83)
 268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
 268: ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotlag > 1.9
 330: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
 330: ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotlag > 1.9
 330: expect kv shots >= 3
-330: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 313
-330: ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 314   # (e192ca2: o's fourth drop a frame later)
-320: expect pp dead   # (e192ca1: the third bomb goes off at t 319; d, o and c alike)
+330: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 313
+330: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 314   # (E232: the 5th, the last before the plant died)
+330: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 314   # (e192ca2: o's fourth drop a frame later)
+330: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 315   # (E232, e232kk1 f: the 5th at logic 317)
+320: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD expect pp dead   # (e192ca1: the third bomb goes off at t 319; d, o and c alike)
+320: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect pp alive   # (E232: the 4th bomb (logic 301) + 22 = t 321)
+321: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect pp dead
+321: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD expect pp alive   # (E232, e232kk1 f: the 4th (logic 302) + 22 = t 322)
+322: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD expect pp dead
 451: quit

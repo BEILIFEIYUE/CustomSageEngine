@@ -1,0 +1,72 @@
+# kirov_first_bomb (E232 12-12; the third cycle's L6 "the Kirov's first bomb", GGC_RA3_BLINDFIRE_NORANGE_OLD: the plan of 12-11,
+# group 1 no. 4). The original (t24's Kirov 1025, E3): R49T-1 f6297 (the power plant 1056: 101.00 off its middle
+# before that frame's move, 99.00 after: its first bomb in that frame) and f6218 (the sentry gun 2: 101.15 / 99.34), R50A-18 f5617 (the
+# plant 1026: 100.71 / 98.72): PRE / FIRE / 79BDE0 / the bomb made in that frame (r27 D S-5b (b), E1: 79BDE0 asks no range), the bomb
+# 0.443 ahead and 10.175 under where the Kirov is after its move (R48T-2); then one each reload (12-15) + FiringDuration (2): 14-17
+# frames (R49T-2: 17 / 15 / 15 / 14); the plant dead 22 frames after its 4th bomb, 5 dropped before it died, the next one kills the
+# Conscript out of it (+100); the 1st (98.6 off) hurts nothing. The rule: the frame the Kirov comes within its turret's
+# BlindFireDistance (100) of its target's middle, flat, after that frame's move; the target's size does not matter (the sentry gun
+# as the plant). Ours before (the diagnosis D0, diag/e223, E3 ours): that shot was range tested (the bomb's AttackRange 5 between
+# the two bounding spheres): no bomb at 98, the clip and the reload spent (an empty shot), the first bomb a reload later, 66 off.
+# GGC_RA3_BLINDFIRE_NORANGE_OLD=1 (as before): no bomb at the first shot.
+# Frames: predicted from D0's trial run (GGC_E223_BLINDIGN=1 on 2c858a70a, diag/e223/logs/bomb_ign.txt: the plant's Kirov alone,
+# drops at t 252 / 267 / 283 / 299 / 314, the plant dead at t 321, the Kirov's XP 1601 at t 336); the values here: the calibration
+# e232kk1 / e232kk2 (two Kirovs share the reload draws: drops at logic 254 / 268 / 284 / 301 / 317).
+# Process prints (the calibration): GGC_RA3_BLINDFIRE_LOG=1 "[blindfire] ... BlindFire shot at <id>, flat <d> from its aim point";
+# GGC_RA3_EFFECTS=2 "[ra3projectile] ... falls from" (the bomb in the shot's frame, under the Kirov).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn kv me SovietBomberAircraft near start -330 0 facing 0
+0: spawn pp enemy SovietPowerPlant near start 0 0 facing 0
+0: spawn kv2 me SovietBomberAircraft near start -330 -450 facing 0
+0: spawn sg enemy SovietBaseDefenseGround near start 0 -450 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 3: report kv pp kv2 sg
+120: measure kv vs pp
+120: measure kv2 vs sg
+130: kv attack pp
+130: kv2 attack sg
+# (a) the plant: 100.22 off its middle at t 251 (logic 253), 98.22 at t 252 (logic 254): nothing before, the first bomb in it
+# ([blindfire] f254, flat 98.22; "falls from" in the same frame), dropped from where the move put it (FIRE_ROUND: shotlag 0). A shot
+# shows in the measurement one frame later (its count at t 253, its frame t 252). FIRE_ROUND_OLD=1 (the turret before the move): a
+# frame later (logic 255; e232kk1 f)
+251: expect kv distance pp > 100
+251: expect kv shots = 0
+252: expect kv distance pp < 100
+253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1
+253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 252
+253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
+253: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (as before: an empty shot, the weapon's shot counted but no bomb falls; e232kk2 o)
+# the sentry gun (a small target, the same rule: its middle, not its sphere; the same way in: the same frames, e232kk1)
+251: expect kv2 distance sg > 100
+251: expect kv2 shots = 0
+252: expect kv2 distance sg < 100
+253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
+253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shotframe = 252
+253: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
+# the first bomb (97.7 off, gone off at t 274) hurts nothing: the plant whole until the second goes off (t 288, e232kk1)
+286: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp health = 1000   # (=1: the bombs home on it)
+# (c) the next one a reload (12-15) + FiringDuration (2) later: a shot counted a frame on: one at t 266 (to logic 267, F + 13), two at t 270 (to logic 271, F + 17); e232kk1: logic
+# 254 / 268 / 284 / 301 / 317 (14 / 16 / 17 / 16)
+266: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 1
+270: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 2
+266: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv2 shots = 1
+270: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv2 shots = 2
+# (d) the plant dead 22 frames after its 4th bomb (logic 301 + 22 = 323: t 321), 5 dropped before; =1: its 3rd real bomb (logic 301:
+# the first shot empty) + 22, t 321 as well (e232kk1 o)
+320: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
+321: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
+322: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv shots = 5
+320: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
+321: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
+# (f) a later bomb kills the Conscript out of the plant: +100 (the 5th, logic 317 + 22 = 339: t 337; t24's Conscript died at 6380 = the
+# 5th's 6358 + 22)
+336: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience < 1601
+337: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience >= 1601
+360: measure kv report
+360: measure kv2 report
+451: quit

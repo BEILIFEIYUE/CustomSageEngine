@@ -513,8 +513,10 @@ public:
 	void setFiringConditionForCurrentWeapon() const;
 	void clearRA3WeaponFiringConditions();	///< OpenCNC (Red Alert 3): no weapon's firing pose on the model (its attack has ended)
 	void adjustModelConditionForWeaponStatus();	///< Check to see if I should change my model condition.
-	void fireCurrentWeapon(Object *target);
-	void fireCurrentWeapon(const Coord3D* pos);
+	/// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE) ra3NoRange: no range test (Weapon::ra3FireWeaponNoRange:
+	/// TurretAI's BlindFire shot, as 79BDE0 asks none); FALSE: as before
+	void fireCurrentWeapon(Object *target, Bool ra3NoRange = FALSE);
+	void fireCurrentWeapon(const Coord3D* pos, Bool ra3NoRange = FALSE);
 	void preFireCurrentWeapon( const Object *victim );
 	UnsignedInt getLastShotFiredFrame() const;					///< Get the frame a shot was last fired on
 	ObjectID getLastVictimID() const;						///< Get the last victim we shot at

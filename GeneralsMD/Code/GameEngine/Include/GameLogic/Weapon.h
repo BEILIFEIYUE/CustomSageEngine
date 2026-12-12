@@ -862,6 +862,11 @@ public:
 	/// OpenCNC (rules 4, E178 12-06, MCB1-5: 757060's slot target) fireWeapon whatever the ranges: a shot a black hole armor turned on
 	/// its owner (Object::fireCurrentWeapon; the range tests were the unit's own target's, as the original's slot fires at +60)
 	Bool ra3FireWeaponTurned( const Object *source, Object *target ) { return privateFireWeapon( source, target, nullptr, false, true, 0, nullptr, TRUE ); }
+	/// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE: r27 D S-5b (b), E1: 7AD5F0 -> 79BDE0 asks no range; R49T-1 /
+	/// R50A-18, E3: the Kirov's first bomb at 99 / 98.7 of its target's middle) fireWeapon whatever the ranges: TurretAI's BlindFire shot
+	/// (Object::fireCurrentWeapon's ra3NoRange)
+	Bool ra3FireWeaponNoRange( const Object *source, Object *target ) { return privateFireWeapon( source, target, nullptr, false, true, 0, nullptr, TRUE ); }
+	Bool ra3FireWeaponNoRange( const Object *source, const Coord3D *pos ) { return privateFireWeapon( source, nullptr, pos, false, true, 0, nullptr, TRUE ); }
 
 	/**
 		return the estimate damage that would be done to the given target, taking bonuses, armor, etc

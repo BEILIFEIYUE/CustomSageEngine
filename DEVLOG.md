@@ -129,6 +129,30 @@
 
 ## 2026-11-06
 
+### 红警 3 · 基洛夫第一颗（E232 L6，施工次序第三轮 L6；R49-05 / R50-31）：基洛夫进 100 那帧投出真炸弹，不再是空枪
+- **现象**：基洛夫攻击建筑时，进入目标 100 以内那一帧我们的武器照常"开火"（扣弹、开始换弹、IS_FIRING_WEAPON 亮 3 帧），却没有炸弹；第一颗真炸弹
+  要再等一个换弹（约 16 帧）才出、落在 66 外。原版在进 100 那一帧就投第一颗（落在约 99 外、不伤楼），之后每 14–17 帧一颗，第 4 颗 + 22 帧楼死。
+  bomb_fall_t24 第 32 行（E169 起红）就是这个差。
+- **原因 / 原版**：D0 诊断（diag/e223，我们 E3）：BlindFire 那一发走 Object::fireCurrentWeapon → Weapon::fireWeapon，fireWeaponTemplate 查射程
+  （炸弹 AttackRange 5、两包围球之间），98 处超了就 return 0，privateFireWeapon 却照样扣弹 / 换弹。原版：r27 D S-5b (b)（E1）79BDE0 出弹不查射程、
+  不查瞄准；R49T-1（t24 f6297 走前 101.00 → 走后 99.00、f6218 哨戒炮 101.15 → 99.34）、R50A-18（f5617 100.71 → 98.72）三例 E3：本帧移动后、
+  平面、到目标物体中心进 100 那帧，PRE / FIRE / 79BDE0 / 造弹同帧。
+- **改动**（规则 4，1 个开关，=1 同 HEAD；4 个源文件 +52 −8；无新模块、无新内存池类、存档不变）：
+  - TurretAI.cpp（GGC_RA3_BLINDFIRE_NORANGE_OLD，GGC_RA3_BLINDFIRE_FIRE_OLD 的子开关）：ra3BlindFireShot 的那一发改走"不查射程"；
+    新打印 GGC_RA3_BLINDFIRE_LOG=1 的 [blindfire] 行（帧、本帧走后到瞄准点的平面距离、走哪条路、下一发帧）。
+  - Object.h / Object.cpp：fireCurrentWeapon 两个重载加缺省参数 ra3NoRange（FALSE = 原样；黑洞转向那支不变）。
+  - Weapon.h：ra3FireWeaponNoRange（物体 / 点两个内联，privateFireWeapon 的 ignoreRanges）。
+- **规则 3 / 将军**：新路径只在 Pathfinder::ra3Rules4Game() 下、且只在 ra3BlindFireShot（只有基洛夫）里；其余调用吃缺省 FALSE；无新模块 / 成员 /
+  存档改动，规则 3 的更新堆不变。
+- **场景**：新场景 kirov_first_bomb（电厂 + 哨戒炮两例：t251 > 100、0 发，t252 < 100，t253 计到 1 发、发射帧 252，第一颗不伤楼，间隔 14–17，楼死 = 第 4 颗 + 22、
+  死前 5 颗，下一颗炸死动员兵 +100）；库拆行（往原版、E3 + E1、单开关，代批）：bomb_fall_t24 32（新 320 活 / 321 死，=1 319 活 / 320 死），
+  fire_round_kirov 21 / 28 / 29 / 30（新：268 两发、最后一发 314、321 才死）。（e232kk2 / kk3 六档全绿；fire_round_kirov 在 BOMB_FALL_OLD=1 档的红是 HEAD 原有的，c 档 = HEAD 加 BOMB_FALL_OLD 也红，和本包无关）。bomb_fall_t24 32 按 NORANGE × FIRE_ROUND 四格：新 / 新 320 活 321 死；新 / FIRE_ROUND_OLD 321 活 322 死；=1 / 新 318 活 319 死（HEAD：第 3 颗真弹 299 + 22）；=1 / FIRE_ROUND_OLD 319 活 320 死。fire_round_kirov：21 新 2 发（FIRE_ROUND_OLD 支 1 发）、28 新 314、29 新（FIRE_ROUND_OLD 支）315、30 新 320 活 321 死（FIRE_ROUND_OLD 支 321 活 322 死）；=1 保留 HEAD 原行。
+- **标定**：标定 e232kk1（全库 ax 485 d、g3、整组 g4、回放；新场景和两个拆行场景六档 d / o / f / g / b / c）+ e232kk2 / kk3（拆行和新场景定稿，六档）。硬条件早看：g3 0 / 128 差；test1 / 6v6 / 6v6m2 / test1x / 6v6x、m2n / m3n / m3b 与 e231sg1 相同；本包 .cpp 无新警告（Object.cpp 1045 的 C5055 是旧代码）。ax 的 CRC 只有 5 个动（bomb_fall_t24、fire_round_kirov、bomb_magnet、bomb_shield、shield_bomb，全是基洛夫）；g4 CRC 0 个动；kirov_carpet / drw_launch / orig_test4 也走 BlindFire，但原来就过射程检查，CRC 不变。新红只有预计的 fire_round_kirov 21 / 28 / 30，bomb_fall_t24 32 转绿；没有离原版的、没有说不清的。过程（规矩 11-3）：[blindfire] 逻辑 254 帧，本帧走后到电厂中心平面 98.22（253 帧 100.2）；同帧 falls from 1422.3（基洛夫 1421.84 前 0.46、下 10.19）；之后 268 / 284 / 301 / 317（间隔 14 / 16 / 17 / 16）；第一颗不伤楼（电厂到 t288 才掉血）；楼死 t321 = 第 4 颗（301）+ 22，死前 5 颗；哨戒炮那艘同帧同距离（量到中心，与目标大小无关）；动员兵 t337 被炸死（+100，= 第 5 颗 317 + 22；t24 动员兵死在 6380 = 第 5 颗 6358 + 22）。FIRE_ROUND_OLD=1 时每样晚一帧（炮塔在移动前跑）。量测的 shots 要晚一帧才计到（场景 253 计到 254 帧那发）。=1 时 254 那发照样计一发（空枪，不出弹），和 HEAD 一样。
+- **冒烟**：e232kg1：规则 3 g3 128 局 d = h 0 差；将军 5 个回放与 m2n / m3n / m3b 0 差；ax 485 d 对 h CRC 变 5 局（bomb_fall_t24、fire_round_kirov、bomb_magnet、bomb_shield、shield_bomb，全是基洛夫场景）、新红 0、bomb_fall_t24 32 转绿；g4 128、电脑局 21、br 13 CRC 0 变；新场景 kirov_first_bomb d / o 全绿；o = h（sg 18、g4 128、OAXS 5、新场景 CRC 同 h）；加载日志新错 0。主会话 12-12 判读通过；bomb_fall_t24 32、fire_round_kirov 21 / 28 / 29 / 30 按 BLINDFIRE_NORANGE 单开关代批拆行
+- **原版怪处（照复刻）**：基洛夫对楼的第一颗总在约 99 外投下、炸不到楼（BlindFire 100 内开火、出弹不查射程，炸弹射程只有 5；t24 三例 E3）。
+- **记下的**：E232-D3 我们 fireWeaponTemplate 对所有红警开火都查射程（空枪），原版开火态查不查只有 BlindFire 路 E1 → 题 E232-IDA-1；E232-D4 点目标
+  没有原版样本（录像 R-E232-1）；E232-D5 炸弹 UseCenterForRangeCheck 的取距不一致。
+
 ### 红警 3 · 描边 / 选中闪光 / 血条 / 矿点剩余（E231 ui，施工次序第三轮 UI-4；试玩 12-09 第 3、4、36（血条）、10 条）：鼠标停在中立建筑 / 矿点上白描边、选中时一下泛白、血条按 HealthBarTemplate 定长（前哨站和建筑一样长）、矿点剩余装货时逐帧减
 - **现象**：(3) 普通鼠标停在民房、科技建筑、矿点上没有白描边（Q3 原版有，雾里也有）。(4) 选中物体没有一下泛白（Q4 原版：楼体亮约 23 %、约 0.3 秒）。(36) 前哨站血条只有建造场的一半长（Q36-1 原版一样长）。(10) 矿点剩余量一趟结束才一次减 250（原版装货时逐帧减）。
 - **原因 / 原版**（E3：用户 12-09 截图 Q3建筑 / Q3建筑2 / Q36-1、Q4.mp4 拆帧，12-06 截图建造场 198 px / 中小单位 56 px；E1：52EA60 血条宽 = HealthBarTemplate Length × 界面缩放、居中，81F620 矿点已采量每帧 += 量 / D；E2：HealthBarTemplates.xml Short 20 / Medium 40 / Long 70 / Structure 140，UnitAISettings SelectionFlashSaturationFactor 0.5）：outlineOf 只给自己的可选物体白描边；选中包络在跑但红警画法从不读 getSelectionColor；血条按几何半径 × 1.64 / 镜头 zoom；oreLeft 按整趟算（逻辑早已逐帧给矿车，只是箱数最后才减）。

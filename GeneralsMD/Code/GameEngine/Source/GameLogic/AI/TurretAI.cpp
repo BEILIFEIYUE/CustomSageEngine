@@ -40,6 +40,7 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E232 12-12, L6: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -869,6 +870,36 @@ static Bool ra3BlindFireFireOld()
 	return old;
 }
 
+//----------------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE: R49-05 / R49T-1 (t24 f6218 / f6297) and R50-31 / R50A-18
+// (t24 f5617), E3: the first bomb in the frame the Kirov comes within 100 of its target's middle (flat, after that frame's move),
+// PRE / FIRE / 79BDE0 / the bomb made in that frame, 98.6 off the power plant's middle; r27 D S-5b (b), E1: 7AD5F0 -> 79BDE0 asks
+// no range and no aim; the diagnosis D0 (diag/e223), E3 ours: the shot below went through Weapon::fireWeapon's range test, the
+// bomb's AttackRange 5 between the two bounding spheres, so no bomb came out at 98 while the clip, the reload and IS_FIRING_WEAPON
+// went on as for a real shot) the BlindFire shot fires whatever the range (Object::fireCurrentWeapon's ra3NoRange ->
+// Weapon::ra3FireWeaponNoRange). Under GGC_RA3_BLINDFIRE_FIRE_OLD (the shot itself); a Red Alert 3 game of rules 4
+// (Pathfinder::ra3Rules4Game). GGC_RA3_BLINDFIRE_NORANGE_OLD=1: the range tested, as before
+static Bool ra3BlindFireNoRangeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BLINDFIRE_NORANGE_OLD");
+	return Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+// (E232 12-12, L6) the process print (GGC_RA3_BLINDFIRE_LOG=1, prints only): the shot's frame, the flat distance from the owner
+// (after this frame's move) to its aim point, the range way, the weapon's next shot
+static void ra3BlindFireLog( const Object *obj, const Weapon *weapon, const Object *victim, const Coord3D *pos, Bool noRange )
+{
+	static const Bool s_log = getenv("GGC_RA3_BLINDFIRE_LOG") != nullptr && getenv("GGC_RA3_BLINDFIRE_LOG")[0] == '1';
+	if ( !s_log || pos == nullptr )
+		return;
+	const Coord3D *own = obj->getPosition();
+	const Real dx = pos->x - own->x, dy = pos->y - own->y;
+	fprintf( stderr, "[blindfire] f%u %u %s BlindFire shot at %u, flat %.2f from its aim point %.2f %.2f, from %.4f %.4f %.4f, %s; next shot %u\n",
+		TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(), victim ? (unsigned)victim->getID() : 0u,
+		sqrtf( dx * dx + dy * dy ), pos->x, pos->y, own->x, own->y, own->z, noRange ? "no range test" : "range tested (BLINDFIRE_NORANGE_OLD)",
+		weapon->getPossibleNextShotFrame() );
+}
+
 static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Object *victim, const Coord3D *pos )
 {
 	weapon->setMaxShotCount( NO_MAX_SHOTS_LIMIT );
@@ -882,14 +913,16 @@ static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Obj
 	}
 	if ( !Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
 		obj->setFiringConditionForCurrentWeapon();
+	const Bool ra3NoRange = ra3BlindFireNoRangeOn();	// (rules 4, E232 12-12, L6 BLINDFIRE_NORANGE)
 	if ( victim != nullptr )
-		obj->fireCurrentWeapon( victim );
+		obj->fireCurrentWeapon( victim, ra3NoRange );
 	else
-		obj->fireCurrentWeapon( pos );
+		obj->fireCurrentWeapon( pos, ra3NoRange );
 	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
 	if ( Weapon::ra3FireMcAfter( obj ) )
 		obj->setFiringConditionForCurrentWeapon();
 	turret->notifyFired();
+	ra3BlindFireLog( obj, weapon, victim, pos, ra3NoRange );	// (E232 12-12, L6: prints only)
 }
 
 void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )

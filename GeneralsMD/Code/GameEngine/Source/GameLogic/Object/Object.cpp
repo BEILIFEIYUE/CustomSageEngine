@@ -1706,7 +1706,10 @@ Bool Object::chooseBestWeaponForTarget(const Object* target, WeaponChoiceCriteri
 
 //DECLARE_PERF_TIMER(fireCurrentWeapon)
 //=============================================================================
-void Object::fireCurrentWeapon(Object *target)
+// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE: R49T-1 / R50A-18, E3; r27 D S-5b (b), E1) ra3NoRange (TurretAI's
+// BlindFire shot, ra3BlindFireShot): fired whatever the range (Weapon::ra3FireWeaponNoRange); the rest (the tracker, the lock, the
+// defector) as ever. FALSE (every other caller): as before
+void Object::fireCurrentWeapon(Object *target, Bool ra3NoRange)
 {
 	//USE_PERF_TIMER(fireCurrentWeapon)
 
@@ -1726,7 +1729,8 @@ void Object::fireCurrentWeapon(Object *target)
 	Weapon* weapon = m_weaponSet.getCurWeapon();
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
-		Bool reloaded = ra3Armor ? weapon->ra3FireWeaponTurned(this, target) : weapon->fireWeapon(this, target);	// (E178 12-06, MCB1-5)
+		Bool reloaded = ra3Armor ? weapon->ra3FireWeaponTurned(this, target)	// (E178 12-06, MCB1-5)
+			: ra3NoRange ? weapon->ra3FireWeaponNoRange(this, target) : weapon->fireWeapon(this, target);	// (E232 12-12, L6)
 		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, target->getID());
@@ -1738,7 +1742,7 @@ void Object::fireCurrentWeapon(Object *target)
 }
 
 //=============================================================================
-void Object::fireCurrentWeapon(const Coord3D* pos)
+void Object::fireCurrentWeapon(const Coord3D* pos, Bool ra3NoRange)	// (E232 12-12, L6: ra3NoRange as above)
 {
 	//USE_PERF_TIMER(fireCurrentWeapon)
 
@@ -1748,7 +1752,7 @@ void Object::fireCurrentWeapon(const Coord3D* pos)
 	Weapon* weapon = m_weaponSet.getCurWeapon();
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
-		Bool reloaded = weapon->fireWeapon(this, pos);
+		Bool reloaded = ra3NoRange ? weapon->ra3FireWeaponNoRange(this, pos) : weapon->fireWeapon(this, pos);	// (E232 12-12, L6)
 		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, INVALID_ID);
