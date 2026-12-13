@@ -1148,6 +1148,24 @@ void RA3WeaponStatuses::ra3NotifyStep()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: HITREACT_WAKE; t50a e-1, r50_t50a_result_B 3-1, E3: 30071 = until, a
+	hit, no reaction; every-frame hits react each 31 frames; D1 hitu_d, E3 ours: the wake cleared the until in its frame and that frame's
+	hit reacted, each 30) a Red Alert 3 game of rules 4 with GGC_RA3_HITREACT_WAKE_OLD not 1: the HitReactionBehavior's until is cleared
+	from the frame after it (72C4F0's now > until holds in the until frame: no reaction then). STAND-IN: the wake a frame later, not the
+	original's order of its wake (703F20) and the hit in that frame (E0, R51-32) */
+static Bool ra3HitWakeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HITREACT_WAKE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E248, HITREACT_WAKE) the frame the until is cleared at (the module's wake for it): until + 1 with ra3HitWakeOn, else until (the HEAD's)
+static UnsignedInt ra3HitDue(UnsignedInt until)
+{
+	return until != 0 && ra3HitWakeOn() ? until + 1 : until;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 {
 	for (const TimedStatus &t : m_timedStatuses)
@@ -1162,8 +1180,8 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 		first = m_ra3BeaconDue;
 	if (m_ra3MonitorDue != 0 && m_ra3MonitorDue < first)	// (rules 4, E154 12-06, the package 10D) the monitor's look too
 		first = m_ra3MonitorDue;
-	if (m_ra3HitUntil != 0 && m_ra3HitUntil < first)	// (rules 4, E187 12-07, NBM-6) the HitReactionBehavior's wake at its until too
-		first = m_ra3HitUntil;
+	if (m_ra3HitUntil != 0 && ra3HitDue(m_ra3HitUntil) < first)	// (rules 4, E187 12-07, NBM-6) the HitReactionBehavior's wake at its until too (E248: ra3HitDue)
+		first = ra3HitDue(m_ra3HitUntil);
 	if (m_ra3AimDue != 0 && m_ra3AimDue < first)	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON) the AimWeapon's look too
 		first = m_ra3AimDue;
 	if (!m_ra3LeechHits.empty() && ra3LeechFirstDue() < first)	// (rules 4, E214 12-08, 9-2a ATTACH_ABSORB) the leeched hits too
@@ -1296,7 +1314,7 @@ void RA3WeaponStatuses::ra3HitReaction(Object *obj, const DamageInfo *damageInfo
 	}
 	// 72C4F0's end: the module woken at until (703F20 then: the model conditions off, until 0). Ours: this module, its wake only made
 	// earlier, never later (its other timed things)
-	UnsignedInt due = ws->m_ra3HitUntil;
+	UnsignedInt due = ra3HitDue(ws->m_ra3HitUntil);	// (E248, HITREACT_WAKE: until + 1, the frame it is cleared)
 	for (const std::pair<Int, UnsignedInt> &c : ws->m_timedConditions)
 		if (c.second < due)
 			due = c.second;
@@ -1380,7 +1398,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		m_ra3MonitorDue = ra3MonitorStep();
 	// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6; 703F20, E1) the HitReactionBehavior's wake at its until: until back to 0
 	// (a hit later in this frame reacts again). STAND-IN: at this module's place in the frame, not the original module's own (E0)
-	if (m_ra3HitUntil != 0 && m_ra3HitUntil <= now)
+	// (E248, HITREACT_WAKE: ra3HitDue) from the frame after the until: a hit in the until frame takes no new reaction (72C4F0: now > until)
+	if (m_ra3HitUntil != 0 && ra3HitDue(m_ra3HitUntil) <= now)
 		m_ra3HitUntil = 0;
 	// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1; 7020E0, E1) the AimWeapon's look (each 7 frames). STAND-IN: at this module's
 	// place in the frame, not the original module's own (E0)
@@ -1452,8 +1471,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		next = m_ra3BeaconDue;
 	if (m_ra3MonitorDue != 0 && (next == 0 || m_ra3MonitorDue < next))	// (rules 4, E154 12-06, the package 10D)
 		next = m_ra3MonitorDue;
-	if (m_ra3HitUntil != 0 && (next == 0 || m_ra3HitUntil < next))	// (rules 4, E187 12-07, NBM-6) its until
-		next = m_ra3HitUntil;
+	if (m_ra3HitUntil != 0 && (next == 0 || ra3HitDue(m_ra3HitUntil) < next))	// (rules 4, E187 12-07, NBM-6) its until (E248: ra3HitDue)
+		next = ra3HitDue(m_ra3HitUntil);
 	if (m_ra3AimDue != 0 && (next == 0 || m_ra3AimDue < next))	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON) its look
 		next = m_ra3AimDue;
 	if (!m_ra3LeechHits.empty() && (next == 0 || ra3LeechFirstDue() < next))	// (rules 4, E214 12-08, 9-2a) the leeched hits

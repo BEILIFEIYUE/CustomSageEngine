@@ -45,6 +45,7 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
+#include "GameLogic/Module/SpecialPowerModule.h"	// (rules 4, E248 12-13, BUILT_POWER_CHARGE: ra3ChargeOnBuilt)
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -2677,6 +2678,7 @@ Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
 void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 {
 	RA3WeaponStatuses::set(obj, "UNPACKING", FALSE);
+	const Bool ra3WasBuilding = obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);	// (rules 4, E248 12-13, BUILT_POWER_CHARGE) put down under construction
 	obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 	// (S-A3c; 775270, E1) STRUCTURE_UNPACKING only; the old way the four
 	if (ra3UnpackPauseOn())
@@ -2693,6 +2695,11 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 			if (CreateModuleInterface *create = (*m)->getCreate())
 				create->onBuildComplete();
+		// OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE; R50-12: 775270 -> 6FB280 -> 737EE0 -> 720300, E2 +
+		// E1) its powers' charge from its finish (its constructor skipped them: under construction; Red Alert 3's data has no
+		// SpecialPowerCreate). GGC_RA3_BUILT_POWER_CHARGE_OLD=1: not (ready at once, as before)
+		if (ra3WasBuilding)
+			SpecialPowerModule::ra3ChargeOnBuilt(obj);
 	}
 	obj->handlePartitionCellMaintenance();
 	obj->updateUpgradeModules();

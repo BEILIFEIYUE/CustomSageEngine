@@ -10,6 +10,10 @@
 # hituntil is a logic frame (the scenario's + 2). E195 cal e195ca1 / diagnosis e195dg1: the stop's move cleanup (AIUpdateInterface::update,
 # the next AI update) cleared the turn: kept since (s_dmg.py, ra3HitTurnPending); e195ca2: stopped at 31, turned 45 degrees a frame, 180 at
 # 34. The dog's real bite at c3 (scenario 76 = logic 78) kills it: the deadly hit reacts too (until 108).
+# (E248 12-13, BITE_SPLIT: t50a e-2, r50_t50a_result_B 3-2, E3; AlliedScoutInfantryMaul's nuggets, E2) with GGC_RA3_BITE_SPLIT_OLD unset the
+# dog's nuggets but its warhead go off in the frame it leaps (logic 72 = t 70: the 1.0 BITTEN, c3's reaction, until 102), the warhead where
+# it lands, at once (logic 75 = t 73: dead; that hit takes no new reaction, 75 is not > 102), as the original's F / F+3 (31257 / 31260). =1:
+# the HEAD's (the whole weapon 3 frames after the landing, 11.4 / (125 / 30): at t 76, the deadly hit reacting, until 108).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -46,8 +50,14 @@ every 1: within 70 82 report c3
 35: expect c2 moving
 # a real dog's maul at c3 (its leap and bite at 76: e195ca2)
 40: d2 attack c3
-76: ifr4new GGC_RA3_HIT_REACTION_OLD expect c3 hituntil = 108
+70: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 health = 99   # (E248: the 1.0 at the leap)
+70: ifr4new GGC_RA3_HIT_REACTION_OLD ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102
+70: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 health = 100
+76: ifr4old GGC_RA3_BITE_SPLIT_OLD ifr4new GGC_RA3_HIT_REACTION_OLD expect c3 hituntil = 108
+76: ifr4new GGC_RA3_HIT_REACTION_OLD ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102   # (E248: the reaction at the leap, logic 72)
 76: ifr4old GGC_RA3_HIT_REACTION_OLD expect c3 hituntil = 0
 76: expect c3 dead
-75: expect c3 alive
+75: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 alive
+72: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 alive   # (E248: F+2)
+73: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 dead   # (E248: the landing, F+3: the warhead at once)
 150: quit

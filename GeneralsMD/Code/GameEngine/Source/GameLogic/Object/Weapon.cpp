@@ -792,11 +792,16 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 	if (logEffects)
 		fprintf(stderr, "[ra3effects] frame %u %s: source %u victim %u depth %d, %d effects\n", TheGameLogic->getFrame(),
 			m_name.str(), (unsigned)hit.sourceID, (unsigned)hit.victimID, hit.depth, (int)m_effects.size());
+	// OpenCNC (rules 4, E248 12-13, BITE_SPLIT: RA3SelfProjectileUpdate::ra3FireHalf / detonate) a ProjectileSelf weapon's split flight: at the
+	// fire its effects but the Warhead ones (1), at the landing its Warhead effects alone (2); this weapon's own run only (depth 0, taken once)
+	const Int ra3Split = hit.depth == 0 ? RA3SelfProjectileUpdate::ra3TakeSplitPhase(this) : 0;
 	for (size_t i = 0; i < m_effects.size(); ++i)
 	{
 		// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1) an effect of one switch's way alone (RA3Switch: NUGGET_FRAMES, UPGNUG_ORDER)
 		// while the other way is in force: not run
 		if (m_effects[i]->ra3Inactive())
+			continue;
+		if (ra3Split != 0 && (ra3Split == 1) == (strcmp(m_effects[i]->getTypeName(), "Warhead") == 0))	// (E248, BITE_SPLIT)
 			continue;
 		if (m_effects[i]->ra3HasSwitch() && WeaponEffect::ra3NuggetLog())
 			fprintf(stderr, "[nugget] frame %u %s: its %s effect (RA3Switch, the way in force) runs\n", TheGameLogic->getFrame(), m_name.str(),
@@ -812,6 +817,27 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 		WeaponEffect::ra3FixNote(m_effects[i]);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) (read only while a delayed run hands on its victims)
 		m_effects[i]->apply(hit);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E248 12-13, BITE_SPLIT): see the header. In the data (SDK XML, E2): the dog's AlliedScoutInfantryMaul (Paralyze,
+	Damage 1.0 BITTEN, AttributeModifier + its warhead), the Terror Drone's SovietScoutVehicleAntiInfantryWeapon (Paralyze, a Damage of
+	0.5 s, AttributeModifier + its warhead: STAND-IN by the dog's way, its own frames E0, E248-D6); the other ProjectileSelf weapons have a
+	warhead (and InformTarget) alone: not split */
+Bool WeaponTemplate::ra3HasSplitEffects() const
+{
+	if (getProjectileTemplate() != nullptr)
+		return FALSE;
+	Bool warhead = FALSE, other = FALSE;
+	for (const WeaponEffect *e : m_effects)
+	{
+		const char *type = e->getTypeName();
+		if (strcmp(type, "Warhead") == 0)
+			warhead = TRUE;
+		else if (strcmp(type, "InformTarget") != 0)
+			other = TRUE;
+	}
+	return warhead && other;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1878,6 +1904,10 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		v.z = victimPos->z - sourcePos->z;
 		// don't round the result; we WANT a fractional-frame-delay in this case.
 		Real delayInFrames = (v.length() / getWeaponSpeed());
+		// OpenCNC (rules 4, E248 12-13, BITE_SPLIT) a split flight's landing (RA3SelfProjectileUpdate::detonate): its warheads now, as the
+		// original's ProjectileNugget warhead where its projectile goes off (t50a e-2: F+3, our landing frame)
+		if (RA3SelfProjectileUpdate::ra3LandsNow())
+			delayInFrames = 0.0f;
 
 		ObjectID damageID = getDamageDealtAtSelfPosition() ? INVALID_ID : victimID;
 
@@ -4709,7 +4739,12 @@ Bool Weapon::privateFireWeapon(
 		if (selfProjectile && (victimObj || victimPos))
 		{
 			const Coord3D at = victimObj ? *victimObj->getPosition() : *victimPos;
-			selfProjectile->launch(m_template, victimObj, at, FALSE);
+			const Bool ra3Flies = selfProjectile->launch(m_template, victimObj, at, FALSE);	// (E248: whether it flies)
+			// OpenCNC (rules 4, E248 12-13, BITE_SPLIT: t50a e-2 E3, the dog's 1.0 BITTEN and its victim's reaction in the fire frame; its
+			// nuggets, Weapon.xml E2) a weapon with a warhead and other nuggets: those others now, at its target; the warheads where it lands
+			// (RA3SelfProjectileUpdate::ra3FireHalf). GGC_RA3_BITE_SPLIT_OLD=1: all of them where it lands, as before
+			if (ra3Flies && RA3SelfProjectileUpdate::ra3BiteSplitOn() && m_template->ra3HasSplitEffects())
+				selfProjectile->ra3FireHalf(m_template, sourceObj, victimObj, at, bonus);
 		}
 		else if( !m_scatterTargetsUnused.empty() )
 		{

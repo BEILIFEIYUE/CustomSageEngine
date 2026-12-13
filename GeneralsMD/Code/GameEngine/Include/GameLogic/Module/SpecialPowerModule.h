@@ -223,6 +223,12 @@ public:
 	static Bool ra3DisablePauseOn();
 	static Bool ra3LeechOn();
 	static Bool ra3AreaFilterOn();
+	/// OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE; R50-12, r50_result_D: 775270 -> 6FB280 -> 737EE0
+	/// -> 720300 at a player's building's finish, E2 + E1) a Red Alert 3 game of rules 4 with GGC_RA3_BUILT_POWER_CHARGE_OLD not 1
+	static Bool ra3BuiltChargeOn();
+	/// (E248, BUILT_POWER_CHARGE) a building put down under construction is finished (RA3StructureUnpackUpdate::complete): each of its
+	/// powers that its constructor did not start (not a shared timer) starts its charge now, as the constructor does for one made whole
+	static void ra3ChargeOnBuilt( Object *obj );
 	/// (spec B: 6DD730(1) -> 70AB10) a new disabled type on its object, which has these disabled bits now: paused unless one of them is
 	/// one it ignores (RA3DisabledTypesToIgnore)
 	Bool ra3PausesFor( const DisabledMaskType &flags ) const;

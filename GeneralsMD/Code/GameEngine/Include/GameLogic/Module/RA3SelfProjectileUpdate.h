@@ -51,6 +51,7 @@
 
 class FXList;
 class WeaponTemplate;
+class WeaponBonus;	// (rules 4, E248 12-13, BITE_SPLIT)
 
 //-------------------------------------------------------------------------------------------------
 class RA3SelfProjectileUpdateModuleData : public UpdateModuleData
@@ -95,6 +96,26 @@ public:
 	Bool isBusy() const { return m_state != STATE_IDLE; }
 	/// (2026-10-31) its weapon going off where it lands (detonate): that shot is not another leap (Weapon's plain attack)
 	static Bool isDetonating() { return s_detonating; }
+	/// OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BITE_SPLIT; t50a e-2, r50_t50a_result_B 3-2, E3: the dog's 1.0 BITTEN
+	/// and its victim's reaction in the fire frame, the warhead's hit at F+3; AlliedScoutInfantryMaul's nuggets, Weapon.xml, E2) a Red Alert 3
+	/// game of rules 4 with GGC_RA3_BITE_SPLIT_OLD not 1
+	static Bool ra3BiteSplitOn();
+	/// (E248, BITE_SPLIT) just launched with w (Weapon's plain attack, WeaponTemplate::ra3HasSplitEffects): w's nuggets but its warheads now, at
+	/// the victim (or at), as the original's nuggets in the fire frame; its warheads alone where it lands (detonate), at once
+	void ra3FireHalf(const WeaponTemplate *w, const Object *source, const Object *victim, const Coord3D &at, const WeaponBonus &bonus);
+	/// (E248, BITE_SPLIT) WeaponTemplate::applyEffects at depth 0: 1 (the fire half: not its Warhead effects), 2 (the landing: its Warhead
+	/// effects alone) while w is the one split, else 0; taken once
+	static Int ra3TakeSplitPhase(const WeaponTemplate *w)
+	{
+		if (w == nullptr || w != s_ra3SplitWeapon)
+			return 0;
+		const Int p = s_ra3SplitPhase;
+		s_ra3SplitPhase = 0;
+		s_ra3SplitWeapon = nullptr;
+		return p;
+	}
+	/// (E248, BITE_SPLIT) a split flight's landing: its warheads' damage now, not distance / WeaponSpeed later (WeaponTemplate::fireWeaponTemplate)
+	static Bool ra3LandsNow() { return s_ra3LandNow; }
 
 	virtual UpdateSleepTime update() override;
 	/// (it holds itself in place while it flies)
@@ -104,6 +125,9 @@ public:
 private:
 	enum State { STATE_IDLE, STATE_FLYING, STATE_STUCK };
 	static Bool s_detonating;
+	static Int s_ra3SplitPhase;	///< (rules 4, E248 12-13, BITE_SPLIT) ra3TakeSplitPhase's
+	static const WeaponTemplate *s_ra3SplitWeapon;
+	static Bool s_ra3LandNow;
 
 	void controlPoints(Coord3D p[4]) const;
 	void detonate();
@@ -119,4 +143,5 @@ private:
 	Real m_secondHeight;
 	Real m_done;                ///< 0..1 of the way
 	UnsignedInt m_stuckUntil;
+	Bool m_ra3Split = FALSE;	///< (rules 4, E248 12-13, BITE_SPLIT) this flight's nuggets but its warheads went off at the fire (saved, version 2)
 };

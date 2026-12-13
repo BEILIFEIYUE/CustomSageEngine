@@ -118,6 +118,48 @@ RA3SelfProjectileUpdate::~RA3SelfProjectileUpdate()
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3SelfProjectileUpdate::s_detonating = FALSE;
+Int RA3SelfProjectileUpdate::s_ra3SplitPhase = 0;	// (rules 4, E248 12-13, BITE_SPLIT)
+const WeaponTemplate *RA3SelfProjectileUpdate::s_ra3SplitWeapon = nullptr;
+Bool RA3SelfProjectileUpdate::s_ra3LandNow = FALSE;
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BITE_SPLIT): see the header */
+Bool RA3SelfProjectileUpdate::ra3BiteSplitOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BITE_SPLIT_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E248) GGC_RA3_BITE_SPLIT_LOG=1: the fire half and the landing in the log (stderr); it does not change the game
+static bool ra3BiteSplitLog()
+{
+	static const bool on = getenv("GGC_RA3_BITE_SPLIT_LOG") && getenv("GGC_RA3_BITE_SPLIT_LOG")[0] == '1';
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E248 12-13, BITE_SPLIT; t50a e-2: 31257 the dog's fire frame, the Conscript's HIT (72C4F0), its command 5 and its
+	turn's goal in that frame; 31260 the second HIT (the warhead), 31261 dead; E3) its nuggets but the warheads, now: the original's weapon
+	runs each nugget in its fire frame (the DamageNugget 75B330 not after the distance / WeaponSpeed, R11.2 (4)), the ProjectileNugget's
+	warhead where its projectile (here: the shooter itself) goes off. Ours, before: the whole weapon where it landed. Run as a weapon with no
+	projectile runs its effects (WeaponTemplate::ra3DealNow: at the victim, its position, the shot's bonus), its Warhead effects left out
+	(WeaponTemplate::applyEffects, ra3TakeSplitPhase 1); the flight marked: its landing runs them alone */
+void RA3SelfProjectileUpdate::ra3FireHalf(const WeaponTemplate *w, const Object *source, const Object *victim, const Coord3D &at,
+	const WeaponBonus &bonus)
+{
+	if (w == nullptr || source == nullptr)
+		return;
+	m_ra3Split = TRUE;
+	if (ra3BiteSplitLog())
+		fprintf(stderr, "[bitesplit] f%u %u %s: %s fires at %u: its nuggets but the warheads now, the warheads where it lands\n",
+			TheGameLogic->getFrame(), (unsigned)source->getID(), source->getTemplate()->getName().str(), w->getName().str(),
+			victim ? (unsigned)victim->getID() : 0u);
+	s_ra3SplitWeapon = w;
+	s_ra3SplitPhase = 1;
+	w->ra3DealNow(source->getID(), victim ? victim->getID() : INVALID_ID, victim ? victim->getPosition() : &at, bonus);
+	s_ra3SplitPhase = 0;
+	s_ra3SplitWeapon = nullptr;
+}
 
 //-------------------------------------------------------------------------------------------------
 RA3SelfProjectileUpdate *RA3SelfProjectileUpdate::of(const Object *obj)
@@ -141,6 +183,7 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 	m_firstHeight = d->m_firstHeightMax > d->m_firstHeight ? GameLogicRandomValueReal(d->m_firstHeight, d->m_firstHeightMax) : d->m_firstHeight;
 	m_secondHeight = d->m_secondHeightMax > d->m_secondHeight ? GameLogicRandomValueReal(d->m_secondHeight, d->m_secondHeightMax) : d->m_secondHeight;
 	m_done = 0;
+	m_ra3Split = FALSE;	// (rules 4, E248 12-13, BITE_SPLIT: ra3FireHalf marks it)
 	m_state = STATE_FLYING;
 	if (!thrownOld())
 		obj->setModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
@@ -215,6 +258,7 @@ void RA3SelfProjectileUpdate::detonate()
 	if (logFlight())
 		fprintf(stderr, "[ra3ability] frame %u %s goes off%s\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 			target ? " on its target" : "");
+	const Bool ra3Split = m_ra3Split;	// (rules 4, E248 12-13, BITE_SPLIT) its fire half done (release clears it)
 	release();
 	if (m_weapon)
 	{
@@ -222,6 +266,18 @@ void RA3SelfProjectileUpdate::detonate()
 		// (RA3ProjectileEnd)
 		RA3ProjectileEnd end(target ? target->getID() : INVALID_ID, obj->getPosition(), target != nullptr);	// (round 24 D (d): it flew at it)
 		s_detonating = TRUE;
+		// OpenCNC (rules 4, E248 12-13, BITE_SPLIT; t50a e-2: the warhead's hit at F+3, our landing frame; D1 bite_d: the HEAD's whole weapon
+		// 3 frames after the landing, 11.4 / (125 / 30)) a split flight: its Warhead effects alone (WeaponTemplate::applyEffects), at once
+		// (WeaponTemplate::fireWeaponTemplate: no distance / WeaponSpeed wait)
+		if (ra3Split)
+		{
+			s_ra3SplitWeapon = m_weapon;
+			s_ra3SplitPhase = 2;
+			s_ra3LandNow = TRUE;
+			if (ra3BiteSplitLog())
+				fprintf(stderr, "[bitesplit] f%u %u %s: %s lands%s: its warheads alone, now\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+					obj->getTemplate()->getName().str(), m_weapon->getName().str(), target ? " on its target" : "");
+		}
 		if (target && !target->isEffectivelyDead())
 			TheWeaponStore->createAndForceFireTempWeapon(m_weapon, obj, target);
 		else
@@ -229,6 +285,9 @@ void RA3SelfProjectileUpdate::detonate()
 			const Coord3D pos = *obj->getPosition();
 			TheWeaponStore->createAndFireTempWeapon(m_weapon, obj, &pos);
 		}
+		s_ra3SplitPhase = 0;	// (E248, BITE_SPLIT)
+		s_ra3SplitWeapon = nullptr;
+		s_ra3LandNow = FALSE;
 		s_detonating = FALSE;
 	}
 	// (a death of DETONATED: the Yari's death weapon goes off for that one)
@@ -241,6 +300,7 @@ void RA3SelfProjectileUpdate::release()
 {
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
+	m_ra3Split = FALSE;	// (rules 4, E248 12-13, BITE_SPLIT)
 	getObject()->clearDisabled(DISABLED_HELD);
 	getObject()->clearModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
 }
@@ -350,11 +410,13 @@ void RA3SelfProjectileUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the state, the weapon (by name), the target, the ends, the heights, how far, stuck till when */
+	* 1: Initial version: the state, the weapon (by name), the target, the ends, the heights, how far, stuck till when
+	* 2: (rules 4, E248 12-13, BITE_SPLIT) its split flag (m_ra3Split), in a rules-4 game's save only (elsewhere 1: the HEAD's) */
 //-------------------------------------------------------------------------------------------------
 void RA3SelfProjectileUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// (E248, BITE_SPLIT) version 2 saved in a rules-4 game only, read back from any; the HEAD's 1 saved elsewhere
+	XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 2 : 1);
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -370,6 +432,8 @@ void RA3SelfProjectileUpdate::xfer( Xfer *xfer )
 	xfer->xferReal( &m_secondHeight );
 	xfer->xferReal( &m_done );
 	xfer->xferUnsignedInt( &m_stuckUntil );
+	if (version >= 2)
+		xfer->xferBool( &m_ra3Split );	// (E248, BITE_SPLIT)
 }
 
 //-------------------------------------------------------------------------------------------------

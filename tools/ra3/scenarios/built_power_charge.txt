@@ -1,0 +1,63 @@
+# built_power_charge (E248 12-13; the third cycle's group 2 no. 18, second half: BUILT_POWER_CHARGE; GGC_RA3_BUILT_POWER_CHARGE_OLD; our
+# bug). The original (R50-12, r50_result_D, E2 + E1): each object's power charge starts once, 720300 the same either way: 737EC0 at its
+# waking (727270) when it has 134 LOADED_FROM_MAP, 737EE0 at its finish (6FB280) when not; a player's building's 6FB280 comes at 775270,
+# its finish. Ours before (D1 e246_sw_charge / sw_d, diag/e246/D1_result.md 8, E3): SpecialPowerModule's constructor skips a building
+# under construction, and Red Alert 3's data has no SpecialPowerCreate: never started, its ready frame 0, usable at once. A spawned one
+# (made whole) starts at its making (eic: 32 + 2700 = 2732), as the original's waking.
+#  ic: the Soviet Iron Curtain (BuildTime 0) put down at 20 (logic 22..23), finished at logic 472 (UC off): new ready at 472 + 2700 = 3172
+#      (RA3_SpecialPowerIronCurtain, ReloadTime 180 s: trunc(180 x 15)); =1 ready from its finish (the HEAD's: ready frame 0);
+#  cs: the Allied Chronosphere (30 s in the yard) put down at 480, finished at logic 527: new ready at 3227 (ObjectSelect, ObjectSpawn);
+#  eic: the enemy's, spawned at 30 (logic 32): ready at 2732 in both ways.
+# The places: D1's second run (e246dg2: the tool's places on map_mp_2_feasel1). Prints: GGC_RA3_BUILT_POWER_LOG=1 ([builtpower]).
+# Logic frames (timebase 15; logic = scenario + 2). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 200000
+0: spawn p1 me SovietPowerPlant near start 350 450 facing 270
+0: spawn p2 me SovietPowerPlant near start 350 250 facing 270
+0: spawn p3 me SovietPowerPlant near start 350 50 facing 270
+0: spawn p4 me SovietPowerPlant near start 350 -150 facing 270
+0: spawn st me SovietTechStructure near start -400 450 facing 270
+0: spawn at me AlliedTechStructure near start -150 450 facing 270
+0: spawn sy me SovietConstructionYard near start -300 150 facing 270
+0: spawn ay me AlliedConstructionYard near start 0 -150 facing 270
+0: spawn ep1 enemy SovietPowerPlant near start 400 1700 facing 0
+0: spawn ep2 enemy SovietPowerPlant near start 600 1700 facing 0
+10: sy build SovietSuperWeapon
+10: ay build AlliedSuperWeapon
+14: expect sy construct SovietSuperWeapon ready
+20: sy place ic SovietSuperWeapon at 1280 2720 facing 0
+30: spawn eic enemy SovietSuperWeapon near start 400 1300 facing 0
+469: expect ic status UNDER_CONSTRUCTION
+470: expect ic nostatus UNDER_CONSTRUCTION
+470: expect power enough
+470: expect ay construct AlliedSuperWeapon ready
+480: ay place cs AlliedSuperWeapon at 1690 2760 facing 0
+524: expect cs status UNDER_CONSTRUCTION
+525: expect cs nostatus UNDER_CONSTRUCTION
+every 300: report ic cs eic
+# the Iron Curtain: from its finish (logic 472)
+470: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect ic notready RA3_SpecialPowerIronCurtain
+470: ifr4old GGC_RA3_BUILT_POWER_CHARGE_OLD expect ic ready RA3_SpecialPowerIronCurtain
+480: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect ic charged RA3_SpecialPowerIronCurtain < 1
+900: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect ic charged RA3_SpecialPowerIronCurtain > 15.8
+900: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect ic charged RA3_SpecialPowerIronCurtain < 16.1
+900: ifr4old GGC_RA3_BUILT_POWER_CHARGE_OLD expect ic ready RA3_SpecialPowerIronCurtain
+3169: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect ic notready RA3_SpecialPowerIronCurtain
+3170: expect ic ready RA3_SpecialPowerIronCurtain
+# the Chronosphere: from its finish (logic 527)
+525: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect cs notready RA3_SpecialPowerChronosphereObjectSelect
+525: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect cs notready RA3_SpecialPowerChronosphereObjectSpawn
+525: ifr4old GGC_RA3_BUILT_POWER_CHARGE_OLD expect cs ready RA3_SpecialPowerChronosphereObjectSelect
+525: ifr4old GGC_RA3_BUILT_POWER_CHARGE_OLD expect cs ready RA3_SpecialPowerChronosphereObjectSpawn
+900: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect cs charged RA3_SpecialPowerChronosphereObjectSelect > 13.7
+900: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect cs charged RA3_SpecialPowerChronosphereObjectSelect < 14.0
+3224: ifr4new GGC_RA3_BUILT_POWER_CHARGE_OLD expect cs notready RA3_SpecialPowerChronosphereObjectSelect
+3225: expect cs ready RA3_SpecialPowerChronosphereObjectSelect
+3225: expect cs ready RA3_SpecialPowerChronosphereObjectSpawn
+# the spawned one: from its making, both ways
+40: expect eic notready RA3_SpecialPowerIronCurtain
+2729: expect eic notready RA3_SpecialPowerIronCurtain
+2730: expect eic ready RA3_SpecialPowerIronCurtain
+3240: quit

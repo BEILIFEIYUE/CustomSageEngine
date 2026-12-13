@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 红警 3 · 受击 until 那帧、狗咬分两段、玩家超武完工起充能（E248 HBP，施工次序第三轮第二组 18 号（二）；t50a e-1 / e-2、R50-12、E246 D1）：until 那帧再挨打不再反应；狗一扑出去被咬者就挨 1.0、停下转身，落地当场咬死；玩家盖的超武从完工那刻开始充能
+- **起因**：E246 D1 本地诊断（diag/e246/D1_result.md 四 / 五 / 八，我们 E3）三处离原版：① 受击反应模块醒来先把 until 清 0，同帧的伤害又触发反应（原版 t50a e-1：until 那帧挨打不反应，每帧挨打间隔 31，我们 30）；② 狗咬：72 起跳、75 落地，整把武器又按距离 / WeaponSpeed 推迟 3 帧，78 帧 1.0、反应、200、死一起来（原版 t50a e-2：开火帧先 1.0 + 反应 + 停下转身，F+3 弹头，F+4 死）；③ 玩家盖的铁幕、超时空技能的可用帧一直是 0，造好就能用（构造时在建跳过起充能，红警数据没有 SpecialPowerCreate；原版 R50-12：完工那刻 775270 → 6FB280 → 737EE0 → 720300）。
+- **本包自己核的**：重读 D1 bite_d 日志：狗 75 帧 HELD 灭（落地 = F+3，正好是原版第二下 HIT 的 31260），78 才结算 → D1 说的"落地帧差约 2 帧（E0）"实为 WeaponSpeed 125 的推迟（11.4 / (125 / 30) → 3 帧），成因 E3。SDK 数据普查所有 ProjectileSelf 武器（红警 3 / 起义时刻）：弹头之外还有别的 nugget 的只有狗咬和恐怖机器人扑步兵；放超武的库场景只有 game_allies / game_soviet，都先 charge 再用。
+- **改动**（规则 4，3 个开关，=1 同 HEAD；9 个文件 +213 −10（替换 10 行，deleted.txt 已核）；不加模块、无新内存池类（793）；RA3SelfProjectileUpdate 存档版本 2（只在规则 4 局写））：
+  - GGC_RA3_HITREACT_WAKE_OLD：受击反应的 until 从下一帧才清（ra3HitDue = until + 1：唤醒帧、nextDue、清的条件都按它），until 那帧挨打不反应。
+  - GGC_RA3_BITE_SPLIT_OLD：普通攻击打出的 ProjectileSelf 武器若既有弹头又有别的 nugget（狗、恐怖机器人），起跳那帧就对目标结算弹头以外的（RA3SelfProjectileUpdate::ra3FireHalf → ra3DealNow，applyEffects 跳过 Warhead），落地只结算弹头、当场结算（不再按距离 / WeaponSpeed 推迟）。
+  - GGC_RA3_BUILT_POWER_CHARGE_OLD：在建状态放下的楼（玩家、电脑）在完工那刻（RA3StructureUnpackUpdate::complete）对每个技能模块起充能（SpecialPowerModule::ra3ChargeOnBuilt）；共享计时照旧。
+  - GameLogic.cpp 559 行注释按 R50-12 改。只打印：GGC_RA3_BITE_SPLIT_LOG=1（[bitesplit]）、GGC_RA3_BUILT_POWER_LOG=1（[builtpower]）。
+- **STAND-IN**：until 晚一帧清，不是原版"醒和伤害同帧谁先"的次序（E0，R51-32）；恐怖机器人按狗的机制一起分段，它自己的逐帧没录（E248-D6）。
+- **原版怪处**：无新的。
+- **新场景**：hit_wake（until 那帧 / 下一帧 / 每帧挨打）、bite_split（静止和走动的动员兵被狗咬、恐怖机器人扑步兵）、built_power_charge（玩家放铁幕 / 超时空和敌方生成的铁幕；SCNMD5 9bc79b038b127e9023719feeef94d5f7）。
+- **库期望**：hit_react_bite 75 / 76 按 GGC_RA3_BITE_SPLIT_OLD 拆（代批：新做法 72 帧 1.0 和反应、until 102，75 帧落地当场死）。
+- **标定** e248hk1（HEAD 346014b5a + 本包，h e247ag1）：规则 3 g3 128 局全同；将军 5 个回放、m2n / m3n / m3b 全同；ax 525 d：CRC 变 2（hit_react_bite 已拆行；orig_test4：test4 复现里的狗 / 恐怖机器人咬步兵），0 条新红；g4 d：CRC 变 3（ai2、pf_survey3、pf_survey5），0 条新红，只记录；EXTRA 18 个五档（d / o / 三个开关各单开）只有 hit_react_bite 随 BITE_SPLIT 变。普查：分段咬在 dog_hold、hit_react_bite、orig_test4；完工起充能 22 个场景（建造场打包、机场召回 0 秒同 HEAD；战车工厂 / 船厂 / 起重机定点维修 15 帧，这些场景里没人在这 15 帧内用；orig_test4 玩家的铁幕 6337 可用，原版玩家 6807 才用）；核心 / MCV 展开的楼也带在建造出，同样完工起（订正 E248-D4）。复核 e248hk2 / e248hk3（新场景填值）：hit_wake、bite_split、built_power_charge、hit_react_bite 拆行在 d / o / w / b / c 全绿。
+- **冒烟** e248hg1（HEAD 346014b5a + 本包，h 用 e247ag1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h；ax 525：CRC 变 2（hit_react_bite、orig_test4），无新红（hit_react_bite 拆行代批）；g4 CRC 变 3，无新红；电脑 21 局变 8、br 13 局变 2，只记录；新场景 hit_wake / bite_split / built_power_charge d / o 全绿；加载日志 0 新错误（pf_ssmith2 的 Terror 粒子说明行是已知误报）。
+- **留下**：E248-D1..D7（见 DEFERRED）；IDA 题 E248-IDA-1（= R51-32 补问）..5（ProjectileSelf 开火帧的 nugget、单位当弹体落地推迟、核心展开的楼有无 165、共享计时完工建条目）；录像 R-E248-1（恐怖机器人扑步兵）、R-E248-2 / 3（低）。
+
 ### 红警 3 · D1 之后的修正包（一）：飞行与弹体（E247 DFX，施工次序 26；第三轮第二组 18 号（一），E246 D1 一 / 二 / 三 / 六）：飞机起飞不再转到 0°，Bezier 弹按数据值追踪、在曲线终点炸，娜塔莎轰炸机交目标后下一帧才投，最后中队晚 1 帧俯冲
 - **起因**：E246 D1 本地诊断（我们 E3）：① 米格 / 阿波罗 / 双刃起飞爬升时被移动器转向"正上方的目标点"（atan2(0,0) = 0°），先锋不转；原版 1002 不设朝向（R50-53，E1）、test16-5 / 6 录像起飞不转。② 无人机导弹追踪每帧 0.33，原版 1.0（R50-55，E2）；"必中"是第 25 轮的 STAND-IN：带接触点的弹到终点被挪到受害者当前接触点再炸，打移动车 5 发全中。③ 娜塔莎轰炸机 +74 交目标（平面距减两个包围球半径）并同一次更新开火，原版 +78 / +79、+75 放手的不投（R50-02，E3）。④ 最后中队问完目标后下一帧（C+1）开火，原版 C+2（t50e FS，E3，10 / 10）。
 - **本包自己核的**：CONTACT_END 原以为原版终点"要不要贴接触点"是 E0；查到 r27_results_C 27.3.2 已定（E1：7D8670 在最后一个路径点引爆、7C3640 / 7B0420 在弹自己的位置开引爆武器；r28 6E0FB0 E1），所以按开关施工，残留 E0 只剩 75A5D0 243–248 行对引爆武器是否适用（并进 R51-26）。t50e FS 逐行：1673 / 1675 的状态 2 只在 C+1 一帧、C+2 已进状态 3，仍在 C+2 开火 → 做成"交出 + 下一次更新开头开火"，不是"状态 2 第一帧不判射程"。ParabolicCurve 另有 OCL_PrecisionStrike、Desolator 炸弹三级用同一个 7576E0，一起改。

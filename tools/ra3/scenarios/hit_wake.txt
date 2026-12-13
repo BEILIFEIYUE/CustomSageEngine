@@ -1,0 +1,58 @@
+# hit_wake (E248 12-13; the third cycle's group 2 no. 18, second half: HITREACT_WAKE; GGC_RA3_HITREACT_WAKE_OLD). The original (t50a e-1,
+# r50_t50a_result_B 3-1, E3): a Peacekeeper with its riot shield up takes no new reaction on a hit in the frame of its until (72C4F0:
+# now > until; 30071 = until, hit, no reaction; 30074 the next); hit every frame it reacts each 31 frames. Ours before (D1 e246_hit_until /
+# hitu_d, diag/e246/D1_result.md 4, E3): RA3WeaponStatuses' wake clears the until in that frame, before the frame's hits: a hit there
+# reacts (pk: until 122), every-frame hits react each 30. New: the until is cleared from the frame after it (STAND-IN: the wake a frame
+# later; the original's order of the wake and the hit in that frame E0, R51-32).
+# Three Peacekeepers, shields up, idle (HOLD_FIRE), hit by the scenario (its hits at the frame's end, after the modules' updates):
+#  pk: hit at 60 (logic 62: until 92), again at 90 (logic 92, the until frame): new no reaction (92 kept, 0 from logic 93); =1 a reaction (122);
+#  pr: hit at 60 and at 91 (logic 93, the frame after the until): a reaction in both ways (until 123);
+#  pq: a small hit every frame 120..300 (logic 122..302): new reactions at 122, 153, 184, 215, 246, 277 (each 31: untils 152, 183, 214, ...,
+#      307); =1 at 122, 152, ..., 302 (each 30: untils 152, 182, 212, ..., 332).
+# hituntil is a logic frame (the scenario's + 2). Prints: GGC_RA3_HIT_LOG=1 ([ra3hit] each reaction).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn pk me AlliedAntiInfantryInfantry near start -400 -100 facing 0
+0: spawn pq me AlliedAntiInfantryInfantry near start -400 -350 facing 0
+0: spawn pr me AlliedAntiInfantryInfantry near start -400 -600 facing 0
+0: spawn sw enemy SovietAntiInfantryInfantry near pk -700 0 facing 0
+0: spawn sq enemy SovietAntiInfantryInfantry near pq -700 0 facing 0
+0: spawn sr enemy SovietAntiInfantryInfantry near pr -700 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+10: pk ability RA3_SpecialPower_ToggleRiotShield
+10: pq ability RA3_SpecialPower_ToggleRiotShield
+10: pr ability RA3_SpecialPower_ToggleRiotShield
+50: expect pk status GENERIC_TOGGLE_STATE
+50: expect pq status GENERIC_TOGGLE_STATE
+50: expect pr status GENERIC_TOGGLE_STATE
+every 1: within 88 95 report pk pr
+every 10: within 120 300 report pq
+# pk: the until frame
+60: pk damage 1 GUN by sw
+60: expect pk hituntil = 92
+89: expect pk hituntil = 92
+90: pk damage 1 GUN by sw
+90: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 92
+90: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 122
+91: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 0
+91: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 122
+# pr: the frame after the until: both ways a reaction
+60: pr damage 1 GUN by sr
+60: expect pr hituntil = 92
+91: pr damage 1 GUN by sr
+91: expect pr hituntil = 123
+# pq: every frame
+every 1: within 120 300 pq damage 0.2 GUN by sq
+120: expect pq hituntil = 152
+150: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 152
+150: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 182
+151: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 183
+151: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 182
+182: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 214
+182: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 212
+300: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 307
+300: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 332
+320: quit

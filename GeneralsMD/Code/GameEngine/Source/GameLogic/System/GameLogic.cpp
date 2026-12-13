@@ -556,7 +556,10 @@ void GameLogic::reset()
 /// (SpawnBehavior::ra3WakeLoadedFromMap). Not on what a scenario, a builder, an OCL or a script makes, nor the bridges from the bridge
 /// points (616AF0, E0), the spell book or the start units (E0). Its readers: RA3Construction's ra3UnpackHeld (758F70 / 775270: the
 /// unpack neither begins nor finishes; ours never begins on these, no change), 6E53B0 (made before their first update: no change).
-/// Not read (E0, round 49): 4F6490's BLOCKED areas (RA3Construction blocksCells), the powers' charge start (737EC0 / 737EE0).
+/// Not read: 4F6490's BLOCKED areas (R50-12, r50_result_D: only BaseOreNode has one, and its StructureUnpackUpdate's finish 6F71C0 -> 4F6880
+/// registers it whatever 134: RA3Construction blocksCells agrees), the powers' charge start (R50-12: 737EC0 at the waking with 134, 737EE0
+/// at the finish without it, one start each, 720300 the same: ours the constructor, a building put down at its finish, E248 12-13
+/// BUILT_POWER_CHARGE).
 /// GGC_RA3_LOADED_FROM_MAP_OLD=1 (and rules 2 / 3, Generals): none of it, as before
 static void ra3LoadedFromMap(Object *obj)
 {

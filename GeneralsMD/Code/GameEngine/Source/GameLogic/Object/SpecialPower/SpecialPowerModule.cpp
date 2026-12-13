@@ -1160,6 +1160,47 @@ Bool SpecialPowerModule::ra3SharedSyncOnCreation()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE): see SpecialPowerModule.h */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3BuiltChargeOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_BUILT_POWER_CHARGE_OLD" );
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E248 12-13, BUILT_POWER_CHARGE; R50-12, r50_result_D: each object's charge starts once, 720300 the same either way:
+	737EC0 at its waking (727270) when it has 134 LOADED_FROM_MAP, 737EE0 at its finish (6FB280) when not; a player's building's 6FB280 at
+	775270, its finish, E2 + E1; D1 sw_d, E3 ours: the Iron Curtain / Chronosphere a player put down ready at frame 0 to 902, never charged).
+	Ours: the constructor starts a power whose object is not under construction (one made whole: 727270's frame); a building put down
+	under construction (RA3Construction's placing; RA3SpecialAbilityUpdate's replacing: a core's, an MCV's building) here, at its finish.
+	Its shared timers (Red Alert 3's ra3SharedSync: the player's entry
+	made at the module's making, ra3SharedSyncOnCreation; Generals' SharedNSync) as before (E248-D3). StartsReady: ready now, as the
+	constructor's. StartsPaused: none in Red Alert 3's / Uprising's data (SDK XML, E2): not looked at.
+	GGC_RA3_BUILT_POWER_LOG=1: [builtpower] each (prints only) */
+//-------------------------------------------------------------------------------------------------
+void SpecialPowerModule::ra3ChargeOnBuilt( Object *obj )
+{
+	if( obj == nullptr || !ra3BuiltChargeOn() )
+		return;
+	static const Bool log = getenv( "GGC_RA3_BUILT_POWER_LOG" ) != nullptr && getenv( "GGC_RA3_BUILT_POWER_LOG" )[0] == '1';
+	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+	{
+		SpecialPowerModule *spm = dynamic_cast<SpecialPowerModule *>( *m );
+		const SpecialPowerTemplate *sp = spm != nullptr ? spm->getSpecialPowerTemplate() : nullptr;
+		if( sp == nullptr || sp->ra3SharedSync() || sp->isSharedNSync() )
+			continue;
+		spm->startPowerRecharge();
+		if( spm->startsReady() )
+			spm->m_availableOnFrame = TheGameLogic->getFrame();
+		if( log )
+			fprintf( stderr, "[builtpower] f%u %u %s: %s charged from its finish, ready %u (reload %u)\n", TheGameLogic->getFrame(),
+				(unsigned)obj->getID(), obj->getTemplate()->getName().str(), sp->getName().str(), spm->getReadyFrame(),
+				(unsigned)sp->getReloadTime() );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E114 11-30, the special-power target validity package; claude_docs/sptpkg_1130.md, r43_result_A 4.0-4.2,
 	sp_audit_1130 (cont.) 4-1..8 / 16): see SpecialPowerModule.h. The original's order (only the why depends on it):
 	- at a place (+0x6C 7DBD50 / +0x70 7DBCE0 -> 7D9910): L0 TargetType 0 / 1 / 3 (OBJFILTER) -> L3 7204C0 -> 70A610 (CMDCHECK:
