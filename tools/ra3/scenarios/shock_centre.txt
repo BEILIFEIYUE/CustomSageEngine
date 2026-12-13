@@ -1,0 +1,65 @@
+# shock_centre (E244 12-13, the third cycle's group 2 no. 19: GGC_RA3_SHOCK_CENTRE_OLD; t50e segment K = R50T-1 / R50T-2, E3: the King
+# Oni's three rushes threw the 10 infantry within 68.9 of it and none of the 17 within 75 of the target but 79-116 from it; 7BEF50 queries
+# its victims about one centre, the record's +8, E1). Rules 4, as the original: a King Oni's rush weapon (MetaImpact 89, radius 75,
+# infantry only) fired at a conscript t (its 500 kills it) takes its victims about the King Oni, each whose centre is within 75 of it.
+# The conscripts stand as t50e's f4923 (1024 the target; 1013 / 1038 / 1035 / 1031 / 1039 / 1017 round it, 20 apart): a13 (1013, 68.4
+# from the King Oni) thrown; a38 (1038, 79.0), a35 (1035, 80.9), a31 (1031, 98.5), a39 (1039, 108.6), a17 (1017, 106.0) only hurt by the
+# DamageNugget's 50 (a17 80 from t: the original's 1017 had it too) and stand; rb 60 behind the King Oni (92 from t) thrown.
+# GGC_RA3_SHOCK_CENTRE_OLD=1 (as before): about t, by the bounding spheres: a13 a38 a35 a31 a39 thrown, rb stands (a17, 80 from t: thrown too,
+# moved 20.8 by 15 in e244gk1, o / s). The weapon fired by the scenario's "fire" (our ability does not fire it yet: WP16).
+# Calibrated: e244gk1.
+# Map: -ra3skirmish map_mp_2_feasel1 (shock_arc's K ground, 40 south: all at z 210 but rb, on the slope west at 195.6, 61.7 from the King
+# Oni in 3-D); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2240 facing 0
+0: spawn t enemy SovietAntiInfantryInfantry at 1129.18 2261.88 facing 0
+0: spawn a13 enemy SovietAntiInfantryInfantry at 1129.18 2301.88 facing 0
+0: spawn a38 enemy SovietAntiInfantryInfantry at 1149.18 2301.88 facing 0
+0: spawn a35 enemy SovietAntiInfantryInfantry at 1169.18 2281.88 facing 0
+0: spawn a31 enemy SovietAntiInfantryInfantry at 1189.18 2281.88 facing 0
+0: spawn a39 enemy SovietAntiInfantryInfantry at 1189.18 2301.88 facing 0
+0: spawn a17 enemy SovietAntiInfantryInfantry at 1129.18 2341.88 facing 0
+0: spawn rb enemy SovietAntiInfantryInfantry at 1040 2240 facing 0
+0: everyone stance HOLD_FIRE
+2: t stop
+2: a13 stop
+2: a38 stop
+2: a35 stop
+2: a31 stop
+2: a39 stop
+2: a17 stop
+2: rb stop
+3: measure a13
+3: measure a38
+3: measure a35
+3: measure a31
+3: measure a39
+3: measure a17
+3: measure rb
+4: report ko t a13 a38 a35 a31 a39 a17 rb
+5: ko fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t
+6: report a13 a38 a35 a31 a39 a17 rb
+15: expect a13 moved > 1
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect rb moved > 1
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved = 0
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved > 1
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved > 1
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved > 1
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved > 1
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved > 1
+15: expect a38 alive
+15: expect a35 alive
+15: expect a13 alive
+40: expect a13 moved > 1
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect rb moved > 1
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved = 0
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved = 0
+40: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
+40: report ko a13 a38 a35 a31 a39 a17 rb
+41: quit

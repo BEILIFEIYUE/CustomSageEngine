@@ -751,6 +751,18 @@ struct RA3VictimTestScope
 	~RA3VictimTestScope() { s_ra3VictimTestType = -1; }
 };
 
+/// OpenCNC (rules 4, E244 12-13, the third cycle's group 2 no. 19 SHOCK_CENTRE: t50e K = R50T-1 / R50T-2, E3; 7BEF50's one centre, E1) the
+/// place the next forEachVictim searches about instead of where it hit (ShockEffect::apply: its shooter's), each victim's centre within the
+/// radius in 3-D (ra3BlastReaches' CENTER_3D); taken by the first forEachVictim after and cleared then (what runs inside for its victims
+/// does not see it); used only when it is not where it hit and the weapon is not centred on its shooter (atSelf)
+static Bool s_ra3VictimCentreSet = FALSE;
+static Coord3D s_ra3VictimCentreAt;
+struct RA3VictimCentreScope
+{
+	explicit RA3VictimCentreScope(const Coord3D *at) { s_ra3VictimCentreSet = at != nullptr; if (at != nullptr) s_ra3VictimCentreAt = *at; }
+	~RA3VictimCentreScope() { s_ra3VictimCentreSet = FALSE; }
+};
+
 /// (IDA round 29 C 29.3.1, E1 dm29.c 297-550, the distance table CB85E0 = bridge20.c 21685-21823) 9970F0's five ways, by
 /// the nugget's PartitionFilterTestType (+4): whether a blast of radius r at `at` reaches the victim
 static Bool ra3BlastReaches(Int testType, const Object *victim, const Coord3D &at, Real r)
@@ -997,6 +1009,10 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) the test type handed (RA3VictimTestScope), taken once
 	const Int ra3TestType = s_ra3VictimTestType;
 	s_ra3VictimTestType = -1;
+	// OpenCNC (rules 4, E244 12-13, SHOCK_CENTRE) the centre handed (RA3VictimCentreScope), taken once
+	const Bool ra3Centred = s_ra3VictimCentreSet;
+	const Coord3D ra3CentreAt = s_ra3VictimCentreAt;
+	s_ra3VictimCentreSet = FALSE;
 	if (ways != nullptr && ways->radiusNew)
 	{
 		ra3BlastVictims(hit, filter, arc, arcInverted, *ways, f);
@@ -1025,11 +1041,27 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	// distance decides.
 	const Bool atSelf = source && !primaryVictim && hit.weapon && hit.weapon->getDamageDealtAtSelfPosition();
 	const Real SEARCH_MARGIN = 100.0f;
+	// OpenCNC (rules 4, E244 12-13, SHOCK_CENTRE: R50T-2, t50e K E3; 7BEF50 E1) a centre handed that is not where it hit (a weapon not centred
+	// on its shooter): the search about it, SEARCH_MARGIN further in 2D, each victim by its centre's 3-D distance from it (CENTER_3D, below);
+	// the place handed on to the callback is still where it hit. STAND-IN: the measure (7BEF50's query type 3, E0: f4923's 1038, 79.0 from
+	// the King Oni, not thrown, its blast's 80 reached by the DamageNugget's spheres)
+	const Bool ra3AtCentre = ra3Centred && radius > 0.0f && !atSelf
+		&& (ra3CentreAt.x != pos->x || ra3CentreAt.y != pos->y || ra3CentreAt.z != pos->z);
+	const Coord3D *const ra3SearchAt = ra3AtCentre ? &ra3CentreAt : pos;
+	const Int ra3Test = ra3AtCentre ? 2 : ra3TestType;
+	if (ra3AtCentre)
+	{
+		static const Bool s_centreLog = getenv("GGC_RA3_SHOCK_CENTRE_LOG") != nullptr && getenv("GGC_RA3_SHOCK_CENTRE_LOG")[0] == '1';
+		if (s_centreLog)    // (GGC_RA3_SHOCK_CENTRE_LOG=1: prints only)
+			fprintf(stderr, "[shockcentre] f%u %s from %s %u: about its source at %.2f %.2f %.2f (the hit at %.2f %.2f %.2f), radius %.1f\n",
+				TheGameLogic->getFrame(), hit.weapon ? hit.weapon->getName().str() : "?", source ? source->getTemplate()->getName().str() : "(none)",
+				source ? (unsigned)source->getID() : 0u, ra3CentreAt.x, ra3CentreAt.y, ra3CentreAt.z, pos->x, pos->y, pos->z, radius);
+	}
 	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE; NUG-15: 75B055 reads the nugget's +4, E2) a test type: about the hit SEARCH_MARGIN
 	// further in 2D, ra3BlastReaches decides below (the Nanoswarm Hive's SPHERE, the player powers' CIRCLE)
-	if (ra3TestType >= 0 && radius > 0.0f && !atSelf)
+	if (ra3Test >= 0 && radius > 0.0f && !atSelf)    // (E244 12-13, SHOCK_CENTRE: ra3Test, ra3SearchAt)
 	{
-		iter = ThePartitionManager->iterateObjectsInRange(pos, radius + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
+		iter = ThePartitionManager->iterateObjectsInRange(ra3SearchAt, radius + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
 		victim = iter->firstWithNumeric(&distSqr);
 	}
 	else
@@ -1096,9 +1128,9 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 		if (atSelf && distSqr > radius * radius)
 			continue;
 		// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
-		if (ra3TestType >= 0 && radius > 0.0f && !atSelf)
+		if (ra3Test >= 0 && radius > 0.0f && !atSelf)    // (E244 12-13, SHOCK_CENTRE: ra3Test, ra3SearchAt)
 		{
-			if (!ra3BlastReaches(ra3TestType, victim, *pos, radius))
+			if (!ra3BlastReaches(ra3Test, victim, *ra3SearchAt, radius))
 				continue;
 		}
 		else
@@ -1628,6 +1660,13 @@ static Bool ra3ShockArcOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
+/// OpenCNC (rules 4, E244 12-13, the third cycle's group 2 no. 19 SHOCK_CENTRE: R50T-2) GGC_RA3_SHOCK_CENTRE_OLD=1: a MetaImpact fired straight
+/// takes its victims about where it hit, as before
+static Bool ra3ShockCentreOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_CENTRE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 /// (E145 12-04) GGC_RA3_EFFECTS=2: each throw's numbers too (prints only)
 static Bool ra3ShockLog()
 {
@@ -1795,6 +1834,16 @@ public:
 		// OpenCNC (rules 4, E154 12-05, the package 10 B4: NUG-11) the arc as the original's (ra3ArcTakes) under GGC_RA3_SHOCK_ARC_OLD's
 		// new way: none asked of forEachVictim then
 		const Bool ra3ArcOn = ra3ShockArcOn();
+		// OpenCNC (rules 4, E244 12-13, the third cycle's group 2 no. 19 SHOCK_CENTRE: t50e K = R50T-1 / R50T-2, E3: the King Oni's three rushes
+		// threw the 10 within 68.9 of it, not the 17 within 75 of the target but 79-116 from it; 7BEF50 queries about one centre, the record's
+		// +8, E1) the victims about the place of the shooter firing straight at a unit (the King Oni's rush weapon: the data's one in
+		// skirmish), not about where it hit (forEachVictim, RA3VictimCentreScope: only where the two differ); a projectile's warhead (its
+		// source the projectile there), a weapon centred on its shooter and a shot at a place as before. STAND-IN: why the record's +8 is
+		// the shooter's place E0 (R51); a shot at a place (none in the data: Yuriko's blast is fired at her own place) left as it was.
+		// GGC_RA3_SHOCK_CENTRE_OLD=1: about where it hit, as before
+		const Object *ra3Shooter = ra3ShockCentreOn() && !hit.isProjectileDetonation && hit.victimID != INVALID_ID
+			? TheGameLogic->findObjectByID(hit.sourceID) : nullptr;
+		const RA3VictimCentreScope ra3Centre(ra3Shooter != nullptr && !ra3Shooter->isKindOf(KINDOF_PROJECTILE) ? ra3Shooter->getPosition() : nullptr);
 		forEachVictim(hit, m_radius, m_filter, ra3ArcOn ? 360.0f : m_arc, ra3ArcOn ? FALSE : m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID, const Coord3D *pos)
 		{
@@ -1877,8 +1926,9 @@ public:
 			// push's way from its source (the firing Weapon's owner: a weapon of the shooter's own its shooter as it is now, a
 			// projectile's warhead the projectile at its detonation, a death / collision / ability weapon's its object), not from where
 			// it hit: they differ for a weapon fired straight that does not hit at the shooter (the King Oni's rush, Yuriko's blast at
-			// a target), the distance then the positions' (778D00) and the taper without its lower bound (push <= 0: nothing, the
-			// STAND-IN below kept: the pull towards the source, a taper under 0, not seen in a recording yet). Where the source is
+			// a target), the distance then the positions' (778D00) and the taper without its lower bound (push <= 0: nothing; (E244 12-13,
+			// R50T-1, t50e K, E3) made final: no pull in the original, its victims within ShockWaveRadius of the source (SHOCK_CENTRE), the
+			// taper TaperOff or more; ours meets push <= 0 only about where it hit, GGC_RA3_SHOCK_CENTRE_OLD=1). Where the source is
 			// where it hit (shotguns, warheads, death weapons) as before. Without the source (gone): from the hit (STAND-IN: the
 			// original's 7ADC50 throws none then, but ours runs a delayed throw later, the source maybe gone by then).
 			// GGC_RA3_SHOCK_SOURCE_OLD=1: from the hit, as before

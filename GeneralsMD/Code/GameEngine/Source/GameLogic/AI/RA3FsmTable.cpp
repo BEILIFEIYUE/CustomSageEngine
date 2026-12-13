@@ -5524,9 +5524,27 @@ Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapo
 	return true;
 }
 
+/// OpenCNC (rules 4, E244 12-13, the third cycle's group 2 no. 19 STOP_CELL_TEST: R50-34 = R50B-19, E1 + E2) the switch: unset, 7FDA80's cell
+/// test as the original's 69FCF0 (Pathfinder::ra3GoalFits), under rules 4 only. GGC_RA3_STOP_CELL_TEST_OLD=1: checkDestination, as before
+Bool stopCellTestNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_CELL_TEST_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
 /// 7FDA80 (IDA round 23 B, fa23.c E1; 81C350 with its argument): the owner may stop where it is: no AI path (AI+336),
-/// or within 10 (3D) of the path's node at +20 (ours its last node: E0 which), or its footprint fits on its own cell
-/// (SpatialQuery_Process: ours Pathfinder::ra3CellFits, as F3-3b's spot test)
+/// or within 10 (3D) of the path's node at +20 (its tail, the goal: R50-34 (a), 69A33A-69A342 / 7FDA9D, E2: ours its last node), or its
+/// footprint fits on its own cell: 6AC440 (its cell, layer, half width, parity) -> 6A6E40(..., &a7, a8 = 0) -> 69FCF0 for each cell,
+/// "fits and a7 == 0" (a7 always 0 with a8 = 0). (E244 12-13, STOP_CELL_TEST; R50-34 (b), E1 + E2, = round 23's 23.2 reading of 69FCF0,
+/// E1 + E2) 69FCF0 as Pathfinder::ra3GoalFits: off the map, a cliff (2), impassable (5 / 6) or an obstacle's cell not the ignored one
+/// refuses; then the goal claims: an ally's refuses (a8 = 0: any friend, whatever the template's +216 bit 10), an enemy's or a
+/// neutral's only when it stands at its goal (6DD350), cannot be crushed (75CE20 with 2: RA3Push::crushes) and not
+/// PATH_THROUGH_INFANTRY against INFANTRY. STAND-IN (R51-24): 6DD350, 75CE20, 696FC0 (the gate: ours the cell's type) and 687D10 (a
+/// structure's cell: ours its obstacle, the ignored one let through) as rounds 23 / 27 read them; on our 10-unit cells, not the
+/// original's 20-unit ones; 6D9430's "any other unit refuses", the cell bit 0x40000 with 6DD470, a non-ground INFANTRY's one cell, the
+/// HORDE layer and the geometry footprint (template +214 bit 0) not mapped. GGC_RA3_STOP_CELL_TEST_OLD=1 (and rules 3): Generals'
+/// checkDestination (Pathfinder::ra3CellFits, as F3-3b's spot test: no cliff, canCrushOrSquish, no PATH_THROUGH_INFANTRY rule).
+/// GGC_RA3_STOP_CELL_TEST_LOG=1: a [stopcell] line where the two answers differ (prints only)
 Bool mayStopHere( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -5541,8 +5559,21 @@ Bool mayStopHere( Object *obj )
 	Int radius = 0;
 	Bool center = FALSE;
 	TheAI->pathfinder()->radiusAndCenterOf( obj, radius, center );
-	return TheAI->pathfinder()->ra3CellFits( obj, (Int)( p->x / PATHFIND_CELL_SIZE_F ), (Int)( p->y / PATHFIND_CELL_SIZE_F ),
-		obj->getLayer(), radius, center );
+	const Int cx = (Int)( p->x / PATHFIND_CELL_SIZE_F ), cy = (Int)( p->y / PATHFIND_CELL_SIZE_F );
+	// (rules 4, E244 12-13, STOP_CELL_TEST: R50-34) 69FCF0's rule (ra3GoalFits); =1: checkDestination (ra3CellFits), as before
+	if ( !stopCellTestNew() )
+		return TheAI->pathfinder()->ra3CellFits( obj, cx, cy, obj->getLayer(), radius, center );
+	const Bool fits = TheAI->pathfinder()->ra3GoalFits( obj, cx, cy, obj->getLayer(), radius, center );
+	static const Bool s_stopCellLog = getenv( "GGC_RA3_STOP_CELL_TEST_LOG" ) != nullptr && getenv( "GGC_RA3_STOP_CELL_TEST_LOG" )[0] == '1';
+	if ( s_stopCellLog )    // (prints only: checkDestination reads, writes nothing)
+	{
+		const Bool before = TheAI->pathfinder()->ra3CellFits( obj, cx, cy, obj->getLayer(), radius, center );
+		if ( before != fits )
+			fprintf( stderr, "[stopcell] f%u %u %s at %.1f %.1f (cell %d %d r %d%s): 69FCF0 %s, checkDestination %s\n", TheGameLogic->getFrame(),
+				(unsigned)obj->getID(), obj->getTemplate()->getName().str(), p->x, p->y, cx, cy, radius, center ? " c" : "",
+				fits ? "fits" : "refuses", before ? "fits" : "refuses" );
+	}
+	return fits;
 }
 
 /// 81C350 whole (IDA round 23 B 23.3.2, fa23.c E1): F3's attackInRange (Slot_match52, with f3d's anti-mask when that is

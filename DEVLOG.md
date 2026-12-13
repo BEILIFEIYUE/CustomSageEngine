@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 鬼王冲撞击飞圈和停下开火前的格子测试（E244 SHC，施工次序第三轮第二组 19 号；t50e K = R50T-1 / R50T-2、R50-34）：冲撞把鬼王身边 75 内的步兵掀飞，不再按目标为心；单位在路上进射程时照原版 69FCF0 看脚下能不能停
+- **起因**：t50e 段 K（E3）三次鬼王冲撞：被掀的 10 人全在鬼王 68.9 以内，目标身边 75 内、离鬼王 79–116 的 17 人只掉血不飞；7BEF50 只有一个查询中心（记录 +8，E1）→ 原版收人圈以鬼王为心。我们按命中点（目标）收人，会多推一圈、鬼王身后的又推不到。第 50 轮 R50-34（E1 + E2）给了 7FDA80"能停在这儿"的格子测试 6AC440 → 6A6E40(a8 = 0) → 69FCF0，和第 23 轮施工的 ra3GoalFits 是同一套规则；我们一直用将军的 checkDestination（ra3CellFits）。
+- **本包自己核的**：K_shock.txt 逐个重算距离：f4923 的 1038 离鬼王中心 79.0 没被推，而同一次 DamageNugget 绕目标够到了离目标 80 的 1017（步兵球半径 ≥ 5）→ 按包围球量会把 1038 收进来，只有"中心三维距离 ≤ 75"和 27 个点全对上。全库带 MetaImpact 的武器普查：遭遇战里能"对单位直接开"的只有鬼王冲撞武器。ra3CellFits 不在寻路搜索里，只有 mayStopHere 和 SPOT20_OLD=1 时的攻击点用它。
+- **改动**（规则 4，2 个开关，=1 同 HEAD；2 个文件 +91 −10（替换 10 行，deleted.txt 已核）；不加模块、无新内存池类（793）、不改存档）：
+  - GGC_RA3_SHOCK_CENTRE_OLD：MetaImpact 由开火者直接对单位打出（非弹体、非 atSelf）时，forEachVictim 以开火者位置为心、按中心三维距离 ≤ 半径收人（RA3VictimCentreScope）；taper / 推向 / 弧照旧（SHOCK_SOURCE 本来就从开火者量）。顺带 SHOCK_SOURCE 的负推力 STAND-IN 注释转正（原版收人圈不出半径，拉回不出现）。
+  - GGC_RA3_STOP_CELL_TEST_OLD：mayStopHere 的格子测试换成 ra3GoalFits（69FCF0：悬崖挡、友军认领挡、敌方 / 中立只在"站在自己终点 && 碾不动 && 非 PTI 对步兵"时挡）；规则 3 照旧。路径 +20 是终点（R50-34 (a)，E2），注释转正。
+- **STAND-IN**：+8 为什么是开火者位置、量法（7BEF50 类型 3 的含义）E0；我们的冲撞技能还不开冲撞武器（WP16），验收用场景 fire；格子测试的 4 个子函数按第 23 / 27 轮读法、用我们 10 单位的格。
+- **原版怪处**（照复刻）：冲撞目标身边、离鬼王 > 75 的步兵只掉血不飞，鬼王身后 75 内的反而被推。
+- **新场景**：shock_centre（t50e f4923 的站位）。
+- **库期望**：shock_arc 15 / 15 / 40 按 GGC_RA3_SHOCK_CENTRE_OLD 拆（代批：r1 鬼王身后 50 新做法被推、r3 离鬼王 110 不动；"身后被推"是 E1 + E3 推出来的，记代批期望清单）。
+- **标定** e244gk1（HEAD 9334345b7 + 本包，h e243vg1）：规则 3 g3 128 个 0 差；将军回放和 m2n / m3n / m3b 0 差；ax 519 无 CRC 变化、无新红（shock_arc 已拆）；格子测试普查：两种答案不同只出在 ai_invuln（一个维和兵 23 帧，CRC 不变）；g4 6 个 CRC 变（ai2、aiwalls、battle5k、combat、pf_survey3、pf_survey5，只记录）、无新红；shock_centre 四档全绿（d：a13、rb 被推；=1：a13 a38 a35 a31 a39 a17）。
+- **冒烟** e244gg1（HEAD 9334345b7 + 本包，h 用 e243vg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h；ax 519：CRC 0 变，无新红（shock_arc 拆行代批）；g4 CRC 变 6（ai2、aiwalls、battle5k、combat、pf_survey3、pf_survey5），无新红；电脑 21 局变 6、br 13 局变 2，只记录；新场景 shock_centre d / o 全绿；加载日志 0 新错误。
+- **留下**：E244-D1..D8（见 DEFERRED）；IDA 题 E244-IDA-1..4（+8 由谁填、9977E0 类型 3 量法、69FCF0 子函数 / 20 单位格换算、冲撞技能怎么开火 = WP16）；录像 R-E244-1（鬼王身后 / 75–80 那圈的直接样本）、R-E244-2（悬崖边 / 中立旁的 7FDA80，可选）。
+
 ### 红警 3 · 画面和前端小项（E243 V1，施工次序第三轮第二组 16 号；试玩 12-09 第 43 / 1 条、R47-11 (a)、R50-45 Q4 / Q6）：时间炸弹种子落地放超时空球等 onCreate 特效、状态的炮塔表照原版合并、遭遇战设置记住上一次、海啸坦克上岸的角和履带压东西时的姿态
 - **起因**：用户 12-09 试玩第 43 条（时间炸弹没有出现特效）——导入器的 FXListBehavior 只导 Index 0（onDeath），onCreate 跳过（E2）；第 1 条（遭遇战设置不记上一次的）。余项 TURRET_MERGE（R47-11 (a)，9099C0：状态的 Turret 表 = 缺省的 m 条、前 min(n, m) 条换本状态的，E1 + E2），我们 E148 是"有就只用自己的"（STAND-IN）。第 50 轮 R50-45：Q4 运动器 +0x44 = 当前偏好高、+0x54 = 0（E2），525AA0 对 SEA_LEVEL 运动器陆上的角减它；Q6 526BD0 没有"压着物体"支（E1）。
 - **查数据**：带 onCreate 特效的是 BaseTimeBombSeed（三级种子）、AlliedTimeBombLvl3、JapanFinalSquadronSeed、VacuumBombSeed、AlliedSatelliteSweepRevealObject、FXProp_ChronoFlash、DesolatorField_DesolatorBomb；冷冻卫星那条在数据里被注释掉（原版本来不播）。Turret 表：44 个带 Turret 的状态条数都等于缺省的，合并前后没有差别。试玩 28 / 30 / 33 / 34 / 48 查过数据，机制都是 E0，不施工（IDA 题 E243-IDA-1..4、录像 / 截图 E243-R-1..4；48 信标面向镜头是渲染器新功能，拆出去另立）。
