@@ -1,0 +1,31 @@
+# orbital_store (rules 4, E241 12-13, the third cycle's group 2 no. 15 BOMBARD_PLAYER_STORE; diag/e241; GGC_RA3_BOMBARD_PLAYER_STORE_OLD;
+# R50-39 = R50B-28 .. R50B-30). The original: each player has a store of template IDs (StoreTemplateIDBehavior on its PlayerSpellBook);
+# the magnetic satellite pushes what it lifts to DeathHeight (759260); a BombardAreaUpdate with UsePlayerStore (the Orbital Refuse's
+# OrbitalRefuseEffectLvl1..3) peeks it before each shot (722A60) and, empty, sleeps for good: no random debris (OrbitalRefuseRandomDebris)
+# till a vehicle has been lifted (E2; a recording: the Orbital Refuse alone, then after a satellite). Ours new as that; =1 (the HEAD's):
+# the store neither written nor read, the debris always. A player has the store only when his PlayerSpellBook's template has the
+# StoreTemplateIDBehavior (the importer's RA3StoreTemplateID; 6E48D0); none: r1 would fire in d too (so d's T_DEB1 line also checks that
+# the importer read both keys, RA3StoreTemplateID and RA3UsePlayerStore).
+# r1 (OrbitalRefuseEffectLvl1, 3 shots, 0.2-1 s apart) on empty ground at 10: new no debris (the store empty), =1 its 3 (the first by
+# 24 by e241ck1: its first shot at logic 22); ms (MagneticSatelliteEffectLvl1) over the enemy IFV e1 at 100: lifted and dead at its top by about 150
+# (into our store, new); r2 at 200: its debris both ways (the first by 222: d its first shot at 219, e241ck1).
+# The process (rule 11-3): GGC_RA3_DRAW_ENTER_LOG=1's [drawenter] "store of player .. takes AlliedAntiAirVehicleTech1 (1 now)" at e1's death
+# and "bombard shot 0: player ..'s store empty, asleep" for r1 (new); r2's three shots.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn e1 enemy AlliedAntiAirVehicleTech1 near start -700 300 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report e1
+10: spawn r1 me OrbitalRefuseEffectLvl1 near start -700 900 facing 0
+10: expect objects OrbitalRefuseEffectLvl1 = 1
+24: ifr4new GGC_RA3_BOMBARD_PLAYER_STORE_OLD expect objects OrbitalRefuseRandomDebris = 0
+24: ifr4old GGC_RA3_BOMBARD_PLAYER_STORE_OLD expect objects OrbitalRefuseRandomDebris >= 1
+every 5: within 10 190 ifr4new GGC_RA3_BOMBARD_PLAYER_STORE_OLD expect objects OrbitalRefuseRandomDebris = 0
+100: spawn ms me MagneticSatelliteEffectLvl1 near e1 0 0 facing 0
+170: expect e1 gone
+200: spawn r2 me OrbitalRefuseEffectLvl1 near start -700 900 facing 0
+222: expect objects OrbitalRefuseRandomDebris >= 1
+300: quit

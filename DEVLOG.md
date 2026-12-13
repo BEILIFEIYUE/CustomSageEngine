@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 红警 3 · 起重机 / 航母 / 轨道垃圾（E241 CRN，施工次序第三轮第二组 15 号；R50-61 / R50-23、R50-08、R50-39、R50-06）：被禁用的起重机不收车、轨道垃圾要先吸过车才掉随机残骸、治疗武器也会被点防御无人机吃掉
+- **起因**：第 50 轮 + t50a。用户 test28-2 发现"完全冰冻就无法回收"（c-c，E3：冻满 71 秒没有一条进入命令）；R50-08（E2）航母无人机回舰走 SlaughterHordeContain 的 kill(SLAUGHTERED)，死亡模块照放，我们是悄悄删；R50-39（E2）磁暴卫星把吸死的车存进玩家"仓库"，轨道垃圾的随机残骸只有仓库非空才掉，我们不读 UsePlayerStore；R50-06（E2）伤害类型是 HEALING 的武器会进吸伤表，我们一律不吸。
+- **本包自己查到的**：750090（起重机 / 航母的加人那一步）一开头就看容器自己的禁用位 +0x26C，非 0 直接返回（E2，机器码）——这就是冻住的起重机不收车的门，而且是任何禁用类型，不只冰冻。计划里说的"更新不跑"在我们这边没有对应（门 / 待进表没做）。
+- **改动**（规则 4，3 个开关，=1 同 HEAD；9 个文件 +157 −3；不加模块、无新内存池类（793）；Player 存档 11 → 12 只在规则 4 局写）：
+  - GGC_RA3_SLAUGHTER_FROZEN_OLD：起重机被任何类型禁用时不收车（addToContain 拒收），也不给进入令（isValidContainerFor 说不行，路上的车放弃）。
+  - （GGC_RA3_SLAUGHTER_CARRIER_OLD 撤回：机器码说回舰 kill(SLAUGHTERED)、死亡模块照放（E2），用户看到表现上没有；用户 12-13 定等段 C-b 录像，E241-IDA-6）
+  - GGC_RA3_BOMBARD_PLAYER_STORE_OLD：每个玩家一份模板仓库；磁暴卫星吸到顶的车先压进卫星所属玩家的仓库再死；轨道垃圾效果（UsePlayerStore，导入器写 RA3UsePlayerStore）每发前看仓库，空就永睡（不投不抽签）。有没有仓库照原版看玩家技能书物体带不带 StoreTemplateIDBehavior（导入器把这个无字段模块读成模板键 RA3StoreTemplateID，不加模块），没有就不压、照投。
+  - GGC_RA3_LEECH_HEAL_OLD：HEALING 伤害照吸伤表走（只排除 UNRESISTABLE）；红警 3 数据 0 处。
+- **STAND-IN**：下令那一侧也拒（原版门在哪 E0，和 E3"没有进入命令"一致）；仓库内容放在 Player 上（原版在技能书的模块里）；仓库只进不出（77C770 不做）。
+- **原版怪处**（照复刻）：起重机被冻 / 被禁用期间完全不收车；从没吸过车时轨道垃圾只掉卫星残骸、不掉随机残骸；治疗武器修挂着点防御无人机的单位，修到无人机身上。
+- **新场景**：slaughter_frozen、orbital_store、leech_heal。
+- **库期望**：无拆行（powers3 430 标定仍绿）。
+- **标定** e241ck1（HEAD dd2af93c0，对 e240wg1）：规则 3 g3 0 / 128 差，将军 5 个回放与 m2n / m3n / m3b 同；ax 511 d：1 个 CRC 变（bombard_offsets：轨道垃圾没仓库就永睡），无新红；g4 d：4 个 CRC 变（aipowers、pf_survey3、pf_survey5、powers3），无新红（powers3 430 仍绿，不拆行）；orbital_store、leech_heal d / o / 各开关单独 =1 都绿；slaughter_frozen 改场景后直跑 e241ck2 同样全绿。编译：第一次导入器模块链加 else if 撞 MSVC C1061（嵌套太深），改为并进已有分支（多删 1 行）。
+- **冒烟** e241cg1（HEAD dd2af93c0 + 本包，h 用 e240wg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h；ax 511：CRC 变 1（bombard_offsets：玩家仓库空，轨道垃圾永睡），无新红；g4 CRC 变 4（aipowers、pf_survey3、pf_survey5、powers3），无新红；br 13 局变 1，只记录；新场景 slaughter_frozen / orbital_store / leech_heal d / o 全绿；加载日志 0 新错误。
+- **留下**：E241-D1..D8（见 DEFERRED）；IDA 题 E241-IDA-1..5；录像需求 R-E241-1..3（R-E241-1 = 段 C-b，航母那项等它）。
+
 ### 红警 3 · 武器槽（一）（E240 L8，施工次序第三轮第二组 13 号；R49-15 / R49-07 / R50-38、t50a f-3）：打空不自己换弹的武器算"在用"；选武器等最后一发开火时长过完才排除；交错槽换弹时挑同槽别的就绪武器；前摇按射速折算转正
 - **起因**：第 49 / 50 轮查清武器槽几处和我们不一样：
   - R49-15 (3) + R50-38（E1 + E2）：75A540 对"弹夹 > 0、弹 0、AutoReloadsClip（模板 +0xB8）不是 AUTO"的武器留在状态 4，713310(4) 置本字母 USING_WEAPON；我们当就绪（关）。

@@ -700,6 +700,10 @@ public:
 	/// ("RA3StartExperience = <n>", the importer: 1 in the data; 7437E0); 0: none given. ExperienceTracker starts it there
 	/// under rules 4 (GGC_RA3_VET_FLOAT_XP_OLD)
 	Int getRA3StartExperience() const { return m_ra3StartExperience; }
+	/// OpenCNC (Red Alert 3, rules 4; E241 12-13, BOMBARD_PLAYER_STORE: R50-39 = R50B-28) it has a StoreTemplateIDBehavior (Red Alert 3's
+	/// PlayerSpellBook: the player's store of template IDs; the module has no field of its own, the XSD's): "RA3StoreTemplateID = Yes",
+	/// the importer's. Read under rules 4 only (RA3PlayerPowers.cpp: GGC_RA3_BOMBARD_PLAYER_STORE_OLD)
+	Bool hasRA3StoreTemplateID() const { return m_ra3StoreTemplateID; }
 	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
@@ -941,6 +945,7 @@ private:
 	Int m_ra3ExperienceLevels;			///< OpenCNC (Red Alert 3, rules 4, XP-1): getRA3ExperienceLevels
 	Real m_ra3JustBuiltTime;			///< OpenCNC (Red Alert 3, rules 4, E148 GOA-1): getRA3JustBuiltTime
 	Int m_ra3StartExperience;			///< OpenCNC (Red Alert 3, rules 4, E151 XP-4): getRA3StartExperience
+	Bool m_ra3StoreTemplateID;			///< OpenCNC (Red Alert 3, rules 4, E241 BOMBARD_PLAYER_STORE): hasRA3StoreTemplateID
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra

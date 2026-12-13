@@ -1151,6 +1151,16 @@ void RA3AttachUpdate::ra3Unregister( Object *parent )
 		RA3SecondaryDamageTracker::ra3SetLeechDrone(parent, INVALID_ID);
 }
 
+/// OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 LEECH_HEAL: R50-06 = R50B-5 / R50B-7; 7D2341-7D2347 skip type 6 only, E2)
+/// GGC_RA3_LEECH_HEAL_OLD: a HEALING hit (a weapon's: the modules' healing never comes through attemptDamage, ours as the original's 745630)
+/// goes through the leech list as any other, the drone's DamageTypesToNotLeech deciding (the point defence drone's CRUSH UNRESISTABLE:
+/// taken whole, its parent healed nothing). No Red Alert 3 data reaches it. =1: the HEAD's (not leeched)
+static Bool ra3LeechHealOn()
+{
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		   !(GGC_LOGIC_ENV("GGC_RA3_LEECH_HEAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_LEECH_HEAL_OLD")[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310 f 590-620 / 6F0B80 / 79EA10 / 78E360, E1): see the header. The hit is
 	the victim's as it came (before its armor); a leecher not there skipped; one whose DamageTypesToNotLeech has the hit's type or whose
@@ -1166,7 +1176,8 @@ Bool RA3AttachUpdate::ra3LeechDamage( Object *victim, DamageInfo *damageInfo )
 	if (list == nullptr || list->empty() || damageInfo == nullptr || !ra3AbsorbOn())
 		return FALSE;
 	const DamageType type = damageInfo->in.m_damageType;
-	if (type == DAMAGE_UNRESISTABLE || type == DAMAGE_HEALING)
+	// (E241 12-13, LEECH_HEAL: R50-06, E2) HEALING through the list too (=1: not, as before)
+	if (type == DAMAGE_UNRESISTABLE || (type == DAMAGE_HEALING && !ra3LeechHealOn()))
 		return FALSE;
 	const std::vector<ObjectID> ids = *list;	// (what a hit does may change the lists)
 	const UnsignedInt now = TheGameLogic->getFrame();

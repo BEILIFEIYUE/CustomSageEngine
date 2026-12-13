@@ -5275,6 +5275,38 @@ static void ra3BombardDelayFrames(std::string &behaviors, const TokenObject &del
 	behaviors += "    RA3DelayFramesMax = " + std::to_string((int)(RA3_LOGIC_FPS * hi)) + "\n";
 }
 
+/// OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39; the data's UsePlayerStore +0x28, 722A7B,
+/// E2) a BombardAreaUpdate's UsePlayerStore (the Orbital Refuse's three effects): RA3UsePlayerStore, read only under rules 4
+/// (RA3BombardAreaUpdate, GGC_RA3_BOMBARD_PLAYER_STORE_OLD). Red Alert 3, Uprising. Appended to behaviors. Not inlined (Importer::object's
+/// frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3BombardPlayerStore(std::string &behaviors, const TokenObject &m)
+{
+	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !m.getBool("UsePlayerStore"))
+		return;
+	behaviors += "    RA3UsePlayerStore = Yes\n";
+}
+
+/// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: R50-39 = R50B-28; the XSD StoreTemplateIDBehaviorModuleData: no field) an object with a
+/// StoreTemplateIDBehavior (Red Alert 3's / Uprising's PlayerSpellBook, PlayerSpellBook.xml 450): "RA3StoreTemplateID = Yes" on its
+/// template, no module (the store is the player's: Player::ra3StorePush). Read under rules 4 only. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3StoreTemplateID(std::string &s, const TokenObject &t)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("StoreTemplateIDBehavior"))
+		{
+			s += "  RA3StoreTemplateID = Yes\n";
+			return;
+		}
+}
+
 /// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1; 7020E0, E1) a Red Alert 3 or Uprising GameObject's AimWeapon
 /// (AimWeaponBehaviorModuleData: the Javelin's, the Flak trooper's), kept by its RA3WeaponStatuses (no module of its own: the pool table
 /// stays 790): RA3AimWeapon and its four values as the data holds them (the XSD's defaults -0.4 / 0.4 / 0 / 0; both of the data's take
@@ -5652,6 +5684,7 @@ std::string Importer::object(const Asset &go)
 		// exit; written when given (the engine's ProductionUpdate reads it under rules 4)
 		if (t.getFloat("JustBuiltTime") > 0.0f)
 			s += "  RA3JustBuiltTime = " + num(t.getFloat("JustBuiltTime")) + "\n";
+		ra3StoreTemplateID(s, t);	// (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) a StoreTemplateIDBehavior: RA3StoreTemplateID (not inlined)
 		// (rules 4, base package 2a M-45; R34-11, E2: 7E43F0) EquivalentTo (GameObject weak references): what it counts as
 		// (ThingTemplate::isEquivalentTo under rules 4: the naval / ground variants, the Japanese superweapons' cores, the beacons)
 		std::string equivalent;
@@ -8917,7 +8950,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("SecondaryObjectListenerModule"))
+		// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) a StoreTemplateIDBehavior here too: read as the template's RA3StoreTemplateID
+		// (ra3StoreTemplateID), no module
+		else if (m.isType("SecondaryObjectListenerModule") || m.isType("StoreTemplateIDBehavior"))
 		{
 			// (R5.8) with its container (PassengerUpgrade)
 		}
@@ -8937,6 +8972,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    DelayMin = " + num(roundf(delay.getFloat("Low") * 1000)) + "\n    DelayMax = " +
 					             num(roundf(delay.getFloat("High") * 1000)) + "\n";
 				ra3BombardDelayFrames(behaviors, delay);	// (rules 4, E203 12-07, 8c BOMBARD_DRAW) the original's frames
+				ra3BombardPlayerStore(behaviors, m);	// (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) its UsePlayerStore (not inlined)
 				if (spread.valid())
 					behaviors += "    SpreadMin = " + num(spread.getFloat("Low")) + "\n    SpreadMax = " + num(spread.getFloat("High")) + "\n";
 				behaviors += "  End\n";

@@ -283,6 +283,7 @@ public:
 	Real m_spreadMax = 0.0f;
 	Int m_ra3DelayLo = -1;	///< OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) RA3DelayFramesMin: trunc(15 x TimeDelayRange Low) (-1: none)
 	Int m_ra3DelayHi = -1;	///< (E203) RA3DelayFramesMax: trunc(15 x High)
+	Bool m_ra3UsePlayerStore = FALSE;	///< OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: R50-39) RA3UsePlayerStore (UsePlayerStore)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

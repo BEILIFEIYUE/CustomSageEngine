@@ -1,0 +1,39 @@
+# leech_heal (rules 4, E241 12-13, the third cycle's group 2 no. 15 LEECH_HEAL; diag/e241; GGC_RA3_LEECH_HEAL_OLD; R50-06 = R50B-5 /
+# R50B-7). The original: 7D2310 (the body's attemptDamage) leaves only type 6 (UNRESISTABLE) out of its leech list; a HEALING hit (a
+# weapon's: AAGA_RepairWeapon, unreferenced in Red Alert 3, Uprising's ABD_RepairWeapon) goes to the point defence drone (its
+# DamageTypesToNotLeech CRUSH UNRESISTABLE; ABSORB_ALL_DAMAGE: whole, at once), the drone healed, its parent nothing (E2). The modules'
+# healing (repair drones, docks, the engineer) never comes that way (745630, E2), ours neither (attemptHealing). New: as that; =1 (the
+# HEAD's): HEALING never leeched (the parent healed, the drone not).
+# As pdd_absorb.txt: the Tsunami tank t1 (380) with its point defence drone dr (200): t1 hurt 30 CRUSH at 40 (not leeched both ways),
+# dr hurt 50 CANNON at 45 (on itself: 150), then 40 HEALING on t1 at 50: new dr healed (> 150), t1 as it was (< 380); =1 t1 healed
+# (380 again), dr 150. 60: 20 UNRESISTABLE on t1: never leeched.
+# The process (rule 11-3): GGC_RA3_ATTACH_LOG=1's [ra3leech] line at 50 (new: type HEALING -> dr now).
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor as pdd_absorb.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Allies
+0: anchor at 1520 1980
+1: rankpoints 360
+3: protocol PlayerTech_Japan_PointDefenseDrones
+10: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+30: expect objects JapanPointDefenseDrone = 1
+30: find dr JapanPointDefenseDrone near t1 0 0
+every 5: report t1 dr
+35: expect t1 health = 380
+35: expect dr health = 200
+40: t1 damage 30 CRUSH
+41: expect t1 health < 380
+41: expect dr health = 200
+45: dr damage 50 CANNON
+46: expect dr health = 150
+50: t1 damage 40 HEALING
+51: ifr4new GGC_RA3_LEECH_HEAL_OLD expect dr health > 150
+51: ifr4new GGC_RA3_LEECH_HEAL_OLD expect t1 health < 380
+51: ifr4old GGC_RA3_LEECH_HEAL_OLD expect dr health = 150
+51: ifr4old GGC_RA3_LEECH_HEAL_OLD expect t1 health = 380
+60: t1 damage 20 UNRESISTABLE
+61: expect t1 health < 380
+61: ifr4new GGC_RA3_LEECH_HEAL_OLD expect dr health > 150
+61: ifr4old GGC_RA3_LEECH_HEAL_OLD expect dr health = 150
+70: quit

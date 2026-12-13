@@ -55,6 +55,7 @@
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
 #include <algorithm>	// (E224) the waiting list's sort
+#include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 
 namespace
 {
@@ -560,6 +561,7 @@ void RA3BombardAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SpreadMax", INI::parseReal, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_spreadMax) },
 		{ "RA3DelayFramesMin", INI::parseInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3DelayLo) },	// OpenCNC (E203 12-07, 8c BOMBARD_DRAW)
 		{ "RA3DelayFramesMax", INI::parseInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3DelayHi) },
+		{ "RA3UsePlayerStore", INI::parseBool, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3UsePlayerStore) },	// OpenCNC (E241 12-13)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -623,6 +625,39 @@ Bool RA3BombardAreaUpdate::ra3BombardOffsetsOn()
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+/** OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39 = R50B-28 .. R50B-30; 759260 the writer,
+	722A60 the reader, E2) GGC_RA3_BOMBARD_PLAYER_STORE_OLD: the players' stores (Player::ra3StorePush): what the magnetic satellite lifts
+	to DeathHeight is pushed, a BombardArea with RA3UsePlayerStore fires only while its player's store has any. =1: the HEAD's (no store
+	written, UsePlayerStore not read) */
+static Bool ra3PlayerStoreOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_PLAYER_STORE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E241, BOMBARD_PLAYER_STORE: 6E48D0 / 6F7450, E2) the player whose store an object's module uses: its player (+0x418) when his spell
+/// book object (845C50) is there and its template has a StoreTemplateIDBehavior (ThingTemplate::hasRA3StoreTemplateID, the importer's
+/// RA3StoreTemplateID: Red Alert 3's PlayerSpellBook); else none (the original: no such interface)
+static Player *ra3StoreOwner(const Object *obj)
+{
+	Player *p = obj->getControllingPlayer();
+	const Object *book = p != nullptr && p->getRA3SpellBook() != INVALID_ID ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	return book != nullptr && book->getTemplate()->hasRA3StoreTemplateID() ? p : nullptr;
+}
+
+/// (E241, BOMBARD_PLAYER_STORE: 759260, E2) the sucked object's template into the store of the satellite's player, before it dies there;
+/// a player without a store: nothing
+static void ra3StoreSucked(const Object *satellite, const Object *victim)
+{
+	Player *p = ra3PlayerStoreOn() ? ra3StoreOwner(satellite) : nullptr;
+	if (p == nullptr)
+		return;
+	p->ra3StorePush(victim->getTemplate()->getName());
+	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+		fprintf(stderr, "[drawenter] f%u %u %s: store of player %d takes %s (%u now)\n", TheGameLogic->getFrame(), (unsigned)satellite->getID(),
+			satellite->getTemplate()->getName().str(), (int)p->getPlayerIndex(), victim->getTemplate()->getName().str(), p->ra3StoreCount());
+}
+
 /// (E228, BOMBARD_OFFSETS) 76FB73 / 76FBA4 -> 600A80(-trunc(High), trunc(High)): x first, then y; lo >= hi: lo, no draw
 ICoord2D RA3BombardAreaUpdate::ra3DrawOffset() const
 {
@@ -654,6 +689,18 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_nextFrame)
 		return UPDATE_SLEEP(m_nextFrame - now);
+	// OpenCNC (rules 4, E241 12-13, group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39; 722A7B-722AB1, E2) UsePlayerStore: before each shot its
+	// player's store is looked at (peeked, nothing taken); empty: asleep for good (0x3FFFFFFF), no shot, no draw; a player without a store
+	// (no spell book with a StoreTemplateIDBehavior: 722A81's 0) fires as before. GGC_RA3_BOMBARD_PLAYER_STORE_OLD=1: not read
+	if (d->m_ra3UsePlayerStore && ra3PlayerStoreOn())
+		if (const Player *p = ra3StoreOwner(obj))
+			if (p->ra3StoreCount() == 0)
+			{
+				if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+					fprintf(stderr, "[drawenter] f%u %u %s: bombard shot %d: player %d's store empty, asleep\n", now, (unsigned)obj->getID(),
+						obj->getTemplate()->getName().str(), (int)m_shots, (int)p->getPlayerIndex());
+				return UPDATE_SLEEP_FOREVER;
+			}
 	const WeaponTemplate *w = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
 	// OpenCNC (rules 4, E228 12-11, L3 BOMBARD_OFFSETS: 7AA030, E2) the shot at its position plus the offset of this shot drawn as it was
 	// made (the table used up -- a save of version 1 -- two draws now, as 7AA030), its own z, nothing drawn. GGC_RA3_BOMBARD_OFFSETS_OLD=1:
@@ -858,6 +905,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 			// (P2) its physics flies it; at DeathHeight it dies. Landed (the satellite's place reached): let go
 			if (pos.z >= top)
 			{
+				ra3StoreSucked(obj, o);	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
 				o->kill();
 				m_held.erase(m_held.begin() + i);
 				continue;
@@ -876,6 +924,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		o->setPosition(&pos);
 		if (pos.z >= top - 1.0f)
 		{
+			ra3StoreSucked(obj, o);	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
 			o->kill();
 			m_held.erase(m_held.begin() + i);
 			continue;

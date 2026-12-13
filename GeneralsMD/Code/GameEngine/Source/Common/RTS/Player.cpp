@@ -397,6 +397,7 @@ void Player::init(const PlayerTemplate* pt)
 	m_ra3SpellBook = INVALID_ID;
 	m_ra3RadarFrozen = 0;
 	m_ra3RedAlertFrame = 0;
+	m_ra3Store.clear();	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE)
 	m_ra3IncomeMultiplier = 1.0f;
 
 	m_isPreorder = FALSE;
@@ -4525,6 +4526,7 @@ void Player::crc( Xfer *xfer )
 	* 6: Store m_unitsShouldHunt, set to true after the script "Tell player to hunt" is called.
 	* 7: added Preorder flag
 	* 8: Save m_disabledSciences & m_hiddenSciences. jba.
+	* 12: OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the store m_ra3Store (written in a Red Alert 3 game of rules 4 only)
 	*/
 // ------------------------------------------------------------------------------------------------
 void Player::xfer( Xfer *xfer )
@@ -4532,7 +4534,10 @@ void Player::xfer( Xfer *xfer )
 
 	// version (OpenCNC: in Red Alert 3 mode 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11,
 	// R6.9 (4): the red alert; the engine's games stay at 8)
-	const XferVersion currentVersion = TheGlobalData->m_ra3Only ? 11 : 8;
+	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) 12: the player's store, written in a Red Alert 3 game of rules 4 only (a rules 2 / 3
+	// save byte for byte as before: 11); a Red Alert 3 game reads 9 .. 12 back
+	const XferVersion currentVersion = TheGlobalData->m_ra3Only ?
+		(XferVersion)( xfer->getXferMode() == XFER_SAVE && !Pathfinder::ra3Rules4Game() ? 11 : 12 ) : 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5081,6 +5086,18 @@ void Player::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt(&m_ra3RedAlertFrame);
 	else
 		m_ra3RedAlertFrame = 0;
+	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) version 12: the store, its names in order
+	if (version >= 12)
+	{
+		UnsignedShort n = (UnsignedShort)m_ra3Store.size();
+		xfer->xferUnsignedShort(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3Store.resize(n);
+		for (AsciiString &name : m_ra3Store)
+			xfer->xferAsciiString(&name);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3Store.clear();
 
 }
 

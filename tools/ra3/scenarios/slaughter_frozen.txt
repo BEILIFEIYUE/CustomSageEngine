@@ -1,0 +1,58 @@
+# slaughter_frozen (rules 4, E241 12-13, the third cycle's group 2 no. 15 SLAUGHTER_FROZEN; diag/e241; GGC_RA3_SLAUGHTER_FROZEN_OLD; R50-61 /
+# R50-23). The original: the crane frozen full (7CEAB0 -> 7AE860(1, forever)) took no vehicle for the 71 s it was frozen (t50a c-c, E3:
+# no enter command meanwhile; after the thaw 1413 told in and taken 3 frames later); the add 750090 (the SlaughterHordeContain
+# interface's slot 38, from the collision 751460) returns at once when its container's object is disabled by any type (7500A7-7500B3,
+# E2: this package's reading). Ours new: a disabled crane (any type) is not for a vehicle: no enter (canenter / mayenter no), one told in
+# gives up and stays outside, nothing taken, no money; thawed (or the EMP over) it takes them as before. STAND-IN: where the original's
+# order-side gate is (the cursor, the enter state's conditions) E0 (R51-TC1). =1 (the HEAD's): taken while frozen.
+# As slaughter_crane.txt (its crane cr, Hammer tanks t1 / t2: 750 each): cr frozen full at 10 (cold 1750 over its 1500: the DISABLE level,
+# SUBDUED; thawed about 10 s on: 180 by the calibration e241ck1); t1 told in at 15 (new: not taken), again at 200 (taken); cr EMP'd
+# 320-470 (the "disable" cheat), t2 told in at 322 (new: not taken) and again at 480 (taken). The money: the crane's cold folds
+# its PRODUCTION (CryoBeam_10 .. _04), so only "> 0" here; e241ck1's: =1 taken frozen 1, new 0 then the later takes.
+# The process (rule 11-3): GGC_RA3_SLAUGHTER_LOG=1's [ra3slaughter] "disabled: ... not taken" (new, while frozen / EMP'd) and the takes.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cr me SovietCrane near start 700 300 facing 270
+0: spawn t1 me SovietAntiVehicleVehicleTech1 near cr -300 0 facing 0
+0: spawn t2 me SovietAntiVehicleVehicleTech1 near cr -300 -120 facing 0
+0: everyone stance HOLD_FIRE
+0: money 0
+every 15: report t1 t2 cr
+6: expect t1 canenter cr
+6: expect t1 mayenter cr
+# frozen full
+10: cr cold 1750
+11: expect cr disabled SUBDUED
+12: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD expect t1 cannotenter cr
+12: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD expect t1 maynotenter cr
+12: ifr4old GGC_RA3_SLAUGHTER_FROZEN_OLD expect t1 canenter cr
+12: ifr4old GGC_RA3_SLAUGHTER_FROZEN_OLD expect t1 mayenter cr
+15: t1 enter cr
+120: expect cr disabled SUBDUED
+120: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD expect t1 alive
+120: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD expect money = 0
+120: ifr4old GGC_RA3_SLAUGHTER_FROZEN_OLD expect t1 gone
+120: ifr4old GGC_RA3_SLAUGHTER_FROZEN_OLD expect money > 0   # (taken frozen: CryoBeam_10's PRODUCTION fold on the 750, e241ck1: 1)
+# thawed (the DISABLE level left between t 165 and 180, e241ck1): taken as before
+180: expect cr enabled
+180: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD expect t1 canenter cr   # (=1: taken already)
+200: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD t1 enter cr
+300: expect t1 gone
+300: expect money > 0
+# EMP'd (any disabled type: 750090's test); t2 told in while the EMP lasts, then again after it
+320: cr disable EMP 150
+321: expect cr disabled EMP
+321: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD expect t2 cannotenter cr
+321: ifr4old GGC_RA3_SLAUGHTER_FROZEN_OLD expect t2 canenter cr
+322: t2 enter cr
+460: expect cr disabled EMP
+460: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD expect t2 alive
+460: ifr4old GGC_RA3_SLAUGHTER_FROZEN_OLD expect t2 gone
+475: expect cr enabled
+480: ifr4new GGC_RA3_SLAUGHTER_FROZEN_OLD t2 enter cr
+580: expect t2 gone
+590: expect cr alive
+600: quit

@@ -513,6 +513,15 @@ Bool slaughterLog()
 	static const Bool on = getenv("GGC_RA3_SLAUGHTER_LOG") != nullptr && getenv("GGC_RA3_SLAUGHTER_LOG")[0] == '1';
 	return on;
 }
+
+/// OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 SLAUGHTER_FROZEN: R50-61 / R50-23; 750090's 7500A7-7500B3, E2: the
+/// container's object disabled by any type (its +0x26C) -> nothing added; t50a c-c, E3: no enter command while the crane was frozen)
+/// GGC_RA3_SLAUGHTER_FROZEN_OLD: a disabled crane takes no vehicle (RA3SlaughterContain::isValidContainerFor / addToContain). =1: the HEAD's
+Bool slaughterFrozenOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_FROZEN_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -567,6 +576,11 @@ Bool RA3SlaughterContain::isValidContainerFor( const Object *obj, Bool checkCapa
 	if (isVictim(obj))
 	{
 		const Object *us = getObject();
+		// OpenCNC (rules 4, E241 12-13, group 2 no. 15 SLAUGHTER_FROZEN: R50-61, 750090 E2 + t50a c-c E3) disabled by any type (the full freeze,
+		// EMP, low power ...): not for a vehicle, so no enter order and one on its way gives up (STAND-IN: the original's order-side gate, E0,
+		// R51-TC1). GGC_RA3_SLAUGHTER_FROZEN_OLD=1: as before
+		if (slaughterFrozenOn() && us->isDisabled())
+			return FALSE;
 		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
 	}
 	return RA3EngineerContain::isValidContainerFor(obj, checkCapacity);
@@ -585,6 +599,17 @@ void RA3SlaughterContain::addToContain( Object *obj )
 {
 	if (isVictim(obj) && !obj->isDestroyed())
 	{
+		// OpenCNC (rules 4, E241 12-13, group 2 no. 15 SLAUGHTER_FROZEN: R50-61; 750090's test of its container's +0x26C, E2) the crane disabled
+		// by any type: nothing (the vehicle neither taken nor contained; one bumping into it or ending its move by it stays outside).
+		// GGC_RA3_SLAUGHTER_FROZEN_OLD=1: taken, as before
+		if (slaughterFrozenOn() && getObject()->isDisabled())
+		{
+			if (slaughterLog())
+				fprintf(stderr, "[ra3slaughter] f=%u %s %u disabled: %s %u not taken\n", TheGameLogic->getFrame(),
+					getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), obj->getTemplate()->getName().str(),
+					(unsigned)obj->getID());
+			return;
+		}
 		slaughter(obj);
 		return;
 	}
