@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 换身 / 组装余项（E239 ASM，施工次序第三轮第二组 12 号；E218-ASM，t50e W-b，R50-10）：工兵造碉堡后忙 10 秒、命令只留最后一条到点执行；换身放不下也置"展开中"
+- **起因**：E218（06e41b41b，10′-c）只做了碉堡满血，留下 E218-ASM 和 E218-NOROOM。t50e W-b（R50T-12，E3）：苏联战斗工兵走到点，同一帧造出碉堡、自己 TEMPORARILY_BUSY 150 帧（NewObjectAssemblyTime 10 s），忙期 3 条移动令进存格，+150 那帧只放最后一条；碉堡满血、在建期不能进驻（用户录屏）。我们 HEAD：技能留在 STATE_ASSEMBLE，工兵 HELD 到碉堡完工。R50-10（E2）：换身触发时原版在放置测试之前就置 UNPACKING，放不下也置。
+- **查清不施工的**：R50-10 说"收尾时照起充能、按钮白白冷却"——本包读了 784C90 和 6EB220 的机器码：6EB220 是给本地玩家播"放不下"EVA（TheEva [CDB744]，事件 23），不碰充能，"白白冷却"撤销；收尾报不报 EVA 取决于原版放不下之后怎么走到 784C90（E0，第 51 轮）。放不下的组装：7C6690 不造碉堡但照样让工兵忙 10 秒（E2），可达性 E0，没做（E239-D4）。
+- **改动**（规则 4，2 个开关，=1 同 HEAD；1 个文件 +65 −0（只插入，deleted.txt 空）；不加模块、无新内存池类（793）、存档不升版本）：
+  - GGC_RA3_ASSEMBLE_BUSY_OLD：Assemble 造出碉堡那一帧技能就结束（finish + giveCommandBack），BusyDuringAssembly 时工兵冻住 AssemblyTime 帧（ra3StartFreeze：命令进单格、最后一条为准、到期那帧放出），AssemblyCondition 定时；不再 STATE_ASSEMBLE / HELD。碉堡那半不变。
+  - GGC_RA3_REPLACE_NOROOM_UNPACK_OLD：换身放不下（REPLACE_STRUCT_GATE 那支）也置 UNPACKING，我们同帧收尾时清（0 差）。
+- **STAND-IN**：组装帧数用我们毫秒向上取整（数据 10 s 与原版同）、全局倍率取 1；冻住时间不存档（ra3StartFreeze 共有，E239-D5）；放不下的收尾同帧（原版时机 E0）；BUILD_VARIATION_ONE 不是我们的模型状态名（画面，E239-D7）。
+- **原版怪处**（照复刻 / 记录）：工兵忙期命令只留最后一条；放不下的组装工兵照样忙 10 秒（未做）；换身放不下收尾时才可能报 EVA。
+- **新场景**：assemble_busy（工兵造碉堡后忙期三条移动，新做法71 起冻到 221，忙期三条移动只留最后一条、221 放出走到 P3；=1 HELD 到 222，忙期下的移动丢掉、原地不动）。
+- **库期望**：代批拆行（往原版、单开关）：bunker 145 / 430（"disabled HELD" → 新做法 enabled、冻住不动）。
+- **标定** e239wk1（HEAD b9f411cd1，对 e236lg1）：规则 3 g3 0 / 128 差，将军 5 个回放与 m2n / m3n / m3b 同；ax 503 d：2 个 CRC 变（fullhp_bunker_wall、orig_test4），无新红；g4 128 d：1 个 CRC 变（bunker，已拆行），无新红；assemble_busy 与 bunker 拆行 d / o / 各开关单独 =1 都绿；放不下的 UNPACKING 同帧开关（replace_noroom、deploy CRC 不变）。
+- **冒烟** e239wg1（HEAD b9f411cd1 + 本包，h 用 e236lg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h；ax 503：CRC 变 2（fullhp_bunker_wall、orig_test4），无新红；g4 CRC 变 1（bunker，拆行代批），无新红；电脑 21 局、br 13 局 CRC 不变；新场景 assemble_busy d / o 全绿；加载日志 0 新错误。
+- **留下**：E239-D2..D8（见 DEFERRED）；IDA 题 E239-IDA-1..3；录像需求 R-E239-1..3。
+
 ### 红警 3 · 已提交包订正一（E236 L5，施工次序第三轮第一组 10 号；9-1 / 9-4 / 9-5；R50-01 / R50-17 / R50-18 / R50-19 / R50-20，t50e G / BB）：直线弹沿炮管飞；散射补射点照原版挡线；最后中队不理"停"；气球先走步再看高度、楼高取最高形状、楼顶不再先碰撞、找楼用包围圆
 - **起因**：第 50 轮静态和 t50e 录像查出三个已提交包的偏差：
   - 9-1（5ff0c03c3）：R50-01 / R50-17（E1 + E2，7FDD60 分析会话复核）：原版直线弹的方向是发射骨矩阵的 X 轴，不朝目标点；我们 E211 的 STAND-IN 朝目标点，锤子那一发晚一帧起爆（fire_round_turret 38 写的就是原版）。

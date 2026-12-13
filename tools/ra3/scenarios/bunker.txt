@@ -2,6 +2,9 @@
 # at a place, the engineer walks to it (StartAbilityRange 30), pays (the power's Money: 500) and the bunker is there,
 # under construction for NewObjectAssemblyTime (10 s); the engineer is busy meanwhile (BusyDuringAssembly), free again
 # once it is finished. The power reloads 120 s.
+# (E239 12-12, group 2 no. 12 ASSEMBLE_BUSY: t50e W-b = R50T-12, E3; 7C6690, E2) rules 4: the engineer is not HELD while the bunker goes
+# up but TEMPORARILY_BUSY for NewObjectAssemblyTime from the bunker's frame (ours: its frozen time, commands kept, no disabled bit), the
+# ability over at once; GGC_RA3_ASSEMBLE_BUSY_OLD=1 (and rules 2 / 3): HELD till the bunker is finished, as before.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -15,12 +18,16 @@
 # the bunker under construction, the engineer busy
 145: find bn SovietBunker near start -150 200
 145: expect bn status UNDER_CONSTRUCTION
-145: expect en disabled HELD
+145: ifr4old GGC_RA3_ASSEMBLE_BUSY_OLD expect en disabled HELD
+145: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en enabled   # (E239: frozen, no disabled bit)
+145: measure en
 145: expect en distance near start -150 200 <= 31
 # (the money goes when it puts the bunker up)
 145: expect money = 500
 430: expect bn status UNDER_CONSTRUCTION
-430: expect en disabled HELD
+430: ifr4old GGC_RA3_ASSEMBLE_BUSY_OLD expect en disabled HELD
+430: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en enabled
+430: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en displacement < 1   # (E239: frozen till logic 221 = 442 here)
 # 10 s later: finished, the engineer free, the power reloading
 445: expect bn nostatus UNDER_CONSTRUCTION
 445: expect en enabled

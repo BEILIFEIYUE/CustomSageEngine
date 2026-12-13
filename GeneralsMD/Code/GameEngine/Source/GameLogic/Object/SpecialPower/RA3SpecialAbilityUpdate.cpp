@@ -341,6 +341,19 @@ static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModule
 			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + d->m_replaceUnpackTime : now);
 }
 
+/** OpenCNC (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3: the
+	trace's 1215 / 1220 / 1223; 7C6690's machine code, E2) GGC_RA3_ASSEMBLE_BUSY_OLD: AssembleStructure (the Soviet combat engineer's
+	bunker) puts its building up and is over in that frame (773E10 twice: finish, giveCommandBack), its unit TEMPORARILY_BUSY (7AE860(8,
+	now + frames) with BusyDuringAssembly: ra3StartFreeze, our stand-in for that disabled type: a command meanwhile kept in the one slot,
+	the last one wins, given at the deadline's AI update, 7DA0D9; t50e: 1215's three moves kept, the last one given at +150) and
+	ModelConditionsOnAssembly timed for the same frames (734FC0: setTimedCondition). =1: the HEAD's (the ability waits in STATE_ASSEMBLE
+	till the building is finished, its unit HELD and idle meanwhile, then given its command back) */
+static Bool assembleBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_BUSY_OLD")); }
+/** OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10 = R50B-16 / R50B-17, E2: 7DB8D0 puts 162 on before any
+	room test, 784C90 takes it off at the ability's end) GGC_RA3_REPLACE_NOROOM_UNPACK_OLD: a no-room trigger (REPLACE_STRUCT_GATE) puts
+	UNPACKING on its unit too, off at our end in the same update (STAND-IN: the original's end after a no-room trigger, E0). =1: none */
+static Bool replaceNoRoomUnpackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_UNPACK_OLD")); }
+
 /// OpenCNC (rules 4, S-A1b) see setReexecDelay
 Bool RA3SpecialAbilityUpdate::s_reexecDelay = FALSE;
 
@@ -899,8 +912,27 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				if (logAbility())
 					fprintf(stderr, "[ra3ability] frame %u %s: nothing (the original's: no announcer)\n", now,
 						obj->getTemplate()->getName().str());
+				// OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10 = R50B-16, E2: 7DB8D0 puts 162 UNPACKING on
+				// its unit at 7DB903, before the room test, room or not) on now. GGC_RA3_REPLACE_NOROOM_UNPACK_OLD=1: not, as before
+				const Bool ra3Unpack162 = replaceNoRoomUnpackOn();
+				if (ra3Unpack162)
+				{
+					RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
+					if (logAbility())
+						fprintf(stderr, "[ra3ability] frame %u %s: UNPACKING on (its trigger, before the room test)\n", now,
+							obj->getTemplate()->getName().str());
+				}
 				finish();
 				replaceTriggerBusy(obj, d, now, FALSE);
+				// OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10, E2) 784C90's clear of 162 at the end (ours:
+				// this update, STAND-IN). Its 6EB220 there (+0xC9 == 0, its 2nd argument 0, +0x9D 0) is the announcer, not a reload (6EB220's
+				// machine code: TheEva [CDB744], event 0x17, the local player's): with what our no-room end compares to E0, not played here
+				if (ra3Unpack162)
+				{
+					RA3WeaponStatuses::set(obj, "UNPACKING", FALSE);
+					if (logAbility())
+						fprintf(stderr, "[ra3ability] frame %u %s: UNPACKING off at the end (no room)\n", now, obj->getTemplate()->getName().str());
+				}
 				return UPDATE_SLEEP_FOREVER;
 			}
 			// (R6.10 (3)) the announcer: not here (its EvaEventArray: the nanocores, the MCVs)
@@ -1050,6 +1082,39 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// (R6.4 (3)) the building it puts up: there under construction, it busy till it is finished
 		if (!d->m_assemble.empty())
 		{
+			// OpenCNC (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3:
+			// 1215 at 18541 put the bunker up, TEMPORARILY_BUSY to 18691 (+150), its moves at 18566 / 18571 / 18576 kept, the last one given
+			// at 18691 by 7DA0D9; 7C6690 7C681E-7C690B, E2: frames = trunc(trunc(NewObjectAssemblyTime) x 15 x [CD8CE4]+0x1BC), 7AE860(8,
+			// now + frames) only with BusyDuringAssembly, 734FC0(ModelConditionsOnAssembly, frames) whatever, then 7BBFD0, whose 773E10 ends
+			// the ability in this frame) the building put up (as before: UNDER_CONSTRUCTION for AssemblyTime, ASSEMBLE_FULLHP), its unit
+			// frozen till now + AssemblyTime (ra3StartFreeze: no disabled bit, commands kept; its goal claimed where it stands), the condition
+			// timed, the ability over now: finish's idle and giveCommandBack's command go into the slot (frozen), given at the deadline.
+			// STAND-INs: AssemblyTime our ms rounded up (the data's 10 s: 150, as the original's), the global taken as 1; the frozen time not
+			// saved (ra3StartFreeze's). BUILD_VARIATION_ONE (the data's condition) is no name of ours: nothing set, as before.
+			// GGC_RA3_ASSEMBLE_BUSY_OLD=1: STATE_ASSEMBLE, HELD till finished (below)
+			if (assembleBusyOn())
+			{
+				Object *built = assemble();
+				if (!built)
+				{
+					finish();
+					return UPDATE_SLEEP_FOREVER;
+				}
+				const UnsignedInt frames = d->m_assemblyTime;
+				if (d->m_busyDuringAssembly && frames > 0)
+					if (AIUpdateInterface *ai = obj->getAI())
+						ai->ra3StartFreeze(now + frames);
+				const Int cond = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_assemblyCondition.str());
+				if (cond >= 0 && frames > 0)
+					RA3WeaponStatuses::setTimedCondition(obj, cond, now + frames);
+				if (logAbility())
+					fprintf(stderr, "[ra3ability] frame %u %s: %s (id %u) put up; the ability over, its unit %s till %u\n", now,
+						obj->getTemplate()->getName().str(), d->m_assemble.front().str(), (unsigned)built->getID(),
+						d->m_busyDuringAssembly && frames > 0 ? "TEMPORARILY_BUSY (frozen)" : "free", now + frames);
+				finish();
+				giveCommandBack();
+				return UPDATE_SLEEP_FOREVER;
+			}
 			Object *b = assemble();
 			if (!b)
 			{
