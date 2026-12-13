@@ -763,6 +763,9 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 	// OpenCNC (rules 4, E178 12-07, SHD-21 / R48-02 mag48: 723A10's interface slot 8 puts the shot's own update to sleep for good, E1) a
 	// shot a black hole armor pulls goes off only on the armor's owner or when let go: the ground (our stand-in physics) lets it through;
 	// objects as before (TheCollisionManager's, E0). GGC_RA3_MAGNET_PULL_OLD=1: as before
+	// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-07 = r50_result_B R50B-8, 6FC92C-6FC973, E2; BaseProjectile.xml's KindOf
+	// NO_COLLIDE, every projectile's, E2) the original's collision manager pairs no projectile, drawn or not; ours neither
+	// (PartitionData::collidesWith skips NO_COLLIDE): "objects as before" brings none, the original's (the comment only)
 	if( other == nullptr && m_ra3Captured && m_ra3Magnetized && RA3MagneticEffectUpdate::ra3PullOn() )
 		return true;
 
@@ -780,6 +783,9 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 	// MoveToGround's 7D3BE0; ProjectileUpdate goes off by its machine only, as a falling bomb's, t24 E3) a straight shot flying its line:
 	// the ground and everything else let it through. STAND-IN (the coordinator 12-08, E211-MAGCOL: E0) one a black hole armor pulls
 	// (m_ra3Captured) collides as before (the HEAD's: the ground let through above, objects set it off)
+	// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-07 = R50B-8, E2: a NO_COLLIDE projectile, drawn or not, is paired with
+	// nothing) a drawn one hits nothing here either: no object reaches it (PartitionData::collidesWith), the ground let through above:
+	// the original's, no longer a STAND-IN (the comment only)
 	if( m_ra3LineFlying && !m_ra3Captured )
 		return true;
 
@@ -1268,6 +1274,9 @@ void DumbProjectileBehavior::ra3ShieldGoOff( const Coord3D &at, ObjectID shieldO
 	Minimum..MaximumPullVelocity; the pull short of the owner: moved by it along the slerp from toward the owner to v's way by ratio
 	(cos 5 degrees and more: a normalized lerp); else put on the owner and off (interface slot 3: 6DAB90 / 7C3640). Not stepped by its
 	own fall then (a falling bomb's tests not run: its machine asleep, E1) */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: t50a b-3 = r50_t50a_result_B R50TB-6, E3 + E2 723A18-723A2D: six Kirov bombs born
+// at b, swept at b + 1 and not pulled (birth + 2 > now), each fell its own step, pulled at b + 2) birth + 2 the original's (ours: the
+// launch, its birth): E1 -> E3 (the comment only). The frame's order (the black hole before the shell's own update): ours not checked
 //-------------------------------------------------------------------------------------------------
 Int DumbProjectileBehavior::ra3MagnetPull( const Object *armor, Real minPull, Real maxPull )
 {

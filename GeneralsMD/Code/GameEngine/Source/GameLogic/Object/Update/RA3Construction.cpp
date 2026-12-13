@@ -799,6 +799,10 @@ Bool blockedArea(const RA3BuildabilityModuleData::Area &a)
 /// 9-6: GameLogic's ra3LoadedFromMap; the original's way for a map building, 4F6490, is E0: R48C-20, round 49; only the ore nodes
 /// have such an area); its cells worked out when asked (the original's at its registration: the same ground unless a
 /// building flattened it since)
+/// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-12 = r50_result_D R50D-4, E2 + E1: a building with a StructureUnpackUpdate
+/// registers its BLOCKED areas at its unpack's finish, 6F71C0 -> 4F6880, whatever 134, STRUCTURE or CLEARED_BY_BUILD; 4F6490, 134 only,
+/// is for one without; the data's only BLOCKED area BaseOreNode's, a STRUCTURE with one, not CLEARED_BY_BUILD, E2) LOADED_FROM_MAP not
+/// looked at: the original's, no longer a STAND-IN (the comment only)
 Bool blocksCells(const Object *o)
 {
 	return !o->isEffectivelyDead() && o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_CLEARED_BY_BUILD) &&
@@ -2449,6 +2453,8 @@ static Bool ra3UnpackFullHpAllOn()
 /// OpenCNC (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-8, E1: 7C6690 -> 7694F0 makes the bunker by Object_create, no
 /// health written, not UNDER_CONSTRUCTION) the bunker an AssembleStructure ability puts up unpacks at its full health (RA3_FULLHP_ASSEMBLE).
 /// GGC_RA3_ASSEMBLE_FULLHP_OLD=1: from 1 up, as before
+/// (E249 12-13, the third cycle's group 2 no. 20 L9: t50e W-b = r50_trace_result-cont R50T-13, the user's screen recording, E3: the
+/// bunker full as it comes up, no one let in while it is built) E1 -> E3 (the comment only)
 static Bool ra3AssembleFullHpOn()
 {
 	if (!Pathfinder::ra3Rules4Game())
@@ -2460,6 +2466,8 @@ static Bool ra3AssembleFullHpOn()
 /// OpenCNC (rules 4, E218 12-08, 10'-c; R47B-8 / R48C-27, E1: the pieces go by the yard's placement 7CE3C0 -> 7AB840, whose 15 callees
 /// write no health; the coordinator 12-08: in, not waiting for E3) the wall pieces a yard puts down along a line unpack at their full
 /// health (RA3_FULLHP_WALL). GGC_RA3_WALL_FULLHP_OLD=1: from 1 up, as before
+/// (E249 12-13, the third cycle's group 2 no. 20 L9: the user 12-11, test28-1-wa.mp4, R50T-14's question, E3: the wall pieces full as
+/// they are put down) E1 -> E3 (the comment only)
 static Bool ra3WallFullHpOn()
 {
 	if (!Pathfinder::ra3Rules4Game())

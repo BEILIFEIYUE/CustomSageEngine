@@ -266,6 +266,10 @@ void RA3MagneticEffectUpdate::ra3SetDrawn(Object *o, Bool on)
 	target, which it fires at, 759DF0 / 7AD3C0): its target is the current weapon's turret's (else the AI's); the AI's and the turret's
 	targets, the order, the range and aim tests stay; its shots go to the armor's owner (turnedToSet: Object::fireCurrentWeapon). E178
 	cal e178cal: a Kirov whose AI target was made the owner hovered over its order's target without bombing */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-35 = r50_result_B R50B-20, 75A5D0 (75A5EB-75A679), E2: the mark's only reader,
+// at the shot: the shot's target object and point made the owner's, the range not looked at, a shot at the ground not turned) the shots
+// turned, the AI's and the turret's targets left: the original's (SHD-17), no longer a STAND-IN (the comment only); which target
+// 757060 tests (the weapon slot's; ours the turret's, else the AI's) stays one
 //-------------------------------------------------------------------------------------------------
 Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 {
@@ -467,6 +471,9 @@ Bool RA3MagneticEffectUpdate::ra3Negate(Object *victim, const DamageInfo *damage
 	round 48 mag48 3-4, E1) the kept ones' distance not measured: a unit drawn and gone out of Radius stays turned till it has no target
 	(7AB520 measures only the new ones, r48_result_A-cont 7-4); a unit with no target is let go and drawn again the frame after,
 	MAGNETIZED every other frame (SHD-20, 7-5) */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: R49-20 (4) = r49_result_B R49B-20, E1: 7B9C60 takes only the not drawn, 7AB520
+// lets one go whose 757060 finds no target (7AB430)) SHD-20's every other frame read in the original's code, no longer only inferred
+// (the comment only); t50a b has no unit without a target (R50TB-12)
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
 {

@@ -314,6 +314,11 @@ static bool logAbility()
 	(the MCVs' 2 s outlast their stage; the cores' 0 do not); finish (784C90) takes 162 off. STAND-IN: the time our frames
 	(ReplaceUnpackTime, rounded up; the original's trunc(x [CD8CE4]+0x1BC x 15), the global not known: 1); none on a unit replaced at
 	once. Not built: 7191D0, the weapon slots' vt+76, AI+0x449 */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: t50e W-c = r50_trace_result-cont R50T-15, E3: the MCVs (NewObjectUnpackTime 2 s)
+// took 3-4 move orders in their stage and unpacked at +19 / +19 / +16; the Empire power plant's seed (none) stopped at the order's
+// frame, 784C90) REPLACE_TRIGGER_BUSY's way E1 -> E3 (the comment only). Correction (R50-24 = r50_result_D R50D-28, E2): "the weapon
+// slots' vt+76" is 717A60 inlined for the 7 production queues (C3F8C8+0x4C = 6DA9A0 cancel and refund), made by E238
+// (PACK_REFUND_TRIGGER); the time's global (E218-BUSYMUL) still E0
 //-------------------------------------------------------------------------------------------------
 static Bool replaceStructGateOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_STRUCT_GATE_OLD")); }
 static Bool replaceTriggerBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_TRIGGER_BUSY_OLD")); }

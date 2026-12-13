@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · L9 转正和拆行（E249 L9，施工次序第三轮第二组 20 号；R49 六节、R50 各篇、t50a / t50e、D0）：二十来处替身注释写上原版证据，来袭警告一行库期望按开关拆
+- **起因**：第 49 / 50 轮和 test28 两段 trace 把一批替身（STAND-IN）坐实成"我们 = 原版"，或把 E1 规则升到 E3，但源码注释还写着 STAND-IN / E0 / "只有推断"；另有三组库红行（ai_demolish_wall 165 / 166、ai_combat_assign 42、ai_inform_target 31）方向已证实往原版，协调方批代批拆行（42 有条件），标定只有 31 满足"单开关隔离"。第二组最后一包，放在 E247 / E248 之后（注释散在它们改的文件里）。
+- **核对后划掉**（前面的包已做）：getLastNode（E244）、PREATTACK_ROF（E240）、DISABLED_CMD_KEEP 死了不存（E226）、BOMBARD_DRAW 首等 / AIM_HIGH（E228）、PER_TARGET 点支（E221）、GameLogic.cpp 559 的 blocksCells 注释（E248）；LOS_CACHE 的 maxAge 4（E242 已施工，本包只清旧注释）。
+- **改动**（只改注释，没有开关；16 个文件 +81 −0，全是插入的注释行，旧注释原样留着（E226 / E228 的写法）；每个文件去掉注释后的代码 = HEAD（tools/nocomment.py）；不加模块、无内存池类、存档不变）：
+  - 转正（"no longer a STAND-IN"）：ASSIST_EXACT 下一条命令前不取回（R49B-12、R49T-9）、AimWeapon 出生下一帧首查（R49B-8）、SPAWN_KILL 调用方（R50B-1、R50TC-7）、MAGCOL 被拉弹体什么都不撞（R50B-8）、SHD-17 对罩主人开火不看射程（R50B-20）、护盾"起点在罩里不接"（R50TB-21）、blocksCells 不看 LOADED_FROM_MAP（R50D-4）。
+  - 证据升级：受击转身和狗咬情形（t50a e-1 / e-2，E1 → E3）、HeightDie 判死帧仍是空中目标（R50B-4 / R50T-8，关 E213-HD-AIRBORNE）、REINVIS f + 8（R50TB-5）、SHD-20 隔帧（R49B-20，推断 → 读码）、出生 + 2（R50TB-6）、碉堡 / 墙段满血（用户录屏）、STRAFE_CHOOSER（R50T-23）、REPLACE_TRIGGER_BUSY（R50T-15）、阿库拉海面步子（R50TC-9；子开关保留）、E216-WRECK（R50TC-2）。
+  - 只补说明：视线缓存 E242 已做（两处旧注释 + E242-D7）、NEAR-ENTER 原版是碰撞进门（我们仍替身）、PER_TARGET 按整组累加（新 STAND-IN，E221-PT-SET 另包）、722E40 / "7 个武器槽 vt+76"两处误名订正。
+- **STAND-IN**：本包不新增行为；仍是替身的见 decisions_phaseA 二（NEAR-ENTER、出生 + 2 同帧次序 E249-D1、护盾半径、选靶查询序、E218-BUSYMUL、槽锁、PT-SET、DEATH_EXTRA_7）。
+- **原版怪处**：无新的。
+- **新场景**：无。
+- **库期望**（代批）：ai_inform_target 31 按 GGC_RA3_FIRE_ROUND_OLD 拆（新：incoming 60 > 59；D0 d = a + 1 = 原版 r + 1；d 新行绿、FIRE_ROUND_OLD=1 旧行绿）。**没拆**：ai_demolish_wall 165 / 166、ai_combat_assign 42——GGC_RA3_UNIT_LOS_SHOT_OLD=1 下 HEAD 的旧行也不成立了（yd 6900 时 59.94 %、7500 时还活；k2 0.00），单开关隔离不了，留红交协调方（E249-D4）。
+- **标定** e249zk1（HEAD 4d8ea1717 + 本包，h = e248hg1）：编译过（196 个文件，无新警告）；规则 3 g3 128 个 0 差；回放（将军 5 个 + m2n / m3n / m3b）0 差；ax 528 d CRC 0 变、红行只少了拆掉的 31；g4 d CRC 0 变。
+- **冒烟** e249zg1（HEAD 4d8ea1717 + 本包，h 用 e248hg1；只改注释 + 拆行，无开关，不跑 o 档）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；ax 528、g4 128、电脑 21 局、br 13 局 CRC 全不变；ai_inform_target 31 转绿（拆行代批），无新红；加载日志 0 新错误。
+- **留下**：E249-D1（出生 + 2 同帧次序，本地日志）、E249-D2（只插不删的写法）、E249-D3 / D4（ai_combat_assign 42、ai_demolish_wall 165 / 166 单开关拆不成，留红）；文档订正四条交分析会话（r49 奇点"每 3 帧"、722E40、"7FDA80 停火检查"、t48w 744839 标题）。
+
 ### 红警 3 · 受击 until 那帧、狗咬分两段、玩家超武完工起充能（E248 HBP，施工次序第三轮第二组 18 号（二）；t50a e-1 / e-2、R50-12、E246 D1）：until 那帧再挨打不再反应；狗一扑出去被咬者就挨 1.0、停下转身，落地当场咬死；玩家盖的超武从完工那刻开始充能
 - **起因**：E246 D1 本地诊断（diag/e246/D1_result.md 四 / 五 / 八，我们 E3）三处离原版：① 受击反应模块醒来先把 until 清 0，同帧的伤害又触发反应（原版 t50a e-1：until 那帧挨打不反应，每帧挨打间隔 31，我们 30）；② 狗咬：72 起跳、75 落地，整把武器又按距离 / WeaponSpeed 推迟 3 帧，78 帧 1.0、反应、200、死一起来（原版 t50a e-2：开火帧先 1.0 + 反应 + 停下转身，F+3 弹头，F+4 死）；③ 玩家盖的铁幕、超时空技能的可用帧一直是 0，造好就能用（构造时在建跳过起充能，红警数据没有 SpecialPowerCreate；原版 R50-12：完工那刻 775270 → 6FB280 → 737EE0 → 720300）。
 - **本包自己核的**：重读 D1 bite_d 日志：狗 75 帧 HELD 灭（落地 = F+3，正好是原版第二下 HIT 的 31260），78 才结算 → D1 说的"落地帧差约 2 帧（E0）"实为 WeaponSpeed 125 的推迟（11.4 / (125 / 30) → 3 帧），成因 E3。SDK 数据普查所有 ProjectileSelf 武器（红警 3 / 起义时刻）：弹头之外还有别的 nugget 的只有狗咬和恐怖机器人扑步兵；放超武的库场景只有 game_allies / game_soviet，都先 charge 再用。

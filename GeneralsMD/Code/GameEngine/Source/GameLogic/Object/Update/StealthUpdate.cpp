@@ -224,6 +224,8 @@ Bool StealthUpdate::ra3ReinvisOn() const
 /** (R41C-7) seen at this frame f (4DC260: only when it turns visible): not stealthed again before f + 1 + (Int)(G x 15 x
 	* ReinvisibilityDelay) (0.5 s: f + 8; 4D8AF0 / 4E6AF0 put f + 7 and 4E33C0 still sees 99 / 100 then; G, the game's speed:
 	* STAND-IN 1; truncated as the original's, not a duration rounded up) */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: t50a r = r50_t50a_result_B R50TB-5, E3: the record = the frame it turned visible +
+// 7, stealthed again from f + 8; ra3ReinvisOn's E233 note) the rule E3 (the comment only); G: only 1 is played
 //-------------------------------------------------------------------------------------------------
 void StealthUpdate::ra3NoteSeen()
 {

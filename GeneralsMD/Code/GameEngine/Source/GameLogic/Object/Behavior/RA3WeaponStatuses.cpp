@@ -556,6 +556,8 @@ void RA3WeaponStatuses::onObjectCreated()
 		chargeReset(getObject());
 	// OpenCNC (rules 4, E148 12-05, 4C) an initiator's update runs every frame (7C4400 returns 1 on every path)
 	// OpenCNC (rules 4, E201 12-07, 8b-2 AIM_WEAPON) an AimWeapon looks from the next frame (STAND-IN: the original's first look E0)
+	// (E249 12-13, the third cycle's group 2 no. 20 L9: R49-15 (2) = r49_result_B R49B-8, 7DFC60, E1: the constructor's wake now + 1)
+	// the first look the next frame is the original's: no longer a STAND-IN (the comment only); its place in the frame still E0
 	if (getRA3WeaponStatusesModuleData()->m_ra3Aim && ra3AimWeaponOn())
 	{
 		m_ra3AimDue = TheGameLogic->getFrame() + 1;
@@ -921,6 +923,10 @@ Bool RA3WeaponStatuses::assistStart(Object *responder, Object *initiator)
 	// (endAttack -> assistStop) clearing the status, the id and its target, so it is "assisting" without them (STAND-IN: its new attack
 	// does not take the initiator back, AIUpdateInterface::ra3NoteAssistDropped; why the original's does not fire: E0, R47T-11). The slot
 	// lock kept (STAND-IN: not in 7C34D0; it picks our charging weapon); the command ours (C-7). GGC_RA3_ASSIST_EXACT_OLD=1: as before
+	// (E249 12-13, the third cycle's group 2 no. 20 L9: R49-16 = r49_result_B R49B-12, E1 + E2: the original's attack state (7FBC90) takes
+	// its machine's target and writes no slot record back, only a command's entry (717480) does, so its slots have no target till the
+	// next command: why it does not fire; R49T-9, E3: no 717480 till f10039's order, 7FBC90 0 times) the first STAND-IN above (the
+	// initiator not taken back) is the original's, no longer a STAND-IN (the comment only); the slot lock's stays
 	if (ra3AssistExactOn())
 	{
 		if (responder->isEffectivelyDead() || ai == nullptr)

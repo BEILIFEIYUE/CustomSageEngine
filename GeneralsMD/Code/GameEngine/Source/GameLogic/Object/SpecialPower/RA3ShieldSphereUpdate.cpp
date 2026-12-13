@@ -397,6 +397,9 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 	ally's through (ALLOW_ALLIES_PROJECTTILE_GOTHROUGH; KindOf ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES not read: one object), is put
 	where it went in and goes off there. STAND-IN: the sphere's middle the owner's position (no PositionOffset), its radius ours
 	(getRadius), a step that starts inside not caught (6F5930's case not read); used by the falling bombs only (DumbProjectileBehavior) */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: t50a s = r50_t50a_result_B R50TB-21, E3: the shield on in its frame; 1379, inside
+// the sphere as it went up, not caught, 1380-1384 caught) a step that starts inside not caught: the original's, no longer a STAND-IN
+// (the comment only); the middle and the radius still are (the radius' rule E0)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit)
 {

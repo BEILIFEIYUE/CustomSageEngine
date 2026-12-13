@@ -847,6 +847,10 @@ public:
 	void ra3WakeNow();	///< (E202) its update runs the next frame it may (Weapon::ra3MarkTargetLost)
 	/// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9..-11, 72AD40's 717480(responder, 0), E2 + E3) the not-enemy target an
 	/// assist's stop cleared: its attack root does not take it back as the AI's target (weaponSetFire) till its next command (STAND-IN)
+	/// (E249 12-13, the third cycle's group 2 no. 20 L9: R49-16 = r49_result_B R49B-12, 72AD40 / 7FBC90, E1 + E2: an attack state takes
+	/// its machine's target and writes no slot record back, only a command's entry does (717480's callers); t26 = r49_trace_result
+	/// R49T-9, E3: after the self-cancel no 717480 till the player's order, the infantry stood uncharged) the original's: no longer a
+	/// STAND-IN (the comment only)
 	void ra3NoteAssistDropped( ObjectID id ) { m_ra3AssistDropped = id; }
 	Bool ra3AssistDropped( const Object *victim ) const;
 	/// (10D) rules 4 and GGC_RA3_FIRING_STATUS_OLD not 1

@@ -1782,6 +1782,9 @@ void Object::fireCurrentWeapon(Object *target, Bool ra3NoRange)
 	// range and aim tests stay theirs, the shot at the owner fired whatever the range (STAND-IN: claude_docs/pkg_shield_1206.md 6;
 	// E178 cal e178cal: a Kirov whose AI target was made the owner hovered over its order's target without bombing; cal e178ca3: its
 	// bomb at the owner 120 away, out of its 5, not fired). GGC_RA3_MAGNET_PULL_OLD=1: never
+	// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-35 = r50_result_B R50B-20, 75A5D0, E2: +0x3C's only reader, at the shot
+	// (790D80), the shot's target and point made the owner's, no range looked at) the shot at the owner whatever the range: the
+	// original's (SHD-17), no longer a STAND-IN (the comment only); 757060's mark is not the target the slot fires at (above)
 	// OpenCNC (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: 75A460, E2) the mark held till the weapon's Ready
 	// entry, let go there unless it is MAGNETIZED or its target IN_SHIELD_SPHERE (RA3MagneticEffectUpdate::ra3StickyReadyCheck: the entry
 	// found at this shot, STAND-IN). GGC_RA3_MAGNET_STICKY_OLD=1: nothing (the HEAD's "this frame or the last")

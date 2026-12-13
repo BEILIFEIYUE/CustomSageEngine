@@ -2318,6 +2318,9 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 		// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9..-11, E2 + E3) a not-enemy target an assist's stop cleared (72AD40's
 		// 717480(responder, 0)) is not taken back from the goal: the responder stays in its attack without a target, not charging, till its
 		// next command (STAND-IN for 837E90's choice, which takes no ally). GGC_RA3_ASSIST_EXACT_OLD=1: never set
+		// (E249 12-13, the third cycle's group 2 no. 20 L9: R49B-12, 72AD40 / 7FBC90, E1 + E2: the slots' record is written by a command's
+		// entry only; R49T-9, t26 f9819 / 9948, E3: none till the player's order) not taken back till the next command: the original's,
+		// no longer a STAND-IN (the comment only)
 		if ( ai->getCurrentVictim() == nullptr && ai->ra3AssistDropped( victim ) )
 			return;
 		if ( ai->getCurrentVictim() == nullptr )
@@ -5431,6 +5434,9 @@ Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *we
 	// 719630: an armed owner does not test the terrain there (6F7ED0), 6A3DB0 asks 69FED0 (attackViewBlocker: the terrain at
 	// 719D10's ends, the cells) from its position to the target's; 7195A0's skip never takes a weapon with the flag; 6DD370's cache
 	// (maxAge 0 here) not made. =1: the terrain only, as before
+	// (E249 12-13, the third cycle's group 2 no. 20 L9: E242-D7) since E242 (LOS_CACHE) the cache is made at the callers
+	// (lineOfSightCached: 759DF0 maxAge 4, 81C350 0; 81C350's 0 is the cache with maxAge 0, not "no cache": R49-19 = r49_result_B
+	// R49B-15, 6DD370, E1 + E2)
 	if ( unitLosNew() )
 	{
 		if ( weapon == nullptr || target == nullptr || !weapon->getTemplate()->isRA3LineOfSightFlag() )
@@ -5505,6 +5511,8 @@ Bool lineOfSightCached( const Object *obj, const Object *target, const Weapon *w
 /// apart, else 719630's terrain and 69FED0's cells: attackViewBlocker); not clear -> 759DF0 0 -> no fire request this frame. A place
 /// target is not asked. STAND-IN: 6DD370's two-slot cache (owner +0x23C, maxAge 4 here) not made: the view at each request (R47T3-6,
 /// E3: in a fight a maxAge-0 caller refreshes it every frame; which one E0, round 49). TRUE: the request is not given
+/// (E249 12-13, the third cycle's group 2 no. 20 L9: R49-19 = r49_result_B R49B-15, E1 + E2; [CE5884] = trunc(0.3 x 15 x G) = 4,
+/// 759F83, E2) the cache's STAND-IN above: made since E242 (LOS_CACHE, below), its maxAge 4 the original's (the comment only)
 Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapon )
 {
 	if ( obj == nullptr || victim == nullptr || weapon == nullptr || !losShotNew() )
@@ -6968,6 +6976,9 @@ extern const SageFsm::MachineDef ENTER54_WAIT_MACHINE;
 /// e216hc4: a Hammer tank 25.7 / 31, a Sickle 30.5, a Terror Drone 26 / 27.7 from the crane's box (its radius 5: + 2 cells left it
 /// out, hence at least 3 cells); only a straight run into it collided). Asked where 15's child fails (its move ended short:
 /// RA3EnterGoalState::update) and in 2000 (RA3CanEnterState)
+/// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-09 = r50_result_B R50B-15, 751460, E2; t50a c = r50_t50a_result_C R50TC-4,
+/// E3: the original's vehicle goes in by collision, 6FD190 -> 751460 -> 750090 -> 7D37F0 in one frame, its AI's enter goal the crane)
+/// the original's way known, not ours: still a STAND-IN (E216-NEAR-ENTER; how it drives close enough to touch E0)
 static Bool ra3NearFootprint( const Object *obj, const Object *goal )
 {
 	const GeometryInfo &g = goal->getGeometryInfo();

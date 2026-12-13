@@ -1392,6 +1392,9 @@ static Bool ra3LocomotorForbidden(const Object *obj, const LocomotorTemplate *lt
 	the move (7D9F10: 73AEA0 before 7215B0), the move or not (waiting for a path, thrown or lifted). Else Zero Hour's limit
 	(INT_MAX where the importer wrote none: the ground and water locomotors), after the move in doLocomotor, as before.
 	Not done: the lift's own status 7 at once (7CDEB0, r42_result_C two-Q3) */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-05 = r50_result_B R50B-4, 73AEA0, E2: this step for step; t50e BB =
+// r50_trace_result R50T-8, E3: a balloon AIRBORNE_TARGET from its second frame to its HeightDie, its death the falling bomb's and the
+// rising balloon's, never the warhead's: E213-HD-AIRBORNE) E1 -> E2 / E3 (the comment only)
 static void ra3AirborneTargetStep(Object *obj, Locomotor *loco)
 {
 	const LocomotorTemplate *ra3Tmpl = loco->getLocomotorTemplate();
@@ -2390,6 +2393,9 @@ UpdateSleepTime AIUpdateInterface::update()
 		// no "the move done, the goal cleared") the angle kept here is the original's result: no longer a STAND-IN (the comment only). Still
 		// E1 only (R49B-3, a prediction; the recording's segment E): a command 5 kept while disabled (a dog's bite) and given back later
 		// clears the original's angle (70D440); ours keeps it
+		// (E249 12-13, the third cycle's group 2 no. 20 L9: t50a e-2 = r50_t50a_result_B 3-2, E3: a bitten conscript is not disabled (the
+		// dog is), it stops and turns at once: no command 5 kept, so that case does not come; t50a e-1 = R50TB-14, E3: the turn from F+1's
+		// AI update, 45 degrees a frame, as hit_react's) E1 -> E3 (the comment only)
 
 		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
 

@@ -2475,6 +2475,9 @@ void RA3StrafeAreaUpdate::ra3Attack(const WeaponTemplate *w)
 	* UseTargetChooser (Options bit 1) the first object within 1.0 of the place (+120: m_center; CIRCLE: its bounding circle in XY), not
 	* itself, that has a chooser (RA3StrafeChooser) that gives one: that one's place now (`victim` it) or a point; none gives: `at`
 	* unchanged. Without the option: `at` unchanged. STAND-IN: the query's order (the partition's) */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: t50e fs = r50_trace_result-cont R50T-23, E3: 3 vehicles and 2 infantry: a table of
+// 3 (no infantry), given 1 / 2 / 3 / 1 / 2 in the order the planes come; one vehicle: the first two at it (its place then), the last
+// three random points within 50) the chooser's way (R48B-4, E1) E3 (the comment only); the query's order above still a STAND-IN
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::ra3SeedChoice(Coord3D &at, Object *&victim)
 {

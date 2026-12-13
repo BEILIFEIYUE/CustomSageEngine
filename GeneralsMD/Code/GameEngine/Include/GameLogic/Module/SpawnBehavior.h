@@ -172,6 +172,9 @@ public:
 	/// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: R48B-3 3; 7A3060, the module's slot 10, E1) another player has it: with
 	/// KillSpawnsOnCaptured each living slave killed and its spawning on (the new player's come as they are due). STAND-IN: the caller
 	/// of the slot (vt+0x28) E0: ours is Object::onCapture's module loop, and only when the player changes
+	/// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-04 = r50_result_B R50B-1, E2: 779710 Object::onCapture calls each module's
+	/// slot 10 (vt+0x28), its one caller setTeam 78DBB0; t50a c+-4 = R50TC-7, E3: 7AEDB0 -> 779710 -> 7A3060 kills the slaves in the
+	/// list's order in the capture's frame) the caller the original's: no longer a STAND-IN (the comment only)
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	// damage methods

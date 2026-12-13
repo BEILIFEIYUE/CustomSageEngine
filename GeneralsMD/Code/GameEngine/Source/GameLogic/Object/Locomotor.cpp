@@ -2839,6 +2839,9 @@ Bool Locomotor::ra3SeaStepOn() const
 		return FALSE;
 	// (E210, the coordinator 12-08) GGC_RA3_SEA_Z744_AKULA_OLD=1: the locomotors without EasingTakeOffAndLanding (the Akula's and the
 	// Yari's, every set: E1 + E2 only, no recording) as the HEAD's; the Sea-Wing's (with it: t33c E, E3) not touched
+	// (E249 12-13, the third cycle's group 2 no. 20 L9: t50a sz = r50_t50a_result_C R50TC-9, E3: the Akula 1513 leaving its factory
+	// (what is left) / 30 a frame, attacking +1.5 a frame halved within 1, stopping at -9.0; our ra3SeaStepOf against it 825 steps,
+	// 0 diff) the new way the original's: E1 + E2 -> E3 (the comment only); the sub-switch kept (taking it away is code, not here)
 	return !(m_template->m_ra3SeaStepEasing < 0.0f && LogicPhysics::seaZ744AkulaOld());
 }
 

@@ -28,7 +28,11 @@ faction: Japan Allies
 36: ifr4new GGC_RA3_UNIT_LOS_OLD expect tt incoming 60 < 1
 44: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
 36: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
-40: expect tt incoming 60 < 1
+# (E249 12-13, L9: D0 = diag/e223/D0_result.md 2, E3 ours: g1 aimed from logic 10, in range at 21 = a, fires at 22 = a + 1, as the
+# original's r + 1 (R49-02, t50a f-5 = R50TA-4, E3)) with GGC_RA3_FIRE_ROUND_OLD unset tt is warned at logic 22 (this line's frame);
+# =1: the turret runs before the move, g1 in range at 22, fires at 23: the HEAD's line
+40: ifr4old GGC_RA3_FIRE_ROUND_OLD expect tt incoming 60 < 1
+40: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59   # (E249: D0, fired at 22 = a + 1)
 40: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
 40: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
 50: expect tt tracked 60 < 1

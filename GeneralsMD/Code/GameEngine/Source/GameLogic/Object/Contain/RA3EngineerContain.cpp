@@ -623,6 +623,9 @@ void RA3SlaughterContain::addToContain( Object *obj )
 	* sound, no income count); the building gains ceil(back) experience when it takes any (6FA360 -> 743920). Then (no squad member: none in
 	* Red Alert 3) the SlaughterFX at the building's place, the kill (79EA50(UNRESISTABLE, SLAUGHTERED); DEATH_EXTRA_7 stands in) and
 	* destroyObject (4EE150). Lua event 14, 86A860, the score book (84DF90) and the drawable's flag: not built */
+// (E249 12-13, the third cycle's group 2 no. 20 L9: t50a c = r50_t50a_result_C R50TC-2, E3 + E2: the original's kill is death 18
+// SLAUGHTERED (Death.xsd's order), the vehicle's death modules go off: E216-WRECK) as ours; DEATH_EXTRA_7 still stands in for it (no
+// data names SLAUGHTERED)
 //-------------------------------------------------------------------------------------------------
 void RA3SlaughterContain::slaughter( Object *obj )
 {

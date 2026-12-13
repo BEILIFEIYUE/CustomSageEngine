@@ -4687,6 +4687,8 @@ Bool Weapon::privateFireWeapon(
 		// PRE_FIRE point and the shot 790D80, E1) the FiringDuration drawn before the shot's own draws: its own weapon set's weapon (one
 		// with a state machine, 722E40's), Red Alert 3's times, not a projectile's detonation; after another target's / PRE_SHOT's point
 		// (75A070 / 7AD3E0: before the Fire is entered). GGC_RA3_WEAPON_DRAW_ENTER_OLD=1: after the shot, as before
+		// (E249 12-13, the third cycle's group 2 no. 20 L9: a correction, the R49 overview 9) "722E40's" above: 722E40 is
+		// ClusterBombUpdate's weapon construct, not the weapon set's; the set's hard-point slots are 78B830's (the reading unchanged)
 		const Bool ra3DrawEarly = !isProjectileDetonation && m_template->hasRA3Times() && ra3DrawEnterOn() &&
 			sourceObj->getWeaponInWeaponSlot(m_wslot) == this;
 		Int ra3FiringEarly = -1;
@@ -5600,6 +5602,9 @@ Bool Weapon::ra3WantsPreFire( const Object *victim ) const
 			// the unit began aiming (a reload keeps that; leaving the aiming clears it), Ready or not. PER_POSITION (717AD0):
 			// the original writes no new time (equal shooter position: 0; another: the field as it was, 0 in the usual run of
 			// things): it does not aim
+			// (E249 12-13, the third cycle's group 2 no. 20 L9: r50_result_D R50D-59, 711A80 -> 6F8A80 x 6, E2) "its hardpoints":
+			// the original sums the records of the weapon set's 6 slots; ours this weapon's own (m_ra3ShotsAtAimed): a STAND-IN
+			// (E221-PT-SET; its switch another package's). The point branch below (an exact compare) the original's
 			if( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 4 )
 				return FALSE;
 			// OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) a point (no victim: s_ra3PreFirePoint, set only by the point functions):
