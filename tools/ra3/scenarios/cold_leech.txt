@@ -1,0 +1,43 @@
+# cold_leech (E238 12-12, the third cycle's group 2 no. 11 L5b COLD_LEECH: R50-21 = claude_docs/r50_result_D.md R50-21 1 (R50D-19): the
+# parent's SecondaryDamageTracker +0x34 (the LEECH drone that picked it last: 7981CB writes, 76F84E clears as any LEECH drone leaves) is
+# read only by 7D69F0, the cold put in: each step its ObjectStatusValidation first, then the drone there (alive, with a tracker) takes the
+# whole of it, the parent none, E2; JapanPointDefenseDrone: LEECH_DAMAGE_FROM_PARENT, its tracker EffectInfo 1.0 DIE_ON_ENTER;
+# diag/e238/dl/s_e238.py; GGC_RA3_COLD_LEECH_OLD). Rules 4, Japan (rank 5: Point Defense Drones, as powers.txt): the Tsunami tank t1 gets a
+# drone dd from the power at t 20; t3 far off, none. At t 60 both given 5000 of cold (the test verb, as a SecondaryDamageNugget puts it).
+# new: dd takes all of t1's (frozen full: dies at once, UNRESISTABLE / SHATTERED, its tracker's DIE_ON_ENTER), t1 none (not frozen); at
+#   t 90 the drone gone: t1's own (frozen);
+# =1 (the HEAD's): t1 frozen at t 60, dd alive. t3 frozen at t 60 either way.
+# Process (rule 11-3): the [ra3cold] lines (GGC_RA3_COLD=1: new "goes to its leech drone", the drone's level, DIE_ON_ENTER), the order.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
+3: protocol PlayerTech_Japan_PointDefenseDrones
+6: expect spellbook canuse RA3_SpecialPower_PointDefenseDrones
+10: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
+10: spawn t3 me JapanAntiVehicleVehicleTech1 near start 900 300 facing 0
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+40: expect objects JapanPointDefenseDrone = 1
+40: group dd JapanPointDefenseDrone
+every 5: within 40 120 report t1 t3 dd
+59: expect dd#1 alive
+59: expect t1 nostatus UNDER_FROZEN
+60: t1 cold 5000
+60: t3 cold 5000
+61: expect t3 status UNDER_FROZEN
+61: ifr4new GGC_RA3_COLD_LEECH_OLD expect dd#1 dead
+61: ifr4new GGC_RA3_COLD_LEECH_OLD expect t1 nostatus UNDER_FROZEN
+61: ifr4new GGC_RA3_COLD_LEECH_OLD expect t1 enabled SUBDUED
+61: ifr4old GGC_RA3_COLD_LEECH_OLD expect dd#1 alive
+61: ifr4old GGC_RA3_COLD_LEECH_OLD expect t1 status UNDER_FROZEN
+85: ifr4new GGC_RA3_COLD_LEECH_OLD expect t1 nostatus UNDER_FROZEN
+# the drone gone: the next cold is the tank's own
+90: t1 cold 5000
+91: expect t1 status UNDER_FROZEN
+91: expect t1 disabled SUBDUED
+120: quit

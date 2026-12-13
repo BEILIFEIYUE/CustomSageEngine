@@ -317,6 +317,16 @@ static bool logAbility()
 //-------------------------------------------------------------------------------------------------
 static Bool replaceStructGateOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_STRUCT_GATE_OLD")); }
 static Bool replaceTriggerBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_TRIGGER_BUSY_OLD")); }
+/** OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b PACK_REFUND_TRIGGER: R50-24 = r50_result_D R50-24 1 (R50D-28), E2:
+	7DB8D0's step 1, 7DB930-7DB98A, 717A60 inlined for the 7 production queues, each one's C3F8C8+0x4C = 6DA9A0 cancelAndRefund, before
+	the room test) GGC_RA3_PACK_REFUND_TRIGGER_OLD: under PACK_REFUND's way, a ReplaceSelf's unit gives back what its queue holds in its
+	trigger's frame (a construction yard packing up: not at the swap, our stage's next frame). STAND-IN: our construction queue only
+	(RA3ConstructionQueue, PACK_REFUND's). =1 (or GGC_RA3_PACK_REFUND_OLD=1): at the swap, as before */
+static Bool packRefundTriggerOn()
+{
+	const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
+	return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_TRIGGER_OLD")) && !(packOld != nullptr && packOld[0] == '1');
+}
 /// (E218, REPLACE_STRUCT_GATE) a ReplaceSelf looks for room: what it becomes is a STRUCTURE (=1: its CHECK_BUILD_ASSISTANT)
 static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
 {
@@ -888,6 +898,16 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
+		// OpenCNC (rules 4, E238 12-12, L5b PACK_REFUND_TRIGGER: R50-24, 7DB8D0 step 1, E2) a ReplaceSelf's queue given back now, before the
+		// room test (room or not). GGC_RA3_PACK_REFUND_TRIGGER_OLD=1: at the swap (replaceSelf), as before
+		if (!d->m_replaceWith.empty() && packRefundTriggerOn())
+			if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
+			{
+				if (logAbility())
+					fprintf(stderr, "[ra3ability] frame %u %s: its queue given back at its trigger (PACK_REFUND_TRIGGER)\n", now,
+						obj->getTemplate()->getName().str());
+				cq->cancelAll();
+			}
 		// (R6.4) about to become a building: only where it may stand (else nothing happens)
 		// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, GGC_RA3_REPLACE_STRUCT_GATE_OLD) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT)
 		if (!d->m_replaceWith.empty() && replaceNeedsRoom(d) &&

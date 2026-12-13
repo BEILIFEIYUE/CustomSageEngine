@@ -12,6 +12,8 @@
 # Frames from the calibration e220ik1 (d: sp 11, st 25, mt 20; =1: 15, 29, 24; the reveal 149 / 153 both ways).
 # (E228 12-11, L3: R49-25 (4)) with GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD and GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the toggle units' unmade
 # weapons draw at their births: the war bear finds the spy a frame earlier (e228bk2 / bk3).
+# (E238 12-12, L5b DISGUISE_REVEAL_INSTANT: R50-26 (2) = R50D-55, 753BB0 in one call, E2) under it the reveal is instant too: the spy
+# found loses DISGUISED and STEALTHED in that frame (both off by 146); the HEAD's transition lines (4 / 8 frames) behind ifr4old.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as disguise.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -45,18 +47,20 @@ every 10: report sp st mt eb
 # a war bear finds the spy (and maybe the transport: not looked at): the disguise goes, the HEAD's reveal transition both ways (STAND-IN)
 140: spawn eb enemy SovietScoutInfantry near sp -120 -50 facing 0
 141: eb stance HOLD_FIRE
-148: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
-147: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+146: ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus DISGUISED   # (E238 L5b: 753BB0, off in the frame it is found)
+146: ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus STEALTHED
+147: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
 148: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus DISGUISED
-148: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
-148: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
 149: expect sp nostatus DISGUISED
-149: expect sp status STEALTHED
-152: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
-151: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+149: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp status STEALTHED
+152: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+151: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
 152: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus STEALTHED
-152: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
-152: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+152: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+152: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
 153: expect sp nostatus STEALTHED
 230: expect mt status DISGUISED
 231: quit

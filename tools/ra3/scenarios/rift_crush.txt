@@ -1,0 +1,50 @@
+# rift_crush (E238 12-12, the third cycle's group 2 no. 11 L5b RIFT_CRUSH: t50a r-b = claude_docs/r50_t50a_result_C.md 6-3 / 6-4
+# (R50TC-16): 7D4740's two hits carry damage type 1 CRUSH and death 2 CRUSHED (7D4DC7 / 7D4DD2, E2; the trace's dt = 1 on three rifts,
+# E3); diag/e238/dl/s_e238.py; GGC_RA3_RIFT_CRUSH_OLD). Rules 4, the rift as rift_split.txt's B (the teleport, my spell book, t 300 ->
+# T = 301): my Guardian tanks b1 / b2 (480) gone at T + 15, back at T + 90 (t 391) where an enemy Hammer stands on each (k1 / k2, 550,
+# spawned at t 330 where they were). k1 frozen at t 380 (cold 5000: its armor CryoBeamFrozenArmor, Default 90000 %).
+# Each arrival: the one back hit first by the other's health, then the other by the one back's (both taken before: E3).
+# new (CRUSH / CRUSHED): b1 / b2 dead (550 each); k1 frozen takes 480 x 900: dead (CRUSHED); k2 takes 480 through its armor's CRUSH
+#   (100 %: 70 left, e238sk1, no side scalar);
+# =1 (the HEAD's UNRESISTABLE / NORMAL): b1 / b2 dead; k1 and k2 left 550 - 480 = 70 (e238sk1), alive.
+# Process (rule 11-3): the [ra3chrono] "lands on" lines (GGC_RA3_ABILITY=1), the health before / after, the frozen state at the arrival.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: reveal
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+6: protocol PlayerTech_Allied_ChronoRift_Rank1
+10: spawn b1 me AlliedAntiVehicleVehicleTech1 near start 800 -300 facing 180
+10: spawn b2 me AlliedAntiVehicleVehicleTech1 near start 860 -300 facing 180
+10: everyone stance HOLD_FIRE
+every 15: report b1 b2 k1 k2
+15: expect spellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
+300: spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 830 -300
+316: expect b1 status MASKED
+316: expect b2 status MASKED
+330: spawn k1 enemy SovietAntiVehicleVehicleTech1 near start 800 -300 facing 0
+330: spawn k2 enemy SovietAntiVehicleVehicleTech1 near start 860 -300 facing 0
+331: everyone stance HOLD_FIRE
+380: k1 cold 5000
+every 1: within 386 396 report b1 b2 k1 k2
+381: expect k1 status UNDER_FROZEN
+390: expect k1 status UNDER_FROZEN
+390: expect k1 health = 550
+390: expect k2 health = 550
+390: expect b1 status MASKED
+# back at 391: each lands on its Hammer
+393: expect b1 dead
+393: expect b2 dead
+393: ifr4new GGC_RA3_RIFT_CRUSH_OLD expect k1 dead
+393: ifr4old GGC_RA3_RIFT_CRUSH_OLD expect k1 alive
+393: ifr4old GGC_RA3_RIFT_CRUSH_OLD expect k1 health = 70
+393: ifr4old GGC_RA3_RIFT_CRUSH_OLD expect k2 health = 70
+393: ifr4new GGC_RA3_RIFT_CRUSH_OLD expect k2 health = 70
+393: expect k2 alive
+420: quit

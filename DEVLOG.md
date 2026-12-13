@@ -129,6 +129,28 @@
 
 ## 2026-11-06
 
+### 红警 3 · 已提交包订正二（E238 L5b，施工次序第三轮第二组 11 号；9-7 / 10′-d / 9-2a / 10′-c / 10′-e；t50a s2 / r-b，R50-21 / R50-24 / R50-26）：奇点每帧扫描；裂隙互扣算碾压；冷量先给吸伤无人机；建造场收车触发那帧退款；伪装解除当场
+- **起因**：t50a（test28-2）和第 50 轮静态查出五个已提交包的偏差：
+  - 9-7（34b663b33）：t50a s2（E3）步兵死后都在下一帧被放手；7DAA10 机器码（E2）先把 ScanTime 截成整秒再乘 15，0.2 秒 → 每帧扫描；我们每 3 帧（r49 读错）。
+  - 10′-d（635bd7213）：t50a r-b（E3 + E2 7D4DC7 / 7D4DD2）裂隙互扣是 CRUSH / CRUSHED；我们 UNRESISTABLE / NORMAL。
+  - 9-2a（59c680940）：R50-21（E2）父 SecondaryDamageTracker +0x34 记最后选中的 LEECH 无人机，7D69F0 把冷量整份给它，父不冻；我们直接加给父。
+  - 10′-c（06e41b41b）：R50-24（E2）原版换身触发那帧（7DB8D0 第 1 步、放置测试前）就取消退款生产队列；我们在换身那帧。
+  - 10′-e（2c858a70a）：R50-26 (2)（E2）753BB0 一次调用解除伪装、无计时；我们照将军过渡（DISGUISED 晚 4 帧、STEALTHED 晚 8 帧，12-08 在 E0 下定）。
+- **查清不施工的**：9-2b"占领后一拍全造"——我们 createSpawn 出口占用时造不出、留到下一拍，E215 标定实测本来就一拍一架；原版 7B1AC0 也对每个到期槽都造（机器码 E2），
+  靠 77CC40 出口拒绝（E1）一拍一架，同一机制。撤项。
+- **改动**（规则 4，5 个开关，都在原包新做法的路径里，=1 同 HEAD；8 个文件 +147 −5（替换 5 行，deleted.txt 已核）；不加模块、无新内存池类（793）；
+  RA3SecondaryDamageTracker 多一个成员、存档版本 3（只在规则 4 局写））：
+  - GGC_RA3_SQUEEZE_SCAN_OLD：奇点下次扫描 = 现在 + trunc(trunc(ScanTime) × 15)（原版怪处，照复刻）。
+  - GGC_RA3_RIFT_CRUSH_OLD：HEALTH_SUBTRACTION 换位互扣两下 CRUSH / CRUSHED（冰冻单位被压当场碎）。
+  - GGC_RA3_COLD_LEECH_OLD：冷量先过 ForbiddenStatus，再给 +0x34 的 LEECH 无人机（沿链），父一点不加；任何 LEECH 摘钩清 +0x34（原版怪处 D-B2，照复刻）。
+  - GGC_RA3_PACK_REFUND_TRIGGER_OLD：换身触发那帧、放置测试前退建造队列。
+  - GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD：红警伪装解除当场（过渡的半程和终点一次做完）。
+- **STAND-IN**：冷量链 8 封顶；只有 RA3ConstructionQueue；解除的调用者是我们的、无 drawable 时照旧过渡。
+- **新发现（另立）**：非建筑替换物（建造场收车）原版触发当场换身（R47B-1），我们晚 1 帧（E238-D9）。
+- **新场景**：squeeze_scan、rift_crush、cold_leech、pack_refund_trigger、disguise_reveal。库场景拆行（往原版 + E2 + 单开关，代批）：disguise_instant（9 行挂 ifr4old REVEAL，另加 146 两行新做法期望）。
+- **标定**：e238sk1（HEAD abc7f48f5 + 本包，h e239wg1）：规则 3 g3 128 局全同，将军 5 个回放和 m2n / m3n / m3b 0 差；ax 504 个 CRC 0 个动、无新红；g4 4 个 CRC 动（battle5k、beams、disguise、powers）、无新红（powers 235 仍绿）；新场景过程：奇点死后下一帧放手（HEAD 隔 2 帧）、裂隙 CRUSH 让冰冻锤子当场碎（HEAD 剩 70）、点防御无人机吃冷量冻碎、坦克不冻、建造场触发那帧退回已付的钱、间谍和幻影坦克当帧解除。填好帧后 e238sk2 复验五个新场景 d / o 全绿。
+- **冒烟**：e238sg1（HEAD abc7f48f5 + 本包，h 用 e239wg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h；ax 504：CRC 0 变，无新红（disguise_instant 拆行代批）；g4 CRC 变 4（battle5k、beams、disguise、powers），无新红；电脑 21 局变 6、br 13 局变 2，只记录；新场景 squeeze_scan / rift_crush / cold_leech / pack_refund_trigger / disguise_reveal d / o 全绿；加载日志 0 新错误。
+
 ### 红警 3 · 换身 / 组装余项（E239 ASM，施工次序第三轮第二组 12 号；E218-ASM，t50e W-b，R50-10）：工兵造碉堡后忙 10 秒、命令只留最后一条到点执行；换身放不下也置"展开中"
 - **起因**：E218（06e41b41b，10′-c）只做了碉堡满血，留下 E218-ASM 和 E218-NOROOM。t50e W-b（R50T-12，E3）：苏联战斗工兵走到点，同一帧造出碉堡、自己 TEMPORARILY_BUSY 150 帧（NewObjectAssemblyTime 10 s），忙期 3 条移动令进存格，+150 那帧只放最后一条；碉堡满血、在建期不能进驻（用户录屏）。我们 HEAD：技能留在 STATE_ASSEMBLE，工兵 HELD 到碉堡完工。R50-10（E2）：换身触发时原版在放置测试之前就置 UNPACKING，放不下也置。
 - **查清不施工的**：R50-10 说"收尾时照起充能、按钮白白冷却"——本包读了 784C90 和 6EB220 的机器码：6EB220 是给本地玩家播"放不下"EVA（TheEva [CDB744]，事件 23），不碰充能，"白白冷却"撤销；收尾报不报 EVA 取决于原版放不下之后怎么走到 784C90（E0，第 51 轮）。放不下的组装：7C6690 不造碉堡但照样让工兵忙 10 秒（E2），可达性 E0，没做（E239-D4）。

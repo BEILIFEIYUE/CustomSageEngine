@@ -99,6 +99,8 @@
 // with the list empty too) the head gets a record and an RA3ArmTemplate object; a record: 15 frames squeezed, then RA3KillFilter's
 // die on the spot (TESLA / ELECTROCUTED), the others get the AI's busy state and EMP for good and are drawn in to the centre
 // (GatherAcceleration, not past it); let go (out of the scan, the effect gone): EMP cleared, the AI reset, the arm killed.
+// (E238 12-12, L5b SQUEEZE_SCAN: t50a s2, R50TC-13, E3 + E2 7DAA2E-7DAAB6; GGC_RA3_SQUEEZE_SCAN_OLD) the scan's interval as the original's:
+// trunc(trunc(RA3ScanTime) x 15), the seconds cut first: 0.2 s -> 0 -> a scan every frame (the original's quirk, kept); =1: as above.
 //
 //     RA3ScanTime = 0.2
 //     RA3DelayTime = 0.3
@@ -355,7 +357,7 @@ public:
 	WeaponObjectFilter m_filter;
 	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08; 4716C0's fields, r49_result_A-cont 7-3) read under rules 4 only
 	// (RA3SqueezeFlingUpdate::ra3SqueezeOn)
-	Real m_ra3ScanTime = 0.2f;              ///< RA3ScanTime: ScanTime, seconds (+8; the scan every trunc(15 x it) frames, 7DAA10)
+	Real m_ra3ScanTime = 0.2f;              ///< RA3ScanTime: ScanTime, seconds (+8; the scan every trunc(trunc(it) x 15) frames, 7DAA10: E238 SQUEEZE_SCAN; =1 trunc(15 x it))
 	Real m_ra3DelayTime = 0.3f;             ///< RA3DelayTime: DelayBetweenVictimsTime, seconds (+0xC; Rand(1, trunc(15 x it)), 7DE8E0)
 	WeaponObjectFilter m_ra3KillFilter;     ///< RA3KillFilter: KillFilter (+0x98; none: nothing killed, 7CF1B0)
 	AsciiString m_ra3ArmTemplate;           ///< RA3ArmTemplate: ArmTemplate (+0x1C; an object made for each record, 7DDB60)

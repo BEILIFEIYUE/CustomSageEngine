@@ -49,6 +49,7 @@
 #include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
 #include "GameLogic/Module/SpawnBehavior.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
 #include "Common/GlobalData.h"	// (rules 4, E214 12-08, 9-2a: m_ra3Only)
 #include "Common/RandomValue.h"	// (E214: the bounce's draw)
@@ -1120,6 +1121,8 @@ void RA3AttachUpdate::ra3Select( Object *target )
 	if (d->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT) && ra3AbsorbOn())
 	{
 		RA3WeaponStatuses::ra3LeecherAdd(target, obj->getID());
+		// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7981CB, E2) its tracker's +0x34: this drone, the last one (the cold's way)
+		RA3SecondaryDamageTracker::ra3SetLeechDrone(target, obj->getID());
 		if (d->ra3Bit(RA3AttachUpdateModuleData::RA3_ABSORB_ALL_DAMAGE))
 			RA3WeaponStatuses::set(obj, "ABSORBED_DAMAGE", TRUE);
 	}
@@ -1142,6 +1145,10 @@ void RA3AttachUpdate::ra3Unregister( Object *parent )
 {
 	if (parent && getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT))
 		RA3WeaponStatuses::ra3LeecherRemove(parent, getObject()->getID());
+	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 76F84E, E2) any LEECH drone leaving clears the parent's +0x34, whichever it held
+	// (D-B2: the original's, kept)
+	if (parent && getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT))
+		RA3SecondaryDamageTracker::ra3SetLeechDrone(parent, INVALID_ID);
 }
 
 //-------------------------------------------------------------------------------------------------

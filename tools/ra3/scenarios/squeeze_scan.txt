@@ -1,0 +1,41 @@
+# squeeze_scan (E238 12-12, the third cycle's group 2 no. 11 L5b SQUEEZE_SCAN: t50a s2 = claude_docs/r50_t50a_result_C.md 5-3 (R50TC-13):
+# each of 14 dead infantrymen let go in the next frame, E3; 7DAA10's machine code 7DAA2E-7DAAB6: the next scan = now +
+# trunc(trunc(ScanTime) x 15 x G), the seconds cut first, 0.2 s -> a scan every frame (the original's quirk, kept), E2;
+# diag/e238/dl/s_e238.py; GGC_RA3_SQUEEZE_SCAN_OLD). Rules 4, as squeeze_infantry.txt: a magnetic singularity effect fx spawned at t 10,
+# the Peacekeeper i1 80 east of it: its record at the effect's first update R (t 11) with its arm (one SovietTeslaSingularity).
+# i1 killed by the test verb at t 15 (R + 4), before its squeeze ends: the next scan no longer finds it (dying), lets its record go
+# (7DA8B0) and kills its arm (7BC460).
+# new: a scan every frame: let go at the first scan after the kill (the [ra3squeeze] "let go" line: e238sk1 t 16, the kill
+#   coming after the effect's update in t 15), the arm gone (not counted) from t 17;
+# =1 (the HEAD's 3 frames: scans at R, R + 3, R + 6): let go at R + 6 (e238sk1 t 17), the arm gone from t 18.
+# i2 300 east, out of its EffectDistance (200): never taken, either way.
+# Process (rule 11-3): the [ra3squeeze] "let go" line's frame (logic = t + 2) and the arm's count frame by frame; the frames from the
+# calibration e238sk1 (GGC_RA3_SQUEEZE_LOG=1).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as squeeze_infantry.txt); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn i1 enemy AlliedAntiInfantryInfantry near start -370 0 facing 180
+0: spawn i2 enemy AlliedAntiInfantryInfantry near start -150 0 facing 180
+0: everyone stance HOLD_FIRE
+4: i1 stop
+4: i2 stop
+10: spawn fx me MagneticSingularityEffect near start -450 0 nosolid
+every 1: within 9 30 report i1 fx
+12: expect objects SovietTeslaSingularity = 1
+14: expect i1 alive
+14: expect objects SovietTeslaSingularity = 1
+15: i1 kill
+16: expect i1 dead
+# new: let go at the first scan after the kill; =1 at the HEAD's next 3-frame scan
+# (e238sk1: let go at logic 18 = t 16 new, logic 19 = t 17 the HEAD's; the arm killed then, gone the frame after)
+16: ifr4old GGC_RA3_SQUEEZE_SCAN_OLD expect objects SovietTeslaSingularity = 1
+17: ifr4new GGC_RA3_SQUEEZE_SCAN_OLD expect objects SovietTeslaSingularity = 0
+18: expect objects SovietTeslaSingularity = 0
+# both ways: i2 untouched, the effect gone after its 10 s
+every 30: expect i2 alive
+every 30: expect i2 enabled EMP
+170: expect i2 distance near start -150 0 < 1
+170: expect fx gone
+170: expect objects SovietTeslaSingularity = 0
+180: quit

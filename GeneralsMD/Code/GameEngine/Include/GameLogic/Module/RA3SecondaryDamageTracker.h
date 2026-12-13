@@ -87,6 +87,11 @@ public:
 	/// (rules 4 in use, S-11; test16-2 B1, E3) the frames the object has been frozen (its DISABLE effect on) since it was
 	/// made, one going on counted up to this frame; 0 without a tracker (JetAIUpdate's reload on the pad leaves them out)
 	static UnsignedInt frozenFrames(const Object *obj);
+	/// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21 = R50D-19, E2) rules 4 and GGC_RA3_COLD_LEECH_OLD not 1
+	static Bool ra3ColdLeechOn();
+	/// (E238, COLD_LEECH) the parent's leech drone (its tracker's +0x34): set as a LEECH drone picks it (7981CB), INVALID_ID as any LEECH
+	/// drone leaves it (76F84E); nothing without a tracker or with the switch at 1
+	static void ra3SetLeechDrone(Object *parent, ObjectID drone);
 
 	Real getAmount() const { return m_amount; }
 
@@ -97,10 +102,12 @@ public:
 private:
 	void setLevel(Int level);           ///< from one effect to another (-1: none)
 	Int levelFor(Real amount) const;
+	static Object *ra3ColdInto(Object *obj);	///< (E238, COLD_LEECH) 7D69F0's walk: whom the cold goes to (nullptr: no one)
 
 	Real m_amount = 0.0f;
 	Int m_level = -1;
 	Bool m_frozen = FALSE;				///< (S-11) its DISABLE effect on since m_frozenSince
 	UnsignedInt m_frozenSince = 0;
 	UnsignedInt m_frozenTotal = 0;		///< (S-11) the frames of its DISABLE effects that have ended
+	ObjectID m_ra3LeechDrone = INVALID_ID;	///< (E238, COLD_LEECH) its +0x34: the LEECH drone that picked it last (saved, version 3; not in the CRC)
 };

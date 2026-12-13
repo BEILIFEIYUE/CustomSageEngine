@@ -1,0 +1,41 @@
+# disguise_reveal (E238 12-12, the third cycle's group 2 no. 11 L5b DISGUISE_REVEAL_INSTANT: R50-26 (2) = claude_docs/r50_result_D-cont
+# R50-26 2 (R50D-55): 753BB0 takes a disguise off in one call (the object's +0xC8 0x200 off, 737980(module, 1), the module's fields, then
+# 0x1000), no timer, no transition, E2; diag/e238/dl/s_e238.py; GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD under DISGUISE_INSTANT). Rules 4, as
+# disguise_instant.txt: the spy sp disguised as the enemy conscript ec at t 10, the Mirage tank mt by itself as a tree (standing still).
+# A war bear eb (from t 140, looks every 0.4 s) finds sp: its disguise goes (e238sk1: t 142, the [ra3disguise] "revealed now" line).
+# mt told to move at t 160: its disguise goes in that frame (e238sk1); checked a frame after each.
+# new: DISGUISED and STEALTHED both off in that frame;
+# =1 (the HEAD's Generals reveal, 500 ms = 8 frames): DISGUISED off at its half-way point (+4), STEALTHED at its end (+8: e238sk1 t 150; mt t 168).
+# Process (rule 11-3): the [ra3disguise] lines (GGC_RA3_DISGUISE_LOG=1), the statuses frame by frame (the reports). The frames from the
+# calibration e238sk1 (logic = t + 2).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as disguise.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sp me AlliedInfiltrationInfantry near start -420 400 facing 0
+0: spawn ec enemy SovietAntiInfantryInfantry near sp 150 0 facing 180
+0: spawn mt me AlliedAntiVehicleVehicleTech3 near start -420 -30 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: sp ability RA3_SpecialPower_InfantryDisguise ec
+130: expect sp status DISGUISED
+130: expect sp status STEALTHED
+130: expect mt status DISGUISED
+140: spawn eb enemy SovietScoutInfantry near sp -120 -50 facing 0
+141: eb stance HOLD_FIRE
+every 1: within 140 200 report sp mt
+# the spy found
+143: ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus DISGUISED
+143: ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus STEALTHED
+143: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp status DISGUISED
+143: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp status STEALTHED
+147: expect sp nostatus DISGUISED
+151: expect sp nostatus STEALTHED
+# the Mirage tank moves
+159: expect mt status DISGUISED
+160: mt move near mt 0 120
+161: ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect mt nostatus DISGUISED
+161: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect mt status DISGUISED
+200: expect sp nostatus DISGUISED
+200: expect sp nostatus STEALTHED
+200: expect mt nostatus DISGUISED
+210: quit

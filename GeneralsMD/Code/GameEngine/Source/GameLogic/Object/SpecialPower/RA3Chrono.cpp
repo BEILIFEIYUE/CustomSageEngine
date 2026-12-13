@@ -58,14 +58,21 @@ bool logArrivals()
 	return on;
 }
 
+/// OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b RIFT_CRUSH: t50a r-b = r50_t50a_result_C 6-3 / 6-4 (R50TC-16), E2:
+/// 7D4740's damage info (BE9508) +0x1C = 1 CRUSH, +0x34 = 2 CRUSHED (7D4DC7 / 7D4DD2); E3: dt = 1 on the three rifts) under the chrono's
+/// time (PP_CHRONOTIME) the HEALTH_SUBTRACTION telefrag's two hits are CRUSH / CRUSHED, as ra3Kill's: the armor counts them (the data's
+/// CRUSH 100 %, but MechaKingArmor 0 %, a frozen unit's CryoBeamFrozenArmor 90000 %, the side / rear scalars), the death modules see
+/// CRUSHED. The amounts as before (each side's health taken before either hit: E3). GGC_RA3_RIFT_CRUSH_OLD=1: UNRESISTABLE / NORMAL
 /// (R6.8 (3)) damage nothing resists, from `by`
 void hurt(Object *victim, const Object *by, Real amount)
 {
 	if (amount <= 0.0f || victim->isEffectivelyDead())
 		return;
 	DamageInfo di;
-	di.in.m_damageType = DAMAGE_UNRESISTABLE;
-	di.in.m_deathType = DEATH_NORMAL;
+	const char *crushOld = GGC_LOGIC_ENV("GGC_RA3_RIFT_CRUSH_OLD");	// (E238 RIFT_CRUSH)
+	const Bool crush = RA3ChronoSpecialPower::ra3TimeOn() && !(crushOld != nullptr && crushOld[0] == '1');
+	di.in.m_damageType = crush ? DAMAGE_CRUSH : DAMAGE_UNRESISTABLE;
+	di.in.m_deathType = crush ? DEATH_CRUSHED : DEATH_NORMAL;
 	di.in.m_sourceID = by ? by->getID() : INVALID_ID;
 	di.in.m_amount = amount;
 	victim->attemptDamage(&di);

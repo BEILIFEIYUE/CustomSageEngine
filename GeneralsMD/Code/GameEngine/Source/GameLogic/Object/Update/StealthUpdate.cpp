@@ -1139,6 +1139,31 @@ void StealthUpdate::disguiseAsObject( const Object *target )
 		m_disguiseTransitionFrames	= data->m_disguiseRevealTransitionFrames;
 		m_transitioningToDisguise		= false; //Means we are losing the disguise over time.
 		m_disguiseHalfpointReached  = false;
+		// OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b DISGUISE_REVEAL_INSTANT: R50-26 (2) = r50_result_D-cont R50-26 2
+		// (R50D-55), E2: 753BB0 clears the object's +0xC8 0x200 (disguised), sends 737980(module, 1) (its own look again), clears the
+		// module's +0xC0..+0xD0, +0xD4 = -1, refreshes the drawing, then clears 0x1000, in the one call: no timer, no transition) a Red Alert 3
+		// disguise (RA3DisguiseInstant) is taken off in the frame it is asked: what update's reveal transition does at its half-way point
+		// (changeVisualDisguise: its own drawable again, DISGUISED and its model condition off, the reveal sound and FX) and at its end (the
+		// update off, STEALTHED and DETECTED off), now. Only with a drawable, as there (STAND-IN: none, the transition as before). Under
+		// DISGUISE_INSTANT's way (ra3DisguiseInstantOn: rules 4, not dying). STAND-IN: who asks it ours (detection, the AI states' exits, the
+		// Mirage tank's move), not 753BB0's eight callers (753C70's event mask for non-infantry not built). GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD=1:
+		// Generals' 500 ms reveal (DISGUISED off at its half-way point, 4 frames; STEALTHED at its end, 8), as before
+		const char *revealOld = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD" );
+		if( ra3DisguiseInstantOn() && !( revealOld != nullptr && revealOld[0] == '1' ) && self->getDrawable() )
+		{
+			m_disguiseTransitionFrames = 0;
+			m_disguiseHalfpointReached = true;
+			changeVisualDisguise();
+			if( Drawable *own = self->getDrawable() )
+				own->setEffectiveOpacity( 1.0f, 1.0f );
+			m_enabled = false;
+			self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ) );
+			self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DETECTED ) );
+			static const Bool revealLog = getenv("GGC_RA3_DISGUISE_LOG") != nullptr && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+			if( revealLog )
+				fprintf( stderr, "[ra3disguise] f%u %s %u: revealed now (no transition)\n", (unsigned)TheGameLogic->getFrame(),
+					self->getTemplate()->getName().str(), (unsigned)self->getID() );
+		}
 	}
 
 	Drawable *draw = self->getDrawable();

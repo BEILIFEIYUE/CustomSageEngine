@@ -221,6 +221,47 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b COLD_LEECH: R50-21 = r50_result_D R50-21 1 (R50D-19), E2: the
+	parent's SecondaryDamageTracker +0x34, written by 7981CB as a LEECH_DAMAGE_FROM_PARENT drone picks the parent, cleared by 76F84E as any
+	LEECH drone leaves it, saved by 6F55E0 (version >= 2), read only by 7D69F0, the cold put in (7D6A15-7D6A9C); D-B2: one id, the last
+	picked, not a list: the original's, kept) rules 4 and GGC_RA3_COLD_LEECH_OLD not 1 */
+//-------------------------------------------------------------------------------------------------
+Bool RA3SecondaryDamageTracker::ra3ColdLeechOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_LEECH_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E238, COLD_LEECH) the parent's +0x34 = drone (INVALID_ID: cleared); nothing without a tracker on it or with the switch at 1
+void RA3SecondaryDamageTracker::ra3SetLeechDrone(Object *parent, ObjectID drone)
+{
+	RA3SecondaryDamageTracker *t = parent != nullptr && ra3ColdLeechOn() ? of(parent) : nullptr;
+	if (t != nullptr)
+		t->m_ra3LeechDrone = drone;
+}
+
+/// (E238, COLD_LEECH) 7D69F0's walk: at each object its own ObjectStatusValidation first (6EA2A0 with its ForbiddenStatus: one on, no cold
+/// at all: nullptr); then its +0x34: a drone there, not dying (+0x471 bit 0), with a tracker of its own: on to it (its +0x34 next); else
+/// the cold is this one's. STAND-IN: the walk stops after 8 drones (the original's loop has no bound; no drone in the data leeches from
+/// a drone)
+Object *RA3SecondaryDamageTracker::ra3ColdInto(Object *obj)
+{
+	for (Int step = 0; obj != nullptr; ++step)
+	{
+		const RA3SecondaryDamageTracker *t = of(obj);
+		if (t == nullptr)
+			return nullptr;
+		for (const AsciiString &st : t->getRA3SecondaryDamageTrackerModuleData()->m_forbiddenStatus)
+			if (RA3WeaponStatuses::isOn(obj, st.str()))
+				return nullptr;
+		Object *drone = t->m_ra3LeechDrone != INVALID_ID ? TheGameLogic->findObjectByID(t->m_ra3LeechDrone) : nullptr;
+		if (drone == nullptr || drone == obj || drone->isEffectivelyDead() || of(drone) == nullptr || step >= 8)
+			return obj;
+		obj = drone;
+	}
+	return nullptr;
+}
+//-------------------------------------------------------------------------------------------------
 /** That much secondary damage into the object: added up to the clamp, its level at once */
 //-------------------------------------------------------------------------------------------------
 void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
@@ -228,6 +269,21 @@ void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 	RA3SecondaryDamageTracker *t = of(obj);
 	if (!t || amount <= 0.0f || obj->isEffectivelyDead())
 		return;
+	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7D69F0, E2) the cold goes to the LEECH drone the object was picked by last (on
+	// along the drone's own), each one's ForbiddenStatus first; the object none of it (an attached point-defence drone frozen and shattered,
+	// DIE_ON_ENTER, its tank not cold). GGC_RA3_COLD_LEECH_OLD=1: the object's, as before
+	if (ra3ColdLeechOn())
+	{
+		Object *into = ra3ColdInto(obj);
+		if (into != obj && logCold())
+			fprintf(stderr, "[ra3cold] frame %u %s %u: %.0f of cold %s %u\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+				(unsigned)obj->getID(), amount, into != nullptr ? "goes to its leech drone" : "kept off (a forbidden status on the way)",
+				into != nullptr ? (unsigned)into->getID() : 0u);
+		if (into == nullptr)
+			return;
+		obj = into;
+		t = of(obj);
+	}
 	const RA3SecondaryDamageTrackerModuleData *d = t->getRA3SecondaryDamageTrackerModuleData();
 	for (const AsciiString &st : d->m_forbiddenStatus)
 		if (RA3WeaponStatuses::isOn(obj, st.str()))
@@ -284,11 +340,13 @@ void RA3SecondaryDamageTracker::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: the amount, the level
-	* 2: (S-11) the frozen frames: frozen, since, the total */
+	* 2: (S-11) the frozen frames: frozen, since, the total
+	* 3: (rules 4, E238 12-12, COLD_LEECH) its leech drone (+0x34, as 6F55E0's), in a rules-4 game's save only (elsewhere 2: the HEAD's) */
 //-------------------------------------------------------------------------------------------------
 void RA3SecondaryDamageTracker::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	// (E238, COLD_LEECH) version 3 saved in a rules-4 game only, read back from any; the HEAD's 2 saved (and crc'd) elsewhere
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 3 : 2);
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -300,6 +358,8 @@ void RA3SecondaryDamageTracker::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_frozenSince );
 		xfer->xferUnsignedInt( &m_frozenTotal );
 	}
+	if (version >= 3)
+		xfer->xferObjectID( &m_ra3LeechDrone );
 }
 
 //-------------------------------------------------------------------------------------------------

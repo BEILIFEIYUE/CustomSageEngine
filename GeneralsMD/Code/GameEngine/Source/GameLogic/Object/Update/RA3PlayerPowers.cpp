@@ -1165,6 +1165,17 @@ static Int ra3Frames15(Real seconds)
 	return n > 0 ? n : 0;
 }
 
+/// OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b SQUEEZE_SCAN: t50a s2 = r50_t50a_result_C 5-3 / 5-4 (R50TC-13), E3:
+/// each of 14 dead infantrymen let go in the next frame, frames 50319 / 50320 / 50321 in a row; E2: 7DAA2E-7DAAB6, fld ScanTime, fistp
+/// (truncating), imul [CAF9D0] = 15, x G, fistp, + now -> +0x48) the next scan = now + trunc(trunc(ScanTime) x 15 x G): the seconds cut
+/// FIRST, so the singularity's 0.2 s gives 0, a scan every frame (the original's quirk, rule 10: kept; r49's "every 3 frames" a misreading).
+/// Asked only under SQUEEZE_KILL's way (ra3Update). GGC_RA3_SQUEEZE_SCAN_OLD=1: trunc(15 x ScanTime) (3 frames), as before
+static Bool ra3SqueezeScanOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_SCAN_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 /// (E224) as the original's 79EA50(o, type, death, 0): damage of its whole health that kills (the kill flag), from no one
 static void ra3SqueezeKill(Object *o, DamageType type, DeathType death)
 {
@@ -1244,6 +1255,9 @@ void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, Un
 {
 	Object *obj = getObject();
 	m_ra3NextScan = now + (UnsignedInt)ra3Frames15(d->m_ra3ScanTime);
+	// OpenCNC (rules 4, E238 12-12, L5b SQUEEZE_SCAN: R50TC-13) the seconds cut first (0.2 s: the next scan this frame's next)
+	if (ra3SqueezeScanOn())
+		m_ra3NextScan = now + (UnsignedInt)ra3Frames15((Real)(Int)d->m_ra3ScanTime);
 	std::vector<ObjectID> found;
 	{
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_effectDistance, FROM_BOUNDINGSPHERE_2D,
