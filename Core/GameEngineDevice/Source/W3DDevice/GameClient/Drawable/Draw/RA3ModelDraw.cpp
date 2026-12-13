@@ -163,6 +163,11 @@ struct ModelState
 	// (rules 4, E148 12-04, DRW-2) its Turret entries: TurretID (-1 when not written, the XSD's), TurretNameKey; the default's when
 	// it has none (STAND-IN, as R10.16: whether the original appends to the copied list, E0)
 	std::vector<std::pair<Int, std::string>> turrets;
+	// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE: R47-11 (a), 9099C0 / 9082F0, E1 + E2) the original's table: the default's m entries,
+	// the first min(n, m) written over by this state's own n (the ones past m unseen: the original's oddity B-D1); hasMerged: a state
+	// after the default (else its own, as turrets). getLaunchTurretPivot takes it under rules 4 (ra3TurretMergeOn)
+	std::vector<std::pair<Int, std::string>> turretsMerged;
+	bool hasMerged = false;
 	// OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0 / 90C0A0, E1) the bones the logic may find in this state
 	// (lower case): its weapon bones (launch, fire FX; recoil / muzzle flash are not read: STAND-IN), its Turret / TurretPitch names,
 	// the module's ExtraPublicBone; each also as <name>01..99 (isPublicBone); StandardPublicBone is empty in Red Alert 3's data
@@ -860,6 +865,11 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				// (rules 4, E148 12-04, DRW-3 / DRW-2: 9082F0) the default's tables first; its turrets when it names none
 				m.launchTable = def.launchTable;
 				m.fireFXTable = def.fireFXTable;
+				// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE: 9099C0) the default's entries, its own written over the first of them
+				m.turretsMerged = def.turrets;
+				for (size_t k = 0; k < m.turrets.size() && k < m.turretsMerged.size(); ++k)
+					m.turretsMerged[k] = m.turrets[k];
+				m.hasMerged = true;
 				if (m.turrets.empty())
 					m.turrets = def.turrets;
 				// (R10.16, the user's issue 20: the Guardian tank's painter states, USER_1, name no turret: the default's
@@ -1138,6 +1148,15 @@ bool ra3RestBoneFrameOn()
 bool ra3PublicBonesOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PUBLIC_BONES_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// OpenCNC (rules 4, E243 12-13, the third cycle's group 2 no. 16 V1 TURRET_MERGE: R47-11 (a), 9099C0, E1 + E2) GGC_RA3_TURRET_MERGE_OLD=1,
+/// or not rules 4: a state's Turret table its own, else the default's, as before (the E148 DRW-2 STAND-IN). The Red Alert 3 data has no
+/// state where the two differ (diag/e243/tools/turretcount.py: 44 states with Turret entries, each as many as its default's)
+bool ra3TurretMergeOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TURRET_MERGE_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -4271,7 +4290,8 @@ Int RA3ModelDraw::getLaunchTurretPivot(const ModelConditionFlags& condition, Wea
 		if (pivots.empty())
 			return -1;
 	}
-	for (const std::pair<Int, std::string> &t : ms.turrets)
+	// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE) the original's merged table (GGC_RA3_TURRET_MERGE_OLD=1: the state's own, as before)
+	for (const std::pair<Int, std::string> &t : (ms.hasMerged && ra3TurretMergeOn() ? ms.turretsMerged : ms.turrets))
 		if (t.first == slotId)
 		{
 			if (!ra3SlotIsTurret(idOf(d->m_gameObject), slotId))

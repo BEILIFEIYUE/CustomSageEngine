@@ -53,6 +53,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
+#include "Common/UserPreferences.h"	// OpenCNC (E243 12-13, V1 SKIRMISH_REMEMBER)
 #include "GameClient/ControlBar.h"
 #include "GameClient/DebugMode.h"
 #include "GameClient/Display.h"
@@ -588,6 +589,8 @@ int gObject(lua_State *L)
 		float flash[3] = {0.0f, 0.0f, 0.0f};
 		setNumber(L, "flash", o->getDrawable() && RA3UIData::selectionFlash(o->getDrawable(), flash) ? flash[0] : 0.0f);
 	}
+	// OpenCNC (E243 12-13, V1 CREATE_FX) its onCreate effects ("createFx": 0 not looked at yet, 1 none played, 2 played; -1 no drawable)
+	setInteger(L, "createFx", o->getDrawable() ? o->getDrawable()->ra3CreateFXState() : -1);
 	pushPowers(L, o);
 	lua_setfield(L, -2, "powers");
 	// (multi-game 1.3.4) a Command & Conquer 3 squad: its members (IDs); a member: its squad
@@ -1653,6 +1656,140 @@ int gStartSkirmish(lua_State *L)
 	                            static_cast<int>(slots.size()), why))
 		return fail(L, why.str());
 	lua_pushboolean(L, 1);
+	return 1;
+}
+
+// --- OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 SKIRMISH_REMEMBER: the playtest 12-09 issue 1) the last skirmish's setup ------
+// kept between games in the user's data folder (TheGlobalData->getPath_UserData() + RA3Skirmish.ini, UserPreferences "key = value" lines:
+// map, money, slot1 .. "<state> <faction> <color> <team> <position> <personality, - for none>"); the installation's folders are never
+// written. Not with GGC_RA3_SKIRMISH_REMEMBER_OLD=1 (nil / false: the default setup each time, as before), nor while a -ra3ui test script
+// (tests/...) runs unless the call asks for the tests' own file (RA3SkirmishTest.ini). The front end only: no game's logic reads it.
+
+/// the file game.skirmishSaved / game.saveSkirmish use (argument arg true: the tests' own); false: not kept
+static bool skirmishFile(lua_State *L, int arg, AsciiString &file)
+{
+	static const bool old = getenv("GGC_RA3_SKIRMISH_REMEMBER_OLD") && getenv("GGC_RA3_SKIRMISH_REMEMBER_OLD")[0] == '1';
+	const bool test = lua_toboolean(L, arg) != 0;
+	if (old || !TheGlobalData || (!test && TheGlobalData->m_ra3UI.startsWithNoCase("tests")))
+		return false;
+	file = test ? "RA3SkirmishTest.ini" : "RA3Skirmish.ini";
+	return true;
+}
+
+/// a value's words (split at spaces)
+static std::vector<std::string> skirmishWords(const char *s)
+{
+	std::vector<std::string> out;
+	std::string w;
+	for (const char *p = s; ; ++p)
+	{
+		if (*p == '\0' || *p == ' ' || *p == '\t')
+		{
+			if (!w.empty())
+				out.push_back(w);
+			w.clear();
+			if (*p == '\0')
+				break;
+		}
+		else
+			w += *p;
+	}
+	return out;
+}
+
+int gSkirmishSaved(lua_State *L)
+{
+	// game.skirmishSaved([test]) -> { map, money, slots = { { state, faction, color, team, position, personality }, ... } }, or nil
+	AsciiString file;
+	UserPreferences p;
+	if (!skirmishFile(L, 1, file) || !p.load(file) || p.getAsciiString("map", AsciiString::TheEmptyString).isEmpty())
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 3);
+	lua_pushstring(L, p.getAsciiString("map", AsciiString::TheEmptyString).str());
+	lua_setfield(L, -2, "map");
+	setInteger(L, "money", p.getInt("money", 0));
+	lua_newtable(L);
+	for (Int i = 1; i <= MAX_SLOTS; ++i)
+	{
+		AsciiString key;
+		key.format("slot%d", i);
+		const std::vector<std::string> w = skirmishWords(p.getAsciiString(key, AsciiString::TheEmptyString).str());
+		if (w.size() < 6)
+			break;
+		lua_createtable(L, 0, 6);
+		lua_pushstring(L, w[0].c_str());
+		lua_setfield(L, -2, "state");
+		setInteger(L, "faction", atoi(w[1].c_str()));
+		setInteger(L, "color", atoi(w[2].c_str()));
+		setInteger(L, "team", atoi(w[3].c_str()));
+		setInteger(L, "position", atoi(w[4].c_str()));
+		lua_pushstring(L, w[5] == "-" ? "" : w[5].c_str());
+		lua_setfield(L, -2, "personality");
+		lua_rawseti(L, -2, i);
+	}
+	lua_setfield(L, -2, "slots");
+	return 1;
+}
+
+int gSaveSkirmish(lua_State *L)
+{
+	// game.saveSkirmish(setup [, test]) (setup: skirmish.setup()'s { map, money, slots }) -> true when written, false when not kept
+	luaL_checktype(L, 1, LUA_TTABLE);
+	AsciiString file;
+	UserPreferences p;
+	if (!skirmishFile(L, 2, file))
+	{
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	p.load(file);	// (the file's name; what it had is written over)
+	p.clear();
+	// one word each (a name with a space or "=" in it is not kept)
+	auto word = [](const char *s, const char *none)
+	{
+		const std::string v = s ? s : "";
+		return v.empty() || v.find_first_of(" \t=") != std::string::npos ? std::string(none) : v;
+	};
+	lua_getfield(L, 1, "map");
+	p.setAsciiString("map", word(lua_tostring(L, -1), "").c_str());
+	lua_pop(L, 1);
+	lua_getfield(L, 1, "money");
+	p.setInt("money", lua_type(L, -1) == LUA_TNUMBER ? static_cast<Int>(lua_tonumber(L, -1)) : 0);
+	lua_pop(L, 1);
+	lua_getfield(L, 1, "slots");
+	if (lua_istable(L, -1))
+		for (lua_Integer i = 1; i <= MAX_SLOTS; ++i)
+		{
+			if (lua_rawgeti(L, -1, i) != LUA_TTABLE)
+			{
+				lua_pop(L, 1);
+				break;
+			}
+			auto integer = [L](const char *key, int fallback)
+			{
+				lua_getfield(L, -1, key);
+				const int v = lua_type(L, -1) == LUA_TNUMBER ? static_cast<int>(lua_tonumber(L, -1)) : fallback;
+				lua_pop(L, 1);
+				return v;
+			};
+			lua_getfield(L, -1, "state");
+			const std::string state = word(lua_tostring(L, -1), "closed");
+			lua_pop(L, 1);
+			lua_getfield(L, -1, "personality");
+			const std::string person = word(lua_tostring(L, -1), "-");
+			lua_pop(L, 1);
+			AsciiString key, value;
+			key.format("slot%d", static_cast<int>(i));
+			value.format("%s %d %d %d %d %s", state.c_str(), integer("faction", -1), integer("color", -1), integer("team", 0),
+						 integer("position", -1), person.c_str());
+			p.setAsciiString(key, value);
+			lua_pop(L, 1);
+		}
+	lua_pop(L, 1);
+	lua_pushboolean(L, p.write() ? 1 : 0);
 	return 1;
 }
 
@@ -4428,6 +4565,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"personalities", gPersonalities},
 	{"skirmishRules", gSkirmishRules},
 	{"startSkirmish", gStartSkirmish},
+	{"skirmishSaved", gSkirmishSaved},	// (E243 12-13, V1 SKIRMISH_REMEMBER)
+	{"saveSkirmish", gSaveSkirmish},
 	{"loadInfo", gLoadInfo},
 	{"postgame", gPostGame},
 	{"options", gOptions},

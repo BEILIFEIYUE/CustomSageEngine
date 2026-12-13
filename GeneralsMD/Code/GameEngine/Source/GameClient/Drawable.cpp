@@ -57,6 +57,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
+#include "GameClient/FXList.h"	// OpenCNC (E243 12-13, V1 CREATE_FX) FXList::doFXObj
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -396,6 +397,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_effectiveStealthOpacity = 1.0f;
 	m_ra3TimedOpacity = 1.0f;
 	m_ra3TimedOpacityUntil = 0;
+	m_ra3CreateFXState = 0;	// OpenCNC (E243 12-13, V1 CREATE_FX)
 	m_terrainDecalType = TERRAIN_DECAL_NONE;
 
   m_fadeMode = FADING_NONE;
@@ -1223,6 +1225,36 @@ void Drawable::imitateStealthLook( Drawable& otherDraw )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 CREATE_FX: the playtest 12-09 issue 43; FXListBehavior's onCreate events, E2
+	data) the object's onCreate effects (the importer's UnitSpecificFX RA3CreateFX1, 2...: Importer::ra3CreateFXBlock), played once at
+	its place and facing (FXList::doFXObj: OrientToObject's default). Rules 4 in the Red Alert 3 mode only; GGC_RA3_CREATE_FX_OLD=1 (read
+	once): none, as before. The client's effects (TheRA3FXListPlayer: no logic random, 0 CRC). STAND-IN: at the drawable's first update
+	(the original's in the creation, its place given before its modules: r26 7C1C90; ours is placed after it is made, so the first
+	update, the same logic frame). 2: played, 1: none */
+//-------------------------------------------------------------------------------------------------
+static Int ra3PlayCreateFX( const Object *obj )
+{
+	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
+	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return 1;
+	const ThingTemplate *tmpl = obj->getTemplate();
+	Int played = 1;
+	for (Int n = 1; n <= 8; ++n)
+	{
+		AsciiString key;
+		key.format("RA3CreateFX%d", n);
+		if (!tmpl->ra3HasPerUnitFX(key))
+			break;
+		if (const FXList *fx = tmpl->getPerUnitFX(key))
+		{
+			FXList::doFXObj(fx, obj);
+			played = 2;
+		}
+	}
+	return played;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** update is called once per frame */
 //-------------------------------------------------------------------------------------------------
 //DECLARE_PERF_TIMER(updateDrawable)
@@ -1232,6 +1264,9 @@ void Drawable::updateDrawable(Real timeScale)
 
 	UnsignedInt now = TheGameLogic->getFrame();
 	Object *obj = getObject();
+	// OpenCNC (E243 12-13, V1 CREATE_FX) the first update: its object's onCreate effects (rules 4; GGC_RA3_CREATE_FX_OLD=1: none)
+	if (m_ra3CreateFXState == 0)
+		m_ra3CreateFXState = ra3PlayCreateFX( obj );
 
 	{
 		for (ClientUpdateModule** cu = getClientUpdateModules(); cu && *cu; ++cu)
@@ -1798,7 +1833,9 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 	Riptide ACV rocked on the sea floor's slope before). STAND-IN: L / W = the geometry's major / minor radius x 2 (the original's
 	obj+0x134 / +0x138, E0); 6FDD90's term 0 (E0); a SEA_LEVEL locomotor's corner on land not lowered by loco+0x54 + loco+0x44 (E0);
 	n = the cross of the diagonals (the original sums the corners' pairwise crosses: the same direction for four points in a plane) */
-static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const Coord3D *dir, Real &pitch, Real &roll, Real h[4], Bool water[4] )
+// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER: R50-45 Q4) landLower: a corner on land lowered by it (ra3SeaCornerLower; 0: as before)
+static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const Coord3D *dir, Real &pitch, Real &roll, Real h[4], Bool water[4],
+		Real landLower )
 {
 	const Real L = obj->getGeometryInfo().getMajorRadius() * 2.0f;
 	const Real W = obj->getGeometryInfo().getMinorRadius() * 2.0f;
@@ -1817,6 +1854,8 @@ static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const C
 		Real waterZ = 0.0f;
 		water[k] = TheTerrainLogic->isUnderwater( c[k].x, c[k].y, &waterZ );
 		Real z = water[k] ? waterZ : TheTerrainLogic->getLayerHeight( c[k].x, c[k].y, obj->getLayer() );
+		if (!water[k])
+			z -= landLower;	// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER) 525AA0: a SEA_LEVEL locomotor's corner on land
 		if (z > pos->z + limit)
 			z = pos->z + limit;
 		if (fabs(z - pos->z) > limit)
@@ -1850,6 +1889,33 @@ static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const C
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_SEA_CORNER: R50-45 Q4, r50_result_D; 715180-7151B4 E2, 525AA0 E1) how
+	much 525AA0 lowers a corner on land (not over the water): a SEA_LEVEL locomotor's (Red Alert 3's BehaviorZ 1) preferred height now
+	(+0x44) plus +0x54 (0: no other writer, E1): the Tsunami's water locomotor (PreferredHeight -4) ground + 4; the others 0. Rules 4 in the
+	Red Alert 3 mode (WATER_WHEELS' new way); GGC_RA3_WHEELS_SEA_CORNER_OLD=1 (read once): 0, as before. The client's pose (0 CRC) */
+//-------------------------------------------------------------------------------------------------
+static Real ra3SeaCornerLower( const Locomotor *locomotor )
+{
+	static const Bool s_old = getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD") != nullptr && getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD")[0] == '1';
+	const Int SEA_LEVEL = 1;	// (Locomotor.cpp TheRA3LocoZNames: NO_MOTIVE_FORCE 0, SEA_LEVEL 1)
+	if (s_old || locomotor == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return 0.0f;
+	return locomotor->getLocomotorTemplate()->getRA3BehaviorZ() == SEA_LEVEL ? locomotor->getPreferredHeight() : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_OVERLAP: R50-45 Q6, r50_result_D; 526BD0 E1 cl30: 525AA0 at its start
+	whatever it overlaps, no other branch) the treads take the four corners while they ride on what they crush too. Rules 4 in the Red
+	Alert 3 mode (ra3TerrainSmoothGround asks the rest); GGC_RA3_WHEELS_OVERLAP_OLD=1 (read once): not while it overlaps, as before. The
+	client's pose (0 CRC) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3SmoothOverlapOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_WHEELS_OVERLAP_OLD") != nullptr && getenv("GGC_RA3_WHEELS_OVERLAP_OLD")[0] == '1';
+	return !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (E194 12-07, PT7-1) the wheels' and the treads' ground pitch / roll (526BD0 = FOUR_WHEELS / TREADS): a Red Alert 3 locomotor
 	with UseTerrainSmoothing (the import's RA3UseTerrainSmoothing) under rules 4 takes ra3TerrainSmoothPose's (when it does not fall
 	back); the rest as before (the centre's normal x pi/2: Zero Hour's small-angle form, STAND-IN for 525AA0's asin). The client only
@@ -1879,7 +1945,7 @@ static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomoto
 		return;
 	Real pitch = groundPitch, roll = groundRoll, h[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	Bool water[4] = { FALSE, FALSE, FALSE, FALSE };
-	const Bool corners = smoothing && ra3TerrainSmoothPose( obj, pos, dir, pitch, roll, h, water );
+	const Bool corners = smoothing && ra3TerrainSmoothPose( obj, pos, dir, pitch, roll, h, water, ra3SeaCornerLower( locomotor ) );	// (E243, Q4)
 	if (logIt)
 		fprintf(stderr, "[wheels] f%u %u %s %s smoothing %d on %d xyz %.2f %.2f %.2f centre %.4f %.4f corners %d %.4f %.4f body %.4f %.4f h %.2f%s %.2f%s %.2f%s %.2f%s\n",
 			TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(), kind, (int)smoothing, (int)on,
@@ -2046,7 +2112,8 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 	Real groundRoll = dot * (PI/2.0f);
 	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing (526BD0 takes the treads too): the four corners, not while
 	// it rides on what it crushes (Zero Hour's normal above). GGC_RA3_WATER_WHEELS_OLD=1: as before
-	if (overlapped == nullptr)
+	// OpenCNC (E243 12-13, V1 WHEELS_OVERLAP: R50-45 Q6, 526BD0 E1) while it overlaps too (GGC_RA3_WHEELS_OVERLAP_OLD=1: not, as before)
+	if (overlapped == nullptr || ra3SmoothOverlapOn())
 		ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, m_locoInfo->m_pitch, m_locoInfo->m_roll, "treads" );
 
 	// process chassis suspension dynamics - damp back towards groundPitch
@@ -5543,6 +5610,9 @@ void Drawable::xfer( Xfer *xfer )
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
+	// OpenCNC (E243 12-13, V1 CREATE_FX) a loaded drawable has played its onCreate effects (not saved: the format as it is)
+	if( xfer->getXferMode() == XFER_LOAD )
+		m_ra3CreateFXState = 1;
 
 	//Wow, because the constructor creates the ambient sound, the xfer can
 	//change the ID the sound points to, therefore, we must remove it now

@@ -1,0 +1,25 @@
+# The third cycle's group 2 no. 16 V1 "the look and the front end's small items" (E243 12-13; diag/e243; the playtest 12-09 issues 43
+# and 1; FXListBehavior's Event Index onCreate, E2 data): Data/Lua/tests/game/v1look.lua reads back (game.object(id).createFx: 0 its
+# drawable not updated yet, 1 nothing played, 2 its onCreate effects played): the time bomb's seed s1 (AlliedTimeBombLvl1Seed:
+# BaseTimeBombSeed's FX_TimeBombChrono), the Final Squadron's seed s2, the vacuum implosion bomb's seed s3, the satellite sweep's
+# reveal object s4: 2; an engineer en (no onCreate event): 1. And the skirmish's setup kept (game.saveSkirmish / game.skirmishSaved
+# with the tests' own file RA3SkirmishTest.ini in the user's data folder): read back as written. The effects themselves (the chrono
+# ball, the flares): the pictures (the windowed runs). The logic: the seeds live and die as before (no module more: d = o).
+# Expectations: the steps' (the switches' variant GGC_RA3_CREATE_FX_OLD=1 GGC_RA3_SKIRMISH_REMEMBER_OLD=1 (o):
+# tests/game/v1lookold.lua: every createFx 1, the setup not kept).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as crush.txt's); without
+# graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn s1 me AlliedTimeBombLvl1Seed near start -420 -140 facing 0 nosolid
+0: spawn s2 me JapanFinalSquadronSeed near start -420 -40 facing 0 nosolid
+0: spawn s3 me VacuumBombSeed near start -420 60 facing 0 nosolid
+0: spawn s4 me AlliedSatelliteSweepRevealObject near start -420 160 facing 0 nosolid
+0: spawn en me AlliedEngineer near start -300 -140 facing 0
+0: everyone stance HOLD_FIRE
+1: camera s1
+0: ifr4new GGC_RA3_CREATE_FX_OLD lua tests.game.v1look
+0: ifr4old GGC_RA3_CREATE_FX_OLD lua tests.game.v1lookold
+20: report s1 s2 s3 s4 en
+240: quit

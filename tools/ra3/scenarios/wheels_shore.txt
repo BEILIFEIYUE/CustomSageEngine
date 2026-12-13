@@ -1,0 +1,33 @@
+# wheels_shore (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_SEA_CORNER: R50-45 Q4, r50_result_D; 715180-7151B4 E2, 525AA0
+# E1; GGC_RA3_WHEELS_SEA_CORNER_OLD, the client only). Rules 4, as the original: a SEA_LEVEL locomotor's corner on land is its ground
+# less the locomotor's preferred height now: the Tsunami (JapanAntiVehicleVehicleTech1) on its water locomotor
+# (JapanAntiVehicleVehicleTech1_WaterLocomotor, PreferredHeight -4) driving out of the sea onto the beach has its corners on land at
+# the ground + 4 (o: at the ground) while it is still on the water locomotor; the Riptide ACV's (AlliedAntiInfantryWaterLocomotor,
+# PreferredHeight 0) the same in both. The pose is the client's (0 CRC): this scenario holds the logic (the same frames in d and o);
+# the pose is checked by the cal job's windowed runs with GGC_RA3_WHEELS_LOG=JapanAntiVehicleVehicleTech1,AlliedAntiInfantryVehicle
+# (diag/e194/tools/wheels_check.py; the [wheels] h values of the corners without "w": d = o + 4 for ts, d = o for rw).
+# The shore (water_wheels.txt's probe): x ~1000 at y 1820..2140; spawned on the sea at start -1100 (x 420), sent to start -380
+# (x 1140, land). On the water at 30 and on land at 400 in both (cal e243vk1: d = o, the logic held); the frames in between, the
+# windowed [wheels] lines.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit (no pose then: the logic only).
+faction: Allies Japan
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ts me JapanAntiVehicleVehicleTech1 near start -1100 160 facing 0
+0: spawn rw me AlliedAntiInfantryVehicle near start -1100 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+30: expect ts status OVER_WATER
+30: expect rw status OVER_WATER
+30: measure ts
+30: measure rw
+32: ts move near start -380 160
+32: rw move near start -380 0
+every 5: camera ts
+every 5: report ts rw
+400: expect ts nostatus OVER_WATER
+400: expect rw nostatus OVER_WATER
+400: expect ts moved > 600
+400: expect rw moved > 600
+410: report ts rw
+410: quit

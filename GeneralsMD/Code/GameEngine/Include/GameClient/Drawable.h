@@ -563,6 +563,10 @@ public:
 	/// smoke bomb). Not saved: only the look, for seconds
 	void setRA3TimedOpacity( Real opacity, UnsignedInt untilFrame ) { m_ra3TimedOpacity = opacity; m_ra3TimedOpacityUntil = untilFrame; }
 	Real ra3TimedOpacity() const;
+	/// OpenCNC (E243 12-13, V1 CREATE_FX) its object's onCreate effects (UnitSpecificFX RA3CreateFX<n>, rules 4): 0 not looked at yet (its
+	/// first update plays them), 1 none played (none, or not rules 4, or GGC_RA3_CREATE_FX_OLD=1, or a loaded drawable), 2 played. Not
+	/// saved: only the look
+	Int ra3CreateFXState() const { return m_ra3CreateFXState; }
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
 
 	// this is for the add'l pass fx which operates completely independently of the stealth opacity effects. Draw() does the fading every frame.
@@ -722,6 +726,7 @@ private:
 	Real m_effectiveStealthOpacity;			///< opacity actually used to render with, after the pulse and stuff.
 	Real m_ra3TimedOpacity;					///< OpenCNC (Red Alert 3): see-through this much (setRA3TimedOpacity)
 	UnsignedInt m_ra3TimedOpacityUntil;	///< until this logic frame; 0: not
+	Int m_ra3CreateFXState;				///< OpenCNC (E243 12-13, V1 CREATE_FX) ra3CreateFXState
 
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;

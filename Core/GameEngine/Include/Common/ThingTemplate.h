@@ -519,6 +519,8 @@ public:
 	/// OpenCNC (R5.12): all of them (the Red Alert 3 scenarios check they can be played)
 	const PerUnitSoundMap* getAllPerUnitSounds() const { return &m_perUnitSounds; }
 	const FXList* getPerUnitFX(const AsciiString& fxName) const;
+	/// OpenCNC (E243 12-13, V1 CREATE_FX) whether it has that UnitSpecificFX entry (getPerUnitFX DEBUG_CRASHes on one it has not)
+	Bool ra3HasPerUnitFX(const AsciiString& fxName) const { return m_perUnitFX.find(fxName) != m_perUnitFX.end(); }
 
 	UnsignedInt getThreatValue() const								{ return m_threatValue; }
 

@@ -96,6 +96,74 @@ end
 
 local occupied, playing = setupscreen.occupied, setupscreen.playing
 
+-- OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 SKIRMISH_REMEMBER: the playtest 12-09 issue 1) the last skirmish's setup, kept
+-- between games as the original keeps it: game.saveSkirmish when a game starts, game.skirmishSaved when the screen first shows (the
+-- user's data folder, RA3Skirmish.ini; nil with GGC_RA3_SKIRMISH_REMEMBER_OLD=1 or while a test script runs: the default, as before).
+-- What the game no longer has (a map, money, faction, colour, team, start position) falls back to the default's; the map, the
+-- positions past it and the commanders are checked as a choice is (onShow, fitToMap, personalityFits).
+local function remembered()
+  local t = game.skirmishSaved and game.skirmishSaved()
+  if type(t) ~= "table" or type(t.slots) ~= "table" then
+    return nil
+  end
+  local d = defaultSetup()
+  if type(t.map) == "string" and t.map ~= "" then
+    d.map = t.map
+  end
+  for _, v in ipairs(game.skirmishRules().money or {}) do
+    if v == t.money then
+      d.money = v
+    end
+  end
+  local templates, colors = {}, #game.colors()
+  for _, f in ipairs(game.factions()) do
+    templates[f.template] = true
+  end
+  local usedColor, usedPosition = {}, {}
+  for i = 1, BIG_ROWS do
+    local saved, slot = t.slots[i], d.slots[i]
+    if type(saved) == "table" then
+      if i > 1 then
+        slot.state = "closed"
+        for _, st in ipairs(STATES) do
+          if saved.state == st then
+            slot.state = st
+          end
+        end
+      end
+      if occupied(slot) then
+        local f, c, team, p = saved.faction, saved.color, saved.team, saved.position
+        if f == -1 or templates[f] or (f == -2 and i == 1) then
+          slot.faction = f
+        end
+        if type(c) == "number" and c >= 0 and c < colors and not usedColor[c] then
+          slot.color, usedColor[c] = c, true
+        end
+        if type(team) == "number" and team >= 0 and team <= 4 then
+          slot.team = team
+        end
+        if type(p) == "number" and p >= 0 and not usedPosition[p] then
+          slot.position, usedPosition[p] = p, true
+        end
+        if type(saved.personality) == "string" then
+          slot.personality = saved.personality
+        end
+        if slot.faction == -2 then
+          slot.position, slot.color, slot.team = -1, -1, 0
+        end
+      end
+    end
+  end
+  return d
+end
+
+-- (E243, V1 SKIRMISH_REMEMBER) the setup a game starts with, kept for the next time
+local function remember()
+  if game.saveSkirmish then
+    game.saveSkirmish(setup)
+  end
+end
+
 -- --- the setup's rules (what the original's engine checked) -----------------------------------------
 
 -- the slots past the map's players are closed; start positions it does not have, none; a commander not of the slot's
@@ -266,6 +334,9 @@ function skirmish.start()
     }
   end
   local ok, why = game.startSkirmish({ map = m.file, money = setup.money, slots = slots })
+  if ok then
+    remember() -- (E243, V1 SKIRMISH_REMEMBER)
+  end
   print("skirmish: " .. (ok and ("starting on " .. m.name) or ("cannot start: " .. tostring(why))))
   return ok, why
 end
@@ -277,6 +348,9 @@ function skirmish.onShow(screen)
   maps = game.maps()
   model.maps = maps
   s.playerName = "Player"
+  if not setup then
+    setup = remembered() -- (E243, V1 SKIRMISH_REMEMBER) the last game's, else the default below
+  end
   if not setup then
     setup = defaultSetup()
   end

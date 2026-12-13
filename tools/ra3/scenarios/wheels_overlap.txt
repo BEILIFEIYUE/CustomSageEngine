@@ -1,0 +1,34 @@
+# wheels_overlap (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_OVERLAP: R50-45 Q6, r50_result_D; 526BD0 E1 cl30: the four
+# corners at its start whatever it overlaps; GGC_RA3_WHEELS_OVERLAP_OLD, the client only). Rules 4, as the original: a TREADS body
+# whose locomotor has UseTerrainSmoothing takes its corners' pitch / roll while it rides on what it crushes too (o: Zero Hour's
+# overlap normal then). A Hammer tank (SovietAntiVehicleVehicleTech1Locomotor, TREADS, UseTerrainSmoothing) drives through two
+# Peacekeepers, a second Hammer through a third (crush.txt's way: crushed, no stance set). The pose is the client's
+# (0 CRC): this scenario holds the logic (the same frames in d and o: the peacekeepers die at the same frame); the pose is checked by
+# the cal job's windowed runs with GGC_RA3_WHEELS_LOG=SovietAntiVehicleVehicleTech1 (d: a [wheels]
+# "treads" line every pose round the crush; o: none while it overlaps).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as crush.txt's); without
+# graphics: -headless -noFPSLimit (no pose then: the logic only).
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 -140 facing 0
+0: spawn c1 enemy AlliedAntiInfantryInfantry near h1 70 0 facing 180
+0: spawn c2 enemy AlliedAntiInfantryInfantry near h1 110 10 facing 180
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn c3 enemy AlliedAntiInfantryInfantry near h2 80 0 facing 180
+5: all stop
+6: c1 stop
+6: c2 stop
+6: c3 stop
+9: measure h1
+9: measure h2
+10: h1 move near h1 250 0
+10: h2 move near h2 250 0
+every 5: camera h1
+every 5: report h1 h2 c1 c2 c3
+90: expect c1 dead
+90: expect c2 dead
+90: expect c3 dead
+90: expect h1 moved > 200
+90: expect h2 moved > 200
+95: quit

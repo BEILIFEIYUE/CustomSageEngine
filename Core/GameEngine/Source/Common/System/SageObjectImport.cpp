@@ -645,6 +645,7 @@ private:
 	static std::set<uint32_t> &ra3FallersAll() { static std::set<uint32_t> s; return s; }
 	std::set<uint32_t> &ra3Fallers = ra3FallersAll();
 	void ra3LateFallerModule(std::string &behaviors, const TokenObject &t, uint32_t id);
+	void ra3CreateFXBlock(std::string &s, const TokenObject &t);	// OpenCNC (E243 12-13, V1 CREATE_FX)
 	std::map<uint32_t, std::string> ra3HeightDieKeys;	///< (E213) an object's RA3HeightDie line, for its RA3FlungUpdate
 	void ra3HeightDieModule(const TokenObject &m, uint32_t id);
 	bool ra3OwnCollideModule(std::string &behaviors, const TokenObject &m);
@@ -5526,6 +5527,38 @@ void Importer::ra3LateFallerModule(std::string &behaviors, const TokenObject &t,
 		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n" + step + "  End\n";
 }
 
+/// OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 CREATE_FX: the playtest 12-09 issue 43; FXListBehavior's Event Index onCreate,
+/// 2 in the XSD's order (onDeath 0, onDamaged 1, onCreate 2), E2 data: the time bomb's seeds' FX_TimeBombChrono, the Final Squadron's and
+/// the vacuum implosion bomb's seeds' flares, the satellite sweep's grid...) the object's onCreate effects as "UnitSpecificFX
+/// RA3CreateFX<n> = <the FXList>" (n from 1, in the modules' order): not a module (the update heap as it is); its drawable plays them
+/// once (Drawable.cpp ra3PlayCreateFX: rules 4 only). Written whatever the rules: the protocols' seeds are imported before a game's
+/// rules are known (E213's note), and the line does nothing by itself. Nothing with GGC_RA3_CREATE_FX_OLD=1 (the HEAD's: Index 0
+/// only). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3CreateFXBlock(std::string &s, const TokenObject &t)
+{
+	if (GGC_LOGIC_ENV("GGC_RA3_CREATE_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_CREATE_FX_OLD")[0] == '1')
+		return;
+	const int ON_CREATE = 2;
+	std::string lines;
+	unsigned n = 0;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("FXListBehavior"))
+			continue;
+		for (const TokenObject &ev : m.list("Event"))
+		{
+			const Asset *fx = ev.getInt("Index") == ON_CREATE ? ref(ev, "FX", "FXList") : nullptr;
+			if (fx)
+				lines += "    RA3CreateFX" + std::to_string(++n) + " = " + fxList(*fx) + "\n";
+		}
+	}
+	if (!lines.empty())
+		s += "  UnitSpecificFX\n" + lines + "  End\n";
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -10278,6 +10311,7 @@ std::string Importer::object(const Asset &go)
 	if (hordeMember)
 		behaviors += "  Behavior = CC3HordeMemberUpdate ModuleTag_CC3HordeMember\n  End\n";
 	s += behaviors;
+	ra3CreateFXBlock(s, t);	// OpenCNC (E243 12-13, V1 CREATE_FX) its onCreate effects (no module)
 
 	// --- geometry ---
 	const TokenObject geo = t.object("Geometry");

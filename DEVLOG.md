@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 画面和前端小项（E243 V1，施工次序第三轮第二组 16 号；试玩 12-09 第 43 / 1 条、R47-11 (a)、R50-45 Q4 / Q6）：时间炸弹种子落地放超时空球等 onCreate 特效、状态的炮塔表照原版合并、遭遇战设置记住上一次、海啸坦克上岸的角和履带压东西时的姿态
+- **起因**：用户 12-09 试玩第 43 条（时间炸弹没有出现特效）——导入器的 FXListBehavior 只导 Index 0（onDeath），onCreate 跳过（E2）；第 1 条（遭遇战设置不记上一次的）。余项 TURRET_MERGE（R47-11 (a)，9099C0：状态的 Turret 表 = 缺省的 m 条、前 min(n, m) 条换本状态的，E1 + E2），我们 E148 是"有就只用自己的"（STAND-IN）。第 50 轮 R50-45：Q4 运动器 +0x44 = 当前偏好高、+0x54 = 0（E2），525AA0 对 SEA_LEVEL 运动器陆上的角减它；Q6 526BD0 没有"压着物体"支（E1）。
+- **查数据**：带 onCreate 特效的是 BaseTimeBombSeed（三级种子）、AlliedTimeBombLvl3、JapanFinalSquadronSeed、VacuumBombSeed、AlliedSatelliteSweepRevealObject、FXProp_ChronoFlash、DesolatorField_DesolatorBomb；冷冻卫星那条在数据里被注释掉（原版本来不播）。Turret 表：44 个带 Turret 的状态条数都等于缺省的，合并前后没有差别。试玩 28 / 30 / 33 / 34 / 48 查过数据，机制都是 E0，不施工（IDA 题 E243-IDA-1..4、录像 / 截图 E243-R-1..4；48 信标面向镜头是渲染器新功能，拆出去另立）。
+- **改动**（5 个开关，=1 同 HEAD；7 个文件 +348 −4（替换 4 行，deleted.txt 已核）、2 个新 Lua 测试；不加模块、无新内存池类（793）、不改存档）：
+  - GGC_RA3_CREATE_FX_OLD：导入器把 onCreate 写成 UnitSpecificFX RA3CreateFX<n>（不是模块；不论规则都写，因为种子在规则确定前导入），物体的 drawable 第一次更新时播一次（规则 4、红警模式；客户端特效，0 CRC）；读档的不重播。
+  - GGC_RA3_TURRET_MERGE_OLD：规则 4 下发射炮塔用合并后的 Turret 表（数据上无差别）。
+  - GGC_RA3_SKIRMISH_REMEMBER_OLD：开局时把设置写到用户目录 RA3Skirmish.ini，设置屏第一次显示时读回（游戏已没有的退回缺省）；测试脚本跑时不读写；不碰原版安装目录。
+  - GGC_RA3_WHEELS_SEA_CORNER_OLD / GGC_RA3_WHEELS_OVERLAP_OLD（WATER_WHEELS 新做法下，客户端姿态）：海啸坦克水运动器陆上的角 = 地面 + 4；履带压着东西时也用四角。
+- **STAND-IN**：特效在 drawable 第一次更新时播（原版在创建时，同一逻辑帧）；公开骨名仍用旧炮塔表（数据无差别）。
+- **新场景**：v1_look（种子的 createFx、遭遇战设置写读）、wheels_shore（上岸）、wheels_overlap（碾压）；新 Lua 测试 tests/game/v1look.lua / v1lookold.lua。
+- **标定**：e243vk1（HEAD c64af2cf6 + 本包，h = e242lg1）：规则 3 g3 128 局 d = h；将军 5 个回放、m2n / m3n / m3b 0 差；ax 516 无 CRC 变化、无新红行；g4 无 CRC 变化、无新红行；全部探针和 EXTRA 库场景 d = o。新场景 d / o 全绿（e243vk2 用定稿的 wheels_overlap / wheels_shore 复跑）：四个种子 onCreate 特效播了（o 不播）、工程师没有；遭遇战设置写读一遍（o 不记）。窗口跑（GGC_RA3_WHEELS_LOG，wheels_e243.py）：海啸坦克上岸时陆上角比 o 高 4、激流 ACV 不变；两辆锤子坦克压着维和兵时 d 多 34 次四角姿态、o 没有。-ra3ui 测试脚本读回 nil、写入 false，用户目录里没有 RA3Skirmish.ini。
+- **冒烟**：e243vg1（HEAD c64af2cf6 + 本包，h 用 e242lg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；ax 516、g4 128、电脑 21 局、br 13 局 CRC 全不变，无新红；o 档只跑新场景（d 对 h 全 0 差，照缩减规矩），o = h；新场景 v1_look / wheels_shore / wheels_overlap d / o 全绿；加载日志 0 新错误。
+- **DEFERRED**：E243-D1..D10 + 更新 7 行（R47B-9 / DRWP3、R50D-11、R50D-12、PT7-1 STAND-IN、试玩 43、试玩 1、R50D-13 不变）。
+
 ### 红警 3 · 武器槽（二）：视线缓存和磁吸保持（E242 LSM，施工次序第三轮第二组 14 号 L8；R49-19 / R50-36、R50-33 / R50-35、t50a b）：单位对目标的视线记在身上两格里、开火请求 4 帧内照用；被黑洞改向的武器一直打驱逐舰，到下次进就绪才看要不要放
 - **起因**：第 49 轮 R49-19（E1 + E2）查清 6DD370 是物体上的两格视线缓存（+0x23C，按目标分、不分武器、永不失效），开火请求 759DF0 用 maxAge 4，81C350 用 0；第 50 轮 R50-36（E2）物体存档不存它；8b-1（E200）当时每次现算（STAND-IN）。R50-33（E2 + t26 E3）黑洞的改向写在武器 +0x3C，只在就绪进入（75A460）时清，开火者被磁化或目标在罩里就不清，一夹之内不进就绪；R50-35（E2）唯一读者 75A5D0：射击时改打罩主人、不看射程；t50a b（E3）罩外动员兵打罩里维和兵 312 帧只作废 1 次。我们 E178 的"本帧和上一帧"让每发都作废（magnet_attract 47 的 >= 10 是这么来的），离原版。
 - **本包自己核的**：第 27 轮 tu27.c 的 6DD370 全文（E1）和 tu27.asm 两个调用点的 push（759F83 [CE5884] / 0，81C488 0 / 0，E2）：81C350 的第 4 个参数 0 是"用缓存"，以前注释和 r49_result_A 写的"81C350 不用缓存"是误读（E242-D7）。
