@@ -3300,6 +3300,10 @@ std::string Importer::projectile(const Asset &go)
 			flight += "    RA3SecondPercentIndentRaw = " + rawNum(m.getFloat("SecondPercentIndent")) + "\n";
 			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
 			flight += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
+			// OpenCNC (rules 4 in use, E247 12-13, the third cycle's group 2 no. 18 (one) BEZIER_ADJUST; R50-55, E2: 488FE0 stores it at +0xB8 as
+			// parsed, 7D8670 caps a frame's follow with it at 7D89F9) the data's value as it is (a frame's cap, not x 5 / 15); read only under
+			// rules 4 (DumbProjectileBehavior's ra3BezierAdjustOn); written whatever the rules (template data, as RA3FirstPercentIndentRaw)
+			flight += "    RA3FlightPathAdjustRaw = " + rawNum(flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond")) + "\n";
 			// (2026-10-29, test4; IDA: BezierProjectileBehavior 0x760FB0, 0x6E0FB0) the curve has at most 42 points, one a frame
 			// (the V4's rocket: 54 at its speed); Acceleration: it sets off standing and goes faster by that each Red Alert 3
 			// logic frame (15 a second; the V4 rocket, 0.25: off its launcher slowly, down on its target 13 frames later than

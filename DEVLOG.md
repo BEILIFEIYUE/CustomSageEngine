@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · D1 之后的修正包（一）：飞行与弹体（E247 DFX，施工次序 26；第三轮第二组 18 号（一），E246 D1 一 / 二 / 三 / 六）：飞机起飞不再转到 0°，Bezier 弹按数据值追踪、在曲线终点炸，娜塔莎轰炸机交目标后下一帧才投，最后中队晚 1 帧俯冲
+- **起因**：E246 D1 本地诊断（我们 E3）：① 米格 / 阿波罗 / 双刃起飞爬升时被移动器转向"正上方的目标点"（atan2(0,0) = 0°），先锋不转；原版 1002 不设朝向（R50-53，E1）、test16-5 / 6 录像起飞不转。② 无人机导弹追踪每帧 0.33，原版 1.0（R50-55，E2）；"必中"是第 25 轮的 STAND-IN：带接触点的弹到终点被挪到受害者当前接触点再炸，打移动车 5 发全中。③ 娜塔莎轰炸机 +74 交目标（平面距减两个包围球半径）并同一次更新开火，原版 +78 / +79、+75 放手的不投（R50-02，E3）。④ 最后中队问完目标后下一帧（C+1）开火，原版 C+2（t50e FS，E3，10 / 10）。
+- **本包自己核的**：CONTACT_END 原以为原版终点"要不要贴接触点"是 E0；查到 r27_results_C 27.3.2 已定（E1：7D8670 在最后一个路径点引爆、7C3640 / 7B0420 在弹自己的位置开引爆武器；r28 6E0FB0 E1），所以按开关施工，残留 E0 只剩 75A5D0 243–248 行对引爆武器是否适用（并进 R51-26）。t50e FS 逐行：1673 / 1675 的状态 2 只在 C+1 一帧、C+2 已进状态 3，仍在 C+2 开火 → 做成"交出 + 下一次更新开头开火"，不是"状态 2 第一帧不判射程"。ParabolicCurve 另有 OCL_PrecisionStrike、Desolator 炸弹三级用同一个 7576E0，一起改。
+- **改动**（规则 4，5 个开关，各自 =1 同 HEAD；7 个文件 +230 −26（−26 = 最后中队的开火段原样挪进 ra3StrafeShot、xfer 版本行）；不加模块、无新内存池类（793）；存档：RA3StrafeAreaUpdate 版本 4，只在规则 4 局写）：
+  - GGC_RA3_TAKEOFF_FACE_OLD：起飞态（TAKEOFF_IN_PROGRESS）里，移动器目标点离自己平面 ≤ 1.0 时 rotateTowardsPosition 不转身。
+  - GGC_RA3_BEZIER_ADJUST_OLD：导入器给 Bezier 弹写 RA3FlightPathAdjustRaw（资产原值，不论规则都写）；规则 4 下终点每帧追踪上限用它。
+  - GGC_RA3_CONTACT_END_OLD：带接触点的弹走完曲线时在曲线终点引爆，不再挪到受害者当前接触点。
+  - GGC_RA3_PP_CURVE_HAND_OLD：ParabolicCurve 交目标按 T 离轰炸机平面中心距 ≤ AttackRange，交的那次更新不开火。
+  - GGC_RA3_STRAFE_FIRE_FRAME_OLD（STRAFE_DIVE 的子开关）：状态 2 射程判断通过只交出这一发，下一次更新开头（状态处理之前）开火。
+- **STAND-IN**：起飞的 1.0 容差（7F3980 的到点容差；原版移动器怎么对待"正上方的点"E0）；轰炸机射程形式（平面中心距、AttackRange，E0，R51-04）、交目标后"下一次更新"开火代替原版武器机；最后中队交出后下一更新不再判射程。
+- **原版怪处**：无新的。
+- **新场景**：takeoff_face（8 座机场，各机型出厂朝向在爬升中保持）、drone_miss（航母打来回开的车和静止的车）、curve_hand（娜塔莎：一直打的投弹晚几帧；+75 放手的不投）、strafe_fire_frame（最后中队第一次爆炸晚 1 帧）；SCNMD5 f4c596747410167b498390353dff0523。
+- **库期望**（代批，往原版 + E3 + 单开关；HEAD 的值都放在 ifr4old 后）：oclmonitor 39（c1 alive，E154 起红）转绿、oclmonitor_release 240 改回 c1 alive（PP_CURVE_HAND）；hover_fly_t56 1618–1621 的 a990 朝向改成原版 t47q-a 的 −179.1 / 170.9 / 152.7 / 125.4（我们现在 −179.2 / 170.8 / 152.7 / 125.4，到集结点朝向 −134 = 原版 −134.1；以前差是起飞转到 0° 造成，SM-14），另加 1617 新行（TAKEOFF_FACE）；strafe_overflow 250 的 t 血量 186.6 → 193.8（同一批点晚 1 帧俯冲，STRAFE_FIRE_FRAME）。
+- **标定** e247ak1（HEAD 858833629 + 本包，h = e245tg1）：规则 3 g3 128 局全同；将军 5 个回放、m2n / m3n / m3b 全同；ax 521 d：CRC 变 25 个（机场 / 起飞类、oclmonitor 两个、最后中队三个、pp_curve_rad、rift_ai、orig_test2 / 3 / 4 / 6 等），oclmonitor 39 转绿，新红只有 hover_fly_t56 505 / 508 / 511 / 514（往原版，E3）和 strafe_overflow 20（往原版，E3），都已单开关拆行；普查 72 个场景碰到新路径；g4 d：CRC 变 18 局，0 条新红。新场景：takeoff_face d 爬升中保持出厂朝向、=1 转到 0；drone_miss d 第一架无人机的 5 发打来回开的车只中 2 发（爆点离老做法 49 / 49 / 25 / 2.7 / 44），车活下来，=1 全中、120 帧前死；curve_hand 逻辑 101 交目标（88.2 / 95）、102 投（+78），+75 放手的不投；strafe_fire_frame 99 交、100 开火（=1：99）。EXTRA 23 个库场景 d / o / b / c 无新红（rally 10、t12_park 45 是 HEAD 旧红）。复核 e247ak2（填好的 4 个场景 + 4 条拆行）：d / o / b / c 全绿，o 的 CRC = HEAD。
+- **冒烟** e247ag1（HEAD 858833629 + 本包，h 用 e245tg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h（拆行场景只是期望行换位，CRC 同）；ax 521：CRC 变 25，oclmonitor 39 转绿，无新红（oclmonitor / oclmonitor_release / hover_fly_t56 / strafe_overflow 拆行代批）；g4 CRC 变 18，无新红；电脑 21 局变 10、br 13 局变 5，只记录；新场景 takeoff_face / drone_miss / curve_hand / strafe_fire_frame d / o 全绿；加载日志 0 新错误（pf_feasel3 的 TerrorEnter 粒子说明行是已知误报）。
+- **留下**：E247-D1..D7（见 DEFERRED；D2 = ProjectileSelf 的追踪 ×5÷15 留给以后的包）；IDA 题 E247-IDA-1..4；录像 R-E247-1..3。
+
 ### 红警 3 · 锤子吸来的武器与主炮交错（E245 TLW，施工次序第三轮第二组插入小包；E240-D2）：吸了武器的锤子由炮塔瞄吸来的武器，吸来的那把换弹时主炮插进来打，两把交替
 - **起因**：E240 阶段 A 读码（E1）：导入器的 ControlledWeaponSlots 只取第一个有武器的组合（锤子 = 只有吸取光束 → PRIMARY）。锤子吸了武器、关光束后，武器组 = 主炮 PRIMARY + 吸来的 SECONDARY；SECONDARY 不归炮塔，车身瞄、走基础槽开火，攻击开始又选中吸来的那把（LEAST_MOVEMENT 平局取后），E240 的交错挑只在同炮塔里挑 → 主炮再也不开火。原版锤子只有一个炮塔槽 ID 1，主炮、光束、全部 Leech_* 都在里面（XML，E2），炮塔就是这个槽的（r28 B 28.5.1，E1 + E2），槽内交错 78B5F0（E1 + E2）。
 - **本包自己核的**：按导入器规则模拟全部 SDK 数据（tools/census.py，红警 3 / 起义时刻同）：名单非空的只有锤子（18 把 Leech_*）、多功能炮塔（两把，只在正常玩够不着的组合里）、战役教程坦克三种；激流 ACV 的鱼雷是另一个炮塔槽，不列。leech.txt 250 行查的是"有这把武器"、不是选中的那把，库里没有锤子吸了武器后用炮打的场景（E240-D2 的那句订正）。

@@ -19,6 +19,9 @@
 # round's shots now. e219ck10: b1 let go at 97, but her bomber has dropped by then: c1 dies (gone by 105) in d and with SAME_FRAME =1;
 # alive only with WEAPON_TARGET =1 (let go at 91). Whether the original's c1 lives hangs on our bomber's approach timing (E0): the
 # library's oclmonitor 39 (c1 alive) left red (the coordinator 12-09); line 240 here as d shows.
+# (E247 12-13, group 2 no. 18 (one) PP_CURVE_HAND: R50-02 = r50_result_A 2 / R50A-7, E3) rules 4: b1 handed c1 when within its
+# AttackRange in XY (centre to centre) and fired from its next update (+78): let go at 97 (+75) it has dropped nothing, c1 lives (the
+# original's 1033); GGC_RA3_PP_CURVE_HAND_OLD=1: dropped at +74 (handed less both radii, fired at once): c1 dies, as e219ck10.
 timebase: 15
 faction: Soviet Allies
 0: anchor at 1520 1980
@@ -55,7 +58,8 @@ every 5: report n1 n3 c1 c3
 97: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4old GGC_RA3_MONITOR_SAME_FRAME_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 nostatus OCLMONITOR_MONITOR_RELEASED   # (=1: the next frame, e219ck7)
 98: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4old GGC_RA3_MONITOR_SAME_FRAME_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 status OCLMONITOR_MONITOR_RELEASED
 98: expect n1 nostatus IS_FIRING_WEAPON
-240: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c1 dead   # (e219ck10: let go at 97, its bombs already dropped: c1 gone by 105; E0, see the header)
+240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c1 alive   # (E247: dropped at +78, after the release at 97 = +75; R50-02 E3)
+240: ifr4old GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c1 dead   # (e219ck10: let go at 97, its bombs already dropped: c1 gone by 105; E0, see the header)
 240: ifr4old GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c1 alive   # (=1: let go at the move order 91)
 240: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect d3 healthpct = 100
 241: quit

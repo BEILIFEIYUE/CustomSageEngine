@@ -604,6 +604,9 @@ private:
 	void ra3HeadChoice(Coord3D &at, Object *&victim);  ///< (E212) the HEAD's choice (attack()'s), for the dive way with CHOOSER=1
 	void ra3StrafeFrame(const Coord3D &pos);           ///< (E212) state 2 (799CC0: 6F6830, the weapons, its end)
 	void ra3PullFrame(const Coord3D &pos);             ///< (E212) state 3 (710E30 / 6F68D0)
+	/// (rules 4, E247 12-13, STRAFE_FIRE_FRAME) its shot at its point (TargetJitterOffset, the surface; a ProjectileSelf launches the plane
+	/// itself: TRUE, state ATTACKED); E212's, out of ra3StrafeFrame
+	Bool ra3StrafeShot(const WeaponTemplate *w);
 
 	Int m_phase;
 	Coord3D m_center;
@@ -619,6 +622,7 @@ private:
 	Coord3D m_ra3PullStart;  ///< (E212) where state 3 began (+108)
 	Real m_ra3Height;        ///< (E212) its preferred height in states 2 / 3 (logged only: STAND-IN, it keeps m_height)
 	Bool m_ra3Fired;         ///< (E212) its weapon fired in state 2 (STAND-IN for the weapon's readiness: one shot)
+	Bool m_ra3FirePending;   ///< (rules 4, E247 12-13, STRAFE_FIRE_FRAME) handed in state 2: fired at the start of its next update
 };
 
 //-------------------------------------------------------------------------------------------------

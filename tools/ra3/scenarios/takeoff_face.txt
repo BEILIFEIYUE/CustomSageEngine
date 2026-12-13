@@ -1,0 +1,90 @@
+# takeoff_face (E247 12-13, the third cycle's group 2 no. 18 (one) TAKEOFF_FACE; playtest 1209 items 25 / 26; R50-53 = r50_result_C 3:
+# the original's airfield puts a new aircraft on its pad at the airfield's facing + its Han bone's angle (74C0A0 / 762F20, E2), its 1002
+# (8006A0 / 8007F0 -> 7F3980) sets no facing and climbs straight up (E1), it turns to its rally point only up high (test16-5 / 6, the
+# recording). Ours before (E246 D1 1, e246dg2 tko_d, E3): the made facing the original's; climbing, the locomotor turned it toward its
+# goal over itself (atan2(0, 0) = 0 deg): the MiG 12 deg a frame, the Twinblade 24, the Apollo at once; the Vindicator not (its
+# locomotor does not turn it there). From E246's e246_takeoff: eight airfields, none facing 0; four with a rally point far north (their
+# aircraft leave by themselves), four without (told to move at 700, as a player would). Made at t 153 (the planes) / 228 (the
+# Twinblades, the Vindicator); the AlliedSupportAircraft refused (no prerequisite), as in e246dg2.
+#  s4 MiG (sf4, rally): made 110; d keeps 110 while it climbs (t 158, 165); =1: 50 at t 158, 0 at t 165.
+#  s3 Twinblade (sf3, rally): made -160; d keeps it (t 232); =1: -64 at t 232.  s2 Twinblade (sf2, no rally; it goes up when made): 135;
+#  =1: 39 at t 232.  a3 Vindicator (af3, rally): 180 both ways (t 238).
+#  a1 Apollo (af1) / s1 MiG (sf1): made -45 / 45, parked; told to move at 700: d keeps them while they climb (t 702 / 706); =1: 0.
+#  Up high they turn to their points both ways (e247ak1: s4 / s3 within 1.4 of their points by t 400, a1 / s1 by t 900, d and =1).
+# GGC_RA3_TAKEOFF_FACE_LOG=1: [takeoffface] each frame the take-off keeps a facing (d only).
+# Logic frames (timebase 15; the line at t runs at the end of logic frame t + 2). Map: -ra3skirmish map_mp_2_feasel1; without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: spawn p1 me AlliedPowerPlant near start 900 200 facing 0
+0: spawn p2 me AlliedPowerPlant near start 900 350 facing 0
+0: spawn p3 me AlliedPowerPlant near start 900 500 facing 0
+0: spawn p4 me AlliedPowerPlant near start 900 650 facing 0
+0: spawn p5 me AlliedPowerPlant near start 900 800 facing 0
+0: spawn p6 me AlliedPowerPlant near start 900 950 facing 0
+0: spawn tq me AlliedTechStructure near start 900 1150 facing 0
+0: spawn tr me SovietTechStructure near start 900 1450 facing 0
+0: spawn af1 me AlliedAirfield near start -700 300 facing 45
+0: spawn af2 me AlliedAirfield near start -300 300 facing 45
+0: spawn af3 me AlliedAirfield near start 100 300 facing 270
+0: spawn af4 me AlliedAirfield near start 500 300 facing 270
+0: spawn sf1 me SovietAirfield near start -700 800 facing 135
+0: spawn sf2 me SovietAirfield near start -300 800 facing 135
+0: spawn sf3 me SovietAirfield near start 100 800 facing 200
+0: spawn sf4 me SovietAirfield near start 500 800 facing 200
+1: af3 rally near start 100 1600
+1: af4 rally near start 500 1600
+1: sf3 rally near start 100 1700
+1: sf4 rally near start 500 1700
+2: af1 produce AlliedFighterAircraft
+2: af2 produce AlliedSupportAircraft
+2: af3 produce AlliedAntiGroundAircraft
+2: af4 produce AlliedSupportAircraft
+2: sf1 produce SovietFighterAircraft
+2: sf2 produce SovietAntiGroundAircraft
+2: sf3 produce SovietAntiGroundAircraft
+2: sf4 produce SovietFighterAircraft
+# the MiG with a rally point: made at t 153, climbing from t 154
+154: find s4 SovietFighterAircraft near sf4 0 0
+154: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s4 facing = 110
+154: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s4 facing = 98   # (=1: its first 12 deg step already, e247ak1)
+158: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s4 facing = 110
+158: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s4 facing = 50
+165: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s4 facing = 110
+165: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s4 facing = 0
+165: expect s4 airborne
+# the Twinblades (they go up when made, rally point or not) and the Vindicator: made at t 228
+229: find s3 SovietAntiGroundAircraft near sf3 0 0
+229: find s2 SovietAntiGroundAircraft near sf2 0 0
+229: find a3 AlliedAntiGroundAircraft near af3 0 0
+229: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s3 facing = -160
+229: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s3 facing = -136   # (=1: its first 24 deg step already, e247ak1)
+229: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s2 facing = 135
+229: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s2 facing = 111
+229: expect a3 facing = 180
+232: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s3 facing = -160
+232: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s3 facing = -64
+232: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s2 facing = 135
+232: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s2 facing = 39
+238: expect a3 facing = 180   # (the Vindicator: not turned in its take-off, both ways; it turns up high by its physics)
+# up high: on their way to their rally points both ways
+400: expect s4 distance near start 500 1700 < 10
+400: expect s3 distance near start 100 1700 < 10
+# the ones without a rally point: told to move (as a player's click) once they are made
+690: find a1 AlliedFighterAircraft near af1 0 0
+690: find s1 SovietFighterAircraft near sf1 0 0
+690: expect a1 facing = -45
+690: expect s1 facing = 45
+700: a1 move near start -700 1500
+700: s1 move near start -700 1700
+702: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect a1 facing = -45
+702: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect a1 facing = 0
+706: ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect s1 facing = 45
+706: ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect s1 facing = 0
+every 60: report s4 s3 s2 a3 a1 s1
+900: expect a1 distance near start -700 1500 < 10
+900: expect s1 distance near start -700 1700 < 10
+1000: quit

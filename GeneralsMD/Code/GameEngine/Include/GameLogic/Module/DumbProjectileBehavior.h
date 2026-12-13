@@ -97,6 +97,9 @@ public:
 	Real m_ra3Acceleration = 0.0f;			///< Acceleration: it sets off standing and goes faster by this much a frame (INI: distance a second, a second)
 	Int m_ra3MaxPathPoints = 0;				///< the curve's points (one a frame at full speed) are at most this many (Red Alert 3: 42)
 	Real m_ra3CurveFlattenMinDist = 0.0f;	///< CurveFlattenMinDist: a shot nearer than this has its heights (and bend) cut to that share
+	/// OpenCNC (rules 4, E247 12-13, BEZIER_ADJUST) RA3FlightPathAdjustRaw: the data's FlightPathAdjustDistPerSecond as it is, a frame's cap
+	/// of the end's follow (7D8670 / 7D89F9, E2); -1: none (not a Red Alert 3 BezierProjectile)
+	Real m_ra3FlightPathAdjustRaw = -1.0f;
 	Bool m_pingPongSidewaysDrift;	///< shots bend to alternate sides
 
 

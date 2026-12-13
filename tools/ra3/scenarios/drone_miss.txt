@@ -1,0 +1,50 @@
+# drone_miss (E247 12-13, the third cycle's group 2 no. 18 (one) BEZIER_ADJUST / CONTACT_END; playtest 1209 item 31; R50-55 =
+# r50_result_C 5: the carrier's drone missile (AlliedAttackDroneProjectile, a BezierProjectile with FlightPathAdjustDistPerSecond 5.0 in
+# the XML, 1.0 in the asset) follows its target by at most 1.0 a frame (488FE0 / 7D89F9, E2) and goes off at the end of its curve, the
+# warhead's radius 15 there (7D8670 / 7C3640 / 7B0420, E1: r27_results_C 27.3.2): a tank that drives away is missed. Ours before (E246 D1
+# 2, e246dg2 drone_d, E3): the end followed 0.33 a frame (x 5 / 15), and a shot aimed at a contact point was moved, at the end of its
+# flight, onto its victim's contact point there (the round 25 STAND-IN): every missile at the driving tank hit (5 of 5 "at the end of
+# its flight", 13 off the tank). From E246's e246_drone_miss: two carriers at two Hammer tanks: cv at t1 driving up and down the shore,
+# cw at t2 standing (its missiles run into the ground 7 off it: hit both ways).
+#  d (both new): some of cv's missiles miss t1 (the [contactend] lines: how far the old way would have moved each); t2 as before.
+#  (e247ak1) d: the first drone's five at t1 went off 49 / 49 / 25 / 2.7 / 44 from where the old way put them: two hit (550 -> 250 by t
+#  120), t1 lives the run; b alike (56 / 56 / 31 / 5.4 / 51 off, two hit); o / c: all five hit, gone by t 120 (e246dg2's).
+#  GGC_RA3_CONTACT_END_OLD=1 (o and c): every missile at t1 hits, as before. GGC_RA3_BEZIER_ADJUST_OLD=1 alone (b): the end followed
+#  0.33 a frame and gone off there: more misses than d.
+# GGC_RA3_BEZIER_ADJUST_LOG=1: [bezieradjust] (a frame the new cap lets the end go further than the old one), [contactend].
+# GGC_RA3_EFFECTS=2: [ra3projectile] why and where each went off.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start: x 270..420, y 1830..2580; the shore
+# east); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: spawn cv me AlliedAntiStructureShip at 360 1950 facing 0
+0: spawn cw me AlliedAntiStructureShip at 360 2500 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 at 1080 1950 facing 90
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 at 1080 2550 facing 90
+0: t1 stance HOLD_FIRE
+0: t2 stance HOLD_FIRE
+3: cv attack t1
+3: cw attack t2
+5: t1 move at 1080 2250
+45: t1 move at 1080 1700
+95: t1 move at 1080 2250
+145: t1 move at 1080 1700
+195: t1 move at 1080 2250
+245: t1 move at 1080 1700
+295: t1 move at 1080 2250
+345: t1 move at 1080 1700
+395: t1 move at 1080 2250
+445: t1 move at 1080 1700
+every 30: report t1 t2
+# the first drone's five missiles at each (they go off at logic 85..119); t2's run into the ground 7 off it: hit both ways
+100: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 550
+100: ifr4old GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 550
+100: ifr4old GGC_RA3_CONTACT_END_OLD expect t1 health = 250
+100: expect t2 health = 100
+130: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 250
+130: ifr4old GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 250
+130: ifr4old GGC_RA3_CONTACT_END_OLD expect t1 dead   # (e246dg2: 5 of 5 hit, gone by t 120)
+130: expect t2 dead
+500: quit

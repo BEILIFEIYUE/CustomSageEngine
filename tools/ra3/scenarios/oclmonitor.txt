@@ -8,6 +8,10 @@
 # shot, all of them bomb. Calibrated: e154cale (natasha_cal). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (E202 12-08, 8b-3 PREFIRE_STATUS: R47A-15 / R47T3-10) her laser's PreFire (from t 14) puts IS_FIRING_WEAPON on before her first shot
 # (e202dg1: on t 14, as the original's 727740)
+# (E247 12-13, group 2 no. 18 (one) PP_CURVE_HAND: R50-02 = r50_result_A 2, E3: the original's bomber made +75 before it is let go
+# drops nothing, E1 7576E0 only hands the target) rules 4: n1's bomber handed when c1 is within its AttackRange in XY (centre to centre)
+# and fired from its next update: +78, after its release at +75: c1 lives (line 240, red since E154, green); GGC_RA3_PP_CURVE_HAND_OLD=1:
+# handed in reach less both bounding radii and fired at once (+74): c1 dies, as before.
 timebase: 15
 faction: Soviet Allies
 0: anchor at 1520 1980
@@ -36,7 +40,8 @@ faction: Soviet Allies
 100: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n2 status IS_FIRING_WEAPON
 100: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
 100: ifr4old GGC_RA3_OCLMONITOR_OLD expect objects Soviet_BombingRun = 11
-240: ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 alive
+240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 alive
+240: ifr4old GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 dead   # (=1: dropped at +74, before the release)
 240: ifr4old GGC_RA3_OCLMONITOR_OLD expect c1 dead
 240: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c2 dead
 240: ifr4old GGC_RA3_OCLMONITOR_OLD expect c2 dead

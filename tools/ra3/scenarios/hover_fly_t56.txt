@@ -500,18 +500,26 @@ original: C:\personal\GeneralsGameCode\tools\ra3\ref\t56_orders.txt
 # (cal e191ca2) 990: positions and steps as the original to 0.01 from 1618 on; the facings 1618-1621 are ours (166.7 158.3
 # 142.9 119.9; the original -179.1 170.9 152.7 125.4): our 990 comes to the rally point facing -148 (the original -134.1: the
 # leg before, from the airfield, SM-14, not this package), then the same 45 on the spot and the same h0 blend; 90.0 at 1622
+# (E247 12-13, group 2 no. 18 (one) TAKEOFF_FACE: R50-53 E1, the take-off keeps its facing) rules 4: 990 comes to the rally point
+# facing -134 (the original's -134.1: the leg before was our take-off's turn to 0, SM-14) and turns as the original's to 0.1 (-179.1 170.9
+# 152.7 125.4; e247ak1); GGC_RA3_TAKEOFF_FACE_OLD=1: the rows above (166.7 158.3 142.9 119.9), as before.
 1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 0.05
 1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 0.15
-1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 166.7
+1617: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = -134.1   # (E247: as the original comes to the rally point, e247ak1 -134)
+1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = -179.1
+1618: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = 166.7
 1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 0.95
 1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 1.05
-1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 158.3
+1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = 170.9
+1619: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = 158.3
 1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 1.95
 1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 2.05
-1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 142.9
+1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = 152.7
+1620: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = 142.9
 1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 2.95
 1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 3.05
-1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 119.9
+1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4new GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = 125.4
+1621: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD ifr4old GGC_RA3_TAKEOFF_FACE_OLD expect a990 facing = 119.9
 1622: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep >= 3.95
 1622: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 framestep <= 4.05
 1622: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect a990 facing = 90.0

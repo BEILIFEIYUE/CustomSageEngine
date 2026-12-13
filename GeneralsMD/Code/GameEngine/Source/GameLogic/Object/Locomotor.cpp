@@ -1333,8 +1333,46 @@ void Locomotor::locoUpdate_moveTowardsAngle(Object* obj, Real goalAngle)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) TAKEOFF_FACE: R50-53 (r50_result_C 3): 1002's enter 8006A0 and
+	update 8007F0 -> 7F3980 give the locomotor its points (the pad, then straight above it) and set no facing, E1; the recordings
+	test16-5 / 6: the aircraft climb on their pads' facing and turn to the rally point up high; ours (E246 D1 1, E3): a MiG, an Apollo, a
+	Twinblade climbing turned to 0 deg (rotateTowardsPosition toward a goal over itself: atan2(0, 0)), the Vindicator did not) TRUE: a
+	game of rules 4 with GGC_RA3_TAKEOFF_FACE_OLD unset, obj in its take-off (JetAIUpdate's TAKEOFF_IN_PROGRESS) and goalPos within 1.0
+	of it in XY. STAND-IN: the 1.0 (7F3980's tolerance for its points); how the original's locomotor meets a point above it (E0).
+	GGC_RA3_TAKEOFF_FACE_LOG=1: [takeoffface] each frame it keeps a facing (prints only) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3TakeoffKeepsFacing(Object* obj, const Coord3D& goalPos)
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	AIUpdateInterface *ai = obj->getAI();
+	const JetAIUpdate *jet = ai != nullptr ? ai->getJetAIUpdate() : nullptr;
+	if (jet == nullptr || !jet->friend_ra3TakingOff())
+		return FALSE;
+	const Real dx = goalPos.x - obj->getPosition()->x, dy = goalPos.y - obj->getPosition()->y;
+	if (dx * dx + dy * dy > 1.0f)
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_FACE_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	static const Bool log = getenv("GGC_RA3_TAKEOFF_FACE_LOG") && getenv("GGC_RA3_TAKEOFF_FACE_LOG")[0] == '1';
+	if (log)
+		fprintf(stderr, "[takeoffface] frame %u id %u %s facing %.4f kept at z %.2f (goal %.2f %.2f %.2f)\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), obj->getOrientation(), obj->getPosition()->z, goalPos.x, goalPos.y,
+			goalPos.z);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 PhysicsTurningType Locomotor::rotateTowardsPosition(Object* obj, const Coord3D& goalPos, Real *relAngle)
 {
+	// OpenCNC (rules 4, E247 12-13, TAKEOFF_FACE) in its take-off, a goal straight above it does not turn it (ra3TakeoffKeepsFacing)
+	if (ra3TakeoffKeepsFacing(obj, goalPos))
+	{
+		if (relAngle)
+			*relAngle = 0.0f;
+		return TURN_NONE;
+	}
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 	Real turnRate = getMaxTurnRate(bdt);
 	// OpenCNC (round 17, 17.3.2.1): a Red Alert 3 winged one on the move turns by its turning radius (ra3WingsTurnRadius),

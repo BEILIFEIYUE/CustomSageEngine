@@ -1925,6 +1925,26 @@ Bool RA3ParabolicCurveUpdate::ra3GiveUp() const
 	return victim == nullptr || victim->isEffectivelyDead();
 }
 
+namespace
+{
+/** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) PP_CURVE_HAND: R50-02 (r50_result_A 2), E3: the original's
+	bomber drops +78 / +79 after it was made, one let go at +75 drops none; 7576E0 only hands the target, its weapon fires it, E1; ours
+	(E246 D1 3, E3): +74, handed in reach by the plane less both bounding radii and fired in the same update) a game of rules 4 with
+	GGC_RA3_PP_CURVE_HAND_OLD unset (under GGC_RA3_PP_CURVE_OLD unset: ra3CurveOn) */
+Bool ra3CurveHandOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_HAND_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E247 12-13) GGC_RA3_PP_CURVE_HAND_LOG=1: [curvehand] its hand and the updates it may fire in (prints only)
+Bool ra3CurveHandLog()
+{
+	static const Bool on = getenv("GGC_RA3_PP_CURVE_HAND_LOG") && getenv("GGC_RA3_PP_CURVE_HAND_LOG")[0] == '1';
+	return on;
+}
+} // namespace
+
 /** 7576E0: not handed yet, the target (T, or the followed object) within its weapon's reach: handed (once); given up: no more.
 	STAND-IN: the original's weapon / AI then fires as at any target; ours fires here, when it is ready and the target in reach */
 void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
@@ -1942,6 +1962,21 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	Coord3D aim = m_ra3T;
 	if (!m_ra3Handed)
 	{
+		// OpenCNC (rules 4, E247 12-13, PP_CURVE_HAND) T (the followed object's place now, or the point) within its weapon's AttackRange
+		// in XY, centre to centre (STAND-IN: the range's form E0, R51-04: the original's +78 / +79 so); handed, not fired in this update
+		// (its weapon fires from the next: 7576E0 only hands it, E1)
+		if (ra3CurveHandOn())
+		{
+			const Real dx = m_ra3T.x - obj->getPosition()->x, dy = m_ra3T.y - obj->getPosition()->y;
+			const Real range = w->getAttackRange(obj);
+			if (dx * dx + dy * dy > range * range)
+				return;
+			m_ra3Handed = TRUE;
+			if (ra3CurveHandLog())
+				fprintf(stderr, "[curvehand] frame %u bomber %u handed: T %.2f %.2f in XY %.2f of %.2f\n", TheGameLogic->getFrame(),
+					(unsigned)obj->getID(), m_ra3T.x, m_ra3T.y, sqrtf(dx * dx + dy * dy), range);
+			return;
+		}
 		const Bool inReach = victim ? w->isWithinAttackRange(obj, victim) : w->isWithinAttackRange(obj, &aim);
 		if (!inReach)
 			return;
@@ -1949,6 +1984,9 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	}
 	if (w->getStatus() != READY_TO_FIRE)
 		return;
+	if (ra3CurveHandLog() && ra3CurveHandOn())
+		fprintf(stderr, "[curvehand] frame %u bomber %u ready, in reach %d\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			(int)(victim ? w->isWithinAttackRange(obj, victim) : w->isWithinAttackRange(obj, &aim)));
 	if (victim)
 	{
 		if (w->isWithinAttackRange(obj, victim))
@@ -2129,6 +2167,7 @@ RA3StrafeAreaUpdate::RA3StrafeAreaUpdate( Thing *thing, const ModuleData *module
 	m_ra3PullStart.zero();
 	m_ra3Height = 0.0f;
 	m_ra3Fired = FALSE;
+	m_ra3FirePending = FALSE;	// (rules 4, E247 12-13)
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -2221,6 +2260,18 @@ Bool RA3StrafeAreaUpdate::ra3ChooserOn()
 	// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 3, E1)
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD");
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) STRAFE_FIRE_FRAME, under STRAFE_DIVE: t50e FS (r50_trace_result-cont
+	9, E3): C the plane asks its chooser, C+1 it enters state 2, C+2 790D80 fires (via 79BDE0, before the plane's state update), 10 / 10,
+	also when its state 2 was over at C+1 (1673, 1675); ours (E246 D1 6, E3): fired in state 2's first update (C+1), 10 / 10) a game of
+	rules 4 with GGC_RA3_STRAFE_DIVE_OLD and GGC_RA3_STRAFE_FIRE_FRAME_OLD unset */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3StrafeFireFrameOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_FIRE_FRAME_OLD");
+	return RA3StrafeAreaUpdate::ra3DiveOn() && !(old != nullptr && old[0] == '1');
 }
 
 namespace
@@ -2401,6 +2452,7 @@ void RA3StrafeAreaUpdate::ra3Attack(const WeaponTemplate *w)
 	Object *obj = getObject();
 	m_ra3Start = *obj->getPosition();
 	m_ra3Fired = FALSE;
+	m_ra3FirePending = FALSE;	// (rules 4, E247 12-13)
 	m_ra3Height = m_height;
 	Object *victim = nullptr;
 	if (ra3ChooserOn())
@@ -2530,33 +2582,18 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 		const Real d2 = w->isRA3UseCenterForRangeCheck() ? dx * dx + dy * dy : dx * dx + dy * dy + dz * dz;
 		if (lo - 1.0f <= d2 && reach * reach >= d2)
 		{
-			Coord3D at = m_aim;
-			Real jx = 0.0f, jy = 0.0f;
-			if (d->m_ra3JitterOffset > 0.0001f)
+			// OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3) handed now, fired at the start of its next update (update:
+			// m_ra3FirePending); GGC_RA3_STRAFE_FIRE_FRAME_OLD=1: fired now (E212's)
+			if (ra3StrafeFireFrameOn())
 			{
-				const Real j = d->m_ra3JitterOffset;
-				jx = GameLogicRandomValueReal(0.0f, j) - j * 0.5f;
-				jy = GameLogicRandomValueReal(0.0f, j) - j * 0.5f;
-				at.x += jx;
-				at.y += jy;
+				m_ra3Fired = TRUE;
+				m_ra3FirePending = TRUE;
+				if (ra3StrafeLog())
+					fprintf(stderr, "[ra3strafe] frame %u plane %u hands %s at %.2f %.2f (fired from its next update)\n", TheGameLogic->getFrame(),
+						(unsigned)obj->getID(), w->getName().str(), m_aim.x, m_aim.y);
 			}
-			Real water = 0.0f;
-			at.z = TheTerrainLogic->isUnderwater(at.x, at.y, &water) ? water : groundUnder(at);
-			m_ra3Fired = TRUE;
-			if (ra3StrafeLog())
-				fprintf(stderr, "[ra3strafe] frame %u plane %u fires %s at %.2f %.2f %.2f jitter %.3f %.3f\n", TheGameLogic->getFrame(),
-						(unsigned)obj->getID(), w->getName().str(), at.x, at.y, at.z, jx, jy);
-			RA3SelfProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
-			if (selfFly)
-			{
-				if (selfFly->launch(w, nullptr, at))
-				{
-					m_phase = ATTACKED;
-					return;
-				}
-			}
-			else
-				TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+			else if (ra3StrafeShot(w))
+				return;
 		}
 	}
 	Bool leave = d->m_radius > dist;
@@ -2573,6 +2610,46 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 			fprintf(stderr, "[ra3strafe] frame %u plane %u state 3 at %.2f %.2f dist %.3f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 					pos.x, pos.y, dist);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME) E212's shot out of ra3StrafeFrame (its lines as they were, a return there TRUE here):
+	at its point m_aim, TargetJitterOffset J above 0.0001 adding Random(0, J) - J / 2 to x, then to y (6F6780: two draws), z the water's
+	or the ground's there; the plane itself (ProjectileSelf) launched there: TRUE (state ATTACKED); else a temporary weapon. The caller
+	holds WeaponStore::RA3StateWeaponScope */
+//-------------------------------------------------------------------------------------------------
+Bool RA3StrafeAreaUpdate::ra3StrafeShot(const WeaponTemplate *w)
+{
+	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+	Object *obj = getObject();
+	Coord3D at = m_aim;
+	Real jx = 0.0f, jy = 0.0f;
+	if (d->m_ra3JitterOffset > 0.0001f)
+	{
+		const Real j = d->m_ra3JitterOffset;
+		jx = GameLogicRandomValueReal(0.0f, j) - j * 0.5f;
+		jy = GameLogicRandomValueReal(0.0f, j) - j * 0.5f;
+		at.x += jx;
+		at.y += jy;
+	}
+	Real water = 0.0f;
+	at.z = TheTerrainLogic->isUnderwater(at.x, at.y, &water) ? water : groundUnder(at);
+	m_ra3Fired = TRUE;
+	if (ra3StrafeLog())
+		fprintf(stderr, "[ra3strafe] frame %u plane %u fires %s at %.2f %.2f %.2f jitter %.3f %.3f\n", TheGameLogic->getFrame(),
+				(unsigned)obj->getID(), w->getName().str(), at.x, at.y, at.z, jx, jy);
+	RA3SelfProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+	if (selfFly)
+	{
+		if (selfFly->launch(w, nullptr, at))
+		{
+			m_phase = ATTACKED;
+			return TRUE;
+		}
+	}
+	else
+		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2624,6 +2701,16 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 		return UPDATE_SLEEP_FOREVER;
 	Coord3D pos = *obj->getPosition();
 	const Int ra3PhaseNow = m_phase;	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) state 2 from the update after the Preattack frame
+	// OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3: 790D80 at C+2 before the plane's state update, also with its state 2
+	// over) the shot handed in its last update
+	if (m_ra3FirePending)
+	{
+		m_ra3FirePending = FALSE;
+		const WeaponStore::RA3StateWeaponScope ra3StateWeapon;
+		const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
+		if (w && ra3StrafeShot(w))
+			return UPDATE_SLEEP_FOREVER;
+	}
 	if (m_phase == APPROACHING)
 	{
 		const Real dx = m_aim.x - pos.x, dy = m_aim.y - pos.y;
@@ -2713,10 +2800,11 @@ void RA3StrafeAreaUpdate::crc( Xfer *xfer )
 	* 1: Initial version
 	* 2: (rules 4, E133 12-01) m_ra3Flee, m_ra3FleeAt
 	* 3: (rules 4, E212 12-08, 9-5 STRAFE_DIVE) m_ra3Start, m_ra3PullStart, m_ra3Height, m_ra3Fired */
+// (4: rules 4 games only, E247 12-13, STRAFE_FIRE_FRAME: m_ra3FirePending; 3 elsewhere, as RA3SecondaryDamageTracker's)
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 4 : 3);	// (E247 12-13)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2741,6 +2829,8 @@ void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 		xfer->xferReal( &m_ra3Height );
 		xfer->xferBool( &m_ra3Fired );
 	}
+	if( version >= 4 )
+		xfer->xferBool( &m_ra3FirePending );	// (rules 4, E247 12-13)
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -210,6 +210,8 @@ public:
 	void friend_enableAfterburners(Bool v);
 	void friend_setAllowAirLoco(Bool a);
 	void friend_ra3SetLandedHere();
+	/// OpenCNC (rules 4, E247 12-13, TAKEOFF_FACE) in 1002, the take-off (RA3AirVerticalState / HeliTakeoffOrLandingState going up)
+	Bool friend_ra3TakingOff() const { return getFlag(TAKEOFF_IN_PROGRESS); }
 	Bool friend_isTakeoffOrLandingInProgress() const
 	{
 		return (getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS));

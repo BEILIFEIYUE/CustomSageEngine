@@ -141,6 +141,7 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3Acceleration",			INI::parseAccelerationReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Acceleration ) },
 		{ "RA3MaxPathPoints",			INI::parseInt,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MaxPathPoints ) },
 		{ "RA3CurveFlattenMinDist",	INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3CurveFlattenMinDist ) },
+		{ "RA3FlightPathAdjustRaw",	INI::parseReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3FlightPathAdjustRaw ) },	// (E247 12-13, BEZIER_ADJUST)
 
 
 		{ nullptr, nullptr, nullptr, 0 }
@@ -1582,6 +1583,40 @@ static Bool ra3MaxDistOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) BEZIER_ADJUST: R50-55 (r50_result_C 5), E2: 488FE0 stores
+	FlightPathAdjustDistPerSecond at +0xB8 as parsed (4897B8-4897C3), 7D8670 takes it as a frame's cap of the end's follow (7D89F9); ours
+	was the data's x 5 / 15: the drone missile's end followed 0.33 a frame, the original's 1.0 (E246 D1 2 measured 0.33)) a Red Alert 3
+	BezierProjectile (the importer's RA3FlightPathAdjustRaw) in a game of rules 4, GGC_RA3_BEZIER_ADJUST_OLD unset */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3BezierAdjustOn(const DumbProjectileBehaviorModuleData *d)
+{
+	if (d->m_ra3FlightPathAdjustRaw < 0.0f || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BEZIER_ADJUST_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) CONTACT_END: r27_results_C 27.3.2, E1 (cp27.c): 7D8670 goes
+	off at its last path point (33569-33798; r28_results_C 28.4.3: 6E0FB0 E1), 7C3640 with no object places its effects and fires at the
+	shot's own place (25421-25530), 7B0420 fires the detonation weapon at the shot's place (6D3BE0, 25638-25856); no step moves it onto
+	its victim's contact point now) a game of rules 4, GGC_RA3_CONTACT_END_OLD unset */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3ContactEndOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_END_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E247 12-13) GGC_RA3_BEZIER_ADJUST_LOG=1: [bezieradjust] a frame the new cap lets the end go further than the old
+/// one; [contactend] a contact-point shot gone off at its curve's end, and how far the old STAND-IN would have moved it (prints only)
+static Bool ra3BezierAdjustLog()
+{
+	static const Bool on = getenv("GGC_RA3_BEZIER_ADJUST_LOG") && getenv("GGC_RA3_BEZIER_ADJUST_LOG")[0] == '1';
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * Simulate one frame of a missile's behavior
  */
@@ -1626,6 +1661,22 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		if (m_ra3HasLocalAim)
 		{
 			Coord3D at = m_flightPathEnd;
+			// OpenCNC (rules 4, E247 12-13, CONTACT_END: r27_results_C 27.3.2, E1) at the end of its curve (its end followed by up to its cap
+			// a frame), not its victim's contact point now (the STAND-IN above, GGC_RA3_CONTACT_END_OLD=1)
+			if (ra3ContactEndOn())
+			{
+				if (ra3BezierAdjustLog() && !m_ra3AimFixed)
+					if (const Object *victim = TheGameLogic->findObjectByID(m_victimID))
+					{
+						Coord3D was = at;
+						ra3ContactLocalToWorld(victim, m_ra3LocalAim, was);
+						fprintf(stderr, "[contactend] frame %u shot %u %s victim %u at %.2f %.2f %.2f (the old way %.2f %.2f %.2f, %.2f off)\n",
+							TheGameLogic->getFrame(), (unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+							(unsigned)victim->getID(), at.x, at.y, at.z, was.x, was.y, was.z,
+							sqrtf(sqr(was.x - at.x) + sqr(was.y - at.y) + sqr(was.z - at.z)));
+					}
+			}
+			else
 			if (!m_ra3AimFixed)
 				if (const Object *victim = TheGameLogic->findObjectByID(m_victimID))
 					ra3ContactLocalToWorld(victim, m_ra3LocalAim, at);
@@ -1661,6 +1712,18 @@ UpdateSleepTime DumbProjectileBehavior::update()
 			if (distVictimMovedSqr > 0.1f)
 			{
 				Real distVictimMoved = sqrtf(distVictimMovedSqr);
+				// OpenCNC (rules 4, E247 12-13, BEZIER_ADJUST: 7D8670 / 7D89F9, E2) the data's value as it is (ra3BezierAdjustOn)
+				if (ra3BezierAdjustOn(d))
+				{
+					if (ra3BezierAdjustLog() && distVictimMoved > d->m_flightPathAdjustDistPerFrame)
+						fprintf(stderr, "[bezieradjust] frame %u shot %u %s end moves %.3f (cap %.3f, the old cap %.3f)\n", TheGameLogic->getFrame(),
+							(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(),
+							distVictimMoved > d->m_ra3FlightPathAdjustRaw ? d->m_ra3FlightPathAdjustRaw : distVictimMoved,
+							d->m_ra3FlightPathAdjustRaw, d->m_flightPathAdjustDistPerFrame);
+					if (distVictimMoved > d->m_ra3FlightPathAdjustRaw)
+						distVictimMoved = d->m_ra3FlightPathAdjustRaw;
+				}
+				else
 				if (distVictimMoved > d->m_flightPathAdjustDistPerFrame)
 					distVictimMoved = d->m_flightPathAdjustDistPerFrame;
 				delta.normalize();

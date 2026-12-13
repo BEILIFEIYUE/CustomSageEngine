@@ -1,0 +1,38 @@
+# curve_hand (E247 12-13, the third cycle's group 2 no. 18 (one) PP_CURVE_HAND; R50-02 = r50_result_A 2: the original's Natasha bomber
+# (OCL_SovietBombingRun, ParabolicCurve) drops its bombs +78 / +79 after it was made, and one let go at +75 drops none (t26 part N, E3);
+# 7576E0 only hands the target to its weapon, which fires it (E1). Ours before (E246 D1 3, e246dg2 ocl_d / oclr_d, E3): handed at +74
+# (in reach by the plane less both bounding radii: 128.37 - 36.28 <= 95) and fired in that same update, its bombs down at +80.
+# New (worked out from our logs, E0 till R51-04): handed when T is within AttackRange in XY centre to centre (101: 87 <= 95; 100: 100.5 > 95),
+# fired from the next update (102 = +78).
+#  1. n1 lasers c1 and keeps at it: c1 bombed; d: its bombs a frame or four later than =1 (c1 still whole at t 103).
+#  2. n2 lasers c2, told to move at t 90 (as oclmonitor's n1): her bomber let go at t 97 (+75); d: it has dropped nothing, c2 lives
+#     (the original's 1033); =1: dropped at +74, c2 dies (oclmonitor 39's red).
+# GGC_RA3_PP_CURVE_HAND_LOG=1: [curvehand] the hand and each ready update after it.
+# Logic frames (timebase 15; the line at t runs at the end of logic frame t + 2). Map: -ra3skirmish map_mp_2_feasel1; without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: reveal
+10: spawn n1 me SovietCommandoTech1 near start 300 0 facing 0
+10: spawn c1 enemy AlliedAntiVehicleVehicleTech1 near start 520 0 facing 180
+10: spawn n2 me SovietCommandoTech1 near start 300 900 facing 0
+10: spawn c2 enemy AlliedAntiVehicleVehicleTech1 near start 520 900 facing 180
+10: c1 stance HOLD_FIRE
+10: c2 stance HOLD_FIRE
+12: n1 attack c1
+12: n2 attack c2
+every 5: report c1 c2
+40: expect objects Soviet_BombingRun = 2
+# 1. kept at
+103: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c1 healthpct = 100
+103: ifr4old GGC_RA3_PP_CURVE_HAND_OLD expect c1 dead   # (=1: bombed by t 102)
+105: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c1 dead   # (e247ak1: handed logic 101 at 88.2 of 95, fired 102)
+240: expect c1 dead
+# 2. let go at +75
+90: n2 move near start 0 900
+98: expect n2 nostatus IS_FIRING_WEAPON
+240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c2 alive
+240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c2 healthpct = 100
+240: ifr4old GGC_RA3_PP_CURVE_HAND_OLD expect c2 dead
+241: quit

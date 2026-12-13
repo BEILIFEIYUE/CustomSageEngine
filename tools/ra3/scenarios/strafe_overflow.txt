@@ -5,6 +5,8 @@
 # The process: [ra3strafe] (GGC_RA3_STRAFE_LOG=1), diag/e212/tools/chkstrafe.py: gives t, t, 0, 0, 0; each random point within 50.
 # GGC_RA3_STRAFE_CHOOSER_OLD=1 (the HEAD's choice): all five at the tank.
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+# (E247 12-13, group 2 no. 18 (one) STRAFE_FIRE_FRAME: t50e FS, E3) rules 4: each dive fired at C+2 (100), a frame after its hand;
+# the same points, t 193.8 at 250 (e247ak1); GGC_RA3_STRAFE_FIRE_FRAME_OLD=1: fired at C+1 (99), 186.6 as before.
 faction: Japan Allies
 timebase: 15
 0: anchor at 1520 1980
@@ -16,8 +18,10 @@ timebase: 15
 21: expect objects JapanFinalSquadronAircraft = 5
 every 30: report t
 250: expect objects JapanFinalSquadronAircraft = 0
-250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect t health > 186.50   # (e212ca2: two dives at it, three at random points)
-250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect t health < 186.70
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect t health > 193.70   # (E247: fired at 100)
+250: ifr4old GGC_RA3_STRAFE_FIRE_FRAME_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect t health > 186.50   # (e212ca2: two dives at it, three at random points)
+250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect t health < 193.90
+250: ifr4old GGC_RA3_STRAFE_FIRE_FRAME_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect t health < 186.70
 250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect t health > 77.60
 250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect t health < 77.80
 250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD expect t gone
