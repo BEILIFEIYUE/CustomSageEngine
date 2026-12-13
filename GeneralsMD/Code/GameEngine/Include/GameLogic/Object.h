@@ -612,6 +612,29 @@ public:
 	/// 6FD340 (E1): its speed a frame by the pose history; steppedNow (STAND-IN for the mover's own step this frame, +0x236): where it
 	/// is less where it was at the frame's start
 	void ra3PoseVelocity( Coord3D &v, Bool steppedNow ) const;
+	/// OpenCNC (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE: R49-19 = R49B-15, 6DD370, tu27.c E1 + the callers'
+	/// pushes E2; R50-36 = R50B-24, E2: not saved) the original's two view cells (+0x23C: {target id, frame, result} x 2; +0x254 the cell a
+	/// new target takes), cleared at construction (7C1DF6) and written by 6DD370 alone (RA3FsmTable.cpp lineOfSightCached): never let go,
+	/// one target a cell whatever the weapon. ra3LosCacheFind: TRUE = the target's cell, computed within maxAge (maxAge + its frame >= now:
+	/// its result as it is); FALSE = the cell to compute it into (its own cell when it is there, else the one +0x254 names). Not saved,
+	/// not in the CRC (as the original's: empty after a load)
+	Bool ra3LosCacheFind( ObjectID id, UnsignedInt maxAge, UnsignedInt now, Int &cell ) const
+	{
+		for ( cell = 0; cell < 2; ++cell )
+			if ( m_ra3LosCacheId[cell] == id )
+				return maxAge + m_ra3LosCacheFrame[cell] >= now;
+		cell = m_ra3LosCacheNext;
+		return FALSE;
+	}
+	Bool ra3LosCacheClear( Int cell ) const { return m_ra3LosCacheClear[cell]; }
+	/// (E242, LOS_CACHE) 6DD370's write: the cell's target, the frame now, the result; the next new target takes the other cell
+	void ra3LosCacheStore( Int cell, ObjectID id, UnsignedInt now, Bool clear ) const
+	{
+		m_ra3LosCacheId[cell] = id;
+		m_ra3LosCacheFrame[cell] = now;
+		m_ra3LosCacheClear[cell] = clear;
+		m_ra3LosCacheNext = 1 - cell;
+	}
 	inline Bool testWeaponSetFlag(WeaponSetType wst) const { return m_curWeaponSetFlags.test(wst); }
 	inline const WeaponSetFlags& getWeaponSetFlags() const { return m_curWeaponSetFlags; }
 	Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ){ return m_weaponSet.setWeaponLock( weaponSlot, lockType ); }
@@ -814,6 +837,10 @@ private:
 	UnsignedInt				m_ra3PoseStamp = 0;	///< (E178, SYS-2) the frame of the last save (+0x218)
 	Bool					m_ra3PoseHasSaved = FALSE;	///< (E178, SYS-2) +0x234
 	Bool					m_ra3PoseHasLast = FALSE;	///< (E178, SYS-2) +0x235
+	mutable ObjectID		m_ra3LosCacheId[2] = { INVALID_ID, INVALID_ID };	///< (E242 12-13, L8 LOS_CACHE) 6DD370's cells: the target (+0x23C)
+	mutable UnsignedInt		m_ra3LosCacheFrame[2] = { 0, 0 };	///< (E242, LOS_CACHE) the frame each was computed in (+0x240 / +0x24C)
+	mutable Bool			m_ra3LosCacheClear[2] = { FALSE, FALSE };	///< (E242, LOS_CACHE) its result (+0x244 / +0x250)
+	mutable Int				m_ra3LosCacheNext = 0;	///< (E242, LOS_CACHE) the cell a new target takes (+0x254; not saved)
 	UnsignedInt				m_disabledTillFrame[ DISABLED_COUNT ];
 
 	UnsignedInt		m_smcUntil;

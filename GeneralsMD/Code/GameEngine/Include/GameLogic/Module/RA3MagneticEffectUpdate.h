@@ -86,7 +86,16 @@ public:
 	UnsignedInt ra3Negated() const { return m_ra3Negated; }
 	/// (MCB1-5: 757060's slot target) the owner of the armor that turned the unit's weapon on itself this frame or the last, while it is
 	/// on; else none (Object::fireCurrentWeapon fires at it)
+	/// (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: R50-33 / R50-35, 757060 / 75A460 / 75A5D0 E2; t50a b E3)
+	/// with ra3StickyOn: the owner of the armor its mark names while that object is there (dead or alive), the armor on or off (the mark held
+	/// till its weapon's next Ready entry: ra3StickyReadyCheck)
 	static Object *ra3TurnedTo(const Object *unit);
+	/// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY) ra3PullOn and GGC_RA3_MAGNET_STICKY_OLD not 1
+	static Bool ra3StickyOn();
+	/// (E242, MAGNET_STICKY: 75A460, R50-33 (d), E2) at a shot of unit's current weapon at target (Object::fireCurrentWeapon, before
+	/// ra3TurnedTo): its mark let go when the weapon has entered its Ready since the mark (STAND-IN: found at the shot) and the unit is not
+	/// MAGNETIZED and target not IN_SHIELD_SPHERE. Nothing without ra3StickyOn
+	static void ra3StickyReadyCheck(Object *unit, const Object *target);
 
 private:
 	void release(Bool all);

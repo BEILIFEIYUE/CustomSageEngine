@@ -21,6 +21,9 @@
 # Frames E0 till the first run: phase B runs the probe windows (the probe windows) first (T_P from the first FAIL frame of the t1 window, the
 # same in d and o), puts T_W / T_R from it, runs again for T_SD / T_SO / T_C (t2's first shot), T_U / T_S, then takes the windows out.
 # If a wall does not block (no [losshot] line at T_W / after 280): another place (decisions_phaseA 6).
+# (E242 12-13, group 2 no. 14 L8 LOS_CACHE: R49-19, 6DD370 E1 + E2; R50T-22, E3: ended <= 3 frames after) rules 4: A's view read from
+# the unit's cell computed within 4 frames: refused 3 frames after the wall (logic 18), the PreFire ended at 19 (t 17);
+# GGC_RA3_LOS_CACHE_OLD=1: computed at each request, ended at t 15.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -53,7 +56,8 @@ every 1: within 5 90 report t1
 13: spawn w5 neutral AlliedWallPiece near t1 55 52
 13: expect t1 status IS_FIRING_WEAPON   # (in its PreFire)
 13: expect t1 shots = 0
-16: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 nostatus IS_FIRING_WEAPON   # (ended: no request in the frame before)
+16: ifr4new GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_CACHE_OLD expect t1 nostatus IS_FIRING_WEAPON   # (ended: no request in the frame before)
+17: ifr4new GGC_RA3_PREFIRE_ABORT_OLD ifr4new GGC_RA3_LOS_CACHE_OLD expect t1 nostatus IS_FIRING_WEAPON   # (E242: the cell kept "clear" to logic 17, refused at 18, ended at 19)
 16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4new GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 nostatus IS_FIRING_WEAPON   # (the view's mark)
 16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 status IS_FIRING_WEAPON   # (both =1: it runs on)
 16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 condition PREATTACK_A

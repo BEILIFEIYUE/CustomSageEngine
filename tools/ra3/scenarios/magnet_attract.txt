@@ -9,6 +9,10 @@
 # The per-frame checks (the coordinator 12-06: the stand-in for 757060 and our state machines must not pull each other): every frame
 # while the armor is on the Hammer at the destroyer (no flip-flop), the Mirage at its Guardian; every frame after it is off the Hammer
 # at its Guardian (the player's order not lost).
+# (E242 12-13, group 2 no. 14 L8 MAGNET_STICKY: R50-33 / R50-35, 757060 / 75A460 / 75A5D0 E2; t50a b, E3) rules 4: the Conscript's weapon,
+# turned at its first negated hit, stays turned on the destroyer till a Ready entry (a clip's head) finds the east Guardian out of the
+# sphere: negated once, its shots on the destroyer meanwhile (whatever the range), and past the armor's end till its next clip's head;
+# GGC_RA3_MAGNET_STICKY_OLD=1: turned for the frame of each negation and the next (each shot negated, the old ">= 10").
 # GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): the ones within 200 ordered to attack the
 # destroyer (an AI command every scan, whatever the weapon); nothing negated: the Conscript hurts the east Guardian.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor;
@@ -44,7 +48,8 @@ every 1: within 20 98 expect pr turnedto none
 every 1: within 20 98 expect cs attacking gd
 every 1: within 21 98 expect hm status MAGNETIZED
 every 10: within 20 90 ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct = 100
-90: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetnegated >= 10
+90: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated >= 10
+90: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated = 1   # (E242: once, held till a Ready entry)
 90: ifr4old GGC_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
 every 1: within 22 98 ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking ad
 98: expect ad healthpct < 100
@@ -55,7 +60,8 @@ every 1: within 22 98 ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking ad
 every 1: within 100 180 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm attacking gd
 every 1: within 101 180 expect hm turnedto none
 every 1: within 100 180 expect cs attacking gd
-every 1: within 101 180 expect cs turnedto none
+every 1: within 101 180 ifr4old GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none
+every 1: within 109 180 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none   # (E242: held till its next clip head after the armor's end)
 180: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
 every 1: within 145 180 ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking none
 181: quit

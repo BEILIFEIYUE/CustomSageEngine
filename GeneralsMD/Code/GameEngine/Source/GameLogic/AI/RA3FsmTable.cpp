@@ -2085,6 +2085,7 @@ Bool attackWeaponIdle( State *state, Int arg ) { return !weaponBusy( state->getM
 /// owner's whole subtree under 10, set and cleared around the call; nothing saved)
 Bool losShotNew();
 Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *weapon );
+Bool lineOfSightCached( const Object *obj, const Object *target, const Weapon *weapon, UnsignedInt maxAge );	// (rules 4, E242 12-13, LOS_CACHE: below)
 Bool mayStopHere( Object *obj );
 static Int s_inRangeF3Only = 0;
 static const Object *s_wallAttackOwner = nullptr;
@@ -2127,7 +2128,8 @@ Bool attackInRange( State *state, Int arg )
 	// under 10 (its child's +125 cleared). =1: the range only, as before
 	if ( s_inRangeF3Only > 0 || !losShotNew() || s_wallAttackOwner == obj )
 		return true;
-	return lineOfSightClear( obj, target, weapon ) && ( arg == 0 || mayStopHere( const_cast<Object *>( obj ) ) );
+	// (rules 4, E242 12-13, L8 LOS_CACHE: 81C488-81C490 pushes 0, 0: 6DD370 with its cells, maxAge 0, E2) GGC_RA3_LOS_CACHE_OLD=1: computed
+	return lineOfSightCached( obj, target, weapon, 0 ) && ( arg == 0 || mayStopHere( const_cast<Object *>( obj ) ) );
 }
 
 /// 81C520 (E1): no weapon or one not busy, and not in range (81C350)
@@ -5454,6 +5456,50 @@ Bool losShotNew()
 	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
+/// OpenCNC (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE; R49-19 / R50-36) the switch: unset, the unit's view to a
+/// target object goes through the object's two cells (lineOfSightCached), under rules 4 only
+Bool losCacheNew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOS_CACHE_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
+/// (E242, LOS_CACHE) 759DF0's maxAge: [CE5884] = trunc(0.3 x 15 x G) = 4 (r49_result_B 5-1, the push at 759F83, E2)
+static const UnsignedInt LOS_MAXAGE_REQUEST = 4;
+
+/// 6DD370 (round 27 tu27.c, E1; R49-19 = R49B-15): no target -> clear; else the owner's cells (Object::ra3LosCacheFind): the target's
+/// cell with maxAge + its frame >= now -> its result as it is (the frame not moved, the next cell not moved); else 7F7990
+/// (lineOfSightClear, the weapon given only to it: a weapon without the flag is clear, and that is what the cell keeps for every weapon)
+/// into the target's own cell, or the one +0x254 names when it is in neither, the frame now, +0x254 the other cell (ra3LosCacheStore).
+/// Its callers' maxAge (E2): 759DF0 4 (losShotBlocks), 81C350 0 (attackInRange's rest, garrisonInRange: once a frame, the same frame's
+/// later callers share it, the unit's moves after it in that frame not seen). Nothing lets a cell go (a dead target's stays till two
+/// other targets take the cells). STAND-IN: the original's other callers 817AE0 / 8186D0 / 81B430 (3) and 818330 / 7FBC90 (0) have no
+/// counterpart of ours asking the view (not built). Not saved (R50-36: 78F460 never touches the cells, E2), not in the CRC.
+/// GGC_RA3_LOS_CACHE_LOG=1: a [loscache] line each call (prints only). GGC_RA3_LOS_CACHE_OLD=1 (or not rules 4): lineOfSightClear, as before
+Bool lineOfSightCached( const Object *obj, const Object *target, const Weapon *weapon, UnsignedInt maxAge )
+{
+	if ( !losCacheNew() || obj == nullptr || target == nullptr )
+		return lineOfSightClear( obj, target, weapon );
+	static const Bool s_log = getenv( "GGC_RA3_LOS_CACHE_LOG" ) != nullptr && getenv( "GGC_RA3_LOS_CACHE_LOG" )[0] == '1';
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Int cell = 0;
+	if ( obj->ra3LosCacheFind( target->getID(), maxAge, now, cell ) )
+	{
+		if ( s_log )
+			fprintf( stderr, "[loscache] f%u %u %s -> %u %s maxAge %u: cell %d kept (%s)\n", now, (unsigned)obj->getID(),
+				obj->getTemplate()->getName().str(), (unsigned)target->getID(), target->getTemplate()->getName().str(), maxAge, cell,
+				obj->ra3LosCacheClear( cell ) ? "clear" : "blocked" );
+		return obj->ra3LosCacheClear( cell );
+	}
+	const Bool clear = lineOfSightClear( obj, target, weapon );
+	obj->ra3LosCacheStore( cell, target->getID(), now, clear );
+	if ( s_log )
+		fprintf( stderr, "[loscache] f%u %u %s -> %u %s maxAge %u: cell %d computed (%s)\n", now, (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (unsigned)target->getID(), target->getTemplate()->getName().str(), maxAge, cell,
+			clear ? "clear" : "blocked" );
+	return clear;
+}
+
 /// (E200, GGC_RA3_UNIT_LOS_SHOT_OLD) 759DF0's object branch (R47A-9, E1 + E2): after its range gate, 6DD370(owner, target, weapon, 0,
 /// [CE5884] = 4) -> 7F7990 (lineOfSightClear: the weapon's flag bit, MeleeWeapon / ContactWeapon with the heights less than 20
 /// apart, else 719630's terrain and 69FED0's cells: attackViewBlocker); not clear -> 759DF0 0 -> no fire request this frame. A place
@@ -5463,7 +5509,9 @@ Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapo
 {
 	if ( obj == nullptr || victim == nullptr || weapon == nullptr || !losShotNew() )
 		return false;
-	if ( lineOfSightClear( obj, victim, weapon ) )
+	// (rules 4, E242 12-13, L8 LOS_CACHE: 759F83-759F90 push [CE5884], 0: 6DD370 with its cells, maxAge 4, E2) GGC_RA3_LOS_CACHE_OLD=1:
+	// computed at each request, as before
+	if ( lineOfSightCached( obj, victim, weapon, LOS_MAXAGE_REQUEST ) )
 		return false;
 	static const Bool s_losShotLog = getenv( "GGC_RA3_UNIT_LOS_SHOT_LOG" ) != nullptr;
 	if ( s_losShotLog || losDiag() )    // (GGC_RA3_UNIT_LOS_SHOT_LOG=1 or GGC_DIAG_LOS: prints only, not a logic switch)
@@ -5509,7 +5557,8 @@ Bool garrisonInRange( State *state, Int arg )
 	if ( garrisonLosOld() )
 		return true;
 	Object *obj = state->getMachineOwner();
-	return lineOfSightClear( obj, goalOf( state ), obj->getCurrentWeapon() ) && ( arg == 0 || mayStopHere( obj ) );
+	// (rules 4, E242 12-13, L8 LOS_CACHE: 81C350's 6DD370, maxAge 0) GGC_RA3_LOS_CACHE_OLD=1: computed each time, as before
+	return lineOfSightCached( obj, goalOf( state ), obj->getCurrentWeapon(), 0 ) && ( arg == 0 || mayStopHere( obj ) );
 }
 
 /// 81C520 for 8205F0's 10 (IDA round 23 B 23.3.2, rescue_81C520.c E1): no weapon or one not busy (6FED50), and not

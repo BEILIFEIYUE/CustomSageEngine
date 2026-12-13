@@ -1,0 +1,50 @@
+# magnet_sticky (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY; diag/e242; GGC_RA3_MAGNET_STICKY_OLD under
+# GGC_RA3_MAGNET_PULL_OLD's new way; R50-33 / R50-35, E2; t50a b = R50TB-9, E3). The original: a damage to a unit an Assault
+# destroyer's black hole armor protects, by an attacker outside it, is negated (770CC0) and the attacker's weapon marked (757060:
+# +0x3C = the destroyer); its shots go to the destroyer while marked (75A5D0, its range not asked, the armor on or off); the mark goes
+# only at the weapon's Ready entry (75A460, once a clip: its head) and only when the attacker is not MAGNETIZED and its target not
+# IN_SHIELD_SPHERE. t50a b (E3): a conscript outside at a peacekeeper inside negated once in 312 frames, never once a shot.
+# Ours new: the same (RA3MagneticEffectUpdate::ra3StickyReadyCheck at each shot, ra3TurnedTo reads the mark); =1 (the HEAD's): turned
+# for the frame of a negation and the next only, so each shot after is negated again (magnet_attract's ">= 10 by 90").
+# The destroyer ad (ours) with its armor on from 10, the Guardian gd (ours) 100 east of it (protected: IN_SHIELD_SPHERE); the enemy
+# conscript cs (the AK-47: clip 3, PreFire 0.1 s a shot, reload 0.3-0.5 s) 245 east (out of the armor's 200: not drawn) told at 20 to attack gd. New:
+# negated once (cal e242lk1: its first shot's hit at logic 26), cs turned on ad from then (T_NEG1, the probe: its first negation + 1) through the armor's
+# end and on till its next clip's head after it (T_FREE: the first "[magnetsticky] ... let go"), its shots meanwhile on ad (ad hurt,
+# gd 100%); then on gd. =1: negated about each shot (cal: 9 by 90), ad not hurt by cs.
+# (cal e242lk1: [magnetsticky] kept at logic 51 / 72 / 99 (clip heads 49 / 70 / 97), let go at 126 (its Reload over at 124): cs on ad
+# 24 .. 123 (t = logic - 2), on gd from 124.)
+# The process (rule 11-3): GGC_RA3_MAGNET_STICKY_LOG=1's [magnetsticky] lines: d: "Ready entered ... (its Reload over ...): kept" at each
+# clip head while gd is protected (none between a clip's shots), "let go" at the first clip head after 100; none in o.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the
+# Assault destroyer is amphibious); without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ad me AlliedAntiNavyShipTech1 near start 0 0 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near ad 100 0 facing 0
+0: spawn cs enemy SovietAntiInfantryInfantry near ad 245 0 facing 180  # (its AK-47 AttackRange 150: 145 from gd; 245 from ad)
+0: everyone stance HOLD_FIRE
+2: all stop
+every 10: report ad gd cs
+10: ad ability RA3_SpecialPower_ToggleMagneticArmor
+12: expect ad status GENERIC_TOGGLE_STATE
+14: expect gd status IN_SHIELD_SPHERE
+20: cs attack gd
+every 1: within 20 98 expect cs attacking gd
+every 1: within 20 180 expect cs nostatus MAGNETIZED   # (out of the armor's 200: never drawn)
+every 10: within 20 98 expect gd healthpct = 100   # (both ways: negated, or turned on ad)
+every 1: within 24 100 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto ad   # (new: held from its first negation)
+90: ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated = 1
+90: ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated >= 9
+98: ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad healthpct < 100   # (new: cs's shots on ad, out of its range)
+98: ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad healthpct = 100   # (=1: each of cs's shots on gd, negated)
+100: ad ability RA3_SpecialPower_ToggleMagneticArmor
+102: expect ad nostatus GENERIC_TOGGLE_STATE
+102: expect gd nostatus IN_SHIELD_SPHERE
+# (the armor off: the mark is the weapon's, not the armor's; 75A5D0 asks only that ad is there)
+every 1: within 101 123 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto ad   # (new: held till its next clip's head)
+every 1: within 124 180 expect cs turnedto none
+every 1: within 101 180 ifr4old GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none
+180: expect gd healthpct < 100
+180: expect cs attacking gd
+181: quit

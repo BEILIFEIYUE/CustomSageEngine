@@ -1122,6 +1122,9 @@ public:
 	/// Some AI needs to know when the soonest I can possibly next shoot.  Bonuses have been figured into this number already.
 	UnsignedInt getPossibleNextShotFrame() const { return m_whenWeCanFireAgain; }
 	UnsignedInt getPreAttackFinishedFrame() const { return m_whenPreAttackFinished; }
+	/// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY) its last PreFire's whole length (m_ra3PreAttackTotal; 0: none): where that PreFire
+	/// began (RA3MagneticEffectUpdate::ra3StickyReadyCheck)
+	Int ra3PreAttackTotalNow() const { return m_ra3PreAttackTotal; }
 	UnsignedInt getLastReloadStartedFrame() const { return m_whenLastReloadStarted; }
 	Real getPercentReadyToFire() const;
 

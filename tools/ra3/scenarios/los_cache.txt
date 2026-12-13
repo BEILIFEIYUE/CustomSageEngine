@@ -1,0 +1,72 @@
+# los_cache (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE; diag/e242; GGC_RA3_LOS_CACHE_OLD; R49-19 / R50-36).
+# The original: 6DD370 keeps a unit's view to a target in two cells on the unit (+0x23C, by target, not by weapon, never let go): the
+# fire request 759DF0 uses a cell computed within 4 frames ([CE5884]); 81C350 (the attack's "in range and in view") computes it once a
+# frame (maxAge 0), but 91's 81C520 asks it only while the weapon is not busy (6FED50: a FinishAttackOnceStarted weapon aiming, firing,
+# or ready with its request is busy) (tu27.c E1, the pushes E2). Ours new: the same cells (Object::ra3LosCacheFind / ra3LosCacheStore;
+# not saved); =1 (the HEAD's): the view computed at each ask.
+# A. j1 (AlliedAntiVehicleInfantry, the Javelin: ATTACK_NEEDS_LINE_OF_SIGHT, FinishAttackOnceStarted, no PreFire, Fire 0.4-0.6 s, clip
+#    1, reload 0.1 s: busy nearly all its attack, so its requests read the 4-frame cell) on HOLD_POSITION takes the enemy Hammer h1
+#    (HOLD_FIRE) 120 away by itself; finished wall pieces put between at 40, taken away at 90. New: a request within 4 frames of the last
+#    "clear" cell still goes (a shot through the wall possible: the cell's age at 40 decides; [loscache] "maxAge 4: cell .. kept
+#    (clear)" after 40), the first refused request ([losshot] "view blocked") 40 .. 44; =1: refused from the first request after 40.
+#    (cal e242lk1: the wall at logic 42; new: j1's requests read the cell computed at 40 "clear" at 42 .. 44 ([loscache] "maxAge 4:
+#    cell 0 kept (clear)"), the first refused one at 45; =1: refused from 43. j1 was firing then (busy), so no shot went through: its
+#    shots alike both ways here, 4 / 4 / 8 at 50 / 90 / 130. The lag's visible effect is los_prefire_cancel 56 (split by this switch).)
+# B. (the control) p1 (AlliedAntiInfantryInfantry, the peacekeeper: its shotgun with the flag, no FinishAttackOnceStarted: 81C520 asks
+#    81C350 each frame its weapon is not busy, the cell computed each frame, its requests read that) on HOLD_POSITION at the enemy Hammer
+#    h2 120 away; pieces between at 40, taken at 90: its shots alike in d and o (EXPECT_P1_*).
+# The process (rule 11-3): GGC_RA3_LOS_CACHE_LOG=1's [loscache] lines (d: kept / computed, the maxAge, the cell), GGC_RA3_UNIT_LOS_SHOT_LOG=1's
+# [losshot] lines (the first "view blocked" of j1 and p1 after 40).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 10000
+0: spawn j1 me AlliedAntiVehicleInfantry near start -400 600 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near j1 120 0 facing 180
+0: spawn p1 me AlliedAntiInfantryInfantry near start -400 1100 facing 0
+0: spawn h2 enemy SovietAntiVehicleVehicleTech1 near p1 120 0 facing 180
+0: h1 stance HOLD_FIRE
+0: h2 stance HOLD_FIRE
+0: j1 stance HOLD_POSITION
+0: p1 stance HOLD_POSITION
+5: measure j1
+5: measure p1
+every 5: report j1 p1
+every 1: within 30 60 report j1
+# A. the finished wall between j1 and h1 at 40
+40: spawn w1 neutral AlliedWallPiece near j1 60 -52
+40: spawn w2 neutral AlliedWallPiece near j1 60 -26
+40: spawn w3 neutral AlliedWallPiece near j1 60 0
+40: spawn w4 neutral AlliedWallPiece near j1 60 26
+40: spawn w5 neutral AlliedWallPiece near j1 60 52
+40: expect j1 shots >= 1   # (it has fired before the wall)
+50: ifr4new GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4
+50: ifr4old GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4
+90: ifr4new GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4   # (none more through the wall after the cell is computed again)
+90: ifr4old GGC_RA3_LOS_CACHE_OLD expect j1 shots = 4
+90: remove w1
+90: remove w2
+90: remove w3
+90: remove w4
+90: remove w5
+130: ifr4new GGC_RA3_LOS_CACHE_OLD expect j1 shots = 8
+130: ifr4old GGC_RA3_LOS_CACHE_OLD expect j1 shots = 8
+# B. the control
+40: spawn w6 neutral AlliedWallPiece near p1 60 -52
+40: spawn w7 neutral AlliedWallPiece near p1 60 -26
+40: spawn w8 neutral AlliedWallPiece near p1 60 0
+40: spawn w9 neutral AlliedWallPiece near p1 60 26
+40: spawn w10 neutral AlliedWallPiece near p1 60 52
+50: expect p1 shots = 2
+90: expect p1 shots = 2
+90: remove w6
+90: remove w7
+90: remove w8
+90: remove w9
+90: remove w10
+130: expect p1 shots = 4
+130: expect j1 alive
+130: expect p1 alive
+131: quit

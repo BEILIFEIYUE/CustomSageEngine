@@ -197,6 +197,18 @@ Bool RA3MagneticEffectUpdate::ra3PullOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: R50-33 = R50A-16, R50-35 = R50B-20, E2; t50a b =
+	R50TB-9, E3) ra3PullOn and GGC_RA3_MAGNET_STICKY_OLD not 1: a turned weapon stays turned till its next Ready entry (75A460) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3MagneticEffectUpdate::ra3StickyOn()
+{
+	if (!ra3PullOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_STICKY_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 {
 	// (E178 12-07, SHD-18: 73D490 = 0x26) the subset test (GameLogic's rules-4 update loop): run when every disabled type is one of these
@@ -272,6 +284,13 @@ Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 	Object *me = getObject();
 	if (!target || !(RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") || ra3IsDrawn(unit)))
 	{
+		// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY: 757060's else (757060-7570EA: "+0x3C = 0"), r50_result_A 4-2 (e), E2) the weapon's mark
+		// cleared whichever armor wrote it. GGC_RA3_MAGNET_STICKY_OLD=1: only this armor's, as before
+		if (ra3StickyOn())
+		{
+			RA3WeaponStatuses::turnedToSet(unit, INVALID_ID, 0);
+			return FALSE;
+		}
 		if (RA3WeaponStatuses::turnedTo(unit, nullptr) == me->getID())
 			RA3WeaponStatuses::turnedToSet(unit, INVALID_ID, 0);
 		return FALSE;
@@ -301,6 +320,15 @@ Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
 {
 	if (!unit || !ra3PullOn())
 		return nullptr;
+	// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY: 75A5D0, 75A5EB-75A679, E2) the mark read as the original's reader reads it: the shot
+	// goes to the object it names while that object is there, its armor on or off, the mark's frame not looked at (it lasts till
+	// ra3StickyReadyCheck lets it go); found by its id, dead or alive (a sinking destroyer is shot at too, as the original's).
+	// GGC_RA3_MAGNET_STICKY_OLD=1: this frame or the last, while it is on
+	if (ra3StickyOn())
+	{
+		const ObjectID marked = RA3WeaponStatuses::turnedTo(unit, nullptr);
+		return marked != INVALID_ID ? TheGameLogic->findObjectByID(marked) : nullptr;
+	}
 	UnsignedInt frame = 0;
 	const ObjectID id = RA3WeaponStatuses::turnedTo(unit, &frame);
 	if (id == INVALID_ID || frame + 1 < TheGameLogic->getFrame())
@@ -311,6 +339,47 @@ Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
 	static const NameKeyType magnetKey = NAMEKEY("RA3MagneticEffectUpdate");
 	const RA3MagneticEffectUpdate *m = static_cast<const RA3MagneticEffectUpdate *>(armor->findUpdateModule(magnetKey));
 	return m && m->m_ra3Active ? armor : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY: 75A460 (75A460-75A4BF, r50_result_A 4-2 (d), E2): the Ready entry, with +0x3C set: the
+	owner MAGNETIZED (+0x9B bit 0, 216) -> kept; else the weapon's target (747130) there with IN_SHIELD_SPHERE (+0x94 bit 14, 174) -> kept;
+	else +0x3C = 0. R50-33 (t26, E3): one Ready entry a clip, at its head (the Reload over, the same frame into the PreFire); a clip's
+	shots go Fire -> CoolDown -> PreFire / Fire with the request there all along (6DC1F0), never Ready; with no request at the CoolDown's
+	end (or the Fire's, or a PreFire ended) it rests in Ready.) Ours at a shot of the current weapon (Object::fireCurrentWeapon, before
+	ra3TurnedTo; STAND-IN: the entry found then, its test read then, at the shot's target): its CoolDown / Reload over at T
+	(getPossibleNextShotFrame) after the mark's frame and by now, its PreFire over, and either a full clip (the Reload's end: always an
+	entry) or this shot begun after T (its PreFire's start, or the shot itself: the weapon rested in Ready from T). STAND-IN: the mark is
+	the object's (RA3WeaponStatuses turnedTo), read at the current weapon's shots, not the weapon's own +0x3C. GGC_RA3_MAGNET_STICKY_LOG=1:
+	a [magnetsticky] line at each entry found (prints only) */
+//-------------------------------------------------------------------------------------------------
+void RA3MagneticEffectUpdate::ra3StickyReadyCheck(Object *unit, const Object *target)
+{
+	if (!unit || !ra3StickyOn())
+		return;
+	UnsignedInt markedAt = 0;
+	const ObjectID marked = RA3WeaponStatuses::turnedTo(unit, &markedAt);
+	const Weapon *w = unit->getCurrentWeapon();
+	if (marked == INVALID_ID || !w)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt ready = w->getPossibleNextShotFrame();
+	const UnsignedInt finish = w->getPreAttackFinishedFrame();
+	if (ready <= markedAt || ready > now || now < finish)
+		return;
+	const Int total = w->ra3PreAttackTotalNow();
+	const UnsignedInt begun = (total > 0 && finish > ready) ? finish - (UnsignedInt)total : now;
+	const Bool fullClip = w->getClipSize() > 0 && (Int)w->ra3ShownAmmo(now) == w->getClipSize();
+	if (!fullClip && begun <= ready)
+		return;
+	const Bool keep = RA3WeaponStatuses::isOn(unit, "MAGNETIZED") || (target && RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE"));
+	static const Bool s_log = getenv("GGC_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("GGC_RA3_MAGNET_STICKY_LOG")[0] == '1';
+	if (s_log)
+		fprintf(stderr, "[magnetsticky] f%u %u %s %s: Ready entered at f%u (%s; marked f%u -> %u): %s\n", now, (unsigned)unit->getID(),
+			unit->getTemplate()->getName().str(), w->getName().str(), ready, fullClip ? "its Reload over" : "rested", markedAt, (unsigned)marked,
+			keep ? "kept (MAGNETIZED / the target IN_SHIELD_SPHERE)" : "let go");
+	if (!keep)
+		RA3WeaponStatuses::turnedToSet(unit, INVALID_ID, 0);
 }
 
 void RA3MagneticEffectUpdate::ra3ReleaseAll()
