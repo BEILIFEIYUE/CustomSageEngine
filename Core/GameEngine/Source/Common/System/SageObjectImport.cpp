@@ -5506,6 +5506,75 @@ void Importer::ra3FallStepLines(std::string &behaviors, const TokenObject &t, ui
 			}
 }
 
+/// OpenCNC (rules 4 in use, E245 12-13, the third cycle's group 2 insert TURRET_LATER_WEAPONS = E240-D2: the Hammer's WeaponSlotTurret ID 1
+/// holds its cannon, its leech beam and every Leech_* weapon, E2; the original's turret is its slot's, r28 B 28.5.1 E1 + E2) one weapon of a
+/// weapon set combination laid in an engine slot (Importer::object's slots loop), noted for ra3TurretLaterLine: "F <id>" for a turret slot
+/// of the first combination (the one ControlledWeaponSlots comes from), "T <id> <engine slot> <weapon>" for a turret slot's weapon. Not
+/// inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3TurretLaterNote(std::string &notes, bool first, bool turretSlot, uint32_t id, const std::string &weaponName, const char *slot)
+{
+	if (!turretSlot)
+		return;
+	if (first)
+		notes += "F " + std::to_string(id) + "\n";
+	notes += "T " + std::to_string(id) + " " + slot + " " + weaponName + "\n";
+}
+
+/// OpenCNC (rules 4 in use, E245 12-13, TURRET_LATER_WEAPONS) after the combinations: the turret's RA3TurretWeapons line (after its
+/// ControlledWeaponSlots line) = the weapons of the first combination's turret slots that a later combination lays in an engine slot
+/// ControlledWeaponSlots does not name (the Hammer's Leech_* in SECONDARY), none that is a hardpoint slot's weapon too; read by
+/// TurretAI::isWeaponSlotOnTurret under rules 4 (GGC_RA3_TURRET_LATER_WEAPONS_OLD unset). Written whatever the rules, as
+/// RA3HardpointWeapons is (template data, not a module: the update heap as it is). Another turret slot's weapons (the Riptide's torpedoes,
+/// slot 2, not in its first combination) are not ours: not listed. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3TurretLaterLine(std::string &turret, const std::string &notes, const std::string &controlled,
+	const std::vector<std::pair<std::string, std::string>> &hardpointAt)
+{
+	const size_t at = turret.find("      ControlledWeaponSlots = ");
+	if (at == std::string::npos || notes.empty())
+		return;
+	const std::string ctl = " " + (controlled.empty() ? std::string("PRIMARY") : controlled) + " ";
+	std::vector<std::string> lines;
+	for (size_t p = 0; p < notes.size();)
+	{
+		size_t q = notes.find('\n', p);
+		if (q == std::string::npos)
+			q = notes.size();
+		lines.push_back(notes.substr(p, q - p));
+		p = q + 1;
+	}
+	std::string ids = " ";
+	for (const std::string &l : lines)
+		if (l.compare(0, 2, "F ") == 0 && ids.find(" " + l.substr(2) + " ") == std::string::npos)
+			ids += l.substr(2) + " ";
+	std::string list;
+	for (const std::string &l : lines)
+	{
+		if (l.compare(0, 2, "T ") != 0)
+			continue;
+		const size_t a = l.find(' ', 2);
+		const size_t b = a == std::string::npos ? std::string::npos : l.find(' ', a + 1);
+		if (b == std::string::npos)
+			continue;
+		const std::string id = l.substr(2, a - 2), slot = l.substr(a + 1, b - a - 1), name = l.substr(b + 1);
+		if (ids.find(" " + id + " ") == std::string::npos || ctl.find(" " + slot + " ") != std::string::npos)
+			continue;
+		bool hardpoint = false;
+		for (const std::pair<std::string, std::string> &h : hardpointAt)
+			hardpoint = hardpoint || h.first == name;
+		if (hardpoint || (" " + list + " ").find(" " + name + " ") != std::string::npos)
+			continue;
+		list += (list.empty() ? "" : " ") + name;
+	}
+	if (!list.empty())
+		turret.insert(turret.find("\n", at) + 1, "      RA3TurretWeapons = " + list + "\n");
+}
+
 /// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10 / 744BA0 / 6FAF10, E1) a FALL_TO_GROUND object a CreateObject of an
 /// earlier importer named only (ra3Fallers; not in this importer's `flung`: the rising balloon JapanRisingBalloon of OCL_JapanRisingBalloon,
 /// RA3OrdersR4Only, defined last by RA3Game's prepareMap): RA3FlungUpdate with its locomotor's step (ra3FallStepLines), so that
@@ -9851,6 +9920,7 @@ std::string Importer::object(const Asset &go)
 		behaviors += "  Behavior = RA3WeaponSetUpgrade ModuleTag_RA3WeaponSetUpgrade" + std::to_string(k + 1) + "\n    TriggeredBy = " +
 		             upgrade(weaponUpgrades[k]) + "\n    Index = " + std::to_string(k + 1) + "\n  End\n";
 	std::string weaponSets, turret, independent, controlled;
+	std::string ra3TurretLater;	// OpenCNC (rules 4 in use, E245 12-13, TURRET_LATER_WEAPONS) ra3TurretLaterNote's notes
 	// (rules 4 in use, r26 D S-6) the weapons of turret slots, and of hardpoint slots with their engine slot
 	std::set<std::string> turretSlotWeapons;
 	std::vector<std::pair<std::string, std::string>> hardpointAt;
@@ -9907,6 +9977,7 @@ std::string Importer::object(const Asset &go)
 					turretSlotWeapons.insert(weaponName);
 				else
 					hardpointAt.push_back(std::make_pair(weaponName, std::string(SLOTS[used])));
+				ra3TurretLaterNote(ra3TurretLater, first, rs.turret, rs.id, weaponName, SLOTS[used]);	// OpenCNC (E245 12-13, TURRET_LATER_WEAPONS)
 				if (k > 0)
 					setIndependent += std::string(setIndependent.empty() ? "" : " ") + SLOTS[used];
 				if (slotChoice)
@@ -10013,6 +10084,7 @@ std::string Importer::object(const Asset &go)
 		if (!list.empty() && at != std::string::npos)
 			turret.insert(turret.find("\n", at) + 1, "      RA3HardpointWeapons = " + list + "\n");
 	}
+	ra3TurretLaterLine(turret, ra3TurretLater, controlled, hardpointAt);	// OpenCNC (rules 4 in use, E245 12-13, TURRET_LATER_WEAPONS)
 	const std::string weaponSet = ra3Slots.empty() ? std::string() : weaponSets;
 	s += weaponSet;
 

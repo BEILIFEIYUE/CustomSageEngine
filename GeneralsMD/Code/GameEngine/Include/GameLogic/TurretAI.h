@@ -272,6 +272,7 @@ public:
 	Bool						m_ra3RecenterOutOfRange = TRUE;	///< RecenterWhenOutOfTurnRange: a target out of range: back to the natural angle
 	std::vector<AsciiString>	m_ra3InvalidIdleScanStatus;	///< InvalidIdleScanObjectStatus (Red Alert 3's statuses, RA3WeaponStatuses): no idle scan while one is on (the busy branch)
 	std::vector<AsciiString>	m_ra3HardpointWeapons;	///< (rules 4, r26 D S-6) weapons of the original's hardpoint slots in an engine slot this turret controls: not its
+	std::vector<AsciiString>	m_ra3TurretWeapons;	///< (rules 4, E245 12-13, TURRET_LATER_WEAPONS) the turret slot's weapons a later weapon set lays in an engine slot ControlledWeaponSlots does not name: that slot is the turret's while it holds one
 	Real						m_ra3BlindFireDistance = 0.0f;	///< (rules 4, r26 D S-5) BlindFireDistance (TurretAIData +80): the weapon's request within it, aimed or not
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 

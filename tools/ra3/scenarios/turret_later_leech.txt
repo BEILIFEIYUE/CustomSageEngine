@@ -1,0 +1,52 @@
+# turret_later_leech (E245 12-13; the third cycle's group 2 insert TURRET_LATER_WEAPONS = E240-D2; GGC_RA3_TURRET_LATER_WEAPONS_OLD).
+# The Hammer's WeaponSlotTurret ID 1 holds its cannon and every Leech_* weapon (SDK XML, E2); the original's turret is its slot's
+# (r28 B 28.5.1, E1 + E2) and the slot interleaves its weapons (78B5F0, R49B-7, E1 + E2: a weapon of the slot that is Ready fires while
+# the current one reloads). Ours before (the HEAD's): the leeched weapon lies in the engine's SECONDARY, which ControlledWeaponSlots
+# (the importer's first combination: the leech beam alone, PRIMARY) does not name: the body aims it and E240's pick (same turret only)
+# never gives the cannon a turn. Rules 4: h1, a Hammer given Leech_AlliedTankCannonUpgrade (its weapon set: the cannon PRIMARY, the
+# leeched Guardian cannon SECONDARY; the AI's choice, LEAST_MOVEMENT with both in reach: a tie, the last: the leeched one), shoots an enemy
+# construction yard from t 10 to t 300; h2, a plain Hammer, another (the control: its cannon alone in every variant; its count moves
+# only with the shared random numbers: h1's cannon reloads (0.6..1.0 s) draw in d, h1's idle turret scans in o (its turret not aiming
+# the body's weapon) draw there: 18 in d / p, 19 in o).
+#  d: the leeched cannon is the turret's (RA3TurretWeapons); while it reloads (Fire 0.2 s, Reload 1.8 s) the pick gives the cannon its turns
+#     (Fire 0.2 s, Reload 0.6..1.0 s): h1 fires from both slots, more shots than o.
+#  o (=1, the HEAD's): the leeched cannon alone, the body aiming it.
+#  p (GGC_RA3_INTERLEAVE_PICK_OLD=1 alone): the leeched cannon alone, the turret aiming it.
+# Process (the calibration, GGC_RA3_TURRET_LATER_LOG=1 GGC_RA3_INTERLEAVE_LOG=1): d / p: [turretlater] lines for h1's slot 1 (none for h2);
+# d: [interleave] "the pick (78B5F0) RA3_SovietAntiVehicleVehicleTech1CannonWeapon" while the leeched one reloads, h1's [ra3measure]
+# slot0_shots and slot1_shots both there (o / p: slot1_shots only); o: no [turretlater] line.
+# The values: E245's calibration e245tk1 (HEAD ab7e15d63 + this): d h1 27 shots (slot0 the cannon 17, slot1 the leeched 10, its interval
+# 2.067 s as in o), 69 frames with the pick on the cannon while the leeched one reloads (state 5); o h1 10 (slot1 alone, its turret idly
+# scanning while the body aims); p h1 10 (slot1 alone, the turret aiming).
+# Logic frames (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -500 -300 facing 0
+0: spawn y1 enemy AlliedConstructionYard near h1 140 0 facing 180
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -500 300 facing 0
+0: spawn y2 enemy AlliedConstructionYard near h2 140 0 facing 180
+0: everyone stance HOLD_FIRE
+2: h1 upgrade RA3_Leech_AlliedTankCannonUpgrade
+3: all stop
+4: y1 stop
+4: y2 stop
+6: expect h1 status GENERIC_TOGGLE_STATE
+6: expect h1 weapon RA3_Leech_AlliedTankCannon
+6: expect h1 weapon RA3_SovietAntiVehicleVehicleTech1CannonWeapon
+6: expect h2 noweapon RA3_Leech_AlliedTankCannon
+8: measure h1 vs y1
+8: measure h2 vs y2
+10: h1 attack y1
+10: h2 attack y2
+every 15: within 10 300 report h1 h2
+300: measure h1 report
+300: measure h2 report
+300: ifr4new GGC_RA3_TURRET_LATER_WEAPONS_OLD ifr4new GGC_RA3_INTERLEAVE_PICK_OLD expect h1 shots = 27
+300: ifr4new GGC_RA3_TURRET_LATER_WEAPONS_OLD ifr4old GGC_RA3_INTERLEAVE_PICK_OLD expect h1 shots = 10
+300: ifr4old GGC_RA3_TURRET_LATER_WEAPONS_OLD expect h1 shots = 10
+300: ifr4new GGC_RA3_TURRET_LATER_WEAPONS_OLD expect h2 shots = 18
+300: ifr4old GGC_RA3_TURRET_LATER_WEAPONS_OLD expect h2 shots = 19   # (the random numbers h1's idle turret draws: see above)
+301: quit

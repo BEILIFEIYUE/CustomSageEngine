@@ -113,6 +113,43 @@ static Bool ra3HardpointSplitOn( const Object *owner )
 		return FALSE;
 	return OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE );
 }
+// OpenCNC (rules 4, E245 12-13, the third cycle's group 2 insert TURRET_LATER_WEAPONS = E240-D2; the Hammer's WeaponSlotTurret ID 1 holds its
+// cannon and every Leech_* weapon, E2; the original's turret is its slot's: 6F7D10's slot gives the turret's target record, r28 B 28.5.1,
+// E1 + E2; its slot interleaves them, 78B5F0, R49B-7, E1 + E2) a weapon of the turret's RA3TurretWeapons (the importer's: a later weapon
+// set laid it outside ControlledWeaponSlots, the Hammer's leeched weapon in SECONDARY) makes the engine slot holding it the turret's: the
+// turret aims and fires it, and E240's interleave pick (same turret) may give the cannon its turn while it reloads, as the original's.
+// A Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game). GGC_RA3_TURRET_LATER_WEAPONS_OLD=1: ControlledWeaponSlots alone, as before
+static Bool ra3TurretLaterWeaponsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_LATER_WEAPONS_OLD");
+	return Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+// (E245 12-13) whether the weapon in wslot is one of the turret's RA3TurretWeapons; GGC_RA3_TURRET_LATER_LOG=1: [turretlater] (prints
+// only; once per object per 30 frames)
+static Bool ra3TurretLaterSlot( const Object *owner, const TurretAIData *data, WeaponSlotType wslot )
+{
+	const Weapon *w = owner != nullptr ? owner->getWeaponInWeaponSlot( wslot ) : nullptr;
+	if ( w == nullptr )
+		return FALSE;
+	for ( const AsciiString &n : data->m_ra3TurretWeapons )
+		if ( n == w->getName() )
+		{
+			static const Bool s_log = getenv( "GGC_RA3_TURRET_LATER_LOG" ) != nullptr && getenv( "GGC_RA3_TURRET_LATER_LOG" )[0] == '1';
+			static UnsignedInt s_logFrame = 0;
+			static ObjectID s_logId = INVALID_ID;
+			const UnsignedInt now = TheGameLogic->getFrame();
+			if ( s_log && ( owner->getID() != s_logId || now >= s_logFrame + 30 ) )
+			{
+				s_logId = owner->getID();
+				s_logFrame = now;
+				fprintf( stderr, "[turretlater] f%u %u %s: slot %d's %s is the turret's (RA3TurretWeapons); the current %s\n", now,
+					(unsigned)owner->getID(), owner->getTemplate()->getName().str(), (int)wslot, w->getName().str(),
+					owner->getCurrentWeapon() != nullptr ? owner->getCurrentWeapon()->getName().str() : "none" );
+			}
+			return TRUE;
+		}
+	return FALSE;
+}
 // (rules 4, r27 D S-6b) rules 4 proper: the Red Alert 3 rule set, rules version 3 up with the physics on (the r4 sets' form;
 // rules 2 with the physics forced, r4g2, keeps r26's turret)
 static Bool ra3TurretRules4( const Object *owner )
@@ -433,6 +470,7 @@ void TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3RecenterWhenOutOfTurnRange", INI::parseBool,									nullptr, offsetof( TurretAIData, m_ra3RecenterOutOfRange ) },
 		{ "RA3InvalidIdleScanStatus",	INI::parseAsciiStringVectorAppend,		nullptr, offsetof( TurretAIData, m_ra3InvalidIdleScanStatus ) },
 		{ "RA3HardpointWeapons",	INI::parseAsciiStringVectorAppend,		nullptr, offsetof( TurretAIData, m_ra3HardpointWeapons ) },
+		{ "RA3TurretWeapons",	INI::parseAsciiStringVectorAppend,		nullptr, offsetof( TurretAIData, m_ra3TurretWeapons ) },	// OpenCNC (E245 12-13)
 		{ "RA3BlindFireDistance",	INI::parseReal,										nullptr, offsetof( TurretAIData, m_ra3BlindFireDistance ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -784,6 +822,9 @@ Bool TurretAI::isOwnersCurWeaponOnTurret() const
 //----------------------------------------------------------------------------------------------------------
 Bool TurretAI::isWeaponSlotOnTurret(WeaponSlotType wslot) const
 {
+	// OpenCNC (rules 4, E245 12-13, TURRET_LATER_WEAPONS: ra3TurretLaterWeaponsOn) a slot not controlled that holds one of RA3TurretWeapons
+	if (!m_data->m_ra3TurretWeapons.empty() && (m_data->m_turretWeaponSlots & (1 << wslot)) == 0 && ra3TurretLaterWeaponsOn())
+		return ra3TurretLaterSlot(m_owner, m_data, wslot);
 	return (m_data->m_turretWeaponSlots & (1 << wslot)) != 0;
 }
 
