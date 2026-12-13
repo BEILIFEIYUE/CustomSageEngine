@@ -1,0 +1,25 @@
+# ooa_using_weapon (E240 12-12, the third cycle's group 2 no. 13 L8 WEAPON_STATE_OOA: R49-15 (3) = claude_docs/r49_result_B 3-3 (R49B-10):
+# 75A540 enters 713310(4) when its weapon has a clip, no round left and AutoReloadsClip not AUTO, and 713310(4) puts the letter's USING_WEAPON
+# on (4 is not 0 / 6 / 7), E1 + E2; R50-38 = r50_result_A-cont 7 (R50A-24): the template's +0xB8 is AutoReloadsClip (75A5AE), E2;
+# diag/e240/dl/s_e240.py; GGC_RA3_WEAPON_STATE_OOA_OLD under WEAPON_STATE_MC). Rules 4, as air3_reload.txt: the carrier cv's attack drones
+# (AlliedAttackDroneMissle: ClipSize 1, AutoReloadsClip NONE, FiringDuration 0.25 s) fire their one missile at the enemy airfield ef and
+# go home. d1 (the first drone): before its shot its weapon is Ready (USING_WEAPON_A off both ways); its shot at logic 68, its Fire 4
+# frames; at its end (logic 72 = t 70, the [wmc] log) the new way has it in 4, USING_WEAPON_A on till it is back in the carrier (checked at t 71
+# and 99); =1 (the HEAD's: out of ammo as Ready, state 0) USING_WEAPON_A off.
+# Process (rule 11-3): the [wmc] lines (GGC_RA3_WEAPON_MC_LOG=1): d1 slot A state 2 at its shot, then state 4 (new) / 0 (=1); all five drones
+# alike. The frames from the calibration e240wk1 (logic = t + 2); its CRC the same in d / o (the model conditions are not in it).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as air3_reload.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making
+0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
+0: spawn ef enemy AlliedAirfield at 1100 2280 facing 180
+3: cv attack ef
+24: find d1 AlliedAttackDrone near cv 0 0
+every 2: within 24 120 report d1
+25: expect d1 nocondition USING_WEAPON_A
+71: ifr4new GGC_RA3_WEAPON_STATE_OOA_OLD expect d1 condition USING_WEAPON_A
+71: ifr4old GGC_RA3_WEAPON_STATE_OOA_OLD expect d1 nocondition USING_WEAPON_A
+99: ifr4new GGC_RA3_WEAPON_STATE_OOA_OLD expect d1 condition USING_WEAPON_A
+99: ifr4old GGC_RA3_WEAPON_STATE_OOA_OLD expect d1 nocondition USING_WEAPON_A
+71: expect d1 nocondition FIRING_A|RELOADING_A|PREATTACK_A|BETWEEN_FIRING_SHOTS_A
+200: quit

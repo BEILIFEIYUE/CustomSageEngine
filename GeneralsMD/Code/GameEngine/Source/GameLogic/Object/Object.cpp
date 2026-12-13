@@ -1428,6 +1428,9 @@ static const Byte RA3_WSTATE_BASE = 0x10;
 
 /// (E201) the original's state of a weapon now: its Fire (the shot's FiringDuration) 2, PreFire 1, CoolDown 3, Reload 5, else 0 (Ready;
 /// STAND-IN: OUT_OF_AMMO too)
+/// (E240 12-12, the third cycle's group 2 no. 13 L8 WEAPON_STATE_OOA: R49-15 (3) = R49B-10, 75A540 -> 713310(4), E1 + E2; R50-38 = R50A-24,
+/// 75A5AE cmp [template+0B8h], 0 = AutoReloadsClip AUTO, E2) one its machine leaves out of ammo (a clip, no round left, not AUTO:
+/// Weapon::ra3RestsOutOfAmmo) is in 4: its letter's USING_WEAPON on, the other six off (ra3ApplyWeaponState: not 0). =1: 0, as before
 static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 {
 	if (now < w->ra3FireUntil())
@@ -1437,6 +1440,7 @@ static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 		case PRE_ATTACK: return 1;
 		case BETWEEN_FIRING_SHOTS: return 3;
 		case RELOADING_CLIP: return 5;
+		case OUT_OF_AMMO: return (Weapon::ra3WeaponStateOoaOn() && w->ra3RestsOutOfAmmo()) ? 4 : 0;	// (E240, WEAPON_STATE_OOA)
 		default: return 0;
 	}
 }

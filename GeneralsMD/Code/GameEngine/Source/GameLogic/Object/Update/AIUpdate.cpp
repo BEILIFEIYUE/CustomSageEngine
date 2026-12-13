@@ -5825,6 +5825,13 @@ void AIUpdateInterface::ra3RunFireRound()
 		m_ra3EnterDueNow = FALSE;
 		Weapon::ra3EnterStep(obj);
 	}
+	// OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8 INTERLEAVE_PICK: R49-15 (1), 78B5F0, E1 + E2; 7AD200 calls it per slot
+	// before 759DF0's request, R49B-11) an interleaved slot's weapon to ask this round, after the Fire ends' entries (the states as they are
+	// now): the current weapon for the PreFire step (its due shot is the current weapon's), the base slot's and the turrets' steps below, the
+	// AI's own put back after them (WeaponSet::ra3InterleavePick / ra3InterleaveRestore). STAND-IN: before the PreFire step, not after the
+	// machines' push (a PreFire ended this frame reads 1, not 0). Only here (the fire round: GGC_RA3_FIRE_ROUND_OLD=1, none).
+	// GGC_RA3_INTERLEAVE_PICK_OLD=1: nothing, as before
+	obj->ra3InterleavePick();
 	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 7AD200 pushes the weapons' machines (6F9100, the
 	// PreFire's update) before 759DF0's request, E1 + E2; R50TA-2, E3: a PreFire due as the unit starts to move fires after its step) the
 	// weapon step, before this round's requests and shots (Weapon::ra3PreFireStep). Both switches =1: nothing
@@ -5858,6 +5865,8 @@ void AIUpdateInterface::ra3RunFireRound()
 		if (ts < getWakeFrame())
 			setWakeFrame(obj, ts);
 	}
+	// (rules 4, E240 12-12, L8 INTERLEAVE_PICK) the AI's own current weapon back (the original's +20 the pick does not change)
+	obj->ra3InterleaveRestore();
 	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME) 14 taken off at step 1 and not put on again by this round's shots: its
 	// monitor looks now, after the weapon's update (7AB730; not at step 1: the next shot's Fire puts 14 on again in this round)
 	if (ra3Off14 && !obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON))

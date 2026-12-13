@@ -3419,6 +3419,53 @@ Bool Weapon::ra3InterleaveFresh(const Object *owner) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8): Weapon.h. 6DED70 reads the machine's state (6F8DA0's table: 0 Ready,
+/// 1 PreFire, 2 Fire, 3 CoolDown, 4 OutOfAmmo, 5 Reload, R49B-9 E2); ours from the times and the status, getStatus()'s rule without its write
+Int Weapon::ra3MachineStateNow() const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_ra3FireUntil)
+		return 2;
+	if (now < m_whenPreAttackFinished || ra3PreFireUnderWay())
+		return 1;
+	WeaponStatus st = m_status;
+	if (now >= m_whenWeCanFireAgain)
+		st = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
+	switch (st)
+	{
+		case PRE_ATTACK: return 1;
+		case BETWEEN_FIRING_SHOTS: return 3;
+		case RELOADING_CLIP: return 5;
+		case OUT_OF_AMMO: return ra3RestsOutOfAmmo() ? 4 : 0;
+		default: return 0;
+	}
+}
+
+/// (E240, AMMO_PICK) Weapon.h: getStatus() first, as the HEAD's test (its write of m_status at the same place)
+Bool Weapon::ra3PickSkipsEmpty() const
+{
+	return getStatus() == OUT_OF_AMMO && !m_template->getAutoReloadsClip() && TheGameLogic->getFrame() >= m_ra3FireUntil;
+}
+
+/*static*/ Bool Weapon::ra3WeaponStateOoaOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_OOA_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3AmmoPickOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AMMO_PICK_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3InterleavePickOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INTERLEAVE_PICK_OLD");
+	return ra3InterleaveOn() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER): Weapon.h
 /*static*/ Bool Weapon::ra3FireMcAfter(const Object *owner)
 {
@@ -5308,6 +5355,9 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 			// OpenCNC (rules 4, E202 12-07, 8b-3 PREATTACK_ROF: R47A-14; 7AD3E0 -> 7132E0 -> 6F8FE0, as the other three times, E1 + E2) the
 			// PreFire's frames: the one draw divided by the rate of fire, truncated (a rate of 0: 0, AM-5), not times the PRE_ATTACK
 			// bonus. GGC_RA3_PREATTACK_ROF_OLD=1: as before
+			// (E240 12-12, L8: t50a f-3 = r50_t50a_result_A 4-1 / 4-3 / 4-5 (R50TA-9 / 11 / 13), E3: the PreFire trunc(draw / rate) 219 of 220;
+			// the rate read as the state is entered, not again while it runs; the hero's 1.2: 2 -> 1, the cryo half-freeze's 0.4 / 0.6: 8 -> 20 /
+			// 13) the rule above sampled in the original: no longer a 0-sample rule (the comment only)
 			delay = ra3PreAttackRofOn()
 				? m_template->getRA3Frames( WeaponTemplate::RA3_TIME_PREATTACK, bonus.getField( WeaponBonus::RATE_OF_FIRE ) )
 				: m_template->getRA3PreAttackFrames( bonus.getField( WeaponBonus::PRE_ATTACK ) );

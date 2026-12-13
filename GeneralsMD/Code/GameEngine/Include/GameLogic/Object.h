@@ -503,6 +503,10 @@ public:
 	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its weapon set has AllowInterleavedFiring (Weapon::ra3InterleaveHolds)
 	Bool isRA3InterleavedFiring() const { return m_weaponSet.isRA3InterleavedFiring(); }
 	void fireIndependentWeapons(Object *victim) { m_weaponSet.fireIndependentWeapons(this, victim); }
+	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0 for its interleaved slot in the fire round (WeaponSet::ra3InterleavePick), and
+	/// the AI's own current weapon put back after it
+	void ra3InterleavePick() { m_weaponSet.ra3InterleavePick(this); }
+	void ra3InterleaveRestore() { m_weaponSet.ra3InterleaveRestore(); }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet.getNthCommandSourceMask( wSlot ); }
 
 	// see if this current weapon set's weapons has shared reload times

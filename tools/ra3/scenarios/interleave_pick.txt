@@ -1,0 +1,41 @@
+# interleave_pick (E240 12-12, the third cycle's group 2 no. 13 L8 INTERLEAVE_PICK: R49-15 (1) = claude_docs/r49_result_B 3-1 (R49B-7): 78B5F0
+# asks the remembered weapon while it is not in its Reload and is the current one or not Ready (78B651-78B65C, E2), else the current one
+# when Ready, else the slot's first Ready weapon, none: no request (E1); diag/e240/dl/s_e240.py; GGC_RA3_INTERLEAVE_PICK_OLD under
+# INTERLEAVE_NEXTFRAME and the fire round). Rules 4. Expected 0 difference (decisions_phaseA 1): with the game's data the pick finds no other
+# weapon that can fire.
+#  sn, a Shinobi (its hardpoint slot interleaved, RANDOM: sword AttackRange 25, shuriken 35..150), attacks the conscript c1 100 east of it:
+#   the shuriken is the current weapon; in its Reload the pick takes the sword (Ready), whose request fails on its range (no shot); back to
+#   the shuriken when it is Ready. Its shots and their frames alike in d and o.
+#  h1, a Hammer (its turret slot interleaved, FIRST_AVAILABLE; its cannon alone: no leeched weapon), fires at the enemy yard y1: in the
+#   cannon's Reload the pick finds none (the HEAD's hold, INTERLEAVE_NEXTFRAME's +1 kept). Alike in d and o.
+# Process (rule 11-3): the [interleave] lines (GGC_RA3_INTERLEAVE_LOG=1): sn "the pick (78B5F0) JapanInfiltrationNinjaSword" in each
+# shuriken Reload and none of its shots from the sword; h1 "the pick ... none" in each Reload. The values from the calibration e240wk1: the
+# same in d / o / each switch =1 alone (CRC too); sn kills c1 with its first shuriken (logic 17), the sword picked at logic 29 / 30 (its
+# Reload), no sword shot, the shuriken again at 31.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without
+# graphics: -headless -noFPSLimit.
+faction: Japan Soviet
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making
+0: anchor at 1520 1980
+0: spawn sn me JapanInfiltrationInfantry near start -500 -300 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry near sn 100 0 facing 180
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -500 300 facing 0
+0: spawn y1 enemy AlliedConstructionYard near h1 140 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+4: c1 stop
+4: y1 stop
+8: measure sn vs c1
+8: measure h1 vs y1
+10: sn attack c1
+10: h1 attack y1
+every 15: within 10 200 report sn h1 c1
+100: expect sn shots = 1
+100: expect sn shotframe = 15
+100: expect h1 shots = 6
+100: expect h1 shotframe = 93
+200: expect sn shots = 1
+200: expect h1 shots = 12
+200: expect h1 shotframe = 188
+201: quit

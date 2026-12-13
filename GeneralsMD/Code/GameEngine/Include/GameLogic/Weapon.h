@@ -962,6 +962,21 @@ public:
 	static Bool ra3FireMcAfter(const Object *owner);
 	/// (E201, WEAPON_STATE_MC) the frame its last shot's FiringDuration ends (its Fire state: now before it)
 	UnsignedInt ra3FireUntil() const { return m_ra3FireUntil; }
+	/// OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8: 6DED70, atk20.c E1: the weapon's machine state) the original's
+	/// machine state of this weapon now: 2 its Fire, 1 its PreFire (its aiming over, its shot not fired yet: still 1, the original goes
+	/// 1 -> 2), 3 CoolDown, 5 Reload, 4 out of ammo for good (ra3RestsOutOfAmmo), else 0 Ready. Read without getStatus()'s write of m_status
+	/// (Weapon::crc reads it)
+	Int ra3MachineStateNow() const;
+	/// (E240, WEAPON_STATE_OOA: R50-38 = R50A-24, 75A5AE, E2) 75A540 leaves it in 4 (713310(4)): a clip, no round left, AutoReloadsClip not
+	/// AUTO (the template's +0xB8 not 0: NONE, RETURN_TO_BASE); an AUTO one goes on to its Reload at once
+	Bool ra3RestsOutOfAmmo() const { return m_template->getClipSize() > 0 && m_ammoInClip == 0 && !m_template->getAutoReloadsClip(); }
+	/// (E240, AMMO_PICK: R49A-24, 79B8D0 79BA6E-79BA93, E2) the weapon choice leaves it out: out of ammo, not AUTO, its last shot's Fire over
+	/// (getStatus() read as before)
+	Bool ra3PickSkipsEmpty() const;
+	static Bool ra3WeaponStateOoaOn();	///< (E240) rules 4 unless GGC_RA3_WEAPON_STATE_OOA_OLD=1 (Object.cpp ra3WeaponStateOf)
+	static Bool ra3AmmoPickOn();	///< (E240) rules 4 unless GGC_RA3_AMMO_PICK_OLD=1 (WeaponSet::ra3ChooseInGroup)
+	/// (E240) a Red Alert 3 game of rules 4, GGC_RA3_INTERLEAVE_PICK_OLD and GGC_RA3_INTERLEAVE_NEXTFRAME_OLD not 1 (WeaponSet::ra3InterleavePick)
+	static Bool ra3InterleavePickOn();
 	/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 747810, E1) the contact point on victim chosen now (a logic
 	/// random number for a structure / IMMOBILE / one with points: ra3PickContactPoint) and kept for it; called at the times its
 	/// ReAcquireDetailType says (and on another target, all of them). GGC_RA3_REACQUIRE_OLD=1: nothing (the projectile chooses)

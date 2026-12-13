@@ -48,6 +48,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "GameLogic/AI.h"
+#include "GameLogic/GameLogic.h"	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK: its log's frame)
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -721,6 +722,17 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 		const CommandSourceMask okSrcs = m_curWeaponTemplateSet->getNthCommandSourceMask((WeaponSlotType)i);
 		if ((okSrcs & (1 << cmdSource)) == 0 && !(okSrcs & CMD_DEFAULT_SWITCH_WEAPON))
 			continue;
+		// OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8 AMMO_PICK: R49-07 = R49A-24, 79B8D0 79BA6E-79BA93: a weapon whose
+		// machine is in 4 (6DED70) is a candidate only with AutoReloadsClip AUTO (+0xB8 0, R50-38) and IdleAfterFiringDelaySeconds < 0, E2)
+		// one out of ammo, not AUTO, is left out once its last shot's Fire is over (4), not from the shot on (the original's 2 till then). The
+		// AUTO half is not reachable (an AUTO weapon never rests in 4: 75A540 -> 5 at once, R50-38 E2; ours reloads at once): not read, its
+		// IdleAfterFiringDelaySeconds not imported. GGC_RA3_AMMO_PICK_OLD=1: from the shot on, as before
+		if (Weapon::ra3AmmoPickOn())
+		{
+			if (weapon->ra3PickSkipsEmpty())
+				continue;
+		}
+		else
 		if (weapon->getStatus() == OUT_OF_AMMO && !weapon->getAutoReloadsClip())
 			continue;
 		if (!weaponTakes(weapon, obj, victim))
@@ -773,6 +785,81 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 		return best[0] >= 0 ? best[0] : best[1];
 	}
 	return first;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8 INTERLEAVE_PICK: R49-15 (1) = r49_result_B 3-1 (R49B-7), 78B5F0
+	(bz32.c, E1); 78B651-78B65C (bz32.asm, E2): call 6DED70 / test eax / jz -> the current one, so a remembered weapon not the current one
+	is kept only while it is NOT Ready (r49's "6DED70 says it is usable" the other way round); 7AD200 calls it per slot after its machines
+	are pushed, before 759DF0 (R49B-11)) WeaponSet.h. The slot's +20 (the current index) = our current weapon as the AI chose it
+	(79B8D0: chooseBestWeaponForTarget); +24 the remembered one (m_ra3IlMem). STAND-IN: the slot = the current weapon's RA3 group, only
+	those on the current weapon's turret (or none); FIRST_AVAILABLE always (RANDOM, the XSD's default and the infiltrator's: with the
+	game's data at most one Ready candidate here, Rand_rangeInt(0, 0) draws nothing, R45A-12 / RANDINT_EQ: the same); slot vt+44 (asked
+	first, false: no request) not ours (E0). The pick asks; whether it fires is the request's own test (759DF0: range, aim, the view) */
+//-------------------------------------------------------------------------------------------------
+void WeaponSet::ra3InterleavePick(const Object *obj)
+{
+	m_ra3IlRestore = -1;
+	m_ra3IlPicked = -1;
+	if (obj == nullptr || m_curWeaponTemplateSet == nullptr || !m_curWeaponTemplateSet->hasRA3Groups() || !isRA3InterleavedFiring() ||
+		isCurWeaponLocked() || !Weapon::ra3InterleavePickOn())
+		return;
+	const Int cur = (Int)m_curWeapon;
+	if (cur < 0 || cur >= WEAPONSLOT_COUNT || m_weapons[cur] == nullptr || !m_weapons[cur]->getTemplate()->hasRA3Times())
+		return;
+	const Int group = m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)cur);
+	const AIUpdateInterface *ai = obj->getAI();
+	const WhichTurretType tur = ai != nullptr ? ai->getWhichTurretForWeaponSlot((WeaponSlotType)cur, nullptr) : TURRET_INVALID;
+	auto inSlot = [&](Int i) -> Bool
+	{
+		if (i < 0 || i >= WEAPONSLOT_COUNT || m_weapons[i] == nullptr || !m_weapons[i]->getTemplate()->hasRA3Times() ||
+			m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)i) != group)
+			return FALSE;
+		return (ai != nullptr ? ai->getWhichTurretForWeaponSlot((WeaponSlotType)i, nullptr) : TURRET_INVALID) == tur;
+	};
+	// 78B614: none remembered -> the current one
+	if (m_ra3IlMem < 0)
+		m_ra3IlMem = cur;
+	const Int mem = m_ra3IlMem;
+	Int pick = -1;
+	// 78B622-78B666: the remembered one there, not in its Reload, and the current one or not Ready
+	if (inSlot(mem))
+	{
+		const Int s = m_weapons[mem]->ra3MachineStateNow();
+		if (s != 5 && (mem == cur || s != 0))
+			pick = mem;
+	}
+	// 78B668-78B68E: else the current one when Ready
+	if (pick < 0 && m_weapons[cur]->ra3MachineStateNow() == 0)
+		pick = cur;
+	// 78B6B5 on: else (style 0, FIRST_AVAILABLE) the first Ready one of the slot's
+	if (pick < 0)
+		for (Int i = 0; i < WEAPONSLOT_COUNT && pick < 0; ++i)
+			if (inSlot(i) && m_weapons[i]->ra3MachineStateNow() == 0)
+				pick = i;
+	// LABEL_23 / LABEL_52: +24 = the pick, or 5 (none)
+	m_ra3IlMem = pick;
+	static const Bool s_log = getenv("GGC_RA3_INTERLEAVE_LOG") != nullptr && getenv("GGC_RA3_INTERLEAVE_LOG")[0] == '1';
+	if (s_log && (pick != cur || mem != cur))
+		fprintf(stderr, "[interleave] f%u %u %s: the pick (78B5F0) %s (slot %d; the current %s, state %d; remembered %d)\n",
+			TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
+			pick >= 0 ? m_weapons[pick]->getName().str() : "none", pick, m_weapons[cur]->getName().str(),
+			m_weapons[cur]->ra3MachineStateNow(), mem);
+	if (pick >= 0 && pick != cur)
+	{
+		m_ra3IlRestore = cur;
+		m_ra3IlPicked = pick;
+		m_curWeapon = (WeaponSlotType)pick;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponSet::ra3InterleaveRestore()
+{
+	if (m_ra3IlRestore >= 0 && (Int)m_curWeapon == m_ra3IlPicked)
+		m_curWeapon = (WeaponSlotType)m_ra3IlRestore;
+	m_ra3IlRestore = -1;
+	m_ra3IlPicked = -1;
 }
 
 //-------------------------------------------------------------------------------------------------

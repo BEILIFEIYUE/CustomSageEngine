@@ -244,6 +244,12 @@ private:
 	DamageTypeFlags						m_totalDamageTypeMask;			///< damagetype mask of all current weapons
 	Bool											m_hasPitchLimit;
 	Bool											m_hasDamageWeapon;
+	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0's remembered weapon (the slot's +24: -1 = its 5, none), the AI's current weapon
+	// to put back after the fire round and the one picked for it (-1: none). Not saved, not in the CRC (STAND-IN: WeaponSet's save is
+	// WEAPON_CACHE's, group 3)
+	Int m_ra3IlMem = -1;
+	Int m_ra3IlRestore = -1;
+	Int m_ra3IlPicked = -1;
 
 	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
 
@@ -277,6 +283,13 @@ public:
 	UnsignedInt getIndependentSlots() const;
 	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its template set has AllowInterleavedFiring (NoInterleavedFiring not set)
 	Bool isRA3InterleavedFiring() const { return m_curWeaponTemplateSet != nullptr && !m_curWeaponTemplateSet->isNoInterleavedFiring(); }
+	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK: R49-15 (1) = R49B-7, 78B5F0 bz32.c, E1; 78B651-78B65C, E2) the weapon its interleaved
+	/// slot asks this fire round, made the current weapon till ra3InterleaveRestore: the remembered one while not in its Reload and the
+	/// current one or not Ready; else the current one when Ready; else the slot's first Ready one; none: the current one (no request: its
+	/// hold, Weapon::ra3InterleaveHolds). Weapon::ra3InterleavePickOn; not with a locked weapon
+	void ra3InterleavePick(const Object *obj);
+	/// (E240) the AI's current weapon back after the fire round (unless something chose another meanwhile)
+	void ra3InterleaveRestore();
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
