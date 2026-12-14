@@ -223,6 +223,10 @@ public:
 	static Bool ra3DisablePauseOn();
 	static Bool ra3LeechOn();
 	static Bool ra3AreaFilterOn();
+	/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 SP_DISABLED_GATE: R51-16 = R51B-52, 70AB10 / 6EBA40, E2) a Red Alert 3 game of
+	/// rules 4 with GGC_RA3_SP_DISABLED_GATE_OLD not 1: a power's command meets the original's disabled gate (ra3GateBlocks), and a press in
+	/// the frozen time is dropped (AIUpdateInterface::ra3KeepPowerOrder)
+	static Bool ra3DisabledGateOn();
 	/// OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE; R50-12, r50_result_D: 775270 -> 6FB280 -> 737EE0
 	/// -> 720300 at a player's building's finish, E2 + E1) a Red Alert 3 game of rules 4 with GGC_RA3_BUILT_POWER_CHARGE_OLD not 1
 	static Bool ra3BuiltChargeOn();
@@ -247,6 +251,9 @@ protected:
 	void triggerSpecialPower( const Coord3D *location );
 	Bool ra3CanAfford() const;	///< OpenCNC (Red Alert 3, R5.9)
 	Bool isBlockedByDisabled() const;	///< OpenCNC (R5.13): whether being disabled stops it (Red Alert 3: not HELD)
+	/// OpenCNC (rules 4, E256 12-14, SP_DISABLED_GATE) the disabled gate of a command to it (doSpecialPower*): ra3DisabledGateOn: 70AB10's
+	/// (ra3PausesFor: a disabled bit and none it ignores -> refused); else isBlockedByDisabled, as before
+	Bool ra3GateBlocks() const;
 	/// OpenCNC (Red Alert 3, R11.2 (7)): its power's conditions on its user and on the target (nullptr: none) allow it now
 	/// (SpecialPowerTemplate::ra3UserAllows, ra3TargetAllows)
 	Bool ra3ConditionsAllow( const Object *target ) const;

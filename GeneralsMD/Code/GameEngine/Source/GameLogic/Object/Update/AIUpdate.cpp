@@ -6141,6 +6141,18 @@ Bool AIUpdateInterface::ra3KeepPowerOrder( const SpecialPowerTemplate *power, co
 	static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
 	const Bool ignoring = (ignoreAI >= 0 && RA3WeaponStatuses::isOn(getObject(), ignoreAI)) ||
 		(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving));
+	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 SP_DISABLED_GATE; R51-16 = R51B-52 / -54, r51_result_B-cont 16-1 / 16-4: 81D5E0
+	// returns before the gate with 77 / 93 on (kept, as below), else 7176C0 -> 70AB10 refuses a unit with TEMPORARILY_BUSY (type 8; no power
+	// ignores it: the import drops it), E2 gate + E1 path) in the frozen time (ra3FrozenNow, our stand-in for that disabled type) without 77 /
+	// 93 a power's order or a toggle's press is dropped: not kept, not switched, not run, the slot as it was (the HEAD kept it and pressed it
+	// again at the thaw: off the original). GGC_RA3_SP_DISABLED_GATE_OLD=1: kept, as before
+	if (!ignoring && ra3FrozenNow() && SpecialPowerModule::ra3DisabledGateOn())
+	{
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: power %s dropped (frozen: the gate, 70AB10)\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), power->getName().str());
+		return TRUE;
+	}
 	if (!((ignoring && m_ra3BusyUntil != 0) || ra3FrozenNow()))
 		return FALSE;
 	m_ra3KeptPower = power;
@@ -6275,6 +6287,10 @@ static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask,
 	it (the toggle not switched: aiDoCommand's gates drop m_ra3KeptPower), and it drops a command kept before it. STAND-IN: statuses
 	25 / 153 and the ability machine's 99 that 73F6E0 puts on at the press not done (TOGGLE_FLOW's STAND-IN); 77 without a busy time
 	(the spider hole's) as before: switched at once (ra3KeepPowerOrder's own STAND-IN) */
+// (rules 4, E256 12-14, R51-16 = R51B-52, r51_result_B-cont 16-4: 81D5E0 -> 7176C0 -> 70AB10, E2 gate + E1 path) its disabled branch (below:
+// ra3DisabledKeeps) is out of reach in the original too, but for HELD with another type (one bit in common lets a press through the gate,
+// the original's quirk): a press with a disabled bit its power does not ignore is refused at the gate (SpecialPowerModule::ra3GateBlocks)
+// and makes no 85; kept as it is (dead code there, no CRC). Its frozen branch (ra3KeepPowerOrder): with SP_DISABLED_GATE on, dropped
 //-------------------------------------------------------------------------------------------------
 Bool AIUpdateInterface::ra3KeepToggleOrder( const SpecialPowerTemplate *power, UnsignedInt options )
 {
@@ -6504,8 +6520,13 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// an ability goes on: the original's main machine leaves state 96 and calls the ability off when it may be, without
 	// packing first (RA3SpecialAbilityUpdate::onCommand). The skirmish AI's own commands do not (our guess: the original
 	// checks who a command is from)
+	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63 / -65, 787D27: status 73 and the command's
+	// source (+4, AI+0x50) not 2, the computer's (8051A0's unit-list branch writes 2), E2 + E1 for the name) a command of any source but the
+	// computer's: the dozer's (3) and the weapon switch's (4) too. STAND-INs as before: called off before the command runs (787D27 after
+	// it, its CRC effect E0), each module's own stage for 73. GGC_RA3_CANCEL_ABILITY_CMD_OLD=1: the player's and a script's only, as before
 	if (RA3StateMachine::usedFor(getObject()) && !RA3Orders::givingModuleOrder() &&
-	    (parms->m_cmdSource == CMD_FROM_PLAYER || parms->m_cmdSource == CMD_FROM_SCRIPT) &&
+	    (RA3SpecialAbilityUpdate::ra3CancelCmdOn() ? parms->m_cmdSource != CMD_FROM_AI :
+	     (parms->m_cmdSource == CMD_FROM_PLAYER || parms->m_cmdSource == CMD_FROM_SCRIPT)) &&
 	    parms->m_cmd != AICMD_COMMANDBUTTON && parms->m_cmd != AICMD_COMMANDBUTTON_POS && parms->m_cmd != AICMD_COMMANDBUTTON_OBJ)
 		RA3SpecialAbilityUpdate::onCommand(getObject());
 	// (S3-4, IDA round 11 11.8) the GUARD stance's guard point: the original's guard machine goes back to the point it

@@ -39,6 +39,9 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) ra3CancelForPress
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (E256 12-14, CANCEL_ABILITY_CMD)
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (E256 12-14, CANCEL_ABILITY_CMD) 77 / 93
 #include "Common/RA3OriginalReplay.h"	// (rules 4, E114 11-30: an original replay plays)
 
 #include <cstdio>
@@ -48,6 +51,31 @@ namespace
 
 void (*g_log)(const char *text) = nullptr;
 Int g_sender = -1;   // (test9) setSender: the player index messages are posted for (-1: the local player)
+
+/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63 / -64, r51_result_B-cont2 18-2 (b): 510's
+/// record 81D5E0 calls 727AC0 at 81D84A / 81D932 / 81D96C once the new power is good for the unit (838460 / 838500 / 838540: 7D9910 /
+/// 7D9C50 / 7D9DB0, our checks of MSG_RA3_POWER before this), then 717930 / 7178D0 / 7178A0 -> 7176C0, the disabled gate; R51B-54: with
+/// 77 / 93 (or AI+1094) on it returns first, E2 order + E1) a power's command found good for o: what of its abilities is in its unpacking ..
+/// packing up called off first (727AC0 -> 6F6040: RA3SpecialAbilityUpdate::ra3CancelForFreeze and RA3ToggleAbilityUpdate::
+/// ra3FlowCancelForFreeze, the cold's and the throw's own call off), before the gate (a press the gate refuses has called off all the same:
+/// the original's quirk). Not with 77 / 93 on (ours keeps the order: ra3KeepPowerOrder). The multi-place command (562 with the player's
+/// group, a7 = 0, 80520A) too. STAND-INs: AI+1094 not looked at (E0); the abilities before the toggles, not in the module order; an order
+/// kept and given later calls off nothing (81D5E0's record tried again: E0). GGC_RA3_CANCEL_ABILITY_CMD_OLD=1: none, as before
+void ra3CancelForPress(Object *o)
+{
+	if (o == nullptr || !RA3SpecialAbilityUpdate::ra3CancelCmdOn())
+		return;
+	static const Int ignoreAI = RA3WeaponStatuses::statusIndex("IGNORE_AI_COMMAND");
+	static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+	if ((ignoreAI >= 0 && RA3WeaponStatuses::isOn(o, ignoreAI)) || (leaving >= 0 && RA3WeaponStatuses::isOn(o, leaving)))
+		return;
+	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(o);
+	const Bool tg = RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze(o);
+	static const bool tell = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	if (tell && (sa || tg))
+		fprintf(stderr, "[ra3ability] frame %u %s %u: called off by a power's command (727AC0):%s%s\n", TheGameLogic->getFrame(),
+			o->getTemplate()->getName().str(), (unsigned)o->getID(), sa ? " ability" : "", tg ? " toggle" : "");
+}
 
 /// a command not carried out, and why
 void refused(const GameMessage *msg, const char *what, const char *why)
@@ -390,6 +418,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			}
 			if (!why)
 			{
+				// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) its abilities unpacking .. packing up called off first (ra3CancelForPress)
+				ra3CancelForPress(o);
 				// (rules 4, E133 12-01, BTN-2's logic half) more places than one: all of them, on the ground as a click gives them
 				if (points)
 				{

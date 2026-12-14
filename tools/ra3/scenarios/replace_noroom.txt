@@ -28,7 +28,9 @@ every 5: report mc
 62: expect pp here
 62: ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status IGNORE_AI_COMMAND
 62: ifr4old GGC_RA3_REPLACE_STRUCT_GATE_OLD expect mc nostatus IGNORE_AI_COMMAND
-62: expect mc nostatus UNPACKING
+# (E256 12-14, REPLACE_NOROOM_PACK: R51-23, E2 + E1) no room: UNPACKING through the MCV's PackTime (to about logic 91), then the end
+62: ifr4new GGC_RA3_REPLACE_NOROOM_PACK_OLD ifr4new GGC_RA3_REPLACE_NOROOM_UNPACK_OLD ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD expect mc status UNPACKING
+62: ifr4old GGC_RA3_REPLACE_NOROOM_PACK_OLD expect mc nostatus UNPACKING
 63: measure mc
 63: mc move near mc 0 -200
 81: ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc displacement < 2

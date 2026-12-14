@@ -8646,6 +8646,18 @@ Bool specialPower96Old()
 /// setAttackTarget); update 7EEA00 (the power's module, P1: still going -> 0, else -2 -> the root's failure, 0);
 /// cleanup 7EEA40 (P2: the ability of this power still going called off, 773E10(0, 1)). No success. P1 / P2 confirmed
 /// by IDA round 23 B 23.4.6 (E1 tables, E2 capstone)
+/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 ABILITY_TARGET_LEAK; E255-D6, diag/e255/diag/out/D2_result.md: e255dg1, E3 ours:
+/// 96's entry writes the ability's target into the AI's victim and the machine's goal object, and 96's end (-> 0 -> the GUARD idle) left
+/// them: the carrier's EMP at a friend sent its five drones at that friend every ~205 frames, no shot (cmd 11, source 2); at an enemy it
+/// went on attacking it. The original's WeaponFireSpecialAbilityUpdate (7CBA60) fires its own weapon and writes no target anywhere, gives
+/// back no command, its end idle, E2 + E1, R51-90) a game of rules 4 with GGC_RA3_ABILITY_TARGET_LEAK_OLD not 1: 96's natural end lets
+/// that target go (update)
+static Bool ra3TargetLeakOn()
+{
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_TARGET_LEAK_OLD" );
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+
 class RA3DoSpecialPowerState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DoSpecialPowerState, "RA3DoSpecialPowerState" )
@@ -8660,6 +8672,28 @@ public:
 	}
 	virtual StateReturnType update() override
 	{
+		// OpenCNC (rules 4, E256 12-14, ABILITY_TARGET_LEAK: E255-D6, E3 ours + the original's E2 + E1) its ability over (the -> 0 below): the
+		// target its entry wrote let go: the AI's victim when it is still that one (setAttackTarget: the current weapon's turret too) and the
+		// machine's goal object, so its idle picks its own. STAND-INs: the original writes none (ours writes and lets go: the same after the
+		// end; during it as before); the goal object now taken as the entry's (not saved); 96 left by a command or by 7EDA50 (no power /
+		// 6 / 215) not here (the command writes its own; 7EDA50's way E0). GGC_RA3_ABILITY_TARGET_LEAK_OLD=1: kept, as before
+		if ( ra3TargetLeakOn() && !RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) &&
+			!RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) )
+		{
+			Object *owner = getMachineOwner();
+			Object *goal = getMachineGoalObject();
+			AIUpdateInterface *ai = owner->getAI();
+			const Bool victim = goal != nullptr && ai != nullptr && ai->getCurrentVictim() == goal;
+			if ( victim )
+				setAttackTarget( owner, nullptr, FALSE );
+			if ( goal != nullptr )
+				getMachine()->setGoalObject( nullptr );
+			static const bool tell = getenv( "GGC_RA3_ABILITY" ) && getenv( "GGC_RA3_ABILITY" )[0] == '1';
+			if ( tell && goal != nullptr )
+				fprintf( stderr, "[ra3ability] frame %u %s %u: 96 over: its target %u let go (%s)\n", TheGameLogic->getFrame(),
+					owner->getTemplate()->getName().str(), (unsigned)owner->getID(), (unsigned)goal->getID(),
+					victim ? "the victim and the goal object" : "the goal object" );
+		}
 		// (rules 4, R40D-5) or a toggle of the power unpacking or packing up (RA3ToggleAbilityUpdate::ra3FlowActiveFor: none with
 		// GGC_RA3_TOGGLE_FLOW_OLD=1)
 		return ( RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) ||

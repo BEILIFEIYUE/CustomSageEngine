@@ -1,0 +1,60 @@
+# sp_disabled_gate (rules 4, E256 12-14, the fourth cycle's no. 6 SP_DISABLED_GATE; diag/e256/dl/s_e256.py; GGC_RA3_SP_DISABLED_GATE_OLD;
+# R51-16 = R51B-52 / -54, r51_result_B-cont 16: 510 -> 81D5E0 -> 7176C0 asks the power interface's vt+0x9C, 70AB10: no disabled bit ->
+# through; else through only when one bit is one the power ignores (DisabledTypesToIgnore +0x54, HELD by default), one bit in common
+# enough (the original's quirk); refused: no 85, nothing kept, E2; the frozen time is the original's TEMPORARILY_BUSY (type 8, ignored by
+# no power): refused at the gate unless 77 / 93 (81D5E0 returns first), E2 gate + E1 path). Four Hammers (SovietAntiVehicleVehicleTech1:
+# the leech beam toggle, no Unpack / PackTime, toggle_keep's; its cannon state carries GENERIC_TOGGLE_STATE, its beam state none):
+#  h1 frozen 30 frames from 20 (the test's cheat "freeze": AIUpdateInterface::ra3StartFreeze, our TEMPORARILY_BUSY), the beam pressed
+#     at 25: new: dropped at the gate (never switched, GENERIC_TOGGLE_STATE on for good); =1 (the HEAD's, DISABLED_TOGGLE_KEEP's frozen
+#     branch): kept, switched at the thaw (about 51); o (all =1): switched at once.
+#  h2 HELD 40 and then EMP 30 from 20 (HELD first: the EMP's pause edge then finds HELD on, ra3PausesFor lets it), the beam pressed at 25:
+#     new: through the gate (HELD in common, the quirk), kept by DISABLED_TOGGLE_KEEP's disabled branch (EMP not processed by the AI),
+#     switched at the first AI update after the EMP (about 52); =1 (isBlockedByDisabled: EMP) refused, never switched.
+#  h3 EMP 30 from 20, the beam pressed at 25: refused both ways (toggle_keep's h4).
+#  h4 busy 30 from 20 (77) and frozen 30: 81D5E0's 77 first: kept both ways, switched at the busy time's end (toggle_keep's h1).
+# The frames (e256sk2: h1 given at logic 52 in g, so 51; h2 at 60, after the EMP's end at logic 52) are the calibration's (GGC_RA3_STORED_LOG=1: [ra3stored] "dropped (frozen:
+# the gate, 70AB10)" for h1 in d; "toggle ... kept" for h2 in d; GGC_RA3_TOGGLE_LOG=1).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -450 0 facing 0
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -450 -200 facing 0
+0: spawn h3 me SovietAntiVehicleVehicleTech1 near start -450 -400 facing 0
+0: spawn h4 me SovietAntiVehicleVehicleTech1 near start -450 -600 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+every 1: within 18 70 report h1 h2 h3 h4
+every 10: report h1 h2 h3 h4
+19: expect h1 status GENERIC_TOGGLE_STATE
+19: expect h2 status GENERIC_TOGGLE_STATE
+19: expect h3 status GENERIC_TOGGLE_STATE
+19: expect h4 status GENERIC_TOGGLE_STATE
+20: h1 freeze 30
+20: h2 disable HELD 40
+20: h2 disable EMP 30
+20: h3 disable EMP 30
+20: h4 busy 30
+20: h4 freeze 30
+21: expect h2 disabled HELD
+21: expect h2 disabled EMP
+25: h1 ability RA3_SpecialPower_ToggleLeechBeam
+25: h2 ability RA3_SpecialPower_ToggleLeechBeam
+25: h3 ability RA3_SpecialPower_ToggleLeechBeam
+25: h4 ability RA3_SpecialPower_ToggleLeechBeam
+# h1: the frozen press dropped (new) / kept and switched at the thaw or at once (=1)
+40: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD expect h1 status GENERIC_TOGGLE_STATE
+80: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD expect h1 status GENERIC_TOGGLE_STATE
+80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
+51: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
+# h2: HELD with EMP through the gate (new, the quirk) / refused (=1)
+40: expect h2 status GENERIC_TOGGLE_STATE
+80: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD expect h2 status GENERIC_TOGGLE_STATE
+60: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+# h3: EMP alone, refused both ways
+80: expect h3 enabled
+80: expect h3 status GENERIC_TOGGLE_STATE
+# h4: 77 first, kept both ways (DISABLED_TOGGLE_KEEP's)
+40: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h4 status GENERIC_TOGGLE_STATE
+80: expect h4 nostatus GENERIC_TOGGLE_STATE
+100: quit

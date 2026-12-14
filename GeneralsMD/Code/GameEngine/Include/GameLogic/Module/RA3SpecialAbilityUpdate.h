@@ -203,6 +203,11 @@ public:
 	/// 99 Unpack .. 102 Pack (ours STATE_UNPACK, STATE_PACK) aborted (ra3Abort), but one packing up (the module's +56 1 / 3: 774230 /
 	/// 758550) whose power has no reload (839C50 0: the toggles, the Unpack / PackReplaceSelf ...). TRUE if one was
 	static Bool ra3CancelForFreeze(Object *obj);
+	/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63..65, E2) a game of rules 4 with
+	/// GGC_RA3_CANCEL_ABILITY_CMD_OLD not 1: a player's power command calls the unit's abilities off first (RA3Commands.cpp
+	/// ra3CancelForPress: ra3CancelForFreeze and the toggles'), and a command of any source but the computer's calls one off (onCommand;
+	/// AIUpdateInterface::aiDoCommand)
+	static Bool ra3CancelCmdOn();
 	/// (rules 4, e19_exp) canReplaceHere's check at a place: what it becomes turned by replaceAngle's rule for the angle asked
 	/// (INVALID_ANGLE: the building's PlacementViewAngle, else its own facing), with canReplaceHere's options; asked by the AI's
 	/// choice of where a unit unpacks, as a safeguard (RA3AIPlayer::findExpansionPlace; canReplaceHere checks where it stops)
@@ -263,7 +268,8 @@ public:
 private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
 	             STATE_LAND,	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
-	             STATE_REPLACE_STAGE };	///< OpenCNC (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
+	             STATE_REPLACE_STAGE,	///< OpenCNC (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
+	             STATE_NOROOM_PACK };	///< OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK) a ReplaceSelf with no room: its PackTime, then the end
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;

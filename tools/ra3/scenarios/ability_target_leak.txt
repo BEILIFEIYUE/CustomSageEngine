@@ -1,0 +1,33 @@
+# ability_target_leak (rules 4, E256 12-14, the fourth cycle's no. 6 ABILITY_TARGET_LEAK; diag/e256/dl/s_e256.py;
+# GGC_RA3_ABILITY_TARGET_LEAK_OLD; E255-D6: diag/e255/diag/out/D2_result.md, e255dg1 (E3 ours): 96's entry writes the ability's target into
+# the AI's victim and the machine's goal object, 96's end (-> 0 -> the GUARD idle) left them: the carrier's EMP at a friend sent its five
+# drones at the friend every ~205 frames (cmd 11, source 2), no shot; the original's WeaponFireSpecialAbilityUpdate (7CBA60) writes no
+# target, gives nothing back, idles after (R51-90, E2 + E1)). e255_carrier_emp's set-up without the enemy: the carrier cv (Allied
+# AlliedAntiStructureShip, its EMP cruise missile charged at 1) fires it at my own Guardian f1 at t 30 (the interface's: uiability);
+# a second carrier cp fires it at f1's place (the control: no target object, no leak either way).
+#  new: after 96 (e256sk2: the missile fired at logic 48, 96 over the next frame) cv attacks nothing; =1 (the HEAD's): cv attacks f1
+#  (its victim kept; e255dg1: its drones sent at it every ~205 frames) still at 400. f1 unhurt either way.
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "96 over: its target ... let go (the victim and the goal object)" for cv in d,
+# none in o; cp: none either way.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start: e255_carrier_emp's);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: spawn cv me AlliedAntiStructureShip at 360 1950 facing 0
+0: spawn cp me AlliedAntiStructureShip at 360 2500 facing 0
+0: spawn f1 me AlliedAntiVehicleVehicleTech1 at 1080 1950 facing 90
+0: f1 stance HOLD_FIRE
+1: cv charge RA3_SpecialPower_TriggerEMPCruiseMissle
+1: cp charge RA3_SpecialPower_TriggerEMPCruiseMissle
+30: cv uiability RA3_SpecialPower_TriggerEMPCruiseMissle f1
+30: cp uiability RA3_SpecialPower_TriggerEMPCruiseMissle at 1080 2300
+every 15: report cv cp f1
+80: ifr4new GGC_RA3_ABILITY_TARGET_LEAK_OLD expect cv attacking none
+80: ifr4old GGC_RA3_ABILITY_TARGET_LEAK_OLD expect cv attacking f1
+80: expect cp attacking none
+400: ifr4new GGC_RA3_ABILITY_TARGET_LEAK_OLD expect cv attacking none
+400: ifr4old GGC_RA3_ABILITY_TARGET_LEAK_OLD expect cv attacking f1
+600: expect f1 healthpct = 100
+601: quit

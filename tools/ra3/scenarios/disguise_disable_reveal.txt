@@ -1,0 +1,43 @@
+# disguise_disable_reveal (rules 4, E256 12-14, the fourth cycle's no. 6 DISGUISE_DISABLE_REVEAL; diag/e256/dl/s_e256.py;
+# GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD; R51-80 = R51E-60, r51_result_E-cont R51-80 2: 753C70, SpecialDisguiseUpdate's "disabled begins"
+# listener, called by 7AE860 through 6DD630 as a disabled bit goes from 0 to 1; its mask 76B520 = types 1 / 2 / 4 / 5 (USER_PARALYZED,
+# EMP, PARALYZED, UNMANNED), the owner not INFANTRY -> the disguise off (753BB0), E2 + E1). As disguise_reveal.txt: the spy sp disguised as
+# the enemy conscript ec at t 10, the Mirage tanks m1 / m2 / m3 by themselves as trees (standing still), all disguised by t 130.
+#  t 150: m1 EMP 60 (the test's cheat "disable"), m2 PARALYZED 60, sp PARALYZED 60; m3 left alone.
+#  new: m1 and m2 revealed in that frame (DISGUISE_REVEAL_INSTANT's way: DISGUISED and STEALTHED off at once), sp (infantry) and m3 still
+#  disguised; =1 (the HEAD's): all four still disguised (the disabled ones' AI not run: 2000 UnitAIDisguiseState frozen).
+# The process (rule 11-3): GGC_RA3_DISGUISE_LOG=1's [ra3disguise] "revealed by its disabling (type ..., 753C70)" for m1 / m2 in d at
+# logic 152, none in o. Checked the frame after (logic = t + 2).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as disguise.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sp me AlliedInfiltrationInfantry near start -420 400 facing 0
+0: spawn ec enemy SovietAntiInfantryInfantry near sp 150 0 facing 180
+0: spawn m1 me AlliedAntiVehicleVehicleTech3 near start -420 -30 facing 0
+0: spawn m2 me AlliedAntiVehicleVehicleTech3 near start -420 -230 facing 0
+0: spawn m3 me AlliedAntiVehicleVehicleTech3 near start -420 -430 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: sp ability RA3_SpecialPower_InfantryDisguise ec
+every 1: within 148 156 report sp m1 m2 m3
+every 15: report sp m1 m2 m3
+130: expect sp status DISGUISED
+130: expect m1 status DISGUISED
+130: expect m2 status DISGUISED
+130: expect m3 status DISGUISED
+150: m1 disable EMP 60
+150: m2 disable PARALYZED 60
+150: sp disable PARALYZED 60
+151: expect m1 disabled EMP
+151: expect m2 disabled PARALYZED
+151: ifr4new GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect m1 nostatus DISGUISED
+151: ifr4new GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect m2 nostatus DISGUISED
+151: ifr4old GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD expect m1 status DISGUISED
+151: ifr4old GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD expect m2 status DISGUISED
+151: expect sp status DISGUISED
+151: expect m3 status DISGUISED
+200: ifr4new GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD expect m1 nostatus DISGUISED
+200: ifr4old GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD expect m1 status DISGUISED
+200: expect sp status DISGUISED
+200: expect m3 status DISGUISED
+201: quit

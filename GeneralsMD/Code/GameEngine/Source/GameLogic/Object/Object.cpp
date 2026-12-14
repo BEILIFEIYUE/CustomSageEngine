@@ -121,6 +121,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD)
+#include "GameLogic/Module/RA3DisguiseUpdate.h"	// OpenCNC (rules 4, E256 12-14, DISGUISE_DISABLE_REVEAL) ra3NoteDisabled
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RadarUpdate.h"
 #include "GameLogic/Module/PowerPlantUpdate.h"
@@ -1007,6 +1008,17 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 	// This can't just go in ::defect, because some things just do setTeam.  The act of
 	// setting a new team needs to tell the modules and do other important stuff.
 	// And it needs to happen after the switch.
+	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CAPTURE_UPGRADES; R51-37 = R51C-37-1, r51_result_C-cont R51-37: 7AEDB0 -> 7AE280
+	// (its 31 callers: every team change) -> 7AE3BF call 779220 with the new team valid = the upgrade modules again, mask = the player's
+	// +0x58 with the object's +0x3F8, one done skipped, E2 call + E1 body; corrects round 50's "no upgrades at a capture") a team change, not
+	// the birth's (initObject's own): the upgrade modules run again with the new owner's upgrades (updateUpgradeModules: the tech and civilian
+	// buildings' faction flags USER_1 / 2 / 3 from Upgrade_*Faction); none undone (ModelConditionUpgrade's are not: both flags of two
+	// captures stay, the original's quirk). Before onCapture (7AE280 before 7AEDB0's own steps). GGC_RA3_CAPTURE_UPGRADES_OLD=1: none, as before
+	{
+		const char *ra3UpgOld = GGC_LOGIC_ENV( "GGC_RA3_CAPTURE_UPGRADES_OLD" );
+		if( oldTeam && m_team && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( ra3UpgOld != nullptr && ra3UpgOld[0] == '1' ) )
+			updateUpgradeModules();
+	}
 	if( oldTeam && team && !restoring )
 		onCapture( oldTeam->getControllingPlayer(), team->getControllingPlayer() );
 
@@ -2749,6 +2761,11 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		// the object scripts' OnPowerOutage (drawn only: a building's lights off). GGC_RA3_EMP_LUA_OLD=1: none, as before
 		if( type == DISABLED_EMP && !wasType && isDisabledByType( type ) && ra3EmpLuaOn() )
 			RA3ObjectScripts::powerChanged( this, FALSE );
+		// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 DISGUISE_DISABLE_REVEAL: R51-80 = R51E-60, 7AE860 -> 6DD630 -> 753C70 as a
+		// bit goes from 0 to 1, E2 + E1) a non-infantry disguised unit revealed by its disabling (RA3DisguiseUpdate::ra3NoteDisabled: the
+		// types, the switch GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD)
+		if( !wasType && isDisabledByType( type ) && TheGlobalData->m_ra3Only )
+			RA3DisguiseUpdate::ra3NoteDisabled( this, type );
 
 		if( m_drawable )
 		{

@@ -129,6 +129,24 @@
 
 ## 2026-11-06
 
+### 红警 3 · 技能、禁用、换身 + ABILITY_TARGET_LEAK（E256 ABL，施工次序第四轮 6 号；R51-16 / 18 / 23 / 37 / 80 / 81、E255-D6）：技能命令过原版的禁用门、冻住时按技能直接丢、按技能先取消正在放的技能、幻影坦克被 EMP 当场现形、MCV 放不下等收起时间再报语音、工兵碉堡只查地图范围、占楼后重跑升级、技能放完放掉目标
+- **起因**：第 51 轮（r51_result_B-续 / 续2、E-续、C-续）：原版玩家按技能（510 → 81D5E0）先确认新技能可行、先取消正在展开 / 收起的技能（727AC0），再到 7176C0 过禁用门 70AB10：有禁用位而且没有一位是本技能 DisabledTypesToIgnore（缺省 HELD）里的就拒，不造 85、不存——冻住（TEMPORARILY_BUSY）也拒；普通命令打断技能的条件是来源 ≠ 2（电脑）。换身放不下时技能子机照常等 PackTime 再收尾、报"放不下"（784C90(1, 0)）。幻影坦克这类非步兵伪装者被 EMP / 瘫痪 / 狙掉驾驶员时 753C70 当场解除伪装。组装放置只查地图范围（0x1A20）。每次换队 7AE280 都重跑升级模块（科技楼的阵营旗）。E255 本地诊断：我们 96 进入写进 AI 的目标出 96 不清，航母 EMP 打友军后每约 205 帧放 5 架无人机。我们：去 HELD 后任一禁用位即挡、冻住时把按键存起来解冻再按；按技能不取消旧技能，只认玩家 / 脚本来源；伪装者被禁用不现形；放不下同帧结束不报；组装查地形和重叠；换队不重跑升级；96 的目标留着。
+- **改动**（规则 4，7 个开关，=1 同 HEAD；13 个文件 +309 −12（替换 12 行；阶段 B 补 SpecialAbility.cpp 的门、RA3DisguiseUpdate.cpp 的 LogicSwitch.h）；不加模块、无新内存池类（793）、不加数据成员、不改导入器（DisabledTypesToIgnore 自 E146 已导）；存档格式不变）：
+  - GGC_RA3_SP_DISABLED_GATE_OLD：doSpecialPower* 四处和 SpecialAbility 三处的门换成 70AB10（SpecialPowerModule::ra3GateBlocks = ra3PausesFor：一位重叠就放行，HELD 也算）；冻住且无 77 / 93 时技能命令 / 开关按键丢掉（AIUpdateInterface::ra3KeepPowerOrder）。
+  - GGC_RA3_CANCEL_ABILITY_CMD_OLD：MSG_RA3_POWER 过了可行检查先取消本单位展开 .. 收起的技能（RA3Commands.cpp ra3CancelForPress = 727AC0 两件套），77 / 93 在时不取消；aiDoCommand 打断技能的来源改成"不是电脑"。
+  - GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD：Object::setDisabledUntil 某类型从无到有时，带 RA3DisguiseUpdate 的非步兵遇 PARALYZED / EMP / UNMANNED / 冻结当帧解除伪装（RA3DisguiseUpdate::ra3NoteDisabled）。
+  - GGC_RA3_REPLACE_NOROOM_PACK_OLD（REPLACE_STRUCT_GATE 子开关）：换身放不下进 STATE_NOROOM_PACK 等 PackTime（UNPACKING 亮着、单位留在 96），到期报 placementFailed、清 UNPACKING、结束；期间命令 / 冷冻静默打断。
+  - GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD：canAssembleThere 只查地图范围、非 STRUCTURE 放行；ASSEMBLE_BUSY 新做法下放不下（图外）不造、不报 EVA，照样冻住、定时条件、触发、结束（E239-D4 / D8 并入）。
+  - GGC_RA3_CAPTURE_UPGRADES_OLD：setOrRestoreTeam 换队（不含出生）在 onCapture 前调 updateUpgradeModules：占来的科技楼亮新主人的旗；不撤旧的（原版怪处）。
+  - GGC_RA3_ABILITY_TARGET_LEAK_OLD：96 自然结束时放掉进入时写的目标（AI 受害者连炮塔、机器目标物体），空闲自己选靶（STAND-IN）。
+  - 场景作弊 "<unit> freeze <frames>"（TEST-ONLY）。
+  - 注释转正：E218-BUSYMUL / E239-D6（G = 1，R51E-67）、R47B-1 B-R1 订正（R51-23）、DISABLED_TOGGLE_KEEP 禁用支（R51-16）、DISGUISE_REVEAL_INSTANT 的 753C70。
+- **原版 bug / 怪处（照复刻）**：70AB10 一位重叠就放行（HELD + EMP 能放技能，70AB4B）；81D5E0 先取消再过门（被拒的按键也取消了旧技能，81D96C）；ModelConditionUpgrade 不撤（两次被不同阵营占两面旗都留）；组装只查地图范围（碉堡可叠在单位上，7C67CC）。
+- **STAND-IN**：E256-D1 / D3 / D4 / D6 / D7（门的范围、取消的入口、放不下收尾帧和交还、96 只在自然结束放目标、伪装者类型对照）；没做 ASSEMBLE_NOCLEAR（E256-D5）。
+- **新场景**：sp_disabled_gate、cancel_ability_cmd、disguise_disable_reveal、replace_noroom_pack、assemble_place_opts、capture_upgrades、ability_target_leak；SCNMD5 f921f42081cc08c5f3de86ddd2a0f2ae。
+- **库期望**：replace_noroom 62 按 GGC_RA3_REPLACE_NOROOM_PACK_OLD 拆行（代批：往原版、E2 + E1、单开关；新做法等待期 UNPACKING 亮着）；81 / 121 不红
+- **标定 / 冒烟**：标定 e256sk3（全库 546 + g3 + g4 + 回放，HM 920a52e00，对 H3 e253wg1）+ e256sk5（只跑探针）：规则 3 g3 128 个 0 差、将军 5 回放 + m2n / m3n / m3b 同 H3；g4 CRC 0 个动；全库 CRC 动 2 个（ability_noacq、orig_test2：ABILITY_TARGET_LEAK），新红 0；7 个新场景 + replace_noroom 拆行在 d o g k v p a u l 九档全绿；最终冒烟 e256sg1（HEAD 920a52e00 + 本包，h e253wg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h（新场景 sp_disabled_gate 只因用了本包新加的场景作弊 freeze、HEAD 不认，CRC 不同）；ax 546 动 2（ability_noacq、orig_test2，ABILITY_TARGET_LEAK），无新红；g4 128 0 动；ai 21 动 4、br 13 动 3，只记录；7 个新场景 d / o 全过；replace_noroom 62 拆行代批；加载日志无新错误。
+
 ### 红警 3 · 武器槽（三）：出生弹数、换武器、记号 + WEAPON_CACHE（E253 WCS，施工次序第四轮 3 号；R51-02 / 31 / 72 / 82、R47B-14）：新飞机出生满弹但要等一个换弹时间、空权升级的弹数接着旧的、交错挑选挪到推一步之后、黑洞改向记号放到每把武器上、换武器组沿用建过的武器
 - **起因**：第 51 轮（r51_result_A 二、E R51-82、C R51-31 / R51-72）：原版新造武器不管是不是飞机、是不是回机场装弹的，一律进换弹（725830），换弹一开始就把弹设满（7BDF60，分析会话复核），R 帧后才能开火；飞机按弹数的判断（7251E0 / 80DDD0 / 713020 / 7A1EF0）读的是这个满弹数，所以新飞机不回家、机位上 1014 当场完成。换武器时 75A210 对带 SYNC_AMMO_ON_ACTIVATE 的新武器（只有空权升级后的世纪轰炸机炸弹、先锋导弹）把弹数设成 min(旧弹数, 新弹夹)。7AD200 先推每把武器的状态机、再交错挑选、再请求。改向记号在每把武器 +0x3C 上、存档，放开时只清指向本装甲的；就绪进入取目标时射手看不见的隐身目标算没有。78B830 换组只补建没建过的条目，建过的武器（含切回旧组）连状态沿用（R47B-14）。我们：飞机 / RTB / NONE 出生满弹不等（E145 WP17 的 STAND-IN，因为飞机读 getRemainingAmmo 换弹中是 0 会回家）；换组全部新建满弹；挑在 PreFire 步之前；记号在物体上；每次换组新建、旧的删掉。
 - **改动**（规则 4，6 个开关，=1 同 HEAD；12 个文件 +457 −28（替换 28 行）；不加模块、无新内存池类（793）；WeaponSet 存档 3 → 4，只在规则 4 且 WEAPON_CACHE 或 MAGNET_MARK_WEAPON 开时写）：

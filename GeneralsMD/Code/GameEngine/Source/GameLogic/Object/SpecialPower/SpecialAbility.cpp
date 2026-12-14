@@ -60,7 +60,9 @@ SpecialAbility::~SpecialAbility()
 void SpecialAbility::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
 	// (OpenCNC, R5.13: Red Alert 3's are used while held in place, SpecialPowerModule::isBlockedByDisabled)
-	if (isBlockedByDisabled())
+	// OpenCNC (rules 4, E256 12-14, SP_DISABLED_GATE: R51-16, 70AB10, E2) the original's gate (SpecialPowerModule::ra3GateBlocks; =1:
+	// isBlockedByDisabled, as before)
+	if (ra3GateBlocks())
 		return;
 
 	// sanity
@@ -76,7 +78,9 @@ void SpecialAbility::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, U
 void SpecialAbility::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
 	// (OpenCNC, R5.13: Red Alert 3's are used while held in place, SpecialPowerModule::isBlockedByDisabled)
-	if (isBlockedByDisabled())
+	// OpenCNC (rules 4, E256 12-14, SP_DISABLED_GATE: R51-16, 70AB10, E2) the original's gate (SpecialPowerModule::ra3GateBlocks; =1:
+	// isBlockedByDisabled, as before)
+	if (ra3GateBlocks())
 		return;
 
 	if (!obj)
@@ -92,7 +96,9 @@ void SpecialAbility::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOpt
 void SpecialAbility::doSpecialPower( UnsignedInt commandOptions )
 {
 	// (OpenCNC, R5.13: Red Alert 3's are used while held in place, SpecialPowerModule::isBlockedByDisabled)
-	if (isBlockedByDisabled())
+	// OpenCNC (rules 4, E256 12-14, SP_DISABLED_GATE: R51-16, 70AB10, E2) the original's gate (SpecialPowerModule::ra3GateBlocks; =1:
+	// isBlockedByDisabled, as before)
+	if (ra3GateBlocks())
 		return;
 
 	// call the base class action cause we are *EXTENDING* functionality

@@ -1150,6 +1150,9 @@ void StealthUpdate::disguiseAsObject( const Object *target )
 		// DISGUISE_INSTANT's way (ra3DisguiseInstantOn: rules 4, not dying). STAND-IN: who asks it ours (detection, the AI states' exits, the
 		// Mirage tank's move), not 753BB0's eight callers (753C70's event mask for non-infantry not built). GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD=1:
 		// Generals' 500 ms reveal (DISGUISED off at its half-way point, 4 frames; STEALTHED at its end, 8), as before
+		// (rules 4, E256 12-14, DISGUISE_DISABLE_REVEAL: R51-80 = R51E-60, E2 + E1) 753C70's event mask is built now: a non-infantry disguised
+		// unit put USER_PARALYZED / EMP / PARALYZED / UNMANNED loses its disguise here then (RA3DisguiseUpdate::ra3NoteDisabled from
+		// Object::setDisabledUntil); the other askers still ours
 		const char *revealOld = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD" );
 		if( ra3DisguiseInstantOn() && !( revealOld != nullptr && revealOld[0] == '1' ) && self->getDrawable() )
 		{

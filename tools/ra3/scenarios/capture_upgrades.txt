@@ -1,0 +1,26 @@
+# capture_upgrades (rules 4, E256 12-14, the fourth cycle's no. 6 CAPTURE_UPGRADES; diag/e256/dl/s_e256.py; GGC_RA3_CAPTURE_UPGRADES_OLD;
+# R51-37 = R51C-37-1, r51_result_C-cont R51-37: every team change (7AEDB0 -> 7AE280, its 31 callers) runs the upgrade modules again with
+# the new owner's upgrades (7AE3BF call 779220), E2 call + E1 body: the tech buildings' faction flags (BaseTechStructure's three
+# ModelConditionUpgrades: USER_1 Upgrade_AlliesFaction, USER_2 SovietFaction, USER_3 JapanFaction), each player's faction upgrade given at
+# the start (FACTION_UPGRADE, faction_upgrade.txt)). I am the Allies: my engineer e3 takes the neutral garage gr (techbuildings.txt's way:
+# "enter"); a garage t1 mine from the start (the control: USER_1 at its making).
+#  new: gr flies my flag (USER_1) once taken; =1 (the HEAD's): no flag (the upgrades not run again at a capture). Neither USER_2 nor USER_3.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn gr neutral GarageTechStructure near start -100 -100 facing 0
+0: spawn e3 me AlliedEngineer near gr 0 170 facing 0
+0: spawn t1 me GarageTechStructure near start 600 -300 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+every 15: report gr e3 t1
+2: expect gr nocondition USER_1
+2: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect t1 condition USER_1
+10: e3 enter gr
+150: expect gr owner me
+150: ifr4new GGC_RA3_CAPTURE_UPGRADES_OLD ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect gr condition USER_1
+150: ifr4old GGC_RA3_CAPTURE_UPGRADES_OLD expect gr nocondition USER_1
+150: expect gr nocondition USER_2
+150: expect gr nocondition USER_3
+151: quit

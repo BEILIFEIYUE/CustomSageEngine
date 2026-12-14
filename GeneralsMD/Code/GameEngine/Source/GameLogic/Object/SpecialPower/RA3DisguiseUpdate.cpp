@@ -41,6 +41,9 @@
 
 #include <cstdlib>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "Common/GlobalData.h"	// OpenCNC (rules 4, E256 12-14, DISGUISE_DISABLE_REVEAL)
+#include "GameLogic/AIPathfind.h"	// (E256 12-14) Pathfinder::ra3Rules4Game
+#include "Common/LogicSwitch.h"	// (E256 12-14) GGC_LOGIC_ENV
 
 namespace
 {
@@ -372,4 +375,33 @@ void RA3DisguiseUpdate::xfer( Xfer *xfer )
 void RA3DisguiseUpdate::loadPostProcess()
 {
 	SpecialPowerUpdateModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 DISGUISE_DISABLE_REVEAL; R51-80 = R51E-60, r51_result_E-cont R51-80 2: 753C70 is
+	SpecialDisguiseUpdate's "disabled begins" listener (its +0x28 interface C43CCC, slot 1, xref alone), called by 7AE860 through 6DD630
+	when a disabled bit goes from 0 to 1; its mask 76B520 = 4DABC0(1, 4, 2, 5), and the owner not INFANTRY (template +0xC0 & 0x400) ->
+	the disguise off (753BB0); E2 mask / KindOf + E1) see the header. The Mirage tank, the Sudden transport revealed by an EMP, a
+	paralysis, a sniped driver; a disguised infantry (the spy) not. The reveal: ra3Undisguise (StealthUpdate, DISGUISE_REVEAL_INSTANT's
+	way when that is on). GGC_RA3_DISGUISE_LOG=1: a line. =1 (or not rules 4): nothing, as before */
+//-------------------------------------------------------------------------------------------------
+void RA3DisguiseUpdate::ra3NoteDisabled( Object *obj, DisabledType type )
+{
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD" );
+	if ( obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
+		return;
+	const Bool typeReveals = type == DISABLED_PARALYZED || type == DISABLED_EMP || type == DISABLED_UNMANNED ||
+		( type == DISABLED_SUBDUED && Object::ra3FreezeTypeOn() );
+	if ( !typeReveals || obj->isKindOf( KINDOF_INFANTRY ) )
+		return;
+	RA3DisguiseUpdate *m = of( obj );
+	if ( m == nullptr )
+		return;
+	const StealthUpdate *stealth = obj->getStealth();
+	const Bool was = stealth != nullptr && stealth->isDisguised();
+	m->ra3Undisguise();
+	static const bool log = getenv("GGC_RA3_DISGUISE_LOG") && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+	if ( log && was )
+		fprintf( stderr, "[ra3disguise] f%u %s %u: revealed by its disabling (type %d, 753C70)\n", (unsigned)TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)type );
 }

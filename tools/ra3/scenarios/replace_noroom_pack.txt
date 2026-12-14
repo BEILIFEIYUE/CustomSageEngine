@@ -1,0 +1,34 @@
+# replace_noroom_pack (rules 4, E256 12-14, the fourth cycle's no. 6 REPLACE_NOROOM_PACK; diag/e256/dl/s_e256.py;
+# GGC_RA3_REPLACE_NOROOM_PACK_OLD under REPLACE_STRUCT_GATE; R51-23 = R51B-89, r51_result_B-cont2 23: no room at 7DB8D0's trigger, the
+# ability machine goes on, 102 Pack waits PackTime (the Allied MCV 2 s, the Japanese barracks core 3 s), then 773DD1 calls 784C90(1, 0):
+# the announcer's "no room" (6EB220, the local player's), 162 UNPACKING off, the end; E2 + E1). replace_noroom.txt's set-up: the MCV mc
+# told to unpack 150 north, a Soviet power plant of ours 70 east of the place: no room (e218rk1: the trigger at logic 61, busy till 91).
+# A second MCV m2 the same with no plant (room: the yard; the control).
+#  new: mc UNPACKING from the trigger through its PackTime (to about logic 91: T_END, the calibration's), the ability on meanwhile (its
+#  unit in 96), then the announcer (the [ra3ability] "its PackTime over" line), UNPACKING off; =1 (the HEAD's): the end in the trigger's
+#  update, UNPACKING on and off in it. No yard either way; m2's yard either way.
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "no room: its PackTime (30 frames) first" at the trigger and "no room, its
+# PackTime over" 30 frames later in d; "nothing (the original's: no announcer)" in o.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (replace_noroom's line); without graphics: -headless
+# -noFPSLimit.
+timebase: 15
+messages: on
+0: money 10000
+0: spawn mc me AlliedMCV at 1370 2130 facing 90
+0: spawn pp me SovietPowerPlant at 1440 2280 facing 0
+0: spawn m2 me AlliedMCV at 1370 1530 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+every 1: within 55 95 report mc
+every 10: report mc m2
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2280 facing 0
+20: m2 ability RA3_SpecialPower_UnpackReplaceSelf at 1370 1680 facing 0
+62: expect objects AlliedConstructionYard <= 1
+75: ifr4new GGC_RA3_REPLACE_NOROOM_PACK_OLD ifr4new GGC_RA3_REPLACE_NOROOM_UNPACK_OLD ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD expect mc status UNPACKING
+75: ifr4old GGC_RA3_REPLACE_NOROOM_PACK_OLD expect mc nostatus UNPACKING
+90: expect mc nostatus UNPACKING
+150: expect mc nostatus UNPACKING
+150: expect mc alive
+150: expect pp here
+300: expect objects AlliedConstructionYard = 1
+301: quit

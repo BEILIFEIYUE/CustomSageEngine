@@ -46,6 +46,7 @@
 
 #include "Common/AsciiString.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "Common/DisabledTypes.h"	// OpenCNC (rules 4, E256 12-14, DISGUISE_DISABLE_REVEAL) ra3NoteDisabled
 
 #include <vector>
 
@@ -109,6 +110,11 @@ public:
 	Bool ra3PropDisguised() const;
 	void ra3DisguiseAsProp() { disguiseAsProp(); }
 	void ra3Undisguise();
+	/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 DISGUISE_DISABLE_REVEAL: R51-80 = R51E-60, 753C70, E2 + E1) obj was just put
+	/// disabled by type (Object::setDisabledUntil, the type's bit from off to on): a non-infantry obj with this module loses its disguise
+	/// now for the original's types 1 / 2 / 4 / 5 (USER_PARALYZED, EMP, PARALYZED, UNMANNED: ours PARALYZED, EMP, UNMANNED and the
+	/// freeze's SUBDUED, FREEZE_TYPE's type 1). A Red Alert 3 game of rules 4 with GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD not 1
+	static void ra3NoteDisabled( Object *obj, DisabledType type );
 
 private:
 	Bool prevented() const;

@@ -4788,6 +4788,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					ai->ra3StartBusy(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
 				continue;
 			}
+			if (w[1] == "freeze" && w.size() >= 3)
+			{
+				// OpenCNC (E256 12-14, TEST-ONLY: a test's cheat, SP_DISABLED_GATE's scenario) <unit> freeze <frames>: its AI's frozen time from
+				// now for that many logic frames (AIUpdateInterface::ra3StartFreeze: our stand-in for the original's TEMPORARILY_BUSY, as an
+				// ability's FreezeAfterTriggerDuration puts it; its commands kept meanwhile, rules 4's)
+				if (AIUpdateInterface *ai = o->getAI())
+					ai->ra3StartFreeze(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
+				continue;
+			}
 			if (w[1] == "setstatus" && w.size() >= 3)
 			{
 				// OpenCNC (E79 11-29, result-A package 3; a test's cheat) Red Alert 3's status of that name on (or off: setstatus

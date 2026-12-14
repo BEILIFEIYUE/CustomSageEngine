@@ -987,6 +987,8 @@ static Bool ra3PpSwitch( const char *v )
 Bool SpecialPowerModule::ra3DisablePauseOn() { return ra3PpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_DISABLEPAUSE_OLD" ) ); }
 Bool SpecialPowerModule::ra3LeechOn() { return ra3PpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_LEECH_OLD" ) ); }
 Bool SpecialPowerModule::ra3AreaFilterOn() { return ra3PpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_AREAMOD_FILTER_OLD" ) ); }
+/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 SP_DISABLED_GATE) see the header
+Bool SpecialPowerModule::ra3DisabledGateOn() { return ra3PpSwitch( GGC_LOGIC_ENV( "GGC_RA3_SP_DISABLED_GATE_OLD" ) ); }
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E146 12-04, spec B: 6DD730(1) asks the interface's vt+0x9C, 70AB10, E2) not paused when its object has no
@@ -1063,6 +1065,25 @@ Bool SpecialPowerModule::isBlockedByDisabled() const
 		return flags.any();
 	}
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 SP_DISABLED_GATE; R51-16 = R51B-52, r51_result_B-cont 16-2: 7176C0 asks a command
+	with a target object or without the automatic option 0x80 the power interface's vt+0x9C, 70AB10 (70AB12-70AB5A): the owner's disabled
+	word +0x26C 0 -> through; else (word & the module data's +0x54, 6EBA40) != 0 -> through, else refused: no 85, nothing kept; +0x54 is
+	DisabledTypesToIgnore (4A7B60, default HELD; the data: the time belt's HELD PARALYZED, the engineer's HELD, GenericUnpackPower's
+	none), E2; the path 510 -> 81D5E0 -> 7178A0 -> 7176C0, E1 + E2 in part) ra3DisabledGateOn: refused when its object has a disabled bit
+	and none of them is one its power ignores (ra3PausesFor, 6DD730's own test: imported since E146, RA3DisabledTypesToIgnore). One bit in
+	common lets it through (the original's quirk: HELD with EMP gets through; DEVLOG's original-bug section), and HELD alone is refused for
+	a power that ignores none. The HEAD's isBlockedByDisabled (any type but HELD) otherwise. The frozen time (TEMPORARILY_BUSY's stand-in,
+	no disabled bit of ours): AIUpdateInterface::ra3KeepPowerOrder. STAND-INs: the automatic option's own mask (AutoAbilityBehavior,
+	6DEFF0) not apart (ours sends none); 81D5E0's 77 / 93 test before the gate not apart for a disabled bit (ours keeps after it) */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3GateBlocks() const
+{
+	if (!ra3DisabledGateOn())
+		return isBlockedByDisabled();
+	return ra3PausesFor( getObject()->getDisabledFlags() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1487,7 +1508,8 @@ void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 	// OpenCNC (rules 4, G-17) kept while it leaves its factory (ra3HeldWhileLeaving)
 	if (ra3HeldWhileLeaving( getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, nullptr, nullptr, INVALID_ANGLE, commandOptions ))
 		return;
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
+	// (rules 4, E256 12-14, SP_DISABLED_GATE) the original's disabled gate, 70AB10 (ra3GateBlocks; =1: isBlockedByDisabled, as before)
+	if (m_pausedCount > 0 || ra3GateBlocks() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}
 
@@ -1512,7 +1534,8 @@ void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt comman
 	// OpenCNC (rules 4, G-17) kept while it leaves its factory (ra3HeldWhileLeaving)
 	if (ra3HeldWhileLeaving( getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, obj, nullptr, INVALID_ANGLE, commandOptions ))
 		return;
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( obj )) {
+	// (rules 4, E256 12-14, SP_DISABLED_GATE) the original's disabled gate, 70AB10 (ra3GateBlocks; =1: isBlockedByDisabled, as before)
+	if (m_pausedCount > 0 || ra3GateBlocks() || !ra3CanAfford() || !ra3ConditionsAllow( obj )) {
 		return;
 	}
 
@@ -1541,7 +1564,8 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 	// OpenCNC (rules 4, G-17) kept while it leaves its factory (ra3HeldWhileLeaving)
 	if (ra3HeldWhileLeaving( getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, nullptr, loc, angle, commandOptions ))
 		return;
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
+	// (rules 4, E256 12-14, SP_DISABLED_GATE) the original's disabled gate, 70AB10 (ra3GateBlocks; =1: isBlockedByDisabled, as before)
+	if (m_pausedCount > 0 || ra3GateBlocks() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}
 
@@ -1576,7 +1600,8 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
+	// (rules 4, E256 12-14, SP_DISABLED_GATE) the original's disabled gate, 70AB10 (ra3GateBlocks; =1: isBlockedByDisabled, as before)
+	if (m_pausedCount > 0 || ra3GateBlocks() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}
 

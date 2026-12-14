@@ -319,6 +319,11 @@ static bool logAbility()
 // frame, 784C90) REPLACE_TRIGGER_BUSY's way E1 -> E3 (the comment only). Correction (R50-24 = r50_result_D R50D-28, E2): "the weapon
 // slots' vt+76" is 717A60 inlined for the 7 production queues (C3F8C8+0x4C = 6DA9A0 cancel and refund), made by E238
 // (PACK_REFUND_TRIGGER); the time's global (E218-BUSYMUL) still E0
+// (E256 12-14, the 51st round: R51-81 = R51E-67, the global [CD8CE4]+0x1BC written only by 604D90 at the game's start, 1 / pct for an
+// opening setting's percentage in 0 .. 1 and modes 1 / 2 / 4, else 1, 4D5840 max(G, 1), E2; t50e / t50a G = 1, E3) the global taken as 1 is
+// the original's in an ordinary game: E218-BUSYMUL / E239-D6 no longer a STAND-IN (the comment only; a game started below 100 % would
+// differ, a test29 item). Correction (R51-23 = R51B-89, E2 + E1): R47B-1's "no room: no announcer" (B-R1) is the trigger's alone; the
+// ability's end, a PackTime later, plays it (784C90(1, 0) -> 6EB220): REPLACE_NOROOM_PACK
 //-------------------------------------------------------------------------------------------------
 static Bool replaceStructGateOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_STRUCT_GATE_OLD")); }
 static Bool replaceTriggerBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_TRIGGER_BUSY_OLD")); }
@@ -368,6 +373,27 @@ static Bool assembleBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASS
 	room test, 784C90 takes it off at the ability's end) GGC_RA3_REPLACE_NOROOM_UNPACK_OLD: a no-room trigger (REPLACE_STRUCT_GATE) puts
 	UNPACKING on its unit too, off at our end in the same update (STAND-IN: the original's end after a no-room trigger, E0). =1: none */
 static Bool replaceNoRoomUnpackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_UNPACK_OLD")); }
+/** OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 REPLACE_NOROOM_PACK: R51-23 = R51B-89, r51_result_B-cont2 23-2: no room, 7DB8D0
+	leaves +0xC9 0, 7D9670 goes to 773A60, whose ability machine (8107C0) runs 101 Trigger -> 102 Pack (PackTime: the Allied MCV 2 s, the
+	Japanese barracks core 3 s) -> 103 Finish; then 773DD1 calls 784C90(1, 0): +0xC9 0, its 2nd argument (quiet) 0, +0x9D (never written)
+	0 -> 6EB220, the announcer's "no room" (event 0x17, the local player's), 162 off, 773E10; E2 + E1 for the machine's order)
+	GGC_RA3_REPLACE_NOROOM_PACK_OLD: under REPLACE_STRUCT_GATE's way a no-room trigger leaves the ability on for its PackTime
+	(STATE_NOROOM_PACK: its unit in 96, UNPACKING on with REPLACE_NOROOM_UNPACK), then the announcer, UNPACKING off (finish), the end;
+	a command or the cold meanwhile calls it off quietly (callOff, ra3CancelForFreeze: 102 Pack's). This replaces REPLACE_NOROOM_UNPACK's
+	STAND-IN (the end in the trigger's update). STAND-INs: the end at the trigger + PackTime (one frame more or not: E1); no packing
+	conditions / BUSY_DURING_PACK for the wait; no command given back at that end (773E10(1, 0)'s done branch for a ReplaceSelf: E0).
+	=1: the end in the trigger's update, as before */
+static Bool replaceNoRoomPackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_PACK_OLD")); }
+/** OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 ASSEMBLE_PLACE_OPTS: R51-81 = R51E-63 / -64 / -66, 7C6690: 7C67CC push 1A20h ->
+	7C67E1 5535F0, no bit 0 (the ground) nor bit 2 (the overlap): the map's extent (and KindOf 85's distance) only; a STRUCTURE made when
+	it answers 0, any other whatever; after the loop, built or not, busy (7AE860(8, now + n) with BusyDuringAssembly), the condition timed,
+	7BBFD0 (no money taken there), no announcer; E2 + E1; E239-D4 / D8 in it) GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD: canAssembleThere asks the
+	map's extent only (a building may stand on units and buildings), and under ASSEMBLE_BUSY's way no room (off the map) builds nothing,
+	plays no announcer and goes on as with a building. STAND-IN: our clearForConstruction at the building's making stays (7694F0 has none:
+	ASSEMBLE_NOCLEAR, not done here). =1: the ground and the overlap looked at, no room: the building's announcer and the end, as before */
+static Bool assemblePlaceOptsOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD")); }
+/// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) see the header
+Bool RA3SpecialAbilityUpdate::ra3CancelCmdOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_CANCEL_ABILITY_CMD_OLD")); }
 
 /// OpenCNC (rules 4, S-A1b) see setReexecDelay
 Bool RA3SpecialAbilityUpdate::s_reexecDelay = FALSE;
@@ -554,6 +580,9 @@ void RA3SpecialAbilityUpdate::finish()
 	// stage's trigger put on its unit, off. GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none was put on
 	if (m_state == STATE_REPLACE_STAGE && replaceTriggerBusyOn())
 		RA3WeaponStatuses::set(getObject(), "UNPACKING", FALSE);
+	// OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK: 784C90 clears 162 at any end, the quiet one too, E2) the no-room wait's UNPACKING off
+	if (m_state == STATE_NOROOM_PACK)
+		RA3WeaponStatuses::set(getObject(), "UNPACKING", FALSE);
 	// OpenCNC (rules 4, result-A package 1; R41A-3; 773E10, E2: 773E65 clears the stack mask {25, 26, 73}, then 153 through its
 	// hook, then ClearObjectStatusOnExit, below) NO_AUTO_ACQUIRE, USING_ABILITY, SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING and
 	// SPECIALABILITY_ACTIVE off, whoever set them (Red Alert 3's statuses; USING_ABILITY's engine mirror is left: nothing sets it
@@ -670,6 +699,20 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 	// OpenCNC (rules 4, E147 12-04, RP11 (a); 7D9670 with its stage flag set, E2) a ReplaceSelf triggered: its stage
 	if (m_state == STATE_REPLACE_STAGE)
 		return ra3ReplaceStage(now);
+	// OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK: 102 Pack's PackTime, then 773DD1 784C90(1, 0), E2 + E1) a no-room trigger's wait
+	// (below, the trigger's room test): at its end the announcer (6EB220: "no room", the local player's), UNPACKING off (finish), the end
+	if (m_state == STATE_NOROOM_PACK)
+	{
+		if (now < m_stateEnd)
+			return UPDATE_SLEEP_NONE;
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: no room, its PackTime over: the announcer, the end (REPLACE_NOROOM_PACK)\n", now,
+				obj->getTemplate()->getName().str());
+		if (TheEva)
+			TheEva->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
+		finish();
+		return UPDATE_SLEEP_FOREVER;
+	}
 	Coord3D aim;
 	if (m_state == STATE_APPROACH)
 	{
@@ -947,6 +990,19 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 						fprintf(stderr, "[ra3ability] frame %u %s: UNPACKING on (its trigger, before the room test)\n", now,
 							obj->getTemplate()->getName().str());
 				}
+				// OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK: R51-23, E2 + E1) the ability on for its PackTime (STATE_NOROOM_PACK, its
+				// unit kept in 96, UNPACKING as above), the busy time from the trigger as below; the announcer and the end then (above).
+				// GGC_RA3_REPLACE_NOROOM_PACK_OLD=1: the end now, as before
+				if (replaceNoRoomPackOn())
+				{
+					replaceTriggerBusy(obj, d, now, FALSE);
+					m_state = STATE_NOROOM_PACK;
+					m_stateEnd = now + d->m_packTime;
+					if (logAbility())
+						fprintf(stderr, "[ra3ability] frame %u %s: no room: its PackTime (%u frames) first (REPLACE_NOROOM_PACK)\n", now,
+							obj->getTemplate()->getName().str(), (unsigned)d->m_packTime);
+					return UPDATE_SLEEP_NONE;
+				}
 				finish();
 				replaceTriggerBusy(obj, d, now, FALSE);
 				// OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10, E2) 784C90's clear of 162 at the end (ours:
@@ -967,7 +1023,14 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_FOREVER;
 		}
 		// (R6.4 (3)) about to put a building up: only where it may stand
-		if (!d->m_assemble.empty() && !canAssembleThere())
+		// OpenCNC (rules 4, E256 12-14, ASSEMBLE_PLACE_OPTS: E239-D4 / D8, R51E-63 / -66, E2 + E1) under ASSEMBLE_BUSY's way no room (off the
+		// map now) is not the end here: nothing built below, no announcer (ra3AssembleNoRoom). GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD=1: as before
+		const Bool ra3AssembleGoesOn = assemblePlaceOptsOn() && assembleBusyOn();
+		const Bool ra3AssembleNoRoom = ra3AssembleGoesOn && !d->m_assemble.empty() && !canAssembleThere();
+		if (ra3AssembleNoRoom && logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: no room for %s there (off the map): nothing built, no announcer, on\n", now,
+				obj->getTemplate()->getName().str(), d->m_assemble.front().str());
+		if (!d->m_assemble.empty() && !ra3AssembleGoesOn && !canAssembleThere())
 		{
 			if (logAbility())
 				fprintf(stderr, "[ra3ability] frame %u %s: no room for %s there\n", now, obj->getTemplate()->getName().str(),
@@ -1117,8 +1180,29 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			// STAND-INs: AssemblyTime our ms rounded up (the data's 10 s: 150, as the original's), the global taken as 1; the frozen time not
 			// saved (ra3StartFreeze's). BUILD_VARIATION_ONE (the data's condition) is no name of ours: nothing set, as before.
 			// GGC_RA3_ASSEMBLE_BUSY_OLD=1: STATE_ASSEMBLE, HELD till finished (below)
+			// (E256 12-14, R51-81 = R51E-67: the global is 1 in an ordinary game, E2 + E3) "the global taken as 1" is the original's: no longer a
+			// STAND-IN (the comment only)
 			if (assembleBusyOn())
 			{
+				// OpenCNC (rules 4, E256 12-14, ASSEMBLE_PLACE_OPTS: 7C6690's loop makes nothing, the rest after it all the same, E2) no room:
+				// no building; its unit TEMPORARILY_BUSY, the condition timed, the end, as with one
+				if (ra3AssembleNoRoom)
+				{
+					const UnsignedInt frames = d->m_assemblyTime;
+					if (d->m_busyDuringAssembly && frames > 0)
+						if (AIUpdateInterface *ai = obj->getAI())
+							ai->ra3StartFreeze(now + frames);
+					const Int cond = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_assemblyCondition.str());
+					if (cond >= 0 && frames > 0)
+						RA3WeaponStatuses::setTimedCondition(obj, cond, now + frames);
+					if (logAbility())
+						fprintf(stderr, "[ra3ability] frame %u %s: nothing put up (no room); the ability over, its unit %s till %u\n", now,
+							obj->getTemplate()->getName().str(), d->m_busyDuringAssembly && frames > 0 ? "TEMPORARILY_BUSY (frozen)" : "free",
+							now + frames);
+					finish();
+					giveCommandBack();
+					return UPDATE_SLEEP_FOREVER;
+				}
 				Object *built = assemble();
 				if (!built)
 				{
@@ -1383,11 +1467,13 @@ Bool RA3SpecialAbilityUpdate::ra3CancelForFreeze(Object *obj)
 		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
 		{
 			// 6F6040: the machine in 99 .. 102 (ours: unpacking to the trigger, packing up; not the approach, the turn (87), our stages)
-			if (a->m_state != STATE_UNPACK && a->m_state != STATE_PACK)
+			// (E256 12-14, REPLACE_NOROOM_PACK) the no-room wait (STATE_NOROOM_PACK, only with that switch on) is its machine's 102 Pack too
+			const Bool ra3Packing = a->m_state == STATE_PACK || a->m_state == STATE_NOROOM_PACK;
+			if (a->m_state != STATE_UNPACK && !ra3Packing)
 				continue;
 			// and not packing up (+56 1 / 3) with no reload (839C50 0)
 			const SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
-			if (a->m_state == STATE_PACK && power != nullptr && power->getReloadTime() == 0)
+			if (ra3Packing && power != nullptr && power->getReloadTime() == 0)
 				continue;
 			if (logAbility())
 				fprintf(stderr, "[ra3ability] frame %u %s: called off by the cold (state %d)\n", TheGameLogic->getFrame(),
@@ -1626,6 +1712,21 @@ Bool RA3SpecialAbilityUpdate::canAssembleThere() const
 		return FALSE;
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 ASSEMBLE_PLACE_OPTS: R51-81 = R51E-63, 7C67CC push 1A20h -> 5535F0, E2 + E1) the
+	// original's options: neither the ground (bit 0) nor the overlap (bit 2): the map's extent only (isLocationLegalToBuild's own first test;
+	// KindOf CANNOT_BUILD_NEAR_SUPPLIES's distance after it: none of Red Alert 3's buildings), and a building not a STRUCTURE put up whatever
+	// the answer. GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD=1: the ground and the overlap too, as before (below)
+	if (assemblePlaceOptsOn())
+	{
+		if (!tt->isKindOf(KINDOF_STRUCTURE))
+			return TRUE;
+		const LegalBuildCode ra3Code = TheBuildAssistant->isLocationLegalToBuild(&pos, tt, angle, BuildAssistant::IGNORE_BUILDER, obj,
+			obj->getControllingPlayer());
+		if (logAbility() && ra3Code != LBC_OK)
+			fprintf(stderr, "[ra3ability] %s: %s may not stand there (legal build code %d; the map's extent only)\n",
+				obj->getTemplate()->getName().str(), tt->getName().str(), (int)ra3Code);
+		return ra3Code == LBC_OK;
+	}
 	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&pos, tt, angle,
 		BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER, obj, obj->getControllingPlayer());
 	if (logAbility() && code != LBC_OK)

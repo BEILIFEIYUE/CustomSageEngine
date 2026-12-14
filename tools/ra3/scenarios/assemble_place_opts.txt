@@ -1,0 +1,30 @@
+# assemble_place_opts (rules 4, E256 12-14, the fourth cycle's no. 6 ASSEMBLE_PLACE_OPTS; diag/e256/dl/s_e256.py;
+# GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD; R51-81 = R51E-63, r51_result_E-cont R51-81 1: 7C6690 tests each building with 5535F0's options 0x1A20
+# (7C67CC): no ground test (bit 0), no overlap test (bit 2): the map's extent only; E2 + E1; E239-D4 / D8 in it). assemble_busy.txt's
+# engineer en told to put a bunker 200 north of it; a Hammer of mine hm standing 60 east of the place (outside the power's
+# ForbiddenObjectRange 32, inside the bunker's box: an overlap); a second engineer e2 with a free place (the control).
+#  new: the bunker put up (the overlap not asked; our clearForConstruction still moves hm: STAND-IN, ASSEMBLE_NOCLEAR not done);
+#  =1 (the HEAD's): "may not stand there" (legal build code: an object in the way), the building's announcer, no bunker.
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "puts up SovietBunker" for en in d; "may not stand there (legal build code ...)"
+# and "no room for SovietBunker there" in o. If the order is refused at the command (the power's ForbiddenObjectRange finds hm): move hm
+# out to 70 (the calibration's; decisions 1-6).
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (assemble_busy's); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 10000
+0: spawn en me SovietEngineer near start -150 0 facing 90
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -90 200 facing 0
+0: spawn e2 me SovietEngineer near start -500 0 facing 90
+0: everyone stance HOLD_FIRE
+3: hm stop
+every 10: report en hm e2
+5: en ability RA3_SpecialPower_ConstructSovietBunker near start -150 200
+5: e2 ability RA3_SpecialPower_ConstructSovietBunker near start -500 200
+150: expect hm alive
+150: ifr4new GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD expect objects SovietBunker = 2
+150: ifr4old GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD expect objects SovietBunker = 1
+300: ifr4new GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD expect objects SovietBunker = 2
+300: ifr4old GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD expect objects SovietBunker = 1
+301: quit
