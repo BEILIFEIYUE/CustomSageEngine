@@ -2374,6 +2374,10 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 		if ( Pathfinder::ra3Rules4Game() && !( holeOld != nullptr && holeOld[0] == '1' ) && obj->testStatus( OBJECT_STATUS_NO_ATTACK ) )
 			return;
 	}
+	// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, 759DF0's third gate 759E21-759E36, E2) thrown
+	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
+	if ( obj->ra3KnockHoldsFire() )
+		return;
 	if ( !bodyAimed( obj, victim ? victim->getPosition() : pos ) )
 		return;
 	// (f3d, IDA round 23 B 23.3.3) the first request's range: 747220 = 725950's object branch, as 81C350's
@@ -5571,6 +5575,10 @@ Bool stopCellTestNew()
 /// HORDE layer and the geometry footprint (template +214 bit 0) not mapped. GGC_RA3_STOP_CELL_TEST_OLD=1 (and rules 3): Generals'
 /// checkDestination (Pathfinder::ra3CellFits, as F3-3b's spot test: no cliff, canCrushOrSquish, no PATH_THROUGH_INFANTRY rule).
 /// GGC_RA3_STOP_CELL_TEST_LOG=1: a [stopcell] line where the two answers differ (prints only)
+/// (E252 12-14, R51-24 = R51A-23, r51_result_A-cont 5, E1 + E2: 6DD350 = the other's pathfinding cell (+0x10C) is its goal cell, 75CE20(., ., 2)
+/// = it may be crushed, 687D10 = the obstacle's owner is the ignored one: our readings of those three above are the original's, no longer
+/// STAND-INs; the comment only. Still STAND-IN: 696FC0 (the original's the locomotor's surface layer and the cell's type; ours the type),
+/// the 20-unit cells and their footprint (R51A-24, E244-D6), a friend's HEAVY_MELEE_HITTER rule (R51A-22) and ra3Spot20Fits' units (E244-D7))
 Bool mayStopHere( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -9832,6 +9840,16 @@ Bool attackViewBlocked( Object *obj, const Coord3D &from, const Object *target, 
 
 namespace RA3FireRound
 {
+/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05, r51_result_A-cont 4-2 (b): the weapon set asks 759DF0 each
+/// frame outside the AI's machine (t51a 11977: every 7D9F10 first, 759DF0 after, E3), so a knocked-down unit's slots ask on while its machine
+/// is held: getting up (230) it may fire, E2) the attack roots' own request at the AI's victim (weaponSetFire: the turret's target, the base
+/// slot's request), for AIUpdateInterface::update while the machine is held; KNOCK_NOFIRE holds it while the unit is thrown or lies.
+/// STAND-IN: an attack on a place not asked (root 9's point is its goal, held with the machine)
+void heldRequest( Object *obj, Object *victim )
+{
+	weaponSetFire( obj, victim, nullptr, FALSE );
+}
+
 /// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half from the fire round (AIUpdateInterface::ra3RunFireRound)
 void fireNow( Object *obj, Object *victim, const Coord3D *pos )
 {

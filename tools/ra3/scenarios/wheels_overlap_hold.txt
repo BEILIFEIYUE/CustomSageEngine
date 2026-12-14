@@ -1,0 +1,30 @@
+# wheels_overlap_hold (E252 12-14 phase B, the coordinator's 12-14: wheels_overlap's crush kept). wheels_overlap's very placing and orders
+# with the Peacekeepers holding their fire (everyone stance HOLD_FIRE at 0): no shotgun throws the Hammers, so the treads' crush and its
+# pose (wheels_overlap's own test: E243 WHEELS_OVERLAP, the client's) run as before in every way, KNOCK_AI_FREEZE's or not (wheels_overlap
+# itself: its Hammers thrown and held, split on GGC_RA3_KNOCK_AI_FREEZE_OLD). Expectations: wheels_overlap's before E252 (c1 / c2 / c3 dead
+# by 90, each Hammer 200 on). The calibration e252tk4: d / o / h.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 -140 facing 0
+0: spawn c1 enemy AlliedAntiInfantryInfantry near h1 70 0 facing 180
+0: spawn c2 enemy AlliedAntiInfantryInfantry near h1 110 10 facing 180
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn c3 enemy AlliedAntiInfantryInfantry near h2 80 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: c1 stop
+6: c2 stop
+6: c3 stop
+9: measure h1
+9: measure h2
+10: h1 move near h1 250 0
+10: h2 move near h2 250 0
+every 5: camera h1
+every 5: report h1 h2 c1 c2 c3
+90: expect c1 dead
+90: expect c2 dead
+90: expect c3 dead
+90: expect h1 moved > 200
+90: expect h2 moved > 200
+95: quit

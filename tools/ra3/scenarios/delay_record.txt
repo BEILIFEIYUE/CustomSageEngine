@@ -52,11 +52,15 @@ every 5: report t1 y0 a1 e3
 48: ifr4new GGC_RA3_DELAY_RECORD_OLD expect a1 dead   # (e222dk4: 1359.87 recorded at the hit, 60 from y0: the near amount; delivered f50 = F+T+1)
 48: ifr4old GGC_RA3_DELAY_RECORD_OLD expect a1 healthpct > 52.3   # (e222dk4: the far amount, its taper at 230 then: 52.41 % left)
 48: ifr4old GGC_RA3_DELAY_RECORD_OLD expect a1 healthpct < 52.5
+# (E252 12-14, DELAY_THROWGATE: R51-40, 78E360 E2) t2, killed by the blast, is thrown by it then (the original throws the dead):
+# e3 measured from her own place after the warp (63). GGC_RA3_DELAY_THROWGATE_OLD=1: from t2, as before
 # C: the throw fixed at the hit (here: refused at the hit, so not thrown at the frame)
 60: yo fire RA3_JapanCommandoTech1PsyonicBlast t2
 62: e3 warp near t2 0 -100
+63: measure e3
 74: expect t2 alive
 76: expect t2 dead
-76: ifr4new GGC_RA3_DELAY_RECORD_OLD expect e3 distance near t2 0 -100 < 1   # (refused at the hit: not thrown)
+76: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_THROWGATE_OLD expect e3 distance near t2 0 -100 < 1   # (refused at the hit: not thrown)
+76: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_THROWGATE_OLD expect e3 displacement < 1   # (refused at the hit: not thrown; E252)
 76: ifr4old GGC_RA3_DELAY_RECORD_OLD expect e3 distance near t2 0 -100 > 5   # (thrown at the frame from where she is then)
 90: quit

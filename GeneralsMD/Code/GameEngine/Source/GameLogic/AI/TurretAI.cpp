@@ -211,6 +211,10 @@ public:
 		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) &&
 			 !( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3MoveGateBlocks( obj ) ) )	// (E145 12-04, WPN-1)
 		{
+			// OpenCNC (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0's third gate, E2) thrown or lying: no request, no shot this frame
+			// (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
+			if ( obj->ra3KnockHoldsFire() )
+				return STATE_CONTINUE;
 			// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) the view to the target blocked: no
 			// request, no shot this frame (RA3LosShot::blocks). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
 			if ( RA3LosShot::blocks( obj, victim, obj->getCurrentWeapon() ) )
@@ -1696,6 +1700,10 @@ StateReturnType TurretAIAimTurretState::update()
 			return STATE_CONTINUE;
 		}
 		// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
+		// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, 759DF0's third gate, E2) its owner thrown or
+		// lying: no request, it keeps aiming (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
+		if (ra3WeaponPermit(obj) && obj->ra3KnockHoldsFire())
+			return STATE_CONTINUE;
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no request
 		if (ra3WeaponPermit(obj) && curWeapon->ra3MoveGateBlocks(obj))
 			return STATE_CONTINUE;

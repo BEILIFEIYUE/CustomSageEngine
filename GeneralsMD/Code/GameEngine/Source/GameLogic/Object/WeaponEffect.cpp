@@ -1703,6 +1703,21 @@ static Real ra3ShockResistanceOf(const Object *obj)
 /// (rules 4, E145 12-04, K-3) the attribute type RESIST_KNOCKBACK (the schema's order, E2)
 static const Int RA3_RESIST_KNOCKBACK = 10;
 
+/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 DELAY_THROWGATE: R51-40 = R51D-4, r51_result_D 3: 78E360 gives the body its damage
+/// only while +0x471 bit 0 (counted dead) is not set, then calls 778D00 when it still is not set or the record's push (+0x58) is above 0
+/// (78E3A1-78E3D6, BE8B30 = 0.0), E2; 778D00 asks the push, +0x5C and the physics, the heavy branch (7175A0) and RESIST_KNOCKBACK, no
+/// container, air nor dead gate, E1) under DELAY_RECORD, GGC_RA3_DELAY_THROWGATE_OLD not 1: a recorded throw at its frame throws one dead
+/// (the record's own damage too) as any other (ShockEffect::ra3ThrowRecorded); without physics none, as before. STAND-IN: one inside a
+/// container still not (778D00 asks no container, E1; but what its 771420 does with a rider is E0, and ours refuses to launch one:
+/// PhysicsBehavior::ra3LaunchWithVelocity)
+static Bool ra3DelayThrowGateOn()
+{
+	if (!WeaponEffect::ra3DelayRecordOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DELAY_THROWGATE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 // --- Shock: Red Alert 3 MetaImpactNugget: a shock wave that throws infantry down -------------------------
 class ShockEffect : public WeaponEffect
 {
@@ -1714,6 +1729,12 @@ public:
 	Bool m_arcInverted = FALSE;
 	Real m_zMult = 1;             ///< the upward push, times the outward one
 	Bool m_skipStunned = FALSE;   ///< not those already thrown down (ForbiddenTargetModelCondition STUNNED...)
+	// (E252 12-14, R51-05 = R51A-20, r51_result_A-cont 4-2 (d): 7CE130 / 7D64E0 / 757A10, the parser 42B3C8 / 42B21D / 42B320, E2) the
+	// original's thrown one lies, once landed, Rand_rangeInt(trunc(ShockStunnedTimeLow x k), trunc(High x k)) (a logic draw) when Low != High,
+	// else trunc(Low x k), then gets up trunc(ShockStandingTime x k), k = frames a millisecond: the victim's PhysicsBehavior data, 1 s / 1 s /
+	// 1.5 s, which no Red Alert 3 data changes: 15 lying (no draw), 22 getting up = ours below (E2 now; the comment only). Its direct
+	// knock-down (757A10: lying ShockStandingTime, 22) is 778D00's heavy branch (ShockwaveResistance >= 100 with the record's +0x7C, 7175A0 ->
+	// 7DF6C0, E1): ours throws none of those (apply's ShockwaveResistance gate below), so none lies 22 there: round 52's question
 	UnsignedInt m_stunTime = LOGICFRAMES_PER_SECOND;            ///< lying, once landed (Red Alert 3 ShockStunnedTime: 1 s)
 	UnsignedInt m_standTime = LOGICFRAMES_PER_SECOND * 3 / 2;   ///< getting up (ShockStandingTime: 1.5 s)
 	WeaponObjectFilter m_filter;
@@ -1785,12 +1806,18 @@ public:
 
 	/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 78E360 hands the record to the body, then 778D00 throws it with what the
 	/// hit fixed, E1) the throw fixed at the hit, now: its way (infantry turns back to it, K-4) and velocity; then down, lying and getting up
-	/// as apply's (its tail, kept alike). STAND-IN: one dead, inside something or without physics now is not thrown (778D00's own tests E0)
+	/// as apply's (its tail, kept alike). One without physics now is not thrown (778D00, E1). (E252 12-14, DELAY_THROWGATE: R51-40, 78E360 E2 +
+	/// 778D00 E1) one dead is (ra3DelayThrowGateOn; =1: not, the HEAD's STAND-IN). STAND-IN: one inside something now is not (771420 with
+	/// a rider E0; ours launches none)
 	void ra3ThrowRecorded(Object *victim, const RA3FixedVictim &r) const
 	{
 		PhysicsBehavior *physics = victim->getPhysics();
-		if (physics == nullptr || victim->isEffectivelyDead() || victim->getContainedBy() != nullptr)
+		const Bool ra3ThrowAll = ra3DelayThrowGateOn();	// (E252 12-14, DELAY_THROWGATE)
+		if (physics == nullptr || victim->getContainedBy() != nullptr || (!ra3ThrowAll && victim->isEffectivelyDead()))
 			return;
+		if (ra3DelayRecordLog() && victim->isEffectivelyDead())	// (E252: prints only)
+			fprintf(stderr, "[delayrec] f%u throw %s %u: dead, thrown all the same (DELAY_THROWGATE)\n", TheGameLogic->getFrame(),
+				victim->getTemplate()->getName().str(), (unsigned)victim->getID());
 		if (victim->isKindOf(KINDOF_INFANTRY) && ra3ShockFaceOn())
 			victim->setOrientation(atan2f(-r.wayY, -r.wayX));
 		Coord3D v = r.vel;
@@ -2063,6 +2090,8 @@ public:
 			// its look only, E1 + E2 + E3) no PARALYZED: its commands run meanwhile, its AI runs once it is down (not in the air:
 			// ra3InFlightNow), its powers are not paused, no status 145; the look on its own frames (Object::checkDisabledStatus).
 			// GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: PARALYZED till it is up, as before
+			// (E252 12-14, R51-05 = R51A-17 / -18, 759DF0 / 7A9870, E2: but no fire request while it is thrown or lies, and its AI's machine not
+			// updated once it is down: Object::ra3KnockHoldsFire / ra3KnockFreezesAi, GGC_RA3_KNOCK_NOFIRE_OLD / GGC_RA3_KNOCK_AI_FREEZE_OLD)
 			if (!Object::ra3KnockNoDisableOn() && victim->getDisabledUntil(DISABLED_PARALYZED) < until)
 				victim->setDisabledUntil(DISABLED_PARALYZED, until);
 			// (R5.7) it lies there until it gets up for StandTime (STUNNED, then STUNNED_STANDING_UP)

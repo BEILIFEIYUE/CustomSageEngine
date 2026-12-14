@@ -502,7 +502,8 @@ public:
 	UnsignedInt getIndependentWeaponSlots() const { return m_weaponSet.getIndependentSlots(); }
 	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its weapon set has AllowInterleavedFiring (Weapon::ra3InterleaveHolds)
 	Bool isRA3InterleavedFiring() const { return m_weaponSet.isRA3InterleavedFiring(); }
-	void fireIndependentWeapons(Object *victim) { m_weaponSet.fireIndependentWeapons(this, victim); }
+	/// (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0 asked for each slot, E2) none while it is thrown or lies (ra3KnockHoldsFire)
+	void fireIndependentWeapons(Object *victim) { if (!ra3KnockHoldsFire()) m_weaponSet.fireIndependentWeapons(this, victim); }
 	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0 for its interleaved slot in the fire round (WeaponSet::ra3InterleavePick), and
 	/// the AI's own current weapon put back after it
 	void ra3InterleavePick() { m_weaponSet.ra3InterleavePick(this); }
@@ -588,7 +589,8 @@ public:
 	UnsignedInt getRA3KnockdownUntil() const { return m_ra3KnockdownUntil; }
 	/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, r49_result_B-cont 9-1: 778D00 / 757840 / 757950 /
 	/// 757A10 / 771420 call no 7AE860 / 745A50 / 7274C0, E2; they set the model conditions STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP
-	/// only (+0xBC bits 4..6), lying trunc(+32 x 15), E1; t39b: a move given while it lies runs, E3) a Red Alert 3 game of rules 4 with
+	/// only (+0xBC bits 4..6), lying trunc(+32 x 15), E1; t39b: a move given while it lies runs, E3 (E252 12-14, R51A-21: t39b, t22g-2's
+	/// debris trace, has no knock-down in it: E0)) a Red Alert 3 game of rules 4 with
 	/// GGC_RA3_KNOCKDOWN_NODISABLE_OLD not 1: a knock-down (WeaponEffect's shock) puts no disable; its look runs on its own frames
 	/// (m_ra3StandUpFrame, m_ra3KnockdownUntil: checkDisabledStatus, asked by GameLogic's end of the frame: ra3KnockTicks)
 	static Bool ra3KnockNoDisableOn();
@@ -596,6 +598,22 @@ public:
 	Bool ra3KnockLies() const { return ra3KnockNoDisableOn() ? m_ra3KnockdownUntil != 0 : isDisabledByType( DISABLED_PARALYZED ); }
 	/// (E226 12-11) GameLogic's end of the frame asks checkDisabledStatus for it too: not disabled, its knock-down's look to run
 	Bool ra3KnockTicks() const { return m_ra3KnockdownUntil != 0 && ra3KnockNoDisableOn(); }
+	/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, r51_result_A-cont 4-2 (a): 759DF0's third gate,
+	/// 759E21-759E36, the shooter's MC 228 STUNNED_FLAILING / 229 STUNNED (+0xBC bits 4 / 5) -> 759E09 returns 0, the exit of "no target" and
+	/// NO_ATTACK, E2, checked again by the analysis session) with ra3KnockNoDisableOn, GGC_RA3_KNOCK_NOFIRE_OLD not 1: no fire request while
+	/// it is thrown or lies. So E226's "a knock-down fires as ever" was ours, off the original's
+	static Bool ra3KnockNoFireOn();
+	/// (E252, KNOCK_NOFIRE) thrown or lying: from the throw (ShockEffect) to its stand-up frame (m_ra3StandUpFrame set, MC 228 / 229 on;
+	/// checkDisabledStatus clears it as STUNNED_STANDING_UP goes on); getting up (230) holds nothing. Asked by the fire requests: RA3FsmTable.cpp
+	/// weaponSetFireNow, TurretAI.cpp (AIM, the busy 10), fireIndependentWeapons
+	Bool ra3KnockHoldsFire() const;
+	/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0,
+	/// called at 7DA106, E2) with ra3KnockNoDisableOn, GGC_RA3_KNOCK_AI_FREEZE_OLD not 1: knocked down (its mark, the physics' +0xE0: lying
+	/// and getting up) its AI's machine is not updated (AIUpdateInterface::update). So E226's "its AI runs once it is down" was ours
+	static Bool ra3KnockAiFreezeOn();
+	/// (E252, KNOCK_AI_FREEZE) knocked down, its machine held: from the throw to the knock-down's end (m_ra3KnockdownUntil; in the air
+	/// AIUpdateInterface's ra3InFlightNow holds it as before)
+	Bool ra3KnockFreezesAi() const { return m_ra3KnockdownUntil != 0 && ra3KnockAiFreezeOn(); }
 	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5) a Red Alert 3 game of rules 4 with
 	/// GGC_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
 	/// Alert 3 sets) read as the original's type 1 USER_PARALYZED (ours PARALYZED) where ours tells them apart

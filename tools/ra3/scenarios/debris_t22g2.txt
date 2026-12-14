@@ -91,12 +91,15 @@ faction: Allies Soviet
 440: ifr4old GGC_RA3_UNIT_LOS_CELL_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b6 distance at 5421.81 1624.09 < 0.2
 440: ifr4new GGC_RA3_UNIT_LOS_CELL_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b6 distance at 5421.81 1624.09 > 23.5   # (E200: 23.7 off)
 440: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b6 owner neutral
+# (E252 12-14, KNOCK_AI_FREEZE: R51-05, 7A9870 E2) the Peacekeepers a shotgun knocks down hold still till they are up: 15 debris by 440
+# (m1 1016), the original's count (e252tk1). GGC_RA3_KNOCK_AI_FREEZE_OLD=1: the line as before
 # the next object made after the test: 14 ids between (the original: 1036 after 1020, 15)
 441: spawn m1 me AlliedScoutInfantry at 5300 1720
 442: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m0 id = 1000
 442: ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1015
 442: ifr4old GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1014
-442: ifr4new GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1015
+442: ifr4new GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect m1 id = 1015
+442: ifr4new GGC_RA3_UNIT_LOS_SHOT_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BUILDING_DEBRIS_OLD ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect m1 id = 1016   # (E252: 15, the original's)
 442: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 1001
 # healed whole (the amount asked, 1000: its eight pieces full): the barracks' three debris killed in that frame
 443: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect b4 alive

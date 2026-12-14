@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 击倒与抛起（E252 KTT，施工次序第四轮 2 号；R51-05 / 17 / 40）：被抛起和躺着的单位不开火、躺地到起身 AI 不动、被抛起丢掉存着的命令、延迟冲击波打死的照样被推
+- **起因**：第 51 轮（r51_result_A-续 四、B-续 十三、D 三）：原版开火请求 759DF0 一开头就看开火者是不是正被抛起 / 躺着（MC 228 / 229，759E21，分析会话复核），是就不给；AI 更新 7A9870 在击倒标记（躺 + 起）期间不跑状态机、丢路径、停下；被抛起时 76D5D0 把技能存的命令抄回存格后马上被自己的命令 45 冲掉，落地什么也不交还；延迟记录到期 78E360 死了也照推（E2）。我们 E226 去掉击倒的 PARALYZED 后，倒地单位照开火、AI 照跑；被抛起落地后交还命令；到期时死了 / 在容器里的不推。
+- **改动**（规则 4，4 个开关，=1 同 HEAD；6 个文件 +176 −5（替换 5 行）；不加模块、无新内存池类（793）、存档不变）：
+  - GGC_RA3_KNOCK_NOFIRE_OLD（KNOCKDOWN_NODISABLE 子开关）：从被抛起到起身帧之前不给开火请求：基础槽、炮塔（AIM / 忙 10）、独立槽；起身段不挡。
+  - GGC_RA3_KNOCK_AI_FREEZE_OLD（同）：落地到起身完状态机不更新，非空闲态丢路径和运动器目标，去 MOVING / BACKING_UP；命令照收，起身后重新寻路；冻结期间替攻击根问基础槽请求（原版武器组在状态机外每帧问，所以起身时能开火）。
+  - GGC_RA3_THROWN_SLOT_DROP_OLD：被抛起（非恐慌）时 976 和存格都丢、落地不交还，"上一条执行的命令"清空（命令 45 本身不做：飞行中看不出）。
+  - GGC_RA3_DELAY_THROWGATE_OLD（DELAY_RECORD 子开关）：延迟记录到期的击飞对已死的受害者照推；在容器里的仍不推（771420 遇乘员 E0，STAND-IN）。
+  - ⑤ 躺地时长核对：我们只有抛起落地一条路，躺 15 / 起 22 = 原版（只改注释）。注释转正：t39b 的 E3 改 E0（R51A-21）、命令 45 依据（R51B-60）、E244-D5 三个子函数（R51A-23）。
+- **STAND-IN**：E252-D2..D5（冻结块的几个名字、容器、命令 45、别的抛法不打击倒帧）。
+- **新场景**：knock_nofire、knock_freeze、thrown_slot_drop、delay_throwgate、wheels_overlap_hold（wheels_overlap 同布置、维和者 HOLD_FIRE：履带压人的期望照旧，协调方 12-14）；SCNMD5 c8e31360a064c928fd6926a583beadce。
+- **库期望**（代批，单开关）：knock_nodisable 46 / 47、debris_t22g2 99、debris_t22g2_orig 73 / 79、wheels_overlap 30–33 按 KNOCK_AI_FREEZE 拆；delay_record 60 按 DELAY_THROWGATE 拆。debris_t22g2 56 / 78 / 80、_orig 70、ai_combat_assign 42 转绿；debris 99 / _orig 73 / 79 的新值 = 原版的 15 块碎块。留红：debris_t22g2 89（E252-D7）、ai_combat_assign 44 / 45（E252-D8）。
+- **标定** e252tk1（HEAD c2b1ce760 + 本包，h e255pg1）：规则 3 g3 128 局全同；将军 5 个回放、m2n / m3n / m3b 全同；ax 533 d：CRC 变 11，37 个场景有本包新做法的行；新红 debris_t22g2 89、knock_nodisable 46 / 47、wheels_overlap 30–33、ai_combat_assign 44 / 45，全只随 KNOCK_AI_FREEZE；g4 d：CRC 变 6，新红 0。复核 e252tk2 / tk3 / tk4（六档 d o n a s g）：5 个新场景、5 个拆行场景全绿；wheels_overlap_hold 六档和 HEAD（h）同 CRC、全绿。
+- **冒烟** e252tg1（HEAD c2b1ce760 + 本包，h e255pg1）：规则 3 g3 128 全同；将军回放和 m2n / m3n / m3b 0 差；o = h（debris 两场景的红行只是拆行后行号挪了）；ax 533：CRC 变 11 个，新红只有 debris_t22g2 89（离原版那块近了 30.1 → 28.7，留红 E252-D7）和 ai_combat_assign 44 / 45（留红 E252-D8），debris_t22g2 56 / 78 / 80、debris_t22g2_orig 70、ai_combat_assign 42 转绿，五处拆行绿；g4 128：CRC 变 6 个，无新红；ai 21：变 12、br 13：变 3，只记录；新场景 knock_nofire、knock_freeze、thrown_slot_drop、delay_throwgate、wheels_overlap_hold d / o 全绿；加载日志无新错误。
+- **留下**：E252-D1（6F4620 不打正在飞的目标）..D6；IDA 题 E252-IDA-1..4；录像 K1。
+
 ### 红警 3 · 雅典娜走着开盾、出厂 HELD 当帧清（E255 PTL，施工次序第四轮 5 号；R51-86、R51-88，用户 12-13 试玩第 4 / 7 条）：走着开盾下一帧就停、落盾后接着走原目的地；矿车 / 鬼王出厂不再被 HELD 拦 45 / 22 帧
 - **起因**：用户 12-13 试玩第 4 条"移动中开盾仍能边走边开"、第 7 条"往集结点走时下不了令"。第 51 轮 C 篇：原版 AI 每帧走路 7DCFD0（7DD01F–7DD061，E2）见状态 51 IMMOBILE 就本帧不走、52 / 53 只许转向，86 的更新挂着移动、落盾不碰 AI → 走着开盾 = 下一帧停、落盾后接着走；我们 doLocomotor 只认 KINDOF_IMMOBILE（R51-86）。出厂的 JustBuiltTime HELD 原版置上当帧就被出口模块 7B6A00 清掉（7BB3F4 → 7BB613 → 7B6FF7，E2；t25g 同帧 cmd 10，E3），我们拦 45 / 22 帧（R51-88）。"途中下令"按静态原版也是 93 期间存、走完才执行，和用户说法相反 → 不施工，等 test29 R-1213-7。
 - **改动**（规则 4，3 个开关，=1 同 HEAD；4 个文件 +90 −4（替换 4 行注释，deleted.txt 已核）；不加模块、无新内存池类（793）、存档不变、不碰头文件）：

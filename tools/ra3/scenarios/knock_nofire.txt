@@ -1,0 +1,53 @@
+# knock_nofire (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": GGC_RA3_KNOCK_NOFIRE_OLD, a sub-switch of
+# GGC_RA3_KNOCKDOWN_NODISABLE_OLD; R51-05 = R51A-17, r51_result_A-cont 4-2 (a): 759DF0's third gate 759E21-759E36, the shooter's MC 228
+# STUNNED_FLAILING / 229 STUNNED -> no fire request, E2, checked again by the analysis session). Rules 4, as the original: a unit thrown by
+# a Peacekeeper's shotgun asks no shot while it is in the air or lies; getting up (230) is no gate.
+#  v: a Hammer (turret weapon: TurretAI's AIM request) attacking the Guardian tg, thrown by p1 at about 15 (shock_kinds' geometry: its
+#     thrown at t 15, getting up from t 35, up at t 57: e252tk1): d no shot from 16 to 33; =1 (NOFIRE_OLD) its turret fires once there
+#     (the HEAD's). Getting up: its turret fires again in d (no gate at 230: once from 34 to 55, as =1).
+#  e: a Conscript (the base slot: weaponSetFireNow) attacking the Guardian t2, thrown by p2 at t 15 (getting up from t 37, up at t 59:
+#     e252tk1): d no shot to 36 (and with only KNOCK_AI_FREEZE_OLD=1: the gate; it fires once getting up, by 49); =1 (NOFIRE_OLD) it may
+#     fire lying, its machine run (o) or held with the attack roots' request asked on (KNOCK_AI_FREEZE's RA3FireRound::heldRequest, n:
+#     e252tk1 none, its body turned away by the throw).
+# The process: GGC_RA3_KNOCK_LOG=1 "[ra3knock] .. fire request held" lines for v and e in d (none in o; e252tk1: 37 in d). The values:
+# the calibrations e252tk1 / e252tk2 (d o n a s g).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
+# without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p1 me AlliedAntiInfantryInfantry near start -420 0 facing 0
+0: spawn v enemy SovietAntiVehicleVehicleTech1 near p1 60 0 facing 90
+0: spawn tg me AlliedAntiVehicleVehicleTech1 near v 0 150 facing 270
+0: spawn p2 me AlliedAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn e enemy SovietAntiInfantryInfantry near p2 20 0 facing 0
+0: spawn t2 me AlliedAntiVehicleVehicleTech1 near e 0 120 facing 270
+0: everyone stance HOLD_FIRE
+2: all stop
+3: v attack tg
+3: e attack t2
+5: p1 attack v
+5: p2 attack e
+20: p1 stop
+20: p2 stop
+every 5: tg heal
+every 5: t2 heal
+every 5: v heal
+every 5: e heal
+every 5: report v e
+# thrown and lying: no request (d); the HEAD's fires on
+16: measure v
+16: measure e
+33: ifr4new GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 0
+33: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 1
+36: ifr4new GGC_RA3_KNOCK_NOFIRE_OLD expect e shots = 0
+36: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 1
+36: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 0
+# getting up: no gate (the turret fires once)
+34: measure v
+55: expect v shots = 1
+# afterwards both fire as ever
+56: measure v
+120: expect v shots > 0
+120: expect e alive
+120: expect v alive
+125: quit

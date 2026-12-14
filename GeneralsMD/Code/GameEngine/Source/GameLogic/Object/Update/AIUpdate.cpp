@@ -1857,6 +1857,8 @@ static Bool ra3EngagedSleepOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+namespace RA3FireRound { void heldRequest( Object *obj, Object *victim ); }	// (E252 12-14, KNOCK_AI_FREEZE: RA3FsmTable.cpp)
+
 UpdateSleepTime AIUpdateInterface::update()
 {
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing's other module): asleep, its machine
@@ -2137,6 +2139,38 @@ UpdateSleepTime AIUpdateInterface::update()
 		destroyPath();
 		setLocomotorGoalNone();
 	}
+	// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0, called
+	// at 7DA106, E2) knocked down (the physics' +0xE0: lying and getting up; in the air the hold above): its machine is not updated; a state
+	// other than idle (the original's state number not 0) drops its path and its locomotor goal (6EFA70; AI vt+0x270: AI +0x224 = 0); its
+	// moving looks go (MC 143 MOVING, 157 BACKING_UP). Commands are taken as ever (787500 enters their state at once; once up, the move
+	// states' "no path" rows find a path again). The turrets and the weapons go on: the turrets by their own update; the base slot's request,
+	// which ours makes in the attack roots, asked here at the AI's victim while it attacks (RA3FireRound::heldRequest: the original's weapon
+	// set asks 759DF0 each frame outside the machine, E2 + E3; KNOCK_NOFIRE holds it while it lies, so it may fire getting up). STAND-INS:
+	// 69D5F0 (the object's +0x10C stopped, E0 name) left to the locomotor with no goal; the current state's vt+0x18 (E0) not done; one dying
+	// (+0x471 bit 0 -> setState(13)) left to the death check below; an attack on a place not asked; none woken by the knock-down (E0).
+	// GGC_RA3_KNOCK_AI_FREEZE_OLD=1: its machine runs, as before
+	const Bool ra3KnockFrozen = !ra3Aloft && getObject()->ra3KnockFreezesAi() && RA3StateMachine::usedFor(getObject()) &&
+		!getObject()->isEffectivelyDead();
+	if (ra3KnockFrozen)
+	{
+		const Bool ra3WasIdle = isIdle();
+		if (!ra3WasIdle)
+		{
+			destroyPath();
+			setLocomotorGoalNone();
+		}
+		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
+		getObject()->clearModelConditionState(MODELCONDITION_BACKING_UP);
+		if (getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING))
+			if (Object *ra3Victim = getCurrentVictim())
+				if (!ra3Victim->isEffectivelyDead())
+					RA3FireRound::heldRequest(getObject(), ra3Victim);
+		static const Bool s_knockLog = getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1';
+		if (s_knockLog)	// (prints only)
+			fprintf(stderr, "[ra3knock] frame %u %s %u: AI frozen (state %d%s)\n", TheGameLogic->getFrame(),
+				getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), (int)getCurrentStateID(),
+				ra3WasIdle ? ", idle" : ", its path dropped");
+	}
 
 	// OpenCNC (rules 4, M3) 7D9F10: AI+0x1A9 cleared, Red Alert 3's pause (73B040) and cap (AI+0x1A8) counted down before
 	// the machine with GGC_RA3_AIUPD_ORDER_OLD=1 (M3 commit C: else the first part above, the countdowns after the move);
@@ -2148,7 +2182,7 @@ UpdateSleepTime AIUpdateInterface::update()
 		RA3Push::aiUpdateAfter(getObject());
 	}
 	const Bool ra3Had201 = m_ra3Push.rebuildPath;
-	StateReturnType stRet = ra3Aloft ? STATE_CONTINUE : getStateMachine()->updateStateMachine();
+	StateReturnType stRet = ( ra3Aloft || ra3KnockFrozen ) ? STATE_CONTINUE : getStateMachine()->updateStateMachine();	// (E252: KNOCK_AI_FREEZE)
 	// OpenCNC (rules 4, E103 11-30, AP2-4; R42A-11: 742510, E1) a shot's busy time on its deadline's frame with its weapon due
 	// to fire again (above): its machine has run; no shot came (the deadline not moved on: the bomber past its target) -> over
 	// now (742510's exit with no fire asked for: 77 off on the deadline's frame), the command kept meanwhile given back now.
@@ -6199,6 +6233,9 @@ static Bool ra3DisabledKeeps( const Object *obj, const DisabledMaskType &aiMask,
 	// stands up, setRA3KnockdownUntil) is not a disabled type of the original's: 778D00 / 757950 (round 27 sm27, round 32 ms32, E1)
 	// call no 7AE860, and t39b (E3: debris_t22g2's split lines) has the Peacekeepers' moves run then; so a PARALYZED that ends no
 	// later than the knock-down under way keeps nothing (R48A-23 3, which paralysis the original's knock-down puts if any: E0)
+	// (E252 12-14, R51A-21: t39b, t22g-2's debris trace, has no knock-down in it: the E3 above is E0; R51A-17 / -18, E2: the original's
+	// knock-down holds the fire request and its AI's machine, no disable: KNOCK_NOFIRE / KNOCK_AI_FREEZE. This STAND-IN stays the
+	// GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1 way's; the comment only)
 	const UnsignedInt knock = obj->getRA3KnockdownUntil();
 	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE: the knock-down puts no PARALYZED now, R49-10; a PARALYZED then is another source's: kept)
 	if (!Object::ra3KnockNoDisableOn() && dis.test(DISABLED_PARALYZED) && knock != 0 && TheGameLogic->getFrame() < knock &&
@@ -7134,12 +7171,44 @@ Bool AIUpdateInterface::ra3InFlightNow() const
 	command becomes the pending one (none stored: none pending), the current one stays; given back at its next update
 	(it runs in the air too), and carried out once it has landed. (The original's one-step Busy on top, internal command
 	45, is not done: the flight hides it.) */
+// (E252 12-14, R51-17 = R51B-60, r51_result_B-cont 13 (d): 787C38 -> 6F0310, the 45's busy of one frame, E2) still not done: hidden by the
+// flight (the comment only)
+// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 THROWN_SLOT_DROP: R51-17 = R51B-59..61, r51_result_B-cont 13: 771420 -> 76D5D0 copies
+// the 976 back to the slot (AI+0x310) and clears it, then 71B640(AI+0x24, 1, 2) gives itself command 45 (+88 = 1, source 2), whose run ends
+// at 787CC1 with the slot -1 and at 787D05 with AI+0x370 = that 45 (the slot's way: the 45 written over it, then run the same), E2 + E1) a Red
+// Alert 3 game of rules 4 with GGC_RA3_THROWN_SLOT_DROP_OLD not 1: thrown (not in a panic), the command kept for an ability (976) and the
+// one kept in the slot both go, nothing given back once it lands; the last command run (m_ra3Current, AI+0x370) none. STAND-IN for the
+// 45 itself: an ability started later keeps no command to give back (the original's the 45: a busy frame, nothing seen, E1); the Sea-wing's
+// hand over meets none (the original's 45 is handed over: a busy frame, then idle as ours). =1: given back once it has landed, as before
+static Bool ra3ThrownSlotDropOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_THROWN_SLOT_DROP_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 void AIUpdateInterface::ra3OnThrown()
 {
 	if (!ra3Toss14On() || !ra3StoredCommandsOn() || !RA3StateMachine::usedFor(getObject()) || getObject()->isEffectivelyDead())
 		return;
 	if (getCurrentStateID() == AI_PANIC)
 		return;
+	// OpenCNC (rules 4, E252 12-14, THROWN_SLOT_DROP: R51-17, 76D5D0 then the 45's 787CC1 / 787D05, E2 + E1) both kept commands go, none
+	// given back, the last command run none (ra3ThrownSlotDropOn). =1: below, as before
+	if (ra3ThrownSlotDropOn())
+	{
+		const Bool hadKept = m_ra3Has976 || m_ra3HasStored;
+		m_ra3Has976 = FALSE;
+		m_ra3HasStored = FALSE;
+		m_ra3RestorePending = FALSE;
+		m_ra3KeptWhileIgnoring = FALSE;
+		m_ra3KeptPower = nullptr;
+		m_ra3HasCurrent = FALSE;
+		m_ra3CurrentPending = FALSE;
+		if (ra3StoredLog())
+			fprintf(stderr, "[ra3stored] frame %u object %u: thrown, the slot and 976 dropped (%s), nothing to give back (THROWN_SLOT_DROP)\n",
+				TheGameLogic->getFrame(), (unsigned)getObject()->getID(), hadKept ? "a command" : "none");
+		return;
+	}
 	// (rules 4, F-21c; 76D5D0) the command kept to give back over the one slot (none kept: the slot as it is)
 	if (ra3OneSlotOn() && m_ra3Has976)
 	{

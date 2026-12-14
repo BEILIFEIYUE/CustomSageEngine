@@ -2587,6 +2587,35 @@ static Bool ra3KnockLog()
 	return on;
 }
 
+/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, 759DF0's third gate, E2) see the header
+Bool Object::ra3KnockNoFireOn()
+{
+	if (!ra3KnockNoDisableOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_NOFIRE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (E252, KNOCK_NOFIRE) see the header; GGC_RA3_KNOCK_LOG=1: each request held, a line (prints only)
+Bool Object::ra3KnockHoldsFire() const
+{
+	if (m_ra3KnockdownUntil == 0 || m_ra3StandUpFrame == 0 || !ra3KnockNoFireOn())
+		return FALSE;
+	if (ra3KnockLog())
+		fprintf(stderr, "[ra3knock] frame %u %s %u: fire request held (thrown or lying, up from %u)\n", TheGameLogic->getFrame(),
+			getTemplate()->getName().str(), (unsigned)getID(), m_ra3StandUpFrame);
+	return TRUE;
+}
+
+/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, 7A9870, E2) see the header
+Bool Object::ra3KnockAiFreezeOn()
+{
+	if (!ra3KnockNoDisableOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_AI_FREEZE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 / 745A50 ask the container's slot 4, 6E8C60, E1) a disable passed on
 /// to each rider of a container whose data says so (OpenContain::ra3PassesDisabledToRiders: PassDisabilityToRiders, not one of
 /// IgnoreDisabledBitsForRiders), on till the same frame or off; a rider that is a container passes it on in turn

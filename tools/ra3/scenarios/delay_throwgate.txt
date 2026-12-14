@@ -1,0 +1,27 @@
+# delay_throwgate (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": GGC_RA3_DELAY_THROWGATE_OLD, a sub-switch of
+# GGC_RA3_DELAY_RECORD_OLD; R51-40 = R51D-4, r51_result_D 3: 78E360 gives the body its damage only while +0x471 bit 0 is not set, then calls
+# 778D00 when it is still not set or the record's push (+0x58) is above 0, E2; 778D00 has no dead gate, E1). Rules 4, as the original: a
+# delayed record that kills its victim throws it all the same. yo (Yuriko) fires her psychic blast (500 SNIPER and a shock, both 15 frames
+# later: delay_record's C) at t2, a Conscript (killed by the 500): d its body thrown at the frame it dies (displacement from 74: 2.5 by 78,
+# e252tk1); =1
+# (the HEAD's STAND-IN: one dead not thrown) it lies where it was (below 0.5). A rider (inside a container) stays unthrown both ways
+# (STAND-IN, decisions 1-4: no sample here).
+# The process: GGC_RA3_DELAY_RECORD_LOG=1 "[delayrec] f.. throw SovietAntiInfantryInfantry ..: dead, thrown all the same (DELAY_THROWGATE)"
+# then its "throw .. velocity" line in d, neither in o. The frames: delay_record's (the hit at 60, delivered at 76; t2 alive at 74).
+# Logic frames (timebase 15; the scenario's clock is 2 behind the logic frame, as delay_record's).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+5: spawn yo me JapanCommandoTech1 near start -900 -600 facing 0
+5: spawn t2 enemy SovietAntiInfantryInfantry near yo 120 120 facing 180
+8: everyone stance HOLD_FIRE
+8: all stop
+every 2: within 70 80 report t2
+60: yo fire RA3_JapanCommandoTech1PsyonicBlast t2
+74: expect t2 alive
+74: measure t2
+76: expect t2 dead
+78: ifr4new GGC_RA3_DELAY_THROWGATE_OLD expect t2 displacement > 1
+78: ifr4old GGC_RA3_DELAY_THROWGATE_OLD expect t2 displacement < 0.5
+80: quit

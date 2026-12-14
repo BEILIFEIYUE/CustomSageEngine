@@ -26,9 +26,13 @@ timebase: 15
 10: h2 move near h2 250 0
 every 5: camera h1
 every 5: report h1 h2 c1 c2 c3
+# (E252 12-14, KNOCK_AI_FREEZE: R51-05, 7A9870 E2) the Peacekeepers' shotguns throw the Hammers on their way and each stands still till it
+# is up (e252tk1): by 90 c2 / c3 not reached yet. GGC_RA3_KNOCK_AI_FREEZE_OLD=1: the lines as before
 90: expect c1 dead
-90: expect c2 dead
-90: expect c3 dead
-90: expect h1 moved > 200
-90: expect h2 moved > 200
+90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect c2 dead
+90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect c3 dead
+90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect h1 moved > 200
+90: ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect h1 moved > 80   # (E252: 85.3)
+90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect h2 moved > 200
+90: ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect h2 moved > 80   # (E252: 88.2)
 95: quit

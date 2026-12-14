@@ -40,11 +40,16 @@ every 5: m heal
 70: expect e nocondition STUNNED_STANDING_UP
 70: expect e nocondition STUNNED
 70: expect e enabled
+# (E252 12-14, KNOCK_AI_FREEZE: R51-05 = R51A-18, 7A9870, E2) the original holds a knocked-down unit's AI machine from its landing to its
+# being up: m takes the move at 30 but stands till it is up (t 57), then finds its path. GGC_RA3_KNOCK_AI_FREEZE_OLD=1: the lines
+# below as before (its AI runs once it is down; E226's reading of t39b, which has no knock-down in it: R51A-21, E0)
 # m: told to move 200 east while it lies (t 30): d moves at once (its AI runs once it is down), o not before it is up
 29: measure m
 30: m move near m 200 0
-34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moving
-34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moved > 1
+34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect m moving
+34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect m still
+34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect m moved > 1
+34: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect m moved < 1
 34: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m moved < 1
 34: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect m disabled PARALYZED
 # (its look as e's meanwhile: lying while it walks, d; the original's look while it walks is the recording's question, drawn only)
