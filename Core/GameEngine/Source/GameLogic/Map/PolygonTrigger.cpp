@@ -125,6 +125,19 @@ PolygonTrigger *PolygonTrigger::getPolygonTriggerByID(Int triggerID)
 
 }
 
+PolygonTrigger *PolygonTrigger::getPolygonTriggerByName(const AsciiString &triggerName)
+{
+	if (triggerName.isEmpty())
+		return nullptr;
+	for (PolygonTrigger *poly = PolygonTrigger::getFirstPolygonTrigger(); poly; poly = poly->getNext())
+		if (!poly->isWaterArea() && poly->getTriggerName() == triggerName)
+			return poly;
+	for (PolygonTrigger *poly = PolygonTrigger::getFirstPolygonTrigger(); poly; poly = poly->getNext())
+		if (!poly->isWaterArea() && poly->getTriggerName().compareNoCase(triggerName.str()) == 0)
+			return poly;
+	return nullptr;
+}
+
 /**
 * PolygonTrigger::ParsePolygonTriggersDataChunk - read a polygon triggers chunk.
 * Format is the newer CHUNKY format.
@@ -297,6 +310,55 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 		PolygonTrigger::addPolygonTrigger(pTrig);
 	}
 	s_currentID = maxTriggerId+1;
+	return true;
+}
+
+/**
+* PolygonTrigger::ParseTriggerAreasDataChunk - read Red Alert 3's polygon trigger areas ("TriggerAreas",
+* version 1): count, then per area: name, layerName, triggerID (Int), numPoints (Int), numPoints pairs of
+* (Real x, Real y), and trailing extraFlags (Int).
+*/
+Bool PolygonTrigger::ParseTriggerAreasDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	if (info->version != 1) {
+		DEBUG_LOG(("TriggerAreas version %d is not read", info->version));
+		return true;
+	}
+	Int maxTriggerId = s_currentID;
+	Int count = file.readInt();
+	while (count-- > 0 && !file.atEndOfChunk()) {
+		AsciiString name = file.readAsciiString();
+		AsciiString layerName = file.readAsciiString();
+		Int triggerID = file.readInt();
+		Int numPoints = file.readInt();
+		if (numPoints < 0 || (UnsignedInt)numPoints * 8 + 4 > file.getChunkDataSizeLeft())
+			throw ERROR_CORRUPT_FILE_FORMAT;
+		std::vector<Coord2D> outline(numPoints);
+		for (Int i = 0; i < numPoints; ++i) {
+			outline[i].x = file.readReal();
+			outline[i].y = file.readReal();
+		}
+		/* Int extraFlags = */ file.readInt();
+		if (numPoints < 2)
+			continue;
+		PolygonTrigger *pTrig = newInstance(PolygonTrigger)(numPoints + 1);
+		pTrig->setTriggerName(name);
+		pTrig->setLayerName(layerName);
+		pTrig->setWaterArea(false);
+		pTrig->m_triggerID = triggerID;
+		if (triggerID > maxTriggerId)
+			maxTriggerId = triggerID;
+		for (Int i = 0; i < numPoints; ++i) {
+			ICoord3D loc;
+			loc.x = REAL_TO_INT_FLOOR(outline[i].x + 0.5f);
+			loc.y = REAL_TO_INT_FLOOR(outline[i].y + 0.5f);
+			loc.z = 0;
+			pTrig->addPoint(loc);
+		}
+		PolygonTrigger::addPolygonTrigger(pTrig);
+	}
+	if (maxTriggerId + 1 > s_currentID)
+		s_currentID = maxTriggerId + 1;
 	return true;
 }
 

@@ -175,6 +175,43 @@
 //   game.startSkirmish{ map (file or name), money, slots = { { state = "player"|"easy"|"medium"|"hard"|"brutal"|
 //                       "closed", faction (template), color (from 0; -1 random), team (from 0; -1 none), position
 //                       (from 0; -1 random), personality }, ... } }   (R7.7) a skirmish starts (Common/RA3Game.h)
+//   Tutorial (Common/RA3Tutorial.h):
+//     game.tutorials([test]) -> { { index (1..6), map, titleKey, summaryKey, title, summary, image, completed }, ... }
+//     game.setTutorialCompleted(index, completed [, test]) -> bool
+//     game.startTutorial(index) -> true, or false and why   game.restartTutorial() -> true, or false and why
+//     game.tutorial() -> { active, lesson, wasTutorial, lastLesson, tutorialText, infoBoxes, flashes, disabled,
+//                          objectives, popups, hotSpots, letterbox, letterboxRadar, fadeAlpha, inputDisabled, uiHidden,
+//                          coopAIEnabled, coopAIOrder, radarMovie, radarMoviePlaying, propositions, events }
+//     game.clearTutorialReturn()   game.ackTutorialPopup(serial)   game.setTutorialProposition(name, on)
+//     game.triggerTutorialEvent(name)   game.activateHotSpot(id)   game.setCoopAIOrder(order [, x, y, object])
+//     game.tutorialConfigure(spec) (for -ra3ui tests and UI preview)
+//   Profiles, Career Statistics, Video Archive & Credits (Common/RA3Profile.h):
+//     game.profiles([test]) -> { name, ... }               game.currentProfile([test]) -> name
+//     game.addProfile(name [, test]) -> true | false, whyKey
+//     game.setCurrentProfile(name [, test]) -> true | false, whyKey
+//     game.deleteProfile(name [, test]) -> true | false, whyKey
+//     game.careerStats([mode [, test]]) -> { { labelKey, label, type, summary, soviet, allies, japan }, ... }
+//     game.recordCareerMatch(spec [, test]) -> bool
+//     game.movieArchive([faction]) -> { { faction, index, progressLock, fileName, file, files, image, titleKey,
+//                                         descriptionKey, title, description, unlocked }, ... }
+//     game.startCredits()   game.stopCredits()   game.scrollCredits(delta)
+//     game.credits() -> { active, offset, totalHeight, lineCount, speed, scrollDown }
+//   Campaign UI & Progress (Common/RA3Profile.h; front-end UI only, does not launch 3D maps):
+//     game.campaigns() -> { { faction, displayNameKey, displayName, finalMovieName, finalMovieFiles, missions = {
+//                           { id, index, displayNameKey, displayName, shortDisplayNameKey, shortDisplayName,
+//                             overviewTalkingHead, talkingHeadFile, talkingHeadFiles, overviewBackground, briefingFLA,
+//                             briefingSummaryKey, briefingSummary, mapName, mapPreview, objectiveKeys, objectives,
+//                             introMovieName, introMovieFile, introMovieFiles, commanders = {
+//                             { portrait, nameKey, name, personality, descriptionKey, description, faction }, ... } }, ... } }, ... }
+//     game.campaignState([test]) -> { profile, faction, mission, difficulty, sovietMission, alliesMission, japanMission,
+//                                     sovietUnlocked, alliesUnlocked, japanUnlocked, hasContinue, launchCount,
+//                                     lastLaunchedFaction, lastLaunchedMission, lastLaunchedDifficulty }
+//     game.setCampaignState(spec [, test]) -> bool   (spec: { faction, mission, difficulty, hasContinue, markLaunched })
+//     game.campaignSaves([test]) -> { { id, name, faction, mission, missionName, difficulty, time, date }, ... }
+//     game.saveCampaignSlot(name, faction, mission, difficulty [, test]) -> bool
+//     game.deleteCampaignSave(idOrName [, test]) -> bool
+//     game.movieSubtitles(movieName) -> { { startTime, endTime, text }, ... }
+//     game.showSubtitles() -> bool
 // ---------------------------------------------------------------------------
 
 #pragma once

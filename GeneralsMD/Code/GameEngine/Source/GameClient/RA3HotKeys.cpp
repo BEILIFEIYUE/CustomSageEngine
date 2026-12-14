@@ -23,6 +23,7 @@
 
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
+#include "Common/RA3Tutorial.h"
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -551,6 +552,8 @@ Bool handle(const char *slot, Bool down, Bool repeated)
 {
 	if (!slot || !TheGlobalData || !TheGlobalData->m_ra3Only)
 		return FALSE;
+	if (RA3Tutorial::isHotKeySlotBlocked(slot))
+		return TRUE;
 	if (strcmp(slot, "CycleHarvesters") == 0)
 	{
 		if (down && !repeated)

@@ -47,11 +47,24 @@ local function check()
       ui.show("tacticalhud", nil, require("hud.tactical"))
     end
   elseif now == "loading" then
-    if not (shell.has("loading") and shell.start("loading")) then
-      shell.stop()
+    local info = game.loadInfo and game.loadInfo()
+    local isNet = (info and info.network == true) or (game.lan and game.lan.isOpen and game.lan.isOpen())
+    local loadScreen = isNet and "loading" or "engagingload"
+    if not (shell.has(loadScreen) and shell.start(loadScreen)) then
+      if not (shell.has("loading") and shell.start("loading")) then
+        shell.stop()
+      end
     end
   else
     ui.hide("tacticalhud")
+    local tut = game.tutorial and game.tutorial()
+    if tut and tut.wasTutorial then
+      game.clearTutorialReturn()
+      played, replaying = false, false
+      if shell.has("tutorial") and shell.start("tutorial") then
+        return
+      end
+    end
     local record = played and not replaying and game.postgame()
     local fromReplay = played and replaying
     played, replaying = false, false

@@ -83,4 +83,6 @@ void cancel();
 void defaults(const std::string &group);
 /// the game's version, as the options screen shows it
 std::string version();
+/// whether dialog subtitles are enabled (GAME_SHOW_SUBTITLES / Options.ini ShowSubtitles, default true)
+bool showSubtitles();
 }

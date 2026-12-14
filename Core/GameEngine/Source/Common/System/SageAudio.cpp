@@ -920,8 +920,8 @@ std::string audioEventIni(const Asset &a)
 		s += "  Subsounds = " + subs + "\nEnd\n";
 		return s;
 	}
-	// (R5.12) AmbientStream: the same fields, then Filename (one AudioFile reference): the map's ambient streams
-	const bool stream = a.typeId == hash("AmbientStream");
+	// (R5.12 / T1) AmbientStream, DialogEvent (tutorial/campaign voiceovers) and MusicTrack: BaseSingleSound fields + Filename (one AudioFile reference)
+	const bool stream = a.typeId == hash("AmbientStream") || a.typeId == hash("DialogEvent") || a.typeId == hash("MusicTrack");
 	std::string sounds;
 	if (stream)
 	{
@@ -973,6 +973,52 @@ std::string audioEventIni(const Asset &a)
 		s += "  Decay = " + decay + "\n";
 	s += "End\n";
 	return s;
+}
+
+namespace
+{
+unsigned audioFileDurationMs(const Asset *af)
+{
+	if (!af)
+		return 0;
+	AudioFileInfo info;
+	if (!readAudioFileInfo(*af, info) || info.sampleRate == 0 || info.samples == 0)
+		return 0;
+	return static_cast<unsigned>((static_cast<uint64_t>(info.samples) * 1000ULL + info.sampleRate - 1) / info.sampleRate);
+}
+} // namespace
+
+unsigned audioEventDurationMs(const Asset &a)
+{
+	if (a.data == nullptr)
+		return 0;
+	const TokenObject t = TokenObject::root(a);
+	if (!t.isStructure())
+		return 0;
+	if (a.typeId == hash("Multisound"))
+	{
+		unsigned best = 0;
+		for (const TokenObject &item : t.list("Subsound"))
+			if (const Asset *r = item.getRef("<text>"))
+			{
+				const unsigned d = audioEventDurationMs(*r);
+				if (d > best)
+					best = d;
+			}
+		return best;
+	}
+	const bool stream = a.typeId == hash("AmbientStream") || a.typeId == hash("DialogEvent") || a.typeId == hash("MusicTrack");
+	if (stream)
+		return audioFileDurationMs(t.getRef("Filename"));
+	unsigned best = 0;
+	for (const TokenObject &item : t.list("Sound"))
+		if (const Asset *r = item.getRef("<text>"))
+		{
+			const unsigned d = audioFileDurationMs(r);
+			if (d > best)
+				best = d;
+		}
+	return best;
 }
 
 } // namespace Sage

@@ -73,6 +73,7 @@
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Formation.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/VictoryConditions.h"
@@ -678,6 +679,9 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		case GameMessage::MSG_RA3_REVERSE_MOVE:
 		{
 			Coord3D dest = msg->getArgument( 0 )->location;
+			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
+			    && RA3Scripts::isPositionHumanImpassable(dest))
+				break;
 			if( currentlySelectedGroup )
 			{
 				currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
@@ -710,11 +714,17 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		}
 		case GameMessage::MSG_DO_ATTACKMOVETO:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
+			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
+				break;
 			onDoAttackmoveto(msg, currentlySelectedGroup);
 			break;
 		}
 		case GameMessage::MSG_DO_FORCEMOVETO:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
+			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
+				break;
 			onDoForcemoveto(msg, currentlySelectedGroup);
 			break;
 		}
@@ -722,11 +732,17 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		case GameMessage::MSG_DO_SALVAGE:
 		case GameMessage::MSG_DO_MOVETO:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
+			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
+				break;
 			onDoMoveto(msg, currentlySelectedGroup);
 			break;
 		}
 		case GameMessage::MSG_ADD_WAYPOINT:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
+			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
+				break;
 			onAddWaypoint(msg, currentlySelectedGroup);
 			break;
 		}
@@ -738,6 +754,9 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		// backing. The original also lays the group out across the facing; not yet (the group keeps its formation)
 		case GameMessage::MSG_RA3_MOVE_FACING:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && msgPlayer->getPlayerType() == PLAYER_HUMAN
+			    && msg->getArgumentCount() > 0 && RA3Scripts::isPositionHumanImpassable(msg->getArgument(0)->location))
+				break;
 			// (IDA round 13, 13.3.2) Red Alert 3's formation: each unit to its own place (GameLogic/RA3Formation.h);
 			// GGC_RA3_FORMATION_OLD=1: a group move, as before
 			Bool formed = FALSE;

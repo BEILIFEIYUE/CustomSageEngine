@@ -9725,7 +9725,7 @@ std::string Importer::object(const Asset &go)
 	// CONTAINER_OCCUPIED (the IFV), its toggle abilities their states' statuses (GENERIC_TOGGLE_STATE: the Hammer tank's
 	// cannon or leech beam). The other statuses: as the object starts
 	// (R11.1 (2)) OpenContain INSIDE_GARRISON (the Shinobi's sword not from a garrison)
-	std::vector<std::string> dynamicNames = {"SUBMERGED", "SURFACED", "WEAPON_UPGRADED_01", "WEAPON_UPGRADED_02",
+	std::vector<std::string> dynamicNames = {"AIRBORNE_TARGET", "SUBMERGED", "SURFACED", "WEAPON_UPGRADED_01", "WEAPON_UPGRADED_02",
 	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED", "ATTACHED", "INSIDE_GARRISON"};
 	// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's buzzers combined with a vehicle (CC3CombineUpdate)
 	if (structuredGame(currentGame()))

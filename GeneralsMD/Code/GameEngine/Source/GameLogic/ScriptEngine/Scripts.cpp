@@ -641,6 +641,7 @@ Bool ScriptList::ParseScriptListDataChunk(DataChunkInput &file, DataChunkInfo *i
 */
 ScriptGroup::ScriptGroup() :
 m_firstScript(nullptr),
+m_firstChildGroup(nullptr),
 m_hasWarnings(false),
 m_isGroupActive(true),
 m_isGroupSubroutine(false),
@@ -658,6 +659,9 @@ ScriptGroup::~ScriptGroup()
 	// Delete the first script.  m_firstScript deletes the entire list.
 	deleteInstance(m_firstScript);
 	m_firstScript = nullptr;
+
+	deleteInstance(m_firstChildGroup);
+	m_firstChildGroup = nullptr;
 
 	if (m_nextGroup) {
 		// Delete all the subsequent groups in our list.
@@ -763,6 +767,21 @@ ScriptGroup *ScriptGroup::duplicate() const
 		}
 	}
 
+	{
+		const ScriptGroup *srcChild = this->m_firstChildGroup;
+		ScriptGroup *dstChild = nullptr;
+		while (srcChild)
+		{
+			ScriptGroup *tmp = srcChild->duplicate();
+			if (dstChild)
+				dstChild->setNextGroup(tmp);
+			else
+				pNew->m_firstChildGroup = tmp;
+			srcChild = srcChild->getNext();
+			dstChild = tmp;
+		}
+	}
+
 	pNew->m_groupName = this->m_groupName;
 	pNew->m_isGroupActive = this->m_isGroupActive;
 	pNew->m_isGroupSubroutine = this->m_isGroupSubroutine;
@@ -795,6 +814,21 @@ ScriptGroup *ScriptGroup::duplicateAndQualify(const AsciiString& qualifier,
 
 			src = src->getNext();
 			dst = tmp;
+		}
+	}
+
+	{
+		const ScriptGroup *srcChild = this->m_firstChildGroup;
+		ScriptGroup *dstChild = nullptr;
+		while (srcChild)
+		{
+			ScriptGroup *tmp = srcChild->duplicateAndQualify(qualifier, playerTemplateName, newPlayerName);
+			if (dstChild)
+				dstChild->setNextGroup(tmp);
+			else
+				pNew->m_firstChildGroup = tmp;
+			srcChild = srcChild->getNext();
+			dstChild = tmp;
 		}
 	}
 
@@ -883,6 +917,21 @@ void ScriptGroup::WriteGroupDataChunk(DataChunkOutput &chunkWriter, ScriptGroup 
 *	Input: DataChunkInput
 *
 */
+void ScriptGroup::addChildGroup(ScriptGroup *pGrp)
+{
+	if (!pGrp)
+		return;
+	pGrp->setNextGroup(nullptr);
+	if (!m_firstChildGroup) {
+		m_firstChildGroup = pGrp;
+		return;
+	}
+	ScriptGroup *cur = m_firstChildGroup;
+	while (cur->getNext())
+		cur = cur->getNext();
+	cur->setNextGroup(pGrp);
+}
+
 Bool ScriptGroup::ParseGroupDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	ScriptList *pList = (ScriptList *)userData;
@@ -890,13 +939,29 @@ Bool ScriptGroup::ParseGroupDataChunk(DataChunkInput &file, DataChunkInfo *info,
 
 	pGroup->m_groupName = file.readAsciiString();
 	pGroup->m_isGroupActive = file.readByte();
-	if (info->version == K_SCRIPT_GROUP_DATA_VERSION_2) {
-		pGroup->m_isGroupSubroutine= file.readByte();
+	if (info->version >= K_SCRIPT_GROUP_DATA_VERSION_2) {
+		pGroup->m_isGroupSubroutine = file.readByte();
 	}
 	pList->addGroup(pGroup, AT_END);
 	file.registerParser( "Script", info->label, Script::ParseScriptFromGroupDataChunk );
+	file.registerParser( "ScriptGroup", info->label, ScriptGroup::ParseNestedGroupDataChunk );
 	return file.parse(pGroup);
+}
 
+Bool ScriptGroup::ParseNestedGroupDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	ScriptGroup *pParent = (ScriptGroup *)userData;
+	ScriptGroup *pGroup = newInstance(ScriptGroup);
+
+	pGroup->m_groupName = file.readAsciiString();
+	pGroup->m_isGroupActive = file.readByte();
+	if (info->version >= K_SCRIPT_GROUP_DATA_VERSION_2) {
+		pGroup->m_isGroupSubroutine = file.readByte();
+	}
+	pParent->addChildGroup(pGroup);
+	file.registerParser( "Script", info->label, Script::ParseScriptFromGroupDataChunk );
+	file.registerParser( "ScriptGroup", info->label, ScriptGroup::ParseNestedGroupDataChunk );
+	return file.parse(pGroup);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -921,7 +986,8 @@ m_nextScript(nullptr),
 m_condition(nullptr),
 m_action(nullptr),
 m_actionFalse(nullptr),
-m_curTime(0.0f)
+m_curTime(0.0f),
+m_ra3Sequential(false)
 {
 }
 
@@ -1014,6 +1080,8 @@ Script *Script::duplicate() const
 	pNew->m_normal = m_normal;
 	pNew->m_hard = m_hard;
 	pNew->m_delayEvaluationSeconds = m_delayEvaluationSeconds;
+	pNew->m_ra3Sequential = m_ra3Sequential;
+	pNew->m_ra3SequentialUnit = m_ra3SequentialUnit;
 
 	if (m_condition) {
 		pNew->m_condition = m_condition->duplicate();
@@ -1050,6 +1118,8 @@ Script *Script::duplicateAndQualify(const AsciiString& qualifier,
 	pNew->m_normal = m_normal;
 	pNew->m_hard = m_hard;
 	pNew->m_delayEvaluationSeconds = m_delayEvaluationSeconds;
+	pNew->m_ra3Sequential = m_ra3Sequential;
+	pNew->m_ra3SequentialUnit = m_ra3SequentialUnit;
 
 	if (m_condition) {
 		pNew->m_condition = m_condition->duplicateAndQualify(qualifier, playerTemplateName, newPlayerName);
@@ -1082,6 +1152,8 @@ void Script::updateFrom(Script *pSrc)
 	this->m_easy = pSrc->m_easy;
 	this->m_normal = pSrc->m_normal;
 	this->m_hard = pSrc->m_hard;
+	this->m_ra3Sequential = pSrc->m_ra3Sequential;
+	this->m_ra3SequentialUnit = pSrc->m_ra3SequentialUnit;
 
 	deleteInstance(this->m_condition);
 	this->m_condition = pSrc->m_condition;
@@ -1266,6 +1338,14 @@ Script *Script::ParseScript(DataChunkInput &file, unsigned short version)
 	pScript->m_isSubroutine = file.readByte();
 	if (version>=K_SCRIPT_DATA_VERSION_2) {
 		pScript->m_delayEvaluationSeconds = file.readInt();
+	}
+	if (version >= 4) {
+		// OpenCNC (T1): Red Alert 3 Script v4: sequential flag + 6 header bytes, sequential target unit name, difficulty string ("X" / "ALL")
+		pScript->m_ra3Sequential = (file.readByte() != 0);
+		for (Int k = 0; k < 6; ++k)
+			file.readByte();
+		pScript->m_ra3SequentialUnit = file.readAsciiString();
+		/* AsciiString difficultyStr = */ file.readAsciiString();
 	}
 	file.registerParser( "OrCondition", "Script", OrCondition::ParseOrConditionDataChunk );
 	file.registerParser( "ScriptAction",  "Script", ScriptAction::ParseActionDataChunk );
@@ -1503,7 +1583,9 @@ m_hasWarnings(false),
 m_customData(0),
 m_customFrame(0),
 m_numParms(0),
-m_nextAndCondition(nullptr)
+m_nextAndCondition(nullptr),
+m_ra3Enabled(true),
+m_ra3Inverted(false)
 {
 	Int i;
 	for (i = 0; i < MAX_PARMS; i++)
@@ -1518,7 +1600,9 @@ m_hasWarnings(false),
 m_customData(0),
 m_customFrame(0),
 m_numParms(0),
-m_nextAndCondition(nullptr)
+m_nextAndCondition(nullptr),
+m_ra3Enabled(true),
+m_ra3Inverted(false)
 {
 	Int i;
 	for (i=0; i<MAX_PARMS; i++) {
@@ -1544,19 +1628,32 @@ void Condition::setConditionType(enum ConditionType type)
 
 Condition *Condition::duplicate() const
 {
-	Condition *pNew = newInstance(Condition)(m_conditionType);
-	Int i;
-	for (i=0; i<m_numParms && i<pNew->m_numParms; i++) {
-		*pNew->m_parms[i] = *m_parms[i];
-	}
+	auto copySingle = [](const Condition *src) -> Condition * {
+		Condition *dst = src->m_ra3Name.isNotEmpty() ? newInstance(Condition)() : newInstance(Condition)(src->m_conditionType);
+		dst->m_conditionType = src->m_conditionType;
+		dst->m_ra3Name = src->m_ra3Name;
+		dst->m_ra3Enabled = src->m_ra3Enabled;
+		dst->m_ra3Inverted = src->m_ra3Inverted;
+		if (dst->m_numParms != src->m_numParms) {
+			for (Int i = 0; i < dst->m_numParms; ++i) {
+				deleteInstance(dst->m_parms[i]);
+				dst->m_parms[i] = nullptr;
+			}
+			dst->m_numParms = src->m_numParms;
+			for (Int i = 0; i < src->m_numParms; ++i)
+				dst->m_parms[i] = newInstance(Parameter)(src->m_parms[i] ? src->m_parms[i]->getParameterType() : Parameter::INT);
+		}
+		for (Int i = 0; i < src->m_numParms && i < dst->m_numParms; ++i)
+			if (dst->m_parms[i] && src->m_parms[i])
+				*dst->m_parms[i] = *src->m_parms[i];
+		return dst;
+	};
+	Condition *pNew = copySingle(this);
 	Condition *pLink = m_nextAndCondition;
 	Condition *pCur = pNew;
 	while (pLink) {
-		pCur->m_nextAndCondition = newInstance(Condition)(pLink->getConditionType());
+		pCur->m_nextAndCondition = copySingle(pLink);
 		pCur = pCur->m_nextAndCondition;
-		for (i=0; i<pLink->m_numParms; i++) {
-			*pCur->m_parms[i] = *pLink->m_parms[i];
-		}
 		pLink = pLink->m_nextAndCondition;
 	}
 	return pNew;
@@ -1565,22 +1662,11 @@ Condition *Condition::duplicate() const
 Condition *Condition::duplicateAndQualify(const AsciiString& qualifier,
 			const AsciiString& playerTemplateName, const AsciiString& newPlayerName) const
 {
-	Condition *pNew = newInstance(Condition)(m_conditionType);
-	Int i;
-	for (i=0; i<m_numParms && i<pNew->m_numParms; i++) {
-		*pNew->m_parms[i] = *m_parms[i];
-		pNew->m_parms[i]->qualify(qualifier, playerTemplateName, newPlayerName);
-	}
-	Condition *pLink = m_nextAndCondition;
-	Condition *pCur = pNew;
-	while (pLink) {
-		pCur->m_nextAndCondition = newInstance(Condition)(pLink->getConditionType());
-		pCur = pCur->m_nextAndCondition;
-		for (i=0; i<pLink->m_numParms; i++) {
-			*pCur->m_parms[i] = *pLink->m_parms[i];
-			pCur->m_parms[i]->qualify(qualifier, playerTemplateName, newPlayerName);
-		}
-		pLink = pLink->m_nextAndCondition;
+	Condition *pNew = duplicate();
+	for (Condition *pCur = pNew; pCur; pCur = pCur->m_nextAndCondition) {
+		for (Int i = 0; i < pCur->m_numParms; ++i)
+			if (pCur->m_parms[i])
+				pCur->m_parms[i]->qualify(qualifier, playerTemplateName, newPlayerName);
 	}
 	return pNew;
 }
@@ -1677,8 +1763,11 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 	OrCondition *pOr = (OrCondition *)userData;
 	pCondition->m_conditionType = (enum ConditionType)file.readInt();
 	const ConditionTemplate* ct = TheScriptEngine->getConditionTemplate(pCondition->m_conditionType);
+	const Bool isRA3Cond = (info->version >= 6);
 	if (info->version >= K_SCRIPT_CONDITION_VERSION_4) {
 		NameKeyType key = file.readNameKey();
+		if (isRA3Cond)
+			pCondition->m_ra3Name = KEYNAME(key);
 		Bool match = false;
 		if (ct && ct->m_internalNameKey == key) {
 			match = TRUE; // All good. jba. [3/20/2003]
@@ -1697,20 +1786,26 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 			}
 		}
 		if (!match) {
-			// Invalid script [3/20/2003]
-			DEBUG_CRASH(("Invalid script condition.  Making it false. jba."));
+			if (!isRA3Cond)
+				DEBUG_CRASH(("Invalid script condition.  Making it false. jba."));
 			pCondition->m_conditionType = CONDITION_FALSE;
 			pCondition->m_numParms = 0;
 		}
 	}
-	pCondition->m_numParms =file.readInt();
+	pCondition->m_numParms = file.readInt();
+	if (pCondition->m_numParms < 0 || pCondition->m_numParms > MAX_PARMS)
+		throw ERROR_CORRUPT_FILE_FORMAT;
 	Int i;
 	for (i=0; i<pCondition->m_numParms; i++)
 	{
 		pCondition->m_parms[i] = Parameter::ReadParameter(file);
 	}
+	if (isRA3Cond) {
+		pCondition->m_ra3Enabled = (file.readInt() != 0);
+		pCondition->m_ra3Inverted = (file.readInt() != 0);
+	}
 
-	if (file.getChunkVersion() < K_SCRIPT_CONDITION_VERSION_2) {
+	if (!isRA3Cond && file.getChunkVersion() < K_SCRIPT_CONDITION_VERSION_2) {
 		for (int j = 0; ParameterChangesVer2[j] != -1; ++j) {
 			if (pCondition->m_conditionType == ParameterChangesVer2[j]) {
 				pCondition->m_parms[pCondition->m_numParms] = newInstance(Parameter)(Parameter::SURFACES_ALLOWED, 3);
@@ -1719,24 +1814,27 @@ Bool Condition::ParseConditionDataChunk(DataChunkInput &file, DataChunkInfo *inf
 		}
 	}
 	// heal old files.
-	switch (pCondition->getConditionType())
+	if (!isRA3Cond)
 	{
-		case SKIRMISH_SPECIAL_POWER_READY:
-			if (pCondition->m_numParms == 1)
-			{
-				pCondition->m_numParms = 2;
-				pCondition->m_parms[1] = pCondition->m_parms[0];
-				pCondition->m_parms[0] = newInstance(Parameter)(Parameter::SIDE, 0);
-				pCondition->m_parms[0]->friend_setString(THIS_PLAYER);
-			}
-			break;
+		switch (pCondition->getConditionType())
+		{
+			case SKIRMISH_SPECIAL_POWER_READY:
+				if (pCondition->m_numParms == 1)
+				{
+					pCondition->m_numParms = 2;
+					pCondition->m_parms[1] = pCondition->m_parms[0];
+					pCondition->m_parms[0] = newInstance(Parameter)(Parameter::SIDE, 0);
+					pCondition->m_parms[0]->friend_setString(THIS_PLAYER);
+				}
+				break;
+		}
 	}
 #ifdef COUNT_SCRIPT_USAGE
 	const ConditionTemplate* conT = TheScriptEngine->getConditionTemplate(pCondition->m_conditionType);
 	conT->m_numTimesUsed++;
 	conT->m_firstMapUsed = TheGlobalData->m_mapName;
 #endif
-	if (ct->getNumParameters() != pCondition->getNumParameters()) {
+	if (!isRA3Cond && ct->getNumParameters() != pCondition->getNumParameters()) {
 		// Invalid script [3/20/2003]
 		DEBUG_CRASH(("Invalid script condition.  Making it false. jba."));
 		pCondition->m_conditionType = ConditionType::CONDITION_FALSE;
@@ -1844,7 +1942,10 @@ AsciiString Parameter::getUiText() const
 	switch (m_paramType)
 	{
 		default:
-			DEBUG_CRASH(("Unknown parameter type."));
+			if (m_string.isNotEmpty())
+				uiText.format("'%s'", m_string.str());
+			else
+				uiText.format("%d", m_int);
 			break;
 		case SOUND:
 			uiText.format("Sound '%s'", uiString.str());
@@ -2240,11 +2341,16 @@ Parameter *Parameter::ReadParameter(DataChunkInput &file)
 			}
 			if (!found)
       {
-				DEBUG_CRASH(("Unable to find Kindof '%s', please call JKM (x36872).", pParm->m_string.str()));
-				throw ERROR_BUG;
+				if (TheGlobalData && TheGlobalData->m_ra3Only) {
+					// OpenCNC (T1): Red Alert 3 KindOf names (e.g. BEACON) that Generals lacks stay in m_string for RA3Scripts.
+					pParm->setInt(KINDOF_INVALID);
+				} else {
+					DEBUG_CRASH(("Unable to find Kindof '%s', please call JKM (x36872).", pParm->m_string.str()));
+					throw ERROR_BUG;
+				}
 			}
 		}
-    else
+    else if (pParm->m_int >= KINDOF_FIRST && pParm->m_int < KINDOF_COUNT)
     {
 			// Seems weird, but this is so WB will load them into the proper format.
 			pParm->m_string = kindofNames[pParm->m_int];
@@ -2261,13 +2367,19 @@ ScriptAction::ScriptAction():
 m_actionType(NO_OP),
 m_hasWarnings(false),
 m_numParms(0),
-m_nextAction(nullptr)
+m_nextAction(nullptr),
+m_ra3Enabled(true)
 {
+	for (Int i = 0; i < MAX_PARMS; ++i)
+		m_parms[i] = nullptr;
 }
 
 ScriptAction::ScriptAction(enum ScriptActionType type):
 m_actionType(type),
-m_numParms(0)
+m_numParms(0),
+m_nextAction(nullptr),
+m_hasWarnings(false),
+m_ra3Enabled(true)
 {
 	Int i;
 	for (i=0; i<MAX_PARMS; i++) {
@@ -2293,23 +2405,31 @@ void ScriptAction::setActionType(enum ScriptActionType type)
 
 ScriptAction *ScriptAction::duplicate() const
 {
-	ScriptAction *pNew = newInstance(ScriptAction)(m_actionType);
-	Int i;
-	for (i=0; i<m_numParms; i++) {
-		if (pNew->m_parms[i]) {
-			*pNew->m_parms[i] = *m_parms[i];
+	auto copySingle = [](const ScriptAction *src) -> ScriptAction * {
+		ScriptAction *dst = src->m_ra3Name.isNotEmpty() ? newInstance(ScriptAction)() : newInstance(ScriptAction)(src->m_actionType);
+		dst->m_actionType = src->m_actionType;
+		dst->m_ra3Name = src->m_ra3Name;
+		dst->m_ra3Enabled = src->m_ra3Enabled;
+		if (dst->m_numParms != src->m_numParms) {
+			for (Int i = 0; i < dst->m_numParms; ++i) {
+				deleteInstance(dst->m_parms[i]);
+				dst->m_parms[i] = nullptr;
+			}
+			dst->m_numParms = src->m_numParms;
+			for (Int i = 0; i < src->m_numParms; ++i)
+				dst->m_parms[i] = newInstance(Parameter)(src->m_parms[i] ? src->m_parms[i]->getParameterType() : Parameter::INT);
 		}
-	}
+		for (Int i = 0; i < src->m_numParms && i < dst->m_numParms; ++i)
+			if (dst->m_parms[i] && src->m_parms[i])
+				*dst->m_parms[i] = *src->m_parms[i];
+		return dst;
+	};
+	ScriptAction *pNew = copySingle(this);
 	ScriptAction *pLink = m_nextAction;
 	ScriptAction *pCur = pNew;
 	while (pLink) {
-		pCur->m_nextAction = newInstance(ScriptAction)(pLink->m_actionType);
+		pCur->m_nextAction = copySingle(pLink);
 		pCur = pCur->m_nextAction;
-		for (i=0; i<pLink->m_numParms; i++) {
-			if (pCur->m_parms[i] && pLink->m_parms[i]) {
-				*pCur->m_parms[i] = *pLink->m_parms[i];
-			}
-		}
 		pLink = pLink->m_nextAction;
 	}
 	return pNew;
@@ -2318,26 +2438,11 @@ ScriptAction *ScriptAction::duplicate() const
 ScriptAction *ScriptAction::duplicateAndQualify(const AsciiString& qualifier,
 			const AsciiString& playerTemplateName, const AsciiString& newPlayerName) const
 {
-	ScriptAction *pNew = newInstance(ScriptAction)(m_actionType);
-	Int i;
-	for (i=0; i<m_numParms; i++) {
-		if (pNew->m_parms[i]) {
-			*pNew->m_parms[i] = *m_parms[i];
-			pNew->m_parms[i]->qualify(qualifier, playerTemplateName, newPlayerName);
-		}
-	}
-	ScriptAction *pLink = m_nextAction;
-	ScriptAction *pCur = pNew;
-	while (pLink) {
-		pCur->m_nextAction = newInstance(ScriptAction)(pLink->m_actionType);
-		pCur = pCur->m_nextAction;
-		for (i=0; i<pLink->m_numParms; i++) {
-			if (pCur->m_parms[i] && pLink->m_parms[i]) {
-				*pCur->m_parms[i] = *pLink->m_parms[i];
+	ScriptAction *pNew = duplicate();
+	for (ScriptAction *pCur = pNew; pCur; pCur = pCur->m_nextAction) {
+		for (Int i = 0; i < pCur->m_numParms; ++i)
+			if (pCur->m_parms[i])
 				pCur->m_parms[i]->qualify(qualifier, playerTemplateName, newPlayerName);
-			}
-		}
-		pLink = pLink->m_nextAction;
 	}
 	return pNew;
 }
@@ -2434,9 +2539,12 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 
 	pScriptAction->m_actionType = (enum ScriptActionType)file.readInt();
 
+	const Bool isRA3Act = (info->version >= 3);
 	const ActionTemplate* at = TheScriptEngine->getActionTemplate(pScriptAction->m_actionType);
 	if (info->version >= K_SCRIPT_ACTION_VERSION_2) {
 		NameKeyType key = file.readNameKey();
+		if (isRA3Act)
+			pScriptAction->m_ra3Name = KEYNAME(key);
 		Bool match = false;
 		if (at && at->m_internalNameKey == key) {
 			match = TRUE; // All good. jba. [3/20/2003]
@@ -2454,8 +2562,8 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 				}
 			}
 			if (!match) {
-				// Invalid script [3/20/2003]
-				DEBUG_CRASH(("Invalid script action.  Making it noop. jba."));
+				if (!isRA3Act)
+					DEBUG_CRASH(("Invalid script action.  Making it noop. jba."));
 				pScriptAction->m_actionType = ScriptAction::NO_OP;
 				pScriptAction->m_numParms = 0;
 			}
@@ -2463,7 +2571,7 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 	}
 #ifdef DEBUG_CRASHING
 	Script *pScript = (Script *)userData;
-	if (at && (at->getName().isEmpty() || (at->getName().compareNoCase("(placeholder)") == 0))) {
+	if (!isRA3Act && at && (at->getName().isEmpty() || (at->getName().compareNoCase("(placeholder)") == 0))) {
 		DEBUG_CRASH(("Invalid Script Action found in script '%s'", pScript->getName().str()));
 	}
 #endif
@@ -2472,11 +2580,18 @@ ScriptAction *ScriptAction::ParseAction(DataChunkInput &file, DataChunkInfo *inf
 	at2->m_numTimesUsed++;
 	at2->m_firstMapUsed = TheGlobalData->m_mapName;
 #endif
-	pScriptAction->m_numParms =file.readInt();
+	pScriptAction->m_numParms = file.readInt();
+	if (pScriptAction->m_numParms < 0 || pScriptAction->m_numParms > MAX_PARMS)
+		throw ERROR_CORRUPT_FILE_FORMAT;
 	Int i;
 	for (i=0; i<pScriptAction->m_numParms; i++)
 	{
 		pScriptAction->m_parms[i] = Parameter::ReadParameter(file);
+	}
+	if (isRA3Act) {
+		pScriptAction->m_ra3Enabled = (file.readInt() != 0);
+		DEBUG_ASSERTCRASH(file.atEndOfChunk(), ("Unexpected data left over."));
+		return pScriptAction;
 	}
 
 	// heal old files.

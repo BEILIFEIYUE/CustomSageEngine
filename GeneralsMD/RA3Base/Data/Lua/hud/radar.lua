@@ -190,7 +190,7 @@ function radar.update(ms)
     return
   end
   local p = game.player()
-  cover(p ~= nil and p.radar == true)
+  cover(s.movieMode == true or (p ~= nil and p.radar == true))
   if s.dragging then
     if s.open then
       lookAtMouse()
@@ -207,6 +207,20 @@ end
 
 function radar.surface()
   return child("panel.terrainSurface")
+end
+
+function radar.setMovieMode(on)
+  if not s then
+    return
+  end
+  s.movieMode = on == true
+  local surface = child("panel.terrainSurface")
+  if surface then
+    surface.surface = s.movieMode and "movie" or "radar"
+  end
+  if s.movieMode then
+    cover(true)
+  end
 end
 
 return radar

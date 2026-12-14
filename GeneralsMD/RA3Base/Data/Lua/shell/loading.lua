@@ -66,8 +66,12 @@ local function refresh()
   end
   local info = game.loadInfo()
   local players = info and info.players or {}
-  if s.preview and info and info.preview and s.preview.image ~= "file:" .. info.preview then
-    s.preview.image = "file:" .. info.preview
+  if s.preview and info then
+    local want = info.preview and ("file:" .. info.preview) or info.image
+    if want and s.preview.image ~= want then
+      s.preview.imageFits = true
+      s.preview.image = want
+    end
   end
   if #players > ROWS and #s.boxes == 1 then
     local second = s.screen:attach("UnrankedMultiplayerLoadingBox", "unrankedMultiplayerLoadingBox2", 70)

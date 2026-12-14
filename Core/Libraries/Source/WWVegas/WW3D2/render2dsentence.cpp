@@ -71,7 +71,8 @@ Render2DSentenceClass::Render2DSentenceClass () :
 	Centered (false),
 	DrawExtents (0, 0, 0, 0),
 	ParseHotKey( false ),
-	useHardWordWrap( false)
+	useHardWordWrap( false ),
+	AlignLineStart( false )
 {
 	Shader = Render2DClass::Get_Default_Shader ();
 }
@@ -1020,6 +1021,7 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 	TextureStartX = TEXTURE_OFFSET;
 
 	float char_height = Font->Get_Char_Height ();
+	bool at_line_start = true;
 
 	//
 	//	Loop over all the characters in the string
@@ -1029,6 +1031,7 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 		const WCHAR *remaining_text = text;
 		WCHAR ch = *text++;
 		dontBlit = false;
+		bool skip_space = false;
 		//
 		//	Determine how much horizontal space this character requires
 		//
@@ -1096,18 +1099,24 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 						Cursor.X = 0;
 						Cursor.Y += char_height;
 						calcHotKeyX = true;
+						at_line_start = true;
+						if (AlignLineStart) {
+							skip_space = true;
+						}
 					}
 				}
 
 			} else if (ch == L'\n') {
 				Cursor.X = 0;
 				Cursor.Y += char_height;
+				at_line_start = true;
 			} else if (ch == 0) {
 				break;
 			} else if (wordBiggerThenLine){
 				// we've entered this loop because we're greater then the wordwrap so we need to force a wordwrap
 				Cursor.X = 0;
 				Cursor.Y += char_height;
+				at_line_start = true;
 			}
 
 
@@ -1128,7 +1137,14 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 			}
 		}
 
-		if (ch != L'\n' ) {
+		if (AlignLineStart && at_line_start && ch != L'\n' && ch != 0 && !skip_space) {
+			if (ch != L' ' && ch != 0x3000) {
+				Cursor.X = -static_cast<float>(Font->Get_Char_Left_Bearing (ch));
+			}
+			at_line_start = false;
+		}
+
+		if (ch != L'\n' && !skip_space) {
 
 			//
 			//	Ensure the surface is locked
@@ -1351,6 +1367,23 @@ FontCharsClass::Get_Char_Spacing (WCHAR ch)
 
 ////////////////////////////////////////////////////////////////////////////////////
 //
+//	Get_Char_Left_Bearing
+//
+////////////////////////////////////////////////////////////////////////////////////
+int
+FontCharsClass::Get_Char_Left_Bearing (WCHAR ch)
+{
+	const FontCharsClassCharDataStruct * data = Get_Char_Data( ch );
+	if ( data != nullptr ) {
+		return data->LeftBearing;
+	}
+
+	return 0;
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////
+//
 //	Blit_Char
 //
 ////////////////////////////////////////////////////////////////////////////////////
@@ -1445,6 +1478,8 @@ FontCharsClass::Store_GDI_Char (WCHAR ch)
 	//	Copy the BMP contents to the buffer
 	//
 	int stride = (((width * 3) + 3) & ~3);
+	int min_solid_col = char_size.cx;
+	int min_any_col = char_size.cx;
 	for (int row = 0; row < char_size.cy; row ++) {
 
 		//
@@ -1462,6 +1497,14 @@ FontCharsClass::Store_GDI_Char (WCHAR ch)
 			//
 			uint8 pixel_value = GDIBitmapBits[index];
 			index += 3;
+			if (row < CharHeight && (pixel_value >> 4) != 0) {
+				if (col < min_any_col) {
+					min_any_col = col;
+				}
+				if (pixel_value >= 112 && col < min_solid_col) {
+					min_solid_col = col;
+				}
+			}
 #ifdef TEST_PLACEMENT
  			if (row==CharHeight-1&&col==0) {
  				pixel_value = 0xff;
@@ -1513,9 +1556,11 @@ FontCharsClass::Store_GDI_Char (WCHAR ch)
 	//
 	//	Save information about this character in our list
 	//
+	const int lead_col = (min_solid_col < char_size.cx) ? min_solid_col : ((min_any_col < char_size.cx) ? min_any_col : 0);
 	FontCharsClassCharDataStruct *char_data	= W3DNEW FontCharsClassCharDataStruct;
 	char_data->Value				= ch;
 	char_data->Width				= char_size.cx;
+	char_data->LeftBearing		= static_cast<short>(lead_col);
 	char_data->Buffer				= glyph_buffer_p;
 
 	//

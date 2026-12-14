@@ -1031,7 +1031,8 @@ inline void Pathfinder::removeObjectFromPathfindMap( class Object *obj )
 
 inline PathfindCell *Pathfinder::getCell( PathfindLayerEnum layer, Int x, Int y )
 {
-	if (x >= m_extent.lo.x && x <= m_extent.hi.x &&
+	if (m_map != nullptr &&
+		x >= m_extent.lo.x && x <= m_extent.hi.x &&
 		y >= m_extent.lo.y && y <= m_extent.hi.y)
 	{
 		PathfindCell *cell = nullptr;

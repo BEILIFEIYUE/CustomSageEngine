@@ -127,8 +127,13 @@ function powers.cancel()
   end
 end
 
+local function powerDisabledByTutorial(name)
+  local tut = require("hud.tutorial")
+  return tut ~= nil and tut.isPowerDisabled ~= nil and tut.isPowerDisabled(name)
+end
+
 function powers.use(power)
-  if not s or not power or (power.ready or 0) < 1 then
+  if not s or not power or (power.ready or 0) < 1 or powerDisabledByTutorial(power.name) then
     return false
   end
   if (power.button.targets or 0) == 0 then
@@ -269,7 +274,7 @@ local function show(slot, power)
   if not b or not b.alive then
     return
   end
-  local ready = (power.ready or 0) >= 1
+  local ready = (power.ready or 0) >= 1 and not powerDisabledByTutorial(power.name)
   local state = ready and "_up" or "_disabled"
   if slot.state ~= state then
     slot.state = state
@@ -368,6 +373,28 @@ function powers.button(name)
   for _, slot in ipairs(s and s.slots or {}) do
     if slot.power and slot.power.name == name then
       return slot.bttn
+    end
+  end
+  return nil
+end
+
+function powers.buttonByNormalized(normName)
+  if not normName or normName == "" then
+    return nil
+  end
+  local want = string.lower(normName)
+  if want:sub(1, 4) == "ra3_" then
+    want = want:sub(5)
+  end
+  for _, slot in ipairs(s and s.slots or {}) do
+    if slot.power and slot.power.name then
+      local pn = string.lower(slot.power.name)
+      if pn:sub(1, 4) == "ra3_" then
+        pn = pn:sub(5)
+      end
+      if pn == want then
+        return slot.bttn
+      end
     end
   end
   return nil

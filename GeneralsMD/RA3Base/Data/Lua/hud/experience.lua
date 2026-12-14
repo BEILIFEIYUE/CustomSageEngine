@@ -126,6 +126,10 @@ function experience.attach(stage, onStore)
   end
   if s.store then
     s.store:on("click", function()
+      local tut = require("hud.tutorial")
+      if tut and tut.isElementDisabled and tut.isElementDisabled("OpenPlayerTechStoreButton") then
+        return
+      end
       if onStore then
         onStore()
       end
@@ -219,6 +223,10 @@ end
 
 function experience.storeButton()
   return s and s.store
+end
+
+function experience.threatMeter()
+  return s and s.threat
 end
 
 return experience

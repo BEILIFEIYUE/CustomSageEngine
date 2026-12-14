@@ -53,6 +53,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/ObjectTypes.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
@@ -5273,6 +5274,7 @@ void ScriptEngine::reset()
 	if (TheScriptConditions) {
 		TheScriptConditions->reset();
 	}
+	RA3Scripts::reset();
 	m_numCounters = 1;
 	m_numAttackInfo = 1;
 	m_numFlags = 1;
@@ -5482,6 +5484,7 @@ void ScriptEngine::newMap()
 		}
 	}
 	m_firstUpdate = true;
+	RA3Scripts::onNewMap();
 
 	m_fade = FADE_MULTIPLY; //default to a fade in from black.
 	m_curFadeFrame = 0;
@@ -5573,22 +5576,26 @@ void ScriptEngine::update()
 	}
 
 	// Evaluate the scripts.
-	for (i=0; i<TheSidesList->getNumSides(); i++) {
-		m_currentPlayer = ThePlayerList->getNthPlayer(i);
-		ScriptList *pSL = TheSidesList->getSideInfo(i)->getScriptList();
-		if (!pSL) continue;
-		executeScripts(pSL->getScript());
-		ScriptGroup *pGroup;
-		for (pGroup = pSL->getScriptGroup(); pGroup; pGroup=pGroup->getNext()) {
-			if (!pGroup->isActive()) {
-				continue; // Don't execute inactive groups.
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts()) {
+		RA3Scripts::update();
+	} else {
+		for (i=0; i<TheSidesList->getNumSides(); i++) {
+			m_currentPlayer = ThePlayerList->getNthPlayer(i);
+			ScriptList *pSL = TheSidesList->getSideInfo(i)->getScriptList();
+			if (!pSL) continue;
+			executeScripts(pSL->getScript());
+			ScriptGroup *pGroup;
+			for (pGroup = pSL->getScriptGroup(); pGroup; pGroup=pGroup->getNext()) {
+				if (!pGroup->isActive()) {
+					continue; // Don't execute inactive groups.
+				}
+				if (pGroup->isSubroutine()) {
+					continue; // Don't execute subroutine groups.
+				}
+				executeScripts(pGroup->getScript());
 			}
-			if (pGroup->isSubroutine()) {
-				continue; // Don't execute subroutine groups.
-			}
-			executeScripts(pGroup->getScript());
+			m_currentPlayer = nullptr;
 		}
-		m_currentPlayer = nullptr;
 	}
 
 	// Reset the entered/exited flag in teams, so the next update sets them
@@ -7226,6 +7233,8 @@ void ScriptEngine::notifyOfCompletedVideo( const AsciiString& completedVideo )
 void ScriptEngine::notifyOfTriggeredSpecialPower( Int playerIndex, const AsciiString& completedPower, ObjectID sourceObj )
 {
 	m_triggeredSpecialPowers[playerIndex].push_back(AsciiStringObjectIDPair(completedPower, sourceObj));
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() && ThePlayerList)
+		RA3Scripts::notifySpecialPowerTriggered(ThePlayerList->getNthPlayer(playerIndex), completedPower, sourceObj);
 }
 
 //-------------------------------------------------------------------------------------------------

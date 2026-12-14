@@ -113,6 +113,7 @@ protected:
 
 protected:
 	Script			*m_firstScript;
+	ScriptGroup	*m_firstChildGroup;
 	AsciiString m_groupName;
 	Bool				m_isGroupActive;
 	Bool				m_isGroupSubroutine;
@@ -140,13 +141,16 @@ public:
 	Bool isSubroutine() const { return m_isGroupSubroutine;}
 	Bool hasWarnings() const { return m_hasWarnings;}
 	ScriptGroup *getNext() const {return m_nextGroup;};
+	ScriptGroup *getFirstChildGroup() const { return m_firstChildGroup; }
 	Script *getScript() {return m_firstScript;};
 
 	void addScript(Script *pScr, Int ndx);
 	void deleteScript(Script *pScr);
+	void addChildGroup(ScriptGroup *pGrp);
 
 	static void WriteGroupDataChunk(DataChunkOutput &chunkWriter, ScriptGroup *pGroup);
 	static Bool ParseGroupDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+	static Bool ParseNestedGroupDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -562,9 +566,13 @@ protected:
 	Parameter *				m_parms[MAX_PARMS];
 	ScriptAction *		m_nextAction;
 	Bool							m_hasWarnings; ///< Runtime flag used by the editor only.
+	AsciiString				m_ra3Name;
+	Bool							m_ra3Enabled;
 
 public:
 	void setActionType(ScriptActionType type);
+	const AsciiString& getRA3Name() const { return m_ra3Name; }
+	Bool isRA3Enabled() const { return m_ra3Enabled; }
 
 public:
 	void setNextAction(ScriptAction *pAct) {m_nextAction = pAct;}
@@ -632,6 +640,8 @@ protected:	// Note - If you add any member vars, you must take them into account
 	Real				m_conditionTime;		///< Amount of time (cum) to evaluate conditions.
 	Real				m_curTime;		///< Amount of time (cum) to evaluate conditions.
 	Int					m_conditionExecutedCount; ///< Number of times conditions evaluated.
+	Bool				m_ra3Sequential;
+	AsciiString	m_ra3SequentialUnit;
 
 public:
 	Script();
@@ -639,6 +649,9 @@ public:
 	Script *duplicate() const;	// note, duplicates just this node, not the full list.
 	Script *duplicateAndQualify(const AsciiString& qualifier,
 			const AsciiString& playerTemplateName, const AsciiString& newPlayerName) const;
+
+	Bool isRA3Sequential() const { return m_ra3Sequential; }
+	const AsciiString& getRA3SequentialUnit() const { return m_ra3SequentialUnit; }
 
 public:
 	void setName(AsciiString name) { m_scriptName = name;}
@@ -995,9 +1008,15 @@ private:
 	Int				m_hasWarnings; ///< Runtime flag used by the editor only.
 	Int				m_customData;  ///< Custom data for cacheing.
 	UnsignedInt m_customFrame; ///< Custom frame count for cacheing.
+	AsciiString m_ra3Name;
+	Bool			m_ra3Enabled;
+	Bool			m_ra3Inverted;
 
 public:
 	void setConditionType(enum ConditionType type);
+	const AsciiString& getRA3Name() const { return m_ra3Name; }
+	Bool isRA3Enabled() const { return m_ra3Enabled; }
+	Bool isRA3Inverted() const { return m_ra3Inverted; }
 
 public:
 	void setNextCondition(Condition *pScr) {m_nextAndCondition = pScr;}

@@ -1,0 +1,123 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3Scripts.h -- Red Alert 3 map chunk loaders, library map script merger,
+// and symbolic WorldBuilder script condition/action engine (Phases T1-T3).
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/AsciiString.h"
+#include "Common/GameType.h"
+
+#include <vector>
+
+class DataChunkInput;
+struct DataChunkInfo;
+class Object;
+class Player;
+class ThingTemplate;
+class UpgradeTemplate;
+
+namespace RA3Scripts
+{
+
+struct NamedCamera
+{
+	AsciiString name;
+	Coord3D lookAt;
+	Real zoom = 1.0f;
+	Real pitch = 1.0f;
+	Real yaw1 = 0.0f;
+	Real yaw2 = 0.0f;
+	Real fovRadians = 0.0f;
+	Real height = 0.0f;
+};
+
+/// Special power availability states set by PLAYER_SPECIAL_POWER_AVAILABILITY
+enum PowerAvailability
+{
+	POWER_AVAIL_AVAILABLE = 0,
+	POWER_AVAIL_DISABLED = 1,
+	POWER_AVAIL_HIDDEN = 2,
+};
+
+/// Reset runtime script execution state (called on ScriptEngine::reset / game exit)
+void reset();
+
+/// Begin a new logical map load (clears map-level cameras, library lists, borders)
+void beginLogicalMapLoad();
+
+/// Finish logical map load (recursively merges LibraryMapLists into TheSidesList)
+void finishLogicalMapLoad();
+
+/// RA3 .map chunk parsers (registered by WorldHeightMap in logicalDataOnly mode)
+Bool ParseTopLevelPlayerScriptsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+Bool ParseLibraryMapListsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+Bool ParseMissionHotSpotsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+Bool ParseNamedCamerasChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+Bool ParseBuildListsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+
+/// Multi-border support (HeightMapData v6 sub-rectangles in heightmap cells)
+void setMapBorders(const std::vector<IRegion2D> &borders);
+void switchMapBorder(Int borderIndex);
+Int activeMapBorderIndex();
+Bool activeMapBorderWorldRegion(Region3D &out);
+
+/// Named cameras (NamedCameras v2)
+const NamedCamera *findNamedCamera(const AsciiString &name);
+
+/// Human impassable area & camera scroll lock checks (HUMAN_IMPASSABLE_AREA, LOCK_CAMERA_SCROLL)
+Bool isPositionHumanImpassable(const Coord3D &pos);
+Bool isCameraScrollLocked();
+
+/// Scripted shader outline on speaking/highlighted objects (NAMED_OUTLINE: RA3Render::OutlineBits 0x40/0x80/0xC0)
+unsigned scriptOutlineOf(const Object *obj);
+
+/// Per-player script tech/build/upgrade/power restrictions (ALLOW_DISALLOW_ONE_BUILDING, ALLOW_DISALLOW_ONE_UPGRADE, PLAYER_SPECIAL_POWER_AVAILABILITY)
+Bool isBuildingAllowedForPlayer(const Player *player, const ThingTemplate *tmpl);
+Bool isUpgradeAllowedForPlayer(const Player *player, const UpgradeTemplate *upg);
+Int specialPowerAvailabilityForPlayer(const Player *player, const char *powerName);
+
+/// Collect all GameObject & UpgradeTemplate names referenced by loaded RA3 scripts (for RA3Game::prepareMap)
+void collectReferencedAssets(std::vector<AsciiString> &outObjects, std::vector<AsciiString> &outUpgrades);
+
+/// Whether the loaded map contains RA3 v4/v6/v3 symbolic scripts
+Bool hasRA3Scripts();
+
+/// Scripted victory/defeat state ("victory", "defeat", or nullptr while mission is active)
+const char *scriptVictoryResult();
+
+/// Per-newMap and per-frame RA3 script engine hooks (called from ScriptEngine::newMap / ScriptEngine::update)
+void onNewMap();
+void update();
+
+/// Event notifications from game logic / commands / UI
+void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID);
+void notifyObjectKilled(Object *victim, Object *killer);
+void notifyObjectReplaced(Object *oldObj, Object *newObj);
+void notifyAudioPlayed(const AsciiString &eventName);
+void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3D *targetPos);
+void notifyHotSpotActivated(const AsciiString &id);
+
+/// Audit summary of loaded scripts (sides, groups, scripts, conditions, actions, libraries, triggers, cameras)
+void reportLoadedScripts();
+
+} // namespace RA3Scripts

@@ -318,6 +318,10 @@ function ui.sound(name)
 	return apt.sound(name)
 end
 
+function ui.stopSound(name)
+	return apt.stopSound(name)
+end
+
 -- --- input -----------------------------------------------------------------------------------------
 
 ui.input = {}

@@ -17,7 +17,7 @@ require("main")
 local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
 local skirmish = require("shell.skirmish")
-local loading = require("shell.loading")
+local engagingload = require("shell.engagingload")
 local postgame = require("shell.postgame")
 local endgame = require("hud.endgame")
 
@@ -192,14 +192,14 @@ local steps = {
     end, function()
       return "at slot " .. slot
     end },
-  { "BEGIN: the load screen, twelve rows", 60000, function()
+  { "BEGIN: the EngagingContent load screen, twelve players loading", 60000, function()
       if not begun and game.mode() == "shell" then
         begun = click(skirmish.ui().play.content)
         return false
       end
-      return shell.current() == "loading" and #loading.rows() == PLAYERS
+      return shell.current() == "engagingload" and #engagingload.rows() == PLAYERS
     end, function()
-      return tostring(shell.current()) .. ", " .. #loading.rows() .. " rows"
+      return tostring(shell.current()) .. ", " .. #engagingload.rows() .. " rows"
     end },
   { "the game: twelve players, the in-game interface", 180000, function()
       return game.mode() == "game" and #playing() == PLAYERS and ui.screen("tacticalhud") ~= nil

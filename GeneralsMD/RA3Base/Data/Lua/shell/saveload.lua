@@ -23,6 +23,7 @@
 
 local ui = require("ui")
 local button = require("cafe.button")
+local checkbox = require("cafe.checkbox")
 local listbox = require("cafe.listbox")
 local scrollbar = require("cafe.scrollbar")
 local textinput = require("cafe.textinput")
@@ -34,7 +35,7 @@ local SCREEN = "feg_m_saveloadmenu"
 local COLUMNS = { { width = 300 }, { width = 314 }, { width = 110 }, { width = 76, right = 26 } }
 local FONT = 14
 local ENTRY_HEIGHT = 20
-local ENTRIES = { load = 19, save = 17 }
+local ENTRIES = { load = 19, save = 17, campaign_load = 22 }
 
 local s = nil
 
@@ -62,6 +63,24 @@ end
 -- the files, the newest first (the last game's at the top); only Red Alert 3's (their maps here: the folder is the one
 -- Zero Hour keeps its replays in too)
 local function readFiles()
+  if s and s.mode == "campaign_load" then
+    local files = {}
+    for _, cs in ipairs((game.campaignSaves and game.campaignSaves()) or {}) do
+      files[#files + 1] = {
+        file = cs.id or cs.name,
+        name = cs.name,
+        map = cs.missionName or "",
+        mapName = cs.missionName or "",
+        time = cs.time or "",
+        date = cs.date or "",
+        faction = cs.faction,
+        mission = cs.mission,
+        difficulty = cs.difficulty,
+        playable = true,
+      }
+    end
+    return files
+  end
   local files = {}
   for _, r in ipairs(game.replays()) do
     if r.playable then
@@ -84,6 +103,9 @@ local function readFiles()
 end
 
 local function shownName(r)
+  if r.name and r.name ~= "" then
+    return r.name
+  end
   return r.last and text("GUI:LastReplay") or r.file
 end
 
@@ -102,7 +124,7 @@ local function updateButtons()
     s.delete:enable(r ~= nil and not (s.mode == "save" and r.last))
   end
   if s.action then
-    if s.mode == "load" then
+    if s.mode == "load" or s.mode == "campaign_load" then
       s.action:enable(r ~= nil and r.playable)
     else
       s.action:enable(s.field ~= nil and #s.field:text() > 0)
@@ -145,6 +167,29 @@ local function load()
   if not (r and r.playable) then
     return
   end
+  if s.mode == "campaign_load" then
+    local shell = require("shell.shell")
+    if shell.busy() then
+      return
+    end
+    if game.setCampaignState then
+      game.setCampaignState({
+        faction = r.faction,
+        mission = r.mission,
+        difficulty = r.difficulty,
+        hasContinue = true,
+      })
+    end
+    messagebox.close()
+    shell.go("missionbriefing", {
+      faction = r.faction,
+      mission = r.mission,
+      difficulty = r.difficulty,
+      playIntro = false,
+      from = "saveload",
+    })
+    return
+  end
   local ok, why = game.playReplay(r.file)
   if not ok then
     messagebox.show { title = "APT:ERRORLOADINGREPLAY", text = tostring(why), buttons = { { "APT:OK" } } }
@@ -182,7 +227,13 @@ local function delete()
   end
   messagebox.show { title = "APT:DELETE", text = "APT:DELETEGAMECONFIRMATION", buttons = {
     { "APT:YES", function()
-        local ok, why = game.deleteReplay(r.file)
+        local ok, why
+        if s and s.mode == "campaign_load" then
+          ok = game.deleteCampaignSave and game.deleteCampaignSave(r.file)
+          why = "campaign save delete failed"
+        else
+          ok, why = game.deleteReplay(r.file)
+        end
         if not ok then
           print("saveload: " .. r.file .. " not deleted: " .. tostring(why))
         end
@@ -206,10 +257,25 @@ end
 
 function saveload.onShow(screen, args)
   args = args or {}
-  s = { screen = screen, mode = args.mode == "save" and "save" or "load", from = args.from }
+  local mode = "load"
+  if args.mode == "save" then
+    mode = "save"
+  elseif args.mode == "campaign_load" then
+    mode = "campaign_load"
+  end
+  s = { screen = screen, mode = mode, from = args.from }
   s.from = s.from or (s.mode == "save" and "postgame" or "main")
-  setTitle(s.mode == "save" and "APT:HEADERSAVEREPLAY" or "APT:HEADERLOADREPLAY")
-  hide(screen:child("addCommentaryPanel"))
+  setTitle(s.mode == "save" and "APT:HEADERSAVEREPLAY"
+           or (s.mode == "campaign_load" and "APT:HEADERLOADGAME" or "APT:HEADERLOADREPLAY"))
+  local commentaryPanel = screen:child("addCommentaryPanel")
+  if commentaryPanel then
+    commentaryPanel.visible = s.mode == "load"
+    if s.mode == "load" then
+      s.commentary = checkbox.new(commentaryPanel:child("addCommentaryCheckbox"), nil, {
+        label = text("APT:ADDCOMMENTARYTOREPLAY") .. "&DropShadow",
+      })
+    end
+  end
   local bottom = screen:child("SaveBottomImg")
   if bottom then
     bottom.visible = s.mode == "save"
@@ -297,11 +363,13 @@ function saveload.state()
   local sel = s.list and s.list:selected()
   local index = sel and sel - offset()
   return { mode = s.mode, files = files, selected = (index and index >= 1) and index or nil,
-           name = s.field and s.field:text(), saved = s.saved }
+           name = s.field and s.field:text(), saved = s.saved,
+           commentary = s.commentary and s.commentary:checked() or false }
 end
 
 function saveload.ui()
-  return s and { list = s.list, field = s.field, back = s.back, delete = s.delete, action = s.action }
+  return s and { list = s.list, field = s.field, back = s.back, delete = s.delete, action = s.action,
+                 commentary = s.commentary }
 end
 
 -- a file chosen as a click on its entry does

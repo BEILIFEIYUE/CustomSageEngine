@@ -21,8 +21,10 @@ local Field = {}
 Field.__index = Field
 
 local SYMBOL = "std_mousetextinputfield:std_mouseTextInputFieldSymbol"
-local LEFT, RIGHT = 28, 9.5		-- the background's left part ends there; its right part is that wide
+local LEFT, RIGHT = 9.5, 9.5		-- BGImgLeft and BGImgRight unscaled widths (std_mouseTextInputField::setWidth)
 local DEFAULT_WIDTH = 200
+local TEXT_FONT, TEXT_HEIGHT = "Lucida Sans", 16
+local COLOR_FOCUSED, COLOR_UNFOCUSED, COLOR_DISABLED = 0xEBEBEB, 0x707070, 0xB6B6B6
 local CARET = "|"
 
 -- the character a key types (nil: none)
@@ -34,11 +36,15 @@ local function typed(name, shift, caps)
   if #name == 1 and name:match("%d") and not shift then
     return name
   end
+  local numpadDigit = name:match("^NUMPAD(%d)$")
+  if numpadDigit then
+    return numpadDigit
+  end
   if name == "SPACE" then
     return " "
-  elseif name == "MINUS" then
+  elseif name == "MINUS" or name == "NUMPADMINUS" then
     return shift and "_" or "-"
-  elseif name == "PERIOD" and not shift then
+  elseif (name == "PERIOD" or name == "NUMPADPERIOD") and not shift then
     return "."
   end
   return nil
@@ -52,7 +58,10 @@ function textinput.new(holder, options)
     return nil, "no holder"
   end
   options = options or {}
-  local content, why = holder:attach(SYMBOL, "field")
+  local content, why = (holder:child("TextFieldMC") and holder) or nil, nil
+  if not content then
+    content, why = holder:attach(SYMBOL, "field")
+  end
   if not content then
     return nil, why
   end
@@ -66,15 +75,23 @@ function textinput.new(holder, options)
     onEnter = options.onEnter,
     onChange = options.onChange,
   }, Field)
-  f:size(options.width or tonumber(p.m_width) or DEFAULT_WIDTH)
   f.data = content:find("TextFieldMC.dataTF")
+  if f.data and f.data.kind == "text" then
+    f.data.font = TEXT_FONT
+    f.data.fontHeight = TEXT_HEIGHT
+    f.data.x = 6
+    f.data.y = 4
+  end
+  f:size(options.width or tonumber(p.m_width) or DEFAULT_WIDTH)
   local hit = content:child("hitRegion")
   if hit then
-    hit:on("click", function()
+    local function focusField()
       if f.enabled then
         f:focus(true)
       end
-    end)
+    end
+    hit:on("press", focusField)
+    hit:on("click", focusField)
   end
   -- (a press elsewhere takes the focus away)
   f.watch = ui.watchPress(function(obj)
@@ -93,25 +110,37 @@ function textinput.new(holder, options)
   return f
 end
 
--- the background to the width; the hit region over it
+local function unscaledWidth(obj, fallback)
+  if not obj or not obj.alive then
+    return fallback
+  end
+  local x0, _, x1 = obj:localBounds()
+  local sx = obj.scaleX
+  return x0 and ((x1 - x0) / (sx ~= 0 and sx or 1)) or fallback
+end
+
+-- the background to the width; the hit region over it (matching std_mouseTextInputField::setWidth)
 function Field:size(width)
   local tf = self.content:child("TextFieldMC")
+  local left = tf and tf:child("BGImgLeft")
   local middle = tf and tf:child("BGImgMiddle")
   local right = tf and tf:child("BGImgRight")
+  local leftW = unscaledWidth(left, LEFT)
+  local rightW = unscaledWidth(right, RIGHT)
   if middle then
-    local x0, _, x1 = middle:localBounds()
-    local w = x0 and (x1 - x0) / (middle.scaleX ~= 0 and middle.scaleX or 1) or 31
+    middle.x = leftW
+    local w = unscaledWidth(middle, 31)
     if w > 0 then
-      middle.scaleX = math.max(0, width - LEFT - RIGHT) / w
+      middle.scaleX = math.max(0, width - leftW - rightW) / w
     end
   end
   if right then
-    right.x = width - RIGHT
+    right.x = width - rightW
   end
   local hit = self.content:child("hitRegion")
   if hit then
-    local x0, _, x1 = hit:localBounds()
-    local w = x0 and (x1 - x0) / (hit.scaleX ~= 0 and hit.scaleX or 1) or 85
+    hit.x = 0
+    local w = unscaledWidth(hit, 85)
     if w > 0 then
       hit.scaleX = width / w
     end
@@ -125,6 +154,9 @@ function Field:show()
   end
   self.content:gotoAndStop(not self.enabled and "_disable" or (self.focused and "_highlight" or "_unhighlight"))
   if self.data and self.data.alive then
+    self.data.font = TEXT_FONT
+    self.data.fontHeight = TEXT_HEIGHT
+    self.data.textColor = not self.enabled and COLOR_DISABLED or (self.focused and COLOR_FOCUSED or COLOR_UNFOCUSED)
     self.data.text = self.value .. (self.focused and CARET or "")
   end
 end
@@ -165,7 +197,7 @@ function Field:key(name, down, repeated, shift, caps)
   if name == "ESC" then
     self:focus(false)
     return true
-  elseif name == "ENTER" then
+  elseif name == "ENTER" or name == "NUMPADENTER" then
     if self.onEnter then
       self.onEnter(self)
     end

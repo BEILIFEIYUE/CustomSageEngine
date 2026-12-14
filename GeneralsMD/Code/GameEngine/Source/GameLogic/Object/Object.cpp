@@ -68,6 +68,7 @@
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Scripts.h"
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
@@ -92,6 +93,7 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"	// OpenCNC (rules 4, E178 12-06, MCB1-5: ra3TurnedTo)
 #include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3Construction.h"	// (S-A3c: RA3StructureUnpackUpdate::ra3NoteDisabled)
@@ -4334,6 +4336,16 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		}
 	}
 
+	// OpenCNC (Red Alert 3): WorldBuilder initial stance (0=GUARD, 1=AGGRESSIVE, 2=HOLD_POSITION, 3=HOLD_FIRE)
+	valInt = properties->getInt(NAMEKEY("objectInitialStance"), &exists);
+	if (exists && valInt >= 0 && valInt < AIUpdateInterface::RA3_STANCE_COUNT)
+	{
+		if (RA3StancesBehavior *sb = RA3StancesBehavior::of(this))
+			sb->setStance(valInt);
+		if (AIUpdateInterface *ai = getAIUpdateInterface())
+			ai->setRA3Stance(valInt);
+	}
+
 	// set recruitable
 	valBool = properties->getBool(TheKey_objectRecruitableAI, &exists);
 	if (exists) {
@@ -4435,6 +4447,39 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 
 		++upgradeNum;
 	} while (!valStr.isEmpty());
+
+	// OpenCNC (Red Alert 3): space-separated objectUpgradesList from map dictionary
+	valStr = properties->getAsciiString(NAMEKEY("objectUpgradesList"), &exists);
+	if (exists && !valStr.isEmpty())
+	{
+		const char *p = valStr.str();
+		while (*p)
+		{
+			while (*p == ' ' || *p == '\t' || *p == ',' || *p == ';')
+				++p;
+			const char *start = p;
+			while (*p && *p != ' ' && *p != '\t' && *p != ',' && *p != ';')
+				++p;
+			if (p > start)
+			{
+				std::string tok(start, static_cast<size_t>(p - start));
+				const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(AsciiString(tok.c_str()));
+				if (!ut && tok.rfind("RA3_", 0) != 0)
+					ut = TheUpgradeCenter->findUpgrade(AsciiString(("RA3_" + tok).c_str()));
+				if (ut)
+					giveUpgrade(ut);
+				if (m_experienceTracker && m_experienceTracker->isTrainable())
+				{
+					if (tok.find("HEROIC") != std::string::npos)
+						m_experienceTracker->setVeterancyLevel(LEVEL_HEROIC);
+					else if (tok.find("ELITE") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_ELITE)
+						m_experienceTracker->setVeterancyLevel(LEVEL_ELITE);
+					else if (tok.find("VETERAN") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_VETERAN)
+						m_experienceTracker->setVeterancyLevel(LEVEL_VETERAN);
+				}
+			}
+		}
+	}
 
 	updateDrawableValuesFromMapProperties( getDrawable(), properties );
 }
@@ -5517,6 +5562,11 @@ void Object::onDie( DamageInfo *damageInfo )
 	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): lost
 	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
 		TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
+	if (TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
+	{
+		Object *killer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
+		RA3Scripts::notifyObjectKilled(this, killer);
+	}
 
 	// FIRST, call our die modules.
 	for (BehaviorModule** d = m_behaviors; *d; ++d)

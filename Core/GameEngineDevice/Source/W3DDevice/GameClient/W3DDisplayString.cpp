@@ -411,3 +411,9 @@ void W3DDisplayString::setWordWrapCentered( Bool isCentered )
 	 if( m_textRenderer.Set_Word_Wrap_Centered(isCentered) )
 		notifyTextChanged();
 }
+
+void W3DDisplayString::setAlignLineStart( Bool align )
+{
+	if( m_textRenderer.Set_Align_Line_Start(align != FALSE) )
+		notifyTextChanged();
+}

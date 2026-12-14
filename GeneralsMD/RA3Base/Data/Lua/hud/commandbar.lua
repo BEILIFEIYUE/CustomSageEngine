@@ -184,20 +184,48 @@ local function subTabHelp(page)
   return spec
 end
 
+local TAB_ELEMENTS = {
+  [0] = "selectionrefinementtab",
+  "mainstructurestab",
+  "otherstructurestab",
+  "infantrytab",
+  "vehicletab",
+  "aircrafttab",
+  "watercrafttab",
+}
+
+local function tabDisabledByTutorial(k)
+  local tut = require("hud.tutorial")
+  return tut ~= nil and tut.isElementDisabled ~= nil and TAB_ELEMENTS[k] ~= nil and tut.isElementDisabled(TAB_ELEMENTS[k])
+end
+
+local function buildDisabledByTutorial(name)
+  local tut = require("hud.tutorial")
+  return tut ~= nil and tut.isBuildDisabled ~= nil and tut.isBuildDisabled(name)
+end
+
+local function tabSelectable(k)
+  if not s or not s.pages[k] or tabDisabledByTutorial(k) then
+    return false
+  end
+  if k == 0 then
+    return s.chosen ~= nil and #s.chosen > 0
+  end
+  return #s.pages[k].producers > 0
+end
+
 local function refreshTabs()
   for k = 0, 6 do
     local page = s.pages[k]
     local tab = page.tab
     if tab and tab.alive then
       local want
-      if k == s.selected then
-        want = "_selected"
-      elseif k == 0 and s.chosen and #s.chosen > 0 then   -- (E227 12-11, UI-2: issue 8, Q8(2)) the selection's page: one selected
-        want = "_up"
-      elseif k ~= 0 and #page.producers > 0 then
-        want = "_up"
-      else
+      if not tabSelectable(k) then
         want = "_disabled"
+      elseif k == s.selected then
+        want = "_selected"
+      else
+        want = "_up"
       end
       setState(tab, s.tabStates, k, want, want == "_up")
       icons(tab, PAGES[k].icon)
@@ -207,10 +235,10 @@ local function refreshTabs()
 end
 
 function bar.select(k)
-  if not s or not s.pages[k] then
+  if not tabSelectable(k) then
     return false
   end
-  local old = s.pages[s.selected]
+  local old = s.selected ~= nil and s.pages[s.selected] or nil
   if old and old.stage and old.stage.alive then
     old.stage.visible = false
   end
@@ -221,6 +249,23 @@ function bar.select(k)
   end
   refreshTabs()
   return true
+end
+
+local function reconcileSelectedTab()
+  if s.selected ~= nil and tabSelectable(s.selected) then
+    return
+  end
+  local old = s.selected ~= nil and s.pages[s.selected] or nil
+  if old and old.stage and old.stage.alive then
+    old.stage.visible = false
+  end
+  s.selected = nil
+  for k = 1, 6 do
+    if tabSelectable(k) then
+      bar.select(k)
+      return
+    end
+  end
 end
 
 function bar.selected()
@@ -713,7 +758,8 @@ local function showButton(slot, cmd, m)
     return
   end
   slot.cmd, slot.making = cmd, m
-  local enabled = cmd.available or m ~= nil
+  local tutBlocked = buildDisabledByTutorial(cmd.name)
+  local enabled = not tutBlocked and (cmd.available or m ~= nil)
   -- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 13, Q13 / Q14 E3) a building being built: grey (its disabledImage) under
   -- its clock, as the original's (Q13: the part the clock has not reached grey; the yard's other buttons grey too); held, or built
   -- and waiting: as before (Q14: held, in colour). Grey, it still takes the clicks (clickDisabled); only when RA3Apt honours that
@@ -958,6 +1004,23 @@ function bar.button(name)
     end
   end
   return nil
+end
+
+function bar.buttonByNormalized(normName)
+  if not normName or normName == "" then
+    return nil
+  end
+  local want = string.lower(normName)
+  if want:sub(1, 4) == "ra3_" then
+    want = want:sub(5)
+  end
+  return bar.findButton(function(cmd)
+    local cn = string.lower(cmd.name or "")
+    if cn:sub(1, 4) == "ra3_" then
+      cn = cn:sub(5)
+    end
+    return cn == want
+  end)
 end
 
 -- --- placing a building ----------------------------------------------------------------------------
@@ -1235,7 +1298,7 @@ function bar.click(slot, right)
   local cmd, m = slot.cmd, slot.making
   local page = s and s.pages[s.selected]
   local id = page and page.current
-  if not cmd or not id then
+  if not cmd or not id or buildDisabledByTutorial(cmd.name) then
     return
   end
   -- (E227 12-11, UI-2: issue 13) a grey button's click (clickDisabled): only for what it is making (a building being built: held,
@@ -1318,7 +1381,7 @@ end
 -- stage: TacticalHUDMainCommandBar loaded; skin(obj): the faction's frames for what is loaded into it
 function bar.attach(stage, skin)
   bar.detach()
-  s = { root = stage, skin = skin or function() end, tabs = stage:child("tabs"), selected = 1, tabStates = {},
+  s = { root = stage, skin = skin or function() end, tabs = stage:child("tabs"), selected = nil, tabStates = {},
         tabFlash = {}, pages = {}, since = PRODUCERS_EVERY, queuesOf = {}, primary = {} }
   for k = 0, 6 do
     local page = { stage = stage:child(PAGES[k].name), producers = {}, views = {}, subTabs = {}, subTabStates = {},
@@ -1362,7 +1425,7 @@ function bar.attach(stage, skin)
       end)
     end
   end
-  bar.select(1)
+  refreshTabs()
 end
 
 function bar.detach()
@@ -1390,6 +1453,7 @@ function bar.update(ms)
   followSelection()
   s.chosen = chosenNow()   -- (E227 12-11, UI-2: issue 8)
   s.ready = readyToPlace()
+  reconcileSelectedTab()
   refreshTabs()
   refreshPage()
   -- placing: only while it is still built and waiting; (R10.12) the ghost and the grid again where the mouse was last

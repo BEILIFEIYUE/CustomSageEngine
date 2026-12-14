@@ -67,6 +67,7 @@
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -3349,6 +3350,11 @@ static unsigned outlineOf(const Drawable *draw)
 		const Mouse::MouseCursor cursor = TheMouse->getMouseCursor();
 		if (cursor == Mouse::ATTACK_OBJECT || cursor == Mouse::FORCE_ATTACK_OBJECT || cursor == Mouse::OUTRANGE)
 			return RA3Render::OUTLINE_ATTACK;
+		if (!self->isSelected() && obj && RA3Scripts::hasRA3Scripts())
+		{
+			if (const unsigned scripted = RA3Scripts::scriptOutlineOf(obj))
+				return scripted;
+		}
 		// (E231 12-12, UI-4: the playtest 12-09 issue 3, Q3 E3) one's own and, unless GGC_RA3_OUTLINE_NEUTRAL_OLD=1, a neutral one
 		// (civilian and tech buildings, ore nodes) to select: white (RA3UIData::hoverOutlined)
 		if (obj && RA3UIData::hoverOutlined(obj))
@@ -3360,7 +3366,14 @@ static unsigned outlineOf(const Drawable *draw)
 		    cursor == Mouse::RESUME_CONSTRUCTION || cursor == Mouse::DOCK || cursor == Mouse::HACK)
 			return RA3Render::OUTLINE_HOVER;
 	}
-	return self->isSelected() ? RA3Render::OUTLINE_SELECTED : RA3Render::OUTLINE_NONE;
+	if (self->isSelected())
+		return RA3Render::OUTLINE_SELECTED;
+	if (obj && RA3Scripts::hasRA3Scripts())
+	{
+		if (const unsigned scripted = RA3Scripts::scriptOutlineOf(obj))
+			return scripted;
+	}
+	return RA3Render::OUTLINE_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------

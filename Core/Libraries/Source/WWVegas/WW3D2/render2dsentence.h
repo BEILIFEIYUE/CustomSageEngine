@@ -57,6 +57,7 @@ class FontCharsClassCharDataStruct
 public:
 	WCHAR				Value;
 	short				Width;
+	short				LeftBearing;
 	uint8 *			Buffer;
 };
 
@@ -105,6 +106,7 @@ public:
 	int	Get_Char_Height()			{ return CharHeight; }
 	int	Get_Char_Width( WCHAR ch );
 	int	Get_Char_Spacing( WCHAR ch );
+	int	Get_Char_Left_Bearing( WCHAR ch );
 
 	int Get_Extra_Overlap() {return PixelOverlap;}
 
@@ -183,6 +185,10 @@ public:
 																										return true;}
 	void Set_Hot_Key_Parse( bool parseHotKey ){ ParseHotKey = parseHotKey; }
 	void Set_Use_Hard_Word_Wrap( bool useHardWrap){ useHardWordWrap = useHardWrap;	}
+	bool Set_Align_Line_Start( bool align )			{ if (AlignLineStart == align)
+																											return false;
+																										AlignLineStart = align;
+																										return true; }
 	//
 	// Clipping support
 	//
@@ -281,6 +287,7 @@ private:
 	bool												IsClippedEnabled;
 	bool												ParseHotKey;
 	bool												useHardWordWrap;
+	bool												AlignLineStart;
 
 	uint16 *										LockedPtr;
 	int													LockedStride;

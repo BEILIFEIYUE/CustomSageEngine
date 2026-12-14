@@ -27,6 +27,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/VideoPlayer.h"
 
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -39,6 +40,8 @@ Bool g_haveFrame = FALSE;
 std::string g_name;
 std::string g_sound;
 AudioHandle g_soundHandle = 0;
+std::chrono::steady_clock::time_point g_startTime;
+double g_endSeconds = 0.0;
 
 void playSound()
 {
@@ -79,6 +82,8 @@ Bool play(const char *name, const char *sound)
 		return FALSE;
 	}
 	g_name = name;
+	g_startTime = std::chrono::steady_clock::now();
+	g_endSeconds = 0.0;
 	fprintf(stderr, "[ra3movie] %s: %d x %d, %d frames\n", name, g_stream->width(), g_stream->height(),
 	        g_stream->frameCount());
 	return TRUE;
@@ -108,6 +113,7 @@ void stop()
 	g_buffer = nullptr;
 	g_ended = FALSE;
 	g_haveFrame = FALSE;
+	g_endSeconds = 0.0;
 }
 
 Bool shown()
@@ -118,6 +124,25 @@ Bool shown()
 Bool ended()
 {
 	return g_ended;
+}
+
+Int frame()
+{
+	return g_stream ? g_stream->frameIndex() : 0;
+}
+
+Int frameCount()
+{
+	return g_stream ? g_stream->frameCount() : 0;
+}
+
+double seconds()
+{
+	if (!g_buffer)
+		return 0.0;
+	if (g_ended)
+		return g_endSeconds;
+	return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_startTime).count();
 }
 
 void update()
@@ -133,12 +158,16 @@ void update()
 	const Int count = g_stream->frameCount();
 	if (count > 0 && g_stream->frameIndex() + 1 >= count)
 	{
+		g_endSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_startTime).count();
 		g_ended = TRUE;
 		return;
 	}
 	g_stream->frameNext();
 	if (count <= 0 && g_stream->frameIndex() == 0)
+	{
+		g_endSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_startTime).count();
 		g_ended = TRUE;
+	}
 }
 
 void draw(Int x0, Int y0, Int x1, Int y1)
