@@ -18,6 +18,7 @@ local shell = {}
 
 local SCREENS = {
   main = { screen = "feg_m_mainmenu3d", module = "shell.mainmenu" },
+  tutorial = { screen = "feg_m_tutorialmenu", module = "shell.tutorial" },
   skirmish = { screen = "fes_m_skirmishgamesetup", module = "shell.skirmish" },
   options = { screen = "feg_m_optionssettings", module = "shell.options" },
   postgame = { screen = "fem_m_postgameroundup", module = "shell.postgame" },

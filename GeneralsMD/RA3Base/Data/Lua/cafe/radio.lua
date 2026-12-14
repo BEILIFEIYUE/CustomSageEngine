@@ -30,14 +30,19 @@ local function show(b)
   if not content.alive then
     return
   end
-  local mark = content:child("checkBoxMC")
   if b.enabled then
-    content:gotoAndPlay(b.over and "_unselectedRollover" or "_unselected")
+    content:gotoAndPlay(b.over and (b.checked and "_selectedRollover" or "_unselectedRollover")
+                        or (b.checked and "_selected" or "_unselected"))
+    if not content:child("checkBoxMC") then
+      content:gotoAndPlay(b.over and "_unselectedRollover" or "_unselected")
+    end
+    local mark = content:child("checkBoxMC")
     if mark then
       mark:gotoAndPlay(b.checked and "_checked" or "_unChecked")
     end
   else
     content:gotoAndPlay("_disable")
+    local mark = content:child("checkBoxMC")
     if mark then
       mark:gotoAndPlay(b.checked and "_disabledChecked" or "_disabledUnChecked")
     end

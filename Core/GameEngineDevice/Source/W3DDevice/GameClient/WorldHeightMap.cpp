@@ -43,6 +43,7 @@
 #include "Common/WellKnownKeys.h"
 
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/SidesList.h"
 
 #include "W3DDevice/GameClient/WorldHeightMap.h"
@@ -507,6 +508,7 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 	DataChunkInput file( pStrm );
 
 	if (logicalDataOnly) {
+		RA3Scripts::beginLogicalMapLoad();
 		file.registerParser( "HeightMapData", AsciiString::TheEmptyString, ParseSizeOnlyInChunk );
 		file.registerParser( "WorldInfo", AsciiString::TheEmptyString, ParseWorldDictDataChunk );
 		file.registerParser( "ObjectsList", AsciiString::TheEmptyString, ParseObjectsDataChunk );
@@ -515,9 +517,16 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		PolygonTrigger::deleteTriggers(); // just in case.
 		TheSidesList->emptySides();
 		file.registerParser("SidesList", AsciiString::TheEmptyString,	SidesList::ParseSidesDataChunk );
-		// OpenCNC: Red Alert 3 keeps the teams and the water areas in chunks of their own
+		// OpenCNC: Red Alert 3 keeps the teams, trigger areas, scripts, libraries, objectives, hotspots, cameras and water areas in top-level chunks
 		file.registerParser("Teams", AsciiString::TheEmptyString, SidesList::ParseTeamsListDataChunk );
 		file.registerParser("StandingWaterAreas", AsciiString::TheEmptyString, PolygonTrigger::ParseStandingWaterAreasDataChunk );
+		file.registerParser("TriggerAreas", AsciiString::TheEmptyString, PolygonTrigger::ParseTriggerAreasDataChunk );
+		file.registerParser("PlayerScriptsList", AsciiString::TheEmptyString, RA3Scripts::ParseTopLevelPlayerScriptsChunk );
+		file.registerParser("LibraryMapLists", AsciiString::TheEmptyString, RA3Scripts::ParseLibraryMapListsChunk );
+		file.registerParser("MissionObjectives", AsciiString::TheEmptyString, RA3Scripts::ParseMissionObjectivesChunk );
+		file.registerParser("MissionHotSpots", AsciiString::TheEmptyString, RA3Scripts::ParseMissionHotSpotsChunk );
+		file.registerParser("NamedCameras", AsciiString::TheEmptyString, RA3Scripts::ParseNamedCamerasChunk );
+		file.registerParser("BuildLists", AsciiString::TheEmptyString, RA3Scripts::ParseBuildListsChunk );
 	}	else {
 		file.registerParser( "HeightMapData", AsciiString::TheEmptyString, ParseHeightMapDataChunk );
 		file.registerParser( "BlendTileData", AsciiString::TheEmptyString, ParseBlendTileDataChunk );
@@ -537,6 +546,9 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 	if (!file.parse(this)) {
 
 		throw(ERROR_CORRUPT_FILE_FORMAT);
+	}
+	if (logicalDataOnly) {
+		RA3Scripts::finishLogicalMapLoad();
 	}
 	// patch bad maps.
 	if (!logicalDataOnly) {
@@ -1024,21 +1036,32 @@ static Bool isValidHeightDataSize(DataChunkInput &file, Int dataSize, Int width,
 }
 
 /// the in-game boundaries: (x, y) pairs; Red Alert 3 (version 6) writes a corner before each
-static void readBoundaries(DataChunkInput &file, Int version, std::vector<ICoord2D> &boundaries)
+static void readBoundaries(DataChunkInput &file, Int version, std::vector<ICoord2D> &boundaries,
+                           std::vector<IRegion2D> *ra3Regions = nullptr)
 {
 	Int numBorders = file.readInt();
 	if (numBorders < 0 || (UnsignedInt)numBorders * (version >= K_HEIGHT_MAP_VERSION_6 ? 16 : 8) > file.getChunkDataSizeLeft())
 		throw ERROR_CORRUPT_FILE_FORMAT;
 	boundaries.resize(numBorders);
+	if (ra3Regions)
+		ra3Regions->resize(numBorders);
 	for (int i = 0; i < numBorders; ++i) {
 		Int cornerX = 0, cornerY = 0;
 		if (version >= K_HEIGHT_MAP_VERSION_6) {
 			cornerX = file.readInt();
 			cornerY = file.readInt();
 		}
+		const Int maxX = file.readInt();
+		const Int maxY = file.readInt();
 		// the engine's boundaries start at the origin; a corner elsewhere keeps the size
-		boundaries[i].x = file.readInt() - cornerX;
-		boundaries[i].y = file.readInt() - cornerY;
+		boundaries[i].x = maxX - cornerX;
+		boundaries[i].y = maxY - cornerY;
+		if (ra3Regions) {
+			(*ra3Regions)[i].lo.x = cornerX;
+			(*ra3Regions)[i].lo.y = cornerY;
+			(*ra3Regions)[i].hi.x = maxX;
+			(*ra3Regions)[i].hi.y = maxY;
+		}
 	}
 }
 
@@ -1183,7 +1206,9 @@ Bool WorldHeightMap::ParseSizeOnly(DataChunkInput &file, DataChunkInfo *info, vo
 	}
 
 	if (info->version >= K_HEIGHT_MAP_VERSION_4) {
-		readBoundaries(file, info->version, m_boundaries);
+		std::vector<IRegion2D> ra3Regions;
+		readBoundaries(file, info->version, m_boundaries, &ra3Regions);
+		RA3Scripts::setMapBorders(ra3Regions);
 	} else {
 		m_boundaries.resize(1);
 		m_boundaries[0].x = m_width - 2 * m_borderSize;

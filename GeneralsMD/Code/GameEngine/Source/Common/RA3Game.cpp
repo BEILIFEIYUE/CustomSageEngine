@@ -22,6 +22,7 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/RA3Game.h"
+#include "Common/RA3Tutorial.h"
 
 #include "Common/ActionManager.h"
 #include "Common/ArchiveFileSystem.h"
@@ -73,6 +74,7 @@
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3BridgeView.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/SageFsm.h"	// (E47) expect <unit> fsm
 #include "GameLogic/Damage.h"
@@ -5939,7 +5941,7 @@ void RA3Game::importAudio()
 	}
 	std::string ini;
 	unsigned events = 0, kept = 0, empty = 0;
-	for (const char *type : {"AudioEvent", "Multisound", "AmbientStream"})
+	for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
 		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
 		{
 			if (TheAudio->findAudioEventInfo(a->instanceName()))
@@ -6059,6 +6061,35 @@ void RA3Game::loadMapAssets(const AsciiString &mapName)
 	else
 		folder = mapName;
 	TheSageAssetManager->loadMapStreams(folder);
+	// OpenCNC (T1): register any map-local audio/dialog/music events from the map stream (e.g. tutorial MT01_*..MT06_* voiceovers)
+	if (TheAudio)
+	{
+		std::string mapAudioIni;
+		unsigned added = 0;
+		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+			for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
+			{
+				if (TheAudio->findAudioEventInfo(a->instanceName()))
+					continue;
+				const std::string block = Sage::audioEventIni(*a);
+				if (block.empty())
+					continue;
+				mapAudioIni += block;
+				++added;
+			}
+		if (!mapAudioIni.empty())
+		{
+			try
+			{
+				loadIni("RA3:mapaudio", mapAudioIni);
+				say("map audio: %u events imported from %s", added, folder.str());
+			}
+			catch (...)
+			{
+				say("map audio: the engine did not accept %u events from %s", added, folder.str());
+			}
+		}
+	}
 }
 
 void RA3Game::prepareMap(const AsciiString &mapName)
@@ -6262,6 +6293,51 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 				++ok;
 		if (!later.empty())
 			fprintf(stderr, "[ra3squeeze] the magnetic singularity's arms: %u of %u imported\n", ok, (unsigned)later.size());
+	}
+	// OpenCNC (T1): in single-player/tutorial games (where multiplayer CRC template-ID numbering does not apply),
+	// import any extra GameObjects and UpgradeTemplates referenced by map or library scripts.
+	if (TheGameLogic && TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER && RA3Scripts::hasRA3Scripts())
+	{
+		std::vector<AsciiString> scriptObjs, scriptUpgrades;
+		RA3Scripts::collectReferencedAssets(scriptObjs, scriptUpgrades);
+		unsigned scriptObjImported = 0, scriptUpgImported = 0;
+		for (const AsciiString &rawName : scriptObjs)
+		{
+			const Sage::Asset *a = TheSageAssetManager->find("GameObject", rawName.str());
+			if (!a)
+				continue;
+			const std::string own = a->instanceName();
+			if (TheThingFactory->findTemplate(Sage::objectName(own).c_str(), FALSE))
+				continue;
+			if (importOne(own, opt, done, false))
+				++scriptObjImported;
+		}
+		if (TheUpgradeCenter)
+		{
+			std::string upgIni;
+			for (const AsciiString &rawUpg : scriptUpgrades)
+			{
+				const Sage::Asset *u = TheSageAssetManager->find("UpgradeTemplate", rawUpg.str());
+				const std::string engName = Sage::definitionPrefix() + (u ? std::string(u->instanceName()) : std::string(rawUpg.str()));
+				if (TheUpgradeCenter->findUpgrade(AsciiString(engName.c_str())))
+					continue;
+				upgIni += "Upgrade " + engName + "\n  Type = OBJECT\n  BuildTime = 0.0\n  BuildCost = 0\nEnd\n\n";
+				++scriptUpgImported;
+			}
+			if (!upgIni.empty())
+			{
+				try
+				{
+					loadIni("RA3:scriptupgrades", upgIni);
+				}
+				catch (...)
+				{
+					say("script upgrades: the engine did not accept %u upgrade definitions", scriptUpgImported);
+				}
+			}
+		}
+		if (scriptObjImported > 0 || scriptUpgImported > 0)
+			say("script assets: %u objects, %u upgrades imported", scriptObjImported, scriptUpgImported);
 	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
@@ -7058,6 +7134,8 @@ void RA3Game::update()
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
 	recordPostGame();	// (R7.7)
+	if (TheGlobalData->m_ra3Only)
+		RA3Tutorial::update();
 	// (R5.12) the weapons' firing loops that should stop
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
 		RA3WeaponSounds::update();
@@ -7231,6 +7309,7 @@ void RA3Game::reset()
 {
 	RA3AI::resetData();
 	RA3Plan::reset();	// (R11.3) the planning mode's plan, the unit profile's movie
+	RA3Tutorial::onGameReset();
 	RA3Movie::stop();
 	endPostGame();
 	RA3WeaponSounds::reset();

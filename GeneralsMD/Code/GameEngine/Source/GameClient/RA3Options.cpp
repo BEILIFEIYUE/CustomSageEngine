@@ -44,6 +44,7 @@ using RA3Options::Setting;
 
 std::vector<Setting> g_settings;
 bool g_begun = false;
+int g_showSubtitlesCached = -1;
 
 struct Mode
 {
@@ -597,6 +598,7 @@ void RA3Options::save()
 	}
 	if (changed("GAME_SHOW_SUBTITLES"))
 		pref["ShowSubtitles"] = valueOf("GAME_SHOW_SUBTITLES") ? "yes" : "no";
+	g_showSubtitlesCached = valueOf("GAME_SHOW_SUBTITLES") ? 1 : 0;
 
 	// --- (R11.3) the network
 	if (changed("NETWORK_SETTING_IPS"))
@@ -653,4 +655,20 @@ void RA3Options::save()
 std::string RA3Options::version()
 {
 	return TheVersion ? TheVersion->getAsciiVersion().str() : std::string();
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3Options::showSubtitles()
+{
+	if (g_begun)
+	{
+		if (const Setting *s = find("GAME_SHOW_SUBTITLES"))
+			return s->value != 0;
+	}
+	if (g_showSubtitlesCached < 0)
+	{
+		OptionPreferences pref;
+		g_showSubtitlesCached = yes(pref, "ShowSubtitles", true);
+	}
+	return g_showSubtitlesCached != 0;
 }

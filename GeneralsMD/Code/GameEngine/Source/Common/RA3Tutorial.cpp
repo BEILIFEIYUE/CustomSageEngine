@@ -1,0 +1,1029 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3Tutorial.cpp -- OpenCNC (Red Alert 3, Tutorial Module): see RA3Tutorial.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/RA3Tutorial.h"
+
+#include "Common/FileSystem.h"
+#include "Common/GameEngine.h"
+#include "Common/GlobalData.h"
+#include "Common/MessageStream.h"
+#include "Common/RandomValue.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
+#include "Common/UserPreferences.h"
+#include "GameClient/RA3Movie.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3Scripts.h"
+#include "GameLogic/VictoryConditions.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+
+RA3Tutorial::State g_state;
+unsigned g_nextPopupSerial = 1;
+bool g_victoryRecorded = false;
+int g_pendingRestartLesson = 0;
+
+struct DefaultLesson
+{
+	const char *map;
+	const char *summary;
+	const char *image;
+};
+
+const DefaultLesson DEFAULT_LESSONS[] = {
+	{"data\\maps\\official\\TUTORIAL_Controls_Smith\\TUTORIAL_Controls_Smith.map", "APT:LESSONSUMMARY_1", "Tutorial1"},
+	{"data\\maps\\official\\TUTORIAL_BaseBuilding_Smith\\TUTORIAL_BaseBuilding_Smith.map", "APT:LESSONSUMMARY_2", "Tutorial2"},
+	{"data\\maps\\official\\TUTORIAL_UnitFunctions_Smith\\TUTORIAL_UnitFunctions_Smith.map", "APT:LESSONSUMMARY_3", "Tutorial3"},
+	{"data\\maps\\official\\TUTORIAL_Protocols_Smith\\TUTORIAL_Protocols_Smith.map", "APT:LESSONSUMMARY_4", "Tutorial4"},
+	{"data\\maps\\official\\TUTORIAL_Advanced_Smith\\TUTORIAL_Advanced_Smith.map", "APT:LESSONSUMMARY_5", "Tutorial5"},
+	{"data\\maps\\official\\TUTORIAL_AICommander_Smith\\TUTORIAL_AICommander_Smith.map", "APT:LESSONSUMMARY_6", "Tutorial6"},
+};
+
+std::string toLowerAscii(const char *s)
+{
+	std::string out = s ? s : "";
+	for (char &c : out)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	return out;
+}
+
+std::string normalizeMapPath(const std::string &raw)
+{
+	std::string p = raw;
+	for (char &c : p)
+		if (c == '/')
+			c = '\\';
+	return p;
+}
+
+std::string deriveMapTitleKey(const std::string &mapPath)
+{
+	std::string base = mapPath;
+	const size_t slash = base.find_last_of("\\/");
+	if (slash != std::string::npos)
+		base = base.substr(slash + 1);
+	const size_t dot = base.find_last_of('.');
+	if (dot != std::string::npos)
+		base = base.substr(0, dot);
+	for (char &c : base)
+		c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+	return "MAP:" + base;
+}
+
+/// Optional pointer attribute string in an Xml-group SAGE asset: slot holds offset to {len, charsOffset}
+std::string readXmlAttrPtrString(const Sage::Asset &a, uint32_t slot)
+{
+	if (!a.data || static_cast<uint64_t>(slot) + 4 > a.size)
+		return std::string();
+	const uint32_t strStructAt = a.u32(slot);
+	if (!strStructAt || static_cast<uint64_t>(strStructAt) + 8 > a.size)
+		return std::string();
+	const uint32_t len = a.u32(strStructAt);
+	const uint32_t charsAt = a.u32(strStructAt + 4);
+	if (!charsAt || static_cast<uint64_t>(charsAt) + len > a.size)
+		return std::string();
+	return std::string(reinterpret_cast<const char *>(a.data) + charsAt, len);
+}
+
+bool readTutorialAssetLessons(std::vector<RA3Tutorial::Lesson> &out)
+{
+	if (!TheSageAssetManager)
+		return false;
+	const Sage::Asset *a = TheSageAssetManager->find("TutorialMapData", "TutorialMaps");
+	if (!a || !a->data || a->size < 12)
+		return false;
+	const uint32_t count = a->u32(4);
+	const uint32_t listAt = a->u32(8);
+	if (count == 0 || count > 32 || !listAt || static_cast<uint64_t>(listAt) + static_cast<uint64_t>(count) * 12 > a->size)
+		return false;
+	std::vector<RA3Tutorial::Lesson> parsed;
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		const uint32_t base = listAt + i * 12;
+		RA3Tutorial::Lesson l;
+		l.index = static_cast<int>(i) + 1;
+		l.map = normalizeMapPath(readXmlAttrPtrString(*a, base + 0));
+		l.summaryKey = readXmlAttrPtrString(*a, base + 4);
+		l.image = readXmlAttrPtrString(*a, base + 8);
+		if (l.map.empty())
+			return false;
+		l.titleKey = deriveMapTitleKey(l.map);
+		parsed.push_back(std::move(l));
+	}
+	out = std::move(parsed);
+	return true;
+}
+
+bool tutorialPrefFile(bool testFile, AsciiString &outFile)
+{
+	if (!TheGlobalData)
+		return false;
+	const bool inUiTest = TheGlobalData->m_ra3UI.startsWithNoCase("tests");
+	outFile = (testFile || inUiTest) ? "RA3TutorialTest.ini" : "RA3Tutorial.ini";
+	return true;
+}
+
+std::string normalizeCategory(const char *cat)
+{
+	const std::string low = toLowerAscii(cat);
+	if (low == "attack" || low.find("attack") != std::string::npos || low.find("destroy") != std::string::npos)
+		return "Attack";
+	if (low == "protect" || low.find("protect") != std::string::npos || low.find("defend") != std::string::npos)
+		return "Protect";
+	if (low == "capture" || low.find("capture") != std::string::npos)
+		return "Capture";
+	if (low == "build" || low.find("build") != std::string::npos)
+		return "Build";
+	if (low == "move" || low.find("move") != std::string::npos)
+		return "Move";
+	return "Attack";
+}
+
+void recomputeObjectiveOrdinals()
+{
+	std::vector<RA3Tutorial::Objective *> shown;
+	for (RA3Tutorial::Objective &obj : g_state.objectives)
+	{
+		if (obj.status != RA3Tutorial::OBJECTIVE_HIDDEN)
+			shown.push_back(&obj);
+	}
+	std::stable_sort(shown.begin(), shown.end(), [](const RA3Tutorial::Objective *a, const RA3Tutorial::Objective *b) {
+		const int oa = a->activationOrder > 0 ? a->activationOrder : 999999;
+		const int ob = b->activationOrder > 0 ? b->activationOrder : 999999;
+		return oa < ob;
+	});
+	int ord = 1;
+	for (RA3Tutorial::Objective *obj : shown)
+		obj->ordinal = ord++;
+}
+
+RA3Tutorial::Objective *findObjective(const char *id)
+{
+	if (!id || !*id)
+		return nullptr;
+	for (RA3Tutorial::Objective &obj : g_state.objectives)
+		if (_stricmp(obj.id.c_str(), id) == 0)
+			return &obj;
+	return nullptr;
+}
+
+RA3Tutorial::HotSpot *findHotSpot(const char *id)
+{
+	if (!id || !*id)
+		return nullptr;
+	for (RA3Tutorial::HotSpot &hs : g_state.hotSpots)
+		if (_stricmp(hs.id.c_str(), id) == 0)
+			return &hs;
+	return nullptr;
+}
+
+bool sameAbility(const RA3Tutorial::AbilityRef &a, const char *unitName, ObjectID objectId, const char *cmd)
+{
+	if (_stricmp(a.command.c_str(), cmd ? cmd : "") != 0)
+		return false;
+	if (objectId != INVALID_ID && a.objectId != INVALID_ID)
+		return a.objectId == objectId;
+	return _stricmp(a.unitName.c_str(), unitName ? unitName : "") == 0;
+}
+
+/// UIMouseHUDElementHotKeyGate mapping (Data/UI/Mouse/Settings.xml)
+struct ElementHotKeyGate
+{
+	const char *elementId;
+	const char *slot;
+};
+
+const ElementHotKeyGate ELEMENT_HOTKEY_GATES[] = {
+	{"SellButton", "SellMode"},
+	{"RepairButton", "ToggleRepairMode"},
+	{"SelectionRefinementTab", "SideBarSelectionRefinementPage"},
+	{"MainStructuresTab", "SideBarMainStructurePage"},
+	{"OtherStructuresTab", "SideBarOtherStructurePage"},
+	{"InfantryTab", "SideBarInfantryPage"},
+	{"VehicleTab", "SideBarVehiclePage"},
+	{"AircraftTab", "SideBarAircraftPage"},
+	{"WatercraftTab", "SideBarWatercraftPage"},
+	{"AttackMoveButton", "AttackMove"},
+	{"ForceAttackButton", "ForceAttack"},
+	{"ForceMoveButton", "ForceMove"},
+	{"ReverseMoveButton", "ReverseMove"},
+	{"StopButton", "Stop"},
+	{"PlanningModeButton", "PlanningMode"},
+	{"WaypointModeButton", "WaypointMode"},
+	{"AggressiveStanceButton", "StanceAggressive"},
+	{"GuardStanceButton", "StanceGuard"},
+	{"HoldFireStanceButton", "StanceHoldFire"},
+	{"HoldGroundStanceButton", "StanceHoldPosition"},
+	{"OpenPlayerTechStoreButton", "OpenPlayerTechStore"},
+	{"OpenAdvancedCommandsButton", "OpenAdvancedCommands"},
+};
+
+} // namespace
+
+namespace RA3Tutorial
+{
+
+std::string normalizeName(const char *name)
+{
+	std::string low = toLowerAscii(name);
+	const std::string prefix = toLowerAscii(Sage::definitionPrefix().c_str());
+	if (!prefix.empty() && low.size() > prefix.size() && low.compare(0, prefix.size(), prefix) == 0)
+		low = low.substr(prefix.size());
+	else if (low.size() > 4 && low.compare(0, 4, "ra3_") == 0)
+		low = low.substr(4);
+	return low;
+}
+
+std::vector<Lesson> lessons(bool testFile)
+{
+	std::vector<Lesson> list;
+	if (!readTutorialAssetLessons(list))
+	{
+		for (size_t i = 0; i < sizeof(DEFAULT_LESSONS) / sizeof(DEFAULT_LESSONS[0]); ++i)
+		{
+			Lesson l;
+			l.index = static_cast<int>(i) + 1;
+			l.map = DEFAULT_LESSONS[i].map;
+			l.titleKey = deriveMapTitleKey(l.map);
+			l.summaryKey = DEFAULT_LESSONS[i].summary;
+			l.image = DEFAULT_LESSONS[i].image;
+			list.push_back(std::move(l));
+		}
+	}
+
+	AsciiString prefName;
+	UserPreferences prefs;
+	if (tutorialPrefFile(testFile, prefName) && prefs.load(prefName))
+	{
+		for (Lesson &l : list)
+		{
+			AsciiString key;
+			key.format("lesson%d", l.index);
+			l.completed = prefs.getInt(key, 0) != 0;
+		}
+	}
+	return list;
+}
+
+bool setLessonCompleted(int index1Based, bool completed, bool testFile)
+{
+	const std::vector<Lesson> all = lessons(testFile);
+	if (index1Based < 1 || index1Based > static_cast<int>(all.size()))
+		return false;
+	AsciiString prefName;
+	if (!tutorialPrefFile(testFile, prefName))
+		return false;
+	UserPreferences prefs;
+	prefs.load(prefName);
+	for (const Lesson &l : all)
+	{
+		AsciiString key;
+		key.format("lesson%d", l.index);
+		const bool val = (l.index == index1Based) ? completed : l.completed;
+		prefs[key.str()] = val ? "1" : "0";
+	}
+	return prefs.write();
+}
+
+bool startLesson(int index1Based, AsciiString &why)
+{
+	const std::vector<Lesson> all = lessons(false);
+	if (index1Based < 1 || index1Based > static_cast<int>(all.size()))
+	{
+		why.format("no tutorial lesson %d", index1Based);
+		return false;
+	}
+	if (!TheGameLogic || TheGameLogic->isInGame() || !TheMessageStream || !TheWritableGlobalData)
+	{
+		why = "a game is going on";
+		return false;
+	}
+
+	const Lesson &chosen = all[static_cast<size_t>(index1Based - 1)];
+	std::string resolved = chosen.map;
+	if (TheFileSystem && !TheFileSystem->doesFileExist(resolved.c_str()))
+	{
+		std::string lower = toLowerAscii(resolved.c_str());
+		if (TheFileSystem->doesFileExist(lower.c_str()))
+			resolved = lower;
+		else
+		{
+			why.format("missing tutorial map %s", chosen.map.c_str());
+			return false;
+		}
+	}
+
+	beginMission(index1Based);
+	// Lesson 6 introduces Co-Commander orders; script action SET_COOP_AI_COMMAND_UI_ENABLED also controls it.
+	if (index1Based == 6)
+		g_state.coopAIEnabled = true;
+
+	TheWritableGlobalData->m_mapName = resolved.c_str();
+	TheWritableGlobalData->m_shellMapOn = FALSE;
+	TheWritableGlobalData->m_playIntro = FALSE;
+	const UnsignedInt seed = GetTickCount();
+	InitRandom(seed);
+
+	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
+	msg->appendIntegerArgument(GAME_SINGLE_PLAYER);
+	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
+	msg->appendIntegerArgument(0);
+	if (!TheGlobalData->m_noFpsLimit)
+		msg->appendIntegerArgument(LOGICFRAMES_PER_SECOND);
+	fprintf(stderr, "[ra3tutorial] starting lesson %d on %s\n", index1Based, resolved.c_str());
+	fflush(stderr);
+	return true;
+}
+
+bool restartLesson(AsciiString &why)
+{
+	if (!g_state.active || g_state.lesson < 1)
+	{
+		why = "not in a tutorial lesson";
+		return false;
+	}
+	if (!TheGameLogic || !TheGameLogic->isInGame() || !TheMessageStream)
+	{
+		why = "not in a game";
+		return false;
+	}
+	g_pendingRestartLesson = g_state.lesson;
+	TheMessageStream->appendMessage(GameMessage::MSG_CLEAR_GAME_DATA);
+	return true;
+}
+
+void clearReturnToMenu()
+{
+	g_state.wasTutorial = false;
+}
+
+void beginMission(int index1Based)
+{
+	resetMissionState();
+	g_state.active = true;
+	g_state.lesson = index1Based;
+	g_state.lastLesson = index1Based;
+	g_state.wasTutorial = false;
+	g_victoryRecorded = false;
+}
+
+void resetMissionState()
+{
+	const bool keepWas = g_state.wasTutorial;
+	const int keepLast = g_state.lastLesson;
+	g_state = State();
+	g_state.wasTutorial = keepWas;
+	g_state.lastLesson = keepLast;
+	g_victoryRecorded = false;
+}
+
+void setActive(bool on, int lesson1Based)
+{
+	if (on)
+	{
+		g_state.active = true;
+		if (lesson1Based > 0)
+		{
+			g_state.lesson = lesson1Based;
+			g_state.lastLesson = lesson1Based;
+		}
+	}
+	else
+	{
+		resetMissionState();
+	}
+}
+
+void update()
+{
+	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	if (!g_state.subtitle.empty() && g_state.subtitleExpireFrame > 0 && frame >= g_state.subtitleExpireFrame)
+	{
+		g_state.subtitle.clear();
+		g_state.subtitleExpireFrame = 0;
+	}
+
+	if (!g_state.active)
+	{
+		if (g_pendingRestartLesson > 0 && TheGameLogic && !TheGameLogic->isInGame() && !TheGameLogic->isLoadingMap())
+		{
+			const int lesson = g_pendingRestartLesson;
+			g_pendingRestartLesson = 0;
+			AsciiString why;
+			startLesson(lesson, why);
+		}
+		return;
+	}
+
+	for (size_t i = g_state.infoBoxes.size(); i-- > 0;)
+	{
+		if (g_state.infoBoxes[i].expireFrame > 0 && frame >= g_state.infoBoxes[i].expireFrame)
+			g_state.infoBoxes.erase(g_state.infoBoxes.begin() + static_cast<ptrdiff_t>(i));
+	}
+
+	if (g_state.radarMoviePlaying && !g_state.radarMovie.empty())
+	{
+		const bool headless = TheGlobalData && TheGlobalData->m_headless;
+		if (headless || !RA3Movie::shown() || RA3Movie::ended())
+			notifyMovieFinished(g_state.radarMovie.c_str());
+	}
+
+	if (!g_victoryRecorded && g_state.lesson >= 1 && TheVictoryConditions && TheGameLogic && TheGameLogic->isInGame())
+	{
+		if (TheVictoryConditions->isLocalAlliedVictory())
+		{
+			g_victoryRecorded = true;
+			setLessonCompleted(g_state.lesson, true, false);
+		}
+	}
+}
+
+void onGameReset()
+{
+	if (g_state.active)
+	{
+		if (g_state.radarMoviePlaying)
+			RA3Movie::stop();
+		const int lesson = g_state.lesson;
+		g_state = State();
+		if (lesson >= 1 && g_pendingRestartLesson == 0)
+		{
+			g_state.wasTutorial = true;
+			g_state.lastLesson = lesson;
+		}
+		g_victoryRecorded = false;
+	}
+}
+
+const State &state()
+{
+	return g_state;
+}
+
+bool isActive()
+{
+	return g_state.active;
+}
+
+bool wasTutorial()
+{
+	return g_state.wasTutorial;
+}
+
+float currentFadeAlpha()
+{
+	if (g_state.fadeDurationMs == 0)
+		return g_state.fadeTo;
+	const UnsignedInt now = timeGetTime();
+	if (now <= g_state.fadeStartMs)
+		return g_state.fadeFrom;
+	const UnsignedInt elapsed = now - g_state.fadeStartMs;
+	if (elapsed >= g_state.fadeDurationMs)
+		return g_state.fadeTo;
+	const float t = static_cast<float>(elapsed) / static_cast<float>(g_state.fadeDurationMs);
+	return g_state.fadeFrom + (g_state.fadeTo - g_state.fadeFrom) * t;
+}
+
+bool isInputDisabled()
+{
+	return g_state.active && g_state.inputDisabled;
+}
+
+bool isHudElementDisabled(const char *elementId)
+{
+	if (!g_state.active || !elementId || !*elementId)
+		return false;
+	return g_state.disabledElements.find(toLowerAscii(elementId)) != g_state.disabledElements.end();
+}
+
+bool isHotKeySlotBlocked(const char *slot)
+{
+	if (!g_state.active || !slot || !*slot)
+		return false;
+	if (g_state.inputDisabled)
+		return true;
+	for (const ElementHotKeyGate &g : ELEMENT_HOTKEY_GATES)
+		if (strcmp(g.slot, slot) == 0 && isHudElementDisabled(g.elementId))
+			return true;
+	return false;
+}
+
+bool hasProposition(const char *name)
+{
+	if (!name || !*name)
+		return false;
+	for (const std::string &p : g_state.propositions)
+		if (_stricmp(p.c_str(), name) == 0)
+			return true;
+	return false;
+}
+
+bool hasTriggeredEvent(const char *name)
+{
+	if (!name || !*name)
+		return false;
+	for (const std::string &e : g_state.triggeredEvents)
+		if (_stricmp(e.c_str(), name) == 0)
+			return true;
+	return false;
+}
+
+bool hasFinishedVideo(const char *movieName)
+{
+	if (!movieName || !*movieName)
+		return false;
+	return g_state.finishedVideos.find(toLowerAscii(movieName)) != g_state.finishedVideos.end();
+}
+
+bool isHotSpotActive(const char *id)
+{
+	const HotSpot *hs = findHotSpot(id);
+	return hs && hs->active;
+}
+
+void showTutorialText(const char *keyOrText)
+{
+	g_state.tutorialText = keyOrText ? keyOrText : "";
+}
+
+void hideTutorialText()
+{
+	g_state.tutorialText.clear();
+}
+
+void showSubtitle(const char *keyOrText, unsigned durationFrames)
+{
+	if (!keyOrText || !*keyOrText)
+	{
+		clearSubtitle();
+		return;
+	}
+	g_state.subtitle = keyOrText;
+	const unsigned now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	g_state.subtitleExpireFrame = durationFrames > 0 ? (now + durationFrames) : 0u;
+}
+
+void clearSubtitle()
+{
+	g_state.subtitle.clear();
+	g_state.subtitleExpireFrame = 0;
+}
+
+void showInfoBox(const char *key, ObjectID objectId, const Coord3D *pos, const char *message, float durationSec, const char *image)
+{
+	std::string k = (key && *key) ? std::string(key) : (objectId != INVALID_ID ? ("#" + std::to_string(static_cast<unsigned>(objectId))) : "default");
+	removeInfoBox(k.c_str(), objectId);
+
+	InfoBox box;
+	box.key = k;
+	box.objectId = objectId;
+	if (pos)
+	{
+		box.hasPos = true;
+		box.pos = *pos;
+	}
+	box.message = message ? message : "";
+	box.image = image ? image : "";
+	if (durationSec > 0.0f && TheGameLogic)
+	{
+		const unsigned frames = static_cast<unsigned>(durationSec * LOGICFRAMES_PER_SECOND + 0.5f);
+		box.expireFrame = TheGameLogic->getFrame() + (frames > 0 ? frames : 1u);
+	}
+	g_state.infoBoxes.push_back(std::move(box));
+}
+
+void removeInfoBox(const char *key, ObjectID objectId)
+{
+	for (size_t i = g_state.infoBoxes.size(); i-- > 0;)
+	{
+		const InfoBox &b = g_state.infoBoxes[i];
+		const bool matchKey = key && *key && _stricmp(b.key.c_str(), key) == 0;
+		const bool matchObj = objectId != INVALID_ID && b.objectId == objectId;
+		if (matchKey || matchObj)
+			g_state.infoBoxes.erase(g_state.infoBoxes.begin() + static_cast<ptrdiff_t>(i));
+	}
+}
+
+void setFlashHudElement(const char *elementId, bool flash)
+{
+	if (!elementId || !*elementId)
+		return;
+	const std::string k = toLowerAscii(elementId);
+	if (flash)
+		g_state.flashElements.insert(k);
+	else
+		g_state.flashElements.erase(k);
+}
+
+void setFlashBuildButton(const char *templateName, bool flash)
+{
+	const std::string k = normalizeName(templateName);
+	if (k.empty())
+		return;
+	if (flash)
+		g_state.flashBuilds.insert(k);
+	else
+		g_state.flashBuilds.erase(k);
+}
+
+void setFlashAbilityButton(const char *unitName, ObjectID objectId, const char *commandName, bool flash)
+{
+	if (!commandName || !*commandName)
+		return;
+	for (size_t i = g_state.flashAbilities.size(); i-- > 0;)
+		if (sameAbility(g_state.flashAbilities[i], unitName, objectId, commandName))
+			g_state.flashAbilities.erase(g_state.flashAbilities.begin() + static_cast<ptrdiff_t>(i));
+	if (flash)
+	{
+		AbilityRef ref;
+		ref.unitName = unitName ? unitName : "";
+		ref.objectId = objectId;
+		ref.command = commandName;
+		g_state.flashAbilities.push_back(std::move(ref));
+	}
+}
+
+void setFlashPowerButton(const char *powerName, bool flash)
+{
+	const std::string k = normalizeName(powerName);
+	if (k.empty())
+		return;
+	if (flash)
+		g_state.flashPowers.insert(k);
+	else
+		g_state.flashPowers.erase(k);
+}
+
+void stopAllFlashing()
+{
+	g_state.flashElements.clear();
+	g_state.flashBuilds.clear();
+	g_state.flashAbilities.clear();
+	g_state.flashPowers.clear();
+}
+
+void setDisableHudElement(const char *elementId, bool disable)
+{
+	if (!elementId || !*elementId)
+		return;
+	const std::string k = toLowerAscii(elementId);
+	if (disable)
+		g_state.disabledElements.insert(k);
+	else
+		g_state.disabledElements.erase(k);
+}
+
+void setDisableBuildButton(const char *templateName, bool disable)
+{
+	const std::string k = normalizeName(templateName);
+	if (k.empty())
+		return;
+	if (disable)
+		g_state.disabledBuilds.insert(k);
+	else
+		g_state.disabledBuilds.erase(k);
+}
+
+void setDisableAbilityButton(const char *unitName, ObjectID objectId, const char *commandName, bool disable)
+{
+	if (!commandName || !*commandName)
+		return;
+	for (size_t i = g_state.disabledAbilities.size(); i-- > 0;)
+		if (sameAbility(g_state.disabledAbilities[i], unitName, objectId, commandName))
+			g_state.disabledAbilities.erase(g_state.disabledAbilities.begin() + static_cast<ptrdiff_t>(i));
+	if (disable)
+	{
+		AbilityRef ref;
+		ref.unitName = unitName ? unitName : "";
+		ref.objectId = objectId;
+		ref.command = commandName;
+		g_state.disabledAbilities.push_back(std::move(ref));
+	}
+}
+
+void setDisablePowerButton(const char *powerName, bool disable)
+{
+	const std::string k = normalizeName(powerName);
+	if (k.empty())
+		return;
+	if (disable)
+		g_state.disabledPowers.insert(k);
+	else
+		g_state.disabledPowers.erase(k);
+}
+
+void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus)
+{
+	if (!id || !*id)
+		return;
+	Objective *existing = findObjective(id);
+	if (!existing)
+	{
+		Objective obj;
+		obj.id = id;
+		g_state.objectives.push_back(std::move(obj));
+		existing = &g_state.objectives.back();
+	}
+	existing->title = title ? title : "";
+	existing->description = description ? description : "";
+	existing->category = normalizeCategory(category);
+	existing->bonus = bonus;
+	recomputeObjectiveOrdinals();
+}
+
+void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup)
+{
+	Objective *obj = findObjective(id);
+	if (!obj)
+	{
+		defineObjective(id, id, "", "Attack", false);
+		obj = findObjective(id);
+	}
+	if (!obj)
+		return;
+	const ObjectiveStatus prev = obj->status;
+	obj->status = status;
+	if (status != OBJECTIVE_HIDDEN && obj->activationOrder == 0)
+		obj->activationOrder = g_state.nextObjectiveOrder++;
+	recomputeObjectiveOrdinals();
+
+	if (emitPopup && prev != status && (status == OBJECTIVE_ACTIVE || status == OBJECTIVE_COMPLETED))
+	{
+		ObjectivePopup pop;
+		pop.serial = g_nextPopupSerial++;
+		pop.objectiveId = obj->id;
+		if (status == OBJECTIVE_ACTIVE)
+			pop.title = obj->bonus ? "GUI:NEWBONUSTACTICALOBJECTIVE" : "GUI:NEWPRIMARYTACTICALOBJECTIVE";
+		else
+			pop.title = "GUI:TACTICALOBJECTIVECOMPLETE";
+		pop.text = obj->title;
+		pop.category = obj->category;
+		pop.bonus = obj->bonus;
+		g_state.popups.push_back(std::move(pop));
+	}
+}
+
+void linkObjectiveObject(const char *id, ObjectID objectId)
+{
+	Objective *obj = findObjective(id);
+	if (!obj)
+		return;
+	obj->objectId = objectId;
+	obj->hasPos = false;
+}
+
+void linkObjectivePosition(const char *id, const Coord3D &pos)
+{
+	Objective *obj = findObjective(id);
+	if (!obj)
+		return;
+	obj->objectId = INVALID_ID;
+	obj->hasPos = true;
+	obj->pos = pos;
+}
+
+void unlinkObjective(const char *id)
+{
+	Objective *obj = findObjective(id);
+	if (!obj)
+		return;
+	obj->objectId = INVALID_ID;
+	obj->hasPos = false;
+}
+
+void ackPopup(unsigned serial)
+{
+	for (size_t i = 0; i < g_state.popups.size(); ++i)
+	{
+		if (g_state.popups[i].serial == serial)
+		{
+			g_state.popups.erase(g_state.popups.begin() + static_cast<ptrdiff_t>(i));
+			return;
+		}
+	}
+}
+
+void defineHotSpot(const char *id, const char *title, const char *description)
+{
+	if (!id || !*id)
+		return;
+	HotSpot *hs = findHotSpot(id);
+	if (!hs)
+	{
+		HotSpot created;
+		created.id = id;
+		g_state.hotSpots.push_back(std::move(created));
+		hs = &g_state.hotSpots.back();
+	}
+	hs->title = title ? title : "";
+	hs->description = description ? description : "";
+}
+
+void setHotSpotVisible(const char *id, bool visible)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (!hs && visible)
+	{
+		defineHotSpot(id, id, "");
+		hs = findHotSpot(id);
+	}
+	if (hs)
+	{
+		hs->visible = visible;
+		if (!visible)
+			hs->active = false;
+	}
+}
+
+void linkHotSpotObject(const char *id, ObjectID objectId)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (hs)
+	{
+		hs->objectId = objectId;
+		hs->hasPos = false;
+	}
+}
+
+void linkHotSpotPosition(const char *id, const Coord3D &pos)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (hs)
+	{
+		hs->objectId = INVALID_ID;
+		hs->hasPos = true;
+		hs->pos = pos;
+	}
+}
+
+bool activateHotSpot(const char *id)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (!hs)
+		return false;
+	hs->active = true;
+	hs->visible = false;
+	RA3Scripts::notifyHotSpotActivated(AsciiString(id ? id : ""));
+	return true;
+}
+
+void deactivateHotSpot(const char *id)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (hs)
+		hs->active = false;
+}
+
+void setLetterbox(bool on, bool withRadar)
+{
+	g_state.letterbox = on;
+	g_state.letterboxRadar = on && withRadar;
+}
+
+void fadeToBlack(float seconds)
+{
+	g_state.fadeFrom = currentFadeAlpha();
+	g_state.fadeTo = 1.0f;
+	g_state.fadeStartMs = timeGetTime();
+	g_state.fadeDurationMs = seconds > 0.0f ? static_cast<unsigned>(seconds * 1000.0f + 0.5f) : 0u;
+}
+
+void fadeInFromBlack(float seconds)
+{
+	g_state.fadeFrom = currentFadeAlpha();
+	g_state.fadeTo = 0.0f;
+	g_state.fadeStartMs = timeGetTime();
+	g_state.fadeDurationMs = seconds > 0.0f ? static_cast<unsigned>(seconds * 1000.0f + 0.5f) : 0u;
+}
+
+void setFadeImmediate(float alpha)
+{
+	const float clamped = alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
+	g_state.fadeFrom = clamped;
+	g_state.fadeTo = clamped;
+	g_state.fadeStartMs = timeGetTime();
+	g_state.fadeDurationMs = 0u;
+}
+
+void setInputDisabled(bool disabled)
+{
+	g_state.inputDisabled = disabled;
+}
+
+void setUIHidden(bool hidden)
+{
+	g_state.uiHidden = hidden;
+}
+
+void setCoopAIEnabled(bool enabled)
+{
+	g_state.coopAIEnabled = enabled;
+}
+
+void setCoopAIOrder(const char *order, const Coord3D *pos, ObjectID targetObj)
+{
+	g_state.coopAIOrder = (order && *order) ? order : "normal";
+	if (pos)
+	{
+		g_state.coopAIHasTarget = true;
+		g_state.coopAITargetPos = *pos;
+	}
+	else
+	{
+		g_state.coopAIHasTarget = false;
+	}
+	g_state.coopAITargetObject = targetObj;
+	RA3Scripts::notifyCoOpAIOrder(AsciiString(g_state.coopAIOrder.c_str()), targetObj, pos);
+}
+
+void playRadarMovie(const char *movieName)
+{
+	if (!movieName || !*movieName)
+		return;
+	g_state.radarMovie = movieName;
+	g_state.finishedVideos.erase(toLowerAscii(movieName));
+	const bool fastMedia = getenv("RA3_TUTORIAL_FAST_AUDIO") && getenv("RA3_TUTORIAL_FAST_AUDIO")[0] == '1';
+	if ((TheGlobalData && TheGlobalData->m_headless) || fastMedia)
+	{
+		g_state.radarMoviePlaying = false;
+		g_state.finishedVideos.insert(toLowerAscii(movieName));
+		return;
+	}
+	if (RA3Movie::play(movieName, movieName))
+		g_state.radarMoviePlaying = true;
+	else
+	{
+		g_state.radarMoviePlaying = false;
+		g_state.finishedVideos.insert(toLowerAscii(movieName));
+	}
+}
+
+void notifyMovieFinished(const char *movieName)
+{
+	const std::string key = toLowerAscii((movieName && *movieName) ? movieName : g_state.radarMovie.c_str());
+	if (!key.empty())
+		g_state.finishedVideos.insert(key);
+	if (!movieName || !*movieName || _stricmp(g_state.radarMovie.c_str(), movieName) == 0)
+		g_state.radarMoviePlaying = false;
+}
+
+void setProposition(const char *name, bool on)
+{
+	if (!name || !*name)
+		return;
+	for (auto it = g_state.propositions.begin(); it != g_state.propositions.end(); )
+	{
+		if (_stricmp(it->c_str(), name) == 0)
+			it = g_state.propositions.erase(it);
+		else
+			++it;
+	}
+	if (on)
+		g_state.propositions.insert(name);
+}
+
+void triggerScriptEvent(const char *name)
+{
+	if (!name || !*name)
+		return;
+	g_state.triggeredEvents.insert(name);
+}
+
+void clearScriptEvent(const char *name)
+{
+	if (!name || !*name)
+		return;
+	for (auto it = g_state.triggeredEvents.begin(); it != g_state.triggeredEvents.end(); )
+	{
+		if (_stricmp(it->c_str(), name) == 0)
+			it = g_state.triggeredEvents.erase(it);
+		else
+			++it;
+	}
+}
+
+} // namespace RA3Tutorial

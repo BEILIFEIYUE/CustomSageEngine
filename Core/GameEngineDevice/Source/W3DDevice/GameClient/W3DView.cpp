@@ -74,6 +74,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"									///< @todo This should be TerrainVisual (client side)
 #include "Common/AudioEventInfo.h"
@@ -634,6 +635,18 @@ void W3DView::calcCameraAreaConstraints()
 			m_cameraAreaConstraints.hi.x = ra3Region.hi.x;
 			m_cameraAreaConstraints.lo.y = ra3Region.lo.y;
 			m_cameraAreaConstraints.hi.y = ra3Region.hi.y;
+		}
+		Region3D subBorder;
+		if (TheGlobalData->m_ra3Only && RA3Scripts::activeMapBorderWorldRegion(subBorder))
+		{
+			m_cameraAreaConstraints.lo.x = std::max(m_cameraAreaConstraints.lo.x, subBorder.lo.x);
+			m_cameraAreaConstraints.hi.x = std::min(m_cameraAreaConstraints.hi.x, subBorder.hi.x);
+			m_cameraAreaConstraints.lo.y = std::max(m_cameraAreaConstraints.lo.y, subBorder.lo.y);
+			m_cameraAreaConstraints.hi.y = std::min(m_cameraAreaConstraints.hi.y, subBorder.hi.y);
+			if (m_cameraAreaConstraints.lo.x > m_cameraAreaConstraints.hi.x)
+				m_cameraAreaConstraints.lo.x = m_cameraAreaConstraints.hi.x = (subBorder.lo.x + subBorder.hi.x) * 0.5f;
+			if (m_cameraAreaConstraints.lo.y > m_cameraAreaConstraints.hi.y)
+				m_cameraAreaConstraints.lo.y = m_cameraAreaConstraints.hi.y = (subBorder.lo.y + subBorder.hi.y) * 0.5f;
 		}
 
 		m_cameraAreaConstraintsValid = true;

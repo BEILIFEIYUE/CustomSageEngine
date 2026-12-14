@@ -118,8 +118,12 @@ struct MusicOutput
 void setMusicOutput(const MusicOutput *output);
 const MusicOutput *musicOutput();
 
-/// the engine's AudioEvent INI block for an AudioEvent or Multisound asset
+/// the engine's AudioEvent INI block for an AudioEvent, Multisound, AmbientStream, DialogEvent or MusicTrack asset
 /// ("AudioEvent <name> ... End"); empty when the asset has no sound to play
 std::string audioEventIni(const Asset &event);
+
+/// duration in milliseconds of an AudioEvent, Multisound, AmbientStream, DialogEvent or MusicTrack asset from its
+/// AudioFile metadata (0 when unknown or empty; works without an audio output device)
+unsigned audioEventDurationMs(const Asset &event);
 
 } // namespace Sage

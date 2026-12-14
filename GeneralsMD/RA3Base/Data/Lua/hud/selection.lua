@@ -91,6 +91,20 @@ local function atDepth(obj, depth)
   return nil
 end
 
+local function tutModule()
+  return require("hud.tutorial")
+end
+
+local function tutElementDisabled(name)
+  local t = tutModule()
+  return t ~= nil and t.isElementDisabled ~= nil and t.isElementDisabled(name)
+end
+
+local function tutAbilityDisabled(cmd, id)
+  local t = tutModule()
+  return t ~= nil and t.isAbilityDisabled ~= nil and t.isAbilityDisabled(cmd, id)
+end
+
 -- --- the orders ------------------------------------------------------------------------------------
 
 local function order(name)
@@ -142,6 +156,9 @@ local function order(name)
   elseif name == "waypointModeButton" then
     s.waypoints = not s.waypoints
     game.commandMode("waypoint", s.waypoints or s.alt)
+    if s.waypoints and game.triggerTutorialEvent then
+      game.triggerTutorialEvent("WAYPOINT_MODE_ENTERED")
+    end
   end
 end
 
@@ -200,6 +217,9 @@ local function setUpCommands(root)
 end
 
 local function toggleAdvanced()
+  if tutElementDisabled("OpenAdvancedCommandsButton") then
+    return
+  end
   if s.advanced and s.advanced.alive then
     s.open = not s.open
     s.advanced:gotoAndPlay(s.open and "_open" or "_closed")
@@ -452,7 +472,7 @@ local function showAbility(a)
       helpbox.leave(stage)
     end)
   end
-  local ready = (a.ready or 0) >= 1 and a.usable ~= false
+  local ready = (a.ready or 0) >= 1 and a.usable ~= false and not tutAbilityDisabled(a.command, s.lead or s.ids[1])
   s.abilityReady = ready
   local state = ready and "_up" or "_disabled"
   if s.abilityState ~= state then
@@ -851,6 +871,9 @@ function selection.update(ms)
     if name == "unitIntroButton" then
       enabled = intro
     end
+    if tutElementDisabled(name) then
+      enabled = false
+    end
     local lit = units and (STANCES[name] == stance or (name == "waypointModeButton" and s.waypoints == true) or
                            (name == "planningModeButton" and planning))
     s.enabled[name] = enabled
@@ -890,8 +913,14 @@ function selection.key(name, down, repeated, ctrl, alt, slot)
     return false
   end
   if slot == "WaypointMode" then
+    if tutElementDisabled("WaypointModeButton") then
+      return false
+    end
     s.alt = down
     game.commandMode("waypoint", down or s.waypoints == true)
+    if down and #s.ids > 0 and game.triggerTutorialEvent then
+      game.triggerTutorialEvent("WAYPOINT_MODE_ENTERED")
+    end
     return false
   end
   -- (R11.3) the planning mode: on and off with nothing selected too

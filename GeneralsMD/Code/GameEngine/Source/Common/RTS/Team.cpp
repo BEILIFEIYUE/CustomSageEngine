@@ -277,6 +277,20 @@ TeamPrototype *TeamFactory::findTeamPrototype(const AsciiString& name)
 	if (it != m_prototypes.end())
 		return it->second;
 
+	const char *slash = strchr(name.str(), '/');
+	if (slash && slash[1] != '\0')
+	{
+		AsciiString shortName(slash + 1);
+		TeamPrototypeMap::iterator sit = m_prototypes.find(NAMEKEY(shortName));
+		if (sit != m_prototypes.end() && sit->second)
+		{
+			const std::string ownerPart(name.str(), static_cast<size_t>(slash - name.str()));
+			Player *ctrl = sit->second->getControllingPlayer();
+			if (ownerPart.empty() || !ctrl || ctrl->getPlayerNameKey() == NAMEKEY(AsciiString(ownerPart.c_str())))
+				return sit->second;
+		}
+	}
+
 	return nullptr;
 }
 
@@ -398,7 +412,7 @@ Team* TeamFactory::findTeam(const AsciiString& name)
 		Team *t = tp->getFirstItemIn_TeamInstanceList();
 		if (t == nullptr && !tp->getIsSingleton())
 		{
-			t = createInactiveTeam(name);
+			t = createInactiveTeam(tp->getName());
 		}
 		return t;
 	}

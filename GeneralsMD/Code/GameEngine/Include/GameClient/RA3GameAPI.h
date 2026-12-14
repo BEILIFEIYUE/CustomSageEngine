@@ -175,6 +175,16 @@
 //   game.startSkirmish{ map (file or name), money, slots = { { state = "player"|"easy"|"medium"|"hard"|"brutal"|
 //                       "closed", faction (template), color (from 0; -1 random), team (from 0; -1 none), position
 //                       (from 0; -1 random), personality }, ... } }   (R7.7) a skirmish starts (Common/RA3Game.h)
+//   Tutorial (Common/RA3Tutorial.h):
+//     game.tutorials([test]) -> { { index (1..6), map, titleKey, summaryKey, title, summary, image, completed }, ... }
+//     game.setTutorialCompleted(index, completed [, test]) -> bool
+//     game.startTutorial(index) -> true, or false and why   game.restartTutorial() -> true, or false and why
+//     game.tutorial() -> { active, lesson, wasTutorial, lastLesson, tutorialText, infoBoxes, flashes, disabled,
+//                          objectives, popups, hotSpots, letterbox, letterboxRadar, fadeAlpha, inputDisabled, uiHidden,
+//                          coopAIEnabled, coopAIOrder, radarMovie, radarMoviePlaying, propositions, events }
+//     game.clearTutorialReturn()   game.ackTutorialPopup(serial)   game.setTutorialProposition(name, on)
+//     game.triggerTutorialEvent(name)   game.activateHotSpot(id)   game.setCoopAIOrder(order [, x, y, object])
+//     game.tutorialConfigure(spec) (for -ra3ui tests and UI preview)
 // ---------------------------------------------------------------------------
 
 #pragma once

@@ -33,6 +33,7 @@ local ROOM = {
 }
 local HIDDEN = { "newLoadContinueMenuUI", "creditMC", "comLinkPrompt", "newProfileMC", "buttonGuard" }
 
+local TUTORIAL = 1
 local SKIRMISH, NETWORK, SETTINGS, REPLAYS = { 3, 1 }, { 3, 3 }, { 5, 1 }, { 4, 4 }
 mainmenu.HEADINGS = {
   { label = "$Tutorial_MenuButton" },
@@ -57,6 +58,8 @@ local function clicked(heading, item)
   local shell = require("shell.shell")
   if heading == EXIT and not item then
     ui.quit()
+  elseif heading == TUTORIAL and not item then
+    shell.go("tutorial")
   elseif heading == SKIRMISH[1] and item == SKIRMISH[2] then
     shell.go("skirmish")
   elseif heading == NETWORK[1] and item == NETWORK[2] then
@@ -86,6 +89,7 @@ function mainmenu.onShow(screen)
   end
   -- (what is not there yet: disabled)
   local shell = require("shell.shell")
+  mainmenu.HEADINGS[TUTORIAL].enabled = shell.has("tutorial")
   mainmenu.HEADINGS[SKIRMISH[1]].items[SKIRMISH[2]].enabled = shell.has("skirmish")
   mainmenu.HEADINGS[NETWORK[1]].items[NETWORK[2]].enabled = shell.has("lanlobby")
   mainmenu.HEADINGS[SETTINGS[1]].items[SETTINGS[2]].enabled = shell.has("options")

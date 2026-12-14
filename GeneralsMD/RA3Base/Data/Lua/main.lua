@@ -52,6 +52,14 @@ local function check()
     end
   else
     ui.hide("tacticalhud")
+    local tut = game.tutorial and game.tutorial()
+    if tut and tut.wasTutorial then
+      game.clearTutorialReturn()
+      played, replaying = false, false
+      if shell.has("tutorial") and shell.start("tutorial") then
+        return
+      end
+    end
     local record = played and not replaying and game.postgame()
     local fromReplay = played and replaying
     played, replaying = false, false

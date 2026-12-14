@@ -2352,7 +2352,7 @@ AGAIN:
 		#if defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
     if ( (TheGameLogic->getFrame() % 30 == 1) || ( ! ( !TheGameLogic->isGamePaused() && TheGlobalData->m_TiVOFastMode) ) )
 		#else
-	    if ( (TheGameLogic->getFrame() % 30 == 1) || ( ! (!TheGameLogic->isGamePaused() && TheGlobalData->m_TiVOFastMode && TheGameLogic->isInReplayGame())) )
+	    if ( (TheGameLogic->getFrame() % 30 == 1) || ( ! (!TheGameLogic->isGamePaused() && TheGlobalData->m_TiVOFastMode && (TheGameLogic->isInReplayGame() || TheGlobalData->m_ra3UI.isNotEmpty()))) )
     #endif
 		{
 			//USE_PERF_TIMER(BigAssRenderLoop)

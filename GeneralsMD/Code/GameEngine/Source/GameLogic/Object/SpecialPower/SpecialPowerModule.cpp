@@ -496,8 +496,6 @@ void SpecialPowerModule::startPowerRecharge()
 		return;
 
 	Player* player = getObject()->getControllingPlayer();
-	if (!player)
-		return;
 
 	//Here, we make sure that general specials work as one between command centers
 	// only factory type faction buildings should do this, and only with generals powers (in general)
@@ -506,6 +504,8 @@ void SpecialPowerModule::startPowerRecharge()
 	// (ra3SharedSync): its player's entry reset to now + max(1, its frames), its attribute modifiers not asked
 	if ( modData->m_specialPowerTemplate->ra3SharedSync() )
 	{
+		if (!player)
+			return;
 		const Int frames = ra3ReloadFrames();
 		const UnsignedInt reload = (UnsignedInt)( frames > 1 ? frames : 1 );
 		player->expressSpecialPowerReadyFrame( modData->m_specialPowerTemplate, TheGameLogic->getFrame() + reload );
@@ -514,6 +514,8 @@ void SpecialPowerModule::startPowerRecharge()
 	}
 	if ( modData->m_specialPowerTemplate->isSharedNSync() )
 	{
+		if (!player)
+			return;
 		player->resetOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate );
 	}
 	else
@@ -524,7 +526,7 @@ void SpecialPowerModule::startPowerRecharge()
 		// (R6.10 (2)) in the red alert a quarter of it (RedAlertEffect RECHARGE_TIME 25%)
 		if (TheGlobalData->m_ra3Only)
 		{
-			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
+			Real scale = (player && player->isRA3RedAlert()) ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
 			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
 				scale *= pool->multiplier(RA3AttributeModifierPool::RECHARGE_TIME);
 			if (scale != 1.0f)
