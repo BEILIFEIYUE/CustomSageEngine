@@ -1087,6 +1087,70 @@ public:
 		};
 		Coord3D squad = *at;
 		shift(squad, m_interOffset, 1.0f);
+		// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD: R51-74 = R51TE-1 / -2 / -4, r51_trace_e 1-2 / 1-3 / 1-5: t51e
+		// fs-1 / fs-2, the ten Final Squadron planes' starts, points and facings fitted to 0.01 / 0.001 and their C frames all ten (E3);
+		// the original's code E0, round 52) a game of rules 4 with GGC_RA3_STRAFE_SQUAD_OLD unset (RA3StrafeAreaUpdate::ra3SquadOn): all
+		// made in one place, the way's start (the squad's point less the way x DistanceFromTarget: STAND-IN, the original's 3000 from the
+		// nearest construction yard E0, R51TE-4); the k-th (its making order, k = 0 .. Count - 1; r = (k + 1) / 2, s = +1 for k odd, -1
+		// even) with o = (IntraOffset.x r, IntraOffset.y s r) in the world's axes, not turned by the way (the original's, R51TE-1: so the
+		// order the five come in depends on the way they fly; the original's quirk, kept): its point P2 = the squad's point + o, its facing
+		// t from (the start - o) to P2, put at the start - R(t) o (behind and beside the leader). It flies at P2 snapped to the 20 grid
+		// (20 round(v / 20) + 1 each axis; within 20 in x and y of an earlier plane's: x + 20, again till none: R51TE-2, the search's order
+		// E0), straight from where it is made; its speed from 1 / 8 of it up by 1 / 8 a step (ra3SquadStart: R51TE-3). The leader comes
+		// first, then k2, k1, k4, k3, 2 to 3 frames apart (t51e). STAND-IN: the fit (its code E0); InterOffset turned by the way as before
+		// (E0: the data's L2 second squad only). =1: as before (each from its own point less the way x DistanceFromTarget: all five in one
+		// frame, E246 D1 strafe_d 98)
+		if (RA3StrafeAreaUpdate::ra3SquadOn())
+		{
+			Coord3D start = squad;
+			start.x -= dirX * m_distance;
+			start.y -= dirY * m_distance;
+			std::vector<Coord3D> points;
+			Object *lead = nullptr;
+			for (Int k = 0; k < m_count; ++k)
+			{
+				const Int r = (k + 1) / 2;
+				const Real s = (k & 1) != 0 ? 1.0f : -1.0f;
+				const Real ox = m_intraOffset.x * (Real)r, oy = m_intraOffset.y * s * (Real)r;
+				Coord3D p2 = squad;
+				p2.x += ox;
+				p2.y += oy;
+				const Real t = DETMATH_atan2f(p2.y - (start.y - oy), p2.x - (start.x - ox));
+				const Real ct = DETMATH_cosf(t), st = DETMATH_sinf(t);
+				Coord3D from = start;
+				from.x -= ox * ct - oy * st;
+				from.y -= ox * st + oy * ct;
+				from.z = TheTerrainLogic->getGroundHeight(from.x, from.y) + m_height;
+				Coord3D aim = p2;
+				aim.x = 20.0f * floorf(p2.x / 20.0f + 0.5f) + 1.0f;
+				aim.y = 20.0f * floorf(p2.y / 20.0f + 0.5f) + 1.0f;
+				for (Bool moved = TRUE; moved;)
+				{
+					moved = FALSE;
+					for (const Coord3D &q : points)
+						if (fabsf(aim.x - q.x) <= 20.0f && fabsf(aim.y - q.y) <= 20.0f)
+						{
+							aim.x += 20.0f;
+							moved = TRUE;
+							break;
+						}
+				}
+				points.push_back(aim);
+				Object *obj = TheThingFactory->newObject(tt, team);
+				if (!obj)
+					continue;
+				obj->setProducer(primaryObj);
+				obj->setPosition(&from);
+				if (RA3StrafeAreaUpdate *strafe = RA3StrafeAreaUpdate::of(obj))
+				{
+					strafe->strafe(*at, aim, aim.x - from.x, aim.y - from.y, m_height, k);
+					strafe->ra3SquadStart();
+				}
+				if (!lead)
+					lead = obj;
+			}
+			return lead;
+		}
 		Object *first = nullptr;
 		for (Int i = 0; i < m_count; ++i)
 		{

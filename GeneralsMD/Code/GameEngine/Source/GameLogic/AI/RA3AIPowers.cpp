@@ -195,7 +195,13 @@ Bool magsatSteerNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAGSAT_STEER_OLD")
 /// (R49-27 (1) = R46A-17, R50-41: 8C34E0 -> 8B8ED0 -> 8AD9F0, E1 + E2) the records updated on every beat, after its powers
 /// (GGC_RA3_AI_UPDATABLE_BEAT_OLD)
 Bool updatableBeatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_UPDATABLE_BEAT_OLD")); }
+/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R51-01 = R51A-1..-5, E2; proposed 482, drafted by E230 and held
+/// for round 51's 88FE40) AIEnemyManager's table made and walked as the original's (GGC_RA3_AI_PAIR_ORDER_OLD)
+Bool pairOrderNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PAIR_ORDER_OLD")); }
 #define UPDATABLE_LIFE_FRAMES ((UnsignedInt)90)	///< (882FF0 +0x28: (int64)(G x 15 x 6.0), G 1) an updatable that never found its object
+/// (E259 12-14, round 51 made it the original's, comment only: R51-53 = R51D-29, E2: 882FF0 sets +0x28 = (int64)(G x 15 x 6.0) = 90 and
+/// +0x2C its making frame, 87FDD0 counts +0x28 down by the time gone at each beat, 8A5B10 drops the record once it is spent: our
+/// now - made > 90, beat for beat; E1 -> E2)
 /// (rules 4, E149 12-05, spec E; 896F50, E1) the first of the player's living objects of that template (the registry's set 48,
 /// AI_NEEDS_PLAYER_POWER_UPDATE, whose template is the record's UpdateObject; STAND-IN: the object list's order, one another record
 /// holds not left out, E0); INVALID_ID: none
@@ -478,6 +484,10 @@ void RA3AIPlayer::updatePowers()
 					// effectively dead is no candidate (8A5A10 says "none" for it: STAND-IN, look() leaves them out). Sent as a move from the
 					// AI player (RA3Orders' list: run the next frame after the players' commands, CMD_FROM_PLAYER as 532; STAND-IN: no
 					// selection made). Not checked (STAND-IN): 8A58D0's SpecialPowerWeapon (+160) and its other two pointers (3 when null)
+					// (E259 12-14, round 51 made two of these the original's, comment only: R51-44 (r51_result_D 4 / D-cont, E2): Query_mid0's
+					// kind 1 takes the candidate's radius only, ours the beam's as well: the same constant off every candidate, so the ranking
+					// and "within 10000" alike; R51D-11 (E2): its filter BE8FCC = 6DE800 leaves the effectively dead out, as ours. The tie
+					// order still E0)
 					const RA3AI::AbilityDef *a = book != nullptr ? RA3AI::playerPowerOf(book, e.power) : nullptr;
 					Object *target = nullptr;
 					Real best = 0.0f;
@@ -737,6 +747,167 @@ Bool RA3AIPlayer::aimPower( const RA3AI::AbilityDef &a, const Object *source, co
 }
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER) a player's start (its "Player_%d_Start" waypoint by its start index + 1), FALSE: none
+static Bool ra3StartOf( Player *p, Coord3D &at )
+{
+	if (p == nullptr || TheTerrainLogic == nullptr || p->getMpStartIndex() < 0)
+		return FALSE;
+	AsciiString name;
+	name.format("Player_%d_Start", p->getMpStartIndex() + 1);
+	const Waypoint *w = TheTerrainLogic->getWaypointByName(name);
+	if (w == nullptr)
+		return FALSE;
+	at = *w->getLocation();
+	return TRUE;
+}
+
+/// (E259, AI_PAIR_ORDER; 88FE40's modes 3 / 4: 844DD0(it, 88A750)) an object's build cost added when its template is a STRUCTURE or a unit
+/// (56E220, 56E220-56E2A6, E2: INFANTRY, VEHICLE, CAVALRY, SHIP, MONSTER, MACHINE, AIRCRAFT or HUGE_VEHICLE, and none of HORDE, STRUCTURE,
+/// INERT); by Red Alert 3's KindOfs when it has them, else by the engine's (BOAT for SHIP). STAND-IN: CD8D08's class 15 (E1 / E0) as all
+/// its objects not dead
+static void ra3AddWorth( Object *o, void *userData )
+{
+	if (o == nullptr || o->isEffectivelyDead())
+		return;
+	const ThingTemplate *t = o->getTemplate();
+	Bool counts = FALSE;
+	if (t->hasRA3KindOf())
+	{
+		static const char *const UNITS[] = {"INFANTRY", "VEHICLE", "CAVALRY", "SHIP", "MONSTER", "MACHINE", "AIRCRAFT", "HUGE_VEHICLE"};
+		static const char *const NOT_UNITS[] = {"HORDE", "STRUCTURE", "INERT"};
+		static const Int structure = ThingTemplate::ra3KindOfBit("STRUCTURE");
+		Bool unit = FALSE;
+		for (const char *k : UNITS)
+			unit = unit || t->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit(k));
+		for (const char *k : NOT_UNITS)
+			unit = unit && !t->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit(k));
+		counts = t->hasRA3KindOfBit(structure) || unit;
+	}
+	else
+		counts = t->isKindOf(KINDOF_STRUCTURE) ||
+				 ((t->isKindOf(KINDOF_INFANTRY) || t->isKindOf(KINDOF_VEHICLE) || t->isKindOf(KINDOF_AIRCRAFT) ||
+				   t->isKindOf(KINDOF_HUGE_VEHICLE) || t->isKindOf(KINDOF_BOAT)) && !t->isKindOf(KINDOF_INERT));
+	if (counts)
+		*static_cast<UnsignedInt *>(userData) += static_cast<UnsignedInt>(t->friend_getBuildCost()) & 0xFFFFu;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R50-40 = R50B-32, 8BD690, E2) not itself, in play (838E70: ours
+	* isPlayerActive), not the neutral player (838E50), not "PlyrCreeps", an enemy (839170's relation 4). STAND-IN: +0x107 and 844680 (E0)
+	* not asked */
+Bool RA3AIPlayer::ra3EnemyValid( const Player *p ) const
+{
+	if (p == nullptr || p == m_player || !p->isPlayerActive() || p == ThePlayerList->getNeutralPlayer())
+		return FALSE;
+	if (strcmp(TheNameKeyGenerator->keyToName(p->getPlayerNameKey()).str(), "PlyrCreeps") == 0)
+		return FALSE;
+	return m_player->getRelationship(const_cast<Player *>(p)->getDefaultTeam()) == ENEMIES;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-1, 88FE40-88FFE7 with its table 88FFEC, E2) 88FE40: 0 / 1: 0xFFFFFFEB -
+	* trunc(the 3-D distance squared of the two players' centres / 1e6) (single precision; unsigned: the nearer the higher, a whole
+	* million's band one score); the centres STAND-IN for the AI's +0x458 (its base's centre) and a human's "Player_%d_Start" (88DC30):
+	* each player's start waypoint (its yard is put there at the start; these modes' table is made then and kept); none: 1e12 (C5A170).
+	* 2: 1. 3 / 4: the build cost of its structures and units (ra3AddWorth) summed, >> 10. A score of 0: 1 (88FFDA) */
+UnsignedInt RA3AIPlayer::ra3EnemyScore( Player *p, Int mode ) const
+{
+	UnsignedInt score = 1;
+	if (mode == 0 || mode == 1)
+	{
+		Coord3D a, b;
+		Real d2 = 1.0e12f;
+		if (ra3StartOf(m_player, a) && ra3StartOf(p, b))
+		{
+			const Real dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+			d2 = dz * dz + dy * dy + dx * dx;
+		}
+		score = 0xFFFFFFEBu - static_cast<UnsignedInt>(d2 / 1.0e6f);
+	}
+	else if (mode == 3 || mode == 4)
+	{
+		UnsignedInt worth = 0;
+		p->iterateObjects(ra3AddWorth, &worth);
+		score = worth >> 10;
+	}
+	return score == 0 ? 1 : score;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-3, 8BD690-8BD84E, E2) 8BD690: emptied; the enemy players in their slots'
+	* order (839120), each put before the first whose score is at least its (unsigned: by the score up, a tie the later first); modes 1 / 4
+	* only: from the head the first two neighbours of one score -> Rand_rangeInt(0, 1) of the logic (8BD856, 600A80): 1 the earlier, 0 the
+	* later taken out, its score + 1, put back the same way, again till no tie (one draw a tie; a tie may follow from the + 1); the next
+	* making at now + trunc(EnemyResortingTime x 15) (+0x1C, 15 s: 225) */
+void RA3AIPlayer::ra3MakeEnemyTable()
+{
+	std::vector<RA3EnemyRank> &t = m_ra3EnemyTable;
+	auto put = [&t](const RA3EnemyRank &e)
+	{
+		size_t at = 0;
+		while (at < t.size() && t[at].score < e.score)
+			++at;
+		t.insert(t.begin() + at, e);
+	};
+	t.clear();
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (ra3EnemyValid(p))
+			put(RA3EnemyRank{ra3EnemyScore(p, m_ra3EnemyMode), p->getPlayerIndex()});
+	}
+	Int draws = 0;
+	if (m_ra3EnemyMode == 1 || m_ra3EnemyMode == 4)
+		for (;;)
+		{
+			size_t k = 1;
+			while (k < t.size() && t[k - 1].score != t[k].score)
+				++k;
+			if (k >= t.size())
+				break;
+			const size_t pick = GameLogicRandomValue(0, 1) == 1 ? k - 1 : k;
+			++draws;
+			RA3EnemyRank e = t[pick];
+			t.erase(t.begin() + pick);
+			++e.score;
+			put(e);
+		}
+	m_ra3EnemyRemake = TheGameLogic->getFrame() +
+					   static_cast<UnsignedInt>(m_personality->view.real("EnemyResortingTime", 15.0f) * LOGICFRAMES_PER_SECOND);
+	if (reportFrames())
+		for (size_t n = t.size(); n-- > 0;)
+			say("%s: the target players' table (8BD690, mode %d, %d draws): %d of %d: player %d score %u", nameOf(m_player), (int)m_ra3EnemyMode,
+				(int)draws, (int)(t.size() - n), (int)t.size(), (int)t[n].player, (unsigned)t[n].score);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-2 / -4, 880720 / 8C9F10 / 8BD910, E2; GGC_RA3_AI_PAIR_ORDER_OLD) first (its
+	* start): the mode by its difficulty (880720: easy / medium / hard / brutal = the personality's EnemySortingEasyDifficulty +0x98 /
+	* Medium +0x94 / Hard +0x90 / Brutal +0x8C, read by RA3AILayout.inl; beyond brutal: hard; BasePersonality: brutal / hard 1, medium 2,
+	* easy 3), the table made at once. Else (each update, 8BD910): the players no longer valid taken out; made again only when (its mode
+	* not 0 / 1 / 2, or the table empty) and its time has come: the nearest / flat ones once, the strongest every EnemyResortingTime.
+	* STAND-IN: 880720's game modes 5..8 (Flat) and the scripts' table (8BDB50: +0x24) not ours */
+void RA3AIPlayer::ra3EnemyTable( Bool first )
+{
+	if (!pairOrderNew() || m_personality == nullptr)
+		return;
+	if (first || m_ra3EnemyMode < 0)
+	{
+		static const char *const FIELDS[] = {"EnemySortingEasyDifficulty", "EnemySortingMediumDifficulty", "EnemySortingHardDifficulty",
+											 "EnemySortingBrutalDifficulty"};
+		const Int level = m_level >= 0 && m_level < 4 ? m_level : 2;
+		m_ra3EnemyMode = m_personality->view.integer(FIELDS[level], 2);
+		ra3MakeEnemyTable();
+		return;
+	}
+	m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(),
+										 [this](const RA3EnemyRank &e) { return !ra3EnemyValid(ThePlayerList->getNthPlayer(e.player)); }),
+						  m_ra3EnemyTable.end());
+	if ((m_ra3EnemyMode > 2 || m_ra3EnemyTable.empty()) && m_ra3EnemyRemake <= TheGameLogic->getFrame())
+		ra3MakeEnemyTable();
+}
+
 /** OpenCNC (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11: r44_result_B 2-(c) / (i), E1; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD)
 	* where a player's power goes, as the original's computer chooses (it looks at no fog: the targets its units fight, its own
 	* units, or every enemy not stealthed out of sight). R = the larger of its radius (83C7B0), its weapon's damage radius and
@@ -759,6 +930,8 @@ Bool RA3AIPlayer::aimPower( const RA3AI::AbilityDef &a, const Object *source, co
 	*   OpenCNC (rules 4, E198 12-07, the AI small package 8a): GGC_RA3_AI_MAGSAT_OLD unset: the magnetic satellite as 898BF0 itself
 	*     (its own branch below: no kill test, SearchRadius, MinKillValue, the costliest in the circle); GGC_RA3_AI_PAIR_SHUFFLE_OLD
 	*     unset: four or more places shuffled (891390), not sorted
+	*   OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9): GGC_RA3_AI_PAIR_ORDER_OLD unset: the sweep's places every target player's
+	*     (AIEnemyManager's table from its end: ra3EnemyTable), each one's by their object ID up (8ADC90, R51-01)
 	* Not PLAYER_POSITION_SWAP (as before). */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value,
@@ -967,8 +1140,13 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 		}
 		case RA3AI::PU_PLAYER_AOE_SHROUD_CLEAR:
 		{
+			// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-1..-5, R50-40, E2) 8ADC90's collection: the target players' table
+			// (ra3EnemyTable) from its end (the highest score first; a tie: the earlier put in first), each player's structures (CD8D08's
+			// set: by the object ID up) it does not see, not stealthed; none: the ore mines as before (STAND-IN). =1: the first enemy's in
+			// m_seen's order (the object list's, the newest first), as before
+			const Bool byTable = pairOrderNew() && m_ra3EnemyMode >= 0;
 			const Player *enemy = !m_enemies.empty() ? ThePlayerList->getNthPlayer(m_enemies.front()) : nullptr;
-			if (enemy == nullptr)
+			if (enemy == nullptr && !byTable)
 				return FALSE;
 			const Int me = m_player->getPlayerIndex();
 			std::vector<Object *> c;
@@ -976,6 +1154,28 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 				if (s.obj->getControllingPlayer() == enemy && s.obj->isKindOf(KINDOF_STRUCTURE) && !hiddenFromUs(s.obj) &&
 					s.obj->getShroudedStatus(me) != OBJECTSHROUD_CLEAR)
 					c.push_back(s.obj);
+			if (byTable)
+			{
+				c.clear();
+				for (size_t n = m_ra3EnemyTable.size(); n-- > 0;)
+				{
+					const Player *p = ThePlayerList->getNthPlayer(m_ra3EnemyTable[n].player);
+					if (p == nullptr)
+						continue;
+					const size_t from = c.size();
+					for (const Seen &s : m_seen)
+						if (s.obj->getControllingPlayer() == p && s.obj->isKindOf(KINDOF_STRUCTURE) && !hiddenFromUs(s.obj) &&
+							s.obj->getShroudedStatus(me) != OBJECTSHROUD_CLEAR)
+							c.push_back(s.obj);
+					std::sort(c.begin() + from, c.end(), [](const Object *x, const Object *y) { return x->getID() < y->getID(); });
+				}
+				if (reportFrames())
+					for (size_t n = 0; n < c.size(); ++n)
+						say("%s: the sweep's place %d as 8ADC90 collects them: %s %u (player %d) at %.0f %.0f", nameOf(m_player), (int)n,
+							c[n]->getTemplate()->getName().str(), (unsigned)c[n]->getID(),
+							c[n]->getControllingPlayer() != nullptr ? (int)c[n]->getControllingPlayer()->getPlayerIndex() : -1,
+							c[n]->getPosition()->x, c[n]->getPosition()->y);
+			}
 			if (c.empty())
 				for (const Object *n : m_nodes)
 					if (!n->isEffectivelyDead() && n->getShroudedStatus(me) != OBJECTSHROUD_CLEAR)

@@ -30,7 +30,9 @@ every 10: report p1 a1 a2 a3
 30: all stop   # (every unit of the scenario: the planes on their way, before the first Preattack)
 60: p1 stop
 61: measure p1 vs a1
-61: expect p1 distance near start 620 330 < 900   # (still closing in on its point: less than at 26, the calibration's d)
+# (E259 12-14, STRAFE_SQUAD: R51-74, E3) p1 is the leader now (from the start, its speed from 1 / 8 up): 1000.0 at 61, still closing in
+61: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect p1 distance near start 620 330 < 900   # (still closing in on its point: less than at 26, the calibration's d)
+61: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect p1 distance near start 620 330 < 1010 # (E259: e259ak1 d 1000.0)
 250: ifr4new GGC_RA3_STRAFE_NOIDLE_OLD expect objects JapanFinalSquadronAircraft = 0   # (all dove, as strafe_chooser's)
 250: ifr4new GGC_RA3_STRAFE_NOIDLE_OLD expect a1 healthpct < 100
 250: ifr4old GGC_RA3_STRAFE_NOIDLE_OLD expect objects JapanFinalSquadronAircraft = 0

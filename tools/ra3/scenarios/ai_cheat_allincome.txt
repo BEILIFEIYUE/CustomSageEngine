@@ -1,0 +1,19 @@
+# ai_cheat_allincome (E259 12-14, the fourth cycle's no. 9 AI_CHEAT_ALLINCOME; R51-57 = R51E-44 / -45 / -47: 841250 multiplies every
+# deposit but the types 1 STARTING_CASH, 7 CASH_CHEAT, 20 SCRIPTED_MONEY_ACTION by the skirmish AI's ResourceMultiplierCheat, E2; ours did
+# the harvesters' only): a computer whose personality has a cheat (CoopBasePersonality: BRUTAL 200 %, the SDK's only one outside the
+# campaign maps; the skirmish personalities have none, E2: so in a skirmish this changes nothing) sells a power plant of its: the refund
+# doubled (new) or not (=1). The scenario's money lines are kept out (a script's, type 20). Process: GGC_RA3_AI_CHEAT_LOG=1 [aicheat] (the
+# deposit, x 2.000) and RA3_AI_REPORT's start line ("resources x2.00"); if the personality is not taken for the side, the calibration
+# says so and this scenario is dropped (decisions 1).
+# The values below: the calibration's (e259ak1: the start line "CoopBasePersonality at brutal ... resources x2.00").
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai p2: brutal CoopBasePersonality
+faction: Soviet Allies
+0: spawn pp enemy AlliedPowerPlant near start 900 900
+60: money 0 enemy
+60: pp sell
+70: ifr4new GGC_RA3_AI_CHEAT_ALLINCOME_OLD expect money enemy > 600   # (e259ak1: [aicheat] f62 400 x 2.000 -> 800; the computer spends some: 733 at 70)
+70: ifr4old GGC_RA3_AI_CHEAT_ALLINCOME_OLD expect money enemy < 410   # (333 at 70)
+80: quit

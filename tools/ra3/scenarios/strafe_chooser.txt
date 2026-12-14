@@ -32,9 +32,14 @@ every 30: report a1 a2 a3 i1 i2
 250: expect a3 healthpct < 100
 # (e212ca2) both switches new: the seed's table a3, a2, a1 (the partition's order: STAND-IN) handed round 2 / 2 / 1, the dives a frame
 # after the Preattack frame at the tanks' places; both =1: the HEAD's (nearest first by the place in the squad, at once)
-250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health > 372.40
-250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health < 372.60
-250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a2 health = 280
+# (E259 12-14, STRAFE_SQUAD: R51-74, the t51e fit, E3) the five made in one place in the original's formation reach their points apart
+# (e259ak1 d: preattack 103 / 105 / 107 / 108 / 114): a1 371.2, one dive at a2 (380); =1 the lines as they were
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health > 372.40
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health > 371.10
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health < 372.60
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a1 health < 371.30
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a2 health = 280
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a2 health = 380   # (E259: e259ak1 d)
 250: ifr4new GGC_RA3_STRAFE_CHOOSER_OLD ifr4new GGC_RA3_STRAFE_DIVE_OLD expect a3 health = 380
 250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect a1 health > 271.10
 250: ifr4old GGC_RA3_STRAFE_CHOOSER_OLD ifr4old GGC_RA3_STRAFE_DIVE_OLD expect a1 health < 271.30

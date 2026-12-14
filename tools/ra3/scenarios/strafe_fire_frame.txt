@@ -24,16 +24,25 @@ every 1: report a1 a2 a3
 # the blasts a frame later
 # (e247ak1: all five preattack at 98; d hands at 99, fires at 100; =1 fires at 99. a1's first 5 at 117 both ways (a blast nearby);
 # a3 hit at 125 (=1: 124); a2 380 at 126 and 280 at 127 (=1: 280 at 126, both dives in one frame))
-124: ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a3 health = 480
-124: ifr4old GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a3 health = 380
-125: expect a3 health = 380
-126: ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a2 health = 380
-126: ifr4old GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a2 health = 280
-127: expect a2 health = 280
+# (E259 12-14, STRAFE_SQUAD: R51-74, E3) the five reach their points apart (e259ak1 d: fired 105 / 107 / 109 / 110 / 116): a3 hit at 134,
+# a2 at 135 (one dive at it), a1 371.2; the lines before, behind ifr4old GGC_RA3_STRAFE_SQUAD_OLD
+124: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a3 health = 480
+124: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a3 health = 380
+125: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a3 health = 380
+126: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a2 health = 380
+126: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a2 health = 280
+127: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a2 health = 280
+133: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a3 health = 480
+134: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a3 health = 380
+134: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a2 health = 480
+135: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a2 health = 380   # (E259: e259ak1 d)
 250: expect objects JapanFinalSquadronAircraft = 0
-250: expect a1 health > 372.40
-250: expect a1 health < 372.60
-250: expect a2 health = 280
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 372.40
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a1 health > 371.10
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 372.60
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a1 health < 371.30
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a2 health = 280
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FIRE_FRAME_OLD expect a2 health = 380
 250: expect a3 health = 380
 250: expect i1 health = 150   # (never chosen; untouched)
 260: quit

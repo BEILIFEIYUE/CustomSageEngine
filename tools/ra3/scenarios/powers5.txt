@@ -40,10 +40,14 @@ faction: Japan Allies
 21: expect objects JapanFinalSquadronAircraft = 5
 21: find f1 JapanFinalSquadronAircraft near start 0 0
 21: expect f1 distance at 2140 2310 > 1300
-21: expect f1 height > 250
+# (E259 12-14, STRAFE_SQUAD: R51-74, E3) one start for the five: f1 is the leader there (234.5 up over its ground); the dives later
+21: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect f1 height > 250
+21: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect f1 height > 230   # (E259: e259ak1 234.5)
 150: expect objects JapanFinalSquadronAircraft = 5
-250: expect objects JapanFinalSquadronAircraft = 0
-250: expect a1 health < 400
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 0
+270: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 0
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 400
+270: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 400
 250: expect a2 health < 450
 250: expect a3 health < 400
 250: expect a4 health = 150

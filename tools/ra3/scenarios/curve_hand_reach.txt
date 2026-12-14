@@ -1,0 +1,29 @@
+# curve_hand_reach (E259 12-14, the fourth cycle's no. 9 PP_CURVE_HAND_REACH under PP_CURVE_HAND; R51-04 = R51B-1 / -2 / -3 / -7: 7576E0 ->
+# 7471E0 -> 725950's point branch, the distance in XY less the bomber's bounding radius within the AttackRange less 10, E2; t51n 1038 /
+# 1046 handed at +76 (100.50 of 101.18) and their bombs out at the second weapon update after, E3): the Allies' Precision Strike
+# (OCL_PrecisionStrike, AlliedPrecisionBomb AttackRange 150, the bomber's BOX 10 x 5: within 151.18; the point fixed, the step 22.222, as
+# pp_curve) at a tank on the point. By the rule (pp_curve's numbers): at its k-th update the bomber is 500 - 22.222 (k - 1) from the point
+# in XY: E247's (within 145 centre to centre) hands at k = 17 (144.44) and fires at 18; new hands at k = 17 too (144.44 - 11.18 <= 140;
+# k = 16's 166.67 is not) and fires at 19: the bomb a frame later. Natasha's bomber (curve_hand): new hands at +76, fires at +78, the
+# HEAD's at +77 / +78: no change there (the calibration's GGC_RA3_PP_CURVE_HAND_LOG=1 lines check both).
+# The process (rule 11-3): GGC_RA3_PP_CURVE_HAND_LOG=1 [curvehand] "handed (725950)" at logic 60 and "fires (the second update after the
+# hand)" at 62 (d); "handed" 60 / "ready" 61 (=1).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+8: expect spellbook canuse RA3_SpecialPowerPrecisionStrike
+10: spawn c1 enemy SovietAntiVehicleVehicleTech1 near start 600 -400 facing 0
+10: c1 stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPowerPrecisionStrike near start 600 -400 facing 0
+every 1: report c1
+# (e259ak1: d handed at logic 60 (144.45 - 11.18 <= 140), fires 62; =1 / h handed 60 (144.45 <= 145), fires 61. The tank is not hurt
+# in either (the Precision Strike's bomb does nothing to it: E259-D10, HEAD's too): no health line; the hand and the shot by the log)
+40: expect objects AlliedSupersonicBomber = 1
+70: expect objects AlliedSupersonicBomber = 1
+120: quit

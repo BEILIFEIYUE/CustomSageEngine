@@ -162,8 +162,12 @@ every 600: report h1 h8 h16 yd
 # yard blocked by the walls and the terrain, it goes slower; cal3 e152callos3: 43.7 % at t 3450, dead by 3750; with
 # GGC_RA3_UNIT_LOS_TERRAIN_OLD=1 42.5 % at 3550, dead by 3900. The coordinator 12-05 approved: toward the original (E1 / E2),
 # the size E0 (the terrain walk a STAND-IN))
-6900: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd healthpct < 50
-7500: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd dead
+# (E259 12-14, the user's 12-13 approval: R51-66 (5) = R51TA-14 / -15, t51a part w (E3) and the user's recording: the original's three
+# vehicles at a walled building break the wall (1413), drive round to its side (1400) and wait for the gap (1404): breaking and going round
+# are both the original's, so the two lines below hold the new way's measured pace (e259ak2 d: 80.12 % at 6900, gone at logic 4727 = 9454;
+# the lines before asked < 50 at 6900 and dead by 7500), not one way's; no switch isolates it)
+6900: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd healthpct < 81   # (E259: e259ak2 d 80.12)
+9460: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd dead   # (E259: e259ak2 d: gone 9454)
 7100: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4old GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd healthpct < 50
 7800: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4old GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd dead
 7400: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect objects AlliedWallPiece = 109
@@ -171,5 +175,5 @@ every 600: report h1 h8 h16 yd
 7400: ifr4old GGC_RA3_WEAPON_LOS_FLAG_OLD expect objects AlliedWallPiece = 109
 7400: ifr4old GGC_RA3_WEAPON_LOS_FLAG_OLD expect yd healthpct = 100
 7410: ifr4old GGC_RA3_UNIT_LOS_OLD quit
-7510: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD quit
+9470: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD quit
 7810: ifr4new GGC_RA3_UNIT_LOS_OLD ifr4old GGC_RA3_UNIT_LOS_TERRAIN_OLD quit

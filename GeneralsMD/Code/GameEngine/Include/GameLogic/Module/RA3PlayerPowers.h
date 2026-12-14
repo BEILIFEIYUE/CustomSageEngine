@@ -526,6 +526,7 @@ private:
 	Real m_ra3Cruise, m_ra3Attack, m_ra3ApproachRoll, m_ra3LeaveRoll;
 	ObjectID m_ra3Target;    ///< +0x48 (TRACK_TARGET_OBJECT)
 	Bool m_ra3Handed;        ///< +0xA0 its target handed to its weapon
+	UnsignedByte m_ra3HandAge = 0;   ///< (rules 4, E259 12-14, PP_CURVE_HAND_REACH) its updates since the hand (up to 2: the shot)
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -590,6 +591,12 @@ public:
 	/// OpenCNC (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE: 721AD0, E2) the AI's command "stop" (AICMD_IDLE) is not done for obj: a Red
 	/// Alert 3 game of rules 4, GGC_RA3_STRAFE_NOIDLE_OLD not 1, obj with this module and CANNOT_IDLE (the Final Squadron's planes)
 	static Bool ra3IgnoresIdle(const Object *obj);
+	/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD: R51-74 = R51TE-1..-3, E3) a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_STRAFE_SQUAD_OLD not 1: a squad made in one place in the original's formation (ObjectCreationList's StrafeAreaSquad)
+	static Bool ra3SquadOn();
+	/// (E259, STRAFE_SQUAD: R51TE-3, E3: the steps 1.667, 3.333 ... 13.333 from the eighth, the first in the frame it was made) a squad's
+	/// plane: each update's step min(n / 8, 1) of its speed, n its steps with this one
+	void ra3SquadStart() { m_ra3Steps = 0; }
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -623,6 +630,7 @@ private:
 	Real m_ra3Height;        ///< (E212) its preferred height in states 2 / 3 (logged only: STAND-IN, it keeps m_height)
 	Bool m_ra3Fired;         ///< (E212) its weapon fired in state 2 (STAND-IN for the weapon's readiness: one shot)
 	Bool m_ra3FirePending;   ///< (rules 4, E247 12-13, STRAFE_FIRE_FRAME) handed in state 2: fired at the start of its next update
+	Int m_ra3Steps = 8;      ///< (rules 4, E259 12-14, STRAFE_SQUAD) its steps so far (a squad's from 0: ra3SquadStart; 8 and more: its speed)
 };
 
 //-------------------------------------------------------------------------------------------------

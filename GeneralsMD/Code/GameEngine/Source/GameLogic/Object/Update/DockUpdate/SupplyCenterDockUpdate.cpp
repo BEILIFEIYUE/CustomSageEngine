@@ -166,6 +166,12 @@ static Int ra3IncomeScaled( const Object *refinery, Int load )
 	static const Bool log = getenv( "GGC_RA3_REFINE_LOG" ) != nullptr && getenv( "GGC_RA3_REFINE_LOG" )[0] == '1';
 	return log;
 }
+/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 REFINE_CARRYING) a game of rules 4 with GGC_RA3_REFINE_CARRYING_OLD unset
+static Bool ra3RefineCarryingOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_CARRYING_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
 
 // ------------------------------------------------------------------------------------------------
 /** (GGC_RA3_REFINE_NOFOLD_OLD=1 with the steps) the load's worth folded by this refinery's PRODUCTION once, as the unload starts (the
@@ -192,7 +198,9 @@ void SupplyCenterDockUpdate::ra3FoldLoad( Object *docker )
 	* 74BE80 at the end; the HEAD's action() drops the box with the load). Paid now: the amount x the player's harvester rate (the HEAD's
 	* (1 + the protocols' bonus) x the skirmish AI's cheat) with the fraction the money kept from before (Money::ra3Whole: 8493A0's +16,
 	* floor, the rest kept for the next), a deposit with its sound (8493A0's a9 = 1: one each) and the score. STAND-IN: the share-out to
-	* other players (841590) not done; the rate's parts as the HEAD has them (841250's table E0) */
+	* other players (841590) not done. The rate's parts (E234-RATE; E259 12-14: round 51 made them the original's, R51-57 = R51E-44,
+	* 841250-84131E, E2: type 2 = (1 + 83EFD0's sum of the protocols, below 0 taken as 0) x the skirmish AI's table 886010, multiplied, as
+	* ours). (E259, REFINE_CARRYING: R51E-48, 71C8D0 E1) the step that empties the load drops its boxes then (CARRYING off) */
 // ------------------------------------------------------------------------------------------------
 void SupplyCenterDockUpdate::ra3PayStep( Object *docker, Int units )
 {
@@ -206,6 +214,20 @@ void SupplyCenterDockUpdate::ra3PayStep( Object *docker, Int units )
 	if( rest )
 		while( truck->loseOneBox() )
 			;
+	// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 REFINE_CARRYING: R51-57 = R51E-48, 71C8D0 (mine39 / ref51), E1: each unloading
+	// frame sets the miner's CARRYING (+0xB8 bit 0) by its load and clears it the frame the load reaches 0; 74BEA0 takes the record out at
+	// 0) a step that leaves no load drops its boxes now (its look: CARRYING off), not at the unload's end (a last load of 60: its eighth
+	// step, not the thirtieth). GGC_RA3_REFINE_CARRYING_OLD=1: at the end only (the rest's), as before. STAND-IN: 71C8D0's wake of the AI
+	// (6FB510) and the four fullness states (407-410, the look) not made
+	if( !rest && truck->ra3Cargo() == 0 && ra3RefineCarryingOn() )
+	{
+		Int dropped = 0;
+		while( truck->loseOneBox() )
+			++dropped;
+		if( dropped > 0 && ra3RefineLog() )
+			fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: load 0, %d boxes dropped (CARRYING off)\n", TheGameLogic->getFrame(),
+				(unsigned)docker->getID(), (unsigned)getObject()->getID(), dropped );
+	}
 	UnsignedInt paid = 0;
 	if( taken > 0 )
 	{
@@ -214,6 +236,7 @@ void SupplyCenterDockUpdate::ra3PayStep( Object *docker, Int units )
 		paid = owner->getMoney()->ra3Whole( (Real)taken * ( 1.0f + bonus ) * cheat );
 		if( paid > 0 )
 		{
+			const Money::RA3NoCheatScope ra3NoCheat;	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) its rate has the AI's cheat already
 			owner->getMoney()->deposit( paid );
 			owner->getScoreKeeper()->addMoneyEarned( paid );
 		}
@@ -282,6 +305,7 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 	if( value > 0)
 	{
 		Money *ownerPlayerMoney = ownerPlayer->getMoney();
+		const Money::RA3NoCheatScope ra3NoCheat;	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) a harvest: its rate has the AI's cheat already
 		ownerPlayerMoney->deposit(value);
 		ownerPlayer->getScoreKeeper()->addMoneyEarned(value);
 

@@ -25,12 +25,18 @@ faction: Soviet Allies
 903: find sw AlliedSatelliteSweepShroudRevealer at 3182 2
 903: expect objects AlliedSatelliteSweepShroudRevealer = 1
 903: expect enemyspellbook notready RA3_SpecialPowerSatelliteSweep
-903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 3111.5 72.9 < 1
-903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 135
+# (E259 12-14, AI_PAIR_ORDER: R51-01, E2) the places by the object ID up: from the south edge
+903: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 3111.5 72.9 < 1
+903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 1302.7 102 < 1
+903: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 135
+903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 90
 903: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 6700 1276.1 < 1
 903: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 180
-1035: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 8.1 3192.1 < 1
-1040: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw gone
-1040: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+1035: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 8.1 3192.1 < 1
+1035: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 1334.2 4501.9 < 1
+1040: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw gone
+1044: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw gone
+1040: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+1044: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
 1100: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw distance at 133.3 1278.8 < 1
 1110: quit

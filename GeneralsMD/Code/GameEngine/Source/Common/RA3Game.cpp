@@ -3473,6 +3473,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (p && p->getMoney())
 		{
 			Money *m = p->getMoney();
+			const Money::RA3NoCheatScope ra3NoCheat;	// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) the scenario sets it (as a script)
 			m->withdraw(m->countMoney(), FALSE);
 			m->deposit((UnsignedInt)atoi(w[1].c_str()), FALSE, FALSE);
 		}

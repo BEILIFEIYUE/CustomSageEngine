@@ -1,0 +1,21 @@
+# refine_carrying (E259 12-14, the fourth cycle's no. 9 REFINE_CARRYING; R51-57 = R51E-48: 71C8D0 (mine39 / ref51, E1) sets a miner's
+# CARRYING by its load in each unloading frame and clears it the frame the load reaches 0; an empty mine's trip of 60 is gone at the
+# eighth step of 8 (DeliveryCapacity 250 / 30 frames), CARRYING off then, not at the unload's end): the Soviet refinery rf and its free
+# miner m1 at the west mine nw, emptied at once (60 a trip). New (GGC_RA3_REFINE_CARRYING_OLD unset): the step that leaves no load drops
+# the miner's boxes ([ra3refine] "load 0, n boxes dropped (CARRYING off)"; the reports' BOXES 0 from that frame); =1: at the unload's end
+# (the rest's step), as before. The money and the load the same both ways (the payment is REFINE_STEP's).
+# The frames below: the calibration's (e259ak1, GGC_RA3_REFINE_LOG=1); the reports show BOXES / CARGO each frame of the first unload.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+0: money 0
+1: nw ore 0
+30: find m1 SovietMiner near rf 0 0
+every 1: report m1
+180: expect m1 cargo > 0   # (e259ak1: 4 left; logic 182 the seventh step)
+181: expect m1 cargo = 0   # (logic 183: the eighth step takes the last 4; d drops the box then, BOXES 0; =1 at 203)
+210: expect money = 60
+220: quit

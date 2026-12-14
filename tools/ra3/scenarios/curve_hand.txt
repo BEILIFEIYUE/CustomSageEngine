@@ -1,5 +1,6 @@
 # curve_hand (E247 12-13, the third cycle's group 2 no. 18 (one) PP_CURVE_HAND; R50-02 = r50_result_A 2: the original's Natasha bomber
-# (OCL_SovietBombingRun, ParabolicCurve) drops its bombs +78 / +79 after it was made, and one let go at +75 drops none (t26 part N, E3);
+# (OCL_SovietBombingRun, ParabolicCurve) drops its bombs +78 / +77 after it was made (the shot 79BDE0: R51B-4, t51n; r47's +79 / +78
+# read status 14 a frame later), and one let go at +75 drops none (t26 part N, E3);
 # 7576E0 only hands the target to its weapon, which fires it (E1). Ours before (E246 D1 3, e246dg2 ocl_d / oclr_d, E3): handed at +74
 # (in reach by the plane less both bounding radii: 128.37 - 36.28 <= 95) and fired in that same update, its bombs down at +80.
 # New (worked out from our logs, E0 till R51-04): handed when T is within AttackRange in XY centre to centre (101: 87 <= 95; 100: 100.5 > 95),
@@ -24,6 +25,9 @@ faction: Soviet Allies
 12: n2 attack c2
 every 5: report c1 c2
 40: expect objects Soviet_BombingRun = 2
+# (E259 12-14, PP_CURVE_HAND_REACH, R51-04 = R51B-1..-3, E2 + E3) with GGC_RA3_PP_CURVE_HAND_REACH_OLD unset the hand is 725950's: XY less
+# the bomber's bounding radius within the AttackRange less 10 (logic 100: 100.50 - 11.18 <= 90), the shot at the second update after (102,
+# +78): the bombs as before, the hand a frame earlier; n2's bomber let go at +75 is not handed by either rule (its last test +74, 128.37)
 # 1. kept at
 103: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c1 healthpct = 100
 103: ifr4old GGC_RA3_PP_CURVE_HAND_OLD expect c1 dead   # (=1: bombed by t 102)

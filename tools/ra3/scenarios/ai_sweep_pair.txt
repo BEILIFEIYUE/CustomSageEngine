@@ -19,12 +19,16 @@ faction: Soviet Allies
 5: enemyspellbook charge RA3_SpecialPowerSatelliteSweep
 903: find sw AlliedSatelliteSweepShroudRevealer at 6700 1278
 903: expect objects AlliedSatelliteSweepShroudRevealer = 1
-903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 6700 1278.1 < 1
-903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw facing = 180
+# (E259 12-14, AI_PAIR_ORDER: R51-01, 8ADC90 E2) the places by the object ID up (the yard, p1, p2): the yard -> p2, from the west edge
+903: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 6700 1278.1 < 1
+903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 102 1262.8 < 1
+903: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw facing = 180
+903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw facing = 0
 903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 1315.4 4700 < 1
 903: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_AI_SWEEP_PAIR_OLD expect sw facing = -90
 1060: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_AI_SWEEP_PAIR_OLD expect sw gone
-1100: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 133.3 1278.1 < 1
+1100: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 133.3 1278.1 < 1
+1100: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw distance at 6668.4 1318.1 < 1
 1110: ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_AI_SWEEP_PAIR_OLD expect sw gone
 960: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
 1120: quit

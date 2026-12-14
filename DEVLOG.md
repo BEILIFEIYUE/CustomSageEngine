@@ -129,6 +129,24 @@
 
 ## 2026-11-06
 
+### 红警 3 · 飞机和电脑（E259 AAC，施工次序第四轮 9 号；R51-74、R51-04、R51-01、R51-57、R51TA-14 / 15）：最后中队五架同点出发、按原版编队隔 2–3 帧到点；娜塔莎轰炸机按原版量法交目标；电脑按人格的敌人排序建表、侦察扫描按表挑地方；电脑作弊倍数对所有收入都乘；矿车货卸空那帧就去 CARRYING
+- **起因**：第 51 轮结果。t51e 最后中队十架拟合（R51-74，E3）：五架同帧同点造，起点 = 出生点 − R(θ)·o，进场点 = 点击点 + o（世界轴）再吸 20 格，第 n 步速度 = min(n/8, 1) × 13.333，所以隔 2–3 帧依次到点；我们五架同在 98 帧（E247-D6）。娜塔莎轰炸机（R51-04，E2 + E3）：7576E0 → 725950 点分支，平面距 − 外接圆 ≤ AttackRange − 10，+76 交、交后第二次武器槽更新出弹。电脑对子表（R51-01，E2）：AIEnemySortingType 五种模式、按难度取、88FE40 的分、8BD690 升序和逻辑随机消同分、8BD910 重排规则、8ADC90 从表尾往前。精炼厂（R51-57，E2 + E1）：841250 对除开局钱 / 作弊 / 脚本外所有存钱乘电脑倍数；71C8D0 货卸空当帧去 CARRYING。
+- **改动**（规则 4，5 个开关，=1 同 HEAD；11 个文件 +499 −10，库 10 个场景 +76 −32（deleted.txt 42 行已核）；不加模块、无新内存池类（793）；存档：RA3StrafeAreaUpdate 5、RA3ParabolicCurveUpdate 3、RA3AIPlayer 8，都只在规则 4 局写）：
+  - GGC_RA3_STRAFE_SQUAD_OLD：RA3StrafeAreaSquadNugget 五架同点造（出生点仍 = 编队点 − 航向 × 1500），按拟合公式散开、进场点吸 20 格相邻 x +20，RA3StrafeAreaUpdate 头 8 步按 n/8 起步。
+  - GGC_RA3_PP_CURVE_HAND_REACH_OLD（PP_CURVE_HAND 子开关）：交目标按 725950 点分支，交后第二次曲线更新、移动前开火不判射程（取 1038 的次序）。
+  - GGC_RA3_AI_PAIR_ORDER_OLD（proposed 482，E230 草稿等第 51 轮，现施工）：电脑开局建目标玩家表、每次更新按 8BD910 维护；侦察扫描候选 = 表尾到表头 × 每家建筑物体 ID 升序。人格字段 RA3AILayout.inl 本来就读了，导入器不改。
+  - GGC_RA3_AI_CHEAT_ALLINCOME_OLD：Money::deposit 乘电脑作弊倍数（带小数），场景 / 脚本给钱和矿车付款（倍率里已乘）排除。
+  - GGC_RA3_REFINE_CARRYING_OLD：ra3PayStep 某步取完货 = 0 就丢箱子（CARRYING 去掉），不等终点。
+  - 只改注释（第 51 轮转正）：STRAFE_FIRE_FRAME 的帧（R51TE-5）、PP_CURVE_HAND 的 "+78 / +79" 订正（R51B-4）、E234-RATE（R51E-44）、E230-QUERY（R51-44 / R51D-11）、更新记录 90 帧（R51D-29）。
+- **STAND-IN**：编队公式是拟合（代码 E0）、出生点 1500、InterOffset 仍按航向转（E259-D1 / D2）；交后第二次开火的模块次序（E259-D3：精确打击 / Desolator 比 HEAD 晚投一帧）；表的两家中心用 Player_%d_Start 路点、第 15 类表 = 全部活物体（E259-D4）；存钱按调用点排除（E259-D6）；CARRYING 不叫醒 AI（E259-D8）。
+- **原版怪处**：编队偏移不随航向转（先后看放的方向）；距离 / 一视同仁的表建好不重排；作弊倍数连卖楼退款都乘；"近"按百万一档算同分。照复刻。
+- **事实**：SDK 遭遇战人格都没有 ResourceMultiplierCheat，AI_CHEAT_ALLINCOME 在遭遇战里不生效（只合作 / 战役人格）。
+- **新场景**：strafe_squad、curve_hand_reach、ai_pair_order（E230 草稿）、ai_cheat_allincome、refine_carrying（SCNMD5 ae32687dc6175fedce08522131f5fb93）。
+- **库期望**：ai_demolish_wall 165 / 166 按新做法实测重定（用户 12-13 批，注释引 R51TA-14 / 15）；curve_hand 只改注释；代批拆行：strafe_chooser / strafe_fire_frame / strafe_noidle / strafe_overflow / powers5 按 GGC_RA3_STRAFE_SQUAD_OLD，ai_sweep_pair / ai_sweep_twopoint / ai_pair_shuffle 按 GGC_RA3_AI_PAIR_ORDER_OLD（旧行 ifr4old 保留）。
+- **标定** e259ak1（全量，底 efce2a25d，h = e252tg1）：硬条件成立（g3 0 / 128，将军 5 + m2n / m3n / m3b 同）；CRC 变 ax 8（rift_ai 电脑局只记录）、g4 3（pf_survey3 / 5 电脑局只记录）；新红全是 (a)，按上面拆行；(b) 无、(c) 无新增。e259ak2 补测值、e259ak3 新场景 + 拆行七档全绿。新发现 E259-D10：精确打击的炸弹两档都伤不到目标（我们的旧问题）。
+- **冒烟** e259ag1（HEAD efce2a25d + 本包，h e252tg1）：规则 3 g3 128 全同；将军回放和 m2n / m3n / m3b 0 差；o = h（ai_demolish_wall 只因场景延长、期望按实测重定而变）；ax 538：CRC 变 9 个，无新红，ai_demolish_wall 165 / 166 转绿，扫射和电脑配对的拆行绿；g4 128：CRC 变 3 个（powers5 拆行绿），无新红；ai 21：变 10、br 13：变 2，只记录；新场景 strafe_squad、curve_hand_reach、ai_pair_order、ai_cheat_allincome、refine_carrying d / o 全绿；加载日志无新错误。
+- **留下**：E259-D1..D9（见 DEFERRED）；第 52 轮题 E259-IDA-1..6；录像 R-E259-1 / -2（可选）。
+
 ### 红警 3 · 击倒与抛起（E252 KTT，施工次序第四轮 2 号；R51-05 / 17 / 40）：被抛起和躺着的单位不开火、躺地到起身 AI 不动、被抛起丢掉存着的命令、延迟冲击波打死的照样被推
 - **起因**：第 51 轮（r51_result_A-续 四、B-续 十三、D 三）：原版开火请求 759DF0 一开头就看开火者是不是正被抛起 / 躺着（MC 228 / 229，759E21，分析会话复核），是就不给；AI 更新 7A9870 在击倒标记（躺 + 起）期间不跑状态机、丢路径、停下；被抛起时 76D5D0 把技能存的命令抄回存格后马上被自己的命令 45 冲掉，落地什么也不交还；延迟记录到期 78E360 死了也照推（E2）。我们 E226 去掉击倒的 PARALYZED 后，倒地单位照开火、AI 照跑；被抛起落地后交还命令；到期时死了 / 在容器里的不推。
 - **改动**（规则 4，4 个开关，=1 同 HEAD；6 个文件 +176 −5（替换 5 行）；不加模块、无新内存池类（793）、存档不变）：

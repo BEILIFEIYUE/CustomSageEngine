@@ -1,0 +1,43 @@
+# strafe_squad (E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD; R51-74 = R51TE-1 / -2 / -3, r51_trace_e 1-2 / 1-3 / 1-4 / 1-5: t51e fs-1
+# / fs-2, the ten Final Squadron planes, E3; E247-D6): the original makes the five in one place, each at the start less R(t) o (o =
+# (30 r, 30 s r) in the world's axes, r = (k + 1) / 2, s = +1 odd / -1 even), its point the click + o snapped to the 20 grid (+1; the second
+# plane pushed 20 in x by the leader's), its speed from 1 / 8 up over 8 steps; so they reach PreattackDistance (500) 2 to 3 frames apart,
+# the leader, k2, k1, k4, k3. Ours before (E246 D1 strafe_d, E3): each from its own point less the way x 1500, all five at 98.
+# New (GGC_RA3_STRAFE_SQUAD_OLD unset): one start (the squad's point less the way x 1500: STAND-IN, the original's 3000 from the nearest
+# yard E0), the formation and the steps as the fit; =1: as before.
+# The setting strafe_chooser's (rank 1 at three tanks and two infantrymen). The process (rule 11-3) by GGC_RA3_STRAFE_LOG=1: [ra3strafe]
+# "squad step" (each plane's first eight steps 1.667 n, where it starts) and "preattack" (its C): checked by diag/e259/tools/chksquad.py
+# (one start for the leader, |start - leader's start| = 42.43 r for the others; the steps; the five C frames in the order 0, 2, 1, 4, 3,
+# none together; the order the geometry gives: here 0, 2, 4, 1, 3 at 103 / 105 / 107 / 108 / 114, the formula's model 103 / 104 / 106 /
+# 108 / 114). Its values below: the calibration's (e259ak1 / e259ak2).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+1: rankpoints 1440
+3: protocol PlayerTech_Japan_FinalSquadron_Rank1
+10: spawn a1 enemy AlliedAntiVehicleVehicleTech1 near start 600 300 facing 180
+10: spawn a2 enemy AlliedAntiVehicleVehicleTech1 near start 650 300 facing 180
+10: spawn a3 enemy AlliedAntiVehicleVehicleTech1 near start 600 360 facing 180
+10: spawn i1 enemy AlliedAntiInfantryInfantry near start 640 360 facing 180
+10: spawn i2 enemy AlliedAntiInfantryInfantry near start 610 320 facing 180
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
+21: expect objects JapanFinalSquadronAircraft = 5
+every 1: report a1 a2 a3
+# the planes go one by one (new: the dives fired 105 / 107 / 109 / 110 / 116, gone 134 / 135 / 137 / 139 / 141, e259ak2 d) or near
+# together (=1: all fired at 100, gone 125 .. 128)
+130: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 5
+130: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft < 5
+140: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft > 0
+141: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 0
+250: expect objects JapanFinalSquadronAircraft = 0
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 371.10
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 371.30
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a2 health = 380   # (e259ak1 d: one dive at a2; =1 two)
+250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a3 health = 380
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 372.40
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 372.60
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a2 health = 280
+250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a3 health = 380
+260: quit

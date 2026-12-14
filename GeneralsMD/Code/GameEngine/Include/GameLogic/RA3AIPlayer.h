@@ -547,6 +547,28 @@ private:
 	void liftedOf( const Operation &op, std::vector<Object *> &transports, std::vector<Object *> &passengers ) const;
 	/// (R8.6) the passengers get in: TRUE while some still are to (at most BOARD_FRAMES from liftSince)
 	Bool boardLifted( Operation &op );
+	/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R51-01 = R51A-1..-5, E2; R50-40 = R50B-32) AIEnemyManager's
+	/// target players' table ([AI+1784]+52): {score, player} by the score up (unsigned; a tie: the later put in first), its mode (+0x20:
+	/// AIEnemySortingType 0 NearestFirst_AllowTies, 1 NearestFirst_BreakTies, 2 Flat, 3 StrongestFirst_AllowTies, 4 StrongestFirst_
+	/// BreakTies; -1 not made), when it may be made again (+0x1C). Made at its start (8C9F10), kept by 8BD910's rule (ra3EnemyTable); the
+	/// sweep's places walk it from its end (aimPowerR4, 8ADC90). GGC_RA3_AI_PAIR_ORDER_OLD=1: never made (the HEAD's)
+	struct RA3EnemyRank
+	{
+		UnsignedInt score;
+		Int player;
+	};
+	std::vector<RA3EnemyRank> m_ra3EnemyTable;
+	Int m_ra3EnemyMode = -1;
+	UnsignedInt m_ra3EnemyRemake = 0;
+	/// (E259, AI_PAIR_ORDER) first: the mode taken, the table made now (8C9F10, at its start); else 8BD910 (each update): the players no
+	/// longer valid taken out, made again when (its mode not 0 / 1 / 2, or the table empty) and its time has come
+	void ra3EnemyTable( Bool first );
+	/// (E259) 8BD690: the table made (the logic's random numbers drawn for the ties of modes 1 / 4)
+	void ra3MakeEnemyTable();
+	/// (E259) 88FE40: a target player's score by the mode
+	UnsignedInt ra3EnemyScore( Player *p, Int mode ) const;
+	/// (E259) 8BD690's / 8BD910's test: an enemy player still in play (not itself, not the neutral one, not "PlyrCreeps")
+	Bool ra3EnemyValid( const Player *p ) const;
 	std::vector<Int> m_enemies;			///< the enemy players (indexes), the first the ones it goes for first
 	Int m_primaryEnemies;				///< how many of them are first
 	UnsignedInt m_nextStrategy;			///< when the strategy is looked at next

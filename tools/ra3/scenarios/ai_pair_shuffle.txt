@@ -22,8 +22,11 @@ faction: Soviet Allies
 902: find sw AlliedSatelliteSweepShroudRevealer at 2400 2400
 902: expect objects AlliedSatelliteSweepShroudRevealer = 1
 902: expect enemyspellbook notready RA3_SpecialPowerSatelliteSweep
-902: ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 49.3 3135 < 1
-902: ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -45
+# (E259 12-14, AI_PAIR_ORDER: R51-01, E2) the places by the object ID up before the shuffle: from the south edge (3135.0, 49.3)
+902: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 49.3 3135 < 1
+902: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 3135 49.3 < 1
+902: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -45
+902: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 135
 902: ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 4790.2 4752.9 < 1
 902: ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -135
 1034: expect objects AlliedSatelliteSweepShroudRevealer = 1

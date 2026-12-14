@@ -85,6 +85,16 @@ public:
 	/// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: R50C-4, 8493A0 E1) an amount with a fraction (a miner's step x its rate): the whole
 	/// of it with the fraction kept from before; the new fraction kept for the next (floor). Only the refinery's step payment uses it
 	UnsignedInt ra3Whole( Real amount );
+	/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_CHEAT_ALLINCOME: R51-57 = R51E-45 / -47, E2) while one lives, deposits are
+	/// not multiplied by the player's AI cheat (the original's 841250 leaves out the transaction types 1 STARTING_CASH, 7 CASH_CHEAT, 20
+	/// SCRIPTED_MONEY_ACTION; ours: the scenarios' and the scripts' money; and the harvesters' pay, whose rate has the cheat already:
+	/// SupplyCenterDockUpdate). The starting cash is put in before the AI's start sets its cheat (still 1 then)
+	class RA3NoCheatScope
+	{
+	public:
+		RA3NoCheatScope() { ++s_ra3NoCheat; }
+		~RA3NoCheatScope() { --s_ra3NoCheat; }
+	};
 
 	void setPlayerIndex(Int ndx) { m_playerIndex = ndx; }
 
@@ -113,4 +123,7 @@ private:
 	UnsignedInt m_currentBucket;
 	UnsignedInt m_cashPerMinute;
 	Real m_ra3Fraction;	///< OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back (saved, version 3)
+	static Int s_ra3NoCheat;	///< (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) RA3NoCheatScope's count
+	/// (E259, AI_CHEAT_ALLINCOME) a deposit as the original's 841250 / 8493A0 make it (Money.cpp)
+	UnsignedInt ra3CheatScaled( UnsignedInt amount );
 };

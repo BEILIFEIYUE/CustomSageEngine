@@ -383,6 +383,7 @@ void RA3AIPlayer::update()
 	}
 	if (!m_personality)
 		return;
+	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
 	updateBank();
 	{
 		// (what it sees: once a frame, whichever part asks first; here, to time it apart)
@@ -457,6 +458,7 @@ void RA3AIPlayer::start()
 	}
 	m_account[RA3AI::ACCOUNT_SLUSH_FUND] = static_cast<Real>(m_player->getMoney()->countMoney());
 	chooseOpening();
+	ra3EnemyTable(TRUE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8C9F10 makes it at once) its target players' table
 	m_nextStates = m_startFrame;
 	if (reportFrames())
 	{
@@ -1360,10 +1362,11 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 5: the micromanagers (R8.6)
 	* 6: the expansions, the money kept for the teams (R8.7)
 	* 7: the powers, the emergencies, the red alert (R8.8)
+	* 8: (rules 4 games only, E259 12-14, AI_PAIR_ORDER) AIEnemyManager's table (m_ra3EnemyTable, its mode, when it may be made again)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 7;
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 8 : 7);	// (E259 12-14: 8)
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1512,6 +1515,21 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 				xfer->xferObjectID(&id);
 				xfer->xferUnsignedInt(&m.second);
 			}
+	}
+	// (rules 4, E259 12-14, AI_PAIR_ORDER) its target players' table
+	if (version >= 8)
+	{
+		xfer->xferInt(&m_ra3EnemyMode);
+		xfer->xferUnsignedInt(&m_ra3EnemyRemake);
+		UnsignedShort n = static_cast<UnsignedShort>(m_ra3EnemyTable.size());
+		xfer->xferUnsignedShort(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3EnemyTable.assign(n, RA3EnemyRank{0, 0});
+		for (RA3EnemyRank &e : m_ra3EnemyTable)
+		{
+			xfer->xferUnsignedInt(&e.score);
+			xfer->xferInt(&e.player);
+		}
 	}
 }
 

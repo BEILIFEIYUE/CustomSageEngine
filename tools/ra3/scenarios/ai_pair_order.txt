@@ -1,0 +1,35 @@
+# ai_pair_order (E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER, from E230's phase-A draft diag/e230/scen_dropped; R51-01 = R51A-1..-5:
+# AIEnemyManager's table (88FE40 / 8BD690 / 8BD910), 8ADC90 walks it from its end, each player's set by the object ID up, E2): rules 4, as
+# ai_sweep_pair (a hard Allied computer with the satellite sweep charged; the local Soviet player's construction yard and two power plants
+# it does not see: 899060's three-places branch, k = 0 and k2 = Rand_rangeInt(1, 2), one logic draw either way), the power plants put down
+# the other way round: pa (600 east of the start) first, pb (600 north) second, so the object list (the newest first) has pb, pa, the yard
+# and their IDs the yard, pa, pb.
+# New: the computer's table made at its start (hard: mode 1 NearestFirst_BreakTies; one enemy: no tie, no draw), the places as 8ADC90
+# collects them: the yard, pa, pb (RA3_AI_REPORT "the sweep's place n as 8ADC90 collects them"); the sweep's first place the yard, its
+# second pa or pb by the draw. =1 (the HEAD's): m_seen's order (pb, pa, the yard): its first place pb. Where the sweep is at t 903 and its
+# facing show which two (e259ak1 / e259ak2, RA3_AI_POWERS=1 RA3_AI_REPORT=10).
+# Process (rule 11-3): the table's lines (mode 1, one player, 0 draws), the order (the report's places 0, 1, 2 with their IDs going up; =1
+# going down), where (the sweep's start and facing), when (t 902 / 903 as ai_sweep_pair).
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+timebase: 15
+players: 2
+ai p2: hard 1AlliedBalanced
+faction: Soviet Allies
+0: rankpoints 3240 enemy
+1: protocol PlayerTech_Allied_SatelliteSweep enemy
+0: spawn pa me SovietPowerPlant near start 600 0
+0: spawn pb me SovietPowerPlant near start 0 600
+5: enemyspellbook charge RA3_SpecialPowerSatelliteSweep
+903: find sw AlliedSatelliteSweepShroudRevealer at 2400 2400
+903: expect objects AlliedSatelliteSweepShroudRevealer = 1
+903: expect enemyspellbook notready RA3_SpecialPowerSatelliteSweep
+903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD expect sw distance at 102 1262.8 < 1
+903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD expect sw facing = 0   # (e259ak2 d: the yard -> pb, from the west edge)
+903: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD expect sw distance at 72.9 3111.5 < 1
+903: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD expect sw facing = -45   # (=1: pb first, from the north-west)
+1103: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
+1104: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+1035: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
+1036: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+every 15: report pa pb
+1120: quit

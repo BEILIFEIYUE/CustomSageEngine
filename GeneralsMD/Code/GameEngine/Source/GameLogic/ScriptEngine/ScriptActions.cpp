@@ -4072,6 +4072,7 @@ void ScriptActions::doSetMoney(const AsciiString& playerName, Int money)
 	if (!m)
 		return;
 
+	const Money::RA3NoCheatScope ra3NoCheat;	// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: 841250 leaves out 20 SCRIPTED_MONEY_ACTION, E2)
 	m->withdraw(m->countMoney());
 	m->deposit(money, FALSE, FALSE);
 }
@@ -4091,6 +4092,7 @@ void ScriptActions::doGiveMoney(const AsciiString& playerName, Int money)
 	if (!m)
 		return;
 
+	const Money::RA3NoCheatScope ra3NoCheat;	// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: 841250 leaves out 20 SCRIPTED_MONEY_ACTION, E2)
 	if (money < 0)
 		m->withdraw(-money);
 	else

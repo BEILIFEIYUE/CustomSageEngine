@@ -54,6 +54,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: Pathfinder::ra3Rules4Game, the save's version)
 #include "Common/GlobalData.h"	// (E234: m_ra3Only, the save's version read back)
+#include "Common/LogicSwitch.h"	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: GGC_LOGIC_ENV)
 
 // ------------------------------------------------------------------------------------------------
 UnsignedInt Money::withdraw(UnsignedInt amountToWithdraw, Bool playSound)
@@ -83,6 +84,7 @@ UnsignedInt Money::withdraw(UnsignedInt amountToWithdraw, Bool playSound)
 // ------------------------------------------------------------------------------------------------
 void Money::deposit(UnsignedInt amountToDeposit, Bool playSound, Bool trackIncome)
 {
+	amountToDeposit = ra3CheatScaled(amountToDeposit);	// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) the AI's cheat on every income
 	if (amountToDeposit == 0)
 		return;
 
@@ -154,6 +156,38 @@ UnsignedInt Money::ra3Whole( Real amount )
 	const Real whole = floorf( v );
 	m_ra3Fraction = v - whole;
 	return (UnsignedInt)whole;
+}
+
+Int Money::s_ra3NoCheat = 0;	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME)
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_CHEAT_ALLINCOME: R51-57 = R51E-44 / -45 / -47, 841250-84131E, E2: `cmp edi,2`
+	* adds the protocols for the harvesters; [player+0x90]+0x8B0 (the skirmish AI's difficulty table, 886010) and the type not 1 / 0x14 /
+	* 7 -> mulss) a Red Alert 3 game of rules 4 with GGC_RA3_AI_CHEAT_ALLINCOME_OLD unset: a deposit to a player's own money (not under a
+	* RA3NoCheatScope) is that x the player's AI cheat (Player::getRA3IncomeMultiplier: its personality's ResourceMultiplierCheat; 1 for a
+	* human or a passive player: no change), with the fraction kept from before (ra3Whole: 8493A0's +16). The original multiplies selling
+	* (5), bounties (6), cancelled builds (9), unpack refunds (15), crates and the rest; ours did the harvesters' only. STAND-IN: ours have no
+	* transaction types: the types kept out are the calls RA3NoCheatScope names. =1: as before. GGC_RA3_AI_CHEAT_LOG=1: [aicheat] (prints only) */
+// ------------------------------------------------------------------------------------------------
+UnsignedInt Money::ra3CheatScaled( UnsignedInt amount )
+{
+	if( amount == 0 || s_ra3NoCheat > 0 || TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return amount;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_AI_CHEAT_ALLINCOME_OLD" );
+	if( old != nullptr && old[0] == '1' )
+		return amount;
+	Player *player = ThePlayerList != nullptr ? ThePlayerList->getNthPlayer( m_playerIndex ) : nullptr;
+	if( player == nullptr || player->getMoney() != this )
+		return amount;
+	const Real cheat = player->getRA3IncomeMultiplier();
+	if( cheat == 1.0f )
+		return amount;
+	const UnsignedInt scaled = ra3Whole( (Real)amount * cheat );
+	static const Bool log = getenv( "GGC_RA3_AI_CHEAT_LOG" ) != nullptr && getenv( "GGC_RA3_AI_CHEAT_LOG" )[0] == '1';
+	if( log )
+		fprintf( stderr, "[aicheat] f%u player %d deposit %u x %.3f -> %u\n", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u,
+			(int)m_playerIndex, amount, cheat, scaled );
+	return scaled;
 }
 
 void Money::triggerAudioEvent(const AudioEventRTS& audioEvent)

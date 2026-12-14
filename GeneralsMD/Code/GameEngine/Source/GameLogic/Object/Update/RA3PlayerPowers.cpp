@@ -1931,6 +1931,8 @@ namespace
 	bomber drops +78 / +79 after it was made, one let go at +75 drops none; 7576E0 only hands the target, its weapon fires it, E1; ours
 	(E246 D1 3, E3): +74, handed in reach by the plane less both bounding radii and fired in the same update) a game of rules 4 with
 	GGC_RA3_PP_CURVE_HAND_OLD unset (under GGC_RA3_PP_CURVE_OLD unset: ra3CurveOn) */
+/// (E259 12-14, round 51 corrects the note above, comment only: R51-04 = R51B-4, t51n E3: r47's "+78 / +79" was the frame 7AB730 first read
+/// status 14, a frame after the shot (79BDE0): the bombs go out +78 (1038) / +77 (1046); the range's form settled: PP_CURVE_HAND_REACH below)
 Bool ra3CurveHandOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_HAND_OLD");
@@ -1942,6 +1944,42 @@ Bool ra3CurveHandLog()
 {
 	static const Bool on = getenv("GGC_RA3_PP_CURVE_HAND_LOG") && getenv("GGC_RA3_PP_CURVE_HAND_LOG")[0] == '1';
 	return on;
+}
+
+/** OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 PP_CURVE_HAND_REACH under PP_CURVE_HAND: R51-04 = R51B-1 / -2 / -3 / -7, E2 + E3:
+	7576E0 hands the target when 7471E0(its weapon, the bomber, &T, 0.0, 1) -> 725950's point branch passes (757752-757760, 725A64-725B2F):
+	the distance in XY less the bomber's bounding radius (558CC0, +0x120; at least 0) within its reach less 5 (713770: the AttackRange less
+	5 with the height term, BE6684 = 5.0: the AttackRange less 10; UseCenterForRangeCheck: centre to centre); t51n 1038 / 1046 handed at
+	+76 (100.496 within 101.18, not at +75's 113.932); the weapon fires at its second slot update after the hand (1038 +78, 1046 +77 by
+	the two modules' order in the frame, E0: ours 1038's, STAND-IN), both at 77.05 from T, the shot asking no range (R51-06)) a game of
+	rules 4 with GGC_RA3_PP_CURVE_HAND_OLD and GGC_RA3_PP_CURVE_HAND_REACH_OLD unset. The Precision Strike (150: within 151.18) and the
+	Desolator bomb (300: 301.18) the same way (R51B-7: 7576E0 has no argument by the OCL) */
+Bool ra3CurveHandReachOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_HAND_REACH_OLD");
+	return ra3CurveHandOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E259, PP_CURVE_HAND_REACH) 725950's point branch for T from where the bomber is now (a copy of RA3FsmTable.cpp's pointInRange, F3-3b,
+/// with its UseCenterForRangeCheck and its minimum range; the reach Weapon::getRA3Reach's, with the height term)
+Bool ra3CurveInReach(const Weapon *w, const Object *obj, const Coord3D &at, Real *flat)
+{
+	const Coord3D *p = obj->getPosition();
+	const Real dx = p->x - at.x, dy = p->y - at.y;
+	Real distSqr;
+	*flat = sqrtf(dx * dx + dy * dy);
+	if (w->getTemplate()->isRA3UseCenterForRangeCheck())
+		distSqr = dx * dx + dy * dy;
+	else
+	{
+		const Real d = *flat - obj->getGeometryInfo().getBoundingCircleRadius();
+		distSqr = d < 0.0f ? 0.0f : d * d;
+	}
+	const Real reach = w->getRA3Reach(obj, at.z - p->z) - 5.0f;
+	const Real least = w->getTemplate()->getRA3MinimumAttackRange();
+	if (least * least - 1.0f > distSqr)
+		return FALSE;
+	return reach * reach >= distSqr;
 }
 } // namespace
 
@@ -1967,6 +2005,22 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 		// (its weapon fires from the next: 7576E0 only hands it, E1)
 		if (ra3CurveHandOn())
 		{
+			// OpenCNC (rules 4, E259 12-14, PP_CURVE_HAND_REACH: R51-04, E2 + E3) the original's reach (725950's point branch: XY less its
+			// bounding radius within the AttackRange less 10): Natasha's bomber at +76 (100.50 <= 101.18), its shot at the second update
+			// after (below); GGC_RA3_PP_CURVE_HAND_REACH_OLD=1: E247's (centre to centre within the AttackRange less 5, the shot at the next)
+			if (ra3CurveHandReachOn())
+			{
+				Real flat = 0.0f;
+				if (!ra3CurveInReach(w, obj, m_ra3T, &flat))
+					return;
+				m_ra3Handed = TRUE;
+				m_ra3HandAge = 0;
+				if (ra3CurveHandLog())
+					fprintf(stderr, "[curvehand] frame %u bomber %u handed (725950): T %.2f %.2f in XY %.2f less %.2f, reach %.2f\n",
+						TheGameLogic->getFrame(), (unsigned)obj->getID(), m_ra3T.x, m_ra3T.y, flat,
+						obj->getGeometryInfo().getBoundingCircleRadius(), w->getRA3Reach(obj, m_ra3T.z - obj->getPosition()->z) - 5.0f);
+				return;
+			}
 			const Real dx = m_ra3T.x - obj->getPosition()->x, dy = m_ra3T.y - obj->getPosition()->y;
 			const Real range = w->getAttackRange(obj);
 			if (dx * dx + dy * dy > range * range)
@@ -1981,6 +2035,24 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 		if (!inReach)
 			return;
 		m_ra3Handed = TRUE;
+	}
+	// OpenCNC (rules 4, E259 12-14, PP_CURVE_HAND_REACH: R51B-3, E3) handed: the shot at the second update after the hand, before it moves,
+	// asking no range (R51-06; 1038's +78 at 77.05 from T); not ready then: from the next on as E247's (ready and in reach)
+	if (m_ra3HandAge < 2 && ra3CurveHandReachOn())
+	{
+		if (++m_ra3HandAge < 2)
+			return;
+		if (w->getStatus() == READY_TO_FIRE)
+		{
+			if (ra3CurveHandLog())
+				fprintf(stderr, "[curvehand] frame %u bomber %u fires (the second update after the hand)\n", TheGameLogic->getFrame(),
+					(unsigned)obj->getID());
+			if (victim)
+				w->fireWeapon(obj, victim);
+			else
+				w->fireWeapon(obj, &aim);
+			return;
+		}
 	}
 	if (w->getStatus() != READY_TO_FIRE)
 		return;
@@ -2075,11 +2147,12 @@ void RA3ParabolicCurveUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
-	* 2: (rules 4, E146 12-04) the original's curve */
+	* 2: (rules 4, E146 12-04) the original's curve
+	* 3: (rules 4 games only, E259 12-14, PP_CURVE_HAND_REACH) m_ra3HandAge; 2 elsewhere */
 //-------------------------------------------------------------------------------------------------
 void RA3ParabolicCurveUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;	// (rules 4, E146 12-04: 2)
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 3 : 2);	// (rules 4, E146 12-04: 2; E259 12-14: 3)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2119,6 +2192,9 @@ void RA3ParabolicCurveUpdate::xfer( Xfer *xfer )
 		xfer->xferObjectID( &m_ra3Target );
 		xfer->xferBool( &m_ra3Handed );
 	}
+	// (rules 4, E259 12-14, PP_CURVE_HAND_REACH) its updates since the hand
+	if (version >= 3)
+		xfer->xferUnsignedByte( &m_ra3HandAge );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2263,6 +2339,14 @@ Bool RA3StrafeAreaUpdate::ra3ChooserOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3StrafeAreaUpdate::ra3SquadOn()
+{
+	// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD: R51-74 = R51TE-1..-3, E3)
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_SQUAD_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) STRAFE_FIRE_FRAME, under STRAFE_DIVE: t50e FS (r50_trace_result-cont
 	9, E3): C the plane asks its chooser, C+1 it enters state 2, C+2 790D80 fires (via 79BDE0, before the plane's state update), 10 / 10,
 	also when its state 2 was over at C+1 (1673, 1675); ours (E246 D1 6, E3): fired in state 2's first update (C+1), 10 / 10) a game of
@@ -2270,6 +2354,11 @@ Bool RA3StrafeAreaUpdate::ra3ChooserOn()
 	79BDE0 -> 790D80, neither asks the range: handed at C (the range asked there), fired at C+2 without one, the original's; E247-D7 closed;
 	its shot asks no range by SHOT_NORANGE's rule, Weapon::ra3ShotNoRangeOn) */
 //-------------------------------------------------------------------------------------------------
+/// (E259 12-14, round 51 made its frame the original's, comment only: R51-74 = R51TE-5, r51_trace_e 1-6, E3 10 / 10 + E2 799D0B-799D31: C
+/// asks the chooser; C+1 state 2, its gate (w64b) reads 0: 799E90 hands the shot to the weapon's own machine once (6E0280); C+2 that machine
+/// pre-fires (7AD3E0) and fires (7AD5F0 -> 79BDE0 -> 790D80) in one frame, before the plane's 799CC0: our hand at C+1 and shot at the start
+/// of C+2 are that frame and that order; r50 D-cont's "the first frame barred by the gate" void. STAND-IN still: the temporary weapon
+/// fires it, not the module's own weapon (+0x24))
 static Bool ra3StrafeFireFrameOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_FIRE_FRAME_OLD");
@@ -2711,6 +2800,17 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 		return UPDATE_SLEEP_FOREVER;
 	Coord3D pos = *obj->getPosition();
 	const Int ra3PhaseNow = m_phase;	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) state 2 from the update after the Preattack frame
+	// OpenCNC (rules 4, E259 12-14, STRAFE_SQUAD: R51TE-3, E3) a squad's plane (ra3SquadStart): this update's step min(n / 8, 1) of its
+	// speed, n its steps with this one (13.333: 1.667, 3.333 ... from the eighth 13.333); else (and =1) its speed, as before
+	Real speed = m_speed;
+	if (m_ra3Steps < 8)
+	{
+		++m_ra3Steps;
+		speed = m_speed * (Real)m_ra3Steps / 8.0f;
+		if (ra3StrafeLog())
+			fprintf(stderr, "[ra3strafe] frame %u plane %u squad step %d: %.3f at %.2f %.2f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+				m_ra3Steps, speed, pos.x, pos.y);
+	}
 	// OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3: 790D80 at C+2 before the plane's state update, also with its state 2
 	// over) the shot handed in its last update
 	if (m_ra3FirePending)
@@ -2725,7 +2825,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 	{
 		const Real dx = m_aim.x - pos.x, dy = m_aim.y - pos.y;
 		const Real dist = sqrtf(dx * dx + dy * dy);
-		if (dist <= d->m_preattackDistance || dist <= m_speed)
+		if (dist <= d->m_preattackDistance || dist <= speed)
 		{
 			attack();
 			if (m_phase == ATTACKED)
@@ -2753,7 +2853,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 	if (m_phase == FLEEING && m_ra3Flee)
 	{
 		const Real ahead = (m_ra3FleeAt.x - pos.x) * m_dirX + (m_ra3FleeAt.y - pos.y) * m_dirY;
-		if (ahead <= m_speed)
+		if (ahead <= speed)
 		{
 			pos.x = m_ra3FleeAt.x;
 			pos.y = m_ra3FleeAt.y;
@@ -2765,8 +2865,8 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 		}
 	}
 	// straight on (at its point, then past it)
-	pos.x += m_dirX * m_speed;
-	pos.y += m_dirY * m_speed;
+	pos.x += m_dirX * speed;
+	pos.y += m_dirY * speed;
 	pos.z = groundUnder(pos) + m_height;
 	obj->setPosition(&pos);
 	obj->setOrientation(DETMATH_atan2f(m_dirY, m_dirX));
@@ -2811,10 +2911,11 @@ void RA3StrafeAreaUpdate::crc( Xfer *xfer )
 	* 2: (rules 4, E133 12-01) m_ra3Flee, m_ra3FleeAt
 	* 3: (rules 4, E212 12-08, 9-5 STRAFE_DIVE) m_ra3Start, m_ra3PullStart, m_ra3Height, m_ra3Fired */
 // (4: rules 4 games only, E247 12-13, STRAFE_FIRE_FRAME: m_ra3FirePending; 3 elsewhere, as RA3SecondaryDamageTracker's)
+// (5: rules 4 games only, E259 12-14, STRAFE_SQUAD: m_ra3Steps; 3 elsewhere)
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 4 : 3);	// (E247 12-13)
+	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 5 : 3);	// (E247 12-13; E259 12-14: 5)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2841,6 +2942,8 @@ void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 	}
 	if( version >= 4 )
 		xfer->xferBool( &m_ra3FirePending );	// (rules 4, E247 12-13)
+	if( version >= 5 )
+		xfer->xferInt( &m_ra3Steps );	// (rules 4, E259 12-14, STRAFE_SQUAD)
 }
 
 //-------------------------------------------------------------------------------------------------
