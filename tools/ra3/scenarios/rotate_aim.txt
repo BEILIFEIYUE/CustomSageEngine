@@ -1,0 +1,56 @@
+# rotate_aim (rules 4, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM + SLOT_TURRET_AIM; diag/e254/dl/s_e254.py; GGC_RA3_ROTATE_AIM_OLD,
+# GGC_RA3_SLOT_TURRET_AIM_OLD; R51-29 = R51C-29-1..5: the Riptide's AI RotateToTargetWhenAiming="true" (AlliedAntiInfantryVehicle.xml, E2):
+# 7F4650 asks no turret (7F4681 call 6D93A0 / jne, E2), the hull turns to within its first slot's weapon's AcceptableAimDelta (the chaingun's
+# 0d: 0.035 rad); its torpedo launcher's own turret (the second WeaponSlotTurret, 20 / 20) then aims and its slot fires (759DF0 -> 6DBFF0 ->
+# 835540, E2); with the target outside those 20 degrees the torpedoes never go (the user's 12-12 playtest: "the torpedoes fire backwards").
+# The HEAD's: the hull does not turn (its chaingun's turret takes the aim) and the torpedo slot, independent, fires whenever ready and in
+# range, whatever the facing.
+#  A: "ra" on the sea facing 90 (north), a ship 180 east (90 off, clockwise): d: the hull 66, 42, 18, then 0 (24 degrees a frame), its
+#     turret2 aims from 18 on and the first torpedo goes then (the calibration's frame); r (ROTATE_AIM_OLD=1 alone): the hull stays (the chaingun's
+#     turret aims), turret2 recentres (RecenterWhenOutOfTurnRange, the default: 0) and no torpedo goes; t (SLOT_TURRET_AIM_OLD=1 alone): the hull turns as d, the torpedo
+#     fires at once (no turret of its own); o: the HEAD's.
+#  B: "rb" on the sea facing 90, a ship 180 south (exactly behind): d: the hull turns about (180 / 24: 8 frames), then the torpedo; o: the
+#     hull still, a torpedo backwards at once.
+# The process (rule 11-3): [slotturret] "slot 1 (RA3 slot 2) RA3_AlliedAntiInfantryVehicleTorpedoLauncher ... not aimed: held" while the
+# hull turns, then "aimed: fires" (d / y / p; e254rk1: ra held f43-45, fires f46, its hull at 18 then 0); [ra3arc] none (the turret not
+# asked). The shot counts: e254rk1 (d 19 / 19, r 14 / 14, o / t 20 / 20).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as turret_arc.txt); without
+# graphics: -headless -noFPSLimit.
+faction: Allies Japan
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ra me AlliedAntiInfantryVehicle near start -1100 0 facing 90
+0: spawn s1 enemy JapanAntiVehicleShip near ra 180 0 facing 270
+0: spawn rb me AlliedAntiInfantryVehicle near start -1100 700 facing 90
+0: spawn s2 enemy JapanAntiVehicleShip near rb 0 -180 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+every 1: within 38 70 report ra rb
+every 3: report ra rb s1 s2
+36: expect ra weapon RA3_AlliedAntiInfantryVehicleChaingun
+36: expect ra facing = 90
+36: expect rb facing = 90
+40: measure ra vs s1
+40: measure rb vs s2
+40: ra attack s1
+40: rb attack s2
+# A: the hull turns to the ship (d / t / y / p), stays (o / r)
+41: ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra facing = 66
+42: ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra facing = 42
+43: ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra facing = 18
+every 1: within 45 120 ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra facing = 0
+every 1: within 41 120 ifr4old GGC_RA3_ROTATE_AIM_OLD expect ra facing = 90
+every 1: within 47 120 ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra turret2 = 0
+every 1: within 47 120 ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4old GGC_RA3_ROTATE_AIM_OLD expect ra turret2 = 0
+120: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra shots = 19
+120: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4old GGC_RA3_ROTATE_AIM_OLD expect ra shots = 14   # (the chaingun alone: the torpedoes never in their arc)
+120: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect ra shots = 20
+# B: about turn first (d), backwards at once (o)
+every 1: within 52 120 ifr4new GGC_RA3_ROTATE_AIM_OLD expect rb facing = -90
+every 1: within 41 120 ifr4old GGC_RA3_ROTATE_AIM_OLD expect rb facing = 90
+120: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD expect rb shots = 19
+120: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4old GGC_RA3_ROTATE_AIM_OLD expect rb shots = 14
+120: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect rb shots = 20
+120: measure ra report
+120: measure rb report
+121: quit

@@ -274,6 +274,12 @@ public:
 	std::vector<AsciiString>	m_ra3HardpointWeapons;	///< (rules 4, r26 D S-6) weapons of the original's hardpoint slots in an engine slot this turret controls: not its
 	std::vector<AsciiString>	m_ra3TurretWeapons;	///< (rules 4, E245 12-13, TURRET_LATER_WEAPONS) the turret slot's weapons a later weapon set lays in an engine slot ControlledWeaponSlots does not name: that slot is the turret's while it holds one
 	Real						m_ra3BlindFireDistance = 0.0f;	///< (rules 4, r26 D S-5) BlindFireDistance (TurretAIData +80): the weapon's request within it, aimed or not
+	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: R51-29 = R51C-29-1..4, every WeaponSlotTurret's own TurretAI,
+	/// E1 + E2) RA3SlotTurret: the Red Alert 3 slot ID of the later turret slot this turret is (the importer's AltTurret / RA3Turret3); 0: not
+	/// one. Made only while TurretAI::ra3SlotTurretsOn (AIUpdateInterface's constructor)
+	UnsignedInt					m_ra3SlotTurret = 0;
+	/// (E254, TURRET_ARC_PICK: R51E-84, 80E250's +0x2A, E2) RA3CanPickTargetsOutOfTurretAngle: its look takes a target out of its arc (the data: none)
+	Bool						m_ra3PickOutOfArc = FALSE;
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 
 	TurretAIData();
@@ -332,6 +338,21 @@ public:
 
 	Bool isOwnersCurWeaponOnTurret() const;
 	Bool isWeaponSlotOnTurret(WeaponSlotType wslot) const;
+	/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a Red Alert 3 game of rules 4 and GGC_RA3_SLOT_TURRET_AIM_OLD not 1:
+	/// the slot turrets are made (TurretAIData::m_ra3SlotTurret), fed, asked
+	static Bool ra3SlotTurretsOn();
+	Bool isRA3SlotTurret() const { return m_data->m_ra3SlotTurret != 0; }
+	UnsignedInt getRA3SlotTurretId() const { return m_data->m_ra3SlotTurret; }
+	/// (E254) it takes an object target: a slot turret while a slot of its Red Alert 3 slot holds a weapon; another, the current weapon on it
+	Bool ra3TakesTarget() const;
+	/// (E254) a slot turret aimed at victim at its last update (this frame or the one before: 835540's "3 at this target")
+	Bool ra3SlotAimedAt(const Object *victim) const;
+	/// (E254) a slot turret's AIM: it turns (and pitches) at its target and notes when aimed; never a success (no FIRE state of its own)
+	StateReturnType ra3SlotAimUpdate();
+	/// (E254, TURRET_ARC_PICK) a turret with a MaxDeflection and no CanPickTargetsOutOfTurretAngle (80E250 filters its candidates)
+	Bool ra3PicksInArc() const { return m_data->m_ra3Deflects && !m_data->m_ra3PickOutOfArc; }
+	UnsignedInt m_ra3SlotAimFrame = 0;				///< (E254) the frame it was last aimed (TurretAI version 3)
+	ObjectID m_ra3SlotAimTarget = INVALID_ID;		///< (E254) at what (TurretAI version 3)
 	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }
 	Bool isForceAttacking() const { return m_isForceAttacking; }
 	virtual Bool ra3FiresOnEntry() override;		///< (S3-2) see NotifyWeaponFiredInterface

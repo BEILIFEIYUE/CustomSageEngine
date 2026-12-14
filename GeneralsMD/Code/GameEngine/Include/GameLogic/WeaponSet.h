@@ -150,10 +150,15 @@ private:
 	Int											m_ra3Group[WEAPONSLOT_COUNT];
 	Int											m_ra3Criteria[WEAPONSLOT_COUNT];
 	Bool										m_ra3Grouped;
+	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) "RA3SlotOf = <engine slot> <ID> TURRET|HARDPOINT" (the
+	/// importer's, a line for each weapon laid): the Red Alert 3 slot ID of each engine slot (0: none) and the hardpoint slots (no turret)
+	Int											m_ra3SlotId[WEAPONSLOT_COUNT];
+	UnsignedInt							m_ra3HardpointSlots;
 
 	static void parseWeapon(INI* ini, void *instance, void *store, const void* userData);
 	static void parseRA3SlotGroups(INI* ini, void *instance, void *store, const void* userData);
 	static void parseRA3SlotCriteria(INI* ini, void *instance, void *store, const void* userData);
+	static void parseRA3SlotOf(INI* ini, void *instance, void *store, const void* userData);	// (E254)
 	static void parseAutoChoose(INI* ini, void *instance, void *store, const void* userData);
 	static void parsePreferredAgainst(INI* ini, void *instance, void *store, const void* userData);
 
@@ -177,6 +182,9 @@ public:
 	Bool hasRA3Groups() const { return m_ra3Grouped; }
 	Int getRA3Group(WeaponSlotType n) const { return m_ra3Group[n]; }
 	Int getRA3Criteria(WeaponSlotType n) const { return m_ra3Criteria[n]; }
+	/// (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) an engine slot's Red Alert 3 slot ID (0: none given) and whether that slot is a hardpoint
+	Int getRA3SlotId(WeaponSlotType n) const { return m_ra3SlotId[n]; }
+	Bool isRA3HardpointSlot(WeaponSlotType n) const { return (m_ra3HardpointSlots & (1u << n)) != 0; }
 
 	Bool hasAnyWeapons() const;
 	inline const WeaponTemplate* getNth(WeaponSlotType n) const { return m_template[n]; }
@@ -289,6 +297,9 @@ public:
 	/// OpenCNC: the slots that fire besides the current weapon (the weapon set's IndependentSlots: Red Alert 3's
 	/// weapon slots fire at the same time); each one that is ready and can reach the victim fires at it
 	UnsignedInt getIndependentSlots() const;
+	/// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) the current weapon set's Red Alert 3 slot ID of an engine slot (0: none)
+	Int getRA3SlotIdOf(WeaponSlotType wslot) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getRA3SlotId(wslot) : 0; }
+	Bool isRA3HardpointSlotOf(WeaponSlotType wslot) const { return m_curWeaponTemplateSet && m_curWeaponTemplateSet->isRA3HardpointSlot(wslot); }
 	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its template set has AllowInterleavedFiring (NoInterleavedFiring not set)
 	Bool isRA3InterleavedFiring() const { return m_curWeaponTemplateSet != nullptr && !m_curWeaponTemplateSet->isNoInterleavedFiring(); }
 	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK: R49-15 (1) = R49B-7, 78B5F0 bz32.c, E1; 78B651-78B65C, E2) the weapon its interleaved

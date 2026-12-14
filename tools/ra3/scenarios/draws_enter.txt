@@ -54,12 +54,18 @@ every 10: report ts sg e1 e2
 90: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect ts shotframe = 53
 # sg: the attack stops after its first shot
 15: sg attack e1
-17: expect sg shots >= 1
+# (E254 12-14, SLOT_TURRET_AIM: R51-29, E2; e254rk3) the Shogun's second turret cannot turn to e1 ahead: no shot before the script's kill
+# at 17 (the HEAD's first was that slot firing through the hull), its first at e2 (30), 3 by 56; the HEAD's behind ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD
+17: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots >= 1
+17: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 0
 17: e1 kill   # (S2 + 1)
-21: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (S2 + 5: the Reload since S2 + 4)
+21: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (S2 + 5: the Reload since S2 + 4)
+21: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg nostatus IS_RELOADING_WEAPON   # (E254: no shot yet)
+41: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (E254: its first shot at e2, 30)
 21: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg nostatus IS_RELOADING_WEAPON
 21: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg ammo = 5   # (the rounds left: Ready, 2 + the other gun's 3)
 26: sg attack e2   # (S2 + 10)
-56: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 4   # (the first, then the other gun's 3 at e2: the first reloading)
+56: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 4   # (the first, then the other gun's 3 at e2: the first reloading)
+56: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 3   # (E254: the first turret's at e2 only)
 56: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 6   # (the first, then 5 at e2)
 300: quit

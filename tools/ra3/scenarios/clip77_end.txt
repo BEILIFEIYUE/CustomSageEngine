@@ -32,7 +32,10 @@ every 15: report cb tg sg e1
 30: ifr4new GGC_RA3_CLIP77_END_OLD expect sg nostatus IGNORE_AI_COMMAND
 30: ifr4old GGC_RA3_CLIP77_END_OLD expect sg status IGNORE_AI_COMMAND
 31: expect sg nostatus IGNORE_AI_COMMAND
-40: expect sg shots = 6
+# (E254 12-14, SLOT_TURRET_AIM: R51-29, 759DF0 -> 6DBFF0 -> 835540, E2; e254rk2) the Shogun's second turret (180 +- 120) cannot turn to
+# its target ahead: one gun's shots, 3; the HEAD's 6 behind ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD
+40: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 6
+40: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 3
 40: expect sg still
 # (E192 12-07, the fire round package; R48A-17, E1 + E3 pattern; e192dg1) the kept move is given back only at the next AI update
 # (7DA034, 77 already off in phase 2 by 742510): moving from 47 with GGC_RA3_FIRE_ROUND_CLIPBACK_OLD unset; =1: 46 as before

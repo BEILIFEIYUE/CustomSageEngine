@@ -5633,6 +5633,169 @@ static void ra3TurretLaterLine(std::string &turret, const std::string &notes, co
 		turret.insert(turret.find("\n", at) + 1, "      RA3TurretWeapons = " + list + "\n");
 }
 
+/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a weapon laid in an engine slot (Importer::object's slots
+/// loop): "RA3SlotOf = <engine slot> <Red Alert 3 slot ID> TURRET|HARDPOINT" in its weapon set (WeaponTemplateSet: the slot turret a slot is
+/// aimed by, AIUpdateInterface::ra3SlotTurretFor; a hardpoint's independent slot the body aims, WeaponSet's ra3SlotAimPasses). Template data,
+/// whatever the rules (read only under SLOT_TURRET_AIM). Red Alert 3, Uprising. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3SlotOfLine(std::string &weaponSet, const char *slot, uint32_t id, bool turretSlot)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	weaponSet += std::string("    RA3SlotOf = ") + slot + " " + std::to_string(id) + (turretSlot ? " TURRET\n" : " HARDPOINT\n");
+}
+
+/// OpenCNC (rules 4 in use, E254 12-14, TURRET_ARC_PICK: R51E-84, 80E250 reads the turret chooser's +0x2A CanPickTargetsOutOfTurretAngle, E2;
+/// the XSD's default false, the data sets it nowhere) a turret block's RA3CanPickTargetsOutOfTurretAngle line (TurretAIData m_ra3PickOutOfArc)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3ChooserArcLine(std::string &turret, const TokenObject &ts)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	const TokenObject chooser = ts.object("TurretAITargetChooserData");
+	if (chooser.valid() && chooser.getBool("CanPickTargetsOutOfTurretAngle"))
+		turret += "      RA3CanPickTargetsOutOfTurretAngle = Yes\n";
+}
+
+/// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) the first turret's block begun: its slot's ID noted ("M <id>", ra3SlotTurretBlocks: not
+/// a slot turret) and its chooser's line (ra3ChooserArcLine). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3MainTurretNote(std::string &turret, std::string &notes, uint32_t id, const TokenObject &ts)
+{
+	notes += "M " + std::to_string(id) + "\n";
+	ra3ChooserArcLine(turret, ts);
+}
+
+/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: R51-29 = R51C-29-1..4, the original's every WeaponSlotTurret
+/// has its own TurretAI, E1 + E2; the user's decision of 12-12) after the combinations: a turret block for each later turret slot (by its first
+/// weapon's place in the notes' "T" lines: the combinations in order; not the first turret's, "M"), at most two (AltTurret, RA3Turret3:
+/// MAX_TURRETS 3; a fourth's noted skipped: its slot fires as before), its TurretSettings as the first turret's lines (the idle scan, the arc,
+/// the pitch; not InvalidIdleScanObjectStatus nor BlindFireDistance: the data has none on a later turret slot), ControlledWeaponSlots = the
+/// engine slots its weapons take in any combination, RA3SlotTurret = its slot ID (the engine makes it only under SLOT_TURRET_AIM). Template
+/// data, whatever the rules (as RA3TurretWeapons). Red Alert 3, Uprising (the Giga-Fortress's nine: two). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3SlotTurretBlocks(std::string &turret, const std::string &notes, const std::vector<TokenObject> &weaponSetUpdates,
+	std::vector<std::string> &skipped)
+{
+	if (turret.empty() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+		return;
+	std::string mainId;
+	std::vector<std::string> ids, slotsOf;
+	for (size_t p = 0; p < notes.size();)
+	{
+		size_t q = notes.find('\n', p);
+		if (q == std::string::npos)
+			q = notes.size();
+		const std::string l = notes.substr(p, q - p);
+		p = q + 1;
+		if (l.compare(0, 2, "M ") == 0)
+		{
+			if (mainId.empty())
+				mainId = l.substr(2);
+			continue;
+		}
+		if (l.compare(0, 2, "T ") != 0)
+			continue;
+		const size_t a = l.find(' ', 2);
+		const size_t b = a == std::string::npos ? std::string::npos : l.find(' ', a + 1);
+		if (b == std::string::npos)
+			continue;
+		const std::string id = l.substr(2, a - 2), slot = l.substr(a + 1, b - a - 1);
+		size_t k = 0;
+		while (k < ids.size() && ids[k] != id)
+			++k;
+		if (k == ids.size())
+		{
+			ids.push_back(id);
+			slotsOf.push_back(" ");
+		}
+		if (slotsOf[k].find(" " + slot + " ") == std::string::npos)
+			slotsOf[k] += slot + " ";
+	}
+	if (mainId.empty())
+		return;
+	static const char *const NAMES[] = { "AltTurret", "RA3Turret3" };
+	const bool turretDataOld = GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD")[0] == '1';
+	size_t made = 0;
+	for (size_t k = 0; k < ids.size(); ++k)
+	{
+		if (ids[k] == mainId)
+			continue;
+		TokenObject ts;
+		for (const TokenObject &m : weaponSetUpdates)
+			for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHierarchicalTurret"})
+				for (const TokenObject &slot : m.list(slotKind))
+					if (!ts.valid() && std::to_string(slot.getU32("ID")) == ids[k])
+						ts = slot.object("TurretSettings");
+		if (!ts.valid())
+			continue;
+		if (made >= 2)
+		{
+			skipped.push_back("WeaponSlotTurret " + ids[k] + "'s turret (two slot turrets already: it fires without one)");
+			continue;
+		}
+		std::string b = std::string("    ") + NAMES[made] + "\n";
+		b += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
+		if (!turretDataOld)
+		{
+			const float scanTime = ts.getFloat("MaxIdleScanTime"), scanAngle = ts.getFloat("MaxIdleScanAngle");
+			if (scanTime > 0 || scanAngle > 0)
+			{
+				b += "      MinIdleScanInterval = " + num(roundf(ts.getFloat("MinIdleScanTime") * 1000)) + "\n";
+				b += "      MaxIdleScanInterval = " + num(roundf(scanTime * 1000)) + "\n";
+				b += "      MinIdleScanAngle = " + num(ts.getFloat("MinIdleScanAngle")) + "\n";
+				b += "      MaxIdleScanAngle = " + num(scanAngle) + "\n";
+			}
+			b += "      RA3IdleTurnRateModifier = " + num(ts.getFloat("IdleTurnRateModifier", 0.5f)) + "\n";
+			const float natural = ts.getFloat("NaturalTurretAngle");
+			if (natural != 0)
+				b += "      NaturalTurretAngle = " + num(natural * 180.0f / kPi) + "\n";
+			const float cw = ts.getFloat("MaxDeflectionClockwise", kPi), acw = ts.getFloat("MaxDeflectionAntiClockwise", kPi);
+			if (cw < kPi - 1e-4f || acw < kPi - 1e-4f)
+				b += "      RA3MaxDeflection = " + num(cw * 180.0f / kPi) + " " + num(acw * 180.0f / kPi) + "\n";
+			if (!ts.getBool("RecenterWhenOutOfTurnRange", true))
+				b += "      RA3RecenterWhenOutOfTurnRange = No\n";
+		}
+		if (ts.getBool("AllowsPitch"))
+		{
+			b += "      AllowsPitch = Yes\n";
+			b += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
+			b += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+		}
+		b += "      ControlledWeaponSlots =" + slotsOf[k].substr(0, slotsOf[k].size() - 1) + "\n";
+		b += "      RA3SlotTurret = " + ids[k] + "\n";
+		ra3ChooserArcLine(b, ts);
+		b += "    End\n";
+		turret += b;
+		++made;
+	}
+}
+
+/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: R46B-12 / R51C-29-5, 6D93A0 reads the chooser's +0x1E, E2 + E1)
+/// the AI module's own UnitAITargetChooserData RotateToTargetWhenAiming (the XSD's default false; true: the Riptide, the infantry squads, the
+/// Harbinger, ...: only the Riptide has a turret) as RA3RotateToTargetWhenAiming (AIUpdateModuleData; read under rules 4 only). STAND-IN: no
+/// chooser read as false (R46B-12's "or no chooser" E1; the data's one turret object without one: AlliedSuperWeaponAdvanced). Not inlined
+/// (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3RotateAimLine(std::string &s, const TokenObject &aiModule)
+{
+	if (!aiModule.valid() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+		return;
+	const TokenObject own = aiModule.object("UnitAITargetChooserData");
+	if (own.valid() && own.getBool("RotateToTargetWhenAiming"))
+		s += "    RA3RotateToTargetWhenAiming = Yes\n";
+}
+
 /// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10 / 744BA0 / 6FAF10, E1) a FALL_TO_GROUND object a CreateObject of an
 /// earlier importer named only (ra3Fallers; not in this importer's `flung`: the rising balloon JapanRisingBalloon of OCL_JapanRisingBalloon,
 /// RA3OrdersR4Only, defined last by RA3Game's prepareMap): RA3FlungUpdate with its locomotor's step (ra3FallStepLines), so that
@@ -10034,6 +10197,7 @@ std::string Importer::object(const Asset &go)
 				}
 				const std::string weaponName = weapon(*rs.weapons[i].second);
 				weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weaponName + "\n";
+				ra3SlotOfLine(weaponSet, SLOTS[used], rs.id, rs.turret);	// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM)
 				if (rs.turret)
 					turretSlotWeapons.insert(weaponName);
 				else
@@ -10071,6 +10235,7 @@ std::string Importer::object(const Asset &go)
 			if (first && rs.turret && ts.valid() && turret.empty())
 			{
 				turret = "    Turret\n";
+				ra3MainTurretNote(turret, ra3TurretLater, rs.id, ts);	// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM / TURRET_ARC_PICK)
 				turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
 				// (S3-2, IDA round 11 11.9, round 13 13.6) Red Alert 3's turret when idle: Idle waits MinIdleScanTime to
 				// MaxIdleScanTime, Scan turns up to MaxIdleScanAngle either side of its natural angle, Hold 2 s, Recenter; idle
@@ -10146,6 +10311,7 @@ std::string Importer::object(const Asset &go)
 			turret.insert(turret.find("\n", at) + 1, "      RA3HardpointWeapons = " + list + "\n");
 	}
 	ra3TurretLaterLine(turret, ra3TurretLater, controlled, hardpointAt);	// OpenCNC (rules 4 in use, E245 12-13, TURRET_LATER_WEAPONS)
+	ra3SlotTurretBlocks(turret, ra3TurretLater, weaponSetUpdates, res.skipped);	// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM)
 	const std::string weaponSet = ra3Slots.empty() ? std::string() : weaponSets;
 	s += weaponSet;
 
@@ -10342,6 +10508,7 @@ std::string Importer::object(const Asset &go)
 		s += turret;
 		if (aiModule.valid())
 			s += machineMode(aiModule);
+		ra3RotateAimLine(s, aiModule);	// OpenCNC (rules 4 in use, E254 12-14, ROTATE_AIM)
 		// (IDA round 15, 15.6.1: 7D9F10, 8264F0) how often an idle unit looks for a target: its target choosers' IdleScanDelay
 		// (each updated before the machine and the move, every logic update once that time is up): its turrets', and its
 		// own when it may pick targets itself (CanPickDynamicTargets), the shortest (the Guardian's turret: 0, every update;

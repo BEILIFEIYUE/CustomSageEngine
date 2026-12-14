@@ -29,7 +29,10 @@ every 15: report cb tg sg e1
 20: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg status IGNORE_AI_COMMAND
 20: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg nostatus IGNORE_AI_COMMAND
 40: expect sg nostatus IGNORE_AI_COMMAND
-40: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg shots >= 5
+# (E254 12-14, SLOT_TURRET_AIM: R51-29, 759DF0 -> 6DBFF0 -> 835540, E2; e254rk2) the Shogun's second turret cannot turn to its target
+# ahead: one gun's shots, 3; the HEAD's value behind ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD
+40: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg shots >= 5
+40: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg shots = 3
 40: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect sg shots <= 3
 300: expect sg distance at 345 1700 < 60
 # the Century bomber

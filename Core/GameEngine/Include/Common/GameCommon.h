@@ -486,6 +486,7 @@ enum WhichTurretType CPP_11(: Int)
 
 	TURRET_MAIN = 0,
 	TURRET_ALT,
+	TURRET_RA3_THIRD,	// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM) a Red Alert 3 object's third turret slot's own turret (the importer's RA3Turret3: the Sickle's); no INI bone (W3DModelDraw keeps two)
 
 	MAX_TURRETS
 };

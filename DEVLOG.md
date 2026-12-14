@@ -129,6 +129,31 @@
 
 ## 2026-11-06
 
+### 红警 3 · 激流 ACV 与炮塔（E254 RIP，施工次序第四轮 4 号；R51-29 / R51-58、R46B-12）：后面的炮塔槽各有自己的炮塔、槽要等自己的炮塔对准才开火、激流打目标时车身转正、炮塔空闲只收弧内的目标
+- **起因**：用户 12-12 试玩"激流在水里两把武器都开、鱼雷背对目标也开"。第 51 轮（r51_result_C 一，R51-29）：原版每个 WeaponSlotTurret 有自己的炮塔，转动夹在
+  NaturalTurretAngle ± MaxDeflection 里（80DE60）；槽的开火请求先问本槽炮塔"在开火态且瞄着这个目标"（759DF0 → 6DBFF0 → 835540，E2），本体槽问车身角 ≤
+  AcceptableAimDelta（712EE0）；激流 RotateToTargetWhenAiming = true，7F4650 不问炮塔、车身转到机枪的 0.035 弧度内（7F4681 / 6D93A0，E2），鱼雷 ±20° 的
+  炮塔随之在弧内。R51-58（E 篇续 2）：炮塔选择器 80E250 不收弧外的候选（CanPickTargetsOutOfTurretAngle 缺省假，E2）。我们：导入器只给第一个炮塔槽建炮塔，
+  后面的槽当独立槽、不看朝向就开；不读 RotateToTargetWhenAiming；炮塔找目标不看弧。
+- **改动**（规则 4，4 个开关，=1 同 HEAD；12 个文件 +609 −14（替换 14 行）；不加模块、无新内存池类（793）；存档 AIUpdate 14 → 15、TurretAI 2 → 3，只在规则 4
+  且 SLOT_TURRET_AIM 开、有槽炮塔时写）：
+  - GGC_RA3_SLOT_TURRET_AIM_OLD：导入器给第一门之后的炮塔槽写 AltTurret / RA3Turret3（RA3SlotTurret = 槽 ID；MAX_TURRETS 2 → 3，W3DModelDraw 模块数据的 xfer /
+    CRC 仍两门），每个武器组写"RA3SlotOf = 引擎槽 槽 ID 种类"；槽炮塔和第一门一起拿 AI 的目标（717480），在自己的弧里转、只瞄不进开火态；它管的槽（独立槽，
+    或当前武器正在它的槽里，如激流打潜艇的鱼雷）只在它瞄准受害者时开火；免检照 759FBD（驻军里的步兵）。槽炮塔不自己找目标（STAND-IN）、对旧的"哪门炮塔
+    管这个槽"隐身（发射点、交错挑选照旧）。顺带：镰刀 / 将军战舰后面槽的同名武器不再被第一门炮塔按 E245 的 RA3TurretWeapons 认领。
+  - GGC_RA3_SLOT_BODY_AIM_OLD（SLOT_TURRET_AIM 子开关）：后面的 Hardpoint 独立槽（双刃火箭、天启鱼叉、标枪兵 / 防空兵对空等 9 个物体）只在车身朝向受害者
+    在该武器 AcceptableAimDelta 内（至少 0.035，HELD 0.3）时开火（712EE0）。
+  - GGC_RA3_ROTATE_AIM_OLD：导入 RotateToTargetWhenAiming（RA3RotateToTargetWhenAiming）；为真时 aimTurn 不让炮塔接瞄准，车身转到红警槽 ID 最小那把武器的
+    容差内（激流 = 机枪 → 正对目标）。
+  - GGC_RA3_TURRET_ARC_PICK_OLD：有 MaxDeflection 的炮塔空闲找目标只收在任一门炮塔弧内的（getNextMoodTarget 多一个候选过滤；镰刀 / 将军战舰几门合起来一圈
+    都有，等于不变；雅典娜身后的不收）。导入 RA3CanPickTargetsOutOfTurretAngle（数据里没有）。
+  - 只打印：GGC_RA3_SLOT_TURRET_LOG=1 → [slotturret]。场景辅助：expect <unit> turret2 / turret3。注释转正：TurretAI::isRA3InArc 的角算法（R51E-81，E235-D5 一半）。
+- **新场景**：slot_turret_aim（镰刀 +45° 两挺开火、将军战舰船头目标后炮不开）、rotate_aim（激流车身转正后鱼雷才开）、turret_arc_pick（雅典娜身后的坦克空闲不收）。
+- **标定 / 冒烟**：标定 e254rk2（HEAD 28c2d2c64，h e258cg1）：规则 3 g3 128 全同，将军回放和 m2n / m3n / m3b 0 差；ax 564 中 50 个 CRC 变；g4 19 个 CRC 变、无新红；新场景 d / o / 单开关全过。最终冒烟 e254rg1（HEAD 28c2d2c64 + 本包，h e258cg1；全量重编 981 个文件）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h（CRC 全同，只有新场景在 h 下按预期不过）；ax 564 动 50，新红只有留红的 draws_enter 45 / 47 / 53、turret_arc 55 / 59 和电脑局 ai_demolish_wall 169 / 170（只记录），ai_combat_assign 44 转绿；g4 128 动 19，无新红；ai 21 动 10、br 13 动 6，只记录；3 个新场景 d / o 全过；加载日志无新错误。
+- **库拆行**（协调方 12-14 代批，按 GGC_RA3_SLOT_TURRET_AIM_OLD，往原版、E2：将军战舰后炮塔 180 ± 120 转不到船头方向）：clip77_end 35（sg 6 → 3 发）、empty_clip 32（≥ 5 → 3）、draws_enter 57 / 59 / 63（17 帧前没开火、换弹从 41、56 帧 3 发）、am153 41（攻击移动 570 内结束：改在 600 查、跑到 601）；HEAD 值放 ifr4old。留红（说不清，记 E254 IDA 题）：draws_enter 45 / 47 / 53、turret_arc 55 / 59。ai_demolish_wall 169 / 170 只记录；ai_combat_assign 44 转绿。
+- **留着的**：槽炮塔各自扫描、各打各的（E254-D1，第 52 轮 + 录像 R-E254-1）；开火门晚 1 帧（D2）；槽炮塔的发射点 / 画面不随它转（D3）；E245 按名字认领后面槽
+  的武器在 =1 时仍在（D4）；无选择器按假（D5）；起义时刻多于 3 门的炮塔（D6）。
+
 ### 红警 3 · 单位当弹体、鬼王冲撞、坠毁（E258 RAM，施工次序第四轮 8 号；R51-61 / 65 / 68 / 69 / 84、WP16、E244-D1 / D2、E247-D2、E248-D2）：鬼王冲撞第一次撞到目标就直接开冲撞武器、撞满 4 次才停，冲撞推人只推"目标圈"和"鬼王圈"的交集，亚瑞 / 最后中队 / 附着无人机撞到就当场结算、追目标按数据原值，神风机打地点的 5° 锥朝机头，基洛夫残骸落在地上两帧后炸开砸人
 - **起因**：第 51 轮（r51_result_C 6 / 7、E R51-84、E-续2 R51-61 / R51-64、r51_trace_e 二 / 三-1、总览第六节）：原版鬼王冲撞只下移动令，真正那一下是 MovementSpecialPower 的碰撞接口 7C8940 撞到目标时取当前武器（冲撞武器）经 790F30 直接打出（不走武器状态机，"移动中不能开火"挡不住），只一次，第 4 次撞到才结束；推人以目标为心按种类 3 查、每人再要求离鬼王三维 ≤ 75（79C240）——t50e 的录像正是两圈交集。自己当弹体的单位撞到人时弹头和普通炮弹一样当场结算（7A0220 / 7B0420 → 79F930）；它们身上的 BezierProjectile 与弹体同一更新，追踪上限是数据原值。神风机 MetaImpact 的发射者就是飞机自己，轴向量为 0 时用飞机三维 X 轴（数据 ORIENT_TO_FLIGHT_PATH：机头）。尤里子吊死的基洛夫落地 F 被杀，_Dying 在 F+2 以弹体起爆死，同帧留 _Collapse、死亡武器砸步兵。我们：冲撞只移动、到了就停，冲撞武器永远开不出来（WP16）；SHOCK_CENTRE 以鬼王为心收人，多收"鬼王身后、离目标 > 75"的人；亚瑞等撞到后按距离 / 速度推迟；追踪上限 × 5 ÷ 15；神风打地点的锥用 2D 朝向；残骸不起爆不砸人。
 - **改动**（规则 4，6 个开关，=1 同 HEAD；10 个文件 +419 −9（替换 9 行）；不加模块、无新内存池类（793）；导入器多三种行（noinline 帮助函数，规则 4 才读）；存档 RA3MovementAbilityUpdate 2、SlowDeathBehavior 3（只在规则 4 局写））：

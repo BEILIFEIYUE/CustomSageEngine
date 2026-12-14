@@ -4301,7 +4301,9 @@ void W3DModelDrawModuleData::xfer( Xfer *x )
 				x->xferUser(&(bone->mtx), sizeof(Matrix3D));
 			}
 			Int i=0;
-			for (; i<MAX_TURRETS; ++i)
+			// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM) the two INI turrets (Turret / AltTurret) as before: MAX_TURRETS' third (TURRET_RA3_THIRD,
+			// a Red Alert 3 slot turret's) has no bone here; its CRC (crc() = this xfer) and its save as the HEAD's
+			for (; i<TURRET_RA3_THIRD; ++i)
 			{
 				x->xferInt(&(info->m_turrets[i].m_turretAngleBone));
 				x->xferInt(&(info->m_turrets[i].m_turretPitchBone));

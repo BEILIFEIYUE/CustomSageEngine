@@ -38,9 +38,13 @@ every 15: report sg e1
 300: ifr4old GGC_RA3_OBJ_ROLL_OLD expect sg nocondition ATTACK_MOVING
 # (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: the attack-move over at 417 (checked at 420, the run to 421: the ifr4new quit); the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
 360: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD expect sg nocondition ATTACK_MOVING
-420: ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD expect sg nocondition ATTACK_MOVING
+# (E254 12-14, SLOT_TURRET_AIM: R51-29, 759DF0 -> 6DBFF0 -> 835540, E2; e254rk3) the Shogun's second turret cannot turn to e1 ahead: one
+# gun, e1 dead by 510, the attack-move over by 570: checked at 600, the run to 601; the HEAD's 420 / 421 behind ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD
+420: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD expect sg nocondition ATTACK_MOVING
+600: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD expect sg nocondition ATTACK_MOVING
 300: expect sg nostatus SPECIALABILITY_ACTIVE
 300: expect sg weapon RA3_JapanAntiStructureShipWeapon
 301: ifr4old GGC_RA3_OBJ_ROLL_OLD quit
 361: ifr4old GGC_RA3_REACQUIRE_OLD quit
-421: ifr4new GGC_RA3_REACQUIRE_OLD quit
+421: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_REACQUIRE_OLD quit
+601: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_REACQUIRE_OLD quit

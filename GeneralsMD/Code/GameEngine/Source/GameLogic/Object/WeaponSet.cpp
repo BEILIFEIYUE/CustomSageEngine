@@ -52,6 +52,9 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM: Pathfinder::ra3Rules4Game)
+#include "GameLogic/PartitionManager.h"	// (E254: the body's angle to the victim)
+#include "GameLogic/TurretAI.h"	// (E254: TurretAI::ra3SlotTurretsOn)
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
@@ -125,11 +128,13 @@ void WeaponTemplateSet::clear()
 	m_independentSlots = 0;
 	m_noInterleavedFiring = FALSE;
 	m_ra3Grouped = FALSE;
+	m_ra3HardpointSlots = 0;	// (E254, SLOT_TURRET_AIM)
 	m_types.clear();
 	for (int i = 0; i < WEAPONSLOT_COUNT; ++i)
 	{
 		m_ra3Group[i] = -1;
 		m_ra3Criteria[i] = RA3_PREFER_MOST_DAMAGE;
+		m_ra3SlotId[i] = 0;	// (E254, SLOT_TURRET_AIM)
 		m_template[i] = nullptr;
 		m_autoChooseMask[i] = 0xffffffff;					// by default, allow autochoosing from any CommandSource
 		CLEAR_KINDOFMASK(m_preferredAgainst[i]);	// by default, weapon isn't preferred against anything in particular
@@ -186,6 +191,22 @@ void WeaponTemplateSet::parseRA3SlotCriteria(INI* ini, void *instance, void * /*
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM): "RA3SlotOf = <engine slot> <Red Alert 3 slot ID>
+	TURRET|HARDPOINT" (the importer's, one for each weapon it lays in an engine slot) */
+//-------------------------------------------------------------------------------------------------
+void WeaponTemplateSet::parseRA3SlotOf(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	WeaponTemplateSet* self = (WeaponTemplateSet*)instance;
+	const WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheWeaponSlotTypeNames);
+	self->m_ra3SlotId[wslot] = INI::scanInt(ini->getNextToken());
+	const char *kind = ini->getNextTokenOrNull();
+	if (kind != nullptr && stricmp(kind, "HARDPOINT") == 0)
+		self->m_ra3HardpointSlots |= 1u << wslot;
+	else
+		self->m_ra3HardpointSlots &= ~(1u << wslot);
+}
+
+//-------------------------------------------------------------------------------------------------
 void WeaponTemplateSet::parseAutoChoose(INI* ini, void *instance, void * /*store*/, const void* userData)
 {
 	WeaponTemplateSet* self = (WeaponTemplateSet*)instance;
@@ -219,6 +240,8 @@ void WeaponTemplateSet::parseWeaponTemplateSet( INI* ini, const ThingTemplate* t
 		// OpenCNC (R11.2 (5)): Red Alert 3's slots: each engine slot's slot and its WeaponChoiceCriteria
 		{ "RA3SlotGroups", WeaponTemplateSet::parseRA3SlotGroups, nullptr, 0 },
 		{ "RA3SlotCriteria", WeaponTemplateSet::parseRA3SlotCriteria, nullptr, 0 },
+		// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM): each engine slot's Red Alert 3 slot ID and kind
+		{ "RA3SlotOf", WeaponTemplateSet::parseRA3SlotOf, nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -1037,6 +1060,53 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM / SLOT_BODY_AIM: R51-29 = R51C-29-3, 759DF0 asks its slot's aim
+	before the request, 759FE9-759FF5 slot vt+0x40, E2; a turret slot's 6DBFF0 -> 835540 (its turret machine in 3 or 10 at this target), a
+	base slot's 712EE0 (the body's angle to the target within max(AcceptableAimDelta, 0.035), 0.3 HELD), E2 + E1; skipped (759FBD-759FE7) for
+	an INFANTRY one INSIDE_GARRISON or a HORDE one (no such KindOf in ours, none in the data)) an independent slot's weapon may fire at victim:
+	a slot turret aims its slot (AIUpdateInterface::ra3SlotTurretAimedAt); else a hardpoint's slot (RA3SlotOf ... HARDPOINT) when the body
+	faces the victim (SLOT_BODY_AIM); else (a turret slot without a turret of its own: past the third; an older import with no RA3SlotOf)
+	as before. GGC_RA3_SLOT_TURRET_AIM_OLD=1 (and rules 3): as before; GGC_RA3_SLOT_BODY_AIM_OLD=1: the hardpoints' slots as before.
+	GGC_RA3_SLOT_TURRET_LOG=1: [slotturret] for each test made (prints only) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3SlotAimPasses(const WeaponTemplateSet *set, Object *source, Int slot, const Weapon *weapon, const Object *victim)
+{
+	if (set == nullptr || !TurretAI::ra3SlotTurretsOn())
+		return TRUE;
+	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
+		return TRUE;
+	static const Bool s_log = getenv("GGC_RA3_SLOT_TURRET_LOG") != nullptr && getenv("GGC_RA3_SLOT_TURRET_LOG")[0] == '1';
+	const AIUpdateInterface *ai = source->getAI();
+	if (ai != nullptr && ai->ra3HasSlotTurretFor((WeaponSlotType)slot))
+	{
+		const Bool aimed = ai->ra3SlotTurretAimedAt((WeaponSlotType)slot, victim);
+		if (s_log)
+			fprintf(stderr, "[slotturret] f%u %u %s: slot %d (RA3 slot %d) %s at %u: its turret %s\n", TheGameLogic->getFrame(),
+				(unsigned)source->getID(), source->getTemplate()->getName().str(), slot, set->getRA3SlotId((WeaponSlotType)slot),
+				weapon->getName().str(), (unsigned)victim->getID(), aimed ? "aimed: fires" : "not aimed: held");
+		return aimed;
+	}
+	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
+	if (!set->isRA3HardpointSlot((WeaponSlotType)slot) || (bodyOld != nullptr && bodyOld[0] == '1'))
+		return TRUE;
+	Real tolerance = weapon->getAimDelta();
+	if (tolerance < 0.035f)
+		tolerance = 0.035f;
+	// (as RA3FsmTable's bodyAimed, E148 HELD: 712EE0's 0.30 with the owner HELD)
+	const char *heldOld = GGC_LOGIC_ENV("GGC_RA3_HELD_BODYAIM_OLD");
+	if (tolerance < 0.3f && !(heldOld != nullptr && heldOld[0] == '1') && source->isDisabledByType(DISABLED_HELD))
+		tolerance = 0.3f;
+	const Real angle = ThePartitionManager->getRelativeAngle2D(source, victim);
+	const Bool faces = fabs(angle) <= tolerance;
+	if (s_log)
+		fprintf(stderr, "[slotturret] f%u %u %s: slot %d (RA3 slot %d, a hardpoint) %s at %u: the body %.1f deg off, at most %.1f: %s\n",
+			TheGameLogic->getFrame(), (unsigned)source->getID(), source->getTemplate()->getName().str(), slot,
+			set->getRA3SlotId((WeaponSlotType)slot), weapon->getName().str(), (unsigned)victim->getID(), angle * 57.29578f,
+			tolerance * 57.29578f, faces ? "fires" : "held");
+	return faces;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt WeaponSet::getIndependentSlots() const
 {
 	return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getIndependentSlots() : 0;
@@ -1070,6 +1140,9 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 				continue;
 			if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
 				continue;
+			// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM / SLOT_BODY_AIM: 759DF0's slot aim) its turret aimed, or the body (ra3SlotAimPasses)
+			if (!ra3SlotAimPasses(m_curWeaponTemplateSet, source, slot, weapon, victim))
+				continue;
 			weapon->fireWeapon(source, victim);
 			source->notifyFiringTrackerShotFired(weapon, victim->getID());
 		}
@@ -1086,6 +1159,9 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 		if (!weaponTakes(weapon, source, victim))
 			continue;
 		if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
+			continue;
+		// (E254, SLOT_TURRET_AIM / SLOT_BODY_AIM) as above
+		if (!ra3SlotAimPasses(m_curWeaponTemplateSet, source, slot, weapon, victim))
 			continue;
 		weapon->fireWeapon(source, victim);
 		source->notifyFiringTrackerShotFired(weapon, victim->getID());

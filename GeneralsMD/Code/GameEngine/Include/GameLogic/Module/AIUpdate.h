@@ -53,6 +53,7 @@ class POWTruckAIUpdateInterface;
 class SupplyTruckAIInterface;
 class TurretAI;
 class TurretAIData;
+class PartitionFilter;	// OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK) getNextMoodTarget's
 class Waypoint;
 class WorkerAIInterface;
 class HackInternetAIInterface;
@@ -221,6 +222,9 @@ public:
 	/// AIUpdate, after its JetAIUpdate in the template): kept beside the other (ThingTemplate::parseModuleName), the template's
 	/// Locomotor sets copied to it (parseLocomotorSet), made under rules 4 only and then the object's AI (Object)
 	Bool                            m_ra3FirstAIModule;
+	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: R46B-12 / R51C-29-5, 6D93A0 reads the chooser's +0x1E, E2 + E1)
+	/// RA3RotateToTargetWhenAiming: its own target chooser's RotateToTargetWhenAiming (the XSD's default false; the Riptide's true)
+	Bool                            m_ra3RotateToTarget;
 	UnsignedInt						m_autoAcquireEnemiesWhenIdle;
 #ifdef ALLOW_SURRENDER
  	UnsignedInt						m_surrenderDuration;					///< when we surrender, how long we stay surrendered.
@@ -456,6 +460,7 @@ public:
 	// turret stuff.
 	WhichTurretType getWhichTurretForWeaponSlot(WeaponSlotType wslot, Real* turretAngle, Real* turretPitch = nullptr) const;
 	WhichTurretType getWhichTurretForCurWeapon() const;
+	const TurretAI *ra3SlotTurretFor(WeaponSlotType wslot) const;	///< (E254, SLOT_TURRET_AIM) ra3HasSlotTurretFor's turret; none: nullptr
 	/**
 		return true iff the weapon is on a turret, that turret is trying to aim at the victim,
 		BUT is not yet pointing in the right dir.
@@ -474,6 +479,17 @@ public:
 	/// OpenCNC (rules 4, E235 12-12, P2 TURRET_ARC_AIM: 7F2940) its turret takes an aim at bodyAngle from the body's facing (TurretAI::isRA3InArc);
 	/// no such turret: TRUE
 	Bool isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) const;
+	/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a slot turret (TurretAI::isRA3SlotTurret) aims the engine slot
+	/// (the weapon set's Red Alert 3 slot ID of it, Object::getRA3SlotIdOf, is the turret's); it is aimed at victim (TurretAI::ra3SlotAimedAt);
+	/// the AI's target to every slot turret (717480); TURRET_ARC_PICK: an aim at bodyAngle in any turret's arc (TRUE without a turret);
+	/// ROTATE_AIM: RotateToTargetWhenAiming in a rules-4 game, GGC_RA3_ROTATE_AIM_OLD not 1
+	Bool ra3HasSlotTurretFor(WeaponSlotType wslot) const;
+	Bool ra3SlotTurretAimedAt(WeaponSlotType wslot, const Object *victim) const;
+	void ra3SetSlotTurretTargets(Object *victim, Bool forceAttacking);
+	Bool ra3AnyTurretInArc(Real bodyAngle) const;
+	Bool ra3RotateToTargetOn() const;
+	/// (E254, SLOT_BODY_AIM) a rules-4 game, SLOT_TURRET_AIM and SLOT_BODY_AIM not =1 (WeaponSet's slot gate, RA3FsmTable's aimTurn)
+	static Bool ra3SlotBodyAimOn();
 
 	// "Planning Mode" -----------------------------------------------------------------------------------
 	Bool queueWaypoint( const Coord3D *pos );				///< add waypoint to end of move list. return true if success, false if queue was full and those the waypoint not added
@@ -618,7 +634,8 @@ public:
 
 	///< OpenCNC (rules 4, r27 D D4-1 (b)): ra3ScanRadius > 0: Red Alert 3's second scan (HOLD_GROUND, 836A80): that radius
 	///< (the vision, edge to edge) and no WITHIN_ATTACK_RANGE; the rest (the timing, the gates, the filters) as ever
-	Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius = 0.0f );
+	///< OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK) ra3Filter: one more candidate filter (the turret's arc; nullptr: none, as before)
+	Object *getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius = 0.0f, PartitionFilter *ra3Filter = nullptr );
 	UnsignedInt getNextMoodCheckTime() const { return m_nextMoodCheckTime; }
 	/// OpenCNC (rules 4, S-C3; R34-07, gs27 837E90 / tu27 8264F0, E1) the target chooser's scan timer (AIUpdate.cpp): the
 	/// object has Red Alert 3's chooser data (its RA3IdleScanDelay); the timer is on (rules 4, unless

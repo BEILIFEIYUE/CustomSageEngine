@@ -121,6 +121,7 @@ AIUpdateModuleData::AIUpdateModuleData()
 	m_ra3CanPickDynamicTargetType = 8;	// ALWAYS
 	m_ra3CanAutoAcquireNonAutoAcquirable = FALSE;	// (the auto-acquire KindOf package)
 	m_ra3FirstAIModule = FALSE;	// (rules 4, E168 12-06, FIRSTMODULE)
+	m_ra3RotateToTarget = FALSE;	// (rules 4 in use, E254 12-14, ROTATE_AIM: the XSD's default)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -165,6 +166,8 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 	{
 		{ "Turret",											AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[0]) },
 		{ "AltTurret",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[1]) },
+		// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) a Red Alert 3 object's third turret slot's own turret (the importer's)
+		{ "RA3Turret3",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_THIRD]) },
 		{ "AutoAcquireEnemiesWhenIdle", INI::parseBitString32, TheAutoAcquireEnemiesNames, offsetof(AIUpdateModuleData, m_autoAcquireEnemiesWhenIdle) },
 		{ "MoodAttackCheckRate",				INI::parseDurationUnsignedInt,		nullptr, offsetof(AIUpdateModuleData, m_moodAttackCheckRate) },
 #ifdef ALLOW_SURRENDER
@@ -182,6 +185,7 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "RA3CanPickDynamicTargetType",	INI::parseBitString32,						TheRA3DynamicTargetTypeNames, offsetof( AIUpdateModuleData, m_ra3CanPickDynamicTargetType ) },
 		{ "RA3CanAutoAcquireNonAutoAcquirable",	INI::parseBool,				nullptr, offsetof( AIUpdateModuleData, m_ra3CanAutoAcquireNonAutoAcquirable ) },
 		{ "RA3FirstAIModule",						INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3FirstAIModule ) },	// (rules 4, E168 12-06, FIRSTMODULE)
+		{ "RA3RotateToTargetWhenAiming",	INI::parseBool,									nullptr, offsetof( AIUpdateModuleData, m_ra3RotateToTarget ) },	// (rules 4 in use, E254 12-14, ROTATE_AIM)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -368,7 +372,9 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 
 	for (i = 0; i < MAX_TURRETS; i++)
 	{
-		if (getAIUpdateModuleData()->m_turretData[i])
+		// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a slot turret (the importer's AltTurret / RA3Turret3, RA3SlotTurret)
+		// only while TurretAI::ra3SlotTurretsOn (a rules-4 game, GGC_RA3_SLOT_TURRET_AIM_OLD not 1): else none, as before
+		if (getAIUpdateModuleData()->m_turretData[i] && (getAIUpdateModuleData()->m_turretData[i]->m_ra3SlotTurret == 0 || TurretAI::ra3SlotTurretsOn()))
 		{
 			m_turretAI[i] = newInstance(TurretAI)(getObject(), getAIUpdateModuleData()->m_turretData[i], (WhichTurretType)i);
 		}
@@ -1270,6 +1276,71 @@ Bool AIUpdateInterface::isTurretRA3Busy(WhichTurretType tur) const
 Bool AIUpdateInterface::isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) const
 {
 	return tur == TURRET_INVALID || m_turretAI[tur] == nullptr || m_turretAI[tur]->isRA3InArc(bodyAngle);
+}
+
+//=============================================================================
+/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) AIUpdate.h: the slot turret whose Red Alert 3 slot ID the current
+/// weapon set gives the engine slot (WeaponTemplateSet's RA3SlotOf: the importer's); none (no such turret made: rules 3, the switch =1, a
+/// hardpoint's slot, the first turret's): nullptr
+const TurretAI *AIUpdateInterface::ra3SlotTurretFor(WeaponSlotType wslot) const
+{
+	const Int id = getObject()->getRA3SlotIdOf(wslot);
+	if (id <= 0)
+		return nullptr;
+	for (int i = 0; i < MAX_TURRETS; ++i)
+		if (m_turretAI[i] != nullptr && m_turretAI[i]->isRA3SlotTurret() && (Int)m_turretAI[i]->getRA3SlotTurretId() == id)
+			return m_turretAI[i];
+	return nullptr;
+}
+
+Bool AIUpdateInterface::ra3HasSlotTurretFor(WeaponSlotType wslot) const
+{
+	return ra3SlotTurretFor(wslot) != nullptr;
+}
+
+Bool AIUpdateInterface::ra3SlotTurretAimedAt(WeaponSlotType wslot, const Object *victim) const
+{
+	const TurretAI *t = ra3SlotTurretFor(wslot);
+	return t != nullptr && t->ra3SlotAimedAt(victim);
+}
+
+/// (E254, SLOT_TURRET_AIM: 717480 gives the AI's target to every slot's turret, not looking at its arc, R51C-29-2, E1 + E2) RA3FsmTable's
+/// setAttackTarget; nullptr clears them (TurretAI::setTurretTargetObject: a slot turret takes it while a slot of its holds a weapon)
+void AIUpdateInterface::ra3SetSlotTurretTargets(Object *victim, Bool forceAttacking)
+{
+	for (int i = 0; i < MAX_TURRETS; ++i)
+		if (m_turretAI[i] != nullptr && m_turretAI[i]->isRA3SlotTurret())
+			m_turretAI[i]->setTurretTargetObject(victim, forceAttacking);
+}
+
+/// (E254, TURRET_ARC_PICK) TurretAI's look filter: an aim at bodyAngle (from the body's facing) inside any of its turrets' arcs
+/// (TurretAI::isRA3InArc; a turret without a MaxDeflection takes all); no turret: TRUE
+Bool AIUpdateInterface::ra3AnyTurretInArc(Real bodyAngle) const
+{
+	Bool any = FALSE;
+	for (int i = 0; i < MAX_TURRETS; ++i)
+		if (m_turretAI[i] != nullptr)
+		{
+			if (m_turretAI[i]->isRA3InArc(bodyAngle))
+				return TRUE;
+			any = TRUE;
+		}
+	return !any;
+}
+
+/// (E254, ROTATE_AIM: R46B-12 / R51C-29-5, 7F4681 call 6D93A0 / jne, E2) its chooser's RotateToTargetWhenAiming in a rules-4 game;
+/// GGC_RA3_ROTATE_AIM_OLD=1: never (RA3FsmTable's aimTurn as before)
+Bool AIUpdateInterface::ra3RotateToTargetOn() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ROTATE_AIM_OLD");
+	return getAIUpdateModuleData()->m_ra3RotateToTarget && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E254, SLOT_BODY_AIM) AIUpdate.h
+Bool AIUpdateInterface::ra3SlotBodyAimOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
+	return TurretAI::ra3SlotTurretsOn() && !(old != nullptr && old[0] == '1');
 }
 
 //=============================================================================
@@ -9219,7 +9290,25 @@ Bool AIUpdateInterface::canAutoAcquireWhileStealthed() const
 /**
  * Return the next object that our mood suggests we should attack.
  */
-Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius )
+/// OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK: R51E-84, 80E250, E2) the look's candidates inside an arc of the object's turrets (a turret
+/// without a MaxDeflection takes all; AIUpdateInterface::ra3AnyTurretInArc), from the body's facing to the candidate's position
+class PartitionFilterRA3ArcAny : public PartitionFilter
+{
+public:
+	PartitionFilterRA3ArcAny( const Object *owner ) : m_owner( owner ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		const AIUpdateInterface *ai = m_owner->getAI();
+		return ai == nullptr || ai->ra3AnyTurretInArc( ThePartitionManager->getRelativeAngle2D( m_owner, other->getPosition() ) );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRA3ArcAny"; }
+#endif
+private:
+	const Object *m_owner;
+};
+
+Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius, PartitionFilter *ra3Filter )
 {
 	Object *obj = getObject();
 
@@ -9400,7 +9489,21 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		flags |= AI::UNFOGGED;
 	}
 
-	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo());
+	// OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK) the turret's arc as one more candidate filter (TurretAI's idle look; nullptr: none);
+	// and the AI's own look where it stands in for its turrets' choosers (its own CanPickDynamicTargets false: ra3MayPickDynamic lets it look
+	// only for a turret; the guard / stance roots' scans, e254rk1: the Athena took a target behind it there): inside a turret's arc too
+	// (80E250, E2). GGC_RA3_TURRET_ARC_PICK_OLD=1: none, as before
+	PartitionFilterRA3ArcAny ra3ArcAny(obj);
+	if (ra3Filter == nullptr && calledByAI && !d->m_ra3CanPickDynamicTargets && Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_PICK_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_PICK_OLD")[0] == '1'))
+	{
+		Bool arcs = FALSE;
+		for (int t = 0; t < MAX_TURRETS; ++t)
+			arcs = arcs || (m_turretAI[t] != nullptr && m_turretAI[t]->ra3PicksInArc());
+		if (arcs)
+			ra3Filter = &ra3ArcAny;
+	}
+	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), ra3Filter);
 
 /*
 DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",
@@ -9852,6 +9955,10 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// (GGC_RA3_ASSIST_EXACT_OLD unset); the CRC's stream keeps its version
 	if (xfer->getXferMode() != XFER_CRC && RA3WeaponStatuses::ra3AssistExactOn())
 		currentVersion = 14;
+	// 15 = 14 and the slot turrets in the turrets' loop (rules 4, E254 12-14, SLOT_TURRET_AIM: AltTurret / RA3Turret3 with RA3SlotTurret), written
+	// only in a rules-4 game with it on (GGC_RA3_SLOT_TURRET_AIM_OLD unset); the CRC's stream keeps its version (TurretAI's CRC is empty)
+	if (xfer->getXferMode() != XFER_CRC && TurretAI::ra3SlotTurretsOn())
+		currentVersion = 15;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -10020,7 +10127,8 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	xfer->xferCoord3D(&m_locomotorGoalData);
 
 	for (i=0; i<MAX_TURRETS; i++) {
-		if (m_turretAI[i]) {
+		// OpenCNC (E254, SLOT_TURRET_AIM) a slot turret in version 15 up only (a save from before has none: it stays as made)
+		if (m_turretAI[i] && (version >= 15 || !m_turretAI[i]->isRA3SlotTurret())) {
 			xfer->xferSnapshot(m_turretAI[i]);
 		}
 	}

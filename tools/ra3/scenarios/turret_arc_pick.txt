@@ -1,0 +1,36 @@
+# turret_arc_pick (rules 4, E254 12-14, the fourth cycle's no. 4 TURRET_ARC_PICK; diag/e254/dl/s_e254.py; GGC_RA3_TURRET_ARC_PICK_OLD;
+# R51-58 = R51E-84: the turret target chooser's candidate filter 80E250 (C5A2B8[3]; 836A80 asks it per candidate, E1): with
+# CanPickTargetsOutOfTurretAngle false (+0x2A, 80E28A; the XSD's default, none in the data) a candidate whose base position is outside the
+# turret's arc (7F2940 from the body's facing, 80E29A) is not taken, E2). The Athena (AlliedAntiStructureVehicle: its one turret 120 / 120;
+# its own chooser CanPickDynamicTargets false: only the turret looks). The HEAD's: the turret's look takes the nearest enemy anywhere in
+# its vision; the unit attacks it (its body turns, E235's TURRET_ARC_AIM) and fires.
+#  A: "at" facing 90 (north), GUARD from 10, an enemy tank 300 south (exactly behind: 180 off, outside 120; past its MinimumAttackRange 200):
+#     d: never taken: no shot, its facing 90 throughout; o / p: taken (the hull turns, then shots). Its own chooser has CanPickDynamicTargets
+#     false: the guard root's look stands in for the turret's (e254rk1: there the arc was not asked; now it is, AIUpdate getNextMoodTarget).
+#  B (the control): "a2" 1200 east, facing 90, an enemy tank 300 away 60 degrees left of its nose (inside 120): taken in every variant.
+# The tanks hold their fire (HOLD_FIRE throughout). The frames and shot counts (the placeholders) are the calibration's.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start position's bay: anchor); without
+# graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn at me AlliedAntiStructureVehicle near start -420 -420 facing 90
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near at 0 -300 facing 90
+0: spawn a2 me AlliedAntiStructureVehicle near start 780 -420 facing 90
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near a2 -260 150 facing 90
+0: everyone stance HOLD_FIRE
+2: all stop
+every 3: report at a2 t1 t2
+8: measure at vs t1
+8: measure a2 vs t2
+10: at stance GUARD
+10: a2 stance GUARD
+# A: behind it: not taken (d), taken (o / p)
+every 1: within 10 300 ifr4new GGC_RA3_TURRET_ARC_PICK_OLD expect at facing = 90
+300: ifr4new GGC_RA3_TURRET_ARC_PICK_OLD expect at shots = 0
+300: ifr4old GGC_RA3_TURRET_ARC_PICK_OLD expect at shots = 1
+# B: inside its arc: taken in all
+300: expect a2 shots = 1
+300: measure at report
+300: measure a2 report
+301: quit

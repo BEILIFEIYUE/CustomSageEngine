@@ -2262,6 +2262,9 @@ void setAttackTarget( Object *obj, Object *victim, Bool force )
 	const WhichTurretType tur = ai->getWhichTurretForCurWeapon();
 	if ( tur != TURRET_INVALID )
 		ai->setTurretTargetObject( tur, victim, force );
+	// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: 717480 gives the target to every slot's turret, not looking at
+	// its arc, R51C-29-2, E1 + E2) the slot turrets too (AIUpdateInterface::ra3SetSlotTurretTargets; none made with GGC_RA3_SLOT_TURRET_AIM_OLD=1)
+	ai->ra3SetSlotTurretTargets( victim, force );
 }
 
 /// a base slot's aim (759DF0's slot vt+0x40 for a base slot, 712EE0; IDA round 21 A item 1, E1): the angle from the
@@ -2348,6 +2351,19 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	weaponSetFireNow( obj, victim, pos );
 }
 
+/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: 759DF0's aim is its slot's, 759FE9-759FF5 slot vt+0x40; a turret
+/// slot's 6DBFF0 -> 835540, E2) the current weapon aimed at the victim: in a slot a slot turret aims (the Riptide's torpedo at a submarine) that
+/// turret aimed (AIUpdateInterface::ra3SlotTurretAimedAt); else the body (bodyAimed, 712EE0), as before. STAND-IN: at a point the body (our
+/// slot turrets take no point). With GGC_RA3_SLOT_TURRET_AIM_OLD=1 no slot turret: the body, as before
+static Bool weaponSetSlotAimed( Object *obj, Object *victim, const Coord3D *pos )
+{
+	WeaponSlotType wslot = PRIMARY_WEAPON;
+	AIUpdateInterface *ai = obj->getAI();
+	if ( victim != nullptr && ai != nullptr && obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
+		return ai->ra3SlotTurretAimedAt( wslot, victim );
+	return bodyAimed( obj, victim ? victim->getPosition() : pos );
+}
+
 /// (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half, as it was: the owner's gates, the body's aim, the range, the move gate,
 /// the request, the PreFire and the shot; from weaponSetFire (now) or from the fire round (RA3FireRound::fireNow)
 void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
@@ -2378,7 +2394,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
 	if ( obj->ra3KnockHoldsFire() )
 		return;
-	if ( !bodyAimed( obj, victim ? victim->getPosition() : pos ) )
+	if ( !weaponSetSlotAimed( obj, victim, pos ) )	// (E254, SLOT_TURRET_AIM: a slot turret's aim, else the body's)
 		return;
 	// (f3d, IDA round 23 B 23.3.3) the first request's range: 747220 = 725950's object branch, as 81C350's
 	if ( !weaponBusy( obj ) && ( victim ? !objectInRange( weapon, obj, obj->getPosition(), victim )
@@ -2479,6 +2495,45 @@ Bool turretArcLog()
 	return on;
 }
 
+/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: 601580(1) -> 6FB750, the first slot by ID (the slot table sorted by
+/// 6DF2D0) whose weapon has a target, R51C-29-1, E2 + E1; every slot has the AI's target, 717480 / 75A070, R51C-29-2) the weapon of the
+/// lowest Red Alert 3 slot ID in its weapon set (Object::getRA3SlotIdOf; none given: nullptr)
+static const Weapon *ra3LowestSlotWeapon( const Object *obj )
+{
+	const Weapon *best = nullptr;
+	Int bestId = 0;
+	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		const Int id = obj->getRA3SlotIdOf( (WeaponSlotType)i );
+		if ( w != nullptr && id > 0 && ( best == nullptr || id < bestId ) )
+		{
+			best = w;
+			bestId = id;
+		}
+	}
+	return best;
+}
+
+/// OpenCNC (rules 4, E254 12-14, SLOT_BODY_AIM: 601580(1), R51C-29-1, E2 + E1) the lowest Red Alert 3 slot's weapon when that slot is a
+/// hardpoint's and its weapon not the current one (the Twinblade's rockets, its slot 1, beside its turret's chaingun); else nullptr
+static const Weapon *ra3LowestHardpointWeapon( Object *obj )
+{
+	Int best = -1, bestId = 0;
+	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		const Int id = obj->getRA3SlotIdOf( (WeaponSlotType)i );
+		if ( obj->getWeaponInWeaponSlot( (WeaponSlotType)i ) != nullptr && id > 0 && ( best < 0 || id < bestId ) )
+		{
+			best = i;
+			bestId = id;
+		}
+	}
+	if ( best < 0 || !obj->isRA3HardpointSlotOf( (WeaponSlotType)best ) || obj->getWeaponInWeaponSlot( (WeaponSlotType)best ) == obj->getCurrentWeapon() )
+		return nullptr;
+	return obj->getWeaponInWeaponSlot( (WeaponSlotType)best );
+}
+
 /// 7F4650 (atk20.c, E1): does the body still turn to aim at `at` (true), with the angle d it has left (*turnBy) and the
 /// tolerance (*tolerance). The weapon's turret takes the aim when it can (6F7D10's turret, its virtual +8 with the
 /// point): the body not; a locomotor goal that is an angle (AI+548 == 3) goes (vt+624). Else the tolerance is the
@@ -2496,6 +2551,27 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 	{
 		if ( !position )
 			tur = ai->getWhichTurretForCurWeapon();
+		// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: R51-29 = R51C-29-5 / R46B-12, 7F4681 call 6D93A0 / jne: the AI's
+		// RotateToTargetWhenAiming (+0x1E) true skips the turret, E2; the tolerance v5's, 601580(1), E2 + E1) no turret takes the aim: the body
+		// turns to within the lowest slot's weapon's AcceptableAimDelta, at least 0.035 (below; the Riptide's chaingun, 0d: its hull faces the
+		// target, its torpedo launcher's 20 / 20 then holds it). GGC_RA3_ROTATE_AIM_OLD=1: as before (AIUpdateInterface::ra3RotateToTargetOn)
+		if ( ai->ra3RotateToTargetOn() )
+		{
+			tur = TURRET_INVALID;
+			if ( const Weapon *first = ra3LowestSlotWeapon( obj ) )
+				weapon = first;
+		}
+		// OpenCNC (rules 4, E254 12-14, SLOT_BODY_AIM: 7F4650 asks 601580(1)'s weapon, the lowest slot ID's, R51C-29-1, E2 + E1; e254rk1's air_attack:
+		// the Twinblade's rockets held by the body's gate while its chaingun's turret took the aim) the lowest slot a hardpoint's: its weapon's
+		// tolerance, the body turns (its gate the body's, 712EE0). GGC_RA3_SLOT_BODY_AIM_OLD=1: as before
+		else if ( !position && AIUpdateInterface::ra3SlotBodyAimOn() )
+		{
+			if ( const Weapon *first = ra3LowestHardpointWeapon( obj ) )
+			{
+				tur = TURRET_INVALID;
+				weapon = first;
+			}
+		}
 		// (rules 4, r26 D S-6) a busy turret (TurretAI::isRA3Busy) does not take the aim: the body turns (the turret's 9
 		// waits for the body within 0.1 rad: 7EE380). Settled (r28 B 28.5.1, E1 + E2): 7F4650 does not look at the turret's
 		// machine; 6F7D10's slot gives the turret's target record (81C600), whose vt+8 (C5A2B8[2] = 80E2B0) is true with no

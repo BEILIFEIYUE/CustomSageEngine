@@ -4202,6 +4202,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2 / turret3 = <degrees>: its second / third turret's angle to
+		// its body (the slot turrets: AltTurret / RA3Turret3), as turret's; no such turret: the expectation fails
+		if ((what == "turret2" || what == "turret3") && w.size() >= 5)
+		{
+			Real tr = 0, tp = 0;
+			const Bool has = o->getAI() != nullptr && o->getAI()->getTurretRotAndPitch(what == "turret2" ? TURRET_ALT : TURRET_RA3_THIRD, &tr, &tp);
+			const Real now = tr * 180 / PI;
+			Real d = (Real)fmod(now - (Real)atof(w[4].c_str()) + 540.0, 360.0) - 180;
+			snprintf(text, sizeof(text), "%s %s %.1f %s %s%s", w[1].c_str(), what.c_str(), now, w[3].c_str(), w[4].c_str(), has ? "" : " (none)");
+			expectResult(c, has && (w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str()))), text);
+			return;
+		}
 		if (what == "turret" && w.size() >= 5)
 		{
 			// (r26 D S-6) turret = <degrees>: its main turret's angle to its body (as the reports show it) within 2 degrees
