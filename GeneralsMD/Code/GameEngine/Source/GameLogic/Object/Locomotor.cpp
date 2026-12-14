@@ -1441,6 +1441,12 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	PhysicsBehavior *physics = obj->getPhysics();
 	if (physics == nullptr)
 	{
+		// OpenCNC (rules 4, E257 12-14, NOPHYS_LOCO: R51-30, the beam moves as any unit, E2 + E1; E230-BEAM-STILL) moved all the same
+		if (ra3NoPhysicsMoveOn())
+		{
+			ra3StepWithoutPhysics(obj, goalPos, desiredSpeed);
+			return;
+		}
 		DEBUG_CRASH(("you can only apply Locomotors to objects with Physics"));
 		return;
 	}
@@ -1732,6 +1738,51 @@ static Real ra3MatchTargetsSpeed(const Object *obj, Real top)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 NOPHYS_LOCO: R51-30 = R51C-30-1, Soviet/Props/MagneticSatelliteEffect.xml E2, a
+	player's drag = 532, the units' move, E1; DEFERRED E230-BEAM-STILL, E3 ours) see Locomotor.h. Red Alert 3's data has a LocomotorSet
+	without Physics on the magnetic satellite's beam (MagneticSatelliteEffectLvl1..3: Speed 50, SovietMagneticSatelliteEffectLocomotor AIR /
+	HOVER / SURFACE_RELATIVE_HEIGHT 0.1, AccelerationSeconds 0, BrakingSeconds 0; SELECTABLE: a player drags it as a unit), on the
+	satellite's spawner and the time bombs (Speed 0: never moved); the original moves the beam as any unit. Our importer writes physics
+	only where the data has it, and our locomotor stopped at once without (E230: MOVING set, 130 frames still). =1: as before */
+Bool Locomotor::ra3NoPhysicsMoveOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOPHYS_LOCO_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/** (E257, NOPHYS_LOCO) STAND-IN for the original's physics part of such an object (E0): a straight step on the plane toward the path's point,
+	the speed asked (its top speed at most: locoUpdate_moveTowardsPosition's clamp; the data's AccelerationSeconds / BrakingSeconds 0: no
+	ramp), no farther than the point; it faces its way (TurnTimeSeconds not used: the beam's draw does not turn, NoRotate); its height its
+	BehaviorZ's: PreferredHeight over the surface (SURFACE_RELATIVE_HEIGHT and the FIXED_ one), PreferredHeight (ABSOLUTE_HEIGHT and the
+	FIXED_ one), else as it was. Not a pathfinder unit (AIR: no cells claimed) */
+void Locomotor::ra3StepWithoutPhysics(Object* obj, const Coord3D& goalPos, Real desiredSpeed)
+{
+	Coord3D to = *obj->getPosition();
+	const Real dx = goalPos.x - to.x, dy = goalPos.y - to.y;
+	const Real dist = sqrtf(dx * dx + dy * dy);
+	if (dist > 0.0f && desiredSpeed > 0.0f)
+	{
+		const Real step = desiredSpeed < dist ? desiredSpeed : dist;
+		to.x += dx / dist * step;
+		to.y += dy / dist * step;
+		obj->setOrientation(DETMATH_atan2(dy, dx));
+	}
+	switch (m_template->m_behaviorZ)
+	{
+		case Z_SURFACE_RELATIVE_HEIGHT:
+		case Z_FIXED_SURFACE_RELATIVE_HEIGHT:
+			to.z = getSurfaceHtAtPt(to.x, to.y) + m_template->m_preferredHeight;
+			break;
+		case Z_ABSOLUTE_HEIGHT:
+		case Z_FIXED_ABSOLUTE_HEIGHT:
+			to.z = m_template->m_preferredHeight;
+			break;
+		default:
+			break;
+	}
+	obj->setPosition(&to);
+}
+
 /// OpenCNC (rules 4, e14_s56: S6; IDA round 27 777B80, w27.c 4506-4535, E1) the braking in a step: the top speed (75C8C0:
 /// getMaxSpeedForCondition with Loc36, the reverse order's share, status 115's cap) over BrakingSeconds' steps
 /// (ceil(15 x the time scale x the seconds); ours has no time scale), at most Loc44 (m_maxBraking): locoUpdate_ra3Mover's

@@ -748,10 +748,13 @@ public:
 	/// OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39 = R50B-28; 764320 push, 6E5630 peek /
 	/// pop, E2) Red Alert 3's store of template IDs (StoreTemplateIDBehavior on the player's PlayerSpellBook): the magnetic satellite
 	/// pushes what it lifts to its death (RA3SuckUpObjectsUpdate), the Orbital Refuse fires only while it holds any (RA3BombardAreaUpdate
-	/// RA3UsePlayerStore). Used only for a player whose spell book's template has one (hasRA3StoreTemplateID). Names; nothing pops
-	/// (77C770's reader not built). Saved (version 12, a rules-4 game's)
+	/// RA3UsePlayerStore). Used only for a player whose spell book's template has one (hasRA3StoreTemplateID). Names; (E257 12-14,
+	/// STORE_CONSUME: R51-62, 77C770, E2) the Orbital Refuse's random debris takes the last at its birth (ra3StorePop). Saved (version 12, a
+	/// rules-4 game's)
 	void ra3StorePush(const AsciiString &name) { m_ra3Store.push_back(name); }
 	UnsignedInt ra3StoreCount() const { return (UnsignedInt)m_ra3Store.size(); }
+	/// OpenCNC (rules 4, E257 12-14, STORE_CONSUME: 6E5630 with its second argument not 0, E2) the last one, taken out (empty: none, nothing taken)
+	AsciiString ra3StorePop() { AsciiString n; if (!m_ra3Store.empty()) { n = m_ra3Store.back(); m_ra3Store.pop_back(); } return n; }
 	Real getRA3RedAlertModifier(Int attribute) const;
 	/// (R6.9 (4)) what his production costs, times (the red alert's PRODUCTION_COST; 1 otherwise)
 	Real getRA3ProductionCostScale() const;

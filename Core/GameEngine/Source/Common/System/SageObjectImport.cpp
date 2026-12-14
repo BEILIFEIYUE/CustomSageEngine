@@ -5310,6 +5310,20 @@ static void ra3StoreTemplateID(std::string &s, const TokenObject &t)
 {
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return;
+	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME: R51-62 = R51E-57 / -58; the XSD's element RenderStoredThingTemplate, type
+	// ReplaceDrawModuleBehaviorModuleData, its one field ConsumeItem true by default; OrbitalRefuseSatteliteDebris.xml 255 the one user, E2) a
+	// RenderStoredThingTemplate with ConsumeItem: "RA3ConsumeStoreItem = Yes" on the template, no module (the update heap as it is: the item
+	// taken by Object::initObject, RA3BombardAreaUpdate::ra3StoreConsumeOnBirth; its draw of the stored template not built). Written whatever
+	// the rules (the powers' objects are imported before a game's rules are known), read under rules 4 only. Nothing with
+	// GGC_RA3_STORE_CONSUME_OLD=1 (the HEAD's: not read, the module skipped)
+	const char *consumeOld = GGC_LOGIC_ENV("GGC_RA3_STORE_CONSUME_OLD");
+	if (!(consumeOld != nullptr && consumeOld[0] == '1'))
+		for (const TokenObject &m : t.list("Behaviors"))
+			if ((m.isType("ReplaceDrawModuleBehavior") || m.isType("RenderStoredThingTemplate")) && m.getBool("ConsumeItem", true))
+			{
+				s += "  RA3ConsumeStoreItem = Yes\n";
+				break;
+			}
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("StoreTemplateIDBehavior"))
 		{

@@ -545,6 +545,7 @@ void report(UnsignedInt frame)
 //                                                        formation, around the squad as it stands)
 //   money <amount> [enemy]              (R6.1: the local player's money, or the enemy's, set to that)
 //   expect money [enemy] <|<=|=|>=|> <value>
+//   expect store [enemy] <|<=|=|>=|> <n>   (E257 12-14, TEST-ONLY: how many template names the player's Red Alert 3 store holds now)
 //   mark power [enemy]                  (R6.2: from now on "expect power" counts from here)
 //   expect power [enemy] produced | consumed | balance <|<=|=|>=|> <value>   (R6.2: since "mark power")
 //   expect power [enemy] low | enough   (R6.2: it uses more than it makes, or not)
@@ -3461,6 +3462,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		             : w[1] == "threat" ? p->getRA3Threat() : (Real)p->getRA3ThreatLevel();
 		char text[128];
 		snprintf(text, sizeof(text), "%s%s %g %s %s", w[1].c_str(), enemy ? " enemy" : "", v, w[k].c_str(), w[k + 1].c_str());
+		expectResult(c, compare(v, w[k], (Real)atof(w[k + 1].c_str())), text);
+		return;
+	}
+	// OpenCNC (E257 12-14, TEST-ONLY: a test's check, STORE_CONSUME's scenario) expect store [enemy] <cmp> <n>: how many template names the
+	// player's Red Alert 3 store holds now (Player::ra3StoreCount: what the magnetic satellite lifted, less what the Orbital Refuse's random
+	// debris took)
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "store")
+	{
+		const bool enemy = w[2] == "enemy";
+		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
+		const size_t k = enemy ? 3 : 2;
+		if (!p || w.size() < k + 2)
+			return;
+		const Real v = (Real)p->ra3StoreCount();
+		char text[96];
+		snprintf(text, sizeof(text), "store%s %g %s %s", enemy ? " enemy" : "", v, w[k].c_str(), w[k + 1].c_str());
 		expectResult(c, compare(v, w[k], (Real)atof(w[k + 1].c_str())), text);
 		return;
 	}

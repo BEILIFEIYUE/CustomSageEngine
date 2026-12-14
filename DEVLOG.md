@@ -129,6 +129,24 @@
 
 ## 2026-11-06
 
+### 红警 3 · 奇点、磁暴卫星、轨道垃圾（E257 SQZ，施工次序第四轮 7 号；R51-13 / 14 / 15 / 44 / 62 / 83 / 30、E230-BEAM-STILL）：奇点放手照原版复位、拉速按未受伤的速度、被拉的车互不重叠、挤压按中心平面距离；磁暴卫星吸到顶是删物体不是杀；轨道垃圾每块残骸用掉仓库一项；磁暴卫星光束能被拖动了
+- **起因**：第 51 轮（r51_result_B-续 九～十一、D 七、E-续 R51-62 / R51-83、C 二）：原版奇点放手（758E60）不看记录模式，找得到受害者就清 EMP 并把 AI 复位（823630）、叫醒；拉速系数的速度是 LocomotorSet 的 Speed 原值（758AE0，未受伤、无修正）；"能不能走"（740A10）= 脚印下没有别人的站位 / 终点认领（690C20）且直线查询通（6A7380，0x3E）——被拉的车不会叠在一起；挤压扫描和待吸表都按中心的平面距离（7DAA10 种类 0、Span_sort28）。磁暴卫星把吸到 DeathHeight 的物体连挂件一起删（759260 → 4EE150，不调 kill）。轨道垃圾的随机残骸带 RenderStoredThingTemplate（ConsumeItem），出生时弹掉玩家仓库最后一项（77C770 → 6E5630）。磁暴卫星光束是普通可走单位，拖它 = 移动令（R51-30）。我们：放手只对模式 2 且在 AI_BUSY 的复位；拉速用受伤后的最高速；能走只看格子（车叠到中心）；扫描用外接圆、三维排序；吸到顶 kill()（放死亡模块、留残骸）；仓库只进不出；光束数据没有 Physics、导入不写物理，运动器见无物理直接返回，对任何移动令都不动（E230 实测）。
+- **改动**（规则 4，7 个开关，=1 同 HEAD；13 个文件 +345 −6（替换 6 行）；不加模块、无新内存池类（793）；ThingTemplate 加一个字段（不存档）；存档格式不变）：
+  - GGC_RA3_SQUEEZE_RELEASE_RESET_OLD（SQUEEZE_KILL 子开关）：放手找得到受害者（未算死）就 resetToDefaultState + 叫醒 AI，不看模式 / AI_BUSY。
+  - GGC_RA3_SQUEEZE_BASESPEED_OLD（同上）：拉速 v = 当前运动器模板的未受伤速度 × 15。
+  - GGC_RA3_SQUEEZE_STEP_TEST_OLD（同上）：能走 = Pathfinder::ra3SqueezeStepFits（红警 20 单位格脚印下无别人的站位 / 终点认领 + ra3LineQuery 0x3E）；走后终点认领跟着车。
+  - GGC_RA3_SQUEEZE_QUERY_OLD（同上）：扫描 FROM_CENTER_2D、待吸表按平面中心距离排。
+  - GGC_RA3_SUCK_DESTROY_OLD：吸到顶的物体和挂在它身上的（AttachUpdate）都 destroyObject：无残骸、无死亡 FX / EVA、不计击杀。
+  - GGC_RA3_STORE_CONSUME_OLD（BOMBARD_PLAYER_STORE 子开关）：导入器把 RenderStoredThingTemplate 的 ConsumeItem 写成模板键 RA3ConsumeStoreItem；带它的物体出生（Object::initObject）弹掉所属玩家仓库最后一项（Player::ra3StorePop）；读档时不弹。
+  - GGC_RA3_NOPHYS_LOCO_OLD：运动器的物体没有物理时照样走（Locomotor::ra3StepWithoutPhysics：朝路径点直线一步、不超最高速、高度按 BehaviorZ）；电脑转向读这种物体的速度 = 移动中朝路径终点 × 最高速（6FD340 替身）。先用只打印的诊断构建核实缺口：诊断 e257dg1（HEAD 3747078af）：场景移动令和界面点击（来源 1 / 0）都到了 AI，运动器目标 = 路径、走旧移动器，每一步都在"无物理"处返回（bs_d 140 / 140 步、bp_d 130 / 130 步），VERDICT 吻合；打印不改 CRC（*_d = *_n，放回后 bs_post = bs_n）。
+  - 场景检查 "expect store [enemy] <cmp> <n>"（TEST-ONLY）；Locomotor::ra3BaseSpeed（模板的未受伤速度，LocomotorTemplate::getActualMaxSpeed 是模板私有的）。
+  - 注释转正：E224-EMP-MODE0（R51B-43）、编组限速"不做"即原版（R51B-48）、AIPathfind.cpp ra3GoalFits 的三个子函数（R51-24）。
+- **原版 bug / 怪处（照复刻）**：放手不看模式（挤压 15 帧内开出范围的车被清 EMP、命令复位停住，758E60）；740A10 后半段死代码（不做）；光束能动以后电脑会把静止、无目标的光束派往 (0, 0, 0)（896DC0，E230 已复刻，现在看得见）；仓库后进先出、空了整轮睡死。
+- **STAND-IN**：E257-D1..D8（光束的直线步和速度读法、挂件表 = AttachUpdate、乘员随 destroy 删、认领用我们的格、死者不复位、速度浮点、并列次序、残骸画法不做）。
+- **新场景**：squeeze_release_reset、squeeze_basespeed、squeeze_step_test、squeeze_query、suck_destroy、store_consume、nophys_loco；SCNMD5 dc71b4ba0a0c82b4ce3cdf05233ef622。
+- **库期望**：ai_magsat_steer 放回 E230 挪出的光束行（+13，代批拆行：光束 t 970 前不动、t 975 起随电脑转向移动、t 1060 离落点 280 / 落后 m1 506；AI_MAGSAT_STEER 或 NOPHYS_LOCO =1 时不动）。
+- **标定 / 冒烟**：标定 e257qk2（全库 553 + g3 + g4 + 回放；e257qk3 复核新场景）：规则 3 g3 0 / 128 差，将军 5 + m2n / m3n / m3b 与 e256sg1 相同；库 CRC 动 5 个（ai_magsat、ai_magsat_steer、ai_updatable_beat、airborne_ath、orbital_store），新红 0；g4 CRC 动 2 个（orig_test8、powers3，记录）；最终冒烟 e257qg1（HEAD 3747078af + 本包，h e256sg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h（CRC 全同）；ax 553 动 5（ai_magsat、ai_magsat_steer、ai_updatable_beat、airborne_ath、orbital_store），无新红；g4 128 动 2（orig_test8、powers3），无新红；ai 21 动 2、br 13 动 1，只记录；7 个新场景 d / o 全过；ai_magsat_steer 放回光束位置行代批；加载日志无新错误。
+
 ### 红警 3 · 技能、禁用、换身 + ABILITY_TARGET_LEAK（E256 ABL，施工次序第四轮 6 号；R51-16 / 18 / 23 / 37 / 80 / 81、E255-D6）：技能命令过原版的禁用门、冻住时按技能直接丢、按技能先取消正在放的技能、幻影坦克被 EMP 当场现形、MCV 放不下等收起时间再报语音、工兵碉堡只查地图范围、占楼后重跑升级、技能放完放掉目标
 - **起因**：第 51 轮（r51_result_B-续 / 续2、E-续、C-续）：原版玩家按技能（510 → 81D5E0）先确认新技能可行、先取消正在展开 / 收起的技能（727AC0），再到 7176C0 过禁用门 70AB10：有禁用位而且没有一位是本技能 DisabledTypesToIgnore（缺省 HELD）里的就拒，不造 85、不存——冻住（TEMPORARILY_BUSY）也拒；普通命令打断技能的条件是来源 ≠ 2（电脑）。换身放不下时技能子机照常等 PackTime 再收尾、报"放不下"（784C90(1, 0)）。幻影坦克这类非步兵伪装者被 EMP / 瘫痪 / 狙掉驾驶员时 753C70 当场解除伪装。组装放置只查地图范围（0x1A20）。每次换队 7AE280 都重跑升级模块（科技楼的阵营旗）。E255 本地诊断：我们 96 进入写进 AI 的目标出 96 不清，航母 EMP 打友军后每约 205 帧放 5 架无人机。我们：去 HELD 后任一禁用位即挡、冻住时把按键存起来解冻再按；按技能不取消旧技能，只认玩家 / 脚本来源；伪装者被禁用不现形；放不下同帧结束不报；组装查地形和重叠；换队不重跑升级；96 的目标留着。
 - **改动**（规则 4，7 个开关，=1 同 HEAD；13 个文件 +309 −12（替换 12 行；阶段 B 补 SpecialAbility.cpp 的门、RA3DisguiseUpdate.cpp 的 LogicSwitch.h）；不加模块、无新内存池类（793）、不加数据成员、不改导入器（DisabledTypesToIgnore 自 E146 已导）；存档格式不变）：

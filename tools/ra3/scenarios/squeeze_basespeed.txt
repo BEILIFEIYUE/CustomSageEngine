@@ -1,0 +1,45 @@
+# squeeze_basespeed (E257 12-14, the fourth cycle's no. 7 SQUEEZE_BASESPEED; diag/e257/dl/s_e257.py, GGC_RA3_SQUEEZE_BASESPEED_OLD under
+# GGC_RA3_SQUEEZE_KILL_OLD; R51-14 = R51B-46 / -47: 758AE0's k = clamp(v x 0.01, 0.1, 1.0), v = the current locomotor's +8 = the
+# LocomotorSet's Speed a second, undamaged, no modifier, no cap, E2). As squeeze_vehicle.txt (a Guardian v1 120 east of the singularity
+# effect fx spawned at t 10; its record at R = t 11, EMPed for good at t 25, drawn in from t 26) but v1 down to 20 % health at t 2: really
+# damaged (UnitReallyDamagedThreshold 1/3, MovementPenaltyDamageState REALLYDAMAGED), its locomotor's MaxSpeedDamaged 75 %:
+# new: v = 80 (its Speed), k = 0.8: drawn in as squeeze_vehicle's (the plane distance to fx 117.8 at t 30, 111.9 at t 35, 89.7 at t 45,
+#   56.0 at t 55, 21.9 at t 65, under 1 by t 85);
+# =1 (the HEAD's: its top speed for its damage, 60): k = 0.6, slower (118.3, 113.9, 97.1, 70.8, 39.3 at the same frames, 3.5 at t 85).
+# The predictions: each frame speed += 0.2 (GatherAcceleration), step = speed x k along the 3-D direction to fx (50 over the ground), put
+# on the ground (the calibration confirms: [ra3squeeze] lines, GGC_RA3_SQUEEZE_LOG=1).
+# Map: -ra3skirmish map_mp_2_feasel1 (as squeeze_vehicle.txt); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn v1 enemy AlliedAntiVehicleVehicleTech1 near start -330 0 facing 180
+0: everyone stance HOLD_FIRE
+2: v1 health 20
+4: v1 stop
+10: spawn fx me MagneticSingularityEffect near start -450 0 nosolid
+every 1: within 9 90 report v1 fx
+25: expect v1 disabled EMP
+25: expect v1 alive
+# the same at first (5 frames: 2.2 / 1.7 in)
+30: expect v1 distance fx > 116.5
+30: expect v1 distance fx < 119.5
+# new (k 0.8)
+45: ifr4new GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx > 87.5
+45: ifr4new GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx < 92
+55: ifr4new GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx > 52
+55: ifr4new GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx < 60
+65: ifr4new GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx > 17
+65: ifr4new GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx < 27
+# =1 (k 0.6)
+45: ifr4old GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx > 95
+45: ifr4old GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx < 99.5
+55: ifr4old GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx > 66.5
+55: ifr4old GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx < 75
+65: ifr4old GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx > 34
+65: ifr4old GGC_RA3_SQUEEZE_BASESPEED_OLD expect v1 distance fx < 44.5
+# both ways: at the centre in the end, alive, EMP cleared when the effect dies
+95: expect v1 distance fx < 6
+every 30: within 30 150 expect v1 alive
+170: expect fx gone
+170: expect v1 enabled EMP
+175: quit

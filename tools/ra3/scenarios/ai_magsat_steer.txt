@@ -14,6 +14,10 @@
 # the beam goes (those lines kept in diag/e230/scen_dropped/ai_magsat_steer_beam_lines.txt for the beam-movement item).
 # Process (rule 11-3): when (the first order the frame after the beat, logic 946 / 947 = t 944 / 945; none before), the order (v1 lifted first, then m1).
 # Expectations: ours (e230ak2 / ak3, RA3_AI_POWERS=1 RA3_AI_REPORT=10); when follows the computer's own choices and the logic stream.
+# (E257 12-14, NOPHYS_LOCO: R51-30, the beam a plain unit that moves, E2 + E1; DEFERRED E230-BEAM-STILL) the beam's place lines E230
+# took out are back (e257qk2): still over where it came down till t 970 both ways; new (AI_MAGSAT_STEER and NOPHYS_LOCO new): moving
+# from t 975 toward m1 (ahead of it by the lead, 3.33 a frame), 280 from where it came down and 506 behind m1 at t 1060 (m1 at 6 a frame
+# drives away); AI_MAGSAT_STEER=1 or NOPHYS_LOCO=1: still (no order, or our beam does not move without physics).
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 timebase: 15
 players: 2
@@ -35,6 +39,15 @@ faction: Allies Soviet
 935: expect objects MagneticSatelliteEffectLvl1 = 1
 935: find bm MagneticSatelliteEffectLvl1 near cy 300 0
 935: expect bm distance at 5784.1 1276.6 < 1
+965: expect bm distance at 5784.1 1276.6 < 1
+970: expect bm distance at 5784.1 1276.6 < 1
+975: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 > 1
+every 10: within 1000 1070 ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm moving
+every 10: within 1000 1070 ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm distance at 5784.1 1276.6 < 1
+every 10: within 1000 1070 ifr4old GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 < 1
+1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 > 100
+1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance m1 > 480
+1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance m1 < 530
 940: m1 move near cy 1300 300
 970: expect v1 gone
 970: expect m1 alive

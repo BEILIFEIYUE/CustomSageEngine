@@ -56,6 +56,8 @@
 #include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
 #include <algorithm>	// (E224) the waiting list's sort
 #include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
+#include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
 
 namespace
 {
@@ -658,6 +660,67 @@ static void ra3StoreSucked(const Object *satellite, const Object *victim)
 			satellite->getTemplate()->getName().str(), (int)p->getPlayerIndex(), victim->getTemplate()->getName().str(), p->ra3StoreCount());
 }
 
+/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY: R51-83 = R51E-70, 759260 75931F..75934A call 4EE150, E2 + E1;
+/// DEFERRED E241-D5) a Red Alert 3 game of rules 4 with GGC_RA3_SUCK_DESTROY_OLD not 1: what the magnetic satellite lifts to DeathHeight is
+/// destroyed (ra3SuckDone), not killed. =1: kill(), as before
+static Bool ra3SuckDestroyOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SUCK_DESTROY_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E257, SUCK_DESTROY) 759260 after the store's push (ra3StoreSucked): each object of its +0x4B8 list destroyed (4EE150), then the object
+/// itself (4EE150), never 79EA50: no damage, no death (its die modules: no husk, no death FX / OCL / weapon, no EVA; no score, no
+/// experience to anyone), only its modules' deletion (our destroyObject: a container's riders go with it, OpenContain::onDelete; the
+/// original's contain module on 4EE150 E0). STAND-IN: +0x4B8 taken as the objects attached to it (RA3AttachUpdate's parent: the terror
+/// drone in it, the burst drone on it, a repair drone at it); what else that list holds E0. =1: o->kill(), as before
+static void ra3SuckDone(Object *o)
+{
+	if (!ra3SuckDestroyOn())
+	{
+		o->kill();
+		return;
+	}
+	std::vector<Object *> attached;
+	for (Object *a = TheGameLogic->getFirstObject(); a != nullptr; a = a->getNextObject())
+		if (const RA3AttachUpdate *at = RA3AttachUpdate::of(a))
+			if (a != o && at->getParentID() == o->getID())
+				attached.push_back(a);
+	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+		fprintf(stderr, "[drawenter] f%u %u %s: lifted to its death height: destroyed (759260), %u attached with it\n", TheGameLogic->getFrame(),
+			(unsigned)o->getID(), o->getTemplate()->getName().str(), (unsigned)attached.size());
+	for (Object *a : attached)
+		TheGameLogic->destroyObject(a);
+	TheGameLogic->destroyObject(o);
+}
+
+/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 STORE_CONSUME: R51-62 = R51E-57 / -58; 77C770 77C787 movzx [esi+8] (ConsumeItem)
+/// -> 6E5630(&n, it): its second argument not 0 pops (add [ecx+8], -4), E2; DEFERRED E241-D4) GGC_RA3_STORE_CONSUME_OLD not 1, under
+/// BOMBARD_PLAYER_STORE (ra3PlayerStoreOn)
+static Bool ra3StoreConsumeOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STORE_CONSUME_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/** OpenCNC (rules 4, E257 12-14, STORE_CONSUME) see RA3PlayerPowers.h. The store's owner as 6E48D0 has it (ra3StoreOwner: its player with a
+	spell book that has the store; else none, nothing taken). The one taken: the last (6E5630: n = the last, then popped). STAND-IN: its
+	RandomDraw drawn as that template (77C770's draw part) not done: our debris draws its own FX. Not while a save is loaded (its player's
+	store comes from the save). [drawenter] (GGC_RA3_DRAW_ENTER_LOG=1): "store of player .. gives .." */
+void RA3BombardAreaUpdate::ra3StoreConsumeOnBirth(Object *obj)
+{
+	if (obj == nullptr || !obj->getTemplate()->hasRA3ConsumeStoreItem() || !ra3PlayerStoreOn() || !ra3StoreConsumeOn() ||
+		(TheGameState != nullptr && TheGameState->isInLoadGame()))
+		return;
+	Player *p = ra3StoreOwner(obj);
+	if (p == nullptr || p->ra3StoreCount() == 0)
+		return;
+	const AsciiString name = p->ra3StorePop();
+	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+		fprintf(stderr, "[drawenter] f%u %u %s: born, store of player %d gives %s (%u left)\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (int)p->getPlayerIndex(), name.str(), p->ra3StoreCount());
+}
+
 /// (E228, BOMBARD_OFFSETS) 76FB73 / 76FBA4 -> 600A80(-trunc(High), trunc(High)): x first, then y; lo >= hi: lo, no draw
 ICoord2D RA3BombardAreaUpdate::ra3DrawOffset() const
 {
@@ -906,7 +969,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 			if (pos.z >= top)
 			{
 				ra3StoreSucked(obj, o);	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
-				o->kill();
+				ra3SuckDone(o);	// OpenCNC (rules 4, E257 12-14, SUCK_DESTROY: 759260, E2) destroyed, not killed; =1: o->kill()
 				m_held.erase(m_held.begin() + i);
 				continue;
 			}
@@ -925,7 +988,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		if (pos.z >= top - 1.0f)
 		{
 			ra3StoreSucked(obj, o);	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
-			o->kill();
+			ra3SuckDone(o);	// OpenCNC (rules 4, E257 12-14, SUCK_DESTROY: 759260, E2) destroyed, not killed; =1: o->kill()
 			m_held.erase(m_held.begin() + i);
 			continue;
 		}
@@ -1225,6 +1288,36 @@ static Bool ra3SqueezeScanOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
+/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7: R51-13 / -14 / -15 / -44, E2) the four parts of SQUEEZE_KILL's way the 51st round
+/// settled, each a switch of its own, asked under SQUEEZE_KILL's way only (ra3Update / ra3ReleaseAll: rules 4); =1: E224's stand-in, as before.
+/// SQUEEZE_RELEASE_RESET (R51-13 = R51B-44 / -45: 758E60 resets the machine of any victim found, 823630 then 6EF560): ra3Release
+static Bool ra3SqueezeReleaseResetOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_RELEASE_RESET_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/// (E257) SQUEEZE_BASESPEED (R51-14 = R51B-46 / -47: 758AE0's v = the current locomotor's +8 = the LocomotorSet's Speed, a second): ra3Pull
+static Bool ra3SqueezeBaseSpeedOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_BASESPEED_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/// (E257) SQUEEZE_STEP_TEST (R51-15 = R51B-49 / -50: 740A10 = 690C20 and 6A7380): ra3Pull (Pathfinder::ra3SqueezeStepFits)
+static Bool ra3SqueezeStepTestOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_STEP_TEST_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/// (E257) SQUEEZE_QUERY (R51-44 = R51D-12: 7DAA10's Query_arg0 kind 0, Span_sort28's 7408E0: the plane distance of the centres): ra3Scan
+static Bool ra3SqueezeQueryOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_QUERY_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 /// (E224) as the original's 79EA50(o, type, death, 0): damage of its whole health that kills (the kill flag), from no one
 static void ra3SqueezeKill(Object *o, DamageType type, DeathType death)
 {
@@ -1300,6 +1393,10 @@ UpdateSleepTime RA3SqueezeFlingUpdate::ra3Update()
 /// end of the waiting list; 7DA8B0: a record whose victim is not found let go (7BC460) and dropped, a waiting one not found dropped;
 /// Span_sort28: the list by the distance from the effect's place. STAND-IN: the query's distance FROM_BOUNDINGSPHERE_2D (kind 0, E0), the
 /// sort's the 3-D distance of the positions (its metric E0)
+/// (E257 12-14, SQUEEZE_QUERY: R51-44 = R51D-9 / -10 / -12, E2) the original's: kind 0 = 994690, the plane distance of the centres, within
+/// EffectDistance; Span_sort28 = std::sort with 7408E0, the plane distance of the centres from the effect's place. STAND-IN kept: the tie
+/// order (std::sort is not stable, the query's own order a quadtree's; ours stable on the partition's order). GGC_RA3_SQUEEZE_QUERY_OLD=1:
+/// the stand-in above
 void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, UnsignedInt now)
 {
 	Object *obj = getObject();
@@ -1309,7 +1406,10 @@ void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, Un
 		m_ra3NextScan = now + (UnsignedInt)ra3Frames15((Real)(Int)d->m_ra3ScanTime);
 	std::vector<ObjectID> found;
 	{
-		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_effectDistance, FROM_BOUNDINGSPHERE_2D,
+		// OpenCNC (rules 4, E257 12-14, SQUEEZE_QUERY: 7DAA10's Query_arg0(.., kind 0, .., sorted 1), E2) by the centre's plane distance;
+		// GGC_RA3_SQUEEZE_QUERY_OLD=1: the bounding circles (E224's)
+		const DistanceCalculationType ra3Kind = ra3SqueezeQueryOn() ? FROM_CENTER_2D : FROM_BOUNDINGSPHERE_2D;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_effectDistance, ra3Kind,
 																			   nullptr, ITER_SORTED_NEAR_TO_FAR);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o; o = iter->next())
@@ -1354,7 +1454,7 @@ void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, Un
 			if (o)
 			{
 				const Real dx = o->getPosition()->x - at.x, dy = o->getPosition()->y - at.y, dz = o->getPosition()->z - at.z;
-				dd = dx * dx + dy * dy + dz * dz;
+				dd = ra3SqueezeQueryOn() ? dx * dx + dy * dy : dx * dx + dy * dy + dz * dz;	// (E257, SQUEEZE_QUERY: 7408E0, the plane)
 			}
 			keyed.push_back(std::make_pair(dd, id));
 		}
@@ -1453,6 +1553,14 @@ void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d
 /// -d.x, 0) (one unit, not times the speed), else the speed 0. Put there on the ground (its z the ground's). STAND-IN: v = the current
 /// locomotor's top speed a second (758AE0's +8 / the group's 7435B0 E0); "may step there" = Pathfinder::validMovementPosition (the cell's
 /// surfaces; 740A10's second half E0). No damage, no death, nothing outward, no draw
+/// (E257 12-14, the 51st round, E2) v (R51-14 = R51B-46 / -47): 758AE0's +8 is the current locomotor's LocomotorSet Speed a second (715100's
+/// second argument, 78DB10's entry), undamaged, no modifier, no cap (Loc36): SQUEEZE_BASESPEED takes our current locomotor's template's
+/// getActualMaxSpeed x 15 (the importer's Speed / 15 back; a float's last bit aside); =1 the damaged / modified / capped one. The group's
+/// 7435B0 (way 3) is no stand-in (R51B-48, E1 + E2 data): only an aircraft that circles (CirclingRadius > 0) is in such a group and the
+/// singularity's Filter leaves the airborne out, so "not done" is the original's. "May it step there" (R51-15 = R51B-49 / -50, E2 + E1):
+/// SQUEEZE_STEP_TEST asks Pathfinder::ra3SqueezeStepFits (690C20's footprint test and 6A7380's 0x3E line query; 740A10's second half returns 0
+/// both ways: never "yes", not done), and after the step its goal claim follows (6B1B40, R49-08 E1; its place's claims are setPosition's);
+/// =1 validMovementPosition, as before
 void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra3Record &r, Object *victim)
 {
 	r.pos = *victim->getPosition();
@@ -1476,6 +1584,9 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 	if (ai != nullptr && ai->getCurLocomotor() != nullptr)
 		v = ai->getCurLocomotor()->getMaxSpeedForCondition(victim->getBodyModule() ? victim->getBodyModule()->getDamageState() : BODY_PRISTINE) *
 			LOGICFRAMES_PER_SECOND;
+	// OpenCNC (rules 4, E257 12-14, SQUEEZE_BASESPEED: 758AE0's +8, R51-14, E2) the template's undamaged Speed a second (no modifier, no cap)
+	if (ra3SqueezeBaseSpeedOn() && ai != nullptr && ai->getCurLocomotor() != nullptr)
+		v = ai->getCurLocomotor()->ra3BaseSpeed() * LOGICFRAMES_PER_SECOND;
 	Real k = v * 0.01f;
 	if (k < 0.1f)
 		k = 0.1f;
@@ -1491,6 +1602,9 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 	{
 		if (ai == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr)
 			return TRUE;
+		// OpenCNC (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 740A10 = 690C20 && 6A7380(0x3E), R51-15, E2 + E1) the footprint and the line
+		if (ra3SqueezeStepTestOn())
+			return TheAI->pathfinder()->ra3SqueezeStepFits(victim, at);
 		return TheAI->pathfinder()->validMovementPosition(victim->getCrusherLevel() > 0, victim->getLayer(), ai->getLocomotorSet(), &at);
 	};
 	Coord3D side = r.pos;
@@ -1499,12 +1613,19 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 	const Coord3D *to = mayStep(p) ? &p : mayStep(side) ? &side : nullptr;
 	if (to == nullptr)
 	{
+		if (ra3SqueezeLog())
+			fprintf(stderr, "[ra3squeeze] f%u fx %u: %u (%s) no step (740A10: %s), its speed 0\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+				(unsigned)victim->getID(), victim->getTemplate()->getName().str(), ra3SqueezeStepTestOn() ? "690C20 / 6A7380" : "the cell");
 		r.speed = 0;
 		return;
 	}
 	Coord3D put = *to;
 	put.z = groundUnder(put);
 	victim->setPosition(&put);
+	// OpenCNC (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 6B1B40 after 758B60's step, R49-08 E1) its goal claim where it is now, so that the next
+	// one's footprint test meets it (its place's claim: setPosition's Pathfinder::updatePos)
+	if (ra3SqueezeStepTestOn() && TheAI != nullptr && TheAI->pathfinder() != nullptr)
+		TheAI->pathfinder()->updateGoal(victim, &put, victim->getLayer());
 }
 
 /// (E224) 7BC230 (E1): the arm at the effect's place, facing its victim's last place (its drawn scale, distance / ModelLength, and the
@@ -1523,11 +1644,32 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 /// (E224) 7BC460 -> 758E60 (E2): its victim still there: 745A50(it, 2) (EMP cleared, whatever its mode), the shader off (not done), its
 /// machine's vt+0x1C (STAND-IN: a mode-2 victim's machine, in AI_BUSY, reset to its default state: not a command, so a command kept while
 /// it was EMPed is given back as after any EMP); its arm killed (79EA50(arm, 6 UNRESISTABLE, 1 NORMAL)); the particles let go (not done)
+/// (E257 12-14, the 51st round: R51-13 = R51B-43 / -44, E2) the EMP cleared whatever its mode is the original's, not a reading (758E65 push 2,
+/// call 745A50 with no read of the mode; 7DA8B0 / 7BC460 read none either: E224-EMP-MODE0). The machine: 758EA3 calls vt+0x1C = 823630,
+/// resetToDefaultState (an unending temporary state kept, a locked machine not reset; the AI woken for the next frame, 6EF560), for every
+/// victim found, whatever its mode or AI state: SQUEEZE_RELEASE_RESET (so one that left the squeeze's reach in its 15 frames stops, its
+/// command gone: the original's quirk, kept). STAND-IN: one effectively dead not reset (a dying machine's lock E0); no unending temporary
+/// state of ours. =1: a mode-2 victim in AI_BUSY only, as before
 void RA3SqueezeFlingUpdate::ra3Release(const Ra3Record &r)
 {
 	if (Object *v = r.victim != INVALID_ID ? TheGameLogic->findObjectByID(r.victim) : nullptr)
 	{
 		v->clearDisabled(DISABLED_EMP);
+		// OpenCNC (rules 4, E257 12-14, SQUEEZE_RELEASE_RESET: 758E60 -> 823630 -> 6EF560, R51-13, E2) any victim found
+		if (ra3SqueezeReleaseResetOn())
+		{
+			if (!v->isEffectivelyDead())
+				if (AIUpdateInterface *ai = v->getAI())
+					if (ai->ra3RootMachine() != nullptr)
+					{
+						ai->ra3RootMachine()->resetToDefaultState();
+						ai->ra3WakeUpNow();
+						if (ra3SqueezeLog())
+							fprintf(stderr, "[ra3squeeze] f%u fx %u: %u (%s) its machine reset (758E60 vt+0x1C, mode %d)\n", TheGameLogic->getFrame(),
+								(unsigned)getObject()->getID(), (unsigned)r.victim, v->getTemplate()->getName().str(), (int)r.mode);
+					}
+		}
+		else
 		if (r.mode == 2 && !v->isEffectivelyDead())
 			if (AIUpdateInterface *ai = v->getAI())
 				if (ai->getAIStateType() == AI_BUSY && ai->ra3RootMachine() != nullptr)

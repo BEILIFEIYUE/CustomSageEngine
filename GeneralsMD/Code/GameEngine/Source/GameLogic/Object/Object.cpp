@@ -126,6 +126,7 @@
 #include "GameLogic/Module/RadarUpdate.h"
 #include "GameLogic/Module/PowerPlantUpdate.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/Module/RA3PlayerPowers.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) the store's item taken at birth
 
 #include "Common/CRCDebug.h"
 #include "Common/MiscAudio.h"
@@ -635,6 +636,9 @@ void Object::initObject()
 	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11, E3) its toggles' state 0 reload now its weapons are made
 	// (742470 first, then 7CB660 -> 7A8420: two draws a random reload). GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1: nothing
 	RA3ToggleAbilityUpdate::ra3BirthReload(this);
+	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME: R51-62, 77C770 -> 6E5630(&n, ConsumeItem), E2) a RenderStoredThingTemplate with ConsumeItem
+	// (the Orbital Refuse's random debris) takes the last of its player's store as it is made. GGC_RA3_STORE_CONSUME_OLD=1: nothing
+	RA3BombardAreaUpdate::ra3StoreConsumeOnBirth(this);
 
 	if( isKindOf( KINDOF_MINE ) || isKindOf( KINDOF_BOOBY_TRAP ) || isKindOf( KINDOF_DEMOTRAP ) )
 	{

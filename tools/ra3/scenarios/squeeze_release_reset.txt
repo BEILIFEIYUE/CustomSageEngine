@@ -1,0 +1,37 @@
+# squeeze_release_reset (E257 12-14, the fourth cycle's no. 7 SQUEEZE_RELEASE_RESET; diag/e257/dl/s_e257.py, GGC_RA3_SQUEEZE_RELEASE_RESET_OLD
+# under GGC_RA3_SQUEEZE_KILL_OLD; R51-13 = R51B-44 / -45: 758E60 calls the victim's machine vt+0x1C = 823630 resetToDefaultState for any
+# victim found, whatever its mode, then 6EF560 wakes its AI, E2). Rules 4: a magnetic singularity effect fx spawned at t 10; an enemy
+# Terror Drone d1 (SovietScoutVehicle, Speed 150: 10 a frame; the KillFilter's ExcludeThing: not electrocuted) 300 east of it and 192
+# north, told at t 12 to drive 600 west along that line: its centre is within the EffectDistance (200, the plane distance of the centres,
+# SQUEEZE_QUERY) for about 112 units, 11 or 12 frames, less than a record's 15 squeezed frames (mode 0: neither moved nor EMPed). The first
+# scan after it leaves lets its record go (7DA8B0 -> 7BC460 -> 758E60):
+# new: its machine reset (the [ra3squeeze] "its machine reset ... mode 0" line): its move is gone, it stops a little past where it left
+#   the reach (about 60 west of fx's x), far from its goal (the original's quirk, kept: R51B-45);
+# =1 (the HEAD's: only a mode-2 victim in AI_BUSY reset): it drives on to its goal.
+# Both ways (with SQUEEZE_QUERY's centre distance) never EMPed (it leaves before its record's 15 frames end). With
+# GGC_RA3_SQUEEZE_QUERY_OLD=1 (the bounding circles: a longer chord) it stays in past its 15 frames, is EMPed and drawn in: those lines
+# ask the query's new way too (e257qk2: q / o, EMPed at logic 54).
+# Calibrated (e257qk2): recorded at logic 40 (t 38), let go at logic 53 (t 51, mode 0) with its machine reset; it stops at start -518
+# 192; =1 (r) it drives on to start -750 192.
+# Process (rule 11-3): when it is recorded (the "record" line, t of its entry plus the interval's 1..4), when it is let go (the first scan
+# after its centre leaves the 200), the reset in the same frame, where it stops; the frames from the calibration (GGC_RA3_SQUEEZE_LOG=1).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
+faction: Soviet Allies
+timebase: 15
+0: anchor at 1520 1980
+0: spawn d1 enemy SovietScoutVehicle near start -150 192 facing 180
+0: everyone stance HOLD_FIRE
+4: d1 stop
+10: spawn fx me MagneticSingularityEffect near start -450 0 nosolid
+12: d1 move near start -750 192
+every 1: within 20 90 report d1 fx
+every 10: report d1 fx
+# both ways: never EMPed, alive
+every 2: within 12 160 ifr4new GGC_RA3_SQUEEZE_QUERY_OLD expect d1 enabled EMP
+every 10: within 12 160 expect d1 alive
+# new: stopped soon after it left the reach, far from its goal; =1: at its goal
+150: ifr4new GGC_RA3_SQUEEZE_RELEASE_RESET_OLD expect d1 distance near start -750 192 > 150
+150: ifr4new GGC_RA3_SQUEEZE_RELEASE_RESET_OLD ifr4new GGC_RA3_SQUEEZE_QUERY_OLD expect d1 distance near start -506 192 < 90
+150: ifr4old GGC_RA3_SQUEEZE_RELEASE_RESET_OLD ifr4new GGC_RA3_SQUEEZE_QUERY_OLD expect d1 distance near start -750 192 < 30
+170: expect fx gone
+175: quit

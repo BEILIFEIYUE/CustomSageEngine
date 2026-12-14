@@ -261,6 +261,9 @@ public:
 	Bool ra3LineQuery( const Object *obj, const Coord3D &from, const Coord3D &to, UnsignedInt flags, Bool optimizer,
 		Bool *passedFriends, Bool firstCellExempt = FALSE );
 	Bool ra3BandHasStandingFriends( const Object *obj, Path *path );
+	/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50) the magnetic singularity's "may it step
+	/// there" (740A10): 690C20's footprint test at to and 6A7380's line query (0x3E) from where it is (RA3SqueezeFlingUpdate's pull)
+	Bool ra3SqueezeStepFits( const Object *obj, const Coord3D &to );
 	Bool ra3SearchStep( const Object *obj, PathfindCell *parentCell, const ICoord2D &newCoord, Bool centerInCell,
 		LocomotorSurfaceTypeMask surfaces, Bool isCrusher, RA3CellCtx &ctx );
 	void ra3OptimizePath( const Object *obj, Path *path );

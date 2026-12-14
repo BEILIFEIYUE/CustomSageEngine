@@ -86,6 +86,7 @@
 #include "GameLogic/AIPathfind.h"    // (E132 12-01) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01) the stealthed
 #include "GameLogic/PartitionManager.h"    // (E230 12-12) the beam's nearest target (FROM_BOUNDINGSPHERE_2D)
+#include "GameLogic/Locomotor.h"    // (E257 12-14, NOPHYS_LOCO) the beam's way as its velocity
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -225,6 +226,25 @@ Coord3D velocityOf(const Object *o)
 	const PhysicsBehavior *p = o->getPhysics();
 	if (p != nullptr)
 		v = *p->getVelocity();
+	// OpenCNC (rules 4, E257 12-14, NOPHYS_LOCO: R51-30 = R51C-30-3, 6FD340 the moved place over the frames, E1 + E2) one with no physics its
+	// locomotor moves (the magnetic satellite's beam: Locomotor::ra3StepWithoutPhysics): its top speed toward its path's end while its AI
+	// moves, none while it stands. STAND-IN: not 6FD340's pose history (the step it takes is toward that end at that speed: an AIR path is
+	// straight); after it stops 6FD340 still reads its last step's (E0 how long). =1: zero, as before
+	else if (Locomotor::ra3NoPhysicsMoveOn())
+		if (AIUpdateInterface *ai = const_cast<Object *>(o)->getAI())
+			if (ai->isMoving() && ai->getPath() != nullptr && ai->getPath()->getLastNode() != nullptr)
+			{
+				const Coord3D &at = *o->getPosition();
+				const Coord3D &end = *ai->getPath()->getLastNode()->getPosition();
+				const Real dx = end.x - at.x, dy = end.y - at.y;
+				const Real d = sqrtf(dx * dx + dy * dy);
+				const Real s = ai->getCurLocomotorSpeed();
+				if (d > 0.0f)
+				{
+					v.x = dx / d * s;
+					v.y = dy / d * s;
+				}
+			}
 	return v;
 }
 

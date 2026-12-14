@@ -594,6 +594,16 @@ public:
 	/// as the new mover's step takes it (RA3MoverStep::brakePerStep with locoUpdate_ra3Mover's values)
 	Real ra3BrakePerStep(const Object *obj) const;
 
+	/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 NOPHYS_LOCO: R51-30 = R51C-30-1) a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_NOPHYS_LOCO_OLD not 1: a locomotor whose object has no physics moves it all the same (ra3StepWithoutPhysics; the magnetic
+	/// satellite's beam), and the computer's steering reads its way (RA3AIPowers velocityOf)
+	static Bool ra3NoPhysicsMoveOn();
+	/// (E257, NOPHYS_LOCO) locoUpdate_moveTowardsPosition's step for an object with no physics: STAND-IN for the original's physics part
+	void ra3StepWithoutPhysics(Object* obj, const Coord3D& goalPos, Real desiredSpeed);
+	/// (E257, SQUEEZE_BASESPEED) its template's undamaged top speed a frame (LocomotorTemplate::getActualMaxSpeed, private to the template:
+	/// no damage, no modifier, no cap; 758AE0's +8 over 15)
+	Real ra3BaseSpeed() const { return m_template->getActualMaxSpeed(); }
+
 protected:
 	Real getMaxSpeedOverride() const;
 

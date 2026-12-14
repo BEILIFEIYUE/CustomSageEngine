@@ -706,6 +706,10 @@ public:
 	/// PlayerSpellBook: the player's store of template IDs; the module has no field of its own, the XSD's): "RA3StoreTemplateID = Yes",
 	/// the importer's. Read under rules 4 only (RA3PlayerPowers.cpp: GGC_RA3_BOMBARD_PLAYER_STORE_OLD)
 	Bool hasRA3StoreTemplateID() const { return m_ra3StoreTemplateID; }
+	/// OpenCNC (Red Alert 3, rules 4; E257 12-14, STORE_CONSUME: R51-62 = R51E-57 / -58) it has a RenderStoredThingTemplate (the XSD's
+	/// ReplaceDrawModuleBehaviorModuleData) with ConsumeItem (true by default; the Orbital Refuse's random debris): "RA3ConsumeStoreItem = Yes",
+	/// the importer's. Read under rules 4 only (RA3BombardAreaUpdate::ra3StoreConsumeOnBirth: GGC_RA3_STORE_CONSUME_OLD)
+	Bool hasRA3ConsumeStoreItem() const { return m_ra3ConsumeStoreItem; }
 	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
@@ -948,6 +952,7 @@ private:
 	Real m_ra3JustBuiltTime;			///< OpenCNC (Red Alert 3, rules 4, E148 GOA-1): getRA3JustBuiltTime
 	Int m_ra3StartExperience;			///< OpenCNC (Red Alert 3, rules 4, E151 XP-4): getRA3StartExperience
 	Bool m_ra3StoreTemplateID;			///< OpenCNC (Red Alert 3, rules 4, E241 BOMBARD_PLAYER_STORE): hasRA3StoreTemplateID
+	Bool m_ra3ConsumeStoreItem;			///< OpenCNC (Red Alert 3, rules 4, E257 STORE_CONSUME): hasRA3ConsumeStoreItem
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra

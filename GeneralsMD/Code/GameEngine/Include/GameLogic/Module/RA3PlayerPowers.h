@@ -300,6 +300,12 @@ public:
 
 	virtual UpdateSleepTime update() override;
 
+	/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 STORE_CONSUME: R51-62 = R51E-57 / -58; 77C770 -> 6E5630(&n, ConsumeItem), E2) a
+	/// new object whose template has a RenderStoredThingTemplate with ConsumeItem (ThingTemplate::hasRA3ConsumeStoreItem: the Orbital Refuse's
+	/// random debris) takes the last of its player's store at its birth (Object::initObject); a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_BOMBARD_PLAYER_STORE_OLD and GGC_RA3_STORE_CONSUME_OLD not 1, not while a save is loaded
+	static void ra3StoreConsumeOnBirth(Object *obj);
+
 private:
 	UnsignedInt nextDelay() const;
 	UnsignedInt ra3NextDelay() const;	///< (E203, BOMBARD_DRAW) one logic draw in RA3DelayFramesMin..Max (lo >= hi: lo, no draw)

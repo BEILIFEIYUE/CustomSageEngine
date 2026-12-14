@@ -2210,6 +2210,11 @@ void Pathfinder::adjustGoalRA3(Object *obj, Coord3D *dest)
  * (7C1C90 7C236E-7C2391, 68BF90) only when the template is not KindOf IMMOBILE (+0xC0 bit 4) and the body (+0x33C, filed
  * there by 79D530) answers true at its vt+0xB8 (its name not known): an IMMOBILE thing, or one whose body says no, has no
  * record and so no goal cell (755BD0 begins with the same "IMMOBILE -> false"). Ours reads the cell's flags.
+ * (E257 12-14, the 51st round, comment only: R51-24 = R51A-23, r51_result_A-cont 5-2, E2 machine code / E1) the three readings above are the
+ * original's: 6DD350 = the other's pathfinding record (+0x10C) has its goal cell as its current cell (one on the move does not stop us),
+ * 75CE20(., ., 2) = we can crush it (75CD30, then 6FB8D0 / its +0x26C bit 5 with VEHICLE), 687D10 = a structure cell of the ignored
+ * obstacle (the building it goes into). Still ours (E244-D5 / D6): the ally rule (69FE2C: a HEAVY_MELEE_HITTER, KindOf 202, is stopped by
+ * the same kind only), 696FC0's surface layer (its locomotor's surfaces by the cell type), Red Alert 3's 20-unit cells and footprint
  */
 Bool Pathfinder::ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell)
 {
@@ -11747,6 +11752,63 @@ Bool Pathfinder::ra3LineQuery( const Object *obj, const Coord3D &from, const Coo
 		havePrev = TRUE;
 	}
 	return TRUE;
+}
+
+/** OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50; 740A10 740AB2-740AD9 E2, 690C20 E1 (gp27.c,
+	r24 C 24.4.2), 6A7380 / 68B140's block +36 = 0, +37 = 1, +38 = 0 -> 0x3E E1 + E2) the magnetic singularity's "may it step there" (740A10's
+	first half: both true -> 1; its second half's loop returns 0 on both ways out, never "yes": not done). 690C20 at to: the footprint
+	(6882A0's count, ra3FootprintN, on Red Alert 3's 20-unit cells, ra3Box; our four cells each) each cell on the grid, not 5 / 6
+	(impassable), not a structure's (4: 690C20's a3 is 0, no obstacle let through), and no one else's claim on it, the position claim (+24's
+	chain) nor the goal claim (+12's): not counted its own, the one it rides in (Object_resolveId1004), a HORDE's (+204 0x400; STAND-IN
+	whose: its own taken), an infantryman to a PATH_THROUGH_INFANTRY one (+204 0x8000000, +192 0x400), its group's (6DD310). Then the line
+	query from its place to to with 0x3E (ra3LineQuery: a standing friend, a friend of a priority not below, an enemy or a neutral it cannot
+	crush and not its target, the ground, the layer; moving units not looked at). An EMPed victim stands: the pulled ones keep apart.
+	STAND-IN: the claims are ours (our 10-unit cells, one claimant each; the original's chains hold all); the cell bit 0x40000 for a human
+	player (6DD470) not mapped. Shares the footprint (ra3FootprintN / ra3Box) and the unit rule (ra3CellUnitRule) with the line query and
+	69FCF0's readings (R51-24, E244-D6 still open: ra3GoalFits on our cells) */
+Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
+{
+	const ObjectID me = obj->getID();
+	const Object *rideIn = obj->getContainedBy();
+	const ThingTemplate *mt = obj->getTemplate();
+	const Bool horde = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+	const Bool throughInfantry = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
+	const AIGroup *myGroup = const_cast<Object *>( obj )->getGroup();
+	const PathfindLayerEnum layer = obj->getLayer();
+	const Int n = ra3FootprintN( obj );
+	Int x0, y0;
+	ra3Box( n, to, x0, y0 );
+	for (Int J = y0; J < y0 + n; ++J)
+		for (Int I = x0; I < x0 + n; ++I)
+			for (Int j = 2 * J; j <= 2 * J + 1; ++j)
+				for (Int i = 2 * I; i <= 2 * I + 1; ++i)
+				{
+					PathfindCell *cell = getCell( layer, i, j );
+					if (cell == nullptr)
+						return FALSE;
+					const PathfindCell::CellType type = cell->getType();
+					if (type == PathfindCell::CELL_OBSTACLE || type == PathfindCell::CELL_BRIDGE_IMPASSABLE || type == PathfindCell::CELL_IMPASSABLE)
+						return FALSE;
+					if (cell->getFlags() == PathfindCell::NO_UNITS || horde)
+						continue;
+					const ObjectID claims[2] = { cell->getPosUnit(), cell->getGoalUnit() };
+					for (Int k = 0; k < 2; ++k)
+					{
+						if (claims[k] == INVALID_ID || claims[k] == me)
+							continue;
+						Object *u = TheGameLogic->findObjectByID( claims[k] );
+						if (u == nullptr || u == rideIn)
+							continue;
+						if (throughInfantry && u->isKindOf( KINDOF_INFANTRY ))
+							continue;
+						if (myGroup != nullptr && u->getGroup() == myGroup)
+							continue;
+						return FALSE;
+					}
+				}
+	if (obj->getAI() == nullptr)
+		return TRUE;
+	return ra3LineQuery( obj, *obj->getPosition(), to, RA3Q_FRIEND | RA3Q_TERRAIN | RA3Q_LAYER | RA3Q_ENEMY | RA3Q_FRIEND_PRIO, FALSE, nullptr );
 }
 
 Bool Pathfinder::ra3BandHasStandingFriends( const Object *obj, Path *path )
