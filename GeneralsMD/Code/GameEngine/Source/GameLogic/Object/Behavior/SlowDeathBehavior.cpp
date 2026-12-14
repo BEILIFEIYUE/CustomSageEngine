@@ -54,6 +54,9 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13)
 #include "GameLogic/AIPathfind.h"	// (rules 4, E153 12-05) Pathfinder::ra3Rules4Game
+#include "GameLogic/TerrainLogic.h"	// (rules 4, E258 12-14, WRECK_DETONATE) the ground / the sea under a wreck
+#include <cstdio>	// (E258) the log
+#include <cstdlib>
 
 
 const Real BEGIN_MIDPOINT_RATIO = 0.35f;
@@ -79,6 +82,7 @@ SlowDeathBehaviorModuleData::SlowDeathBehaviorModuleData()
 	m_ra3FadeTime = 0;
 	m_ra3FadeDelay = 0;
 	m_ra3ShipSeconds = -1.0f;	// (rules 4, E153 12-05, NBM-13) not a ShipSlowDeath
+	m_ra3WreckDetonate = -1.0f;	// (rules 4, E258 12-14, WRECK_DETONATE) none
 	m_ra3SinkDelayR4 = UINT_MAX;			// (rules 4, E179 12-06, MCA-1) none
 	m_ra3DestructionDelayR4 = UINT_MAX;
 	m_ra3FadeDelayR4 = UINT_MAX;
@@ -169,6 +173,7 @@ static void parseRA3Sound( INI* ini, void *instance, void * /*store*/, const voi
 		{ "RA3FadeTime",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeTime) },
 		{ "RA3FadeDelay",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelay) },
 		{ "RA3ShipSlowDeath",									INI::parseReal,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3ShipSeconds) },	// (E153 12-05, NBM-13)
+		{ "RA3WreckDetonate", INI::parseReal, nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3WreckDetonate) },	// (E258 12-14, WRECK_DETONATE)
 		{ "RA3SinkDelayR4",										INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3SinkDelayR4) },	// (E179 12-06, MCA-1)
 		{ "RA3DestructionDelayR4",						INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3DestructionDelayR4) },	// (MCA-1)
 		{ "RA3FadeDelayR4",										INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelayR4) },	// (MCA-1)
@@ -204,6 +209,7 @@ SlowDeathBehavior::SlowDeathBehavior( Thing *thing, const ModuleData* moduleData
 	m_ra3ShipPending = FALSE;
 	m_ra3ShipRate[0] = 0.0f;
 	m_ra3ShipRate[1] = 0.0f;
+	m_ra3WreckDue = FALSE;	// (rules 4, E258 12-14, WRECK_DETONATE)
 	if (getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f && ra3ShipOn())
 	{
 		m_ra3ShipPending = TRUE;
@@ -482,6 +488,34 @@ void SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 WRECK_DETONATE) GGC_RA3_WRECK_DETONATE_OLD (=1: as before)
+static Bool ra3WreckDetonateOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WRECK_DETONATE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E258, WRECK_DETONATE: 709610 -> 7E2A90, E1, as DumbProjectileBehavior::ra3BombHeight) its height above the sea's surface where there is
+/// water, else the ground; on a bridge's layer above its deck
+static Real ra3WreckHeight(const Object *obj)
+{
+	const Coord3D *p = obj->getPosition();
+	const PathfindLayerEnum layer = obj->getLayer();
+	Real floorZ = TheTerrainLogic->getLayerHeight(p->x, p->y, layer);
+	Real waterZ;
+	if (layer == LAYER_GROUND && TheTerrainLogic->isUnderwater(p->x, p->y, &waterZ) && waterZ > floorZ)
+		floorZ = waterZ;
+	return p->z - floorZ;
+}
+
+/// (E258) GGC_RA3_ABILITY=1: the wreck going off (prints only, an existing name)
+static Bool ra3WreckLog()
+{
+	static const Bool on = getenv("GGC_RA3_ABILITY") != nullptr && getenv("GGC_RA3_ABILITY")[0] == '1';
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime SlowDeathBehavior::update()
 {
 	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13 / R46B-16; 7D1EB0 E1 (deb39)) a ShipSlowDeath: the frame after it is
@@ -490,6 +524,23 @@ UpdateSleepTime SlowDeathBehavior::update()
 	// them, the original's after; the same but the frame it goes)
 	if (getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f)
 	{
+		// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 WRECK_DETONATE: R51-65 = R51TE-11, t51e segment y, three Kirovs, E3: made at F,
+		// F + 2 killed by the shell's detonation 79EA50(6, 33) from 7ABDDD, its death modules then (the _Collapse, the death weapon on the
+		// infantry near); the data, E2) found low the update before (below): it goes off now as a shell does: killed UNRESISTABLE, its death
+		// modules all (DieMux ALL): the _Collapse (CreateObjectDie), SovietBomberAircraftDeathWeapon (FireWeaponWhenDead: 500, r 50, its
+		// allies 50 %), gone (DestroyDie), its FX. STAND-IN: DETONATED for the trace's death 33 (its name E0; its modules take ALL)
+		if (m_ra3WreckDue)
+		{
+			m_ra3WreckDue = FALSE;
+			Object *ra3Wreck = getObject();
+			if (ra3WreckDetonateOn() && !ra3Wreck->isEffectivelyDead())
+			{
+				if (ra3WreckLog())
+					fprintf(stderr, "[ra3ability] frame %u %s %u: the wreck goes off (WRECK_DETONATE), %.2f above the ground\n", TheGameLogic->getFrame(),
+						ra3Wreck->getTemplate()->getName().str(), (unsigned)ra3Wreck->getID(), ra3WreckHeight(ra3Wreck));
+				ra3Wreck->kill(DAMAGE_UNRESISTABLE, DEATH_DETONATED);
+			}
+		}
 		if (m_ra3ShipPending)
 		{
 			m_ra3ShipPending = FALSE;
@@ -502,6 +553,13 @@ UpdateSleepTime SlowDeathBehavior::update()
 			damage.in.m_kill = TRUE;
 			onDie(&damage);
 		}
+		// OpenCNC (rules 4, E258 12-14, WRECK_DETONATE: MoveToGround's update 7D3BE0 tests first 709610: at most MinDetonationHeight above the
+		// sea's surface or the ground -> -1, no step (R471-A1, E1 + E2); the DetonateState's update goes off the next (6EA390 -> 7ABC50, R47T5-2,
+		// E1 + E3); the trace's F + 1 / F + 2, R51TE-11) low now: due at the next update. Ours does not fall (R47-K2: an OCL object's
+		// ProjectileUpdate not made): one left in the air stays there and its slow death takes it, as before
+		if (!m_ra3WreckDue && getSlowDeathBehaviorModuleData()->m_ra3WreckDetonate >= 0.0f && !getObject()->isEffectivelyDead() &&
+			ra3WreckDetonateOn() && ra3WreckHeight(getObject()) <= getSlowDeathBehaviorModuleData()->m_ra3WreckDetonate)
+			m_ra3WreckDue = TRUE;
 		if (!isSlowDeathActivated())
 			return UPDATE_SLEEP_FOREVER;
 		ra3ShipTurn();
@@ -719,13 +777,16 @@ void SlowDeathBehavior::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
-	* 2: (OpenCNC, rules 4, E153 12-05, NBM-13) a ShipSlowDeath's own death due, its two turn rates */
+	* 2: (OpenCNC, rules 4, E153 12-05, NBM-13) a ShipSlowDeath's own death due, its two turn rates
+	* 3: (OpenCNC, rules 4, E258 12-14, WRECK_DETONATE) its wreck due to go off; in a rules-4 game's save, the switch on */
 // ------------------------------------------------------------------------------------------------
 void SlowDeathBehavior::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 2;
+	// (OpenCNC, rules 4, E258 12-14, WRECK_DETONATE) version 3 saved in a rules-4 game with the switch's new way only, read back from any; the
+	// HEAD's 2 saved elsewhere (rules 3, GGC_RA3_WRECK_DETONATE_OLD=1: the HEAD's save)
+	XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || ra3WreckDetonateOn()) ? 3 : 2);
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -754,6 +815,9 @@ void SlowDeathBehavior::xfer( Xfer *xfer )
 		xfer->xferReal( &m_ra3ShipRate[0] );
 		xfer->xferReal( &m_ra3ShipRate[1] );
 	}
+	// (OpenCNC, rules 4, E258 12-14, WRECK_DETONATE) due to go off
+	if (version >= 3)
+		xfer->xferBool( &m_ra3WreckDue );
 
 }
 

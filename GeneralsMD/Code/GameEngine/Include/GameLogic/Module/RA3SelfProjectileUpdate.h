@@ -66,6 +66,8 @@ public:
 	Real m_ra3FirstPercentIndentRaw = -1.0f;	///< OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) RA3FirstPercentIndentRaw, below 0 none
 	Real m_ra3SecondPercentIndentRaw = -1.0f;	///< (rules 4, E153 12-05, ARP-8) RA3SecondPercentIndentRaw, below 0 none
 	Real m_adjustPerFrame = 0.0f;       ///< FlightPathAdjustDistPerSecond, a frame's
+	Real m_ra3AdjustRaw = -1.0f;	///< OpenCNC (rules 4, E258 12-14, SELF_ADJUST) RA3FlightPathAdjustRaw: the data's value as it is, a frame's cap; below 0 none
+	Bool m_ra3OrientToPath = FALSE;	///< (E258, under SHOCK_ARC) RA3OrientToFlightPath: the data's ORIENT_TO_FLIGHT_PATH (its nose along its flight)
 	Bool m_noDetonate = FALSE;
 	Bool m_detonateCallsKill = FALSE;
 	Bool m_onlyOnCollision = FALSE;
@@ -116,6 +118,12 @@ public:
 	}
 	/// (E248, BITE_SPLIT) a split flight's landing: its warheads' damage now, not distance / WeaponSpeed later (WeaponTemplate::fireWeaponTemplate)
 	static Bool ra3LandsNow() { return s_ra3LandNow; }
+	/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_WARHEAD_NOW: R51-69 = R51C-69-1) a Red Alert 3 game of rules 4,
+	/// GGC_RA3_SELF_WARHEAD_NOW_OLD not 1
+	static Bool ra3SelfWarheadNowOn();
+	/// (E258, under SHOCK_ARC: R51-61) obj's nose: a flyer of this module with ORIENT_TO_FLIGHT_PATH, the way of its last flight's last step
+	/// (unit length); FALSE for any other, or before any step
+	static Bool ra3FlightAxis(const Object *obj, Coord3D &axis);
 
 	virtual UpdateSleepTime update() override;
 	/// (it holds itself in place while it flies)
@@ -144,4 +152,5 @@ private:
 	Real m_done;                ///< 0..1 of the way
 	UnsignedInt m_stuckUntil;
 	Bool m_ra3Split = FALSE;	///< (rules 4, E248 12-13, BITE_SPLIT) this flight's nuggets but its warheads went off at the fire (saved, version 2)
+	Coord3D m_ra3Step;	///< (rules 4, E258 12-14, under SHOCK_ARC) its last frame's step (ra3FlightAxis; not saved: each step sets it before it goes off)
 };

@@ -887,6 +887,10 @@ public:
 	/// (E251 12-14, SHOT_NORANGE: R51-06, E2) in a rules-4 game every shot asks no range now (privateFireWeapon): this the same
 	Bool ra3FireWeaponNoRange( const Object *source, Object *target ) { return privateFireWeapon( source, target, nullptr, false, true, 0, nullptr, TRUE ); }
 	Bool ra3FireWeaponNoRange( const Object *source, const Coord3D *pos ) { return privateFireWeapon( source, nullptr, pos, false, true, 0, nullptr, TRUE ); }
+	/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 RAM_COLLIDE_FIRE: R51-68, 790F30 -> 790D80, E2) this weapon's effects on the
+	/// victim now, a straight shot with its owner's bonus: no weapon state machine, no clip, no range, no delay (RA3MovementAbilityUpdate's
+	/// ram at its first contact; the IDs and the place handed in: Object is not complete here)
+	void ra3FireStraight( const Object *source, ObjectID sourceID, ObjectID victimID, const Coord3D *victimPos ) const { WeaponBonus bonus; computeBonus( source, 0, bonus ); m_template->ra3DealNow( sourceID, victimID, victimPos, bonus ); }
 
 	/**
 		return the estimate damage that would be done to the given target, taking bonuses, armor, etc

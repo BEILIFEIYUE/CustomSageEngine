@@ -94,6 +94,7 @@ public:
 	UnsignedInt				m_ra3FadeTime;		///< (frames)
 	UnsignedInt				m_ra3FadeDelay;		///< (frames)
 	Real							m_ra3ShipSeconds;	///< OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13) RA3ShipSlowDeath: a ShipSlowDeath, its DestructionDelay's seconds; below 0: not one
+	Real m_ra3WreckDetonate;	///< OpenCNC (rules 4, E258 12-14, WRECK_DETONATE) RA3WreckDetonate: its ProjectileUpdate's MinDetonationHeight; below 0: none
 	UnsignedInt				m_ra3SinkDelayR4;		///< OpenCNC (rules 4, E179 12-06, MCA-1; 7C4790 E1 + E2) RA3SinkDelayR4: the original's frames (trunc(15 x s)); UINT_MAX: none
 	UnsignedInt				m_ra3DestructionDelayR4;	///< (MCA-1) RA3DestructionDelayR4, the same
 	UnsignedInt				m_ra3FadeDelayR4;		///< (MCA-1) RA3FadeDelayR4, the same
@@ -191,6 +192,7 @@ private:
 	UnsignedInt	m_ra3FadeStart;	///< OpenCNC (V4 step 4): when its fade starts (only for the eye: not saved; after a load, from then)
 	Bool				m_ra3ShipPending;		///< (rules 4, E153 12-05, NBM-13: 705020's +0x58) its own death due (the frame after birth)
 	Real				m_ra3ShipRate[2];		///< (rules 4, E153 12-05, NBM-13: 7D1DE0's +0x4C / +0x50) its turn a frame about x, about z
+	Bool m_ra3WreckDue;	///< (rules 4, E258 12-14, WRECK_DETONATE) found low: it goes off at the next update (saved, version 3)
 	Bool ra3ShipInert() const { return getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f && !ra3ShipOn(); }
 	void ra3ShipTurn();	///< (rules 4, NBM-13: 7D1EB0) the frame's two turns
 };

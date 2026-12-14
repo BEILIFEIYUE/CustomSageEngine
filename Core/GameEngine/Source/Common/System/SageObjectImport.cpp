@@ -4785,6 +4785,40 @@ void ra3ShipSlowDeathLine(std::string &e, const TokenObject &m)
 		e += "    RA3ShipSlowDeath = " + rawNum(m.getFloat("DestructionDelay")) + "\n";
 }
 
+/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 WRECK_DETONATE: R51-65 = R51TE-11, E3; the data: SovietBomberAircraft_Dying /
+/// _Special_Dying, E2) a ShipSlowDeathBehavior on a GameObject that also has a ProjectileUpdate of StateMachine BombProjectile with Movement
+/// MoveToGround: its RA3WreckDetonate line (that ProjectileUpdate's MinDetonationHeight as the data holds it), appended to e; nothing
+/// otherwise. Read only under rules 4 (SlowDeathBehavior, GGC_RA3_WRECK_DETONATE_OLD); written whatever the rules (template data). Not
+/// inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3WreckDetonateLine(std::string &e, const TokenObject &m, const TokenObject &t)
+{
+	if (!m.isType("ShipSlowDeathBehavior"))
+		return;
+	for (const TokenObject &p : t.list("Behaviors"))
+		if (p.isType("ProjectileUpdate") && p.getInt("StateMachine", -1) == 0 && p.object("Movement").isType("ProjectileMoveToGround"))
+		{
+			e += "    RA3WreckDetonate = " + rawNum(p.getFloat("MinDetonationHeight")) + "\n";
+			return;
+		}
+}
+
+/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_ADJUST: R51-84 = R51E-19, E2; under SHOCK_ARC: R51-61) a unit's own
+/// BezierProjectile (RA3SelfProjectileUpdate): its FlightPathAdjustDistPerSecond as the data holds it (RA3FlightPathAdjustRaw; 0 with
+/// DONT_TRACK_TARGET, as ours of before) and its ORIENT_TO_FLIGHT_PATH (RA3OrientToFlightPath), appended to behaviors. Read only under rules
+/// 4; written whatever the rules (template data). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3SelfFlightLines(std::string &behaviors, const TokenObject &m, bool dontTrack, bool orient)
+{
+	behaviors += "    RA3FlightPathAdjustRaw = " + rawNum(dontTrack ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond")) + "\n";
+	if (orient)
+		behaviors += "    RA3OrientToFlightPath = Yes\n";
+}
+
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5) a LoseHealthUpdate's RA3HealthTrigger line (HealthTrigger as the data holds
 /// it, the schema's 10 % without one), appended to behaviors. Not inlined (Importer::object's frame)
 #if defined(_MSC_VER)
@@ -6563,6 +6597,7 @@ std::string Importer::object(const Asset &go)
 			// Inert but under rules 4 (SlowDeathBehavior::ra3ShipOn; GGC_RA3_SHIP_SLOWDEATH_OLD=1: inert, as before). A helper
 			// appending (ra3ShipSlowDeathLine): Importer::object's frame not made bigger
 			ra3ShipSlowDeathLine(e, m);
+			ra3WreckDetonateLine(e, m, t);	// OpenCNC (rules 4, E258 12-14, WRECK_DETONATE: the wreck's MinDetonationHeight; a helper appending)
 			ra3SlowDeathR4Lines(e, m);	// (rules 4, E179 12-06, MCA-1 / R32-28)
 			if (m.getBool("Fade"))
 				e += "    RA3Fade = Yes\n    RA3FadeTime = " + ms("FadeTime") + "\n    RA3FadeDelay = " + ms("FadeDelay") + "\n";
@@ -8038,6 +8073,8 @@ std::string Importer::object(const Asset &go)
 			ra3IndentRawLines(behaviors, m);
 			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
 			behaviors += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
+			// OpenCNC (rules 4, E258 12-14, SELF_ADJUST / under SHOCK_ARC) the data's value as it is and its ORIENT_TO_FLIGHT_PATH (a helper appending)
+			ra3SelfFlightLines(behaviors, m, flag("DONT_TRACK_TARGET"), flag("ORIENT_TO_FLIGHT_PATH"));
 			if (flag("NO_DETONATE"))
 				behaviors += "    NoDetonate = Yes\n";
 			if (flag("DETONATE_CALLS_KILL"))

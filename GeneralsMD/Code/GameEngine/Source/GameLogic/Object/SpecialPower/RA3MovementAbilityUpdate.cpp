@@ -37,6 +37,11 @@
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E235 12-12, P2 MOVE_EXIT_PARALYZE)
 #include "Common/LogicSwitch.h"	// (E235) GGC_LOGIC_ENV
 #include "GameLogic/AIPathfind.h"	// (E235) Pathfinder::ra3Rules4Game
+#include "Common/NameKeyGenerator.h"	// (rules 4, E258 12-14, RAM_COLLIDE_FIRE) ra3OnContact's module key
+#include "Common/ThingTemplate.h"	// (E258) the log's names
+#include "GameLogic/Weapon.h"	// (E258) Weapon::ra3FireStraight
+#include <cstdio>	// (E258) the log
+#include <cstdlib>
 
 namespace
 {
@@ -58,6 +63,13 @@ Bool ra3ExitParalyzeOn()
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_EXIT_PARALYZE_OLD");
 	return !(old != nullptr && old[0] == '1');
+}
+
+/// (rules 4, E258 12-14, RAM_COLLIDE_FIRE) GGC_RA3_ABILITY=1: the ram's shot, contacts and end in the log (prints only, an existing name)
+bool ra3RamLog()
+{
+	static const bool on = getenv("GGC_RA3_ABILITY") != nullptr && getenv("GGC_RA3_ABILITY")[0] == '1';
+	return on;
 }
 
 // a status on or off: Red Alert 3's (RA3WeaponStatuses) and the engine's of that name
@@ -100,6 +112,76 @@ RA3MovementAbilityUpdate::RA3MovementAbilityUpdate( Thing *thing, const ModuleDa
 //-------------------------------------------------------------------------------------------------
 RA3MovementAbilityUpdate::~RA3MovementAbilityUpdate()
 {
+	ra3Arm(FALSE);	// (rules 4, E258 12-14, RAM_COLLIDE_FIRE) no longer counted
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3MovementAbilityUpdate::s_ra3Rams = 0;	// (rules 4, E258 12-14, RAM_COLLIDE_FIRE)
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE): see the header */
+Bool RA3MovementAbilityUpdate::ra3RamCollideFireOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_COLLIDE_FIRE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementAbilityUpdate::ra3Arm( Bool on )
+{
+	if (on == m_ra3Counted)
+		return;
+	m_ra3Counted = on;
+	s_ra3Rams += on ? 1 : -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE): see the header */
+void RA3MovementAbilityUpdate::ra3OnContact( Object *obj, Object *other )
+{
+	if (s_ra3Rams <= 0 || obj == nullptr || other == nullptr || obj == other)
+		return;
+	static const NameKeyType key = NAMEKEY("RA3MovementAbilityUpdate");
+	RA3MovementAbilityUpdate *ram = static_cast<RA3MovementAbilityUpdate *>(obj->findUpdateModule(key));
+	if (ram != nullptr && ram->m_ra3Counted)
+		ram->ra3Contact(other);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 RAM_COLLIDE_FIRE: WP16; R51-68 = R51C-68-1 / -2, 7C8940 (7C89E9-7C8A34, this the
+	module +0x60), E2) a contact with its target while it rams: the first one fires its current weapon straight at it (7C8A1F push -1 /
+	6FB720: the current one, the ability's RushAttackWeapon while SPECIALABILITY_ACTIVE (its ObjectStatus, E103's slots); +0x7E true ->
+	790F30(the weapon, it, the target) -> 790D80: no weapon state machine, no clip, no range, no CanFireWhileMoving; +0x7E = 0: once); then
+	++ its contacts (+0x80), the 4th ends it (> 3 -> 757840, 71FF00, 7B58F0, E1). STAND-IN: the back-off before that end (757840: a point
+	back by the data's +0x1E0, E1) not done: it stops where it is; the frozen one's branch (UNDER_FROZEN -> 79EA50(it, 1, 2), the target:
+	the end) and the shrunk one's (SHRUNK vs a STRUCTURE) not done */
+void RA3MovementAbilityUpdate::ra3Contact( Object *other )
+{
+	Object *obj = getObject();
+	if (m_state != STATE_MOVING || other->getID() != m_target || obj->isEffectivelyDead())
+		return;
+	if (m_ra3Fire)
+	{
+		m_ra3Fire = FALSE;
+		Weapon *w = obj->getCurrentWeapon();
+		if (ra3RamLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u rams %s %u: its first contact, %s fired straight at it (7C8940)\n", TheGameLogic->getFrame(),
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), other->getTemplate()->getName().str(), (unsigned)other->getID(),
+				w != nullptr ? w->getName().str() : "(no weapon)");
+		if (w != nullptr && !other->isEffectivelyDead())
+			w->ra3FireStraight(obj, obj->getID(), other->getID(), other->getPosition());
+	}
+	++m_ra3Hits;
+	if (ra3RamLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: contact %d with its target\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			(unsigned)obj->getID(), (int)m_ra3Hits);
+	if (m_ra3Hits > 3)
+	{
+		if (ra3RamLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u: the ram ends at its 4th contact\n", TheGameLogic->getFrame(),
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID());
+		endMovement();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -145,6 +227,11 @@ Bool RA3MovementAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 	m_stateEnd = now + d->m_duration;
 	m_nextOrder = now;
 	m_ordered = FALSE;
+	// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51-68, 7C8380 mode 2 keeps the target's ID (+0x78) for 7C8940, E1 + E2) a targeted
+	// one at a unit armed for contacts: its one shot to come, no contact yet. GGC_RA3_RAM_COLLIDE_FIRE_OLD=1: none (the HEAD's)
+	m_ra3Hits = 0;
+	ra3Arm(d->m_targeted && targetObj != nullptr && ra3RamCollideFireOn());
+	m_ra3Fire = m_ra3Counted;
 	apply(TRUE);
 	if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
 		spm->markSpecialPowerTriggered(&m_targetPos);
@@ -156,6 +243,7 @@ Bool RA3MovementAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 void RA3MovementAbilityUpdate::endMovement()
 {
 	const RA3MovementAbilityUpdateModuleData *d = getRA3MovementAbilityUpdateModuleData();
+	ra3Arm(FALSE);	// (rules 4, E258 12-14, RAM_COLLIDE_FIRE)
 	apply(FALSE);
 	if (d->m_targeted)
 		if (AIUpdateInterface *ai = getObject()->getAI())
@@ -190,6 +278,7 @@ UpdateSleepTime RA3MovementAbilityUpdate::update()
 	{
 		if (m_state == STATE_MOVING)
 			apply(FALSE);
+		ra3Arm(FALSE);	// (rules 4, E258 12-14, RAM_COLLIDE_FIRE)
 		m_state = STATE_IDLE;
 		return UPDATE_SLEEP_FOREVER;
 	}
@@ -197,6 +286,14 @@ UpdateSleepTime RA3MovementAbilityUpdate::update()
 	{
 		AIUpdateInterface *ai = obj->getAI();
 		Bool done = now >= m_stateEnd;
+		// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51C-68-2, 7C8870: the duration, or its target gone / dead, E1) a ram at a unit ends
+		// when its unit is gone or dead (and at its 4th contact, ra3Contact), not where it gets to (below)
+		if (!done && m_ra3Counted)
+		{
+			const Object *t = TheGameLogic->findObjectByID(m_target);
+			if (t == nullptr || t->isEffectivelyDead())
+				done = TRUE;
+		}
 		if (!done && d->m_targeted && ai)
 		{
 			// where to go: the place, or the unit where it is now (while it lives)
@@ -209,7 +306,7 @@ UpdateSleepTime RA3MovementAbilityUpdate::update()
 			const Real r = obj->getGeometryInfo().getBoundingCircleRadius() + 5.0f;
 			const Real mx = goal.x - m_targetPos.x, my = goal.y - m_targetPos.y;
 			if (dx * dx + dy * dy <= r * r)
-				done = TRUE;	// there
+				done = done || !m_ra3Counted;	// there (E258 12-14, RAM_COLLIDE_FIRE: a ram at a unit goes on, its contacts end it)
 			else if (!m_ordered || (mx * mx + my * my > 40.0f * 40.0f && now + 2 * LOGICFRAMES_PER_SECOND < m_stateEnd))
 			{
 				// told once; again only when the unit it goes for has moved, and not near the end (a path asked
@@ -248,11 +345,14 @@ void RA3MovementAbilityUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the state, the target, when the movement or the busy time ends */
+	* 1: Initial version: the state, the target, when the movement or the busy time ends
+	* 2: (rules 4, E258 12-14, RAM_COLLIDE_FIRE) armed for contacts, its shot to come, its contacts; in a rules-4 game's save, the switch on */
 //-------------------------------------------------------------------------------------------------
 void RA3MovementAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// (rules 4, E258 12-14, RAM_COLLIDE_FIRE) version 2 saved in a rules-4 game with the switch's new way only, read back from any; the
+	// HEAD's 1 saved elsewhere (rules 3, GGC_RA3_RAM_COLLIDE_FIRE_OLD=1: the HEAD's save)
+	XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || ra3RamCollideFireOn()) ? 2 : 1);
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -262,6 +362,16 @@ void RA3MovementAbilityUpdate::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt( &m_stateEnd );
 	xfer->xferUnsignedInt( &m_nextOrder );
 	xfer->xferBool( &m_ordered );
+	if (version >= 2)
+	{
+		// (E258, RAM_COLLIDE_FIRE) loaded armed: counted again
+		Bool counted = m_ra3Counted;
+		xfer->xferBool( &counted );
+		xfer->xferBool( &m_ra3Fire );
+		xfer->xferInt( &m_ra3Hits );
+		if (xfer->getXferMode() == XFER_LOAD)
+			ra3Arm(counted);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

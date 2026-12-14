@@ -1,0 +1,47 @@
+# shock_query (rules 4, E258 12-14, the fourth cycle's no. 8 SHOCK_QUERY under SHOCK_CENTRE; diag/e258/dl/s_e258.py; R51-68 = R51C-68-3,
+# r51_result_C 6-2 (6) and the overview's section 6: 790F30 leaves the record's +8 0, 7BEEF0 puts the target's place there, 7BEF50 queries
+# about it (kind 3: the 3-D distance less the candidate's bounding sphere, R51D-9), each candidate then through 79C240: its centre within
+# ShockWaveRadius of the shooter in 3-D; t50e K's E3 (R50T-1 / -2) is the two circles' meet; E2). shock_arc's K ground and set-up: a King
+# Oni ko fires its rush weapon (MetaImpact 89, radius 75, infantry only; its DamageNugget 50 of radius 75 about the target) at an
+# Apocalypse t0 60 east. q1 50 behind the King Oni (110 from t0), q2 (63 from ko, 72 from t0), q4 (58 from both), q3 50 beyond t0 (110
+# from ko).
+#  new (SHOCK_QUERY): q2 q4 thrown; q1 and q3 stand. GGC_RA3_SHOCK_QUERY_OLD=1 (SHOCK_CENTRE alone, E244: about the King Oni): q1 thrown
+#  too, q3 stands. GGC_RA3_SHOCK_CENTRE_OLD=1 (the HEAD before E244: about the hit): q3 thrown, q1 stands. The DamageNugget about t0 in
+#  every way: q3 hurt, q1 not.
+# The process: GGC_RA3_SHOCK_CENTRE_LOG=1's [shockcentre] "... from its shooter: in / out (SHOCK_QUERY)" lines in d (q1 not among them: not
+# found about t0; q3 out).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
+0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1160 2280 facing 0
+0: spawn q1 enemy SovietAntiInfantryInfantry at 1050 2280 facing 0
+0: spawn q2 enemy SovietAntiInfantryInfantry at 1120 2340 facing 0
+0: spawn q3 enemy SovietAntiInfantryInfantry at 1210 2280 facing 0
+0: spawn q4 enemy SovietAntiInfantryInfantry at 1130 2330 facing 0
+0: everyone stance HOLD_FIRE
+2: q1 stop
+2: q2 stop
+2: q3 stop
+2: q4 stop
+3: measure q1
+3: measure q2
+3: measure q3
+3: measure q4
+4: report ko t0 q1 q2 q3 q4
+5: ko fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0
+6: report q1 q2 q3 q4
+15: expect q2 moved > 1
+15: expect q4 moved > 1
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect q1 moved > 1
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q1 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
+15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved > 1
+15: expect q3 healthpct < 100
+15: expect q1 healthpct = 100
+40: expect q2 moved > 1
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
+40: report ko q1 q2 q3 q4
+41: quit

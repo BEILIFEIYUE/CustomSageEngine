@@ -1,0 +1,48 @@
+# ram_collide (rules 4, E258 12-14, the fourth cycle's no. 8 RAM_COLLIDE_FIRE, WP16; diag/e258/dl/s_e258.py; R51-68 = R51C-68-1 / -2,
+# r51_result_C 6: the King Oni's charge (MovementSpecialPower) only orders a move at its target; its collide interface 7C8940 fires the
+# current weapon (the ability's RushAttackWeapon, SPECIALABILITY_ACTIVE) straight at the target at the first contact with it (790F30 ->
+# 790D80: no weapon state machine, so CanFireWhileMoving false does not stop it), once; the 4th contact with it ends the charge; E2).
+# The King Oni ko charges an Apocalypse t0 160 east (heavy: not crushed). i2 beside the Apocalypse's near side (about 60 from it and
+# 65 from the King Oni where it meets it): thrown (the two circles, SHOCK_QUERY); i1 beyond the Apocalypse (71 from it, over 110 from
+# the King Oni): hurt by the DamageNugget's 50 (radius 75 about the target, t50e K E3), not thrown.
+#  new: t0 hurt (the 500 of radius 5), i2 thrown, i1 hurt and standing; the charge over a few frames after the hit (its 4th contact:
+#  the calibration's T_END); =1 (the HEAD's): no shot (the ram weapon cannot fire while it moves), none hurt nor thrown; the charge over
+#  where it gets to.
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "its first contact, ... fired straight at it (7C8940)", "contact 1..4 with its
+# target", "the ram ends at its 4th contact" in d; none of them in o.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (shock_arc's K ground: flat, z 210); without graphics: -headless
+# -noFPSLimit.
+# PENDING E258-D10 (e258ck3, measured): our charge orders a move to a place (RA3MovementAbilityUpdate: aiMoveToPosition), and the
+# pathfinder stops the King Oni 39 short of the Apocalypse's centre (t 36 at 1221 2281): no contact ever, so no shot. The original's
+# charge moves to the object (7C8380 -> 71B320). The four new-way lines marked PENDING come back once the move order is changed (its own
+# item). The contact hook itself is covered by orig_test5 (f8816: the King Oni's first contact, its rush weapon fired straight).
+timebase: 15
+faction: Allies Soviet
+0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
+0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1260 2280 facing 180
+0: spawn i2 enemy SovietAntiInfantryInfantry at 1235 2335 facing 0
+0: spawn i1 enemy SovietAntiInfantryInfantry at 1310 2330 facing 0
+0: everyone stance HOLD_FIRE
+2: t0 stop
+2: i1 stop
+2: i2 stop
+3: measure i1
+3: measure i2
+3: measure t0
+every 1: within 10 75 report ko t0 i2
+every 10: report ko t0 i1 i2
+10: ko ability RA3_SpecialPower_TriggerRushAttack t0
+12: expect ko status SPECIALABILITY_ACTIVE
+# PENDING E258-D10: T_END: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect ko nostatus SPECIALABILITY_ACTIVE
+# PENDING E258-D10: 80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect t0 healthpct < 100
+80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect t0 healthpct = 100
+# PENDING E258-D10: 80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i2 moved > 1
+80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i2 moved = 0
+# PENDING E258-D10: 80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 healthpct < 100
+80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 healthpct = 100
+80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect i1 moved = 0
+80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 moved = 0
+80: expect ko nostatus SPECIALABILITY_ACTIVE
+80: expect t0 alive
+80: expect i2 alive
+81: quit

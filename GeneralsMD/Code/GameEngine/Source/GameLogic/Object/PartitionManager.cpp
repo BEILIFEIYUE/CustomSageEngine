@@ -79,6 +79,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3PushGame.h"	// (OpenCNC, IDA round 28 A 6.6: RA3Push::contactBound)
+#include "GameLogic/Module/RA3MovementAbilityUpdate.h"	// (OpenCNC, rules 4, E258 12-14, RAM_COLLIDE_FIRE: a ram's contacts)
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
@@ -2614,6 +2615,10 @@ void PartitionContactList::processContactList()
 					nrm.x /= len;
 					nrm.y /= len;
 				}
+				// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51-68, 7C8940 the MovementSpecialPower's collide interface, E2) a ram's
+				// contact, each way (nothing unless a ram is armed: RA3MovementAbilityUpdate::ra3OnContact)
+				RA3MovementAbilityUpdate::ra3OnContact( ra, rb );
+				RA3MovementAbilityUpdate::ra3OnContact( rb, ra );
 				ra->getPhysics()->onCollide( rb, &loc, &nrm );
 				flipCoord3D( &nrm );
 				if (!ra->isDestroyed() && !rb->isDestroyed() && rb->getPhysics() != nullptr)
@@ -2638,6 +2643,9 @@ void PartitionContactList::processContactList()
 		cd->m_obj = nullptr;
 		cd->m_other = nullptr;
 
+		// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE) a ram's contact, each way (nothing unless a ram is armed)
+		RA3MovementAbilityUpdate::ra3OnContact( obj, other );
+		RA3MovementAbilityUpdate::ra3OnContact( other, obj );
 		obj->onCollide(other, &cinfo.loc, &cinfo.normal);
 		flipCoord3D(&cinfo.normal);
 

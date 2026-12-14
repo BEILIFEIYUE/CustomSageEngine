@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 红警 3 · 单位当弹体、鬼王冲撞、坠毁（E258 RAM，施工次序第四轮 8 号；R51-61 / 65 / 68 / 69 / 84、WP16、E244-D1 / D2、E247-D2、E248-D2）：鬼王冲撞第一次撞到目标就直接开冲撞武器、撞满 4 次才停，冲撞推人只推"目标圈"和"鬼王圈"的交集，亚瑞 / 最后中队 / 附着无人机撞到就当场结算、追目标按数据原值，神风机打地点的 5° 锥朝机头，基洛夫残骸落在地上两帧后炸开砸人
+- **起因**：第 51 轮（r51_result_C 6 / 7、E R51-84、E-续2 R51-61 / R51-64、r51_trace_e 二 / 三-1、总览第六节）：原版鬼王冲撞只下移动令，真正那一下是 MovementSpecialPower 的碰撞接口 7C8940 撞到目标时取当前武器（冲撞武器）经 790F30 直接打出（不走武器状态机，"移动中不能开火"挡不住），只一次，第 4 次撞到才结束；推人以目标为心按种类 3 查、每人再要求离鬼王三维 ≤ 75（79C240）——t50e 的录像正是两圈交集。自己当弹体的单位撞到人时弹头和普通炮弹一样当场结算（7A0220 / 7B0420 → 79F930）；它们身上的 BezierProjectile 与弹体同一更新，追踪上限是数据原值。神风机 MetaImpact 的发射者就是飞机自己，轴向量为 0 时用飞机三维 X 轴（数据 ORIENT_TO_FLIGHT_PATH：机头）。尤里子吊死的基洛夫落地 F 被杀，_Dying 在 F+2 以弹体起爆死，同帧留 _Collapse、死亡武器砸步兵。我们：冲撞只移动、到了就停，冲撞武器永远开不出来（WP16）；SHOCK_CENTRE 以鬼王为心收人，多收"鬼王身后、离目标 > 75"的人；亚瑞等撞到后按距离 / 速度推迟；追踪上限 × 5 ÷ 15；神风打地点的锥用 2D 朝向；残骸不起爆不砸人。
+- **改动**（规则 4，6 个开关，=1 同 HEAD；10 个文件 +419 −9（替换 9 行）；不加模块、无新内存池类（793）；导入器多三种行（noinline 帮助函数，规则 4 才读）；存档 RA3MovementAbilityUpdate 2、SlowDeathBehavior 3（只在规则 4 局写））：
+  - GGC_RA3_RAM_COLLIDE_FIRE_OLD：有目标物体的冲撞上膛；分区接触（形状碰撞 + RA3Push::contactBound，双向）交 RA3MovementAbilityUpdate::ra3OnContact：第一次接触对目标直接开当前武器一发（Weapon::ra3FireStraight），第 4 次接触结束，目标没了 / 死结束，不再"到了就停"。STAND-IN：退开、冻满 / 缩小两支不做，"停住了就结束"保留。
+  - GGC_RA3_SHOCK_QUERY_OLD（SHOCK_CENTRE 子开关）：直射单位的 MetaImpact 以目标按 SPHERE 收人（RA3VictimQueryScope），每人再要求离射手中心三维 ≤ 半径。
+  - GGC_RA3_SELF_WARHEAD_NOW_OLD：不分段的自飞武器（亚瑞、最后中队、附着无人机）引爆时整把当场结算；狗 / 恐怖机器人仍归 BITE_SPLIT。
+  - GGC_RA3_SELF_ADJUST_OLD：自飞单位追踪上限 = 数据原值（RA3FlightPathAdjustRaw）。
+  - GGC_RA3_WRECK_DETONATE_OLD：带 BombProjectile + MoveToGround 的船慢死残骸离地 ≤ MinDetonationHeight → 下一次更新 kill(UNRESISTABLE, DETONATED)，死亡模块全放（并进 ShipSlowDeath 的更新，不加模块）。STAND-IN：死法 33 用 DETONATED 代；残骸不下落（R47-K2）。
+  - GGC_RA3_SHOCK_ARC_AXIS_OLD（SHOCK_ARC 子开关，计划"走 SHOCK_ARC"另起子开关以守 =1 = HEAD）：弧轴向量为 0 时取来源三维 X 轴（带 ORIENT_TO_FLIGHT_PATH 的自飞单位取最后一步方向）。
+  - 只改注释的转正：ra3ArcTakes 的 source（神风 = 飞机自己，R51-61 / R51TE-9）、forEachVictim 的 SHOCK_CENTRE 量法（R51-44 种类 3、R51-68）、ra3FireHalf 的 BITE_SPLIT 前半（R51-85）。
+- **原版 bug / 怪处（照复刻）**：冲撞推人只推两圈交集（射手身后离目标远的人不推，7BEEF0 / 7BEF50 / 79C240）；冲撞撞到目标还要顶到第 4 次接触才结束。
+- **新场景**：ram_collide、shock_query、wreck_detonate、self_warhead_now。
+- **标定 / 冒烟**：标定 e258ck3（全库 560 + g3 + g4 + 回放）：规则 3 g3 0 / 128 差，将军 5 + m2n / m3n / m3b 与 e257qg1 相同；库 CRC 动 2 个（abilitybusy、orig_test5），新红只有决定留的 shock_arc / shock_centre 四行；g4 0 变 / 最终冒烟 e258cg1（HEAD 760519744 + 本包，h e257qg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h（CRC 全同，只有新场景在 h 下按预期不过）；ax 560 动 2（abilitybusy、orig_test5），新红只有留红的 shock_arc 41 / 53、shock_centre 44 / 60；g4 128 0 变；ai 21 动 8、br 13 动 4，只记录；4 个新场景 d / o 全过；加载日志无新错误。（硬条件：规则 3 d = h、将军回放 0 差）。
+- **库拆行**：无（ram_collide 四行新做法期望以 "# PENDING E258-D10" 注释保存：我们的冲撞下"移到位置"，鬼王停在目标前 39 处从不接触，原版是"移到物体"，改移动令另立一项；shock_arc r1 / shock_centre rb 的"鬼王身后"四行：协调方定，见 decisions 一-2）。
+- **留下的**：E258-D1..D9（冲撞接触的来源 E0、退开、镰刀 / 海豚的弹头、弹体引爆的射手圈、残骸下落、神风打单位的顶点、死法 33、种类 3 的 dz）；第 52 轮 E258-IDA-1..4；录像 R-E258-1 / -2。
+
 ### 红警 3 · 奇点、磁暴卫星、轨道垃圾（E257 SQZ，施工次序第四轮 7 号；R51-13 / 14 / 15 / 44 / 62 / 83 / 30、E230-BEAM-STILL）：奇点放手照原版复位、拉速按未受伤的速度、被拉的车互不重叠、挤压按中心平面距离；磁暴卫星吸到顶是删物体不是杀；轨道垃圾每块残骸用掉仓库一项；磁暴卫星光束能被拖动了
 - **起因**：第 51 轮（r51_result_B-续 九～十一、D 七、E-续 R51-62 / R51-83、C 二）：原版奇点放手（758E60）不看记录模式，找得到受害者就清 EMP 并把 AI 复位（823630）、叫醒；拉速系数的速度是 LocomotorSet 的 Speed 原值（758AE0，未受伤、无修正）；"能不能走"（740A10）= 脚印下没有别人的站位 / 终点认领（690C20）且直线查询通（6A7380，0x3E）——被拉的车不会叠在一起；挤压扫描和待吸表都按中心的平面距离（7DAA10 种类 0、Span_sort28）。磁暴卫星把吸到 DeathHeight 的物体连挂件一起删（759260 → 4EE150，不调 kill）。轨道垃圾的随机残骸带 RenderStoredThingTemplate（ConsumeItem），出生时弹掉玩家仓库最后一项（77C770 → 6E5630）。磁暴卫星光束是普通可走单位，拖它 = 移动令（R51-30）。我们：放手只对模式 2 且在 AI_BUSY 的复位；拉速用受伤后的最高速；能走只看格子（车叠到中心）；扫描用外接圆、三维排序；吸到顶 kill()（放死亡模块、留残骸）；仓库只进不出；光束数据没有 Physics、导入不写物理，运动器见无物理直接返回，对任何移动令都不动（E230 实测）。
 - **改动**（规则 4，7 个开关，=1 同 HEAD；13 个文件 +345 −6（替换 6 行）；不加模块、无新内存池类（793）；ThingTemplate 加一个字段（不存档）；存档格式不变）：

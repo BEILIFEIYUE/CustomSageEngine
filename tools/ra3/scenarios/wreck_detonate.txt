@@ -1,0 +1,34 @@
+# wreck_detonate (rules 4, E258 12-14, the fourth cycle's no. 8 WRECK_DETONATE; diag/e258/dl/s_e258.py; R51-65 = R51TE-11, r51_trace_e 3-1,
+# t51e segment y, three Kirovs, E3: a Kirov killed on the ground at F leaves SovietBomberAircraft_Dying (100 health) and its debris in F;
+# at F + 2 the Dying is killed by the shell's detonation (79EA50(6, 33) from 7ABDDD), its death modules then: the _Collapse
+# (SUBomberAircraft_Die_OCL), SovietBomberAircraftDeathWeapon (500, radius 50, TaperOff 200, its allies 50 %) on the infantry near; the
+# Dying's ProjectileUpdate BombProjectile / MoveToGround, MinDetonationHeight 12, the data E2; R471-A1 / R47T5-2: low at the first update,
+# off at the next, E1). The Dying spawned on the ground (as an OCL makes it where a Kirov lies) beside three conscripts of ours: c1 20 east,
+# c2 40 north, c3 80 east.
+#  new: the Dying gone two frames after it is made (e258ck3: logic 14 = t 12 "the wreck goes off", c1 dead at 12; gone by 13), one Collapse,
+#  c1 and c2 dead, c3 alive; =1 (the HEAD's): it stays (its slow death takes it later), no Collapse, all three alive.
+# The process: GGC_RA3_ABILITY=1's [ra3ability] "the wreck goes off (WRECK_DETONATE), 0.00 above the ground" in d, none in o.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (kirov_wreck's flat grass: anchor); without graphics: -headless
+# -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn c1 me SovietAntiInfantryInfantry near start -400 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near start -420 40 facing 0
+0: spawn c3 me SovietAntiInfantryInfantry near start -340 0 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+10: spawn wk enemy SovietBomberAircraft_Dying near start -420 0 facing 0 nosolid
+every 1: within 9 16 report c1 c2 c3
+11: expect objects SovietBomberAircraft_Dying = 1
+13: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 0
+13: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 1
+30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 0
+30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 1
+30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 1
+30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 0
+30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect c1 dead
+30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect c2 dead
+30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect c1 alive
+30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect c2 alive
+30: expect c3 alive
+31: quit

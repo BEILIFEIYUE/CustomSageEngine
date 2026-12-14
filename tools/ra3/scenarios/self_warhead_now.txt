@@ -1,0 +1,23 @@
+# self_warhead_now (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_WARHEAD_NOW, E248-D2; diag/e258/dl/s_e258.py; R51-69 = R51C-69-1,
+# r51_result_C 7: a unit that is its own shell (ProjectileSelf) has its ProjectileNugget's warhead go off where it hits, as a shell's
+# (7C3640 -> 7A0220 / 7B0420 -> 79F930, the same entry as 7ABC50's), not after the distance / WeaponSpeed; E1, the dog's F + 3 E3).
+# burstdrone_attack's set-up: the drone bd (JapanScoutInfantry, JapanScoutInfantryAttachWeapon, WeaponSpeed 125: its warhead attaches it)
+# told to attack an Allied Guardian tank tk 200 east.
+#  new: attached in the frame it runs into the tank (e258ck3: t 33 on the tank); =1 (the HEAD's): t 37, it hovers 23 short 3 frames (the distance left /
+#  WeaponSpeed).
+# The process: GGC_RA3_ABILITY=1's [ra3ability] "... goes off on its target" then "... goes off at once (SELF_WARHEAD_NOW)" in d, only the
+# first in o.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn bd me JapanScoutInfantry near start -420 -450 facing 0
+0: spawn tk enemy AlliedAntiVehicleVehicleTech1 near bd 200 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+every 1: within 10 90 report bd tk
+10: bd attack tk
+33: ifr4new GGC_RA3_SELF_WARHEAD_NOW_OLD expect bd status ATTACHED
+33: ifr4old GGC_RA3_SELF_WARHEAD_NOW_OLD expect bd nostatus ATTACHED
+90: expect bd status ATTACHED
+90: expect tk status VEHICLE_ATTACHED
+91: quit

@@ -91,6 +91,8 @@ void RA3SelfProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3FirstPercentIndentRaw", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3FirstPercentIndentRaw) },	// (E153 12-05, ARP-8)
 		{ "RA3SecondPercentIndentRaw", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3SecondPercentIndentRaw) },	// (E153 12-05, ARP-8)
 		{ "FlightPathAdjustDistPerSecond", INI::parseVelocityReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_adjustPerFrame) },
+		{ "RA3FlightPathAdjustRaw", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3AdjustRaw) },	// (E258 12-14, SELF_ADJUST)
+		{ "RA3OrientToFlightPath", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3OrientToPath) },	// (E258, under SHOCK_ARC)
 		{ "NoDetonate", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_noDetonate) },
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_detonateCallsKill) },
 		{ "OnlyOnCollision", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_onlyOnCollision) },
@@ -108,6 +110,7 @@ RA3SelfProjectileUpdate::RA3SelfProjectileUpdate( Thing *thing, const ModuleData
 {
 	m_from.zero();
 	m_to.zero();
+	m_ra3Step.zero();	// (rules 4, E258 12-14, under SHOCK_ARC)
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -138,12 +141,54 @@ static bool ra3BiteSplitLog()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_WARHEAD_NOW): see the header */
+Bool RA3SelfProjectileUpdate::ra3SelfWarheadNowOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_WARHEAD_NOW_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_ADJUST: E247-D2; R51-84 = R51E-19, 74B390 sets the unit's BezierProjectile's
+/// update C376A0 (its slot 0 = 7D8670, the shells' own), which caps a frame's follow by +0xB8 = FlightPathAdjustDistPerSecond as parsed, E2)
+/// the data's value as it is (RA3FlightPathAdjustRaw) in a Red Alert 3 game of rules 4, GGC_RA3_SELF_ADJUST_OLD not 1; else ours of
+/// before (x 5 / 15)
+static Bool ra3SelfAdjustOn(const RA3SelfProjectileUpdateModuleData *d)
+{
+	if (d->m_ra3AdjustRaw < 0.0f || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_ADJUST_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E258 12-14, under SHOCK_ARC): see the header. STAND-IN: its last flight's last step, kept after it went off (the
+	original's matrix along its curve) */
+Bool RA3SelfProjectileUpdate::ra3FlightAxis(const Object *obj, Coord3D &axis)
+{
+	const RA3SelfProjectileUpdate *self = of(obj);
+	if (self == nullptr || !self->getRA3SelfProjectileUpdateModuleData()->m_ra3OrientToPath)
+		return FALSE;
+	const Coord3D &s = self->m_ra3Step;
+	const Real l2 = s.x * s.x + s.y * s.y + s.z * s.z;
+	if (l2 <= 1e-8f)
+		return FALSE;
+	const Real l = sqrtf(l2);
+	axis.x = s.x / l;
+	axis.y = s.y / l;
+	axis.z = s.z / l;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E248 12-13, BITE_SPLIT; t50a e-2: 31257 the dog's fire frame, the Conscript's HIT (72C4F0), its command 5 and its
 	turn's goal in that frame; 31260 the second HIT (the warhead), 31261 dead; E3) its nuggets but the warheads, now: the original's weapon
 	runs each nugget in its fire frame (the DamageNugget 75B330 not after the distance / WeaponSpeed, R11.2 (4)), the ProjectileNugget's
 	warhead where its projectile (here: the shooter itself) goes off. Ours, before: the whole weapon where it landed. Run as a weapon with no
 	projectile runs its effects (WeaponTemplate::ra3DealNow: at the victim, its position, the shot's bonus), its Warhead effects left out
 	(WeaponTemplate::applyEffects, ra3TakeSplitPhase 1); the flight marked: its landing runs them alone */
+// (E258 12-14: R51-85 = R51E-20, 75A5D0 runs the nuggets one by one, the ProjectileNugget's 776A20 launches the shooter itself (+0x12E
+// ProjectileSelf), no branch holds the others back, E1 + E2: the fire half above made final, the comment only; the order of the three and
+// the launch, R51E-21, still ours)
 void RA3SelfProjectileUpdate::ra3FireHalf(const WeaponTemplate *w, const Object *source, const Object *victim, const Coord3D &at,
 	const WeaponBonus &bonus)
 {
@@ -184,6 +229,7 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 	m_secondHeight = d->m_secondHeightMax > d->m_secondHeight ? GameLogicRandomValueReal(d->m_secondHeight, d->m_secondHeightMax) : d->m_secondHeight;
 	m_done = 0;
 	m_ra3Split = FALSE;	// (rules 4, E248 12-13, BITE_SPLIT: ra3FireHalf marks it)
+	m_ra3Step.zero();	// (rules 4, E258 12-14, under SHOCK_ARC: no step yet)
 	m_state = STATE_FLYING;
 	if (!thrownOld())
 		obj->setModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
@@ -278,6 +324,20 @@ void RA3SelfProjectileUpdate::detonate()
 				fprintf(stderr, "[bitesplit] f%u %u %s: %s lands%s: its warheads alone, now\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 					obj->getTemplate()->getName().str(), m_weapon->getName().str(), target ? " on its target" : "");
 		}
+		// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_WARHEAD_NOW: E248-D2; R51-69 = R51C-69-1, 7C3640 -> 7A0220 (a victim) /
+		// 7B0420 (its point) -> 79F930: a ProjectileSelf flyer's warhead goes off where it hits, as a shell's (7ABC50, the same 79F930), each
+		// victim once, E1; the dog's F + 3, t50a e-2, E3) the other five's too (the plan's "the other five": the weapons not split, a warhead
+		// alone, WeaponTemplate::ra3HasSplitEffects false: the Yari, the Final Squadron, the attaching drone; the dog's and the Terror Drone's
+		// stay BITE_SPLIT's alone): their weapon at once (WeaponTemplate::fireWeaponTemplate: no distance / WeaponSpeed wait). STAND-IN: "hits"
+		// = ours (running into its target, or its curve's end), 7C3640's victim and its distance E0. GGC_RA3_SELF_WARHEAD_NOW_OLD=1: after the
+		// distance / WeaponSpeed, as before
+		else if (ra3SelfWarheadNowOn() && !m_weapon->ra3HasSplitEffects())
+		{
+			s_ra3LandNow = TRUE;
+			if (logFlight())
+				fprintf(stderr, "[ra3ability] frame %u %s %u: %s goes off at once (SELF_WARHEAD_NOW)\n", TheGameLogic->getFrame(),
+					obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_weapon->getName().str());
+		}
 		if (target && !target->isEffectivelyDead())
 			TheWeaponStore->createAndForceFireTempWeapon(m_weapon, obj, target);
 		else
@@ -326,13 +386,19 @@ UpdateSleepTime RA3SelfProjectileUpdate::update()
 	}
 	// following its target, by up to FlightPathAdjustDistPerSecond
 	Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr;
-	if (target && !target->isEffectivelyDead() && d->m_adjustPerFrame > 0.0f)
+	// OpenCNC (rules 4, E258 12-14, SELF_ADJUST: R51-84 = R51E-19, 7D8670 / +0xB8, E2) the cap the data's value as it is (ra3SelfAdjustOn), not
+	// x 5 / 15. GGC_RA3_SELF_ADJUST_OLD=1: ours of before
+	const Real ra3Cap = ra3SelfAdjustOn(d) ? d->m_ra3AdjustRaw : d->m_adjustPerFrame;
+	if (target && !target->isEffectivelyDead() && ra3Cap > 0.0f)
 	{
 		const Real dx = target->getPosition()->x - m_to.x, dy = target->getPosition()->y - m_to.y;
 		const Real moved = sqrtf(dx * dx + dy * dy);
 		if (moved > 0.01f)
 		{
-			const Real f = moved > d->m_adjustPerFrame ? d->m_adjustPerFrame / moved : 1.0f;
+			const Real f = moved > ra3Cap ? ra3Cap / moved : 1.0f;	// (E258, SELF_ADJUST)
+			if (logFlight() && ra3Cap != d->m_adjustPerFrame && moved > (ra3Cap < d->m_adjustPerFrame ? ra3Cap : d->m_adjustPerFrame))
+				fprintf(stderr, "[ra3ability] frame %u %s %u: its end follows %.2f (the cap %.2f, ours before %.2f: SELF_ADJUST)\n",
+					TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), moved * f, ra3Cap, d->m_adjustPerFrame);
 			m_to.x += dx * f;
 			m_to.y += dy * f;
 			m_to.z = surfaceAt(m_to.x, m_to.y);
@@ -362,6 +428,10 @@ UpdateSleepTime RA3SelfProjectileUpdate::update()
 	pos.x = u * u * u * p[0].x + 3 * u * u * t * p[1].x + 3 * u * t * t * p[2].x + t * t * t * p[3].x;
 	pos.y = u * u * u * p[0].y + 3 * u * u * t * p[1].y + 3 * u * t * t * p[2].y + t * t * t * p[3].y;
 	pos.z = u * u * u * p[0].z + 3 * u * u * t * p[1].z + 3 * u * t * t * p[2].z + t * t * t * p[3].z;
+	// OpenCNC (rules 4, E258 12-14, under SHOCK_ARC) this frame's step: its nose for ra3FlightAxis
+	m_ra3Step.x = pos.x - obj->getPosition()->x;
+	m_ra3Step.y = pos.y - obj->getPosition()->y;
+	m_ra3Step.z = pos.z - obj->getPosition()->z;
 	// facing the way it flies
 	const Real fx = pos.x - obj->getPosition()->x, fy = pos.y - obj->getPosition()->y;
 	if (fx * fx + fy * fy > 0.0001f)

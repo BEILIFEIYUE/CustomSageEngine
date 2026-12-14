@@ -57,6 +57,7 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::HitScope)
 #include "GameLogic/Module/RA3ScatterUpdate.h"
+#include "GameLogic/Module/RA3SelfProjectileUpdate.h"	// (rules 4, E258 12-14, under SHOCK_ARC) RA3SelfProjectileUpdate::ra3FlightAxis
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3AIData.h"	// (E132 12-01, NBM-5 / NUG-7) the incoming and taken damage the computer's powers read
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -763,6 +764,17 @@ struct RA3VictimCentreScope
 	~RA3VictimCentreScope() { s_ra3VictimCentreSet = FALSE; }
 };
 
+/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SHOCK_QUERY: R51-68 = R51C-68-3, 7BEEF0 puts the target's place at the record's +8,
+/// 7BEF50 queries about it by kind 3, E2; R51-44 = R51D-9: kind 3 = 994770, the 3-D distance less the candidate's bounding sphere, E2) the
+/// next forEachVictim about where it hit by the SPHERE test (ra3BlastReaches 3), whatever NUGGET_TESTTYPE's way; taken once as
+/// RA3VictimTestScope's
+struct RA3VictimQueryScope
+{
+	explicit RA3VictimQueryScope(Bool on) : m_on(on) { if (on) s_ra3VictimTestType = 3; }
+	~RA3VictimQueryScope() { if (m_on) s_ra3VictimTestType = -1; }
+	const Bool m_on;
+};
+
 /// (IDA round 29 C 29.3.1, E1 dm29.c 297-550, the distance table CB85E0 = bridge20.c 21685-21823) 9970F0's five ways, by
 /// the nugget's PartitionFilterTestType (+4): whether a blast of radius r at `at` reaches the victim
 static Bool ra3BlastReaches(Int testType, const Object *victim, const Coord3D &at, Real r)
@@ -1045,6 +1057,9 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	// on its shooter): the search about it, SEARCH_MARGIN further in 2D, each victim by its centre's 3-D distance from it (CENTER_3D, below);
 	// the place handed on to the callback is still where it hit. STAND-IN: the measure (7BEF50's query type 3, E0: f4923's 1038, 79.0 from
 	// the King Oni, not thrown, its blast's 80 reached by the DamageNugget's spheres)
+	// (E258 12-14: R51-44 = R51D-9, CB85E0, E2: 7BEF50's kind 3 = the 3-D distance less the candidate's bounding sphere; R51-68 = R51C-68-3,
+	// 79C240, E2: the query is about the target, the shooter's circle its centre's 3-D distance: this centre is SHOCK_QUERY's =1 way only,
+	// its new way hands the SPHERE test about where it hit and the shooter's circle to the effect, ShockEffect::apply)
 	const Bool ra3AtCentre = ra3Centred && radius > 0.0f && !atSelf
 		&& (ra3CentreAt.x != pos->x || ra3CentreAt.y != pos->y || ra3CentreAt.z != pos->z);
 	const Coord3D *const ra3SearchAt = ra3AtCentre ? &ra3CentreAt : pos;
@@ -1667,6 +1682,47 @@ static Bool ra3ShockCentreOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_CENTRE_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
+/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SHOCK_QUERY: R51-68) under SHOCK_CENTRE's new way, GGC_RA3_SHOCK_QUERY_OLD=1: the
+/// victims about the shooter alone, as SHOCK_CENTRE before
+static Bool ra3ShockQueryOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_QUERY_OLD");
+	return ra3ShockCentreOn() && !(old != nullptr && old[0] == '1');
+}
+/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 under SHOCK_ARC: R51-61) SHOCK_ARC's new way, GGC_RA3_SHOCK_ARC_AXIS_OLD=1: on the
+/// hit, the 2-D facing, as SHOCK_ARC before
+static Bool ra3ShockArcAxisOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_AXIS_OLD");
+	return ra3ShockArcOn() && !(old != nullptr && old[0] == '1');
+}
+/// (E258) GGC_RA3_SHOCK_CENTRE_LOG=1: SHOCK_QUERY's shooter circle too (prints only, an existing name)
+static Bool ra3ShockCentreLog()
+{
+	static const Bool on = getenv("GGC_RA3_SHOCK_CENTRE_LOG") != nullptr && getenv("GGC_RA3_SHOCK_CENTRE_LOG")[0] == '1';
+	return on;
+}
+/// OpenCNC (rules 4, E258 12-14, under SHOCK_ARC: R51-61 = R51E-97, 7BEF50 with the axis 0 takes the +4 object's matrix column 0, E1 (cp27 /
+/// phy44, r50_result_D-cont R50-43); the data: JapanFinalSquadronAircraft's BezierProjectile ORIENT_TO_FLIGHT_PATH, E2) source's 3-D X axis
+/// (unit length): a ProjectileSelf flyer that orients to its flight its last step's way (its nose: the Final Squadron's dive, nose down;
+/// RA3SelfProjectileUpdate::ra3FlightAxis), else its matrix's X column. STAND-IN: the nose taken as the last step's way (the original's
+/// matrix along its curve, the setter E0)
+static Bool ra3SourceXAxis(const Object *source, Coord3D &axis)
+{
+	if (source == nullptr)
+		return FALSE;
+	if (RA3SelfProjectileUpdate::ra3FlightAxis(source, axis))
+		return TRUE;
+	const Vector3 x = source->getTransformMatrix()->Get_X_Vector();
+	const Real l2 = x.X * x.X + x.Y * x.Y + x.Z * x.Z;
+	if (l2 <= 1e-8f)
+		return FALSE;
+	const Real l = sqrtf(l2);
+	axis.x = x.X / l;
+	axis.y = x.Y / l;
+	axis.z = x.Z / l;
+	return TRUE;
+}
 /// (E145 12-04) GGC_RA3_EFFECTS=2: each throw's numbers too (prints only)
 static Bool ra3ShockLog()
 {
@@ -1775,6 +1831,9 @@ public:
 	/// Arc (ours before: the whole arc about the shooter's facing): Arc 0.99 of a turn or more, the victim on the hit point (1e-4), or
 	/// dot(the axis, the hit -> the victim) >= cos(Arc); ArcInverted the other way. STAND-IN: the shooter is forEachVictim's source
 	/// (the record's +24 source: a warhead's projectile, E0)
+	/// (E258 12-14: R51-61 = R51E-96 / -97, 7B0420 fills +4 with the producer, 0 for the Final Squadron's planes, then the Bezier module's
+	/// launcher, a ProjectileSelf flyer itself, E2 + E1; R51TE-9, the kamikaze's +4 the plane, 10 / 10, E3: our source, the plane, the
+	/// original's; made final for it, the comment only; another warhead's source still E0)
 	Bool ra3ArcTakes(const Object *victim, const Object *source, const Coord3D *at) const
 	{
 		const Real arc = m_arc * PI / 180.0f;
@@ -1792,7 +1851,17 @@ public:
 			uz = at->z - source->getPosition()->z;
 			u2 = ux * ux + uy * uy + uz * uz;
 		}
-		if (u2 <= 1e-8f)
+		// OpenCNC (rules 4, E258 12-14, SHOCK_ARC_AXIS under SHOCK_ARC: R51-61, E1) on the hit: the source's 3-D X axis (ra3SourceXAxis), not
+		// its 2-D facing. GGC_RA3_SHOCK_ARC_AXIS_OLD=1: the 2-D facing, as before
+		Coord3D ra3Axis;
+		if (u2 <= 1e-8f && ra3ShockArcAxisOn() && ra3SourceXAxis(source, ra3Axis))
+		{
+			ux = ra3Axis.x;
+			uy = ra3Axis.y;
+			uz = ra3Axis.z;
+			u2 = 1.0f;
+		}
+		else if (u2 <= 1e-8f)
 		{
 			const Coord3D *f = source != nullptr ? source->getUnitDirectionVector2D() : victim->getUnitDirectionVector2D();
 			ux = f->x;
@@ -1870,7 +1939,20 @@ public:
 		// GGC_RA3_SHOCK_CENTRE_OLD=1: about where it hit, as before
 		const Object *ra3Shooter = ra3ShockCentreOn() && !hit.isProjectileDetonation && hit.victimID != INVALID_ID
 			? TheGameLogic->findObjectByID(hit.sourceID) : nullptr;
-		const RA3VictimCentreScope ra3Centre(ra3Shooter != nullptr && !ra3Shooter->isKindOf(KINDOF_PROJECTILE) ? ra3Shooter->getPosition() : nullptr);
+		// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SHOCK_QUERY: R51-68 = R51C-68-3, E2: 790F30 leaves +8 0, 7BEEF0 puts the target's
+		// place there and 7BEF50 queries about it (kind 3, ShockWaveRadius), each candidate then through 79C240: its centre within
+		// ShockWaveRadius of the record's +0xC projectile, else its +4 shooter, in 3-D (79C29D-79C2CA); t50e K's E3 = the two circles' meet,
+		// the overview's section 6) the victims about where it hit by SPHERE (RA3VictimQueryScope), each then within the radius of the
+		// shooter's centre in 3-D (the callback): E244-D1's "about the shooter" made the two circles, E244-D2's CENTER_3D (the shooter's
+		// circle) final. STAND-IN: kind 3's dz with the geometry's +0x20 as our sphere's centre (R51-44, its name E0); the shooter's place as
+		// it is now (790F30's +4 the shooter itself). GGC_RA3_SHOCK_QUERY_OLD=1: about the shooter alone, as SHOCK_CENTRE before
+		const Bool ra3Query = ra3Shooter != nullptr && !ra3Shooter->isKindOf(KINDOF_PROJECTILE) && ra3ShockQueryOn();
+		const RA3VictimCentreScope ra3Centre(!ra3Query && ra3Shooter != nullptr && !ra3Shooter->isKindOf(KINDOF_PROJECTILE) ? ra3Shooter->getPosition() : nullptr);
+		const RA3VictimQueryScope ra3QueryScope(ra3Query);
+		Coord3D ra3ShooterAt;
+		ra3ShooterAt.zero();
+		if (ra3Query)
+			ra3ShooterAt = *ra3Shooter->getPosition();
 		forEachVictim(hit, m_radius, m_filter, ra3ArcOn ? 360.0f : m_arc, ra3ArcOn ? FALSE : m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID, const Coord3D *pos)
 		{
@@ -1881,6 +1963,18 @@ public:
 				if (play->rec == RA3FixedVictim::REC_THROW)
 					ra3ThrowRecorded(victim, *play);
 				return;
+			}
+			// OpenCNC (rules 4, E258 12-14, SHOCK_QUERY: 79C240, E2) within ShockWaveRadius of the shooter's centre in 3-D, or not taken
+			if (ra3Query)
+			{
+				const Real qx = victim->getPosition()->x - ra3ShooterAt.x, qy = victim->getPosition()->y - ra3ShooterAt.y;
+				const Real qz = victim->getPosition()->z - ra3ShooterAt.z;
+				const Bool ra3Out = qx * qx + qy * qy + qz * qz > m_radius * m_radius;
+				if (ra3ShockCentreLog())
+					fprintf(stderr, "[shockcentre] f%u %s %u: %.1f from its shooter: %s (SHOCK_QUERY)\n", TheGameLogic->getFrame(),
+						victim->getTemplate()->getName().str(), (unsigned)victim->getID(), sqrtf(qx * qx + qy * qy + qz * qz), ra3Out ? "out" : "in");
+				if (ra3Out)
+					return;
 			}
 			if (ra3ArcOn && !ra3ArcTakes(victim, source, pos))	// (rules 4, E154 12-05, B4: NUG-11; 7BEF50)
 				return;

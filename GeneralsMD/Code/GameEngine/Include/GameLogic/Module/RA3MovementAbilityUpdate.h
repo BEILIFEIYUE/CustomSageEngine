@@ -85,12 +85,21 @@ public:
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
 
 	virtual UpdateSleepTime update() override;
+	/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 RAM_COLLIDE_FIRE: WP16, R51-68 = R51C-68-1 / -2, 7C8940 the MovementSpecialPower's
+	/// collide interface, E2) a contact the partition reports between obj and other (PartitionContactList::processContactList, both ways):
+	/// obj's ram, if armed for contacts (its target a unit, the new way), takes it (ra3Contact); nothing while no ram is armed
+	static void ra3OnContact(Object *obj, Object *other);
+	/// (E258, RAM_COLLIDE_FIRE) a Red Alert 3 game of rules 4, GGC_RA3_RAM_COLLIDE_FIRE_OLD not 1
+	static Bool ra3RamCollideFireOn();
 
 private:
 	enum State { STATE_IDLE, STATE_MOVING, STATE_BUSY };
 
 	void apply( Bool on );
 	void endMovement();
+	void ra3Contact(Object *other);	///< (rules 4, E258 12-14, RAM_COLLIDE_FIRE) a contact with other while it rams
+	void ra3Arm(Bool on);	///< (E258) armed for contacts or not (counted in s_ra3Rams)
+	static Int s_ra3Rams;	///< (E258) the rams armed for contacts now (0: the partition's contacts not looked at)
 
 	Int m_state;
 	ObjectID m_target;
@@ -98,4 +107,7 @@ private:
 	UnsignedInt m_stateEnd;     ///< frame the movement or the busy time ends
 	UnsignedInt m_nextOrder;    ///< (targeted) from this frame, if it stands still it is blocked
 	Bool m_ordered;             ///< (targeted) told where to go
+	Bool m_ra3Counted = FALSE;	///< (rules 4, E258 12-14, RAM_COLLIDE_FIRE) armed for contacts (saved, version 2)
+	Bool m_ra3Fire = FALSE;	///< (E258) its one shot still to come (the module's +0x7E)
+	Int m_ra3Hits = 0;	///< (E258) its contacts with its target so far (the module's +0x80)
 };
