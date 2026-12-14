@@ -1235,6 +1235,10 @@ UpdateSleepTime ProductionUpdate::update()
 							// MC 152 -> cmd 10). It still moves out: a timed HELD does not stop moving (Object::isMobile,
 							// AIUpdateInterface::isDoingGroundMovement with MC JUST_BUILT: the release list, STAND-IN).
 							// COMING_OUT_OF_FACTORY (152, the draw's) not set: we have none. GGC_RA3_JUSTBUILT_HELD_OLD=1: none
+							// (E255 12-13, the fourth cycle's no. 5: EXIT_HELD_CLEAR; R51-88, r51_result_C-cont, R51C-88-2, E2 + E3: 7BB3F4 sets it,
+							// 7BB613 calls the exit interface straight after, whose 7B6A00 clears it at 7B6FF7 before the exit path's command: the
+							// original's HELD lasts no frame, only MC 266 JUST_BUILT its n) cleared by the exit below (QueueProductionExitUpdate::
+							// exitObjectViaDoor) in this frame; the release list then meets none. GGC_RA3_EXIT_HELD_CLEAR_OLD=1: n frames, as before
 							if( ra3JustBuiltHeldOn() )
 							{
 								const Int held = (Int)( newObj->getTemplate()->getRA3JustBuiltTime() * 15.0f );

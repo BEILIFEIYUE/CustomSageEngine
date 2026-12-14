@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 雅典娜走着开盾、出厂 HELD 当帧清（E255 PTL，施工次序第四轮 5 号；R51-86、R51-88，用户 12-13 试玩第 4 / 7 条）：走着开盾下一帧就停、落盾后接着走原目的地；矿车 / 鬼王出厂不再被 HELD 拦 45 / 22 帧
+- **起因**：用户 12-13 试玩第 4 条"移动中开盾仍能边走边开"、第 7 条"往集结点走时下不了令"。第 51 轮 C 篇：原版 AI 每帧走路 7DCFD0（7DD01F–7DD061，E2）见状态 51 IMMOBILE 就本帧不走、52 / 53 只许转向，86 的更新挂着移动、落盾不碰 AI → 走着开盾 = 下一帧停、落盾后接着走；我们 doLocomotor 只认 KINDOF_IMMOBILE（R51-86）。出厂的 JustBuiltTime HELD 原版置上当帧就被出口模块 7B6A00 清掉（7BB3F4 → 7BB613 → 7B6FF7，E2；t25g 同帧 cmd 10，E3），我们拦 45 / 22 帧（R51-88）。"途中下令"按静态原版也是 93 期间存、走完才执行，和用户说法相反 → 不施工，等 test29 R-1213-7。
+- **改动**（规则 4，3 个开关，=1 同 HEAD；4 个文件 +90 −4（替换 4 行注释，deleted.txt 已核）；不加模块、无新内存池类（793）、存档不变、不碰头文件）：
+  - GGC_RA3_MOVER_IMMOBILE_OLD：doLocomotor 在 KindOf IMMOBILE 之后看红警状态 51 → 本帧不走（ra3MoverImmobileHolds）；移动态照挂（RA3FsmTable ra3Immobile），解除后接着走原路。子开关 GGC_RA3_MOVER_IMMOBILE_ROTATE_OLD：52 IMMOBILE_ALLOW_ROTATE 运动器目标不是转向时也不走（=1 只看 51）。53 PAUSING = 我们 RA3Push 的暂停，不进门。
+  - GGC_RA3_EXIT_HELD_CLEAR_OLD：QueueProductionExitUpdate 出口在算集结点、下出口路命令之前清 DISABLED_HELD（不对"EXPANSION_UNIT 不空闲"那支），MC JUST_BUILT 照旧；DRWP7 放行表留作旧做法。
+  - 只改注释（第 51 轮转正）：E235-D4"消息 51 不发"（727370 对 51 空操作，E2）、SHIELD_IMMOBILE 门的说法（R47B-10 订正：717410 读 KindOf 4）、护盾球心 / 半径律（R51TA-10 / -11、R51-33）、STRAFE_NOIDLE（R51-59：所有"停"都经 721AD0）、出厂 HELD（R51-88）。只打印：GGC_RA3_MOVER_IMMOBILE_LOG=1（[moverimmobile]）；GGC_RA3_EXIT_LOG 多一行"HELD cleared"。
+- **STAND-IN**：挡住那帧完全不步进、速度留着（原版不步进时物理滑多远 E0，E255-D1）；挡住且运动器目标为 NONE 时（精炼厂卸货的 52）照旧清 RA3Mover 的 h0（778800 那件），否则矿车出精炼厂摆头（e255pk1 miner_h0 40 行红；原版 t35d 1922 直开，E3；原版谁清 E0，E255-D8）。开盾时客户端禁止光标那一半没动（E0，E255-D2，等 R-E235-1）。
+- **原版怪处**：JustBuiltTime 的 HELD 白置（置上当帧清），照原版清。
+- **新场景**：athena_shield_move（走着开盾：21–320 不动、321 后接着走、700 到原目的地；b2 对照）、exit_held_clear（矿车带集结点出厂，HELD 一帧都没有、JUST_BUILT 45 帧；t 320 下的令出口路走完后执行、800 帧到命令点，=1 下令被 AIGroup 跳过、不去；SCNMD5 12b074e2ee39abb8358b15fce0ad15ce）。
+- **库期望**：justbuilt_held 314 / 355 按 GGC_RA3_EXIT_HELD_CLEAR_OLD 拆（代批：新做法出厂帧就没有 HELD）。
+- **标定** e255pk2（HEAD 74395ff6d + 本包，h e251fg1；e255pk1 揪出 miner_h0 摆头、已修）：规则 3 g3 128 局全同；将军 5 个回放、m2n / m3n / m3b 全同；ax 531 d：CRC 变 3（shield_immobile、toggle_flow：51；attrmod_zero：恐怖机器人定身 52），0 条新红；g4 d：CRC 变 3（aiemergency、pf_survey3、pf_survey5），无新红；新场景五档全绿。
+- **冒烟** e255pg1（HEAD 74395ff6d + 本包，h e251fg1）：规则 3 g3 128 全同；将军回放和 m2n / m3n / m3b 0 差；o = h；ax 531：CRC 变 3 个（attrmod_zero、shield_immobile、toggle_flow），无新红，justbuilt_held 拆行绿；g4 128：CRC 变 3 个（aiemergency、pf_survey3、pf_survey5），无新红；ai 21：变 6、br 13：变 3，只记录；新场景 athena_shield_move、exit_held_clear d / o 全绿；加载日志无新错误。
+- **诊断 ③**（不提交）：diag/e255/diag（途中下令存没存、到点交没交回；航母 EMP 打友军后谁记着友军）e255dg1（D2_result.md）：途中下令 93 存、到集结点交回执行（同静态原版）；HELD 期间的令被 AIGroup 吞（本包修）；航母技能 96 写进 AI 的目标出来不清 → 对友军空放无人机（并进 6 号 E256）。
+- **留下**：E255-D1..D8（见 DEFERRED）；IDA 题 E255-IDA-1..3（不步进的物理滑行、界面对 51 / 52 的光标、7B6A00 清和拼集结点的先后）；录像 R-E235-1、R-1213-7（必录）、R-1213-10（可选）。
+
 ### 红警 3 · 开火：出弹不查射程（E251 FNR，施工次序第四轮 1 号；R51-06 / 08 / 12 / 20 / 50、R51B-17）：射程外的那一发照打、不再"空扣弹"；临时武器瞄脚下；炮塔的"正在开火"只在开火那几帧；攻击物体全程挂"正在攻击"；交战中 AI 每 16 帧醒一次
 - **起因**：第 51 轮（r51_result_B 2 / 4 / 16、B-续 8、D 13）：原版出弹（7AD5F0 → 79BDE0 → 790D80）从不查射程，射程只在立门闩时查，弹数只在真出弹时减（E2）；我们每一发都按将军的量法再查一次射程，查不过就"空枪"却照样扣弹、换弹、点亮 14。另外四项：临时武器原版瞄受害者脚下（R51-12）、将军 AI 攻击态多点亮 14（R51-08）、攻击物体不挂 ATTACKING（R51-20）、ENGAGED 期间原版最多睡 16 帧（R51-50，E228-D3）。
 - **施工前计数**（R51B-17，只打印的诊断构建 e251fd1，656 个运行 CRC 全 = e249zg1）：d 档全库射程不过 202 次；真正的空枪 99 次在 17 个场景——锤子的压碎武器 30（射程 0）、幻影坦克光束节点 32、双刃机炮 28（目标刚走出射程）、场景 fire 命令 4、其余武器槽 5；特例已放行 103 次（前摇 24、BlindFire 14、FINISHATTACK 1、本就不查的 64）；引爆 0。

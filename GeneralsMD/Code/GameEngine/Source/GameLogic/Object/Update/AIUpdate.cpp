@@ -4498,6 +4498,41 @@ void AIUpdateInterface::ra3MoverNewPath(Path *path)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: MOVER_IMMOBILE; R51-86, r51_result_C-cont2, R51C-86-3, E2: 7DCFD0, the AI's
+	move each frame (AI vt+0x3D0), 7DD01F-7DD061 after its KindOf 4 test: status 51 IMMOBILE -> 1, no move; 52 IMMOBILE_ALLOW_ROTATE (53
+	PAUSING the same) -> 1 unless the locomotor's goal (AI+0x224) is 3, the angle) TRUE: doLocomotor does not move obj this frame: a Red
+	Alert 3 game of rules 4 with GGC_RA3_MOVER_IMMOBILE_OLD not 1, obj with Red Alert 3's status 51, or with 52 and its goal not an angle
+	(turning: m_locomotorGoalType ANGLE; GGC_RA3_MOVER_IMMOBILE_ROTATE_OLD=1: 52 not looked at). 53 PAUSING is our RA3Push's pause
+	(RA3Push::beforeStep: no path step), not looked at here. GGC_RA3_MOVER_IMMOBILE_LOG=1: [moverimmobile] each frame it holds one
+	(prints only) */
+static Bool ra3MoverImmobileHolds(const Object *obj, Bool turning)
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVER_IMMOBILE_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	static const Int immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
+	static const Int allowRotate = RA3WeaponStatuses::statusIndex("IMMOBILE_ALLOW_ROTATE");
+	Int held = 0;
+	if (immobile >= 0 && RA3WeaponStatuses::isOn(obj, immobile))
+		held = 51;
+	else if (!turning && allowRotate >= 0 && RA3WeaponStatuses::isOn(obj, allowRotate))
+	{
+		const char *rotateOld = GGC_LOGIC_ENV("GGC_RA3_MOVER_IMMOBILE_ROTATE_OLD");
+		if (!(rotateOld != nullptr && rotateOld[0] == '1'))
+			held = 52;
+	}
+	if (held == 0)
+		return FALSE;
+	static const Bool log = getenv("GGC_RA3_MOVER_IMMOBILE_LOG") != nullptr && getenv("GGC_RA3_MOVER_IMMOBILE_LOG")[0] == '1';
+	if (log)
+		fprintf(stderr, "[moverimmobile] f%u %u %s: status %d, no move this frame\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), (int)held);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 DECLARE_PERF_TIMER(doLocomotor)
 /**
  * Compute drive forces
@@ -4508,6 +4543,23 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 
 	if (getObject()->isKindOf(KINDOF_IMMOBILE))
 		return UPDATE_SLEEP_FOREVER;
+
+	// OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: MOVER_IMMOBILE; R51-86, 7DCFD0 7DD01F-7DD061, E2) Red Alert 3's status 51
+	// IMMOBILE (52 IMMOBILE_ALLOW_ROTATE unless turning): no move this frame (ra3MoverImmobileHolds); the move under way is kept (86
+	// holds while immobile, RA3FsmTable ra3Immobile: the original's 813800), so an Athena whose shield goes up on the move stops from the
+	// next frame and drives on to its goal once the shield is down (R51C-86-4; the playtest of 12-13 item 4). STAND-IN: no step at all
+	// this frame, its speed kept for the next (how far the original's physics carries a unit its mover does not step: E0, round 52).
+	// GGC_RA3_MOVER_IMMOBILE_OLD=1: moved, as before. (E255 phase B, e255pk1: miner_h0, E3 ours) held with no goal (a miner unloading at a
+	// refinery, 52): the h0 drop locoUpdate_maintainCurrentPosition made each frame (778800, E197 MOVER_H0_CLEAR) still made, else the
+	// facing its path's first node took before the dock lasts into the next path and the miner swings out of the refinery (-69 -53 -45,
+	// the original's 1922 in t35d drives straight, E3). STAND-IN: which of the original's steps drops Loc64 0x2000 while 7DCFD0 holds a
+	// docked miner is E0 (E255-D8)
+	if (ra3MoverImmobileHolds(getObject(), m_locomotorGoalType == ANGLE))
+	{
+		if (m_locomotorGoalType == NONE && m_ra3Mover != nullptr && RA3Mover::h0ClearOn(getObject()))
+			m_ra3Mover->ra3H0Drop();
+		return UPDATE_SLEEP_NONE;
+	}
 
 	chooseGoodLocomotorFromCurrentSet();
 
@@ -4808,6 +4860,9 @@ void AIUpdateInterface::setLocomotorGoalNone()
 /// OpenCNC (rules 4, E148 12-04, GOA-1 release list) the factory's HELD (a new unit's JustBuiltTime: timed, with MC JUST_BUILT, not
 /// contained) is not "held" for moving: the original's units move out through it (R44A-13 / R45B-7 E3). GGC_RA3_JUSTBUILT_HELD_OLD=1:
 /// as before
+/// (E255 12-13, the fourth cycle's no. 5: EXIT_HELD_CLEAR; R51-88, r51_result_C-cont, E2 + E3: 7BB3F4 sets the HELD, 7B6A00 clears it at
+/// 7B6FF7 in the same call, before the exit path's command) with GGC_RA3_EXIT_HELD_CLEAR_OLD unset the exit clears it in its frame
+/// (QueueProductionExitUpdate::exitObjectViaDoor) and this list meets no factory HELD: kept as that switch's old way
 static Bool ra3TimedHeldMoves( const Object *obj )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");

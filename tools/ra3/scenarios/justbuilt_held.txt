@@ -3,6 +3,9 @@
 # Rules 4: a Soviet ore collector out of a war factory has MC JUST_BUILT and HELD for 45 frames from its exit, and moves out all the
 # same (the release list); GGC_RA3_JUSTBUILT_HELD_OLD=1 (the HEAD): neither. Its exit frame here X = 312 (cal a1: HELD +37 at 320);
 # HELD till 357.
+# (E255 12-13, EXIT_HELD_CLEAR: R51-88, r51_result_C-cont, E2 + E3) with GGC_RA3_EXIT_HELD_CLEAR_OLD unset the exit clears that HELD in its
+# own frame, as the original's 7B6A00 (7B6FF7, before the exit path's command): no HELD from 312 on, MC JUST_BUILT its 45 frames all the
+# same; the lines above read the set alone (7BB3F4) and missed the clear. =1: the HEAD's (HELD till 357), the ifr4old lines.
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 timebase: 15
 players: 1
@@ -18,9 +21,11 @@ messages: on
 313: measure m
 every 2: report m
 314: expect m outside
-314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m disabled HELD
+314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD ifr4old GGC_RA3_EXIT_HELD_CLEAR_OLD expect m disabled HELD
+314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD ifr4new GGC_RA3_EXIT_HELD_CLEAR_OLD expect m enabled HELD   # (E255: cleared at its exit, 312)
 314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m condition JUST_BUILT
-355: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m disabled HELD
+355: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD ifr4old GGC_RA3_EXIT_HELD_CLEAR_OLD expect m disabled HELD
+355: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD ifr4new GGC_RA3_EXIT_HELD_CLEAR_OLD expect m enabled HELD   # (E255)
 359: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m enabled HELD
 359: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m nocondition JUST_BUILT
 314: ifr4old GGC_RA3_JUSTBUILT_HELD_OLD expect m enabled HELD

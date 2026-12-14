@@ -216,9 +216,13 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 	// OpenCNC (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6; 78A050 / 73ED50, E2: 78A0B5 `or [obj+84h],
 	// 80000h`, 73ED87 `and [obj+84h], 0FFF7FFFFh`, the analysis session's check) up: Red Alert 3's status 51 IMMOBILE on, written in
 	// whatever the data's Status lists; down (its end, taken down, deleted): off, whoever else set it (73ED87 clears the bit as it is).
-	// Our move gates read it (RA3FsmTable ra3Immobile: 86's enter fails, its update does not move; AIStates ra3MoveBlocked; CommandXlat
-	// ra3SelectionDugIn's cursor). STAND-IN: the message 51 (Object_onMessage(obj, 51, on)) to its modules not sent: what the AI does
-	// with a move under way is E0 (R51-C6). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
+	// Our move gates read it (RA3FsmTable ra3Immobile: 86's enter fails, its update holds the move: 8136B0 / 813800; AIStates
+	// ra3MoveBlocked: 817C90 / 8084B0; AIUpdate doLocomotor: no step while it is on, 7DCFD0, E255 MOVER_IMMOBILE; CommandXlat
+	// ra3SelectionDugIn's cursor: test10's status 52 taken for 51 too, E0). (E255 12-13, the fourth cycle's no. 5: R51-86, R51C-86-1 /
+	// -2, r51_result_C-cont2, E2: 727370's jump table has a branch for the messages 2 / 90 / 122 / 190 only, and the command gate 717410
+	// reads KindOf 4, not status 51; R47B-10's "717410 drops it for IMMOBILE" was the KindOf) the message 51 not sent: the original's goes
+	// to nothing, so ours is the same: no longer a STAND-IN (the comment only). A move under way: held from the next frame, on after it
+	// is down (R51C-86-4: doLocomotor's gate). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
 	if (ra3ShieldImmobileOn())
 		RA3WeaponStatuses::set(obj, "IMMOBILE", on);
 }
@@ -399,7 +403,10 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 	(getRadius), a step that starts inside not caught (6F5930's case not read); used by the falling bombs only (DumbProjectileBehavior) */
 // (E249 12-13, the third cycle's group 2 no. 20 L9: t50a s = r50_t50a_result_B R50TB-21, E3: the shield on in its frame; 1379, inside
 // the sphere as it went up, not caught, 1380-1384 caught) a step that starts inside not caught: the original's, no longer a STAND-IN
-// (the comment only); the middle and the radius still are (the radius' rule E0)
+// (the comment only); (E255 12-13, the fourth cycle's no. 5: R51-33 / R51TA-10 / R51TA-11, r51_result_C, r51_trace_a s, E2 + E3: t51a's
+// Athena 1376 stood still, the fit takes only its own z 210; R = 50 + 150 x (2000 - taken) / 2000) the middle (the owner's position, the
+// Athena's data has no PositionOffset) and the radius' rule (getRadius' ra3AbsorbOn way) are the original's too: no longer STAND-INs (the
+// comment only; the falling bombs' sweep here is BOMB-9's ra3SweepShot's stand-in all the same)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit)
 {

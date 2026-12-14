@@ -1,0 +1,42 @@
+# exit_held_clear (rules 4, E255 12-13, the fourth cycle's no. 5 "the 12-13 playtest's logic", GGC_RA3_EXIT_HELD_CLEAR_OLD, under
+# GGC_RA3_JUSTBUILT_HELD_OLD's new way; the playtest of 12-13 item 7's first half; diag/e255). The original (R51-88 = r51_result_C-cont,
+# R51C-88-1 / -2: 7BA770 sets the JustBuiltTime's HELD at 7BB3F4 and calls the exit interface straight after (7BB613 -> 7B6A00), which
+# clears it at 7B6FF7 before the exit path's command, E2; t25g: cmd 10 in the HELD's own frame, E3): the HELD lasts no frame; only MC 266
+# JUST_BUILT keeps its n frames. A Soviet ore collector (JustBuiltTime 3 s: 45 frames) out of a war factory, with a rally point: new: no
+# HELD from its first frame, JUST_BUILT its 45 frames all the same, its exit path to the rally point (status 93 IS_LEAVING_FACTORY on its
+# way) as before. GGC_RA3_EXIT_HELD_CLEAR_OLD=1 (as before): HELD its 45 frames (justbuilt_held's). Its exit frame here 312 (justbuilt_held's
+# set-up; the rally point given before it is made). (E255 phase B, the coordinator 12-13 after diag/e255 D2: e255dg1 rm_d, E3) a move given at
+# t 320, inside the HEAD's HELD: the HEAD's AIGroup::groupMoveToPosition skips a HELD member ("don't bother telling the occupants to move"),
+# so the order is lost and the collector never goes there; new: no HELD, the order kept while status 93 is on and run at the exit path's
+# end (the rally point), so it is there by 800.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Soviet
+messages: on
+0: anchor at 1520 1980
+0: money 20000
+0: spawn sw me SovietWarFactory at 1100 1720 facing 0
+0: spawn p1 me SovietPowerPlant at 1215 1934 facing 90
+0: spawn p2 me SovietPowerPlant at 1215 2234 facing 90
+2: sw rally at 1400 1500
+2: sw produce SovietMiner 1
+313: find m SovietMiner near sw 0 0
+313: measure m
+every 2: report m
+314: expect m outside
+every 1: within 314 358 ifr4new GGC_RA3_EXIT_HELD_CLEAR_OLD expect m enabled HELD
+314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD ifr4old GGC_RA3_EXIT_HELD_CLEAR_OLD expect m disabled HELD
+355: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD ifr4old GGC_RA3_EXIT_HELD_CLEAR_OLD expect m disabled HELD
+359: expect m enabled HELD
+314: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m condition JUST_BUILT
+355: ifr4new GGC_RA3_JUSTBUILT_HELD_OLD expect m condition JUST_BUILT
+359: expect m nocondition JUST_BUILT
+314: ifr4new GGC_RA3_LEAVING93_OLD expect m status IS_LEAVING_FACTORY
+# it moves out either way (the release list before; no HELD now)
+322: expect m moved > 0
+400: expect m moved > 40
+320: m move at 1500 2000
+800: ifr4new GGC_RA3_EXIT_HELD_CLEAR_OLD expect m distance at 1500 2000 < 40
+800: ifr4old GGC_RA3_EXIT_HELD_CLEAR_OLD expect m distance at 1500 2000 > 100
+810: quit

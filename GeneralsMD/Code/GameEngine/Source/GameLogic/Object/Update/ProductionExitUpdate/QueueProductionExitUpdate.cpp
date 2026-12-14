@@ -65,6 +65,12 @@ static Bool ra3ExpansionGateOn()
 {
 	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV("GGC_RA3_EXIT_EXPANSION_GATE_OLD") );
 }
+/// OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: EXIT_HELD_CLEAR; R51-88) the factory's HELD cleared in the exit, unless
+/// GGC_RA3_EXIT_HELD_CLEAR_OLD=1
+static Bool ra3ExitHeldClearOn()
+{
+	return Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV("GGC_RA3_EXIT_HELD_CLEAR_OLD") );
+}
 /// (MR-1 a) the natural rally point pushed out 40 (70C690) and the exit snapped as 691500, unless GGC_RA3_RALLY_OFFSET40_OLD=1
 static Bool ra3RallyOffset40On()
 {
@@ -217,6 +223,20 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 		exitPath.push_back(tmp);
 
 		AIUpdateInterface  *ai = newObj->getAIUpdateInterface();
+		// OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: EXIT_HELD_CLEAR; R51-88, r51_result_C-cont, R51C-88-2, E2: 7B6A00's
+		// 7B6FC5-7B6FF7, its exit data's byte +0x2D (no Red Alert 3 data writes it) 0 -> 745A50(obj, 3), before 74AB50's exit path command
+		// at 7B7062; t25g, E3: cmd 10 in the HELD's own frame) the HELD ProductionUpdate set for a JustBuiltTime in this call (the ore
+		// collectors, the King Oni) off now, before the exit path and its command; not for the EXPANSION_UNIT left without a command
+		// (7B6F9D-7B6FBF skips both: ra3ExitPathHeld). MC JUST_BUILT keeps its n frames. The original's HELD lasts no frame (the playtest of
+		// 12-13 item 7's first half; what it does with an order on the way is another matter: status 93). GGC_RA3_EXIT_HELD_CLEAR_OLD=1:
+		// kept its n frames, as before
+		if (ra3ExitHeldClearOn() && newObj->isDisabledByType(DISABLED_HELD) && !(ai != nullptr && ra3ExitPathHeld(newObj, ai)))
+		{
+			newObj->clearDisabled(DISABLED_HELD);
+			if (getenv("GGC_RA3_EXIT_LOG") != nullptr)	// (a log, not a logic switch)
+				fprintf(stderr, "[exit] f%u %u %s: HELD cleared at its exit (EXIT_HELD_CLEAR)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+					(unsigned)newObj->getID(), newObj->getTemplate()->getName().str());
+		}
 		if (m_rallyPointExists)
 		{
 			tmp = m_rallyPoint;

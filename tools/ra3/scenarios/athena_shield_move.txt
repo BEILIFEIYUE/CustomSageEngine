@@ -1,0 +1,38 @@
+# athena_shield_move (rules 4, E255 12-13, the fourth cycle's no. 5 "the 12-13 playtest's logic", GGC_RA3_MOVER_IMMOBILE_OLD; the playtest
+# of 12-13 item 4; diag/e255). The original (R51-86 = r51_result_C-cont2, R51C-86-3 / -4: 7DCFD0 7DD01F-7DD061, E2; 813800 and 73ED50,
+# E2 + E1): the AI's move each frame does not move a unit with status 51 IMMOBILE; the move state (86) holds the move, and the shield's
+# end touches no AI: an Athena whose shield goes up on the move stops from the next frame and, the shield down, drives on to the goal it
+# had, with no new order. Ours before (E235-D4, e235pk2): it drove on to its goal with its shield up.
+#  a2 drives east (a move at 5 to 600 east of it); its shield goes up at 20 (IMMOBILE on; shield_immobile's calibration: up 301 frames,
+#  so off at 321). New: from 21 to 320 it does not move (measured from 20; STAND-IN: no step at all, the original's braking E0); from 321
+#  it moves again (80 by 345, e255pk2) and is at its old goal by 700 (10 off it, e255pk2: no step at all while held, 0.0).
+#  GGC_RA3_MOVER_IMMOBILE_OLD=1 (as before): it drives on with its shield up (more than
+#  100 by 120: e235pk2's 330) and is at its goal long before the shield is down.
+#  b2, the reference: the same move without a shield, at its goal by 300 (the way is clear).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as
+# shield_immobile.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn a2 me AlliedAntiStructureVehicle near start -420 -350 facing 0
+0: spawn b2 me AlliedAntiStructureVehicle near start -420 -150 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+5: a2 move near start 180 -350
+5: b2 move near start 180 -150
+every 5: report a2 b2
+every 1: within 18 24 report a2
+every 1: within 318 326 report a2
+19: expect a2 nostatus IMMOBILE
+19: expect a2 moving
+20: a2 ability RA3_SpecialPower_ToggleShieldSphere
+20: measure a2
+20: ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD expect a2 status IMMOBILE
+every 1: within 21 320 ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD ifr4new GGC_RA3_MOVER_IMMOBILE_OLD expect a2 displacement < 0.1
+120: ifr4old GGC_RA3_MOVER_IMMOBILE_OLD expect a2 displacement > 100
+320: ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD expect a2 status IMMOBILE
+321: expect a2 nostatus IMMOBILE
+345: ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD ifr4new GGC_RA3_MOVER_IMMOBILE_OLD expect a2 displacement > 50
+300: expect b2 distance near start 180 -150 < 30
+700: expect a2 distance near start 180 -350 < 30
+700: expect a2 still
+710: quit
