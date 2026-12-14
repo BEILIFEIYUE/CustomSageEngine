@@ -1,0 +1,41 @@
+# weapon_cache (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE; diag/e253/dl/s_e253.py; GGC_RA3_WEAPON_CACHE_OLD; R47B-14 = R47-12
+# Q1: 78B830 makes a slot's entry only when it is not made, those made kept with their state (a set switched back to its old weapons takes
+# them as they were), E1; R51C-72-2: 78B830 skips the entries made, E2; R51-82: 6F8B20 finds the slot's weapon by its template, E2; E240-D1:
+# a weapon unchanged across the change keeps its lost target). The original: the Multigunner IFV's ground launcher (clip 3, reload 0.5 s)
+# fired part of a clip, then a Peacekeeper in (the shotgun), then out: the launcher comes back with the rounds it had. Ours =1 (the HEAD's):
+# a new launcher at each change, full (and KEEP_RELOAD's next shot from the shotgun when they share a slot).
+# ifv attacks e1 from 20; pk enters at T_IN (after the launcher's second shot: one round left) and leaves at T_OUT; the launcher's shots
+# after the switch back: new: its one round, then its reload; =1: a full clip (three before its reload).
+# The calibration's placeholders: T_IN / T_OUT (the frames: pk's entry after the launcher's second shot of a clip, its exit at once after
+# the shotgun set is in): 30 / 90 (e253wk2: the sets change at logic 44 and 93); ifv's shots by 300: 38 both ways (the clip's head
+# moves the shots, not their count: CRC d != c); the process lines below are the test.
+# The process (rule 11-3): GGC_RA3_WEAPON_CACHE_LOG=1's [wcache] "parked RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher (slot 0,
+# rounds 2" as the shotgun comes in (logic 44) and "kept in its slot ... (slot 0, rounds 2" as it goes (93), in d; none in o / c.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without
+# graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ifv me AlliedAntiAirVehicleTech1 near start -400 -150 facing 0
+0: spawn pk me AlliedAntiInfantryInfantry near ifv -60 0 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near ifv 130 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: e1 stop
+every 5: report ifv pk e1
+6: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
+19: measure ifv vs e1
+20: ifv attack e1
+30: pk enter ifv
+90: expect ifv weapon RA3_AAAVT1_ShotgunWeapon
+90: pk exit
+90: measure ifv report
+# back to the launcher: its own rounds (new) / a new full one (=1)
+90: ifr4new GGC_RA3_WEAPON_CACHE_OLD expect ifv ammo <= 3
+300: expect ifv passengers = 0
+300: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
+300: expect ifv noweapon RA3_AAAVT1_ShotgunWeapon
+300: ifr4new GGC_RA3_WEAPON_CACHE_OLD expect ifv shots = 38
+300: ifr4old GGC_RA3_WEAPON_CACHE_OLD expect ifv shots = 38
+300: expect e1 healthpct < 100
+301: quit

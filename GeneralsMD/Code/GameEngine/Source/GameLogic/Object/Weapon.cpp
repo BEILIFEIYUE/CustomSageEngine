@@ -61,6 +61,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Module/RA3MagneticEffectUpdate.h"    // OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: ra3StickyOn)
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -252,6 +253,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3CapableOfFollowingWaypoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FollowsWaypoints) },
 	{ "RA3ChaseWeapon",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },	// OpenCNC (round 25 B: +304)
 	{ "RA3InstantLoadClip",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3InstantLoadClip) },	// OpenCNC (E145 12-04, WPN-3: +319)
+	{ "RA3SyncAmmoOnActivate", INI::parseBool, nullptr, offsetof(WeaponTemplate, m_ra3SyncAmmo) },    // OpenCNC (E253 12-14, SYNC_AMMO: Flags bit 1)
 	{ "RA3CanFireWhileMoving",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3CanFireWhileMoving) },	// OpenCNC (E145 12-04, WPN-1: +298)
 	{ "RA3ReAcquireDetail",	INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3ReAcquire) },	// OpenCNC (E145 12-04, WPN-2: +180)
 	{ "RA3RangeBonusMinHeight",	INI::parseReal,	nullptr,	offsetof(WeaponTemplate, m_ra3RangeBonusMinHeight) },
@@ -3764,22 +3766,111 @@ void Weapon::ra3EnterAfterFire(const Object *owner)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 BIRTH_RELOAD_ALL: R51-02 = R51A-8, E2 + E3): Weapon.h
+/*static*/ Bool Weapon::ra3BirthReloadAllOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BIRTH_RELOAD_ALL_OLD");
+	return ra3InstantClipOn() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3BirthReloads(const WeaponTemplate *t, const Object *obj)
+{
+	// (TEST-ONLY: a scenario's "loadclips", ra3SetScenarioLoadedClips: its units ready from their making, as before)
+	if (t == nullptr || obj == nullptr || s_ra3ScenarioLoadedClips || !ra3InstantClipOn() ||
+		OpenCNCRules::ruleSetOf(obj) != OpenCNCRules::RULESET_RA3 || t->isRA3InstantLoadClip() || t->getClipSize() <= 0)
+		return FALSE;
+	// (725830 reads neither AutoReloadsClip nor the aircraft, E2) GGC_RA3_BIRTH_RELOAD_ALL_OLD=1: the HEAD's STAND-IN (E145, WP17: a weapon
+	// not reloading by itself, NONE / RETURN_TO_BASE, and an aircraft's full and ready at once, for our aircraft went home for a weapon
+	// reloading: getRemainingAmmo 0; ra3ReadsClipRounds now)
+	if (ra3BirthReloadAllOn())
+		return TRUE;
+	return t->getAutoReloadsClip() && !obj->isKindOf(KINDOF_AIRCRAFT);
+}
+
+/*static*/ Bool Weapon::ra3ReadsClipRounds(const Object *owner)
+{
+	return owner != nullptr && ra3BirthReloadAllOn() && OpenCNCRules::ruleSetOf(owner) == OpenCNCRules::RULESET_RA3;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 SYNC_AMMO: R51-82 = R51E-14 / -15, 75A210 75A2D3-75A357, E2): Weapon.h
+/*static*/ Bool Weapon::ra3SyncAmmoOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SYNC_AMMO_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void Weapon::ra3SyncAmmoFrom(const Object *owner, const Weapon &before)
+{
+	const Int clip = m_template->getClipSize();
+	if (clip <= 0)
+		return;    // (no clip: 75A210 divides by it; the data's two have 9 and 3)
+	// (75A2D3-75A350: fild the old +0x1C, fdivr by the new clip +0x70, clamped to [0, 1], mulss, cvttss2si: min(before's, clip) for every
+	// count, checked in single precision, E2; written when it differs, 75A350)
+	const UnsignedInt n = before.m_ammoInClip < (UnsignedInt)clip ? before.m_ammoInClip : (UnsignedInt)clip;
+	static const Bool s_log = getenv("GGC_RA3_WEAPON_CACHE_LOG") != nullptr && getenv("GGC_RA3_WEAPON_CACHE_LOG")[0] == '1';
+	if (s_log && owner != nullptr)
+		fprintf(stderr, "[wcache] f%u %u %s: synced %s from %s: rounds %u -> %u (clip %d)\n", TheGameLogic->getFrame(), (unsigned)owner->getID(),
+			owner->getTemplate()->getName().str(), getName().str(), before.getName().str(), m_ammoInClip, n, clip);
+	if (n != m_ammoInClip)
+		m_ammoInClip = n;    // (0: out of ammo once its timer is over, getStatus; a RETURN_TO_BASE one rearms at its pad)
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE: R47B-14, E1 + E2): Weapon.h
+/*static*/ Bool Weapon::ra3WeaponCacheOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_CACHE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Bool Weapon::ra3WeaponCacheFor(const Object *obj)
+{
+	return obj != nullptr && ra3WeaponCacheOn() && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON: R51-72, E2): Weapon.h
+/*static*/ Bool Weapon::ra3MagnetMarkWeaponOn()
+{
+	if (!RA3MagneticEffectUpdate::ra3StickyOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_MARK_WEAPON_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+void Weapon::ra3XferMark(Xfer *xfer)
+{
+	xfer->xferObjectID(&m_ra3MarkTo);
+	xfer->xferUnsignedInt(&m_ra3MarkFrame);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, E2): Weapon.h
+/*static*/ Bool Weapon::ra3InterleavePickAfterOn()
+{
+	if (!ra3InterleavePickOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INTERLEAVE_PICK_AFTER_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3) a new weapon: claude_docs/wpnpkg_1204.md, Weapon.h
 void Weapon::ra3StartNew(const Object *sourceObj)
 {
-	// (STAND-IN, E0: a weapon that does not reload by itself, AutoReloadsClip NONE / RETURN_TO_BASE (the aircraft's, rearmed on
-	// their pads), and an aircraft's (the carrier's drones), full: our jets and drones go home for one that is reloading; the
-	// original's 7BDF60 reloads it where it is; round 47's question)
+	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 BIRTH_RELOAD_ALL: R51-02 = R51A-8, 742470 -> 725830 -> 7BDF60, E2 + E3) whether it
+	// enters its Reload now: Weapon::ra3BirthReloads (with BIRTH_RELOAD_ALL on a RETURN_TO_BASE / NONE weapon and an aircraft's too: the
+	// E145 STAND-IN (WP17, E0: those full, for our jets and drones went home for one reloading) gone; round 47's question answered by R51-02)
 	// (TEST-ONLY: a scenario's "loadclips", ra3SetScenarioLoadedClips: its units ready from their making, as before)
-	if (s_ra3ScenarioLoadedClips || !ra3InstantClipOn() || OpenCNCRules::ruleSetOf(sourceObj) != OpenCNCRules::RULESET_RA3 ||
-		m_template->isRA3InstantLoadClip() || m_template->getClipSize() <= 0 || !m_template->getAutoReloadsClip() ||
-		sourceObj->isKindOf(KINDOF_AIRCRAFT))
+	if (!ra3BirthReloads(m_template, sourceObj))
 	{
 		loadAmmoNow(sourceObj);
 		return;
 	}
 	m_ammoInClip = 0;	// (6FE7FD: the clip's +0x1C 0)
 	reloadAmmo(sourceObj);	// (742470 -> 725830: ClipSize > 0, the clip not full -> state 5, its reload from now)
+	// (then 7BDF60 fills the clip at once, 7BE04E-7BE074, and it is ready R frames later: reloadWithBonus; R51A-8, E2)
 }
 
 //-------------------------------------------------------------------------------------------------

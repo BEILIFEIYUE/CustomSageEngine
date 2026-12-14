@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 武器槽（三）：出生弹数、换武器、记号 + WEAPON_CACHE（E253 WCS，施工次序第四轮 3 号；R51-02 / 31 / 72 / 82、R47B-14）：新飞机出生满弹但要等一个换弹时间、空权升级的弹数接着旧的、交错挑选挪到推一步之后、黑洞改向记号放到每把武器上、换武器组沿用建过的武器
+- **起因**：第 51 轮（r51_result_A 二、E R51-82、C R51-31 / R51-72）：原版新造武器不管是不是飞机、是不是回机场装弹的，一律进换弹（725830），换弹一开始就把弹设满（7BDF60，分析会话复核），R 帧后才能开火；飞机按弹数的判断（7251E0 / 80DDD0 / 713020 / 7A1EF0）读的是这个满弹数，所以新飞机不回家、机位上 1014 当场完成。换武器时 75A210 对带 SYNC_AMMO_ON_ACTIVATE 的新武器（只有空权升级后的世纪轰炸机炸弹、先锋导弹）把弹数设成 min(旧弹数, 新弹夹)。7AD200 先推每把武器的状态机、再交错挑选、再请求。改向记号在每把武器 +0x3C 上、存档，放开时只清指向本装甲的；就绪进入取目标时射手看不见的隐身目标算没有。78B830 换组只补建没建过的条目，建过的武器（含切回旧组）连状态沿用（R47B-14）。我们：飞机 / RTB / NONE 出生满弹不等（E145 WP17 的 STAND-IN，因为飞机读 getRemainingAmmo 换弹中是 0 会回家）；换组全部新建满弹；挑在 PreFire 步之前；记号在物体上；每次换组新建、旧的删掉。
+- **改动**（规则 4，6 个开关，=1 同 HEAD；12 个文件 +457 −28（替换 28 行）；不加模块、无新内存池类（793）；WeaponSet 存档 3 → 4，只在规则 4 且 WEAPON_CACHE 或 MAGNET_MARK_WEAPON 开时写）：
+  - GGC_RA3_BIRTH_RELOAD_ALL_OLD（INSTANT_CLIP 子开关）：RTB / NONE 武器和飞机的武器出生也"满弹 + 等换弹"（Weapon::ra3BirthReloads，开关单位出生补签同条件）；飞机四处按弹数的判断改读弹夹实数（7251E0 weaponNeedsReload、80DDD0 weaponNotFull、7A1EF0 ra3AmmoShort、713020 / 1014）；盘旋喷气机求攻击路径不再先判"在射程内"（786C80，E1：换弹中飞过目标的新飞机绕回再攻，标定发现）。
+  - GGC_RA3_SYNC_AMMO_OLD：导入器补导 Flags 位 1（RA3SyncAmmoOnActivate）；换组时这种武器取同槽前一把的弹数、封顶自己弹夹：满弹世纪轰炸机升空权后 6 / 9。
+  - GGC_RA3_INTERLEAVE_PICK_AFTER_OLD（INTERLEAVE_PICK 子开关）：PreFire 步之后从同一个"记着的那把"重挑一次（第一次挑选保留给 PreFire 步用当前武器出弹）；数据下预期 0 差。
+  - GGC_RA3_MAGNET_MARK_WEAPON_OLD（MAGNET_STICKY 子开关）：记号写在当前武器、开火读开火那把、就绪清那把；放开清全部武器（含停放的）里指向本装甲的；存档。
+  - GGC_RA3_MAGNET_STEALTH_CLEAR_OLD（MAGNET_STICKY 子开关）：就绪进入时射手（有 AI、不同队）看不见的隐身目标不留记号。
+  - GGC_RA3_WEAPON_CACHE_OLD：换组时模板不变的那把原样留着，离槽的停放，新组按（槽, 模板）先同槽再别槽拿回，带着弹数、计时、换弹、记号、失靶接着走（不抄 KEEP_RELOAD）；从没建过的照旧新建满弹；交错记着的那把随存档（E240-D5）。GGC_RA3_WEAPON_CACHE_LOG=1 打 [wcache]。
+  - 注释转正：E245-D1 / E245-D5（R51-70 / 71）、槽 vt+44（R51E-12）、1020 的 93 行（R51A-7：我们也不判，0 差）。
+- **STAND-IN**：E253-D1..D8（按引擎槽拿回、没建过的不在出生建、停放的不推状态机、SYNC 的"前一把"、1014 的 RTB-only / 取整、停放的记号、隐身两函数、挑两次）。
+- **新场景**：sync_ammo、birth_reload_all、weapon_cache；SCNMD5 62ae0428deeb59e8f41fc2ba2cfc1eb5。
+- **库期望**：按 GGC_RA3_BIRTH_RELOAD_ALL_OLD 拆（代批）：kirov_first_bomb 61 / 62 / 68 / 69、fire_round_kirov 26、slots_mc_javelin 75（基洛夫出生签后移随机流）、century_line 28 / 29 + quit（轰炸机第二趟才投）。
+- **标定 / 冒烟**：标定 e253wk1 → 修盘旋喷气机路径 → e253wk2：g3 0 / 128、将军 5 + m2n / m3n / m3b 同 H3 e259ag1；库 CRC 动 70（OAXS）、新红 4 个场景全部拆行；g4 动 27、新红 0；SCNMD5 62ae0428deeb59e8f41fc2ba2cfc1eb5；最终冒烟 e253wg1（HEAD 4d78aa2fa + 本包，h e259ag1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h（fire_round_kirov / kirov_first_bomb 失败行只因拆行改号）；ax 543 动 70，kirov_first_bomb 61 / 68 转绿，fire_round_kirov 的老红行改号（kv 投弹帧 316 → 315），无新红；g4 128 动 27，无新红；ai 21 动 10、br 13 动 5，只记录；新场景 sync_ammo、birth_reload_all、weapon_cache d / o 全过；加载日志无新错误（br pf_ssmith2 只多 3 行粒子信息）。
+
 ### 红警 3 · 飞机和电脑（E259 AAC，施工次序第四轮 9 号；R51-74、R51-04、R51-01、R51-57、R51TA-14 / 15）：最后中队五架同点出发、按原版编队隔 2–3 帧到点；娜塔莎轰炸机按原版量法交目标；电脑按人格的敌人排序建表、侦察扫描按表挑地方；电脑作弊倍数对所有收入都乘；矿车货卸空那帧就去 CARRYING
 - **起因**：第 51 轮结果。t51e 最后中队十架拟合（R51-74，E3）：五架同帧同点造，起点 = 出生点 − R(θ)·o，进场点 = 点击点 + o（世界轴）再吸 20 格，第 n 步速度 = min(n/8, 1) × 13.333，所以隔 2–3 帧依次到点；我们五架同在 98 帧（E247-D6）。娜塔莎轰炸机（R51-04，E2 + E3）：7576E0 → 725950 点分支，平面距 − 外接圆 ≤ AttackRange − 10，+76 交、交后第二次武器槽更新出弹。电脑对子表（R51-01，E2）：AIEnemySortingType 五种模式、按难度取、88FE40 的分、8BD690 升序和逻辑随机消同分、8BD910 重排规则、8ADC90 从表尾往前。精炼厂（R51-57，E2 + E1）：841250 对除开局钱 / 作弊 / 脚本外所有存钱乘电脑倍数；71C8D0 货卸空当帧去 CARRYING。
 - **改动**（规则 4，5 个开关，=1 同 HEAD；11 个文件 +499 −10，库 10 个场景 +76 −32（deleted.txt 42 行已核）；不加模块、无新内存池类（793）；存档：RA3StrafeAreaUpdate 5、RA3ParabolicCurveUpdate 3、RA3AIPlayer 8，都只在规则 4 局写）：

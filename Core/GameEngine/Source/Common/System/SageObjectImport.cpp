@@ -2401,6 +2401,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// Weapon.xml's 337) a black hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 7))
 		s += "  RA3NotAttractedByMagnets = Yes\n";
+	// OpenCNC (rules 4 in use, E253 12-14, the fourth cycle's no. 3 SYNC_AMMO: R51-82 = R51E-14 / -15: Flags bit 1 SYNC_AMMO_ON_ACTIVATE, the
+	// template's +0xAC & 2, 75A210 75A2D3, E2 by the schema's order; 2 of Weapon.xml's 337, "+SYNC_AMMO_ON_ACTIVATE" on their inheritFrom's
+	// Flags: the compiled instance's word) put in its slot at a weapon set change it takes the rounds of the one before, at most its clip
+	// (WeaponSet::updateWeaponSet, GGC_RA3_SYNC_AMMO_OLD)
+	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 1))
+		s += "  RA3SyncAmmoOnActivate = Yes\n";
 	// (round 24 B 24.3.1) 836700's weapon test: the template's byte +304 (stand-in: CapableOfFollowingWaypoints)
 	if (ra3Rules && t.getBool("CapableOfFollowingWaypoints"))
 		s += "  RA3CapableOfFollowingWaypoints = Yes\n";

@@ -909,7 +909,10 @@ static Bool ra3AmmoShort( const Object *obj )
 		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		if ( w == nullptr || w->getClipSize() <= 0 )
 			continue;
-		if ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP )
+		// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: the clip's +0x1C as 80DDD0 reads it, full while it reloads, E2) the clip's rounds
+		// (Weapon::ra3ReadsClipRounds); =1: as before
+		if ( Weapon::ra3ReadsClipRounds( obj ) ? (Int)w->ra3ClipRounds() < w->getClipSize()
+			 : ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP ) )
 			return TRUE;
 	}
 	return FALSE;

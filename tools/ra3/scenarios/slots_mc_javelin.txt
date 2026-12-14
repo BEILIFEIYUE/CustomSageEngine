@@ -69,10 +69,13 @@ every 15: within 10 260 report j1 f1 v1 j2 f2
 25: ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect f2 nocondition FIRING_OR_PREATTACK_A|FIRING_OR_PREATTACK_B
 # stopped: ENGAGED kept 30 frames after its weapon is back to Ready (j2: Ready at logic f158, ENGAGED off at f188; those two lines with WEAPON_STATE_MC new too: its USING_WEAPON), then off; AIM_HIGH
 # off at the AimWeapon's next look (j1: on at logic f52, off at f157, the 7-frame looks)
+# (E253 12-14, BIRTH_RELOAD_ALL: R51A-8, E2: the three Kirovs' birth draws, the random numbers three on; e253wd4 d) j2's ENGAGED
+# off at t 182 (on through 181); the HEAD's 183 behind ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD
 150: j2 stop
 150: f2 stop
 150: j1 stop
-183: ifr4new GGC_RA3_ENGAGED_MC_OLD ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition ENGAGED
+183: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_ENGAGED_MC_OLD ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition ENGAGED
+181: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_ENGAGED_MC_OLD ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 condition ENGAGED
 190: ifr4new GGC_RA3_ENGAGED_MC_OLD ifr4new GGC_RA3_WEAPON_STATE_MC_OLD expect j2 nocondition ENGAGED
 151: ifr4new GGC_RA3_AIM_WEAPON_OLD expect j1 condition AIM_HIGH
 160: ifr4new GGC_RA3_AIM_WEAPON_OLD expect j1 nocondition AIM_HIGH

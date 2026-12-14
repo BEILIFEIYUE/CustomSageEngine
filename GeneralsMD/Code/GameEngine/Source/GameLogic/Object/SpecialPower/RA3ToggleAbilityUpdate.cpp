@@ -790,9 +790,10 @@ static Weapon *ra3TakeMade(Object *obj, const AsciiString &name, Bool taken[WEAP
 static void ra3UnmadeDraw(Object *obj, const AsciiString &name, Bool birth)
 {
 	const WeaponTemplate *t = TheWeaponStore != nullptr ? TheWeaponStore->findWeaponTemplate(name) : nullptr;
-	if (t == nullptr || t->isRA3InstantLoadClip() || t->getClipSize() <= 0 || !t->getAutoReloadsClip())
-		return;
-	if (birth && (!Weapon::ra3InstantClipOn() || OpenCNCRules::ruleSetOf(obj) != OpenCNCRules::RULESET_RA3 || obj->isKindOf(KINDOF_AIRCRAFT)))
+	// OpenCNC (rules 4, E253 12-14, BIRTH_RELOAD_ALL: R51A-8, 725830 reads neither AutoReloadsClip nor the aircraft, E2) at birth as
+	// Weapon::ra3StartNew's (Weapon::ra3BirthReloads: with it on a RETURN_TO_BASE / NONE entry's and an aircraft's draws too; =1 as before); at
+	// a switch as before (Weapon::ra3ToggleReload's: none without its own reload)
+	if (t == nullptr || (birth ? !Weapon::ra3BirthReloads(t, obj) : (t->isRA3InstantLoadClip() || t->getClipSize() <= 0 || !t->getAutoReloadsClip())))
 		return;
 	const Int frames = t->getClipReloadTimeForReload(WeaponBonus());
 	if (toggleLog())

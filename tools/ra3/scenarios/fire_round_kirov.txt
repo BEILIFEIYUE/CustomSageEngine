@@ -22,8 +22,12 @@ timebase: 15
 every 3: report kv pp
 120: measure kv vs pp
 130: kv attack pp
+# (E253 12-14, BIRTH_RELOAD_ALL: R51A-8, E2: the Kirov's birth draw, the random numbers one on; e253wd4 d) its second drop at t 270
+# (the first at 253); the HEAD's 268 behind ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD
 268: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 1   # (e192ca1: the first drop at t 268 = logic 270)
-268: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 2   # (E232: the first at logic 254, the second at 269, e232kk1)
+268: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 2   # (E232: the first at logic 254, the second at 269, e232kk1)
+268: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1
+270: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 2   # (E253: the second at t 270, e253wd4)
 268: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (E232, e232kk1 f: the first at logic 255, the second at 270)
 268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv distance at 1453.83 1983.94 < 0.05   # (e192ca1: the bomb dropped from 1453.83, 0.443 ahead: 1454.3; =1 from 1451.83)
 268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01

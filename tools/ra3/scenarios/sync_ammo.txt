@@ -1,0 +1,46 @@
+# sync_ammo (rules 4, E253 12-14, the fourth cycle's no. 3 SYNC_AMMO; diag/e253/dl/s_e253.py; GGC_RA3_SYNC_AMMO_OLD; R51-82 = R51E-14 /
+# -15: 75A210 75A2D3-75A357 reads the new weapon's Flags bit 1 SYNC_AMMO_ON_ACTIVATE, its rounds = trunc(clip x clamp(old / clip, 0, 1)) =
+# min(old rounds, its clip), E2; the data: AlliedBomberAircraftBombWeapon_AirPower (clip 9) and AlliedAntiGroundAircraftMissilePodWeapon_AirPower
+# (clip 3), Flags "+SYNC_AMMO_ON_ACTIVATE", put on by WEAPON_UPGRADED_01 = Upgrade_AlliedAirPower, E2). The original: a full Century bomber
+# (6 / 6) given Air Power has 6 / 9, not 9 / 9 (it rearms the rest at its airfield); a Vindicator 2 / 2 -> 2 / 3. Ours =1 (the HEAD's): the
+# new weapon full, 9 / 9 and 3 / 3.
+# Both ready from their making ("loadclips": their birth reload is BIRTH_RELOAD_ALL's own scenario), on the grass (spawned); Air Power to the
+# player at 10; at 30 the bomber told to attack the war factory: its run drops all it has (FORCE_EMPTY_ENTIRE_CLIP): 6 (new) / 9 (=1).
+# The process (rule 11-3): GGC_RA3_WEAPON_CACHE_LOG=1's [wcache] "synced <weapon> from <weapon>: rounds 9 -> 6 (clip 9)" for cb and
+# "3 -> 2 (clip 3)" for vi at the change in d (and in every variant but o / s); none in o / s. The two time placeholders (T_SWITCH: the change's
+# frame, the first [wcache] synced line, t = logic - 2; T_RUN_END: the run's last bomb) are the calibration's.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without
+# graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (TEST-ONLY) both ready from their making
+0: anchor at 1520 1980
+0: spawn cb me AlliedBomberAircraft near start -420 -540 facing 0
+0: spawn vi me AlliedAntiGroundAircraft near start -420 -340 facing 0
+0: spawn wf enemy SovietWarFactory near start 300 -540 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+every 10: report cb vi wf
+6: expect cb weapon RA3_AlliedBomberAircraftBombWeapon
+6: expect vi weapon RA3_AlliedAntiGroundAircraftMissilePodWeapon
+6: expect cb ammo = 6
+6: expect vi ammo = 2
+10: cb upgrade RA3_Upgrade_AlliedAirPower
+20: expect cb weapon RA3_AlliedBomberAircraftBombWeapon_AirPower
+20: expect vi weapon RA3_AlliedAntiGroundAircraftMissilePodWeapon_AirPower
+20: expect cb noweapon RA3_AlliedBomberAircraftBombWeapon
+11: expect cb weapon RA3_AlliedBomberAircraftBombWeapon_AirPower
+# new: the rounds of the one before, at most the clip (6 of 9, 2 of 3); =1: full
+20: ifr4new GGC_RA3_SYNC_AMMO_OLD expect cb ammo = 6
+20: ifr4old GGC_RA3_SYNC_AMMO_OLD expect cb ammo = 9
+20: ifr4new GGC_RA3_SYNC_AMMO_OLD expect vi ammo = 2
+20: ifr4old GGC_RA3_SYNC_AMMO_OLD expect vi ammo = 3
+29: measure cb vs wf
+30: cb attack wf
+300: ifr4new GGC_RA3_SYNC_AMMO_OLD expect cb shots = 6
+300: ifr4old GGC_RA3_SYNC_AMMO_OLD expect cb shots = 9
+600: ifr4new GGC_RA3_SYNC_AMMO_OLD expect cb shots = 6   # (one run: all it had)
+600: ifr4old GGC_RA3_SYNC_AMMO_OLD expect cb shots = 9
+600: expect wf healthpct < 100
+600: measure cb report
+601: quit

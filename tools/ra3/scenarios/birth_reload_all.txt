@@ -1,0 +1,67 @@
+# birth_reload_all (rules 4, E253 12-14, the fourth cycle's no. 3 BIRTH_RELOAD_ALL; diag/e253/dl/s_e253.py; GGC_RA3_BIRTH_RELOAD_ALL_OLD under
+# GGC_RA3_INSTANT_CLIP_OLD's new way; R51-02 = R51A-6..10: 742470 -> 725830 (ClipSize > 0 and the clip not full -> its Reload; neither
+# AutoReloadsClip nor the aircraft read) -> 7BDF60 (the clip full as the Reload starts, ready R frames later), E2, checked again by the
+# analysis session; t51b (test16-5,6): a new plane's 1014 0 frames long and its clip full the next frame, E3). The original: a new aircraft
+# is born full but fires only a reload after its making (the Vindicator's missile pods 10 s = 150 frames, the Twinblade's rockets 8 s and
+# cannon 0.5 s, the Kirov's bombs 0.8-1.0 s drawn); its tests of a weapon's rounds read the full clip (7251E0: it does not go home for a
+# weapon reloading; 80DDD0: a new plane at its pad goes 1014 -> 1011 the next frame). Ours =1 (the HEAD's, E145 WP17's STAND-IN): the
+# aircraft's and the RETURN_TO_BASE / NONE weapons full and ready at once.
+# No "loadclips" (the birth reloads are the test). vi (a Vindicator), tw (a Twinblade), kv (a Kirov) spawned on the grass and told at 1 to
+# attack; ab a Vindicator made at the airfield af (with no rally point: into 54 at its making, R51A-6), told to attack wf once it is made.
+# New: IS_RELOADING_WEAPON at 2 on vi / tw / kv, no shot before a reload after its making, vi attacking all along (not home: 7251E0 reads
+# the clip's rounds); =1: no 15, the first shots at once. ab in 1011 the frames after its making both ways (new: 1014 ends at once since
+# the readers read the full clip; without them it would stay in 1014 its whole reload).
+# The first shots (e253wk2, measured from 0): vi 150 (its pods' 150 frames) / 63 (=1), tw 67 / 66, kv 162 / 162 (its draw at birth
+# moves no shot here); ab made at t 228.
+# The process (rule 11-3): GGC_FSM_LOG=1's [fsm] lines: vi in 4:10>1>86 -> 85 -> 86 round its target till its first shot (the circling
+# jet's re-path asks no range under the switch: AIUpdate::computeAttackPath); ab 4:54>1014 -> 1011 the next frame.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without
+# graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn vi me AlliedAntiGroundAircraft near start -420 -340 facing 0
+0: spawn tw me SovietAntiGroundAircraft near start -420 -640 facing 0
+0: spawn kv me SovietBomberAircraft near start -420 -940 facing 0
+0: spawn wf enemy SovietWarFactory near start 300 -340 facing 90
+0: spawn tg enemy AlliedAntiVehicleVehicleTech1 near start 200 -640 facing 180
+0: spawn bk enemy AlliedBarracks near start -420 -1240 facing 0
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: measure vi vs wf
+0: measure tw vs tg
+0: measure kv vs bk
+1: vi attack wf
+1: tw attack tg
+1: kv attack bk
+2: af produce AlliedAntiGroundAircraft 1
+every 15: report vi tw kv wf tg bk
+# born full, reloading (new) / ready (=1)
+2: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi status IS_RELOADING_WEAPON
+2: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect tw status IS_RELOADING_WEAPON
+2: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect kv status IS_RELOADING_WEAPON
+2: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi nostatus IS_RELOADING_WEAPON
+2: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect tw nostatus IS_RELOADING_WEAPON
+# new: no shot before a reload after its making (the pods 150 frames: none by 148)
+148: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi shots = 0
+every 10: within 20 140 ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi attacking wf   # (not home for its weapon reloading: 7251E0)
+151: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi shots >= 1
+68: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect tw shots >= 1
+163: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect kv shots >= 1
+64: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi shots >= 1
+67: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect tw shots >= 1
+163: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect kv shots >= 1
+# ab made at the airfield (logic 230, t 228; e253wk2 d and o): 54 -> 1019 -> 1010 -> 1014 -> 1011, 1011 the frame after 1014 both ways (new:
+# the readers read the full clip; without them it would stay in 1014 its whole reload)
+229: find ab AlliedAntiGroundAircraft near af 0 0
+229: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect ab status IS_RELOADING_WEAPON
+229: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect ab nostatus IS_RELOADING_WEAPON
+232: expect ab fsm 4:54>1011
+260: expect ab fsm 4:54>1011
+900: expect wf healthpct < 100
+900: measure vi report
+900: measure tw report
+900: measure kv report
+901: quit

@@ -9,6 +9,10 @@
 # without graphics: -headless -noFPSLimit.
 faction: Allies Soviet
 timebase: 15
+# (E253 12-14, BIRTH_RELOAD_ALL: R51-02 = R51A-8, E2: the bomber born full but ready 15 s = 225 frames after its making; e253wd4 d) its
+# first pass at t ~150 drops nothing, it loops round (the circling jet's re-path, AIUpdate::computeAttackPath) and drops on its second:
+# t5 hurt from t 310, t1 from 322 (the fall under the drop point as before; that pass's heading also kills t3, not asserted: E0, our
+# loop's geometry). The HEAD's 280 lines and quit behind ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD
 0: anchor at 1520 1980
 0: spawn cb me AlliedBomberAircraft near start -900 0 facing 0
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near start -80 0 facing 90
@@ -25,10 +29,13 @@ every 3: report cb t1 t2 t3 t4 t5
 # going off 24 frames later (from 190 up; e169sbf, the patch BOMB-13: its test passes 24 frames later, it goes off at its next update,
 # 25 after the drop) 10 above the ground under its drop point: all five tanks hurt (each 250 or 500). =1: t3 dead
 # at t 199-201, t2 hit by its blast once (427), t1 / t4 / t5 untouched (as E167's run of the HEAD).
-280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t1 healthpct < 100
-280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t5 healthpct < 100
+280: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect t1 healthpct < 100
+330: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect t1 healthpct < 100
+280: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect t5 healthpct < 100
+330: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect t5 healthpct < 100
 280: ifr4new GGC_RA3_BOMB_FALL_OLD expect t3 alive
 280: ifr4old GGC_RA3_BOMB_FALL_OLD expect t1 healthpct = 100
 280: ifr4old GGC_RA3_BOMB_FALL_OLD expect t5 healthpct = 100
 280: ifr4old GGC_RA3_BOMB_FALL_OLD expect t3 dead
-300: quit
+300: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD quit
+331: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD quit

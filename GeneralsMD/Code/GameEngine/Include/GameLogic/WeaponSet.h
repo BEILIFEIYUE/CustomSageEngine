@@ -245,11 +245,19 @@ private:
 	Bool											m_hasPitchLimit;
 	Bool											m_hasDamageWeapon;
 	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0's remembered weapon (the slot's +24: -1 = its 5, none), the AI's current weapon
-	// to put back after the fire round and the one picked for it (-1: none). Not saved, not in the CRC (STAND-IN: WeaponSet's save is
-	// WEAPON_CACHE's, group 3)
+	// to put back after the fire round and the one picked for it (-1: none). Not in the CRC. (E253 12-14, E240-D5) the remembered one saved by
+	// version 4 (a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on; else not saved, the HEAD's STAND-IN)
 	Int m_ra3IlMem = -1;
 	Int m_ra3IlRestore = -1;
 	Int m_ra3IlPicked = -1;
+	// (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER) the remembered one as the fire round's first pick found it (-2: that pick did not run): the
+	// pick again after the PreFire step starts from it (ra3InterleaveRepick); not saved (within a round)
+	Int m_ra3IlBefore = -2;
+	// (rules 4, E253 12-14, WEAPON_CACHE: R47B-14, 78B830 / 6F8B20, E1 + E2) the weapons made for its slots and not in them now: a weapon set
+	// change parks them, kept with their state (rounds, timers, reload, mark), taken back by (slot, template) when a set has them again
+	// (ra3Reuse); deleted with the weapon set. Saved by version 4; not in the CRC
+	std::vector<Weapon *> m_ra3Cache;
+	Weapon *ra3Reuse(Weapon *old, const WeaponTemplate *t, WeaponSlotType wslot);
 
 	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
 
@@ -290,6 +298,14 @@ public:
 	void ra3InterleavePick(const Object *obj);
 	/// (E240) the AI's current weapon back after the fire round (unless something chose another meanwhile)
 	void ra3InterleaveRestore();
+	/// OpenCNC (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200 calls 78B5F0 after every weapon's machine has stepped, E2)
+	/// the pick made again after the PreFire step (Weapon::ra3PreFireStep) from the remembered weapon the round's first pick started from
+	/// (the first only puts the weapon whose PreFire is due current for that step: ours fires through the current weapon, the original's
+	/// machine fires its own). Weapon::ra3InterleavePickAfterOn
+	void ra3InterleaveRepick(const Object *obj);
+	/// OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 (79A980), R51C-72-3, E2 + E1) every weapon of its slots, the parked
+	/// ones too, whose mark names armor (its owner's id): the mark cleared
+	void ra3ClearMarks(ObjectID armor);
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);

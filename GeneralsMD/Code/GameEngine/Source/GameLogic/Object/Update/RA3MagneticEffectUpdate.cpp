@@ -209,6 +209,69 @@ Bool RA3MagneticEffectUpdate::ra3StickyOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON: R51-72 = R51C-72-1 / -2, E2; E242-D1) the mark read and written:
+	with Weapon::ra3MagnetMarkWeaponOn the unit's current weapon's own (+0x3C: 757060 writes the current one, 75A460 lets go the one entering
+	Ready, 75A5D0 reads the firing one; a weapon set change leaves each weapon's with it, WEAPON_CACHE); else the object's (RA3WeaponStatuses
+	turnedTo, the HEAD's STAND-IN) */
+//-------------------------------------------------------------------------------------------------
+static ObjectID ra3MarkGet(const Object *unit, UnsignedInt *frame)
+{
+	if (Weapon::ra3MagnetMarkWeaponOn())
+	{
+		const Weapon *w = unit != nullptr ? unit->getCurrentWeapon() : nullptr;
+		if (w == nullptr)
+		{
+			if (frame)
+				*frame = 0;
+			return INVALID_ID;
+		}
+		return w->ra3MarkTo(frame);
+	}
+	return RA3WeaponStatuses::turnedTo(unit, frame);
+}
+
+static void ra3MarkSet(Object *unit, ObjectID armor, UnsignedInt frame)
+{
+	if (Weapon::ra3MagnetMarkWeaponOn())
+	{
+		if (Weapon *w = unit != nullptr ? unit->getCurrentWeapon() : nullptr)
+			w->ra3MarkSet(armor, frame);
+		return;
+	}
+	RA3WeaponStatuses::turnedToSet(unit, armor, frame);
+}
+
+/** OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_STEALTH_CLEAR: R51-31 = R51C-31-1..3, E1; E242-D9) ra3StickyOn and
+	GGC_RA3_MAGNET_STEALTH_CLEAR_OLD not 1 */
+static Bool ra3StealthClearOn()
+{
+	if (!RA3MagneticEffectUpdate::ra3StickyOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_STEALTH_CLEAR_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/** (E253, MAGNET_STEALTH_CLEAR: 747130 -> 7185B0, R51C-31-2, E1) the shooter has an AI, the target is not on its team, and it is stealthed
+	(STEALTHED, CAN_STEALTH_FROM_PRODUCER) and not detected (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED): RA3FsmTable.cpp's
+	hiddenFromUs. STAND-IN: 6FDA80 (the shooter's own test) and 7183F0 (fired lately: seen) not made */
+static Bool ra3HiddenFromShooter(const Object *unit, const Object *target)
+{
+	if (unit == nullptr || target == nullptr || unit->getAI() == nullptr || unit->getTeam() == target->getTeam())
+		return FALSE;
+	static const Int invisibleDetected = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED");
+	static const Int detectedByFriend = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED_BY_FRIEND");
+	static const Int detected = RA3WeaponStatuses::statusIndex("DETECTED");
+	static const Int stealthed = RA3WeaponStatuses::statusIndex("STEALTHED");
+	static const Int fromProducer = RA3WeaponStatuses::statusIndex("CAN_STEALTH_FROM_PRODUCER");
+	const Int seen[] = {invisibleDetected, detectedByFriend, detected};
+	for (Int k = 0; k < 3; ++k)
+		if (seen[k] >= 0 && RA3WeaponStatuses::isOn(target, seen[k]))
+			return FALSE;
+	return (stealthed >= 0 && RA3WeaponStatuses::isOn(target, stealthed)) ||
+		   (fromProducer >= 0 && RA3WeaponStatuses::isOn(target, fromProducer));
+}
+
 DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 {
 	// (E178 12-07, SHD-18: 73D490 = 0x26) the subset test (GameLogic's rules-4 update loop): run when every disabled type is one of these
@@ -292,14 +355,14 @@ Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 		// cleared whichever armor wrote it. GGC_RA3_MAGNET_STICKY_OLD=1: only this armor's, as before
 		if (ra3StickyOn())
 		{
-			RA3WeaponStatuses::turnedToSet(unit, INVALID_ID, 0);
+			ra3MarkSet(unit, INVALID_ID, 0);    // (E253, MAGNET_MARK_WEAPON: the current weapon's, 757060's; =1 the object's)
 			return FALSE;
 		}
 		if (RA3WeaponStatuses::turnedTo(unit, nullptr) == me->getID())
 			RA3WeaponStatuses::turnedToSet(unit, INVALID_ID, 0);
 		return FALSE;
 	}
-	RA3WeaponStatuses::turnedToSet(unit, me->getID(), TheGameLogic->getFrame());
+	ra3MarkSet(unit, me->getID(), TheGameLogic->getFrame());    // (E253, MAGNET_MARK_WEAPON: the current weapon's; =1 the object's)
 	return TRUE;
 }
 
@@ -313,6 +376,13 @@ void RA3MagneticEffectUpdate::ra3Release(Object *o)
 	if (DumbProjectileBehavior *dumb = ra3Pullable(o))
 	{
 		dumb->ra3MagnetRelease();
+		return;
+	}
+	// OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 for INFANTRY / VEHICLE or not a projectile, R51C-72-3, E2 + E1)
+	// every weapon of its slots, the parked ones too, whose mark names this armor's owner (the others' kept); =1: the object's, below
+	if (Weapon::ra3MagnetMarkWeaponOn())
+	{
+		o->ra3ClearWeaponMarks(getObject()->getID());
 		return;
 	}
 	if (RA3WeaponStatuses::turnedTo(o, nullptr) == getObject()->getID())
@@ -330,7 +400,7 @@ Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
 	// GGC_RA3_MAGNET_STICKY_OLD=1: this frame or the last, while it is on
 	if (ra3StickyOn())
 	{
-		const ObjectID marked = RA3WeaponStatuses::turnedTo(unit, nullptr);
+		const ObjectID marked = ra3MarkGet(unit, nullptr);    // (E253, MAGNET_MARK_WEAPON: the firing weapon's, 75A5D0's; =1 the object's)
 		return marked != INVALID_ID ? TheGameLogic->findObjectByID(marked) : nullptr;
 	}
 	UnsignedInt frame = 0;
@@ -356,13 +426,16 @@ Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
 	entry) or this shot begun after T (its PreFire's start, or the shot itself: the weapon rested in Ready from T). STAND-IN: the mark is
 	the object's (RA3WeaponStatuses turnedTo), read at the current weapon's shots, not the weapon's own +0x3C. GGC_RA3_MAGNET_STICKY_LOG=1:
 	a [magnetsticky] line at each entry found (prints only) */
+// (E253 12-14, MAGNET_MARK_WEAPON) with it on the mark is the weapon's own (ra3MarkGet / ra3MarkSet: the one entering Ready, our current one
+// at its shot): the STAND-IN above gone; GGC_RA3_MAGNET_MARK_WEAPON_OLD=1 as above. (E253, MAGNET_STEALTH_CLEAR) the target read as 747130
+// reads it (ra3HiddenFromShooter)
 //-------------------------------------------------------------------------------------------------
 void RA3MagneticEffectUpdate::ra3StickyReadyCheck(Object *unit, const Object *target)
 {
 	if (!unit || !ra3StickyOn())
 		return;
 	UnsignedInt markedAt = 0;
-	const ObjectID marked = RA3WeaponStatuses::turnedTo(unit, &markedAt);
+	const ObjectID marked = ra3MarkGet(unit, &markedAt);    // (E253, MAGNET_MARK_WEAPON: the weapon's; =1 the object's)
 	const Weapon *w = unit->getCurrentWeapon();
 	if (marked == INVALID_ID || !w)
 		return;
@@ -376,14 +449,23 @@ void RA3MagneticEffectUpdate::ra3StickyReadyCheck(Object *unit, const Object *ta
 	const Bool fullClip = w->getClipSize() > 0 && (Int)w->ra3ShownAmmo(now) == w->getClipSize();
 	if (!fullClip && begun <= ready)
 		return;
-	const Bool keep = RA3WeaponStatuses::isOn(unit, "MAGNETIZED") || (target && RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE"));
+	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_STEALTH_CLEAR: R51-31 = R51C-31-1..3, 75A460 reads its target through 747130,
+	// none when the shooter has an AI and the target is stealthed and not detected (7185B0), E1: the Conscript at the Guardian in a Mirage
+	// field let go each clip, t50a) such a target keeps no mark: the mark goes unless the unit is MAGNETIZED. GGC_RA3_MAGNET_STEALTH_CLEAR_OLD=1:
+	// the target as it is, as before
+	const Bool ra3Hidden = target != nullptr && ra3StealthClearOn() && ra3HiddenFromShooter(unit, target);
+	const Object *ra3Seen = ra3Hidden ? nullptr : target;
+	const Bool keep = RA3WeaponStatuses::isOn(unit, "MAGNETIZED") || (ra3Seen && RA3WeaponStatuses::isOn(ra3Seen, "IN_SHIELD_SPHERE"));
+	if (ra3Hidden && getenv("GGC_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("GGC_RA3_MAGNET_STICKY_LOG")[0] == '1')
+		fprintf(stderr, "[magnetsticky] f%u %u %s: the target %u hidden from it (747130 none)\n", now, (unsigned)unit->getID(),
+			unit->getTemplate()->getName().str(), (unsigned)target->getID());
 	static const Bool s_log = getenv("GGC_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("GGC_RA3_MAGNET_STICKY_LOG")[0] == '1';
 	if (s_log)
 		fprintf(stderr, "[magnetsticky] f%u %u %s %s: Ready entered at f%u (%s; marked f%u -> %u): %s\n", now, (unsigned)unit->getID(),
 			unit->getTemplate()->getName().str(), w->getName().str(), ready, fullClip ? "its Reload over" : "rested", markedAt, (unsigned)marked,
 			keep ? "kept (MAGNETIZED / the target IN_SHIELD_SPHERE)" : "let go");
 	if (!keep)
-		RA3WeaponStatuses::turnedToSet(unit, INVALID_ID, 0);
+		ra3MarkSet(unit, INVALID_ID, 0);    // (E253, MAGNET_MARK_WEAPON: the weapon's; =1 the object's)
 }
 
 void RA3MagneticEffectUpdate::ra3ReleaseAll()

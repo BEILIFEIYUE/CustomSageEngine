@@ -1846,7 +1846,10 @@ public:
 			if (w == nullptr)
 				continue;
 
-			Int remaining = w->getRemainingAmmo();
+			// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 713020 reads +0x1C, full while it reloads, R51A-9, E2; t51b: a new plane's 1014 0 frames
+			// long, E3) the clip's rounds (Weapon::ra3ReadsClipRounds); =1: as before. STAND-IN: 713020's RETURN_TO_BASE weapons only and its
+			// rounding not made (R51A-9 / -10)
+			Int remaining = Weapon::ra3ReadsClipRounds(jet) ? (Int)w->ra3ClipRounds() : (Int)w->getRemainingAmmo();
 			Int clipSize = w->getClipSize();
 			Int rt = w->getClipReloadTime(jet);
 			if (clipSize > 0)
@@ -1893,7 +1896,8 @@ public:
 			else
 				w->setClipPercentFull((Real)(m_reloadTime - (doneFrame - now)) / m_reloadTime, false);
 
-			if (w->getRemainingAmmo() != w->getClipSize())
+			// (E253, BIRTH_RELOAD_ALL) the clip's rounds as above; =1: as before
+			if ((Weapon::ra3ReadsClipRounds(jet) ? (Int)w->ra3ClipRounds() : (Int)w->getRemainingAmmo()) != w->getClipSize())
 				allDone = false;
 		}
 

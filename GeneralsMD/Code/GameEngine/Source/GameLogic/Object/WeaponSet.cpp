@@ -256,6 +256,10 @@ WeaponSet::~WeaponSet()
 {
 	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
 		deleteInstance(m_weapons[i]);
+	// (rules 4, E253 12-14, WEAPON_CACHE) the parked ones
+	for (Weapon *w : m_ra3Cache)
+		deleteInstance(w);
+	m_ra3Cache.clear();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -281,7 +285,12 @@ void WeaponSet::xfer( Xfer *xfer )
 #if RETAIL_COMPATIBLE_XFER_SAVE
 	const XferVersion currentVersion = 1;
 #else
-	const XferVersion currentVersion = 3;
+	XferVersion currentVersion = 3;
+	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE / MAGNET_MARK_WEAPON) version 4: and the interleaved slot's remembered
+	// weapon (E240-D5), each weapon's mark (7911D0 saves +0x3C, R51C-72-1, E2), the parked weapons (template, slot, the weapon, its mark);
+	// written only in a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on (the others write 3, as before)
+	if (xfer->getXferMode() != XFER_CRC && (Weapon::ra3WeaponCacheOn() || Weapon::ra3MagnetMarkWeaponOn()))
+		currentVersion = 4;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -370,6 +379,44 @@ void WeaponSet::xfer( Xfer *xfer )
 	{
 		m_totalDamageTypeMask.xfer(xfer);// BitSet has built in xfer
 	}
+
+	// OpenCNC (rules 4, E253 12-14, version 4) see the version's note
+	if (version >= 4)
+	{
+		xfer->xferInt(&m_ra3IlMem);
+		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			if (m_weapons[i] != nullptr)
+				m_weapons[i]->ra3XferMark(xfer);
+		UnsignedShort parked = (UnsignedShort)m_ra3Cache.size();
+		xfer->xferUnsignedShort(&parked);
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			for (Weapon *w : m_ra3Cache)
+				deleteInstance(w);
+			m_ra3Cache.clear();
+		}
+		for (UnsignedShort k = 0; k < parked; ++k)
+		{
+			AsciiString name;
+			WeaponSlotType wslot = PRIMARY_WEAPON;
+			if (xfer->getXferMode() != XFER_LOAD)
+			{
+				name = m_ra3Cache[k]->getTemplate()->getName();
+				wslot = m_ra3Cache[k]->getWeaponSlot();
+			}
+			xfer->xferAsciiString(&name);
+			xfer->xferUser(&wslot, sizeof(wslot));
+			if (xfer->getXferMode() == XFER_LOAD)
+			{
+				const WeaponTemplate *wt = TheWeaponStore->findWeaponTemplate(name);
+				if (wt == nullptr)
+					throw INI_INVALID_DATA;
+				m_ra3Cache.push_back(TheWeaponStore->allocateNewWeapon(wt, wslot));
+			}
+			xfer->xferSnapshot(m_ra3Cache[k]);
+			m_ra3Cache[k]->ra3XferMark(xfer);
+		}
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -378,6 +425,41 @@ void WeaponSet::xfer( Xfer *xfer )
 void WeaponSet::loadPostProcess()
 {
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, WEAPON_CACHE) GGC_RA3_WEAPON_CACHE_LOG=1: [wcache] a line for each weapon kept in its slot, taken back or
+/// parked (prints only)
+static void ra3CacheNote(const Object *obj, const Weapon *w, const char *what)
+{
+	static const Bool s_log = getenv("GGC_RA3_WEAPON_CACHE_LOG") != nullptr && getenv("GGC_RA3_WEAPON_CACHE_LOG")[0] == '1';
+	if (s_log && obj != nullptr && w != nullptr)
+		fprintf(stderr, "[wcache] f%u %u %s: %s %s (slot %d, rounds %u, next shot %u)\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), what, w->getName().str(), (int)w->getWeaponSlot(), w->ra3ClipRounds(),
+			w->getPossibleNextShotFrame());
+}
+
+/// (E253, WEAPON_CACHE: 6F8B20 finds the slot's weapon by its template, R51-82, E2; 78B830 makes only the entries not made, R51C-72-2, E2) the
+/// weapon a set's engine slot wslot of template t takes back: the slot's own (old) of that template; else a parked one of that template in
+/// that slot, else in another (its slot made wslot: STAND-IN for the original's (slot, entry), which our engine slots do not keep: the
+/// importer numbers a combination's weapons in order); out of the parked ones. None: nullptr
+Weapon *WeaponSet::ra3Reuse(Weapon *old, const WeaponTemplate *t, WeaponSlotType wslot)
+{
+	if (t == nullptr)
+		return nullptr;
+	if (old != nullptr && old->getTemplate() == t)
+		return old;
+	for (Int pass = 0; pass < 2; ++pass)
+		for (size_t k = 0; k < m_ra3Cache.size(); ++k)
+		{
+			Weapon *w = m_ra3Cache[k];
+			if (w->getTemplate() != t || (pass == 0 && w->getWeaponSlot() != wslot))
+				continue;
+			m_ra3Cache.erase(m_ra3Cache.begin() + k);
+			w->ra3SetSlot(wslot);
+			return w;
+		}
+	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -418,6 +500,17 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 				m_weapons[k]->ra3GetSetCache(ra3SetKind, ra3SetID, ra3SetPos);
 				break;
 			}
+		// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE: R47B-14 = R47-12 Q1, 78B830, E1; R51C-72-2 / R51-82, E2) the
+		// weapons leaving their slots (another template there now, or none) parked first, so that any slot of the new set finds them
+		// (ra3Reuse); the old weapons never deleted. GGC_RA3_WEAPON_CACHE_OLD=1: none parked, all new below, the old ones deleted, as before
+		const Bool ra3Cache = Weapon::ra3WeaponCacheFor(obj);
+		if (ra3Cache)
+			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+				if (m_weapons[k] != nullptr && m_weapons[k]->getTemplate() != set->getNth((WeaponSlotType)k))
+				{
+					m_ra3Cache.push_back(m_weapons[k]);
+					ra3CacheNote(obj, m_weapons[k], "parked");
+				}
 		for (Int i = WEAPONSLOT_COUNT - 1; i >= PRIMARY_WEAPON ; --i)
 		{
 			Weapon *old = m_weapons[i];
@@ -425,7 +518,11 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 
 			if (set->getNth((WeaponSlotType)i))
 			{
-				m_weapons[i] = TheWeaponStore->allocateNewWeapon(set->getNth((WeaponSlotType)i), (WeaponSlotType)i);
+				// OpenCNC (rules 4, E253 12-14, WEAPON_CACHE) the weapon kept from before: the slot's own of the same template (no change for
+				// it: the original's +0x94 stays), else a parked one (ra3Reuse); none: a new one as before. A kept one goes on as it was (its
+				// rounds, timers, reload, mark, lost target: E240-D1), no KEEP_RELOAD from the one before
+				Weapon *ra3Kept = ra3Cache ? ra3Reuse(old, set->getNth((WeaponSlotType)i), (WeaponSlotType)i) : nullptr;
+				m_weapons[i] = ra3Kept != nullptr ? ra3Kept : TheWeaponStore->allocateNewWeapon(set->getNth((WeaponSlotType)i), (WeaponSlotType)i);
 				m_weapons[i]->ra3PutSetCache(ra3SetKind, ra3SetID, ra3SetPos);	// OpenCNC (rules 4, E222 12-12, 10'-b R50-28 (2)) the slot's cache
 				// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; claude_docs/wpnpkg_1204.md) the weapons of a Red Alert 3
 				// object made with it (its first weapon set) start empty and reload first, unless InstantLoadClipOnActivate or without a
@@ -435,15 +532,29 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 				// the switch: RA3ToggleAbilityUpdate::ra3ReloadAll). GGC_RA3_INSTANT_CLIP_OLD=1: all full, as before. (BHR-1, the calibrations wpc1 / wpc2) with the toggles' reload
 				// (GGC_RA3_TOGGLE_RELOAD_OLD unset) a weapon without a clip takes no reload from the one before: it never reloads
 				// in the original (the Guardian's painter fires at once, test26 W-3-2, not after its cannon's reload)
-				const Bool ra3GoesOn = keepReload && !(Weapon::ra3ToggleReloadOn() && set->getNth((WeaponSlotType)i)->getClipSize() <= 0) &&
+				// (E253 12-14, WEAPON_CACHE) the STAND-IN above: "kept per slot and ordering ... keeping their state after" made (ra3Kept);
+				// "made empty when first needed" stays one: a weapon never made before is made now, full (the original's made with its unit,
+				// 79B860, its first reload long over: the same but for its birth draw and a change within that reload: E228-D4)
+				const Bool ra3GoesOn = ra3Kept == nullptr && keepReload &&
+					!(Weapon::ra3ToggleReloadOn() && set->getNth((WeaponSlotType)i)->getClipSize() <= 0) &&
 					old && before->getRA3Group((WeaponSlotType)i) >= 0 &&
 					before->getRA3Group((WeaponSlotType)i) == set->getRA3Group((WeaponSlotType)i);
-				if (ra3GoesOn || before != nullptr || !Weapon::ra3InstantClipOn())
+				if (ra3Kept != nullptr)
+					ra3CacheNote(obj, ra3Kept, ra3Kept == old ? "kept in its slot" : "taken back");
+				else if (ra3GoesOn || before != nullptr || !Weapon::ra3InstantClipOn())
 					m_weapons[i]->loadAmmoNow(obj);	// start 'em all with full clips.
 				else
 					m_weapons[i]->ra3StartNew(obj);
 				if (ra3GoesOn)
 					m_weapons[i]->transferNextShotStatsFrom(*old);
+				// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 SYNC_AMMO: R51-82 = R51E-14 / -15, 75A210 as the slot's weapon changes,
+				// E2) a weapon put in the slot (new or kept) whose template has SYNC_AMMO_ON_ACTIVATE takes the rounds of the one before in its
+				// slot (its RA3 group), at most its clip (Weapon::ra3SyncAmmoFrom: the Century bomber 6 / 6 -> 6 / 9 with Air Power).
+				// GGC_RA3_SYNC_AMMO_OLD=1: its rounds as made (a new one full), as before
+				if (old != nullptr && m_weapons[i] != old && before != nullptr && Weapon::ra3SyncAmmoOn() &&
+					set->getNth((WeaponSlotType)i)->isRA3SyncAmmoOnActivate() &&
+					before->getRA3Group((WeaponSlotType)i) == set->getRA3Group((WeaponSlotType)i))
+					m_weapons[i]->ra3SyncAmmoFrom(obj, *old);
 				m_filledWeaponSlotMask |= (1 << i);
 				m_totalAntiMask |= m_weapons[i]->getAntiMask();
 				m_totalDamageTypeMask.set(m_weapons[i]->getDamageType());
@@ -457,7 +568,9 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 				// "normal" weapons. (srj)
 				// m_curWeapon = (WeaponSlotType)i;
 			}
-			deleteInstance(old);
+			// (E253, WEAPON_CACHE) parked above or kept in its slot, not deleted; =1: deleted, as before
+			if (!ra3Cache)
+				deleteInstance(old);
 		}
 		m_curWeaponTemplateSet = set;
 		//DEBUG_LOG(("WeaponSet::updateWeaponSet -- changed curweapon to %s",getCurWeapon()->getName().str()));
@@ -763,6 +876,8 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 					v = minRange - dist;
 				else if (dist > maxRange)
 					v = dist - maxRange;
+				// (E253 12-14, comments only: R51-71 = r51_result_C, 79BC7D-79BCAB, "jb" skipped = new <= best takes it, E2) a tie to the later
+				// one: the original's (E245-D5: the Hammer's leeched weapon first)
 				take = best[bucket] < 0 || v <= score[bucket];
 				break;
 			}
@@ -796,11 +911,17 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 	those on the current weapon's turret (or none); FIRST_AVAILABLE always (RANDOM, the XSD's default and the infiltrator's: with the
 	game's data at most one Ready candidate here, Rand_rangeInt(0, 0) draws nothing, R45A-12 / RANDINT_EQ: the same); slot vt+44 (asked
 	first, false: no request) not ours (E0). The pick asks; whether it fires is the request's own test (759DF0: range, aim, the view) */
+// (E253 12-14, comments only: the 51st round) the slot = the current weapon's group on its turret: the original's (R51-70 = r51_result_C
+// R51-70: 78B5F0 walks +0x94, each Ordering's one whose condition passed, 776800 empties the others, E2 + E1; our weapon set is chosen by
+// its statuses and upgrades already: E245-D1, no longer a STAND-IN); slot vt+44 is 6DBEA0 "the slot has a weapon" (R51-82 = R51E-12,
+// cmp byte [ecx+0A4h],0 / setg, E2): ours picks nothing from an empty slot either, equivalent, no longer a STAND-IN. FIRST_AVAILABLE
+// always stays one (E240-D3). Its place in the round: AIUpdate.cpp (E253, INTERLEAVE_PICK_AFTER: ra3InterleaveRepick)
 //-------------------------------------------------------------------------------------------------
 void WeaponSet::ra3InterleavePick(const Object *obj)
 {
 	m_ra3IlRestore = -1;
 	m_ra3IlPicked = -1;
+	m_ra3IlBefore = -2;    // (E253, INTERLEAVE_PICK_AFTER) not run yet
 	if (obj == nullptr || m_curWeaponTemplateSet == nullptr || !m_curWeaponTemplateSet->hasRA3Groups() || !isRA3InterleavedFiring() ||
 		isCurWeaponLocked() || !Weapon::ra3InterleavePickOn())
 		return;
@@ -817,6 +938,7 @@ void WeaponSet::ra3InterleavePick(const Object *obj)
 			return FALSE;
 		return (ai != nullptr ? ai->getWhichTurretForWeaponSlot((WeaponSlotType)i, nullptr) : TURRET_INVALID) == tur;
 	};
+	m_ra3IlBefore = m_ra3IlMem;    // (E253, INTERLEAVE_PICK_AFTER) where this pick starts from
 	// 78B614: none remembered -> the current one
 	if (m_ra3IlMem < 0)
 		m_ra3IlMem = cur;
@@ -860,6 +982,31 @@ void WeaponSet::ra3InterleaveRestore()
 		m_curWeapon = (WeaponSlotType)m_ra3IlRestore;
 	m_ra3IlRestore = -1;
 	m_ra3IlPicked = -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 INTERLEAVE_PICK_AFTER) WeaponSet.h; GGC_RA3_INTERLEAVE_PICK_AFTER_OLD=1: nothing (the
+/// first pick only, before the PreFire step: E240-D4's STAND-IN, as before)
+void WeaponSet::ra3InterleaveRepick(const Object *obj)
+{
+	if (m_ra3IlBefore == -2 || !Weapon::ra3InterleavePickAfterOn())
+		return;
+	if (m_ra3IlRestore >= 0 && (Int)m_curWeapon == m_ra3IlPicked)
+		m_curWeapon = (WeaponSlotType)m_ra3IlRestore;
+	m_ra3IlMem = m_ra3IlBefore;
+	ra3InterleavePick(obj);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON) WeaponSet.h
+void WeaponSet::ra3ClearMarks(ObjectID armor)
+{
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		if (m_weapons[i] != nullptr && m_weapons[i]->ra3MarkTo(nullptr) == armor)
+			m_weapons[i]->ra3MarkSet(INVALID_ID, 0);
+	for (Weapon *w : m_ra3Cache)
+		if (w->ra3MarkTo(nullptr) == armor)
+			w->ra3MarkSet(INVALID_ID, 0);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -7793,7 +7793,10 @@ Bool weaponNotFull( State *state, Int arg )
 		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		if ( w == nullptr || w->getClipSize() <= 0 )
 			continue;
-		if ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP )
+		// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 80DDD0's 6DECF0 reads +0x1C, full while it reloads (7BDF60), R51A-8 / R51A-10, E2 + E3: a new
+		// plane in 1011 from the next frame, its weapons reloading) the clip's rounds (Weapon::ra3ReadsClipRounds); =1: as before
+		if ( Weapon::ra3ReadsClipRounds( obj ) ? (Int)w->ra3ClipRounds() < w->getClipSize()
+			 : ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP ) )
 			return true;
 	}
 	return false;
@@ -7835,7 +7838,10 @@ Bool weaponNeedsReload( State *state, Int arg )
 	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
-		if ( weapon != nullptr && ( weapon->getRemainingAmmo() != 0 || weapon->getTemplate()->getReloadType() == AUTO_RELOAD ) )
+		// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 7251E0 reads the clip's +28, full while it reloads, E2) the clip's rounds: a new plane
+		// reloading does not go home (WP17's reason gone); =1: as before
+		if ( weapon != nullptr && ( ( Weapon::ra3ReadsClipRounds( obj ) ? weapon->ra3ClipRounds() : weapon->getRemainingAmmo() ) != 0 ||
+			 weapon->getTemplate()->getReloadType() == AUTO_RELOAD ) )
 			return false;
 	}
 	return true;
@@ -8320,6 +8326,10 @@ const SageFsm::MachineDef JET_MOVE_TO_GOAL_MACHINE =
 /// RA3AirVerticalState; HeliTakeoffOrLandingState with its _OLD), the reload (1014, JetOrHeliReloadAmmoState),
 /// parked (1011; 80DDD0 -> 1014). The callbacks of 1019 / 1013 / 1010 / 1014 (800260, 8004B0 / 7F3800 / 800540, 81EB30 /
 /// 800410 / 812800, 8005C0 / 7EDB90 / 800640) are those Generals states' work, not their code
+// (E253 12-14, comments only: R51-02 = R51A-7, 1020's entry 7F3830 returns only -1 / -2 (7F3861 / 7F386C) and the machine judges a state's
+// transitions only when its entry returns 0 (609B20 -> 6016A0 -> 601620), E2; t51b: 7FDE80 never called, E3) the 93 row is dead in the
+// original (its bug, kept); ours the same (RA3RequestClearanceState returns SUCCESS / FAILURE only, StateMachine checks the list on
+// CONTINUE only): never judged, 0 diff, kept as the table has it
 const SageFsm::CondDef CLEARANCE_CONDS[] = { { &ownerStatusBit, 1011, 93, "status 93 IS_LEAVING_FACTORY (7FDE80)" } };
 const SageFsm::CondDef LANDING_MOVE_CONDS[] = { { &ownerStatusBit, 1019, 171, "status 171 CLEARED_FOR_LANDING (7FDE80)" } };
 const SageFsm::CondDef PARKED_CONDS[] = { { &weaponNotFull, 1014, 0, "a weapon not full (80DDD0)" } };

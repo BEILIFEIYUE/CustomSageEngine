@@ -508,6 +508,11 @@ public:
 	/// the AI's own current weapon put back after it
 	void ra3InterleavePick() { m_weaponSet.ra3InterleavePick(this); }
 	void ra3InterleaveRestore() { m_weaponSet.ra3InterleaveRestore(); }
+	/// (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER) the pick again after the PreFire step (WeaponSet::ra3InterleaveRepick)
+	void ra3InterleaveRepick() { m_weaponSet.ra3InterleaveRepick(this); }
+	/// (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0, R51C-72-3, E2 + E1) every weapon of its slots, the parked too, marked for
+	/// armor (its owner's id): the mark cleared (WeaponSet::ra3ClearMarks)
+	void ra3ClearWeaponMarks(ObjectID armor) { m_weaponSet.ra3ClearMarks(armor); }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet.getNthCommandSourceMask( wSlot ); }
 
 	// see if this current weapon set's weapons has shared reload times

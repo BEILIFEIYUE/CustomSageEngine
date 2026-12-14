@@ -3931,7 +3931,16 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 
 	// is our weapon within attack range?
 	// if so, just return TRUE with no path.
-	if (victim != nullptr)
+	// OpenCNC (rules 4, E253 12-14, BIRTH_RELOAD_ALL's: r27 C section 8 / 786C80, E1: a circling jet's path request skips "in range: no move"
+	// (vt+592), its path the circle's below (S-E3 = SM-13 W-7)) a circling jet (ra3CirclePathOn) in the air asks no range here: a new plane
+	// whose weapon still reloads over its target loops round again, as the original's 811FC0 1 -> 1 (before, this "in range" gave no path
+	// and 85 failed: its attack ended). With GGC_RA3_BIRTH_RELOAD_ALL_OLD=1 (the HEAD's, the plane full and firing on its first pass): as
+	// before
+	const Bool ra3CircleNoRange = !landBound && ra3CirclePathOn(source) && Weapon::ra3BirthReloadAllOn() && source->isAboveTerrain();
+	if (ra3CircleNoRange)
+	{
+	}
+	else if (victim != nullptr)
 	{
 		if (weapon->isWithinAttackRange(source, victim))
 		{
@@ -5945,6 +5954,12 @@ void AIUpdateInterface::ra3RunFireRound()
 	// PreFire's update) before 759DF0's request, E1 + E2; R50TA-2, E3: a PreFire due as the unit starts to move fires after its step) the
 	// weapon step, before this round's requests and shots (Weapon::ra3PreFireStep). Both switches =1: nothing
 	Weapon::ra3PreFireStep(obj);
+	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200: every weapon's machine pushed
+	// (7AD291-7AD2CB), then 78B5F0 (7AD2DA), then 759DF0 (7AD2F6), nothing between, E2) the interleaved slot's pick made again from the states
+	// the PreFire step left (a PreFire ended this frame reads 0: the STAND-IN above gone); the first pick stays, putting the weapon whose
+	// PreFire is due current for the step (ours fires through the current weapon). GGC_RA3_INTERLEAVE_PICK_AFTER_OLD=1: the first only, as
+	// before (WeaponSet::ra3InterleaveRepick)
+	obj->ra3InterleaveRepick();
 	// 2 the base slot: 759DF0's request and its weapon's own machine (weaponSetFire's half, unchanged), at the victim (by its id: gone,
 	// no shot) or the point noted; then the slots firing at the same time (fireIndependentWeapons) at the victim it has now
 	if (set)

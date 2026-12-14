@@ -569,6 +569,11 @@ public:
 	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; 742470 E1): InstantLoadClipOnActivate (the template's +319): a
 	/// new weapon of it (Weapon::ra3StartNew), or one its unit's toggle reloads (Weapon::ra3ToggleReload), is full at once
 	Bool isRA3InstantLoadClip() const { return m_ra3InstantLoadClip; }
+	/// OpenCNC (rules 4 in use, E253 12-14, the fourth cycle's no. 3 SYNC_AMMO: R51-82 = R51E-14 / -15, 75A210 75A2D3 reads the new weapon's
+	/// template +0xAC (Flags) bit 1, E2) Flags SYNC_AMMO_ON_ACTIVATE (the importer's RA3SyncAmmoOnActivate; the data's two: the Century
+	/// bomber's and the Vindicator's Air Power weapons): put in its slot at a weapon set change it takes the rounds of the one before, at most
+	/// its clip (Weapon::ra3SyncAmmoFrom)
+	Bool isRA3SyncAmmoOnActivate() const { return m_ra3SyncAmmo; }
 	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): 725950 / 713770's fields (the importer's RA3* lines): the height bonus
 	/// (RangeBonusMinHeight +12, RangeBonus +16, RangeBonusPerFoot +20), RestrictedHeightRange (+168),
 	/// UseCenterForRangeCheck (+325), ContactWeapon (+324): Weapon::getRA3Reach, RA3FsmTable.cpp's objectInRange
@@ -812,6 +817,7 @@ private:
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Bool m_ra3InstantLoadClip = FALSE;	///< (E145 12-04, WPN-3) isRA3InstantLoadClip
+	Bool m_ra3SyncAmmo = FALSE;    ///< (E253 12-14, SYNC_AMMO) isRA3SyncAmmoOnActivate
 	Bool m_ra3CanFireWhileMoving = FALSE;	///< (E145 12-04, the weapon package two: WPN-1) isRA3CanFireWhileMoving
 	Int m_ra3ReAcquire = RA3_REACQUIRE_PER_SHOT;	///< (E145 12-04, the weapon package two: WPN-2) getRA3ReAcquire
 	Real m_ra3RangeBonusMinHeight = 0.0f;	///< (f3d) getRA3RangeBonusMinHeight
@@ -945,6 +951,47 @@ public:
 	/// original's bug B-1: 609B20 enters the reload again, no same-state test), its aiming cut short; no clip: nothing
 	void ra3ToggleReload(const Object *source);
 	static Bool ra3InstantClipOn();	///< (E145 12-04) rules 4 unless GGC_RA3_INSTANT_CLIP_OLD=1
+	/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 BIRTH_RELOAD_ALL: R51-02 = R51A-8, 742470 -> 725830 (ClipSize > 0, the clip not
+	/// full -> state 5; AutoReloadsClip not read, the aircraft not apart) -> 7BDF60 (7BE04E-7BE074: the clip full as the Reload starts, ready
+	/// R frames later), E2, checked again by the analysis session; t51b: a new plane's 1014 0 frames long, its clip full the next frame, E3)
+	/// ra3InstantClipOn and GGC_RA3_BIRTH_RELOAD_ALL_OLD not 1: a new weapon of a RETURN_TO_BASE / NONE template and an aircraft's reload at
+	/// their making as the others' (born full, ready a reload later: WP17's STAND-IN gone); the aircraft's tests of a weapon's rounds (7251E0,
+	/// 80DDD0, 713020 / 1014, 7A1EF0) read the clip's rounds as the original's +0x1C (ra3ReadsClipRounds)
+	static Bool ra3BirthReloadAllOn();
+	/// (E253, BIRTH_RELOAD_ALL) a new weapon of t, obj's, enters its Reload as it is made (ra3StartNew; RA3ToggleAbilityUpdate's birth draws of
+	/// the entries not made): not with "loadclips", ra3InstantClipOn off, another rule set, InstantLoadClipOnActivate or no clip; with
+	/// BIRTH_RELOAD_ALL off also not a RETURN_TO_BASE / NONE one nor an aircraft's (the HEAD's)
+	static Bool ra3BirthReloads(const WeaponTemplate *t, const Object *obj);
+	/// (E253, BIRTH_RELOAD_ALL) owner's aircraft tests read ra3ClipRounds, not getRemainingAmmo: ra3BirthReloadAllOn, a Red Alert 3 object
+	static Bool ra3ReadsClipRounds(const Object *owner);
+	/// (E253, BIRTH_RELOAD_ALL) the rounds in its clip as the original keeps them (+0x1C): full while it reloads (7BDF60 fills it as the Reload
+	/// starts; getRemainingAmmo says 0 then, Generals' way)
+	UnsignedInt ra3ClipRounds() const { return m_ammoInClip; }
+	/// OpenCNC (rules 4, E253 12-14, SYNC_AMMO: R51-82 = R51E-14, 75A210, E2) a game of rules 4, GGC_RA3_SYNC_AMMO_OLD not 1
+	/// (WeaponSet::updateWeaponSet)
+	static Bool ra3SyncAmmoOn();
+	/// (E253, SYNC_AMMO) this weapon, its template SYNC_AMMO_ON_ACTIVATE, put in its slot for before: its rounds = trunc(clip x clamp(before's
+	/// rounds / clip, 0, 1)) = min(before's rounds, its clip) (single precision, every count: E2), whatever it had (more: 6FE8E0's sound only)
+	void ra3SyncAmmoFrom(const Object *owner, const Weapon &before);
+	/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE: R47B-14 / R51C-72-2 / R51-82, E1 + E2) a game of rules 4,
+	/// GGC_RA3_WEAPON_CACHE_OLD not 1; ra3WeaponCacheFor: and obj a Red Alert 3 object (WeaponSet::updateWeaponSet)
+	static Bool ra3WeaponCacheOn();
+	static Bool ra3WeaponCacheFor(const Object *obj);
+	/// (E253, WEAPON_CACHE) its engine slot now (a kept weapon taken back into another slot of its set: WeaponSet::ra3Reuse)
+	void ra3SetSlot(WeaponSlotType wslot) { m_wslot = wslot; }
+	/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON: R51-72 = R51C-72-1..3, E2; E242-D1) RA3MagneticEffectUpdate::
+	/// ra3StickyOn and GGC_RA3_MAGNET_MARK_WEAPON_OLD not 1: the black hole armor's mark is the weapon's own
+	static Bool ra3MagnetMarkWeaponOn();
+	/// (E253, MAGNET_MARK_WEAPON) the mark (+0x3C, an object id: the armor's owner this weapon is turned on; 6FE819 clears it as the weapon is
+	/// made) and the frame it was set: 757060 writes the current weapon's, 75A460 lets go the one entering Ready, 75A5D0 reads the firing one,
+	/// 7AB430 -> 78B9B0 clears every weapon's of its slots naming the armor (WeaponSet::ra3ClearMarks)
+	ObjectID ra3MarkTo(UnsignedInt *frame) const { if (frame) *frame = m_ra3MarkFrame; return m_ra3MarkTo; }
+	void ra3MarkSet(ObjectID armor, UnsignedInt frame) { m_ra3MarkTo = armor; m_ra3MarkFrame = frame; }
+	/// (E253, MAGNET_MARK_WEAPON) the mark saved and loaded (7911D0 saves +0x3C with 545BE0, E2): by WeaponSet::xfer's version 4
+	void ra3XferMark(Xfer *xfer);
+	/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200's order, E2) ra3InterleavePickOn
+	/// and GGC_RA3_INTERLEAVE_PICK_AFTER_OLD not 1 (WeaponSet::ra3InterleaveRepick)
+	static Bool ra3InterleavePickAfterOn();
 	static Bool ra3ToggleReloadOn();	///< (E145 12-04) rules 4 unless GGC_RA3_TOGGLE_RELOAD_OLD=1 (BHR-1)
 	/// OpenCNC (E145 12-04; TEST-ONLY: the scenario runner's "loadclips" command, RA3Game.cpp, its only caller; never a replay's, a
 	/// game's, an AI's or a network game's) on: ra3StartNew loads at once (as before WPN-3) every weapon made from now on
@@ -1350,6 +1397,8 @@ private:
 	ObjectID m_ra3SyncID = INVALID_ID;	///< (E202) the cache's object
 	Coord3D m_ra3SyncPos = { 0.0f, 0.0f, 0.0f };	///< (E202) the cache's point
 	UnsignedInt m_ra3EnterDue = 0;	///< OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) its shot's Fire ends then: ra3EnterStep (saved: Weapon 6)
+	ObjectID m_ra3MarkTo = INVALID_ID;    ///< OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON) ra3MarkTo (saved: WeaponSet 4; not in the CRC)
+	UnsignedInt m_ra3MarkFrame = 0;    ///< (E253) the frame it was set
 	Coord3D m_ra3AimLocal;	///< (E145 12-04, WPN-2) ra3Reacquire's point in the victim's frame (valid with m_ra3AimValid; not saved)
 	ObjectID m_ra3AimVictim = INVALID_ID;	///< (E145 12-04, WPN-2) whom it was chosen on (another: a new target)
 	Bool m_ra3AimFixed = FALSE;	///< (E145 12-04, WPN-2) a structure's / IMMOBILE's (not followed)
